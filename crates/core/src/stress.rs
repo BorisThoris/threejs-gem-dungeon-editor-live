@@ -1,6 +1,7 @@
 //! As much as the lab will hold, one kind of thing at a time and then all of it: what `examples/cost.rs` measures, and the
 //! lab's own stress button.
 
+use gem_matter::same::Same;
 use crate::map::MobKind;
 use crate::state::*;
 use crate::tuning::ether::GRAINS_MAX;
@@ -32,5 +33,5 @@ pub fn oil(w: &mut World) { for y in 0..10 { for x in 0..15 { for _ in 0..2 { w.
 pub fn air(w: &mut World) { for s in crate::smoke::HANGS { for x in [5.5, 13.5] { w.lab_gas(s, x, 6.5, 90., 0.9); } } }
 fn breathers(w: &mut World) { for k in 0..12 { w.lab_beast([MobKind::Rat, MobKind::Stoat, MobKind::Bonehand][k % 3], 3.5 + k as f32, 4.5 + (k % 4) as f32); } }
 pub fn dust(w: &mut World) {
-    for k in w.grains.len()..GRAINS_MAX { let a = k as f32 * 2.4; let r = 4.5 * (k as f32 / GRAINS_MAX as f32).sqrt(); let mut g = w.grain_for_tools(Stuff::Bone); (g.x, g.y, g.h, g.worth) = (9.5 + a.cos() * r, 7. + a.sin() * r * 0.9, 0.5 + (k % 7) as f32 * 0.1, 1.); w.grains.push(g); }
+    for k in w.grains.len()..GRAINS_MAX { let a = k as f32 * 2.4; let r = 4.5 * (k as f32 / GRAINS_MAX as f32).sqrt(); let mut g = w.grain_for_tools(Stuff::Bone); (g.x, g.y, g.h, g.worth) = (9.5 + a.cosine() * r, 7. + a.sine() * r * 0.9, 0.5 + (k % 7) as f32 * 0.1, 1.); w.grains.push(g); }
 }

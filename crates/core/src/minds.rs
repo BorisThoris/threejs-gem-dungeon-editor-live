@@ -2,6 +2,8 @@
 //! would hurt it, never of its name: a blow needs a weapon and a hand, a rake needs an arm, and whoever has neither puts its
 //! head down. Every one of them is drawn back for before it comes, so it can be seen and got out of the way of.
 
+use gem_matter::same::Same;
+use gem_matter::same::Alike;
 use crate::map::*;
 use crate::nav::{self, FAR, clear};
 use crate::state::*;
@@ -86,7 +88,7 @@ impl Mob {
     pub(crate) fn poise(&self) -> (f32, f32, f32) {
         if self.kind == MobKind::Crown { return (0., 0., 0.); }
         let r = self.reaches(self.wits.by);
-        let (back, out) = match self.mode { Mode::Windup => ((self.t / self.tell()).min(1.), 0.), Mode::Attack => (0., (1. - (self.t / r.spent).min(1.)).powi(2)), _ => return (0., 0., 0.) };
+        let (back, out) = match self.mode { Mode::Windup => ((self.t / self.tell()).smaller(1.), 0.), Mode::Attack => (0., (1. - (self.t / r.spent).smaller(1.)).raised(2)), _ => return (0., 0., 0.) };
         match self.wits.by {
             Move::Lunge => (-0.45 * back + 0.25 * out, 0., 0.10 * back + 0.9 * out * (1. - out)),
             Move::Ram => (0.75 * back + 0.95 * out, 0., 0.),
@@ -135,7 +137,7 @@ impl World {
         if burns && self.hot(x, y) { return true; }
         if self.gas_dreads(m, x, y) { return true; }
         if self.change_shuns(m, x, y) { return true; }
-        let shock = self.shows_ether() && (self.player.x - x).hypot(self.player.y - y) < SHOCK_FEARED;
+        let shock = self.shows_ether() && (self.player.x - x).hypotenuse(self.player.y - y) < SHOCK_FEARED;
         if shock && self.wades(x, y) { return true; }
         if self.poison_at(x, y, false) > crate::tuning::poison::SEEN && m.quick() { return true; }
         let Some((s, deep)) = self.pools.at(x, y) else { return false };
@@ -149,17 +151,17 @@ impl World {
     pub(crate) fn wend(&self, m: &mut Mob, to: (f32, f32), r: f32) -> Option<(f32, f32)> {
         if !m.walks() || m.blind() || m.burning() || m.mode == Mode::Flee || self.time < m.wits.driven_until { return Some(to); }
         let (dx, dy) = (to.0 - m.x, to.1 - m.y);
-        let way = dy.atan2(dx);
-        let safe = |a: f32, far: f32| { let p = (m.x + a.cos() * far, m.y + a.sin() * far); !self.dreads(m, p.0, p.1) && !nav::bumps(&self.floor, p.0, p.1, r, &self.sim.walk) };
+        let way = dy.arctangent2(dx);
+        let safe = |a: f32, far: f32| { let p = (m.x + a.cosine() * far, m.y + a.sine() * far); !self.dreads(m, p.0, p.1) && !nav::bumps(&self.floor, p.0, p.1, r, &self.sim.walk) };
         if self.dreads(m, m.x, m.y) {
             // In it already: out by the shortest way, and of two the one that is nearer to where it was going.
-            for far in [0.4, 0.8, 1.3] { for k in [0., 1., -1., 2., -2., 3., -3., 4.] { let a = way + k * PI / 4.; let p = (m.x + a.cos() * far, m.y + a.sin() * far); if safe(a, far) && crate::mobs::open_line(&self.floor, m.feet_at(), p, r, &self.sim.walk) { return Some(p); } } }
+            for far in [0.4, 0.8, 1.3] { for k in [0., 1., -1., 2., -2., 3., -3., 4.] { let a = way + k * PI / 4.; let p = (m.x + a.cosine() * far, m.y + a.sine() * far); if safe(a, far) && crate::mobs::open_line(&self.floor, m.feet_at(), p, r, &self.sim.walk) { return Some(p); } } }
             // No better air so near. With nothing else on its mind it goes to the nearest there is, through more of this.
             return if matches!(m.mode, Mode::Idle | Mode::Wander) { self.gas_out(m, r).or(Some(to)) } else { Some(to) };
         }
-        let far = dx.hypot(dy).min(LOOKS_AHEAD);
-        let ahead = |a: f32| [0.15, 0.3, 0.6, 1.].iter().all(|k| !self.dreads(m, m.x + a.cos() * far * k, m.y + a.sin() * far * k));
-        if ahead(way) { m.wits.balked = (m.wits.balked - DT * 0.5).max(0.); if m.wits.balked == 0. { m.wits.side = 0.; } return Some(to); }
+        let far = dx.hypotenuse(dy).smaller(LOOKS_AHEAD);
+        let ahead = |a: f32| [0.15, 0.3, 0.6, 1.].iter().all(|k| !self.dreads(m, m.x + a.cosine() * far * k, m.y + a.sine() * far * k));
+        if ahead(way) { m.wits.balked = (m.wits.balked - DT * 0.5).larger(0.); if m.wits.balked == 0. { m.wits.side = 0.; } return Some(to); }
         let side = if m.wits.side == 0. { if m.id % 2 == 0 { 1. } else { -1. } } else { m.wits.side };
         // The way round it has begun on first, for as long as there is one: the other always looks shorter from half way.
         let round = [side, -side].into_iter().flat_map(|s| [0.6, 1.1, 1.6, 2.1].map(|a| (a, s))).find(|(a, s)| ahead(way + a * s) && safe(way + a * s, far));
@@ -167,7 +169,7 @@ impl World {
         if m.wits.balked > PATIENCE { (m.wits.balked, m.wits.driven_until) = (0., self.time + DRIVEN); return Some(to); }
         let (a, s) = round?;
         m.wits.side = s;
-        Some((m.x + (way + a * s).cos() * far.max(0.3), m.y + (way + a * s).sin() * far.max(0.3)))
+        Some((m.x + (way + a * s).cosine() * far.larger(0.3), m.y + (way + a * s).sine() * far.larger(0.3)))
     }
 
     /// Alight, with water near, there is nothing else on its mind.
@@ -184,7 +186,7 @@ impl World {
         if m.rooted() { return false; }
         if self.building.falls.is_empty() || !m.walks() || m.blind() || m.h > 0.4 || !m.fightable() || !matches!(m.mode, Mode::Idle | Mode::Wander) || !self.overhung(m.x, m.y) { return false; }
         let (x, y, first) = (m.x, m.y, m.id % 8);
-        let to = (1..=8).flat_map(|k| (0..8).map(move |a| (k as f32 * 0.5, (a + first) as f32 * PI / 4.))).map(|(d, a)| (x + a.cos() * d, y + a.sin() * d))
+        let to = (1..=8).flat_map(|k| (0..8).map(move |a| (k as f32 * 0.5, (a + first) as f32 * PI / 4.))).map(|(d, a)| (x + a.cosine() * d, y + a.sine() * d))
             .find(|p| !self.dreads(m, p.0, p.1) && nav::clear(&self.floor, m.x, m.y, p.0, p.1, true) && !nav::bumps(&self.floor, p.0, p.1, 0.3, &self.sim.walk));
         let Some(to) = to else { return false };
         self.go(m, to, STEPS_OUT * m.legs(), 0.2);
@@ -198,12 +200,12 @@ impl World {
         true
     }
     fn water_near(&self, m: &Mob) -> Option<(f32, f32)> {
-        let far = |p: &(f32, f32)| (p.0 - m.x).hypot(p.1 - m.y);
+        let far = |p: &(f32, f32)| (p.0 - m.x).hypotenuse(p.1 - m.y);
         let (x, y, n) = (m.x as i32, m.y as i32, WATER_SEEN as i32);
         let tiles = (-n..=n).flat_map(|b| (-n..=n).map(move |a| (x + a, y + b))).filter(|t| t.0 > 0 && t.1 > 0 && t.0 < self.floor.w && t.1 < self.floor.h).map(|t| (t.0 as f32 + 0.5, t.1 as f32 + 0.5)).filter(|p| self.watery(p.0, p.1));
         let pools = self.pools.cells.iter().filter(|c| c.deep > 0.2 && crate::wet::douses(c.stuff)).map(|c| self.pools.spot(c.at));
         let mut all: Vec<(f32, f32)> = tiles.chain(pools).filter(|p| far(p) < WATER_SEEN).collect();
-        all.sort_by(|a, b| far(a).total_cmp(&far(b)));
+        all.sort_by(|a, b| far(a).against(&far(b)));
         // The first it can run straight at.
         all.into_iter().step_by(3).take(24).find(|p| crate::mobs::open_line(&self.floor, (m.x, m.y, m.z), *p, 0.3, &self.sim.walk))
     }
@@ -220,19 +222,19 @@ impl World {
 
     /// A noise reaches it. One that cannot see has nothing else to go by.
     pub(crate) fn harks(&self, m: &mut Mob, n: &crate::sim::Noise) {
-        if !m.blind() || !crate::ether::parts(m.kind) || matches!(m.mode, Mode::Sleep | Mode::Rise | Mode::Dead) || !n.mine && (n.x - m.x).hypot(n.y - m.y) < 1.5 { return; }
+        if !m.blind() || !crate::ether::parts(m.kind) || matches!(m.mode, Mode::Sleep | Mode::Rise | Mode::Dead) || !n.mine && (n.x - m.x).hypotenuse(n.y - m.y) < 1.5 { return; }
         m.wits.heard = Some((n.x, n.y));
         // It keeps its own time.
         if m.kind == MobKind::Crown { return; }
         // Elsewhere the timer says how long it reels.
-        if matches!(m.mode, Mode::Idle | Mode::Chase) { m.timer = m.timer.max(6.); if m.mode == Mode::Idle { m.set(Mode::Chase); } }
+        if matches!(m.mode, Mode::Idle | Mode::Chase) { m.timer = m.timer.larger(6.); if m.mode == Mode::Idle { m.set(Mode::Chase); } }
     }
     /// Blind: to where it last heard something, and a blow at whatever is there. If it hears nothing, it searches.
     pub(crate) fn gropes(&mut self, m: &mut Mob, speed: f32) {
         let Some(at) = m.wits.heard else { return self.searches(m, speed * GROPES, 0.3) };
-        if (at.0 - m.x).hypot(at.1 - m.y) < m.reaches(m.best()).near * 0.9 {
+        if (at.0 - m.x).hypotenuse(at.1 - m.y) < m.reaches(m.best()).near * 0.9 {
             self.gropes_anew(m);
-            m.face = (at.1 - m.y).atan2(at.0 - m.x);
+            m.face = (at.1 - m.y).arctangent2(at.0 - m.x);
             self.draws_back(m);
         } else if !self.errand(m, at, speed) { m.wits.heard = None; }
     }
@@ -243,13 +245,13 @@ impl World {
         if !m.shorn() { return false; }
         if !m.wits.ran {
             m.wits.ran = true;
-            let far = |f: &Folk| (f.x - m.x).hypot(f.y - m.y);
-            let friend = self.sim.folk.iter().filter(|f| f.id != m.id && f.kind == m.kind && (2. ..REGROUPS).contains(&far(f)) && (f.x - self.player.x).hypot(f.y - self.player.y) > far(f) * 0.8).min_by(|a, b| far(a).total_cmp(&far(b)));
+            let far = |f: &Folk| (f.x - m.x).hypotenuse(f.y - m.y);
+            let friend = self.sim.folk.iter().filter(|f| f.id != m.id && f.kind == m.kind && (2. ..REGROUPS).contains(&far(f)) && (f.x - self.player.x).hypotenuse(f.y - self.player.y) > far(f) * 0.8).min_by(|a, b| far(a).against(&far(b)));
             if let Some(f) = friend { (m.tx, m.ty) = (f.x, f.y); m.set(Mode::Flee); return true; }
             m.wits.dares_at = self.time + DARES;
         }
         let open = self.player.act == Act::Attack && self.time < self.player.ready_at - 0.2 && d < KEEPS_OFF + 0.8;
-        if open { m.wits.dares_at = m.wits.dares_at.min(self.time); }
+        if open { m.wits.dares_at = m.wits.dares_at.smaller(self.time); }
         if self.time >= m.wits.dares_at {
             if self.time < m.wits.dares_at + DARES_FOR { return false; }
             m.wits.dares_at = self.time + DARES;
@@ -259,7 +261,7 @@ impl World {
         let side = if m.id % 2 == 0 { 0.5 } else { -0.5 };
         let a = dir + PI + side;
         let face = m.face;
-        let to = (self.player.x + a.cos() * KEEPS_OFF, self.player.y + a.sin() * KEEPS_OFF);
+        let to = (self.player.x + a.cosine() * KEEPS_OFF, self.player.y + a.sine() * KEEPS_OFF);
         self.go(m, to, speed * 0.8, 0.3);
         m.face = face + ((dir - face + PI).rem_euclid(PI * 2.) - PI) * 0.18;
         true
@@ -267,7 +269,7 @@ impl World {
     /// On its way to the others; there, it makes enough noise to wake them.
     pub(crate) fn regroups(&mut self, m: &mut Mob, speed: f32) {
         let to = (m.tx, m.ty);
-        let there = (to.0 - m.x).hypot(to.1 - m.y) < 1.2;
+        let there = (to.0 - m.x).hypotenuse(to.1 - m.y) < 1.2;
         if !there && m.t < REGROUPS_FOR && self.errand(m, to, speed * 1.15) { return; }
         if there { self.noise(m.x, m.y, crate::tuning::noise::HIT, false); self.emit(Ev::Clang, m.x, m.y, 0.3); }
         m.set(Mode::Chase);
@@ -296,7 +298,7 @@ impl World {
             }
         } else if m.t < DASH_S {
             let step = r.dash * DT / DASH_S;
-            self.mob_slides(m, m.face.cos() * step, m.face.sin() * step, 0.3, false);
+            self.mob_slides(m, m.face.cosine() * step, m.face.sine() * step, 0.3, false);
             let (d, dir) = self.to_player(m);
             if !m.wits.landed && d < DASH_TOUCH && (d < 0.3 || crate::sim::angle_gap(dir, m.face) < 1.2) && clear(self, m) { m.wits.landed = true; if self.struck(who, m.x, m.y, m.strikes()) { self.struck_home(); } }
         }

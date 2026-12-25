@@ -4,6 +4,8 @@
 //!
 //! None of it is kept. What lies when the land is opened follows from the days there have been, as the leaves on the trees do.
 
+use gem_matter::same::Same;
+use gem_matter::same::Alike;
 use crate::map::*;
 use crate::state::*;
 use crate::ether::Grain;
@@ -62,11 +64,11 @@ impl World {
         let (x, y, hue) = (t.x, t.y, hue_of(t.kind));
         let (r, clumps) = if t.kind == ThingKind::Bush { (0.8, CROWN.1) } else { (CROWN.2, CROWN.0) };
         let n = (much * clumps + dice(self.sim.beat, i as u32, 71)) as u32;
-        let near = seen && (x - self.player.x).hypot(y - self.player.y) < SEEN;
+        let near = seen && (x - self.player.x).hypotenuse(y - self.player.y) < SEEN;
         for k in 0..n {
             let d = |j| dice(self.sim.beat ^ k.wrapping_mul(0x9e37), i as u32, j);
             let (a, far, high) = (d(72) * std::f32::consts::TAU, r * d(73).sqrt(), 1.4 + d(74));
-            let (px, py) = (x + a.cos() * far, y + a.sin() * far);
+            let (px, py) = (x + a.cosine() * far, y + a.sine() * far);
             if !self.floor.tile(px, py).open() { continue; }
             let w = self.wind_at(px, py);
             if near { self.free(Grain::dust(px, py, high, (w.0 * 0.25, w.1 * 0.25, 0.), Stuff::Leaf, HUES[hue as usize])); }
@@ -98,16 +100,16 @@ impl World {
             if f.deep == 0 { continue; }
             let (x, y) = self.pools.spot(at as u32);
             let snow = self.snow.at(x, y);
-            let damp = self.sky.soaked.max(snow.wet as f32 / 255.);
+            let damp = self.sky.soaked.larger(snow.wet as f32 / 255.);
             let goes = (rots(self.sky.warm, damp) * secs / crate::tuning::sky::DAY as f32 * f.deep as f32 + by) as u8;
-            let deep = f.deep - goes.min(f.deep);
+            let deep = f.deep - goes.smaller(f.deep);
             self.litter.set(at, Fallen { deep, hue: if deep == 0 { 0 } else { f.hue } });
             // Wet leaves lie flat, and nothing under snow goes anywhere.
             if deep == 0 || damp > 0.5 || snow.deep > 0 { continue; }
             let w = self.wind_at(x, y);
-            let v = w.0.hypot(w.1);
+            let v = w.0.hypotenuse(w.1);
             if v < LIFTS { continue; }
-            let moves = (deep as f32 * ((v - LIFTS) / BLOWN).min(0.5) / self.snow.shelter(at)) as u32;
+            let moves = (deep as f32 * ((v - LIFTS) / BLOWN).smaller(0.5) / self.snow.shelter(at)) as u32;
             if moves == 0 { continue; }
             let step = (1. + by * 2.) / CELLS as f32;
             let (tx, ty) = (x + w.0 / v * step, y + w.1 / v * step);
@@ -116,7 +118,7 @@ impl World {
             let Some(to) = self.litter.cell(tx, ty).filter(|to| *to != at) else { continue };
             let there = self.litter.cells[to].deep as u32;
             // What goes out on the water is gone with it.
-            let moves = if self.lies_open(tx, ty) { let n = moves.min(255 - there); self.litter.add(to, n, f.hue); n } else { moves };
+            let moves = if self.lies_open(tx, ty) { let n = moves.smaller(255 - there); self.litter.add(to, n, f.hue); n } else { moves };
             self.litter.set(at, Fallen { deep: deep - moves as u8, hue: f.hue });
         }
     }
@@ -125,9 +127,9 @@ impl World {
         let f = self.litter.at(x, y);
         if (f.deep as u32) < CLUMP * 2 || self.snow.at(x, y).deep > 0 || self.sky.soaked > 0.5 { return; }
         let Some(c) = self.litter.cell(x, y) else { return };
-        self.noise(x, y, RUSTLES * (f.deep as f32 / 128.).min(1.), who == 0);
+        self.noise(x, y, RUSTLES * (f.deep as f32 / 128.).smaller(1.), who == 0);
         self.litter.set(c, Fallen { deep: f.deep - (CLUMP * 2) as u8, ..f });
-        for k in 0..2 { let (a, b) = (face + (dice(self.sim.beat, c as u32, k) - 0.5) * 1.6, dice(self.sim.beat, c as u32, k + 5)); self.free(Grain::dust(x, y, 0.08, (a.cos() * (0.6 + b), a.sin() * (0.6 + b), 1.2 + b), Stuff::Leaf, HUES[f.hue as usize])); }
+        for k in 0..2 { let (a, b) = (face + (dice(self.sim.beat, c as u32, k) - 0.5) * 1.6, dice(self.sim.beat, c as u32, k + 5)); self.free(Grain::dust(x, y, 0.08, (a.cosine() * (0.6 + b), a.sine() * (0.6 + b), 1.2 + b), Stuff::Leaf, HUES[f.hue as usize])); }
     }
     /// Something tears at the ground round a point: what lies there flies, as much as can.
     pub(crate) fn litter_flung(&mut self, x: f32, y: f32, r: f32, speed: f32) {
@@ -136,14 +138,14 @@ impl World {
         let mut left = FLUNG;
         for j in -n..=n { for i in -n..=n {
             let (cx, cy) = (x + i as f32 / CELLS as f32, y + j as f32 / CELLS as f32);
-            let far = (cx - x).hypot(cy - y);
+            let far = (cx - x).hypotenuse(cy - y);
             let Some(c) = self.litter.cell(cx, cy).filter(|_| far <= r) else { continue };
             let f = self.litter.cells[c];
             if (f.deep as u32) < CLUMP || left == 0 || !crate::nav::clear(&self.floor, x, y, cx, cy, false) { continue; }
             left -= 1;
             self.litter.set(c, Fallen { deep: f.deep - CLUMP as u8, ..f });
-            let (a, v) = ((cy - y).atan2(cx - x), speed * (0.4 + 0.6 * dice(self.sim.beat, c as u32, 9)));
-            self.free(Grain::dust(cx, cy, 0.1, (a.cos() * v * 0.6, a.sin() * v * 0.6, v), Stuff::Leaf, HUES[f.hue as usize]));
+            let (a, v) = ((cy - y).arctangent2(cx - x), speed * (0.4 + 0.6 * dice(self.sim.beat, c as u32, 9)));
+            self.free(Grain::dust(cx, cy, 0.1, (a.cosine() * v * 0.6, a.sine() * v * 0.6, v), Stuff::Leaf, HUES[f.hue as usize]));
         } }
     }
     /// How long what lies on a tile would burn if it were dry, in seconds.
@@ -157,4 +159,4 @@ impl World {
     fn litter_on(&self, tx: i32, ty: i32) -> impl Iterator<Item = usize> + '_ { (0..CELLS * CELLS).filter_map(move |k| self.litter.cell(tx as f32 + (0.5 + (k % CELLS) as f32) / CELLS as f32, ty as f32 + (0.5 + (k / CELLS) as f32) / CELLS as f32)) }
 }
 /// What share of them goes in a day of so many degrees, `damp` 0 to 1.
-pub(crate) fn rots(warm: f32, damp: f32) -> f32 { ROTS * warm.max(0.) / 10. * (0.3 + damp) }
+pub(crate) fn rots(warm: f32, damp: f32) -> f32 { ROTS * warm.larger(0.) / 10. * (0.3 + damp) }

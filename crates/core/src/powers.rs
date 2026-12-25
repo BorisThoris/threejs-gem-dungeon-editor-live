@@ -3,6 +3,8 @@
 //! it belongs to. Each asks what is there and does what that stuff does; none of them has a list of creatures. One button: a
 //! tap works the power that is to hand, and held down it brings the next one round. A power that finds nothing costs nothing.
 
+use gem_matter::same::Same;
+use gem_matter::same::Alike;
 use crate::craft::Store;
 use crate::doors::figure as door_figure;
 use crate::ether::{Body, Skin, parts};
@@ -101,27 +103,27 @@ impl World {
     fn power_spot(&self) -> Spot {
         let (x, y, face) = (self.player.x, self.player.y, self.player.face);
         let floor = self.floor_ahead(POWER_REACH);
-        let mob = self.mobs.iter().filter(|m| m.fightable() && m.h < 1.6).filter_map(|m| Some((self.in_line(m.x, m.y, 0.5)?, m))).min_by(|a, b| a.0.total_cmp(&b.0));
-        if let Some((d, m)) = mob && floor.is_none_or(|f| (f.0 - x).hypot(f.1 - y) > d - 0.8) { return Spot { x: m.x, y: m.y, mob: Some(m.id) }; }
-        let (tx, ty) = floor.unwrap_or_else(|| { let far = (nav::ray(&self.floor, x, y, face, POWER_REACH) - 0.3).max(0.1); (x + face.cos() * far, y + face.sin() * far) });
+        let mob = self.mobs.iter().filter(|m| m.fightable() && m.h < 1.6).filter_map(|m| Some((self.in_line(m.x, m.y, 0.5)?, m))).min_by(|a, b| a.0.against(&b.0));
+        if let Some((d, m)) = mob && floor.is_none_or(|f| (f.0 - x).hypotenuse(f.1 - y) > d - 0.8) { return Spot { x: m.x, y: m.y, mob: Some(m.id) }; }
+        let (tx, ty) = floor.unwrap_or_else(|| { let far = (nav::ray(&self.floor, x, y, face, POWER_REACH) - 0.3).larger(0.1); (x + face.cosine() * far, y + face.sine() * far) });
         Spot { x: tx, y: ty, mob: None }
     }
     /// How far along the player's line of sight something is, if it is within reach of it and no more than `wide` to one side.
     fn in_line(&self, x: f32, y: f32, wide: f32) -> Option<f32> {
-        let (dx, dy, (s, c)) = (x - self.player.x, y - self.player.y, self.player.face.sin_cos());
+        let (dx, dy, (s, c)) = (x - self.player.x, y - self.player.y, self.player.face.sine_cosine());
         let k = dx * c + dy * s;
         // Up to it and not into it: a door and a wall stand in their own way.
-        let near = (1. - 0.9 / dx.hypot(dy).max(0.9)).max(0.);
+        let near = (1. - 0.9 / dx.hypotenuse(dy).larger(0.9)).larger(0.);
         (k > 0. && k < POWER_REACH && (dx * s - dy * c).abs() < wide && clear(&self.floor, self.player.x, self.player.y, self.player.x + dx * near, self.player.y + dy * near, false)).then_some(k)
     }
     /// In sight, and within `r` of the place.
-    fn about_spot(&self, at: Spot, x: f32, y: f32, r: f32) -> bool { (x - at.x).hypot(y - at.y) < r && clear(&self.floor, at.x, at.y, x, y, false) }
+    fn about_spot(&self, at: Spot, x: f32, y: f32, r: f32) -> bool { (x - at.x).hypotenuse(y - at.y) < r && clear(&self.floor, at.x, at.y, x, y, false) }
 
     // ------------------------------------------------------------ Set
     /// Where cold goes: the places along the way there, and how wide it is at each.
     fn cold_way(&self, Cold { at, r, .. }: Cold) -> impl Iterator<Item = (f32, f32, f32)> + use<> {
         let (x, y) = (self.player.x, self.player.y);
-        let far = (at.x - x).hypot(at.y - y);
+        let far = (at.x - x).hypotenuse(at.y - y);
         // Along the way there as well: what is frozen can be walked on.
         (1..=(far / 0.6) as i32).map(move |k| { let u = k as f32 * 0.6 / far; (x + (at.x - x) * u, y + (at.y - y) * u, SET_PATH) }).chain([(at.x, at.y, r)])
     }
@@ -131,9 +133,9 @@ impl World {
     fn chills_there(&self, Cold { at, r, .. }: Cold, m: &Mob) -> bool { m.fightable() && m.h < 1.6 && parts(m.kind) && self.about_spot(at, m.x, m.y, r) }
     /// A shut door ahead with nobody in it. The damp in it holds it to its frame.
     fn door_to_ice(&self, c: Cold) -> Option<usize> {
-        let i = self.door_in_line(|d| d.kind == DoorKind::Door && !d.locked && !d.broken && !d.barred && d.open < 0.5 && (d.center().0 - self.player.x).hypot(d.center().1 - self.player.y) < c.arm).filter(|i| !self.iced(*i))?;
+        let i = self.door_in_line(|d| d.kind == DoorKind::Door && !d.locked && !d.broken && !d.barred && d.open < 0.5 && (d.center().0 - self.player.x).hypotenuse(d.center().1 - self.player.y) < c.arm).filter(|i| !self.iced(*i))?;
         let (cx, cy) = self.floor.doors[i].center();
-        (!self.mobs.iter().any(|m| m.walks() && !m.gone && (m.x - cx).hypot(m.y - cy) < 0.7)).then_some(i)
+        (!self.mobs.iter().any(|m| m.walks() && !m.gone && (m.x - cx).hypotenuse(m.y - cy) < 0.7)).then_some(i)
     }
     fn would_set(&self, c: Cold) -> bool {
         self.mobs.iter().any(|m| self.chills_there(c, m)) || (0..self.fires.len()).any(|i| self.burns_there(c, i)) || self.hot_cells(c).next().is_some()
@@ -151,7 +153,7 @@ impl World {
         for (x, y, r) in self.cold_way(c) { self.frost(x, y, r, secs); }
         // What glows goes hard.
         let mut hot: Vec<(u32, f32)> = self.hot_cells(c).collect();
-        hot.sort_unstable_by_key(|c| c.0);
+        hot.sort_by_key(|c| c.0);
         for (cell, deep) in &hot {
             let (cx, cy) = self.pools.spot(*cell);
             let s = self.pools.lift(*cell, *deep);
@@ -191,7 +193,7 @@ impl World {
         // The Warden and the Crown have braced themselves against worse.
         if !matches!(m.kind, MobKind::Warden | MobKind::Crown) && m.mode != Mode::Sleep { self.lets_go(m); m.reel(SET_STUNS); }
     }
-    fn door_in_line(&self, is: impl Fn(&Door) -> bool) -> Option<usize> { self.floor.doors.iter().enumerate().filter(|(_, d)| is(d)).filter_map(|(i, d)| { let c = d.center(); Some((self.in_line(c.0, c.1, 1.)?, i)) }).min_by(|a, b| a.0.total_cmp(&b.0)).map(|d| d.1) }
+    fn door_in_line(&self, is: impl Fn(&Door) -> bool) -> Option<usize> { self.floor.doors.iter().enumerate().filter(|(_, d)| is(d)).filter_map(|(i, d)| { let c = d.center(); Some((self.in_line(c.0, c.1, 1.)?, i)) }).min_by(|a, b| a.0.against(&b.0)).map(|d| d.1) }
     /// It can be seen from across the room.
     fn rime_door(&mut self, i: usize, on: bool) {
         if self.floor.doors[i].broken { return; }
@@ -215,30 +217,30 @@ impl World {
     }
 
     // ------------------------------------------------------------ Draw
-    fn weapon_comes(&self, at: Spot, l: &crate::lost::Lost) -> bool { l.suit.is_none() && l.shard.is_none() && (l.at.0 - self.player.x).hypot(l.at.1 - self.player.y) >= 1.2 && (self.in_line(l.at.0, l.at.1, 0.9).is_some() || self.about_spot(at, l.at.0, l.at.1, DRAW_REACH)) }
+    fn weapon_comes(&self, at: Spot, l: &crate::lost::Lost) -> bool { l.suit.is_none() && l.shard.is_none() && (l.at.0 - self.player.x).hypotenuse(l.at.1 - self.player.y) >= 1.2 && (self.in_line(l.at.0, l.at.1, 0.9).is_some() || self.about_spot(at, l.at.0, l.at.1, DRAW_REACH)) }
     /// Small things that anybody may pick up.
     fn thing_comes(&self, at: Spot, i: usize) -> bool {
         let (t, px, py) = (&self.floor.things[i], self.player.x, self.player.y);
-        !t.gone && matches!(t.kind, ThingKind::Gem | ThingKind::Key | ThingKind::Drop) && !self.in_satchel(i) && (t.x - px).hypot(t.y - py) >= 1.2
+        !t.gone && matches!(t.kind, ThingKind::Gem | ThingKind::Key | ThingKind::Drop) && !self.in_satchel(i) && (t.x - px).hypotenuse(t.y - py) >= 1.2
             && (self.in_line(t.x, t.y, 0.8).is_some() || self.about_spot(at, t.x, t.y, DRAW_REACH)) && clear(&self.floor, px, py, t.x, t.y, true)
     }
     /// What runs, about the place; and whether enough of it is not there yet.
     fn runs(&self, at: Spot) -> (Vec<(u32, Stuff, f32)>, bool) {
         let mut runs: Vec<(u32, Stuff, f32)> = self.pools.cells.iter().filter(|c| c.stuff.row().warmth.melts.is_none()).map(|c| (c.at, c.stuff, c.deep)).filter(|c| { let p = self.pools.spot(c.0); self.about_spot(at, p.0, p.1, DRAW_POOLS) }).collect();
-        runs.sort_unstable_by_key(|c| c.0);
-        let afar = runs.iter().filter(|c| { let p = self.pools.spot(c.0); (p.0 - at.x).hypot(p.1 - at.y) > 0.6 }).count() > 3;
+        runs.sort_by_key(|c| c.0);
+        let afar = runs.iter().filter(|c| { let p = self.pools.spot(c.0); (p.0 - at.x).hypotenuse(p.1 - at.y) > 0.6 }).count() > 3;
         (runs, afar)
     }
     /// A pillar or a piece of furniture that has been cut into loses what is hanging by little.
-    fn hangs(&self) -> Option<usize> { self.props.iter().filter(|p| p.body.left < p.body.skin.len() as u32).map(|p| p.thing).filter_map(|i| { let t = &self.floor.things[i]; (!t.gone && takes_blows(t.kind)).then_some(())?; Some((self.in_line(t.x, t.y, 0.6)?, i)) }).min_by(|a, b| a.0.total_cmp(&b.0)).map(|c| c.1) }
+    fn hangs(&self) -> Option<usize> { self.props.iter().filter(|p| p.body.left < p.body.skin.len() as u32).map(|p| p.thing).filter_map(|i| { let t = &self.floor.things[i]; (!t.gone && takes_blows(t.kind)).then_some(())?; Some((self.in_line(t.x, t.y, 0.6)?, i)) }).min_by(|a, b| a.0.against(&b.0)).map(|c| c.1) }
     /// What of somebody comes loose: places of brittle iron, and whether all of it does because it is small.
     fn body_comes(&self, m: &Mob) -> (Vec<usize>, bool) {
         if !parts(m.kind) { return (vec![], false); }
         let p = plan(m.figure());
         let mut off: Vec<usize> = (0..m.body.skin.len()).filter(|i| p.slots[*i].worn && m.body.skin[*i].held && m.body.skin[*i].frail > 0).collect();
-        off.sort_unstable_by_key(|i| (*i as u32).wrapping_mul(0x9e37_79b1));
+        off.sort_by_key(|i| (*i as u32).wrapping_mul(0x9e37_79b1));
         off.truncate((m.body.clad as f32 * DRAW_PLATES) as usize);
-        (off, p.slots.len() < DRAW_LIGHT && (self.player.x - m.x).hypot(self.player.y - m.y).max(0.1) > 1.)
+        (off, p.slots.len() < DRAW_LIGHT && (self.player.x - m.x).hypotenuse(self.player.y - m.y).larger(0.1) > 1.)
     }
     fn would_draw(&self, at: Spot) -> bool {
         self.lost.iter().any(|l| self.weapon_comes(at, l)) || (0..self.floor.things.len()).any(|i| self.thing_comes(at, i)) || self.hangs().is_some()
@@ -252,7 +254,7 @@ impl World {
             if !self.weapon_comes(at, &self.lost[k]) { continue; }
             let l = &mut self.lost[k];
             let (dx, dy) = (px - l.at.0, py - l.at.1);
-            let d = dx.hypot(dy);
+            let d = dx.hypotenuse(dy);
             // Up for so long, and as fast as gets it to the player's feet in that.
             let secs = 2. * DRAW_LIFTS / 14.;
             (l.v, l.spin, l.rests, l.t) = (V(dx / d * (d - 0.7) / secs, dy / d * (d - 0.7) / secs, DRAW_LIFTS), V(-dy / d * 9., dx / d * 9., 0.), false, 0.);
@@ -266,7 +268,7 @@ impl World {
         }
         self.reel_in((at.x, at.y), DRAW_REACH);
         if let Some(i) = self.hangs() {
-            let a = { let t = &self.floor.things[i]; (py - t.y).atan2(px - t.x) };
+            let a = { let t = &self.floor.things[i]; (py - t.y).arctangent2(px - t.x) };
             let c = self.aimed(self.player.face, true);
             self.chip(i, DRAW_PULLS, a, c);
         }
@@ -282,7 +284,7 @@ impl World {
         let (off, light) = self.body_comes(m);
         let p = plan(m.figure());
         let (dx, dy) = (self.player.x - m.x, self.player.y - m.y);
-        let d = dx.hypot(dy).max(0.1);
+        let d = dx.hypotenuse(dy).larger(0.1);
         for &i in &off {
             let s = m.body.drop(&p.slots[i], i);
             let u = (i % 13) as f32 / 13. - 0.5;
@@ -310,8 +312,8 @@ impl World {
             if hurt && d.kind == DoorKind::Door && let Some(k) = self.in_line(c.0, c.1, 1.) { all.push((k, Broken::Door(i))); }
         }
         for (i, g) in self.sim.gaps.iter().enumerate() { if let Some(d) = self.in_line(g.x as f32 + 0.5, g.y as f32 + 0.5, 0.7) { all.push((d, Broken::Gap(i))); } }
-        if let Some(m) = at.mob.and_then(|id| self.mobs.iter().find(|m| m.id == id)).filter(|m| parts(m.kind) && (m.hp < m.max_hp || !m.whole())) { all.push(((m.x - self.player.x).hypot(m.y - self.player.y), Broken::Mob(m.id))); }
-        if let Some((_, b)) = all.into_iter().min_by(|a, b| a.0.total_cmp(&b.0)) { return Some(b); }
+        if let Some(m) = at.mob.and_then(|id| self.mobs.iter().find(|m| m.id == id)).filter(|m| parts(m.kind) && (m.hp < m.max_hp || !m.whole())) { all.push(((m.x - self.player.x).hypotenuse(m.y - self.player.y), Broken::Mob(m.id))); }
+        if let Some((_, b)) = all.into_iter().min_by(|a, b| a.0.against(&b.0)) { return Some(b); }
         let g = &self.player.gear;
         if g.cracked { return Some(Broken::Lamp); }
         if g.plates.as_ref().is_some_and(|(_, b)| b.worn < b.clad) { return Some(Broken::Plates); }
@@ -362,7 +364,7 @@ impl World {
     fn mend_door(&mut self, i: usize) {
         let f = door_figure(&self.floor, &self.floor.doors[i]);
         let was = self.building.leaves.iter().position(|l| l.door == i).map(|k| self.building.leaves.swap_remove(k));
-        if let Some(l) = &was { self.building.leaf_rev = self.building.leaf_rev.max(l.body.rev); }
+        if let Some(l) = &was { self.building.leaf_rev = self.building.leaf_rev.larger(l.body.rev); }
         self.owes(f, |i| was.as_ref().and_then(|l| l.body.skin.get(i)).is_none_or(|s| !s.held));
         let d = &mut self.floor.doors[i];
         // It stands open, and shuts by itself like any other.
@@ -373,7 +375,7 @@ impl World {
     /// Whether there is room for a wall where one came down.
     fn gap_free(&self, i: usize) -> Result<(), String> {
         let (x, y) = (self.sim.gaps[i].x, self.sim.gaps[i].y);
-        let on = |a: f32, b: f32| (a - x as f32 - 0.5).abs().max((b - y as f32 - 0.5).abs()) < 1.;
+        let on = |a: f32, b: f32| (a - x as f32 - 0.5).abs().larger((b - y as f32 - 0.5).abs()) < 1.;
         if on(self.player.x, self.player.y) || self.mobs.iter().any(|m| !m.gone && on(m.x, m.y)) { return Err("Not with somebody standing in it.".into()); }
         if self.floor.things.iter().any(|t| lies_on(t, x, y) && t.kind != ThingKind::Rubble) || self.lost.iter().any(|l| l.figure != gem_matter::Figure::Block && on(l.at.0, l.at.1)) { return Err("Something lies in the way of it.".into()); }
         Ok(())
@@ -381,7 +383,7 @@ impl World {
     /// A wall that came down goes up again as cracked as it was, so whoever is behind it can still come through.
     fn mend_gap(&mut self, i: usize) {
         let (x, y) = (self.sim.gaps[i].x, self.sim.gaps[i].y);
-        let on = |a: f32, b: f32| (a - x as f32 - 0.5).abs().max((b - y as f32 - 0.5).abs()) < 1.;
+        let on = |a: f32, b: f32| (a - x as f32 - 0.5).abs().larger((b - y as f32 - 0.5).abs()) < 1.;
         let k = (y * self.floor.w + x) as usize;
         self.sim.owing[self.floor.faced(k) as usize] += GAP_OWES;
         // Its own stones go back into it.
@@ -418,7 +420,7 @@ impl World {
         let p = plan(*f);
         let stuff = p.slots.iter().find(|s| s.worn).map_or(Stuff::Iron, |s| s.stuff);
         let gaps: Vec<usize> = (0..b.skin.len()).filter(|i| p.slots[*i].worn && !b.skin[*i].held).collect();
-        let n = gaps.len().min((b.clad as f32 * PLATES_REGROW).ceil() as usize);
+        let n = gaps.len().smaller((b.clad as f32 * PLATES_REGROW).ceil() as usize);
         for &i in &gaps[..n] { b.put(p, i, fresh(&p.slots[i], 0.)); }
         self.sim.owing[stuff as usize] += (n as u32).saturating_sub(takes as u32);
     }

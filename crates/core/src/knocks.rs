@@ -6,6 +6,7 @@
 //!
 //! It counts for somebody. On the last floor over the Crown a full count is answered: one knock, from down the stair.
 
+use gem_matter::same::Same;
 use crate::state::*;
 use crate::tuning::knocks::*;
 use gem_matter::Can;
@@ -43,7 +44,7 @@ impl World {
                 k.done += 1;
                 k.next = time + gap(k.done);
                 // On its breast, which is in front of it.
-                let (x, y) = (m.x + m.face.cos() * 0.4, m.y + m.face.sin() * 0.4);
+                let (x, y) = (m.x + m.face.cosine() * 0.4, m.y + m.face.sine() * 0.4);
                 self.events.push(Event { kind: Ev::Knock, x, y, h: m.h + 1.5, n: k.done as f32, cells: k.of as u64, mob: Some(m.kind) });
                 if k.done == k.of { k.rests = time + RESTS; if self.depth == crate::tuning::FLOORS { k.answer = Some(time + ANSWERS); } }
             }

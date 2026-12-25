@@ -7,6 +7,8 @@
 //!
 //! They deal in stuffs and not in gems. Iron worn off a blade is put back as iron, by the grain.
 
+use gem_matter::same::Same;
+use gem_matter::same::Alike;
 use crate::home::Fate;
 use crate::house::HEARTH;
 use crate::map::*;
@@ -84,14 +86,14 @@ impl Person {
     /// What they do at an hour of the day. Whoever has not begun yet is still at what they did last night.
     pub fn at(&self, hour: f32) -> &'static Turn {
         let latest = |t: &&Turn| t.from;
-        let by = |a: &&Turn, b: &&Turn| latest(a).total_cmp(&latest(b));
+        let by = |a: &&Turn, b: &&Turn| latest(a).against(&latest(b));
         self.day.iter().filter(|t| t.from <= hour).max_by(by).or_else(|| self.day.iter().max_by(by)).expect("everybody has a day")
     }
     /// How much the player has that is money to them: grains of what they can use, and nothing else.
     fn has(&self, by: &Player) -> u32 { by.craft.store.all().filter(|(s, _)| (self.takes)(*s)).map(|s| s.1 as u32).sum() }
     fn pay(&self, by: &mut Player, n: u16) {
         let mut left = n;
-        for s in Stuff::ALL.into_iter().filter(|s| (self.takes)(*s)) { let k = left.min(by.craft.store.of(s)); by.craft.store.spend(s, k); left -= k; }
+        for s in Stuff::ALL.into_iter().filter(|s| (self.takes)(*s)) { let k = left.smaller(by.craft.store.of(s)); by.craft.store.spend(s, k); left -= k; }
     }
 }
 
@@ -105,7 +107,7 @@ impl World {
             let t = p.at(hour);
             let (x, y) = self.free_near(t.at.0, t.at.1);
             let m = self.spawn(p.kind, x, y);
-            m.face = (t.faces.1 - y).atan2(t.faces.0 - x);
+            m.face = (t.faces.1 - y).arctangent2(t.faces.0 - x);
         }
         self.sim.rng = dice;
         // What he did before anybody came.
@@ -117,8 +119,8 @@ impl World {
     fn folk_lamp(&self, m: &Mob, now: &Turn) -> Option<(Turn, Option<usize>)> {
         if m.kind != MobKind::Lamplighter || now.does == Does::Sleeps { return None; }
         let lit = burns_at(self.hour());
-        let far = |t: &Thing| (t.x - m.x).hypot(t.y - m.y);
-        let next = self.floor.things.iter().filter(|t| t.kind == ThingKind::Lamppost && !t.gone && t.on != lit).min_by(|a, b| far(a).total_cmp(&far(b)));
+        let far = |t: &Thing| (t.x - m.x).hypotenuse(t.y - m.y);
+        let next = self.floor.things.iter().filter(|t| t.kind == ThingKind::Lamppost && !t.gone && t.on != lit).min_by(|a, b| far(a).against(&far(b)));
         // From under it, on the road.
         if let Some(t) = next { let o = t.out(); return Some((Turn { from: 0., at: (t.x + o.0, t.y + o.1), faces: (t.x, t.y), does: Does::Works }, Some(t.id))); }
         (self.sky.night_is() == Night::Lanterns && self.sky.night()).then_some((Turn { from: 0., at: (86.5, 75.5), faces: (86.5, 84.), does: Does::Stands }, None))
@@ -145,13 +147,13 @@ impl World {
             m.face = eased(m.face, dir);
             return;
         }
-        let off = (t.at.0 - m.x).hypot(t.at.1 - m.y);
+        let off = (t.at.0 - m.x).hypotenuse(t.at.1 - m.y);
         if off > THERE && !(m.mode != Mode::Idle && off < THERE * 2.) {
             m.set(Mode::Idle);
             // Nobody walks through anybody. After a while they mind less.
             if d < 0.75 && angle_gap(dir, m.face) < 1. && m.timer < WAITS { m.timer += DT; return; }
             if d > 1.5 { m.timer = 0.; }
-            if !self.folk_walks(m, who, t.at) { m.face = eased(m.face, (t.faces.1 - m.y).atan2(t.faces.0 - m.x)); }
+            if !self.folk_walks(m, who, t.at) { m.face = eased(m.face, (t.faces.1 - m.y).arctangent2(t.faces.0 - m.x)); }
             return;
         }
         if let Some((_, Some(i))) = lamp && m.mode == Mode::Kneel && m.t > LIGHTS_IN {
@@ -164,7 +166,7 @@ impl World {
         self.folk_hearth(m, t);
         m.set(match t.does { Does::Works => Mode::Kneel, Does::Stands => Mode::Idle, Does::Sleeps => Mode::Sleep });
         // Who has been hurt turns their back.
-        m.face = eased(m.face, if sore && sees { dir + std::f32::consts::PI } else { (t.faces.1 - m.y).atan2(t.faces.0 - m.x) });
+        m.face = eased(m.face, if sore && sees { dir + std::f32::consts::PI } else { (t.faces.1 - m.y).arctangent2(t.faces.0 - m.x) });
         // Iron on iron, whenever the hammer comes down.
         if t.does == Does::Works && PEOPLE[who].trade == Trade::Edge {
             let (long, _) = gem_matter::span(m.figure(), gem_matter::Act::Kneel);
@@ -174,7 +176,7 @@ impl World {
     }
     /// Who comes home for the evening lights the fire there, and who lies down puts it out. If it goes out before that they see to it.
     fn folk_hearth(&mut self, m: &Mob, t: &Turn) {
-        if m.kind != MobKind::Lamplighter || t.does == Does::Works || (t.at.0 - HEARTH.0).hypot(t.at.1 - HEARTH.1) > 3. { return; }
+        if m.kind != MobKind::Lamplighter || t.does == Does::Works || (t.at.0 - HEARTH.0).hypotenuse(t.at.1 - HEARTH.1) > 3. { return; }
         let up = t.does == Does::Stands;
         if m.t % SEES_TO < SEES_TO - DT { return; }
         let Some(i) = self.floor.things.iter().position(|t| t.kind == ThingKind::Brazier && !t.gone && (t.x, t.y) == HEARTH) else { return };
@@ -190,7 +192,7 @@ impl World {
         let (had, field) = &mut s.rounds[who];
         if *had != key { *had = key; field.flood(to.0, to.1, &s.walk, FAR - 1); }
         let pace = PACE * m.legs();
-        if (to.0 - m.x).hypot(to.1 - m.y) < 1.5 && crate::mobs::open_line(&self.floor, m.feet_at(), to, 0.25, &self.sim.walk) { self.go(m, to, pace, 0.25); return true; }
+        if (to.0 - m.x).hypotenuse(to.1 - m.y) < 1.5 && crate::mobs::open_line(&self.floor, m.feet_at(), to, 0.25, &self.sim.walk) { self.go(m, to, pace, 0.25); return true; }
         let field = &self.sim.rounds[who].1;
         let Some(a) = field.step(m.x, m.y, false) else { return false };
         let b = field.step(a.0, a.1, false).filter(|b| crate::mobs::open_line(&self.floor, m.feet_at(), *b, 0.25, &self.sim.walk));
@@ -211,7 +213,7 @@ impl World {
     /// The player did this. It is remembered by whoever it was done to, and by whoever saw it.
     pub(crate) fn folk_minds(&mut self, m: &Mob) {
         for (i, p) in PEOPLE.iter().enumerate() {
-            let saw = self.sim.folk.iter().any(|f| f.kind == p.kind && f.id != m.id && (f.x - m.x).hypot(f.y - m.y) < SEES_IT && clear(&self.floor, f.x, f.y, m.x, m.y, false));
+            let saw = self.sim.folk.iter().any(|f| f.kind == p.kind && f.id != m.id && (f.x - m.x).hypotenuse(f.y - m.y) < SEES_IT && clear(&self.floor, f.x, f.y, m.x, m.y, false));
             let r = &mut self.home.folk[i].sore;
             if p.kind == m.kind { *r = SORE_MOST; } else if saw { *r = (*r).max(1); }
         }

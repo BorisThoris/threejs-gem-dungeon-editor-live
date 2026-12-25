@@ -6,6 +6,8 @@
 //! A `Slab` is one tile. `state`: 0 as it was built, then `CRACKED`, `GOING`, `HOLE`. `t`: how far gone it is, 1 being all it
 //! can take, and from there the seconds it has been going. `n`: which patch it belongs to.
 
+use gem_matter::same::Same;
+use gem_matter::same::Alike;
 use crate::ether::Body;
 use crate::lost::Lost;
 use crate::map::*;
@@ -60,7 +62,7 @@ pub fn dug(t: &Thing) -> bool { t.kind == ThingKind::Slab && t.n >= DUG }
 /// Whether a stone in the floor is held by nothing: thin ground, or a flag over teeth. True once it is cracked.
 pub fn loose(t: &Thing) -> Option<bool> { (!t.gone && !dug(t) && matches!(t.kind, ThingKind::Slab | ThingKind::Flag)).then_some(t.state > 0) }
 /// How thick it still is.
-fn thick(t: &Thing) -> f32 { if dug(t) { (WHOLE * (1. - t.t)).max(THICK) } else { THICK } }
+fn thick(t: &Thing) -> f32 { if dug(t) { (WHOLE * (1. - t.t)).larger(THICK) } else { THICK } }
 
 /// How much a slab carries for as long as one likes, in grains of stone, as `World::weight_on` counts: less where it burns.
 fn bears(thick: f32, hot: bool) -> f32 { Stuff::Stone.slab(thick, 1., if hot { ALIGHT } else { 0 }, 0) }
@@ -85,7 +87,7 @@ fn patches(f: &Floor, lies: impl Iterator<Item = usize>, rng: &mut Rng) -> Vec<V
     let mut at: Vec<(i32, i32)> = (0..f.tiles.len() as i32).map(|i| (i % f.w, i / f.w)).filter(|(x, y)| {
         let i = id(*x, *y);
         f.room_at[i] >= 0 && f.rooms[f.room_at[i] as usize].kind == RoomKind::Normal && f.tiles[i] == Tile::Floor
-            && (f.start.0 - *x as f32).hypot(f.start.1 - *y as f32) > FROM_START
+            && (f.start.0 - *x as f32).hypotenuse(f.start.1 - *y as f32) > FROM_START
     }).collect();
     rng.shuffle(&mut at);
     let walked = |gone: &[Vec<usize>]| {
@@ -146,7 +148,7 @@ impl World {
                 _ => if turn % EVERY == 0 {
                     let (tx, ty) = (t.x.floor() as i32, t.y.floor() as i32);
                     let k = self.weight_on(tx, ty) / bears(thick(t), self.fires.iter().any(|f| (f.x, f.y) == (tx, ty)));
-                    if k > 1. { self.ground_worn(i, EVERY as f32 * DT / LASTS * k.min(MOST)); }
+                    if k > 1. { self.ground_worn(i, EVERY as f32 * DT / LASTS * k.smaller(MOST)); }
                 }
             }
         }
@@ -157,7 +159,7 @@ impl World {
     pub(crate) fn ground_dug(&mut self, i: usize, by: f32) {
         let t = &mut self.floor.things[i];
         if t.state >= GOING { return; }
-        t.t = (t.t + by).min(1.);
+        t.t = (t.t + by).smaller(1.);
         let cracks = if dug(t) { 1. - THICK / WHOLE } else { CRACKS };
         let (x, y, far) = (t.x, t.y, t.t);
         let now = if far >= 1. { GOING } else if far >= cracks { CRACKED } else { 0 };
@@ -167,7 +169,7 @@ impl World {
         self.emit(Ev::GroundCracks, x, y, far);
         self.noise(x, y, noise::HIT, true);
         self.draws_below(false);
-        if (self.player.x - x).hypot(self.player.y - y) < 1.2 { self.say(if now == GOING { "The floor is going." } else { "The floor cracks under you. There is nothing below it." }); }
+        if (self.player.x - x).hypotenuse(self.player.y - y) < 1.2 { self.say(if now == GOING { "The floor is going." } else { "The floor cracks under you. There is nothing below it." }); }
     }
     /// Something struck the floor here, as hard as `force`: 1 breaks a slab that nothing has touched.
     pub(crate) fn ground_struck(&mut self, x: f32, y: f32, force: f32) {
@@ -180,7 +182,7 @@ impl World {
     pub(crate) fn ground_blown(&mut self, x: f32, y: f32, r: f32) {
         for i in 0..self.floor.things.len() {
             let t = &self.floor.things[i];
-            let d = (t.x - x).hypot(t.y - y);
+            let d = (t.x - x).hypotenuse(t.y - y);
             if t.kind == ThingKind::Slab && !t.gone && d < r && nav::clear(&self.floor, x, y, t.x, t.y, true) { self.ground_worn(i, BLAST * (1. - d / r)); }
         }
     }
@@ -270,7 +272,7 @@ impl World {
     /// Somebody who is pushed over the edge does not stop at it.
     pub(crate) fn ground_tips(&mut self, m: &mut Mob, angle: f32, push: f32) {
         if push <= 0. || m.h >= 0.3 || m.rooted() { return; }
-        let (x, y) = (m.x + angle.cos() * TIPS, m.y + angle.sin() * TIPS);
+        let (x, y) = (m.x + angle.cosine() * TIPS, m.y + angle.sine() * TIPS);
         let at = self.floor.idx(x, y);
         if self.floor.things.iter().any(|t| open(t) && self.floor.idx(t.x, t.y) == at) { (m.x, m.y) = (at as i32 % self.floor.w, at as i32 / self.floor.w).into_mid(); }
     }
@@ -279,7 +281,7 @@ impl World {
         if self.phase != Phase::Play || self.depth == 0 || self.depth >= FLOORS { return; }
         let (x, y) = (self.player.x, self.player.y);
         self.emit(Ev::Descend, x, y, self.depth as f32);
-        let n = HURTS.min(self.player.lives - 1);
+        let n = HURTS.smaller(self.player.lives - 1);
         self.lose(n, "a fall", Stuff::Stone, x, y);
         // The floor meets the legs first.
         self.wounded(&crate::wounds::Strike::QUAKE, n, x, y);
@@ -301,7 +303,7 @@ impl World {
         (0..f.tiles.len()).filter(|&i| !taken[i] && f.tiles[i] == Tile::Floor && !self.sim.walk[i] && f.door_at[i] < 0 && f.room_at[i] >= 0
             && matches!(f.rooms[f.room_at[i] as usize].kind, RoomKind::Normal | RoomKind::Start | RoomKind::Treasure))
             .map(|i| (i as i32 % f.w, i as i32 / f.w).into_mid()).filter(|p| !not.contains(p) && far(p.0, p.1))
-            .min_by(|a, b| (a.0 - x).hypot(a.1 - y).total_cmp(&(b.0 - x).hypot(b.1 - y)))
+            .min_by(|a, b| (a.0 - x).hypotenuse(a.1 - y).against(&(b.0 - x).hypotenuse(b.1 - y)))
     }
     /// What came down before the player, or with them, is where it landed. After `rebuild`.
     pub(crate) fn ground_lands(&mut self) {
@@ -320,7 +322,7 @@ impl World {
         if let Some((x, y)) = you {
             let foes: Vec<(f32, f32, f32)> = self.mobs.iter().filter(|m| !m.gone).map(|m| (m.x, m.y, if m.kind == MobKind::Warden { FROM_WARDEN } else { FROM_FOES })).collect();
             let f = &self.floor;
-            let quiet = |x: f32, y: f32| foes.iter().all(|m| (m.0 - x).hypot(m.1 - y) > m.2);
+            let quiet = |x: f32, y: f32| foes.iter().all(|m| (m.0 - x).hypotenuse(m.1 - y) > m.2);
             let (tx, ty) = self.ground_under(&reach, x, y, &[], quiet).unwrap_or(f.start);
             off = (tx - x, ty - y);
             used.push((tx, ty));
@@ -342,14 +344,14 @@ impl World {
         for f in all {
             let (x, y) = (f.x + off.0, f.y + off.1);
             // Nobody waits at the foot of the stair.
-            let clear = |x: f32, y: f32| you.is_some() || (x - sx).hypot(y - sy) > FROM_FOES;
+            let clear = |x: f32, y: f32| you.is_some() || (x - sx).hypotenuse(y - sy) > FROM_FOES;
             match f.what {
                 What::You => {}
                 What::Mob { kind, hp, clad, body } => {
                     let Some((x, y)) = self.ground_under(&reach, x, y, &used, clear) else { continue };
                     used.push((x, y));
                     let m = self.spawn(kind, x, y);
-                    (m.hp, m.clad, m.body, m.gone) = (hp.min(m.max_hp), clad, *body, false);
+                    (m.hp, m.clad, m.body, m.gone) = (hp.smaller(m.max_hp), clad, *body, false);
                     // It has the wind knocked out of it, as you have.
                     m.set(Mode::Stagger);
                     m.timer = STUNS;
@@ -377,7 +379,7 @@ impl World {
     pub(crate) fn ground_forgives(&mut self) {
         if !self.fallen.iter().any(|f| f.depth == self.depth && matches!(f.what, What::You)) { return; }
         let p = &mut self.player;
-        p.owed = p.owed.min(self.floor.free_gems + p.gems - self.floor.toll).max(0);
+        p.owed = p.owed.smaller(self.floor.free_gems + p.gems - self.floor.toll).max(0);
     }
 
     // ------------------------------------------------------------ what others ask

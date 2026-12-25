@@ -4,6 +4,7 @@
 //! can do anything to anything, or all of it has been read somewhere before, the old lines stand: first those of that floor, in their
 //! order. Nothing is read a second time before everything has been read once (`Home::read`), but on the same wall.
 
+use gem_matter::same::Alike;
 use crate::craft::capital;
 use crate::data::{WRITINGS, WRITTEN};
 use crate::ether::figure;
@@ -130,7 +131,7 @@ impl World {
         let read = &self.home.read;
         if let Some((r, l)) = said.iter().find(|s| !read.rows.contains(&s.0)) { return (Says::Room(*r), l.clone()); }
         let of = |f: usize| (WRITTEN[f]..WRITTEN.get(f + 1).copied().unwrap_or(WRITINGS.len())).find(|k| read.lines >> k & 1 == 0);
-        let here = (self.depth.max(1) as usize - 1).min(WRITTEN.len() - 1);
+        let here = (self.depth.max(1) as usize - 1).smaller(WRITTEN.len() - 1);
         // Everything has been read: it begins again.
         let k = of(here).or_else(|| (0..WRITTEN.len()).find_map(of)).unwrap_or(WRITTEN[here]);
         (Says::Shift(k), WRITINGS[k].into())

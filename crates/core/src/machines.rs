@@ -15,6 +15,8 @@
 //! how long its latch has been slipping; `v` its darts; `on` when it strains at a latch that is held down. Of a weight: `t` is how far down
 //! it is. Of a tile of chain: `state` is `DEAD` when it is broken. Of a lever: `state` is 1 when it is down, and `t` how far it is.
 
+use gem_matter::same::Same;
+use gem_matter::same::Alike;
 use crate::building::SIDES;
 use crate::crumbs::Off;
 use crate::ether::Body;
@@ -47,7 +49,7 @@ pub fn made(t: &Thing) -> Figure { [Figure::Line, Figure::LineBend, Figure::Line
 const TEE: u8 = 2;
 /// Which ways a tile of chain goes from its middle.
 fn arms(t: &Thing) -> Vec<(i32, i32)> {
-    let (a, b) = (t.face.cos().round() as i32, t.face.sin().round() as i32);
+    let (a, b) = (t.face.cosine().round() as i32, t.face.sine().round() as i32);
     [(-a, -b), (a, b), (b, -a)].into_iter().enumerate().filter(|(k, _)| match t.v { 0 => *k < 2, 1 => *k != 1, _ => true }).map(|a| a.1).collect()
 }
 /// Which of the links a place in a tile of chain belongs to. None for the groove it lies in, and for the pin.
@@ -63,7 +65,7 @@ fn links(f: Figure) -> &'static [Option<u8>] {
             // What comes in from the side has links of its own.
             let arm = f == Figure::LineTee && x > 0.05;
             let along = if f != Figure::LineBend || y < -0.06 { y } else { x };
-            (q.2 > GROOVE && s.stuff == Stuff::Iron).then(|| if arm { LINKS + ((x * LINKS as f32) as usize).min(ARM_LINKS - 1) } else { (((along + 0.5) * LINKS as f32).max(0.) as usize).min(LINKS - 1) } as u8)
+            (q.2 > GROOVE && s.stuff == Stuff::Iron).then(|| if arm { LINKS + ((x * LINKS as f32) as usize).smaller(ARM_LINKS - 1) } else { (((along + 0.5) * LINKS as f32).larger(0.) as usize).smaller(LINKS - 1) } as u8)
         }).collect()
     })
 }
@@ -85,7 +87,7 @@ fn way(a: (f32, f32), b: (f32, f32)) -> (f32, f32) { let (x, y) = (b.0 - a.0, b.
 /// The shortest way over bare floor from one tile to any of others, straight on at first if there is a choice. Without the tile it starts in.
 /// It may go to a tile that is not bare: that is where it comes in at another chain.
 fn chain_over(f: &Floor, bare: &[bool], from: usize, to: &[usize], first: (i32, i32)) -> Option<Vec<(f32, f32)>> {
-    let mut came: std::collections::HashMap<usize, usize> = [(from, from)].into();
+    let mut came: gem_matter::same::Found<usize, usize> = [(from, from)].into();
     let mut q = std::collections::VecDeque::from([(from, 0)]);
     let mut ways = [first, (first.1, first.0), (-first.1, -first.0), (-first.0, -first.1)];
     ways.sort_by_key(|w| *w != first);
@@ -133,8 +135,8 @@ impl World {
         all.sort_by_key(|(a, b)| a * a + b * b);
         let on = |x: f32, y: f32| x > 1. && y > 1. && x < f.w as f32 - 1. && y < f.h as f32 - 1.;
         all.into_iter().map(|(a, b)| (x + a as f32, y + b as f32)).find(|p| {
-            on(p.0, p.1) && (-1..=1).all(|b| (-1..=1).all(|a| bare[f.idx(p.0 + a as f32, p.1 + b as f32)])) && (p.0 - f.start.0).hypot(p.1 - f.start.1) > FROM_START
-                && !self.mobs.iter().any(|m| (m.x - p.0).hypot(m.y - p.1) < 0.8) && self.bow_stands(p.0, p.1).is_some()
+            on(p.0, p.1) && (-1..=1).all(|b| (-1..=1).all(|a| bare[f.idx(p.0 + a as f32, p.1 + b as f32)])) && (p.0 - f.start.0).hypotenuse(p.1 - f.start.1) > FROM_START
+                && !self.mobs.iter().any(|m| (m.x - p.0).hypotenuse(m.y - p.1) < 0.8) && self.bow_stands(p.0, p.1).is_some()
         })
     }
     /// Builds the machine a plate is part of, in the wall at one end of its row, or joins it to the one that hangs there. Says whether there
@@ -173,7 +175,7 @@ impl World {
             has.push((side.0 as i32, side.1 as i32));
             // Straight on where two of the three are across from one another, with the third to its right.
             t.v = TEE;
-            t.face = SIDES.iter().map(|s| (s.1 as f32).atan2(s.0 as f32)).find(|f| arms(&Thing { face: *f, ..t.clone() }).iter().all(|a| has.contains(a))).expect("three ways are always a tee");
+            t.face = SIDES.iter().map(|s| (s.1 as f32).arctangent2(s.0 as f32)).find(|f| arms(&Thing { face: *f, ..t.clone() }).iter().all(|a| has.contains(a))).expect("three ways are always a tee");
             self.props.retain(|p| p.thing != k);
         }
         let next = met.unwrap_or(end) as i32 + 2;
@@ -186,7 +188,7 @@ impl World {
             let t = self.floor.add_thing(ThingKind::Line, p.0, p.1, room);
             t.n = if k + 1 < chain.len() { first + k as i32 + 1 + 2 } else { next };
             // A corner is built one way about. Gone through from its other end it is the other.
-            (t.v, t.face) = if cross.abs() < 0.5 { (0, a.1.atan2(a.0)) } else if cross < 0. { (1, a.1.atan2(a.0)) } else { (1, (-b.1).atan2(-b.0)) };
+            (t.v, t.face) = if cross.abs() < 0.5 { (0, a.1.arctangent2(a.0)) } else if cross < 0. { (1, a.1.arctangent2(a.0)) } else { (1, (-b.1).arctangent2(-b.0)) };
         }
         if chain.is_empty() { next } else { first + 2 }
     }
@@ -215,13 +217,13 @@ impl World {
         let far = |p: (f32, f32)| (p.0 - x).abs() + (p.1 - y).abs();
         // One that a frame beside it hangs on already.
         let mut has: Vec<(f32, usize)> = f.things.iter().filter(|t| t.kind == ThingKind::Sinker && !t.gone && t.n == 0 && t.room == room).map(|t| (far((t.x, t.y)), t.id)).filter(|t| t.0 < FRAMES_OFF).collect();
-        has.sort_by(|a, b| a.0.total_cmp(&b.0));
+        has.sort_by(|a, b| a.0.against(&b.0));
         if has.into_iter().any(|(_, w)| self.chain_to(i, w)) { return true; }
         let f = &self.floor;
         let bare = self.chain_bare(f.idx(x, y));
         let mut all: Vec<(f32, (f32, f32), usize)> = (0..f.tiles.len()).filter(|&k| bare[k] && f.room_at[k] == room as i16).map(|k| ((k as i32 % f.w) as f32 + 0.5, (k as i32 / f.w) as f32 + 0.5))
             .filter(|p| far(*p) < FRAMES_OFF).flat_map(|p| (0..4).map(move |s| (far(p), p, s))).filter(|(_, p, s)| self.wall_bears(*p, *s)).collect();
-        all.sort_by(|a, b| a.0.total_cmp(&b.0));
+        all.sort_by(|a, b| a.0.against(&b.0));
         for (_, p, s) in all {
             let o = SIDES[s];
             let t = self.floor.add_thing(ThingKind::Sinker, p.0 - o.0 as f32 * HUNG, p.1 - o.1 as f32 * HUNG, room);
@@ -234,7 +236,7 @@ impl World {
     }
     /// Whether there is anything to throw a frame up with: its weight, by whole chains, and some way for that to go.
     pub(crate) fn frame_thrown_by(&self, i: usize) -> Option<usize> { self.pull_ends(i).filter(|w| self.weight_falls(*w)) }
-    pub(crate) fn frame_goes_up(&mut self, i: usize) { if let Some(w) = self.pull_ends(i) { self.floor.things[w].t = (self.floor.things[w].t + 1. / WINDS).min(1.); } }
+    pub(crate) fn frame_goes_up(&mut self, i: usize) { if let Some(w) = self.pull_ends(i) { self.floor.things[w].t = (self.floor.things[w].t + 1. / WINDS).smaller(1.); } }
 
     // ------------------------------------------------------------ the lever
     /// A lever for every gate, where there is a place for one: by a wall of the same room, a few steps off and in sight of it, so that
@@ -246,14 +248,14 @@ impl World {
             let (gate, room, f) = ((t.x.floor() + 0.5, t.y.floor() + 0.5), t.room, &self.floor);
             let bare = self.chain_bare(f.idx(gate.0, gate.1));
             let at = |i: usize| ((i as i32 % f.w) as f32 + 0.5, (i as i32 / f.w) as f32 + 0.5);
-            let far = |i: usize| { let p = at(i); (p.0 - gate.0).hypot(p.1 - gate.1) };
+            let far = |i: usize| { let p = at(i); (p.0 - gate.0).hypotenuse(p.1 - gate.1) };
             let mut all: Vec<usize> = (0..f.tiles.len()).filter(|&i| {
                 let p = at(i);
                 bare[i] && f.room_at[i] == room as i16 && (LEVER_OFF.0..LEVER_OFF.1).contains(&far(i)) && self.leans(p).is_some() && crate::nav::clear(f, p.0, p.1, gate.0, gate.1, false)
-                    && !f.things.iter().any(|t| !t.gone && (t.x - p.0).hypot(t.y - p.1) < LEVER_ROOM) && !f.doors.iter().any(|d| { let c = d.center(); (c.0 - p.0).hypot(c.1 - p.1) < LEVER_ROOM * 2. })
-                    && !self.mobs.iter().any(|m| (m.x - p.0).hypot(m.y - p.1) < LEVER_ROOM) && (p.0 - f.start.0).hypot(p.1 - f.start.1) > LEVER_ROOM
+                    && !f.things.iter().any(|t| !t.gone && (t.x - p.0).hypotenuse(t.y - p.1) < LEVER_ROOM) && !f.doors.iter().any(|d| { let c = d.center(); (c.0 - p.0).hypotenuse(c.1 - p.1) < LEVER_ROOM * 2. })
+                    && !self.mobs.iter().any(|m| (m.x - p.0).hypotenuse(m.y - p.1) < LEVER_ROOM) && (p.0 - f.start.0).hypotenuse(p.1 - f.start.1) > LEVER_ROOM
             }).collect();
-            all.sort_by(|a, b| (far(*a) - LEVER_BEST).abs().total_cmp(&(far(*b) - LEVER_BEST).abs()));
+            all.sort_by(|a, b| (far(*a) - LEVER_BEST).abs().against(&(far(*b) - LEVER_BEST).abs()));
             for p in all.into_iter().map(at).collect::<Vec<_>>() {
                 let i = self.floor.add_thing(ThingKind::Lever, p.0, p.1, room).id;
                 if self.lever_to(i, g) { break; }
@@ -293,9 +295,9 @@ impl World {
     /// Joins a lever to the nearest thing in its room that one can pull at.
     pub fn lever_for(&mut self, i: usize) -> bool {
         let (x, y, room) = { let t = &self.floor.things[i]; (t.x, t.y, t.room) };
-        let far = |t: &Thing| (t.x - x).hypot(t.y - y);
+        let far = |t: &Thing| (t.x - x).hypotenuse(t.y - y);
         let mut all: Vec<&Thing> = self.floor.things.iter().filter(|t| matches!(t.kind, ThingKind::Sluice | ThingKind::Wallbow) && !t.gone && t.room == room).collect();
-        all.sort_by(|a, b| far(a).total_cmp(&far(b)));
+        all.sort_by(|a, b| far(a).against(&far(b)));
         all.into_iter().map(|t| t.id).collect::<Vec<_>>().into_iter().any(|e| self.lever_to(i, e))
     }
     /// It goes where it was put. One that has lost its arm pulls no more.
@@ -316,7 +318,7 @@ impl World {
         let (dx, dy) = (-SIDES[side].0 as f32, -SIDES[side].1 as f32);
         let (i, tx, ty) = (f.idx(ex + dx, ey + dy), (ex + dx).floor() as i32, (ey + dy).floor() as i32);
         f.tiles[i] == Tile::Wall && f.door_at[i] < 0 && f.ceil_at(ex, ey) - f.ground_at(ex, ey) >= HEADROOM
-            && self.building.weak_at(tx, ty).is_none() && self.secrets.hollows.iter().all(|h| (h.seam.0 - tx).abs().max((h.seam.1 - ty).abs()) > 1)
+            && self.building.weak_at(tx, ty).is_none() && self.secrets.hollows.iter().all(|h| (h.seam.0 - tx).abs().larger((h.seam.1 - ty).abs()) > 1)
             && f.things.iter().all(|t| t.gone || !is_hung(t.kind) || { let (a, b) = (t.x - ex, t.y - ey); (a * dx + b * dy).abs() > 0.7 || (a * dy - b * dx).abs() > APART })
     }
     /// Where the bow for a plate at (x, y) hangs: the furthest wall of those that have nothing between, so that there is a moment to step
@@ -413,7 +415,7 @@ impl World {
             SLACK => if self.weight_draws(i).is_some() { self.floor.things[i].state = DRAWS; self.emit(Ev::BowDraws, x, y, 0.); }
             DRAWS if was < 1. => {
                 let Some(s) = self.sinker_of(i) else { self.floor.things[i].state = SLACK; return };
-                let by = (DT / DRAW_SECS).min(1. - was);
+                let by = (DT / DRAW_SECS).smaller(1. - was);
                 self.floor.things[i].t = was + by;
                 self.floor.things[s].t += by / WINDS;
             }
@@ -442,14 +444,14 @@ impl World {
     pub(crate) fn bow_spills(&mut self, i: usize) {
         let t = &mut self.floor.things[i];
         let (x, y, face, n) = (t.x, t.y, t.face, std::mem::take(&mut t.v));
-        for k in 0..n { let (a, off) = (face + (k as f32 - 1.5) * 0.5, (k as f32 - 1.5) * 0.1); self.dart_falls(V(x + face.cos() * 0.35 - face.sin() * off, y + face.sin() * 0.35 + face.cos() * off, BOLT_H - 0.1 * k as f32), a, V(a.cos() * 0.5, a.sin() * 0.5, 0.)); }
+        for k in 0..n { let (a, off) = (face + (k as f32 - 1.5) * 0.5, (k as f32 - 1.5) * 0.1); self.dart_falls(V(x + face.cosine() * 0.35 - face.sine() * off, y + face.sine() * 0.35 + face.cosine() * off, BOLT_H - 0.1 * k as f32), a, V(a.cosine() * 0.5, a.sine() * 0.5, 0.)); }
     }
 
     // ------------------------------------------------------------ by hand
     /// A dart to lay in: the one in the hand, or one that lies in front of the bow.
     fn dart_at_hand(&self, t: &Thing) -> Option<Option<u32>> {
         if self.player.gear.piece.as_ref().is_some_and(|p| p.figure == Figure::DartBolt) { return Some(None); }
-        self.lost.iter().find(|l| l.figure == Figure::DartBolt && l.rests && (l.at.0 - t.x).hypot(l.at.1 - t.y) < PICKS_UP).map(|l| Some(l.id))
+        self.lost.iter().find(|l| l.figure == Figure::DartBolt && l.rests && (l.at.0 - t.x).hypotenuse(l.at.1 - t.y) < PICKS_UP).map(|l| Some(l.id))
     }
     pub(crate) fn machine_line(&self, t: &Thing) -> Option<&'static str> {
         match t.kind {
@@ -480,7 +482,7 @@ impl World {
             }
             Some(TAKE_OUT) => { self.bow_spills(i); self.emit(Ev::BowDraws, t.x, t.y, 1.); }
             Some(WIND) => {
-                self.floor.things[i].t = (t.t - 1. / WINDS).max(0.);
+                self.floor.things[i].t = (t.t - 1. / WINDS).larger(0.);
                 self.emit(Ev::BowDraws, t.x, t.y, 3.);
                 self.noise(t.x, t.y, noise::HIT, true);
             }

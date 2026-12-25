@@ -2,6 +2,7 @@
 //! them and are bonded: a stone is one to three times as long as it is high, and no upright joint stands close over another.
 //! A joint lies on every border of a course. Along a course a block that falls may break a stone, and what shows is broken stone.
 
+use crate::same::Alike;
 use super::*;
 
 /// From one pier to the next, in grains.
@@ -46,7 +47,7 @@ fn courses() -> &'static [[Vec<i32>; 2]; 16] {
                 // Far from the joints below, and above where the page comes round; and no two alike side by side.
                 let near = |o: &Vec<i32>| row[1..row.len() - 1].iter().flat_map(|a| o.iter().map(move |b| (a - b).abs())).min().unwrap_or(9);
                 let mut good = if c > 0 { near(&all[c - 1][bay]).min(9) } else { 9 };
-                if c == 15 { good = good.min(near(&all[0][bay])); }
+                if c == 15 { good = good.smaller(near(&all[0][bay])); }
                 good = good * 10 - 5 * long.windows(2).filter(|w| (w[0] - w[1]).abs() < 4).count() as i32;
                 if long.iter().any(|l| *l > 36) { good -= 100; }
                 if good > best.0 { best = (good, row); }
@@ -69,7 +70,7 @@ fn string(upper: bool) -> &'static [i32] {
             let mut row = vec![(dice(t, 0, 310) * 30.) as i32];
             while row[0] + ROUND - row[row.len() - 1] > 58 { row.push(row[row.len() - 1] + 26 + (dice(t, row.len() as i32, 311) * 31.) as i32); }
             if row[0] + ROUND - row[row.len() - 1] < 26 { continue; }
-            let far = |a: &i32| over.iter().map(|b| { let d = (a - b).rem_euclid(ROUND); d.min(ROUND - d) }).min().unwrap_or(0);
+            let far = |a: &i32| over.iter().map(|b| { let d = (a - b).rem_euclid(ROUND); d.smaller(ROUND - d) }).min().unwrap_or(0);
             let good = row.iter().map(far).min().unwrap_or(0);
             if good > best.0 { best = (good, row); }
         }
@@ -101,7 +102,7 @@ pub(super) fn block(u: i32, v: i32) -> Block {
     }
     let (x, bay) = if x < PIER.0 { (x + BAY, 1 - bay) } else { (x, bay) };
     let row = &courses()[c as usize][bay as usize];
-    let k = row.iter().rposition(|f| x >= *f).unwrap_or(0).min(row.len() - 2);
+    let k = row.iter().rposition(|f| x >= *f).unwrap_or(0).smaller(row.len() - 2);
     let b = Block { stone: (c * 32 + bay * 16 + k as i32 + 1) as u16 * 2 + 1, x: x - row[k], y, wide: row[k + 1] - row[k], tall: BLOCK, pier: false };
     // Now and then two thin ones lie where one would.
     if b.wide > 17 && b.wide < 30 && own != PLINTH && dice(b.stone as i32, 0, 302) > 0.92 {
@@ -114,11 +115,11 @@ impl Block {
     /// How far in from its edges; 0 is the joint, which is its first grain on the left and below.
     fn edge(&self) -> i32 {
         let (r, t) = (self.wide - self.x, self.tall - self.y);
-        let edge = self.x.min(self.y).min(r).min(t);
+        let edge = self.x.smaller(self.y).smaller(r).smaller(t);
         // Worn off at some of its corners: one grain, or three.
         let nick = dice(self.stone as i32, (self.x > r) as i32 + 2 * (self.y > t) as i32, 303);
         let gone = if nick > 0.8 { 3 } else if nick > 0.45 { 2 } else { 0 };
-        if edge > 0 && self.x.min(r) + self.y.min(t) <= gone { 0 } else { edge }
+        if edge > 0 && self.x.smaller(r) + self.y.smaller(t) <= gone { 0 } else { edge }
     }
     /// How far the whole of it stands out, and how much lighter it is than others.
     fn stands(&self, c: i32) -> (f32, f32) {
@@ -152,7 +153,7 @@ pub(super) fn face(u: i32, v: i32) -> Bit {
     let crack = (noise(u, v, 13, 17, 21) + 0.35 * noise(u, v, 40, 46, 22) - 0.67).abs() < 0.016 && noise(u, v, 7, 9, 23) < 0.2;
     let down = if crack { 1.2 } else if noise(u, v, 48, 48, 24) > 0.92 { 1. } else { 0. };
     // Dirt climbs the foot.
-    let foot = if c == PLINTH { (v.rem_euclid(BLOCK) as f32 * 0.12 - 0.9).min(0.2) } else { 0. };
+    let foot = if c == PLINTH { (v.rem_euclid(BLOCK) as f32 * 0.12 - 0.9).smaller(0.2) } else { 0. };
     let wear = noise(u, v, 14, 14, 9) - 0.5;
     Bit { of: Of::Stone, stone: b.stone, high: stands + tilt + hollow - worn - down, tone: own + wear * 0.8 + (hollow - 0.5) * 0.7 + foot - down * 0.4 }
 }

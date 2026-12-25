@@ -3,6 +3,8 @@
 //! and by; what each is and does is `Row::airs` in the bank. It dims what light there is, hides who stands behind it, gets
 //! into throats, and some of it goes off at a flame.
 
+use gem_matter::same::Same;
+use gem_matter::same::Alike;
 use crate::blame::Spark;
 use crate::map::*;
 use crate::state::*;
@@ -73,7 +75,7 @@ impl Smoke {
     /// The one way in. Says how much of it there was room for.
     fn put(&mut self, k: usize, i: usize, much: f32) -> f32 {
         let at = k * self.n() + i;
-        let got = much.min(1. - self.thick[at]).max(0.);
+        let got = much.smaller(1. - self.thick[at]).larger(0.);
         if got <= 0. || !self.listed[i] && !self.finds_place(i, got) { return 0.; }
         self.thick[at] += got;
         self.came[k] += got as f64;
@@ -86,7 +88,7 @@ impl Smoke {
         if self.on.len() < TILES_MAX + POURS_OVER { self.on.push(i as u32); }
         else {
             let all = |t: u32| (0..KINDS).map(|k| self.of_kind(k, t as usize)).sum::<f32>();
-            let Some((l, least)) = self.on.iter().map(|t| all(*t)).enumerate().min_by(|a, b| a.1.total_cmp(&b.1).then(self.on[a.0].cmp(&self.on[b.0]))) else { return false };
+            let Some((l, least)) = self.on.iter().map(|t| all(*t)).enumerate().min_by(|a, b| a.1.against(&b.1).then(self.on[a.0].cmp(&self.on[b.0]))) else { return false };
             if least >= much { return false; }
             // In its very place in the list, which somebody may be going through.
             let was = std::mem::replace(&mut self.on[l], i as u32) as usize;
@@ -99,7 +101,7 @@ impl Smoke {
     /// The one way out.
     fn lose(&mut self, k: usize, i: usize, much: f32) {
         let at = k * self.n() + i;
-        let gone = much.min(self.thick[at]);
+        let gone = much.smaller(self.thick[at]);
         self.thick[at] -= gone;
         self.lost[k] += gone as f64;
     }
@@ -136,9 +138,9 @@ impl Smoke {
 fn at(k: usize, much: f32, high: f32) -> f32 { if much <= 0. { 0. } else { much * ((DEEP.0 + DEEP.1 * much - (high - airs(k).rises).abs()) / EDGE).clamp(0., 1.) } }
 /// How much of it goes from a tile with `a` to the next with `b`, which lies `down` lower, in so many seconds.
 fn goes(k: usize, a: f32, b: f32, down: f32, secs: f32) -> f32 {
-    let more = a - b + down * RUNS_DOWN * (1. - airs(k).rises * 2.).max(0.);
+    let more = a - b + down * RUNS_DOWN * (1. - airs(k).rises * 2.).larger(0.);
     if more <= 0. { return 0.; }
-    let goes = (more * (airs(k).spreads * secs).min(SHARE_MOST)).min(a * SHARE_MOST).min((1. - b).max(0.) * SHARE_MOST);
+    let goes = (more * (airs(k).spreads * secs).smaller(SHARE_MOST)).smaller(a * SHARE_MOST).smaller((1. - b).larger(0.) * SHARE_MOST);
     // Too thin a breath of it to stay there does not set out: else the edge would eat all of it.
     if b == 0. && goes < LEAST * 1.5 { 0. } else { goes }
 }
@@ -163,7 +165,7 @@ fn comes_over(f: &Floor, k: usize, there: Vec<usize>, from: (i32, i32), much: f3
     if let Ok(i) = there.binary_search(&at(from)) { edge.push(i); been[i] = true; }
     while left > 0. && let Some(n) = (0..edge.len()).min_by_key(|n| (far(there[edge[*n]]), there[edge[*n]])) {
         let i = edge.swap_remove(n);
-        has[i] = left.min(each);
+        has[i] = left.smaller(each);
         left -= has[i];
         for j in beside[i].into_iter().flatten() { if !std::mem::replace(&mut been[j], true) { edge.push(j); } }
     }
@@ -175,7 +177,7 @@ fn comes_over(f: &Floor, k: usize, there: Vec<usize>, from: (i32, i32), much: f3
         for (i, near) in beside.iter().enumerate().filter(|(i, _)| was[*i] > 0.) {
             for &j in near.iter().flatten() { let n = goes(k, was[i], was[j], lies[i] - lies[j], TRIED_STEP); has[i] -= n; has[j] += n; }
         }
-        for (m, now) in most.iter_mut().zip(over(&has)) { *m = m.max(now); }
+        for (m, now) in most.iter_mut().zip(over(&has)) { *m = m.larger(now); }
     }
     most
 }
@@ -192,7 +194,7 @@ pub(crate) fn keeps_to_itself(f: &Floor) -> bool {
             let i = there[n];
             n += 1;
             for j in f.beside(i) {
-                let far = ((j % w) as f32 + 0.5 - l.x).hypot((j / w) as f32 + 0.5 - l.y);
+                let far = ((j % w) as f32 + 0.5 - l.x).hypotenuse((j / w) as f32 + 0.5 - l.y);
                 if far < GATHERS && f.tiles[j].open() && f.flags[j] & OPAQUE == 0 && !std::mem::replace(&mut been[j], true) { there.push(j); }
             }
         }
@@ -214,7 +216,7 @@ fn head(m: &Mob) -> f32 {
     static ALL: [OnceLock<f32>; Figure::ALL.len()] = [const { OnceLock::new() }; Figure::ALL.len()];
     if m.mode == Mode::Sleep { return 0.12; }
     let f = m.figure();
-    let tall = *ALL[f as usize].get_or_init(|| { let mut parts = vec![]; pose(f, Act::Idle, 0., &mut parts); plan(f).slots.iter().map(|s| parts[s.part as usize].put(s.at).2).fold(0., f32::max) });
+    let tall = *ALL[f as usize].get_or_init(|| { let mut parts = vec![]; pose(f, Act::Idle, 0., &mut parts); plan(f).slots.iter().map(|s| parts[s.part as usize].put(s.at).2).fold(0., Alike::larger) });
     ((m.h + tall * 0.9) / ROOM).clamp(0., 1.)
 }
 /// How much harm a breath of each kind is, or how much fire is in it.
@@ -249,13 +251,13 @@ impl World {
         let Some(k) = kind_of(stuff) else { return };
         let (first, w) = (self.floor.idx(x, y), self.floor.w as usize);
         if much <= 0. || first >= self.smoke.n() || !self.airy(first) { return; }
-        let far = |i: usize| ((i % w) as f32 + 0.5 - x).powi(2) + ((i / w) as f32 + 0.5 - y).powi(2);
+        let far = |i: usize| ((i % w) as f32 + 0.5 - x).raised(2) + ((i / w) as f32 + 0.5 - y).raised(2);
         let (mut left, mut edge, mut been) = (much, vec![first], vec![first]);
         while left > 1e-4 && been.len() < POURS_OVER && !edge.is_empty() {
-            let next = (0..edge.len()).min_by(|a, b| far(edge[*a]).total_cmp(&far(edge[*b])).then(edge[*a].cmp(&edge[*b]))).expect("not empty");
+            let next = (0..edge.len()).min_by(|a, b| far(edge[*a]).against(&far(edge[*b])).then(edge[*a].cmp(&edge[*b]))).expect("not empty");
             let i = edge.swap_remove(next);
-            let room = (each - self.smoke.of_kind(k, i)).max(0.);
-            left -= self.smoke.put(k, i, left.min(room));
+            let room = (each - self.smoke.of_kind(k, i)).larger(0.);
+            left -= self.smoke.put(k, i, left.smaller(room));
             for j in self.floor.beside(i) { if !been.contains(&j) && self.airy(j) { been.push(j); edge.push(j); } }
         }
         self.smoke.rev += 1;
@@ -280,7 +282,7 @@ impl World {
     /// Takes up to so much of a stuff out of the air of one tile. Says how much it was.
     pub fn air_take(&mut self, stuff: Stuff, x: f32, y: f32, much: f32) -> f32 {
         let (Some(k), i) = (kind_of(stuff), self.floor.idx(x, y)) else { return 0. };
-        let got = self.smoke.of_kind(k, i).min(much).max(0.);
+        let got = self.smoke.of_kind(k, i).smaller(much).larger(0.);
         if got > 0. { self.smoke.lose(k, i, got); self.smoke.rev += 1; }
         got
     }
@@ -289,7 +291,7 @@ impl World {
     pub fn air_of_at(&self, stuff: Stuff, x: f32, y: f32, high: f32) -> f32 { kind_of(stuff).map_or(0., |k| at(k, self.air_of(stuff, x, y), high)) }
 
     /// How much of the air over a tile does not feed a flame, 0 to 1: what hangs there and does not burn itself.
-    pub fn air_spent(&self, x: f32, y: f32) -> f32 { let i = self.floor.idx(x, y); (0..KINDS).filter(|k| airs(*k).fuel <= 0.).map(|k| self.smoke.of_kind(k, i)).sum::<f32>().min(1.) }
+    pub fn air_spent(&self, x: f32, y: f32) -> f32 { let i = self.floor.idx(x, y); (0..KINDS).filter(|k| airs(*k).fuel <= 0.).map(|k| self.smoke.of_kind(k, i)).sum::<f32>().smaller(1.) }
 
     /// So much water, in cells, went up in steam.
     pub(crate) fn gas_steam(&mut self, x: f32, y: f32, water: f32) { self.billow(Stuff::Water, gem_matter::V(x, y, 0.2), water * STEAM, 1., gem_matter::V(0., 0., 1.2)); }
@@ -314,7 +316,7 @@ impl World {
         if self.lamp_soots() > 0. {
             let i = self.floor.idx(self.player.x, self.player.y);
             s.put(0, i, self.lamp_soots() * SMOKES * secs);
-            for k in (1..KINDS).filter(|k| HANGS[*k] == self.player.gear.fuel) { let up = s.put(k, i, LAMP_FUMES * self.player.raise * secs); self.player.oil = (self.player.oil - up * HOLDS / crate::tuning::gear::OIL_POURS).max(0.); }
+            for k in (1..KINDS).filter(|k| HANGS[*k] == self.player.gear.fuel) { let up = s.put(k, i, LAMP_FUMES * self.player.raise * secs); self.player.oil = (self.player.oil - up * HOLDS / crate::tuning::gear::OIL_POURS).larger(0.); }
         }
         for (x, y, k) in self.gathered_smokes() { let i = self.floor.idx(x, y); s.put(0, i, k * 0.5 * SMOKES * secs); }
         for f in self.fires.iter().filter(|f| f.heat > 0.) {
@@ -322,12 +324,12 @@ impl World {
             s.put(0, i, f.heat * SMOKES * secs);
             for (o, k) in Stuff::ALL.into_iter().filter_map(|o| Some((o, kind_of(fumes(o)?)?))).filter(|o| o.1 > 0) {
                 // As much as goes up is gone from the floor, and no more goes up than there is room for.
-                let room = (f.heat * FUMES * secs).min(1. - s.of_kind(k, i));
-                if room > 0. { let up = if o == HANGS[k] { self.pools.drain(f.x, f.y, room * HOLDS, |s| s == o) } else { self.pools.drain_under(f.x, f.y, room * HOLDS, o) }.min(room * HOLDS); s.put(k, i, up / HOLDS); }
+                let room = (f.heat * FUMES * secs).smaller(1. - s.of_kind(k, i));
+                if room > 0. { let up = if o == HANGS[k] { self.pools.drain(f.x, f.y, room * HOLDS, |s| s == o) } else { self.pools.drain_under(f.x, f.y, room * HOLDS, o) }.smaller(room * HOLDS); s.put(k, i, up / HOLDS); }
             }
         }
-        for m in self.mobs.iter().filter(|m| !m.gone && m.burning()) { s.put(0, self.floor.idx(m.x, m.y), (m.body.hot as f32 / 300.).min(1.) * SMOKES * secs); }
-        for p in self.props.iter().filter(|p| p.body.hot > 0) { let t = &self.floor.things[p.thing]; s.put(0, self.floor.idx(t.x, t.y), (p.body.hot as f32 / 400.).min(0.7) * SMOKES * secs); }
+        for m in self.mobs.iter().filter(|m| !m.gone && m.burning()) { s.put(0, self.floor.idx(m.x, m.y), (m.body.hot as f32 / 300.).smaller(1.) * SMOKES * secs); }
+        for p in self.props.iter().filter(|p| p.body.hot > 0) { let t = &self.floor.things[p.thing]; s.put(0, self.floor.idx(t.x, t.y), (p.body.hot as f32 / 400.).smaller(0.7) * SMOKES * secs); }
         self.smoke = s;
     }
 
@@ -369,23 +371,23 @@ impl World {
                 }
             }
         }
-        let keeps: [f32; KINDS] = std::array::from_fn(|k| 0.5f32.powf(secs / airs(k).lasts));
+        let keeps: [f32; KINDS] = std::array::from_fn(|k| 0.5f32.power_of(secs / airs(k).lasts));
         let aired = self.gas_aired();
         for l in 0..s.on.len() {
             let i = s.on[l] as usize;
-            let (kept, ways) = (self.gas_kept(i), aired.get(self.floor.room_at[i] as usize).copied().unwrap_or(0f32).min(AIRED_MOST));
+            let (kept, ways) = (self.gas_kept(i), aired.get(self.floor.room_at[i] as usize).copied().unwrap_or(0f32).smaller(AIRED_MOST));
             for k in (0..KINDS).filter(|k| there[*k]) {
                 let at = k * n + i;
                 s.thick[at] += std::mem::take(&mut s.moves[at]);
                 let now = s.thick[at];
-                if now != 0. && !kept { let left = now * keeps[k].powf(1. + AIRS_OUT * ways); s.lose(k, i, if left > LEAST { now - left } else { now }); }
+                if now != 0. && !kept { let left = now * keeps[k].power_of(1. + AIRS_OUT * ways); s.lose(k, i, if left > LEAST { now - left } else { now }); }
             }
         }
         let all = |s: &Smoke, i: u32| (0..KINDS).map(|k| s.thick[k * n + i as usize]).sum::<f32>();
         let mut on = std::mem::take(&mut s.on);
         on.retain(|i| { let is = all(&s, *i) > 0.; s.listed[*i as usize] = is; is });
         if on.len() > TILES_MAX {
-            on.sort_by(|a, b| all(&s, *b).total_cmp(&all(&s, *a)).then(a.cmp(b)));
+            on.sort_by(|a, b| all(&s, *b).against(&all(&s, *a)).then(a.cmp(b)));
             for i in on.split_off(TILES_MAX) { for k in 0..KINDS { s.lose(k, i as usize, 2.); } s.listed[i as usize] = false; }
         }
         s.on = on;
@@ -441,11 +443,11 @@ impl World {
     /// One breath of it. True when it is a cough.
     fn gas_breath(&self, l: &mut Lungs, x: f32, y: f32, high: f32, plates: f32, secs: f32) -> (bool, bool) {
         let bad = self.gas_at(x, y, high, |k| airs(k).chokes);
-        l.air = if bad > BAD { l.air + bad * secs } else { (l.air - secs * 0.3).max(0.) };
+        l.air = if bad > BAD { l.air + bad * secs } else { (l.air - secs * 0.3).larger(0.) };
         let coughs = l.air >= GASPS && self.time >= l.next;
         if coughs { (l.air, l.next, l.slow_until) = (0., self.time + COUGH_APART, self.time + COUGH_SLOWS); }
         let hot = self.gas_at(x, y, high, |k| airs(k).scalds);
-        l.scald = if hot > SCALDS_FROM { l.scald + (hot - SCALDS_FROM) / (0.5 - SCALDS_FROM) * (1. - PLATES_KEEP * plates) * secs / SCALDS_IN } else { (l.scald - secs).max(0.) };
+        l.scald = if hot > SCALDS_FROM { l.scald + (hot - SCALDS_FROM) / (0.5 - SCALDS_FROM) * (1. - PLATES_KEEP * plates) * secs / SCALDS_IN } else { (l.scald - secs).larger(0.) };
         let scalds = l.scald >= 1.;
         if scalds { l.scald = 0.; }
         (coughs, scalds)
@@ -458,10 +460,10 @@ impl World {
         let (i, mut poison) = (self.floor.idx(x, y), 0.);
         for k in 0..KINDS {
             let there = self.smoke.of_kind(k, i);
-            let breath = (at(k, there, high) * BREATHES * secs).min(there);
+            let breath = (at(k, there, high) * BREATHES * secs).smaller(there);
             if breath <= 0. { continue; }
             if sickens(k) {
-                let much = breath.min((crate::tuning::poison::MOST - ill - poison).max(0.) / HOLDS);
+                let much = breath.smaller((crate::tuning::poison::MOST - ill - poison).larger(0.) / HOLDS);
                 self.smoke.lose(k, i, much);
                 poison += much * HOLDS;
             } else if !self.gas_kept(i) { self.smoke.lose(k, i, breath * airs(k).chokes); }
@@ -478,7 +480,7 @@ impl World {
             self.smoke.me = l;
             if coughs {
                 // Slowed, and heard. What they are doing they go on doing.
-                self.player.mire_until = self.player.mire_until.max(self.time + COUGH_SLOWS);
+                self.player.mire_until = self.player.mire_until.larger(self.time + COUGH_SLOWS);
                 self.emit(Ev::Cough, x, y, 1.);
                 self.noise(x, y, COUGH_HEARD, true);
                 self.say("You cannot breathe this. Get out of it, or let some air in.");
@@ -519,8 +521,8 @@ impl World {
         // It bubbles where it lies low and thick, one tile after another.
         self.smoke.bubbles += 1;
         if self.smoke.bubbles.is_multiple_of((BUBBLES / DT) as u32) {
-            let near = |i: u32| { let i = i as usize; (((i % w) as f32 + 0.5 - x).hypot((i / w) as f32 + 0.5 - y) < BUBBLES_FAR).then_some(i) };
-            let low = |i: usize| (0..KINDS).filter(|k| airs(*k).fuel > 0. && airs(*k).rises < 0.2).map(|k| self.smoke.of_kind(k, i)).fold(0., f32::max);
+            let near = |i: u32| { let i = i as usize; (((i % w) as f32 + 0.5 - x).hypotenuse((i / w) as f32 + 0.5 - y) < BUBBLES_FAR).then_some(i) };
+            let low = |i: usize| (0..KINDS).filter(|k| airs(*k).fuel > 0. && airs(*k).rises < 0.2).map(|k| self.smoke.of_kind(k, i)).fold(0., Alike::larger);
             let from: Vec<(usize, f32)> = self.smoke.on.iter().filter_map(|i| near(*i)).map(|i| (i, low(i))).filter(|t| t.1 >= BUBBLES_FROM).collect();
             if !from.is_empty() {
                 let (i, much) = from[self.smoke.bubbles.wrapping_mul(0x9e37_79b1) as usize % from.len()];
@@ -541,11 +543,11 @@ impl World {
         while k < been.len() {
             let (i, far) = been[k];
             k += 1;
-            most = most.max(burns(i) / TELLS_ALL * (1.2 - far / TELLS_FAR));
+            most = most.larger(burns(i) / TELLS_ALL * (1.2 - far / TELLS_FAR));
             if far + 1. > TELLS_FAR { continue; }
             for j in self.floor.beside(i) { if (self.airy(j) || under(j)) && !been.iter().any(|b| b.0 == j) { been.push((j, far + 1.)); } }
         }
-        self.smoke.tells = most.min(1.);
+        self.smoke.tells = most.smaller(1.);
         // Whatever is being read is read first.
         if most > TELLS_SAID && !self.smoke.told && self.phase == Phase::Play && self.time - self.notice_at > READS { self.smoke.told = true; self.say("The flame in your lantern stands up blue. The air ahead would burn."); }
     }
@@ -558,7 +560,7 @@ impl World {
         if self.time < self.player.blade_lit_until { at.push((x, y, EYES - 0.1, Spark::You)); }
         if self.smoke.turn == 0 { at.extend(self.pools.cells.iter().filter(|c| sears(c.stuff)).step_by(3).map(|c| { let p = self.pools.spot(c.at); (p.0, p.1, 0.1, Spark::Slag) })); }
         if self.player.gear.cracked && self.player.lamp_up && self.player.oil > 0. {
-            let near = [(0., 0.), (WARNS, 0.), (-WARNS, 0.), (0., WARNS), (0., -WARNS)].iter().any(|d| crate::nav::clear(&self.floor, x, y, x + d.0, y + d.1, false) && self.gas_fuel(x + d.0, y + d.1, EYES - 0.1).max(self.gas_fuel(x + d.0, y + d.1, 0.2)) > LIGHTS);
+            let near = [(0., 0.), (WARNS, 0.), (-WARNS, 0.), (0., WARNS), (0., -WARNS)].iter().any(|d| crate::nav::clear(&self.floor, x, y, x + d.0, y + d.1, false) && self.gas_fuel(x + d.0, y + d.1, EYES - 0.1).larger(self.gas_fuel(x + d.0, y + d.1, 0.2)) > LIGHTS);
             if !near { self.smoke.warned = f32::MAX; } else if self.smoke.warned == f32::MAX { self.smoke.warned = self.time; self.say("This air would burn, and your lantern's glass is cracked. Lower it, or keep out."); }
             if near && self.time - self.smoke.warned > WARNED { at.push((x, y, EYES - 0.1, Spark::You)); }
         }
@@ -603,15 +605,15 @@ impl World {
         for f in now {
             let (x, y) = ((f.at % w) as f32 + 0.5, (f.at / w) as f32 + 0.5);
             // Half of all the fires there may be are left to those who have something to burn.
-            let own = if self.fires.len() * 2 < crate::tuning::ether::FIRES_MAX { f.fuel.max(0.4) } else { 0. };
+            let own = if self.fires.len() * 2 < crate::tuning::ether::FIRES_MAX { f.fuel.larger(0.4) } else { 0. };
             self.ignite_by(x, y, own, f.by);
             let in_it = |a: f32, b: f32| (a.floor(), b.floor()) == (x - 0.5, y - 0.5);
-            let away = |a: f32, b: f32| if (a, b) == f.from { 0. } else { (b - f.from.1).atan2(a - f.from.0) };
+            let away = |a: f32, b: f32| if (a, b) == f.from { 0. } else { (b - f.from.1).arctangent2(a - f.from.0) };
             if in_it(self.player.x, self.player.y) && self.phase == Phase::Play && self.time >= self.player.safe_until {
                 let (px, py) = (self.player.x, self.player.y);
                 let a = away(px, py);
-                self.sear(match f.by { Spark::You => "the air, that you set off", _ => "the air, going off" }, px - a.cos(), py - a.sin());
-                (self.player.x, self.player.y, _) = crate::nav::slide(&self.floor, px, py, a.cos() * FLASH_THROWS, a.sin() * FLASH_THROWS, 0.3, &self.sim.walk);
+                self.sear(match f.by { Spark::You => "the air, that you set off", _ => "the air, going off" }, px - a.cosine(), py - a.sine());
+                (self.player.x, self.player.y, _) = crate::nav::slide(&self.floor, px, py, a.cosine() * FLASH_THROWS, a.sine() * FLASH_THROWS, 0.3, &self.sim.walk);
             }
             if !self.mobs.iter().any(|m| in_it(m.x, m.y)) { continue; }
             let mut mobs = std::mem::take(&mut self.mobs);
@@ -631,7 +633,7 @@ impl World {
         if !self.smoke.burns { return; }
         let (x, y, a) = (self.player.x, self.player.y, self.player.face);
         let far = crate::nav::ray(&self.floor, x, y, a, MUZZLE);
-        for k in 0..=(far * 2.) as i32 { let d = k as f32 * 0.5; if self.gas_spark(x + a.cos() * d, y + a.sin() * d, EYES - 0.1 - 0.12 * d, Spark::You) { return; } }
+        for k in 0..=(far * 2.) as i32 { let d = k as f32 * 0.5; if self.gas_spark(x + a.cosine() * d, y + a.sine() * d, EYES - 0.1 - 0.12 * d, Spark::You) { return; } }
     }
 
     // ------------------------------------------------------------ caps

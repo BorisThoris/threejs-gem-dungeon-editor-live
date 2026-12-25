@@ -1,6 +1,7 @@
 //! Where each thing lies in the satchel, so that a button keeps its meaning. `Player::items` is what is carried, in order;
 //! `Player::gaps` marks the places among them that were emptied, and stay so until something new is put there.
 
+use gem_matter::same::Alike;
 use crate::data::Item;
 use crate::state::Player;
 
@@ -14,7 +15,7 @@ impl Player {
     /// The first place that holds one of these.
     pub fn find(&self, item: Item) -> Option<usize> { self.items.iter().position(|i| *i == item).map(|k| self.place(k)) }
     /// How many places there are to show.
-    pub fn places(&self) -> usize { if self.items.is_empty() { self.slots } else { self.slots.max(self.place(self.items.len() - 1) + 1) } }
+    pub fn places(&self) -> usize { if self.items.is_empty() { self.slots } else { self.slots.larger(self.place(self.items.len() - 1) + 1) } }
 
     pub(crate) fn take_from(&mut self, place: usize) -> Option<Item> {
         let item = self.items.remove(self.index(place)?);

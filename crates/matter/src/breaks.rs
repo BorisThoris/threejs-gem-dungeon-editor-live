@@ -1,6 +1,7 @@
 //! What a stuff can bear: its weight, how much of it a grain carries, and what becomes of it when it is given more. One row
 //! each; whatever is made of a stuff stands, leans and breaks by this and by nothing else.
 
+use crate::same::Alike;
 use crate::{GRAIN, Stuff, bank::ALIGHT};
 
 /// How a stuff takes a hard knock.
@@ -83,7 +84,7 @@ impl Stuff {
     /// What a grain of it carries pressed and pulled as it is now: `heat` and `frail` as a body keeps them for each.
     pub fn holds(self, heat: u8, frail: u8) -> (f32, f32) {
         let b = self.bears();
-        let k = 1. - (1. - b.hot) * (heat as f32 / ALIGHT as f32).min(1.);
+        let k = 1. - (1. - b.hot) * (heat as f32 / ALIGHT as f32).smaller(1.);
         (b.pressed * k, b.pulled * k * if frail > 0 { BRITTLE } else { 1. })
     }
     /// How much of what it bears is asked of a joint, or of any place in a thing: over 1 it goes. `area` is how many grains there
@@ -92,11 +93,11 @@ impl Stuff {
     #[allow(clippy::too_many_arguments)]
     pub fn asked(self, heat: u8, frail: u8, area: f32, deep: f32, presses: f32, bends: f32, slides: f32) -> f32 {
         let (pressed, pulled) = self.holds(heat, frail);
-        let area = area.max(1.);
-        let (n, m) = (presses / area, bends * 6. / (area * deep.max(1.)));
+        let area = area.larger(1.);
+        let (n, m) = (presses / area, bends * 6. / (area * deep.larger(1.)));
         // What presses on it also keeps it from sliding.
-        let slid = (slides / area - n.max(0.) * 0.6) / pulled;
-        ((n + m) / pressed).max((m - n) / pulled).max(slid).max(0.)
+        let slid = (slides / area - n.larger(0.) * 0.6) / pulled;
+        ((n + m) / pressed).larger((m - n) / pulled).larger(slid).larger(0.)
     }
     /// What may lie on the middle of a slab of it one tile wide before that cracks through: `thick`, and held up at both ends
     /// `across` tiles apart. Its own weight is not in it.
@@ -105,7 +106,7 @@ impl Stuff {
         // A load in the middle bends it by a quarter of itself times the span, and the slab stands that by its width times
         // the square of how thick it is, over six.
         let (pressed, pulled) = self.holds(heat, frail);
-        pressed.min(pulled) * t * t * (4. / 6.) / across.max(0.1)
+        pressed.smaller(pulled) * t * t * (4. / 6.) / across.larger(0.1)
     }
 }
 

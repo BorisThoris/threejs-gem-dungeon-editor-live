@@ -2,6 +2,8 @@
 //! goes to it by the one rule here; what it wants is a row of `APPETITES`, and nothing else says so. What is eaten is still
 //! somewhere: a creature keeps the grains it took (`Mob::maw`) until it lets them fall, or is made to.
 
+use gem_matter::same::Same;
+use gem_matter::same::Alike;
 use crate::ether::{Cut, Grain, Mind};
 use crate::map::*;
 use crate::nav::clear;
@@ -70,7 +72,7 @@ impl World {
     pub(crate) fn small_life(&mut self, m: &mut Mob) {
         if m.mode == Mode::Stagger { if m.t > m.timer { m.set(Mode::Wander); m.timer = 0.; } return; }
         let n = nerve(m.kind);
-        if m.fed > 0. { m.fed = (m.fed - DT / GLOW_LASTS).max(0.); }
+        if m.fed > 0. { m.fed = (m.fed - DT / GLOW_LASTS).larger(0.); }
         if !m.maw.is_empty() && self.time > m.wits.full_until { self.appetite_drops(m); }
         let (d, _) = self.to_player(m);
         if m.mode != Mode::Flee && d < n.near && self.player.moving { m.set(Mode::Flee); if m.kind == MobKind::Rat { self.emit(Ev::RatSqueak, m.x, m.y, 0.); } }
@@ -80,14 +82,14 @@ impl World {
             return;
         }
         // Somebody with teeth.
-        let teeth = self.sim.folk.iter().filter(|f| hunts(f.kind, m.kind)).map(|f| ((f.x - m.x).hypot(f.y - m.y), f.x, f.y)).filter(|f| f.0 < PREY_FEELS).min_by(|a, b| a.0.total_cmp(&b.0));
+        let teeth = self.sim.folk.iter().filter(|f| hunts(f.kind, m.kind)).map(|f| ((f.x - m.x).hypotenuse(f.y - m.y), f.x, f.y)).filter(|f| f.0 < PREY_FEELS).min_by(|a, b| a.0.against(&b.0));
         if let Some((d, x, y)) = teeth.filter(|t| clear(&self.floor, m.x, m.y, t.1, t.2, false)) {
             m.wits.want = None;
-            let a = (m.y - y).atan2(m.x - x);
+            let a = (m.y - y).arctangent2(m.x - x);
             let (px, py) = (m.x, m.y);
-            self.go(m, (m.x + a.cos(), m.y + a.sin()), n.runs, 0.18);
+            self.go(m, (m.x + a.cosine(), m.y + a.sine()), n.runs, 0.18);
             // Against a wall, along it.
-            if (m.x - px).hypot(m.y - py) < n.runs * DT * 0.3 { let side = if m.id.is_multiple_of(2) { 1.4 } else { -1.4 }; self.go(m, (m.x + (a + side).cos(), m.y + (a + side).sin()), n.runs, 0.18); }
+            if (m.x - px).hypotenuse(m.y - py) < n.runs * DT * 0.3 { let side = if m.id.is_multiple_of(2) { 1.4 } else { -1.4 }; self.go(m, (m.x + (a + side).cosine(), m.y + (a + side).sine()), n.runs, 0.18); }
             if d < PREY_FEELS && self.time > m.wits.squeals_at { m.wits.squeals_at = self.time + 2.; self.emit(Ev::RatSqueak, m.x, m.y, 0.); }
             return;
         }
@@ -110,8 +112,8 @@ impl World {
         m.wits.want = Some(w);
         // It cannot get there, or has been at it long enough.
         if self.time - w.since > TRIES { (m.wits.want, m.wits.hungry_at) = (None, self.time + RESTS); return false; }
-        if (w.x - m.x).hypot(w.y - m.y) > REACH { self.go(m, (w.x, w.y), a.fast, 0.18); return true; }
-        m.face = (w.y - m.y).atan2(w.x - m.x);
+        if (w.x - m.x).hypotenuse(w.y - m.y) > REACH { self.go(m, (w.x, w.y), a.fast, 0.18); return true; }
+        m.face = (w.y - m.y).arctangent2(w.x - m.x);
         if self.time < m.wits.bites_at { return true; }
         m.wits.bites_at = self.time + BITES_EVERY;
         if !self.appetite_bites(m, a, w) { m.wits.want = None; }
@@ -125,7 +127,7 @@ impl World {
         for (row, a) in APPETITES.iter().enumerate().filter(|(_, a)| a.who == m.kind) {
             if a.does == Does::Hunts && !m.maw.is_empty() { continue; }
             let mut near = (a.sees, None);
-            let mut ask = |x: f32, y: f32, id: u32| { let d = (x - m.x).hypot(y - m.y); if d < near.0 && self.floor.room_of(x, y) == m.room { near = (d, Some((x, y, id))); } };
+            let mut ask = |x: f32, y: f32, id: u32| { let d = (x - m.x).hypotenuse(y - m.y); if d < near.0 && self.floor.room_of(x, y) == m.room { near = (d, Some((x, y, id))); } };
             match a.food {
                 Food::Lying(s) => for g in self.grains.iter().filter(|g| edible(g, s)) { ask(g.x, g.y, 0); },
                 Food::Pooled(s) => for c in self.pools.cells.iter().filter(|c| c.stuff == s) { let (x, y) = self.pools.spot(c.at); ask(x, y, 0); },
@@ -145,7 +147,7 @@ impl World {
                 let mut k = 0;
                 while k < self.grains.len() && m.maw.len() < MAW && m.maw.len() - had < MOUTHFUL {
                     let g = self.grains[k];
-                    if edible(&g, s) && (g.x - m.x).hypot(g.y - m.y) < REACH + 0.2 { self.grain_out(k); m.maw.push(g); } else { k += 1; }
+                    if edible(&g, s) && (g.x - m.x).hypotenuse(g.y - m.y) < REACH + 0.2 { self.grain_out(k); m.maw.push(g); } else { k += 1; }
                 }
                 if m.maw.len() > had { m.wits.full_until = self.time + KEEPS; }
                 if m.maw.len() > had { self.codex_fed(m, w.row); }
@@ -153,16 +155,16 @@ impl World {
             }
             Food::Pooled(s) => {
                 let Some((_, deep)) = self.pools.at(w.x, w.y).filter(|p| p.0 == s) else { return false };
-                self.pools.lift(self.pools.cell(w.x, w.y), LAPS.min(deep));
+                self.pools.lift(self.pools.cell(w.x, w.y), LAPS.smaller(deep));
                 self.codex_fed(m, w.row);
                 true
             }
             Food::Growing(s) => {
                 let Some((_, deep)) = self.growth.at(w.x, w.y).filter(|p| p.0 == s) else { return false };
-                self.growth.lift(self.growth.cell(w.x, w.y), GRAZES.min(deep));
+                self.growth.lift(self.growth.cell(w.x, w.y), GRAZES.smaller(deep));
                 self.codex_fed(m, w.row);
                 // What shone goes on shining, inside it.
-                if s.row().grows.is_some_and(|g| g.light > 0) { m.fed = (m.fed + GRAZES * 0.5).min(1.); }
+                if s.row().grows.is_some_and(|g| g.light > 0) { m.fed = (m.fed + GRAZES * 0.5).smaller(1.); }
                 deep > LEAVES + GRAZES
             }
             Food::Beast(_) => { self.codex_fed(m, w.row); self.sim.bitten.push((w.id, m.face, m.id)); m.wits.hungry_at = self.time + 0.4; false }
@@ -171,7 +173,7 @@ impl World {
     /// Goes to the nest with it, if there is a nest and a way there.
     fn appetite_hoards(&mut self, m: &mut Mob) -> bool {
         let Some(t) = self.floor.things.iter().find(|t| t.kind == ThingKind::Nest && !t.gone).map(|t| (t.x, t.y)) else { return false };
-        if (t.0 - m.x).hypot(t.1 - m.y) < 0.9 { self.appetite_drops(m); m.wits.hungry_at = self.time + RESTS; return true; }
+        if (t.0 - m.x).hypotenuse(t.1 - m.y) < 0.9 { self.appetite_drops(m); m.wits.hungry_at = self.time + RESTS; return true; }
         m.wits.full_until = self.time + KEEPS;
         self.appetite_to_nest(m, t, 2.6)
     }
@@ -179,7 +181,7 @@ impl World {
     pub(crate) fn appetite_drops(&mut self, m: &mut Mob) {
         for (k, g) in std::mem::take(&mut m.maw).into_iter().enumerate() {
             let a = k as f32 * 2.4;
-            self.free(Grain::new(m.x, m.y, m.h + 0.12, (a.cos() * 0.5, a.sin() * 0.5, 0.7), g.rgb, g.stuff, Mind::Fly).worthy(g.worth));
+            self.free(Grain::new(m.x, m.y, m.h + 0.12, (a.cosine() * 0.5, a.sine() * 0.5, 0.7), g.rgb, g.stuff, Mind::Fly).worthy(g.worth));
         }
     }
     /// Those that were caught, once everybody has had their turn. It is nobody's deed.
@@ -198,14 +200,14 @@ impl World {
     /// Those the dungeon keeps besides the ones the floor was drawn with: grazers where it shines, and one that hunts.
     pub(crate) fn appetite_people(&mut self) {
         let start = self.floor.start;
-        let far = |x: f32, y: f32| (x - start.0).hypot(y - start.1) > 7.;
+        let far = |x: f32, y: f32| (x - start.0).hypotenuse(y - start.1) > 7.;
         let mut rooms: Vec<i32> = vec![];
         for (x, y, _) in self.sim.glows.clone() {
             let r = self.floor.room_of(x, y);
             if rooms.len() >= LICE || r < 0 || rooms.contains(&r) || !far(x, y) { continue; }
             rooms.push(r);
             let n = if self.floor.made_of(r as usize) == Some(crate::made::Made::Rot) { 2 } else { 1 };
-            for k in 0..n { let a = k as f32 * 2.1; let (x, y) = self.free_near(x + a.cos(), y + a.sin()); self.spawn(MobKind::Louse, x, y); }
+            for k in 0..n { let a = k as f32 * 2.1; let (x, y) = self.free_near(x + a.cosine(), y + a.sine()); self.spawn(MobKind::Louse, x, y); }
         }
         // In the rot they are all at it already.
         let rot = self.floor.made.iter().find(|m| m.what == crate::made::Made::Rot).map(|m| m.lies[0]);
@@ -213,10 +215,10 @@ impl World {
             for k in 0..60 {
                 let (a, d) = (k as f32 * 2.4, 0.1 * (k as f32).sqrt());
                 let (x, y) = self.free_near(l.x, l.y);
-                let g = Grain::new(x + a.cos() * d * 0.6, y + a.sin() * d * 0.6, 0.1, (0., 0., 0.), if k % 3 == 0 { [176, 109, 76] } else { [187, 166, 127] }, if k % 3 == 0 { Stuff::Flesh } else { Stuff::Bone }, Mind::Fly);
+                let g = Grain::new(x + a.cosine() * d * 0.6, y + a.sine() * d * 0.6, 0.1, (0., 0., 0.), if k % 3 == 0 { [176, 109, 76] } else { [187, 166, 127] }, if k % 3 == 0 { Stuff::Flesh } else { Stuff::Bone }, Mind::Fly);
                 self.free(g.worthy(ROT_WORTH / 60.));
             }
-            for k in 0..2 { let a = k as f32 * TAU / 3. + 1.; let (x, y) = self.free_near(l.x + a.cos() * 2., l.y + a.sin() * 2.); self.spawn(MobKind::Rat, x, y); }
+            for k in 0..2 { let a = k as f32 * TAU / 3. + 1.; let (x, y) = self.free_near(l.x + a.cosine() * 2., l.y + a.sine() * 2.); self.spawn(MobKind::Rat, x, y); }
         }
         // One hunter to a floor, and only where there is enough for it.
         let prey: Vec<(f32, f32)> = self.mobs.iter().filter(|m| m.kind == MobKind::Rat && far(m.x, m.y)).map(|m| (m.x, m.y)).collect();

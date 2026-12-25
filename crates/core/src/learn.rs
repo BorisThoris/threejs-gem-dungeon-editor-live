@@ -2,6 +2,7 @@
 //! about, what else they have seen of stuffs and creatures (`crate::codex`), and the lines already said to them. It is kept with the machine's records and changes nothing in a run. What
 //! there is to find out is never written here: that is the bank, whatever it holds.
 
+use gem_matter::same::Same;
 use crate::appetite::{APPETITES, Food};
 use crate::codex::*;
 use crate::ether::Mind;
@@ -86,12 +87,12 @@ impl Learnt {
 
 impl World {
     /// Close enough to the player, and nothing in the way.
-    pub fn beside(&self, x: f32, y: f32) -> bool { let p = &self.player; (x - p.x).hypot(y - p.y) < NOTICES && clear(&self.floor, p.x, p.y, x, y, false) }
+    pub fn beside(&self, x: f32, y: f32) -> bool { let p = &self.player; (x - p.x).hypotenuse(y - p.y) < NOTICES && clear(&self.floor, p.x, p.y, x, y, false) }
     /// Whether what happens there is any news to the player: it is in the same room, or near and only a door or a passage away.
     pub fn news(&self, x: f32, y: f32) -> bool {
         let (p, f) = (&self.player, &self.floor);
         let (here, there) = (f.room_of(p.x, p.y), f.room_of(x, y));
-        here >= 0 && here == there || (x - p.x).hypot(y - p.y) < HEARS && (here < 0 || there < 0 || f.rooms[here as usize].links.contains(&(there as usize)))
+        here >= 0 && here == there || (x - p.x).hypotenuse(y - p.y) < HEARS && (here < 0 || there < 0 || f.rooms[here as usize].links.contains(&(there as usize)))
     }
     /// Two stuffs have done to each other what the bank says they do, here. Whoever makes that happen says so.
     pub(crate) fn came(&mut self, a: Stuff, b: Stuff, x: f32, y: f32) {

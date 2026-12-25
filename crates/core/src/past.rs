@@ -1,6 +1,7 @@
 //! The last few seconds, for the lab: a copy of the whole world every so often, and the way back to one of them. The rules
 //! are the same every time, so what follows from there is what followed before, until somebody does something else.
 
+use gem_matter::same::Alike;
 use crate::state::World;
 use std::collections::VecDeque;
 
@@ -45,5 +46,5 @@ pub(crate) fn takes_over(w: &mut World, seen: [u32; 14]) {
 /// Whoever drew what was there before draws this too.
 pub(crate) fn goes_on(w: &mut World, seen: [u32; 14]) {
     // Whoever draws these goes by their number, and has seen higher ones. Bodies go with the clock: it has turned back.
-    for (rev, seen) in [&mut w.pools.rev, &mut w.growth.rev, &mut w.building.rev, &mut w.smoke.rev, &mut w.traces.rev, &mut w.green.rev, &mut w.snow.rev, &mut w.snow.roofs.rev, &mut w.lake.rev, &mut w.litter.rev, &mut w.leaves.rev, &mut w.floor.walls.rev, &mut w.floor.walls.wears, &mut w.streams.rev].into_iter().zip(seen) { *rev = seen.max(*rev).wrapping_add(1); }
+    for (rev, seen) in [&mut w.pools.rev, &mut w.growth.rev, &mut w.building.rev, &mut w.smoke.rev, &mut w.traces.rev, &mut w.green.rev, &mut w.snow.rev, &mut w.snow.roofs.rev, &mut w.lake.rev, &mut w.litter.rev, &mut w.leaves.rev, &mut w.floor.walls.rev, &mut w.floor.walls.wears, &mut w.streams.rev].into_iter().zip(seen) { *rev = seen.larger(*rev).wrapping_add(1); }
 }

@@ -2,6 +2,7 @@
 //! a pan that wants more than anybody weighs; what runs in the player, by bars it eats or burns through; what grows on them, by
 //! something that lies in front of somebody with eyes. Which of these it is, the bank says. A stuff that does none of it is not asked for.
 
+use gem_matter::same::Same;
 use crate::cages::{burns, kinds, stuff};
 use crate::life::kinds::habit;
 use crate::limbs::{Limb, Limbs, Place};
@@ -48,7 +49,7 @@ impl World {
         // Rather off the way down, where nobody has to go at all, and in a room that is nothing else.
         eyes.sort_by_key(|e| e.0);
         for (_, mx, my, room) in eyes {
-            let mut fit: Vec<(f32, f32)> = self.bare_floor(room).into_iter().filter(|p| reach[self.floor.idx(p.0, p.1)] && NEAR.contains(&(p.0 - mx).hypot(p.1 - my)) && crate::nav::clear(&self.floor, mx, my, p.0, p.1, true)).collect();
+            let mut fit: Vec<(f32, f32)> = self.bare_floor(room).into_iter().filter(|p| reach[self.floor.idx(p.0, p.1)] && NEAR.contains(&(p.0 - mx).hypotenuse(p.1 - my)) && crate::nav::clear(&self.floor, mx, my, p.0, p.1, true)).collect();
             rng.shuffle(&mut fit);
             let Some((x, y)) = fit.pop() else { continue };
             let item = crate::data::roll_item(&mut rng, self.depth);

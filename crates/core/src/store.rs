@@ -6,6 +6,8 @@
 //!
 //! Of a gate: `t` is how far it is up, `v` the tooth that its catch is in, `state` as below, and `on` whether it is up at all.
 
+use gem_matter::same::Same;
+use gem_matter::same::Alike;
 use crate::map::*;
 use crate::state::*;
 use crate::traps::DEAD;
@@ -54,13 +56,13 @@ impl World {
         if t.state == DEAD || t.state == 0 && t.v == 0 && was == 0. && self.lever_pulls(i).is_none() { return; }
         if self.sim.beat.wrapping_add(i as u32).is_multiple_of(crate::tuning::machines::LOOKS) && !self.has_arm(i) { let t = &mut self.floor.things[i]; (t.state, t.v) = (0, 0); }
         if self.floor.things[i].state == WINDS {
-            let near = (self.player.x - x).hypot(self.player.y - y) < AT_WHEEL;
+            let near = (self.player.x - x).hypotenuse(self.player.y - y) < AT_WHEEL;
             let t = &mut self.floor.things[i];
-            if near { t.t = (was + DT / WOUND_IN).min(1.); t.v = t.v.max((t.t * TEETH) as u8); }
+            if near { t.t = (was + DT / WOUND_IN).smaller(1.); t.v = t.v.larger((t.t * TEETH) as u8); }
             if !near || t.t >= 1. { t.state = 0; }
         } else {
             let to = if self.lever_pulls(i).is_some() { 1. } else { self.floor.things[i].v as f32 / TEETH };
-            self.floor.things[i].t = if was < to { (was + DT / LIFTED_IN).min(to) } else { (was - DT / FALLS_IN).max(to) };
+            self.floor.things[i].t = if was < to { (was + DT / LIFTED_IN).smaller(to) } else { (was - DT / FALLS_IN).larger(to) };
         }
         let t = &mut self.floor.things[i];
         let now = t.t;
@@ -108,7 +110,7 @@ impl World {
                 continue;
             };
             if self.time < from || !beat.is_multiple_of(LETS) { continue; }
-            let much = (RUNS * up * LETS as f32 * DT).min(s.left);
+            let much = (RUNS * up * LETS as f32 * DT).smaller(s.left);
             // What there is no room for stays where it is until there is.
             let left = self.flow_lay(s.stuff, x, y, much, f32::MAX);
             self.pools.run.came(s.stuff, much - left);

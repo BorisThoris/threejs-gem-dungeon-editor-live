@@ -3,6 +3,8 @@
 //! seen. The world marks what it does in front of the player (`Seen`), `Learnt` keeps it, and no rule asks either of them.
 //! What is known pays in what is shown: `codex_here` says what would work on the thing under the crosshair, here and now.
 
+use gem_matter::same::Same;
+use gem_matter::same::Alike;
 use crate::land::Spot;
 use crate::appetite::{APPETITES, Food};
 use crate::ether::{Body, Cut, Mind, dressed, figure, parts, takes_fire};
@@ -143,7 +145,7 @@ pub fn makeup(k: MobKind, clad: bool) -> Makeup {
     if clad { for s in plan(dressed(k, true)).slots.iter().filter(|s| s.worn) { add(&mut m.wears, s.stuff); } }
     let all = n.iter().sum::<u32>().max(1) as f32;
     m.of = Stuff::ALL.into_iter().map(|s| (s, n[s as usize] as f32 / all)).filter(|s| s.1 > 0.).collect();
-    m.of.sort_by(|a, b| b.1.total_cmp(&a.1));
+    m.of.sort_by(|a, b| b.1.against(&a.1));
     m
 }
 
@@ -226,7 +228,7 @@ impl Learnt {
                     if b.hot > 0 && let Some((s, _)) = w.pools.at(x, y) { mark(s, Trait::Sears, x, y); }
                 }
             }
-            if (p.x - p.px).hypot(p.y - p.py) > 0.005 {
+            if (p.x - p.px).hypotenuse(p.y - p.py) > 0.005 {
                 if let Some((s, _)) = w.pools.at(p.x, p.y) { mark(s, Trait::Slick, p.x, p.y); }
                 if let Some((s, _)) = w.growth.at(p.x, p.y) { mark(s, Trait::Hushes, p.x, p.y); }
             }
@@ -265,7 +267,7 @@ impl World {
         }
     }
     /// A blade has rung on somebody who does not come apart.
-    pub(crate) fn codex_rang(&mut self, f: Figure) { let (x, y) = (self.player.x, self.player.y); if let Some(s) = plan(f).slots.iter().map(|s| s.stuff).max_by(|a, b| a.row().edge.total_cmp(&b.row().edge)) { self.codex_saw(s, Trait::Blade, x, y); } }
+    pub(crate) fn codex_rang(&mut self, f: Figure) { let (x, y) = (self.player.x, self.player.y); if let Some(s) = plan(f).slots.iter().map(|s| s.stuff).max_by(|a, b| a.row().edge.against(&b.row().edge)) { self.codex_saw(s, Trait::Blade, x, y); } }
     /// A charge has run through these cells.
     pub(crate) fn codex_ran(&mut self, lit: &std::collections::BTreeSet<u32>) { for c in lit { let ((x, y), s) = (self.pools.spot(*c), self.codex_lies(*c)); self.codex_saw(s, Trait::Carries, x, y); } }
     /// What would carry a charge in a wet cell, on top or under it. Water that nobody poured is water.
@@ -307,7 +309,7 @@ impl World {
             let some = |is: &dyn Fn(&gem_matter::Slot, Stuff) -> bool| slots.iter().enumerate().map(|(i, s)| (i, s, m.body.skin.get(i).map_or(s.stuff, |k| k.stuff))).find(|(i, s, of)| is(s, *of) && held(*i)).map(|k| k.2);
             let eats = Stuff::ALL.into_iter().filter(|what| bank::MEETINGS.iter().any(|m| m.1 == *what && m.2 == Meet::Eat)).find_map(|what| { some(&|s, of| s.worn && of == what)?; Some(Would::Eats { by: self.codex_eats(what, m.x, m.y)?, what }) });
             out.extend(eats);
-            if hot && (m.x - p.x).hypot(m.y - p.y) < LIGHTS && crate::ether::burnable(m.kind) && !m.burning() && !self.doused_at(m.x, m.y) { out.extend(some(&|_, of| of.row().tinder > 0.).map(Would::Takes)); }
+            if hot && (m.x - p.x).hypotenuse(m.y - p.y) < LIGHTS && crate::ether::burnable(m.kind) && !m.burning() && !self.doused_at(m.x, m.y) { out.extend(some(&|_, of| of.row().tinder > 0.).map(Would::Takes)); }
             if let Some(z) = l.as_ref().filter(|l| l.what == What::Mob(m.id)).and_then(|l| l.zone) { out.extend(anatomy(m.figure()).organs.iter().filter(|o| o.of.contains(&z)).map(|o| Would::Does(m.kind, o.can))); }
             return out;
         }
@@ -327,14 +329,14 @@ impl World {
     }
     /// Who a ball would hit now, if that is nearer than `most`.
     fn codex_aimed(&self, most: f32) -> Option<&Mob> {
-        let (p, (s, c)) = (&self.player, self.player.face.sin_cos());
-        let most = most.min(crate::nav::ray(&self.floor, p.x, p.y, p.face, 12.));
-        let along = |m: &Mob| { let (x, y) = (m.x - p.x, m.y - p.y); let d = x * c + y * s; (d > 0. && d < most && (x * s - y * c).abs() < m.girth().max(WIDE)).then_some(d) };
-        self.mobs.iter().filter(|m| m.fightable() && self.beside(m.x, m.y)).filter_map(|m| Some((along(m)?, m))).min_by(|a, b| a.0.total_cmp(&b.0)).map(|m| m.1)
+        let (p, (s, c)) = (&self.player, self.player.face.sine_cosine());
+        let most = most.smaller(crate::nav::ray(&self.floor, p.x, p.y, p.face, 12.));
+        let along = |m: &Mob| { let (x, y) = (m.x - p.x, m.y - p.y); let d = x * c + y * s; (d > 0. && d < most && (x * s - y * c).abs() < m.girth().larger(WIDE)).then_some(d) };
+        self.mobs.iter().filter(|m| m.fightable() && self.beside(m.x, m.y)).filter_map(|m| Some((along(m)?, m))).min_by(|a, b| a.0.against(&b.0)).map(|m| m.1)
     }
     /// What there is near a point that eats a stuff: on the floor, or in something that stands there.
     fn codex_eats(&self, what: Stuff, x: f32, y: f32) -> Option<Stuff> {
-        let near = |a: f32, b: f32| (a - x).hypot(b - y) < AT_HAND && crate::nav::clear(&self.floor, x, y, a, b, false);
+        let near = |a: f32, b: f32| (a - x).hypotenuse(b - y) < AT_HAND && crate::nav::clear(&self.floor, x, y, a, b, false);
         let eats = |s: Stuff| meet(s, what) == Some((Meet::Eat, true));
         let lies = self.pools.cells.iter().filter(|c| eats(c.stuff)).find(|c| { let (a, b) = self.pools.spot(c.at); near(a, b) }).map(|c| c.stuff);
         lies.or_else(|| self.floor.things.iter().filter(|t| !t.gone && plain(t) && near(t.x, t.y)).find_map(|t| crate::props::holds(t).filter(|s| eats(*s))))

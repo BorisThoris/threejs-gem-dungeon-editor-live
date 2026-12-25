@@ -11,6 +11,7 @@
 //! line. A line with anything wrong with it is no save at all. One that is right, but written by a build whose world has another
 //! shape, still gives the start of its floor, without the lives and the oil that have gone since: see `checkpoint_now`.
 
+use gem_matter::same::Alike;
 use crate::ether::Mind;
 use crate::map::{Floor, Tile};
 use crate::support::{Load, On};
@@ -98,7 +99,7 @@ impl World {
     pub fn save_differs(&self, other: &World) -> Option<String> {
         let [a, b] = [self, other].map(|w| { let mut o = Out(vec![], Some(vec![])); w.put(&mut o); o });
         if a.0 == b.0 { return None; }
-        let at = a.0.iter().zip(&b.0).position(|(a, b)| a != b).unwrap_or(a.0.len().min(b.0.len()));
+        let at = a.0.iter().zip(&b.0).position(|(a, b)| a != b).unwrap_or(a.0.len().smaller(b.0.len()));
         let marks: Vec<&str> = a.1.iter().flatten().take_while(|m| m.0 <= at).map(|m| m.1).collect();
         Some(format!("{} ... {} (byte {at} of {} and {})", marks.iter().rfind(|m| m.starts_with("World")).unwrap_or(&""), marks.last().unwrap_or(&""), a.0.len(), b.0.len()))
     }
@@ -160,10 +161,10 @@ impl World {
         yes([0, n].contains(&f.plan.tiles.len()) && self.hems.sane(n, on))?;
 
         yes((0..=FLOORS + 1).contains(&self.depth) && self.ways.sane() && self.depth == f.depth && s.rng.is_some() && self.cycle <= 9999)?;
-        yes(on(p.x, p.y) && on(p.px, p.py) && f.tile(p.x, p.y).open() && room(p.room) && p.vx.abs().max(p.vy.abs()) < HIGH)?;
+        yes(on(p.x, p.y) && on(p.px, p.py) && f.tile(p.x, p.y).open() && room(p.room) && p.vx.abs().larger(p.vy.abs()) < HIGH)?;
         yes((1..100).contains(&p.lives) && (1..100).contains(&p.max_lives) && p.slots <= 16 && p.items.len() <= p.slots && p.weapons.contains(&p.weapon) && self.audit_piece().is_ok() && (0..=CHARGES_MAX).contains(&p.charges))?;
         yes({ let mut q = Player { items: p.items.clone(), gaps: p.gaps, slots: p.slots, ..Default::default() }; q.tidy_gaps(); q.gaps == p.gaps && q.places() <= q.slots })?;
-        yes(self.mobs.iter().map(|m| (m.z, m.pz, m.vz)).chain([(p.z, p.pz, p.vz)]).all(|z| z.0.abs().max(z.1.abs()).max(z.2.abs()) < HIGH) && [0, n].contains(&f.treads.len()) && s.drips.sane(n))?;
+        yes(self.mobs.iter().map(|m| (m.z, m.pz, m.vz)).chain([(p.z, p.pz, p.vz)]).all(|z| z.0.abs().larger(z.1.abs()).larger(z.2.abs()) < HIGH) && [0, n].contains(&f.treads.len()) && s.drips.sane(n))?;
         yes(f.decks.iter().all(|d| (d.tile as usize) < n && d.raft as usize <= f.rafts.len()) && [0, n].contains(&f.deck_at.len()) && f.deck_at.iter().all(|d| *d as usize <= f.decks.len()) && (f.decks.is_empty() || f.deck_at.len() == n))?;
         yes(self.stars.sane(on) && f.heaps.sane(n) && f.crumbs.sane(n) && self.gathered.sane(on))?;
         yes(self.flies.sane(on) && f.walls.sane(w, h) && self.haven.leak.is_none_or(|l| on(l.0, l.1)))?;
@@ -174,7 +175,7 @@ impl World {
         yes([self.lore.unknown.len(), self.lore.tint.len(), self.lore.charge.len()] == [items; 3] && s.heat_band < HEAT_BANDS.len())?;
 
         yes(self.grains.len() <= GRAINS_MAX && s.sink < GRAINS_MAX && s.pieces.len() <= crate::tuning::ether::PIECES)?;
-        yes(self.grains.iter().chain(self.mobs.iter().flat_map(|m| &m.maw)).all(|g| on(g.x, g.y) && g.h.abs() < HIGH && g.vx.abs().max(g.vy.abs()).max(g.vh.abs()) < HIGH))?;
+        yes(self.grains.iter().chain(self.mobs.iter().flat_map(|m| &m.maw)).all(|g| on(g.x, g.y) && g.h.abs() < HIGH && g.vx.abs().larger(g.vy.abs()).larger(g.vh.abs()) < HIGH))?;
         // Bats go through walls, and out over the edge, for as long as they are seen; and are kept there when they are gone.
         let near = |x: f32, y: f32| x > -FLOWN && y > -FLOWN && x < w as f32 + FLOWN && y < h as f32 + FLOWN;
         yes(self.mobs.iter().all(|m| near(m.x, m.y) && near(m.px, m.py) && on(m.tx, m.ty)))?;
@@ -253,7 +254,7 @@ mod tests {
 
     /// Something that is over by itself: how it is brought about, nearly over or at its worst, and what is left of it.
     struct Wears { name: &'static str, sets: fn(&mut World, bool), left: fn(&World) -> f32 }
-    fn until(w: &World, t: f32) -> f32 { (t - w.time).max(0.) }
+    fn until(w: &World, t: f32) -> f32 { (t - w.time).larger(0.) }
     fn from_now(w: &World, worst: bool) -> f32 { w.time + if worst { 8. } else { 0.3 } }
     /// Just enough to be shown, or all there is.
     fn hurts<const A: usize>(w: &mut World, worst: bool) { w.lab_wound(Ail::ALL[A], if worst { 1. } else { 0.12 }); }

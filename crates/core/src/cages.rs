@@ -4,6 +4,8 @@
 //! Bars are furniture (`props`) and come apart as it does; what works on them where they stand (bile, a flame near ice, water
 //! on hot iron) is asked of the bank here. A pan asks everything that lies or stands on it what it is made of, and how much.
 
+use gem_matter::same::Same;
+use gem_matter::same::Alike;
 use crate::asks::Ask;
 use crate::building::SIDES;
 use crate::ether::{Body, Mind, flammable};
@@ -51,7 +53,7 @@ pub(crate) fn behind(t: &Thing, x: f32, y: f32) -> bool { let (out, off) = from(
 /// is hardly anything, unless that has gone brittle.
 pub(crate) fn bite(t: &Thing, b: &Body, damage: i32) -> f32 {
     let brittle = b.skin.iter().filter(|s| s.held && s.frail > 0).count() as f32 > b.left as f32 * BRITTLE_SHARE;
-    (damage as f32 * BITE * if crate::gear::turns(stuff(t)) && !brittle { HARD } else { 1. } * b.skin.len() as f32 / b.left.max(1) as f32).min(1.)
+    (damage as f32 * BITE * if crate::gear::turns(stuff(t)) && !brittle { HARD } else { 1. } * b.skin.len() as f32 / b.left.max(1) as f32).smaller(1.)
 }
 
 /// What is left of a body weighs so much, or all of it if nothing has touched it.
@@ -94,7 +96,7 @@ impl World {
         let suits = match self.floor.rooms[self.floor.room_of(x, y) as usize].biome { Biome::Stone | Biome::Ember => 0, Biome::Timber | Biome::Moss => 1, Biome::Cistern | Biome::Bone => 2 };
         let n = if rng.chance(SUITS) { suits } else { rng.int(0, 2) };
         // Ice is not kept beside a flame.
-        let flame = self.floor.things.iter().any(|t| (is_alight(t) || matches!(t.kind, ThingKind::Brazier | ThingKind::Forge)) && (t.x - x).hypot(t.y - y) < THAWS + 1.5);
+        let flame = self.floor.things.iter().any(|t| (is_alight(t) || matches!(t.kind, ThingKind::Brazier | ThingKind::Forge)) && (t.x - x).hypotenuse(t.y - y) < THAWS + 1.5);
         if let Some(Ask::Bars(s)) = wants { return self.cage_build(p, OF.iter().position(|o| o.0 == s).unwrap_or(0) as i32); }
         self.cage_build(p, if n == 2 && flame { 0 } else { n });
     }
@@ -119,9 +121,9 @@ impl World {
         // The front of it is open where the room is.
         let stone = |q: (i32, i32)| (-1..=1).all(|y| (-1..=1).all(|x| { let (x, y) = (q.0 + x, q.1 + y); (d.0 != 0 && x == p.0 || d.1 != 0 && y == p.1 || !f.tiles[id(x, y)].open()) && f.door_at[id(x, y)] < 0 }));
         if !stone(a) || !stone(b) { return false; }
-        let near = |x: i32, y: i32, far: i32| [a, b].iter().any(|q| (q.0 - x).abs().max((q.1 - y).abs()) <= far);
+        let near = |x: i32, y: i32, far: i32| [a, b].iter().any(|q| (q.0 - x).abs().larger((q.1 - y).abs()) <= far);
         let (cx, cy) = mid(a);
-        f.doors.iter().all(|d| { let c = d.center(); (c.0 - cx).hypot(c.1 - cy) > 2.8 })
+        f.doors.iter().all(|d| { let c = d.center(); (c.0 - cx).hypotenuse(c.1 - cy) > 2.8 })
             && self.building.weak.iter().all(|w| !near(w.x, w.y, 2))
             && self.secrets.hollows.iter().all(|h| !near(h.seam.0, h.seam.1, 2) && h.cells.iter().all(|c| !near(c.0, c.1, 2))) && !self.secrets.keeps(r as i32)
             && f.things.iter().filter(|t| is_hung(t.kind)).all(|t| { let o = t.out(); !near((t.x - o.0 * 0.5).floor() as i32, (t.y - o.1 * 0.5).floor() as i32, if t.kind == ThingKind::Stairs { 4 } else { 1 }) })
@@ -141,7 +143,7 @@ impl World {
             if *q == p || q.0 < 1 || q.1 < 1 || q.0 >= f.w - 1 || q.1 >= f.h - 1 { return false; }
             let j = f.idx(x, y);
             way[j] && f.room_at[j] == f.room_at[i] && self.cage_bare(*q) && clear(f, x, y, bx, by, false)
-                && f.doors.iter().all(|d| { let c = d.center(); (c.0 - x).hypot(c.1 - y) > 1.8 })
+                && f.doors.iter().all(|d| { let c = d.center(); (c.0 - x).hypotenuse(c.1 - y) > 1.8 })
                 && (0..=8).all(|k| { let k = k as f32 / 8.; let j = f.idx(x + (bx - x) * k, y + (by - y) * k); f.tiles[j] == Tile::Floor && f.ground[j] == f.ground[i] })
         };
         let all: Vec<_> = (-far..=far).flat_map(|b| (-far..=far).map(move |a| (p.0 + a, p.1 + b))).filter(good).collect();
@@ -210,7 +212,7 @@ impl World {
         let mut v = all[i].v;
         if v > 0 {
             let (x, y) = (self.player.x, self.player.y);
-            let held = |reach: f32| all.iter().any(|t| t.kind == ThingKind::Line && (t.x - x).hypot(t.y - y) < reach && self.pull_ends(t.id) == Some(i));
+            let held = |reach: f32| all.iter().any(|t| t.kind == ThingKind::Line && (t.x - x).hypotenuse(t.y - y) < reach && self.pull_ends(t.id) == Some(i));
             // Cut, there is nothing to hold them, and nothing that could run back slowly.
             v = if v == HAULED && held(HAULS_FROM) { HAULED } else if held(f32::MAX) && all[i].t > 0. { RUNS_BACK } else { 0 };
         }
@@ -276,7 +278,7 @@ impl World {
                 let (s, at) = (p.body.drop(&slots[j], j), pose[slots[j].part as usize].put(slots[j].at));
                 if melts > 0. || k % 3 > 0 { continue; }
                 let (gx, gy) = self.home(at.0, at.1, at.2, within);
-                self.free(s.loose(gx, gy, at.2.max(GRAIN * 0.5), (0., 0., 0.), false));
+                self.free(s.loose(gx, gy, at.2.larger(GRAIN * 0.5), (0., 0., 0.), false));
             }
             if melts > 0. { if let Some((_, into)) = w.melts { self.pour(into, x, y, goes.len() as f32 / n as f32 * MELTWATER); } self.came(of, Stuff::Ember, x, y); }
             else if let Some(s) = eats { self.came(s, of, x, y); }
@@ -295,7 +297,7 @@ impl World {
             if self.floor.things[p].n > 0 { continue; }
             let t = &self.floor.things;
             let mut bars = of(self, ThingKind::Bars);
-            bars.sort_by(|a, b| { let far = |i: usize| (t[i].x - t[p].x).hypot(t[i].y - t[p].y); far(*a).total_cmp(&far(*b)) });
+            bars.sort_by(|a, b| { let far = |i: usize| (t[i].x - t[p].x).hypotenuse(t[i].y - t[p].y); far(*a).against(&far(*b)) });
             for b in bars { if self.chain_to(p, b) { break; } }
         }
     }

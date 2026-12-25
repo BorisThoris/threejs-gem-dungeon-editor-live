@@ -1,6 +1,7 @@
 //! What people planted, and what they built to grow it by. Told apart by outline first and by colour second. Each fills one tile
 //! and hangs on its foot like a tree (`green`): a row of cabbages is several of these.
 
+use crate::same::Same;
 use crate::green::polar;
 use crate::palette::*;
 use crate::sdf::{Model, Shape, Shape::{Cone, Cyl, Ring}, ball, block, orb};
@@ -19,12 +20,12 @@ pub fn coarse(f: Figure) -> f32 { match f { Figure::Beans | Figure::Trellis => 1
 /// See `green::sways`. What is tied to a pole hardly does.
 pub fn sways(f: Figure) -> f32 { match f { Figure::Sunflower | Figure::SunflowerLow => 0.03, Figure::Herbs => 0.05, Figure::Beans => 0.008, _ => 0. } }
 
-fn speck(p: V) -> f32 { let s = (p.0 * 19.).sin() * (p.1 * 23. + 1.).sin() + (p.2 * 21. + p.0 * 9.).sin(); if s > 0.85 { 0.9 } else if s < -0.85 { -0.9 } else { 0. } }
-fn bark(p: V) -> f32 { if ((p.0 + p.1) * 34. + (p.2 * 14.).sin() * 2.).sin() > 0.5 { -0.8 } else { 0.2 } }
+fn speck(p: V) -> f32 { let s = (p.0 * 19.).sine() * (p.1 * 23. + 1.).sine() + (p.2 * 21. + p.0 * 9.).sine(); if s > 0.85 { 0.9 } else if s < -0.85 { -0.9 } else { 0. } }
+fn bark(p: V) -> f32 { if ((p.0 + p.1) * 34. + (p.2 * 14.).sine() * 2.).sine() > 0.5 { -0.8 } else { 0.2 } }
 /// Courses of stone, each shifted by half.
 fn stones(p: V) -> f32 {
     let row = (p.2 * 5.5).floor();
-    let along = p.1.atan2(p.0) / TAU * 11. + row * 0.5;
+    let along = p.1.arctangent2(p.0) / TAU * 11. + row * 0.5;
     if (p.2 * 5.5 - row) < 0.14 || along - along.floor() < 0.1 { -1.6 } else { hash2(along.floor() as i32, row as i32, 5) * 1.2 - 0.5 }
 }
 fn leafy(r: Ramp, up: f32) -> Mat { mt(r, up).pat(speck).of(Stuff::Leaf) }
@@ -105,7 +106,7 @@ pub fn build(m: &mut Model, f: Figure) {
         // It has stood open so long that it is grown fast.
         Figure::Wicket => {
             let pale = plain(DRAB, 0.2, Stuff::Wood).pat(bark);
-            for i in 0..5 { let y = 0.1 + 0.17 * i as f32; m.on(if i == 0 { Zone::Heart } else { Zone::Torso }).put(pale, block(0.025, 0.055, 0.5 + 0.05 * (i as f32 * PI / 4.).sin(), 0.01), v(-0.43, y, 0.52)); }
+            for i in 0..5 { let y = 0.1 + 0.17 * i as f32; m.on(if i == 0 { Zone::Heart } else { Zone::Torso }).put(pale, block(0.025, 0.055, 0.5 + 0.05 * (i as f32 * PI / 4.).sine(), 0.01), v(-0.43, y, 0.52)); }
             for z in [0.25, 0.78] { m.on(Zone::Torso).put(pale.up(-0.5), block(0.025, 0.4, 0.04, 0.), v(-0.4, 0.44, z)); }
         }
         // A ring of stone that goes on into the ground, two posts, a roof over the rope, and water a long way down for a well: a hand under its rim.

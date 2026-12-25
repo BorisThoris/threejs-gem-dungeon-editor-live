@@ -1,6 +1,7 @@
 //! The records of two machines that both went on from the same ones. Nothing that was found or done is lost, and nothing counts twice:
 //! what has been added up since is added to the other's, and of a best there is the better.
 
+use gem_matter::same::Alike;
 use crate::home::Home;
 use crate::hooks::HOOKS;
 use crate::learn::Learnt;
@@ -18,8 +19,8 @@ pub fn records(was: &Records, ours: &Records, theirs: &Records) -> Records {
     let mut odd = if ours.odd.dry <= theirs.odd.dry { ours.odd.clone() } else { theirs.odd.clone() };
     odd.met = both(&ours.odd.met, &theirs.odd.met);
     Records {
-        runs: sum(|r| r.runs), escapes: sum(|r| r.escapes), gems_ever: sum(|r| r.gems_ever), best_haul: ours.best_haul.max(theirs.best_haul), deepest: ours.deepest.max(theirs.deepest),
-        fastest: if ours.fastest.min(theirs.fastest) > 0. { ours.fastest.min(theirs.fastest) } else { ours.fastest.max(theirs.fastest) },
+        runs: sum(|r| r.runs), escapes: sum(|r| r.escapes), gems_ever: sum(|r| r.gems_ever), best_haul: ours.best_haul.larger(theirs.best_haul), deepest: ours.deepest.larger(theirs.deepest),
+        fastest: if ours.fastest.smaller(theirs.fastest) > 0. { ours.fastest.smaller(theirs.fastest) } else { ours.fastest.larger(theirs.fastest) },
         escaped_as: both(&theirs.escaped_as, &ours.escaped_as), deeds: both(&theirs.deeds, &ours.deeds), last_delver: ours.last_delver.or(theirs.last_delver), open: ours.open | theirs.open, odd,
         counted: ours.counted, said: if ours.said.is_empty() { theirs.said.clone() } else { ours.said.clone() },
         learnt: Learnt {
@@ -33,7 +34,7 @@ pub fn records(was: &Records, ours: &Records, theirs: &Records) -> Records {
 /// news they talk about is ours, if there is any. The hooks are for the lost of both, and the newest of them where there are too many.
 pub fn home(ours: &Home, theirs: &Home) -> Home {
     let mut h = ours.clone();
-    for (a, b) in h.folk.iter_mut().zip(&theirs.folk) { (a.met, a.dealt, a.sore) = (a.met | b.met, a.dealt | b.dealt, a.sore.max(b.sore)); }
+    for (a, b) in h.folk.iter_mut().zip(&theirs.folk) { (a.met, a.dealt, a.sore) = (a.met | b.met, a.dealt | b.dealt, a.sore.larger(b.sore)); }
     if h.last.is_none() {
         h.last = theirs.last;
         for (a, b) in h.folk.iter_mut().zip(&theirs.folk) { a.told = b.told; }

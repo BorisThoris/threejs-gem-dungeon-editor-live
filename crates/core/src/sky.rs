@@ -3,6 +3,8 @@
 //! a roof over it knows none of this. Rain is the water there is already, laid in the hollows of the ground; cold is the air
 //! `heat` has always asked about.
 
+use gem_matter::same::Same;
+use gem_matter::same::Alike;
 use crate::map::*;
 use crate::state::*;
 use crate::tuning::{DT, clouds::SPARKS, sky::*, wet::CELLS};
@@ -70,20 +72,20 @@ pub(crate) fn over(a: f32, b: f32, v: f32) -> f32 { let t = ((v - a) / (b - a)).
 /// The hour, 0 to 24, so many seconds after the first.
 pub fn hour_at(secs: f64) -> f32 {
     let u = (secs / DAY).rem_euclid(1.) as f32;
-    let k = HOURS.iter().rposition(|h| h.0 <= u).unwrap_or(0).min(HOURS.len() - 2);
+    let k = HOURS.iter().rposition(|h| h.0 <= u).unwrap_or(0).smaller(HOURS.len() - 2);
     let ((a, from), (b, to)) = (HOURS[k], HOURS[k + 1]);
     (from + (to - from) * (u - a) / (b - a)) % 24.
 }
 /// How many seconds after the first that hour comes.
 fn secs_to(hour: f32) -> f64 {
     let h = if hour < FIRST_HOUR { hour + 24. } else { hour };
-    let k = HOURS.iter().rposition(|p| p.1 <= h).unwrap_or(0).min(HOURS.len() - 2);
+    let k = HOURS.iter().rposition(|p| p.1 <= h).unwrap_or(0).smaller(HOURS.len() - 2);
     let ((a, from), (b, to)) = (HOURS[k], HOURS[k + 1]);
     (a + (b - a) * (h - from) / (to - from)) as f64 * DAY
 }
 /// Which way the sun is at an hour. It comes up in the east, and at noon it stands in the south.
-pub fn sun_way(hour: f32) -> (f32, f32, f32) { let a = (hour - 6.) / 12. * PI; norm((a.cos(), 0.45, a.sin())) }
-pub fn moon_way(hour: f32) -> (f32, f32, f32) { let a = (hour - 18.) / 12. * PI; norm((a.cos(), 0.6, a.sin())) }
+pub fn sun_way(hour: f32) -> (f32, f32, f32) { let a = (hour - 6.) / 12. * PI; norm((a.cosine(), 0.45, a.sine())) }
+pub fn moon_way(hour: f32) -> (f32, f32, f32) { let a = (hour - 18.) / 12. * PI; norm((a.cosine(), 0.6, a.sine())) }
 
 /// What the weather is at a time, for somebody who was there from the first.
 pub fn weather(seed: u32, clock: f64, year: f32) -> Weather { weather_at(seed, clock, hour_at(clock), clock as f32, year) }
@@ -93,16 +95,16 @@ fn weather_at(seed: u32, clock: f64, hour: f32, since: f32, year: f32) -> Weathe
     let settled = over(0., FAIR, since);
     let front = slow(seed, 1, clock, FRONT) * 0.7 + slow(seed, 2, clock, FRONT / 3.) * 0.3;
     let cloud = 0.25 + (over(0.3, 0.62, front) - 0.25) * (0.2 + 0.8 * settled);
-    let turns = (year * FRAC_PI_2).cos();
-    let falls = over(0.58 - WETTER * turns.abs(), 0.8 - 2. * WETTER * turns.max(0.), front) * over(FAIR * 0.5, FAIR, since);
-    let sun = ((hour - 9.) / 12. * PI).sin();
+    let turns = (year * FRAC_PI_2).cosine();
+    let falls = over(0.58 - WETTER * turns.abs(), 0.8 - 2. * WETTER * turns.larger(0.), front) * over(FAIR * 0.5, FAIR, since);
+    let sun = ((hour - 9.) / 12. * PI).sine();
     let warm = crate::season::warmth(year) + SWING * sun - 4. * cloud + (slow(seed, 3, clock, DAY * 1.6) - 0.5) * SPELLS * settled;
     let cold = 1. - over(0., 2., warm);
     let wind = 0.4 + 5. * front * front + 1.6 * slow(seed, 4, clock, 70.);
     // It lies where the night was still and the ground is wet, and goes when the sun is on it.
     let early = over(2., 5., hour) * (1. - over(7.5, 10., hour));
-    let mist = (early * over(0.35, 0.7, slow(seed, 5, clock, DAY * 0.7)) * settled + 0.3 * falls) * (1. - over(2., 4.5, wind)).max(0.25);
-    Weather { hour, cloud, rain: falls * (1. - cold), snow: falls * cold, mist: mist.min(1.), wind, warm }
+    let mist = (early * over(0.35, 0.7, slow(seed, 5, clock, DAY * 0.7)) * settled + 0.3 * falls) * (1. - over(2., 4.5, wind)).larger(0.25);
+    Weather { hour, cloud, rain: falls * (1. - cold), snow: falls * cold, mist: mist.smaller(1.), wind, warm }
 }
 
 impl Sky {
@@ -113,16 +115,16 @@ impl Sky {
         (self.hour, self.cloud, self.front, self.mist, self.wind, self.warm) = (w.hour, w.cloud, (w.rain, w.snow), w.mist, w.wind, w.warm);
         // It goes round slowly, and never quite the same way.
         let a = slow(self.seed, 6, self.clock, 400.) * TAU * 1.5;
-        self.blows = (a.cos(), a.sin());
+        self.blows = (a.cosine(), a.sine());
     }
     /// How white what stands in the open is in the morning after a still, clear and cold night, 0 to 1.
     pub fn rime(&self) -> f32 {
         if !self.on { return 0.; }
         let early = over(1., 4., self.hour) * (1. - over(8., 10., self.hour));
-        early * (1. - over(0.5, 4., self.warm)) * (1. - 0.6 * self.cloud) * (1. - over(2.5, 5., self.wind)) * (1. - self.front.0.max(self.front.1))
+        early * (1. - over(0.5, 4., self.warm)) * (1. - 0.6 * self.cloud) * (1. - over(2.5, 5., self.wind)) * (1. - self.front.0.larger(self.front.1))
     }
     /// How warm the ground is from below at a point, 0 to 1, by all the warm places there are.
-    pub fn hearth(&self, x: f32, y: f32) -> f32 { self.hearths.iter().map(|h| 1. - over(0.7, 1., (h.0 - x).hypot(h.1 - y) / h.2.max(0.01))).fold(0., f32::max) }
+    pub fn hearth(&self, x: f32, y: f32) -> f32 { self.hearths.iter().map(|h| 1. - over(0.7, 1., (h.0 - x).hypotenuse(h.1 - y) / h.2.larger(0.01))).fold(0., Alike::larger) }
     /// The next of the hollows to be filled, out of so great a share of them, the lowest.
     pub(crate) fn hollow(&mut self, share: f32) -> Option<u32> {
         let n = (self.hollows.len() as f32 * share) as usize;
@@ -131,9 +133,9 @@ impl Sky {
         Some(self.hollows[self.turn])
     }
     /// Which night it is, from 0. It counts on at noon, so one night has one number.
-    pub fn night_no(&self) -> u32 { ((self.clock + self.ahead - secs_to(12.)) / DAY + 1.).max(0.) as u32 }
+    pub fn night_no(&self) -> u32 { ((self.clock + self.ahead - secs_to(12.)) / DAY + 1.).larger(0.) as u32 }
     /// Which day it is, from 0, counted on at midnight. It goes by the clock and what dives have cost, and both are saved.
-    pub fn day_no(&self) -> u32 { ((self.clock + self.ahead - secs_to(0.)) / DAY + 1.).max(0.) as u32 }
+    pub fn day_no(&self) -> u32 { ((self.clock + self.ahead - secs_to(0.)) / DAY + 1.).larger(0.) as u32 }
     /// So late, and no earlier than it is.
     pub fn wait_till(&mut self, hour: f32) { self.ahead += (secs_to(hour) - self.clock - self.ahead).rem_euclid(DAY); }
     /// Somebody comes out under it. The first time is a fine late morning, whenever that is; and nobody finds only nights up here.
@@ -148,12 +150,12 @@ impl Sky {
     /// From here on it is like this, or like itself again.
     pub fn fix(&mut self, w: Option<Weather>) { self.fixed = w; self.read(); }
     /// 0 in the dead of night to 1 at noon under a clear sky: what there is to see by.
-    pub fn light(&self) -> f32 { let up = self.up(); (over(-0.12, 0.35, up) * (1. - 0.45 * self.cloud)).max(NIGHT + MOONLIT * over(-0.05, 0.3, -up) * (1. - self.cloud)) }
+    pub fn light(&self) -> f32 { let up = self.up(); (over(-0.12, 0.35, up) * (1. - 0.45 * self.cloud)).larger(NIGHT + MOONLIT * over(-0.05, 0.3, -up) * (1. - self.cloud)) }
     /// What falls now falls as snow.
     pub fn snows(&self) -> bool { self.front.1 > self.front.0 || self.front == (0., 0.) && self.warm < 1. }
     pub fn night(&self) -> bool { self.up() < -0.02 }
     /// How high the sun is: -1 at midnight, 1 at noon.
-    pub(crate) fn up(&self) -> f32 { ((self.hour - 6.) / 12. * PI).sin() }
+    pub(crate) fn up(&self) -> f32 { ((self.hour - 6.) / 12. * PI).sine() }
     /// It comes up in the east, and at noon it stands in the south.
     pub fn sun(&self) -> Shine {
         let up = self.up();
@@ -163,13 +165,13 @@ impl Sky {
     /// The other way about, and never more than a share of that.
     pub fn moon(&self) -> Shine {
         let a = (self.hour - 18.) / 12. * PI;
-        Shine { to: moon_way(self.hour), much: 0.22 * over(0., 0.2, a.sin()) * (1. - 0.85 * self.cloud), rgb: [0.62, 0.72, 1.] }
+        Shine { to: moon_way(self.hour), much: 0.22 * over(0., 0.2, a.sine()) * (1. - 0.85 * self.cloud), rgb: [0.62, 0.72, 1.] }
     }
     /// How strong the wind is at a point against what it is all over: gusts, going the way it blows. `weather.wgsl` says the same.
     pub fn gust(&self, x: f32, y: f32) -> f32 {
         let (along, aside) = (x * self.blows.0 + y * self.blows.1, y * self.blows.0 - x * self.blows.1);
         let s = along * GUSTS - self.drift;
-        0.75 + 0.4 * s.sin() + 0.25 * (s * 2.3 + aside * 0.2).sin()
+        0.75 + 0.4 * s.sine() + 0.25 * (s * 2.3 + aside * 0.2).sine()
     }
     /// Whether nothing is over a tile, by its place in the floor's.
     pub fn over(&self, i: usize) -> bool { self.on && self.open.get(i).copied().unwrap_or(false) }
@@ -221,8 +223,8 @@ impl World {
             let deep = sum / n - f.ground[i];
             for c in cells { let (cx, cy) = ((c as i32 % wide) as f32 / CELLS as f32, (c as i32 / wide) as f32 / CELLS as f32); low.push((deep + ROUGH * lumps(s.seed, cx, cy), c)); }
         }
-        low.sort_by(|a, b| b.0.total_cmp(&a.0).then(a.1.cmp(&b.1)));
-        let most = PUDDLES.min(low.len() / 6);
+        low.sort_by(|a, b| b.0.against(&a.0).then(a.1.cmp(&b.1)));
+        let most = PUDDLES.smaller(low.len() / 6);
         s.hollows = low[..most].iter().map(|c| c.1).collect();
     }
     /// The ground here is warm from below, `r` tiles round. For whoever lays a floor out; to be said again each time it is opened.
@@ -243,7 +245,7 @@ impl World {
     pub(crate) fn sky_fans(&self, x: i32, y: i32, dx: i32, dy: i32) -> f32 {
         if !self.sky.on { return 1.; }
         let w = self.wind_at(x as f32 + 0.5, y as f32 + 0.5);
-        (1. + (w.0 * dx as f32 + w.1 * dy as f32) * FANS / (dx as f32).hypot(dy as f32)).clamp(0.15, 3.) * (1. - 0.8 * self.rains_on(x as f32 + 0.5, y as f32 + 0.5))
+        (1. + (w.0 * dx as f32 + w.1 * dy as f32) * FANS / (dx as f32).hypotenuse(dy as f32)).clamp(0.15, 3.) * (1. - 0.8 * self.rains_on(x as f32 + 0.5, y as f32 + 0.5))
     }
     /// How far a noise carries through the rain, or over snow.
     pub(crate) fn sky_hushes(&self, x: f32, y: f32) -> f32 { if self.sky.on && self.sky.over(self.floor.idx(x, y)) { (1. - RAIN_HUSH * self.rains_on(x, y)) * (1. - SNOW_HUSH * self.snow_at(x, y)) } else { 1. } }
@@ -252,15 +254,15 @@ impl World {
         // Over the whole land, for the ground is one. Whoever is below has no clouds, and the weather goes on without them.
         let shed = self.clouds.shed;
         let s = &mut self.sky;
-        let shed = if s.on { shed } else { (s.front.0 + s.front.1).min(1.) };
+        let shed = if s.on { shed } else { (s.front.0 + s.front.1).smaller(1.) };
         let (rain, snow) = if s.snows() { (0., shed) } else { (shed, 0.) };
         s.clock += DT as f64;
-        s.flash = (s.flash - DT * 3.5).max(0.);
+        s.flash = (s.flash - DT * 3.5).larger(0.);
         s.read();
         s.drift = (s.drift + s.wind * GUSTS * DT) % (TAU * 10.);
         // What has fallen stays a while.
-        let melts = if s.lying > 0. { ((s.warm - 1.).max(0.) * MELTS + rain * 0.01) * DT } else { 0. };
-        s.soaked = (s.soaked + rain * DT / SOAKS + melts.min(s.lying) - (1. - rain).max(0.) * DT / DRIES).clamp(0., 1.);
+        let melts = if s.lying > 0. { ((s.warm - 1.).larger(0.) * MELTS + rain * 0.01) * DT } else { 0. };
+        s.soaked = (s.soaked + rain * DT / SOAKS + melts.smaller(s.lying) - (1. - rain).larger(0.) * DT / DRIES).clamp(0., 1.);
         s.lying = (s.lying + snow * DT / COVERS - melts).clamp(0., 1.);
         if !s.on { return; }
         s.seen();
@@ -281,11 +283,11 @@ impl World {
                 // It has to fall there first, and does not where no cloud is.
                 _ if self.rains_on(x, y) <= 0. => {}
                 None => { self.pools.put(at, Stuff::Water, stands * 0.3); }
-                Some((Stuff::Water, d)) => { self.pools.put(at, Stuff::Water, (d + stands * 0.2).min(stands)); }
+                Some((Stuff::Water, d)) => { self.pools.put(at, Stuff::Water, (d + stands * 0.2).smaller(stands)); }
                 Some((s, d)) if sears(s) => { self.pools.lift(at, d); self.set_hard(at, match meet(s, Stuff::Water) { Some((Meet::Set(into), _)) => into, _ => Stuff::Stone }); self.came(s, Stuff::Water, x, y); }
                 Some((Stuff::Ice, _)) => {}
                 // It washes the rest away.
-                Some((_, d)) => { self.pools.lift(at, d.min(0.08)); }
+                Some((_, d)) => { self.pools.lift(at, d.smaller(0.08)); }
             }
         }
     }
@@ -329,12 +331,12 @@ impl World {
     }
     /// What the next stroke goes to: the highest thing in the open under a cloud that is charged enough, iron before wood. Never by the player.
     fn draws_bolt(&self) -> Option<(f32, f32)> {
-        self.floor.things.iter().filter(|t| !t.gone && self.sky.over(self.floor.idx(t.x, t.y)) && (t.x - self.player.x).hypot(t.y - self.player.y) > SPARED && self.clouds.charge_at(t.x, t.y) >= SPARKS)
+        self.floor.things.iter().filter(|t| !t.gone && self.sky.over(self.floor.idx(t.x, t.y)) && (t.x - self.player.x).hypotenuse(t.y - self.player.y) > SPARED && self.clouds.charge_at(t.x, t.y) >= SPARKS)
             .filter_map(|t| {
                 let p = gem_matter::plan(crate::props::stance(t)?.0);
                 let iron = p.slots.iter().filter(|s| s.stuff == Stuff::Iron).count() as f32 / p.slots.len().max(1) as f32;
                 Some((self.floor.ground[self.floor.idx(t.x, t.y)] + p.size.1 + iron * IRON_DRAWS, (t.x, t.y)))
-            }).filter(|(high, _)| *high > 0.).max_by(|a, b| a.0.total_cmp(&b.0)).map(|b| b.1)
+            }).filter(|(high, _)| *high > 0.).max_by(|a, b| a.0.against(&b.0)).map(|b| b.1)
     }
     /// It comes down there: what stands there burns, and it runs on through whatever is wet.
     pub(crate) fn sky_bolt(&mut self, x: f32, y: f32) {

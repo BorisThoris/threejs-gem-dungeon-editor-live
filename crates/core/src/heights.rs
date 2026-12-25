@@ -3,6 +3,7 @@
 //! `Floor.tall` is set by whoever builds a floor with edges, flights or decks. Without it a floor is only bumpy, nothing here
 //! stops anybody, and every question is answered as it was before there were levels.
 
+use gem_matter::same::Alike;
 use crate::map::*;
 
 /// The most feet climb from one place to the next, for everybody, and the most they go down without falling.
@@ -32,7 +33,7 @@ impl Steps {
     pub fn read(b: u8) -> Option<Steps> { (b > 0).then_some(Steps { up: b & 3, n: b >> 2 }) }
     pub fn byte(self) -> u8 { self.up | self.n << 2 }
     /// Which step a point of the tile is on, counted from the lowest. `u`, `v`: how far east and south in the tile.
-    pub fn on(self, u: f32, v: f32) -> u8 { let k = match self.up { 0 => u, 1 => 1. - u, 2 => v, _ => 1. - v }; ((k * self.n as f32) as u8).min(self.n - 1) }
+    pub fn on(self, u: f32, v: f32) -> u8 { let k = match self.up { 0 => u, 1 => 1. - u, 2 => v, _ => 1. - v }; ((k * self.n as f32) as u8).smaller(self.n - 1) }
 }
 
 /// The ground at a point of a tile whose middle is so high, and what is built in it.
@@ -60,12 +61,12 @@ impl Floor {
     #[inline]
     pub fn bears(&self, x: f32, y: f32, z: f32) -> f32 {
         let ground = self.ground_at(x, y);
-        match self.deck_over(self.idx(x, y)) { Some(k) => { let top = self.deck_faces(k).1; if top <= z + CLIMB + 1e-3 { top.max(ground) } else { ground } } None => ground }
+        match self.deck_over(self.idx(x, y)) { Some(k) => { let top = self.deck_faces(k).1; if top <= z + CLIMB + 1e-3 { top.larger(ground) } else { ground } } None => ground }
     }
     /// What is over the head of a body whose feet are at `z`: the roof, or the deck it is under.
     pub fn roof_over(&self, x: f32, y: f32, z: f32) -> f32 {
         let i = self.idx(x, y);
-        match self.deck_over(i) { Some(k) => { let (under, top) = self.deck_faces(k); if top <= z + CLIMB + 1e-3 { self.ceil[i] } else { under.min(self.ceil[i]) } } None => self.ceil[i] }
+        match self.deck_over(i) { Some(k) => { let (under, top) = self.deck_faces(k); if top <= z + CLIMB + 1e-3 { self.ceil[i] } else { under.smaller(self.ceil[i]) } } None => self.ceil[i] }
     }
     /// What feet can do between two neighbouring places: tiles, or the decks over them (see `decks`). Doors and furniture are not
     /// asked about, and `HEAD` has to be free.
@@ -78,11 +79,11 @@ impl Floor {
         // On both sides of the border between them, in its middle.
         let rim = |p: usize, d: usize| match decked(p) { Some(k) => self.deck_faces(k).1, None => { let (a, b) = WAYS[d]; self.ground_in(p, 0.5 + a as f32 * 0.499, 0.5 + b as f32 * 0.499) } };
         let mid = |p: usize| decked(p).map_or_else(|| self.ground[p], |k| self.deck_faces(k).1);
-        let roof = |p: usize| match self.deck_over(self.tile_of(p)) { Some(k) if p < self.tiles.len() => self.deck_faces(k).0.min(self.ceil[p]), _ => self.ceil[self.tile_of(p)] };
+        let roof = |p: usize| match self.deck_over(self.tile_of(p)) { Some(k) if p < self.tiles.len() => self.deck_faces(k).0.smaller(self.ceil[p]), _ => self.ceil[self.tile_of(p)] };
         let (a, b) = (rim(from, d), rim(to, d ^ 1));
         let built = from < self.tiles.len() && self.steps_in(from).is_some() || to < self.tiles.len() && self.steps_in(to).is_some();
         let by = if built { b - a } else { let m = mid(to) - mid(from); if m.abs() > (b - a).abs() { m } else { b - a } };
-        if roof(to).min(roof(from)) - a.max(b) < HEAD { Go::Shut } else if by > CLIMB + 1e-3 { Go::Rise(by) } else if by < -CLIMB - 1e-3 { Go::Drop(-by) } else { Go::Walk }
+        if roof(to).smaller(roof(from)) - a.larger(b) < HEAD { Go::Shut } else if by > CLIMB + 1e-3 { Go::Rise(by) } else if by < -CLIMB - 1e-3 { Go::Drop(-by) } else { Go::Walk }
     }
     /// Whether a body with its feet at `z`, that needs `head` over them, is kept out of a point by how high or how low it is there.
     /// What is heaped gives way to feet, however steep its side is: only the ground under it can be too high.

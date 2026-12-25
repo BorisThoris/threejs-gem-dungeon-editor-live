@@ -2,6 +2,7 @@
 //! want light and a clear line, ears and feet want something that moves, a nose wants something that smells. What was
 //! noticed is a `Mark`: a place and a time. Whoever goes after somebody goes to the mark, not to where they are.
 
+use gem_matter::same::Same;
 use crate::life::kinds::habit;
 use crate::map::MobKind;
 use crate::nav::clear;
@@ -43,11 +44,11 @@ impl World {
     pub fn notices(&self, m: &Mob, q: &Quarry) -> Option<(Sense, f32)> {
         let s = habit(m.kind)?.senses;
         let (dx, dy) = (q.x - m.x, q.y - m.y);
-        let d = dx.hypot(dy);
+        let d = dx.hypotenuse(dy);
         if d < 0.7 { return Some((Sense::Touch, 1.)); }
         let far = s.sight * if q.moving { 1. } else { s.still } * (s.night + (1. - s.night) * q.lit);
         if d < far && !m.blind() && clear(&self.floor, m.x, m.y, q.x, q.y, true) {
-            let off = angle_gap(dy.atan2(dx), m.face);
+            let off = angle_gap(dy.arctangent2(dx), m.face);
             if off < s.wide { return Some((Sense::Sight, 1. - 0.5 * d / far)); }
             if q.moving && off < s.wide + 0.7 && d < far * 0.6 { return Some((Sense::Edge, 0.4)); }
         }

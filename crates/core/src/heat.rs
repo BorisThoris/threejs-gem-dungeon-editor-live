@@ -3,6 +3,8 @@
 //! takes warmth and what it turns into is in the bank, and what two do when they meet is in its table: here they are brought
 //! together. Nothing is asked that is not hot, cold, or beside something that is.
 
+use gem_matter::same::Same;
+use gem_matter::same::Alike;
 use crate::answers::{Lacks, alone};
 use crate::blame::Spark;
 use crate::ether::{Body, Cut, Grain, burnable, figure, parts};
@@ -33,7 +35,7 @@ fn under(f: Figure) -> &'static [u16] {
             if !s.worn { return NONE; }
             let c = cell(at[i]);
             let round = (-1..=1).flat_map(|x| (-1..=1).flat_map(move |y| (-1..=1).map(move |z| [c[0] + x, c[1] + y, c[2] + z])));
-            round.filter_map(|c| own.get(&c)).flatten().map(|j| { let d = at[*j as usize] - at[i]; (d.dot(d), *j) }).filter(|d| d.0 < NEAR * NEAR).min_by(|a, b| a.0.total_cmp(&b.0)).map_or(NONE, |d| d.1)
+            round.filter_map(|c| own.get(&c)).flatten().map(|j| { let d = at[*j as usize] - at[i]; (d.dot(d), *j) }).filter(|d| d.0 < NEAR * NEAR).min_by(|a, b| a.0.against(&b.0)).map_or(NONE, |d| d.1)
         }).collect()
     };
     match gem_matter::sheet::of(f) { Some(s) => s.keep(2, make), None => ALL[f as usize].get_or_init(make) }
@@ -51,7 +53,7 @@ pub(crate) struct Soaked { /// The share of a whole suit that sears what is unde
 
 impl Player {
     /// How hot the blade is: 1 while there is fire on it, and then less and less.
-    pub fn blade_heat(&self, time: f32) -> f32 { self.blade_fire(time).max(self.gear.irons.heat[self.weapon as usize] / gem_matter::bank::ALIGHT as f32) }
+    pub fn blade_heat(&self, time: f32) -> f32 { self.blade_fire(time).larger(self.gear.irons.heat[self.weapon as usize] / gem_matter::bank::ALIGHT as f32) }
     fn blade_fire(&self, time: f32) -> f32 { if self.blade_lit_until <= 0. { 0. } else { ((self.blade_lit_until - time) / BLADE_COOLS + 1.).clamp(0., 1.) } }
 }
 
@@ -117,14 +119,14 @@ impl World {
             let (mut sum, mut n) = (0., 0.);
             for j in p.near[i].into_iter().chain([beneath]) {
                 let Some(o) = b.skin.get(j as usize).filter(|o| o.held && (o.heat > ALIGHT || o.stuff.row().warmth.takes > 0.)) else { continue };
-                (sum, n) = (sum + o.heat.min(ALIGHT) as f32 - was, n + 1.);
+                (sum, n) = (sum + o.heat.smaller(ALIGHT) as f32 - was, n + 1.);
             }
-            let mut h = was + if n > 0. { sum / n * (w.passes * secs).min(1.) } else { 0. };
+            let mut h = was + if n > 0. { sum / n * (w.passes * secs).smaller(1.) } else { 0. };
             let slot = &p.slots[i];
             let high = if by.is_some() || h >= SEARING as f32 { pose[slot.part as usize].put(slot.at).2 } else { 0. };
             match by {
-                Some(k) if high < k.up => h += (ALIGHT as f32 * (1. - k.fades * high / k.up) - h) * (w.takes * secs).min(1.),
-                _ => h -= (h * w.takes * COOLS * secs).max(0.5),
+                Some(k) if high < k.up => h += (ALIGHT as f32 * (1. - k.fades * high / k.up) - h) * (w.takes * secs).smaller(1.),
+                _ => h -= (h * w.takes * COOLS * secs).larger(0.5),
             }
             let heat = h.round().clamp(0., ALIGHT as f32) as u8;
             let frail = s.frail.saturating_sub(1);
@@ -201,8 +203,8 @@ impl World {
     /// A swing has gone by: through any fire there was, and, if nothing stopped it and it was aimed so low, onto the floor.
     pub(crate) fn swept(&mut self, reach: f32, arc: f32, stopped: bool) {
         let (x, y, face) = (self.player.x, self.player.y, self.player.face);
-        let through = |f: &Fire| { let (dx, dy) = (f.x as f32 + 0.5 - x, f.y as f32 + 0.5 - y); f.heat > 0.35 && dx.hypot(dy) < reach && angle_gap(dy.atan2(dx), face) < arc && clear(&self.floor, x, y, x + dx, y + dy, false) };
-        let near = self.fires.iter().filter(|f| through(f)).map(|f| (f.x as f32 + 0.5 - x).hypot(f.y as f32 + 0.5 - y)).fold(f32::MAX, f32::min);
+        let through = |f: &Fire| { let (dx, dy) = (f.x as f32 + 0.5 - x, f.y as f32 + 0.5 - y); f.heat > 0.35 && dx.hypotenuse(dy) < reach && angle_gap(dy.arctangent2(dx), face) < arc && clear(&self.floor, x, y, x + dx, y + dy, false) };
+        let near = self.fires.iter().filter(|f| through(f)).map(|f| (f.x as f32 + 0.5 - x).hypotenuse(f.y as f32 + 0.5 - y)).fold(f32::MAX, Alike::smaller);
         if near < f32::MAX { self.light_blade(near / reach); }
         let Some((tx, ty)) = self.floor_ahead(reach).filter(|_| !stopped) else { return };
         if self.shatter(tx, ty, EDGE_CRACKS) { return; }
@@ -221,16 +223,16 @@ impl World {
     }
     /// Where a line from the player's eye comes down on the floor, if it does within `reach` and nothing is in the way.
     pub(crate) fn floor_ahead(&self, reach: f32) -> Option<(f32, f32)> {
-        let down = -self.sim.pitch.tan();
+        let down = -self.sim.pitch.tangent();
         let far = if down > 0.05 { (EYE_H - 0.1) / down } else { return None };
         let (x, y, face) = (self.player.x, self.player.y, self.player.face);
         if self.floor.tall {
             let eye = self.player.z + EYE_H - 0.1;
             let far = crate::nav::flight(&self.floor, (x, y, eye), face, -down, reach);
-            let at = (x + face.cos() * far, y + face.sin() * far);
+            let at = (x + face.cosine() * far, y + face.sine() * far);
             return (far < reach && self.floor.tile(at.0, at.1).open() && (eye - down * far - self.floor.ground_at(at.0, at.1)).abs() < 0.05).then_some(at);
         }
-        (far < reach && far < crate::nav::ray(&self.floor, x, y, face, reach)).then(|| (x + face.cos() * far, y + face.sin() * far))
+        (far < reach && far < crate::nav::ray(&self.floor, x, y, face, reach)).then(|| (x + face.cosine() * far, y + face.sine() * far))
     }
 
     // ------------------------------------------------------------ ice
@@ -243,7 +245,7 @@ impl World {
             let Some((cx, cy, stuff, bare)) = self.frosts(x, y, r, i, j) else { continue };
             if bare { self.codex_saw(stuff, crate::codex::Trait::Freezes, cx, cy); }
             if bare { let (_, ice) = stuff.row().warmth.freezes.expect("it runs"); froze += self.pools.skin_over(cx, cy, ice) as u32; continue; }
-            froze += self.chill(cx, cy, FROST, (FREEZES * secs).min(1.)) as u32;
+            froze += self.chill(cx, cy, FROST, (FREEZES * secs).smaller(1.)) as u32;
         } }
         self.growth_chill(x, y, r, secs);
         self.root_chill(x, y, r, secs);
@@ -263,7 +265,7 @@ impl World {
         let w = stuff.row().warmth;
         if w.freezes.is_none() && w.melts.is_none() { return None; }
         // Ragged at the edge, and not through a wall.
-        ((i as f32).hypot(j as f32) / k <= r * (0.72 + 0.28 * self.pools.whim(cx, cy)) && clear(&self.floor, x, y, cx, cy, false)).then_some((cx, cy, stuff, bare))
+        ((i as f32).hypotenuse(j as f32) / k <= r * (0.72 + 0.28 * self.pools.whim(cx, cy)) && clear(&self.floor, x, y, cx, cy, false)).then_some((cx, cy, stuff, bare))
     }
     /// Whether enough cold there to freeze anything at once would freeze something.
     pub(crate) fn would_freeze(&self, x: f32, y: f32, r: f32) -> bool {
@@ -276,7 +278,7 @@ impl World {
         let fires = self.fires.iter().filter(|f| f.heat > 0.35).map(|f| (f.x as f32 + 0.5, f.y as f32 + 0.5, 1.));
         // What hangs under the roof warms the roof.
         let lamps = self.lights.iter().filter(|l| matches!(l.kind, LightKind::Brazier | LightKind::Torch) && l.h < 2.).map(|l| (l.x, l.y, 0.4));
-        self.sky_air(x, y) + self.gathered_warms(x, y) + fires.chain(lamps).map(|(fx, fy, k)| ((fx - x).hypot(fy - y), k)).filter(|d| d.0 < THAWS).map(|(d, k)| HEARTH * k / (1. + 2. * d * d)).fold(0., f32::max)
+        self.sky_air(x, y) + self.gathered_warms(x, y) + fires.chain(lamps).map(|(fx, fy, k)| ((fx - x).hypotenuse(fy - y), k)).filter(|d| d.0 < THAWS).map(|(d, k)| HEARTH * k / (1. + 2. * d * d)).fold(0., Alike::larger)
     }
     /// Ice within `r` of a point comes apart. What lay on the floor flies as grains and lies there again, all of it; what was a skin
     /// over standing water is water. Says whether there was any.
@@ -284,7 +286,7 @@ impl World {
         let breaks = |s: Stuff| s.row().warmth.melts.is_some();
         let lake = self.ice_struck(x, y, r);
         if self.pools.cells.is_empty() { return lake; }
-        let mut hit: Vec<u32> = self.pools.cells.iter().filter(|c| breaks(c.stuff)).filter(|c| { let p = self.pools.spot(c.at); (p.0 - x).hypot(p.1 - y) < r }).map(|c| c.at).collect();
+        let mut hit: Vec<u32> = self.pools.cells.iter().filter(|c| breaks(c.stuff)).filter(|c| { let p = self.pools.spot(c.at); (p.0 - x).hypotenuse(p.1 - y) < r }).map(|c| c.at).collect();
         if hit.is_empty() { return lake; }
         hit.sort_unstable();
         let mut many = 0;
@@ -296,11 +298,11 @@ impl World {
             if let Some(s) = self.pools.at(cx, cy) { self.codex_saw(s.0, crate::codex::Trait::Blade, cx, cy); }
             let c = self.pools.lift(at, if over { deep } else { n as f32 * DROP });
             many += n.max(1);
-            let a = (cy - y).atan2(cx - x);
+            let a = (cy - y).arctangent2(cx - x);
             for k in 0..n {
                 let (u, v) = (self.pools.whim(cx + k as f32, cy), self.pools.whim(cx, cy + k as f32));
                 let (a, s) = (a + (u - 0.5) * 1.6, 0.6 + 1.6 * v);
-                self.free(Grain::dust(cx, cy, 0.06, (a.cos() * s, a.sin() * s, 1.2 + 1.4 * u), c, c.row().flow.map_or([200; 3], |f| f.rgb)));
+                self.free(Grain::dust(cx, cy, 0.06, (a.cosine() * s, a.sine() * s, 1.2 + 1.4 * u), c, c.row().flow.map_or([200; 3], |f| f.rgb)));
             }
         }
         self.emit(Ev::IceBreaks, x, y, many as f32);

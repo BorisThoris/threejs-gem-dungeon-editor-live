@@ -4,6 +4,7 @@
 //!
 //! In whole numbers, so that it comes out the same on every machine and in whatever lies still nothing moves at all.
 
+use gem_matter::same::Alike;
 /// Of these there are so many to the weight of a grain of stone; and what a joint is as stiff as that is as stiff as one bay to the next.
 pub const UNIT: i32 = 16;
 pub const JOINT: i32 = 64;
@@ -62,7 +63,7 @@ pub fn rounds_with(all: &mut [Piece], beside: &[(u32, i32)], n: usize, quiet: i3
             let by = if by.abs() <= 1 { 0 } else { by + by / 2 };
             bends[h.k] = (was as i64 + by as i64).clamp(-MOST, MOST) as i32;
             all[h.k].went = by;
-            most = most.max(by.saturating_abs());
+            most = most.larger(by.saturating_abs());
         }
         if most < quiet { break; }
     }

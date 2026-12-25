@@ -2,6 +2,7 @@
 //! over the mission without moving any of it. The rooms of a wing hang together, are furnished for one life, and are cut to
 //! the measure that life needs; and somewhere two far parts of the house share a wall that is not as sound as it looks.
 
+use gem_matter::same::Alike;
 use super::halls::wants;
 use super::mission::{Link, Mission, distances};
 use super::shapes::{Grid, stands};
@@ -70,7 +71,7 @@ pub fn raise(m: &mut Mission, rng: &mut Rng) {
             if plain(m, r) { let Some(p) = next.next() else { continue }; m.nodes[r].site.purpose = p; }
             for &o in &links[r] { if rooms.len() < 5 && !rooms.contains(&o) && m.nodes[o].site.wing == 0 && o != heart && !matches!(m.nodes[o].kind, RoomKind::Start | RoomKind::Exit) { rooms.push(o); } }
         }
-        for (i, d) in distances(&links, gate).into_iter().enumerate() { from[i] = from[i].min(d); }
+        for (i, d) in distances(&links, gate).into_iter().enumerate() { from[i] = from[i].smaller(d); }
     }
     // Quiet is part of what some rooms are for.
     for n in &mut m.nodes { if matches!(n.site.purpose, Garden | Library) { n.heat *= 0.5; } }
@@ -127,7 +128,7 @@ pub fn fit(rng: &mut Rng, p: Purpose, biome: Biome, most: (i32, i32), eye: bool,
     if names.is_empty() { return None; }
     let (big, tall) = (matches!(p, Throne | Garden), most.1 > most.0);
     // Worked out lying down: `w` is the long way.
-    let (long, wide) = (most.0.max(most.1), most.0.min(most.1));
+    let (long, wide) = (most.0.larger(most.1), most.0.smaller(most.1));
     let (w, h) = ((long as f32 * rng.between(if big { 0.85 } else { 0.7 }, 1.)) as i32, (wide as f32 * rng.between(if big { 0.9 } else { 0.75 }, 1.)) as i32);
     // Where a few people sleep need not be large.
     let (w, h) = match p { Purpose::Haven => (w.clamp(10, 16), h.clamp(8, 11)), Purpose::Prison => (w.max(13), h.max(11)), _ => (w.max(13), h.max(10)) };
@@ -159,7 +160,7 @@ pub fn fit(rng: &mut Rng, p: Purpose, biome: Biome, most: (i32, i32), eye: bool,
             let desk = rng.int(4, 5);
             for y in (3..h - 3).step_by(3) {
                 let mut x = 3;
-                while x < w - 3 - desk { let run = rng.int(3, 5).min(w - 2 - desk - x); if run < 2 { break; } for k in 0..run { g.put(x + k, y, b's'); } x += run + 2; }
+                while x < w - 3 - desk { let run = rng.int(3, 5).smaller(w - 2 - desk - x); if run < 2 { break; } for k in 0..run { g.put(x + k, y, b's'); } x += run + 2; }
             }
             g.put(w - 4, h / 2, b'T');
             g.put(w - 4, 2, b'F');
@@ -211,7 +212,7 @@ pub fn fit(rng: &mut Rng, p: Purpose, biome: Biome, most: (i32, i32), eye: bool,
             g.hang = vec![b'i', b'i', b'i', b'i'];
         }
         Stores => {
-            for y in (3..h - 3).step_by(4) { let mut x = 3; while x < w - 4 { let run = rng.int(1, 3); let c = *rng.pick(b"CCB"); for k in 0..run.min(w - 3 - x) { g.put(x + k, y, c); if rng.chance(0.6) && y + 1 < h - 3 { g.put(x + k, y + 1, c); } } x += run + 3; } }
+            for y in (3..h - 3).step_by(4) { let mut x = 3; while x < w - 4 { let run = rng.int(1, 3); let c = *rng.pick(b"CCB"); for k in 0..run.smaller(w - 3 - x) { g.put(x + k, y, c); if rng.chance(0.6) && y + 1 < h - 3 { g.put(x + k, y + 1, c); } } x += run + 3; } }
             g.hang = vec![b'i', b'i', b's'];
         }
         // Nobody is posted where people sleep.

@@ -2,6 +2,8 @@
 //! of its own only once something has touched it. What is taken out of it stays out; when too little is left to stand, it
 //! falls, and what was in it is everybody's.
 
+use gem_matter::same::Same;
+use gem_matter::same::Alike;
 use crate::ether::{Blow, Body, Cut};
 use crate::map::*;
 use crate::state::*;
@@ -29,10 +31,10 @@ impl Prop {
         if self.laid { return; }
         if crate::cages::hangs(f) { return; }
         let (mut at, mut n) = ([0u16; 64], 0);
-        for (s, slot) in self.body.skin.iter().zip(&gem_matter::plan(f).slots) { if s.held { at[(((height(slot, parts) + self.sunk).max(0.) / GRAIN) as usize).min(63)] += 1; } }
+        for (s, slot) in self.body.skin.iter().zip(&gem_matter::plan(f).slots) { if s.held { at[(((height(slot, parts) + self.sunk).larger(0.) / GRAIN) as usize).min(63)] += 1; } }
         let low = at.iter().position(|k| { n += k; n > PROP_FOOT }).unwrap_or(0);
         // The first few rows are how it was made.
-        self.rests = self.rests.max(if low > 2 { low as f32 * GRAIN } else { 0. });
+        self.rests = self.rests.larger(if low > 2 { low as f32 * GRAIN } else { 0. });
     }
 }
 
@@ -62,7 +64,7 @@ pub fn stand(t: &Thing, sunk: f32, parts: &mut Vec<Part>) -> Option<Figure> {
     let (f, face) = stance(t)?;
     let turn = yaw(face);
     // A lid that is up stays up.
-    if t.kind == ThingKind::Coffer && t.on { pose(f, Act::Open, 1., parts); } else if matches!(f, Figure::Wallbow | Figure::Sinker | Figure::Lever | Figure::Sluice) { pose(f, Act::Open, t.t.min(1.), parts); } else { pose(f, Act::Idle, 0., parts); }
+    if t.kind == ThingKind::Coffer && t.on { pose(f, Act::Open, 1., parts); } else if matches!(f, Figure::Wallbow | Figure::Sinker | Figure::Lever | Figure::Sluice) { pose(f, Act::Open, t.t.smaller(1.), parts); } else { pose(f, Act::Idle, 0., parts); }
     let sunk = if in_floor(t.kind) { crate::traps::stand(t, f, sunk, parts) } else { sunk };
     for q in parts.iter_mut() { *q = Part { at: turn.go(q.at) + V(t.x, t.y, crate::cages::lift(t) - sunk), turn: turn.then(q.turn) }; }
     Some(f)
@@ -111,18 +113,18 @@ impl World {
         stand(&self.floor.things[i], p.sunk, &mut self.sim.pose);
         let all = p.body.skin.len() as f32;
         let bite = if is_set(kind) { crate::tuning::secrets::SEAM_BITE[crate::secrets::Ore::of(&self.floor.things[i]) as usize] * all } else { crate::shards::bites(f, all) };
-        let share = (damage as f32 * bite / p.body.left.max(1) as f32).min(1.);
+        let share = (damage as f32 * bite / p.body.left.max(1) as f32).smaller(1.);
         let share = if kind == ThingKind::Bars { crate::cages::bite(&self.floor.things[i], &p.body, damage) } else { share };
-        let blow = Blow { share, cut, push: (angle.cos(), angle.sin()), at: V(x, y, 0.4), iron: false, built: true, apart: !is_set(kind), weight: 0, who: None };
+        let blow = Blow { share, cut, push: (angle.cosine(), angle.sine()), at: V(x, y, 0.4), iron: false, built: true, apart: !is_set(kind), weight: 0, who: None };
         self.carve(f, &mut p.body, &blow, |_| false);
         if !is_set(kind) {
             let face = yaw(stance(&self.floor.things[i]).expect("furniture").1);
             let roof = self.frame_on(i).unwrap_or(0.);
-            let weak = self.comes_apart(f, &mut p.body, face, V(angle.cos(), angle.sin(), 0.), roof, damage as f32 * KNOCKS);
+            let weak = self.comes_apart(f, &mut p.body, face, V(angle.cosine(), angle.sine(), 0.), roof, damage as f32 * KNOCKS);
             p.strain = weak.share;
             self.weakened(i, &weak);
         }
-        (p.hole.0, p.hole.1) = (x - angle.cos() * 0.45, y - angle.sin() * 0.45);
+        (p.hole.0, p.hole.1) = (x - angle.cosine() * 0.45, y - angle.sine() * 0.45);
         self.noise(x, y, crate::tuning::noise::HIT, true);
         let falls = if is_set(kind) { p.body.share(Zone::Heart) < 0.2 } else { !self.stands_up(f, &p.body) };
         let ball = matches!(cut, Cut::Ball { .. });
@@ -160,7 +162,7 @@ impl World {
         if p.body.hot < 40 {
             // Wherever the feet are now: the lowest that still will burn.
             let will = |i: &usize| { let s = &p.body.skin[*i]; s.held && s.heat <= 200 && s.stuff.row().tinder > 0. };
-            let low = (0..plan.slots.len()).filter(will).map(|i| height(&plan.slots[i], &parts)).fold(f32::MAX, f32::min);
+            let low = (0..plan.slots.len()).filter(will).map(|i| height(&plan.slots[i], &parts)).fold(f32::MAX, Alike::smaller);
             let lit: Vec<usize> = (0..plan.slots.len()).filter(will).filter(|i| height(&plan.slots[*i], &parts) < low + 0.09).step_by(3).take(40).collect();
             for i in lit { p.body.light(i); }
         }
@@ -170,7 +172,7 @@ impl World {
             let to = self.within(x, y);
             let away = p.thing as f32 * 2.4;
             // What is as big as a tree goes over when it is burnt through; a chair falls to crumbs.
-            if gem_matter::green::coarse(f) > 1. { self.sim.pose = parts; self.comes_apart(f, &mut p.body, yaw(stance(&self.floor.things[p.thing]).map_or(0., |s| s.1)), V(away.cos(), away.sin(), 0.) * 0.2, 0., 0.); return; }
+            if gem_matter::green::coarse(f) > 1. { self.sim.pose = parts; self.comes_apart(f, &mut p.body, yaw(stance(&self.floor.things[p.thing]).map_or(0., |s| s.1)), V(away.cosine(), away.sine(), 0.) * 0.2, 0., 0.); return; }
             self.come_down(f, &mut p.body, &parts, to);
         }
         self.sim.pose = parts;
@@ -190,14 +192,14 @@ impl World {
         for p in &mut props {
             if self.floor.things[p.thing].kind == ThingKind::Elder { continue; } // kind: `elders_burn` has burnt it already, slower and never to ash.
             let (x, y, turn) = { let t = &self.floor.things[p.thing]; (t.x, t.y, self.sim.beat.wrapping_add(t.id as u32 * 5)) };
-            if p.sunk < p.rests { p.speed += PROP_FALLS * DT; p.sunk = (p.sunk + p.speed * DT).min(p.rests); } else { p.speed = 0.; }
+            if p.sunk < p.rests { p.speed += PROP_FALLS * DT; p.sunk = (p.sunk + p.speed * DT).smaller(p.rests); } else { p.speed = 0.; }
             if turn % PROP_BURNS == 0 && (p.body.hot > 0 || p.body.warm > 0 || self.hot(x, y)) { self.scorch(p, x, y, turn); }
             if p.body.hot > 0 && (p.body.left as f32) < p.body.skin.len() as f32 * PROP_ASH { ash.push(p.thing); continue; }
             // Fire is not a hole, but it makes one.
             if p.hole == (0., 0.) { if p.holds.is_some() && p.body.left * 10 < p.body.skin.len() as u32 * 8 { p.hole = (x, y); } else { continue; } }
             let Some(s) = p.holds.filter(|_| p.left > 0.) else { continue };
             if p.left == BARREL_HOLDS { self.events.push(Event { kind: Ev::Pour, x: p.hole.0, y: p.hole.1, h: 0.4, n: s as usize as f32, cells: 1, mob: None }); }
-            let n = (BARREL_RUNS * DT).min(p.left);
+            let n = (BARREL_RUNS * DT).smaller(p.left);
             p.left -= n;
             let at = self.within(p.hole.0, p.hole.1);
             self.pour(s, at.0, at.1, n);
