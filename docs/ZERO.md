@@ -73,6 +73,7 @@ that goes by the name of a thing or a place (21, 22, 57 to 59), and a noise that
 | 67 | The wall and the stair behind the title | zero2 |
 | 68 | Frames and boards of the menus, where they show stone, wood or metal | zero2 |
 | 69 | The stones that stick out of a heap | soil18 |
+| 75 | A weapon made by dice: the colour of its metal and the runes on it are rubbed over its grains in the hand, on the floor and in the menu, and are not grains of that stuff. By 10 January | arms3 |
 
 ## Pictures
 
@@ -114,12 +115,7 @@ Every use of one of them, by the file that uses it, and the files they are baked
 | ui/art.rs Sprite::Stairs | 65, 67 |
 | ui/art.rs Sprite::Torch | 67 |
 | ui/art.rs Sprite::Vagrant | 65 |
-| ui/art.rs Sprite::WAxe | 65 |
-| ui/art.rs Sprite::WBlunderbuss | 65 |
 | ui/art.rs Sprite::WPick | 65 |
-| ui/art.rs Sprite::WPistol | 65 |
-| ui/art.rs Sprite::WSpear | 65 |
-| ui/art.rs Sprite::WSword | 65 |
 | ui/art.rs Sprite::WallStone | 67 |
 | ui/art.rs Sprite::Ward | 65 |
 
@@ -224,7 +220,7 @@ are packed or told apart, the camera, the time a pose is at, and the noise itsel
 | fx/ground.rs | 11 | 52, 61 |
 | grains.rs | 2 | 0 |
 | grass.rs | 2 | 24 |
-| hands.rs | 9 | 0 |
+| hands.rs | 13 | 0, 75 |
 | heaps.rs | 3 | 69 |
 | joists.rs | 7 | 39 |
 | level.rs | 17 | 13, 38, 39 |

@@ -8,7 +8,8 @@ use std::fs::read_to_string;
 use std::path::{Path, PathBuf};
 
 /// The rows there were on 25 December 2026, and all that was asked of dice, noise and clocks then. Rows may go from the ledger and never come.
-const ROWS: [std::ops::RangeInclusive<u32>; 5] = [1..=7, 9..=9, 11..=26, 32..=45, 49..=69];
+/// 75 came with the weapons made by dice, on 25 December.
+const ROWS: [std::ops::RangeInclusive<u32>; 6] = [1..=7, 9..=9, 11..=26, 32..=45, 49..=69, 75..=75];
 const MOST: usize = 726;
 /// Functions that ask for them and paint nothing by it, and why.
 const HARMLESS: &str = "0";
