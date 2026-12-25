@@ -286,6 +286,8 @@ figures! {
     Lever LineTee
     /// A brazier that nobody has put coals in.
     Basket
+    /// Open, with its flap thrown back.
+    Satchel
 }
 impl Figure {
     /// The `n`th look after this one: `Figure::Bones0.look(2)`, `Figure::DoorTimber.look(biome)`.

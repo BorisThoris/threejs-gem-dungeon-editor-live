@@ -391,6 +391,29 @@ pub mod lying {
     pub const LOOKS_EVERY: u32 = 64;
     pub const BESIDE: i32 = 8;
 }
+/// The satchel off the back: see `crate::bags`.
+pub mod bags {
+    /// The places of the belt, which stay on; and how many there are in a satchel, across and deep.
+    pub const BELT: usize = 4;
+    pub const WIDE: usize = 4;
+    pub const DEEP: usize = 3;
+    /// How wide each is, in tiles, and how thick the leather under it.
+    pub const EACH: f32 = 0.31;
+    pub const BOTTOM: f32 = 0.06;
+    /// How high the middle is of the tallest that stands in it: looked over that high, it is still looked into.
+    pub const MOUTH: f32 = 0.44;
+    /// How far before the feet its middle is set down, and from how far off it is reached.
+    pub const OUT: f32 = 0.95;
+    pub const REACH: f32 = 1.7;
+    /// How far behind that its flap lies, which wants room as well where there is any.
+    pub const FLAP: f32 = 0.95;
+    /// How near the line of the eyes goes by a grain that it is on, and by one that it is next to.
+    pub const ON: f32 = 0.03;
+    pub const NEXT_TO: f32 = 0.09;
+    /// How often what stands too close to another is moved aside, and how near the edge of its own place that may bring it.
+    pub const ASIDE: usize = 24;
+    pub const KEEPS: f32 = 0.012;
+}
 /// What is thrown or put down out of the satchel: see `crate::tossing`.
 pub mod tossing {
     /// How far off the feet a hand lays something down, in tiles, and how near them at the least.

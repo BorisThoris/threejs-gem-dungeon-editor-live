@@ -15,6 +15,7 @@ impl World {
     /// What is in that place of the satchel leaves the hand. Says why not, if it does not.
     pub fn toss(&mut self, place: usize) -> String {
         if self.phase != Phase::Play { return String::new(); }
+        if let Some(said) = self.puts_in(place) { return said; }
         let Some(item) = self.player.take_from(place) else { return "There is nothing there to throw.".into() };
         let (x, y, room) = (self.player.x, self.player.y, self.player.room.max(0) as usize);
         let i = self.set_down(ThingKind::Drop, x, y, room);
@@ -26,7 +27,7 @@ impl World {
         String::new()
     }
     /// How far off the floor is that the eyes are on. Nothing where they are not on the floor.
-    fn looked_at(&self) -> Option<f32> { let down = -self.sim.pitch.tan(); (down > 0.).then(|| EYE_H / down) }
+    pub(crate) fn looked_at(&self) -> Option<f32> { let down = -self.sim.pitch.tan(); (down > 0.).then(|| EYE_H / down) }
     /// Whether what leaves the hand now is laid down, and not thrown.
     pub fn lays_it(&self) -> bool { self.looked_at().is_some_and(|d| d < ARM) }
     /// How something made to `f` would leave the hand now.
@@ -74,6 +75,7 @@ impl World {
         let ring = |at: V| (0..RING).map(move |k| { let (s, c) = (k as f32 * std::f32::consts::TAU / RING as f32).sin_cos(); V(at.0 + c * ROUND, at.1 + s * ROUND, GRAIN * 0.5) });
         let mut at = V(l.at.0, l.at.1, l.h.max(low));
         let mut all = vec![];
+        if let Some(to) = self.satchel_shown() { return to.map_or(vec![], |at| ring(V(at.0, at.1, 0.)).map(|p| dust(p + V(0., 0., crate::tuning::bags::BOTTOM))).collect()); }
         if l.laid { return ring(at).map(dust).collect(); }
         let (mut v, mut g) = (l.v, self.floor.ground_at(at.0, at.1));
         for k in 1..=LONGEST {

@@ -133,6 +133,8 @@ pub enum ThingKind {
     /// Parts of a machine: see `crate::machines`. A bow in a wall, `v` its darts; the weight that draws it; a tile of chain in the floor.
     Wallbow, Sinker, Line,
     Lever,
+    /// A satchel off its back, open: see `crate::bags`. `n`: how many places its owner has with it on, the belt's among them.
+    Satchel,
 }
 pack_enum!(ThingKind {
     Gem, Chest, Key, Brazier, Torch, Pillar, Barrel, Crate, Urn, Statue, Table, Shelf, Bones, Rubble, Web, Mushroom, Banner, Spikes, Dart, Flag,
@@ -148,6 +150,7 @@ pack_enum!(ThingKind {
     Hook,
     Wallbow, Sinker, Line,
     Lever,
+    Satchel,
 });
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
 pub enum Goods { #[default] None, /// The nth relic the shop offers.
