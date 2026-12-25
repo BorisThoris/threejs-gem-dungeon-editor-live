@@ -291,26 +291,31 @@ impl Game {
         let (Some(w), p, view) = (&mut self.world, &mut self.pending, &mut self.view) else { return };
         // A blow that lands holds the world still for a moment.
         let clock = &mut self.tools;
+        let mut left = dt;
         if clock.still {
             // Nothing moves but the head, or exactly one step is taken, whatever the frame was worth.
             (self.held, self.owed, self.alpha) = (0., 0., 1.);
-            // Whoever moves the world from outside, as a tape does, has left here what came of it.
             if clock.steps == 0 { if !self.lab { self.events.append(&mut w.events); } return; }
             clock.steps -= 1;
-            self.owed = DT;
-        } else if self.held > 0. {
-            // It holds for as many steps as it would at sixty frames a second. What is left of a long frame after it is played, to the nearest
-            // step: with a part of one the picture would go back to before the blow.
-            let mut left = dt;
-            while self.held > 0. && left > 0. { let k = left.min(DT); (self.held, left) = (self.held - k, left - k); }
-            if left < DT * 0.5 { return; }
-            self.owed += left.max(DT) / clock.slow as f32;
-        } else { self.owed += dt / clock.slow as f32; }
-        while self.owed >= DT {
-            self.owed -= DT;
+            left = DT;
+        }
+        // A hit spends whole beats of the same clock as play. A partly paid beat carries over,
+        // even into and out of a hold. The lab slows play but the hit still lasts as long.
+        loop {
+            let slow = if clock.still || self.held > 0. { 1. } else { clock.slow as f32 };
+            let due = (DT - self.owed) * slow;
+            if left + DT * 8. * f32::EPSILON < due { self.owed += left / slow; break; }
+            left = (left - due).max(0.);
+            self.owed = 0.;
+            if self.held > 0. {
+                self.held = (self.held - DT).max(0.);
+                self.alpha = 1.;
+                continue;
+            }
+            self.alpha = 0.;
             if let Some(b) = &mut self.bot { *p = b.play(w); }
             let floor = w.floor.place;
-            if self.lab { self.tools.past.keep(w); }
+            if self.lab { clock.past.keep(w); }
             w.set_bites(self.settings.wounds);
             w.step(p);
             if let Some(e) = &mut self.ears { e.step(w); }
@@ -327,11 +332,11 @@ impl Game {
             }
             self.events.append(&mut w.events);
             if let Some(e) = &self.ears { self.events.extend(e.voice.iter().map(|s| Event { kind: Ev::Speaks, x: s.x, y: s.y, n: s.note, h: 1.5, ..Event::default() })); }
-            while self.held > 0. && self.owed >= DT { (self.held, self.owed) = (self.held - DT, self.owed - DT); }
-            if self.held > 0. { self.owed = 0.; break; }
         }
-        self.alpha = (self.owed / DT).clamp(0., 1.);
+        // Pin the contact pose until a new pair of poses exists, including the fraction
+        // after the last held beat. Interpolating the old pair again would undo the hit.
         if self.held > 0. || self.tools.still { self.alpha = 1.; }
+        else if self.alpha < 1. { self.alpha = (self.owed / DT).clamp(0., 1.); }
 
         // What has been said is used up, in the next run too.
         if !self.lab && let Some(e) = &self.ears && e.talk.done.len() != self.spoken {
@@ -541,11 +546,15 @@ mod tests {
         assert!(g.tape().is_none(), "nobody asked for it");
         g.record(true);
         g.start(Delver::Ratcatcher, Some(TAPED));
+        // Hand control to the player before the first tap, just as in the refresh-rate test.
+        assert_eq!(steps(&mut g, 0., Input::default()), 0);
+        assert!(g.playing());
         for n in 0..900 {
             let i = Input { mx: 0.3, my: -1., sprint: n % 200 > 150, attack: n % 90 == 0, lamp: n % 400 == 399, use_: n % 50 == 0, ..Input::default() };
             let mut h = hands(i, ((n as f32 * 0.05).sin() * 0.04, 0.002));
             if n > 500 { h.device = Device::Touch; }
             g.frame([1. / 144., 1. / 60., 1. / 25.][n % 3], &h);
+            if n == 0 { assert!(g.pending.attack, "the opening tap is waiting for its tick"); }
             match n {
                 200 => g.act(Action::Swap(0, 1)),
                 300 => { g.act(Action::Pause(true)); g.act(Action::Equip(Weapon::Pistol)); }
@@ -1052,6 +1061,59 @@ mod tests {
                 let n: i32 = (0..rate * 2).map(|_| steps(&mut g, 1. / rate as f32, Input::default())).sum();
                 assert!((n - (120 - frames as i32)).abs() <= 1, "held for {held} at {rate} a second: {n} steps in two seconds");
             }
+        }
+    }
+    #[test]
+    fn impact_resume_follows_the_tick_not_the_monitor() {
+        for (held, beats) in [(0.035, 3), (0.07, 5), (0.09, 6)] {
+            for hz in [30, 60, 90, 120, 144, 165, 240] {
+                let mut g = alone();
+                g.held = held;
+                let first = (1..=hz).find(|_| steps(&mut g, 1. / hz as f32, Input::default()) > 0);
+                assert_eq!(first, Some(((beats + 1) * hz + 59) / 60), "{hz} Hz, hold {held}");
+            }
+        }
+    }
+    /// One tap and continuous movement. The tape records every step, including the second
+    /// step of a long frame. Check the actual save as well as what went into the rules.
+    #[test]
+    fn one_run_at_seven_refresh_rates() {
+        let atlas = gem_art::Atlas::load();
+        let run = |hz: usize, uneven: bool| {
+            let mut g = Game::new(&atlas, Store::Nowhere);
+            g.record(true);
+            g.start(Delver::Ratcatcher, Some(TAPED));
+            // The first UI frame hands control over from the title without advancing the world.
+            assert_eq!(steps(&mut g, 0., Input::default()), 0);
+            assert!(g.playing());
+            let mut states = vec![];
+            let mut tick = 0;
+            for i in 0..hz {
+                let input = Input { my: -1., attack: i == 0, ..Input::default() };
+                let dt = if uneven { [0.25, 0.75][i % 2] * DT } else { 1. / hz as f32 };
+                let n = steps(&mut g, dt, input);
+                tick += n;
+                if n > 0 { states.push((tick, gem_core::tape::sums(g.world.as_ref().unwrap()))); }
+            }
+            let save = g.world.as_ref().unwrap().save_exact();
+            assert!(!save.is_empty());
+            let tape = g.tape().unwrap();
+            assert_eq!(tape.steps(), 60, "{hz} fps");
+            let taps: u32 = tape.entries.iter().map(|e| match e {
+                gem_core::tape::Entry::Steps { n, given, .. } if given.input().attack => *n,
+                _ => 0,
+            }).sum();
+            assert_eq!(taps, 1);
+            (tape.to_text(), save, states)
+        };
+        let reference = run(60, false);
+        for (hz, uneven) in [(30, false), (90, false), (120, false), (144, false), (165, false), (240, false), (120, true)] {
+            let (tape, save, states) = run(hz, uneven);
+            for (tick, sums) in states {
+                assert_eq!(reference.2[tick as usize - 1].1, sums, "{hz} fps, tick {tick}");
+            }
+            assert!(reference.0 == tape, "different inputs at {hz} fps");
+            assert!(reference.1 == save, "different save at {hz} fps");
         }
     }
     /// The same fight takes as long at fifteen frames a second as at sixty, blows and all.
