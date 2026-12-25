@@ -231,3 +231,32 @@ fn the_last_bulb_flies_while_the_next_arrow_is_plain() {
     for _ in 0..30 { wait(&mut w, 1); if !w.shafts().is_empty() { break; } }
     assert_eq!((w.shafts()[0].head, w.player.arms.head, w.player.arms.bulbs[0]), (3, 0, 0));
 }
+
+/// A gun that is loaded goes off, into whoever is in the sights. One that is not clicks or loads, and says so.
+#[test]
+fn every_gun_fires_when_it_is_loaded_and_says_why_when_it_is_not() {
+    let guard = |w: &mut World| { w.lab_guard(9.5, 4.5, false); let g = w.mobs.last_mut().unwrap(); g.set(Mode::Stagger); (g.timer, g.hp, g.max_hp) = (40., 40, 40); };
+    let fires = |w: &mut World| { let (mut shot, mut hit) = (false, false); for n in 0..120 { tick(w, Input { attack: n == 0, ..Default::default() }); for e in &w.events { shot |= e.kind == Ev::Shoot; hit |= e.kind == Ev::Hit; } } (shot, hit) };
+    for gun in [Bailiff, Surveyor, Ram, Caster, Pistol] {
+        let mut w = bay(gun);
+        guard(&mut w);
+        let a = &mut w.player.arms;
+        (a.loaded, a.stone, a.head, a.bulbs) = (2 * (gun == Bailiff) as u8, gun == Ram, 3 * (gun == Caster) as u8, [(gun == Caster) as u8, 0, 0]);
+        if gun == Surveyor { w.floor.add_thing(gem_core::map::ThingKind::Table, 10.3, 7.9, 0); assert!(w.shot_strays() < 1.); }
+        assert!(w.player.supplied(), "{gun:?}");
+        assert_eq!(fires(&mut w), (true, true), "{gun:?}, loaded");
+        // The same with powder in the purse and nothing in the gun, and with no powder at all.
+        for powder in [4, 0] {
+            let mut w = bay(gun);
+            guard(&mut w);
+            (w.player.charges, w.player.ether) = (powder, 0.);
+            if w.player.supplied() { assert!(powder > 0 && matches!(gun, Surveyor | Pistol)); continue; }
+            tick(&mut w, Input { attack: true, ..Default::default() });
+            assert!(!w.notice.is_empty() && w.notice_at == w.time, "{gun:?} with {powder} says nothing");
+            assert!(w.player.arms.load > 0. || w.events.iter().any(|e| e.kind == Ev::DryFire), "{gun:?} with {powder} is not heard");
+            assert_eq!(w.player.weapon.info().balls == 0, powder == 0, "{gun:?}: without powder a blade comes to hand");
+        }
+    }
+    // With no rest to lay it on the long gun goes wide, and the sights are told.
+    assert!(bay(Surveyor).shot_strays() > 5.);
+}

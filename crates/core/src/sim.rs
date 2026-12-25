@@ -718,14 +718,14 @@ impl World {
         if free && (input.attack && time >= self.player.ready_at || input.shove && time >= self.player.shove_at) {
             let shove = !(input.attack && time >= self.player.ready_at);
             if !shove && !self.player.arms.heavy && self.player.weapon.info().balls > 0 && !self.player.supplied() {
-                if self.player.weapon == Weapon::Bailiff && self.player.charges > 0 { return self.reload_pair(); }
-                if matches!(self.player.weapon, Weapon::Ram | Weapon::Caster) { return self.say("That needs powder and a load."); }
+                if self.player.charges > 0 { return self.wants_load(); }
                 self.player.ready_at = time + 0.45;
                 self.emit(Ev::DryFire, x, y, 0.);
                 self.noise(x, y, noise::WALK, true);
                 // An empty gun is a poor club: whatever has an edge comes to hand.
                 let edge = self.player.weapons.iter().rev().copied().find(|w| w.info().balls == 0);
-                if let Some(w) = edge { self.equip(w); self.say("No powder left."); }
+                if let Some(w) = edge { self.equip(w); }
+                self.say("No powder left.");
                 return;
             }
             if !shove && self.gland_hurled() { return; }
@@ -880,8 +880,8 @@ impl World {
         if gun == Weapon::Caster { return self.loose_shaft(true); }
         if gun == Weapon::Ram { return self.send_stone(); }
         let rune = match self.arm_shot() { Ok(r) => r, Err(e) => return self.say(e) };
+        let spread = self.shot_strays();
         let p = &mut self.player;
-        let spread = if gun == Weapon::Surveyor && !p.arms.steadied { arms::SNAP_ARC * p.handling().spread } else { w.arc };
         if gun == Weapon::Bailiff {
             p.arms.loaded -= 1;
             if p.arms.loaded == 0 { p.ready_at += arms::LAST_LOAD * p.handling().recovery; p.gear.loads_until = p.ready_at; }

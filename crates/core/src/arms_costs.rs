@@ -18,6 +18,8 @@ pub fn stroke(w: Weapon) -> (f32, f32, f32, f32, i32) {
     }
 }
 pub const LEVER: f32 = 0.45;
+/// From one click of a gun with no load in it to the next.
+pub const CLICK: f32 = 0.2;
 pub const RECOVER: f32 = 0.35;
 pub const BUFFER: f32 = 0.30;
 pub const LOAD: f32 = 1.05;
