@@ -2,6 +2,8 @@
 //!
 //! A figure's own space: x forward, y right, z up. One unit is one tile.
 
+use crate::same::Same;
+use crate::same::Alike;
 use std::ops::{Add, Mul, Neg, Sub};
 
 #[derive(Clone, Copy, Default, PartialEq, Debug)]
@@ -14,7 +16,7 @@ impl Mul<f32> for V { type Output = V; #[inline] fn mul(self, k: f32) -> V { V(s
 impl V {
     #[inline] pub fn dot(self, o: V) -> f32 { self.0 * o.0 + self.1 * o.1 + self.2 * o.2 }
     #[inline] pub fn len(self) -> f32 { self.dot(self).sqrt() }
-    #[inline] pub fn norm(self) -> V { self * (1. / self.len().max(1e-6)) }
+    #[inline] pub fn norm(self) -> V { self * (1. / self.len().larger(1e-6)) }
     #[inline] pub fn cross(self, o: V) -> V { V(self.1 * o.2 - self.2 * o.1, self.2 * o.0 - self.0 * o.2, self.0 * o.1 - self.1 * o.0) }
     pub fn lerp(self, o: V, t: f32) -> V { self + (o - self) * t }
 }
@@ -33,12 +35,12 @@ impl R {
     /// Part of the way to another, the short way round. What the axes have beyond a rotation goes along.
     pub fn blend(self, o: R, k: f32) -> R {
         let size = |a: V, b: V| lerp(a.len(), b.len(), k);
-        let line = |a: V, b: V| { let c = a.lerp(b, k); c * (size(a, b) / c.len().max(1e-6)) };
-        if self.0.dot(o.0).min(self.1.dot(o.1)).min(self.2.dot(o.2)) > 0. { return R(line(self.0, o.0), line(self.1, o.1), line(self.2, o.2)); }
+        let line = |a: V, b: V| { let c = a.lerp(b, k); c * (size(a, b) / c.len().larger(1e-6)) };
+        if self.0.dot(o.0).smaller(self.1.dot(o.1)).smaller(self.2.dot(o.2)) > 0. { return R(line(self.0, o.0), line(self.1, o.1), line(self.2, o.2)); }
         let (p, mut q) = (self.quat(), o.quat());
         if (0..4).map(|i| p[i] * q[i]).sum::<f32>() < 0. { q = q.map(|x| -x); }
         let m = [0, 1, 2, 3].map(|i| lerp(p[i], q[i], k));
-        let l = 1. / m.iter().map(|x| x * x).sum::<f32>().sqrt().max(1e-6);
+        let l = 1. / m.iter().map(|x| x * x).sum::<f32>().sqrt().larger(1e-6);
         let [w, x, y, z] = m.map(|x| x * l);
         R(v(1. - 2. * (y * y + z * z), 2. * (x * y + w * z), 2. * (x * z - w * y)) * size(self.0, o.0),
           v(2. * (x * y - w * z), 1. - 2. * (x * x + z * z), 2. * (y * z + w * x)) * size(self.1, o.1),
@@ -48,22 +50,22 @@ impl R {
         let (a, b, c) = (self.0.norm(), self.1.norm(), self.2.norm());
         let t = a.0 + b.1 + c.2;
         if t > 0. { let s = (t + 1.).sqrt() * 2.; return [s * 0.25, (b.2 - c.1) / s, (c.0 - a.2) / s, (a.1 - b.0) / s]; }
-        if a.0 > b.1 && a.0 > c.2 { let s = (1. + a.0 - b.1 - c.2).max(1e-6).sqrt() * 2.; return [(b.2 - c.1) / s, s * 0.25, (b.0 + a.1) / s, (c.0 + a.2) / s]; }
-        if b.1 > c.2 { let s = (1. + b.1 - a.0 - c.2).max(1e-6).sqrt() * 2.; return [(c.0 - a.2) / s, (b.0 + a.1) / s, s * 0.25, (c.1 + b.2) / s]; }
-        let s = (1. + c.2 - a.0 - b.1).max(1e-6).sqrt() * 2.;
+        if a.0 > b.1 && a.0 > c.2 { let s = (1. + a.0 - b.1 - c.2).larger(1e-6).sqrt() * 2.; return [(b.2 - c.1) / s, s * 0.25, (b.0 + a.1) / s, (c.0 + a.2) / s]; }
+        if b.1 > c.2 { let s = (1. + b.1 - a.0 - c.2).larger(1e-6).sqrt() * 2.; return [(c.0 - a.2) / s, (b.0 + a.1) / s, s * 0.25, (c.1 + b.2) / s]; }
+        let s = (1. + c.2 - a.0 - b.1).larger(1e-6).sqrt() * 2.;
         [(a.1 - b.0) / s, (c.0 + a.2) / s, (c.1 + b.2) / s, s * 0.25]
     }
 }
 /// A value that is `of[i]` at t = i / n and glides between.
-pub fn track(of: &[f32], t: f32) -> f32 { let x = (t * of.len() as f32).clamp(0., of.len() as f32 - 1.); let i = x as usize; lerp(of[i], of[(i + 1).min(of.len() - 1)], smooth(0., 1., x.fract())) }
+pub fn track(of: &[f32], t: f32) -> f32 { let x = (t * of.len() as f32).clamp(0., of.len() as f32 - 1.); let i = x as usize; lerp(of[i], of[(i + 1).smaller(of.len() - 1)], smooth(0., 1., x.fract())) }
 /// 0 to 1 and back, once a turn.
-pub fn sway(t: f32) -> f32 { 0.5 - 0.5 * (t * std::f32::consts::TAU).cos() }
+pub fn sway(t: f32) -> f32 { 0.5 - 0.5 * (t * std::f32::consts::TAU).cosine() }
 /// Turn towards the right.
-pub fn yaw(a: f32) -> R { let (s, c) = a.sin_cos(); R(V(c, s, 0.), V(-s, c, 0.), V(0., 0., 1.)) }
+pub fn yaw(a: f32) -> R { let (s, c) = a.sine_cosine(); R(V(c, s, 0.), V(-s, c, 0.), V(0., 0., 1.)) }
 /// Tip forward.
-pub fn pitch(a: f32) -> R { let (s, c) = a.sin_cos(); R(V(c, 0., -s), V(0., 1., 0.), V(s, 0., c)) }
+pub fn pitch(a: f32) -> R { let (s, c) = a.sine_cosine(); R(V(c, 0., -s), V(0., 1., 0.), V(s, 0., c)) }
 /// Tip to the right.
-pub fn roll(a: f32) -> R { let (s, c) = a.sin_cos(); R(V(1., 0., 0.), V(0., c, -s), V(0., s, c)) }
+pub fn roll(a: f32) -> R { let (s, c) = a.sine_cosine(); R(V(1., 0., 0.), V(0., c, -s), V(0., s, c)) }
 /// z along `dir`, x as near `edge` as it can be.
 pub fn aim(dir: V, edge: V) -> R {
     let z = dir.norm();

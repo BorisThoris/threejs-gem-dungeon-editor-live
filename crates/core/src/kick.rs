@@ -7,6 +7,8 @@
 //! Whoever is sent faster than feet go backwards is off them, and is moved by `flung_step` until the ground has stopped them, a wall
 //! has, or somebody who stood there. What they fall down, into or onto is seen to where that is seen to for everybody.
 
+use gem_matter::same::Same;
+use gem_matter::same::Alike;
 use crate::ether::{Cut, parts};
 use crate::map::*;
 use crate::nav::{self, clear};
@@ -19,13 +21,13 @@ use gem_matter::V;
 /// What each goes away with, tiles a second: the one that was met, and the one that kicked. Nothing moves what weighs without end.
 pub fn shares(speed: f32, mine: f32, its: f32) -> (f32, f32) {
     if !its.is_finite() { return (0., speed); }
-    let all = (mine + its).max(1.);
+    let all = (mine + its).larger(1.);
     (speed * mine / all, speed * its / all)
 }
 /// How far that takes a body over plain ground, in tiles.
 pub fn carries(speed: f32) -> f32 { speed * speed / (2. * SLOWS) }
 /// What it is to be stopped at that speed, by something else than the feet: seconds of stagger, and hearts.
-pub fn stopped(speed: f32) -> (f32, f32) { ((speed - FEELS_IT).max(0.) * STAGGERS, (speed * speed - TAKES_NONE).max(0.) / A_HEART) }
+pub fn stopped(speed: f32) -> (f32, f32) { ((speed - FEELS_IT).larger(0.) * STAGGERS, (speed * speed - TAKES_NONE).larger(0.) / A_HEART) }
 
 /// What it weighs for whoever would push it: what holds on to the ground, or is no more moved than that, without end.
 fn unmoved(m: &Mob) -> f32 { if m.rooted() || matches!(m.kind, MobKind::Keeper | MobKind::Crown) { f32::INFINITY } else { m.heft() } }
@@ -39,13 +41,13 @@ fn braced(f: gem_matter::Figure) -> f32 {
         let mut parts = vec![];
         gem_matter::pose(f, Act::Idle, 0., &mut parts);
         let at: Vec<V> = gem_matter::plan(f).slots.iter().map(|s| parts[s.part as usize].put(s.at)).collect();
-        let low = at.iter().map(|q| q.2).fold(f32::MAX, f32::min);
+        let low = at.iter().map(|q| q.2).fold(f32::MAX, Alike::smaller);
         let mid = at.iter().map(|q| q.2 - low).sum::<f32>() / at.len().max(1) as f32;
-        let foot = |of: fn(&V) -> f32| { let r = at.iter().filter(|q| q.2 < low + GRAIN * 3.).map(of); r.clone().fold(f32::MIN, f32::max) - r.fold(f32::MAX, f32::min) };
+        let foot = |of: fn(&V) -> f32| { let r = at.iter().filter(|q| q.2 < low + GRAIN * 3.).map(of); r.clone().fold(f32::MIN, Alike::larger) - r.fold(f32::MAX, Alike::smaller) };
         // Across and along: a push comes from anywhere.
         if at.is_empty() { return 0.; }
         let out = (foot(|q| q.0) + foot(|q| q.1)) * 0.25;
-        HOLDS_OUT * (2. * crate::shards::G * (mid.hypot(out) - mid)).sqrt()
+        HOLDS_OUT * (2. * crate::shards::G * (mid.hypotenuse(out) - mid)).sqrt()
     })
 }
 
@@ -53,7 +55,7 @@ impl World {
     /// How a kick at that speed is shared with somebody who stands there on their feet.
     fn shared(&self, speed: f32, mine: f32, m: &Mob) -> (f32, f32) {
         let its = shares(speed, mine, unmoved(m)).0;
-        let its = if m.vz == 0. { (its - braced(m.figure()) * self.grips(m.x, m.y)).max(0.) } else { its };
+        let its = if m.vz == 0. { (its - braced(m.figure()) * self.grips(m.x, m.y)).larger(0.) } else { its };
         (its, speed - its)
     }
     /// What is behind the boot, in grains of stone: all of the kicker, and a shield held in front.
@@ -63,11 +65,11 @@ impl World {
     }
     /// How fast it comes in: a leg, the shoulder after it of whoever holds a shield before them, and whatever way the kicker was going
     /// already.
-    fn boot_speed(&self, a: f32) -> f32 { LEG + if self.player.guards() { SHOULDER } else { 0. } + (self.player.vx * a.cos() + self.player.vy * a.sin()).max(0.) }
+    fn boot_speed(&self, a: f32) -> f32 { LEG + if self.player.guards() { SHOULDER } else { 0. } + (self.player.vx * a.cosine() + self.player.vy * a.sine()).larger(0.) }
     /// How far a kick would take it over plain ground, from where nobody runs.
     pub fn kick_sends(&self, m: &Mob) -> f32 { carries(self.shared(LEG, self.weight_behind(), m).0) }
     /// How high over its feet it meets somebody so far off, going by where the kicker looks.
-    fn boot_high(&self, d: f32) -> f32 { (EYE_H + self.sim.pitch.tan() * d - DROPS).clamp(0.1, HIGHEST) }
+    fn boot_high(&self, d: f32) -> f32 { (EYE_H + self.sim.pitch.tangent() * d - DROPS).clamp(0.1, HIGHEST) }
 
     /// Whom it meets: one, whoever is nearest to where the kicker looks.
     fn kick_finds(&self) -> Option<usize> {
@@ -75,10 +77,10 @@ impl World {
         let near = crate::tuning::falls::STRIKES;
         self.mobs.iter().enumerate().filter(|(_, m)| m.fightable() && m.h <= 1.2 && (near.0..=near.1).contains(&(self.mob_above(m) + if self.floor.tall { m.h } else { 0. }))).filter_map(|(i, m)| {
             let (dx, dy) = (m.x - p.x, m.y - p.y);
-            let d = dx.hypot(dy) - m.girth();
-            let off = angle_gap(dy.atan2(dx), p.face);
-            (d <= REACH && (d <= 0.3 || off <= ARC.to_radians() + m.girth() - 0.35) && clear(&self.floor, p.x, p.y, m.x, m.y, false)).then_some((i, d.max(0.) + off * ASIDE))
-        }).min_by(|a, b| a.1.total_cmp(&b.1)).map(|(i, _)| i)
+            let d = dx.hypotenuse(dy) - m.girth();
+            let off = angle_gap(dy.arctangent2(dx), p.face);
+            (d <= REACH && (d <= 0.3 || off <= ARC.to_radians() + m.girth() - 0.35) && clear(&self.floor, p.x, p.y, m.x, m.y, false)).then_some((i, d.larger(0.) + off * ASIDE))
+        }).min_by(|a, b| a.1.against(&b.1)).map(|(i, _)| i)
     }
 
     /// The boot is where it was going.
@@ -97,12 +99,12 @@ impl World {
             any = true;
             let mut mobs = std::mem::take(&mut self.mobs);
             let m = &mut mobs[i];
-            let a = if gem_matter::bulky(m.figure()) { face } else { (m.y - y).atan2(m.x - x) };
+            let a = if gem_matter::bulky(m.figure()) { face } else { (m.y - y).arctangent2(m.x - x) };
             let heavy = unmoved(m);
             let (its, own) = self.shared(self.boot_speed(a), self.weight_behind(), m);
             back = own;
-            let (id, at) = (m.id, V(m.x, m.y, m.z + m.h + self.boot_high((m.x - x).hypot(m.y - y))));
-            (landed.x, landed.y, landed.h) = (m.x - a.cos() * m.girth(), m.y - a.sin() * m.girth(), m.h + self.boot_high((m.x - x).hypot(m.y - y)));
+            let (id, at) = (m.id, V(m.x, m.y, m.z + m.h + self.boot_high((m.x - x).hypotenuse(m.y - y))));
+            (landed.x, landed.y, landed.h) = (m.x - a.cosine() * m.girth(), m.y - a.sine() * m.girth(), m.h + self.boot_high((m.x - x).hypotenuse(m.y - y)));
             let of = m.body.mostly(m.figure());
             self.flies_off(of, crate::flakes::colour(of), CHIPS, (landed.x, landed.y, landed.h), None, 2.2, 1.6);
             self.off(crate::flakes::Flakes { of, rgb: crate::flakes::colour(of), lost: CHIPS, speed: 0.9, up: 0.5, how: crate::flakes::How::Raised }, (landed.x, landed.y, landed.h), None);
@@ -117,12 +119,12 @@ impl World {
             mobs.append(&mut self.mobs);
             self.mobs = mobs;
             // It bends where the boot is, and not where its middle is.
-            self.body_pushed(id, at, V(a.cos(), a.sin(), 0.) * (heavy.min(1e6) * its * BENDS));
+            self.body_pushed(id, at, V(a.cosine(), a.sine(), 0.) * (heavy.smaller(1e6) * its * BENDS));
         }
         any |= self.kick_furniture(harm, lit);
         if !any { any = self.kick_dead(); }
-        if !any && !self.shard_kicked(REACH.min(1.4)) && !self.goods_struck(REACH.min(1.4), true) { self.heaves(REACH); }
-        if !any && harm > 0 { any = self.hew(harm, REACH.min(WALL_REACH), true); }
+        if !any && !self.shard_kicked(REACH.smaller(1.4)) && !self.goods_struck(REACH.smaller(1.4), true) { self.heaves(REACH); }
+        if !any && harm > 0 { any = self.hew(harm, REACH.smaller(WALL_REACH), true); }
         // Nothing gives in a wall, so all of it comes back.
         if !any && nav::ray(&self.floor, x, y, face, WALL_REACH) < AT_A_WALL { (any, back) = (true, self.boot_speed(face)); }
         self.events.push(landed);
@@ -135,13 +137,13 @@ impl World {
     /// What stands there and burns goes over; and a foot that is a hammer breaks what a hammer breaks. The nearest only.
     fn kick_furniture(&mut self, harm: i32, lit: bool) -> bool {
         let (x, y, face) = (self.player.x, self.player.y, self.player.face);
-        let far = |t: &Thing| (t.x - x).hypot(t.y - y);
+        let far = |t: &Thing| (t.x - x).hypotenuse(t.y - y);
         let near = self.floor.things.iter().enumerate().filter(|(_, t)| !t.gone && !crate::elder::is_elder(t.kind) && (is_alight(t) || harm > 0 && (is_breakable(t.kind) || lit && crate::ether::flammable(t.kind))))
-            .filter(|(_, t)| far(t) - 0.3 < REACH.min(2.) && angle_gap((t.y - y).atan2(t.x - x), face) < ARC.to_radians() && self.level_with_thing(t)).min_by(|a, b| far(a.1).total_cmp(&far(b.1))).map(|(i, _)| i);
+            .filter(|(_, t)| far(t) - 0.3 < REACH.smaller(2.) && angle_gap((t.y - y).arctangent2(t.x - x), face) < ARC.to_radians() && self.level_with_thing(t)).min_by(|a, b| far(a.1).against(&far(b.1))).map(|(i, _)| i);
         let Some(i) = near else { return false };
         let t = &self.floor.things[i];
         let (tx, ty, hangs) = (t.x, t.y, !is_breakable(t.kind));
-        let a = (ty - y).atan2(tx - x);
+        let a = (ty - y).arctangent2(tx - x);
         if is_alight(t) { self.spill(i, a); }
         else if lit && (self.ignite_by(tx, ty, 0., crate::blame::Spark::You) || hangs) {}
         else { let cut = self.aimed_at(a, true, self.floor.foot_of(&self.floor.things[i])); self.lets_out(); self.chip(i, harm, a, cut); }
@@ -150,34 +152,34 @@ impl World {
     /// Somebody dead who lies there goes a little further.
     fn kick_dead(&mut self) -> bool {
         let (x, y, face) = (self.player.x, self.player.y, self.player.face);
-        let far = |o: &crate::lost::Lost| (o.at.0 - x).hypot(o.at.1 - y);
-        let near = self.lost.iter().filter(|o| o.limp.is_some() && far(o) < REACH.min(1.6) && (far(o) < 0.4 || angle_gap((o.at.1 - y).atan2(o.at.0 - x), face) < 0.8)).min_by(|a, b| far(a).total_cmp(&far(b)));
+        let far = |o: &crate::lost::Lost| (o.at.0 - x).hypotenuse(o.at.1 - y);
+        let near = self.lost.iter().filter(|o| o.limp.is_some() && far(o) < REACH.smaller(1.6) && (far(o) < 0.4 || angle_gap((o.at.1 - y).arctangent2(o.at.0 - x), face) < 0.8)).min_by(|a, b| far(a).against(&far(b)));
         let Some((who, at, mass)) = near.map(|o| (o.owner, o.at, o.limp.as_ref().map_or(0., |l| l.mass()))) else { return false };
         let (its, _) = shares(self.boot_speed(face), self.weight_behind(), mass);
-        self.body_pushed(who, at, V(face.cos(), face.sin(), 0.25) * (mass * its))
+        self.body_pushed(who, at, V(face.cosine(), face.sine(), 0.25) * (mass * its))
     }
     /// The kicker takes the rest of it, on one leg.
     fn thrown_back(&mut self, a: f32, own: f32) {
         let own = own - BRACE * self.grips(self.player.x, self.player.y);
         if own <= 0. { return; }
         let p = &mut self.player;
-        (p.vx, p.vy) = (p.vx - a.cos() * own, p.vy - a.sin() * own);
-        if own > REELS_AT { self.sim.reels_until = self.sim.reels_until.max(self.time + (own - REELS_AT) * STAGGERS); }
+        (p.vx, p.vy) = (p.vx - a.cosine() * own, p.vy - a.sine() * own);
+        if own > REELS_AT { self.sim.reels_until = self.sim.reels_until.larger(self.time + (own - REELS_AT) * STAGGERS); }
     }
     /// Struck with one foot in the air: there is nothing to stand against it with.
     pub(crate) fn caught_kicking(&mut self, fx: f32, fy: f32) {
-        let a = (self.player.y - fy).atan2(self.player.x - fx);
-        (self.player.vx, self.player.vy) = (a.cos() * CAUGHT, a.sin() * CAUGHT);
-        self.sim.reels_until = self.sim.reels_until.max(self.time + CAUGHT_FOR);
+        let a = (self.player.y - fy).arctangent2(self.player.x - fx);
+        (self.player.vx, self.player.vy) = (a.cosine() * CAUGHT, a.sine() * CAUGHT);
+        self.sim.reels_until = self.sim.reels_until.larger(self.time + CAUGHT_FOR);
     }
 
     /// Somebody is sent that way at that speed. What feet can catch they step back; anything faster takes them off their feet.
     fn sends_off(&mut self, m: &mut Mob, harm: i32, a: f32, speed: f32, cut: Cut) {
         let slips = m.slips;
-        self.wound(m, harm, a, carries(speed).max(0.05), cut);
+        self.wound(m, harm, a, carries(speed).larger(0.05), cut);
         if m.mode == Mode::Dead || speed <= crate::tuning::tumble::BACKS { return; }
         m.slips = slips;
-        m.flung = (m.flung.0 + a.cos() * speed, m.flung.1 + a.sin() * speed);
+        m.flung = (m.flung.0 + a.cosine() * speed, m.flung.1 + a.sine() * speed);
     }
     /// It has been stopped short, from the side `a` points to.
     fn stopped_by(&mut self, m: &mut Mob, a: f32, speed: f32) {
@@ -186,9 +188,9 @@ impl World {
         self.emit(Ev::Land, m.x, m.y, speed);
         self.noise(m.x, m.y, noise::HIT, false);
         let (harm, left) = (crate::falls::harm_done(hearts), m.timer);
-        let (c, s) = (a.cos(), a.sin());
+        let (c, s) = (a.cosine(), a.sine());
         if harm > 0 { self.wound(m, harm, a, 0., Cut::Ball { eye: V(m.x + c * 0.6, m.y + s * 0.6, 1.), dir: V(-c, -s, 0.) }); }
-        if m.mode == Mode::Stagger { m.timer = m.timer.max(left) + stagger; }
+        if m.mode == Mode::Stagger { m.timer = m.timer.larger(left) + stagger; }
     }
     /// One step of all who have been sent flying.
     pub(crate) fn flung_step(&mut self, mobs: &mut [Mob]) {
@@ -198,10 +200,10 @@ impl World {
             let m = &mut mobs[i];
             if m.mode == Mode::Dead || m.gone || m.rooted() { m.flung = (0., 0.); continue; }
             let was = (m.x, m.y);
-            let (fast, a) = (v.0.hypot(v.1), v.1.atan2(v.0));
+            let (fast, a) = (v.0.hypotenuse(v.1), v.1.arctangent2(v.0));
             if self.mob_slides(m, v.0 * DT, v.1 * DT, 0.3, false) {
                 m.flung = ((m.x - was.0) / DT, (m.y - was.1) / DT);
-                let lost = (v.0 - m.flung.0).hypot(v.1 - m.flung.1);
+                let lost = (v.0 - m.flung.0).hypotenuse(v.1 - m.flung.1);
                 self.stopped_by(m, a, lost);
                 if m.mode == Mode::Dead { continue; }
             }
@@ -219,16 +221,16 @@ impl World {
         for j in 0..mobs.len() {
             let o = &mobs[j];
             let (dx, dy) = (o.x - x, o.y - y);
-            let d = dx.hypot(dy);
+            let d = dx.hypotenuse(dy);
             if i == j || !o.fightable() || o.h > 0.6 || (o.z - z).abs() > 1. || d > MEETS + o.girth() - 0.35 || d < 1e-4 { continue; }
             let closing = ((v.0 - o.flung.0) * dx + (v.1 - o.flung.1) * dy) / d;
             if closing < STOPS { continue; }
             // Nobody has set their feet against that.
             let (its, own) = shares(closing, mine, unmoved(o));
-            let a = dy.atan2(dx);
+            let a = dy.arctangent2(dx);
             self.sends_off(&mut mobs[j], 0, a, its, Cut::None);
             self.stopped_by(&mut mobs[j], a + std::f32::consts::PI, its);
-            mobs[i].flung = (v.0 - a.cos() * own, v.1 - a.sin() * own);
+            mobs[i].flung = (v.0 - a.cosine() * own, v.1 - a.sine() * own);
             self.stopped_by(&mut mobs[i], a, own);
             return;
         }

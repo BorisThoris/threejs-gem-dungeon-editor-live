@@ -2,6 +2,8 @@
 //! that the man with the counter is short of. Each relic is one rule, and the rule asks the bank or an anatomy what is there; it
 //! never knows a creature by name.
 
+use gem_matter::same::Same;
+use gem_matter::same::Alike;
 use crate::data::*;
 use crate::ether::parts;
 use crate::map::*;
@@ -30,8 +32,8 @@ impl World {
     pub(crate) fn cold_hand(&mut self) {
         if !self.has(Relic::Glove) { return; }
         let (x, y, a) = (self.player.x, self.player.y, self.player.face);
-        let far = (crate::nav::ray(&self.floor, x, y, a, BOOT_REACH) - 0.1).max(0.1);
-        let at = (x + a.cos() * far, y + a.sin() * far);
+        let far = (crate::nav::ray(&self.floor, x, y, a, BOOT_REACH) - 0.1).larger(0.1);
+        let at = (x + a.cosine() * far, y + a.sine() * far);
         if self.still(at, BOOT_WIDE, BOOT_SECS, crate::tuning::kick::REACH) { self.emit(Ev::Freeze, at.0, at.1, 4.); }
     }
 
@@ -41,27 +43,27 @@ impl World {
     pub(crate) fn flint(&mut self, met: f32) {
         if !self.has(Relic::Flint) || met < SPARKS { return; }
         let (x, y, a) = (self.player.x, self.player.y, self.player.face);
-        let far = (crate::nav::ray(&self.floor, x, y, a, FLINT_REACH) - 0.1).max(0.1);
-        for k in [1., 0.5, 0.] { if self.ignite_by(x + a.cos() * far * k, y + a.sin() * far * k, 0., crate::blame::Spark::You) { break; } }
-        if self.pair(Pair::ColdIron) { self.split(x + a.cos() * far, y + a.sin() * far); }
+        let far = (crate::nav::ray(&self.floor, x, y, a, FLINT_REACH) - 0.1).larger(0.1);
+        for k in [1., 0.5, 0.] { if self.ignite_by(x + a.cosine() * far * k, y + a.sine() * far * k, 0., crate::blame::Spark::You) { break; } }
+        if self.pair(Pair::ColdIron) { self.split(x + a.cosine() * far, y + a.sine() * far); }
     }
     /// Cold Iron: what is brittle with cold there falls to pieces all at once. Plates off whoever wears them, ice, a frozen door.
     fn split(&mut self, x: f32, y: f32) {
         self.shatter(x, y, SPLIT_REACH);
         for i in 0..self.floor.doors.len() {
             let c = self.floor.doors[i].center();
-            if self.iced(i) && (c.0 - x).hypot(c.1 - y) < SPLIT_REACH { self.thaw_door(i); self.burst(i, self.player.face); }
+            if self.iced(i) && (c.0 - x).hypotenuse(c.1 - y) < SPLIT_REACH { self.thaw_door(i); self.burst(i, self.player.face); }
         }
         let mut mobs = std::mem::take(&mut self.mobs);
-        for m in mobs.iter_mut().filter(|m| m.fightable() && parts(m.kind) && (m.x - x).hypot(m.y - y) < SPLIT_REACH) {
+        for m in mobs.iter_mut().filter(|m| m.fightable() && parts(m.kind) && (m.x - x).hypotenuse(m.y - y) < SPLIT_REACH) {
             let p = plan(m.figure());
             let off: Vec<usize> = (0..m.body.skin.len()).filter(|i| m.body.skin[*i].held && m.body.skin[*i].frail > 0 && p.slots[*i].worn).collect();
             let to = self.within(m.x, m.y);
             for &i in &off {
                 let (s, a) = (m.body.drop(&p.slots[i], i), i as f32 * 2.4);
                 let h = 0.4 + (i % 11) as f32 * 0.1;
-                let (gx, gy) = self.home(m.x + a.cos() * 0.25, m.y + a.sin() * 0.25, h, to);
-                self.free(s.loose(gx, gy, h, (a.cos() * 1.6, a.sin() * 1.6, 1.2), m.kind == MobKind::Warden));
+                let (gx, gy) = self.home(m.x + a.cosine() * 0.25, m.y + a.sine() * 0.25, h, to);
+                self.free(s.loose(gx, gy, h, (a.cosine() * 1.6, a.sine() * 1.6, 1.2), m.kind == MobKind::Warden));
             }
             if !off.is_empty() { self.emit(Ev::IceBreaks, m.x, m.y, off.len() as f32); }
         }
@@ -100,7 +102,7 @@ impl World {
             let mut of = [0.; Stuff::ALL.len()];
             for s in &plan(f).slots { of[s.stuff as usize] += match s.stuff.breaks() { Breaks::Rings => RINGS, _ if body => BODIES, Breaks::Blocks => BLOCKS, _ => SPLINTERS }; }
             // No more of one thing than a bag takes.
-            for (n, k) in n.iter_mut().zip(of) { *n += k.min(STORE_HOLDS as f32); }
+            for (n, k) in n.iter_mut().zip(of) { *n += k.smaller(STORE_HOLDS as f32); }
         };
         // What there is one of in a whole run is worth more whole: he does not send anybody to break it.
         for t in self.floor.things.iter().filter(|t| !t.gone && is_breakable(t.kind) && !self.wondrous(t.room) && self.passage_near(&walk, t)) { if let Some((f, _)) = crate::props::stance(t) { add(f, false); } }

@@ -5,6 +5,8 @@
 //! that is added here is that those close by do not lie as long, and that one plate is finished before the next is begun.
 //! Whatever keeps grains from creeping (light, eyes, Draw) therefore starves it, without a word about that in this file.
 
+use gem_matter::same::Same;
+use gem_matter::same::Alike;
 use crate::ether::{Body, Cut, Mind, lean};
 use crate::state::*;
 use crate::tuning::changes::prism::*;
@@ -81,13 +83,13 @@ impl World {
         let f = m.figure();
         for &i in plates(f).iter().flatten() {
             let (glow, rests) = (m.body.skin[i].glow, lean(f).skin[i].glow);
-            if m.body.skin[i].held && glow > rests { let s = m.body.skin[i]; m.body.skin[i].glow = glow.saturating_sub(DIMS).max(rests); m.body.becomes(i, s.stuff, s.rgb); }
+            if m.body.skin[i].held && glow > rests { let s = m.body.skin[i]; m.body.skin[i].glow = glow.saturating_sub(DIMS).larger(rests); m.body.becomes(i, s.stuff, s.rgb); }
         }
         if self.time < m.wits.turn.grows_at || m.body.worn == m.body.clad || m.mode == Mode::Stagger { return; }
         let mut n = 0;
         for k in 0..self.grains.len() {
             let g = &self.grains[k];
-            if g.mind != Mind::Lie || g.worth <= 0. || g.pinned || g.iron || g.t < LIES || (g.x - m.x).abs() > DRAWS || (g.x - m.x).hypot(g.y - m.y) > DRAWS || self.growth_holds(g.x, g.y) { continue; }
+            if g.mind != Mind::Lie || g.worth <= 0. || g.pinned || g.iron || g.t < LIES || (g.x - m.x).abs() > DRAWS || (g.x - m.x).hypotenuse(g.y - m.y) > DRAWS || self.growth_holds(g.x, g.y) { continue; }
             self.lift(k);
             (self.grains[k].mind, self.grains[k].t) = (Mind::Creep, 0.);
             n += 1;
@@ -136,7 +138,7 @@ impl World {
     pub(super) fn prism_struck(&mut self, m: &mut Mob, damage: i32, cut: &Cut) -> bool {
         m.prism_dress();
         if damage > 0 && !matches!(cut, Cut::None) { for p in plates(m.figure()) { if (held(&m.body, p) as f32) < p.len() as f32 * BEARS { self.prism_sheds(m, p); } } }
-        m.wits.turn.grows_at = m.wits.turn.grows_at.max(self.time + STUNG);
+        m.wits.turn.grows_at = m.wits.turn.grows_at.larger(self.time + STUNG);
         false
     }
     /// A plate has stopped a blow, or most of one, and everybody hears it.
@@ -158,7 +160,7 @@ impl World {
         m.prism_dress();
         m.wits.turn.cracks_at = until;
         let p = plan(f);
-        let n = ((m.body.clad - m.body.worn) as usize).min(FEEDS);
+        let n = ((m.body.clad - m.body.worn) as usize).smaller(FEEDS);
         for _ in 0..n {
             let Some(any) = plates(f).iter().flatten().copied().find(|i| !m.body.skin[*i].held) else { break };
             let i = m.prism_seat(any);

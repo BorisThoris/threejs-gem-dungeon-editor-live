@@ -7,6 +7,8 @@
 //! Which parts are one bone and how far a joint turns is `gem_matter::bones`. The sum is the same for twelve of them as for one,
 //! and it is over when they lie still.
 
+use gem_matter::same::Same;
+use gem_matter::same::Alike;
 use crate::ether::{Body, parts};
 use crate::lost::Lost;
 use crate::map::*;
@@ -39,7 +41,7 @@ pub struct Pull { to: Vec<(V, R)>, going: V }
 fn by(w: V) -> R {
     let a = w.len();
     if a < 1e-7 { return R::ID; }
-    let (n, (s, c)) = (w * (1. / a), a.sin_cos());
+    let (n, (s, c)) = (w * (1. / a), a.sine_cosine());
     let of = |p: V| p * c + n.cross(p) * s + n * (n.dot(p) * (1. - c));
     R(of(v(1., 0., 0.)), of(v(0., 1., 0.)), of(v(0., 0., 1.)))
 }
@@ -72,7 +74,7 @@ impl Limp {
         let mut sum = vec![(V::default(), 0f32); b.bones.len()];
         let held = || body.skin.iter().zip(&p.slots).filter(|(s, _)| s.held).map(|(s, k)| (b.of[k.part as usize] as usize, parts[k.part as usize].put(k.at), s.stuff.weighs()));
         for (k, at, w) in held() { sum[k] = (sum[k].0 + at * w, sum[k].1 + w); }
-        let mid: Vec<V> = sum.iter().map(|s| s.0 * (1. / s.1.max(1e-6))).collect();
+        let mid: Vec<V> = sum.iter().map(|s| s.0 * (1. / s.1.larger(1e-6))).collect();
         let mut round = vec![0f32; mid.len()];
         for (k, at, w) in held() { let d = at - mid[k]; round[k] += d.dot(d) * w; }
         let turns: Vec<R> = b.bones.iter().map(|o| square(parts[o.lead as usize].turn)).collect();
@@ -88,7 +90,7 @@ impl Limp {
                 let at = o.joint.iter().fold(V::default(), |a, (x, y)| a + put(*x) + put(*y)) * (0.5 / o.joint.len() as f32);
                 (there, here) = (turns[j].back(at - mid[j]), turns[k].back(at - mid[k]));
             }
-            limbs.push(Limb { at: mid[k], turn: turns[k], v: going, spin: V::default(), mass: sum[k].1, round: (round[k] / sum[k].1.max(1e-6) * 0.67).max(LEAST_ROUND), on: on.map(|j| j as u8), there, here, lead: turns[k].back(parts[o.lead as usize].at - mid[k]), most: o.most.max(bent), least: o.least.min(bent) });
+            limbs.push(Limb { at: mid[k], turn: turns[k], v: going, spin: V::default(), mass: sum[k].1, round: (round[k] / sum[k].1.larger(1e-6) * 0.67).larger(LEAST_ROUND), on: on.map(|j| j as u8), there, here, lead: turns[k].back(parts[o.lead as usize].at - mid[k]), most: o.most.larger(bent), least: o.least.smaller(bent) });
         }
         let mut of: Vec<Vec<V>> = vec![vec![]; limbs.len()];
         for (k, at, _) in held() { of[k].push(limbs[k].turn.back(at - limbs[k].at)); }
@@ -99,22 +101,22 @@ impl Limp {
     /// Whether that can be: one for every bone, each on one before it.
     pub(crate) fn sane(&self, f: Figure) -> bool { self.limbs.len() == frame(f).bones.len() && self.ends.len() == self.limbs.len() && self.ends.is_sorted() && self.ends.last().is_none_or(|n| *n as usize == self.hull.len()) && self.limbs.iter().enumerate().all(|(k, l)| l.on.is_none_or(|j| (j as usize) < k) && l.mass >= 0. && l.round > 0. && [l.at, l.v, l.spin].iter().all(|a| a.len().is_finite())) }
     pub fn mass(&self) -> f32 { self.limbs.iter().map(|l| l.mass).sum() }
-    pub fn middle(&self) -> V { self.limbs.iter().fold(V::default(), |a, l| a + l.at * l.mass) * (1. / self.mass().max(1e-6)) }
+    pub fn middle(&self) -> V { self.limbs.iter().fold(V::default(), |a, l| a + l.at * l.mass) * (1. / self.mass().larger(1e-6)) }
     /// A push at a place: the bone nearest to it has it, as far as one bone can, and the rest goes to all of them, the more the
     /// higher they are, for the feet are on the floor.
     pub fn struck(&mut self, at: V, push: V) {
-        let Some(k) = (0..self.limbs.len()).filter(|k| self.limbs[*k].mass > 0.).min_by(|a, b| { let d = |k: usize| (self.limbs[k].at - at).len(); d(*a).total_cmp(&d(*b)) }) else { return };
+        let Some(k) = (0..self.limbs.len()).filter(|k| self.limbs[*k].mass > 0.).min_by(|a, b| { let d = |k: usize| (self.limbs[k].at - at).len(); d(*a).against(&d(*b)) }) else { return };
         self.met = k as u8;
         let l = &mut self.limbs[k];
-        let takes = (l.mass * FLUNG / push.len().max(1e-6)).min(1.);
+        let takes = (l.mass * FLUNG / push.len().larger(1e-6)).smaller(1.);
         let arm = at - l.at;
-        let arm = arm * (l.round.sqrt() * 1.5 / arm.len().max(1e-6)).min(1.);
+        let arm = arm * (l.round.sqrt() * 1.5 / arm.len().larger(1e-6)).smaller(1.);
         l.v = l.v + push * (takes / l.mass);
         l.spin = l.spin + arm.cross(push) * (takes / (l.mass * l.round));
-        l.spin = l.spin * (WHIRLS / l.spin.len().max(1e-6)).min(1.);
-        let low = self.limbs.iter().filter(|l| l.mass > 0.).map(|l| l.at.2).fold(f32::MAX, f32::min);
-        let all: f32 = self.limbs.iter().map(|l| l.mass * (l.at.2 - low).max(0.)).sum();
-        for l in &mut self.limbs { l.v = l.v + push * ((1. - takes) * (l.at.2 - low).max(0.) / all.max(1e-6)); }
+        l.spin = l.spin * (WHIRLS / l.spin.len().larger(1e-6)).smaller(1.);
+        let low = self.limbs.iter().filter(|l| l.mass > 0.).map(|l| l.at.2).fold(f32::MAX, Alike::smaller);
+        let all: f32 = self.limbs.iter().map(|l| l.mass * (l.at.2 - low).larger(0.)).sum();
+        for l in &mut self.limbs { l.v = l.v + push * ((1. - takes) * (l.at.2 - low).larger(0.) / all.larger(1e-6)); }
     }
     /// One step. `ground` says how high it is there, and `shut` whether nothing can be there. True when it lies still: when no bone went
     /// faster than `still`.
@@ -122,7 +124,7 @@ impl Limp {
         let b: &Frame = frame(f);
         // Nearly up again: its strength is back, and what is still wrong with how it stands goes over into that.
         if let Some(pull) = pull && self.firm > 1. {
-            let k = (self.firm - 1.).min(1.);
+            let k = (self.firm - 1.).smaller(1.);
             for (l, (at, turn)) in self.limbs.iter_mut().zip(&pull.to).filter(|(l, _)| l.mass > 0.) {
                 let (far, n) = angle(turn.then(back(l.turn)));
                 (l.v, l.spin) = ((*at - l.at) * (k / DT), n * (far * k / DT));
@@ -134,13 +136,13 @@ impl Limp {
         let parts = if self.limbs.iter().filter(|l| l.mass > 0.).all(|l| l.v.len() + l.spin.len() * l.round.sqrt() < SLOW) { PARTS / 2 } else { PARTS };
         let h = DT / parts as f32;
         // What the legs carry is not heavy, as far as they hold: that is they themselves, and the trunk.
-        let heavy = |k: usize| if pull.is_some() { (1. - if k == 0 || b.bones[k].leg { self.holds } else { self.firm }).max(0.) } else { 1. };
+        let heavy = |k: usize| if pull.is_some() { (1. - if k == 0 || b.bones[k].leg { self.holds } else { self.firm }).larger(0.) } else { 1. };
         let heavy: Vec<f32> = (0..self.limbs.len()).map(heavy).collect();
         let mut under: Vec<(V, f32)> = vec![];
         // How high the ground is under each corner, and where that was asked: it is asked again once it is a grain away.
         let mut asked = vec![(f32::MAX, 0f32, 0f32); self.hull.len()];
         let mut from = 0;
-        let reach: Vec<f32> = self.ends.iter().map(|e| { let r = self.hull[from..*e as usize].iter().map(|q| q.len()).fold(0., f32::max); from = *e as usize; r }).collect();
+        let reach: Vec<f32> = self.ends.iter().map(|e| { let r = self.hull[from..*e as usize].iter().map(|q| q.len()).fold(0., Alike::larger); from = *e as usize; r }).collect();
         let began = self.limbs.clone();
         for _ in 0..parts {
             let was: Vec<Limb> = self.limbs.clone();
@@ -169,7 +171,7 @@ impl Limp {
                     }
                     // The ground, and whoever lies on it.
                     let g = &mut asked[i];
-                    if (p.0 - g.0).abs().max((p.1 - g.1).abs()) > GRAIN { *g = (p.0, p.1, ground(p.0, p.1)); }
+                    if (p.0 - g.0).abs().larger((p.1 - g.1).abs()) > GRAIN { *g = (p.0, p.1, ground(p.0, p.1)); }
                     let (mut deep, mut n) = (g.2 - p.2, v(0., 0., 1.));
                     for (at, r) in &under { let d = p - *at; let far = d.len(); if r - far > deep && far > 1e-4 { (deep, n) = (r - far, (d * (1. / far) + v(0., 0., 0.5)).norm()); } }
                     if deep <= 0. { continue; }
@@ -182,12 +184,12 @@ impl Limp {
                     let slid = p - before;
                     let slid = slid - n * slid.dot(n);
                     let far = slid.len();
-                    if far > 1e-6 { let (m, arm) = (slid * (-1. / far), p - l.at); l.shift(arm, m * (far / l.gives(arm, m)).min(press * GRIPS)); }
+                    if far > 1e-6 { let (m, arm) = (slid * (-1. / far), p - l.at); l.shift(arm, m * (far / l.gives(arm, m)).smaller(press * GRIPS)); }
                 }
             }
             for (l, was) in self.limbs.iter_mut().zip(&was).filter(|(l, _)| l.mass > 0.) {
                 // No joint and no floor moves a bone faster than a bone moves.
-                let cap = |w: V, most: f32| w * (most / w.len().max(1e-6)).min(1.);
+                let cap = |w: V, most: f32| w * (most / w.len().larger(1e-6)).smaller(1.);
                 let (a, n) = angle(square(l.turn).then(back(was.turn)));
                 (l.v, l.spin) = (cap((l.at - was.at) * (1. / h), FASTEST), cap(n * (a / h), WHIRLS));
                 (l.at, l.turn) = (was.at + l.v * h, square(by(l.spin * h).then(was.turn)));
@@ -198,13 +200,13 @@ impl Limp {
                 let (a, c) = (self.limbs[j], self.limbs[k]);
                 if a.mass <= 0. || c.mass <= 0. { continue; }
                 let (ia, ic) = (a.mass * a.round, c.mass * c.round);
-                let d = (c.spin - a.spin) * (STIFF * h).min(1.);
+                let d = (c.spin - a.spin) * (STIFF * h).smaller(1.);
                 self.limbs[j].spin = a.spin + d * (ic / (ia + ic));
                 self.limbs[k].spin = c.spin - d * (ia / (ia + ic));
             }
         }
         // By how far it got: what weight pulls down and the floor sends back is not moving.
-        let fast = self.limbs.iter().zip(&began).filter(|(l, _)| l.mass > 0.).map(|(l, b)| (l.at - b.at).len() + angle(within(b.turn, l.turn)).0 * l.round.sqrt()).fold(0f32, f32::max) / DT;
+        let fast = self.limbs.iter().zip(&began).filter(|(l, _)| l.mass > 0.).map(|(l, b)| (l.at - b.at).len() + angle(within(b.turn, l.turn)).0 * l.round.sqrt()).fold(0f32, Alike::larger) / DT;
         self.still = if fast < still { self.still + DT } else { 0. };
         self.still > LIES
     }
@@ -212,20 +214,20 @@ impl Limp {
     /// of it keeps over its feet, strength or none.
     fn pulls(&mut self, pull: &Pull, h: f32, b: &Frame) {
         let all = self.mass();
-        let off = self.limbs.iter().zip(&pull.to).filter(|(l, _)| l.mass > 0.).fold(V::default(), |a, (l, t)| a + (t.0 - l.at) * l.mass) * (1. / all.max(1e-6));
+        let off = self.limbs.iter().zip(&pull.to).filter(|(l, _)| l.mass > 0.).fold(V::default(), |a, (l, t)| a + (t.0 - l.at) * l.mass) * (1. / all.larger(1e-6));
         let drag = V(off.0, off.1, 0.) * (KEEPS * KEEPS * h);
         for (k, (l, (at, turn))) in self.limbs.iter_mut().zip(&pull.to).enumerate().filter(|(_, (l, _))| l.mass > 0.) {
             let (far, n) = angle(turn.then(back(l.turn)));
-            let w = PULLS * if b.bones[k].leg { self.holds.max(self.firm) } else { self.firm };
+            let w = PULLS * if b.bones[k].leg { self.holds.larger(self.firm) } else { self.firm };
             // The trunk sways as it likes, and is as high as the legs hold it.
-            let up = if k == 0 { PULLS * self.holds.max(self.firm) } else { w };
+            let up = if k == 0 { PULLS * self.holds.larger(self.firm) } else { w };
             let (d, dv) = (*at - l.at, pull.going - l.v);
-            l.v = l.v + V(d.0 * w * w * h, d.1 * w * w * h, d.2 * up * up * h) + V(dv.0 * (2. * w * h).min(1.), dv.1 * (2. * w * h).min(1.), dv.2 * (2. * up * h).min(1.)) + drag;
-            l.spin = l.spin + n * (far * w * w * h) - l.spin * (2. * w * h).min(1.);
+            l.v = l.v + V(d.0 * w * w * h, d.1 * w * w * h, d.2 * up * up * h) + V(dv.0 * (2. * w * h).smaller(1.), dv.1 * (2. * w * h).smaller(1.), dv.2 * (2. * up * h).smaller(1.)) + drag;
+            l.spin = l.spin + n * (far * w * w * h) - l.spin * (2. * w * h).smaller(1.);
         }
     }
     /// How far any of them is from where it wants to be.
-    fn astray(&self, pull: &Pull) -> f32 { self.limbs.iter().zip(&pull.to).filter(|(l, _)| l.mass > 0.).map(|(l, t)| (t.0 - l.at).len() + angle(within(t.1, l.turn)).0 * l.round.sqrt()).fold(0f32, f32::max) }
+    fn astray(&self, pull: &Pull) -> f32 { self.limbs.iter().zip(&pull.to).filter(|(l, _)| l.mass > 0.).map(|(l, t)| (t.0 - l.at).len() + angle(within(t.1, l.turn)).0 * l.round.sqrt()).fold(0f32, Alike::larger) }
     /// Where its bones would be if its parts were there.
     fn wants(&self, f: Figure, parts: &[Part], going: V) -> Pull {
         Pull { to: self.limbs.iter().zip(&frame(f).bones).map(|(l, b)| {
@@ -252,14 +254,14 @@ impl Limp {
         if self.limbs[k].mass <= 0. || self.limbs[j].mass <= 0. { return; }
         let (mut a, mut c) = (self.limbs[j], self.limbs[k]);
         if b.bones[k].on == Some(j) {
-            let over = |far: f32| if far < c.least { far - c.least } else { (far - c.most).max(0.) };
+            let over = |far: f32| if far < c.least { far - c.least } else { (far - c.most).larger(0.) };
             let (far, n) = bend(&b.bones[k], &b.bones[j], a.turn, c.turn);
             let past = over(far);
             if past != 0. {
                 let (ga, gc) = (1. / (a.mass * a.round), 1. / (c.mass * c.round));
                 // It is stopped there. If it was bent too far already it straightens slowly: legs that did so at once would throw the rest of it up.
                 let had = over(bend(&b.bones[k], &b.bones[j], was[j].turn, was[k].turn).0);
-                let turn = past.signum() * past.abs().min((past.abs() - had.abs()).max(0.) + YIELDS * h);
+                let turn = past.signum() * past.abs().smaller((past.abs() - had.abs()).larger(0.) + YIELDS * h);
                 a.turn = by(n * (turn * ga / (ga + gc))).then(a.turn);
                 c.turn = by(n * (-turn * gc / (ga + gc))).then(c.turn);
             }
@@ -292,7 +294,7 @@ impl Mob {
     pub(crate) fn steps_back(&mut self, angle: f32, push: f32) {
         if self.rooted() { return; }
         let did = self.act();
-        self.slips = (self.slips.0 + angle.cos() * push, self.slips.1 + angle.sin() * push);
+        self.slips = (self.slips.0 + angle.cosine() * push, self.slips.1 + angle.sine() * push);
         if self.act().0 != did.0 { self.leave(did); }
     }
     /// What a blow has done to how it holds itself, at the end of `stand`.
@@ -312,15 +314,15 @@ impl World {
         if let Some(mut limp) = Limp::of(f, &m.body, &at, V::default()) {
             if let Some(was) = was { for (l, w) in limp.limbs.iter_mut().zip(&was.limbs) { (l.v, l.spin) = (w.v, w.spin); } }
             // The heavier it is the less it gives. It catches itself with a step, if its legs are good for one as far as that.
-            let light = (A_MAN / m.heft().max(1.)).clamp(0.4, 1.6);
-            let gives = light.min(1.);
-            let falls = push * light / m.can(Can::Walk).max(0.3) > CATCHES;
-            limp.struck(cut.nears(limp.middle(), CHEST), V(angle.cos(), angle.sin(), 0.) * (limp.mass() * KNOCKS * gives));
+            let light = (A_MAN / m.heft().larger(1.)).clamp(0.4, 1.6);
+            let gives = light.smaller(1.);
+            let falls = push * light / m.can(Can::Walk).larger(0.3) > CATCHES;
+            limp.struck(cut.nears(limp.middle(), CHEST), V(angle.cosine(), angle.sine(), 0.) * (limp.mass() * KNOCKS * gives));
             let slack = if shoved { gives } else { gives * BITES };
             (limp.firm, limp.holds) = if falls { (0., 0.) } else { (1. - slack, 1. - slack * KNEES) };
             let dazed = if falls { DAZED } else { DAZED * 0.4 };
-            let long = m.timer.min(REELS);
-            (limp.dazed, limp.rises) = (long * dazed, 1. / (long * (1. - dazed)).max(0.1));
+            let long = m.timer.smaller(REELS);
+            (limp.dazed, limp.rises) = (long * dazed, 1. / (long * (1. - dazed)).larger(0.1));
             m.limp = Some(Box::new(limp));
         }
         self.sim.pose = at;
@@ -341,14 +343,14 @@ impl World {
     pub(crate) fn sway_step(&mut self, m: &mut Mob) {
         // What it was pushed is gone over no faster than a body goes.
         if m.slips != (0., 0.) {
-            let far = m.slips.0.hypot(m.slips.1);
+            let far = m.slips.0.hypotenuse(m.slips.1);
             let did = m.act();
-            let k = (SLIDES * DT).min(BACKS * DT / far).min(1.);
+            let k = (SLIDES * DT).smaller(BACKS * DT / far).smaller(1.);
             let (dx, dy) = if far < 0.02 { m.slips } else { (m.slips.0 * k, m.slips.1 * k) };
             m.slips = (m.slips.0 - dx, m.slips.1 - dy);
-            if m.mode == Mode::Dead || self.mob_slides(m, dx, dy, 0.3, false) && m.slips.0.hypot(m.slips.1) < 0.1 { m.slips = (0., 0.); }
+            if m.mode == Mode::Dead || self.mob_slides(m, dx, dy, 0.3, false) && m.slips.0.hypotenuse(m.slips.1) < 0.1 { m.slips = (0., 0.); }
             // Its last step back runs into how it stands there.
-            if m.mode == Mode::Stagger && far > STEPS && m.slips.0.hypot(m.slips.1) <= STEPS { m.leave(did); }
+            if m.mode == Mode::Stagger && far > STEPS && m.slips.0.hypotenuse(m.slips.1) <= STEPS { m.leave(did); }
         }
         let Some(mut limp) = m.limp.take() else { return };
         let f = m.figure();
@@ -358,7 +360,7 @@ impl World {
         let (vx, vy) = ((m.x - m.px) / DT, (m.y - m.py) / DT);
         let pull = limp.wants(f, &at, V(vx, vy, 0.));
         self.sim.pose = at;
-        if limp.dazed > 0. { limp.dazed -= DT; } else { limp.firm += if limp.firm < 1. { limp.rises } else { COMES_TO } * DT; limp.holds = (limp.holds + limp.rises * DT).min(1.); }
+        if limp.dazed > 0. { limp.dazed -= DT; } else { limp.firm += if limp.firm < 1. { limp.rises } else { COMES_TO } * DT; limp.holds = (limp.holds + limp.rises * DT).smaller(1.); }
         let (floor, z) = (&self.floor, m.z);
         let shut = |p: V| { let i = floor.idx(p.0, p.1); !floor.tiles[i].open() || floor.flags[i] & OPAQUE != 0 || floor.flags[i] & SOLID != 0 && p.2 < 0.8 };
         limp.step(f, |x, y| floor.bears(x, y, z) - z, shut, &[], Some(&pull), STILL);
@@ -398,14 +400,14 @@ impl World {
     pub(crate) fn fells(&mut self, m: &Mob, angle: f32, push: f32, cut: crate::ether::Cut) {
         let Some(l) = self.lost.iter_mut().rev().find(|l| l.owner == m.id && l.t == 0.) else { return };
         let Some(limp) = &mut l.limp else { return };
-        let light = (A_MAN / m.heft().max(limp.mass()).max(1.)).clamp(0.25, 1.6);
-        limp.struck(cut.nears(limp.middle(), CHEST), V(angle.cos(), angle.sin(), 0.1) * (limp.mass() * SENT * push * light));
+        let light = (A_MAN / m.heft().larger(limp.mass()).larger(1.)).clamp(0.25, 1.6);
+        limp.struck(cut.nears(limp.middle(), CHEST), V(angle.cosine(), angle.sine(), 0.1) * (limp.mass() * SENT * push * light));
         // However heavy it is, it does not stay on its feet for being struck from there: it leans the way of the blow.
-        for q in &mut limp.limbs { q.v = q.v + V(angle.cos(), angle.sin(), 0.) * (LEANS * q.at.2.max(0.)); q.spin = q.spin + V(-angle.sin(), angle.cos(), 0.) * LEANS; }
+        for q in &mut limp.limbs { q.v = q.v + V(angle.cosine(), angle.sine(), 0.) * (LEANS * q.at.2.larger(0.)); q.spin = q.spin + V(-angle.sine(), angle.cosine(), 0.) * LEANS; }
     }
     /// Who lies near there already, as so many round things to lie on.
     fn bed(&self, lost: &[Lost], id: u32, at: V) -> Vec<(V, f32)> {
-        lost.iter().filter(|o| o.id != id && o.rests && (o.at.0 - at.0).hypot(o.at.1 - at.1) < NEAR)
+        lost.iter().filter(|o| o.id != id && o.rests && (o.at.0 - at.0).hypotenuse(o.at.1 - at.1) < NEAR)
             .flat_map(|o| { let g = self.floor.ground_at(o.at.0, o.at.1); o.limp.iter().flat_map(|l| &l.limbs).filter(|l| l.mass > 0.).map(move |l| (l.at + V(0., 0., g), l.round.sqrt())) }).take(BED).collect()
     }
     pub(crate) fn limp_step(&mut self, lost: &mut [Lost], i: usize) {
@@ -416,13 +418,13 @@ impl World {
         for q in &mut limp.limbs { q.at = q.at + base; }
         for q in &mut l.parts { q.at = q.at + base; }
         let was = limp.limbs.clone();
-        let fell = limp.limbs.iter().map(|l| l.v.2).fold(0f32, f32::min);
+        let fell = limp.limbs.iter().map(|l| l.v.2).fold(0f32, Alike::smaller);
         let floor = &self.floor;
         let shut = |p: V| { let i = floor.idx(p.0, p.1); !floor.tiles[i].open() || floor.flags[i] & OPAQUE != 0 || floor.flags[i] & SOLID != 0 && p.2 - floor.ground_at(p.0, p.1) < 0.8 };
         let lies = limp.step(l.figure, |x, y| floor.ground_at(x, y) + GRAIN * 0.5, shut, &bed, None, STILL * (1. + l.t));
         limp.carry(&was, l.figure, &mut l.parts);
         // Somebody tall has further to go.
-        let tall = (plan(l.figure).size.1 / A_HEAD).max(1.).sqrt();
+        let tall = (plan(l.figure).size.1 / A_HEAD).larger(1.).sqrt();
         let slows = 1. - ((l.t / tall - TOPPLES) * TIRES * DT).clamp(0., 0.5);
         for q in &mut limp.limbs { (q.v, q.spin) = (q.v * slows, q.spin * slows); }
         let mid = limp.middle();
@@ -430,12 +432,12 @@ impl World {
         for q in &mut limp.limbs { q.at = q.at - base; }
         for q in &mut l.parts { q.at = q.at - base; }
         l.at = mid - base;
-        l.v = limp.limbs.iter().fold(V::default(), |a, l| a + l.v * l.mass) * (1. / limp.mass().max(1e-6));
+        l.v = limp.limbs.iter().fold(V::default(), |a, l| a + l.v * l.mass) * (1. / limp.mass().larger(1e-6));
         l.rests = lies || l.t > GIVES_UP * tall;
         // From now on it says how long it has lain.
         if l.rests { l.t = 0.; }
         // It is heard when the most of it meets the floor.
-        let slowed = limp.limbs.iter().map(|l| l.v.2).fold(0f32, f32::min) - fell;
+        let slowed = limp.limbs.iter().map(|l| l.v.2).fold(0f32, Alike::smaller) - fell;
         if slowed > THUDS && l.body.plated > 0 { self.events.push(Event { kind: Ev::Clang, x: l.at.0, y: l.at.1, h: 0.05, n: 0.3, ..Default::default() }); }
         if l.rests { l.v = V::default(); for q in &mut limp.limbs { (q.v, q.spin) = (V::default(), V::default()); } }
         l.limp = Some(limp);

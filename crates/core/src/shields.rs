@@ -3,6 +3,8 @@
 //!
 //! Nobody asks from which side a blow comes. It goes along a line, and either there are boards on that line or there are not.
 
+use gem_matter::same::Same;
+use gem_matter::same::Alike;
 use crate::ether::{Blow, Body, Cut};
 use crate::sim::angle_gap;
 use crate::state::*;
@@ -49,7 +51,7 @@ fn arm(f: Figure) -> &'static (u16, u16, Vec<u16>) {
         pose(f, Act::Idle, 0., &mut at);
         // An arm is drawn from the shoulder down.
         let first = of.first().copied().unwrap_or(0);
-        let hand = of.iter().copied().max_by(|a, b| { let d = |k: u16| (at[k as usize].at - at[first as usize].at).len(); d(*a).total_cmp(&d(*b)) }).unwrap_or(0);
+        let hand = of.iter().copied().max_by(|a, b| { let d = |k: u16| (at[k as usize].at - at[first as usize].at).len(); d(*a).against(&d(*b)) }).unwrap_or(0);
         (first, hand, of)
     })
 }
@@ -87,7 +89,7 @@ impl Mob {
         self.stand(ahead, out, spare);
         let hand = out[arm(self.figure()).1 as usize].at;
         let face = self.face - SIDE_TURN * (1. - h.up);
-        set(hand + V(face.cos(), face.sin(), 0.) * 0.09, face, 0., out);
+        set(hand + V(face.cosine(), face.sine(), 0.) * 0.09, face, 0., out);
     }
 }
 impl Player {
@@ -121,7 +123,7 @@ impl World {
         let share = worth * BITE * whole / b.left.max(1) as f32;
         let flat = V(dir.0, dir.1, 0.).norm();
         let at = eye + dir * far;
-        let blow = Blow { share: share.min(0.999), cut, push: (flat.0, flat.1), at, iron: false, built: true, apart: false, weight: 0, who: None };
+        let blow = Blow { share: share.smaller(0.999), cut, push: (flat.0, flat.1), at, iron: false, built: true, apart: false, weight: 0, who: None };
         self.carve(F, b, &blow, |_| false);
         let ends = share >= 1. || left(b) < STANDS;
         // What is left is no shield: it goes every way at once.
@@ -134,7 +136,7 @@ impl World {
     /// Something is about to hit the player from (fx, fy). Whether what they hold in front has stopped all of it.
     pub(crate) fn shielded(&mut self, s: &Strike, fx: f32, fy: f32) -> bool {
         let p = &self.player;
-        if !p.guards() || (fx - p.x).hypot(fy - p.y) < 0.3 { return false; }
+        if !p.guards() || (fx - p.x).hypotenuse(fy - p.y) < 0.3 { return false; }
         let (x, y, face) = (p.x, p.y, p.face);
         let Some(mut b) = self.player.gear.shield.take() else { return false };
         let eye = V(fx, fy, s.h);
@@ -142,9 +144,9 @@ impl World {
         let (dir, far) = (to.norm(), to.len());
         // What cuts comes down aslant, now from one side and now from the other.
         let slant = if b.left % 2 == 0 { 0.5f32 } else { -0.5 };
-        let cut = if s.force.point > s.force.edge { Cut::Ball { eye, dir } } else { Cut::Blade { eye, normal: V(-dir.1 * slant.sin(), dir.0 * slant.sin(), slant.cos()) } };
+        let cut = if s.force.point > s.force.edge { Cut::Ball { eye, dir } } else { Cut::Blade { eye, normal: V(-dir.1 * slant.sine(), dir.0 * slant.sine(), slant.cosine()) } };
         let mut to = std::mem::take(&mut self.sim.pose);
-        let (c, n) = (face.cos(), face.sin());
+        let (c, n) = (face.cosine(), face.sine());
         set(V(x + c * 0.42 + n * 0.10, y + n * 0.42 - c * 0.10, 1.02), face, 0., &mut to);
         self.sim.pose = to;
         // What it meets there may be the end of the weapon: see `weapon_gives`.
@@ -155,7 +157,7 @@ impl World {
         if ends { self.say("The shield comes apart on your arm."); } else { self.player.gear.shield = Some(b); }
         if met.is_none() { return false; }
         // Nothing hits twice in the same moment.
-        self.player.safe_until = self.player.safe_until.max(self.time + SPARES);
+        self.player.safe_until = self.player.safe_until.larger(self.time + SPARES);
         true
     }
     /// The player, or something else, is about to hit `m` along `angle`. What gets past what it holds in front: None if nothing.
@@ -166,9 +168,9 @@ impl World {
             Cut::None => { if damage == 0 && angle_gap(angle + PI, m.face) < FRONT { self.drives_aside(m, ASIDE); } return Some((damage, cut)); }
             Cut::Ball { eye, dir } => (eye, dir),
             // The middle of the swing, in the plane it goes through.
-            Cut::Blade { eye, normal } => { let (s, c) = angle.sin_cos(); (eye, V(c, s, if normal.2.abs() > 0.05 { -(normal.0 * c + normal.1 * s) / normal.2 } else { 0. }).norm()) }
+            Cut::Blade { eye, normal } => { let (s, c) = angle.sine_cosine(); (eye, V(c, s, if normal.2.abs() > 0.05 { -(normal.0 * c + normal.1 * s) / normal.2 } else { 0. }).norm()) }
         };
-        let far = (m.x - eye.0).hypot(m.y - eye.1) / dir.0.hypot(dir.1).max(0.1);
+        let far = (m.x - eye.0).hypotenuse(m.y - eye.1) / dir.0.hypotenuse(dir.1).larger(0.1);
         let mut h = m.shield.take()?;
         m.shield = Some(h.clone());
         let mut to = std::mem::take(&mut self.sim.pose);
@@ -207,7 +209,7 @@ impl World {
         let g = &self.player;
         let up = g.gear.shield.is_some() && g.left_hand_free() && !(self.time < g.gear.loads_until && g.weapon.info().balls > 0);
         let g = &mut self.player.gear;
-        g.raise = if up { (g.raise + DT / RAISES).min(1.) } else { 0. };
+        g.raise = if up { (g.raise + DT / RAISES).smaller(1.) } else { 0. };
         if self.player.gear.shield.as_ref().is_some_and(|b| b.hot > 0) {
             let mut b = self.player.gear.shield.take().expect("just seen");
             let mut at = std::mem::take(&mut self.sim.pose);
@@ -253,13 +255,13 @@ impl World {
     /// The hand that held it is gone, or will not hold.
     fn lets_fall(&mut self, m: &mut Mob) {
         let Some(h) = m.shield.take() else { return };
-        let (x, y) = self.within(m.x + (m.face - 0.9).cos() * 0.5, m.y + (m.face - 0.9).sin() * 0.5);
+        let (x, y) = self.within(m.x + (m.face - 0.9).cosine() * 0.5, m.y + (m.face - 0.9).sine() * 0.5);
         self.events.push(Event { kind: Ev::Disarm, x, y, h: 0.9, n: 1., cells: h.body.left as u64, mob: None });
         self.lay_suit(F, h.body, (x, y), m.face, 0.);
     }
     /// The nearest one on the floor within reach of a walk.
     fn shield_near(&self, x: f32, y: f32) -> Option<(usize, f32)> {
-        self.lost.iter().enumerate().filter(|(_, l)| l.figure == F && l.rests && l.body.hot == 0).map(|(i, l)| (i, (l.at.0 - x).hypot(l.at.1 - y))).filter(|(_, d)| *d < FETCHES).min_by(|a, b| a.1.total_cmp(&b.1))
+        self.lost.iter().enumerate().filter(|(_, l)| l.figure == F && l.rests && l.body.hot == 0).map(|(i, l)| (i, (l.at.0 - x).hypotenuse(l.at.1 - y))).filter(|(_, d)| *d < FETCHES).min_by(|a, b| a.1.against(&b.1))
     }
     /// It has a left hand and nothing in it, and there is a shield. Says whether it is about that.
     pub(crate) fn shield_errand(&mut self, m: &mut Mob, d: f32, speed: f32) -> bool {
@@ -267,7 +269,7 @@ impl World {
         if !gem_matter::anatomy(m.figure()).organs.iter().any(|o| o.can == Can::Strike) || !m.bears() { return false; }
         let Some((i, far)) = self.shield_near(m.x, m.y) else { return false };
         let to = (self.lost[i].at.0, self.lost[i].at.1);
-        if far < PICKS_UP { m.face = (to.1 - m.y).atan2(to.0 - m.x); m.wits.wants = None; m.set(Mode::Kneel); return true; }
+        if far < PICKS_UP { m.face = (to.1 - m.y).arctangent2(to.0 - m.x); m.wits.wants = None; m.set(Mode::Kneel); return true; }
         if !crate::mobs::open_line(&self.floor, m.feet_at(), to, 0.3, &self.sim.walk) { return false; }
         self.go(m, to, speed, 0.3);
         true
@@ -300,7 +302,7 @@ impl World {
     pub(crate) fn lay_shield(&mut self) -> bool {
         let Some(b) = self.player.gear.shield.take() else { return false };
         let (x, y, a) = (self.player.x, self.player.y, self.player.face);
-        let at = self.within(x + a.cos() * 0.6, y + a.sin() * 0.6);
+        let at = self.within(x + a.cosine() * 0.6, y + a.sine() * 0.6);
         self.lay_suit(F, b, at, a + PI, 0.);
         self.noise(x, y, crate::tuning::noise::HIT, true);
         true
@@ -327,7 +329,7 @@ pub fn hand(g: &crate::gear::Gear, rev: u32) -> Body {
         p.slots.iter().map(|s| {
             if s.zone != Zone::Held { return gem_matter::NONE; }
             let at = gem_matter::shields::on_the_floor(fine[s.part as usize].put(s.at));
-            (0..spots.len()).min_by(|a, b| (spots[*a] - at).len().total_cmp(&(spots[*b] - at).len())).filter(|i| (spots[*i] - at).len() < 0.09).map_or(gem_matter::NONE, |i| i as u16)
+            (0..spots.len()).min_by(|a, b| (spots[*a] - at).len().against(&(spots[*b] - at).len())).filter(|i| (spots[*i] - at).len() < 0.09).map_or(gem_matter::NONE, |i| i as u16)
         }).collect()
     });
     for (i, k) in near.iter().enumerate().filter(|(_, k)| **k != gem_matter::NONE) {
@@ -365,7 +367,7 @@ mod tests {
             // The lab lets nobody be hurt as it begins.
             w.player.safe_until = 0.;
             let (x, y, face) = (w.player.x, w.player.y, w.player.face + a);
-            w.struck_and("a splash", x + face.cos(), y + face.sin(), Strike::SPLASH, Ail::Burn, 0.5);
+            w.struck_and("a splash", x + face.cosine(), y + face.sine(), Strike::SPLASH, Ail::Burn, 0.5);
             w.player.wounds.of(Ail::Burn)
         };
         assert_eq!(burnt(0.), 0.);

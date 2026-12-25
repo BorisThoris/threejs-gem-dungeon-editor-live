@@ -1,6 +1,8 @@
 //! A room for trying things in: one of everything the ether does, laid out where it can be reached in ten steps, and nothing
 //! hunting. It is an ordinary floor under the ordinary rules, so what happens here is what happens in the dungeon.
 
+use gem_matter::same::Same;
+use gem_matter::same::Alike;
 use crate::map::*;
 use crate::state::*;
 
@@ -83,12 +85,12 @@ impl World {
         let mid = f.made.iter().find(|m| m.what == what).and_then(|m| m.lies.first()).map_or_else(|| (wet.iter().map(|p| p.0).sum::<f32>() / wet.len() as f32, wet.iter().map(|p| p.1).sum::<f32>() / wet.len() as f32), |l| (l.x, l.y));
         let inside = |p: &(f32, f32)| { let i = f.idx(p.0, p.1); f.room_at[i] == r as i16 && f.flags[i] & SOLID == 0 };
         let ways = f.doors.iter().filter(|d| d.kind != DoorKind::Crack).flat_map(|d| { let (x, y) = d.center(); [(1., 0.), (-1., 0.), (0., 1.), (0., -1.)].map(|(a, b)| (x + a, y + b)) }).filter(inside);
-        let far = |p: &(f32, f32)| (p.0 - mid.0).hypot(p.1 - mid.1) + if crate::nav::clear(f, p.0, p.1, mid.0, mid.1, false) { 0. } else { 50. };
-        let at = ways.min_by(|a, b| far(a).total_cmp(&far(b))).unwrap_or(mid);
+        let far = |p: &(f32, f32)| (p.0 - mid.0).hypotenuse(p.1 - mid.1) + if crate::nav::clear(f, p.0, p.1, mid.0, mid.1, false) { 0. } else { 50. };
+        let at = ways.min_by(|a, b| far(a).against(&far(b))).unwrap_or(mid);
         w.floor.rooms[r].visited = true;
         let p = &mut w.player;
         (p.x, p.y, p.px, p.py) = (at.0, at.1, at.0, at.1);
-        (p.lives, p.max_lives, p.charges, p.face) = (9, 9, 12, (mid.1 - at.1).atan2(mid.0 - at.0));
+        (p.lives, p.max_lives, p.charges, p.face) = (9, 9, 12, (mid.1 - at.1).arctangent2(mid.0 - at.0));
         p.weapons = crate::data::Weapon::MADE.to_vec();
         w.sim.checkpoint.clear();
         w
@@ -97,7 +99,7 @@ impl World {
     pub fn lab_cave(f: Floor) -> World {
         let mut w = World::lab_on(f);
         let (f, (x, y)) = (&w.floor, w.floor.start);
-        let sum = |a: f32| (-4..=4).map(|k| { let a = a + k as f32 * 0.16; (1..80).take_while(|d| f.tile(x + a.cos() * *d as f32 * 0.25, y + a.sin() * *d as f32 * 0.25).open()).count() }).sum::<usize>();
+        let sum = |a: f32| (-4..=4).map(|k| { let a = a + k as f32 * 0.16; (1..80).take_while(|d| f.tile(x + a.cosine() * *d as f32 * 0.25, y + a.sine() * *d as f32 * 0.25).open()).count() }).sum::<usize>();
         let face = (0..32).map(|k| k as f32 * std::f32::consts::TAU / 32.).max_by_key(|a| sum(*a)).unwrap();
         (w.player.lives, w.player.max_lives, w.player.charges, w.player.face) = (9, 9, 12, face);
         w.player.weapons = crate::data::Weapon::MADE.to_vec();
@@ -117,10 +119,10 @@ impl World {
         m.stand(1., &mut pose, &mut spare);
         let on = gem_matter::plan(m.figure()).slots.iter().enumerate().filter(|(i, s)| s.worn && s.over == z && m.body.skin.get(*i).is_none_or(|k| k.held)).map(|(_, s)| pose[s.part as usize].put(s.at));
         let on: Vec<_> = on.collect();
-        let mid = on.iter().fold(gem_matter::V::default(), |a, v| a + *v) * (1. / f32::max(on.len() as f32, 1.));
+        let mid = on.iter().fold(gem_matter::V::default(), |a, v| a + *v) * (1. / Alike::larger(on.len() as f32, 1.));
         // There may be a hole there by now: what is left of it that is nearest.
         let far = |v: &gem_matter::V| (*v - mid).len();
-        on.iter().copied().min_by(|a, b| far(a).total_cmp(&far(b))).unwrap_or(mid)
+        on.iter().copied().min_by(|a, b| far(a).against(&far(b))).unwrap_or(mid)
     }
     /// Shoots at one of the Crown's plates until it comes off, by the same way as any ball. What that did to its health is made good.
     pub fn lab_unhang(&mut self, z: gem_matter::Zone) { self.lab_shoot_crown(z, 80); }
@@ -133,8 +135,8 @@ impl World {
             for _ in 0..balls {
                 if m.body.cover(z) <= 0. { break; }
                 let at = self.lab_plate(m, z);
-                let out = match z { gem_matter::Zone::Heart => m.face, gem_matter::Zone::Torso => m.face + std::f32::consts::PI, _ => (at.1 - m.y).atan2(at.0 - m.x) };
-                let eye = V(m.x + out.cos() * 4., m.y + out.sin() * 4., at.2);
+                let out = match z { gem_matter::Zone::Heart => m.face, gem_matter::Zone::Torso => m.face + std::f32::consts::PI, _ => (at.1 - m.y).arctangent2(at.0 - m.x) };
+                let eye = V(m.x + out.cosine() * 4., m.y + out.sine() * 4., at.2);
                 let d = at - eye;
                 self.wound(m, 3, out + std::f32::consts::PI, 0., crate::ether::Cut::Ball { eye, dir: d * (1. / d.len()) });
                 m.hp = hp;
@@ -213,7 +215,7 @@ impl World {
     pub fn smash_for_tools(&mut self, i: usize) { self.smash(i); }
     /// The floor falls away to a hollow two steps deep, `r` tiles from here to its rim.
     pub fn lab_hollow(&mut self, x: f32, y: f32, r: i32) {
-        for b in -r..=r { for a in -r..=r { let i = self.floor.idx(x + a as f32, y + b as f32); if self.floor.tiles[i] == Tile::Floor { self.floor.ground[i] = -0.25 * (r - a.abs().max(b.abs()) + 1).min(2) as f32; } } }
+        for b in -r..=r { for a in -r..=r { let i = self.floor.idx(x + a as f32, y + b as f32); if self.floor.tiles[i] == Tile::Floor { self.floor.ground[i] = -0.25 * (r - a.abs().larger(b.abs()) + 1).min(2) as f32; } } }
         self.floor.opened.push(self.floor.idx(x, y));
     }
     /// Any creature at all, for trying things on.
@@ -230,7 +232,7 @@ impl World {
     pub fn lab_pour(&mut self, stuff: gem_matter::Stuff, x: f32, y: f32) {
         if stuff.row().grows.is_some() { self.growth_sow(stuff, x, y, 14.); }
         else if crate::smoke::only_air(stuff) { self.gas_pour(stuff, x, y, 6., 0.9); }
-        else if stuff.row().flow.is_none() { for k in 0..12 { let a = k as f32 * 2.4; let to = (x + a.cos() * 0.15, y + a.sin() * 0.15); let (x, y) = if self.floor.tile(to.0, to.1).open() { to } else { (x, y) }; self.free(crate::ether::Grain::new(x, y, 0.1, (0., 0., 0.), [187, 166, 127], stuff, crate::ether::Mind::Fly).worthy(0.01)); } }
+        else if stuff.row().flow.is_none() { for k in 0..12 { let a = k as f32 * 2.4; let to = (x + a.cosine() * 0.15, y + a.sine() * 0.15); let (x, y) = if self.floor.tile(to.0, to.1).open() { to } else { (x, y) }; self.free(crate::ether::Grain::new(x, y, 0.1, (0., 0., 0.), [187, 166, 127], stuff, crate::ether::Mind::Fly).worthy(0.01)); } }
         else { self.pour(stuff, x, y, 6.); }
     }
     /// Lets so many tilefuls of what hangs in the air out there, `each` to a tile at most.
@@ -311,7 +313,7 @@ impl World {
         }).expect("some floor has one");
         w.mobs.clear();
         (w.player.x, w.player.y) = (x, y);
-        w.player.face = if d.across { 0f32.atan2(d.center().0 - x) } else { (d.center().1 - y).atan2(0.) };
+        w.player.face = if d.across { 0f32.arctangent2(d.center().0 - x) } else { (d.center().1 - y).arctangent2(0.) };
         (w.player.lives, w.player.max_lives, w.player.charges) = (9, 9, 12);
         w.sim.checkpoint.clear();
         w
@@ -324,7 +326,7 @@ impl World {
         let n = if open(&&s, 2) { 2. } else { 1. };
         w.mobs.clear();
         (w.player.x, w.player.y) = (k.x as f32 + 0.5 + s.0 as f32 * n, k.y as f32 + 0.5 + s.1 as f32 * n);
-        w.player.face = (-s.1 as f32).atan2(-s.0 as f32);
+        w.player.face = (-s.1 as f32).arctangent2(-s.0 as f32);
         (w.player.lives, w.player.max_lives, w.player.charges) = (9, 9, 12);
         w.sim.checkpoint.clear();
         w
@@ -341,11 +343,11 @@ impl World {
                 let (x, y, a) = ((i as i32 % f.w) as f32 + 0.5, (i as i32 / f.w) as f32 + 0.5, k as f32 * std::f32::consts::PI / 12.);
                 // Rock it goes through, seen from built floor: too near is as bad as too far.
                 let (mut d, mut seen, mut from) = (0f32, 0., 0.);
-                while d < 14. { let j = f.idx(x + a.cos() * d, y + a.sin() * d); if f.flags[j] & SOLID != 0 || f.door_at[j] >= 0 { break; } if rock(j) && f.room_at[j] == f.room_at[i] { seen += 1.; } else { from = d; } d += 0.25; }
+                while d < 14. { let j = f.idx(x + a.cosine() * d, y + a.sine() * d); if f.flags[j] & SOLID != 0 || f.door_at[j] >= 0 { break; } if rock(j) && f.room_at[j] == f.room_at[i] { seen += 1.; } else { from = d; } d += 0.25; }
                 (if way { seen } else if (3f32..7.).contains(&from) { seen } else { 0. }, (x, y, a))
             };
             let best = (0..f.tiles.len()).filter(|&i| free(i) && !cave(f.room_at[i]) && if way { rock(i) && f.room_at[i] < 0 } else { !rock(i) && f.room_at[i] >= 0 })
-                .flat_map(|i| (0..24).map(move |k| (i, k))).map(|(i, k)| look(i, k)).max_by(|a, b| a.0.total_cmp(&b.0));
+                .flat_map(|i| (0..24).map(move |k| (i, k))).map(|(i, k)| look(i, k)).max_by(|a, b| a.0.against(&b.0));
             let Some((seen, at)) = best else { continue };
             if seen < if way { 20. } else { 10. } { continue; }
             let mut w = World::new(s, crate::data::Delver::ALL[0]);
@@ -369,15 +371,15 @@ impl World {
             Some((w, r))
         }).expect("some floor has one");
         let f = &w.floor;
-        let far = |x: f32, y: f32, a: f32| { let mut d = 0.; while d < 40. && f.flags[f.idx(x + a.cos() * d, y + a.sin() * d)] & SOLID == 0 { d += 0.25; } d };
+        let far = |x: f32, y: f32, a: f32| { let mut d = 0.; while d < 40. && f.flags[f.idx(x + a.cosine() * d, y + a.sine() * d)] & SOLID == 0 { d += 0.25; } d };
         let best = f.doors.iter().filter(|d| d.room == r && d.kind != DoorKind::Crack).filter_map(|d| {
             let (x, y) = d.center();
-            let a = [0f32, 1., 2., 3.].into_iter().map(|k| k * std::f32::consts::FRAC_PI_2).find(|a| f.room_of(x + a.cos() * 1.2, y + a.sin() * 1.2) == r as i32)?;
-            let (x, y) = (x + a.cos() * 1.2, y + a.sin() * 1.2);
+            let a = [0f32, 1., 2., 3.].into_iter().map(|k| k * std::f32::consts::FRAC_PI_2).find(|a| f.room_of(x + a.cosine() * 1.2, y + a.sine() * 1.2) == r as i32)?;
+            let (x, y) = (x + a.cosine() * 1.2, y + a.sine() * 1.2);
             // Of the ways to look from here, the one that has most of the room about it.
-            let look = (-6..=6).map(|k| a + k as f32 * 0.12).max_by(|p, q| { let sum = |a: f32| (-3..=3).map(|k| far(x, y, a + k as f32 * 0.17)).sum::<f32>(); sum(*p).total_cmp(&sum(*q)) })?;
+            let look = (-6..=6).map(|k| a + k as f32 * 0.12).max_by(|p, q| { let sum = |a: f32| (-3..=3).map(|k| far(x, y, a + k as f32 * 0.17)).sum::<f32>(); sum(*p).against(&sum(*q)) })?;
             Some((far(x, y, look), x, y, look))
-        }).max_by(|a, b| a.0.total_cmp(&b.0)).expect("a way in");
+        }).max_by(|a, b| a.0.against(&b.0)).expect("a way in");
         w.mobs.clear();
         (w.player.x, w.player.y, w.player.face) = (best.1, best.2, best.3);
         (w.player.px, w.player.py) = (best.1, best.2);
@@ -405,7 +407,7 @@ impl World {
     /// The player's own blow or kick as it would land from there on whoever stands at `on`, while they go on looking on from where they are.
     pub fn lab_strikes(&mut self, from: (f32, f32), on: (f32, f32), pitch: f32, kick: bool) {
         let was = (self.player.x, self.player.y, self.player.face, self.sim.pitch);
-        (self.player.x, self.player.y, self.player.face, self.sim.pitch) = (from.0, from.1, (on.1 - from.1).atan2(on.0 - from.0), pitch);
+        (self.player.x, self.player.y, self.player.face, self.sim.pitch) = (from.0, from.1, (on.1 - from.1).arctangent2(on.0 - from.0), pitch);
         if kick { self.kicks(); } else { self.strike(); }
         (self.player.x, self.player.y, self.player.face, self.sim.pitch) = was;
     }
@@ -433,7 +435,7 @@ impl World {
             let (at, room) = match what {
                 "hollow" => { let h = w.secrets.hollows.first()?; (h.crack(), h.room) }
                 // A torch by a hollow, and something with a note in it.
-                "flame" => thing(f.things.iter().find(|t| t.kind == ThingKind::Torch && w.draught(t.x, t.y).0.hypot(w.draught(t.x, t.y).1) > 0.5)?.id),
+                "flame" => thing(f.things.iter().find(|t| t.kind == ThingKind::Torch && w.draught(t.x, t.y).0.hypotenuse(w.draught(t.x, t.y).1) > 0.5)?.id),
                 "Slip" => thing(w.secrets.stowed.iter().find(|s| matches!(s.what, crate::secrets::What::Slip(_)) && matches!(f.things[s.thing].kind, ThingKind::Crate | ThingKind::Barrel))?.thing),
                 "ice" => { let z = w.secrets.frozen.first()?; (z.at, z.room) }
                 "iron" | "crystal" | "gold" | "glim" => thing(w.secrets.seams.iter().find(|s| format!("{:?}", crate::secrets::Ore::of(&f.things[s.thing])).to_lowercase() == what)?.thing),
@@ -461,9 +463,9 @@ impl World {
         let f = &self.floor;
         let good = |x: f32, y: f32| { let i = f.idx(x, y); f.tiles[i] == Tile::Floor && f.flags[i] & SOLID == 0 && f.door_at[i] < 0 };
         let spot = (0..f.tiles.len()).map(|i| ((i as i32 % f.w) as f32 + 0.5, (i as i32 / f.w) as f32 + 0.5)).filter(|p| good(p.0, p.1) && f.room_of(p.0, p.1) == room as i32 && crate::nav::clear(f, p.0, p.1, at.0, at.1, true))
-            .min_by(|a, b| { let k = |p: &(f32, f32)| ((p.0 - at.0).hypot(p.1 - at.1) - off).abs(); k(a).total_cmp(&k(b)) }).unwrap_or(f.start);
+            .min_by(|a, b| { let k = |p: &(f32, f32)| ((p.0 - at.0).hypotenuse(p.1 - at.1) - off).abs(); k(a).against(&k(b)) }).unwrap_or(f.start);
         (self.player.x, self.player.y, self.player.px, self.player.py) = (spot.0, spot.1, spot.0, spot.1);
-        self.player.face = (at.1 - spot.1).atan2(at.0 - spot.0);
+        self.player.face = (at.1 - spot.1).arctangent2(at.0 - spot.0);
         (self.player.lives, self.player.max_lives, self.player.charges) = (9, 9, 12);
         self.sim.checkpoint.clear();
     }

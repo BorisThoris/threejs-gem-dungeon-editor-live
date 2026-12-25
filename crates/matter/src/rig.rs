@@ -1,6 +1,8 @@
 //! The two-legged rig everyone shares, and its moves. A pose says where hands, feet and head go; a body turns that into
 //! joints; whoever wears it hangs their clothes on the joints.
 
+use crate::same::Same;
+use crate::same::Alike;
 use crate::palette::*;
 use crate::sdf::*;
 use crate::{Act, Zone};
@@ -55,31 +57,31 @@ fn hands(l: V, r: V) -> [V; 2] { [l, r] }
 /// Lantern hand out front and low; the other loose at the side.
 const REST: [V; 2] = [v(0.26, -0.20, -0.10), v(0.05, 0.10, -0.36)];
 pub const FWD: V = v(1., 0., 0.);
-fn dir(turn: f32, rise: f32) -> V { v(turn.cos() * rise.cos(), turn.sin() * rise.cos(), rise.sin()) }
+fn dir(turn: f32, rise: f32) -> V { v(turn.cosine() * rise.cosine(), turn.sine() * rise.cosine(), rise.sine()) }
 
 /// One foot through a stride: planted and sliding back for half of it, then lifted through.
 pub fn stride(p: f32, s: f32, lift: f32) -> V {
     let p = p.rem_euclid(1.);
-    if p < 0.5 { v(s * (1. - 4. * p), 0., 0.) } else { let u = (p - 0.5) * 2.; v(s * (2. * smooth(0., 1., u) - 1.), 0., lift * (u * PI).sin()) }
+    if p < 0.5 { v(s * (1. - 4. * p), 0., 0.) } else { let u = (p - 0.5) * 2.; v(s * (2. * smooth(0., 1., u) - 1.), 0., lift * (u * PI).sine()) }
 }
 /// Through `n` key poses, the `i`th reached at t = i / n. The move into the one that `lands` comes late and fast.
 pub fn keys(t: f32, n: usize, lands: usize, key: impl Fn(usize) -> Pose) -> Pose {
     let x = (t * n as f32 + 1e-4).clamp(0., n as f32 - 1.);
     let (i, u) = (x as usize, x.fract());
     if i + 1 >= n { return key(n - 1); }
-    key(i).mix(&key(i + 1), if i + 1 == lands { u.powi(4) } else if i == lands { 1. - (1. - u) * (1. - u) } else { smooth(0., 1., u) })
+    key(i).mix(&key(i + 1), if i + 1 == lands { u.raised(4) } else if i == lands { 1. - (1. - u) * (1. - u) } else { smooth(0., 1., u) })
 }
 /// Walking and running differ only in how much of everything there is.
 pub fn gait(t: f32, s: f32, lift: f32, bob: f32, lean: f32) -> Pose {
-    let w = (t * TAU).cos();
+    let w = (t * TAU).cosine();
     Pose {
-        root: v(0., 0.015 * (t * TAU).sin(), bob * (0.4 - (2. * TAU * (t - 0.07)).cos())),
+        root: v(0., 0.015 * (t * TAU).sine(), bob * (0.4 - (2. * TAU * (t - 0.07)).cosine())),
         lean: (lean, 0.), twist: 0.22 * w,
-        head: (-lean * 0.6 + 0.05 * (2. * TAU * (t - 0.2)).cos(), -0.10 * w, 0.),
+        head: (-lean * 0.6 + 0.05 * (2. * TAU * (t - 0.2)).cosine(), -0.10 * w, 0.),
         foot: [stride(t, s, lift), stride(t + 0.5, s, lift)],
-        hand: hands(v(0.26 - 0.05 * w, -0.20, -0.10 + 0.02 * w), v(0.05 + s * 0.9 * w, 0.08, -0.33 + 0.08 * w.max(0.))),
+        hand: hands(v(0.26 - 0.05 * w, -0.20, -0.10 + 0.02 * w), v(0.05 + s * 0.9 * w, 0.08, -0.33 + 0.08 * w.larger(0.))),
         aim: dir(0., -0.5), edge: v(0., 0., -1.),
-        sway: (-lean * 0.7 - s * 0.35, 0.05 * (t * TAU + 0.8).sin()), t,
+        sway: (-lean * 0.7 - s * 0.35, 0.05 * (t * TAU + 0.8).sine()), t,
         ..Pose::default()
     }
 }
@@ -87,9 +89,9 @@ pub fn gait(t: f32, s: f32, lift: f32, bob: f32, lean: f32) -> Pose {
 /// What a delver can be seen doing, and the axe swing the Reaper borrows.
 pub fn delver(act: Act, t: f32) -> Pose {
     let idle = |t: f32| Pose {
-        root: v(0., 0., -0.02 - 0.018 * (t * TAU).cos()), lean: (0.05, 0.), head: (0.02 + 0.03 * (t * TAU - 0.8).cos(), 0., 0.),
-        foot: [v(0.05, -0.02, 0.), v(-0.03, 0.03, 0.)], hand: [REST[0] + v(0., 0., 0.015 * (t * TAU).sin()), REST[1] + v(0., 0., 0.015 * (t * TAU).sin())],
-        aim: dir(0.2, -0.6), edge: v(0., 0., -1.), sway: (0., 0.02 * (t * TAU).sin()), t, ..Pose::default()
+        root: v(0., 0., -0.02 - 0.018 * (t * TAU).cosine()), lean: (0.05, 0.), head: (0.02 + 0.03 * (t * TAU - 0.8).cosine(), 0., 0.),
+        foot: [v(0.05, -0.02, 0.), v(-0.03, 0.03, 0.)], hand: [REST[0] + v(0., 0., 0.015 * (t * TAU).sine()), REST[1] + v(0., 0., 0.015 * (t * TAU).sine())],
+        aim: dir(0.2, -0.6), edge: v(0., 0., -1.), sway: (0., 0.02 * (t * TAU).sine()), t, ..Pose::default()
     };
     let i = idle(0.);
     match act {
@@ -153,7 +155,7 @@ pub fn lantern(m: &mut Model, at: V, swing: (f32, f32)) {
     m.within(at, pitch(swing.0).then(roll(swing.1)), |m| {
         m.put(PLATE, Shape::Cone(0.11, 0.03, 0.045), v(0., 0., -0.12)).join(0., PLATE, Shape::Cyl(0.105, 0.025, 0.01), v(0., 0., -0.35));
         m.put(glass, Shape::Cyl(0.088, 0.085, 0.03), v(0., 0., -0.24));
-        for i in 0..4 { let a = i as f32 * 1.571 + 0.785; m.join_limb(0., PLATE.thin(), v(a.cos() * 0.09, a.sin() * 0.09, -0.34), v(a.cos() * 0.09, a.sin() * 0.09, -0.15), 0.014, 0.014); }
+        for i in 0..4 { let a = i as f32 * 1.571 + 0.785; m.join_limb(0., PLATE.thin(), v(a.cosine() * 0.09, a.sine() * 0.09, -0.34), v(a.cosine() * 0.09, a.sine() * 0.09, -0.15), 0.014, 0.014); }
     });
     m.zone = zone;
 }
@@ -200,7 +202,7 @@ pub const REST_POSE: Pose = Pose {
 pub fn overhead(t: f32, n: usize) -> Pose { keys(t, n, n - 3, |f| over(f, n)) }
 fn over(f: usize, n: usize) -> Pose {
     let i = REST_POSE;
-    let key = f + 5 - n.min(f + 5);
+    let key = f + 5 - n.smaller(f + 5);
     if f + 3 < n {
         // Up quickly, then hang there leaning further and further back.
         let u = f as f32 / (n - 4) as f32;

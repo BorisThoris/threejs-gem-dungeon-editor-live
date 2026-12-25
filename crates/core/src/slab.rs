@@ -2,6 +2,7 @@
 //! player looks; the others crumble. What can lie there is whatever the bank says could live in a body, and at least one of the
 //! three is something that what the player already carries would meet.
 
+use gem_matter::same::Same;
 use crate::limbs::{Limb, Place, tint};
 use crate::map::*;
 use crate::nav;
@@ -36,8 +37,8 @@ impl World {
     pub fn slab_lays(&mut self, x: f32, y: f32) {
         let room = self.floor.room_at[self.floor.idx(x, y)].max(0) as usize;
         // It stands with its back to a wall, if there is one to be had, and then looks where there is most room.
-        let stands = |a: f32| (!self.floor.tiles[self.floor.idx(x - a.cos(), y - a.sin())].open(), nav::ray(&self.floor, x, y, a, 3.));
-        let face = [0f32, 0.25, 0.5, 0.75].into_iter().map(|k| k * std::f32::consts::TAU).max_by(|a, b| { let (a, b) = (stands(*a), stands(*b)); a.0.cmp(&b.0).then(a.1.total_cmp(&b.1)) }).unwrap_or(0.);
+        let stands = |a: f32| (!self.floor.tiles[self.floor.idx(x - a.cosine(), y - a.sine())].open(), nav::ray(&self.floor, x, y, a, 3.));
+        let face = [0f32, 0.25, 0.5, 0.75].into_iter().map(|k| k * std::f32::consts::TAU).max_by(|a, b| { let (a, b) = (stands(*a), stands(*b)); a.0.cmp(&b.0).then(a.1.against(&b.1)) }).unwrap_or(0.);
         let t = self.floor.add_thing(ThingKind::Bench, x, y, room);
         t.face = face;
         let id = t.id;
@@ -76,13 +77,13 @@ impl World {
     pub fn slab_spot(&self, k: usize) -> Option<(f32, f32)> {
         let t = self.floor.things.get(self.slab.thing?)?;
         let d = (k as f32 - 1.) * HEAPS_APART;
-        Some((t.x - t.face.sin() * d, t.y + t.face.cos() * d))
+        Some((t.x - t.face.sine() * d, t.y + t.face.cosine() * d))
     }
     /// Which one is looked at, of those that are left.
     pub fn slab_looked(&self) -> Option<usize> {
         let p = &self.player;
-        let off = |k: usize| self.slab_spot(k).map_or(9., |s| { let a = (s.1 - p.y).atan2(s.0 - p.x) - p.face; a.sin().atan2(a.cos()).abs() });
-        (0..3).filter(|k| self.slab.heaps[*k].is_some()).min_by(|a, b| off(*a).total_cmp(&off(*b)))
+        let off = |k: usize| self.slab_spot(k).map_or(9., |s| { let a = (s.1 - p.y).arctangent2(s.0 - p.x) - p.face; a.sine().arctangent2(a.cosine()).abs() });
+        (0..3).filter(|k| self.slab.heaps[*k].is_some()).min_by(|a, b| off(*a).against(&off(*b)))
     }
     /// The place it would go to: down for the legs, ahead for the arm, up for the skin, if the stuff leaves a choice.
     fn slab_place(&self, s: Stuff) -> Option<Place> {
@@ -121,8 +122,8 @@ impl World {
     pub(crate) fn slab_thrown(&mut self) -> bool {
         let Some(t) = self.slab.thing.and_then(|i| self.floor.things.get(i)) else { return false };
         let p = &self.player;
-        let a = (t.y - p.y).atan2(t.x - p.x) - p.face;
-        if (t.x - p.x).hypot(t.y - p.y) > crate::tuning::kick::REACH + 0.4 || a.cos() < 0.8 { return false; }
+        let a = (t.y - p.y).arctangent2(t.x - p.x) - p.face;
+        if (t.x - p.x).hypotenuse(t.y - p.y) > crate::tuning::kick::REACH + 0.4 || a.cosine() < 0.8 { return false; }
         let Some(k) = self.slab_looked() else { return false };
         let Some((lies, n)) = self.slab.heaps[k] else { return false };
         // What there is most of.
@@ -171,7 +172,7 @@ impl World {
     pub(crate) fn slab_step(&mut self) {
         if self.slab.said || !self.slab_open() { return; }
         let Some(t) = self.slab.thing.and_then(|i| self.floor.things.get(i)) else { return };
-        if (t.x - self.player.x).hypot(t.y - self.player.y) > 2. { return; }
+        if (t.x - self.player.x).hypotenuse(t.y - self.player.y) > 2. { return; }
         self.slab.said = true;
         self.say("Three stuffs lie open on the stone, and one is for whoever comes. It goes where you look: down for the legs, ahead for the arm, up for the skin. Somebody has thrown a handful of dust across it.");
     }

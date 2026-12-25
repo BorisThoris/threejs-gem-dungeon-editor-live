@@ -5,6 +5,7 @@
 //!
 //! Like secrets, coffers are set down on the finished floor by dice of their own, and nothing the way down asks for is in one.
 
+use gem_matter::same::Same;
 use crate::data::{Family, Item, Relic};
 use crate::ether::Grain;
 use crate::map::*;
@@ -133,14 +134,14 @@ impl World {
         let f = &self.floor;
         let mut all = vec![];
         for (x, y) in self.bare_floor(room) {
-            if self.mobs.iter().any(|m| (m.x - x).hypot(m.y - y) < 1.3) || self.secrets.hollows.iter().any(|h| (h.crack().0 - x).hypot(h.crack().1 - y) < 1.6) || (f.start.0 - x).hypot(f.start.1 - y) < 3. || self.pools.at(x, y).is_some() { continue; }
+            if self.mobs.iter().any(|m| (m.x - x).hypotenuse(m.y - y) < 1.3) || self.secrets.hollows.iter().any(|h| (h.crack().0 - x).hypotenuse(h.crack().1 - y) < 1.6) || (f.start.0 - x).hypotenuse(f.start.1 - y) < 3. || self.pools.at(x, y).is_some() { continue; }
             for s in crate::building::SIDES {
                 let (dx, dy) = (s.0 as f32, s.1 as f32);
                 let wall = |k: f32| { let i = f.idx(x - dx + dy * k, y - dy + dx * k); f.tiles[i] == Tile::Wall && f.door_at[i] < 0 };
                 if !(-1..=1).all(|k| wall(k as f32)) || self.building.weak_at((x - dx) as i32, (y - dy) as i32).is_some() { continue; }
                 // Two steps clear in front, and one to each side of the first.
                 let clear = |a: f32, b: f32| { let i = f.idx(a, b); f.tiles[i] == Tile::Floor && f.flags[i] & SOLID == 0 && f.room_at[i] == room as i16 && !f.things.iter().any(|t| !t.gone && in_floor(t.kind) && f.idx(t.x, t.y) == i) };
-                if (1..=2).all(|k| clear(x + dx * k as f32, y + dy * k as f32)) && clear(x + dx + dy, y + dy + dx) && clear(x + dx - dy, y + dy - dx) { all.push((x, y, dy.atan2(dx))); }
+                if (1..=2).all(|k| clear(x + dx * k as f32, y + dy * k as f32)) && clear(x + dx + dy, y + dy + dx) && clear(x + dx - dy, y + dy - dx) { all.push((x, y, dy.arctangent2(dx))); }
             }
         }
         rng.shuffle(&mut all);
@@ -272,7 +273,7 @@ impl World {
         let (mut glass, mut burnt) = (false, false);
         for (n, what) in c.holds.into_iter().enumerate() {
             let a = n as f32 * 2.4 + i as f32;
-            let (px, py) = (x + a.cos() * 0.22, y + a.sin() * 0.22);
+            let (px, py) = (x + a.cosine() * 0.22, y + a.sine() * 0.22);
             match (kind(what), what) {
                 (Kind::Glass, _) => { glass = true; self.events.push(Event { kind: Ev::IceBreaks, x: px, y: py, h: 0.2, n: 8., ..Default::default() }); }
                 (Kind::Paper, _) if fire => burnt = true,
@@ -307,14 +308,14 @@ impl World {
         let bites = |s: Stuff| !sears(s) && meet(s, Stuff::Iron) == Some((Meet::Eat, true));
         let slots = &plan(f).slots;
         if self.pools.cells.is_empty() || !slots.iter().any(|s| s.stuff == Stuff::Iron) { return; }
-        let at = crate::building::SIDES.into_iter().chain([(0, 0)]).map(|s| (x.floor() as i32 + s.0, y.floor() as i32 + s.1)).max_by(|a, b| self.pools.on(a.0, a.1, bites).total_cmp(&self.pools.on(b.0, b.1, bites)));
+        let at = crate::building::SIDES.into_iter().chain([(0, 0)]).map(|s| (x.floor() as i32 + s.0, y.floor() as i32 + s.1)).max_by(|a, b| self.pools.on(a.0, a.1, bites).against(&self.pools.on(b.0, b.1, bites)));
         let Some((tx, ty)) = at.filter(|a| self.pools.on(a.0, a.1, bites) >= EATS_AT) else { return };
         let by = self.pools.cells.iter().find(|c| bites(c.stuff)).map(|c| c.stuff);
         self.pools.drain(tx, ty, EATS_USES, bites);
         let mut p = self.unprop(i);
         let mut low: Vec<usize> = (0..slots.len()).filter(|j| p.body.skin[*j].held && p.body.skin[*j].stuff == Stuff::Iron).collect();
         let rank = |j: usize| slots[j].at.2 + if slots[j].zone == Zone::Held { 0. } else { 9. };
-        low.sort_by(|a, b| rank(*a).total_cmp(&rank(*b)).then(a.cmp(b)));
+        low.sort_by(|a, b| rank(*a).against(&rank(*b)).then(a.cmp(b)));
         for j in low.into_iter().take(EATS) { p.body.drop(&slots[j], j); }
         self.props.push(p);
         if let Some(s) = by { self.came(s, Stuff::Iron, x, y); }

@@ -2,6 +2,8 @@
 //! something in them exist. What a stuff does on the floor, and what comes of two meeting, is written in the bank
 //! (`gem_matter::bank`); this only brings them together.
 
+use gem_matter::same::Same;
+use gem_matter::same::Alike;
 use crate::ether::{Grain, Mind};
 use crate::map::*;
 use crate::state::*;
@@ -71,7 +73,7 @@ impl Pools {
     pub(crate) fn lay(&mut self, at: u32, stuff: Stuff, deep: f32, warm: f32) {
         let Some(f) = stuff.row().flow else { return };
         let was = self.place(at).map(|i| (self.cells[i].stuff, self.cells[i].deep));
-        let most = if rests(stuff).is_some() { whole(deep.min(TALL)) } else { deep.min(f.stands) };
+        let most = if rests(stuff).is_some() { whole(deep.smaller(TALL)) } else { deep.smaller(f.stands) };
         if deep > 0. && self.put(at, stuff, most) && let Some(i) = self.place(at) {
             self.cells[i].warm = warm;
             self.run.came(stuff, most);
@@ -82,8 +84,8 @@ impl Pools {
     pub(crate) fn lay_under(&mut self, at: u32, stuff: Stuff, deep: f32) {
         let Some(f) = stuff.row().flow else { return };
         let Some(c) = self.place(at).map(|i| &mut self.cells[i]).filter(|c| c.under.is_none() && c.stuff != stuff && deep > 0.) else { return };
-        c.under = Some((stuff, deep.min(f.stands)));
-        self.run.came(stuff, deep.min(f.stands));
+        c.under = Some((stuff, deep.smaller(f.stands)));
+        self.run.came(stuff, deep.smaller(f.stands));
     }
     /// What is on top there is gone, and what it lay on is there instead.
     pub(crate) fn take(&mut self, i: usize) -> Cell {
@@ -154,7 +156,7 @@ impl Pools {
         let mut left = n;
         for at in self.tile(tx, ty) {
             let Some((s, deep, below)) = self.place(at).and_then(|i| which(&self.cells[i])) else { continue };
-            self.run.went(s, deep.min(left), Why::Used);
+            self.run.went(s, deep.smaller(left), Why::Used);
             if deep > left { self.draw(at, below, left); return n; }
             self.draw(at, below, deep);
             left -= deep;
@@ -207,7 +209,7 @@ impl World {
     /// Something hot and something wet were in one place. What is left is a few hard crumbs, and steam.
     pub(crate) fn set_hard(&mut self, at: u32, into: Stuff) {
         let (x, y) = self.pools.spot(at);
-        for k in 0..3 { let a = whim(at + k) * std::f32::consts::TAU; self.free(Grain::dust(x, y, 0.05, (a.cos() * 0.6, a.sin() * 0.6, 1.4), into, [64, 58, 60])); }
+        for k in 0..3 { let a = whim(at + k) * std::f32::consts::TAU; self.free(Grain::dust(x, y, 0.05, (a.cosine() * 0.6, a.sine() * 0.6, 1.4), into, [64, 58, 60])); }
         self.steam(x, y);
     }
     /// Hisses, but not for every cell of a pool.
@@ -227,8 +229,8 @@ impl World {
             let Some(flow) = c.stuff.row().flow else { self.bakes(i, secs); continue };
             if !self.floor.made.is_empty() || !self.secrets.scenes.is_empty() { let (x, y) = self.pools.spot(c.at); if self.kept(x, y) { continue; } }
             // What lies on something else dries as what is left of it: a film on water lasts.
-            let deep = if c.under.is_none() { c.deep - secs * flow.stands / flow.lasts } else { let d = c.deep * (1. - (secs / flow.lasts).min(1.)); if d < 0.005 { 0. } else { d } };
-            self.pools.run.went(c.stuff, c.deep - deep.max(0.), Why::Dried);
+            let deep = if c.under.is_none() { c.deep - secs * flow.stands / flow.lasts } else { let d = c.deep * (1. - (secs / flow.lasts).smaller(1.)); if d < 0.005 { 0. } else { d } };
+            self.pools.run.went(c.stuff, c.deep - deep.larger(0.), Why::Dried);
             if deep <= 0. { self.pools.take(i); continue; }
             self.pools.cells[i].deep = deep;
             // Ice over water may be gone after this, and another cell in its place.
@@ -265,17 +267,17 @@ impl World {
         let air = self.sky_air(x, y);
         if w.melts.is_none() && c.warm >= AIR - 0.5 && air >= AIR - 0.5 { return; }
         let to = if w.melts.is_some() { self.about(x, y) } else { air };
-        self.turns(i, to, (w.takes * secs).min(1.));
+        self.turns(i, to, (w.takes * secs).smaller(1.));
         // By a fire, and not only because the air is warmer than ice.
         if to > air + 1. && !self.pools.at(x, y).is_some_and(|p| p.0 == c.stuff) { self.came(c.stuff, Stuff::Ember, x, y); }
     }
     /// What a cell of the floor has from the fires beside it and from what glows against it, in degrees.
     fn fired(&self, at: u32) -> f32 {
         let (x, y) = self.pools.spot(at);
-        let off = |t: i32, p: f32| (t as f32 - p).max(p - t as f32 - 1.).max(0.);
-        let fires = self.fires.iter().filter(|f| f.heat > 0.35).map(|f| degrees(ALIGHT) - off(f.x, x).hypot(off(f.y, y)) * FIRE_FADES);
+        let off = |t: i32, p: f32| (t as f32 - p).larger(p - t as f32 - 1.).larger(0.);
+        let fires = self.fires.iter().filter(|f| f.heat > 0.35).map(|f| degrees(ALIGHT) - off(f.x, x).hypotenuse(off(f.y, y)) * FIRE_FADES);
         let glows = (0..4).filter_map(|d| self.pools.place(self.pools.beside(at, d)?)).map(|i| self.pools.cells[i].stuff).filter(|s| sears(*s)).map(|s| s.row().warmth.comes);
-        fires.chain(glows).fold(self.sky_air(x, y), f32::max)
+        fires.chain(glows).fold(self.sky_air(x, y), Alike::larger)
     }
     /// What bakes grows hot beside a fire, as slowly as its row says, and in the end it is that instead. While water is in it, it
     /// grows no hotter than water does, and there it bursts.
@@ -301,13 +303,13 @@ impl World {
     fn bursts(&mut self, at: u32) {
         let (x, y) = self.pools.spot(at);
         let Some(c) = self.pools.place(at).map(|i| self.pools.cells[i]) else { return };
-        let n = ((c.deep / DROP) as u32).min(BURSTS);
+        let n = ((c.deep / DROP) as u32).smaller(BURSTS);
         if let Some(i) = self.pools.place(at) { self.pools.cells[i].warm = AIR; }
         let rgb = c.stuff.rgb().unwrap_or([200; 3]);
         self.pools.lift(at, n as f32 * DROP);
         for k in 0..n {
             let (a, v) = (whim(at + k) * std::f32::consts::TAU, whim(at ^ (k + 1) << 8));
-            self.free(Grain::dust(x, y, c.deep * crate::tuning::heaps::HIGH + 0.05, (a.cos() * (0.5 + v), a.sin() * (0.5 + v), 1.4 + 1.4 * v), c.stuff, rgb));
+            self.free(Grain::dust(x, y, c.deep * crate::tuning::heaps::HIGH + 0.05, (a.cosine() * (0.5 + v), a.sine() * (0.5 + v), 1.4 + 1.4 * v), c.stuff, rgb));
         }
         let went = self.pools.drain(x as i32, y as i32, BURST_STEAMS, gem_matter::damp::wets);
         self.gas_steam(x, y, went);
@@ -357,13 +359,13 @@ impl World {
         let stands = |x: f32, y: f32| lit.contains(&self.pools.cell(x, y));
         let hit: Vec<u32> = self.mobs.iter().filter(|m| m.h < 0.4 && !m.gone && m.fightable() && stands(m.x, m.y)).map(|m| m.id).collect();
         // What nobody aimed gives no warning, and leaves the player out.
-        let jumps = || { let (r, k) = (crate::tuning::limbs::JUMPS, CELLS as f32); let n = (r * k) as i32; (-n..=n).any(|b| (-n..=n).any(|a| { let (a, b) = (a as f32 / k, b as f32 / k); a.hypot(b) <= r && stands(self.player.x + a, self.player.y + b) })) };
+        let jumps = || { let (r, k) = (crate::tuning::limbs::JUMPS, CELLS as f32); let n = (r * k) as i32; (-n..=n).any(|b| (-n..=n).any(|a| { let (a, b) = (a as f32 / k, b as f32 / k); a.hypotenuse(b) <= r && stands(self.player.x + a, self.player.y + b) })) };
         let me = !self.sim.wild && (stands(self.player.x, self.player.y) || self.draws_charge() && jumps());
         let mut mobs = std::mem::take(&mut self.mobs);
         for m in mobs.iter_mut().filter(|m| hit.contains(&m.id)) {
             if self.prism_feeds(m, 0.) { continue; }
             let iron = m.armour() > 0.2 || m.kind == MobKind::Warden || m.wired() || !m.disarmed() && m.hand_leads();
-            self.wound(m, if iron { ARC_IRON } else { ARC_HURTS }, (m.y - ay).atan2(m.x - ax), 0.1, crate::ether::Cut::None);
+            self.wound(m, if iron { ARC_IRON } else { ARC_HURTS }, (m.y - ay).arctangent2(m.x - ax), 0.1, crate::ether::Cut::None);
             self.being_shorts(m);
         }
         mobs.append(&mut self.mobs);
@@ -374,7 +376,7 @@ impl World {
     /// How long what lies on a tile would burn, in seconds.
     pub(crate) fn fuel_on(&self, tx: i32, ty: i32) -> f32 {
         if self.pools.cells.is_empty() { return 0.; }
-        Stuff::ALL.into_iter().filter_map(|s| Some((s, s.row().flow.filter(|f| f.fuel > 0.)?))).map(|(s, f)| { f.fuel * (self.pools.on(tx, ty, |o| o == s) / (f.stands * (CELLS * CELLS) as f32 * 0.5)).min(1.) }).fold(0., f32::max)
+        Stuff::ALL.into_iter().filter_map(|s| Some((s, s.row().flow.filter(|f| f.fuel > 0.)?))).map(|(s, f)| { f.fuel * (self.pools.on(tx, ty, |o| o == s) / (f.stands * (CELLS * CELLS) as f32 * 0.5)).smaller(1.) }).fold(0., Alike::larger)
     }
     /// Ankle deep in something that puts fires out.
     pub(crate) fn doused_at(&self, x: f32, y: f32) -> bool { self.wades(x, y) || self.pools.place(self.pools.cell(x, y)).and_then(|i| self.pools.cells[i].bare(&douses)).is_some_and(|b| b.1 > 0.15) }

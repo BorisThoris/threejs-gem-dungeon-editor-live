@@ -1,6 +1,8 @@
 //! What has been struck out of a creature's hand. It stays the thing it was, whole, on the floor: its owner may come back
 //! for it. Nobody does for long, and then it falls to grains like anything else.
 
+use gem_matter::same::Same;
+use gem_matter::same::Alike;
 use crate::ether::Body;
 use crate::map::*;
 use crate::state::*;
@@ -28,19 +30,19 @@ pub struct Lost {
 }
 crate::pack::pack!(Lost { id, figure, parts, at, v, spin, rests, t, owner, suit, shard, wear, limp } body { body: Some(*figure) });
 /// How far its lowest grain is above the floor.
-fn lowest(l: &Lost) -> f32 { let p = plan(l.figure); l.body.skin.iter().zip(&p.slots).filter(|(s, _)| s.held).map(|(_, s)| l.parts[s.part as usize].put(s.at).2).fold(f32::MAX, f32::min) }
+fn lowest(l: &Lost) -> f32 { let p = plan(l.figure); l.body.skin.iter().zip(&p.slots).filter(|(s, _)| s.held).map(|(_, s)| l.parts[s.part as usize].put(s.at).2).fold(f32::MAX, Alike::smaller) }
 /// Whether it is mostly what somebody had in hand, and not somebody.
 fn arms(l: &Lost) -> bool { if crate::takes::only_arms(l.figure) { return true; } let held = l.body.skin.iter().zip(&plan(l.figure).slots).filter(|(s, at)| s.held && at.zone == gem_matter::Zone::Held).count(); held * 2 > l.body.left as usize }
 /// Which way something heavy goes over, if what it stands on is not under its middle.
 fn topples(l: &Lost) -> Option<V> {
     let p = plan(l.figure);
     let mut on = [f32::MAX, f32::MIN, f32::MAX, f32::MIN];
-    for (_, s) in l.body.skin.iter().zip(&p.slots).filter(|(s, _)| s.held) { let at = l.parts[s.part as usize].put(s.at); if at.2 < GRAIN * 3. { on = [on[0].min(at.0), on[1].max(at.0), on[2].min(at.1), on[3].max(at.1)]; } }
+    for (_, s) in l.body.skin.iter().zip(&p.slots).filter(|(s, _)| s.held) { let at = l.parts[s.part as usize].put(s.at); if at.2 < GRAIN * 3. { on = [on[0].smaller(at.0), on[1].larger(at.0), on[2].smaller(at.1), on[3].larger(at.1)]; } }
     // Higher than any of them lies, its middle has to be well in from the edge of that: on a hand it does not stand.
-    let edge = GRAIN + (l.at.2 - LIES).max(0.) * 2.;
+    let edge = GRAIN + (l.at.2 - LIES).larger(0.) * 2.;
     let off = |at: f32, lo: f32, hi: f32| if hi - lo > edge * 2. { at - at.clamp(lo + edge, hi - edge) } else { at - (lo + hi) / 2. + GRAIN };
     let (x, y) = (off(l.at.0, on[0], on[1]), off(l.at.1, on[2], on[3]));
-    let d = x.hypot(y);
+    let d = x.hypotenuse(y);
     (d > 1e-3).then(|| V(-y / d, x / d, 0.) * 2.6)
 }
 
@@ -110,7 +112,7 @@ impl World {
     }
     /// One that puts itself together out of what lies about has got to a suit, and the player has not got a hand on it.
     fn husk_wants(&self, l: &Lost) -> bool {
-        !self.gathers(l.at.0, l.at.1) && self.mobs.iter().any(|m| m.kind == MobKind::Husk && m.armour() < 1. && !m.gone && !matches!(m.mode, Mode::Dead | Mode::Rise) && (m.x - l.at.0).hypot(m.y - l.at.1) < CREEP_SEES)
+        !self.gathers(l.at.0, l.at.1) && self.mobs.iter().any(|m| m.kind == MobKind::Husk && m.armour() < 1. && !m.gone && !matches!(m.mode, Mode::Dead | Mode::Rise) && (m.x - l.at.0).hypotenuse(m.y - l.at.1) < CREEP_SEES)
     }
     /// What was in the plates is grains again, or all of it if there are not plates enough. True if they still lie there.
     pub(crate) fn sheds_body(&mut self, l: &mut Lost) -> bool {
@@ -130,13 +132,13 @@ impl World {
             let s = crate::ether::Skin { rgb: l.body.seen(slot, i), ..*s };
             let at = l.parts[slot.part as usize].put(slot.at);
             let (x, y) = self.home(at.0, at.1, at.2, to);
-            self.free(s.loose(x, y, at.2.max(GRAIN * 0.5), (0., 0., 0.), l.figure == Figure::Warden));
+            self.free(s.loose(x, y, at.2.larger(GRAIN * 0.5), (0., 0., 0.), l.figure == Figure::Warden));
         }
     }
     /// The nearest weapon it could walk to and pick up: its own, or one whose owner is dead. A stump is not one.
     pub(crate) fn mislaid(&self, m: &Mob) -> Option<(usize, f32)> {
         let all = plan(m.figure()).slots.iter().filter(|s| s.zone == gem_matter::Zone::Held).count() as f32;
-        self.lost.iter().enumerate().filter(|(_, l)| l.rests && l.suit.is_none() && l.shard.is_none() && l.limp.is_none() && arms(l) && l.body.left as f32 > all * crate::tuning::minds::STUMP && (l.owner == m.id || !self.lives(l.owner))).map(|(i, l)| (i, (l.at.0 - m.x).hypot(l.at.1 - m.y))).filter(|(_, d)| *d < FETCHES).min_by(|a, b| a.1.total_cmp(&b.1))
+        self.lost.iter().enumerate().filter(|(_, l)| l.rests && l.suit.is_none() && l.shard.is_none() && l.limp.is_none() && arms(l) && l.body.left as f32 > all * crate::tuning::minds::STUMP && (l.owner == m.id || !self.lives(l.owner))).map(|(i, l)| (i, (l.at.0 - m.x).hypotenuse(l.at.1 - m.y))).filter(|(_, d)| *d < FETCHES).min_by(|a, b| a.1.against(&b.1))
     }
     /// It takes back what it lost, grain for grain. What has grown again meanwhile it has no room for, and that falls.
     pub(crate) fn rearm(&mut self, m: &mut Mob, i: usize) {

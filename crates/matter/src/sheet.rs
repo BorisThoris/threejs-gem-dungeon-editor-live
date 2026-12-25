@@ -4,6 +4,8 @@
 //! never as a number of a grain, so a figure can be drawn anew under it. The rules' own numbers (`RULES`) are kept here as
 //! they are written; `gem_core::kept` reads them. Rust only knows the name: see `kept!`.
 
+use crate::same::Same;
+use crate::same::Alike;
 use crate::grain::{self, Blueprint};
 use crate::anatomy::{Anatomy, Organ};
 use crate::{Can, Figure, Part, Slot, Stuff, V, Zone, anatomy, palette, pitch, pose, roll, yaw};
@@ -189,7 +191,7 @@ impl Sheet {
         let mut plan = crate::Plan { slots: b.slots, parts: base.plan.parts, size: base.plan.size, grain: base.plan.grain, flame: None, near, thin, of: vec![], sections: vec![] };
         let fire = |s: &&Slot| s.stuff == Stuff::Ember && s.glow > 200;
         plan.flame = plan.slots.iter().filter(fire).map(|s| s.part).max_by_key(|p| (plan.slots.iter().filter(fire).filter(|s| s.part == *p).count(), std::cmp::Reverse(*p))).map(|p| { let of: Vec<V> = plan.slots.iter().filter(fire).filter(|s| s.part == p).map(|s| s.at).collect(); (p, of.iter().fold(V::default(), |a, s| a + *s) * (self.size / of.len() as f32)) });
-        let wide = if plan.slots.len() == base.plan.slots.len() { (base.plan.size.0 / 2., base.plan.size.1) } else { b.spots.iter().fold((0f32, 0f32), |a, p| (a.0.max(p.1.abs()), a.1.max(p.2))) };
+        let wide = if plan.slots.len() == base.plan.slots.len() { (base.plan.size.0 / 2., base.plan.size.1) } else { b.spots.iter().fold((0f32, 0f32), |a, p| (a.0.larger(p.1.abs()), a.1.larger(p.2))) };
         plan.size = (wide.0 * 2. * self.size, wide.1 * self.size);
         for s in &mut plan.slots { s.at = s.at * self.size; }
         Ok(Blueprint { plan, rest: base.rest.clone() })
@@ -254,7 +256,7 @@ impl Clay {
                 let from = crate::made(what);
                 let mut theirs = vec![];
                 grain::at_rest(from, what, &mut theirs);
-                let (near, far) = self.spots.iter().enumerate().filter(|(i, _)| !self.slots[*i].worn).map(|(i, p)| (i, (*p - at).len())).min_by(|a, b| a.1.total_cmp(&b.1)).ok_or("there is nobody to bear it")?;
+                let (near, far) = self.spots.iter().enumerate().filter(|(i, _)| !self.slots[*i].worn).map(|(i, p)| (i, (*p - at).len())).min_by(|a, b| a.1.against(&b.1)).ok_or("there is nobody to bear it")?;
                 if far > APART { return Err(format!("nothing of it is near enough to hold that: the nearest is {far:.2} off")); }
                 let (part, to) = (self.slots[near].part, turn * (std::f32::consts::PI / 180.));
                 let (p, r) = (parts[part as usize], yaw(to.0).then(pitch(to.1)).then(roll(to.2)));
@@ -295,18 +297,18 @@ fn one_piece(spots: &[V], near: &[[u16; 6]]) -> Result<(), String> {
     seen[0] = true;
     while let Some(i) = todo.pop() { for &j in near[i].iter().filter(|j| **j != crate::NONE) { let j = j as usize; if !seen[j] && (spots[i] - spots[j]).len() < APART { seen[j] = true; n += 1; todo.push(j); } } }
     let lost = spots.len() - n;
-    if lost > 0 { let i = seen.iter().position(|s| !s).unwrap_or(0); let p = spots[i]; return Err(format!("it is in more than one piece: {} grains near {:.2},{:.2},{:.2} hold on to nothing", lost.min(n), p.0, p.1, p.2)); }
+    if lost > 0 { let i = seen.iter().position(|s| !s).unwrap_or(0); let p = spots[i]; return Err(format!("it is in more than one piece: {} grains near {:.2},{:.2},{:.2} hold on to nothing", lost.smaller(n), p.0, p.1, p.2)); }
     Ok(())
 }
 /// What a grain looks like once it is of this: a colour of that stuff, as light or as dark as it was.
 pub fn coloured(s: Stuff, was: [u8; 3], i: usize) -> [u8; 3] {
     let light = was.iter().map(|c| *c as f32).sum::<f32>() / 3.;
     let row = s.written();
-    if let Some(rgb) = row.flow.map(|f| f.rgb).or(row.grows.map(|g| g.rgb)) { let k = (0.55 + light / 160. + (i % 5) as f32 * 0.03).min(1.5); return rgb.map(|c| (c as f32 * k).min(255.) as u8); }
+    if let Some(rgb) = row.flow.map(|f| f.rgb).or(row.grows.map(|g| g.rgb)) { let k = (0.55 + light / 160. + (i % 5) as f32 * 0.03).smaller(1.5); return rgb.map(|c| (c as f32 * k).smaller(255.) as u8); }
     const RAMPS: [palette::Ramp; 10] = [palette::BONE, palette::IRON, palette::SKIN, palette::LINEN, palette::WOOD, palette::STONE, palette::GOLD, palette::GEM, palette::FIRE, palette::ETHER];
     let ramp = RAMPS.into_iter().find(|r| palette::stuff_of(r) == Some(s)).unwrap_or(palette::BLACK);
-    let k = ((light / 215.).powf(0.8) * ramp.len() as f32 + (i * 7 % 3) as f32 * 0.2) as usize;
-    let c = ramp[k.min(ramp.len() - 1)];
+    let k = ((light / 215.).power_of(0.8) * ramp.len() as f32 + (i * 7 % 3) as f32 * 0.2) as usize;
+    let c = ramp[k.smaller(ramp.len() - 1)];
     [(c >> 16) as u8, (c >> 8) as u8, c as u8]
 }
 
@@ -334,7 +336,7 @@ mod tests {
             let _ = plan(like(*f));
             let mut work = crate::slow::Slow::new(grain::blueprint(*f));
             let (mut n, mut most) = (1, 0f32);
-            let b = loop { let from = std::time::Instant::now(); let b = work.step(); most = most.max(from.elapsed().as_secs_f32() * 1000.); if let Some(b) = b { break b; } n += 1; };
+            let b = loop { let from = std::time::Instant::now(); let b = work.step(); most = most.larger(from.elapsed().as_secs_f32() * 1000.); if let Some(b) = b { break b; } n += 1; };
             println!("{f:?}: {n} breaths, the longest {most:.2} ms");
             // One before every line that changes it.
             assert!(n > of(*f).unwrap().strokes.len(), "{f:?} in {n}");
@@ -379,7 +381,7 @@ mod tests {
     }
     #[test]
     fn what_it_bears_goes_where_the_part_goes() {
-        let hand = made("").spots().iter().zip(&made("").blueprint().plan.slots).filter(|(_, s)| s.zone == Zone::ArmR).map(|(p, _)| *p).min_by(|a, b| a.2.total_cmp(&b.2)).unwrap();
+        let hand = made("").spots().iter().zip(&made("").blueprint().plan.slots).filter(|(_, s)| s.zone == Zone::ArmR).map(|(p, _)| *p).min_by(|a, b| a.2.against(&b.2)).unwrap();
         let s = made(&format!("cut on Held\nbear WAxe as Held at {:.2},{:.2},{:.2} turn 0,90,0\n", hand.0, hand.1, hand.2));
         let p = &s.blueprint().plan;
         let axe: Vec<&Slot> = p.slots.iter().filter(|s| s.zone == Zone::Held).collect();
