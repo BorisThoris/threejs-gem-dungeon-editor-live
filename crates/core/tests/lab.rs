@@ -110,8 +110,10 @@ fn a_support_rubbed_out_lets_go_of_what_hung_on_it() {
     w.lab_put(Put::Thing(ThingKind::Pillar, 0), false, &aim(&w, 9.5, 6.5, 0.)).unwrap();
     for h in [0.4, 0.8, 1.2, 1.6] { let _ = w.lab_do(|w| w.lab_paint(None, 1., false, &aim(w, 9.5, 6.5, h))); }
     assert!(said(&w, "a pillar gives"));
-    run(&mut w, 200);
-    assert!(said(&w, "roof"));
+    // Asked at every step: the log keeps sixty lines, and the stones that break under it soon fill those.
+    let mut told = false;
+    for _ in 0..200 { run(&mut w, 1); told |= said(&w, "the roof came down"); }
+    assert!(told);
 }
 
 #[test]
