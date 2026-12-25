@@ -684,6 +684,7 @@ impl World {
                 if let Some(w) = edge { self.equip(w); self.say("No powder left."); }
                 return;
             }
+            if !shove && self.gland_hurled() { return; }
             let reach = if shove { SHOVE_REACH } else { self.player.holds().reach };
             if input.aim.is_none() {
                 // No pointer: turn to the nearest thing worth hitting.

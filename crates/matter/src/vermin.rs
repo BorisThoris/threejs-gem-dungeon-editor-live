@@ -25,6 +25,8 @@ pub fn louse(m: &mut Model, act: Act, t: f32) {
     m.put(shell(-0.6), ball(0.24, 0.15, 0.10), v(-0.02, 0., 0.10));
     for i in 0..5 { let u = i as f32 - 2.; m.join(0.01, shell(if i % 2 == 0 { 0.5 } else { -0.1 }), ball(0.075, 0.17 - 0.022 * u.abs(), 0.115 - 0.014 * u.abs()), v(-0.02 + 0.095 * u, 0., 0.115)); }
     m.join(0.02, shell(0.2), ball(0.07, 0.09, 0.06), v(0.24, 0., 0.10));
+    // And what it has made of that, behind the last plate.
+    m.put(mt(VIOLET, 0.8).spec(1.).of(crate::Stuff::Venom), orb(0.075), v(-0.30, 0., 0.10));
     // Seams that what is inside shows through.
     for i in 0..4 { m.dot(v(-0.165 + 0.095 * i as f32, 0., 0.225), v(0., 0., 1.), 0x9a4ed0, 0.45); }
     for y in [-1., 1.] {
@@ -90,6 +92,8 @@ pub fn harrier(m: &mut Model, act: Act, t: f32) {
         m.on(Zone::Torso);
         m.put(feather.up(0.3), ball(0.27, 0.14, 0.13), v(-0.04, 0., 0.)).join_limb(0.06, mt(DRAB, 0.), v(0.12, 0., 0.05), v(0.30, 0., 0.10), 0.09, 0.06);
         m.put(mt(LINEN, -0.6), Shape::Ring(0.09, 0.045), v(0.18, 0., 0.05));
+        // What it is full of hangs under the root of its tail.
+        m.put(mt(MOSS, 1.2).spec(1.).of(crate::Stuff::Bile), orb(0.09), v(-0.30, 0., -0.09));
         m.on(Zone::Head).put(mt(RED, -0.5), orb(0.095), v(0.34, 0., 0.12)).join_limb(0.02, mt(BONE, 0.), v(0.40, 0., 0.11), v(0.55, 0., 0.03), 0.045, 0.012);
         for y in [-1., 1.] { m.dot(v(0.39, 0.07 * y, 0.15), v(0.4, y, 0.5), 0xffe38a, 1.); }
         let reach = if act == Act::Dive { 0.27 } else { 0.10 };

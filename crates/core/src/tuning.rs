@@ -1290,6 +1290,30 @@ pub mod snaps {
 }
 
 /// Weapons taken up off the floor: see `crate::takes`. Lengths are in tiles.
+pub mod glands {
+    /// Grains there have to be of one to be held; and how much is behind each of them, in cells of a pool. A jar holds ten.
+    pub const LEAST: usize = 16;
+    pub const EACH: f32 = 0.03;
+    /// How near a ball has to pass to have gone through it.
+    pub const BALL: f32 = 0.04;
+    /// Tiles a second past which it does not stand being stopped. Whatever falls out of somebody, or is laid down, is slower.
+    pub const BREAKS: f32 = 7.;
+    /// How fast it is thrown, how much higher than one looks, how it turns, from how far before the eyes, and the seconds until
+    /// the hand is back.
+    pub const HURLS: f32 = 9.;
+    pub const LIFT: f32 = 0.12;
+    pub const TURNS: f32 = 7.;
+    pub const ARM: f32 = 0.45;
+    pub const AGAIN: f32 = 0.5;
+    /// Where it is held, in lengths of it from its near end: by what it hung on, so that it stands over the hand.
+    pub const STALK: f32 = -0.7;
+    /// How much of a blow goes on with one that is cut off.
+    pub const SHAKEN: f32 = 0.4;
+    /// From its middle to its skin; how near somebody it breaks on them, and how high they are for that.
+    pub const SIZE: f32 = 0.1;
+    pub const REACHES: f32 = 0.12;
+    pub const TALL: f32 = 1.2;
+}
 pub mod takes {
     /// Grains there have to be of it for a hand to hold.
     pub const LEAST: usize = 40;
