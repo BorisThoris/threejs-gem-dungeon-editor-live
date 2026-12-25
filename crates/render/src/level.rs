@@ -439,7 +439,7 @@ impl Level {
     /// Rebuilds when the floor under us is another one (first), or a wall has come down (second).
     pub fn build(&mut self, f: &Floor) -> (bool, bool) {
         let key = (Some(f.which()), f.w * 1000 + f.h, f.opened.len() + 1000 * f.things.iter().filter(|t| gem_core::shards::pier(f, t).is_some()).count(),
-            self.over.iter().enumerate().fold(self.pages.beamed, |a, (i, k)| if *k == 0 { a } else { a.wrapping_mul(0x0100_0193) ^ (i as u32) << 8 ^ *k as u32 }), f.walls.rev);
+            self.over.iter().enumerate().fold(f.things.iter().filter_map(|t| gem_core::ground::loose(t).map(|l| (t.id as u32) << 1 | l as u32)).fold(self.pages.beamed, |a, k| (a ^ k).wrapping_mul(0x0100_0193)), |a, (i, k)| if *k == 0 { a } else { a.wrapping_mul(0x0100_0193) ^ (i as u32) << 8 ^ *k as u32 }), f.walls.rev);
         if key == self.key && self.less == self.drawn { return (false, false); }
         let new = (key.0, key.1) != (self.key.0, self.key.1);
         self.key = key;

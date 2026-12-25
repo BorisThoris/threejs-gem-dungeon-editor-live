@@ -57,6 +57,8 @@ impl std::fmt::Debug for What {
 /// `n` from here on: no patch, but a floor that somebody digs through, and `t` is how far they are. See `picks`.
 pub const DUG: i32 = 1 << 20;
 pub fn dug(t: &Thing) -> bool { t.kind == ThingKind::Slab && t.n >= DUG }
+/// Whether a stone in the floor is held by nothing: thin ground, or a flag over teeth. True once it is cracked.
+pub fn loose(t: &Thing) -> Option<bool> { (!t.gone && !dug(t) && matches!(t.kind, ThingKind::Slab | ThingKind::Flag)).then_some(t.state > 0) }
 /// How thick it still is.
 fn thick(t: &Thing) -> f32 { if dug(t) { (WHOLE * (1. - t.t)).max(THICK) } else { THICK } }
 
