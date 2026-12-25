@@ -10,6 +10,7 @@
 mod air;
 mod camera;
 mod caves;
+mod company;
 mod crowns;
 mod ether;
 mod flame;

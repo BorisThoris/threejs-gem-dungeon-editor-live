@@ -246,6 +246,7 @@ fn talkers(seed: u32) -> World {
 ///     goods gem|key|charges|NUMBER X Y H (a loose thing let go that high over the floor; a number is that item)
 ///     raise X Y H (that tile of ground is so high: to look down from) | rots X Y SHARE (the roof there bears that share of what it did) | leans X Y BY (it falls to the east, so much a tile)
 ///     moor X Y A (a boulder that falls upwards, on two chains) | unchain N | piece Boulder X Y H (any figure, as a piece let go of there) | seam X Y N A (an ore, by its number) | star X Y (one comes down there) | hour H (so late, and it goes on)
+///     friend Robber X Y TOX TOY [Axe] (somebody else who goes down, there and looking there, with that in hand) | bid N walk X Y S | bid N run X Y S | bid N look X Y | bid N hit|shove|lamp|still|falls|rises|plates (what the Nth of them does; the first is 1)
 ///     set calm|flashes|contrast|captions|marks|touch [off]
 fn lab(s: &mut Studio, dir: &str, text: &str) {
     use gem_core::Mode;
@@ -283,6 +284,34 @@ fn lab(s: &mut Studio, dir: &str, text: &str) {
             "free" => held = false,
             "crumbs" => world.lab_crumbs(n(1), n(2)),
             "guard" => { world.lab_guard(n(1), n(2), w.get(3) == Some(&"clad")); }
+            "friend" => {
+                let k = world.joins(*gem_core::Delver::ALL.iter().find(|d| format!("{d:?}") == w[1]).unwrap_or_else(|| panic!("nobody called {}", w[1]))).expect("a seat that is free");
+                let a = (n(5) - n(3)).atan2(n(4) - n(2));
+                world.by(k, |o| {
+                    let p = &mut o.player;
+                    (p.x, p.y, p.px, p.py, p.face, p.lives) = (n(2), n(3), n(2), n(3), a, 3);
+                    if let Some(a) = w.get(6) { p.weapons = gem_core::Weapon::ALL.to_vec(); o.equip(*gem_core::Weapon::ALL.iter().find(|w| format!("{w:?}") == *a).unwrap_or_else(|| panic!("no weapon called {a}"))); }
+                });
+                s.game.others.resize(k, Input::default());
+                s.game.others[k - 1].aim = Some(a);
+            }
+            "bid" => {
+                let k = n(1) as usize;
+                let (x, y) = { let p = world.seat(k); (p.x, p.y) };
+                let o = &mut s.game.others[k - 1];
+                match w[2] {
+                    "walk" | "run" => { let a = n(4).atan2(n(3)); (o.mx, o.my, o.sprint, o.aim, secs) = (a.cos(), a.sin(), w[2] == "run", Some(a), n(5)); }
+                    "look" => (o.aim, secs) = (Some((n(4) - y).atan2(n(3) - x)), 0.1),
+                    "hit" => o.attack = true,
+                    "shove" => o.shove = true,
+                    "lamp" => o.lamp = true,
+                    "still" => (o.mx, o.my, o.sprint) = (0., 0., false),
+                    "falls" => world.by(k, |w| (w.player.lives, w.player.act, w.player.act_t) = (0, gem_core::Act::Dead, 0.)),
+                    "rises" => world.raise(k, 1),
+                    "plates" => world.by(k, |w| w.lab_gear(0., true, false)),
+                    o => panic!("nobody can be bid {o}"),
+                }
+            }
             "beast" => {
                 use gem_core::map::MobKind::*;
                 let k = gem_core::tries::MOBS.into_iter().find(|k| format!("{k:?}") == w[1]).unwrap_or_else(|| panic!("no beast called {}", w[1]));

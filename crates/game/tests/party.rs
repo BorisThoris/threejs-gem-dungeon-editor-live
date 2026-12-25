@@ -3,7 +3,7 @@
 
 use gem_core::{Input, bot::Bot, tuning::DT};
 use gem_dungeon::friends::Friends;
-use gem_dungeon::game::{Game, Hands};
+use gem_dungeon::game::{Ask, Game, Hands};
 use gem_dungeon::platform::{alone::{Alone, Town}, *};
 use gem_dungeon::store::Store;
 use gem_ui::{Action, Device, Is, Party, Press};
@@ -54,11 +54,23 @@ fn a_friend_who_is_asked_in_goes_down_too_and_leaving_ends_it_for_one_only() {
     a.frame(Some(Action::Party(Party::Begin)));
     both(&mut a, &mut b, 1200, |a, b| a.g.world.is_some() && b.g.world.is_some());
     assert_eq!(a.g.world.as_ref().map(|w| w.seed), b.g.world.as_ref().map(|w| w.seed));
+    // It is one dungeon, with both of them in it, and each sees it from where they stand.
+    let sits = |s: &Seat| s.g.world.as_ref().map(|w| (w.seats(), w.seated(), w.seat(0).lives > 0 && w.seat(1).lives > 0));
+    assert_eq!((sits(&a), sits(&b)), (Some((2, 0, true)), Some((2, 1, true))));
     // A menu stops nobody, not even whoever opens it.
     a.g.act(Action::Pause(true));
     let was = a.g.world.as_ref().map_or(0., |w| w.time);
     (a.g.bot, b.g.bot) = (Some(Bot::new(true)), Some(Bot::new(true)));
-    for _ in 0..600 { a.frame(None); b.frame(None); }
+    let mut marks = [vec![], vec![]];
+    for _ in 0..600 {
+        for (s, m) in [&mut a, &mut b].into_iter().zip(&mut marks) {
+            s.frame(None);
+            assert!(!s.g.asks.iter().any(|a| matches!(a, Ask::Print(_))), "they have parted: {:?}", s.g.asks);
+            if let Some(k) = s.g.party.as_ref().and_then(|p| p.session.mark()) && m.last() != Some(&k) { m.push(k); }
+        }
+    }
+    let alike = marks[0].iter().filter(|m| marks[1].contains(m)).count();
+    assert!(alike >= 7, "{marks:?}");
     assert!(a.g.world.as_ref().is_some_and(|w| w.time > was + 8.), "it went on behind the menu");
     assert_eq!((a.here(), b.here()), (2, 2));
     b.frame(Some(Action::Quit));

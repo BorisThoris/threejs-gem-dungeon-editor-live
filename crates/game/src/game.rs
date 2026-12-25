@@ -42,7 +42,8 @@ pub struct Game { /// Those one plays with, and the line of the last ones, for a
     /// Everything that happened in this frame's steps.
     pub events: Vec<Event>, pub asks: Vec<Ask>, /// How far between the last two steps this frame falls.
     pub alpha: f32, pub view: View, /// Plays by itself when set.
-    pub bot: Option<Bot>,
+    pub bot: Option<Bot>, /// What the others of a party do, from the second seat on. It is done again in every step until it is changed, a press once.
+    pub others: Vec<Input>,
     store: Store, saved: String, pub(crate) time: f32, owed: f32, held: f32, pending: Input, over: bool, /// Something has happened that has to be written down, how much play since that was last done, and that there was no room.
     /// For so many pictures a menu says that a run was begun before it is. In a browser the floor's first picture may take seconds, and
     /// what was drawn just before that would not be seen. And what is begun then, with how many pictures are left.
@@ -86,7 +87,7 @@ impl Game {
             #[cfg(not(target_arch = "wasm32"))] party: None, #[cfg(not(target_arch = "wasm32"))] parting: None,
             world: None, ui, out: UiFrame::default(), settings, records: Records::from_text(&store.get("records")), paused: false, events: vec![], asks: vec![], alpha: 1., view: View::default(), bot: None,
             home: gem_core::home::Home::from_text(&store.get("above")), store, saved, time: 0., owed: 0., held: 0., pending: Input::default(), over: false, due: false, since: 0., no_room: false, writes: None, exact: false, hub: false, signs: 0, begins: None, dives: 0, taken: 0, lab: false, tools: Tools::default(),
-            taping: false, tape: None, day: None, ears: None, spoken: 0, step, below,
+            taping: false, tape: None, day: None, ears: None, spoken: 0, step, below, others: vec![],
         }
     }
 
@@ -316,7 +317,11 @@ impl Game {
             let floor = w.floor.place;
             if self.lab { self.tools.past.keep(w); }
             w.set_bites(self.settings.wounds);
-            w.step(p);
+            if self.others.is_empty() { w.step(p); } else {
+                w.step_party(&[&[*p], &self.others[..]].concat());
+                for o in &mut self.others { *o = Input { mx: o.mx, my: o.my, aim: o.aim, pitch: o.pitch, sprint: o.sprint, ..Input::default() }; }
+            }
+            w.hears(w.seated());
             if let Some(e) = &mut self.ears { e.step(w); }
             self.since += DT;
             // A new floor starts looking where its first room opens.

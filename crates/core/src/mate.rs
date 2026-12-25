@@ -1,0 +1,45 @@
+//! A bot that does not go down alone: it plays as the bot does, goes to whoever lies there if it has something to give, and to
+//! whoever waits at the stair once the toll is together. Its world has it seated.
+
+use crate::bot::Bot;
+use crate::map::{SOLID, ThingKind};
+use crate::nav::{FAR, Field};
+use crate::state::*;
+use crate::tuning::party::WAITS;
+
+pub struct Mate { bot: Bot, /// The way to where it is going, until when that is good, and what for.
+    to: Option<(Field, f32, (u32, u32, i32, i32))> }
+impl Mate {
+    pub fn new(careful: bool) -> Mate { Mate { bot: Bot::new(careful), to: None } }
+    pub fn play(&mut self, w: &World) -> Input {
+        let i = self.bot.play(w);
+        let p = &w.player;
+        if w.seats() < 2 || w.phase != Phase::Play || !p.stands() { return i; }
+        let far = |x: f32, y: f32| (p.x - x).hypot(p.y - y);
+        let others = || w.everybody().filter(|(k, _)| *k != w.seated());
+        let lies = others().filter(|(_, o)| !o.stands() && (p.gems > 0 || p.lives > 1)).min_by(|a, b| far(a.1.x, a.1.y).total_cmp(&far(b.1.x, b.1.y))).map(|(_, o)| (o.x, o.y));
+        if let Some((x, y)) = lies {
+            if far(x, y) > 1.1 { return self.goes(w, x, y, i); }
+            let beat = ((w.time * 60.) as u32).is_multiple_of(12);
+            let offered = w.prompt.as_ref().is_some_and(|q| q.ok && (q.x - x).hypot(q.y - y) < 0.2);
+            return Input { mx: 0., my: 0., aim: Some((y - p.y).atan2(x - p.x)), use_: beat && offered, ..i };
+        }
+        let Some(s) = w.floor.things.iter().find(|t| t.kind == ThingKind::Stairs && t.n < crate::ways::UP) else { return i };
+        let waits = p.gems >= w.toll && others().any(|(_, o)| o.stands() && (o.x - s.x).hypot(o.y - s.y) < WAITS);
+        if !waits || far(s.x, s.y) < 2. { return i; }
+        self.goes(w, s.x, s.y, i)
+    }
+    fn goes(&mut self, w: &World, x: f32, y: f32, i: Input) -> Input {
+        let (p, of) = (&w.player, (w.depth, w.cycle, x as i32, y as i32));
+        if self.to.as_ref().is_none_or(|t| w.time > t.1 || t.2 != of) {
+            let mut f = Field::new(&w.floor);
+            let mut shut: Vec<bool> = w.floor.flags.iter().map(|g| g & SOLID != 0).collect();
+            for d in w.floor.doors.iter().filter(|d| d.locked) { for (x, y) in d.tiles() { shut[(y * w.floor.w + x) as usize] = true; } }
+            f.flood(x, y, &shut, FAR - 1);
+            self.to = Some((f, w.time + 1., of));
+        }
+        let Some((x, y)) = self.to.as_ref().and_then(|t| t.0.step(p.x, p.y, false)) else { return i };
+        let d = (x - p.x).hypot(y - p.y).max(0.01);
+        Input { mx: (x - p.x) / d, my: (y - p.y) / d, ..i }
+    }
+}

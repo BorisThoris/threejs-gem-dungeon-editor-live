@@ -1,6 +1,7 @@
 //! The rules of Gem Dungeon, with no idea that a screen exists.
 
 pub mod ahead;
+pub mod aid;
 pub mod answers;
 pub mod appetite;
 pub mod bench;
@@ -70,6 +71,8 @@ pub mod minds;
 mod mobs;
 pub mod nature;
 pub mod nav;
+pub mod mate;
+pub mod party;
 pub mod passage;
 pub mod plans;
 pub mod powers;
@@ -97,6 +100,7 @@ pub mod picks;
 pub mod snaps;
 pub mod shine;
 pub mod secrets;
+pub mod seen;
 pub mod sim;
 pub mod soaking;
 pub mod stain;

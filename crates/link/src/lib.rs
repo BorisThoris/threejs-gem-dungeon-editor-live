@@ -3,7 +3,8 @@
 //! - `line`: how a handful of bytes gets from one machine to another, or does not. `wire` is one in memory, as bad as asked for;
 //!   `udp` the own network; `relay` between accounts, over Steam with the feature `steam`.
 //! - `session`: who is in the party, which step each input counts for, coming in, falling out, mending, and who orders it all.
-//! - `party`: what the session asks of the rules. `apart` answers it with a world for each player.
+//! - `party`: what the session asks of the rules. `world` answers it with one dungeon that all are in, `apart`
+//!   with a world for each player.
 //! - `item` and `packet`: what is on the line, and the only place where a stranger's bytes are read.
 //!
 //! No clock here: whoever calls says what time it is, in milliseconds.
@@ -21,6 +22,7 @@ pub mod tuning;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod udp;
 pub mod wire;
+pub mod world;
 
 pub use line::{Line, Peer};
 pub use party::Party;

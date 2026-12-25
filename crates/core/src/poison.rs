@@ -117,7 +117,7 @@ impl World {
         for m in mobs.iter_mut().filter(|m| !m.gone && m.mode != Mode::Dead && m.h < 1. && near(m.x, m.y) && m.quick()) { let n = self.sips(x, y, sickens, SPLASH.min(MOST - m.body.ill)); self.poison_mob(m, n); }
         mobs.append(&mut self.mobs);
         self.mobs = mobs;
-        if near(self.player.x, self.player.y) && self.player.limbs.quick() { let n = self.sips(x, y, sickens, SPLASH_ME.min(MOST - self.player.ill)); self.poison_me(n, "a jar of poison that broke too near"); }
+        self.each(|w| { if near(w.player.x, w.player.y) && w.player.limbs.quick() { let n = w.sips(x, y, sickens, SPLASH_ME.min(MOST - w.player.ill)); w.poison_me(n, "a jar of poison that broke too near"); } });
     }
     /// One has died with it inside: it runs out where they lie, in whole drops, and what is less than one dries in them.
     pub(crate) fn poison_ends(&mut self, m: &mut Mob) {
@@ -168,7 +168,7 @@ impl World {
         }
         mobs.append(&mut self.mobs);
         self.mobs = mobs;
-        self.poison_player();
+        self.each(|w| { w.poison_player(); });
     }
     /// It stands in balm: that is spent on the poison in it first, and then on what is missing of it.
     fn balm_mob(&mut self, m: &mut Mob, secs: f32) {

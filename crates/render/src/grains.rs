@@ -109,6 +109,8 @@ pub struct Grains {
     pub wet: f32,
     /// The same for poison: in the next body.
     pub sick: f32,
+    /// And how hot its iron is, if it is something held: 0 to 1, as for `held`.
+    pub hot: f32,
     /// How many grains all trees and bushes in sight may come to, those hard by aside; 0 is as many as at the best step.
     pub wood: u32,
     /// How many grains the bodies and props come to.
@@ -243,10 +245,10 @@ impl Grains {
         let (mut skin, mut own) = (u32::MAX, None);
         if holes && gem_matter::tree::is(f) && self.lens == Lens::Off && body.left as usize * 2 < body.skin.len() {
             // With no room for it, it is better not seen than seen as a whole tree.
-            let Some((at, n)) = self.piece(id, f, body) else { self.parts.truncate(from as usize); (self.wet, self.sick) = (0., 0.); return; };
+            let Some((at, n)) = self.piece(id, f, body) else { self.parts.truncate(from as usize); (self.wet, self.sick, self.hot) = (0., 0., 0.); return; };
             (skin, own) = (at | PIECE, Some(n));
         } else if !body.skin.is_empty() { skin = self.skin(id, f, body); }
-        self.items.push(Item { f, parts: (from, self.parts.len() as u32), mid, r: plan(f).size.1.max(1.), skin, hot: 0., ground, own, stands: self.load.is_some(), snow: 0., flash, glow, cut: 99., flags: if holes { HOLES } else { 0 } | ((std::mem::take(&mut self.wet).clamp(0., 1.) * 255.) as u32) << WET | ((std::mem::take(&mut self.sick).clamp(0., 1.) * 15.).ceil() as u32) << SICK });
+        self.items.push(Item { f, parts: (from, self.parts.len() as u32), mid, r: plan(f).size.1.max(1.), skin, hot: std::mem::take(&mut self.hot) * bank::ALIGHT as f32, ground, own, stands: self.load.is_some(), snow: 0., flash, glow, cut: 99., flags: if holes { HOLES } else { 0 } | ((std::mem::take(&mut self.wet).clamp(0., 1.) * 255.) as u32) << WET | ((std::mem::take(&mut self.sick).clamp(0., 1.) * 15.).ceil() as u32) << SICK });
     }
     /// The last of them is not seen above this height.
     pub fn trim(&mut self, h: f32) { if let Some(i) = self.items.last_mut() { i.cut = h; } }

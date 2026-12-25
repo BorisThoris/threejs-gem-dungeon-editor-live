@@ -118,8 +118,10 @@ impl World {
     /// Whoever and whatever is in it goes along, the lighter the faster.
     fn torrent_pulls(&mut self) {
         let hold = |weighs: f32| (CARRIES / weighs.max(1.)).min(1.);
-        let (x, y) = (self.player.x, self.player.y);
-        if self.wades(x, y) { let v = self.current(x, y); (self.player.x, self.player.y, _) = crate::nav::slide(&self.floor, x, y, v.0 * TUGS * DT, v.1 * TUGS * DT, crate::tuning::PLAYER_R, &self.sim.walk); }
+        self.each(|w| {
+            let (x, y) = (w.player.x, w.player.y);
+            if w.wades(x, y) { let v = w.current(x, y); (w.player.x, w.player.y, _) = crate::nav::slide(&w.floor, x, y, v.0 * TUGS * DT, v.1 * TUGS * DT, crate::tuning::PLAYER_R, &w.sim.walk); }
+        });
         // Nobody is borne off either while a floor waits for its door to be opened.
         let waits = self.landing_waits();
         for k in 0..self.mobs.len() {

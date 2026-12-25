@@ -325,6 +325,7 @@ impl World {
     /// It is all as it was left until somebody comes in.
     pub(super) fn tales_step(&mut self) {
         for k in 0..self.secrets.scenes.len() {
+            let about = self.party_spots();
             let s = &self.secrets.scenes[k];
             if s.seen { continue; }
             let (tale, room, at, from, who, lost) = (s.tale, s.room, s.at, s.from, s.who, s.lost);
@@ -334,7 +335,7 @@ impl World {
             if let Some(l) = lost.and_then(|id| self.lost.iter_mut().find(|l| l.id == id)) { l.t = l.t.min(0.); }
             let Some(m) = who.and_then(|id| self.mobs.iter_mut().find(|m| m.id == id)) else { continue };
             if seen { if tale == Tale::Bled { m.body.leak = 40.; } }
-            else if m.mode != Mode::Dead && (matches!(m.mode, Mode::Idle | Mode::Wander) || (m.x - self.player.x).hypot(m.y - self.player.y) > STAYS) { let to = if tale == Tale::Disarmed { from } else { at }; (m.x, m.y, m.px, m.py) = (to.0, to.1, to.0, to.1); }
+            else if m.mode != Mode::Dead && (matches!(m.mode, Mode::Idle | Mode::Wander) || about.iter().all(|p| (m.x - p.0).hypot(m.y - p.1) > STAYS)) { let to = if tale == Tale::Disarmed { from } else { at }; (m.x, m.y, m.px, m.py) = (to.0, to.1, to.0, to.1); }
         }
     }
 }

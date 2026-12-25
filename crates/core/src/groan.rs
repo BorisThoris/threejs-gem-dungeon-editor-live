@@ -133,6 +133,7 @@ impl World {
         self.events.push(Event { kind: Ev::Groan, x: s.x, y: s.y, h: s.h, n: s.stuff as usize as f32 + s.gone.min(0.99), cells: 0, mob: None });
         if s.h <= 0. { return; }
         // Out of the side that can be seen.
+        self.turns_to(s.x, s.y);
         let (dx, dy) = (self.player.x - s.x, self.player.y - s.y);
         let d = dx.hypot(dy).max(0.1);
         for i in 0..1 + (4. * k) as u32 {

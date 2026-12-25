@@ -222,6 +222,7 @@ impl World {
             if self.burns_shield(&mut b, &at, (self.player.x, self.player.y)) { self.player.gear.shield = Some(b); } else { self.say("What is left of the shield is not worth holding."); }
             self.sim.pose = at;
         }
+        if !self.party_leads() { return; }
         if self.mobs.iter().all(|m| m.shield.is_none()) { return; }
         let mut mobs = std::mem::take(&mut self.mobs);
         for m in mobs.iter_mut().filter(|m| m.shield.is_some()) {
