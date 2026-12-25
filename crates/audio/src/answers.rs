@@ -5,7 +5,7 @@
 
 use crate::dsp::exp2;
 use crate::scene::Room;
-use gem_core::map::{Floor, OPAQUE, Tile};
+use gem_core::map::{Floor, OPAQUE, Thing, Tile};
 use gem_core::props::stance;
 use gem_core::{doors, groan::mostly, land::SKY, tread};
 use gem_matter::swallows::{Bands, OPEN};
@@ -39,36 +39,46 @@ fn beside(f: &Floor, i: usize, j: usize) -> Option<Bands> {
     (f.room_at[j] != f.room_at[i]).then_some(OPEN)
 }
 
-/// Every room's own answer, by its place in `rooms`. `first` is left empty: that goes by where one stands.
-pub fn rooms(f: &Floor) -> Vec<Answer> {
-    // What is swallowed, faces altogether, and air, in square and cubic metres.
-    let mut sums = vec![([0f32; 3], 0f32, 0f32); f.rooms.len()];
-    let mut face = |r: usize, area: f32, a: Bands| { let s = &mut sums[r]; for k in 0..3 { s.0[k] += area * a[k]; } s.1 += area; };
-    let (w, tile) = (f.w as usize, METRE * METRE);
-    let room = |i: usize| usize::try_from(f.room_at[i]).ok().filter(|r| *r < f.rooms.len() && f.tiles[i].open() && f.door_at[i] < 0);
-    let mut air = vec![0f32; f.rooms.len()];
-    for i in w..f.tiles.len() - w {
-        let Some(r) = room(i) else { continue };
+/// The room a tile counts for, if it does: a door is of neither side.
+pub(crate) fn counts(f: &Floor, i: usize) -> Option<usize> { usize::try_from(f.room_at[i]).ok().filter(|r| *r < f.rooms.len() && f.tiles[i].open() && f.door_at[i] < 0) }
+/// The tiles that can count: none on the rim of the floor.
+pub(crate) fn within(f: &Floor) -> std::ops::Range<usize> { f.w as usize..f.tiles.len() - f.w as usize }
+/// What a room swallows, its faces altogether and its air, in square and cubic metres, while it is being added up: its tiles in their
+/// order, and then what stands in it.
+#[derive(Clone, Copy, Default)]
+pub(crate) struct Sum { kept: Bands, area: f32, air: f32 }
+impl Sum {
+    fn face(&mut self, area: f32, a: Bands) { for k in 0..3 { self.kept[k] += area * a[k]; } self.area += area; }
+    pub fn tile(&mut self, f: &Floor, i: usize) {
+        let (w, tile) = (f.w as usize, METRE * METRE);
         let sky = f.is_land() && f.ceil[i] >= SKY;
         let high = if sky { 3. } else { (f.ceil[i] - f.ground[i]).max(0.5) };
-        air[r] += high * METRE * tile;
-        face(r, tile, runs_at(f, i).swallows());
-        face(r, tile, if sky { OPEN } else { f.faced(i).swallows() });
-        for j in [i - 1, i + 1, i - w, i + w] { if let Some(a) = beside(f, i, j) { face(r, high * tile, a); } }
+        self.air += high * METRE * tile;
+        self.face(tile, runs_at(f, i).swallows());
+        self.face(tile, if sky { OPEN } else { f.faced(i).swallows() });
+        for j in [i - 1, i + 1, i - w, i + w] { if let Some(a) = beside(f, i, j) { self.face(high * tile, a); } }
     }
-    // What stands about, by what it is made of and how much of it there is to meet.
-    for t in f.things.iter().filter(|t| !t.gone) {
-        let (Some(r), Some((fig, _))) = (room(f.idx(t.x, t.y)), stance(t)) else { continue };
+    /// By what it is made of and how much of it there is to meet.
+    pub fn thing(&mut self, t: &Thing) {
+        let Some((fig, _)) = stance(t) else { return };
         let (wide, tall) = plan(fig).size;
-        face(r, wide * tall * 3. * tile, mostly(fig).swallows());
+        self.face(wide * tall * 3. * METRE * METRE, mostly(fig).swallows());
     }
-    for (s, a) in sums.iter_mut().zip(air) { s.2 = a; }
-    sums.into_iter().map(|(kept, area, air)| {
+    pub fn answer(self) -> Answer {
+        let Sum { kept, area, air } = self;
         if area <= 0. || air <= 0. { return Answer { dies: [0.5; 3], much: 0.2, first: Default::default() }; }
         let dies = std::array::from_fn(|k| 0.161 * air / (-area * (1. - (kept[k] / area).min(0.95)).ln() + 4. * AIR[k] * air));
         // Four over what is swallowed is how strong what is everywhere stands against what comes straight, a metre off.
         Answer { dies, much: (4. * 4. * std::f32::consts::PI / kept[1].max(1.)).sqrt(), first: Default::default() }
-    }).collect()
+    }
+}
+
+/// Every room's own answer, by its place in `rooms`. `first` is left empty: that goes by where one stands.
+pub fn rooms(f: &Floor) -> Vec<Answer> {
+    let mut sums = vec![Sum::default(); f.rooms.len()];
+    for i in within(f) { if let Some(r) = counts(f, i) { sums[r].tile(f, i); } }
+    for t in f.things.iter().filter(|t| !t.gone) { if let Some(r) = counts(f, f.idx(t.x, t.y)) { sums[r].thing(t); } }
+    sums.into_iter().map(Sum::answer).collect()
 }
 
 /// The six faces round a point: how late each gives a sound made there back, from where, and how much of it.
