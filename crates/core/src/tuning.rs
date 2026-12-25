@@ -1684,6 +1684,11 @@ pub mod cages {
     pub const DROPS: f32 = 2.;
     pub const CLEARS: f32 = 0.8;
     pub const STIRS: f32 = 0.03;
+    /// The share of the way up a second that hands haul them, and that they run back once those have let go; and how near the chain one
+    /// has to stay.
+    pub const HAULS: f32 = 0.3;
+    pub const SLIPS: f32 = 0.07;
+    pub const HAULS_FROM: f32 = 1.1;
     /// Weights are in grains of stone, by `Stuff::weighs`. What lifts the bars, the share of it that keeps them up, and the least
     /// a pan feels.
     pub const LIFTS: f32 = 1200.;

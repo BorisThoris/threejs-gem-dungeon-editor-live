@@ -492,6 +492,10 @@ the same room does it from a few steps off, by a chain over the floor, for as lo
 strike off the arm and the gate falls. Where two chains to one thing meet they become one tile with three arms, so no two lie on one
 another and a cut there stops both. A gate that was broken, blown up or burnt is open for good, as ever.
 
+**What lifts bars** (`cages.rs`) is a chain of the same kind, from the pan over the floor and up over a wheel. Weight on the pan pulls at it,
+and so do hands: somebody who hauls has them up in some three seconds, and once he lets go they run back slowly enough to get in, but not to
+stay. Cut the chain and they fall at once, whatever lies on the pan.
+
 **Beams bear.** A joist, beam or rib that is burnt, hewn or laden through breaks, and only the slabs it bore come down, after the usual warning. A pick aimed up meets the joist before the slab. (`core/src/beams.rs`)
 
 **Floors and roofs are laid, not painted.** In rooms and passages of stone every flag, slab, rib, joist and boss is a stone or a beam of its own (`core/paving.rs`, `beams.rs`): its size, how deep it was sunk, how much of it

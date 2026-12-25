@@ -1,5 +1,5 @@
 //! Alcoves behind bars, for whoever wants what is in them. Bars are made of a stuff, and whatever gets through that stuff
-//! gets through them; or they are lifted, by weight on a pan in the floor. Nothing a run needs is ever behind any.
+//! gets through them; or they are lifted, by a chain over a wheel, which weight on a pan in the floor pulls at, or somebody's hands. Nothing a run needs is ever behind any.
 //!
 //! Bars are furniture (`props`) and come apart as it does; what works on them where they stand (bile, a flame near ice, water
 //! on hot iron) is asked of the bank here. A pan asks everything that lies or stands on it what it is made of, and how much.
@@ -26,6 +26,9 @@ const OF: [(Stuff, Figure); 3] = [(Stuff::Iron, Figure::CageIron), (Stuff::Wood,
 const TOLD: u8 = 9;
 /// `state` of a pan with enough on it, and of the bars it lifts.
 const ENOUGH: u8 = 3;
+/// `v` of bars: somebody hauls on their chain, or has let go of it, and it runs back over its wheel.
+pub(crate) const HAULED: u8 = 1;
+const RUNS_BACK: u8 = 2;
 
 pub fn stuff(t: &Thing) -> Stuff { OF[t.n.rem_euclid(3) as usize].0 }
 pub fn made(t: &Thing) -> Figure { OF[t.n.rem_euclid(3) as usize].1 }
@@ -127,7 +130,10 @@ impl World {
                 && (0..=8).all(|k| { let k = k as f32 / 8.; let j = f.idx(x + (bx - x) * k, y + (by - y) * k); f.tiles[j] == Tile::Floor && f.ground[j] == f.ground[i] })
         };
         let all: Vec<_> = (-PAN_REACH..=PAN_REACH).flat_map(|b| (-PAN_REACH..=PAN_REACH).map(move |a| (p.0 + a, p.1 + b))).filter(good).collect();
-        (!all.is_empty()).then(|| *rng.pick(&all))
+        if all.is_empty() { return None; }
+        // The one that is drawn, unless no chain can lie from there.
+        let first = rng.pick(&all);
+        std::iter::once(first).chain(&all).find(|q| self.chain_goes(**q, p)).copied()
     }
     /// The floor is only just being set up: nobody has yet worked anything out from it, so nothing counts as opened.
     fn cage_build(&mut self, p: Place, n: i32) {
@@ -144,12 +150,10 @@ impl World {
         self.floor.add_thing(ThingKind::Chest, x - 2. * ox, y - 2. * oy, room).face = face;
         let t = self.floor.add_thing(ThingKind::Bars, x - ox, y - oy, room);
         (t.face, t.n) = (face, n);
-        let bars = t.id as i32;
-        // It points at them, and says how far its chain has to go.
+        let bars = t.id;
         let (px, py) = mid(p.pan);
-        let (dx, dy) = (x - ox * 0.45 - px, y - oy * 0.45 - py);
-        let t = self.floor.add_thing(ThingKind::Scale, px, py, room);
-        (t.n, t.face, t.t) = (bars, dy.atan2(dx), dx.hypot(dy));
+        let pan = self.floor.add_thing(ThingKind::Scale, px, py, room).id;
+        self.chain_to(pan, bars);
         self.sim.dirty = true;
     }
     /// The lab with an alcove in its west wall, behind bars of a stuff (of iron, if there are none of that), and a pan that
@@ -176,6 +180,7 @@ impl World {
                 ThingKind::Plate if beat.is_multiple_of(WEIGHS) => self.plate_feels(i),
                 ThingKind::Bars => {
                     if !self.floor.things[i].gone && beat.is_multiple_of(EVERY) { self.cage_weathers(i); }
+                    if !self.floor.things[i].gone && beat.is_multiple_of(WEIGHS) { self.cage_pulled(i); }
                     self.cage_moves(i);
                 }
                 _ => {}
@@ -183,6 +188,20 @@ impl World {
         }
     }
 
+    /// What pulls at bars: whatever pan has a whole chain to them, and somebody who hauls and has not walked off.
+    fn cage_pulled(&mut self, i: usize) {
+        let all = &self.floor.things;
+        let pans = all.iter().filter(|t| t.kind == ThingKind::Scale && !t.gone && t.state > 0 && self.pull_ends(t.id) == Some(i)).map(|t| t.state).max().unwrap_or(0);
+        let mut v = all[i].v;
+        if v > 0 {
+            let (x, y) = (self.player.x, self.player.y);
+            let held = |reach: f32| all.iter().any(|t| t.kind == ThingKind::Line && (t.x - x).hypot(t.y - y) < reach && self.pull_ends(t.id) == Some(i));
+            // Cut, there is nothing to hold them, and nothing that could run back slowly.
+            v = if v == HAULED && held(HAULS_FROM) { HAULED } else if held(f32::MAX) && all[i].t > 0. { RUNS_BACK } else { 0 };
+        }
+        let t = &mut self.floor.things[i];
+        (t.state, t.v) = (pans, v);
+    }
     /// Bars go up while there is enough on their pan, and come down after, but never on anybody, nor in front of anybody who
     /// is in there.
     fn cage_moves(&mut self, i: usize) {
@@ -192,8 +211,8 @@ impl World {
             if t.state != TOLD { self.floor.things[i].state = TOLD; self.emit(Ev::BarsGive, x, y, of as usize as f32); }
             return;
         }
-        let goal = if t.state >= ENOUGH || t.on && self.cage_under(t) { 1. } else { t.state as f32 * STIRS };
-        let up = t.t + (goal - t.t).clamp(-DROPS * DT, RISES * DT);
+        let goal = if t.state >= ENOUGH || t.v == HAULED || t.on && self.cage_under(t) { 1. } else { t.state as f32 * STIRS };
+        let up = t.t + (goal - t.t).clamp(-if t.v == RUNS_BACK { SLIPS } else { DROPS } * DT, if t.state < ENOUGH && t.v == HAULED { HAULS } else { RISES } * DT);
         let (on, k) = (up > CLEARS, self.floor.idx(x, y));
         let was = t.on;
         self.floor.things[i].t = up;
@@ -254,12 +273,16 @@ impl World {
     }
 
     // ------------------------------------------------------------ the pan
-    /// The bars a pan lifts: its own, or the nearest there are, for one that somebody in the lab has put down.
-    fn cage_of(&self, scale: usize) -> Option<usize> {
-        let (t, all) = (&self.floor.things[scale], &self.floor.things);
-        if let Some(b) = all.get(t.n as usize).filter(|b| b.kind == ThingKind::Bars) { return (!b.gone).then_some(b.id); }
-        let far = |b: &Thing| (b.x - t.x).hypot(b.y - t.y);
-        all.iter().filter(|b| b.kind == ThingKind::Bars && !b.gone && b.room == t.room).min_by(|a, b| far(a).total_cmp(&far(b))).map(|b| b.id)
+    /// Every pan in a room that pulls at nothing gets a chain to the nearest bars there, for whoever in the lab has put one of them down.
+    pub(crate) fn pans_chained(&mut self, room: usize) {
+        let of = |w: &World, k: ThingKind| -> Vec<usize> { w.floor.things.iter().filter(|t| t.kind == k && !t.gone && t.room == room).map(|t| t.id).collect() };
+        for p in of(self, ThingKind::Scale) {
+            if self.floor.things[p].n > 0 { continue; }
+            let t = &self.floor.things;
+            let mut bars = of(self, ThingKind::Bars);
+            bars.sort_by(|a, b| { let far = |i: usize| (t[i].x - t[p].x).hypot(t[i].y - t[p].y); far(*a).total_cmp(&far(*b)) });
+            for b in bars { if self.chain_to(p, b) { break; } }
+        }
     }
     /// What lies and stands on a tile, in grains of stone (`Stuff::weighs`). It is asked what it is made of, not what it is.
     pub fn weight_on(&self, tx: i32, ty: i32) -> f32 {
@@ -303,8 +326,7 @@ impl World {
         let w = self.weight_on(x.floor() as i32, y.floor() as i32);
         // It does not dither: what lifted them may lose a little before they come down.
         let now = if w >= LIFTS || was == ENOUGH && w >= LIFTS * KEEPS { ENOUGH } else if w < FEELS { 0 } else if w < LIFTS * 0.5 { 1 } else { 2 };
-        let bars = self.cage_of(i);
-        if let Some(b) = bars { self.floor.things[b].state = now; }
+        let bars = self.pull_ends(i);
         if now != was {
             self.floor.things[i].state = now;
             self.events.push(Event { kind: Ev::PanMoves, x, y, n: (now > was) as u8 as f32, cells: (w / LIFTS * 100.) as u64, ..Default::default() });

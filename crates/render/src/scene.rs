@@ -886,11 +886,9 @@ fn dress(t: &Thing, level: &Level, veins: bool, leaf: f32, to: &mut Vec<Pose>) {
             open(Figure::Wallbow, gem_core::machines::drawn(t))
         }
         Sinker => open(Figure::Sinker, t.t), Lever => open(Figure::Lever, t.t), Line => still(gem_core::machines::made(t), at, t.face),
-        // Its chain runs in a groove to the bars it lifts.
-        Scale => {
-            for k in 0..(t.t - 0.5).round().max(0.) as i32 { let d = 0.47 + k as f32; to.push(still(Figure::Chain, [at[0] + t.face.cos() * d, at[1] + t.face.sin() * d, at[2]], t.face)); }
-            open(Figure::Pan, t.state.min(3) as f32 / 3.)
-        }
+        Scale => open(Figure::Pan, t.state.min(3) as f32 / 3.),
+        // They are drawn as they go up. What lifts them stays.
+        Bars => still(Figure::Chain, at, t.face),
         Forge => Pose { dead: !t.on, ..still(Figure::Forge, at, t.face) }, Cauldron => Pose { dead: !t.on, ..open(Figure::Cauldron, !t.on as u8 as f32) },
         Anvil => still(Figure::Anvil, at, askew), Tub => still(gem_core::props::tub(t), at, askew), Cask => still(Figure::Cask, at, t.face), Sac => still(Figure::Sac, at, askew), Sporecap if t.state == 0 => still(Figure::Sporecap, at, askew),
         Jar => still(gem_core::props::jar(t), at, askew), Lodestone => still(Figure::Lodestone, at, askew),
