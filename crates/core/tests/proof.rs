@@ -294,7 +294,7 @@ fn nobody_is_told_of_what_happens_far_off() {
         assert_eq!(all.iter().any(|l| l.starts_with("The forge goes out")), near, "{all:?}");
     }
     let mut lines = [0; 2];
-    for seed in 1..12 { for near in [true, false] {
+    for seed in gem_asked::among(1..12) { for near in [true, false] {
         let mut w = World::new(seed, data::Delver::ALL[0]);
         let Some(d) = w.floor.doors.iter().find(|d| d.kind == DoorKind::Door && !d.locked && !d.barred).cloned() else { continue };
         let (x, y) = d.center();
@@ -303,7 +303,8 @@ fn nobody_is_told_of_what_happens_far_off() {
         for p in [(2., 0.), (0., 2.)] { w.lab_light(x + p.0, y + p.1); }
         lines[near as usize] += told(&mut w, 15.).iter().filter(|l| l.starts_with("The door is alight") || l.starts_with("The fire is through")).count();
     } }
-    assert!(lines[0] == 0 && lines[1] > 0, "{lines:?}");
+    assert!(lines[0] == 0, "{lines:?}");
+    if gem_asked::all("how many there are of all the seeds") { assert!(lines[1] > 0, "{lines:?}"); }
 }
 
 /// What a bomb makes of a thing is that thing, once: not a grain more lies there than it was made of.

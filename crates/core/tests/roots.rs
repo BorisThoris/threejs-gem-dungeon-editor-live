@@ -18,7 +18,7 @@ fn cut(w: &mut World, i: usize) { for _ in 0..12 { if w.roots.runs[i].body.skin.
 
 #[test]
 fn roots_lie_on_stone_and_keep_out_of_the_way() {
-    for seed in 1..20 {
+    for seed in gem_asked::among(1..20) {
         let w = World::lab_roots(seed);
         assert!(w.roots.runs.len() > 20, "seed {seed}: only {}", w.roots.runs.len());
         for (i, r) in w.roots.runs.iter().enumerate() {
@@ -203,11 +203,11 @@ fn no_crumb_of_it_hangs_on_where_it_was_cut_through() {
 #[test]
 fn they_are_where_water_is() {
     let (mut near, mut far) = (0, 0);
-    for seed in 1..20 {
+    for seed in gem_asked::among(1..20) {
         let w = World::lab_roots(seed);
         // The pool lies from 12 to 16, along the far wall.
         for r in w.roots.runs.iter().filter(|r| r.up.is_none()) { let p = r.way[0].at; if (p.0 - 14.).hypot(p.1 - 3.) < 5. { near += 1; } else { far += 1; } }
     }
     // Three times as much wall is far from it as is near.
-    assert!(near > far, "{near} by the water, {far} away from it");
+    if gem_asked::all("how many there are of all the seeds") { assert!(near > far, "{near} by the water, {far} away from it"); }
 }

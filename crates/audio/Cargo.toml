@@ -22,5 +22,8 @@ cpal = { version = "0.18.2", features = ["wasm-bindgen"] }
 # Times each stage of the mix, for `examples/render speed`. Never in a shipped build.
 prof = []
 
+[dev-dependencies]
+gem_asked = { workspace = true }
+
 [lints]
 workspace = true

@@ -32,7 +32,7 @@ fn whoever_only_runs_is_caught() {
 #[test]
 fn whoever_heads_for_the_stair_at_once_gets_there() {
     let mut met = 0;
-    for seed in 0..24 {
+    for seed in gem_asked::seeds(24) {
         let mut w = World::new(seed * 7919 + 5, Delver::ALL[0]);
         w.mobs.clear();
         for t in &mut w.floor.things { if matches!(t.kind, ThingKind::Spikes | ThingKind::Dart | ThingKind::Flag) { t.gone = true; } }

@@ -132,7 +132,7 @@ fn every_piece_plays_and_none_drowns_the_rest() {
 fn walls_and_distance_tell() {
     let (mut open, mut shut) = (0, 0);
     // Some first rooms stand so open that hardly anything near is behind a wall.
-    for seed in 5..21 {
+    for seed in gem_asked::among(5..21) {
         let w = World::new(seed, Delver::Vagrant);
         let (f, p) = (&w.floor, &w.player);
         let mut ears = Ears::default();
@@ -148,7 +148,7 @@ fn walls_and_distance_tell() {
             if nav::clear(f, p.x, p.y, ex, ey, false) { open += 1; assert!(q.cut >= 1900.); } else { shut += 1; assert!(q.cut < 5000. && q.gain < 0.76); }
         } }
     }
-    assert!(open > 80 && shut > 80, "{open} {shut}");
+    if gem_asked::all("how many there are of all the seeds") { assert!(open > 80 && shut > 80, "{open} {shut}"); }
 }
 
 #[test]
@@ -239,7 +239,7 @@ fn a_pour_is_heard_through_a_pause_and_before_there_is_a_world() {
 
 /// Runs a fight until something has come off somebody: grains cannot be made by hand.
 fn a_grain() -> gem_core::ether::Grain {
-    for seed in 1..20 {
+    for seed in gem_asked::among(1..20) {
         let (mut w, mut bot) = (World::new(seed, Delver::Vagrant), Bot::new(true));
         for _ in 0..60 * 60 { let i = bot.play(&w); w.step(&i); w.events.clear(); if let Some(g) = w.grains.first() { return *g; } }
     }
