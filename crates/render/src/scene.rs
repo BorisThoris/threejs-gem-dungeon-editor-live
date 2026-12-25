@@ -897,7 +897,7 @@ fn mirrors(f: Figure) -> &'static [(V, V)] {
     ALL[f as usize].get_or_init(|| {
         let (p, mut parts) = (gem_matter::plan(f), vec![]);
         gem_matter::pose(f, Act::Idle, 0., &mut parts);
-        let mid = lying::side(f).mid;
+        let mid = lying::middle(f);
         let mut faces = Vec::<(V, V, f32)>::new();
         for q in p.slots.iter().filter(|q| !q.core && q.stuff.row().gloss >= MIRRORS) {
             let at = &parts[q.part as usize];
