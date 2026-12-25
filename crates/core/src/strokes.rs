@@ -133,9 +133,11 @@ impl World {
                     let t = &self.floor.things[i];
                     let (fire, z) = (is_alight(t), self.floor.foot_of(t));
                     if t.kind == ThingKind::Line && heavy && matches!(w, Bill | Flail | Spear) { self.tug_chain(i); break; }
-                    if fire && !takes_blows(t.kind) { self.spill(i, a); }
-                    else { let cut = self.aimed_at(a, point, z); self.lets_out(); self.chip(i, damage, a, cut); }
-                    if fire { self.light_blade(0.8); }
+                    // Aimed at what bears a flame, it cuts that. At any other height it goes through the fire, and that stops nothing.
+                    if fire && !self.below_flame(i, (t.x - x).hypotenuse(t.y - y)) { self.light_blade(0.8); continue; }
+                    let cut = self.aimed_at(a, point, z);
+                    self.lets_out();
+                    self.chip(i, damage, a, cut);
                     if sweep {
                         if !self.floor.things[i].gone { blocked.push((a, (WIDE / (d + WIDE)).arcsine())); }
                         continue;

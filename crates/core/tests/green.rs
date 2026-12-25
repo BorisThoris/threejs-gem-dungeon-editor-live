@@ -73,13 +73,13 @@ fn a_tree_that_is_cut_goes_over_and_leaves_its_stump() {
         let (mut w, i) = before_a_tree(seed, 6..9);
         let (x, y) = (w.floor.things[i].x, w.floor.things[i].y);
         w.player.weapon = if blade { Weapon::ALL[0] } else { *Weapon::ALL.iter().find(|k| k.info().balls > 0).unwrap() };
-        w.player.charges = 99;
+        w.player.charges = gem_core::tuning::CHARGES_MAX;
         let mut blows = 0;
         while trunk(&w).is_none_or(|t| t.0 < 500) && blows < 60 {
             assert!(!w.floor.things[i].gone, "it stands until it goes over");
             w.step(&Input { attack: true, aim: Some(-std::f32::consts::FRAC_PI_2), ..Default::default() });
             run(&mut w, 1.2, Input::default());
-            (w.player.x, w.player.y, w.player.face, w.player.charges) = (x, y + 1.2, -std::f32::consts::FRAC_PI_2, 99); blows += 1;
+            (w.player.x, w.player.y, w.player.face, w.player.charges) = (x, y + 1.2, -std::f32::consts::FRAC_PI_2, gem_core::tuning::CHARGES_MAX); blows += 1;
         }
         let whole = gem_matter::plan(gem_core::props::stance(&w.floor.things[i]).unwrap().0).slots.len();
         println!("{:?}: {blows} blows, {:?} of {whole}", w.player.weapon, trunk(&w));
