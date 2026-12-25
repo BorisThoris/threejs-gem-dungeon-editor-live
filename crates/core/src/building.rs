@@ -20,10 +20,22 @@ pub const SIDES: [(i32, i32); 4] = [(1, 0), (0, 1), (-1, 0), (0, -1)];
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Chip { pub side: u8, pub along: f32, pub h: f32, pub r: f32 }
 crate::pack::pack!(Chip { side, along, h, r });
+/// How much of a cube as wide as its half a hole is.
+const HALF_BALL: f32 = std::f32::consts::PI * 2. / 3.;
 /// One tile of wall with marks on it.
 #[derive(Clone, Debug, Default)]
 pub struct Marked { pub x: i32, pub y: i32, pub chips: Vec<Chip> }
 crate::pack::pack!(Marked { x, y, chips });
+impl Marked {
+    /// Whether something is out of the wall at a point in it, from any side.
+    pub(crate) fn bitten(&self, (x, y, h): (f32, f32, f32)) -> bool {
+        self.chips.iter().any(|c| {
+            let s = SIDES[c.side as usize];
+            let at = if s.0 != 0 { (self.x as f32 + 0.5 + s.0 as f32 * 0.5, self.y as f32 + c.along) } else { (self.x as f32 + c.along, self.y as f32 + 0.5 + s.1 as f32 * 0.5) };
+            (at.0 - x).hypotenuse(at.1 - y).hypotenuse(c.h - h) < c.r
+        })
+    }
+}
 /// A tile of wall that will not last. `left` of `WALL_STANDS` is what it can still take; `room` whose ground it will be, or
 /// -1, and `ground` how high that lies.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -57,7 +69,8 @@ impl Building {
     pub fn weak_at(&self, x: i32, y: i32) -> Option<&Weak> { self.weak.iter().find(|w| (w.x, w.y) == (x, y)) }
 
     /// Another mark on a tile of wall. One in an old one makes that deeper; the longest untouched wall makes room for a new one.
-    pub(crate) fn mark(&mut self, x: i32, y: i32, c: Chip) {
+    /// Says how much is out of the wall by it that was in it before, in cubic tiles.
+    pub(crate) fn mark(&mut self, x: i32, y: i32, c: Chip) -> f32 {
         self.rev += 1;
         let k = self.marked.iter().position(|m| (m.x, m.y) == (x, y)).unwrap_or_else(|| {
             if self.marked.len() < MARKED_MAX { self.marked.push(Marked::default()); self.marked.len() - 1 } else { self.next = (self.next + 1) % MARKED_MAX; self.next }
@@ -66,13 +79,14 @@ impl Building {
         if (m.x, m.y) != (x, y) { *m = Marked { x, y, chips: vec![] }; }
         let far = |o: &Chip| if o.side == c.side { (o.along - c.along).hypotenuse(o.h - c.h) } else { f32::MAX };
         let full = m.chips.len() >= CHIPS_MAX;
+        let grows = |o: &mut Chip| { let was = o.r.raised(3); o.r = (was + c.r.raised(3)).cube_root().smaller(CHIP_MOST); o.r.raised(3) - was };
         let near = m.chips.iter_mut().min_by(|a, b| far(a).against(&far(b)));
-        match near {
-            Some(o) if far(o) < o.r.larger(c.r) * 0.6 => o.r = (o.r.raised(3) + c.r.raised(3)).cube_root().smaller(CHIP_MOST),
-            _ if !full => m.chips.push(c),
+        HALF_BALL * match near {
+            Some(o) if far(o) < o.r.larger(c.r) * 0.6 => grows(o),
+            _ if !full => { m.chips.push(c); c.r.raised(3) }
             // No room for more holes: the nearest on that side grows, or the smallest of all goes.
-            Some(o) if o.side == c.side => o.r = (o.r.raised(3) + c.r.raised(3)).cube_root().smaller(CHIP_MOST),
-            _ => if let Some(o) = m.chips.iter_mut().min_by(|a, b| a.r.against(&b.r)) { *o = c; },
+            Some(o) if o.side == c.side => grows(o),
+            _ => m.chips.iter_mut().min_by(|a, b| a.r.against(&b.r)).map_or(0., |o| { let was = o.r.raised(3); *o = c; (c.r.raised(3) - was).larger(0.) }),
         }
     }
 }
@@ -173,14 +187,34 @@ impl World {
         let s = SIDES[m.side as usize];
         let g = self.floor.ground_at((m.x + s.0) as f32 + 0.5, (m.y + s.1) as f32 + 0.5);
         let r = (CHIP * force.cube_root()).smaller(CHIP_MOST);
-        self.building.mark(m.x, m.y, Chip { side: m.side, along: m.along, h: g + h, r });
+        let out = self.building.mark(m.x, m.y, Chip { side: m.side, along: m.along, h: g + h, r });
         // Half a ball of it is out of there, back towards whoever struck.
         let at = if s.0 != 0 { (m.x as f32 + 0.5 + s.0 as f32 * 0.53, m.y as f32 + m.along) } else { (m.x as f32 + m.along, m.y as f32 + 0.5 + s.1 as f32 * 0.53) };
         let ((of, rgb), way) = (self.wall_of(at.0, at.1, h, s), (s.1 as f32).arctangent2(s.0 as f32));
-        self.flies_off(of, rgb, (2.1 * (r / gem_matter::GRAIN).raised(3)) as u32, (at.0, at.1, h), Some(way), 1. + 0.3 * force, 0.9);
+        let real = self.wall_yields((of, rgb), out, (at.0, at.1, h), way, 1. + 0.3 * force);
+        self.flies_off(of, rgb, ((2.1 * (r / gem_matter::GRAIN).raised(3)) as u32).saturating_sub(real), (at.0, at.1, h), Some(way), 1. + 0.3 * force, 0.9);
         self.strikes_fire(of, (at.0, at.1, h), Some(way), (0.05 * force).larger(crate::tuning::flakes::DULL_RING));
         self.strain(m.x, m.y, (-s.0, -s.1), force);
         if self.building.weak_at(m.x, m.y).is_none() && self.wall_gives(m.x, m.y) { self.wall_struck(m.x, m.y, m.side as usize, m.along, g + h, force); }
+    }
+
+    /// So much has come out of a wall, in cubic tiles, and no more or less than that is there now: a few chips fly, and whoever is quick
+    /// has them as what they are; the rest lies at its foot. What does not crumble splinters, and is dust. Says how many fly.
+    pub(crate) fn wall_yields(&mut self, (of, rgb): (Stuff, [u8; 3]), much: f32, at: (f32, f32, f32), way: f32, speed: f32) -> u32 {
+        use gem_matter::GRAIN;
+        let all = (much / GRAIN.raised(3)).round() as u32;
+        let Some(into) = crate::crumbs::settles_as(of) else { return 0 };
+        // In a hole that is not through yet there is no floor: it comes out on this side.
+        let at = { let to = self.within(at.0, at.1); (to.0, to.1, at.2) };
+        let n = if self.grains.len() < crate::tuning::ether::GRAINS_MAX / 2 { all.smaller(CHIPS_FLY) } else { 0 };
+        self.pour(into, at.0, at.1, (all - n) as f32 * crate::crumbs::BIT);
+        // Dice of its own, by when and where: nothing else falls out differently for it, nor after a save.
+        let mut d = Rng::named(self.seed ^ self.time.to_bits().wrapping_mul(0x9e37_79b1) ^ at.0.to_bits().rotate_left(8) ^ at.1.to_bits().rotate_left(16) ^ at.2.to_bits(), "chips");
+        for _ in 0..n {
+            let (a, v) = (way + d.between(-0.9, 0.9), speed * d.between(0.4, 1.));
+            self.free(crate::ether::Grain::chip(at, crate::ether::Mind::Fly, (a.cosine() * v, a.sine() * v, d.between(0.3, 1.4)), of, rgb));
+        }
+        n
     }
 
     /// A blade that found nobody finds the building: a pillar in front of it, or the wall.
@@ -236,7 +270,10 @@ impl World {
                 let (along, up, k) = { let r = self.rng(); (r.between(0.05, 0.95), r.between(0.05, 0.5 + 1.3 * near), r.between(0.5, 1.)) };
                 let s = SIDES[side as usize];
                 let g = self.floor.ground_at((bx + s.0) as f32 + 0.5, (by + s.1) as f32 + 0.5);
-                self.building.mark(bx, by, Chip { side, along, h: g + up, r: (CHIP * (BLAST * near * k).cube_root()).smaller(CHIP_MOST) });
+                let out = self.building.mark(bx, by, Chip { side, along, h: g + up, r: (CHIP * (BLAST * near * k).cube_root()).smaller(CHIP_MOST) });
+                let at = if s.0 != 0 { (bx as f32 + 0.5 + s.0 as f32 * 0.53, by as f32 + along) } else { (bx as f32 + along, by as f32 + 0.5 + s.1 as f32 * 0.53) };
+                let of = self.wall_of(at.0, at.1, up, s);
+                self.wall_yields(of, out, (at.0, at.1, up), (s.1 as f32).arctangent2(s.0 as f32), 2.);
             }
             let s = SIDES[side as usize];
             self.strain(bx, by, (-s.0, -s.1), BLAST * near);

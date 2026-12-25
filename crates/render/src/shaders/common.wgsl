@@ -184,6 +184,7 @@ fn band(l: vec3f, dots: f32) -> vec3f {
 /// Snow at a point: how deep, how much water is in it or in the ground under it, and how packed, 0 to 1 each; packed as hard as
 /// ice above 0.8. It is in the picture of the pools, where no pool lies: `gem_core::snow::shown`. For fragments only.
 const ICE: i32 = 17; // its place in `Stuff`
+const EARTH: f32 = 35.0; // its name in the pools, one more than its place
 fn flakes(c: vec2i) -> vec3f {
     let v = textureLoad(ground, clamp(c, vec2i(0), vec2i(i32(CELLS) * MAP - 1)), 0);
     if (v.r > 0.0) { return vec3f(0.0, 0.0, 0.0); }

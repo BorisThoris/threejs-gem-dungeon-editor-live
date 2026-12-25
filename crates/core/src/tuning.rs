@@ -303,6 +303,8 @@ pub mod building {
     /// How wide a hole one of damage makes; it goes with the cube root. And the widest there is.
     pub const CHIP: f32 = 0.08;
     pub const CHIP_MOST: f32 = 0.42;
+    /// So many grains of what comes out of one hole fly as chips; the rest is at the wall's foot at once.
+    pub const CHIPS_FLY: u32 = 6;
     /// A bomb against a wall, in the same measure as a blade, and the bites it takes out of each face.
     pub const BLAST: f32 = 48.;
     pub const BLAST_CHIPS: usize = 4;
@@ -2207,6 +2209,8 @@ pub mod masonry {
     /// So much of a wall, in blocks of half a tile each way, lies so near together; any more there goes to bits.
     pub const HEAP: f32 = 2.;
     pub const HEAP_R: f32 = 0.8;
+    /// So much more one counts for there than is left of it, if blows took their bite of it before it fell: three in a hundred is the most they take.
+    pub const NICKED: f32 = 1.03;
     /// Pieces that come out in one step.
     pub const OUTS: usize = 3;
     /// How high somebody is who has to get through, and between which heights over the ground a hole is one to look through.
@@ -3465,6 +3469,8 @@ pub mod drifts {
     pub const CHIP: f32 = 0.2;
     pub const CHIPS: u32 = 3;
     pub const ROLLS: f32 = 0.6;
+    /// How long one that nobody takes lies there before it is one more grain of what it lies on, in seconds.
+    pub const SETTLES: f32 = 60.;
     /// Creatures kick it on as well: from this fast on, in tiles a second, no higher over the ground than this, and no further from the
     /// player, in tiles.
     pub const KICK_RUNS: f32 = 2.8;

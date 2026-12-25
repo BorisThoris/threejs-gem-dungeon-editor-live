@@ -261,17 +261,15 @@ fn carved(from_: vec2f, deep: f32, look: vec3f, under: f32) -> vec3f {
     var glow = aux.a; var gloss = 0.06;
     if (g.gas.y > 0.5 && g.sun.w > 0.5 && kind != 1u && !water) { let on = lies_built(color, m.at, out_, select(9.0, m.uv.y * m.size.y, wall && (by & 4u) == 0u)); color = on.rgb; gloss = max(gloss, on.gloss); }
     let e = edges(m);
-    // Earth that has come through a wall, or lies on the land, in the same grains as any other. Round the hole the ends of
-    // what is broken still stick out, here further and there less.
+    // Earth that has come through a wall, or lies on the land: grain by grain what the bank has under that name, as in the heap before
+    // it. Round the hole what is broken sticks out, the pale stones of it further and the dark joints less.
     var earth = m.meta_.w == 127u && kind != 1u;
     if (earth) {
-        let p = floor(select(m.at.xy, vec2f(dot(m.at, side), m.at.z), wall) * 16.0);
-        if (wall && lap(by, e) < 0.02 + 0.17 * noise(p * 0.45 + 13.0)) { earth = false; color *= 0.6; }
+        if (wall && lap(by, e) < 0.02 + 0.22 * smoothstep(0.04, 0.16, luma(color))) { earth = false; color *= 0.6; }
         else {
-            let b = blight_at(m.at.xy); let sharp = 1.0 - smoothstep(9.0, 26.0, distance(m.at, g.eye.xyz));
-            let k = floor(clamp(noise(p * 0.12) * 0.6 + mix(0.5, hash(p), sharp) * 0.45 - 0.02, 0.0, 1.0) * 5.0) / 4.0;
-            // Damp, and so darker than a path in the sun.
-            color = mix(tint(PATH_DARK, b), tint(PATH_LIGHT, b), k).rgb * vec3f(0.5, 0.45, 0.42);
+            // None is moist right through, but behind a wall it never dries.
+            let ink = to_linear(name_of(EARTH, 0).rgb);
+            color = ink * (0.6 + 0.6 * hash3(floor(m.at * GRAINS) + 5.0)) * select(1.0, 0.7, wall);
             n = facet; glow = 0.0; gloss = 0.0;
         }
     }

@@ -720,7 +720,11 @@ impl World {
             for (side, s) in SIDES.iter().enumerate() { if self.floor.tile(x + s.0 as f32, y + s.1 as f32).open() {
                 let g = self.floor.ground_at(x + s.0 as f32, y + s.1 as f32);
                 let along = if s.0 != 0 { my - y.floor() } else { mx - x.floor() }.clamp(0.1, 0.9);
-                self.building.mark(x as i32, y as i32, Chip { side: side as u8, along, h: h.larger(g + 0.1), r: GROWS });
+                let out = self.building.mark(x as i32, y as i32, Chip { side: side as u8, along, h: h.larger(g + 0.1), r: GROWS });
+                let at = if s.0 != 0 { (x + s.0 as f32 * 0.53, y.floor() + along) } else { (x.floor() + along, y + s.1 as f32 * 0.53) };
+                let up = (h - g).larger(0.1);
+                let of = self.wall_of(at.0, at.1, up, *s);
+                self.wall_yields(of, out, (at.0, at.1, up), (s.1 as f32).arctangent2(s.0 as f32), 0.6);
             } }
         }
         if self.floor.walls.over < HOLDS_ON { return; }
@@ -867,7 +871,7 @@ impl World {
         }
     }
     fn wall_drops(&mut self, b: &Block, mut mid: (f32, f32), span: (f32, f32), size: [i32; 3]) {
-        let shove = b.shove;
+        let (shove, lay) = (b.shove, mid);
         let (x, y) = (mid.0.floor() as i32, mid.1.floor() as i32);
         let i = (y * self.floor.w + x) as usize;
         let tall = (span.1 - span.0) * 0.5;
@@ -885,16 +889,23 @@ impl World {
                 if !self.floor.tile(mid.0, mid.1).open() || there(self, mid) { return self.rain(was.0, was.1, 0.3, span.0.larger(0.1), 24); }
             }
         }
+        // What was struck out of the wall here lies at its foot already, unless it is of what leaves nothing there.
+        let marked: Vec<_> = self.building.marked.iter().filter(|m| crate::crumbs::settles_as(b.of).is_some() && (m.x as f32 + 0.5 - lay.0).hypotenuse(m.y as f32 + 0.5 - lay.1) < 3.).cloned().collect();
         // On a heap that is high enough already it goes to bits: nobody is to be walled in by what they broke.
-        let lies: usize = self.lost.iter().filter(|l| l.figure == gem_matter::Figure::Block && (l.at.0 - mid.0).hypotenuse(l.at.1 - mid.1) < HEAP_R).map(|l| l.body.left as usize).sum();
-        if lies as f32 + (size[0] * size[1] * size[2]) as f32 > HEAP * WHOLE { return self.rain(mid.0, mid.1, 0.3, span.0.larger(0.1), 24); }
+        // One with a nick in it is as much in the way as a whole one.
+        let each = if marked.is_empty() { 1. } else { NICKED };
+        let lies: f32 = self.lost.iter().filter(|l| l.figure == gem_matter::Figure::Block && (l.at.0 - mid.0).hypotenuse(l.at.1 - mid.1) < HEAP_R).map(|l| l.body.left as f32 * each).sum();
+        if lies + (size[0] * size[1] * size[2]) as f32 > HEAP * WHOLE { return self.rain(mid.0, mid.1, 0.3, span.0.larger(0.1), 24); }
         // The figure is a long stone along y as it is posed. As much of that as this one was large.
         let turn = size[0] > size[1];
         let (wide, long) = if turn { (size[1], size[0]) } else { (size[0], size[1]) };
         let half = V(wide as f32, long as f32, size[2] as f32) * (GRAIN / 2.);
         let foot = span.0 - self.floor.ground_at(mid.0, mid.1);
         let (r, v) = { let id = self.sim.next_id; let mut d = crate::rng::Rng::named(self.seed ^ id.wrapping_mul(0x9e37_79b1), "stone"); (V(d.between(-0.8, 0.8), d.between(-0.8, 0.8), d.between(-0.5, 0.5)), V(shove.0 * 1.3 + d.between(-0.2, 0.2), shove.1 * 1.3 + d.between(-0.2, 0.2), 0.)) };
-        let fell = self.block_falls(gem_matter::Figure::Block, V(mid.0, mid.1, foot.larger(0.02)), if turn { std::f32::consts::FRAC_PI_2 } else { 0. }, b.of, |q| q.0.abs() <= half.0 && q.1.abs() <= half.1 && q.2 <= half.2 * 2., v, V(-v.1, v.0, 0.) * 0.8 + r);
+        // It falls without what is out of it.
+        let whole = |q: V| q.0.abs() <= half.0 && q.1.abs() <= half.1 && q.2 <= half.2 * 2.;
+        let there = |q: V| { let (a, b) = if turn { (-q.1, q.0) } else { (q.0, q.1) }; !marked.iter().any(|m| m.bitten((lay.0 + a, lay.1 + b, span.0 + q.2))) };
+        let fell = self.block_falls(gem_matter::Figure::Block, V(mid.0, mid.1, foot.larger(0.02)), if turn { std::f32::consts::FRAC_PI_2 } else { 0. }, b.of, |q| whole(q) && there(q), v, V(-v.1, v.0, 0.) * 0.8 + r);
         // What was beaten out of it is cracked all through. And what comes after it costs whoever is at it no more than that does.
         let hand = self.floor.walls.hand;
         let theirs = hand.2 > 0. && self.time - hand.2 < AT_IT && (hand.0 - mid.0).hypotenuse(hand.1 - mid.1) < AT_IT_R;
