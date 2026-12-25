@@ -338,6 +338,7 @@ impl Scene {
         for t in &f.things { mix(&mut self.keys[t.room], t.gone as u64 | (t.on as u64) << 1 | (t.state.min(3) as u64) << 2 | (t.n as u64 & 255) << 4 | ((veins && t.kind == ThingKind::Vein) as u64) << 12 | (t.id as u64) << 16); }
         // Parts of machines move a little at a time, and are seen to.
         for t in f.things.iter().filter(|t| matches!(t.kind, ThingKind::Wallbow | ThingKind::Sinker | ThingKind::Lever | ThingKind::Sluice | ThingKind::Chime)) { mix(&mut self.keys[t.room], (t.t.clamp(0., 1.) * 40.) as u64 | (t.v as u64) << 8 | (t.id as u64) << 16); }
+        for t in f.things.iter().filter(|t| t.kind == ThingKind::Pendulum) { mix(&mut self.keys[t.room], (gem_core::blades::share(t) * 4000.) as u64 | (t.id as u64) << 16); }
         // A leaf's year goes on slowly, and is looked at again now and then.
         if let Some(w) = s.world { for (i, leaf) in w.leaves.all() { if let Some(t) = f.things.get(i) { mix(&mut self.keys[t.room], (leaf * 16.) as u64); } } }
         if let Some(w) = s.world { for p in &w.props { mix(&mut self.keys[f.things[p.thing].room], 91 + p.thing as u64); } }
@@ -885,7 +886,7 @@ fn dress(t: &Thing, level: &Level, veins: bool, leaf: f32, to: &mut Vec<Pose>) {
             for k in 0..t.v { let d = if k == 0 { gem_matter::machines::BOLT_OUT } else { gem_matter::machines::BOLT_OUT - 0.03 }; to.push(still(Figure::DartBolt, [at[0] + o.0 * d, at[1] + o.1 * d, at[2] + gem_matter::machines::BOLT_H + if k == 0 { 0. } else { 0.01 + 0.09 * k as f32 }], t.face)); }
             open(Figure::Wallbow, gem_core::machines::drawn(t))
         }
-        Sinker => open(Figure::Sinker, t.t), Lever => open(Figure::Lever, t.t), Chime => open(Figure::Chime, t.t), Line => still(gem_core::machines::made(t), at, t.face),
+        Sinker => open(Figure::Sinker, t.t), Lever => open(Figure::Lever, t.t), Chime => open(Figure::Chime, t.t), Pendulum => Pose { act: Act::Open, t: gem_core::blades::share(t), ..still(Figure::Pendulum, at, t.face) }, Line => still(gem_core::machines::made(t), at, t.face),
         Scale => open(Figure::Pan, t.state.min(3) as f32 / 3.),
         // They are drawn as they go up. What lifts them stays.
         Bars => still(Figure::Chain, at, t.face),

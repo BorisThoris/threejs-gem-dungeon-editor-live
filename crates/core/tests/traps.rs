@@ -460,6 +460,8 @@ fn the_wire_comes_out_of_a_dead_plate_once() {
 }
 
 // ---------------------------------------------------------------- where they really are
+/// Until no blade swings any more.
+fn hangs_still(w: &mut World) { for _ in 0..40 { if !w.floor.things.iter().any(|t| t.kind == ThingKind::Pendulum && !t.gone && t.state == 1) { return; } pin(w, 0.5, Ev::Kill); } panic!("a blade never came to rest"); }
 /// All the traps of a floor at once, each with somebody set down on it: a world for every one of them would take a quarter of an
 /// hour. Every third is tried with a blade as well.
 #[test]
@@ -486,9 +488,9 @@ fn every_trap_on_a_real_floor_can_be_dealt_with_in_two_ways() {
         };
         let bare = stood(&mut whole.clone());
         // The stone sets off every dart there is as it lands, and those have to be out of the air.
-        let stone = { let mut w = whole.clone(); for t in &traps { heap(&mut w, Stuff::Stone, t.1, t.2, 60); } pin(&mut w, 2., Ev::Kill); stood(&mut w) };
+        let stone = { let mut w = whole.clone(); for t in &traps { heap(&mut w, Stuff::Stone, t.1, t.2, 60); } pin(&mut w, 2., Ev::Kill); hangs_still(&mut w); stood(&mut w) };
         // A bomb fells pillars too: nobody is set down until those have landed.
-        let bomb = { let mut w = whole.clone(); for t in &traps { w.lab_bomb(t.1 + 0.2, t.2); } pin(&mut w, 4.5, Ev::Boom); settle(&mut w); let up = stood(&mut w); traps.iter().zip(up).map(|(t, up)| up && w.floor.things[t.0].state == DEAD).collect::<Vec<_>>() };
+        let bomb = { let mut w = whole.clone(); for t in &traps { w.lab_bomb(t.1 + 0.2, t.2); } pin(&mut w, 4.5, Ev::Boom); settle(&mut w); hangs_still(&mut w); let up = stood(&mut w); traps.iter().zip(up).map(|(t, up)| up && w.floor.things[t.0].state == DEAD).collect::<Vec<_>>() };
         for t in traps.iter().step_by(3) {
             // With a sword that is whole: one that has to do for all of them snaps on the way.
             let mut w = whole.clone();

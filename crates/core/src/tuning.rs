@@ -3433,6 +3433,23 @@ pub mod routes {
     pub const TENORS: [[f32; 4]; 5] = [[3., -5., -2., -9.], [-3., 3., -2., -9.], [-3., -5., 3., -9.], [-3., -5., -2., 5.], [0., -2., 0., -9.]];
 }
 /// Parts of machines: see `crate::machines`.
+pub mod blades {
+    /// What it loses of its swing in a second, as a power of e, and how little of it is left when it hangs still, in radians.
+    pub const SLOWS: f32 = 0.25;
+    pub const HANGS: f32 = 0.12;
+    /// Tiles a second below which it only pushes, and what it does to furniture.
+    pub const CUTS: f32 = 2.;
+    pub const HURTS: i32 = 3;
+    /// How low it has to be for something on the floor to stop it.
+    pub const STOPS_AT: f32 = 0.7;
+    /// Half of its edge along the swing, and across.
+    pub const WIDE: f32 = 0.30;
+    pub const THICK: f32 = 0.12;
+    /// Tiles to each side that have to be free, how high a roof its beam reaches, and how many of the plates have one and not a bow.
+    pub const SPANS: i32 = 2;
+    pub const ROOFS: std::ops::RangeInclusive<f32> = 3.0..=3.7;
+    pub const SHARE: f32 = 0.2;
+}
 pub mod ropes {
     /// How far under the roof a rope runs, and out from the wall where it comes down.
     pub const UNDER_ROOF: f32 = 0.10;

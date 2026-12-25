@@ -8,6 +8,7 @@ pub mod beams;
 pub mod beings;
 pub mod blind;
 pub mod blame;
+pub mod blades;
 pub mod blaze;
 pub mod blows;
 pub mod bot;

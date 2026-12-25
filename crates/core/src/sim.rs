@@ -1565,6 +1565,7 @@ impl World {
                 Lever => self.lever_step(i),
                 Cleat => self.cleat_step(i),
                 Chime => self.chime_step(i),
+                Pendulum => self.blade_step(i),
                 Sluice => self.gate_step(i),
                 Bomb if t.on => {
                     let t = &mut self.floor.things[i];

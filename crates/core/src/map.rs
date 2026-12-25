@@ -137,6 +137,8 @@ pub enum ThingKind {
     Rope,
     /// A small bell on a wall that a chain rings.
     Chime,
+    /// A blade on a beam: see `crate::blades`.
+    Pendulum,
 }
 pack_enum!(ThingKind {
     Gem, Chest, Key, Brazier, Torch, Pillar, Barrel, Crate, Urn, Statue, Table, Shelf, Bones, Rubble, Web, Mushroom, Banner, Spikes, Dart, Flag,
@@ -154,6 +156,7 @@ pack_enum!(ThingKind {
     Lever,
     Rope,
     Chime,
+    Pendulum,
 });
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
 pub enum Goods { #[default] None, /// The nth relic the shop offers.

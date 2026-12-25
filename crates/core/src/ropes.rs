@@ -1,4 +1,4 @@
-//! The rope a lamp hangs by. It goes from the lamp along under the roof to the wall, and down that to a cleat, and it holds for as long
+//! The rope a lamp hangs by, or a blade is held up by. It goes from the lamp along under the roof to the wall, and down that to a cleat, and it holds for as long
 //! as it is whole from one end to the other: wherever it is cut, the lamp comes down. Somebody may also let it go at the cleat, by hand,
 //! or a plate may, at the other end of a chain (`machines`). What rests on it is in `support`.
 //!
@@ -35,6 +35,9 @@ pub(crate) fn whole(f: Figure, b: &Body) -> bool {
     left == all
 }
 
+/// What a rope can hold, and still does.
+fn held(t: &Thing) -> bool { !t.gone && (t.kind == ThingKind::Lamp || t.kind == ThingKind::Pendulum && t.state == crate::blades::UP) }
+
 impl World {
     /// The rope of every lamp that hangs without one.
     pub(crate) fn ropes_lay(&mut self) {
@@ -43,9 +46,11 @@ impl World {
             if t.kind != ThingKind::Cleat || t.gone || t.on { continue; }
             let (lamp, foot, face) = (t.n as usize, (t.x, t.y), t.face);
             let f = &self.floor;
-            let Some(l) = f.things.get(lamp).filter(|l| l.kind == ThingKind::Lamp && !l.gone) else { continue };
+            let Some(l) = f.things.get(lamp).filter(|l| held(l)) else { continue };
             if f.things.iter().any(|r| r.kind == ThingKind::Rope && r.n == lamp as i32) { continue; }
-            let (from, room) = ((l.x, l.y), l.room);
+            // A blade is held by its end, and that is lower than a lamp's ring.
+            let blade = l.kind == ThingKind::Pendulum;
+            let (from, room, roof) = (if blade { let e = crate::blades::edge(l); (e.0, e.1) } else { (l.x, l.y) }, l.room, if blade { f.ceil_at(l.x, l.y) } else { l.t });
             // It comes down the wall as far out as the cleat has it.
             let to = (foot.0 + face.cos() * OUT, foot.1 + face.sin() * OUT);
             // Over the middle of the tile before it, or it would go through the corner of a wall beside it.
@@ -56,7 +61,7 @@ impl World {
             let at = |k: f32| (from.0 + dx * k, from.1 + dy * k);
             // Straight, and so as high as the lowest roof on its way lets it be.
             let floor = f.ground_at(to.0, to.1);
-            let high = (0..=(n as i32 * 4)).map(|k| at(k as f32 / (n * 4.))).map(|p| f.ceil_at(p.0, p.1)).fold(l.t, f32::min) - UNDER_ROOF;
+            let high = (0..=(n as i32 * 4)).map(|k| at(k as f32 / (n * 4.))).map(|p| f.ceil_at(p.0, p.1)).fold(roof, f32::min) - UNDER_ROOF;
             let high = high.max(floor + CLEAT_TOP);
             for k in 0..n as i32 {
                 let p = at((k as f32 + 0.5) / n);
@@ -68,6 +73,7 @@ impl World {
             let ground = self.floor.ground_at(last.0, last.1);
             let t = self.floor.add_thing(ThingKind::Rope, last.0, last.1, room);
             (t.n, t.t, t.face, t.v) = (lamp as i32, high - ground, face, 2);
+            if blade { let ground = self.floor.ground_at(from.0, from.1); let t = self.floor.add_thing(ThingKind::Rope, from.0, from.1, room); (t.n, t.t, t.face, t.v) = (lamp as i32, high - ground - 0.5, 0., 1); }
             // From where the cleat's own rope ends, if the roof is higher than that.
             let up = high - floor - CLEAT_TOP;
             for k in 0..up.ceil() as i32 {
@@ -94,7 +100,7 @@ impl World {
     /// The lamp that is made fast here, if it still hangs and is not coming down.
     pub(crate) fn lamp_of(&self, cleat: usize) -> Option<usize> {
         let t = self.floor.things.get(cleat).filter(|t| t.kind == ThingKind::Cleat && !t.gone && !t.on)?;
-        let l = self.floor.things.get(t.n as usize).filter(|l| l.kind == ThingKind::Lamp && !l.gone)?;
+        let l = self.floor.things.get(t.n as usize).filter(|l| held(l))?;
         (!self.building.falls.iter().any(|f| f.load == Load::Hangs(l.id))).then_some(l.id)
     }
     /// The rope runs off its cleat, whoever or whatever did it.

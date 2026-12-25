@@ -79,7 +79,7 @@ impl Hud {
     pub fn events(&mut self, w: &World, events: &[Event]) {
         for e in events {
             match e.kind { Ev::Hurt => (self.hurt, self.hurt_at, self.hurt_by) = (0., (e.x, e.y), w.mobs.iter().find(|m| !m.gone && (m.x - e.x).hypot(m.y - e.y) < 0.2).map(|m| m.id)), Ev::Hit => self.hit = 0., Ev::Kill => self.kill = 0., Ev::Wound => self.ail = gem_core::wounds::Ail::ALL.get(e.cells as usize).map(|a| (*a, 0.)), _ => {} }
-            let Some((text, far)) = (e.kind == Ev::BowDraws && e.n > 3.5).then_some(if e.n > 4.5 { ("a small bell", 24.) } else { ("a chain, running over iron", 10.) }).or(caption(e.kind)).or((e.kind == Ev::Shift && e.n > 0.5).then_some(("something loose inside", 6.))) else { continue };
+            let Some((text, far)) = (e.kind == Ev::BowDraws && e.n > 3.5).then_some(if e.n > 5.5 { ("a blade, going by", 8.) } else if e.n > 4.5 { ("a small bell", 24.) } else { ("a chain, running over iron", 10.) }).or(caption(e.kind)).or((e.kind == Ev::Shift && e.n > 0.5).then_some(("something loose inside", 6.))) else { continue };
             if (e.x - w.player.x).hypot(e.y - w.player.y) > far { continue; }
             // Whoever minds its own business may walk about.
             if e.kind == Ev::Tread && !w.mobs.iter().any(|m| m.id as u64 == e.cells && m.mode == gem_core::Mode::Chase) { continue; }

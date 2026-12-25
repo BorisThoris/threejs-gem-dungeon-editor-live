@@ -209,21 +209,21 @@ fn two_plates_in_one_row_let_the_same_bow_go() {
 }
 /// Most plates on real floors get their bow. What cannot have one is not there.
 #[test]
-fn every_plate_on_a_floor_has_a_bow_or_a_lamp_over_it_or_a_bell() {
-    let (mut with, mut without, mut lamps, mut bells) = (0, 0, 0, 0);
+fn every_plate_on_a_floor_has_a_bow_or_something_over_it_or_a_bell() {
+    let (mut with, mut without, mut lamps, mut bells, mut blades) = (0, 0, 0, 0, 0);
     for seed in 0..40 { for depth in 1..=3 {
         let w = World::lab_on(Floor::generate(seed * 7919 + 5, depth, Options::default()));
         for t in w.floor.things.iter().filter(|t| t.kind == ThingKind::Dart) {
             if t.gone { without += 1; continue; }
             match w.pull_ends(t.id).map(|e| w.floor.things[e].kind) {
-                Some(ThingKind::Cleat) => lamps += 1,
+                Some(ThingKind::Cleat) => { let c = &w.floor.things[w.pull_ends(t.id).unwrap()]; if w.floor.things[c.n as usize].kind == ThingKind::Lamp { lamps += 1; } else { blades += 1; } }
                 Some(ThingKind::Chime) => bells += 1,
                 _ => { with += 1; assert!(pulls_a_bow(&w, t.id), "seed {seed} depth {depth}"); }
             }
         }
     } }
-    println!("{with} with a bow, {lamps} under a lamp, {bells} with a bell, {without} without");
-    assert!(with > without * 2 && lamps > 0 && bells > 0, "{with}, {lamps}, {bells} and {without}");
+    println!("{with} with a bow, {lamps} under a lamp, {bells} with a bell, {blades} under a blade, {without} without");
+    assert!(with > without * 2 && lamps > 0 && bells > 0 && blades > 0, "{with}, {lamps}, {bells}, {blades} and {without}");
 }
 /// What a dart, a sword, a guard's pouch and a stone weigh beside what sets a plate off.
 #[test]
@@ -303,5 +303,84 @@ fn a_bell_wakes_who_sleeps_across_the_room_and_without_its_clapper_it_only_knock
         w.step(&Input { aim: Some(0.), ..Default::default() });
         assert_eq!(rings(&w) == 1, !dumb);
         assert_eq!(w.mobs[0].mode != Mode::Sleep, !dumb, "{:.1} tiles off", (far.0 - at.0).hypot(far.1 - at.1));
+    }
+}
+
+/// A lab with a blade over a plate. The plate, the blade and the cleat.
+fn bladed() -> (World, usize, usize, usize) {
+    let mut w = World::lab(5);
+    w.mobs.clear();
+    let plate = w.floor.add_thing(ThingKind::Dart, AT.0, AT.1, 0).id;
+    assert!(w.blade_for(plate), "no roof for one");
+    let cleat = w.pull_ends(plate).expect("a chain to the cleat");
+    let blade = w.floor.things[cleat].n as usize;
+    assert_eq!((w.floor.things[cleat].kind, w.floor.things[blade].kind), (ThingKind::Cleat, ThingKind::Pendulum));
+    (w, plate, blade, cleat)
+}
+
+#[test]
+fn a_blade_is_drawn_where_the_rules_have_its_edge() {
+    let (w, _, blade, _) = bladed();
+    let mut t = w.floor.things[blade].clone();
+    t.face = 0.;
+    for (state, secs) in [(0, 0.), (1, 0.4), (1, 0.8), (1, 1.5)] {
+        (t.state, t.t) = (state, secs);
+        let mut parts = vec![];
+        gem_matter::pose(Figure::Pendulum, gem_matter::Act::Open, gem_core::blades::share(&t), &mut parts);
+        let p = gem_matter::plan(Figure::Pendulum);
+        let all: Vec<_> = p.slots.iter().filter(|s| s.zone == gem_matter::Zone::Held).map(|s| parts[s.part as usize].put(s.at)).collect();
+        assert!(!all.is_empty());
+        let mean = |f: fn(&gem_matter::V) -> f32| all.iter().map(f).sum::<f32>() / all.len() as f32;
+        let (x, z, e) = (mean(|q| q.0), mean(|q| q.2), gem_core::blades::edge(&t));
+        assert!((x - (e.0 - t.x)).abs() < 0.4 && (z - e.2).abs() < 0.4, "after {secs}: drawn at {x:.2}, {z:.2}, and it cuts at {:.2}, {:.2}", e.0 - t.x, e.2);
+    }
+}
+
+#[test]
+fn whoever_treads_under_a_blade_is_cut_and_whoever_goes_on_is_not() {
+    for stays in [true, false] {
+        let (mut w, _, blade, _) = bladed();
+        w.player.safe_until = 0.;
+        let lives = w.player.lives;
+        let mut hurt = false;
+        for k in 0..240 {
+            let at = if k < 6 || stays { AT } else { (3.5, 10.5) };
+            let p = &mut w.player; (p.x, p.y, p.px, p.py) = (at.0, at.1, at.0, at.1);
+            w.step(&Input { aim: Some(0.), ..Default::default() });
+            hurt |= w.player.lives < lives;
+        }
+        assert!(w.floor.things[blade].state != 0, "it was let go");
+        assert_eq!(hurt, stays);
+    }
+}
+
+#[test]
+fn a_blade_swings_less_and_less_and_hangs_still_and_is_spent() {
+    let (mut w, _, blade, cleat) = bladed();
+    (w.player.x, w.player.y) = (3.5, 10.5);
+    w.lab_uses(cleat);
+    let (mut most, mut last) = (vec![], 0f32);
+    for k in 0..60 * 14 {
+        w.player.lives = 9;
+        w.step(&Input { aim: Some(0.), ..Default::default() });
+        if w.floor.things[blade].state == 1 { last = last.max(gem_core::blades::angle(&w.floor.things[blade]).0.abs()); }
+        if k % 180 == 179 { most.push(std::mem::take(&mut last)); }
+    }
+    println!("{most:.2?}");
+    assert!(most.windows(2).all(|p| p[1] < p[0] || p[1] == 0.) && most[0] > 0.8);
+    let t = &w.floor.things[blade];
+    assert!(t.state == 2 && gem_core::blades::angle(t).0 == 0.);
+    assert!(!w.floor.things.iter().any(|t| t.kind == ThingKind::Rope && !t.gone), "its rope came down");
+}
+
+#[test]
+fn a_guard_under_a_blade_falls_and_a_statue_stops_it() {
+    for stone in [false, true] {
+        let (mut w, _, blade, cleat) = bladed();
+        (w.player.x, w.player.y) = (3.5, 10.5);
+        if stone { w.lab_rest(ThingKind::Statue, AT.0, AT.1); } else { w.lab_guard(AT.0, AT.1, false); }
+        w.lab_uses(cleat);
+        for _ in 0..180 { w.player.lives = 9; for m in w.mobs.iter_mut().filter(|m| m.mode != Mode::Dead) { m.set(Mode::Stagger); m.timer = 9.; (m.x, m.y) = AT; } w.step(&Input { aim: Some(0.), ..Default::default() }); }
+        if stone { assert_eq!(w.floor.things[blade].state, 2, "it is wedged"); } else { assert!(w.mobs.iter().all(|m| m.gone || m.mode == Mode::Dead)); }
     }
 }

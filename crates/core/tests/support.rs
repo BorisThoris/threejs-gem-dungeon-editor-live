@@ -230,13 +230,15 @@ fn on_real_floors_every_lamp_hangs_by_a_whole_rope_under_the_roof() {
         for c in f.things.iter().filter(|t| t.kind == ThingKind::Cleat && !t.gone && !f.things[t.n as usize].gone) {
             let l = &f.things[c.n as usize];
             let along: Vec<&Thing> = f.things.iter().filter(|t| t.kind == ThingKind::Rope && t.n == l.id as i32 && t.v != 1).collect();
-            let far = (l.x - c.x).hypot(l.y - c.y);
+            // A blade is held by its edge.
+            let from = if l.kind == ThingKind::Pendulum { let e = gem_core::blades::edge(l); (e.0, e.1) } else { (l.x, l.y) };
+            let far = (from.0 - c.x).hypot(from.1 - c.y);
             assert!(!along.is_empty() && (along.len() as f32) + 0.1 >= far && along.iter().all(|r| f.tile(r.x, r.y).open()), "seed {s} depth {depth}: {} lengths for {far}", along.len());
             for r in along { assert!(r.t + f.ground_at(r.x, r.y) < f.ceil_at(r.x, r.y).max(c.t + f.ground_at(c.x, c.y) + 3.), "seed {s} depth {depth}"); }
             for t in f.things.iter().filter(|t| t.kind == ThingKind::Rope && t.n == l.id as i32) { assert!(w.building.rests.iter().any(|r| r.load == Load::Hangs(l.id) && r.on == On::Thing(t.id)), "seed {s} depth {depth}: nothing rests on it"); }
-            lamps += 1;
+            lamps += (l.kind == ThingKind::Lamp) as i32;
         }
-        plates += f.things.iter().filter(|t| t.kind == ThingKind::Dart && !t.gone && w.pull_ends(t.id).is_some_and(|e| f.things[e].kind == ThingKind::Cleat)).count();
+        plates += f.things.iter().filter(|t| t.kind == ThingKind::Dart && !t.gone && w.pull_ends(t.id).is_some_and(|e| f.things[e].kind == ThingKind::Cleat && f.things[f.things[e].n as usize].kind == ThingKind::Lamp)).count();
     } }
     println!("{lamps} lamps on 160 floors, {plates} of them over a plate");
     assert!(lamps > 40 && plates > 0);

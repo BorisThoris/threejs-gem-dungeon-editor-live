@@ -110,10 +110,12 @@ impl World {
     /// there is no such place it goes, for nothing on a floor only looks like a trap.
     /// `off` is what came off the walls, as it was found out for the crumbs that lie there by now.
     pub(crate) fn machines_lay(&mut self, mut off: Off) {
+        let mut dice = crate::rng::Rng::named(self.floor.seed, &format!("plates{}", self.floor.depth));
         for i in 0..self.floor.things.len() {
             let t = &self.floor.things[i];
             let was = (t.x, t.y);
             if t.kind != ThingKind::Dart || t.gone || t.n > 1 { continue; }
+            if dice.chance(crate::tuning::blades::SHARE) && self.blade_for(i) { continue; }
             if self.machine_for(i) { continue; }
             self.floor.things[i].gone = true;
             let Some(to) = self.plate_moves(was).or_else(|| self.lamp_near(was)) else {
@@ -346,7 +348,7 @@ impl World {
     pub(crate) fn lever_pulls(&self, end: usize) -> Option<usize> { self.floor.things.iter().find(|t| t.kind == ThingKind::Lever && t.state == 1 && !t.gone && self.pull_ends(t.id) == Some(end)).map(|t| t.id) }
 
     /// Whether something heavy can hang behind this tile, on the wall that it faces away from by this one of the `SIDES`.
-    fn wall_bears(&self, (ex, ey): (f32, f32), side: usize) -> bool {
+    pub(crate) fn wall_bears(&self, (ex, ey): (f32, f32), side: usize) -> bool {
         let f = &self.floor;
         let (dx, dy) = (-SIDES[side].0 as f32, -SIDES[side].1 as f32);
         let (i, tx, ty) = (f.idx(ex + dx, ey + dy), (ex + dx).floor() as i32, (ey + dy).floor() as i32);
