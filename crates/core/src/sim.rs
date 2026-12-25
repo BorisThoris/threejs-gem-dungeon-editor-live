@@ -409,6 +409,11 @@ impl World {
         if !word.is_empty() { return format!("a {word} {bare}"); }
         format!("{} {bare}", if bare.starts_with(['a', 'e', 'i', 'o', 'u']) { "an" } else { "a" })
     }
+    /// In as few words as tell it from the others: "cursed cloudy potion", "scroll KHOR VELUM".
+    pub fn short_name(&self, i: Item) -> String {
+        let (word, bare) = (self.lore.charge[i as usize].word(), self.plain_name(i).replacen("scroll marked ", "scroll ", 1));
+        if word.is_empty() { bare } else { format!("{word} {bare}") }
+    }
     /// The same after "your": "cloudy potion", "Wire Snare".
     pub fn plain_name(&self, i: Item) -> &str {
         if self.knows(i) { return i.info().name; }
@@ -1078,7 +1083,8 @@ impl World {
             Gem => ("Take the gem".into(), true),
             Vein if self.sees_veins() => ("Pry a gem out of the vein".into(), true),
             Key => ("Take the iron key".into(), true),
-            Drop => { let it = self.name_of(Item::from_index(t.n as usize)?); if let Some((_, back)) = self.satchel_wants(t) { (format!("Take {it} for {}", self.name_of(back)), true) } else { (format!("Take {it}"), !full) } }
+            Drop if self.satchel_at(t.x, t.y).is_some() && self.satchel_wants(t).is_none() => (format!("Take the {}", self.short_name(Item::from_index(t.n as usize)?)), !full),
+            Drop => { let it = self.name_of(Item::from_index(t.n as usize)?); if let Some((_, back)) = self.satchel_wants(t) { (format!("Take the {}\nfor the {}", self.short_name(Item::from_index(t.n as usize)?), self.short_name(back)), true) } else { (format!("Take {it}"), !full) } }
             Satchel => (if p.wears_satchel() { "You have a satchel on your back" } else { "Put the satchel on your back" }.into(), !p.wears_satchel()),
             Chest if !t.on => ("Open the chest".into(), true),
             Slab if crate::ground::open(t) => (if self.satchel_left().is_some() { format!("Let yourself drop{}", crate::bags::WITHOUT) } else { "Let yourself drop. It will hurt".into() }, true),

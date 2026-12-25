@@ -327,7 +327,9 @@ impl Ui {
                 let chin = w.floor.ground_at(m.x, m.y) + gem_matter::folk::chin(m.figure());
                 ((ctx.to_screen)(m.x, m.y, chin).1 + 4. - ctx.h / 2.).clamp(19., ctx.h * 0.3)
             });
-            self.prompt(ctx, s, pen, asks.as_ref().unwrap_or(q), aside, under);
+            // Over an open satchel one chooses with the eyes, so it is said at the lower edge, over the strip and what is spoken there.
+            let low = w.satchel_asks().then(|| ctx.h - crate::strip(ctx.w) - ABOVE - ctx.speech.as_ref().filter(|_| s.subtitles).map_or(0., |l| spoken(ctx, pen, l, touch).2 + 4.));
+            self.prompt(ctx, s, pen, asks.as_ref().unwrap_or(q), aside, under, low);
         }
     }
 
@@ -355,21 +357,24 @@ impl Ui {
         pen.clip = clip;
     }
 
-    /// What Use would do, just under the crosshair.
-    fn prompt(&self, ctx: &Ctx, s: &Settings, pen: &mut Pen, q: &gem_core::Prompt, aside: f32, under: f32) {
+    /// What Use would do, just under the crosshair, or standing on the line `low`. What is given for it, after a line's end, is dimmer.
+    fn prompt(&self, ctx: &Ctx, s: &Settings, pen: &mut Pen, q: &gem_core::Prompt, aside: f32, under: f32, low: Option<f32>) {
         let gw = if q.ok { bind_glyph(pen, ctx, s, Bind::Use, 0., 0., false) } else { 7. };
         let lead = if gw > 0. { gw + 5. } else { 0. };
         let most = (ctx.w - 24f32.max(aside * 2.)).min(290.) - lead - 12.;
         let mut tw = 0f32;
-        let n = pen.wrap(&q.text, most, |l| tw = tw.max(pen.width(l)));
+        let (first, more) = q.text.split_once('\n').filter(|_| low.is_some()).unwrap_or((&q.text, ""));
+        let top = pen.wrap(first, most, |l| tw = tw.max(pen.width(l)));
+        let n = top + if more.is_empty() { 0 } else { pen.wrap(more, most, |l| tw = tw.max(pen.width(l))) };
         let (bw, bh) = (tw + lead + 12., (n as f32 * LINE + 6.).max(17.));
-        let b = r(((ctx.w - bw) / 2.).round(), (ctx.h / 2. + under).round(), bw, bh);
+        let b = r(((ctx.w - bw) / 2.).round(), low.map_or(ctx.h / 2. + under, |y| y - bh).round(), bw, bh);
         // What is refused is said in a dim colour, and the tag alone lets too much through for that.
         pen.rect(b.inset(1.), fade(INK, 0.6));
         pen.nine(Nine::Tag, b, WHITE);
         let ty = b.y + ((bh - n as f32 * LINE) / 2.).floor() + 1.;
         if q.ok { bind_glyph(pen, ctx, s, Bind::Use, b.x + 6., b.y + ((bh - 13.) / 2.).floor(), true); } else { pen.icon(Icon::Cross, b.x + 6., b.y + (bh / 2.).floor() - 3.); }
-        pen.para(r(b.x + 6. + lead, ty, tw + 1., n as f32 * LINE), Al::Left, &q.text, if q.ok { TEXT } else { DIM }, On::Shade);
+        pen.para(r(b.x + 6. + lead, ty, tw + 1., top as f32 * LINE), Al::Left, first, if q.ok { TEXT } else { DIM }, On::Shade);
+        if !more.is_empty() { pen.para(r(b.x + 6. + lead, ty + top as f32 * LINE, tw + 1., (n - top) as f32 * LINE), Al::Left, more, DIM, On::Shade); }
     }
 
     /// Each with the side it came from. Only what is underfoot has none.
@@ -396,11 +401,16 @@ impl Ui {
 
 /// So high over the strip that it is clear of the face and of the crouch and what is set, which stand up from it.
 const ABOVE: f32 = 26.;
-/// What somebody says, low in the middle, over the strip.
-fn subtitle(ctx: &Ctx, pen: &mut Pen, l: &crate::Speech, touch: bool) {
+/// What is said, how wide it may be and how high it is then.
+fn spoken(ctx: &Ctx, pen: &Pen, l: &crate::Speech, touch: bool) -> (String, f32, f32) {
     let text = format!("{}: {}", l.who, l.text);
     let most = if touch { 210f32 } else { 300. }.min(ctx.w - 24.);
     let h = pen.height(&text, most);
+    (text, most, h)
+}
+/// What somebody says, low in the middle, over the strip.
+fn subtitle(ctx: &Ctx, pen: &mut Pen, l: &crate::Speech, touch: bool) {
+    let (text, most, h) = spoken(ctx, pen, l, touch);
     pen.para(r(((ctx.w - most) / 2.).round(), ctx.h - crate::strip(ctx.w) - ABOVE - h, most, h), Al::Mid, &text, if l.near { PALE } else { TEXT }, On::Strip);
 }
 

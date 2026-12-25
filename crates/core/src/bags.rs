@@ -284,6 +284,8 @@ impl World {
         self.satchel_settles(i);
         true
     }
+    /// Whether what Use would do now is about an open satchel or something in it. That is said where it hides nothing there.
+    pub fn satchel_asks(&self) -> bool { self.prompt.as_ref().is_some_and(|q| self.satchel_at(q.x, q.y).is_some()) }
     /// Whether the leather holds it: an open satchel, or something that stands in one.
     pub(crate) fn in_satchel(&self, i: usize) -> bool { let t = &self.floor.things[i]; t.kind == ThingKind::Satchel || self.satchel_at(t.x, t.y).is_some() }
     /// The open satchel under the eyes and within an arm's reach, and which of its places they are on: that of what they meet in

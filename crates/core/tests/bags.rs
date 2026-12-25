@@ -94,7 +94,7 @@ fn a_full_belt_gives_one_thing_for_the_other() {
             step(&mut w, Input { aim: Some(dy.atan2(dx) + side / far), pitch: ((m.2 - 1.35) / far).atan(), ..Default::default() });
             let said = w.prompt.clone().expect("something to do");
             // What stands before it may be met first, but it is always one of them.
-            assert!(said.ok && said.text.starts_with("Take ") && said.text.contains(" for "), "{}", said.text);
+            assert!(said.ok && said.text.starts_with("Take ") && said.text.contains("\nfor the "), "{}", said.text);
         }
     }
     let k = w.satchel_holds(i)[0].0;
