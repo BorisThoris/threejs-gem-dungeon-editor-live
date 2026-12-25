@@ -68,7 +68,7 @@ async function decode(bytes) {
 }
 
 /** How far each pixel is off, 0 to 255. */
-function offs(a, b) {
+export function offs(a, b) {
     const n = a.w * a.h, off = new Uint8Array(n), p = a.px, q = b.px;
     const pw = new Uint32Array(p.buffer, p.byteOffset, n), qw = new Uint32Array(q.buffer, q.byteOffset, n);
     for (let i = 0; i < n; i++) {
@@ -142,7 +142,7 @@ function parted(before, after) {
 const read = (at) => { try { return { bytes: readFileSync(at) }; } catch (e) { return e.code === 'ENOENT' ? { missing: true } : { bad: e.code ?? e.message }; } };
 
 /** One picture of both folders: what is said of it, and the pictures themselves for whoever draws them. */
-async function pair(name, dirs) {
+async function pair(name, dirs, differences) {
     const files = dirs.map((d) => read(path.join(d, name)));
     const item = { name, word: 'same' }, sides = ['before', 'after'];
     const beside = dirs.map((d) => sums(path.join(d, name.replace(/\.png$/i, '.txt'))));
@@ -166,7 +166,8 @@ async function pair(name, dirs) {
     if (!twin) {
         const [a, b] = pics;
         if (a.w !== b.w || a.h !== b.h) { item.word = 'size'; item.sizes = pics.map((p) => `${p.w}x${p.h}`); return { item, pics }; }
-        off = offs(a, b);
+        off = differences(a, b);
+        if (!(off instanceof Uint8Array) || off.length !== a.w * a.h) throw new Error("invalid pixel comparison");
         const { sum, ...all } = gather(off, a.w, a.h, 0);
         if (all.pixels) {
             const cells = spread(off, a.w, a.h);
@@ -343,7 +344,7 @@ const plain = (name) => name.replace(/\p{C}/gu, '?');
  * `same` (how many), `pictures` (the most changed first, the same ones last) and `text` (lines for a terminal) and `sheets`
  * (their paths; each picture has the name of its own in `sheet`). What cannot be done at all is thrown; a picture that cannot be read
  * is a difference. Options: `jobs`, how many pictures at a time (4); `sheets: false` draws none. */
-export async function compare(before, after, out, { jobs = 4, sheets: drawn = true } = {}) {
+export async function compare(before, after, out, { jobs = 4, sheets: drawn = true, differences = offs } = {}) {
     const dirs = [before, after];
     mkdirSync(out, { recursive: true });
     if (dirs.some((d) => existsSync(d) && realpathSync(d) === realpathSync(out))) throw new Error('<out> must be a folder of its own');
@@ -355,7 +356,7 @@ export async function compare(before, after, out, { jobs = 4, sheets: drawn = tr
     const tmp = mkdtempSync(path.join(tmpdir(), 'picture-diff-')), cards = new Map(), sheets = [];
     try {
         const pictures = await pool(names, jobs, async (name, k) => {
-            const both = await pair(name, dirs), { item } = both;
+            const both = await pair(name, dirs, differences), { item } = both;
             if (drawn && item.word !== 'same' && item.word !== 'rules') {
                 const { h, px } = await card(both), at = path.join(tmp, String(k));
                 writeFileSync(at, px);

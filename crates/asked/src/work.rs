@@ -49,3 +49,26 @@ mod tests {
         ordered(vec![5, 7], 2, |seed| assert!(seed != 7, "seed {seed}"));
     }
 }
+
+/// Check immutable fixtures in one pass. Each independent law keeps its first error.
+/// Drop the fixture before generating the next one, even for the full population.
+pub fn inspect<T, const N: usize>(items: impl IntoIterator<Item = T>, laws: [fn(&T) -> Result<(), String>; N]) -> [Result<(), String>; N] {
+    let mut answers = std::array::from_fn(|_| Ok(()));
+    for item in items {
+        for (answer, law) in answers.iter_mut().zip(laws) {
+            if answer.is_ok() { *answer = law(&item); }
+        }
+        if answers.iter().all(Result::is_err) { break; }
+    }
+    answers
+}
+
+#[test]
+fn one_failure_does_not_hide_another() {
+    let answers = inspect(1u32..=4, [
+        |n| if *n > 1 { Err(n.to_string()) } else { Ok(()) },
+        |n| if *n == 4 { Err("late".into()) } else { Ok(()) },
+        |_| Ok(()),
+    ]);
+    assert_eq!(answers, [Err("2".into()), Err("late".into()), Ok(())]);
+}

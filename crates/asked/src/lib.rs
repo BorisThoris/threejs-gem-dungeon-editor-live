@@ -8,7 +8,7 @@
 //! Whatever is not asked says so past the harness, which keeps to itself what a passing test prints. `scripts/suite.mjs` gathers it.
 
 mod work;
-pub use work::map;
+pub use work::{inspect, map};
 
 use std::io::Write;
 use std::ops::Range;

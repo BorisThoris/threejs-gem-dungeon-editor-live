@@ -480,12 +480,19 @@ fn every_page_of_the_bench_fits() {
             let mut b = Bench::on(page);
             for _ in 0..b.sheet(&world).rows.len().max(1) {
                 let first = b.sheet(&world);
-                for _ in 0..80 { show(b.sheet(&world), &mut ui, &mut bad); b.turn(&mut world, 1); if b.sheet(&world) == first { break; } }
+                let mut current = first.clone();
+                for _ in 0..80 {
+                    show(current, &mut ui, &mut bad);
+                    b.turn(&mut world, 1);
+                    current = b.sheet(&world);
+                    if current == first { break; }
+                }
                 b.next_row(&world);
             }
         }
+        let why = Bench::on(Page::Why).sheet(&world);
         for t in &told {
-            let mut b = Bench::on(Page::Why).sheet(&world);
+            let mut b = why.clone();
             b.text = vec![t.clone()];
             show(b, &mut ui, &mut bad);
             assert!(ui.log.lines.iter().any(|l| t.starts_with(&l.2)), "{t} is not there at {w}x{h}");
@@ -757,11 +764,12 @@ fn a_button_is_called_what_is_written_on_it() {
 /// Asked once when the title comes up, and again by whoever would go on; put off, nothing is chosen.
 #[test]
 fn of_two_runs_one_is_picked_or_none() {
+    let choices = [run_line(Some(&World::new(1, Delver::ALL[0]))), run_line(None)];
     let (atlas, _) = stage::atlas();
     let mut sc = scene("title");
     for (w, h) in SIZES { for (press, want) in [(stage::ok(), Some(true)), (stage::right(), Some(false)), (Press { back: true, ..Press::default() }, None)] {
         let mut ui = Ui::new(&atlas);
-        ui.ask_which(Some([run_line(Some(&World::new(1, Delver::ALL[0]))), run_line(None)]));
+        ui.ask_which(Some(choices.clone()));
         let mut out = UiFrame::default();
         let mut s = sc.settings.clone();
         sc.device = Device::Keyboard;

@@ -1,0 +1,30 @@
+{
+  "saves": {
+    "paths": ["crates/core/src/save*.rs", "crates/core/src/pack*.rs", "crates/core/src/pack/*.rs", "crates/core/src/stays.rs", "crates/core/src/ways.rs"],
+    "checks": ["save/what_hangs_in_the_air_is_kept", "fuzz/a_save_makes_nobody_who_could_not_be", "playthrough/a_checkpoint_brings_back_the_same_floor"]
+  },
+  "replay": {
+    "paths": ["crates/core/src/tape*.rs", "crates/core/src/tape/*.rs", "crates/core/tests/*.tape", "crates/core/src/rng.rs", "crates/matter/src/same*.rs"],
+    "checks": ["same/a_kept_tape_comes_out_as_it_is_written", "tape/every_part_of_the_world_is_counted", "fuzz/a_difference_is_seen"]
+  },
+  "passage": {
+    "paths": ["crates/core/src/passage*.rs", "crates/core/src/nav.rs", "crates/core/src/doors.rs", "crates/core/src/ways.rs", "crates/core/src/heights.rs"],
+    "checks": ["passage/a_stair_walled_off_is_not_a_way_on", "fuzz/a_floor_that_cannot_be_left_is_noticed"]
+  },
+  "floors": {
+    "paths": ["crates/core/src/delve/*.rs", "crates/core/src/delve.rs", "crates/core/src/map.rs", "crates/core/src/nature.rs", "crates/core/src/secrets*.rs", "crates/core/src/made.rs", "crates/core/src/rng.rs"],
+    "checks": ["generation/the_same_seed_is_the_same_floor_everywhere", "secrets/nothing_the_way_on_needs_is_hidden", "passage/a_stair_walled_off_is_not_a_way_on"]
+  },
+  "conservation": {
+    "paths": ["crates/matter/src/*.rs", "crates/core/src/ether*.rs", "crates/core/src/grain*.rs", "crates/core/src/sim.rs", "crates/core/src/state.rs", "crates/core/src/tuning*.rs"],
+    "checks": ["ether/a_ball_takes_grains_off_and_nothing_goes_missing", "save/what_hangs_in_the_air_is_kept", "same/a_kept_tape_comes_out_as_it_is_written"]
+  },
+  "creatures": {
+    "paths": ["crates/matter/sheets/*.txt", "crates/core/src/beings*.rs", "crates/core/src/bench/*.rs"],
+    "checks": ["sheets/a_wrong_sheet_changes_nothing_and_says_which_line", "sheets/fire_is_done_with_a_wick_sooner_than_with_bones"]
+  },
+  "bot": {
+    "paths": ["crates/core/src/bot*.rs", "crates/core/src/bot/*.rs", "crates/core/src/play/*.rs"],
+    "checks": ["playthrough/a_checkpoint_brings_back_the_same_floor", "fuzz/a_difference_is_seen"]
+  }
+}

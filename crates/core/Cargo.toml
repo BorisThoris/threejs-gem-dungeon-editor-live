@@ -8,6 +8,9 @@ publish.workspace = true
 # No tests in comments: looking for them costs a pass over every crate.
 doctest = false
 
+[features]
+test-costs = []
+
 [dependencies]
 gem_matter = { workspace = true }
 # Packs a save. It was in the lock file already, behind `png`.

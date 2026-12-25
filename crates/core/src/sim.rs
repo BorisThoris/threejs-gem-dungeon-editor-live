@@ -175,6 +175,8 @@ impl World {
     }
     /// Somebody with what they start with, and a floor that is not set up yet.
     pub(crate) fn arriving(seed: u32, delver: Delver, floor: Floor) -> World {
+        #[cfg(feature = "test-costs")]
+        crate::test_costs::world();
         let d = delver.info();
         let player = Player {
             lives: d.lives, max_lives: d.lives, gems: d.gems, items: d.items.to_vec(), slots: d.slots, relics: d.relics.to_vec(),
@@ -484,6 +486,8 @@ impl World {
 
     // ------------------------------------------------------------ the step
     pub fn step(&mut self, input: &Input) {
+        #[cfg(feature = "test-costs")]
+        crate::test_costs::step();
         let input = &input.sane();
         let _rows = gem_matter::trial::read(self.sim.trial);
         self.shown();
