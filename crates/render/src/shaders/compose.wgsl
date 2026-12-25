@@ -85,7 +85,7 @@ fn glance(p: vec3f, way: vec3f, dots: f32, standing: bool) -> Glance {
             var there = vec2i(clamp(vec2f(over.x, min(over.y, 0.6)), vec2f(0.0, 0.004), vec2f(0.999)) * g.size.xy);
             var its = textureLoad(t1, there, 0);
             if (far_of(its) <= 0.0 || abs(far_of(its) - far) > 0.25 * far) {
-                there = vec2i(clamp(vec2f(over.x, 0.08 * abs(fract(over.y / 0.16 + 0.5) * 2.0 - 1.0)), vec2f(0.0, 0.004), vec2f(0.999)) * g.size.xy);
+                there = vec2i(clamp(vec2f(over.x, min(abs(over.y), 0.08)), vec2f(0.0, 0.004), vec2f(0.999)) * g.size.xy);
                 its = textureLoad(t1, there, 0);
             }
             if (far_of(its) <= 0.0 || abs(far_of(its) - far) > 0.25 * far) { return Glance(px, p, normal_of(shape), far, 0.7); }

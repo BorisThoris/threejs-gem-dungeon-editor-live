@@ -35,7 +35,7 @@ impl World {
             let (dx, dy) = (x - l.x, y - l.y);
             let out = dx * l.dir.0 + dy * l.dir.1 - l.throw;
             if (dx * l.dir.1 - dy * l.dir.0).abs() > 0.5 || out.abs() > BOILS_OUT { continue; }
-            let k = BOILS * (1. - l.frozen()) * (1. - out.abs() / BOILS_OUT) * if out < 0. { -0.5 } else { 1. };
+            let k = BOILS * l.open_share() * (1. - out.abs() / BOILS_OUT) * if out < 0. { -0.5 } else { 1. };
             v = (v.0 + l.dir.0 * k, v.1 + l.dir.1 * k);
         } }
         v

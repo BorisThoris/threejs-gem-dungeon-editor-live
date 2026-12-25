@@ -327,6 +327,7 @@ impl World {
         self.streams = Streams { rev: self.streams.rev + 1, ..Default::default() };
         self.stream_look();
         self.stones();
+        self.swell_lies();
     }
     /// Where a path goes through a stream somebody has put slabs of old slag in it, a foot apart. They lie on their own weight
     /// like any crust: the water goes round them, and what breaks a crust breaks them.

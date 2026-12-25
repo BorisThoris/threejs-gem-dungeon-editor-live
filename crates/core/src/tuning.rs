@@ -4373,8 +4373,24 @@ pub mod drench {
 }
 /// The surface of the water round a fall (`crate::swell`).
 pub mod swell {
-    /// So many tiles round where water comes down it is kept.
+    /// So many tiles round where water comes down it is kept, and round whoever is there; laid out anew when they have gone so far.
     pub const AROUND: i32 = 8;
+    pub const ROUND_ONE: i32 = 14;
+    pub const MOVES_ON: i32 = 4;
+    /// A step in the water so high keeps waves back.
+    pub const STEPS: f32 = 0.12;
+    /// By the square of how fast it runs, in tiles a second: what counts as standing; from what on it takes air in, and how much; and
+    /// the most that counts for its eddies, how much they stir, and to how many cells there is one each time.
+    pub const STILL: f32 = 0.01;
+    pub const AIRS_FROM: f32 = 2.2;
+    pub const AIRS: f32 = 0.12;
+    pub const FASTEST: f32 = 4.;
+    pub const STIRS: f32 = 0.35;
+    pub const EDDIES: usize = 48;
+    /// How hard it heaps up against what is in its way, for its speed.
+    pub const HEAPS: f32 = 0.5;
+    /// And how much air it takes in there.
+    pub const BREAKS: f32 = 0.35;
     /// How hard a neighbour pulls, in cells and seconds: the root of it is how fast a wave runs. And how the whole of it settles, and dies.
     pub const STIFF: f32 = 80.;
     pub const LEVELS: f32 = 0.4;

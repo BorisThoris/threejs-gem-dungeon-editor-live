@@ -26,8 +26,6 @@ pub struct Skin { at: [f32; 4], z: [f32; 4], drop: [f32; 4], flow: [[i8; 2]; 4],
 const TOP: f32 = 0.;
 const FALL: f32 = 1.;
 const SOAK: f32 = 2.;
-/// Tiles a second that a full step of `flow` stands for.
-const FAST: f32 = 4.;
 /// Vertices for one solid per cell in a row of ice.
 pub const ICES: u32 = ACROSS as u32 * 36;
 
@@ -100,8 +98,8 @@ fn drenched(w: &World, s: &mut Skin) {
 
 #[derive(Default)]
 pub struct Streams { drops: Option<Buffer>, /// Where among the tops those lie that move, and what moves them.
-    pools: Vec<(i32, i32)>, heaves: Option<Buffer>, /// Lumps in the air, and blocks to each.
-    pub pours: (u32, u32),  key: (Option<Which>, u32, u64), /// When that was. A run begun again on the same land counts from the start.
+    pools: Vec<(i32, i32)>, heaves: Option<Buffer>, heaves_at: Option<u32>, /// Lumps in the air, and blocks to each.
+    pub pours: (u32, u32),  key: (Option<Which>, u32, u32, u64), /// When that was. A run begun again on the same land counts from the start.
     time: f32, /// The tiles they run over, what stands on them, and which pools that was read from.
     on: HashSet<u32>, lids: u64, puddles: Option<u32>, all: Option<Buffer>, /// How many of each kind there are, in this order.
     rocks: Vec<Skin>, drench: u32,
@@ -120,22 +118,20 @@ fn slid(f: &Floor, at: (f32, f32), dir: (f32, f32)) -> u8 { let [a, b] = ends(at
 /// The top of the water on one tile.
 fn top(f: &Floor, near: &dyn Fn(i32, i32, f32) -> Option<Reach>, falls: &[Fall], r: &Reach, load: &dyn Fn(i32, i32, f32) -> ([u8; 3], f32), lid: (u32, [u8; 3])) -> Skin {
     let (x, y) = place(f, r);
-    let (mut z, mut flow, mut foam, mut slick, mut gone) = ([r.z; 4], [[0i8; 2]; 4], [0u8; 4], [0u8; 4], 0);
+    let (mut z, mut foam, mut slick, mut gone) = ([r.z; 4], [0u8; 4], [0u8; 4], 0);
     // The colour is that of the most there is here or beside it, and how much there is runs from corner to corner.
     let rgb = [(0, 0)].iter().chain(&ROUND_US).map(|d| load(x + d.0, y + d.1, r.z)).fold(([0; 3], 0.), |a, b| if b.1 > a.1 { b } else { a }).0;
     let (lid, rgb) = if lid.0 == 0 { (0, rgb) } else { lid };
     for (k, (cx, cy)) in [(0, 0), (1, 0), (0, 1), (1, 1)].into_iter().enumerate() {
         // Whatever water meets in this corner, but for what lies at the other end of a fall.
-        let (mut n, mut h, mut v, mut rush) = (0., 0., (0., 0.), 0f32);
+        let (mut n, mut h, mut rush) = (0., 0., 0f32);
         for (dx, dy) in [(cx - 1, cy - 1), (cx, cy - 1), (cx - 1, cy), (cx, cy)] {
             let Some(o) = near(x + dx, y + dy, r.z) else { continue };
-            (n, h, v) = (n + 1., h + o.z, (v.0 + o.dir.0 * o.speed, v.1 + o.dir.1 * o.speed));
+            (n, h) = (n + 1., h + o.z);
             rush = rush.max(if o.pool { 0. } else { (o.speed - 1.) * 0.32 });
         }
         z[k] = h / f32::max(n, 1.);
         slick[k] = ([(cx - 1, cy - 1), (cx, cy - 1), (cx - 1, cy), (cx, cy)].iter().map(|d| load(x + d.0, y + d.1, r.z).1).sum::<f32>() / 2. * 255.).clamp(0., 255.) as u8;
-        let c = |v: f32| (v / f32::max(n, 1.) / FAST * 127.).clamp(-127., 127.) as i8;
-        flow[k] = [c(v.0), c(v.1)];
         let (px, py) = ((x + cx) as f32, (y + cy) as f32);
         // It goes white before it goes over, and boils where it comes down.
         for l in falls {
@@ -153,7 +149,7 @@ fn top(f: &Floor, near: &dyn Fn(i32, i32, f32) -> Option<Reach>, falls: &[Fall],
         let off = x + d.0 <= 0 || y + d.1 <= 0 || x + d.0 >= f.w - 1 || y + d.1 >= f.h - 1 || f.tiles[((y + d.1) * f.w + x + d.0) as usize] == Tile::Water;
         m | ((!over && !off && near(x + d.0, y + d.1, r.z).is_none()) as u8) << k
     });
-    Skin { at: [x as f32, y as f32, TOP, u32::from_be_bytes([0, rgb[0], rgb[1], rgb[2]]) as f32], z, drop: [0.; 4], flow, foam, meta: [dry, ((r.z - r.bed) * 200.).clamp(0., 255.) as u8, r.pool as u8 | gone, slick.iter().any(|s| *s > 0) as u8], slick, lid }
+    Skin { at: [x as f32, y as f32, TOP, u32::from_be_bytes([0, rgb[0], rgb[1], rgb[2]]) as f32], z, drop: [0.; 4], flow: [[0; 2]; 4], foam, meta: [dry, ((r.z - r.bed) * 200.).clamp(0., 255.) as u8, (!r.top) as u8 | gone, slick.iter().any(|s| *s > 0) as u8], slick, lid }
 }
 
 /// How much of a load is told apart: what drifts gets thinner all the time.
@@ -228,7 +224,7 @@ impl Streams {
             let i = f.idx(x, y);
             (slid(f, (x + l.dir.0 * 0.5, y + l.dir.1 * 0.5), l.dir), f.tiles[i].open(), [f.ceil[i], f.ground[i], f.over.get(i).copied().unwrap_or(0.)].map(f32::to_bits)).hash(&mut h);
         }
-        let key = (Some(f.which()), s.rev, h.finish());
+        let key = (Some(f.which()), s.rev, s.swell.laid, h.finish());
         let other = self.key != key || w.time < self.time;
         self.time = w.time;
         if other { (self.key, self.puddles, self.on) = (key, None, s.reaches.iter().map(|r| r.at).collect()); }
@@ -273,8 +269,10 @@ impl Streams {
             for s in &mut self.rocks { drenched(w, s); }
             gpu.queue.write_buffer(self.all.as_ref().expect("made with them"), 0, bytemuck::cast_slice(&self.rocks));
         }
-        // From afar it lies still, and what is on the card is good.
-        if !self.pools.is_empty() && (anew || w.streams.swell.off(w.player.x, w.player.y) <= gem_core::tuning::swell::SEEN) {
+        // Several frames can show the same water step. Only send new heights and foam.
+        let beat = w.swell_tick();
+        if !self.pools.is_empty() && (anew || self.heaves_at != Some(beat) && w.streams.swell.off(w.player.x, w.player.y) <= gem_core::tuning::swell::SEEN) {
+            self.heaves_at = Some(beat);
             let (swell, all) = (&w.streams.swell, corners(&w.streams.swell));
             let now: Vec<Heave> = self.pools.iter().map(|(x, y)| {
                 let from = ((y * CELLS - swell.y) * (swell.w + 1) + x * CELLS - swell.x) as usize;

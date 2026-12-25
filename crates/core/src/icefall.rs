@@ -40,11 +40,13 @@ impl Fall {
         let step = LAYER / CELLS as f32;
         (0. ..=MOST).contains(&self.ice) && (steps as f32 * step - self.ice).abs() <= step * 1.01
     }
-    /// How much water still goes down the face, in tiles a second.
-    pub(crate) fn runs(&self) -> f32 {
-        if self.ice == 0. { return self.much; }
-        self.much * (0..ACROSS).map(|c| self.open(c)).sum::<f32>() / ACROSS as f32
+    /// The share of its flow that can still go over the lip and through the ice below it.
+    pub(crate) fn open_share(&self) -> f32 {
+        if self.ice == 0. { return 1.; }
+        (0..ACROSS).map(|c| self.open(c)).sum::<f32>() / ACROSS as f32
     }
+    /// How much water still goes down the face, in tiles a second.
+    pub(crate) fn runs(&self) -> f32 { self.much * self.open_share() }
 }
 
 impl Streams {

@@ -468,6 +468,8 @@ it. Built walls, open country and caves have a program each, made when first wan
 
 **Running water is a spring and a course.** The spring belongs to the floor. The course is found by going downhill from it over the height of the ground; it fills each hollow to its lowest rim and goes on from there. So it costs a walk over its own tiles now and then, and no awake cells. Whatever raises the ground is a dam: a crust of slag, a crate, a shut door. At the next look the water goes another way. It carries what is light and leaves what is heavy, puts fires out, washes scent and spills away, conducts, and takes a lid of ice. What is poured in goes along with it: oil keeps, and can burn as it drifts, while what mixes is soon thinned to nothing. Behind a high fall nobody sees you. A save holds the water as it runs.
 
+Where a stream is close to the delver, its current carries waves and foam. Water rises before a stone or a floe and breaks against it. Waves reflect from the banks and stop at steps in the water. The renderer reads the same surface heights and foam, and faraway reaches are drawn from their depth and speed.
+
 **A waterfall freezes from its rock and its foot.** The cold grows ice from one cell into the next. The thickest ice in each column decides how much water can still fall there. A strike chips the cells near the blow, and ice that loses its support can fall in pieces. The same saved cells give the ice its shape, block movement, and leave gaps for water.
 
 **No card before a run.** A run shows its first picture as soon as it can be drawn. Whoever presses before the title has made the yard's two long programs waits for them on the choosing screen. The card between floors stays.

@@ -325,20 +325,6 @@ fn water(k: f32) -> vec3f {
     if (k < 3.5) { return vec3f(0.190, 0.325, 0.360); }
     return vec3f(0.60, 0.70, 0.735);
 }
-/// What drifts on it: specks drawn out along the way it runs. Two of them take turns, so that neither is ever torn.
-fn drift(q: vec2f, v: vec2f, t: f32) -> f32 {
-    let speed = length(v);
-    let way = v / max(speed, 0.01);
-    var sum = 0.0;
-    for (var k = 0; k < 2; k++) {
-        let turn = t * 0.8 + f32(k) * 0.5;
-        let off = q - v * (fract(turn) - 0.5) * 1.25 + f32(k) * 17.3 + floor(turn) * vec2f(3.7, 1.9);
-        var n = 0.0;
-        for (var i = -2; i < 3; i++) { n += noise((off + way * f32(i) * 0.075 * min(speed, 2.0)) * vec2f(7.0, 7.0)); }
-        sum += n * 0.2 * (1.0 - abs(2.0 * fract(turn) - 1.0));
-    }
-    return sum;
-}
 // --- the colours of the land, by their names in palette.txt
 const SKY_TOP: i32 = 0;
 const SKY_MID: i32 = 1;

@@ -17,7 +17,6 @@ struct Mid {
     @location(11) swell: vec4f, // how steep it is each way, how much of it is foam, how high it stands; foam below 0: this does not move
 }
 struct Surface { @location(0) color: vec4f, @location(1) shape: vec4f }
-const FAST: f32 = 4.0;
 const FINE: f32 = 24.0; // grains to a tile, as on the floor
 
 @vertex fn vs(@builtin(vertex_index) i: u32, v: In) -> Mid {
@@ -89,14 +88,12 @@ struct Heave { @location(9) a: vec4u, @location(10) b: vec4u, @location(11) c: v
 }
 
 /// Whether something stands on that cell of the tile.
-fn lies(lid: u32, on: vec2i) -> bool { return all(on >= vec2i(0)) && all(on < vec2i(4)) && ((lid >> u32(on.x + on.y * 4)) & 1u) == 1u; }
+fn lid_at(lid: u32, on: vec2i) -> bool { return all(on >= vec2i(0)) && all(on < vec2i(4)) && ((lid >> u32(on.x + on.y * 4)) & 1u) == 1u; }
 
 @fragment fn fs(m: Mid) -> Surface {
-    let time = g.eye.w;
     let q = (floor(m.at.xy * FINE) + 0.5) / FINE;
     let p = floor(m.at.xy * FINE);
     let u = clamp(q - m.kind.xy, vec2f(0.0), vec2f(1.0));
-    let v = mix(mix(m.flow_a.xy, m.flow_a.zw, u.x), mix(m.flow_b.xy, m.flow_b.zw, u.x), u.y) * FAST;
     let rush = mix(mix(m.foam.x, m.foam.y, u.x), mix(m.foam.z, m.foam.w, u.x), u.y);
     // How far the bank is, and it wanders.
     let by = m.meta_.x;
@@ -105,59 +102,48 @@ fn lies(lid: u32, on: vec2i) -> bool { return all(on >= vec2i(0)) && all(on < ve
     near = min(near, min(min(select(9.0, length(u), (by & 16u) != 0u), select(9.0, length(vec2f(r.x, u.y)), (by & 32u) != 0u)), min(select(9.0, length(vec2f(u.x, r.y)), (by & 64u) != 0u), select(9.0, length(r), (by & 128u) != 0u))));
     // Where it moves it is the wave that laps at the bank, and nothing else.
     let moves = m.swell.z >= 0.0;
-    let reach = 0.05 + 0.3 * noise(q * 1.9 + 3.0) + 0.09 * (hash(p) - 0.5) + select(0.015 * sin(time * 1.3 + q.x * 3.0), -1.5 * m.swell.w, moves);
+    let reach = 0.16 - select(0.0, 1.5 * m.swell.w, moves);
     let off = near - reach;
     if (off < 0.0) { discard; }
     let dots = bayer(vec2i(p));
     let deep = f32(m.meta_.y) / 200.0;
-    var run = 0.5; if (!moves) { run = drift(q, v, time); }
     // Tone: dark where it is deep, light in lines where it runs, white where it breaks.
     let shallow = (1.0 - smoothstep(0.0, 0.42, off)) * 0.9 + (1.0 - smoothstep(0.15, 0.5, deep)) * 0.35;
-    var tone = 0.35 + shallow + (run - 0.5) * mix(2.2, 4.4, clamp(length(v) * 0.6 - 0.1, 0.0, 1.0));
+    var tone = 0.35 + shallow;
     if (moves) {
         // What leans to the light is light; and what is full of air is white.
         tone += dot(m.swell.xy, vec2f(-0.5, -0.85)) * 3.2 + m.swell.w * 5.0;
-        tone = mix(tone, 4.4, step(0.1 + 1.05 * hash(p + 0.5), m.swell.z) * (0.72 + 0.28 * step(0.5, hash(p + 9.5) + m.swell.z * 0.4)));
+        tone = mix(tone, 4.4, smoothstep(0.10, 0.84, m.swell.z));
     } else {
-        let froth = rush + (0.32 - off * 3.0) * step(off, 0.1);
-        tone += froth * (0.7 + 2.6 * run);
+        // From afar only that it is white where it is fast.
+        tone += rush * 2.0;
     }
     tone = clamp(floor(tone + (dots - 0.5) * select(0.3, 0.1, moves) + 0.5), 0.0, 4.0);
     var color = water(tone);
-    // Near the bank its bed shows.
-    if (tone < 1.5) { let bed = vec3f(0.075, 0.062, 0.036) * (0.5 + 0.9 * hash(floor(q * 12.0))); color = mix(color, bed * vec3f(0.55, 0.85, 0.8), floor(clamp(shallow * 0.75, 0.0, 0.7) * 3.0 + dots) / 3.0 * 0.75); }
     let c = u32(m.kind.w);
     let own = pow(vec3f(f32(c >> 16u), f32((c >> 8u) & 255u), f32(c & 255u)) / 255.0, vec3f(2.2));
-    // Something else in it: in patches, drawn out as the water goes.
+    // The local share of whatever the current carries.
     var slick = 0.0;
     if (m.meta_.w > 0u) {
         let much = mix(mix(m.slick.x, m.slick.y, u.x), mix(m.slick.z, m.slick.w, u.x), u.y);
-        slick = step(1.02 - 0.75 * much, run + 0.3 * noise(q * 4.0 - v * time * 0.5));
+        slick = clamp(much, 0.0, 1.0);
         color = mix(color, own * (0.75 + 0.5 * step(2.5, tone)), slick * 0.85);
     }
-    let e = 0.09;
-    let h = noise(q * 5.0 - v * time * 0.4) ;
-    let slope = vec2f(noise((q + vec2f(e, 0.0)) * 5.0 - v * time * 0.4) - h, noise((q + vec2f(0.0, e)) * 5.0 - v * time * 0.4) - h);
-    let n = normalize(select(vec3f(-slope * 0.55, 1.0), vec3f(-m.swell.xy, 1.0), moves));
+    let n = normalize(select(vec3f(0.0, 0.0, 1.0), vec3f(-m.swell.xy, 1.0), moves));
     var o: Surface;
     // What stands on it lies still, dry and dull, with an edge on every side that nothing lies beyond; and the water breaks there.
     if (m.lid != 0u) {
         let on = vec2i(u * 3.999);
         let to = u * 4.0 - vec2f(on) - 0.5;
         let side = select(vec2i(0, i32(sign(to.y))), vec2i(i32(sign(to.x)), 0), abs(to.x) > abs(to.y));
-        let there = lies(m.lid, on + side);
+        let there = lid_at(m.lid, on + side);
         let near = max(abs(to.x), abs(to.y));
-        if (lies(m.lid, on)) {
-            let worn = noise(q * 2.6 + 4.0) + 0.35 * hash(floor(q * 16.0));
-            var light_ = 1.7 + 0.6 * floor(worn * 4.0) / 3.0;
-            if (abs(worn - 0.62) < 0.03) { light_ = 1.1; }
+        if (lid_at(m.lid, on)) {
+            var light_ = 1.7;
             if (!there && near > 0.26) { light_ = select(0.75, 4.0, side.x + side.y < 0); }
             o.color = vec4f(own * light_, pack_alpha(0.0, 0.0));
             o.shape = pack_shape(vec3f(0.0, 0.0, 1.0), dot(m.at - g.eye.xyz, g.fwd.xyz));
             return o;
-        }
-        if (there) {
-            if (near > 0.36) { color *= 0.45; } else if (near > 0.1 + 0.25 * noise(q * 6.0 - v * time)) { color = mix(color, vec3f(0.85, 0.9, 0.9), 0.6); }
         }
     }
     let gloss = select(select(0.87, 1.0, g.sun.w > 0.5), 0.2, tone > 2.5);

@@ -28,7 +28,7 @@
     "checks": ["kick/the_lighter_flies_and_the_heavier_sends_the_kicker_back", "kick/the_boot_winds_up_then_only_contacts_what_it_meets", "kick/someone_sent_flying_cannot_keep_winding_up_a_blow", "bowled/a_door_is_burst_by_kicks_and_the_kicker_is_thrown_back_by_one_that_holds", "party/a_friend_can_kick_you_off_the_gallery_but_the_fall_leaves_one_heart"]
   },
   "waterfall": {
-    "paths": ["crates/core/src/icefall.rs", "crates/core/src/spate.rs", "crates/core/src/stream.rs", "crates/core/src/swell.rs", "crates/render/src/streams.rs", "crates/render/src/shaders/stream.wgsl"],
+    "paths": ["crates/core/src/icefall.rs", "crates/core/src/spate.rs", "crates/core/src/stream.rs", "crates/core/src/swell.rs", "crates/core/src/torrent.rs", "crates/render/src/streams.rs", "crates/render/src/shaders/stream.wgsl"],
     "checks": ["spate/a_fall_comes_through_the_space_left_by_ice", "icefall/it_grows_from_what_is_cold_and_nothing_hangs_on_nothing", "save/running_water_is_kept_as_it_runs"]
   },
   "bot": {

@@ -2,7 +2,8 @@
 //! it there. What strikes it pushes it down, and that runs out from there in waves, which turn back at a shore or a stone and die by
 //! and by. Water that is broken takes air in: foam, which goes where the current carries it, gathers where that ends, and bursts.
 //!
-//! It is kept only round falls, for there it never rests; a pool that lies still has none of this until something falls in.
+//! Where it runs the current carries all of that along, heaps it up before whatever is in its way, and breaks up into eddies, the
+//! faster the more. It is kept only for water that runs or that something falls into, and only round whoever is there to see it.
 
 use gem_matter::same::Same;
 use gem_matter::same::Alike;
@@ -12,7 +13,8 @@ use crate::tuning::{DT, swell::*, wet::CELLS};
 /// A piece of the floor in cells, `CELLS` to a tile. No rule reads it, so no save keeps it: it is made anew from what comes down.
 #[derive(Clone, Default, PartialEq, Debug)]
 pub struct Swell { pub x: i32, pub y: i32, pub w: i32, pub h: i32, /// Which way the water went when this was laid out.
-    of: u32, /// How far over its level the water stands, and how fast that grows.
+    of: u32, /// Round where, how often it has come out another, and a count of its own for what no two eddies have in common.
+    mid: (i32, i32), pub laid: u32, n: u32, /// How far over its level the water stands, and how fast that grows.
     pub up: Vec<f32>, v: Vec<f32>, /// How much of what one sees there is air, 0 to 1.
     pub foam: Vec<f32>, /// Which way what floats there goes, in tiles a second; nothing where it is dry.
     way: Vec<Option<(f32, f32)>>, /// Which of them are wet, and of the four beside each which: west, east, north, south.
@@ -44,7 +46,9 @@ impl Swell {
         one(x, self.x, self.w).hypotenuse(one(y, self.y, self.h))
     }
     /// Whether that tile is kept here.
-    pub fn has(&self, x: i32, y: i32) -> bool { self.cell_at(x * CELLS, y * CELLS).is_some() }
+    pub fn has(&self, x: i32, y: i32) -> bool {
+        (0..CELLS).any(|dy| (0..CELLS).any(|dx| self.cell_at(x * CELLS + dx, y * CELLS + dy).is_some()))
+    }
     /// So much water comes down there so fast.
     pub(crate) fn struck(&mut self, x: f32, y: f32, much: f32, hard: f32) {
         let Some(i) = self.cell(x, y) else { return };
@@ -71,11 +75,11 @@ impl Swell {
         if let Some(i) = self.cell(x + ox, y + oy) { self.v[i] = (self.v[i] + fast * WADES).smaller(MOST_V); }
         if let Some(i) = self.cell(x - ox, y - oy) { self.v[i] = (self.v[i] - fast * WADES).larger(-MOST_V); self.foam[i] = (self.foam[i] + fast * WADES_FOAM).smaller(1.); }
     }
-    /// What is wet, for `step` and `drifts`, which run for nothing else.
-    fn sorted(mut self) -> Swell {
+    /// What is wet, and what of that is one water with the next: over a step in it no wave goes. For `step` and `drifts`, which run for nothing else.
+    fn sorted(mut self, level: Option<&[f32]>) -> Swell {
         let (w, h) = (self.w, self.h);
         let wet = |a: i32, b: i32| a >= 0 && b >= 0 && a < w && b < h && self.way[(b * w + a) as usize].is_some();
-        self.wet = (0..w * h).filter(|i| wet(i % w, i / w)).map(|i| { let (a, b) = (i % w, i / w); (i as u32, [wet(a - 1, b), wet(a + 1, b), wet(a, b - 1), wet(a, b + 1)]) }).collect();
+        self.wet = (0..w * h).filter(|i| wet(i % w, i / w)).map(|i| { let (a, b) = (i % w, i / w); (i as u32, [(-1, 0), (1, 0), (0, -1), (0, 1)].map(|(da, db)| wet(a + da, b + db) && level.is_none_or(|z| (z[((b + db) * w + a + da) as usize] - z[i as usize]).abs() < STEPS))) }).collect();
         self
     }
     /// One local patch of standing water. Use the same cells and reflecting shores as a fall,
@@ -102,7 +106,7 @@ impl Swell {
                 (self.up[i], self.v[i], self.foam[i]) = (0., 0., 0.);
             }
         }
-        if changed { *self = std::mem::take(self).sorted(); }
+        if changed { *self = std::mem::take(self).sorted(None); }
     }
     /// Push down at the point of contact and up immediately beside it. Both sides
     /// receive the same impulse, including at a bank. Never jump a dry cell.
@@ -124,7 +128,9 @@ impl Swell {
         for &j in &next[..n] { self.v[j] += push / n as f32; }
     }
     /// Advance the wet cells by one fixed simulation step.
-    pub fn step(&mut self) {
+    pub fn step(&mut self) { self.step_for(DT); }
+
+    fn step_for(&mut self, secs: f32) {
         let w = self.w as usize;
         // A shore, a stone, the edge of the piece: there the next cell stands as high as this one, and it turns back.
         for (i, by) in &self.wet {
@@ -134,23 +140,68 @@ impl Swell {
             if by[1] { pull += self.up[i + 1] - up; }
             if by[2] { pull += self.up[i - w] - up; }
             if by[3] { pull += self.up[i + w] - up; }
-            self.v[i] = (self.v[i] + (pull * STIFF - up * LEVELS) * DT) * (1. - DIES * DT);
+            self.v[i] = (self.v[i] + (pull * STIFF - up * LEVELS) * secs) * (1. - DIES * secs);
         }
-        for (i, _) in &self.wet { let i = *i as usize; self.up[i] = (self.up[i] + self.v[i] * DT).clamp(-HIGHEST, HIGHEST); }
+        for (i, _) in &self.wet { let i = *i as usize; self.up[i] = (self.up[i] + self.v[i] * secs).clamp(-HIGHEST, HIGHEST); }
+    }
+    /// What running water does by itself: it heaps up where something stands in its way and sinks behind that, is all eddies where it
+    /// is fast, and takes air in there.
+    fn runs(&mut self, secs: f32) {
+        for (i, by) in &self.wet {
+            let i = *i as usize;
+            let Some(v) = self.way[i] else { continue };
+            let fast = v.0 * v.0 + v.1 * v.1;
+            if fast < STILL { continue; }
+            // A bank displaces water from the cell alongside it. The edge of the patch is open water.
+            let w = self.w as usize;
+            let (a, b) = (i % w, i / w);
+            let banks = [a > 0, a + 1 < w, b > 0, b + 1 < self.h as usize];
+            let across = [i + 1, i.wrapping_sub(1), i + w, i.wrapping_sub(w)];
+            let mut breaks = 0.;
+            for (k, push) in [-v.0, v.0, -v.1, v.1].into_iter().enumerate() {
+                if by[k] || !banks[k] { continue; }
+                if by[k ^ 1] {
+                    let moved = push * HEAPS * secs;
+                    self.v[i] += moved;
+                    self.v[across[k]] -= moved;
+                }
+                breaks += push.larger(0.);
+            }
+            if breaks > 0. { self.foam[i] = (self.foam[i] + breaks * BREAKS * secs).smaller(1.); }
+            if fast > AIRS_FROM { self.foam[i] = (self.foam[i] + (fast - AIRS_FROM) * AIRS * secs).smaller(1.); }
+        }
+        for _ in 0..self.wet.len() / EDDIES {
+            self.n = self.n.wrapping_add(1);
+            let (i, by) = self.wet[(crate::wet::whim(self.n) * self.wet.len() as f32) as usize];
+            let i = i as usize;
+            let Some(v) = self.way[i].filter(|_| by[1]) else { continue };
+            // What goes down here comes up beside it.
+            let k = (v.0 * v.0 + v.1 * v.1).smaller(FASTEST) * STIRS * (crate::wet::whim(self.n ^ 0x5bd1) - 0.5);
+            self.v[i] += k;
+            self.v[i + 1] -= k;
+        }
     }
     /// Foam goes with the water, and spreads and bursts. It does not leave the water, so it gathers at a shore.
     fn drifts(&mut self) {
         let w = self.w as usize;
         let secs = DT * FOAM_EVERY as f32;
-        let mut now = vec![0f32; self.foam.len()];
+        let (mut now, mut high) = (vec![0f32; self.foam.len()], vec![0f32; self.foam.len()]);
         for (i, by) in &self.wet {
             let i = *i as usize;
             let (Some(v), much) = (self.way[i], self.foam[i]) else { continue };
+            // A wave is carried along like all else that is on it.
+            let (x, y) = (v.0 * secs * CELLS as f32, v.1 * secs * CELLS as f32);
+            let up = self.up[i];
+            high[i] += up;
+            if up != 0. {
+                for (over, there, j) in [(-x, by[0], i.wrapping_sub(1)), (x, by[1], i + 1), (-y, by[2], i.wrapping_sub(w)), (y, by[3], i + w)] {
+                    if there && over > 0. { let goes = up * over.smaller(0.3); high[j] += goes; high[i] -= goes; }
+                }
+            }
             if much < 1e-5 { continue; }
             // Where it lies thick it pushes itself apart.
             let apart = (SPREADS + CROWDS * much * much) * secs;
             let much = much * (1. - secs / BURSTS);
-            let (x, y) = (v.0 * secs * CELLS as f32, v.1 * secs * CELLS as f32);
             let mut left = much;
             // As much of it as the current takes over each side in that time, and a little to all of them.
             for (over, there, j) in [(-x, by[0], i.wrapping_sub(1)), (x, by[1], i + 1), (-y, by[2], i.wrapping_sub(w)), (y, by[3], i + w)] {
@@ -159,6 +210,7 @@ impl Swell {
             now[i] += left.larger(0.);
         }
         for (f, n) in self.foam.iter_mut().zip(now) { *f = n.smaller(1.); }
+        self.up = high;
     }
 }
 
@@ -176,34 +228,44 @@ impl World {
         }
     }
 
-    /// Lays out the piece round the falls, when the water has found another way.
-    fn swell_lies(&mut self) {
+    /// Lays out the piece round whoever is there, and round falls they can see from there: where water has a way of its own.
+    pub(crate) fn swell_lies(&mut self) {
         let f = &self.floor;
-        let mut bounds = [i32::MAX, i32::MAX, i32::MIN, i32::MIN];
-        for l in self.streams.falls.iter().filter(|l| l.drop() > crate::tuning::stream::VEILS) {
-            let (x, y) = l.lands();
-            bounds = [bounds[0].smaller(x as i32 - AROUND), bounds[1].smaller(y as i32 - AROUND), bounds[2].larger(x as i32 + AROUND + 1), bounds[3].larger(y as i32 + AROUND + 1)];
-        }
-        let rev = self.streams.rev;
-        if bounds[0] > bounds[2] { self.streams.swell = Swell { of: rev, ..Swell::default() }; return; }
-        let (x0, y0, x1, y1) = (bounds[0].max(0), bounds[1].max(0), bounds[2].smaller(f.w), bounds[3].smaller(f.h));
-        let (w, h) = ((x1 - x0) * CELLS, (y1 - y0) * CELLS);
-        let n = (w * h) as usize;
+        let (px, py) = (self.player.x as i32, self.player.y as i32);
+        let near = |x: i32, y: i32, ox: i32, oy: i32, r: i32| (x - ox).abs() <= r && (y - oy).abs() <= r;
+        let lands: Vec<(i32, i32)> = self.streams.falls.iter().filter(|l| l.drop() > crate::tuning::stream::VEILS).map(|l| (l.lands().0 as i32, l.lands().1 as i32)).filter(|l| near(l.0, l.1, px, py, SEEN as i32 + AROUND)).collect();
+        let tiles = || self.streams.reaches.iter().filter(|r| !r.top).map(|r| (r.at as i32 % f.w, r.at as i32 / f.w, r.z));
+        let b = tiles().filter(|t| near(t.0, t.1, px, py, ROUND_ONE) || lands.iter().any(|l| near(t.0, t.1, l.0, l.1, AROUND)))
+            .fold([i32::MAX, i32::MAX, i32::MIN, i32::MIN], |b, t| [b[0].smaller(t.0), b[1].smaller(t.1), b[2].larger(t.0 + 1), b[3].larger(t.1 + 1)]);
         let was = std::mem::take(&mut self.streams.swell);
-        let mut s = Swell { x: x0 * CELLS, y: y0 * CELLS, w, h, of: rev, up: vec![0.; n], v: vec![0.; n], foam: vec![0.; n], way: vec![None; n], wet: vec![] };
-        for i in 0..n {
-            let (cx, cy) = (s.x + i as i32 % w, s.y + i as i32 / w);
-            let (x, y) = ((cx as f32 + 0.5) / CELLS as f32, (cy as f32 + 0.5) / CELLS as f32);
-            if self.streams.at(&self.floor, x, y).is_none() { continue; }
-            s.way[i] = Some(self.current(x, y));
-            if let Some(j) = was.cell(x, y) { (s.up[i], s.v[i], s.foam[i]) = (was.up[j], was.v[j], was.foam[j]); }
+        let mut s = Swell { of: self.streams.rev, mid: (px, py), laid: was.laid, n: was.n, ..Swell::default() };
+        if b[0] < b[2] {
+            (s.x, s.y, s.w, s.h) = (b[0] * CELLS, b[1] * CELLS, (b[2] - b[0]) * CELLS, (b[3] - b[1]) * CELLS);
+            let n = (s.w * s.h) as usize;
+            (s.up, s.v, s.foam, s.way) = (vec![0.; n], vec![0.; n], vec![0.; n], vec![None; n]);
+            let mut level = vec![0.; n];
+            // What stands in it and does not run, a floe or a crust, is in its way like a stone.
+            let stands: gem_matter::same::Seen<(i32, i32)> = self.pools.cells.iter().filter(|c| gem_matter::bank::runs(c.stuff) == 0.).map(|c| { let (x, y) = self.pools.spot(c.at); ((x * CELLS as f32).floor() as i32, (y * CELLS as f32).floor() as i32) }).collect();
+            for (tx, ty, z) in tiles().filter(|t| (b[0]..b[2]).contains(&t.0) && (b[1]..b[3]).contains(&t.1)) {
+                for k in 0..CELLS * CELLS {
+                    let (cx, cy) = (tx * CELLS + k % CELLS, ty * CELLS + k / CELLS);
+                    if stands.contains(&(cx, cy)) { continue; }
+                    let (x, y) = ((cx as f32 + 0.5) / CELLS as f32, (cy as f32 + 0.5) / CELLS as f32);
+                    let i = ((cy - s.y) * s.w + cx - s.x) as usize;
+                    (s.way[i], level[i]) = (Some(self.current(x, y)), z);
+                    if let Some(j) = was.cell(x, y) { (s.up[i], s.v[i], s.foam[i]) = (was.up[j], was.v[j], was.foam[j]); }
+                }
+            }
+            s = s.sorted(Some(&level));
         }
-        self.streams.swell = s.sorted();
+        if (s.x, s.y, s.w, s.h) != (was.x, was.y, was.w, was.h) || s.wet != was.wet { s.laid = s.laid.wrapping_add(1); }
+        self.streams.swell = s;
     }
     pub(crate) fn swell_step(&mut self) {
-        if self.streams.falls.is_empty() && self.streams.swell.w == 0 { return; }
+        if self.streams.reaches.is_empty() && self.streams.swell.w == 0 { return; }
         // Ice at a fall slows what goes away from it, and that changes by and by.
-        if self.streams.swell.of != self.streams.rev || self.streams.beat().is_multiple_of(LAID_EVERY) { self.swell_lies(); }
+        let (s, p) = (&self.streams.swell, &self.player);
+        if s.of != self.streams.rev || (p.x as i32 - s.mid.0).abs().larger((p.y as i32 - s.mid.1).abs()) > MOVES_ON || self.streams.beat().is_multiple_of(LAID_EVERY) { self.swell_lies(); }
         if self.streams.swell.w == 0 { return; }
         // For nobody it does not heave: no rule asks for it.
         if !self.anybody(|p| self.streams.swell.off(p.x, p.y) <= SEEN) { return; }
@@ -212,8 +274,8 @@ impl World {
             if p.z < self.floor.ground_at(p.x, p.y) + 0.3 { s.waded(p.x, p.y, (p.vx, p.vy), crate::tuning::PLAYER_R); }
         }
         for m in self.mobs.iter().filter(|m| !m.gone && m.h < 0.3) { s.waded(m.x, m.y, ((m.x - m.px) / DT, (m.y - m.py) / DT), m.girth()); }
-        s.step();
-        if self.streams.beat().is_multiple_of(FOAM_EVERY) { s.drifts(); }
+        // Two steps at a time: that is as good, and half as dear.
+        if self.streams.beat().is_multiple_of(FOAM_EVERY) { let secs = DT * FOAM_EVERY as f32; s.runs(secs); s.step_for(secs); s.drifts(); }
         self.streams.swell = s;
     }
 }
@@ -226,7 +288,7 @@ mod tests {
         let (w, h) = (40, 20);
         let n = (w * h) as usize;
         let dry = |i: i32| (18..22).contains(&(i % w)) && (8..12).contains(&(i / w));
-        Swell { x: 0, y: 0, w, h, of: 0, up: vec![0.; n], v: vec![0.; n], foam: vec![0.; n], way: (0..w * h).map(|i| (!dry(i)).then_some((1., 0.))).collect(), wet: vec![] }.sorted()
+        Swell { x: 0, y: 0, w, h, of: 0, up: vec![0.; n], v: vec![0.; n], foam: vec![0.; n], way: (0..w * h).map(|i| (!dry(i)).then_some((1., 0.))).collect(), ..Swell::default() }.sorted(None)
     }
     /// A blow makes a wave that gets to the far side, makes no water, goes round a stone, and dies.
     #[test]
@@ -254,5 +316,24 @@ mod tests {
         assert!(much < 0.5 && much > 0.35, "{much} of it after three seconds");
         for _ in 0..900 { s.drifts(); }
         assert!(sum(&s) < 0.01);
+    }
+    #[test]
+    fn water_runs_out_of_the_patch_without_breaking() {
+        let mut s = basin();
+        s.way.fill(Some((1., 0.)));
+        s = s.sorted(None);
+        s.runs(DT);
+        assert!(s.foam.iter().all(|foam| *foam == 0.), "water broke against the edge of the patch");
+    }
+
+    /// Water that runs is never at rest, and heaps up before a stone and not behind it; it makes no more of itself for that.
+    #[test]
+    fn a_current_heaps_up_before_a_stone() {
+        let mut s = basin();
+        for w in s.way.iter_mut().flatten() { *w = (2., 0.); }
+        let (mut before, mut behind, mut most) = (0., 0., 0f32);
+        for k in 0..900 { s.runs(DT * 2.); s.step_for(DT * 2.); s.drifts(); if k > 300 { before += s.up[10 * 40 + 17]; behind += s.up[10 * 40 + 22]; most = s.up.iter().fold(most, |a, u| a.larger(u.abs())); } }
+        println!("{} before it, {} behind it, {most} at the most", before / 600., behind / 600.);
+        assert!(before / 600. > 0.004 && before > behind + 2.4 && most < HIGHEST);
     }
 }

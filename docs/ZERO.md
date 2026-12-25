@@ -108,7 +108,6 @@ are packed or told apart, the camera, the time a pose is at, and the noise itsel
 | common.wgsl band | 1 | 0 |
 | common.wgsl roof_snow | 1 | 0 |
 | common.wgsl free_of | 2 | 0 |
-| common.wgsl drift | 3 | 42 |
 | common.wgsl stepped | 1 | 0 |
 | compose.wgsl shown | 1 | 42 |
 | compose.wgsl fs | 2 | 42 |
@@ -148,7 +147,6 @@ are packed or told apart, the camera, the time a pose is at, and the noise itsel
 | sky.wgsl stars | 2 | 56 |
 | sky.wgsl heavens | 1 | 56 |
 | sky.wgsl beyond | 6 | 56 |
-| stream.wgsl fs | 24 | 43 |
 | stream.wgsl soak | 1 | 43 |
 | swarm_draw.wgsl draw | 1 | 64 |
 | swarm_step.wgsl curl | 5 | 64 |
