@@ -99,6 +99,7 @@ pub mod picks;
 pub mod snaps;
 pub mod shine;
 pub mod secrets;
+pub mod seen;
 pub mod sim;
 pub mod soaking;
 pub mod stain;

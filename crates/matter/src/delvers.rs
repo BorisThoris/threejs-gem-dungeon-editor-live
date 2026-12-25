@@ -3,6 +3,7 @@
 use crate::palette::*;
 use crate::rig::*;
 use crate::sdf::*;
+use crate::moves::Grip;
 use crate::{Act, Figure, Zone};
 
 const RAG: Mat = mat(DRAB).up(-0.4);
@@ -13,19 +14,31 @@ const ROBE: Mat = mat(LINEN);
 const SMOCK: Mat = mat(MOSS);
 const DARK: Mat = mat(BLACK).flat(0.2);
 
-pub fn build(m: &mut Model, who: Figure, act: Act, t: f32) {
-    let act = if act == Act::Dead { act } else { Act::Idle };
-    let mut p = delver(act, t);
-    let mut b = DELVER;
+/// Everybody's own build.
+pub(crate) fn body(who: Figure) -> Body {
     match who {
-        Figure::Ratcatcher => { b.stoop = 0.38; b.shoulders = 0.27; b.torso = 0.36; p.head.0 -= 0.1; }
-        Figure::Courier => { b.hip = 0.47; b.shoulders = 0.21; b.torso = 0.36; b.hips = 0.10; }
-        Figure::Robber => b.shoulders = 0.26,
-        _ => {}
+        Figure::Ratcatcher => Body { stoop: 0.38, shoulders: 0.27, torso: 0.36, ..DELVER },
+        Figure::Courier => Body { hip: 0.47, shoulders: 0.21, torso: 0.36, hips: 0.10, ..DELVER },
+        Figure::Robber => Body { shoulders: 0.26, ..DELVER },
+        _ => DELVER,
     }
-    let lift = 0.17 * (p.fall / 1.5).abs();
+}
+/// Who stoops looks up from under it.
+pub(crate) fn held_up(who: Figure, mut p: Pose) -> Pose { if who == Figure::Ratcatcher { p.head.0 -= 0.1; } p }
+/// How somebody lies who has gone over backwards: a little off the floor, for there is a body under the bones.
+pub(crate) fn toppled(p: &Pose) -> (V, R) { (v(-p.fall * 0.35, 0., 0.17 * (p.fall / 1.5).abs()), pitch(p.fall)) }
+
+pub fn build(m: &mut Model, who: Figure, act: Act, t: f32) {
+    // The lantern goes its own way at the end, and lies beside them.
+    let (act, lost) = if act == Act::Dead { (act, smooth(0.45, 0.75, t)) } else { (Act::Idle, 0.) };
+    wear(m, who, delver(act, t), lost);
+}
+/// One of them in any pose, and where their hands are. `lost`: how far the lantern has gone out of the left one.
+pub(crate) fn wear(m: &mut Model, who: Figure, p: Pose, lost: f32) -> [Grip; 2] {
+    let p = held_up(who, p);
+    let b = body(who);
     let j = b.joints(&p);
-    let (at, turn) = (v(-p.fall * 0.35, 0., lift), pitch(p.fall));
+    let (at, turn) = toppled(&p);
     m.within(at, turn, |m| match who {
         Figure::Vagrant => vagrant(m, &b, &j, &p),
         Figure::Robber => robber(m, &b, &j, &p),
@@ -33,9 +46,9 @@ pub fn build(m: &mut Model, who: Figure, act: Act, t: f32) {
         Figure::Courier => courier(m, &b, &j, &p),
         _ => pilgrim(m, &b, &j, &p),
     });
-    // The lantern goes its own way at the end, and lies beside them.
-    let (hand, lost) = (turn.go(j.hand[0]) + at, if act == Act::Dead { smooth(0.45, 0.75, t) } else { 0. });
-    m.within(hand.lerp(v(-0.1, -0.60, 0.10), lost), roll(1.5 * lost), |m| lantern(m, V::default(), (p.sway.0 * 1.4 * (1. - lost), p.sway.1 * 2. * (1. - lost))));
+    let hand = j.hand.map(|h| turn.go(h) + at);
+    m.within(hand[0].lerp(v(-0.1, -0.60, 0.10), lost), roll(1.5 * lost), |m| lantern(m, V::default(), (p.sway.0 * 1.4 * (1. - lost), p.sway.1 * 2. * (1. - lost))));
+    [Grip { at: hand[0], turn }, Grip { at: hand[1], turn: turn.then(j.grip) }]
 }
 
 /// Two dark pixels, and a glint if the head is up.

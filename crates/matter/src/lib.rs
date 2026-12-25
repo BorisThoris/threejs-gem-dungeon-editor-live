@@ -54,6 +54,7 @@ pub mod lay;
 pub mod light;
 mod cases;
 mod wonders;
+pub mod moves;
 pub mod works;
 
 pub use anatomy::{Can, able, anatomy, chills, has, wields};
@@ -371,7 +372,7 @@ pub fn figure(m: &mut sdf::Model, f: Figure, act: Act, t: f32) {
     }
 }
 /// The models were drawn to one scale and are worn at another.
-pub fn scale(f: Figure) -> f32 { match sheet::like(f) { Figure::Warden => 1.19, Figure::Keeper => 1.16, Figure::Crown => 1.28, Figure::Reaper => 1.36, Figure::Cutpurse => 1.44, Figure::Bonehand | Figure::Ironhand => 1.06, Figure::Husk => 1.16, Figure::Harrier => 1.3, _ => 1. } }
+pub fn scale(f: Figure) -> f32 { match sheet::like(f) { Figure::Warden => 1.19, Figure::Keeper => 1.16, Figure::Crown => 1.28, Figure::Reaper => 1.36, Figure::Cutpurse => 1.44, Figure::Bonehand | Figure::Ironhand => 1.06, Figure::Husk => 1.16, Figure::Harrier => 1.3, /* Their eyes are where the rules have them. */ Figure::Vagrant | Figure::Robber | Figure::Ratcatcher | Figure::Courier | Figure::Pilgrim => 1.2, _ => 1. } }
 
 static PLANS: [OnceLock<grain::Blueprint>; Figure::ALL.len()] = [const { OnceLock::new() }; Figure::ALL.len()];
 /// The one that `warm_while` has put down half made. Whoever needs it first makes the rest of it.

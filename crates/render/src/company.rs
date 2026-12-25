@@ -1,0 +1,108 @@
+//! Whoever else goes down, as the one at this machine sees them: a body like any creature's, what they wear and what is in
+//! their hands as bodies of their own, and the flame of their lantern. How they stand is made up here out of what the rules
+//! say of them, and nothing of it goes back.
+
+use crate::camera::V3;
+use crate::cast::{FAR, Near};
+use crate::grains::Grains;
+use crate::scene::Shot;
+use gem_core::ether::Body;
+use gem_core::seen::{self, Shows};
+use gem_core::tuning::WALK;
+use gem_core::wounds::Ail;
+use gem_core::takes::in_grip;
+use gem_core::{Act, Player, Weapon, World};
+use gem_matter::moves::{self, Grip, Moves};
+use gem_matter::{Figure, Part, R, V, plan};
+
+/// Bodies are told apart by number: four for each of them, clear of the creatures', the furniture's and the doors'.
+const OTHERS: u32 = 1 << 27;
+/// So far they get in one round of two steps, walking and running.
+const STRIDE: (f32, f32) = (1.55, 2.9);
+
+struct One { id: u32, used: bool, at: (f32, f32), now: Moves, since: f32, weapon: Weapon, shows: Option<Shows>, body: Body, blade: (Figure, Body, Option<(V, R)>) }
+#[derive(Default)]
+pub struct Company { all: Vec<One>, parts: Vec<Part>, /// Newer than any body there was.
+    rev: u32, /// Where a lantern burns, whose light reaches how far.
+    pub flames: Vec<(V3, f32)>, /// And a blade on fire.
+    pub torches: Vec<V3>, /// Whose footprint is where.
+    pub feet: Vec<(f32, f32, f32)> }
+
+fn near(a: &mut f32, to: f32, by: f32) { *a += (to - *a).clamp(-by, by); }
+
+impl Company {
+    pub fn forget(&mut self) { self.all.clear(); }
+    pub fn begin(&mut self) { self.all.retain(|o| o.used); for o in &mut self.all { o.used = false; } self.flames.clear(); self.torches.clear(); self.feet.clear(); }
+
+    /// Whoever sits at `seat`. `s.world` has somebody else seated. `g`: how high they stand.
+    pub fn draw(&mut self, seat: u32, w: &World, s: &Shot, g: f32, casts: &mut Near, out: &mut Grains) {
+        let (p, who, cam, alpha) = (w.seat(seat as usize), w.who(seat as usize), s.cam, s.alpha);
+        let (x, y) = (p.px + (p.x - p.px) * alpha, p.py + (p.y - p.py) * alpha);
+        let k = self.all.iter().position(|a| a.id == seat).unwrap_or_else(|| {
+            self.all.push(One { id: seat, used: true, at: (x, y), now: Moves { lamp: if p.lamp_up { 1. } else { 0. }, ..Default::default() }, since: 99., weapon: p.weapon, shows: None, body: Body::default(), blade: (Figure::WSword, Body::default(), None) });
+            self.all.len() - 1
+        });
+        let one = &mut self.all[k];
+        one.used = true;
+        let shows = Shows::of(who, p);
+        if one.shows != Some(shows) {
+            one.body = seen::body(who, p, self.rev);
+            one.blade = seen::blade(p, one.body.rev);
+            (self.rev, one.shows) = (one.blade.1.rev, Some(shows));
+        }
+        one.walk((x, y), p, s.dt);
+        let far = (x - cam.eye[0]).hypot(y - cam.eye[1]);
+        let f = seen::figure(who);
+        let turn = |parts: &mut [Part]| { let r = gem_matter::yaw(p.face); for q in parts.iter_mut() { q.at = r.go(q.at) + V(x, y, 0.); q.turn = r.then(q.turn); } };
+        let hands = moves::stand(f, &one.now, &mut self.parts);
+        turn(&mut self.parts);
+        if let Some((i, v)) = plan(f).flame.filter(|_| seen::alight(p)) { let at = self.parts[i as usize].put(v); self.flames.push(([at.0, at.1, at.2 + g], p.sees)); }
+        self.feet.push((x, y, g));
+        let id = OTHERS | seat << 2;
+        if far < FAR { casts.note(id, f, &one.body, &self.parts, g, true); }
+        if !cam.sees([x, y, g + 0.9], 2.) && far > 3. { return; }
+        out.sick = p.ill;
+        let flash = if p.act == Act::Hurt && p.act_t < 0.12 { 0.3 } else { 0. };
+        out.body(id, f, &one.body, g, flash, 0., |parts, _| std::mem::swap(parts, &mut self.parts));
+        if let Some((f, b)) = p.gear.plates.as_ref().filter(|(f, _)| *f == Figure::Ironhand) {
+            moves::clad(seen::figure(who), &one.now, &mut self.parts);
+            turn(&mut self.parts);
+            out.body(id | 1, *f, b, g, flash, 0., |parts, _| std::mem::swap(parts, &mut self.parts));
+        }
+        let (arm, blade, held) = &one.blade;
+        match held {
+            Some(way) => self.parts = in_grip(*arm, *way, hands[1].at, hands[1].turn, 1.),
+            None => moves::hold(*arm, &hands[1], &mut self.parts),
+        }
+        turn(&mut self.parts);
+        let iron = p.gear.info(p.weapon).balls == 0;
+        let lit = p.blade_lit_until > w.time && iron;
+        if lit { let tip = tip(&hands[1], p.face); self.torches.push([x + tip.0, y + tip.1, g + tip.2]); }
+        out.hot = if iron { p.blade_heat(w.time) } else { 0. };
+        out.body(id | 2, *arm, blade, g, 0., if lit { 0.35 } else { 0. }, |parts, _| std::mem::swap(parts, &mut self.parts));
+    }
+}
+fn tip(g: &Grip, face: f32) -> V { gem_matter::yaw(face).go(g.at + g.turn.2 * 0.6) }
+
+impl One {
+    /// Legs go by the ground they cover, so no foot slides; the rest eases from what it was to what it is to be.
+    fn walk(&mut self, at: (f32, f32), p: &Player, dt: f32) {
+        let went = (at.0 - self.at.0).hypot(at.1 - self.at.1);
+        self.at = at;
+        // Whoever was set down somewhere else did not walk there.
+        let went = if went > 1.5 { 0. } else { went };
+        let fast = p.vx.hypot(p.vy);
+        let pace = if went <= 0. || p.act == Act::Dead { 0. } else if p.sprinting { 2. } else { (fast / WALK).clamp(0.35, 1.) };
+        near(&mut self.now.pace, pace, dt * 7.);
+        let stride = STRIDE.0 + (STRIDE.1 - STRIDE.0) * (self.now.pace - 1.).clamp(0., 1.);
+        self.now.foot = (self.now.foot + went / stride).rem_euclid(1.);
+        self.now.breath = (self.now.breath + dt / 3.).rem_euclid(1.);
+        near(&mut self.now.lamp, if p.lamp_up { p.raise.clamp(0.12, 1.) } else { 0. }, dt * 5.);
+        (self.now.limp, self.now.arm) = (p.wounds.of(Ail::Leg), p.wounds.of(Ail::Arm));
+        self.since += dt;
+        if self.weapon != p.weapon { (self.weapon, self.since) = (p.weapon, 99.); }
+        if p.act == Act::Attack { self.since = p.act_t; }
+        self.now.gun = p.gear.info(p.weapon).balls > 0;
+        (self.now.does, self.now.u) = seen::does(p, self.since);
+    }
+}

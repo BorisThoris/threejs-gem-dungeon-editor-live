@@ -181,6 +181,14 @@ impl World {
     pub fn whose(&self, i: usize) -> usize { self.party.said.iter().rev().find(|s| s.0 <= i).map_or(0, |s| s.1 as usize) }
     /// The same for all of them.
     pub fn owners(&self) -> Vec<u8> { (0..self.events.len()).map(|i| self.whose(i) as u8).collect() }
+    /// Leaves in `events` what somebody hears of them: all that is their own, and of the others' what goes past their own hands and purse.
+    pub fn hears(&mut self, seat: usize) {
+        if self.party.alone() { return; }
+        let whose = self.owners();
+        let mut i = 0;
+        self.events.retain(|e| { i += 1; whose[i - 1] as usize == seat || crate::seen::heard(e.kind) });
+        self.party.said = vec![(0, seat as u8)];
+    }
     /// Whose lamp that light is, if it is one that somebody carries.
     pub fn lamp_of(&self, light: usize) -> Option<usize> {
         if self.party.alone() { return self.lights.get(light).filter(|l| l.kind == LightKind::Lamp).map(|_| 0); }

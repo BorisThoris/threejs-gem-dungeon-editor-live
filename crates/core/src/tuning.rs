@@ -3415,6 +3415,14 @@ pub mod aid {
     /// What a gem laid in a wound comes to. A life is 100.
     pub const GEM_WORTH: f32 = 50.;
 }
+/// Somebody else who goes down, as they look: see `crate::seen`.
+pub mod seen {
+    /// Seconds from standing to lying; and those a gun kicks for.
+    pub const FALLS: f32 = 0.7;
+    pub const KICKS: f32 = 0.35;
+    /// Glass with nothing burning behind it.
+    pub const SOOT: [u8; 3] = [34, 30, 38];
+}
 /// Several players in one world.
 pub mod party {
     /// How near the stair everybody who stands has to be before the party goes down.
