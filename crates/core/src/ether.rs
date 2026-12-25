@@ -707,7 +707,11 @@ impl World {
         }
         cool(b, &warm);
         s.warm = warm;
-        let tilt = self.sim.swing_tilt;
+        // The way an edge went that met it somewhere; that of a swing that was not looked at so closely is the one it had.
+        let tilt = match cut {
+            Cut::Blade { normal: n, .. } if self.sim.touch.is_some() => { let (s, c) = self.player.face.sine_cosine(); let n = if n.2 < 0. { n * -1. } else { n }; (n.1 * c - n.0 * s).arctangent2(n.2) }
+            _ => self.sim.swing_tilt,
+        };
         let at = mid[(n > 0) as usize];
         let (spot, back) = ((at.0, at.1, at.2), (push.1).arctangent2(push.0) + std::f32::consts::PI);
         self.off_all(&unkept, spot, (-push.0 * 1.6, -push.1 * 1.6, 1.3));
