@@ -21,7 +21,8 @@ pub struct Bone {
     /// and no pose says the same of it as the next.
     pub runs: Option<V>, /// And which way that is in the middle of all its ways, as the one it hangs on has it.
     pub points: V, /// A leg, or part of one: what the rest stands on.
-    pub leg: bool,
+    pub leg: bool, /// Which way is up as its lead has it, when it stands.
+    pub up: V,
 }
 pub struct Frame { pub bones: Vec<Bone>, /// Which bone each part is of.
     pub of: Vec<u8> }
@@ -95,10 +96,15 @@ fn made(f: Figure) -> Frame {
     for ((a, b), at) in &touch { let (x, y) = (of[*a as usize], of[*b as usize]); if x != y && stiff(*a, *b, at) { join(&mut of, x, y); } }
     // What is next to nothing goes with whatever it has most to do with.
     loop {
+        let mut on = vec![0usize; p.parts];
+        for s in p.slots.iter().filter(|s| matches!(s.over, Zone::LegL | Zone::LegR)) { on[of[s.part as usize]] += 1; }
         let mut size = vec![0usize; p.parts];
         for (i, o) in of.iter().enumerate() { size[*o] += many[i]; }
+        let leg: Vec<bool> = on.iter().zip(&size).map(|(n, all)| n * 2 > *all).collect();
         let all: Vec<usize> = (0..p.parts).filter(|o| size[*o] > 0).collect();
-        let Some(&small) = all.iter().min_by_key(|o| (size[**o], **o)) else { break };
+        // Too many of them: anything else goes before a leg, for whoever stands on one that does not bend falls like a post.
+        let crowd = all.len() > MOST;
+        let Some(&small) = all.iter().min_by_key(|o| (crowd && leg[**o], size[**o], **o)) else { break };
         if all.len() <= 1 || all.len() <= MOST && size[small] as f32 >= LEAST * p.slots.len() as f32 { break; }
         let mut by = vec![0usize; p.parts];
         for ((a, b), at) in &touch { let (x, y) = (of[*a as usize], of[*b as usize]); if x == small && y != small { by[y] += at.len(); } else if y == small && x != small { by[x] += at.len(); } }
@@ -125,7 +131,7 @@ fn made(f: Figure) -> Frame {
     };
     let lead = |o: usize| (0..p.parts).filter(|i| of[*i] == o).max_by_key(|i| (many[*i], std::cmp::Reverse(*i))).unwrap_or(0);
     let mut ids = vec![first];
-    let mut bones = vec![Bone { lead: lead(first) as u16, on: None, joint: vec![], mid: R::ID, most: 0., least: 0., runs: runs(lead(first)), points: V::default(), leg: legs[first].0 * 2 > legs[first].1 }];
+    let mut bones = vec![Bone { lead: lead(first) as u16, on: None, joint: vec![], mid: R::ID, most: 0., least: 0., runs: runs(lead(first)), points: V::default(), leg: legs[first].0 * 2 > legs[first].1, up: turns[0][lead(first)].back(v(0., 0., 1.)) }];
     loop {
         let mut best: std::collections::BTreeMap<(usize, usize), Vec<(u16, u16)>> = Default::default();
         for ((a, b), at) in &touch {
@@ -157,7 +163,7 @@ fn made(f: Figure) -> Frame {
             }
         }
         let step = pairs.len().div_ceil(PAIRS);
-        bones.push(Bone { lead: b as u16, on: Some(on), joint: pairs.into_iter().step_by(step).collect(), mid, most: most, least, runs: own, points, leg: legs[o].0 * 2 > legs[o].1 || bones[on].leg });
+        bones.push(Bone { lead: b as u16, on: Some(on), joint: pairs.into_iter().step_by(step).collect(), mid, most: most, least, runs: own, points, leg: legs[o].0 * 2 > legs[o].1 || bones[on].leg, up: turns[0][b].back(v(0., 0., 1.)) });
         ids.push(o);
     }
     // A part with no grains, or that touches nobody, goes with the first.

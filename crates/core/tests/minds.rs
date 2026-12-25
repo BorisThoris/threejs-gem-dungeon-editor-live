@@ -252,6 +252,8 @@ fn a_husk_puts_on_what_lies_about() {
         place(&mut w, 15.5, 10.5);
         let had = all(&w);
         until(&mut w, 60., |w| w.mobs.iter().any(|m| m.kind == MobKind::Husk && m.mode == Mode::Chase)).expect("something gets up");
+        // Where it gets up depends on how the dead fell. The way through the iron and on to the player is the same for all.
+        { let m = w.mobs.iter_mut().find(|m| m.kind == MobKind::Husk).unwrap(); (m.x, m.y) = (9.5, 4.5); }
         for _ in 0..180 { w.mobs.iter_mut().find(|m| m.kind == MobKind::Husk).unwrap().set(Mode::Stagger); step(&mut w); }
         for _ in 0..600 { place(&mut w, 15.5, 10.5); step(&mut w); }
         // Getting up has its price, and nothing else has.

@@ -580,7 +580,12 @@ fn what_you_look_at_starts_coming_in_half_a_second() {
     assert!(reeling(&w) * 100 < all, "first it falls");
     // Whoever was struck down lies there to be seen, and then is grains.
     until_grains(&mut w);
-    still(&mut w, 0.6);
+    // As long after they came loose as ever. They used to in the moment of the blow, so the 0.3 s above were half of it; and none
+    // comes that has been loose for less than 0.35 s in the air, or for 0.1 to 0.5 s on the floor.
+    still(&mut w, 0.3);
+    let half = reeling(&w);
+    still(&mut w, 0.3);
+    println!("{half} of {all} come 0.3 s after they are loose, {} after 0.6 s", reeling(&w));
     assert!(reeling(&w) * 20 > all, "{} of {all} after 0.6 s", reeling(&w));
     still(&mut w, 1.4);
     println!("{} of {all} left after 2 s", w.loose().0);
