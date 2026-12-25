@@ -1,3 +1,7 @@
+aid.rs aid_gives
+aid.rs aid_offers
+aid.rs aid_wakes
+aid.rs gift
 aloft.rs bag_weighs
 aloft.rs step_weighs
 appetite.rs small_life
@@ -235,6 +239,8 @@ lying.rs goods_struck
 machines.rs dart_at_hand
 made.rs sac_bursts
 masonry.rs lab_walls
+mate.rs goes
+mate.rs play
 minds.rs circles
 minds.rs dreads
 minds.rs keeps_off

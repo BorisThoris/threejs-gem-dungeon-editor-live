@@ -1079,6 +1079,7 @@ impl World {
         // A weapon on the floor stands behind all that, unless it is what one looks down at.
         let piece = self.offers_piece();
         if let Some((d, true, id, p)) = &piece { offer(*d, Target::Piece(*id), p.text.clone(), p.x, p.y, true); }
+        if let Some((d, t, p)) = self.aid_offers() { offer(d, t, p.text, p.x, p.y, p.ok); }
         // Whatever a wound can be bound with comes after everything else there is to do here.
         best.map(|b| (b.1, b.2)).or_else(|| self.treatment().map(|(t, p)| (Target::Wound(t), p))).or_else(|| piece.map(|(_, _, id, p)| (Target::Piece(id), p))).or_else(|| self.offers_scoop())
     }
@@ -1216,7 +1217,7 @@ impl World {
 
     fn use_target(&mut self, what: Target) {
         use ThingKind::*;
-        let i = match what { Target::Door(i) => return self.use_door(i), Target::Suit(id) => return self.put_on(id), Target::Wound(t) => return self.treat(t), Target::Piece(id) => return self.take_up(id), Target::Scoop => return self.scoop(), Target::Folk(id) => return self.folk_asked(id), Target::Thing(i) => i };
+        let i = match what { Target::Door(i) => return self.use_door(i), Target::Suit(id) => return self.put_on(id), Target::Wound(t) => return self.treat(t), Target::Piece(id) => return self.take_up(id), Target::Scoop => return self.scoop(), Target::Seat(k) => return self.aid_gives(k), Target::Folk(id) => return self.folk_asked(id), Target::Thing(i) => i };
         let t = self.floor.things[i].clone();
         let (x, y) = (t.x, t.y);
         match t.kind {
@@ -1851,7 +1852,8 @@ pub(crate) enum Target { Thing(usize), Door(usize), /// By id, in `lost`.
     Wound(crate::wounds::Treatment), /// One of those above, by id.
     Folk(u32), /// By id, in `lost`.
     Piece(u32), /// Fills the lantern with what is underfoot.
-    Scoop }
+    Scoop, /// One of the party, who lies there.
+    Seat(usize) }
 #[derive(Clone, Copy)]
 enum Service { Name(Item), Lift(Item), Mend(&'static str),
     Powder(crate::passage::Powder) }

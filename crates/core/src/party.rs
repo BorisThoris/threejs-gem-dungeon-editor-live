@@ -227,6 +227,8 @@ impl World {
         if !(0..self.seats()).any(|k| k != me && self.stands(k)) { return false; }
         (self.player.moving, self.player.sprinting, self.player.vx, self.player.vy, self.player.ill, self.prompt) = (false, false, 0., 0., 0., None);
         self.party.after.retain(|a| a.seat as usize != me);
+        let who = self.delver.info().name;
+        for k in 0..self.seats() { if k != me && self.stands(k) { self.by(k, |w| w.say(format!("The {who} is down. A gem in the wound, or a life of yours, brings them back."))); } }
         true
     }
     /// Whether the party may take the stair: whoever stands has to be at it.
@@ -242,6 +244,7 @@ impl World {
     /// On another floor nothing is left of what was kept about the others on the last one.
     pub(crate) fn party_opens(&mut self) {
         if self.party.alone() { return; }
+        self.aid_wakes();
         self.party.after.clear();
         for k in 0..self.party.out.len() { if k != self.seated() { let own = self.new_own(); let s = &mut self.party.out[k]; (s.own, s.haven, s.under, s.air, s.prompt) = (own, Haven::default(), usize::MAX, Air::default(), None); } }
     }

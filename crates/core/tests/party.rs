@@ -2,11 +2,10 @@
 //! there are several, that each is dealt with, and that one is still what one was.
 
 use gem_core::bot::Bot;
-use gem_core::map::{SOLID, ThingKind};
-use gem_core::nav::{FAR, Field};
+use gem_core::map::ThingKind;
+use gem_core::mate::Mate;
 use gem_core::party::PARTY_MAX;
 use gem_core::tape::sums;
-use gem_core::tuning::party::WAITS;
 use gem_core::*;
 
 const REST: Input = Input { mx: 0., my: 0., sprint: false, aim: None, pitch: 0., attack: false, shove: false, use_: false, lamp: false, bar: false, drop_key: false, mark: false, next: false, prev: false, slot: 0, toss: false, power: false };
@@ -182,37 +181,13 @@ fn a_save_brings_back_the_party_and_only_one_that_can_go_on() {
     for bad in [[0, 0, 0], [99, 1, 1], [1, 99, 1], [1, -1, 1]] { assert!(World::resume(&lives(bad)).is_none(), "{bad:?}"); }
 }
 
-/// To whoever waits at the stair, once the toll is together.
-struct Gathers { bot: Bot, to: Option<(Field, f32, (u32, u32))> }
-impl Gathers {
-    fn new() -> Gathers { Gathers { bot: Bot::new(false), to: None } }
-    fn play(&mut self, w: &World) -> Input {
-        let i = self.bot.play(w);
-        let Some(s) = w.floor.things.iter().find(|t| t.kind == ThingKind::Stairs && t.n < gem_core::ways::UP) else { return i };
-        let waits = w.player.gems >= w.toll && w.everybody().any(|(k, p)| k != w.seated() && p.stands() && (p.x - s.x).hypot(p.y - s.y) < WAITS);
-        let p = &w.player;
-        if !waits || w.phase != Phase::Play || (p.x - s.x).hypot(p.y - s.y) < 2. { return i; }
-        let of = (w.depth, w.cycle);
-        if self.to.as_ref().is_none_or(|t| w.time > t.1 || t.2 != of) {
-            let mut f = Field::new(&w.floor);
-            let mut shut: Vec<bool> = w.floor.flags.iter().map(|g| g & SOLID != 0).collect();
-            for d in w.floor.doors.iter().filter(|d| d.locked) { for (x, y) in d.tiles() { shut[(y * w.floor.w + x) as usize] = true; } }
-            f.flood(s.x, s.y, &shut, FAR - 1);
-            self.to = Some((f, w.time + 1., of));
-        }
-        let Some((x, y)) = self.to.as_ref().unwrap().0.step(p.x, p.y, false) else { return i };
-        let d = (x - p.x).hypot(y - p.y).max(0.01);
-        Input { mx: (x - p.x) / d, my: (y - p.y) / d, ..i }
-    }
-}
-
 #[test]
 fn two_play_a_whole_run_in_one_world() {
-    let (mut over, mut deep) = (0, 0);
+    let (mut over, mut deep, mut back) = (0, 0, 0);
     for seed in [3, 7, 12] {
         let mut w = World::party(seed, &[Delver::ALL[0], Delver::ALL[1]]);
-        let mut bots = [Gathers::new(), Gathers::new()];
-        let mut n = 0;
+        let mut bots = [Mate::new(false), Mate::new(true)];
+        let (mut n, mut stood) = (0, [true; 2]);
         while !matches!(w.phase, Phase::Won | Phase::Lost) && n < 40 * 3600 {
             let mut i = [REST; 2];
             for k in 0..2 { w.sit(k); if w.stands(k) { i[k] = bots[k].play(&w); } }
@@ -220,12 +195,16 @@ fn two_play_a_whole_run_in_one_world() {
             for (_, p) in w.everybody() { assert!(p.x.is_finite() && w.floor.tile(p.x, p.y).open(), "seed {seed}: in a wall at {},{}", p.x, p.y); }
             w.events.clear();
             if w.phase == Phase::Crossroads { w.climb_out(); }
+            let now = [w.stands(0), w.stands(1)];
+            back += (0..2).filter(|k| now[*k] && !stood[*k]).count();
+            stood = now;
             n += 1;
         }
         println!("seed {seed}: {:?} on floor {} after {} steps, {} gems, {:?}, {:?}", w.phase, w.depth, n, w.player.gems, w.ended_by, (0..2).map(|k| w.seat(k).lives).collect::<Vec<_>>());
         over += matches!(w.phase, Phase::Won | Phase::Lost) as u32;
         deep = deep.max(w.depth);
     }
+    println!("{back} brought back");
     assert_eq!(over, 3, "every run comes to an end");
     assert!(deep > 1, "they get down a stair together");
 }

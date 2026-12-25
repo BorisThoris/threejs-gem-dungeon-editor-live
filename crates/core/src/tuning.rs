@@ -3410,6 +3410,11 @@ pub mod machines {
     /// From how far off a dart on the floor is laid in.
     pub const PICKS_UP: f32 = 1.3;
 }
+/// What one does for another: see `crate::aid`.
+pub mod aid {
+    /// What a gem laid in a wound comes to. A life is 100.
+    pub const GEM_WORTH: f32 = 50.;
+}
 /// Several players in one world.
 pub mod party {
     /// How near the stair everybody who stands has to be before the party goes down.
