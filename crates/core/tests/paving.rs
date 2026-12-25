@@ -247,11 +247,11 @@ fn what_is_held_by_nothing_is_a_stone_of_its_own_and_cracked_like_no_other() {
     let darkest = (0..f.w * f.h).map(|i| (i % f.w, i / f.w)).filter(|t| !tiles.contains(t) && f.tiles[(t.1 * f.w + t.0) as usize] == Tile::Floor && !f.flags(t.0, t.1).is_empty()).flat_map(|t| tones(&f, t.0, t.1)).min().unwrap();
     println!("sound ones down to {darkest}, these up to {palest}");
     assert!(palest < darkest, "{palest} {darkest}");
-    // Somebody who looks sees it before he treads there: a wide joint all round it, and a crack as long as half of it.
+    // Somebody who looks sees it before he treads there: a wide joint all round it, and a crack right across.
     for t in f.things.iter_mut().filter(|t| t.kind == ThingKind::Slab) { t.state = 0; }
     for (i, all) in joints(&f).iter().enumerate() {
         let within = (0..TILE * TILE).filter(|k| (3..TILE - 3).contains(&(k % TILE)) && (3..TILE - 3).contains(&(k / TILE)) && all[*k as usize]).count();
-        assert!(within >= 9, "the crack of {i} has {within} grains");
+        assert!(within >= 30, "the crack of {i} has {within} grains");
     }
     for t in f.things.iter_mut().filter(|t| t.kind == ThingKind::Slab) { t.state = 1; }
     let cracks = |f: &Floor| joints(f).iter().flatten().filter(|j| **j).count();

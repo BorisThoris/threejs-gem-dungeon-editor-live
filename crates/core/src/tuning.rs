@@ -2191,7 +2191,7 @@ pub mod paving {
     pub const APART: i32 = 2;
     pub const CRACK: i64 = 3;
     pub const DARK: i32 = 12;
-    pub const SEEPS: i32 = 5;
+    pub const SEEPS: i32 = 8;
     /// How broad the rows are in two tiles. No joint lies nearer than `SLIVER` to the middle, where a wall may stand, unless it is there.
     pub const ROWS: &[&[i32]] = &[&[24, 24], &[14, 20, 14], &[18, 16, 14], &[16, 14, 18], &[24, 12, 12], &[12, 22, 14], &[16, 16, 16], &[14, 16, 18]];
     pub const SLIVER: i32 = 6;

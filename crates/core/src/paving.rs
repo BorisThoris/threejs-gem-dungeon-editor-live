@@ -28,7 +28,7 @@ pub enum Cut { Flat, Along(u8), Boss }
 
 /// How a flag has fared: a thin one cracks where feet go, or where it is long, and what is soft too crumbles and is swept away.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub enum Still { Whole, Cracked, Gone, /// It is held by nothing: it lies in a wide black gap, a tile by itself, sags, is darker than any that lies on something, and is cracked from an edge to its middle. Then it is in pieces.
+pub enum Still { Whole, Cracked, Gone, /// It is held by nothing: it lies in a wide black gap, a tile by itself, sags, is darker than any that lies on something, and is cracked across. Then it is in pieces.
     Loose, Broken }
 
 /// One stone or beam: from where to where on the plan, in grains of the floor. `up` is how far its face is over the level of the place,
@@ -477,7 +477,7 @@ fn seen(b: &Bed, u: i32, v: i32) -> Grain {
     Grain { high: (b.up + tilt - round - sunk - broke - dressed as i32 - pit as i32).clamp(-LOW, HIGH) as i8, tone: if held { tone + b.worn * RUBBED - (b.worn == 0) as i32 } else { tone.min(0) - SEEPS } as i8, of }
 }
 
-/// Cracks run from a place near its middle out to its edges, crooked: all of them once it is in pieces, and before that one.
+/// Cracks run from a place near its middle out to its edges, crooked: all of them once it is in pieces, and before that one right across.
 /// How far the piece has sunk that a grain is in; None in a crack.
 fn broken(b: &Bed, u: i32, v: i32) -> Option<i32> {
     let die = |k: i32, n: i32| within(hash(b.id as i32, k, 0, 91), n);
@@ -488,9 +488,9 @@ fn broken(b: &Bed, u: i32, v: i32) -> Option<i32> {
     // One to each side, and which of them began.
     let ends = [0, 1, 2, 3].map(|s: usize| { let (k, mut e) = (s % 2, [0; 2]); (e[k], e[1 - k]) = (if s < 2 { b.from[k] } else { b.to[k] }, b.from[1 - k] + long[1 - k] / 6 + die(4 + s as i32, long[1 - k] * 2 / 3)); e });
     let first = die(8, 4) as usize;
-    if b.still == Still::Loose { return (off(mid, ends[first], p[0], p[1]) >= CRACK).then_some(0); }
+    if b.still == Still::Loose { return [first, (first + 2) % 4].iter().all(|s| off(mid, ends[*s], p[0], p[1]) >= CRACK).then_some(0); }
     // Not every one of them has four.
-    let there = |s: &usize| *s != (first + 2) % 4 || die(9, 2) == 0;
+    let there = |s: &usize| *s != (first + 1) % 4 || die(9, 2) == 0;
     if (0..4).filter(there).any(|s| off(mid, ends[s], p[0], p[1]) < CRACK) { return None; }
     let side = (0..4).filter(there).fold(0, |all, s| all << 1 | ((ends[s][0] - mid[0]) * (v - mid[1]) > (ends[s][1] - mid[1]) * (u - mid[0])) as i32);
     Some(within(hash(b.id as i32, side, 0, 90), DROPS + 1))
