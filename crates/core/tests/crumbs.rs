@@ -209,3 +209,47 @@ fn a_creature_kicks_it_on_only_near_the_player() {
         assert_eq!(kicked > 0, near);
     }
 }
+
+/// Water that runs along a wall goes in among what lies there: the crumbs are real from then on, wet, and all there; and so is the water.
+#[test]
+fn water_goes_into_it_and_none_of_either_is_lost() {
+    let (mut washed, mut wet) = (0, 0);
+    for seed in [2, 5, 7, 12, 23] {
+        let mut w = floor(seed);
+        for of in [Stuff::Gravel, Stuff::Earth] {
+            let Some(s) = w.floor.crumbs.lie.iter().filter(|s| s.of == of).max_by(|a, b| untouched(&w, a.tile).total_cmp(&untouched(&w, b.tile))).copied() else { continue };
+            let sum = |w: &World| all(w, of) + w.floor.crumbs.lie.iter().filter(|s| s.of == of).map(|s| untouched(w, s.tile)).sum::<f32>();
+            let water = |w: &World| w.pools.cells.iter().map(|c| c.wet + if c.stuff == Stuff::Water { c.deep } else { 0. }).sum::<f32>();
+            let at = s.cells(&w.floor).into_iter().max_by(|a, b| a.deep.total_cmp(&b.deep)).unwrap();
+            let (x, y) = w.pools.spot(at.at);
+            let (had, dry) = (sum(&w), water(&w));
+            w.lab_strew(Stuff::Water, x, y, 1.);
+            w.step(&Input::default());
+            w.audit().unwrap();
+            assert!(w.floor.crumbs.on(s.tile as usize).is_none(), "seed {seed}: {of:?} lies in water as if nothing had touched it");
+            assert!((sum(&w) - had).abs() < 0.1, "seed {seed}: {had} of {of:?} is {}", sum(&w));
+            assert!((water(&w) - dry - 1.).abs() < 0.05, "seed {seed}: of one cell of water {} is there", water(&w) - dry);
+            washed += 1;
+            wet += w.pools.cells.iter().any(|c| c.stuff == of && c.wet > 0.) as u32;
+            wait(&mut w, 4.);
+        }
+    }
+    println!("{washed} washed, {wet} wet after a step");
+    assert!(washed >= 5 && wet == washed);
+}
+
+/// Floors that begin wet do not turn all their crumbs into cells: there are few cells, and each costs a step something.
+#[test]
+fn few_of_them_lie_in_water_as_a_floor_begins() {
+    let (mut lay, mut start, mut later) = (0, 0, 0);
+    for seed in 1..13 { for depth in 1..4 {
+        let mut w = World::lab_on(Floor::generate(seed, depth, Default::default()));
+        let n = gem_core::crumbs::Crumbs::of(&w.floor).lie.len();
+        (lay, start) = (lay + n, start + n.saturating_sub(w.floor.crumbs.lie.len()));
+        w.mobs.clear();
+        wait(&mut w, 6.);
+        later += n.saturating_sub(w.floor.crumbs.lie.len());
+    } }
+    println!("of {lay} tiles {start} are touched as a floor begins, and {later} six seconds on");
+    assert!(later < lay / 8, "{later} of {lay}");
+}

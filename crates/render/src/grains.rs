@@ -55,7 +55,8 @@ struct Item { f: Figure, parts: (u32, u32), mid: V, r: f32, skin: u32, flash: f3
     hot: f32, /// The floor it stands on.
     ground: f32, /// Of a small piece of something grown, how many grains it has, those that show and those of the trunk. Its skin names each: see `PIECE`.
     own: Option<(u32, u32, u32)>, /// It stays where it is, so that snow comes to lie on it.
-    stands: bool }
+    stands: bool, /// What is loose says itself how deep it lies on it, 0 to 1.
+    snow: f32 }
 /// What a room shows standing, posed when it last changed. Its parts are where they stand.
 #[derive(Default)]
 struct Set { seen: bool, key: u64, items: Vec<Item>, parts: Vec<Part>, /// The parts as they go to the card.
@@ -114,6 +115,9 @@ pub struct Grains {
     pub posed: u32,
 }
 
+/// How wide a mote that shows a way is for each tile that it is off, and how much of its colour it gives off, to be seen in the dark.
+const MOTE: f32 = 0.011;
+const MOTE_GLOWS: u8 = 110;
 fn is_stem(s: &Slot) -> bool { s.part == 0 && !s.thin && !s.core }
 /// Of loose grains, 0 is kept however far it is, 1 up to the middle distance, 2 and 3 only near. For bodies see `gem_matter::thin`.
 fn rank(i: usize) -> u32 { (i as u32).wrapping_mul(0x9e37_79b1) >> 30 }
@@ -207,10 +211,10 @@ fn stand(p: &Pose, rest: &mut Rest, one: &mut Vec<Part>, out: &mut Vec<Part>) {
 }
 /// How a thing gives with the wind, which is far less than 1, and in the whole part how deep snow lies on what only stands there, in hundredths.
 fn sways_and_bears(it: &Item, snow: &impl Fn(f32, f32) -> f32) -> f32 {
-    gem_matter::green::sways(it.f) + if it.stands { (snow(it.mid.0, it.mid.1) * 100.).round() } else { 0. }
+    gem_matter::green::sways(it.f) + ((if it.stands { snow(it.mid.0, it.mid.1) } else { it.snow }) * 100.).round()
 }
 fn item(p: &Pose, parts: (u32, u32)) -> Item {
-    Item { f: p.f, parts, mid: V(p.at[0], p.at[1], p.at[2] + 0.5), r: plan(p.f).size.1.max(0.8), skin: u32::MAX, hot: 0., ground: p.at[2], own: None, stands: false, flash: p.flash, glow: p.glow, cut: p.cut, flags: (if !p.dead { 0 } else if p.f == Figure::Stump { CHAR } else { DEAD }) | leafy(p.leaf) }
+    Item { f: p.f, parts, mid: V(p.at[0], p.at[1], p.at[2] + 0.5), r: plan(p.f).size.1.max(0.8), skin: u32::MAX, hot: 0., ground: p.at[2], own: None, stands: false, snow: 0., flash: p.flash, glow: p.glow, cut: p.cut, flags: (if !p.dead { 0 } else if p.f == Figure::Stump { CHAR } else { DEAD }) | leafy(p.leaf) }
 }
 
 impl Grains {
@@ -245,10 +249,12 @@ impl Grains {
             let Some((at, n)) = self.piece(id, f, body) else { self.parts.truncate(from as usize); (self.wet, self.sick) = (0., 0.); return; };
             (skin, own) = (at | PIECE, Some(n));
         } else if !body.skin.is_empty() { skin = self.skin(id, f, body); }
-        self.items.push(Item { f, parts: (from, self.parts.len() as u32), mid, r: plan(f).size.1.max(1.), skin, hot: 0., ground, own, stands: self.load.is_some(), flash, glow, cut: 99., flags: if holes { HOLES } else { 0 } | ((std::mem::take(&mut self.wet).clamp(0., 1.) * 255.) as u32) << WET | ((std::mem::take(&mut self.sick).clamp(0., 1.) * 15.).ceil() as u32) << SICK });
+        self.items.push(Item { f, parts: (from, self.parts.len() as u32), mid, r: plan(f).size.1.max(1.), skin, hot: 0., ground, own, stands: self.load.is_some(), snow: 0., flash, glow, cut: 99., flags: if holes { HOLES } else { 0 } | ((std::mem::take(&mut self.wet).clamp(0., 1.) * 255.) as u32) << WET | ((std::mem::take(&mut self.sick).clamp(0., 1.) * 15.).ceil() as u32) << SICK });
     }
     /// The last of them is not seen above this height.
     pub fn trim(&mut self, h: f32) { if let Some(i) = self.items.last_mut() { i.cut = h; } }
+    /// So deep lies snow on the last of them.
+    pub fn bears(&mut self, k: f32) { if let Some(i) = self.items.last_mut() { i.snow = k; } }
     /// How wide awake what lives in the last of them is, 0 to 1.
     pub fn wakes(&mut self, k: f32) { if let Some(i) = self.items.last_mut() { i.flags |= ((k.clamp(0., 1.) * 15.).round() as u32) << WAKES; } }
     /// How far the leaves of the last of them are through their year: see `Pose::leaf`.
@@ -280,7 +286,7 @@ impl Grains {
         self.parts.extend(one.iter().map(|p| Part { at: e + go(p.at + shift), turn: gem_matter::R(go(p.turn.0), go(p.turn.1), go(p.turn.2)) }));
         let fire = plan(f).flame.and_then(|(k, v)| one.get(k as usize).map(|p| p.put(v) + shift)).filter(|v| v.0 > 0.05).map(|v| fit.seen(v));
         let skin = self.skin(HELD | f as u32, f, body);
-        self.items.push(Item { f, parts: (from, self.parts.len() as u32), mid: e, r: 9., skin, hot: hot * bank::ALIGHT as f32, ground: 0., own: None, stands: false, flash: 0., glow, cut: 99., flags: HAND });
+        self.items.push(Item { f, parts: (from, self.parts.len() as u32), mid: e, r: 9., skin, hot: hot * bank::ALIGHT as f32, ground: 0., own: None, stands: false, snow: 0., flash: 0., glow, cut: 99., flags: HAND });
         fire
     }
 
@@ -445,6 +451,16 @@ impl Grains {
             let hot = if burning || g.heat <= 0. { None } else { bank::shines(g.rgb, (g.heat * 255.) as u8).filter(|_| g.stuff.row().warmth.takes > 0.) };
             if let Some((rgb, glow)) = hot { self.live.push(dot(at + V(0., 0., ground(g.x, g.y)), GRAIN * side * near, rank, rgb, glow, n, 0, gloss(g.stuff))); continue; }
             self.live.push(dot(at + V(0., 0., ground(g.x, g.y)), GRAIN * side * near, rank, if glow > 200 { g.rgb } else { let k = if g.mind == Mind::Fly { 1. - 0.25 * g.t.clamp(0., 0.5) } else { 0.875 }; g.rgb.map(|c| (c as f32 * k) as u8) }, glow, n, if burning { 12 } else { 0 }, gloss(g.stuff)));
+        }
+    }
+
+    /// What is only to show a way: as fine as a mote on the glass however near it is, so that it hides nothing behind it.
+    pub fn shown(&mut self, grains: &[Grain], eye: V3, fwd: V3, ground: impl Fn(f32, f32) -> f32) {
+        let n = V(-fwd[0], -fwd[1], 0.55 - fwd[2]).norm();
+        for g in grains {
+            let at = V(g.x, g.y, g.h + ground(g.x, g.y));
+            let far = (at - V(eye[0], eye[1], eye[2])).len();
+            self.live.push(dot(at, (far * MOTE).min(GRAIN), 0, g.rgb, MOTE_GLOWS, n, 0, 0));
         }
     }
 

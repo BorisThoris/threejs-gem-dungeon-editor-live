@@ -506,6 +506,7 @@ impl World {
         self.spans_step();
         self.frame_step();
         self.building_step();
+        self.seeps_step();
         self.walls_step();
         self.walls_burn();
         self.beams_burn();
@@ -814,7 +815,7 @@ impl World {
         self.emit(Ev::Shoot, x, y, self.player.weapon as usize as f32);
         self.noise(x, y, w.noise, true);
         self.gas_muzzle();
-        if !ether { let far = crate::nav::ray(&self.floor, x, y, face, 1.2); self.gas_pour(gem_matter::Stuff::Ash, x + face.cos() * far * 0.9, y + face.sin() * far * 0.9, crate::tuning::flakes::POWDER * if w.balls > 1 { 1.7 } else { 1. }, crate::tuning::flakes::POWDER_EACH); }
+        if !ether { self.powder_smokes(face, if w.balls > 1 { 1.7 } else { 1. }); }
         // Where the charge comes down is settled before the ball has killed whoever stands there.
         let charge = ether.then(|| self.comes_down(x, y, face));
         let mut mobs = std::mem::take(&mut self.mobs);
@@ -1008,7 +1009,7 @@ impl World {
         self.goes_out(x, y, 1.);
     }
     /// A flame has been put out, and its wick or its coals smoke.
-    pub(crate) fn goes_out(&mut self, x: f32, y: f32, n: f32) { self.emit(Ev::LampDown, x, y, n); self.gas_pour(gem_matter::Stuff::Ash, x, y, crate::tuning::flakes::WICK * (1. + n), 1.); }
+    pub(crate) fn goes_out(&mut self, x: f32, y: f32, n: f32) { self.emit(Ev::LampDown, x, y, n); self.billow(gem_matter::Stuff::Ash, gem_matter::V(x, y, 0.9), crate::tuning::flakes::WICK * (1. + n), 1., gem_matter::V(0., 0., 0.5)); }
     /// The thing Use would act on, and what the prompt says about it.
     pub(crate) fn target(&self) -> Option<(Target, Prompt)> {
         let (x, y, face) = (self.player.x, self.player.y, self.player.face);
@@ -1587,7 +1588,7 @@ impl World {
         if plate != self.sim.plate_under { self.sim.plate_under = plate; if let Some(i) = plate { self.tread(i); } }
     }
 
-    fn tread(&mut self, i: usize) {
+    pub(crate) fn tread(&mut self, i: usize) {
         let t = self.floor.things[i].clone();
         let solved = self.floor.things.iter().any(|l| l.kind == ThingKind::Lectern && l.room == t.room && l.on);
         if solved { return; }
@@ -1636,7 +1637,7 @@ impl World {
 
     pub(crate) fn boom(&mut self, x: f32, y: f32) {
         self.emit(Ev::Boom, x, y, BOMB_RADIUS);
-        self.gas_pour(gem_matter::Stuff::Ash, x, y, crate::tuning::flakes::BOMB_SMOKE, crate::tuning::flakes::BOMB_EACH);
+        self.bomb_smokes(x, y);
         self.shatter(x, y, BOMB_RADIUS);
         self.chars(x, y, BOMB_RADIUS * 0.6, 255.);
         self.noise(x, y, noise::BOMB, false);

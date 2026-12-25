@@ -18,7 +18,7 @@ use crate::tuning::snaps::{FRAIL, STUMP};
 use crate::tuning::takes::*;
 use crate::tuning::{EYE_H, USE_REACH};
 use gem_matter::arms::{Force, force};
-use gem_matter::bank::ALIGHT;
+use gem_matter::bank::{ALIGHT, fibrous};
 use gem_matter::temper::{Temper, quenched};
 use gem_matter::{Act, Figure, Part, Plan, R, Stuff, V, Zone, plan, pose};
 
@@ -79,7 +79,7 @@ impl Piece {
         head.sort_by(f32::total_cmp);
         let pick = |k: f32| head.get(((head.len() as f32 - 1.) * k).max(0.) as usize).copied().unwrap_or(1.);
         let ends = (pick(0.03), pick(1.));
-        let haft = of.iter().filter(|i| body.skin[**i].stuff == Stuff::Wood).count() * 10 > of.len();
+        let haft = of.iter().filter(|i| fibrous(body.skin[**i].stuff)).count() * 10 > of.len();
         let fist = if holds.is_some() { crate::tuning::glands::STALK } else if iron > BARE { (PALM / long).min(0.3) } else if haft { ends.0 * HAFT_AT } else { ends.0 * HILT_AT };
         // Its flat is the way it stands out furthest from its length.
         let off = |s: V| { let r = s - butt; r - d * r.dot(d) };
@@ -345,6 +345,6 @@ pub fn in_hand(g: &Gear, rev: u32) -> Option<(Figure, Body)> {
     for (i, s) in p.slots.iter().enumerate() { if k.body.skin[i].held { b.skin[i] = k.body.skin[i]; } else { b.drop(s, i); } }
     crate::gear::shows_use(&mut b, k.figure, Weapon::Found, g);
     let char = g.blades[FOUND].char;
-    if char > 0. { for i in 0..p.slots.len() { if b.skin[i].held && b.skin[i].stuff == Stuff::Wood { let k = (char * 1.5 - (k.iron.0 - k.at[i]).max(0.) * 2.2).clamp(0., 0.88); b.skin[i].rgb = b.skin[i].rgb.map(|c| (c as f32 * (1. - k)) as u8); } } }
+    if char > 0. { for i in 0..p.slots.len() { if b.skin[i].held && fibrous(b.skin[i].stuff) { let k = (char * 1.5 - (k.iron.0 - k.at[i]).max(0.) * 2.2).clamp(0., 0.88); b.skin[i].rgb = b.skin[i].rgb.map(|c| (c as f32 * (1. - k)) as u8); } } }
     Some((k.figure, b))
 }
