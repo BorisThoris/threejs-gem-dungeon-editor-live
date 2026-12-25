@@ -10,11 +10,11 @@ export function budget(jobs, full) {
   return { threads, each, wide: Math.floor(threads / each) };
 }
 
-/** How many programs of four workers a full suite may run side by side: what GEM_SUITE_WIDE asks for, five at the most, and only in
+/** How many programs of four workers a full suite may run side by side: what GEM_SUITE_WIDE asks for, six at the most, and only in
  *  the lane that owns the suites, when the machine has been kept free for it. Everybody else has what `budget` gives. */
 export function side(wide, full, asked, lane) {
   const n = Number(asked);
-  return full && lane === 'merge' && Number.isSafeInteger(n) && n > 0 ? Math.min(n, 5) : wide;
+  return full && lane === 'merge' && Number.isSafeInteger(n) && n > 0 ? Math.min(n, 6) : wide;
 }
 
 const pools = /\bthread\s*::\s*(?:scope|spawn|Builder)\b|\brayon\s*::|\.par_iter\s*\(/g;
