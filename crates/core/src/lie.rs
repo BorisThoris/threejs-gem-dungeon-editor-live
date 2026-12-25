@@ -10,7 +10,7 @@
 use gem_matter::same::Alike;
 use crate::bond::{Plot, plots};
 use crate::land::{Soil, YARD};
-use crate::layers::{Layers, Lies};
+use crate::layers::{self, Layers, Lies, Over};
 use crate::map::{Floor, SOLID, Tile};
 use crate::pieces::built_of;
 use crate::places::PlaceId;
@@ -108,42 +108,107 @@ impl<'a> Whole<'a> {
     }
 
     /// What stands in a cell of the world.
-    pub fn stands(&self, x: i32, y: i32, z: i32) -> Stands {
-        let (a, b) = (x.div_euclid(CELLS), y.div_euclid(CELLS));
-        for ((l, f), walls) in self.places.iter().zip(&self.walls).skip(1) {
-            let q = l.under(a, b);
-            let Some(i) = at(f, q.0, q.1) else { continue };
-            let h = z - l.nought;
-            if air(f, i).is_some_and(|(lo, hi)| (lo..hi).contains(&h)) { return Stands::Air(f.place); }
-            if built_of(&walls[i]).is_some_and(|(lo, hi)| (cell(lo)..cell(hi)).contains(&h)) { return Stands::Built(f.place); }
+    pub fn stands(&self, x: i32, y: i32, z: i32) -> Stands { self.pole(x, y).at(z) }
+    /// What the ground is made of where a point of a place is, whatever the place itself has there: what comes out where somebody digs. None:
+    /// that is up in the sky, or nobody has hung that place.
+    pub fn ground_of(&self, place: PlaceId, p: [f32; 3]) -> Option<Lies> {
+        let lie = self.places.iter().find(|q| q.1.place == place)?.0;
+        let c = lie.world_of(p).map(down);
+        match self.pole(c[0], c[1]).country(c[2]) { Stands::Ground(l) => Some(l), _ => None }
+    }
+    /// The first height at or under this on which somebody could stand: that cell is open and the one below it is not.
+    pub fn footing(&self, x: i32, y: i32, z: i32) -> Option<i32> {
+        let pole = self.pole(x, y);
+        let mut open = pole.at(z).open();
+        for z in (z - DEEP..=z).rev() {
+            let under = pole.at(z - 1).open();
+            if open && !under { return Some(z); }
+            open = under;
         }
-        self.country(a, b, x, y, z)
+        None
     }
-    fn country(&self, a: i32, b: i32, x: i32, y: i32, z: i32) -> Stands {
-        let land = self.places[0].1;
-        let sky = Stands::Air(land.place);
-        let Some(i) = at(land, a, b) else { return if z < SEABED { Stands::Ground(self.layers.ground_of(x, y, z)) } else { sky } };
-        let (tall, soil) = match land.tiles[i] {
-            t if !t.open() && t != Tile::Void => (cell(land.ceil[i]), land.soil[i]),
-            // Under a roof there is air, and over it again the hill, or whatever somebody laid there.
-            t if t.open() && land.ceil[i] < land.over[i] => {
-                if z >= cell(land.ground[i]) && z < cell(land.ceil[i]) || z >= cell(land.over[i]) { return sky; }
-                (if z < cell(land.ground[i]) { top(land, a, b, cell) } else { cell(land.over[i]) }, land.soil[i])
-            }
-            _ => (top(land, a, b, cell), land.soil[i]),
-        };
-        if z >= tall { return sky; }
-        // Whatever stands over the ground and is not rock was put there.
-        if soil == Soil::Built && z >= cell(land.ground[i]) { return Stands::Built(land.place); }
-        self.layers.under(x, y, z, tall * (64 / CELLS), soil).map_or(sky, Stands::Ground)
+    /// Whether there is nothing but sky from there up.
+    pub fn sky_over(&self, x: i32, y: i32, z: i32) -> bool {
+        let (pole, sky) = (self.pole(x, y), Stands::Air(self.places[0].1.place));
+        (z..pole.top.larger(z + 1)).all(|z| pole.at(z) == sky)
     }
-    /// From the bottom up and without gaps.
+    /// From the bottom up and without gaps. Whoever wants more than one cell of a column asks for this.
     pub fn column(&self, x: i32, y: i32, low: i32, high: i32) -> Vec<Run> {
+        let pole = self.pole(x, y);
         let mut runs: Vec<Run> = vec![];
         for z in low..high {
-            let is = self.stands(x, y, z);
+            let is = pole.at(z);
             match runs.last_mut() { Some(r) if r.is == is => r.high = z + 1, _ => runs.push(Run { low: z, high: z + 1, is }) }
         }
         runs
+    }
+    /// What truly lies over a tile of a floor that hangs here, whose roof is so thick: from the upper side of that up to the first cavern,
+    /// floor that somebody built, or the sky. Where the wall over a doorway is higher than the roof, from the top of that.
+    pub fn lies_over(&self, place: PlaceId, tile: usize, roof: f32) -> Vec<layers::Run> {
+        let k = self.places.iter().position(|p| p.1.place == place).expect("it hangs here");
+        let (lie, f) = &self.places[k];
+        let (a, b) = lie.over(tile as i32 % f.w, tile as i32 / f.w);
+        let own = built_of(&self.walls[k][tile]).map_or(i32::MIN, |(_, hi)| cell(hi));
+        let pole = self.pole(a * CELLS + CELLS / 2, b * CELLS + CELLS / 2);
+        let mut runs: Vec<layers::Run> = vec![];
+        for z in lie.nought + up(f.ceil[tile] + roof).larger(own).. {
+            let Stands::Ground(is) = pole.at(z) else { break };
+            if is.hollow { break; }
+            match runs.last_mut() { Some(r) if r.is == is => r.high = z + 1, _ => runs.push(layers::Run { low: z, high: z + 1, is }) }
+        }
+        runs
+    }
+    fn pole(&self, x: i32, y: i32) -> Pole<'_> {
+        let (a, b) = (x.div_euclid(CELLS), y.div_euclid(CELLS));
+        let up = |l: &Lie, (lo, hi): (i32, i32)| (lo + l.nought, hi + l.nought);
+        let cuts = self.places.iter().zip(&self.walls).skip(1).filter_map(|((l, f), walls)| {
+            let q = l.under(a, b);
+            let i = at(f, q.0, q.1)?;
+            Some((f.place, air(f, i).map(|r| up(l, r)), built_of(&walls[i]).map(|(lo, hi)| up(l, (cell(lo), cell(hi))))))
+        }).collect();
+        let land = self.places[0].1;
+        let (tall, soil, roof, built) = match at(land, a, b) {
+            None => (SEABED, Soil::Rock, None, None),
+            Some(i) => {
+                let (ground, soil) = (cell(land.ground[i]), land.soil[i]);
+                let built = (soil == Soil::Built).then_some(ground);
+                match land.tiles[i] {
+                    t if !t.open() && t != Tile::Void => (cell(land.ceil[i]), soil, None, built),
+                    // Under a roof there is air, and over it again the hill, or whatever somebody laid there.
+                    t if t.open() && land.ceil[i] < land.over[i] => (cell(land.over[i]), soil, Some((ground, cell(land.ceil[i]), top(land, a, b, cell))), built),
+                    _ => (top(land, a, b, cell), soil, None, built),
+                }
+            }
+        };
+        Pole { land: land.place, cuts, tall, soil, roof, built, beyond: at(land, a, b).is_none(), top: tall, ground: self.layers.over(x, y) }
+    }
+}
+
+/// All that is the same up and down a column of the world.
+struct Pole<'a> { land: PlaceId, /// Of each floor that is there: from where to where it is open, and built.
+    cuts: Vec<(PlaceId, Option<(i32, i32)>, Option<(i32, i32)>)>, /// How high the country stands and of what soil; where there is a roof, the ground under it, the roof, and the top of what may be dug there.
+    tall: i32, soil: Soil, roof: Option<(i32, i32, i32)>, /// Whatever stands over that and is not rock was put there.
+    built: Option<i32>, beyond: bool, /// From here up all is sky.
+    top: i32, ground: Over<'a> }
+impl Pole<'_> {
+    fn at(&self, z: i32) -> Stands {
+        let has = |r: Option<(i32, i32)>| r.is_some_and(|(lo, hi)| (lo..hi).contains(&z));
+        for (place, air, built) in &self.cuts {
+            if has(*air) { return Stands::Air(*place); }
+            if has(*built) { return Stands::Built(*place); }
+        }
+        self.country(z)
+    }
+    fn country(&self, z: i32) -> Stands {
+        let sky = Stands::Air(self.land);
+        if self.beyond { return if z < SEABED { Stands::Ground(self.ground.at(z)) } else { sky }; }
+        let tall = match self.roof {
+            Some((ground, ceil, _)) if (ground..ceil).contains(&z) => return sky,
+            Some((ground, _, top)) if z < ground => top,
+            _ => self.tall,
+        };
+        if z >= tall { return sky; }
+        if self.built.is_some_and(|b| z >= b) { return Stands::Built(self.land); }
+        self.ground.under(z, tall * (64 / CELLS), self.soil).map_or(sky, Stands::Ground)
     }
 }

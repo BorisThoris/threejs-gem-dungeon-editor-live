@@ -3460,6 +3460,8 @@ pub mod lie {
     pub const WATER: i32 = 2;
     pub const LAKE: i32 = 11;
     pub const SEABED: i32 = -14;
+    /// How far down somebody looks for something to stand on.
+    pub const DEEP: i32 = 256;
     /// How many tiles the first floor may lie to the side of the gate, and how many dry tiles of it there should be under the yard.
     pub const MOVES: i32 = 4;
     pub const LANDS: usize = 9;
