@@ -221,7 +221,7 @@ impl Hands {
     fn poll_pad(&mut self, dt: f32) {
         let Some(mut g) = self.pad.take() else { return };
         while let Some(e) = g.next_event() {
-            if matches!(e.event, EventType::ButtonPressed(..)) { let p = g.gamepad(e.id); self.pad_kind = PadKind::of(p.vendor_id(), p.name()); }
+            if gem_ui::SHOP && matches!(e.event, EventType::ButtonPressed(..)) { let p = g.gamepad(e.id); self.pad_kind = PadKind::of(p.vendor_id(), p.name()); }
             match e.event { EventType::Disconnected if self.device == Device::Pad => self.pad_lost = true, EventType::ButtonPressed(b, _) => self.pad_press(b), EventType::ButtonReleased(b, _) => self.pad_release(b), EventType::AxisChanged(_, v, _) if v.abs() > 0.5 => self.device = Device::Pad, _ => {} }
         }
         // The pad in use is whichever is pushed hardest.

@@ -43,6 +43,9 @@ mod today;
 mod which;
 
 pub use hud::{PadButton, pad_button};
+/// Whether there can be a shop's program beside the game, with boards, other people's things and pads that are told apart. In a browser
+/// there never is, and what is only for it is left out of what the page loads.
+pub const SHOP: bool = cfg!(not(target_arch = "wasm32"));
 pub use glyphs::PadKind;
 pub use guests::{Guest, Taken};
 pub use today::{Proof, Row, Today};
