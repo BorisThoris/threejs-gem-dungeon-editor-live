@@ -3527,7 +3527,7 @@ pub mod contact {
     /// How soon a gash runs out along the way of the blade, into the body, and to its sides, each for itself.
     pub const LONG: f32 = 0.35; pub const DEEP: f32 = 2.6; pub const THIN: f32 = 3.;
     /// How much of what a blow takes off by its harm goes out of a gash.
-    pub const GASH: f32 = 0.35;
+    pub const GASH: f32 = 0.5;
     /// Of how much of it stopped a blow is thrown back.
     pub const BOUNCES: f32 = 0.35;
     /// How far under where one looks the blade goes through; how much of whoever is struck is too low, and too high, to be aimed at; how wide they
@@ -3556,6 +3556,8 @@ pub mod tumble {
     /// How fast the blow that ends it sends it, tiles a second, for each tile it would push the living; and the weight, in grains of
     /// stone, of somebody it sends just so far.
     pub const SENT: f32 = 8.;
+    /// An edge, a point or a ball sends all of somebody no faster than this, tiles a second: they fall where they stood, and are not carried off.
+    pub const CARRIES: f32 = 2.2;
     pub const A_MAN: f32 = 2600.;
     /// What one bone can take of it, tiles a second. The fastest a bone goes, and turns, in radians.
     pub const FLUNG: f32 = 5.;

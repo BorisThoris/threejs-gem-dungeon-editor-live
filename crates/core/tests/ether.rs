@@ -547,23 +547,30 @@ fn a_ball_goes_through_and_throws_one_piece() {
     assert!(apart(&w) < was * 1.25, "{was} apart became {}: a cloud, not a piece", apart(&w));
 }
 
+/// An edge opens a body where it goes in, along the way it goes, and what hung on that comes down with it. It used to take all there was on
+/// one side of a line, wherever the blade was.
 #[test]
 fn a_sword_parts_a_body_along_its_swing() {
-    let mut w = stage(1.4);
-    (w.mobs[0].hp, w.mobs[0].max_hp) = (6, 6);
-    w.equip(Weapon::Sword);
-    let (a, eye) = (w.player.face, gem_matter::V(w.player.x, w.player.y, tuning::EYE_H - 0.1));
-    strike(&mut w);
-    let t = w.events.iter().find(|e| e.kind == Ev::Shed).unwrap().n;
-    let normal = gem_matter::V(-a.sin() * t.sin(), a.cos() * t.sin(), t.cos());
-    let (mut kept, mut gone): (Vec<f32>, Vec<f32>) = (vec![], vec![]);
-    for (p, held) in body(&w) { if held { &mut kept } else { &mut gone }.push((p - eye).dot(normal)); }
-    let line = |v: &mut Vec<f32>, u: f32| { v.sort_by(f32::total_cmp); v[(v.len() as f32 * u) as usize] };
-    println!("kept {} from {} up, gone {} down to {}", kept.len(), line(&mut kept, 0.02), gone.len(), line(&mut gone, 0.3));
-    // One side of a slanting line stays and the other goes, but for what hung on it.
-    let (top, low) = (kept.iter().copied().fold(f32::MIN, f32::max), kept.iter().copied().fold(f32::MAX, f32::min));
-    let over = gone.iter().filter(|d| **d >= top || **d <= low).count();
-    assert!(over * 3 > gone.len() * 2, "{over} of {} are past the cut", gone.len());
+    let cut = |hp: i32| {
+        let mut w = stage(1.4);
+        (w.mobs[0].hp, w.mobs[0].max_hp) = (hp, hp);
+        w.equip(Weapon::Sword);
+        let (a, eye) = (w.player.face, gem_matter::V(w.player.x, w.player.y, tuning::EYE_H - 0.1));
+        strike(&mut w);
+        let t = w.events.iter().find(|e| e.kind == Ev::Shed).unwrap().n;
+        // Over the cut, and along it: the way it went, as it is seen.
+        let (over, along) = (gem_matter::V(-a.sin() * t.sin(), a.cos() * t.sin(), t.cos()), gem_matter::V(-a.sin() * t.cos(), a.cos() * t.cos(), -t.sin()));
+        let gone: Vec<(f32, f32)> = body(&w).iter().filter(|p| !p.1).map(|p| ((p.0 - eye).dot(over), (p.0 - eye).dot(along))).collect();
+        assert!(!gone.is_empty() && gone.len() < body(&w).len());
+        gone
+    };
+    // Somebody with much life loses the gash and next to nothing else.
+    let (gash, big) = (cut(40), cut(6));
+    let wide = |of: &dyn Fn(&(f32, f32)) -> f32| { let m = gash.iter().map(of).sum::<f32>() / gash.len() as f32; (gash.iter().map(|p| (of(p) - m).powi(2)).sum::<f32>() / gash.len() as f32).sqrt() };
+    let (thin, long) = (wide(&|p| p.0), wide(&|p| p.1));
+    println!("a gash of {} is {thin:.3} by {long:.3}; a hard blow takes {}", gash.len(), big.len());
+    assert!(thin * 1.3 < long, "{thin} by {long} is a hole and not a cut");
+    assert!(big.len() > gash.len() * 2, "{} and {}", big.len(), gash.len());
 }
 
 /// Up to the step in which nobody lies there as a body any more: no longer than anybody would wait for it.

@@ -407,7 +407,7 @@ impl World {
         let Some(limp) = &mut self.lost[k].limp else { return };
         let light = (A_MAN / m.heft().larger(limp.mass()).larger(1.)).clamp(0.25, 1.6);
         limp.tips = (angle.cosine(), angle.sine());
-        limp.struck(at, V(way.0, way.1, way.2 + 0.1) * (limp.mass() * SENT * push * light));
+        limp.struck(at, V(way.0, way.1, way.2 + 0.1) * (limp.mass() * if matches!(cut, crate::ether::Cut::None) { SENT * push * light } else { (SENT * push * light).smaller(CARRIES) }));
         // However heavy it is, it does not stay on its feet for being struck from there: it leans the way of the blow.
         for q in &mut limp.limbs { q.v = q.v + V(angle.cosine(), angle.sine(), 0.) * (LEANS * q.at.2.larger(0.)); q.spin = q.spin + V(-angle.sine(), angle.cosine(), 0.) * LEANS; }
     }
