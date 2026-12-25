@@ -241,6 +241,13 @@ fn what_is_held_by_nothing_is_a_stone_of_its_own_and_cracked_like_no_other() {
         let all = joints(&f);
         for i in 0..9 { for k in 0..i { assert!(all[i].iter().zip(&all[k]).filter(|(a, b)| a != b).count() > 6, "{k} and {i} are broken alike in state {state}"); } }
     }
+    // Somebody who looks sees it before he treads there: a wide joint all round it, and a crack as long as half of it.
+    for t in f.things.iter_mut().filter(|t| t.kind == ThingKind::Slab) { t.state = 0; }
+    for (i, all) in joints(&f).iter().enumerate() {
+        let within = (0..TILE * TILE).filter(|k| (3..TILE - 3).contains(&(k % TILE)) && (3..TILE - 3).contains(&(k / TILE)) && all[*k as usize]).count();
+        assert!(within >= 9, "the crack of {i} has {within} grains");
+    }
+    for t in f.things.iter_mut().filter(|t| t.kind == ThingKind::Slab) { t.state = 1; }
     let cracks = |f: &Floor| joints(f).iter().flatten().filter(|j| **j).count();
     let broken = cracks(&f);
     for t in f.things.iter_mut().filter(|t| t.kind == ThingKind::Slab) { t.state = 0; }
