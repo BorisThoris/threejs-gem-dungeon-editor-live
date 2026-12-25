@@ -492,6 +492,7 @@ fn nothing_is_forgotten() {
     w.mobs.clear();
     for t in &mut w.floor.things { if t.kind != ThingKind::Brazier { t.gone = true; } }
     let i = w.floor.add_thing(ThingKind::Dart, 9.5, 7.5, 0).id;
+    assert!(w.machine_for(i), "no wall to shoot from");
     (w.player.x, w.player.y) = (9.5, 10.5);
     (w.floor.things[i].state, w.floor.things[i].t) = (1, 0.);
     for _ in 0..60 { if !w.darts().is_empty() { break; } w.step(&Input::default()); }
@@ -504,6 +505,52 @@ fn nothing_is_forgotten() {
     let mut w = (0..40).map(|seed| World::new(seed, Delver::ALL[0])).find(|w| w.pair.is_some()).expect("two who stand guard");
     for _ in 0..200 { w.step(&Input::default()); }
     on("two who talk", w, &|w| w.pair.is_some());
+    // Sand that runs and that water wells up in; quicklime half slaked; what is thrown and in the air; a trap held down by a weight.
+    let bare = || { let mut w = World::lab(5); w.mobs.clear(); (w.player.x, w.player.y) = (3.5, 10.5); w };
+    let mut w = bare();
+    w.lab_pit(8, 5, 3, 3, 1.);
+    for _ in 0..4 { for (x, y) in [(8.8, 5.8), (10.2, 7.2)] { w.lab_pour(Stuff::Sand, x, y); } for _ in 0..30 { w.step(&Input::default()); } }
+    for k in 0..36 { w.lab_spring(8.25 + (k % 6) as f32 * 0.5, 5.25 + (k / 6) as f32 * 0.5, 0.05); }
+    for _ in 0..200 { w.step(&Input::default()); }
+    w.lab_pour(Stuff::Sand, 9.5, 6.5);
+    for _ in 0..5 { w.step(&Input::default()); }
+    on("wet sand that runs", w, &|w| w.pools.awake() > 0 && w.pools.cells.iter().any(|c| c.stuff == Stuff::Sand && c.wet > 0.));
+    let mut w = bare();
+    w.lab_pour(Stuff::Quicklime, 9.5, 6.5);
+    for _ in 0..180 { w.step(&Input::default()); }
+    w.lab_pour(Stuff::Water, 9.5, 7.8);
+    for _ in 0..600 { if w.pools.cells.iter().any(|c| c.stuff == Stuff::Lime) { break; } w.step(&Input::default()); }
+    on("quicklime half slaked", w, &|w| [Stuff::Quicklime, Stuff::Lime].iter().all(|s| w.pools.cells.iter().any(|c| c.stuff == *s)) && w.pools.cells.iter().any(|c| c.stuff == Stuff::Quicklime && c.warm > 100.));
+    let mut w = bare();
+    (w.player.items, w.player.gaps, w.player.slots) = (vec![Item::Bomb], 0, 16);
+    w.step(&Input::default());
+    w.step(&Input { aim: Some(0.), pitch: -(1.35f32 / 4.).atan(), slot: 1, toss: true, ..Default::default() });
+    for _ in 0..12 { w.step(&Input { aim: Some(0.), ..Default::default() }); }
+    on("a thing thrown", w, &|w| w.player.items.is_empty() && w.lost.iter().any(|l| l.goods().is_some() && !l.rests));
+    let mut w = bare();
+    let i = w.floor.add_thing(ThingKind::Spikes, 9.5, 7.5, 0).id;
+    for k in 0..60 { let mut g = w.grain_for_tools(Stuff::Stone); (g.x, g.y, g.h) = (9.19 + (k % 8) as f32 * 0.09, 7.19 + (k / 8) as f32 * 0.09, 0.1); w.grains.push(g); }
+    for _ in 0..60 { w.step(&Input::default()); }
+    w.lab_guard(9.5, 7.5, false);
+    for _ in 0..120 { for m in &mut w.mobs { m.set(Mode::Stagger); m.timer = 9.; (m.x, m.y) = (9.5, 7.5); } w.step(&Input::default()); }
+    on("a trap held down by a weight", w, &|w| w.floor.things[i].on && w.mobs.iter().any(|m| m.mode != Mode::Dead));
+    // Snow on the roof of a shed that is too rotten for it, with a fire below.
+    let mut w = World::lab_glade(3, sky::Weather { hour: 12., cloud: 0.5, rain: 0., snow: 0.4, mist: 0., wind: 1., warm: -5. });
+    let s = glade::SHED;
+    w.lab_snow(0., 1., 1.);
+    w.lab_rots(s.0, s.1, 0.47);
+    w.lab_light(s.0, s.1);
+    for _ in 0..60 { w.step(&Input::default()); }
+    on("snow on a roof", w, &|w| w.snow.roofs.all.len() > 1 && w.roof_snow(w.floor.idx(s.0, s.1)) > 0.);
+    // A stone whose joints have been opened, a little here and all round there, so that it is about to fall.
+    for by in [0.3, 1.] {
+        let mut w = World::lab_walls(5, Biome::Stone, 2);
+        for _ in 0..30 { w.step(&Input::default()); }
+        let (_, joints) = w.floor.stands_at([7.05, 8.5, 1.2]).expect("there is a wall");
+        for j in joints.iter().filter(|j| j.to.is_some()) { w.joint_opens(j, by); }
+        for _ in 0..5 { w.step(&Input::default()); }
+        on("a stone with open joints", w, &|w| w.floor.stands_at([7.05, 8.5, 1.2]).is_some_and(|(_, j)| j.iter().any(|j| j.to.is_some() && j.open >= by)));
+    }
     // What a creature has on its mind.
     use life::{drives, herd, senses};
     let mut w = World::lab(5);
@@ -713,6 +760,11 @@ fn nothing_is_forgotten() {
     for i in 0..8 { for j in 0..8 { w.lab_litter(w.player.x + 1. + i as f32 * 0.25, w.player.y + j as f32 * 0.25, 200, 1); } }
     for k in 0..300 { w.step(&about(k)); }
     on("snow and leaves on the ground", w, &|w| w.snow.all > 0 && w.snow.cells.iter().any(|c| c.packed > 0));
+    // A thaw, with more water than the ground drinks on its way to the hollows.
+    let mut w = World::lab_glade(3, sky::Weather { hour: 12., cloud: 0.5, warm: 5., ..Default::default() });
+    w.lab_snow(0.3, 0.6, 0.8);
+    for _ in 0..4200 { w.step(&Input::default()); }
+    on("a thaw", w, &|w| w.snow.all > 0 && w.pools.all_of(Stuff::Water) > 1.);
     let mut w = World::lab_land(7);
     w.lab_year(3.);
     for k in 0..120 { w.step(&about(k)); }

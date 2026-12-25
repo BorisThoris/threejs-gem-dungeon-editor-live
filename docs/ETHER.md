@@ -304,7 +304,9 @@ it has come to the same as the rest again. `snow_shaken` is for whoever knocks a
 ground. It is drawn on the grains that face up, so it goes with them. On a roof (`roofs.rs`) it has sixteen cells to a tile too,
 kept only while any lies there: a fire in the room thaws it from below, off a steep one it goes in one and takes along what is in its way, and
 `World::roof_laden` tells the frame what the bay bears, so a rotten shed that stood till then comes down in a deep winter. Where a bay of a built roof
-has come down there is sky from then on, and its snow lies on the floor. Leaves (`litter.rs`) lie in the same cells: the wind carries them while they are dry, they rot, they burn, and a foot in them is
+has come down there is sky from then on, and its snow rides down on the slab. On what lies loose (`loads.rs`) it goes with that: what is moved lets go of some,
+what is turned over of all, and what breaks leaves its pieces theirs. In a room, where snow has no cells, it is poured into what lies on the floor, as ice. What melts wets the ground
+first, and what that has no room for (`Snow::runs`) comes to the hollows rain fills, so they stand full in a thaw without a drop of rain. Leaves (`litter.rs`) lie in the same cells: the wind carries them while they are dry, they rot, they burn, and a foot in them is
 heard. A save keeps only how much snow there was, so it is laid afresh, without the feet that went through it; leaves follow from the days there have been. Below ground there is none of it.
 
 **Texts.** A lesson is said once and kept in the records by its id, so never rename an id. Lessons live in `ui/src/lessons.rs`; a new one
@@ -485,6 +487,12 @@ How much a tile takes from a sound goes by how high its roof is. When a block fa
 **A machine** is parts that each keep one law. A plate goes down under feet or under weight that lies on it. A chain hands on a pull while every link of it is whole. A bow is drawn by a weight that sinks, four times, and then has to be wound; its latch catches when nothing pulls and lets go when something does. It holds four darts, which can be taken out and laid in. So a plate that is held down jams it after one shot, and whoever or whatever pulls sets it off. (`core/src/machines.rs`, `matter/src/machines.rs`, `tuning::machines`)
 
 **Beams bear.** A joist, beam or rib that is burnt, hewn or laden through breaks, and only the slabs it bore come down, after the usual warning. A pick aimed up meets the joist before the slab. (`core/src/beams.rs`)
+
+**Floors and roofs are laid, not painted.** In rooms and passages of stone every flag, slab, rib, joist and boss is a stone or a beam of its own (`core/paving.rs`, `beams.rs`): its size, how deep it was sunk, how much of it
+feet have worn and whether it is cracked or gone follow from the floor's seed, the ways between the doors and the bed of the rock it was split from. Nothing of that is kept, any tile can be asked by itself. `render/pages.rs` looks at
+these stones grain by grain and lays what it sees on a page, a few tiles in every picture and the nearest first; `level.wgsl` reads height, stuff and tone there, goes down into the joints and lights their edges. So what one
+sees is what a pick takes out. What crumbled off a wall lies at its foot as grains of that wall (`crumbs.rs`), the same before the first kick as after it. What is laid in the floor later, such as the chain of a trap, makes
+the untouched ones lie beside it (`crumbs_part`), and what is real by then stays. Looks other than Stone still have their pictures.
 
 **From afar** a figure is drawn with fewer and wider grains. Which ones is worked out once from where its grains lie (`matter/src/thin.rs`): first those that cover its surface evenly, part by part, then the rest. A plate never stands for what is under it, and a part of under 60 grains gets no more than its share. Rust starts in patches and leaves bare iron between them; it is darker than anything that glows. Still by hand: the distances and widths in `thin.rs` and the three rust colours.
 

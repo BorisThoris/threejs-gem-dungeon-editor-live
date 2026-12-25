@@ -222,13 +222,18 @@ fn every_plate_on_a_floor_has_a_bow() {
     println!("{with} with a bow, {without} without");
     assert!(with > without * 2, "{with} and {without}");
 }
-/// What a dart, a sword and a stone weigh beside what sets a plate off.
+/// What a dart, a sword, a guard's pouch and a stone weigh beside what sets a plate off.
 #[test]
-fn a_stone_or_a_sword_sets_a_plate_off_and_a_dart_does_not() {
-    for f in [Figure::DartBolt, Figure::ArmSword, Figure::Rattle, Figure::Urn, Figure::Barrel] { println!("{f:?} {:.0}", World::lab_weighs(f)); }
+fn a_stone_sets_a_plate_off_and_a_dart_or_a_sword_does_not() {
+    for f in [Figure::DartBolt, Figure::WSword, Figure::Charges, Figure::Rattle, Figure::Urn, Figure::Barrel] { println!("{f:?} {:.0}", World::lab_weighs(f)); }
     let mut r = rig();
     r.w.lab_piece(Figure::DartBolt, AT.0, AT.1, 0.1);
     assert_eq!(r.wait(2.), 0);
+    r.w.lost.clear();
+    r.w.lab_piece(Figure::WSword, AT.0, AT.1, 0.1);
+    assert_eq!(r.wait(2.), 0);
+    assert!(r.w.lost.iter().any(|l| l.figure == Figure::WSword && l.rests && (l.at.0.floor(), l.at.1.floor()) == (AT.0.floor(), AT.1.floor())), "it lies there");
+    r.w.lost.clear();
     r.w.lab_piece(Figure::Urn, AT.0, AT.1, 0.6);
     assert_eq!(r.wait(3.), 1);
 }

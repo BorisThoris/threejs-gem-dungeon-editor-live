@@ -63,7 +63,7 @@ pub struct Scene {
     unseen: Vec<f32>, asked: usize, /// Doors between the eye and each room.
     deep: Vec<u8>, /// What burning left of a barrel (false) or a crate (true).
     offers: (Option<Which>, usize, usize, [Option<Relic>; 3], Option<Weapon>),
-    lights: Vec<Light>, bed: Vec<V>,
+    lights: Vec<Light>, bed: Vec<V>, gives: Vec<f32>,
     /// How many lights what is small and shines by night may have: `Step::small`.
     pub small: usize,
     pub(crate) nights: crate::flies::Night,
@@ -78,12 +78,11 @@ const SHIELDS: u32 = 1 << 27;
 const UNSEEN: u64 = 1 << 40;
 /// And of a floor that burns, by its tile.
 const FLOOR: u64 = 1 << 31;
-/// How much of a tile that burns is alight at once, how far from its middle, how many of its grains a flame has there, and how many tiles
-/// may have that many.
-const TILE: f32 = 0.24;
-const TILE_WIDE: f32 = 0.42;
-const TILE_FINE: f32 = 0.42;
-const TILES_FINE: f32 = 9.;
+/// How wide a tongue is that stands in the middle of a floor that burns, how much there is of one at its very rim, and how many tiles may
+/// have as many grains as they like.
+const TILE_WIDE: f32 = 0.29;
+const RIM: f32 = 0.18;
+const TILES_FINE: f32 = 4.5;
 const LOOSE: u64 = 1 << 41;
 
 /// Light on the hand that holds it, before the lamp's own strength.
@@ -121,6 +120,7 @@ impl Scene {
             self.prints(s, w);
             m.free(&w.grains, s.alpha, s.cam.eye, s.cam.fwd, |x, y| s.level.ground_at(x, y));
         }
+        m.free(&s.level.heaps.bits, s.alpha, s.cam.eye, s.cam.fwd, |x, y| s.level.ground_at(x, y));
         self.furniture(s, atlas, m);
         self.standing(s, m);
         self.doors(s, atlas, m);
@@ -140,7 +140,7 @@ impl Scene {
             // Hidden entirely while it is waiting somewhere else.
             if m.gone || m.mode == Mode::Away && matches!(m.kind, MobKind::Harrier | MobKind::Cutpurse) { continue; }
             let (x, y) = (m.px + (m.x - m.px) * s.alpha, m.py + (m.y - m.py) * s.alpha);
-            let g = if w.floor.tall { m.pz + (m.z - m.pz) * s.alpha + s.level.drifted(x, y) } else { s.level.ground_at(x, y) };
+            let g = if w.floor.tall { m.pz + (m.z - m.pz) * s.alpha + s.level.drifted(&w.floor, x, y) } else { s.level.ground_at(x, y) };
             let far = (x - s.cam.eye[0]).hypot(y - s.cam.eye[1]);
             if m.kind == MobKind::Sentry && far < 26. {
                 let hot = m.mode != Mode::Idle;
@@ -218,7 +218,7 @@ impl Scene {
             w.lost_parts(l, s.alpha, &mut self.parts);
             // A sword in the air throws a shadow and one that lies does not; a pillar throws one either way. `cast` goes by how high it stands.
             if close { self.near.note(id, l.figure, &l.body, &self.parts, g, true); }
-            if seen { out.body(id, l.figure, &l.body, g, 0., 0., |parts, _| parts.clone_from(&self.parts)); if gem_matter::tree::is(l.figure) { out.leafs(w.leaf_by(l.figure, l.at.0, l.at.1)); } }
+            if seen { out.body(id, l.figure, &l.body, g, 0., 0., |parts, _| parts.clone_from(&self.parts)); out.bears(w.snow_loose(l.id)); if gem_matter::tree::is(l.figure) { out.leafs(w.leaf_by(l.figure, l.at.0, l.at.1)); } }
             if l.goods().is_some() { self.glints(s, l.figure, l.at, l.shard.as_ref().map_or(gem_matter::R::ID, |q| q.turn), g); }
         }
     }
@@ -629,28 +629,43 @@ impl Scene {
             let mid = turn.go(mid);
             let at = [at[0] + mid.0, at[1] + mid.1, at[2] + if bed.is_empty() { 0.05 } else { mid.2 }];
             let fine = if far > 7. { 0.38 } else { 1. };
-            self.flames.burn(&Source { key: t.id as u64, fuel, air: s.world.map_or(1., |w| w.air_for(t.x, t.y)), at, bed: &self.bed, draught: drawn(s, t.x, t.y), restless: if s.even { 0. } else { sways(s, t.x, t.y) }, fine, row: 0 }, s.flames());
+            self.flames.burn(&Source { key: t.id as u64, fuel, air: s.world.map_or(1., |w| w.air_for(t.x, t.y)), at, bed: &self.bed, draught: drawn(s, t.x, t.y), restless: if s.even { 0. } else { sways(s, t.x, t.y) }, fine, row: 0, gives: &[] }, s.flames());
         }
     }
-    /// A floor that burns does so in tongues like anything else, of whatever lies on it. A great fire is drawn in fewer and larger grains.
+    /// A floor that burns does so in tongues like anything else, of whatever lies on it: they stand where that is, and are lower and thinner
+    /// towards the edge of it. A great fire has fewer of them to a tile.
     fn floor_fires(&mut self, s: &Shot, out: &mut Grains) {
         let Some(w) = s.world else { return };
         let eye = s.cam.eye;
         let near = |f: &&gem_core::Fire| (f.x as f32 + 0.5 - eye[0]).hypot(f.y as f32 + 0.5 - eye[1]) < 20.;
-        let fine = TILE_FINE * (TILES_FINE / w.fires.iter().filter(near).count().max(1) as f32).min(1.);
+        let fine = (TILES_FINE / w.fires.iter().filter(near).count().max(1) as f32).min(1.);
+        const N: i32 = gem_core::tuning::wet::CELLS;
+        let k = 1. / N as f32;
         for f in w.fires.iter().filter(near) {
-            let (x, y) = (f.x as f32 + 0.5, f.y as f32 + 0.5);
-            let of = w.pools.at(x, y).map(|p| p.0).filter(|p| light::flame(*p).is_some()).unwrap_or(gem_matter::Stuff::Wood);
+            let (x, y) = (f.x as f32, f.y as f32);
+            let lies = |i: i32, j: i32| w.pools.at(x + (i as f32 + 0.5) * k, y + (j as f32 + 0.5) * k).map(|p| p.0).filter(|p| light::flame(*p).is_some());
+            let of = (0..N * N).find_map(|c| lies(c % N, c / N));
+            let beside = [(-1, 0), (1, 0), (0, -1), (0, 1)].map(|d| w.fires.iter().any(|o| (o.x, o.y) == (f.x + d.0, f.y + d.1)));
+            // Where nothing has run out, what burns is all over the tile.
+            let burns = |i: i32, j: i32| (i >= 0 || beside[0]) && (i < N || beside[1]) && (j >= 0 || beside[2]) && (j < N || beside[3]) && (of.is_none() || lies(i, j).is_some());
+            self.bed.clear();
+            self.gives.clear();
+            for (i, j) in (0..N * N).map(|c| (c % N, c / N)).filter(|c| burns(c.0, c.1)) {
+                let round = [(1, 0), (-1, 0), (0, 1), (0, -1), (2, 0), (-2, 0), (0, 2), (0, -2)].iter().filter(|d| burns(i + d.0, j + d.1)).count() as f32 / 8.;
+                self.bed.push(V((i as f32 + 0.5) * k - 0.5, (j as f32 + 0.5) * k - 0.5, 0.));
+                self.gives.push(RIM + (1. - RIM) * round.powf(1.5));
+            }
+            let (x, y) = (x + 0.5, y + 0.5);
             let key = FLOOR | (f.y * s.floor.w + f.x) as u64;
             let at = [x, y, s.level.ground_at(x, y) + 0.03];
-            let fuel = burning::Fuel { of, much: TILE * f.heat.max(0.05), wide: TILE_WIDE, on: None };
-            self.flames.burn(&Source { key, fuel, air: w.air_for(x, y), at, bed: &[], draught: drawn(s, x, y), restless: if s.even { 0. } else { sways(s, x, y) }, fine, row: 0 }, s.flames());
+            let fuel = burning::Fuel { of: of.unwrap_or(gem_matter::Stuff::Wood), much: f.heat.max(0.05), wide: TILE_WIDE, on: None };
+            self.flames.burn(&Source { key, fuel, air: w.air_for(x, y), at, bed: &self.bed, draught: drawn(s, x, y), restless: if s.even { 0. } else { sways(s, x, y) }, fine, row: 0, gives: &self.gives }, s.flames());
             if s.cam.sees([x, y, at[2] + 0.5], 1.) { self.flames.draw(key, eye, 1., &mut out.live); }
         }
     }
     /// The same for one whose flame is behind glass, or drawn by something else: how bright it is now, and where its middle is.
     fn unseen(&mut self, s: &Shot, key: u64, at: V3, wide: f32, restless: f32) -> (f32, (f32, f32)) {
-        self.flames.burn(&Source { key, fuel: burning::Fuel { of: gem_matter::Stuff::Oil, much: 1., wide, on: None }, air: 1., at, bed: &[], draught: (0., 0.), restless, fine: 0.25, row: 0 }, s.flames());
+        self.flames.burn(&Source { key, fuel: burning::Fuel { of: gem_matter::Stuff::Oil, much: 1., wide, on: None }, air: 1., at, bed: &[], draught: (0., 0.), restless, fine: 0.25, row: 0, gives: &[] }, s.flames());
         self.flames.light(key).unwrap_or((1., (0., 0.)))
     }
 

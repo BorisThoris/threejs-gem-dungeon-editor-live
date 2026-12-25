@@ -4,6 +4,7 @@
 //! done, never names, so whatever is added there is used without a word here.
 
 pub mod check;
+pub mod dig;
 pub mod fire;
 pub mod manner;
 pub mod tally;

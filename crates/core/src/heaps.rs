@@ -88,7 +88,7 @@ impl World {
         let top = self.heap_top(at);
         let open = |w: &World, n: u32| { let t = w.pools.tile_of(n); w.floor.tiles[t].open() && !w.pools.run.shut[t] };
         let full = |w: &World, n: u32| w.pools.place(n).map(|i| w.pools.cells[i]).is_some_and(|o| !thin(&o) && (o.stuff != c.stuff || o.deep > w.heap_room(n) - LEAST));
-        let down = (0..4).filter_map(|d| self.pools.beside(at, d)).filter(|n| open(self, *n) && !full(self, *n)).map(|n| (self.heap_top(n), n)).min_by(|a, b| a.0.total_cmp(&b.0).then(a.1.cmp(&b.1)));
+        let down = (0..4).filter_map(|d| self.pools.beside(at, d)).filter(|n| open(self, *n) && !full(self, *n)).map(|n| (self.heap_top(n) + self.crumbs_top(n), n)).min_by(|a, b| a.0.total_cmp(&b.0).then(a.1.cmp(&b.1)));
         let Some((low, n)) = down else { return false };
         let step = steep * self.sand_lies(&c, low - top + c.deep * HIGH) / CELLS as f32;
         // Half of what is too much, for the other side grows by as much as this one loses.

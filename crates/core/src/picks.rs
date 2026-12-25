@@ -134,7 +134,7 @@ impl World {
     }
     fn floor_begun(&mut self, at: usize) -> usize {
         // It takes a while to draw what is below, so that is begun with the first blow.
-        self.draws_below();
+        self.draws_below(false);
         let (w, room) = (self.floor.w as usize, self.floor.room_at[at].max(0) as usize);
         let t = self.floor.add_thing(ThingKind::Slab, (at % w) as f32 + 0.5, (at / w) as f32 + 0.5, room);
         t.n = crate::ground::DUG + at as i32;

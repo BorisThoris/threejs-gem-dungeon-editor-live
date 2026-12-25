@@ -50,13 +50,14 @@ impl World {
     /// about them as in the picture (`parted` in `common.wgsl`), but that the picture always leaves a trace of who stands there
     /// (`most_hid`). To be asked last: it goes all the way there.
     pub fn air_hides(&self, face: (f32, f32, f32), eyes: (f32, f32, f32)) -> bool {
-        if !self.smoke.any && !self.misty() { return false; }
+        if !self.smoke.any && !self.misty() && self.smoke.billows.is_empty() { return false; }
         let (a, b) = (V(face.0, face.1, face.2), V(eyes.0, eyes.1, eyes.2));
         let far = (b.0 - a.0).hypot(b.1 - a.1);
         if far <= VEIL_NEAR { return false; }
         let n = (far * 2.).ceil();
         let (each, most) = (far / n, -(1. - VEIL).ln());
-        let mut took = 0.;
+        let mut took = self.billows_hide(a, b);
+        if took >= most { return true; }
         for k in 0..n as i32 {
             let u = (k as f32 + 0.5) / n;
             let p = a.lerp(b, u);

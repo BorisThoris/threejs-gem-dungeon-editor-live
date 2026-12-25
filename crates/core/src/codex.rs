@@ -64,7 +64,7 @@ impl Trait {
             Trait::Hushes => k.grows.is_some_and(|g| g.hush > 0.), Trait::Shines => k.grows.is_some_and(|g| g.light > 0), Trait::Stills => k.grows.is_some_and(|g| g.holds),
             Trait::Cracks => k.cracks > 0, Trait::Hones => s.hone().is_some(),
             Trait::Runs => k.flow.is_some() && !Trait::ALL.into_iter().any(|t| !matches!(t, Trait::Runs | Trait::Airs) && t.of(s)),
-            Trait::Airs => k.airs.is_some(),
+            Trait::Airs => k.airs.is_some() || bank::fumes(s).is_some(),
             Trait::Heaps => bank::rests(s).is_some(),
             Trait::Bakes => k.warmth.bakes.is_some(),
         }
@@ -208,6 +208,7 @@ impl Learnt {
                 if c.stuff.row().tinder > 0. && unseen(c.stuff, Trait::Fire) && burns(x, y) { mark(c.stuff, Trait::Fire, x, y); }
                 if unseen(c.stuff, Trait::Sears) && burns(x, y) { mark(c.stuff, Trait::Sears, x, y); }
                 if !wet && c.deep > 0.4 { mark(c.stuff, Trait::Shines, x, y); }
+                if wet && bank::fumes(c.stuff).is_some_and(|v| v != c.stuff && w.air_of(v, x, y) > 0.05) { mark(c.stuff, Trait::Airs, x, y); }
                 if wet { mark(c.stuff, Trait::Runs, x, y); mark(c.stuff, Trait::Heaps, x, y); }
             }
             for i in w.smoke.tiles().iter().skip(turn).step_by(LOOKS).map(|i| *i as usize) { for (k, s) in crate::smoke::HANGS.into_iter().enumerate() {

@@ -20,7 +20,7 @@ fn head(b: u32, k: u32) -> vec4u { return textureLoad(heads, texel(b * 4u + k), 
 
 /// How wide a leaf may be, in pixels of a picture 640 wide.
 const LEAF_WIDE: f32 = 4.0;
-// The square for a grain at p facing n, `side` across in the world when seen square on, at most `most` pixels. `seed` picks its flicker when it burns.
+// The square for a grain at p facing n, `side` across in the world when seen square on, at most `most` pixels of the scene. `seed` picks its flicker when it burns.
 fn square(i: u32, p: vec3f, n: vec3f, side: f32, rgb: vec3f, glow_in: f32, burn: u32, gloss: u32, seed: f32, most: f32, leaf: u32) -> Mid {
     var o: Mid;
     o.clip = vec4f(0.0, 0.0, 0.0, 1.0);
@@ -38,7 +38,9 @@ fn square(i: u32, p: vec3f, n: vec3f, side: f32, rgb: vec3f, glow_in: f32, burn:
     let out_y = g.up.xyz - g.fwd.xyz * (dot(d, g.up.xyz) / z);
     let drawn = max(length(out_x - n * dot(out_x, n)), length(out_y - n * dot(out_y, n)));
     let full = max(tilt / 1.22, mix(0.84, 1.0, smoothstep(0.8, 1.6, z)));
-    let s = clamp(ceil(side * mix(max(full, drawn), full, smoothstep(1.4, 2.2, z)) * zoom), 1.0, most);
+    // Rounded up to a whole pixel they overlap a little; where pixels are fine that is next to nothing, and light would come through.
+    let more = 0.3 * (finer() - 1.0) * (1.0 - smoothstep(1.4, 2.2, z));
+    let s = clamp(ceil(side * mix(max(full, drawn), full, smoothstep(1.4, 2.2, z)) * zoom + more), 1.0, most);
     let mid = (vec2f(dot(d, g.right.xyz) / g.right.w, -dot(d, g.up.xyz) / g.up.w) / z * 0.5 + 0.5) * g.size.xy;
     var px = floor(mid - s * 0.5 + 0.5) + corner(i) * s;
     if (leaf == 2u) {
@@ -105,7 +107,7 @@ fn shines(rgb: vec3f, heat: f32) -> Hot {
     }
     // A spark is a speck however near it is. What a flame is made of is as large as it is, or its body would come apart close by.
     if (v.face.w == 240u) { return square(i, p, n, side * 1.22, v.rgb.rgb, v.rgb.a, 0u, 0u, 0.0, 1e4, 0u); }
-    return square(i, p, n, side * 1.22, v.rgb.rgb, v.rgb.a, v.face.w >> 4u, v.face.w & 15u, f32(v.at.x & 1023u) + f32(v.at.z & 1023u) * 0.37, select(select(1e4, 8.0, (v.face.w >> 4u) > 0u), 2.0, v.rgb.a > 0.5), 0u);
+    return square(i, p, n, side * 1.22, v.rgb.rgb, v.rgb.a, v.face.w >> 4u, v.face.w & 15u, f32(v.at.x & 1023u) + f32(v.at.z & 1023u) * 0.37, select(select(1e4, 8.0, (v.face.w >> 4u) > 0u), 2.0, v.rgb.a > 0.5) * finer(), 0u);
 }
 
 @vertex fn vs_body(@builtin(vertex_index) i: u32, @builtin(instance_index) k: u32) -> Mid {
