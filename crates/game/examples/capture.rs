@@ -16,9 +16,12 @@
 //!     capture film  <out.mp4> --tape FILE [--from S] [--seconds S]      (a run that was recorded: see `gem_core::tape`)
 //!     capture film  <out.mp4> --party FILE [--seat N] [--from S] [--seconds S] [--sums FILE]      (a run of several: see `gem_link::world::Again`)
 //!
+//!     ... --with N            (N others go down as well, each a bot that keeps to the party)
+//!
 //! The bot plays, so a seed and a time always give the same picture.
 
 use gem_core::bot::Bot;
+use gem_core::mate::Mate;
 use gem_core::{Delver, Input, Phase, World};
 use gem_dungeon::game::{Game, Hands};
 use gem_dungeon::{keys, store::Store};
@@ -72,7 +75,8 @@ fn opened(a: &Args) -> Game {
 }
 
 struct Studio { gfx: Renderer, game: Game, hud: bool, device: Device, /// Whether what the world was like goes beside every picture.
-    sums: bool }
+    sums: bool, /// Who else goes down, from the second seat on.
+    with: Vec<Mate> }
 impl Studio {
     fn new(a: &Args) -> Studio {
         let size = a.size();
@@ -85,7 +89,10 @@ impl Studio {
         let gfx = pollster::block_on(Renderer::with_atlas(&wgpu::Instance::new(d.with_env()), None, size.0, size.1, (w, h, &px), look::atlas(from))).expect("a renderer");
         // Never film on a software renderer.
         assert!(gfx.info().contains("NVIDIA") || a.has("--any-gpu"), "not the graphics card: {}", gfx.info());
-        Studio { gfx, game: opened(a), hud: !a.has("--no-hud"), device: Device::Keyboard, sums: false }
+        let mut game = opened(a);
+        let with: Vec<Mate> = (0..a.num("--with", 0.) as usize).map(|k| Mate::new(k % 2 == 0)).collect();
+        if let Some(w) = &mut game.world { for k in 1..=with.len() { w.joins(Delver::ALL[k % Delver::ALL.len()]).expect("a seat that is free"); } }
+        Studio { gfx, game, hud: !a.has("--no-hud"), device: Device::Keyboard, sums: false, with }
     }
     /// Plays up to where the picture is wanted.
     fn wait(&mut self, a: &Args) {
@@ -114,7 +121,12 @@ impl Studio {
         if let Some(w) = self.game.world.as_ref().filter(|_| self.sums) { std::fs::write(std::path::Path::new(path).with_extension("txt"), scenes::sums(w)).unwrap(); }
     }
     /// Returns how long it took, and how much of that was the game's: the rest is the renderer's. Milliseconds.
-    fn frame(&mut self, dt: f32, press: Press) -> (f32, f32) { self.play(dt, press, Input::default()) }
+    fn frame(&mut self, dt: f32, press: Press) -> (f32, f32) {
+        if let Some(w) = self.game.world.as_mut().filter(|_| !self.with.is_empty()) {
+            self.game.others = self.with.iter_mut().enumerate().map(|(k, b)| w.by(k + 1, |w| if w.player.stands() { b.play(w) } else { Input::default() })).collect();
+        }
+        self.play(dt, press, Input::default())
+    }
     fn play(&mut self, dt: f32, press: Press, input: Input) -> (f32, f32) {
         let start = std::time::Instant::now();
         let ui = self.gfx.ui_size(self.game.settings.ui_scale);

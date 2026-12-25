@@ -407,7 +407,25 @@ impl World {
         if self.lies_down() && !self.party.gone { self.lies_there(i); }
         !self.lies_down()
     }
-    pub(crate) fn party_turned(&mut self) { self.party.turn = false; self.sits_back(); }
+    pub(crate) fn party_turned(&mut self) { self.party.turn = false; self.party_apart(); self.sits_back(); }
+    /// Two do not stay in one place: they would see nothing but each other's coat. Round walls and never over an edge.
+    fn party_apart(&mut self) {
+        if self.party.alone() { return; }
+        for a in 0..self.seats() { for b in a + 1..self.seats() {
+            let (p, q) = (self.seat(a), self.seat(b));
+            if !p.stands() || !q.stands() || (p.z - q.z).abs() > 1. { continue; }
+            let (dx, dy) = (q.x - p.x, q.y - p.y);
+            let d = dx.hypotenuse(dy);
+            if d >= APART { continue; }
+            // In the very same place either way is as good: slantwise, since a wall may be on one side.
+            let (ux, uy) = if d > 1e-3 { (dx / d, dy / d) } else { (0.8, 0.6) };
+            let by = ((APART - d) * 0.5).smaller(DRIFTS * DT);
+            for (k, by) in [(a, -by), (b, by)] { self.by(k, |w| {
+                let p = &w.player;
+                (w.player.x, w.player.y, _) = nav::slide_at(&w.floor, (p.x, p.y, p.z), ux * by, uy * by, crate::tuning::PLAYER_R, crate::heights::HEAD, &w.sim.walk, true);
+            }); }
+        } }
+    }
     /// Whoever lies there can still look about.
     fn lies_there(&mut self, i: &Input) {
         let p = &mut self.player;
