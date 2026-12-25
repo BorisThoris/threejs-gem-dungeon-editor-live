@@ -440,22 +440,25 @@ mod tests {
             assert!(p.step == 0 && most <= 2 && low < 60., "{mean}: as low as {most}, {low} s of an hour below the best");
         }
     }
-    /// The machine is busy with something else, now more and now less, so that a step down seems to help by chance.
+    /// The machine is busy with something else, now more and now less, so that a step down seems to help by chance. One hour may still go
+    /// badly, so many are played: without the look at a finer step now and then it is a third of all the time.
     #[test]
     fn what_chance_took_down_comes_up_again() {
-        for seed in [3u32, 5, 77, 1234] {
-        let mut p = Pace::new(5);
-        let (mut t, mut low, mut d, mut load) = (0., 0., seed, 1.);
-        let mut unit = || { d = d.wrapping_mul(1_664_525).wrapping_add(1_013_904_223); (d >> 8) as f32 / 16_777_216. };
-        let mut next = 0.;
-        while t < 3600. {
-            if t > next { (load, next) = (0.7 + 0.8 * unit(), t + 3. + 12. * unit()); }
-            let gap = 0.035 * load * (0.8 + 0.4 * unit());
-            t += gap;
-            if p.frame(gap, 0.) > 2 { low += gap; }
+        const HOURS: u32 = 80;
+        let mut low = 0.;
+        for seed in 1..=HOURS {
+            let mut d = seed;
+            let mut unit = || { d = d.wrapping_mul(1_664_525).wrapping_add(1_013_904_223); (d >> 8) as f32 / 16_777_216. };
+            let mut p = Pace::new(5);
+            let (mut t, mut next, mut load) = (0., 0., 1.);
+            while t < 3600. {
+                if t > next { (load, next) = (0.7 + 0.8 * unit(), t + 3. + 12. * unit()); }
+                let gap = 0.035 * load * (0.8 + 0.4 * unit());
+                t += gap;
+                if p.frame(gap, 0.) > 2 { low += gap / HOURS as f32; }
+            }
         }
-        assert!(low < 400., "{low} s of an hour coarser than a third, for nothing");
-        }
+        assert!(low < 300., "{low} s of every hour coarser than a third, for nothing");
     }
     /// A page that waits for every third beat, then for every second, hides what the first steps gain.
     #[test]
