@@ -122,7 +122,7 @@ impl Studio {
         self.game.frame(dt, &Hands { input, look: (0., 0.), press, device: self.device, ui, to_ui: &|x, y, h| g.to_ui(x, y, h), key_name: &keys::name });
         if !self.hud { self.game.out.quads.clear(); }
         let game = start.elapsed().as_secs_f32() * 1000.;
-        self.gfx.lens = self.game.lens();
+        (self.gfx.lens, self.gfx.shown) = (self.game.lens(), self.game.shown());
         self.gfx.frame(self.game.world.as_ref(), self.game.view, self.game.alpha, dt, &self.game.events, &self.game.out, &self.game.settings).expect("a frame");
         (start.elapsed().as_secs_f32() * 1000., game)
     }
