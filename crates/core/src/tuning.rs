@@ -3470,6 +3470,8 @@ pub mod tumble {
     pub const GIVES_UP: f32 = 2.4;
     /// And after so many if nothing of it falls faster than that any more, and its middle is lower than that share of its height: it only trembles.
     pub const TREMBLES: (f32, f32) = (1.5, 0.7); pub const DOWN: f32 = 0.3;
+    /// How fast somebody dead who still stands tips over, in tiles a second each second for each tile over what they stand on.
+    pub const TIPS: f32 = 5.;
     /// Whoever is struck dead leans over at so many radians a second at the least.
     pub const LEANS: f32 = 0.7;
     /// After so long the less it moves the longer it has been on its way down: so much of its speed goes, a second, for each second.

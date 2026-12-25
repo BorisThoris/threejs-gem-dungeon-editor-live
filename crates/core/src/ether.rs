@@ -589,8 +589,10 @@ impl World {
         }
         // Between his plates there is only him to be had, and not much room to do it in.
         let share = if thrust == Thrust::Gap { share * NARROW * (1. - b.plated as f32 / s.order.len().max(1) as f32) } else { share };
-        // An edge that goes in somewhere opens it there, and does not take a third of whoever it is along.
-        let share = if self.sim.touch.is_some() && share < 1. && !blow.built && !big { share * crate::tuning::contact::GASH } else { share };
+        // An edge that goes in somewhere opens it there, and does not take a third of whoever it is along. Plates pay for a blow by
+        // themselves: with those on, only what is soft costs it more.
+        let gash = if self.sim.touch.is_some() && share < 1. && !blow.built && !big { crate::tuning::contact::GASH } else { 1. };
+        let share = if b.worn > 0 { share } else { share * gash };
         let budget = s.order.len() as f32 * share;
         // What is brittle gives way further off than a blow would get.
         let brittle = if share < 1. { b.brittlest() } else { 1. };
@@ -598,7 +600,7 @@ impl World {
         if n > 0 && n < s.order.len() { s.order.select_nth_unstable(n - 1); }
         // Flesh and bone cost one each, for that is what a blow is measured in. Armour, and what somebody built, cost what
         // their stuff does, so there the same blow gets less far.
-        let mut stopped = 0.;
+        let (mut stopped, mut iron) = (0., 0.);
         let keen = self.sim.edge.map_or(1., |e| e.0);
         // Stone bound on a blade breaks the plate itself, and is felt under it as well.
         let hammer = self.hammers();
@@ -616,12 +618,13 @@ impl World {
                     let r = skin[i].stuff.row();
                     let cracks = if r.cracks > 0 && blow.weight >= r.cracks { CRACKED } else { 1. };
                     if skin[i].frail > 0 { BRITTLE_COSTS } else if matches!(cut, Cut::Ball { .. }) { (r.ball * cracks / keen).larger(1.) } else if hammer { (r.ball * cracks).larger(1.) } else { (r.edge * cracks / keen).larger(1.) }
-                } else if melt { crate::tuning::changes::cinder::CLOSES } else { 1. };
+                } else if melt { crate::tuning::changes::cinder::CLOSES } else if b.worn > 0 { 1. / gash } else { 1. };
                 // One inside stands for more than itself; and what is the same all through closes on a blade, if it is timber or iron.
                 let hard = if blow.built { hard * binds[skin[i].stuff.breaks() as usize] * if slots[i].core { crate::tuning::shards::CORE_WEIGHS } else { 1. } } else { hard };
                 let hard = if hammer { hard } else { crate::blows::costs(force, thrust, &slots[i], &skin[i], keen, hard, left) };
                 let hard = if b.damped() { hard / b.brittle(i) } else { hard };
                 left -= hard;
+                if crate::gear::turns(skin[i].stuff) { iron += hard; }
                 // Of what is hard all through, only what it costs beyond flesh was stopped.
                 // On a big one what is brittle stops nothing: it goes, and what is under it is hit.
                 if big { if skin[i].frail == 0 && !matches!(slots[i].zone, Zone::Heart | Zone::Head) { stopped += hard; } } else if slots[i].plate() { stopped += hard; } else if solid && !slots[i].worn { stopped += hard - 1.; }
@@ -635,6 +638,8 @@ impl World {
         if let Some(t) = &mut self.sim.touch { t.stopped = stopped; }
         self.codex_cut(cut, blow.weight, blow.at, s.order[..n].iter().map(|i| skin[*i as u32 as usize].stuff));
         if let Some(e) = &mut self.sim.edge { e.1 = e.1.larger(s.order[..n].iter().filter(|i| crate::gear::turns(skin[**i as u32 as usize].stuff)).count() as f32 / n.max(1) as f32); }
+        // In a gash few grains go, and what the edge was spent on is what it is worn by.
+        if self.sim.touch.is_some() && let Some(e) = &mut self.sim.edge { e.1 = e.1.larger((iron / budget.larger(1.)).smaller(1.)); }
         let (felt, place) = crate::blows::under(force.filter(|f| stopped > 0. && (f.blunt > 0. || thrust == Thrust::Square)), stopped, (cut, push), &s.order[n..], (slots, skin, spots), b.left, &mut s.broke);
         self.sim.felt = felt;
         let done = end((stopped - self.sim.felt * BRUISES).larger(0.));

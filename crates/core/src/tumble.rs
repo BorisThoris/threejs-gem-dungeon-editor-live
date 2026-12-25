@@ -32,9 +32,10 @@ crate::pack::pack!(Limb { at, turn, v, spin, mass, round, on, there, here, lead,
 /// going, and how much of it is left in the legs and what they carry; how long it is until any comes back, and how fast it does.
 #[derive(Clone, Debug, Default)]
 pub struct Limp { pub limbs: Vec<Limb>, pub hull: Vec<V>, pub ends: Vec<u32>, pub still: f32, pub firm: f32, pub holds: f32, pub dazed: f32, pub rises: f32, /// For how long the blow that felled it still sticks in it.
-    pub waits: f32, /// The bone that was struck, which shows it.
+    pub waits: f32, /// Which way it tips over for as long as it is not down.
+    pub tips: (f32, f32), /// The bone that was struck, which shows it.
     pub met: u8 }
-crate::pack::pack!(Limp { limbs, hull, ends, still, firm, holds, dazed, rises, waits, met });
+crate::pack::pack!(Limp { limbs, hull, ends, still, firm, holds, dazed, rises, waits, tips, met });
 /// Where whoever is alive wants its bones: how each is and is turned, how fast all of that goes along, and where its middle is.
 pub struct Pull { to: Vec<(V, R)>, going: V }
 
@@ -405,6 +406,7 @@ impl World {
         let (at, way) = self.goes_in(&cut, self.lost[k].limp.as_ref().map_or(V::default(), |l| l.middle()), angle);
         let Some(limp) = &mut self.lost[k].limp else { return };
         let light = (A_MAN / m.heft().larger(limp.mass()).larger(1.)).clamp(0.25, 1.6);
+        limp.tips = (angle.cosine(), angle.sine());
         limp.struck(at, V(way.0, way.1, way.2 + 0.1) * (limp.mass() * SENT * push * light));
         // However heavy it is, it does not stay on its feet for being struck from there: it leans the way of the blow.
         for q in &mut limp.limbs { q.v = q.v + V(angle.cosine(), angle.sine(), 0.) * (LEANS * q.at.2.larger(0.)); q.spin = q.spin + V(-angle.sine(), angle.cosine(), 0.) * LEANS; }
@@ -435,15 +437,29 @@ impl World {
         limp.carry(&was, l.figure, &mut l.parts);
         // Somebody tall has further to go.
         let tall = (plan(l.figure).size.1 / A_HEAD).larger(1.).sqrt();
-        let slows = 1. - ((l.t / tall - TOPPLES) * TIRES * DT).clamp(0., 0.5);
-        for q in &mut limp.limbs { (q.v, q.spin) = (q.v * slows, q.spin * slows); }
         let mid = limp.middle();
+        let foot = limp.limbs.iter().filter(|q| q.mass > 0.).map(|q| q.at).reduce(|a, b| if b.2 < a.2 { b } else { a }).unwrap_or(mid);
+        let down = mid.2 - self.floor.ground_at(mid.0, mid.1) < plan(l.figure).size.1 * DOWN;
+        // Only who is down comes to rest. The dead do not keep their balance: over whatever is under them they go on the way they lean.
+        if down {
+            let slows = 1. - ((l.t / tall - TOPPLES) * TIRES * DT).clamp(0., 0.5);
+            for q in &mut limp.limbs { (q.v, q.spin) = (q.v * slows, q.spin * slows); }
+        } else if l.t > TOPPLES {
+            // One way and no other: over two legs the way it leans changes from step to step, and it would only rock.
+            if limp.tips == (0., 0.) {
+                let (x, y) = (mid.0 - foot.0, mid.1 - foot.1);
+                let far = x.hypotenuse(y);
+                limp.tips = if far > 1e-3 { (x / far, y / far) } else { (1., 0.) };
+            }
+            let way = V(limp.tips.0, limp.tips.1, 0.) * (TIPS * DT * (1. + l.t));
+            for q in &mut limp.limbs { q.v = q.v + way * (q.at.2 - foot.2); }
+        }
         let base = V(0., 0., self.floor.ground_at(mid.0, mid.1));
         for q in &mut limp.limbs { q.at = q.at - base; }
         for q in &mut l.parts { q.at = q.at - base; }
         l.at = mid - base;
         l.v = limp.limbs.iter().fold(V::default(), |a, l| a + l.v * l.mass) * (1. / limp.mass().larger(1e-6));
-        l.rests = lies || l.t > GIVES_UP * tall || l.t > TREMBLES.0 * tall && fell > -TREMBLES.1 && l.at.2 < plan(l.figure).size.1 * DOWN;
+        l.rests = lies && down || l.t > GIVES_UP * tall || l.t > TREMBLES.0 * tall && fell > -TREMBLES.1 && down;
         // From now on it says how long it has lain.
         if l.rests { l.t = 0.; }
         // It is heard when the most of it meets the floor.
