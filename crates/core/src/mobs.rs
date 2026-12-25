@@ -41,6 +41,8 @@ impl World {
         for m in &mut mobs {
             (m.px, m.py) = (m.x, m.y);
             if m.mode != Mode::Dead && (m.falling() || self.being_held(m)) { continue; }
+            // What sticks in it holds it where it is.
+            if m.stuck > 0. { continue; }
             let (did, mode) = (m.act(), m.mode);
             m.t += DT;
             m.since += DT;

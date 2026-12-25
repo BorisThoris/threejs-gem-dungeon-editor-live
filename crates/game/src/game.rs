@@ -294,7 +294,7 @@ impl Game {
             if let Some(r) = &mut self.tape { r.step(p, Some(*view), w); }
             *p = Input { mx: p.mx, my: p.my, aim: p.aim, pitch: p.pitch, sprint: p.sprint, power: h.power && self.bot.is_none(), ..Input::default() };
             for e in &w.events {
-                self.held = self.held.max(match e.kind { Ev::Kill | Ev::Hurt => 0.07, Ev::Hit if e.n > 0. => 0.035, Ev::Boom | Ev::BossDead => 0.09, _ => 0. });
+                self.held = self.held.max(match e.kind { Ev::Hurt => 0.07, Ev::Boom | Ev::BossDead => 0.09, _ => 0. });
             }
             self.events.append(&mut w.events);
             if let Some(e) = &self.ears { self.events.extend(e.voice.iter().map(|s| Event { kind: Ev::Speaks, x: s.x, y: s.y, n: s.note, h: 1.5, ..Event::default() })); }

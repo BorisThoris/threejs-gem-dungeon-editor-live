@@ -133,7 +133,9 @@ impl Fx {
             Ev::DryFire => cam.recoil(0.25),
             Ev::Draw => cam.knock += 0.05,
             Ev::Shove => { cam.recoil(-0.6); }
-            Ev::Hit | Ev::BarHit => { self.shake(0.22); cam.recoil(0.35); }
+            // As hard as it was.
+            Ev::Hit => { let k = gem_core::blow::Met::of(e.cells).map_or(0.5, |m| m.force); self.shake(0.06 + 0.26 * k); cam.recoil(0.12 + 0.5 * k); }
+            Ev::BarHit => { self.shake(0.22); cam.recoil(0.35); }
             Ev::Kill | Ev::BoneDown | Ev::HarrierDown => { self.shake(0.25); }
             Ev::Hurt => { self.hurt = 1.; self.shake(0.55); cam.recoil(-1.2); cam.knock += if self.unit() < 0.5 { 1. } else { -1. }; }
             Ev::Die => { self.hurt = 1.; self.shake(0.8); }

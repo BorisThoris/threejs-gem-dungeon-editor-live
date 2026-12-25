@@ -162,6 +162,14 @@ impl Hands {
                 let kick = span(f, Do::Attack).0;
                 if shot < 0. { (Do::Idle, 0.) } else if shot < kick { (Do::Attack, shot / kick) } else { (Do::Open, ((shot - kick) / (info.recovery - kick).max(0.1)).min(1.)) }
             } else if t < info.windup { (Do::Attack, t / info.windup * 3. / 7.) } else { (Do::Attack, 3. / 7. + (t - info.windup) / info.recovery * 4. / 7.) };
+        // The arm goes out of its way to what the blow is meant for, as the rules have it, and comes back; what stops it throws it back.
+        let goes = if gun || t >= whole { 0. } else if t < info.windup { smooth(t / info.windup) } else { 1. - smooth(((t - info.windup) / info.recovery * 7. / 4. - 1.).clamp(0., 1.)) };
+        let cam = &cam.turned(p.swing.lean.0 * goes, p.swing.lean.1 * goes);
+        let u = if act == Do::Attack && !gun && p.swing.bounces() && t > p.swing.met {
+            // The same way back that it came, fast at first.
+            let (met, k) = (if p.swing.met < info.windup { p.swing.met / info.windup * 3. / 7. } else { 3. / 7. + (p.swing.met - info.windup) / info.recovery * 4. / 7. }, ((t - p.swing.met) / (whole - p.swing.met).max(0.1)).min(1.));
+            met * (1. - k).powi(3)
+        } else { u };
         let shoving = p.act == Act::Shove;
         let low = (1. - smooth(self.up)) * 0.45 + if shoving { smooth(p.act_t / SHOVE_WINDUP) * 0.05 } else { 0. };
         let lit = p.blade_lit_until > time && !gun;

@@ -31,9 +31,10 @@ crate::pack::pack!(Limb { at, turn, v, spin, mass, round, on, there, here, lead,
 /// they have hardly moved. Of the living: how much of their strength they have, 1 all of it and more to get them where they were
 /// going, and how much of it is left in the legs and what they carry; how long it is until any comes back, and how fast it does.
 #[derive(Clone, Debug, Default)]
-pub struct Limp { pub limbs: Vec<Limb>, pub hull: Vec<V>, pub ends: Vec<u32>, pub still: f32, pub firm: f32, pub holds: f32, pub dazed: f32, pub rises: f32, /// The bone that was struck, which shows it.
+pub struct Limp { pub limbs: Vec<Limb>, pub hull: Vec<V>, pub ends: Vec<u32>, pub still: f32, pub firm: f32, pub holds: f32, pub dazed: f32, pub rises: f32, /// For how long the blow that felled it still sticks in it.
+    pub waits: f32, /// The bone that was struck, which shows it.
     pub met: u8 }
-crate::pack::pack!(Limp { limbs, hull, ends, still, firm, holds, dazed, rises, met });
+crate::pack::pack!(Limp { limbs, hull, ends, still, firm, holds, dazed, rises, waits, met });
 /// Where whoever is alive wants its bones: how each is and is turned, how fast all of that goes along, and where its middle is.
 pub struct Pull { to: Vec<(V, R)>, going: V }
 
@@ -317,7 +318,8 @@ impl World {
             let light = (A_MAN / m.heft().larger(1.)).clamp(0.4, 1.6);
             let gives = light.smaller(1.);
             let falls = push * light / m.can(Can::Walk).larger(0.3) > CATCHES;
-            limp.struck(cut.nears(limp.middle(), CHEST), V(angle.cosine(), angle.sine(), 0.) * (limp.mass() * KNOCKS * gives));
+            let (at, way) = self.goes_in(&cut, limp.middle(), angle);
+            limp.struck(at, way * (limp.mass() * KNOCKS * gives));
             let slack = if shoved { gives } else { gives * BITES };
             (limp.firm, limp.holds) = if falls { (0., 0.) } else { (1. - slack, 1. - slack * KNEES) };
             let dazed = if falls { DAZED } else { DAZED * 0.4 };
@@ -341,6 +343,7 @@ impl World {
     }
     /// A step of whoever is still reeling, once it has gone where it goes.
     pub(crate) fn sway_step(&mut self, m: &mut Mob) {
+        if m.stuck > 0. { m.stuck -= DT; return; }
         // What it was pushed is gone over no faster than a body goes.
         if m.slips != (0., 0.) {
             let far = m.slips.0.hypotenuse(m.slips.1);
@@ -398,12 +401,18 @@ impl World {
     }
     /// Whoever this blow has just ended goes the way of it. `push` as in `wound`.
     pub(crate) fn fells(&mut self, m: &Mob, angle: f32, push: f32, cut: crate::ether::Cut) {
-        let Some(l) = self.lost.iter_mut().rev().find(|l| l.owner == m.id && l.t == 0.) else { return };
-        let Some(limp) = &mut l.limp else { return };
+        let Some(k) = self.lost.iter().rposition(|l| l.owner == m.id && l.t == 0. && l.limp.is_some()) else { return };
+        let (at, way) = self.goes_in(&cut, self.lost[k].limp.as_ref().map_or(V::default(), |l| l.middle()), angle);
+        let Some(limp) = &mut self.lost[k].limp else { return };
         let light = (A_MAN / m.heft().larger(limp.mass()).larger(1.)).clamp(0.25, 1.6);
-        limp.struck(cut.nears(limp.middle(), CHEST), V(angle.cosine(), angle.sine(), 0.1) * (limp.mass() * SENT * push * light));
+        limp.struck(at, V(way.0, way.1, way.2 + 0.1) * (limp.mass() * SENT * push * light));
         // However heavy it is, it does not stay on its feet for being struck from there: it leans the way of the blow.
         for q in &mut limp.limbs { q.v = q.v + V(angle.cosine(), angle.sine(), 0.) * (LEANS * q.at.2.larger(0.)); q.spin = q.spin + V(-angle.sine(), angle.cosine(), 0.) * LEANS; }
+    }
+    /// Where a blow pushes, and which way: where the edge met it, if it did, and along with that.
+    fn goes_in(&self, cut: &crate::ether::Cut, middle: V, angle: f32) -> (V, V) {
+        let way = V(angle.cosine(), angle.sine(), 0.);
+        match &self.sim.touch { Some(t) => (t.at, (way * (1. - crate::tuning::contact::ASIDE) + V(t.way.0, t.way.1, t.way.2.smaller(0.)) * crate::tuning::contact::ASIDE).norm()), None => (cut.nears(middle, CHEST), way) }
     }
     /// Who lies near there already, as so many round things to lie on.
     fn bed(&self, lost: &[Lost], id: u32, at: V) -> Vec<(V, f32)> {
@@ -411,6 +420,7 @@ impl World {
             .flat_map(|o| { let g = self.floor.ground_at(o.at.0, o.at.1); o.limp.iter().flat_map(|l| &l.limbs).filter(|l| l.mass > 0.).map(move |l| (l.at + V(0., 0., g), l.round.sqrt())) }).take(BED).collect()
     }
     pub(crate) fn limp_step(&mut self, lost: &mut [Lost], i: usize) {
+        if let Some(l) = &mut lost[i].limp && l.waits > 0. { l.waits -= DT; return; }
         let bed = self.bed(lost, lost[i].id, lost[i].at);
         let l = &mut lost[i];
         let Some(mut limp) = l.limp.take() else { return };
@@ -433,7 +443,7 @@ impl World {
         for q in &mut l.parts { q.at = q.at - base; }
         l.at = mid - base;
         l.v = limp.limbs.iter().fold(V::default(), |a, l| a + l.v * l.mass) * (1. / limp.mass().larger(1e-6));
-        l.rests = lies || l.t > GIVES_UP * tall;
+        l.rests = lies || l.t > GIVES_UP * tall || l.t > TREMBLES.0 * tall && fell > -TREMBLES.1;
         // From now on it says how long it has lain.
         if l.rests { l.t = 0.; }
         // It is heard when the most of it meets the floor.

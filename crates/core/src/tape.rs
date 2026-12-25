@@ -465,6 +465,7 @@ pub fn sums(w: &World) -> Vec<(&'static str, u64)> {
             h.n(p.craft.power as u64); h.f(&[p.craft.held]); h.b(&[p.craft.turned]);
             // Only what there is of it, so that a tape from before there were debts still holds.
             if p.owed > 0 { h.i(&[p.owed]); }
+            if p.swing != crate::contact::Swing::default() { h.f(&[p.swing.lean.0, p.swing.lean.1, p.swing.hold, p.swing.back, p.swing.met]); }
             if p.ill > 0. || p.mends > 0. { h.f(&[p.ill, p.mends]); }
             if !p.wounds.whole() { h.f(&p.wounds.told_by()); }
             for (s, n) in slab.heaps.iter().flatten() { h.i(&[*s as i32, *n as i32]); }

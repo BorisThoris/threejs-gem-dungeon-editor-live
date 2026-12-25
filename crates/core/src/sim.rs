@@ -52,6 +52,8 @@ pub struct Hidden {
     pub force: Option<gem_matter::arms::Force>,
     /// How much of the last one arrived under the iron it met, 0 to 1.
     pub felt: f32,
+    /// While an edge lands: where, and which way it goes. And the places of whoever it may meet.
+    pub touch: Option<crate::contact::Touch>, pub spots: Vec<(gem_matter::V, bool)>,
     /// How much of what a creature's weapon has just struck was as hard as itself. Until when there is a charge in which cells.
     pub rung: f32, pub live: (f32, std::collections::BTreeSet<u32>),
     /// While a shove lands that does harm. See `crate::limbs`.
@@ -124,7 +126,7 @@ crate::pack::pack!(Hidden {
     // `ether::minds` empties these and fills them in every step, before anybody reads them; `mobs_step` does so with `folk`.
     crowd: vec![], spot: vec![], view: vec![], feet: vec![], folk: vec![],
     // Scratch: whoever reads one of these has just written it.
-    pose: vec![], spare: [vec![], vec![]], cut: Default::default(),
+    pose: vec![], spare: [vec![], vec![]], cut: Default::default(), touch: None, spots: vec![],
     // The floor below is its seed and nothing else, and is drawn again when it is wanted.
     below: Below(None),
     // The lab's, and the lab is not saved.
@@ -364,7 +366,7 @@ impl World {
             id, kind, x, y, px: x, py: y, h: 0., z, pz: z, vz: 0., stood: (x, y), face: if matches!(kind, MobKind::Keeper | MobKind::Crown) { 1.57 } else { face }, mode, t: 0., hp, max_hp: hp,
             moving: false, hurt_until: 0., since: 1., room: self.floor.room_of(x, y), gone: matches!(kind, MobKind::Harrier | MobKind::Cutpurse), v: if kind == MobKind::Sentry { face } else { 0. },
             clad: false, body: ether::Body::default(), was: Default::default(), tx: x, ty: y, timer: 0., wounds: 0, flag: false, wits: Default::default(),
-            maw: vec![], fed: 0., lungs: Default::default(), slips: (0., 0.), limp: None,
+            maw: vec![], fed: 0., lungs: Default::default(), slips: (0., 0.), limp: None, stuck: 0.,
             shield: None, soul: crate::life::Soul { temper: crate::life::Temper::born(self.seed, self.depth, id), ..Default::default() },
         });
         self.mobs.last_mut().unwrap()
@@ -558,7 +560,7 @@ impl World {
         let holds = self.grips(self.player.x, self.player.y);
         let p = &mut self.player;
         (p.px, p.py) = (p.x, p.y);
-        p.act_t += DT;
+        if p.swing.hold > 0. { p.swing.hold -= DT; } else { p.act_t += DT; }
         let len = input.mx.hypotenuse(input.my);
         let (mut mx, mut my) = if len > 1. { (input.mx / len, input.my / len) } else { (input.mx, input.my) };
         let busy = matches!(p.act, Act::Attack | Act::Shove);
@@ -696,12 +698,14 @@ impl World {
             let p = &mut self.player;
             p.act_t = 0.;
             self.sim.struck = false;
+            p.swing = Default::default();
             if shove { p.act = Act::Shove; p.shove_at = time + SHOVE_WINDUP + SHOVE_RECOVERY * sore; }
             else { p.act = Act::Attack; p.ready_at = time + p.gear.bound.takes(p.weapon, p.holds(), slow); }
             if !shove { p.gear.loads_until = if p.weapon.info().balls > 0 { p.ready_at } else { 0. }; }
         }
         let p = &self.player;
         let due = match p.act { Act::Attack => p.act_t >= p.holds().windup, Act::Shove => p.act_t >= SHOVE_WINDUP, _ => false };
+        let due = if p.act == Act::Attack && !self.sim.struck { let comes = due || self.blade_comes(); self.swing_step(comes) } else { due };
         if due && !self.sim.struck { self.sim.struck = true; self.strike(self.player.act == Act::Shove); }
 
         if free && (input.next || input.prev) && self.player.weapons.len() > 1 {
@@ -751,12 +755,20 @@ impl World {
             let (dx, dy) = (m.x - x, m.y - y);
             let d = dx.hypotenuse(dy) - m.girth();
             if d > reach || d > 0.3 && angle_gap(dy.arctangent2(dx), face) > arc.to_radians() + m.girth() - 0.35 || !clear(&self.floor, x, y, m.x, m.y, false) { continue; }
+            let touch = if shove { None } else { self.touch_of(m, reach) };
+            // It went past them.
+            if let Some(None) = touch { continue; }
             any = true;
             // Something so big is struck where one looks, and not in the middle.
             let a = if gem_matter::bulky(m.figure()) { face } else { dy.arctangent2(dx) };
             // An edge sweeps across all of it; a point goes where it is pointed.
             let cut = if fist { self.punches(a, m.z) } else if shove { Cut::None } else { self.aimed_at(if thrust { face } else { a }, thrust, m.z) };
+            let cut = if let Some(Some(t)) = &touch { self.cuts_from(m, t) } else { cut };
+            self.sim.touch = touch.flatten();
+            let force = self.met(m, damage, &cut).force;
             self.wound(m, damage, a, if shove { 1.6 } else { 0.35 * self.heft() }, cut);
+            let stopped = self.sim.touch.take().map_or(0., |t| t.stopped);
+            if !shove { self.sticks(m, force, stopped); }
             if !shove { self.coat_lands(m, lit); } else { self.cold_touch(m); }
             if fist { self.fist_wets(m); }
             if !ether::parts(m.kind) { self.rang(m.figure()); }

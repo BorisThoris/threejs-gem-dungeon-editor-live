@@ -582,6 +582,8 @@ impl World {
                 let hit = at(hit);
                 s.order.extend(held.map(|i| { let d = less(at(i), hit); let up = flat.map_or(0., |n| dot(d, n)); rank(dot(d, d) + thin * up * up, i) }));
             }
+            // An edge that is known to have met it there goes in there.
+            Cut::Blade { eye, normal } if self.sim.touch.is_some() => { let t = self.sim.touch.unwrap(); s.order.extend(held.map(|i| rank(crate::contact::wedge(&t, eye, normal, at(i)), i))); }
             Cut::Blade { eye, normal } => { let side = if (heart - eye).dot(normal) >= 0. { 1. } else { -1. }; s.order.extend(held.map(|i| rank(dot(less(at(i), eye), normal) * side, i))); }
             Cut::Ball { eye, dir } => s.order.extend(held.map(|i| { let d = less(at(i), eye); let k = dot(d, dir); let off = dot(d, d) - k * k; rank(off + shy(i, off), i) })),
         }
@@ -628,6 +630,7 @@ impl World {
         }
         // Nobody cuts a piece out of a fire, or out of the cage it is in. They take the blow, and it is felt.
         if big { let mut k = 0; for j in 0..n { if !matches!(slots[s.order[j] as u32 as usize].zone, Zone::Heart | Zone::Torso) { s.order.swap(k, j); k += 1; } } if share < 1. { n = k; } }
+        if let Some(t) = &mut self.sim.touch { t.stopped = stopped; }
         self.codex_cut(cut, blow.weight, blow.at, s.order[..n].iter().map(|i| skin[*i as u32 as usize].stuff));
         if let Some(e) = &mut self.sim.edge { e.1 = e.1.larger(s.order[..n].iter().filter(|i| crate::gear::turns(skin[**i as u32 as usize].stuff)).count() as f32 / n.max(1) as f32); }
         let (felt, place) = crate::blows::under(force.filter(|f| stopped > 0. && (f.blunt > 0. || thrust == Thrust::Square)), stopped, (cut, push), &s.order[n..], (slots, skin, spots), b.left, &mut s.broke);
@@ -668,6 +671,8 @@ impl World {
         let mut mid = [(V(0., 0., 0.), 0.); 2];
         for (i, a) in &off { let g = &mut mid[*a as usize]; *g = (g.0 + at(*i), g.1 + 1.); }
         let mid = mid.map(|g| g.0 * (1. / Alike::larger(g.1, 1.)));
+        // What flies goes the way the blade went.
+        let push = match &self.sim.touch { Some(t) if push != (0., 0.) => { let k = crate::tuning::contact::ASIDE; (push.0 * (1. - k) + t.way.0 * k, push.1 * (1. - k) + t.way.1 * k) } _ => push };
         let rng = self.rng();
         let way = [0, 1].map(|k| { let k = if k == 0 { 0.5 } else if matches!(cut, Cut::Ball { .. }) { 0.6 } else { 1. }; (push.0 * rng.between(1.4, 2.6) * k + rng.between(-0.6, 0.6), push.1 * rng.between(1.4, 2.6) * k + rng.between(-0.6, 0.6), rng.between(1.2, 3.) * k, V(rng.between(-5., 5.), rng.between(-5., 5.), rng.between(-3., 3.))) });
         // Some of it is spray: more from a ball than from an edge. The rest stays together, unless there is no more creature.

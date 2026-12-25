@@ -22,7 +22,8 @@ pub struct Player {
     pub z: f32, pub pz: f32, pub vz: f32, pub stood: (f32, f32),
     pub face: f32, pub moving: bool, pub sprinting: bool,
     pub act: Act, /// Seconds since `act` began.
-    pub act_t: f32, /// World times when the next swing and the next shove are allowed.
+    pub act_t: f32, /// What their blow is doing. See `contact`.
+    pub swing: crate::contact::Swing, /// World times when the next swing and the next shove are allowed.
     pub ready_at: f32, pub shove_at: f32,
     pub weapon: Weapon, pub weapons: Vec<Weapon>,
     pub lives: i32, pub max_lives: i32, /// World time until which nothing can hurt the player.
@@ -56,7 +57,7 @@ pub struct Player {
 }
 pack!(Player {
     x, y, px, py, vx, vy, z, pz, vz, stood, face, moving, sprinting, act, act_t, ready_at, shove_at, weapon, weapons, lives, max_lives, safe_until, gems, keys, kits, charges, ether,
-    blade_lit_until, oil, lamp_up, raise, sees, gear, items, gaps, slots, known, relics, swift_until, mire_until, gloom_until, ill, mends, room, exposure, owed, craft, wounds, limbs,
+    blade_lit_until, oil, lamp_up, raise, sees, gear, items, gaps, slots, known, relics, swift_until, mire_until, gloom_until, ill, mends, room, exposure, owed, craft, wounds, limbs, swing,
 });
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
@@ -91,11 +92,12 @@ pub struct Mob {
     /// What bad air has done to it.
     pub lungs: crate::smoke::Lungs,
     /// How far a push still takes it, in tiles; and how it holds itself after a blow, until it is up again. See `tumble`.
-    pub slips: (f32, f32), pub limp: Option<Box<crate::tumble::Limp>>,
+    pub slips: (f32, f32), pub limp: Option<Box<crate::tumble::Limp>>, /// For how long a blow still sticks in it.
+    pub stuck: f32,
 }
 pack!(Mob {
     id, kind, x, y, px, py, h, z, pz, vz, stood, face, mode, t, hp, max_hp, moving, hurt_until, room, gone, v, clad, was, since, tx, ty, timer, wounds, flag, wits,
-    maw, fed, soul, shield, lungs, slips, limp,
+    maw, fed, soul, shield, lungs, slips, limp, stuck,
 } body { body: Some(if *clad { gem_matter::Figure::Ironhand } else { crate::ether::figure(*kind) }) });
 
 /// One burning tile. Heat 0..1 is how tall the flame stands.

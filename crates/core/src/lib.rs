@@ -115,6 +115,7 @@ pub mod tape;
 pub mod temper;
 pub mod tries;
 pub mod tumble;
+pub mod contact;
 pub mod tuning;
 pub mod wares;
 pub mod ways;
