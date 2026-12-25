@@ -22,7 +22,7 @@ fn untouched(w: &World, tile: u32) -> f32 { w.floor.crumbs.on(tile as usize).map
 fn it_lies_at_the_foot_of_walls_and_nowhere_it_must_not() {
     let (mut most, mut tiles, mut cells, mut took) = (0, 0, 0, std::time::Duration::ZERO);
     let mut by = std::collections::BTreeMap::new();
-    for seed in 1..25 { for depth in 1..4 {
+    for seed in gem_asked::among(1..25) { for depth in 1..4 {
         let f = built(seed, depth);
         let t = std::time::Instant::now();
         let c = Crumbs::of(&f);
@@ -50,7 +50,7 @@ fn it_lies_at_the_foot_of_walls_and_nowhere_it_must_not() {
 #[test]
 fn nothing_lies_twice_where_a_chain_is_laid() {
     let mut chains = 0;
-    for seed in 1..25 { for depth in 1..4 {
+    for seed in gem_asked::among(1..25) { for depth in 1..4 {
         let w = World::lab_on(Floor::generate(seed, depth, Default::default()));
         chains += w.floor.things.iter().any(|t| t.kind == ThingKind::Line) as u32;
         for c in w.pools.cells.iter().filter(|c| gem_matter::bank::stands_up(c.stuff)) {
@@ -58,7 +58,7 @@ fn nothing_lies_twice_where_a_chain_is_laid() {
             assert!(w.floor.crumbs.on(w.floor.idx(x, y)).is_none(), "seed {seed} depth {depth}: a heap on crumbs at {x} {y}");
         }
     } }
-    assert!(chains > 10, "{chains}");
+    if gem_asked::all("how many there are of all the seeds") { assert!(chains > 10, "{chains}"); }
 }
 
 #[test]

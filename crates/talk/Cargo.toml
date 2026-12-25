@@ -12,5 +12,8 @@ doctest = false
 gem_core = { workspace = true }
 gem_matter = { workspace = true }
 
+[dev-dependencies]
+gem_asked = { workspace = true }
+
 [lints]
 workspace = true

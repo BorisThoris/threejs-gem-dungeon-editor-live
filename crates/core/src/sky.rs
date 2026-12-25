@@ -367,7 +367,7 @@ mod tests {
     #[test]
     fn the_first_hours_are_fair_and_every_weather_comes_in_time() {
         let (mut rain, mut snow, mut mist, mut storm, mut fair, n) = (0, 0, 0, 0, 0, 24 * 40);
-        for seed in 0..12 {
+        for seed in gem_asked::seeds(12) {
             for k in 0..60 { let w = weather(seed, k as f64 * 2., 0.6); assert!(w.rain + w.snow < 0.05 && w.cloud < 0.7, "{seed} {w:?}"); }
             for k in 0..n {
                 let t = k as f64 * DAY / 24. + FAIR as f64;
@@ -380,7 +380,7 @@ mod tests {
         let all = 12. * n as f32;
         let of = |n: u32| n as f32 / all;
         println!("rain {:.3} snow {:.3} mist {:.3} storm {:.3} fair {:.3}", of(rain), of(snow), of(mist), of(storm), of(fair));
-        assert!((0.05..0.3).contains(&of(rain)) && (0.01..0.15).contains(&of(snow)) && of(mist) > 0.02 && of(storm) > 0.005 && of(fair) > 0.55);
+        if gem_asked::all("how many there are of all the seeds") { assert!((0.05..0.3).contains(&of(rain)) && (0.01..0.15).contains(&of(snow)) && of(mist) > 0.02 && of(storm) > 0.005 && of(fair) > 0.55); }
     }
     #[test]
     fn day_and_evening_are_long_and_a_night_is_soon_over() {
@@ -405,7 +405,7 @@ mod tests {
     /// However long the first dive was, and whatever the dice say.
     #[test]
     fn the_first_time_out_is_a_fine_late_morning_and_no_two_running_are_night() {
-        for seed in 0..20 {
+        for seed in gem_asked::seeds(20) {
             let mut s = Sky::new(seed);
             s.clock = 377. * seed as f64;
             s.comes_out();

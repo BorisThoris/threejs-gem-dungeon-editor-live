@@ -165,7 +165,7 @@ mod tests {
         assert!(many.iter().all(|e| e.n.fract() > 0.8));
         // And it says it as what it is: boards creak, stone grinds.
         let mut both = [false; 2];
-        for seed in 0..40 {
+        for seed in gem_asked::seeds(40) {
             let mut w = World::lab_weak(seed);
             hurt(&mut w, 0.1);
             w.building.weak.truncate(1);
@@ -177,7 +177,7 @@ mod tests {
             let said = groans(&mut w, 10.);
             assert!(!said.is_empty() && said.iter().all(|e| e.n as usize == if wood { Stuff::Wood } else { Stuff::Stone } as usize), "{seed} {wood}");
         }
-        assert_eq!(both, [true; 2], "one of each was found");
+        if gem_asked::all("how many there are of all the seeds") { assert_eq!(both, [true; 2], "one of each was found"); }
     }
 
     #[test]

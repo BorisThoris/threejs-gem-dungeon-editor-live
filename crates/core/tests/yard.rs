@@ -64,7 +64,7 @@ fn whole_runs_from_the_yard() { whole_runs(54, false); }
 fn whole_runs_on_floors_that_stay() { whole_runs(54, true); }
 
 fn whole_runs(runs: u32, stays: bool) {
-    let threads: Vec<_> = (0..4).map(|t| std::thread::spawn(move || (0..runs).filter(|s| s % 4 == t).map(|s| {
+    let all = gem_asked::map(gem_asked::seeds(runs), |s| {
         let (way, first, second) = (s as usize % 3, s as usize / 3 % 3, s as usize / 9 % 3);
         let mut w = World::above(s * 7919 + 5, Delver::ALL[s as usize % Delver::ALL.len()]);
         let mut go = || -> Result<f32, String> {
@@ -89,11 +89,10 @@ fn whole_runs(runs: u32, stays: bool) {
         }
         println!("{s:>2} out by {way}, down by {first} and {second}, {above:.0} s before that: {:?} depth {} gems {}/{} {:.0} s {}", w.phase, w.depth, w.player.gems, w.toll, w.stats.seconds, w.ended_by);
         (second, w.phase == Phase::Won, w.phase == Phase::Lost)
-    }).collect::<Vec<_>>())).collect();
-    let all: Vec<_> = threads.into_iter().flat_map(|t| t.join().unwrap()).collect();
+    });
     for by in 0..WAYS.len() { println!("down by {by}: {} of {} got out", all.iter().filter(|r| r.0 == by && r.1).count(), all.iter().filter(|r| r.0 == by).count()); }
     assert!(all.iter().all(|r| r.1 || r.2), "a run neither won nor lost");
-    assert!(all.iter().filter(|r| r.1).count() * 10 >= all.len() * 3, "too few got out");
+    if gem_asked::all("the escape rate over every route") { assert!(all.iter().filter(|r| r.1).count() * 10 >= all.len() * 3, "too few got out"); }
 }
 
 /// What the yard costs somebody who does not care for it: from the first moment until floor one can be played.

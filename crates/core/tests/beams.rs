@@ -6,7 +6,7 @@ use gem_core::paving::{TILE, Way};
 use gem_matter::Stuff;
 
 fn rooms(way: Way) -> Vec<(Floor, Beams)> {
-    (0..60).flat_map(|s| { let f = Floor::generate(s, s % 3 + 1, Options::default()); (0..f.rooms.len()).filter(|r| f.roof_way(*r) == way).map(|r| Beams::of(&f, r)).filter(|b| !b.spars.is_empty()).map(|b| (f.clone(), b)).collect::<Vec<_>>() }).collect()
+    gem_asked::seeds(60).flat_map(|s| { let f = Floor::generate(s, s % 3 + 1, Options::default()); (0..f.rooms.len()).filter(|r| f.roof_way(*r) == way).map(|r| Beams::of(&f, r)).filter(|b| !b.spars.is_empty()).map(|b| (f.clone(), b)).collect::<Vec<_>>() }).collect()
 }
 
 #[test]

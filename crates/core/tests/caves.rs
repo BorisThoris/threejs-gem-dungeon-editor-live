@@ -70,7 +70,7 @@ fn what_is_poured_on_the_shelf_ends_in_the_hollow() {
 fn a_ravine_is_walked_from_end_to_end_and_has_a_place_for_its_bridge() {
     // What may be walked from a tile to the next, up or down.
     const CLIMB: f32 = 0.4;
-    for seed in 0..120 {
+    for seed in gem_asked::seeds(120) {
         let (f, bridge) = Floor::ravine(seed);
         let w = f.w as usize;
         let all = open(&f);
@@ -98,7 +98,7 @@ fn a_cave_on_a_real_floor_lies_like_one_and_the_rooms_round_it_stay_built() {
     use gem_core::land::Soil;
     use gem_core::place::Shape;
     let (mut caves, mut lean) = (0, 0);
-    for seed in 0..60 { for depth in 1..=3 {
+    for seed in gem_asked::seeds(60) { for depth in 1..=3 {
         let f = Floor::generate(seed, depth, Options::default());
         let w = f.w as usize;
         let cave = |r: usize| f.site(r).shape == Shape::Cave && matches!(f.rooms[r].kind, RoomKind::Normal | RoomKind::Treasure);
@@ -117,13 +117,13 @@ fn a_cave_on_a_real_floor_lies_like_one_and_the_rooms_round_it_stay_built() {
         } }
     } }
     // Small ones between many doors have little room to lie high or low in.
-    assert!(caves >= 60 && lean * 10 >= caves * 8, "{lean} of {caves} caves have a high and a low");
+    if gem_asked::all("how many there are of all the seeds") { assert!(caves >= 60 && lean * 10 >= caves * 8, "{lean} of {caves} caves have a high and a low"); }
 }
 
 #[test]
 fn a_mason_stops_and_the_hill_goes_on() {
     let (mut floors, mut broken, mut lean, mut rock) = (0, 0, 0, 0);
-    for seed in 0..60 { for depth in 1..=3 {
+    for seed in gem_asked::seeds(60) { for depth in 1..=3 {
         let f = Floor::generate(seed, depth, Options::default());
         rock += !f.soil.is_empty() as i32;
         let w = f.w as usize;
@@ -145,7 +145,7 @@ fn a_mason_stops_and_the_hill_goes_on() {
         floors += some as i32;
     } }
     println!("{broken} rooms break into rock, on {floors} of 180 floors; {lean} of them are not level; {rock} floors have rock somewhere");
-    assert!(floors >= 90 && lean * 10 >= broken * 9);
+    if gem_asked::all("how many there are of all the seeds") { assert!(floors >= 90 && lean * 10 >= broken * 9); }
 }
 
 #[test]
@@ -153,7 +153,7 @@ fn a_way_dug_by_hand_is_so_from_end_to_end_and_bends() {
     use gem_core::land::Soil;
     // How often a way turns, for how many of its tiles: where of four tiles about a corner one or three are open.
     let mut ways = [(0, 0, 0); 2];
-    for seed in 0..60 { for depth in 1..=3 {
+    for seed in gem_asked::seeds(60) { for depth in 1..=3 {
         let f = Floor::generate(seed, depth, Options::default());
         let w = f.w as usize;
         let way = |i: usize| f.tiles[i].open() && f.room_at[i] < 0 && f.door_at[i] < 0;
@@ -173,14 +173,14 @@ fn a_way_dug_by_hand_is_so_from_end_to_end_and_bends() {
     } }
     let [built, dug] = ways.map(|n| n.2 as f32 / n.1 as f32);
     println!("(ways, tiles, turns) built and dug: {ways:?}, turns to a tile {built:.2} and {dug:.2}");
-    assert!(ways[1].0 >= 180 && dug > built * 1.5);
+    if gem_asked::all("how many there are of all the seeds") { assert!(ways[1].0 >= 180 && dug > built * 1.5); }
 }
 
 #[test]
 fn nobody_hangs_anything_on_bare_rock() {
     use gem_core::land::Soil;
     let mut torches = 0;
-    for seed in 0..60 { for depth in 1..=3 {
+    for seed in gem_asked::seeds(60) { for depth in 1..=3 {
         let f = Floor::generate(seed, depth, Options::default());
         for t in f.things.iter().filter(|t| f.soil.get(f.idx(t.x, t.y)) == Some(&Soil::Rock)) {
             assert!(!matches!(t.kind, ThingKind::Banner | ThingKind::Shelf | ThingKind::Lamp | ThingKind::Cleat), "seed {seed} depth {depth}: {:?} at {},{}", t.kind, t.x, t.y);
@@ -188,5 +188,5 @@ fn nobody_hangs_anything_on_bare_rock() {
         }
     } }
     // A torch in a crack is another thing: somebody has to see.
-    assert!(torches > 0);
+    if gem_asked::all("how many there are of all the seeds") { assert!(torches > 0); }
 }

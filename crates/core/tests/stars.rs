@@ -34,6 +34,7 @@ fn they_all_go_out_at_one_place() {
 
 #[test]
 fn it_comes_down_on_some_nights_and_not_on_the_first() {
+    if !gem_asked::all("a share of 600 nights") { return; }
     let mut all = 0;
     for seed in 0..60 { assert!(!comes_down(seed, 1)); all += (2..12).filter(|n| comes_down(seed, *n)).count(); }
     assert!((120..280).contains(&all), "{all} in 600 nights");

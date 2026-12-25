@@ -238,10 +238,18 @@ fn sweep(n: u32, depth: u32) -> String {
     let mean = times.iter().sum::<std::time::Duration>() / n;
     format!("depth {depth}: {} | median {:?} mean {mean:?} p99 {:?} worst {:?}", names.iter().zip(s).map(|(n, v)| format!("{n} {v:.2}")).collect::<Vec<_>>().join(", "), times[times.len() / 2], times[times.len() * 99 / 100], times[times.len() - 1])
 }
-fn sweep_all(n: u32) { std::thread::scope(|s| { for h in (1..=FLOORS).map(|d| s.spawn(move || sweep(n, d))).collect::<Vec<_>>() { println!("{}", h.join().unwrap()); } }) }
+fn sweep_all(n: u32) {
+    for line in gem_asked::map(1..=FLOORS, |d| sweep(n, d)) { println!("{line}"); }
+}
 
 #[test]
-fn floors_keep_their_shape() { sweep_all(150); }
+fn floors_keep_their_shape() {
+    if gem_asked::full() { sweep_all(150); return; }
+    for k in gem_asked::seeds(150) { for d in 1..=FLOORS {
+        let s = seed(k);
+        check(&floor(s, d, options(s)), s);
+    } }
+}
 
 #[test]
 #[ignore = "minutes long: cargo test --release -p gem_core --test generation -- --ignored --nocapture"]

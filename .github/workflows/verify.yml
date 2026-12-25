@@ -26,10 +26,13 @@ jobs:
         run: |
           SUDO=$(command -v sudo || true)
           $SUDO apt-get update && $SUDO apt-get install -y build-essential pkg-config libasound2-dev libudev-dev
-      - run: cargo test --workspace --release
       - uses: actions/setup-node@v4
         with:
           node-version: 22
+      - run: npm run test:policy
+      - run: node scripts/suite.mjs --full
+        env:
+          CARGO_BUILD_JOBS: "4"
       - run: node scripts/build-web.mjs
         env:
           CI: true
