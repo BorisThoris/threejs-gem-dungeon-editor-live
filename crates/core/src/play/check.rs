@@ -9,7 +9,7 @@ use std::fmt::Write;
 /// Cheap, and good after every step. `Err` says what is wrong and nothing of where.
 pub fn step(w: &World) -> Result<(), String> {
     let p = &w.player;
-    let has = [p.x, p.y, p.px, p.py, p.vx, p.vy, p.face, p.oil, p.act_t, p.ready_at, p.shove_at, p.safe_until, p.ether, p.raise, p.sees, p.exposure, p.swift_until, p.mire_until, p.gloom_until, p.blade_lit_until, w.time, w.dwell, w.heat, w.stats.seconds];
+    let has = [p.x, p.y, p.px, p.py, p.vx, p.vy, p.face, p.oil, p.act_t, p.ready_at, p.kick_at, p.safe_until, p.ether, p.raise, p.sees, p.exposure, p.swift_until, p.mire_until, p.gloom_until, p.blade_lit_until, w.time, w.dwell, w.heat, w.stats.seconds];
     if !has.iter().all(|v| v.is_finite()) { return Err(format!("the player is nowhere: at {},{} going {},{} facing {}: {has:?}", p.x, p.y, p.vx, p.vy, p.face)); }
     if !w.floor.tile(p.x, p.y).open() { return Err(format!("the player is inside a wall at {},{}", p.x, p.y)); }
     if p.gems < 0 || p.lives < 0 || p.oil < 0. || p.items.len() > p.slots { return Err(format!("the player has {} gems, {} lives, {} oil and {} things in {} places", p.gems, p.lives, p.oil, p.items.len(), p.slots)); }

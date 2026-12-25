@@ -13,7 +13,7 @@ WebAssembly for the browser (WebGPU, or WebGL 2 where there is none).
 | --- | --- | --- |
 | Move, dash | WASD, Shift | left stick, LB |
 | Look | mouse | right stick |
-| Attack, shove | left click or Space, right click or Q | RT, LT |
+| Attack, kick | left click or Space, right click or Q | RT, LT |
 | Next weapon | R or the wheel | Y |
 | Use, take, read, pay | E | A |
 | Raise or lower the lantern | F | X |
@@ -36,10 +36,10 @@ What there is to know, and the game never says outright:
 - **Nothing is wasted.** What you cut or shoot off a creature is still there, pixel by pixel. Look at it from close by and it
   runs into your purse, where it loads an empty gun, feeds a dry lamp, and enough of it is another life. Leave it, and it
   crawls back to what it came off, or finds the others and stands up.
-- **Light holds loose pixels still, fire ends them.** Torches and braziers can be shoved over or shot down; wood, cloth and
+- **Light holds loose pixels still, fire ends them.** Torches and braziers can be kicked over or shot down; wood, cloth and
   bone carry the fire on. A blade through a flame stays lit a while.
 - **The Warden can reach into your purse.** Drive it off and you get back what it took.
-- **The floor's teeth bite anyone.** Lure or shove the Warden onto spikes twice and it runs. It learns after that.
+- **The floor's teeth bite anyone.** Lure or kick the Warden onto spikes twice and it runs. It learns after that.
 - **The floor loses patience.** Time and alarm are heat, and heat sends for a thief, something with wings, and at last
   something that does not use doors.
 - At the last stair the Keeper kneels only for a blast. Beyond it: climb out, face the Crown Warden, or go round again at

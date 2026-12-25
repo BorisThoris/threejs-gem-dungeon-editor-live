@@ -71,7 +71,7 @@ fn oil_is_spilt_and_lit_under_whoever_comes() {
 #[test]
 fn a_brazier_goes_over_onto_whoever_is_behind_it() {
     let stage = || { let mut w = bare(); stands(&mut w, 9.5, 9.5); thing(&mut w, ThingKind::Brazier, 9.5, 7.5); w.lab_pour(Stuff::Oil, 9.5, 5.5); w.lab_guard(9.5, 5.5, false); w };
-    proves("shoved", stage, &[Piece::Burn], 12., |w, _| w.mobs.iter().any(|m| m.burning()));
+    proves("kicked", stage, &[Piece::Burn], 12., |w, _| w.mobs.iter().any(|m| m.burning()));
     // Or by a ball, from across the room.
     let stage = || { let mut w = bare(); stands(&mut w, 9.5, 11.); w.player.charges = 3; thing(&mut w, ThingKind::Brazier, 9.5, 6.5); w.lab_pour(Stuff::Oil, 9.5, 5.); w.lab_guard(9.5, 4.5, false); w };
     proves("shot", stage, &[Piece::Burn], 8., |w, _| w.mobs.iter().any(|m| m.burning()));
@@ -168,7 +168,7 @@ fn one_run() {
     for n in 0..25 * 3600 {
         let i = bot.play(&w);
         let near: Vec<_> = w.mobs.iter().filter(|m| !m.gone && m.mode != Mode::Dead && (m.x - w.player.x).hypot(m.y - w.player.y) < 7.).map(|m| format!("{:?} {:?} {:.1},{:.1} {}{}", m.kind, m.mode, m.x, m.y, m.hp, if m.burning() { " burns" } else { "" })).collect();
-        let at = format!("{:6.1} f{} at {:.1},{:.1} {} lives {} powder {:?} hot {:.1} go {:.1},{:.1}{}{} fires {:?} {near:?} {}", w.time, w.depth, w.player.x, w.player.y, w.player.lives, w.player.charges, w.player.weapon, w.player.blade_heat(w.time), i.mx, i.my, if i.attack { " STRIKES" } else { "" }, if i.shove { " SHOVES" } else { "" }, w.fires.iter().filter(|f| (f.x as f32 - w.player.x).hypot(f.y as f32 - w.player.y) < 5.).map(|f| (f.x, f.y)).collect::<Vec<_>>(), bot.goal_text(&w));
+        let at = format!("{:6.1} f{} at {:.1},{:.1} {} lives {} powder {:?} hot {:.1} go {:.1},{:.1}{}{} fires {:?} {near:?} {}", w.time, w.depth, w.player.x, w.player.y, w.player.lives, w.player.charges, w.player.weapon, w.player.blade_heat(w.time), i.mx, i.my, if i.attack { " STRIKES" } else { "" }, if i.kick { " KICKS" } else { "" }, w.fires.iter().filter(|f| (f.x as f32 - w.player.x).hypot(f.y as f32 - w.player.y) < 5.).map(|f| (f.x, f.y)).collect::<Vec<_>>(), bot.goal_text(&w));
         w.step(&i);
         let kinds: Vec<_> = w.events.iter().map(|e| e.kind).filter(|k| !matches!(k, Ev::Step | Ev::Grain | Ev::Unravel | Ev::Clink | Ev::Shed)).collect();
         if n % 15 == 0 || !kinds.is_empty() { let line = format!("{at} {kinds:?}"); if let Some(f) = from { if w.stats.seconds > f && w.stats.seconds < f + 30. { println!("{line}"); } } else { said.push_back(line); if said.len() > 160 { said.pop_front(); } } }
@@ -192,7 +192,7 @@ fn a_roof_far_off_stays_nobodys_hand() {
         let (mut did, mut due) = (vec![], false);
         for _ in 0..90 {
             let i = bot.play(&w);
-            did.push((i.attack, i.shove, i.mx, i.my));
+            did.push((i.attack, i.kick, i.mx, i.my));
             w.step(&i);
             due |= !w.building.falls.is_empty();
             assert!(!saw(&w.events, Ev::RoofFall), "it has not come yet");

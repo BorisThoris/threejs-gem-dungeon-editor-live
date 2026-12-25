@@ -121,13 +121,13 @@ impl Ui {
                 pen.rect(r(x, y, 1., 1.), fade(tc, 1.4 * (1. - age)));
             } }
         }
-        // Each arm fills back up on its own side: the shove on the left, the weapon on the right.
-        for (shove, x) in [(true, -20.), (false, 18.)] {
-            let left = recovering(w, shove);
+        // Each arm fills back up on its own side: the kick on the left, the weapon on the right.
+        for (kick, x) in [(true, -20.), (false, 18.)] {
+            let left = recovering(w, kick);
             if left <= 0. { continue; }
             pen.rect(r(cx + x - 1., cy - 8., 4., 16.), fade(INK, 0.7));
             let up = ((1. - left) * 14.).round();
-            pen.rect(r(cx + x, cy + 7. - up, 2., up), if shove { TEXT } else { GOLD });
+            pen.rect(r(cx + x, cy + 7. - up, 2., up), if kick { TEXT } else { GOLD });
         }
     }
 

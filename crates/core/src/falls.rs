@@ -1,6 +1,6 @@
 //! Off an edge and down: how a body leaves the ground, and what it costs to meet it again.
 //!
-//! Whoever is borne by nothing falls, for whatever reason: they stepped off, were shoved, or what they stood on went. What it
+//! Whoever is borne by nothing falls, for whatever reason: they stepped off, were kicked, or what they stood on went. What it
 //! costs goes by how fast they land and on what, and is the same sum for everybody.
 
 use crate::ether::Cut;

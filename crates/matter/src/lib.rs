@@ -218,7 +218,7 @@ figures! {
     Frame
     /// The player's own hands, as their eyes see them: the eye is at the origin. Finer than the rest, see `Plan::grain`.
     /// Blades swing with `Attack`, guns kick with it and are loaded with `Open`, the lantern goes up with `Cast`.
-    ArmLantern ArmSword ArmSpear ArmAxe ArmPistol ArmBlunderbuss ArmShove
+    ArmLantern ArmSword ArmSpear ArmAxe ArmPistol ArmBlunderbuss LegKick
     /// What lives down there whether anybody comes or not.
     Louse Stoat
     /// A bag of spores on a stalk. It swells with `Open`.
@@ -306,7 +306,7 @@ pub fn figure(m: &mut sdf::Model, f: Figure, act: Act, t: f32) {
     let f = sheet::like(f);
     let t = if span(f, act).1 { t.rem_euclid(1.) } else { t.clamp(0., 1.) };
     m.clear(match f {
-        Warden | Bonehand | Ironhand | Cutpurse | Harrier | Keeper | Reaper | Crown | Husk | Rat | Louse | Stoat | Toad | Moth | Bat | Wisp | Shopkeeper | Vagrant | Robber | Ratcatcher | Courier | Pilgrim | DartBolt | ArenaArm | ArmLantern | ArmSword | ArmSpear | ArmAxe | ArmPistol | ArmBlunderbuss | ArmShove => R::ID,
+        Warden | Bonehand | Ironhand | Cutpurse | Harrier | Keeper | Reaper | Crown | Husk | Rat | Louse | Stoat | Toad | Moth | Bat | Wisp | Shopkeeper | Vagrant | Robber | Ratcatcher | Courier | Pilgrim | DartBolt | ArenaArm | ArmLantern | ArmSword | ArmSpear | ArmAxe | ArmPistol | ArmBlunderbuss | LegKick => R::ID,
         Shield | ArmShield => R::ID,
         Golem | Clockwork | Slime | Gob => R::ID,
         Smith | Lamplighter | Watcher => R::ID,
@@ -347,7 +347,7 @@ pub fn figure(m: &mut sdf::Model, f: Figure, act: Act, t: f32) {
         Wisp => vermin::wisp(m, t),
         Vagrant | Robber | Ratcatcher | Courier | Pilgrim => delvers::build(m, f, act, t),
         DoorTimber | DoorStone | DoorMoss | DoorCistern | DoorEmber | DoorBone | DoorVault | Bars | Grate | Frame => doors::build(m, f),
-        ArmLantern | ArmSword | ArmSpear | ArmAxe | ArmPistol | ArmBlunderbuss | ArmShove => { m.within(hands::place(f), R::ID, |m| hands::build(m, f, act, t)); }
+        ArmLantern | ArmSword | ArmSpear | ArmAxe | ArmPistol | ArmBlunderbuss | LegKick => { m.within(hands::place(f), R::ID, |m| hands::build(m, f, act, t)); }
         Shield => shields::build(m, act, t),
         ArmShield => { m.within(hands::place(f), R::ID, |m| hands::shield(m, act, t)); }
         Forge | Anvil | Tub | OilTub | Cask | Cauldron | Sac | Scuttle | Bench => works::build(m, f, act, t),

@@ -24,7 +24,7 @@ impl World {
     pub(crate) fn thrift(&self) -> u16 { if self.has(Relic::Hook) { HOOK_GOES } else { 1 } }
 
     // ------------------------------------------------------------ Drowned Man's Glove
-    /// Whoever a shove has thrown back is cold through, wherever he is by now.
+    /// Whoever a kick has thrown back is cold through, wherever he is by now.
     pub(crate) fn cold_touch(&mut self, m: &mut Mob) { if self.has(Relic::Glove) && m.mode != Mode::Dead && parts(m.kind) { self.chill_body(m); } }
     /// It has landed, or landed on nothing: there is cold in it either way, for the place it was meant for.
     pub(crate) fn cold_hand(&mut self) {
@@ -32,7 +32,7 @@ impl World {
         let (x, y, a) = (self.player.x, self.player.y, self.player.face);
         let far = (crate::nav::ray(&self.floor, x, y, a, GLOVE_REACH) - 0.1).max(0.1);
         let at = (x + a.cos() * far, y + a.sin() * far);
-        if self.still(at, GLOVE_WIDE, GLOVE_SECS, crate::tuning::SHOVE_REACH) { self.emit(Ev::Freeze, at.0, at.1, 4.); }
+        if self.still(at, GLOVE_WIDE, GLOVE_SECS, crate::tuning::kick::REACH) { self.emit(Ev::Freeze, at.0, at.1, 4.); }
     }
 
     // ------------------------------------------------------------ Flint Pommel

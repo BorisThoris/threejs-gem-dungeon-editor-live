@@ -115,7 +115,7 @@ fn it_plays_on_the_same() {
 fn aim(w: &World, x: f32, y: f32, h: f32) -> Aim { let eye = V(w.player.x, w.player.y, EYE_H); Aim { eye, dir: (V(x, y, h) - eye).norm(), spot: (x, y), room: Some((x, y)) } }
 fn shards(w: &World) -> impl Iterator<Item = &lost::Lost> { w.lost.iter().filter(|l| l.shard.is_some()) }
 /// Walks about and hits what is there.
-fn about(k: u32) -> Input { Input { mx: (k as f32 / 40.).cos(), my: (k as f32 / 40.).sin(), attack: k % 50 == 10, shove: k % 170 == 90, use_: k % 90 == 60, aim: Some(k as f32 / 60.), ..Default::default() } }
+fn about(k: u32) -> Input { Input { mx: (k as f32 / 40.).cos(), my: (k as f32 / 40.).sin(), attack: k % 50 == 10, kick: k % 170 == 90, use_: k % 90 == 60, aim: Some(k as f32 / 60.), ..Default::default() } }
 
 /// One cut and bleeding, one alight, and what hangs on them.
 #[test]

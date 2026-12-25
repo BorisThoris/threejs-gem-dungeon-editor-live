@@ -454,7 +454,7 @@ impl World {
         self.events.push(Event { kind: Ev::Shift, x, y, h: 0.5, n: full as u8 as f32, cells: f as u64, mob: None });
         self.coffer_knocked(i);
     }
-    /// A shove that finds nobody tries what stands in front of the player.
+    /// A kick that finds nobody tries what stands in front of the player.
     pub(crate) fn heaves(&mut self, reach: f32) {
         let (x, y, face) = (self.player.x, self.player.y, self.player.face);
         let far = |t: &Thing| (t.x - x).hypot(t.y - y);

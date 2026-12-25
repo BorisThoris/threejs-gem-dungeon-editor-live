@@ -71,7 +71,7 @@ const WIDE: u32 = 2048;
 const BONE_ROWS: u32 = 32;
 const HEAD_ROWS: u32 = 4;
 const SKIN_ROWS: u32 = 256;
-/// Of those, what only the player's hands may have: both, a shove, and the weapon just put away. They have no look to fall back on.
+/// Of those, what only the player's hands may have: both, a kick, and the weapon just put away. They have no look to fall back on.
 const HELD_ROWS: u32 = 32;
 // Who has which bits of a figure's flags. Ask team skin11 before you take a new one. 1 dead, 2 holes, 4 in the hand, 8 charred; 4 to 7 how sick,
 // in 16 steps (flux3, not in yet); 8 to 15 how wet; 16 to 23 how far it wakes (glow9, not in yet); 24 to 31 a tree's leaf, 0 for nothing
@@ -827,6 +827,6 @@ mod tests {
         g.begin(0.1, Lens::Off);
         let n = (1..2000).take_while(|i| g.row(*i, 3000).is_some()).count();
         assert!(n > 100, "{n}");
-        for f in [Figure::ArmLantern, Figure::ArmShove, Figure::ArmSword, Figure::ArmAxe] { assert!(g.row(HELD | f as u32, plan(f).slots.len() as u32).is_some(), "{f:?}"); }
+        for f in [Figure::ArmLantern, Figure::LegKick, Figure::ArmSword, Figure::ArmAxe] { assert!(g.row(HELD | f as u32, plan(f).slots.len() as u32).is_some(), "{f:?}"); }
     }
 }

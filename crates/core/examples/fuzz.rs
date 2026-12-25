@@ -186,7 +186,7 @@ impl Chaos {
         i.pitch = if self.r.chance(0.5) { self.r.between(-1.4, 0.6) } else { 0. };
         i.sprint = self.r.chance(0.3);
         // These are pressed over and over while it lasts, but for `power`, which may be held.
-        i.attack = self.r.chance(0.5); i.shove = self.r.chance(0.12); i.use_ = self.r.chance(0.5); i.lamp = self.r.chance(0.05); i.bar = self.r.chance(0.07); i.mark = self.r.chance(0.02);
+        i.attack = self.r.chance(0.5); i.kick = self.r.chance(0.12); i.use_ = self.r.chance(0.5); i.lamp = self.r.chance(0.05); i.bar = self.r.chance(0.07); i.mark = self.r.chance(0.02);
         i.drop_key = self.r.chance(0.05); i.next = self.r.chance(0.1); i.prev = self.r.chance(0.05); i.power = self.r.chance(0.2);
         i.slot = if self.r.chance(0.06) { self.r.int(1, 6) as u8 } else { 0 };
         i.toss = self.r.chance(0.4);
@@ -199,7 +199,7 @@ impl Chaos {
         if self.left == 0 { self.turn(w); }
         self.left -= 1;
         let mut i = self.now;
-        if !self.left.is_multiple_of(self.beat) { (i.attack, i.shove, i.use_, i.lamp, i.bar, i.mark, i.drop_key, i.next, i.prev, i.slot) = (false, false, false, false, false, false, false, false, false, 0); if self.beat < 12 { i.power = false; } }
+        if !self.left.is_multiple_of(self.beat) { (i.attack, i.kick, i.use_, i.lamp, i.bar, i.mark, i.drop_key, i.next, i.prev, i.slot) = (false, false, false, false, false, false, false, false, false, 0); if self.beat < 12 { i.power = false; } }
         i
     }
     fn call(&mut self) -> Op {
@@ -472,7 +472,7 @@ fn shrink(from: &Start, mut ops: Vec<Op>, bad: &Fault, until: Instant) -> Vec<Op
     }
     // And then what is pressed for nothing.
     let blank = Input::default();
-    let less: [fn(&mut Input, &Input); 12] = [|i, _| i.sprint = false, |i, _| i.attack = false, |i, _| i.shove = false, |i, _| i.use_ = false, |i, _| i.lamp = false, |i, _| i.bar = false, |i, _| i.power = false, |i, _| (i.next, i.prev, i.mark, i.drop_key) = (false, false, false, false), |i, b| (i.slot, i.toss) = (b.slot, b.toss), |i, b| i.aim = b.aim, |i, b| i.pitch = b.pitch, |i, _| (i.mx, i.my) = (0., 0.)];
+    let less: [fn(&mut Input, &Input); 12] = [|i, _| i.sprint = false, |i, _| i.attack = false, |i, _| i.kick = false, |i, _| i.use_ = false, |i, _| i.lamp = false, |i, _| i.bar = false, |i, _| i.power = false, |i, _| (i.next, i.prev, i.mark, i.drop_key) = (false, false, false, false), |i, b| (i.slot, i.toss) = (b.slot, b.toss), |i, b| i.aim = b.aim, |i, b| i.pitch = b.pitch, |i, _| (i.mx, i.my) = (0., 0.)];
     for f in less {
         let mut size = ops.len().max(1);
         while size > 0 && Instant::now() < until {
@@ -490,7 +490,7 @@ fn told(ops: &[Op]) -> Vec<String> {
             if i.mx != 0. || i.my != 0. { v.push(format!("mx: {:?}, my: {:?}", i.mx, i.my)); }
             if i.pitch != 0. { v.push(format!("pitch: {:?}", i.pitch)); }
             if i.aim.is_some() { v.push(format!("aim: {:?}", i.aim)); }
-            for (n, b) in [("sprint", i.sprint), ("attack", i.attack), ("shove", i.shove), ("use_", i.use_), ("lamp", i.lamp), ("bar", i.bar), ("mark", i.mark), ("drop_key", i.drop_key), ("next", i.next), ("prev", i.prev), ("power", i.power), ("toss", i.toss)] { if b { v.push(format!("{n}: true")); } }
+            for (n, b) in [("sprint", i.sprint), ("attack", i.attack), ("kick", i.kick), ("use_", i.use_), ("lamp", i.lamp), ("bar", i.bar), ("mark", i.mark), ("drop_key", i.drop_key), ("next", i.next), ("prev", i.prev), ("power", i.power), ("toss", i.toss)] { if b { v.push(format!("{n}: true")); } }
             if i.slot > 0 { v.push(format!("slot: {}", i.slot)); }
             format!("step {{ {} }}", v.join(", "))
         }

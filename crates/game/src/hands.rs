@@ -72,7 +72,7 @@ impl Hands {
         let i = &mut self.shot;
         i.use_ |= is(Bind::Use);
         i.attack |= is(Bind::Attack);
-        i.shove |= is(Bind::Shove);
+        i.kick |= is(Bind::Kick);
         i.lamp |= is(Bind::Lamp);
         i.bar |= is(Bind::Bar);
         i.mark |= is(Bind::Mark);
@@ -90,7 +90,7 @@ impl Hands {
         self.device = Device::Keyboard;
         self.mouse_held[button] = down;
         if button == 0 { self.press.down_now |= down; self.press.up_now |= !down; self.press.held = down; }
-        if down { if button == 0 { self.shot.attack = true } else { self.shot.shove = true } }
+        if down { if button == 0 { self.shot.attack = true } else { self.shot.kick = true } }
     }
     pub fn scroll(&mut self, by: f32) {
         self.press.scroll += by;
@@ -127,7 +127,7 @@ impl Hands {
                 f.on = ui.touch_at(from.0, from.1);
                 let p = &mut self.press;
                 match f.on {
-                    Some(Touch::Use) => t.use_ = true, Some(Touch::Shove) => t.shove = true, Some(Touch::Lamp) => t.lamp = true, Some(Touch::Bar) => t.bar = true, Some(Touch::Next) => t.next = true, Some(Touch::Mark) => t.mark = true, Some(Touch::DropKey) => t.drop_key = true, Some(Touch::Slot(n)) => slot = Some(n + 1),
+                    Some(Touch::Use) => t.use_ = true, Some(Touch::Kick) => t.kick = true, Some(Touch::Lamp) => t.lamp = true, Some(Touch::Bar) => t.bar = true, Some(Touch::Next) => t.next = true, Some(Touch::Mark) => t.mark = true, Some(Touch::DropKey) => t.drop_key = true, Some(Touch::Slot(n)) => slot = Some(n + 1),
                     Some(Touch::Run) => self.running = !self.running,
                     Some(Touch::Pause) => p.pause = true, Some(Touch::Map) => p.map = true, Some(Touch::Bag) => p.inventory = true, Some(Touch::Tool(t)) => self.tools.push(t),
                     _ => {}
@@ -172,7 +172,7 @@ impl Hands {
             Button::West => i.lamp = true,
             Button::North => i.next = true,
             Button::RightTrigger2 => i.attack = true,
-            Button::LeftTrigger2 => i.shove = true,
+            Button::LeftTrigger2 => i.kick = true,
             Button::RightTrigger => i.power = true,
             Button::LeftThumb => i.drop_key = true,
             Button::RightThumb => self.pad_map = Some(0.),
@@ -263,7 +263,7 @@ impl Hands {
             }
             Device::Touch => {
                 let t = std::mem::take(&mut self.touch);
-                i = Input { attack: t.attack, shove: t.shove, use_: t.use_, lamp: t.lamp, bar: t.bar, next: t.next, mark: t.mark, drop_key: t.drop_key, mx: t.mx, my: t.my, sprint: t.sprint, power: t.power, ..i };
+                i = Input { attack: t.attack, kick: t.kick, use_: t.use_, lamp: t.lamp, bar: t.bar, next: t.next, mark: t.mark, drop_key: t.drop_key, mx: t.mx, my: t.my, sprint: t.sprint, power: t.power, ..i };
             }
             Device::Keyboard => {}
         }
@@ -284,7 +284,7 @@ mod tests {
     /// What a control came to, whichever hands it came from.
     fn did(b: Bind, i: &Input, p: &Press) -> bool {
         match b {
-            Bind::Up => i.my < 0., Bind::Down => i.my > 0., Bind::Left => i.mx < 0., Bind::Right => i.mx > 0., Bind::Sprint => i.sprint, Bind::Use => i.use_, Bind::Attack => i.attack, Bind::Shove => i.shove, Bind::Lamp => i.lamp, Bind::Bar => i.bar,
+            Bind::Up => i.my < 0., Bind::Down => i.my > 0., Bind::Left => i.mx < 0., Bind::Right => i.mx > 0., Bind::Sprint => i.sprint, Bind::Use => i.use_, Bind::Attack => i.attack, Bind::Kick => i.kick, Bind::Lamp => i.lamp, Bind::Bar => i.bar,
             Bind::Mark => i.mark, Bind::DropKey => i.drop_key, Bind::Inventory => p.inventory, Bind::Slot1 => i.slot == 1, Bind::Slot2 => i.slot == 2, Bind::Slot3 => i.slot == 3, Bind::Slot4 => i.slot == 4, Bind::NextWeapon => i.next, Bind::Power => i.power,
         }
     }
@@ -387,7 +387,7 @@ mod tests {
             for run in [false, true] { for b in Bind::ALL {
                 let mut h = hands();
                 h.running = run;
-                let on = match b { Bind::Up | Bind::Down | Bind::Left | Bind::Right => Touch::Stick, Bind::Sprint => Touch::Run, Bind::Use => Touch::Use, Bind::Attack => Touch::Attack, Bind::Shove => Touch::Shove, Bind::Lamp => Touch::Lamp, Bind::Bar => Touch::Bar, Bind::Mark => Touch::Mark, Bind::DropKey => Touch::DropKey, Bind::Inventory => Touch::Bag, Bind::Slot1 => Touch::Slot(0), Bind::Slot2 => Touch::Slot(1), Bind::Slot3 => Touch::Slot(2), Bind::Slot4 => Touch::Slot(3), Bind::NextWeapon => Touch::Next, Bind::Power => Touch::Power };
+                let on = match b { Bind::Up | Bind::Down | Bind::Left | Bind::Right => Touch::Stick, Bind::Sprint => Touch::Run, Bind::Use => Touch::Use, Bind::Attack => Touch::Attack, Bind::Kick => Touch::Kick, Bind::Lamp => Touch::Lamp, Bind::Bar => Touch::Bar, Bind::Mark => Touch::Mark, Bind::DropKey => Touch::DropKey, Bind::Inventory => Touch::Bag, Bind::Slot1 => Touch::Slot(0), Bind::Slot2 => Touch::Slot(1), Bind::Slot3 => Touch::Slot(2), Bind::Slot4 => Touch::Slot(3), Bind::NextWeapon => Touch::Next, Bind::Power => Touch::Power };
                 if run && b == Bind::Sprint { continue; }
                 let t = *ui.touch_regions().iter().find(|t| t.what == on).unwrap_or_else(|| panic!("{b:?} is nowhere on the glass"));
                 let (x, y) = (t.x + t.w / 2., t.y + t.h / 2.);

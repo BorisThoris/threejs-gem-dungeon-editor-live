@@ -1388,8 +1388,8 @@ impl World {
         self.lost = lost;
         self.goods_blown(x, y, r);
     }
-    /// A shove at what lies in front of the player. Says whether there was anything.
-    pub(crate) fn shard_shoved(&mut self, reach: f32) -> bool {
+    /// A kick at what lies in front of the player. Says whether there was anything.
+    pub(crate) fn shard_kicked(&mut self, reach: f32) -> bool {
         let (x, y, face) = (self.player.x, self.player.y, self.player.face);
         let near = |l: &Lost| { let s = l.shard.as_ref()?; let d = (l.at.0 - x).hypot(l.at.1 - y); (!s.rooted && s.hinge.is_none() && d - s.reach < reach && crate::sim::angle_gap((l.at.1 - y).atan2(l.at.0 - x), face) < 0.8).then_some(d) };
         let Some((k, _)) = self.lost.iter().enumerate().filter_map(|(k, l)| Some((k, near(l)?))).min_by(|a, b| a.1.total_cmp(&b.1)) else { return false };

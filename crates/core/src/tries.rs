@@ -68,7 +68,7 @@ impl Put {
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub enum Harm { Cut, Pierce, /// The rules' own shove, and the harm of it.
+pub enum Harm { Cut, Pierce, /// The rules' own kick, and the harm of it.
     Blunt, Heat, Cold, Charge }
 impl Harm {
     pub const ALL: [Harm; 6] = [Harm::Cut, Harm::Pierce, Harm::Blunt, Harm::Heat, Harm::Cold, Harm::Charge];
@@ -355,9 +355,9 @@ impl World {
                         self.wound(&mut m, much, angle, if harm == Harm::Blunt { (0.4 * much as f32).min(1.6) } else { 0.1 }, cut);
                         self.mobs.insert(k, m);
                     }
-                    Some(What::Prop(_)) if harm == Harm::Blunt => return Err("A shove does nothing to that"),
+                    Some(What::Prop(_)) if harm == Harm::Blunt => return Err("A kick does nothing to that"),
                     Some(What::Prop(i)) => self.chip(i, much, angle, cut),
-                    _ if harm == Harm::Blunt => return Err("Nobody there to shove"),
+                    _ if harm == Harm::Blunt => return Err("Nobody there to kick"),
                     _ => {
                         let far = ray(&self.floor, eye.0, eye.1, angle, 12.);
                         let down = if dir.2 < -0.01 { eye.2 / -dir.2 * flat } else { f32::MAX };

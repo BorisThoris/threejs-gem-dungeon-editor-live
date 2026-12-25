@@ -153,7 +153,7 @@ fn plates_off_the_dead_stand_in_for_hearts_until_they_are_gone() {
     w.player.lives = 3;
     w.player.max_lives = 3;
     assert!(w.lost.iter().all(|l| l.suit.is_none()) && saw(&w, Ev::Rearm));
-    let hand = |w: &World| gear::hand(Figure::ArmShove, None, &w.player.gear, 0);
+    let hand = |w: &World| gear::hand(Figure::LegKick, None, &w.player.gear, 0);
     let on = hand(&w).worn;
     assert!(on > 0, "and they are seen on the arms");
     let mut stopped = 0;

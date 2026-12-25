@@ -159,7 +159,7 @@ fn twelve_of_them_go_down_at_once_and_it_costs_little() {
 }
 
 #[test]
-fn a_shove_is_gone_over_and_not_jumped() {
+fn a_kick_is_gone_over_and_not_jumped() {
     for k in [MobKind::Bonehand, MobKind::Golem, MobKind::Warden] {
         let mut w = alone(k, false);
         println!("{k:?} weighs {:.0}", w.mobs[0].heft());
@@ -194,7 +194,7 @@ fn somebody_who_is_falling_is_saved_as_they_fall() {
 }
 
 #[test]
-fn a_shoved_guard_keeps_its_feet_on_the_floor() {
+fn a_kicked_guard_keeps_its_feet_on_the_floor() {
     let mut w = alone(MobKind::Bonehand, true);
     let (x, y) = (w.mobs[0].x, w.mobs[0].y);
     w.lab_strikes((x, y + 1.2), (x, y), -0.2, true);

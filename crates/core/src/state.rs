@@ -9,8 +9,8 @@ use crate::map::{Floor, MobKind};
 use crate::pack::{pack, pack_enum};
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
-pub enum Act { #[default] Idle, Walk, Run, Attack, Shove, Hurt, Dead }
-pack_enum!(Act { Idle, Walk, Run, Attack, Shove, Hurt, Dead });
+pub enum Act { #[default] Idle, Walk, Run, Attack, Kick, Hurt, Dead }
+pack_enum!(Act { Idle, Walk, Run, Attack, Kick, Hurt, Dead });
 
 #[derive(Clone, Debug, Default)]
 pub struct Player {
@@ -22,8 +22,8 @@ pub struct Player {
     pub z: f32, pub pz: f32, pub vz: f32, pub stood: (f32, f32),
     pub face: f32, pub moving: bool, pub sprinting: bool,
     pub act: Act, /// Seconds since `act` began.
-    pub act_t: f32, /// World times when the next swing and the next shove are allowed.
-    pub ready_at: f32, pub shove_at: f32,
+    pub act_t: f32, /// World times when the next swing and the next kick are allowed.
+    pub ready_at: f32, pub kick_at: f32,
     pub weapon: Weapon, pub weapons: Vec<Weapon>,
     pub lives: i32, pub max_lives: i32, /// World time until which nothing can hurt the player.
     pub safe_until: f32,
@@ -55,7 +55,7 @@ pub struct Player {
     pub owed: i32,
 }
 pack!(Player {
-    x, y, px, py, vx, vy, z, pz, vz, stood, face, moving, sprinting, act, act_t, ready_at, shove_at, weapon, weapons, lives, max_lives, safe_until, gems, keys, kits, charges, ether,
+    x, y, px, py, vx, vy, z, pz, vz, stood, face, moving, sprinting, act, act_t, ready_at, kick_at, weapon, weapons, lives, max_lives, safe_until, gems, keys, kits, charges, ether,
     blade_lit_until, oil, lamp_up, raise, sees, gear, items, gaps, slots, known, relics, swift_until, mire_until, gloom_until, ill, mends, room, exposure, owed, craft, wounds, limbs,
 });
 
@@ -269,7 +269,7 @@ pub enum Ev {
     Puff, /// The trigger pulled on nothing.
     DryFire, /// Another weapon comes to hand. n: weapon index.
     Draw, /// n: how many.
-    Charges, Shove, Hit, Kill, Hurt, Die,
+    Charges, Kick, Hit, Kill, Hurt, Die,
     Gem, Vein, Key, Chest, ItemGet, Drink, Read, Buy, Deny, Heal, RelicGet, WeaponGet,
     LampUp, LampDown, EnterRoom,
     DoorOpen, DoorShut, Unlock, Bar, Unbar, BarHit, GrateDrop, GrateLift, GrateBreak,
@@ -452,7 +452,7 @@ pub struct Input {
     pub pitch: f32,
     /// Facing in radians, or None to face the way you walk, with gentle help towards a threat.
     pub aim: Option<f32>,
-    pub sprint: bool, pub attack: bool, pub shove: bool, pub use_: bool, pub lamp: bool, pub bar: bool, pub mark: bool, pub drop_key: bool, /// Bring the next weapon to hand (or the previous).
+    pub sprint: bool, pub attack: bool, pub kick: bool, pub use_: bool, pub lamp: bool, pub bar: bool, pub mark: bool, pub drop_key: bool, /// Bring the next weapon to hand (or the previous).
     pub next: bool, pub prev: bool,
     /// 1..=4 to use that belt slot, 0 for none.
     pub slot: u8,
@@ -467,7 +467,7 @@ impl Input {
     pub(crate) fn sane(&self) -> Input { let n = |v: f32| if v.is_finite() { v } else { 0. }; Input { mx: n(self.mx), my: n(self.my), pitch: n(self.pitch), aim: self.aim.filter(|a| a.is_finite()), ..*self } }
 }
 impl Default for Input {
-    fn default() -> Self { Self { mx: 0., my: 0., pitch: 0., aim: None, sprint: false, attack: false, shove: false, use_: false, lamp: false, bar: false, mark: false, drop_key: false, next: false, prev: false, slot: 0, toss: false, power: false } }
+    fn default() -> Self { Self { mx: 0., my: 0., pitch: 0., aim: None, sprint: false, attack: false, kick: false, use_: false, lamp: false, bar: false, mark: false, drop_key: false, next: false, prev: false, slot: 0, toss: false, power: false } }
 }
 
 /// Where the player's eyes are pointed. The shell owns it, so looking is as smooth as the screen; the rules only ever hear

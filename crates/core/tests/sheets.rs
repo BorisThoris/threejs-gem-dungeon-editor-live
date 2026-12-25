@@ -210,12 +210,12 @@ fn rooms(what: Made) -> impl Iterator<Item = (World, usize)> { (0..12).map(move 
 fn near(w: &World, x: f32, y: f32, d: f32) -> Option<(f32, f32)> {
     (0..32).map(|k| k as f32 * 0.19635).map(|a| (x + a.cos() * d, y + a.sin() * d)).find(|&(a, b)| { let i = w.floor.idx(a, b); w.floor.room_of(a, b) == w.floor.room_of(x, y) && w.floor.flags[i] & SOLID == 0 && nav::clear(&w.floor, a, b, x, y, false) && w.pools.at(a, b).is_none() })
 }
-fn act(w: &mut World, weapon: Weapon, shove: bool, at: (f32, f32)) {
+fn act(w: &mut World, weapon: Weapon, kick: bool, at: (f32, f32)) {
     if !w.player.weapons.contains(&weapon) { w.player.weapons.push(weapon); }
     w.equip(weapon);
-    (w.player.ready_at, w.player.shove_at) = (0., 0.);
+    (w.player.ready_at, w.player.kick_at) = (0., 0.);
     let aim = Some((at.1 - w.player.y).atan2(at.0 - w.player.x));
-    step(w, Input { attack: !shove, shove, aim, ..Default::default() });
+    step(w, Input { attack: !kick, kick, aim, ..Default::default() });
     for _ in 0..40 { step(w, Input { aim, ..Default::default() }); }
 }
 fn stand(w: &mut World, (x, y): (f32, f32)) { let p = &mut w.player; (p.x, p.y, p.px, p.py) = (x, y, x, y); }

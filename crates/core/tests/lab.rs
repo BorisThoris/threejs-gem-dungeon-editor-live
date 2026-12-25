@@ -163,7 +163,7 @@ fn a_blow_lands_on_the_part_it_is_aimed_at() {
     let lost = |clad| { let mut w = guard(clad, None); let at = onto(&w, 0.9); w.lab_do(|w| w.lab_harm(Harm::Cut, 20, 0., Some(Zone::Head), &at)).unwrap(); (w.mobs[0].body.skin.iter().filter(|s| !s.held).count() as f32 / w.mobs[0].body.skin.len() as f32, said(&w, "armour took")) };
     let (bare_lost, clad_lost) = (lost(false), lost(true));
     assert!(bare_lost.0 > clad_lost.0 && clad_lost.1 && !bare_lost.1, "{bare_lost:?} {clad_lost:?}");
-    // A shove takes life and no grains.
+    // A kick takes life and no grains.
     let mut w = guard(false, None);
     let at = onto(&w, 0.9);
     w.lab_do(|w| w.lab_harm(Harm::Blunt, 5, 0., None, &at)).unwrap();

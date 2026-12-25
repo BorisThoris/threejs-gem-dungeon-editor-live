@@ -26,7 +26,7 @@ pub fn digit(k: KeyCode) -> Option<u8> {
 
 fn default_for(b: Bind) -> u16 {
     code(match b {
-        Bind::Up => KeyW, Bind::Down => KeyS, Bind::Left => KeyA, Bind::Right => KeyD, Bind::Sprint => ShiftLeft, Bind::Use => KeyE, Bind::Attack => Space, Bind::Shove => KeyQ,
+        Bind::Up => KeyW, Bind::Down => KeyS, Bind::Left => KeyA, Bind::Right => KeyD, Bind::Sprint => ShiftLeft, Bind::Use => KeyE, Bind::Attack => Space, Bind::Kick => KeyQ,
         Bind::Lamp => KeyF, Bind::Bar => KeyB, Bind::Mark => KeyG, Bind::DropKey => KeyX, Bind::Inventory => KeyI, Bind::Slot1 => Digit1, Bind::Slot2 => Digit2, Bind::Slot3 => Digit3, Bind::Slot4 => Digit4, Bind::NextWeapon => KeyR, Bind::Power => KeyC,
     }).unwrap_or(0)
 }
@@ -53,7 +53,7 @@ mod tests {
         use winit::keyboard::KeyCode::*;
         let mut keys = [0; 19];
         super::fill(&mut keys);
-        // Saved before there was a last one, by somebody who shoves with what became its key.
+        // Saved before there was a last one, by somebody who kicks with what became its key.
         (keys[7], keys[18]) = (super::code(KeyC).unwrap(), 0);
         super::fill(&mut keys);
         assert!((0..19).all(|i| keys[i] != 0 && !keys[..i].contains(&keys[i])), "{keys:?}");

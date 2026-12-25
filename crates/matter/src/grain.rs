@@ -95,7 +95,7 @@ pub(crate) async fn sculpted(f: Figure) -> Blueprint {
     figure(&mut m, f, act, t);
     m.seal();
     let k = scale(f);
-    let near_eye = matches!(f, Figure::ArmLantern | Figure::ArmSword | Figure::ArmSpear | Figure::ArmAxe | Figure::ArmPistol | Figure::ArmBlunderbuss | Figure::ArmShove | Figure::ArmShield);
+    let near_eye = matches!(f, Figure::ArmLantern | Figure::ArmSword | Figure::ArmSpear | Figure::ArmAxe | Figure::ArmPistol | Figure::ArmBlunderbuss | Figure::LegKick | Figure::ArmShield);
     // Whoever is talked to is looked in the face: as fine as the marks painted on it.
     let faced = matches!(f, Figure::Smith | Figure::Lamplighter | Figure::Watcher);
     // What lies open on the bench looks as loose as on the floor, where a grain is drawn no wider than it is.

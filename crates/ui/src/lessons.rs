@@ -62,7 +62,7 @@ pub fn wound(a: Ail) -> &'static str {
     match a {
         Ail::Bleed => "You bleed, and it leaves a trail. Bind it with a banner or a dead man's rags, or sear it shut at the brazier.",
         Ail::Chill => "The cold is in your hands and feet, and slows both. A fire drives it out, or a run.",
-        Ail::Burn => "Burnt skin takes the next fire worse, and is slow to shove. Water cools it, or ice.",
+        Ail::Burn => "Burnt skin takes the next fire worse, and is slow to kick. Water cools it, or ice.",
         Ail::Arm => "Your arm is shaken: it swings late, and wide. Stand still a while, or bind it with cloth.",
         Ail::Leg => "A bad leg does not run so fast. Stand still a while, or bind it with cloth.",
     }
@@ -108,7 +108,7 @@ impl Lesson {
                 Bind::Lamp => "Something heavy is near. With the lantern lowered you are harder to see.",
                 Bind::Sprint => "Run: the Warden is slower. Then hide with the lantern lowered, or bar a door behind you.",
                 Bind::Bar => "Go through a door and bar it. Planks hold the Warden for a while.",
-                Bind::Shove => "Shove, and win yourself room to swing.",
+                Bind::Kick => "Kick, and win yourself room to swing.",
                 Bind::Slot1 => "The first four things in your satchel hang on your belt, each with a button of its own. Held a moment and let go, it throws what hangs there, or lays it at your feet.",
                 Bind::NextWeapon => "You carry more than one weapon, and can change when you like.",
                 _ => "",
@@ -124,14 +124,14 @@ impl Lesson {
     #[cfg(test)]
     pub fn all() -> Vec<Lesson> {
         use Lesson::*;
-        const PRESSES: [Bind; 6] = [Bind::Lamp, Bind::Sprint, Bind::Bar, Bind::Shove, Bind::Slot1, Bind::NextWeapon];
+        const PRESSES: [Bind; 6] = [Bind::Lamp, Bind::Sprint, Bind::Bar, Bind::Kick, Bind::Slot1, Bind::NextWeapon];
         [Pieces, Lying, Light, Husk, Armour, Dropped, Legs, Eyes, Leaks, Charge, Slick, Hard, Runs, Drinks].into_iter().chain(Ail::ALL.map(Hurt)).chain((0..MEETINGS.len()).map(Met)).chain(Power::ALL.map(Works)).chain([Turns]).chain(PRESSES.map(Press)).chain([Aim(3), Sentry, Spikes, Harrier, Crack, Bomb, Ether])
             .chain([Edge, Plates, Takes]).collect()
     }
     /// The button it speaks of, to be shown with it.
     fn button(self) -> Option<Bind> { match self { Lesson::Press(b) => Some(b), Lesson::Works(_) | Lesson::Turns => Some(Bind::Power), _ => None } }
     /// 2 for what saves a life if it is read now, 1 for what comes before narration, 0 for what can wait.
-    fn haste(self) -> u8 { match self { Lesson::Press(Bind::Sprint | Bind::Bar | Bind::Shove) | Lesson::Sentry | Lesson::Bomb => 2, Lesson::Aim(_) => 1, _ => 0 } }
+    fn haste(self) -> u8 { match self { Lesson::Press(Bind::Sprint | Bind::Bar | Bind::Kick) | Lesson::Sentry | Lesson::Bomb => 2, Lesson::Aim(_) => 1, _ => 0 } }
     fn urgent(self) -> bool { self.haste() > 0 }
     /// For people who have not been down often.
     fn basic(self) -> bool { matches!(self, Lesson::Aim(_) | Lesson::Pieces | Lesson::Lying | Lesson::Light | Lesson::Husk | Lesson::Press(_) | Lesson::Sentry | Lesson::Spikes | Lesson::Harrier | Lesson::Crack) }
@@ -227,7 +227,7 @@ impl Hints {
                 if near(m.x, m.y) > HUNTED { continue; }
                 self.raise(Lesson::Press(Bind::Sprint));
                 if p.kits > 0 && w.floor.doors.iter().any(|d| d.kind == DoorKind::Door && !d.locked && !d.barred && !d.broken && near(d.center().0, d.center().1) < 3.) { self.raise(Lesson::Press(Bind::Bar)); }
-            } else if m.fightable() && near(m.x, m.y) < CLOSE { self.raise(Lesson::Press(Bind::Shove)); }
+            } else if m.fightable() && near(m.x, m.y) < CLOSE { self.raise(Lesson::Press(Bind::Kick)); }
         }
     }
     #[cfg(test)]

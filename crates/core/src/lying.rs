@@ -159,12 +159,12 @@ impl World {
         let (s, c) = a.sin_cos();
         self.goods_go(i, V(c * speed * k, s * speed * k, up * k), V(-s, c, 0.) * (speed * ROLLS))
     }
-    /// A blow or a shove of the player's that met nobody, at what lies where they look. Says whether there was anything.
-    pub(crate) fn goods_struck(&mut self, reach: f32, shove: bool) -> bool {
+    /// A blow or a kick of the player's that met nobody, at what lies where they look. Says whether there was anything.
+    pub(crate) fn goods_struck(&mut self, reach: f32, kick: bool) -> bool {
         let (x, y, face) = (self.player.x, self.player.y, self.player.face);
         // A blade goes where the eye does. A push finds whatever is in front of the feet.
-        let hit = if shove {
-            self.goods_near(x, y, reach).into_iter().filter(|(i, _)| { let t = &self.floor.things[*i]; crate::sim::angle_gap((t.y - y).atan2(t.x - x), face) < SHOVES_WIDE }).min_by(|a, b| a.1.total_cmp(&b.1))
+        let hit = if kick {
+            self.goods_near(x, y, reach).into_iter().filter(|(i, _)| { let t = &self.floor.things[*i]; crate::sim::angle_gap((t.y - y).atan2(t.x - x), face) < KICKS_WIDE }).min_by(|a, b| a.1.total_cmp(&b.1))
         } else {
             // Looked at from further off than the blade is long, it comes down that much nearer.
             let down = -self.sim.pitch.tan();

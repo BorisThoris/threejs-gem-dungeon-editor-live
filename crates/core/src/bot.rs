@@ -151,7 +151,7 @@ impl Bot {
         let gun = p.weapons.iter().rev().copied().find(|w| w.info().balls > 0).filter(|_| p.charges > 0);
         // A thing coming at us from across the room is worth powder, unless the Warden is near enough to come and see.
         let mut shot = false;
-        if p.act != Act::Attack && p.act != Act::Shove { if let Some(g) = gun {
+        if p.act != Act::Attack && p.act != Act::Kick { if let Some(g) = gun {
             let quarry = w.mobs.iter().filter(|m| (crate::beings::made(m.kind) || matches!(m.kind, MobKind::Bonehand | MobKind::Husk | MobKind::Cutpurse | MobKind::Harrier)) && m.fightable() && m.mode != Mode::Sleep)
                 .map(|m| ((m.x - p.x).hypot(m.y - p.y), m)).filter(|(d, m)| *d > 1.9 && *d < 7. && sees(m)).min_by(|a, b| a.0.total_cmp(&b.0));
             if let Some((_, m)) = quarry {
@@ -160,7 +160,7 @@ impl Bot {
                 if p.weapon != g { i.next = true; } else { i.attack = w.time >= p.ready_at; }
             } else if p.weapon.info().balls > 0 && p.weapon != edge { i.next = true; }
         } else if p.weapon != edge { i.next = true; } }
-        if p.act != Act::Attack && p.act != Act::Shove && !shot {
+        if p.act != Act::Attack && p.act != Act::Kick && !shot {
             for k in [MobKind::Bonehand, MobKind::Husk, MobKind::Cutpurse, MobKind::Harrier, MobKind::Warden,
                 MobKind::Golem, MobKind::Clockwork, MobKind::Slime, MobKind::Gob,
                 MobKind::Cinder, MobKind::Prism, MobKind::Briar, MobKind::Mimic].into_iter().chain(crate::kept::homely()) { if let Some((d, m)) = near(k) {
@@ -169,10 +169,10 @@ impl Bot {
                 // Not with that.
                 if gem_matter::anatomy(m.figure()).hard && p.weapon.info().damage < gem_matter::Stuff::Stone.row().cracks { continue; }
                 if k == MobKind::Warden {
-                    if d < SHOVE_REACH && w.time >= p.shove_at && m.mode != Mode::Stagger { i.shove = true; i.aim = Some(a); }
+                    if d < kick::REACH && w.time >= p.kick_at && m.mode != Mode::Stagger { i.kick = true; i.aim = Some(a); }
                     else if m.mode == Mode::Stagger && d < p.weapon.info().reach.min(2.9) + 0.2 && w.time >= p.ready_at { i.attack = true; i.aim = Some(a); }
                 } else if d < p.weapon.info().reach.min(2.9) + 0.3 && w.time >= p.ready_at { i.attack = true; i.aim = Some(a); }
-                else if d < 1.4 && w.time >= p.shove_at && m.mode == Mode::Windup { i.shove = true; i.aim = Some(a); }
+                else if d < 1.4 && w.time >= p.kick_at && m.mode == Mode::Windup { i.kick = true; i.aim = Some(a); }
             } }
         }
         if p.lives < p.max_lives && p.lives <= 2 { if let Some(k) = p.find(Item::Healing).filter(|_| w.knows(Item::Healing)) { i.slot = k as u8 + 1; } }
@@ -217,7 +217,7 @@ impl Bot {
                 (MobKind::Bonehand | MobKind::Husk, Mode::Windup) if md < 1.6 && !i.attack => flee = Some((m.x, m.y)),
                 (k, Mode::Windup) if crate::beings::made(k) && md < 2.2 && !i.attack => flee = Some((m.x, m.y)),
                 (_, Mode::Chase) if gem_matter::anatomy(m.figure()).hard && md < 2.6 && gun.is_none() => flee = Some((m.x, m.y)),
-                (MobKind::Warden, Mode::Chase) if md < 6. => { i.sprint = true; if md < 2.8 && w.time < p.shove_at { flee = Some((m.x, m.y)); } }
+                (MobKind::Warden, Mode::Chase) if md < 6. => { i.sprint = true; if md < 2.8 && w.time < p.kick_at { flee = Some((m.x, m.y)); } }
                 (MobKind::Reaper, _) if md < 9. => { i.sprint = true; if md < 3. { flee = Some((m.x, m.y)); } }
                 _ => {}
             }

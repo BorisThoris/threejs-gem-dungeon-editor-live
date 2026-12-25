@@ -109,17 +109,17 @@ fn nothing_dries_before_it_is_seen() {
     assert_eq!(blood(&w), had);
 }
 
-// What follows is done as a player would do it: with a blade, a shot and a shove.
+// What follows is done as a player would do it: with a blade, a shot and a kick.
 /// Somewhere to stand `d` from there with nothing between, on the side `a` points away from if there is one.
 fn before(w: &World, (x, y): (f32, f32), d: f32, ok: impl Fn(&World, f32, f32) -> bool) -> Option<(f32, f32)> {
     (0..32).map(|k| k as f32 * 0.19635).map(|a| (x + a.cos() * d, y + a.sin() * d)).find(|&(a, b)| { let i = w.floor.idx(a, b); w.floor.room_of(a, b) == w.floor.room_of(x, y) && w.floor.flags[i] & SOLID == 0 && nav::clear(&w.floor, a, b, x, y, false) && ok(w, a, b) })
 }
-fn act(w: &mut World, weapon: Weapon, shove: bool, at: (f32, f32), pitch: f32) {
+fn act(w: &mut World, weapon: Weapon, kick: bool, at: (f32, f32), pitch: f32) {
     if !w.player.weapons.contains(&weapon) { w.player.weapons.push(weapon); }
     w.equip(weapon);
-    (w.player.ready_at, w.player.shove_at) = (0., 0.);
+    (w.player.ready_at, w.player.kick_at) = (0., 0.);
     let aim = Some((at.1 - w.player.y).atan2(at.0 - w.player.x));
-    w.step(&Input { attack: !shove, shove, aim, pitch, ..Default::default() });
+    w.step(&Input { attack: !kick, kick, aim, pitch, ..Default::default() });
     for _ in 0..40 { w.step(&Input { aim, pitch, ..Default::default() }); }
 }
 fn ether_shot(w: &mut World, at: (f32, f32), pitch: f32) { w.player.charges = 0; w.player.ether = 90.; act(w, Weapon::Pistol, false, at, pitch); }

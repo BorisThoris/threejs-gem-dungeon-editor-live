@@ -96,7 +96,7 @@ fn a_shot_down_from_the_gallery_finds_whom_it_is_aimed_at() {
 }
 
 #[test]
-fn creatures_come_round_by_the_stairs_and_are_shoved_off() {
+fn creatures_come_round_by_the_stairs_and_are_kicked_off() {
     let mut w = hall();
     stand(&mut w, at(6.5, 1.));
     let (x, y) = at(10.5, 5.);
@@ -122,9 +122,9 @@ fn creatures_come_round_by_the_stairs_and_are_shoved_off() {
     let (x, y) = at(10.5, 2.6);
     let id = w.lab_guard(x, y, false);
     let mut low = false;
-    w.step(&Input { aim: Some(FRAC_PI_2), shove: true, ..Default::default() });
+    w.step(&Input { aim: Some(FRAC_PI_2), kick: true, ..Default::default() });
     for _ in 0..70 { w.step(&Input { aim: Some(FRAC_PI_2), ..Default::default() }); let m = w.mobs.iter().find(|m| m.id == id).unwrap(); low |= m.z == 0. && m.mode == Mode::Stagger; }
-    assert!(low, "shoved off");
+    assert!(low, "kicked off");
 }
 
 #[test]

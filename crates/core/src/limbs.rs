@@ -16,7 +16,7 @@ use gem_matter::bank::{ALIGHT, SEARING, acts, degrees, shines};
 use gem_matter::breaks::Breaks;
 use gem_matter::{Act, Figure, Meet, Part, Stuff, V, Zone, meet, plan, pose, yaw};
 
-/// Where in a body a stuff can take its place. `Hands` is the arm that holds no weapon: it shoves, and carries the lantern.
+/// Where in a body a stuff can take its place. `Hands` is the arm that holds no weapon: it kicks, and carries the lantern.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 #[repr(u8)]
 pub enum Place { Hands, Legs, Skin, Blood }
@@ -220,7 +220,7 @@ impl World {
     }
 
     // ------------------------------------------------------------ what a fist is
-    /// What a shove does besides shoving: harm, by the weight behind the knuckles. None for a hand of flesh, or one no heavier.
+    /// What a kick does besides kicking: harm, by the weight behind the knuckles. None for a hand of flesh, or one no heavier.
     pub fn fist(&self) -> Option<i32> {
         // With a shield up it is the shield that lands.
         if self.player.guards() { return None; }
@@ -236,7 +236,7 @@ impl World {
         let (Some(sap), Some(l)) = (m.sap(), self.player.limbs.of(Place::Hands)) else { return };
         if meet(sap, l.stuff) == Some((Meet::Eat, true)) { self.limb_eaten(Place::Hands, sap, WETTED); }
     }
-    /// The shove is over. What it was done with wears by it, and if it met nothing and was aimed at water, that cools it.
+    /// The kick is over. What it was done with wears by it, and if it met nothing and was aimed at water, that cools it.
     pub(crate) fn fist_wears(&mut self, any: bool, reach: f32) {
         let Some(l) = self.player.limbs.of(Place::Hands).copied().filter(|_| !self.player.guards()) else { return };
         if any { if l.stuff.breaks() != Breaks::Rings { self.limb_loses(Place::Hands, (TAKES as f32 * l.chips() * 0.5).ceil() as u16, false); } return; }

@@ -112,14 +112,14 @@ fn enough_grains_stand_up_and_light_stops_them() {
 }
 
 #[test]
-fn a_shoved_brazier_burns_what_is_beside_it() {
+fn a_kicked_brazier_burns_what_is_beside_it() {
     let mut w = stage(5.);
     w.mobs.clear();
     let (x, y, a) = (w.player.x, w.player.y, w.player.face);
     let b = w.floor.add_thing(ThingKind::Brazier, x + a.cos() * 0.9, y + a.sin() * 0.9, 0).id;
     w.floor.things[b].on = true;
     let c = w.floor.add_thing(ThingKind::Crate, x + a.cos() * 1.9, y + a.sin() * 1.9, 0).id;
-    w.step(&Input { shove: true, aim: Some(a), ..Default::default() });
+    w.step(&Input { kick: true, aim: Some(a), ..Default::default() });
     still(&mut w, 0.4);
     assert!(!w.floor.things[b].on && saw(&w, Ev::Ignite), "it fell and caught");
     w.player.lives = 9;
@@ -436,7 +436,7 @@ fn a_brazier_against_a_wall_does_not_burn_inside_it() {
     let b = w.floor.add_thing(ThingKind::Brazier, r.x as f32 + 0.5, y, 0).id;
     w.floor.things[b].on = true;
     (w.player.x, w.player.face, w.player.lives) = (r.x as f32 + 1.5, std::f32::consts::PI, 9);
-    w.step(&Input { shove: true, aim: Some(std::f32::consts::PI), ..Default::default() });
+    w.step(&Input { kick: true, aim: Some(std::f32::consts::PI), ..Default::default() });
     still(&mut w, 0.4);
     assert!(!w.fires.is_empty());
     for f in &w.fires { assert!(w.floor.tile(f.x as f32 + 0.5, f.y as f32 + 0.5).open(), "{f:?}"); }

@@ -27,10 +27,12 @@ pub const CHARGES_PRICE: i32 = 1;
 pub const CHARGES_BOX: i32 = 4;
 pub const HURT_GRACE: f32 = 1.5;
 pub const USE_REACH: f32 = 1.35;
-pub const SHOVE_REACH: f32 = 2.1;
-pub const SHOVE_ARC: f32 = 75.;
-pub const SHOVE_WINDUP: f32 = 0.12;
-pub const SHOVE_RECOVERY: f32 = 1.4;
+pub mod kick {
+    pub const REACH: f32 = 2.1;
+    pub const ARC: f32 = 75.;
+    pub const WINDUP: f32 = 0.12;
+    pub const RECOVERY: f32 = 1.4;
+}
 pub const SWIFT: f32 = 1.5;
 pub const MIRE: f32 = 0.75;
 pub const SWIFT_S: f32 = 18.;
@@ -360,9 +362,9 @@ pub mod lying {
     pub const HEFTS: (f32, f32) = (0.5, 1.2);
     /// How it turns for each tile a second.
     pub const ROLLS: f32 = 4.;
-    /// A blow or a shove: along the floor, and up. How wide a shove is, and how near the eye must be to it for a blade.
+    /// A blow or a kick: along the floor, and up. How wide a kick is, and how near the eye must be to it for a blade.
     pub const KNOCKED: (f32, f32) = (2.6, 1.5);
-    pub const SHOVES_WIDE: f32 = 0.6;
+    pub const KICKS_WIDE: f32 = 0.6;
     pub const STRUCK_WITHIN: f32 = 0.3;
     /// The same of a ball that hits it.
     pub const SHOT: (f32, f32) = (4., 2.);
@@ -1100,7 +1102,7 @@ pub mod wounds {
     pub const SHAKEN: f32 = 0.35;
     pub const NUMB: f32 = 0.2;
     pub const WAVERS: f32 = 0.14;
-    /// Burnt hands are longer about the next shove.
+    /// Burnt hands are longer about the next kick.
     pub const SORE: f32 = 0.6;
     /// Steps between two drops, and how much of a cell one is.
     pub const DRIP_EVERY: u32 = 24;
@@ -1233,7 +1235,7 @@ pub mod shields {
     /// How far up it has to be to stop anything, 0 to 1, and the seconds it takes to bring one up.
     pub const UP: f32 = 0.6;
     pub const RAISES: f32 = 0.25;
-    /// How far round a shove may come from and still find it, in radians; for how long that drives it aside, and a heavy blow.
+    /// How far round a kick may come from and still find it, in radians; for how long that drives it aside, and a heavy blow.
     pub const FRONT: f32 = 1.1;
     pub const ASIDE: f32 = 1.8;
     pub const REELS: f32 = 0.7;
@@ -1249,9 +1251,9 @@ pub mod shields {
     pub const STANDS: f32 = 0.35;
     /// How much of an arm holds one up.
     pub const HOLDS: f32 = 0.4;
-    /// How much further a shove goes behind one, in tiles, and how much longer it is felt. Seconds after a blow is stopped.
-    pub const SHOVES: f32 = 0.9;
-    pub const SHOVES_FOR: f32 = 0.6;
+    /// How much further a kick goes behind one, in tiles, and how much longer it is felt. Seconds after a blow is stopped.
+    pub const KICKS: f32 = 0.9;
+    pub const KICKS_FOR: f32 = 0.6;
     pub const SPARES: f32 = 0.3;
     /// How far it turns to the side when it is down.
     pub const SIDE_TURN: f32 = 1.2;
@@ -1525,7 +1527,7 @@ pub mod beings {
 pub mod wares {
     /// How many times as far a stuff goes with the hook.
     pub const HOOK_GOES: u16 = 2;
-    /// A shove with the glove: how far ahead the cold is, how far about that place it goes, and how many seconds of cold it is.
+    /// A kick with the glove: how far ahead the cold is, how far about that place it goes, and how many seconds of cold it is.
     pub const GLOVE_REACH: f32 = 1.3;
     pub const GLOVE_WIDE: f32 = 1.1;
     pub const GLOVE_SECS: f32 = 20.;
@@ -3424,7 +3426,7 @@ pub mod tumble {
     /// And no faster than feet go backwards, tiles a second.
     pub const BACKS: f32 = 4.5;
     /// How fast a blow sends the bone it meets, as if it were all of them, tiles a second; and how much of its strength a cut costs
-    /// somebody whom a shove costs all of it.
+    /// somebody whom a kick costs all of it.
     pub const KNOCKS: f32 = 1.3;
     pub const BITES: f32 = 0.55;
     /// The share of a stagger that goes by before strength comes back, over the rest of it.
@@ -3436,7 +3438,7 @@ pub mod tumble {
     /// How hard muscles pull, and how hard it keeps over its feet without any: turns a second, in radians.
     pub const PULLS: f32 = 18.;
     pub const KEEPS: f32 = 7.;
-    /// How far over its middle a shove meets it.
+    /// How far over its middle a kick meets it.
     pub const CHEST: f32 = 0.35;
     /// A push of so many tiles is more than feet can catch, for somebody of a man's weight on two good legs; one they catch costs
     /// the legs this share of what it costs the rest of them. While there is so much of it to go they step, and a step is so long.

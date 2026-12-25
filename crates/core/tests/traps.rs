@@ -414,7 +414,7 @@ fn a_guard_pushed_onto_spikes_is_bitten() {
     w.player.face = 0.;
     let g = guard(&mut w, 8., AT.1);
     { let m = w.mobs.last_mut().unwrap(); m.set(Mode::Stagger); m.timer = 0.3; }
-    step(&mut w, &Input { aim: Some(0.), shove: true, ..Default::default() });
+    step(&mut w, &Input { aim: Some(0.), kick: true, ..Default::default() });
     for _ in 0..60 { step(&mut w, &Input { aim: Some(0.), ..Default::default() }); }
     assert!(dead(&w, g), "{:?}", w.mobs.iter().map(|m| (m.x, m.y)).collect::<Vec<_>>());
 }

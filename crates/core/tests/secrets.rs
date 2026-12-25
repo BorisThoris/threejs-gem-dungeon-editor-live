@@ -226,11 +226,11 @@ fn what_is_in_a_thing_is_heard_and_comes_out_of_it_once() {
         let (mut w, at) = World::lab_secret(1, kind);
         let s = *w.secrets.stowed.iter().find(|s| (w.floor.things[s.thing].x, w.floor.things[s.thing].y) == at).unwrap();
         let near = [(1., 0.), (-1., 0.), (0., 1.), (0., -1.)].into_iter().map(|d| (at.0 + d.0, at.1 + d.1)).find(|p| w.floor.tile(p.0, p.1).open() && w.floor.flags[w.floor.idx(p.0, p.1)] & SOLID == 0).unwrap();
-        // A torch within reach would get the shove instead.
+        // A torch within reach would get the kick instead.
         for t in w.floor.things.iter_mut().filter(|t| is_alight(t) && (t.x - at.0).hypot(t.y - at.1) < 3.) { t.gone = true; }
         put(&mut w, near.0, near.1, at);
         w.events.clear();
-        press(&mut w, Input { shove: true, ..Default::default() }, 0.7);
+        press(&mut w, Input { kick: true, ..Default::default() }, 0.7);
         assert!(w.events.iter().any(|e| e.kind == Ev::Shift && e.n == 1.), "{kind} says nothing");
         let had = w.floor.things.len();
         let mut blows = 0;
@@ -250,7 +250,7 @@ fn what_is_in_a_thing_is_heard_and_comes_out_of_it_once() {
     let at = (w.floor.things[i].x, w.floor.things[i].y);
     put(&mut w, at.0 - 1., at.1, at);
     w.events.clear();
-    press(&mut w, Input { shove: true, ..Default::default() }, 0.7);
+    press(&mut w, Input { kick: true, ..Default::default() }, 0.7);
     assert!(w.events.iter().any(|e| e.kind == Ev::Shift && e.n == 0.));
 }
 

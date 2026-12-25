@@ -21,7 +21,7 @@ use crate::ui::Ui;
 use crate::*;
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub enum Touch { Stick, Use, Attack, Shove, Lamp, Bar, Run, Pause, Map, Bag, /// A belt slot, 0..=3.
+pub enum Touch { Stick, Use, Attack, Kick, Lamp, Bar, Run, Pause, Map, Bag, /// A belt slot, 0..=3.
     Slot(u8), /// Drag anywhere in it to look around; report the drag, not the place.
     Look, /// The next weapon you own.
     Next, /// Chalk on this room's floor, for the map.
@@ -79,7 +79,7 @@ impl Ui {
         let at = |dx: f32, dy: f32| (cw - dx, floor - dy);
         let can_use = w.prompt.as_ref().is_some_and(|p| p.ok);
         for (what, (x, y), icon, live) in [
-            (Touch::Attack, at(70., 66.), Icon::Sword, true), (Touch::Use, at(26., 90.), Icon::Hand, can_use), (Touch::Shove, at(26., 44.), Icon::Fist, true),
+            (Touch::Attack, at(70., 66.), Icon::Sword, true), (Touch::Use, at(26., 90.), Icon::Hand, can_use), (Touch::Kick, at(26., 44.), Icon::Fist, true),
             (Touch::Run, at(70., 22.), Icon::Boot, true), (Touch::Lamp, at(70., 112.), Icon::Lamp1, true), (Touch::Bar, at(114., 88.), Icon::Kit, w.player.kits > 0),
             (Touch::Next, at(114., 42.), Icon::Turn, w.player.weapons.len() > 1),
             (Touch::Power, at(158., 66.), crate::strip::power_icon(w), self.power.ready(w)),
@@ -87,7 +87,7 @@ impl Ui {
             let down = self.touch.held.contains(&what);
             pen.cut(sheet.disc, x - 19., y - 19., if down { fade(GOLD, 0.55) } else { [11, 9, 13, 120] });
             pen.cut(sheet.ring, x - 19., y - 19., fade(if matches!(what, Touch::Use | Touch::Power) && live { GOLD } else { TEXT }, if live { 0.75 } else { 0.28 }));
-            let busy = match what { Touch::Attack => hud::recovering(w, false), Touch::Shove => hud::recovering(w, true), _ => 0. };
+            let busy = match what { Touch::Attack => hud::recovering(w, false), Touch::Kick => hud::recovering(w, true), _ => 0. };
             let face = r(x - 19., y - 19., 38., 38.);
             let c = fade(WHITE, if live && busy <= 0. { 0.95 } else { 0.4 });
             if what == Touch::Attack { pen.sprite_in(self.art.held(&w.player.gear, w.player.weapon), face.inset(5.), c); } else { pen.icon_mid(icon, face, c); }

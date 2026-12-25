@@ -407,7 +407,7 @@ impl Taker {
 /// How a blow meets a body, in the world: x east, y south, z up.
 #[derive(Clone, Copy, Debug)]
 pub enum Cut {
-    /// Nothing comes off: a shove.
+    /// Nothing comes off: a kick.
     None,
     /// A blade sweeps the plane through `eye` with this normal.
     Blade { eye: V, normal: V },
@@ -415,7 +415,7 @@ pub enum Cut {
     Ball { eye: V, dir: V },
 }
 impl Cut {
-    /// Where it meets a body whose middle is there: an edge at the height it goes through it, and a shove so far over the middle.
+    /// Where it meets a body whose middle is there: an edge at the height it goes through it, and a kick so far over the middle.
     pub(crate) fn nears(self, at: V, chest: f32) -> V {
         match self {
             Cut::Blade { eye, normal } if normal.2.abs() > 0.3 => V(at.0, at.1, eye.2 - ((at.0 - eye.0) * normal.0 + (at.1 - eye.1) * normal.1) / normal.2),

@@ -162,7 +162,7 @@ fn swing(keys: &[Hold; 7], act: Act, t: f32) -> Hold {
 }
 
 /// How a figure is moved so that a hand keeps to its corner of the screen, there to be seen from two units off.
-pub fn place(f: Figure) -> V { v(0.70, match f { Figure::ArmLantern => -0.52, Figure::ArmShove => -0.10, Figure::ArmShield => -0.40, Figure::ArmPistol | Figure::ArmBlunderbuss => 0.15, _ => 0.52 }, -0.29) }
+pub fn place(f: Figure) -> V { v(0.70, match f { Figure::ArmLantern => -0.52, Figure::LegKick => -0.10, Figure::ArmShield => -0.40, Figure::ArmPistol | Figure::ArmBlunderbuss => 0.15, _ => 0.52 }, -0.29) }
 
 pub fn build(m: &mut Model, f: Figure, act: Act, t: f32) {
     let step = if act == Act::Walk { let (s, c) = (t * TAU).sin_cos(); v(0., 0.014 * s, 0.010 * c * c) } else { V::default() };
@@ -171,7 +171,7 @@ pub fn build(m: &mut Model, f: Figure, act: Act, t: f32) {
         Figure::ArmSpear => wield(m, &swing(&SPEAR, act, t), 1., 0.030, false, spear),
         Figure::ArmAxe => wield(m, &swing(&AXE, act, t), 1., 0.036, false, axe),
         Figure::ArmPistol | Figure::ArmBlunderbuss => gun(m, f == Figure::ArmBlunderbuss, act, t),
-        Figure::ArmShove => shove(m, act, t),
+        Figure::LegKick => kick(m, act, t),
         _ => lantern(m, if act == Act::Cast { 0. } else { t }, if act == Act::Cast { smooth(0., 1., t) } else { 1. }),
     });
 }
@@ -242,7 +242,7 @@ fn gun(m: &mut Model, big: bool, act: Act, t: f32) {
 }
 
 /// The left hand, open: heel first, fingers spread. It waits out of sight.
-fn shove(m: &mut Model, act: Act, t: f32) {
+fn kick(m: &mut Model, act: Act, t: f32) {
     const LOW: (V, V, f32) = (v(0.90, -0.50, -1.00), v(0.25, 0.30, 0.90), 0.2);
     let keys = [LOW, (v(1.00, -0.44, -0.34), v(0.25, 0.30, 0.90), 0.3), (v(1.20, -0.30, -0.24), v(0.05, 0.20, 0.95), 0.7), (v(1.55, -0.06, -0.13), v(-0.28, 0.08, 0.95), 1.0), (v(1.50, -0.07, -0.15), v(-0.20, 0.10, 0.95), 0.9), (v(1.15, -0.32, -0.32), v(0.10, 0.26, 0.92), 0.4), LOW];
     let (i, u) = if act == Act::Attack { beat(t, 6, 3) } else { (0, 0.) };

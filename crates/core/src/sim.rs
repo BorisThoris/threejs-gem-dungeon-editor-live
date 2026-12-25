@@ -52,7 +52,7 @@ pub struct Hidden {
     pub felt: f32,
     /// How much of what a creature's weapon has just struck was as hard as itself. Until when there is a charge in which cells.
     pub rung: f32, pub live: (f32, std::collections::BTreeSet<u32>),
-    /// While a shove lands that does harm. See `crate::limbs`.
+    /// While a kick lands that does harm. See `crate::limbs`.
     pub fist: bool,
     /// Seconds for which two stuffs in the player have been at each other. See `crate::within`.
     pub brews: f32,
@@ -558,7 +558,7 @@ impl World {
         p.act_t += DT;
         let len = input.mx.hypot(input.my);
         let (mut mx, mut my) = if len > 1. { (input.mx / len, input.my / len) } else { (input.mx, input.my) };
-        let busy = matches!(p.act, Act::Attack | Act::Shove);
+        let busy = matches!(p.act, Act::Attack | Act::Kick);
         p.moving = len > 0.1;
         p.sprinting = p.moving && input.sprint && !busy;
         let wet = (self.floor.tile(p.x, p.y) == Tile::Water || self.streams.deep(&self.floor, p.x, p.y) > 0.) && self.pools.at(p.x, p.y).is_none();
@@ -587,7 +587,7 @@ impl World {
         (p.vx, p.vy) = ((p.x - p.px) / DT, (p.y - p.py) / DT);
         p.act = match p.act {
             Act::Attack if p.act_t < p.holds().windup + 0.2 => Act::Attack,
-            Act::Shove if p.act_t < 0.32 => Act::Shove,
+            Act::Kick if p.act_t < 0.32 => Act::Kick,
             Act::Hurt if p.act_t < 0.28 => Act::Hurt,
             was => {
                 let now = if !p.moving { Act::Idle } else if p.sprinting { Act::Run } else { Act::Walk };
@@ -669,11 +669,11 @@ impl World {
         self.sim.pitch = input.pitch.clamp(-1.3, 1.3);
         let (slow, sore) = (self.player.wounds.slowness(), self.player.wounds.soreness());
         self.sim.pitch += self.player.wounds.waver(time);
-        // Swing and shove. The blow lands at the end of the windup.
-        let free = !matches!(self.player.act, Act::Attack | Act::Shove | Act::Hurt);
-        if free && (input.attack && time >= self.player.ready_at || input.shove && time >= self.player.shove_at) {
-            let shove = !(input.attack && time >= self.player.ready_at);
-            if !shove && self.player.weapon.info().balls > 0 && self.player.charges < 1 && self.player.ether < crate::tuning::ether::ETHER_SHOT {
+        // Swing and kick. The blow lands at the end of the windup.
+        let free = !matches!(self.player.act, Act::Attack | Act::Kick | Act::Hurt);
+        if free && (input.attack && time >= self.player.ready_at || input.kick && time >= self.player.kick_at) {
+            let kick = !(input.attack && time >= self.player.ready_at);
+            if !kick && self.player.weapon.info().balls > 0 && self.player.charges < 1 && self.player.ether < crate::tuning::ether::ETHER_SHOT {
                 self.player.ready_at = time + 0.45;
                 self.emit(Ev::DryFire, x, y, 0.);
                 self.noise(x, y, noise::WALK, true);
@@ -682,7 +682,7 @@ impl World {
                 if let Some(w) = edge { self.equip(w); self.say("No powder left."); }
                 return;
             }
-            let reach = if shove { SHOVE_REACH } else { self.player.holds().reach };
+            let reach = if kick { kick::REACH } else { self.player.holds().reach };
             if input.aim.is_none() {
                 // No pointer: turn to the nearest thing worth hitting.
                 let near = self.mobs.iter().filter(|m| m.fightable()).map(|m| ((m.x - x).hypot(m.y - y), (m.y - y).atan2(m.x - x))).filter(|m| m.0 < reach + 1.4 && angle_gap(m.1, self.player.face) < 2.2)
@@ -693,13 +693,13 @@ impl World {
             let p = &mut self.player;
             p.act_t = 0.;
             self.sim.struck = false;
-            if shove { p.act = Act::Shove; p.shove_at = time + SHOVE_WINDUP + SHOVE_RECOVERY * sore; }
+            if kick { p.act = Act::Kick; p.kick_at = time + kick::WINDUP + kick::RECOVERY * sore; }
             else { p.act = Act::Attack; p.ready_at = time + p.gear.bound.takes(p.weapon, p.holds(), slow); }
-            if !shove { p.gear.loads_until = if p.weapon.info().balls > 0 { p.ready_at } else { 0. }; }
+            if !kick { p.gear.loads_until = if p.weapon.info().balls > 0 { p.ready_at } else { 0. }; }
         }
         let p = &self.player;
-        let due = match p.act { Act::Attack => p.act_t >= p.holds().windup, Act::Shove => p.act_t >= SHOVE_WINDUP, _ => false };
-        if due && !self.sim.struck { self.sim.struck = true; self.strike(self.player.act == Act::Shove); }
+        let due = match p.act { Act::Attack => p.act_t >= p.holds().windup, Act::Kick => p.act_t >= kick::WINDUP, _ => false };
+        if due && !self.sim.struck { self.sim.struck = true; self.strike(self.player.act == Act::Kick); }
 
         if free && (input.next || input.prev) && self.player.weapons.len() > 1 {
             let (ws, n) = (&self.player.weapons, self.player.weapons.len());
@@ -722,26 +722,26 @@ impl World {
         if input.use_ { if let Some((what, prompt)) = self.target() { if prompt.ok { self.use_target(what); } else { self.emit(Ev::Deny, x, y, 0.); } } }
     }
 
-    pub(crate) fn strike(&mut self, shove: bool) {
+    pub(crate) fn strike(&mut self, kick: bool) {
         let p = &self.player;
-        if !shove && p.weapon.info().balls > 0 { return self.shoot(); }
+        if !kick && p.weapon.info().balls > 0 { return self.shoot(); }
         let (x, y, face, w) = (p.x, p.y, p.face, *p.holds());
-        let (reach, arc, damage) = if shove { (SHOVE_REACH, SHOVE_ARC, self.fist().unwrap_or(0)) } else { (w.reach, w.arc, w.damage + self.cuts()) };
-        let (reach, damage) = if shove { (reach, damage) } else { self.with_what_is_left(reach, damage) };
-        self.emit(if shove { Ev::Shove } else { Ev::Swing }, x, y, self.player.gear.like(self.player.weapon) as usize as f32);
+        let (reach, arc, damage) = if kick { (kick::REACH, kick::ARC, self.fist().unwrap_or(0)) } else { (w.reach, w.arc, w.damage + self.cuts()) };
+        let (reach, damage) = if kick { (reach, damage) } else { self.with_what_is_left(reach, damage) };
+        self.emit(if kick { Ev::Kick } else { Ev::Swing }, x, y, self.player.gear.like(self.player.weapon) as usize as f32);
         self.noise(x, y, noise::SWING, true);
         // Right to left and down, never twice the same.
         self.sim.swing_tilt = -0.5 + self.rng().between(-0.4, 0.4);
         let thrust = self.player.thrusts();
-        let fist = shove && damage > 0;
+        let fist = kick && damage > 0;
         // Whether it lands as something hard does, or only pushes.
-        let hard = !shove || fist;
-        let lit = if shove { self.fist_sears() } else { self.blade_sears() };
+        let hard = !kick || fist;
+        let lit = if kick { self.fist_sears() } else { self.blade_sears() };
         self.sim.fist = fist;
         let mut fire = false;
         let mut mobs = std::mem::take(&mut self.mobs);
         let mut any = false;
-        if !shove { self.bare(); }
+        if !kick { self.bare(); }
         let near = crate::tuning::falls::STRIKES;
         for m in mobs.iter_mut().filter(|m| m.fightable() && m.h <= 1.2) {
             if !(near.0..=near.1).contains(&(self.mob_above(m) + if self.floor.tall { m.h } else { 0. })) { continue; }
@@ -752,22 +752,22 @@ impl World {
             // Something so big is struck where one looks, and not in the middle.
             let a = if gem_matter::bulky(m.figure()) { face } else { dy.atan2(dx) };
             // An edge sweeps across all of it; a point goes where it is pointed.
-            let cut = if fist { self.punches(a, m.z) } else if shove { Cut::None } else { self.aimed_at(if thrust { face } else { a }, thrust, m.z) };
-            self.wound(m, damage, a, if shove { 1.6 } else { 0.35 * self.heft() }, cut);
-            if !shove { self.coat_lands(m, lit); } else { self.cold_touch(m); }
+            let cut = if fist { self.punches(a, m.z) } else if kick { Cut::None } else { self.aimed_at(if thrust { face } else { a }, thrust, m.z) };
+            self.wound(m, damage, a, if kick { 1.6 } else { 0.35 * self.heft() }, cut);
+            if !kick { self.coat_lands(m, lit); } else { self.cold_touch(m); }
             if fist { self.fist_wets(m); }
             if !ether::parts(m.kind) { self.rang(m.figure()); }
-            if shove { self.shield_shoves(m, a); } else { self.charge_climbs(m); self.codex_struck(m); }
-            fire |= !shove && m.burning();
+            if kick { self.shield_kicks(m, a); } else { self.charge_climbs(m); self.codex_struck(m); }
+            fire |= !kick && m.burning();
             if lit { self.kindle(m, 0.9); }
         }
         mobs.append(&mut self.mobs);
         self.mobs = mobs;
         // Furniture breaks, and what is in it falls out. A flame does not stop a blade.
         let mut stopped = any;
-        let digs = if shove { None } else { self.digs_down(reach) };
+        let digs = if kick { None } else { self.digs_down(reach) };
         for i in 0..self.floor.things.len() {
-            if crate::elder::is_elder(self.floor.things[i].kind) { if !shove && self.elder_struck(i, face, reach.min(2.), damage, thrust, lit) { (any, stopped) = (true, true); } continue; }
+            if crate::elder::is_elder(self.floor.things[i].kind) { if !kick && self.elder_struck(i, face, reach.min(2.), damage, thrust, lit) { (any, stopped) = (true, true); } continue; }
             let t = &self.floor.things[i];
             let flame = is_alight(t);
             let (tx, ty, hangs) = (t.x, t.y, !is_breakable(t.kind));
@@ -777,29 +777,29 @@ impl World {
             if dx.hypot(dy) - 0.3 >= reach.min(2.) || angle_gap(a, face) >= arc.to_radians() || digs.is_some_and(|far| self.beside_the_pit(far, dx, dy)) { continue; }
             any = true;
             stopped |= !flame;
-            if flame && shove { self.spill(i, a); }
+            if flame && kick { self.spill(i, a); }
             else if flame { fire = true; }
             else if lit && (self.ignite_by(tx, ty, 0., crate::blame::Spark::You) || hangs) {}
             // What does not take fire is struck like anything else.
             else { let cut = self.aimed_at(a, thrust || fist, self.floor.foot_of(&self.floor.things[i])); self.lets_out(); self.chip(i, damage, a, cut); }
         }
-        if shove && !any && !self.shard_shoved(reach.min(1.4)) && !self.goods_struck(reach.min(1.4), true) { self.heaves(reach); }
-        if !shove && !any && self.goods_struck(reach, false) { (any, stopped) = (true, true); }
+        if kick && !any && !self.shard_kicked(reach.min(1.4)) && !self.goods_struck(reach.min(1.4), true) { self.heaves(reach); }
+        if !kick && !any && self.goods_struck(reach, false) { (any, stopped) = (true, true); }
         // What lies there is cut where it is looked at.
-        if !shove && !any { if let Some((k, _)) = self.shard_ahead(face, reach.min(crate::tuning::building::WALL_REACH)) { let cut = self.aimed(face, thrust); self.shard_cut(k, damage, face, cut); (any, stopped) = (true, true); } }
-        if !stopped && !shove && self.trap_struck(damage, reach, arc.to_radians(), thrust) { (any, stopped) = (true, true); }
+        if !kick && !any { if let Some((k, _)) = self.shard_ahead(face, reach.min(crate::tuning::building::WALL_REACH)) { let cut = self.aimed(face, thrust); self.shard_cut(k, damage, face, cut); (any, stopped) = (true, true); } }
+        if !stopped && !kick && self.trap_struck(damage, reach, arc.to_radians(), thrust) { (any, stopped) = (true, true); }
         // What grows over a wall is met before the wall is.
-        if !shove && !stopped { if let Some((i, k, _)) = self.root_ahead(face, reach.min(crate::tuning::building::WALL_REACH), crate::tuning::roots::NEAR) { let cut = self.aimed(face, thrust); self.root_struck(i, k, damage, face, cut, lit); (any, stopped) = (true, true); } }
-        if !stopped && !shove && self.ground_hewn(damage, reach) { (any, stopped) = (true, true); }
+        if !kick && !stopped { if let Some((i, k, _)) = self.root_ahead(face, reach.min(crate::tuning::building::WALL_REACH), crate::tuning::roots::NEAR) { let cut = self.aimed(face, thrust); self.root_struck(i, k, damage, face, cut, lit); (any, stopped) = (true, true); } }
+        if !stopped && !kick && self.ground_hewn(damage, reach) { (any, stopped) = (true, true); }
         if !stopped && hard { any |= self.hew(damage, reach.min(WALL_REACH), thrust || fist); }
-        if !shove { self.growth_cut(reach, arc.to_radians()); self.green_cut(reach, arc.to_radians()); }
+        if !kick { self.growth_cut(reach, arc.to_radians()); self.green_cut(reach, arc.to_radians()); }
         if any { self.noise(x, y, noise::HIT, true); }
         self.wear(any);
-        if shove { self.cold_hand(); }
-        if fire && !shove { self.light_blade(0.8); }
-        if !shove { self.swept(reach, arc.to_radians(), any); }
+        if kick { self.cold_hand(); }
+        if fire && !kick { self.light_blade(0.8); }
+        if !kick { self.swept(reach, arc.to_radians(), any); }
         self.sim.fist = false;
-        if shove { self.fist_wears(any, reach); if !any { self.slab_thrown(); } }
+        if kick { self.fist_wears(any, reach); if !any { self.slab_thrown(); } }
     }
 
     /// One charge, `balls` straight lines. A ball stops in the first thing it meets: a body, a barrel, a wall.

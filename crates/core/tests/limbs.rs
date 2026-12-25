@@ -35,13 +35,13 @@ fn swung(w: &mut World, side: f32) {
     for _ in 0..90 { step(w, Input::default()); if heard(w, Ev::Hurt) > 0 { w.mobs.clear(); return; } }
     panic!("it never hit");
 }
-fn shoved(w: &mut World) -> (i32, Mode) {
+fn kicked(w: &mut World) -> (i32, Mode) {
     let (x, y) = (w.player.x, w.player.y);
     let id = w.lab_guard(x, y - 1.1, false);
     { let m = w.mobs.iter_mut().find(|m| m.id == id).unwrap(); m.set(Mode::Chase); m.face = -UP; }
     let hp = w.mobs[0].hp;
-    step(w, Input { shove: true, ..Default::default() });
-    for _ in 0..(SHOVE_WINDUP / DT) as u32 + 3 { step(w, Input::default()); }
+    step(w, Input { kick: true, ..Default::default() });
+    for _ in 0..(kick::WINDUP / DT) as u32 + 3 { step(w, Input::default()); }
     let m = &w.mobs[0];
     let out = (hp - m.hp, m.mode);
     w.mobs.clear();
@@ -63,8 +63,8 @@ fn the_arm_that_is_hit_is_the_arm_that_is_iron() {
     for w in [&right, &flesh] { assert!(w.player.wounds.of(Ail::Bleed) > 0.); }
 }
 #[test]
-fn a_heavier_hand_hits_harder_and_shoves_as_before() {
-    let with = |s: Option<Stuff>| { let mut w = alone(); if let Some(s) = s { w.lab_limb(Place::Hands, s, 1.); } shoved(&mut w) };
+fn a_heavier_hand_hits_harder_and_kicks_as_before() {
+    let with = |s: Option<Stuff>| { let mut w = alone(); if let Some(s) = s { w.lab_limb(Place::Hands, s, 1.); } kicked(&mut w) };
     let (flesh, wood, stone, iron) = (with(None), with(Some(Stuff::Wood)), with(Some(Stuff::Stone)), with(Some(Stuff::Iron)));
     assert_eq!((flesh.0, wood.0), (0, 0));
     assert!(stone.0 > 0 && iron.0 > stone.0, "stone {stone:?}, iron {iron:?}");
@@ -73,7 +73,7 @@ fn a_heavier_hand_hits_harder_and_shoves_as_before() {
     let mut w = alone();
     w.lab_limb(Place::Hands, Stuff::Iron, 1.);
     w.lab_shield(None);
-    assert_eq!(shoved(&mut w).0, 0);
+    assert_eq!(kicked(&mut w).0, 0);
 }
 #[test]
 fn the_mould_takes_what_it_says_and_gives_an_arm() {
@@ -154,7 +154,7 @@ fn hot_iron_can_be_held_and_water_makes_it_brittle() {
     w.lab_limb_is(Place::Hands, 200., 0.);
     let (x, y) = (w.player.x, w.player.y);
     for k in 0..6 { w.lab_pour(Stuff::Water, x, y - 0.5 - 0.15 * k as f32); }
-    step(&mut w, Input { shove: true, pitch: -0.9, ..Default::default() });
+    step(&mut w, Input { kick: true, pitch: -0.9, ..Default::default() });
     for _ in 0..40 { step(&mut w, Input { pitch: -0.9, ..Default::default() }); }
     let l = *w.player.limbs.of(Place::Hands).unwrap();
     assert!(l.heat == 0. && l.frail > 0., "{l:?}");
@@ -241,7 +241,7 @@ fn one_sees_as_much_of_it_as_there_is_and_only_on_that_arm() {
         dress(&mut b, f, &w.player.limbs);
         (b.skin.iter().filter(|s| s.held && s.stuff == Stuff::Iron).count() - before, plan(f).slots.iter().filter(|s| s.zone == Zone::ArmL && !s.worn && s.stuff != Stuff::Iron).count())
     };
-    for f in [Figure::ArmShove, Figure::ArmLantern] {
+    for f in [Figure::LegKick, Figure::ArmLantern] {
         let (whole, half, all) = (made(1., f).0, made(0.5, f).0, made(1., f).1);
         assert!(all > 500 && whole == all && half > all / 3 && half < all * 2 / 3, "{f:?}: {half} of {whole} of {all}");
     }
@@ -267,5 +267,5 @@ fn others_see_it_on_the_whole_figure() {
     assert_eq!(on(Place::Skin, Stuff::Creeper), [Zone::Head, Zone::Heart, Zone::Torso, Zone::ArmL, Zone::ArmR, Zone::LegL, Zone::LegR]);
     assert_eq!(on(Place::Blood, Stuff::Oil), []);
     // One's own hands have neither.
-    for f in [Figure::ArmShove, Figure::ArmLantern, Figure::ArmSword] { assert!(plan(f).slots.iter().all(|s| !matches!(s.zone, Zone::Head | Zone::Torso | Zone::LegL | Zone::LegR)), "{f:?}"); }
+    for f in [Figure::LegKick, Figure::ArmLantern, Figure::ArmSword] { assert!(plan(f).slots.iter().all(|s| !matches!(s.zone, Zone::Head | Zone::Torso | Zone::LegL | Zone::LegR)), "{f:?}"); }
 }

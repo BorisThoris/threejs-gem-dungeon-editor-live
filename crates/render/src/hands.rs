@@ -72,7 +72,7 @@ fn middle(f: Figure) -> f32 {
     static ALL: [OnceLock<f32>; Figure::ALL.len()] = [const { OnceLock::new() }; Figure::ALL.len()];
     *ALL[f as usize].get_or_init(|| {
         let (mut at, mut sum, mut n) = (vec![], 0., 0.);
-        // A hand that is only there to shove is nowhere to be seen until it does.
+        // A hand that is only there to kick is nowhere to be seen until it does.
         for (act, t) in [(Do::Idle, 0.), (Do::Attack, 0.45)] {
             pose(f, act, t, &mut at);
             for s in &plan(f).slots {
@@ -162,8 +162,8 @@ impl Hands {
                 let kick = span(f, Do::Attack).0;
                 if shot < 0. { (Do::Idle, 0.) } else if shot < kick { (Do::Attack, shot / kick) } else { (Do::Open, ((shot - kick) / (info.recovery - kick).max(0.1)).min(1.)) }
             } else if t < info.windup { (Do::Attack, t / info.windup * 3. / 7.) } else { (Do::Attack, 3. / 7. + (t - info.windup) / info.recovery * 4. / 7.) };
-        let shoving = p.act == Act::Shove;
-        let low = (1. - smooth(self.up)) * 0.45 + if shoving { smooth(p.act_t / SHOVE_WINDUP) * 0.05 } else { 0. };
+        let kicking = p.act == Act::Kick;
+        let low = (1. - smooth(self.up)) * 0.45 + if kicking { smooth(p.act_t / kick::WINDUP) * 0.05 } else { 0. };
         let lit = p.blade_lit_until > time && !gun;
         let shift = V(0., (bx + sway.0) * k, -(by + breath + sway.1 + sink) * k - low - sag);
         let (glow, hot) = (if lit { 0.1 } else { 0. }, if gun { 0. } else { p.blade_heat(time) });
@@ -177,8 +177,8 @@ impl Hands {
         self.blaze.begin();
         if p.gear.blaze.lit != 0 && !gun { self.burns(f, p, cam, out, dt); }
 
-        // The lantern hangs from the other hand and swings a little behind it. A shove needs that hand, and so does loading a gun.
-        let busy = shoving || gun && act == Do::Open;
+        // The lantern hangs from the other hand and swings a little behind it. A kick needs that hand, and so does loading a gun.
+        let busy = kicking || gun && act == Do::Open;
         self.lamp += ((if p.lamp_up && !busy && p.act != Act::Dead { p.raise.clamp(0.12, 1.) } else { 0. }) - self.lamp).clamp(-dt * 6., dt * 6.);
         if self.lamp > 0. {
             let (act, u) = if self.lamp < 1. { (Do::Cast, smooth(self.lamp)) } else { (Do::Idle, (self.still / span(Figure::ArmLantern, Do::Idle).0.max(0.1)).fract()) };
@@ -191,14 +191,14 @@ impl Hands {
         // The shield comes up where the lantern was, and is out of the way of the player's own blow.
         self.jolt = (self.jolt - dt * 5.).max(0.);
         if events.iter().any(|e| e.kind == Ev::Blocked && e.mob.is_none()) { self.jolt = 1.; }
-        let to = if p.gear.shield.is_none() || !p.left_hand_free() || busy && !shoving || p.act == Act::Dead { 0. } else if p.act == Act::Attack { 0.6 } else { 1. };
+        let to = if p.gear.shield.is_none() || !p.left_hand_free() || busy && !kicking || p.act == Act::Dead { 0. } else if p.act == Act::Attack { 0.6 } else { 1. };
         self.shield += (to - self.shield).clamp(-dt * 5., dt * 5.);
         if p.gear.shield.is_none() { self.shield = 0.; }
         if self.shield > 0. {
-            let (act, u) = if shoving { (Do::Attack, (p.act_t / span(Figure::ArmShield, Do::Attack).0.max(0.1)).min(1.)) } else if self.shield < 1. { (Do::Cast, self.shield) } else { (Do::Idle, 0.) };
+            let (act, u) = if kicking { (Do::Attack, (p.act_t / span(Figure::ArmShield, Do::Attack).0.max(0.1)).min(1.)) } else if self.shield < 1. { (Do::Cast, self.shield) } else { (Do::Idle, 0.) };
             let shift = V(-0.12 * self.jolt * self.jolt, (-bx * 0.7 + sway.0 * 1.1) * k, -(-by * 0.6 + breath * 0.7 + sway.1 * 1.1 + sink) * k - 0.03 * self.jolt);
             out.held(Figure::ArmShield, self.arm(Figure::ArmShield, None, p, bled), act, u, shift, cam, 0., 0.);
-        } else if shoving { out.held(Figure::ArmShove, self.arm(Figure::ArmShove, None, p, bled), Do::Attack, (p.act_t / span(Figure::ArmShove, Do::Attack).0.max(0.1)).min(1.), V::default(), cam, 0., 0.); }
+        } else if kicking { out.held(Figure::LegKick, self.arm(Figure::LegKick, None, p, bled), Do::Attack, (p.act_t / span(Figure::LegKick, Do::Attack).0.max(0.1)).min(1.), V::default(), cam, 0., 0.); }
     }
 }
 
@@ -225,7 +225,7 @@ mod tests {
         for (w, h) in [(1920f32, 1080f32), (500., 813.), (844., 393.), (390., 844.), (2560., 1080.), (1024., 768.)] {
             let up = 0.7f32;
             let tan = (up * w / h, up);
-            for f in [Figure::ArmSword, Figure::ArmLantern, Figure::ArmPistol, Figure::ArmShield, Figure::ArmShove] {
+            for f in [Figure::ArmSword, Figure::ArmLantern, Figure::ArmPistol, Figure::ArmShield, Figure::LegKick] {
                 let fit = Fit::of(f, tan);
                 let px = |v: V| { let s = fit.seen(v); (s.0 * w / 2., s.1 * h / 2.) };
                 let (o, r, u) = (px(V(1., 0., 0.)), px(V(1., 0.1, 0.)), px(V(1., 0., 0.1)));
