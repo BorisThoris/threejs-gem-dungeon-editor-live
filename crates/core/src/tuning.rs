@@ -3460,6 +3460,8 @@ pub mod machines {
     /// How far a plate is moved that no wall can shoot at, and how far it stays from where one comes in.
     pub const MOVES: i32 = 4;
     pub const FROM_START: f32 = 4.;
+    /// How far from a frame of spikes its weight may hang, in steps.
+    pub const FRAMES_OFF: f32 = 8.;
     /// How far a lever stands from the gate it is for, at least, at most and best; how much room there is round it; how near the wall it
     /// stands; and how long it takes to go over.
     pub const LEVER_OFF: (f32, f32) = (3., 9.);

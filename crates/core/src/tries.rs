@@ -286,6 +286,7 @@ impl World {
                 let id = t.id;
                 if kind == ThingKind::Dart { self.machine_for(id); }
                 if kind == ThingKind::Lever { self.lever_for(id); }
+                if kind == ThingKind::Spikes { self.frame_for(id); }
                 if matches!(kind, ThingKind::Scale | ThingKind::Bars) { self.pans_chained(room); }
                 self.sim.dirty = true;
                 if holds_roof(kind) { self.building.rests = crate::support::rests(&self.floor); self.building.frames.clear(); }

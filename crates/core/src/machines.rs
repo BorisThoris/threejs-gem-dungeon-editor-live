@@ -4,7 +4,8 @@
 //! the bow or does not. So a machine goes off once for each time it is set off, by whoever or whatever does it; it is jammed by
 //! holding its plate down, or by cutting its chain; it runs out; and it can be emptied, filled, wound up and set off by hand.
 //!
-//! A lever pulls for as long as it is down, and a pan (`cages`) as hard as what lies on it. What it pulls may be a bow as well, or a gate (`store`), which is up while something holds it up.
+//! A lever pulls for as long as it is down, and a pan (`cages`) as hard as what lies on it.
+//! A frame of spikes is thrown up by a weight at the other end of its chain, and stays up until it is shoved down or the chain is cut. What it pulls may be a bow as well, or a gate (`store`), which is up while something holds it up.
 //!
 //! What pulls knows what it pulls: `n` of a plate, of a lever and of a tile of chain is two more than the next part, so that chains can meet and more
 //! than one plate let the same bow go. 0 is nothing, and 1 a plate with its wire taken out. The weight of a bow comes right after it in
@@ -37,6 +38,7 @@ pub(crate) const LAY_IN: &str = "Lay a dart in it";
 const WIND: &str = "Wind the weight up";
 const PULL: &str = "Pull the chain";
 const HAUL: &str = "Haul on the chain";
+const SHOVES: &str = "Shove the spikes down";
 const DOWN: &str = "Pull the lever";
 const UP: &str = "Push the lever back";
 
@@ -116,6 +118,7 @@ impl World {
             (t.x, t.y, t.gone) = (to.0, to.1, false);
             self.machine_for(i);
         }
+        self.frames_lay();
         self.levers_lay();
         // What came off the walls lies beside a chain, and not over it.
         if self.floor.things.iter().any(|t| t.kind == ThingKind::Line) { self.crumbs_part(&mut off); }
@@ -202,6 +205,37 @@ impl World {
     /// The tiles of chain to a thing that another chain can come in at.
     fn chain_ends(&self, end: usize) -> Vec<usize> { self.floor.things.iter().filter(|t| t.kind == ThingKind::Line && !t.gone && t.v != TEE && self.pull_ends(t.id) == Some(end)).map(|t| self.floor.idx(t.x, t.y)).collect() }
 
+    // ------------------------------------------------------------ the frame that a weight throws up
+    /// A weight for every frame of spikes, where there is a wall for one: those that lie by one another hang on the same.
+    fn frames_lay(&mut self) { for i in 0..self.floor.things.len() { if self.floor.things[i].kind == ThingKind::Spikes && !self.floor.things[i].gone { self.frame_for(i); } } }
+    /// Chains a frame of spikes to a weight on a wall. Without one there is only the spring under it. Says whether there is a wall for it.
+    pub fn frame_for(&mut self, i: usize) -> bool {
+        let (x, y, room) = { let t = &self.floor.things[i]; (t.x, t.y, t.room) };
+        let f = &self.floor;
+        let far = |p: (f32, f32)| (p.0 - x).abs() + (p.1 - y).abs();
+        // One that a frame beside it hangs on already.
+        let mut has: Vec<(f32, usize)> = f.things.iter().filter(|t| t.kind == ThingKind::Sinker && !t.gone && t.n == 0 && t.room == room).map(|t| (far((t.x, t.y)), t.id)).filter(|t| t.0 < FRAMES_OFF).collect();
+        has.sort_by(|a, b| a.0.total_cmp(&b.0));
+        if has.into_iter().any(|(_, w)| self.chain_to(i, w)) { return true; }
+        let f = &self.floor;
+        let bare = self.chain_bare(f.idx(x, y));
+        let mut all: Vec<(f32, (f32, f32), usize)> = (0..f.tiles.len()).filter(|&k| bare[k] && f.room_at[k] == room as i16).map(|k| ((k as i32 % f.w) as f32 + 0.5, (k as i32 / f.w) as f32 + 0.5))
+            .filter(|p| far(*p) < FRAMES_OFF).flat_map(|p| (0..4).map(move |s| (far(p), p, s))).filter(|(_, p, s)| self.wall_bears(*p, *s)).collect();
+        all.sort_by(|a, b| a.0.total_cmp(&b.0));
+        for (_, p, s) in all {
+            let o = SIDES[s];
+            let t = self.floor.add_thing(ThingKind::Sinker, p.0 - o.0 as f32 * HUNG, p.1 - o.1 as f32 * HUNG, room);
+            t.face = s as f32 * FRAC_PI_2;
+            let w = t.id;
+            if self.chain_to(i, w) { return true; }
+            self.floor.things.pop();
+        }
+        false
+    }
+    /// Whether there is anything to throw a frame up with: its weight, by whole chains, and some way for that to go.
+    pub(crate) fn frame_thrown_by(&self, i: usize) -> Option<usize> { self.pull_ends(i).filter(|w| self.weight_falls(*w)) }
+    pub(crate) fn frame_goes_up(&mut self, i: usize) { if let Some(w) = self.pull_ends(i) { self.floor.things[w].t = (self.floor.things[w].t + 1. / WINDS).min(1.); } }
+
     // ------------------------------------------------------------ the lever
     /// A lever for every gate, where there is a place for one: by a wall of the same room, a few steps off and in sight of it, so that
     /// whoever lets out what is behind it need not stand before it.
@@ -276,6 +310,15 @@ impl World {
     /// Whether a lever that is down pulls at this.
     pub(crate) fn lever_pulls(&self, end: usize) -> Option<usize> { self.floor.things.iter().find(|t| t.kind == ThingKind::Lever && t.state == 1 && !t.gone && self.pull_ends(t.id) == Some(end)).map(|t| t.id) }
 
+    /// Whether something heavy can hang behind this tile, on the wall that it faces away from by this one of the `SIDES`.
+    fn wall_bears(&self, (ex, ey): (f32, f32), side: usize) -> bool {
+        let f = &self.floor;
+        let (dx, dy) = (-SIDES[side].0 as f32, -SIDES[side].1 as f32);
+        let (i, tx, ty) = (f.idx(ex + dx, ey + dy), (ex + dx).floor() as i32, (ey + dy).floor() as i32);
+        f.tiles[i] == Tile::Wall && f.door_at[i] < 0 && f.ceil_at(ex, ey) - f.ground_at(ex, ey) >= HEADROOM
+            && self.building.weak_at(tx, ty).is_none() && self.secrets.hollows.iter().all(|h| (h.seam.0 - tx).abs().max((h.seam.1 - ty).abs()) > 1)
+            && f.things.iter().all(|t| t.gone || !is_hung(t.kind) || { let (a, b) = (t.x - ex, t.y - ey); (a * dx + b * dy).abs() > 0.7 || (a * dy - b * dx).abs() > APART })
+    }
     /// Where the bow for a plate at (x, y) hangs: the furthest wall of those that have nothing between, so that there is a moment to step
     /// aside in.
     fn bow_stands(&self, x: f32, y: f32) -> Option<Stand> {
@@ -288,13 +331,8 @@ impl World {
             let (dx, dy) = (-SIDES[side].0 as f32, -SIDES[side].1 as f32);
             let far = (1..=ROW as i32).take_while(|k| { let (x, y) = (x + dx * *k as f32, y + dy * *k as f32); on(x, y) && open(x, y) }).last()?;
             let (ex, ey) = (x + dx * far as f32, y + dy * far as f32);
-            let (wx, wy) = (ex + dx, ey + dy);
-            let i = f.idx(wx, wy);
-            let (tx, ty) = (wx.floor() as i32, wy.floor() as i32);
             let bow = f.things.iter().find(|t| t.kind == ThingKind::Wallbow && !t.gone && f.idx(t.x, t.y) == f.idx(ex, ey) && t.face == side as f32 * FRAC_PI_2).map(|t| t.id);
-            let there = bow.is_some() || f.tiles[i] == Tile::Wall && f.door_at[i] < 0 && f.ground_at(ex, ey) == f.ground[home] && f.ceil_at(ex, ey) - f.ground_at(ex, ey) >= HEADROOM
-                && self.building.weak_at(tx, ty).is_none() && self.secrets.hollows.iter().all(|h| (h.seam.0 - tx).abs().max((h.seam.1 - ty).abs()) > 1)
-                && f.things.iter().all(|t| t.gone || !is_hung(t.kind) || { let (a, b) = (t.x - ex, t.y - ey); (a * dx + b * dy).abs() > 0.7 || (a * dy - b * dx).abs() > APART });
+            let there = bow.is_some() || f.ground_at(ex, ey) == f.ground[home] && self.wall_bears((ex, ey), side);
             if !there { return None; }
             // To the foot of the wall, or to any tile that has a chain to the bow already.
             let mut ends: Vec<usize> = Some(f.idx(ex, ey)).filter(|i| bare[*i]).into_iter().collect();
@@ -310,10 +348,10 @@ impl World {
         let mut t = self.floor.things.get(i)?;
         for _ in 0..HOPS {
             match t.kind {
-                ThingKind::Wallbow | ThingKind::Sluice | ThingKind::Bars => return (!t.gone).then_some(t.id),
+                ThingKind::Wallbow | ThingKind::Sluice | ThingKind::Bars | ThingKind::Sinker => return (!t.gone).then_some(t.id),
                 // A pan has another count of what it is.
                 ThingKind::Scale if !t.gone => t = self.pulls(t)?,
-                ThingKind::Dart | ThingKind::Line | ThingKind::Lever if !t.gone && t.state != DEAD => t = self.pulls(t)?,
+                ThingKind::Dart | ThingKind::Line | ThingKind::Lever | ThingKind::Spikes if !t.gone && t.state != DEAD => t = self.pulls(t)?,
                 _ => return None,
             }
         }
@@ -353,9 +391,11 @@ impl World {
     pub(crate) fn plate_slips(&self, plate: usize) -> bool { self.pull_ends(plate).is_some_and(|b| self.floor.things[b].state == SLIPS) }
     /// Whether there is any way left for the weight to go, and enough of it to draw a bow.
     fn weight_draws(&self, bow: usize) -> Option<usize> {
-        let s = self.sinker_of(bow)?;
+        self.sinker_of(bow).filter(|s| self.weight_falls(*s))
+    }
+    fn weight_falls(&self, s: usize) -> bool {
         let heavy = self.prop(s).is_none_or(|p| p.body.skin.is_empty() || weight(Figure::Sinker, &p.body) >= whole(Figure::Sinker) * DRAWS_WITH && p.body.share(Zone::Heart) >= DRAWS_WITH);
-        (heavy && self.floor.things[s].t + 1. / WINDS < 1.01).then_some(s)
+        heavy && self.floor.things[s].t + 1. / WINDS < 1.01
     }
     pub(crate) fn bow_step(&mut self, i: usize) {
         let t = &self.floor.things[i];
@@ -418,6 +458,7 @@ impl World {
             ThingKind::Wallbow if t.v > 0 => Some(TAKE_OUT),
             ThingKind::Sinker if t.t > 0. => Some(WIND),
             ThingKind::Lever if self.has_arm(t.id) => Some(if t.state == 1 { UP } else { DOWN }),
+            ThingKind::Spikes if t.n > 0 && t.state == 2 && !self.treads(t) => Some(SHOVES),
             // Somebody walks along it all the time: it is told of to who looks at it.
             ThingKind::Line if self.floor_ahead(crate::tuning::USE_REACH).is_some_and(|(x, y)| (x - t.x).abs() < 0.5 && (y - t.y).abs() < 0.3) => {
                 let end = &self.floor.things[self.pull_ends(t.id)?];
@@ -449,6 +490,11 @@ impl World {
                 self.noise(t.x, t.y, noise::HIT, true);
             }
             Some(HAUL) => if let Some(bars) = self.pull_ends(i) { self.floor.things[bars].v = crate::cages::HAULED; self.emit(Ev::BowDraws, t.x, t.y, 4.); }
+            Some(SHOVES) => {
+                (self.floor.things[i].state, self.floor.things[i].t, self.floor.things[i].on) = (0, 0., false);
+                self.emit(Ev::SpikesArm, t.x, t.y, 1.);
+                self.noise(t.x, t.y, noise::HIT, true);
+            }
             Some(PULL) => {
                 let Some(bow) = self.pull_ends(i) else { return };
                 (self.floor.things[bow].state, self.floor.things[bow].n) = (SLIPS, 0);

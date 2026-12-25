@@ -62,16 +62,22 @@ impl World {
         let me = self.treads(t);
         let trod = me || self.mobs.iter().any(|m| m.grounded() && on(m.x, m.y) && self.mob_treads(m, x, y));
         if kind == Dart { return self.plate_step(i, me, trod); }
+        let hangs = kind == Spikes && self.floor.things[i].n > 0;
+        let thrown = hangs && state == 0 && trod && self.frame_thrown_by(i).is_some();
+        // The weight holds it up for as long as it hangs on that.
+        let stays = hangs && state == 2 && self.pull_ends(i).is_some();
         let t = &mut self.floor.things[i];
         t.t += DT;
         match (kind, state) {
+            // Its weight is down, or no longer joined to it: it is only something to walk over.
+            (Spikes, 0) if trod && t.n > 0 && !thrown => t.t = 0.,
             (_, 0) if trod => { (t.state, t.t) = (1, 0.); self.trap_arms(i); }
             (_, 1) if t.t > match kind { Flag => FLAG_ARMS, _ => SPIKES_ARM } => self.trap_springs(i),
             // Teeth that have gone into somebody are held there: they do no more until they are out of them. Whoever steps off is
             // rid of them, and from under whoever stands still the spring works them loose in the end.
             (Spikes, 2) => {
                 t.on &= trod;
-                if t.t > if t.on { HOLDS } else { STAYS_UP } { (t.state, t.t, t.on) = (0, 0., false); }
+                if !stays && t.t > if t.on { HOLDS } else { STAYS_UP } { (t.state, t.t, t.on) = (0, 0., false); }
                 else if !t.on { let bit = self.trap_bites(i); self.floor.things[i].on = bit; }
             }
             // Nothing pushes these: they are there for the next to step in.
@@ -110,7 +116,7 @@ impl World {
         t.t += DT;
         match kind {
             ThingKind::Flag => self.flag_falls(i),
-            _ => { (t.state, t.t) = (2, 0.); self.emit(Ev::SpikesUp, x, y, 0.); self.noise(x, y, noise::DART, false); let bit = self.trap_bites(i); self.floor.things[i].on = bit; }
+            _ => { (t.state, t.t) = (2, 0.); self.frame_goes_up(i); self.emit(Ev::SpikesUp, x, y, 0.); self.noise(x, y, noise::DART, false); let bit = self.trap_bites(i); self.floor.things[i].on = bit; }
         }
     }
     fn flag_falls(&mut self, i: usize) {
@@ -127,7 +133,7 @@ impl World {
 
     // ------------------------------------------------------------ what it does
     /// Whether the player's feet are on it. Whoever is on another level, or in the air over it, does not tread on it.
-    fn treads(&self, t: &Thing) -> bool { self.player.vz == 0. && (self.player.x - t.x).abs() < 0.55 && (self.player.y - t.y).abs() < 0.55 && self.level_with(t.x, t.y) }
+    pub(crate) fn treads(&self, t: &Thing) -> bool { self.player.vz == 0. && (self.player.x - t.x).abs() < 0.55 && (self.player.y - t.y).abs() < 0.55 && self.level_with(t.x, t.y) }
     /// The trap under the player's feet that is about to go off, or has. They cannot see it from there.
     pub fn trap_underfoot(&self) -> Option<&Thing> {
         self.floor.things.iter().find(|t| !t.gone && is_trap(t.kind) && if t.kind == ThingKind::Dart { self.plate_slips(t.id) } else { t.state == 1 && !t.on || t.state == 2 } && self.treads(t))

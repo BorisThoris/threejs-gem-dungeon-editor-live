@@ -1101,7 +1101,7 @@ impl World {
             Coffer => return self.coffer_line(t),
             Nest => if t.n > 0 { (format!("Take back {} stolen gem{}", t.n, if t.n > 1 { "s" } else { "" }), true) } else { return None },
             Rattle => ("Pick up the loose iron".into(), !full),
-            Wallbow | Sinker | Line | Lever => (self.machine_line(t)?.into(), true),
+            Wallbow | Sinker | Line | Lever | Spikes => (self.machine_line(t)?.into(), true),
             Dart if crate::traps::spare(t) => ("Take the wire out of it".into(), !full),
             Stairs if self.depth == 0 => ("Go down".into(), true),
             Stairs if t.n >= crate::ways::UP => ("Go up".into(), true),
@@ -1240,7 +1240,7 @@ impl World {
             Brazier | Forge | Cauldron if is_hearth(&t) && !is_kept_fire(&t) && !(t.kind == Forge && self.offers_edge(false).is_some()) => { self.floor.things[i].state = TENDED; self.emit(Ev::LampUp, x, y, 1.); }
             Font | Forge if self.hearth_lit(i) => {}
             Forge | Anvil => self.bind_edge(),
-            Wallbow | Sinker | Line | Lever => self.machine_used(i),
+            Wallbow | Sinker | Line | Lever | Spikes => self.machine_used(i),
             Dart => if self.unwire(i) { self.give(Item::Snare); self.say("The wire that drew it, and the spring. It will make a snare."); }
             Brazier => {
                 let lit = !t.on;
