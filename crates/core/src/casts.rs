@@ -52,6 +52,8 @@ impl World {
             _ => self.bow_shoots((x, y), face, false, what),
         }
     }
+    /// For testing: such a stone, at rest where somebody says.
+    pub fn lab_stone(&mut self, x: f32, y: f32) { self.block_falls(Figure::Roundstone, V(x, y, 0.), 0., Stuff::Stone, |_| true, V::default(), V::default()); }
     fn bile_runs(&mut self, x: f32, y: f32) {
         self.spilt(Stuff::Bile, x, y, BARREL_HOLDS);
     }

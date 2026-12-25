@@ -619,6 +619,27 @@ fn a_pillar_stops_the_stone_before_the_plate() {
     assert!(r.w.lost.iter().any(|l| l.figure == Figure::Roundstone && l.at.0 > 12.5));
 }
 
+/// However it comes to rest: even square in a doorway it is pushed on, or worn away, by whoever wants to pass.
+#[test]
+fn a_stone_in_a_doorway_shuts_nobody_in() {
+    let mut w = World::lab_door(3, Biome::Timber);
+    let (x, y, face) = (w.player.x, w.player.y, w.player.face);
+    let (s, c) = face.sin_cos();
+    let d = w.floor.doors.iter().position(|d| (d.center().0 - x).hypot(d.center().1 - y) < 2.6).expect("a door");
+    w.lab_off_hinges(d);
+    w.lost.clear();
+    w.lab_stone(x + c * 2., y + s * 2.);
+    let mut past = false;
+    for _ in 0..60 * 20 {
+        w.player.lives = 9;
+        w.step(&Input { aim: Some(face), mx: c, my: s, ..Default::default() });
+        w.audit().unwrap();
+        past |= (w.player.x - x) * c + (w.player.y - y) * s > 3.;
+        if past { break; }
+    }
+    assert!(past, "stands at {}, {} from {x}, {y}", w.player.x, w.player.y);
+}
+
 #[test]
 fn a_broken_chain_keeps_every_load_in_its_bow() {
     for what in [casts::BILE, casts::POWDER, casts::STONE] {
