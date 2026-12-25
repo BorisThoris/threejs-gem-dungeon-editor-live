@@ -48,3 +48,11 @@ fn a_thing_set_down_on_a_bridge_weighs_on_it_and_less_when_there_is_less_of_it()
     println!("{none:.3} without, {half:.3} with half a crate, {all:.3} with a whole one");
     assert!(none < half && half < all && all < 1.);
 }
+/// What is made finer to be looked at from near is no lighter for that, but only what is carried is weighed so. These stand and walk on
+/// floors as they always have.
+#[test]
+fn what_is_not_carried_weighs_what_its_grains_do() {
+    for (f, was) in [(gem_matter::Figure::Smith, 448.), (gem_matter::Figure::Lamplighter, 1083.7), (gem_matter::Figure::Watcher, 600.4), (gem_matter::Figure::Bench, 1215.2)] {
+        assert!((whole(f) / was - 1.).abs() < 0.1, "{f:?} weighs {}, and it was {was}", whole(f));
+    }
+}

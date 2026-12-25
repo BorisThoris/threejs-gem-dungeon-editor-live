@@ -456,6 +456,8 @@ const BREATH: Duration = Duration::from_micros(100);
 pub fn pose(f: Figure, act: Act, t: f32, out: &mut Vec<Part>) { if let Some(s) = sheet::of(f) { return s.pose(act, t, out); } grain::pose(made(f), f, act, t, out); }
 /// Whether it is the same all through, and no shell.
 pub fn solid(f: Figure) -> bool { grain::solid(f) }
+/// Whether it is what stands in a satchel, or one: made of finer grains, for it is looked at from near.
+pub fn carried(f: Figure) -> bool { props::carried(f) }
 /// Whether that is so much that it closes on a blade: a root is solid, and too thin for it.
 pub fn closes(f: Figure) -> bool { solid(f) && !roots::is_run(f) }
 /// How long `act` takes from t = 0 to 1, in seconds, and whether it goes round.

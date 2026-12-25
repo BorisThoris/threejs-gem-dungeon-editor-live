@@ -63,9 +63,9 @@ pub(crate) struct Block { id: u32, at: V, turn: R, cuts: Slices, reach: f32, v: 
 struct Touch { r: V, n: V, deep: f32, jn: f32, back: f32, v: V, who: u32, rubs: f32 }
 
 pub(crate) const G: f32 = 14.;
-/// A grain of something made of bigger ones weighs so much more. Of something made of finer ones it weighs less, by the face it
-/// covers: it is only a skin, and is no heavier for being looked at from near.
-fn big(p: &Plan) -> f32 { let k = p.grain / GRAIN; if k < 1. { k * k } else { k.raised(3) } }
+/// A grain of something made of bigger ones weighs so much more, and of finer ones so much less. What is carried weighs less only by
+/// the face it covers: it was made finer to be looked at from near, and is no lighter for that.
+fn big(f: Figure, p: &Plan) -> f32 { let k = p.grain / GRAIN; if k < 1. && gem_matter::carried(f) { k * k } else { k.raised(3) } }
 /// A turn about an axis, `s` seconds of `spin`.
 fn turned(spin: V, s: f32) -> R {
     let a = spin.len() * s;
@@ -91,7 +91,7 @@ impl Shard {
     pub(crate) fn of(f: Figure, b: &Body, held: &[usize], parts: &[Part], frame: R) -> Option<(Shard, V)> {
         let p = plan(f);
         // Every grain is gone through once for each of three things, and a falling hall has many thousands: so nothing is asked twice.
-        let big = big(p);
+        let big = big(f, p);
         // Leaves give way: a crown lies on its boughs. What is nothing but leaves lies on those.
         let leafy = held.iter().all(|i| p.slots[*i].thin);
         let mut at: Vec<(V, f32, bool)> = Vec::with_capacity(held.len());
@@ -392,11 +392,11 @@ pub fn strains(f: Figure, b: &Body, roof: f32) -> Vec<f32> {
 /// bigger grains it is fewer; and of what is small it is no more than a share.
 pub(crate) fn bites(f: Figure, all: f32) -> f32 { (BITE / (plan(f).grain / GRAIN).larger(1.).raised(3)).smaller(BITE_MOST * all) }
 /// What one weighs when whole, in grains of stone: the ones inside of what is solid stand for more than themselves.
-pub fn made_weight(f: Figure) -> f32 { let p = plan(f); big(p) * p.slots.iter().map(|s| s.stuff.weighs() * if s.core { CORE_WEIGHS } else { 1. }).sum::<f32>() }
+pub fn made_weight(f: Figure) -> f32 { let p = plan(f); big(f, p) * p.slots.iter().map(|s| s.stuff.weighs() * if s.core { CORE_WEIGHS } else { 1. }).sum::<f32>() }
 /// And what is left of one.
-pub fn weight(f: Figure, b: &Body) -> f32 { let p = plan(f); big(p) * held(b).map(|i| b.skin[i].stuff.weighs() * if p.slots[i].core { CORE_WEIGHS } else { 1. }).sum::<f32>() }
+pub fn weight(f: Figure, b: &Body) -> f32 { let p = plan(f); big(f, p) * held(b).map(|i| b.skin[i].stuff.weighs() * if p.slots[i].core { CORE_WEIGHS } else { 1. }).sum::<f32>() }
 /// The same for one that has no body of its own yet.
-pub fn whole(f: Figure) -> f32 { let p = plan(f); big(p) * p.slots.iter().map(|s| s.stuff.weighs() * if s.core { CORE_WEIGHS } else { 1. }).sum::<f32>() }
+pub fn whole(f: Figure) -> f32 { let p = plan(f); big(f, p) * p.slots.iter().map(|s| s.stuff.weighs() * if s.core { CORE_WEIGHS } else { 1. }).sum::<f32>() }
 
 impl World {
     fn dice(&self, id: u32) -> Rng { Rng::named(self.seed ^ id.wrapping_mul(0x9e37_79b1), "shard") }
@@ -572,7 +572,7 @@ impl World {
     fn sent(&mut self, f: Figure, b: &mut Body, parts: &[Part], frame: R, of: &[usize], push: V, worn: u8) {
         let p = plan(f);
         let low = of.iter().map(|i| spot(p, parts, *i).2).fold(f32::MAX, Alike::smaller);
-        let weighs: f32 = big(p) * of.iter().map(|i| b.skin[*i].stuff.weighs()).sum::<f32>();
+        let weighs: f32 = big(f, p) * of.iter().map(|i| b.skin[*i].stuff.weighs()).sum::<f32>();
         // What weighs less than nothing does not go over: it goes.
         if weighs > LIGHT * 2. && low > 0.2 {
             // It sits on what it was part of until it is over the edge of that.
