@@ -3515,7 +3515,7 @@ pub mod drift {
     pub const ANKLE: f32 = 0.2;
     /// How far round a low blow digs, how much of what lies loose there flies and how fast, and how much it loosens what is packed.
     pub const SPADE: f32 = 0.45;
-    pub const THROWN: f32 = 0.7;
+    pub const THROWN: f32 = 1.;
     pub const SPADE_FLINGS: f32 = 2.2;
     pub const LOOSENS: u8 = 60;
     /// Crumbs in a ball, from how far round they are scraped together, from how near, and the seconds until it is in the hand.
@@ -3528,8 +3528,9 @@ pub mod drift {
     pub const STINGS: f32 = 0.3;
     pub const HEAVY: f32 = 0.45;
     pub const SPLASHES: f32 = 1.6;
-    /// How near its middle something is in a tub.
-    pub const TUB: f32 = 0.5;
+    /// How near its middle something is in a tub, and how high its rim is.
+    pub const TUB: f32 = 0.45;
+    pub const RIM: f32 = 0.6;
     /// From how deep it comes down off a roof on somebody it takes them with it; the seconds for each such depth, and the most.
     pub const BURIES: f32 = 0.4;
     pub const LONG: f32 = 1.5;

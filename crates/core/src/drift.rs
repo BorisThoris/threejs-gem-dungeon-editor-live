@@ -37,7 +37,7 @@ impl World {
     fn snow_before(&self) -> Option<(f32, f32)> {
         let p = &self.player;
         let down = -self.sim.pitch.tan();
-        if down <= 0. || EYE_H / down > ARM || p.found().is_some_and(|f| f.holds.is_some()) { return None; }
+        if down <= 0. || EYE_H / down > ARM || p.found().is_some() { return None; }
         let (x, y) = (p.x + p.face.cos() * EYE_H / down, p.y + p.face.sin() * EYE_H / down);
         let there: u32 = self.snow_round(x, y, SCOOPS).into_iter().map(|c| self.snow.cells[c].deep as u32).sum();
         (there >= BALL * CRUMB as u32 && self.level_with(x, y)).then_some((x, y))
@@ -78,9 +78,11 @@ impl World {
         }
         if hard { self.noise(x, y, crate::tuning::noise::WALK, true); }
     }
+    /// The tub that is so high over the ground there, or lower.
+    pub(crate) fn tub_at(&self, x: f32, y: f32, high: f32) -> Option<usize> { self.floor.things.iter().position(|t| !t.gone && t.kind == ThingKind::Tub && high < RIM && (t.x - x).hypot(t.y - y) < TUB) }
     /// Into an open vessel with water in it, or with nothing and in the warm: there it is water, as much as it was snow.
     fn tub_takes(&mut self, x: f32, y: f32, crumbs: u32) -> bool {
-        let Some(i) = self.floor.things.iter().position(|t| !t.gone && t.kind == ThingKind::Tub && (t.x - x).hypot(t.y - y) < TUB) else { return false };
+        let Some(i) = self.tub_at(x, y, 0.) else { return false };
         let mut p = self.unprop(i);
         let room = p.hole == (0., 0.) && p.left < BARREL_HOLDS && match p.holds.filter(|_| p.left > 0.) { Some(s) => s == Stuff::Water, None => self.about(x, y) > 0. };
         if room { (p.holds, p.left) = (Some(Stuff::Water), (p.left + crumbs as f32 * DROP).min(BARREL_HOLDS)); }

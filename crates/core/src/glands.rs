@@ -75,6 +75,7 @@ impl World {
         let to = l.at + l.v * DT;
         let ground = self.floor.ground_at(to.0, to.1);
         self.shut(to.0, to.1, to.2) || to.2 <= SIZE + (ground - self.floor.ground_at(l.at.0, l.at.1)).max(0.)
+            || l.figure == Figure::Snowball && self.tub_at(to.0, to.1, to.2 - ground).is_some()
             || self.mobs.iter().any(|m| m.fightable() && (m.x - to.0).hypot(m.y - to.1) < m.girth() + REACHES && (m.h..m.h + TALL).contains(&to.2))
     }
     /// The blow of somebody with one of these in hand. Says whether there was one.

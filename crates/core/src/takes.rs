@@ -240,20 +240,21 @@ impl World {
         let (x, y, n) = (self.player.x, self.player.y, piece.body.left);
         self.say(format!("{}. {}", piece.is.name, piece.is.blurb));
         self.player.gear.wear_on_found(wear);
+        if self.player.weapon != Weapon::Found { self.sim.had = self.player.weapon; }
         self.player.gear.piece = Some(piece);
         self.player.weapons.push(Weapon::Found);
         self.equip(Weapon::Found);
         self.events.push(Event { kind: Ev::Rearm, x, y, h: 1., n: 1., cells: n as u64, mob: None });
         self.noise(x, y, crate::tuning::noise::HIT, true);
     }
-    /// It is out of the hand: the last thing with an edge comes to it instead.
+    /// It is out of the hand: what was in it before comes back to it.
     pub(crate) fn unhands(&mut self) -> Option<(Piece, Wear)> {
         let piece = self.player.gear.piece.take()?;
         let wear = self.player.gear.wear_of_found();
         self.player.weapons.retain(|w| *w != Weapon::Found);
         if self.player.weapon == Weapon::Found {
             self.player.blade_lit_until = self.player.blade_lit_until.min(self.time);
-            let to = self.player.weapons.iter().rev().copied().find(|w| w.info().balls == 0).or(self.player.weapons.first().copied()).unwrap_or_default();
+            let to = Some(self.sim.had).filter(|w| w.info().balls == 0 && self.player.weapons.contains(w)).or_else(|| self.player.weapons.iter().rev().copied().find(|w| w.info().balls == 0)).or(self.player.weapons.first().copied()).unwrap_or_default();
             self.equip(to);
         }
         Some((piece, wear))

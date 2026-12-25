@@ -355,7 +355,7 @@ pub fn figure(m: &mut sdf::Model, f: Figure, act: Act, t: f32) {
         Forge | Anvil | Tub | OilTub | Cask | Cauldron | Sac | Scuttle | Bench => works::build(m, f, act, t),
         JarVenom | JarBalm | JarVoid | JarQuicksilver => works::jar(m, f),
         Lodestone => works::lodestone(m),
-        Snowball => { m.put(palette::mt(palette::LINEN, 1.6).of(Stuff::Ice), sdf::orb(0.085), V(0., 0., 0.085)); }
+        Snowball => { m.put(palette::mt(palette::SNOW, 0.6).of(Stuff::Ice), sdf::orb(0.085), V(0., 0., 0.085)); }
         OreIron | OreGold | OreCrystal | Glim => ores::build(m, f),
         Block => holds::stones(m),
         Smith | Lamplighter | Watcher => folk::build(m, f, act, t),
