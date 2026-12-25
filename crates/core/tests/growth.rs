@@ -197,7 +197,7 @@ fn one_blow_lets_it_out() {
 fn a_cap_taken_off_the_floor_is_no_cap() {
     let mut w = lab();
     w.lab_cap(9.5, 7.);
-    w.floor.things.clear();
+    (w.floor.things, w.floor.made) = Default::default();
     wait(&mut w, 1.);
     assert!(!saw(&w, Ev::Burst));
 }

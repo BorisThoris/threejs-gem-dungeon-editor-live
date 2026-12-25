@@ -1,6 +1,7 @@
 //! The lie of the country over the dungeon, before anybody built on it: how high it is at a point, and where its hills, its valley and
 //! its falling water are. `land.rs` builds on it and makes tiles of it; who else needs a place takes it from here.
 
+use crate::ravine;
 use crate::land::{H, SLOPE, TOWER_H, W, YARD_H, lumps, smooth};
 
 /// Where the stream rises, falls, and goes to the lake. Downhill all the way.
@@ -30,10 +31,10 @@ pub fn depth(lake: f32) -> f32 { 2.4 * smooth(1. - lake) + 0.2 }
 /// The higher of two, without a seam where they meet.
 fn over(a: f32, b: f32, soft: f32) -> f32 { let h = (0.5 + 0.5 * (a - b) / soft).clamp(0., 1.); b + (a - b) * h + soft * h * (1. - h) }
 fn under(a: f32, b: f32, soft: f32) -> f32 { -over(-a, -b, soft) }
-/// How far a point is from a line through some others, and how far along: in pieces, and parts of one.
 /// Where nothing grows that would hide the stream, its fall, or the first look at the lake from the yard's east gap.
 pub(crate) fn bare(x: f32, y: f32) -> bool { along((x, y), &STREAM[..3]).0 < 5. || along((x, y), &STREAM[2..]).0 < 2. || (65. ..77.).contains(&x) && (49. ..56.).contains(&y) }
-fn along(at: (f32, f32), line: &[(f32, f32)]) -> (f32, f32) {
+/// How far a point is from a line through some others, and how far along: in pieces, and parts of one.
+pub(crate) fn along(at: (f32, f32), line: &[(f32, f32)]) -> (f32, f32) {
     let mut best = (f32::MAX, 0.);
     for (k, p) in line.windows(2).enumerate() {
         let (d, q) = ((p[1].0 - p[0].0, p[1].1 - p[0].1), (at.0 - p[0].0, at.1 - p[0].1));
@@ -72,12 +73,15 @@ pub fn height(seed: u32, x: i32, y: i32, lake: f32, inland: f32) -> f32 {
     h = even(h, 0.9, (27., 70., 42., 80.));
     h = even(h, 0.6, (45., 69., 55., 78.));
     if (77..=98).contains(&x) && y >= 68 { h = even(h, if y < TERRACE[(x > TERRACE[0].1) as usize].2 { 2.4 } else { 1. }, (78., 69., 98., 82.)); }
+    // Level where a bridge can rest, and the cut under that.
+    h = even(h, ravine::HEADS.1, ravine::HEADS.0);
+    if let Some(deep) = ravine::floor(x, y) { return deep; }
     // The valley: its water has cut down into whatever was there.
     let (off, k) = along(at, &STREAM[2..]);
     let i = (k as usize).min(2);
     let bed = BED[i + 2] + (BED[i + 3] - BED[i + 2]) * (k - i as f32);
     let basin = far(STREAM[2]);
-    h = under(h, bed + 0.3 + (SLOPE - 0.08) * (off - 1.8).max(0.) + 0.3 * roll(14, 4.), 0.5);
+    h = under(h, bed + 0.3 + (SLOPE - 0.05) * (off - 1.8).max(0.) + 0.3 * roll(14, 4.), 0.5);
     if off < 1.05 { h = bed; }
     // Water lands in front of the hollow, and beside that one gets in with dry feet.
     if basin < 3.6 && at.1 < 17. && at.0 > 76. { return if at.0 > 78. { BEHIND_H - 0.3 * (at.1 - 15.5) } else { BEHIND_H - 0.35 }; }

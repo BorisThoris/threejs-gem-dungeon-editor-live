@@ -21,9 +21,14 @@ pub struct Lost {
     pub owner: u32, /// Plates with nobody in them: which way he fell. See `gear`.
     pub suit: Option<f32>, /// A piece of a thing that was broken, and how it moves. See `shards`.
     pub shard: Option<Box<crate::shards::Shard>>,
+    /// What use had done to it, if it has been in the player's hand or is off something that was. See `takes`.
+    pub wear: Option<Box<crate::takes::Wear>>,
 }
+crate::pack::pack!(Lost { id, figure, parts, at, v, spin, rests, t, owner, suit, shard, wear } body { body: Some(*figure) });
 /// How far its lowest grain is above the floor.
 fn lowest(l: &Lost) -> f32 { let p = plan(l.figure); l.body.skin.iter().zip(&p.slots).filter(|(s, _)| s.held).map(|(_, s)| l.parts[s.part as usize].put(s.at).2).fold(f32::MAX, f32::min) }
+/// Whether it is mostly what somebody had in hand, and not somebody.
+fn arms(l: &Lost) -> bool { if crate::takes::only_arms(l.figure) { return true; } let held = l.body.skin.iter().zip(&plan(l.figure).slots).filter(|(s, at)| s.held && at.zone == gem_matter::Zone::Held).count(); held * 2 > l.body.left as usize }
 /// Which way something heavy goes over, if what it stands on is not under its middle.
 fn topples(l: &Lost) -> Option<V> {
     let p = plan(l.figure);
@@ -77,9 +82,12 @@ impl World {
             let mine = self.mobs.iter().any(|m| m.id == lost[k].owner && m.mode != Mode::Dead && !m.gone);
             // A dead one's is the player's as its grains are, for a look; or it lies there for whoever wants a weapon.
             let l = &lost[k];
+            if l.t < crate::tuning::gear::SUIT_LASTS && self.waits(l) { k += 1; continue; }
             // A shield, or the end of the player's own blade: there is nothing in it for the purse, and it is left for whoever has a use for it.
             if l.t < crate::tuning::gear::SUIT_LASTS && l.owner == u32::MAX && (l.figure == Figure::Shield || l.suit.is_none()) && crate::ether::worth(l.figure) == 0. { k += 1; continue; }
             if l.t < if l.suit.is_some() { if l.rests && self.husk_wants(l) { 0. } else { crate::tuning::gear::SUIT_LASTS } } else if mine { LOST_LASTS } else if l.t > 1.5 && self.gathers(l.at.0, l.at.1) { 0. } else { crate::tuning::minds::LOOT_LASTS } { k += 1; continue; }
+            // A pick is wanted by whoever stands before a wall, and that may be much later.
+            if self.is_pick(&lost[k]) { lost[k].t = 0.; k += 1; continue; }
             let l = lost.swap_remove(k);
             self.crumble(&l);
         }
@@ -105,7 +113,7 @@ impl World {
     /// The nearest weapon it could walk to and pick up: its own, or one whose owner is dead. A stump is not one.
     pub(crate) fn mislaid(&self, m: &Mob) -> Option<(usize, f32)> {
         let all = plan(m.figure()).slots.iter().filter(|s| s.zone == gem_matter::Zone::Held).count() as f32;
-        self.lost.iter().enumerate().filter(|(_, l)| l.rests && l.suit.is_none() && l.shard.is_none() && l.body.left as f32 > all * crate::tuning::minds::STUMP && (l.owner == m.id || !self.lives(l.owner))).map(|(i, l)| (i, (l.at.0 - m.x).hypot(l.at.1 - m.y))).filter(|(_, d)| *d < FETCHES).min_by(|a, b| a.1.total_cmp(&b.1))
+        self.lost.iter().enumerate().filter(|(_, l)| l.rests && l.suit.is_none() && l.shard.is_none() && arms(l) && l.body.left as f32 > all * crate::tuning::minds::STUMP && (l.owner == m.id || !self.lives(l.owner))).map(|(i, l)| (i, (l.at.0 - m.x).hypot(l.at.1 - m.y))).filter(|(_, d)| *d < FETCHES).min_by(|a, b| a.1.total_cmp(&b.1))
     }
     /// It takes back what it lost, grain for grain. What has grown again meanwhile it has no room for, and that falls.
     pub(crate) fn rearm(&mut self, m: &mut Mob, i: usize) {
@@ -130,7 +138,7 @@ mod tests {
         let (figure, at) = (m.figure(), V(m.x, m.y, 0.5));
         m.body = Body::of(figure, true, 0);
         let parts = plan(figure).slots.iter().map(|s| s.part as usize + 1).max().unwrap_or(0);
-        w.lost.push(Lost { id: 99, figure, body: m.body.clone(), parts: vec![Part { at, turn: gem_matter::R::ID }; parts], at, v: V(0., 0., 0.), spin: V(0., 0., 0.), rests: true, t: 0., owner: m.id, suit: None, shard: None });
+        w.lost.push(Lost { id: 99, figure, body: m.body.clone(), parts: vec![Part { at, turn: gem_matter::R::ID }; parts], at, v: V(0., 0., 0.), spin: V(0., 0., 0.), rests: true, t: 0., owner: m.id, suit: None, shard: None, wear: None });
         let worth = |b: &Body| b.skin.iter().filter(|s| s.held).map(|s| s.worth).sum::<f32>();
         let had = 2. * worth(&m.body);
         w.rearm(&mut m, 0);

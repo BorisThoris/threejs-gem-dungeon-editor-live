@@ -26,14 +26,23 @@ type Slot = Rc<RefCell<Option<Result<Renderer, String>>>>;
 
 struct App {
     window: Option<Arc<Window>>, gfx: Slot, game: Game, sound: Sound, hands: Hands, last: Instant, hidden: bool, full: bool, focused: bool, /// The mouse is the player's head: held in the window and out of sight.
-    grabbed: bool, tried: Option<Instant>, #[cfg(target_arch = "wasm32")] locked: bool,
+    grabbed: bool, tried: Option<Instant>, #[cfg(target_arch = "wasm32")] locked: bool, #[cfg(target_arch = "wasm32")] held: bool, #[cfg(target_arch = "wasm32")] clock: Option<crate::card::Clock>,
     #[cfg(feature = "steam")] steam: Option<crate::steam::Steam>,
     /// `--autoplay SECONDS`: the bot plays, then the program reports how it ran and closes.
     auto: Option<Auto>,
     /// The pictures, until there is a card to put them on.
     atlas: Option<gem_art::Atlas>, /// Frames that have been shown.
-    shown: u32,
+    shown: u32, /// Seconds the title has stood there and nobody has touched anything.
+    #[cfg(target_arch = "wasm32")] still: f32, /// How long there has been a picture; a long frame counts for little.
+    #[cfg(target_arch = "wasm32")] stood: f32, /// Whether the room behind the title is drawn. No menu lets it through, but by it the title finds out how finely to draw.
+    #[cfg(target_arch = "wasm32")] room: bool,
 }
+/// So long nobody may have touched anything before the title keeps the page for something that is only wanted later.
+#[cfg(target_arch = "wasm32")]
+const STILL: f32 = 0.5;
+/// Seconds from the first picture drawn until it is surely seen. A browser does not say when; on films of a slow tablet it took 1.1 to 1.4.
+#[cfg(target_arch = "wasm32")]
+const SEEN: f32 = 1.3;
 struct Auto { until: f32, ran: f32, frames: u32, worst: f32, busy: f32 }
 
 impl App {
@@ -49,14 +58,27 @@ impl App {
         #[cfg(target_arch = "wasm32")]
         if crate::card::card() != crate::card::Card::Here { *slot = None; }
         let gfx = match &mut *slot { Some(Ok(g)) => g, Some(Err(e)) => { fail(e); el.exit(); return; } None => return };
+        #[cfg(target_arch = "wasm32")]
+        {
+            let g = &self.game;
+            (gfx.unseen, gfx.yard) = (g.world.is_none() && self.stood < SEEN, g.yard_first());
+            // The room behind the title comes when nobody waits for anything: the title seen, its figures and the long programs made.
+            // Where there are no helpers it is built at once, for the first floor needs the same figures.
+            self.room |= if self.shown == 0 { !help::coming() }
+                else { !gfx.unseen && gem_matter::FIRST.iter().all(|f| gem_matter::is_made(*f)) && (!g.yard_first() || self.still > STILL && !gfx.owes()) };
+            gfx.plain = !self.room;
+            if self.shown == 0 && gfx.plain && g.world.is_none() { gfx.meanwhile(); }
+        }
         // What the first picture shows is on its way: better the loading page than half a second of nothing for each figure.
         #[cfg(target_arch = "wasm32")]
-        if self.shown == 0 && help::coming() && let Some(f) = gem_matter::FIRST.iter().rev().find(|f| !gem_matter::is_made(**f)) {
+        if self.shown == 0 && self.game.world.is_some() && help::coming() && let Some(f) = gem_matter::FIRST.iter().rev().find(|f| !gem_matter::is_made(**f)) {
             // Meanwhile what could wait is made, and then figures from the other end of the list.
             if !gfx.prepare() { gem_matter::plan(*f); }
             return;
         }
         gfx.gap = gap;
+        #[cfg(target_arch = "wasm32")]
+        { gfx.held = self.held; }
         let Some(window) = &self.window else { return };
         let size = window.inner_size();
         if size.width == 0 || size.height == 0 { return; }
@@ -68,8 +90,11 @@ impl App {
         #[cfg(target_arch = "wasm32")]
         { let (x, y) = crate::mouse::moved(); if self.grabbed && (x, y) != (0., 0.) { self.hands.turn(x, y); } }
         self.game.ui.finger = 40. * window.scale_factor() as f32 * k.1;
+        self.game.ui.drawn = gfx.drawn();
         self.hands.read_fingers(&mut self.game.ui, k);
         for t in self.hands.tools.drain(..) { self.game.tool(t); }
+        if !self.game.playing() { self.hands.puts_back(); }
+        self.game.ui.raised = self.hands.raised();
         let (input, mut press, look) = self.hands.take(dt, &self.game.settings);
         press.pointer = self.hands.mouse.map(|m| (m.0 * k.0, m.1 * k.1)).filter(|_| !self.grabbed);
         self.game.frame(dt, &crate::game::Hands { input, look, press, device: self.hands.device, ui, to_ui: &|x, y, h| gfx.to_ui(x, y, h), key_name: &keys::name });
@@ -109,14 +134,24 @@ impl App {
         if g.settings.fullscreen != self.full { self.full = g.settings.fullscreen; window.set_fullscreen(self.full.then_some(Fullscreen::Borderless(None))); }
         self.sound.frame(g.world.as_ref(), g.view, &g.events, g.paused, g.settings.volume, g.settings.music, dt);
         gfx.lens = g.lens();
+        #[cfg(target_arch = "wasm32")]
+        { gfx.idle = self.still > STILL; }
+        #[cfg(target_arch = "wasm32")]
+        if !self.held { gfx.card = self.clock.get_or_insert_with(crate::card::Clock::new).begin(); }
         if let Err(e) = gfx.frame(g.world.as_ref(), g.view, g.alpha, dt, &g.events, &g.out, &g.settings) { fail(&e); el.exit(); }
+        #[cfg(target_arch = "wasm32")]
+        if let Some(c) = &mut self.clock { c.end(); }
         if let Some((kind, seconds)) = gfx.pour() { self.sound.pour(kind, seconds); }
         #[cfg(target_arch = "wasm32")]
         {
             gfx.work = now.elapsed().as_secs_f32();
             if self.shown == 0 { uncover(); }
             // What could wait, one a frame. Then the figures, if nobody else is building them: a little of one in every frame.
-            let more = self.shown < 2 || gfx.prepare();
+            let more = self.shown < 2 || !g.ui.taken && gfx.prepare();
+            self.stood += dt.min(0.1);
+            // The land's longest programs are made while somebody only looks at the title, for each keeps the page a while: never while
+            // something is chosen, and none for who goes on below.
+            if more || gfx.unseen || !g.yard_next() || !self.hands.fingers.is_empty() { self.still = 0.; } else { self.still += dt.min(0.05); }
             // What the page makes itself is a little of every frame and lasts a minute on a slow machine: that is no excuse.
             gfx.loading = more || help::coming() && !gem_matter::all_made();
             if self.shown < 2 || !more { if !help::coming() { let from = Instant::now(); gem_matter::warm_while(|| from.elapsed() < Duration::from_millis(4)); } }
@@ -139,6 +174,14 @@ impl App {
         }
     }
 
+}
+
+/// Whether the page is on a phone or a tablet: its screen is dense and its card is small, whether or not a finger has touched it yet.
+#[cfg(target_arch = "wasm32")]
+fn held() -> bool {
+    let Some(w) = web_sys::window() else { return false };
+    let named = w.navigator().user_agent().is_ok_and(|a| ["Android", "iPhone", "iPad"].iter().any(|k| a.contains(k)));
+    named || w.match_media("(pointer: coarse)").ok().flatten().is_some_and(|m| m.matches())
 }
 
 impl ApplicationHandler for App {
@@ -196,16 +239,19 @@ impl ApplicationHandler for App {
     }
 
     fn window_event(&mut self, el: &ActiveEventLoop, _: WindowId, e: WindowEvent) {
+        #[cfg(target_arch = "wasm32")]
+        if matches!(e, WindowEvent::KeyboardInput { .. } | WindowEvent::CursorMoved { .. } | WindowEvent::MouseInput { .. } | WindowEvent::MouseWheel { .. } | WindowEvent::Touch(_)) { self.still = 0.; }
         match e {
             WindowEvent::CloseRequested => el.exit(),
             WindowEvent::Resized(s) => if let Some(Ok(g)) = &mut *self.gfx.borrow_mut() { if s.width > 0 && s.height > 0 { g.resize(s.width, s.height); } },
-            WindowEvent::Occluded(o) => self.hidden = o,
+            WindowEvent::Occluded(o) => { self.hidden = o; if o { self.game.leave(); } }
             WindowEvent::Focused(on) => {
                 self.focused = on;
                 if on { return; }
                 self.hands.let_go();
                 // Nobody should lose a life to a chat window.
                 if self.game.world.is_some() && self.auto.is_none() { self.game.paused = true; }
+                self.game.leave();
             }
             WindowEvent::KeyboardInput { event, .. } => {
                 let PhysicalKey::Code(k) = event.physical_key else { return };
@@ -237,7 +283,7 @@ impl ApplicationHandler for App {
 
     fn about_to_wait(&mut self, el: &ActiveEventLoop) {
         #[cfg(target_arch = "wasm32")]
-        if crate::card::card() == crate::card::Card::Back { *self.gfx.borrow_mut() = None; self.resumed(el); }
+        if crate::card::card() == crate::card::Card::Back { self.clock = None; *self.gfx.borrow_mut() = None; self.resumed(el); }
         // A window nobody can see is never asked to paint, and the self-test runs in one.
         #[cfg(not(target_arch = "wasm32"))]
         if self.auto.is_some() { std::thread::sleep(Duration::from_millis(5)); el.set_control_flow(ControlFlow::Poll); self.frame(el); return; }
@@ -247,6 +293,8 @@ impl ApplicationHandler for App {
         if let Some(w) = &self.window { w.request_redraw(); }
     }
 
+    /// On the web: the page is going, and nothing more may be said to it.
+    fn suspended(&mut self, _: &ActiveEventLoop) { self.game.leave(); }
     fn exiting(&mut self, _: &ActiveEventLoop) { self.game.leave(); }
 }
 impl App { fn hands_alt(&self) -> bool { self.hands.holds(KeyCode::AltLeft) || self.hands.holds(KeyCode::AltRight) } }
@@ -321,6 +369,8 @@ pub fn run() {
     if flag("inspect").is_some() { game.inspect(true); }
     // Runs begin in the yard above. `--dungeon`: on the first floor, as a run that plays by itself does unless `--yard` is asked for.
     game.hub = if auto.is_some() { flag("yard").is_some() } else { flag("dungeon").is_none() };
+    #[cfg(target_arch = "wasm32")]
+    { game.signs = 2; }
     let room = flag("lab-room").and_then(|s| gem_core::scene::Place::named(&s));
     if flag("lab-scene").is_some_and(|t| game.lab_scene(&t)) { game.inspect(true); }
     else if let Some(what) = room {
@@ -333,10 +383,12 @@ pub fn run() {
         game.bot = Some(Bot::new(true));
         game.start(Delver::ALL[0], Some(flag("seed").and_then(|s| s.parse().ok()).unwrap_or(7)));
     }
+    // `--sharp N`, `--quality N`: as if the player had chosen it, for what plays by itself has no settings of its own.
+    for (name, to) in [("sharp", &mut game.settings.sharp), ("quality", &mut game.settings.quality)] { if let Some(n) = flag(name).and_then(|s| s.parse().ok()) { *to = n; } }
     let full = false;
     #[allow(unused_mut)]
     let mut app = App {
-        window: None, gfx: Slot::default(), game, sound: Sound::new(), hands: Hands::new(), last: Instant::now(), hidden: false, full, focused: true, grabbed: false, tried: None, #[cfg(target_arch = "wasm32")] locked: false, auto, atlas: Some(atlas), shown: 0,
+        window: None, gfx: Slot::default(), game, sound: Sound::new(), hands: Hands::new(), last: Instant::now(), hidden: false, full, focused: true, grabbed: false, tried: None, #[cfg(target_arch = "wasm32")] locked: false, #[cfg(target_arch = "wasm32")] held: held(), #[cfg(target_arch = "wasm32")] clock: None, auto, atlas: Some(atlas), shown: 0, #[cfg(target_arch = "wasm32")] still: 0., #[cfg(target_arch = "wasm32")] stood: 0., #[cfg(target_arch = "wasm32")] room: false,
         #[cfg(feature = "steam")] steam: crate::steam::Steam::start(),
     };
     #[cfg(target_arch = "wasm32")]

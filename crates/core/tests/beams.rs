@@ -1,0 +1,149 @@
+//! Joists, beams and ribs in their true lengths: what each bears, and what comes down with it.
+use gem_core::beams::*;
+use gem_core::map::*;
+use gem_core::{Ev, Input, World};
+use gem_core::paving::{TILE, Way};
+use gem_matter::Stuff;
+
+fn rooms(way: Way) -> Vec<(Floor, Beams)> {
+    (0..60).flat_map(|s| { let f = Floor::generate(s, s % 3 + 1, Options::default()); (0..f.rooms.len()).filter(|r| f.roof_way(*r) == way).map(|r| Beams::of(&f, r)).filter(|b| !b.spars.is_empty()).map(|b| (f.clone(), b)).collect::<Vec<_>>() }).collect()
+}
+
+#[test]
+fn a_roof_nobody_touched_stays_up() {
+    for way in [Way::Joists, Way::Ribs, Way::Vault] {
+        let all = rooms(way);
+        println!("{way:?}: {} rooms, {} lengths", all.len(), all.iter().map(|b| b.1.spars.len()).sum::<usize>());
+        assert!(all.len() > 10);
+        for (_, mut b) in all { assert_eq!(b.settles(), Vec::<usize>::new()); }
+    }
+}
+#[test]
+fn a_joist_burnt_through_lets_down_its_own_slabs_and_no_others() {
+    let mut n = 0;
+    for (f, b) in rooms(Way::Joists) { for k in (0..b.spars.len()).filter(|k| !b.spars[*k].bears.is_empty()) {
+        // Charred by a fifth it holds, by half it does not.
+        let mut c = b.clone();
+        c.spars[k].left = 0.8;
+        assert_eq!(c.settles(), Vec::<usize>::new());
+        c.spars[k].left = 0.5;
+        let fell = c.settles();
+        assert!(b.spars[k].bears.iter().all(|t| fell.contains(t)));
+        if b.spars.iter().any(|s| s.along != b.spars[k].along && s.thick < b.spars[k].thick) { continue; }
+        assert_eq!(fell, b.spars[k].bears);
+        for t in &fell { let x = [*t as i32 % f.w, *t as i32 / f.w][1 - b.spars[k].along]; assert!((x * TILE + TILE / 2 - b.spars[k].at).abs() <= 84, "{x} {:?}", b.spars[k]); }
+        // Once down is down.
+        assert_eq!(c.settles(), Vec::<usize>::new());
+        n += 1;
+    } }
+    println!("{n} joists");
+    assert!(n > 50);
+}
+#[test]
+fn without_the_beam_under_them_joists_reach_too_far() {
+    let mut more = 0;
+    for (_, b) in rooms(Way::Joists) { for k in 0..b.spars.len() {
+        let mut c = b.clone();
+        c.spars[k].left = 0.;
+        c.settles();
+        more += (c.spars.iter().filter(|s| s.gone).count() > 1) as i32;
+    } }
+    println!("{more} beams took joists along");
+    assert!(more > 3);
+}
+#[test]
+fn a_rib_without_a_wedge_is_none() {
+    let (_, b) = rooms(Way::Vault).swap_remove(0);
+    let k = b.spars.iter().position(|s| !s.bears.is_empty()).unwrap();
+    assert_eq!(b.spars[k].of, Stuff::Stone);
+    let mut c = b.clone();
+    c.spars[k].left = 0.;
+    assert_eq!(c.settles(), b.spars[k].bears);
+    let s = &b.spars[k];
+    let mut p = [0; 2];
+    (p[s.along], p[1 - s.along]) = (s.from + 1, s.at);
+    assert_eq!(b.over(p[0], p[1]), Some((k, 1)));
+}
+
+/// A real room with a roof of that kind, and one of the lengths over it that has slabs on it and nothing across.
+fn under(way: Way) -> (World, usize, usize) {
+    (0..60).find_map(|s| {
+        let mut w = World::lab_on(Floor::generate(s, s % 3 + 1, Options::default()));
+        w.mobs.clear();
+        let r = (0..w.floor.rooms.len()).find(|r| w.floor.roof_way(*r) == way && Beams::of(&w.floor, *r).spars.iter().any(|s| s.bears.len() > 2))?;
+        let k = Beams::of(&w.floor, r).spars.iter().position(|s| s.bears.len() > 2)?;
+        Some((w, r, k))
+    }).expect("one such room")
+}
+/// Where it is, half way along it.
+fn mid(s: &Spar) -> (f32, f32) { let mut p = [0.; 2]; (p[s.along], p[1 - s.along]) = ((s.from + s.to) as f32 / 2. / TILE as f32, s.at as f32 / TILE as f32); (p[0], p[1]) }
+
+#[test]
+fn a_joist_cut_through_drops_its_slabs_once_they_have_creaked() {
+    let (mut w, r, k) = under(Way::Joists);
+    let s = Beams::of(&w.floor, r).spars[k].clone();
+    let (x, y) = mid(&s);
+    assert!(w.beam_worn(x, y, 0.2));
+    assert!(w.building.beams[0].spars.iter().all(|s| !s.gone), "a fifth is not enough");
+    // It is kept as it was left.
+    let (back, _) = World::save_unpack(&w.save_pack());
+    assert_eq!(back.expect("a save").building.beams, w.building.beams);
+    w.beam_worn(x, y, 1.);
+    let gone: Vec<usize> = w.building.beams[0].spars.iter().filter(|s| s.gone).flat_map(|s| s.bears.clone()).collect();
+    assert!(!gone.is_empty());
+    let (mut said, mut fell) = (None, None);
+    for n in 0..60 * 8 {
+        w.player.lives = 9;
+        w.events.clear();
+        w.step(&Input::default());
+        if w.events.iter().any(|e| e.kind == Ev::Creak) { said.get_or_insert(n); }
+        if !w.building.fallen.is_empty() { fell.get_or_insert(n); }
+    }
+    println!("creaks at {said:?}, down at {fell:?}: {} of {} tiles", w.building.fallen.len(), gone.len());
+    assert!(fell.unwrap() > said.unwrap() + 40);
+    assert!(gone.iter().all(|t| w.building.fallen.contains(t)), "{gone:?} {:?}", w.building.fallen);
+}
+#[test]
+fn too_much_on_a_roof_breaks_the_joists_under_it() {
+    let (mut w, r, k) = under(Way::Joists);
+    let tiles = Beams::of(&w.floor, r).spars[k].bears.clone();
+    let lay = |w: &mut World, much: f32| for t in &tiles { w.roof_laden(*t, gem_core::frame::Lies::Other, gem_core::sum::units(much)); };
+    let own = gem_core::tuning::frame::BAY_WEIGHS;
+    lay(&mut w, own * 1.1);
+    assert!(w.building.beams[0].spars.iter().all(|s| !s.gone), "twice what it was built with it bears");
+    lay(&mut w, own * 2.);
+    assert!(w.building.beams[0].spars.iter().any(|s| s.gone), "three times is too much");
+}
+
+#[test]
+fn flames_eat_through_a_low_joist_and_not_a_rib_of_stone() {
+    let burnt = |way| {
+        let (mut w, r, k) = under(way);
+        let s = Beams::of(&w.floor, r).spars[k].clone();
+        let (x, y) = mid(&s);
+        // So low that flames reach it.
+        for i in 0..w.floor.tiles.len() { if w.floor.room_at[i] == r as i16 { w.floor.ceil[i] = w.floor.ground[i] + 2.; } }
+        for n in 0..60 * 40 {
+            if n % 60 == 0 { w.lab_light(x, y); }
+            w.player.lives = 9;
+            w.step(&Input::default());
+        }
+        w.building.beams.first().map_or(0, |b| b.spars.iter().filter(|s| s.gone).count())
+    };
+    assert!(burnt(Way::Joists) > 0);
+    assert_eq!(burnt(Way::Ribs), 0);
+}
+
+#[test]
+fn few_roofs_are_so_low_that_a_fire_on_the_floor_reaches_them() {
+    let (mut all, mut low, mut least) = (0, 0, f32::MAX);
+    for (f, b) in rooms(Way::Joists) {
+        let deep = b.spars.iter().map(|s| s.thick).max().unwrap_or(0) as f32 / 96.;
+        let up = (0..f.tiles.len()).filter(|i| f.room_at[*i] == b.room as i16 && f.tiles[*i].open()).map(|i| f.ceil[i] - f.ground[i]).fold(f32::MAX, f32::min);
+        all += 1;
+        low += (up - deep <= gem_core::tuning::masonry::FLAME) as usize;
+        least = least.min(up - deep);
+    }
+    println!("{low} of {all} rooms with joists, the lowest at {least}");
+    assert!(low * 4 < all);
+}

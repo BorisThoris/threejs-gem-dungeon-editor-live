@@ -203,6 +203,36 @@ fn a_debt_is_kept_in_the_save_and_an_old_save_has_none() {
 }
 
 // ---------------------------------------------------------------- the Keeper
+/// Whether it is on one knee after a bomb at `at`, with itself at `k` and the player where they came in.
+fn kneels(w: &World, k: (f32, f32), at: (f32, f32)) -> bool {
+    let mut w = w.clone();
+    if w.landing.on { w.landing.left = true; }
+    let m = w.mobs.iter_mut().find(|m| m.kind == MobKind::Keeper).unwrap();
+    (m.x, m.y, m.px, m.py) = (k.0, k.1, k.0, k.1);
+    step(&mut w, Input::default());
+    w.lab_bomb(at.0, at.1);
+    wait(&mut w, 0.5);
+    !w.stair_kept()
+}
+#[test]
+fn a_bomb_in_the_doorway_brings_the_keeper_to_one_knee() {
+    let (mut near, mut off) = (0, 0);
+    for n in 0..12 {
+        let w = alone(on(seed(n + 700), 0, FLOORS));
+        let f = &w.floor;
+        let free = |i: &usize| f.tiles[*i].open() && f.flags[*i] & SOLID == 0;
+        let mid = |i: usize| ((i as i32 % f.w) as f32 + 0.5, (i as i32 / f.w) as f32 + 0.5);
+        let far = |a: (f32, f32), b: (f32, f32)| (a.0 - b.0).hypot(a.1 - b.1);
+        let level = |a: (f32, f32), b: (f32, f32)| (f.ground_at(a.0, a.1) - f.ground_at(b.0, b.1)).abs() < 0.3;
+        let its: Vec<_> = (0..f.tiles.len()).filter(free).filter(|i| f.room_at[*i] as usize == f.exit_room).map(mid).collect();
+        let no_room: Vec<_> = (0..f.tiles.len()).filter(free).filter(|i| f.room_at[*i] < 0).map(mid).collect();
+        let pair = |least: f32, most: f32, seen: bool| no_room.iter().flat_map(|b| its.iter().map(move |k| (*k, *b)))
+            .find(|(k, b)| (least..most).contains(&far(*k, *b)) && level(*k, *b) && gem_core::nav::clear(f, b.0, b.1, k.0, k.1, true) == seen);
+        if let Some((k, b)) = pair(1.5, BOMB_RADIUS - 0.4, true) { near += 1; assert!(kneels(&w, k, b), "{}: the Keeper at {k:?}, the bomb at {b:?}", at(&w)); }
+        if let Some((k, b)) = pair(BOMB_RADIUS + 0.4, BOMB_RADIUS + 3., true) { off += 1; assert!(!kneels(&w, k, b), "{}: the Keeper at {k:?}, the bomb out of reach at {b:?}", at(&w)); }
+    }
+    assert!(near >= 6 && off >= 6, "{near} and {off} floors with such a doorway");
+}
 #[test]
 fn a_wasted_bomb_is_not_the_end() {
     let mut w = alone(on(seed(6), 0, 3));
@@ -272,6 +302,9 @@ fn powder_is_for_whoever_needs_it_and_paid_for_by_whoever_can() {
 #[test]
 fn a_thief_that_is_stunned_keeps_hold_of_the_gem() {
     let mut w = alone(on(seed(2), 0, 2));
+    // Nothing moves until the door below the landing has been opened.
+    let under = w.landing.under;
+    assert!(!w.landing_waits() || walk_to(&mut w, under, 0.5) && !w.landing_waits(), "{}: off the landing", at(&w));
     spent(&mut w);
     w.player.gems = 1;
     let (x, y) = (w.player.x, w.player.y);

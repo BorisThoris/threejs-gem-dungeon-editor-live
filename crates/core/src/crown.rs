@@ -39,7 +39,9 @@ pub struct Crown {
     /// For how long it has been dead.
     down: f32,
 }
+crate::pack::pack!(Crown { by, to, fed, runs, dam, home, went, met, spills, lost, down });
 impl Crown {
+    pub(crate) fn sane(&self, on: impl Fn(f32, f32) -> bool) -> bool { on(self.home.0, self.home.1) && self.runs < 1 << 20 }
     pub(crate) fn at(x: f32, y: f32) -> Crown { Crown { home: (x, y), ..Default::default() } }
     /// It is on its way with its head down.
     pub fn running(&self) -> bool { self.went.is_some() }
@@ -97,7 +99,7 @@ impl World {
             let k = 1. / dx.hypot(dy).max(0.3);
             let rng = self.rng();
             let (v, spin) = (V(dx * k * rng.between(1.4, 2.4), dy * k * rng.between(1.4, 2.4), rng.between(1., 2.2)), V(rng.between(-3., 3.), rng.between(-3., 3.), rng.between(-2., 2.)));
-            self.lost.push(Lost { id, figure: f, body, parts, at: mid + shift, v, spin, rests: false, t: 0., owner, suit: None, shard: None });
+            self.lost.push(Lost { id, figure: f, body, parts, at: mid + shift, v, spin, rests: false, t: 0., owner, suit: None, shard: None, wear: None });
         }
     }
     /// Its feet are in something, as `is` has it: they reach further out than its middle.

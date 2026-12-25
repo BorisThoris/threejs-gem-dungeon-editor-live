@@ -8,10 +8,10 @@ use gem_matter::trial;
 use gem_matter::{Meet, Stuff};
 
 /// The first of them, told from its side.
-const HOW: [&str; 13] = ["nothing", "puts it out", "burns", "sets into", "eats it", "cracks", "melts", "lives on it", "floats on it", "fouls it",
-    "sickens it", "closes it", "undoes it"];
+const HOW: [&str; 16] = ["nothing", "puts it out", "burns", "sets into", "eats it", "cracks", "melts", "lives on it", "floats on it", "fouls it",
+    "sickens it", "closes it", "undoes it", "makes it tough", "smothers it", "slakes to"];
 fn how(i: usize, into: Stuff) -> Option<Meet> { [None, Some(Meet::Quench), Some(Meet::Light), Some(Meet::Set(into)), Some(Meet::Eat), Some(Meet::Temper), Some(Meet::Melt), Some(Meet::Feed), Some(Meet::Float), Some(Meet::Foul),
-    Some(Meet::Sicken), Some(Meet::Mend), Some(Meet::Cure)][i] }
+    Some(Meet::Sicken), Some(Meet::Mend), Some(Meet::Cure), Some(Meet::Toughen), Some(Meet::Smother), Some(Meet::Slake(into))][i] }
 
 pub(super) struct Meets { a: usize, b: usize, into: usize }
 impl Default for Meets { fn default() -> Meets { Meets { a: Stuff::Water as usize, b: Stuff::Iron as usize, into: Stuff::Stone as usize } } }
@@ -27,7 +27,7 @@ impl Leaf for Meets {
         let mut v = vec![("where", a.row().name.to_string()), ("meets", b.row().name.into())];
         match now {
             Some((_, false)) => v.push(("it", "is told the other way".into())),
-            m => { let i = (0..HOW.len()).find(|i| match (how(*i, Stuff::Stone), m) { (None, None) => true, (Some(Meet::Set(_)), Some((Meet::Set(_), _))) => true, (x, Some((y, _))) => x == Some(y), _ => false }).unwrap_or(0); v.push(("it", HOW[i].into())); if let Some((Meet::Set(s), _)) = m { v.push(("into", s.row().name.into())); } }
+            m => { let i = (0..HOW.len()).find(|i| match (how(*i, Stuff::Stone), m) { (None, None) => true, (Some(Meet::Set(_)), Some((Meet::Set(_), _))) | (Some(Meet::Slake(_)), Some((Meet::Slake(_), _))) => true, (x, Some((y, _))) => x == Some(y), _ => false }).unwrap_or(0); v.push(("it", HOW[i].into())); if let Some((Meet::Set(s) | Meet::Slake(s), _)) = m { v.push(("into", s.row().name.into())); } }
         }
         v
     }
@@ -42,14 +42,14 @@ impl Leaf for Meets {
             _ => {
                 let (a, b) = self.pair();
                 let now = self.now(w).map(|m| m.0);
-                let into = if let Some(Meet::Set(s)) = now { s } else { Stuff::ALL[self.into] };
+                let into = if let Some(Meet::Set(s) | Meet::Slake(s)) = now { s } else { Stuff::ALL[self.into] };
                 // On to the next that the rules know what to do with.
-                let mut all: Vec<Option<Meet>> = if row == 2 { (0..HOW.len()).map(|i| how(i, into)).collect() } else { Stuff::ALL.into_iter().map(|s| Some(Meet::Set(s))).collect() };
+                let mut all: Vec<Option<Meet>> = if row == 2 { (0..HOW.len()).map(|i| how(i, into)).collect() } else { Stuff::ALL.into_iter().map(|s| Some(if matches!(now, Some(Meet::Slake(_))) { Meet::Slake(s) } else { Meet::Set(s) })).collect() };
                 all.retain(|h| trial::meeting(w.sim.trial, a, b, *h).is_some());
                 let (at, len) = (all.iter().position(|h| *h == now).unwrap_or(0) as i32, all.len() as i32);
                 if len == 0 { return; }
                 let new = all[(at + by).rem_euclid(len) as usize];
-                if let Some(Meet::Set(s)) = new { self.into = s as usize; }
+                if let Some(Meet::Set(s) | Meet::Slake(s)) = new { self.into = s as usize; }
                 if let Some(rows) = trial::meeting(w.sim.trial, a, b, new) { w.sim.trial = Some(rows); }
             }
         }

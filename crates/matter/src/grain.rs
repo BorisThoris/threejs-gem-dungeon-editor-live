@@ -44,7 +44,9 @@ pub(crate) fn at_rest(b: &Blueprint, f: Figure, out: &mut Vec<Part>) { let (act,
 
 thread_local! { static SCENE: RefCell<Model> = RefCell::default(); }
 
-pub fn pose(b: &Blueprint, f: Figure, act: Act, t: f32, out: &mut Vec<Part>) { SCENE.with_borrow_mut(|m| posed(m, &b.rest, f, act, t, out)); }
+/// The same of an elder's foot, which is put together before the crown is grown on it.
+pub(crate) fn foot_at_rest(b: &Blueprint, f: Figure) -> Vec<Part> { let (mut out, (act, t)) = (vec![], rest(f)); SCENE.with_borrow_mut(|m| posed(m, &b.rest, f, act, t, &mut out)); out }
+pub fn pose(b: &Blueprint, f: Figure, act: Act, t: f32, out: &mut Vec<Part>) { if crate::tree::is(f) || crate::elder::is(f) { return crate::tree::pose(&b.rest, out); } SCENE.with_borrow_mut(|m| posed(m, &b.rest, f, act, t, out)); }
 fn posed(m: &mut Model, rest: &[V], f: Figure, act: Act, t: f32, out: &mut Vec<Part>) {
     let k = scale(f);
     figure(m, f, act, t);
@@ -85,6 +87,9 @@ const AT_ONCE: usize = 32;
 /// The same whether it is done in one go or a breath at a time.
 pub async fn blueprint(f: Figure) -> Blueprint {
     if let Some(s) = crate::sheet::file(f) { return s.build().await.unwrap_or_else(|e| panic!("the sheet of {f:?}, {e}")); }
+    if let Some(b) = crate::tree::blueprint(f).await { b } else if crate::elder::is(f) { crate::elder::blueprint(f).await } else { sculpted(f).await }
+}
+pub(crate) async fn sculpted(f: Figure) -> Blueprint {
     let mut m = Model::default();
     let (act, t) = rest(f);
     figure(&mut m, f, act, t);
@@ -93,7 +98,8 @@ pub async fn blueprint(f: Figure) -> Blueprint {
     let near_eye = matches!(f, Figure::ArmLantern | Figure::ArmSword | Figure::ArmSpear | Figure::ArmAxe | Figure::ArmPistol | Figure::ArmBlunderbuss | Figure::ArmShove | Figure::ArmShield);
     // Whoever is talked to is looked in the face: as fine as the marks painted on it.
     let faced = matches!(f, Figure::Smith | Figure::Lamplighter | Figure::Watcher);
-    let grain = if near_eye { GRAIN * 0.3 } else if faced { GRAIN * 0.6 } else { GRAIN * crate::green::coarse(f) };
+    // What lies open on the bench looks as loose as on the floor, where a grain is drawn no wider than it is.
+    let grain = if near_eye { GRAIN * 0.3 } else if f == Figure::Bench { GRAIN / crate::COVER } else if faced { GRAIN * 0.6 } else if crate::roots::is_run(f) { GRAIN * crate::roots::FINE } else { GRAIN * crate::green::coarse(f) };
     let gap = grain * SPACING / k;
     let all: Vec<u16> = (0..m.groups.len() as u16).collect();
     let balls: Vec<(V, f32)> = m.spheres().collect();
@@ -116,7 +122,7 @@ pub async fn blueprint(f: Figure) -> Blueprint {
         for p in &m.prims[g.from..g.to] {
             if p.mat.void { continue; }
             // Finer where there is something to see.
-            let s = gap * if p.zone == Zone::Head { 0.85 } else if p.mat.thin { 0.9 } else { 1. };
+            let s = gap * p.mat.big * if p.zone == Zone::Head { 0.85 } else if p.mat.thin { 0.9 } else { 1. };
             skin.clear();
             walk(&p.shape, s, &mut skin);
             let melt = m.prims[g.from..g.to].iter().fold(0f32, |a, q| a.max(q.k)) * 0.3;
@@ -134,14 +140,17 @@ pub async fn blueprint(f: Figure) -> Blueprint {
                 if p.mat.void { continue; }
                 let rgb = tint(&m, if p.worn { &near } else { &bare }, p, at, n);
                 // A square sticks out by half its width: it sits that much deeper, or as deep as there is.
-                let deep = 0.45 * gap;
+                let deep = 0.45 * gap * p.mat.big;
                 seen.add(at);
                 faces.push(n);
                 spots.push(at);
                 plate.push(if p.worn { gi as u16 + 1 } else { 0 });
                 let at = if let Shape::Cloth(_) = p.shape { at } else { at - n * (-m.dist(at - n * deep, &list).0).clamp(0., deep) };
+                let at = if p.mat.rough > 0. { at + n * ((hash2((at.0 * 977.) as i32, (at.1 * 977.) as i32, (at.2 * 977.) as i32 as u32) - 0.5) * p.mat.rough * s) } else { at };
                 let (part, own) = place(p, first[i], p.r.back(at - p.t));
-                slots.push(Slot { part, at: own * k, normal: p.r.back(n), rgb, stuff: p.mat.stuff.or_else(|| stuff_of(p.mat.ramp)).unwrap_or(solid), glow: (p.mat.glow * 255.) as u8, zone: p.zone, worn: p.worn, over: p.over, core: false });
+                let seam = p.mat.seam.filter(|s| (s.runs)(p.local(at)));
+                let (rgb, stuff, glow) = seam.map_or_else(|| (rgb, p.mat.stuff.or_else(|| stuff_of(p.mat.ramp)).unwrap_or(solid), (p.mat.glow * 255.) as u8), |s| (s.rgb, s.stuff, s.glow));
+                slots.push(Slot { part, at: own * k, normal: p.r.back(n), rgb, stuff, glow, zone: p.zone, worn: p.worn, over: p.over, core: false, big: p.mat.big, thin: false });
             }
         }
     }
@@ -164,14 +173,19 @@ pub async fn blueprint(f: Figure) -> Blueprint {
     let flame = (0..parts as u16).map(|p| (slots.iter().filter(fire).filter(|s| s.part == p).count(), p)).max_by_key(|&(n, p)| (n, std::cmp::Reverse(p))).filter(|b| b.0 > 0).map(|(n, p)| (p, slots.iter().filter(fire).filter(|s| s.part == p).fold(V::default(), |a, s| a + s.at) * (1. / n as f32)));
     let wide = spots.iter().fold((0f32, 0f32), |a, p| (a.0.max(p.1.abs()), a.1.max(p.2)));
     breath().await;
-    let near = neighbours(&spots, &plate, gap).await;
+    let bigs: Vec<f32> = slots.iter().map(|s| s.big).collect();
+    let near = neighbours(&spots, &plate, gap, &bigs).await;
+    let turned: Vec<crate::R> = m.prims.iter().flat_map(|p| std::iter::repeat_n(p.r, parts_of(&p.shape))).collect();
+    let faces: Vec<V> = slots.iter().map(|s| turned[s.part as usize].go(s.normal)).collect();
+    let of: Vec<Option<u16>> = slots.iter().map(|s| (!s.core).then_some(s.part)).collect();
+    let thin = if near_eye { crate::thin::all(&of) } else { crate::thin::thin(&spots, &faces, &of, gap).await };
     // It is kept for good, so it keeps no room to grow in.
     slots.shrink_to_fit();
-    Blueprint { plan: Plan { slots, parts, size: (wide.0 * 2. * k, wide.1 * k), grain, flame, near }, rest }
+    Blueprint { plan: Plan { slots, parts, size: (wide.0 * 2. * k, wide.1 * k), grain, flame, near, thin, of: vec![], sections: vec![] }, rest }
 }
 
 /// The same all the way through: broken, it shows more of itself and not that it was a shell.
-pub fn solid(f: Figure) -> bool { matches!(f, Figure::Pillar | Figure::Statue | Figure::Post | Figure::Slab | Figure::Oak | Figure::Pine | Figure::Birch | Figure::Stump | Figure::Log) }
+pub fn solid(f: Figure) -> bool { matches!(f, Figure::Pillar | Figure::Statue | Figure::Post | Figure::Slab | Figure::Oak | Figure::Oak1 | Figure::Oak2 | Figure::Pine | Figure::Pine1 | Figure::Birch | Figure::Birch1 | Figure::Stump | Figure::Log | Figure::Block | Figure::Boulder | Figure::Fallen) || crate::roots::is_run(f) }
 /// How much further apart the grains inside are than those on the face: near enough to be neighbours.
 const CORE: f32 = 1.68;
 /// Grains inside what is solid, in even rows shifted by half, coloured as stone is where nobody has touched it.
@@ -186,14 +200,15 @@ async fn fill(m: &Model, all: &[u16], k: f32, gap: f32, first: &[usize], slots: 
         let (d, _, id) = m.dist(at, all);
         if d > -0.75 * gap { continue; }
         let p = &m.prims[id as usize];
-        let stuff = p.mat.stuff.or_else(|| stuff_of(p.mat.ramp)).unwrap_or(Stuff::Stone);
+        // Bark is only ever the skin of wood.
+        let stuff = p.mat.stuff.map(|s| if s == Stuff::Bark { Stuff::Wood } else { s }).or_else(|| stuff_of(p.mat.ramp)).unwrap_or(Stuff::Stone);
         // Leaves have air between them.
         if stuff == Stuff::Leaf { continue; }
         let (part, own) = place(p, first[id as usize], p.r.back(at - p.t));
         // Paler than the face, which is dark with handling, and no two grains of it quite alike.
-        let ramp = p.mat.ramp;
+        let ramp = if p.mat.stuff == Some(Stuff::Bark) { WOOD } else { p.mat.ramp };
         let light = (ramp.len() as f32 * 0.62 + hash2(x + 40 * z, y, 7) * 1.6 - 0.8).clamp(0., ramp.len() as f32 - 1.) as usize;
-        slots.push(Slot { part, at: own * k, normal: V::default(), rgb: bytes(ramp[light]), stuff, glow: 0, zone: p.zone, worn: false, over: p.over, core: true });
+        slots.push(Slot { part, at: own * k, normal: V::default(), rgb: bytes(ramp[light]), stuff, glow: 0, zone: p.zone, worn: false, over: p.over, core: true, big: 1., thin: false });
         spots.push(at);
         plate.push(0);
     } } }
@@ -242,7 +257,7 @@ fn dots(m: &Model, all: &[u16], k: f32, first: &[usize], slots: &mut Vec<Slot>, 
             let o = |i: i32| ((i as f32 + 0.5) / n as f32 * 2. - 1.) * half;
             let at = c + x * o(j % n) + y * o(j / n) + d.n * 0.012;
             let (part, own) = place(p, first[i], p.r.back(at - p.t));
-            slots.push(Slot { part, at: own * k, normal: p.r.back(d.n), rgb: bytes(d.rgb), stuff: if d.glow > 0.5 { if d.rgb & 255 > (d.rgb >> 16) { Stuff::Ether } else { Stuff::Ember } } else { stuff_of(p.mat.ramp).unwrap_or(Stuff::Ash) }, glow: (d.glow * 255.) as u8, zone: p.zone, worn: p.worn, over: p.over, core: false });
+            slots.push(Slot { part, at: own * k, normal: p.r.back(d.n), rgb: bytes(d.rgb), stuff: if d.glow > 0.5 { if d.rgb & 255 > (d.rgb >> 16) { Stuff::Ether } else { Stuff::Ember } } else { p.mat.stuff.or_else(|| stuff_of(p.mat.ramp)).unwrap_or(Stuff::Ash) }, glow: (d.glow * 255.) as u8, zone: p.zone, worn: p.worn, over: p.over, core: false, big: 1., thin: false });
             spots.push(at);
             plate.push(if p.worn { gi + 1 } else { 0 });
         }
@@ -381,13 +396,16 @@ const STRAPS: usize = 12;
 /// Up to five close by, each naming the other; then whatever hangs apart is tied to the nearest thing with a slot left.
 /// The body is tied together first and by itself, so that it holds without what it wears; each plate of that (`plate`, 0
 /// for the body) hangs on it by straps of its own.
-pub(crate) async fn neighbours(spots: &[V], plate: &[u16], gap: f32) -> Vec<[u16; 6]> {
+pub(crate) async fn neighbours(spots: &[V], plate: &[u16], gap: f32, big: &[f32]) -> Vec<[u16; 6]> {
     let n = spots.len();
     let (mut near, mut held) = (vec![[NONE; 6]; n], vec![0usize; n]);
     let mut root: Vec<u32> = (0..n as u32).collect();
     fn top(root: &mut [u32], mut i: usize) -> usize { while root[i] as usize != i { root[i] = root[root[i] as usize]; i = root[i] as usize; } i }
     // Points sorted by cell, so that neighbours lie near each other in memory too.
-    let side = gap * 1.7;
+    let most = big.iter().fold(1f32, |a, b| a.max(*b));
+    let side = gap * 1.7 * most;
+    // Between two that are not the same size, by the bigger.
+    let wide = |i: usize, j: usize| big[i].max(big[j]);
     let cell = |p: V| [p.0, p.1, p.2].map(|x| (x / side).floor() as i32);
     let mut order: Vec<(u32, u32)> = spots.iter().enumerate().map(|(i, &p)| (Cells::bucket(cell(p)) as u32, i as u32)).collect();
     order.sort_unstable();
@@ -410,13 +428,13 @@ pub(crate) async fn neighbours(spots: &[V], plate: &[u16], gap: f32) -> Vec<[u16
         let c = cell(p);
         for x in -1..=1 { for y in -1..=1 { for z in -1..=1 {
             let b = Cells::bucket([c[0] + x, c[1] + y, c[2] + z]);
-            for &(q, j) in &packed[start[b] as usize..start[b + 1] as usize] { let o = q - p; let d = o.dot(o); if j as usize > i && d < side * side && plate[i] == plate[j as usize] { close[i].push((d.sqrt(), j)); } }
+            for &(q, j) in &packed[start[b] as usize..start[b + 1] as usize] { let o = q - p; let d = o.dot(o); if j as usize > i && d < side * side && (most == 1. || d < (gap * 1.7 * wide(i, j as usize)).powi(2)) && plate[i] == plate[j as usize] { close[i].push((d.sqrt(), j)); } }
         } } }
         close[i].sort_by(|a, b| a.0.total_cmp(&b.0));
     }
     for r in [0.8, 1.15, 1.7] {
         breath().await;
-        for (i, close) in close.iter().enumerate() { for &(d, j) in close { if d >= r * gap { break; } tie(i, j as usize, 5, &mut near, &mut root); } }
+        for (i, close) in close.iter().enumerate() { for &(d, j) in close { if d >= r * gap * most { break; } if most > 1. && d >= r * gap * wide(i, j as usize) { continue; } tie(i, j as usize, 5, &mut near, &mut root); } }
     }
     let mut dressed = plate.iter().all(|p| *p == 0);
     loop {

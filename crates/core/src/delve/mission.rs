@@ -1,10 +1,16 @@
-//! What a floor is FOR, before where anything is. A floor is a ring of rooms with the way in on one side and the stair
-//! on the other, so there are always two ways to go; every further branch is an ear that leaves the graph and comes
+//! What a floor is FOR, before where anything is. A floor has the way in at one end and the stair at the other, and always
+//! two ways to go from the one to the other (`routes` says how they lie); every further branch is an ear that leaves the graph and comes
 //! back to it. Only a room that asks a price (vault, hoard, arena, secret) may be a dead end.
 
 use crate::map::{Biome, Options, RoomKind};
+use crate::nature::{Ground, biome_wants, blend};
 use crate::place::{House, Site, Wing};
 use crate::rng::Rng;
+use crate::tuning::mingle::{MOST, YIELDS};
+use crate::tuning::nature::{BOARDED, BUILT};
+
+mod routes;
+pub use routes::{Route, Said, said};
 
 /// Which side of the floor's central choice a room is on.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -40,41 +46,14 @@ pub fn distances(links: &[Vec<usize>], from: usize) -> Vec<i32> {
     d
 }
 
+/// Cells across and down, a room to each at most.
+pub fn grid(depth: u32) -> (i32, i32) { match depth { 1 => (4, 4), 2 => (5, 4), _ => (5, 5) } }
+
 impl Mission {
-    pub fn draft(depth: u32, opts: Options, rng: &mut Rng) -> Option<Mission> {
-        let (cols, rows) = match depth { 1 => (4, 4), 2 => (5, 4), _ => (5, 5) };
+    pub fn draft(depth: u32, opts: Options, ground: &Ground, said: Said, rng: &mut Rng) -> Option<Mission> {
+        let (cols, rows) = grid(depth);
         let mut m = Mission { nodes: vec![], links: vec![], exit: 0, house: House::Delve, wings: vec![], heart: None, cols, rows };
-        let plan = rng.int(0, 9);
-        match plan {
-            // Two ways: one ring, the stair across from the way in.
-            0..=4 => {
-                let far = depth as i32 + 2;
-                let (s, e) = m.pair(rng, far)?;
-                let (s, e) = (m.add(s, Lane::Hub), m.add(e, Lane::Hub));
-                m.ring(rng, s, e, far - 1, far + 1)?;
-                m.exit = e;
-            }
-            // A figure of eight: everything passes through one hall in the middle.
-            5..=7 => {
-                let (near, far) = match depth { 1 => (2, 2), 2 => (2, 3), _ => (3, 3) };
-                let (s, h) = m.pair(rng, near)?;
-                let e = m.cells(rng).into_iter().find(|&c| apart(c, h) == far && apart(c, s) > near)?;
-                let (s, h, e) = (m.add(s, Lane::Hub), m.add(h, Lane::Hub), m.add(e, Lane::Hub));
-                m.ring(rng, s, h, near - 1, near + if depth == 3 { 1 } else { -1 })?;
-                m.ring(rng, h, e, far - 1, far + if depth == 2 { -1 } else { 1 })?;
-                m.exit = e;
-            }
-            // The gate: the ring closes on one last room, and the stair is behind it.
-            _ => {
-                let far = depth as i32 + 1;
-                let (s, g) = m.pair(rng, far)?;
-                let (s, g) = (m.add(s, Lane::Hub), m.add(g, Lane::Hub));
-                m.ring(rng, s, g, far - 1, far + 1)?;
-                let cell = m.beside(rng, g).into_iter().max_by_key(|&c| apart(c, m.cell(s)))?;
-                m.exit = m.add(cell, Lane::Hub);
-                m.join(g, m.exit, false);
-            }
-        }
+        m.lay(said.route, depth, rng)?;
         m.nodes[0].kind = RoomKind::Start;
         let exit = m.exit;
         m.nodes[exit].kind = RoomKind::Exit;
@@ -84,8 +63,10 @@ impl Mission {
         for _ in 0..40 {
             if m.nodes.len() >= size { break; }
             let (a, b) = (rng.int(1, m.nodes.len() as i32 - 1) as usize, rng.int(1, m.nodes.len() as i32 - 1) as usize);
-            if a == b || a == exit || b == exit || m.nodes[a].links.len() > 2 || m.nodes[b].links.len() > 2 || m.nodes[a].links.contains(&b) { continue; }
-            let k = rng.int(1, 2);
+            let (full, beside) = (|i: usize| m.nodes[i].links.len() > 2, m.nodes[a].links.contains(&b));
+            if a == b || a == exit || b == exit || !said.route.close() && (beside || full(a) || full(b)) || m.nodes[a].links.len().max(m.nodes[b].links.len()) > 3 { continue; }
+            // Between two rooms that have a door to each other already, one room more would be no way round.
+            let k = if beside { 2 } else { rng.int(1, 2) };
             if let Some(path) = m.walk(rng, a, b, k) { m.thread(a, b, &path, Lane::Ear); }
         }
         if m.nodes.len() + 1 < size { return None; }
@@ -106,10 +87,11 @@ impl Mission {
         }
         m.measure();
         if m.nodes[exit].dist < 2 + depth.min(2) as i32 { return None; }
-        m.cast(depth, opts, rng)?;
+        m.cast(depth, opts, said.tenor, rng)?;
         m.measure();
-        m.settle(depth, rng);
+        m.settle(depth, ground, rng);
         super::house::raise(&mut m, rng);
+        super::trades::appoint(&mut m, depth, rng);
         super::house::undermine(&mut m, rng);
         Some(m)
     }
@@ -180,7 +162,7 @@ impl Mission {
     }
 
     /// Gives every room its part. Traps, puzzles and rests go to rooms on a loop, so none of them can become a cage.
-    fn cast(&mut self, depth: u32, opts: Options, rng: &mut Rng) -> Option<()> {
+    fn cast(&mut self, depth: u32, opts: Options, [trap, stop, thought, fight]: [f32; 4], rng: &mut Rng) -> Option<()> {
         use RoomKind::*;
         let exit = self.exit;
         /// The best plain room for a part, by a score of its own.
@@ -190,8 +172,8 @@ impl Mission {
                 .map(|i| (i, score(&m.nodes[i], door.contains(&i)) + rng.unit())).max_by(|a, b| a.1.total_cmp(&b.1));
             match best { Some((i, s)) if s > -5. => { m.nodes[i].kind = kind; true } _ => false }
         }
-        // Somewhere to breathe stands beside the stair, on the way round and never on the short way.
-        let rest = |n: &Node, door: bool| if door { 6. } else { n.dist as f32 * 0.3 } - if n.lane == Lane::Short { 5. } else { 0. };
+        // Somewhere to breathe stands beside the stair and on the way round, but on a floor where it is what one comes by.
+        let rest = |n: &Node, door: bool| if door { 6. } else { n.dist as f32 * 0.3 } + if n.lane == Lane::Short { stop } else { 0. };
         let shrine_last = depth > 1 && rng.chance(0.5);
         if !give(self, rng, if shrine_last { Shrine } else { Shop }, rest) { return None; }
         // The other one is the reason to take a side loop.
@@ -201,9 +183,9 @@ impl Mission {
             // Never two running: a trap is only a trap if the last room was not.
             let near: Vec<usize> = self.nodes.iter().filter(|n| n.kind == Trap).flat_map(|n| n.links.clone()).collect();
             let near: Vec<(i32, i32)> = near.into_iter().map(|i| self.cell(i)).collect();
-            give(self, rng, Trap, |n, _| if n.lane == Lane::Short { 3. } else { 0. } + if n.dist > 1 { 1. } else { -9. } - if near.contains(&(n.cx, n.cy)) { 4. } else { 0. });
+            give(self, rng, Trap, |n, _| if n.lane == Lane::Short { trap } else { 0. } + if n.dist > 1 { 1. } else { -9. } - if near.contains(&(n.cx, n.cy)) { 4. } else { 0. });
         }
-        let quiet = |n: &Node, _: bool| if n.lane == Lane::Short { -2. } else { 1. };
+        let quiet = |n: &Node, _: bool| if n.lane == Lane::Short { thought } else { 1. };
         let memory = rng.chance(0.5);
         give(self, rng, if memory { Memory } else { Ledger }, quiet);
         if depth > 2 { give(self, rng, if memory { Ledger } else { Memory }, quiet); }
@@ -218,7 +200,7 @@ impl Mission {
             let near = if kind == Arena { 2 } else { 1 };
             let on_loop = |n: &Node, _: bool| if n.links.len() == 2 && n.dist > 1 { 1. } else { -9. };
             // An arena stands on a loop as happily as at the end of one.
-            if kind == Arena && rng.chance(0.45) && give(self, rng, Arena, |n, d| on_loop(n, d) - if n.lane == Lane::Short { 9. } else { 0. }) { continue; }
+            if kind == Arena && (rng.chance(0.45) || fight > 0.) && give(self, rng, Arena, |n, d| on_loop(n, d) + if n.lane == Lane::Short { fight } else { 0. }) { continue; }
             if let Some(k) = hosts.iter().position(|&h| self.nodes[h].dist >= near && !self.beside(rng, h).is_empty()) {
                 let h = hosts.remove(k);
                 let c = self.beside(rng, h)[0];
@@ -239,7 +221,7 @@ impl Mission {
     }
 
     /// Pressure and stone: how hard each room leans on you, and what it is built of.
-    fn settle(&mut self, depth: u32, rng: &mut Rng) {
+    fn settle(&mut self, depth: u32, ground: &Ground, rng: &mut Rng) {
         use RoomKind::*;
         if let Some(l) = self.links.iter().find(|l| l.hidden).copied() { self.nodes[l.b].dist = self.nodes[l.a].dist + 1; }
         let far = self.nodes.iter().map(|n| n.dist).max().unwrap_or(1).max(1) as f32;
@@ -249,16 +231,35 @@ impl Mission {
                 _ => (n.dist as f32 / far * 0.7 + match n.lane { Lane::Short => 0.3, Lane::Spur => 0.2, _ => 0. } - if n.dist < 2 { 0.3 } else { 0. }).clamp(0.05, 1.),
             };
         }
-        // Biomes spread through the doors from three rooms as far apart as they go, so each is one neighbourhood.
-        let mut palette = match depth { 1 => [Biome::Timber, Biome::Stone, Biome::Moss], 2 => [Biome::Moss, Biome::Cistern, Biome::Stone], _ => [Biome::Ember, Biome::Bone, Biome::Stone] };
+        // Biomes spread through the doors from three rooms, so each is one neighbourhood.
+        let mut palette = super::palette(depth);
         let mut links: Vec<Vec<usize>> = self.nodes.iter().map(|n| n.links.clone()).collect();
         for l in self.links.iter().filter(|l| l.hidden) { links[l.a].push(l.b); links[l.b].push(l.a); }
         if depth == 1 { let i = rng.int(1, 2) as usize; palette.swap(1, i); } else { rng.shuffle(&mut palette); }
-        let mut near = distances(&links, 0);
-        for n in &mut self.nodes { n.biome = palette[0]; }
-        for &b in &palette[1..] {
-            let far = (0..near.len()).max_by_key(|&i| near[i]).unwrap_or(0);
-            for (i, d) in distances(&links, far).into_iter().enumerate() { if d < near[i] { near[i] = d; self.nodes[i].biome = b; } }
+        // Each starts where the ground is best for it, well away from the others, and where two come as near the ground decides too.
+        // On the first floor somebody has boarded up the way in, and a good way beyond.
+        let mut suits: Vec<[f32; 3]> = self.nodes.iter().map(|n| { let has = ground.cell(n.cx, n.cy); palette.map(|b| biome_wants(b).iter().zip(has).map(|(w, h)| w * h).sum::<f32>() * BUILT) }).collect();
+        for k in 0..palette.len() {
+            let mean = suits.iter().map(|s| s[k]).sum::<f32>() / suits.len() as f32 - if depth == 1 && k == 0 { BOARDED } else { 0. };
+            for s in &mut suits { s[k] -= mean; }
         }
+        // No floor is one thing: what has more than its share gives way at its edges until it has not.
+        let mut yields = [0f32; 3];
+        let mut near;
+        let mut tries = 0;
+        loop {
+            near = vec![(3., 0); self.nodes.len()];
+            for k in 0..palette.len() {
+                let good = |i: usize| suits[i][k] + near[i].0;
+                let seat = if depth == 1 && k == 0 { 0 } else { (1..near.len()).fold(0, |b, i| if good(i) > good(b) { i } else { b }) };
+                for (i, d) in distances(&links, seat).into_iter().enumerate() { let d = d as f32 - suits[i][k] + yields[k]; if d < near[i].0 || k == 0 { near[i] = (d, k); } }
+            }
+            let of = |k: usize| near.iter().filter(|n| n.1 == k).count();
+            let most = (0..palette.len()).fold(0, |b, k| if of(k) > of(b) { k } else { b });
+            tries += 1;
+            if of(most) as f32 <= near.len() as f32 * MOST || tries > 12 { break; }
+            yields[most] += YIELDS;
+        }
+        for (n, near) in self.nodes.iter_mut().zip(near) { n.biome = palette[near.1]; n.site.blend = blend(ground.cell(n.cx, n.cy), n.biome, &palette); }
     }
 }

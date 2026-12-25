@@ -121,7 +121,7 @@ fn a_wire_turns_a_lock_and_is_used_up() {
 /// Every weapon, on oak and on iron: the lock alone, and nothing in it is the worse for it.
 #[test]
 fn the_lock_comes_off_and_all_is_whole() {
-    for whose in [Whose::Pedlar, Whose::Watch] { for weapon in Weapon::ALL.iter().copied() {
+    for whose in [Whose::Pedlar, Whose::Watch] { for weapon in Weapon::MADE.iter().copied() {
         let (mut w, i) = before(whose, vec![is(Item::Healing), is(Item::Mapping)]);
         w.player.weapon = weapon;
         let pitch = low(&w);

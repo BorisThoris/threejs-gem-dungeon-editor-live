@@ -20,7 +20,7 @@ pub struct Line { /// Of the world, when it last happened.
     pub at: f32, pub says: String, pub times: u32 }
 /// What a body could do when it was last looked at.
 #[derive(Clone)]
-struct Was { id: u32, can: [f32; 6] }
+struct Was { id: u32, can: [f32; Can::ALL.len()] }
 #[derive(Clone, Default)]
 pub struct Why {
     /// Newest last.
@@ -36,7 +36,7 @@ impl Why {
     }
 }
 
-/// The name of a variant as words: "BarrelStump" is a barrel stump, "Rubble2" is rubble, "WSword" a sword.
+/// The name of a variant as words: "TorchStub" is a torch stub, "Rubble2" is rubble, "WSword" a sword.
 pub fn plain(v: &dyn std::fmt::Debug) -> String {
     let v = format!("{v:?}");
     let v: Vec<char> = v.chars().filter(|c| c.is_alphabetic()).collect();
@@ -88,13 +88,13 @@ impl World {
         let mut was = std::mem::take(&mut y.was);
         was.retain(|w| self.mobs.iter().any(|m| m.id == w.id && m.mode != Mode::Dead));
         for m in self.mobs.iter().filter(|m| m.mode != Mode::Dead && !m.body.skin.is_empty()) {
-            let can: [f32; 6] = std::array::from_fn(|k| Can::ALL.get(k).map_or(1., |c| m.can(*c)));
-            let i = was.iter().position(|w| w.id == m.id).unwrap_or_else(|| { was.push(Was { id: m.id, can: [1.; 6] }); was.len() - 1 });
+            let can: [f32; Can::ALL.len()] = std::array::from_fn(|k| Can::ALL.get(k).map_or(1., |c| m.can(*c)));
+            let i = was.iter().position(|w| w.id == m.id).unwrap_or_else(|| { was.push(Was { id: m.id, can: [1.; Can::ALL.len()] }); was.len() - 1 });
             let had = std::mem::replace(&mut was[i].can, can);
             let organs = &gem_matter::anatomy(m.figure()).organs;
             for (k, c) in Can::ALL.iter().enumerate() {
                 // Going down past one of these, and no further; coming back up is said by the one that is left.
-                let steps: &[(f32, &str)] = match c { Can::See => &[(BLIND, "is blind")], Can::Walk => &[(CRAWLS, "crawls"), (LIMPS, "limps")], Can::Strike => &[(UNARMED, "cannot strike")], Can::Fly => &[(FLIES, "cannot fly")], Can::Grip => &[(f32::MIN_POSITIVE, "cannot hold a thing")], Can::Claw => &[] };
+                let steps: &[(f32, &str)] = match c { Can::See => &[(BLIND, "is blind")], Can::Walk => &[(CRAWLS, "crawls"), (LIMPS, "limps")], Can::Strike => &[(UNARMED, "cannot strike")], Can::Fly => &[(FLIES, "cannot fly")], Can::Grip => &[(f32::MIN_POSITIVE, "cannot hold a thing")], Can::Claw => &[], Can::Talk => &[(f32::MIN_POSITIVE, "cannot talk")] };
                 let Some((_, what)) = steps.iter().find(|s| can[k] < s.0) else { if had[k] < steps.last().map_or(0., |s| s.0) { y.say(self.time, format!("{} is whole enough again to {}", creature(m.kind), c.name())); } continue };
                 if steps.iter().find(|s| had[k] < s.0).is_some_and(|s| s.1 == *what) { continue; }
                 let worst = organs.iter().filter(|o| o.can == *c).flat_map(|o| o.of.iter().copied()).min_by(|a, b| m.body.share(*a).total_cmp(&m.body.share(*b)));
@@ -132,6 +132,9 @@ impl World {
             Ev::WallFall => "a cracked wall has had all it can take".into(),
             Ev::DoorFall => "a door fell in: too little of it left".into(),
             Ev::BladeLit => "your blade took fire".into(),
+            Ev::Flash => format!("the air went off, {:.0} tiles of it", e.n),
+            Ev::Bubble => "something bubbles up out of the low air".into(),
+            Ev::Cough => format!("{} cannot breathe this", if e.n > 0. { "you".into() } else { who }),
             Ev::Nick => format!("your edge is {:.0}% gone", e.n * 100.),
             _ => return None,
         })
@@ -158,7 +161,7 @@ mod tests {
         }
         let words = |s: &str| !s.is_empty() && s.chars().all(|c| c.is_lowercase() || c == ' ') && s.split(' ').all(|t| t.len() > 1);
         for f in Figure::ALL { assert!(words(&plain(f)), "{f:?}: {}", plain(f)); }
-        assert_eq!([plain(&Figure::BarrelStump), plain(&Figure::Rubble2), plain(&Figure::WSword), creature(MobKind::Bonehand)], ["barrel stump", "rubble", "sword", "Bonehand"]);
+        assert_eq!([plain(&Figure::TorchStub), plain(&Figure::Rubble2), plain(&Figure::WSword), creature(MobKind::Bonehand)], ["torch stub", "rubble", "sword", "Bonehand"]);
         for (k, f) in Figure::ALL.iter().enumerate() {
             let says = w.reads(&Event { kind: Ev::Smash, cells: k as u64 + 1, ..Default::default() }).unwrap();
             assert!(!says.contains(&format!("{f:?}")), "{says}");

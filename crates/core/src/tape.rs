@@ -43,7 +43,8 @@ impl Start {
 #[derive(Clone, PartialEq, Debug)]
 pub enum Between { UseItem(usize), Swap(usize, usize), Equip(Weapon), Guess(Vec<(Item, Item)>), FaceCrown, ClimbOut, ContinueCycle, /// How much of a wound the player is to feel.
     Wounds(Bites), /// What is done at a forge, an anvil or lit coals: `craft::Work`.
-    Mend, Bind(Stuff), Snuff }
+    Mend, Bind(Stuff), Glow, Snuff, Mould(Stuff), Heat, /// Places stay as they are left in this run: said once, before its first step.
+    Stays }
 impl Between {
     pub fn on(&self, w: &mut World) {
         match self {
@@ -57,7 +58,11 @@ impl Between {
             Between::Wounds(b) => w.set_bites(*b),
             Between::Mend => { let mend = w.bench().and_then(|b| b.jobs.into_iter().map(|j| j.work).find(|k| matches!(k, Work::Mend { .. }))); if let Some(k) = mend { let _ = w.work_bench(k); } }
             Between::Bind(s) => { let _ = w.work_bench(Work::Bind(*s)); }
+            Between::Glow => { let _ = w.work_bench(Work::Glow); }
             Between::Snuff => { let _ = w.work_bench(Work::Snuff); }
+            Between::Mould(s) => { let _ = w.work_bench(Work::Mould(*s)); }
+            Between::Heat => { let _ = w.work_bench(Work::Heat); }
+            Between::Stays => w.set_stays(true),
         }
     }
     fn write(&self, o: &mut String) {
@@ -72,7 +77,11 @@ impl Between {
             Between::Wounds(b) => write!(o, "do wounds {}", *b as usize),
             Between::Mend => write!(o, "do mend"),
             Between::Bind(s) => write!(o, "do bind {s:?}"),
+            Between::Glow => write!(o, "do glow"),
             Between::Snuff => write!(o, "do snuff"),
+            Between::Mould(s) => write!(o, "do mould {s:?}"),
+            Between::Heat => write!(o, "do heat"),
+            Between::Stays => write!(o, "do stays"),
         };
     }
     fn read(s: &str) -> Option<Between> {
@@ -89,7 +98,11 @@ impl Between {
             "wounds" => Between::Wounds(*Bites::ALL.get(of.parse::<usize>().ok()?)?),
             "mend" => Between::Mend,
             "bind" => Between::Bind(crate::craft::named(of)?),
+            "glow" => Between::Glow,
             "snuff" => Between::Snuff,
+            "mould" => Between::Mould(crate::craft::named(of)?),
+            "heat" => Between::Heat,
+            "stays" => Between::Stays,
             _ => return None,
         })
     }
@@ -105,15 +118,15 @@ pub struct Given { mx: u32, my: u32, pitch: u32, aim: Option<u32>, /// The butto
 impl From<&Input> for Given {
     fn from(i: &Input) -> Given {
         // Every field by name: a new one that is not on the tape would be a run that does not play back.
-        let Input { mx, my, pitch, aim, sprint, attack, shove, use_, lamp, bar, mark, drop_key, next, prev, slot, power } = *i;
-        let down = [sprint, attack, shove, use_, lamp, bar, mark, drop_key, next, prev, power].iter().enumerate().fold((slot as u32) << 16, |n, (k, on)| n | (*on as u32) << k);
+        let Input { mx, my, pitch, aim, sprint, attack, shove, use_, lamp, bar, mark, drop_key, next, prev, slot, toss, power } = *i;
+        let down = [sprint, attack, shove, use_, lamp, bar, mark, drop_key, next, prev, power, toss].iter().enumerate().fold((slot as u32) << 16, |n, (k, on)| n | (*on as u32) << k);
         Given { mx: mx.to_bits(), my: my.to_bits(), pitch: pitch.to_bits(), aim: aim.map(f32::to_bits), down }
     }
 }
 impl Given {
     pub fn input(&self) -> Input {
         let (f, d) = (f32::from_bits, |k: u32| self.down >> k & 1 == 1);
-        Input { mx: f(self.mx), my: f(self.my), pitch: f(self.pitch), aim: self.aim.map(f), sprint: d(0), attack: d(1), shove: d(2), use_: d(3), lamp: d(4), bar: d(5), mark: d(6), drop_key: d(7), next: d(8), prev: d(9), power: d(10), slot: (self.down >> 16) as u8 }
+        Input { mx: f(self.mx), my: f(self.my), pitch: f(self.pitch), aim: self.aim.map(f), sprint: d(0), attack: d(1), shove: d(2), use_: d(3), lamp: d(4), bar: d(5), mark: d(6), drop_key: d(7), next: d(8), prev: d(9), power: d(10), toss: d(11), slot: (self.down >> 16) as u8 }
     }
 }
 
@@ -281,12 +294,12 @@ fn unlike(names: &[String], a: &[u32], b: &[u32]) -> Vec<String> { names.iter().
 const UNSAID: Bites = Bites::Off;
 
 /// Writes a tape while a run is played. It reads the world and never touches it.
-pub struct Recorder { tape: Tape, at: u32, eyes: Eyes, bites: Bites }
+pub struct Recorder { tape: Tape, at: u32, eyes: Eyes, bites: Bites, stays: bool }
 impl Recorder {
     /// `w` is what `start` has just made, before its first step. None in the lab, which writes the world in too many ways.
     pub fn new(start: Start, w: &World) -> Option<Recorder> {
         if w.sim.lab { return None; }
-        let mut r = Recorder { tape: Tape { start, home: w.home.clone(), shown: w.shown.clone(), count: COUNT, parts: sums(w).iter().map(|s| s.0.into()).collect(), entries: vec![] }, at: 0, eyes: Eyes::of(w), bites: UNSAID };
+        let mut r = Recorder { tape: Tape { start, home: w.home.clone(), shown: w.shown.clone(), count: COUNT, parts: sums(w).iter().map(|s| s.0.into()).collect(), entries: vec![] }, at: 0, eyes: Eyes::of(w), bites: UNSAID, stays: false };
         r.mark(w);
         Some(r)
     }
@@ -296,6 +309,7 @@ impl Recorder {
         // The shell says this before a step and no menu does, so here is where it is seen.
         let bites = w.player.wounds.bites;
         if bites != self.bites { self.bites = bites; self.tape.entries.push(Entry::Between(Between::Wounds(bites))); }
+        if w.ways.stays && !std::mem::replace(&mut self.stays, true) { self.tape.entries.push(Entry::Between(Between::Stays)); }
         let given = Given::from(input);
         let bits = |v: View| (v.yaw.to_bits(), v.pitch.to_bits());
         let last = self.tape.entries.iter().rev().find_map(|e| if let Entry::Steps { look, .. } = e { Some(*look) } else { None }).unwrap_or(Look::Aim);
@@ -325,6 +339,7 @@ impl Player {
         let mut p = Player { tape: tape.clone(), next: 0, done: 0, at: 0, eyes: Eyes::of(&w), from: 0, parted: None };
         p.check(&w);
         w.set_bites(tape.entries.iter().find_map(|e| if let Entry::Between(Between::Wounds(b)) = e { Some(*b) } else { None }).unwrap_or(UNSAID));
+        if tape.entries.contains(&Entry::Between(Between::Stays)) { w.set_stays(true); }
         Some((w, p))
     }
     /// Whatever lay between, and then one step. False when there was no step left; what still lay there is done all the same.
@@ -372,6 +387,8 @@ struct Sum(u64);
 impl Sum {
     fn new() -> Sum { Sum(0xcbf2_9ce4_8422_2325) }
     fn n(&mut self, v: u64) { self.0 = (self.0 ^ v).wrapping_mul(0x100_0000_01b3).rotate_left(23); }
+    /// A set of meetings. The second half of it only when there is something in it, so that a tape from before there were so many still holds.
+    fn set(&mut self, v: u128) { self.n(v as u64); if v >> 64 != 0 { self.n((v >> 64) as u64); } }
     fn i(&mut self, v: &[i32]) { for v in v { self.n(*v as u32 as u64); } }
     fn u(&mut self, v: &[usize]) { self.n(v.len() as u64); for v in v { self.n(*v as u64); } }
     fn b(&mut self, v: &[bool]) { for v in v { self.n(*v as u64); } }
@@ -394,7 +411,8 @@ impl Write for Sum { fn write_str(&mut self, s: &str) -> std::fmt::Result { for 
 /// A number for every part of the world that decides how it goes on, by name. Field by field, so that a build in which
 /// something has got a new field can still be held to a tape from before it.
 ///
-/// Not in it, because nothing follows from them: words (`notice`, `prompt`, `lore.unknown`), `events`, `lights`, `tread`, `traces` and `smoke`, what was seen to happen (`codex`), colours, `rev`s,
+/// Not in it, because nothing follows from them: words (`notice`, `prompt`, `lore.unknown`), `events`, `lights`, `tread` and `traces`, what was seen to happen (`codex`), colours, `rev`s,
+/// the places that sleep, for all of them was counted while somebody was there, and `Ways::stays`, which the tape itself says,
 /// what is worked out afresh from the rest (the fields that lead somewhere, `Below`) and room to work in. Not in it, because
 /// they are private to their modules: which body a grain is climbing onto, how pieces and lost weapons tumble (a piece is only counted), how
 /// fast furniture sinks, which way round a creature circles, oil about to drip, what the player let loose a moment ago (`fate`), whether a door's leaf is lit, and the place at
@@ -402,41 +420,54 @@ impl Write for Sum { fn write_str(&mut self, s: &str) -> std::fmt::Result { for 
 pub fn sums(w: &World) -> Vec<(&'static str, u64)> {
     let part = |name: &'static str, go: &dyn Fn(&mut Sum)| { let mut h = Sum::new(); go(&mut h); (name, h.0) };
     // Every field by name, so that a new one has to be thought of here. Those with an underscore are left out for the reasons above.
-    let World { seed: _, cycle: _, delver: _, floor: f, depth: _, phase: _, phase_t: _, time: _, dwell: _, grains: _, fires: _, building: _, pools: _, props: _, lost: _, stores, met: _, fallen, growth: _, life, sky, green, haven, home, shown: _, player: p, mobs: _,
-        lights: _, alarm: _, heat: _, warden_says: _, toll: _, prompt: _, secrets, hoard, wonder, odds, notice: _, notice_at: _, mapped: _, lore: _, arena: _, boss: _, memory: _, stats: _, ended_by: _, fate, deeds: _, events: _, tread: _, traces: _, smoke: _, codex: _, ways, sim: s } = w;
+    let World { seed: _, cycle: _, delver: _, floor: f, depth: _, phase: _, phase_t: _, time: _, dwell: _, grains: _, fires: _, building: _, pair, pools: _, props: _, lost: _, lying: _, stores, met: _, fallen, growth: _, roots, life, sky, stars, gathered: _, snow: _, leaves: _, litter: _, green, haven, landing, home, shown: _, player: p, mobs: _,
+        clouds,
+        hems,
+        streams,
+        lights: _, alarm: _, heat: _, warden_says: _, toll: _, prompt: _, secrets, hoard, wonder, odds, notice: _, notice_at: _, mapped: _, lore: _, arena: _, boss: _, memory: _, stats: _, ended_by: _, fate, deeds: _, events: _, tread: _, traces: _, smoke, codex: _, ways, flies, sim: s, slab, asleep: _ } = w;
     vec![
         part("run", &|h| {
             h.i(&[w.seed as i32, w.cycle as i32, w.depth as i32, w.delver as i32, w.phase as i32, w.toll, w.stats.taken, w.stats.spent, w.stats.lives_lost, w.stats.kills, w.stats.rooms]);
             h.f(&[w.phase_t, w.time, w.dwell, w.alarm, w.heat, w.stats.seconds]);
             h.b(&[w.mapped, w.stats.floor_lamp, ways.above]);
             h.i(&[ways.by as i32, ways.dives as i32, ways.open as i32]);
-            h.n(w.met);
+            h.set(w.met);
+            for a in &streams.adrift { h.i(&[a.stuff as i32, a.on as i32, a.lit as i32]); h.f(&[a.much, a.along]); }
+            for id in pair.iter().flatten() { h.n(*id as u64); }
             // Only when there is something, so that a tape from before anybody lived above still holds.
             if *home != Home::default() { h.t(home); }
             for c in &w.lore.charge { h.n(*c as u64); }
             for d in &w.deeds { h.n(*d as u64); }
             // What has been tried is not paid for again. How lives went is only told.
-            if fate.tried != 0 { h.n(fate.tried); }
+            if fate.tried != 0 { h.set(fate.tried); }
         }),
+        part("flies", &|h| for s in &flies.swarms { h.f(&[s.x, s.y, s.r, s.high, s.out, s.shy]); h.n(s.many as u64); }),
         // The next two throws of a copy stand for the dice.
         part("dice", &|h| if let Some(mut r) = s.rng.clone() { h.i(&[r.next() as i32, r.next() as i32]); }),
         part("player", &|h| {
             h.f(&[p.x, p.y, p.vx, p.vy, p.face, p.act_t, p.ready_at, p.shove_at, p.safe_until, p.ether, p.blade_lit_until, p.oil, p.raise, p.sees, p.swift_until, p.mire_until, p.gloom_until, p.exposure]);
-            h.b(&[p.moving, p.sprinting, p.lamp_up, p.gear.cracked]);
+            h.b(&[p.moving, p.sprinting, p.lamp_up, p.gear.cracked]); h.n(p.gear.fuel as u64); h.f(&p.gear.blaze.left); h.n(p.gear.blaze.lit as u64);
             h.i(&[p.act as i32, p.weapon as i32, p.lives, p.max_lives, p.gems, p.keys, p.kits, p.charges, p.slots as i32, p.room]);
             h.u(&p.weapons.iter().map(|k| *k as usize).collect::<Vec<_>>());
             for of in [&p.items, &p.known] { h.u(&of.iter().map(|k| *k as usize).collect::<Vec<_>>()); } h.n(p.gaps as u64);
             h.u(&p.relics.iter().map(|k| *k as usize).collect::<Vec<_>>());
-            h.f(&p.gear.dull);
+            h.f(&p.gear.dull[..Weapon::MADE.len()]);
+            // Only of whoever has taken something up, so that a tape from before anybody could still holds.
+            if let Some(k) = &p.gear.piece { h.n(k.figure as u64); h.f(&p.gear.dull[Weapon::MADE.len()..]); h.body(&k.body); }
             if let Some((of, b)) = &p.gear.plates { h.n(*of as u64); h.body(b); }
             for (k, e) in p.gear.bound.edges.iter().enumerate() { if let Some(e) = e { h.i(&[k as i32, e.stuff as i32, e.left as i32]); } }
             for (k, c) in p.gear.bound.coats.iter().enumerate() { if let Some(c) = c { h.i(&[k as i32, c.stuff as i32, c.left as i32]); } }
+            // Only once there is any, so that a tape from before there was still holds.
+            let irons = &p.gear.irons;
+            if *irons != crate::temper::Irons::default() { h.f(&irons.heat); h.u(&irons.temper.iter().map(|t| t.word() as usize).collect::<Vec<_>>()); h.b(&[irons.held.is_some()]); }
             for (of, n) in p.craft.store.all() { h.i(&[of as i32, n as i32]); }
             h.n(p.craft.power as u64); h.f(&[p.craft.held]); h.b(&[p.craft.turned]);
             // Only what there is of it, so that a tape from before there were debts still holds.
             if p.owed > 0 { h.i(&[p.owed]); }
             if p.ill > 0. || p.mends > 0. { h.f(&[p.ill, p.mends]); }
             if !p.wounds.whole() { h.f(&p.wounds.told_by()); }
+            for (s, n) in slab.heaps.iter().flatten() { h.i(&[*s as i32, *n as i32]); }
+            for (at, l) in p.limbs.all() { h.i(&[at as i32, l.stuff as i32, l.left as i32]); h.f(&[l.heat, l.frail]); }
         }),
         part("creatures", &|h| for m in &w.mobs {
             h.i(&[m.id as i32, m.kind as i32, m.mode as i32, m.hp, m.max_hp, m.room, m.wounds]);
@@ -451,13 +482,23 @@ pub fn sums(w: &World) -> Vec<(&'static str, u64)> {
             h.f(&[k.wore, k.dares_at, k.still_until, k.chill, k.looks_at, k.hungry_at, k.bites_at, k.squeals_at, k.full_until]);
             h.body(&m.body);
             for g in &m.maw { h.grain(g); }
+            // Only what there is of it, as everywhere here.
+            if m.lungs.has() { m.lungs.decides(&mut |v| h.n(v)); }
         }),
+        part("air", &|h| smoke.decides(|v| h.n(v))),
         part("floor", &|h| {
             h.i(&[f.seed as i32, f.w, f.h, f.toll, f.free_gems, f.exit_room as i32]);
             h.f(&[f.start.0, f.start.1, f.exit.0, f.exit.1]);
             for (t, g) in f.tiles.iter().zip(&f.flags) { h.n((*t as u64) << 8 | *g as u64); }
             h.u(&f.opened);
+            // Only where there is one, so that a tape from before there were any still holds.
+            if landing.on { h.t(landing); }
             for r in &f.rooms { h.i(&[r.kind as i32, r.x, r.y, r.w, r.h]); h.b(&[r.visited, r.charted, r.marked, r.felt]); }
+        }),
+        // Where the ground of one place comes up in another.
+        part("hems", &|h| {
+            for (i, of, n) in &hems.seeps { h.i(&[*i as i32, *of as i32]); h.f(&[*n]); }
+            for (x, y) in &hems.steams { h.f(&[*x, *y]); }
         }),
         part("doors", &|h| {
             for d in &f.doors { h.i(&[d.kind as i32, d.x, d.y, d.hits]); h.f(&[d.open, d.grate_until]); h.b(&[d.locked, d.barred, d.jammed, d.seen, d.broken]); }
@@ -475,6 +516,9 @@ pub fn sums(w: &World) -> Vec<(&'static str, u64)> {
             for k in &w.building.falls { h.n(k.thing as u64); h.f(&[k.x, k.y, k.at]); }
             for i in &w.building.held { h.n(*i as u64); }
             h.n(w.building.rests.len() as u64);
+            for k in &f.walls.of { h.i(&[k.x, k.y]); k.told(|n| h.n(n)); }
+            h.f(&[s.fell_on]);
+            for (who, gone, t) in &s.used { h.n(*who as u64); h.f(&[*gone, *t]); }
         }),
         part("stores", &|h| for k in stores { h.u(&[k.gate, k.stuff as usize]); h.f(&[k.left, k.from.unwrap_or(-1.)]); }),
         part("secrets", &|h| {
@@ -482,6 +526,7 @@ pub fn sums(w: &World) -> Vec<(&'static str, u64)> {
             for k in &secrets.stowed { h.u(&[k.thing]); }
             for k in &secrets.seams { h.u(&[k.thing]); h.f(&[k.left]); }
             for k in &secrets.frozen { h.f(&[k.at.0, k.at.1]); }
+            if let Some(m) = &secrets.mouth { h.i(&[m.seam.0, m.seam.1]); h.u(&[m.likes as usize, m.had as usize]); h.f(&[m.purse]); }
         }),
         part("hoard", &|h| {
             for c in hoard { h.u(&[c.thing, c.whose as usize]); h.t(&c.holds); h.b(&[c.known]); }
@@ -489,7 +534,8 @@ pub fn sums(w: &World) -> Vec<(&'static str, u64)> {
             if odds.draw.what.is_some() || odds.known.is_some() { h.t(odds); }
         }),
         part("furniture", &|h| for k in &w.props { h.n(k.thing as u64); h.n(k.holds.map_or(0, |s| s as u64 + 1)); h.f(&[k.left, k.hole.0, k.hole.1, k.sunk]); h.body(&k.body); }),
-        part("lost", &|h| for l in &w.lost { h.i(&[l.id as i32, l.owner as i32, l.figure as i32]); h.b(&[l.rests, l.suit.is_some()]); h.f(&[l.at.0, l.at.1, l.at.2, l.v.0, l.v.1, l.v.2, l.spin.0, l.spin.1, l.spin.2, l.t, l.suit.unwrap_or(0.)]); for q in &l.parts { h.f(&[q.at.0, q.at.1, q.at.2]); } if let Some(k) = &l.shard { h.f(&[k.mass]); h.b(&[k.rooted]); h.n(k.of as u64); } h.body(&l.body); }),
+        part("lost", &|h| for l in &w.lost { h.i(&[l.id as i32, l.owner as i32, l.figure as i32]); h.b(&[l.rests, l.suit.is_some()]); h.f(&[l.at.0, l.at.1, l.at.2, l.v.0, l.v.1, l.v.2, l.spin.0, l.spin.1, l.spin.2, l.t, l.suit.unwrap_or(0.)]); for q in &l.parts { h.f(&[q.at.0, q.at.1, q.at.2]); } if let Some(k) = &l.shard { h.f(&[k.mass]); h.b(&[k.rooted]); h.n(k.of as u64); h.n(k.goods.map_or(0, |i| i as u64 + 1)); } if let Some(k) = &l.wear { h.t(k); } h.body(&l.body); }),
+        part("lying", &|h| for l in &w.lying { h.n(l.thing as u64); h.f(&[l.h, l.turn.0.0, l.turn.0.1, l.turn.0.2, l.turn.1.0, l.turn.1.1, l.turn.1.2]); h.b(&[l.perched]); }),
         part("grains", &|h| { for g in &w.grains { h.grain(g); } h.n(s.pieces.len() as u64); for (i, k) in s.heaps.iter().enumerate().filter(|k| *k.1 > 0) { h.n((i as u64) << 16 | *k as u64); } }),
         part("fires", &|h| { for k in &w.fires { h.i(&[k.x, k.y]); h.f(&[k.heat, k.fuel]); } for (at, by) in &s.sparks { h.i(&[at.0, at.1, *by as i32]); } for at in &s.doused { h.i(&[at.0, at.1]); } }),
         part("pools", &|h| for c in &w.pools.cells { h.n((c.at as u64) << 8 | c.stuff as u64); h.f(&[c.deep, c.warm]); }),
@@ -505,8 +551,17 @@ pub fn sums(w: &World) -> Vec<(&'static str, u64)> {
             h.t(&life.climes);
             for m in &w.mobs { h.n(m.id as u64); h.t(&m.soul); }
         }),
-        part("weather", &|h| if sky.on { h.n(sky.seed as u64); h.n(sky.clock.to_bits()); h.n(sky.ahead.to_bits()); h.n(sky.out.to_bits()); h.f(&[sky.soaked, sky.lying]); h.t(&sky.fixed); }),
+        part("weather", &|h| if sky.on { h.n(sky.seed as u64); h.n(sky.clock.to_bits()); h.n(sky.ahead.to_bits()); h.n(sky.out.to_bits()); h.f(&[sky.soaked, sky.lying]); h.t(&sky.fixed); if stars.had > 0 { h.n(stars.had as u64); } if let Some(s) = w.star_at() { h.f(&[s.0, s.1, s.2]); } }),
+        part("snow", &|h| if sky.on { h.n(w.snow.all); h.f(&[w.snow.peak]); for r in &w.snow.roofs.all { h.n(r.tile as u64); for f in r.on { h.n(crate::snow::shown(f) as u64); } } for c in &w.snow.caps { h.n(c.thing as u64); h.n(crate::snow::shown(c.on) as u64); } }),
+        part("litter", &|h| if sky.on { h.n(w.litter.all); }),
+        part("clouds", &|h| { for g in &clouds.grains { h.n(*g as u64); } for l in &clouds.load { h.n(*l as u64); } for c in clouds.charge.iter().chain(&clouds.warm) { h.n(*c as u64); } h.n(clouds.air as u64); h.f(&[clouds.waits()]); h.f(&[clouds.drift.0, clouds.drift.1]); }),
         part("green", &|h| for t in &green.tufts { h.n(t.sort as u64); h.f(&[t.high, t.full, t.worn, t.burnt]); }),
+        part("roots", &|h| for r in &roots.runs {
+            h.i(&[r.f as i32, r.room as i32, r.grips as i32]); h.b(&[r.gone]);
+            for b in &r.way { h.f(&[b.at.0, b.at.1, b.at.2, b.thick]); }
+            h.f(&r.sap); h.f(&r.bad); h.f(&r.cold); h.f(&[r.sway.0, r.sway.1]);
+            h.body(&r.body);
+        }),
         part("trials", &|h| {
             if let Some(a) = &w.arena { h.f(&[a.x, a.y, a.from, a.until, a.angle, a.inner, a.outer]); h.i(&[a.arms as i32, a.room]); }
             if let Some(m) = &w.memory { h.i(&[m.room, m.show, m.expect as i32]); h.i(&m.order); h.f(&[m.t]); h.b(&[m.playing]); }
@@ -521,9 +576,10 @@ pub fn sums(w: &World) -> Vec<(&'static str, u64)> {
             h.f(&[s.stride, s.loud_at, s.still, s.lamp_for, s.draft_at, s.beat_t, s.pitch, s.swing_tilt, s.coming, s.hiss_at, s.frost_at]);
             h.b(&[s.dirty, s.struck, s.books_used, s.told_husk, s.told_dull]); h.b(&s.bought);
             h.i(&[s.heat_band as i32, s.next_id as i32, s.same_side as i32, s.lore_seed as i32, s.beat as i32, s.sink as i32]);
-            h.t(&(s.plate_under, s.edge)); h.u(&s.drawn);
+            h.t(&(s.plate_under, s.edge));
             for (of, n) in s.salvaging.all() { h.i(&[of as i32, n as i32]); }
-            for n in &s.owing { h.n(*n as u64); }
+            for d in &s.darts { h.f(&d.sums()); }
+            for n in s.owing.iter() { h.n(*n as u64); }
             // What the shopkeeper is short of says what he pays for later.
             if let Some(c) = &s.commission { h.i(&[c.stuff as i32, c.grains as i32, c.gems]); h.b(&[c.paid]); }
         }),

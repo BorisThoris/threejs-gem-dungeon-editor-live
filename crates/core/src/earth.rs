@@ -16,7 +16,7 @@ pub const CLEAR: [(f32, f32, f32, f32); 3] = [(43., 48.5, 47., 51.5), (65., 51.,
 /// The middle of the length of wall that came down.
 pub const SLUMP: (f32, f32) = (51.5, 57.);
 
-fn off(at: (f32, f32), b: (f32, f32, f32, f32)) -> f32 { (b.0 - at.0).max(at.0 - b.2).max(0.).hypot((b.1 - at.1).max(at.1 - b.3).max(0.)) }
+pub(crate) fn off(at: (f32, f32), b: (f32, f32, f32, f32)) -> f32 { (b.0 - at.0).max(at.0 - b.2).max(0.).hypot((b.1 - at.1).max(at.1 - b.3).max(0.)) }
 
 /// How much earth lies on the ground there.
 pub fn lies(seed: u32, x: i32, y: i32) -> f32 {

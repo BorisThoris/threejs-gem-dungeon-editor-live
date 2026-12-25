@@ -27,15 +27,26 @@ pub fn says(s: Stuff) -> Vec<(Trait, String)> {
     if bank::slick(s) { t.push((Trait::Slick, "Slick underfoot.")); }
     if bank::sears(s) { t.push((Trait::Sears, "Sets light to what it touches.")); }
     if k.tinder >= 0.8 { t.push((Trait::Fire, "Burns at a touch.")); } else if k.tinder > 0. { t.push((Trait::Fire, "Burns.")); } else if k.flow.is_none() && !bank::sears(s) { t.push((Trait::Fire, "Does not burn.")); }
+    // What burns only in the air is told of with the air.
+    t.retain(|t| t.0 != Trait::Fire || t.0.of(s));
     if let Some(g) = k.grows {
         if g.hush > 0. { t.push((Trait::Hushes, "Swallows footsteps.")); }
         if g.light > 0 { t.push((Trait::Shines, "Shines, on you as well.")); }
         if g.holds { t.push((Trait::Stills, "What lies in it lies still.")); }
     }
+    if Trait::Heaps.of(s) { t.push((Trait::Heaps, "Lies in a heap, and slides where that is too steep.")); }
     if Trait::Runs.of(s) { t.push((Trait::Runs, "Runs, and lies in pools.")); }
     let mut t: Vec<(Trait, String)> = t.into_iter().map(|(k, w)| (k, w.into())).collect();
     if let Some((_, into)) = k.warmth.melts { t.push((Trait::Melts, format!("Warm, it is {}.", name(into)))); }
     if let Some((_, into)) = k.warmth.freezes { t.push((Trait::Freezes, format!("Cold enough, it is {}.", name(into)))); }
+    if let Some((_, _, into)) = k.warmth.bakes { t.push((Trait::Bakes, format!("A long fire makes {} of it.{}", name(into), if bank::rests(s).is_some() { " Wet, it bursts." } else { "" }))); }
+    if let Some(a) = k.airs {
+        let does = [(a.hides >= 0.5, "hides things"), (a.chokes >= 0.3, "chokes"), (a.scalds > 0., "scalds"), (a.fuel > 0., "burns all at once")].into_iter().filter(|d| d.0).map(|d| d.1);
+        let lies = if a.rises > 0.6 { "rises" } else if a.rises < 0.2 { "lies low" } else { "hangs in the air" };
+        t.push((Trait::Airs, format!("As {} it {}.", a.name, std::iter::once(lies).chain(does).collect::<Vec<_>>().join(", "))));
+    }
+    // What the air of it is has a page of its own.
+    if let Some(v) = bank::fumes(s).filter(|v| *v != s) { t.push((Trait::Airs, format!("Over a fire it goes up as {}.", v.row().airs.map_or(name(v), |a| a.name)))); }
     if let Some(h) = s.hone() { t.push((Trait::Hones, format!("As an edge: {}.", h.says))); }
     t
 }
@@ -63,7 +74,7 @@ const GAP: f32 = 4.;
 
 impl Ui {
     pub(crate) fn handbook(&mut self, ctx: &Ctx, pen: &mut Pen, acts: &mut Vec<Action>) {
-        if ctx.world.is_some() { self.scrim(ctx, pen, 0.6); } else { pen.rect(r(0., 0., ctx.w, ctx.h), crate::menus::NIGHT); }
+        if ctx.world.is_some() { self.scrim(ctx, pen, 0.6); } else { pen.night(ctx.w, ctx.h); }
         let known = &ctx.records.learnt;
         let mut room = self.window(ctx, pen, 580., 400., "Handbook");
         let wide = room.w > 420.;

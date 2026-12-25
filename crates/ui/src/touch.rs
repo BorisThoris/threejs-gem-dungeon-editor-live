@@ -90,7 +90,7 @@ impl Ui {
             let busy = match what { Touch::Attack => hud::recovering(w, false), Touch::Shove => hud::recovering(w, true), _ => 0. };
             let face = r(x - 19., y - 19., 38., 38.);
             let c = fade(WHITE, if live && busy <= 0. { 0.95 } else { 0.4 });
-            if what == Touch::Attack { pen.sprite_in(self.art.weapon(w.player.weapon), face.inset(5.), c); } else { pen.icon_mid(icon, face, c); }
+            if what == Touch::Attack { pen.sprite_in(self.art.held(&w.player.gear, w.player.weapon), face.inset(5.), c); } else { pen.icon_mid(icon, face, c); }
             if what == Touch::Power {
                 let k = crate::power::pays(w);
                 pen.line(r(x - 19., y - 14., 38., 8.), Al::Mid, w.player.craft.power.name(), if live { PALE } else { DIM }, On::Strip);
@@ -102,7 +102,9 @@ impl Ui {
         let map = hud::corner(ctx);
         self.touch.regions.push(TouchRegion { what: Touch::Map, x: map.x, y: map.y, w: map.w, h: map.h, round: false });
         // The mark is beside the bag, for what the floor has noticed is said under the map.
-        for (what, icon, i, k) in [(Touch::Pause, Icon::Bars, 0., 0.), (Touch::Bag, Icon::Bag, 0., 1.), (Touch::Mark, Icon::MMark, 1., 1.)] {
+        // Over the mark, what was taken up is laid down again; a key goes before it, from where the keys are counted.
+        let lays = (w.player.keys == 0 && w.player.found().is_some()).then_some((Touch::DropKey, Icon::ArrowD, 1., 0.));
+        for (what, icon, i, k) in [(Touch::Pause, Icon::Bars, 0., 0.), (Touch::Bag, Icon::Bag, 0., 1.), (Touch::Mark, Icon::MMark, 1., 1.)].into_iter().chain(lays) {
             let b = r(map.x - 28. - i * 32., map.y + k * 30., 24., 24.);
             pen.nine(crate::sheet::Nine::Belt, b, if self.touch.held.contains(&what) { GOLD } else { WHITE });
             pen.icon_mid(icon, b, WHITE);

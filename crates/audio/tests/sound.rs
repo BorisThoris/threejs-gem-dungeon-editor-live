@@ -131,7 +131,8 @@ fn every_piece_plays_and_none_drowns_the_rest() {
 #[test]
 fn walls_and_distance_tell() {
     let (mut open, mut shut) = (0, 0);
-    for seed in 5..9 {
+    // Some first rooms stand so open that hardly anything near is behind a wall.
+    for seed in 5..21 {
         let w = World::new(seed, Delver::Vagrant);
         let (f, p) = (&w.floor, &w.player);
         let mut ears = Ears::default();
@@ -413,7 +414,7 @@ fn what_is_played_above_is_quiet_and_leaves_off() {
 }
 #[test]
 fn wind_rain_and_what_sings_are_heard_and_do_not_shout() {
-    for (hum, x) in [(Hum::Wind, 0.2), (Hum::Wind, 1.), (Hum::Rain, 0.2), (Hum::Rain, 1.), (Hum::Small, 0.), (Hum::Small, 1.)] {
+    for (hum, x) in [(Hum::Wind, 0.2), (Hum::Wind, 1.), (Hum::Rain, 0.2), (Hum::Rain, 1.), (Hum::Small, 0.5), (Hum::Small, 2.), (Hum::Leaves, 0.), (Hum::Leaves, 1.)] {
         let mut a = Audio::new(SR, 9);
         let mut held = [OFF; HUMS];
         held[hum as usize] = Level { gain: 0.6, x, ..OFF };

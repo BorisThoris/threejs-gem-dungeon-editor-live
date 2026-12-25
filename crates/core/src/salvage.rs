@@ -96,7 +96,9 @@ impl World {
             self.come_down(f, &mut prop.body, &pose, within);
             prop.settle(f, &pose);
             self.events.push(Event { kind: Ev::Chip, x: t.x, y: t.y, h: 0.4, n: f as usize as f32, cells: club.len() as u64, mob: None });
-            self.noise(t.x, t.y, crate::tuning::noise::HIT, false);
+            let (of, x, y) = (crate::groan::mostly(f), t.x, t.y);
+            self.noise(x, y, crate::tuning::noise::HIT, false);
+            self.flies_off(of, crate::flakes::colour(of), 12, (x, y, 0.4), None, 1., 0.8);
             self.grasp(m, club);
         }
         self.sim.pose = pose;

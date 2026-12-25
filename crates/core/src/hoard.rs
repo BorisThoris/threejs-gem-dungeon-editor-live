@@ -59,6 +59,8 @@ impl Whose {
 pub struct Coffer { /// Its place in `floor.things`.
     pub thing: usize, pub whose: Whose, pub holds: Vec<What>, /// It has been knocked, and heard.
     pub known: bool }
+crate::pack::pack!(Coffer { thing, whose, holds, known });
+crate::pack::pack_all!(Whose);
 
 /// How a thing fares when what it is in is broken.
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Debug)]
@@ -119,11 +121,11 @@ impl World {
         let n = |of: &[ThingKind]| f.things.iter().filter(|t| !t.gone && t.room == r && of.contains(&t.kind)).count();
         let purpose = f.site(r).purpose;
         match whose {
-            Whose::Pedlar => n(&[Crate, Barrel, Shelf]) >= 2,
+            Whose::Pedlar => matches!(purpose, Purpose::Market | Purpose::Haven) || n(&[Crate, Barrel, Shelf]) >= 2,
             Whose::Thief => f.doors.iter().filter(|d| d.kind != DoorKind::Crack && (d.room == r || d.other == r)).count() == 1 || n(&[Nest]) > 0,
             Whose::Watch => matches!(purpose, Purpose::Barracks | Purpose::Armoury | Purpose::Prison) || self.mobs.iter().any(|m| m.room == r as i32 && matches!(m.kind, MobKind::Bonehand | MobKind::Sentry)),
-            Whose::Smith => n(&[Forge, Anvil]) > 0 || f.rooms[r].biome == Biome::Ember,
-            Whose::Dead => purpose == Purpose::Chapel || f.rooms[r].biome == Biome::Bone || n(&[Bones]) >= 2,
+            Whose::Smith => purpose == Purpose::Workshop || n(&[Forge, Anvil]) > 0 || f.rooms[r].biome == Biome::Ember,
+            Whose::Dead => matches!(purpose, Purpose::Chapel | Purpose::Shrine) || f.rooms[r].biome == Biome::Bone || n(&[Bones]) >= 2,
         }
     }
     /// A place against a wall with room to stand in front of it, where it is in nobody's way; and which way it faces.
@@ -137,7 +139,7 @@ impl World {
                 let wall = |k: f32| { let i = f.idx(x - dx + dy * k, y - dy + dx * k); f.tiles[i] == Tile::Wall && f.door_at[i] < 0 };
                 if !(-1..=1).all(|k| wall(k as f32)) || self.building.weak_at((x - dx) as i32, (y - dy) as i32).is_some() { continue; }
                 // Two steps clear in front, and one to each side of the first.
-                let clear = |a: f32, b: f32| { let i = f.idx(a, b); f.tiles[i] == Tile::Floor && f.flags[i] & SOLID == 0 && f.room_at[i] == room as i16 && !f.things.iter().any(|t| !t.gone && is_trap(t.kind) && f.idx(t.x, t.y) == i) };
+                let clear = |a: f32, b: f32| { let i = f.idx(a, b); f.tiles[i] == Tile::Floor && f.flags[i] & SOLID == 0 && f.room_at[i] == room as i16 && !f.things.iter().any(|t| !t.gone && in_floor(t.kind) && f.idx(t.x, t.y) == i) };
                 if (1..=2).all(|k| clear(x + dx * k as f32, y + dy * k as f32)) && clear(x + dx + dy, y + dy + dx) && clear(x + dx - dy, y + dy - dx) { all.push((x, y, dy.atan2(dx))); }
             }
         }

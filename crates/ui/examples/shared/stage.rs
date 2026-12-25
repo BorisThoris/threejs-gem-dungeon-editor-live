@@ -55,11 +55,11 @@ pub fn right() -> Press { at(|p| p.right = true) }
 pub fn ok() -> Press { at(|p| p.accept = true) }
 
 fn some_records() -> Records {
-    Records { runs: 23, escapes: 4, best_haul: 17, deepest: 4, fastest: 1284., gems_ever: 188, escaped_as: vec![Delver::Vagrant, Delver::Courier, Delver::Pilgrim], deeds: vec![Deed::Escape, Deed::Haul, Deed::NotToday, Deed::ThroughWall], last_delver: Some(Delver::Robber),
+    Records { runs: 23, escapes: 4, best_haul: 17, deepest: 4, fastest: 1284., gems_ever: 188, escaped_as: vec![Delver::Vagrant, Delver::Courier, Delver::Pilgrim], deeds: vec![Deed::Escape, Deed::Haul, Deed::NotToday, Deed::ThroughWall], last_delver: Some(Delver::Robber), counted: 0,
         // A little of everything there is to find out, as an old hand's own save has it.
         learnt: Records::from_text("rec1 stuffs=bone,iron,cloth,flesh,ember,ether,ash,water,lamp_oil,tallow,slag,bile met=water+ember,lamp_oil+ember,slag+water told=pieces,wound_bleed,wound_chill,wound_burn,wound_arm,wound_leg,page_iron,page_bone,page_cloth,page_flesh \
             did=lamp_oil+slick,lamp_oil+fire,iron+blade,iron+fire,bone+blade,water+carries,slag+sears,flesh+fire found=lamp_oil+made_oilstore,lamp_oil+in_timber,water+bent_wet,water+in_cistern,iron+made_smithy,iron+in_ember,bone+in_bone \
-            beasts=bonehand+seen,bonehand+clad,bonehand+struck,bonehand+cut,rat+seen,rat+struck,rat+killed,warden+seen,harrier+seen,louse+seen lost=bonehand+walk,bonehand+grip ate=rat+flesh,rat+tallow").learnt, open: 0, odd: Default::default() }
+            beasts=bonehand+seen,bonehand+clad,bonehand+struck,bonehand+cut,rat+seen,rat+struck,rat+killed,warden+seen,harrier+seen,louse+seen lost=bonehand+walk,bonehand+grip ate=rat+flesh,rat+tallow").learnt, open: 0, ..Default::default() }
 }
 /// Someone halfway down floor two with a bit of everything.
 pub fn run(seed: u32, who: Delver) -> World {
@@ -116,9 +116,9 @@ pub fn scenes() -> Vec<Scene> {
         s("handbook_new", Some(base()), true, vec![down(), down(), down(), ok()]),
         s("records", None, false, vec![up(), up(), up(), ok()]),
         s("options", None, false, vec![up(), up(), ok(), down()]),
-        s("options_wounds", None, false, { let mut k = vec![up(), up(), ok()]; k.extend(vec![down(); 17]); k }),
+        s("options_wounds", None, false, { let mut k = vec![up(), up(), ok()]; k.extend(vec![down(); 19]); k }),
         Scene { device: Device::Pad, ..s("handbook_wounds", None, false, vec![down(), down(), down(), ok(), up(), right(), right(), down()]) },
-        s("options_keys", None, false, { let mut k = vec![up(), up(), ok()]; k.extend(vec![down(); 18]); k.push(ok()); k }),
+        s("options_keys", None, false, { let mut k = vec![up(), up(), ok()]; k.extend(vec![down(); 20]); k.push(ok()); k }),
     ];
     let downs = |n: usize, mut to: Vec<Press>| { to.extend(vec![down(); n]); to };
     for (name, n) in [("handbook_full", 19), ("handbook_oil", 8)] { v.push(s(name, Some(base()), true, downs(n, vec![down(), down(), down(), ok()]))); }
@@ -240,6 +240,11 @@ pub fn scenes() -> Vec<Scene> {
         v.push(Scene { device: Device::Pad, ..s("forge_coals", Some(w), true, vec![]) });
         let w = at_work(ThingKind::Anvil, &[(Wood, 20)]);
         v.push(s("forge_bare", Some(w), true, vec![down()]));
+        // At a forge, with as much iron as an arm takes and an iron hand gone cold and half eaten: the longest the list gets.
+        let mut w = at_work(ThingKind::Forge, &[(Iron, 400), (Bone, 412), (Wood, 200)]);
+        w.player.ether = 60.;
+        w.lab_limb(gem_core::limbs::Place::Hands, Iron, 0.4);
+        v.push(s("forge_arm", Some(w), true, vec![up(), up()]));
     }
     v.push(s("satchel_edge", Some(crafted()), true, { let mut k = vec![down(), ok()]; k.extend(vec![right(); 4]); k }));
 
@@ -332,6 +337,7 @@ pub fn scenes() -> Vec<Scene> {
     let mut w = base();
     all_known(&mut w);
     v.push(s("map", Some(w), true, vec![down(), down(), ok()]));
+    v.push(s("map_before", Some(base()), true, vec![down(), down(), ok()]));
 
     let mut w = base();
     (w.phase, w.phase_t, w.depth, w.toll) = (Phase::Descend, 2., 3, 7);
@@ -401,12 +407,13 @@ pub fn play(ui: &mut Ui, sc: &mut Scene, w: f32, h: f32, out: &mut UiFrame, mut 
     let mut settings = sc.settings.clone();
     let mut acts = vec![];
     if let Some(t) = sc.toast { ui.say(t); }
+    ui.kept = "The Rootwater Works, 2 lives".into();
     if sc.name.starts_with("forge") { ui.open_forge(); }
     let world = &mut sc.world;
     let mut frame = |ui: &mut Ui, world: &Option<World>, events: &[Event], press: Press, t: f32, out: &mut UiFrame| {
         let to = |x: f32, y: f32, z: f32| { let p = world.as_ref().map_or((0., 0.), |w| (w.player.x, w.player.y)); (w / 2. + (x - p.0) * 20., h / 2. + (y - p.1) * 15. - z * 15.) };
         if let Some(world) = world { ui.events(world, events); }
-        let ctx = Ctx { w, h, time: t, dt: 1. / 30., press, device: sc.device, world: world.as_ref(), paused: sc.paused, view: View { yaw: world.as_ref().map_or(0., |w| w.player.face), pitch: 0. }, records: &sc.records, can_resume: sc.resume, version: "2.0.0", key_name: &key_name, to_screen: &to, can_exit: true, panel: sc.panel.as_ref(), tools: sc.panel.is_some() };
+        let ctx = Ctx { speech: None, w, h, time: t, dt: 1. / 30., press, device: sc.device, world: world.as_ref(), paused: sc.paused, view: View { yaw: world.as_ref().map_or(0., |w| w.player.face), pitch: 0. }, records: &sc.records, can_resume: sc.resume, version: "2.0.0", key_name: &key_name, to_screen: &to, can_exit: true, panel: sc.panel.as_ref(), tools: sc.panel.is_some() };
         acts.extend(ui.frame(&ctx, &mut settings, out));
     };
     let mut t = 1.;

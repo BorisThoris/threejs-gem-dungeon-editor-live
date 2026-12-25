@@ -46,7 +46,8 @@ impl Deep {
 /// What a grain is, in the builder's words. The bank's word for it is `stuff`.
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Hash)]
 #[repr(u8)]
-pub enum Of { Stone, Mortar, Earth, Pebble, Wood, /// Wood where it is split.
+pub enum Of { Stone, Mortar, Earth, Pebble, Wood, /// Wood that has hung in the smoke of lamps for as long as the house stands.
+    Oak, /// Wood where it is split.
     Split, Iron, Rust, Brick, /// Red brick, never burnt black.
     Clay, /// What is left of a mortar that has been in the fire for years.
     Soot, Tile, Glaze, Bronze, Verdigris, Slime, /// Stone as pale as what it holds.
@@ -54,10 +55,11 @@ pub enum Of { Stone, Mortar, Earth, Pebble, Wood, /// Wood where it is split.
     Dark, /// Coals.
     Glow }
 impl Of {
-    /// The bank's word for it. It has none for mortar, brick, tile and earth yet: they are stone to the rules, as all of a wall was before.
+    /// The bank's word for it. Tile and glaze are brick with a skin; what grows on them is no more than a colour yet.
     pub fn stuff(self) -> Stuff {
         use Of::*;
-        match self { Wood | Split => Stuff::Wood, Iron | Rust => Stuff::Iron, Bronze | Verdigris => Stuff::Gold, Of::Bone => Stuff::Bone, Glow => Stuff::Ember, _ => Stuff::Stone }
+        match self { Wood | Oak | Split => Stuff::Wood, Iron | Rust => Stuff::Iron, Bronze | Verdigris => Stuff::Gold, Of::Bone => Stuff::Bone, Glow => Stuff::Ember,
+            Brick | Of::Clay | Tile | Glaze => Stuff::Brick, Mortar | Soot => Stuff::Lime, Of::Earth => Stuff::Earth, Stone | Pebble | Slime | Pale | Dark => Stuff::Stone }
     }
     /// What it gives off of its own colour.
     pub fn glow(self) -> f32 { if self == Of::Glow { 0.3 } else { 0. } }
@@ -68,7 +70,7 @@ impl Of {
             // Where it has just broken it is pale.
             Stone => mat(STONE).up(if face { 1.5 } else { 2.3 }),
             Mortar => if face { mat(STONE).up(0.9) } else { mat(LINEN).up(-0.6) },
-            Earth => mat(DRAB), Pebble => mat(STONE).up(1.2), Wood => mat(WOOD).up(1.3), Split => mat(WOOD).up(2.4),
+            Earth => mat(DRAB), Pebble => mat(STONE).up(1.2), Wood => mat(WOOD).up(1.3), Split => mat(WOOD).up(2.4), Oak => mat(DARK_IRON).up(0.7),
             Iron => mat(DARK_IRON).up(1.6), Rust => mat(RUST).up(0.7), Brick => mat(DARK_IRON).up(1.6), Clay => mat(RUST).up(1.1), Soot => mat(BLACK).up(0.4),
             Tile => mat(TEAL).up(1.3), Glaze => mat(BLUE).up(0.7), Bronze => mat(GOLD).up(-0.1), Verdigris => mat(TEAL).up(1.4), Slime => mat(MOSS).up(1.),
             Pale => mat(LINEN).up(0.75), Of::Bone => mat(BONE).up(1.), Dark => mat(STONE).up(-0.7), Glow => mat(FIRE).up(-1.2),
@@ -289,21 +291,10 @@ fn make(side: Side, look: usize, deep: Deep) -> Page {
     let at = |u: i32, v: i32| &bits[(v.rem_euclid(ROUND) * ROUND + u.rem_euclid(ROUND)) as usize];
     let mut steps: Vec<i32> = Vec::with_capacity(n * n);
     let mut leans: Vec<[f32; 3]> = Vec::with_capacity(n * n);
-    let top = |b: &Bit| b.of.mat(deep).ramp.len() as i32 * 2 - 2;
     for i in 0..n * n {
         let (u, v) = ((i % n) as i32, (i / n) as i32);
-        let b = at(u, v);
-        let high = |a: i32, c: i32| at(u + a, v + c).high.clamp(b.high - 3., b.high + 3.);
-        let (x, y) = ((high(-1, 0) - high(1, 0)) * 0.42, (high(0, -1) - high(0, 1)) * 0.42);
-        let long = (x * x + y * y + 1.).sqrt();
-        let lean = [x / long, y / long, 1. / long];
-        // What lies deeper than all about it is dark. More counts from above, where the light is.
-        let sunk: f32 = [(-1, 0), (1, 0), (0, -1), (0, 1), (-3, -3), (3, -3), (-3, 3), (3, 3), (0, 5)].iter().map(|&(a, c)| (at(u + a, v + c).high - b.high).clamp(-1., 6.)).sum::<f32>() / 9.;
-        // Light comes from above and the left, so what stands out throws its shade below and to the right.
-        let shade = if cast { (at(u - 1, v).high.max(at(u, v + 1).high).max(at(u - 1, v + 1).high) - b.high - 0.9).clamp(0., 2.) } else { 0. };
-        let lip = lean[0] * -0.45 + lean[1] * 0.75;
-        let light = b.tone + b.of.mat(deep).bias + 1.5 + lip * 1.35 - sunk * 0.45 - shade * 0.5 + b.high.min(10.) * 0.02;
-        steps.push(((light * 2.).round() as i32).clamp(0, top(b)));
+        let (step, lean) = lit(at(u, v), deep, |a, c| at(u + a, v + c).high, if cast { Sky::Cast } else { Sky::Picture });
+        steps.push(step);
         leans.push(lean);
     }
     // No grain stands alone: one whose shade nobody beside it has takes the one most of them do.
@@ -323,13 +314,46 @@ fn make(side: Side, look: usize, deep: Deep) -> Page {
         }
     }
     Page(bits.iter().zip(steps).zip(leans).map(|((b, s), normal)| {
-        let r = b.of.mat(deep).ramp;
-        let (p, q) = (r[s as usize / 2], r[(s as usize).div_ceil(2)]);
-        // Half a step is half-way between two colours of the ramp.
-        let rgb = [16, 8, 0].map(|k| (((p >> k & 255) + (q >> k & 255)).div_ceil(2)) as u8);
-        Laid { of: b.of, stone: b.stone, rgb, normal, out: b.high * GRAIN * 0.25, glow: b.of.glow() }
+        Laid { of: b.of, stone: b.stone, rgb: hue(b.of, deep, s), normal, out: b.high * GRAIN * 0.25, glow: b.of.glow() }
     }).collect())
 }
+/// Half a step is half-way between two colours of the ramp.
+fn hue(of: Of, deep: Deep, step: i32) -> [u8; 3] {
+    let r = of.mat(deep).ramp;
+    let (p, q) = (r[step as usize / 2], r[(step as usize).div_ceil(2)]);
+    [16, 8, 0].map(|k| (((p >> k & 255) + (q >> k & 255)).div_ceil(2)) as u8)
+}
+/// What light is in the colour already. Pictures have some that comes from above and the left, and what is cast has its shade too;
+/// real stones have none but what the open sky of the room leaves in their joints, for lamps do the rest.
+#[derive(Clone, Copy, PartialEq)]
+enum Sky { Picture, Cast, Real }
+/// Which half step of its ramp a grain has, and how it leans. `near`: how high the grains about it are, to the right and up.
+fn lit(b: &Bit, deep: Deep, near: impl Fn(i32, i32) -> f32, sky: Sky) -> (i32, [f32; 3]) {
+    let mat = b.of.mat(deep);
+    let high = |a: i32, c: i32| near(a, c).clamp(b.high - 3., b.high + 3.);
+    let (x, y) = ((high(-1, 0) - high(1, 0)) * 0.42, (high(0, -1) - high(0, 1)) * 0.42);
+    let long = (x * x + y * y + 1.).sqrt();
+    let lean = [x / long, y / long, 1. / long];
+    // What lies deeper than all about it is dark. More counts from above, where the light is.
+    let sunk: f32 = [(-1, 0), (1, 0), (0, -1), (0, 1), (-3, -3), (3, -3), (-3, 3), (3, 3), (0, 5)].iter().map(|&(a, c)| (near(a, c) - b.high).clamp(-1., 6.)).sum::<f32>() / 9.;
+    // Light comes from above and the left, so what stands out throws its shade below and to the right.
+    let shade = if sky == Sky::Cast { (near(-1, 0).max(near(0, 1)).max(near(-1, 1)) - b.high - 0.9).clamp(0., 2.) } else { 0. };
+    let lip = if sky == Sky::Real { 0. } else { lean[0] * -0.45 + lean[1] * 0.75 };
+    let light = b.tone + mat.bias + 1.5 + lip * 1.35 - sunk * 0.45 - shade * 0.5 + b.high.min(10.) * 0.02;
+    (((light * 2.).round() as i32).clamp(0, mat.ramp.len() as i32 * 2 - 2), lean)
+}
+
+/// A grain of something that lies there in truth, and in no picture: of what it is, how high it lies in grains, and how light its stuff is there.
+#[derive(Clone, Copy, PartialEq, Debug)]
+pub struct Lies { pub of: Of, pub high: f32, pub tone: f32 }
+/// What is seen of it. `near`: how high the grains about it are, so many to the right and up.
+pub fn seen(g: Lies, near: impl Fn(i32, i32) -> f32) -> Laid {
+    let b = Bit { of: g.of, stone: 0, high: g.high, tone: g.tone };
+    let (step, normal) = lit(&b, Deep::Face, near, Sky::Real);
+    Laid { of: g.of, stone: 0, rgb: hue(g.of, Deep::Face, step), normal, out: g.high * GRAIN, glow: g.of.glow() }
+}
+/// A squared beam `half` as wide as that is twice: the grain `along` it and `d` across from its middle. `id`: out of which tree.
+pub fn beam(along: i32, d: f32, half: f32, id: i32) -> Lies { let b = looks::beam(along, d, half, 0., id); Lies { of: Of::Oak, high: b.high, tone: b.tone } }
 
 #[cfg(test)]
 mod tests {
@@ -362,8 +386,8 @@ mod tests {
             if f.stone > 0 && b.stone > 0 { assert_eq!(f.stone, b.stone); both += 1; } else if f.stone != b.stone { if f.stone > 0 { over += 1; } else { filled += 1; } }
         }
         assert!(over * 50 < both, "{over} of {both}");
-        // The one thing with joints of its own is what the slot of a pier has been walled up with.
-        assert!((1..100).contains(&filled), "{filled}");
+        // The one thing with joints of its own is what a slot has been walled up with, and there is one in each storey.
+        assert!((1..2 * 100).contains(&filled), "{filled}");
     }
     #[test]
     fn only_whole_colours() {
@@ -398,7 +422,7 @@ mod tests {
         for (side, look) in [Side::Wall, Side::Floor, Side::Ceiling].into_iter().flat_map(|s| (0..LOOKS).map(move |l| (s, l))) { for deep in Deep::ALL {
             let p = leaf(side, look, deep);
             let of: std::collections::HashSet<Stuff> = p.all().iter().map(|g| g.stuff()).collect();
-            if deep == Deep::Face && side == Side::Wall { for s in [&[Stuff::Wood, Stuff::Iron, Stuff::Stone][..], &[Stuff::Stone], &[Stuff::Stone], &[Stuff::Stone, Stuff::Gold], &[Stuff::Iron, Stuff::Ember, Stuff::Stone], &[Stuff::Bone, Stuff::Stone]][look] { assert!(of.contains(s), "{look} has no {s:?}"); } }
+            if deep == Deep::Face && side == Side::Wall { for s in [&[Stuff::Wood, Stuff::Iron, Stuff::Stone][..], &[Stuff::Stone], &[Stuff::Stone], &[Stuff::Stone, Stuff::Gold, Stuff::Brick], &[Stuff::Iron, Stuff::Ember, Stuff::Brick, Stuff::Lime], &[Stuff::Bone, Stuff::Stone]][look] { assert!(of.contains(s), "{look} has no {s:?}"); } }
             for g in p.all() { let long: f32 = g.normal.iter().map(|k| k * k).sum(); assert!((long - 1.).abs() < 0.01 && g.out.is_finite()); }
             let colours: std::collections::HashSet<[u8; 3]> = p.all().iter().map(|g| g.rgb).collect();
             assert!(colours.len() <= 72, "{side:?} {look} {deep:?}: {} colours", colours.len());
@@ -409,7 +433,7 @@ mod tests {
     #[test]
     fn stone_lies_where_it_lay() {
         let sum = |all: &mut dyn Iterator<Item = u32>| all.flat_map(u32::to_le_bytes).fold(0x811c_9dc5u32, |h, k| (h ^ k as u32).wrapping_mul(0x0100_0193));
-        for (side, want) in [(Side::Wall, [3819674708, 3952044073, 3337721117, 2856234217, 1585403522]), (Side::Floor, [2390369012, 3337721117, 3337721117, 2856234217, 1106644677]), (Side::Ceiling, [1849628582, 3337721117, 3337721117, 2856234217, 3404246296])] {
+        for (side, want) in [(Side::Wall, [3692187691, 670542813, 3337721117, 2856234217, 1585403522]), (Side::Floor, [2390369012, 3337721117, 3337721117, 2856234217, 1106644677]), (Side::Ceiling, [1849628582, 3337721117, 3337721117, 2856234217, 3404246296])] {
             let mut own: Vec<u32> = Deep::ALL.iter().map(|d| sum(&mut leaf(side, 1, *d).all().iter().flat_map(|g| {
                 let ([r, gr, b], [x, y, z]) = (g.rgb.map(u32::from), g.normal.map(f32::to_bits));
                 [g.of as u32, g.stone as u32, r, gr, b, x, y, z, g.out.to_bits()]

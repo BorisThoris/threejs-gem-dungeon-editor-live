@@ -15,15 +15,15 @@ const BUBBLE: f32 = 6520.;
 /// known again.
 pub fn heard(e: &Event) -> f32 {
     let own = whim((e.x * 8.) as u32 ^ ((e.y * 8.) as u32) << 12);
-    (e.n as u32 & 63 | (e.cells as u32 & 63) << 6 | ((own * 15.99) as u32) << 12 | ((e.h > 0.3) as u32) << 16) as f32
+    (e.n as u32 & 127 | (e.cells as u32 & 127) << 7 | ((own * 15.99) as u32) << 14 | ((e.h > 0.3) as u32) << 18) as f32
 }
 pub fn play(k: &mut Kit, n: f32) {
     let n = n as u32;
-    let stuff = |i: u32| Stuff::ALL[(i & 63) as usize % Stuff::ALL.len()];
-    let (on, what, own) = (stuff(n), stuff(n >> 6), (n >> 12 & 15) as f32 / 15.);
+    let stuff = |i: u32| Stuff::ALL[(i & 127) as usize % Stuff::ALL.len()];
+    let (on, what, own) = (stuff(n), stuff(n >> 7), (n >> 14 & 15) as f32 / 15.);
     let thick = |s: Stuff| s.row().flow.map_or(0., |f| ((f.stands - 0.35) / 0.65).clamp(0., 1.).sqrt());
     let dull = 1. - 0.5 * thick(what).max(thick(on));
-    let runs = on.row().flow.is_some() && on.row().warmth.melts.is_none();
+    let runs = crate::touch::runs(on);
     // The tick of it going in, or being stopped.
     k.t(Tone { src: Noise, pass: Some(High), c: 2600. * dull, a: 0.0005, d: 0.006, amp: if runs { 0.08 } else { 0.22 }, send: 0.8, loose: 0.1, ..T });
     if runs {

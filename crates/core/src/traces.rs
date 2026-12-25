@@ -4,6 +4,7 @@
 
 use crate::map::*;
 use crate::nav::clear;
+use crate::pack::Pack;
 use crate::state::*;
 use crate::tuning::{DT, senses::*, wet::CELLS};
 use gem_matter::chills;
@@ -22,6 +23,34 @@ pub struct Traces {
     /// How much frost a cell had when this round first came to it, and which round that was: many edges reach one cell, and it
     /// grows no faster for that.
     had: Vec<(u8, u8)>,
+}
+/// What is written of them: the cells with anything on them and how much of each kind, and those that had frost lately. All
+/// others are clean.
+struct Marks { w: i32, h: i32, turn: usize, cells: Vec<u32>, levels: Vec<[u8; 3]>, frost: Vec<(u32, (u8, u8))> }
+crate::pack::pack!(Marks { w, h, turn, cells, levels, frost });
+impl Pack for Traces {
+    fn put(&self, o: &mut crate::pack::Out) {
+        // `of` says where each is in `cells`, and `rev` is for whoever draws them.
+        let Traces { w, h, rev: _, cells, much, of: _, turn, had } = self;
+        Marks {
+            w: *w, h: *h, turn: *turn, cells: cells.clone(), levels: cells.iter().map(|c| much.each_ref().map(|m| m[*c as usize])).collect(),
+            frost: had.iter().enumerate().filter(|h| *h.1 != (0, 0)).map(|(i, h)| (i as u32, *h)).collect(),
+        }.put(o);
+    }
+    fn get(i: &mut crate::pack::In) -> Option<Traces> {
+        let Marks { w, h, turn, cells, levels, frost } = Marks::get(i)?;
+        if !(0..=512 * CELLS).contains(&w) || !(0..=512 * CELLS).contains(&h) || levels.len() != cells.len() { return None; }
+        let n = (w * h) as usize;
+        let mut t = Traces { w, h, rev: 0, much: std::array::from_fn(|_| vec![0; n]), of: vec![0; n], turn, had: vec![(0, 0); n], cells };
+        for (k, c) in t.cells.iter().enumerate() {
+            let to = t.of.get_mut(*c as usize).filter(|o| **o == 0)?;
+            *to = k as u32 + 1;
+            for (m, l) in t.much.iter_mut().zip(levels[k]) { m[*c as usize] = l; }
+        }
+        for (c, h) in frost { *t.had.get_mut(c as usize)? = h; }
+        Some(t)
+    }
+    fn shape(s: &mut crate::pack::Shape) { Marks::shape(s); }
 }
 /// Steps of a trace that can be told apart.
 const SHADES: u8 = 32;
@@ -58,7 +87,7 @@ impl World {
         self.tread = Default::default();
         self.smoke = crate::smoke::Smoke::of(&self.floor, self.smoke.rev);
     }
-    pub(crate) fn senses_step(&mut self) { self.tread_step(); self.traces_step(); self.smoke_step(); self.groan_step(); self.drips_step(); }
+    pub(crate) fn senses_step(&mut self) { self.tread_step(); self.traces_step(); self.smoke_step(); self.groan_step(); self.drips_step(); self.song_step(); }
 
     /// Something as hot as fire has been at the floor about a point.
     pub(crate) fn chars(&mut self, x: f32, y: f32, r: f32, by: f32) {
@@ -66,6 +95,11 @@ impl World {
             let to = 300. * (1. - d / r) + 90. * (whim(c) - 0.5);
             if to > self.traces.much[Trace::Char as usize][c] as f32 && self.floor.tile(p.0, p.1).open() && clear(&self.floor, x, y, p.0, p.1, false) { self.traces.grow(Trace::Char, c, to, by); self.traces.much[Trace::Damp as usize][c] = 0; }
         }
+    }
+
+    /// Water comes down on the floor about a point, or stands in the air there.
+    pub(crate) fn damps(&mut self, x: f32, y: f32, r: f32) {
+        for (c, d, p) in round(&self.traces, x, y, r) { if self.floor.tile(p.0, p.1).open() { let to = 330. * (1. - d / r) + 60. * (whim(c) - 0.5); self.traces.grow(Trace::Damp, c, to, 60.); } }
     }
 
     fn traces_step(&mut self) {
@@ -133,9 +167,10 @@ mod tests {
         assert_eq!(w.traces.at(Trace::Char, 9.4, 6.4), black);
         // On the next floor there is only what that floor began with.
         w.enter(2);
+        // None of it comes along. Somebody may have had a fire on the next floor long ago (see `secrets::tales`): that is there for whoever comes.
         let mut fresh = World::lab(5);
         fresh.enter(2);
-        assert_eq!(w.traces.cells, fresh.traces.cells);
+        assert!(w.traces.cells == fresh.traces.cells && w.traces.much == fresh.traces.much);
     }
 
     #[test]

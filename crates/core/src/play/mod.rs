@@ -4,6 +4,7 @@
 //! done, never names, so whatever is added there is used without a word here.
 
 pub mod check;
+pub mod dig;
 pub mod fire;
 pub mod manner;
 pub mod tally;
@@ -31,6 +32,8 @@ pieces! {
     Whet,
     /// Goes for the plates of the dead, further than anybody else would.
     Suit,
+    /// Lets a stuff into its own body: at the forge, and off a slab.
+    Body,
     // --- `fire`
     /// Passes the blade through flame before a fight.
     Torch,
@@ -67,8 +70,8 @@ impl Style {
         match self {
             Style::Plain => &[],
             Style::Careful => &[Set, Mend, Whet, Suit, Bar, Belt, Shun],
-            Style::Brawler => &[Bind, Dip, Whet, Suit, Torch, Hunt],
-            Style::Tinkerer => &[Bind, Dip, Set, Draw, Mend, Whet, Suit, Break, Belt],
+            Style::Brawler => &[Bind, Dip, Whet, Suit, Body, Torch, Hunt],
+            Style::Tinkerer => &[Bind, Dip, Set, Draw, Mend, Whet, Suit, Body, Break, Belt],
             Style::Arsonist => &[Torch, Burn, Flood, Break, Dip, Belt],
             Style::Thief => &[Dark, Bar, Draw, Belt, Shun],
         }
@@ -117,7 +120,7 @@ impl Habits {
     pub(crate) fn arrived(&mut self, w: &World, e: &Errand, i: &mut Input) {
         use Piece::*;
         match e.piece {
-            Bind | Dip | Set | Draw | Mend | Whet | Suit => work::arrived(self, w, e, i),
+            Bind | Dip | Set | Draw | Mend | Whet | Suit | Body => work::arrived(self, w, e, i),
             Torch | Burn | Flood | Break => fire::arrived(self, w, e, i),
             Dark | Bar | Belt | Hunt | Shun => manner::arrived(self, w, e, i),
         }

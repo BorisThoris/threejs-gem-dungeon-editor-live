@@ -16,6 +16,8 @@ impl Ui {
     pub(crate) fn floor_card(&mut self, ctx: &Ctx, s: &Settings, pen: &mut Pen) {
         let Some(w) = ctx.world else { return };
         pen.rect(r(0., 0., ctx.w, ctx.h), INK);
+        // Down a stair in the dark, and out of it onto the landing: what floor this is, its own door says.
+        if w.landing.on { return; }
         let (name, line) = w.place();
         let (cx, cy) = ((ctx.w / 2.).round(), (ctx.h * 0.44).round());
         let glow = pen.sheet.glow;
@@ -53,7 +55,7 @@ impl Ui {
 
     pub(crate) fn crossroads(&mut self, ctx: &Ctx, pen: &mut Pen, acts: &mut Vec<Action>) {
         let Some(w) = ctx.world else { return };
-        pen.rect(r(0., 0., ctx.w, ctx.h), NIGHT);
+        pen.night(ctx.w, ctx.h);
         let tall = ctx.w < 460.;
         let mut room = r(8., 8., ctx.w - 16., ctx.h - FOOT - 12.);
         pen.title(room.top(18.), Al::Mid, "The last stair", GOLD);

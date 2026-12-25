@@ -72,7 +72,7 @@ fn square(at: vec3f, px: f32, i: u32, size: vec2f) -> vec4f {
     let way = p1.xy - p0.xy;
     let across = vec2f(-way.y, way.x);
     // The way bows, and a thread twists as it is drawn out.
-    let twist = sin(u * 9.0 + v.a.w * 40.0) * 28.0 * (1.0 - k) * k;
+    let twist = sin(u * 9.0 + v.a.w * 40.0) * 28.0 * size.y / 360.0 * (1.0 - k) * k;
     let z = mix(select(p0.z, p1.z, from_ui), select(p1.z, p0.z, to_ui), k);
     var at = vec3f(mix(p0.xy, p1.xy, k) + across * v.p.w * sin(k * 3.14159265) + normalize(across + vec2f(0.001, 0.0)) * twist, max(z, 0.12));
     // The strip can be read through all of it: a grain runs along above its edge, and goes in only where it belongs.
@@ -134,9 +134,9 @@ fn turned_(v: vec2f, a: f32) -> vec2f { let s = sin(a); let c = cos(a); return v
 /// In the scene, before the bloom. t1: shape, t2: light
 @fragment fn world(m: Mid) -> @location(0) vec4f {
     let px = vec2i(m.clip.xy);
-    if (m.at.z <= bayer(px)) { discard; }
-    if (m.at.w > 0.5) { return vec4f(m.color.rgb / g.out_.y, 0.0); }
     let p = g.eye.xyz + ray(m.clip.xy) * m.at.x;
+    if (m.at.z * gets_here(p) <= bayer_big(px)) { discard; }
+    if (m.at.w > 0.5) { return vec4f(m.color.rgb / g.out_.y, 0.0); }
     let light = light_at(px).rgb * g.out_.y + g.amb.rgb * 0.6 + vec3f(1.0, 0.7, 0.4) * beam(normalize(p - g.eye.xyz)) * g.hand_color[0].a * 0.8 / (1.0 + m.at.x * 0.25);
     return vec4f(to_linear(m.color.rgb) * mix(light, vec3f(1.9), m.color.a) / g.out_.y, 1.0);
 }

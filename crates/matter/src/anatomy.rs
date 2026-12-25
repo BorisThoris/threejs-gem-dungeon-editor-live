@@ -8,9 +8,10 @@ pub enum Can { See, /// How well it gets about: 1 whole, half on one leg, nothin
     Walk, /// To hold a thing, and to pick it up again.
     Grip, /// To hit with what it was made to hit with.
     Strike, Fly, /// To hit with a bare hand, either one.
-    Claw }
-impl Can { pub const ALL: [Can; 6] = [Can::See, Can::Walk, Can::Grip, Can::Strike, Can::Fly, Can::Claw];
-    pub fn name(self) -> &'static str { match self { Can::See => "see", Can::Walk => "walk", Can::Grip => "grip", Can::Strike => "strike", Can::Fly => "fly", Can::Claw => "claw" } } }
+    Claw, /// To say anything at all: it takes a jaw.
+    Talk }
+impl Can { pub const ALL: [Can; 7] = [Can::See, Can::Walk, Can::Grip, Can::Strike, Can::Fly, Can::Claw, Can::Talk];
+    pub fn name(self) -> &'static str { match self { Can::See => "see", Can::Walk => "walk", Can::Grip => "grip", Can::Strike => "strike", Can::Fly => "fly", Can::Claw => "claw", Can::Talk => "talk" } } }
 
 /// It can do `can` as well as the mean of these zones is there: not at all at `none` of them or less, fully from `full`.
 #[derive(Clone, Copy, Debug)]
@@ -42,6 +43,7 @@ const PLAIN: Anatomy = Anatomy { organs: &[], bleeds: None, straps: 0., hard: fa
 
 const fn organ(can: Can, of: &'static [Zone], none: f32, full: f32) -> Organ { Organ { can, of, none, full } }
 const EYES: Organ = organ(Can::See, &[Zone::Head], 0.25, 0.7);
+const JAW: Organ = organ(Can::Talk, &[Zone::Head], 0.4, 0.7);
 const LEGS: Organ = organ(Can::Walk, &[Zone::LegL, Zone::LegR], 0., 0.8);
 const HAND: Organ = organ(Can::Grip, &[Zone::ArmR], 0.3, 0.8);
 const ARMS: Organ = organ(Can::Claw, &[Zone::ArmL, Zone::ArmR], 0.3, 0.8);
@@ -55,7 +57,7 @@ pub fn anatomy(f: Figure) -> &'static Anatomy {
     use Figure::*;
     if let Some(s) = crate::sheet::of(f) { return &s.anatomy; }
     match f {
-        Bonehand | Ironhand => const { &Anatomy { organs: &[EYES, LEGS, HAND, TOOL, ARMS], bleeds: Some(Stuff::Tallow), straps: 0., ..PLAIN } },
+        Bonehand | Ironhand => const { &Anatomy { organs: &[EYES, LEGS, HAND, TOOL, ARMS, JAW], bleeds: Some(Stuff::Tallow), straps: 0., ..PLAIN } },
         Warden => const { &Anatomy { organs: &[EYES, LEGS, HAND, TOOL], bleeds: Some(Stuff::Slag), straps: 0.25, ..PLAIN } },
         Husk => const { &Anatomy { organs: &[EYES, LEGS, HAND, TOOL, ARMS], bleeds: None, straps: 0., ..PLAIN } },
         Cutpurse => const { &Anatomy { organs: &[EYES, LEGS, HAND], bleeds: Some(Stuff::Blood), straps: 0., ..PLAIN } },

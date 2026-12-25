@@ -13,6 +13,7 @@ use std::sync::OnceLock;
 const KEPT: &[(Made, &str, &str)] = &[
     (Made::Draft, "draft", DRAFT),
     (Made::Washhouse, "washhouse", include_str!("../rooms/washhouse.txt")),
+    (Made::Limepit, "limepit", include_str!("../rooms/limepit.txt")),
 ];
 /// What the draft is before anybody has changed it.
 pub const DRAFT: &str = include_str!("../rooms/draft.txt");

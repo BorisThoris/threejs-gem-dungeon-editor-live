@@ -83,7 +83,7 @@ fn on(w: &World) -> Option<crate::craft::Edge> { w.player.gear.bound.edges[w.pla
 /// What is on the blade is worth, counting an edge that is nearly gone as gone.
 fn now(w: &World, plate: f32) -> f32 { worth(w, on(w).filter(|e| e.left > EDGE_TAKES / 4).and_then(|e| e.stuff.hone()), plate) }
 /// There is enough of it for a whole edge, with what is left of one on the blade.
-fn enough(w: &World, s: Stuff) -> bool { w.player.craft.store.of(s) + on(w).filter(|e| e.stuff == s).map_or(0, |e| e.left) >= EDGE_TAKES }
+fn enough(w: &World, s: Stuff) -> bool { w.to_hand(s) >= EDGE_TAKES }
 /// The stuffs that would be better than what is on the blade, best first.
 fn better(w: &World) -> Vec<(Stuff, f32)> {
     let plate = plated(w);
@@ -128,6 +128,10 @@ pub(super) fn errands(h: &mut Habits, w: &World, out: &mut Vec<Errand>) {
             // Another's cut means taking off what one has.
             if match &p.gear.plates { None => his > 0.2, Some((f, _)) if *f == l.figure => mine < 0.9, _ => his > mine + 0.25 } { out.push(Errand { piece: Piece::Suit, id: l.id, x: l.at.0, y: l.at.1, near: 0.9, far: 8 + (20. * (1. - mine)) as u16, worth: 4 }); }
         }
+    }
+    if h.has(Piece::Body) {
+        let mould = w.moulds().is_some_and(|m| m.3);
+        for t in w.floor.things.iter().filter(|t| !t.gone && (t.kind == ThingKind::Forge && t.on && mould || t.kind == ThingKind::Bench && w.slab_open())) { out.push(Errand { piece: Piece::Body, id: t.id as u32, x: t.x, y: t.y, near: 1.2, far: 30, worth: 6 }); }
     }
     if h.has(Piece::Bind) { bind_errands(h, w, out); }
     if h.has(Piece::Dip) && p.weapon.info().balls == 0 && p.gear.bound.coats[p.weapon as usize].is_none() && p.blade_lit_until <= w.time && calm(w, 10.) {
@@ -192,6 +196,11 @@ pub(super) fn arrived(h: &mut Habits, w: &World, e: &Errand, i: &mut Input) {
     i.aim = Some(toward(w, e.x, e.y));
     match e.piece {
         Piece::Whet => press(h, w, e, "Mend", i),
+        Piece::Body => {
+            // Off a slab, the first that there is; it goes in the arm if it can.
+            if let Some((x, y)) = (0..3).find(|k| w.slab.heaps[*k].is_some()).and_then(|k| w.slab_spot(k)).filter(|_| w.slab.thing == Some(e.id as usize)) { i.aim = Some(toward(w, x, y)); i.pitch = -0.3; press(h, w, e, "Take", i); }
+            else { press(h, w, e, if w.player.limbs.of(crate::limbs::Place::Hands).is_some() { "Fill" } else { "Put" }, i); }
+        }
         Piece::Suit => { step_up(w, e, 0.5, i); press(h, w, e, "P", i); }
         Piece::Dip => {
             if p.gear.bound.coats[p.weapon as usize].is_some() { return; }
