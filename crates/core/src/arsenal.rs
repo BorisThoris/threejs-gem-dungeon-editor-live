@@ -16,9 +16,10 @@ pub struct Arms {
     pub kit: u8, pub head: u8, pub arrows: u8, pub stone: bool, pub conserve: bool,
     pub heard: Option<(f32, f32)>, pub clamp: Option<usize>, pub shutter: bool, pub braced: Option<usize>, pub device: u8, pub bulbs: [u8; 3], pub lining: u8, pub load: f32,
     pub shot: Vec<Shaft>, pub held: bool, pub pressed: bool, pub queued: bool,
+    pub beat: u8, pub taps: u8,
     pub anchor: u32, pub counter: f32, pub pull: bool, pub primed: bool, pub quick: bool,
 }
-crate::pack::pack!(Arms { steadied, heavy, wedged, draw, loaded, casting, kit, head, arrows, stone, conserve, heard, clamp, shutter, braced, device, bulbs, lining, load, shot, held, pressed, queued, anchor, counter, pull, primed, quick });
+crate::pack::pack!(Arms { steadied, heavy, wedged, draw, loaded, casting, kit, head, arrows, stone, conserve, heard, clamp, shutter, braced, device, bulbs, lining, load, shot, held, pressed, queued, beat, taps, anchor, counter, pull, primed, quick });
 
 impl Player {
     pub fn swing_times(&self) -> (f32, f32) {
@@ -40,6 +41,7 @@ impl Player {
 }
 impl Arms {
     pub fn clear_grip(&mut self) {
+        self.beat = 0; self.taps = 0;
         self.steadied = false; self.heavy = false; self.casting = false; self.wedged = false; self.draw = 0.; self.load = 0.; self.queued = false;
         self.counter = 0.; self.pull = false; self.quick = false; self.primed = false;
     }
@@ -108,13 +110,27 @@ impl World {
             else if ready && p.arms.draw > 0. { i.attack = true; }
         } else {
             if matches!(p.weapon, Bailiff | Ram | Caster | Surveyor | Pistol | Blunderbuss | Staff) { i.attack = fresh; }
-            if !ready && (fresh || heavy) && p.ready_at - self.time <= BUFFER && p.ready_at >= self.time { p.arms.queued = true; p.arms.primed = heavy; }
+            // Count press edges, never held frames. A quick triple click can pay for two returns.
+            let chain = follow(p.weapon, 2).is_some();
+            if p.act != Act::Attack && self.time > p.ready_at + LINK { p.arms.beat = 0; p.arms.taps = 0; }
+            if i.shove || heavy || i.next || i.prev { p.arms.taps = 0; }
+            let link = chain && matches!(p.arms.beat, 1 | 2) && !i.shove && !heavy && !p.arms.primed;
+            if link && fresh && !ready {
+                p.arms.taps = (p.arms.taps + 1).min(3 - p.arms.beat);
+            } else if !ready && (fresh || heavy) && p.ready_at - self.time <= BUFFER && p.ready_at >= self.time { p.arms.queued = true; p.arms.primed = heavy; }
             if ready {
                 let hard = heavy || p.arms.queued && p.arms.primed;
-                i.attack |= hard || p.arms.queued;
+                let clicked = fresh || p.arms.queued;
+                let next = link && (clicked || p.arms.taps > 0) && !hard;
+                i.attack |= hard || p.arms.queued || next;
+                p.arms.primed = false;
                 p.arms.queued = false;
                 p.arms.heavy = hard;
-                p.arms.quick = fresh && !matches!(p.weapon, Bailiff | Ram | Caster | Surveyor | Pistol | Blunderbuss | Staff) && !hard && i.attack && p.arms.counter > self.time;
+                if i.attack {
+                    p.arms.beat = if next { p.arms.beat + 1 } else if chain && clicked && !hard { 1 } else { 0 };
+                    p.arms.taps = if next { (p.arms.taps + fresh as u8).saturating_sub(1).min(3 - p.arms.beat) } else { 0 };
+                }
+                p.arms.quick = !next && fresh && !matches!(p.weapon, Bailiff | Ram | Caster | Surveyor | Pistol | Blunderbuss | Staff) && !hard && i.attack && p.arms.counter > self.time;
                 if p.arms.quick { p.arms.counter = 0.; }
                 p.arms.casting = p.weapon == Staff && !hard && i.attack;
                 if p.weapon == Staff && self.planted_staff().is_some() && i.attack { i.attack = false; self.say("Take the planted staff up first."); }
@@ -143,7 +159,8 @@ impl Arms {
 impl Player {
     pub(crate) fn arms_sane(&self, tiles: usize, things: usize) -> bool {
         let a = &self.arms;
-        self.loot.sane(&self.weapons) && (a.kit == 0 || (20..=30).contains(&a.kit)) && a.head < 9 && a.device < 8 && a.lining <= 5 && a.loaded <= 2
+        a.beat <= 3 && a.taps <= 2 && a.beat + a.taps <= 3 && (a.beat != 0 || a.taps == 0)
+            && (a.beat == 0 || follow(self.weapon, 2).is_some()) && self.loot.sane(&self.weapons) && (a.kit == 0 || (20..=30).contains(&a.kit)) && a.head < 9 && a.device < 8 && a.lining <= 5 && a.loaded <= 2
             && (0..=crate::tuning::CHARGES_MAX - a.loaded as i32).contains(&self.charges)
             && (0. ..=1.).contains(&a.draw) && (0. ..=LOAD * 2.).contains(&a.load) && a.counter.is_finite()
             && a.clamp.is_none_or(|i| i < things) && a.braced.is_none_or(|i| i < tiles)

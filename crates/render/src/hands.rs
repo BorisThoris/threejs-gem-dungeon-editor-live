@@ -69,7 +69,7 @@ fn inlay(b: &mut Body, f: Figure, m: Make) {
 }
 
 /// A change of section belongs to the blade and its fittings, never the wrist. The arrow still meets the string.
-fn shape(parts: &mut [gem_matter::Part], w: Weapon, m: Make, act: Do, t: f32, arm: bool) {
+fn shape(parts: &mut [gem_matter::Part], w: Weapon, m: Option<Make>, act: Do, t: f32, arm: bool) {
     static ALL: [OnceLock<Vec<bool>>; Figure::ALL.len()] = [const { OnceLock::new() }; Figure::ALL.len()];
     let f = w.arm();
     let held = ALL[f as usize].get_or_init(|| {
@@ -83,9 +83,15 @@ fn shape(parts: &mut [gem_matter::Part], w: Weapon, m: Make, act: Do, t: f32, ar
         keep
     });
     let (at, turn) = gem_matter::hands::grip(f, act, t);
-    let stats = m.stats(w);
+    let stats = m.map_or_else(gem_core::make::Stats::default, |q| q.stats(w));
     let length = (if w.info().balls > 0 || w == Weapon::Bow { stats.speed } else { stats.reach }).clamp(0.84, 1.18);
     let width = (stats.mass / length).sqrt().clamp(0.83, 1.19);
+    // Keep the two-handed weapons large even on a light roll. Fittings share the same scale.
+    let (length, width) = match w {
+        Weapon::Greatsword => (length * 1.24, width * 1.34),
+        Weapon::Maul => (length * 1.22, width * 1.28),
+        _ => (length, width),
+    };
     let resize = |v: V| {
         let V(x, y, z) = turn.back(v);
         turn.go(V(if w == Weapon::Bow { x } else { x * width }, y * width, z * length))
@@ -229,7 +235,7 @@ impl Hands {
         let planted = weapon == Weapon::Staff && w.planted_staff().is_some();
         let bow = weapon == Weapon::Bow;
         if away || p.act == Act::Attack { self.lever = 0.; }
-        else if events.iter().any(|e| e.kind == Ev::Swing && e.mob.is_none() && e.n as usize == weapon as usize)
+        else if p.arms.beat < 2 && events.iter().any(|e| e.kind == Ev::Swing && e.mob.is_none() && e.n as usize == weapon as usize)
             && matches!(weapon, Weapon::Maul | Weapon::Bill | Weapon::Flail | Weapon::Pick | Weapon::Axe) { self.lever = time + arms::LEVER; }
         // A draw stops at the fingers until release. A half-drawn string only springs half as far.
         let (act, u) = if bow {
@@ -249,7 +255,11 @@ impl Hands {
             else { (Do::Open, ((shot - kick) / (recover - kick).max(0.1)).min(1.)) }
         } else {
             // The figure's own blow lands at 3/7. Stretch the windup and follow-through separately.
-            let action = if gun || p.arms.casting { Do::Cast } else if p.arms.heavy { Do::Open } else { Do::Attack };
+            let action = if gun || p.arms.casting { Do::Cast } else if p.arms.heavy { Do::Open }
+                else if p.arms.beat == 2 { Do::Stir }
+                else if p.arms.beat == 3 && matches!(weapon, Weapon::Greatsword | Weapon::Maul) { Do::Dive }
+                else if p.arms.beat == 3 && weapon == Weapon::Bill { Do::Open }
+                else { Do::Attack };
             (action, if t < wind { t / wind * 3. / 7. } else { 3. / 7. + (t - wind) / recover * 4. / 7. })
         };
         let shoving = p.act == Act::Shove;
@@ -259,12 +269,13 @@ impl Hands {
         let shift = V(0., (bx + sway.0) * k, -(by + breath + sway.1 + sink) * k - low - sag);
         let (glow, hot) = (if lit { 0.1 } else { 0. }, if gun { 0. } else { p.blade_heat(time) });
         let made = p.loot.get(weapon);
+        let shaped = made.is_some() || matches!(weapon, Weapon::Greatsword | Weapon::Maul);
         if !planted && !stowed {
             let b = self.arm(f, Some(weapon), p, bled);
-            if let Some(m) = made {
+            if shaped {
                 let mut parts = std::mem::take(&mut out.spare[0]);
                 pose(f, act, u, &mut parts);
-                shape(&mut parts, weapon, m, act, u, true);
+                shape(&mut parts, weapon, made, act, u, true);
                 out.held_as(f, f, b, &parts, shift, cam, glow, hot);
                 out.spare[0] = parts;
             } else { out.held(f, b, act, u, shift, cam, glow, hot); }
@@ -283,7 +294,7 @@ impl Hands {
             let (at, turn) = gem_matter::hands::grip(f, act, u);
             let mut parts = std::mem::take(&mut out.spare[0]);
             mounted(head, if open { Do::Open } else { Do::Idle }, at, turn, &mut parts);
-            if let Some(m) = made { shape(&mut parts, weapon, m, act, u, false); }
+            if shaped { shape(&mut parts, weapon, made, act, u, false); }
             out.held_as(f, head, self.arm(head, None, p, 0), &parts, shift, cam, glow, hot);
             out.spare[0] = parts;
         }
@@ -297,7 +308,7 @@ impl Hands {
             out.spare[0] = parts;
         }
         // A shove, a load, a draw or the long swing wants the lantern hand.
-        let busy = shoving || gun && act == Do::Open || bow && !stowed || matches!(weapon, Weapon::Maul | Weapon::Greatsword) && matches!(act, Do::Kneel | Do::Open | Do::Rise);
+        let busy = shoving || gun && act == Do::Open || bow && !stowed || matches!(weapon, Weapon::Maul | Weapon::Greatsword) && matches!(act, Do::Kneel | Do::Open | Do::Rise | Do::Stir | Do::Dive);
         self.lamp += ((if p.lamp_up && !busy && p.act != Act::Dead { p.raise.clamp(0.12, 1.) } else { 0. }) - self.lamp).clamp(-dt * 6., dt * 6.);
         if self.lamp > 0. {
             let (act, u) = if self.lamp < 1. { (Do::Cast, smooth(self.lamp)) } else { (Do::Idle, (self.still / span(Figure::ArmLantern, Do::Idle).0.max(0.1)).fract()) };
@@ -350,7 +361,7 @@ mod tests {
         let mut parts = vec![];
         pose(f, Do::Idle, 0., &mut parts);
         let plain = parts.clone();
-        shape(&mut parts, w, m, Do::Idle, 0., true);
+        shape(&mut parts, w, Some(m), Do::Idle, 0., true);
         let (mut dyed, mut moved) = (0, 0);
         for (i, slot) in plan(f).slots.iter().enumerate() {
             let at = slot.part as usize;
@@ -361,6 +372,30 @@ mod tests {
             } else { assert_eq!(before[i], after[i]); assert!(d < 0.00001); }
         }
         assert!(dyed > 10 && moved > 10);
+    }
+
+    #[test]
+    fn both_hands_keep_their_grip_through_the_turn() {
+        for w in [Weapon::Maul, Weapon::Greatsword] {
+            for act in [Do::Stir, Do::Dive] {
+                for step in 0..=42 {
+                    let t = step as f32 / 42.;
+                    let mut parts = vec![];
+                    pose(w.arm(), act, t, &mut parts);
+                    let plain = parts.clone();
+                    shape(&mut parts, w, None, act, t, true);
+                    let mut farthest = 0f32;
+                    for s in &plan(w.arm()).slots {
+                        let j = s.part as usize;
+                        let d = (parts[j].put(s.at) - plain[j].put(s.at)).len();
+                        assert!(d.is_finite());
+                        if s.zone == gem_matter::Zone::Held { farthest = farthest.max(d); }
+                        else { assert!(d < 0.00001); }
+                    }
+                    assert!(farthest > 0.1);
+                }
+            }
+        }
     }
 
     /// Upright, wide or as it was framed: a hand is as tall for its width as ever, and comes up from the lower edge.

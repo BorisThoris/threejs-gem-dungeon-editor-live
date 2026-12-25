@@ -234,7 +234,7 @@ impl Ui {
             y += 17.;
         }
         if ctx.panel.is_none() {
-            let hint = if self.practice { format!("Practice. Pause to return.  {}", w.arms_hint()) } else if w.outfitter() { "Outfits in the satchel".to_owned() } else { w.arms_hint() };
+            let hint = if self.practice { format!("Practice. Pause to return.  {}", w.arms_hint()) } else if p.arms.beat == 0 && w.outfitter() { "Outfits in the satchel".to_owned() } else { w.arms_hint() };
             // The compass and notices own the middle. Below the compass a long name wraps beside the notice.
             let side = if tall { 98. } else { ((ctx.w - 320.) * 0.5).max(corner(ctx).w + if touch { 40. } else { 12. }) - 15. };
             let made = p.loot.get(p.weapon);

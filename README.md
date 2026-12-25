@@ -108,6 +108,23 @@ and it holds the weight until you lift it.
 price and the bomb before you agree. Quick cannot confirm a risky bite. Choose **Eat it anyway** in the satchel to
 go ahead. Eating takes eight tenths of a second. Press Eat again to stop before the gem is spent.
 
+**Chain three attacks.** Click the left mouse button three times. You can tap the next two attacks during
+the first swing or time each click as the weapon comes back. You have a little under half a second after
+recovery to continue. Holding the button repeats the opening attack. Shoving, switching weapons or being
+staggered breaks the chain. Heavy keeps its own move.
+
+| Weapon | Second click | Third click |
+|---|---|---|
+| Greatsword | Back sweep | Whirlwind cuts all the way around you |
+| Quarry maul (warhammer) | Haft sweep | Hammer wheel throws nearby enemies outward |
+| Sword or axe | Returning cut | Cross cut or felling cut |
+| Bill or flail | Return sweep | Wide reap |
+| Spear | Butt sweep | Long thrust |
+| Knife or pick | Reverse cut or hook | Heart stab or spike |
+
+The camera stays on your aim. A solid object can shelter a foe on one side while the swing carries through
+on the other. Each blow uses the weapon’s own balance and can discharge one impact rune, even in a crowd.
+
 **Arms and armour.** Thrust with a greatsword in a doorway and use Heavy for a long cut in the open. When a maul
 catches a loose stone, Attack lifts it and Shove sends it away. Try a bill to pull a piece close, a seam knife at a gap
 in armour or a pick to open a hole. At the counter, lay down old plates before buying another suit for two gems.

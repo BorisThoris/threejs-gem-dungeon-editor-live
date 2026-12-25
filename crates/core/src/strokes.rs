@@ -88,7 +88,13 @@ impl World {
         if high && self.floor.roof_over(x, y, z) - z < LOFT {
             self.say("The ceiling catches the rise."); self.noise(x, y, crate::tuning::noise::HIT, true); return;
         }
-        let point = matches!(w, Knife | Spear | Pick) || w == Sword && heavy || w == Greatsword && (!heavy || quick);
+        let linked = follow(w, self.player.arms.beat);
+        let point = if linked.is_some() { self.player.arms.beat == 3 && matches!(w, Knife | Spear | Pick) }
+            else { matches!(w, Knife | Spear | Pick) || w == Sword && heavy || w == Greatsword && (!heavy || quick) };
+        let sweep = linked.is_some() && !point;
+        let wheel = w == Maul && self.player.arms.beat == 3;
+        let mut room = linked.map_or(1, |q| q.6);
+        let mut blocked: Vec<(f32, f32)> = Vec::new();
         self.sim.swing_tilt = if quick { NEAR } else if high { -BRACE } else { -NEAR };
         self.bare();
         let blunt = w.info().balls > 0 || matches!(w, Maul | Staff | Flail);
@@ -97,9 +103,18 @@ impl World {
         let mut contact = None;
         let mut catch = false;
         let old = self.lost.len();
-        let hits = self.reaches(reach, arc.to_radians());
+        let mut hits = self.reaches(reach, arc.to_radians());
+        if sweep {
+            let mut seen = Vec::new();
+            hits.retain(|&(_, target, _)| {
+                if seen.contains(&target) { return false; }
+                seen.push(target);
+                true
+            });
+        }
         let down = self.floor_ahead(reach).map(|(a,b)| (a - x).hypot(b - y));
         for (d, hit, a) in hits {
+            if sweep && blocked.iter().any(|&(ray, width)| angle_gap(ray, a) <= width) { continue; }
             if down.is_some_and(|f| f + STEP < d) { break; }
             let at = (x + a.cos() * d, y + a.sin() * d);
             contact.get_or_insert(at);
@@ -109,6 +124,7 @@ impl World {
                 Hit::Piece(id) => {
                     if heavy && matches!(w, Maul | Pick | Bill | Axe | Flail) && self.seat(id) { catch = true; break; }
                     if let Some(k) = self.lost.iter().position(|l| l.id == id) { let cut = self.aimed(a, point); self.shard_cut(k, damage, a, cut); }
+                    if sweep { blocked.push((a, (WIDE / (d + WIDE)).asin())); continue; }
                     break;
                 }
                 Hit::Prop(i) => {
@@ -118,6 +134,10 @@ impl World {
                     if fire && !takes_blows(t.kind) { self.spill(i, a); }
                     else { let cut = self.aimed_at(a, point, z); self.lets_out(); self.chip(i, damage, a, cut); }
                     if fire { self.light_blade(0.8); }
+                    if sweep {
+                        if !self.floor.things[i].gone { blocked.push((a, (WIDE / (d + WIDE)).asin())); }
+                        continue;
+                    }
                     if !self.floor.things[i].gone || !matches!(w, Greatsword | Axe) { break; }
                     left -= CLEAVE_COST;
                 }
@@ -129,7 +149,7 @@ impl World {
                     let incoming = ((m.px - m.x) * a.cos() + (m.py - m.y) * a.sin()) / DT;
                     let receive = brace && !close && incoming >= RECEIVE;
                     let damage = if receive { damage + (incoming / RECEIVE).min(RECEIVE_MAX) as i32 } else { damage };
-                    let force = if pull { -BRACE } else if receive || blunt && !close { BRACE } else { RECOVER };
+                    let force = if wheel { HAMMER_THROW } else if pull { -BRACE } else if receive || blunt && !close { BRACE } else { RECOVER };
                     if guarded && (pull || w == Maul && !heavy && !close) { self.shield_shoves(m, a); }
                     let cut = self.aimed_at(if point { face } else { a }, point, m.z);
                     self.wound(m, damage, a, force, cut);
@@ -139,6 +159,13 @@ impl World {
                     if guarded || receive || heavy && matches!(w, Pick | Knife | Staff) { self.player.arms.counter = self.player.ready_at + BUFFER; }
                     let armour = m.armour();
                     mobs.append(&mut self.mobs); self.mobs = mobs;
+                    if sweep {
+                        room -= 1;
+                        if room == 0 { break; }
+                        // A body shields what is behind it, without cancelling the other side of a turn.
+                        blocked.push((a, (WIDE / (d + WIDE)).asin()));
+                        continue;
+                    }
                     if guarded || armour > 0. || !matches!(w, Greatsword | Axe) || point { break; }
                     left -= CLEAVE_COST;
                 }

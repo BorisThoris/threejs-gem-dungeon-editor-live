@@ -1,0 +1,157 @@
+//! Attack edges queue a return and a finish. A held button repeats the ordinary blow.
+use gem_core::{World, Input, Act, Mode, Ev, Weapon::{self,*}, make::Make, map::ThingKind};
+const UP: f32 = -std::f32::consts::FRAC_PI_2;
+fn bay(a: Weapon) -> World {
+    let mut w = World::lab(7);
+    w.mobs.clear();
+    let p = &mut w.player;
+    (p.x,p.y,p.px,p.py,p.face,p.weapon,p.lamp_up) = (9.5,8.5,9.5,8.5,UP,a,false);
+    if !p.weapons.contains(&a) { p.weapons.push(a); }
+    w
+}
+fn tick(w: &mut World, input: Input) {
+    w.events.clear();
+    w.step(&Input { aim: Some(UP), ..input });
+    w.audit().unwrap();
+}
+fn tap(w: &mut World) {
+    tick(w,Input { attack:true, ..Default::default() });
+    tick(w,Input::default());
+}
+fn wait(w: &mut World, n: usize) { for _ in 0..n { tick(w, Input::default()); } }
+fn until(w: &mut World, n: u8) {
+    for _ in 0..180 {
+        if w.player.arms.beat == n && w.player.act == Act::Attack { return; }
+        tick(w,Input::default());
+    }
+    panic!("{:?} did not reach {n}", w.player.weapon);
+}
+fn guard(w: &mut World, x: f32, y: f32) {
+    w.lab_guard(x,y,false);
+    let g = w.mobs.last_mut().unwrap();
+    g.set(Mode::Stagger);
+    g.timer = 40.;
+}
+fn land(w: &mut World) -> usize {
+    for _ in 0..90 {
+        tick(w,Input::default());
+        if w.events.iter().any(|e| e.kind == Ev::Swing) { return w.events.iter().filter(|e| e.kind == Ev::Hit).count(); }
+    }
+    panic!("no stroke");
+}
+#[test]
+fn three_clicks_and_no_fourth_even_after_loading() {
+    for a in [Greatsword,Maul,Bill,Flail,Sword,Axe,Spear,Knife,Pick] {
+        let mut w = bay(a);
+        tap(&mut w); tap(&mut w); tap(&mut w);
+        assert_eq!((w.player.arms.beat,w.player.arms.taps),(1,2),"{a:?}");
+        let mut r = World::save_unpack(&w.save_pack()).0.unwrap();
+        for now in [&mut w,&mut r] {
+            until(now,2);
+            assert!(now.player.working_arm().arc >= 48.);
+            until(now,3);
+            assert_eq!(now.player.arms.taps,0);
+            let stop = now.player.ready_at;
+            wait(now,160);
+            assert_eq!(now.player.ready_at,stop);
+            assert_eq!(now.player.arms.beat,0);
+        }
+        assert_eq!(w.save_differs(&r),None);
+    }
+}
+#[test]
+fn a_hold_a_pause_a_shove_or_a_change_of_grip_cannot_start_a_spin() {
+    let mut w = bay(Greatsword);
+    for _ in 0..150 { tick(&mut w,Input {attack:true,..Default::default()}); assert!(w.player.arms.beat < 2); }
+    wait(&mut w,120);
+    tap(&mut w); wait(&mut w,110); tap(&mut w);
+    assert_eq!(w.player.arms.beat,1);
+    tap(&mut w); tap(&mut w);
+    tick(&mut w,Input {shove:true,..Default::default()});
+    assert_eq!(w.player.arms.taps,0);
+    wait(&mut w,22);
+    assert!(w.equip(Sword).is_empty());
+    assert_eq!((w.player.arms.beat,w.player.arms.taps),(0,0));
+}
+#[test]
+fn the_return_sweeps_both_sides_but_the_wheel_reaches_behind() {
+    for a in [Greatsword,Maul] {
+        let mut w = bay(a);
+        tap(&mut w); tap(&mut w); tap(&mut w);
+        until(&mut w,2);
+        guard(&mut w,8.4,7.9); guard(&mut w,10.6,7.9); guard(&mut w,9.5,9.9);
+        assert_eq!(land(&mut w),2,"{a:?} back cut");
+        until(&mut w,3);
+        w.mobs.clear();
+        for (x,y) in [(9.5,7.1),(8.1,8.5),(10.9,8.5),(9.5,9.9)] { guard(&mut w,x,y); }
+        assert_eq!(land(&mut w),4,"{a:?} wheel");
+        assert_eq!(w.player.face,UP);
+        assert!(w.mobs.iter().all(|m| (m.x-9.5).hypot(m.y-8.5) > 1.4));
+    }
+}
+#[test]
+fn a_solid_stops_only_its_sector() {
+    let mut w = bay(Greatsword);
+    tap(&mut w); tap(&mut w); tap(&mut w);
+    until(&mut w,3);
+    w.floor.add_thing(ThingKind::Crate,9.5,7.5,0);
+    guard(&mut w,9.5,6.7); guard(&mut w,8.3,8.5); guard(&mut w,10.7,8.5);
+    let hp = w.mobs[0].hp;
+    land(&mut w);
+    assert_eq!(w.mobs[0].hp,hp);
+    assert!(w.mobs[1..].iter().all(|m| m.hp < hp));
+}
+#[test]
+fn one_inscription_for_the_entire_circle() {
+    let mut w = bay(Greatsword);
+    let mut m = Make::roll(52,1,Greatsword);
+    m.set_enchant(1);
+    w.player.loot.put(Greatsword,m);
+    w.player.ether = 80.;
+    tap(&mut w); tap(&mut w); tap(&mut w);
+    until(&mut w,3);
+    for (x,y) in [(9.5,7.2),(8.2,8.5),(10.8,8.5),(9.5,9.8)] {
+        w.lab_guard(x,y,true);
+        let g = w.mobs.last_mut().unwrap();
+        g.hp = 80; g.max_hp = 80;
+        g.set(Mode::Stagger); g.timer = 40.;
+    }
+    let before = w.player.ether;
+    let mut single = w.clone();
+    single.mobs.truncate(1);
+    assert_eq!(land(&mut w),4);
+    assert_eq!(land(&mut single),1);
+    assert!(w.player.ether < before);
+    assert_eq!(w.player.ether,single.player.ether);
+}
+#[test]
+fn keep_clicking_through_recovery_to_start_the_next_chain() {
+    for a in [Maul, Greatsword, Knife] {
+        let mut w = bay(a);
+        let mut beats = vec![];
+        for k in 0..540 {
+            let at = w.player.ready_at;
+            tick(&mut w, Input { attack:k % 7 == 0, ..Default::default() });
+            if w.player.ready_at > at { beats.push(w.player.arms.beat); }
+            if beats.len() == 6 { break; }
+        }
+        assert_eq!(beats,[1,2,3,1,2,3],"{a:?}");
+    }
+}
+#[test]
+fn stagger_breaks_both_returns_and_heavy_keeps_its_own_stroke() {
+    for a in [Greatsword, Maul] {
+        let mut w = bay(a);
+        tap(&mut w); tap(&mut w); tap(&mut w);
+        w.player.act = Act::Hurt;
+        w.player.act_t = 0.;
+        wait(&mut w,1);
+        assert_eq!((w.player.arms.beat,w.player.arms.taps),(0,0));
+        wait(&mut w,80);
+        tick(&mut w, Input { heavy:true, ..Default::default() });
+        assert!(w.player.arms.heavy);
+        assert_eq!(w.player.arms.beat,0);
+        let (start,end,..) = gem_core::tuning::arms::stroke(a);
+        assert_eq!(w.player.swing_times(),(start,end));
+    }
+}

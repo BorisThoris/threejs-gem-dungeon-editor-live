@@ -703,7 +703,7 @@ impl World {
             let p = &mut self.player;
             p.act_t = 0.;
             self.sim.struck = false;
-            if shove { p.act = Act::Shove; p.shove_at = time + SHOVE_WINDUP + SHOVE_RECOVERY * sore; }
+            if shove { p.arms.beat = 0; p.arms.taps = 0; p.act = Act::Shove; p.shove_at = time + SHOVE_WINDUP + SHOVE_RECOVERY * sore; }
             else { p.act = Act::Attack; let (a, b) = p.swing_times();
                 p.ready_at = time + if p.arms.heavy || p.arms.quick { a + b * slow } else { p.gear.bound.takes(p.weapon, &p.working_arm(), slow * p.gear.recovery(p.weapon)) }; }
             if !shove { p.gear.loads_until = if p.weapon.info().balls > 0 { p.ready_at } else { 0. }; }
@@ -738,7 +738,7 @@ impl World {
         if !shove {
             if p.weapon == Weapon::Bow { return self.loose_shaft(false); }
             if p.arms.casting { self.cast_spell(); return; }
-            if p.arms.heavy || p.arms.quick || p.weapon as usize > Weapon::Found as usize && p.weapon.info().balls == 0 || p.weapon.info().balls == 0 && (self.rune_armed() || self.enchant_ready() || p.loot.get(p.weapon).is_some()) { return self.weapon_stroke(); }
+            if p.arms.beat >= 2 || p.arms.heavy || p.arms.quick || p.weapon as usize > Weapon::Found as usize && p.weapon.info().balls == 0 || p.weapon.info().balls == 0 && (self.rune_armed() || self.enchant_ready() || p.loot.get(p.weapon).is_some()) { return self.weapon_stroke(); }
             if p.weapon.info().balls > 0 { return self.shoot(); }
         }
         let (x, y, face, w) = (p.x, p.y, p.face, p.working_arm());
@@ -1317,7 +1317,7 @@ impl World {
             },
             Goods::Bomb => { self.give(Item::Bomb); self.say("\u{201c}Three seconds. Do not stand and count.\u{201d}"); }
             Goods::Oil => { self.player.gear.cracked = false; self.lamp_takes(gem_matter::Stuff::Oil, OIL_MEASURE); self.add_charges(CHARGES_BOX); }
-            Goods::Weapon => if let Some(w) = weapon { let m = self.stock_make(w); self.player.loot.put(w, m); self.player.weapons.push(w); self.player.weapon = w; self.emit(Ev::WeaponGet, t.x, t.y, w as usize as f32); self.say(format!("{}. {}", m.name(w), w.info().blurb)); },
+            Goods::Weapon => if let Some(w) = weapon { let m = self.stock_make(w); self.player.loot.put(w, m); self.player.weapons.push(w); self.player.arms.clear_grip(); self.player.weapon = w; self.emit(Ev::WeaponGet, t.x, t.y, w as usize as f32); self.say(format!("{}. {}", m.name(w), w.info().blurb)); },
             Goods::None => {}
         }
     }

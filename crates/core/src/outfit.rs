@@ -29,7 +29,7 @@ impl Player {
     }
     pub(crate) fn outfit(&mut self, n: u8) {
         let Some(&(_, w, _)) = KITS.get(n.wrapping_sub(20) as usize) else { return };
-        self.arms.kit = n;
+        self.arms.clear_grip(); self.arms.kit = n;
         self.weapon = w;
         self.weapons.retain(|v| *v != Pistol);
         if !self.weapons.contains(&w) { self.weapons.push(w); }
@@ -111,6 +111,12 @@ impl World {
     pub fn arms_hint(&self) -> String {
         let (p, a) = (&self.player, &self.player.arms);
         if a.wedged { return "Attack lifts. Shove drives.".into(); }
+        if a.beat > 0 && self.time <= p.ready_at + LINK {
+            if let Some((name, ..)) = follow(p.weapon, a.beat + 1) {
+                return if a.taps > 0 { format!("{name} queued") } else { format!("Attack again for {name}") };
+            }
+            if let Some((name, ..)) = follow(p.weapon, a.beat) { return format!("3 / 3  {name}"); }
+        }
         if a.counter > self.time { return "Attack to follow through".into(); }
         match p.weapon {
             Bailiff => format!("{} / 2   {} powder", a.loaded, p.charges),
@@ -119,8 +125,8 @@ impl World {
             Bow => format!("{}  {} shafts", HEADS[a.head as usize], a.arrows),
             Ram => if a.stone { "Stone seated" } else { "Needs a stone" }.into(),
             Staff => format!("{} ETH  Heavy to jab", p.craft.spell.cost()),
-            Maul => "Heavy to seat the head".into(),
-            Greatsword => "Thrust or heavy cut".into(),
+            Maul => "3 taps to spin. Heavy to wedge.".into(),
+            Greatsword => "3 taps to spin. Heavy to cut.".into(),
             _ if p.ether_round() => "Next shot takes 8 ETH".into(),
             _ => String::new(),
         }

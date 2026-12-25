@@ -242,6 +242,18 @@ pub(super) const DROP: [Hold; 7] = [
 
 pub(super) fn held(f: Figure, act: Act, t: f32) -> Hold {
     let long = matches!(f, ArmMaul | ArmGreatsword);
+    if long && act == Act::Dive {
+        // Haul the head round at waist height. The grip and both elbows travel with the turn.
+        let k = smooth(0., 0.24, t) * (1. - smooth(0.73, 1., t));
+        let home = DROP[0];
+        let a = 1.12 - TAU * smooth(0.25, 0.87, t);
+        let (s, c) = a.sin_cos();
+        let lift = if f == ArmMaul { -0.41 } else { -0.26 };
+        let hand = v(1.12 + 0.38*c, -0.28 + 0.72*s, lift + 0.09*c);
+        return hold(home.at.lerp(hand, k), home.dir.lerp(v(c, s, 0.10), k),
+            home.edge.lerp(v(0., 0., -1.), k), lerp(home.round, 0.42, k),
+            home.elbow.lerp(v(0.56, 0.22 + 0.54*s, -0.78), k));
+    }
     let heavy = act == Act::Open;
     let keys = match (f, heavy) {
         (ArmGreatsword, true) => &SWORD,
@@ -269,7 +281,7 @@ pub(super) fn blow(m: &mut Model, f: Figure, act: Act, t: f32) {
     let width = if f == ArmMaul { 0.045 } else { 0.034 };
     wield(m, &h, 1., width, false, |m| steel(m, f, act, t));
     if long {
-        let k = if heavy { smooth(0., 0.21, t) * (1. - smooth(0.78, 1., t)) } else if act == Act::Kneel { 1. } else if act == Act::Rise { 1. - smooth(0.38, 0.73, t) } else { 0. };
+        let k = if heavy || matches!(act, Act::Stir | Act::Dive) { smooth(0., 0.21, t) * (1. - smooth(0.78, 1., t)) } else if act == Act::Kneel { 1. } else if act == Act::Rise { 1. - smooth(0.38, 0.73, t) } else { 0. };
         let g = aim(h.dir, h.edge);
         let at = v(0.96, -0.90, -1.32).lerp(h.at - g.2 * 0.29, k);
         let left = g.then(yaw(-0.56));
