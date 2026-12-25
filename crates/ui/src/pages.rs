@@ -76,7 +76,7 @@ fn stuff(s: Stuff, l: &Learnt) -> Page {
     if !still.is_empty() { does.push(format!("Leaves {} alone.", list(&still))); }
     let wants = |how: Does| list(&APPETITES.iter().filter(|a| a.does == how && of(a.food) == Some(s) && l.ate.contains(&(a.who, a.food))).map(|a| format!("the {}", beast(a.who))).fold(vec![], |mut v, w| { if !v.contains(&w) { v.push(w); } v }));
     let eaten = [(Does::Eats, "is after it"), (Does::Carries, "carries it off")].map(|(how, what)| { let w = wants(how); if w.is_empty() { w } else { heading_the(&format!("{w} {}.", if w.contains(" and ") { what.replace("is ", "are ").replace("carries", "carry") } else { what.into() })) } });
-    Page { says: vec![found, together(&whose), does.join(" "), together(&eaten)], more }
+    Page { says: vec![together(&[found, together(&whose)]), does.join(" "), together(&eaten)], more }
 }
 fn together(all: &[String]) -> String { all.iter().filter(|s| !s.is_empty()).cloned().collect::<Vec<_>>().join(" ") }
 fn heading_the(s: &str) -> String { format!("T{}", &s[1..]) }
