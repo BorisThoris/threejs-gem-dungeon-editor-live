@@ -36,12 +36,12 @@ pub mod kick {
     /// Of two it could meet it takes the one in front: a radian aside counts as so many tiles further off.
     pub const ASIDE: f32 = 1.6;
     /// Seconds until it lands, until both feet are down again, and from landing until the next.
-    pub const WINDUP: f32 = 0.2;
+    pub const WINDUP: f32 = 0.15;
     pub const LASTS: f32 = 0.55;
     pub const RECOVERY: f32 = 1.4;
     /// How much of a walk is left while it is on its way, and once it has landed.
     pub const STEPS_IN: f32 = 0.8;
-    pub const STANDS: f32 = 0.12;
+    pub const STANDS: f32 = 0.35;
     /// How fast it comes in, and how much of what comes back the other leg holds, on plain ground.
     pub const LEG: f32 = 12.;
     pub const BRACE: f32 = 4.5;
@@ -3107,7 +3107,14 @@ pub mod odd {
     pub const LAST: usize = 3;
 }
 
-/// What flies off what is struck: see `crate::flakes`.
+/// The push of a blast: see `crate::shove`.
+pub mod shove {
+    /// What is left of it past a corner.
+    pub const CORNER: f32 = 0.6;
+    /// So far from the middle of a tile, each way, it turns.
+    pub const NEAR: f32 = 0.4;
+}
+/// Smoke that has just come out: see `crate::billows`.
 pub mod billows {
     /// Tilefuls to a tileful's room as it comes out, and what share of its width it has in the first moment.
     pub const DENSE: f32 = 0.9;
@@ -3135,6 +3142,7 @@ pub mod billows {
     /// How far ahead of the player the smoke of a shot comes out.
     pub const MOUTH: f32 = 1.4;
 }
+/// What flies off what is struck: see `crate::flakes`.
 pub mod flakes {
     /// Further from the player than this nobody says it.
     pub const SEEN: f32 = 16.;

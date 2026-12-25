@@ -29,7 +29,7 @@ function on(text, ...args) {
 }
 
 test('it finds every kind, and changes nothing when it only looks', () => {
-  for (const one of ['x.sin()', 'x.atan2(y)', 'f32::hypot(x, y)', 'x.powi(2)', 'x.max(0.)', 'x.min(y)', 'fold(0., f32::max)', 'v.sort_by(|a, b| a.total_cmp(b))', 'v.sort_unstable_by_key(|k| k.0)', 'x.ln()', 'x.log10()', 'x.mul_add(y, z)', 'v.select_nth_unstable_by(3, |a, b| a.0.against(&b.0))', 'std::collections::HashMap::new()']) {
+  for (const one of ['x.sin()', 'x.atan2(y)', 'f32::hypot(x, y)', 'x.powi(2)', 'x.max(0.)', 'x.min(y)', 'fold(0., f32::max)', 'v.sort_by(|a, b| a.total_cmp(b))', 'v.sort_unstable_by_key(|k| k.0)', 'x.ln()', 'x.log10()', 'x.mul_add(y, z)', 'v.select_nth_unstable_by(3, |a, b| a.0.against(&b.0))', 'std::collections::HashMap::new()', '<f32>::sin(x)', 'std::time::Instant::now()', 'n.to_ne_bytes()']) {
     const text = `fn a() { ${one}; }\n`;
     const r = on(text, '--check');
     assert.equal(r.code, 1, one);

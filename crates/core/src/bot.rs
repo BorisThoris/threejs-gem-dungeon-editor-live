@@ -162,6 +162,8 @@ impl Bot {
                 if p.weapon != g { i.next = true; } else { i.attack = w.time >= p.ready_at; }
             } else if p.weapon.info().balls > 0 && p.weapon != edge { i.next = true; }
         } else if p.weapon != edge { i.next = true; } }
+        // Into a blow that is drawn back, and only if the boot is there before it: whoever is struck on one leg is thrown.
+        let in_time = |m: &Mob| w.time >= p.kick_at && m.mode == Mode::Windup && m.tell() - m.t > kick::WINDUP + 0.03;
         if p.act != Act::Attack && p.act != Act::Kick && !shot {
             for k in [MobKind::Bonehand, MobKind::Husk, MobKind::Cutpurse, MobKind::Harrier, MobKind::Warden,
                 MobKind::Golem, MobKind::Clockwork, MobKind::Slime, MobKind::Gob,
@@ -171,10 +173,10 @@ impl Bot {
                 // Not with that.
                 if gem_matter::anatomy(m.figure()).hard && p.weapon.info().damage < gem_matter::Stuff::Stone.row().cracks { continue; }
                 if k == MobKind::Warden {
-                    if d < kick::REACH && w.time >= p.kick_at && m.mode != Mode::Stagger { i.kick = true; i.aim = Some(a); }
+                    if d < kick::REACH && in_time(m) { i.kick = true; i.aim = Some(a); }
                     else if m.mode == Mode::Stagger && d < p.weapon.info().reach.smaller(2.9) + 0.2 && w.time >= p.ready_at { i.attack = true; i.aim = Some(a); }
                 } else if d < p.weapon.info().reach.smaller(2.9) + 0.3 && w.time >= p.ready_at { i.attack = true; i.aim = Some(a); }
-                else if d < 1.4 && w.time >= p.kick_at && m.mode == Mode::Windup { i.kick = true; i.aim = Some(a); }
+                else if d < 1.4 && in_time(m) { i.kick = true; i.aim = Some(a); }
             } }
         }
         if p.lives < p.max_lives && p.lives <= 2 { if let Some(k) = p.find(Item::Healing).filter(|_| w.knows(Item::Healing)) { i.slot = k as u8 + 1; } }

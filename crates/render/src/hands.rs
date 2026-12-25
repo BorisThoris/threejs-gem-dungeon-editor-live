@@ -85,13 +85,19 @@ fn middle(f: Figure) -> f32 {
     })
 }
 
+/// How far on its way a blow is that the rules have brought to `t`, so long after their last step: between two steps it goes on, and is drawn
+/// where everybody else is, up to one step behind.
+fn between(t: f32, since: f32) -> f32 { (t + since - DT).clamp(0., t) }
+
+/// Changes with every place on it that takes fire or has burnt bare, and leaves the lowest eight bits to others.
+fn alight(g: &Gear, w: Weapon) -> u32 { if g.blaze.on == w { (g.blaze.bare(w) as u32) << 8 | (g.blaze.lit as u32) << 20 } else { 0 } }
 impl Hands {
     pub fn forget(&mut self) { self.held = None; self.since = -99.; self.up = 0.; }
 
     /// The body of an arm, made again when what it holds or has on has changed.
     fn arm(&mut self, f: Figure, w: Option<Weapon>, p: &gem_core::Player, bled: u32) -> &Body {
         let g = &p.gear;
-        let now = (w.map_or(0, |w| g.nicked(w)), g.plates.as_ref().map_or(0, |p| p.1.worn), g.cracked && f == Figure::ArmLantern || w == Some(Weapon::Found), (w.map_or(0, |w| g.look_of(w) ^ (g.blaze.bare(w) as u32) << 16), g.shield.as_ref().filter(|_| f == Figure::ArmShield).map_or(0, |b| b.rev)), bled, p.limbs.look());
+        let now = (w.map_or(0, |w| g.nicked(w)), g.plates.as_ref().map_or(0, |p| p.1.worn), g.cracked && f == Figure::ArmLantern || w == Some(Weapon::Found), (w.map_or(0, |w| g.look_of(w) | alight(g, w)), g.shield.as_ref().filter(|_| f == Figure::ArmShield).map_or(0, |b| b.rev)), bled, p.limbs.look());
         let k = self.arms.iter().position(|a| a.0 == f).unwrap_or_else(|| { self.arms.push((f, (u32::MAX, 0, false, (0, 0), 0, 0), Body::default())); self.arms.len() - 1 });
         if self.arms[k].1 != now { let mut b = if f == Figure::ArmShield { gem_core::shields::hand(g, self.revs) } else { gear::hand(f, w, g, self.revs) }; gem_core::limbs::dress(&mut b, f, &p.limbs); bloody(&mut b, bled, p.limbs.bleeds()); self.revs = b.rev; self.arms[k] = (f, now, b); }
         &self.arms[k].2
@@ -102,22 +108,25 @@ impl Hands {
         let lit = p.gear.blaze.lit;
         // What was taken up burns itself, and the fist around it does not.
         let of = p.gear.piece.as_ref().filter(|_| self.held == Some(Weapon::Found)).map_or(f, |k| k.figure);
+        // In order along it, one tongue to a place.
+        let along = p.gear.along(of, p.weapon);
+        let mut at: Vec<(u8, V)> = plan(of).slots.iter().zip(along.iter()).filter(|(_, a)| **a != gem_core::blaze::NONE && lit >> **a & 1 == 1).step_by(3).map(|(s, a)| (*a, out.in_hand(s.part, s.at))).collect();
+        at.sort_by_key(|a| a.0);
         self.bed.clear();
-        self.bed.extend(plan(of).slots.iter().zip(p.gear.along(of, p.weapon).iter()).filter(|(_, a)| **a != gem_core::blaze::NONE && lit >> **a & 1 == 1).step_by(3).map(|(s, _)| out.in_hand(s.part, s.at)));
+        self.bed.extend(at.iter().map(|a| a.1));
         if self.bed.is_empty() { return; }
         let mid = self.bed.iter().fold(V::default(), |a, b| a + *b) * (1. / self.bed.len() as f32);
         for b in &mut self.bed { *b = *b - mid; }
-        let much = lit.count_ones() as f32 / gem_core::blaze::LONG as f32;
-        let fuel = Fuel { of: p.blade_film(), much, wide: 0.085, on: None };
-        self.blaze.burn(&Source { key: 1, fuel, air: 1., at: [mid.0, mid.1, mid.2], bed: &self.bed, draught: (0., 0.), restless: if cam.calm { 0.3 } else { 1. }, fine: 1.6, gathers: 0. }, dt);
-        self.blaze.draw(1, cam.fwd, 0.5, &mut out.live);
+        let fuel = Fuel { of: p.blade_film(), much: 1., wide: 0.035, on: None };
+        self.blaze.burn(&Source { key: 1, fuel, air: 1., at: [mid.0, mid.1, mid.2], bed: &self.bed, draught: (0., 0.), restless: if cam.calm { 0.3 } else { 1. }, fine: 0.7, row: lit.count_ones() as usize, gives: &[] }, dt);
+        self.blaze.draw(1, cam.eye, 0.7, &mut out.live);
     }
 
     /// The body of what was taken up, made again when it has changed.
     fn piece(&mut self, g: &Gear) -> Option<(Figure, &Body)> {
         let k = g.piece.as_ref()?;
         let left = k.body.skin.iter().enumerate().filter(|(_, s)| s.held).fold(0u32, |h, (i, _)| h.wrapping_mul(31).wrapping_add(i as u32));
-        let now = (g.nicked(Weapon::Found), left, false, (g.look_of(Weapon::Found), (g.blades[Weapon::Found as usize].char * 20.) as u32), g.blaze.bare(Weapon::Found) as u32, 0);
+        let now = (g.nicked(Weapon::Found), left, false, (g.look_of(Weapon::Found), (g.blades[Weapon::Found as usize].char * 20.) as u32), alight(g, Weapon::Found), 0);
         if self.found.as_ref().is_none_or(|f| (f.0, f.1) != (now, k.figure)) { let (f, b) = in_hand(g, self.revs)?; self.revs = b.rev; self.found = Some((now, f, b)); }
         self.found.as_ref().map(|f| (f.1, &f.2))
     }
@@ -134,7 +143,8 @@ impl Hands {
         self.up = (self.up + if away { -dt / 0.13 } else { dt / 0.26 }).clamp(0., 1.);
         if self.up == 0. && p.act != Act::Dead { self.held = Some(p.weapon); self.since = -99.; }
         let Some(weapon) = self.held else { return };
-        if p.act == Act::Attack && weapon == p.weapon { self.since = time - p.act_t.min(time); }
+        let act_t = between(p.act_t, time - w.time);
+        if p.act == Act::Attack && weapon == p.weapon { self.since = time - act_t.min(time); }
 
         // The hands trail behind the eyes, and roll with the feet. In pixels, then in units at arm's length.
         self.still += dt;
@@ -164,11 +174,11 @@ impl Hands {
             } else if t < info.windup { (Do::Attack, t / info.windup * 3. / 7.) } else { (Do::Attack, 3. / 7. + (t - info.windup) / info.recovery * 4. / 7.) };
         let kicking = p.act == Act::Kick;
         // What the hands hold sinks and swings out while the other end of the body is at work.
-        let kicked = if kicking { smooth(p.act_t / kick::WINDUP) * (1. - smooth((p.act_t - kick::WINDUP) / (kick::LASTS - kick::WINDUP))) } else { 0. };
+        let kicked = if kicking { smooth(act_t / kick::WINDUP) * (1. - smooth((act_t - kick::WINDUP) / (kick::LASTS - kick::WINDUP))) } else { 0. };
         let low = (1. - smooth(self.up)) * 0.45 + kicked * 0.10;
         let lit = p.blade_lit_until > time && !gun;
         let shift = V(0., (bx + sway.0) * k, -(by + breath + sway.1 + sink) * k - low - sag);
-        let (glow, hot) = (if lit { 0.1 } else { 0. }, if gun { 0. } else { p.blade_heat(time) });
+        let (glow, hot) = (if lit { 0.1 } else { 0. }, if gun { 0. } else { p.blade_glows(time) });
         out.held(f, self.arm(f, (!gun).then_some(weapon), p, bled), act, u, shift, cam, glow, hot);
         if let (Weapon::Found, Some(k)) = (weapon, &p.gear.piece) {
             let (at, to) = gem_matter::hands::grip(f, act, u);
@@ -203,7 +213,7 @@ impl Hands {
         }
         // It lands halfway through its own time, and when the rules say it does.
         if kicking {
-            let u = if p.act_t < kick::WINDUP { p.act_t / kick::WINDUP * 0.5 } else { 0.5 + (p.act_t - kick::WINDUP) / (kick::LASTS - kick::WINDUP) * 0.5 };
+            let u = if act_t < kick::WINDUP { act_t / kick::WINDUP * 0.5 } else { 0.5 + (act_t - kick::WINDUP) / (kick::LASTS - kick::WINDUP) * 0.5 };
             out.held(Figure::LegKick, self.arm(Figure::LegKick, None, p, bled), Do::Attack, u.min(1.), V::default(), cam, 0., 0.);
         }
     }
@@ -212,6 +222,19 @@ impl Hands {
 #[cfg(test)]
 mod tests {
     use super::*;
+    /// On a screen of 144 a second no picture of a blow is like the one before, and none leaps.
+    #[test]
+    fn a_blow_goes_on_between_two_steps() {
+        let (mut t, mut owed, mut was) = (0f32, 0f32, 0f32);
+        for i in 0..200 {
+            owed += 1. / 144.;
+            while owed >= DT { owed -= DT; t += DT; }
+            let now = between(t, owed);
+            if i > 4 { assert!((now - was - 1. / 144.).abs() < 1e-4, "{was} to {now}"); }
+            was = now;
+        }
+        assert_eq!((between(0.2, DT), between(0., 0.)), (0.2, 0.));
+    }
     /// The card is only sent what is newer than what it has.
     #[test]
     fn an_arm_made_again_is_newer_than_the_one_before() {

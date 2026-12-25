@@ -130,6 +130,8 @@ fn shape(s: &Slot) -> u32 { ((s.stuff.row().stirs > 0.) as u32) << 4 | if s.thin
 /// The half of a doorway's stones that stands inside the passage, a tile from its middle, lies in the plane of the walls
 /// there or a hair behind it, and would show through them in broken lines. The half towards the room stays.
 fn buried(f: Figure, s: &Slot) -> bool { f == Figure::Frame && (0.96..1.09).contains(&s.at.0.abs()) && s.at.1 < 0.02 }
+/// For `dot`, as what burns: a grain of a flame, which `grain.wgsl` draws as large as it is.
+pub(crate) const OF_FLAME: u8 = 15;
 pub(crate) fn dot(at: V, side: f32, rank: u32, rgb: [u8; 3], glow: u8, n: V, burn: u8, gloss: u8) -> Dot {
     let q = |v: f32| (v * 512.) as u16;
     let b = |v: f32| (v * 127. + 127.) as u8;
