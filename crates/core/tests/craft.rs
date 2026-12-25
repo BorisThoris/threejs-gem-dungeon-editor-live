@@ -545,6 +545,9 @@ fn breaking_and_mending_never_pays() {
     let d = nav::ray(&weak.floor, weak.player.x, weak.player.y, a, 9.);
     let (x, y) = (weak.player.x + a.cos() * (d - 0.8), weak.player.y + a.sin() * (d - 0.8));
     at(&mut weak, x, y);
+    // Only the wall is broken here. A wide cut opens a barrel beside it as well: what runs out may pay for a first meeting, and
+    // what is left of the barrel lies where the wall has to go up again.
+    for t in weak.floor.things.iter_mut().filter(|t| t.kind == ThingKind::Barrel && (t.x - x).hypot(t.y - y) < 3.) { t.gone = true; }
     for (mut w, a, pitch, s) in [(crates, -UP, -0.5, Stuff::Wood), (weak, a, 0., Stuff::Stone)] {
         w.lab_store(s, 400);
         w.player.ether = 90.;

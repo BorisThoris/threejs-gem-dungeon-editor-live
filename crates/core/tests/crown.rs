@@ -325,7 +325,9 @@ fn it_falls_in_any_order() {
 /// all but gone, nobody who does anything clever, and all of its fire.
 #[test]
 fn it_ends_on_later_rounds_too() {
-    let took = |cycle: u32, dull: f32| { let g = fight(4, cycle, Weapon::Sword, &[], |w| { w.player.lives = 99; if dull > 0. && w.time < 0.02 { w.lab_gear(dull, false, false); } }); assert!(g.won, "cycle {cycle}, {dull}: not in {}", g.took); g.took };
+    // Water is the clever way through, and a wide cut opens a tub that merely stands near: here there is none.
+    let dry = |w: &mut World| for t in w.floor.things.iter_mut().filter(|t| t.kind == ThingKind::Tub) { t.gone = true; };
+    let took = |cycle: u32, dull: f32| { let g = fight(4, cycle, Weapon::Sword, &[], |w| { w.player.lives = 99; dry(w); if dull > 0. && w.time < 0.02 { w.lab_gear(dull, false, false); } }); assert!(g.won, "cycle {cycle}, {dull}: not in {}", g.took); g.took };
     let (first, second, third, worst) = (took(0, 0.), took(1, 0.), took(2, 0.), took(2, 1.));
     println!("cycles: {first:.0} {second:.0} {third:.0}, and dull {worst:.0}");
     assert!(second > first * 1.4 && third > second * 1.4 && worst < 220.);
