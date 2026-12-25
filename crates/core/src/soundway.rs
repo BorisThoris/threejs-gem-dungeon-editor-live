@@ -5,6 +5,8 @@
 //! far as so many tiles": over open stone that is how far it is. The specks carry facts, not sound: what is heard is made in
 //! `gem_audio`. Nobody throws dice here: the same noise in the same place goes the same way. Furniture and bodies are not in the way.
 
+use gem_matter::same::Same;
+use gem_matter::same::Alike;
 use crate::groan::mostly;
 use crate::map::*;
 use crate::places::Which;
@@ -91,12 +93,12 @@ struct Kept { at: [u32; 4], of: (Which, i32, usize), lies: Lies, /// By tile: wh
     doors: Vec<(usize, u8, u32, u32)> }
 
 /// What is left as a power of e, of a share that is taken.
-fn power(share: f32) -> f32 { -(1. - share.min(0.95)).ln() }
+fn power(share: f32) -> f32 { -(1. - share.smaller(0.95)).logarithm() }
 /// The same for the same two numbers every time, -1 to 1.
 fn askew(a: u32, b: u32) -> f32 { let h = (a ^ b.wrapping_mul(0x85eb_ca6b)).wrapping_mul(0x9e37_79b1); (((h ^ h >> 15).wrapping_mul(0xc2b2_ae35) >> 8) as f32 / 8_388_608.) - 1. }
 /// How much farther off something sounds that has lost so much: for finding the best way, where sums will do.
 fn seems(lost: &Bands) -> f32 { TILES * (COUNTS[0] * lost[0] + COUNTS[1] * lost[1] + COUNTS[2] * lost[2]) }
-fn left(lost: &Bands) -> Bands { lost.map(|l| (-l).exp()) }
+fn left(lost: &Bands) -> Bands { lost.map(|l| (-l).exponential()) }
 fn loud(left: &Bands) -> f32 { left.iter().zip(COUNTS).map(|(l, c)| l * c).sum() }
 fn plus(a: &Bands, b: &Bands) -> Bands { [a[0] + b[0], a[1] + b[1], a[2] + b[2]] }
 
@@ -155,7 +157,7 @@ impl Soundway {
         let s = w.stands_at(i);
         let (lets, takes) = (s.stuff.lets(s.thick), s.stuff.swallows());
         let thru: Bands = std::array::from_fn(|b| s.hole + (1. - s.hole) * lets[b]);
-        (std::array::from_fn(|b| power(takes[b]) * LEVEL + power(thru[b])), thru.map(|t| -t.max(1e-9).ln()))
+        (std::array::from_fn(|b| power(takes[b]) * LEVEL + power(thru[b])), thru.map(|t| -t.larger(1e-9).logarithm()))
     }
 
     /// As `sends`, but if nothing the last cast went by has changed since, its marks stay as they are: they would come out the same. For
@@ -181,7 +183,7 @@ impl Soundway {
         let i = w.floor.idx(x, y);
         if !w.floor.tiles[i].open() { return; }
         for id in 0..specks {
-            let (dy, dx) = ((id as f32 + 0.5) / specks as f32 * TAU).sin_cos();
+            let (dy, dx) = ((id as f32 + 0.5) / specks as f32 * TAU).sine_cosine();
             let mut next = Some(Speck { x, y, dx, dy, lost: [0.; 3], run: 0., hits: 0, id, in_it: w.floor.flags[i] & OPAQUE != 0, out: (dx, dy) });
             while let Some(s) = next { self.goes(w, s, reach); next = self.more.pop(); }
         }
@@ -192,7 +194,7 @@ impl Soundway {
         let (mut x, mut y) = (s.x.floor() as i32, s.y.floor() as i32);
         if x < 0 || y < 0 || x >= f.w || y >= f.h { return; }
         let each = |d: f32| if d.abs() > 1e-6 { 1. / d.abs() } else { f32::INFINITY };
-        let first = |p: f32, t: i32, d: f32| if d.abs() <= 1e-6 { f32::INFINITY } else { (if d > 0. { t as f32 + 1. - p } else { p - t as f32 }).max(0.) / d.abs() };
+        let first = |p: f32, t: i32, d: f32| if d.abs() <= 1e-6 { f32::INFINITY } else { (if d > 0. { t as f32 + 1. - p } else { p - t as f32 }).larger(0.) / d.abs() };
         loop {
             // From one face to the next.
             let (ix, iy, mut nx, mut ny) = (each(s.dx), each(s.dy), first(s.x, x, s.dx), first(s.y, y, s.dy));
@@ -202,7 +204,7 @@ impl Soundway {
             // The face it meets, if it is not spent before, and which way that lies.
             let (face, side) = loop {
                 let i = (y * f.w + x) as usize;
-                let (out, side) = (nx.min(ny), nx < ny);
+                let (out, side) = (nx.smaller(ny), nx < ny);
                 let l = out - t;
                 let took = self.takes[i];
                 let run = s.run + t + l * 0.5;
@@ -247,7 +249,7 @@ impl Soundway {
             if side { x -= tx; s.dx = -s.dx; } else { y -= ty; s.dy = -s.dy; }
             let k = askew(s.id, s.hits) * ROUGH;
             let (mut dx, mut dy) = (s.dx - s.dy * k, s.dy + s.dx * k);
-            if side { dx = dx.abs().max(0.05) * s.dx.signum(); } else { dy = dy.abs().max(0.05) * s.dy.signum(); }
+            if side { dx = dx.abs().larger(0.05) * s.dx.signum(); } else { dy = dy.abs().larger(0.05) * s.dy.signum(); }
             let n = 1. / (dx * dx + dy * dy).sqrt();
             (s.x, s.y, s.dx, s.dy) = (at.0, at.1, dx * n, dy * n);
         }
@@ -286,8 +288,8 @@ impl Soundway {
         let e = &mut self.first[(s.id as usize * 6 / self.fan as usize).min(5)];
         let late = 2. * s.run / FAST;
         if e.late > 0. && e.late <= late { return; }
-        let wide = 1. / (2. * s.run).max(1.);
-        *e = Echo { late, from: s.dy.atan2(s.dx), left: left(&s.lost).map(|l| l * wide) };
+        let wide = 1. / (2. * s.run).larger(1.);
+        *e = Echo { late, from: s.dy.arctangent2(s.dx), left: left(&s.lost).map(|l| l * wide) };
     }
 
     /// What of the last noise gets to a point.
@@ -297,7 +299,7 @@ impl Soundway {
         let m = self.marks.get(f.idx(x, y)).copied().unwrap_or(NONE);
         if m.far == f32::INFINITY { return Heard { left: [0.; 3], far: f32::INFINITY, from: 0., late: f32::INFINITY, by: 0. }; }
         let left = left(&m.lost);
-        Heard { left, far: m.run - TILES * loud(&left).max(1e-9).ln(), from: m.dy.atan2(m.dx), late: m.run / FAST, by: m.out.1.atan2(m.out.0) }
+        Heard { left, far: m.run - TILES * loud(&left).larger(1e-9).logarithm(), from: m.dy.arctangent2(m.dx), late: m.run / FAST, by: m.out.1.arctangent2(m.out.0) }
     }
     /// The way the last noise set out by to each tile, if it got there, tile after tile.
     pub fn ways(&self) -> impl Iterator<Item = Option<(f32, f32)>> + '_ { self.marks.iter().map(|m| m.far.is_finite().then_some(m.out)) }
@@ -307,7 +309,7 @@ impl Soundway {
         self.sends(w, x, y, ANSWERS, specks);
         self.sums = false;
         let mut first = self.first;
-        first.sort_by(|a, b| (a.late == 0.).cmp(&(b.late == 0.)).then(a.late.total_cmp(&b.late)));
+        first.sort_by(|a, b| (a.late == 0.).cmp(&(b.late == 0.)).then(a.late.against(&b.late)));
         // What falls to a millionth is down by 60 dB.
         let dies = self.lost.map(|l| if l > 0. { 6. * std::f32::consts::LN_10 * self.run / (FAST * l) } else { 0. });
         Answer { dies, much: self.came * TAU / (9. * specks as f32), first }
@@ -324,7 +326,7 @@ mod tests {
     fn door(open: bool) -> (World, (f32, f32), (f32, f32)) {
         let mut w = World::lab_door(3, Biome::Timber);
         let me = (w.player.x, w.player.y);
-        let k = (0..w.floor.doors.len()).min_by(|a, b| { let far = |k: &usize| { let c = w.floor.doors[*k].center(); (c.0 - me.0).hypot(c.1 - me.1) }; far(a).total_cmp(&far(b)) }).unwrap();
+        let k = (0..w.floor.doors.len()).min_by(|a, b| { let far = |k: &usize| { let c = w.floor.doors[*k].center(); (c.0 - me.0).hypotenuse(c.1 - me.1) }; far(a).against(&far(b)) }).unwrap();
         let (c, d) = (w.floor.doors[k].center(), w.floor.doors[k].clone());
         if open { for (x, y) in d.tiles() { let i = (y * w.floor.w + x) as usize; w.floor.flags[i] &= !OPAQUE; } w.floor.doors[k].open = 1.; }
         let side = |k: f32| if d.across { (c.0 + k, c.1 - 0.5) } else { (c.0 - 0.5, c.1 + k) };
@@ -359,7 +361,7 @@ mod tests {
         same(&mut s, &w, a, "nothing happened", false);
         same(&mut s, &w, b, "from elsewhere", true);
         same(&mut s, &w, a, "and back", true);
-        let k = (0..w.floor.doors.len()).min_by(|p, q| { let far = |k: &usize| { let c = w.floor.doors[*k].center(); (c.0 - a.0).hypot(c.1 - a.1) }; far(p).total_cmp(&far(q)) }).unwrap();
+        let k = (0..w.floor.doors.len()).min_by(|p, q| { let far = |k: &usize| { let c = w.floor.doors[*k].center(); (c.0 - a.0).hypotenuse(c.1 - a.1) }; far(p).against(&far(q)) }).unwrap();
         let mut leaf = w.leaf(k);
         leaf.body.left = leaf.body.skin.len() as u32 * 3 / 5;
         w.building.leaves.push(leaf);
@@ -393,7 +395,7 @@ mod tests {
                 assert!(s.heard(&w.floor, x, y).far < 1.5, "{x} {y}");
                 for i in (0..s.marks.len()).filter(|i| s.marks[*i].far.is_finite()) {
                     let at = ((i as i32 % w.floor.w) as f32 + 0.5, (i as i32 / w.floor.w) as f32 + 0.5);
-                    assert!((at.0 - x).hypot(at.1 - y) < 21., "from {x} {y} it got to {at:?}");
+                    assert!((at.0 - x).hypotenuse(at.1 - y) < 21., "from {x} {y} it got to {at:?}");
                 }
             }
         }
@@ -446,7 +448,7 @@ mod tests {
     fn what_gets_there_gets_back_the_same_way() {
         let (w, a, b) = door(true);
         let (there, back) = (after(&w, a, b), after(&w, b, a));
-        assert!((there.far - back.far).abs() < 1.5 && (there.by - back.from).cos() > 0.9 && (there.from - back.by).cos() > 0.9, "{there:?} and back {back:?}");
+        assert!((there.far - back.far).abs() < 1.5 && (there.by - back.from).cosine() > 0.9 && (there.from - back.by).cosine() > 0.9, "{there:?} and back {back:?}");
     }
     #[test]
     fn a_shut_door_takes_most_of_it_and_the_high_first() {
@@ -477,7 +479,7 @@ mod tests {
     fn it_comes_from_where_it_was_made_when_nothing_is_between() {
         let w = World::lab(5);
         let h = after(&w, (4.5, 7.5), (12.5, 7.5));
-        assert!(h.from.cos() < -0.9 && (h.late - 8. / FAST).abs() < 0.6 / FAST && (8. ..9.).contains(&h.far), "over open stone it is as far as it is: {h:?}");
+        assert!(h.from.cosine() < -0.9 && (h.late - 8. / FAST).abs() < 0.6 / FAST && (8. ..9.).contains(&h.far), "over open stone it is as far as it is: {h:?}");
     }
     #[test]
     fn what_grows_on_the_floor_hushes_a_room_and_water_does_not() {
@@ -501,14 +503,14 @@ mod tests {
             let walls = [i + 1, i - 1, i + f.w as usize, i - f.w as usize].iter().filter(|j| !f.tiles[**j].open()).count() as f32 * h;
             (room, faces, took) = (room + h, faces + 2. + walls, took + (walls + 1.) * stone + crate::tread::laid(f.built_at(i)).0.swallows()[1]);
         }
-        let book = 24. * std::f32::consts::LN_10 * room / (FAST * faces * -(1. - took / faces).ln());
+        let book = 24. * std::f32::consts::LN_10 * room / (FAST * faces * -(1. - took / faces).logarithm());
         let ours = Soundway::default().answers(&w, 7.5, 6.5, 256).dies[1];
         assert!((ours / book - 1.).abs() < 0.25, "ours {ours} s, the books {book} s");
     }
     #[test]
     fn the_first_to_come_back_is_off_the_nearest_wall() {
         let a = Soundway::default().answers(&World::lab(5), 3.5, 7., SPECKS);
-        assert!((a.first[0].late - 3. / FAST).abs() < 0.6 / FAST && a.first[0].from.cos() < -0.7, "{a:?}");
+        assert!((a.first[0].late - 3. / FAST).abs() < 0.6 / FAST && a.first[0].from.cosine() < -0.7, "{a:?}");
         assert!(a.first.windows(2).all(|p| p[1].late == 0. || p[0].late <= p[1].late), "{a:?}");
         assert!(a.first.iter().all(|e| e.left.iter().all(|l| *l <= 1.)));
     }

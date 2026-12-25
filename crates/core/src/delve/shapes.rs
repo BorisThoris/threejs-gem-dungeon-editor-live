@@ -1,5 +1,6 @@
 //! A room on paper: a drawing from the library, turned about, or one worked out from a rule.
 
+use gem_matter::same::Alike;
 use super::prefabs::Prefab;
 use crate::map::Biome;
 use crate::place::{Purpose, Shape};
@@ -28,7 +29,7 @@ impl Grid {
     /// All rock, to be dug out.
     pub fn solid(name: &'static str, shape: Shape, w: i32, h: i32) -> Grid { Grid { name, w, h, c: vec![b'#'; (w * h) as usize], hang: vec![], shape, purpose: Purpose::Any } }
     /// Fills a rectangle: its corner, and how much each way. The outer wall stays whatever is asked.
-    pub fn fill(&mut self, (x0, y0, w, h): (i32, i32, i32, i32), c: u8) { for y in y0.max(1)..(y0 + h).min(self.h - 1) { for x in x0.max(1)..(x0 + w).min(self.w - 1) { self.put(x, y, c); } } }
+    pub fn fill(&mut self, (x0, y0, w, h): (i32, i32, i32, i32), c: u8) { for y in y0.max(1)..(y0 + h).smaller(self.h - 1) { for x in x0.max(1)..(x0 + w).smaller(self.w - 1) { self.put(x, y, c); } } }
     pub fn dig(&mut self, r: (i32, i32, i32, i32)) { self.fill(r, b'.'); }
     /// Of ground in several pieces, only the biggest is kept.
     pub fn keep_largest(&mut self) {
@@ -50,7 +51,7 @@ impl Grid {
         let rows: Vec<&str> = p.art.trim_start_matches('\n').lines().collect();
         let (w, h) = (rows[0].len() as i32, rows.len() as i32);
         // Nobody wrote down what the drawings are, so it is told from their measure.
-        let shape = if w.max(h) >= w.min(h) * 2 { Shape::Gallery } else if w * h > 340 { Shape::Hall } else if w * h < 80 { Shape::Cell } else { Shape::Chamber };
+        let shape = if w.larger(h) >= w.smaller(h) * 2 { Shape::Gallery } else if w * h > 340 { Shape::Hall } else if w * h < 80 { Shape::Cell } else { Shape::Chamber };
         Grid { name: p.name, w, h, c: rows.concat().into_bytes(), hang: vec![], shape, purpose: Purpose::Any }
     }
     pub fn at(&self, x: i32, y: i32) -> u8 { if x < 0 || y < 0 || x >= self.w || y >= self.h { b'#' } else { self.c[(y * self.w + x) as usize] } }
@@ -225,7 +226,7 @@ fn stores(rng: &mut Rng) -> Grid {
     for y in (2..h - 2).step_by(3) {
         let mut x = rng.int(2, 3);
         while x < w - 3 {
-            let run = rng.int(2, 4).min(w - 2 - x);
+            let run = rng.int(2, 4).smaller(w - 2 - x);
             for k in 0..run { g.put(x + k, y, if rng.chance(0.7) { b'C' } else { b'B' }); }
             if rng.chance(0.4) { g.put(x, y + 1, b'B'); pockets.push((x + 1, y + 1)); }
             x += run + rng.int(1, 2);

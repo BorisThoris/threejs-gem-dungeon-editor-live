@@ -2,6 +2,7 @@
 //! other: it hangs on its foot (`Zone::Heart`), and whatever is cut off that comes down. Their grains are coarser than anybody
 //! else's, for there is a great deal of them.
 
+use crate::same::Same;
 use crate::Figure;
 use crate::palette::*;
 use crate::sdf::{Model, Shape::Cyl};
@@ -9,7 +10,7 @@ use crate::space::*;
 use crate::{Stuff, Zone};
 use std::f32::consts::TAU;
 
-pub(crate) fn polar(a: f32, r: f32, z: f32) -> V { v(a.cos() * r, a.sin() * r, z) }
+pub(crate) fn polar(a: f32, r: f32, z: f32) -> V { v(a.cosine() * r, a.sine() * r, z) }
 
 /// How much bigger its grains are than those of what walks.
 pub fn coarse(f: Figure) -> f32 { match f { _ if crate::tree::is(f) => 1.3, Figure::Stump | Figure::Log => 1.4, Figure::ElderBroad => 1.3, _ => crate::garden::coarse(f) } }
@@ -23,7 +24,7 @@ pub fn is_tree(f: Figure) -> bool { f != Figure::Bush && crate::tree::is(f) }
 /// Where a trunk is cut: what begins below it is the stump.
 pub const CUT: f32 = 0.42;
 
-fn bark(p: V) -> f32 { if ((p.0 + p.1) * 40. + (p.2 * 9.).sin() * 2.).sin() > 0.4 { -0.8 } else { 0.2 } }
+fn bark(p: V) -> f32 { if ((p.0 + p.1) * 40. + (p.2 * 9.).sine() * 2.).sine() > 0.4 { -0.8 } else { 0.2 } }
 
 fn foot(m: &mut Model, wood: Mat, r: f32, roots: usize) {
     m.on(Zone::Heart).limb(wood, V::default(), v(0., 0., CUT), r * 1.35, r);
@@ -35,7 +36,7 @@ pub fn build(m: &mut Model, f: Figure) {
     match f {
         Figure::Stump => {
             foot(m, wood, 0.2, 5);
-            m.on(Zone::Torso).put(mt(WOOD, 1.4).of(Stuff::Wood).pat(|p| if (p.0.hypot(p.1) * 90.).sin() > 0.3 { -1. } else { 0. }), Cyl(0.17, 0.03, 0.01), v(0., 0., CUT + 0.17));
+            m.on(Zone::Torso).put(mt(WOOD, 1.4).of(Stuff::Wood).pat(|p| if (p.0.hypotenuse(p.1) * 90.).sine() > 0.3 { -1. } else { 0. }), Cyl(0.17, 0.03, 0.01), v(0., 0., CUT + 0.17));
         }
         // It lies along the way it faces.
         _ => {

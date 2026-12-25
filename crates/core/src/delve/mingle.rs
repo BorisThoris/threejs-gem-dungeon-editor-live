@@ -6,6 +6,7 @@
 //! border has reasons. It lies half way between two rooms if the ground does not care, and well inside the one of them that was
 //! built where it should not have been. By a stair what is beyond it shows already, and what was left behind still does.
 
+use gem_matter::same::Alike;
 use super::layout::Plot;
 use crate::map::{Biome, DoorKind, FLOORS_OF, Floor, Tile};
 use crate::nature::biome_wants;
@@ -21,7 +22,7 @@ pub fn beyond(seed: u32, depth: u32, other: u32) -> Option<Biome> {
     let here = palette(depth);
     let new: Vec<Biome> = palette(other).into_iter().filter(|b| !here.contains(b)).collect();
     // The same stair from both of its ends.
-    let which = seed ^ hash("stair").wrapping_add(depth.min(other));
+    let which = seed ^ hash("stair").wrapping_add(depth.smaller(other));
     (!new.is_empty()).then(|| new[(which.wrapping_mul(0x9e37_79b1) >> 16) as usize % new.len()])
 }
 
@@ -65,7 +66,7 @@ fn walk(f: &Floor, b: Biome, stairs: [(Option<Biome>, usize); 3], from_stairs: b
                 let at = |dx: i32, dy: i32| (i as i32 + dy * w + dx) as usize;
                 let j = at(dx, dy);
                 if !f.tiles[j].open() || dx != 0 && dy != 0 && !(f.tiles[at(dx, 0)].open() && f.tiles[at(0, dy)].open()) { continue; }
-                let through = if f.door_at[i] == f.door_at[j] { Some(0) } else { sill(i).max(sill(j)).filter(|_| sill(i).is_some() && sill(j).is_some()) };
+                let through = if f.door_at[i] == f.door_at[j] { Some(0) } else { sill(i).larger(sill(j)).filter(|_| sill(i).is_some() && sill(j).is_some()) };
                 let Some(more) = through else { continue };
                 let to = d + if dx != 0 && dy != 0 { 7 } else { 5 } + more;
                 if to < far[j] { far[j] = to; wait(&mut next, to, j); }
@@ -88,7 +89,7 @@ fn give_way(f: &Floor, fars: &mut [Option<Vec<u32>>], stairs: [(Option<Biome>, u
         let Some(most) = (0..has.len()).max_by_key(|b| has[*b]).filter(|b| has[*b] as f32 > open.len() as f32 * GROUND) else { return };
         let b = Biome::ALL[most];
         let near = stairs.iter().any(|s| s.0 == Some(b)).then(|| &*steps[most].get_or_insert_with(|| walk(f, b, stairs, true)));
-        for (i, v) in fars[most].iter_mut().flatten().enumerate() { *v = v.saturating_add(GIVEN).min(near.map_or(u32::MAX, |n| n[i])); }
+        for (i, v) in fars[most].iter_mut().flatten().enumerate() { *v = v.saturating_add(GIVEN).smaller(near.map_or(u32::MAX, |n| n[i])); }
     }
 }
 
@@ -105,7 +106,7 @@ pub(super) fn mingle(p: &mut Plot) {
         if !f.tiles[i].open() { return Blend::default(); }
         // By how much further each is than the nearest, and the square of that: in the heart of a room there is next to nothing else.
         let least = fars.iter().flatten().map(|far| far[i]).min().unwrap_or(0);
-        Blend::from(std::array::from_fn(|b| fars[b].as_ref().map_or(0., |far| { let k = SOFT / (SOFT + (far[i] - least).min(1 << 20) as f32); k * k })))
+        Blend::from(std::array::from_fn(|b| fars[b].as_ref().map_or(0., |far| { let k = SOFT / (SOFT + (far[i] - least).smaller(1 << 20) as f32); k * k })))
     }).collect();
     // A wall is like whatever it stands about.
     let was = tiles.clone();
@@ -123,9 +124,9 @@ pub(super) fn mingle(p: &mut Plot) {
         if let Some(s) = f.plan.sites.get_mut(r) {
             // A little room between two stairs may have less of what it was meant for than of them. It was meant for that all the same.
             let own = f.rooms[r].biome as usize;
-            sum[own] = sum.iter().fold(0f32, |a, b| a.max(*b));
+            sum[own] = sum.iter().fold(0f32, |a, b| a.larger(*b));
             // Beside its own, which is all there can be, as `nature::blend` has it.
-            s.blend = Blend(sum.map(|v| (v / sum[own].max(1.) * 255.) as u8));
+            s.blend = Blend(sum.map(|v| (v / sum[own].larger(1.) * 255.) as u8));
         }
     }
 }

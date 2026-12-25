@@ -1,6 +1,7 @@
 //! Rows of the bank as somebody in the lab would have them. A world that has some says so for as long as its own rules run
 //! (`read`), and only on the thread they run on; everybody else goes on reading the bank as it is written. A run has none.
 
+use crate::same::Alike;
 use crate::bank::{MEETINGS, Meet, Row};
 use crate::Stuff;
 use std::cell::Cell;
@@ -85,9 +86,9 @@ pub fn with(rows: Option<Rows>, s: Stuff, n: Number, to: f32) -> Option<Rows> {
     for k in [w.melts, w.freezes].into_iter().flatten().map(|m| m.1 as usize) {
         if n == Number::Stands { n.set(&mut all[k], to); }
         let o = &mut all[k].warmth;
-        match n { Number::Melts => if let Some(f) = &mut o.freezes { f.0 = f.0.min(to); }, Number::Freezes => if let Some(m) = &mut o.melts { m.0 = m.0.max(to); }, _ => {} }
+        match n { Number::Melts => if let Some(f) = &mut o.freezes { f.0 = f.0.smaller(to); }, Number::Freezes => if let Some(m) = &mut o.melts { m.0 = m.0.larger(to); }, _ => {} }
     }
-    for r in &mut all { if let Some(m) = r.warmth.melts { r.warmth.comes = r.warmth.comes.min(m.0 - 1.); } }
+    for r in &mut all { if let Some(m) = r.warmth.melts { r.warmth.comes = r.warmth.comes.smaller(m.0 - 1.); } }
     // The same as it is written is no change at all.
     let of = rows.map_or(&MEETINGS[..], |r| r.1);
     if Stuff::ALL.iter().all(|s| all[*s as usize] == *s.written()) { return Some(Rows(plain(), of)); }

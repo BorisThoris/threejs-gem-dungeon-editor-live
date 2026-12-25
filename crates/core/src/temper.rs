@@ -3,6 +3,8 @@
 //! was (`gem_matter::temper`) until it glows again. What would burn does, for as long as the iron glows: whoever wants to
 //! dip it in oil waits until it is dark.
 
+use gem_matter::same::Same;
+use gem_matter::same::Alike;
 use crate::blame::Spark;
 use crate::data::Weapon;
 use crate::gear::Gear;
@@ -61,14 +63,14 @@ impl World {
         // It is in the coals for as long as whoever holds it stays and does nothing else, and they stay lit.
         if let Some((i, of)) = self.player.gear.irons.held {
             let t = &self.floor.things[i];
-            if t.gone || !t.on || (t.x - x).hypot(t.y - y) > HOLDS_WITHIN || self.player.weapon != of || !matches!(self.player.act, Act::Idle | Act::Walk) { self.player.gear.irons.held = None; }
+            if t.gone || !t.on || (t.x - x).hypotenuse(t.y - y) > HOLDS_WITHIN || self.player.weapon != of || !matches!(self.player.act, Act::Idle | Act::Walk) { self.player.gear.irons.held = None; }
         }
         let irons = &mut self.player.gear.irons;
         let held = irons.held.is_some();
         for (k, h) in irons.heat.iter_mut().enumerate() { if *h > 0. && !(held && k == w) { *h -= (*h * COOLS + 1.) * DT; if *h < 1. { *h = 0.; } } }
         if !held { return; }
         let was = irons.heat[w];
-        irons.heat[w] = (was + ALIGHT as f32 / HEATS * DT).min(ALIGHT as f32);
+        irons.heat[w] = (was + ALIGHT as f32 / HEATS * DT).smaller(ALIGHT as f32);
         if irons.heat[w] < ALIGHT as f32 {
             if was < SHINES as f32 && irons.heat[w] >= SHINES as f32 { irons.temper[w] = Temper::default(); self.emit(Ev::BladeLit, x, y, 0.); }
             return;
@@ -108,7 +110,7 @@ impl World {
     fn tempered(&mut self, t: Temper, bath: Stuff, x: f32, y: f32) {
         let w = self.player.weapon as usize;
         (self.player.gear.irons.heat[w], self.player.gear.irons.temper[w], self.player.gear.irons.held) = (0., t, None);
-        self.player.blade_lit_until = self.player.blade_lit_until.min(self.time - crate::tuning::heat::BLADE_COOLS).max(0.);
+        self.player.blade_lit_until = self.player.blade_lit_until.smaller(self.time - crate::tuning::heat::BLADE_COOLS).larger(0.);
         self.came(Stuff::Iron, bath, x, y);
         self.events.push(Event { kind: Ev::Tempered, x, y, h: 0.3, n: t.word() as f32, cells: bath as u64, mob: None });
         if bath == Stuff::Water { self.gas_steam(x, y, BATH_TAKES); }

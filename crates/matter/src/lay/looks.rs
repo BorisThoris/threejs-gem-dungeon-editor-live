@@ -1,6 +1,7 @@
 //! How the other five build: timber and its infill, field stone, tile over masonry, brick between girders, and the dead.
 //! Everything is told in grains from the world's level ground, `z`, and along the wall, `u`.
 
+use crate::same::Alike;
 use super::*;
 
 /// Where the level of the world is on a page.
@@ -9,7 +10,7 @@ const HEAD: i32 = BAND * BLOCK - LEVEL;
 
 pub fn cell(u: i32) -> i32 { u.rem_euclid(ROUND) }
 pub fn g(of: Of, stone: i32, high: f32, tone: f32) -> Bit { Bit { of, stone: 1 + stone.rem_euclid(60000) as u16, high, tone } }
-pub fn round(d: f32, r: f32) -> f32 { (r * r - d * d).max(0.).sqrt() }
+pub fn round(d: f32, r: f32) -> f32 { (r * r - d * d).larger(0.).sqrt() }
 pub fn wear(u: i32, v: i32, seed: u32) -> f32 { noise(u, v, 40, 40, seed) - 0.5 }
 /// A rivet or a nail at a place: how much it adds in height and in light, or the dark about it.
 pub fn rivet(dx: f32, dy: f32, r: f32) -> Option<(f32, f32)> { let d = long(dx, dy); (d < r + 0.7).then(|| if d < r { (round(d, r) + 0.6, 0.8) } else { (0., -0.9) }) }
@@ -20,7 +21,7 @@ pub fn beam(along: i32, d: f32, half: f32, out: f32, id: i32) -> Bit {
     let grain = noise(along, (d * 2.) as i32 + id * 37, 9, 96, 101) - 0.5;
     let split = (d - 1. - 2. * (noise(along, id * 11, 12, 4, 102) - 0.5)).abs() < 0.6 && noise(along, id * 5, 7, 4, 103) > 0.55;
     let edge = half - d.abs();
-    g(Of::Wood, 900 + id, out + (edge.min(1.6)) + grain * 0.6 - if split { 1.2 } else { 0. }, 0.3 + grain * 1.6 - if split { 1.2 } else { 0. })
+    g(Of::Wood, 900 + id, out + (edge.smaller(1.6)) + grain * 0.6 - if split { 1.2 } else { 0. }, 0.3 + grain * 1.6 - if split { 1.2 } else { 0. })
 }
 /// Boards that stand upright, six grains wide, butted where one was too short.
 fn boards(u: i32, v: i32) -> Bit {
@@ -52,7 +53,7 @@ pub fn bricks(u: i32, v: i32) -> Bit {
     let (x, y) = ((cell(u) + 6 * (row & 1)) % 12, cell(v) % 6);
     let id = row * 16 + (cell(u) + 6 * (row & 1)) % ROUND / 12;
     if x == 0 || y == 0 { return Bit { of: Of::Soot, stone: 0, high: -0.4, tone: wear(u, v, 131) }; }
-    let edge = x.min(12 - x).min(y).min(6 - y);
+    let edge = x.smaller(12 - x).smaller(y).smaller(6 - y);
     let w = wear(u, v, 132);
     g(Of::Brick, id, if edge == 1 { 1.2 } else { 1.9 } + w, (dice(id, 4, 133) - 0.5) * 1.5 + w * 1.2)
 }
@@ -61,7 +62,7 @@ pub fn girder(along: i32, d: f32, half: f32, out: f32, id: i32) -> Bit {
     let lip = d.abs() > half - 2.;
     let old = noise(along, (d * 3.) as i32 + id * 50, 18, 40, 141) - 0.5 + 0.3 * (noise(along, (d * 3.) as i32 + id * 50, 64, 64, 142) - 0.5);
     let b = g(if old > 0.2 { Of::Rust } else { Of::Iron }, 1200 + id, out + if lip { 2.4 } else { 0. }, old * 1.6 + if lip { 0.6 } else { -0.3 });
-    if lip { b } else { with(b, rivet((along.rem_euclid(8) - 4) as f32, d.abs() - (half - 4.).max(0.), 1.1)) }
+    if lip { b } else { with(b, rivet((along.rem_euclid(8) - 4) as f32, d.abs() - (half - 4.).larger(0.), 1.1)) }
 }
 /// The angle of a place above the middle of an arch, near enough for its joints: 0 to the right, a half turn to the left.
 fn turn(x: f32, up: f32) -> f32 {
@@ -77,7 +78,7 @@ pub fn skull(a: f32, b: f32, r: f32, own: f32) -> Option<(f32, f32)> {
     let eye = long((a.abs() - 0.42) / 0.27, (b - 0.1) / 0.27) < 1.;
     let nose = a.abs() < 0.13 && (0.38..0.62).contains(&b);
     let teeth = b > 0.82 && (a * r).floor() as i32 & 1 == 0;
-    Some(((1.15 - d * d * 0.8).max(0.2) * r * 0.7 - if eye || nose { r * 0.5 } else { 0. }, if eye || nose { -3. } else if teeth { -1.5 } else { (own - 0.5) * 0.9 }))
+    Some(((1.15 - d * d * 0.8).larger(0.2) * r * 0.7 - if eye || nose { r * 0.5 } else { 0. }, if eye || nose { -3. } else if teeth { -1.5 } else { (own - 0.5) * 0.9 }))
 }
 
 /// The face of a wall of each look; Stone has its own.
@@ -146,7 +147,7 @@ fn cistern(u: i32, v: i32, z: i32, c: i32, y: i32) -> Bit {
     let run = if noise(u, 1, 50, 1, 166) > 0.76 && z < HEAD && z > HEAD - (68. * noise(u, 1, 19, 1, 167)) as i32 { 0.9 } else { 0. };
     let line = 16 + (3. * (noise(u, 0, 16, 1, 168) - 0.5)) as i32;
     let wet = if z < line { -0.9 } else if z < line + 2 { 1. } else { 0. };
-    g(if z < line && noise(u, v, 40, 40, 169) > 0.66 { Of::Slime } else { Of::Tile }, id, if tx.min(12 - tx).min(ty).min(6 - ty) == 1 { 1. } else { 1.5 }, (dice(id, 6, 170) - 0.5) * 1.3 + run + wet)
+    g(if z < line && noise(u, v, 40, 40, 169) > 0.66 { Of::Slime } else { Of::Tile }, id, if tx.smaller(12 - tx).smaller(ty).smaller(6 - ty) == 1 { 1. } else { 1.5 }, (dice(id, 6, 170) - 0.5) * 1.3 + run + wet)
 }
 
 fn ember(u: i32, v: i32, z: i32, c: i32, y: i32, x: i32) -> Bit {
@@ -170,7 +171,7 @@ fn ember(u: i32, v: i32, z: i32, c: i32, y: i32, x: i32) -> Bit {
         let (py, px) = (z.rem_euclid(24), a.abs());
         let seam = py == 0 || !(0.6..17.4).contains(&px);
         let b = g(if noise(u, v, 14, 14, 173) > 0.66 { Of::Rust } else { Of::Iron }, 1240 + z / 24, if seam { 0. } else { 1.8 }, (noise(u, v, 18, 18, 174) - 0.5) * 1.7 - if seam { 1. } else { 0.2 });
-        return if seam { b } else { with(b, rivet((cell(u) % 6 - 3) as f32, (py.min(24 - py) - 3) as f32, 1.)) };
+        return if seam { b } else { with(b, rivet((cell(u) % 6 - 3) as f32, (py.smaller(24 - py) - 3) as f32, 1.)) };
     }
     // Heat has cracked it, long ago: dull rust along the cracks, and no light in them.
     let b = bricks(u, v);
@@ -190,9 +191,9 @@ fn bone(u: i32, v: i32, z: i32, c: i32, y: i32, x: i32) -> Bit {
     }
     // Arched niches between piers of a block, racked with the dead.
     let (bay, a) = (cell(u) / 48, (cell(u) % 48) as f32 - 23.5);
-    let top = 46. + 12. * (1. - (a / 17.) * (a / 17.)).max(0.).sqrt();
+    let top = 46. + 12. * (1. - (a / 17.) * (a / 17.)).larger(0.).sqrt();
     let h = z as f32 + 0.5;
-    let inside = (17. - a.abs()).min(h - 12.).min((top - h) * 0.8);
+    let inside = (17. - a.abs()).smaller(h - 12.).smaller((top - h) * 0.8);
     if inside > 0. {
         let dark = Bit { of: Of::Dark, stone: 0, high: -4., tone: 0. };
         if h > 28. {

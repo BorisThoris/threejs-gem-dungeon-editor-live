@@ -4,6 +4,7 @@
 //! Every stuff has a damp it is at when nothing has been done to it. There every answer that is a factor is 1, so what
 //! nobody has wetted, dried or frozen is as the other rows say it is.
 
+use crate::same::Alike;
 use crate::bank::{Meet, carries, meet};
 use crate::{Stuff, looks};
 
@@ -126,7 +127,7 @@ impl Damp {
     /// How damp a piece gets that stands `high` tiles over something this damp, if it is left alone for long. `from`: what that is of.
     pub fn climbed(self, from: Stuff, s: Stuff, high: f32) -> Damp {
         let r = s.soaks();
-        let much = if self.frozen() || r.climbs <= 0. { 0. } else { self.over(from) * (1. - high.max(0.) / r.climbs).max(0.) };
+        let much = if self.frozen() || r.climbs <= 0. { 0. } else { self.over(from) * (1. - high.larger(0.) / r.climbs).larger(0.) };
         if much < LEAST { return Damp::rest(s); }
         Damp { wet: r.rest + (1. - r.rest) * much, cold: 0., ..self }
     }
@@ -146,14 +147,14 @@ impl Damp {
         1. + (r.dry - 1.) * self.parched(s) + (r.full - 1.) * self.over(s)
     }
     /// How badly it splits when it freezes as it is, 0 to 1.
-    pub fn bursts(self, s: Stuff) -> f32 { let r = s.soaks(); if stays_wet(self) { 0. } else { self.over(s) * ((r.split - r.frozen) / 5.).min(1.) } }
+    pub fn bursts(self, s: Stuff) -> f32 { let r = s.soaks(); if stays_wet(self) { 0. } else { self.over(s) * ((r.split - r.frozen) / 5.).smaller(1.) } }
     /// How big it is, of what it is at rest.
     pub fn thick(self, s: Stuff) -> f32 { let r = s.soaks(); 1. + r.swells * if self.wet >= r.rest { self.over(s) } else { self.wet / r.rest - 1. } }
     /// How well it burns, of how it does at rest. Water has to go first; oil is what burns best.
     pub fn burns(self, s: Stuff) -> f32 {
         let r = s.soaks();
         if self.of.row().tinder > 0. { return 1. + self.wet; }
-        if self.wet <= r.rest { 1. + if r.rest > 0. { PARCHED * (1. - self.wet / r.rest) } else { 0. } } else { (1. - (self.wet - r.rest) / (r.fires - r.rest).max(0.01)).max(0.) }
+        if self.wet <= r.rest { 1. + if r.rest > 0. { PARCHED * (1. - self.wet / r.rest) } else { 0. } } else { (1. - (self.wet - r.rest) / (r.fires - r.rest).larger(0.01)).larger(0.) }
     }
     pub fn takes_fire(self, s: Stuff) -> bool { self.burns(s) > 0. }
     /// What a grain of it weighs more than at rest, where one of stone weighs 1; less than nothing if it is dry. It is to be added:
@@ -175,11 +176,11 @@ impl Damp {
 
     /// A second or so in `what`, or in the rain. Oil keeps out of what is full of water, and water out of what is full of oil.
     pub fn drinks(&mut self, s: Stuff, what: Damp, secs: f32) {
-        let by = (what.wet - self.wet) * (s.soaks().drinks * secs).min(1.);
+        let by = (what.wet - self.wet) * (s.soaks().drinks * secs).smaller(1.);
         // What fouls goes into what is full already.
-        let through = what.share.max(self.share) > 0. && !self.frozen() && !self.apart(s, what);
+        let through = what.share.larger(self.share) > 0. && !self.frozen() && !self.apart(s, what);
         if by <= 0. && !through { return; }
-        self.takes(s, what, by.max(0.), if through { (s.soaks().drinks * 0.6 * secs).min(1.) } else { 0. });
+        self.takes(s, what, by.larger(0.), if through { (s.soaks().drinks * 0.6 * secs).smaller(1.) } else { 0. });
     }
     fn apart(self, s: Stuff, what: Damp) -> bool { self.wet > s.soaks().rest + LEAST && apart(what.of, self.of) }
     /// `by` more of `what` goes in, and what is in both evens out by `mixes`.
@@ -191,7 +192,7 @@ impl Damp {
         // The little that was in it is no more to be told from what comes.
         if self.of != what.of { *self = Damp { of: what.of, with: what.with, share: 0., ..*self }; }
         let had = self.wet * self.share;
-        self.wet = (self.wet + by).min(1.);
+        self.wet = (self.wet + by).smaller(1.);
         if self.wet <= 0. { if !dead { self.share = 0.; } return; }
         // One thing at a time is counted in the water, and what harms goes before what does not. Neither becomes the other.
         let (old, new) = (self.share > 0. && self.with != self.of, what.share > 0.);
@@ -204,12 +205,12 @@ impl Damp {
     }
     /// `secs` beside another piece, `other` of stuff `o`: what it draws from that one. The two are to be asked with what both were before.
     pub fn draws(&mut self, s: Stuff, other: Damp, o: Stuff, secs: f32) {
-        let k = (s.soaks().passes.min(o.soaks().passes) * secs).min(0.25);
+        let k = (s.soaks().passes.smaller(o.soaks().passes) * secs).smaller(0.25);
         if k == 0. || other.frozen() { return; }
         // It goes by how far each is from its own rest: dry wood in dry stone drinks nothing.
         let gap = other.level(o) - self.level(s);
         if gap > LEAST { self.takes(s, other, gap * k * (1. - s.soaks().rest), k * 0.6); }
-        else if gap < -LEAST && self.wet > s.soaks().rest && !self.frozen() && !apart(self.of, other.of) { self.wet = (self.wet + gap * k * (1. - s.soaks().rest)).max(s.soaks().rest); }
+        else if gap < -LEAST && self.wet > s.soaks().rest && !self.frozen() && !apart(self.of, other.of) { self.wet = (self.wet + gap * k * (1. - s.soaks().rest)).larger(s.soaks().rest); }
         else if other.share > self.share && other.of == self.of && other.over(o) > LEAST { self.takes(s, other, 0., k * 0.6); }
     }
     /// How full it is for its kind: 0 at rest, 1 full, below 0 dry.
@@ -217,11 +218,11 @@ impl Damp {
     /// `secs` in the air: down to its rest, and no further. What lives and is fed by nothing goes on until it is dry.
     pub fn airs(&mut self, s: Stuff, fed: bool, secs: f32) {
         let r = s.soaks();
-        self.cold = (self.cold - THAWS * secs).max(0.);
+        self.cold = (self.cold - THAWS * secs).larger(0.);
         if self.cold > 0. { return; }
         let to = if r.lives && !fed { 0. } else { r.rest };
-        if self.wet > to { self.wet = (self.wet - r.dries * secs).max(to); }
-        if r.lives && !self.killed(s) { self.share = (self.share - MENDS * secs).max(0.); }
+        if self.wet > to { self.wet = (self.wet - r.dries * secs).larger(to); }
+        if r.lives && !self.killed(s) { self.share = (self.share - MENDS * secs).larger(0.); }
         // What was in the water stays behind when that is gone, and is not worth keeping count of.
         if !r.lives && self.wet <= r.rest { *self = Damp { wet: self.wet, ..Damp::rest(s) }; }
     }
@@ -229,9 +230,9 @@ impl Damp {
     pub fn fed(&mut self, s: Stuff, from: Option<Damp>, secs: f32) {
         let (r, frozen, dead) = (s.soaks(), self.frozen(), self.killed(s));
         if !frozen { if let Some(f) = from {
-            if dead { self.takes(s, f, 0., (r.passes * 0.6 * secs).min(1.)); }
-            else if f.wet > self.wet { self.takes(s, f, (f.wet - self.wet) * (r.passes * secs).min(1.), (r.passes * 0.6 * secs).min(1.)); }
-            else { self.wet += (f.wet - self.wet) * (r.passes * 0.5 * secs).min(1.); if f.share > self.share { self.takes(s, f, 0., (r.passes * 0.6 * secs).min(1.)); } }
+            if dead { self.takes(s, f, 0., (r.passes * 0.6 * secs).smaller(1.)); }
+            else if f.wet > self.wet { self.takes(s, f, (f.wet - self.wet) * (r.passes * secs).smaller(1.), (r.passes * 0.6 * secs).smaller(1.)); }
+            else { self.wet += (f.wet - self.wet) * (r.passes * 0.5 * secs).smaller(1.); if f.share > self.share { self.takes(s, f, 0., (r.passes * 0.6 * secs).smaller(1.)); } }
         } }
         let (wet, fed) = (self.wet, from.is_some() && !dead);
         self.airs(s, fed, secs);
@@ -241,11 +242,11 @@ impl Damp {
     pub fn heated(&mut self, s: Stuff, heat: f32, secs: f32) -> bool {
         let hiss = self.over(s) > 0.1 && self.of.row().tinder == 0.;
         self.cold = 0.;
-        self.wet = (self.wet - STEAMS * heat * secs).max(0.);
+        self.wet = (self.wet - STEAMS * heat * secs).larger(0.);
         hiss
     }
     /// `secs` of hard frost. True once: when it freezes.
-    pub fn chilled(&mut self, secs: f32) -> bool { let was = self.frozen(); self.cold = (self.cold + CHILLS * secs).min(1.); !was && self.frozen() }
+    pub fn chilled(&mut self, secs: f32) -> bool { let was = self.frozen(); self.cold = (self.cold + CHILLS * secs).smaller(1.); !was && self.frozen() }
     /// Nothing about it is other than at rest, or will change by itself. What is dry stays so until it drinks.
     pub fn sleeps(self, s: Stuff) -> bool { self.cold == 0. && self.wet <= s.soaks().rest && (!s.soaks().lives || self.wet == 0. || self.wet == s.soaks().rest && self.share == 0.) }
     /// What there is to hear of it, in two bits each: 0 dry, 1 as at rest, 2 damp, 3 soaked; and 0 not frozen, 1 thawing or not

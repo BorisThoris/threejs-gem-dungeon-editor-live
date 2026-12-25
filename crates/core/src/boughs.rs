@@ -5,6 +5,8 @@
 //! It grew the way it is and bears that: only what has been cut since counts against it. Sections that nobody has cut and
 //! that carry no more than they did are as good as new, and nothing is ever asked of them.
 
+use gem_matter::same::Same;
+use gem_matter::same::Alike;
 use crate::ether::Body;
 use crate::tuning::shards::{CORE_WEIGHS, LANDS, LEANS_ON, SNAPS, SNAPS_OFF};
 use gem_matter::{GRAIN, NONE, Part, Plan, V};
@@ -24,7 +26,7 @@ pub(crate) fn has(p: &Plan) -> bool { !p.sections.is_empty() }
 
 /// Every section as it was made and as it is, and how far each reaches to every side of its middle, squared.
 fn measured(p: &Plan, b: &Body, parts: &[Part], at: &[V], slice: f32) -> (Vec<Cut>, Vec<Cut>, Vec<f32>) {
-    let big = (p.grain / GRAIN).max(1.);
+    let big = (p.grain / GRAIN).larger(1.);
     let n = p.sections.len();
     let (mut made, mut is) = (vec![Cut::default(); n], vec![Cut::default(); n]);
     for (i, s) in b.skin.iter().enumerate() {
@@ -32,7 +34,7 @@ fn measured(p: &Plan, b: &Body, parts: &[Part], at: &[V], slice: f32) -> (Vec<Cu
         let add = |c: &mut Cut, weighs: f32, holds: (f32, f32)| {
             // A leaf hangs on a limb and holds nothing.
             let k = if slot.thin { 0. } else { k };
-            let w = weighs * big.powi(3) * k.max(1.);
+            let w = weighs * big.raised(3) * k.larger(1.);
             *c = Cut { pressed: c.pressed + holds.0 * k * big * big, pulled: c.pulled + holds.1 * k * big * big, n: c.n + k, mid: c.mid + q * k, weighs: c.weighs + w, over: c.over + q * w };
         };
         add(&mut made[p.of[i] as usize], slot.stuff.weighs(), slot.stuff.holds(0, 0));
@@ -74,10 +76,10 @@ pub(crate) fn asked(p: &Plan, b: &Body, parts: &[Part], at: &[V], slice: f32, kn
                 let arm = over[k] - mid * up[k];
                 let turn = arm.cross(V(0., 0., -1.));
                 let turn = turn - a * turn.dot(a);
-                let reach = (wide[k] * 0.5).sqrt().max(GRAIN * 0.5);
+                let reach = (wide[k] * 0.5).sqrt().larger(GRAIN * 0.5);
                 let (n, bends) = (up[k] * a.2, turn.len() / reach);
                 let struck = if made[k].pressed > c.pressed * 1.05 { knock * GRAIN / reach } else { 0. };
-                out[k] = (((n + bends) / c.pressed).max((bends + struck - n) / c.pulled).max(0.), V(arm.0, arm.1, 0.).norm());
+                out[k] = (((n + bends) / c.pressed).larger((bends + struck - n) / c.pulled).larger(0.), V(arm.0, arm.1, 0.).norm());
             }
             let on = s.towards;
             if on != NONE { let on = on as usize; up[on] += up[k] + c.weighs; over[on] = over[on] + over[k] + c.over; }
@@ -88,14 +90,14 @@ pub(crate) fn asked(p: &Plan, b: &Body, parts: &[Part], at: &[V], slice: f32, kn
     let mut worst = Gives { share: 0., section: 0, left: 1., at: V::default(), reach: 0., to: V::default(), out: V::default() };
     let mut shares = vec![0.; n];
     for k in 0..n {
-        if made[k].pressed > 0. && up[k] > 0. { worst.left = worst.left.min(is[k].pressed / made[k].pressed); }
+        if made[k].pressed > 0. && up[k] > 0. { worst.left = worst.left.smaller(is[k].pressed / made[k].pressed); }
         // As it grew, or lighter: that it bears.
         if is[k].n == 0. || is[k].pressed >= made[k].pressed && now[k].0 <= bore[k].0 { continue; }
-        shares[k] = now[k].0 / (bore[k].0 * LEANS_ON).max(1.);
+        shares[k] = now[k].0 / (bore[k].0 * LEANS_ON).larger(1.);
         if shares[k] > worst.share {
-            let (reach, was) = ((wide[k] * 0.5).sqrt().max(GRAIN * 0.5), made[k].mid * (1. / made[k].n));
-            let o = over[k] * (1. / up[k].max(1e-3)) - was;
-            (worst.share, worst.section, worst.at, worst.reach, worst.to, worst.out) = (shares[k], k, is[k].mid * (1. / is[k].n), reach, now[k].1, V(o.0, o.1, 0.) * (1. / wide[k].sqrt().max(GRAIN)));
+            let (reach, was) = ((wide[k] * 0.5).sqrt().larger(GRAIN * 0.5), made[k].mid * (1. / made[k].n));
+            let o = over[k] * (1. / up[k].larger(1e-3)) - was;
+            (worst.share, worst.section, worst.at, worst.reach, worst.to, worst.out) = (shares[k], k, is[k].mid * (1. / is[k].n), reach, now[k].1, V(o.0, o.1, 0.) * (1. / wide[k].sqrt().larger(GRAIN)));
         }
     }
     (shares, worst)
@@ -103,14 +105,14 @@ pub(crate) fn asked(p: &Plan, b: &Body, parts: &[Part], at: &[V], slice: f32, kn
 /// Where a body snaps that comes down with `speed` on the place `hit`, its grains `held` lying at `at`: everything but that
 /// place would go on, and hangs by the limbs that lead there. The worst first, and a few at most.
 pub(crate) fn lands(p: &Plan, b: &Body, parts: &[Part], held: &[usize], at: &[V], slice: f32, hit: V, speed: f32) -> Vec<usize> {
-    let (n, big) = (p.sections.len(), (p.grain / GRAIN).max(1.));
+    let (n, big) = (p.sections.len(), (p.grain / GRAIN).larger(1.));
     let flat = |v: V| V(v.0, v.1, 0.);
     let mut is = vec![Cut::default(); n];
     let (mut on, mut near) = (0, f32::MAX);
     for (&i, q) in held.iter().zip(at) {
         let (slot, stuff, c) = (&p.slots[i], b.skin[i].stuff, &mut is[p.of[i] as usize]);
         let k = if slot.core { CORE_WEIGHS } else { 1. };
-        let w = stuff.weighs() * big.powi(3) * k;
+        let w = stuff.weighs() * big.raised(3) * k;
         (c.weighs, c.over) = (c.weighs + w, c.over + *q * w);
         let d = (*q - hit).dot(*q - hit);
         if d < near { (on, near) = (p.of[i] as usize, d); }
@@ -133,25 +135,25 @@ pub(crate) fn lands(p: &Plan, b: &Body, parts: &[Part], held: &[usize], at: &[V]
     }
     let all = is.iter().fold((0., V::default()), |a, c| (a.0 + c.weighs, a.1 + c.over));
     // Nothing holds the far end: what is struck at one end turns about its middle, and the rest of it hardly feels that.
-    let mid = flat(all.1) * (1. / all.0.max(1e-3));
-    let round = is.iter().filter(|c| c.weighs > 0.).map(|c| { let r = flat(c.over) * (1. / c.weighs) - mid; r.dot(r) * c.weighs }).sum::<f32>() / all.0.max(1e-3) + GRAIN * GRAIN;
+    let mid = flat(all.1) * (1. / all.0.larger(1e-3));
+    let round = is.iter().filter(|c| c.weighs > 0.).map(|c| { let r = flat(c.over) * (1. / c.weighs) - mid; r.dot(r) * c.weighs }).sum::<f32>() / all.0.larger(1e-3) + GRAIN * GRAIN;
     let struck = flat(hit) - mid;
     let mut out: Vec<(f32, usize)> = (0..n).filter(|k| p.sections[*k].towards != NONE && is[*k].pulled > 0.).filter_map(|k| {
         // The side that did not hit goes on.
         let (w, o) = if has[k] { (all.0 - weighs[k], all.1 - over[k]) } else { (weighs[k], over[k]) };
         // A twig is no matter, on either side.
-        if weighs[k].min(all.0 - weighs[k]) < SNAPS_OFF * all.0 { return None; }
+        if weighs[k].smaller(all.0 - weighs[k]) < SNAPS_OFF * all.0 { return None; }
         let (s, here) = (&p.sections[k], is[k].mid * (1. / is[k].n));
         let a = parts[s.part as usize].face(s.axis);
         let turn = (o - here * w).cross(V(0., 0., -1.));
         let turn = turn - a * turn.dot(a);
         let next = &is[s.towards as usize];
         let long = if next.n > 0. { (here - next.mid * (1. / next.n)).len().clamp(GRAIN * 0.5, slice * 2.) } else { slice };
-        let gets = (1. + struck.dot(flat(o) * (1. / w.max(1e-3)) - mid) / round).abs() / (1. + struck.dot(struck) / round);
-        let share = gets * turn.len() / (wide[k] * 0.5).sqrt().max(GRAIN * 0.5) * (1. + speed * LANDS) / (is[k].pulled * slice / long);
+        let gets = (1. + struck.dot(flat(o) * (1. / w.larger(1e-3)) - mid) / round).abs() / (1. + struck.dot(struck) / round);
+        let share = gets * turn.len() / (wide[k] * 0.5).sqrt().larger(GRAIN * 0.5) * (1. + speed * LANDS) / (is[k].pulled * slice / long);
         (share > 1.).then_some((share, k))
     }).collect();
-    out.sort_by(|a, b| b.0.total_cmp(&a.0).then(a.1.cmp(&b.1)));
+    out.sort_by(|a, b| b.0.against(&a.0).then(a.1.cmp(&b.1)));
     // One break to a limb: beside it the next is as weak, and has nothing left to bear.
     let mut cuts: Vec<usize> = vec![];
     for (_, k) in out { if cuts.len() < SNAPS && cuts.iter().all(|c| p.sections[*c].part != p.sections[k].part) { cuts.push(k); } }

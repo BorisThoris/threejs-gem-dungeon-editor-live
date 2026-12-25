@@ -1,5 +1,7 @@
 //! Getting about: distance fields for pursuit and sound, straight lines for light, and circles sliding along walls.
 
+use gem_matter::same::Same;
+use gem_matter::same::Alike;
 use crate::heights::{CLIMB, Feet, HEAD, NOWHERE};
 use crate::map::{Floor, OPAQUE, ROUND, ROUND_R, SOLID};
 use std::sync::Arc;
@@ -107,15 +109,15 @@ pub fn ray(f: &Floor, x: f32, y: f32, angle: f32, reach: f32) -> f32 { flight(f,
 /// The same from a point in space, climbing `tilt` for each tile. Where there are levels, ground and ceiling stop it too.
 pub fn flight(f: &Floor, from: Point, angle: f32, tilt: f32, reach: f32) -> f32 {
     let (x, y, z) = from;
-    let (dx, dy) = (angle.cos(), angle.sin());
+    let (dx, dy) = (angle.cosine(), angle.sine());
     let (mut tx, mut ty) = (x.floor() as i32, y.floor() as i32);
-    let (ix, iy) = ((1. / dx).abs().min(1e9), (1. / dy).abs().min(1e9));
+    let (ix, iy) = ((1. / dx).abs().smaller(1e9), (1. / dy).abs().smaller(1e9));
     let mut nx = if dx > 0. { tx as f32 + 1. - x } else { x - tx as f32 } * ix;
     let mut ny = if dy > 0. { ty as f32 + 1. - y } else { y - ty as f32 } * iy;
     let mut was = 0.;
     loop {
-        let d = nx.min(ny);
-        if f.tall && let Some(k) = meets(f, (ty * f.w + tx) as usize, (x, y, z), (dx, dy, tilt), was, d.min(reach)) { return k; }
+        let d = nx.smaller(ny);
+        if f.tall && let Some(k) = meets(f, (ty * f.w + tx) as usize, (x, y, z), (dx, dy, tilt), was, d.smaller(reach)) { return k; }
         if d >= reach { return reach; }
         was = d;
         if nx < ny { nx += ix; tx += if dx > 0. { 1 } else { -1 }; } else { ny += iy; ty += if dy > 0. { 1 } else { -1 }; }
@@ -135,15 +137,15 @@ fn meets(f: &Floor, i: usize, a: Point, v: Point, from: f32, to: f32) -> Option<
     let roof = first(from, f.ceil[i], true, to);
     // Where the ground is not level it is looked at a little at a time, from just inside.
     let ground = if f.lies_level(i) { first(from, f.ground[i], false, to) } else {
-        let n = ((to - from) * 8.).ceil().max(1.);
+        let n = ((to - from) * 8.).ceil().larger(1.);
         (0..n as i32).map(|k| from + (to - from) * (k as f32 + 0.5) / n).find(|&k| z(k) < f.ground_in(i, (a.0 + v.0 * k).clamp((i as i32 % f.w) as f32, (i as i32 % f.w) as f32 + 0.999) - (i as i32 % f.w) as f32, (a.1 + v.1 * k).clamp((i as i32 / f.w) as f32, (i as i32 / f.w) as f32 + 0.999) - (i as i32 / f.w) as f32) - 1e-3)
     };
     let deck = f.deck_over(i).and_then(|k| {
         let ((under, top), (za, zb)) = (f.deck_faces(k), (z(from), z(to)));
-        if za.max(zb) <= under + 1e-3 || za.min(zb) >= top - 1e-3 { return None; }
+        if za.larger(zb) <= under + 1e-3 || za.smaller(zb) >= top - 1e-3 { return None; }
         Some(if za >= top { (top - a.2) / v.2 } else if za <= under { (under - a.2) / v.2 } else { from })
     });
-    [roof, ground, deck].into_iter().flatten().reduce(f32::min)
+    [roof, ground, deck].into_iter().flatten().reduce(Alike::smaller)
 }
 
 /// `sees` between two places on the ground, at the height of whoever stands there.
@@ -163,11 +165,11 @@ pub fn sees(f: &Floor, a: Point, b: Point, props: bool) -> bool {
     let iy = if dy != 0. { (1. / dy).abs() } else { 1e9 };
     let mut tx = if dx == 0. { 1e9 } else { (if dx > 0. { x as f32 + 1. - ax } else { ax - x as f32 }) * ix };
     let mut ty = if dy == 0. { 1e9 } else { (if dy > 0. { y as f32 + 1. - ay } else { ay - y as f32 }) * iy };
-    let len2 = (dx * dx + dy * dy).max(1e-6);
+    let len2 = (dx * dx + dy * dy).larger(1e-6);
     let mut was = 0.;
     for _ in 0..128 {
         if f.tall {
-            let to = tx.min(ty).min(1.);
+            let to = tx.smaller(ty).smaller(1.);
             if meets(f, (y * f.w + x) as usize, a, (dx, dy, bz - az), was, to).is_some() { return false; }
             was = to;
         }
@@ -202,7 +204,7 @@ pub fn bumps_at(f: &Floor, at: Point, r: f32, head: f32, blocked: &[bool]) -> bo
             if f.tall && f.walls_off(x.clamp(tx as f32, tx as f32 + 0.999), y.clamp(ty as f32, ty as f32 + 0.999), z, head) { return true; }
             continue;
         }
-        if f.flags[i] & SOLID != 0 && f.flags[i] & OPAQUE == 0 && f.tiles[i].open() && (x - tx as f32 - 0.5).hypot(y - ty as f32 - 0.5) > r + 0.4 { continue; }
+        if f.flags[i] & SOLID != 0 && f.flags[i] & OPAQUE == 0 && f.tiles[i].open() && (x - tx as f32 - 0.5).hypotenuse(y - ty as f32 - 0.5) > r + 0.4 { continue; }
         return true;
     } }
     false
@@ -213,7 +215,7 @@ pub fn slide(f: &Floor, x: f32, y: f32, dx: f32, dy: f32, r: f32, blocked: &[boo
 /// The same from so high up. `careful`: it does not go over an edge.
 pub fn slide_at(f: &Floor, at: Point, dx: f32, dy: f32, r: f32, head: f32, blocked: &[bool], careful: bool) -> (f32, f32, bool) {
     let (mut x, mut y, mut z) = at;
-    let steps = (dx.abs().max(dy.abs()) / 0.2).ceil().max(1.);
+    let steps = (dx.abs().larger(dy.abs()) / 0.2).ceil().larger(1.);
     let (sx, sy) = (dx / steps, dy / steps);
     // Something already overlapping (a door that shut on it, furniture it was thrown into) may always squeeze out.
     let r = if bumps_at(f, at, r, head, blocked) { r * 0.3 } else { r };

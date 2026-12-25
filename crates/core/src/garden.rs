@@ -2,6 +2,8 @@
 //! there is. Walls follow the lie of it, beds are earth somebody has turned, and what grows in them is a thing like any other:
 //! it is cut, it burns, it falls (`gem_matter::garden`). Flowers of the open are no things but grass (`green`), in drifts.
 
+use gem_matter::same::Same;
+use gem_matter::same::Alike;
 use crate::building::Weak;
 use crate::land::{H, HIGHEST, SKY, Soil, Spot, W, dice_for, lumps};
 use crate::map::*;
@@ -58,10 +60,10 @@ pub(crate) fn walled(x: i32, y: i32) -> bool { let (a, b) = (x - KITCHEN_AT.0, y
 /// How far inside the meadow, 0 at its edge and 1 in its middle.
 fn within_meadow(seed: u32, x: i32, y: i32) -> f32 {
     let (dx, dy) = ((x as f32 + 0.5 - MEADOW.0) / MEADOW.2, (y as f32 + 0.5 - MEADOW.1) / MEADOW.3);
-    1. - dx.hypot(dy) + (lumps(seed ^ 0x3d1, x, y, 4.) - 0.5) * 0.5
+    1. - dx.hypotenuse(dy) + (lumps(seed ^ 0x3d1, x, y, 4.) - 0.5) * 0.5
 }
 /// Where no tree is wanted: on the meadow, so that it stays one (one or two at its edge may be), and before the gate, where people go.
-pub(crate) fn clear(seed: u32, x: i32, y: i32) -> bool { within_meadow(seed, x, y) > 0.12 || (x as f32 + 0.5 - GATE.0).hypot(y as f32 + 0.5 - GATE.1) < 4. }
+pub(crate) fn clear(seed: u32, x: i32, y: i32) -> bool { within_meadow(seed, x, y) > 0.12 || (x as f32 + 0.5 - GATE.0).hypotenuse(y as f32 + 0.5 - GATE.1) < 4. }
 /// Which flowers stand here, if any do: one kind to a drift, and drifts lie along the hill with plain grass between them. 0 to 1
 /// is how thick they are.
 fn drift(seed: u32, x: i32, y: i32) -> Option<(u8, f32)> {
@@ -71,7 +73,7 @@ fn drift(seed: u32, x: i32, y: i32) -> Option<(u8, f32)> {
     let (a, b) = (y + x / 2, x * 2 - y / 2);
     let mut best = (0, 0.);
     for k in 0..DRIFTS { let v = lumps(seed ^ 0x2cd4 ^ k as u32, a, b, 10.); if v > best.1 { best = (k, v); } }
-    let thick = ((best.1 - 0.5) * 4.).min(edge * 3.).clamp(0., 1.);
+    let thick = ((best.1 - 0.5) * 4.).smaller(edge * 3.).clamp(0., 1.);
     (thick > 0.1).then_some((best.0, thick))
 }
 
@@ -94,7 +96,7 @@ impl Floor {
             let g = self.ground[i];
             match c {
                 // A course is gone here and there.
-                b'#' | b'x' => { let top = (g + WALL_H - if c == b'x' { 0.5 } else if rng.chance(0.2) { 0.25 } else { 0. }).min(HIGHEST); self.wall(x, y, g - 0.5, top); }
+                b'#' | b'x' => { let top = (g + WALL_H - if c == b'x' { 0.5 } else if rng.chance(0.2) { 0.25 } else { 0. }).smaller(HIGHEST); self.wall(x, y, g - 0.5, top); }
                 b'P' => self.wall(x, y, g - 0.5, self.ground[self.idx(GATE.0, GATE.1)] + ARCH_H + 0.5),
                 b'A' => { let room = self.room_at[i]; self.plot(x, y, spot, g, g + ARCH_H); (self.over[i], self.room_at[i]) = (g + ARCH_H + 0.5, room); }
                 b'.' | b'w' => self.soil[i] = Soil::Path,

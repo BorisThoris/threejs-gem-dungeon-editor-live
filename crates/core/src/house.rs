@@ -2,6 +2,8 @@
 //! ruin, and stands up again as more is known of what the world is made of. On its walls stands one thing for each deed. All of it
 //! follows from the machine's records and is never written down a second time, and none of it does anything below.
 
+use gem_matter::same::Same;
+use gem_matter::same::Alike;
 use crate::data::Deed;
 use crate::land::Spot;
 use crate::map::*;
@@ -48,7 +50,7 @@ pub fn ledge(n: usize) -> (f32, f32, f32) {
 /// Where the `k`th stands.
 pub fn stands(k: usize) -> (f32, f32, f32) {
     let (x, y, face) = ledge(k / ABREAST);
-    let (out, along) = ((face.cos(), face.sin()), ((k % ABREAST) as f32 - 1.) * 0.3);
+    let (out, along) = ((face.cosine(), face.sine()), ((k % ABREAST) as f32 - 1.) * 0.3);
     (x + out.0 * 0.11 - out.1 * along, y + out.1 * 0.11 + out.0 * along, face)
 }
 
@@ -65,7 +67,7 @@ impl Floor {
         for y in y0..y0 + h { for x in x0..x0 + w {
             let g = self.ground[(y * self.w + x) as usize];
             let side = x == x0 || x == x0 + w - 1 || y == y0 || y == y0 + h - 1;
-            if side && (x, y) != door { self.wall(x, y, g.min(floor) - 0.25, floor + 2.8); } else { self.plot(x, y, Spot::Village, g, floor + 2.5); }
+            if side && (x, y) != door { self.wall(x, y, g.smaller(floor) - 0.25, floor + 2.8); } else { self.plot(x, y, Spot::Village, g, floor + 2.5); }
         } }
         floor
     }
@@ -80,7 +82,7 @@ impl Floor {
         self.flags[(WINDOW.1 * self.w + WINDOW.0) as usize] = SOLID;
         // He keeps what grows from standing in the light.
         let before = (WINDOW.0 as f32, WINDOW.1 as f32 + 0.5);
-        for t in &mut self.things { if t.kind == ThingKind::Bush && t.x < before.0 && (t.x - before.0).hypot(t.y - before.1) < 4. { t.gone = true; } }
+        for t in &mut self.things { if t.kind == ThingKind::Bush && t.x < before.0 && (t.x - before.0).hypotenuse(t.y - before.1) < 4. { t.gone = true; } }
         let room = Spot::Village as usize;
         self.add_thing(ThingKind::Brazier, HEARTH.0, HEARTH.1, room);
         self.add_thing(ThingKind::Bed, 83.55, 72.1, room).face = std::f32::consts::FRAC_PI_2;
@@ -96,7 +98,7 @@ impl Floor {
                 let floor = self.ground[at(DOOR.0, DOOR.1)];
                 for y in y0..y0 + h { for x in x0..x0 + w {
                     let side = x == x0 || x == x0 + w - 1 || y == y0 || y == y0 + h - 1;
-                    if side && (x, y) != DOOR { self.wall(x, y, self.ground[at(x, y)].min(floor) - 0.25, floor + [0., 1.4, 2.8][stage]); }
+                    if side && (x, y) != DOOR { self.wall(x, y, self.ground[at(x, y)].smaller(floor) - 0.25, floor + [0., 1.4, 2.8][stage]); }
                 } }
             }
             let room = Spot::Village as usize;

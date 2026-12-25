@@ -2,6 +2,8 @@
 //! by a fire the player has seen to, is it dry, and is there no foe in it? For as long as that is so nothing that hunts comes in. Time is
 //! not stopped by a door, so what comes for those who stay too long still comes.
 
+use gem_matter::same::Same;
+use gem_matter::same::Alike;
 use crate::map::*;
 use crate::sim::Target;
 use crate::state::*;
@@ -89,7 +91,7 @@ impl World {
         if d.kind == DoorKind::Crack { return d.open == 0.; }
         if d.locked || d.barred || d.grate_until > self.time || self.iced(i) { return true; }
         let (x, y) = d.center();
-        d.kind != DoorKind::Arch && !d.broken && !self.mobs.iter().any(|m| hunts(m) && (m.x - x).hypot(m.y - y) < AT_THE_DOOR)
+        d.kind != DoorKind::Arch && !d.broken && !self.mobs.iter().any(|m| hunts(m) && (m.x - x).hypotenuse(m.y - y) < AT_THE_DOOR)
     }
     /// A fire the player has lit or trimmed, and none that has got loose. The dungeon's own do not count: no room is a haven until
     /// somebody makes it one.
@@ -128,7 +130,7 @@ impl World {
         // Nobody is safe for a quarter of a second with somebody in the room.
         h.asks.empty = self.room_empty(h.room as usize);
         let good = h.asks.all() && h.room == here;
-        h.level = if !h.asks.empty { 0. } else if good { (h.level + DT / TAKES).min(1.) } else { (h.level - DT / FAILS).max(0.) };
+        h.level = if !h.asks.empty { 0. } else if good { (h.level + DT / TAKES).smaller(1.) } else { (h.level - DT / FAILS).larger(0.) };
         h.holds = h.level >= 1. || h.holds && h.level > 0.;
         self.haven = h;
         let (x, y) = (self.player.x, self.player.y);
@@ -166,7 +168,7 @@ impl World {
         let (h, to) = (&self.haven, self.haven.leak?);
         if !h.wavers() || self.floor.room_of(x, y) != h.room { return None; }
         let (dx, dy) = (to.0 - x, to.1 - y);
-        let k = (0.35 + 0.65 * (1. - h.level)) / dx.hypot(dy).max(0.05);
+        let k = (0.35 + 0.65 * (1. - h.level)) / dx.hypotenuse(dy).larger(0.05);
         Some((dx * k, dy * k))
     }
 }

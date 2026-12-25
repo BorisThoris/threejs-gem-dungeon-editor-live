@@ -1,5 +1,6 @@
 //! What stands up out of other creatures' leavings.
 
+use crate::same::Same;
 use crate::foes::{ARMOR, BONES, DULL, RIM, SHADE, deadman};
 use crate::palette::*;
 use crate::rig::*;
@@ -17,7 +18,7 @@ const PATCHED: Body = Body { size: 1.30, hip: 0.42, torso: 0.38, neck: 0.25, hip
 pub fn husk(m: &mut Model, act: Act, t: f32) {
     let (mut p, heap) = deadman(act, t);
     // One leg is longer than the other, and the head is too heavy.
-    let (s, c) = (t * TAU).sin_cos();
+    let (s, c) = (t * TAU).sine_cosine();
     p.head.2 += 0.24;
     p.lean.1 += 0.10 + if act == Act::Walk { 0.12 * s } else { 0. };
     if act == Act::Walk { p.root.2 -= 0.035 * (1. + c); }

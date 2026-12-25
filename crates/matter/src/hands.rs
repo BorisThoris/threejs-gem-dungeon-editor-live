@@ -6,6 +6,8 @@
 //!
 //! Over the gloves and sleeves goes a dead man's iron. It is `worn`: whoever draws a hand leaves out what the player has not got on.
 
+use crate::same::Same;
+use crate::same::Alike;
 use crate::foes::{DULL, RIM, SHADE};
 use crate::guns::{blunderbuss, grain, pistol};
 use crate::palette::*;
@@ -20,7 +22,7 @@ const SLEEVE: Mat = mat(DRAB).up(-1.5).pat(weave);
 const GRIP: Mat = mat(LEATHER).up(-1.1);
 fn cell(p: V, k: f32, s: u32) -> f32 { hash2((p.0 * k).floor() as i32 + (p.1 * k).floor() as i32 * 57, (p.2 * k).floor() as i32, s) }
 fn worn(p: V) -> f32 { let h = cell(p, 60., 3); if h > 0.93 { 0.6 } else if h < 0.06 { -0.6 } else { 0. } }
-fn weave(p: V) -> f32 { let h = cell(p, 46., 4); (if h > 0.86 { 0.45 } else if h < 0.12 { -0.45 } else { 0. }) + 0.35 * (p.2 * 26. + (p.1.atan2(p.0) * 2.).sin() * 1.6).sin() }
+fn weave(p: V) -> f32 { let h = cell(p, 46., 4); (if h > 0.86 { 0.45 } else if h < 0.12 { -0.45 } else { 0. }) + 0.35 * (p.2 * 26. + (p.1.arctangent2(p.0) * 2.).sine() * 1.6).sine() }
 fn nicked(p: V) -> f32 { let h = hash2((p.0 * 70.).floor() as i32, (p.2 * 26.).floor() as i32, 12); if h > 0.94 { -0.9 } else if h < 0.05 { 0.6 } else { 0. } }
 
 /// Where a fist is, which way what it holds points and which way that faces, how far round the grip the hand sits, and
@@ -61,9 +63,9 @@ fn forearm(m: &mut Model, wrist: V, elbow: V) {
     m.within(wrist, aim(d, v(0., 0., 1.)), |m| {
         m.put(GLOVE.up(-0.2), Shape::Cone(0.066, 0.112, 0.085), v(0., 0., 0.085)).join(0.01, GLOVE.up(0.6), Shape::Ring(0.108, 0.013), v(0., 0., 0.168)).cut(SHADE, Shape::Cone(0.05, 0.10, 0.05), v(0., 0., 0.20));
         // Splints down the cuff and a strap round it.
-        for i in 0..7 { let a = i as f32 * TAU / 7.; let q = |r: f32, z: f32| v(a.cos() * r, a.sin() * r, z); m.limb(GUARD.up(0.1), q(0.076, 0.030), q(0.104, 0.145), 0.015, 0.018); }
+        for i in 0..7 { let a = i as f32 * TAU / 7.; let q = |r: f32, z: f32| v(a.cosine() * r, a.sine() * r, z); m.limb(GUARD.up(0.1), q(0.076, 0.030), q(0.104, 0.145), 0.015, 0.018); }
         m.put(mat(LEATHER).up(-1.2), Shape::Cyl(0.096, 0.015, 0.006), v(0., 0., 0.090));
-        for i in 0..3 { let a = i as f32 * TAU / 3. + 0.35; m.put(BRASS, orb(0.021), v(a.cos() * 0.098, a.sin() * 0.098, 0.090)); }
+        for i in 0..3 { let a = i as f32 * TAU / 3. + 0.35; m.put(BRASS, orb(0.021), v(a.cosine() * 0.098, a.sine() * 0.098, 0.090)); }
         m.limb(SLEEVE, v(0., 0., 0.13), v(0., 0., len), 0.084, 0.135);
         // Cloth pushed up into rolls.
         for i in 0..7 { let z = 0.185 + 0.075 * i as f32; { let w = hash(i + 5) - 0.5; m.join_turn(0.045, SLEEVE.up(0.2), Shape::Ring(0.080 + 0.010 * i as f32, 0.026), v(0.012 * w, 0., z), pitch(0.55 * w).then(roll(0.5 * (hash(i + 9) - 0.5)))); } }
@@ -71,7 +73,7 @@ fn forearm(m: &mut Model, wrist: V, elbow: V) {
         m.wear(|m| for i in 0..3 {
             let (z, a) = (0.20 + 0.205 * i as f32, 0.138 + 0.020 * i as f32);
             m.put(DULL.up(0.15 * i as f32), Shape::Cone(a, a + 0.028, 0.11), v(0., 0., z + 0.11)).join(0., RIM, Shape::Ring(a + 0.004, 0.012), v(0., 0., z + 0.008)).join(0., RIM, Shape::Ring(a + 0.026, 0.010), v(0., 0., z + 0.212));
-            for k in 0..3 { let t = k as f32 * TAU / 3. + 0.4 * i as f32; m.put(BRASS, orb(0.013), v(t.cos() * (a + 0.012), t.sin() * (a + 0.012), z + 0.045)); }
+            for k in 0..3 { let t = k as f32 * TAU / 3. + 0.4 * i as f32; m.put(BRASS, orb(0.013), v(t.cosine() * (a + 0.012), t.sine() * (a + 0.012), z + 0.045)); }
         });
     });
 }
@@ -111,7 +113,7 @@ fn axe(m: &mut Model) {
     m.limb(mat(WOOD).up(0.2).pat(grain), v(-0.01, 0., -0.24), v(0., 0., 0.30), 0.036, 0.031).join_limb(0.02, mat(WOOD).up(0.2).pat(grain), v(0., 0., 0.30), v(-0.015, 0., 0.86), 0.031, 0.030).join(0.01, PLATE.up(0.3), orb(0.047), v(-0.01, 0., -0.26));
     for i in 0..6 { m.put(GRIP.up(0.5), Shape::Ring(0.034, 0.009), v(0., 0., -0.10 + 0.034 * i as f32)); }
     m.limb(PLATE.up(0.2), v(0.034, 0., 0.42), v(0.034, 0., 0.60), 0.014, 0.014);
-    let steel = STEEL.up(-0.5).pat(|p| nicked(p) + if (p.2 * 21.).sin() > 0.86 && p.0 < 0.02 { -0.8 } else { 0. });
+    let steel = STEEL.up(-0.5).pat(|p| nicked(p) + if (p.2 * 21.).sine() > 0.86 && p.0 < 0.02 { -0.8 } else { 0. });
     m.put(steel, block(0.17, 0.026, 0.19, 0.012), v(0.17, 0., 0.73)).cut(STEEL.up(-0.8), Shape::Ball(v(0.19, 0.2, 0.15)), v(0.10, 0., 0.96)).cut(STEEL.up(-0.8), Shape::Ball(v(0.17, 0.2, 0.13)), v(0.10, 0., 0.50))
         .join(0.01, STEEL.up(0.9).pat(nicked), block(0.034, 0.014, 0.225, 0.012), v(0.335, 0., 0.73)).join(0.01, PLATE.up(0.4), block(0.060, 0.046, 0.075, 0.015), v(0.0, 0., 0.73));
     m.limb(STEEL.up(-0.4), v(-0.05, 0., 0.73), v(-0.17, 0., 0.71), 0.045, 0.012);
@@ -151,8 +153,8 @@ const AXE: [Hold; 7] = [
 /// Between which of `last` + 1 key poses `t` is, and how far. The move into the one that `lands` comes late and fast.
 fn beat(t: f32, last: usize, lands: usize) -> (usize, f32) {
     let x = (t * last as f32 + 1e-4).clamp(0., last as f32);
-    let (i, u) = ((x as usize).min(last - 1), x - (x as usize).min(last - 1) as f32);
-    (i, if i + 1 == lands { u.powi(4) } else if i == lands { 1. - (1. - u) * (1. - u) } else { smooth(0., 1., u) })
+    let (i, u) = ((x as usize).smaller(last - 1), x - (x as usize).smaller(last - 1) as f32);
+    (i, if i + 1 == lands { u.raised(4) } else if i == lands { 1. - (1. - u) * (1. - u) } else { smooth(0., 1., u) })
 }
 fn swing(keys: &[Hold; 7], act: Act, t: f32) -> Hold {
     if act != Act::Attack { return keys[0]; }
@@ -165,7 +167,7 @@ fn swing(keys: &[Hold; 7], act: Act, t: f32) -> Hold {
 pub fn place(f: Figure) -> V { v(0.70, match f { Figure::ArmLantern => -0.52, Figure::ArmShove => -0.10, Figure::ArmShield => -0.40, Figure::ArmPistol | Figure::ArmBlunderbuss => 0.15, _ => 0.52 }, -0.29) }
 
 pub fn build(m: &mut Model, f: Figure, act: Act, t: f32) {
-    let step = if act == Act::Walk { let (s, c) = (t * TAU).sin_cos(); v(0., 0.014 * s, 0.010 * c * c) } else { V::default() };
+    let step = if act == Act::Walk { let (s, c) = (t * TAU).sine_cosine(); v(0., 0.014 * s, 0.010 * c * c) } else { V::default() };
     m.within(step, R::ID, |m| match f {
         Figure::ArmSword => wield(m, &swing(&SWORD, act, t), 1., 0.032, false, sword),
         Figure::ArmSpear => wield(m, &swing(&SPEAR, act, t), 1., 0.030, false, spear),
@@ -235,7 +237,7 @@ fn gun(m: &mut Model, big: bool, act: Act, t: f32) {
     let with = |k: usize| if i == k { 1. - u } else if next == k { u } else { 0. };
     let horn = low.lerp(muzzle + v(-0.02, -0.17, 0.10), with(2));
     m.on(Zone::Held).within(horn, aim(v(0.1, 0.80, -0.35), up), |m| { let horn = mat(BONE).up(-0.5).pat(worn); m.limb(horn.up(-0.6), v(0., 0., -0.20), v(0., 0., 0.02), 0.075, 0.062).join_limb(0.02, horn, v(0., 0., 0.02), v(-0.03, 0., 0.15), 0.062, 0.022).join(0., BRASS, Shape::Cyl(0.078, 0.014, 0.005), v(0., 0., -0.20)).join(0., BRASS, orb(0.026), v(-0.03, 0., 0.16)); });
-    let (rod, way) = (low.lerp(p, (with(3) + with(4)).min(1.)), g.2);
+    let (rod, way) = (low.lerp(p, (with(3) + with(4)).smaller(1.)), g.2);
     m.limb(mat(WOOD).up(0.9), rod - way * 0.36, rod + way * 0.16, 0.013, 0.013).join(0., BRASS, orb(0.022), rod + way * 0.17);
     m.within(p, own, |m| fist(m, -1., 0.030, false));
     forearm(m, p + own.go(v(-0.105, -0.07, -0.028)), v(1.05, -0.62, -0.85) + (p - v(1.2, -0.05, 0.)) * 0.4);
@@ -259,7 +261,7 @@ fn shove(m: &mut Model, act: Act, t: f32) {
             let u = i as f32 - 1.5;
             let (a, l) = (u * 0.17 * fan, [0.185, 0.215, 0.20, 0.16][3 - i]);
             let base = v(-0.005, 0.054 * u, 0.115);
-            let d = |t: f32, curl: f32| v(curl, a.sin() * t, a.cos() * t);
+            let d = |t: f32, curl: f32| v(curl, a.sine() * t, a.cosine() * t);
             let (b, c) = (base + d(l * 0.48, -0.016), base + d(l, 0.020 + 0.05 * (1. - fan)));
             m.limb(GLOVE.up(0.1), base, b, 0.031, 0.028).join_limb(0.010, GLOVE.up(0.1), b, b.lerp(c, 0.55), 0.028, 0.026).join_limb(0.004, TIP, b.lerp(c, 0.55), c, 0.0225, 0.016);
             m.put(GUARD.up(0.5), ball(0.020, 0.030, 0.030), base + v(-0.030, 0., 0.005)).put(GUARD.up(0.2), ball(0.016, 0.025, 0.034), base.lerp(b, 0.62) + v(-0.028, 0., 0.));
@@ -267,7 +269,7 @@ fn shove(m: &mut Model, act: Act, t: f32) {
         let (a, b, c) = (v(0.01, 0.085, -0.02), v(0.015, 0.165 + 0.02 * fan, 0.055), v(0.025, 0.190 + 0.045 * fan, 0.135));
         m.limb(GLOVE, a, b, 0.044, 0.033).join_limb(0.01, GLOVE, b, b.lerp(c, 0.5), 0.031, 0.029).join_limb(0.004, TIP, b.lerp(c, 0.5), c, 0.025, 0.018);
     });
-    forearm(m, at + g.go(v(-0.01, 0., -0.12)), v(0.95, -0.50, -0.85) + v(0., 0., (at.2 + 0.34).min(0.)));
+    forearm(m, at + g.go(v(-0.01, 0., -0.12)), v(0.95, -0.50, -0.85) + v(0., 0., (at.2 + 0.34).smaller(0.)));
 }
 
 /// On the left arm, seen from behind: the bar in the fist, and boards and iron round it.
@@ -290,7 +292,7 @@ pub(crate) fn shield(m: &mut Model, act: Act, t: f32) {
 
 /// Held up by its ring in the left hand, swinging a little.
 fn lantern(m: &mut Model, t: f32, up: f32) {
-    let (s, c) = (t * TAU).sin_cos();
+    let (s, c) = (t * TAU).sine_cosine();
     let at = v(1.40, -0.60, 0.03 + 0.006 * c) + v(-0.10, -0.06, -0.62) * (1. - up);
     let own = aim(v(0.10, 0.95, 0.20), v(0.75, 0., -0.60));
     m.within(at, own, |m| fist(m, -1., 0.020, false));
@@ -300,12 +302,12 @@ fn lantern(m: &mut Model, t: f32, up: f32) {
         // Bail, cap with slits in it, four thin posts, tray.
         m.turn(STEEL.up(-0.9), Shape::Ring(0.080, 0.011), v(0., 0., -0.075), pitch(FRAC_PI_2));
         m.put(iron, Shape::Cone(0.158, 0.052, 0.045), v(0., 0., -0.185)).join(0.005, iron.up(0.5), Shape::Ring(0.156, 0.013), v(0., 0., -0.228)).join(0., iron.up(0.3), Shape::Cyl(0.052, 0.022, 0.008), v(0., 0., -0.132));
-        for i in 0..9 { let a = i as f32 * TAU / 9. + 0.35; let q = |r: f32, z: f32| v(a.cos() * r, a.sin() * r, z); m.limb(mat(FIRE).up(-0.9).glow(0.7), q(0.084, -0.170), q(0.120, -0.196), 0.007, 0.007); }
+        for i in 0..9 { let a = i as f32 * TAU / 9. + 0.35; let q = |r: f32, z: f32| v(a.cosine() * r, a.sine() * r, z); m.limb(mat(FIRE).up(-0.9).glow(0.7), q(0.084, -0.170), q(0.120, -0.196), 0.007, 0.007); }
         m.put(iron, Shape::Cyl(0.150, 0.024, 0.010), v(0., 0., -0.612)).join(0., iron.up(0.4), Shape::Ring(0.150, 0.012), v(0., 0., -0.590));
-        for i in 0..4 { let a = i as f32 * TAU / 4. + 0.62; let q = |z: f32| v(a.cos() * 0.142, a.sin() * 0.142, z); m.limb(iron.up(0.3), q(-0.59), q(-0.23), 0.010, 0.010); }
+        for i in 0..4 { let a = i as f32 * TAU / 4. + 0.62; let q = |z: f32| v(a.cosine() * 0.142, a.sine() * 0.142, z); m.limb(iron.up(0.3), q(-0.59), q(-0.23), 0.010, 0.010); }
         // The glass is the light: palest round the flame, which stands up in it as a white tongue.
-        m.put(mat(FIRE).up(1.4).glow(1.).pat(|p| { let r = p.1.hypot((p.2 + 0.03) * 0.62); if r < 0.040 { 1.0 } else if r < 0.068 { 0.2 } else if r < 0.100 { -0.8 } else { -1.6 } }), Shape::Cyl(0.128, 0.176, 0.02), v(0., 0., -0.410));
-        let k = 1. + 0.12 * (t * TAU * 2.).sin();
+        m.put(mat(FIRE).up(1.4).glow(1.).pat(|p| { let r = p.1.hypotenuse((p.2 + 0.03) * 0.62); if r < 0.040 { 1.0 } else if r < 0.068 { 0.2 } else if r < 0.100 { -0.8 } else { -1.6 } }), Shape::Cyl(0.128, 0.176, 0.02), v(0., 0., -0.410));
+        let k = 1. + 0.12 * (t * TAU * 2.).sine();
         m.limb(mat(FIRE).up(3.).glow(1.), v(-0.128, 0.008 * s, -0.485), v(-0.130, 0.020 * c, -0.485 + 0.150 * k), 0.026, 0.006);
     });
 }
