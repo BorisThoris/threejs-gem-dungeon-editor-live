@@ -38,6 +38,8 @@ struct Args(Vec<String>);
 impl Args {
     fn get(&self, k: &str) -> Option<&str> { self.0.iter().position(|a| a == k).and_then(|i| self.0.get(i + 1)).map(|s| s.as_str()) }
     fn num(&self, k: &str, or: f32) -> f32 { self.get(k).and_then(|s| s.parse().ok()).unwrap_or(or) }
+    /// Whose shaders and pictures. A film's `--from` is a time, and that is a number.
+    fn checkout(&self) -> Option<&str> { self.get("--from").filter(|f| f.parse::<f32>().is_err()) }
     fn has(&self, k: &str) -> bool { self.0.iter().any(|a| a == k) }
     fn size(&self) -> (u32, u32) { self.get("--size").unwrap_or("1920x1080").split_once('x').map(|(w, h)| (w.parse().unwrap(), h.parse().unwrap())).unwrap() }
 }
@@ -52,7 +54,7 @@ fn told(w: &World) {
 
 /// The game as these words ask for it, before anything has been drawn.
 fn opened(a: &Args) -> Game {
-    let mut game = Game::new(&look::atlas(a.get("--from").map(std::path::Path::new)), a.get("--data").map_or(Store::Nowhere, |d| { std::fs::create_dir_all(d).unwrap(); Store::Folder(d.into()) }));
+    let mut game = Game::new(&look::atlas(a.checkout().map(std::path::Path::new)), a.get("--data").map_or(Store::Nowhere, |d| { std::fs::create_dir_all(d).unwrap(); Store::Folder(d.into()) }));
     game.settings.shake = !a.has("--steady");
     game.settings.quality = a.num("--quality", 0.) as u32;
     game.settings.sharp = a.num("--sharp", 0.) as u32;
@@ -85,7 +87,7 @@ impl Studio {
         // Dozen, the only way to the card from inside WSL, does not claim to be all of Vulkan.
         if cfg!(target_os = "linux") { d.flags |= wgpu::InstanceFlags::ALLOW_UNDERLYING_NONCOMPLIANT_ADAPTER; }
         let (w, h, px) = Ui::sheet();
-        let from = a.get("--from").map(std::path::Path::new);
+        let from = a.checkout().map(std::path::Path::new);
         let gfx = pollster::block_on(Renderer::with_atlas(&wgpu::Instance::new(d.with_env()), None, size.0, size.1, (w, h, &px), look::atlas(from))).expect("a renderer");
         // Never film on a software renderer.
         assert!(gfx.info().contains("NVIDIA") || a.has("--any-gpu"), "not the graphics card: {}", gfx.info());
@@ -690,8 +692,8 @@ fn main() {
     let a = Args(std::env::args().skip(1).collect());
     if a.0.first().is_some_and(|c| c == "list") { return look::list(); }
     // `Renderer::afresh` goes back to the art that was built in.
-    assert!(!(a.has("--from") && a.0.first().is_some_and(|c| c == "scenes")), "scenes are drawn with what was built in: no --from");
-    if let Some(from) = a.get("--from") { look::shaders(std::path::Path::new(from)); }
+    assert!(!(a.checkout().is_some() && a.0.first().is_some_and(|c| c == "scenes")), "scenes are drawn with what was built in: no --from");
+    if let Some(from) = a.checkout() { look::shaders(std::path::Path::new(from)); }
     if a.0.first().is_some_and(|c| c == "check") { return; }
     if a.0.first().is_some_and(|c| c == "names") { return scenes::names(); }
     if a.0.first().is_some_and(|c| c == "scenes") { return scenes::all(&a); }

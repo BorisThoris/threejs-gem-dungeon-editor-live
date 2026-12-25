@@ -67,7 +67,8 @@ pub fn party(s: &mut Studio, a: &Args) {
     let mut run = gem_link::world::Again::new(&text).expect("the run of a party");
     let (seat, from, secs, mut n, mut reel) = (a.num("--seat", 0.) as usize, (a.num("--from", 0.) * 60.) as u32, a.num("--seconds", 60.), 0, None);
     s.game.bot = None;
-    let mut shown = false;
+    // Whoever came later has nothing to show from before: two takes of one run may begin at different steps.
+    let (mut shown, mut first) = (false, from);
     while n < from + (secs * 60.) as u32 && let Some(given) = run.step() {
         n += 1;
         let mut heard = vec![];
@@ -90,12 +91,12 @@ pub fn party(s: &mut Studio, a: &Args) {
         s.game.view.yaw += turn * if n + 180 == from { 1. } else { 0.12 };
         s.game.view.pitch += (i.pitch - s.game.view.pitch) * 0.12;
         s.frame(1. / 60., Press::default());
-        if n > from { reel.get_or_insert_with(|| Reel::new(s, &a.0[1], 60.)).take(s); }
+        if n > from { if reel.is_none() { first = n; } reel.get_or_insert_with(|| Reel::new(s, &a.0[1], 60.)).take(s); }
         run.party.back(s.game.world.take().unwrap());
     }
     if let Some(r) = reel { r.cut(); }
     if let Some(f) = a.get("--sums") { std::fs::write(f, run.party.marks.iter().map(|(at, sum)| format!("{at} {sum:016x}\n")).collect::<String>()).unwrap(); }
-    println!("steps {from} to {n} | {}", s.gfx.info());
+    println!("steps {first} to {n} | {}", s.gfx.info());
 }
 pub fn tape(s: &mut Studio, a: &Args) {
     let file = a.get("--tape").unwrap();
