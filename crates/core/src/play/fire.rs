@@ -426,9 +426,14 @@ fn topple(fire: &mut Fires, w: &World, i: &mut Input) -> bool {
         baits(fire, w, i, m);
         return true;
     }
-    if !ready(w, false) { return false; }
     let Some(thing) = fire.bitten else { return false };
     let t = &w.floor.things[thing];
+    // Whoever is to have this roof on them is led to it, and not kicked away from it.
+    if i.kick && !t.gone && neck(w, thing) < NEARLY && let Some(m) = w.mobs.iter().filter(|m| foe(m) && heavy(w, m) && far(w, m.x, m.y) < kick::REACH).min_by(|a, b| far(w, a.x, a.y).against(&far(w, b.x, b.y))) {
+        let (a, k) = (way(w, m.x, m.y), w.kick_sends(m));
+        if (m.x + a.cosine() * k - t.x).hypotenuse(m.y + a.sine() * k - t.y) > (m.x - t.x).hypotenuse(m.y - t.y) { i.kick = false; }
+    }
+    if !ready(w, false) { return false; }
     let d = far(w, t.x, t.y);
     if t.gone || d < UNDER || w.building.falls.iter().any(|f| f.thing == thing) || neck(w, thing) >= NEARLY { return false; }
     if !w.mobs.iter().any(|m| foe(m) && heavy(w, m) && (m.x - t.x).hypotenuse(m.y - t.y) < UNDER - 0.3 && clear(&w.floor, t.x, t.y, m.x, m.y, false)) { return false; }
