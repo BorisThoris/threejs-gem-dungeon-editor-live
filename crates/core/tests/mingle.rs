@@ -149,7 +149,7 @@ fn borders_have_a_life_of_their_own_and_keep_it_to_themselves() {
         let water = |w: &World| w.hems.seeps.iter().filter(|s| s.1 == Stuff::Water).map(|s| w.hems_on(s.0, s.1)).sum::<f32>();
         let had = water(&w);
         // The same floor, where what dries stays dry: things grow by standing water there too.
-        let mut dry = new();
+        let mut dry = w.clone();
         dry.hems.seeps.clear();
         // Two minutes on, with nobody about but who lives there.
         w.player.lives = 99;

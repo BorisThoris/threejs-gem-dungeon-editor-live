@@ -59,6 +59,52 @@ The example uses placeholder game functions. See `crates/core/tests/yard.rs` for
 - Review the suite's slowest programs and the quick and full timing files separately. Only full runs update the bot baseline. In the shared queue, .tested/queue.tsv records epoch, team, phase, seconds waiting, seconds running and exit status. Report revision, dirty state, exact command, failures, passes, reused results, deferred and unrun work.
 - Keep gameplay, save and tape checks on the real Rust simulation. Use gpuq for GPU work, verify the NVIDIA RTX 3090 before capture and abort on software rendering. Keep rendering and browser tests out of the default loop. Consider compute shaders for batches already resident on the GPU only after end-to-end measurement and exact comparison against a CPU reference.
 
+## Spend less CPU per case
+
+1. Reproduce the smallest failure first. Run `npm run test:repro -- Lab 41 60` for one mode, seed and step limit. The fuzzer replays the inputs, checks the marks, tries to shrink a reproducible fault and returns failure on a fault. Keep the printed operation sequence and seed. The time limit for shrinking starts at launch. A clean replay cannot clear a different mode or seed.
+2. Keep independent assertions. When several laws read the same floors, use `gem_asked::inspect(worlds, [law_one, law_two])`. Each law returns `Result<(), String>` with seed and floor in the error. Cache only the small result array in a test-binary `OnceLock` and give each law a named test. The next floor replaces the previous one. See `crates/core/tests/secrets.rs`.
+3. Give mutations private state. Clone a small, fixed fixture or reload a checkpoint. Bound every cache by construction. Never cache the generator output in a test that checks whether two independent generations agree. Compare old and new fixtures with tape sums and the actual observations, as in `nature.rs`. Preserve the summation order for floating-point populations.
+4. Track only what can change. Reuse scratch vectors, index room membership once, compare iterators directly and reuse navigation fields only while both the destination and obstacle mask match. End an event wait as soon as the asserted outcome is irreversible. Keep the original duration when the assertion covers the whole interval.
+5. Update `scripts/test-impact.json` with a mechanic's source or asset patterns and exact regression cases. Use `npm run test:changed -- --base HEAD --red-log path/to/suite.log --dry` to include relevant past failures. These run with all seeds. Resolve every unknown path, including consumers of shared code. Keep full suites manual.
+
+### Measure and enforce a cost limit
+
+On Linux with glibc, use one of these from the root. The first command makes a new report. Pass its path as the baseline for the same case after the edit.
+
+```bash
+npm run test:cost -- core/tape/every_part_of_the_world_is_counted --repeat 3
+npm run test:cost -- core/tape/every_part_of_the_world_is_counted --baseline target/ether-costs/REPORT.json
+npm run test:cost -- --new HEAD --dry
+```
+
+Each sample gets its own libtest process and one worker. Reports contain medians for elapsed time, child CPU time, peak RSS and glibc malloc, calloc and realloc calls. Those include process startup and instrumentation. Compile and queue time are separate. The optional `gem_core/test-costs` feature counts world arrivals, floor generation requests and simulation steps. Clones do not count as arrivals. The first instrumented build can be expensive. Use `--basic` to reuse regular builds and omit simulation counters. Compare like modes on the same host. An isolated measurement pays for its own cold fixtures, so also time normally grouped cases before changing the suite.
+
+The changed command runs the basic gate for newly detected non-ignored integration functions. Discovery scans literal Rust test attributes in top-level integration files. Name macro-generated cases explicitly. Unit tests, ignored reports and removed or renamed modules need separate review. Select up to twelve cases at a time. Reports go to `target/ether-costs` unless given a new `--out` path. Copy a baseline worth keeping outside target before cleanup.
+
+The initial ceilings and noise allowances live in `scripts/test-cost.json`. A metric fails if it exceeds its ceiling or the matching baseline times 1.35 plus its allowance. A new case without a baseline gets the ceiling only. These are review limits for focused tests. Split a costly sample or move population work behind an explicit full check. Keep its original assertions. A timeout, missing measurement, changed checkout or partial result cannot establish a baseline. Use `--full` for all seeds in a named case. Timing-only cases belong in the manual suite.
+
+### Compare captured images
+
+Use `npm run test:pixels:simd -- before after output` on Linux x86-64 with g++ and Node headers. This compares existing RGBA data. All rendering still requires the approved GPU. For CUDA use `npm run test:pixels -- before after output` through the VM guard. It requires the RTX 3090 and WSL CUDA driver. Both commands return 1 for a difference. Omit the directories for equivalence checks and two timing passes. The portable picture comparator remains available.
+
+The CUDA kernel processes at most 4,194,304 pixels at once. Transfers and context startup cost time. In two local batches of 3,686,400 pixels, SIMD took 2.53 and 2.07 ms and CUDA took 5.29 and 3.61 ms including copies, before image decoding or reports. CUDA startup and small checks took another 332 ms. Prefer SIMD for host buffers. Keep the simulation, save and replay oracle on the CPU.
+
+### Evidence and limits
+
+On the shared VM, two runs per version of the same quick cases against base `2dfd8d3c7` gave these mean wall times. Each program ran with one harness thread and one seed worker. The two versions ran consecutively under changing host load. These measurements exclude compilation and waiting.
+
+| Cases | Before | After |
+|---|---:|---:|
+| Three read-only secrets laws together | 8.70 s | 2.54 s |
+| Tape world coverage | 0.92 s | 0.24 s |
+| Save with effects in flight | 0.39 s | 0.28 s |
+| No wreck is a dead end | 72.44 s | 57.19 s |
+| Combined | 82.45 s | 60.25 s |
+
+Combined child CPU time fell from 84.17 to 61.45 seconds. Passage accounts for most remaining time in this sample. Measure the exact case before changing gameplay. The sample does not predict full-suite speed.
+
+Keep the shared incremental release profile. On the same gem_core objects, two relocatable links with two threads took 0.32 and 0.24 s with LLD and 0.47 and 0.50 s with mold. This only tests partial linking. Avoid a second daily profile for PGO or non-incremental compiler caching. Use the existing grouped harness to share setup. Reserve Linux perf sampling and Valgrind DHAT for a single reproducible case. DHAT distorts elapsed time, so never use it to set wall-time budgets.
+
 ## Installing a shared Linux queue
 
 The owner's VM already has a queue. Leave it running. The files in scripts/queue are the source for a new Linux host with Bash, GNU coreutils, flock and Git. All worktrees must use the same directory. From the repository root, initialize an **empty** location once.

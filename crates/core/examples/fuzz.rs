@@ -365,7 +365,10 @@ fn caught<T>(go: impl FnOnce() -> T) -> Result<T, String> { catch_unwind(AssertU
 pub struct Watch { pub twin: Option<usize>, pub marks: bool, pub soft: bool }
 
 /// Plays a run of whatever `next` says and puts it down in `tape`.
-pub fn play(from: &Start, tape: &mut Vec<Op>, watch: Watch, mut next: impl FnMut(&World, usize) -> Option<Op>) -> (Seen, Option<Fault>) {
+pub fn play(from: &Start, tape: &mut Vec<Op>, watch: Watch, next: impl FnMut(&World, usize) -> Option<Op>) -> (Seen, Option<Fault>) {
+    play_recording(from, Some(tape), watch, next)
+}
+fn play_recording(from: &Start, mut tape: Option<&mut Vec<Op>>, watch: Watch, mut next: impl FnMut(&World, usize) -> Option<Op>) -> (Seen, Option<Fault>) {
     let (mut seen, mut at) = (Seen::default(), 0);
     let r = caught(|| -> Result<(), String> {
         let Some(mut p) = Play::new(from) else { seen.refused = true; return Ok(()) };
@@ -376,7 +379,7 @@ pub fn play(from: &Start, tape: &mut Vec<Op>, watch: Watch, mut next: impl FnMut
         let mut twin: Option<World> = None;
         let mut aloft: BTreeMap<u32, usize> = BTreeMap::new();
         while let Some(op) = next(&p.w, at) {
-            tape.push(op);
+            if let Some(tape) = &mut tape { tape.push(op); }
             at += 1;
             if watch.twin == Some(at) { twin = Some(p.w.clone()); }
             let t = Instant::now();
@@ -446,11 +449,14 @@ pub fn run(mode: Mode, seed: u32, long: usize, soft: bool, twice: bool) -> (Star
     if twice && bad.is_none() {
         let (again, worse) = replay(&from, &tape, Watch { twin: None, marks: true, soft: false });
         bad = worse;
+        if bad.is_none() && seen.marks.len() != again.marks.len() {
+            bad = Some(Fault { at: tape.len(), what: "the replay has a different number of marks".into() });
+        }
         if let Some((a, b)) = seen.marks.iter().zip(&again.marks).find(|(a, b)| a != b).filter(|_| bad.is_none()) { let k = a.1.iter().zip(&b.1).find(|(a, b)| a != b).map_or("steps", |k| k.0.0); bad = Some(Fault { at: a.0, what: format!("the same again comes out otherwise: {k}") }); }
     }
     (from, tape, seen, bad)
 }
-pub fn replay(from: &Start, ops: &[Op], watch: Watch) -> (Seen, Option<Fault>) { play(from, &mut Vec::with_capacity(ops.len()), watch, |_, k| ops.get(k).copied()) }
+pub fn replay(from: &Start, ops: &[Op], watch: Watch) -> (Seen, Option<Fault>) { play_recording(from, None, watch, |_, k| ops.get(k).copied()) }
 
 // ------------------------------------------------------------------ making it small
 /// The fewest things to do that still come to the same trouble, as far as can be found out in the time.
@@ -459,14 +465,16 @@ fn shrink(from: &Start, mut ops: Vec<Op>, bad: &Fault, until: Instant) -> Vec<Op
     let still = |o: &[Op]| replay(from, o, none).1.filter(|b| b.name() == bad.name()).map(|b| b.at);
     let Some(at) = still(&ops) else { println!("  it does not happen again without a copy beside it: {} things done", ops.len()); return ops };
     ops.truncate(at);
+    let mut o = Vec::with_capacity(ops.len());
     let mut size = (ops.len() / 2).max(1);
     loop {
         let mut k = 0;
         let had = ops.len();
         while k < ops.len() && Instant::now() < until {
-            let mut o = ops.clone();
-            o.drain(k..(k + size).min(ops.len()));
-            if let Some(at) = still(&o) { o.truncate(at); ops = o; } else { k += size; }
+            o.clear();
+            o.extend_from_slice(&ops[..k]);
+            o.extend_from_slice(&ops[(k + size).min(ops.len())..]);
+            if let Some(at) = still(&o) { o.truncate(at); std::mem::swap(&mut ops, &mut o); } else { k += size; }
         }
         if Instant::now() >= until || size == 1 && ops.len() == had { break; }
         size = (size / 2).max(1);
@@ -477,7 +485,7 @@ fn shrink(from: &Start, mut ops: Vec<Op>, bad: &Fault, until: Instant) -> Vec<Op
     for f in less {
         let mut size = ops.len().max(1);
         while size > 0 && Instant::now() < until {
-            for k in (0..ops.len()).step_by(size) { let mut o = ops.clone(); for p in &mut o[k..(k + size).min(ops.len())] { if let Op::Step(i) = p { f(i, &blank); } } if still(&o).is_some() { ops = o; } if Instant::now() >= until { break; } }
+            for k in (0..ops.len()).step_by(size) { o.clone_from(&ops); for p in &mut o[k..(k + size).min(ops.len())] { if let Op::Step(i) = p { f(i, &blank); } } if still(&o).is_some() { std::mem::swap(&mut ops, &mut o); } if Instant::now() >= until { break; } }
             size /= 2;
         }
     }
@@ -515,14 +523,17 @@ fn main() {
     while !gem_matter::warm(Duration::MAX) {}
     hush();
     if let Some(seed) = get("--seed").map(|s| s.parse::<u32>().expect("--seed wants a number")) {
+        let mut failed = false;
         for m in modes {
             let (from, ops, seen, bad) = run(m, seed, long(m), true, true);
             println!("{m:?} {seed}: {} steps, floor {}, cycle {}, slowest {:.0} ms at {}, from {from:?}", seen.steps, seen.deepest, seen.cycles, seen.slowest.0 * 1e3, seen.slowest.1);
             for (at, e) in &seen.soft { println!("  at {at}: {e}"); }
             let Some(b) = bad else { println!("  nothing wrong"); continue };
+            failed = true;
             println!("  at {}: {}", b.at, b.what);
             if has("--shrink") { let o = shrink(&from, ops, &b, until); println!("  {} things to do:", o.len()); for l in told(&o) { println!("    {l}"); } }
         }
+        if failed && has("--require-clean") { std::process::exit(1); }
         return;
     }
     // The machine is shared.

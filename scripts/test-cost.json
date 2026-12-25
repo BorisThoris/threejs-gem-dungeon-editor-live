@@ -1,0 +1,5 @@
+{
+  "factor": 1.35,
+  "noise": {"cpu_ms": 100, "wall_ms": 500, "rss_kib": 16384, "allocations": 10000, "worlds": 2, "floors": 4, "steps": 120},
+  "max": {"cpu_ms": 10000, "wall_ms": 30000, "rss_kib": 524288, "allocations": 10000000, "worlds": 1000, "floors": 3000, "steps": 100000}
+}
