@@ -34,6 +34,7 @@ mod clouds;
 pub mod palette;
 mod haze;
 pub mod laid;
+mod fields;
 mod pages;
 mod joists;
 mod pools;
@@ -82,7 +83,7 @@ pub struct Renderer {
     pub shown: Vec<gem_core::ether::Grain>,
     /// How many grains the trees in sight may come to; 0 is what is right for this card.
     pub wood: u32,
-    atlas: Atlas, level: Level, marks: marks::Marks, broke: broke::Broke, haze: haze::Haze, clouds: clouds::Sheet, scene: Scene, grains: Grains, fx: Fx, pools: Pools, roofs: roofs::Roofs, ether: ether::Ether, hands: Hands, cam: Camera, grade: Grade, time: f32, drift: (f32, f32),
+    atlas: Atlas, level: Level, marks: marks::Marks, broke: broke::Broke, haze: haze::Haze, clouds: clouds::Sheet, crowns: crowns::Crowns, scene: Scene, grains: Grains, fx: Fx, pools: Pools, roofs: roofs::Roofs, ether: ether::Ether, hands: Hands, cam: Camera, grade: Grade, time: f32, drift: (f32, f32),
     title: Option<(Floor, Vec<(f32, f32)>)>, on_title: bool, bytes: Vec<u8>, /// How far the eyes have got used to lamplight.
     used: f32, map_version: Option<u32>, draws: u32, count: u32, cpu_ms: f32, /// Milliseconds a picture stood waiting for the window to take it: of the last one, and as it goes along. No work of ours.
     stood: f32, stood_ms: f32, /// What the inspector has bodies and pools coloured by.
@@ -163,7 +164,7 @@ impl Renderer {
         let targets = gpu.targets(Way { dot: scale, step: 0 }.sizes((w, h), scale), None);
         let ether = ether::Ether::new(&gpu);
         let mut r = Renderer {
-            gpu, targets, surface, offscreen: None, format, w, h, scale, ui_scale: 1, hand: 0., atlas, level: Level::default(), marks: Default::default(), broke: Default::default(), haze: Default::default(), clouds: Default::default(), scene: Scene::default(), grains: Grains::default(), fx: Fx::default(), pools: Pools::default(), roofs: Default::default(),
+            gpu, targets, surface, offscreen: None, format, w, h, scale, ui_scale: 1, hand: 0., atlas, level: Level::default(), marks: Default::default(), broke: Default::default(), haze: Default::default(), clouds: Default::default(), crowns: Default::default(), scene: Scene::default(), grains: Grains::default(), fx: Fx::default(), pools: Pools::default(), roofs: Default::default(),
             ether, hands: Hands::default(), cam: Camera::default(), grade: look::grade(Biome::Stone), time: 0., drift: (0., 0.), title: None, on_title: false,
             bytes: Vec::with_capacity(1 << 18), used: 1., map_version: None, draws: 0, count: 0, cpu_ms: 0., stood: 0., stood_ms: 0., lens: Default::default(), shown: vec![], grass: Default::default(), streams: Default::default(),
             step: 0, dot: scale, ways: vec![], made_for: (9, 9, 9), kept: None, held: false, card: None, pace: Pace::new(0), work: 0., gap: 0., screen: 0., cap: 0., wood: 0, loading: false, idle: false, unseen: false, plain: false, yard: false, world: false, under_sky: false, outside: 0., dazzled: 0., bare: false, breath: 0., air: Default::default(), motes: 1., aired: 0.,
@@ -336,6 +337,7 @@ impl Renderer {
         if changed { self.gpu.send_slabs(&self.level.slabs); }
         // A room or two at a time, those nearest first, so that no picture waits for the stones of a whole floor.
         let eye = world.map_or([0.; 2], |w| [w.player.x, w.player.y]);
+        self.level.pages.fields.grows(world.map_or(&[], |w| &w.green.tufts), world.map_or(0, |w| w.green.rev), dt);
         self.level.pages.fill(floor, eye, PAVES);
         self.gpu.send_pages(&mut self.level.pages);
         if let Some(slabs) = self.level.loose(world, floor, dt) { self.gpu.send_heaps(slabs); }
@@ -387,7 +389,6 @@ impl Renderer {
         let outside = floor.under_sky(eye[0], eye[1]) as u8 as f32;
         self.outside += (outside - self.outside) * if new { 1. } else { 1. - (-dt * 6.).exp() };
         if self.grass.frame(world, &self.level, eye, dt) { self.gpu.send_blades(&self.grass.blades, &self.grass.anew); }
-        if let Some(w) = world.filter(|w| w.floor.under_sky(eye[0], eye[1])) { let l = &self.level; self.fx.open_air(w, eye, dt, |x, y| l.ground_at(x, y)); }
         else { self.fx.motes(world, floor, [eye[0], eye[1]], dt); }
         if let Some(w) = world { self.fx.glints(w, [eye[0], eye[1]], dt); self.fx.breath(w, eye, self.cam.fwd, dt); }
         self.fx.step(dt, floor, time);
@@ -433,6 +434,7 @@ impl Renderer {
         if !self.bare { self.dazzled = sky::blink(self.dazzled, dt, self.ether.pouring()); }
         let dazzle = if up.is_some() && settings.flashes && !settings.calm { self.dazzled * self.dazzled * 1.8 * world.map_or(0., |w| w.sky.light()) } else { 0. };
         self.clouds.frame(&self.gpu, world.map(|w| &w.clouds), day.to);
+        for a in self.crowns.frame(world, &self.level, eye, day.to) { self.gpu.send_shade(self.crowns.texels(a)); }
         // Whoever wants nothing to stir sees them hang where they were when that began.
         let drift = world.map_or((0., 0.), |w| w.clouds.drift);
         if !settings.calm || up.is_none() { self.drift = drift; }
@@ -464,7 +466,6 @@ impl Renderer {
             under: self.scene.under,
             wind, fall, soak, warmth, gas: [self.haze.others as u8 as f32, (self.pools.lies || fall[3] > 0. || soak[0] > 0.) as u8 as f32, self.targets.sizes.air as f32, (self.step + 1 == STEPS.len()) as u8 as f32],
             clouds: [self.drift.0, self.drift.1, world.map_or(0., |w| w.clouds.shed), self.scale as f32 / self.dot as f32],
-            crowns: world.map_or([[0.; 4]; 32], |w| crowns::near(w, &self.level, eye, day.to, STEPS[self.step].crowns)),
             fair: day.tints, ill: day.tints, omens, falls: world.map_or([[0.; 4]; 8], |w| sky::falls(w, eye, |x, y| self.level.ground_at(x, y))),
         };
         self.gpu.queue.write_buffer(&self.gpu.globals, 0, bytemuck::bytes_of(&globals));
@@ -723,7 +724,7 @@ mod tests {
         use crate::gpu::Globals;
         use std::mem::offset_of;
         macro_rules! at { ($($f:ident),+) => { vec![$((stringify!($f).trim_end_matches('_'), offset_of!(Globals, $f))),+] } }
-        let ours = at!(eye, right, up, fwd, size, scr, out, fine, amb, low, high, post, hand_dir, hand_color, movers, wet, air, sun, sunlight, fill, zenith, horizon, disc, moon, under, wind, fall, soak, warmth, gas, clouds, crowns, fair, ill, omens, falls);
+        let ours = at!(eye, right, up, fwd, size, scr, out, fine, amb, low, high, post, hand_dir, hand_color, movers, wet, air, sun, sunlight, fill, zenith, horizon, disc, moon, under, wind, fall, soak, warmth, gas, clouds, fair, ill, omens, falls);
         let module = naga::front::wgsl::parse_str(include_str!("shaders/common.wgsl")).unwrap();
         let (members, span) = module.types.iter().find_map(|(_, t)| match &t.inner { naga::TypeInner::Struct { members, span } if t.name.as_deref() == Some("Globals") => Some((members, *span)), _ => None }).unwrap();
         let theirs: Vec<(&str, usize)> = members.iter().map(|m| (m.name.as_deref().unwrap().trim_end_matches('_'), m.offset as usize)).collect();

@@ -103,7 +103,7 @@ impl Floor {
 impl World {
     /// What is underfoot at a point.
     pub fn underfoot(&self, x: f32, y: f32) -> Ground {
-        let (stuff, hollow) = if self.floor.bare(self.floor.idx(x, y)) { (Stuff::Stone, false) } else { laid(self.floor.laid_at(x, y)) };
+        let (stuff, hollow) = if let Some(l) = self.sod_at(x, y) { (l.is.stuff(), false) } else if self.floor.bare(self.floor.idx(x, y)) { (Stuff::Stone, false) } else { laid(self.floor.laid_at(x, y)) };
         let on = |t: &&Thing| !t.gone && t.kind == ThingKind::Flag && t.state == 1 && (t.x - x).abs() < 0.5 && (t.y - y).abs() < 0.5;
         let cracked = self.floor.things.iter().find(on).is_some();
         let dry = Ground { stuff, hollow, cracked, wet: None };
@@ -140,6 +140,7 @@ impl World {
         if f.deep > WADED && f.packed < PRESSES as u8 { self.snow_flung(x, y, KICKS.0, KICKS.1, KICKS.2); }
         self.snow.trodden(x, y);
         self.litter_trod(who, x, y, face);
+        self.blades_pressed(x, y);
         if wet { return; }
         let w = self.tread.walker(who);
         let Some((stuff, much)) = w.sole else { return };

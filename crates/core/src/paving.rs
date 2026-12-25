@@ -38,7 +38,8 @@ pub enum Still { Whole, Cracked, Gone, /// It is held by nothing: it lies in a w
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub struct Bed { pub from: [i32; 2], pub to: [i32; 2], pub up: i32, /// How much of `up` feet have taken; what is worn is round at the edges too.
     pub worn: i32, pub thick: i32, pub of: Stuff, pub beam: bool, pub cut: Cut, pub still: Still, /// Which side of the plan its length is along, if it is of wood.
-    pub along: u8,
+    pub along: u8, /// Rain comes down on it, and has for as long as it has lain there.
+    pub open: bool,
     /// It is this one, whichever tile was asked: no two on a floor have the same.
     pub id: u32 }
 impl Bed {
@@ -82,8 +83,10 @@ pub struct Lay<'a> { f: &'a Floor, room: Option<usize>, turned: bool, salt: u32,
 
 impl<'a> Lay<'a> {
     fn of(f: &'a Floor, x: i32, y: i32, roof: bool) -> Option<Lay<'a>> {
-        if x < 0 || y < 0 || x >= f.w || y >= f.h || f.is_land() { return None; }
+        if x < 0 || y < 0 || x >= f.w || y >= f.h { return None; }
         let i = (y * f.w + x) as usize;
+        // Under the sky a yard is paved like any other floor. What roofs there are up there nobody has laid stone by stone yet.
+        if f.is_land() && (roof || f.soil.get(i) != Some(&crate::land::Soil::Built) || !f.tiles[i].open()) { return None; }
         let Ok(room) = usize::try_from(f.room_at[i]) else {
             // Nobody's room: a passage, and its rows go along it.
             let look = f.near_at(i);
@@ -205,14 +208,16 @@ impl<'a> Lay<'a> {
         let (a, b) = (self.turn(from), self.turn(to));
         let id = (beam as u32) << 31 | matches!(cut, Cut::Along(1)) as u32 * (1 << 30) | (a[1] as u32) << 15 | a[0] as u32;
         let (laid, worn) = (up(hash(a[0], a[1], 0, self.salt)), if self.roof || beam { 0 } else { self.worn([(a[0] + b[0]) / 2, (a[1] + b[1]) / 2]) });
-        let up = (laid - worn).larger(-LOW);
+        let open = self.f.is_land() && !self.roof && !beam;
+        // Whoever lays a yard lays it more nearly even than a cellar, for carts go over it.
+        let up = if open { laid / 2 - worn } else { laid - worn }.larger(-LOW);
         let cut = match cut { Cut::Along(k) if self.turned => Cut::Along(1 - k), c => c };
         let (long, short) = ((b[0] - a[0]).larger(b[1] - a[1]), (b[0] - a[0]).smaller(b[1] - a[1]));
         let thin = !self.roof && !beam && thick == THICK.0;
         let soft = rock(within(hash(id as i32, 7, 0, 95), QUARRY));
         let wood = self.look == Biome::Timber && !self.roof && !beam;
         let still = if wood { rots(hash(id as i32, 8, 0, 95), worn, long) } else { match thin && (worn > 0 || long * 10 > short * SLENDER) { true if worn > 0 && soft <= CRUMBLES => Still::Gone, true if soft < 1 => Still::Cracked, _ => Still::Whole } };
-        Bed { from: a, to: b, up, worn, thick, of, beam, cut, still, along: self.turned as u8, id }
+        Bed { from: a, to: b, up, worn, thick, of, beam, cut, still, open, along: self.turned as u8, id }
     }
 
     /// How far a flag was laid up or down. Most are nearly even.
@@ -532,6 +537,12 @@ fn seen(b: &Bed, one: Option<&One>, u: i32, v: i32) -> Grain {
     let corner = (l - 1).smaller(r) + (n - 1).smaller(s) - off;
     // What has come up into the gap is the ground it lay on.
     let earth = |high: i32| Grain { high: high as i8, tone: (within(hash(u / 2, v / 2, 0, 98), 3) + within(hash(u, v, 0, 98), 3) - DAMP) as i8, of: Some((b.id, Stuff::Earth)) };
+    // Under the sky earth washes into every joint, and where nobody treads there is moss on it.
+    if b.open && b.still != Still::Gone && (edge < 0 || corner < 0) {
+        let moss = b.worn == 0 && within(hash(u.div_euclid(5), v.div_euclid(5), 1, 98), 100) + within(hash(u, v, 1, 98), 30) < MOSSY;
+        let g = earth(FILLED - within(hash(u / 2, v / 2, 2, 98), 2));
+        return if moss { Grain { high: g.high + 1, tone: g.tone + 2, of: Some((b.id, Stuff::Creeper)) } } else { g };
+    }
     if b.still == Still::Gone { return earth(EARTH.0 + within(hash(u / 3, v / 3, 0, 99), 3)); }
     let held = !matches!(b.still, Still::Loose | Still::Broken);
     // Under one that is held by nothing there is only the dark, and one sees into it all round and through the crack.
@@ -549,6 +560,15 @@ fn seen(b: &Bed, one: Option<&One>, u: i32, v: i32) -> Grain {
     // It was split along a bed of the rock, and nearly true to it: over the face one comes down a bed or two.
     let down = die(7, QUARRY) + ((die(8, 2 * DIPS + 1) - DIPS) * l + (die(9, 2 * DIPS + 1) - DIPS) * n) / 16;
     let tone = rock(down);
+    if b.open {
+        // Rain and feet have had the chisel's strokes off long ago and made one face of it, light or dark as its bed was. What is left are
+        // chips at the edge, and a pit here and there where it is soft.
+        let own = rock(die(7, QUARRY));
+        let bit = |size: i32, k: i32| within(hash(u.div_euclid(size), v.div_euclid(size), k, 97), 100);
+        let chip = if rim < 3 && bit(3, 1) < CHIPPED { 2 } else { 0 };
+        let pit = (bit(2, 2) < PITTED - own) as i32;
+        return Grain { high: (b.up + tilt - (1 - rim).max(0) - sunk - chip - pit).clamp(-LOW, HIGH) as i8, tone: (own * 2 / 3 + (tone - own).signum() + b.worn * RUBBED + BLEACHED - pit) as i8, of };
+    }
     // The mason went over it in rows, one way, and set the chisel anew after every stroke.
     let (row, on) = if die(10, 2) == 0 { (l + n / 3, n) } else { (n + l / 3, l) };
     let stroke = row.rem_euclid(STROKES) == 0 && within(hash(b.id as i32, row.div_euclid(STROKES), (on + die(11, 64)) / STROKE, 96), 100) >= LIFTED;

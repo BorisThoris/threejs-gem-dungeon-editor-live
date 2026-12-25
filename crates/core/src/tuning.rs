@@ -2350,6 +2350,13 @@ pub mod paving {
     pub const STROKES: i32 = 4;
     pub const STROKE: i32 = 5;
     pub const LIFTED: i32 = 35;
+    /// Under the sky: how deep the earth lies in a joint, of a hundred places how many have moss on it, how many are chipped along an edge and
+    /// how many pitted, and how much lighter the weather makes a stone, in quarters of a step.
+    pub const FILLED: i32 = -5;
+    pub const MOSSY: i32 = 55;
+    pub const CHIPPED: i32 = 14;
+    pub const PITTED: i32 = 3;
+    pub const BLEACHED: i32 = 2;
     /// Of a hundred places how many are pitted, for every quarter the rock is darker.
     pub const PITS: i32 = 5;
     /// The same of a rib, and of one that goes from pillar to pillar; how broad a boss is, and how much further down than the ribs it holds.
@@ -2752,6 +2759,9 @@ pub mod green {
     /// How much of a step the highest swallows; what a blade leaves, and how far it mows.
     pub const HUSH: f32 = 0.45;
     pub const STUBBLE: f32 = 0.12;
+    /// How far round its middle a foot presses blades down, and how many that were cut have grown again each time a tile has its turn.
+    pub const FOOT: f32 = 0.17;
+    pub const REGROWN: u32 = 3;
     pub const MOWS: f32 = 2.;
     /// Seconds: the highest and driest grass, and a tree.
     pub const GRASS_BURNS: f32 = 3.2;
@@ -2765,6 +2775,59 @@ pub mod green {
     pub const CATCHES: (f32, f32) = (0.08, 0.2);
     /// How damp a tile is for each unit it lies below what is round it.
     pub const HOLLOWS: f32 = 1.4;
+}
+/// The country past the edge of the land: `crate::afar`. In tiles.
+pub mod afar {
+    /// How far out each ring goes, and how large a cube of it is.
+    pub const RINGS: [(i32, i32); 3] = [(8, 1), (40, 2), (216, 4)];
+    /// How high it is where the land ends, how much higher the mountains are at the most, and how far in they are that high.
+    pub const FOOT: f32 = 12.;
+    pub const PEAKS: f32 = 125.;
+    pub const FULL: f32 = 180.;
+    /// The same of islands, before what is under water is taken off.
+    pub const ISLES: f32 = 90.;
+    /// From about how high up snow lies, and up to where grass grows.
+    pub const SNOWS: f32 = 60.;
+    pub const TREES: f32 = 34.;
+    /// Nobody in the land stands so high that they look down on more than this.
+    pub const ROOFS: f32 = 26.;
+    /// How far one looks about for what can be seen, from place to place, and how high eyes are, with what a leap adds.
+    pub const LOOKS: usize = 14;
+    pub const EYES: f32 = 2.5;
+}
+/// What open ground is, lump by lump: `crate::sod`. Lengths are in lumps, sixteen to a tile, where nothing else is said.
+pub mod sod {
+    /// How often a try leaves a stone on a tile, and the most half a stone is long, by `Soil`; and how many tries there are.
+    pub const STONES: [(f32, f32); 8] = [(0., 0.), (0.05, 2.6), (0.07, 3.4), (0.1, 2.4), (0.3, 4.2), (0.03, 2.4), (0.5, 2.2), (0.08, 1.8)];
+    pub const TRIES: i32 = 7;
+    /// Half of the smallest that is seen as a stone at all; and how high one stands at the most, in quarters of a grain.
+    pub const LEAST: f32 = 0.8;
+    pub const HIGHEST: f32 = 9.;
+    /// How far one sort of ground runs into the next, in tiles: in long tongues, and in crumbs.
+    pub const STRAYS: (f32, f32) = (1.3, 0.5);
+    /// How damp ground is where nothing grows that would tell, and how much damper deep soil keeps it.
+    pub const DAMP: f32 = 0.3;
+    pub const RICH: f32 = 0.35;
+    /// So many tiles from water one asks how high that stands, and so high over it, in tiles, ground is wet.
+    pub const WET_FROM: i32 = 2;
+    pub const CLIMBS: f32 = 0.3;
+    /// From one ripple of sand to the next, and from one row of turned earth to the next.
+    pub const RIPPLE: f32 = 5.5;
+    pub const ROW: f32 = 8.;
+    /// About how far one tussock is from the next; how much of the ground they cover, by `Sort`; and how much of that goes where all is worn.
+    pub const TUSSOCK: i32 = 6;
+    pub const COVERS: [f32; 5] = [0.28, 0.95, 0.9, 0.62, 0.5];
+    pub const WEARS: f32 = 0.95;
+    /// The same in the cracks of rock; how much more of a wood's ground lies under old leaves; and from how much of a fire on it is black.
+    pub const IN_CRACKS: f32 = 0.55;
+    pub const LITTERS: f32 = 0.55;
+    pub const BLACK: f32 = 0.35;
+    /// Beds of bare rock to a tile of height, and how far they bend, in beds. A block of one is so long at the least, and how much more.
+    pub const BEDS: f32 = 2.4;
+    pub const BENT: f32 = 5.;
+    pub const BLOCK: (f32, f32) = (9., 15.);
+    /// How many feet one blow of a pick is worth to what grows there.
+    pub const UPROOTS: f32 = 6.;
 }
 /// Where water comes out of the walls below. See `crate::delve::brook`.
 pub mod brook {
@@ -2791,6 +2854,8 @@ pub mod flies {
     pub const GOES: f32 = 6.;
     pub const CALMS: f32 = 14.;
     pub const STARTLES: f32 = 2.5;
+    /// So many come by day to a tile full of open flowers.
+    pub const GUESTS: f32 = 0.6;
 }
 /// What an elder tree takes: `crate::elder`.
 pub mod elder {
@@ -2844,6 +2909,14 @@ pub mod season {
     pub const LETS: f32 = 1.35;
     /// How much one tree is ahead of another, in the same measure.
     pub const APART: f32 = 0.5;
+    /// Steps between two tugs of the wind at the trees so near by, how likely one is for each tile a second it goes to have a leaf, which share of them
+    /// sits loosely enough, how many places it feels for one, and how many trees at most have lost any so.
+    pub const TUGS: u32 = 18;
+    pub const TUGGED: f32 = 14.;
+    pub const TUG: f32 = 0.14;
+    pub const LOOSE: f32 = 0.08;
+    pub const TRIES: u32 = 24;
+    pub const TORN: usize = 10;
 }
 
 /// Leaves on the ground, by the cell. See `crate::litter`.
@@ -3660,6 +3733,8 @@ pub mod lie {
     /// How many tiles the first floor may lie to the side of the gate, and how many dry tiles of it there should be under the yard.
     pub const MOVES: i32 = 4;
     pub const LANDS: usize = 9;
+}
+
 /// Snow under the feet and in the hands: see `drift`.
 pub mod drift {
     /// What is lost of the pace in loose snow as deep as it lies, and how deep it may be, of that, before it tells.

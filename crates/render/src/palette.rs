@@ -39,6 +39,17 @@ pub const SUN: usize = 14;
 pub const MOONLIGHT: usize = 15;
 pub const SHADE: usize = 16;
 
+/// The dark one of two; the light one comes after it.
+pub const MEADOW: usize = 18;
+pub const LUSH: usize = 20;
+pub const DRY: usize = 22;
+pub const WOOD: usize = 24;
+pub const LITTER: usize = 26;
+pub const SAND: usize = 28;
+pub const ROCK: usize = 30;
+pub const MARSH: usize = 32;
+pub const PATH: usize = 34;
+
 /// Linear, and in the last place how strong it is where that is asked.
 pub type Tints = [[f32; 4]; ROOM];
 

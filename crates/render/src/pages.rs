@@ -66,6 +66,8 @@ pub(crate) struct Burnt { pub much: u8, pub about: i32, pub far: i32 }
 /// The stones of an area as they lie, with room about them for as much as a grain takes light from; and how many of its rows of tiles are on the page.
 struct Look { roof: bool, area: Area, block: Block, all: Vec<Lies>, high: Vec<f32>, rows: usize }
 const ROUND: usize = 5;
+/// How many tiles of flags one of open country takes as long as.
+const WILD: usize = 4;
 const NONE: f32 = f32::MIN;
 
 /// Whose a cell is: nobody's; a room's, with the free row and the free cells before it; just past a room; a beam's.
@@ -82,6 +84,8 @@ pub struct Pages { was: Vec<Was>, of: HashMap<(bool, i32, i32), u32>, /// Where 
     taken: Vec<By>, rows: usize, /// How many there may be on this card, or 0 for `MOST`.
     pub most: usize, full: bool, /// The beams somebody has touched, what one sees of those of each room in a number, and of all of them.
     beams: Vec<gem_core::beams::Beams>, looks: BTreeMap<usize, u32>, was_looks: BTreeMap<usize, u32>, pub(crate) beamed: u32,
+    /// Ground that nobody laid, which comes before all else on the page.
+    pub(crate) fields: crate::fields::Fields,
     /// Which have still to be looked at.
     todo: Vec<(bool, Area)>, /// And what is being looked at.
     now: Option<Look>, /// Colour; then lean, height and glow. Row after row.
@@ -90,11 +94,11 @@ pub struct Pages { was: Vec<Was>, of: HashMap<(bool, i32, i32), u32>, /// Where 
 
 fn of(g: &Grain, roof: bool) -> Lies {
     let high = g.high as f32 / 4.;
-    match g.of { Some((_, s)) => Lies { of: match s { Stuff::Wood => Of::Wood, Stuff::Iron => Of::Iron, Stuff::Earth => Of::Earth, _ => Of::Stone }, high, tone: g.tone as f32 / 4. - if roof && s == Stuff::Wood { OVERHEAD } else { 0. } }, None => Lies { of: if g.tone as i32 <= -DARK { Of::Dark } else { Of::Mortar }, high, tone: -0.6 + g.tone as f32 / 4. } }
+    match g.of { Some((_, s)) => Lies { of: match s { Stuff::Wood => Of::Wood, Stuff::Iron => Of::Iron, Stuff::Earth => Of::Earth, Stuff::Creeper => Of::Slime, _ => Of::Stone }, high, tone: g.tone as f32 / 4. - if roof && s == Stuff::Wood { OVERHEAD } else { 0. } }, None => Lies { of: if g.tone as i32 <= -DARK { Of::Dark } else { Of::Mortar }, high, tone: -0.6 + g.tone as f32 / 4. } }
 }
 
 impl Pages {
-    pub fn rows(&self) -> usize { self.rows }
+    pub fn rows(&self) -> usize { self.rows.max(self.fields.deep().div_ceil(N)) }
     /// Where the floor of a tile is on the page, or the roof over it. None: nobody laid any there.
     pub(crate) fn at(&self, roof: bool, x: i32, y: i32) -> Option<Cell> { self.of.get(&(roof, x, y)).map(|c| Cell { cell: *c, row: 0, turned: false }) }
 
@@ -109,10 +113,18 @@ impl Pages {
     pub fn knows(&self, room: i16) -> bool { usize::try_from(room).is_ok_and(|r| self.looks.contains_key(&r)) }
 
     fn most(&self) -> usize { if self.most == 0 { MOST } else { self.most } }
+    /// Where a face of open country lies. See `Fields::face`.
+    pub(crate) fn face(&mut self, face: crate::fields::Face) -> [u8; 4] {
+        let ends = self.fields.face(face, self.rows * N + SPARE);
+        let all = (self.fields.deep() + SPARE) * WIDE;
+        for s in &mut self.sides { if s.len() < all { s.resize(all, [0; 4]); } }
+        ends
+    }
     /// The first place where so many cells side by side are free and so many rows of them, or none if the page is full.
     fn give(&mut self, w: usize, h: usize, beam: bool) -> Option<usize> {
-        let most = self.most();
-        if self.taken.is_empty() { self.taken = vec![By::None; ACROSS * most]; }
+        if self.taken.is_empty() { self.taken = vec![By::None; ACROSS * self.most()]; }
+        // Faces of the land lie below all that was built, and nothing may be laid over them: then all of it is laid anew.
+        let most = self.fields.first().map_or(self.most(), |f| (f / N).min(self.most()));
         let is = |x: usize, y: usize| self.taken[y * ACROSS + x];
         // A room goes on a little past its last row and its last cell, and there no beam may lie.
         let fits = |x: usize, y: usize| if beam { (x..x + w).all(|a| is(a, y) == By::None) } else {
@@ -135,14 +147,25 @@ impl Pages {
         self.sides[1][v * WIDE + u] = [lean(g.normal[0]), lean(g.normal[1]), (g.out / GRAIN * 4. + LEVEL).round().clamp(0., 255.) as u8, (g.glow * 15.).round() as u8 * 17];
     }
 
+    /// Open country takes the first rows, and all that was built there lies below them.
+    fn opens(&mut self, f: &Floor) {
+        let rows = crate::fields::rows(crate::fields::Fields::takes(f));
+        if rows == 0 { self.fields = Default::default(); return; }
+        (self.taken, self.rows) = (vec![By::None; ACROSS * self.most()], rows);
+        self.taken[..ACROSS * rows].fill(By::Room);
+        let all = (rows * N + SPARE) * WIDE;
+        for s in &mut self.sides { s.clear(); s.resize(all, [0; 4]); }
+        self.fields.begin(f);
+    }
     /// Settles where every room and passage lies of which anything is not as it was. `new`: this is another floor.
     pub fn follow(&mut self, f: &Floor, new: bool) {
         let mut now: Vec<Was> = (0..f.tiles.len()).map(|i| Was { ground: f.ground[i], ceil: f.ceil[i], open: f.tiles[i].open(), wall: f.walls.at(i as i32 % f.w, i as i32 / f.w).is_some(), tile: f.tiles[i] as u8, loose: None }).collect();
         for t in &f.things { if let Some(l) = gem_core::ground::loose(t) { now[f.idx(t.x, t.y)].loose = Some(l); } }
-        if new || now.len() != self.was.len() { *self = Pages { sides: std::mem::take(&mut self.sides), beams: std::mem::take(&mut self.beams), looks: std::mem::take(&mut self.looks), beamed: self.beamed, most: self.most, ..Default::default() }; }
+        if new || now.len() != self.was.len() { *self = Pages { sides: std::mem::take(&mut self.sides), beams: std::mem::take(&mut self.beams), looks: std::mem::take(&mut self.looks), beamed: self.beamed, most: self.most, fields: std::mem::take(&mut self.fields), ..Default::default() }; self.opens(f); }
         let other: Vec<Area> = self.looks.iter().map(|(r, l)| (*r, Some(l))).chain(self.was_looks.keys().map(|r| (*r, self.looks.get(r)))).filter(|(r, l)| self.was_looks.get(r) != *l).map(|(r, _)| (false, r)).collect();
         self.was_looks.clone_from(&self.looks);
-        if now == self.was && other.is_empty() || f.is_land() { self.was = now; return; }
+        if now == self.was && other.is_empty() { return; }
+        if f.is_land() { for i in (0..now.len()).filter(|i| self.was.get(*i).is_some_and(|w| *w != now[*i])) { self.fields.moved(i as i32 % f.w, i as i32 / f.w); } }
         let id = |t: (i32, i32)| (t.1 * f.w + t.0) as usize;
         let mut areas = areas(f);
         // What is one with something else now is gone.
@@ -165,10 +188,12 @@ impl Pages {
         if self.full && !new { self.follow(f, true); }
     }
     fn place(&mut self, f: &Floor, roof: bool, area: Area, tiles: &[(i32, i32)]) {
+        let id = |t: (i32, i32)| (t.1 * f.w + t.0) as usize;
         self.todo.retain(|t| *t != (roof, area));
         if self.now.as_ref().is_some_and(|l| (l.roof, l.area) == (roof, area)) { self.now = None; }
-        let Some(lay) = tiles.iter().find_map(|t| f.laid(t.0, t.1, roof)) else { return };
-        let laid: Vec<(i32, i32)> = tiles.iter().copied().filter(|t| lay.has(t.0, t.1)).collect();
+        let lays = lays(f, tiles, roof);
+        let laid: Vec<(i32, i32)> = tiles.iter().copied().filter(|t| lays.get(&f.room_at[id(*t)]).is_some_and(|l| l.has(t.0, t.1))).collect();
+        if laid.is_empty() { return; }
         // No larger than what was laid there; and where it was before, if there is room for it.
         let least = laid.iter().fold((i32::MAX, i32::MAX), |a, t| (a.0.min(t.0), a.1.min(t.1)));
         let most = laid.iter().fold((0, 0), |a, t| (a.0.max(t.0 + 1), a.1.max(t.1 + 1)));
@@ -234,17 +259,26 @@ impl Pages {
                 if l.rows < l.block.size.1 { self.now = Some(l); } else { self.done(&l); }
                 continue;
             }
+            // A room that was laid goes before the country about it, for one stands in it.
+            if self.todo.is_empty() {
+                let Some((part, all)) = self.fields.fill(f, eye, &mut self.sides) else { break };
+                self.sent(part);
+                // A tile of the country has many more sorts of things in it than one of flags.
+                n += all * WILD;
+                continue;
+            }
             let far = |t: &(bool, Area)| { let b = &self.blocks[t]; let off = |e: f32, from: i32, long: usize| (from as f32 - e).max(e - from as f32 - long as f32).max(0.); off(eye[0], b.from.0, b.size.0) + off(eye[1], b.from.1, b.size.1) };
             let Some(k) = (0..self.todo.len()).min_by(|a, b| far(&self.todo[*a]).total_cmp(&far(&self.todo[*b]))) else { break };
             let (roof, area) = self.todo.swap_remove(k);
             n += self.tiles[&area].len() / 2;
             self.now = self.look(f, roof, area);
         }
-        self.todo.is_empty() && self.now.is_none()
+        self.todo.is_empty() && self.now.is_none() && self.fields.done()
     }
     fn look(&self, f: &Floor, roof: bool, area: Area) -> Option<Look> {
         let (block, tiles) = (self.blocks[&(roof, area)], &self.tiles[&area]);
-        let lay = tiles.iter().find_map(|t| f.laid(t.0, t.1, roof))?;
+        let lays = lays(f, tiles, roof);
+        if lays.is_empty() { return None; }
         let (w, h) = (block.size.0 * N, block.size.1 * N);
         let wide = w + 2 * ROUND;
         // Where nobody laid any it is as deep as a joint, for the smaller copies take in what is beside them.
@@ -253,11 +287,27 @@ impl Pages {
         for (x, y) in tiles {
             let (a, b) = (x - block.from.0, y - block.from.1);
             if a < 0 || b < 0 || a as usize >= block.size.0 || b as usize >= block.size.1 { continue; }
+            let Some(lay) = lays.get(&f.room_at[(y * f.w + x) as usize]) else { continue };
             for (k, g) in lay.seen(*x, *y).iter().enumerate() {
                 let (u, v, g) = (a as usize * N + k % N, b as usize * N + k / N, of(g, roof));
                 all[v * w + u] = g;
                 high[(v + ROUND) * wide + u + ROUND] = g.high;
             }
+        }
+        // Out of doors nothing but earth ends it: what it is at its edge goes on a little below that.
+        if f.is_land() {
+            let had: Vec<bool> = (0..block.size.0 * block.size.1).map(|k| high[(k / block.size.0 * N + ROUND) * wide + k % block.size.0 * N + ROUND] != NONE).collect();
+            let there = |a: i32, b: i32| a >= 0 && b >= 0 && a < block.size.0 as i32 && b < block.size.1 as i32 && had[b as usize * block.size.0 + a as usize];
+            for b in 0..block.size.1 as i32 { for a in 0..block.size.0 as i32 {
+                if there(a, b) { continue; }
+                let Some((i, j)) = [(-1, 0), (1, 0), (0, -1), (0, 1), (-1, -1), (1, -1), (-1, 1), (1, 1)].into_iter().find(|d| there(a + d.0, b + d.1)) else { continue };
+                let from = |d: i32, k: i32| match d { -1 => -1, 1 => N as i32, _ => k };
+                for k in 0..(N * N) as i32 {
+                    let (u, v) = (k % N as i32, k / N as i32);
+                    let (s, t) = (a * N as i32 + from(i, u), b * N as i32 + from(j, v));
+                    all[(b * N as i32 + v) as usize * w + (a * N as i32 + u) as usize] = all[t as usize * w + s as usize].clone();
+                }
+            } }
         }
         Some(Look { roof, area, block, all, high, rows: 0 })
     }
@@ -303,6 +353,7 @@ impl Pages {
 }
 /// Every room, and every piece of passage whose tiles lie side by side and go one way; the tiles of each row by row.
 fn areas(f: &Floor) -> Vec<(Area, Vec<(i32, i32)>)> {
+    if f.is_land() { return yards(f); }
     let mut rooms: BTreeMap<Area, Vec<(i32, i32)>> = BTreeMap::new();
     let way: Vec<Option<(bool, Biome)>> = (0..f.tiles.len()).map(|i| f.passage(i as i32 % f.w, i as i32 / f.w)).collect();
     let mut had = vec![false; f.tiles.len()];
@@ -326,6 +377,37 @@ fn areas(f: &Floor) -> Vec<(Area, Vec<(i32, i32)>)> {
         rooms.insert((true, i), all);
     }
     rooms.into_iter().collect()
+}
+/// Who laid the tiles of an area, by whose room each is.
+fn lays<'a>(f: &'a Floor, tiles: &[(i32, i32)], roof: bool) -> HashMap<i16, gem_core::paving::Lay<'a>> {
+    let mut out = HashMap::new();
+    for t in tiles {
+        let room = f.room_at[(t.1 * f.w + t.0) as usize];
+        if !out.contains_key(&room) { if let Some(l) = f.laid(t.0, t.1, roof) { out.insert(room, l); } }
+    }
+    out
+}
+/// The same out of doors: whatever somebody laid that hangs together, with nothing of the ground about it.
+fn yards(f: &Floor) -> Vec<(Area, Vec<(i32, i32)>)> {
+    let laid = |x: i32, y: i32| x >= 0 && y >= 0 && x < f.w && y < f.h && { let i = (y * f.w + x) as usize; f.tiles[i].open() && f.soil.get(i) == Some(&gem_core::land::Soil::Built) };
+    let (mut had, mut out) = (vec![false; f.tiles.len()], vec![]);
+    for i in 0..f.tiles.len() {
+        let t = (i as i32 % f.w, i as i32 / f.w);
+        if had[i] || !laid(t.0, t.1) { continue; }
+        had[i] = true;
+        let (mut all, mut k) = (vec![t], 0);
+        while k < all.len() {
+            let (x, y) = all[k];
+            for (a, b) in [(x + 1, y), (x - 1, y), (x, y + 1), (x, y - 1)] {
+                let j = (b * f.w + a) as usize;
+                if laid(a, b) && !had[j] { had[j] = true; all.push((a, b)); }
+            }
+            k += 1;
+        }
+        all.sort_unstable_by_key(|t| (t.1, t.0));
+        out.push(((true, i), all));
+    }
+    out
 }
 /// Of how many trees all beams were cut. The same once more is for carpenters' rooms, where they are not black with smoke.
 const TREES: u32 = 8;
@@ -360,6 +442,8 @@ mod tests {
     #[test]
     fn the_shader_finds_a_cell_where_it_was_put() {
         let s = include_str!("shaders/level.wgsl");
+        // One goes down into a joint by quarters of a grain, as heights are, or a level top is passed by a little and drawn as the side of a stone.
+        assert!(s.contains("const SUNK: f32 = 4.0;") && s.contains("deep += SUNK / 16.0;"));
         assert!(s.contains(&format!("const ACROSS: u32 = {ACROSS}u;")) && s.contains(&format!("(m.meta_.x & {PAGED}u) != 0u")));
         // Whatever the code is, a float has room for all of it.
         assert!(((ACROSS * TALL) as u32 * 64) < 1 << 24);

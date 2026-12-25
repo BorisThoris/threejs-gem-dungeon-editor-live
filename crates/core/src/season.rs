@@ -124,6 +124,38 @@ impl World {
         if (now * 127.) as u32 != (self.leaves.of[i] * 127.) as u32 { self.leaves.rev = self.leaves.rev.wrapping_add(1); }
         self.leaves.of[i] = now;
     }
+    /// The wind takes a leaf off a crown now and then, one that sat loosely: it is gone from its tree, and lies where it comes down.
+    pub(crate) fn leaf_blown(&mut self) {
+        if self.leaves.trees.is_empty() || !self.sim.beat.is_multiple_of(TUGS) { return; }
+        let beat = self.sim.beat;
+        let d = |k| crate::sky::dice(beat, k, 0x1eaf);
+        let (px, py) = (self.player.x, self.player.y);
+        let near: Vec<usize> = self.leaves.trees.iter().map(|i| *i as usize).filter(|i| {
+            let t = &self.floor.things[*i];
+            crate::green::is_tree(t.kind) && !stays(t.kind) && !t.gone && (0.9..LETS).contains(&self.leaves.of[*i]) && (t.x - px).hypotenuse(t.y - py) < TUGGED && !self.building.falls.iter().any(|f| f.thing == *i)
+        }).collect();
+        if near.is_empty() { return; }
+        let i = near[(d(1) * near.len() as f32) as usize];
+        let (x, y) = (self.floor.things[i].x, self.floor.things[i].y);
+        let w = self.wind_at(x, y);
+        if d(2) > w.0.hypotenuse(w.1) * TUG { return; }
+        // Whatever has a body of its own is kept with every save, so no more than a few of them get one by this.
+        let had = self.prop(i).is_some();
+        if !had && self.props.iter().filter(|p| crate::green::is_tree(self.floor.things[p.thing].kind)).count() >= TORN { return; }
+        let (mut p, mut lost) = (self.unprop(i), false);
+        if let Some(f) = crate::props::stand(&self.floor.things[i], p.sunk, &mut self.sim.pose) {
+            let slots = &gem_matter::plan(f).slots;
+            let loose = |j: &usize| slots[*j].thin && slots[*j].stuff == gem_matter::Stuff::Leaf && p.body.skin[*j].held && p.body.skin[*j].heat == 0 && crate::ether::whim(*j) < LOOSE;
+            // A crown may reach over a wall, and what hangs there has nowhere to fly.
+            let clear = |at: &(usize, gem_matter::V)| self.floor.tile(at.1.0, at.1.1).open();
+            if let Some((j, at)) = (0..TRIES).map(|k| (d(3 + k) * slots.len() as f32) as usize).filter(loose).map(|j| (j, self.sim.pose[slots[j].part as usize].put(slots[j].at))).find(clear) {
+                lost = true;
+                p.body.drop(&slots[j], j);
+                self.free(crate::ether::Grain::dust(at.0, at.1, at.2, (w.0 * 0.25, w.1 * 0.25, 0.), gem_matter::Stuff::Leaf, crate::tuning::litter::HUES[crate::litter::hue_of(self.floor.things[i].kind) as usize]));
+            }
+        }
+        if had || lost { self.props.push(p); }
+    }
     fn leaf_now(&self, thing: usize) -> f32 {
         let t = &self.floor.things[thing];
         if stays(t.kind) { return 1.; }

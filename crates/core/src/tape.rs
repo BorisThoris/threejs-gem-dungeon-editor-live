@@ -566,7 +566,7 @@ fn sums_one(w: &World) -> Vec<(&'static str, u64)> {
         part("snow", &|h| if sky.on { h.n(w.snow.all); h.f(&[w.snow.peak]); for r in &w.snow.roofs.all { h.n(r.tile as u64); for f in r.on { h.n(crate::snow::shown(f) as u64); } } for l in &w.snow.loads { h.n(l.id as u64); h.n(crate::snow::shown(l.on) as u64); } for c in &w.snow.caps { h.n(c.thing as u64); h.n(crate::snow::shown(c.on) as u64); } }),
         part("litter", &|h| if sky.on { h.n(w.litter.all); }),
         part("clouds", &|h| { for g in &clouds.grains { h.n(*g as u64); } for l in &clouds.load { h.n(*l as u64); } for c in clouds.charge.iter().chain(&clouds.warm) { h.n(*c as u64); } h.n(clouds.air as u64); h.f(&[clouds.waits()]); h.f(&[clouds.drift.0, clouds.drift.1]); }),
-        part("green", &|h| for t in &green.tufts { h.n(t.sort as u64); h.f(&[t.high, t.full, t.worn, t.burnt]); }),
+        part("green", &|h| { for t in &green.tufts { h.n(t.sort as u64); h.f(&[t.high, t.full, t.worn, t.burnt]); } for t in &green.touched { h.n(t.tile as u64); h.n(t.cut); h.n(t.flat); } }),
         part("roots", &|h| for r in &roots.runs {
             h.i(&[r.f as i32, r.room as i32, r.grips as i32]); h.b(&[r.gone]);
             for b in &r.way { h.f(&[b.at.0, b.at.1, b.at.2, b.thick]); }

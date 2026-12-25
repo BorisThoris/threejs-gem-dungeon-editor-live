@@ -148,11 +148,12 @@ fn sunk_to(mine: Mine, look: vec3f, w: Way) -> vec3f {
     let by = vec2f(dot(look, w.side), -dot(look, w.top)) / max(-dot(look, w.out_), 0.001);
     let slant = by * min(1.0, 5.0 / max(length(by), 0.001));
     var deep = 0.0; var under = 0.0;
-    for (var i = 0; i < 12; i++) {
+    // Steps of a quarter of a grain, as heights are, or a level top would be passed by a little and taken for the side of a stone.
+    for (var i = 0; i < 17; i++) {
         let high = textureLoad(t1, vec2i(floor(mine.from_ + mine.at + slant * deep)), 0).b * 63.75 - 16.0;
         under = max(deep - HIGHEST + high, 0.0);
         if (HIGHEST - high <= deep) { break; }
-        deep += SUNK / 11.0;
+        deep += SUNK / 16.0;
     }
     return vec3f(slant * min(deep, SUNK), under);
 }

@@ -14,27 +14,24 @@ fn outside(p: vec3f) -> vec3f {
 }
 /// How steep the cones are that hold the land, as `CONE` in level.rs has it.
 const CONE: f32 = 0.5;
-/// What gets through the crowns between a point and the light: whole flecks of it, on the picture's own grid, that move with the leaves.
-/// The deeper the leaves it comes through, the fewer, in one crown or in several. What is within a crown has its own shade already
-/// (`tree.rs`). The loop only adds up, and the flecks are asked for once after it: Direct3D writes a short loop out as often as it runs.
+/// The level the shade of all leaves is laid on, how low a sun may stand for that, how high over the ground a crown begins, and the row where the
+/// picture of it is: crowns.rs.
+const PLANE: f32 = 4.0;
+const LOWEST: f32 = 0.2;
+const UNDER: f32 = 1.7;
+const SHADES: i32 = 1025;
+/// Whether a leaf hangs between a point and the light: one bit for each lump of the level. What is within a crown has its own shade
+/// already (`tree.rs`).
 fn crowns(p: vec3f, to: vec3f) -> f32 {
-    var deep = 0.0;
-    for (var i = 0; i < 16; i++) {
-        let a = g.crowns[i * 2];
-        if (a.w <= 0.0) { break; }
-        let b = g.crowns[i * 2 + 1];
-        // As if the crown were a ball, one across to its middle.
-        let o = (p - a.xyz) * vec3f(a.w, a.w, b.w);
-        let far = dot(o, o);
-        let near = min(dot(o, b.xyz), 0.0);
-        if (far > 1.0) { deep += sqrt(max(1.0 - far + near * near, 0.0)); }
-    }
-    if (deep <= 0.0) { return 1.0; }
-    // Where the light comes through a level as high as crowns are, the same for all of them: so there is no seam between two.
-    let at = floor((p.xy + to.xy * ((4.0 - p.z) / max(to.z, 0.05))) * 16.0) / 16.0;
-    let q = at + g.wind.xy * sin(dot(at, vec2f(0.3, 0.2)) - g.wind.w) * 0.02;
-    let gaps = noise(q * 2.6) * 0.72 + hash(floor(q * 9.0)) * 0.28;
-    return step(0.36 + 0.27 * min(deep, 1.7), gaps);
+    if (p.z > high(vec2i(floor(p.xy)), 0).x + UNDER) { return 1.0; }
+    // As high as so many eighths: from one picture to the next a height is not known more finely than that.
+    let at = p.xy + to.xy * ((PLANE - round(p.z * 8.0) / 8.0) / max(to.z, LOWEST));
+    // Leaves give with the wind.
+    let l = vec2i(floor((at + g.wind.xy * sin(dot(at, vec2f(0.3, 0.2)) - g.wind.w) * 0.02) * 16.0));
+    if (any(l < vec2i(0)) || any(l >= vec2i(g.out_.zw) * 16)) { return 1.0; }
+    let four = vec4u(round(textureLoad(ground, vec2i(l.x >> 2u, SHADES + (l.y >> 3u)), 0) * 255.0));
+    let bit = u32((l.y & 1) * 4 + (l.x & 3));
+    return 1.0 - f32((four[u32(l.y & 7) >> 1u] >> bit) & 1u);
 }
 /// Whether the sun gets to a point past stone and roofs: over the tops of what is solid, and not through a roof. Nothing round a tile stands higher than the
 /// cone that opens upwards from it, so a ray that is over its foot has that much way to go before anything could be in it.
@@ -225,7 +222,7 @@ fn streaks(way: vec3f, dots: f32) -> vec3f {
     }
     return c;
 }
-/// The sky in a direction, and what is so far off that it is only a shape against it.
+/// The sky in a direction. Mountains are not in it: they are rock and stand on the ground (`afar`).
 fn heavens(way: vec3f, dots: f32) -> vec3f {
     let b = blight_toward(way);
     let up = max(way.z, 0.0);
@@ -246,28 +243,6 @@ fn heavens(way: vec3f, dots: f32) -> vec3f {
     if (m > 0.9990) { let k = noise(way.xy * 90.0 + 4.0); c = mix(c, mix(vec3f(0.86, 0.93, 1.05), vec3f(1.1, 0.24, 0.12), g.omens.x) * (0.8 + 0.5 * step(0.45, k)), 0.3 + 0.7 * step(0.1, g.fill.w)); }
     c = showers(way, clouded(way, c, b, dots), b, dots);
     if (g.omens.w > 0.01) { c = bow(c, way, dots); }
-    // Mountains to the north and the west; to the south and the east a few islands. The further off, the more of the air.
-    let round = atan2(way.y, way.x);
-    let land = clamp(0.5 - 0.75 * dot(to, vec2f(0.6, 1.0)), 0.0, 1.0);
-    let flat_ = way.z / max(length(way.xy), 0.01);
-    for (var k = 0; k < 2; k++) {
-        let f = f32(k);
-        let r = round * (9.0 - 3.0 * f) + f * 40.0 + 100.0;
-        let broad = noise(vec2f(r, f));
-        let high = (broad * 0.66 + noise(vec2f(r * 2.7, f + 9.0)) * 0.26 + noise(vec2f(r * 9.0, f + 3.0)) * 0.08) * mix(0.03, 0.46 - 0.2 * f, land) - mix(0.022, 0.05, land);
-        if (flat_ < high && flat_ > -0.02) {
-            // Snow lies from a line that wanders, further down in the gullies, and thins out towards it.
-            let gully = noise(vec2f(r * 6.0 + flat_ * 9.0, f + 21.0));
-            let line = 0.25 - 0.1 * broad + 0.1 * gully;
-            let snow = stepped(clamp((flat_ - line) * 14.0, 0.0, 1.0), 3.0, dots);
-            // A side to the sun and a side away from it, by the way the slope runs.
-            let side = noise(vec2f(r * 3.1 + flat_ * 4.0, f + 40.0)) - noise(vec2f(r * 3.1 + 0.35 + flat_ * 4.0, f + 40.0));
-            let faces = step(0.0, side * select(-1.0, 1.0, to.x * g.sun.y - to.y * g.sun.x > 0.0) + 0.03);
-            let near = tint(RIDGE_NEAR, b).rgb; let far = tint(RIDGE_FAR, b).rgb;
-            let rock = mix(near, far, 0.65 * (1.0 - f) + 0.22 * faces + stepped(clamp(0.5 - flat_ * 3.0, 0.0, 0.5), 8.0, dots) * 0.6);
-            c = mix(rock, mix(far, tint(RIDGE_SNOW, b).rgb, 0.55 + 0.45 * faces), snow * (0.75 + 0.25 * f));
-        }
-    }
     return c;
 }
 /// All that is not land: the sky, and with `sea` the sea out to where they meet.

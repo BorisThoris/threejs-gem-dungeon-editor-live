@@ -18,6 +18,9 @@ const EVERY: f32 = 4.6;
 const SHINES: f32 = 1.5;
 /// How near somebody may come before they make room.
 const ROOM: f32 = 1.5;
+/// How far off those are seen that go to the flowers by day, and what colours they have: bees and two sorts of small moth.
+const VISITS: f32 = 12.;
+const GUEST: [[u8; 3]; 3] = [[214, 150, 40], [244, 236, 206], [130, 168, 232]];
 /// Not seen from further off than this one by one.
 const FAR: f32 = 34.;
 /// Of so many small lights in all: how many an elder has, how many swarms have one, and how many single flies. With next to none a
@@ -47,6 +50,7 @@ impl Scene {
         if !w.sky.on { return; }
         self.elders(s, w, m);
         self.swarms(s, w);
+        self.guests(s, w);
     }
 
     fn elders(&mut self, s: &Shot, w: &World, m: &mut Grains) {
@@ -137,6 +141,28 @@ impl Scene {
         let next = near.get(lamps).map_or(f32::MAX, |a| a.1);
         for (at, far) in near.iter().take(lamps) { let k = at[3] * drawn_in(*far, next); self.glow(s, [at[0], at[1], at[2]], 1.3, [0.42 * k, 0.60 * k, 0.12 * k], 0.); }
         (self.nights.near, self.nights.grounds) = (near, grounds);
+    }
+
+    /// What goes from flower to flower by day. The world says how many there are at each tile; each has its own round over the flowers there.
+    fn guests(&mut self, s: &Shot, w: &World) {
+        let eye = s.cam.eye;
+        for y in (eye[1] - VISITS) as i32..=(eye[1] + VISITS) as i32 { for x in (eye[0] - VISITS) as i32..=(eye[0] + VISITS) as i32 {
+            if x < 0 || y < 0 || x >= w.floor.w || y >= w.floor.h { continue; }
+            for i in 0..w.guests(x, y) {
+                let id = (y * w.floor.w + x) as u32 * 7 + i;
+                let p = |k| part(id, k);
+                // It stays at one flower for a while and goes on to the next.
+                let t = s.time * (0.25 + 0.2 * p(1)) + p(2) * 50.;
+                let at = |n: f32| { let q = |k| part(id ^ n as u32, k); (x as f32 + q(3), y as f32 + q(4)) };
+                let (a, b, k) = (at(t.floor()), at(t.floor() + 1.), ramp(0.6, 1., t.fract()));
+                let (u, v) = (a.0 + (b.0 - a.0) * k + 0.03 * (s.time * 9. + p(5) * 9.).sin(), a.1 + (b.1 - a.1) * k + 0.03 * (s.time * 7. + p(6) * 9.).cos());
+                let h = s.level.ground_at(u, v) + w.tuft(u, v).high * 0.8 + 0.08 + 0.35 * (k * (1. - k) * 4.);
+                let far = s.cam.local([u, v, h])[2];
+                if !(0.3..VISITS).contains(&far) { continue; }
+                let e = (far * 0.0022).max(0.016);
+                self.marks.push(mark(0, [u, v, h], [e, e], [1., 0., 0., 0.], GUEST[(p(7) * 3.) as usize % 3], 0., 1. - ramp(VISITS * 0.7, VISITS, far), 0));
+            }
+        } }
     }
 
     /// Where the eye sees a light a second time, on the skin of still water between the two.
