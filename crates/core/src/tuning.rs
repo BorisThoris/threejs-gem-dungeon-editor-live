@@ -613,7 +613,7 @@ pub mod bowled {
     /// How much of the room round a vessel is in it.
     pub const ROOM_IN: f32 = 0.6;
     /// What goes over its own foot is at least so much faster than it needs to be at the top of that, and at most, radians a second.
-    pub const SPARE: (f32, f32) = (0.25, 0.9);
+    pub const SPARE: (f32, f32) = (0.25, 0.75);
     /// So much weight times speed coming down is felt by whoever stands near.
     pub const FELT: f32 = 9000.;
     /// What a push comes to as a knock against what has a roof on its head, for each grain of stone at a tile a second.
