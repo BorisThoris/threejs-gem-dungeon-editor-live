@@ -112,6 +112,8 @@ impl<'a> Lay<'a> {
     pub fn look(&self) -> Biome { self.look }
     /// Whether a tile was laid by whoever laid this.
     pub fn has(&self, x: i32, y: i32) -> bool { self.level(self.turn([x, y])).is_some() }
+    /// For whoever comes back to one again and again: where feet go, as `ways` told it the first time.
+    pub fn knowing(self, ways: Vec<Vec<[i32; 2]>>) -> Lay<'a> { Lay { ways: ways.into(), ..self } }
     /// How feet go here. Worked out when somebody first asks.
     pub fn ways(&self) -> &[Vec<[i32; 2]>] {
         self.ways.get_or_init(|| {

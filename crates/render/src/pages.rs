@@ -63,8 +63,19 @@ impl Hangs {
 #[derive(Clone, Copy, PartialEq, Debug)]
 pub(crate) struct Burnt { pub much: u8, pub about: i32, pub far: i32 }
 
-/// The stones of an area as they lie, with room about them for as much as a grain takes light from; and how many of its rows of tiles are on the page.
-struct Look { roof: bool, area: Area, block: Block, all: Vec<Lies>, high: Vec<f32>, rows: usize }
+/// The stones of an area as they lie, with room about them for as much as a grain takes light from. Its rows of tiles are laid one after the other, from
+/// where somebody stands outwards, and each is on the card as soon as it is done, that nobody stands on nothing.
+struct Look { roof: bool, area: Area, block: Block, all: Vec<Lies>, high: Vec<f32>, /// The tiles of each row that nobody has looked at yet.
+    left: Vec<Vec<(i32, i32)>>, /// In which order the rows go, how many are done, and how many rows of grains of the next.
+    order: Vec<usize>, rows: usize, grains: usize, /// Where feet go in the rooms it is of, so that it is worked out once.
+    ways: HashMap<i16, Vec<Vec<[i32; 2]>>>, /// Out of doors, and its edge has not been carried on yet.
+    open: bool }
+/// How many rows of grains are coloured in one go.
+const STRIP: usize = 4;
+/// Within so many tiles of whoever looks, which is as far as he sees well, a picture lays as much as it may, and further off only one part in so many: it is
+/// there long before he is.
+const NEAR: f32 = 20.;
+pub(crate) const FAR: usize = 8;
 const ROUND: usize = 5;
 /// How many tiles of flags one of open country takes as long as.
 const WILD: usize = 4;
@@ -250,14 +261,16 @@ impl Pages {
 
     /// Looks at what is still to be looked at, the nearest first, until it was so many tiles or a little more, and says whether that was all.
     pub fn fill(&mut self, f: &Floor, eye: [f32; 2], tiles: usize) -> bool {
+        let far = |b: &Block| { let off = |e: f32, from: i32, long: usize| (from as f32 - e).max(e - from as f32 - long as f32).max(0.); off(eye[0], b.from.0, b.size.0) + off(eye[1], b.from.1, b.size.1) };
+        let much = |b: &Block| if far(b) <= NEAR { tiles } else { (tiles / FAR).max(1) };
         let mut n = 0;
         while n < tiles {
             if let Some(mut l) = self.now.take() {
-                n += l.block.size.0;
-                self.draw(&l);
-                l.rows += 1;
-                if l.rows < l.block.size.1 { self.now = Some(l); } else { self.done(&l); }
-                continue;
+                let most = much(&l.block);
+                if n < most { n += self.go_on(f, &mut l, most - n); }
+                if l.rows == l.order.len() { self.done(&l); continue; }
+                self.now = Some(l);
+                break;
             }
             // A room that was laid goes before the country about it, for one stands in it.
             if self.todo.is_empty() {
@@ -267,56 +280,85 @@ impl Pages {
                 n += all * WILD;
                 continue;
             }
-            let far = |t: &(bool, Area)| { let b = &self.blocks[t]; let off = |e: f32, from: i32, long: usize| (from as f32 - e).max(e - from as f32 - long as f32).max(0.); off(eye[0], b.from.0, b.size.0) + off(eye[1], b.from.1, b.size.1) };
-            let Some(k) = (0..self.todo.len()).min_by(|a, b| far(&self.todo[*a]).total_cmp(&far(&self.todo[*b]))) else { break };
+            // What is under one's feet goes before what is over one's head.
+            let first = |t: &(bool, Area)| far(&self.blocks[t]);
+            let Some(k) = (0..self.todo.len()).min_by(|a, b| first(&self.todo[*a]).total_cmp(&first(&self.todo[*b])).then(self.todo[*a].0.cmp(&self.todo[*b].0))) else { break };
+            if n >= much(&self.blocks[&self.todo[k]]) { break; }
             let (roof, area) = self.todo.swap_remove(k);
-            n += self.tiles[&area].len() / 2;
-            self.now = self.look(f, roof, area);
+            self.now = self.look(f, roof, area, eye[1]);
         }
         self.todo.is_empty() && self.now.is_none() && self.fields.done()
     }
-    fn look(&self, f: &Floor, roof: bool, area: Area) -> Option<Look> {
+    fn look(&self, f: &Floor, roof: bool, area: Area, eye: f32) -> Option<Look> {
         let (block, tiles) = (self.blocks[&(roof, area)], &self.tiles[&area]);
-        let lays = lays(f, tiles, roof);
-        if lays.is_empty() { return None; }
+        if !tiles.iter().any(|t| f.laid(t.0, t.1, roof).is_some()) { return None; }
         let (w, h) = (block.size.0 * N, block.size.1 * N);
-        let wide = w + 2 * ROUND;
         // Where nobody laid any it is as deep as a joint, for the smaller copies take in what is beside them.
         let none = of(&Grain { high: -JOINT as i8, tone: 0, of: None }, roof);
-        let (mut all, mut high) = (vec![none; w * h], vec![NONE; wide * (h + 2 * ROUND)]);
+        let mut left = vec![vec![]; block.size.1];
         for (x, y) in tiles {
             let (a, b) = (x - block.from.0, y - block.from.1);
-            if a < 0 || b < 0 || a as usize >= block.size.0 || b as usize >= block.size.1 { continue; }
-            let Some(lay) = lays.get(&f.room_at[(y * f.w + x) as usize]) else { continue };
-            for (k, g) in lay.seen(*x, *y).iter().enumerate() {
-                let (u, v, g) = (a as usize * N + k % N, b as usize * N + k / N, of(g, roof));
-                all[v * w + u] = g;
-                high[(v + ROUND) * wide + u + ROUND] = g.high;
-            }
+            if a >= 0 && b >= 0 && (a as usize) < block.size.0 && (b as usize) < block.size.1 { left[b as usize].push((*x, *y)); }
         }
-        // Out of doors nothing but earth ends it: what it is at its edge goes on a little below that.
-        if f.is_land() {
-            let had: Vec<bool> = (0..block.size.0 * block.size.1).map(|k| high[(k / block.size.0 * N + ROUND) * wide + k % block.size.0 * N + ROUND] != NONE).collect();
-            let there = |a: i32, b: i32| a >= 0 && b >= 0 && a < block.size.0 as i32 && b < block.size.1 as i32 && had[b as usize * block.size.0 + a as usize];
-            for b in 0..block.size.1 as i32 { for a in 0..block.size.0 as i32 {
-                if there(a, b) { continue; }
-                let Some((i, j)) = [(-1, 0), (1, 0), (0, -1), (0, 1), (-1, -1), (1, -1), (-1, 1), (1, 1)].into_iter().find(|d| there(a + d.0, b + d.1)) else { continue };
-                let from = |d: i32, k: i32| match d { -1 => -1, 1 => N as i32, _ => k };
-                for k in 0..(N * N) as i32 {
-                    let (u, v) = (k % N as i32, k / N as i32);
-                    let (s, t) = (a * N as i32 + from(i, u), b * N as i32 + from(j, v));
-                    all[(b * N as i32 + v) as usize * w + (a * N as i32 + u) as usize] = all[t as usize * w + s as usize].clone();
-                }
-            } }
-        }
-        Some(Look { roof, area, block, all, high, rows: 0 })
+        let mut order: Vec<usize> = (0..block.size.1).collect();
+        order.sort_by(|a, b| { let off = |r: &usize| (block.from.1 as f32 + *r as f32 + 0.5 - eye).abs(); off(a).total_cmp(&off(b)) });
+        Some(Look { roof, area, block, all: vec![none; w * h], high: vec![NONE; (w + 2 * ROUND) * (h + 2 * ROUND)], left, order, rows: 0, grains: 0, ways: HashMap::new(), open: f.is_land() })
     }
-    /// The next row of tiles, in the light it lies in.
-    fn draw(&mut self, l: &Look) {
+    /// Goes on with an area for as long as it takes to colour so many tiles, about, and says how long it took. Looking at two is as much work as colouring one.
+    fn go_on(&mut self, f: &Floor, l: &mut Look, most: usize) -> usize {
+        let lays: HashMap<i16, gem_core::paving::Lay> = if l.left.iter().all(|r| r.is_empty()) { HashMap::new() }
+            else { lays(f, &self.tiles[&l.area], l.roof).into_iter().map(|(r, k)| (r, match l.ways.remove(&r) { Some(w) => k.knowing(w), None => k })).collect() };
+        let mut n = 0;
+        while n < most && l.rows < l.order.len() {
+            let r = l.order[l.rows];
+            // A grain takes light from the next row too.
+            let about = if l.open { 0..l.left.len() } else { r.saturating_sub(1)..(r + 2).min(l.left.len()) };
+            if let Some(row) = about.into_iter().find(|k| !l.left[*k].is_empty()) {
+                for _ in 0..2 { if let Some(t) = l.left[row].pop() { Self::see(f, &lays, l, t); } }
+                n += 1;
+                continue;
+            }
+            if l.open { Self::carried_on(l); l.open = false; }
+            self.draw(l, r * N + l.grains);
+            n += (l.block.size.0 * STRIP / N).max(1);
+            l.grains += STRIP;
+            if l.grains == N { self.row_done(l, r); (l.rows, l.grains) = (l.rows + 1, 0); }
+        }
+        if l.left.iter().any(|r| !r.is_empty()) { l.ways = lays.iter().map(|(r, k)| (*r, k.ways().to_vec())).collect(); }
+        n
+    }
+    fn see(f: &Floor, lays: &HashMap<i16, gem_core::paving::Lay>, l: &mut Look, (x, y): (i32, i32)) {
+        let (a, b, w) = ((x - l.block.from.0) as usize, (y - l.block.from.1) as usize, l.block.size.0 * N);
+        let Some(lay) = lays.get(&f.room_at[(y * f.w + x) as usize]) else { return };
+        for (k, g) in lay.seen(x, y).iter().enumerate() {
+            let (u, v, g) = (a * N + k % N, b * N + k / N, of(g, l.roof));
+            l.all[v * w + u] = g;
+            l.high[(v + ROUND) * (w + 2 * ROUND) + u + ROUND] = g.high;
+        }
+    }
+    /// Out of doors nothing but earth ends it: what it is at its edge goes on a little below that.
+    fn carried_on(l: &mut Look) {
+        let (block, w) = (l.block, l.block.size.0 * N);
+        let wide = w + 2 * ROUND;
+        let had: Vec<bool> = (0..block.size.0 * block.size.1).map(|k| l.high[(k / block.size.0 * N + ROUND) * wide + k % block.size.0 * N + ROUND] != NONE).collect();
+        let there = |a: i32, b: i32| a >= 0 && b >= 0 && a < block.size.0 as i32 && b < block.size.1 as i32 && had[b as usize * block.size.0 + a as usize];
+        for b in 0..block.size.1 as i32 { for a in 0..block.size.0 as i32 {
+            if there(a, b) { continue; }
+            let Some((i, j)) = [(-1, 0), (1, 0), (0, -1), (0, 1), (-1, -1), (1, -1), (-1, 1), (1, 1)].into_iter().find(|d| there(a + d.0, b + d.1)) else { continue };
+            let from = |d: i32, k: i32| match d { -1 => -1, 1 => N as i32, _ => k };
+            for k in 0..(N * N) as i32 {
+                let (u, v) = (k % N as i32, k / N as i32);
+                let (s, t) = (a * N as i32 + from(i, u), b * N as i32 + from(j, v));
+                l.all[(b * N as i32 + v) as usize * w + (a * N as i32 + u) as usize] = l.all[t as usize * w + s as usize].clone();
+            }
+        } }
+    }
+    /// The next few rows of grains, in the light they lie in.
+    fn draw(&mut self, l: &Look, from: usize) {
         let w = l.block.size.0 * N;
         let wide = w + 2 * ROUND;
         let (left, top) = (l.block.cell % ACROSS * N, l.block.cell / ACROSS * N);
-        for v in l.rows * N..(l.rows + 1) * N { for u in 0..w {
+        for v in from..from + STRIP { for u in 0..w {
             let g = l.all[v * w + u];
             let at = (v + ROUND) * wide + u + ROUND;
             // Up is north on a floor and on a roof. What is not there changes nothing.
@@ -324,15 +366,23 @@ impl Pages {
             self.put((left + u, top + v), &lay::seen(g, near));
         } }
     }
-    fn done(&mut self, l: &Look) {
+    /// Past its edge a page goes on as it is there: at both ends of a row, and above the first and under the last.
+    fn row_done(&mut self, l: &Look, r: usize) {
         let (w, h) = (l.block.size.0 * N, l.block.size.1 * N);
         let (left, top) = (l.block.cell % ACROSS * N, l.block.cell / ACROSS * N);
-        // Past its edge it goes on as it is there.
+        let (mut from, mut to) = (top + r * N, top + (r + 1) * N);
         for s in &mut self.sides {
-            for v in 0..h { let row = (top + v) * WIDE + left; let (a, b) = (s[row], s[row + w - 1]); s[row - SPARE..row].fill(a); s[row + w..row + w + SPARE].fill(b); }
-            for k in 0..SPARE { for (to, from) in [(top - 1 - k, top), (top + h + k, top + h - 1)] { s.copy_within(from * WIDE + left - SPARE..from * WIDE + left + w + SPARE, to * WIDE + left - SPARE); } }
+            for v in from..to { let row = v * WIDE + left; let (a, b) = (s[row], s[row + w - 1]); s[row - SPARE..row].fill(a); s[row + w..row + w + SPARE].fill(b); }
+            for (at, edge) in [(r == 0, top), (r + 1 == l.block.size.1, top + h - 1)] { if at { for k in 0..SPARE {
+                let to = if edge == top { top - 1 - k } else { top + h + k };
+                s.copy_within(edge * WIDE + left - SPARE..edge * WIDE + left + w + SPARE, to * WIDE + left - SPARE);
+            } } }
         }
-        self.sent(Part { at: (left - SPARE, top - SPARE), size: (w + 2 * SPARE, h + 2 * SPARE) });
+        if r == 0 { from -= SPARE; }
+        if r + 1 == l.block.size.1 { to += SPARE; }
+        self.sent(Part { at: (left - SPARE, from), size: (w + 2 * SPARE, to - from) });
+    }
+    fn done(&mut self, l: &Look) {
         if l.roof { for h in self.hangs.clone().into_iter().filter(|h| h.area == l.area) { if let Some(first) = h.wood { self.timber(&h, first as usize); } } }
     }
     fn sent(&mut self, p: Part) { self.fresh.push(p); if !self.all.contains(&p) { self.all.push(p); } }
@@ -467,6 +517,11 @@ mod tests {
         assert!(kept.pages.fresh.contains(&kept.pages.all[0]) || kept.pages.fresh.len() < kept.pages.all.len());
         let mut new = Pages::default();
         new.follow(&f, true);
+        // The first thing on the card is the row somebody stands in, and no more than a picture has the time for, however large the room.
+        while new.fresh.is_empty() { new.fill(&f, [x as f32 + 0.5, y as f32 + 0.5], 1); }
+        let (row, own) = (new.fresh[0], new.at(false, x, y).unwrap().cell as usize / ACROSS * N);
+        assert!(row.at.1 <= own && row.at.1 + row.size.1 >= own + N && row.size.1 <= N + 2 * SPARE);
+        assert!(new.now.as_ref().is_some_and(|l| l.left.len() < 4 || l.left.iter().any(|r| !r.is_empty())));
         // A little at a time comes to the same.
         while !new.fill(&f, [0.; 2], 1) {}
         let cell = |p: &Pages, k: usize, c: Cell| -> Vec<[u8; 4]> { let c = c.cell as usize; (0..N * N).map(|i| p.sides[k][(c / ACROSS * N + i / N) * WIDE + c % ACROSS * N + i % N]).collect() };
