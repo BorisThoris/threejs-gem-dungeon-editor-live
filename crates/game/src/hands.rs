@@ -46,10 +46,8 @@ impl Hands {
     #[allow(clippy::new_without_default)]
     pub fn new() -> Hands {
         Hands {
-            held: vec![], press: Press::default(), shot: Input::default(), look: (0., 0.), wheel: 0., mouse: None, mouse_held: [false; 2], fingers: vec![], touch: Input::default(), tools: vec![], device: Device::Keyboard, running: false,
-            pad: Gilrs::new().ok(), pad_stick: (0., 0.), pad_aim: (0., 0.), pad_run: false, pad_power: false, pad_repeat: 0., pad_map: None, belt: None, pack: None, playing: false,
             held: vec![], press: Press::default(), shot: Input::default(), look: (0., 0.), wheel: 0., mouse: None, mouse_held: [false; 2], fingers: vec![], touch: Input::default(), tools: vec![], device: Device::Keyboard, pad_kind: PadKind::Xbox, pad_lost: false, running: false,
-            pad: Gilrs::new().ok(), pad_stick: (0., 0.), pad_aim: (0., 0.), pad_run: false, pad_power: false, pad_repeat: 0., pad_map: None, belt: None,
+            pad: Gilrs::new().ok(), pad_stick: (0., 0.), pad_aim: (0., 0.), pad_run: false, pad_power: false, pad_repeat: 0., pad_map: None, belt: None, pack: None, playing: false,
         }
     }
 
