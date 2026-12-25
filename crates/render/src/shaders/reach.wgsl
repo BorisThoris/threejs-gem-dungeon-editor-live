@@ -109,6 +109,8 @@ fn passes(a: vec3f, b: vec3f, most: f32) -> vec2f {
     }
     return vec2f(0.0);
 }
+/// What is left of a light so far off, if it is seen no further than to its end beside what light is there already: beside.rs.
+fn running_out(far: f32, ends: f32) -> f32 { return 1.0 - smoothstep(0.65 * ends, ends, far); }
 /// For `past`: the lamp in the hand, which is told by the sign of its color.a, and every other.
 fn most_of(a: f32) -> f32 { return select(9.0, 0.14, a < 0.0); }
 fn reach(a: vec3f, b: vec3f, most: f32) -> f32 { return passes(a, b, most).x; }

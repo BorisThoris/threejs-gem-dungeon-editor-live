@@ -2,8 +2,8 @@
 // halo, a shaft or a beam. First into a picture of its own, half as large as the game's own pixels make it: a veil (what the air hides, and the little
 // it shows without a lamp), then lamp by lamp. Then laid over the finished scene, with specks where thick air is lit.
 // t0: the air, when it is laid; t1: shape
-struct In { @location(0) at: vec4f, @location(1) color: vec4f, @location(2) box: vec4f } // as in light.wgsl
-struct Mid { @builtin(position) clip: vec4f, @location(0) @interpolate(flat, either) at: vec4f, @location(1) @interpolate(flat, either) color: vec4f }
+struct In { @location(0) at: vec4f, @location(1) color: vec4f, @location(2) box: vec4f, @location(3) ends: f32 } // as in light.wgsl
+struct Mid { @builtin(position) clip: vec4f, @location(0) @interpolate(flat, either) at: vec4f, @location(1) @interpolate(flat, either) color: vec4f, @location(2) @interpolate(flat, either) ends: f32 }
 
 /// Pixels of the scene to one of the air's, each way.
 fn coarse() -> i32 { return i32(g.gas.z); }
@@ -109,7 +109,7 @@ const PAST_HANDS: f32 = 0.0205;
 @vertex fn vs_lamp(@builtin(vertex_index) i: u32, v: In) -> Mid {
     var o: Mid;
     o.clip = vec4f(mix(v.box.xy, v.box.zw, corner(i)), 0.0, 1.0);
-    o.at = v.at; o.color = v.color;
+    o.at = v.at; o.color = v.color; o.ends = v.ends;
     if (cheap() && distance(v.at.xyz, g.eye.xyz) > FAR_LAMP) { o.clip = vec4f(2.0, 2.0, 0.0, 1.0); }
     return o;
 }
@@ -123,9 +123,9 @@ const FAR_LAMP: f32 = 24.0;
     let to = m.at.xyz - g.eye.xyz;
     let near = dot(to, see.xyz);
     let off2 = max(dot(to, to) - near * near, 0.0);
-    let r2 = m.at.w * m.at.w;
-    if (off2 >= r2) { discard; }
-    let half_way = sqrt(r2 - off2);
+    let r2 = m.at.w * m.at.w; let end2 = min(r2, m.ends * m.ends);
+    if (off2 >= end2) { discard; }
+    let half_way = sqrt(end2 - off2);
     let from_ = max(near - half_way, 0.05); let until = min(near + half_way, see.w);
     if (until <= from_) { discard; }
     // As wide as the flame itself, no light comes nearer to a point.
@@ -139,7 +139,7 @@ const FAR_LAMP: f32 = 24.0;
     let got = passes(p, m.at.xyz, most_of(m.color.a));
     if (got.x <= 0.0) { discard; }
     // Ends at nothing where the lamp's light does: there is no edge.
-    let fades = (1.0 - k) * (1.0 - k) / (1.0 + 2.5 * k);
+    let fades = (1.0 - k) * (1.0 - k) / (1.0 + 2.5 * k) * running_out(sqrt(d2), m.ends);
     // The lamp in the hand throws its light ahead.
     let thrown = select(1.0, 0.35 + 0.9 * g.hand_color[0].a * smoothstep(0.3, 1.0, dot(see.xyz, g.fwd.xyz)), m.color.a < 0.0);
     // Vapour lets red by sooner than blue: so a flame is redder the more of it lies between.

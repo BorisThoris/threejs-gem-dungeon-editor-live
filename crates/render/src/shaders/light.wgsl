@@ -1,6 +1,6 @@
 // Light, added up one flame at a time into a buffer of its own; a: only what glances off, for what is wet. t0: colour, t1: shape
-struct In { @location(0) at: vec4f, @location(1) color: vec4f, @location(2) box: vec4f } // x, y, height, radius; rgb, width of the flame; where on the screen it can fall
-struct Mid { @builtin(position) clip: vec4f, @location(0) @interpolate(flat, either) at: vec4f, @location(1) @interpolate(flat, either) color: vec4f }
+struct In { @location(0) at: vec4f, @location(1) color: vec4f, @location(2) box: vec4f, @location(3) ends: f32 } // x, y, height, radius; rgb, width of the flame; where on the screen it can fall; how far off it is seen
+struct Mid { @builtin(position) clip: vec4f, @location(0) @interpolate(flat, either) at: vec4f, @location(1) @interpolate(flat, either) color: vec4f, @location(2) @interpolate(flat, either) ends: f32 }
 
 /// How far the lamp in the hand hangs at the least from the face of what it shines on, as far as the slant of its light goes. Drawn back
 /// from a wall it hangs a finger's breadth from the stone and would only graze it, and whoever is pressed against a wall sees nothing else.
@@ -14,7 +14,7 @@ const HELD_LEAST: f32 = 0.4;
 @vertex fn vs(@builtin(vertex_index) i: u32, v: In) -> Mid {
     var o: Mid;
     o.clip = vec4f(mix(v.box.xy, v.box.zw, corner(i)), 0.0, 1.0);
-    o.at = v.at; o.color = v.color;
+    o.at = v.at; o.color = v.color; o.ends = v.ends;
     return o;
 }
 @fragment fn fs(m: Mid) -> @location(0) vec4f {
@@ -28,7 +28,7 @@ const HELD_LEAST: f32 = 0.4;
     let to = m.at.xyz - p;
     let r = m.at.w;
     let d2 = dot(to, to);
-    if (d2 > r * r) { discard; }
+    if (d2 > min(r * r, m.ends * m.ends)) { discard; }
     let l = normalize(to);
     let wrap = 0.12;
     let off = select(0.0, max(HANGS_OFF * (1.0 - smoothstep(HANGS_NEAR, HANGS_FAR, sqrt(d2))) - dot(to, n), 0.0), m.color.a < 0.0);
@@ -78,7 +78,7 @@ const HELD_LEAST: f32 = 0.4;
         }
     }
     let k = d2 / (r * r);
-    let fade = (1.0 - k) * (1.0 - k) / (1.0 + 2.5 * k);
+    let fade = (1.0 - k) * (1.0 - k) / (1.0 + 2.5 * k) * running_out(sqrt(d2), m.ends);
     // A lamp in the hand would burn out whatever comes close to it; eyes would have narrowed.
     // What reaches less far than a torch does so from nearer by, or a gem on the floor would light nothing.
     let small = min(r / 5.9, 1.0);

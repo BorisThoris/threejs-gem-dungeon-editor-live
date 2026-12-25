@@ -8,6 +8,8 @@ use crate::flame::{Flames, Source};
 use crate::look::burn;
 use gem_core::burning;
 use crate::cast::{Casts, FAR, Near};
+use crate::beside::Beside;
+use crate::sky::Day;
 use crate::lit::{Lamp, Lit};
 use bytemuck::{Pod, Zeroable};
 use crate::gpu::Gpu;
@@ -33,7 +35,8 @@ pub struct Stamp { pos: [f32; 3], turn: [f32; 2], rect: [u16; 4], anchor: [i16; 
 #[derive(Clone, Copy, Pod, Zeroable)]
 #[repr(C)]
 pub struct Glow { pub at: [f32; 4], pub color: [f32; 4], /// Where on the picture it can fall.
-    pub cover: [f32; 4] }
+    pub cover: [f32; 4], /// Out to where it is worked out: `beside`.
+    pub ends: f32 }
 
 const MAX_LIGHTS: usize = 48;
 
@@ -44,7 +47,7 @@ struct Look { rgb: [f32; 3], show: f32, flash: f32, gloss: f32, /// Nothing abov
 const PLAINLY: Look = Look { rgb: [1.; 3], show: 1., flash: 0., gloss: 0., cut: 9., glow: 1. };
 
 /// What the picture is taken of this frame.
-pub struct Shot<'a> { pub floor: &'a Floor, pub world: Option<&'a World>, pub level: &'a Level, pub cam: &'a Camera, pub pools: &'a Pools, pub time: f32, pub dt: f32, pub alpha: f32, /// No light flickers or flashes; and nothing that only stirs stirs.
+pub struct Shot<'a> { pub floor: &'a Floor, pub world: Option<&'a World>, pub level: &'a Level, pub cam: &'a Camera, pub pools: &'a Pools, pub day: Option<&'a Day>, pub time: f32, pub dt: f32, pub alpha: f32, /// No light flickers or flashes; and nothing that only stirs stirs.
     pub even: bool, pub still: bool }
 impl Shot<'_> { /// How far flames get in this frame.
     fn flames(&self) -> f32 { if self.still { self.dt * 0.25 } else { self.dt } } }
@@ -54,7 +57,7 @@ pub struct Scene {
     pub stamps: Vec<Stamp>, pub glows: Vec<Glow>, pub marks: Vec<Mark>,
     /// x, y, radius, height of bodies that throw shadows.
     pub movers: [[f32; 4]; 8], /// The height each begins at and how dark its shadow is, by twos.
-    pub under: [[f32; 4]; 4], casts: Casts, near: Near, lit: Lit, flames: Flames, /// Whole furniture that glows.
+    pub under: [[f32; 4]; 4], casts: Casts, near: Near, lit: Lit, beside: Beside, flames: Flames, /// Whole furniture that glows.
     glowing: Vec<(u64, Shine, V3)>, parts: Vec<Part>,
     /// Light on the player's hands, in the camera's axes: the strongest by direction, and the rest.
     pub hand_dir: [[f32; 4]; 2], pub hand_color: [[f32; 4]; 2],
@@ -84,7 +87,7 @@ const LOOSE: u64 = 1 << 41;
 const IN_HAND: f32 = 0.085;
 
 impl Scene {
-    pub fn forget(&mut self) { self.unseen.clear(); self.casts.forget(); self.near.forget(); self.lit.forget(); self.flames.forget(); self.nights = Default::default(); }
+    pub fn forget(&mut self) { self.unseen.clear(); self.casts.forget(); self.near.forget(); self.lit.forget(); self.beside.forget(); self.flames.forget(); self.nights = Default::default(); }
     fn put(&mut self, r: Rect, pos: V3, turn: f32, size: f32, l: Look) {
         if l.show <= 0. || r.w == 0 { return; }
         let b = |v: f32| (v * 255.).clamp(0., 255.) as u8;
@@ -124,6 +127,9 @@ impl Scene {
         if let Some(w) = s.world {
             self.night(s, w, m);
             self.shining(s, w);
+        }
+        self.beside.trim(s.floor, s.day, s.world.map_or(0., |w| w.sky.soaked), s.cam, &mut self.glows, s.dt);
+        if let Some(w) = s.world {
             self.casts.pick(&self.near.seen, &self.glows, s.cam.eye, s.dt, &mut self.movers, &mut self.under);
             self.warnings(s, w, m);
         }
@@ -719,7 +725,7 @@ impl Scene {
 
     pub(crate) fn glow(&mut self, s: &Shot, at: V3, r: f32, c: V3, size: f32) {
         if self.glows.len() >= MAX_LIGHTS { return; }
-        if let Some(cover) = s.cam.cover(at, r) { self.glows.push(Glow { at: [at[0], at[1], at[2], r], color: [c[0], c[1], c[2], size], cover }); }
+        if let Some(cover) = s.cam.cover(at, r) { self.glows.push(Glow { at: [at[0], at[1], at[2], r], color: [c[0], c[1], c[2], size], cover, ends: r * 2. }); }
     }
 
     /// Light on the hands, `dir` in the camera's axes with the last towards the viewer. The brightest keeps its own direction.

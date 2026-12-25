@@ -38,6 +38,7 @@ mod joists;
 mod pools;
 mod places;
 mod cast;
+mod beside;
 mod lit;
 mod quality;
 mod roofs;
@@ -378,7 +379,12 @@ impl Renderer {
         self.pools.frame(&self.gpu, floor, world, self.lens, dt);
         std::mem::swap(&mut self.scene.shown, &mut self.shown);
         if let Some(card) = self.roofs.follow(world, dt) { self.gpu.send_roofs(card); }
-        self.scene.build(&Shot { floor, world, level: &self.level, cam: &self.cam, pools: &self.pools, time, dt, alpha, even: !settings.flashes, still: settings.calm }, &self.gpu, &self.atlas, &mut self.fx, &mut self.grains);
+        let up = floor.is_land().then(|| sky::day(world.map_or(10., |w| w.hour()), world.map_or(0.25, |w| w.sky.cloud)));
+        self.under_sky = up.is_some();
+        let mut day = up.unwrap_or_default();
+        let omens = world.filter(|_| up.is_some()).map_or([0.; 4], |w| sky::omens(&w.sky));
+        day.redden(omens[0]);
+        self.scene.build(&Shot { floor, world, level: &self.level, cam: &self.cam, pools: &self.pools, day: up.is_some().then_some(&day), time, dt, alpha, even: !settings.flashes, still: settings.calm }, &self.gpu, &self.atlas, &mut self.fx, &mut self.grains);
         if let Some(w) = world { pools::wakes(w, &mut self.scene.marks); }
         if let Some(w) = world { self.hands.hold(w, events, &self.cam, &mut self.grains, (sw as f32, sh as f32), time, dt, settings.bob); } else { self.hands.grips.clear(); }
         self.grains.end(&self.gpu, &self.cam, |x, y| world.map_or(0., |w| w.snow_over(x, y)));
@@ -407,11 +413,6 @@ impl Renderer {
         self.bare = self.ahead(ui.screen, Some(floor), dt);
         let g = &self.grade;
         let [wind, fall, soak, warmth] = grass::weather(world, self.lens, settings.calm, settings.flashes);
-        let up = floor.is_land().then(|| sky::day(world.map_or(10., |w| w.hour()), world.map_or(0.25, |w| w.sky.cloud)));
-        self.under_sky = up.is_some();
-        let mut day = up.unwrap_or_default();
-        let omens = world.filter(|_| up.is_some()).map_or([0.; 4], |w| sky::omens(&w.sky));
-        day.redden(omens[0]);
         // It is over in a second and a half; without flashes, and by less motion, there is none of it.
         if !self.bare { self.dazzled = sky::blink(self.dazzled, dt, self.ether.pouring()); }
         let dazzle = if up.is_some() && settings.flashes && !settings.calm { self.dazzled * self.dazzled * 1.8 * world.map_or(0., |w| w.sky.light()) } else { 0. };
