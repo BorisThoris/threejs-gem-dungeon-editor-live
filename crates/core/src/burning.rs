@@ -114,7 +114,8 @@ mod tests {
         assert_eq!(color(Glim, 0.), color(Glim, 1.));
         // And each is as wide as what gives it: no light is a point, and none fills a doorway.
         for (k, _) in was { let w = wide(k); println!("{k:?} {w:.2} wide"); assert!((0.04..=0.3).contains(&w), "{k:?} {w}"); }
-        assert!(wide(Lamp) < wide(Torch) && wide(Moth) < wide(Ward));
+        // A moth's is as wide as its wings, and so wider than the stones of a ward.
+        assert!(wide(Lamp) < wide(Torch) && wide(Ward) < wide(Moth) && wide(Moth) < wide(Font));
     }
     #[test]
     fn whatever_has_a_flame_has_a_stuff_that_burns() {
