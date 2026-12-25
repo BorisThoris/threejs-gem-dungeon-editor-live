@@ -355,6 +355,7 @@ fn lab(s: &mut Studio, dir: &str, text: &str) {
             "snap" => world.lab_worn_out(),
             "pick" => world.lab_pick(),
             "found" => { let f = *gem_matter::Figure::ALL.iter().find(|f| format!("{f:?}") == w[1]).expect("a figure"); world.lab_found(f, (n(2), n(3)), n(4), n(5)); }
+            "gland" => { let f = *gem_matter::Figure::ALL.iter().find(|f| format!("{f:?}") == w[1]).expect("a figure"); assert!(world.lab_gland(f, n(2), n(3)) > 0, "{f:?} has none"); }
             "strip" => { let of: Vec<_> = gem_matter::Zone::ALL.into_iter().filter(|z| w[1].split(',').any(|n| n == format!("{z:?}"))).collect(); for m in &mut world.mobs { m.strip(&of); } }
             "pour" => world.lab_pour(stuff(1), n(2), n(3)),
             "spring" => world.lab_spring(n(1), n(2), n(3)),
