@@ -132,6 +132,19 @@ fn roots_are_kept_as_they_are() {
     plays_on(w, 25., "roots", |_, k| about(k));
 }
 
+/// Grains of what falls upwards lie under the roof and are no heap on the floor, nor after a run is taken up again.
+#[test]
+fn grains_under_the_roof_are_taken_up() {
+    let mut w = World::lab(5);
+    w.mobs.clear();
+    (w.player.x, w.player.y) = (3.5, 3.5);
+    for k in 0..40 { for s in [Stuff::Lightstone, Stuff::Stone] { w.lab_mote(s, 8.5 + (k % 8) as f32 * 0.05, 7.5, 0.4); } }
+    for _ in 0..180 { w.step(&Input::default()); }
+    let lie = |s| w.grains.iter().filter(|g| g.stuff == s && g.mind == ether::Mind::Lie).count();
+    assert_eq!([lie(Stuff::Lightstone), lie(Stuff::Stone)], [40, 40]);
+    plays_on(w, 10., "grains under the roof", |_, k| about(k)).audit().unwrap();
+}
+
 #[test]
 fn nothing_is_forgotten() {
     let (mut done, mut wrong) = (0, vec![]);
