@@ -4,6 +4,7 @@
 use gem_matter::same::Same;
 use gem_matter::same::Alike;
 use crate::bot::Bot;
+use crate::data::Item;
 use crate::map::{SOLID, ThingKind};
 use crate::nav::{FAR, Field};
 use crate::passage::Terms;
@@ -12,12 +13,15 @@ use crate::tuning::{ARENA_SPIN, WALK, party::WAITS};
 
 /// How much of what is wanting to its place among the arms it makes good in a second.
 const EASES: f32 = 1.5;
+/// So near the stair everybody is in time.
+const NEARBY: f32 = 10.;
 
 pub struct Mate { bot: Bot, /// The way to where it is going, until when that is good, and what for.
     to: Option<(Field, f32, (u32, u32, i32, i32))>, /// Until when it need not ask the door again, and whether that lets them out: paid, or owing what the floor has not got.
-    door: (f32, bool), owes: bool }
+    door: (f32, bool), owes: bool, /// Whether they all come to the Keeper before the bomb is thrown, and whether a bomb is asked for on trust.
+    pub gathers: bool, pub asks: bool }
 impl Mate {
-    pub fn new(careful: bool) -> Mate { Mate { bot: Bot::new(careful), to: None, door: (0., false), owes: false } }
+    pub fn new(careful: bool) -> Mate { Mate { bot: Bot::new(careful), to: None, door: (0., false), owes: false, gathers: false, asks: false } }
     /// What it is after, in words, for whoever asks why a run stands still.
     pub fn wants(&self, w: &World) -> String { self.bot.goal_text(w) }
     pub fn play(&mut self, w: &World) -> Input {
@@ -41,6 +45,20 @@ impl Mate {
             let terms = w.door_terms();
             self.door = (w.time + 1., !w.stair_kept() && matches!(terms, Terms::Pays | Terms::Owes(_)));
             self.owes = matches!(terms, Terms::Owes(_));
+        }
+        if w.stair_kept() {
+            let bomb = |o: &Player| o.items.contains(&Item::Bomb);
+            if self.asks && !bomb(p) && !others().any(|(_, o)| bomb(o)) && w.powder().is_some_and(|q| q.ready()) && let Some(t) = w.floor.things.iter().find(|t| t.kind == ThingKind::Shopkeeper && !t.gone) {
+                if far(t.x, t.y) > 1.6 { return self.goes(w, t.x, t.y, i); }
+                let beat = ((w.time * 60.) as u32).is_multiple_of(12) && w.prompt.as_ref().is_some_and(|q| q.ok);
+                return Input { mx: 0., my: 0., aim: Some((t.y - p.y).arctangent2(t.x - p.x)), use_: beat, ..i };
+            }
+            if self.gathers && p.gems >= w.toll {
+                // Out of the Keeper's reach and of the bomb's, and near enough to be there while it kneels.
+                let late = others().any(|(_, o)| o.stands() && (o.x - s.x).hypotenuse(o.y - s.y) > NEARBY);
+                if bomb(p) { return if late && i.slot > 0 && p.items.get(i.slot as usize - 1) == Some(&Item::Bomb) { Input { slot: 0, ..i } } else { i }; }
+                if others().any(|(_, o)| bomb(o)) && far(s.x, s.y) > NEARBY - 2. { return self.goes(w, s.x, s.y, i); }
+            }
         }
         let waits = others().any(|(_, o)| o.stands() && (o.x - s.x).hypotenuse(o.y - s.y) < WAITS);
         if !self.door.1 || !waits && !self.owes { return i; }
