@@ -96,6 +96,22 @@ fn a_low_blow_digs_and_heaps_it_beside() {
 }
 
 #[test]
+fn it_is_dug_on_the_land_as_in_the_glade() {
+    let mut w = World::lab_land(7);
+    w.mobs.clear();
+    w.sky.fix(Some(COLD));
+    w.lab_snow(0., 0.8, 0.8);
+    w.lab_stand(70.5, 58.5);
+    let i = Input { pitch: -1., ..DOWN };
+    go(&mut w, &i, 0.2);
+    let ahead = |w: &World| (0..8).map(|k| w.snow_at(w.player.x + 0.5 + k as f32 * 0.1, w.player.y)).fold(1f32, f32::min);
+    let was = ahead(&w);
+    for _ in 0..4 { w.player.ready_at = 0.; w.step(&Input { attack: true, ..i }); go(&mut w, &i, 1.); }
+    println!("on the land {was} deep, then {}", ahead(&w));
+    assert!(ahead(&w) < was * 0.4);
+}
+
+#[test]
 fn in_a_tub_that_is_not_full_it_turns_to_water() {
     let mut w = glade(0.7);
     let t = w.lab_rest(ThingKind::Tub, OPEN.0 + 1.2, OPEN.1);
