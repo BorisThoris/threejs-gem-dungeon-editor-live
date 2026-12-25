@@ -3,7 +3,7 @@
 
 use crate::dsp::{Dice, Pass::*};
 use crate::patches::Kit;
-use crate::touch::{State, Touch, body};
+use crate::touch::{self, State, Touch, body};
 use crate::voice::{Src::*, T, Tone};
 use gem_matter::breaks::Breaks;
 
@@ -53,10 +53,14 @@ pub(crate) fn rain(k: &mut Kit, s: Shower, amp: f32, at: f32, pan: f32) {
     k.t(Tone { src: Shower(s), f: s.lo, a: 0.001, h: s.secs, d: s.ring * 1.5, amp, at, pan, loose: 0.03, ..T });
 }
 
+/// How it breaks as it is now. Frozen through, what would have splintered or given way goes like glass.
+pub(crate) fn breaks(t: Touch) -> Breaks {
+    match t.on.breaks() { Breaks::Splinters | Breaks::Gives if t.state == State::Frozen => Breaks::Shatters, how => how }
+}
 /// Something comes apart. `on` is what, `force` how much of it goes, `size` how big it was, Hollow that there is nothing under it;
 /// `run` how many did just before. A few big cracks, then ever fewer and smaller; then its grains run.
 pub fn apart(k: &mut Kit, t: Touch, run: u32) {
-    let (r, how) = (t.on.ring(), t.on.breaks());
+    let (r, how) = (touch::as_is(t), breaks(t));
     let much = t.force;
     let g = (0.25 + 1.2 * t.size) * (0.45 + 0.55 * much) / (1. + 0.12 * run.min(12) as f32).sqrt();
     // In a clatter only the first crack of each is told apart.
