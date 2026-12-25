@@ -48,6 +48,28 @@ fn the_dungeon_can_be_finished() {
     assert!(out * 10 >= runs * 3, "only {out} of {runs} runs got out: too hard, or something is broken");
 }
 
+/// Whoever leaves the satchel standing where the run begins, and never takes it up again, can get out all the same.
+#[test]
+fn a_run_can_be_won_without_the_satchel() {
+    let all = gem_asked::all("wins in 16 runs without the satchel");
+    let won = gem_asked::seeds(16).filter(|seed| {
+        let mut w = World::new(seed * 7919 + 5, Delver::ALL[*seed as usize % Delver::ALL.len()]);
+        for k in 0..16 { if w.player.wears_satchel() { w.step(&Input { aim: Some(k as f32 * 0.4), bag: true, ..Default::default() }); } }
+        assert!(!w.player.wears_satchel(), "{}", w.notice);
+        let mut bot = Bot::new(false);
+        for _ in 0..(25. * 60. / DT) as u32 {
+            let input = Input { bag: false, ..bot.play(&w) };
+            w.step(&input);
+            check(&w);
+            w.events.clear();
+            match w.phase { Phase::Crossroads => w.climb_out(), Phase::Won | Phase::Lost => break, _ => {} }
+        }
+        println!("{seed} {:?} depth {} slots {} at {:.0}s", w.phase, w.depth, w.player.slots, w.time);
+        assert!(w.player.slots == 4);
+        w.phase == Phase::Won
+    }).count();
+    if all { assert!(won >= 4, "{won} of 16"); }
+}
 #[test]
 fn the_same_inputs_make_the_same_run() {
     let play = || { let w = run(4242, Delver::ALL[0], true, 4., false); (w.player.x.to_bits(), w.player.y.to_bits(), w.player.gems, w.alarm.to_bits(), w.player.ether.to_bits(), w.grains.len(), w.grains.iter().map(|g| g.x.to_bits().rotate_left(7) ^ g.y.to_bits() ^ g.h.to_bits().rotate_left(13)).fold(0, |a: u32, b| a.rotate_left(1) ^ b), w.mobs.iter().map(|m| m.x.to_bits() ^ m.y.to_bits()).fold(0, |a, b| a ^ b)) };
@@ -63,7 +85,7 @@ fn a_checkpoint_brings_back_the_same_floor() {
         (w.depth == 2 && w.phase != Phase::Lost).then_some(w)
     }).expect("somebody gets that far");
     let r = World::resume(w.checkpoint()).expect("a save it wrote itself");
-    assert_eq!((r.depth, r.seed, r.toll, r.floor.tiles.clone(), &r.player.items, &r.player.relics), (w.depth, w.seed, w.toll, w.floor.tiles.clone(), &w.player.items, &w.player.relics));
+    assert_eq!((r.depth, r.seed, r.toll, &r.floor.tiles, &r.player.items, &r.player.relics), (w.depth, w.seed, w.toll, &w.floor.tiles, &w.player.items, &w.player.relics));
     assert_eq!(r.checkpoint(), w.checkpoint());
     for junk in ["", "gem1 ", "gem1 seed=1 depth=99", "gem1 seed=x cycle=0 depth=1", "nonsense=4"] { assert!(World::resume(junk).is_none(), "{junk:?} should not load"); }
 }

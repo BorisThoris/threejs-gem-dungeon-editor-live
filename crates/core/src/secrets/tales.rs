@@ -335,7 +335,9 @@ impl World {
             let s = &self.secrets.scenes[k];
             if s.seen { continue; }
             let (tale, room, at, from, who, lost) = (s.tale, s.room, s.at, s.from, s.who, s.lost);
-            let seen = self.floor.rooms[room].visited;
+            let mut seen = self.floor.rooms[room].visited;
+            // Words wait until what was said before them has been read, and until somebody is there to be told.
+            if tale == Tale::Followed { seen = self.player.room == room as i32 && self.time >= self.notice_at + FOLLOWED_WAITS; }
             self.secrets.scenes[k].seen = seen;
             if seen && tale == Tale::Followed && let Some(g) = self.home.gone.last() { self.say(format!("Somebody came this far before you, and no further. A {}.", g.end.who.info().name.to_lowercase())); }
             if let Some(l) = lost.and_then(|id| self.lost.iter_mut().find(|l| l.id == id)) { l.t = l.t.smaller(0.); }

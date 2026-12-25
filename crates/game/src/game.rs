@@ -22,10 +22,16 @@ pub struct Hands<'a> {
 }
 /// What only the shell can do.
 #[derive(Clone, PartialEq, Debug)]
-pub enum Ask { Exit, Settings, Sound(u8), Deed(Deed), /// Something for whoever is at the keyboard to copy.
+pub enum Ask { Exit, Settings, Sound(u8), Deed(Deed), /// Of the runs of two machines this one's goes on, or the other's.
+    Which { here: bool }, /// The dungeon of the day has been got out of.
+    Score { day: u32, gems: i32, tape: String }, /// Go down into it: only the shell knows what day it is.
+    Today, /// Into the lab with something a stranger made.
+    Visit(usize), /// Something for whoever is at the keyboard to copy.
     Print(String) }
 
 pub struct Game {
+    #[cfg(not(target_arch = "wasm32"))]
+    pub(crate) trace: Option<Box<crate::trace::Trace>>,
     pub world: Option<World>, pub ui: Ui, pub out: UiFrame, pub settings: Settings, pub records: Records, pub paused: bool,
     /// Everything that happened in this frame's steps.
     pub events: Vec<Event>, pub asks: Vec<Ask>, /// How far between the last two steps this frame falls.
@@ -44,8 +50,8 @@ pub struct Game {
     /// Who listens to those who have words, for the player; and how many lines of theirs are in the records.
     pub ears: Option<gem_talk::Ears>, spoken: usize,
     /// Whether runs are put on tape, and the one that is, or was last.
-    taping: bool, tape: Option<Recorder>,
-    /// The step of drawing that was found for this device, and the patience with it.
+    taping: bool, tape: Option<Recorder>, /// The day whose dungeon this is, as long as the run counts.
+    day: Option<u32>, /// The step of drawing that was found for this device, and the patience with it.
     step: Option<(u32, usize, f32)>, /// Whether the run that is saved goes on below ground.
     below: bool,
 }
@@ -72,8 +78,10 @@ impl Game {
         let step = found_from(&store.get("step"));
         Game {
             world: None, ui, out: UiFrame::default(), settings, records: Records::from_text(&store.get("records")), paused: false, events: vec![], asks: vec![], alpha: 1., view: View::default(), bot: None,
+            #[cfg(not(target_arch = "wasm32"))]
+            trace: None,
             home: gem_core::home::Home::from_text(&store.get("above")), store, saved, time: 0., owed: 0., held: 0., pending: Input::default(), over: false, due: false, since: 0., no_room: false, writes: None, exact: false, hub: false, signs: 0, begins: None, dives: 0, taken: 0, lab: false, tools: Tools::default(),
-            taping: false, tape: None, ears: None, spoken: 0, step, below,
+            taping: false, tape: None, day: None, ears: None, spoken: 0, step, below,
         }
     }
 
@@ -96,6 +104,24 @@ impl Game {
         self.enter(w);
         self.roll(start);
     }
+    /// The dungeon of the day: the same for everybody, whatever they have found. The first try counts, and only from the one end to the
+    /// other: a run that is left and come back to has no whole tape.
+    pub fn today(&mut self, day: u32) {
+        let first = !self.played(day);
+        let (seed, delver) = crate::daily::of(day);
+        let start = Start::New { seed, delver };
+        self.lab = false;
+        self.records.runs += 1;
+        self.records.counted = 0;
+        self.store.put("records", &self.records.to_text());
+        self.store.put("today", &day.to_string());
+        self.enter(start.world().expect("a run that is begun has nothing to misread"));
+        let was = std::mem::replace(&mut self.taping, true);
+        self.roll(start);
+        self.taping = was;
+        self.day = first.then_some(day);
+    }
+    pub fn played(&self, day: u32) -> bool { self.store.get("today").trim().parse() == Ok(day) }
     /// Puts every run on tape, from the next one that is begun or come back to: a tape has to begin where its run does. Never the
     /// lab, which writes the world in too many ways to follow. Costs nothing when off.
     pub fn record(&mut self, on: bool) { self.taping = on; }
@@ -113,7 +139,7 @@ impl Game {
         // The same floor again is not the one that has been drawn on.
         if let Some(was) = &self.world { w.floor.comes_after(&was.floor); }
         self.tools.rest();
-        self.tape = None;
+        (self.tape, self.day) = (None, None);
         (self.dives, self.taken) = (w.ways.dives, w.stats.taken);
         self.view = View { yaw: w.player.face, pitch: w.save_look() };
         // The lab's talk is nobody's, and is not kept.
@@ -129,6 +155,8 @@ impl Game {
         self.tools.seed = seed;
         self.lab_with(w);
     }
+    /// A lab with something in it that a stranger has made.
+    pub fn visit(&mut self, w: World) { self.lab_with(w); }
     pub(crate) fn lab_with(&mut self, w: World) {
         self.lab = true;
         self.enter(w);
@@ -198,8 +226,13 @@ impl Game {
         // run: until it is there, whoever stops has nothing at all.
         if self.saved.is_empty() || (self.due || ends) && w.checkpoint_now().is_empty() { return self.save(); }
         if let Some(l) = &mut self.writes {
-            if let Some(line) = l.goes_on() { self.writes = None; self.written(line); }
-            return;
+            let t = web_time::Instant::now();
+            for n in 1.. {
+                if let Some(line) = l.goes_on() { self.writes = None; return self.written(line); }
+                // A test has no clock to go by: it does as many in each picture as a slow machine would.
+                let enough = if cfg!(test) { n >= 24 } else { t.elapsed().as_secs_f32() * 1000. >= gem_core::tuning::save::A_PICTURE };
+                if enough { return; }
+            }
         }
         (self.due, self.since, self.below, self.writes) = (false, 0., !w.is_above(), w.save_begins());
     }
@@ -234,6 +267,8 @@ impl Game {
         }
         self.due |= self.paused && !was;
         self.save_due();
+        #[cfg(not(target_arch = "wasm32"))]
+        if let Some(t) = &mut self.trace { t.game(self.held, self.owed, self.alpha, self.events.len()); }
         if let Some(t) = since { self.tools.work += (t.elapsed().as_secs_f32() * 1000. - self.tools.work) * 0.05; }
     }
 
@@ -254,7 +289,7 @@ impl Game {
             let (s, c) = view.yaw.sin_cos();
             *p = Input {
                 mx: -s * h.mx - c * h.my, my: c * h.mx - s * h.my, pitch: view.pitch, aim: Some(view.yaw + if hands.device == Device::Keyboard { 0. } else { assist(w, view.yaw) }), sprint: h.sprint, attack: p.attack | h.attack, shove: p.shove | h.shove, use_: p.use_ | h.use_, lamp: p.lamp | h.lamp,
-                bar: p.bar | h.bar, mark: p.mark | h.mark, drop_key: p.drop_key | h.drop_key, next: p.next | h.next, prev: p.prev | h.prev, slot: if h.slot > 0 { h.slot } else { p.slot }, toss: if h.slot > 0 { h.toss } else { p.toss }, power: p.power | h.power,
+                bar: p.bar | h.bar, mark: p.mark | h.mark, drop_key: p.drop_key | h.drop_key, bag: p.bag | h.bag, next: p.next | h.next, prev: p.prev | h.prev, slot: if h.slot > 0 { h.slot } else { p.slot }, toss: if h.slot > 0 { h.toss } else { p.toss }, power: p.power | h.power,
             };
         // What was thrown out of the satchel's window goes all the same, to where the eyes were left.
         } else { *p = if p.toss { Input { slot: p.slot, toss: true, aim: Some(view.yaw), pitch: view.pitch, ..Input::default() } } else { Input::default() }; }
@@ -262,28 +297,37 @@ impl Game {
         let (Some(w), p, view) = (&mut self.world, &mut self.pending, &mut self.view) else { return };
         // A blow that lands holds the world still for a moment.
         let clock = &mut self.tools;
+        let mut left = dt;
         if clock.still {
             // Nothing moves but the head, or exactly one step is taken, whatever the frame was worth.
             (self.held, self.owed, self.alpha) = (0., 0., 1.);
-            // Whoever moves the world from outside, as a tape does, has left here what came of it.
             if clock.steps == 0 { if !self.lab { self.events.append(&mut w.events); } return; }
             clock.steps -= 1;
-            self.owed = DT;
-        } else if self.held > 0. {
-            // It holds for as many steps as it would at sixty frames a second. What is left of a long frame after it is played, to the nearest
-            // step: with a part of one the picture would go back to before the blow.
-            let mut left = dt;
-            while self.held > 0. && left > 0. { let k = left.min(DT); (self.held, left) = (self.held - k, left - k); }
-            if left < DT * 0.5 { return; }
-            self.owed += left.max(DT) / clock.slow as f32;
-        } else { self.owed += dt / clock.slow as f32; }
-        while self.owed >= DT {
-            self.owed -= DT;
+            left = DT;
+        }
+        // A hit spends whole beats of the same clock as play. A partly paid beat carries over,
+        // even into and out of a hold. The lab slows play but the hit still lasts as long.
+        loop {
+            let slow = if clock.still || self.held > 0. { 1. } else { clock.slow as f32 };
+            let due = (DT - self.owed) * slow;
+            if left + DT * 8. * f32::EPSILON < due { self.owed += left / slow; break; }
+            left = (left - due).max(0.);
+            self.owed = 0.;
+            if self.held > 0. {
+                self.held = (self.held - DT).max(0.);
+                self.alpha = 1.;
+                continue;
+            }
+            self.alpha = 0.;
             if let Some(b) = &mut self.bot { *p = b.play(w); }
             let floor = w.floor.place;
-            if self.lab { self.tools.past.keep(w); }
+            if self.lab { clock.past.keep(w); }
             w.set_bites(self.settings.wounds);
+            #[cfg(not(target_arch = "wasm32"))]
+            let since = self.trace.as_ref().map(|_| web_time::Instant::now());
             w.step(p);
+            #[cfg(not(target_arch = "wasm32"))]
+            if let (Some(t), Some(start)) = (&mut self.trace, since) { t.step(start, p.attack); }
             if let Some(e) = &mut self.ears { e.step(w); }
             self.since += DT;
             // A new floor starts looking where its first room opens.
@@ -298,11 +342,11 @@ impl Game {
             }
             self.events.append(&mut w.events);
             if let Some(e) = &self.ears { self.events.extend(e.voice.iter().map(|s| Event { kind: Ev::Speaks, x: s.x, y: s.y, n: s.note, h: 1.5, ..Event::default() })); }
-            while self.held > 0. && self.owed >= DT { (self.held, self.owed) = (self.held - DT, self.owed - DT); }
-            if self.held > 0. { self.owed = 0.; break; }
         }
-        self.alpha = (self.owed / DT).clamp(0., 1.);
+        // Pin the contact pose until a new pair of poses exists, including the fraction
+        // after the last held beat. Interpolating the old pair again would undo the hit.
         if self.held > 0. || self.tools.still { self.alpha = 1.; }
+        else if self.alpha < 1. { self.alpha = (self.owed / DT).clamp(0., 1.); }
 
         // What has been said is used up, in the next run too.
         if !self.lab && let Some(e) = &self.ears && e.talk.done.len() != self.spoken {
@@ -329,12 +373,14 @@ impl Game {
         let ended = !self.lab && matches!(w.phase, Phase::Won | Phase::Lost);
         if ended && !self.over {
             for d in self.records.finish(w) { self.asks.push(Ask::Deed(d)); self.ui.say(&format!("Deed done: {}", d.info().0)); }
+            let out = (w.phase == Phase::Won).then_some(w.player.gems);
+            if gem_ui::SHOP && let (Some(day), Some(gems)) = (self.day, out) && let Some(t) = self.tape().map(|t| t.to_text()) { self.asks.push(Ask::Score { day, gems, tape: t }); }
             self.store.put("records", &self.records.to_text());
         }
         self.over = ended;
     }
 
-    fn act(&mut self, a: Action) {
+    pub fn act(&mut self, a: Action) {
         // What is done from a menu happens between steps, and is as final.
         self.due |= matches!(a, Action::UseItem(_) | Action::Swap(..) | Action::Equip(_) | Action::Guess(_) | Action::FaceCrown | Action::ClimbOut | Action::ContinueCycle);
         let does = self.tape.as_ref().and_then(|_| between(&a));
@@ -367,6 +413,9 @@ impl Game {
             // The lab leaves no trace, not even of having been told.
             (Action::Told(line), _) => if !self.lab { self.records.learnt.told.push(line); self.store.put("records", &self.records.to_text()); },
             (Action::Sound(n), _) => self.asks.push(Ask::Sound(n)),
+            (Action::Today, _) => self.asks.push(Ask::Today),
+            (Action::Visit(n), _) => self.asks.push(Ask::Visit(n)),
+            (Action::Which { here }, _) => self.asks.push(Ask::Which { here }),
             (Action::UseItem(i), Some(w)) => { let e = w.use_item(i); if !e.is_empty() { self.ui.say(&e); } self.events.append(&mut w.events); }
             // From the hand, as from the belt: it goes with the next step.
             (Action::Toss(i), _) => (self.pending.slot, self.pending.toss) = (i as u8 + 1, true),
@@ -381,6 +430,12 @@ impl Game {
         }
         if let (Some(b), Some(r), Some(w)) = (does, &mut self.tape, &self.world) { r.between(b, w); }
     }
+
+    /// Somebody else has written in the store: the run that can be gone on with is the one that lies there now.
+    pub fn read_again(&mut self) { let saved = self.store.get("run"); self.saved = if World::resume(&saved).is_some() { saved } else { String::new() }; }
+    pub fn store(&self) -> &Store { &self.store }
+    /// A tap still waiting for its first step belongs to the window that received it.
+    pub(crate) fn lost_focus(&mut self) { self.pending = Input::default(); }
 
     /// Leaving the program mid-run, or only looking away, keeps the run as it stands. The page may never be heard of again.
     pub fn leave(&mut self) { if !self.keeps_all() || self.due || self.since > 0. || self.writes.is_some() { self.save(); } }
@@ -404,7 +459,7 @@ fn between(a: &Action) -> Option<Between> {
         Action::Work(Work::Heat) => Between::Heat,
         // It is one step's intent like any other, and on the tape as that.
         Action::Toss(_) => return None,
-        Action::Start { .. } | Action::Resume | Action::Pause(_) | Action::Quit | Action::Exit | Action::ClearRecords | Action::SettingsChanged | Action::Told(_) | Action::Sound(_) => return None,
+        Action::Start { .. } | Action::Resume | Action::Pause(_) | Action::Quit | Action::Exit | Action::ClearRecords | Action::SettingsChanged | Action::Told(_) | Action::Sound(_) | Action::Which { .. } | Action::Today | Action::Visit(_) => return None,
     })
 }
 
@@ -504,11 +559,15 @@ mod tests {
         assert!(g.tape().is_none(), "nobody asked for it");
         g.record(true);
         g.start(Delver::Ratcatcher, Some(TAPED));
+        // Hand control to the player before the first tap, just as in the refresh-rate test.
+        assert_eq!(steps(&mut g, 0., Input::default()), 0);
+        assert!(g.playing());
         for n in 0..900 {
             let i = Input { mx: 0.3, my: -1., sprint: n % 200 > 150, attack: n % 90 == 0, lamp: n % 400 == 399, use_: n % 50 == 0, ..Input::default() };
             let mut h = hands(i, ((n as f32 * 0.05).sin() * 0.04, 0.002));
             if n > 500 { h.device = Device::Touch; }
             g.frame([1. / 144., 1. / 60., 1. / 25.][n % 3], &h);
+            if n == 0 { assert!(g.pending.attack, "the opening tap is waiting for its tick"); }
             match n {
                 200 => g.act(Action::Swap(0, 1)),
                 300 => { g.act(Action::Pause(true)); g.act(Action::Equip(Weapon::Pistol)); }
@@ -1015,6 +1074,76 @@ mod tests {
                 let n: i32 = (0..rate * 2).map(|_| steps(&mut g, 1. / rate as f32, Input::default())).sum();
                 assert!((n - (120 - frames as i32)).abs() <= 1, "held for {held} at {rate} a second: {n} steps in two seconds");
             }
+        }
+    }
+    #[test]
+    fn impact_resume_follows_the_tick_not_the_monitor() {
+        for (held, beats) in [(0.035, 3), (0.07, 5), (0.09, 6)] {
+            for hz in [30, 60, 90, 120, 144, 165, 240] {
+                let mut g = alone();
+                g.held = held;
+                let first = (1..=hz).find(|_| steps(&mut g, 1. / hz as f32, Input::default()) > 0);
+                assert_eq!(first, Some(((beats + 1) * hz + 59) / 60), "{hz} Hz, hold {held}");
+            }
+        }
+    }
+    #[test]
+    fn a_tap_during_a_hold_waits_for_one_step_or_loses_focus() {
+        for cancel in [false, true] {
+            let mut g = alone();
+            g.held = 0.035;
+            let tap = Input { attack: true, ..Input::default() };
+            for (i, part) in [0.25, 0.25, 1.75, 1., 0.5].into_iter().enumerate() {
+                assert_eq!(steps(&mut g, part * DT, if i < 2 { tap } else { Input::default() }), 0);
+                assert_eq!(g.alpha, 1.);
+                if i == 1 && cancel { g.lost_focus(); }
+            }
+            assert_eq!(steps(&mut g, 0.25 * DT, Input::default()), 1);
+            assert_eq!(g.world.as_ref().unwrap().player.act == Act::Attack, !cancel);
+            assert!(!g.pending.attack);
+            assert!(g.alpha < 0.001);
+        }
+    }
+    /// One tap and continuous movement. The tape records every step, including the second
+    /// step of a long frame. Check the actual save as well as what went into the rules.
+    #[test]
+    fn one_run_at_seven_refresh_rates() {
+        let atlas = gem_art::Atlas::load();
+        let run = |hz: usize, uneven: bool| {
+            let mut g = Game::new(&atlas, Store::Nowhere);
+            g.record(true);
+            g.start(Delver::Ratcatcher, Some(TAPED));
+            // The first UI frame hands control over from the title without advancing the world.
+            assert_eq!(steps(&mut g, 0., Input::default()), 0);
+            assert!(g.playing());
+            let mut states = vec![];
+            let mut tick = 0;
+            for i in 0..hz {
+                let input = Input { my: -1., attack: i == 0, ..Input::default() };
+                let dt = if uneven { [0.25, 0.75][i % 2] * DT } else { 1. / hz as f32 };
+                let n = steps(&mut g, dt, input);
+                tick += n;
+                if n > 0 { states.push((tick, gem_core::tape::sums(g.world.as_ref().unwrap()))); }
+            }
+            let save = g.world.as_ref().unwrap().save_exact();
+            assert!(!save.is_empty());
+            let tape = g.tape().unwrap();
+            assert_eq!(tape.steps(), 60, "{hz} fps");
+            let taps: u32 = tape.entries.iter().map(|e| match e {
+                gem_core::tape::Entry::Steps { n, given, .. } if given.input().attack => *n,
+                _ => 0,
+            }).sum();
+            assert_eq!(taps, 1);
+            (tape.to_text(), save, states)
+        };
+        let reference = run(60, false);
+        for (hz, uneven) in [(30, false), (90, false), (120, false), (144, false), (165, false), (240, false), (120, true)] {
+            let (tape, save, states) = run(hz, uneven);
+            for (tick, sums) in states {
+                assert_eq!(reference.2[tick as usize - 1].1, sums, "{hz} fps, tick {tick}");
+            }
+            assert!(reference.0 == tape, "different inputs at {hz} fps");
+            assert!(reference.1 == save, "different save at {hz} fps");
         }
     }
     /// The same fight takes as long at fifteen frames a second as at sixty, blows and all.

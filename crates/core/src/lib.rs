@@ -1,5 +1,8 @@
 //! The rules of Gem Dungeon, with no idea that a screen exists.
 
+#[cfg(feature = "test-costs")]
+mod test_costs;
+
 pub mod ahead;
 pub mod answers;
 pub mod appetite;
@@ -26,6 +29,8 @@ pub mod ether;
 mod fair;
 mod first;
 pub mod fate;
+mod gap;
+pub mod gods;
 pub mod ground;
 pub mod growth;
 pub mod haven;
@@ -66,6 +71,7 @@ mod boughs;
 pub mod lost;
 pub mod folk;
 pub mod home;
+pub mod asks;
 pub mod hooks;
 pub mod house;
 pub mod made;
@@ -83,6 +89,7 @@ pub mod past;
 pub mod play;
 pub mod place;
 mod plates;
+pub mod bags;
 pub mod places;
 pub mod stays;
 pub mod props;
@@ -92,7 +99,7 @@ pub mod loads;
 pub mod roofs;
 pub mod roots;
 pub mod salvage;
-mod scrawl;
+pub mod scrawl;
 pub mod satchel;
 mod save;
 pub mod scene;
@@ -168,6 +175,7 @@ pub mod poison;
 pub mod wilful;
 pub mod lode;
 pub mod void;
+pub mod merge;
 pub mod flakes;
 pub mod lying;
 pub mod tossing;

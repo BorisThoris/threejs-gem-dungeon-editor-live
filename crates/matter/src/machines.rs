@@ -19,8 +19,9 @@ pub const BOLT_OUT: f32 = 0.32;
 /// How high the weight hangs when it is wound up, and how far it can go down.
 const WOUND: f32 = 1.22;
 const GOES: f32 = 0.92;
-/// Links to one length of the chain in the floor.
+/// Links to one length of the chain in the floor, and to an arm of it.
 pub const LINKS: usize = 6;
+pub const ARM_LINKS: usize = 3;
 
 pub fn build(m: &mut Model, f: Figure, act: Act, t: f32) {
     let open = if act == Act::Open { t.clamp(0., 1.) } else { 0. };
@@ -66,6 +67,24 @@ pub fn build(m: &mut Model, f: Figure, act: Act, t: f32) {
                 if far < 0. { m.put(STEEL.up(-0.8), long, v(0., far, 0.024)); } else { m.put(STEEL.up(-0.8), wide, v(far, 0., 0.024)); }
             }
             m.put(BRASS.up(-0.4), Shape::Cyl(0.05, 0.03, 0.01), v(0.05, -0.05, 0.03));
+        }
+        // The same where another chain comes in from the right.
+        Figure::LineTee => {
+            m.put(PLATE.up(-1.6), block(0.055, 0.50, 0.008, 0.), v(0., 0., 0.008)).put(PLATE.up(-1.6), block(0.22, 0.055, 0.008, 0.), v(0.28, 0., 0.008));
+            for i in 0..LINKS { let y = -0.417 + 0.1667 * i as f32; m.put(STEEL.up(-0.8), if i % 2 == 0 { block(0.035, 0.07, 0.012, 0.01) } else { block(0.014, 0.07, 0.024, 0.01) }, v(0., y, 0.024)); }
+            for i in 0..ARM_LINKS { let x = 0.12 + 0.15 * i as f32; m.put(STEEL.up(-0.8), if i % 2 == 0 { block(0.07, 0.014, 0.024, 0.01) } else { block(0.07, 0.035, 0.012, 0.01) }, v(x, 0., 0.024)); }
+            m.put(BRASS.up(-0.4), Shape::Ring(0.05, 0.016), v(0., 0., 0.045));
+        }
+        // An iron arm between two cheeks on an oak sleeper, with its back to the wall. `Open` is how far it is pulled down.
+        Figure::Lever => {
+            let oak = mt(WOOD, -0.5);
+            m.put(oak, block(0.13, 0.24, 0.05, 0.012), v(0., 0., 0.05));
+            for x in [-0.065, 0.065] { m.put(PLATE.up(0.2), block(0.016, 0.10, 0.13, 0.01), v(x, 0., 0.21)); }
+            m.limb(BRASS.up(-0.4), v(-0.10, 0., 0.27), v(0.10, 0., 0.27), 0.028, 0.028);
+            m.on(Zone::Held);
+            m.within(v(0., 0., 0.27), roll(1.3 * open - 0.25), |m| {
+                m.limb(PLATE.up(0.7), v(0., 0., -0.10), v(0., 0., 0.62), 0.030, 0.024).limb(mt(WOOD, 0.8), v(0., 0., 0.56), v(0., 0., 0.80), 0.036, 0.036).put(BRASS, ball(0.042, 0.042, 0.042), v(0., 0., 0.82));
+            });
         }
         other => unreachable!("no model for {other:?}"),
     }

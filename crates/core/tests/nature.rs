@@ -15,6 +15,23 @@ fn each<T: Send>(n: u32, of: impl Fn(u32, u32) -> T + Sync) -> Vec<Vec<T>> { (1.
 fn many<T: Send>(n: u32, of: impl Fn(u32) -> T + Sync) -> Vec<T> {
     gem_asked::map(0..n, |k| of(seed(k)))
 }
+/// Reuse the initial checkpoint across depths. Transpose back to depth then seed so
+/// floating-point reductions see exactly the original order. Only observations survive.
+fn observe<T: Send>(n: u32, of: impl Fn(&World) -> T + Sync) -> Vec<Vec<T>> {
+    let rows = many(n, |s| {
+        let first = World::new(s, Delver::ALL[0]);
+        let start = first.checkpoint();
+        let mut row = vec![of(&first)];
+        for d in 2..=FLOORS {
+            let text = start.replace(" depth=1 ", &format!(" depth={d} "));
+            row.push(of(&World::resume(&text).expect("a save of its own")));
+        }
+        row
+    });
+    let mut by: Vec<_> = (0..FLOORS).map(|_| Vec::with_capacity(n as usize)).collect();
+    for row in rows { for (column, item) in by.iter_mut().zip(row) { column.push(item); } }
+    by
+}
 /// A floor with whoever lives on it, before the first step.
 fn opened(seed: u32, depth: u32) -> World {
     let w = World::new(seed, Delver::ALL[0]);
@@ -45,7 +62,7 @@ fn mean(all: &[BTreeMap<String, f64>]) -> BTreeMap<String, f64> {
 #[test]
 #[ignore = "a report: what a floor holds on average, by depth"]
 fn census() {
-    let by: Vec<_> = each(1000, |s, d| tally(&opened(s, d))).iter().map(|a| mean(a)).collect();
+    let by: Vec<_> = observe(1000, tally).iter().map(|a| mean(a)).collect();
     let names: std::collections::BTreeSet<_> = by.iter().flat_map(|b| b.keys()).collect();
     for k in names { let v: Vec<f64> = by.iter().map(|b| b.get(k).copied().unwrap_or(0.)).collect(); println!("{k:22} {:8.3} {:8.3} {:8.3} | {:8.3}", v[0], v[1], v[2], v.iter().sum::<f64>()); }
 }
@@ -66,13 +83,15 @@ fn total(all: Vec<Vec<BTreeMap<String, More>>>) -> BTreeMap<String, More> {
 /// What stands on what, on one floor.
 fn leaning(w: &World) -> BTreeMap<String, More> {
     let (f, mut out) = (&w.floor, BTreeMap::<String, More>::new());
-    let has = |r: usize, b: Bent| f.room_has(r, b);
+    let marks = Bent::ALL.map(|b| (0..f.rooms.len()).map(|r| f.room_has(r, b)).collect::<Vec<_>>());
+    let has = |r: usize, b: Bent| marks[b as usize][r];
     // Whatever could have been a made room: plain, far enough in, with two asleep in it.
     let could: Vec<usize> = f.rooms.iter().filter(|r| r.kind == RoomKind::Normal && r.dist >= 2 && f.spawns.iter().filter(|s| s.kind == MobKind::Bonehand && s.room == r.id).count() > 1).map(|r| r.id).collect();
+    let eligible = Bent::ALL.map(|b| could.iter().map(|&r| has(r, b)).collect::<Vec<_>>());
     for m in &f.made { for b in Bent::ALL {
-        out.entry(format!("{} {}", m.what.name(), b.name())).or_default().add(has(m.room, b), &could.iter().map(|&r| has(r, b)).collect::<Vec<_>>());
+        out.entry(format!("{} {}", m.what.name(), b.name())).or_default().add(has(m.room, b), &eligible[b as usize]);
     } }
-    for r in &f.rooms { for b in Bent::ALL { out.entry(format!("{:?} {}", r.biome, b.name())).or_default().add(has(r.id, b), &(0..f.rooms.len()).map(|r| has(r, b)).collect::<Vec<_>>()); } }
+    for r in &f.rooms { for b in Bent::ALL { out.entry(format!("{:?} {}", r.biome, b.name())).or_default().add(has(r.id, b), &marks[b as usize]); } }
     let open: Vec<(f32, f32)> = (0..f.tiles.len()).filter(|&i| f.tiles[i].open()).map(|i| ((i as i32 % f.w) as f32 + 0.5, (i as i32 / f.w) as f32 + 0.5)).collect();
     let over = |b: Bent| open.iter().map(|p| f.nature.at(p.0, p.1, b)).collect::<Vec<_>>();
     let (wet, hot) = (over(Bent::Wet), over(Bent::Hot));
@@ -94,7 +113,8 @@ fn leaning(w: &World) -> BTreeMap<String, More> {
     let wets = wet.iter().sum::<f32>() / wet.len() as f32;
     for c in w.growth.cells.iter().step_by(8) { let p = w.growth.spot(c.at); out.entry(format!("{} wet", c.stuff.row().name)).or_default().add(f.nature.at(p.0, p.1, Bent::Wet), &[wets]); }
     let homes: Vec<usize> = f.rooms.iter().filter(|r| r.kind == RoomKind::Normal).map(|r| r.id).collect();
-    for m in w.mobs.iter().filter(|m| gem_core::beings::made(m.kind)) { for b in Bent::ALL { out.entry(format!("{:?} {}", m.kind, b.name())).or_default().add(has(m.room as usize, b), &homes.iter().map(|&r| has(r, b)).collect::<Vec<_>>()); } }
+    let home_marks = Bent::ALL.map(|b| homes.iter().map(|&r| has(r, b)).collect::<Vec<_>>());
+    for m in w.mobs.iter().filter(|m| gem_core::beings::made(m.kind)) { for b in Bent::ALL { out.entry(format!("{:?} {}", m.kind, b.name())).or_default().add(has(m.room as usize, b), &home_marks[b as usize]); } }
     let pools: Vec<f32> = w.mobs.iter().filter(|m| matches!(m.kind, MobKind::Toad | MobKind::Wisp)).map(|m| f.nature.at(m.x, m.y, Bent::Ether)).collect();
     if pools.len() > 1 { for m in w.mobs.iter().filter(|m| m.kind == MobKind::Wisp) { out.entry("wisp ether".into()).or_default().add(f.nature.at(m.x, m.y, Bent::Ether), &pools); } }
     out
@@ -124,7 +144,7 @@ fn a_floor_is_wet_here_and_hot_there() {
 fn everything_is_where_the_ground_is_for_it() {
     if !gem_asked::all("means over 1600 floors") { return; }
     // Some of these rooms are on one floor in twenty: of fewer floors than this the numbers are half chance.
-    let all = total(each(1600, |s, d| leaning(&opened(s, d))));
+    let all = total(observe(1600, leaning));
     for (k, m) in &all { println!("{k:28} {:+.3}  ({})", m.mean(), m.n); }
     for (k, least) in [("cistern wet", 0.06), ("smithy hot", 0.05), ("smithy ore", 0.05), ("kitchen hot", 0.1), ("overgrown wet", 0.08), ("rot wet", 0.1), ("nest ether", 0.1), ("Cistern wet", 0.12), ("Moss wet", 0.08), ("Ember hot", 0.15), ("Stone ore", 0.08), ("Bone ether", 0.03),
         ("water wet", 0.15), ("mushroom wet", 0.1), ("creeper wet", 0.15), ("vein ore", 0.15), ("seam ore", 0.05), ("wisp ether", 0.08), ("barrel of water wet", 0.1), ("barrel of lamp oil hot", 0.1)] {
@@ -183,9 +203,10 @@ fn there_is_as_much_of_everything_as_there_was() {
         ("made", [0.502, 1.322, 1.938], 0.12), ("mobs", [14.98, 26.96, 28.39], 0.04), ("mob Bonehand", [4.98, 7.96, 10.68], 0.01), ("thing Vein", [2., 3., 4.], 0.01), ("thing Ore", [0.473, 2.341, 3.556], 0.15),
         ("mob Rat", [3.05, 4.46, 5.32], 0.08), ("mob Louse", [1.93, 3.13, 1.15], 0.25), ("thing Gem", [8.95, 11.04, 13.00], 0.03), ("thing Barrel", [14.44, 17.44, 18.48], 0.08),
     ];
-    let mut by: Vec<_> = each(400, |s, d| tally(&opened(s, d))).iter().map(|a| mean(a)).collect();
+    let sample = observe(400, tally);
+    let mut by: Vec<_> = sample.iter().map(|a| mean(a)).collect();
     // Most first floors have no ore and some have two: a mean of 400 is easily 9 % off, one of 2000 only 4 %.
-    by[0].insert("thing Ore".into(), many(2000, |s| tally(&opened(s, 1)).get("thing Ore").copied().unwrap_or(0.)).iter().sum::<f64>() / 2000.);
+    by[0].insert("thing Ore".into(), sample[0].iter().map(|a| a.get("thing Ore").copied().unwrap_or(0.)).chain(gem_asked::map(400..2000, |k| tally(&opened(seed(k), 1)).get("thing Ore").copied().unwrap_or(0.))).sum::<f64>() / 2000.);
     for (k, were, within) in WERE { for (d, was) in were.into_iter().enumerate() {
         let is = by[d].get(k).copied().unwrap_or(0.);
         println!("{k:14} depth {}: {is:.3}, and was {was:.3}", d + 1);
@@ -289,4 +310,11 @@ fn the_ground_has_nothing_to_say_under_the_sky() {
     for (x, y) in [(1., 1.), (w.floor.start.0, w.floor.start.1), (w.floor.w as f32 - 1., w.floor.h as f32 - 1.)] { assert!(w.floor.nature.has(x, y) == [0.; 4] && !w.floor.nature.steams(x, y)); }
     for r in 0..w.floor.rooms.len() { assert_eq!(w.floor.room_bent(r), None); }
     for _ in 0..120 { w.step(&Default::default()); }
+}
+
+
+#[test]
+fn the_shared_start_opens_the_same_floors_in_the_same_order() {
+    let fingerprint = |w: &World| (w.seed, w.depth, gem_core::tape::sums(w), tally(w));
+    assert_eq!(observe(2, fingerprint), each(2, |s, d| fingerprint(&opened(s, d))));
 }

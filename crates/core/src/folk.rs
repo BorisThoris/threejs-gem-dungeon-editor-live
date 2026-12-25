@@ -39,7 +39,8 @@ pub struct Person {
     pub day: &'static [Turn], pub trade: Trade, /// What they can use, by what the bank says of it, and in a word.
     pub takes: fn(Stuff) -> bool, pub word: &'static str,
     /// The first thing they say, and what they say when there is nothing else.
-    pub hello: &'static str, pub idle: &'static [&'static str],
+    pub hello: &'static str, pub idle: &'static [&'static str], /// What else they say once so many have gone down whom they know of.
+    pub later: &'static [(usize, &'static str)],
 }
 const fn turn(from: f32, at: (f32, f32), faces: (f32, f32), does: Does) -> Turn { Turn { from, at, faces, does } }
 
@@ -49,24 +50,31 @@ pub static PEOPLE: [Person; 3] = [
         day: &[turn(6., (61.5, 48.5), (61.5, 47.5), Does::Works), turn(18.5, (53.5, 46.5), (52.5, 45.5), Does::Stands), turn(22., (62.5, 45.5), (61.5, 46.5), Does::Sleeps)],
         hello: "\u{201c}Orra. An edge goes one grain at a time. Bring me the grains and I put them back.\u{201d}",
         idle: &["\u{201c}Bone does not hurt an edge. Iron does.\u{201d}", "\u{201c}Quench it too soon and it breaks like a plate.\u{201d}", "\u{201c}The gate was here before the anvil. The anvil was here before me.\u{201d}"],
+        later: &[(1, "\u{201c}Keep your gems. That is not metal. It is not anything yet.\u{201d}"), (9, "\u{201c}All iron comes back to me, worn. All of it goes on to the Host.\u{201d}")],
     },
     Person {
         kind: MobKind::Lamplighter, key: "lamplighter", name: "Bram", looks: "the lamplighter", trade: Trade::Oil, takes: |s| s.row().tinder > 0. && s.row().flow.is_none() && s.row().grows.is_none(), word: "anything that burns",
         day: &[turn(5.5, (29.5, 49.5), (28.5, 48.5), Does::Works), turn(12., (43.5, 51.5), (47., 50.), Does::Stands), turn(16., (70.5, 48.5), (76., 46.), Does::Works), turn(19.5, (81.7, 73.7), HEARTH, Does::Stands), turn(0.5, (82.6, 73.2), HEARTH, Does::Sleeps)],
         hello: "\u{201c}You are a long way from the gate. Bram. I burn wood down for oil, if you have some.\u{201d}",
         idle: &["\u{201c}Dry wood, then damp, then green. Never the other way about.\u{201d}", "\u{201c}People lived here once. They took their roofs with them.\u{201d}", "\u{201c}I light nothing by day. Who would see it?\u{201d}"],
+        later: &[(1, "\u{201c}Shut the door and see to the fire. Then you are in her house, and he stays out of it.\u{201d}"), (2, "\u{201c}They say the Host. Nobody down there says his name, and I will not either.\u{201d}")],
     },
     Person {
         kind: MobKind::Watcher, key: "watcher", name: "Ilse", looks: "the woman with the glass", trade: Trade::Glass, takes: |s| s.hone().is_some_and(|h| h.shatters), word: "something that breaks clean",
         day: &[turn(9., (56.5, 19.5), (56., 30.), Does::Works), turn(17., (55.5, 28.5), (56., 40.), Does::Stands), turn(20., (55.5, 16.5), (56., 0.), Does::Works), turn(3., (57.5, 15.5), (56.5, 16.5), Does::Sleeps)],
         hello: "\u{201c}I wondered which of you would walk up here first. Ilse. I grind glass.\u{201d}",
         idle: &["\u{201c}From here you can see who goes in at the gate. It is a shorter list, coming out.\u{201d}", "\u{201c}The tower had a roof. Somebody wanted the sky more.\u{201d}", "\u{201c}It is all one hill. We are only on the outside of it.\u{201d}"],
+        later: &[(2, "\u{201c}Nobody carries a gem in at that gate. I have watched. They only carry them out.\u{201d}"), (9, "\u{201c}I count who comes out. Somebody under there counts as well, and he began before me.\u{201d}")],
     },
 ];
 
 /// What one of them says to a stranger, and what they say when there is nothing to say. `who` counts along `PEOPLE`.
 pub(crate) fn folk_hello(_: &World, who: usize) -> String { PEOPLE[who].hello.into() }
-pub(crate) fn folk_idle(w: &World, who: usize) -> String { let i = PEOPLE[who].idle; i[(w.time as usize / 7 + w.ways.dives as usize) % i.len()].into() }
+pub(crate) fn folk_idle(w: &World, who: usize) -> String {
+    let p = &PEOPLE[who];
+    let all: Vec<&str> = p.idle.iter().copied().chain(p.later.iter().filter(|l| w.home.gone.len() >= l.0).map(|l| l.1)).collect();
+    all[(w.time as usize / 7 + w.ways.dives as usize) % all.len()].into()
+}
 
 pub fn person(kind: MobKind) -> Option<&'static Person> { which(kind).map(|i| &PEOPLE[i]) }
 /// Whether it is one of these.
@@ -272,7 +280,7 @@ impl World {
         let who = l.who.info().name.trim_start_matches("The ").to_lowercase();
         let floor = l.floor();
         match l.fate {
-            Fate::Lost => format!("\u{201c}A {who} went down before you, as far as {floor}. {}\u{201d}", if dealt { "I left a light on. I still do." } else { "Nobody came up." }),
+            Fate::Lost => format!("\u{201c}A {who} went down before you, as far as {floor}. {}{}\u{201d}", self.home.gone.last().and_then(|g| g.by).map_or(String::new(), |s| ended(s) + " "), if dealt { "I left a light on. I still do." } else { "Nobody came up." }),
             Fate::Out => format!("\u{201c}A {who} walked out of there with full pockets. {}\u{201d}", if dealt { "I had stopped counting on it." } else { "It can be done, then." }),
             Fate::Back => format!("\u{201c}Back already? {}\u{201d}", if dealt { "Good. Sit down a minute." } else { "Most who come back up do it sooner than they say." }),
         }
@@ -280,3 +288,19 @@ impl World {
 }
 /// A little of the way round from one bearing to another.
 fn eased(from: f32, to: f32) -> f32 { let gap = (to - from + 3. * std::f32::consts::PI).rem_euclid(std::f32::consts::TAU) - std::f32::consts::PI; from + gap * 0.1 }
+/// What they make of the board by the gate that has turned to the stuff that ended somebody, and what they would do about it. It is
+/// read off the bank: what sears, what sickens, what eats, what cracks and what rings.
+fn ended(s: Stuff) -> String {
+    use gem_matter::{Meet, bank::MEETINGS};
+    let of = |a: Stuff, how: fn(Meet) -> bool| MEETINGS.iter().find(|m| m.0 == a && how(m.2)).map(|m| m.1.row().name);
+    let against = |b: Stuff, how: fn(Meet) -> bool| MEETINGS.iter().find(|m| m.1 == b && how(m.2)).map(|m| m.0.row().name);
+    let name = s.row().name;
+    if s == Stuff::Ash || gem_matter::bank::sears(s) { format!("The board has gone to ash, so it was fire. Know where the {} is before you light anything.", against(Stuff::Ember, |m| m == Meet::Quench).unwrap_or("way out")) }
+    else if crate::poison::sickens(s) { format!("The board has gone to {name}. Find {} before you sit down.", against(s, |m| m == Meet::Cure).unwrap_or("a way round it")) }
+    else if let Some(food) = of(s, |m| m == Meet::Eat) { format!("The board has gone to {name}. Keep your {food} out of it, and yourself.") }
+    else { match s.breaks() {
+        gem_matter::breaks::Breaks::Rings => format!("The board has gone to {name}. A blade, then. Let them swing first."),
+        gem_matter::breaks::Breaks::Blocks if s == Stuff::Stone => "The board has gone to stone. It came down, or they did. Look up, and then look where you step.".into(),
+        _ => format!("The board has gone to {name}. Whatever is made of that, I would not let it get behind me."),
+    } }
+}

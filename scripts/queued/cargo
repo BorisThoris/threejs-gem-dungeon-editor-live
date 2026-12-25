@@ -1,0 +1,5 @@
+#!/bin/sh
+# Only on PATH for a request from scripts/ether-build. Check again after waiting.
+export PATH="$ETHER_ORIGINAL_PATH"
+python3 "$ETHER_GUARD" --current "$ETHER_TICKET" || exit $?
+exec cargo "$@"

@@ -11,7 +11,12 @@ fn slabs(w: &World) -> Vec<(usize, f32, f32)> { w.floor.things.iter().filter(|t|
 fn floor(seed: u32, depth: u32) -> World { World::resume(&World::new(seed, Delver::ALL[0]).checkpoint().replace(" depth=1 ", &format!(" depth={depth} "))).expect("a save") }
 /// The first seed from there on with thin ground, nobody about, and the player well away.
 fn thin(seed: u32) -> World {
-    let mut w = (seed..seed + 200).map(|s| World::new(s, Delver::ALL[0])).find(|w| !slabs(w).is_empty()).expect("one in two hundred has some");
+    static FIRST: std::sync::OnceLock<World> = std::sync::OnceLock::new();
+    if seed == 1 { return FIRST.get_or_init(|| find_thin(1)).clone(); }
+    find_thin(seed)
+}
+fn find_thin(seed: u32) -> World {
+    let mut w = (seed..seed + 200).map(|s| World::new(s, Delver::ALL[0])).find(|w| w.floor.things.iter().any(|t| t.kind == ThingKind::Slab)).expect("one in two hundred has some");
     w.mobs.clear();
     w.player.lives = 3;
     w
@@ -22,7 +27,7 @@ fn state(w: &World, i: usize) -> u8 { w.floor.things[i].state }
 #[test]
 fn there_is_some_and_nothing_is_ever_behind_it() {
     let (mut some, mut floors) = (0, 0);
-    for n in 0..EACH { for depth in 1..=FLOORS {
+    for n in gem_asked::seeds(EACH) { for depth in 1..=FLOORS {
         let w = floor(n * 7919 + 3, depth);
         let all = slabs(&w);
         floors += 1;
@@ -43,6 +48,7 @@ fn there_is_some_and_nothing_is_ever_behind_it() {
         let now = g.reachable(false);
         for i in 0..was.len() { assert!(!was[i] || now[i] || all.iter().any(|(_, x, y)| f.idx(*x, *y) == i), "seed {} floor {depth}", w.seed); }
     } }
+    if !gem_asked::all("share of floors with thin ground") { return; }
     assert!(some * 2 > floors, "{some} of {floors}");
 }
 
@@ -194,7 +200,7 @@ fn nonsense_in_a_save_does_no_harm() {
 #[test]
 fn there_is_a_way_on_from_wherever_one_lands() {
     let mut fell = 0;
-    for n in 0..EACH {
+    for n in gem_asked::seeds(EACH) {
         let mut w = World::new(n * 104_729 + 11, Delver::ALL[0]);
         while w.depth < FLOORS {
             let Some((_, x, y)) = slabs(&w).first().copied() else { break };
@@ -212,6 +218,7 @@ fn there_is_a_way_on_from_wherever_one_lands() {
             w.audit().unwrap();
         }
     }
+    if !gem_asked::all("number of falls across sixty runs") { return; }
     assert!(fell > EACH, "{fell} falls");
 }
 
@@ -219,9 +226,11 @@ fn there_is_a_way_on_from_wherever_one_lands() {
 #[test]
 fn what_was_not_paid_is_owed_below_and_can_be_paid() {
     let mut capped = 0;
-    for n in 0..EACH { for gems in [0, 3, 12] {
-        let mut w = floor(n * 6151 + 5, 1);
-        let Some((_, x, y)) = slabs(&w).first().copied() else { continue };
+    for n in gem_asked::seeds(EACH) {
+        let start = floor(n * 6151 + 5, 1);
+        let Some((_, x, y)) = slabs(&start).first().copied() else { continue };
+        for gems in [0, 3, 12] {
+        let mut w = start.clone();
         let asked = w.toll;
         w.mobs.clear();
         (w.player.gems, w.player.lives) = (gems, 3);
@@ -287,7 +296,7 @@ fn it_bears_what_was_laid_on_it() {
         goes
     }).collect();
     let mut laid = vec![];
-    for n in 0..EACH * 2 { for depth in 1..FLOORS {
+    for n in gem_asked::seeds(EACH * 2) { for depth in 1..FLOORS {
         let mut w = floor(n * 7919 + 3, depth);
         let all = slabs(&w);
         let f = &w.floor;
@@ -299,5 +308,6 @@ fn it_bears_what_was_laid_on_it() {
         laid.extend(on);
     } }
     println!("too heavy for it: {heavy:?}; laid on it: {laid:?}");
-    assert!(!heavy.is_empty() && laid.len() > 10 && !laid.iter().any(|i| heavy.contains(i)), "{heavy:?} {laid:?}");
+    assert!(!heavy.is_empty() && !laid.iter().any(|i| heavy.contains(i)), "{heavy:?} {laid:?}");
+    if gem_asked::all("items laid on 120 runs of thin ground") { assert!(laid.len() > 10, "{laid:?}"); }
 }

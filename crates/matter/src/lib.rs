@@ -12,6 +12,7 @@ pub mod temper;
 pub mod breaks;
 pub mod damp;
 pub mod bars;
+pub mod blocks;
 pub mod beings;
 pub mod deep;
 mod changers;
@@ -284,6 +285,11 @@ figures! {
     Hook HookLamp
     /// Parts of machines: see `machines`.
     Wallbow Sinker Line LineBend
+    Lever LineTee
+    /// A brazier that nobody has put coals in.
+    Basket
+    /// Open, with its flap thrown back.
+    Satchel
     /// Two hands full of snow.
     Snowball
 }
@@ -362,7 +368,7 @@ pub fn figure(m: &mut sdf::Model, f: Figure, act: Act, t: f32) {
         Smith | Lamplighter | Watcher => folk::build(m, f, act, t),
         RootGreat | Root | Rootlet | Vine => roots::build(m, f),
         Sluice | Post | Lamp | Cleat | Boards | Slab | Lamppost | Hook | HookLamp => holds::build(m, f, act, t),
-        Wallbow | Sinker | Line | LineBend => machines::build(m, f, act, t),
+        Wallbow | Sinker | Line | LineBend | Lever | LineTee => machines::build(m, f, act, t),
         CageIron | CageWood | CageIce | Pan | Chain => bars::build(m, f, act, t),
         Coffer | Strongbox | Tomb => cases::build(m, f, act, t),
         Bell | Skull | Rib | Stars => wonders::build(m, f, act, t),

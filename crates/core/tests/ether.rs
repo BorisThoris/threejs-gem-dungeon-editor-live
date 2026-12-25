@@ -6,6 +6,15 @@ use gem_core::*;
 
 /// Nobody else about, no furniture, and one Bonehand `d` in front of the player in a straight open line.
 fn stage(d: f32) -> World {
+    // At most three read-only starting positions per binary. Do not retain arbitrary distances.
+    use std::sync::OnceLock;
+    static COMMON: [OnceLock<World>; 3] = [const { OnceLock::new() }; 3];
+    match [1.8, 4., 5.].iter().position(|&x| x == d) {
+        Some(i) => COMMON[i].get_or_init(|| prepare(d)).clone(),
+        None => prepare(d),
+    }
+}
+fn prepare(d: f32) -> World {
     for seed in 0..300 {
         let mut w = World::new(seed, Delver::ALL[0]);
         (w.floor.things, w.floor.made) = Default::default();
@@ -598,4 +607,15 @@ fn a_body_tells_what_changed() {
     let told: Vec<_> = b.changed(rev).collect();
     let changed: Vec<usize> = (0..was.len()).filter(|i| b.skin[*i] != was[*i]).collect();
     assert!(!changed.is_empty() && changed.iter().all(|i| told.iter().any(|r| r.contains(i))));
+}
+
+#[test]
+fn an_edit_to_a_fixture_cannot_reach_the_next_case() {
+    let mut w = stage(4.);
+    let original = tape::sums(&w);
+    w.player.gems += 1;
+    w.mobs.clear();
+    assert_ne!(original, tape::sums(&w));
+    assert_eq!(original, tape::sums(&stage(4.)));
+    assert_eq!(original, tape::sums(&prepare(4.)));
 }

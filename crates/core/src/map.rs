@@ -133,6 +133,9 @@ pub enum ThingKind {
     Hook,
     /// Parts of a machine: see `crate::machines`. A bow in a wall, `v` its darts; the weight that draws it; a tile of chain in the floor.
     Wallbow, Sinker, Line,
+    Lever,
+    /// A satchel off its back, open: see `crate::bags`. `n`: how many places its owner has with it on, the belt's among them.
+    Satchel,
 }
 pack_enum!(ThingKind {
     Gem, Chest, Key, Brazier, Torch, Pillar, Barrel, Crate, Urn, Statue, Table, Shelf, Bones, Rubble, Web, Mushroom, Banner, Spikes, Dart, Flag,
@@ -147,6 +150,8 @@ pack_enum!(ThingKind {
     Glim,
     Hook,
     Wallbow, Sinker, Line,
+    Lever,
+    Satchel,
 });
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
 pub enum Goods { #[default] None, /// The nth relic the shop offers.
@@ -277,6 +282,7 @@ pub fn is_breakable(k: ThingKind) -> bool { crate::green::is_wood(k) || crate::g
     | ThingKind::Wonder
     | ThingKind::Ledge | ThingKind::Bed
     | ThingKind::Wallbow | ThingKind::Sinker
+    | ThingKind::Lever
     | ThingKind::Elder) }
 /// Has a flame of its own to light a blade at, and to be knocked over.
 pub fn is_alight(t: &Thing) -> bool { t.kind == ThingKind::Torch || matches!(t.kind, ThingKind::Brazier | ThingKind::Cauldron) && t.on }
@@ -327,7 +333,11 @@ impl Floor {
     pub fn bare_at(&self, x: f32, y: f32) -> f32 { self.bare_in(self.idx(x, y), x - x.floor(), y - y.floor()) }
 
     /// The best of several layouts, every one of which passes its own audit. See `delve`.
-    pub fn generate(seed: u32, depth: u32, opts: Options) -> Floor { crate::delve::floor(seed, depth, opts) }
+    pub fn generate(seed: u32, depth: u32, opts: Options) -> Floor {
+        #[cfg(feature = "test-costs")]
+        crate::test_costs::floor();
+        crate::delve::floor(seed, depth, opts)
+    }
 
     /// Walls go wherever solid ground touches floor, and flags follow the tiles.
     pub(crate) fn wall_up(&mut self) {

@@ -7,19 +7,40 @@ use gem_core::*;
 
 /// The bot plays from `start`, and some things are done in its satchel on the way.
 fn record(start: Start, steps: u32) -> (Tape, World) {
+    let (main, _, w) = record_with_prefix(start, steps, None);
+    (main, w)
+}
+fn record_with_prefix(start: Start, steps: u32, prefix: Option<u32>) -> (Tape, Option<Tape>, World) {
     let mut w = start.world().unwrap();
+    let mut short = prefix.map(|_| Recorder::new(start.clone(), &w).unwrap());
     let mut r = Recorder::new(start, &w).unwrap();
     let mut bot = Bot::new(true);
     for n in 0..steps {
         let does = match n { 200 => Some(Between::Swap(0, 1)), 205 => Some(Between::Equip(Weapon::Pistol)), 400 => Some(Between::UseItem(0)), _ if w.phase == Phase::Crossroads => Some(Between::FaceCrown), _ => None };
-        if let Some(b) = does { b.on(&mut w); r.between(b, &w); }
+        if let Some(b) = does {
+            b.on(&mut w);
+            if let Some(s) = &mut short && Some(n) < prefix { s.between(b.clone(), &w); }
+            r.between(b, &w);
+        }
         let i = bot.play(&w);
         w.step(&i);
         w.events.clear();
         r.step(&i, None, &w);
+        if let Some(s) = &mut short && Some(n) < prefix {
+            s.step(&i, None, &w);
+            if Some(n+1) == prefix { s.close(&w); }
+        }
     }
     r.close(&w);
-    (r.tape().clone(), w)
+    (r.tape().clone(), short.map(|s| s.tape().clone()), w)
+}
+/// The corruption checks alter different parts of the same original run.
+fn original() -> &'static (Tape, Tape) {
+    static RUNS: std::sync::OnceLock<(Tape, Tape)> = std::sync::OnceLock::new();
+    RUNS.get_or_init(|| {
+        let (long, short, _) = record_with_prefix(RUN, 1500, Some(700));
+        (long, short.unwrap())
+    })
 }
 fn play(t: &Tape) -> (World, Player) {
     let (mut w, mut p) = Player::new(t).unwrap();
@@ -162,7 +183,7 @@ fn a_run_begun_in_the_yard_plays_back() {
 #[test]
 fn a_run_begun_where_somebody_has_lived_plays_back() {
     use gem_core::{Deed, home::Home, house::Shown};
-    let (home, shown) = (Home::from_text("above1 folk=smith:3:1 last=lost:2:1"), Shown { stuffs: 9, deeds: vec![Deed::Escape] });
+    let (home, shown) = (Home::from_text("above1 folk=smith:3:1 last=lost:2:1"), Shown { meetings: 9, deeds: vec![Deed::Escape] });
     assert!(home != Home::default());
     let start = Start::Above { seed: 7, delver: Delver::ALL[0], open: 7 };
     let mut w = start.world_as(home.clone(), shown.clone()).unwrap();
@@ -179,7 +200,7 @@ fn a_run_begun_where_somebody_has_lived_plays_back() {
 /// One step given something else is caught at the first mark after it, and not at one before.
 #[test]
 fn one_input_changed_is_caught_where_it_is() {
-    let (t, _) = record(RUN, 1500);
+    let t = &original().0;
     for at in [130u32, 777, 1201] {
         let mut other = t.clone();
         // Which entry the step is in, and how many steps are before that.
@@ -201,34 +222,40 @@ fn one_input_changed_is_caught_where_it_is() {
 
 #[test]
 fn a_damaged_tape_is_refused_whole() {
-    let (t, _) = record(RUN, 700);
+    let t = &original().1;
     let text = t.to_text();
     assert!(Tape::from_text(&text).is_some());
     for end in (0..text.len()).step_by(text.len() / 300 + 1).chain([text.len() - 1]) { assert!(Tape::from_text(&text[..end]).is_none(), "cut at {end}"); }
+    let mut b = text.as_bytes().to_vec();
     for at in (0..text.len()).step_by(text.len() / 300 + 1) {
-        let mut b = text.clone().into_bytes();
+        let original = b[at];
         b[at] = if b[at] == b'1' { b'2' } else { b'1' };
         assert!(Tape::from_text(std::str::from_utf8(&b).unwrap()).is_none(), "changed at {at}");
+        b[at] = original;
     }
     let lines: Vec<&str> = text.lines().collect();
-    let without = |k: usize| lines.iter().enumerate().filter(|l| l.0 != k).map(|l| format!("{}\n", l.1)).collect::<String>();
-    for k in 0..lines.len() { assert!(Tape::from_text(&without(k)).is_none(), "line {k} lost"); }
+    let mut without = String::with_capacity(text.len());
+    for k in 0..lines.len() {
+        without.clear();
+        for (i, line) in lines.iter().enumerate() { if i != k { without.push_str(line); without.push('\n'); } }
+        assert!(Tape::from_text(&without).is_none(), "line {k} lost");
+    }
     for wrong in ["", "\n", "tape1", &text.replace('\n', "\r\n"), &text.replacen("tape1", "tape2", 1), &format!("{text}\n"), &format!("{text}{text}")] { assert!(Tape::from_text(wrong).is_none()); }
 }
 
 /// Whatever is different is seen, and under its own name.
 #[test]
 fn every_part_of_the_world_is_counted() {
-    let base = || { let mut w = World::new(4242, Delver::ALL[0]); for _ in 0..30 { w.step(&Input::default()); } w };
+    let base = { let mut w = World::new(4242, Delver::ALL[0]); for _ in 0..30 { w.step(&Input::default()); } w };
     let seen = |w: &World| Recorder::new(RUN, w).unwrap().tape().clone();
-    let was = seen(&base());
+    let was = seen(&base);
     let changes: [(&str, fn(&mut World)); 11] = [
         ("air", |w| { let (x, y) = (w.player.x, w.player.y); w.air_add(gem_matter::Stuff::Venom, x, y, 0.3); }),
         ("run", |w| w.alarm += 0.01), ("player", |w| w.player.gems += 1), ("creatures", |w| w.mobs[0].x += 1e-4), ("floor", |w| { let i = w.floor.tiles.iter().position(|t| *t == Tile::Floor).unwrap(); w.floor.tiles[i] = Tile::Water; }), ("doors", |w| w.floor.doors[0].hits += 1), ("things", |w| w.floor.things[3].gone ^= true),
         ("hems", |w| w.hems.seeps.push((1, gem_matter::Stuff::Water, 1.))), ("fires", |w| w.fires.push(Default::default())), ("walls", |w| w.building.marked.push(Default::default())), ("trials", |w| w.memory = Some(Memory { room: 1, show: 0, playing: true, expect: 0, order: vec![1], t: 0. })),
     ];
     for (name, change) in changes {
-        let mut w = base();
+        let mut w = base.clone();
         change(&mut w);
         assert_eq!(was.differs(&seen(&w)).parted.map(|p| p.parts), Some(vec![name.to_string()]), "{name}");
     }

@@ -12,7 +12,16 @@ use gem_core::*;
 use gem_matter::{Can, Figure, Stuff, V, Zone, able, plan, sheet, trial};
 
 const AT: (f32, f32) = (9.5, 6.);
-fn bare() -> World { let mut w = World::lab(5); w.mobs.clear(); (w.player.x, w.player.y, w.player.px, w.player.py) = (9.5, 9.5, 9.5, 9.5); w }
+fn bare() -> World {
+    // Each caller gets a private copy. Bench edits must never get back to the fixture.
+    static EMPTY: std::sync::OnceLock<World> = std::sync::OnceLock::new();
+    EMPTY.get_or_init(|| {
+        let mut w = World::lab(5);
+        w.mobs.clear();
+        (w.player.x, w.player.y, w.player.px, w.player.py) = (9.5, 9.5, 9.5, 9.5);
+        w
+    }).clone()
+}
 fn aim(w: &World, x: f32, y: f32, h: f32) -> Aim { let eye = V(w.player.x, w.player.y, EYE_H); Aim { eye, dir: (V(x, y, h) - eye).norm(), spot: (x, y), room: Some((x, y)) } }
 /// Looking at the one that is there, about so high up and so far to one side.
 fn onto(w: &World, side: f32, h: f32) -> Aim {
