@@ -200,7 +200,7 @@ fn a_heap_bears_feet_and_stops_what_flies_into_it() {
 #[test]
 fn earth_that_came_through_a_wall_lies_there_and_shuts_no_way() {
     let (mut heaps, mut tall, mut high, mut torn, mut covered) = (0, 0, vec![], 0, 0);
-    for seed in 1..25 { for depth in 1..4 {
+    for seed in gem_asked::among(1..25) { for depth in 1..4 {
         let mut f = Floor::generate(seed, depth, Default::default());
         let holes = form::torn(&f);
         torn += holes.len();
@@ -215,8 +215,8 @@ fn earth_that_came_through_a_wall_lies_there_and_shuts_no_way() {
     } }
     high.sort_by(f32::total_cmp);
     println!("{torn} tiles torn, {covered} with earth before them; earth over .25 on {heaps} of 72 floors, {tall} of them with levels; {:?} high", (high.first(), high.get(high.len() / 2), high.last()));
-    assert!(heaps > 10 && *high.last().unwrap() > 0.5);
-    assert!(covered * 2 > torn, "{covered} of {torn}");
+    if gem_asked::all("how many there are of all the seeds") { assert!(heaps > 10 && *high.last().unwrap() > 0.5); }
+    if gem_asked::all("how many there are of all the seeds") { assert!(covered * 2 > torn, "{covered} of {torn}"); }
 }
 
 /// On a floor without levels a ball goes where it is pointed, high or low, but not through a heap at a rat behind it.

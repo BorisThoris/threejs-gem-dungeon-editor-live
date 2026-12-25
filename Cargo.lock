@@ -552,10 +552,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "gem_asked"
+version = "2.0.0"
+
+[[package]]
 name = "gem_audio"
 version = "2.0.0"
 dependencies = [
  "cpal",
+ "gem_asked",
  "gem_core",
  "gem_matter",
 ]
@@ -564,6 +569,7 @@ dependencies = [
 name = "gem_core"
 version = "2.0.0"
 dependencies = [
+ "gem_asked",
  "gem_matter",
  "miniz_oxide 0.8.9",
  "png",
@@ -575,6 +581,7 @@ version = "2.0.0"
 dependencies = [
  "console_error_panic_hook",
  "gem_art",
+ "gem_asked",
  "gem_audio",
  "gem_core",
  "gem_matter",
@@ -605,6 +612,7 @@ version = "2.0.0"
 dependencies = [
  "bytemuck",
  "gem_art",
+ "gem_asked",
  "gem_core",
  "gem_matter",
  "gem_ui",
@@ -617,6 +625,7 @@ dependencies = [
 name = "gem_talk"
 version = "2.0.0"
 dependencies = [
+ "gem_asked",
  "gem_core",
  "gem_matter",
 ]
@@ -626,6 +635,7 @@ name = "gem_ui"
 version = "2.0.0"
 dependencies = [
  "gem_art",
+ "gem_asked",
  "gem_core",
  "gem_matter",
  "png",

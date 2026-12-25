@@ -2,7 +2,7 @@
 use gem_core::form::{self, BACK, CHEST, Cause, Form, LOW, OUT, UNIT};
 use gem_core::map::{Floor, holds_roof, is_hung};
 
-fn floors(seeds: u32) -> impl Iterator<Item = Floor> { (1..=seeds).flat_map(|s| (1..=gem_core::tuning::FLOORS).map(move |d| Floor::generate(s, d, Default::default()))) }
+fn floors(seeds: u32) -> impl Iterator<Item = Floor> { gem_asked::among(1..seeds + 1).flat_map(|s| (1..=gem_core::tuning::FLOORS).map(move |d| Floor::generate(s, d, Default::default()))) }
 fn open(f: &Floor, x: i32, y: i32) -> bool { x >= 0 && y >= 0 && x < f.w && y < f.h && f.tiles[(y * f.w + x) as usize].open() }
 /// In 254ths of a tile: under a third of one.
 const LIP_OUT: i8 = 76;
@@ -79,7 +79,7 @@ fn what_people_built_is_straight() {
 
 #[test]
 fn walls_stay_when_one_opens() {
-    for seed in 1..20 {
+    for seed in gem_asked::among(1..20) {
         let mut f = Floor::generate(seed, 2, Default::default());
         let before = Form::of(&f);
         let i = (0..f.tiles.len()).filter(|&i| { let (x, y) = (i as i32 % f.w, i as i32 / f.w); !open(&f, x, y) && x > 1 && open(&f, x - 1, y) }).nth(seed as usize * 3).unwrap();
@@ -111,6 +111,7 @@ fn earth_shows_in_the_tear_and_not_over_or_under_it() {
 /// Worked out once on the way into a floor, so it may take a moment and no more.
 #[test]
 fn the_deepest_floor_is_soon_worked_out() {
+    if !gem_asked::clock() { return; }
     let all: Vec<Floor> = (1..=20).map(|s| Floor::generate(s, gem_core::tuning::FLOORS, Default::default())).collect();
     let from = std::time::Instant::now();
     let corners: usize = all.iter().map(|f| Form::of(f).rooms.len()).sum();

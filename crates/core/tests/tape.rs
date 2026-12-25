@@ -97,7 +97,7 @@ fn what_is_done_at_the_coals_plays_back() {
     use gem_core::nav::Field;
     use gem_matter::Stuff;
     let mut done = 0;
-    for seed in 0..40 {
+    for seed in gem_asked::seeds(40) {
         let w = World::new(seed, Delver::ALL[0]);
         // A blunt blade, ether to mend it with, and stone for an edge and more.
         let dull: Vec<&str> = (0..Weapon::ALL.len()).map(|k| if k == w.player.weapon as usize { "0.5" } else { "0" }).collect();

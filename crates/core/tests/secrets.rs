@@ -10,7 +10,7 @@ use gem_matter::{Stuff, bank};
 const SEEDS: u32 = 120;
 fn seed(n: u32) -> u32 { n.wrapping_mul(0x9e37_79b1) }
 /// Every floor as somebody comes onto it.
-fn worlds(n: u32) -> impl Iterator<Item = World> { (0..n).flat_map(|s| (1..=tuning::FLOORS).map(move |d| World::lab_on(Floor::generate(seed(s), d, Default::default())))) }
+fn worlds(n: u32) -> impl Iterator<Item = World> { gem_asked::seeds(n).flat_map(|s| (1..=tuning::FLOORS).map(move |d| World::lab_on(Floor::generate(seed(s), d, Default::default())))) }
 fn wait(w: &mut World, s: f32) { for _ in 0..(s * 60.) as u32 { w.player.lives = 9; w.step(&Input { aim: Some(w.player.face), ..Default::default() }); w.audit().unwrap(); } }
 fn press(w: &mut World, i: Input, s: f32) { w.player.lives = 9; w.step(&Input { aim: Some(w.player.face), ..i }); wait(w, s); }
 fn hit(w: &mut World) { press(w, Input { attack: true, ..Default::default() }, 0.8); }
@@ -22,6 +22,7 @@ fn ether(w: &World) -> f32 { w.player.ether + w.loose().1 }
 
 #[test]
 fn there_is_something_to_find_on_most_floors_and_never_too_much() {
+    if !gem_asked::all("shares of 120 seeds") { return; }
     let (mut hollow, mut inside, mut ore, mut tales, mut gems, mut n) = (0, 0, [0; 5], [0; 6], 0, 0);
     let (mut worth, mut held, mut open) = (0., 0., 0);
     for w in worlds(SEEDS) {
@@ -118,7 +119,7 @@ fn a_hollow_sounds_hollow_and_opens_and_what_was_in_it_can_be_had() {
             n += 1;
         }
     }
-    assert!(n > 20);
+    if gem_asked::all("how many there are of all the seeds") { assert!(n > 20); }
 }
 
 /// It was a hole before anybody broke in, so the lab's line does not say afterwards that stones came out of it.
@@ -163,7 +164,7 @@ fn sound_stone_does_not_sound_hollow() {
             n += 1;
         }
     }
-    assert!(n > 5, "{n}");
+    if gem_asked::all("how many there are of all the seeds") { assert!(n > 5, "{n}"); }
 }
 
 #[test]
@@ -197,6 +198,7 @@ fn what_is_spilt_beside_it_drains_and_is_behind_the_wall() {
 /// Floors fall away here and there, and a hollow stands where they do not, if there is such a place.
 #[test]
 fn most_hollows_drink_what_is_spilt_before_them() {
+    if !gem_asked::all("a share of 40 hollows") { return; }
     let drank = (0..160).step_by(4).filter(|n| {
         let (mut w, c) = World::lab_secret(*n, "hollow");
         let out = w.secrets.hollows[0].out;
@@ -240,7 +242,7 @@ fn a_flame_leans_to_a_crack_until_it_is_open() {
     let (mut by, mut n) = (0, 0);
     for w in worlds(40) { for h in &w.secrets.hollows { n += 1; let c = h.crack(); by += w.floor.things.iter().any(|t| !t.gone && matches!(t.kind, ThingKind::Torch | ThingKind::Brazier) && { let d = w.draught(t.x, t.y); d.0.hypot(d.1) > 0.3 && (t.x - c.0).hypot(t.y - c.1) < 3.2 }) as usize; } }
     println!("{by} of {n} hollows bend a flame");
-    assert!(by * 3 > n);
+    if gem_asked::all("how many there are of all the seeds") { assert!(by * 3 > n); }
 }
 
 #[test]
@@ -267,7 +269,7 @@ fn what_is_in_a_thing_is_heard_and_comes_out_of_it_once() {
         assert!(w.floor.things[had..].iter().filter(|t| t.kind == kind).count() >= 1);
     }
     // And one with nothing in it says that.
-    let mut w = worlds(1).next().unwrap();
+    let mut w = World::lab_on(Floor::generate(seed(0), 1, Default::default()));
     w.mobs.clear();
     let i = w.floor.things.iter().position(|t| matches!(t.kind, ThingKind::Crate | ThingKind::Barrel | ThingKind::Pillar) && w.secrets.inside(t.id).is_none() && w.floor.tile(t.x - 1., t.y).open() && w.floor.flags[w.floor.idx(t.x - 1., t.y)] & SOLID == 0).unwrap();
     let at = (w.floor.things[i].x, w.floor.things[i].y);
@@ -296,7 +298,7 @@ fn a_slip_tells_the_truth() {
         assert!(w.notice.contains(side));
         n += 1;
     }
-    assert!(n > 5, "{n}");
+    if gem_asked::all("how many there are of all the seeds") { assert!(n > 5, "{n}"); }
 }
 
 #[test]
@@ -436,7 +438,7 @@ fn rooms_tell_the_truth_however_late_somebody_comes() {
         }
     }
     println!("{seen:?}");
-    assert!(seen.iter().all(|n| *n > 0), "{seen:?}");
+    if gem_asked::all("how many there are of all the seeds") { assert!(seen.iter().all(|n| *n > 0), "{seen:?}"); }
 }
 
 /// The guard with empty hands wants its weapon back.
@@ -493,8 +495,9 @@ fn what_is_in_the_ice_comes_out_of_it() {
         assert!(w.secrets.frozen.is_empty(), "still in it, {} after {n}, from {:?} at {:?} seed {} depth {}", w.floor.tile(from.0, from.1) as u8, from, z.at, w.seed, w.depth);
         assert!(w.floor.things.len() > things || w.floor.things.iter().any(|t| (t.x, t.y) == z.at), "nothing came of it");
     }
-    assert!(n > 5, "{n}");
+    if gem_asked::all("how many there are of all the seeds") { assert!(n > 5, "{n}"); }
     // More than half of the floors that have water have some (159 of 273), whatever the room is for that it stands in. A few floors do not tell that from less.
+    if !gem_asked::all("a share of 150 seeds") { return; }
     let (mut iced, mut wet) = (0, 0);
     for w in worlds(150) { wet += w.floor.tiles.contains(&Tile::Water) as i32; iced += !w.secrets.frozen.is_empty() as i32; }
     println!("ice on {iced} of {wet} floors with water");
@@ -504,7 +507,7 @@ fn what_is_in_the_ice_comes_out_of_it() {
 /// Whoever takes all there is and starts the floor again has none of it, and it is all there again: nothing is had twice.
 #[test]
 fn starting_again_gives_it_all_back() {
-    let mut w = worlds(40).find(|w| !w.secrets.frozen.is_empty() && !w.secrets.seams.is_empty() && !w.secrets.hollows.is_empty()).unwrap();
+    let mut w = (0..40).flat_map(|s| (1..=tuning::FLOORS).map(move |d| World::lab_on(Floor::generate(seed(s), d, Default::default())))).find(|w| !w.secrets.frozen.is_empty() && !w.secrets.seams.is_empty() && !w.secrets.hollows.is_empty()).unwrap();
     let ice = |w: &World| w.pools.cells.iter().filter(|c| c.stuff == Stuff::Ice).map(|c| c.at).collect::<Vec<_>>();
     let (was, cold, had, text) = (format!("{:?}", w.secrets), ice(&w), (w.player.ether, w.player.gems, w.player.items.len()), w.checkpoint().to_string());
     w.mobs.clear();

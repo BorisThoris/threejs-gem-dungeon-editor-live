@@ -9,7 +9,7 @@ use gem_core::{Ev, View, World, tuning::DT};
 
 /// Plain rooms of a biome on real floors.
 fn some(b: Biome) -> Vec<(Floor, usize)> {
-    (0..10).flat_map(|s| (1..=3).map(move |d| Floor::generate(s, d, Options::default()))).flat_map(|f| { let r: Vec<usize> = (0..f.rooms.len()).filter(|r| f.rooms[*r].biome == b && f.rooms[*r].kind == RoomKind::Normal).collect(); r.into_iter().map(move |r| (f.clone(), r)) }).collect()
+    gem_asked::seeds(10).flat_map(|s| (1..=3).map(move |d| Floor::generate(s, d, Options::default()))).flat_map(|f| { let r: Vec<usize> = (0..f.rooms.len()).filter(|r| f.rooms[*r].biome == b && f.rooms[*r].kind == RoomKind::Normal).collect(); r.into_iter().map(move |r| (f.clone(), r)) }).collect()
 }
 #[test]
 fn a_room_answers_by_its_walls() {

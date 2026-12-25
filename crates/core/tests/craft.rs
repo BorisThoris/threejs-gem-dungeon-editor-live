@@ -661,7 +661,7 @@ fn state(w: &World) -> String {
 #[test]
 fn what_is_foreseen_and_what_is_done_cannot_disagree() {
     let (mut yes, mut no, mut drawn) = ([0; 3], [0; 3], 0);
-    for seed in 0..40u32 {
+    for seed in gem_asked::seeds(40) {
         let mut w = World::new(seed, Delver::ALL[0]);
         for _ in 0..240 { step(&mut w, Input::default()); }
         w.phase = Phase::Play;
@@ -695,11 +695,12 @@ fn what_is_foreseen_and_what_is_done_cannot_disagree() {
         }
     }
     println!("found {yes:?}, found nothing {no:?}, small things drawn {drawn}");
-    assert!(yes.iter().chain(&no).all(|n| *n > 5), "{yes:?} {no:?}");
+    if gem_asked::all("how many there are of all the seeds") { assert!(yes.iter().chain(&no).all(|n| *n > 5), "{yes:?} {no:?}"); }
 }
 /// It is asked five times a second on whatever the player has made of the floor.
 #[test]
 fn foresight_is_cheap() {
+    if !gem_asked::clock() { return; }
     let mut w = empty();
     for k in 0..6 { w.lab_pour(Stuff::Water, 6.5 + k as f32, 6.5); }
     guard(&mut w, 5., true);

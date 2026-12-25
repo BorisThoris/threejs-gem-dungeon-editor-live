@@ -226,7 +226,7 @@ fn a_guard_killed_there_holds_them_up_too() {
 
 #[test]
 fn the_last_floor_has_none() {
-    for seed in 0..60 { assert!(World::lab_on(Floor::generate(seed, FLOORS + 1, Options::default())).floor.things.iter().all(|t| t.kind != ThingKind::Bars)); }
+    for seed in gem_asked::seeds(60) { assert!(World::lab_on(Floor::generate(seed, FLOORS + 1, Options::default())).floor.things.iter().all(|t| t.kind != ThingKind::Bars)); }
 }
 
 #[test]
@@ -351,7 +351,7 @@ fn bars_are_worth_nothing_and_make_no_clubs() {
 #[test]
 fn half_the_floors_have_one_and_none_is_the_worse_for_it() {
     let (mut floors, mut cages, mut of) = (0, 0, [0; 3]);
-    for n in 0..200u32 { for depth in 1..=FLOORS.min(3) {
+    for n in gem_asked::seeds(200) { for depth in 1..=FLOORS.min(3) {
         let seed = n.wrapping_mul(0x9e37_79b1);
         let was = Floor::generate(seed, depth, Options::default());
         let w = World::lab_on(was.clone());
@@ -405,7 +405,7 @@ fn half_the_floors_have_one_and_none_is_the_worse_for_it() {
         assert_eq!(format!("{:?}", World::lab_on(was).floor.things), format!("{:?}", f.things), "the same every time; {at}");
     } }
     println!("{cages} of {floors} floors, {of:?} of iron, wood and ice");
-    assert!((floors * 2 / 5..=floors * 3 / 5).contains(&cages), "{cages} of {floors}");
+    if gem_asked::all("how many there are of all the seeds") { assert!((floors * 2 / 5..=floors * 3 / 5).contains(&cages), "{cages} of {floors}"); }
     assert!(of.iter().all(|n| *n > cages / 10), "{of:?}");
 }
 

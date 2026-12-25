@@ -182,7 +182,10 @@ export function choose(files, world, all = '') {
   else left.push('web build: nothing in it changed');
 
   const reach = all ? names : reached(touched, list, 'uses');
-  if (all || reach.length === names.length) step('tests, all crates', 'node', SUITE);
+  // A change reaching the entire game still needs the bounded suite. The test
+  // helper has no game dependencies and would otherwise force a broad cargo test.
+  const wholeGame = names.length > 0 && names.every((n) => n === 'gem_asked' || reach.includes(n));
+  if (all || wholeGame) step('tests, all crates', 'node', SUITE);
   else {
     // The narrow ones first: they are what was being worked on.
     const alone = one.filter((n) => n.target[0] === 'test' && !reach.includes(n.crate));

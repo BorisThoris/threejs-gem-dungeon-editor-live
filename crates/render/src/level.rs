@@ -899,7 +899,7 @@ mod tests {
     #[test]
     fn no_light_comes_between_faces() {
         let mut crooked = 0;
-        for (seed, depth) in (1..60).flat_map(|s| (1..=gem_core::tuning::FLOORS).map(move |d| (s, d))) {
+        for (seed, depth) in gem_asked::among(1..60).flat_map(|s| (1..=gem_core::tuning::FLOORS).map(move |d| (s, d))) {
             let f = Floor::generate(seed, depth, Default::default());
             let mut l = Level::default();
             l.build(&f);
@@ -917,14 +917,14 @@ mod tests {
                 assert_eq!(gap(&l.slabs), None, "half as crooked");
             }
         }
-        assert!(crooked > 10_000, "{crooked}");
+        if gem_asked::all("how many there are of all the seeds") { assert!(crooked > 10_000, "{crooked}"); }
     }
 
     /// Blocks lie square. So where one is out, the wall about the hole stands upright, and what is crooked beside it still meets it.
     #[test]
     fn a_crooked_wall_that_comes_apart_leaves_no_gap() {
         let mut crooked = 0;
-        for seed in 1..12 {
+        for seed in gem_asked::among(1..12) {
             let mut w = gem_core::World::new(seed, gem_core::data::Delver::ALL[0]);
             let mut l = Level::default();
             l.build(&w.floor);
@@ -943,7 +943,7 @@ mod tests {
                 crooked += 1;
             }
         }
-        assert!(crooked > 10, "{crooked}");
+        if gem_asked::all("how many there are of all the seeds") { assert!(crooked > 10, "{crooked}"); }
     }
 
     /// The four corners of a slab as they are drawn.
@@ -959,7 +959,7 @@ mod tests {
     #[test]
     fn a_hole_in_a_wall_is_closed_all_round() {
         let (mut holes, mut torn) = (0, 0);
-        for seed in 1..30 {
+        for seed in gem_asked::among(1..30) {
             let mut l = Level::default();
             l.build(&Floor::generate(seed, 2, Default::default()));
             let key = |p: [f32; 3]| p.map(|v| (v * 1024.).round() as i32);
@@ -972,13 +972,13 @@ mod tests {
             }
         }
         println!("{holes} pieces of wall out of their place on 29 floors, {torn} of them torn");
-        assert!(holes > 60 && torn > 5, "{holes} {torn}");
+        if gem_asked::all("how many there are of all the seeds") { assert!(holes > 60 && torn > 5, "{holes} {torn}"); }
     }
 
     #[test]
     fn a_wall_nobody_finished_ends_in_teeth_and_stops_nobody() {
         let (mut ends, mut long) = (0, 0f32);
-        for (seed, depth) in (1..30).flat_map(|s| [1, 2, 4].map(|d| (s, d))) {
+        for (seed, depth) in gem_asked::among(1..30).flat_map(|s| [1, 2, 4].map(|d| (s, d))) {
             let f = Floor::generate(seed, depth, Default::default());
             for y in 1..f.h - 1 { for x in 1..f.w - 1 { for k in 0..4 { for (n, s) in [-1, 1].into_iter().enumerate() {
                 let (a, b) = [(-1, 0), (0, -1), (1, 0), (0, 1)][k];
@@ -1004,13 +1004,13 @@ mod tests {
             } } } }
         }
         println!("{ends} ends, the longest stone {long}");
-        assert!(ends > 40 && long > 0.2, "{ends} {long}");
+        if gem_asked::all("how many there are of all the seeds") { assert!(ends > 40 && long > 0.2, "{ends} {long}"); }
     }
 
     #[test]
     fn the_roof_reaches_every_wall() {
         let mut gone = 0;
-        for (seed, depth) in (1..40).flat_map(|s| [2, 5].map(|d| (s, d))) {
+        for (seed, depth) in gem_asked::among(1..40).flat_map(|s| [2, 5].map(|d| (s, d))) {
             let mut l = Level::default();
             l.build(&Floor::generate(seed, depth, Default::default()));
             let mut roofs: BTreeMap<(i32, i32), Vec<[[f32; 3]; 4]>> = BTreeMap::new();
@@ -1029,13 +1029,13 @@ mod tests {
             }
         }
         println!("{gone} pieces of the cornice are gone on 78 floors");
-        assert!(gone > 100, "{gone}");
+        if gem_asked::all("how many there are of all the seeds") { assert!(gone > 100, "{gone}"); }
     }
 
     #[test]
     fn what_is_knocked_off_an_edge_leaves_no_gap() {
         let mut nicks = 0;
-        for seed in 1..30 {
+        for seed in gem_asked::among(1..30) {
             let mut l = Level::default();
             l.build(&Floor::generate(seed, 2, Default::default()));
             let f = Floor::generate(seed, 2, Default::default());
@@ -1053,13 +1053,13 @@ mod tests {
             }
         }
         println!("{nicks} pieces knocked off edges on 29 floors");
-        assert!(nicks > 60, "{nicks}");
+        if gem_asked::all("how many there are of all the seeds") { assert!(nicks > 60, "{nicks}"); }
     }
 
     #[test]
     fn a_bent_floor_costs_what_it_may() {
         let (mut flat, mut bent) = (0, 0);
-        for seed in 1..40 {
+        for seed in gem_asked::among(1..40) {
             let f = Floor::generate(seed, 3, Default::default());
             let mut l = Level { less: 1., ..Default::default() };
             l.build(&f);
@@ -1095,7 +1095,7 @@ mod tests {
         assert!(land.is_sorted_by_key(|s| s.0));
         for k in [Program::Built, Program::Land] { assert!(land.iter().any(|s| s.0 == k), "the land has none for {k:?}"); }
         // Nothing below ground asks for the program of open country, not even earth that has come through a wall.
-        let below: Vec<_> = (1..30).map(|seed| of(&Floor::generate(seed, 2, Default::default()))).collect();
+        let below: Vec<_> = gem_asked::among(1..30).map(|seed| of(&Floor::generate(seed, 2, Default::default()))).collect();
         assert!(below.iter().all(|f| f.is_sorted_by_key(|s| s.0) && f.iter().all(|s| s.0 != Program::Land)));
         // Ribs and bosses have the last, and it draws nothing else.
         assert!(below.iter().any(|f| f.iter().any(|s| s.0 == Program::Box)) && below.iter().flatten().all(|s| s.0 != Program::Box || s.1 & PAGED != 0));

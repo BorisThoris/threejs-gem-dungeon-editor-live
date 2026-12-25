@@ -5,7 +5,7 @@ use gem_core::{Charge, Delver, Item, World};
 /// "You take Potion of Healing." was how it read.
 #[test]
 fn a_thing_is_spoken_of_with_one_article() {
-    for seed in 0..8 {
+    for seed in gem_asked::seeds(8) {
         let mut w = World::new(seed, Delver::ALL[0]);
         for known in [false, true] { for charge in [Charge::Blessed, Charge::Plain, Charge::Cursed] { for i in Item::ALL {
             w.player.known = if known { Item::ALL.to_vec() } else { vec![] };

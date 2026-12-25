@@ -374,6 +374,7 @@ fn fingers_find_their_buttons_and_only_in_play() {
 }
 #[test]
 fn a_frame_is_cheap() {
+    if !gem_asked::clock() { return; }
     let (atlas, _) = stage::atlas();
     let mut worst: (f32, &str) = (0., "");
     let mut scenes = stage::scenes();

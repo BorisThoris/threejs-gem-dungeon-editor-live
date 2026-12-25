@@ -69,7 +69,7 @@ fn leaving_it_is_allowed_and_asks_nothing() {
 #[test]
 fn one_of_them_answers_what_is_carried_and_the_seed_says_the_rest() {
     let mut kinds = std::collections::HashSet::new();
-    for seed in 0..60 {
+    for seed in gem_asked::seeds(60) {
         let lay = |edge: Stuff| { let mut w = World::lab(seed); w.lab_edge(edge); w.lab_slab(9.5, 6.5, &[]); w.slab.heaps };
         let all = lay(Stuff::Iron);
         assert_eq!(all, lay(Stuff::Iron));
@@ -79,7 +79,7 @@ fn one_of_them_answers_what_is_carried_and_the_seed_says_the_rest() {
         assert!(what.iter().any(|s| meet(*s, Stuff::Iron).is_some()), "{what:?}");
         kinds.extend(what);
     }
-    assert!(kinds.len() >= 6, "{kinds:?}");
+    if gem_asked::all("how many there are of all the seeds") { assert!(kinds.len() >= 6, "{kinds:?}"); }
     // What burns by itself, or melts in a warm hand, is never there, nor what flesh sickens of or uses up.
     assert!([Stuff::Ember, Stuff::Slag, Stuff::Ice, Stuff::Flesh, Stuff::Blood, Stuff::Venom, Stuff::Balm].into_iter().all(|s| lives(s).is_empty()));
     assert_eq!(meet(Stuff::Bile, Stuff::Iron), Some((Meet::Eat, true)));

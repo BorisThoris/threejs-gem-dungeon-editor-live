@@ -27,6 +27,7 @@ wgpu = { version = "31", default-features = false, features = ["std", "wgsl", "d
 wgpu = { version = "31", default-features = false, features = ["std", "wgsl", "webgpu", "webgl"] }
 
 [dev-dependencies]
+gem_asked = { workspace = true }
 png = { workspace = true }
 naga = { version = "31", features = ["wgsl-in", "glsl-out"] }
 
