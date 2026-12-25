@@ -17,7 +17,7 @@ use crate::*;
 use gem_core::Phase;
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub enum Screen { Title, Choose, Deeds, Handbook, Records, Options, Hud, Pause, Satchel, Forge, Naming, Chart, Abandon, Floor, Cross, End, Which, Today, Guests, Friends }
+pub enum Screen { Title, Choose, Deeds, Handbook, Records, Options, Hud, Pause, Satchel, Forge, Naming, Chart, Abandon, Floor, Cross, End, Which, Today, Guests, Friends, Address }
 
 pub struct Ui {
     pub(crate) art: Art, pub(crate) nav: Nav,
@@ -142,6 +142,8 @@ impl Ui {
             if base == Screen::Pause { if let Some(s) = self.direct { self.stack.push(s); } } else { self.direct = None; }
             self.arrive();
         }
+        // Asked for from outside, and only now is it sure which menu it lies on. In the dungeon itself no page is opened over the player.
+        if std::mem::take(&mut self.friends.show) && self.base != Screen::Hud && self.top() != Screen::Friends { self.stack.clear(); self.open(Screen::Friends); }
         if self.two.is_some() && !self.later && self.top() == Screen::Title { self.open(Screen::Which); }
         self.t += ctx.dt;
         self.black = (self.black - ctx.dt * 1.6).max(0.);
@@ -180,6 +182,7 @@ impl Ui {
             Screen::Today => self.today_page(ctx, &mut pen, &mut acts),
             Screen::Which => self.which(ctx, &mut pen, &mut acts),
             // A page in a browser has no way there, and what nobody can reach is left out of it.
+            Screen::Address => if cfg!(not(target_arch = "wasm32")) { self.address(ctx, &mut pen, &mut acts); },
             Screen::Friends => if cfg!(not(target_arch = "wasm32")) { self.friends_page(ctx, &mut pen, &mut acts); },
         }
         if cfg!(not(target_arch = "wasm32")) { self.friends_wait(ctx, &mut pen); }
@@ -190,7 +193,7 @@ impl Ui {
         if let Some(at) = self.nav.pressed { self.chosen = Some(at); }
         out.focus = self.chosen.unwrap_or((ctx.w / 2., ctx.h / 2.));
         out.screen = match self.top() {
-            Screen::Title | Screen::Which => crate::Screen::Title, Screen::Choose | Screen::Today | Screen::Guests | Screen::Friends => crate::Screen::Choose, Screen::Deeds | Screen::Handbook => crate::Screen::Deeds, Screen::Records => crate::Screen::Records, Screen::Options => crate::Screen::Options,
+            Screen::Title | Screen::Which => crate::Screen::Title, Screen::Choose | Screen::Today | Screen::Guests | Screen::Friends | Screen::Address => crate::Screen::Choose, Screen::Deeds | Screen::Handbook => crate::Screen::Deeds, Screen::Records => crate::Screen::Records, Screen::Options => crate::Screen::Options,
             Screen::Hud => crate::Screen::Play, Screen::Satchel | Screen::Naming | Screen::Forge => crate::Screen::Satchel, Screen::Chart => crate::Screen::Map, Screen::Pause | Screen::Abandon => crate::Screen::Pause,
             Screen::Floor => crate::Screen::Floor, Screen::Cross => crate::Screen::Crossroads,
             Screen::End => if ctx.world.is_some_and(|w| w.phase == Phase::Won) { crate::Screen::Won } else { crate::Screen::Lost },

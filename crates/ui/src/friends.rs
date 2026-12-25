@@ -10,7 +10,8 @@ use gem_core::Delver;
 
 /// What the player wants of it.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub enum Party { Open, Invite, /// To go down as somebody else.
+pub enum Party { Open, /// To open a door here for others in the house; and to go to the address that was typed.
+    Host, Go, Invite, /// To go down as somebody else.
     As(Delver), Begin, Leave }
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
 pub enum Is { /// They have been asked in, and are on their way.
@@ -25,12 +26,18 @@ pub struct Friends { /// There is a way to them. Without one there is no way to 
     pub asks: bool, /// Oneself among them; nobody while there is no party.
     pub mates: Vec<Mate>, /// Why nothing is happening, or what went wrong.
     pub note: String, /// Whom everybody waits for just now, in the middle of the game.
-    pub waits: String }
+    pub waits: String, /// The page is to be opened with the next picture.
+    pub show: bool, /// An address in the house, as far as it is typed.
+    pub typed: String }
+/// Letters in an address at most.
+pub const ADDRESS: usize = 21;
+const PAD: crate::nav::Id = 40;
 impl Friends { fn leads(&self) -> bool { self.mates.iter().any(|m| m.me && m.leads) } }
 
 impl Ui {
     /// Somebody has been asked in from outside: they see where they are going.
-    pub fn show_friends(&mut self) { if self.top() != Screen::Friends { if self.base == Screen::Title { self.stack.clear(); } self.open(Screen::Friends); } }
+    pub fn show_friends(&mut self) { self.friends.show = true; }
+    pub fn friends_open(&self) -> bool { self.top() == Screen::Friends }
     pub(crate) fn friends_page(&mut self, ctx: &Ctx, pen: &mut Pen, acts: &mut Vec<Action>) {
         let down = ctx.world.is_some();
         if down { self.scrim(ctx, pen, 0.62); } else { pen.rect(r(0., 0., ctx.w, ctx.h), NIGHT); }
@@ -55,13 +62,18 @@ impl Ui {
             pen.line(at, Al::Left, &name, c, On::Shade);
         }
         room.top(4.);
-        let note = if !f.note.is_empty() { &f.note[..] } else if f.mates.is_empty() { "One moment." } else if down { "" } else if !f.leads() { "Whoever has the star says when it begins." } else if f.mates.len() < 2 { "Nobody else is here yet." } else { "" };
+        let note = if !f.note.is_empty() { &f.note[..] } else if f.mates.is_empty() { if f.asks { "One moment." } else { "Two PCs in one house need no Steam: one opens a game, and the other types the address it says." } } else if down { "" } else if !f.leads() { "Whoever has the star says when it begins." } else if f.mates.len() < 2 { "Nobody else is here yet." } else { "" };
         pen.para(room, Al::Mid, note, DIM, On::Shade);
         let half = ((first.w - 8.) / 2.).floor();
         let (a, b) = (r(first.x, first.y, half, bh), r(first.x + half + 8., first.y, half, bh));
-        if self.button(pen, 0, a, "Invite a friend", f.asks && !f.mates.is_empty() && f.mates.len() < 4) { acts.push(Action::Party(Party::Invite)); }
+        // Without a shop and before there is a party, the ways are two others.
+        let alone = !f.asks && f.mates.is_empty();
+        if alone && !down {
+            if self.button(pen, 4, a, "Open a game here", true) { acts.push(Action::Party(Party::Host)); }
+            if self.button(pen, 5, b, "Type an address", true) { self.open(Screen::Address); }
+        } else if self.button(pen, 0, a, "Invite a friend", f.asks && !f.mates.is_empty() && f.mates.len() < 4) { acts.push(Action::Party(Party::Invite)); }
         let me = f.mates.iter().find(|m| m.me).map(|m| m.delver);
-        if !down && self.button(pen, 1, b, &format!("As the {}", me.unwrap_or_default().info().name), me.is_some()) {
+        if !down && !alone && self.button(pen, 1, b, &format!("As the {}", me.unwrap_or_default().info().name), me.is_some()) {
             let all = Delver::ALL;
             acts.push(Action::Party(Party::As(all[(me.unwrap_or_default() as usize + 1) % all.len()])));
         }
@@ -73,6 +85,38 @@ impl Ui {
         let back = self.footer(ctx, pen, "Choose", if down { "Back" } else { "Leave" });
         if leave || back && !down { acts.push(Action::Party(Party::Leave)); }
         if (leave || back) && self.top() == Screen::Friends { self.close(); }
+    }
+    /// Typing where a friend is. A pad in hand finds every sign on the page.
+    pub(crate) fn address(&mut self, ctx: &Ctx, pen: &mut Pen, acts: &mut Vec<Action>) {
+        const SIGNS: [(&str, u8); 13] = [("1", 1), ("2", 2), ("3", 3), (".", 11), ("4", 4), ("5", 5), ("6", 6), (":", 12), ("7", 7), ("8", 8), ("9", 9), ("Erase", 10), ("0", 0)];
+        const GO: crate::nav::Id = PAD + SIGNS.len() as crate::nav::Id;
+        // Whoever types it has no use for the lit sign: Enter goes there.
+        if let Some(d) = ctx.press.digit { self.types(d); self.nav.focus = GO; }
+        pen.rect(r(0., 0., ctx.w, ctx.h), NIGHT);
+        let ch = self.thumb(ctx, 20.);
+        let mut room = self.window(ctx, pen, 250., 126. + 4. * ch, "A friend's address");
+        pen.para(room.top(24.), Al::Mid, "The other PC says it when a game is opened there.", DIM, On::Shade);
+        room.top(4.);
+        let field = room.top(20.).pad(24., 0.);
+        pen.nine(Nine::Well, field, WHITE);
+        let none = self.friends.typed.is_empty();
+        pen.line(field, Al::Mid, if none { "192.168." } else { &self.friends.typed }, if none { FAINT } else { PALE }, On::Shade);
+        room.top(6.);
+        let cw = 46.;
+        let x0 = (room.x + (room.w - cw * 4. - 12.) / 2.).round();
+        for (i, (sign, d)) in SIGNS.into_iter().enumerate() {
+            if self.button(pen, PAD + i as crate::nav::Id, r(x0 + (i % 4) as f32 * (cw + 4.), room.y + (i / 4) as f32 * (ch + 3.), cw, ch), sign, true) { self.types(d); }
+        }
+        let go = self.button(pen, GO, r(x0 + cw + 4., room.y + 3. * (ch + 3.), cw * 3. + 8., ch), "Go there", !none);
+        self.end_window(pen);
+        // Backspace is also Back everywhere else; here it only erases.
+        let back = self.footer(ctx, pen, "Press", "Back") && ctx.press.digit != Some(10);
+        if go { acts.push(Action::Party(Party::Go)); }
+        if go || back { self.close(); }
+    }
+    fn types(&mut self, d: u8) {
+        let t = &mut self.friends.typed;
+        if d == 10 { t.pop(); } else if t.len() < ADDRESS { t.push(match d { 11 => '.', 12 => ':', d => (b'0' + d.min(9)) as char }); self.nav.sounds.push(0); } else { self.nav.sounds.push(3); }
     }
     /// Everything stands still, and this says for whom.
     pub(crate) fn friends_wait(&self, ctx: &Ctx, pen: &mut Pen) {

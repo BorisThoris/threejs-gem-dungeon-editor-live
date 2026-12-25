@@ -1,14 +1,14 @@
-//! Two programs that know nothing of each other but an address on this machine, with real worlds, a real clock, and a line
+//! Two programs that know nothing of each other but an address on this machine, with one dungeon for both, a real clock, and a line
 //! between them that delays, loses, doubles and muddles. This program starts itself twice.
 
 mod common;
 use common::*;
-use gem_core::bot::Bot;
+use gem_core::mate::Mate;
 use gem_core::{Delver, Input};
-use gem_link::apart::Apart;
 use gem_link::session::Opens;
 use gem_link::udp::Udp;
 use gem_link::wire::Bad;
+use gem_link::world::Together;
 use gem_link::{Session, Told};
 use std::collections::BTreeMap;
 use std::io::{BufRead, BufReader, Write};
@@ -32,13 +32,16 @@ fn one_of_two() {
         say(format!("at {}", line.line.me().unwrap()));
         let mut s = Session::host(me(0));
         s.opens = Opens::Always;
-        Machine::new(0, s, Some(Apart::new(77, Delver::ALL[0])), line)
+        Machine::new(0, s, Some(Together::new(77, Delver::ALL[0])), line)
     } else { Machine::new(1, Session::guest(me(1), Udp::find(&who).unwrap()), None, line) };
-    let (mut bot, began, mut plays, mut marked, mut left) = (Bot::new(true), Instant::now(), None, 0, false);
-    let mut give = |_: u16, _: u32, w: Option<&Apart>| w.and_then(|w| w.world(!host as usize)).map_or(Input::default(), |w| bot.play(w));
+    let (mut bot, began, mut plays, mut marked, mut left) = (Mate::new(true), Instant::now(), None, 0, false);
     while began.elapsed().as_secs_f64() < 90. {
         let t = began.elapsed().as_secs_f64();
-        m.runs(t * 1000., &mut give);
+        if m.due <= t * 1000. {
+            let (seat, mut i) = (m.s.seat(), Input::default());
+            if let Some(d) = &mut m.world && let Some(w) = d.lend(seat) { if w.stands(seat) { i = bot.play(&w); } d.back(w); }
+            m.runs(t * 1000., &mut |_, _, _| i.clone());
+        }
         if let Some((step, sum)) = m.s.mark().filter(|k| k.0 != marked) { marked = step; say(format!("mark {step} {sum}")); }
         for t in std::mem::take(&mut m.told) { say(match t { Told::Parted { from, to, parts, .. } => format!("parted {from} {to} {parts:?}"), t => format!("told {t:?}") }); }
         if plays.is_none() && m.s.plays() && !m.s.alone() && (0..2).all(|k| m.s.who(k).is_some_and(|w| w.2 == gem_link::packet::State::Plays)) { plays = Some((t, m.line.sent, m.s.at(), m.waited)); say("plays".into()); }

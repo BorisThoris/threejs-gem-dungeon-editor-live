@@ -22,6 +22,15 @@ fn turn(m: &mut Machine<Together>, bot: &mut Mate, now: f64) {
 }
 fn whole(r: &Rig<Together>) { for m in &r.all { assert!(!m.told.iter().any(|t| matches!(t, Told::Parted { .. } | Told::Out(_))), "{} {:?}", m.n, m.told); } }
 
+/// All of them go to the same step, and there every sum of their worlds is the same. The clock stops there: were they all silent for
+/// some seconds, each would take the others for gone.
+fn alike(r: &mut Rig<Together>, bots: &mut [Mate]) {
+    let most = r.all.iter().map(|m| m.s.at()).max().unwrap();
+    for _ in 0..5000 { if r.all.iter().all(|m| m.s.at() >= most) { break; } r.now += 1.; for m in &mut r.all { if m.s.at() < most { turn(m, &mut bots[m.n as usize], r.now); } else { m.due = r.now; } } }
+    let all: Vec<_> = r.all.iter().map(|m| (m.s.at(), m.world.as_ref().unwrap().sums())).collect();
+    assert!(all.iter().all(|a| *a == all[0]), "{all:?}");
+}
+
 #[test]
 fn two_machines_have_one_dungeon_and_a_third_comes_into_it() {
     let mut r = Rig::new(5, Bad { delay: 40., uneven: 30., loses: 0.03, doubles: 0.02 }, Together::new(77, Delver::ALL[0]), 1);
@@ -32,16 +41,17 @@ fn two_machines_have_one_dungeon_and_a_third_comes_into_it() {
     run(&mut r, &mut bots, 40.);
     assert!(r.all_play(), "{:?}", r.all[2].told);
     whole(&r);
-    // To the same step, and then all of it.
-    let most = r.all.iter().map(|m| m.s.at()).max().unwrap();
-    for _ in 0..5000 { r.now += 1.; for m in &mut r.all { if m.s.at() < most { turn(m, &mut bots[m.n as usize], r.now); } else { m.due = r.now; } } }
-    let all: Vec<_> = r.all.iter().map(|m| (m.s.at(), m.world.as_ref().unwrap().sums())).collect();
-    assert!(all.iter().all(|a| *a == all[0]), "{all:?}");
+    alike(&mut r, &mut bots);
     assert_eq!(r.all[2].world.as_ref().unwrap().world().seats(), 3);
-    // One lamp that is not as full as on the other machines is found and mended.
-    r.all[1].world.as_mut().unwrap().world_mut().player.oil *= 0.5;
+    // A grain out of place in one of them is found and mended.
+    r.all[1].world.as_mut().unwrap().world_mut().player.x += 0.01;
+    let was = r.all[0].waited;
     run(&mut r, &mut bots, 12.);
-    assert!(r.all[0].was_told(&Told::Mended(1)), "{:?}, {:?}", r.all[0].told, r.all[1].told);
+    println!("the others stood still for {} of {} steps, {:?}", r.all[0].waited - was, 12 * 60, r.all[0].told);
+    assert!(r.all[1].told.iter().any(|t| matches!(t, Told::Parted { .. })), "it was not seen: {:?}", r.all[1].told);
+    assert!(r.all[0].was_told(&Told::Mended(1)), "{:?}", r.all[0].told);
+    assert!(r.all_play());
+    alike(&mut r, &mut bots);
 }
 
 #[test]

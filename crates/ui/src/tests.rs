@@ -731,14 +731,15 @@ fn the_page_for_friends_fits_however_long_their_names_are() {
     let (atlas, _) = stage::atlas();
     let mate = |name: &str, is, leads, me| Mate { name: name.into(), is, leads, me, ..Mate::default() };
     let four = [mate("Ann", Is::Here, false, true), mate("Somebody whose name goes on and on and on", Is::Here, true, false), mate("Cy", Is::Coming, false, false), mate("Di", Is::Away, false, false)];
+    let title = stage::scenes().into_iter().find(|s| s.name == "title").unwrap();
     for (w, h) in SIZES { for touch in [false, true] { for many in [0, 1, 4] { for note in ["", "Your game and theirs are not the same version. Bring both up to date."] {
-        let mut sc = stage::scenes().into_iter().find(|s| s.name == "title").unwrap();
+        let mut sc = title.clone();
         let mut ui = Ui::new(&atlas);
         ui.finger = finger(h);
         let mut out = UiFrame::default();
         if touch { sc.device = Device::Touch; }
         stage::play(&mut ui, &mut sc, w, h, &mut out, |_, _| {});
-        ui.friends = Friends { can: true, asks: true, mates: four[..many].to_vec(), note: note.into(), waits: String::new() };
+        ui.friends = Friends { can: true, asks: true, mates: four[..many].to_vec(), note: note.into(), ..Friends::default() };
         // The title with one line more, and then the page.
         for page in [false, true] {
             if page { ui.show_friends(); }

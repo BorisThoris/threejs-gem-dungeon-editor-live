@@ -3,7 +3,7 @@
 
 use gem_core::{Input, bot::Bot, tuning::DT};
 use gem_dungeon::friends::Friends;
-use gem_dungeon::game::{Game, Hands};
+use gem_dungeon::game::{Ask, Game, Hands};
 use gem_dungeon::platform::{alone::{Alone, Town}, *};
 use gem_dungeon::store::Store;
 use gem_ui::{Action, Device, Is, Party, Press};
@@ -54,11 +54,23 @@ fn a_friend_who_is_asked_in_goes_down_too_and_leaving_ends_it_for_one_only() {
     a.frame(Some(Action::Party(Party::Begin)));
     both(&mut a, &mut b, 1200, |a, b| a.g.world.is_some() && b.g.world.is_some());
     assert_eq!(a.g.world.as_ref().map(|w| w.seed), b.g.world.as_ref().map(|w| w.seed));
+    // It is one dungeon, with both of them in it, and each sees it from where they stand.
+    let sits = |s: &Seat| s.g.world.as_ref().map(|w| (w.seats(), w.seated(), w.seat(0).lives > 0 && w.seat(1).lives > 0));
+    assert_eq!((sits(&a), sits(&b)), (Some((2, 0, true)), Some((2, 1, true))));
     // A menu stops nobody, not even whoever opens it.
     a.g.act(Action::Pause(true));
     let was = a.g.world.as_ref().map_or(0., |w| w.time);
     (a.g.bot, b.g.bot) = (Some(Bot::new(true)), Some(Bot::new(true)));
-    for _ in 0..600 { a.frame(None); b.frame(None); }
+    let mut marks = [vec![], vec![]];
+    for _ in 0..600 {
+        for (s, m) in [&mut a, &mut b].into_iter().zip(&mut marks) {
+            s.frame(None);
+            assert!(!s.g.asks.iter().any(|a| matches!(a, Ask::Print(_))), "they have parted: {:?}", s.g.asks);
+            if let Some(k) = s.g.party.as_ref().and_then(|p| p.session.mark()) && m.last() != Some(&k) { m.push(k); }
+        }
+    }
+    let alike = marks[0].iter().filter(|m| marks[1].contains(m)).count();
+    assert!(alike >= 7, "{marks:?}");
     assert!(a.g.world.as_ref().is_some_and(|w| w.time > was + 8.), "it went on behind the menu");
     assert_eq!((a.here(), b.here()), (2, 2));
     let sits = |s: &Seat| s.g.world.as_ref().map(|w| (w.seats(), w.seated(), w.stands(0) && w.stands(1)));
@@ -87,11 +99,15 @@ fn who_sends_somebody_away_or_cannot_be_reached_says_why() {
     let bo = town.person("Bo");
     let to = bo.me();
     let mut b = Seat::new(bo, &[]);
+    // In the middle of a run the page has to come up too, or nobody would read it.
+    b.g.start(gem_core::Delver::ALL[0], Some(7));
+    b.frame(None);
     town.tell(to, Told::Asked(Join::Lobby(LobbyId(99)), None));
     for _ in 0..3 { b.frame(None); }
+    assert!(b.g.world.is_none() && b.g.ui.friends_open());
     assert!(b.g.party.is_none() && b.g.ui.friends.note.contains("over"), "{:?}", b.g.ui.friends);
-    // An address is only for this machine: what arrives from outside cannot make the program call anywhere.
-    for far in ["203.0.113.5:7000", "example.com:80", "", "127.0.0.1"] {
+    // An address is only ever one in the same house: what arrives from outside cannot make the program call anywhere else.
+    for far in ["203.0.113.5:7000", "example.com:80", "", "127.0.0.1.1"] {
         town.tell(to, Told::Asked(Join::Address(far.into()), None));
         for _ in 0..3 { b.frame(None); }
         assert!(b.g.party.is_none() && !b.g.ui.friends.note.is_empty(), "{far}");
@@ -112,10 +128,32 @@ fn two_programs_on_one_machine_need_no_shop() {
     both(&mut a, &mut b, 3000, |a, b| a.g.world.is_some() && b.g.world.is_some());
 }
 
-/// Without a shop and without being told so there is no way there, and nothing in the menus speaks of one.
+/// What two PCs at home do, but for the cable between them: one opens a game, and the address it says is typed at the other.
 #[test]
-fn whoever_is_alone_sees_nothing_of_it() {
-    let mut a = Seat::new(Alone::nobody(None), &[]);
+fn a_typed_address_leads_to_the_other() {
+    let (mut a, mut b) = (Seat::new(Alone::nobody(None), &["--local"]), Seat::new(Alone::nobody(None), &[]));
+    a.frame(Some(Action::Party(Party::Host)));
     a.frame(None);
-    assert!(!a.g.ui.friends.can);
+    assert!(a.g.party.is_some());
+    b.frame(None);
+    b.g.ui.friends.typed = "8.8.8.8".into();
+    b.frame(Some(Action::Party(Party::Go)));
+    b.frame(None);
+    assert!(b.g.party.is_none() && b.g.ui.friends.note.contains("no address in this house"));
+    let at = a.g.ui.friends.note.rsplit(' ').next().map(String::from).unwrap_or_default();
+    b.g.ui.friends.typed = at.clone();
+    b.frame(Some(Action::Party(Party::Go)));
+    both(&mut a, &mut b, 600, |a, b| a.here() == 2 && b.here() == 2);
+    assert!(b.g.ui.friends.note.is_empty(), "nobody is being called any more");
+    a.frame(Some(Action::Party(Party::Begin)));
+    both(&mut a, &mut b, 3000, |a, b| a.g.world.is_some() && b.g.world.is_some());
+}
+
+/// Without a shop the page has two ways, and nothing is opened or called until one of them is chosen.
+#[test]
+fn whoever_is_alone_opens_no_door_by_looking() {
+    let mut a = Seat::new(Alone::nobody(None), &[]);
+    a.frame(Some(Action::Party(Party::Open)));
+    for _ in 0..3 { a.frame(None); }
+    assert!(a.g.ui.friends.can && !a.g.ui.friends.asks && a.g.party.is_none());
 }

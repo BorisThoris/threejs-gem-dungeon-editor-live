@@ -45,7 +45,7 @@ mod which;
 
 pub use hud::{PadButton, pad_button};
 pub use glyphs::PadKind;
-pub use friends::{Friends, Is, Mate, Party};
+pub use friends::{ADDRESS, Friends, Is, Mate, Party};
 pub use guests::{Guest, Taken};
 pub use today::{Proof, Row, Today};
 pub use which::run_line;
@@ -96,7 +96,7 @@ pub struct Press { pub up: bool, pub down: bool, pub left: bool, pub right: bool
     pub inventory: bool, pub pause: bool, pub map: bool,
     /// Mouse or finger in interface pixels, and whether it went down or came up this frame.
     pub pointer: Option<(f32, f32)>, pub down_now: bool, pub up_now: bool, pub held: bool, pub scroll: f32,
-    /// A digit typed (for the seed), or 10 for backspace.
+    /// A digit typed (for the seed, or an address), 10 for backspace, 11 for a point and 12 for a colon.
     pub digit: Option<u8>,
     /// A key pressed while the options screen is listening for one to bind: an opaque code the shell understands.
     pub raw_key: Option<u16>,

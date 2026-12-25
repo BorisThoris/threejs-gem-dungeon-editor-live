@@ -80,3 +80,5 @@ pub const HEARD: usize = 4096;
 pub const PATIENCE_LEAST: f32 = 600.;
 /// Letters in a name.
 pub const NAME: usize = 24;
+/// The door of a machine at home that a party is behind, when nobody says another.
+pub const DOOR: u16 = 4777;
