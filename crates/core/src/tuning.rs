@@ -3006,6 +3006,8 @@ pub mod odd {
 pub mod shove {
     /// What is left of it past a corner.
     pub const CORNER: f32 = 0.6;
+    /// So far from the middle of a tile, each way, it turns.
+    pub const NEAR: f32 = 0.4;
 }
 /// Smoke that has just come out: see `crate::billows`.
 pub mod billows {

@@ -3,7 +3,7 @@
 //! wall there is nothing. What it moves or breaks asks this; what comes of it follows from the weight and the strength of each.
 
 use crate::state::*;
-use crate::tuning::shove::CORNER;
+use crate::tuning::shove::{CORNER, NEAR};
 
 /// One tile it gets to: the last corner on the way there, how far that is and what is left of it from there on.
 #[derive(Clone, Copy, Debug)]
@@ -36,7 +36,13 @@ impl World {
                 let (p, here) = (mid(to), mid(me.tile));
                 let ends = !self.airy(to as usize);
                 let straight = ends || crate::nav::clear(f, me.from.0, me.from.1, p.0, p.1, false);
-                let (from, before, left) = if straight { (me.from, me.before, me.left) } else { (here, me.before + (here.0 - me.from.0).hypot(here.1 - me.from.1), me.left * CORNER) };
+                let (from, before, left) = if straight { (me.from, me.before, me.left) } else {
+                    // It turns at the corner itself: that of this tile by which the way on is the shortest.
+                    let sees = |c: (f32, f32)| crate::nav::clear(f, me.from.0, me.from.1, c.0, c.1, false) && crate::nav::clear(f, c.0, c.1, p.0, p.1, false);
+                    let long = |c: (f32, f32)| (c.0 - me.from.0).hypot(c.1 - me.from.1) + (p.0 - c.0).hypot(p.1 - c.1);
+                    let turn = [(-NEAR, -NEAR), (NEAR, -NEAR), (-NEAR, NEAR), (NEAR, NEAR)].map(|o| (here.0 + o.0, here.1 + o.1)).into_iter().filter(|c| sees(*c)).min_by(|a, b| long(*a).total_cmp(&long(*b))).unwrap_or(here);
+                    (turn, me.before + (turn.0 - me.from.0).hypot(turn.1 - me.from.1), me.left * CORNER)
+                };
                 let far = before + (p.0 - from.0).hypot(p.1 - from.1);
                 // A tile is felt as soon as the nearest of it is.
                 if far > reach + 0.75 { continue; }
