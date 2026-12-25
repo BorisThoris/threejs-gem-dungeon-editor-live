@@ -93,6 +93,38 @@ mod tests {
             assert!(drawn < stepped * 60. / rate * 1.05, "at {rate} a second it leapt {drawn}, where {stepped} is a step");
         }
     }
+    /// A hit holds the world still: the last step is shown whole, `ahead` stays at 1 and no step comes. A door that is on its way up then
+    /// neither goes on nor falls back, and sets off again no faster than it ever goes.
+    #[test]
+    fn a_hit_that_holds_the_world_holds_the_door() {
+        for rate in [60f32, 144., 240.] {
+            let mut w = World::new(7, gem_core::Delver::ALL[0]);
+            let i = w.floor.doors.iter().position(|d| d.kind == gem_core::map::DoorKind::Door && !d.barred && !d.locked && !d.broken).expect("a door");
+            let (x, y) = w.floor.doors[i].center();
+            (w.player.x, w.player.y, w.player.px, w.player.py) = (x, y, x, y);
+            let open = |w: &World| w.floor.doors[i].open;
+            let (mut g, mut owed, mut step) = (Glide::default(), 0f32, 0f32);
+            g.follow(Some(&w), 1.);
+            let mut last = open(&w);
+            // How long it is still held, whether the last step is shown whole, and how many pictures were.
+            let (mut held, mut hit, mut whole) = (0f32, false, 0);
+            for _ in 0..rate as u32 {
+                let was = held > 0.;
+                if held > 0. { held -= 1. / rate; } else {
+                    owed += 1. / rate;
+                    while owed >= DT { owed -= DT; let n = open(&w); w.step(&Default::default()); step = step.max(open(&w) - n); if !hit && open(&w) > 0.4 { (hit, held, owed) = (true, 0.07, 0.); } }
+                }
+                g.follow(Some(&w), if held > 0. || was { 1. } else { owed / DT });
+                let n = g.at(What::Door, i as u32, open(&w));
+                if was { whole += 1; assert!(n == last && n == open(&w), "at {rate} it went from {last} to {n} while it was held"); }
+                // The picture of the hit shows its step whole at once: that is the one that may leap, by less than two steps.
+                else { assert!(n - last > -1e-6 && n - last < step * if held > 0. { 2. } else { (60. / rate).max(1.) * 1.05 } + 1e-6, "at {rate} it went from {last} to {n}, where {step} is a step"); }
+                if !was && held <= 0. && hit { assert!(n - last < step * 60. / rate * 1.05 + 1e-6, "at {rate} it leapt after the hit: {last} to {n}"); }
+                last = n;
+            }
+            assert!(hit && whole as f32 >= 0.07 * rate - 1. && last == 1., "{rate}: {whole} pictures held, open {last}");
+        }
+    }
     /// With the whole step gone by it is where the rules have it, to the bit: a still is what it was. So is whatever has just come, and all of it after a leap.
     #[test]
     fn at_the_end_of_a_step_nothing_is_changed() {

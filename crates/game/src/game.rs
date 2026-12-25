@@ -482,7 +482,7 @@ fn settings_text(s: &Settings) -> String {
     format!("set1 volume={} music={} shake={} flashes={} toggle_sprint={} captions={} subtitles={} contrast={} scale={} fullscreen={} touch={} fov={} turn={} invert={} bob={} calm={} marks={} wounds={} quality={} sharp={} prefer={} rate={} keys={}", s.volume, s.music, b(s.shake), b(s.flashes), b(s.toggle_sprint), b(s.captions), b(s.subtitles), b(s.high_contrast), s.ui_scale, b(s.fullscreen), b(s.touch_controls), s.fov, s.sensitivity, b(s.invert_y), b(s.bob), b(s.calm), b(s.marks), s.wounds.word().to_lowercase(), s.quality, s.sharp, s.prefer, s.rate,
         s.keys.map(|k| k.to_string()).join(","))
 }
-fn settings_from(t: &str) -> Settings {
+pub(crate) fn settings_from(t: &str) -> Settings {
     let mut s = Settings::default();
     let mut sharp = None;
     for (k, v) in t.split(' ').filter_map(|p| p.trim().split_once('=')) {

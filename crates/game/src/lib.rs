@@ -11,6 +11,8 @@ pub mod game;
 pub mod hands;
 mod keep;
 pub mod keys;
+#[cfg(not(target_arch = "wasm32"))]
+mod measure;
 pub mod mouse;
 pub mod platform;
 pub mod shell;

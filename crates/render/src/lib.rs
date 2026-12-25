@@ -664,6 +664,9 @@ impl Renderer {
     /// Stops every pour at this share of its way, for pictures and for timing; None lets them run.
     pub fn hold(&mut self, share: Option<f32>) { self.ether.hold = share; }
 
+    /// Stays until the graphics card has finished all it was given.
+    pub fn card_done(&self) { let _ = self.gpu.device.poll(PollType::wait_indefinitely()); }
+
     /// The last frame as RGBA, when there is no window. Waits for the graphics card.
     pub fn read_pixels(&mut self) -> (u32, u32, Vec<u8>) {
         let Some(t) = &self.offscreen else { return (0, 0, vec![]) };
