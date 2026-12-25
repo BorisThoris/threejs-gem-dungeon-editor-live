@@ -9,6 +9,7 @@ use gem_core::powers::Power;
 use gem_core::tuning::*;
 use gem_core::*;
 use gem_matter::Stuff;
+use std::sync::OnceLock;
 
 fn seed(n: u32) -> u32 { n.wrapping_mul(0x9e37_79b1) }
 /// One step in which nothing can hurt: what is asked here is whether there is a way, not whether somebody survives it.
@@ -494,12 +495,21 @@ fn whoever_is_left_with_nothing_walks_out_of_a_wrecked_floor() {
     });
 }
 
+/// A floor with everything done to it that leaves the gems about. Two tests walk out of the same ones, and each is wrecked once.
+fn ruins(n: u32, depth: u32) -> World {
+    static ALL: [[OnceLock<World>; 4]; FLOORS as usize] = [const { [const { OnceLock::new() }; 4] }; FLOORS as usize];
+    ALL[depth as usize - 1][n as usize].get_or_init(|| {
+        let mut w = on(seed(n + 700), n % 2, depth);
+        for (name, wreck) in WRECKS { if !["spent", "wasted"].iter().any(|k| name.contains(k)) { wreck(&mut w); wait(&mut w, 1.); } }
+        w
+    }).clone()
+}
+
 /// What is counted can be fetched: whoever is only short of what lies about pays in full.
 #[test]
 fn whoever_finds_enough_in_the_ruins_owes_nothing() {
     each(4, |n, depth| {
-        let mut w = on(seed(n + 700), n % 2, depth);
-        for (name, wreck) in WRECKS { if !["spent", "wasted"].iter().any(|k| name.contains(k)) { wreck(&mut w); wait(&mut w, 1.); } }
+        let mut w = ruins(n, depth);
         if let Err(e) = leaves(&mut w, true) { panic!("{e}"); }
         assert_eq!(w.player.owed, 0, "{}", at(&w));
     });
@@ -508,11 +518,7 @@ fn whoever_finds_enough_in_the_ruins_owes_nothing() {
 /// The Keeper first and the gems after is the wrong way round, and dear, but it is a way.
 #[test]
 fn whoever_does_it_the_wrong_way_round_gets_out_as_well() {
-    each(4, |n, _| {
-        let mut w = on(seed(n + 700), n % 2, FLOORS);
-        for (name, wreck) in WRECKS { if !["spent", "wasted"].iter().any(|k| name.contains(k)) { wreck(&mut w); wait(&mut w, 1.); } }
-        if let Err(e) = leaves(&mut w, false) { panic!("{e}"); }
-    });
+    gem_asked::map(0..4, |n| if let Err(e) = leaves(&mut ruins(n, FLOORS), false) { panic!("{e}"); });
 }
 
 /// A wreck that does nothing proves nothing.

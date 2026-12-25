@@ -180,7 +180,7 @@ fn nothing_stands_before_a_cracked_wall() {
 /// Bombs and blows anywhere at all: only what was cracked, has a hollow behind it, or may be opened (see `masonry`) ever does.
 #[test]
 fn nothing_else_ever_opens() {
-    for n in 0..40 {
+    for n in gem_asked::seeds(40) {
         let mut w = World::new(seed(n) ^ 77, Delver::ALL[n as usize % Delver::ALL.len()]);
         let was = w.floor.tiles.clone();
         let weak: Vec<usize> = w.building.weak.iter().map(|k| (k.y * w.floor.w + k.x) as usize).collect();
@@ -289,7 +289,7 @@ fn a_roof_falls_on_whoever_is_under_it() {
 /// A pillar's fall only ever makes more room: whatever could be walked to can be still.
 #[test]
 fn every_pillar_can_go() {
-    for n in 0..12 { for depth in 1..=FLOORS {
+    for n in gem_asked::seeds(12) { for depth in 1..=FLOORS {
         let mut w = World::new(seed(n), Delver::ALL[0]);
         while w.depth < depth { let text = w.checkpoint().replace(&format!("depth={}", w.depth), &format!("depth={}", w.depth + 1)); w = World::resume(&text).unwrap(); }
         let free = |w: &World| w.floor.reachable(true).iter().filter(|r| **r).count();
@@ -357,7 +357,7 @@ fn a_door_burns_through() {
 /// What shuts somebody in or out is not the leaf of a door, and does not go with it.
 #[test]
 fn a_broken_door_can_still_be_barred_and_grated() {
-    for n in 0..20 {
+    for n in gem_asked::seeds(20) {
         let mut w = World::new(seed(n), Delver::ALL[0]);
         w.mobs.clear();
         // Blows on the vault's door and on hidden walls: they are none the worse.

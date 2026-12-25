@@ -974,7 +974,7 @@ fn a_forged_save_does_no_harm() {
         let packed = w.save_pack();
         assert!(World::save_unpack(&packed).0.is_some());
         let (mut r, mut taken, mut none) = (rng::Rng::new(31 + t), 0, 0);
-        for k in 0..1200 {
+        for k in 0..if gem_asked::full() { 1200 } else { 120 } {
             let mut b = packed.clone();
             for _ in 0..r.int(1, 3) {
                 // Most of it is the floor's tiles; what is worth lying about is at both ends.
@@ -988,7 +988,9 @@ fn a_forged_save_does_no_harm() {
         }
         (taken, none)
     });
-    for (taken, none) in results { println!("{taken} lies that make a world, {none} that do not"); assert!(none > 100); }
+    let all = gem_asked::all("how many of 1200 lies are told");
+    for (taken, none) in &results { println!("{taken} lies that make a world, {none} that do not"); assert!(*none > 0); }
+    if all { assert!(results.iter().all(|r| r.1 > 100)); }
 }
 
 #[test]

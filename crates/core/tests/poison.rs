@@ -515,7 +515,7 @@ fn the_still_is_won_with_a_push_and_with_a_shot() {
 /// Jars of both, the balm where it can be reached, and nobody there who was not there before.
 #[test]
 fn the_still_has_both_kinds() {
-    for s in 0..40 {
+    for s in gem_asked::seeds(40) {
         let w = World::lab_room(s * 100, made::Made::Still);
         let r = w.floor.made.iter().find(|m| m.what == made::Made::Still).unwrap().room;
         let n = |s: Stuff| w.floor.things.iter().filter(|t| t.room == r && t.kind == ThingKind::Jar && t.n == s as i32).count();
@@ -527,7 +527,7 @@ fn the_still_has_both_kinds() {
 #[test]
 fn the_still_keeps() {
     use made::Made::Still;
-    for s in 0..6 {
+    for s in gem_asked::seeds(6) {
         let mut w = World::lab_room(s * 100, Still);
         w.mobs.clear();
         let had = w.pools.cells.len();
@@ -565,7 +565,7 @@ fn a_scene_keeps_who_is_ill() {
 #[test]
 fn odd_jars_turn_up_and_are_few() {
     let (mut venom, mut balm, mut floors) = (0, 0, 0);
-    for s in 0..150u32 { for d in 1..=tuning::FLOORS {
+    for s in gem_asked::seeds(150) { for d in 1..=tuning::FLOORS {
         let f = Floor::generate(s.wrapping_mul(0x9e37_79b1), d, Options::default());
         floors += 1;
         let of = |k: Stuff| f.things.iter().filter(|t| t.kind == ThingKind::Jar && t.n == k as i32 && f.made_of(t.room) != Some(made::Made::Still)).count();
@@ -574,5 +574,5 @@ fn odd_jars_turn_up_and_are_few() {
         (venom, balm) = (venom + v, balm + b);
     } }
     println!("{venom} of poison and {balm} of balm on {floors} floors");
-    assert!(venom > floors / 20 && balm > 0 && balm < floors / 4 && venom > balm);
+    if gem_asked::all("how many there are of all the seeds") { assert!(venom > floors / 20 && balm > 0 && balm < floors / 4 && venom > balm); }
 }

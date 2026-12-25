@@ -64,7 +64,7 @@ fn a_room_is_cut_to_any_measure() {
 fn rooms_stand_open_to_each_other() {
     let (mut arches, mut floors, mut shapes) = (0, 0, std::collections::BTreeSet::new());
     let (mut least, mut most) = (usize::MAX, 0);
-    for k in 0..60 { for d in 1..=FLOORS {
+    for k in gem_asked::seeds(60) { for d in 1..=FLOORS {
         let f = floor(seed(k), d, Options::default());
         assert!(f.w <= gem_core::delve::halls::MOST && f.h <= gem_core::delve::halls::MOST, "the renderer has no room for {}x{}", f.w, f.h);
         assert_eq!(f.plan.sites.len(), f.rooms.len());
@@ -93,7 +93,7 @@ fn rooms_stand_open_to_each_other() {
         }
     } }
     println!("{arches} open ways on {floors} floors, rooms of {least} to {most} tiles, {shapes:?}");
-    assert!(arches > floors * 2 && shapes.len() >= 9 && least < 50 && most > 350, "{arches} open ways on {floors} floors, rooms of {least} to {most} tiles, {shapes:?}");
+    if gem_asked::all("how many there are of all the seeds") { assert!(arches > floors * 2 && shapes.len() >= 9 && least < 50 && most > 350, "{arches} open ways on {floors} floors, rooms of {least} to {most} tiles, {shapes:?}"); }
 }
 
 /// Two floors in three are somebody's house: a great room, and wings whose rooms hang together and were for something.
@@ -102,7 +102,7 @@ fn rooms_stand_open_to_each_other() {
 fn a_great_room_has_a_fire_to_walk_towards() {
     use gem_core::delve::goal::{great, ways};
     let (mut looks, mut lit) = ([0; 3], [0; 3]);
-    for k in 0..80 { for d in 1..=FLOORS {
+    for k in gem_asked::seeds(80) { for d in 1..=FLOORS {
         let f = floor(seed(k), d, Options::default());
         for r in f.rooms.iter().filter(|r| great(&f, r.id)) { for w in ways(&f, r.id) {
             looks[d as usize - 1] += 1;
@@ -110,14 +110,14 @@ fn a_great_room_has_a_fire_to_walk_towards() {
         } }
     } }
     println!("{lit:?} of {looks:?} ways into great rooms");
-    for d in 0..3 { assert!(looks[d] > 40 && lit[d] * 100 >= looks[d] * 95, "{lit:?} of {looks:?}"); }
+    if gem_asked::all("how many there are of all the seeds") { for d in 0..3 { assert!(looks[d] > 40 && lit[d] * 100 >= looks[d] * 95, "{lit:?} of {looks:?}"); } }
 }
 /// And it shows from there: the lights of the world itself are asked, standing in the way in.
 #[test]
 fn the_fire_at_the_far_end_is_seen_from_the_way_in() {
     use gem_core::{Input, LightKind, World, data::Delver, delve::goal::{great, ways}};
     let (mut looks, mut seen) = (0, 0);
-    for k in 0..36 {
+    for k in gem_asked::seeds(36) {
         let mut w = World::new(seed(k), Delver::ALL[0]);
         w.mobs.clear();
         for r in (0..w.floor.rooms.len()).filter(|r| great(&w.floor, *r)).collect::<Vec<_>>() { for way in ways(&w.floor, r) {
@@ -130,14 +130,14 @@ fn the_fire_at_the_far_end_is_seen_from_the_way_in() {
         } }
     }
     println!("{seen} of {looks} ways into great rooms show a fire");
-    assert!(looks > 60 && seen * 100 >= looks * 95, "{seen} of {looks}");
+    if gem_asked::all("how many there are of all the seeds") { assert!(looks > 60 && seen * 100 >= looks * 95, "{seen} of {looks}"); }
 }
 /// An arch is a way in for the room on either side of it: both know of it, nothing stands in it or right before it, and nothing
 /// hangs where there is no wall.
 #[test]
 fn nothing_is_in_the_way_of_an_arch() {
     let (mut arches, mut lone, mut inside, mut before, mut hung, mut mouths) = (0, 0, vec![], vec![], vec![], vec![]);
-    for k in 0..20 { for d in 1..=FLOORS {
+    for k in gem_asked::seeds(20) { for d in 1..=FLOORS {
         let f = floor(seed(k), d, Options::default());
         for a in f.doors.iter().filter(|a| a.kind == DoorKind::Arch) {
             arches += 1;
@@ -158,14 +158,15 @@ fn nothing_is_in_the_way_of_an_arch() {
         }
     } }
     println!("{arches} arches on 60 floors, {lone} known to one side only; in them {inside:?}; before them {before:?}; hung on nothing {hung:?}; in the mouth of a den {mouths:?}");
-    assert!(arches > 100 && lone == 0 && inside.is_empty() && before.is_empty() && hung.is_empty());
+    assert!(lone == 0 && inside.is_empty() && before.is_empty() && hung.is_empty());
+    if gem_asked::all("how many there are of all the seeds") { assert!(arches > 100); }
 }
 #[test]
 fn houses_have_wings() {
     use gem_core::place::{House, Purpose};
     let (mut houses, mut kept, mut meant, mut short) = (0, 0, 0, 0);
     let mut kinds = std::collections::BTreeSet::new();
-    for k in 0..80 { for d in 1..=FLOORS {
+    for k in gem_asked::seeds(80) { for d in 1..=FLOORS {
         let f = floor(seed(k), d, Options::default());
         for x in f.doors.iter().filter(|x| x.kind == DoorKind::Crack && f.rooms[x.room].kind != RoomKind::Secret && f.rooms[x.other].kind != RoomKind::Secret) {
             short += 1;
@@ -185,12 +186,14 @@ fn houses_have_wings() {
         }
     } }
     println!("{houses} houses in 240 floors, {kept} with three rooms or more to them, {meant} rooms meant for something, {short} floors with a way through a wall: {kinds:?}");
-    assert!(houses > 150 && kept * 10 > houses * 7 && kinds.len() >= 9 && short > 20, "{houses} houses, {kept} kept, {short} ways through: {kinds:?}");
+    if gem_asked::all("how many there are of all the seeds") { assert!(houses > 150 && kept * 10 > houses * 7 && kinds.len() >= 9 && short > 20, "{houses} houses, {kept} kept, {short} ways through: {kinds:?}"); }
 }
 
 fn check(f: &Floor, seed: u32) -> Metrics {
     let depth = f.depth;
     if let Err(e) = f.audit() { panic!("seed {seed} depth {depth}: {e}"); }
+    // `audit` is asked of floors somebody has been on as well, where things are gone. Here nobody was.
+    if let Some(t) = f.things.iter().find(|t| t.gone) { panic!("seed {seed} depth {depth}: a {:?} is gone before anybody came", t.kind); }
     let m = measure(f);
     let at = format!("seed {seed} depth {depth}: {m:?}");
     assert!(m.loops >= 1 && m.looped > 0.99, "a room with two doors that lead to the same dead end; {at}");
@@ -245,7 +248,8 @@ fn sweep_all(n: u32) {
 #[test]
 fn floors_keep_their_shape() {
     if gem_asked::full() { sweep_all(150); return; }
-    for k in gem_asked::seeds(150) { for d in 1..=FLOORS {
+    // More than a few: with seven seeds a fault in one floor of ten was missed, and nothing else looks at a whole floor.
+    for k in 0..if gem_asked::full() { 150 } else { 40 } { for d in 1..=FLOORS {
         let s = seed(k);
         check(&floor(s, d, options(s)), s);
     } }
@@ -325,7 +329,7 @@ fn every_way_through_can_be_laid_on_every_floor_it_is_dealt_to() {
 fn a_floor_drawn_in_pieces_is_the_same_floor() {
     use gem_core::delve::draw;
     use gem_matter::slow::Slow;
-    for s in 0..8 { for d in 1..=FLOORS {
+    for s in gem_asked::seeds(8) { for d in 1..=FLOORS {
         let whole = format!("{:?}", floor(seed(s), d, options(s)));
         let mut slow = Slow::new(draw(seed(s), d, options(s)));
         let (mut n, mut early) = (0, Slow::new(draw(seed(s), d, options(s))));
@@ -343,7 +347,7 @@ fn a_floor_drawn_in_pieces_is_the_same_floor() {
 fn a_floor_made_ready_ahead_opens_as_the_same_world() {
     use gem_core::*;
     let (mut took, mut n, mut crumbs) = ([std::time::Duration::ZERO; 2], 0, 0);
-    for s in 0..12 { for d in 0..FLOORS {
+    for s in gem_asked::seeds(12) { for d in 0..FLOORS {
         let mut one = World::new(seed(s), Delver::ALL[0]);
         if d > 0 { one.lab_goes(d); }
         let mut other = one.clone();
@@ -357,7 +361,7 @@ fn a_floor_made_ready_ahead_opens_as_the_same_world() {
         n += (s % 2 == 0) as u32;
     } }
     println!("{:?} to draw and open one, {:?} to open one that was ready", took[0] / n, took[1] / n);
-    assert!(crumbs > 0);
+    if gem_asked::all("how many there are of all the seeds") { assert!(crumbs > 0); }
 }
 
 /// It is made ready for the way somebody comes. Down the stair there is a landing, under the gate the foot of a stair, and after
@@ -367,7 +371,7 @@ fn every_way_down_finds_its_floor_ready() {
     use gem_core::*;
     let ways: [(&str, fn(&mut World)); 3] = [("the stair", |w| w.lab_descends()), ("a fall", |w| w.lab_goes(w.depth + 1)), ("the gate", |w| w.lab_under())];
     let mut chains = 0;
-    for s in 0..6 { for (k, (name, go)) in ways.into_iter().enumerate() { for d in if k == 2 { 0..1 } else { 1..FLOORS } {
+    for s in gem_asked::seeds(6) { for (k, (name, go)) in ways.into_iter().enumerate() { for d in if k == 2 { 0..1 } else { 1..FLOORS } {
         let mut one = if k == 2 { World::above(seed(s), Delver::ALL[0]) } else { World::new(seed(s), Delver::ALL[0]) };
         if d > 1 { one.lab_goes(d); }
         let mut other = one.clone();
@@ -386,5 +390,5 @@ fn every_way_down_finds_its_floor_ready() {
             assert!(!anew.is_empty() && other.floor.crumbs.lie == anew, "seed {s} depth {}: {} lie, and anew it is {}", d + 1, other.floor.crumbs.lie.len(), anew.len());
         }
     } } }
-    assert!(chains > 0);
+    if gem_asked::all("how many there are of all the seeds") { assert!(chains > 0); }
 }

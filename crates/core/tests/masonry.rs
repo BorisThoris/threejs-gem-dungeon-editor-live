@@ -24,7 +24,7 @@ fn walk(f: &Floor, from: (f32, f32), not: &[usize]) -> Vec<bool> {
 #[test]
 fn no_wall_that_opens_is_a_way_past_anything() {
     let (mut all, mut some, mut floors) = (0, 0, 0);
-    for n in 0..150 { for depth in 1..=FLOORS {
+    for n in gem_asked::seeds(150) { for depth in 1..=FLOORS {
         let mut f = Floor::generate(seed(n), depth, Options { tally: n % 3 == 0, hoard: n % 5 == 0 });
         let at = format!("seed {} depth {depth}", seed(n));
         let (was, may) = (f.clone(), may_open(&f));
@@ -147,7 +147,7 @@ fn a_bomb_blows_a_hole_and_the_pieces_lie_there() {
 /// wall on both sides. Two such tiles side by side, or the end of a wall, are another matter: that is a foot gone.
 #[test]
 fn a_wall_that_has_lost_one_block_stands() {
-    for n in 0..12 {
+    for n in gem_asked::seeds(12) {
         let mut w = World::new(seed(n), Delver::ALL[0]);
         w.mobs.clear();
         assert!(w.floor.walls.of.is_empty());
@@ -241,7 +241,7 @@ fn a_blow_goes_where_it_is_aimed() {
 #[test]
 fn behind_a_niche_the_rock_goes_on() {
     let (mut dug, mut on) = (0, 0);
-    for n in 0..8 {
+    for n in gem_asked::seeds(8) {
         let mut w = World::new(seed(n), Delver::ALL[0]);
         w.mobs.clear();
         let (f, may) = (w.floor.clone(), w.floor.walls.may.clone());
@@ -261,7 +261,7 @@ fn behind_a_niche_the_rock_goes_on() {
         on += 1;
         w.audit().unwrap();
     }
-    assert!(dug >= 6 && on >= 4, "{dug} dug, {on} went on");
+    if gem_asked::all("how many there are of all the seeds") { assert!(dug >= 6 && on >= 4, "{dug} dug, {on} went on"); }
 }
 
 /// A niche is work, and loud: what it takes by hand, and with a bomb.
@@ -340,7 +340,7 @@ fn a_wall_that_goes_can_set_a_room_on_fire() {
 #[test]
 fn what_refuses_because_of_a_hollow_sounds_hollow() {
     let (mut hollow, mut sound) = (0, 0);
-    for n in 0..40u32 {
+    for n in gem_asked::seeds(40) {
         let whole = World::lab_on(Floor::generate(seed(n), n % 3 + 1, Options::default()));
         let f = &whole.floor;
         let near = |x: i32, y: i32| whole.secrets.hollows.iter().any(|h| (h.seam.0 - x).abs().max((h.seam.1 - y).abs()) <= 3);
@@ -362,12 +362,13 @@ fn what_refuses_because_of_a_hollow_sounds_hollow() {
         }
     }
     println!("struck near hollows: {hollow} sounded hollow and give nothing, {sound} sound and give");
-    assert!(hollow > 5 && sound > 5);
+    if gem_asked::all("how many there are of all the seeds") { assert!(hollow > 5 && sound > 5); }
 }
 
 /// One bomb beside a wall on a real floor: how much of the roof comes down with walls that open, and how much without.
 #[test]
 fn a_bomb_by_a_wall_is_no_landslide() {
+    if !gem_asked::all("shares of 60 bombs") { return; }
     let mut fell = [vec![], vec![]];
     for n in 0..60u32 {
         let whole = World::lab_on(Floor::generate(seed(n), n % 3 + 1, Options::default()));
@@ -501,7 +502,7 @@ fn a_wall_that_stands_falls_quiet() {
 #[test]
 fn walls_are_always_such_as_a_save_may_hold() {
     let good = |w: &World, at: &str| assert!(w.floor.walls.sane(w.floor.w, w.floor.h), "{at}");
-    for n in 0..12 {
+    for n in gem_asked::seeds(12) {
         let mut w = World::new(seed(n) ^ 41, Delver::ALL[0]);
         good(&w, "nobody has touched them");
         let f = w.floor.clone();
@@ -552,7 +553,7 @@ fn a_block_is_seen_to_wear_before_it_goes() {
 #[test]
 fn no_block_falls_without_a_groan() {
     let (mut fell, mut least) = (0, f32::MAX);
-    for n in 0..24 {
+    for n in gem_asked::seeds(24) {
         let mut w = World::new(seed(n) ^ 91, Delver::ALL[0]);
         let f = w.floor.clone();
         let by: Vec<(f32, f32)> = (0..f.tiles.len()).filter(|i| f.walls.may[*i].is_some()).step_by(29).filter_map(|i| {
@@ -584,7 +585,7 @@ fn no_block_falls_without_a_groan() {
         }
     }
     println!("{fell} blocks fell for want of a hold, told {least:.2} s before at the least");
-    assert!(fell > 50, "only {fell} fell");
+    if gem_asked::all("how many there are of all the seeds") { assert!(fell > 50, "only {fell} fell"); }
 }
 
 /// Which pieces of a wall lie on nothing: neither on the ground nor on something that itself lies there.
@@ -598,7 +599,7 @@ fn in_the_air(w: &World) -> Vec<(f32, f32, f32)> {
 #[test]
 fn nothing_out_of_a_wall_hangs_in_the_air() {
     let (mut n, mut moving) = (0, 0);
-    for s in 0..10 { for (from, to) in [(0., 1.), (0.5, 1.5), (0.9, 1.9)] {
+    for s in gem_asked::seeds(10) { for (from, to) in [(0., 1.), (0.5, 1.5), (0.9, 1.9)] {
         let mut w = World::new(seed(s) ^ 6, Delver::ALL[0]);
         for m in &mut w.mobs { m.gone = true; }
         let f = w.floor.clone();
@@ -614,7 +615,7 @@ fn nothing_out_of_a_wall_hangs_in_the_air() {
         }
     } }
     println!("{n} pieces, and all of them lie but {moving}");
-    assert!(n > 300 && moving * 50 < n, "{moving} of {n} find no rest");
+    if gem_asked::all("how many there are of all the seeds") { assert!(n > 300 && moving * 50 < n, "{moving} of {n} find no rest"); }
 }
 /// A piece that lay on another comes down when that is gone, whatever took it.
 /// How high over the ground the lowest grain of a fallen piece is.
@@ -625,7 +626,7 @@ fn underside(l: &gem_core::lost::Lost) -> f32 {
 #[test]
 fn what_lay_on_a_piece_that_goes_comes_down() {
     let mut tried = 0;
-    for s in 0..6 { for biome in [Biome::Stone, Biome::Timber, Biome::Moss] { for (from, to) in [(0.5, 2.), (0.3, 1.2)] {
+    for s in gem_asked::seeds(6) { for biome in [Biome::Stone, Biome::Timber, Biome::Moss] { for (from, to) in [(0.5, 2.), (0.3, 1.2)] {
         let mut w = World::lab_walls(5 + s, biome, 1);
         w.lab_blocks_out(7, 8, from, to);
         go(&mut w, &Input::default(), 12.);
@@ -637,5 +638,5 @@ fn what_lay_on_a_piece_that_goes_comes_down() {
         assert!(w.lost.iter().all(|l| underside(l) < 0.05), "{biome:?}: it lay at {at:.2} and is at {:?} with nothing under it", w.lost.iter().map(underside).collect::<Vec<_>>());
     } } }
     println!("{tried} lay on others");
-    assert!(tried > 0, "nothing ever lay on anything");
+    if gem_asked::all("how many there are of all the seeds") { assert!(tried > 0, "nothing ever lay on anything"); }
 }

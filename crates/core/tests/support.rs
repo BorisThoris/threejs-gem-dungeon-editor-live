@@ -115,7 +115,7 @@ fn nobody_who_sees_it_coming_stays() {
 #[test]
 fn what_is_put_up_never_shuts_a_way() {
     let mut n = [0; 4];
-    for k in 0..200 { for depth in 1..=tuning::FLOORS {
+    for k in gem_asked::seeds(200) { for depth in 1..=tuning::FLOORS {
         let f = Floor::generate(seed(k), depth, Options { tally: k % 3 == 0, hoard: k % 5 == 0 });
         let mut g = f.clone();
         support::rig(&mut g);
@@ -136,13 +136,14 @@ fn what_is_put_up_never_shuts_a_way() {
         g.audit().unwrap_or_else(|e| panic!("all down: {e}; {at}"));
     } }
     println!("posts, lamps, cleats, boards: {n:?} on 600 floors");
-    assert!(n[0] > 200 && n[1] > 200 && n[1] == n[2] && n[3] > 100, "{n:?}");
+    assert_eq!(n[1], n[2], "{n:?}");
+    if gem_asked::all("how many there are of all the seeds") { assert!(n[0] > 200 && n[1] > 200 && n[3] > 100, "{n:?}"); }
 }
 
 #[test]
 fn fire_goes_from_room_to_room_and_says_so() {
     let (mut told, mut through) = (false, false);
-    for k in 0..30 {
+    for k in gem_asked::seeds(30) {
         let mut w = World::new(seed(k), Delver::ALL[0]);
         w.mobs.clear();
         let Some(d) = w.floor.doors.iter().find(|d| d.kind == DoorKind::Door && !d.locked && !d.barred ).cloned() else { continue };
@@ -155,5 +156,5 @@ fn fire_goes_from_room_to_room_and_says_so() {
         through |= sides[0] && sides[1];
         if told && through { break; }
     }
-    assert!(told && through);
+    if gem_asked::all("how many there are of all the seeds") { assert!(told && through); }
 }

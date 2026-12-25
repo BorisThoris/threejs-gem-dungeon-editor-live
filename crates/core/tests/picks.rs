@@ -109,7 +109,7 @@ fn a_way_goes_on_and_is_kept() {
 #[test]
 fn no_way_that_is_dug_leads_past_a_lock() {
     let (mut dug, mut deep) = (0, 0);
-    for n in 0..12 {
+    for n in gem_asked::seeds(12) {
         let mut w = World::lab_on(Floor::generate(seed(n), n % 3 + 1, Options::default()));
         w.mobs.clear();
         let was = w.floor.clone();
@@ -132,7 +132,7 @@ fn no_way_that_is_dug_leads_past_a_lock() {
         w.audit().unwrap();
     }
     println!("{dug} tiles dug, {deep} of them behind another");
-    assert!(dug > 300 && deep > 60, "{dug} {deep}");
+    if gem_asked::all("how many there are of all the seeds") { assert!(dug > 300 && deep > 60, "{dug} {deep}"); }
 }
 
 #[test]
@@ -189,7 +189,7 @@ fn a_floor_is_heard_too() {
 #[test]
 fn a_roof_is_picked_down() {
     let mut fell = 0;
-    for n in 0..12u32 {
+    for n in gem_asked::seeds(12) {
         let mut w = World::lab_on(Floor::generate(seed(n), n % 3 + 1, Options::default()));
         w.mobs.clear();
         w.lab_pick();
@@ -208,13 +208,13 @@ fn a_roof_is_picked_down() {
         assert!(blows > 3);
         fell += !w.building.fallen.is_empty() as u32;
     }
-    assert!(fell >= 3, "{fell}");
+    if gem_asked::all("how many there are of all the seeds") { assert!(fell >= 3, "{fell}"); }
 }
 
 #[test]
 fn one_lies_in_a_mine() {
     let (mut mines, mut picks, mut floors) = (0, 0, 0);
-    for n in 0..40 { for depth in 1..=3 {
+    for n in gem_asked::seeds(40) { for depth in 1..=3 {
         let w = World::lab_on(Floor::generate(seed(n), depth, Options::default()));
         let lie: Vec<_> = w.lost.iter().filter(|l| l.figure == Figure::WPick).collect();
         for l in &lie { assert!(w.floor.tile(l.at.0, l.at.1).open() && w.would_do(l)); }
@@ -223,7 +223,7 @@ fn one_lies_in_a_mine() {
         (mines, picks, floors) = (mines + has as u32, picks + lie.len(), floors + 1);
     } }
     println!("{picks} picks on {floors} floors, {mines} with a mine");
-    assert!(mines > 5);
+    if gem_asked::all("how many there are of all the seeds") { assert!(mines > 5); }
 }
 
 fn slab(w: &World, x: f32, y: f32) -> Option<&Thing> { w.floor.things.iter().find(|t| t.kind == ThingKind::Slab && t.x == x && t.y == y) }
@@ -250,7 +250,7 @@ fn stands_on(n: u32, w: &World) -> Option<(f32, f32)> {
 #[test]
 fn a_floor_is_dug_through() {
     let (mut through, mut refused, mut iron) = (0, 0, 0);
-    for n in 0..40 {
+    for n in gem_asked::seeds(40) {
         let mut w = World::new(seed(n), Delver::ALL[0]);
         w.mobs.clear();
         w.lab_pick();
@@ -285,7 +285,7 @@ fn a_floor_is_dug_through() {
         through += 1;
     }
     println!("{through} through, {refused} refused, {iron} met by iron");
-    assert!(through >= 20, "{through}");
+    if gem_asked::all("how many there are of all the seeds") { assert!(through >= 20, "{through}"); }
 }
 
 /// Under one's own feet: it cracks, it can be stepped off, and who does not goes down.
