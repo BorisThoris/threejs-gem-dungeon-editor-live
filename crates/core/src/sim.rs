@@ -355,6 +355,7 @@ impl World {
         self.asks_lay();
         self.ropes_lay();
         self.machines_lay(off);
+        self.roots_bedded();
         self.furnish_works();
         self.warden_gone_gives();
         if depth > FLOORS {

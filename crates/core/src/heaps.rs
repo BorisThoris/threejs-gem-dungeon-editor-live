@@ -83,6 +83,7 @@ impl World {
     /// The earth that has come through torn walls lies before them as a floor begins, and has long since come to rest.
     pub(crate) fn earth_came(&mut self) {
         let from = self.floor.torn_heaps();
+        self.roots_lay(&from);
         if from.is_empty() { return; }
         for pile in from { self.pour_to(pile.stuff, pile.x, pile.y, pile.much, 1.); }
         self.heaps_rest();
@@ -139,6 +140,7 @@ impl World {
             }
             None
         };
+        let steep = steep * self.root_binds(&c);
         let steps = |low: f32, far: i32| steep * self.sand_lies(&c, low - top + c.deep * HIGH) * far as f32 / CELLS as f32;
         // To where it goes down most steeply.
         let steeper = |a: &(f32, u32, i32), b: &(f32, u32, i32)| if a.2 == b.2 { a.0.against(&b.0) } else { ((a.0 - top) / a.2 as f32).against(&((b.0 - top) / b.2 as f32)) };

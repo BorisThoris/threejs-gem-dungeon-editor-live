@@ -8,6 +8,7 @@ use gem_matter::same::Alike;
 use super::{Roots, Run};
 use crate::map::*;
 use crate::rng::Rng;
+use crate::nature::Bent;
 use crate::tuning::roots::*;
 use gem_matter::roots::{Bead, LENGTHS, LONG, girth, run_of};
 use gem_matter::{Figure, V, hash2};
@@ -89,12 +90,12 @@ fn creep(f: &Floor, room: i16, g: f32, r: f32, t: Tip, turn: f32) -> Option<Tip>
 
 impl Roots {
     /// One root and all that branches off it: `r` thick at its foot, so many runs long.
-    fn sprout(&mut self, f: &Floor, d: &mut Rng, room: i16, g: f32, from: Tip, r: f32, runs: usize, up: Option<(u32, u8)>) {
+    fn sprout(&mut self, f: &Floor, d: &mut Rng, room: i16, g: f32, from: Tip, r: f32, runs: usize, up: Option<(u32, u8)>, limit: usize) {
         // Where it is bound for: it strays from that, and comes back to it.
         let whole = runs * LENGTHS;
         let (mut tip, mut up, mut wander, mut bound) = (from, up, 0f32, from.to);
         for n in 0..runs {
-            if self.runs.len() >= RUNS_MAX { return; }
+            if self.runs.len() >= limit { return; }
             let thick = |k: usize| { let u = (n * LENGTHS + k) as f32 / whole as f32; r * (1. - 0.9 * u * (0.7 + 0.3 * u)) };
             let fig = run_of(thick(0));
             let bead = |t: &Tip, k: usize| Bead { at: t.at, out: t.out, thick: (thick(k) / girth(fig)).larger(0.14) };
@@ -104,7 +105,8 @@ impl Roots {
                 wander = (wander * 0.6 + d.between(-WANDERS, WANDERS)).clamp(-0.5, 0.5);
                 let home = tip.out.cross(tip.to).dot(bound).clamp(-1., 1.) * HOMES;
                 // A joint draws it on, along itself and not across.
-                let (far, to) = seam_at(tip.at, tip.out);
+                // The coursed masonry of the lab has no counterpart in the natural beds.
+                let (far, to) = if limit == RUNS_MAX { seam_at(tip.at, tip.out) } else { (0., V::default()) };
                 let across = tip.out.cross(tip.to).dot(to);
                 let pull = if far > 0.02 { across * SEAMS * (1. - far * 4.).larger(0.) } else { 0. };
                 // Up the wall it goes, or down it; not round and round.
@@ -132,11 +134,11 @@ impl Roots {
                     let to = (way[at + 1].at - w.at).norm();
                     let side = about(to, w.out, d.between(0.75, 1.4) * if d.chance(0.5) { 1. } else { -1. });
                     let q = thick(at) * d.between(0.42, 0.68);
-                    if !ends || at + 1 < k { self.sprout(f, d, room, g, Tip { at: w.at - w.out * (thick(at) - q).larger(0.) * 0.6, out: w.out, to: side }, q, (runs - n).div_ceil(2), Some((id, at as u8))); }
+                    if !ends || at + 1 < k { self.sprout(f, d, room, g, Tip { at: w.at - w.out * (thick(at) - q).larger(0.) * 0.6, out: w.out, to: side }, q, (runs - n).div_ceil(2), Some((id, at as u8)), limit); }
                 }
             }
             // What hangs from it, where there is room to hang.
-            if way[LENGTHS / 2].out.2 < -0.5 && d.chance(VINES) { self.hang(f, d, room, g, way[LENGTHS / 2].at, (id, (LENGTHS / 2) as u8)); }
+            if self.runs.len() < limit && way[LENGTHS / 2].out.2 < -0.5 && d.chance(VINES) { self.hang(f, d, room, g, way[LENGTHS / 2].at, (id, (LENGTHS / 2) as u8)); }
             if ends { break; }
             up = Some((id, LENGTHS as u8 - 1));
         }
@@ -144,7 +146,7 @@ impl Roots {
     /// A vine, from a point under the roof straight down, and over nobody's head.
     fn hang(&mut self, f: &Floor, d: &mut Rng, room: i16, g: f32, at: V, up: (u32, u8)) {
         if self.runs.len() >= RUNS_MAX { return; }
-        let down = (at.2 - CLEARS).smaller(LENGTHS as f32 * LONG) * d.between(0.65, 1.);
+        let down = (at.2 + g - f.ground_at(at.0, at.1) - CLEARS).smaller(LENGTHS as f32 * LONG) * d.between(0.65, 1.);
         if down < 0.5 || !f.root_open(f.idx(at.0, at.1), room) { return; }
         let (a, b) = (d.between(-1., 1.), if d.chance(0.5) { 1. } else { -1. });
         let out = V(a, b, 0.).norm();
@@ -160,15 +162,20 @@ impl Roots {
             if !f.root_open((y * f.w + x) as usize, room) { continue; }
             for (a, b) in [(1, 0), (0, 1), (-1, 0), (0, -1)] { let j = ((y - b) * f.w + x - a) as usize; if f.tiles[j] == Tile::Wall && f.door_at[j] < 0 { feet.push((x, y, a, b)); } }
         } }
-        let n = (feet.len() as f32 * much * EVERY_WALL).round() as usize;
+        self.spread(f, d, room, much, &feet, None);
+    }
+    pub(super) fn spread(&mut self, f: &Floor, d: &mut Rng, room: i16, much: f32, feet: &[(i32, i32, i32, i32)], cap: Option<usize>) {
+        let natural = cap.is_some();
+        let limit = cap.unwrap_or(RUNS_MAX);
+        let n = ((feet.len() as f32 * much * EVERY_WALL).round() as usize).clamp(1, limit);
         let mut taken: Vec<(f32, f32)> = vec![];
         // They are where water is: thick and many beside it, and few and thin where there is none.
-        let water: Vec<(f32, f32)> = (0..f.tiles.len()).filter(|i| f.tiles[*i] == Tile::Water).map(|i| ((i as i32 % f.w) as f32 + 0.5, (i as i32 / f.w) as f32 + 0.5)).collect();
-        for k in 0..n * 6 {
-            if taken.len() >= n || feet.is_empty() { break; }
+        let water: Vec<(f32, f32)> = if natural { vec![] } else { (0..f.tiles.len()).filter(|i| f.tiles[*i] == Tile::Water).map(|i| ((i as i32 % f.w) as f32 + 0.5, (i as i32 / f.w) as f32 + 0.5)).collect() };
+        for k in 0..n.smaller(if natural { ROOM_MAX } else { RUNS_MAX }) * 6 {
+            if self.runs.len() >= limit || taken.len() >= n || feet.is_empty() { break; }
             let (x, y, a, b) = feet[d.int(0, feet.len() as i32 - 1) as usize];
             let near = water.iter().map(|w| (long(w.0 - x as f32 - 0.5, w.1 - y as f32 - 0.5), w)).min_by(|a, b| a.0.against(&b.0)).filter(|w| w.0 < SMELLS);
-            let damp = near.map_or(0., |w| 1. - (w.0 - 1.).larger(0.) / SMELLS);
+            let damp = if natural { f.nature.at(x as f32 + 0.5, y as f32 + 0.5, Bent::Wet) } else { near.map_or(0., |w| 1. - (w.0 - 1.).larger(0.) / SMELLS) };
             if !d.chance(PARCHED + (1. - PARCHED) * damp) { continue; }
             let along = d.between(0.2, 0.8);
             let out = V(a as f32, b as f32, 0.);
@@ -176,9 +183,12 @@ impl Roots {
             let foot = V(x as f32 + 0.5 - out.0 * (0.5 - r * SITS) + b.abs() as f32 * (along - 0.5), y as f32 + 0.5 - out.1 * (0.5 - r * SITS) + a.abs() as f32 * (along - 0.5), 0.);
             if taken.iter().any(|t| long(t.0 - foot.0, t.1 - foot.1) < APART) { continue; }
             let i = (y * f.w + x) as usize;
-            let (g, top) = (f.ground[i], f.ceil[i] - f.ground[i]);
+            let g = if natural { f.bare_at(foot.0, foot.1) } else { f.ground[i] };
+            let top = f.ceil[i] - g;
             // Most come down through the joint under the roof, from what grows above; the rest up out of the earth at the foot of the wall.
-            let down = k % 5 >= 2 || f.tiles[i] == Tile::Water;
+            // A loose bed at the foot offers a way in from below. Intact stone admits roots only from above.
+            let hard = natural && gem_matter::bank::crumbles(f.rock_at(foot.0 - out.0 * 0.12, foot.1 - out.1 * 0.12, g)).is_none();
+            let down = hard || k % 5 >= 2 || f.tiles[i] == Tile::Water;
             let at = V(foot.0, foot.1, if down { top + 0.03 } else { 0. });
             // And they make for it.
             let to = near.map_or(0., |w| { let to = (w.1.0 - foot.0) * -out.1 + (w.1.1 - foot.1) * out.0; to.clamp(-1., 1.) * 0.6 });
@@ -187,7 +197,7 @@ impl Roots {
             if !f.root_wall(at, out, room) || !f.root_clear(V(at.0, at.1, 1.), out) { continue; }
             taken.push((foot.0, foot.1));
             let runs = d.int(2, 3) as usize + (damp > 0.5) as usize;
-            self.sprout(f, d, room, g, Tip { at, out, to }, r, runs, None);
+            self.sprout(f, d, room, g, Tip { at, out, to }, r, runs, None, limit);
         }
     }
 }

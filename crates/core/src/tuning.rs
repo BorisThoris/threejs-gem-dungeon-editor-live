@@ -2169,6 +2169,13 @@ pub mod hems {
 
 /// What creeps over the walls: see `crate::roots`.
 pub mod roots {
+    /// A generated floor and any one room in it, including branches and hanging vines.
+    pub const FLOOR_MAX: usize = 48;
+    pub const ROOM_MAX: usize = 12;
+    /// Relative density and the extra slope a bank can carry while bound through by a living root.
+    pub const MUCH: f32 = 0.45;
+    pub const HOLDS: f32 = 2.2;
+    pub const HOLDS_TO: f32 = 1.2;
     /// Runs there may ever be on a floor.
     pub const RUNS_MAX: usize = 240;
     /// Roots that begin along one tile of wall where there are as many as there can be, and how near two of them begin.
