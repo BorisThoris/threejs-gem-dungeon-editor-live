@@ -98,13 +98,12 @@ impl World {
     }
     fn floor_struck(&mut self, x: f32, y: f32, damage: i32) {
         let g = self.underfoot(x, y);
-        if g.wet.is_some() || self.pools.at(x, y).is_some_and(|p| p.1 > 0.05) { return self.say("The water takes the blow."); }
-        self.point_wears(g.stuff);
-        self.struck_stuff(g.stuff, x, y, 0.03, damage);
-        // What was rooted there comes out with the point.
-        if self.floor.is_land() { self.green_trod(x, y, crate::tuning::sod::UPROOTS); }
+        if g.wet.is_some() || self.pools.at(x, y).is_some_and(|(s, deep)| deep > 0.05 && (!self.floor.is_land() || gem_matter::bank::rests(s).is_none())) { return self.say("The water takes the blow."); }
         let at = self.floor.idx(x, y);
-        let by = (damage as f32 * self.digs_into(g.stuff) / (crate::masonry::stands(g.stuff) * DEEP)).smaller(AT_MOST);
+        let of = self.soil_bed(at).unwrap_or(g.stuff);
+        self.point_wears(of);
+        self.struck_stuff(of, x, y, 0.03, damage);
+        let by = (damage as f32 * self.digs_into(of) / (crate::masonry::stands(of) * DEEP)).smaller(AT_MOST);
         if let Some(why) = self.floor_bitten(at, by) {
             if why == LINING { self.emit(Ev::Clang, x, y, 0.6); }
             return self.say(why);
@@ -114,6 +113,7 @@ impl World {
     /// Takes a share of the floor's thickness. Where a lining lies below it, the rock thins only as far as the lining.
     pub(crate) fn floor_bitten(&mut self, at: usize, by: f32) -> Option<&'static str> {
         if by <= 0. || self.links().hole_at(self.floor.place, (at as i32 % self.floor.w) as f32 + 0.5, (at as i32 / self.floor.w) as f32 + 0.5) { return None; }
+        if self.floor.is_land() { return self.soil_bitten(at, by); }
         let slab = self.floor.things.iter().position(|t| t.kind == ThingKind::Slab && !t.gone && self.floor.idx(t.x, t.y) == at);
         let slab = match slab {
             Some(i) => i,
@@ -132,7 +132,6 @@ impl World {
     /// Why nobody digs down there, if that is so.
     fn stays_shut(&self, at: usize) -> Option<&'static str> {
         let f = &self.floor;
-        if f.is_land() { return Some("The ground shuts again behind the point."); }
         if self.depth == 0 || self.depth >= FLOORS { return Some("There is nothing but rock under this."); }
         let (x, y) = (at as i32 % f.w, at as i32 / f.w);
         let shut = shuts(f, at) || f.door_at[at] >= 0 || f.tiles[at] != Tile::Floor || f.deck_over(at).is_some();

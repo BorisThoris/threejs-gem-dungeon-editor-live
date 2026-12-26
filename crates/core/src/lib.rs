@@ -137,6 +137,7 @@ mod save;
 pub mod scene;
 pub mod shields;
 pub mod picks;
+mod scoops;
 pub mod perches;
 pub mod snaps;
 pub mod shine;

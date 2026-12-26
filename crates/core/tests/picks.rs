@@ -236,6 +236,43 @@ fn down(w: &mut World, far: f32) {
     w.step(&Input { attack: true, ..i });
     go(w, &i, 0.75);
 }
+/// Two strikes in each stretch remove real ground and leave the same soil somewhere else.
+#[test]
+fn the_pick_cuts_a_walkable_trench_and_moves_its_soil() {
+    use gem_matter::Stuff;
+    let mut w = World::lab_glade(3, sky::Weather { hour: 12., warm: 14., ..Default::default() });
+    w.lab_pick();
+    w.lab_stand(22.5, 32.5);
+    let at = [(23.5, 32.5), (24.5, 32.5), (25.5, 32.5)];
+    let of = at.map(|(x, y)| w.floor.idx(x, y));
+    let before = of.map(|i| w.floor.ground[i]);
+    let soil = w.pools.all_of(Stuff::Earth);
+    for ((x, y), i) in at.into_iter().zip(of) {
+        let start = w.floor.ground[i];
+        for strike in 0..2 {
+            let far = x - w.player.x;
+            let base = w.floor.ground[i];
+            let pitch = ((w.floor.ground_at(x, y) - w.player.z - EYE_H + 0.1) / far).atan();
+            let aim = Input { aim: Some(0.), pitch, ..Default::default() };
+            w.step(&Input { attack: true, ..aim });
+            go(&mut w, &aim, 0.8);
+            assert!(w.floor.ground[i] < base - 0.03, "strike {strike} at {x},{y}: {}", w.notice);
+        }
+        assert!(w.floor.ground[i] < start - 0.1);
+        for _ in 0..90 {
+            if w.player.x >= x - 0.05 { break; }
+            w.step(&Input { aim: Some(0.), mx: 0.4, ..Default::default() });
+        }
+        assert!((w.player.x - x).abs() < 0.1, "cannot walk into the cut at {x},{y}: {}", w.player.x);
+    }
+    let removed = before.into_iter().zip(of).map(|(old, i)| old - w.floor.ground[i]).sum::<f32>();
+    let cells = gem_core::tuning::wet::CELLS.pow(2) as f32;
+    assert!((w.pools.all_of(Stuff::Earth) - soil - removed * cells).abs() < 0.001);
+    let again = World::save_unpack(&w.save_pack()).0.expect("a save");
+    assert_eq!(of.map(|i| again.floor.ground[i]), of.map(|i| w.floor.ground[i]));
+    w.audit().unwrap();
+}
+
 /// Somewhere on a real floor with level ground before it, and nothing on that.
 fn stands_on(n: u32, w: &World) -> Option<(f32, f32)> {
     let f = &w.floor;
