@@ -206,7 +206,7 @@ impl World {
         let place = (at.0, at.1, h);
         let speed = 1. + 0.3 * force;
         let weak = self.building.weak_at(m.x, m.y).is_some();
-        let grain_wall = weak && !self.floor.is_land() || self.yard_grain_wall(m.x, m.y);
+        let grain_wall = self.grain_wall(m.x, m.y);
         if grain_wall {
             if cuts_crack { self.loosen_wall_grains(m.x, m.y, chip, (of, rgb), place, way, speed); }
         } else {
@@ -222,6 +222,10 @@ impl World {
     fn yard_grain_wall(&self, x: i32, y: i32) -> bool {
         self.floor.walls.plots.get((y * self.floor.w + x) as usize).is_some_and(|p| p.way == crate::tuning::bond::MEGALITHIC)
             && self.wall_gives(x, y)
+    }
+
+    pub(crate) fn grain_wall(&self, x: i32, y: i32) -> bool {
+        self.floor.inside(x, y) && (self.building.weak_at(x, y).is_some() && !self.floor.is_land() || self.yard_grain_wall(x, y))
     }
 
     #[allow(clippy::too_many_arguments)]
@@ -330,7 +334,7 @@ impl World {
                 let of = self.wall_of(at.0, at.1, up, s);
                 let way = (s.1 as f32).arctangent2(s.0 as f32);
                 let at = (at.0, at.1, up);
-                if self.building.weak_at(bx, by).is_some() && !self.floor.is_land() || self.yard_grain_wall(bx, by) {
+                if self.grain_wall(bx, by) {
                     self.loosen_wall_grains(bx, by, chip, of, at, way, 2.);
                 } else {
                     let out = self.building.mark(bx, by, chip);

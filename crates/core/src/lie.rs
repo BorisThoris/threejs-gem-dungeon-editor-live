@@ -299,3 +299,24 @@ fn a_chipped_wall_leaves_air_in_the_world_column() {
     assert_eq!(query(&w.floor), Stands::Air(w.floor.place));
     assert_eq!(Whole::new(w.floor.seed, &w.floor).stands(a - 1, b, z), Stands::Built(w.floor.place));
 }
+
+#[test]
+fn a_chip_takes_individual_grains_on_both_sides_of_a_tile_edge() {
+    use crate::{World, building::Chip};
+    use gem_matter::GRAIN;
+    let mut w = World::above(crate::land::LAND, crate::Delver::ALL[0]);
+    let (x, y) = (47, 48);
+    let h = crate::land::YARD_H + 1.125;
+    let near = [x as f32 + 0.875, y as f32 + GRAIN * 0.5, h];
+    let across = [near[0], y as f32 - GRAIN * 0.5, h];
+    let beside = [near[0], y as f32 - 0.5, h];
+    for at in [near, across, beside] { assert!(w.floor.stands_at(at).is_some(), "{at:?} starts filled"); }
+    let chip = Chip { side: 0, along: GRAIN * 0.5, h, r: 0.18 };
+    w.wall_grains(x, y, chip);
+    assert!(w.floor.stands_at(near).is_none());
+    assert!(w.floor.stands_at(across).is_none(), "the tile boundary stops a cut at {across:?}");
+    assert!(w.floor.stands_at(beside).is_some(), "uncut grains in the same stone stay in place");
+    let back = World::resume(&w.save_exact()).unwrap();
+    assert!(back.floor.stands_at(across).is_none());
+    assert!(back.floor.stands_at(beside).is_some());
+}

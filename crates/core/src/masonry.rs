@@ -597,47 +597,69 @@ impl World {
         let walls = &self.floor.walls;
         walls.of[n].into.iter().filter_map(|b| walls.whose(b).map(|(m, k)| (m, k, *b))).filter(|(m, k, _)| walls.of[*m].blocks[*k].there).collect()
     }
+    /// What a live stone holds at this grain of the impact.
+    fn grain_of(walls: &Walls, parts: &[(usize, usize, Into)], g: [i32; 3]) -> Option<(Stuff, usize, usize)> {
+        if walls.grain_out(g) { return None; }
+        let &(n, k, _) = parts.iter().find(|(_, _, b)| (0..3).all(|i| (b.from[i] as i32..b.to[i] as i32).contains(&g[i])))?;
+        let of = walls.of[n].blocks[k].of;
+        crate::crumbs::settles_as(of).map(|_| (of, n, k))
+    }
     /// Remove the grains reached by the hit, starting at the first one still along that line.
     pub(crate) fn wall_grains(&mut self, x: i32, y: i32, chip: crate::building::Chip) -> [u32; Stuff::ALL.len()] {
         let n = self.wall_laid(x, y);
         let (k, on) = axis(chip.side as usize);
-        let bounds = [x * TILE, y * TILE];
-        let edge = bounds[k] + if on { TILE - 1 } else { 0 };
-        let mut at = [bounds[0], bounds[1], (chip.h / GRAIN).floor() as i32];
-        at[1 - k] += (chip.along * TILE as f32).floor().clamp(0., (TILE - 1) as f32) as i32;
-        let walls = &self.floor.walls;
+        let (along, tile) = (1 - k, [x, y]);
+        let edge = tile[k] * TILE + if on { TILE - 1 } else { 0 };
+        let offset = (chip.along * TILE as f32).floor().clamp(0., (TILE - 1) as f32) as i32;
+        let mut at = [x * TILE, y * TILE, (chip.h / GRAIN).floor() as i32];
+        at[along] += offset;
         let parts = self.wall_into(n);
-        let stuff = |g: [i32; 3]| {
-            if walls.grain_out(g) { return None; }
-            let &(n, k, _) = parts.iter().find(|(_, _, b)| (0..3).all(|i| (b.from[i] as i32..b.to[i] as i32).contains(&g[i])))?;
-            let of = walls.of[n].blocks[k].of;
-            crate::crumbs::settles_as(of).map(|_| (of, n, k))
-        };
+        let depth = |d| if on { edge - d } else { edge + d };
         let mut out = [0; Stuff::ALL.len()];
-        let Some(face) = (0..TILE).find(|&d| { at[k] = if on { edge - d } else { edge + d }; stuff(at).is_some() }) else { return out };
-        at[k] = if on { edge - face } else { edge + face };
+        let Some(face) = (0..TILE).find(|&d| { at[k] = depth(d); Self::grain_of(&self.floor.walls, &parts, at).is_some() }) else { return out };
+        at[k] = depth(face);
         let radius = (chip.r / GRAIN).ceil() as i32;
-        let mut removed = vec![];
         let mut per_stone = std::collections::BTreeMap::new();
-        for z in at[2] - radius..=at[2] + radius {
-            for gy in (at[1] - radius).larger(bounds[1])..=(at[1] + radius).smaller(bounds[1] + TILE - 1) {
-                for gx in (at[0] - radius).larger(bounds[0])..=(at[0] + radius).smaller(bounds[0] + TILE - 1) {
-                    let g = [gx, gy, z];
-                    if (on && g[k] > at[k]) || (!on && g[k] < at[k]) { continue; }
-                    let square = (0..3).map(|k| (g[k] - at[k]).pow(2)).sum::<i32>();
-                    if square as f32 * GRAIN * GRAIN <= chip.r * chip.r && let Some((of, n, k)) = stuff(g) {
-                        out[of as usize] += 1;
-                        *per_stone.entry((n, k)).or_insert(0) += 1;
-                        removed.push(g);
+        let (start, end) = (at[along] - radius, at[along] + radius);
+        let side = SIDES[chip.side as usize];
+        for t in start.div_euclid(TILE)..=end.div_euclid(TILE) {
+            let mut here = tile;
+            here[along] = t;
+            let [x, y] = here;
+            let nearby;
+            let parts = if here == tile { &parts } else {
+                let f = &self.floor;
+                let (a, b) = (x + side.0, y + side.1);
+                if !self.grain_wall(x, y) || !f.inside(a, b) || !f.tiles[(b * f.w + a) as usize].open() { continue; }
+                let n = self.wall_laid(x, y);
+                nearby = self.wall_into(n);
+                &nearby
+            };
+            let walls = &self.floor.walls;
+            let mut removed = vec![];
+            for z in at[2] - radius..=at[2] + radius {
+                for a in start.larger(t * TILE)..=end.smaller((t + 1) * TILE - 1) {
+                    for d in face..=(face + radius).smaller(TILE - 1) {
+                        let mut g = at;
+                        (g[k], g[along], g[2]) = (depth(d), a, z);
+                        let square = (d - face).pow(2) + (a - at[along]).pow(2) + (z - at[2]).pow(2);
+                        if square as f32 * GRAIN * GRAIN <= chip.r * chip.r && let Some((of, n, k)) = Self::grain_of(walls, parts, g) {
+                            out[of as usize] += 1;
+                            *per_stone.entry((n, k)).or_insert(0) += 1;
+                            removed.push(g);
+                        }
                     }
                 }
             }
-        }
-        if !removed.is_empty() {
+            if removed.is_empty() { continue; }
             let walls = &mut self.floor.walls;
             let all = walls.removed.entry((y * walls.wide + x) as u32).or_default();
             all.extend(removed);
             all.sort_unstable();
+            walls.stir(x, y);
+        }
+        if !per_stone.is_empty() {
+            let walls = &mut self.floor.walls;
             walls.rev += 1;
             for ((n, k), lost) in per_stone {
                 let b = &mut walls.of[n].blocks[k];
@@ -645,7 +667,6 @@ impl World {
                 walls.loose |= b.sound <= 0.;
                 walls.moves(n);
             }
-            walls.stir(x, y);
         }
         out
     }
