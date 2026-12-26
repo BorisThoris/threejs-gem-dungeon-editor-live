@@ -245,9 +245,10 @@ impl Hands {
     fn pack_does(&mut self, held: bool) { if held == (self.device == Device::Keyboard) { self.press.inventory = true; } else { self.shot.bag = true; } }
     /// The other hand, or the way out of anything, takes back what is up in this one, and does nothing else by it.
     fn thinks_better(&mut self) {
-        if self.raised().is_none() || !(self.shot.kick || self.touch.kick || self.press.back || self.press.pause) { return; }
+        if self.raised().is_none() || !(self.shot.kick || self.touch.kick || self.shot.offhand || self.touch.offhand || self.press.back || self.press.pause) { return; }
         self.puts_back();
         (self.shot.kick, self.touch.kick, self.press.back, self.press.pause) = (false, false, false, false);
+        (self.shot.offhand, self.touch.offhand) = (false, false);
         // On a pad that way out also bars doors.
         self.shot.bar &= self.device != Device::Pad;
     }
@@ -426,6 +427,7 @@ mod tests {
             }
             let (i, p, _) = h.take(0.01, &s);
             assert_eq!((h.raised(), i.kick, p.pause, p.back), (None, false, false, false), "{hand}");
+            assert!(!i.offhand, "putting the item back does not swing");
             match hand { 0 | 1 => h.key(key, false, false, &s, false), 2 => h.pad_release(Button::DPadDown), _ => h.finger(1, x, y, winit::event::TouchPhase::Ended) }
             h.read_fingers(&mut ui, (1., 1.));
             let i = h.take(0.01, &s).0;

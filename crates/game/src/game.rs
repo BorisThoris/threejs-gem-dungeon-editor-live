@@ -444,7 +444,7 @@ impl Game {
         #[cfg(not(target_arch = "wasm32"))]
         if self.party_acts(&a) { return; }
         // What is done from a menu happens between steps, and is as final.
-        self.due |= matches!(a, Action::UseItem(_) | Action::Pack(..) | Action::Swap(..) | Action::Equip(_) | Action::EquipIn(..) | Action::Guess(_) | Action::FaceCrown | Action::ClimbOut | Action::ContinueCycle);
+        self.due |= matches!(a, Action::UseItem(_) | Action::Pack(..) | Action::Swap(..) | Action::Equip(_) | Action::EquipIn(..) | Action::ReadySupport(..) | Action::Guess(_) | Action::FaceCrown | Action::ClimbOut | Action::ContinueCycle);
         let does = self.tape.as_ref().and_then(|_| between(&a));
         match (a, &mut self.world) {
             (Action::Practice, _) => self.visit_yard(),
@@ -496,6 +496,7 @@ impl Game {
             (Action::Work(k), Some(w)) => { if let Err(e) = w.work_bench(k) { self.ui.say(&e); } self.events.append(&mut w.events); }
             (Action::Swap(a, b), Some(w)) => w.swap(a, b),
             (Action::Equip(k), Some(w)) => { let e = w.equip(k); if !e.is_empty() { self.ui.say(&e); } }
+            (Action::ReadySupport(hand, of), Some(w)) => { let e = w.ready_support(hand, of); if !e.is_empty() { self.ui.say(&e); } }
             (Action::EquipIn(hand, k), Some(w)) => { let e = w.equip_in(hand, k); if !e.is_empty() { self.ui.say(&e); } }
             (Action::Guess(n), Some(w)) => { let e = w.guess(&n); self.ui.say(if e.is_empty() { "All three are right, and settle." } else { &e }); }
             (Action::FaceCrown, Some(w)) => { w.face_crown(); self.view = View { yaw: w.player.face, pitch: 0. }; }
@@ -529,6 +530,7 @@ fn between(a: &Action) -> Option<Between> {
         Action::Pack(i, a, b, held) => Between::Pack(*i, *a, *b, *held),
         Action::Equip(k) => Between::Equip(*k),
         Action::EquipIn(hand, k) => Between::EquipIn(*hand, *k),
+        Action::ReadySupport(hand, of) => Between::ReadySupport(*hand, *of),
         Action::Guess(n) => Between::Guess(n.clone()),
         Action::FaceCrown => Between::FaceCrown,
         Action::ClimbOut => Between::ClimbOut,

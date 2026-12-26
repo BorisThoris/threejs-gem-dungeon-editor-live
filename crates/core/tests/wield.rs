@@ -75,3 +75,46 @@ fn the_two_hands_are_kept_in_the_exact_save_and_checkpoint() {
         assert_eq!(at(&saved), [Some(primary), Some(secondary)]);
     }
 }
+
+#[test]
+fn two_torches_can_be_lit_and_tended_separately() {
+    use gem_core::map::ThingKind::Torch;
+    let mut w = bare();
+    let (x, y) = (w.player.x, w.player.y);
+    let room = w.floor.room_of(x, y).max(0) as usize;
+    let first = w.floor.add_thing(Torch, x, y - 0.6, room).id;
+    let second = w.floor.add_thing(Torch, x, y - 1., room).id;
+    step(&mut w, Input::default());
+    assert_eq!(w.prompt.as_ref().map(|p| p.text.as_str()), Some("Take the torch"));
+    for id in [first, second] {
+        step(&mut w, Input { use_: true, ..Default::default() });
+        assert!(w.floor.things[id].gone);
+        step(&mut w, Input::default());
+    }
+    for hand in Hand::ALL { assert!(w.player.torch_held(hand).unwrap().lit); }
+    let lights = w.lights.iter().filter(|l| l.kind == gem_core::LightKind::Torch).count();
+    assert_eq!(lights, 2);
+    step(&mut w, Input { offhand: true, ..Default::default() });
+    step(&mut w, Input { offhand: true, ..Default::default() });
+    assert!(!w.player.torch_held(Hand::Left).unwrap().lit);
+    assert!(w.player.torch_held(Hand::Right).unwrap().lit);
+    step(&mut w, Input::default());
+    step(&mut w, Input { offhand: true, ..Default::default() });
+    assert!(w.player.torch_held(Hand::Left).unwrap().lit, "the other flame lights it again");
+    assert_eq!(w.player.act, Act::Idle);
+}
+
+#[test]
+fn an_offhand_tap_during_the_return_goes_off_when_the_hand_can_move() {
+    let mut w = bare();
+    assert!(w.equip_in(Hand::Left, Weapon::Knife).is_empty());
+    step(&mut w, Input { attack: true, ..Default::default() });
+    let windup = w.player.swing_times().0;
+    while w.player.act_t < windup { step(&mut w, Input::default()); }
+    assert_eq!(w.player.act, Act::Attack);
+    step(&mut w, Input { offhand: true, ..Default::default() });
+    assert_eq!(w.player.weapon_hand(), Hand::Right);
+    for _ in 0..40 { step(&mut w, Input::default()); }
+    assert!(w.events.iter().any(|e| e.kind == Ev::Swing && e.n == Weapon::Knife as usize as f32));
+    assert_eq!(w.player.weapon_hand(), Hand::Left);
+}

@@ -41,6 +41,8 @@ impl World {
         o += &self.odds.to_text();
         let _ = write!(o, " {}", self.player.wounds.to_text());
         let _ = write!(o, " shield={} blades={}", crate::shields::to_text(self.player.gear.shield.as_ref()), self.player.gear.blades_text());
+        if let Some(b) = &p.gear.shield_right { let _ = write!(o, " shield_right={}", crate::shields::to_text(Some(b))); }
+        for h in crate::wield::Hand::ALL { if let Some(t) = p.gear.torch_in(h) { let _ = write!(o, " torch{}={}", h as u8, t.to_text()); } }
         o += &self.player.gear.piece_text();
         let _ = write!(o, " {}", self.player.limbs.to_text());
         if let Some((p, s)) = self.slab.took { let _ = write!(o, " took={p:?}:{s:?}"); }
@@ -139,6 +141,8 @@ impl World {
         p.known = ids(s, "known", Item::from_index);
         p.relics = ids(s, "relics", Relic::from_index);
         p.gear.shield = get(s, "shield").and_then(crate::shields::from_text);
+        p.gear.shield_right = get(s, "shield_right").and_then(crate::shields::from_text);
+        for h in crate::wield::Hand::ALL { p.gear.torches[h.index()] = get(s, if h == crate::wield::Hand::Right { "torch0" } else { "torch1" }).and_then(crate::torches::Torch::from_text); }
         p.gear.blades_from(get(s, "blades").unwrap_or(""));
         if let Some(t) = get(s, "left_blades") { p.gear.fittings_left(t); }
         p.weapons_with(get(s, "piece"))?;

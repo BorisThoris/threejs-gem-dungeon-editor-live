@@ -30,6 +30,7 @@ impl Satchel {
 }
 
 const ARMS: Id = 30;
+const SUPPORT: Id = 100;
 const PAIRS: Id = 40;
 const DO: Id = 60;
 const NAME: Id = 70;
@@ -273,6 +274,22 @@ impl Ui {
             self.end_window(pen);
             return;
         }
+        use gem_core::wield::{Hand, Support};
+        for (row, of) in [Support::Shield, Support::Torch].into_iter().enumerate() {
+            let carried = |h| if of == Support::Shield { p.gear.shield_in(h).is_some() } else { p.gear.torch_in(h).is_some() };
+            if !Hand::ALL.into_iter().any(carried) { continue; }
+            let at = arms.top(bh + 2.);
+            let half = (at.w / 2.).floor();
+            let labels = if of == Support::Shield { ["Shield L", "Shield R"] } else { ["Torch L", "Torch R"] };
+            for (i, hand) in [Hand::Left, Hand::Right].into_iter().enumerate() {
+                let b = r(at.x + half * i as f32, at.y, half - 2., bh);
+                if self.button(pen, SUPPORT + (row * 2 + i) as Id, b, labels[i], self.satchel.moving.is_none()) {
+                    acts.push(Action::ReadySupport(hand, of));
+                }
+                let up = if of == Support::Shield { carried(hand) && (p.shield_selected(hand) || p.shield_free(hand)) } else { p.torch_selected(hand) };
+                if up { pen.icon(Icon::Check, b.right() - 12., b.y + (bh - 7.) * 0.5); }
+            }
+        }
         // The rest are on the full rack with their fittings.
         let rack = if p.weapons.len() > 3 { if ctx.h < 300. { 17. } else { 20. } } else { 24. };
         // For a finger as tall as leaves room for the relics.
@@ -282,12 +299,11 @@ impl Ui {
         for (i, &a) in p.weapons.iter().skip(from).take(slots).enumerate() {
             let at = arms.top(rack);
             let at = r(at.x, at.y, at.w, rack - 2.);
-            use gem_core::wield::Hand;
             let grip = r(at.right() - 31., at.y, 31., at.h);
             let hit = self.nav.item(ARMS + i as Id, r(at.x, at.y, at.w - grip.w, at.h), None);
             let left = self.button(pen, ARMS + 60 + i as Id, grip, "L", true);
-            let held = p.weapon_in(Hand::Right) == Some(a);
-            let held_left = p.weapon_in(Hand::Left) == Some(a);
+            let held = p.visible_weapon_in(Hand::Right) == Some(a);
+            let held_left = p.visible_weapon_in(Hand::Left) == Some(a);
             let k = p.gear.info(a);
             pen.nine(Nine::Slot, r(at.x, at.y, at.w - grip.w, at.h), WHITE);
             let made = p.loot.get(a);

@@ -19,6 +19,7 @@ const PRACTICE: Id = 250;
 const HELD: Id = 300;
 const APPLY: Id = 400;
 const PIN: Id = 401;
+const LEFT_HAND: Id = 402;
 
 #[derive(Default)]
 pub(crate) struct Choices {
@@ -156,18 +157,29 @@ impl Ui {
                     acts.push(Action::SettingsChanged);
                 }
             }
+            use gem_core::wield::Hand;
+            let grip = (*id >= HELD).then_some(*weapon).flatten();
+            if let Some(a) = grip {
+                let b = buttons.foot_right((buttons.w * 0.47).floor());
+                buttons.w -= 4.;
+                if self.button(pen, LEFT_HAND, b, "Equip L", p.visible_weapon_in(Hand::Left) != Some(a)) {
+                    acts.push(Action::EquipIn(Hand::Left, a));
+                    self.nav.focus = *id;
+                    self.nav.pointing = false;
+                }
+            }
             let label = match *id {
                 5 => "Use", 6 if w.biting() => "Stop eating", 6 => "Take a bite", 7 => "Spend gem", 8 => "Release", 15 => "Use", 16 => "Load",
                 1..=4 | 10 | 12 | 14 => "Next", 20..=30 => "Take outfit", 40..=64 => "Buy",
                 72..=76 => "Fit head", 77 => "Fill", 78 => "Rehearse", 80..=95 => "Fit pattern",
                 108 => "Take", 109 => "Salvage", 110 => "Forge", 111 => "Next", 112 | 113 => "Inspect", 114 => "Next", 115 => "Hone",
                 PRACTICE => "Enter yard",
-                HELD.. => if *live { "Equip" } else { "In hand" }, _ => "Apply",
+                HELD.. => "Equip R", _ => "Apply",
             };
-            if self.button(pen, APPLY, buttons, label, *live) {
+            if self.button(pen, APPLY, buttons, label, grip.map_or(*live, |a| p.visible_weapon_in(Hand::Right) != Some(a))) {
                 if *id == PRACTICE { acts.push(Action::Practice); }
                 else if let Some(a) = *weapon && *id >= HELD {
-                    acts.push(if a == Weapon::Found { Action::Equip(a) } else { Action::Bench(40 + a as u8) });
+                    acts.push(Action::EquipIn(Hand::Right, a));
                 } else { acts.push(Action::Bench(*id as u8)); }
                 self.nav.focus = *id;
                 self.nav.pointing = false;

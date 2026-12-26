@@ -47,7 +47,7 @@ pub enum Between { UseItem(usize), Swap(usize, usize), Equip(Weapon), EquipIn(cr
     Wounds(Bites), /// What is done at a forge, an anvil or lit coals: `craft::Work`.
     Mend, Bind(Stuff), Glow, Snuff, Mould(Stuff), Heat, /// Places stay as they are left in this run: said once, before its first step.
     Stays, /// Another run at once, when this one is over, for all who are here.
-    Anew(u32), Pack(usize, usize, usize, Item) }
+    Anew(u32), Pack(usize, usize, usize, Item), ReadySupport(crate::wield::Hand, crate::wield::Support) }
 impl Between {
     pub fn on(&self, w: &mut World) {
         match self {
@@ -56,6 +56,7 @@ impl Between {
             Between::Pack(i, a, b, held) => { w.move_in_pack(*i, *a, *b, *held); }
             Between::Equip(k) => { w.equip(*k); }
             Between::EquipIn(hand, k) => { w.equip_in(*hand, *k); }
+            Between::ReadySupport(hand, of) => { w.ready_support(*hand, *of); }
             Between::Guess(n) => { w.guess(n); }
             Between::FaceCrown => w.face_crown(),
             Between::ClimbOut => w.climb_out(),
@@ -78,6 +79,7 @@ impl Between {
             Between::Swap(a, b) => write!(o, "do swap {a} {b}"),
             Between::Equip(k) => write!(o, "do equip {}", *k as usize),
             Between::EquipIn(hand, k) => write!(o, "do grip {} {}", (*hand == crate::wield::Hand::Left) as u8, *k as usize),
+            Between::ReadySupport(hand, of) => write!(o, "do hold {} {of:?}", *hand as u8),
             Between::Guess(n) => write!(o, "do guess {}", n.iter().map(|(a, b)| format!("{}:{}", *a as usize, *b as usize)).collect::<Vec<_>>().join(",")),
             Between::FaceCrown => write!(o, "do crown"),
             Between::ClimbOut => write!(o, "do climb"),
@@ -108,6 +110,13 @@ impl Between {
                 let (hand, k) = of.split_once(' ')?;
                 let hand = match hand { "0" => crate::wield::Hand::Right, "1" => crate::wield::Hand::Left, _ => return None };
                 Between::EquipIn(hand, Weapon::from_index(k.parse().ok()?)?)
+            }
+            "hold" => {
+                use crate::wield::{Hand, Support};
+                let (h, of) = of.split_once(' ')?;
+                let h = match h { "0" => Hand::Right, "1" => Hand::Left, _ => return None };
+                let of = match of { "Shield" => Support::Shield, "Torch" => Support::Torch, "Weapon" => Support::Weapon, _ => return None };
+                Between::ReadySupport(h, of)
             }
             "guess" => Between::Guess(of.split(',').filter(|p| !p.is_empty()).map(|p| { let (a, b) = p.split_once(':')?; Some((item(a)?, item(b)?)) }).collect::<Option<_>>()?),
             "crown" => Between::FaceCrown,
@@ -499,6 +508,8 @@ fn sums_one(w: &World) -> Vec<(&'static str, u64)> {
                 p.arms.put(&mut out); p.craft.spell.put(&mut out); p.craft.working.put(&mut out);
                 for byte in out.0 { h.n(byte as u64); }
             }
+            for (i, t) in p.gear.torches.iter().enumerate() { if let Some(t) = t { h.n(i as u64); h.f(&[t.left]); h.b(&[t.lit]); h.body(&t.piece.body); } }
+            if let Some(b) = &p.gear.shield_right { h.body(b); h.f(&[p.gear.raise_right]); }
             if let Some((of, b)) = &p.gear.plates { h.n(*of as u64); h.body(b); }
             for (k, e) in p.gear.bound.edges.iter().enumerate() { if let Some(e) = e { h.i(&[k as i32, e.stuff as i32, e.left as i32]); } }
             for (k, c) in p.gear.bound.coats.iter().enumerate() { if let Some(c) = c { h.i(&[k as i32, c.stuff as i32, c.left as i32]); } }

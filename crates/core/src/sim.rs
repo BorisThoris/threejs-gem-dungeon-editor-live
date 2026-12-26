@@ -534,6 +534,7 @@ impl World {
             let input = self.choose_weapon_hand(input);
             let hands = self.hands(&input);
             self.actions(&hands);
+            self.torches_step();
             self.why_mark("you");
             self.power_button(input.power);
             self.fate_acts(false);
@@ -671,7 +672,7 @@ impl World {
         let gloomy = time < self.player.gloom_until;
         if input.lamp {
             self.player.arms.shutter = false;
-            if self.player.weapon_in(crate::wield::Hand::Left).is_some() { self.say("Your left hand is occupied."); }
+            if self.player.weapon_in(crate::wield::Hand::Left).is_some() || self.player.torch_selected(crate::wield::Hand::Left) || self.player.shield_selected(crate::wield::Hand::Left) { self.say("Your left hand is occupied."); }
             else if gloomy { self.say("The lantern will not catch. Find a lit brazier."); }
             else if self.player.lamp_up { self.player.lamp_up = false; self.player.raise = 0.; self.goes_out(x, y, 0.); }
             else if self.player.oil < RAISE_OIL { self.say("Too little in the lantern to raise it."); self.emit(Ev::Deny, x, y, 0.); }
@@ -770,7 +771,7 @@ impl World {
         if input.bag { let e = self.satchel_moves(); if !e.is_empty() { self.say(e); self.emit(Ev::Deny, self.player.x, self.player.y, 0.); } }
         if input.mark && self.player.room >= 0 { let r = &mut self.floor.rooms[self.player.room as usize]; r.marked = !r.marked; }
         let onto = input.drop_key && self.slab_thrown();
-        if input.drop_key && !onto && self.player.keys == 0 && !(self.player.weapon == Weapon::Found && self.lays_found(None)) && !self.lay_shield() { self.lay_down(); }
+        if input.drop_key && !onto && self.player.keys == 0 && !(self.player.weapon == Weapon::Found && self.lays_found(None)) && !self.lays_torch() && !self.lay_shield() { self.lay_down(); }
         if input.drop_key && !onto && self.player.keys > 0 {
             self.player.keys -= 1;
             let (dx, dy) = self.free_near(x, y);
@@ -1150,6 +1151,7 @@ impl World {
             Key => ("Take the iron key".into(), true),
             Drop if self.satchel_at(t.x, t.y).is_some() && self.satchel_wants(t).is_none() => (format!("Take the {}", self.short_name(Item::from_index(t.n as usize)?)), !full),
             Drop => { let it = self.name_of(Item::from_index(t.n as usize)?); if let Some((_, back)) = self.satchel_wants(t) { (format!("Take the {}\nfor the {}", self.short_name(Item::from_index(t.n as usize)?), self.short_name(back)), true) } else { (format!("Take {it}"), !full) } }
+            Torch => self.torch_offer(),
             Satchel => (if p.wears_satchel() { "You have a satchel on your back" } else { "Put the satchel on your back" }.into(), !p.wears_satchel()),
             Chest if !t.on => ("Open the chest".into(), true),
             Slab if crate::ground::open(t) => (if self.satchel_left().is_some() { format!("Let yourself drop{}", crate::bags::WITHOUT) } else { "Let yourself drop. It will hurt".into() }, true),
@@ -1288,6 +1290,7 @@ impl World {
             }
             Vein => { self.floor.things[i].gone = true; self.shed_shards(x, y); self.emit(Ev::Vein, x, y, 0.); self.noise(x, y, noise::HIT, true); self.take_gems(1, x, y); }
             Key => { self.floor.things[i].gone = true; self.player.keys += 1; self.emit(Ev::Key, x, y, 0.); self.say("An iron key. It opens a vault, somewhere on this floor."); }
+            Torch => self.take_wall_torch(i),
             Satchel => { let e = self.satchel_on(i); if !e.is_empty() { self.say(e); } }
             // What goes in for it may have been given its very number: that is not gone.
             Drop => { if !self.satchel_trades(i) { self.floor.things[i].gone = true; } if let Some(item) = Item::from_index(t.n as usize) { self.takes(item); } }
@@ -1876,6 +1879,7 @@ impl World {
         let mut out = std::mem::take(&mut self.lights);
         out.clear();
         if self.player.sees > 2.2 { out.push(Light { x: px, y: py, h: 0.9, radius: self.player.sees, kind: LightKind::Lamp }); }
+        for k in 0..self.seats() { self.seat(k).torch_lights(&mut out); }
         // Below, walls end what one sees long before that. In open country a fire is seen from as far off as things are drawn.
         let (wide, deep) = if self.floor.is_land() { (60., 60.) } else { LIGHTS };
         let near = |x: f32, y: f32| (x - px).abs() < wide && (y - py).abs() < deep;

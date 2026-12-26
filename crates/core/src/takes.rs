@@ -135,8 +135,8 @@ impl Piece {
     /// Whether a charge at the end of it gets to the hand.
     pub(crate) fn leads(&self) -> bool { crate::snaps::runs_up(&self.at, self.fist, |i| self.body.skin.get(i).filter(|s| s.held).map(|s| s.stuff)) }
     /// A line for the checkpoint, and back: which places are filled, with what, and what they come to.
-    fn to_text(&self) -> String { format!("{:?}:{}:{}", self.figure, worth(&self.body), crate::scene::body_text(self.figure, &self.body)) }
-    fn from_text(s: &str) -> Option<Piece> {
+    pub(crate) fn to_text(&self) -> String { format!("{:?}:{}:{}", self.figure, worth(&self.body), crate::scene::body_text(self.figure, &self.body)) }
+    pub(crate) fn from_text(s: &str) -> Option<Piece> {
         let mut f = s.splitn(3, ':');
         let (name, sum) = (f.next()?, f.next()?.parse::<f32>().ok().filter(|n| n.is_finite() && *n >= 0.)?);
         let figure = Figure::ALL.iter().copied().find(|k| format!("{k:?}") == name);
@@ -211,7 +211,7 @@ impl Gear {
 
 impl World {
     /// Whether something on the floor would do for a weapon: it lies there by itself, cool enough to hold.
-    pub fn would_do(&self, l: &Lost) -> bool { l.suit.is_none() && l.shard.is_none() && l.limp.is_none() && l.body.hot == 0 && (holdable(l.figure) && firm(&l.body) && apart(l.figure, &l.body) || full_of(&l.body).is_some()) }
+    pub fn would_do(&self, l: &Lost) -> bool { l.suit.is_none() && l.shard.is_none() && l.limp.is_none() && l.body.hot == 0 && ((holdable(l.figure) || l.figure == Figure::Torch) && firm(&l.body) && apart(l.figure, &l.body) || full_of(&l.body).is_some()) }
     /// Whether the player looks down at something on the floor.
     fn eyes_on(&self, l: &Lost) -> bool {
         let p = &self.player;
@@ -237,6 +237,7 @@ impl World {
             let text = if ok { format!("Take {name} · Tier {} · Q{}", m.tier(), m.quality()) } else { format!("Make room in Finds for {name}.") };
             return Some((d, look, l.id, Prompt { text, x: l.at.0, y: l.at.1, ok }));
         }
+        if l.figure == Figure::Torch { let (text, ok) = self.torch_offer(); return Some((d, look, l.id, Prompt { text, x: l.at.0, y: l.at.1, ok })); }
         let p = Piece::of(l.figure, l.body.clone())?;
         let text = match &self.player.gear.piece { Some(had) => format!("Take up {}, and leave {}", small(p.is.name), small(had.is.name)), None => format!("Take up {}", small(p.is.name)) };
         Some((d, look, l.id, Prompt { text, x: l.at.0, y: l.at.1, ok: true }))
@@ -245,6 +246,7 @@ impl World {
     pub(crate) fn take_up(&mut self, id: u32) {
         let Some(k) = self.lost.iter().position(|l| l.id == id) else { return };
         let l = &self.lost[k];
+        if l.figure == Figure::Torch { return self.take_loose_torch(k); }
         if let Some(m) = l.find() {
             let w = m.weapon();
             if !self.player.loot.add((w, m)) { return self.say("No space for another find."); }
@@ -280,6 +282,7 @@ impl World {
         let piece = self.player.gear.piece.take()?;
         let wear = self.player.gear.wear_of_found();
         self.player.weapons.retain(|w| *w != Weapon::Found);
+        self.clear_other_weapon(Weapon::Found);
         if self.player.weapon == Weapon::Found {
             self.player.blade_lit_until = self.player.blade_lit_until.smaller(self.time);
             let to = Some(self.sim.had).filter(|w| w.info().balls == 0 && self.player.weapons.contains(w)).or_else(|| self.player.weapons.iter().rev().copied().find(|w| w.info().balls == 0)).or(self.player.weapons.first().copied()).unwrap_or_default();
@@ -298,7 +301,7 @@ impl World {
         true
     }
     /// A body comes down from there, with nothing to throw it.
-    fn falls(&mut self, f: Figure, body: Body, parts: &[Part], to: V, wear: Option<Wear>) {
+    pub(crate) fn falls(&mut self, f: Figure, body: Body, parts: &[Part], to: V, wear: Option<Wear>) {
         self.throws_piece(f, body, parts.to_vec(), to, (0., 0.), wear);
         if let Some(l) = self.lost.last_mut() { (l.v, l.spin) = (V::default(), V::default()); }
     }
