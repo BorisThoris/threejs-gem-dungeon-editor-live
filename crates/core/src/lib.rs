@@ -100,6 +100,7 @@ pub mod asks;
 pub mod hooks;
 pub mod house;
 pub mod made;
+mod cellar;
 pub mod minds;
 mod mobs;
 pub mod nature;

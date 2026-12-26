@@ -650,6 +650,9 @@ pub mod bowled {
 
 /// Rooms made of something. See `crate::made`.
 pub mod made {
+    /// Length in tiles of the iron strip, and ice in pool cells across its missing joint.
+    pub const STRIP: i32 = 6;
+    pub const CRYSTAL: f32 = 12.;
     /// What lies under a gate from the start, in full cells.
     pub const WEPT: f32 = 3.;
     /// How many there may be on each floor, by depth - 1, and how far from the way in the first may be, in rooms.

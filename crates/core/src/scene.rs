@@ -37,7 +37,7 @@ impl Place {
         Place::Made(Made::Draft),
         Place::Made(Made::Washhouse), Place::Levels,
         Place::Cavern, Place::Ravine, Place::Roots, Place::Falls,
-        Place::Made(Made::Limepit), Place::Made(Made::Gullet), Place::Made(Made::Adrift),
+        Place::Made(Made::Limepit), Place::Made(Made::Gullet), Place::Made(Made::Adrift), Place::Made(Made::Cellar),
     ] };
     pub fn name(self) -> String { match self { Place::Own => "assay".into(), Place::Made(m) => m.name().into(), Place::Kind(k) => format!("{k:?}").to_lowercase(), Place::Land => "land".into(), Place::Levels => "levels".into(), Place::Falls => "falls".into(), Place::Elder => "elder".into(), Place::Cavern => "cavern".into(), Place::Ravine => "ravine".into(), Place::Odd(o) => format!("odd-{}", o.row().name), Place::Roots => "roots".into() } }
     pub fn named(s: &str) -> Option<Place> { Place::ALL.into_iter().find(|p| p.name() == s).or_else(|| s.strip_prefix("odd-").and_then(crate::odd::Odd::named).map(Place::Odd)) }

@@ -1076,6 +1076,7 @@ impl World {
     /// Whatever there may be in one of its kind besides what runs, where it is.
     pub(crate) fn gives_out(&mut self, i: usize) {
         let (x, y, room, kind) = { let t = &self.floor.things[i]; (t.x, t.y, t.room, t.kind) };
+        if kind == ThingKind::Cage { self.cellar_prize(i); }
         if kind == ThingKind::Coffer { self.coffer_bursts(i, false); }
         if !matches!(kind, ThingKind::Barrel | ThingKind::Crate | ThingKind::Urn) || crate::adrift::remade(&self.floor.things[i]) { return; }
         let r = self.rng().unit();
@@ -1796,6 +1797,12 @@ impl World {
         let solved = self.floor.things.iter().any(|l| l.kind == ThingKind::Lectern && l.room == t.room && l.on);
         if solved { return; }
         self.emit(Ev::Plate, t.x, t.y, t.n as f32);
+        if t.puzzle == Puzzle::None && self.floor.made_of(t.room) == Some(crate::made::Made::Cellar) {
+            let was = std::mem::replace(&mut self.sim.wild, true);
+            self.arc(t.x, t.y);
+            self.sim.wild = was;
+            return;
+        }
         if t.puzzle == Puzzle::Ledger { self.floor.things[i].on = !t.on; return; }
         let Some(m) = &mut self.memory else { return };
         if m.playing || m.room != t.room as i32 { return; }

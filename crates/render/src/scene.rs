@@ -538,7 +538,7 @@ impl Scene {
                 // The ether in the cut lights the room like a small lamp, in the colour of a glim's.
                 Plate if plate_lit(s.world, t) => self.glow(s, [x, y, g + RUNE_UP], RUNE_FAR, light::shown(Figure::Glim).map(|c| c * RUNE), 0.1),
                 // They go up into the wall over them, and that hides them.
-                Bars if s.world.is_none_or(|w| w.prop(t.id).is_none()) => out.put(still(gem_core::cages::made(t), [x, y, g + gem_core::cages::lift(t)], t.face)),
+                Bars | Cage if s.world.is_none_or(|w| w.prop(t.id).is_none()) => out.put(still(gem_core::cages::made(t), [x, y, g + gem_core::cages::lift(t)], t.face)),
                 Banner => out.put(banner(s.world, t, g)),
                 Shopkeeper => out.put(shopkeeper(s.world, t, g, s.alpha)),
                 _ if self.flames.has(t.id as u64) => self.flames.draw(t.id as u64, s.cam.eye, 1., &mut out.live),
@@ -1024,7 +1024,7 @@ fn dress(t: &Thing, floor: &Floor, level: &Level, veins: bool, lit: bool, leaf: 
         // What was under the slab.
         Flag if t.state == 2 => Pose { at: [at[0], at[1], at[2] - 0.12], ..open(Figure::Spikes, 1.) },
         Dart => open(Figure::DartPlate, (t.state > 0) as u8 as f32), Chest => open(Figure::Chest, t.on as u8 as f32),
-        Plate if t.puzzle == Puzzle::None => open(Figure::Plate, t.on as u8 as f32),
+        Plate if t.puzzle == Puzzle::None && floor.made_of(t.room) != Some(gem_core::made::Made::Cellar) => open(Figure::Plate, t.on as u8 as f32),
         Plate => {
             let sign = if t.puzzle == Puzzle::Memory { t.n.clamp(0, 3) as usize } else { 3 + t.n.clamp(1, 6) as usize };
             let down = t.on as u8 as f32;
@@ -1048,7 +1048,7 @@ fn dress(t: &Thing, floor: &Floor, level: &Level, veins: bool, lit: bool, leaf: 
         Sluice => Pose { dead: !gem_core::store::behind(t).is_some_and(gem_matter::bank::sears), ..open(Figure::Sluice, t.t) },
         Wonder if t.n > 0 => still(gem_core::wonders::part(t), at, t.face),
         Lode => Pose { dead: !t.on, ..still(Figure::Lode, at, t.face) },
-        Gland | Rind => return,
+        Gland | Rind | Cage => return,
         Icefast => still(Figure::Icefast, at, askew),
         Sunk => still(Figure::Sunk, at, askew),
         Vent => Pose { dead: t.state == 3 || !t.on, ..open(Figure::Vent, (t.state % 3) as f32 / 2.) },
@@ -1163,6 +1163,20 @@ mod tests {
         let mut to = vec![];
         dress(t, &w.floor, &level, false, false, 1., &mut to);
         assert!(to.is_empty() && w.floor.deck_over(w.floor.idx(x, y)).is_none());
+    }
+
+    #[test]
+    fn the_cellar_switch_has_a_physical_ether_face_and_iron_bars() {
+        let w = World::lab_room(7, gem_core::made::Made::Cellar);
+        let b = w.floor.things.iter().find(|t| t.kind == ThingKind::Cage).unwrap();
+        assert_eq!(gem_core::props::stance(b).unwrap().0, Figure::CageIron);
+        let t = w.floor.things.iter().find(|t| t.room == b.room && t.kind == ThingKind::Plate).unwrap();
+        let mut level = Level::default();
+        level.build(&w.floor);
+        let mut to = vec![];
+        dress(t, &w.floor, &level, false, false, 1., &mut to);
+        let [pan, face] = to[..] else { panic!("expected exactly two pieces"); };
+        assert_eq!((pan.f, face.f, pan.glow), (Figure::PuzzlePlate, Figure::PlateFace, 0.));
     }
 
     #[test]

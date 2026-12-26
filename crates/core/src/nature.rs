@@ -283,6 +283,7 @@ pub fn made_of(m: Made) -> Vec<Stuff> {
         Made::Overgrown => &[Stuff::Creeper],
         Made::Rot => &[Stuff::Blood, Stuff::Fungus],
         Made::Adrift => &[Stuff::Stone],
+        Made::Cellar => &[Stuff::Ice, Stuff::Iron],
         Made::Gullet => &[Stuff::Bile, Stuff::Blood],
         Made::Icehouse => &[Stuff::Ice, Stuff::Water],
         Made::Slagvault | Made::Caldera => &[Stuff::Slag],

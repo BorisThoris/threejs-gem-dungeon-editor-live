@@ -695,5 +695,8 @@ fn page(lay: &Lay, all: &[Bed], x: i32, y: i32, wide: &dyn Fn(&Bed) -> i32) -> V
         if g.high > there.high { *there = g; }
     } } }
     for g in &mut out { if *g == NOTHING { *g = GAP; } }
+    if !lay.roof && let Some(r) = lay.room && lay.f.made_of(r) == Some(crate::made::Made::Cellar) && let Some(strip) = lay.f.cellar_strip() {
+        strip.inlay(&mut out, x, y, lay.f.w);
+    }
     out
 }

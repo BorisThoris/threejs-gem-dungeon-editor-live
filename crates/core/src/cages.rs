@@ -42,7 +42,7 @@ pub fn hangs(f: Figure) -> bool { OF.iter().any(|o| o.1 == f) }
 /// Everything bars are made of.
 pub(crate) fn kinds() -> impl Iterator<Item = Stuff> { OF.iter().map(|o| o.0) }
 /// How far off the ground a thing is held: only bars and ropes are.
-pub fn lift(t: &Thing) -> f32 { match t.kind { ThingKind::Bars => t.t * HIGH, ThingKind::Rope => t.t, _ => 0. } }
+pub fn lift(t: &Thing) -> f32 { match t.kind { ThingKind::Bars | ThingKind::Cage => t.t * HIGH, ThingKind::Rope => t.t, _ => 0. } }
 /// Whether fire takes to a thing. Of most it is enough to know what they are.
 pub fn burns(t: &Thing) -> bool { flammable(t.kind) || t.kind == ThingKind::Bars && stuff(t).row().tinder > 0. }
 /// Where a point is from bars: how far out in front of them, and how far to the side.
@@ -207,7 +207,7 @@ impl World {
             match self.floor.things[i].kind {
                 ThingKind::Scale if beat.is_multiple_of(WEIGHS) => self.by(self.seated(), |w| w.cage_weigh(i)),
                 ThingKind::Plate if beat.is_multiple_of(WEIGHS) => self.plate_feels(i),
-                ThingKind::Bars => {
+                ThingKind::Bars | ThingKind::Cage => {
                     if !self.floor.things[i].gone && beat.is_multiple_of(EVERY) { self.cage_weathers(i); }
                     if !self.floor.things[i].gone && beat.is_multiple_of(WEIGHS) { self.cage_pulled(i); }
                     self.cage_moves(i);
@@ -219,6 +219,7 @@ impl World {
 
     /// What pulls at bars: whatever pan has a whole chain to them, and somebody who hauls and has not walked off.
     fn cage_pulled(&mut self, i: usize) {
+        if self.floor.things[i].kind == ThingKind::Cage { return; }
         let all = &self.floor.things;
         let pans = all.iter().filter(|t| t.kind == ThingKind::Scale && !t.gone && t.state > 0 && self.pull_ends(t.id) == Some(i)).map(|t| t.state).max().unwrap_or(0);
         let mut v = all[i].v;
@@ -250,6 +251,7 @@ impl World {
             self.sim.dirty = true;
         }
         (self.floor.things[i].on, self.floor.things[i].solid) = (on, !on);
+        if on && !was && self.floor.things[i].kind == ThingKind::Cage { self.cellar_prize(i); }
         if on != was { self.emit(if on { Ev::GrateLift } else { Ev::GrateDrop }, x, y, 0.); self.noise(x, y, HEARD, false); }
     }
     fn cage_under(&self, t: &Thing) -> bool {

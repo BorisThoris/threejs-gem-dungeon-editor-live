@@ -151,7 +151,7 @@ pub enum ThingKind {
     /// See `crate::carts`.
     Cart,
     Vent, Bulge, Shard,
-    Icefast, Sunk, Gland, Rind, Lode,
+    Icefast, Sunk, Gland, Rind, Lode, Cage,
 }
 pack_enum!(ThingKind {
     Gem, Chest, Key, Brazier, Torch, Pillar, Barrel, Crate, Urn, Statue, Table, Shelf, Bones, Rubble, Web, Mushroom, Banner, Spikes, Dart, Flag,
@@ -176,7 +176,7 @@ pack_enum!(ThingKind {
     Hatch,
     Cart,
     Vent, Bulge, Shard,
-    Icefast, Sunk, Gland, Rind, Lode,
+    Icefast, Sunk, Gland, Rind, Lode, Cage,
 });
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
 pub enum Goods { #[default] None, /// The nth relic the shop offers.
@@ -277,7 +277,7 @@ pack!(Floor {
 
 pub fn is_solid(k: ThingKind) -> bool {
     use ThingKind::*;
-    if k == Bars { return true; }
+    if matches!(k, Bars | Cage) { return true; }
     matches!(k, Chest | Brazier | Pillar | Barrel | Crate | Urn | Statue | Table | Stand | Shopkeeper | Font | Lectern | Plinth | Forge | Anvil | Tub | Cask | Cauldron | Sac
         | Jar | Lodestone
         | Post | Lamppost
@@ -311,7 +311,7 @@ pub fn is_set(k: ThingKind) -> bool { matches!(k, ThingKind::Ore | ThingKind::Gl
 pub fn holds_roof(k: ThingKind) -> bool { matches!(k, ThingKind::Pillar | ThingKind::Post) }
 pub fn is_breakable(k: ThingKind) -> bool { crate::green::is_wood(k) || crate::garden::is_garden(k) || matches!(k, ThingKind::Barrel | ThingKind::Crate | ThingKind::Urn | ThingKind::Table | ThingKind::Shelf | ThingKind::Tub | ThingKind::Cask | ThingKind::Sac | ThingKind::Sporecap
     | ThingKind::Jar | ThingKind::Lodestone
-    | ThingKind::Sluice | ThingKind::Cleat | ThingKind::Lamppost | ThingKind::Bars
+    | ThingKind::Sluice | ThingKind::Cleat | ThingKind::Lamppost | ThingKind::Bars | ThingKind::Cage
     | ThingKind::Coffer | ThingKind::Bulge | ThingKind::Icefast | ThingKind::Gland | ThingKind::Lode | ThingKind::Rind
     | ThingKind::Wonder
     | ThingKind::Ledge | ThingKind::Bed
