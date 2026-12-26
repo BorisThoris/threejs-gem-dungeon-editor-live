@@ -6,8 +6,7 @@ use crate::pages::{Area, Burnt, Hangs};
 use gem_core::beams::{Beams, Spar};
 use gem_core::paving::TILE;
 use gem_matter::Stuff;
-use gem_matter::hash;
-use gem_matter::lay::{self, Laid, Lies, Of};
+use gem_matter::lay::Laid;
 
 /// Steps in which one sees that there is less of it, and that fire was at it.
 const STEPS: f32 = 15.;
@@ -16,10 +15,6 @@ const WHOLE: f32 = 0.95;
 /// How far to both sides of its thinnest place a pick hews it, and how far fire eats it, in grains.
 const HEWN: i32 = 6;
 const EATEN: i32 = 12;
-/// How long the ends of a broken one are, and its splinters, from and to; and how broad one of those is.
-const STUB: (i32, i32) = (11, 30);
-const SPLINTER: (i32, i32) = (3, 11);
-const SLIVER: i32 = 2;
 /// What is left of wood when it is out.
 const COAL: [f32; 3] = [23., 20., 19.];
 /// Wood that has not been in the air for long, and how much of that one sees where it was hewn.
@@ -32,7 +27,11 @@ pub(crate) fn look(b: &Beams) -> u32 {
     b.spars.iter().fold(1, |a: u32, s| {
         let whole = !s.gone && s.left >= WHOLE;
         let is = if whole { 0 } else { 1 + s.gone as u32 + ((steps(s.left) as u32) << 2) + ((steps(s.burnt) as u32) << 6) + ((s.cut as u32) << 10) };
-        a.wrapping_mul(0x0100_0193) ^ is
+        let key = crate::pages::page_key(a, is);
+        if !s.gone { return key; }
+        // A missing wall takes the end that was fastened to it, even after the initial break.
+        let support = s.free[0] as u32 | (s.free[1] as u32) << 1 | (s.heat as u32) << 2;
+        crate::pages::page_key(crate::pages::page_key(key, support), s.left.to_bits())
     })
 }
 /// The lengths one sees of it.
@@ -40,9 +39,9 @@ pub(crate) fn pieces(s: &Spar, area: Area, tree: impl Fn(u32) -> u32, to: &mut V
     let wood = s.of == Stuff::Wood;
     // The wedges of a rib stand together or not at all.
     if s.gone && !wood { return; }
-    let id = (s.along as u32) << 31 ^ (s.at as u32) << 12 ^ s.from as u32;
-    let whim = |n: u32, (a, b): (i32, i32)| a + (hash(id.wrapping_mul(64).wrapping_add(n)) * (b - a + 1) as f32) as i32;
     let (broad, long) = (s.broad(), s.to - s.from);
+    // The low bits of the original paving bed's id are its starting x.
+    let stock = if s.along == 0 { s.from } else { s.at - broad / 2 } as u32;
     let burnt = (s.burnt > 0.).then(|| Burnt { much: steps(s.burnt * 2.5), about: s.from + s.cut, far: EATEN });
     let notch = !s.gone && s.burnt <= 0.;
     let mut put = |a: i32, b: i32, side: (i32, i32), deep: i32, ends: [bool; 2]| {
@@ -50,7 +49,7 @@ pub(crate) fn pieces(s: &Spar, area: Area, tree: impl Fn(u32) -> u32, to: &mut V
         let (mut from, mut to_) = ([0; 2], [0; 2]);
         (from[s.along], to_[s.along]) = (s.from + a, s.from + b);
         (from[1 - s.along], to_[1 - s.along]) = (s.at - broad / 2 + side.0, s.at - broad / 2 + side.1);
-        to.push(Hangs { from, to: to_, deep, wood: None, tree: if wood { tree(id >> 5) } else { 0 }, area, way: s.along, ends, burnt, fresh: notch && deep < s.thick });
+        to.push(Hangs { from, to: to_, deep, wood: None, tree: if wood { tree(stock) } else { 0 }, area, way: s.along, ends, burnt, fresh: notch && deep < s.thick });
     };
     if !s.gone {
         if s.left >= WHOLE { return put(0, long, (0, broad), s.thick, [false; 2]); }
@@ -61,16 +60,11 @@ pub(crate) fn pieces(s: &Spar, area: Area, tree: impl Fn(u32) -> u32, to: &mut V
         put(b, long, (0, broad), s.thick, [true, false]);
         return;
     }
-    for (end, room) in [(0, s.cut), (1, long - s.cut)] {
-        // However short it was, there is a gap one sees.
-        let n = whim(end * 20, STUB).min(room * 3 / 5);
-        if n <= SLIVER { continue; }
-        let mut out = |from: i32, to: i32, side, deep, ends: [bool; 2]| if end == 0 { put(from, to, side, deep, ends) } else { put(long - to, long - from, side, deep, [ends[1], ends[0]]) };
-        out(0, n, (0, broad), s.thick, [false, true]);
-        for k in 0..broad / SLIVER {
-            let more = whim(end * 20 + 2 + k as u32 * 2, SPLINTER).min(room - n - 2);
-            if more > SLIVER { out(n, n + more, (k * SLIVER, (k + 1) * SLIVER), whim(end * 20 + 3 + k as u32 * 2, (1, s.thick)), [false, true]); }
-        }
+    for end in 0..2 {
+        let Some(split) = s.split(end) else { continue };
+        let mut out = |from: i32, to: i32, side, deep| if end == 0 { put(from, to, side, deep, [false, true]) } else { put(long - to, long - from, side, deep, [true, false]) };
+        out(0, split.stub, (0, broad), s.thick);
+        for (u, more, deep) in split.fibres() { out(split.stub, split.stub + more, (u, u + 2), deep); }
     }
 }
 /// A grain of it where a pick has been at it.
@@ -79,21 +73,24 @@ pub(crate) fn hewn(g: &Laid) -> Laid {
     for (c, pale) in to.rgb.iter_mut().zip(PALE) { *c = (*c as f32 * (1. - SEEN) + pale * SEEN).round() as u8; }
     to
 }
-/// A grain of it, as black as fire has made it there: blackest where it was longest, and in scales towards the end.
-pub(crate) fn charred(g: &Laid, burnt: Option<Burnt>, u: i32, v: i32) -> Laid {
+/// A grain of it, as black as fire has made it there: blackest where it was longest, and fading with distance from the burn.
+pub(crate) fn charred(g: &Laid, burnt: Option<Burnt>, u: i32) -> Laid {
     let Some(b) = burnt else { return *g };
     let past = ((u - b.about).abs() - b.far).max(0) as f32 / TILE as f32;
-    let k = b.much as f32 / STEPS * (1. - past) * 1.25 - 0.5 * past * hash((u.div_euclid(2) as u32).wrapping_mul(131) ^ (v.div_euclid(2) as u32) << 20);
+    let k = b.much as f32 / STEPS * (1. - past) * 1.25;
     let k = k.clamp(0., 0.94);
     let mut to = *g;
     for (c, coal) in to.rgb.iter_mut().zip(COAL) { *c = (*c as f32 * (1. - k) + coal * k).round() as u8; }
     to
 }
-/// What it is like inside, where it broke: long pale fibres, seen from their ends.
-pub(crate) fn heart(u: i32, v: i32, tree: u32) -> Laid {
-    let r = hash((u as u32).wrapping_mul(97) ^ (v as u32) << 9 ^ tree << 17);
-    let g = Lies { of: Of::Oak, high: r * 2., tone: 1.5 + 2. * r };
-    lay::seen(g, |_, _| g.high)
+/// Follow the same fibres that reach this end from the side and underside of the timber.
+pub(crate) fn heart(side: &Laid, under: &Laid) -> Laid {
+    let mut g = hewn(under);
+    let edge = hewn(side);
+    for (c, e) in g.rgb.iter_mut().zip(edge.rgb) { *c = ((*c as u16 + e as u16) / 2) as u8; }
+    g.normal = [0., 0., 1.];
+    g.out = 0.;
+    g
 }
 
 #[cfg(test)]
@@ -131,10 +128,25 @@ mod tests {
         assert!(seen(spar(false, 1., 0.)) != seen(spar(false, 0.6, 0.)) && seen(spar(false, 0.6, 0.)) != seen(spar(true, 0.6, 0.)));
     }
     #[test]
+    fn breaking_the_bearing_wall_removes_just_its_own_end() {
+        let mut s = spar(true, 0.4, 0.);
+        let key = |s: &Spar| { let mut b = Beams::default(); b.spars.push(s.clone()); look(&b) };
+        let held = key(&s);
+        let all = of(&s);
+        s.free[0] = true;
+        assert_ne!(held, key(&s));
+        let one = of(&s);
+        assert!(one.len() < all.len() && !one.is_empty());
+        assert!(one.iter().all(|h| h.from[s.along] >= s.from + s.cut));
+        s.free[1] = true;
+        assert!(of(&s).is_empty());
+    }
+    #[test]
     fn what_burnt_is_black_where_the_fire_was_and_not_far_from_there() {
         let s = spar(false, 0.5, 0.5);
         let b = of(&s)[0].burnt;
-        let sum = |u: i32| { let g = charred(&heart(3, 1, 1), b, s.from + u, 0); g.rgb.iter().map(|c| *c as i32).sum::<i32>() };
+        let grain = crate::pages::log(s.broad(), s.thick, 0);
+        let sum = |u: i32| { let g = charred(&heart(&grain[3], &grain[1]), b, s.from + u); g.rgb.iter().map(|c| *c as i32).sum::<i32>() };
         assert!(sum(s.cut) < 120 && sum(s.cut + 3 * TILE) > 2 * sum(s.cut), "{} {}", sum(s.cut), sum(s.cut + 3 * TILE));
         assert!(of(&spar(false, 0.5, 0.))[0].burnt.is_none());
     }

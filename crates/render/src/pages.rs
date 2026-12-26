@@ -181,7 +181,7 @@ fn ink() -> &'static Ink {
     })
 }
 
-fn page_key(a: u32, tile: u32) -> u32 { (a ^ tile).wrapping_mul(0x0100_0193) }
+pub(crate) fn page_key(a: u32, tile: u32) -> u32 { (a ^ tile).wrapping_mul(0x0100_0193) }
 
 impl Pages {
     pub fn rows(&self) -> usize { self.rows.max(self.fields.deep().div_ceil(N)) }
@@ -645,16 +645,22 @@ impl Pages {
     fn timber(&mut self, b: &Hangs, first: usize) {
         let (from, long) = (b.from[b.way], b.to[b.way] - b.from[b.way]);
         let (left, top) = (first % ACROSS * N, first / ACROSS * N);
-        for (k, g) in log(b.broad(), b.deep, b.tree - 1).iter().enumerate() {
+        let stock = log(b.broad(), b.deep, b.tree - 1);
+        for (k, g) in stock.iter().enumerate() {
             // It goes round after so many grains, and lies there from where it does in the world.
             let (v, u) = (k / lay::ROUND as usize, (k as i32 % lay::ROUND - from).rem_euclid(lay::ROUND));
-            for u in (u..long).step_by(lay::ROUND as usize) { self.put((left + u as usize, top + v), &crate::joists::charred(&if b.fresh { crate::joists::hewn(g) } else { *g }, b.burnt, from + u, v as i32)); }
+            for u in (u..long).step_by(lay::ROUND as usize) { self.put((left + u as usize, top + v), &crate::joists::charred(&if b.fresh { crate::joists::hewn(g) } else { *g }, b.burnt, from + u)); }
         }
-        // Where it was broken off one looks into it.
-        if b.ends != [false; 2] { for v in 0..b.deep { for u in 0..b.broad().min(long) {
-            self.put((left + u as usize, top + (2 * b.deep + b.broad() + v) as usize), &crate::joists::charred(&crate::joists::heart(u, v, b.tree), b.burnt, b.burnt.map_or(0, |f| f.about), v));
-        } } }
-        self.sent(Part { at: (left, top), size: ((long as usize).next_multiple_of(SPARE), N) });
+        // A cut face spans the width even on a splinter shorter than it is broad.
+        if b.ends != [false; 2] {
+            let at = if b.ends[0] { from } else { from + long - 1 };
+            let grain = |row: i32| &stock[(row * lay::ROUND + at.rem_euclid(lay::ROUND)) as usize];
+            for v in 0..b.deep { for u in 0..b.broad() {
+                let face = crate::joists::heart(grain(v), grain(b.deep + u));
+                self.put((left + u as usize, top + (2 * b.deep + b.broad() + v) as usize), &crate::joists::charred(&face, b.burnt, at));
+            } }
+        }
+        self.sent(Part { at: (left, top), size: ((long.max(b.broad()) as usize).next_multiple_of(SPARE), N) });
     }
 }
 /// Every room, and every piece of passage whose tiles lie side by side and go one way; the tiles of each row by row.

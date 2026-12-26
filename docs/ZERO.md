@@ -28,7 +28,6 @@ that goes by the name of a thing or a place (21, 22, 57 to 59), and a noise that
 | 22 | The tint of shadow, light and air by the name of the place | flame21 |
 | 23 | The glow in the walls of Ember | zero1 |
 | 24 | Grass and flowers: all blades of a tile follow one tuft | zero3 |
-| 39 | Splinters and cut faces on broken joists | cavein |
 | 40 | Earth behind a torn wall | soil18 |
 | 42 | Ripples, cracks of ice, crust, charge and the edge of what lies in pools | water8 |
 | 43 | Streams and falls: froth, bed, wet rock, mist | water8 |
@@ -173,8 +172,7 @@ are packed or told apart, the camera, the time a pose is at, and the noise itsel
 | grass.rs | 2 | 24 |
 | hands.rs | 13 | 0, 75 |
 | heaps.rs | 3 | 69 |
-| joists.rs | 7 | 39 |
-| level.rs | 9 | 39 |
+| level.rs | 9 | 0 |
 | lib.rs | 21 | 0 |
 | pack_motion.rs | 3 | 0 |
 | pages.rs | 1 | 0 |

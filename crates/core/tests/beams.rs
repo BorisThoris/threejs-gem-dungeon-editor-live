@@ -67,18 +67,24 @@ fn without_the_beam_under_them_joists_reach_too_far() {
 #[test]
 fn a_rib_without_a_wedge_is_none() {
     // Vault ribs can also be bone. Exercise the stone wedge specifically.
-    let (b, k) = rooms(Way::Vault).into_iter().find_map(|(_, b)| {
-        let k = b.spars.iter().position(|s| s.of == Stuff::Stone && !s.bears.is_empty())?;
-        Some((b, k))
-    }).expect("a load-bearing stone rib");
-    assert_eq!(b.spars[k].of, Stuff::Stone);
+    let (b, k, p) = rooms(Way::Vault).into_iter().find_map(|(_, b)| {
+        let (k, p) = b.spars.iter().enumerate().find_map(|(k, s)| {
+            if s.of != Stuff::Stone || s.bears.is_empty() { return None; }
+            let mut p = [0; 2];
+            (p[s.along], p[1 - s.along]) = (s.from + 1, s.at);
+            // The first wedge must be uncovered by a crossing rib or kerb.
+            let clear = b.spars.iter().enumerate().all(|(i, other)| i == k ||
+                !(other.from..other.to).contains(&p[other.along]) ||
+                (p[1 - other.along] - other.at).abs() > other.broad() / 2);
+            clear.then_some((k, p))
+        })?;
+        Some((b, k, p))
+    }).expect("an exposed load-bearing stone rib");
+    assert_eq!(b.over(p[0], p[1]), Some((k, 1)));
     let mut c = b.clone();
     c.spars[k].left = 0.;
     assert_eq!(c.settles(), b.spars[k].bears);
-    let s = &b.spars[k];
-    let mut p = [0; 2];
-    (p[s.along], p[1 - s.along]) = (s.from + 1, s.at);
-    assert_eq!(b.over(p[0], p[1]), Some((k, 1)));
+    assert_eq!(c.over(p[0], p[1]), None);
 }
 
 /// A real room with a roof of that kind, and one of the lengths over it that has slabs on it and nothing across.
@@ -218,4 +224,36 @@ fn whatever_lay_on_a_wall_that_is_out_has_a_free_end() {
     println!("free ends with one tile out: {one:?}, with both: {two:?}");
     assert!(one.is_empty(), "{one:?}");
     assert_eq!(two, [(1, 4 * TILE, 2 * TILE, [true, false])]);
+}
+
+/// A wood fracture emits a grain from the loose side of each torn strip. It cannot
+/// produce masonry or salvage, or leave fibres joined to a missing bearing.
+#[test]
+fn the_splinters_come_from_the_ends_of_the_broken_joist() {
+    let (mut w, room, k) = under(Way::Joists);
+    let s = Beams::of(&w.floor, room).spars[k].clone();
+    let (x, y) = mid(&s);
+    let before = w.grains.len();
+    assert!(w.beam_worn(x, y, 1.4));
+    let broken = &w.building.beams[0].spars[k];
+    assert!(broken.gone);
+    let chips = &w.grains[before..];
+    let mut count = 0;
+    for end in 0..2 {
+        let split = broken.split(end).unwrap();
+        for (u, more, _) in split.fibres() {
+            let at = if end == 0 { s.from + split.stub + more } else { s.to - split.stub - more - 1 };
+            assert!(chips.iter().any(|g| {
+                let p = [g.x, g.y].map(|v| (v * TILE as f32).round() as i32);
+                g.stuff == Stuff::Wood && g.worth == 0. && g.h > 0. &&
+                    ([g.x, g.y][s.along] * TILE as f32 - at as f32 - 0.5).abs() < 0.001 &&
+                    p[1 - s.along] == s.at - s.broad() / 2 + u + 1
+            }), "no chip at {end}/{at} across {u} of {broken:?}");
+            count += 1;
+        }
+    }
+    assert!((1..=8).contains(&count));
+    let mut unseated = broken.clone();
+    unseated.free[0] = true;
+    assert!(unseated.split(0).is_none() && unseated.split(1).is_some());
 }
