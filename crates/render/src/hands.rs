@@ -215,6 +215,17 @@ impl Hands {
         self.grips.clear();
         self.flame = None;
         let p = &w.player;
+        if p.climbing() || p.motion.swim {
+            let bled = (p.wounds.of(Ail::Bleed) * 8.).ceil() as u32;
+            let phase = if p.climbing() { p.z * 5. } else { cam.stride * TAU };
+            let stroke = phase.sin();
+            for (f, side) in [(Figure::ArmSatchelLeft, -1.), (Figure::ArmSatchelRight, 1.)] {
+                let grip = if p.climbing() { V(0.65, 0.20 * side, -0.02 + side * stroke * 0.11) }
+                    else { V(0.54 + side * stroke * 0.16, 0.25 * side, -0.25 + side * stroke * 0.06) };
+                out.held(f, self.arm(f, None, p, bled), Do::Idle, 0., grip, cam, 0., 0.);
+            }
+            return;
+        }
         if let Some(work) = p.using {
             self.use_item(w, work, cam, out);
             self.up = 1.;
@@ -275,7 +286,7 @@ impl Hands {
 
         // The hands trail behind the eyes, and roll with the feet. In pixels, then in units at arm's length.
         self.still += dt;
-        let gait = if bob { cam.gait } else { 0. };
+        let gait = if bob && p.vz == 0. && !p.motion.slide { cam.gait } else { 0. };
         let step = cam.stride * TAU / 2.;
         let (bx, by) = (step.sin() * 11. * gait, (step * 2.).cos() * 5. * gait + 3. * gait);
         let breath = (self.still * 1.7).sin() * 1.6;
@@ -305,7 +316,7 @@ impl Hands {
         } else if weapon == Weapon::Bailiff && p.arms.load > 0. { (Do::Open, 1. - p.arms.load / arms::LOAD) }
         else if weapon == Weapon::Maul && p.arms.wedged { (Do::Kneel, 1.) }
         else if time < self.lever { (Do::Rise, 1. - (self.lever - time) / arms::LEVER) }
-        else if weapon == Weapon::Greatsword && p.act == Act::Kick { (Do::Attack, (p.act_t / kick::WINDUP * 3. / 7.).min(1.)) }
+        else if weapon == Weapon::Greatsword && p.act == Act::Kick { (Do::Attack, (p.act_t / p.kick_windup() * 3. / 7.).min(1.)) }
         else if t >= whole { (Do::Idle, 0.) }
         else if gun && !p.arms.heavy {
             let shot = t - wind;
@@ -322,7 +333,8 @@ impl Hands {
         let kicking = p.act == Act::Kick;
         let stowed = bow && kicking;
         // What the hands hold sinks and swings out while the other end of the body is at work.
-        let kicked = if kicking { smooth(act_t / kick::WINDUP) * (1. - smooth((act_t - kick::WINDUP) / (kick::LASTS - kick::WINDUP))) } else { 0. };
+        let plant = p.kick_windup();
+        let kicked = if kicking { smooth(act_t / plant) * (1. - smooth((act_t - plant) / (kick::LASTS - plant))) } else { 0. };
         // The arm goes out of its way to what the blow is meant for, as the rules have it, and comes back; what stops it throws it back.
         let goes = if gun || t >= whole { 0. } else if t < wind { smooth(t / wind) } else { 1. - smooth(((t - wind) / recover * 7. / 4. - 1.).clamp(0., 1.)) };
         let leaving = smooth((t / (wind * 0.67).max(0.05)).clamp(0., 1.));
@@ -462,8 +474,9 @@ impl Hands {
         }
         // It lands halfway through its own time, and when the rules say it does.
         if kicking {
-            let u = gem_core::kick::pose_at(act_t);
-            out.held(Figure::LegKick, self.arm(Figure::LegKick, None, p, bled), Do::Attack, u.min(1.), V::default(), cam, 0., 0.);
+            let u = gem_core::kick::pose_with(act_t, p.kick_windup());
+            let shift = if p.motion.air_kick { V(0.10, 0., 0.13) * (1. - (2. * u - 1.).abs()) } else { V::default() };
+            out.held(Figure::LegKick, self.arm(Figure::LegKick, None, p, bled), Do::Attack, u.min(1.), shift, cam, 0., 0.);
         }
     }
 }

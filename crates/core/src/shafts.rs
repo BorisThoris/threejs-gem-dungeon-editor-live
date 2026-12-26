@@ -3,7 +3,7 @@ use gem_matter::same::Same;
 use gem_matter::same::Alike;
 use super::*;
 use crate::{ether::Cut, map::{takes_blows, is_alight, ThingKind}, nav};
-use crate::tuning::{EYE_H, traps::{ROLL, RELEASE, TURNS}};
+use crate::tuning::traps::{ROLL, RELEASE, TURNS};
 use crate::{ether::Body, lost::Lost, takes::Wear};
 use gem_matter::{Part, aim, plan, pose};
 use gem_matter::arms::Force;
@@ -57,7 +57,7 @@ impl World {
         let speed = if gun { SHOT } else { BOW_SPEED.0 + (BOW_SPEED.1 - BOW_SPEED.0) * draw };
         let speed = speed * stats.speed * if bulb.is_some() { 0.85 } else { 1. };
         let v = V(a.cosine() * up.cosine(), a.sine() * up.cosine(), up.sine()) * speed;
-        let at = V(x, y, p.z + EYE_H - 0.1);
+        let at = V(x, y, p.z + p.eyes() - 0.1);
         let w = p.weapon;
         let damage = if bulb.is_some() { 1 } else { (1 + (draw * 2.).round() as i32 + stats.damage).max(1) };
         p.arms.shot.push(Shaft { at, v, head, damage, rune, left: w.info().reach * stats.reach });

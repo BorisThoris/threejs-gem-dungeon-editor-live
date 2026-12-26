@@ -95,6 +95,10 @@ impl Lake {
 }
 
 impl World {
+    pub(crate) fn deep_water(&self, tile: usize) -> bool {
+        self.lake.on(tile).is_some_and(|k| self.lake.sheets[k].deep && self.lake.sheets[k].thick <= SKIN)
+    }
+
     /// Ice that bears a foot, or did until now, lies over the water there.
     pub fn frozen_over(&self, x: f32, y: f32) -> bool { !self.lake.sheets.is_empty() && self.lake.sheet(self.floor.idx(x, y)).is_some() }
 

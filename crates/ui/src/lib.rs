@@ -120,9 +120,9 @@ pub enum Device { #[default] Keyboard, Pad, Touch }
 
 /// Actions that can be bound to a key, in the order the options list them.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub enum Bind { Up, Down, Left, Right, Sprint, Use, Attack, Kick, Lamp, Bar, Mark, DropKey, Inventory, Slot1, Slot2, Slot3, Slot4, NextWeapon, Power, Heavy, Quick, Offhand, Throw }
+pub enum Bind { Up, Down, Left, Right, Sprint, Use, Attack, Kick, Lamp, Bar, Mark, DropKey, Inventory, Slot1, Slot2, Slot3, Slot4, NextWeapon, Power, Heavy, Quick, Offhand, Throw, Jump, Low }
 impl Bind {
-    pub const ALL: [Bind; 23] = [Bind::Up, Bind::Down, Bind::Left, Bind::Right, Bind::Sprint, Bind::Use, Bind::Attack, Bind::Kick, Bind::Lamp, Bind::Bar, Bind::Mark, Bind::DropKey, Bind::Inventory, Bind::Slot1, Bind::Slot2, Bind::Slot3, Bind::Slot4, Bind::NextWeapon, Bind::Power, Bind::Heavy, Bind::Quick, Bind::Offhand, Bind::Throw];
+    pub const ALL: [Bind; 25] = [Bind::Up, Bind::Down, Bind::Left, Bind::Right, Bind::Sprint, Bind::Use, Bind::Attack, Bind::Kick, Bind::Lamp, Bind::Bar, Bind::Mark, Bind::DropKey, Bind::Inventory, Bind::Slot1, Bind::Slot2, Bind::Slot3, Bind::Slot4, Bind::NextWeapon, Bind::Power, Bind::Heavy, Bind::Quick, Bind::Offhand, Bind::Throw, Bind::Jump, Bind::Low];
 }
 
 /// Kept between sessions. The interface edits it in place; the shell saves it when `Ui::frame` says it changed.

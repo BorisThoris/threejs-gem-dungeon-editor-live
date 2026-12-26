@@ -13,7 +13,7 @@ use crate::sim::angle_gap;
 use crate::state::*;
 use crate::lumps::{lumps, nearest};
 use crate::tuning::heat::*;
-use crate::tuning::{DT, EYE_H, wet::*};
+use crate::tuning::{DT, wet::*};
 use gem_matter::bank::{ALIGHT, SEARING, acts, degrees, sears};
 use gem_matter::{Act, Figure, Meet, NONE, Part, Stuff, V, chills, meet, plan, pose};
 use std::sync::OnceLock;
@@ -225,10 +225,10 @@ impl World {
     /// Where a line from the player's eye comes down on the floor, if it does within `reach` and nothing is in the way.
     pub(crate) fn floor_ahead(&self, reach: f32) -> Option<(f32, f32)> {
         let down = -self.sim.pitch.tangent();
-        let far = if down > 0.05 { (EYE_H - 0.1) / down } else { return None };
+        let far = if down > 0.05 { (self.player.eyes() - 0.1) / down } else { return None };
         let (x, y, face) = (self.player.x, self.player.y, self.player.face);
         if self.floor.tall {
-            let eye = self.player.z + EYE_H - 0.1;
+            let eye = self.player.z + self.player.eyes() - 0.1;
             let far = crate::nav::flight(&self.floor, (x, y, eye), face, -down, reach);
             let at = (x + face.cosine() * far, y + face.sine() * far);
             // Ground that is not level is looked at an eighth of a tile at a time: see `nav::flight`.

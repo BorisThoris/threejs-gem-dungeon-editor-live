@@ -57,11 +57,12 @@ pub struct Player {
     pub exposure: f32, /// Gems a door let them by without: the next one asks for them. See `crate::passage`.
     pub owed: i32,
     pub using: Option<crate::item_use::ItemUse>,
+    pub motion: crate::traversal::Motion,
 }
 pack!(Player {
     x, y, px, py, vx, vy, z, pz, vz, stood, face, moving, sprinting, act, act_t, ready_at, kick_at, sent_by_friend, weapon, weapons, lives, max_lives, safe_until, gems, keys, kits, charges, ether,
     blade_lit_until, oil, lamp_up, raise, sees, gear, items, gaps, slots, known, relics, swift_until, mire_until, gloom_until, ill, mends, room, exposure, owed, craft, wounds, limbs, arms, loot, swing, wield,
-} item_use { using });
+} item_use { using } traversal { motion });
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
 pub enum Mode { #[default] Idle, Wander, Seek, Chase, Windup, Attack, Stagger, Flee, Sleep, Rise, Away, Down, Kneel, Dead, Carry }
@@ -503,13 +504,14 @@ pub struct Input {
     /// Down for as long as the button is: a tap works the power to hand, and holding brings the next.
     pub power: bool,
     pub heavy: bool, pub bench: u8,
+    pub jump: bool, pub low: bool,
 }
 impl Input {
     /// The same, where a number that is none counts for nothing.
     pub(crate) fn sane(&self) -> Input { let n = |v: f32| if v.is_finite() { v } else { 0. }; Input { mx: n(self.mx), my: n(self.my), pitch: n(self.pitch), aim: self.aim.filter(|a| a.is_finite()), ..*self } }
 }
 impl Default for Input {
-    fn default() -> Self { Self { mx: 0., my: 0., pitch: 0., aim: None, sprint: false, attack: false, offhand: false, kick: false, use_: false, lamp: false, bar: false, mark: false, drop_key: false, next: false, prev: false, slot: 0, toss: false, toss_force: 0, bag: false, power: false, heavy: false, bench: 0 } }
+    fn default() -> Self { Self { mx: 0., my: 0., pitch: 0., aim: None, sprint: false, attack: false, offhand: false, kick: false, use_: false, lamp: false, bar: false, mark: false, drop_key: false, next: false, prev: false, slot: 0, toss: false, toss_force: 0, bag: false, power: false, heavy: false, bench: 0, jump: false, low: false } }
 }
 
 /// Where the player's eyes are pointed. The shell owns it, so looking is as smooth as the screen; the rules only ever hear

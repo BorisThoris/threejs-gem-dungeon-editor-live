@@ -4102,3 +4102,46 @@ pub mod item_use {
     pub const LIGHT: (u8, u8) = (20, 32);
     pub const PACE: f32 = 0.65;
 }
+
+/// Body clearance, launch and movement rates. Distances are in tiles and times in seconds.
+pub mod traversal {
+    pub const LEAP: f32 = 4.65;
+    pub const LOW_LEAP: f32 = 0.79;
+    pub const BUFFER: f32 = 0.12;
+    pub const GRACE: f32 = 0.08;
+    pub const STEP_EPSILON: f32 = 0.015;
+    pub const AXIS: f32 = 0.1;
+    pub const FOLD: f32 = 0.52;
+    pub const FOLD_TIME: f32 = 0.13;
+    pub const LOW_GAIT: f32 = 0.53;
+    pub const LOW_HUSH: f32 = 0.38;
+    pub const SLIDE_FROM: f32 = 3.2;
+    pub const SLIDE_END: f32 = 1.25;
+    pub const SLIDE_TRIP: f32 = 0.44;
+    pub const SLIDE_CONTACT: f32 = 0.48;
+    pub const SLIDE_DRAG: f32 = 5.2;
+    pub const SLIDE_STEER: f32 = 1.35;
+    pub const HAUL_REACH: f32 = 0.84;
+    pub const HAUL_HIGH: f32 = 1.10;
+    pub const HAUL_SPEED: f32 = 2.8;
+    pub const HAND_GRIP: f32 = 0.3;
+    pub const ROPE_REACH: f32 = 0.68;
+    pub const ROPE_HAND: f32 = 0.92;
+    pub const ROPE_HALF: f32 = 0.5;
+    pub const ROPE_SPEED: f32 = 1.55;
+    pub const LAKE_DEPTH: f32 = 1.8;
+    pub const SWIM_DEPTH: f32 = 0.68;
+    pub const SWIM_SPEED: f32 = 2.55;
+    pub const CURRENT_SHARE: f32 = 0.62;
+    pub const SURFACE_TIME: f32 = 0.42;
+    pub const SWIM_BANK: f32 = 0.38;
+    pub const SWIM_GRIP: f32 = 0.45;
+    pub const STROKE: f32 = 2.0;
+    pub const FLOAT: f32 = 0.86;
+    pub const SINK: f32 = 0.48;
+    pub const DIVE_FROM: f32 = 0.25;
+    pub const AIR_KICK_WINDUP: f32 = 0.085;
+    pub const AIR_KICK_SPEED: f32 = 7.3;
+    pub const AIR_KICK_RISE: f32 = 3.2;
+    pub const AIR_KICK_REACH: f32 = 1.62;
+}

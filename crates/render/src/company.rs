@@ -105,7 +105,7 @@ impl Company {
             let bob = (one.now.foot * std::f32::consts::TAU * 2.).cos() * one.now.pace * 0.017;
             if p.wears_satchel() {
                 let size = gem_matter::scale(f);
-                let at = V(-0.26, 0., 0.82 + bob) * size;
+                let at = V(-0.26, 0., 0.82 + bob - pose.low * 0.24 - pose.slide * 0.2) * size;
                 let size = size * 0.83;
                 out.body(0, Figure::WornSatchel, &Body::default(), g, flash, 0., |parts, _| {
                     let mut rest = Vec::new();
@@ -141,6 +141,7 @@ impl Company {
             out.body(id | 1, *f, b, g, flash, 0., |parts, _| std::mem::swap(parts, &mut self.parts));
             trim(out);
         }
+        if p.climbing() || p.motion.swim { return; }
         if let Some(work) = p.using {
             if !work.spent() || work.item.info().family == gem_core::data::Family::Potion {
                 let figure = crate::hands::Hands::item_figure(work, &w.lore.tint);
@@ -208,10 +209,17 @@ impl One {
         // Whoever was set down somewhere else did not walk there.
         let went = if went > 1.5 { 0. } else { went };
         let fast = p.vx.hypot(p.vy);
-        let pace = if went <= 0. || p.act == Act::Dead { 0. } else if p.sprinting { 2. } else { (fast / WALK).clamp(0.35, 1.) };
+        let pace = if went <= 0. || p.act == Act::Dead || p.vz != 0. || p.motion.slide || p.motion.swim || p.climbing() { 0. } else if p.sprinting { 2. } else { (fast / WALK).clamp(0.35, 1.) };
         near(&mut self.now.pace, pace, dt * 7.);
         let stride = STRIDE.0 + (STRIDE.1 - STRIDE.0) * (self.now.pace - 1.).clamp(0., 1.);
-        self.now.foot = (self.now.foot + went / stride).rem_euclid(1.);
+        let travelled = if p.climbing() { (p.z - p.pz).abs() * 1.3 } else { went };
+        self.now.foot = (self.now.foot + travelled / stride).rem_euclid(1.);
+        self.now.low = p.motion.bend;
+        near(&mut self.now.slide, p.motion.slide as u8 as f32, dt * 12.);
+        near(&mut self.now.air, (p.vz != 0.) as u8 as f32, dt * 12.);
+        near(&mut self.now.swim, p.motion.swim as u8 as f32, dt * 10.);
+        near(&mut self.now.climb, p.climbing() as u8 as f32, dt * 10.);
+        self.now.air_kick = (p.motion.air_kick && p.act == Act::Kick) as u8 as f32;
         self.now.breath = (self.now.breath + dt / 3.).rem_euclid(1.);
         near(&mut self.now.lamp, if p.lamp_up { p.raise.clamp(0.12, 1.) } else { 0. }, dt * 5.);
         (self.now.limp, self.now.arm) = (p.wounds.of(Ail::Leg), p.wounds.of(Ail::Arm));

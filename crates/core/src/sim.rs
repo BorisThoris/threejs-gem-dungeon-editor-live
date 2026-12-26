@@ -532,7 +532,7 @@ impl World {
             let input = &given.all[k];
             if !self.party_turn(k, input) { continue; }
             self.move_player(input);
-            self.player_falls();
+            if !self.player.motion.swim && !self.player.climbing() { self.player_falls(); }
             self.look_below();
             self.fate_acts(true);
             self.sim.pitch = input.pitch.clamp(-1.3, 1.3);
@@ -610,40 +610,66 @@ impl World {
         let holds = self.grips(self.player.x, self.player.y);
         let wet = self.wades(self.player.x, self.player.y);
         let snow = self.snow_drags(self.player.x, self.player.y);
-        let grounded = self.arm_on_floor();
+        use crate::tuning::traversal::*;
+        let load = self.player.carry_class(self.arm_on_floor());
+        let handling = load.gait(true) * self.player.wounds.gait(true);
+        if self.starts_move(input, handling, holds) { return; }
+        let surface = self.swim_floats(input, handling);
+        let swimming = surface.is_some();
+        let current = if swimming {
+            let (x, y) = self.current(self.player.x, self.player.y);
+            let scale = SWIM_SPEED * handling * CURRENT_SHARE;
+            let share = scale / x.hypotenuse(y).larger(scale);
+            (x * share, y * share)
+        } else { (0., 0.) };
         let p = &mut self.player;
-        (p.px, p.py) = (p.x, p.y);
         if p.swing.hold > 0. { p.swing.hold -= DT; } else { p.act_t += DT; }
         let len = input.mx.hypotenuse(input.my);
         let (mut mx, mut my) = if len > 1. { (input.mx / len, input.my / len) } else { (input.mx, input.my) };
         let busy = matches!(p.act, Act::Attack | Act::Kick);
         let using = p.using.is_some();
         p.moving = len > 0.1;
-        p.sprinting = p.moving && input.sprint && !busy && !using;
+        p.sprinting = p.moving && input.sprint && !busy && !using && !p.motion.low && p.motion.bend == 0. && !swimming;
         let mired = time < p.mire_until;
-        let mut speed = (if p.sprinting { DASH } else { WALK }) * p.carry_class(grounded).gait(p.sprinting);
+        let mut speed = (if p.sprinting { DASH } else { WALK }) * load.gait(p.sprinting);
         if time < p.swift_until { speed *= SWIFT; }
         if mired { speed *= MIRE; }
         if held && !mired { speed *= crate::tuning::changes::briar::DRAGS; }
-        if p.act == Act::Kick { speed *= if p.act_t < kick::WINDUP { kick::STEPS_IN } else { kick::STANDS }; } else if busy { speed *= 0.5; }
+        if p.act == Act::Kick { speed *= if p.act_t < p.kick_windup() { kick::STEPS_IN } else { kick::STANDS }; } else if busy { speed *= 0.5; }
         if using { speed *= crate::tuning::item_use::PACE; }
         if wet { speed *= 0.85; }
         speed *= snow;
         // Of a bad leg and a bad floor the worse one tells, not both.
         let (gait, ground) = (p.wounds.gait(p.sprinting), if mired { MIRE } else { 1. } * if wet { 0.85 } else { 1. } * snow);
         if gait < ground { speed *= gait / ground; }
+        speed *= 1. - (1. - LOW_GAIT) * p.motion.bend;
+        if swimming { speed = SWIM_SPEED * handling; }
         self.sim.wants = (mx * speed, my * speed);
         if time < self.sim.reels_until { speed *= crate::tuning::falls::REELING; }
         let reels = time < self.sim.reels_until;
-        let one_leg = p.act == Act::Kick && p.act_t >= kick::WINDUP || p.act == Act::Hurt && reels;
+        let one_leg = p.act == Act::Kick && p.act_t >= p.kick_windup() || p.act == Act::Hurt && reels;
         // Nothing to push off from in the air, whatever lies under it.
-        let grip = (FOOTING * DT * if p.vz != 0. { crate::tuning::falls::STEERS } else { holds } * if one_leg { kick::ON_ONE_LEG } else { 1. }).smaller(1.);
-        p.vx += (mx * speed - p.vx) * grip;
-        p.vy += (my * speed - p.vy) * grip;
+        let grip = (FOOTING * DT * if swimming { SWIM_GRIP } else if p.vz != 0. { crate::tuning::falls::STEERS } else { holds } * if one_leg { kick::ON_ONE_LEG } else { 1. }).smaller(1.);
+        if p.motion.slide {
+            let fast = p.vx.hypotenuse(p.vy);
+            let left = (fast - SLIDE_DRAG * holds * (2. - handling) * DT).larger(0.);
+            let steer = SLIDE_STEER * DT;
+            let (x, y) = (p.vx + (mx * fast - p.vx) * steer, p.vy + (my * fast - p.vy) * steer);
+            let fraction = left / x.hypotenuse(y).larger(fast);
+            (p.vx, p.vy) = (x * fraction, y * fraction);
+        } else {
+            p.vx += (mx * speed + current.0 - p.vx) * grip;
+            p.vy += (my * speed + current.1 - p.vy) * grip;
+        }
         (mx, my) = (p.vx * DT, p.vy * DT);
-        match input.aim { Some(a) => p.face = a, None if p.moving && !busy => p.face = input.my.arctangent2(input.mx), _ => {} }
+        match input.aim { Some(a) if !p.motion.air_kick => p.face = a, None if p.moving && !busy => p.face = input.my.arctangent2(input.mx), _ => {} }
         if p.act == Act::Hurt && p.act_t < 0.18 && !reels { (mx, my, p.vx, p.vy) = (0., 0., 0., 0.); }
-        (p.x, p.y, _) = nav::slide_at(&self.floor, (p.x, p.y, p.z), mx, my, PLAYER_R, crate::heights::HEAD, &self.sim.walk, false);
+        // The body's width still meets the bank while its legs are below the water line.
+        let z = surface.map_or(p.z, |h| {
+            let roof = self.floor.roof_over(p.x, p.y, p.z);
+            p.z.larger((h - SWIM_BANK).smaller(roof - p.headroom()))
+        });
+        (p.x, p.y, _) = nav::slide_at(&self.floor, (p.x, p.y, z), mx, my, PLAYER_R, p.headroom(), &self.sim.walk, false);
         let gone = (p.x - p.px).hypotenuse(p.y - p.py);
         // Speed is what the walls allowed.
         (p.vx, p.vy) = ((p.x - p.px) / DT, (p.y - p.py) / DT);
@@ -657,12 +683,13 @@ impl World {
                 now
             }
         };
+        if p.act != Act::Kick { p.motion.air_kick = false; }
         self.sim.still = if gone > 0.004 { 0. } else { self.sim.still + DT };
 
         // Feet.
-        self.sim.stride += gone;
+        if p.vz == 0. && !p.motion.slide && !swimming { self.sim.stride += gone; }
         let (x, y, run, way) = (p.x, p.y, p.sprinting, p.vy.arctangent2(p.vx));
-        let hush = if mired { 0.2 } else { 1. };
+        let hush = (if mired { 0.2 } else { 1. }) * (1. - (1. - LOW_HUSH) * p.motion.bend);
         // Who weighs little steps further, and hardly to be heard.
         let step = self.step_weighs();
         if self.sim.stride > (if run { 1.25 } else { 0.9 }) / step.sqrt() {
@@ -677,6 +704,8 @@ impl World {
             if plates > 0 { self.events.push(Event { kind: Ev::Clink, x, y, n: run as u8 as f32, cells: plates, ..Default::default() }); }
             self.noise(x, y, r * hush * loud * soft * step, true);
         }
+
+        if self.player.motion.slide { self.slide_meets(); }
 
         // The lamp.
         let gloomy = time < self.player.gloom_until;
@@ -735,8 +764,9 @@ impl World {
         let (x, y, time) = (self.player.x, self.player.y, self.time);
         let (slow, sore) = (self.player.wounds.slowness(), self.player.wounds.soreness());
         // Swing and kick. The blow lands at the end of the windup.
+        if self.player.climbing() { return; }
         let free = !matches!(self.player.act, Act::Attack | Act::Kick | Act::Hurt);
-        if free && (input.attack && time >= self.player.ready_at || input.kick && time >= self.player.kick_at) {
+        if free && (input.attack && time >= self.player.ready_at || input.kick && !self.player.motion.swim && time >= self.player.kick_at) {
             let kick = !(input.attack && time >= self.player.ready_at);
             if !kick && !self.player.arms.heavy && self.player.weapon.info().balls > 0 && !self.player.supplied() {
                 if self.player.charges > 0 { return self.wants_load(); }
@@ -759,18 +789,27 @@ impl World {
                 if let Some((_, a)) = near { self.player.face = a; }
             }
             self.player.arms.steadied = !kick && !self.player.arms.heavy && self.surveyor_rest();
+            if kick && self.player.vz != 0. {
+                let handling = self.player.carry_class(self.arm_on_floor()).gait(true) * self.player.wounds.gait(true);
+                let p = &mut self.player;
+                p.motion.air_kick = true;
+                let (s, c) = p.face.sine_cosine();
+                let forward = (p.vx * c + p.vy * s).larger(crate::tuning::traversal::AIR_KICK_SPEED * handling);
+                (p.vx, p.vy) = (c * forward, s * forward);
+                p.vz = p.vz.smaller(crate::tuning::traversal::AIR_KICK_RISE);
+            }
             let p = &mut self.player;
             p.act_t = 0.;
             self.sim.struck = false;
             p.swing = Default::default();
-            if kick { p.arms.beat = 0; p.arms.taps = 0; p.arms.rang = false; p.act = Act::Kick; p.kick_at = time + kick::WINDUP + kick::RECOVERY * sore; }
+            if kick { p.arms.beat = 0; p.arms.taps = 0; p.arms.rang = false; p.act = Act::Kick; p.kick_at = time + p.kick_windup() + kick::RECOVERY * sore; }
             else { p.act = Act::Attack; let (a, b) = p.swing_times();
                 p.ready_at = time + if p.arms.heavy || p.arms.quick { a + b * slow } else { p.gear.bound.takes(p.weapon, &p.working_arm(), slow * p.gear.recovery(p.weapon)) }; }
             if !kick { p.gear.loads_until = if p.weapon.info().balls > 0 { p.ready_at } else { 0. }; }
             if kick { self.emit(Ev::KickWindup, x, y, 0.); }
         }
         let p = &self.player;
-        let due = match p.act { Act::Attack => p.act_t >= p.swing_times().0, Act::Kick => p.act_t >= kick::WINDUP, _ => false };
+        let due = match p.act { Act::Attack => p.act_t >= p.swing_times().0, Act::Kick => p.act_t >= p.kick_windup(), _ => false };
         let due = if p.act == Act::Attack && !self.sim.struck { let comes = due || self.blade_comes(); self.swing_step(comes) } else { due };
         if due && !self.sim.struck { self.sim.struck = true; if self.player.act == Act::Kick { self.kicks(); } else { self.strike(); } }
 
@@ -937,8 +976,8 @@ impl World {
             if rune.is_some() && pellet == w.balls / 2 { contact = Some(at); }
             if let Some(d) = mound.filter(|d| *d <= stop) { self.flies_off(gem_matter::Stuff::Earth, crate::flakes::colour(gem_matter::Stuff::Earth), 26, (x + dx * d, y + dy * d, 0.02), Some(a + std::f32::consts::PI), 1.4, 1.6); self.events.push(Event { kind: Ev::Puff, x: x + dx * d, y: y + dy * d, n: 1., h: 0.02, ..Default::default() }); continue; }
             // Whoever is behind a piece has it in front of them.
-            if let Some((k, d)) = shard { let h = (EYE_H - 0.1 + self.sim.pitch.tangent() * d).clamp(0.05, 2.5); self.events.push(Event { kind: Ev::Puff, x: x + dx * d, y: y + dy * d, n: 1., h, ..Default::default() }); let cut = self.aimed(a, true); self.shard_cut(k, w.damage, a, cut); continue; }
-            if mob.is_none() && thing.is_none() && let Some((i, k, d)) = self.root_ahead(a, far + 0.15, 0.04) { let h = (EYE_H - 0.1 + self.sim.pitch.tangent() * d).clamp(0.05, 2.9); self.events.push(Event { kind: Ev::Puff, x: x + dx * d, y: y + dy * d, n: 1., h, ..Default::default() }); let cut = self.aimed(a, true); self.root_struck(i, k, w.damage, a, cut, false); continue; }
+            if let Some((k, d)) = shard { let h = (self.player.eyes() - 0.1 + self.sim.pitch.tangent() * d).clamp(0.05, 2.5); self.events.push(Event { kind: Ev::Puff, x: x + dx * d, y: y + dy * d, n: 1., h, ..Default::default() }); let cut = self.aimed(a, true); self.shard_cut(k, w.damage, a, cut); continue; }
+            if mob.is_none() && thing.is_none() && let Some((i, k, d)) = self.root_ahead(a, far + 0.15, 0.04) { let h = (self.player.eyes() - 0.1 + self.sim.pitch.tangent() * d).clamp(0.05, 2.9); self.events.push(Event { kind: Ev::Puff, x: x + dx * d, y: y + dy * d, n: 1., h, ..Default::default() }); let cut = self.aimed(a, true); self.root_struck(i, k, w.damage, a, cut, false); continue; }
             if mob.is_none() && thing.is_none() && let Some((i, _)) = self.rope_ahead(a, far / self.sim.pitch.cosine(), crate::tuning::ropes::BALL) { let cut = self.aimed(a, true); self.chip(i, w.damage, a, cut); continue; }
             if mob.is_none() && thing.is_none() { self.trap_shot(w.damage, a, w.reach); self.ground_hewn(w.damage, w.reach); }
             if mob.is_none() && thing.is_none() { if let Some((fx, fy)) = self.floor_ahead(w.reach) { self.shatter(fx, fy, crate::tuning::heat::BALL_CRACKS); self.goods_shot(fx, fy, a); } }
@@ -948,11 +987,11 @@ impl World {
             // The ground, or the side of something higher: only what is marked on a wall is.
             else if tall && line < flat - 0.01 { let h = (eye + tilt * line - self.floor.ground_at(x + dx * (line - 0.02), y + dy * (line - 0.02))).larger(0.02); self.events.push(Event { kind: Ev::Puff, x: x + dx * (line - 0.02), y: y + dy * (line - 0.02), n: 1., h, ..Default::default() }); }
             else if far < w.reach { if let Some((_, n, k)) = block.filter(|b| b.0 == far) { self.wall_harm(n, k, w.damage as f32, f32::MAX, (dx * 0.6, dy * 0.6)); } else if let Some(m) = crate::building::meets(&self.floor, x, y, a, w.reach) {
-                let (h, hx, hy) = ((EYE_H - 0.1 + self.sim.pitch.tangent() * far).clamp(0.05, 2.5), x + dx * (far - 0.05), y + dy * (far - 0.05));
+                let (h, hx, hy) = ((self.player.eyes() - 0.1 + self.sim.pitch.tangent() * far).clamp(0.05, 2.5), x + dx * (far - 0.05), y + dy * (far - 0.05));
                 let of = self.floor.shows_at(hx, hy, self.floor.ground_at(hx, hy) + h, crate::building::SIDES[m.side as usize]);
                 self.codex_saw(of, crate::codex::Trait::Ball, hx, hy);
                 self.mar(m, h, w.damage as f32);
-            } else if let Some(i) = self.meets_door(x, y, a, w.reach) { let cut = self.aimed(a, true); self.batter(i, w.damage, a, cut); } let n = 1. + self.rng().unit() * 0.7; let (hx, hy, h) = (x + dx * (far - 0.06), y + dy * (far - 0.06), (EYE_H - 0.1 + self.sim.pitch.tangent() * far).clamp(0.05, 2.5)); self.events.push(Event { kind: Ev::Puff, x: hx, y: hy, n, h, ..Default::default() }); }
+            } else if let Some(i) = self.meets_door(x, y, a, w.reach) { let cut = self.aimed(a, true); self.batter(i, w.damage, a, cut); } let n = 1. + self.rng().unit() * 0.7; let (hx, hy, h) = (x + dx * (far - 0.06), y + dy * (far - 0.06), (self.player.eyes() - 0.1 + self.sim.pitch.tangent() * far).clamp(0.05, 2.5)); self.events.push(Event { kind: Ev::Puff, x: hx, y: hy, n, h, ..Default::default() }); }
             if let Some(i) = mob { self.codex_struck(&mobs[i]); }
         }
         mobs.append(&mut self.mobs);

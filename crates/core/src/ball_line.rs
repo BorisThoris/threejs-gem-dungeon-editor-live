@@ -13,17 +13,19 @@ impl World {
         let (dx, dy) = (a.cosine(), a.sine());
         // On one level a ball finds what it is pointed at, high or low; to another level it has to be aimed.
         let (tall, tilt) = (self.floor.tall, self.sim.pitch.tangent());
-        let eye = if tall { self.player.z } else { self.floor.ground_at(x, y) } + EYE_H - 0.1;
+        let feet = if tall || self.player.moves_vertically() { self.player.z } else { self.floor.ground_at(x, y) };
+        let eyes = self.player.eyes();
+        let eye = feet + eyes - 0.1;
         // Through a hole in a wall, or into what is left about it.
         let mut flat = nav::ray(&self.floor, x, y, a, reach);
         let block = crate::masonry::stops(&self.floor, x, y, eye, tilt, a, flat);
         if let Some(b) = block { flat = b.0; }
         let line = if tall { nav::flight(&self.floor, (x, y, eye), a, tilt, reach).smaller(flat) } else { flat };
         let mut far = line;
-        let lined = |feet: f32, d: f32, far: f32, first: bool| {
+        let lined = |target_feet: f32, d: f32, far: f32, first: bool| {
             if !tall { return d < far; }
-            if (feet - eye + EYE_H - 0.1).abs() <= crate::heights::CLIMB { return d < if first { flat } else { far }; }
-            d < far && (-0.4..2.3).contains(&(eye + tilt * d - feet))
+            if (target_feet - eye + eyes - 0.1).abs() <= crate::heights::CLIMB { return d < if first { flat } else { far }; }
+            d < far && (-0.4..2.3).contains(&(eye + tilt * d - target_feet))
         };
         // On one level what is heaped stops it nevertheless, if it lies between the eye and the middle of whom it is meant for.
         let behind = |high: f32, d: f32| !tall && d > 0.2 && self.floor.mound_ahead((x, y, eye), a, (self.floor.ground_at(x + dx * d, y + dy * d) + high - eye) / d, d).is_some();
@@ -43,7 +45,7 @@ impl World {
         let shard = self.shard_ahead(a, far);
         let stop = far.smaller(mound.unwrap_or(far)).smaller(shard.map_or(far, |q| q.1));
         let d = if mob.is_none() && thing.is_none() {
-            let at = if tilt < -0.02 { stop.smaller((EYE_H - 0.1) / -tilt) } else { stop };
+            let at = if tilt < -0.02 { stop.smaller((eyes - 0.1) / -tilt) } else { stop };
             self.root_ahead(a, at, 0.04).map_or(at, |(_, _, d)| d)
         } else { stop };
         let d = if d == flat { (d - 0.05).larger(0.) } else { d };

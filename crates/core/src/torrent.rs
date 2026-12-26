@@ -122,7 +122,7 @@ impl World {
         let hold = |weighs: f32| (CARRIES / weighs.larger(1.)).smaller(1.);
         self.each(|w| {
             let (x, y) = (w.player.x, w.player.y);
-            if w.wades(x, y) { let v = w.current(x, y); (w.player.x, w.player.y, _) = crate::nav::slide(&w.floor, x, y, v.0 * TUGS * DT, v.1 * TUGS * DT, crate::tuning::PLAYER_R, &w.sim.walk); }
+            if !w.player.motion.swim && !w.player.climbing() && w.player.vz == 0. && w.wades(x, y) { let v = w.current(x, y); (w.player.x, w.player.y, _) = crate::nav::slide(&w.floor, x, y, v.0 * TUGS * DT, v.1 * TUGS * DT, crate::tuning::PLAYER_R, &w.sim.walk); }
         });
         // Nobody is borne off either while a floor waits for its door to be opened.
         let waits = self.landing_waits();

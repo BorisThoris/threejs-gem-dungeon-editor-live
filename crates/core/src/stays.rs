@@ -96,6 +96,7 @@ impl World {
     pub(crate) fn long_view(&self, x: f32, y: f32) -> f32 { (0..24).map(|k| k as f32 * std::f32::consts::TAU / 24.).max_by(|a, b| nav::ray(&self.floor, x, y, *a, 30.).against(&nav::ray(&self.floor, x, y, *b, 30.))).unwrap_or(0.) }
     /// Puts the player on a spot, at rest, and lets them be for a moment.
     pub(crate) fn sets_down(&mut self, x: f32, y: f32) {
+        self.player.motion = Default::default();
         let p = &mut self.player;
         (p.x, p.y) = (x, y);
         p.z = self.floor.ground_at(p.x, p.y);

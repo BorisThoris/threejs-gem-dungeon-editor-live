@@ -170,19 +170,20 @@ impl Between {
 /// An `Input` to the bit, so that two can be told apart.
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
 pub struct Given { mx: u32, my: u32, pitch: u32, aim: Option<u32>, /// The buttons, one bit each, and the belt slot above them.
-    down: u32 }
+    down: u64 }
 impl From<&Input> for Given {
     fn from(i: &Input) -> Given {
         // Every field by name: a new one that is not on the tape would be a run that does not play back.
-        let Input { mx, my, pitch, aim, sprint, attack, kick, use_, lamp, bar, mark, drop_key, next, prev, slot, toss, toss_force, bag, power, heavy, offhand, bench } = *i;
-        let down = [sprint, attack, kick, use_, lamp, bar, mark, drop_key, next, prev, power, toss, bag, heavy, offhand].iter().enumerate().fold(((slot & 63 | (toss_force & 3) << 6) as u32) << 16 | (bench as u32) << 24, |n, (k, on)| n | (*on as u32) << k);
+        let Input { mx, my, pitch, aim, sprint, attack, kick, use_, lamp, bar, mark, drop_key, next, prev, slot, toss, toss_force, bag, power, heavy, offhand, bench, jump, low } = *i;
+        let down = [sprint, attack, kick, use_, lamp, bar, mark, drop_key, next, prev, power, toss, bag, heavy, offhand].iter().enumerate().fold(((slot & 63 | (toss_force & 3) << 6) as u64) << 16 | (bench as u64) << 24 | (jump as u64) << 32 | (low as u64) << 33, |n, (k, on)| n | (*on as u64) << k);
         Given { mx: mx.to_bits(), my: my.to_bits(), pitch: pitch.to_bits(), aim: aim.map(f32::to_bits), down }
     }
 }
 impl Given {
+    fn read_down(v: &str) -> Option<u64> { u64::from_str_radix(v, 16).ok().filter(|n| *n < 1 << 34) }
     pub fn input(&self) -> Input {
         let (f, d) = (f32::from_bits, |k: u32| self.down >> k & 1 == 1);
-        Input { mx: f(self.mx), my: f(self.my), pitch: f(self.pitch), aim: self.aim.map(f), sprint: d(0), attack: d(1), kick: d(2), use_: d(3), lamp: d(4), bar: d(5), mark: d(6), drop_key: d(7), next: d(8), prev: d(9), power: d(10), toss: d(11), bag: d(12), heavy: d(13), offhand: d(14), bench: (self.down >> 24) as u8, slot: (self.down >> 16 & 63) as u8, toss_force: (self.down >> 22 & 3) as u8 }
+        Input { mx: f(self.mx), my: f(self.my), pitch: f(self.pitch), aim: self.aim.map(f), sprint: d(0), attack: d(1), kick: d(2), use_: d(3), lamp: d(4), bar: d(5), mark: d(6), drop_key: d(7), next: d(8), prev: d(9), power: d(10), toss: d(11), bag: d(12), heavy: d(13), offhand: d(14), jump: d(32), low: d(33), bench: (self.down >> 24) as u8, slot: (self.down >> 16 & 63) as u8, toss_force: (self.down >> 22 & 3) as u8 }
     }
 }
 
@@ -259,7 +260,8 @@ impl Tape {
             match e {
                 Entry::Steps { n, given: g, look } => {
                     let _ = write!(o, "{n}");
-                    for (k, now, old) in [('x', g.mx, was.mx), ('y', g.my, was.my), ('p', g.pitch, was.pitch), ('d', g.down, was.down)] { if now != old { let _ = write!(o, " {k}{now:x}"); } }
+                    for (k, now, old) in [('x', g.mx, was.mx), ('y', g.my, was.my), ('p', g.pitch, was.pitch)] { if now != old { let _ = write!(o, " {k}{now:x}"); } }
+                    if g.down != was.down { let _ = write!(o, " d{:x}", g.down); }
                     if g.aim != was.aim { let _ = match g.aim { Some(a) => write!(o, " a{a:x}"), None => write!(o, " a-") }; }
                     if *look != saw { let _ = match look { Look::Aim => write!(o, " va"), Look::Face => write!(o, " vf"), Look::At(y, p) => write!(o, " v{y:x},{p:x}") }; }
                     (was, saw) = (*g, *look);
@@ -309,7 +311,7 @@ impl Tape {
                 for w in words {
                     let (k, v) = w.split_at_checked(1)?;
                     match (k, v) {
-                        ("x", v) => g.mx = bits(v)?, ("y", v) => g.my = bits(v)?, ("p", v) => g.pitch = bits(v)?, ("d", v) => g.down = bits(v)?,
+                        ("x", v) => g.mx = bits(v)?, ("y", v) => g.my = bits(v)?, ("p", v) => g.pitch = bits(v)?, ("d", v) => g.down = Given::read_down(v)?,
                         ("a", "-") => g.aim = None, ("a", v) => g.aim = Some(bits(v)?),
                         ("v", "a") => look = Look::Aim, ("v", "f") => look = Look::Face, ("v", v) => { let (y, p) = v.split_once(',')?; look = Look::At(bits(y)?, bits(p)?); }
                         _ => return None,
@@ -511,6 +513,9 @@ fn sums_one(w: &World) -> Vec<(&'static str, u64)> {
             h.i(&[p.act as i32, p.weapon as i32, p.lives, p.max_lives, p.gems, p.keys, p.kits, p.charges, p.slots as i32, p.room]);
             h.u(&p.weapons.iter().map(|k| *k as usize).collect::<Vec<_>>());
             for of in [&p.items, &p.known] { h.u(&of.iter().map(|k| *k as usize).collect::<Vec<_>>()); } h.n(p.gaps as u64);
+            let mut motion = p.motion;
+            if p.vz == 0. { motion.grace = 0.; }
+            if motion != Default::default() { h.t(&motion); }
             if let Some(u) = p.using { h.i(&[u.item as i32, u.slot as i32, u.ticks as i32]); }
             h.u(&p.relics.iter().map(|k| *k as usize).collect::<Vec<_>>());
             h.f(&p.gear.dull[..Weapon::MADE.len()]);

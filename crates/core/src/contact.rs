@@ -6,7 +6,7 @@ use gem_matter::same::Same;
 use gem_matter::same::Alike;
 use crate::{Weapon, ether::Cut};
 use crate::state::{Mob, World};
-use crate::tuning::{EYE_H, contact::*};
+use crate::tuning::contact::*;
 use gem_matter::{Act, Figure, Part, R, V, Zone, plan, pose};
 use std::sync::OnceLock;
 
@@ -79,7 +79,7 @@ impl World {
     }
     fn eye_on(&self, ground: f32, lean: (f32, f32)) -> Eye {
         let ((s, c), (up, flat)) = ((self.player.face + lean.0).sine_cosine(), (self.sim.pitch + lean.1).sine_cosine());
-        Eye { at: V(self.player.x, self.player.y, EYE_H - 0.1 + if self.floor.tall { self.player.z - ground } else { 0. }), ahead: V(c * flat, s * flat, up), right: V(-s, c, 0.), up: V(-c * up, -s * up, flat) }
+        Eye { at: V(self.player.x, self.player.y, self.player.eyes() - 0.1 + if self.floor.tall || self.player.moves_vertically() { self.player.z - ground } else { 0. }), ahead: V(c * flat, s * flat, up), right: V(-s, c, 0.), up: V(-c * up, -s * up, flat) }
     }
     /// Which places of it are to be met, in the world, and whether that is one of its limbs.
     fn bones_of(&mut self, m: &Mob, to: &mut Vec<(V, bool)>) {

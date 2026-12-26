@@ -187,7 +187,7 @@ impl Scene {
         self.company.begin();
         if w.seats() < 2 { return; }
         for (k, p) in w.everybody().filter(|(k, _)| *k != w.seated()) {
-            let g = if s.floor.tall { p.pz + (p.z - p.pz) * s.alpha } else { s.level.ground_at(p.x, p.y) };
+            let g = if s.floor.tall || p.moves_vertically() { p.pz + (p.z - p.pz) * s.alpha } else { s.level.ground_at(p.x, p.y) };
             self.company.draw(k as u32, w, s, g, &mut self.near, out);
         }
         for k in 0..self.company.feet.len() { let (x, y, g) = self.company.feet[k]; self.shade(x, y, g, 0.45, 0.6); }
