@@ -2260,6 +2260,12 @@ pub mod facing {
     /// How much lighter or darker one stone is than another, in quarters of a step; and how dark rock is that is soft.
     pub const UNLIKE: i32 = 3;
     pub const SOFT: i32 = -2;
+    /// Of a wall that is cracked through: in how many steps it goes, at which of them it begins, for one has to see it from across a room, how much deeper its joints are empty for each, and how far a stone slips, in
+    /// quarters of a grain.
+    pub const GAPES: i32 = 6;
+    pub const SEEN: i32 = 3;
+    pub const EMPTY: i32 = 6;
+    pub const SLIPS: i32 = 3;
 }
 /// What the years before anybody came did to what was built: see `crate::age`.
 pub mod age {

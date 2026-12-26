@@ -120,6 +120,7 @@ pub struct Pages { was: Vec<Was>, of: HashMap<(bool, i32, i32), u32>, /// Where 
     beams: Vec<gem_core::beams::Beams>, looks: BTreeMap<usize, u32>, was_looks: BTreeMap<usize, u32>, pub(crate) beamed: u32,
     /// Ground that nobody laid, which comes before all else on the page.
     pub(crate) fields: crate::fields::Fields,
+    gives: Vec<((i32, i32), i32)>, cracked: u32, changed_walls: HashSet<(i32, i32, usize)>,
     /// How far joints of roofs stand open, by tile, and how far they did when they were last looked at.
     parted: BTreeMap<usize, u8>, was_parted: BTreeMap<usize, u8>,
     /// Which have still to be looked at.
@@ -183,6 +184,20 @@ impl Pages {
         self.faces.get(&(x, y, k)).map(|(cell, high)| Cell { cell: *cell, row: (high - UNDER) as u32, turned: true })
     }
 
+    /// Which walls are cracked through, and how far gone each is. Before `follow`.
+    pub fn cracks_are(&mut self, all: &[gem_core::building::Weak]) {
+        let state = |w: &gem_core::building::Weak| ((w.x, w.y), gem_core::facing::gapes(w));
+        if self.gives.iter().copied().eq(all.iter().map(state)) { return; }
+        let gives: Vec<_> = all.iter().map(state).collect();
+        // A stone can extend one tile to either side. Queue only the affected wall runs.
+        for &((x, y), _) in gives.iter().filter(|w| !self.gives.contains(w)).chain(self.gives.iter().filter(|w| !gives.contains(w))) {
+            for (k, (dx, dy)) in gem_core::building::SIDES.into_iter().enumerate() {
+                for on in -1..=1 { self.changed_walls.insert((x + dx + on * dy, y + dy + on * dx, k)); }
+            }
+        }
+        self.cracked = gives.iter().fold(0u32, |a, ((x, y), g)| page_key(a, (y << 12 ^ x << 4 ^ g) as u32));
+        self.gives = gives;
+    }
     /// The beams of the rooms where they are not as they were built. Before `follow`.
     pub fn beams_are(&mut self, all: &[gem_core::beams::Beams]) {
         let looks: BTreeMap<usize, u32> = all.iter().filter(|b| !b.spars.is_empty()).map(|b| (b.room, crate::joists::look(b))).collect();
@@ -193,7 +208,7 @@ impl Pages {
     /// How far the joints of each roof stand open. Before `follow`.
     pub fn parts(&mut self, all: BTreeMap<usize, u8>) { self.parted = all; }
     /// Something other than the floor itself that is to be seen on the page, in a number.
-    pub fn told(&self) -> u32 { self.parted.iter().fold(self.beamed, |a, (i, k)| page_key(a, (*i as u32) << 3 | *k as u32)) }
+    pub fn told(&self) -> u32 { self.parted.iter().fold(self.beamed ^ self.cracked, |a, (i, k)| page_key(a, (*i as u32) << 3 | *k as u32)) }
 
     /// The cells in which rooms and beams lie.
     #[cfg(test)]
@@ -272,12 +287,12 @@ impl Pages {
     pub fn follow(&mut self, f: &Floor, new: bool) {
         let mut now: Vec<Was> = (0..f.tiles.len()).map(|i| Was { ground: f.ground[i], ceil: f.ceil[i], open: f.tiles[i].open(), wall: f.tiles[i].open() && f.walls.at(i as i32 % f.w, i as i32 / f.w).is_some(), tile: f.tiles[i] as u8, loose: None }).collect();
         for t in &f.things { if let Some(l) = gem_core::ground::loose(t) { now[f.idx(t.x, t.y)].loose = Some(l); } }
-        if new || now.len() != self.was.len() { *self = Pages { sides: std::mem::take(&mut self.sides), beams: std::mem::take(&mut self.beams), looks: std::mem::take(&mut self.looks), parted: std::mem::take(&mut self.parted), beamed: self.beamed, most: self.most, fields: std::mem::take(&mut self.fields), walks: self.walks, built: self.built, ..Default::default() }; self.opens(f); }
+        if new || now.len() != self.was.len() { *self = Pages { gives: std::mem::take(&mut self.gives), cracked: self.cracked, sides: std::mem::take(&mut self.sides), beams: std::mem::take(&mut self.beams), looks: std::mem::take(&mut self.looks), parted: std::mem::take(&mut self.parted), beamed: self.beamed, most: self.most, fields: std::mem::take(&mut self.fields), walks: self.walks, built: self.built, ..Default::default() }; self.opens(f); }
         let other: Vec<Area> = self.looks.iter().map(|(r, l)| (*r, Some(l))).chain(self.was_looks.keys().map(|r| (*r, self.looks.get(r)))).filter(|(r, l)| self.was_looks.get(r) != *l).map(|(r, _)| (ROOM, r)).collect();
         self.was_looks.clone_from(&self.looks);
         let opened: Vec<(i32, i32)> = self.parted.iter().chain(&self.was_parted).filter(|(i, _)| self.parted.get(i) != self.was_parted.get(i)).map(|(i, _)| (*i as i32 % f.w, *i as i32 / f.w)).collect();
         self.was_parted.clone_from(&self.parted);
-        if now == self.was && other.is_empty() && opened.is_empty() { return; }
+        if now == self.was && other.is_empty() && opened.is_empty() && self.changed_walls.is_empty() { return; }
         self.kept = if !f.is_land() && (0..now.len()).any(|i| f.wild(i as i32 % f.w, i as i32 / f.w)) { KEPT } else { 0 };
         for i in (0..now.len()).filter(|i| self.was.get(*i).is_some_and(|w| *w != now[*i])) { let (x, y) = (i as i32 % f.w, i as i32 / f.w); if f.is_land() { self.fields.moved(x, y); } else { self.fields.stirs(x, y); } }
         let id = |t: (i32, i32)| (t.1 * f.w + t.0) as usize;
@@ -291,7 +306,8 @@ impl Pages {
         self.hangs.retain(|h| there.contains(&h.area));
         // The tallest first, for they lie side by side in rows; and what is long and thin after all of them.
         areas.sort_by_key(|(a, t)| (t[0].1 - t[t.len() - 1].1, *a));
-        areas.retain(|(a, t)| self.was.is_empty() || self.tiles.get(a) != Some(t) || t.iter().any(|t| now[id(*t)] != self.was[id(*t)]));
+        areas.retain(|(a, t)| self.was.is_empty() || self.tiles.get(a) != Some(t) || t.iter().any(|t| now[id(*t)] != self.was[id(*t)] || a.0 >= WALLS && self.changed_walls.contains(&(t.0, t.1, (a.0 - WALLS) as usize))));
+        self.changed_walls.clear();
         self.faces.retain(|k, _| f.walled(k.0, k.1, k.2) && !areas.iter().any(|a| a.0.0 == WALLS + k.2 as u8 && a.1.contains(&(k.0, k.1))));
         self.was = now;
         self.stood = None;
@@ -476,7 +492,7 @@ impl Pages {
         // A wall column includes all its courses. Charge it to the same budget as floor tiles.
         let mut n = 0;
         if l.area.0 >= WALLS && !l.left[0].is_empty() {
-            let mut facing = f.facing();
+            let mut facing = f.facing().cracked(self.gives.iter().copied());
             let k = (l.area.0 - WALLS) as usize;
             while n < most && let Some((x, y)) = l.left[0].pop() {
                 let a = l.left[0].len();
@@ -552,6 +568,11 @@ impl Pages {
             let steep = |a: i32, b: i32| a.clamp(-STEEP, STEEP) - b.clamp(-STEEP, STEEP) + 2 * STEEP;
             let lean = ink.leans[(steep(south, north) * (4 * STEEP + 1) + steep(west, east)) as usize];
             let (rgb, to) = (ink.shades.rgb(g.kind as usize, g.tone, g.high, sunk), (top + v) * WIDE + left + u);
+            // A joint in a wall loses light as mortar drops out, in proportion to its depth.
+            let rgb = if l.area.0 >= WALLS && g.kind == 6 && own <= -(gem_core::tuning::facing::MORTAR + gem_core::tuning::facing::EMPTY) {
+                let less = (1. + own as f32 * 0.25 * 0.14).max(0.1);
+                rgb.map(|c| (c as f32 * less) as u8)
+            } else { rgb };
             self.sides[0][to] = [rgb[0], rgb[1], rgb[2], 255];
             self.sides[1][to] = [lean[0], lean[1], (own + LEVEL as i32).clamp(0, 255) as u8, 0];
         } }
@@ -726,6 +747,24 @@ mod tests {
         p.go_on(&f, &mut fast, usize::MAX);
         assert_eq!(slow.high, fast.high);
         assert!(slow.high.iter().any(|h| *h > 0));
+    }
+    #[test]
+    fn cracking_one_wall_leaves_the_floor_and_roof_alone() {
+        let f = floor(26, 3);
+        let mut p = Pages { most: TALL, ..Default::default() };
+        p.follow(&f, true);
+        let area = p.todo.iter().filter(|t| t.1.0 >= WALLS).max_by_key(|t| p.tiles[&t.1].len()).unwrap().1;
+        let (x, y) = p.tiles[&area][0];
+        let (dx, dy) = gem_core::building::SIDES[(area.0 - WALLS) as usize];
+        let weak = gem_core::building::Weak { x: x - dx, y: y - dy, room: 0, ground: 0., left: 0. };
+        let was = p.told();
+        p.todo.clear();
+        p.cracks_are(&[weak]);
+        assert_ne!(was, p.told());
+        p.follow(&f, false);
+        assert!(p.todo.contains(&(false, area)) && p.todo.iter().all(|t| t.1.0 >= WALLS));
+        p.cracks_are(&[]);
+        assert_eq!(was, p.told());
     }
     /// A room is looked at again when anything in it changes, and then it is as if it had been looked at for the first time.
     #[test]

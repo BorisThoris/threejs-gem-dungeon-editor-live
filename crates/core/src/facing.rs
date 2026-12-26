@@ -12,7 +12,8 @@ use crate::tuning::paving::QUARRY;
 use gem_matter::{GRAIN, Stuff};
 
 /// Whoever looks at the walls of a floor. What it has worked out it keeps, so ask one about all of a wall.
-pub struct Facing<'a> { f: &'a Floor, yard: Yard<'a>, hung: Vec<(i32, i32)>, ground: Layers }
+pub struct Facing<'a> { f: &'a Floor, yard: Yard<'a>, hung: Vec<(i32, i32)>, ground: Layers, /// Walls that are cracked through: which, and how far gone, 0 to `GAPES`.
+    gives: Vec<((i32, i32), i32)> }
 impl Floor {
     /// Whether what looks into an open tile on one side of it (`k`: the wall is west, north, east or south of it) was laid stone by stone,
     /// and in stone.
@@ -22,12 +23,13 @@ impl Floor {
         let (i, j) = ((y * self.w + x) as usize, (b * self.w + a) as usize);
         self.tiles[i].open() && self.walls.plots.get(j).is_some_and(|p| matches!(p.is, Is::Wall | Is::Under)) && !self.bare(j) && self.faced(j) == Stuff::Stone && self.near_at(i) == Biome::Stone
     }
-    pub fn facing(&self) -> Facing<'_> { Facing { f: self, yard: Yard::new(self), hung: self.hung(), ground: Layers::new(self.seed) } }
+    pub fn facing(&self) -> Facing<'_> { Facing { f: self, yard: Yard::new(self), hung: self.hung(), ground: Layers::new(self.seed), gives: vec![] } }
 }
 fn beyond(x: i32, y: i32, k: usize) -> (i32, i32) { let d = [(-1, 0), (0, -1), (1, 0), (0, 1)][k]; (x + d.0, y + d.1) }
 
 /// The side of a stone that looks into a room, along it and down, in grains; what is in quarters is `out`, how far it stands out, `edge` and `chips`.
-struct Face { from: [i32; 2], to: [i32; 2], out: i32, edge: i32, chips: [i32; 4], way: &'static Way, of: Stuff, own: u32 }
+struct Face { from: [i32; 2], to: [i32; 2], out: i32, edge: i32, chips: [i32; 4], way: &'static Way, of: Stuff, own: u32, /// How far it has come loose.
+    parts: i32 }
 impl Face {
     /// Whoever split it struck along its edges, and the middle was left. The rock lies in it as it
     /// lay in the quarry, level; and what is soft of it has gone back.
@@ -37,6 +39,11 @@ impl Face {
         let (one, two) = ((self.way.joint + 1) / 2, self.way.joint / 2);
         let (l, r, a, b) = (u - self.from[0] - one, self.to[0] - 1 - u - two, v - self.from[1] - one, self.to[1] - 1 - v - two);
         let chip = [(l, a), (r, a), (l, b), (r, b)].iter().zip(self.chips).map(|((p, q), c)| p + q - c / 4).min().unwrap_or(0);
+        // Where it has come loose the mortar is out of its joints, and its own edge has gone after it, on one side more than on another.
+        // Every other one is broken through from joint to joint, a step to the side here and there.
+        let split = self.parts > 0 && die(33, 2) == 0 && r + l > 8 && (l - (l + r) / 3 - die(34, (l + r) / 3 + 1) - within(hash(v / 3, 5, self.own as i32, 95), 3)).abs() * 2 < self.parts / 2;
+        let gap = |side: i32| (self.parts + die(26 + side, 4)) / 4;
+        if self.parts > 0 && (split || l < gap(0) || r < gap(1) || a < gap(2) || b < gap(3) || chip < self.parts / 3) { return Grain { high: -(MORTAR + self.parts * EMPTY) as i8, tone: 0, of: None }; }
         if l.smaller(r).smaller(a).smaller(b).smaller(chip) < 0 { return Grain { high: -MORTAR as i8, tone: 0, of: None }; }
         // Along an edge pieces broke off one by one, some further in than others.
         let rough = self.way.corner - 1;
@@ -54,11 +61,24 @@ impl Face {
         let deep = die(8, QUARRY) + self.to[1] - v;
         let tone = (rock(deep) / 2 + die(9, 2 * UNLIKE + 1) - UNLIKE).clamp(-5, 5);
         let soft = rock(deep) < SOFT && within(hash(u / 3, v, self.own as i32, 97), 3) > 0;
-        Grain { high: (self.out + edge + tilt + worn - soft as i32).clamp(-MORTAR - 4, OUTEST) as i8, tone: tone as i8, of: Some((self.own, self.of)) }
+        // And it has slipped: out or in, and leans.
+        let slid = if self.parts > 0 { (die(30, 2 * self.parts + 1) - self.parts) * SLIPS / 2 + (die(31, 3) - 1) * self.parts * (l - r) / (l + r + 1).max(1) } else { 0 };
+        Grain { high: (self.out + slid + edge + tilt + worn - soft as i32).clamp(-MORTAR - 4, OUTEST) as i8, tone: tone as i8, of: Some((self.own, self.of)) }
     }
 }
 
+/// How far gone a wall is that is cracked through, from `SEEN`, for it is that from the start, to `GAPES`, when the next blow has it down.
+pub fn gapes(w: &crate::building::Weak) -> i32 { SEEN + ((1. - w.left / crate::tuning::building::WALL_STANDS).clamp(0., 1.) * (GAPES - SEEN) as f32) as i32 }
 impl Facing<'_> {
+    /// The same walls, some of them cracked through.
+    pub fn cracked(mut self, gives: impl IntoIterator<Item = ((i32, i32), i32)>) -> Self { self.gives.extend(gives); self }
+    /// How far a stone has parted from its neighbours: as far as the wall is gone, and less towards the ends of what gives.
+    fn parts(&self, mid: [i32; 2], n: usize) -> i32 {
+        self.gives.iter().map(|&((x, y), much)| {
+            let off = [mid[0] - x * TILE - TILE / 2, mid[1] - y * TILE - TILE / 2];
+            if off[n].abs() > TILE / 2 { 0 } else { much * (TILE - off[1 - n].abs()).larger(0) / TILE + (off[1 - n].abs() < TILE / 2) as i32 }
+        }).max().unwrap_or(0)
+    }
     /// How far the wall has sunk by now at a place along it, in grains: it went down with what it stands on, and that gives where it is earth or
     /// broken rock.
     fn sunk(&self, x: i32, y: i32) -> i32 {
@@ -88,11 +108,11 @@ impl Facing<'_> {
                 if (if on { s.to[n] } else { s.from[n] }) != from { continue; }
                 let Some(p) = self.f.cut(&s, &self.hung) else { continue };
                 let mid = [0, 1].map(|i| (s.from[i] + s.to[i]) / 2);
-                let down = self.sunk(mid[0], mid[1]);
+                let (down, parts) = (self.sunk(mid[0], mid[1]), if self.gives.is_empty() { 0 } else { self.parts(mid, n) });
                 let q = |v: f32| (v * 4. / GRAIN).round() as i32;
                 // Seen from the room: the corners at its left above, right above, left below, right below; a corner's number has 1 for east, 2 for south, 4 for up.
                 let chips = [(0, 4), (1, 4), (0, 0), (1, 0)].map(|(far, up)| q(p.chips[(if on { 1 } else { 0 } << n | far << (1 - n) | up) as usize]));
-                let face = Face { from: [s.from[1 - n], top - s.to[2] + down], to: [s.to[1 - n], top - s.from[2] + down], out: q(p.out[k]), edge: q(p.edge), chips, way: &WAYS[self.f.walls.plots[(s.y * self.f.w + s.x) as usize].way as usize], of: p.of, own: s.own };
+                let face = Face { from: [s.from[1 - n], top - s.to[2] + down], to: [s.to[1 - n], top - s.from[2] + down], out: q(p.out[k]), edge: q(p.edge), chips, way: &WAYS[self.f.walls.plots[(s.y * self.f.w + s.x) as usize].way as usize], of: p.of, own: s.own, parts };
                 for v in face.from[1].max(0)..face.to[1].smaller(rows as i32 * TILE) { for u in face.from[0].larger(start)..face.to[0].smaller(start + TILE) {
                     let i = (v * TILE + u - start) as usize;
                     if !left[i] { continue; }

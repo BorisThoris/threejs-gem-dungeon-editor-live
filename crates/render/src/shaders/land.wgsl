@@ -93,7 +93,7 @@ fn afar(m: Mid, w: Way) -> Surface {
             if (!wall) { s.n = normalize(s.n + vec3f(fell.lean, 0.0)); }
         }
         // Earth and rock are stone inside.
-        if (wall) { let k = broken(m.at, w.out_, 1, vec2f(fine / size.x, 0.0), vec2f(0.0, fine / size.y), s.color, s.n); s.color = k.color; s.n = k.n; }
+        if (wall) { let k = broken(m.at, w.out_, 1, vec2f(fine / size.x, 0.0), vec2f(0.0, fine / size.y), s.color, s.n, false); s.color = k.color; s.n = k.n; }
         if (kind == 1u) { s.color *= 0.8; }
         s.color *= ao;
     }

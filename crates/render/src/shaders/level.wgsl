@@ -134,6 +134,13 @@ fn foam(color: vec3f, near: f32, q: vec2f) -> vec3f { return select(color, color
 /// Whether it was inside a wall until somebody broke that.
 fn raw(m: Mid) -> bool { return m.meta_.w == 126u; }
 
+/// Which of the pages of a wall (`lay::Deep`) such a place shows: by how many grains it lies in from the nearest face the wall had. `lay::grains_in` counts the same.
+fn stratum(m: Mid, out_: vec3f) -> i32 {
+    let p = (floor(fract(m.at.xy - out_.xy * 0.01) * GRAINS) + 0.5) / GRAINS; let had = vec4<bool>(vec4u(m.meta_.y >> 4u) & vec4u(1u, 2u, 4u, 8u));
+    let far = select(vec4f(1.0), vec4f(1.0 - p, p), had);
+    return (i32(m.meta_.y & 15u)) + 6 * band_of(max(floor(min(min(far.x, far.y), min(far.z, far.w)) * GRAINS), 1.0));
+}
+
 /// Where on the page of `pages` a slab marked `PAGED` has its grains (t0: colour, t1: lean and glow), all in grains: from which corner on, how many
 /// each way, how far from there this place is, and which way it is seen squeezed. `open_`: what lies beside it there is beside it here.
 const ACROSS: u32 = 85u;
@@ -232,7 +239,8 @@ fn carved(from_: vec2f, deep: f32, look: vec3f, under: f32) -> vec3f {
     let water = kind == 6u;
     if (water) { at = at + vec3f(noise(at.xy * 2.0 + time * 0.4) - 0.5, noise(at.yx * 2.3 - time * 0.33) - 0.5, 0.0) * 0.2; }
     let flat_uv = on_flat(at); let wall_uv = on_wall(at, out_, 0.0);
-    let size = select(vec2f(textureDimensions(flat_color)), vec2f(textureDimensions(wall_color)), wall);
+    let inside = raw(m); let shows = wall || inside;
+    let size = select(vec2f(textureDimensions(flat_color)), vec2f(textureDimensions(wall_color)), shows);
     // Derivatives of both, whatever the kind: they must not depend on a branch.
     let s = squeeze(select(dpdx(flat_uv), dpdx(wall_uv), wall) * size, select(dpdy(flat_uv), dpdy(wall_uv), wall) * size);
     let gx = vec2f(s.fine / size.x, 0.0); let gy = vec2f(0.0, s.fine / size.y);
@@ -247,7 +255,8 @@ fn carved(from_: vec2f, deep: f32, look: vec3f, under: f32) -> vec3f {
         if (abs(more) < 0.02) { seam = 0.62; }
     }
     // Laid walls go by the height of the world, as their blocks do; pictures stand on the ground before them.
-    let uv = select(flat_uv, wall_uv + vec2f(0.0, select(m.base, LOWEST, laid(layer)) / 8.0), wall);
+    let uv = select(flat_uv, wall_uv + vec2f(0.0, select(m.base, LOWEST, laid(layer) || inside) / 8.0), wall);
+    var page_ = layer; if (inside) { page_ = stratum(m, out_); }
     var color = vec3f(0.0); var aux = vec4f(0.0); var high = 0.0;
     let paged = (m.meta_.x & 128u) != 0u;
     let mine = mine_of(m, s.along * vec2f(side.x + side.y, 1.0));
@@ -266,7 +275,7 @@ fn carved(from_: vec2f, deep: f32, look: vec3f, under: f32) -> vec3f {
             let px = vec2f(s.fine / page.x, 0.0); let py = vec2f(0.0, s.fine / page.y);
             color += textureSampleGrad(t0, chunky, p, px, py).rgb; aux += textureSampleGrad(t1, chunky, p, px, py);
         }
-        else if (wall) { let c = textureSampleGrad(wall_color, chunky, q, layer, gx, gy); color += c.rgb; high += c.a; aux += textureSampleGrad(wall_aux, chunky, q, layer, gx, gy); }
+        else if (shows) { let c = textureSampleGrad(wall_color, chunky, q, page_, gx, gy); color += c.rgb; high += c.a; aux += textureSampleGrad(wall_aux, chunky, q, page_, gx, gy); }
         else { let c = textureSampleGrad(flat_color, chunky, q, layer, gx, gy); color += c.rgb; high += c.a; aux += textureSampleGrad(flat_aux, chunky, q, layer, gx, gy); }
     }
     color *= select(seam, 1.0, paged && mine.stands) / f32(s.looks); aux /= f32(s.looks);
@@ -288,16 +297,6 @@ fn carved(from_: vec2f, deep: f32, look: vec3f, under: f32) -> vec3f {
     // Earth that has come through a wall, or lies on the land: grain by grain what the bank has under that name, as in the heap before
     // it. Round the hole what is broken sticks out, the pale stones of it further and the dark joints less.
     var earth = m.meta_.w == 127u && kind != 1u;
-    // Three kinds of face that are never one: what was inside a wall, a crack overhead and a hole there. Noise is long written out, so
-    // they ask for it here, each at places of its own.
-    var bits = vec4f(0.0);
-    if (m.meta_.w >= 100u && m.meta_.w < 127u) {
-        let p = floor(select(m.at.xy, vec2f(dot(m.at, side), m.at.z), wall) * GRAINS); let q = p / GRAINS;
-        var a = q * 3.1; var b = a + 17.0; var c = q * 11.0; var d = c + 5.0;
-        if (raw(m)) { a = p * 0.37; b = p * 0.5 + 3.0; c = p * 0.5 + 19.0; }
-        else if (m.meta_.w == 120u) { a = p * 0.17; b = p * 0.3; c = b + 9.0; }
-        bits = vec4f(noise(a), noise(b), noise(c), noise(d));
-    }
     if (earth) {
         if (wall && lap(by, e) < 0.02 + 0.22 * smoothstep(0.04, 0.16, luma(color))) { earth = false; color *= 0.6; }
         else {
@@ -310,15 +309,7 @@ fn carved(from_: vec2f, deep: f32, look: vec3f, under: f32) -> vec3f {
     let ao = dark(by, wall, e);
     if (wall) {
         // Behind earth there is only more of it.
-        if (!earth && !raw(m) && !hangs) { let k = broken(m.at, out_, layer, gx, gy, color, n); color = k.color; n = k.n; glow *= k.whole; gloss *= k.whole; }
-    }
-    if (raw(m)) {
-        // No face was ever dressed there. Pale and rough, and darker towards the edges of each stone.
-        let q = floor(select(m.at.xy, vec2f(dot(m.at, side), m.at.z), wall) * GRAINS);
-        let rough = bits.x * 0.6 + hash(q) * 0.4;
-        color = mix(color, vec3f(dot(color, vec3f(0.3, 0.5, 0.2))), 0.35) * (0.48 + 0.6 * rough);
-        n = normalize(n + (side * (bits.y - 0.5) + top * (bits.z - 0.5)) * 1.2);
-        glow = 0.0; gloss = 0.02;
+        if (!earth && !inside && !hangs) { let k = broken(m.at, out_, layer, gx, gy, color, n, paged); color = k.color; n = k.n; glow *= k.whole; gloss *= k.whole; }
     }
     if (kind == 1u) { color *= 0.8; }
     color *= ao;
@@ -448,7 +439,7 @@ fn inner(built: i32, uv: vec2f, gx: vec2f, gy: vec2f, grains: f32) -> vec3f { re
 /// What has been done to the wall here. `marks.rs` writes it: a solid tile's red says how cracked it is, its blue which of
 /// the rows of holes beside the tile map is its own.
 struct Broken { color: vec3f, n: vec3f, whole: f32 }
-fn broken(at: vec3f, out_: vec3f, built: i32, gx: vec2f, gy: vec2f, color: vec3f, n: vec3f) -> Broken {
+fn broken(at: vec3f, out_: vec3f, built: i32, gx: vec2f, gy: vec2f, color: vec3f, n: vec3f, paged: bool) -> Broken {
     var o: Broken;
     o.color = color; o.n = n; o.whole = 1.0;
     let t = vec2i(floor(at.xy - out_.xy * 0.5));
@@ -457,7 +448,7 @@ fn broken(at: vec3f, out_: vec3f, built: i32, gx: vec2f, gy: vec2f, color: vec3f
     let across = vec3f(abs(out_.y), abs(out_.x), 0.0);
     let q = floor(vec2f(dot(at, across), at.z) * GRAINS);
     let p = (q + 0.5) / GRAINS;
-    if (tile.r < 0.95) {
+    if (tile.r < 0.95 && !paged) {
         // Cracked through: a web of dark lines that widens with every blow, and stones gone from it.
         let worn = clamp((tile.r * 255.0 - 140.0) / 90.0, 0.0, 1.0);
         let bend = vec2f(noise(p * 3.1), noise(p.yx * 3.7 + 9.0)) * 0.5;

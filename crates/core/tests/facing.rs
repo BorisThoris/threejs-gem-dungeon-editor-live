@@ -2,7 +2,7 @@
 
 use gem_core::bond::{self, TILE};
 use gem_core::map::{Floor, Options};
-use gem_core::tuning::facing::{MORTAR, OUTEST};
+use gem_core::tuning::facing::{EMPTY, GAPES, MORTAR, OUTEST, SEEN};
 use std::collections::{HashMap, HashSet};
 
 fn floor(seed: u32, depth: u32) -> Floor { let mut f = Floor::generate(seed, depth, Options::default()); f.walls.plots = bond::plots(&f); f }
@@ -45,6 +45,34 @@ fn no_wall_is_flat_and_its_stones_are_of_unlike_size() {
     let mut sizes: Vec<i32> = size.into_values().filter(|s| *s > 20).collect();
     sizes.sort();
     assert!(sizes[sizes.len() * 9 / 10] > 3 * sizes[sizes.len() / 10], "{} {}", sizes[sizes.len() / 10], sizes[sizes.len() * 9 / 10]);
+}
+/// A wall that is cracked through opens along its own joints, further with every blow, and what lies away from it is as it was.
+#[test]
+fn a_cracked_wall_opens_along_its_joints() {
+    let (mut tried, mut slid) = (0, 0);
+    for (seed, depth) in [(518, 3), (7, 1), (26, 3)] {
+        let f = floor(seed, depth);
+        for (x, y, k) in faces(&f).into_iter().step_by(41) {
+            let (a, b) = [(x - 1, y), (x, y - 1), (x + 1, y), (x, y + 1)][k];
+            let high = f.ceil[(y * f.w + x) as usize].floor() as i32;
+            let mut was = f.facing().seen(x, y, k, high, 2);
+            let whole = was.clone();
+            if whole.iter().filter(|g| g.of.is_some()).count() < whole.len() / 2 { continue; }
+            for much in [SEEN, GAPES - 1, GAPES] {
+                let now = f.facing().cracked([((a, b), much)]).seen(x, y, k, high, 2);
+                let open = |s: &[gem_core::paving::Grain]| s.iter().filter(|g| g.of.is_none()).count();
+                assert!(open(&now) >= open(&was) && open(&now) > open(&whole) && now.iter().zip(&whole).all(|(n, w)| n.of.is_none() || n.of == w.of), "{seed} at {x} {y} {k}, gone {much}: {} of {}", open(&now), open(&was));
+                // Never so far that it is all joint, and nothing behind it is seen.
+                assert!(open(&now) < now.len() * 2 / 3, "{seed} at {x} {y} {k}: {} of {}", open(&now), now.len());
+                slid += now.iter().zip(&whole).filter(|(n, w)| n.of.is_some() && n.high != w.high).count();
+                was = now;
+            }
+            assert!(was.iter().filter(|g| g.of.is_none()).map(|g| g.high as i32).min().unwrap() < -MORTAR - GAPES * EMPTY / 2);
+            assert_eq!(f.facing().cracked([((a + 9, b + 9), GAPES)]).seen(x, y, k, high, 2), whole);
+            tried += 1;
+        }
+    }
+    assert!(tried > 5 && slid > 0, "{tried} {slid}");
 }
 #[test]
 fn mortar_lies_behind_the_stones_beside_it() {

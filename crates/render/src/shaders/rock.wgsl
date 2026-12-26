@@ -16,7 +16,7 @@
     let strip = round(m.ends * 255.0); let first = vec2f(strip.x * LUMPS, strip.y + 256.0 * strip.z - 1024.0);
     let on = lumps_at(first + at, vec2f(first.x + 0.5, 0.0), vec2f(first.x + LUMPS - 0.5, 9999.0), seen, 4u, m.at.xy);
     var s = Seen(on.color, normalize(facing + abs(w.side) * on.lean.x + select(vec3f(0.0, on.lean.y, 0.0), vec3f(0.0, 0.0, on.lean.y), wall)), 0.05, 0.0, false, clamp(0.5 + on.high * 0.03, 0.0, 1.0));
-    if (wall) { let k = broken(m.at, w.out_, 1, vec2f(fine / size.x, 0.0), vec2f(0.0, fine / size.y), s.color, s.n); s.color = k.color; s.n = k.n; }
+    if (wall) { let k = broken(m.at, w.out_, 1, vec2f(fine / size.x, 0.0), vec2f(0.0, fine / size.y), s.color, s.n, false); s.color = k.color; s.n = k.n; s.gloss *= k.whole; }
     if (kind == 1u) { s.color *= 0.8; }
     s.color *= ao;
     if (water) {

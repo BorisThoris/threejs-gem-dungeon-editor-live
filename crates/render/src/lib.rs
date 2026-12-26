@@ -354,6 +354,7 @@ impl Renderer {
             }
             for i in &w.building.fallen { self.level.over[*i] = level::BROKEN; }
         }
+        self.level.pages.cracks_are(world.map_or(&[], |w| &w.building.weak));
         self.level.pages.beams_are(world.map_or(&[], |w| &w.building.beams));
         self.level.pages.parts(parted);
         self.level.shafts = world.map_or(vec![], |w| w.roof_holes());

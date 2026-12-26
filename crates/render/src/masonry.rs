@@ -16,6 +16,17 @@ pub fn bitten(f: &Floor, x: i32, y: i32) -> Option<&Wall> {
     if f.walls.of.is_empty() { return None; }
     f.walls.at(x, y).filter(|w| f.tiles[(y * f.w + x) as usize].open() || f.walls.bitten(w))
 }
+/// Tells every face that was inside a wall at which sides of its tile that wall had one that was dressed. From there the shader counts
+/// how many grains in a place lies, and what lies so deep is on the pages of `gem_matter::lay`.
+pub fn strata(f: &Floor, slabs: &mut [Slab]) {
+    for s in slabs.iter_mut().filter(|s| s.meta[3] == RAW) {
+        // The tile the stone is in, not the one before it.
+        let (kind, half) = (s.meta[0] & 15, s.size[0] / 2.);
+        let (x, y) = if (WALL..WALL + 4).contains(&kind) { let o = SIDES[(kind - WALL) as usize]; (s.pos[0] - o.0 as f32 * 0.02 + half * o.1.abs() as f32, s.pos[1] - o.1 as f32 * 0.02 + half * o.0.abs() as f32) } else { (s.pos[0] + half, s.pos[1] + s.size[1] / 2.) };
+        s.meta[1] = (s.meta[1] & 15) % CEILINGS | f.dressed(x.floor() as i32, y.floor() as i32) << 4;
+        s.ends = [0; 4];
+    }
+}
 const UP: usize = 4;
 const DOWN: usize = 5;
 /// The side of a box that looks that way.
