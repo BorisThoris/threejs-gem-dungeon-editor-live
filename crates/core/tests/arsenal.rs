@@ -313,9 +313,12 @@ fn an_old_courtyard_gains_one_outfitter_and_keeps_its_people() {
     let residents: Vec<_> = w.mobs.iter().map(|m| (m.id, m.kind)).collect();
     let last = w.floor.things.iter().position(|t| (t.x, t.y) == FITTING).unwrap();
     w.floor.things.truncate(last);
+    // The old layout has no indices cached from the newer courtyard.
     w.snow = Default::default();
     w.leaves = Default::default();
     w.building = Default::default();
+    w.icehouse = Default::default();
+    w.drift = Default::default();
     let open = w.floor.idx(54.5, 52.5);
     for x in 50..=53 { for y in 51..=54 {
         let i = w.floor.idx(x as f32 + 0.5, y as f32 + 0.5);
