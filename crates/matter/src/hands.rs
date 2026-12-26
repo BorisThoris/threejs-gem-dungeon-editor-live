@@ -517,14 +517,30 @@ fn kick(m: &mut Model, act: Act, t: f32) {
 pub(crate) fn shield(m: &mut Model, act: Act, t: f32) {
     let up = if act == Act::Cast { smooth(0., 1., t) } else { 1. };
     let out = if act == Act::Attack { let (i, u) = beat(t, 6, 3); let k = [0., -0.25, -0.35, 1., 0.9, 0.3, 0.]; lerp(k[i], k[i + 1], u) } else { 0. };
-    let (at, g) = crate::shields::raised(up, out);
-    m.on(Zone::Held).within(at, g, |m| {
-        crate::shields::boards(m, crate::shields::NEAR);
-        // The bar, and the strap the arm goes through.
-        m.limb(mat(LEATHER).up(-0.6), v(-0.15, 0., -0.115), v(0.15, 0., -0.115), 0.022, 0.022);
-        for x in [-0.15, 0.15] { m.limb(PLATE.up(0.2), v(x, 0., -0.02), v(x, 0., -0.115), 0.020, 0.024); }
+    shield_pose(m, up, out, 0.);
+}
+
+/// The rebounding boards turn about the bar without leaving the fingers.
+pub fn shield_deflect(up: f32, jolt: f32, parts: &mut Vec<crate::Part>) {
+    let f = Figure::ArmShield;
+    crate::grain::pose_by(crate::made(f), crate::scale(f), |m| {
+        m.within(place(f), crate::R::ID, |m| shield_pose(m, smooth(0., 1., up), 0., jolt));
+    }, parts);
+}
+
+fn shield_pose(m: &mut Model, up: f32, out: f32, jolt: f32) {
+    use crate::shields::{GRIP_DEPTH, GRIP_HALF, NEAR, boards};
+    let (at, ready) = crate::shields::raised(up, out);
+    let pivot = v(0., 0., -GRIP_DEPTH);
+    let bar = at + ready.go(pivot) + v(-0.12 * jolt, 0.02 * jolt, -0.06 * jolt);
+    let g = pitch(-0.24 * jolt).then(roll(0.18 * jolt)).then(ready);
+    m.on(Zone::Held).within(bar - g.go(pivot), g, |m| {
+        boards(m, NEAR);
+        m.limb(mat(LEATHER).up(-0.6), v(-GRIP_HALF, 0., -GRIP_DEPTH), v(GRIP_HALF, 0., -GRIP_DEPTH), 0.022, 0.022);
+        for x in [-GRIP_HALF, GRIP_HALF] {
+            m.limb(PLATE.up(0.2), v(x, 0., -0.02), v(x, 0., -GRIP_DEPTH), 0.020, 0.024);
+        }
     });
-    let bar = at + g.go(v(0., 0., -0.115));
     // Thumb up along the bar, knuckles to the boards.
     let own = aim(g.0, g.2);
     m.within(bar, own, |m| fist(m, -1., 0.022, false));

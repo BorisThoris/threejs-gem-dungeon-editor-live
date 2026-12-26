@@ -13,7 +13,7 @@ type Finish = [f32; 4];
 type Row = (V, f32, f32);
 
 #[derive(Clone, Copy)]
-pub(crate) enum Hold { Light, Sword, Axe, Greatsword, Maul, Bow, Nock, Trigger, GunSupport }
+pub(crate) enum Hold { Light, Sword, Axe, Greatsword, Maul, Bow, Nock, Trigger, GunSupport, Shield }
 
 pub(crate) fn hold(f: Figure) -> Option<Hold> {
     Some(match f {
@@ -23,6 +23,7 @@ pub(crate) fn hold(f: Figure) -> Option<Hold> {
         Figure::ArmGreatsword => Hold::Greatsword,
         Figure::ArmMaul => Hold::Maul,
         Figure::ArmBow => Hold::Bow,
+        Figure::ArmShield => Hold::Shield,
         Figure::ArmPistol | Figure::ArmBlunderbuss | Figure::ArmBailiff | Figure::ArmSurveyor | Figure::ArmRam | Figure::ArmCaster => Hold::Trigger,
         _ => return None,
     })
@@ -49,11 +50,12 @@ impl Hold {
             Self::Nock => (0.01, 0.01),
             Self::Trigger => (0.048, 0.048),
             Self::GunSupport => (0.030, 0.034),
+            Self::Shield => (0.022, 0.024),
         }
     }
 
     fn hand(self, side: usize, open: bool) -> &'static [Vertex] {
-        const HOLDS: usize = Hold::GunSupport as usize + 1;
+        const HOLDS: usize = Hold::Shield as usize + 1;
         static HANDS: [[[OnceLock<Vec<Vertex>>; 2]; 2]; HOLDS] = [const { [const { [const { OnceLock::new() }; 2] }; 2] }; HOLDS];
         HANDS[self as usize][side][usize::from(open)]
             .get_or_init(|| hand(self.radii().1, if side == 0 { -1. } else { 1. }, open, matches!(self, Self::Trigger)))

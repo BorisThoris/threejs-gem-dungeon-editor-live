@@ -102,7 +102,9 @@ impl Fx {
     pub fn event(&mut self, e: &Event, f: &Floor, seat: Option<usize>, cam: &mut Camera) {
         let (mut x, mut y, n) = (e.x, e.y, e.n);
         self.base = f.ground_at(x, y);
-        let own = e.shooter().or_else(|| e.parry().map(|(who, ..)| who)).or_else(|| e.weapon_draw().map(|d| d.seat)).map_or_else(|| (x - cam.eye[0]).hypot(y - cam.eye[1]) < 0.6, |who| Some(who) == seat);
+        let owner = e.shooter().or_else(|| e.parry().map(|(who, ..)| who))
+            .or_else(|| e.weapon_draw().map(|d| d.seat)).or_else(|| e.shield_block().map(|(who, _)| who));
+        let own = owner.map_or_else(|| (x - cam.eye[0]).hypot(y - cam.eye[1]) < 0.6, |who| Some(who) == seat);
         if own && e.kind != Ev::Parried { (x, y) = (x + cam.fwd[0] * 0.9, y + cam.fwd[1] * 0.9); }
         self.happen(e, x, y, n, own, cam);
         self.base = 0.;
@@ -177,7 +179,10 @@ impl Fx {
             Ev::Disarm => { self.shake(0.2); }
             Ev::Plated => { self.shake(0.35); cam.recoil(-0.8); }
             // What comes off a shield or a blade comes off by itself. The player's own is felt.
-            Ev::Blocked => if e.mob.is_none() { self.shake(0.25); cam.recoil(-0.6); },
+            Ev::Blocked if own && e.shield_block().is_some() => {
+                self.shake(0.25);
+                cam.recoil(-0.6);
+            }
             Ev::Splits => if e.mob.is_none() { self.shake(0.3); },
             Ev::Snaps => if e.mob.is_none() { self.shake(0.3); }
             Ev::Crack => self.shake(0.12),
@@ -326,6 +331,17 @@ impl Fx {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn only_the_shield_receiver_gets_camera_shake() {
+        let w = gem_core::World::lab(5);
+        let event = Event { kind: Ev::Blocked, cells: 2 << 2 | 1, ..Default::default() };
+        for seat in [None, Some(0), Some(2)] {
+            let mut fx = Fx::default();
+            fx.event(&event, &w.floor, seat, &mut Camera::default());
+            assert_eq!(fx.trauma > 0., seat == Some(2));
+        }
+    }
 
     #[test]
     fn only_the_shooter_feels_their_own_recoil() {

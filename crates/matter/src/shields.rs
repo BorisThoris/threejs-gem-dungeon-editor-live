@@ -17,6 +17,9 @@ fn planks(p: V) -> f32 { let y = p.1 / RADIUS * 2.5; if (y - y.floor()) < 0.13 {
 fn planks_near(p: V) -> f32 { planks(p * (1. / NEAR)) }
 /// How much bigger it is drawn when it is the player's own.
 pub const NEAR: f32 = 1.3;
+/// Depth of the close grip behind the boards. The world grip is scaled back with the shield.
+pub const GRIP_DEPTH: f32 = 0.115;
+pub const GRIP_HALF: f32 = 0.15;
 
 /// In its own frame: the way it faces is z, up is x. `k`: how big.
 pub(crate) fn boards(m: &mut Model, k: f32) {

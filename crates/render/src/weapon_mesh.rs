@@ -4,6 +4,7 @@ mod bow;
 mod firearms;
 mod hafted;
 mod handheld;
+mod shield;
 pub(crate) mod grip;
 
 use bytemuck::{Pod, Zeroable};
@@ -191,6 +192,7 @@ pub(crate) use bow::nock as bow_nock;
 pub(crate) fn draw(out: &mut Vec<Vertex>, figure: Figure, skin: &Body, parts: &[Part], glow: f32, hot: f32) -> u32 {
     if glow > 0. || hot > 0. { return 0; }
     if let Some(hidden) = firearms::draw(out, figure, skin, parts) { return hidden; }
+    if figure == Figure::ArmShield { return shield::draw(out, skin, parts); }
     let share = skin.share(Zone::Held);
     if share < 0.92 { return 0; }
     if figure == Figure::ArmBow { return if share == 1. { bow::draw(out, parts) } else { 0 }; }

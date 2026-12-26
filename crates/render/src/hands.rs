@@ -618,19 +618,21 @@ impl Hands {
             self.blaze.draw(key as u64, cam.eye, 0.7, &mut out.live);
         }
         // The shield comes up where the lantern was, and is out of the way of the player's own blow.
+        crate::shield::impacts(&mut self.jolt, w.seated(), events, dt);
         for side in Hand::ALL {
-            let at = &mut self.jolt[side.index()];
-            *at = (*at - dt * 5.).max(0.);
-            if events.iter().any(|e| e.guarding_hand() == Some(side)) { *at = 1.; }
-            let jolt = *at;
+            let jolt = self.jolt[side.index()];
             let at = &mut self.shield[side.index()];
             let held = p.gear.shield_in(side).is_some();
             let to = if !held || busy || p.act == Act::Dead { 0. } else if p.shield_selected(side) && p.shield_lowered(side) { 0.32 } else if !p.shield_free(side) { 0. } else if p.act == Act::Attack { 0.6 } else { 1. };
             *at = if held { *at + (to - *at).clamp(-dt * 5., dt * 5.) } else { 0. };
             if *at > 0. {
-                let (act, u) = if *at < 1. { (Do::Cast, *at) } else { (Do::Idle, 0.) };
-                let shift = V(-0.12 * jolt * jolt, (-bx * 0.7 + sway.0 * 1.1) * k, -(-by * 0.6 + breath * 0.7 + sway.1 * 1.1 + sink) * k - 0.03 * jolt);
-                out.held_on(Figure::ArmShield, self.arm_in(Figure::ArmShield, None, p, bled, side), act, u, shift, cam, 0., 0., side == Hand::Right);
+                let up = *at;
+                let shift = V(0., (-bx * 0.7 + sway.0 * 1.1) * k, -(-by * 0.6 + breath * 0.7 + sway.1 * 1.1 + sink) * k);
+                let mut parts = std::mem::take(&mut out.spare[0]);
+                let f = Figure::ArmShield;
+                gem_matter::hands::shield_deflect(up, jolt * jolt, &mut parts);
+                out.held_as_on(f, f, self.arm_in(f, None, p, bled, side), &parts, shift, cam, 0., 0., side == Hand::Right);
+                out.spare[0] = parts;
             }
         }
         // It lands halfway through its own time, and when the rules say it does.

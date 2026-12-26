@@ -278,13 +278,16 @@ pub struct Event { pub kind: Ev, pub x: f32, pub y: f32, pub n: f32,
     /// for `Smash`, one more than the `Figure` that broke, and its n two more than what that was of), and whose they were.
     pub h: f32, pub cells: u64, pub mob: Option<MobKind> }
 impl Event {
+    /// The seat and hand whose shield stopped the blow. Seat zero keeps the original hand markers.
+    pub fn shield_block(self) -> Option<(usize, crate::wield::Hand)> {
+        if self.kind != Ev::Blocked || self.mob.is_some() { return None; }
+        let hand = crate::wield::Hand::ALL.get((self.cells & 3).checked_sub(1)? as usize)?;
+        Some(((self.cells >> 2) as usize, *hand))
+    }
+
     /// Which of the player's shields had the blow.
     pub fn guarding_hand(self) -> Option<crate::wield::Hand> {
-        match (self.kind, self.mob, self.cells) {
-            (Ev::Blocked, None, 1) => Some(crate::wield::Hand::Right),
-            (Ev::Blocked, None, 2) => Some(crate::wield::Hand::Left),
-            _ => None,
-        }
+        self.shield_block().map(|(_, hand)| hand)
     }
 
     /// The seat, hand and weapon that caught a blow. The direction is in `n`.

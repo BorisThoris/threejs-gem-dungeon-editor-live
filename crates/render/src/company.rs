@@ -31,7 +31,7 @@ const WITHIN: f32 = 0.5;
 pub(crate) const LOOK_AT_BODY: f32 = -0.62;
 
 type Held = (Figure, Body, Option<(V, R)>);
-struct One { id: u32, own: bool, used: bool, arrival: f32, slung: [Option<Slung>; 2], at: (f32, f32), now: Moves, since: f32, weapon: Weapon, shows: Option<Shows>, body: Body, blades: [Option<Held>; 2], draws: draw::Draws, brace: f32, caught: f32, moved: [Option<(Weapon, Held)>; 2] }
+struct One { id: u32, own: bool, used: bool, arrival: f32, slung: [Option<Slung>; 2], at: (f32, f32), now: Moves, since: f32, weapon: Weapon, shows: Option<Shows>, body: Body, blades: [Option<Held>; 2], draws: draw::Draws, brace: f32, caught: f32, shield_jolt: [f32; 2], moved: [Option<(Weapon, Held)>; 2] }
 struct Slung { weapon: Weapon, wear: (u32, u32), figure: Figure, body: Body }
 
 #[derive(Default)]
@@ -53,7 +53,7 @@ impl Company {
         let own = seat as usize == w.seated();
         let (x, y) = (p.px + (p.x - p.px) * alpha, p.py + (p.y - p.py) * alpha);
         let k = self.all.iter().position(|a| a.id == seat && a.own == own).unwrap_or_else(|| {
-            self.all.push(One { id: seat, own, used: true, arrival: 0., slung: Default::default(), at: (x, y), now: Moves { lamp: if p.lamp_up { 1. } else { 0. }, ..Default::default() }, since: 99., weapon: p.weapon, shows: None, body: Body::default(), blades: Default::default(), draws: Default::default(), brace: 0., caught: 0., moved: Default::default() });
+            self.all.push(One { id: seat, own, used: true, arrival: 0., slung: Default::default(), at: (x, y), now: Moves { lamp: if p.lamp_up { 1. } else { 0. }, ..Default::default() }, since: 99., weapon: p.weapon, shows: None, body: Body::default(), blades: Default::default(), draws: Default::default(), brace: 0., caught: 0., shield_jolt: [0.; 2], moved: Default::default() });
             self.all.len() - 1
         });
         let one = &mut self.all[k];
@@ -128,6 +128,18 @@ impl Company {
         }
         if !own && offered.is_none() && p.using.is_none() {
             melee::brace(p, f, active, &mut pose, &mut one.brace, s.dt);
+        }
+        if !own {
+            crate::shield::impacts(&mut one.shield_jolt, seat as usize, s.events, s.dt);
+            let grips = moves::hand_grips(f, &pose);
+            for h in Hand::ALL {
+                let jolt = one.shield_jolt[h.index()].powi(2);
+                if jolt == 0. || p.gear.shield_in(h).is_none() || !p.guards_with(h) || moving[h.index()].is_some() { continue; }
+                let index = h.other().index();
+                let mut grip = grips[index];
+                grip.at = grip.at + V(-0.10, 0., -0.07) * jolt;
+                pose.reach[index] = Some(grip);
+            }
         }
         let hands = moves::stand(f, &pose, &mut self.parts);
         turn(&mut self.parts);
@@ -247,12 +259,9 @@ impl Company {
                 out.body(item | 1, k.figure, &k.body, g, 0., if t.lit { 0.2 } else { 0. }, |parts, _| std::mem::swap(parts, &mut self.parts));
                 trim(out);
             } else if let Some(shield) = p.gear.shield_in(h).filter(|_| moving[hand].is_none() && (p.shield_selected(h) || p.shield_free(h))) {
-                let side = if h == Hand::Left { -1. } else { 1. };
                 let f = Figure::Shield;
-                gem_matter::pose(f, gem_matter::Act::Idle, 0., &mut self.parts);
                 let up = p.gear.shield_raise(h);
-                let r = gem_matter::yaw(side * (1. - up) * 0.9).then(gem_matter::pitch((1. - up) * -0.45));
-                for q in &mut self.parts { q.at = by.at + V(0.08, 0., 0.03) + r.go(q.at); q.turn = r.then(q.turn); }
+                crate::shield::mount(&mut self.parts, *by, h, up, one.shield_jolt[h.index()].powi(2));
                 turn(&mut self.parts);
                 out.body(item | 1, f, shield, g, 0., 0., |parts, _| std::mem::swap(parts, &mut self.parts));
                 trim(out);

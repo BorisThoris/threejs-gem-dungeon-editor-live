@@ -253,6 +253,14 @@ fn talkers(seed: u32) -> World {
     panic!("nobody talks on a first floor from {seed} on")
 }
 
+fn ready_shield(world: &mut gem_core::World, left: bool) {
+    use gem_core::wield::Hand;
+    let hand = if left { Hand::Left } else { Hand::Right };
+    if world.player.gear.shield_in(hand).is_none() { world.lab_shield(None); }
+    let said = world.ready_shield_in(hand);
+    assert!(said.is_empty(), "{said}");
+}
+
 /// Does what a line of words says in the lab, and takes pictures of it.
 ///
 ///     at X Y | to X Y (look there) | pitch P | wait S | hit | strike (and no longer than the blow itself) | charge S | guard-for S | draw (the pistol) | shoot | jump | low | jumpkick | kick | offhand | offhand-draw S | use | hold [awake] (the guards stand still from here on; awake, with what they hold up) | free
@@ -270,7 +278,7 @@ fn talkers(seed: u32) -> World {
 ///     quality N (0: it chooses for itself; 1 the finest .. 3 the coarsest step)
 ///     sharp N (0: it chooses for itself; 1 every pixel of the picture, 2 half as many each way, 3 a third, 4 as coarse as the art)
 ///     gas Damp X Y MUCH [EACH] (tilefuls let out into the air, so much to a tile)
-///     guard X Y [clad] | beast Warden X Y (any kind) | till Kneel (until one of them does that, for 20 s at most) | asleep (all of them) | rubble X Y | clear (nobody) | strip LegL,ArmR,.. | pour Water X Y | spring X Y MUCH (water wells up there from now on, so many full cells a second) | sink X Y W H DEEP (that much of the floor lies so much lower) | jar Venom X Y (Balm, Void) | made SEED still (on a real floor from here on, in the first such room) | coat (poison on the blade) | ill N [me] (so much poison in everybody who can have it, 0 to 1, or in you) | light X Y | wisp X Y (cold: what is wet under it freezes) | blade (fire on it) | pond X Y (standing water, three tiles across) | ether (no powder, a full purse)
+///     guard X Y [clad] [strike-at X Y] | beast Warden X Y (any kind) | till Kneel (until one of them does that, for 20 s at most) | asleep (all of them) | rubble X Y | clear (nobody) | strip LegL,ArmR,.. | pour Water X Y | spring X Y MUCH (water wells up there from now on, so many full cells a second) | sink X Y W H DEEP (that much of the floor lies so much lower) | jar Venom X Y (Balm, Void) | made SEED still (on a real floor from here on, in the first such room) | coat (poison on the blade) | ill N [me] (so much poison in everybody who can have it, 0 to 1, or in you) | light X Y | wisp X Y (cold: what is wet under it freezes) | blade (fire on it) | pond X Y (standing water, three tiles across) | ether (no powder, a full purse)
 ///     known (every room is on the map) | door SEED Timber (on a real floor from here on, before a door of that biome) | bomb X Y | pillar X Y | give X Y (that pillar goes) | gives N (so many ahead, the nearest first) | cap X Y (full of spores) | weak SEED (on a real floor from here on, with nobody in it, before its first cracked wall) | hall SEED Library|Court|.. (a real floor from here on, just inside its first room of that purpose or shape)
 ///     walls Stone 1 (the lab's room from here on, with a wall of that biome so many tiles thick across it, at x 7) | blocks X Y FROM TO (out of that tile of it, between two heights)
 ///     cage SEED Iron|Wood|Ice (on a real floor from here on, before an alcove behind bars of that; says where they and the pan are)
@@ -301,7 +309,7 @@ fn talkers(seed: u32) -> World {
 ///     belt ITEM... (put these items in the belt) | slot N (use the numbered belt slot through play) | hearts N
 ///     raise X Y H (that tile of ground is so high: to look down from) | rots X Y SHARE (the roof there bears that share of what it did) | leans X Y BY (it falls to the east, so much a tile)
 ///     moor X Y A (a boulder that falls upwards, on two chains) | unchain N | piece Boulder X Y H (any figure, as a piece let go of there) | seam X Y N A (an ore, by its number) | star X Y (one comes down there) | hour H (so late, and it goes on)
-///     friend Robber X Y TOX TOY [Axe] (somebody else who goes down, there and looking there, with that in hand) | bid N walk X Y S | bid N run X Y S | bid N look X Y | bid N charge|guard SECONDS | bid N hit|kick|lamp|still|falls|rises|plates|drink (what the Nth of them does; the first is 1)
+///     friend Robber X Y TOX TOY [Axe] (somebody else who goes down, there and looking there, with that in hand) | bid N walk X Y S | bid N run X Y S | bid N look X Y | bid N charge|guard SECONDS | bid N hit|kick|lamp|still|falls|rises|plates|drink|shield-left|shield-right (what the Nth of them does; the first is 1)
 ///     set calm|flashes|contrast|captions|marks|touch [off]
 fn lab(s: &mut Studio, dir: &str, text: &str) {
     use gem_core::Mode;
@@ -373,7 +381,14 @@ fn lab(s: &mut Studio, dir: &str, text: &str) {
             "hold" => (held, awake) = (true, w.get(1) == Some(&"awake")),
             "free" => held = false,
             "crumbs" => world.lab_crumbs(n(1), n(2)),
-            "guard" => { world.lab_guard(n(1), n(2), w.get(3) == Some(&"clad")); }
+            "guard" => {
+                let id = world.lab_guard(n(1), n(2), w.contains(&"clad"));
+                if let Some(i) = w.iter().position(|&word| word == "strike-at") {
+                    let mob = world.mobs.iter_mut().find(|mob| mob.id == id).expect("the guard was just placed");
+                    mob.face = (n(i + 2) - mob.y).atan2(n(i + 1) - mob.x);
+                    mob.set(Mode::Windup);
+                }
+            }
             "friend" => {
                 let k = world.joins(*gem_core::Delver::ALL.iter().find(|d| format!("{d:?}") == w[1]).unwrap_or_else(|| panic!("nobody called {}", w[1]))).expect("a seat that is free");
                 let a = (n(5) - n(3)).atan2(n(4) - n(2));
@@ -407,6 +422,7 @@ fn lab(s: &mut Studio, dir: &str, text: &str) {
                     "falls" => world.by(k, |w| (w.player.lives, w.player.act, w.player.act_t) = (0, gem_core::Act::Dead, 0.)),
                     "rises" => world.raise(k, 1),
                     "plates" => world.by(k, |w| w.lab_gear(0., true, false)),
+                    "shield-left" | "shield-right" => { world.by(k, |world| ready_shield(world, w[2] == "shield-left")); secs = 0.6; }
                     o => panic!("nobody can be bid {o}"),
                 }
             }
@@ -462,12 +478,7 @@ fn lab(s: &mut Studio, dir: &str, text: &str) {
             // In the player's hand, or `shield guards`: in everybody's.
             "shield" => if w.get(1) == Some(&"guards") { let of: Vec<u32> = world.mobs.iter().map(|m| m.id).collect(); for id in of { world.lab_shield(Some(id)); } } else { world.lab_shield(None) },
             "shield-left" | "shield-right" => {
-                let hand = if w[0] == "shield-left" { gem_core::wield::Hand::Left } else { gem_core::wield::Hand::Right };
-                if world.player.gear.shield_in(hand).is_none() {
-                    world.lab_shield(None);
-                }
-                let said = world.ready_shield_in(hand);
-                assert!(said.is_empty(), "{said}");
+                ready_shield(world, w[0] == "shield-left");
                 secs = 0.6;
             }
             "torch" => {

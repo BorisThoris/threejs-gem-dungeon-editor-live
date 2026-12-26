@@ -196,7 +196,10 @@ impl World {
         let edge = self.sim.edge.replace((1., 0.));
         let first = self.events.len();
         let met = self.meets_shield(&mut b, cut, (eye, dir, far), YOURS, None);
-        if let Some(e) = self.events[first..].iter_mut().find(|e| e.kind == Ev::Blocked) { e.cells = 1 + hand.index() as u64; }
+        let seat = self.seated() as u64;
+        if let Some(e) = self.events[first..].iter_mut().find(|e| e.kind == Ev::Blocked) {
+            e.cells = (seat << 2) | (1 + hand.index() as u64);
+        }
         self.sim.rung = std::mem::replace(&mut self.sim.edge, edge).map_or(0., |e| e.1);
         let ends = met == Some(true);
         if ends { self.clear_support(hand); self.say("The shield comes apart on your arm."); } else { *self.player.gear.shield_body(hand) = Some(b); }
@@ -441,6 +444,22 @@ mod tests {
         };
         assert_eq!(burnt(0.), 0.);
         assert!(burnt(PI) > 0.);
+    }
+    #[test]
+    fn shield_block_names_the_companion_and_their_intercepting_hand() {
+        let mut world = World::lab(5);
+        let seat = world.joins(crate::Delver::Robber).unwrap();
+        world.by(seat, |w| {
+            let hand = Hand::Right;
+            w.lab_shield(None);
+            assert!(w.ready_shield_in(hand).is_empty());
+            *w.player.gear.shield_raise_mut(hand) = 1.;
+            w.player.face = 0.;
+            let (x, y) = (w.player.x, w.player.y);
+            assert!(w.shielded(&Strike::SCYTHE, x + 1., y));
+        });
+        assert_eq!(world.seated(), 0);
+        assert!(world.events.iter().any(|e| e.shield_block() == Some((seat, Hand::Right))));
     }
 }
 

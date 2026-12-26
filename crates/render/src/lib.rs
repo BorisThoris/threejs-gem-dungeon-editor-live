@@ -11,6 +11,7 @@ mod air;
 mod camera;
 mod caves;
 mod company;
+mod shield;
 mod crowns;
 mod ether;
 mod flame;
