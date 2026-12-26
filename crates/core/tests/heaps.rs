@@ -1,6 +1,8 @@
 //! What pours heaps up, slides where it is too steep, and none of it is lost.
 
-use gem_core::map::{Floor, Tile};
+use gem_core::bot::Bot;
+use gem_core::map::{self, Floor, ThingKind, Tile};
+use gem_core::play::check;
 use gem_core::tuning::{heaps::HIGH, wet::CELLS};
 use gem_core::*;
 use gem_matter::{Stuff, bank::rests};
@@ -123,17 +125,29 @@ fn walks(w: &World, bone: bool, from: (f32, f32), to: (f32, f32)) -> Option<f32>
     None
 }
 
+/// An empty lab with a two tile passage where feet cannot go round a heap.
+fn heap_floor(passage: bool) -> Floor {
+    let mut floor = Floor::lab(5);
+    floor.things.clear();
+    floor.spawns.clear();
+    if passage {
+        for y in 2..12 { for x in 5..14 {
+            if y != 6 && y != 7 {
+                let i = (y * floor.w + x) as usize;
+                (floor.tiles[i], floor.room_at[i], floor.flags[i]) = (Tile::Wall, -1, map::SOLID | map::OPAQUE);
+            }
+        } }
+    }
+    floor
+}
+
 /// Heaps lie where walls are, so they are met in corners and in passages, where there is no way round them.
 #[test]
 fn nobody_is_caught_by_a_heap_in_a_corner_or_a_passage() {
     let corner: [((f32, f32), (f32, f32)); 4] = [((2.5, 8.5), (2.5, 2.5)), ((8.5, 2.5), (2.5, 2.5)), ((7.5, 7.5), (2.5, 2.5)), ((2.5, 6.5), (6.5, 2.5))];
     let passage: [((f32, f32), (f32, f32)); 4] = [((5.5, 6.5), (13.5, 6.5)), ((5.5, 7.5), (13.5, 7.5)), ((5.5, 6.5), (13.5, 7.5)), ((5.5, 7.), (13.5, 7.))];
     for tall in [false, true] { for (place, heap, ways) in [("corner", (2.4, 2.4), corner), ("passage", (9.5, 6.3), passage), ("passage", (9.5, 7.), passage)] {
-        let mut f = Floor::lab(5);
-        f.things.clear();
-        f.spawns.clear();
-        if place == "passage" { for y in 2..12 { for x in 5..14 { if y != 6 && y != 7 { let i = (y * f.w + x) as usize; (f.tiles[i], f.room_at[i], f.flags[i]) = (Tile::Wall, -1, map::SOLID | map::OPAQUE); } } } }
-        let mut bare = World::lab_on(f);
+        let mut bare = World::lab_on(heap_floor(place == "passage"));
         bare.mobs.clear();
         bare.floor.tall = tall;
         let mut w = bare.clone();
@@ -150,6 +164,86 @@ fn nobody_is_caught_by_a_heap_in_a_corner_or_a_passage() {
             assert!(over < free * 2. + 0.5, "{who} in the {place}, {from:?} to {to:?}: {over} for {free}");
         } } }
     } }
+}
+
+fn put_delver(world: &mut World, (x, y): (f32, f32)) {
+    let player = &mut world.player;
+    (player.x, player.y, player.px, player.py, player.vx, player.vy) = (x, y, x, y, 0., 0.);
+}
+
+/// The heap settles in the passage with the delver clear of it.
+fn heap_in_passage(bare: &World, stuff: Stuff, pours: u32, wet: bool) -> World {
+    let mut world = bare.clone();
+    put_delver(&mut world, (2.5, 10.5));
+    for _ in 0..pours {
+        for y in [6.3, 7., 7.7] { world.lab_pour(stuff, 9.5, y); }
+        for _ in 0..40 { world.step(&Input::default()); }
+    }
+    if wet {
+        for y in [6.5, 7.5] { for x in [8.5, 10.5] { world.lab_pour(Stuff::Water, x, y); } }
+    }
+    for _ in 0..480 { world.step(&Input::default()); }
+    world.events.clear();
+    world
+}
+
+/// Seconds to collect the gem, the longest spent within a tile of one place, and the highest point reached.
+fn takes_gem(world: &World, from: (f32, f32), seconds: f32) -> Result<(f32, f32, f32), String> {
+    let (mut world, mut bot) = (world.clone(), Bot::new(true));
+    put_delver(&mut world, from);
+    let (began, lives, gems) = (world.time, world.player.lives, world.player.gems);
+    let (mut spot, mut since, mut longest) = (from, began, 0f32);
+    let mut top = 0f32;
+    for step in 0..(seconds * 60.) as u32 {
+        let input = bot.play(&world);
+        world.step(&input);
+        top = top.max(world.player.z);
+        check::step(&world)?;
+        if step % 60 == 0 { world.audit()?; }
+        if (world.player.x - spot.0).hypot(world.player.y - spot.1) > 1. {
+            (spot, since) = ((world.player.x, world.player.y), world.time);
+        }
+        longest = longest.max(world.time - since);
+        if world.floor.things.iter().all(|thing| thing.kind != ThingKind::Gem || thing.gone) {
+            if world.player.lives != lives { return Err("it cost a life".into()); }
+            if world.player.gems != gems + 1 { return Err("the gem disappeared without being collected".into()); }
+            return Ok((world.time - began, longest, top));
+        }
+    }
+    Err(format!("not in {seconds} s, held {longest:.1} s. At {:.1},{:.1}, {}; it wants {}", world.player.x, world.player.y, world.notice, bot.goal_text(&world)))
+}
+
+#[test]
+fn whoever_plays_gets_over_and_out_of_whatever_lies_in_the_way() {
+    let heaps: Vec<Stuff> = Stuff::ALL.into_iter().filter(|&stuff| rests(stuff).is_some()).collect();
+    assert!(heaps.contains(&Stuff::Earth) && heaps.contains(&Stuff::Sand));
+    // Start before the heap, inside it, and beside the wall it touches.
+    let starts = [(3.5, 6.5), (3.5, 9.5), (9.5, 6.5), (9.5, 7.6), (8.6, 6.4)];
+    let mut failures = vec![];
+    for levels in [false, true] {
+        let mut bare = World::lab_on(heap_floor(true));
+        bare.mobs.clear();
+        bare.floor.tall = levels;
+        bare.floor.add_thing(ThingKind::Gem, 16.5, 6.5, 0);
+        let free = starts.map(|from| takes_gem(&bare, from, 20.).unwrap_or_else(|why| panic!("bare passage, levels {levels}, from {from:?}: {why}")).0);
+        for &stuff in &heaps { for (pours, wet) in [(3, false), (8, false), (3, true), (8, true)] {
+            let world = heap_in_passage(&bare, stuff, pours, wet);
+            let high = [6.3, 7., 7.7].map(|y| world.floor.ground_at(9.5, y) - world.floor.bare_at(9.5, y));
+            for (from, free) in starts.into_iter().zip(free) {
+                let case = format!("{stuff:?}, {pours} pours, {high:.2?} high, wet {wet}, levels {levels}, from {from:?}");
+                match takes_gem(&world, from, 60.) {
+                    Ok((time, held, top)) => {
+                        if time > free * 3. + 3. { failures.push(format!("{case}: {time:.1} s instead of {free:.1} s bare, held {held:.1} s")); }
+                        if levels && top < high.into_iter().fold(9., f32::min) * 0.5 {
+                            failures.push(format!("{case}: never stood higher than {top:.2}"));
+                        }
+                    }
+                    Err(why) => failures.push(format!("{case}: {why}")),
+                }
+            }
+        } }
+    }
+    assert!(failures.is_empty(), "{} were held:\n{}", failures.len(), failures.join("\n"));
 }
 
 /// Nothing says so anywhere: the fire makes the hole, the barrel runs out of it, and what runs out lies on the fire.
