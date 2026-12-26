@@ -87,7 +87,7 @@ impl Stuff {
             Stuff::Flint => const { &Soaks { rest: 0., holds: 0.01, drinks: 0.01, passes: 0., dries: 0.05, dry: 1., full: 1., frozen: 1.2, split: 2., swells: 0., fires: 1., lives: false, feeds: None, climbs: 0., washes: 0. } },
             Stuff::Iron | Stuff::Wilful | Stuff::Lode => const { &film(1.5, 1.8) },
             Stuff::Gold => const { &film(1., 1.) },
-            Stuff::Gem => const { &film(1.5, 2.) },
+            Stuff::Gem | Stuff::Fireglass => const { &film(1.5, 2.) },
             Stuff::Ice => const { &film(1., 1.) },
             Stuff::Ember | Stuff::Ether => const { &film(1., 1.) },
             Stuff::Creeper => const { &Soaks { rest: 0.7, holds: 0.8, drinks: 0.5, passes: 0.5, dries: 0.028, dry: 1.5, full: 0.9, frozen: 4., split: 4.5, swells: 0.25, fires: 0.95, lives: true, feeds: Some(Stuff::Water), climbs: 0.6, washes: 0. } },

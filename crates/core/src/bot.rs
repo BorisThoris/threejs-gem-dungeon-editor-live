@@ -45,7 +45,7 @@ impl Bot {
         for t in f.things.iter().filter(|t| !t.gone) {
             let i = f.idx(t.x, t.y);
             if crate::ground::open(t) { self.walk[i] = true; }
-            if crate::traps::live(t) || t.kind == ThingKind::Slab || t.kind == ThingKind::Plate && t.puzzle == Puzzle::Memory { self.soft[i] = true; }
+            if crate::traps::live(t) || t.kind == ThingKind::Vent && t.on || t.kind == ThingKind::Slab || t.kind == ThingKind::Plate && t.puzzle == Puzzle::Memory { self.soft[i] = true; }
         }
         for t in &w.fires { self.soft[(t.y * f.w + t.x) as usize] = true; }
         for c in w.pools.cells.iter().filter(|c| gem_matter::bank::sears(c.stuff)) { let (x, y) = w.pools.spot(c.at); self.soft[f.idx(x, y)] = true; }

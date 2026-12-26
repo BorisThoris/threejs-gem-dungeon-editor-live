@@ -201,7 +201,7 @@ impl World {
         };
         let mut w = World { party: Default::default(),
             seed, cycle: 0, delver, floor, depth: 1, phase: Phase::Play, phase_t: 0., time: 0., dwell: 0.,
-            player, grains: vec![], fires: vec![], pair: None, building: Default::default(), pools: Default::default(), props: vec![], lost: vec![], lying: vec![], bowled: vec![], stores: vec![], met: 0, fallen: vec![], growth: Default::default(), roots: Default::default(), life: Default::default(), mobs: vec![], lights: vec![], secrets: Default::default(), hoard: vec![], wonder: None, odds: Default::default(), alarm: 0., heat: 0., warden_says: "", toll: 0, prompt: None, notice: String::new(), notice_at: -99.,
+            player, grains: vec![], fires: vec![], pair: None, building: Default::default(), pools: Default::default(), caldera: Default::default(), props: vec![], lost: vec![], lying: vec![], bowled: vec![], stores: vec![], met: 0, fallen: vec![], growth: Default::default(), roots: Default::default(), life: Default::default(), mobs: vec![], lights: vec![], secrets: Default::default(), hoard: vec![], wonder: None, odds: Default::default(), alarm: 0., heat: 0., warden_says: "", toll: 0, prompt: None, notice: String::new(), notice_at: -99.,
             codex: Default::default(),
             hems: Default::default(),
             streams: Default::default(),
@@ -291,6 +291,7 @@ impl World {
         self.sim.darts.clear();
         self.lying.clear();
         self.bowled.clear();
+        self.caldera = Default::default();
         self.pools = crate::wet::Pools::dry(&self.floor, self.pools.rev);
         // Before anybody asks what is wet: till then it is the water of the floor before.
         self.stream_opens();
@@ -338,6 +339,7 @@ impl World {
         }
         self.support_settles();
         self.flow_stills();
+        crate::caldera::lay(self);
         self.ground_lay(&hollows);
         self.heaps_under(&fell);
         self.cages_lay(&mut off);
@@ -534,7 +536,7 @@ impl World {
         for (i, _) in &s.iced { for (x, y) in f.doors[*i].tiles() { s.walk[(y * f.w + x) as usize] = true; } }
         s.shun.copy_from_slice(&s.walk);
         for room in s.wards.iter().map(|w| w.0).chain(self.party.havens(&self.haven, self.floor.place).filter(|h| h.holds).map(|h| h.room as usize)) { for i in 0..n { if f.room_at[i] == room as i16 { s.shun[i] = true; } } }
-        if s.warden.learned { for t in &f.things { if crate::traps::live(t) || t.kind == ThingKind::Slab { s.shun[f.idx(t.x, t.y)] = true; } } }
+        if s.warden.learned { for t in &f.things { if crate::traps::live(t) || t.kind == ThingKind::Vent && t.on || t.kind == ThingKind::Slab { s.shun[f.idx(t.x, t.y)] = true; } } }
     }
 
     pub(crate) fn unblock(&mut self, x: f32, y: f32) { self.solidify(x, y, false); }
@@ -1947,6 +1949,8 @@ impl World {
         for t in &self.floor.things {
             if t.gone || !near(t.x, t.y) { continue; }
             let (h, radius, kind) = match t.kind {
+                ThingKind::Vent if t.state == 2 => (0.6, 3.6, LightKind::Fire),
+                ThingKind::Bulge => (0.7, 2.6 + 0.7 * t.state as f32, LightKind::Brazier),
                 ThingKind::Brazier | ThingKind::Forge if t.on => (0.9, 6.5, LightKind::Brazier),
                 ThingKind::Cauldron if t.on => (0.4, 5., LightKind::Fire),
                 ThingKind::Sac => { let Some(r) = crate::shine::sac_light(self.prop(t.id)) else { continue }; (0.6, r, LightKind::Sac) }

@@ -44,6 +44,7 @@ pub fn stance(t: &Thing) -> Option<(Figure, f32)> {
     if t.kind == ThingKind::Bars { return Some((crate::cages::made(t), t.face)); }
     Some(match t.kind { ThingKind::Barrel => (Figure::Barrel, askew(t)), ThingKind::Crate => (Figure::Crate, askew(t)), ThingKind::Table => (Figure::Table, askew(t)), ThingKind::Shelf => (Figure::Shelf, t.face), ThingKind::Pillar => (Figure::Pillar, t.face), ThingKind::Tub => (tub(t), askew(t)), ThingKind::Cask => (Figure::Cask, t.face), ThingKind::Sac => (Figure::Sac, askew(t)),
         ThingKind::Sluice => (Figure::Sluice, t.face), ThingKind::Post => (Figure::Post, askew(t)), ThingKind::Lamppost => (Figure::Lamppost, t.face), ThingKind::Cleat => (if t.on { Figure::CleatBare } else { Figure::Cleat }, t.face), ThingKind::Rope => (crate::ropes::figure(t), t.face), ThingKind::Boards => (Figure::Boards, t.face), ThingKind::Bench => (Figure::Bench, t.face),
+        ThingKind::Bulge => (Figure::Bulge, t.face),
         ThingKind::Coffer => (crate::hoard::Case::of(t).figure(), t.face),
         // The bell gives nothing away: see `wonder_struck`.
         ThingKind::Wonder if t.n > 0 => (crate::wonders::part(t), t.face),
@@ -65,7 +66,7 @@ pub fn stand(t: &Thing, sunk: f32, parts: &mut Vec<Part>) -> Option<Figure> {
     let (f, face) = stance(t)?;
     let turn = yaw(face);
     // A lid that is up stays up.
-    if t.kind == ThingKind::Coffer && t.on { pose(f, Act::Open, 1., parts); } else if f == Figure::Cart { pose(f, Act::Open, crate::carts::turned(t), parts); } else if matches!(f, Figure::Wallbow | Figure::Sinker | Figure::Lever | Figure::Sluice | Figure::Chime) { pose(f, Act::Open, t.t.smaller(1.), parts); } else { pose(f, Act::Idle, 0., parts); }
+    if t.kind == ThingKind::Coffer && t.on { pose(f, Act::Open, 1., parts); } else if f == Figure::Bulge { pose(f, Act::Open, t.state as f32 / 3., parts); } else if f == Figure::Cart { pose(f, Act::Open, crate::carts::turned(t), parts); } else if matches!(f, Figure::Wallbow | Figure::Sinker | Figure::Lever | Figure::Sluice | Figure::Chime) { pose(f, Act::Open, t.t.smaller(1.), parts); } else { pose(f, Act::Idle, 0., parts); }
     let sunk = if in_floor(t.kind) { crate::traps::stand(t, f, sunk, parts) } else { sunk };
     for q in parts.iter_mut() { *q = Part { at: turn.go(q.at) + V(t.x, t.y, crate::cages::lift(t) - sunk), turn: turn.then(q.turn) }; }
     Some(f)
@@ -139,6 +140,7 @@ impl World {
         self.props.push(p);
         // One so old is never used up: it loses what is cut off it, and stands.
         if kind == ThingKind::Elder { return self.elder_opens(i); } // kind: only an elder tree has a hollow that opens, and no other is never used up.
+        crate::caldera::struck(self, i, damage, angle);
         if crate::perches::is_perch(kind) { self.perch_cut(i, angle); }
         if falls && !holds_roof(kind) { self.leaves_stump(i); }
         if falls { match kind { k if holds_roof(k) => self.give_way(i), k if is_set(k) => self.torn_out(i, if ball { crate::tuning::secrets::BALL } else { crate::tuning::secrets::BLADE }), _ => self.smash(i) } }

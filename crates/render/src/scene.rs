@@ -535,7 +535,7 @@ impl Scene {
                 Rubble => 0.4, Mushroom | Bomb => 0.3, Chest => 0.55, Forge => 0.75, Anvil | Tub | Cauldron => 0.55, Cask | Sac => 0.6, Sporecap => 0.35,
                 Jar => 0.3, Lodestone => 0.5, Scuttle => 0.45,
                 Brazier => 0.45, Font => 0.6, Shopkeeper => 0.5, Gem | Key | Drop => 0.22, Post | Lamppost => 0.3, Lamp => 0.45,
-                Coffer => 0.55, Wonder => 0.7, Oak | Pine | Birch => 0.5, Bush => 0.6, Satchel => 0.6, Stump => 0.4, Cabbage | Herbs => 0.24, Sunflower => 0.18, Beans => 0.5, Trellis => 0.3, Well => 0.62, _ => 0.,
+                Coffer => 0.55, Wonder | Bulge => 0.7, Oak | Pine | Birch => 0.5, Bush => 0.6, Satchel => 0.6, Stump => 0.4, Cabbage | Herbs => 0.24, Sunflower => 0.18, Beans => 0.5, Trellis => 0.3, Well => 0.62, _ => 0.,
             };
             if r > 0. { self.shade(x, y, g, r, 0.55); }
             // Whole ones have no body to ask.
@@ -1007,6 +1007,9 @@ fn dress(t: &Thing, level: &Level, veins: bool, lit: bool, leaf: f32, to: &mut V
         Ledge => still(Figure::Ledge, at, t.face), Bed => still(Figure::Bed, at, t.face), Scuttle => Pose { dead: t.n == 0, ..still(Figure::Scuttle, at, askew) },
         Sluice => Pose { dead: !gem_core::store::behind(t).is_some_and(gem_matter::bank::sears), ..open(Figure::Sluice, t.t) },
         Wonder if t.n > 0 => still(gem_core::wonders::part(t), at, t.face),
+        Vent => Pose { dead: t.state == 3 || !t.on, ..open(Figure::Vent, (t.state % 3) as f32 / 2.) },
+        Bulge => Pose { glow: 0.08 * t.state as f32, ..open(Figure::Bulge, t.state as f32 / 3.) },
+        Shard => still(Figure::Shard, at, askew),
         Coffer => open(gem_core::hoard::Case::of(t).figure(), t.on as u8 as f32),
         Post => still(Figure::Post, at, askew), Cleat => still(if t.on { Figure::CleatBare } else { Figure::Cleat }, at, t.face), Rope => still(gem_core::ropes::figure(t), [at[0], at[1], at[2] + t.t], t.face), Boards => still(Figure::Boards, at, t.face), Bench => still(Figure::Bench, at, t.face),
         Lamp => Pose { dead: !t.on, ..still(Figure::Lamp, [t.x, t.y, t.t - 1.15], t.face) },

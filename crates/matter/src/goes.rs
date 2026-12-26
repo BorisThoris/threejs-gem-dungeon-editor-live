@@ -68,7 +68,7 @@ impl Stuff {
             Stuff::Limestone => const { &Goes { lumpy: true, ..heaps(0.75, 1., 1.) } },
             Stuff::Flint | Stuff::Slate | Stuff::Granite => const { &LIES },
             // Crystal and ice keep a charge out.
-            Stuff::Gem | Stuff::Ice => const { &LIES },
+            Stuff::Gem | Stuff::Ice | Stuff::Fireglass => const { &LIES },
             // Too thin to take up a blow.
             Stuff::Leaf | Stuff::Glimmer | Stuff::Ash => const { &LIES },
             // No grain of these is ever struck or poured.

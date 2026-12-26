@@ -213,6 +213,7 @@ impl World {
     }
     /// Something hot and something wet were in one place. What is left is a few hard crumbs, and steam.
     pub(crate) fn set_hard(&mut self, at: u32, into: Stuff) {
+        if into == Stuff::Stone { self.caldera_sets(at); }
         let (x, y) = self.pools.spot(at);
         for k in 0..3 { let a = whim(at + k) * std::f32::consts::TAU; self.free(Grain::dust(x, y, 0.05, (a.cosine() * 0.6, a.sine() * 0.6, 1.4), into, [64, 58, 60])); }
         self.steam(x, y);

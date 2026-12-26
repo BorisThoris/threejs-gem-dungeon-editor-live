@@ -80,6 +80,7 @@ impl Stuff {
             Stuff::Leaf => const { &row(0.04, 6., 20., 0.2, Gives) },
             Stuff::Glimmer => const { &row(0.1, 20., 20., 0.2, Gives) },
             // It falls upwards, and pulls that way at whatever holds it.
+            Stuff::Fireglass => const { &row(1., 1500., 10., 0.7, Shatters) },
             Stuff::Lightstone => const { &row(-1.5, 700., 27., 0.8, Blocks) },
         }
     }

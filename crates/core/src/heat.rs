@@ -281,7 +281,7 @@ impl World {
         let fires = self.fires.iter().filter(|f| f.heat > 0.35).map(|f| (f.x as f32 + 0.5, f.y as f32 + 0.5, 1.));
         // What hangs under the roof warms the roof.
         let lamps = self.lights.iter().filter(|l| matches!(l.kind, LightKind::Brazier | LightKind::Torch) && l.h < 2.).map(|l| (l.x, l.y, 0.4));
-        self.sky_air(x, y) + self.gathered_warms(x, y) + fires.chain(lamps).map(|(fx, fy, k)| ((fx - x).hypotenuse(fy - y), k)).filter(|d| d.0 < THAWS).map(|(d, k)| HEARTH * k / (1. + 2. * d * d)).fold(0., Alike::larger)
+        self.sky_air(x, y) + crate::caldera::air(self, x, y) + self.gathered_warms(x, y) + fires.chain(lamps).map(|(fx, fy, k)| ((fx - x).hypotenuse(fy - y), k)).filter(|d| d.0 < THAWS).map(|(d, k)| HEARTH * k / (1. + 2. * d * d)).fold(0., Alike::larger)
     }
     /// Ice within `r` of a point comes apart. What lay on the floor flies as grains and lies there again, all of it; what was a skin
     /// over standing water is water. Says whether there was any.

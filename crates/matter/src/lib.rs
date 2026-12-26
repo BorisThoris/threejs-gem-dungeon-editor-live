@@ -52,6 +52,7 @@ pub mod elder;
 pub mod garden;
 mod holds;
 pub mod machines;
+mod caldera;
 pub mod roots;
 pub mod joint;
 pub mod lay;
@@ -133,6 +134,7 @@ pub enum Stuff { Bone, Iron, Flesh, Cloth, Wood, Stone, Gold, Gem, Ember, Ether,
     Coal,
     /// The hardest and the deepest.
     Granite,
+    Fireglass,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Hash)]
@@ -328,6 +330,7 @@ figures! {
     StairArch
     /// The moving pan and its iron face. The face's Open pose selects one of ten cuts.
     PuzzlePlate PlateFace
+    Vent Bulge Shard
 }
 impl Figure {
     /// A piece that can be lifted by itself, even when it has lost its head.
@@ -397,6 +400,7 @@ pub fn figure(m: &mut sdf::Model, f: Figure, act: Act, t: f32) {
         Moth => vermin::moth(m, t),
         Wisp => vermin::wisp(m, t),
         Vagrant | Robber | Ratcatcher | Courier | Pilgrim => delvers::build(m, f, act, t),
+        Vent | Bulge | Shard => caldera::build(m, f, act, t),
         StairArch => doors::arch(m),
         DoorTimber | DoorStone | DoorMoss | DoorCistern | DoorEmber | DoorBone | DoorVault | Bars | Grate | Frame => doors::build(m, f),
         ArmLantern | ArmSword | ArmSpear | ArmAxe | ArmPistol | ArmBlunderbuss | LegKick => { m.within(hands::place(f), R::ID, |m| hands::build(m, f, act, t)); }

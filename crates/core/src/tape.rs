@@ -442,7 +442,7 @@ pub fn sums(w: &World) -> Vec<(&'static str, u64)> { crate::party::sums(w, sums_
 fn sums_one(w: &World) -> Vec<(&'static str, u64)> {
     let part = |name: &'static str, go: &dyn Fn(&mut Sum)| { let mut h = Sum::new(); go(&mut h); (name, h.0) };
     // Every field by name, so that a new one has to be thought of here. Those with an underscore are left out for the reasons above.
-    let World { party: _, seed: _, cycle: _, delver: _, floor: f, depth: _, phase: _, phase_t: _, time: _, dwell: _, grains: _, fires: _, building: _, pair, pools: _, props: _, lost: _, lying: _, bowled, stores, met: _, fallen, growth: _, roots, life, sky, stars, gathered: _, snow: _, lake: _, leaves: _, litter: _, green, haven, landing, home, shown: _, player: p, mobs: _,
+    let World { party: _, seed: _, cycle: _, delver: _, floor: f, depth: _, phase: _, phase_t: _, time: _, dwell: _, grains: _, fires: _, building: _, pair, pools: _, caldera, props: _, lost: _, lying: _, bowled, stores, met: _, fallen, growth: _, roots, life, sky, stars, gathered: _, snow: _, lake: _, leaves: _, litter: _, green, haven, landing, home, shown: _, player: p, mobs: _,
         clouds,
         hems,
         streams,
@@ -576,7 +576,10 @@ fn sums_one(w: &World) -> Vec<(&'static str, u64)> {
         part("lying", &|h| for l in &w.lying { h.at(l.thing); h.f(&[l.h, l.turn.0.0, l.turn.0.1, l.turn.0.2, l.turn.1.0, l.turn.1.1, l.turn.1.2]); h.b(&[l.perched]); }),
         part("grains", &|h| { for g in &w.grains { h.grain(g); } h.n(s.pieces.len() as u64); for (i, k) in s.heaps.iter().enumerate().filter(|k| *k.1 > 0) { h.n((i as u64) << 16 | *k as u64); } }),
         part("fires", &|h| { for k in &w.fires { h.i(&[k.x, k.y]); h.f(&[k.heat, k.fuel]); } for (at, by) in &s.sparks { h.i(&[at.0, at.1, *by as i32]); } for at in &s.doused { h.i(&[at.0, at.1]); } }),
-        part("pools", &|h| for c in &w.pools.cells { h.n((c.at as u64) << 8 | c.stuff as u64); h.f(&[c.deep, c.warm]); }),
+        part("pools", &|h| {
+            for c in &w.pools.cells { h.n((c.at as u64) << 8 | c.stuff as u64); h.f(&[c.deep, c.warm]); }
+            if caldera.room.is_some() { h.f(&caldera.told()); }
+        }),
         part("growth", &|h| {
             for c in &w.growth.cells { h.n((c.at as u64) << 8 | c.stuff as u64); h.f(&[c.deep, c.warm]); }
             h.u(&s.caps);

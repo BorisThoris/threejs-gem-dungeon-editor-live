@@ -902,6 +902,7 @@ impl World {
         self.props_step();
         self.why_mark("furniture");
         self.made_step();
+        crate::caldera::step(self);
         self.secrets_step();
         self.sits_back();
         self.hoard_step();

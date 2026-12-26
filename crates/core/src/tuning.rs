@@ -4629,3 +4629,57 @@ pub mod cracks {
     pub const SEEPS: u32 = 5;
     pub const DUST: u32 = 3;
 }
+
+pub mod caldera {
+    /// How many vents breathe for one rock.
+    pub const VENTS: usize = 2;
+    /// What it weeps from the start, in full cells.
+    pub const WEEPS: f32 = 6.;
+    /// The pressure it begins with, and what it gains in a second; and how many times that again for each vent that is stopped.
+    pub const BEGINS: f32 = 0.3;
+    pub const RISES: f32 = 0.02;
+    pub const CHOKES: f32 = 2.;
+    /// The share of it that one jet lets out. Above `HARD` a jet reaches further.
+    pub const LETS: f32 = 0.16;
+    pub const HARD: f32 = 0.7;
+    /// Each vent in its turn: nothing, then a warning, then the jet. In seconds.
+    pub const RESTS: f32 = 1.9;
+    pub const WARNS: f32 = 1.1;
+    pub const BLOWS: f32 = 1.;
+    /// How often it bites a creature that is still on it, how far from its middle it reaches, and how fast it throws, in tiles.
+    pub const BITES: f32 = 0.5;
+    pub const WIDE: f32 = 0.55;
+    pub const WIDER: f32 = 0.75;
+    pub const THROWS: f32 = 5.;
+    pub const LIFTS: f32 = 4.;
+    /// Steps between looks at what lies on a vent; full cells of something wet that set what is in it, and of crust that hold it
+    /// shut; and more grains than this of what is as hard as iron.
+    pub const LOOKS: u32 = 15;
+    pub const SOAKS: f32 = 1.2;
+    pub const PLUGS: f32 = 2.;
+    pub const HOLDS: u32 = 90;
+    /// What one of damage adds to the pressure, for as long as the vents take to let it out again.
+    pub const STRAINS: f32 = 0.04;
+    /// How long the rock groans before it goes by itself, and how long the slag takes to come when it was broken.
+    pub const GIVES: f32 = 4.;
+    pub const SUDDEN: f32 = 1.;
+    pub const CRUMBS: usize = 90;
+    /// Full cells of slag for each tile it runs, how long they take to come, and in steps of how many.
+    pub const RUNS: f32 = 14.;
+    pub const RUNS_FOR: f32 = 3.;
+    /// How far to the side of the middle one the other streams run; and full cells of anything on a tile that takes no more.
+    pub const STREAMS: f32 = 0.6;
+    pub const FULL: f32 = 12.;
+    pub const FLOWS_EVERY: u32 = 6;
+    /// Slag that is down to this has gone hard, before it is too thin to burn a foot; and the least there is of a crust.
+    pub const SETS: f32 = 0.45;
+    pub const CRUST: f32 = 0.5;
+    /// From how far off the room is worth working out.
+    pub const HEARD: f32 = 12.;
+    /// Degrees the rock adds to the air beside it when it can bear no more, and how far that goes.
+    pub const WARMS: f32 = 60.;
+    pub const WARMS_FAR: f32 = 5.;
+    /// How many cells must have set for each piece of glass there is.
+    pub const GLASS_AT: [u32; 2] = [3, 24];
+    pub const PICKS: f32 = 0.7;
+}

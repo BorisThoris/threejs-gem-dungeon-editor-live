@@ -4,6 +4,7 @@
 mod test_costs;
 
 pub mod ahead;
+pub mod caldera;
 pub mod aid;
 pub mod arsenal;
 pub mod make;

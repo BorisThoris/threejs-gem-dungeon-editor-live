@@ -54,6 +54,7 @@ impl Stuff {
             Coal => ring(Timbre::Stone, 460., 0.04, 0.9, 0.4).alone(8., 0.2),
             Flint => ring(Timbre::Glass, 1300., 0.12, 0.2, 1.).alone(60., 0.45),
             Clay => ring(Timbre::Skin, 120., 0.05, 0.1, 0.12),
+            Fireglass => ring(Timbre::Glass, 1320., 0.16, 0.2, 0.8).alone(140., 0.4),
             Lightstone => ring(Timbre::Stone, 880., 0.22, 0.25, 0.8).alone(24., 0.35),
             Leaf => ring(Timbre::Skin, 130., 0.04, 0.9, 0.04).alone(1.5, 0.1),
             Glimmer => ring(Timbre::Skin, 170., 0.05, 0.3, 0.05).alone(2., 0.1),

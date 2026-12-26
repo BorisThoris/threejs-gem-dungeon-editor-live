@@ -150,6 +150,7 @@ pub enum ThingKind {
     Hatch,
     /// See `crate::carts`.
     Cart,
+    Vent, Bulge, Shard,
 }
 pack_enum!(ThingKind {
     Gem, Chest, Key, Brazier, Torch, Pillar, Barrel, Crate, Urn, Statue, Table, Shelf, Bones, Rubble, Web, Mushroom, Banner, Spikes, Dart, Flag,
@@ -173,6 +174,7 @@ pack_enum!(ThingKind {
     Grate,
     Hatch,
     Cart,
+    Vent, Bulge, Shard,
 });
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
 pub enum Goods { #[default] None, /// The nth relic the shop offers.
@@ -277,14 +279,14 @@ pub fn is_solid(k: ThingKind) -> bool {
     matches!(k, Chest | Brazier | Pillar | Barrel | Crate | Urn | Statue | Table | Stand | Shopkeeper | Font | Lectern | Plinth | Forge | Anvil | Tub | Cask | Cauldron | Sac
         | Jar | Lodestone
         | Post | Lamppost
-        | Coffer
+        | Coffer | Bulge
         | Wonder | Oak | Pine | Birch | Scuttle
         | Cart
         | Bench | Elder | Well)
 }
 pub fn is_round(k: ThingKind) -> bool { crate::green::is_tree(k) || matches!(k, ThingKind::Pillar | ThingKind::Statue | ThingKind::Barrel | ThingKind::Crate | ThingKind::Forge | ThingKind::Cask
     | ThingKind::Post | ThingKind::Lamppost
-    | ThingKind::Wonder
+    | ThingKind::Wonder | ThingKind::Bulge
     | ThingKind::Elder | ThingKind::Well) }
 /// Hangs on a wall: its place is on the wall's face, just inside the tile of floor in front of it.
 pub fn is_hung(k: ThingKind) -> bool { matches!(k, ThingKind::Torch | ThingKind::Banner | ThingKind::Shelf | ThingKind::Writing | ThingKind::Vein | ThingKind::Stairs | ThingKind::Ore | ThingKind::Glim
@@ -293,6 +295,7 @@ pub fn is_hung(k: ThingKind) -> bool { matches!(k, ThingKind::Torch | ThingKind:
     | ThingKind::Ledge | ThingKind::Hook) }
 /// Let into the floor: it neither stands nor lies there, and is struck by who looks down at it.
 pub fn in_floor(k: ThingKind) -> bool { is_trap(k) || k == ThingKind::Line }
+pub fn hurts_feet(k: ThingKind) -> bool { is_trap(k) || k == ThingKind::Vent }
 pub fn is_trap(k: ThingKind) -> bool { matches!(k, ThingKind::Spikes | ThingKind::Dart | ThingKind::Flag) }
 /// Somebody will want to lay a hand on it, so there must be somewhere to stand.
 fn matters(k: ThingKind) -> bool { use ThingKind::*; matches!(k, Gem | Chest | Key | Stand | Shopkeeper | Font | Lectern | Plate | Plinth | Stairs | Nest | Vein | Writing) }
@@ -307,7 +310,7 @@ pub fn holds_roof(k: ThingKind) -> bool { matches!(k, ThingKind::Pillar | ThingK
 pub fn is_breakable(k: ThingKind) -> bool { crate::green::is_wood(k) || crate::garden::is_garden(k) || matches!(k, ThingKind::Barrel | ThingKind::Crate | ThingKind::Urn | ThingKind::Table | ThingKind::Shelf | ThingKind::Tub | ThingKind::Cask | ThingKind::Sac | ThingKind::Sporecap
     | ThingKind::Jar | ThingKind::Lodestone
     | ThingKind::Sluice | ThingKind::Cleat | ThingKind::Lamppost | ThingKind::Bars
-    | ThingKind::Coffer
+    | ThingKind::Coffer | ThingKind::Bulge
     | ThingKind::Wonder
     | ThingKind::Ledge | ThingKind::Bed
     | ThingKind::Wallbow | ThingKind::Sinker | ThingKind::Chime | ThingKind::Pipe
@@ -405,7 +408,7 @@ impl Floor {
     fn flood(&self, from: (f32, f32), force: bool, careful: bool) -> Vec<u16> {
         let tiles = self.tiles.len();
         let mut out = vec![u16::MAX; tiles + self.decks.len()];
-        if careful { for t in &self.things { if is_trap(t.kind) { out[self.idx(t.x, t.y)] = u16::MAX - 1; } } }
+        if careful { for t in &self.things { if hurts_feet(t.kind) { out[self.idx(t.x, t.y)] = u16::MAX - 1; } } }
         let s = self.idx(from.0, from.1);
         out[s] = 0;
         let mut q = VecDeque::from([s]);
