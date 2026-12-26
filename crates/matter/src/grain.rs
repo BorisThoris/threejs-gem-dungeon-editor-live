@@ -105,7 +105,7 @@ pub(crate) async fn sculpted(f: Figure) -> Blueprint {
     // Whoever is talked to is looked in the face, and into a satchel one looks from as near: as fine as the marks painted on it.
     let faced = matches!(f, Figure::Smith | Figure::Lamplighter | Figure::Watcher) || crate::props::carried(f);
     // What lies open on the bench looks as loose as on the floor, where a grain is drawn no wider than it is.
-    let grain = if near_eye { GRAIN * 0.3 } else if f == Figure::Bench { GRAIN / crate::COVER } else if faced { GRAIN * 0.6 } else if crate::roots::is_run(f) { GRAIN * crate::roots::FINE } else { GRAIN * crate::green::coarse(f) };
+    let grain = if near_eye { GRAIN * 0.3 } else if f == Figure::Bench { GRAIN / crate::COVER } else if faced { GRAIN * 0.6 } else if matches!(f, Figure::PuzzlePlate | Figure::PlateFace) { GRAIN * 0.5 } else if crate::roots::is_run(f) { GRAIN * crate::roots::FINE } else { GRAIN * crate::green::coarse(f) };
     let gap = grain * SPACING / k;
     let all: Vec<u16> = (0..m.groups.len() as u16).collect();
     let balls: Vec<(V, f32)> = m.spheres().collect();

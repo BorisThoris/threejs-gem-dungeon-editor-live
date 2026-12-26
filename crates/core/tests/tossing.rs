@@ -217,3 +217,23 @@ fn whatever_lies_loose_presses_a_plate_down_if_it_is_heavy_enough() {
     }
     assert!(held > 0 && free > 0, "{held} hold it and {free} do not");
 }
+
+#[test]
+fn the_plate_that_was_pressed_keeps_its_identity_when_taken_up_again() {
+    for kind in [RoomKind::Memory, RoomKind::Ledger] {
+        let mut w = World::lab_kind(2, kind);
+        let t = w.floor.things.iter().find(|t| t.kind == ThingKind::Plate && w.floor.rooms[t.room].kind == kind).unwrap().clone();
+        if kind == RoomKind::Memory {
+            w.memory = Some(Memory { room: t.room as i32, show: -1, playing: false, expect: 0, order: vec![t.n, (t.n + 1) % 4, t.n, (t.n + 2) % 4], t: 0. });
+        }
+        stand(&mut w, t.x, t.y);
+        run(&mut w, 0.1);
+        let plate = |w: &World| w.floor.things.iter().find(|p| p.id == t.id).map(|p| (p.kind, p.puzzle, p.n, p.on));
+        assert_eq!(plate(&w), Some((ThingKind::Plate, t.puzzle, t.n, true)));
+        let mut back = World::save_unpack(&w.save_pack()).0.expect("a room with a plate down");
+        assert_eq!(plate(&w), plate(&back));
+        run(&mut back, 0.1);
+        assert_eq!(plate(&w), plate(&back), "standing still is not a second step");
+        if kind == RoomKind::Memory { assert_eq!(back.memory.as_ref().unwrap().expect, 1); }
+    }
+}

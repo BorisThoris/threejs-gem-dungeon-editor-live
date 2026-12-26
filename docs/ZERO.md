@@ -30,7 +30,6 @@ that goes by the name of a thing or a place (21, 22, 57 to 59), and a noise that
 | 24 | Grass and flowers: all blades of a tile follow one tuft | zero3 |
 | 26 | The torn edge of snow, and which grains of a thing it lies on | season19 |
 | 34 | The flag over a pit where the floor is not laid stone by stone, and the pit it leaves | zero2 |
-| 35 | The plates of the puzzle rooms | zero2 |
 | 36 | Writing on walls | zero2 |
 | 37 | Decks and piers of stone: the look of the place, whatever they are of | zero2 |
 | 39 | Splinters and cut faces on broken joists | cavein |
@@ -75,7 +74,6 @@ Every use of one of them, by the file that uses it, and the files they are baked
 | game/lib.rs Sprite::Gem | 65 |
 | render/scene.rs Sprite::Flag | 34 |
 | render/scene.rs Sprite::Flag, again | 34 |
-| render/scene.rs Sprite::Glyph | 35 |
 | render/scene.rs Sprite::Writing | 36 |
 | ui/art.rs Sprite::Bomb | 65 |
 | ui/art.rs Sprite::Courier | 65 |

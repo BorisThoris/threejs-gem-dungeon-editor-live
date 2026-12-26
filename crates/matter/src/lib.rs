@@ -31,6 +31,7 @@ pub mod thin;
 pub mod palette;
 pub mod parcel;
 pub mod props;
+pub mod plates;
 pub mod rig;
 pub mod ring;
 pub mod same;
@@ -325,6 +326,8 @@ figures! {
     Cart
     /// A stone arch round the way in to a stair.
     StairArch
+    /// The moving pan and its iron face. The face's Open pose selects one of ten cuts.
+    PuzzlePlate PlateFace
 }
 impl Figure {
     /// A piece that can be lifted by itself, even when it has lost its head.
