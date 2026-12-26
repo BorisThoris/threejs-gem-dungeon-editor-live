@@ -802,16 +802,26 @@ impl World {
         let i = (y * self.floor.w + x) as usize;
         let ground = self.floor.ground[i];
         let all: Vec<(usize, usize, Into)> = self.wall_into(n).into_iter().filter(|b| b.2.deep(x, y) > TOOTH && in_the_way(b.2.span(), ground)).collect();
+        let mut spoil = [0; Stuff::ALL.len()];
         for (n, k, b) in &all {
-            let of = &mut self.floor.walls.of[*n].blocks[*k];
-            (of.sound, of.shove) = (0., (on.0 as f32 * 2.5, on.1 as f32 * 2.5));
+            let block = &mut self.floor.walls.of[*n].blocks[*k];
+            (block.sound, block.shove) = (0., (on.0 as f32 * 2.5, on.1 as f32 * 2.5));
+            let into = crate::crumbs::settles_as(block.of);
+            let count = block.volume() as usize;
             self.floor.walls.moves(*n);
-            // It was cracked all through: every other course of it is dust already.
-            if bond::course(b.key).is_multiple_of(2) { self.wall_out(*n, *k); }
+            // Some courses crumble at once. The chips already struck out are on the ground.
+            if bond::course(b.key).is_multiple_of(2) && let Some(of) = into {
+                let missing = self.floor.walls.cuts_in((b.from.map(i32::from), b.to.map(i32::from))).len();
+                spoil[of as usize] += count.saturating_sub(missing);
+                self.wall_out(*n, *k);
+            }
         }
         self.floor.walls.of[n].busy = true;
         self.floor.walls.loose = true;
         self.wall_roofs(n);
+        for (of, count) in Stuff::ALL.into_iter().zip(spoil).filter(|(_, count)| *count > 0) {
+            self.pour(of, x as f32 + 0.5, y as f32 + 0.5, count as f32 * crate::crumbs::BIT);
+        }
     }
 
     /// What went down through a joint when it was laid: all that was over it, and its share of the roof.
@@ -1391,3 +1401,36 @@ impl World {
 fn in_the_way(s: (f32, f32), ground: f32) -> bool { s.1 > ground + STEP + 0.05 && s.0 < ground + HEAD }
 /// How stiff a joint is: the more of it is whole the more, and one on the other more than side by side.
 fn stiff(t: &Tie) -> f32 { t.bears() / FACE * if t.side as usize >= UP { STIFF } else { 1. } }
+
+#[test]
+fn a_cracked_course_turns_into_spoil_without_its_old_chips() {
+    let mut w = World::lab_walls(5, Biome::Stone, 1);
+    let (x, y) = (7, 8);
+    let n = w.wall_laid(x, y);
+    let tile = w.floor.idx(x as f32 + 0.5, y as f32 + 0.5);
+    let ground = w.floor.ground[tile];
+    let crumbles: Vec<_> = w.wall_into(n).into_iter().filter(|(_, _, b)| bond::course(b.key).is_multiple_of(2)
+        && b.deep(x, y) > TOOTH && in_the_way(b.span(), ground)).collect();
+    let fitting = crumbles.iter().find(|(_, _, b)| (y * TILE..y * TILE + TILE).contains(&(b.from[1] as i32))).unwrap();
+    let (a, b) = (fitting.2.from.map(i32::from), fitting.2.to.map(i32::from));
+    let h = (a[2] + b[2]) as f32 * GRAIN * 0.5;
+    let along = (a[1] + b[1]) as f32 * GRAIN * 0.5 - y as f32;
+    w.wall_grains(x, y, crate::building::Chip { side: 2, along, h, r: 0.18 });
+    let mut all = 0.;
+    let mut missing = 0;
+    for (n, k, _) in crumbles {
+        let b = &w.floor.walls.of[n].blocks[k];
+        all += b.volume();
+        missing += w.floor.walls.cuts_in((b.from.map(i32::from), b.to.map(i32::from))).len();
+    }
+    assert!(missing > 0, "the crumbling courses have a chip already");
+    let spoil = crate::crumbs::settles_as(Stuff::Stone).unwrap();
+    let was = w.pools.all_of(spoil);
+    w.floor.open_up(x, y, 0, ground);
+    w.wall_bursts(x, y, (1, 0));
+    let expect = crate::sands::whole((all - missing as f32) * crate::crumbs::BIT);
+    let got = w.pools.all_of(spoil) - was;
+    assert!((got - expect).abs() < 0.01, "the remaining courses make {expect} cells of spoil, got {got}");
+    let back = World::save_unpack(&w.save_pack()).0.expect("the spoil survives reload");
+    assert_eq!(back.pools.all_of(spoil), w.pools.all_of(spoil));
+}

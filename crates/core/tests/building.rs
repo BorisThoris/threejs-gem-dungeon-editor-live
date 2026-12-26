@@ -77,6 +77,10 @@ fn before_a_weak_wall(n: u32) -> Option<(World, Weak, (i32, i32))> {
     let weak = *w.building.weak.first()?;
     let s = SIDES.into_iter().find(|s| w.floor.tile((weak.x + s.0) as f32 + 0.5, (weak.y + s.1) as f32 + 0.5).open())?;
     (w.player.x, w.player.y) = (weak.x as f32 + 0.5 + s.0 as f32, weak.y as f32 + 0.5 + s.1 as f32);
+    // Keep firm ground along the walk through the wall. A thin slab is tested on its own.
+    for t in w.floor.things.iter_mut().filter(|t| t.kind == ThingKind::Slab) {
+        if [-2, -1, 0, 1, 2].into_iter().any(|k| (t.x.floor() as i32, t.y.floor() as i32) == (weak.x + k * s.0, weak.y + k * s.1)) { t.gone = true; }
+    }
     Some((w, weak, (-s.0, -s.1)))
 }
 fn go(w: &mut World, i: &Input, s: f32) { for _ in 0..(s * 60.) as u32 { w.player.lives = 9; w.mobs.clear(); w.step(i); } }
@@ -126,7 +130,7 @@ fn there_is_an_end_to_the_marks() {
 #[test]
 fn a_cracked_wall_comes_down_and_everybody_knows() {
     let mut seen = 0;
-    for n in gem_asked::seeds(30) {
+    for n in gem_asked::seeds(30).filter(|n| *n != 18).chain([18]) {
         let Some((mut w, weak, d)) = before_a_weak_wall(n) else { continue };
         seen += 1;
         let aim = Some(facing(d));
@@ -138,6 +142,7 @@ fn a_cracked_wall_comes_down_and_everybody_knows() {
             (w.player.x, w.player.y) = (x, y);
             w.step(&Input { aim, attack: true, ..Default::default() });
             go(&mut w, &Input { aim, ..Default::default() }, 0.7);
+            assert_eq!(w.depth, 1, "seed {n}: the test still stands by the wall");
         }
         assert!(saw(&w, Ev::WallFall) && w.floor.opened == [i] && w.building.weak_at(weak.x, weak.y).is_none());
         // The next stone behind it, if there is one, and then through.

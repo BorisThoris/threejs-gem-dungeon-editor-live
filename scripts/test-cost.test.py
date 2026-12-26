@@ -41,8 +41,9 @@ class Costs(unittest.TestCase):
                 target, name = case.split('/')
                 self.assertIn(name, cost['tests'](Path(f'crates/core/tests/{target}.rs').read_text()))
         names, cases = plan['impacted'](['crates/core/src/ways.rs'], graph)
-        self.assertEqual(set(names), {'saves', 'passage'})
+        self.assertEqual(set(names), {'saves', 'passage', 'waterfall'})
         self.assertIn(('fuzz', 'a_save_makes_nobody_who_could_not_be'), cases)
+        self.assertIn(('links', 'the_gate_stair_opens_into_the_same_world_for_players_and_matter'), cases)
         self.assertEqual(plan['impacted'](['docs/README.md'], graph), ([], []))
         self.assertEqual(plan['impacted'](['crates/matter/sheets/wick.txt'], graph)[0], ['creatures'])
 
