@@ -410,11 +410,14 @@ fn a_dart_through_a_fire_carries_it() {
 #[test]
 fn a_guard_pushed_onto_spikes_is_bitten() {
     let (mut w, _) = room(ThingKind::Spikes);
-    put(&mut w, 6.9, AT.1);
     w.player.face = 0.;
     let g = guard(&mut w, 8., AT.1);
+    // As far before them as a kick sends them.
+    let x = AT.0 - w.kick_sends(w.mobs.last().unwrap());
+    { let m = w.mobs.last_mut().unwrap(); (m.x, m.px) = (x, x); }
+    put(&mut w, x - 1.1, AT.1);
     { let m = w.mobs.last_mut().unwrap(); m.set(Mode::Stagger); m.timer = 0.3; }
-    step(&mut w, &Input { aim: Some(0.), shove: true, ..Default::default() });
+    step(&mut w, &Input { aim: Some(0.), kick: true, ..Default::default() });
     for _ in 0..60 { step(&mut w, &Input { aim: Some(0.), ..Default::default() }); }
     assert!(dead(&w, g), "{:?}", w.mobs.iter().map(|m| (m.x, m.y)).collect::<Vec<_>>());
 }
@@ -501,8 +504,9 @@ fn every_trap_on_a_real_floor_can_be_dealt_with_in_two_ways() {
             }).collect()
         };
         let bare = stood(&mut whole.clone());
-        // After the stone sets the bows off, every dart must have landed and every fuse burnt down.
-        let stone = { let mut w = whole.clone(); for t in &traps { heap(&mut w, Stuff::Stone, t.1, t.2, 60); } pin(&mut w, 2. + tuning::BOMB_FUSE, Ev::Kill); hangs_still(&mut w); stood(&mut w) };
+        // A bow can fire powder. As with the bombs below, let the broken bow and the roof land
+        // before putting anyone there to find out whether the plate still fires.
+        let stone = { let mut w = whole.clone(); for t in &traps { heap(&mut w, Stuff::Stone, t.1, t.2, 60); } pin(&mut w, 2. + tuning::BOMB_FUSE, Ev::Kill); settle(&mut w); hangs_still(&mut w); stood(&mut w) };
         // A bomb fells pillars too: nobody is set down until those have landed.
         let bomb = { let mut w = whole.clone(); for t in &traps { w.lab_bomb(t.1 + 0.2, t.2); } pin(&mut w, 4.5, Ev::Boom); settle(&mut w); hangs_still(&mut w); let up = stood(&mut w); traps.iter().zip(up).map(|(t, up)| up && w.floor.things[t.0].state == DEAD).collect::<Vec<_>>() };
         for t in traps.iter().step_by(3) {

@@ -126,8 +126,12 @@ impl Fx {
             }
             Ev::DryFire => cam.recoil(0.25),
             Ev::Draw => cam.knock += 0.05,
-            Ev::Shove => { cam.recoil(-0.6); }
-            Ev::Hit | Ev::BarHit => { self.shake(0.22); cam.recoil(0.35); }
+            // It gives where it lands.
+            Ev::Kick if e.h > 0. => { cam.recoil(1.3); self.shake(0.3); }
+            Ev::Kick => cam.recoil(0.4),
+            // As hard as it was.
+            Ev::Hit => { let k = gem_core::blow::Met::of(e.cells).map_or(0.5, |m| m.force); self.shake(0.06 + 0.26 * k); cam.recoil(0.12 + 0.5 * k); }
+            Ev::BarHit => { self.shake(0.22); cam.recoil(0.35); }
             Ev::Kill | Ev::BoneDown | Ev::HarrierDown => { self.shake(0.25); }
             Ev::Hurt => { self.hurt = 1.; self.shake(0.55); cam.recoil(-1.2); cam.knock += if self.unit() < 0.5 { 1. } else { -1. }; }
             Ev::Die => { self.hurt = 1.; self.shake(0.8); }
@@ -182,6 +186,7 @@ impl Fx {
             Ev::Grind => self.shake(0.08),
             Ev::GroundCracks => self.shake(0.05 + 0.15 * n),
             Ev::GroundGives => self.shake(0.4),
+            Ev::PieceDown => { let (much, d) = (gem_core::flakes::weighs_down(e), (e.x - cam.eye[0]).hypot(e.y - cam.eye[1])); if much > 1. && d < 8. { self.shake((0.2 * much).min(0.7) * (1. - d / 8.)); } }
             Ev::Lands => self.shake(0.8),
             Ev::TrapBreaks | Ev::TrapJams | Ev::BarsGive => self.shake(0.12),
             // A plate goes to pieces: white, wide, and over the whole of it.

@@ -42,6 +42,8 @@ impl World {
             self.turns_to_quarry(m);
             (m.px, m.py) = (m.x, m.y);
             if m.mode != Mode::Dead && (m.falling() || self.being_held(m)) { continue; }
+            // What sticks in it holds it where it is.
+            if m.stuck > 0. { continue; }
             let (did, mode) = (m.act(), m.mode);
             m.t += DT;
             m.since += DT;
@@ -97,7 +99,10 @@ impl World {
             for (k, s) in [(i, -1.), (j, 1.)] { self.mob_slides(&mut mobs[k], dx * push * s, dy * push * s, 0.3, true); }
         } }
         self.haven_turns(&mut mobs);
-        for m in &mut mobs { self.each(|w| if !w.lies_down() { w.keeps_apart(m); }); self.mob_falls(m); }
+        // Of more than so many the rest are quick to find their feet.
+        for m in mobs.iter_mut().filter(|m| m.limp.is_some()).skip(crate::tuning::tumble::AT_ONCE) { if let Some(l) = &mut m.limp { (l.dazed, l.rises) = (0., 8.); } }
+        self.flung_step(&mut mobs);
+        for m in &mut mobs { self.each(|w| if !w.lies_down() { w.keeps_apart(m); }); self.sway_step(m); self.mob_falls(m); }
         mobs.append(&mut self.mobs);
         self.mobs = mobs;
     }
@@ -114,7 +119,7 @@ impl World {
         // Turn, rather than snap.
         let want = dy.arctangent2(dx);
         let gap = (want - m.face + PI).rem_euclid(PI * 2.) - PI;
-        m.face += gap * 0.18;
+        m.face += (gap * 0.18).clamp(-crate::tuning::tumble::HEELS * DT, crate::tuning::tumble::HEELS * DT);
         hit
     }
 
@@ -673,7 +678,7 @@ impl World {
     }
 
     // ------------------------------------------------------------ being hurt
-    /// A blow (`damage` above 0) or a shove (0) from the direction `angle`, `push` tiles back.
+    /// A blow (`damage` above 0) or a push (0) from the direction `angle`, `push` tiles back.
     pub(crate) fn wound(&mut self, m: &mut Mob, damage: i32, angle: f32, push: f32, cut: Cut) {
         if m.mode == Mode::Dead || m.mode == Mode::Down && crate::folk::is(m.kind) { return; }
         self.party_struck(m);
@@ -684,13 +689,12 @@ impl World {
         let Some((damage, cut)) = self.fended(m, damage, angle, cut) else { return };
         m.hurt_until = self.time + 0.14;
         let push = if m.kind == MobKind::Crown { 0. } else { push };
-        self.mob_slides(m, angle.cosine() * push, angle.sine() * push, 0.3, false);
         self.ground_tips(m, angle, push);
         // Something asleep takes it badly.
         let damage = if m.mode == Mode::Sleep { damage * 3 } else { damage };
         let had = m.hp.max(1);
-        // A fist that does harm shoves all the same.
-        let shoved = damage == 0 || self.sim.fist;
+        // A foot that does harm pushes all the same.
+        let pushed = damage == 0 || self.sim.fist;
         let throw = (angle.cosine(), angle.sine());
         self.sim.felt = 0.;
         let frozen = self.being_struck(m, damage, &cut);
@@ -698,23 +702,26 @@ impl World {
         let done = self.cleave(m, damage as f32 / had as f32 * CUT_SHARE, damage, cut, throw, m.kind == MobKind::Cutpurse || frozen);
         if dealt && crate::folk::is(m.kind) { self.folk_minds(m); }
         // A body with next to nothing left is not one.
-        if done || !m.stands_up() { self.why_ends(m, done); return self.die(m); }
-        if self.being_splits(m, damage, &cut, throw) { return; }
+        if done || !m.stands_up() { self.why_ends(m, done); self.die(m); return self.fells(m, angle, push, cut); }
+        if self.being_splits(m, damage, &cut, throw) { return m.steps_back(angle, push); }
         match m.kind {
             MobKind::Warden => {
                 self.sim.warden.away_until = 0.;
                 m.flag = false;
-                if shoved && self.time > self.sim.warden.braced_until && !matches!(m.mode, Mode::Stagger | Mode::Flee) {
+                if pushed && self.time > self.sim.warden.braced_until && !matches!(m.mode, Mode::Stagger | Mode::Flee) {
                     m.set(Mode::Stagger);
                     m.timer = WARDEN_STAGGER;
                     self.emit(Ev::WardenStagger, m.x, m.y, 0.);
                 } else if matches!(m.mode, Mode::Wander | Mode::Seek) { let (x, y) = (self.player.x, self.player.y); self.send_warden(m, x, y); m.face = angle + PI; }
             }
-            MobKind::Bonehand | MobKind::Husk => m.reel(if shoved { 1.2 } else { 0.4 + crate::tuning::blows::REELS * self.sim.felt }),
+            MobKind::Bonehand | MobKind::Husk => m.reel(if pushed { 1.2 } else { 0.4 + crate::tuning::blows::REELS * self.sim.felt }),
             MobKind::Smith | MobKind::Lamplighter | MobKind::Watcher => self.folk_struck(m),
             // What it does not feel does not stop it.
-            k => if let Some(n) = crate::beings::nature(k).filter(|_| shoved || m.hp < had) { if damage > 0 { self.being_holed(m); } m.reel(n.flinch * if shoved { 1.2 } else { 0.4 }); },
+            k => if let Some(n) = crate::beings::nature(k).filter(|_| pushed || m.hp < had) { if damage > 0 { self.being_holed(m); } m.reel(n.flinch * if pushed { 1.2 } else { 0.4 }); },
         }
+        // It is met where it stands, and goes from there.
+        m.steps_back(angle, push);
+        if pushed || dealt { self.gives_way(m, angle, push, pushed, cut); }
     }
 
     /// The floor's own teeth. `spikes`, or else a dart.

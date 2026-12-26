@@ -253,7 +253,7 @@ pub fn play(ev: Ev, m: Moment, k: &mut Kit) {
             for i in 0..4 { let f = 1100. + 500. * k.roll(); k.hit(Stone, f, 0.5, 0.04, 0.25, 0.04 + i as f32 * 0.045); }
             k.hiss(Band, 3800., 2600., 0.9, 0.05, 0.2, 0.16); k.hit(Iron, 1174.7, 0.4, 0.3, 0.1, 0.2);
         }
-        Shove => { k.whoosh(300., 850., 0.09, 0.6); k.thump(150., 62., 0.16, 0.5); k.hiss(Low, 900., 300., 0.7, 0.002, 0.1, 0.35); }
+        Kick => { k.whoosh(300., 850., 0.09, 0.6); k.thump(150., 62., 0.16, 0.5); k.hiss(Low, 900., 300., 0.7, 0.002, 0.1, 0.35); }
         Hit => crate::knock::blow(k, Touch::of(m.n), m.run),
         Kill => {
             k.thump(180., 44., 0.4, 0.65);

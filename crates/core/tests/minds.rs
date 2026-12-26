@@ -217,13 +217,28 @@ fn dies(w: &mut World, x: f32, y: f32, clad: bool) {
     place(w, was.0, was.1);
 }
 
+/// Stay to watch the body come apart. A longer look gathers up the sword too.
+fn watch(w: &mut World, x: f32, y: f32) {
+    let was = (w.player.x, w.player.y);
+    place(w, x, y + 1.3);
+    for _ in 0..60 * 14 {
+        if w.lost.iter().all(|l| l.limp.is_none()) { break; }
+        for m in w.mobs.iter_mut().filter(|m| m.mode != Mode::Dead) { m.set(Mode::Stagger); (m.timer, m.x, m.y) = (9., 3.5, 3.5); }
+        (w.player.lives, w.player.ether) = (9, tuning::ether::ETHER_MAX);
+        // Looked at, it is grains as soon as it has been seen.
+        w.step(&Input { aim: Some(UP), ..Default::default() });
+    }
+    place(w, was.0, was.1);
+}
+
 #[test]
 fn the_unarmed_take_what_the_dead_have_dropped() {
     let mut w = meet(MobKind::Bonehand, false, 6.);
     dies(&mut w, 9.5, 6.5, true);
+    watch(&mut w, 9.5, 6.5);
     // His plates lie there too, and are nobody's weapon.
     let weapons = |w: &World| w.lost.iter().filter(|l| l.suit.is_none()).count();
-    assert_eq!(weapons(&w), 1, "a sword is left lying");
+    assert_eq!(weapons(&w), 1, "a sword is left lying: {:?}", w.lost.iter().map(|l| (l.figure, l.suit, l.body.left, l.limp.is_some())).collect::<Vec<_>>());
     lose(&mut w, &[Zone::Held]);
     w.mobs[0].set(Mode::Chase);
     let had = all(&w);
@@ -245,7 +260,10 @@ fn a_husk_puts_on_what_lies_about() {
         place(&mut w, 15.5, 10.5);
         let had = all(&w);
         until(&mut w, 60., |w| w.mobs.iter().any(|m| m.kind == MobKind::Husk && m.mode == Mode::Chase)).expect("something gets up");
-        for _ in 0..180 { w.mobs.iter_mut().find(|m| m.kind == MobKind::Husk).unwrap().set(Mode::Stagger); step(&mut w); }
+        // Where it gets up depends on how the dead fell. The way through the iron and on to the player is the same for all.
+        { let m = w.mobs.iter_mut().find(|m| m.kind == MobKind::Husk).unwrap(); (m.x, m.y) = (9.5, 4.5); }
+        // The iron from a fallen suit needs time to stir and climb onto it.
+        for _ in 0..420 { w.mobs.iter_mut().find(|m| m.kind == MobKind::Husk).unwrap().set(Mode::Stagger); step(&mut w); }
         for _ in 0..600 { place(&mut w, 15.5, 10.5); step(&mut w); }
         // Getting up has its price, and nothing else has.
         let paid: f32 = w.events.iter().filter(|e| e.kind == Ev::HuskRise).map(|e| e.n).sum();
@@ -332,12 +350,13 @@ fn a_thief_with_no_hands_runs() {
 
 #[test]
 fn the_wardens_plates_break_off_and_open_him() {
-    let mut w = meet(MobKind::Warden, false, 1.6);
+    // Close in, cutting at the breastplate rather than across the neck.
+    let mut w = meet(MobKind::Warden, false, 1.);
     w.mobs[0].hp = 12; w.mobs[0].max_hp = 12;
     let (mut hurt, mut last, mut plates) = (vec![], 12, vec![]);
     for _ in 0..12 {
         w.player.ready_at = 0.;
-        for k in 0..50 { w.player.lives = 9; let m = &mut w.mobs[0]; if m.mode == Mode::Dead { break; } m.set(Mode::Stagger); m.timer = 9.; (m.x, m.y) = (9.5, 5.); w.step(&Input { aim: Some(UP), attack: k == 0, ..Default::default() }); w.audit().unwrap(); }
+        for k in 0..50 { w.player.lives = 9; let m = &mut w.mobs[0]; if m.mode == Mode::Dead { break; } m.set(Mode::Stagger); m.timer = 9.; (m.x, m.y) = (9.5, 5.); w.step(&Input { aim: Some(UP), pitch: -0.3, attack: k == 0, ..Default::default() }); w.audit().unwrap(); }
         hurt.push(last - w.mobs[0].hp.max(0));
         last = w.mobs[0].hp;
         plates.push(w.mobs[0].armour());
@@ -374,6 +393,7 @@ fn whoever_has_no_room_for_them_does_not_keep_them_from_each_other() {
     let mut w = meet(MobKind::Bonehand, false, 5.);
     dies(&mut w, 9.5, 6., false);
     dies(&mut w, 9.9, 6.2, false);
+    watch(&mut w, 9.9, 6.2);
     w.lost.clear();
     // One that has only lost its weapon, and stands by.
     w.mobs.retain(|m| m.mode != Mode::Dead);
@@ -395,7 +415,7 @@ fn the_warden_gets_his_cleaver_back() {
         n += 1;
         place(&mut w, 9.5, 6.6);
         w.player.ready_at = 0.;
-        for k in 0..50 { w.player.lives = 9; let m = &mut w.mobs[0]; m.hp = 12; m.set(Mode::Stagger); (m.timer, m.x, m.y, m.face) = (9., 9.5, 5., -UP); w.step(&Input { aim: Some(UP), pitch: -0.25, attack: k == 0, ..Default::default() }); }
+        for k in 0..50 { w.player.lives = 9; let m = &mut w.mobs[0]; m.hp = 12; m.set(Mode::Stagger); (m.timer, m.x, m.y, m.face) = (9., 9.5, 5., -UP); w.step(&Input { aim: Some(UP), pitch: 0., attack: k == 0, ..Default::default() }); }
     }
     assert!(w.mobs[0].disarmed(), "it can be taken from him");
     place(&mut w, 15.5, 10.5);

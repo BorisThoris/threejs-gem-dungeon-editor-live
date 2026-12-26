@@ -6,7 +6,7 @@ use gem_matter::same::Alike;
 use crate::data::{Delver, Weapon};
 use crate::ether::Body;
 use crate::state::*;
-use crate::tuning::{SHOVE_WINDUP, seen::*};
+use crate::tuning::{kick::{LASTS, WINDUP}, seen::*};
 use crate::wounds::Ail;
 use gem_matter::looks::Stain;
 use gem_matter::moves::Does;
@@ -65,7 +65,7 @@ pub fn does(p: &Player, since: f32) -> (Does, f32) {
     match p.act {
         Act::Dead => return (Does::Falls, (p.act_t / FALLS).smaller(1.)),
         // It lands when the rules say it does, halfway to the eye.
-        Act::Shove => return (Does::Shove, if p.act_t < SHOVE_WINDUP { p.act_t / SHOVE_WINDUP * 0.4 } else { (0.4 + (p.act_t - SHOVE_WINDUP) / 0.2 * 0.6).smaller(1.) }),
+        Act::Kick => return (Does::Kick, if p.act_t < WINDUP { p.act_t / WINDUP * 0.5 } else { (0.5 + (p.act_t - WINDUP) / (LASTS - WINDUP) * 0.5).smaller(1.) }),
         Act::Hurt => return (Does::Hurt, (p.act_t / 0.28).smaller(1.)),
         _ => {}
     }

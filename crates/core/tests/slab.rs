@@ -55,8 +55,7 @@ fn a_handful_changes_what_lies_there() {
     w.lab_store(Stuff::Wood, HANDFUL + 20);
     let had = w.player.craft.store.of(Stuff::Wood);
     let a = Some(aim(&w, 1));
-    step(&mut w, Input { aim: a, shove: true, ..Default::default() });
-    for _ in 0..(SHOVE_WINDUP / DT) as u32 + 5 { step(&mut w, Input { aim: a, ..Default::default() }); }
+    step(&mut w, Input { aim: a, drop_key: true, ..Default::default() });
     assert_eq!(w.slab.heaps, [Some((Stuff::Iron, TAKES)), Some((Stuff::Wood, HANDFUL)), Some((Stuff::Stone, TAKES))]);
     assert_eq!(w.player.craft.store.of(Stuff::Wood), had - HANDFUL);
 }

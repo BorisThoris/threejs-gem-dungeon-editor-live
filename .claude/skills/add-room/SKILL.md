@@ -10,7 +10,7 @@ one up in every place it has to be named in. What follows is what to decide then
 A made room is a `Made` (`crates/core/src/made.rs`): an ordinary room that the generator then fills
 (`crates/core/src/delve/dress/stock.rs`). It adds nobody; it uses who sleeps there. The trick is what lies and stands in it,
 doing what the bank has it do; a rule for this room alone is the wrong way. See first, in
-the lab, that the things do it: a shove moves only some of them (`heaves` in `secrets.rs`) and knocks over what burns. If the trick needs more, that
+the lab, that the things do it: a kick moves only some of them (`heaves` in `secrets.rs`) and knocks over what burns. If the trick needs more, that
 is a rule for every thing of its sort, and work of its own before the room. A plan alone is a drawing in `PREFABS`
 (`delve/prefabs.rs`), checked by `every_drawing_is_a_room` in `tests/generation.rs`, and needs none of this.
 

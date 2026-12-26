@@ -12,7 +12,10 @@ pub fn dot(a: V3, b: V3) -> f32 { a[0] * b[0] + a[1] * b[1] + a[2] * b[2] }
 pub fn mix(a: f32, b: f32, k: f32) -> f32 { a + (b - a) * k }
 fn turn(from: f32, to: f32) -> f32 { (to - from + TAU / 2.).rem_euclid(TAU) - TAU / 2. }
 
-#[derive(Default)]
+/// How far back and down the head goes for a kick, in tiles, and how far over and up it looks then, in radians.
+const LEANS: (f32, f32, f32, f32) = (0.13, 0.05, 0.05, 0.05);
+
+#[derive(Clone, Default)]
 pub struct Camera {
     pub eye: V3, pub right: V3, pub up: V3, pub fwd: V3, /// Tangents of half the field of view.
     pub tan: (f32, f32),
@@ -23,7 +26,8 @@ pub struct Camera {
     pub stride: f32, pub gait: f32,
     /// Thrown back by a gun, and settling. Radians.
     pub kick: f32, kick_v: f32, /// Knocked aside by a blow.
-    pub knock: f32, dash: f32, fall: f32,
+    pub knock: f32, dash: f32, fall: f32, /// Leaning back from a leg that is out in front, 0 to 1.
+    back: f32,
     /// How fast the view is turning, smoothed; the hands lag behind it.
     pub swing: (f32, f32), /// Nothing is added to the view that only moves it.
     pub calm: bool,
@@ -66,14 +70,19 @@ impl Camera {
         }
         self.knock *= 1. - k(7.);
         self.fall += ((p.act == Act::Dead) as u8 as f32 - self.fall) * k(3.5);
+        // The head goes back as the leg comes up, and is over the feet again once that is down.
+        let out = p.act == Act::Kick && !self.calm && p.act_t < kick::WINDUP + (kick::LASTS - kick::WINDUP) * 0.5;
+        self.back += (out as u8 as f32 - self.back) * k(if out { 15. } else { 8. });
         let rock = if bob { self.gait } else { 0. };
         let s = (self.stride * TAU / 2.).sin();
         // Down on the bad leg, every other step.
         let limp = w.player.wounds.of(gem_core::wounds::Ail::Leg) * s.max(0.).powi(2) * if self.calm { 0. } else { rock };
-        self.eye = [x, y, self.ground + mix(EYE_H, 0.3, self.fall) + (s * s - 0.5) * 0.055 * rock - limp * 0.06];
+        // No further back than a head is from its own shoulders, so it is never in a wall.
+        let (away, down) = (self.back * LEANS.0, self.back * LEANS.1);
+        self.eye = [x - self.yaw.cos() * away, y - self.yaw.sin() * away, self.ground + mix(EYE_H, 0.3, self.fall) + (s * s - 0.5) * 0.055 * rock - limp * 0.06 - down];
         let side = if bob { p.vy * self.yaw.cos() - p.vx * self.yaw.sin() } else { 0. };
-        let lean = (self.stride * TAU / 2.).cos() * 0.0035 * rock + limp * 0.02 + self.knock * 0.09 + self.fall * 0.5 + side * 0.0012;
-        self.aim(self.yaw, self.pitch + self.kick, lean);
+        let lean = (self.stride * TAU / 2.).cos() * 0.0035 * rock + limp * 0.02 + self.knock * 0.09 + self.fall * 0.5 + side * 0.0012 - self.back * LEANS.2;
+        self.aim(self.yaw, self.pitch + self.kick + self.back * LEANS.3, lean);
     }
 
     /// Lean over the mouth, leaving the view the player steers alone. Fit the leather even in portrait.
@@ -120,6 +129,13 @@ impl Camera {
         let n = |a: f32, b: f32| (time * a).sin() * 0.6 + (time * b).sin() * 0.4;
         let (yaw, pitch) = (self.fwd[1].atan2(self.fwd[0]), self.fwd[2].clamp(-1., 1.).asin());
         self.aim(yaw + n(61., 37.3) * t * 0.05, pitch + n(53.7, 41.9) * t * 0.05, n(47.1, 29.) * t * 0.06);
+    }
+
+    /// The same eyes with whatever is held before them turned so far aside.
+    pub fn turned(&self, yaw: f32, pitch: f32) -> Camera {
+        let mut c = self.clone();
+        if (yaw, pitch) != (0., 0.) { c.aim(self.fwd[1].atan2(self.fwd[0]) + yaw, self.fwd[2].clamp(-1., 1.).asin() + pitch, 0.); }
+        c
     }
 
     fn aim(&mut self, yaw: f32, pitch: f32, roll: f32) {

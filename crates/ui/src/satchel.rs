@@ -643,7 +643,7 @@ fn stats(w: &World, a: Weapon) -> String {
     let pace = match takes { t if t < 0.7 => "quick", t if t < 1. => "steady", _ => "slow" };
     let heard = format!("Heard {:.0} paces away", k.noise);
     if a == Weapon::Bow {
-        return format!("{} shafts\nCarries {:.0} paces\nHold to draw, let go to shoot\nShove to lower\n{heard}", w.player.arms.arrows, k.reach);
+        return format!("{} shafts\nCarries {:.0} paces\nHold to draw, let go to shoot\nKick to lower\n{heard}", w.player.arms.arrows, k.reach);
     }
     if a == Weapon::Staff {
         return format!("{} ether per spell\nHeavy strikes with the haft\nReach {:.1} paces\nPace {pace}, {takes:.1}s\n{heard}", w.player.craft.spell.cost(), k.reach);

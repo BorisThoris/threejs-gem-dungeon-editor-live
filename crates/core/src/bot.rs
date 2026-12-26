@@ -136,6 +136,8 @@ impl Bot {
 
     pub fn play(&mut self, w: &World) -> Input {
         let mut i = self.decide(w);
+        // Keep looking at the target while the foot or the blade is on its way.
+        if matches!(w.player.act, Act::Kick | Act::Attack) { i.aim = Some(w.player.face); }
         self.habits.reflex(w, &mut i);
         i
     }
@@ -153,7 +155,7 @@ impl Bot {
         let gun = p.weapons.iter().rev().copied().find(|w| w.info().balls > 0).filter(|_| p.charges > 0);
         // A thing coming at us from across the room is worth powder, unless the Warden is near enough to come and see.
         let mut shot = false;
-        if p.act != Act::Attack && p.act != Act::Shove { if let Some(g) = gun {
+        if p.act != Act::Attack && p.act != Act::Kick { if let Some(g) = gun {
             let quarry = w.mobs.iter().filter(|m| (crate::beings::made(m.kind) || matches!(m.kind, MobKind::Bonehand | MobKind::Husk | MobKind::Cutpurse | MobKind::Harrier)) && m.fightable() && m.mode != Mode::Sleep)
                 .map(|m| ((m.x - p.x).hypotenuse(m.y - p.y), m)).filter(|(d, m)| *d > 1.9 && *d < 7. && sees(m)).min_by(|a, b| a.0.against(&b.0));
             if let Some((_, m)) = quarry {
@@ -162,7 +164,9 @@ impl Bot {
                 if p.weapon != g { i.next = true; } else { i.attack = w.time >= p.ready_at; }
             } else if p.weapon.info().balls > 0 && p.weapon != edge { i.next = true; }
         } else if p.weapon != edge { i.next = true; } }
-        if p.act != Act::Attack && p.act != Act::Shove && !shot {
+        // Into a blow that is drawn back, and only if the boot is there before it: whoever is struck on one leg is thrown.
+        let in_time = |m: &Mob| w.time >= p.kick_at && m.mode == Mode::Windup && m.tell() - m.t > kick::WINDUP + 0.03;
+        if p.act != Act::Attack && p.act != Act::Kick && !shot {
             for k in [MobKind::Bonehand, MobKind::Husk, MobKind::Cutpurse, MobKind::Harrier, MobKind::Warden,
                 MobKind::Golem, MobKind::Clockwork, MobKind::Slime, MobKind::Gob,
                 MobKind::Cinder, MobKind::Prism, MobKind::Briar, MobKind::Mimic].into_iter().chain(crate::kept::homely()) { if let Some((d, m)) = near(k) {
@@ -171,10 +175,10 @@ impl Bot {
                 // Not with that.
                 if gem_matter::anatomy(m.figure()).hard && p.weapon.info().damage < gem_matter::Stuff::Stone.row().cracks { continue; }
                 if k == MobKind::Warden {
-                    if d < SHOVE_REACH && w.time >= p.shove_at && m.mode != Mode::Stagger { i.shove = true; i.aim = Some(a); }
+                    if d < kick::REACH && in_time(m) { i.kick = true; i.aim = Some(a); }
                     else if m.mode == Mode::Stagger && d < p.weapon.info().reach.smaller(2.9) + 0.2 && w.time >= p.ready_at { i.attack = true; i.aim = Some(a); }
                 } else if d < p.weapon.info().reach.smaller(2.9) + 0.3 && w.time >= p.ready_at { i.attack = true; i.aim = Some(a); }
-                else if d < 1.4 && w.time >= p.shove_at && m.mode == Mode::Windup { i.shove = true; i.aim = Some(a); }
+                else if d < 1.4 && in_time(m) { i.kick = true; i.aim = Some(a); }
             } }
         }
         if p.lives < p.max_lives && p.lives <= 2 { if let Some(k) = p.find(Item::Healing).filter(|_| w.knows(Item::Healing)) { i.slot = k as u8 + 1; } }
@@ -219,7 +223,7 @@ impl Bot {
                 (MobKind::Bonehand | MobKind::Husk, Mode::Windup) if md < 1.6 && !i.attack => flee = Some((m.x, m.y)),
                 (k, Mode::Windup) if crate::beings::made(k) && md < 2.2 && !i.attack => flee = Some((m.x, m.y)),
                 (_, Mode::Chase) if gem_matter::anatomy(m.figure()).hard && md < 2.6 && gun.is_none() => flee = Some((m.x, m.y)),
-                (MobKind::Warden, Mode::Chase) if md < 6. => { i.sprint = true; if md < 2.8 && w.time < p.shove_at { flee = Some((m.x, m.y)); } }
+                (MobKind::Warden, Mode::Chase) if md < 6. => { i.sprint = true; if md < 2.8 && w.time < p.kick_at { flee = Some((m.x, m.y)); } }
                 (MobKind::Reaper, _) if md < 9. => { i.sprint = true; if md < 3. { flee = Some((m.x, m.y)); } }
                 _ => {}
             }
@@ -256,9 +260,16 @@ impl Bot {
         for k in 0..16 {
             let a = k as f32 * std::f32::consts::TAU / 16.;
             let mut t = (p.x, p.y);
-            for s in 1..=6 { let q = (p.x + a.cosine() * s as f32 * 0.6, p.y + a.sine() * s as f32 * 0.6); if nav::bumps(&w.floor, q.0, q.1, PLAYER_R, &self.walk) { break; } t = q; }
+            // The way back must be clear too. Running past a plate still sets it off.
+            let mut danger = false;
+            for s in 1..=6 {
+                let q = (p.x + a.cosine() * s as f32 * 0.6, p.y + a.sine() * s as f32 * 0.6);
+                if nav::bumps(&w.floor, q.0, q.1, PLAYER_R, &self.walk) { break; }
+                danger |= self.soft.get(w.floor.idx(q.0, q.1)) == Some(&true);
+                t = q;
+            }
             let run = (t.0 - p.x).hypotenuse(t.1 - p.y);
-            let score = (t.0 - from.0).hypotenuse(t.1 - from.1) + run * 0.4 - if self.soft.get(w.floor.idx(t.0, t.1)) == Some(&true) { 2. } else { 0. };
+            let score = (t.0 - from.0).hypotenuse(t.1 - from.1) + run * 0.4 - if danger { 2. } else { 0. };
             if score > best.0 { best = (score, t); }
         }
         best.1

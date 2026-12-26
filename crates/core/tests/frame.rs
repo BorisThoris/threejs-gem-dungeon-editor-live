@@ -140,7 +140,7 @@ fn there_is_no_more_of_it_after_a_bomb_than_there_was() {
     for kind in [ThingKind::Barrel, ThingKind::Crate, ThingKind::Table, ThingKind::Urn] { let (a, b) = (left(kind, false), left(kind, true)); assert!(b > 0 && b <= a, "{kind:?}: {b} under a bomb, {a} without"); }
 }
 
-/// Walking into what lies there, or shoving it, costs nobody a life.
+/// Walking into what lies there, or kicking it, costs nobody a life.
 #[test]
 fn what_you_push_does_not_hurt_you() {
     let (mut tried, mut hurt) = (0, 0);
@@ -149,7 +149,7 @@ fn what_you_push_does_not_hurt_you() {
         w.lab_pillar(8.5, 7.5);
         w.lab_bomb(7.2 + n as f32 * 0.4, 7.);
         for _ in 0..900 { w.player.lives = 9; (w.player.x, w.player.y) = (3.5, 10.5); w.step(&Input::default()); }
-        for id in w.lost.iter().filter(|l| l.shard.as_ref().is_some_and(|s| !s.rooted && s.mass > 300.)).map(|l| l.id).collect::<Vec<_>>() { for k in 0..12 { for shove in [false, true] {
+        for id in w.lost.iter().filter(|l| l.shard.as_ref().is_some_and(|s| !s.rooted && s.mass > 300.)).map(|l| l.id).collect::<Vec<_>>() { for k in 0..12 { for kick in [false, true] {
             let mut v = w.clone();
             let at = v.lost.iter().find(|l| l.id == id).unwrap().at;
             let a = k as f32 * std::f32::consts::TAU / 12.;
@@ -158,7 +158,7 @@ fn what_you_push_does_not_hurt_you() {
             (v.player.x, v.player.y, v.player.px, v.player.py, v.player.face, v.player.safe_until) = (x, y, x, y, a, 0.);
             v.player.lives = 9;
             for _ in 0..25 { v.step(&Input { mx: a.cos(), my: a.sin(), aim: Some(a), ..Default::default() }); }
-            for t in 0..60 { v.step(&Input { aim: Some(a), shove: shove && t == 0, ..Default::default() }); }
+            for t in 0..60 { v.step(&Input { aim: Some(a), kick: kick && t == 0, ..Default::default() }); }
             (tried, hurt) = (tried + 1, hurt + (v.player.lives < 9) as u32);
         } } }
     }

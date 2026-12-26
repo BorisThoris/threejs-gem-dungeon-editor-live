@@ -169,11 +169,11 @@ fn a_cut_wick_runs_dry_and_what_it_leaves_burns() {
     w.equip(Weapon::Sword);
     pin(&mut w, 1.);
     assert!(w.mobs[0].filled() == 1. && oil(&w) == 0.);
-    // Through what it is wound in, and so far into it that it runs.
+    // Aim down into the oil beneath the wrappings, clear of the head.
     let blows = 5;
     for _ in 0..blows {
         (w.player.x, w.player.y, w.player.ready_at) = (AT.0, AT.1 + 1.2, 0.);
-        for k in 0..50 { for m in &mut w.mobs { (m.x, m.y) = AT; m.set(Mode::Stagger); m.timer = 9.; } step(&mut w, Input { attack: k == 0, aim: Some(-std::f32::consts::FRAC_PI_2), ..Default::default() }); }
+        for k in 0..50 { for m in &mut w.mobs { (m.x, m.y) = AT; m.set(Mode::Stagger); m.timer = 9.; } step(&mut w, Input { attack: k == 0, pitch: -0.3, aim: Some(-std::f32::consts::FRAC_PI_2), ..Default::default() }); }
     }
     let (mut left, mut most) = (1f32, 0f32);
     for _ in 0..60 { pin(&mut w, 0.1); (left, most) = (left.min(w.mobs[0].filled()), most.max(oil(&w))); }
@@ -219,12 +219,12 @@ fn rooms(what: Made) -> impl Iterator<Item = (World, usize)> { gem_asked::seeds(
 fn near(w: &World, x: f32, y: f32, d: f32) -> Option<(f32, f32)> {
     (0..32).map(|k| k as f32 * 0.19635).map(|a| (x + a.cos() * d, y + a.sin() * d)).find(|&(a, b)| { let i = w.floor.idx(a, b); w.floor.room_of(a, b) == w.floor.room_of(x, y) && w.floor.flags[i] & SOLID == 0 && nav::clear(&w.floor, a, b, x, y, false) && w.pools.at(a, b).is_none() })
 }
-fn act(w: &mut World, weapon: Weapon, shove: bool, at: (f32, f32)) {
+fn act(w: &mut World, weapon: Weapon, kick: bool, at: (f32, f32)) {
     if !w.player.weapons.contains(&weapon) { w.player.weapons.push(weapon); }
     w.equip(weapon);
-    (w.player.ready_at, w.player.shove_at) = (0., 0.);
+    (w.player.ready_at, w.player.kick_at) = (0., 0.);
     let aim = Some((at.1 - w.player.y).atan2(at.0 - w.player.x));
-    step(w, Input { attack: !shove, shove, aim, ..Default::default() });
+    step(w, Input { attack: !kick, kick, aim, ..Default::default() });
     for _ in 0..40 { step(w, Input { aim, ..Default::default() }); }
 }
 fn stand(w: &mut World, (x, y): (f32, f32)) { let p = &mut w.player; (p.x, p.y, p.px, p.py) = (x, y, x, y); }

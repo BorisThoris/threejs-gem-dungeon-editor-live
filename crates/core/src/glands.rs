@@ -54,7 +54,7 @@ impl World {
         self.sim.next_id += 1;
         // It drops: nothing threw it.
         let v = V(blow.push.0 * SHAKEN, blow.push.1 * SHAKEN, 0.);
-        self.lost.push(Lost { id, figure: f, body, parts, at: mid + shift, v, spin: V::default(), rests: false, t: 0., owner, suit: None, shard: None, wear: None });
+        self.lost.push(Lost { id, figure: f, body, parts, at: mid + shift, v, spin: V::default(), rests: false, t: 0., owner, suit: None, shard: None, wear: None, limp: None });
     }
     fn gland_runs(&mut self, stuff: Stuff, much: f32, (x, y): (f32, f32)) {
         self.events.push(Event { kind: Ev::Pour, x, y, h: 0.2, n: stuff as usize as f32, cells: much as u64, mob: None });

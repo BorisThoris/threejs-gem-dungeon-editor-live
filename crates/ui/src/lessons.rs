@@ -62,7 +62,7 @@ pub fn wound(a: Ail) -> &'static str {
     match a {
         Ail::Bleed => "You bleed, and it leaves a trail. Bind it with a banner or a dead man's rags, or sear it shut at the brazier.",
         Ail::Chill => "The cold is in your hands and feet, and slows both. A fire drives it out, or a run.",
-        Ail::Burn => "Burnt skin takes the next fire worse, and is slow to shove. Water cools it, or ice.",
+        Ail::Burn => "Burnt skin takes the next fire worse, and is slow to kick. Water cools it, or ice.",
         Ail::Arm => "Your arm is shaken: it swings late, and wide. Stand still a while, or bind it with cloth.",
         Ail::Leg => "A bad leg does not run so fast. Stand still a while, or bind it with cloth.",
     }
@@ -108,7 +108,7 @@ impl Lesson {
                 Bind::Lamp => "Something heavy is near. With the lantern lowered you are harder to see.",
                 Bind::Sprint => "Run: the Warden is slower. Then hide with the lantern lowered, or bar a door behind you.",
                 Bind::Bar => "Go through a door and bar it. Planks hold the Warden for a while.",
-                Bind::Shove => "Shove, and win yourself room to swing.",
+                Bind::Kick => "Kick it off you, or into something worse. The heavier it is, the more of it comes back to you.",
                 Bind::Slot1 => "The first four things in your satchel hang on your belt, each with a button of its own. Held a moment and let go, it throws what hangs there, or lays it at your feet.",
                 Bind::NextWeapon => "You carry more than one weapon, and can change when you like.",
                 _ => "",
@@ -124,14 +124,14 @@ impl Lesson {
     #[cfg(test)]
     pub fn all() -> Vec<Lesson> {
         use Lesson::*;
-        const PRESSES: [Bind; 6] = [Bind::Lamp, Bind::Sprint, Bind::Bar, Bind::Shove, Bind::Slot1, Bind::NextWeapon];
+        const PRESSES: [Bind; 6] = [Bind::Lamp, Bind::Sprint, Bind::Bar, Bind::Kick, Bind::Slot1, Bind::NextWeapon];
         [Pieces, Lying, Light, Husk, Armour, Dropped, Legs, Eyes, Leaks, Charge, Slick, Hard, Runs, Drinks].into_iter().chain(Ail::ALL.map(Hurt)).chain((0..MEETINGS.len()).map(Met)).chain(Power::ALL.map(Works)).chain([Turns]).chain(PRESSES.map(Press)).chain([Aim(3), Sentry, Spikes, Harrier, Crack, Bomb, Ether])
             .chain([Edge, Plates, Takes]).collect()
     }
     /// The button it speaks of, to be shown with it.
     fn button(self) -> Option<Bind> { match self { Lesson::Press(b) => Some(b), Lesson::Works(_) | Lesson::Turns => Some(Bind::Power), _ => None } }
     /// 2 for what saves a life if it is read now, 1 for what comes before narration, 0 for what can wait.
-    fn haste(self) -> u8 { match self { Lesson::Press(Bind::Sprint | Bind::Bar | Bind::Shove) | Lesson::Sentry | Lesson::Bomb => 2, Lesson::Aim(_) => 1, _ => 0 } }
+    fn haste(self) -> u8 { match self { Lesson::Press(Bind::Sprint | Bind::Bar | Bind::Kick) | Lesson::Sentry | Lesson::Bomb => 2, Lesson::Aim(_) => 1, _ => 0 } }
     fn urgent(self) -> bool { self.haste() > 0 }
     /// For people who have not been down often.
     fn basic(self) -> bool { matches!(self, Lesson::Aim(_) | Lesson::Pieces | Lesson::Lying | Lesson::Light | Lesson::Husk | Lesson::Press(_) | Lesson::Sentry | Lesson::Spikes | Lesson::Harrier | Lesson::Crack) }
@@ -151,6 +151,13 @@ pub struct Hints {
     ask: f32 }
 impl Hints {
     pub fn raise(&mut self, l: Lesson) { if !self.said.contains(&l) { self.said.push(l); let k = self.due.iter().take_while(|d| d.0.haste() >= l.haste()).count(); self.due.insert(k, (l, 0.)); } }
+    /// It has been done: what said how goes, and is not said again.
+    fn done(&mut self, b: Bind) {
+        let l = Lesson::Press(b);
+        self.due.retain(|d| d.0 != l);
+        if !self.said.contains(&l) { self.said.push(l); }
+        if self.button == Some(b) && let Some(u) = &mut self.up { u.1 = u.1.max(STANDS - 0.7); }
+    }
     pub fn events(&mut self, w: &World, events: &[Event]) {
         for e in events {
             if (e.x - w.player.x).hypot(e.y - w.player.y) > NEAR { continue; }
@@ -168,6 +175,7 @@ impl Hints {
                 Ev::SentrySees => self.raise(Lesson::Sentry),
                 Ev::SpikesArm if e.n == 0. => self.raise(Lesson::Spikes),
                 Ev::HarrierCome => self.raise(Lesson::Harrier),
+                Ev::Kick => self.done(Bind::Kick),
                 Ev::Draft => self.raise(Lesson::Crack),
                 Ev::BombLit => self.raise(Lesson::Bomb),
                 // Refused for want of ether: with what it is paid, and then what it would have done.
@@ -227,7 +235,7 @@ impl Hints {
                 if near(m.x, m.y) > HUNTED { continue; }
                 self.raise(Lesson::Press(Bind::Sprint));
                 if p.kits > 0 && w.floor.doors.iter().any(|d| d.kind == DoorKind::Door && !d.locked && !d.barred && !d.broken && near(d.center().0, d.center().1) < 3.) { self.raise(Lesson::Press(Bind::Bar)); }
-            } else if m.fightable() && near(m.x, m.y) < CLOSE { self.raise(Lesson::Press(Bind::Shove)); }
+            } else if m.fightable() && near(m.x, m.y) < CLOSE { self.raise(Lesson::Press(Bind::Kick)); }
         }
     }
     #[cfg(test)]
@@ -470,6 +478,19 @@ mod tests {
         h.raise(Lesson::Press(Bind::Sprint));
         h.say(&w, &known, 99, false, 1. / 60.);
         assert_eq!(h.waiting(), []);
+    }
+
+    /// How to kick stood over the whole of a fight in which they had just been kicked.
+    #[test]
+    fn a_kick_is_not_explained_to_whoever_has_done_it() {
+        let (mut w, known, mut h) = (lab(), Learnt::default(), Hints::default());
+        let l = Lesson::Press(Bind::Kick);
+        h.raise(l);
+        assert_eq!(h.say(&w, &known, 0, true, 1. / 60.).1.as_deref(), Some("press_kick"));
+        for i in 0..60 { w.step(&Input { kick: i == 0, ..Default::default() }); h.events(&w, &w.events); w.events.clear(); h.say(&w, &known, 0, true, 1. / 60.); }
+        assert!(!h.say(&w, &known, 0, true, 1. / 60.).0.is_some_and(|s| s.0 == l.line()), "it is still up");
+        h.raise(l);
+        assert_eq!(h.waiting(), [], "once");
     }
 
     /// A stranger was told of pieces of the dead before there were any: something had been hurt far off.

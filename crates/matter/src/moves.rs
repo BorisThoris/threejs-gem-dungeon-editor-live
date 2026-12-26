@@ -12,7 +12,7 @@ use std::f32::consts::TAU;
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
 pub enum Does { #[default] Nothing, /// The three ways a blade goes. All of them land halfway.
     Slash, Thrust, Chop, /// It kicks at the start; and what comes after it.
-    Shoot, Load, Shove, /// Lets go halfway.
+    Shoot, Load, Kick, /// Lets go halfway.
     Throw, Hurt, /// Comes down, and lies there. Backwards it is getting up.
     Falls, /// These are held for as long as they last.
     Point, Tend, Call, Carry }
@@ -93,10 +93,8 @@ impl Moves {
                 let rod = 0.5 - 0.5 * (u * 3. * TAU).cosine();
                 over(Pose { lean: (0.16, 0.), twist: 0.25, head: (0.42, 0.15, 0.), hand: [v(0.28, 0.12, 0.10 - 0.14 * rod), v(0.24, -0.10, -0.26)], aim: way(-0.5, 1.25), edge: v(1., 0., 0.), ..p }, bell(0.12, 0.86))
             }
-            Does::Shove => {
-                let out = smooth(0.05, 0.35, u) * (1. - smooth(0.55, 1., u));
-                over(Pose { root: v(0.12, 0., -0.08), lean: (0.34, 0.), twist: 0.40, foot: [v(0.26, -0.02, 0.), v(-0.18, 0.04, 0.)], hand: [v(0.50, 0.04, 0.02), v(-0.02, 0.14, -0.28)], ..p }, out)
-            }
+            // One leg stands and the other is out in front, wherever they were going. It lands halfway.
+            Does::Kick => { let q = delver(crate::Act::Kick, u); let k = bell(0.12, 0.8); Pose { sway: q.sway, ..p.mix(&q, k) } }
             Does::Throw => {
                 let back = Pose { root: v(-0.08, 0., 0.), lean: (-0.20, 0.08), twist: 0.75, head: (0., -0.45, 0.), hand: [v(0.32, -0.04, 0.02), v(-0.16, 0.16, 0.26)], aim: way(2.6, 0.9), ..p };
                 let gone = Pose { root: v(0.12, 0., -0.08), lean: (0.40, -0.05), twist: -0.55, head: (-0.1, 0.3, 0.), hand: [v(-0.06, -0.22, -0.10), v(0.42, -0.10, -0.04)], aim: way(-0.3, -0.5), ..p };
@@ -147,11 +145,19 @@ mod tests {
     use crate::{Zone, plan};
 
     const WHO: [Figure; 5] = [Figure::Vagrant, Figure::Robber, Figure::Ratcatcher, Figure::Courier, Figure::Pilgrim];
-    const ALL: [Does; 14] = [Does::Nothing, Does::Slash, Does::Thrust, Does::Chop, Does::Shoot, Does::Load, Does::Shove, Does::Throw, Does::Hurt, Does::Falls, Does::Point, Does::Tend, Does::Call, Does::Carry];
+    const ALL: [Does; 14] = [Does::Nothing, Does::Slash, Does::Thrust, Does::Chop, Does::Shoot, Does::Load, Does::Kick, Does::Throw, Does::Hurt, Does::Falls, Does::Point, Does::Tend, Does::Call, Does::Carry];
     fn moments() -> impl Iterator<Item = Moves> {
         ALL.into_iter().flat_map(|does| [0., 1., 2.].into_iter().flat_map(move |pace| [0., 1.].into_iter().flat_map(move |low| (0..=6).map(move |k| Moves { pace, low, does, foot: k as f32 / 6., u: k as f32 / 6., lamp: 1. - low, breath: 0.3, ..Default::default() }))))
     }
 
+    /// Where the boot is that kicks is not for the way they were going to say.
+    #[test]
+    fn a_leg_that_kicks_is_out_in_front_at_a_run_as_well() {
+        for pace in [0., 1., 2.] { for k in 0..=6 {
+            let foot = Moves { pace, foot: k as f32 / 6., does: Does::Kick, u: 0.5, ..Default::default() }.pose().foot[1];
+            assert!(foot.0 > 0.45 && foot.2 > 0.35, "{pace} {k}: {foot:?}");
+        } }
+    }
     /// Every part of a plan is posed, whatever they do: the same shapes in the same order.
     #[test]
     fn whoever_goes_along_has_all_their_parts_whatever_they_do() {

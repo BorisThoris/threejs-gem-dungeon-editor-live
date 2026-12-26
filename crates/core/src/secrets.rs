@@ -468,7 +468,7 @@ impl World {
         self.events.push(Event { kind: Ev::Shift, x, y, h: 0.5, n: full as u8 as f32, cells: f as u64, mob: None });
         self.coffer_knocked(i);
     }
-    /// A shove that finds nobody tries what stands in front of the player.
+    /// A kick that finds nobody tries what stands in front of the player.
     pub(crate) fn heaves(&mut self, reach: f32) {
         let (x, y, face) = (self.player.x, self.player.y, self.player.face);
         let far = |t: &Thing| (t.x - x).hypotenuse(t.y - y);
@@ -575,7 +575,7 @@ impl World {
             let s = self.secrets.stowed[k];
             // Whoever clears a floor by hand clears these with it.
             let Some(t) = self.floor.things.get(s.thing) else { self.secrets.stowed.swap_remove(k); continue };
-            if !t.gone { k += 1; continue; }
+            if !t.gone || self.bowled.iter().any(|b| b.thing == s.thing) { k += 1; continue; }
             let (x, y, room) = (t.x, t.y, t.room);
             self.secrets.stowed.swap_remove(k);
             if !(matches!(s.what, What::Slip(_)) && self.hot(x, y)) { self.leave(s.what, x, y, room); }

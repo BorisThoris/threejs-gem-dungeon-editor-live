@@ -122,7 +122,7 @@ fn middle(f: Figure) -> f32 {
     static ALL: [OnceLock<f32>; Figure::ALL.len()] = [const { OnceLock::new() }; Figure::ALL.len()];
     *ALL[f as usize].get_or_init(|| {
         let (mut at, mut sum, mut n) = (vec![], 0., 0.);
-        // A hand that is only there to shove is nowhere to be seen until it does.
+        // A leg is nowhere to be seen until it does.
         for (act, t) in [(Do::Idle, 0.), (Do::Attack, 0.45)] {
             pose(f, act, t, &mut at);
             for s in &plan(f).slots {
@@ -138,6 +138,8 @@ fn middle(f: Figure) -> f32 {
 /// How far on its way a blow is that the rules have brought to `t`, so long after their last step: between two steps it goes on, and is drawn
 /// where everybody else is, up to one step behind.
 fn between(t: f32, since: f32) -> f32 { (t + since - DT).clamp(0., t) }
+/// The same of the player's. A blade that sticks is drawn where it sticks: one step before that it is still a third of its way off.
+fn goes(p: &gem_core::Player, since: f32) -> f32 { if p.swing.hold > 0. { p.act_t } else { let t = between(p.act_t, since); if p.swing.met > 0. && p.swing.met <= p.act_t { t.max(p.swing.met) } else { t } } }
 
 /// Changes with every place on it that takes fire or has burnt bare, and leaves the lowest eight bits to others.
 fn alight(g: &Gear, w: Weapon) -> u32 { if g.blaze.on == w { (g.blaze.bare(w) as u32) << 8 | (g.blaze.lit as u32) << 20 } else { 0 } }
@@ -211,7 +213,7 @@ impl Hands {
         self.up = (self.up + if away { -dt / 0.13 } else { dt / 0.26 }).clamp(0., 1.);
         if self.up == 0. && p.act != Act::Dead { self.held = Some(p.weapon); self.since = -99.; }
         let Some(weapon) = self.held else { return };
-        let act_t = between(p.act_t, time - w.time);
+        let act_t = goes(p, time - w.time);
         if p.act == Act::Attack && weapon == p.weapon { self.since = time - act_t.min(time); }
 
         // The hands trail behind the eyes, and roll with the feet. In pixels, then in units at arm's length.
@@ -246,7 +248,7 @@ impl Hands {
         } else if weapon == Weapon::Bailiff && p.arms.load > 0. { (Do::Open, 1. - p.arms.load / arms::LOAD) }
         else if weapon == Weapon::Maul && p.arms.wedged { (Do::Kneel, 1.) }
         else if time < self.lever { (Do::Rise, 1. - (self.lever - time) / arms::LEVER) }
-        else if weapon == Weapon::Greatsword && p.act == Act::Shove { (Do::Attack, (p.act_t / SHOVE_WINDUP * 3. / 7.).min(1.)) }
+        else if weapon == Weapon::Greatsword && p.act == Act::Kick { (Do::Attack, (p.act_t / kick::WINDUP * 3. / 7.).min(1.)) }
         else if t >= whole { (Do::Idle, 0.) }
         else if gun && !p.arms.heavy {
             let shot = t - wind;
@@ -264,9 +266,19 @@ impl Hands {
                 else { Do::Attack };
             (action, if t < wind { t / wind * 3. / 7. } else { 3. / 7. + (t - wind) / recover * 4. / 7. })
         };
-        let shoving = p.act == Act::Shove;
-        let stowed = bow && (shoving || t >= whole && p.arms.draw == 0. && (p.lamp_up || p.gear.shield.is_some()));
-        let low = (1. - smooth(self.up)) * 0.45 + if shoving { smooth(act_t / SHOVE_WINDUP) * 0.05 } else { 0. };
+        let kicking = p.act == Act::Kick;
+        let stowed = bow && (kicking || t >= whole && p.arms.draw == 0. && (p.lamp_up || p.gear.shield.is_some()));
+        // What the hands hold sinks and swings out while the other end of the body is at work.
+        let kicked = if kicking { smooth(act_t / kick::WINDUP) * (1. - smooth((act_t - kick::WINDUP) / (kick::LASTS - kick::WINDUP))) } else { 0. };
+        // The arm goes out of its way to what the blow is meant for, as the rules have it, and comes back; what stops it throws it back.
+        let goes = if gun || t >= whole { 0. } else if t < wind { smooth(t / wind) } else { 1. - smooth(((t - wind) / recover * 7. / 4. - 1.).clamp(0., 1.)) };
+        let cam = &cam.turned(p.swing.lean.0 * goes, p.swing.lean.1 * goes);
+        let u = if act == Do::Attack && !gun && p.swing.bounces() && t > p.swing.met {
+            // The same way back that it came, fast at first.
+            let (met, k) = (if p.swing.met < wind { p.swing.met / wind * 3. / 7. } else { 3. / 7. + (p.swing.met - wind) / recover * 4. / 7. }, ((t - p.swing.met) / (whole - p.swing.met).max(0.1)).min(1.));
+            met * (1. - k).powi(3)
+        } else { u };
+        let low = (1. - smooth(self.up)) * 0.45 + kicked * 0.10;
         let lit = p.blade_lit_until > time && !gun;
         let shift = V(0., (bx + sway.0) * k, -(by + breath + sway.1 + sink) * k - low - sag);
         let (glow, hot) = (if lit { 0.1 } else { 0. }, if gun { 0. } else { p.blade_glows(time) });
@@ -309,8 +321,8 @@ impl Hands {
             out.held_as(f, arrow, self.arm(arrow, None, p, 0), &parts, shift, cam, 0., 0.);
             out.spare[0] = parts;
         }
-        // A shove, a load, a draw or the long swing wants the lantern hand.
-        let busy = shoving || gun && act == Do::Open || bow && !stowed || matches!(weapon, Weapon::Maul | Weapon::Greatsword) && matches!(act, Do::Kneel | Do::Open | Do::Rise | Do::Stir | Do::Dive);
+        // A load, a draw or the long swing wants the lantern hand.
+        let busy = gun && act == Do::Open || bow && !stowed || matches!(weapon, Weapon::Maul | Weapon::Greatsword) && matches!(act, Do::Kneel | Do::Open | Do::Rise | Do::Stir | Do::Dive);
         self.lamp += ((if p.lamp_up && !busy && p.act != Act::Dead { p.raise.clamp(0.12, 1.) } else { 0. }) - self.lamp).clamp(-dt * 6., dt * 6.);
         if self.lamp > 0. {
             let (act, u) = if self.lamp < 1. { (Do::Cast, smooth(self.lamp)) } else { (Do::Idle, (self.still / span(Figure::ArmLantern, Do::Idle).0.max(0.1)).fract()) };
@@ -323,14 +335,19 @@ impl Hands {
         // The shield comes up where the lantern was, and is out of the way of the player's own blow.
         self.jolt = (self.jolt - dt * 5.).max(0.);
         if events.iter().any(|e| e.kind == Ev::Blocked && e.mob.is_none()) { self.jolt = 1.; }
-        let to = if p.gear.shield.is_none() || !p.left_hand_free() || busy && !shoving || p.act == Act::Dead { 0. } else if p.act == Act::Attack { 0.6 } else { 1. };
+        let to = if p.gear.shield.is_none() || !p.left_hand_free() || busy || p.act == Act::Dead { 0. } else if p.act == Act::Attack { 0.6 } else { 1. };
         self.shield += (to - self.shield).clamp(-dt * 5., dt * 5.);
         if p.gear.shield.is_none() { self.shield = 0.; }
         if self.shield > 0. {
-            let (act, u) = if shoving { (Do::Attack, (act_t / span(Figure::ArmShield, Do::Attack).0.max(0.1)).min(1.)) } else if self.shield < 1. { (Do::Cast, self.shield) } else { (Do::Idle, 0.) };
+            let (act, u) = if self.shield < 1. { (Do::Cast, self.shield) } else { (Do::Idle, 0.) };
             let shift = V(-0.12 * self.jolt * self.jolt, (-bx * 0.7 + sway.0 * 1.1) * k, -(-by * 0.6 + breath * 0.7 + sway.1 * 1.1 + sink) * k - 0.03 * self.jolt);
             out.held(Figure::ArmShield, self.arm(Figure::ArmShield, None, p, bled), act, u, shift, cam, 0., 0.);
-        } else if shoving { out.held(Figure::ArmShove, self.arm(Figure::ArmShove, None, p, bled), Do::Attack, (act_t / span(Figure::ArmShove, Do::Attack).0.max(0.1)).min(1.), V::default(), cam, 0., 0.); }
+        }
+        // It lands halfway through its own time, and when the rules say it does.
+        if kicking {
+            let u = if act_t < kick::WINDUP { act_t / kick::WINDUP * 0.5 } else { 0.5 + (act_t - kick::WINDUP) / (kick::LASTS - kick::WINDUP) * 0.5 };
+            out.held(Figure::LegKick, self.arm(Figure::LegKick, None, p, bled), Do::Attack, u.min(1.), V::default(), cam, 0., 0.);
+        }
     }
 }
 
@@ -349,6 +366,20 @@ mod tests {
             was = now;
         }
         assert_eq!((between(0.2, DT), between(0., 0.)), (0.2, 0.));
+    }
+    /// Where a blade is drawn is where the rules have it: as large, and in the very moment in which it meets somebody.
+    #[test]
+    fn a_blade_is_drawn_where_it_meets_somebody() {
+        let up = 9f32 / 16.;
+        let fit = Fit::of(Figure::ArmSword, (1., up));
+        assert!((fit.scale - gem_core::tuning::contact::SEEN).abs() < 1e-3 && fit.by.0.abs() < 1e-3 && fit.by.1.abs() < 1e-3);
+        let mut p = gem_core::Player { act_t: 0.13, ..Default::default() };
+        assert!(goes(&p, 0.) < 0.13);
+        p.swing.hold = 0.05;
+        assert_eq!(goes(&p, 0.), 0.13);
+        // And it goes on from there.
+        (p.swing.hold, p.swing.met, p.act_t) = (0., 0.13, 0.14);
+        assert_eq!(goes(&p, 0.), 0.13);
     }
     /// The card is only sent what is newer than what it has.
     #[test]
@@ -420,7 +451,7 @@ mod tests {
         for (w, h) in [(1920f32, 1080f32), (500., 813.), (844., 393.), (390., 844.), (2560., 1080.), (1024., 768.)] {
             let up = 0.7f32;
             let tan = (up * w / h, up);
-            for f in [Figure::ArmLantern, Figure::ArmShield, Figure::ArmShove].into_iter().chain(Weapon::ALL.iter().copied().map(Weapon::arm)) {
+            for f in [Figure::ArmLantern, Figure::ArmShield, Figure::LegKick].into_iter().chain(Weapon::ALL.iter().copied().map(Weapon::arm)) {
                 let fit = Fit::of(f, tan);
                 let px = |v: V| { let s = fit.seen(v); (s.0 * w / 2., s.1 * h / 2.) };
                 let (o, r, u) = (px(V(1., 0., 0.)), px(V(1., 0.1, 0.)), px(V(1., 0., 0.1)));

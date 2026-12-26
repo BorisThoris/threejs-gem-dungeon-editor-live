@@ -250,10 +250,12 @@ fn talkers(seed: u32) -> World {
 
 /// Does what a line of words says in the lab, and takes pictures of it.
 ///
-///     at X Y | to X Y (look there) | pitch P | wait S | hit | strike (and no longer than the blow itself) | draw (the pistol) | shoot | shove | use | hold [awake] (the guards stand still from here on; awake, with what they hold up) | free
+///     at X Y | to X Y (look there) | pitch P | wait S | hit | strike (and no longer than the blow itself) | draw (the pistol) | shoot | kick | use | hold [awake] (the guards stand still from here on; awake, with what they hold up) | free
 ///     gear DULL [plates] [crack] (0 to 1 of every edge gone, a suit on, the glass gone) | wield Sword|Spear|Axe|Bow|Staff|.. | roll SEED DEPTH (reforge the weapon in hand) | heavy S | bench N (one armory action) | counterweight
 ///     shield [guards] (up, in the player's left hand and the lantern down; or in every guard's) | snap (the blade in hand is notched from end to end, and goes at the next knock on iron)
 ///     found WSword FROM TO X Y (a weapon on the floor there, or that much of its length, 0 to 1; `use` takes it up; Wallbow and Sinker too) | uses N (what hangs in that place of the belt) | lay (what is held, or worn, is laid down)
+///     fells DX DY [PITCH] (the same on whoever is nearest, from so far beside them, wherever they have got to)
+///     strikes X Y to-X to-Y [PITCH] | kicks .. (the player's own blow, as from there, while they look on from where they stand)
 ///     wound Bleed|Chill|Burn|Arm|Leg HOW (0 to 1)
 ///     asks SEED Hands|Legs|Skin|Blood STUFF (what the floor after a rest asks of whoever took that)
 ///     slab [STUFF STUFF STUFF]
@@ -293,7 +295,7 @@ fn talkers(seed: u32) -> World {
 ///     goods gem|key|charges|NUMBER X Y H (a loose thing let go that high over the floor; a number is that item)
 ///     raise X Y H (that tile of ground is so high: to look down from) | rots X Y SHARE (the roof there bears that share of what it did) | leans X Y BY (it falls to the east, so much a tile)
 ///     moor X Y A (a boulder that falls upwards, on two chains) | unchain N | piece Boulder X Y H (any figure, as a piece let go of there) | seam X Y N A (an ore, by its number) | star X Y (one comes down there) | hour H (so late, and it goes on)
-///     friend Robber X Y TOX TOY [Axe] (somebody else who goes down, there and looking there, with that in hand) | bid N walk X Y S | bid N run X Y S | bid N look X Y | bid N hit|shove|lamp|still|falls|rises|plates (what the Nth of them does; the first is 1)
+///     friend Robber X Y TOX TOY [Axe] (somebody else who goes down, there and looking there, with that in hand) | bid N walk X Y S | bid N run X Y S | bid N look X Y | bid N hit|kick|lamp|still|falls|rises|plates (what the Nth of them does; the first is 1)
 ///     set calm|flashes|contrast|captions|marks|touch [off]
 fn lab(s: &mut Studio, dir: &str, text: &str) {
     use gem_core::Mode;
@@ -319,7 +321,13 @@ fn lab(s: &mut Studio, dir: &str, text: &str) {
             "click" => (secs, input.attack) = (gem_core::tuning::DT, true),
             "hit" => (secs, input.attack) = (0.9, true),
             "strike" => (secs, input.attack) = (0.3, true),
-            "shove" => (secs, input.shove) = (0.6, true),
+            "kick" => (secs, input.kick) = (0.6, true),
+            "fells" => {
+                let up = world.mobs.iter().filter(|m| m.fightable()).map(|m| (m.x, m.y)).min_by(|a, b| { let d = |p: &(f32, f32)| (p.0 - world.player.x).hypot(p.1 - world.player.y); d(a).total_cmp(&d(b)) });
+                if let Some((x, y)) = up { world.lab_strikes((x + n(1), y + n(2)), (x, y), if w.len() > 3 { n(3) } else { -0.2 }, false); }
+                secs = 0.017;
+            }
+            "strikes" | "kicks" => { world.lab_strikes((n(1), n(2)), (n(3), n(4)), if w.len() > 5 { n(5) } else { -0.2 }, w[0] == "kicks"); secs = 0.017; }
             "walk" => (secs, input.mx, input.my) = (n(3), n(1), n(2)),
             "run" => (secs, input.mx, input.my, input.sprint) = (n(3), n(1), n(2), true),
             "use" => (secs, input.use_) = (0.017, true),
@@ -354,7 +362,7 @@ fn lab(s: &mut Studio, dir: &str, text: &str) {
                     "walk" | "run" => { let a = n(4).atan2(n(3)); (o.mx, o.my, o.sprint, o.aim, secs) = (a.cos(), a.sin(), w[2] == "run", Some(a), n(5)); }
                     "look" => (o.aim, secs) = (Some((n(4) - y).atan2(n(3) - x)), 0.1),
                     "hit" => o.attack = true,
-                    "shove" => o.shove = true,
+                    "kick" => o.kick = true,
                     "lamp" => o.lamp = true,
                     "still" => (o.mx, o.my, o.sprint) = (0., 0., false),
                     "falls" => world.by(k, |w| (w.player.lives, w.player.act, w.player.act_t) = (0, gem_core::Act::Dead, 0.)),

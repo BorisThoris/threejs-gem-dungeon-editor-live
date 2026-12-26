@@ -48,7 +48,7 @@ pub(super) fn reflex(h: &mut Habits, w: &World, i: &mut Input) {
         // Running is heard; so it runs only from somebody who has heard already.
         if chased.is_none_or(|c| c.0 > 7.) && w.arena.is_none() && w.heat < 6. { i.sprint = false; }
     }
-    if h.has(Piece::Shun) && !i.attack && !i.shove && w.arena.is_none() {
+    if h.has(Piece::Shun) && !i.attack && !i.kick && w.arena.is_none() {
         // Leans away from whoever is near and up, and does not walk up to those who are more than a blow or two.
         let (mut x, mut y) = (0., 0.);
         for m in w.mobs.iter().filter(|m| about(m) && seen(w, m)) {

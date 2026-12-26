@@ -150,7 +150,7 @@ impl World {
     }
     fn chew(&mut self) {
         let Some(b) = self.player.craft.working.offer else { return };
-        if b.depth != self.depth || b.gems != self.player.gems || b.lost != self.stats.lives_lost || self.phase != Phase::Play || matches!(self.player.act, Act::Shove | Act::Hurt | Act::Dead) {
+        if b.depth != self.depth || b.gems != self.player.gems || b.lost != self.stats.lives_lost || self.phase != Phase::Play || matches!(self.player.act, Act::Kick | Act::Hurt | Act::Dead) {
             self.stop_bite();
             return;
         }

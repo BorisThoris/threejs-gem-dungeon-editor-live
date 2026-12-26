@@ -20,11 +20,11 @@ fn before(kind: ThingKind, on: bool, pitch: f32) -> (World, usize) {
     (w, i)
 }
 /// So long, and what was seen: whether there was ever fire on the floor, or a piece with fire on it.
-fn go(w: &mut World, pitch: f32, attack: bool, shove: bool, secs: f32) -> (bool, bool) {
+fn go(w: &mut World, pitch: f32, attack: bool, kick: bool, secs: f32) -> (bool, bool) {
     let (mut floor, mut piece) = (false, false);
     for n in 0..(secs * 60.) as u32 {
         w.player.lives = 9;
-        w.step(&Input { aim: Some(-std::f32::consts::FRAC_PI_2), pitch, attack: attack && n % 40 < 2, shove: shove && n == 0, ..Input::default() });
+        w.step(&Input { aim: Some(-std::f32::consts::FRAC_PI_2), pitch, attack: attack && n % 40 < 2, kick: kick && n == 0, ..Input::default() });
         floor |= !w.fires.is_empty();
         piece |= w.lost.iter().any(|l| l.body.skin.iter().any(|s| s.held && s.heat > gem_matter::bank::ALIGHT));
     }

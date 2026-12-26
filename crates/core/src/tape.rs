@@ -130,15 +130,15 @@ pub struct Given { mx: u32, my: u32, pitch: u32, aim: Option<u32>, /// The butto
 impl From<&Input> for Given {
     fn from(i: &Input) -> Given {
         // Every field by name: a new one that is not on the tape would be a run that does not play back.
-        let Input { mx, my, pitch, aim, sprint, attack, shove, use_, lamp, bar, mark, drop_key, next, prev, slot, toss, bag, power, heavy, bench } = *i;
-        let down = [sprint, attack, shove, use_, lamp, bar, mark, drop_key, next, prev, power, toss, bag, heavy].iter().enumerate().fold((slot as u32) << 16 | (bench as u32) << 24, |n, (k, on)| n | (*on as u32) << k);
+        let Input { mx, my, pitch, aim, sprint, attack, kick, use_, lamp, bar, mark, drop_key, next, prev, slot, toss, bag, power, heavy, bench } = *i;
+        let down = [sprint, attack, kick, use_, lamp, bar, mark, drop_key, next, prev, power, toss, bag, heavy].iter().enumerate().fold((slot as u32) << 16 | (bench as u32) << 24, |n, (k, on)| n | (*on as u32) << k);
         Given { mx: mx.to_bits(), my: my.to_bits(), pitch: pitch.to_bits(), aim: aim.map(f32::to_bits), down }
     }
 }
 impl Given {
     pub fn input(&self) -> Input {
         let (f, d) = (f32::from_bits, |k: u32| self.down >> k & 1 == 1);
-        Input { mx: f(self.mx), my: f(self.my), pitch: f(self.pitch), aim: self.aim.map(f), sprint: d(0), attack: d(1), shove: d(2), use_: d(3), lamp: d(4), bar: d(5), mark: d(6), drop_key: d(7), next: d(8), prev: d(9), power: d(10), toss: d(11), bag: d(12), heavy: d(13), bench: (self.down >> 24) as u8, slot: (self.down >> 16) as u8 }
+        Input { mx: f(self.mx), my: f(self.my), pitch: f(self.pitch), aim: self.aim.map(f), sprint: d(0), attack: d(1), kick: d(2), use_: d(3), lamp: d(4), bar: d(5), mark: d(6), drop_key: d(7), next: d(8), prev: d(9), power: d(10), toss: d(11), bag: d(12), heavy: d(13), bench: (self.down >> 24) as u8, slot: (self.down >> 16) as u8 }
     }
 }
 
@@ -437,7 +437,7 @@ pub fn sums(w: &World) -> Vec<(&'static str, u64)> { crate::party::sums(w, sums_
 fn sums_one(w: &World) -> Vec<(&'static str, u64)> {
     let part = |name: &'static str, go: &dyn Fn(&mut Sum)| { let mut h = Sum::new(); go(&mut h); (name, h.0) };
     // Every field by name, so that a new one has to be thought of here. Those with an underscore are left out for the reasons above.
-    let World { party: _, seed: _, cycle: _, delver: _, floor: f, depth: _, phase: _, phase_t: _, time: _, dwell: _, grains: _, fires: _, building: _, pair, pools: _, props: _, lost: _, lying: _, stores, met: _, fallen, growth: _, roots, life, sky, stars, gathered: _, snow: _, lake: _, leaves: _, litter: _, green, haven, landing, home, shown: _, player: p, mobs: _,
+    let World { party: _, seed: _, cycle: _, delver: _, floor: f, depth: _, phase: _, phase_t: _, time: _, dwell: _, grains: _, fires: _, building: _, pair, pools: _, props: _, lost: _, lying: _, bowled, stores, met: _, fallen, growth: _, roots, life, sky, stars, gathered: _, snow: _, lake: _, leaves: _, litter: _, green, haven, landing, home, shown: _, player: p, mobs: _,
         clouds,
         hems,
         streams,
@@ -462,8 +462,8 @@ fn sums_one(w: &World) -> Vec<(&'static str, u64)> {
         // The next two throws of a copy stand for the dice.
         part("dice", &|h| if let Some(mut r) = s.rng.clone() { h.i(&[r.next() as i32, r.next() as i32]); }),
         part("player", &|h| {
-            h.f(&[p.x, p.y, p.vx, p.vy, p.face, p.act_t, p.ready_at, p.shove_at, p.safe_until, p.ether, p.blade_lit_until, p.oil, p.raise, p.sees, p.swift_until, p.mire_until, p.gloom_until, p.exposure]);
-            h.b(&[p.moving, p.sprinting, p.lamp_up, p.gear.cracked]); h.n(p.gear.fuel as u64); h.f(&p.gear.blaze.left); h.n(p.gear.blaze.lit as u64);
+            h.f(&[p.x, p.y, p.vx, p.vy, p.face, p.act_t, p.ready_at, p.kick_at, p.safe_until, p.ether, p.blade_lit_until, p.oil, p.raise, p.sees, p.swift_until, p.mire_until, p.gloom_until, p.exposure]);
+            h.b(&[p.moving, p.sprinting, p.lamp_up, p.gear.cracked, p.sent_by_friend]); h.n(p.gear.fuel as u64); h.f(&p.gear.blaze.left); h.n(p.gear.blaze.lit as u64);
             h.i(&[p.act as i32, p.weapon as i32, p.lives, p.max_lives, p.gems, p.keys, p.kits, p.charges, p.slots as i32, p.room]);
             h.u(&p.weapons.iter().map(|k| *k as usize).collect::<Vec<_>>());
             for of in [&p.items, &p.known] { h.u(&of.iter().map(|k| *k as usize).collect::<Vec<_>>()); } h.n(p.gaps as u64);
@@ -496,6 +496,7 @@ fn sums_one(w: &World) -> Vec<(&'static str, u64)> {
             h.n(p.craft.power as u64); h.f(&[p.craft.held]); h.b(&[p.craft.turned]);
             // Only what there is of it, so that a tape from before there were debts still holds.
             if p.owed > 0 { h.i(&[p.owed]); }
+            if p.swing != crate::contact::Swing::default() { h.f(&[p.swing.lean.0, p.swing.lean.1, p.swing.hold, p.swing.back, p.swing.met]); }
             if p.ill > 0. || p.mends > 0. { h.f(&[p.ill, p.mends]); }
             if !p.wounds.whole() { h.f(&p.wounds.told_by()); }
             for (s, n) in slab.heaps.iter().flatten() { h.i(&[*s as i32, *n as i32]); }
@@ -566,7 +567,7 @@ fn sums_one(w: &World) -> Vec<(&'static str, u64)> {
             if odds.draw.what.is_some() || odds.known.is_some() { h.t(odds); }
         }),
         part("furniture", &|h| for k in &w.props { h.at(k.thing); h.n(k.holds.map_or(0, |s| s as u64 + 1)); h.f(&[k.left, k.hole.0, k.hole.1, k.sunk]); h.body(&k.body); }),
-        part("lost", &|h| for l in &w.lost { h.i(&[l.id as i32, l.owner as i32, l.figure as i32]); h.b(&[l.rests, l.suit.is_some()]); h.f(&[l.at.0, l.at.1, l.at.2, l.v.0, l.v.1, l.v.2, l.spin.0, l.spin.1, l.spin.2, l.t, l.suit.unwrap_or(0.)]); for q in &l.parts { h.f(&[q.at.0, q.at.1, q.at.2]); } if let Some(k) = &l.shard { h.f(&[k.mass]); h.b(&[k.rooted]); h.n(k.of as u64); h.n(k.goods.map_or(0, |i| i as u64 + 1)); } if let Some(k) = &l.wear { h.t(k); } h.body(&l.body); }),
+        part("lost", &|h| { for l in &w.lost { h.i(&[l.id as i32, l.owner as i32, l.figure as i32]); h.b(&[l.rests, l.suit.is_some()]); h.f(&[l.at.0, l.at.1, l.at.2, l.v.0, l.v.1, l.v.2, l.spin.0, l.spin.1, l.spin.2, l.t, l.suit.unwrap_or(0.)]); for q in &l.parts { h.f(&[q.at.0, q.at.1, q.at.2]); } if let Some(k) = &l.shard { h.f(&[k.mass]); h.b(&[k.rooted]); h.n(k.of as u64); h.n(k.goods.map_or(0, |i| i as u64 + 1)); } if let Some(k) = &l.wear { h.t(k); } h.body(&l.body); } for b in bowled { h.i(&[b.thing as i32, b.id as i32]); h.f(&[b.left]); } }),
         part("lying", &|h| for l in &w.lying { h.at(l.thing); h.f(&[l.h, l.turn.0.0, l.turn.0.1, l.turn.0.2, l.turn.1.0, l.turn.1.1, l.turn.1.2]); h.b(&[l.perched]); }),
         part("grains", &|h| { for g in &w.grains { h.grain(g); } h.n(s.pieces.len() as u64); for (i, k) in s.heaps.iter().enumerate().filter(|k| *k.1 > 0) { h.n((i as u64) << 16 | *k as u64); } }),
         part("fires", &|h| { for k in &w.fires { h.i(&[k.x, k.y]); h.f(&[k.heat, k.fuel]); } for (at, by) in &s.sparks { h.i(&[at.0, at.1, *by as i32]); } for at in &s.doused { h.i(&[at.0, at.1]); } }),

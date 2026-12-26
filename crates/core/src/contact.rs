@@ -1,0 +1,215 @@
+//! Where the edge in the player's hand meets a body. The arm is seen from the eye, and at every moment what it holds covers a line of
+//! what one sees, from the hand to its end. What that line goes over, and what is no further off than the weapon is long there, is
+//! touched, and nothing else is: the rules ask the same hold the picture is made from. See `gem_matter::hands`.
+
+use gem_matter::same::Same;
+use gem_matter::same::Alike;
+use crate::ether::Cut;
+use crate::state::{Mob, World};
+use crate::tuning::{EYE_H, contact::*};
+use gem_matter::{Act, Figure, Part, V, Zone, plan, pose};
+use std::sync::OnceLock;
+
+/// What a blow of the player's own is doing, from the moment they begin it. `lean`: how far the arm goes out of its way to the right and up, to
+/// what it is meant for. `hold`: how much longer it sticks in what it met. `back`: how much of it was stopped, 0 to 1.
+/// `met`: when that was, in seconds of the blow; 0 as long as it has met nobody.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct Swing { pub lean: (f32, f32), pub hold: f32, pub back: f32, pub met: f32 }
+crate::pack::pack!(Swing { lean, hold, back, met });
+impl Swing {
+    /// Whether what it met throws it back, and it does not go on through.
+    pub fn bounces(&self) -> bool { self.met > 0. && self.back > BOUNCES }
+}
+
+/// The place where an edge met somebody, which way it was going there, how far off its end was, and what became of it: how much of the
+/// blow was stopped, 0 to 1.
+#[derive(Clone, Copy, Debug)]
+pub struct Touch { pub at: V, pub way: V, pub far: f32, pub stopped: f32, /// How far through the swing that was.
+    pub when: f32 }
+
+/// The line a weapon covers at one moment of its swing: from the hand and to its end, so far to the right and up at one tile ahead.
+#[derive(Clone, Copy)]
+struct Line { hand: (f32, f32), tip: (f32, f32) }
+/// From where it is drawn back to until it is through.
+const FROM: f32 = 2. / 7.;
+const TO: f32 = 4. / 7.;
+/// Where the picture has the blow land.
+const LANDS: f32 = 3. / 7.;
+
+fn path(f: Figure) -> &'static [Line; STEPS + 1] {
+    static ALL: [OnceLock<[Line; STEPS + 1]>; 3] = [const { OnceLock::new() }; 3];
+    ALL[match f { Figure::ArmAxe => 1, Figure::ArmSpear => 2, _ => 0 }].get_or_init(|| {
+        let mut parts: Vec<Part> = vec![];
+        // The end of it is the mean of what is furthest from the hand.
+        pose(f, Act::Attack, LANDS, &mut parts);
+        let (at, turn) = gem_matter::hands::grip(f, Act::Attack, LANDS);
+        let held: Vec<V> = plan(f).slots.iter().filter(|s| s.zone == Zone::Held).map(|s| turn.back(parts[s.part as usize].put(s.at) - at)).collect();
+        let long = held.iter().map(|v| v.2).fold(0., Alike::larger);
+        let end = held.iter().filter(|v| v.2 > long - END).fold((V::default(), 0.), |a, v| (a.0 + *v, a.1 + 1.));
+        let end = end.0 * (1. / Alike::larger(end.1, 1.));
+        std::array::from_fn(|k| {
+            let (at, turn) = gem_matter::hands::grip(f, Act::Attack, FROM + (TO - FROM) * k as f32 / STEPS as f32);
+            let on = |v: V| (v.1 / v.0.larger(0.1) * SEEN, v.2 / v.0.larger(0.1) * SEEN);
+            Line { hand: on(at + turn.go(V(0., 0., GUARD))), tip: on(at + turn.go(end)) }
+        })
+    })
+}
+/// The eye's own ways: ahead, to the right, up.
+#[derive(Clone, Copy)]
+struct Eye { at: V, ahead: V, right: V, up: V }
+
+fn off(l: &Line, p: (f32, f32)) -> f32 { (l.tip.0 - l.hand.0) * (p.1 - l.hand.1) - (l.tip.1 - l.hand.1) * (p.0 - l.hand.0) }
+fn along(l: &Line, p: (f32, f32)) -> f32 {
+    let (x, y) = (l.tip.0 - l.hand.0, l.tip.1 - l.hand.1);
+    ((p.0 - l.hand.0) * x + (p.1 - l.hand.1) * y) / (x * x + y * y).larger(1e-4)
+}
+
+impl World {
+    /// The arm that is drawn, if it sweeps an edge.
+    fn sweeps(&self) -> Option<Figure> {
+        let p = &self.player;
+        if p.thrusts() || p.weapon.info().balls > 0 { return None; }
+        Some(crate::blows::arm(p.gear.like(p.weapon)))
+    }
+    fn eye_on(&self, ground: f32, lean: (f32, f32)) -> Eye {
+        let ((s, c), (up, flat)) = ((self.player.face + lean.0).sine_cosine(), (self.sim.pitch + lean.1).sine_cosine());
+        Eye { at: V(self.player.x, self.player.y, EYE_H - 0.1 + if self.floor.tall { self.player.z - ground } else { 0. }), ahead: V(c * flat, s * flat, up), right: V(-s, c, 0.), up: V(-c * up, -s * up, flat) }
+    }
+    /// Which places of it are to be met, in the world, and whether that is one of its limbs.
+    fn bones_of(&mut self, m: &Mob, to: &mut Vec<(V, bool)>) {
+        let f = m.figure();
+        m.stand(1., &mut self.sim.pose, &mut self.sim.spare);
+        let p = plan(f);
+        to.clear();
+        to.extend(p.slots.iter().enumerate().filter(|(i, s)| m.body.skin.get(*i).is_none_or(|k| k.held) && !matches!(s.zone, Zone::Held | Zone::Loose)).map(|(_, s)| (self.sim.pose[s.part as usize].put(s.at), matches!(s.zone, Zone::ArmL | Zone::ArmR | Zone::LegL | Zone::LegR))));
+    }
+    /// How far the arm goes out of its way for `m`: not at all if one looks at some of it already.
+    pub(crate) fn leans_to(&mut self, m: &Mob) -> (f32, f32) {
+        let mut spots = std::mem::take(&mut self.sim.spots);
+        self.bones_of(m, &mut spots);
+        let e = self.eye_on(m.z, (0., 0.));
+        let far = (m.x - e.at.0).hypotenuse(m.y - e.at.1).larger(0.3);
+        let (low, high) = spots.iter().fold((f32::MAX, f32::MIN), |a, (v, _)| (a.0.smaller(v.2), a.1.larger(v.2)));
+        self.sim.spots = spots;
+        if low > high { return (0., 0.); }
+        // The middle of what the blade goes through lies a little under where one looks.
+        let looks = self.sim.pitch - UNDER;
+        let (low, high) = (((low + (high - low) * SHINS) - e.at.2).arctangent2(far), ((high - (high - low) * CROWN) - e.at.2).arctangent2(far));
+        let gap = ((m.y - e.at.1).arctangent2(m.x - e.at.0) - self.player.face + std::f32::consts::PI).rem_euclid(std::f32::consts::TAU) - std::f32::consts::PI;
+        let wide = WIDE / far;
+        (gap - gap.clamp(-wide, wide), (looks.clamp(low.smaller(high), high) - looks).clamp(-LEANS, LEANS))
+    }
+    /// The same, and past what is already gone of it: a hand finds something to strike, a little higher or lower.
+    pub(crate) fn arm_finds(&mut self, m: &Mob, reach: f32) -> (f32, f32) {
+        let lean = self.leans_to(m);
+        ASTRAY.iter().map(|up| (lean.0, lean.1 + up)).find(|l| self.touches(m, reach, *l, (FROM, TO)).is_some()).unwrap_or(lean)
+    }
+    /// Where the blow meets `m`, between two moments of it: the first place it goes over that it is long enough for.
+    pub(crate) fn touches(&mut self, m: &Mob, reach: f32, lean: (f32, f32), (from, to): (f32, f32)) -> Option<Touch> {
+        let line = path(self.sweeps()?);
+        let mut spots = std::mem::take(&mut self.sim.spots);
+        self.bones_of(m, &mut spots);
+        let e = self.eye_on(m.z, lean);
+        let k = |u: f32| ((u - FROM) / (TO - FROM) * STEPS as f32).clamp(0., STEPS as f32);
+        let (a, b) = (k(from).floor() as usize, k(to).ceil() as usize);
+        let long = |v: f32| ARM + (reach + GIVES - ARM) * v.clamp(0., 1.);
+        let seen = |v: &V| { let d = *v - e.at; let x = d.dot(e.ahead); (x > 0.1).then(|| ((d.dot(e.right) / x, d.dot(e.up) / x), d.len())) };
+        // An arm in its way does not take a blow that is meant for the rest: it goes through that as well.
+        let met = [false, true].into_iter().find_map(|limbs| (a..b).find_map(|k| {
+            let (l, n) = (&line[k], &line[k + 1]);
+            let mut first: Option<(V, f32)> = None;
+            for (v, _) in spots.iter().filter(|v| v.1 == limbs) {
+                let Some((p, d)) = seen(v) else { continue };
+                if off(l, p) * off(n, p) > 0. { continue; }
+                let on = along(n, p);
+                if !(0. ..=1.).contains(&on) || d > long(on) { continue; }
+                // Of what it goes over in that moment, the nearest is met: one place, for between a helmet and a shoulder there is only the throat.
+                if first.is_none_or(|f| d < f.1) { first = Some((*v, d)); }
+            }
+            let at = first?.0;
+            let on = along(n, seen(&at)?.0).clamp(0., 1.);
+            // When it is over that place, and not the middle of that moment: it is at its fastest there.
+            let (was, is) = (off(l, seen(&at)?.0), off(n, seen(&at)?.0));
+            let part = if was * is < 0. { was / (was - is) } else { 1. };
+            let place = |l: &Line| (l.hand.0 + (l.tip.0 - l.hand.0) * on, l.hand.1 + (l.tip.1 - l.hand.1) * on);
+            let (p, q) = (place(l), place(n));
+            let way = e.right * (q.0 - p.0) + e.up * (q.1 - p.1);
+            // It goes into it as well as across: the arm is thrown forward.
+            let way = (way * (1. / way.len().larger(1e-4)) + e.ahead * INTO).norm();
+            Some(Touch { at, way, far: long(1.), stopped: 0., when: FROM + (TO - FROM) * (k as f32 + part) / STEPS as f32 })
+        }));
+        self.sim.spots = spots;
+        met
+    }
+    /// The cut that goes on from there: through the eye, the place, and along the way of the blade.
+    pub(crate) fn cuts_from(&self, m: &Mob, t: &Touch) -> Cut {
+        let eye = self.eye_on(m.z, (0., 0.)).at;
+        let n = t.way.cross(t.at - eye);
+        Cut::Blade { eye, normal: if n.len() > 1e-4 { n.norm() } else { V(0., 0., 1.) } }
+    }
+    /// How far through its swing the weapon is, as it is drawn.
+    fn swung(&self) -> f32 {
+        let (w, t) = (self.player.holds(), self.player.act_t);
+        (if t < w.windup { t / w.windup * LANDS } else { LANDS + (t - w.windup) / w.recovery.larger(0.1) * (1. - LANDS) }).smaller(TO)
+    }
+    /// Whether the weapon comes down already, before the moment it lands in if there is nobody in its way.
+    pub(crate) fn blade_comes(&self) -> bool { self.sweeps().is_some() && self.player.act_t >= self.player.holds().windup * FROM / LANDS }
+    /// Whether anybody is near enough for the blow at all.
+    fn in_reach(&self, m: &Mob, reach: f32, arc: f32) -> bool {
+        let near = crate::tuning::falls::STRIKES;
+        if !m.fightable() || m.h > 1.2 || !(near.0..=near.1).contains(&(self.mob_above(m) + if self.floor.tall { m.h } else { 0. })) { return false; }
+        let (dx, dy) = (m.x - self.player.x, m.y - self.player.y);
+        let d = dx.hypotenuse(dy) - m.girth();
+        d <= reach && (d <= 0.3 || crate::sim::angle_gap(dy.arctangent2(dx), self.player.face) <= arc.to_radians() + m.girth() - 0.35) && crate::nav::clear(&self.floor, self.player.x, self.player.y, m.x, m.y, false)
+    }
+    /// A step of a blow that has begun: the arm goes to whoever it is meant for. Says whether it is time: when it touches somebody, when it is
+    /// through, or when there is nobody to touch.
+    pub(crate) fn swing_step(&mut self, landing: bool) -> bool {
+        if self.sweeps().is_none() { self.player.swing.lean = (0., 0.); return landing; }
+        let w = self.player.holds();
+        let (reach, _) = self.with_what_is_left(w.reach, w.damage);
+        let arc = w.arc;
+        let mobs = std::mem::take(&mut self.mobs);
+        let there: Vec<usize> = (0..mobs.len()).filter(|i| self.in_reach(&mobs[*i], reach, arc)).collect();
+        let (x, y, face) = (self.player.x, self.player.y, self.player.face);
+        let meant = there.iter().copied().min_by(|a, b| { let v = |i: &usize| crate::sim::angle_gap((mobs[*i].y - y).arctangent2(mobs[*i].x - x), face); v(a).against(&v(b)) });
+        let now = self.swung();
+        // Once it lands it goes where it goes.
+        if now <= FROM + 0.02 || !landing { self.player.swing.lean = meant.map_or((0., 0.), |i| if gem_matter::bulky(mobs[i].figure()) { (0., 0.) } else { self.arm_finds(&mobs[i], reach) }); }
+        let lean = self.player.swing.lean;
+        let landed = self.player.act_t >= self.player.holds().windup;
+        let first = if landing { there.iter().filter_map(|i| if Self::met_by_grain(&mobs[*i]) { self.touches(&mobs[*i], reach, lean, (FROM, now)).map(|t| t.when) } else { landed.then_some(now) }).reduce(Alike::smaller) } else { None };
+        // It is there where it touched, and not wherever this step would have brought it.
+        if let Some(when) = first.filter(|w| *w < now) {
+            let w = self.player.holds();
+            self.player.act_t = if when < LANDS { when / LANDS * w.windup } else { w.windup + (when - LANDS) / (1. - LANDS) * w.recovery };
+        }
+        let due = first.is_some() || landed && (there.is_empty() || now >= TO - 1e-3);
+        self.mobs = mobs;
+        due
+    }
+    /// Whether it has grains an edge can be asked about. What does not come apart, and what no blow goes through, is struck as a whole.
+    pub(crate) fn met_by_grain(m: &Mob) -> bool { crate::ether::parts(m.kind) && !gem_matter::bulky(m.figure()) && !gem_matter::anatomy(m.figure()).sets }
+    /// Everybody the blow touches on its whole way, and where. None: it is not that kind of blow, or not that kind of body.
+    pub(crate) fn touch_of(&mut self, m: &Mob, reach: f32) -> Option<Option<Touch>> {
+        if self.sweeps().is_none() || !Self::met_by_grain(m) { return None; }
+        let lean = if self.player.act == crate::state::Act::Attack { self.player.swing.lean } else { self.arm_finds(m, reach) };
+        Some(self.touches(m, reach, lean, (FROM, TO)))
+    }
+    /// The hand feels what it met: the weapon stands still in it for a moment, and so does whoever was struck. The world goes on.
+    pub(crate) fn sticks(&mut self, m: &mut Mob, force: f32, stopped: f32) {
+        let hold = HOLDS.0 + (HOLDS.1 - HOLDS.0) * force.clamp(0., 1.);
+        let s = &mut self.player.swing;
+        (s.hold, s.back, s.met) = (s.hold.larger(hold), s.back.larger(stopped), self.player.act_t.larger(1e-3));
+        m.stuck = m.stuck.larger(hold);
+        if let Some(l) = self.lost.iter_mut().rev().find(|l| l.owner == m.id && l.t == 0.) && let Some(l) = &mut l.limp { l.waits = hold; }
+    }
+}
+/// How far from where the edge met a body a place in it counts as being: a gash is long the way the blade goes, shallow, and thin, and no deeper
+/// than the blade is long.
+pub(crate) fn wedge(t: &Touch, eye: V, normal: V, v: V) -> f32 {
+    let d = v - t.at;
+    let (long, thin) = (d.dot(t.way), d.dot(normal));
+    let deep = d.dot(t.way.cross(normal));
+    (long * long * LONG + deep * deep * DEEP + thin * thin * THIN).sqrt() + ((v - eye).len() - t.far).larger(0.) * 6.
+}

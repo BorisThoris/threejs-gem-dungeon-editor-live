@@ -1,6 +1,6 @@
 //! Off an edge and down: how a body leaves the ground, and what it costs to meet it again.
 //!
-//! Whoever is borne by nothing falls, for whatever reason: they stepped off, were shoved, or what they stood on went. What it
+//! Whoever is borne by nothing falls, for whatever reason: they stepped off, were kicked, or what they stood on went. What it
 //! costs goes by how fast they land and on what, and is the same sum for everybody.
 
 use gem_matter::same::Same;
@@ -111,6 +111,7 @@ impl World {
         let ground = self.floor.bears(p.x, p.y, p.z);
         // Set down somewhere else is not fallen there.
         if !self.floor.tall || (p.x - p.stood.0).hypotenuse(p.y - p.stood.1) > SET_DOWN || p.z < ground {
+            p.sent_by_friend = false;
             (p.z, p.vz, p.stood) = (ground, 0., (p.x, p.y));
             return;
         }
@@ -118,7 +119,11 @@ impl World {
         if p.vz != 0. { (p.x, p.y) = off_the_edge(&self.floor, (p.x, p.y, p.z), PLAYER_R, &self.sim.walk); }
         p.stood = (p.x, p.y);
         let (x, y) = p.stood;
-        let Some(v) = v else { return };
+        let Some(v) = v else {
+            if p.vz == 0. && self.time >= self.sim.reels_until { p.sent_by_friend = false; }
+            return;
+        };
+        let friend = std::mem::take(&mut p.sent_by_friend);
         self.deck_struck(self.player_place(), self.player.heft(self.delver), v);
         // Whoever is underneath takes as much, and is something to land on.
         let under = self.mobs.iter().position(|m| m.fightable() && m.h < 0.4 && (m.x - x).hypotenuse(m.y - y) < 0.3 + m.girth() && (m.z - ground).abs() < CLIMB);
@@ -133,7 +138,8 @@ impl World {
         self.noise(x, y, (felt * LOUD).smaller(noise::SMASH), true);
         let (stagger, hearts) = blow_of_fall(felt);
         self.sim.reels_until = self.time + stagger;
-        if hearts_lost(hearts) > 0 { self.falls_hard(hearts_lost(hearts)); }
+        let lost = hearts_lost(hearts).smaller(self.player.lives - i32::from(friend));
+        if lost > 0 { self.falls_hard(lost); }
     }
 
     /// From the feet up: a blow that comes from above, or the ground.

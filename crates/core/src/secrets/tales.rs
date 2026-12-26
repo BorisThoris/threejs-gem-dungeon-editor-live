@@ -210,7 +210,7 @@ impl World {
         for p in &mut parts { p.at = p.at + mid; }
         let id = self.sim.next_id;
         self.sim.next_id += 1;
-        self.lost.push(Lost { id, figure: f, body, parts, at: mid, v: V::default(), spin: V::default(), rests: true, t: 0., owner: owner.unwrap_or(u32::MAX), suit: None, shard: None, wear: None });
+        self.lost.push(Lost { id, figure: f, body, parts, at: mid, v: V::default(), spin: V::default(), rests: true, t: 0., owner: owner.unwrap_or(u32::MAX), suit: None, shard: None, wear: None, limp: None });
         id
     }
 
@@ -323,7 +323,7 @@ impl World {
         for p in &mut parts { *p = Part { at: lay.go(p.at - V(mid.0, mid.1, 0.)) + to, turn: lay.then(p.turn) }; }
         let id = self.sim.next_id;
         self.sim.next_id += 1;
-        self.lost.push(Lost { id, figure: f, body, parts, at: V(x, y, mid.2 + to.2), v: V::default(), spin: V::default(), rests: true, t: -crate::tuning::first::WAITS, owner: u32::MAX, suit: None, shard: None, wear: None });
+        self.lost.push(Lost { id, figure: f, body, parts, at: V(x, y, mid.2 + to.2), v: V::default(), spin: V::default(), rests: true, t: -crate::tuning::first::WAITS, owner: u32::MAX, suit: None, shard: None, wear: None, limp: None });
         let mut s = Scene::new(Tale::Followed, room, (x, y));
         s.lost = Some(id);
         self.secrets.scenes.push(s);

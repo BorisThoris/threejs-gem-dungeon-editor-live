@@ -77,7 +77,7 @@ impl Wounds {
     // What comes of it. Every one of these is nothing at all for whoever is whole.
     /// The share of the player's pace that is left.
     pub fn gait(&self, sprints: bool) -> f32 { (1. - if sprints { LIMP * self.of(Ail::Leg) } else { 0. } - STIFF * self.of(Ail::Chill)).larger(WORST_GAIT) }
-    /// How many times as long it is from one blow to the next, and from one shove to the next.
+    /// How many times as long it is from one blow to the next, and from one kick to the next.
     pub fn slowness(&self) -> f32 { 1. + SHAKEN * self.of(Ail::Arm) + NUMB * self.of(Ail::Chill) }
     pub fn soreness(&self) -> f32 { 1. + SORE * self.of(Ail::Burn) }
     /// How far off its line a shaken arm has the weapon.
@@ -178,7 +178,7 @@ impl World {
             Ail::Chill if self.warm_here() => 1. / FIRE_WARMS,
             Ail::Chill if p.sprinting => 1. / RUN_WARMS,
             Ail::Burn if self.doused_at(p.x, p.y) || self.icy_here() => 1. / WATER_COOLS,
-            Ail::Arm | Ail::Leg if self.sim.still > REST_AFTER && !matches!(p.act, Act::Attack | Act::Shove) => 1. / REST_HEALS,
+            Ail::Arm | Ail::Leg if self.sim.still > REST_AFTER && !matches!(p.act, Act::Attack | Act::Kick) => 1. / REST_HEALS,
             _ => 0.,
         }
     }

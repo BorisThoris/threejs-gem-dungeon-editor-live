@@ -101,10 +101,10 @@ fn it_is_chopped_through_and_then_does_nothing() {
 }
 
 #[test]
-fn a_shove_drives_it_aside() { for clad in [true, false] { shoved_aside(clad); } }
-fn shoved_aside(clad: bool) {
+fn a_kick_drives_it_aside() { for clad in [true, false] { kicked_aside(clad); } }
+fn kicked_aside(clad: bool) {
     let mut w = meet(clad, true, 1.2);
-    for k in 0..36 { hold(&mut w, Input { shove: k == 0, ..Default::default() }); }
+    for k in 0..36 { hold(&mut w, Input { kick: k == 0, ..Default::default() }); }
     assert!(!w.mobs[0].guards());
     w.player.ready_at = 0.;
     blow(&mut w);
@@ -201,11 +201,11 @@ fn the_player_takes_it_up_and_it_is_in_front_while_the_lantern_is_down() {
 }
 
 #[test]
-fn a_shove_with_it_up_is_a_harder_one() {
+fn a_kick_with_it_up_is_a_harder_one() {
     let far = |up: bool| {
         let mut w = meet(false, false, 1.2);
         if up { w.lab_shield(None); }
-        for k in 0..20 { step(&mut w, Input { shove: k == 0, ..Default::default() }); }
+        for k in 0..50 { step(&mut w, Input { kick: k == 0, ..Default::default() }); }
         w.player.y - w.mobs[0].y
     };
     assert!(far(true) > far(false) + 0.5, "{} {}", far(true), far(false));

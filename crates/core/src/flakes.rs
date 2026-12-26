@@ -43,6 +43,8 @@ impl Flakes {
 }
 
 /// What a grain of a stuff looks like when there is no better answer: as it is laid on an edge, lies in a pool or grows.
+/// How hard a piece came down (`Ev::PieceDown`): 1 is somebody of flesh and bone who falls a storey.
+pub fn weighs_down(e: &Event) -> f32 { e.cells as f32 * e.n.fract() * 10. / crate::tuning::bowled::FELT }
 pub fn colour(s: Stuff) -> [u8; 3] {
     let r = s.row();
     // What runs is seen through when it lies, and catches the light when it flies.
@@ -156,6 +158,20 @@ impl World {
                 Ev::Seethe if e.n == crate::beings::OWN => self.flies_off(Stuff::Clinker, colour(Stuff::Clinker), 24, (e.x, e.y, 0.6), None, 1.3, 1.2),
                 Ev::Seethe => { let treads = e.n == crate::beings::TREADS; self.throws_hot(Stuff::Ember, if treads { 2 } else { 22 }, (e.x, e.y, if treads { 0.05 } else { 0.8 }), None, if treads { 0.7 } else { 2.4 }, if treads { 0.5 } else { 2.2 }); }
                 Ev::Drip if e.n as usize != Stuff::Water as usize => if let Some(of) = Stuff::ALL.get(e.cells as usize) { self.flies_off(*of, colour(*of), 3, (e.x, e.y, e.h.larger(0.04)), None, 0.4, 0.8); },
+                // As heavy as somebody: what lies on the floor goes up, and some of the floor.
+                Ev::PieceDown => {
+                    let much = weighs_down(&e);
+                    if much > 1. {
+                        let (on, much) = (self.underfoot(e.x, e.y).stuff, much.smaller(4.));
+                        // It comes out all round from under whatever lies there now.
+                        for k in 0..5 {
+                            let (u, v) = (k as f32 * std::f32::consts::TAU / 5.).sine_cosine();
+                            let to = (e.x + v * 0.5, e.y + u * 0.5);
+                            self.stirs_up(to, 60. * much, 0.8 + 0.4 * much);
+                            self.flies_off(on, colour(on), (10. * much) as u32, (to.0, to.1, 0.05), None, 2., 1.8);
+                        }
+                    }
+                }
                 Ev::Lands => { self.stirs_up(at, 120., 3.); self.flies_off(Stuff::Stone, colour(Stuff::Stone), 40, (e.x, e.y, 0.1), None, 4., 3.); }
                 Ev::WardenStagger | Ev::KeeperKneels => self.stirs_up(at, 24., 1.6),
                 Ev::CrownReels => { self.stirs_up(at, 80., 3.5); if e.n > 0.5 { self.breaks_out(at, 2., 120, 3.); } }
