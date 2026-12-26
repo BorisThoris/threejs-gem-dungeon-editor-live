@@ -639,7 +639,8 @@ impl World {
     /// During an offscreen step the other awake floors are temporarily detached.
     /// Send their edits once the original floor and its peers are back.
     pub(crate) fn send_surface_cuts(&mut self) {
-        if self.sim.nobody || self.sim.surface_cuts.is_empty() { return; }
+        if self.sim.nobody { return; }
+        if self.sim.surface_cuts.is_empty() && self.sim.surface_openings.is_empty() { return; }
         for cut in std::mem::take(&mut self.sim.surface_cuts) {
             cut.applies_to(&mut self.floor);
             for l in &mut self.sim.links.awake {
@@ -652,6 +653,7 @@ impl World {
                 l.text.take();
             }
         }
+        if !self.sim.surface_openings.is_empty() { self.finish_surface_openings(); }
     }
 
     fn country<'a>(&'a mut self, nearby: NearbyFloors<'a>) -> Country<'a> {
@@ -931,7 +933,7 @@ fn a_dig_on_the_surface_lightens_the_roof_below_after_reload() {
         assert_eq!(world.depth, 0);
         for _ in 0..3 {
             if before - world.floor.bed(surface) >= 0.25 { break; }
-            assert_eq!(world.soil_bitten(surface, 0.6), None);
+            assert_eq!(world.soil_bitten(surface, 0.6, Default::default()), None);
         }
         world.lab_under();
         assert_eq!(world.depth, 1);

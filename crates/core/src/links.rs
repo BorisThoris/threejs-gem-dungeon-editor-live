@@ -183,6 +183,33 @@ impl<'a> NearbyFloors<'a> {
 
 impl World {
     pub fn links(&self) -> &Links { &self.sim.links }
+
+    /// The blast reached these roofs while the lower floors were detached.
+    /// Put both sides of any new shaft in the same transaction, without moving the player.
+    pub(crate) fn finish_surface_openings(&mut self) {
+        let tiles = take(&mut self.sim.surface_openings);
+        let open = |w: &mut Self| for tile in tiles { w.open_surface_shaft(tile); };
+        let surface = PlaceId::of(0, self.cycle);
+        let from = self.floor.place;
+        if from == surface { return open(self); }
+        let Some(k) = self.links().awake.iter().position(|l| l.floor.place == surface) else { return };
+        let swap = |w: &mut Self, k| {
+            let mut l = w.sim.links.awake.remove(k);
+            l.text.take();
+            w.party_turns(l.floor.place);
+            w.trades(&mut l);
+            w.sim.links.awakens(l);
+        };
+        let mut you = You::nobody();
+        swap(self, k);
+        self.you_trades(&mut you);
+        open(self);
+        self.you_trades(&mut you);
+        let k = self.links().awake.iter().position(|l| l.floor.place == from).expect("the player's floor is still awake");
+        swap(self, k);
+        self.sim.links.beyond.extend(you.events.into_iter().map(|e| (surface, e)));
+    }
+
     /// Does something in the place with this name, which is awake, as if the world were there: with nobody in it, if the player is not.
     pub fn place_within<T>(&mut self, id: PlaceId, f: impl FnOnce(&mut World) -> T) -> Option<T> {
         if id == self.floor.place { return Some(f(self)); }

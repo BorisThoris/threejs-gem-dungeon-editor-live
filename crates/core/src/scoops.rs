@@ -26,7 +26,7 @@ impl World {
     }
 
     /// Remove up to `by` tiles of ground, or the loose material already heaped on the tile.
-    pub(crate) fn soil_bitten(&mut self, at: usize, by: f32) -> Option<&'static str> {
+    pub(crate) fn soil_bitten(&mut self, at: usize, by: f32, nearby: crate::links::NearbyFloors<'_>) -> Option<&'static str> {
         let f = &self.floor;
         let Some(bed) = self.soil_bed(at) else { return Some("This was laid to stay. The point skids off."); };
         if bed.bears().breaks == Breaks::Rings || f.deck_over(at).is_some() || f.flags[at] & SOLID != 0
@@ -52,7 +52,7 @@ impl World {
         } else {
             // The height map describes the volume of a tile. Lower it by just what found room outside the cut.
             let before = self.floor.bed(at);
-            let sill = self.surface_sill(at);
+            let sill = self.surface_sill(at, nearby);
             let cut = sill.map_or(by, |h| by.smaller((before - h).larger(0.)));
             if cut < gem_matter::GRAIN / 4. && sill.is_some_and(|h| before - h < gem_matter::GRAIN / 4.) && self.surface_opens(at) {
                 return None;

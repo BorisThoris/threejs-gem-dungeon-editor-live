@@ -118,19 +118,23 @@ impl World {
     }
 
     /// The top of a room's roof at the bottom of a surface excavation.
-    pub(crate) fn surface_sill(&mut self, tile: usize) -> Option<f32> {
-        if !self.breaks() || self.sim.nobody || !self.floor.is_country() || self.floor.ceil[tile] < crate::land::SKY { return None; }
+    pub(crate) fn surface_sill(&mut self, tile: usize, nearby: crate::links::NearbyFloors<'_>) -> Option<f32> {
+        if !self.breaks() || !self.floor.is_country() || self.floor.ceil[tile] < crate::land::SKY { return None; }
         let to = PlaceId::of(1, self.cycle);
         if !self.links().lies.iter().any(|&(p, _)| p == to) {
             let seed = self.seed;
             let land = Floor::land(self.sky.seed);
-            let lie = Whole::new(seed, &land).hang(self.below()?);
+            let f = if let Some(f) = nearby.floor(to) { f } else { self.below()? };
+            let lie = Whole::new(seed, &land).hang(f);
             self.sim.links.lies.push((to, lie));
         }
         let (_, (x, y)) = self.ground_column(tile);
         let lie = self.links().lie(to);
         let next = self.next_down(false);
-        let f = if self.existing_floor(next).is_some() { self.existing_floor(next)? } else { self.below()? };
+        let f = match nearby.floor(to).or_else(|| self.existing_floor(next)) {
+            Some(f) => f,
+            None => self.below()?,
+        };
         if !f.inside(x, y) { return None; }
         let i = (y * f.w + x) as usize;
         if f.tiles[i] != Tile::Floor || f.flags[i] & SOLID != 0 || f.door_at[i] >= 0 || crate::picks::shuts(f, i) { return None; }
@@ -139,8 +143,19 @@ impl World {
 
     /// Surface excavation has reached a built roof.
     pub(crate) fn surface_opens(&mut self, tile: usize) -> bool {
-        if !self.opens_up(tile, false) { return false; }
+        if self.sim.nobody {
+            self.sim.surface_openings.push(tile);
+            return true;
+        }
+        self.open_surface_shaft(tile)
+    }
+
+    pub(crate) fn open_surface_shaft(&mut self, tile: usize) -> bool {
         let (x, y) = ((tile % self.floor.w as usize) as f32 + 0.5, (tile / self.floor.w as usize) as f32 + 0.5);
+        if self.links().hole_at(self.floor.place, x, y) { return false; }
+        let Some(sill) = self.surface_sill(tile, Default::default()) else { return false };
+        if self.floor.bed(tile) - sill >= gem_matter::GRAIN / 4. { return false; }
+        if !self.opens_up(tile, false) { return false; }
         self.emit(Ev::GroundGives, x, y, 0.);
         self.noise(x, y, ROOF_HEARD, true);
         true
@@ -258,14 +273,13 @@ impl World {
 #[cfg(test)]
 mod tests {
     use super::*;
-    #[test]
-    fn a_surface_cut_reaches_the_room_it_was_dug_over() {
+    fn surface_with_room() -> (World, usize, (i32, i32), f32) {
         let mut w = World::above(crate::land::LAND, crate::Delver::ALL[0]);
         w.set_breaks(true);
         let to = PlaceId::of(1, w.cycle);
         let lie = w.links().lie(to);
         let lower = &w.links().awake.iter().find(|l| l.floor.place == to).expect("a generated floor below").floor;
-        let (tile, (x, y), (a, b), roof) = (0..w.floor.tiles.len()).find_map(|i| {
+        let (tile, below, roof) = (0..w.floor.tiles.len()).find_map(|i| {
             let f = &w.floor;
             let (x, y) = (i as i32 % f.w, i as i32 / f.w);
             let (a, b) = lie.under(x, y);
@@ -277,8 +291,17 @@ mod tests {
             let roof = lower.ceil[j] + lie.nought as f32 / CELLS as f32;
             (lower.tiles[j] == Tile::Floor && lower.room_at[j] >= 0 && !crate::picks::shuts(lower, j)
                 && lower.door_at[j] < 0 && lower.flags[j] & SOLID == 0 && (1.2..=3.0).contains(&(f.ground[i] - roof)))
-                .then_some((i, (x, y), (a, b), roof))
+                .then_some((i, (a, b), roof))
         }).expect("a natural patch above a generated room");
+        (w, tile, below, roof)
+    }
+
+    #[test]
+    fn a_surface_cut_reaches_the_room_it_was_dug_over() {
+        let (w, tile, (a, b), roof) = surface_with_room();
+        let (x, y) = (tile as i32 % w.floor.w, tile as i32 / w.floor.w);
+        let to = PlaceId::of(1, w.cycle);
+        let lie = w.links().lie(to);
         let from = w.floor.place;
         let before = w.floor.ground[tile];
         let (px, py) = (x as f32 + 0.5, y as f32 + 0.5);
@@ -287,11 +310,11 @@ mod tests {
         unvisited.sim.links.breaks = true;
         for mut w in [w, unvisited] {
             let old_holes = w.links().holes.len();
-            assert_eq!(w.soil_bitten(tile, 0.5), None);
+            assert_eq!(w.soil_bitten(tile, 0.5, Default::default()), None);
             assert_eq!(w.links().holes.len(), old_holes, "a shallow cut stays a pit");
             for _ in 0..10 {
                 if w.links().hole_at(from, px, py) { break; }
-                assert_eq!(w.soil_bitten(tile, 0.5), None);
+                assert_eq!(w.soil_bitten(tile, 0.5, Default::default()), None);
             }
             let hole = *w.links().holes.iter().find(|h| (h.over, h.x, h.y) == (from, x, y))
                 .unwrap_or_else(|| panic!("no shaft after digging from {before} to {} over a roof at {roof}", w.floor.ground[tile]));
@@ -310,6 +333,53 @@ mod tests {
             }
             assert_eq!(w.floor.place, to, "the player actually descends through the cut");
         }
+    }
+
+    #[test]
+    fn an_offscreen_bomb_can_open_the_last_of_a_surface_cut() {
+        let (mut w, tile, (a, b), roof) = surface_with_room();
+        let sill = w.surface_sill(tile, Default::default()).unwrap();
+        // Start with a nearly completed excavation and clear spoil space for the actual blast.
+        let bed = sill + 0.08;
+        w.floor.sink(tile, w.floor.bed(tile) - bed);
+        let source = w.floor.place;
+        let (x, y) = (tile as i32 % w.floor.w, tile as i32 / w.floor.w);
+        let spot = (x as f32 + 0.5, y as f32 + 0.5);
+        assert!(!w.links().hole_at(source, spot.0, spot.1));
+        w.lab_under();
+        let below = w.floor.place;
+        let existing = w.links().holes[0];
+        let (bx, by) = w.links().lie(below).under(existing.x, existing.y);
+        w.sets_down(bx as f32 + 0.5, by as f32 + 0.5);
+        w.phase = Phase::Play;
+        w.place_within(source, |w| {
+            for b in y - 3..=y + 3 { for a in x - 3..=x + 3 {
+                w.pools.drain(a, b, f32::MAX, |s| gem_matter::bank::rests(s).is_some());
+            } }
+            w.lab_bomb(spot.0, spot.1);
+            w.floor.things.last_mut().unwrap().t = crate::tuning::DT * 0.5;
+        }).expect("the surface stays awake");
+        let old_holes = w.links().holes.len();
+        for _ in 0..60 {
+            w.step(&Input::default());
+            if w.links().holes.len() > old_holes { break; }
+        }
+        assert_eq!(w.floor.place, below, "the player stayed below");
+        let (after, spent, soil) = w.place_within(source, |w| {
+            let spent = w.floor.things.iter().any(|t| t.kind == ThingKind::Bomb && t.x == spot.0 && t.y == spot.1 && t.gone);
+            (w.floor.bed(tile), spent, (w.floor.tile(spot.0, spot.1), w.soil_bed(tile), w.pools.at(spot.0, spot.1)))
+        }).expect("the blasted surface is awake");
+        assert!(spent, "the bomb detonated offscreen");
+        let hole = *w.links().holes.iter().find(|h| (h.over, h.x, h.y) == (source, x, y))
+            .unwrap_or_else(|| panic!("no shaft after the blast lowered {bed} to {after}, with roof at {roof}, soil {soil:?}"));
+        assert_eq!(hole.under, below);
+        assert_eq!(hole.at as f32 / CELLS as f32, roof);
+        assert!(w.roof_holes().contains(&((b * w.floor.w + a) as usize)));
+        let count = w.links().holes.len();
+        w.place_within(source, |w| w.surface_opens(tile)).unwrap();
+        assert_eq!(w.links().holes.len(), count, "a second request leaves one opening");
+        let back = World::resume(&w.save_exact()).expect("both places are saved");
+        assert!(back.links().holes.contains(&hole), "the new shaft survives reloading");
     }
 
     /// The ground has gone and somebody takes the stair all the same: it is the first time they are there, as if there were no hole, and not a second one

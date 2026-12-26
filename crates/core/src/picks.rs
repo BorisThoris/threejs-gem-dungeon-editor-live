@@ -105,7 +105,7 @@ impl World {
         self.point_wears(of);
         self.struck_stuff(of, x, y, 0.03, damage);
         let by = (damage as f32 * self.digs_into(of) / (crate::masonry::stands(of) * DEEP)).smaller(AT_MOST);
-        if let Some(why) = self.floor_bitten(at, by) {
+        if let Some(why) = self.floor_bitten(at, by, Default::default()) {
             if why == LINING { self.emit(Ev::Clang, x, y, 0.6); }
             return self.say(why);
         }
@@ -113,9 +113,9 @@ impl World {
         self.rain(x, y, 0.3, 0.3, CRUMBS / 2);
     }
     /// Takes a share of the floor's thickness. Where a lining lies below it, the rock thins only as far as the lining.
-    pub(crate) fn floor_bitten(&mut self, at: usize, by: f32) -> Option<&'static str> {
+    pub(crate) fn floor_bitten(&mut self, at: usize, by: f32, nearby: crate::links::NearbyFloors<'_>) -> Option<&'static str> {
         if by <= 0. || self.links().hole_at(self.floor.place, (at as i32 % self.floor.w) as f32 + 0.5, (at as i32 / self.floor.w) as f32 + 0.5) { return None; }
-        if self.floor.is_land() { return self.soil_bitten(at, by); }
+        if self.floor.is_land() { return self.soil_bitten(at, by, nearby); }
         let slab = self.floor.things.iter().position(|t| t.kind == ThingKind::Slab && !t.gone && self.floor.idx(t.x, t.y) == at);
         let slab = match slab {
             Some(i) => i,

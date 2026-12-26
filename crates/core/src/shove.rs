@@ -21,7 +21,7 @@ pub struct Push { pub hard: f32, pub way: (f32, f32) }
 
 impl World {
     /// Break what is close enough to the pressure at the floor or roof, through the same cuts a pick makes.
-    pub(crate) fn blast_terrain(&mut self, push: &Shove, height: f32) {
+    pub(crate) fn blast_terrain(&mut self, push: &Shove, height: f32, nearby: crate::links::NearbyFloors<'_>) {
         let middle = self.floor.idx(push.at.0, push.at.1);
         let width = self.floor.w as usize;
         let stone = crate::masonry::stands(Stuff::Stone);
@@ -36,7 +36,8 @@ impl World {
                     let of = self.floor.lining_at(i).or_else(|| self.soil_bed(i)).unwrap_or_else(|| self.underfoot(x, y).stuff);
                     let off = (self.floor.ground_at(x, y) - height).abs();
                     let left = (p.hard - off / push.reach()).larger(0.);
-                    let _ = self.floor_bitten(i, (FLOOR_BITE * left * left * stone / crate::masonry::blast_stands(of)).smaller(FLOOR_BITE));
+                    let by = (FLOOR_BITE * left * left * stone / crate::masonry::blast_stands(of)).smaller(FLOOR_BITE);
+                    let _ = self.floor_bitten(i, by, nearby);
                 }
             }
             if self.floor.tiles[i].open() && !crate::picks::shuts(&self.floor, i) {

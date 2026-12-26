@@ -120,6 +120,8 @@ pub struct Hidden {
     pub cries: Vec<Noise>,
     /// Surface excavation waiting for the offscreen step to return its peer floors.
     pub(crate) surface_cuts: Vec<crate::beds::SurfaceCut>,
+    /// Surface tiles where a cut has reached a roof and the shaft can open once the peers return.
+    pub(crate) surface_openings: Vec<usize>,
 }
 crate::pack::pack!(Hidden {
     rng, walk, thru, shun, deaf, dirty, rev, to_player, to_target, to_lure, to_nest, player_key, target_key, noises, stride, loud_at, struck, still, lamp_for,
@@ -143,7 +145,7 @@ crate::pack::pack!(Hidden {
     // Only for whoever draws what fell between two steps: what has no line in it is drawn where it is.
     trail: Default::default(),
     // Between two steps the player is somewhere.
-    nobody: false, cries: vec![], surface_cuts: vec![],
+    nobody: false, cries: vec![], surface_cuts: vec![], surface_openings: vec![],
 });
 /// A floor that is being drawn. A copy of the world draws its own.
 #[derive(Default)]
@@ -265,7 +267,7 @@ impl World {
             rng: Some(Rng::named(self.seed, &format!("play{depth}:{}", self.cycle))), dirty: true, books_used: old.books_used, lore_seed: old.lore_seed, stolen: old.stolen,
             to_player: f(), to_target: f(), to_lure: f(), to_nest: f(), ear: f(), to_errand: f(), errand_key: (usize::MAX, 0), next_id: 1, door_shut_at: vec![0.; self.floor.doors.len()],
             player_key: (usize::MAX, 0), target_key: (usize::MAX, 0, false), why: old.why, trial: old.trial, lab: old.lab, falls_free: old.falls_free, draft: old.draft, room: old.room, closes: old.closes, links: old.links,
-            surface_cuts: old.surface_cuts, ..Default::default()
+            surface_cuts: old.surface_cuts, surface_openings: old.surface_openings, ..Default::default()
         };
         // Sound goes over edges.
         self.sim.ear.feet = None;
@@ -614,7 +616,7 @@ impl World {
         }
         self.party_turned();
         self.doors();
-        self.things();
+        self.things(nearby);
         self.sits_back();
         self.support_step();
         self.decks_step();
@@ -1766,7 +1768,7 @@ impl World {
     }
 
     /// Everything on the floor with a clock or a trigger.
-    fn things(&mut self) {
+    fn things(&mut self, nearby: crate::links::NearbyFloors<'_>) {
         use ThingKind::*;
         let time = self.time;
         if self.sim.wards.iter().any(|w| w.1 < time) { self.sim.wards.retain(|w| w.1 >= time); self.sim.dirty = true; for t in &mut self.floor.things { if t.kind == Ward { t.gone = true; } } }
@@ -1800,7 +1802,7 @@ impl World {
                         t.gone = true;
                         let trap = t.n == 1;
                         let h = self.bomb_height(i);
-                        self.explosion(x, y, h, trap);
+                        self.explosion(x, y, h, trap, nearby);
                     }
                     else if (was * 2.).floor() != (t.t * 2.).floor() { let n = t.t; self.emit(Ev::BombTick, x, y, n); }
                 }
@@ -1879,8 +1881,8 @@ impl World {
     }
 
     #[cfg(test)]
-    pub(crate) fn boom(&mut self, x: f32, y: f32) { self.explosion(x, y, 0.3, false); }
-    fn explosion(&mut self, x: f32, y: f32, h: f32, trap: bool) {
+    pub(crate) fn boom(&mut self, x: f32, y: f32) { self.explosion(x, y, 0.3, false, Default::default()); }
+    fn explosion(&mut self, x: f32, y: f32, h: f32, trap: bool, nearby: crate::links::NearbyFloors<'_>) {
         self.emit(Ev::Boom, x, y, BOMB_RADIUS);
         self.bomb_smokes(x, y);
         self.shatter(x, y, BOMB_RADIUS);
@@ -1911,7 +1913,7 @@ impl World {
         self.root_blown(x, y, BOMB_RADIUS);
         let blast_height = self.floor.ground_at(x, y) + h;
         self.ground_blown(&push, true);
-        self.blast_terrain(&push, blast_height);
+        self.blast_terrain(&push, blast_height, nearby);
         self.ropes_blown(x, y, BOMB_RADIUS);
         self.frame_shaken(x, y, frame::BLAST_FAR, frame::BLAST_SHAKES);
         self.beds_shaken(x, y, frame::BLAST_FAR);
