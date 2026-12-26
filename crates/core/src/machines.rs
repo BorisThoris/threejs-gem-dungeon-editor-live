@@ -159,7 +159,9 @@ impl World {
         let f = &self.floor;
         let under = |p: &(f32, f32)| f.things.iter().any(|t| !t.gone && t.kind == ThingKind::Dart && (t.x, t.y) == *p);
         f.things.iter().filter(|t| t.kind == ThingKind::Cleat).filter_map(|t| Some(&f.things[self.lamp_on(t.id)?])).map(|l| (l.x, l.y)).filter(|p| !under(p) && {
-            (p.0 - f.start.0).hypotenuse(p.1 - f.start.1) > FROM_START && !self.mobs.iter().any(|m| (m.x - p.0).hypotenuse(m.y - p.1) < 0.8)
+            // The nearest lamp may be in another room, even a shelter.
+            let room = f.room_of(p.0, p.1);
+            (room < 0 || !f.haven(room as usize)) && (p.0 - f.start.0).hypotenuse(p.1 - f.start.1) > FROM_START && !self.mobs.iter().any(|m| (m.x - p.0).hypotenuse(m.y - p.1) < 0.8)
                 && (-1..=1).all(|b| (-1..=1).all(|a| {
                     let i = f.idx(p.0 + a as f32, p.1 + b as f32);
                     f.tiles[i] == Tile::Floor && f.flags[i] & (SOLID | OPAQUE) == 0 && f.door_at[i] < 0 && !f.things.iter().any(|t| !t.gone && !is_hung(t.kind) && !matches!(t.kind, ThingKind::Lamp | ThingKind::Rope) && f.idx(t.x, t.y) == i)

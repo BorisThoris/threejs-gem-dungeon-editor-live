@@ -169,11 +169,13 @@ pub fn fit(rng: &mut Rng, p: Purpose, biome: Biome, most: (i32, i32), eye: bool,
     // Worked out lying down: `w` is the long way.
     let (long, wide) = (most.0.larger(most.1), most.0.smaller(most.1));
     let (w, h) = ((long as f32 * rng.between(if big { 0.85 } else { 0.7 }, 1.)) as i32, (wide as f32 * rng.between(if big { 0.9 } else { 0.75 }, 1.)) as i32);
-    // Where a few people sleep need not be large.
-    let (w, h) = match p { Purpose::Haven => (w.clamp(10, 16), h.clamp(8, 11)), Purpose::Prison => (w.max(13), h.max(11)), _ => (w.max(13), h.max(10)) };
+    // A shelter on a narrow site wraps the bunks around one hearth. Leave
+    // an aisle behind each bunk instead of stretching it into a dormitory.
+    let shelter = p == Haven && h < 10;
+    let (w, h) = match p { Haven if shelter => (9, h.max(8)), Haven => (w.clamp(10, 16), h.clamp(8, 11)), Purpose::Prison => (w.max(13), h.max(11)), _ => (w.max(13), h.max(10)) };
     if w > long || h > wide { return None; }
     let name = *rng.pick(&names);
-    let shape = match p { _ if super::trades::dug(p) => Shape::Cave, Garden => Shape::Court, Throne => Shape::Hall, _ if w >= h * 2 => Shape::Gallery, _ if w * h > 340 => Shape::Hall, _ => Shape::Chamber };
+    let shape = match p { Haven if shelter => Shape::Cell, _ if super::trades::dug(p) => Shape::Cave, Garden => Shape::Court, Throne => Shape::Hall, _ if w >= h * 2 => Shape::Gallery, _ if w * h > 340 => Shape::Hall, _ => Shape::Chamber };
     let mut g = Grid::solid(name, shape, w, h);
     g.purpose = p;
     g.dig((1, 1, w - 2, h - 2));
