@@ -13,7 +13,8 @@ WebAssembly for the browser (WebGPU, or WebGL 2 where there is none).
 | --- | --- | --- |
 | Move, dash | WASD, Shift | left stick, LB |
 | Look | mouse | right stick |
-| Right hand, left hand, kick | left click or Space, right click or F, K | RT, LT, hold L3 and press LT |
+| Right hand, left hand, kick | left click or T, F, K | RT, LT, hold L3 and press LT |
+| Guard, parry or special | right click or U | RB |
 | Next weapon | R or the wheel | tap Y |
 | Heavy move or draw a bow | V | hold Y |
 | Quick action | Z | hold Back |
@@ -22,7 +23,7 @@ WebAssembly for the browser (WebGPU, or WebGL 2 where there is none).
 | Bar a doorway | B | B |
 | Belt | 1 to 4 | d-pad |
 | Satchel, cycle map, pause | I, Tab or M, Esc | tap Back, right stick click, Start |
-| Work ether: tap to use, hold for the next power | C | RB |
+| Work ether: tap to use, hold for the next power | C | hold L3 and press RB |
 | Mark a room, drop a key | G, X | hold right stick click, left stick click |
 
 Choose **Equip L** or **Equip R** in Arms and Runes to put a weapon in either hand. Each hand has its own recovery.
@@ -32,6 +33,8 @@ You can carry two shields or two torches, or move your lantern to either hand. A
 Press Tab to switch from the corner map to a see-through map, then hide it, then bring it back. Play continues.
 The turquoise arrow points where you look. The white dot is your aim. For the full map and its key, choose Map in the pause menu.
 
+Tap Guard to parry, hold it for a weapon special. With a shield ready, Guard raises it.
+On touch, Guard shares a position with Heavy, which is available when you equip a bow or firearm.
 Every key can be changed in Options. Touch controls appear when a finger does. F11 is fullscreen.
 
 What there is to know, and the game never says outright:

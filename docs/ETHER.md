@@ -119,6 +119,8 @@ The maul's charge comes across at waist height. Its right-click special is the o
 With a melee weapon, tap right-click just before a frontal weapon strike to parry, then attack while the enemy reels for a fast riposte.
 On contact the weapon recoils in the catching hand. Two gold ticks below the sight mark the opening for a counter.
 Hold right-click past the parry to commit to the weapon's heavy move. A ready shield takes that button and comes up instead.
+The Guard key and right bumper do the same thing. On touch, Guard sits beside Attack and the finger on it can still aim.
+With a ranged weapon that position is Heavy, so a bow can be drawn while the attack finger is down.
 Tap the offhand key for a left-hand light hit. Hold and release it for a charged hit with that weapon.
 The same key works a left-hand torch, lantern or shield immediately.
 

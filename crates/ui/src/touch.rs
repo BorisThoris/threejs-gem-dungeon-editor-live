@@ -7,7 +7,7 @@
 //!   under the finger wherever it lands in the zone. Tell the overlay with `Ui::touch_stick(Some((from, to)))` so the thumb
 //!   is drawn, and `None` on release.
 //! * `Touch::Run` is a switch: flip sprinting on each tap, and call `touch_held` with it while sprinting is on.
-//! * Attack and Heavy stay down and can turn the view. Report what is down with `touch_held` so it lights up.
+//! * Attack, Guard and Heavy stay down and can turn the view. Report what is down with `touch_held` so it lights up.
 //!
 //! * `Touch::Look` is the right half of the screen under the buttons: turn the view by how far the finger moves in it.
 //!
@@ -28,7 +28,7 @@ pub enum Touch { Stick, Use, Attack, Offhand, Kick, Jump, Low, Lamp, Bar, Run, P
     Mark, /// Puts one key down. Only there while there is one.
     DropKey, /// The power over matter that is to hand: held is held.
     Power, /// A tool of the inspector's: tell the game, as its key would.
-    Tool(Tool), Heavy, Quick }
+    Tool(Tool), Heavy, Quick, Guard }
 /// Something a finger can land on, in interface pixels: a rectangle for the stick's zone, the map and the belt; a circle
 /// inscribed in the rectangle for the round buttons. Rectangles already include a margin for the size of a thumb.
 #[derive(Clone, Copy, Debug)]
@@ -77,13 +77,14 @@ impl Ui {
 
         // Attack under the thumb; the rest in an arc around it, in the order they are needed.
         let at = |dx: f32, dy: f32| (cw - dx, floor - dy);
+        let guard = if w.player.weapon == gem_core::Weapon::Bow || w.player.weapon.info().balls > 0 { Touch::Heavy } else { Touch::Guard };
         let can_use = w.prompt.as_ref().is_some_and(|p| p.ok);
         for (what, (x, y), icon, live) in [
             (Touch::Attack, at(70., 66.), Icon::Sword, true), (Touch::Use, at(26., 90.), Icon::Hand, can_use),
             (Touch::Offhand, at(26., 44.), Icon::Sword, true), (Touch::Kick, at(26., 136.), Icon::Kick, true),
             (Touch::Run, at(70., 22.), Icon::Boot, true), (Touch::Lamp, at(70., 112.), Icon::Lamp1, true), (Touch::Bar, at(114., 88.), Icon::Kit, w.player.kits > 0),
-            (Touch::Next, at(114., 42.), Icon::Turn, w.player.weapons.len() > 1),
-            (Touch::Heavy, if floor < 270. { at(158., 22.) } else { at(114., 134.) }, Icon::Fist, true), (Touch::Quick, at(158., 112.), Icon::Turn, true),
+            (guard, at(114., 42.), Icon::Fist, true),
+            (Touch::Next, if floor < 270. { at(158., 22.) } else { at(114., 134.) }, Icon::Turn, w.player.weapons.len() > 1), (Touch::Quick, at(158., 112.), Icon::Turn, true),
             (Touch::Power, at(158., 66.), crate::strip::power_icon(w), self.power.ready(w)),
             (Touch::Jump, at(202., 44.), Icon::Boot, true), (Touch::Low, at(202., 88.), Icon::Boot, true),
         ] {
@@ -93,7 +94,7 @@ impl Ui {
             let busy = match what { Touch::Attack => hud::recovering(w, false), Touch::Kick => hud::recovering(w, true), _ => 0. };
             let face = r(x - 19., y - 19., 38., 38.);
             let c = fade(WHITE, if live && busy <= 0. { 0.95 } else { 0.4 });
-            if matches!(what, Touch::Heavy | Touch::Quick | Touch::Jump | Touch::Low) { pen.line(face, Al::Mid, match what { Touch::Heavy => "Heavy", Touch::Jump => "Jump", Touch::Low => "Low", _ => "Quick" }, c, On::Strip); } else if what == Touch::Attack { pen.whole(self.art.held(&w.player.gear, w.player.weapon), face.inset(5.), crate::armory::tint(w.player.loot.get(w.player.weapon), c)); } else { pen.icon_mid(icon, face, c); }
+            if matches!(what, Touch::Guard | Touch::Heavy | Touch::Quick | Touch::Jump | Touch::Low) { pen.line(face, Al::Mid, match what { Touch::Heavy => "Heavy", Touch::Guard => "Guard", Touch::Jump => "Jump", Touch::Low => "Low", _ => "Quick" }, c, On::Strip); } else if what == Touch::Attack { pen.whole(self.art.held(&w.player.gear, w.player.weapon), face.inset(5.), crate::armory::tint(w.player.loot.get(w.player.weapon), c)); } else { pen.icon_mid(icon, face, c); }
             if what == Touch::Power {
                 let k = crate::power::pays(w);
                 pen.line(r(x - 19., y - 14., 38., 8.), Al::Mid, w.player.craft.power.name(), if live { PALE } else { DIM }, On::Strip);

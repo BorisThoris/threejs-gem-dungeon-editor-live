@@ -27,6 +27,10 @@
     "paths": ["crates/core/src/kick.rs", "crates/core/src/shards.rs", "crates/core/src/blow.rs", "crates/core/src/seen.rs", "crates/core/src/sim.rs", "crates/core/src/state.rs", "crates/core/src/tuning.rs", "crates/matter/src/hands.rs", "crates/render/src/camera.rs", "crates/render/src/fx.rs", "crates/render/src/hands.rs", "crates/audio/src/lib.rs", "crates/audio/src/mixer.rs", "crates/audio/src/patches.rs", "crates/audio/src/touch.rs"],
     "checks": ["kick/the_lighter_flies_and_the_heavier_sends_the_kicker_back", "kick/the_boot_winds_up_then_only_contacts_what_it_meets", "kick/someone_sent_flying_cannot_keep_winding_up_a_blow", "bowled/a_door_is_burst_by_kicks_and_the_kicker_is_thrown_back_by_one_that_holds", "party/a_friend_can_kick_you_off_the_gallery_but_the_fall_leaves_one_heart"]
   },
+  "guard": {
+    "paths": ["crates/core/src/guard.rs", "crates/game/src/hands.rs", "crates/game/src/keys.rs", "crates/ui/src/touch.rs"],
+    "checks": ["contact/the_guard_deflects_only_a_timed_attack_in_front", "contact/holding_the_other_button_commits_once_unless_a_shield_is_ready", "contact/the_button_releases_a_light_or_charged_blow", "wield/the_offhand_can_tap_or_draw_without_spending_the_right_hands_recovery"]
+  },
   "traversal": {
     "paths": ["crates/core/src/traversal.rs", "crates/core/src/falls.rs", "crates/core/tests/traversal.rs"],
     "checks": ["traversal/the_jump_carries_momentum_and_the_load_and_bad_leg_take_height", "traversal/the_low_passage_checks_clearance_and_the_slide_spends_speed", "traversal/the_air_kick_contacts_once_and_needs_no_second_ground_trace", "traversal/the_rope_holds_across_segments_then_gives_way", "traversal/a_reachable_edge_can_be_hauled_and_a_deep_basin_can_be_swum", "traversal/movement_in_flight_survives_an_exact_save"]
