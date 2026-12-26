@@ -19,7 +19,7 @@ const CONE: f32 = 0.5;
 const PLANE: f32 = 4.0;
 const LOWEST: f32 = 0.2;
 const UNDER: f32 = 1.7;
-const SHADES: i32 = 1025;
+const SHADES: i32 = 1777;
 /// Whether a leaf hangs between a point and the light: one bit for each lump of the level. What is within a crown has its own shade
 /// already (`tree.rs`).
 fn crowns(p: vec3f, to: vec3f) -> f32 {

@@ -21,7 +21,7 @@ pub mod party;
 /// Steps between two marks: how finely a tape can say where it parts.
 pub const EVERY: u32 = 60;
 /// Goes up when `sums` counts anything otherwise: marks made by another count say nothing about this one's.
-const COUNT: u32 = 4;
+const COUNT: u32 = 5;
 
 /// How a run began. These are not the same thing: a floor that is come back to is not quite one that was walked down to.
 #[derive(Clone, PartialEq, Debug)]

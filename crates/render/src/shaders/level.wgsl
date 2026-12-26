@@ -93,29 +93,32 @@ fn dark(by: u32, wall: bool, e: vec4f) -> f32 {
     }
     return ao;
 }
-/// How high water climbs in what each look is faced with. The bank says so: `Soaks::climbs`.
-const CLIMBS = array<f32, 6>(0.5, 0.9, 0.9, 1.2, 1.2, 0.9);
-struct Sooted { color: vec3f, bare: f32, damp: f32 }
-/// Its colour over the damp in it and under soot and rime, how much of its shine is left, and how wet it is. `d`: how far it is
-/// from the foot of the wall.
-fn sooted(m: Mid, wall: bool, w: Way, layer: i32, d: f32, ao: f32, under: vec3f) -> Sooted {
-    // Soot climbs the wall over whatever burnt at its foot, and spreads on the ceiling above.
-    let p = floor(select(m.at.xy, vec2f(dot(m.at, w.side), m.at.z), wall) * GRAINS);
-    let left = left_at(m.at.xy + w.out_.xy * 0.12);
-    let high = select(0.72, 1.25 - 0.62 * d, wall);
-    let soot = steps(left.x * high - 0.12 - 0.5 * (noise(p * vec2f(0.19, select(0.19, 0.07, wall))) - 0.3), bayer(vec2i(p)));
-    // What is wet at its foot climbs in the wall, and stands there highest where it is wettest. Outdoors that is the rain.
-    var damp = 0.0;
-    if (wall) {
-        let wet = select(left.z, g.soak.x * f32((m.meta_.z >> 3u) & 1u), g.sun.w > 0.5);
-        damp = steps(wet * (1.0 - d / CLIMBS[min(layer, 5)]) * 0.9 - 0.3 * (noise(p * vec2f(0.13, 0.09)) - 0.35), bayer(vec2i(p))) * step(0.01, wet);
+/// Where the list of the pages of `gem_core::faces` begins in the ground's picture, beside what hangs in the air, and the pages: see faces.rs.
+const FACE_LIST: i32 = 897;
+const FACES: i32 = 1025;
+/// How many cells there are across a page with those of its neighbours, and how many pages side by side.
+const PAGE: vec2i = vec2i(6, 85);
+/// What a face has at a place: soot, wet and rime, going over from cell to cell; and the four cells about it by what grows there, 0 for
+/// nothing, with how far it is from the first of them to the last.
+struct Quad { left: vec3f, cells: vec4f, f: vec2f }
+fn quad(m: Mid, wall: bool, w: Way) -> Quad {
+    var o: Quad;
+    let side = select(0, i32(m.meta_.x & 15u) - 2, wall); let turned = wall && (side & 1) == 0;
+    let tile = vec2i(floor(m.at.xy - w.out_.xy * 0.5));
+    let list = textureLoad(ground, tile + vec2i(MAP * (1 + side / 2), FACE_LIST), 0) * 255.0;
+    let k = i32(dot(select(list.xy, list.zw, (side & 1) == 1), vec2f(1.0, 256.0)) + 0.5) - 1;
+    if (k < 0) { return o; }
+    // The same all over a grain. A page has a column more at each end, and a ceiling's a row; a wall's rows go round.
+    let on = (floor(select(m.at.xy, vec2f(select(m.at.x, m.at.y, turned), m.at.z), wall) * GRAINS) + 0.5) / GRAINS - vec2f(select(tile, vec2i(select(tile.x, tile.y, turned), 0), wall));
+    var c = on * CELLS - 0.5; c.y = select(c.y + 1.0, min(c.y - 16.0 * floor(c.y / 16.0), 15.0), wall);
+    let p = vec2f(vec2i(k % PAGE.y * PAGE.x + 1, FACES + k / PAGE.y * 16));
+    let all = textureSampleLevel(ground, smooth_, (p + c + 0.5) / vec2f(textureDimensions(ground)), 0.0);
+    o.left = all.rgb;
+    if (all.a > 0.0) {
+        let i = floor(c); o.f = c - i; let a = vec2i(p + i); let r = vec2i(1, 0); let up = vec2i(0, select(1, 0, i.y > 14.5));
+        o.cells = vec4f(textureLoad(ground, a, 0).a, textureLoad(ground, a + r, 0).a, textureLoad(ground, a + up, 0).a, textureLoad(ground, a + up + r, 0).a);
     }
-    var color = under * (1.0 - 0.62 * damp) * mix(vec3f(1.0), vec3f(0.16, 0.13, 0.15), soot);
-    if (wall && left.y > 0.0) {
-        let k = left.y * (1.0 - smoothstep(0.1, 0.55, d)) - 0.55 * noise(p * 0.4) - 0.12;
-        if (k > 0.0) { color = mix(color, RIME * ao, 0.55); }
-    }
-    return Sooted(color, 1.0 - soot, damp);
+    return o;
 }
 /// Standing water: which way its waves lean at a place, and how high they are there.
 fn waves(q: vec2f) -> vec4f {
@@ -188,10 +191,11 @@ const BOX: u32 = 24u;
     color /= f32(s.looks); aux /= f32(s.looks);
     let t = aux.rg * 2.0 - 1.0;
     let n = normalize(vec3f(t.x, -t.y, 0.0) + select(w.out_, facet, dot(facet, w.out_) > 0.5) * 0.3);
-    let k = sooted(m, false, w, 0, 0.0, 1.0, color * select(0.8, 1.0, wall));
+    // It is as black, wet and cold as the roof it hangs under.
+    let k = stained(Seen(color * select(0.8, 1.0, wall), n, 0.06, aux.a, false, clamp(0.5 + (aux.b * 63.75 - 16.0) * 0.15, 0.0, 1.0)), quad(m, false, way_of(1u)).left, false, 1.0);
     var o: Surface;
-    o.color = vec4f(k.color, pack_alpha(aux.a * k.bare, 0.06 * k.bare));
-    o.shape = pack_shape(n, dot(m.real - g.eye.xyz, g.fwd.xyz));
+    o.color = vec4f(k.color, pack_alpha(k.glow, k.gloss));
+    o.shape = pack_shape(k.n, dot(m.real - g.eye.xyz, g.fwd.xyz));
     return o;
 }
 /// How far along the look meets what is carved out, and how far under its lowest there. Less than nothing: it goes past.
@@ -231,7 +235,7 @@ fn carved(from_: vec2f, deep: f32, look: vec3f, under: f32) -> vec3f {
     }
     // Laid walls go by the height of the world, as their blocks do; pictures stand on the ground before them.
     let uv = select(flat_uv, wall_uv + vec2f(0.0, select(m.base, LOWEST, laid(layer)) / 8.0), wall);
-    var color = vec3f(0.0); var aux = vec4f(0.0);
+    var color = vec3f(0.0); var aux = vec4f(0.0); var high = 0.0;
     let paged = (m.meta_.x & 128u) != 0u;
     let mine = mine_of(m, s.along * vec2f(side.x + side.y, 1.0));
     var into = vec3f(0.0);
@@ -248,10 +252,12 @@ fn carved(from_: vec2f, deep: f32, look: vec3f, under: f32) -> vec3f {
             let px = vec2f(s.fine / page.x, 0.0); let py = vec2f(0.0, s.fine / page.y);
             color += textureSampleGrad(t0, chunky, p, px, py).rgb; aux += textureSampleGrad(t1, chunky, p, px, py);
         }
-        else if (wall) { color += textureSampleGrad(wall_color, chunky, q, layer, gx, gy).rgb; aux += textureSampleGrad(wall_aux, chunky, q, layer, gx, gy); }
-        else { color += textureSampleGrad(flat_color, chunky, q, layer, gx, gy).rgb; aux += textureSampleGrad(flat_aux, chunky, q, layer, gx, gy); }
+        else if (wall) { let c = textureSampleGrad(wall_color, chunky, q, layer, gx, gy); color += c.rgb; high += c.a; aux += textureSampleGrad(wall_aux, chunky, q, layer, gx, gy); }
+        else { let c = textureSampleGrad(flat_color, chunky, q, layer, gx, gy); color += c.rgb; high += c.a; aux += textureSampleGrad(flat_aux, chunky, q, layer, gx, gy); }
     }
     color *= seam / f32(s.looks); aux /= f32(s.looks);
+    // A page of stones says it itself.
+    high = select(high / f32(s.looks), clamp(0.5 + (aux.b * 63.75 - 16.0) * 0.15, 0.0, 1.0), paged);
     var t = vec3f(aux.rg * 2.0 - 1.0, 0.0);
     // To the right and up on the page is not so on what is drawn from it turned, or from the other end.
     if (paged) { t = vec3f(select(vec2f(t.x * (side.x + side.y), t.y), -t.yx, mine.turned), 0.0); }
@@ -291,7 +297,6 @@ fn carved(from_: vec2f, deep: f32, look: vec3f, under: f32) -> vec3f {
         glow = 0.0; gloss = 0.02;
     }
     if (kind == 1u) { color *= 0.8; }
-    if (wall || kind == 1u) { let k = sooted(m, wall && !paged, w, layer, e.w, ao, color); color = k.color; gloss = max(gloss, 0.08 * k.damp) * k.bare; glow *= k.bare; }
     color *= ao;
     if (water) {
         let q = floor(m.at.xy * PPU) / PPU * vec2f(2.1, 2.9);
@@ -306,55 +311,54 @@ fn carved(from_: vec2f, deep: f32, look: vec3f, under: f32) -> vec3f {
         let k = f32(m.meta_.w) / 96.0;
         color = to_linear(asked(k)) * select(0.35, 1.0, min(min(e.x, e.y), min(e.z, e.w)) > 0.04); marked = true; glow = 1.0;
     }
-    return covered(here, wall, w, ao, Seen(color, n, gloss, glow, marked));
+    return covered(here, wall, w, ao, Seen(color, n, gloss, glow, marked, high));
 }
 
-/// What a surface is before anything lies on it.
-struct Seen { color: vec3f, n: vec3f, gloss: f32, glow: f32, marked: bool }
+fn hash3(p: vec3f) -> f32 { return hash(p.xy + p.z * vec2f(31.7, 17.3)); }
+/// What a surface is before anything lies on it. `high`: how far the grain stands out over those about it, 0.5 if it does not.
+struct Seen { color: vec3f, n: vec3f, gloss: f32, glow: f32, marked: bool, high: f32 }
+/// What char, damp and frost make of it: `left`. Soot comes up a wall from below: it lies in what is hollow and under what hangs over, and hardly
+/// on what sticks out. A floor chars from above, last where it is lowest. Water stays in the hollows, and frost begins on the edges.
+fn stained(s: Seen, left: vec3f, floor_: bool, ao: f32) -> Seen {
+    var o = s;
+    let soot = 0.96 * clamp(left.x * select(mix(2.7, 0.9, s.high) * (1.0 - 0.7 * s.n.z), mix(1.3, 2.4, s.high), floor_) - 0.05, 0.0, 1.0);
+    let damp = clamp(left.y * mix(1.7, 0.5, s.high), 0.0, 1.0);
+    let rime = clamp(left.z * mix(0.5, 1.9, s.high) - 0.12, 0.0, 0.75);
+    o.color = mix(s.color * (1.0 - 0.55 * damp) * mix(vec3f(1.0), vec3f(0.05, 0.042, 0.045), soot), RIME * ao, rime);
+    o.gloss = max(max(s.gloss, select(0.08, 0.42, floor_) * damp) * (1.0 - soot), 0.2 * rime); o.glow = s.glow * (1.0 - soot);
+    return o;
+}
 /// Whatever lies and grows on it, and out.
 fn covered(m: Mid, wall: bool, w: Way, ao: f32, s: Seen) -> Surface {
     let kind = m.meta_.x & 15u; let water = kind == 6u;
     var color = s.color; var n = s.n; var gloss = s.gloss; var glow = s.glow; var marked = s.marked;
-    if (!wall && kind != 1u && !raw(m)) {
-        let l = lying(m.at, m.lean, water, color, ao);
-        if (l.is) {
-            color = l.color; glow = l.glow; gloss = max(l.gloss, 0.06); n = normalize(mix(n, l.n, l.over)); marked = l.marked;
-        } else {
-            color *= 1.0 - 0.38 * l.over;
-            if (!water) {
-                let p = floor(m.at.xy * GRAINS); let dots = bayer(vec2i(p));
-                let bend = noise(p * 0.21); let grit = hash(p); let rough = bend * 0.7 + grit * 0.3;
-                // Wet a while ago: darker, and it still shines.
-                let damp = steps(l.left.z * 1.25 - 0.45 * rough, dots);
-                color *= 1.0 - 0.42 * damp; gloss = max(gloss, 0.42 * damp);
-                // Burnt: black in the middle, ragged at the edge, with the grey of ash in the cracks of it.
-                let char_ = steps(l.left.x * 1.9 - 0.85 * bend - 0.15 * grit, dots);
-                let ash = select(0.0, 0.022, hash(p + 3.0) > 0.93) * ao;
-                var burnt = color * vec3f(0.11, 0.09, 0.115) + ash;
-                if ((m.meta_.x & 32u) != 0u) {
-                    // What chars browns first, a good way round. Then it shrinks into black scales along the grain, and on the ridges of some
-                    // lies white ash.
-                    color *= mix(vec3f(1.0), vec3f(0.5, 0.36, 0.27), steps(l.left.x * 3.2 - 0.9 * bend - 0.1, dots));
-                    let y = p.y + floor(5.0 * bend); let row = floor(y / 4.0); let x = p.x + floor(9.0 * hash(vec2f(row, 2.0))); let k = floor(x / 9.0);
-                    let scale = hash(vec2f(k, row) + 9.0); let i = vec2f(x - k * 9.0, y - row * 4.0);
-                    burnt = vec3f(0.0085, 0.0075, 0.008) * (0.6 + 0.8 * scale) * select(0.8, 3.2, i.y < 2.0) * ao;
-                    if (i.x < 1.0 || i.y < 1.0) { burnt = vec3f(0.002); }
-                    else if (i.y < 2.0 && scale * 0.7 + grit * 0.3 < l.left.x * 0.3) { burnt = vec3f(0.2, 0.19, 0.18) * ao; }
-                }
-                color = mix(color, burnt, char_); gloss *= 1.0 - char_; glow *= 1.0 - char_;
-                // Frost: needles that run out from the cold, thinner the further they get.
-                if (l.left.y > 0.0) {
-                    let bent = p + 7.0 * vec2f(noise(p * 0.13), noise(p * 0.13 + 11.0));
-                    let needle = min(abs(fract((bent.x + bent.y) * 0.11) - 0.5), abs(fract((bent.x - bent.y) * 0.13) - 0.5));
-                    if (needle < 0.2 * l.left.y - 0.12 * rough || l.left.y - 0.7 * rough > 0.62) { color = mix(color, RIME * ao, 0.25 + 0.4 * l.left.y); gloss = max(gloss, 0.2); }
-                }
-            }
+    let floor_ = !wall && kind != 1u;
+    var left = vec3f(0.0); var q: Quad;
+    // What hangs under a roof is no wall: it is as black, wet and cold as that roof.
+    let hangs = wall && (m.meta_.x & 128u) != 0u;
+    var bare = !marked && !water && !(floor_ && raw(m));
+    if (floor_) {
+        if (!raw(m)) {
+            let l = lying(m.at, m.lean, water, color, ao);
+            left = l.left.xzy;
+            if (l.is) { color = l.color; glow = l.glow; gloss = max(l.gloss, 0.06); n = normalize(mix(n, l.n, l.over)); marked = l.marked; bare = false; }
+            else { color *= 1.0 - 0.38 * l.over; }
         }
+    } else {
+        if (hangs) { q = quad(m, false, way_of(1u)); } else { q = quad(m, wall, w); }
+        left = q.left;
+        // Rain wets what stands in it too.
+        if (wall && !hangs && g.sun.w > 0.5) { left.y = max(left.y, g.soak.x * f32((m.meta_.z >> 3u) & 1u) * max(1.0 - edges(m).w / 1.2, 0.0)); }
+    }
+    if (bare) {
+        let k = stained(Seen(color, n, gloss, glow, marked, s.high), left, floor_, ao);
+        color = k.color; gloss = k.gloss; glow = k.glow;
     }
     if (kind != 1u && !water && !raw(m)) {
-        // On the floor by where it is, up a wall by what grows at its foot, as high as that is thick.
-        let v = grown(m.at.xy + select(vec2f(0.0), w.out_.xy * 0.13, wall), select(m.at.xy, vec2f(dot(m.at, w.side), m.at.z), wall), select(0.0, 0.1 + 0.36 * max(select(m.at.z - m.base, (1.0 - m.uv.y) * m.size.y, g.sun.w > 0.5), 0.0), wall), color, ao);
-        if (v.is) { color = v.color; glow = v.glow; gloss = 0.06; n = normalize(n + (w.side * v.n.x + w.top * v.n.y) * 0.9); marked = v.marked; }
+        // On the floor by where it is, up a wall by what has climbed it.
+        if (floor_) { let c = (floor(m.at.xy * GRAINS) + 0.5) / GRAINS * CELLS - 0.5; let i = vec2i(floor(c)); q.f = c - floor(c); q.cells = vec4f(pool(i).a, pool(i + vec2i(1, 0)).a, pool(i + vec2i(0, 1)).a, pool(i + vec2i(1, 1)).a); }
+        let v = grown(q, select(m.at.xy, vec2f(dot(m.at, w.side), m.at.z), wall), distance(m.at, g.eye.xyz), s.high, color, ao);
+        if (v.is) { color = v.color; glow = v.glow; gloss = 0.06; marked = v.marked; }
     }
     var o: Surface;
     o.color = vec4f(color, select(pack_alpha(glow, gloss), pack_marked(1.0, 0.0), marked));
@@ -369,54 +373,41 @@ fn asked(k: f32) -> vec3f {
     return mix(s[i], s[i + 1], u - f32(i));
 }
 const RIME: vec3f = vec3f(0.2, 0.28, 0.34);
-/// In four steps, like everything that lies on stone here.
-fn steps(k: f32, dots: f32) -> f32 { return clamp(floor(clamp(k * 1.6, 0.0, 1.0) * 4.0 + dots) / 4.0, 0.0, 1.0); }
 /// What has been left on the floor in a cell: char, frost, damp. `left_here` in pools.rs puts it together.
 fn left(a: f32) -> vec3f { let k = u32(a * 255.0 + 0.5); return vec3f(f32(k & 7u) / 7.0, f32((k >> 3u) & 3u) / 3.0, f32((k >> 5u) & 3u) / 3.0); }
-fn left_at(at: vec2f) -> vec3f {
-    let c = at * CELLS - 0.5; let i = vec2i(floor(c)); let f = c - floor(c);
-    return mix(mix(left(pool(i).b), left(pool(i + vec2i(1, 0)).b), f.x), mix(left(pool(i + vec2i(0, 1)).b), left(pool(i + vec2i(1, 1)).b), f.x), f.y);
-}
-/// What grows here, over whatever else there is. `at`: where its foot is; `up`: where on the surface; `lack`: how much
-/// thinner it is than at its foot. Clumps two grains across, light over dark, so it never looks laid on.
-fn grown(at: vec2f, up: vec2f, lack: f32, under: vec3f, ao: f32) -> Lying {
+/// The page of the leaves and caps that lie thick on a stone: `gem_matter::mat`.
+const MAT: i32 = 12;
+/// What grows there, over whatever else there is, by the four cells about it. It takes hold in what is hollow, and where it is thick it goes
+/// over what stands out as well. `on`: where on its surface that is; `far`: how far from the eye.
+fn grown(q: Quad, on: vec2f, far: f32, high: f32, under: vec3f, ao: f32) -> Lying {
+    let cells = q.cells; let f = q.f;
     var o: Lying;
     o.is = false; o.over = 0.0; o.marked = false; o.glow = 0.0; o.gloss = 0.0; o.n = vec3f(0.0, 0.0, 1.0); o.color = under;
-    let c = (floor(at * GRAINS) + 0.5) / GRAINS * CELLS - 0.5;
-    let i = vec2i(floor(c)); let f = c - floor(c);
-    let code = round(vec4f(pool(i).a, pool(i + vec2i(1, 0)).a, pool(i + vec2i(0, 1)).a, pool(i + vec2i(1, 1)).a) * 255.0);
+    let code = round(cells * 255.0);
     if (all(code < vec4f(3.5))) { return o; }
     let what = floor(code / 4.0);
     let near = vec4f((1.0 - f.x) * (1.0 - f.y), f.x * (1.0 - f.y), (1.0 - f.x) * f.y, f.x * f.y) * step(vec4f(0.5), what);
-    let have = near * (code - what * 4.0 + 1.0) / 4.0;
     let most = max(max(near.x, near.y), max(near.z, near.w));
     let kind = select(select(select(what.w, what.z, near.z >= most), what.y, near.y >= most), what.x, near.x >= most);
     let look = grower(kind, 0); let seen = grower(kind, 1);
-    let q = floor(up * GRAINS);
-    let clump = hash(floor((q + vec2f(floor(q.y / 2.0) % 2.0, 0.0)) / 2.0));
-    let inside = dot(have, vec4f(1.0)) - lack - 0.16 - 0.5 * noise(q * 0.19) - 0.3 * clump;
-    if (inside <= 0.0) { return o; }
+    let inside = dot(near, (code - what * 4.0 + 1.0) / 4.0) - mix(0.1, 0.72, high);
+    if (inside <= -0.25) { return o; }
+    let mat = textureSampleLevel(flat_aux, chunky, (floor(on * GRAINS) + 0.5) / vec2f(textureDimensions(flat_aux)), MAT, log2(max(far / 9.0, 1.0)));
+    // Its edge is that of its topmost leaves.
+    let stands = inside + 0.5 * (select(mat.g, mat.a, look.a > 0.0) - 0.5);
+    if (stands <= 0.0) { return o; }
     o.is = true;
     if (g.wet.x > 0.5 && seen.a > 0.5) { o.color = to_linear(seen.rgb); o.marked = true; return o; }
     let ink = to_linear(look.rgb);
-    let tone = floor((0.55 * clump + 0.45 * noise(q * 0.31 + 11.0)) * 5.0) / 5.0;
-    o.n = vec3f(clump - 0.5, hash(floor(q / 2.0) + 40.0) - 0.5, 1.0);
     if (look.a > 0.0) {
-        // Threads over the stone, and buttons on them that shine.
-        let thread = abs(noise(q * 0.23 + 5.0) - 0.5) < 0.09;
-        // Every other row half a step along, and many a place empty, so nobody sees the rows.
-        let row = floor(q.y / 4.0); let shift = q + vec2f(3.0 * (row % 2.0) + 3.0 * hash(vec2f(row, 7.0)), 0.0);
-        let cell = vec2f(floor(shift.x / 6.0), row); let much = hash(cell + 3.0);
-        let mid = (cell + 0.25 + 0.5 * vec2f(hash(cell), hash(cell + 9.0))) * vec2f(6.0, 4.0);
-        let far = length(shift + 0.5 - mid) / max(3.2 * much - 0.9, 0.01);
-        if (far < 1.0 && inside > 0.06) { o.color = ink * (1.1 - 0.5 * far); o.glow = look.a * (1.0 - 0.6 * far) * clamp(inside * 3.0, 0.3, 1.0); }
-        else if (thread) { o.color = mix(ink, vec3f(0.42, 0.4, 0.34), 0.7) * ao * (0.4 + 0.5 * tone); }
+        // Caps that shine, on threads that run over the stone between them.
+        if (mat.b > 0.02) { o.color = ink * (0.35 + 0.85 * mat.b); o.glow = look.a * mat.b * clamp(inside * 3.0, 0.3, 1.0); }
+        else if (mat.a > 0.5) { o.color = mix(ink, vec3f(0.42, 0.4, 0.34), 0.7) * ao * 0.6; }
         else { o.color = under * 0.5 + ink * 0.05 * ao; }
         return o;
     }
     // Leaves: the lowest are nearly black, the topmost catch the light.
-    o.color = ink * ao * (0.3 + 1.15 * tone) * select(1.0, 0.5, inside < 0.05);
-    if (clump > 0.93) { o.color = o.color * 1.5 + vec3f(0.01, 0.012, 0.0); }
+    o.color = ink * ao * (0.12 + 1.25 * mat.r * (0.5 + min(inside, 0.8)));
     return o;
 }
 

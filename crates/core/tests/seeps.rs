@@ -45,21 +45,25 @@ fn water_before_a_wall_takes_the_clay_out_of_its_joints() {
 /// A wet wall that freezes is opened by it, in whatever it is laid; a dry one is not, however cold it is.
 #[test]
 fn frost_opens_a_wall_that_was_wet() {
-    let frosts = |wet: bool, n: usize| {
+    let frosts = |wet: f32, n: usize| {
         let mut w = wall(Biome::Stone);
         let was = open(&w);
         for _ in 0..n {
-            if wet { for y in [9., 9.5, 10.] { w.lab_pour(Stuff::Water, 6.6, y); } wait(&mut w, 2.); }
-            for y in [9.2, 9.8] { w.lab_pour(Stuff::Ice, 6.4, y); }
+            if wet > 0. { for y in [9., 9.5, 10.] { w.lab_pour(Stuff::Water, 6.6, y); } wait(&mut w, 1.); }
+            // As long as it stands there the stone drinks.
+            for _ in 0..(wet - 1.).max(0.) as usize { if w.pools.cells.iter().any(|c| w.pools.spot(c.at).0 > 6.4) { wait(&mut w, 1.); } }
+            for y in [9., 9.5, 10.] { w.lab_pour(Stuff::Ice, 6.7, y); }
             wait(&mut w, 8.);
             // Until it has thawed; a dry wall is looked at before that wets it.
-            for _ in 0..60 { if wet && !(w.pools.cells.is_empty() && w.traces.cells.is_empty()) { wait(&mut w, 5.); } }
+            for _ in 0..60 { if wet > 0. && !(w.pools.cells.is_empty() && w.traces.cells.is_empty()) { wait(&mut w, 5.); } }
         }
         let now = opened(&w, &was);
         (now.len(), now.iter().map(|j| j.2).fold(0f32, f32::max), kept(&w))
     };
-    let (dry, once, twice) = (frosts(false, 1), frosts(true, 1), frosts(true, 2));
-    println!("dry {dry:?}, wet {once:?}, twice {twice:?}");
+    // Stone needs some seconds to drink its fill, and what has only been splashed has little in it to burst.
+    let (dry, splash, once, twice) = (frosts(0., 1), frosts(1., 1), frosts(300., 1), frosts(300., 2));
+    println!("dry {dry:?}, splashed {splash:?}, wet {once:?}, twice {twice:?}");
+    assert!(splash.1 < once.1 * 0.7);
     assert_eq!((dry.0, dry.2), (0, 0));
     assert!(once.0 > 2 && once.1 > 0.05 && once.1 < 0.3 && twice.1 > once.1 * 1.5);
 }

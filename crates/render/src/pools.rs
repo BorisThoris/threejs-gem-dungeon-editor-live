@@ -208,7 +208,7 @@ impl Pools {
             // What grows lies over all that, and against the walls as well.
             for pass in [true, false] { for c in &w.growth.cells {
                 let (x, y) = (c.at as i32 % across, c.at as i32 / across);
-                let mut put = |x: i32, y: i32| if let Some(i) = place(x, y) { self.now[i][3] = growing(c); self.wet.push(i as u32); };
+                let mut put = |x: i32, y: i32| if let Some(i) = place(x, y) { self.now[i][3] = growing(c.stuff, c.deep); self.wet.push(i as u32); };
                 if !pass { put(x, y); continue; }
                 for (dx, dy) in ROUND { if solid(&w.floor, (x + dx).div_euclid(CELLS), (y + dy).div_euclid(CELLS)) { put(x + dx, y + dy); } }
             } }
@@ -348,7 +348,7 @@ fn grower(s: Stuff) -> u8 {
     ALL.get_or_init(|| { let mut n = 0; Stuff::ALL.map(|s| { n += s.written().grows.is_some() as u8; n }) })[s as usize]
 }
 /// What grows in a cell, in one number: four thicknesses to a stuff, and 0 for nothing.
-fn growing(c: &gem_core::wet::Cell) -> u8 { grower(c.stuff) * 4 + (c.deep * 4.).ceil().clamp(1., 4.) as u8 - 1 }
+pub(crate) fn growing(s: Stuff, deep: f32) -> u8 { grower(s) * 4 + (deep * 4.).ceil().clamp(1., 4.) as u8 - 1 }
 /// Rings go out from whatever wades through water, for as long as it moves: each from where it was when the ring began, as
 /// high as its feet are, and no further than the water goes. The player's come with each step (`fx.rs`).
 pub fn wakes(w: &World, to: &mut Vec<Mark>) {
@@ -414,9 +414,6 @@ mod tests {
     /// The foot of a wall is as dark as the ground there is wet, and no wall is because it is a wall.
     #[test]
     fn a_wall_is_damp_where_its_ground_is() {
-        // `CLIMBS` in level.wgsl, by look.
-        let by = |s: Stuff| s.soaks().climbs;
-        assert_eq!([Stuff::Wood, Stuff::Stone, Stuff::Stone, Stuff::Brick, Stuff::Brick, Stuff::Stone].map(by), [0.5, 0.9, 0.9, 1.2, 1.2, 0.9]);
         let (mut wet, mut dry) = (0, 0);
         for seed in 1..5 {
             let w = World::new(seed, gem_core::data::Delver::ALL[0]);

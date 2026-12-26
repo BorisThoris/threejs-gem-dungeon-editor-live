@@ -366,10 +366,12 @@ impl Scene {
     fn prints(&mut self, s: &Shot, w: &World) {
         for p in &w.tread.prints {
             let (g, shows) = (s.level.ground_at(p.x, p.y), p.shows(w.time));
-            let Some(f) = p.stuff.row().flow.filter(|_| shows > 0.04 && s.cam.sees([p.x, p.y, g], 0.4)) else { continue };
+            // Soot is black off a sole as it is in the air.
+            let r = p.stuff.row();
+            let Some(rgb) = r.flow.map(|f| f.rgb).or(r.airs.map(|a| a.rgb)).filter(|_| shows > 0.04 && s.cam.sees([p.x, p.y, g], 0.4)) else { continue };
             // What can be seen through only darkens the stone.
             let clear = p.stuff.row().gloss > 13;
-            self.marks.push(mark(10, [p.x, p.y, g + 0.02], [p.long * 0.62; 2], [p.face, p.long * 0.5, 0., 0.], if clear { [10, 12, 14] } else { f.rgb }, 1., if clear { 0.5 } else { 0.85 } * shows, LIT));
+            self.marks.push(mark(10, [p.x, p.y, g + 0.02], [p.long * 0.62; 2], [p.face, p.long * 0.5, 0., 0.], if clear { [10, 12, 14] } else { rgb }, 1., if clear { 0.5 } else { 0.85 } * shows, LIT));
         }
     }
     /// Light out of whatever is there: bodies and loose grains that are hot, burn or glow.

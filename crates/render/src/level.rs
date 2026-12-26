@@ -405,12 +405,7 @@ fn back(form: &Form, f: &Floor, x: i32, y: i32) -> u8 {
     if most == 0 { 0 } else { sides | ((most * 20 + 253) / 254).min(7) as u8 }
 }
 
-/// A cracked wall nobody has broken is a wall in every way that can be seen.
-pub fn solid(f: &Floor, x: i32, y: i32) -> bool {
-    if x < 0 || y < 0 || x >= f.w || y >= f.h { return true; }
-    let i = (y * f.w + x) as usize;
-    !f.tiles[i].open() || f.door_at[i] >= 0 && { let d = &f.doors[f.door_at[i] as usize]; d.kind == DoorKind::Crack && d.open == 0. }
-}
+pub fn solid(f: &Floor, x: i32, y: i32) -> bool { f.shut(x, y) }
 
 /// All under 128, which on the card is soil. In `over`: the roof over a tile is down. And the most that a lens may say of one that is not.
 pub const BROKEN: u8 = 120;
@@ -491,7 +486,12 @@ impl Level {
         let over = |x: i32, y: i32| self.over.get(id(x, y)).copied().unwrap_or(0);
         // A bed of rock on its way down hangs lower step by step, and one that held after all stays a little so. Where the slabs of a roof are on
         // the page it is their joints that open.
-        let sags = |x: i32, y: i32| match over(x, y) { k @ CRACKS..SCAR if self.pages.at(true, x, y).is_none() => (k - CRACKS + 1) as f32 * GRAIN, SCAR if self.pages.at(true, x, y).is_none() => GRAIN / 2., _ => 0. };
+        // A cave may claim more page space as it is built. Only damaged roofs need a lookup.
+        let sagging: std::collections::BTreeMap<_, _> = self.over.iter().enumerate().filter_map(|(i, &k)| {
+            let sag = match k { CRACKS..SCAR => (k - CRACKS + 1) as f32 * GRAIN, SCAR => GRAIN / 2., _ => return None };
+            self.pages.at(true, i as i32 % f.w, i as i32 / f.w).is_none().then_some((i, sag))
+        }).collect();
+        let sags = |x: i32, y: i32| sagging.get(&id(x, y)).copied().unwrap_or(0.);
         let ceil = |x: i32, y: i32| match f.beds.built(x, y) { Some(z) if gone(x, y) => z as f32 / gem_core::beds::TILE as f32, _ => f.ceil[id(x, y)] - sags(x, y) };
         const ROUND_US: [(i32, i32); 8] = [(-1, 0), (1, 0), (0, -1), (0, 1), (-1, -1), (1, -1), (-1, 1), (1, 1)];
         // Walls that are not whole any more draw themselves.
@@ -502,7 +502,7 @@ impl Level {
         if Self::dug(f) { self.lids.extend((0..f.tiles.len()).map(|i| { let (x, y) = (i as i32 % f.w, i as i32 / f.w); if caves.has(x, y) { caves.top(x, y) } else { f.ceil[i] } })); }
         for y in 0..f.h { for x in 0..f.w {
             if solid(f, x, y) { continue; }
-            if caves.has(x, y) { caves.build(x, y, self.biomes[id(x, y)], &lie, &ceil, &mut self.slabs); continue; }
+            if caves.has(x, y) { caves.build(x, y, self.biomes[id(x, y)], &lie, &ceil, &mut self.slabs, &mut self.pages); continue; }
             let (fx, fy, g, c) = (x as f32, y as f32, ground(x, y), ceil(x, y));
             let (two, mix) = f.border(id(x, y));
             let mask = |hit: &dyn Fn(i32, i32) -> bool| ROUND_US.iter().enumerate().fold(0u8, |m, (k, d)| m | (hit(x + d.0, y + d.1) as u8) << k);
@@ -561,6 +561,7 @@ impl Level {
                 }
             }
         } }
+        self.pages.fields.turns();
         self.beams(f);
         self.stone_decks(f);
         // What the roof stands on its pillars with.

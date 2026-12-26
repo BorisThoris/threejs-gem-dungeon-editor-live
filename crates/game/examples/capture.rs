@@ -64,6 +64,8 @@ fn opened(a: &Args) -> Game {
     if a.0.first().is_some_and(|c| c == "lab") {
         let seed = a.num("--seed", 5.) as u32;
         match a.get("--lab-room") {
+            // All of a floor as a run would have it, to stand anywhere in.
+            Some("floor") => { game.lab(seed); game.world = Some(gem_core::World::lab_on(gem_core::map::Floor::generate(seed, a.num("--depth", 1.) as u32, Default::default()))); told(game.world.as_ref().unwrap()); }
             Some(name) => { game.lab_place(seed, gem_core::scene::Place::named(name).unwrap_or_else(|| panic!("no room called {name}"))); told(game.world.as_ref().unwrap()); }
             None => game.lab(seed),
         }
@@ -71,6 +73,8 @@ fn opened(a: &Args) -> Game {
         if a.has("--two") { game.lab_with(World::lab_two(seed)); }
         if a.has("--breaks") { game.lab_with(World::lab_breaks(seed)); }
         if a.has("--shaft") { game.lab_with(World::lab_shaft(seed)); told(game.world.as_ref().unwrap()); }
+        // As if the place lay as deep as that floor: another bed of the hill.
+        if let Some(d) = a.get("--depth") { game.world.as_mut().unwrap().floor.depth = d.parse().unwrap(); }
     }
     else if !matches!(a.get("--screen"), Some("title" | "resume")) {
         game.bot = Some(Bot::new(!a.has("--direct")));

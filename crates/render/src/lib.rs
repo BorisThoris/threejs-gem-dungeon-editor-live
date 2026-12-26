@@ -13,6 +13,7 @@ mod caves;
 mod company;
 mod crowns;
 mod ether;
+mod faces;
 mod flame;
 #[cfg(feature = "look")]
 pub mod fresh;
@@ -94,7 +95,7 @@ pub struct Renderer {
     pub shown: Vec<gem_core::ether::Grain>,
     /// How many grains the trees in sight may come to; 0 is what is right for this card.
     pub wood: u32,
-    atlas: Atlas, level: Level, marks: marks::Marks, broke: broke::Broke, beds: beds::Beds, haze: haze::Haze, clouds: clouds::Sheet, heavens: heavens::Card, crowns: crowns::Crowns, scene: Scene, grains: Grains, fx: Fx, pools: Pools, roofs: roofs::Roofs, ether: ether::Ether, hands: Hands, cam: Camera, grade: Grade, time: f32, drift: (f32, f32),
+    atlas: Atlas, level: Level, marks: marks::Marks, broke: broke::Broke, beds: beds::Beds, haze: haze::Haze, clouds: clouds::Sheet, heavens: heavens::Card, crowns: crowns::Crowns, scene: Scene, grains: Grains, fx: Fx, pools: Pools, faces: faces::Faces, roofs: roofs::Roofs, ether: ether::Ether, hands: Hands, cam: Camera, grade: Grade, time: f32, drift: (f32, f32),
     title: Option<(Floor, Vec<(f32, f32)>)>, on_title: bool, bytes: Vec<u8>, /// How far the eyes have got used to lamplight.
     used: f32, map_version: Option<u32>, draws: u32, count: u32, cpu_ms: f32, /// Milliseconds a picture stood waiting for the window to take it: of the last one, and as it goes along. No work of ours.
     stood: f32, stood_ms: f32, /// What the inspector has bodies and pools coloured by.
@@ -145,7 +146,11 @@ impl Renderer {
             .await.map_err(|e| format!("no graphics adapter: {e}"))?;
         let info = adapter.get_info();
         if info.device_type == DeviceType::Cpu { return Err(format!("{} draws on the processor; a graphics card is needed", info.name)); }
-        let limits = Limits::downlevel_webgl2_defaults().using_resolution(adapter.limits());
+        #[cfg_attr(not(feature = "look"), allow(unused_mut))]
+        let mut limits = Limits::downlevel_webgl2_defaults().using_resolution(adapter.limits());
+        // To see what a small card shows.
+        #[cfg(feature = "look")]
+        if let Some(n) = std::env::var("GEM_CARD").ok().and_then(|n| n.parse().ok()) { limits.max_texture_dimension_2d = limits.max_texture_dimension_2d.min(n); }
         let features = adapter.features() & Features::TIMESTAMP_QUERY;
         let (device, queue) = adapter.request_device(&DeviceDescriptor { label: Some("gem dungeon"), required_features: features, required_limits: limits, memory_hints: MemoryHints::Performance, ..Default::default() })
             .await.map_err(|e| format!("no graphics device: {e}"))?;
@@ -179,7 +184,7 @@ impl Renderer {
         let ether = ether::Ether::new(&gpu);
         let mut r = Renderer {
             faults: frame::Faults::watch(&gpu.device),
-            gpu, targets, surface, offscreen: None, format, w, h, scale, ui_scale: 1, hand: 0., atlas, level: Level::default(), marks: Default::default(), broke: Default::default(), beds: Default::default(), haze: Default::default(), clouds: Default::default(), heavens: Default::default(), crowns: Default::default(), scene: Scene::default(), grains: Grains::default(), fx: Fx::default(), pools: Pools::default(), roofs: Default::default(),
+            gpu, targets, surface, offscreen: None, format, w, h, scale, ui_scale: 1, hand: 0., atlas, level: Level::default(), marks: Default::default(), broke: Default::default(), beds: Default::default(), haze: Default::default(), clouds: Default::default(), heavens: Default::default(), crowns: Default::default(), scene: Scene::default(), grains: Grains::default(), fx: Fx::default(), pools: Pools::default(), faces: Default::default(), roofs: Default::default(),
             ether, hands: Hands::default(), cam: Camera::default(), grade: look::under([look::DIM; 3]), time: 0., drift: (0., 0.), title: None, on_title: false,
             bytes: Vec::with_capacity(1 << 18), used: 1., map_version: None, draws: 0, count: 0, cpu_ms: 0., stood: 0., stood_ms: 0., lens: Default::default(), glide: Default::default(), shown: vec![], grass: Default::default(), streams: Default::default(),
             step: 0, dot: scale, ways: vec![], made_for: (9, 9, 9), kept: None, held: false, card: None, pace: Pace::new(0), work: 0., gap: 0., screen: 0., cap: 0., wood: 0, loading: false, idle: false, unseen: false, plain: false, yard: false, world: false, under_sky: false, outside: 0., dazzled: 0., bare: false, beyond: None, hole: None, hole_at: 0, region: beyond::ALL, guest: None, breath: 0., air: Default::default(), motes: 1., aired: 0.,
@@ -431,6 +436,7 @@ impl Renderer {
         self.fx.step(dt, floor, time);
         self.streams.frame(&self.gpu, world, &mut self.fx, eye, dt);
         self.pools.frame(&self.gpu, floor, world, self.lens, dt);
+        self.faces.frame(&self.gpu, world, dt);
         std::mem::swap(&mut self.scene.shown, &mut self.shown);
         if let Some(card) = self.roofs.follow(world, dt) { self.gpu.send_roofs(card); }
         let up = floor.is_land().then(|| sky::day(world.map_or(10., |w| w.hour()), world.map_or(0.25, |w| w.sky.cloud), world.map_or(0.5, |w| w.sky.moon_age())));

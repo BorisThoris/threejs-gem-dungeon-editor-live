@@ -155,7 +155,8 @@ impl Scene {
                 let t = s.time * (0.25 + 0.2 * p(1)) + p(2) * 50.;
                 let at = |n: f32| { let q = |k| part(id ^ n as u32, k); (x as f32 + q(3), y as f32 + q(4)) };
                 let (a, b, k) = (at(t.floor()), at(t.floor() + 1.), ramp(0.6, 1., t.fract()));
-                let (u, v) = (a.0 + (b.0 - a.0) * k + 0.03 * (s.time * 9. + p(5) * 9.).sin(), a.1 + (b.1 - a.1) * k + 0.03 * (s.time * 7. + p(6) * 9.).cos());
+                let beat = (s.time * 9. + p(5) * 9.).sin();
+                let (u, v) = (a.0 + (b.0 - a.0) * k + 0.03 * beat, a.1 + (b.1 - a.1) * k + 0.03 * (s.time * 7. + p(6) * 9.).cos());
                 let h = s.level.ground_at(u, v) + w.tuft(u, v).high * 0.8 + 0.08 + 0.35 * (k * (1. - k) * 4.);
                 let far = s.cam.local([u, v, h])[2];
                 if !(0.3..VISITS).contains(&far) { continue; }
@@ -169,8 +170,8 @@ impl Scene {
                     dot(0., 0., e * 2., e * 0.9, [226, 232, 236]);
                 } else {
                     // A moth is two wings, and they open and shut.
-                    let open = e * (0.5 + 1.3 * (s.time * (7. + 3. * p(5)) + p(6) * 9.).sin().abs());
-                    for side in [-1., 1.] { dot(0., side * open, e * 0.6 * open / e, e * 1.2, rgb); }
+                    let open = e * (0.5 + 1.3 * beat.abs());
+                    for side in [-1., 1.] { dot(0., side * open, 0.6 * open, e * 1.2, rgb); }
                     dot(0., 0., 0., e * 0.6, [66, 52, 44]);
                 }
             }

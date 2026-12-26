@@ -169,8 +169,12 @@ const HIGHS: usize = TILES + MAP;
 const CLOUDS: usize = HIGHS + MAP;
 /// And, under those, where whatever else than smoke hangs in the air does.
 pub(crate) const GAS: usize = CLOUDS + gem_core::clouds::ACROSS;
+/// And, under that, the pages of what lies on walls and ceilings; the list of them is beside the gas: see `faces`.
+pub(crate) const FACES: usize = GAS + MAP;
 /// And, last of all, the shade of leaves: crowns.rs.
-pub(crate) const SHADES: usize = GAS + MAP;
+pub(crate) const SHADES: usize = FACES + crate::faces::ROWS;
+/// Every card there is takes a picture so high, and some no higher.
+const _: () = assert!(SHADES + crate::crowns::ROWS <= 2048 && crate::pools::WIDE <= 2048);
 fn send(q: &Queue, t: &Texture, w: u32, h: u32, rgba: &[u8]) {
     if w == 0 || h == 0 || rgba.len() < (w * h * 4) as usize { return; }
     q.write_texture(t.as_image_copy(), &rgba[..(w * h * 4) as usize], TexelCopyBufferLayout { offset: 0, bytes_per_row: Some(w * 4), rows_per_image: None }, Extent3d { width: w, height: h, depth_or_array_layers: 1 });

@@ -10,6 +10,29 @@ fn texel(along: f32, high: f32) -> (usize, usize) {
     (cell(along).rem_euclid(ROUND) as usize, (ROUND - 1 - cell(high - gem_matter::lay::LOWEST).rem_euclid(ROUND)) as usize)
 }
 fn colour(g: &Laid) -> [u8; 4] { [g.rgb[0], g.rgb[1], g.rgb[2], 255] }
+/// How many grains about one it is held against, and how much one grain of height counts there.
+const ABOUT: usize = 4;
+const COUNTS: f32 = 0.35;
+/// Puts into the fourth number of each grain how far it stands out over those about it, 128 if it does not: what comes down on a wall
+/// lies in what is hollow and hardly on what sticks out. `high` in grains.
+fn heights(mut page: Vec<[u8; 4]>, high: &[f32]) -> Vec<[u8; 4]> {
+    let n = page.len().isqrt();
+    // The mean of a square is that of its rows' means.
+    let mean = |of: &[f32], step: usize, line: usize| -> Vec<f32> {
+        let mut out = vec![0.; of.len()];
+        for l in 0..n {
+            let at = |k: usize| of[l * line + k % n * step];
+            let mut sum: f32 = (0..=2 * ABOUT).map(|k| at(n + k - ABOUT)).sum();
+            for k in 0..n { out[l * line + k * step] = sum / (2 * ABOUT + 1) as f32; sum += at(k + 1 + ABOUT) - at(n + k - ABOUT); }
+        }
+        out
+    };
+    let about = mean(&mean(high, 1, n), n, 1);
+    for ((p, h), a) in page.iter_mut().zip(high).zip(about) { p[3] = (128. + (h - a) * COUNTS * 128.).round().clamp(0., 255.) as u8; }
+    page
+}
+/// A face that is a picture still has no heights: what is dark on it was meant to be deep.
+fn guessed(page: Vec<[u8; 4]>) -> Vec<[u8; 4]> { let high: Vec<f32> = page.iter().map(|p| (p[0] as f32 * 0.3 + p[1] as f32 * 0.5 + p[2] as f32 * 0.2) / 32.).collect(); heights(page, &high) }
 /// How it leans, to the right and up; how the edge of a hole strays there; and what light it gives off.
 fn shape(g: &Laid, u: i32, v: i32) -> [u8; 4] {
     let lean = |k: f32| ((k * 8.).round() * 16. + 128.).clamp(0., 255.) as u8;
@@ -18,18 +41,24 @@ fn shape(g: &Laid, u: i32, v: i32) -> [u8; 4] {
 /// Layer `look + LOOKS * deep`. `picture`: the face of a wall that is not laid yet.
 pub fn layers(colours: bool, picture: impl Fn(usize) -> Vec<[u8; 4]>) -> Vec<Vec<[u8; 4]>> {
     Deep::ALL.into_iter().flat_map(|deep| (0..LOOKS).map(move |look| (deep, look))).map(|(deep, look)| {
-        if deep == Deep::Face && !laid(look) { return picture(look); }
+        if deep == Deep::Face && !laid(look) { let p = picture(look); return if colours { guessed(p) } else { p }; }
         texels(page(look, deep), colours)
     }).collect()
 }
 fn texels(p: &Page, colours: bool) -> Vec<[u8; 4]> {
-    (0..ROUND * ROUND).map(|i| { let (u, v) = (i % ROUND, ROUND - 1 - i / ROUND); let g = p.at(u, v); if colours { colour(g) } else { shape(g, u, v) } }).collect()
+    let at = |i: i32| (i % ROUND, ROUND - 1 - i / ROUND);
+    let all = (0..ROUND * ROUND).map(|i| { let (u, v) = at(i); let g = p.at(u, v); if colours { colour(g) } else { shape(g, u, v) } }).collect();
+    if !colours { return all; }
+    heights(all, &(0..ROUND * ROUND).map(|i| { let (u, v) = at(i); p.at(u, v).out / gem_matter::GRAIN }).collect::<Vec<_>>())
 }
-/// Paving of each look, then ceilings.
+/// Paving of each look, then ceilings; and among what is not colours, what grows.
 pub fn flats(colours: bool, picture: impl Fn(usize) -> Vec<[u8; 4]>) -> Vec<Vec<[u8; 4]>> {
     [Side::Floor, Side::Ceiling].into_iter().enumerate().flat_map(|(s, side)| (0..LOOKS).map(move |look| (s, side, look)))
-        .map(|(s, side, look)| if laid_flat(look) { texels(leaf(side, look, Deep::Face), colours) } else { picture(s * LOOKS + look) }).collect()
+        .map(|(s, side, look)| if laid_flat(look) { texels(leaf(side, look, Deep::Face), colours) } else if colours { guessed(picture(s * LOOKS + look)) } else { picture(s * LOOKS + look) })
+        .chain((!colours).then(growth)).collect()
 }
+/// What grows on any of them, behind all those: how light a leaf is there and how high it lies, how round a cap, and whether a thread or a cap is there at all.
+fn growth() -> Vec<[u8; 4]> { gem_matter::mat::page().iter().map(|g| [g.leaf, g.high, g.cap, if g.cap > 0 || g.thread { 255 } else { 0 }]).collect() }
 
 #[cfg(test)]
 mod tests {
@@ -47,6 +76,7 @@ mod tests {
         let own: Vec<usize> = (0..LOOKS).filter(|k| laid(*k)).collect();
         assert_eq!(own, [1], "`laid` in level.wgsl says so too");
         assert!(s.contains("fn laid(layer: i32) -> bool { return layer == 1; }"));
+        assert!(s.contains(&format!("const MAT: i32 = {};", 2 * LOOKS)));
     }
     #[test]
     fn the_card_has_the_grain_that_lies_there() {

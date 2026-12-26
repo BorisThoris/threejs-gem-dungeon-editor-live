@@ -313,6 +313,7 @@ impl World {
         self.picks_lay();
         self.growth_lay();
         self.hems_lay();
+        self.climbs_lay();
         self.green_lay();
         self.flies_lay();
         self.appetite_people();

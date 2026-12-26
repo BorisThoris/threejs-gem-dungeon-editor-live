@@ -1013,6 +1013,11 @@ pub mod senses {
     pub const SOLE_LASTS: f32 = 7.;
     pub const PRINTS_MAX: usize = 96;
     pub const PRINT_LASTS: f32 = 40.;
+    /// The share a step takes of the loose soot under it, and what of the rime; how much soot is burnt in and stays, and how much of it a sole has then.
+    pub const RUBS: f32 = 0.6;
+    pub const CRUSHES: f32 = 90.;
+    pub const BURNT_IN: u8 = 40;
+    pub const SOOTY: f32 = 0.7;
     /// How long somebody who has stood in water is wet, and seconds between drips.
     pub const SOAKED: f32 = 14.;
     pub const DRIPS_EVERY: f32 = 0.9;
@@ -1444,6 +1449,8 @@ pub mod nature {
     pub const DAMP: f32 = 0.5;
     pub const CREEPS: f32 = 13.;
     pub const CREPT: usize = 150;
+    /// The same in caves.
+    pub const CREPT_CAVES: usize = 220;
     /// What a roll weighs beside the ground when a seam of ore finds its wall, and when one of the made beings finds its room.
     pub const SEAMED: f32 = 0.3;
     pub const HOMELY: f32 = 0.6;
@@ -2255,17 +2262,54 @@ pub mod age {
     /// No joint is further open than this by itself: whatever stands has stood until now.
     pub const MOST: f32 = 0.6;
 }
+/// What lies on walls and ceilings: see `crate::faces`.
+pub mod faces {
+    /// How high over the ground a fire smokes, in tiles.
+    pub const FLAME: f32 = 0.35;
+    /// How far to each side of its middle a tile burns: two that burn side by side blacken one roof.
+    pub const BROAD: f32 = 0.4;
+    /// How far past that its soot gets, by how far it chars the floor, and how much further up than aside.
+    pub const REACHES: f32 = 0.9;
+    pub const RISES: f32 = 3.8;
+    /// So near, as a share of all that, everything is dry.
+    pub const DRIES: f32 = 0.7;
+    /// How much soot a fire lays in the end where it stands, on the scale of 255: over that it is black for good, and only further off or higher up it thins.
+    pub const LAYS: f32 = 560.;
+    /// How high rime stands over a rimed floor, in tiles; and how much of what is under a ceiling drips off in a second.
+    pub const RIMES: f32 = 0.55;
+    pub const DRIPS: f32 = 0.05;
+    /// From here on a cell is wet: it can freeze through. And what a fire takes of that, of what it lays in soot.
+    pub const WET: u8 = 40;
+    pub const STEAMS: f32 = 2.;
+    /// So much rime or soot on a wall, and nothing that climbs it holds there.
+    pub const SLIPS: u8 = 200;
+    /// How high rain wets a wall from its foot, in tiles.
+    pub const RAINS: f32 = 1.2;
+    /// What is charred through burns so much more slowly under it.
+    pub const SHIELDS: f32 = 0.3;
+    /// How much more slowly it dries under what grows on it.
+    pub const KEEPS_WET: f32 = 0.6;
+}
+/// What grows up the walls: see `crate::climbs`.
+pub mod climbs {
+    /// The highest it gets, in tiles, from the thickest foot on the wettest wall; and how much of that on a dry one.
+    pub const UP: f32 = 1.6;
+    pub const DRY: f32 = 0.5;
+    /// So thick it has to be for more to climb over it.
+    pub const STANDS: f32 = 0.25;
+    /// What it loses in a second with nothing under it.
+    pub const CUT_OFF: f32 = 0.05;
+    /// How high a blade is drawn along a wall.
+    pub const HAND: f32 = 0.9;
+}
 /// What gets at the walls while somebody is there: see `crate::seeps`.
 pub mod seeps {
     /// In steps: how often it is looked whether anything has. And in so many looks every wall has its turn with the water.
     pub const SEEPS_EVERY: u32 = 60;
     pub const TURNS: u32 = 40;
-    /// From here on a cell of the floor counts as damp, and as frozen over.
-    pub const DAMP_IS: u8 = 96;
+    /// From here on a cell counts as frozen through, and as burnt black.
     pub const RIMED: u8 = 128;
     pub const BLACK: u8 = 128;
-    /// So high over a fire at its foot nothing is left alive in the joints of a wall.
-    pub const SEARS: f32 = 1.;
     /// No joint is touched for less than this much of it.
     pub const LEAST: f32 = 0.004;
     /// In tiles: the highest that damp climbs in anything.
@@ -2936,6 +2980,27 @@ pub mod sod {
     pub const BLOCK: (f32, f32) = (9., 15.);
     /// How many feet one blow of a pick is worth to what grows there.
     pub const UPROOTS: f32 = 6.;
+}
+/// The rock of caves. See `crate::rock`.
+pub mod rock {
+    use crate::rock::Breaks;
+    /// About how far down the ground of each floor lies under the yard, in tiles, until it is known where each really hangs.
+    pub const DOWN: [i32; 4] = [11, 22, 34, 46];
+    /// From how wet the ground is on rock sweats (`nature::Bent::Wet`), and how damp it looks at the most from what is in its own bed.
+    pub const SWEATS: f32 = 0.25;
+    pub const SEEPS: f32 = 0.35;
+    /// How far, in lumps, one bed runs into the next.
+    pub const RAGGED: f32 = 7.;
+    /// How far sheets bend, in tiles, how far cracks do, in lumps, and how far those lean, in lumps to a lump of height.
+    pub const BENT: f32 = 1.1;
+    pub const WOBBLES: f32 = 15.;
+    pub const LEANS: f32 = 0.33;
+    /// How much more of the cracks gapes by a fault, where hardly any of it is sound.
+    pub const SHATTERED: f32 = 0.5;
+    const fn b(sheets: f32, told: f32, joint: f32, gapes: f32, faces: f32, specks: f32) -> Breaks { Breaks { sheets, told, joint, gapes, faces, specks } }
+    /// By `Bed`: turf, earth, sand, gravel, clay; chalk, flint, limestone, sandstone, slate, coal, granite.
+    pub const BREAKS: [Breaks; 12] = [b(1., 0.6, 60., 0., 0.4, 0.5), b(1., 0.6, 60., 0., 0.4, 0.5), b(3., 1.6, 90., 0., 0.2, 0.6), b(1., 0.8, 60., 0., 0.4, 1.), b(2., 1., 50., 0.12, 0.6, 0.15),
+        b(1.1, 2.2, 34., 0.33, 4., 0.2), b(1., 0.5, 7., 0.1, 2.6, 0.1), b(1.6, 1.8, 30., 0.36, 2., 0.15), b(4.5, 2.6, 44., 0.3, 1.5, 0.3), b(9., 2.4, 26., 0.32, 2.4, 0.08), b(3., 1., 9., 0.3, 2.6, 0.2), b(0.5, 0.6, 46., 0.34, 2.4, 0.75)];
 }
 /// Where water comes out of the walls below. See `crate::delve::brook`.
 pub mod brook {

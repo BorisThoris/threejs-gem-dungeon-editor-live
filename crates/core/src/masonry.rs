@@ -823,13 +823,17 @@ impl World {
             let top = self.floor.ground_at(x as f32 + 0.5, y as f32 + 0.5) + FLAME;
             let (mut ash, mut wears) = (vec![], 0);
             // Of those one behind the other the one the flame is at.
-            let ((k, on), all) = (axis((SIDES.iter().position(|q| *q == s).unwrap_or(0) + 2) % 4), self.wall_into(n));
+            let side = (SIDES.iter().position(|q| *q == s).unwrap_or(0) + 2) % 4;
+            let ((k, on), all) = (axis(side), self.wall_into(n));
             for (m, j, b) in all.iter().filter(|b| b.2.span().0 < top) {
                 let before = |o: &Into| (if on { o.from[k] >= b.to[k] } else { o.to[k] <= b.from[k] }) && [1 - k, 2].iter().all(|i| o.from[*i] < b.to[*i] && o.to[*i] > b.from[*i]);
                 if all.iter().any(|o| before(&o.2)) { continue; }
+                // What is wet has to dry before it burns, and what is charred through already keeps the flame from the rest.
+                let (along, z) = ((b.from[1 - k] as f32 + b.to[1 - k] as f32) / 2. * GRAIN - [bx, by][1 - k] as f32, (b.span().0 + b.span().1.smaller(top)) / 2.);
+                let burns = self.face_damp(of, (bx, by), side, along, z).burns(of) * (1. - crate::tuning::faces::SHIELDS * self.face_level(crate::traces::Trace::Char, (bx, by), side, along, z) as f32 / 255.);
                 let b = &mut self.floor.walls.of[*m].blocks[*j];
                 let was = b.worn();
-                b.sound -= b.of.row().tinder * BURNS * BURNS_EVERY as f32 * DT;
+                b.sound -= b.of.row().tinder * burns * BURNS * BURNS_EVERY as f32 * DT;
                 wears += (b.worn() != was) as u32;
                 if b.sound <= 0. { ash.push((*m, *j)); }
                 self.floor.walls.moves(*m);

@@ -85,6 +85,12 @@ const ROUND: usize = 5;
 /// How many tiles of flags one of open country takes as long as.
 const WILD: usize = 4;
 const NONE: i16 = i16::MIN;
+/// Rows that stay free between what was built and the faces of caves.
+const ROOM: usize = 6;
+/// And with fewer rows than this left under all that was built, those get the holes between the rooms as well.
+const CAVES: usize = 45;
+/// So many rows no room may have on a floor with a cave: the highest rock there is goes in, and a little.
+const KEPT: usize = 4;
 
 /// Whose a cell is: nobody's; a room's, with the free row and the free cells before it; just past a room; a beam's.
 #[derive(Clone, Copy, PartialEq)]
@@ -98,7 +104,8 @@ pub struct Pages { was: Vec<Was>, of: HashMap<(bool, i32, i32), u32>, /// Where 
     blocks: HashMap<(bool, Area), Block>, tiles: HashMap<Area, Vec<(i32, i32)>>, pub(crate) hangs: Vec<Hangs>,
     /// What each cell is taken by, how many rows are in use, and whether there was no room left for something.
     taken: Vec<By>, /// No row before this one has room for a beam of so many cells: what is taken stays taken.
-    past: Vec<usize>, rows: usize, /// How many there may be on this card, or 0 for `MOST`.
+    past: Vec<usize>, rows: usize, /// So many of the last are for a cave, if there is one.
+    kept: usize, /// How many there may be on this card, or 0 for `MOST`.
     pub most: usize, full: bool, /// The beams somebody has touched, what one sees of those of each room in a number, and of all of them.
     beams: Vec<gem_core::beams::Beams>, looks: BTreeMap<usize, u32>, was_looks: BTreeMap<usize, u32>, pub(crate) beamed: u32,
     /// Ground that nobody laid, which comes before all else on the page.
@@ -168,13 +175,36 @@ impl Pages {
     /// Something other than the floor itself that is to be seen on the page, in a number.
     pub fn told(&self) -> u32 { self.parted.iter().fold(self.beamed, |a, (i, k)| page_key(a, (*i as u32) << 3 | *k as u32)) }
 
+    /// The cells in which rooms and beams lie.
+    #[cfg(test)]
+    pub(crate) fn texels(&self) -> HashSet<(usize, usize)> {
+        let rooms = self.blocks.values().flat_map(|b| (0..b.size.0 * b.size.1).map(move |k| b.cell + k / b.size.0 * ACROSS + k % b.size.0));
+        let beams = self.hangs.iter().filter_map(|h| h.wood.map(|c| (c as usize, h))).flat_map(|(c, h)| (0..((h.to[h.way] - h.from[h.way]) as usize).div_ceil(N)).map(move |k| c + k));
+        rooms.chain(beams).map(|c| (c % ACROSS, c / ACROSS)).collect()
+    }
     fn most(&self) -> usize { if self.most == 0 { MOST } else { self.most } }
     /// Where a face of open country lies. See `Fields::face`.
     pub(crate) fn face(&mut self, face: crate::fields::Face) -> [u8; 4] {
-        let ends = self.fields.face(face, self.rows * N + SPARE);
+        if !self.fields.open() && self.fields.asks() && self.most() < self.rows + CAVES { let holes = self.holes(); self.fields.gets(holes); }
+        // Below ground a room may still want more rows than it has.
+        let below = if self.fields.open() { self.rows } else { (self.rows + ROOM).min(self.most() - self.kept).max(self.rows) };
+        let ends = self.fields.face(face, below * N + SPARE, self.most() * N);
         let all = (self.fields.deep() + SPARE) * WIDE;
         for s in &mut self.sides { if s.len() < all { s.resize(all, [0; 4]); } }
         ends
+    }
+    /// What the rooms have left free among themselves, for the faces of a cave on a card with a small page: a strip in each column of
+    /// cells, from which row of texels to which. It is taken from now on.
+    fn holes(&mut self) -> Vec<(usize, usize, usize)> {
+        let mut out = vec![];
+        for x in 0..ACROSS {
+            let mut from = None;
+            for y in 0..=self.rows {
+                let free = y < self.rows && self.taken.get(y * ACROSS + x) == Some(&By::None);
+                if free { from = from.or(Some(y)); self.taken[y * ACROSS + x] = By::Room; } else if let Some(a) = from.take() { out.push((x * N, a * N, y * N)); }
+            }
+        }
+        out
     }
     /// The first place where so many cells side by side are free and so many rows of them, or none if the page is full.
     fn give(&mut self, w: usize, h: usize, beam: bool) -> Option<usize> {
@@ -182,7 +212,7 @@ impl Pages {
         self.past.resize(ACROSS + 1, 0);
         let first = if beam && h == 1 { self.past.get(w).copied().unwrap_or(0) } else { 0 };
         // Faces of the land lie below all that was built, and nothing may be laid over them: then all of it is laid anew.
-        let most = self.fields.first().map_or(self.most(), |f| (f / N).min(self.most()));
+        let most = self.fields.first().map_or(self.most(), |f| f / N).min(self.most() - self.kept);
         let is = |x: usize, y: usize| self.taken[y * ACROSS + x];
         // A room goes on a little past its last row and its last cell, and there no beam may lie.
         let fits = |x: usize, y: usize| if beam { (x..x + w).all(|a| is(a, y) == By::None) } else {
@@ -211,7 +241,9 @@ impl Pages {
         if rows == 0 { self.fields = Default::default(); return; }
         (self.taken, self.rows) = (vec![By::None; ACROSS * self.most()], rows);
         self.past.clear();
-        self.taken[..ACROSS * rows].fill(By::Room);
+        // Its last row is free already: no room needs another above it.
+        self.taken[..ACROSS * (rows - 1)].fill(By::Room);
+        self.taken[ACROSS * (rows - 1)..ACROSS * rows].fill(By::Rim);
         let all = (rows * N + SPARE) * WIDE;
         for s in &mut self.sides { s.clear(); s.resize(all, [0; 4]); }
         self.fields.begin(f);
@@ -226,7 +258,8 @@ impl Pages {
         let opened: Vec<(i32, i32)> = self.parted.iter().chain(&self.was_parted).filter(|(i, _)| self.parted.get(i) != self.was_parted.get(i)).map(|(i, _)| (*i as i32 % f.w, *i as i32 / f.w)).collect();
         self.was_parted.clone_from(&self.parted);
         if now == self.was && other.is_empty() && opened.is_empty() { return; }
-        if f.is_land() { for i in (0..now.len()).filter(|i| self.was.get(*i).is_some_and(|w| *w != now[*i])) { self.fields.moved(i as i32 % f.w, i as i32 / f.w); } }
+        self.kept = if !f.is_land() && (0..now.len()).any(|i| f.wild(i as i32 % f.w, i as i32 / f.w)) { KEPT } else { 0 };
+        for i in (0..now.len()).filter(|i| self.was.get(*i).is_some_and(|w| *w != now[*i])) { let (x, y) = (i as i32 % f.w, i as i32 / f.w); if f.is_land() { self.fields.moved(x, y); } else { self.fields.stirs(x, y); } }
         let id = |t: (i32, i32)| (t.1 * f.w + t.0) as usize;
         let mut areas = areas(f);
         // What is one with something else now is gone.

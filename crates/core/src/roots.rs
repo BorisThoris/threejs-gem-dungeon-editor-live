@@ -380,7 +380,7 @@ impl World {
         // What has dried right out lets go, a length at a time, and not all of them at once.
         let r = &self.roots.runs[i];
         let mut grips = r.grips;
-        for k in 0..LENGTHS { if !r.damp(k).holds(r.stuff(), ((i * 7 + k * 3) % 5) as f32 / 4.) { grips &= !(1 << k); } }
+        for k in 0..LENGTHS { if !r.damp(k).holds(r.stuff(), ((i * 7 + k * 3) % 5) as f32 / 4.) || grips >> k & 1 == 1 && !self.face_holds(r.way[k].at, r.ground, r.way[k].out) { grips &= !(1 << k); } }
         let falls = grips != r.grips || self.root_foot(i) != foot || !foot && r.grips == 0;
         self.roots.runs[i].grips = grips;
         if falls { self.root_parts(i, V::default()); }

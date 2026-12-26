@@ -7,6 +7,7 @@ use crate::palette;
 use std::collections::HashMap;
 use gem_core::green::{Sort, Tuft};
 use gem_core::land::Soil;
+use gem_core::layers::Bed;
 use gem_core::map::Floor;
 use gem_core::sod::{Is, LUMPS, Lump};
 
@@ -28,9 +29,11 @@ impl From { fn of(t: &Tuft) -> From { From { sort: t.sort, worn: (t.worn * 5.).r
 #[derive(Default)]
 pub struct Fields { tufts: Vec<Tuft>, was: Vec<From>, rev: u32, since: f32, todo: Vec<(i32, i32)>, /// Single tiles that are not as they were. They go first, for somebody has just been there.
     anew: Vec<(i32, i32)>, wide: i32, high: i32, /// Where each face has its place, and which still has to be looked at.
-    faces: HashMap<Face, (usize, usize)>, blank: Vec<Face>, /// Free strips one lump tile wide, beside the land and wherever it is sea: from where, and from which row to which. Then the
+    faces: HashMap<Face, (usize, usize)>, blank: Vec<Face>, /// Those of a cave that were asked for since `turns`.
+    asked: std::collections::HashSet<Face>, /// Free strips one lump tile wide, beside the land and wherever it is sea: from where, and from which row to which. Then the
     /// rows below all that was built.
-    lanes: Vec<(usize, usize, usize)>, shelf: (usize, usize, usize) }
+    lanes: Vec<(usize, usize, usize)>, shelf: (usize, usize, usize), /// Free strips between the rooms, if a cave had to ask for them.
+    holes: Option<Vec<(usize, usize, usize)>> }
 /// A face of rock or earth, or the underside of some: whose, which way it looks (`Floor::sod_face`), from which lump up and how many, and its soil.
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
 pub struct Face { pub at: (i32, i32), pub side: usize, pub low: i32, pub high: i32, pub soil: Soil }
@@ -63,6 +66,14 @@ pub(crate) fn hue(is: Is, damp: f32, tone: f32) -> Rgb {
 }
 pub(crate) fn byte(v: f32) -> u8 { let v = v.clamp(0., 1.); ((if v <= 0.0031308 { v * 12.92 } else { 1.055 * v.powf(1. / 2.4) - 0.055 }) * 255.).round() as u8 }
 
+/// For `ends` of a slab: in which strip its rows begin, where that is, and which row of the world the first of them is.
+fn code(at: (usize, usize), low: i32) -> [u8; 4] {
+    let off = (at.1 as i32 - low + OFF) as u32;
+    [(at.0 / LUMPS as usize) as u8, (off & 255) as u8, (off >> 8) as u8, 255]
+}
+
+/// With fewer rows of cells than this a cave has to share.
+const SCARCE: usize = 12;
 impl Fields {
     /// How many rows of texels a floor takes, or none if that is no open country or has no room.
     pub fn takes(f: &Floor) -> usize { if f.is_land() && !f.soil.is_empty() && f.w * LUMPS <= WIDE as i32 { (f.h * LUMPS) as usize } else { 0 } }
@@ -83,11 +94,13 @@ impl Fields {
         self.todo = (0..f.h.div_euclid(PATCH) + 1).flat_map(|b| (0..f.w.div_euclid(PATCH) + 1).map(move |a| (a, b))).filter(|p| p.0 * PATCH < f.w && p.1 * PATCH < f.h).collect();
     }
     /// Where a face lies on the page, for `ends` of its slab: in which strip, and how far its rows are from the lumps they stand for, and one more
-    /// than nought. Nought if there is no room for it. `below`: the first row of texels that is free under everything that was built.
-    pub fn face(&mut self, face: Face, below: usize) -> [u8; 4] {
+    /// than nought. Nought if there is no room for it. `below`: the first row of texels that is free under everything that was built, and `end` the last there can be.
+    pub fn face(&mut self, face: Face, below: usize, end: usize) -> [u8; 4] {
         let l = LUMPS as usize;
+        if below > 0 && self.wide == 0 { self.asked.insert(face); }
         let at = match self.faces.get(&face) {
             Some(at) => *at,
+            None if self.wide == 0 => match self.strip(face, below, end) { Some(at) => at, None => return self.like(face) },
             None => {
                 let high = face.high as usize;
                 let at = match self.lanes.iter_mut().find(|n| n.1 + high <= n.2) {
@@ -96,7 +109,7 @@ impl Fields {
                         if self.shelf.0 < below { self.shelf = (below, 0, 0); }
                         let (mut row, mut along, mut tall) = self.shelf;
                         if along + l > WIDE { (row, along, tall) = (row + tall, 0, 0); }
-                        if row + high > crate::pages::MOST * N { return [0; 4]; }
+                        if row + high > end { return [0; 4]; }
                         tall = tall.max(high);
                         self.shelf = (row, along + l, tall);
                         (along, row)
@@ -107,11 +120,55 @@ impl Fields {
                 at
             }
         };
-        let off = (at.1 as i32 - face.low + OFF) as u32;
-        [(at.0 / l) as u8, (off & 255) as u8, (off >> 8) as u8, 255]
+        code(at, face.low)
+    }
+    /// Whether a cave begins to ask, and nobody has looked yet what is free between the rooms.
+    pub fn asks(&self) -> bool { self.holes.is_none() }
+    pub fn gets(&mut self, holes: Vec<(usize, usize, usize)>) { self.holes = Some(holes); }
+    /// Room for a face of a cave: in whichever column has something free the furthest up.
+    fn strip(&mut self, face: Face, below: usize, end: usize) -> Option<(usize, usize)> {
+        let (l, high) = (LUMPS as usize, face.high as usize);
+        if self.faces.is_empty() {
+            let below = below.min(end);
+            self.lanes = (0..WIDE + 1 - l).step_by(l).map(|u| (u, below, end)).chain(self.holes.iter().flatten().copied()).collect();
+            self.shelf = (below, 0, 0);
+        }
+        // Between rooms the smallest hole that is high enough. And where there is little, every other strip is for what is high.
+        let (below, scarce, flat) = (self.shelf.0, end < self.shelf.0 + SCARCE * N, face.side >= gem_core::rock::ROOF);
+        let fits = |n: &&mut (usize, usize, usize)| n.1 + high <= n.2 && !(scarce && flat && n.1 >= below && n.0 / l % 2 == 0);
+        let n = self.lanes.iter_mut().filter(fits).min_by_key(|n| if n.1 < below { (0, n.2 - n.1, n.1, n.0) } else { (1, 0, n.1, n.0) })?;
+        let at = (n.0, n.1);
+        n.1 += high;
+        self.shelf.2 = self.shelf.2.max(n.1.saturating_sub(self.shelf.0));
+        self.faces.insert(face, at);
+        self.blank.push(face);
+        Some(at)
+    }
+    /// There is no room left on the page: it looks as the nearest does that lies as it does and is as high.
+    fn like(&self, face: Face) -> [u8; 4] {
+        let lies = |f: &Face| f.side >= gem_core::rock::ROOF;
+        let all = self.faces.iter().filter(|f| lies(f.0) == lies(&face) && f.0.high >= face.high);
+        all.min_by_key(|(f, at)| ((f.at.0 - face.at.0).pow(2) + (f.at.1 - face.at.1).pow(2), at.1, at.0)).map_or([0; 4], |(_, at)| code(*at, face.low))
+    }
+    /// A cave is asked for all its faces each time it is built. Those nobody asked for are gone, and there is room again where they were.
+    pub fn turns(&mut self) {
+        if self.wide > 0 { return; }
+        let asked = std::mem::take(&mut self.asked);
+        let mut gone: Vec<(Face, (usize, usize))> = self.faces.iter().filter(|f| !asked.contains(f.0)).map(|f| (*f.0, *f.1)).collect();
+        gone.sort_unstable_by_key(|g| (g.1.1, g.1.0));
+        for (f, at) in gone { self.faces.remove(&f); self.blank.retain(|b| *b != f); self.lanes.push((at.0, at.1, at.1 + f.high as usize)); }
+    }
+    /// Rock near a tile of a cave has another shape now, or other water by it.
+    pub fn stirs(&mut self, x: i32, y: i32) {
+        let near = gem_core::tuning::sod::WET_FROM + 1;
+        let mut all: Vec<Face> = self.faces.keys().filter(|f| (f.at.0 - x).abs() <= near && (f.at.1 - y).abs() <= near && !self.blank.contains(f)).copied().collect();
+        all.sort_unstable_by_key(|f| (f.at, f.side, f.low));
+        self.blank.extend(all);
     }
     /// From which row on there are faces below everything that was built.
-    pub fn first(&self) -> Option<usize> { (self.shelf.0 > 0).then(|| self.faces.values().map(|a| a.1).filter(|v| *v >= (self.high * LUMPS) as usize).min()).flatten() }
+    pub fn first(&self) -> Option<usize> { (self.shelf.0 > 0).then(|| self.faces.values().map(|a| a.1).filter(|v| *v >= if self.open() { (self.high * LUMPS) as usize } else { self.shelf.0 }).min()).flatten() }
+    /// Whether it is the ground of open country.
+    pub fn open(&self) -> bool { self.wide > 0 }
     /// How far down the page faces go.
     pub fn deep(&self) -> usize { if self.shelf.0 == 0 { 0 } else { self.shelf.0 + self.shelf.2 } }
     /// The ground has changed somewhere: what was dug out or fell in is looked at again.
@@ -172,6 +229,15 @@ impl Fields {
         } }
     }
     fn cut(&self, f: &Floor, c: Face, to: (usize, usize), sides: &mut [Vec<[u8; 4]>; 2]) {
+        if !f.is_land() {
+            let all = f.rock_face(c.at.0, c.at.1, c.side, c.low, c.high);
+            let at = |i: i32, j: i32| all[(j.clamp(0, c.high - 1) * LUMPS + i.clamp(0, LUMPS - 1)) as usize];
+            for j in 0..c.high { for i in 0..LUMPS {
+                let l = at(i, j);
+                write(sides, (to.0 + i as usize, to.1 + j as usize), rock(l.of, l.damp as f32 / 15., l.tone as f32 / 7.), l.high, [at(i - 1, j).high, at(i + 1, j).high], [at(i, j - 1).high, at(i, j + 1).high], 0);
+            } }
+            return;
+        }
         let all = f.sod_face(c.at.0, c.at.1, c.side, c.low, c.high, c.soil);
         for j in 0..c.high { for i in 0..LUMPS {
             let at = |i: i32, j: i32| all[(j.clamp(0, c.high - 1) * LUMPS + i.clamp(0, LUMPS - 1)) as usize];
@@ -181,14 +247,27 @@ impl Fields {
 }
 /// Whether there is only the open sea.
 fn bare(f: &Floor, x: i32, y: i32) -> bool { f.tiles[(y * f.w + x) as usize] == gem_core::map::Tile::Void }
-/// One lump on the page, between those before and after it each way: it leans away from whatever is higher beside it.
-fn put(sides: &mut [Vec<[u8; 4]>; 2], (u, v): (usize, usize), l: Lump, across: [Lump; 2], along: [Lump; 2]) {
-    let lean = |[a, b]: [Lump; 2]| ((((a.high - b.high) as f32 * STEEP).clamp(-0.8, 0.8) * 16.).round() * 8. + 128.).clamp(0., 255.) as u8;
-    let c = hue(l.is, l.damp as f32 / 15., l.tone as f32 / 7.);
+/// One lump on the page, between those before and after it each way.
+fn put(sides: &mut [Vec<[u8; 4]>; 2], at: (usize, usize), l: Lump, across: [Lump; 2], along: [Lump; 2]) {
+    // What lives says how light it is: when it is cold it goes the way of all straw. See `faded`.
+    write(sides, at, hue(l.is, l.damp as f32 / 15., l.tone as f32 / 7.), l.high, across.map(|l| l.high), along.map(|l| l.high), if l.is.green() { 64 + l.tone * 27 } else { 0 });
+}
+/// It leans away from whatever is higher beside it.
+fn write(sides: &mut [Vec<[u8; 4]>; 2], (u, v): (usize, usize), c: Rgb, high: i8, across: [i8; 2], along: [i8; 2], lives: u8) {
+    let lean = |[a, b]: [i8; 2]| ((((a as i32 - b as i32) as f32 * STEEP).clamp(-0.8, 0.8) * 16.).round() * 8. + 128.).clamp(0., 255.) as u8;
     let k = v * WIDE + u;
     sides[0][k] = [byte(c[0]), byte(c[1]), byte(c[2]), 255];
-    // What lives says how light it is: when it is cold it goes the way of all straw. See `faded`.
-    sides[1][k] = [lean(across), lean(along), (l.high as i32 + 64).clamp(0, 255) as u8, if l.is.green() { 64 + l.tone * 27 } else { 0 }];
+    sides[1][k] = [lean(across), lean(along), (high as i32 + 64).clamp(0, 255) as u8, lives];
+}
+/// The colour of a bed of the hill, by how damp it is and how light of its kind, 0 to 1.
+fn rock(of: Bed, damp: f32, tone: f32) -> Rgb {
+    let (dark, pale) = match of {
+        Bed::Turf | Bed::Earth => ([50, 34, 22], [96, 68, 46]), Bed::Sand => ([130, 104, 66], [196, 168, 116]), Bed::Gravel => ([86, 80, 74], [150, 142, 132]), Bed::Clay => ([94, 68, 54], [146, 112, 92]),
+        Bed::Chalk => ([84, 79, 70], [176, 169, 151]), Bed::Flint => ([30, 30, 36], [84, 84, 92]), Bed::Limestone => ([84, 80, 70], [162, 155, 136]), Bed::Sandstone => ([80, 64, 50], [158, 134, 106]),
+        Bed::Slate => ([32, 36, 46], [92, 99, 114]), Bed::Coal => ([10, 10, 13], [42, 42, 48]), Bed::Granite => ([62, 57, 60], [160, 149, 146]),
+    };
+    let light = |c: [u8; 3]| c.map(|v| { let v = v as f32 / 255.; if v <= 0.04045 { v / 12.92 } else { ((v + 0.055) / 1.055).powf(2.4) } });
+    mix(light(dark), light(pale), tone).map(|v| v * (1. - 0.5 * damp))
 }
 /// How many rows of cells of the page that is, with one free between them and whatever comes after.
 pub(crate) fn rows(texels: usize) -> usize { if texels == 0 { 0 } else { texels.div_ceil(N) + 1 } }
@@ -237,6 +316,72 @@ mod tests {
             let at: Vec<_> = l.pages.fields.faces.iter().map(|(f, a)| (a.0, a.1, a.1 + f.high as usize)).collect();
             for (k, a) in at.iter().enumerate() { assert!(at[..k].iter().all(|b| a.0 != b.0 || a.2 <= b.1 || b.2 <= a.1), "two faces on one place"); }
             assert!(all > 300 && none == 0 && l.pages.rows() <= crate::pages::MOST);
+        }
+    }
+    /// On a card with a small page the rooms may leave no row free. Then caves lie between them, and no rock is without a picture.
+    #[test]
+    fn a_small_page_has_room_for_every_cave() {
+        let (mut told, mut n) = ((0, 0), 0);
+        for (s, d) in gem_asked::among(1..25).chain([3, 4, 9, 13, 17, 21]).flat_map(|s| (1..=3).map(move |d| (s, d))) {
+            let f = Floor::generate(s, d, Default::default());
+            let mut l = crate::level::Level::default();
+            l.build(&f);
+            let all: Vec<_> = l.slabs.iter().filter(|s| s.meta[3] == crate::caves::CAVE).map(|s| s.ends).collect();
+            let flat = all.iter().filter(|e| e[3] == 0).count();
+            assert_eq!(flat, 0, "seed {s} depth {d}: of {} faces", all.len());
+            let no: usize = (0..f.tiles.len() as i32).filter(|i| f.tiles[*i as usize].open()).map(|i| (i % f.w, i / f.w)).map(|(x, y)| [false, true].iter().filter(|r| f.laid(x, y, **r).is_some_and(|l| l.has(x, y)) && l.pages.at(**r, x, y).is_none()).count()).sum();
+            assert_eq!(no, 0, "seed {s} depth {d}: the rooms pay for it");
+            let own: std::collections::HashSet<_> = all.iter().collect();
+            if own.len() * told.1 < told.0 * all.len() || told.1 == 0 { told = (own.len(), all.len().max(1)); }
+            assert!(l.pages.rows() <= crate::pages::MOST && l.pages.sides[0].len() <= (crate::pages::MOST * N + crate::pages::SPARE) * WIDE);
+            // No strip lies in a room.
+            let rooms = l.pages.texels();
+            for (c, a) in &l.pages.fields.faces { for v in (0..c.high as usize).step_by(N / 2) { assert!(!rooms.contains(&(a.0 / N, (a.1 + v) / N)), "seed {s} depth {d}: {c:?} lies in a room"); } }
+            n += 1;
+        }
+        println!("{n} floors; where most is shared {} strips serve {} faces", told.0, told.1);
+    }
+    /// Every face of a cave has its place, no two have the same one, and digging there takes up no more room than it needs.
+    #[test]
+    fn every_face_of_a_cave_has_its_place() {
+        use gem_core::map::{Options, Tile};
+        let faces = |l: &crate::level::Level| l.slabs.iter().filter(|s| s.meta[3] == crate::caves::CAVE).map(|s| s.ends).collect::<Vec<_>>();
+        let apart = |l: &crate::level::Level| {
+            let at: Vec<_> = l.pages.fields.faces.iter().map(|(f, a)| (a.0, a.1, a.1 + f.high as usize)).collect();
+            for (k, a) in at.iter().enumerate() { assert!(at[..k].iter().all(|b| a.0 != b.0 || a.2 <= b.1 || b.2 <= a.1), "two faces on one place"); }
+        };
+        // Of a few floors the one with the most of it.
+        let real = (1..12).flat_map(|s| (1..=3).map(move |d| Floor::generate(s, d, Options::default()))).max_by_key(|f| (0..f.tiles.len()).filter(|i| f.wild(*i as i32 % f.w, *i as i32 / f.w)).count()).unwrap();
+        for mut f in [Floor::cavern(4), real] {
+            let mut l = crate::level::Level::default();
+            l.pages.most = crate::pages::TALL;
+            l.build(&f);
+            let (all, was) = (faces(&l), l.pages.rows());
+            let from = std::time::Instant::now();
+            let (mut n, mut longest) = (0, 0.);
+            loop { let one = std::time::Instant::now(); let done = l.pages.fill(&f, [f.start.0, f.start.1], 64); n += 1; longest = one.elapsed().as_secs_f32().max(longest); if done { break; } }
+            println!("{} faces of rock, {was} rows of {}; {n} pictures, {:.0} ms in all, the longest {:.1} ms", all.len(), crate::pages::TALL, from.elapsed().as_secs_f32() * 1000., longest * 1000.);
+            let own: std::collections::HashSet<_> = all.iter().collect();
+            println!("{} strips of {} faces", own.len(), l.pages.fields.faces.len());
+            assert!(all.len() > 200 && all.iter().all(|e| e[3] == 255) && was <= crate::pages::TALL);
+            apart(&l);
+            // A pick goes down in one place after the other, and into the rock beside it.
+            let dig: Vec<usize> = (0..f.tiles.len()).filter(|i| f.tiles[*i] == Tile::Floor && f.wild(*i as i32 % f.w, *i as i32 / f.w)).step_by(9).take(12).collect();
+            for i in dig { f.ground[i] -= 0.4; f.walls.rev += 1; assert!(l.build(&f).1); }
+            assert!(faces(&l).iter().all(|e| e[3] == 255), "none is left without");
+            apart(&l);
+            println!("after twelve holes {} rows", l.pages.rows());
+            assert!(l.pages.rows() <= was + 4);
+            while !l.pages.fill(&f, [f.start.0, f.start.1], 64) {}
+            // It is as if nobody had ever looked at it before.
+            let mut new = crate::level::Level::default();
+            new.pages.most = crate::pages::TALL;
+            new.build(&f);
+            while !new.pages.fill(&f, [0., 0.], 64) {}
+            for (c, a) in &l.pages.fields.faces {
+                let b = new.pages.fields.faces[c];
+                for v in 0..c.high as usize { for u in 0..LUMPS as usize { assert_eq!(l.pages.sides[0][(a.1 + v) * WIDE + a.0 + u], new.pages.sides[0][(b.1 + v) * WIDE + b.0 + u], "{c:?}"); } }
+            }
         }
     }
 }

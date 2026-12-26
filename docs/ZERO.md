@@ -16,12 +16,9 @@ that goes by the name of a thing or a place (21, 22, 57 to 59), and a noise that
 |---|---|---|
 | 1 | Faces of walls, floors and roofs in the five looks that are not Stone: one baked picture, eight tiles round | zero1 |
 | 2 | Corners of caves and the push of earth behind a wall, by dice; load put on later moves nothing | shape18 |
-| 3 | Rock of caves: its face, veins, lime, dripstone, roots, moss and glowing slag, all noise | zero3 |
 | 4 | Ground of the land: meadow, bare patches, beds and cracks of rock, garden rows, shore | zero3 |
 | 5 | One stuff to a tile of wall, though its face shows several | zero1 |
 | 6 | The face of a wall of Stone: one page for all, whose joints are not those of its blocks | shape18 |
-| 7 | Soot, rime and wet on walls and roofs climb by noise from the floor at their foot | biome6 |
-| 9 | Patches of wear on the open land | biome6 |
 | 11 | Knocked edges and shifted courses, each by a roll; a fallen cornice | shape18 |
 | 12 | Marks between sunk stretches of roofs that are not laid stone by stone | shape18 |
 | 14 | The web of cracks on a weak wall | walls7 |
@@ -29,13 +26,11 @@ that goes by the name of a thing or a place (21, 22, 57 to 59), and a noise that
 | 16 | A wall that lost its first block stands up straight at once; until then its hurt blocks look whole | shape18 |
 | 17 | Raw broken faces: the face itself made grey | walls7 |
 | 18 | Water in basins and channels: a tinted floor with waves by the clock | water8 |
-| 19 | The pattern of char, wet and frost on a floor | biome6 |
 | 20 | The light and beat of flames nobody sees, of what shines without one, and the licking of a grain that burns | flame21 |
 | 21 | How large and how restless a light is, by its name | flame21 |
 | 22 | The tint of shadow, light and air by the name of the place | flame21 |
 | 23 | The glow in the walls of Ember | zero1 |
 | 24 | Grass and flowers: all blades of a tile follow one tuft | zero3 |
-| 25 | Moss, creeper and fungus: their leaves, and all of it that is up a wall | biome6 |
 | 26 | The torn edge of snow, and which grains of a thing it lies on | season19 |
 | 32 | The stairs down: a picture hung on the wall | zero2 |
 | 33 | The cracked wall of a secret: a picture, with a glint by the clock | zero2 |
@@ -148,7 +143,7 @@ are packed or told apart, the camera, the time a pose is at, and the noise itsel
 | compose.wgsl shown | 1 | 42 |
 | compose.wgsl swell | 5 | 42 |
 | compose.wgsl fs | 4 | 42 |
-| ether_mote.wgsl vs | 5 | 64 |
+| ether_mote.wgsl vs | 4 | 64 |
 | ether_mote.wgsl dust | 14 | 64 |
 | ether_pour.wgsl rnd | 1 | 64 |
 | ether_pour.wgsl flow | 4 | 64 |
@@ -169,32 +164,23 @@ are packed or told apart, the camera, the time a pose is at, and the noise itsel
 | grass.wgsl vs | 1 | 24 |
 | land.wgsl lumps_at | 1 | 4 |
 | land.wgsl shore | 3 | 4 |
-| land.wgsl fs_land | 6 | 4 |
+| land.wgsl fs_land | 5 | 4 |
 | level.wgsl vs | 2 | 2 |
 | level.wgsl ragged | 3 | 40 |
 | level.wgsl ripple | 2 | 42 |
-| level.wgsl sooted | 3 | 7 |
 | level.wgsl waves | 8 | 18 |
 | level.wgsl foam | 2 | 18 |
-| level.wgsl fs | 20 | 1, 3, 14, 18, 23 |
-| level.wgsl fs_box | 1 | 1, 3 |
-| level.wgsl covered | 11 | 25 |
-| level.wgsl grown | 9 | 25 |
+| level.wgsl fs | 19 | 1, 14, 18, 23 |
+| level.wgsl covered | 1 | 26, 42 |
+| level.wgsl hash3 | 1 | 2, 26 |
 | level.wgsl broken | 7 | 14, 15 |
 | level.wgsl solid | 2 | 42 |
-| level.wgsl lying | 28 | 19, 26, 42 |
+| level.wgsl lying | 28 | 26, 42 |
 | light.wgsl fs | 9 | 62 |
-| rock.wgsl hash3 | 1 | 3 |
-| rock.wgsl lumps | 1 | 3 |
-| rock.wgsl block | 3 | 3 |
-| rock.wgsl thrown | 3 | 3 |
-| rock.wgsl rock | 19 | 3 |
-| rock.wgsl notch | 3 | 3 |
-| rock.wgsl fs_cave | 16 | 3 |
-| sky.wgsl curtains | 1 | 56 |
+| rock.wgsl fs_cave | 4 | 14, 15, 18 |
 | sky.wgsl lanterns | 7 | 55 |
-| sky.wgsl stars | 7 | 56 |
-| sky.wgsl heavens | 3 | 56 |
+| sky.wgsl stars | 2 | 56 |
+| sky.wgsl heavens | 1 | 56 |
 | sky.wgsl beyond | 6 | 56 |
 | stream.wgsl fs | 26 | 43 |
 | stream.wgsl falling | 17 | 43 |

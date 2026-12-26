@@ -151,7 +151,10 @@ impl World {
         self.litter_trod(who, x, y, face);
         self.blades_pressed(x, y);
         if wet { return; }
+        let black = self.traces.trod(x, y);
         let w = self.tread.walker(who);
+        // Soot sticks to a sole that has nothing else on it, and comes off again further on.
+        if black && w.sole.is_none_or(|s| s.0 == Stuff::Ash) { w.sole = Some((Stuff::Ash, SOOTY)); return; }
         let Some((stuff, much)) = w.sole else { return };
         w.sole = Some((stuff, much - 1. / SOLE_LASTS)).filter(|s| s.1 > 0.05);
         let side = if w.left { -0.09 } else { 0.09 } * long / 0.26;

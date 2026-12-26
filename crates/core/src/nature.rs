@@ -299,10 +299,15 @@ impl World {
     /// It comes along the walls of the ways between rooms before it comes to where the water is, and there is more of it the nearer
     /// that is. So the way there can be read.
     pub(crate) fn nature_creeps(&mut self) {
+        self.creeps(CREPT, |f, i| f.room_at[i] < 0);
+        // A damp cave is overgrown the same way, for nobody ever swept one.
+        self.creeps(CREPT_CAVES, |f, i| f.room_at[i] >= 0 && f.wild(i as i32 % f.w, i as i32 / f.w));
+    }
+    fn creeps(&mut self, most: usize, here: impl Fn(&Floor, usize) -> bool) {
         let (w, was) = (self.floor.w, self.growth.cells.len());
         for i in 0..self.floor.tiles.len() {
-            if self.growth.cells.len() > was + CREPT { break; }
-            if self.floor.tiles[i] != Tile::Floor || self.floor.room_at[i] >= 0 { continue; }
+            if self.growth.cells.len() > was + most { break; }
+            if self.floor.tiles[i] != Tile::Floor || !here(&self.floor, i) { continue; }
             let (x, y) = ((i as i32 % w) as f32 + 0.5, (i as i32 / w) as f32 + 0.5);
             let wet = self.floor.nature.at(x, y, Bent::Wet);
             let Some(d) = [(1., 0.), (-1., 0.), (0., 1.), (0., -1.)].into_iter().find(|d| !self.floor.tile(x + d.0, y + d.1).open()) else { continue };

@@ -48,9 +48,9 @@ fn shore(m: Mid, by: u32, e: vec4f, ao: f32, bed: Ground) -> Seen {
     let cut = vec4f(length(e.xz), length(e.yz), length(e.xw), length(e.yw));
     let near = min(laps, min(min(select(9.0, cut.x, (by & 16u) != 0u), select(9.0, cut.y, (by & 32u) != 0u)), min(select(9.0, cut.z, (by & 64u) != 0u), select(9.0, cut.w, (by & 128u) != 0u))));
     let reach = clamp(0.4 + bed.high * 0.03, 0.05, 0.95) + 0.03 * sin(g.eye.w * 0.8);
-    if (near >= reach) { return Seen(color, v.xyz, 1.0, 0.0, false); }
+    if (near >= reach) { return Seen(color, v.xyz, 1.0, 0.0, false, 0.5); }
     let dry = floor(clamp((reach - near) * 3.0, 0.0, 1.0) * 4.0) / 4.0;
-    return Seen(bed.color * mix(1.0, 2.1, dry) * ao, normalize(vec3f(bed.lean, 1.0)), 0.3 * (1.0 - dry), 0.0, false);
+    return Seen(bed.color * mix(1.0, 2.1, dry) * ao, normalize(vec3f(bed.lean, 1.0)), 0.3 * (1.0 - dry), 0.0, false, 0.5);
 }
 
 /// A cube of the country past the edge: of what it is and how light, and it takes the light as the slope does that it is part of.
@@ -80,10 +80,10 @@ fn afar(m: Mid, w: Way) -> Surface {
     if (m.meta_.w == 240u) { return afar(m, w); }
     var on: Ground;
     if (face) { on = face_at(m, wall, seen, m.meta_.w & 7u); } else { on = lumps_at(m.at.xy * LUMPS, vec2f(0.0), vec2f(9999.0), seen, m.meta_.w & 7u, m.at.xy); }
-    var s = Seen(vec3f(0.0), w.out_, 0.0, 0.0, false);
+    var s = Seen(vec3f(0.0), w.out_, 0.0, 0.0, false, 0.5);
     if (kind == 6u) { s = shore(m, by, e, ao, on); }
     else {
-        s.color = on.color;
+        s.color = on.color; s.high = clamp(0.5 + on.high * 0.03, 0.0, 1.0);
         // A hillside takes the light as one, however it is cut, and every lump on it by its own lean.
         if (face) { s.n = normalize(select(facing, w.out_, kind == 1u) + abs(w.side) * on.lean.x + select(vec3f(0.0, on.lean.y, 0.0), vec3f(0.0, 0.0, on.lean.y), wall)); }
         else { s.n = normalize(select(vec3f(m.lean, 1.0), w.out_ * 0.25 + vec3f(0.0, 0.0, 1.0), wall) + vec3f(on.lean, 0.0)); }
@@ -95,7 +95,6 @@ fn afar(m: Mid, w: Way) -> Surface {
         // Earth and rock are stone inside.
         if (wall) { let k = broken(m.at, w.out_, 1, vec2f(fine / size.x, 0.0), vec2f(0.0, fine / size.y), s.color, s.n); s.color = k.color; s.n = k.n; }
         if (kind == 1u) { s.color *= 0.8; }
-        if (wall || kind == 1u) { s.color = sooted(m, wall, w, 1, e.w, ao, s.color).color; }
         s.color *= ao;
     }
     return covered(m, wall, w, ao, s);

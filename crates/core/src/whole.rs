@@ -235,7 +235,7 @@ impl World {
         self.floor.rock_lie = self.lie_here();
         self.pools.lie_again(&self.floor)?;
         self.growth.lie_again(&self.floor)?;
-        crate::past::takes_over(self, [0; 14]);
+        crate::past::takes_over(self, [0; 15]);
         self.smoke.lie_again(self.floor.tiles.len(), self.floor.w as usize)?;
         self.stars.again();
         let (f, s) = (&self.floor, &mut self.sim);
