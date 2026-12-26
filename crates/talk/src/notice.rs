@@ -43,7 +43,7 @@ pub struct Ears { pub talk: Talk, floor: (u32, u32, u32), was: [Was; 2], walk: F
     /// The syllables that begin in this step, as a note, a voice and how it is said; and up to when they have been given out.
     pub voice: Vec<Syllable>, given: f64 }
 #[derive(Clone, Copy, Debug)]
-pub struct Syllable { pub note: f32, pub x: f32, pub y: f32, pub reading: Reading }
+pub struct Syllable { pub note: f32, pub x: f32, pub y: f32, pub reading: Reading, pub who: Who, pub piece: u32 }
 
 fn fights(m: &Mob) -> bool { matches!(m.mode, Mode::Chase | Mode::Windup | Mode::Attack | Mode::Stagger | Mode::Rise) }
 fn stuff(s: Stuff) -> Option<&'static str> { Some(match s { Stuff::Water => "water", Stuff::Oil => "oil", Stuff::Slag => "slag", Stuff::Blood => "blood", Stuff::Ice => "ice", _ => return None }) }
@@ -80,7 +80,7 @@ impl Ears {
         self.listens(w);
         let t = w.time as f64;
         if let Some((l, (x, y))) = self.now(w) {
-            let new: Vec<Syllable> = murmur::beats(l).into_iter().filter(|b| b.at <= t && b.at > self.given).map(|b| Syllable { note: b.note, x, y, reading: l.reading }).collect();
+            let new: Vec<Syllable> = murmur::beats(l).into_iter().filter(|b| b.at <= t && b.at > self.given).filter_map(|b| { let (piece, _) = l.piece_at(b.at)?; Some(Syllable { note: b.note, x, y, reading: l.reading, who: l.who, piece: gem_core::rng::hash(piece) }) }).collect();
             self.voice = new;
         }
         self.given = t;

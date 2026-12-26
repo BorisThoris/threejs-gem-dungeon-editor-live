@@ -202,6 +202,7 @@ impl App {
             if self.desk.covered && !covered && g.world.is_some() && by_hand { g.paused = true; self.hands.let_go(); g.lost_focus(); }
         }
         if g.settings.fullscreen != self.full { self.full = g.settings.fullscreen; window.set_fullscreen(self.full.then_some(Fullscreen::Borderless(None))); }
+        self.sound.speech(g.speech());
         self.sound.frame(g.world.as_ref(), g.shown_view(), &g.events, g.paused, if by_hand { g.settings.volume } else { 0. }, g.settings.music, dt);
         (gfx.lens, gfx.shown) = (g.lens(), g.shown());
         #[cfg(target_arch = "wasm32")]

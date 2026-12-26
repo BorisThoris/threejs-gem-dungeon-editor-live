@@ -16,7 +16,7 @@ use gem_core::Ev;
 #[allow(clippy::large_enum_variant)]
 #[derive(Clone, Copy)]
 pub enum Cmd { Scene(Scene), Play { ev: Ev, n: f32, at: Place }, Ui(u8), /// The screen pours itself into another: which way, and for how many seconds.
-    Pour(u8, f32) }
+    Pour(u8, f32), Speech(Option<(crate::speech::Speech, Place)>) }
 
 /// Samples the half-rate path is behind: a block of ours, a block of theirs, and the filter's own delay.
 const LAG: usize = 2 * BLOCK + 15;
@@ -28,7 +28,7 @@ pub const CEILING: f32 = 0.95;
 
 pub struct Audio {
     sr: f32, scene: Scene, awake: bool,
-    fx: Pool, ui: Pool, held: Held, score: Score,
+    fx: Pool, ui: Pool, held: Held, score: Score, voice: crate::speech::SpeechVoice,
     room: Hall, taps: Taps, hall: Hall, echo: Echo, /// Where a pour rings, and for how much longer: it costs nothing between them.
     veil: Hall, veiled: f32,
     world: Bus, front: Bus, music: Bus,
@@ -43,7 +43,7 @@ pub struct Audio {
     /// The world's power, smoothed, and the gain it asked for last block.
     crowd: f32, glue: f32,
     /// Smoothed: master volume, music volume, world level, ducking, how far the music is behind the door.
-    vol: f32, mus: f32, live: f32, duck: f32, door: f32, wet: f32, t60: f32, damp: f32, low60: f32,
+    vol: f32, mus: f32, live: f32, duck: f32, speech: f32, door: f32, wet: f32, t60: f32, damp: f32, low60: f32,
     muffle: [Svf; 2], dc: [(f32, f32); 2],
     /// The limiter looks one block ahead: this is the block it is holding back.
     next: [Buf; 2], peak: f32, gain: f32,
@@ -60,9 +60,9 @@ impl Audio {
         let scene = Scene { volume: 0., music: 0., ..Scene::empty() };
         Audio {
             sr, scene, awake: false, fx: Pool::new(28, 14, sr, seed ^ 0xf0).halving(), ui: Pool::new(16, 8, sr, seed ^ 0x01), held: Held::new(hsr, seed ^ 0x4e1d), score: Score::new(hsr, seed),
-            room: Hall::new(hsr, 1.), taps: Taps::new(hsr), hall, echo: Echo::new(hsr, STEP * 6.), veil, veiled: 0., world: Bus::world(sr), front: Bus::new(0.), music: Bus::new(0.),
+            voice: Default::default(), room: Hall::new(hsr, 1.), taps: Taps::new(hsr), hall, echo: Echo::new(hsr, STEP * 6.), veil, veiled: 0., world: Bus::world(sr), front: Bus::new(0.), music: Bus::new(0.),
             odd: false, half: Bus::new(0.), low: Bus::world(hsr), wait: [[0.; LAG]; 2], into_room: [0.; 2 * BLOCK], down: Down::default(), up: [Up::default(); 4], from_room: [[0.; 2 * BLOCK]; 2], from_band: [[0.; 2 * BLOCK]; 2], loudest: 0., pressed: 0, clock: 0., runs: [(-9., 0); KINDS], crowd: 0., glue: 1.,
-            vol: 0., mus: 0., live: 0., duck: 0., door: 0., wet: 0.5, t60: 1., damp: 4000., low60: 1., muffle: Default::default(), dc: [(0., 0.); 2],
+            vol: 0., mus: 0., live: 0., duck: 0., speech: 0., door: 0., wet: 0.5, t60: 1., damp: 4000., low60: 1., muffle: Default::default(), dc: [(0., 0.); 2],
             next: [[0.; BLOCK]; 2], peak: 0., gain: 1., out: [0.; BLOCK * 2], read: BLOCK * 2,
         }
     }
@@ -70,6 +70,7 @@ impl Audio {
     pub fn apply(&mut self, cmd: Cmd) {
         match cmd {
             Cmd::Scene(s) => { self.scene = s; self.awake = true; }
+            Cmd::Speech(voice) => self.voice.set(voice.filter(|_| self.scene.volume > 0.)),
             // Nobody is listening, and nobody wants to hear all of it at once later.
             _ if self.scene.volume <= 0. => {}
             Cmd::Play { ev, n, at } => {
@@ -126,12 +127,14 @@ impl Audio {
         let dt = BLOCK as f32 / self.sr;
         self.clock += dt;
         let (quick, slow) = (1. - fall(0.12, dt), 1. - fall(0.9, dt));
-        let was = (self.vol, self.live, self.mus * (1. - self.duck * 0.6) * (1. - 0.45 * self.door));
+        let was = (self.vol, self.live, self.mus * (1. - self.duck * 0.6) * (1. - 0.45 * self.door) * (1. - 0.48 * self.speech));
         ease(&mut self.vol, volume, quick);
         ease(&mut self.mus, if s.music.is_finite() { s.music.clamp(0., 1.) } else { 0. }, quick);
         // The end of a run still rings: only a pause silences what has already been struck.
         ease(&mut self.live, if s.paused { 0. } else { 1. }, quick);
         ease(&mut self.door, if s.paused { 1. } else { 0. }, slow * 2.);
+        let speech_speed = if s.speech > self.speech { quick * 3. } else { quick };
+        ease(&mut self.speech, s.speech, speech_speed);
         self.duck *= fall(2.2, dt);
         if self.duck < 1e-4 { self.duck = 0.; }
 
@@ -149,6 +152,7 @@ impl Audio {
             let o = self.odd as usize * BLOCK;
             if self.odd { self.low.clear(); }
             self.fx.run_both(&mut self.world, if self.odd { Some(&mut self.low) } else { None });
+            if !s.paused { self.voice.run(&mut self.world, self.sr); }
             lap!(0);
             let w = &mut self.world;
             self.into_room[o..o + BLOCK].copy_from_slice(&w.s);
@@ -205,7 +209,7 @@ impl Audio {
         }
         self.odd = !self.odd;
 
-        let now = (self.vol, self.live, self.mus * (1. - self.duck * 0.6) * (1. - 0.45 * self.door));
+        let now = (self.vol, self.live, self.mus * (1. - self.duck * 0.6) * (1. - 0.45 * self.door) * (1. - 0.48 * self.speech));
         // The world's glue: when many things sound at once their sum is ridden down, gently and by its power, so a
         // crowd stays as loud as a few and the limiter is left for what really is loud. One blow passes as it is.
         let power = self.world.l.iter().zip(&self.world.r).map(|(l, r)| l * l + r * r).sum::<f32>() * (0.5 * FX * FX * now.1 * now.1 / BLOCK as f32);

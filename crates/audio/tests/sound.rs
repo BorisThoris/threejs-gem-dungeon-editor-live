@@ -444,3 +444,30 @@ fn a_landing_is_heard() {
     }
     assert!(matches!(heard[..], [(2, gain)] if gain > 0.5), "{heard:?}");
 }
+
+#[test]
+fn recorded_words_arrive_from_the_side_and_stop_when_cut() {
+    use gem_audio::speech::{Clip, Speech};
+    use gem_core::rng::hash;
+
+    let clip = Clip::find("Nine", hash("That's nine bells.")).expect("Nine's bell count is recorded");
+    assert!(Clip::find("Nine", hash("An unrecorded piece.")).is_none());
+    let take = |cut| {
+        let mut a = Audio::new(SR, 3);
+        a.apply(Cmd::Scene(Scene { music: 0., ..Scene::empty() }));
+        let place = gem_audio::voice::Place { pan: -0.75, late: 0.11, wet: 0., ..HERE };
+        let voice = Speech { clip, starts: 3., elapsed: 0., x: 0., y: 0. };
+        a.apply(Cmd::Speech(Some((voice, place))));
+        assert!(peak(&hear(&mut a, 0.1)) < 1e-5);
+        let first = hear(&mut a, 0.28);
+        let side = |i| first.iter().skip(i).step_by(2).map(|s| s * s).sum::<f32>();
+        assert!(side(0) > 4. * side(1) && side(0) > 0.1);
+        if cut { a.apply(Cmd::Speech(None)); }
+        hear(&mut a, 0.06);
+        let tail = hear(&mut a, 0.36);
+        sound(&tail);
+        rms(&tail)
+    };
+    let (whole, cut) = (take(false), take(true));
+    assert!(whole > 0.005 && cut < whole / 50., "whole {whole}, cut {cut}");
+}

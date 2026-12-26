@@ -650,7 +650,16 @@ fn still_down(p: &Input, press: &Press, held: bool) -> Input {
     Input { mx: p.mx, my: p.my, aim: p.aim, pitch: p.pitch, sprint: p.sprint, attack: press.blow && held, combat: press.combat && held, offhand: press.offhand && held, offhand_draw: p.offhand_draw && press.offhand && held, heavy: press.heavy && held, power: press.power && held, ..Input::default() }
 }
 /// What is said just now, to be heard.
-fn voiced(e: &gem_talk::Ears) -> impl Iterator<Item = Event> { e.voice.iter().map(|s| Event { kind: Ev::Speaks, x: s.x, y: s.y, n: s.note, h: 1.5, ..Event::default() }) }
+impl Game {
+    pub fn speech(&self) -> Option<gem_audio::speech::Speech> {
+        let w = self.world.as_ref().filter(|w| w.phase == Phase::Play)?;
+        let (line, (x, y)) = self.ears.as_ref()?.now(w)?;
+        let (piece, starts) = line.piece_at(f64::from(w.time))?;
+        let clip = gem_audio::speech::Clip::find(line.who.name(), gem_core::rng::hash(piece))?;
+        Some(gem_audio::speech::Speech { clip, starts, elapsed: f64::from(w.time) - starts, x, y })
+    }
+}
+fn voiced(e: &gem_talk::Ears) -> impl Iterator<Item = Event> { e.voice.iter().filter(|s| gem_audio::speech::Clip::find(s.who.name(), s.piece).is_none()).map(|s| Event { kind: Ev::Speaks, x: s.x, y: s.y, n: s.note, h: 1.5, ..Event::default() }) }
 
 /// Thumbs are not mice: a blow or a ball bends a few degrees towards whatever is nearly in front.
 fn assist(w: &World, yaw: f32) -> f32 {
