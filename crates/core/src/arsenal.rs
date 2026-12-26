@@ -95,7 +95,9 @@ impl World {
         self.shafts_step();
         if self.player.visible_weapon_in(self.player.weapon_hand()).is_none() {
             (i.attack, i.heavy) = (false, false);
+            let counter = if matches!(self.player.act, Act::Hurt | Act::Dead) { 0. } else { self.player.arms.counter };
             self.player.arms.clear_grip();
+            (self.player.arms.counter, self.player.arms.pressed) = (counter, false);
             return i;
         }
         if self.player.arms.steadied && (self.player.act != Act::Attack || !self.surveyor_rest()) { self.player.arms.steadied = false; }

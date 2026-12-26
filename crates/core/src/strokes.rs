@@ -88,6 +88,7 @@ impl World {
         self.noise(x, y, self.player.working_arm().noise, true);
         if self.shears_line(reach) { return; }
         if high && self.floor.roof_over(x, y, z) - z < LOFT {
+            self.meets_surface(self.floor.faced(self.floor.idx(x, y)));
             self.say("The ceiling catches the rise."); self.noise(x, y, crate::tuning::noise::HIT, true); return;
         }
         let linked = follow(w, self.player.arms.beat);
@@ -143,7 +144,7 @@ impl World {
                         if !self.floor.things[i].gone { blocked.push((a, (WIDE / (d + WIDE)).arcsine())); }
                         continue;
                     }
-                    if !self.floor.things[i].gone || !matches!(w, Greatsword | Axe) { break; }
+                    if !self.floor.things[i].gone || !matches!(w, Greatsword | Axe) { self.checks_prop(i); break; }
                     left -= CLEAVE_COST;
                 }
                 Hit::Body(id) => {

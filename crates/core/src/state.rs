@@ -272,6 +272,15 @@ pub struct Event { pub kind: Ev, pub x: f32, pub y: f32, pub n: f32,
     /// for `Smash`, one more than the `Figure` that broke, and its n two more than what that was of), and whose they were.
     pub h: f32, pub cells: u64, pub mob: Option<MobKind> }
 impl Event {
+    /// Which of the player's shields had the blow.
+    pub fn guarding_hand(self) -> Option<crate::wield::Hand> {
+        match (self.kind, self.mob, self.cells) {
+            (Ev::Blocked, None, 1) => Some(crate::wield::Hand::Right),
+            (Ev::Blocked, None, 2) => Some(crate::wield::Hand::Left),
+            _ => None,
+        }
+    }
+
     /// Whether a report and its sparks come from the left-hand muzzle.
     pub fn left_shot(self) -> bool { self.kind == Ev::Shoot && self.cells & 1 != 0 }
 }
