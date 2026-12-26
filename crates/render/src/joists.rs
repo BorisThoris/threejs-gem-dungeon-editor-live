@@ -108,7 +108,7 @@ mod tests {
         (s.gone, s.left, s.burnt, s.cut) = (gone, left, burnt, 2 * TILE);
         s
     }
-    fn of(s: &Spar) -> Vec<Hangs> { let mut all = vec![]; pieces(s, (false, 0), |_| 1, &mut all); all }
+    fn of(s: &Spar) -> Vec<Hangs> { let mut all = vec![]; pieces(s, (crate::pages::ROOM, 0), |_| 1, &mut all); all }
     fn long(h: &Hangs) -> i32 { h.to[h.way] - h.from[h.way] }
 
     #[test]

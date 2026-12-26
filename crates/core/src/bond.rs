@@ -52,13 +52,13 @@ impl Stone {
 /// The lower of the two that lie one on the other is the lower number.
 pub fn course(key: u16) -> u16 { key >> 9 }
 
-fn hash(a: i32, b: i32, c: i32, salt: u32) -> u32 {
+pub(crate) fn hash(a: i32, b: i32, c: i32, salt: u32) -> u32 {
     let mut x = (a as u32).wrapping_mul(0x9e37_79b1) ^ (b as u32).wrapping_mul(0x85eb_ca77).rotate_left(9) ^ (c as u32).wrapping_mul(0xc2b2_ae3d).rotate_left(17) ^ salt.wrapping_mul(0x27d4_eb2f);
     x = (x ^ x >> 15).wrapping_mul(0x2c1b_3c6d);
     x = (x ^ x >> 12).wrapping_mul(0x297a_2d39);
     x ^ x >> 15
 }
-fn within(k: u32, n: i32) -> i32 { (((k >> 8) as u64 * n.max(0) as u64) >> 24) as i32 }
+pub(crate) fn within(k: u32, n: i32) -> i32 { (((k >> 8) as u64 * n.max(0) as u64) >> 24) as i32 }
 /// A number for something of a stone's own, from 0 to under `n`.
 pub fn dice(own: u32, what: i32, n: i32) -> i32 { within(hash(own as i32, what, 0, 77), n) }
 /// How far a side of it stands out, in quarters of a grain, or sits back.

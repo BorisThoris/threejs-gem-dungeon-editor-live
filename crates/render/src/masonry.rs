@@ -88,7 +88,7 @@ pub fn blocks(f: &Floor, w: &Wall, biome: u8, slabs: &mut Vec<Slab>) {
 
 #[cfg(test)]
 mod tests {
-    use crate::level::Level;
+    use crate::level::{Level, WALL};
     use gem_core::{World, map::Biome};
 
     #[test]
@@ -105,6 +105,9 @@ mod tests {
         assert!(l.slabs.len() > whole + 8, "{} faces, {whole} before", l.slabs.len());
         let raw: Vec<_> = l.slabs.iter().filter(|s| s.meta[3] == super::RAW).collect();
         assert!(raw.len() > 8 && raw.iter().all(|s| s.program() == crate::level::Program::Built), "{} broken faces", raw.len());
+        // And what nobody has touched shows the same stones as before.
+        let face: Vec<_> = l.slabs.iter().filter(|s| s.meta[3] == 0 && [WALL, WALL + 1, WALL + 2, WALL + 3].contains(&(s.meta[0] & 15)) && (s.pos[0] == 7. || s.pos[0] == 8.) && s.pos[1] >= 8. && s.pos[1] < 9.).collect();
+        assert!(face.len() > 2 && face.iter().all(|s| s.meta[0] & crate::pages::PAGED != 0), "{} of {}", face.iter().filter(|s| s.meta[0] & crate::pages::PAGED != 0).count(), face.len());
         assert!(super::RAW == 126 && include_str!("shaders/level.wgsl").contains("meta_.w == 126u"), "127 is taken, and the shader asks for this very number");
         let t = l.texels[8 * crate::level::MAP + 7];
         assert!(t[0] == 0 && t[2] > 0 && t[1] > 0, "one can look through it, over a sill: {t:?}");

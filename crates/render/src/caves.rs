@@ -2,7 +2,7 @@
 //! about as `Form` says, so that no wall runs straight and none stands plumb, and the roof hangs as the ground lies. Its surface is
 //! on the page of `pages`, a strip to a face, as `rock` in core tells it, and `rock.wgsl` reads it there.
 
-use crate::level::{CEILING, CEILINGS, EDGES, FLOOR, SKIN, SUNK, Slab, toothed, WALL, WATER, bent, leans, lifts, snap, solid};
+use crate::level::{CEILING, CEILINGS, EDGES, FLOOR, SUNK, Slab, WALL, WATER, bent, leans, lifts, snap, solid};
 use gem_core::form::Form;
 use crate::fields::Face;
 use crate::pages::Pages;
@@ -26,17 +26,6 @@ impl<'a> Caves<'a> {
     fn shaft(&self, x: i32, y: i32) -> bool { self.shafts.contains(&((y * self.f.w + x) as usize)) || (self.gone)(x, y) }
     /// Is this open ground that nobody made?
     pub fn has(&self, x: i32, y: i32) -> bool { self.any && self.f.wild(x, y) }
-
-    /// Do the stones of a wall that nobody finished stand before one end of this rock, `(a, b)`, seen from the open tile `(x, y)`? `s`:
-    /// that end, along the face.
-    fn behind(&self, (x, y): (i32, i32), (a, b): (i32, i32), s: i32) -> bool {
-        // The room is beside the rock there, and sees it on this side.
-        let (dx, dy) = (a - x, b - y);
-        let (p, q) = (a + dy.abs() * s, b + dx.abs() * s);
-        if solid(self.f, p, q) || self.has(p, q) { return false; }
-        let k = [(-1, 0), (0, -1), (1, 0), (0, 1)].iter().position(|d| (p + d.0, q + d.1) == (a, b)).unwrap();
-        toothed(self.form, self.f, p, q, k)[(dx + dy < 0) as usize]
-    }
 
     /// How high the roof is at a corner. What is built there has the say, and the lowest of it.
     fn roof(&self, x: i32, y: i32) -> f32 {
@@ -75,9 +64,9 @@ impl<'a> Caves<'a> {
             let (a, b) = (x + dx, y + dy);
             let ends = EDGES[k].0;
             let (low, high) = (ends.map(|c| own[c]), ends.map(|c| roof[c]));
-            let mut face = |low: [f32; 2], high: [f32; 2], by: u8, less: [f32; 2]| {
+            let mut face = |low: [f32; 2], high: [f32; 2], by: u8| {
                 let from = slabs.len();
-                bent(self.form, slabs, (x, y), k, low, high, f.ground[i], [WALL + k as u8, biome, by, CAVE], [0; 2], less);
+                bent(self.form, slabs, (x, y), k, low, high, f.ground[i], [WALL + k as u8, biome, by, CAVE], [0; 2]);
                 if slabs.len() == from { return; }
                 let (lo, hi) = ((low[0].min(low[1]) * LUMPS as f32 / STEP as f32).floor() as i32 * STEP, (high[0].max(high[1]) * LUMPS as f32 / STEP as f32).ceil() as i32 * STEP);
                 let ends = pages.face(Face { at: (a, b), side: (k + 2) % 4, low: lo, high: hi - lo, soil: Soil::Rock });
@@ -85,11 +74,13 @@ impl<'a> Caves<'a> {
             };
             if solid(f, a, b) {
                 let (sx, sy) = (dy.abs(), dx.abs());
-                face(low, high, solid(f, x - sx, y - sy) as u8 | (solid(f, x + sx, y + sy) as u8) << 1 | 4 | 8, [-1, 1].map(|s| if self.behind((x, y), (a, b), s) { SKIN } else { 0. }));
+                // 16 and 32: the rock ends there, and has an edge.
+                let ends = |s: i32| !solid(f, x + sx * s, y + sy * s) && !solid(f, a + sx * s, b + sy * s);
+                face(low, high, solid(f, x - sx, y - sy) as u8 | (solid(f, x + sx, y + sy) as u8) << 1 | 4 | 8 | (ends(-1) as u8) << 4 | (ends(1) as u8) << 5);
             } else {
                 let (up, hangs) = (lie(a, b), over(a, b));
-                face(low, EDGES[k].1.map(|c| up[c]), 0, [0.; 2]);
-                face([0, 1].map(|n| hangs[EDGES[k].1[n]].min(high[n])), high, 4, [0.; 2]);
+                face(low, EDGES[k].1.map(|c| up[c]), 0);
+                face([0, 1].map(|n| hangs[EDGES[k].1[n]].min(high[n])), high, 4);
             }
         }
     }

@@ -2244,6 +2244,23 @@ pub mod masonry {
     pub const TOOTH: i32 = 3;
     pub const LOOKS: i32 = 6;
 }
+/// How a wall that nobody has touched looks: see `crate::facing`.
+pub mod facing {
+    /// How sound the ground has to be to hold up a wall, of 255 taken from it; how far the wall is down at the worst, and over how many grains that
+    /// goes, for it gives as a whole; and how far one floor lies under the next, in 64ths of a tile.
+    pub const HOLDS: i32 = 60;
+    pub const SINKS: i32 = 4;
+    pub const WIDE: i32 = 30;
+    pub const DOWN: i32 = 512;
+    /// In quarters of a grain: how far the mortar lies back, and how much further one broke at its edges for every step a way of building is rougher.
+    pub const MORTAR: i32 = 5;
+    pub const BROKE: i32 = 2;
+    /// Nothing of a stone stands out further, for whoever walks by.
+    pub const OUTEST: i32 = 11;
+    /// How much lighter or darker one stone is than another, in quarters of a step; and how dark rock is that is soft.
+    pub const UNLIKE: i32 = 3;
+    pub const SOFT: i32 = -2;
+}
 /// What the years before anybody came did to what was built: see `crate::age`.
 pub mod age {
     /// How old what is built is on the first floor; the third is a third as old. In so many steps.

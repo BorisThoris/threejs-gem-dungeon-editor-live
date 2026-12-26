@@ -29,6 +29,26 @@ const NICKS: u32 = 1 << 24;
 impl Form {
     /// What bends there are in a corner's way besides its three.
     pub fn more(&self, x: i32, y: i32) -> &[Bend] { self.more.get(&(y * (self.w + 1) + x)).map_or(&[], |v| v) }
+    /// Without what is told of a face as if by hand, for those sides of open tiles that are built of `real` stones: those stand where they lie, square and
+    /// upright, and what is off them is off the stones. Where earth has come through it stays, for there it lies.
+    pub fn laid(mut self, f: &Floor, real: impl Fn(i32, i32, usize) -> bool) -> Form {
+        let (w, wide) = (self.w, self.w + 1);
+        let mut square: BTreeSet<i32> = BTreeSet::new();
+        for y in 0..self.h { for x in 0..w { for k in 0..4 {
+            if !f.tiles[(y * w + x) as usize].open() || !real(x, y, k) { continue; }
+            let c = y * wide + x;
+            square.extend([[c, c + wide], [c, c + 1], [c + 1, c + wide + 1], [c + wide, c + wide + 1]][k]);
+        } } }
+        self.bites.retain(|i, b| b.torn || !real(i / 4 % w, i / 4 / w, (i % 4) as usize));
+        self.nicks.retain(|i, _| !square.contains(i));
+        for i in &square { self.at[*i as usize] = Corner::default(); }
+        let kept: BTreeSet<u32> = self.bites.values().map(|b| b.tag).chain(self.nicks.keys().map(|i| NICKS + *i as u32 * 2)).flat_map(|t| [t, t + 1]).collect();
+        for (i, v) in &mut self.more {
+            v.retain(|b| kept.contains(&b.tag));
+            if square.contains(i) { for b in v { b.off = [0; 2]; } }
+        }
+        self
+    }
     /// What is wrong with the face on side `k` of an open tile: west, north, east, south.
     pub fn bite(&self, x: i32, y: i32, k: usize) -> Option<Bite> { self.bites.get(&((y * self.w + x) * 4 + k as i32)).copied() }
 

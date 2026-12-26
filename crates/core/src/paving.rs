@@ -499,7 +499,7 @@ fn off(a: [i32; 2], b: [i32; 2], u: i32, v: i32) -> i64 {
 /// How many are thrown for a stone.
 const DICE: usize = 15;
 /// The rock of the quarry, `deep` grains down in it, looked up in what `bedded` says of all of it.
-fn rock(deep: i32) -> i32 {
+pub(crate) fn rock(deep: i32) -> i32 {
     static ALL: std::sync::OnceLock<Vec<i8>> = std::sync::OnceLock::new();
     ALL.get_or_init(|| (0..QUARRY).map(|d| blocks::bedded(d, THIN.0, THIN.1, BEDS) as i8).collect())[deep.rem_euclid(QUARRY) as usize] as i32
 }

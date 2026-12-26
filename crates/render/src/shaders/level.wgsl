@@ -137,32 +137,45 @@ fn raw(m: Mid) -> bool { return m.meta_.w == 126u; }
 /// Where on the page of `pages` a slab marked `PAGED` has its grains (t0: colour, t1: lean and glow), all in grains: from which corner on, how many
 /// each way, how far from there this place is, and which way it is seen squeezed. `open_`: what lies beside it there is beside it here.
 const ACROSS: u32 = 85u;
-struct Mine { from_: vec2f, size: vec2f, at: vec2f, along: vec2f, turned: bool, open_: bool }
+const UNDER: f32 = -8.0;
+struct Mine { from_: vec2f, size: vec2f, at: vec2f, along: vec2f, turned: bool, open_: bool, /// Whether it is a wall, and nothing that hangs.
+    stands: bool }
 fn mine_of(m: Mid, along: vec2f) -> Mine {
-    let code = u32(max(m.base, 0.0)); let cell = code / 64u; let turned = (code & 1u) == 1u;
-    let size = m.size * GRAINS; let at = m.uv * size; let kind = m.meta_.x & 15u;
-    return Mine(vec2f(f32(cell % ACROSS), f32(cell / ACROSS)) * GRAINS + vec2f(0.0, f32((code / 2u) & 31u)), select(size, size.yx, turned), select(at, at.yx, turned), select(along, along.yx, turned), turned, kind < 2u && (code & 63u) == 0u);
+    let code = u32(max(m.base, 0.0)); let cell = code / 64u; let kind = m.meta_.x & 15u;
+    // The side of a beam never lies turned: what stands and is marked so is a wall.
+    let laid_ = (code & 1u) == 1u && kind >= 2u; let turned = (code & 1u) == 1u && !laid_;
+    let size = m.size * GRAINS; let at = m.uv * size;
+    let first = vec2f(f32(cell % ACROSS), f32(cell / ACROSS)) * GRAINS; let row = f32((code / 2u) & 31u);
+    if (laid_) {
+        // By where it is in the world: its foot may follow the ground, and a step beside it takes in only a part of a tile. `row`: how high its top is.
+        let p = dot(m.at.xy, abs(way_of(kind).side.xy));
+        return Mine(first, size, vec2f(p - floor(p - m.uv.x * m.size.x + 0.001), row + UNDER - m.at.z) * GRAINS, along, false, true, true);
+    }
+    return Mine(first + vec2f(0.0, row), select(size, size.yx, turned), select(at, at.yx, turned), select(along, along.yx, turned), turned, kind < 2u && (code & 63u) == 0u, false);
 }
 /// How far along, in grains, one sees past the edge of a stone down into a joint, or past a high stone's onto a low one: the first grain whose
 /// height the look comes down to. And how far under its top it meets it: more than nothing is the side of a stone. What stands out furthest lies in the plane of the slab.
 const HIGHEST: f32 = 1.5;
 const SUNK: f32 = 4.0;
-/// No joint is so deep. Where the look goes in there the stones have parted, and that is told by adding `GAPES` to how far under.
+/// The same for a wall, whose stones stand out further; and where one is gone one sees in to those behind it.
 const PARTED: f32 = 4.0;
 const GAPES: f32 = 10.0;
+const JUTS: f32 = 2.75;
+const BEHIND: f32 = 16.0;
 fn sunk_to(mine: Mine, look: vec3f, w: Way) -> vec3f {
-    let by = vec2f(dot(look, w.side), -dot(look, w.top)) / max(-dot(look, w.out_), 0.001);
-    let slant = by * min(1.0, 5.0 / max(length(by), 0.001));
+    let top_ = select(HIGHEST, JUTS, mine.stands); let all_ = select(SUNK, BEHIND, mine.stands);
+    let by = vec2f(dot(look, w.side) * (w.side.x + w.side.y), -dot(look, w.top)) / max(-dot(look, w.out_), 0.001);
+    let slant = by * min(1.0, 7.0 / max(length(by), 0.001));
     var deep = 0.0; var under = 0.0; var gapes = 0.0;
-    // Steps of a quarter of a grain, as heights are, or a level top would be passed by a little and taken for the side of a stone.
-    for (var i = 0; i < 17; i++) {
+    // Steps of a quarter of a grain, as heights are, or a level top would be passed by a little and taken for the side of a stone. Longer ones behind a wall's face.
+    for (var i = 0; i < select(17, 33, mine.stands); i++) {
         let high = textureLoad(t1, vec2i(floor(mine.from_ + mine.at + slant * deep)), 0).b * 63.75 - 16.0;
-        if (i == 0 && high < -PARTED) { gapes = GAPES; }
-        under = max(deep - HIGHEST + high, 0.0);
-        if (HIGHEST - high <= deep) { break; }
-        deep += SUNK / 16.0;
+        if (i == 0 && !mine.stands && high < -PARTED) { gapes = GAPES; }
+        under = max(deep - top_ + high, 0.0);
+        if (top_ - high <= deep) { break; }
+        if (deep < SUNK) { deep += SUNK / 16.0; } else { deep += 0.75; }
     }
-    return vec3f(slant * min(deep, SUNK), under + gapes);
+    return vec3f(slant * min(deep, all_), under + gapes);
 }
 
 /// Ribs and bosses: each is a box under the roof, `deep` grains deep, and out of it is carved what is on the page. Where a look goes past that nothing is drawn, and
@@ -241,7 +254,8 @@ fn carved(from_: vec2f, deep: f32, look: vec3f, under: f32) -> vec3f {
     var into = vec3f(0.0);
     if (paged && mine.open_ && s.fine < 1.2) { into = sunk_to(mine, m.at - g.eye.xyz, w); }
     // What hangs under a roof has no foot for anything to climb.
-    if (paged && wall) { here.base = m.at.z - 9.0; }
+    let hangs = paged && wall && !mine.stands;
+    if (hangs) { here.base = m.at.z - 9.0; } else if (mine.stands && paged) { here.base = m.at.z - edges(m).w; here.meta_.x &= 127u; }
     for (var k = 0; k < s.looks; k++) {
         let q = uv + s.along / size * ((f32(k) + 0.5) / f32(s.looks) - 0.5);
         if (paged) {
@@ -255,7 +269,7 @@ fn carved(from_: vec2f, deep: f32, look: vec3f, under: f32) -> vec3f {
         else if (wall) { let c = textureSampleGrad(wall_color, chunky, q, layer, gx, gy); color += c.rgb; high += c.a; aux += textureSampleGrad(wall_aux, chunky, q, layer, gx, gy); }
         else { let c = textureSampleGrad(flat_color, chunky, q, layer, gx, gy); color += c.rgb; high += c.a; aux += textureSampleGrad(flat_aux, chunky, q, layer, gx, gy); }
     }
-    color *= seam / f32(s.looks); aux /= f32(s.looks);
+    color *= select(seam, 1.0, paged && mine.stands) / f32(s.looks); aux /= f32(s.looks);
     // A page of stones says it itself.
     high = select(high / f32(s.looks), clamp(0.5 + (aux.b * 63.75 - 16.0) * 0.15, 0.0, 1.0), paged);
     var t = vec3f(aux.rg * 2.0 - 1.0, 0.0);
@@ -267,13 +281,23 @@ fn carved(from_: vec2f, deep: f32, look: vec3f, under: f32) -> vec3f {
     var n = normalize(side * t.x + top * t.y + select(out_, facet, (wall || kind == 1u) && dot(facet, out_) > 0.5) * t.z);
     if (!wall && kind != 1u && any(m.lean != vec2f(0.0))) { n = normalize(n + vec3f(m.lean, 0.0)); }
     // The side of a stone faces whoever looks into the joint, and the deeper down the less light gets there.
-    if (into.z > 0.3) { let l = into.xy / max(length(into.xy), 0.001); n = normalize(out_ * 0.35 - side * l.x + top * l.y); color *= max(0.72 - 0.2 * into.z, select(0.25, 0.06, into.z >= GAPES)); }
+    if (into.z > 0.3) { let l = into.xy / max(length(into.xy), 0.001); n = normalize(out_ * 0.35 - side * l.x * (side.x + side.y) + top * l.y); color *= max(0.72 - 0.2 * into.z, select(0.25, 0.06, into.z >= GAPES)); }
     var glow = aux.a; var gloss = 0.06;
     if (g.gas.y > 0.5 && g.sun.w > 0.5 && kind != 1u && !water) { let on = lies_built(color, m.at, out_, select(9.0, m.uv.y * m.size.y, wall && (by & 4u) == 0u)); color = on.rgb; gloss = max(gloss, on.gloss); }
     let e = edges(m);
     // Earth that has come through a wall, or lies on the land: grain by grain what the bank has under that name, as in the heap before
     // it. Round the hole what is broken sticks out, the pale stones of it further and the dark joints less.
     var earth = m.meta_.w == 127u && kind != 1u;
+    // Three kinds of face that are never one: what was inside a wall, a crack overhead and a hole there. Noise is long written out, so
+    // they ask for it here, each at places of its own.
+    var bits = vec4f(0.0);
+    if (m.meta_.w >= 100u && m.meta_.w < 127u) {
+        let p = floor(select(m.at.xy, vec2f(dot(m.at, side), m.at.z), wall) * GRAINS); let q = p / GRAINS;
+        var a = q * 3.1; var b = a + 17.0; var c = q * 11.0; var d = c + 5.0;
+        if (raw(m)) { a = p * 0.37; b = p * 0.5 + 3.0; c = p * 0.5 + 19.0; }
+        else if (m.meta_.w == 120u) { a = p * 0.17; b = p * 0.3; c = b + 9.0; }
+        bits = vec4f(noise(a), noise(b), noise(c), noise(d));
+    }
     if (earth) {
         if (wall && lap(by, e) < 0.02 + 0.22 * smoothstep(0.04, 0.16, luma(color))) { earth = false; color *= 0.6; }
         else {
@@ -286,14 +310,14 @@ fn carved(from_: vec2f, deep: f32, look: vec3f, under: f32) -> vec3f {
     let ao = dark(by, wall, e);
     if (wall) {
         // Behind earth there is only more of it.
-        if (!earth && !raw(m) && !paged) { let k = broken(m.at, out_, layer, gx, gy, color, n); color = k.color; n = k.n; glow *= k.whole; gloss *= k.whole; }
+        if (!earth && !raw(m) && !hangs) { let k = broken(m.at, out_, layer, gx, gy, color, n); color = k.color; n = k.n; glow *= k.whole; gloss *= k.whole; }
     }
     if (raw(m)) {
         // No face was ever dressed there. Pale and rough, and darker towards the edges of each stone.
         let q = floor(select(m.at.xy, vec2f(dot(m.at, side), m.at.z), wall) * GRAINS);
-        let rough = noise(q * 0.37) * 0.6 + hash(q) * 0.4;
+        let rough = bits.x * 0.6 + hash(q) * 0.4;
         color = mix(color, vec3f(dot(color, vec3f(0.3, 0.5, 0.2))), 0.35) * (0.48 + 0.6 * rough);
-        n = normalize(n + (side * (noise(q * 0.5 + 3.0) - 0.5) + top * (noise(q * 0.5 + 19.0) - 0.5)) * 1.2);
+        n = normalize(n + (side * (bits.y - 0.5) + top * (bits.z - 0.5)) * 1.2);
         glow = 0.0; gloss = 0.02;
     }
     if (kind == 1u) { color *= 0.8; }

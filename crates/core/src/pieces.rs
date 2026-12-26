@@ -153,7 +153,7 @@ pub(crate) fn built_of(p: &bond::Plot) -> Option<(f32, f32)> { matches!(p.is, Is
 impl Floor {
     pub fn inside(&self, x: i32, y: i32) -> bool { x >= 0 && y >= 0 && x < self.w && y < self.h }
     /// A stone as whoever cut it cut that one, and as it is now. None: it is out.
-    fn cut(&self, s: &Stone, hung: &[(i32, i32)]) -> Option<Piece> {
+    pub(crate) fn cut(&self, s: &Stone, hung: &[(i32, i32)]) -> Option<Piece> {
         let i = (s.y * self.w + s.x) as usize;
         let block = match self.walls.at(s.x, s.y) { Some(w) => Some(w.block(s.key).filter(|b| b.there)?), None => None };
         let way = &WAYS[self.walls.plots[i].way as usize];
@@ -201,7 +201,7 @@ impl Floor {
         of.map(|s| (s, much))
     }
     /// The tiles of wall that something hangs on.
-    fn hung(&self) -> Vec<(i32, i32)> { self.things.iter().filter(|t| is_hung(t.kind)).map(|t| { let o = t.out(); ((t.x - o.0 * 0.5).floor() as i32, (t.y - o.1 * 0.5).floor() as i32) }).collect() }
+    pub(crate) fn hung(&self) -> Vec<(i32, i32)> { self.things.iter().filter(|t| is_hung(t.kind)).map(|t| { let o = t.out(); ((t.x - o.0 * 0.5).floor() as i32, (t.y - o.1 * 0.5).floor() as i32) }).collect() }
     /// What a stone is joined to, and where it can be seen.
     fn joined(&self, meets: &[Meet], s: &Stone, to: &mut Vec<Joint>) {
         let (id, own) = (Id::new(s.x, s.y, 0, s.key as u32), WAYS[self.walls.plots[(s.y * self.w + s.x) as usize].way as usize].joint);
