@@ -4681,7 +4681,7 @@ pub mod beds {
         Row { weighs: 4000, bed: 96, spans: 832, rests: 20, swells: 24, lasts: 10, runs: 0, vaults: true, stuff: Stuff::Limestone, rgb: [168, 160, 140], heaps: Stuff::Gravel },
         Row { weighs: 3700, bed: 96, spans: 704, rests: 18, swells: 23, lasts: 8, runs: 0, vaults: true, stuff: Stuff::Sandstone, rgb: [164, 124, 86], heaps: Stuff::Sand },
         Row { weighs: 4000, bed: 24, spans: 320, rests: 16, swells: 22, lasts: 3, runs: 0, vaults: false, stuff: Stuff::Slate, rgb: [66, 74, 88], heaps: Stuff::Gravel },
-        Row { weighs: 2200, bed: 32, spans: 256, rests: 16, swells: 22, lasts: 4, runs: 0, vaults: false, stuff: Stuff::Coal, rgb: [34, 32, 36], heaps: Stuff::Gravel },
+        Row { weighs: 2200, bed: 32, spans: 256, rests: 16, swells: 22, lasts: 4, runs: 0, vaults: false, stuff: Stuff::Coal, rgb: [34, 32, 36], heaps: Stuff::Coal },
         Row { weighs: 4096, bed: 128, spans: 896, rests: 20, swells: 24, lasts: 10, runs: 0, vaults: true, stuff: Stuff::Granite, rgb: [104, 102, 108], heaps: Stuff::Gravel },
         Row { weighs: 4096, bed: 16, spans: 0, rests: 1, swells: 16, lasts: 0, runs: 5, vaults: false, stuff: Stuff::Sand, rgb: [122, 108, 80], heaps: Stuff::Sand },
     ];

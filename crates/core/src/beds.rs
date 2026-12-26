@@ -144,7 +144,7 @@ pub enum Does { /// It has begun to give, there.
     Warns(u32), /// Crumbs of what lies over it trickle out.
     Trickles(u32, Ground), /// It pours, and so raises dust where it comes down.
     Pours(u32, Ground), /// It has let go.
-    Goes(u32), /// The underside over that tile is another one.
+    Goes(u32, Ground), /// The underside over that tile is another one.
     Opens(u32), /// Some of it has come down, and whether that strikes.
     Lands(u32, Ground, bool), /// That one holds after all.
     Holds(u32) }
@@ -453,8 +453,8 @@ impl Beds {
         for (n, (_, c, k)) in goes.into_iter().enumerate() {
             // So many in a step, however many were to come down in it.
             if n >= FALL { self.pieces[k].goes = 1; continue; }
-            self.lets_go(c, k);
-            does.extend([Does::Goes(c), Does::Opens(c)]);
+            let of = self.lets_go(c, k);
+            does.extend([Does::Goes(c, of), Does::Opens(c)]);
         }
         busy |= self.runs(&mut does);
         busy |= self.drops(&mut does);
@@ -469,7 +469,7 @@ impl Beds {
         does
     }
     /// That much of its lowest bed is a lump in the air now.
-    fn lets_go(&mut self, c: u32, k: usize) {
+    fn lets_go(&mut self, c: u32, k: usize) -> Ground {
         let thick = self.pieces[k].thick;
         let col = &mut self.cols[c as usize];
         let b = col[0];
@@ -488,6 +488,7 @@ impl Beds {
         (self.pieces[k].over, self.pieces[k].goes, self.pieces[k].bends) = (0, 0, 0);
         self.roof[c as usize] = self.under(c);
         (self.look, self.rev) = (true, self.rev + 1);
+        b.of
     }
     fn quarter(&self, c: u32, part: u8) -> [usize; CELLS / 4] {
         let (all, half) = (self.cells(c as usize), ACROSS / 2);
@@ -719,7 +720,7 @@ impl World {
                 }
                 Does::Trickles(c, of) => { let (x, y, i) = place(self, c); self.beds_crumble(x, y, self.floor.ceil[i], of, 1, i as u32); }
                 Does::Pours(c, of) => { let (x, y, i) = place(self, c); self.beds_crumble(x, y, self.floor.ceil[i], of, 1, i as u32); self.beds_dusts(x, y, of, i as u32); }
-                Does::Goes(c) => { let (x, y, i) = place(self, c); self.beds_crumble(x, y, self.floor.ceil[i], self.floor.beds.lumps.last().map_or(Ground::Earth, |l| l.of), CRUMBS, i as u32); }
+                Does::Goes(c, of) => { let (x, y, i) = place(self, c); self.beds_crumble(x, y, self.floor.ceil[i], of, CRUMBS, i as u32); }
                 Does::Opens(c) => { let (_, _, i) = place(self, c); self.floor.ceil[i] = self.floor.beds.under(c) as f32 / TILE as f32; self.floor.opened.push(i); }
                 Does::Holds(c) => {
                     let (x, y, i) = place(self, c);
@@ -835,6 +836,9 @@ impl World {
     /// Find a real three-by-three patch with at least a tile of the requested bed above every slab.
     /// The observer stands three tiles south, looking north. Only open a world after finding a match.
     pub fn lab_beneath(seed: u32, of: Ground) -> World {
+        Self::lab_beneath_at_least(seed, of, TILE)
+    }
+    fn lab_beneath_at_least(seed: u32, of: Ground, thick: i32) -> World {
         for s in (0..400).map(|k| seed.wrapping_add(k)) {
             let mut country = Country { land: Cow::Owned(Floor::land(s)), all: vec![], lies: vec![] };
             for depth in 1..=2 {
@@ -856,7 +860,7 @@ impl World {
                             if f.room_at[j] != r as i16 || !f.tiles[j].open() { return false; }
                             let col = country.over(&whole, j, j);
                             let Some(bed) = col.beds.first() else { return false; };
-                            bed.of == of && bed.hi - bed.lo >= TILE
+                            bed.of == of && bed.hi - bed.lo >= thick
                         };
                         if (y - 1..=y + 1).any(|yy| (x - 1..=x + 1).any(|xx| !fits(xx, yy))) { continue; }
                         let mut w = World::lab_on(f.clone());
@@ -885,6 +889,44 @@ impl World {
             self.building.falls.push(f);
         } }
     }
+}
+
+#[test]
+fn coal_from_a_generated_cave_in_can_be_burned_after_reload() {
+    use crate::flow::Why;
+
+    let mut w = World::lab_beneath_at_least(188, Ground::Coal, TILE / lie::CELLS);
+    let (x, y) = (w.player.x as i32, w.player.y as i32 - 3);
+    println!("seed {} floor {}: coal over {x},{y}", w.seed, w.depth);
+    let before = w.pools.all_of(Stuff::Coal);
+    let spent = w.pools.gone(Stuff::Coal, Why::Used);
+    let sunk = w.pools.gone(Stuff::Coal, Why::Sunk);
+    let r = &w.floor.rooms[w.floor.room_of(x as f32 + 0.5, y as f32 + 0.5) as usize];
+    w.lab_unroof(r.x, r.y, r.x + r.w, r.y + r.h);
+    for _ in 0..1800 {
+        w.player.lives = 9;
+        w.step(&crate::Input::default());
+        if w.floor.beds.still { break; }
+    }
+    let (fell, tracked) = w.floor.beds.books(Ground::Coal);
+    assert!(fell > 0 && fell == tracked, "{fell} fell and {tracked} remains accounted for");
+    let made = w.floor.beds.given(Ground::Coal) as f32 / FULL;
+    let accounted = w.pools.all_of(Stuff::Coal) - before + w.pools.gone(Stuff::Coal, Why::Used) - spent + w.pools.gone(Stuff::Coal, Why::Sunk) - sunk;
+    assert!(made > 0. && (made - accounted).abs() < 0.001, "{made} fell, {accounted} entered the floor");
+    let mut back = World::resume(&w.save_exact()).expect("the collapse has an exact save");
+    assert_eq!(back.floor.beds.books(Ground::Coal), (fell, tracked));
+    assert_eq!(back.pools.all_of(Stuff::Coal), w.pools.all_of(Stuff::Coal));
+    let cell = back.pools.cells.iter().find(|c| c.stuff == Stuff::Coal).expect("coal at the foot of the fall");
+    let (a, b) = back.pools.spot(cell.at);
+    let spent = back.pools.gone(Stuff::Coal, Why::Used);
+    back.lab_light_only(a, b);
+    for _ in 0..600 {
+        back.player.lives = 9;
+        back.step(&crate::Input::default());
+        if back.pools.gone(Stuff::Coal, Why::Used) > spent { break; }
+    }
+    assert!(back.pools.gone(Stuff::Coal, Why::Used) > spent, "fallen coal feeds the fire");
+    back.audit().unwrap();
 }
 
 #[test]
