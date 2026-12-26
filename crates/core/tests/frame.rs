@@ -145,7 +145,11 @@ fn there_is_no_more_of_it_after_a_bomb_than_there_was() {
 fn what_you_push_does_not_hurt_you() {
     let (mut tried, mut hurt) = (0, 0);
     for n in 0..3 {
-        let mut w = lab();
+        // Test contact with the pieces in a room with no lower floor to fall into.
+        let mut floor = Floor::lab(5);
+        floor.depth = tuning::FLOORS;
+        let mut w = World::lab_on(floor);
+        w.mobs.clear();
         w.lab_pillar(8.5, 7.5);
         w.lab_bomb(7.2 + n as f32 * 0.4, 7.);
         for _ in 0..900 { w.player.lives = 9; (w.player.x, w.player.y) = (3.5, 10.5); w.step(&Input::default()); }
