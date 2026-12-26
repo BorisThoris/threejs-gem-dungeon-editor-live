@@ -28,11 +28,11 @@ pub enum Place { Own, Made(Made), Kind(RoomKind), /// The country over the dunge
     Elder, /// A room of the Moss with roots over it.
     Roots }
 impl Place {
-    pub const ALL: [Place; 36] = { use RoomKind::*; [Place::Own, Place::Made(Made::Cistern), Place::Made(Made::Oilstore), Place::Made(Made::Smithy), Place::Made(Made::Nest), Place::Made(Made::Kitchen), Place::Made(Made::Overgrown), Place::Made(Made::Rot), Place::Made(Made::Sluice), Place::Made(Made::Slagvault),
+    pub const ALL: [Place; 37] = { use RoomKind::*; [Place::Own, Place::Made(Made::Cistern), Place::Made(Made::Oilstore), Place::Made(Made::Smithy), Place::Made(Made::Nest), Place::Made(Made::Kitchen), Place::Made(Made::Overgrown), Place::Made(Made::Rot), Place::Made(Made::Sluice), Place::Made(Made::Slagvault),
         Place::Kind(Start), Place::Kind(Exit), Place::Kind(Normal), Place::Kind(Treasure), Place::Kind(Shop), Place::Kind(Shrine), Place::Kind(Vault), Place::Kind(Arena), Place::Kind(Memory), Place::Kind(Ledger), Place::Kind(Trap), Place::Kind(Secret), Place::Kind(Boss),
         Place::Land,
         Place::Made(Made::Still),
-        Place::Made(Made::Sump), Place::Made(Made::Caldera),
+        Place::Made(Made::Sump), Place::Made(Made::Caldera), Place::Made(Made::Icehouse),
         Place::Elder,
         Place::Made(Made::Draft),
         Place::Made(Made::Washhouse), Place::Levels,
@@ -141,7 +141,7 @@ impl World {
         }
         for q in w.props.iter().filter(|q| !w.floor.things[q.thing].gone) { if let Some((f, _)) = crate::props::stance(&w.floor.things[q.thing]) { let _ = write!(o, " prop={},{:.2},{:.2},{:.2},{}", q.thing, q.left, q.hole.0, q.hole.1, body_text(f, &q.body)); } }
         for l in &w.lost { if let Some(s) = World::shard_text(l) { let _ = write!(o, " shard={s},{}", body_text(l.figure, &l.body)); } }
-        for m in w.mobs.iter().filter(|m| !m.gone && m.mode != Mode::Dead) {
+        for m in w.mobs.iter().filter(|m| (!m.gone || w.icehouse_held(m.id)) && m.mode != Mode::Dead) {
             let b = if m.body.skin.is_empty() { "whole".into() } else { body_text(m.figure(), &m.body) };
             let _ = write!(o, " mob={:?},{:.2},{:.2},{:.2},{:.3},{},{},{},{},{b}", m.kind, m.x, m.y, m.h, m.face, m.hp, m.max_hp, m.clad as u8, (m.mode == Mode::Sleep) as u8);
             if m.body.ill > 0. || m.body.drawn { let _ = write!(o, " ill={:.2},{}", m.body.ill, m.body.drawn as u8); }
@@ -304,6 +304,7 @@ impl World {
             }
         }
         // What had come down is down, and what was set up since holds what it holds.
+        w.icehouse_read();
         w.support_settles();
         w.building.rests = crate::support::rests(&w.floor);
         w.sim.dirty = true;

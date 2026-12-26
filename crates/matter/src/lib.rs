@@ -53,6 +53,7 @@ pub mod garden;
 mod holds;
 pub mod machines;
 mod caldera;
+mod icehouse;
 pub mod roots;
 pub mod joint;
 pub mod lay;
@@ -332,6 +333,7 @@ figures! {
     /// The moving pan and its iron face. The face's Open pose selects one of ten cuts.
     PuzzlePlate PlateFace
     Vent Bulge Shard
+    Icefast Sunk
 }
 impl Figure {
     /// A piece that can be lifted by itself, even when it has lost its head.
@@ -401,6 +403,7 @@ pub fn figure(m: &mut sdf::Model, f: Figure, act: Act, t: f32) {
         Moth => vermin::moth(m, t),
         Wisp => vermin::wisp(m, t),
         Vagrant | Robber | Ratcatcher | Courier | Pilgrim => delvers::build(m, f, act, t),
+        Icefast | Sunk => icehouse::build(m, f, act, t),
         Vent | Bulge | Shard => caldera::build(m, f, act, t),
         StairArch => doors::arch(m),
         DoorTimber | DoorStone | DoorMoss | DoorCistern | DoorEmber | DoorBone | DoorVault | Bars | Grate | Frame => doors::build(m, f),

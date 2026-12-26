@@ -33,13 +33,15 @@ pub enum Made { /// Sleepers lying in black water, and a dry way round them.
     Limepit,
     /// A seam of slag relieved by vents through the floor.
     Caldera,
+    /// A frozen tarn beside sleepers sealed in ice.
+    Icehouse,
 }
-crate::pack::pack_enum!(Made { Cistern, Oilstore, Smithy, Nest, Kitchen, Overgrown, Rot, Still, Sump, Reliquary, Sluice, Slagvault, Draft, Washhouse, Limepit, Caldera });
+crate::pack::pack_enum!(Made { Cistern, Oilstore, Smithy, Nest, Kitchen, Overgrown, Rot, Still, Sump, Reliquary, Sluice, Slagvault, Draft, Washhouse, Limepit, Caldera, Icehouse });
 impl Made {
-    pub const ALL: [Made; 14] = [Made::Cistern, Made::Oilstore, Made::Smithy, Made::Nest, Made::Kitchen, Made::Overgrown, Made::Rot,
+    pub const ALL: [Made; 15] = [Made::Cistern, Made::Oilstore, Made::Smithy, Made::Nest, Made::Kitchen, Made::Overgrown, Made::Rot,
         Made::Sluice, Made::Slagvault,
         Made::Still,
-        Made::Sump, Made::Caldera,
+        Made::Sump, Made::Caldera, Made::Icehouse,
         // `Reliquary` is not built yet: whoever builds it puts it here, and in `Place::ALL`.
         Made::Washhouse,
         Made::Limepit,
@@ -47,7 +49,7 @@ impl Made {
     pub fn name(self) -> &'static str { match self { Made::Cistern => "cistern", Made::Oilstore => "oilstore", Made::Smithy => "smithy", Made::Nest => "nest", Made::Kitchen => "kitchen", Made::Overgrown => "overgrown", Made::Rot => "rot",
         Made::Sluice => "sluice", Made::Slagvault => "slagvault",
         Made::Still => "still",
-        Made::Sump => "sump", Made::Caldera => "caldera",
+        Made::Sump => "sump", Made::Caldera => "caldera", Made::Icehouse => "icehouse",
         Made::Reliquary => "reliquary",
         m => crate::plans::name(m).expect("whatever is not named here is a sheet"),
     } }
@@ -63,6 +65,7 @@ impl Made {
             Made::Overgrown => "Creeper, wall to wall. It swallows your steps, and it is dry as tinder.",
             Made::Rot => "Something died in here, and everything that eats has come. Mind the red caps.",
             Made::Still => "Jars on every side, violet and rose. One kind was made to put the other right.",
+            Made::Icehouse => "Your breath smokes. They are standing in the ice, and the floor you are on is water.",
             Made::Caldera => "The rock over there is swelling, and the floor breathes for it.",
             Made::Sump => "The air lies thick down here, and it smells of eggs. Keep fire out of it.",
             Made::Reliquary => "Dust and nails are creeping over the floor to that stone. And something here is stoppered very tight.",
@@ -78,7 +81,7 @@ impl Made {
             Made::Sluice => matches!(b, Cistern | Moss | Stone), Made::Slagvault => matches!(b, Ember | Bone),
             Made::Still => matches!(b, Timber | Bone),
             Made::Caldera => matches!(b, Ember | Stone),
-            Made::Sump => matches!(b, Cistern | Stone),
+            Made::Sump | Made::Icehouse => matches!(b, Cistern | Stone),
             Made::Reliquary => matches!(b, Stone | Ember),
             m => crate::plans::of(m).is_some_and(|p| p.suits.contains(&b)),
         }

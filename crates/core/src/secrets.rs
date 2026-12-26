@@ -318,7 +318,7 @@ impl World {
             let (x, y, room) = ((i as i32 % f.w) as f32 + 0.5, (i as i32 / f.w) as f32 + 0.5, f.room_at[i] as usize);
             let warm = f.things.iter().any(|t| !t.gone && matches!(t.kind, ThingKind::Torch | ThingKind::Brazier | ThingKind::Cauldron | ThingKind::Forge) && (t.x - x).hypotenuse(t.y - y) < THAWS + 1.);
             let held = f.things.iter().any(|t| !t.gone && f.idx(t.x, t.y) == i) || self.mobs.iter().any(|m| m.walks() && (m.x - x).hypotenuse(m.y - y) < ICE_R + 0.5);
-            (!warm && !held && !self.secrets.keeps(room as i32)).then_some((x, y, room))
+            (!warm && !held && f.made_of(room) != Some(crate::made::Made::Icehouse) && !self.secrets.keeps(room as i32)).then_some((x, y, room))
         }).collect();
         if wet.is_empty() || !rng.chance(ICED) { return; }
         rng.shuffle(&mut wet);

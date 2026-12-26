@@ -151,6 +151,7 @@ pub enum ThingKind {
     /// See `crate::carts`.
     Cart,
     Vent, Bulge, Shard,
+    Icefast, Sunk,
 }
 pack_enum!(ThingKind {
     Gem, Chest, Key, Brazier, Torch, Pillar, Barrel, Crate, Urn, Statue, Table, Shelf, Bones, Rubble, Web, Mushroom, Banner, Spikes, Dart, Flag,
@@ -175,6 +176,7 @@ pack_enum!(ThingKind {
     Hatch,
     Cart,
     Vent, Bulge, Shard,
+    Icefast, Sunk,
 });
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
 pub enum Goods { #[default] None, /// The nth relic the shop offers.
@@ -279,14 +281,14 @@ pub fn is_solid(k: ThingKind) -> bool {
     matches!(k, Chest | Brazier | Pillar | Barrel | Crate | Urn | Statue | Table | Stand | Shopkeeper | Font | Lectern | Plinth | Forge | Anvil | Tub | Cask | Cauldron | Sac
         | Jar | Lodestone
         | Post | Lamppost
-        | Coffer | Bulge
+        | Coffer | Bulge | Icefast
         | Wonder | Oak | Pine | Birch | Scuttle
         | Cart
         | Bench | Elder | Well)
 }
 pub fn is_round(k: ThingKind) -> bool { crate::green::is_tree(k) || matches!(k, ThingKind::Pillar | ThingKind::Statue | ThingKind::Barrel | ThingKind::Crate | ThingKind::Forge | ThingKind::Cask
     | ThingKind::Post | ThingKind::Lamppost
-    | ThingKind::Wonder | ThingKind::Bulge
+    | ThingKind::Wonder | ThingKind::Bulge | ThingKind::Icefast
     | ThingKind::Elder | ThingKind::Well) }
 /// Hangs on a wall: its place is on the wall's face, just inside the tile of floor in front of it.
 pub fn is_hung(k: ThingKind) -> bool { matches!(k, ThingKind::Torch | ThingKind::Banner | ThingKind::Shelf | ThingKind::Writing | ThingKind::Vein | ThingKind::Stairs | ThingKind::Ore | ThingKind::Glim
@@ -310,7 +312,7 @@ pub fn holds_roof(k: ThingKind) -> bool { matches!(k, ThingKind::Pillar | ThingK
 pub fn is_breakable(k: ThingKind) -> bool { crate::green::is_wood(k) || crate::garden::is_garden(k) || matches!(k, ThingKind::Barrel | ThingKind::Crate | ThingKind::Urn | ThingKind::Table | ThingKind::Shelf | ThingKind::Tub | ThingKind::Cask | ThingKind::Sac | ThingKind::Sporecap
     | ThingKind::Jar | ThingKind::Lodestone
     | ThingKind::Sluice | ThingKind::Cleat | ThingKind::Lamppost | ThingKind::Bars
-    | ThingKind::Coffer | ThingKind::Bulge
+    | ThingKind::Coffer | ThingKind::Bulge | ThingKind::Icefast
     | ThingKind::Wonder
     | ThingKind::Ledge | ThingKind::Bed
     | ThingKind::Wallbow | ThingKind::Sinker | ThingKind::Chime | ThingKind::Pipe

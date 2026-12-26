@@ -200,6 +200,8 @@ impl World {
     }
     /// Whether the blade lights what it cuts.
     pub(crate) fn blade_sears(&self) -> bool { self.player.blade_fire(self.time) >= BLADE_SEARS || self.player.gear.glows(self.player.weapon) }
+    /// A blade aimed at ice comes down there before it can hit the ground beneath.
+    pub(crate) fn ice_hewn(&mut self, reach: f32) -> bool { self.floor_ahead(reach).is_some_and(|(x, y)| self.shatter(x, y, EDGE_CRACKS)) }
     /// A swing has gone by: through any fire there was, and, if nothing stopped it and it was aimed so low, onto the floor.
     pub(crate) fn swept(&mut self, reach: f32, arc: f32, stopped: bool) {
         let (x, y, face) = (self.player.x, self.player.y, self.player.face);
@@ -207,7 +209,6 @@ impl World {
         let near = self.fires.iter().filter(|f| through(f)).map(|f| (f.x as f32 + 0.5 - x).hypotenuse(f.y as f32 + 0.5 - y)).fold(f32::MAX, Alike::smaller);
         if near < f32::MAX { self.light_blade(near / reach); }
         let Some((tx, ty)) = self.floor_ahead(reach).filter(|_| !stopped) else { return };
-        if self.shatter(tx, ty, EDGE_CRACKS) { return; }
         if self.snow_dug(tx, ty) { return; }
         let hot = self.blade_sears();
         if self.pools.at(tx, ty).is_some_and(|(s, _)| sears(s)) { self.light_blade(1.); }
@@ -280,8 +281,8 @@ impl World {
     pub(crate) fn about(&self, x: f32, y: f32) -> f32 {
         let fires = self.fires.iter().filter(|f| f.heat > 0.35).map(|f| (f.x as f32 + 0.5, f.y as f32 + 0.5, 1.));
         // What hangs under the roof warms the roof.
-        let lamps = self.lights.iter().filter(|l| matches!(l.kind, LightKind::Brazier | LightKind::Torch) && l.h < 2.).map(|l| (l.x, l.y, 0.4));
-        self.sky_air(x, y) + crate::caldera::air(self, x, y) + self.gathered_warms(x, y) + fires.chain(lamps).map(|(fx, fy, k)| ((fx - x).hypotenuse(fy - y), k)).filter(|d| d.0 < THAWS).map(|(d, k)| HEARTH * k / (1. + 2. * d * d)).fold(0., Alike::larger)
+        let lamps = self.lights.iter().filter(|l| matches!(l.kind, LightKind::Brazier | LightKind::Torch) && l.h < 2.).map(|l| (l.x, l.y, crate::tuning::heat::COALS));
+        self.sky_air(x, y) + crate::icehouse::air(self, x, y) + crate::caldera::air(self, x, y) + self.gathered_warms(x, y) + fires.chain(lamps).map(|(fx, fy, k)| ((fx - x).hypotenuse(fy - y), k)).filter(|d| d.0 < THAWS).map(|(d, k)| HEARTH * k / (1. + 2. * d * d)).fold(0., Alike::larger)
     }
     /// Ice within `r` of a point comes apart. What lay on the floor flies as grains and lies there again, all of it; what was a skin
     /// over standing water is water. Says whether there was any.

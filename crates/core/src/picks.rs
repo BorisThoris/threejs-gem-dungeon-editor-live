@@ -29,8 +29,7 @@ impl World {
     }
     /// How far off the floor is that a point which digs is aimed at. Such a blow comes down there and does not sweep.
     pub(crate) fn digs_down(&self, reach: f32) -> Option<f32> {
-        if self.digs() == 0. { return None; }
-        self.floor_ahead(reach).map(|(x, y)| (x - self.player.x).hypotenuse(y - self.player.y))
+        self.floor_ahead(reach).filter(|&(x, y)| self.digs() > 0. || self.frozen_over(x, y) || self.pools.at(x, y).is_some_and(|(s, _)| s.row().warmth.melts.is_some())).map(|(x, y)| (x - self.player.x).hypotenuse(y - self.player.y))
     }
     /// Whether what stands so far from the player is out of the way of a blow that comes down `far` before them.
     pub(crate) fn beside_the_pit(&self, far: f32, dx: f32, dy: f32) -> bool {

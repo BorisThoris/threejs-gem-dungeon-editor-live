@@ -39,6 +39,7 @@ impl World {
         self.muster(&mobs);
         self.each(|w| w.scent_step());
         for m in &mut mobs {
+            if m.gone && self.icehouse_held(m.id) { continue; }
             self.turns_to_quarry(m);
             (m.px, m.py) = (m.x, m.y);
             if m.mode != Mode::Dead && (m.falling() || self.being_held(m)) { continue; }
@@ -114,7 +115,7 @@ impl World {
         let (dx, dy) = (to.0 - m.x, to.1 - m.y);
         let d = dx.hypotenuse(dy);
         if d < 0.05 { return false; }
-        let step = (speed * m.pace() * self.gas_slows(m) * if m.flies() { 1. } else { self.snow_drags(m.x, m.y) } * DT).smaller(d);
+        let step = (speed * m.pace() * self.gas_slows(m) * self.icehouse_pace(m.id) * if m.flies() { 1. } else { self.snow_drags(m.x, m.y) } * DT).smaller(d);
         let hit = self.mob_slides(m, dx / d * step, dy / d * step, r, true);
         // Turn, rather than snap.
         let want = dy.arctangent2(dx);
@@ -174,6 +175,7 @@ impl World {
                 if w.sim.ear.at(x, y) as f32 <= n.r && let Some((a, b)) = w.sim.ear.step(x, y, false) { w.player.arms.heard = Some((w.time, (b - y).arctangent2(a - x))); }
             }); }
             for m in mobs.iter_mut().filter(|m| m.mode != Mode::Dead && (!n.alarm || m.kind == MobKind::Warden)) {
+                if m.gone && self.icehouse_held(m.id) { continue; }
                 let d = self.sim.ear.at(m.x, m.y);
                 if d == FAR { continue; }
                 let d = d as f32;
@@ -672,7 +674,7 @@ impl World {
         let push = if m.kind == MobKind::Crown { 0. } else { push };
         self.ground_tips(m, angle, push);
         // Something asleep takes it badly.
-        let damage = if m.mode == Mode::Sleep { damage * 3 } else { damage };
+        let damage = if m.mode == Mode::Sleep || self.icehouse_brittle(m.id) { damage * 3 } else { damage };
         let had = m.hp.max(1);
         // A foot that does harm pushes all the same.
         let pushed = damage == 0 || self.sim.fist;

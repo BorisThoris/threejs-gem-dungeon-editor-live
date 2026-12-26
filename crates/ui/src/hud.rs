@@ -58,6 +58,8 @@ fn caption(e: Ev) -> Option<(&'static str, f32)> {
         PieceDown => ("something heavy coming down", 14.), ComesApart => ("something breaking", 14.),
         Sicken => ("somebody retching", 8.), Soothe => ("a wound closing", 8.), Cough => ("coughing", 10.), Flash => ("the air going off", 40.), Bubble => ("something bubbles, low down", 15.),
         Wake => ("iron straightening itself", 12.), Devour => ("something being swallowed", 8.),
+        IceGives => ("ice, creaking underfoot", 8.),
+        Thawed => ("ice letting go", 12.),
         Jet => ("steam, roaring up", 12.),
         Rumble => ("the rock groans", 16.),
         Breach => ("rock bursting", 24.),

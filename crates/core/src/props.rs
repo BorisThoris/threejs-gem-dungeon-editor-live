@@ -44,6 +44,7 @@ pub fn stance(t: &Thing) -> Option<(Figure, f32)> {
     if t.kind == ThingKind::Bars { return Some((crate::cages::made(t), t.face)); }
     Some(match t.kind { ThingKind::Barrel => (Figure::Barrel, askew(t)), ThingKind::Crate => (Figure::Crate, askew(t)), ThingKind::Table => (Figure::Table, askew(t)), ThingKind::Shelf => (Figure::Shelf, t.face), ThingKind::Pillar => (Figure::Pillar, t.face), ThingKind::Tub => (tub(t), askew(t)), ThingKind::Cask => (Figure::Cask, t.face), ThingKind::Sac => (Figure::Sac, askew(t)),
         ThingKind::Sluice => (Figure::Sluice, t.face), ThingKind::Post => (Figure::Post, askew(t)), ThingKind::Lamppost => (Figure::Lamppost, t.face), ThingKind::Cleat => (if t.on { Figure::CleatBare } else { Figure::Cleat }, t.face), ThingKind::Rope => (crate::ropes::figure(t), t.face), ThingKind::Boards => (Figure::Boards, t.face), ThingKind::Bench => (Figure::Bench, t.face),
+        ThingKind::Icefast => (Figure::Icefast, askew(t)),
         ThingKind::Bulge => (Figure::Bulge, t.face),
         ThingKind::Coffer => (crate::hoard::Case::of(t).figure(), t.face),
         // The bell gives nothing away: see `wonder_struck`.
@@ -117,6 +118,9 @@ impl World {
         stand(&self.floor.things[i], p.sunk, &mut self.sim.pose);
         let all = p.body.skin.len() as f32;
         let bite = if is_set(kind) { crate::tuning::secrets::SEAM_BITE[crate::secrets::Ore::of(&self.floor.things[i]) as usize] * all } else { crate::shards::bites(f, all) };
+        // A ball bores a small hole in ice. Most of its momentum leaves with the chips.
+        let bores = kind == ThingKind::Icefast && matches!(cut, Cut::Ball { .. });
+        let bite = if bores { bite.smaller(crate::tuning::icehouse::CHIP * all) } else { bite };
         let share = (damage as f32 * bite / p.body.left.max(1) as f32).smaller(1.);
         let share = if kind == ThingKind::Bars { crate::cages::bite(&self.floor.things[i], &p.body, damage) } else { share };
         let blow = Blow { share, cut, push: (angle.cosine(), angle.sine()), at: V(x, y, 0.4), iron: false, built: true, apart: !is_set(kind), weight: 0, who: None };
@@ -127,7 +131,8 @@ impl World {
         if !is_set(kind) {
             let face = yaw(stance(&self.floor.things[i]).expect("furniture").1);
             let roof = self.frame_on(i).unwrap_or(0.);
-            let weak = self.comes_apart(f, &mut p.body, face, V(angle.cosine(), angle.sine(), 0.), roof, damage as f32 * KNOCKS);
+            let knock = damage as f32 * KNOCKS * if bores { crate::tuning::icehouse::IMPULSE } else { 1. };
+            let weak = self.comes_apart(f, &mut p.body, face, V(angle.cosine(), angle.sine(), 0.), roof, knock);
             p.strain = weak.share;
             self.weakened(i, &weak);
         }
@@ -140,6 +145,7 @@ impl World {
         self.props.push(p);
         // One so old is never used up: it loses what is cut off it, and stands.
         if kind == ThingKind::Elder { return self.elder_opens(i); } // kind: only an elder tree has a hollow that opens, and no other is never used up.
+        crate::icehouse::struck(self, i);
         crate::caldera::struck(self, i, damage, angle);
         if crate::perches::is_perch(kind) { self.perch_cut(i, angle); }
         if falls && !holds_roof(kind) { self.leaves_stump(i); }

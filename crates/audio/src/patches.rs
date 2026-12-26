@@ -47,6 +47,7 @@ pub fn manner(ev: Ev) -> Manner {
         Tempered => (8, 0., 0.3),
         Toll => (9, 60., 0.6),
         Hum => (3, 6., 0.2),
+        IceGives | Thawed => (5, 7., 0.),
         Jet => (5, 7., 0.),
         Rumble | Breach => (6, 9., 0.2),
         Gulp => (5, 9., 0.1),
@@ -912,6 +913,8 @@ pub fn play(ev: Ev, m: Moment, k: &mut Kit) {
         // A chip out of an edge: thin, high, and the wrong note for a blade.
         Nick => { k.hit(Iron, 3350., 0.8, 0.07, 0.3, 0.); k.grit(90., 5200., 0.02, 0.09, 0.3, 0.01); }
         // Something rubbed into an edge until it stays there.
+        IceGives => { k.creak(700., 1500., 2600., 0.16, 0.4, 0.); if m.n > 0. { k.hit(Stone, 1900., 0.9, 0.12, 0.5, 0.05); k.hiss(Low, 900., 200., 0.8, 0.01, 0.5, 0.5); } }
+        Thawed => { for i in 0..4 { let f = 1500. + 900. * k.roll(); k.hit(Stone, f, 0.9, 0.12, 0.35, i as f32 * 0.05); } k.grit(110., 3200., 0.2, 0.4, 0.4, 0.02); }
         Jet => { k.hiss(Band, 700., 2600., 0.7, 0.03, 0.9, 0.7); k.thump(90., 40., 0.3, 0.5); }
         Rumble => { k.thump(52., 34., 0.9, 0.6); k.grit(30., 300., 0.6, 0.7, 0.3, 0.); }
         Breach => { k.thump(110., 28., 0.8, 0.9); k.hit(Stone, 240., 0.8, 0.3, 0.6, 0.); k.grit(70., 1200., 0.8, 0.8, 0.6, 0.04); }

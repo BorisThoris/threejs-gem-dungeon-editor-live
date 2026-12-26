@@ -813,6 +813,8 @@ pub mod heat {
     /// How far ice feels a flame, and how hot it is at the heart of it.
     pub const THAWS: f32 = 2.5;
     pub const HEARTH: f32 = 500.;
+    /// Fraction of open fire heat given off by a brazier or a torch.
+    pub const COALS: f32 = 0.4;
     /// What an open fire has lost a tile from its edge, for what bakes beside it.
     pub const FIRE_FADES: f32 = 260.;
     /// How fast it cools again between two fires, beside how fast it grew hot.
@@ -4709,4 +4711,57 @@ pub mod roost {
     pub const HANGS: f32 = 2.2;
     pub const STIRS: f32 = 1.2;
     pub const FLIES: f32 = 6.;
+}
+
+pub mod icehouse {
+    /// Degrees that a block of ice takes off the air at arm's length, and how far that goes, in tiles.
+    pub const COLD: f32 = 80.;
+    pub const COLD_FAR: f32 = 6.;
+    /// How many tiles of the tarn lie under ice, at least and at most; how far from a doorway, squared, and from a flame; and how far
+    /// the furthest of them may be from a block, so that it stays frozen.
+    pub const TARN: (usize, usize) = (4, 6);
+    pub const TARN_DOOR2: i32 = 8;
+    /// And from any door at all, through a wall or not, in tiles.
+    pub const TARN_DOOR: f32 = 2.2;
+    pub const TARN_FLAME: f32 = 2.6;
+    pub const TARN_COLD: f32 = 3.3;
+    /// How warm the coals beside the tarn have to be able to make it where the thing lies, in degrees.
+    pub const OPENS: f32 = 15.;
+    /// How many sleepers are held at most.
+    pub const HELD: usize = 3;
+    /// The ice on the dry floor, in full cells.
+    pub const SLICK: f32 = 6.;
+    /// Ice this many degrees under nothing bears all that ice ever does, which is 1. Standing still is so much of the load of a walk.
+    pub const SOUND: f32 = 10.;
+    pub const STANDS: f32 = 0.5;
+    /// What the player weighs on it at a walk, and how much more in a whole suit of plates. Others weigh what their grains do: as
+    /// much as so many of stone is 1.
+    pub const PLAYER: f32 = 0.8;
+    pub const PLATES: f32 = 0.6;
+    pub const GRAINS: f32 = 1750.;
+    /// How fast ice goes under too much, for each part of a load too many; the most in a second, for the player and for others; how
+    /// much of the way it is when it creaks; and how fast it gets over it.
+    pub const YIELDS: f32 = 4.;
+    pub const YIELDS_MOST: (f32, f32) = (0.9, 2.2);
+    pub const CREAKS: f32 = 0.3;
+    pub const MENDS: f32 = 1.;
+    /// How wide the hole is; how long whoever is in it flounders, and how long the cold stays with them, in seconds.
+    pub const HOLE: f32 = 0.75;
+    pub const FLOUNDERS: f32 = 3.5;
+    pub const CHILLED: f32 = 5.;
+    /// How long whoever was broken out of a block is brittle; and whoever was melted out of one is slow, and how slow that is.
+    pub const BRITTLE: f32 = 3.;
+    pub const SLOW: f32 = 8.;
+    pub const PACE: f32 = 0.5;
+    /// What a blast does to whoever is in the block it takes, brittle as they are.
+    pub const BLAST: i32 = 3;
+    /// Degrees a hot blade gives a block. A block is looked at once in so many steps. What it leaves on the floor, in full cells.
+    pub const BLADE_WARMS: f32 = 18.;
+    pub const EVERY: u32 = 15;
+    pub const MELTS_TO: f32 = 5.;
+    /// A blow chips the surface of the block. A single ball cannot shear through every corner.
+    pub const CHIP: f32 = 0.01;
+    pub const IMPULSE: f32 = 0.1;
+    /// Nothing is worked out for a room further off than this, in tiles.
+    pub const NEAR: f32 = 10.;
 }

@@ -68,7 +68,7 @@ fn the_way_on_is_always_open_and_the_door_is_fair() {
             for d in &f.doors { let (a, b) = d.center(); assert!((a - x).hypot(b - y) > 1.5, "{:?} on the doorstep; {at}", c.stuff); }
             if bank::sears(c.stuff) { bad[i] = true; }
         }
-        for m in f.made.iter().filter(|m| m.what == Made::Cistern) { for i in 0..f.tiles.len() { if f.room_at[i] == m.room as i16 && f.tiles[i] == Tile::Water { bad[i] = true; } } }
+        for m in f.made.iter().filter(|m| matches!(m.what, Made::Cistern | Made::Icehouse)) { for i in 0..f.tiles.len() { if f.room_at[i] == m.room as i16 && f.tiles[i] == Tile::Water { bad[i] = true; } } }
         // With every one of those a wall, from every door of the room to every other, and to what is worth having.
         let (mut seen, mut q) = (vec![false; f.tiles.len()], Vec::new());
         for m in &f.made {

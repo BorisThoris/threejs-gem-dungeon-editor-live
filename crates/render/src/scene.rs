@@ -193,6 +193,7 @@ impl Scene {
         w.shown();
         for m in &w.mobs {
             // Hidden entirely while it is waiting somewhere else.
+            if m.gone && w.icehouse_held(m.id) && s.cam.sees([m.x, m.y, 1.], 1.6) { out.body(m.id, m.figure(), &m.body, s.level.ground_at(m.x, m.y), 0., 0., |parts, _| m.icehouse_stands(parts)); }
             if m.gone || m.mode == Mode::Away && matches!(m.kind, MobKind::Harrier | MobKind::Cutpurse) { continue; }
             let (x, y) = (m.px + (m.x - m.px) * s.alpha, m.py + (m.y - m.py) * s.alpha);
             let g = if w.floor.tall { m.pz + (m.z - m.pz) * s.alpha + s.level.drifted(&w.floor, x, y) } else { s.level.ground_at(x, y) } - w.mire.mob(m);
@@ -515,6 +516,7 @@ impl Scene {
                 Rubble => 0.4, Mushroom | Bomb => 0.3, Chest => 0.55, Forge => 0.75, Anvil | Tub | Cauldron => 0.55, Cask | Sac => 0.6, Sporecap => 0.35,
                 Jar => 0.3, Lodestone => 0.5, Scuttle => 0.45,
                 Brazier => 0.45, Font => 0.6, Shopkeeper => 0.5, Gem | Key | Drop => 0.22, Post | Lamppost => 0.3, Lamp => 0.45,
+                Icefast => 0.62,
                 Coffer => 0.55, Wonder | Bulge => 0.7, Oak | Pine | Birch => 0.5, Bush => 0.6, Satchel => 0.6, Stump => 0.4, Cabbage | Herbs => 0.24, Sunflower => 0.18, Beans => 0.5, Trellis => 0.3, Well => 0.62, _ => 0.,
             };
             if r > 0. { self.shade(x, y, g, r, 0.55); }
@@ -996,6 +998,8 @@ fn dress(t: &Thing, floor: &Floor, level: &Level, veins: bool, lit: bool, leaf: 
         Ledge => still(Figure::Ledge, at, t.face), Bed => still(Figure::Bed, at, t.face), Scuttle => Pose { dead: t.n == 0, ..still(Figure::Scuttle, at, askew) },
         Sluice => Pose { dead: !gem_core::store::behind(t).is_some_and(gem_matter::bank::sears), ..open(Figure::Sluice, t.t) },
         Wonder if t.n > 0 => still(gem_core::wonders::part(t), at, t.face),
+        Icefast => still(Figure::Icefast, at, askew),
+        Sunk => still(Figure::Sunk, at, askew),
         Vent => Pose { dead: t.state == 3 || !t.on, ..open(Figure::Vent, (t.state % 3) as f32 / 2.) },
         Bulge => Pose { glow: 0.08 * t.state as f32, ..open(Figure::Bulge, t.state as f32 / 3.) },
         Shard => still(Figure::Shard, at, askew),

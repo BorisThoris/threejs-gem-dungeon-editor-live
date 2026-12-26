@@ -201,7 +201,7 @@ impl World {
         };
         let mut w = World { party: Default::default(),
             seed, cycle: 0, delver, floor, depth: 1, phase: Phase::Play, phase_t: 0., time: 0., dwell: 0.,
-            player, grains: vec![], fires: vec![], pair: None, building: Default::default(), pools: Default::default(), caldera: Default::default(), props: vec![], lost: vec![], lying: vec![], bowled: vec![], stores: vec![], met: 0, fallen: vec![], growth: Default::default(), roots: Default::default(), life: Default::default(), mobs: vec![], lights: vec![], secrets: Default::default(), hoard: vec![], wonder: None, odds: Default::default(), alarm: 0., heat: 0., warden_says: "", toll: 0, prompt: None, notice: String::new(), notice_at: -99.,
+            player, grains: vec![], fires: vec![], pair: None, building: Default::default(), pools: Default::default(), caldera: Default::default(), icehouse: Default::default(), props: vec![], lost: vec![], lying: vec![], bowled: vec![], stores: vec![], met: 0, fallen: vec![], growth: Default::default(), roots: Default::default(), life: Default::default(), mobs: vec![], lights: vec![], secrets: Default::default(), hoard: vec![], wonder: None, odds: Default::default(), alarm: 0., heat: 0., warden_says: "", toll: 0, prompt: None, notice: String::new(), notice_at: -99.,
             codex: Default::default(),
             hems: Default::default(),
             streams: Default::default(),
@@ -292,6 +292,8 @@ impl World {
         self.lying.clear();
         self.bowled.clear();
         self.caldera = Default::default();
+        self.icehouse = Default::default();
+        self.lights.clear();
         self.pools = crate::wet::Pools::dry(&self.floor, self.pools.rev);
         // Before anybody asks what is wet: till then it is the water of the floor before.
         self.stream_opens();
@@ -313,6 +315,7 @@ impl World {
         self.roots = Default::default();
         self.stores_fill();
         self.lay_out(crumbs);
+        crate::icehouse::settle(self);
         self.landing_lays();
         self.picks_lay();
         self.growth_lay();
@@ -339,6 +342,7 @@ impl World {
         }
         self.support_settles();
         self.flow_stills();
+        crate::icehouse::lay(self);
         crate::caldera::lay(self);
         self.ground_lay(&hollows);
         self.heaps_under(&fell);
@@ -917,6 +921,7 @@ impl World {
         if !any { if let Some((k, _)) = self.shard_ahead(face, reach.smaller(crate::tuning::building::WALL_REACH)) { let cut = self.aimed(face, thrust); self.shard_cut(k, damage, face, cut); (any, stopped) = (true, true); } }
         if !stopped && self.trap_struck(damage, reach, arc.to_radians(), thrust) { (any, stopped) = (true, true); }
         if !stopped && self.grown_struck(reach, damage, thrust, lit) { (any, stopped) = (true, true); }
+        if !stopped && self.ice_hewn(reach) { (any, stopped) = (true, true); }
         if !stopped && self.ground_hewn(damage, reach) { (any, stopped) = (true, true); }
         if !stopped && self.hew(damage, reach.smaller(WALL_REACH), thrust) { (any, stopped) = (true, true); }
         { self.growth_cut(reach, arc.to_radians()); self.green_cut(reach, arc.to_radians()); }
@@ -1027,6 +1032,7 @@ impl World {
         // As it is, not as it was drawn: a crate that has gone to ice breaks as ice.
         let id = self.floor.things[i].id;
         let stuff = self.props.iter().find(|p| p.thing == id).map_or_else(|| crate::groan::mostly(of), |p| p.body.mostly(of));
+        crate::icehouse::broke(self, i);
         self.falls_apart(i, by);
         self.spill_out(i);
         if self.floor.things[i].kind == ThingKind::Wallbow { self.bow_spills(i); }
@@ -1951,6 +1957,7 @@ impl World {
             if t.gone || !near(t.x, t.y) { continue; }
             let (h, radius, kind) = match t.kind {
                 ThingKind::Vent if t.state == 2 => (0.6, 3.6, LightKind::Fire),
+                ThingKind::Icefast => (0.8, 2.2, LightKind::Wisp),
                 ThingKind::Bulge => (0.7, 2.6 + 0.7 * t.state as f32, LightKind::Brazier),
                 ThingKind::Brazier | ThingKind::Forge if t.on => (0.9, 6.5, LightKind::Brazier),
                 ThingKind::Cauldron if t.on => (0.4, 5., LightKind::Fire),
