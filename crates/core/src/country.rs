@@ -112,11 +112,14 @@ fn lip(seed: u32, x: i32, y: i32) -> f32 {
     bed + RIVER.1 * rise * smooth((along - 0.3) / 0.55)
 }
 
-/// `lake` counts from its middle, 1 at the shore; `inland` is tiles from the sea.
-pub fn height(seed: u32, x: i32, y: i32, lake: f32, inland: f32) -> f32 {
+fn even(at: (f32, f32), h: f32, to: f32, (l, t, r, b): (f32, f32, f32, f32)) -> f32 {
+    let d = (l - at.0).larger(at.0 - r).larger(0.).hypotenuse((t - at.1).larger(at.1 - b).larger(0.));
+    h + (to - h) * smooth(1. - d / 6.)
+}
+
+/// The uncut hills, before the survey picks a place for the bridge.
+pub(crate) fn upland(seed: u32, x: i32, y: i32) -> f32 {
     let at = (x as f32 + 0.5, y as f32 + 0.5);
-    if on_shelf(x, y) { return lip(seed, x, y); }
-    if ledge(x, y) { return BEHIND_H - 0.11 * (y as f32 - 18.).larger(0.); }
     let far = |p: (f32, f32)| (at.0 - p.0).hypotenuse(at.1 - p.1);
     let roll = |salt: u32, size: f32| lumps(seed ^ salt, x, y, size) - 0.5;
     let mut h = 1.5 + 1.5 * roll(5, 11.) + 1.3 * roll(12, 19.) + 2.6 * smooth((34. - at.1) / 24.);
@@ -136,14 +139,33 @@ pub fn height(seed: u32, x: i32, y: i32, lake: f32, inland: f32) -> f32 {
         h -= 0.7 * smooth(1.4 - far(center) / 2.6);
     }
     // Low and even, where something is to lie.
-    let even = |h: f32, to: f32, (l, t, r, b): (f32, f32, f32, f32)| { let d = (l - at.0).larger(at.0 - r).larger(0.).hypotenuse((t - at.1).larger(at.1 - b).larger(0.)); h + (to - h) * smooth(1. - d / 6.) };
-    h = even(h, 1.6, (73., 59., 85., 67.));
-    h = even(h, 0.9, (27., 70., 42., 80.));
-    h = even(h, 0.6, (45., 69., 55., 78.));
-    if (77..=98).contains(&x) && y >= 68 { h = even(h, if y < TERRACE[(x > TERRACE[0].1) as usize].2 { 2.4 } else { 1. }, (78., 69., 98., 82.)); }
-    // Level where a bridge can rest, and the cut under that.
-    h = even(h, ravine::HEADS.1, ravine::HEADS.0);
-    if let Some(deep) = ravine::floor(x, y) { return deep; }
+    h = even(at, h, 1.6, (73., 59., 85., 67.));
+    h = even(at, h, 0.9, (27., 70., 42., 80.));
+    h = even(at, h, 0.6, (45., 69., 55., 78.));
+    if (77..=98).contains(&x) && y >= 68 { h = even(at, h, if y < TERRACE[(x > TERRACE[0].1) as usize].2 { 2.4 } else { 1. }, (78., 69., 98., 82.)); }
+    h
+}
+
+/// `lake` counts from its middle, 1 at the shore; `inland` is tiles from the sea.
+pub fn height(seed: u32, x: i32, y: i32, lake: f32, inland: f32) -> f32 {
+    height_in(seed, x, y, lake, inland, &ravine::Cut::new(seed))
+}
+pub(crate) fn height_in(seed: u32, x: i32, y: i32, lake: f32, inland: f32, cut: &ravine::Cut) -> f32 {
+    let at = (x as f32 + 0.5, y as f32 + 0.5);
+    if on_shelf(x, y) { return lip(seed, x, y); }
+    if ledge(x, y) { return BEHIND_H - 0.11 * (y as f32 - 18.).larger(0.); }
+    if let Some(deep) = cut.floor(x, y) { return deep; }
+    let far = |p: (f32, f32)| (at.0 - p.0).hypotenuse(at.1 - p.1);
+    let mut h = valley(seed, x, y, even(at, upland(seed, x, y), cut.high, cut.heads()));
+    // Down to the lake and the sea.
+    if far((ISLE.0, ISLE.1)) < ISLE.2 { return 0.5 - 0.35 * far((ISLE.0, ISLE.1)); }
+    h = under(h, -0.4 + (lake - 1.) * 4.2, 0.4);
+    under(h, -1.35 + inland * 0.42, 0.5)
+}
+
+pub(crate) fn valley(seed: u32, x: i32, y: i32, mut h: f32) -> f32 {
+    let at = (x as f32 + 0.5, y as f32 + 0.5);
+    let roll = |salt: u32, size: f32| lumps(seed ^ salt, x, y, size) - 0.5;
     // The valley: its water has cut down into whatever was there.
     let (off, k) = along(at, &stream(seed)[2..]);
     let i = (k as usize).min(2);
@@ -161,9 +183,6 @@ pub fn height(seed: u32, x: i32, y: i32, lake: f32, inland: f32) -> f32 {
         // What comes down has dug its hole right where it lands.
         h = if basin < 1. && at.1 < 18. && (72. ..80.).contains(&at.0) { STANDS - 1.8 + 0.3 * roll(14, 3.) } else if basin < 1. { STANDS - 0.1 - 1.5 * smooth((1. - basin) * 1.6) } else if at.1 > STREAM[2].1 && off < half { bed.smaller(STANDS) } else { STANDS + 0.3 };
     }
-    // Down to the lake and the sea.
-    if far((ISLE.0, ISLE.1)) < ISLE.2 { return 0.5 - 0.35 * far((ISLE.0, ISLE.1)); }
-    h = under(h, -0.4 + (lake - 1.) * 4.2, 0.4);
-    under(h, -1.35 + inland * 0.42, 0.5)
+    h
 }
 const _: () = assert!(W == 112 && H == 96);

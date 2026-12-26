@@ -16,6 +16,7 @@ fn stones() -> Vec<(f32, f32)> { CRACKED.iter().map(|c| (c.0 as f32 + 0.5, c.1 a
 
 #[test]
 fn the_ground_is_ground() {
+    let cut = ravine::Cut::new(LAND);
     let f = Floor::land(LAND);
     let w = f.w as usize;
     for i in 0..f.tiles.len() {
@@ -25,7 +26,7 @@ fn the_ground_is_ground() {
         assert!(f.ceil[i] >= SKY || f.ceil[i] - f.ground[i] > 2. && f.over[i] > f.ceil[i], "no roof over {},{}", i % w, i / w);
         for j in [i + 1, i + w] {
             let at = |i: usize| ((i % w) as i32, (i / w) as i32);
-            if f.tiles[j].open() && !ravine::breaks(at(i), at(j)) && !country::worn(at(i), at(j)) && !country::worn(at(j), at(i)) { assert!((f.ground[i] - f.ground[j]).abs() <= SLOPE + 0.002, "steep at {},{}", i % w, i / w); }
+            if f.tiles[j].open() && !cut.breaks(at(i), at(j)) && !country::worn(at(i), at(j)) && !country::worn(at(j), at(i)) { assert!((f.ground[i] - f.ground[j]).abs() <= SLOPE + 0.002, "steep at {},{}", i % w, i / w); }
             if f.tiles[i] == Tile::Water && f.tiles[j] == Tile::Water { assert_eq!(f.ground[i], f.ground[j]); }
         }
     }
@@ -35,19 +36,44 @@ fn the_ground_is_ground() {
 /// It is deep enough to walk under a bridge, both sides are level where one would rest, and from all of its floor one can walk out.
 #[test]
 fn nobody_who_falls_into_the_ravine_stays_there() {
-    let f = Floor::land(LAND);
+    let mut crossings = std::collections::BTreeSet::new();
+    for seed in gem_asked::seeds(64).chain([LAND, 1, 7, 189]) {
+        let cut = ravine::Cut::new(seed);
+        crossings.insert((cut.run[2].0 as i32, cut.run[2].1 as i32));
+        passes(seed, &cut);
+    }
+    assert!(crossings.len() > 1, "all bridges at {crossings:?}");
+}
+
+fn passes(seed: u32, cut: &ravine::Cut) {
+    use gem_core::heights::Go;
+    let f = Floor::land(seed);
     let w = f.w as usize;
-    let deep: Vec<usize> = (0..f.tiles.len()).filter(|&i| f.tiles[i].open() && ravine::floor((i % w) as i32, (i / w) as i32).is_some()).collect();
+    let deep: Vec<usize> = (0..f.tiles.len()).filter(|&i| f.tiles[i].open() && cut.floor((i % w) as i32, (i / w) as i32).is_some()).collect();
     let mut seen = vec![false; f.tiles.len()];
-    let mut to = vec![id(&f, (62.5, 38.5))];
+    let (x, y) = cut.run[4];
+    let meadow = id(&f, (x, y + 3.));
+    let outside = walked(&f, &[STATUE]);
+    assert!(outside[meadow] < u16::MAX, "seed {seed}: blocked mouth at {x},{y}");
+    let mut to = vec![meadow];
     while let Some(i) = to.pop() {
         if std::mem::replace(&mut seen[i], true) { continue; }
-        for j in [i + 1, i - 1, i + w, i - w] { if f.tiles[j].open() && f.flags[j] & SOLID == 0 && (f.ground[j] - f.ground[i]).abs() <= SLOPE + 0.002 { to.push(j); } }
+        for j in [i + 1, i - 1, i + w, i - w] { if f.tiles[j].open() && f.flags[j] & SOLID == 0 && (f.ground[j] - f.ground[i]).abs() <= SLOPE + 0.002 && f.feet(j, i) == Go::Walk { to.push(j); } }
     }
     for &i in &deep { assert!(seen[i] || f.flags[i] & SOLID != 0, "no way out of {},{}", i % w, i / w); }
-    let ((_, top, _, bottom), high) = ravine::HEADS;
+    assert!(deep.len() > 40 && !f.decks.is_empty() && f.unborne().is_empty(), "seed {seed}: unsupported crossing");
+    let ((_, top, _, bottom), high) = (cut.heads(), cut.high);
     for y in top as i32..bottom as i32 {
-        let floor: Vec<i32> = (0..f.w).filter(|&x| ravine::floor(x, y).is_some()).collect();
+        let floor: Vec<i32> = (0..f.w).filter(|&x| cut.floor(x, y).is_some()).collect();
+        let from = (y * f.w + floor[0] - 1) as usize;
+        let to = (y * f.w + floor[floor.len() - 1] + 1) as usize;
+        assert!(outside[from] < u16::MAX && outside[to] < u16::MAX, "seed {seed}: blocked approach");
+        let mut last = from;
+        for i in from + 1..=to {
+            let at = if i == to { i } else { f.tiles.len() + f.deck_over(i).expect("a board over the cut") };
+            assert!(f.feet(last, at) == Go::Walk && f.feet(at, last) == Go::Walk, "seed {seed}: no crossing at {},{y}, {} vs {high}", i % w, f.ground[i]);
+            last = at;
+        }
         for x in [floor[0] - 1, floor[floor.len() - 1] + 1] { assert!((f.ground[id(&f, (x as f32, y as f32))] - high).abs() < 0.35, "{x},{y} is no place for a bridge: {}", f.ground[id(&f, (x as f32, y as f32))]); }
         for x in floor { assert!(high - f.ground[id(&f, (x as f32, y as f32))] > 2.45, "too low under a bridge at {x},{y}"); }
     }
@@ -65,9 +91,15 @@ fn off_the_rim_is_a_fall_and_the_way_out_is_on_foot() {
     let mut w = above();
     w.mobs.clear();
     let lives = w.player.lives;
-    let y = 24.5;
-    let deep = |w: &World| ravine::floor(w.player.x.floor() as i32, w.player.y.floor() as i32).is_some();
-    stand(&mut w, (58.5, y), (62., y));
+    let cut = ravine::Cut::new(w.seed);
+    let (x, cross) = cut.run[2];
+    let y = cross + 1.;
+    let deep = |w: &World| cut.floor(w.player.x.floor() as i32, w.player.y.floor() as i32).is_some();
+    stand(&mut w, (x - 3., cross), (x + 3., cross));
+    for _ in 0..30 { w.step(&Input::default()); }
+    go(&mut w, (x + 3., cross), 4.);
+    assert!(w.player.x > x + 2. && w.player.z > cut.high - 0.6, "fell off the bridge at {},{}", w.player.x, w.player.y);
+    stand(&mut w, (x - 3., y), (x, y));
     for _ in 0..30 { w.step(&Input::default()); }
     let rim = w.player.z;
     let mut air = 0.;
@@ -79,9 +111,10 @@ fn off_the_rim_is_a_fall_and_the_way_out_is_on_foot() {
     println!("from {rim} to {} in {air} s, {} of {lives} lives left", w.player.z, w.player.lives);
     assert!(deep(&w) && air > 0.3 && rim - w.player.z > 2.2, "no fall: {} at {},{}", w.player.z, w.player.x, w.player.y);
     assert_eq!(w.player.lives, lives);
-    for x in [57., 67.] { go(&mut w, (x, y), 2.5); assert!(deep(&w), "climbed out at {},{}", w.player.x, w.player.y); }
-    for to in [(62., 25.5), (62.8, 29.), (62.2, 36.), (62.5, 39.5)] { go(&mut w, to, 6.); }
-    assert!(!deep(&w) && w.player.y > 38., "still in there, at {},{}", w.player.x, w.player.y);
+    for x in [x - 5., x + 5.] { go(&mut w, (x, y), 2.5); assert!(deep(&w), "climbed out at {},{}", w.player.x, w.player.y); }
+    let end = cut.run[4];
+    for to in [(x, y), cut.run[3], end, (end.0, end.1 + 3.)] { go(&mut w, to, 6.); }
+    assert!(!deep(&w) && w.player.y > end.1 + 2., "still in there, at {},{}", w.player.x, w.player.y);
 }
 
 #[test]

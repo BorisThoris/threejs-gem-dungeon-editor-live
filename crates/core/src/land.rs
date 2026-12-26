@@ -172,10 +172,10 @@ impl Lie {
         (u.hypotenuse(v) + (lumps(self.seed ^ 2, x, y, 6.) - 0.5) * 0.3).smaller(pool)
     }
     /// Rock too steep to walk on, and how high it stands.
-    fn crag(&self, x: i32, y: i32) -> Option<f32> {
+    fn crag(&self, x: i32, y: i32, cut: &ravine::Cut) -> Option<f32> {
         // Falling water keeps its shelf and its basin open, and the ravine its floor.
         if (70..=86).contains(&x) && (15..=38).contains(&y) && country::along((x as f32 + 0.5, y as f32 + 0.5), &country::stream(self.seed)[2..]).0 < 3.5 { return None; }
-        if on_shelf(x, y) || country::pool(x as f32 + 0.5, y as f32 + 0.5) < 1.25 && y >= 15 || ravine::floor(x, y).is_some() { return None; }
+        if on_shelf(x, y) || country::pool(x as f32 + 0.5, y as f32 + 0.5) < 1.25 && y >= 15 || cut.floor(x, y).is_some() { return None; }
         let rough = lumps(self.seed ^ 3, x, y, 5.);
         let (fx, fy) = (x as f32, y as f32);
         let mut top: Option<f32> = None;
@@ -209,7 +209,7 @@ impl Lie {
         }
         top.map(|t| ((t + rough * 0.8 + dice(self.seed ^ 4, x, y) * 0.4) * 4.).round() / 4.)
     }
-    fn ground(&self, x: i32, y: i32) -> f32 { country::height(self.seed, x, y, self.lake(x, y), self.inland(x, y)) }
+    fn ground(&self, x: i32, y: i32, cut: &ravine::Cut) -> f32 { country::height_in(self.seed, x, y, self.lake(x, y), self.inland(x, y), cut) }
     fn spot(&self, x: i32, y: i32) -> Spot {
         let edge = |salt: u32| ((lumps(self.seed ^ salt, x, y, 16.) - 0.5) * 13. + (lumps(self.seed ^ (salt + 20), x, y, 5.) - 0.5) * 4.) as i32;
         let (x, y) = (x + edge(6), y + edge(7));
@@ -221,6 +221,7 @@ impl Floor {
     /// The country over the dungeon.
     pub fn land(seed: u32) -> Floor {
         let lie = Lie { seed };
+        let cut = ravine::Cut::new(seed);
         let room = |s: Spot| {
             let (kind, biome, name) = match s {
                 Spot::Yard => (RoomKind::Start, Biome::Stone, "The Yard"), Spot::Gate => (RoomKind::Exit, Biome::Stone, "The Gate"), Spot::Meadow => (RoomKind::Normal, Biome::Moss, "The Meadow"),
@@ -236,8 +237,8 @@ impl Floor {
         f.ceil.fill(SKY);
         for y in 0..H { for x in 0..W {
             let i = (y * W + x) as usize;
-            f.ground[i] = lie.ground(x, y).larger(LOWEST);
-            if x == 0 || y == 0 || x == W - 1 || y == H - 1 || lie.inland(x, y) < 0. && lie.crag(x, y).is_none() {
+            f.ground[i] = lie.ground(x, y, &cut).larger(LOWEST);
+            if x == 0 || y == 0 || x == W - 1 || y == H - 1 || lie.inland(x, y) < 0. && lie.crag(x, y, &cut).is_none() {
                 // Out to sea, where nothing is drawn but the sea itself. It can be looked across.
                 (f.tiles[i], f.flags[i], f.ground[i], f.ceil[i]) = (Tile::Void, SOLID, SEA, SEA);
                 continue;
@@ -248,7 +249,7 @@ impl Floor {
                 if country::behind(x, y) { let (low, roof) = (country::hollow(f.seed, x, y), 1.95 + 1.1 * lumps(f.seed ^ 19, x, y, 1.7)); f.plot(x, y, Spot::Foothills, low, country::BEHIND_H + roof); (f.over[i], f.soil[i]) = (top, Soil::Rock); } else { f.wall(x, y, country::BEHIND_H, top); f.soil[i] = Soil::Rock; }
                 continue;
             }
-            if let Some(top) = lie.crag(x, y) {
+            if let Some(top) = lie.crag(x, y, &cut) {
                 (f.tiles[i], f.flags[i], f.soil[i]) = (Tile::Wall, SOLID | OPAQUE, Soil::Rock);
                 f.ceil[i] = (f.ground[i].larger(0.) + top).smaller(HIGHEST);
                 continue;
@@ -259,7 +260,7 @@ impl Floor {
             if lake < 1. { f.tiles[i] = Tile::Water; f.ground[i] = -0.45; if lake < 0.72 { f.flags[i] = SOLID; } }
             f.soil[i] = if country::scoured(x, y) || lake < 1.12 || lie.inland(x, y) < 5. { Soil::Shore } else if lumps(seed ^ 8, x, y, 4.) > 0.78 && spot == Spot::Foothills { Soil::Rock } else { match spot { Spot::Wood => Soil::Wood, Spot::Marsh if lumps(seed ^ 9, x, y, 6.) > 0.45 => Soil::Marsh, Spot::Foothills if y < 22 => Soil::Rock, _ => Soil::Meadow } };
         } }
-        f.bare_ravine();
+        f.bare_ravine(&cut);
         f.build_yard();
         f.build_cave();
         f.cover();
@@ -267,15 +268,17 @@ impl Floor {
         f.build_tower();
         f.heap_earth();
         f.lay_gardens();
-        f.roads();
+        f.roads(&cut);
         f.wash_and_wear();
-        f.settle();
+        f.settle(&cut);
         let (x, y) = country::stream(seed)[0];
         f.springs.push(crate::stream::Spring { x: x as i32, y: y as i32, wide: country::SHELF.2, high: None, deep: country::RIVER.1 });
         f.furnish();
         f.strew();
         f.plant_gardens();
-        f.plant_land(seed);
+        cut.scree(&mut f);
+        cut.bridge(&mut f);
+        f.plant_land(seed, &cut);
         f.light_roads();
         f.add_thing(ThingKind::Barrel, SAND_BY.0, SAND_BY.1, Spot::Yard as usize).n = crate::props::barrel_of(Stuff::Sand);
         // One can fall into the ravine, and nowhere else is it steeper than feet climb.
@@ -321,13 +324,13 @@ impl Floor {
     }
 
     /// Stone lies open on the floor of the ravine, and here and there along its edges.
-    fn bare_ravine(&mut self) {
+    fn bare_ravine(&mut self, cut: &ravine::Cut) {
         for y in 1..H - 1 { for x in 1..W - 1 {
             let i = (y * W + x) as usize;
             if !self.tiles[i].open() { continue; }
-            let edge = [(1, 0), (-1, 0), (0, 1), (0, -1)].iter().any(|d| ravine::breaks((x, y), (x + d.0, y + d.1)));
+            let edge = [(1, 0), (-1, 0), (0, 1), (0, -1)].iter().any(|d| cut.breaks((x, y), (x + d.0, y + d.1)));
             let k = lumps(self.seed ^ 16, x, y, 3.);
-            let bare = if ravine::floor(x, y).is_some() { edge || k > 0.4 } else { edge && k > 0.5 };
+            let bare = if cut.floor(x, y).is_some() { edge || k > 0.4 } else { edge && k > 0.5 };
             if bare { self.soil[i] = Soil::Rock; }
         } }
     }
@@ -458,7 +461,7 @@ impl Floor {
     }
     /// One survey from the yard. A road pays for the grade, avoids cliffs and marsh,
     /// and follows an existing track where it can. Tile order settles ties on every machine.
-    fn roads(&mut self) {
+    fn roads(&mut self, cut: &ravine::Cut) {
         use std::{cmp::Reverse, collections::BinaryHeap};
         let start = self.idx(57.5, 61.5);
         let mut cost = vec![u32::MAX; self.tiles.len()];
@@ -470,7 +473,7 @@ impl Floor {
             let (x, y) = (i as i32 % W, i as i32 / W);
             for (a, b) in [(x - 1, y), (x + 1, y), (x, y - 1), (x, y + 1)] {
                 let j = (b * W + a) as usize;
-                if (66..=67).contains(&a) && (41..=49).contains(&b) || cost[j] <= paid || self.tiles[j] != Tile::Floor || self.ceil[j] < SKY || ravine::breaks((x, y), (a, b)) { continue; }
+                if (66..=67).contains(&a) && (41..=49).contains(&b) || cost[j] <= paid || self.tiles[j] != Tile::Floor || self.ceil[j] < SKY || cut.breaks((x, y), (a, b)) { continue; }
                 let walk = match self.soil[j] { Soil::Bed | Soil::Built => continue, Soil::Path => 5, Soil::Marsh => 28, Soil::Rock => 15, _ => 10 };
                 let grade = (self.ground[j] - self.ground[i]).abs();
                 let next = paid + walk + (grade * 18. + dice(self.seed ^ 10, a, b) * 6.) as u32;
@@ -493,12 +496,12 @@ impl Floor {
     }
 
     /// Nowhere feet go is steeper than `SLOPE`, but where the ground is meant to break off: high ground comes down to meet low. Then what stands in it reaches down to it.
-    fn settle(&mut self) {
+    fn settle(&mut self, cut: &ravine::Cut) {
         let w = self.w as usize;
         let at = |i: usize| ((i % w) as i32, (i / w) as i32);
         loop {
             let mut moved = false;
-            let mut meet = |a: usize, b: usize, g: &mut Vec<f32>| if self.tiles[a].open() && self.tiles[b].open() && g[a] > g[b] + EASY + 0.001 && !ravine::breaks(at(a), at(b)) && !country::worn(at(a), at(b)) { g[a] = g[b] + EASY; moved = true; };
+            let mut meet = |a: usize, b: usize, g: &mut Vec<f32>| if self.tiles[a].open() && self.tiles[b].open() && g[a] > g[b] + EASY + 0.001 && !cut.breaks(at(a), at(b)) && !country::worn(at(a), at(b)) { g[a] = g[b] + EASY; moved = true; };
             let mut g = std::mem::take(&mut self.ground);
             for i in 0..g.len() - w { meet(i, i + 1, &mut g); meet(i + 1, i, &mut g); meet(i, i + w, &mut g); meet(i + w, i, &mut g); }
             for i in (0..g.len() - w).rev() { meet(i, i + 1, &mut g); meet(i + 1, i, &mut g); meet(i, i + w, &mut g); meet(i + w, i, &mut g); }
