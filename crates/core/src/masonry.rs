@@ -18,6 +18,9 @@ use crate::sum::{JOINT, NONE, Piece, UNIT, grains, rounds_with, units};
 use gem_matter::{GRAIN, Stuff, V};
 use crate::pack::{In, Out, Pack, Shape};
 
+mod air;
+pub(crate) use air::{Ports, Vents};
+
 /// A bit per tile and the exact heights of just the tiles that can be opened. Within each group of 64
 /// the number of earlier bits set gives the height's place. Digging only adds to the group it touches.
 #[derive(Clone, Debug, Default)]

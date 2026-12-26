@@ -43,6 +43,12 @@ struct Front { at: usize, due: f32, fuel: f32, by: Spark, from: (f32, f32) }
 crate::pack::pack!(Front { at, due, fuel, by, from });
 
 #[derive(Clone, Default)]
+struct Vents {
+    rev: u32,
+    tiles: std::collections::BTreeMap<usize, (crate::masonry::Ports, crate::masonry::Vents)>,
+}
+
+#[derive(Clone, Default)]
 pub struct Smoke {
     /// All of one kind by tile, as the floor has them, and then the next kind, in the order of `HANGS`: 0 clear, 1 as thick as it
     /// gets. Empty of anything when `any` is not set.
@@ -54,9 +60,10 @@ pub struct Smoke {
     front: Vec<Front>, struck: Vec<u32>, pub(crate) me: Lungs, pub(crate) warned: f32, bubbles: u32, /// 0 to 1: how much of what burns has come to the lantern's flame, and whether that has been said here.
     pub(crate) tells: f32, pub(crate) told: bool, /// What has just come out, and hangs together yet.
     pub billows: Vec<crate::billows::Billow>,
+    vents: Vents,
 }
 // `rev` is for whoever draws it; `listed` is `on` the other way round, and `moves` is nothing between two moves: `lie_again` makes both.
-crate::pack::pack!(Smoke { thick, any, others, came, lost, on, turn, burns, front, struck, me, warned, bubbles, tells, told, billows } anew { rev: 0, listed: vec![], moves: vec![] });
+crate::pack::pack!(Smoke { thick, any, others, came, lost, on, turn, burns, front, struck, me, warned, bubbles, tells, told, billows } anew { rev: 0, listed: vec![], moves: vec![], vents: Vents::default() });
 impl Smoke {
     /// What a save leaves out. None if what it says is not of a floor with `n` tiles, `w` wide.
     pub(crate) fn lie_again(&mut self, n: usize, w: usize) -> Option<()> {
@@ -247,6 +254,33 @@ fn damps(k: usize) -> bool { crate::wet::douses(HANGS[k]) }
 impl World {
     /// Whether air goes through a tile now: through a hole in a wall too.
     pub(crate) fn airy(&self, i: usize) -> bool { let (n, w) = (self.floor.flags.len(), self.floor.w as usize); i >= w && i < n - w && self.floor.flags[i] & OPAQUE == 0 }
+    /// Full volumes of air are in rooms, with narrow ways through cuts in the walls.
+    fn gas_room(&self, i: usize) -> bool {
+        self.airy(i) && (self.floor.tiles[i] != Tile::Wall || self.floor.walls.kept(i).is_none())
+    }
+
+    fn gas_vents(&self, cache: &mut Vents, i: usize) -> Option<([Option<usize>; 4], crate::masonry::Vents)> {
+        let f = &self.floor;
+        if f.tiles[i] != Tile::Wall || f.door_at[i] >= 0 { return None; }
+        let w = &f.walls.of[f.walls.kept(i)?];
+        if !f.walls.bitten(w) { return None; }
+        let (x, y) = (w.x, w.y);
+        let near = crate::building::SIDES.map(|(dx, dy)| {
+            let (x, y) = (x + dx, y + dy);
+            if !(0..f.w).contains(&x) || !(0..f.h).contains(&y) { return None; }
+            let j = (y * f.w + x) as usize;
+            (f.tiles[j].open() && self.gas_room(j)).then_some(j)
+        });
+        let ports = near.map(|j| j.map_or((0, 0), |j| {
+            let lo = w.lo.larger(f.ground[j]);
+            let hi = w.hi.smaller(f.ceil[j]).smaller(f.ground[j] + ROOM);
+            ((lo / gem_matter::GRAIN).ceil() as i32, (hi / gem_matter::GRAIN).floor() as i32)
+        }));
+        let got = cache.tiles.entry(i).or_insert_with(|| (ports, f.walls.vents(w, ports)));
+        if got.0 != ports { *got = (ports, f.walls.vents(w, ports)); }
+        Some((near, got.1))
+    }
+
     /// Where nobody has been it hangs as it was left.
     fn gas_kept(&self, i: usize) -> bool { !self.floor.made.is_empty() && { let r = self.floor.room_at[i]; r >= 0 && !self.floor.rooms[r as usize].visited && self.floor.made_of(r as usize).is_some() } }
 
@@ -271,7 +305,7 @@ impl World {
     pub(crate) fn gas_pour(&mut self, stuff: Stuff, x: f32, y: f32, much: f32, each: f32) {
         let Some(k) = kind_of(stuff) else { return };
         let (first, w) = (self.floor.idx(x, y), self.floor.w as usize);
-        if much <= 0. || first >= self.smoke.n() || !self.airy(first) { return; }
+        if much <= 0. || first >= self.smoke.n() || !self.gas_room(first) { return; }
         let far = |i: usize| ((i % w) as f32 + 0.5 - x).raised(2) + ((i / w) as f32 + 0.5 - y).raised(2);
         let (mut left, mut edge, mut been) = (much, vec![first], vec![first]);
         while left > 1e-4 && been.len() < POURS_OVER && !edge.is_empty() {
@@ -279,12 +313,12 @@ impl World {
             let i = edge.swap_remove(next);
             let room = (each - self.smoke.of_kind(k, i)).larger(0.);
             left -= self.smoke.put(k, i, left.smaller(room));
-            for j in self.floor.beside(i) { if !been.contains(&j) && self.airy(j) { been.push(j); edge.push(j); } }
+            for j in self.floor.beside(i) { if !been.contains(&j) && self.gas_room(j) { been.push(j); edge.push(j); } }
         }
         self.smoke.rev += 1;
     }
     /// Puts so much of it over one tile, if there is air there: for whoever brings back a scene.
-    pub(crate) fn gas_lay(&mut self, stuff: Stuff, i: usize, much: f32) { if let Some(k) = kind_of(stuff).filter(|_| self.airy(i)) { self.smoke.put(k, i, much); self.smoke.rev += 1; } }
+    pub(crate) fn gas_lay(&mut self, stuff: Stuff, i: usize, much: f32) { if let Some(k) = kind_of(stuff).filter(|_| self.gas_room(i)) { self.smoke.put(k, i, much); self.smoke.rev += 1; } }
     /// Lets fresh air in over so much of a place.
     pub(crate) fn gas_wipe(&mut self, near: impl Fn(f32, f32) -> bool) {
         let w = self.floor.w;
@@ -362,40 +396,58 @@ impl World {
     fn gas_moves(&mut self) {
         let secs = SMOKE_EVERY as f32 * DT;
         let mut s = std::mem::take(&mut self.smoke);
+        if s.vents.rev != self.floor.walls.rev {
+            s.vents.tiles.clear();
+            s.vents.rev = self.floor.walls.rev;
+        }
+        let mut seeped = Vec::new();
         let n = s.n();
         let had = s.on.len();
         let there: [bool; KINDS] = std::array::from_fn(|k| s.on.iter().any(|i| s.thick[k * n + *i as usize] > 0.));
         for l in 0..had {
             let i = s.on[l] as usize;
-            if !self.airy(i) {
+            if !self.gas_room(i) {
                 // A door came down on it: it is pushed out to the sides, and what finds no room there is gone.
                 for k in 0..KINDS {
                     let all = s.thick[k * n + i];
                     if all <= 0. { continue; }
                     s.lose(k, i, all);
-                    let to: Vec<usize> = self.floor.beside(i).filter(|j| self.airy(*j) && !self.gas_kept(*j)).collect();
+                    let to: Vec<usize> = self.floor.beside(i).filter(|j| self.gas_room(*j) && !self.gas_kept(*j)).collect();
                     for j in &to { let got = s.put(k, *j, all / to.len() as f32) as f64; s.came[k] -= got; s.lost[k] -= got; }
                 }
             }
         }
         for l in 0..s.on.len() {
             let i = s.on[l] as usize;
-            if !self.airy(i) { continue; }
-            if self.gas_kept(i) { continue; }
-            for j in self.floor.beside(i) {
-                if !self.airy(j) || self.gas_kept(j) { continue; }
+            if !self.gas_room(i) || self.gas_kept(i) { continue; }
+            let mut draw = |s: &mut Smoke, j, share: f32| {
+                if self.gas_kept(j) { return; }
                 let down = self.floor.ground[i] - self.floor.ground[j];
                 for k in (0..KINDS).filter(|k| there[*k]) {
                     let (a, b) = (s.thick[k * n + i], s.thick[k * n + j]);
                     if a <= 0. { continue; }
-                    let goes = goes(k, a, b, down, secs);
-                    if goes <= 0. { continue; }
-                    s.moves[k * n + i] -= goes;
-                    s.moves[k * n + j] += goes;
+                    let much = goes(k, a, b, down, secs) * share;
+                    if much <= 0. { continue; }
+                    s.moves[k * n + i] -= much;
+                    s.moves[k * n + j] += much;
                     if !std::mem::replace(&mut s.listed[j], true) { s.on.push(j as u32); }
+                    if share < 1. { seeped.push(j); }
+                }
+            };
+            for j in self.floor.beside(i) {
+                if self.gas_room(j) { draw(&mut s, j, 1.); continue; }
+                let Some((near, vents)) = self.gas_vents(&mut s.vents, j) else { continue };
+                let Some(side) = near.iter().position(|k| *k == Some(i)) else { continue };
+                let ways = vents[side];
+                let face = ROOM / (gem_matter::GRAIN * gem_matter::GRAIN);
+                let whole = ways.iter().map(|&v| v as f32).sum::<f32>().larger(face);
+                for (to, area) in near.into_iter().zip(ways) {
+                    if let Some(to) = to.filter(|_| area > 0) { draw(&mut s, to, area as f32 / whole); }
                 }
             }
         }
+        seeped.sort_unstable();
+        seeped.dedup();
         let keeps: [f32; KINDS] = std::array::from_fn(|k| 0.5f32.power_of(secs / airs(k).lasts));
         let aired = self.gas_aired();
         for l in 0..s.on.len() {
@@ -405,7 +457,7 @@ impl World {
                 let at = k * n + i;
                 s.thick[at] += std::mem::take(&mut s.moves[at]);
                 let now = s.thick[at];
-                if now != 0. && !kept { let left = now * keeps[k].power_of(1. + AIRS_OUT * ways); s.lose(k, i, if left > LEAST { now - left } else { now }); }
+                if now != 0. && !kept { let left = now * keeps[k].power_of(1. + AIRS_OUT * ways); s.lose(k, i, if left > LEAST || seeped.binary_search(&i).is_ok() { now - left } else { now }); }
             }
         }
         let all = |s: &Smoke, i: u32| (0..KINDS).map(|k| s.thick[k * n + i as usize]).sum::<f32>();
