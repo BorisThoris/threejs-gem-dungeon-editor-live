@@ -209,6 +209,8 @@ pub struct World {
     /// What feet and fire and water have left behind them, and the smoke under the ceiling: for eyes and ears only.
     pub tread: crate::tread::Treads,
     pub traces: crate::traces::Traces,
+    /// Who is stuck in sand that has gone quick, and how deep.
+    pub mire: crate::mire::Mire,
     /// What comes of two kinds of place meeting: see `crate::hems`.
     pub hems: crate::hems::Hems,
     pub smoke: crate::smoke::Smoke,
@@ -252,7 +254,7 @@ pub struct World {
 // What happened is told once, and whoever was to hear it has.
 pack!(World {
     seed, cycle, delver, floor, depth, phase, phase_t, time, dwell, grains, fires, pair, pools, lost, lying, stores, met, codex, home, shown,
-    growth, hems, secrets, tread, traces, smoke, ways, fallen, roots, life, hoard, wonder, odds, fate, sky, clouds, stars, gathered, green, snow, lake, leaves, litter, haven, landing, slab, flies, streams,
+    growth, hems, secrets, tread, traces, mire, smoke, ways, fallen, roots, life, hoard, wonder, odds, fate, sky, clouds, stars, gathered, green, snow, lake, leaves, litter, haven, landing, slab, flies, streams,
     player, mobs, lights, alarm, heat, warden_says, toll, prompt, notice, notice_at, mapped, lore, arena, boss, memory, stats, ended_by, deeds, sim,
 } on floor { building, props } anew { events: vec![], asleep: Default::default(), party: Default::default() });
 

@@ -62,6 +62,8 @@ impl World {
     /// Moves a creature along the grid from the height it is at. `careful`: not over an edge. What stands on roots stays where it is, whoever pushes.
     pub(crate) fn mob_slides(&self, m: &mut Mob, dx: f32, dy: f32, r: f32, careful: bool) -> bool {
         if m.rooted() { return false; }
+        let k = self.mire_slows(m);
+        let (dx, dy) = (dx * k, dy * k);
         let hit;
         (m.x, m.y, hit) = nav::slide_at(&self.floor, m.feet_at(), dx, dy, r, HEAD, &self.sim.walk, careful && !m.flies());
         hit

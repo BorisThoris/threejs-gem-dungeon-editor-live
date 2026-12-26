@@ -210,7 +210,7 @@ impl World {
         yes(hid.stowed.iter().all(|s| s.thing < things) && hid.seams.iter().all(|s| s.thing < things) && hid.frozen.iter().all(|z| on(z.at.0, z.at.1) && z.room < rooms))?;
         yes(hid.scenes.iter().all(|s| s.room < rooms && on(s.at.0, s.at.1) && on(s.from.0, s.from.1) && s.char.iter().all(cell)))?;
         yes(self.stores.iter().all(|t| t.gate < things) && self.tread.prints.iter().all(|t| on(t.x, t.y)))?;
-        yes(self.roots.sane(on))?;
+        yes(self.roots.sane(on) && self.mire.sane())?;
         yes((self.traces.w, self.traces.h) == (w * CELLS, h * CELLS))?;
         yes(self.streams.sane(w, h) && f.springs.iter().all(|s| s.x > 0 && s.y > 0 && s.x < w - 1 && s.y < h - 1 && (1..=16).contains(&s.wide)))?;
         let doors = f.doors.len();

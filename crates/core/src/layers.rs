@@ -18,9 +18,13 @@ use gem_matter::Stuff;
 pub enum Bed { Turf, Earth, Sand, Gravel, Clay, Chalk, Flint, Limestone, Sandstone, Slate, Coal, Granite }
 impl Bed {
     pub const ALL: [Bed; 12] = { use Bed::*; [Turf, Earth, Sand, Gravel, Clay, Chalk, Flint, Limestone, Sandstone, Slate, Coal, Granite] };
-    /// The nearest to it that the bank has a row for.
+    /// What it is made of. Turf is earth with grass on it, and chalk is lime.
     pub fn stuff(self) -> Stuff {
-        match self { Bed::Turf | Bed::Earth | Bed::Clay => Stuff::Earth, Bed::Sand => Stuff::Sand, Bed::Gravel => Stuff::Gravel, _ => Stuff::Stone }
+        match self {
+            Bed::Turf | Bed::Earth => Stuff::Earth, Bed::Sand => Stuff::Sand, Bed::Gravel => Stuff::Gravel, Bed::Clay => Stuff::Clay,
+            Bed::Chalk => Stuff::Lime, Bed::Flint => Stuff::Flint, Bed::Limestone => Stuff::Limestone, Bed::Sandstone => Stuff::Sandstone,
+            Bed::Slate => Stuff::Slate, Bed::Coal => Stuff::Coal, Bed::Granite => Stuff::Granite,
+        }
     }
 }
 /// What is in one place: which bed, how sound it is and how wet, 255 being all, and whether there is ore in it. `hollow`: water has

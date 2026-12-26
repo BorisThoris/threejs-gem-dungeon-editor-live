@@ -295,6 +295,8 @@ impl World {
     pub fn lab_land_again(&mut self) { self.sky_lay(); self.lake_lay(); self.stars_lay(); }
     /// A star comes down there, under whatever sky there is.
     pub fn lab_star(&mut self, x: f32, y: f32) { self.star_comes(x, y); }
+    /// Somebody else's plates on the player, whole.
+    pub fn lab_suit(&mut self, f: gem_matter::Figure) { self.player.gear.plates = Some((f, crate::gear::suit(f))); }
     /// What a whole figure weighs, in grains of stone.
     pub fn lab_weighs(f: gem_matter::Figure) -> f32 { crate::shards::weight(f, &crate::ether::Body::of(f, true, 0)) }
     /// How much of what they bear lies on the chains there are.

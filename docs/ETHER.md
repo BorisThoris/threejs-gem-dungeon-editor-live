@@ -477,6 +477,10 @@ it. Built walls, open country and caves have a program each, made when first wan
 
 **What pours and heaps.** Sand, gravel and earth lie in the cells that pools lie in, and stay where they are until their side is steeper than they rest (`rests`); then only what is too much slides to the next cell. Water creeps in from the foot and changes how steeply it rests (`slumps`): earth runs out wide, sand holds. A heap on a fire keeps the air from it (`Meet::Smother`).
 
+**What lies in one cell on top of another.** Heaps of several stuffs lie in one cell, one on the other (`piles.rs`), and it is their whole height that is drawn, climbed and leant on. Sand with water welling up through it is quick: whoever stands in it sinks and is slow. What came off the walls lies untouched only where nothing else lies; where a room's pool runs it has moved aside before anybody comes.
+
+**What the ground is made of.** Twelve beds lie under the whole country, bent and tilted by the seed (`layers.rs`), and each is of a stuff of its own (`Bed::stuff`): among them flint, limestone, sandstone, slate, coal and granite, with weight, pull and pressure of their own in the bank. `crumbles` says what each comes down as: sandstone as sand, other rock as gravel. `Whole::lies_over` tells what truly lies over a tile of a floor, from its roof up to the first cavern, the first built floor or the sky. Nothing asks it yet.
+
 **What a moment on the land costs.** What lies on open ground is looked through once a second, and only the squares of the card that
 changed are sent. The light on the clouds is worked out again only where grains have changed, and for all of them when the sun has gone
 three degrees. The ear keeps what it has worked out for a sound while neither it, the sound, the tiles nor the doors have changed.

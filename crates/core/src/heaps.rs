@@ -14,7 +14,8 @@ use crate::tuning::wet::CELLS;
 use crate::wet::Cell;
 use gem_matter::Stuff;
 use crate::sands::whole;
-use gem_matter::bank::{grip, grip_wet, rests, stands_up};
+use crate::piles::high;
+use gem_matter::bank::{grip, grip_wet, rests};
 use gem_matter::damp::wets;
 
 /// So many times at the most everything is looked at that slides, before a floor begins.
@@ -27,12 +28,12 @@ impl World {
     /// How high the top of a cell is: its ground, and what is heaped on that.
     fn heap_top(&self, at: u32) -> f32 {
         let (x, y) = self.pools.spot(at);
-        self.floor.bare_at(x, y) + self.pools.place(at).map(|i| self.pools.cells[i]).filter(|c| stands_up(c.stuff)).map_or(0., |c| c.deep * HIGH)
+        self.floor.bare_at(x, y) + self.pools.place(at).map(|i| self.pools.cells[i]).map_or(0., |c| high(&c))
     }
     /// How much of what heaps a cell has room for in all, in full cells: up to the roof, and no higher than `TALL`.
     pub(crate) fn heap_room(&self, at: u32) -> f32 { let (x, y) = self.pools.spot(at); whole(((self.floor.ceil_at(x, y) - self.floor.bare_at(x, y)) / HIGH).clamp(0., TALL)) }
     /// How high what is heaped at a point lies over the ground, in tiles.
-    pub fn heaped(&self, x: f32, y: f32) -> f32 { self.pools.at(x, y).filter(|p| stands_up(p.0)).map_or(0., |p| p.1 * HIGH) }
+    pub fn heaped(&self, x: f32, y: f32) -> f32 { self.pools.place(self.pools.cell(x, y)).map_or(0., |i| high(&self.pools.cells[i])) }
 
     /// The earth that has come through torn walls lies before them as a floor begins, and has long since come to rest.
     pub(crate) fn earth_came(&mut self) {
@@ -93,7 +94,7 @@ impl World {
         let Some(c) = self.pools.place(at).map(|i| self.pools.cells[i]) else { return false };
         let top = self.heap_top(at);
         let open = |w: &World, n: u32| { let t = w.pools.tile_of(n); w.floor.tiles[t].open() && !w.pools.run.shut[t] };
-        let full = |w: &World, n: u32| w.pools.place(n).map(|i| w.pools.cells[i]).is_some_and(|o| !thin(&o) && (o.stuff != c.stuff || o.deep > w.heap_room(n) - LEAST));
+        let full = |w: &World, n: u32| w.pools.place(n).map(|i| w.pools.cells[i]).is_some_and(|o| !thin(&o) && (rests(o.stuff).is_none() || o.on + o.deep > w.heap_room(n) - LEAST));
         let down = (0..4).filter_map(|d| self.pools.beside(at, d)).filter(|n| open(self, *n) && !full(self, *n)).map(|n| (self.heap_top(n) + self.crumbs_top(n), n)).min_by(|a, b| a.0.against(&b.0).then(a.1.cmp(&b.1)));
         let Some((low, n)) = down else { return false };
         let step = steep * self.sand_lies(&c, low - top + c.deep * HIGH) / CELLS as f32;

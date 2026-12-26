@@ -142,7 +142,7 @@ fn a_place_is_asked_by_whoever_stands_in_it() {
 #[test]
 fn what_lies_over_a_tile_is_what_the_world_says_of_each_cell() {
     let land = Floor::land(LAND);
-    let (mut met, mut sky, mut thick, mut took, mut many, mut higher) = ([0; 12], 0, 0, 0., 0, 0);
+    let (mut met, mut sky, mut thick, mut took, mut many, mut higher, mut asked, mut shut, mut beyond) = ([0; 12], 0, 0, 0., 0, 0, 0, 0, 0);
     for n in 0..6 {
         let fs = floors(seed(n));
         let mut whole = Whole::new(seed(n), &land);
@@ -152,14 +152,16 @@ fn what_lies_over_a_tile_is_what_the_world_says_of_each_cell() {
             let t = std::time::Instant::now();
             for i in &open { std::hint::black_box(whole.lies_over(f.place, *i, 0.25)); }
             (took, many) = (took + t.elapsed().as_secs_f64(), many + open.len());
-            for i in open.into_iter().step_by(23) {
+            // Beside a room lie wall and rock, and whoever asks for the ground about it asks there too.
+            for i in (0..f.tiles.len()).step_by(23) {
                 let over = whole.lies_over(f.place, i, 0.25);
                 let at = l.over(i as i32 % f.w, i as i32 / f.w);
                 let low = l.nought + ((f.ceil[i] + 0.25) * 4.).ceil() as i32;
                 // Where its own masonry is higher than the roof, the ground lies on that.
                 let mut z = over.first().map_or(low, |r| r.low);
                 for h in low..z { assert_eq!(whole.stands(at.0 * 4 + 2, at.1 * 4 + 2, h), Stands::Built(f.place), "seed {n}, floor {}, tile {i}: left out at {h}", f.depth); }
-                higher += (z > low) as usize;
+                (higher, asked) = (higher + (z > low) as usize, asked + 1);
+                (shut, beyond) = (shut + (!f.tiles[i].open() && !over.is_empty()) as usize, beyond + (!land.inside(at.0, at.1) && !over.is_empty()) as usize);
                 for r in &over {
                     assert_eq!(r.low, z, "there is a gap in it");
                     met[Bed::ALL.iter().position(|b| *b == r.is.bed).unwrap()] += 1;
@@ -172,8 +174,8 @@ fn what_lies_over_a_tile_is_what_the_world_says_of_each_cell() {
             }
         }
     }
-    println!("{:.2} ms for a thousand tiles; {} tiles thick on the average, {sky} times up to the sky, {higher} times over masonry; {:?}", took * 1e6 / many as f64, thick / 4, Bed::ALL.iter().zip(met).collect::<Vec<_>>());
-    assert!(sky > 0 && higher > 0 && met.iter().filter(|m| **m > 0).count() >= 8);
+    println!("{:.2} ms for a thousand tiles; {:.1} tiles thick on the average, {sky} times up to the sky, {higher} times over masonry, {shut} times over wall or rock, {beyond} times out beyond the country; {:?}", took * 1e6 / many as f64, thick as f64 / 4. / asked as f64, Bed::ALL.iter().zip(met).collect::<Vec<_>>());
+    assert!(sky > 0 && higher > 0 && shut > 100 && met.iter().filter(|m| **m > 0).count() >= 8);
 }
 
 /// The country, the world under it and the rock itself say the same of the shore: water over a bed that goes down from there, deep enough

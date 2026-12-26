@@ -7,8 +7,9 @@ use gem_matter::same::Alike;
 use crate::heights::HEAD;
 use crate::map::Floor;
 use crate::state::*;
-use crate::tuning::heaps::HIGH;
+use crate::tuning::heaps::{HIGH, TALL};
 use crate::tuning::wet::CELLS;
+use crate::piles::high;
 use gem_matter::bank::stands_up;
 
 /// Corners of cells in a tile, each way.
@@ -24,6 +25,24 @@ const LOOKS: u32 = 5;
 #[derive(Clone, Default, Debug)]
 pub struct Mounds { lie: Vec<(u32, [f32; (SIDE * SIDE) as usize])>, sum: u32 }
 crate::pack::pack!(Mounds { lie, sum });
+/// What one of the four cells about a corner is: rock, bare ground, or ground with so much heaped on it.
+#[derive(Clone, Copy)]
+pub enum About { Shut, Bare(f32), Heaped(f32, f32) }
+/// How high a heap stands at a corner, over ground that is so high: in the middle of what the cells about it are. None where it
+/// ends. In a pit it leans on the side of it, and where it is higher than the sill it comes down to that and runs out over it.
+pub fn corner(about: [About; 4], g: f32) -> Option<f32> {
+    let (mut sum, mut n, mut most) = (0., 0., f32::MAX);
+    for c in about {
+        let (h, on) = match c { About::Shut => continue, About::Bare(on) => (0., on), About::Heaped(h, on) => (h, on) };
+        if on - g >= LEDGE { most = most.smaller(on - g + h); }
+        else if !matches!(c, About::Heaped(..)) { return None; }
+        else if g - on < LEDGE { sum += h; n += 1.; }
+        else if on + h >= g { sum += on + h - g; n += 1.; }
+        else { return None; }
+    }
+    (n > 0.).then(|| (sum / n).smaller(most))
+}
+
 impl Mounds {
     pub(crate) fn none(&self) -> bool { self.lie.is_empty() }
     fn tile(&self, i: usize) -> Option<&[f32; (SIDE * SIDE) as usize]> { self.lie.binary_search_by_key(&(i as u32), |l| l.0).ok().map(|k| &self.lie[k].1) }
@@ -37,7 +56,7 @@ impl Mounds {
         let h = |x: i32, y: i32| h[((b + y) * SIDE + a + x) as usize];
         (h(0, 0) * (1. - u) + h(1, 0) * u) * (1. - v) + (h(0, 1) * (1. - u) + h(1, 1) * u) * v
     }
-    pub(crate) fn sane(&self, n: usize) -> bool { self.lie.iter().all(|l| (l.0 as usize) < n && l.1.iter().all(|h| (0. ..=HIGH).contains(h))) && self.lie.windows(2).all(|l| l[0].0 < l[1].0) }
+    pub(crate) fn sane(&self, n: usize) -> bool { self.lie.iter().all(|l| (l.0 as usize) < n && l.1.iter().all(|h| (0. ..=TALL * HIGH).contains(h))) && self.lie.windows(2).all(|l| l[0].0 < l[1].0) }
 }
 
 impl Floor {
@@ -55,20 +74,16 @@ impl World {
     pub(crate) fn mounds_lie(&mut self) {
         let heaped = || self.pools.cells.iter().filter(|c| stands_up(c.stuff));
         // The same whatever order they are listed in.
-        let sum = heaped().fold(0u32, |s, c| s.wrapping_add((c.at + 1).wrapping_mul(0x9e37_79b1) ^ c.deep.to_bits().wrapping_mul(0x85eb_ca6b)));
+        let sum = heaped().fold(0u32, |s, c| s.wrapping_add((c.at + 1).wrapping_mul(0x9e37_79b1) ^ (c.on + c.deep).to_bits().wrapping_mul(0x85eb_ca6b)));
         if sum == self.floor.heaps.sum { return; }
         let (f, p, w) = (&self.floor, &self.pools, self.pools.w);
         // How high each lies and over what ground, in the places they have among the pools.
-        let lies: Vec<Option<(f32, f32)>> = p.cells.iter().map(|c| stands_up(c.stuff).then(|| { let (x, y) = p.spot(c.at); (c.deep * HIGH, f.bare_at(x, y)) })).collect();
+        let lies: Vec<Option<(f32, f32)>> = p.cells.iter().map(|c| stands_up(c.stuff).then(|| { let (x, y) = p.spot(c.at); (high(c), f.bare_at(x, y)) })).collect();
         let shut = |(x, y): (i32, i32)| { let (x, y) = (x.div_euclid(CELLS), y.div_euclid(CELLS)); x < 0 || y < 0 || x >= f.w || y >= f.h || !f.tiles[(y * f.w + x) as usize].open() };
-        // The middle of what the cells about a corner are, and nothing where one of them has none.
-        let corner = |x: i32, y: i32, g: f32| {
-            let (mut sum, mut n) = (0., 0.);
-            for c in [(x - 1, y - 1), (x, y - 1), (x - 1, y), (x, y)] {
-                if shut(c) { continue; }
-                match p.place((c.1 * w + c.0) as u32).and_then(|i| lies[i]) { Some((h, on)) if (on - g).abs() < LEDGE => { sum += h; n += 1.; } _ => return 0. }
-            }
-            if n == 0. { 0. } else { sum / n }
+        let about = |c: (i32, i32)| {
+            if shut(c) { return About::Shut; }
+            let lies = p.place((c.1 * w + c.0) as u32).and_then(|i| lies[i]);
+            lies.map_or_else(|| About::Bare(f.bare_at((c.0 as f32 + 0.5) / CELLS as f32, (c.1 as f32 + 0.5) / CELLS as f32)), |(h, on)| About::Heaped(h, on))
         };
         // From west to east, whatever order they are listed in: where the ground of a tile slopes, the last has the say at a corner.
         let mut order: Vec<(i32, i32, f32)> = p.cells.iter().zip(&lies).filter_map(|(c, l)| l.map(|l| (c.at as i32 % w, c.at as i32 / w, l.1))).collect();
@@ -77,10 +92,10 @@ impl World {
         for (x, y, g) in order {
             let i = (y / CELLS * f.w + x / CELLS) as usize;
             // Whoever is on it still has room to stand under a low roof: there it is trodden down.
-            let most = (f.ceil[i] - g - HEAD).clamp(0., HIGH);
+            let most = (f.ceil[i] - g - HEAD).clamp(0., TALL * HIGH);
             if place[i] == 0 { lie.push((i as u32, [0.; (SIDE * SIDE) as usize])); place[i] = lie.len(); }
             let to = &mut lie[place[i] - 1].1;
-            for (a, b) in [(0, 0), (1, 0), (0, 1), (1, 1)] { to[((y % CELLS + b) * SIDE + x % CELLS + a) as usize] = corner(x + a, y + b, g).smaller(most); }
+            for (a, b) in [(0, 0), (1, 0), (0, 1), (1, 1)] { to[((y % CELLS + b) * SIDE + x % CELLS + a) as usize] = corner([(-1, -1), (0, -1), (-1, 0), (0, 0)].map(|d| about((x + a + d.0, y + b + d.1))), g).unwrap_or(0.).clamp(0., most); }
         }
         lie.sort_by_key(|l| l.0);
         self.floor.heaps = Mounds { lie, sum };

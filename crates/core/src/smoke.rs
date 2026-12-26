@@ -230,13 +230,15 @@ pub fn breathes(f: Figure) -> bool {
     static ALL: [OnceLock<bool>; Figure::ALL.len()] = [const { OnceLock::new() }; Figure::ALL.len()];
     *ALL[f as usize].get_or_init(|| anatomy(f).bleeds == Some(Stuff::Blood) || { let own = plan(f).slots.iter().filter(|s| !s.worn); let (all, flesh) = own.fold((0, 0), |n, s| (n.0 + 1, n.1 + matches!(s.stuff, Stuff::Flesh | Stuff::Blood) as usize)); flesh * 5 > all })
 }
+/// How tall a figure stands, in tiles.
+pub(crate) fn tall(f: Figure) -> f32 {
+    static ALL: [OnceLock<f32>; Figure::ALL.len()] = [const { OnceLock::new() }; Figure::ALL.len()];
+    *ALL[f as usize].get_or_init(|| { let mut parts = vec![]; pose(f, Act::Idle, 0., &mut parts); plan(f).slots.iter().map(|s| parts[s.part as usize].put(s.at).2).fold(0., Alike::larger) })
+}
 /// How high a head is carried, in rooms.
 fn head(m: &Mob) -> f32 {
-    static ALL: [OnceLock<f32>; Figure::ALL.len()] = [const { OnceLock::new() }; Figure::ALL.len()];
     if m.mode == Mode::Sleep { return 0.12; }
-    let f = m.figure();
-    let tall = *ALL[f as usize].get_or_init(|| { let mut parts = vec![]; pose(f, Act::Idle, 0., &mut parts); plan(f).slots.iter().map(|s| parts[s.part as usize].put(s.at).2).fold(0., Alike::larger) });
-    ((m.h + tall * 0.9) / ROOM).clamp(0., 1.)
+    ((m.h + tall(m.figure()) * 0.9) / ROOM).clamp(0., 1.)
 }
 /// How much harm a breath of each kind is, or how much fire is in it.
 fn sickens(k: usize) -> bool { matches!(meet(HANGS[k], Stuff::Flesh), Some((Meet::Sicken, _))) }

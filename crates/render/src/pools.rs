@@ -189,7 +189,7 @@ impl Pools {
             // The ice of a lake is ice like any other, and what lies on it goes over it.
             for (at, thick) in w.lake.cells(w.floor.w) {
                 let stands = Stuff::Ice.row().flow.map_or(0.1, |f| f.stands);
-                let c = Cell { at, stuff: Stuff::Ice, deep: stands * (thick * CLEAR).clamp(0.3, 1.), warm: 0., under: None, wet: 0. };
+                let c = Cell { at, stuff: Stuff::Ice, deep: stands * (thick * CLEAR).clamp(0.3, 1.), warm: 0., under: None, wet: 0., on: 0. };
                 if let Some(i) = place(at as i32 % across, at as i32 / across) { let was = self.now[i][2]; self.now[i] = texel(&c); self.now[i][2] = over(was, self.now[i][2]); self.wet.push(i as u32); }
             }
             for c in &w.pools.cells {

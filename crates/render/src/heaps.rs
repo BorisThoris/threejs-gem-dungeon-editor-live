@@ -8,6 +8,7 @@ use gem_core::World;
 use gem_core::ether::Grain;
 use gem_core::form::Form;
 use gem_core::map::Floor;
+use gem_core::mounds::{About, corner};
 use gem_core::places::Which;
 use gem_core::tuning::heaps::HIGH;
 use gem_core::tuning::wet::CELLS;
@@ -19,13 +20,15 @@ use std::collections::BTreeMap;
 const LOOK: f32 = 0.08;
 /// Its rim lies this far under the floor, in tiles, so that the two never lie in one plane.
 const RIM: f32 = -0.012;
-/// Two cells whose ground differs by more than this have a ledge between them, and each heap ends at it.
-const LEDGE: f32 = 0.2;
 /// Of what lies in lumps so many cells of ten have one that stands out of the heap, and a cell has to be so high for it.
 const LUMPS: u32 = 6;
 const BEARS: f32 = 2. * GRAIN;
 /// Cells are laid as one piece where none of their corners is further than this from its face: a grain.
 const EVEN: f32 = GRAIN;
+/// Along its edges it may be off by less than anybody sees, or there would be a slit wherever a large piece meets small ones.
+const MEETS: f32 = GRAIN / 12.;
+/// What lies no higher than this has the floor close under it, and that is all a slit would show.
+const THIN: f32 = 3. * GRAIN;
 const N: i32 = CELLS;
 
 type Tops = [Option<[f32; 4]>; (N * N) as usize];
@@ -61,7 +64,8 @@ fn as_one(all: &[Option<Piece>; (N * N) as usize], x: i32, y: i32, w: i32, h: i3
         let p = at(x + a, y + b)?;
         for (k, (c, d)) in [(0, 0), (1, 0), (0, 1), (1, 1)].into_iter().enumerate() {
             let (u, v) = ((a + c) as f32 / w as f32, (b + d) as f32 / h as f32);
-            if (between(one.stands, u, v) - p.stands[k]).abs() > EVEN || [0, 1].iter().any(|j| (between(one.nudge.map(|n| n[*j] as f32), u, v) - p.nudge[k][*j] as f32).abs() > 1.) { return None; }
+            let slack = if p.own[k] > THIN && (u % 1. == 0. || v % 1. == 0.) { MEETS } else { EVEN };
+            if (between(one.stands, u, v) - p.stands[k]).abs() > slack || [0, 1].iter().any(|j| (between(one.nudge.map(|n| n[*j] as f32), u, v) - p.nudge[k][*j] as f32).abs() > 1.) { return None; }
         }
     } }
     Some(one)
@@ -129,7 +133,7 @@ impl Heaps {
         }
         (self.key, self.crumbs, self.since) = (key, crumbs, 0.);
         let mut now = self.lies.clone();
-        if let Some(w) = w { for c in w.pools.cells.iter().filter(|c| stands_up(c.stuff)) { now[c.at as usize] = c.deep * HIGH; } }
+        if let Some(w) = w { for c in w.pools.cells.iter().filter(|c| stands_up(c.stuff)) { now[c.at as usize] = gem_core::piles::high(c); } }
         let was = std::mem::replace(&mut self.cells, now);
         if fresh { self.tiles.clear(); }
         // A cell has a say in the corners of those about it, and in how the light falls one further.
@@ -230,9 +234,12 @@ impl Heaps {
         }).collect()
     }
     fn at(&self, (x, y): (i32, i32)) -> Option<f32> { if x < 0 || y < 0 || x >= self.wide || y >= self.high { return None; } self.cells.get((y * self.wide + x) as usize).copied().filter(|h| *h > 0.) }
-    /// The middle of what the cells about it are, and the rim where one of them has none.
+    /// How high it stands at a corner over ground that is so high, and the rim where it ends.
     fn corner(&self, f: &Floor, (x, y): (i32, i32), g: f32) -> f32 {
-        middle([(x - 1, y - 1), (x, y - 1), (x - 1, y), (x, y)].map(|c| if solid(f, c.0.div_euclid(N), c.1.div_euclid(N)) { Lies::Rock } else { self.at(c).map_or(Lies::Nothing, |h| Lies::Heap(h, ground(f, c))) }), g)
+        corner([(x - 1, y - 1), (x, y - 1), (x - 1, y), (x, y)].map(|c| {
+            if solid(f, c.0.div_euclid(N), c.1.div_euclid(N)) { return About::Shut; }
+            self.at(c).map_or_else(|| About::Bare(ground(f, c)), |h| About::Heaped(h, ground(f, c)))
+        }), g).unwrap_or(RIM)
     }
     /// How much higher the ground is there for what is heaped on it.
     pub fn over(&self, x: f32, y: f32) -> f32 {
@@ -286,6 +293,30 @@ mod tests {
         assert_eq!(h.over(9.5, 11.), 0.);
         let other = Floor::generate(3, 1, Default::default());
         assert!(h.follow(&other, None, None, &[], 1.) && h.slabs.is_empty(), "and it goes with its floor");
+    }
+
+    /// Where a large piece meets small ones its edge goes through their corners, or one looks through the heap there.
+    #[test]
+    fn a_heap_has_no_slits_in_it() {
+        let mut w = World::lab(5);
+        w.mobs.clear();
+        w.lab_pit(7, 4, 5, 5, 2.);
+        for _ in 0..7 { for k in 0..25 { w.lab_pour(Stuff::Sand, 7.5 + (k % 5) as f32, 4.5 + (k / 5) as f32); } for _ in 0..30 { w.step(&Default::default()); } }
+        let mut h = Heaps::default();
+        h.follow(&w.floor, Some(&w), None, &[], 1.);
+        let at = |s: &Slab, k: usize| ([s.pos[0] + (k % 2) as f32 * s.size[0], s.pos[1] + (k / 2) as f32 * s.size[1]], s.pos[2] + (s.lift[k] >> 1) as f32 / 256.);
+        let (mut most, mut met) = (0f32, 0);
+        // Inside the pit, where all of it is on one ground.
+        let all: Vec<_> = h.slabs.iter().filter(|s| s.pos[0] >= 7. && s.pos[1] >= 4. && s.pos[0] < 12. && s.pos[1] < 9.).collect();
+        for s in &all { for o in &all { for k in 0..4 {
+            let (p, high) = at(o, k);
+            let (u, v) = ((p[0] - s.pos[0]) / s.size[0], (p[1] - s.pos[1]) / s.size[1]);
+            if !(0. ..=1.).contains(&u) || !(0. ..=1.).contains(&v) || u % 1. != 0. && v % 1. != 0. { continue; }
+            met += 1;
+            most = most.max((between(std::array::from_fn(|k| at(s, k).1), u, v) - high).abs());
+        } } }
+        println!("{} pieces meet at {met} corners, {most} apart at the most", all.len());
+        assert!(met > 100 && most < MEETS + 2. / 256., "{most}");
     }
 
     #[test]

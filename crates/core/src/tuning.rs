@@ -3392,6 +3392,8 @@ pub mod song {
 
 /// What pours and heaps (`heaps.rs`).
 pub mod heaps {
+    /// So many stuffs may lie on one another in a cell before one that comes goes to its own that is there already.
+    pub const LAYERS: usize = 8;
     /// How high a full cell of it stands, in tiles.
     pub const HIGH: f32 = 1.;
     /// So many full cells of it may lie on each other in one, if the roof lets them; and so many cells may have some of it.
@@ -3411,6 +3413,37 @@ pub mod heaps {
     /// None of it is let lie so near to a door, a trap or steps, in tiles, nor under a roof that is lower than this over the floor.
     pub const CLEAR: f32 = 2.2;
     pub const ROOF: f32 = 2.4;
+}
+
+/// Sand that has gone quick under somebody (`mire.rs`). Depths in tiles, and what is so much a second.
+pub mod mire {
+    /// How heavy it is in the middle, sand and water together, by the measure of `Stuff::weighs`.
+    pub const QUICK: f32 = 0.64;
+    /// Where the mouth is, as a share of how tall somebody is; and whoever keeps still floats at least so far under that.
+    pub const MOUTH: f32 = 0.83;
+    pub const SPARE: f32 = 0.1;
+    /// Up to the knee it takes one quickly, then slowly up to where one floats, and deeper only who struggles.
+    pub const KNEE: f32 = 0.35;
+    pub const TAKES: f32 = 0.25;
+    pub const SINKS: f32 = 0.045;
+    pub const DEEPER: f32 = 0.04;
+    /// How much of a struggle it is to walk.
+    pub const WADES: f32 = 0.4;
+    /// How quickly one floats up again; is hauled out by a hand or a plank; comes loose from sand that has set; and is out on firm ground.
+    pub const FLOATS: f32 = 0.06;
+    pub const HAULED: f32 = 0.2;
+    pub const LOOSE: f32 = 0.08;
+    pub const OUT: f32 = 0.8;
+    /// How hard it holds a leg, by the square of how deep that is; and what is left to one who has something to hold on to.
+    pub const DRAGS: f32 = 45.;
+    pub const HELPED: f32 = 0.3;
+    /// Seconds without air until it hurts, and from then on so often.
+    pub const BREATH: f32 = 4.;
+    pub const GASPS: f32 = 3.;
+    /// How far wood has to reach from its middle to bear somebody, how far off a hold may be, and a hand.
+    pub const PLANK: f32 = 0.5;
+    pub const ARM: f32 = 0.8;
+    pub const HAND: f32 = 1.3;
 }
 
 /// What grows hot where it is wetted (`slake.rs`).

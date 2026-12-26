@@ -22,9 +22,11 @@ pub struct Goes {
     pub metal: bool,
     /// It sets light to what it touches.
     pub sears: bool,
+    /// What lies there when it has been broken small. None: gravel, if it breaks at all.
+    pub crumbs: Option<Stuff>,
 }
 /// It stays where it is put, hands a blow on, and lets nothing through.
-const LIES: Goes = Goes { runs: 0., quenches: 0., rests: None, slumps: 1., drowns: 1., lumpy: false, gives: 0., metal: false, sears: false };
+const LIES: Goes = Goes { runs: 0., quenches: 0., rests: None, slumps: 1., drowns: 1., lumpy: false, gives: 0., metal: false, sears: false, crumbs: None };
 const METAL: Goes = Goes { metal: true, ..LIES };
 const fn runs(runs: f32, quenches: f32) -> Goes { Goes { runs, quenches, ..LIES } }
 const fn heaps(rests: f32, slumps: f32, drowns: f32) -> Goes { Goes { rests: Some(rests), slumps, drowns, ..LIES } }
@@ -57,6 +59,9 @@ impl Stuff {
             // Wilful iron is iron.
             Stuff::Iron | Stuff::Wilful | Stuff::Gold => const { &METAL },
             Stuff::Bone | Stuff::Wood | Stuff::Bark | Stuff::Stone | Stuff::Lightstone | Stuff::Brick | Stuff::Lime | Stuff::Clinker | Stuff::Lode => const { &LIES },
+            // Grains of sand that held together, and no longer do.
+            Stuff::Sandstone => const { &Goes { crumbs: Some(Stuff::Sand), ..LIES } },
+            Stuff::Flint | Stuff::Limestone | Stuff::Slate | Stuff::Coal | Stuff::Granite => const { &LIES },
             // Crystal and ice keep a charge out.
             Stuff::Gem | Stuff::Ice => const { &LIES },
             // Too thin to take up a blow.

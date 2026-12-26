@@ -44,6 +44,13 @@ impl Stuff {
             Stuff::Brick => const { &row(0.8, 900., 22., 0.9, Blocks) },
             Stuff::Lime => const { &row(0.75, 350., 12., 0.8, Blocks) },
             Stuff::Clinker => const { &row(1., 500., 12., 0.6, Blocks) },
+            // Of the ground granite bears most, and slate and sandstone hold least when they are bent.
+            Stuff::Granite => const { &row(1.05, 2400., 90., 0.25, Blocks) },
+            Stuff::Limestone => const { &row(1., 1500., 45., 0.5, Blocks) },
+            Stuff::Sandstone => const { &row(0.85, 800., 20., 0.8, Blocks) },
+            Stuff::Slate => const { &row(1., 1000., 14., 0.7, Shatters) },
+            Stuff::Coal => const { &row(0.5, 400., 9., 0.4, Blocks) },
+            Stuff::Flint => const { &row(1., 2400., 30., 0.4, Shatters) },
             Stuff::Bone => const { &row(0.7, 800., 160., 0.6, Blocks) },
             Stuff::Wood => const { &row(0.3, 500., 300., 0.35, Splinters) },
             Stuff::Iron => const { &row(3., 4000., 4000., 0.3, Rings) },

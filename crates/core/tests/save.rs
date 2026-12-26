@@ -840,6 +840,17 @@ fn nothing_is_forgotten() {
     for use_ in [false, true, false] { w.step(&Input { aim: Some((-f.sin()).atan2(-f.cos())), use_, ..Default::default() }); }
     for _ in 0..60 { w.step(&Input::default()); }
     on("a landing with its coal burnt", w, &|w| w.floor.things.iter().any(|t| t.kind == ThingKind::Scuttle && t.n == 0) && w.haven.level > 0.);
+    // Up to the knees in quicksand that wells up under them, with gravel sunk into it.
+    let mut w = World::lab(5);
+    w.mobs.clear();
+    w.lab_pit(8, 5, 3, 3, 2.);
+    for _ in 0..12 { for k in 0..9 { w.lab_pour(Stuff::Sand, 8.5 + (k % 3) as f32, 5.5 + (k / 3) as f32); } for _ in 0..30 { w.step(&Input::default()); } }
+    w.lab_pour(Stuff::Gravel, 8.5, 5.5);
+    for k in 0..36 { w.lab_spring(8.25 + (k % 6) as f32 * 0.5, 5.25 + (k / 6) as f32 * 0.5, 0.3); }
+    for _ in 0..90 * 60 { if w.quick(9.5, 6.5) > 0.6 { break; } w.step(&Input::default()); }
+    (w.player.x, w.player.y, w.player.px, w.player.py) = (9.5, 6.5, 9.5, 6.5);
+    for _ in 0..180 { w.step(&Input::default()); }
+    on("somebody in quicksand", w, &|w| w.mire.me() > 0.2);
     println!("{done} set-ups");
     assert!(never.is_empty(), "a fall without these: {never:?}");
     assert!(wrong.is_empty(), "these do not stand as they say, or are not kept: {wrong:#?}");

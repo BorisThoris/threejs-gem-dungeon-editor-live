@@ -118,6 +118,18 @@ pub enum Stuff { Bone, Iron, Flesh, Cloth, Wood, Stone, Gold, Gem, Ember, Ether,
     Lime,
     Quicklime,
     Quicksilver,
+    /// What the ground is, under the soil: see `layers` in the core. Hard knots in the chalk, that fly apart when they are struck.
+    Flint,
+    /// Water eats caverns out of it, and a long fire burns it to quicklime.
+    Limestone,
+    /// Sand that holds together until it is struck.
+    Sandstone,
+    /// It splits in sheets.
+    Slate,
+    /// It takes fire, where any of it is left whole.
+    Coal,
+    /// The hardest and the deepest.
+    Granite,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Hash)]

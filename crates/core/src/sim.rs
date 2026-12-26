@@ -200,7 +200,7 @@ impl World {
             codex: Default::default(),
             hems: Default::default(),
             streams: Default::default(),
-            slab: Default::default(), mapped: false, lore: lore_for(seed), arena: None, boss: None, memory: None, stats: Stats::default(), ended_by: "", fate: Default::default(), deeds: vec![], events: vec![], tread: Default::default(), traces: Default::default(), smoke: Default::default(), haven: Default::default(), landing: Default::default(), ways: Default::default(), home: Default::default(), shown: Default::default(), sky: crate::sky::Sky::new(seed), stars: Default::default(), gathered: Default::default(), snow: Default::default(), lake: Default::default(), leaves: Default::default(), litter: Default::default(), green: Default::default(), flies: Default::default(), sim: Hidden::default(),
+            slab: Default::default(), mapped: false, lore: lore_for(seed), arena: None, boss: None, memory: None, stats: Stats::default(), ended_by: "", fate: Default::default(), deeds: vec![], events: vec![], tread: Default::default(), traces: Default::default(), mire: Default::default(), smoke: Default::default(), haven: Default::default(), landing: Default::default(), ways: Default::default(), home: Default::default(), shown: Default::default(), sky: crate::sky::Sky::new(seed), stars: Default::default(), gathered: Default::default(), snow: Default::default(), lake: Default::default(), leaves: Default::default(), litter: Default::default(), green: Default::default(), flies: Default::default(), sim: Hidden::default(),
             clouds: Default::default(),
             asleep: Default::default(),
         };
@@ -589,7 +589,7 @@ impl World {
             }
         });
         self.why_mark("building");
-        if !self.landing_waits() { self.mobs_step(); self.crumbs_kicked(); self.life_step(); }
+        if !self.landing_waits() { self.mobs_step(); self.crumbs_kicked(); self.life_step(); self.mire_step(); }
         self.why_mark("creatures");
         self.ether_step();
         self.why_mark("body heat");
@@ -616,6 +616,7 @@ impl World {
         let (time, band) = (self.time, self.band());
         let held = self.root_drags(self.player.x, self.player.y);
         let holds = self.grips(self.player.x, self.player.y);
+        let wades = self.mire_slows_me();
         let wet = self.wades(self.player.x, self.player.y);
         let snow = self.snow_drags(self.player.x, self.player.y);
         let p = &mut self.player;
@@ -638,6 +639,7 @@ impl World {
         let (gait, ground) = (p.wounds.gait(p.sprinting), if mired { MIRE } else { 1. } * if wet { 0.85 } else { 1. } * snow);
         if gait < ground { speed *= gait / ground; }
         self.sim.wants = (mx * speed, my * speed);
+        speed *= wades;
         if time < self.sim.reels_until { speed *= crate::tuning::falls::REELING; }
         // Nothing to push off from in the air, whatever lies under it.
         let grip = (FOOTING * DT * if p.vz != 0. { crate::tuning::falls::STEERS } else { holds }).smaller(1.);

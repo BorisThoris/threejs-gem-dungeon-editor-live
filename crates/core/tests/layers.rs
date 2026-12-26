@@ -152,3 +152,18 @@ fn the_rock_between_the_floors_belongs_to_the_hill() {
     assert!(count(Hill::Hollow).1 > plain.1);
     assert!(wet.2 > count(Hill::Hot).2);
 }
+
+/// Every bed is made of what it is called by, and comes down as what it breaks into, sandstone as sand; coal alone would
+/// take fire, no rock is taken for wood, and only granite bears more than what lies on it.
+#[test]
+fn each_bed_is_of_a_stuff_of_its_own() {
+    use gem_core::crumbs::crumbles;
+    use gem_matter::Stuff;
+    let of: Vec<Stuff> = Bed::ALL.iter().filter(|b| **b != Bed::Turf).map(|b| b.stuff()).collect();
+    for (i, s) in of.iter().enumerate() { assert!(!of[..i].contains(s) && *s != Stuff::Stone, "{s:?} twice"); assert!(crumbles(*s).is_some(), "{s:?} comes down as nothing"); }
+    assert_eq!((crumbles(Stuff::Sandstone), crumbles(Stuff::Clay), crumbles(Stuff::Granite)), (Some(Stuff::Sand), Some(Stuff::Clay), Some(Stuff::Gravel)));
+    assert_eq!(of.iter().filter(|s| s.row().tinder > 0.).collect::<Vec<_>>(), [&Stuff::Coal]);
+    assert!(!of.iter().any(|s| gem_matter::bank::fibrous(*s)));
+    assert_eq!(Stuff::Limestone.row().warmth.bakes.unwrap().2, Stuff::Quicklime);
+    assert!(of.iter().all(|s| *s == Stuff::Granite || s.bears().pulled < Stuff::Granite.bears().pulled));
+}

@@ -47,6 +47,12 @@ impl Stuff {
             // It clinks where stone knocks.
             Brick => ring(Timbre::Stone, 460., 0.08, 0.45, 0.8).alone(26., 0.3),
             Lime => ring(Timbre::Stone, 340., 0.05, 0.7, 0.5).alone(10., 0.15),
+            Limestone => ring(Timbre::Stone, 420., 0.14, 0.3, 0.9).alone(28., 0.25),
+            Sandstone => ring(Timbre::Stone, 260., 0.07, 0.8, 0.7).alone(22., 0.2),
+            Slate => ring(Timbre::Stone, 700., 0.1, 0.4, 0.8).alone(30., 0.35),
+            Granite => ring(Timbre::Stone, 520., 0.16, 0.2, 1.).alone(34., 0.3),
+            Coal => ring(Timbre::Stone, 460., 0.04, 0.9, 0.4).alone(8., 0.2),
+            Flint => ring(Timbre::Glass, 1300., 0.12, 0.2, 1.).alone(60., 0.45),
             Clay => ring(Timbre::Skin, 120., 0.05, 0.1, 0.12),
             Lightstone => ring(Timbre::Stone, 880., 0.22, 0.25, 0.8).alone(24., 0.35),
             Leaf => ring(Timbre::Skin, 130., 0.04, 0.9, 0.04).alone(1.5, 0.1),

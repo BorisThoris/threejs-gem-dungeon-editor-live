@@ -31,7 +31,7 @@ fn drowned(c: &Cell) -> f32 { let free = (full(c) - KEEPS) / (1. - KEEPS); if fr
 
 impl Pools {
     /// How much of what heaps lies in a cell.
-    pub(crate) fn heaped_in(&self, at: u32) -> f32 { self.place(at).filter(|i| *i >= self.runs).map_or(0., |i| self.cells[i].deep) }
+    pub(crate) fn heaped_in(&self, at: u32) -> f32 { self.place(at).filter(|i| *i >= self.runs).map_or(0., |i| self.cells[i].on + self.cells[i].deep) }
     /// Whether water has got into anything that heaps.
     pub(crate) fn soaked(&self) -> bool { self.cells[self.runs..].iter().any(|c| c.wet > 0.) }
     /// How many cells have something in them that heaps.
@@ -74,7 +74,7 @@ impl World {
     pub(crate) fn sand_seeps(&mut self, at: u32) -> bool {
         let Some(c) = self.pools.place(at).map(|i| self.pools.cells[i]).filter(|c| c.wet > 0.) else { return false };
         let ground = |w: &World, n: u32| { let (x, y) = w.pools.spot(n); w.floor.bare_at(x, y) };
-        let (holds, passes, up) = (c.stuff.soaks().holds, c.stuff.soaks().passes, ground(self, at) + stands(&c));
+        let (holds, passes, up) = (c.stuff.soaks().holds, c.stuff.soaks().passes, ground(self, at) + c.on * HIGH + stands(&c));
         let mut left = c.wet - KEEPS * self::holds(&c);
         let mut went = false;
         for d in 0..4 {
@@ -84,7 +84,7 @@ impl World {
             if !self.floor.tiles[t].open() || self.pools.run.shut[t] { continue; }
             let there = self.pools.place(n).map(|i| self.pools.cells[i]);
             let (heap, water) = (there.filter(|o| rests(o.stuff).is_some()), self.floor.tiles[t] == Tile::Water);
-            let low = ground(self, n) + match (heap, there) { (Some(o), _) => stands(&o), (_, Some(o)) => o.deep * HIGH + SEEPS, _ => SEEPS };
+            let low = ground(self, n) + match (heap, there) { (Some(o), _) => o.on * HIGH + stands(&o), (_, Some(o)) => o.deep * HIGH + SEEPS, _ => SEEPS };
             let gives = ((up - low) / HIGH * holds * passes * 0.25).smaller(left);
             if gives < LEAST { continue; }
             let got = if heap.is_some() { self.sand_drinks(n, gives) } else if water { self.pools.run.went(Stuff::Water, gives, Why::Sunk); gives } else { let (x, y) = self.pools.spot(n); gives - self.flow_lay(Stuff::Water, x, y, gives, f32::MAX) };

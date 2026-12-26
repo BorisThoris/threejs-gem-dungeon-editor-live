@@ -634,7 +634,8 @@ fn lying(at: vec3f, lean: vec2f, water: bool, floor_: vec3f, ao: f32) -> Lying {
                     // Damp it is dark, and where water stands in it to the top that shines between the grains.
                     let wet = dot(near * step(vec4f(0.5), what), soaked) / max(dot(near, step(vec4f(0.5), what)), 0.01);
                     o.color *= 1.0 - 0.5 * smoothstep(0.02, 0.3, wet);
-                    let film = smoothstep(0.75, 0.95, wet);
+                    // At its thin edge there is too little of it for that, and it ends as dry sand does.
+                    let film = smoothstep(0.75, 0.95, wet) * smoothstep(0.12, 0.35, dot(near, deep * step(vec4f(0.5), what)));
                     o.color = mix(o.color, o.color * 0.75 + vec3f(0.006, 0.01, 0.012), film);
                     o.n = normalize(mix(o.n, vec3f(lean + 0.3 * stirs, 1.4), film * 0.8));
                     o.gloss = max(o.gloss, film);

@@ -13,7 +13,7 @@ impl World {
         let (dx, dy) = (a.cosine(), a.sine());
         // On one level a ball finds what it is pointed at, high or low; to another level it has to be aimed.
         let (tall, tilt) = (self.floor.tall, self.sim.pitch.tangent());
-        let eye = if tall { self.player.z } else { self.floor.ground_at(x, y) } + EYE_H - 0.1;
+        let eye = if tall { self.player.z } else { self.floor.ground_at(x, y) } + EYE_H - 0.1 - self.mire.me();
         // Through a hole in a wall, or into what is left about it.
         let mut flat = nav::ray(&self.floor, x, y, a, reach);
         let block = crate::masonry::stops(&self.floor, x, y, eye, tilt, a, flat);

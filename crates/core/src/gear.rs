@@ -103,8 +103,7 @@ impl Gear {
         for (d, s) in g.dull.iter_mut().zip(dull.unwrap_or("").split(',')) { *d = s.parse().ok().filter(|n: &f32| n.is_finite()).unwrap_or(0.).clamp(0., 1.); }
         g.plates = plates.and_then(|s| s.split_once(':')).and_then(|(name, n)| {
             let (f, n) = (Figure::ALL.iter().copied().find(|f| format!("{f:?}") == name)?, n.parse::<u32>().ok()?);
-            let mut b = Body::of(f, true, 0);
-            only(&mut b, plan(f), |s| s.worn);
+            let mut b = suit(f);
             let (p, gone) = (plan(f), b.plated.saturating_sub(n));
             for i in chips(f, &b, gone) { b.drop(&p.slots[i], i); }
             (b.plated > 0).then_some((f, b))
@@ -112,6 +111,8 @@ impl Gear {
         g
     }
 }
+/// All that somebody has on, and nothing of themselves.
+pub(crate) fn suit(f: Figure) -> Body { let mut b = Body::of(f, true, 0); only(&mut b, plan(f), |s| s.worn); b }
 fn only(b: &mut Body, p: &Plan, keep: impl Fn(&gem_matter::Slot) -> bool) { for (i, s) in p.slots.iter().enumerate() { if !keep(s) { b.drop(s, i); } } }
 fn mix(a: u32, b: u32) -> u32 { let h = (a ^ b.wrapping_mul(0x9e37_79b1)).wrapping_mul(0x85eb_ca6b); h ^ h >> 13 }
 fn unit(h: u32) -> f32 { (h >> 8) as f32 / (1 << 24) as f32 }

@@ -78,7 +78,7 @@ impl Cell {
 impl Pools {
     /// Everything of a stuff there is, whatever lies on it.
     pub fn all_of(&self, s: Stuff) -> f32 { self.all(s) as f32 }
-    fn all(&self, s: Stuff) -> f64 { self.cells.iter().map(|c| if c.stuff == s { c.deep as f64 } else { 0. } + if s == Stuff::Water { c.wet as f64 } else { 0. } + c.under.map_or(0., |u| if u.0 == s { u.1 as f64 } else { 0. })).sum() }
+    fn all(&self, s: Stuff) -> f64 { self.cells.iter().map(|c| if c.stuff == s { c.deep as f64 } else { 0. } + if s == Stuff::Water { c.wet as f64 } else { 0. } + c.under.map_or(0., |u| if u.0 == s { u.1 as f64 } else { 0. })).sum::<f64>() + self.buried(s) }
     /// How much more of it there is than the books say. Of what heaps this is nothing, to the last unit.
     pub fn over(&self, s: Stuff) -> f64 { self.all(s) - self.run.came.get(s as usize).unwrap_or(&0.) + self.run.went.get(s as usize).map_or(0., |w| w.iter().sum()) }
     /// What the books say there should be of it.
@@ -231,7 +231,9 @@ impl World {
             self.pools.run.went(o, n, Why::Used);
             return n;
         }
-        if c.stuff == s { let n = (stands - c.deep).smaller(much).larger(0.); if n > 0. { self.pools.cells[i].deep += n; self.pools.wake(at); } return n; }
+        if c.stuff == s { let n = (stands - c.on - c.deep).smaller(much).larger(0.); if n > 0. { self.pools.cells[i].deep += n; self.pools.wake(at); } return n; }
+        // What heaps lies on whatever else is heaped there.
+        if rests(s).is_some() && rests(c.stuff).is_some() { let n = (stands - c.on - c.deep).smaller(much).larger(0.); if n > 0. { self.pools.covers(i, s, n); } return n; }
         if hard(c.stuff) || hard(s) { return 0.; }
         match c.under {
             Some((u, deep)) if u == s => { let n = (flow.stands - deep).smaller(much).larger(0.); if n > 0. { self.pools.cells[i].under = Some((u, deep + n)); self.pools.wake(at); } return n; }

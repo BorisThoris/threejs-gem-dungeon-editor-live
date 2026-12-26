@@ -47,7 +47,7 @@ impl Camera {
             self.ground = self.eye[2];
         }
         let (x, y) = (mix(p.px, p.x, alpha), mix(p.py, p.y, alpha));
-        let ground = if w.floor.tall { mix(p.pz, p.z, alpha) } else { w.floor.ground_at(x, y) } + heap;
+        let ground = if w.floor.tall { mix(p.pz, p.z, alpha) } else { w.floor.ground_at(x, y) } + heap - w.mire.me();
         if !self.placed || (x - self.eye[0]).hypot(y - self.eye[1]) > 4. { (self.placed, self.ground, self.yaw, self.pitch, self.fall) = (true, ground, view.yaw, view.pitch, 0.); }
         let k = |rate: f32| 1. - (-dt * rate).exp();
         // Steps are smoothed over; a fall is not.
