@@ -249,12 +249,15 @@ impl World {
         p.wield.active = hand;
         std::mem::swap(&mut p.ready_at, &mut p.wield.spare_ready);
         std::mem::swap(&mut p.gear.loads_until, &mut p.wield.spare_loads_until);
+        let counter = p.arms.counter;
         p.arms.clear_grip();
+        p.arms.pressed = false;
         if needs_draw {
             self.draws(next);
             self.player.wield.waiting = Some((hand, self.player.ready_at + crate::tuning::arms::BUFFER));
             return Input { attack: false, ..input };
         }
+        p.arms.counter = counter;
         Input { attack: true, ..input }
     }
 }

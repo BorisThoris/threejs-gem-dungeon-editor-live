@@ -197,11 +197,60 @@ impl World {
         let lean = if self.player.act == crate::state::Act::Attack { self.player.swing.lean } else { self.arm_finds(m, reach) };
         Some(self.touches(m, reach, lean, (FROM, TO)))
     }
+    /// The solid grains between the hand and the place the blow would go through.
+    pub(crate) fn behind_cover(&mut self, m: &Mob, touch: Option<&Touch>) -> bool {
+        let p = &self.player;
+        let ground = if self.floor.tall { m.z } else { 0. };
+        let eye = self.eye_on(m.z, (0., 0.)).at + V(0., 0., ground);
+        let at = touch.map_or_else(|| {
+            let far = (m.x - p.x).hypotenuse(m.y - p.y);
+            let high = (eye.2 + far * self.sim.pitch.tangent() - ground - m.h).clamp(COVER_HEIGHT.0, COVER_HEIGHT.1);
+            V(m.x, m.y, ground + m.h + high)
+        }, |t| t.at + V(0., 0., ground));
+        let shoulder = eye - V(0., 0., COVER_SHOULDER);
+        let way = at - shoulder;
+        let width = V(way.0, way.1, 0.);
+        let far = way.len();
+        if far < ARM { return false; }
+        let dir = way * (1. / far);
+        let mut pose = std::mem::take(&mut self.sim.pose);
+        let blocked = self.floor.things.iter().filter(|t| t.solid && !t.gone).any(|t| {
+            let to = V(t.x - shoulder.0, t.y - shoulder.1, 0.);
+            let along = to.dot(width) / width.dot(width).larger(1e-4);
+            if !(0. ..=1.).contains(&along) || (to - width * along).len() > COVER_WIDTH { return false; }
+            let prop = self.prop(t.id);
+            let Some(f) = crate::props::stand(t, prop.map_or(0., |p| p.sunk), &mut pose) else { return false };
+            let plan = plan(f);
+            let floor = if self.floor.tall { self.floor.foot_of(t) } else { 0. };
+            let near = plan.grain * COVER_GRAIN;
+            plan.slots.iter().enumerate().any(|(i, s)| {
+                if prop.is_some_and(|p| !p.body.skin[i].held) { return false; }
+                let d = pose[s.part as usize].put(s.at) + V(0., 0., floor) - shoulder;
+                let k = d.dot(dir);
+                (ARM..far).contains(&k) && (d - dir * k).len() <= near
+            })
+        });
+        self.sim.pose = pose;
+        blocked
+    }
+
+    /// What still stands after a blow catches the hand. Its grains say how much it gives back.
+    pub(crate) fn meets_surface(&mut self, of: gem_matter::Stuff) {
+        use gem_matter::Stuff::{Flesh, Iron};
+        if self.player.act != crate::Act::Attack || self.player.swing.met > 0. { return; }
+        let force = ((of.row().edge - Flesh.row().edge) / (Iron.row().edge - Flesh.row().edge)).clamp(0., 1.);
+        self.checks_hand(SURFACE_HOLD.0 + (SURFACE_HOLD.1 - SURFACE_HOLD.0) * force, SURFACE_BACK.0 + (SURFACE_BACK.1 - SURFACE_BACK.0) * force);
+    }
+
+    fn checks_hand(&mut self, hold: f32, stopped: f32) {
+        let s = &mut self.player.swing;
+        (s.hold, s.back, s.met) = (s.hold.larger(hold), s.back.larger(stopped), self.player.act_t.larger(1e-3));
+    }
+
     /// The hand feels what it met: the weapon stands still in it for a moment, and so does whoever was struck. The world goes on.
     pub(crate) fn sticks(&mut self, m: &mut Mob, force: f32, stopped: f32) {
         let hold = HOLDS.0 + (HOLDS.1 - HOLDS.0) * force.clamp(0., 1.);
-        let s = &mut self.player.swing;
-        (s.hold, s.back, s.met) = (s.hold.larger(hold), s.back.larger(stopped), self.player.act_t.larger(1e-3));
+        self.checks_hand(hold, stopped);
         m.stuck = m.stuck.larger(hold);
         if let Some(l) = self.lost.iter_mut().rev().find(|l| l.owner == m.id && l.t == 0.) && let Some(l) = &mut l.limp { l.waits = hold; }
     }

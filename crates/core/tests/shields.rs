@@ -525,3 +525,31 @@ fn each_hand_can_take_and_lose_its_own_shield() {
         assert_eq!(w.player.gear.shield_in(hand.other()).unwrap().left, other);
     }
 }
+
+#[test]
+fn the_other_hand_can_counter_after_a_block() {
+    use gem_core::wield::Hand::{Left, Right};
+    for shield in [Left, Right] {
+        let mut w = meet(false, false, 1.2);
+        w.mobs.clear();
+        let other = shield.other();
+        assert!(w.equip_in(shield, Weapon::Sword).is_empty());
+        w.player.weapons.push(Weapon::Knife);
+        assert!(w.equip_in(other, Weapon::Knife).is_empty());
+        w.lab_shield(None);
+        assert!(w.ready_shield_in(shield).is_empty());
+        wait(&mut w, 0.6);
+        let id = w.lab_guard(9.5, 6.2, false);
+        let m = w.mobs.iter_mut().find(|m| m.id == id).unwrap();
+        m.face = DOWN;
+        m.set(Mode::Windup);
+        for _ in 0..50 {
+            step(&mut w, Input::default());
+            if saw(&w, Ev::Blocked) { break; }
+        }
+        assert!(w.events.iter().any(|e| e.guarding_hand() == Some(shield)), "{shield:?} caught the blow");
+        step(&mut w, Input { attack: other == Right, offhand: other == Left, ..Default::default() });
+        assert_eq!((w.player.weapon_hand(), w.player.weapon, w.player.act), (other, Weapon::Knife, Act::Attack));
+        assert!(w.player.arms.quick, "the attack after guarding with {shield:?} used the counter");
+    }
+}

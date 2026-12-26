@@ -225,6 +225,7 @@ impl World {
         if let Some((i, _)) = self.floor.things.iter().enumerate().filter(|(_, t)| !t.gone && (in_stone(t.kind) || holds_roof(t.kind))).filter_map(|(i, t)| Some((i, along(t)?))).min_by(|a, b| a.1.against(&b.1)) {
             let cut = self.aimed(face, thrust);
             self.chip(i, damage, face, cut);
+            self.checks_prop(i);
             return true;
         }
         // Who looks down strikes the floor, if that comes before the wall or the door.
@@ -251,6 +252,7 @@ impl World {
         if let Some(e) = &mut self.sim.edge { e.1 = 1.; }
         self.dug_at(m.x, m.y, of);
         self.struck_stuff(met, hx, hy, h, damage);
+        self.meets_surface(met);
         true
     }
 

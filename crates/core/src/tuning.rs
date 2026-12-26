@@ -3751,6 +3751,15 @@ pub mod contact {
     /// Of how much of it stopped a blow is thrown back.
     pub const BOUNCES: f32 = 0.35;
     pub const GUARD_REBUFF: f32 = 0.75;
+    /// Width to look on either side of the line and height above the feet when there is no edge sample, in tiles.
+    pub const COVER_WIDTH: f32 = 0.9;
+    pub const COVER_SHOULDER: f32 = 0.55;
+    pub const COVER_HEIGHT: (f32, f32) = (0.25, 1.65);
+    /// How far from the middle a grain is present, in grain widths.
+    pub const COVER_GRAIN: f32 = 1.2;
+    /// How long a solid surface holds the blade, in seconds, and how much of the swing comes back.
+    pub const SURFACE_HOLD: (f32, f32) = (0.018, 0.053);
+    pub const SURFACE_BACK: (f32, f32) = (0.22, 0.90);
     /// How far under where one looks the blade goes through; how much of whoever is struck is too low, and too high, to be aimed at; how wide they
     /// are; and how far up or down an arm goes out of its way, in radians.
     pub const UNDER: f32 = 0.16; pub const SHINS: f32 = 0.3; pub const CROWN: f32 = 0.14; pub const WIDE: f32 = 0.16; pub const LEANS: f32 = 1.1;

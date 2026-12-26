@@ -96,6 +96,16 @@ impl World {
     pub fn feeds_on(&self, t: &Thing) -> Option<(Stuff, f32)> { (t.kind == ThingKind::Lamp).then_some((Stuff::Oil, crate::tuning::support::LAMP_OIL)) } // kind: what it is filled with, until a lamp keeps count of its oil.
     pub fn prop(&self, thing: usize) -> Option<&Prop> { self.props.iter().find(|p| p.thing == thing) }
 
+    /// An intact piece of furniture pushes back on what just struck it.
+    pub(crate) fn checks_prop(&mut self, i: usize) {
+        let t = &self.floor.things[i];
+        if t.gone || !t.solid { return; }
+        if let Some((f, _)) = stance(t) {
+            let of = self.prop(i).map_or_else(|| crate::groan::mostly(f), |p| p.body.mostly(f));
+            self.meets_surface(of);
+        }
+    }
+
     /// Lifts the body of a piece of furniture out of the world, whole if nothing had touched it. Whoever does so puts it back.
     pub(crate) fn unprop(&mut self, i: usize) -> Prop {
         if let Some(k) = self.props.iter().position(|p| p.thing == i) { return self.props.swap_remove(k); }

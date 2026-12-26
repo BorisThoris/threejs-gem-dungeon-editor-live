@@ -101,3 +101,37 @@ fn a_heavy_and_a_forged_contact_share_the_pause_of_a_light_blade() {
         assert!(w.time > t && w.player.act_t == act && w.mobs[0].t == target);
     }
 }
+
+#[test]
+fn a_crate_stops_a_blow_aimed_at_a_rat_behind_it() {
+    use gem_core::map::ThingKind;
+    let mut w = before(1.7, 0., |w| {
+        w.lab_beast(MobKind::Rat, 9.5, 6.);
+        let m = &mut w.mobs[0];
+        m.set(Mode::Stagger);
+        m.timer = 9.;
+    });
+    let crate_id = w.floor.add_thing(ThingKind::Crate, 10., 6., 0).id;
+    let hp = w.mobs[0].hp;
+    strikes(&mut w, -0.72, |w| w.events.iter().any(|e| e.kind == Ev::Swing));
+    assert_eq!(w.mobs[0].hp, hp, "the crate is still between the hand and the rat");
+    assert!(w.prop(crate_id).is_some() || w.floor.things[crate_id].gone, "the crate took the blow");
+}
+
+#[test]
+fn the_blade_can_reach_over_low_cover() {
+    use gem_core::map::ThingKind;
+    let mut w = before(1.7, 0., guard(false));
+    w.floor.add_thing(ThingKind::Crate, 10., 6., 0);
+    strikes(&mut w, 0., |w| w.events.iter().any(|e| e.kind == Ev::Swing));
+    assert!(w.events.iter().any(|e| e.kind == Ev::Hit), "the blow can reach a guard's upper body above a crate");
+}
+
+#[test]
+fn a_sword_meets_a_wall_and_rebounds_without_a_body_there() {
+    let mut w = before(1.3, 0., |_| {});
+    w.lab_stand(9.5, 2.65);
+    w.player.face = -std::f32::consts::FRAC_PI_2;
+    strikes(&mut w, 0., |w| w.events.iter().any(|e| e.kind == Ev::Swing));
+    assert!(w.player.swing.bounces(), "stone stops the blade: {:?}", w.player.swing);
+}

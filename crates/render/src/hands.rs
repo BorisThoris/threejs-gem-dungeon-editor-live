@@ -31,11 +31,11 @@ pub struct Hands {
     /// What was taken up, as worn as it is.
     found: Option<(Worn, Figure, Body)>,
     /// How far up the shield is, and how hard it has just been struck.
-    shield: [f32; 2], jolt: f32, /// The fire on the blade, and where it stands.
+    shield: [f32; 2], jolt: [f32; 2], /// The fire on the blade, and where it stands.
     blaze: Flames, bed: Vec<V>,
 }
 type Worn = (u32, u32, bool, (u32, u32), u32, u64, Option<Make>);
-impl Default for Hands { fn default() -> Self { Hands { grips: Vec::with_capacity(4), held: None, since: -99., draw: 0., lever: 0., up: 0., lamp: 0., still: 0., flame: None, arms: vec![], revs: 0, found: None, shield: [0.; 2], jolt: 0., blaze: Flames::default(), bed: vec![] } } }
+impl Default for Hands { fn default() -> Self { Hands { grips: Vec::with_capacity(4), held: None, since: -99., draw: 0., lever: 0., up: 0., lamp: 0., still: 0., flame: None, arms: vec![], revs: 0, found: None, shield: [0.; 2], jolt: [0.; 2], blaze: Flames::default(), bed: vec![] } } }
 
 /// Dress only the weapon. Bands run round the actual grip axis, across the joins between parts.
 fn inlay(b: &mut Body, f: Figure, m: Make) {
@@ -386,16 +386,18 @@ impl Hands {
             self.blaze.draw(key as u64, cam.eye, 0.7, &mut out.live);
         }
         // The shield comes up where the lantern was, and is out of the way of the player's own blow.
-        self.jolt = (self.jolt - dt * 5.).max(0.);
-        if events.iter().any(|e| e.kind == Ev::Blocked && e.mob.is_none()) { self.jolt = 1.; }
         for side in Hand::ALL {
+            let at = &mut self.jolt[side.index()];
+            *at = (*at - dt * 5.).max(0.);
+            if events.iter().any(|e| e.guarding_hand() == Some(side)) { *at = 1.; }
+            let jolt = *at;
             let at = &mut self.shield[side.index()];
             let held = p.gear.shield_in(side).is_some();
             let to = if !held || busy || p.act == Act::Dead { 0. } else if p.shield_selected(side) && p.shield_lowered(side) { 0.32 } else if !p.shield_free(side) { 0. } else if p.act == Act::Attack { 0.6 } else { 1. };
             *at = if held { *at + (to - *at).clamp(-dt * 5., dt * 5.) } else { 0. };
             if *at > 0. {
                 let (act, u) = if *at < 1. { (Do::Cast, *at) } else { (Do::Idle, 0.) };
-                let shift = V(-0.12 * self.jolt * self.jolt, (-bx * 0.7 + sway.0 * 1.1) * k, -(-by * 0.6 + breath * 0.7 + sway.1 * 1.1 + sink) * k - 0.03 * self.jolt);
+                let shift = V(-0.12 * jolt * jolt, (-bx * 0.7 + sway.0 * 1.1) * k, -(-by * 0.6 + breath * 0.7 + sway.1 * 1.1 + sink) * k - 0.03 * jolt);
                 out.held_on(Figure::ArmShield, self.arm_in(Figure::ArmShield, None, p, bled, side), act, u, shift, cam, 0., 0., side == Hand::Right);
             }
         }

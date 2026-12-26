@@ -823,7 +823,7 @@ impl World {
             if d > reach || d > 0.3 && angle_gap(dy.arctangent2(dx), face) > arc.to_radians() + m.girth() - 0.35 || !clear(&self.floor, x, y, m.x, m.y, false) { continue; }
             let touch = self.touch_of(m, reach);
             // It went past them.
-            if let Some(None) = touch { continue; }
+            if matches!(touch, Some(None)) || self.behind_cover(m, touch.as_ref().and_then(Option::as_ref)) { continue; }
             any = true;
             // Something so big is struck where one looks, and not in the middle.
             let a = if gem_matter::bulky(m.figure()) { face } else { dy.arctangent2(dx) };
@@ -832,8 +832,10 @@ impl World {
             let cut = if let Some(Some(t)) = &touch { self.cuts_from(m, t) } else { cut };
             self.sim.touch = touch.flatten();
             let force = self.met(m, damage, &cut).force;
+            let first = self.events.len();
             self.wound(m, damage, a, 0.35 * self.heft(), cut);
             let stopped = self.sim.touch.take().map_or(0., |t| t.stopped);
+            let stopped = if self.events[first..].iter().any(|e| e.kind == Ev::Blocked) { stopped.larger(crate::tuning::contact::GUARD_REBUFF) } else { stopped };
             self.sticks(m, force, stopped);
             self.coat_lands(m, lit);
             if !ether::parts(m.kind) { self.rang(m.figure()); }
@@ -863,7 +865,12 @@ impl World {
             if flame && !bears { fire = true; }
             else if !flame && lit && (self.ignite_by(tx, ty, 0., crate::blame::Spark::You) || hangs) {}
             // What does not take fire is struck like anything else.
-            else { let cut = self.aimed_at(a, thrust, self.floor.foot_of(&self.floor.things[i])); self.lets_out(); self.chip(i, damage, a, cut); }
+            else {
+                let cut = self.aimed_at(a, thrust, self.floor.foot_of(&self.floor.things[i]));
+                self.lets_out();
+                self.chip(i, damage, a, cut);
+                self.checks_prop(i);
+            }
         }
         if !any && self.goods_struck(reach, false) { (any, stopped) = (true, true); }
         // What lies there is cut where it is looked at.

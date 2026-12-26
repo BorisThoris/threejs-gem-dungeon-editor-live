@@ -192,7 +192,9 @@ impl World {
         self.sim.pose = to;
         // What it meets there may be the end of the weapon: see `weapon_gives`.
         let edge = self.sim.edge.replace((1., 0.));
+        let first = self.events.len();
         let met = self.meets_shield(&mut b, cut, (eye, dir, far), YOURS, None);
+        if let Some(e) = self.events[first..].iter_mut().find(|e| e.kind == Ev::Blocked) { e.cells = 1 + hand.index() as u64; }
         self.sim.rung = std::mem::replace(&mut self.sim.edge, edge).map_or(0., |e| e.1);
         let ends = met == Some(true);
         if ends { self.clear_support(hand); self.say("The shield comes apart on your arm."); } else { *self.player.gear.shield_body(hand) = Some(b); }
