@@ -81,7 +81,7 @@ fn safely(f: &Floor) -> Vec<bool> {
 impl World {
     // ------------------------------------------------------------ where they are
     /// Cuts the alcoves into a floor that is drawn, with dice of their own.
-    pub(crate) fn cages_lay(&mut self) {
+    pub(crate) fn cages_lay(&mut self, shed: &mut crate::crumbs::Off) {
         if self.floor.depth == 0 || self.floor.depth > crate::tuning::FLOORS { return; }
         let mut rng = Rng::named(self.floor.seed, &format!("cage{}", self.floor.depth));
         let asks = self.floor_asks();
@@ -97,6 +97,7 @@ impl World {
         let n = if rng.chance(SUITS) { suits } else { rng.int(0, 2) };
         // Ice is not kept beside a flame.
         let flame = self.floor.things.iter().any(|t| (is_alight(t) || matches!(t.kind, ThingKind::Brazier | ThingKind::Forge)) && (t.x - x).hypotenuse(t.y - y) < THAWS + 1.5);
+        shed.forget(&self.floor.rooms[self.floor.room_of(x, y) as usize]);
         if let Some(Ask::Bars(s)) = wants { return self.cage_build(p, OF.iter().position(|o| o.0 == s).unwrap_or(0) as i32); }
         self.cage_build(p, if n == 2 && flame { 0 } else { n });
     }

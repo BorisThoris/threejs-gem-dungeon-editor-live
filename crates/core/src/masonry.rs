@@ -370,6 +370,14 @@ pub(crate) fn ahead(f: &Floor, x: f32, y: f32, angle: f32, reach: f32) -> Option
     None
 }
 
+impl Floor {
+    /// The walls are laid anew for the rooms as they are now. Only before anybody has touched one.
+    pub(crate) fn walls_follow(&mut self) {
+        debug_assert!(self.walls.of.is_empty());
+        if !self.walls.plots.is_empty() { (self.walls.plots, self.walls.laid) = (bond::plots(self), Default::default()); }
+    }
+}
+
 /// A tile of wall as it stands before anything has bitten it. It goes by the floor as it was built alone.
 fn fresh(f: &Floor, yard: &mut Yard, x: i32, y: i32) -> Wall {
     let i = (y * f.w + x) as usize;

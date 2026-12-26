@@ -142,7 +142,17 @@ impl Lies {
 /// What has come off the walls of a floor, by the tile of wall and the side of it. To know that every stone has to be laid, so it is
 /// asked once, however often things are moved about on the floor before it opens.
 #[derive(Default)]
-pub struct Off(gem_matter::same::Found<(i32, i32, usize), Option<(Stuff, f32)>>);
+pub struct Off(gem_matter::same::Found<(i32, i32, usize), Option<(Stuff, f32)>>, bool);
+impl Off {
+    /// The walls about a room are not what they were: they are asked once more, and what lies there is laid once more.
+    pub(crate) fn forget(&mut self, r: &crate::map::Room) {
+        for y in r.y - ABOUT..r.y + r.h + ABOUT { for x in r.x - ABOUT..r.x + r.w + ABOUT { for side in 0..4 { self.0.remove(&(x, y, side)); } } }
+        self.1 = true;
+    }
+    pub(crate) fn forgot(&self) -> bool { self.1 }
+}
+/// How far off, in tiles, a wall still has stones in common with one that has changed.
+const ABOUT: i32 = 5;
 
 impl Crumbs {
     /// All that lies on a floor as it begins.

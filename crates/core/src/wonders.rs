@@ -42,7 +42,7 @@ crate::pack::pack_all!(Wonder);
 impl World {
     /// Before secrets and coffers, which leave its room alone: there are few that would do. It was a plain one, and nothing in
     /// it that anybody needs is moved.
-    pub(crate) fn lay_wonder(&mut self) {
+    pub(crate) fn lay_wonder(&mut self, shed: &mut crate::crumbs::Off) {
         self.wonder = None;
         // One or the other: a run that has an odd place has no wonder, wherever that is.
         if self.depth > FLOORS || self.odds.draw.what.is_some() { return; }
@@ -58,6 +58,7 @@ impl World {
                 let done = match what { Wonder::Bell => self.wonder_bell(r), Wonder::Giant => self.wonder_giant(r), Wonder::Stars => self.wonder_stars(r, &mut rng) };
                 let Some((at, lights)) = done else { continue };
                 self.wonder = Some(Marvel { what, room: r, at, lights, seen: false, rung: 0, since: -99., dark: 0., read: false, hums: -99. });
+                if self.vaults(r) { shed.forget(&self.floor.rooms[r]); }
                 self.sim.dirty = true;
                 return;
             }
@@ -79,8 +80,13 @@ impl World {
         use RoomKind::*;
         self.floor.rooms[r].links.iter().copied().filter(|o| !matches!(self.floor.rooms[*o].kind, Secret | Vault | Arena | Trap | Shop | Ledger | Memory)).collect()
     }
-    /// The roof goes up over a room.
-    fn vaults(&mut self, r: usize) { for i in 0..self.floor.tiles.len() { if self.floor.room_at[i] == r as i16 && self.floor.tiles[i].open() && self.floor.door_at[i] < 0 { self.floor.ceil[i] = self.floor.ceil[i].larger(HIGH); } } }
+    /// The roof goes up over a room, and its walls with it: they were laid for the one that was there. Whether it was lower.
+    fn vaults(&mut self, r: usize) -> bool {
+        let f = &mut self.floor;
+        let mut higher = false;
+        for i in 0..f.tiles.len() { if f.room_at[i] == r as i16 && f.tiles[i].open() && f.door_at[i] < 0 { higher |= f.ceil[i] < HIGH; f.ceil[i] = f.ceil[i].larger(HIGH); } }
+        higher
+    }
 
     fn wonder_bell(&mut self, r: usize) -> Option<((f32, f32), Vec<(f32, f32)>)> {
         let mid = self.mid_of(r);
@@ -91,7 +97,6 @@ impl World {
         let at = bare.iter().copied().filter(|p| far(p) < OFF_MID && round(p) && !self.by_a_crack(p) && !self.mobs.iter().any(|m| (m.x - p.0).hypotenuse(m.y - p.1) < 1.6)).min_by(|a, b| far(a).against(&far(b)))?;
         if !self.spares(&[at]) { return None; }
         self.floor.add_thing(ThingKind::Wonder, at.0, at.1, r).n = 0;
-        self.vaults(r);
         Some((at, vec![]))
     }
     fn wonder_giant(&mut self, r: usize) -> Option<((f32, f32), Vec<(f32, f32)>)> {
@@ -140,14 +145,12 @@ impl World {
         let at = spot(o, head, 0.);
         let t = self.floor.add_thing(ThingKind::Wonder, at.0, at.1, r);
         (t.n, t.face) = (1, (along.1 * way as f32).arctangent2(along.0 * way as f32));
-        self.vaults(r);
         Some((at, vec![]))
     }
     fn wonder_stars(&mut self, r: usize, rng: &mut Rng) -> Option<((f32, f32), Vec<(f32, f32)>)> {
         // Whatever burns there for a reason goes on burning, and then it is not dark enough.
         if self.floor.things.iter().any(|t| !t.gone && t.room == r && matches!(t.kind, ThingKind::Forge | ThingKind::Cauldron | ThingKind::Lamp | ThingKind::Sac | ThingKind::Font) || !t.gone && t.room == r && self.glim_light(t).is_some()) { return None; }
         for t in self.floor.things.iter_mut().filter(|t| t.room == r) { match t.kind { ThingKind::Torch => t.gone = true, ThingKind::Brazier => t.on = false, _ => {} } }
-        self.vaults(r);
         let q = &self.floor.rooms[r];
         let (nx, ny) = ((q.w / 4).max(1), (q.h / 4).max(1));
         let mut lights = vec![];

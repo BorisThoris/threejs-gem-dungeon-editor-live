@@ -640,3 +640,21 @@ fn what_lay_on_a_piece_that_goes_comes_down() {
     println!("{tried} lay on others");
     if gem_asked::all("how many there are of all the seeds") { assert!(tried > 0, "nothing ever lay on anything"); }
 }
+
+/// Whatever was done to a room after its walls were laid, a wonder put into it above all.
+#[test]
+fn walls_go_up_to_the_roof_there_is() {
+    let (mut wonders, mut looked) = (0, 0);
+    for n in 0..40 {
+        let w = World::new(seed(n), Delver::ALL[0]);
+        let f = &w.floor;
+        wonders += w.wonder.is_some() as u32;
+        for y in 0..f.h { for x in 0..f.w { for (dx, dy) in SIDES {
+            let (i, p) = ((y * f.w + x) as usize, f.walls.plots.get(((y + dy) * f.w + x + dx) as usize));
+            let Some(p) = p.filter(|p| f.tiles[i].open() && p.is == bond::Is::Wall) else { continue };
+            assert!(p.hi as f32 >= (f.ceil[i] * bond::TILE as f32).round() && p.lo as f32 <= (f.ground[i] * bond::TILE as f32).round(), "seed {n} at {x} {y}: {p:?} for {} to {}", f.ground[i], f.ceil[i]);
+            looked += 1;
+        } } }
+    }
+    assert!(wonders > 2 && looked > 10_000, "{wonders} {looked}");
+}

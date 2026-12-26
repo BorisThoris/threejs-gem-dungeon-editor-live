@@ -246,7 +246,7 @@ impl World {
         self.floor.rock_lie = self.lie_here();
         self.landing_dig();
         if depth > 0 { crate::support::rig(&mut self.floor); }
-        let (crumbs, off) = self.floor.finds_out(known);
+        let (crumbs, mut off) = self.floor.finds_out(known);
         self.building = crate::building::Building::of(&self.floor, self.building.rev);
         for d in &self.floor.doors { if d.kind == DoorKind::Crack || d.kind == DoorKind::Vault || d.kind == DoorKind::Door {
             let solid = if d.kind == DoorKind::Crack { SOLID } else { 0 };
@@ -322,7 +322,7 @@ impl World {
             self.being_settle();
             self.pair_lays();
             self.lay_odd();
-            self.lay_wonder();
+            self.lay_wonder(&mut off);
             self.hide_secrets();
             self.lay_hoard();
             self.first_settle();
@@ -337,7 +337,9 @@ impl World {
         self.flow_stills();
         self.ground_lay(&hollows);
         self.heaps_under(&fell);
-        self.cages_lay();
+        self.cages_lay(&mut off);
+        // A wonder raised the roof or a cage opened an alcove. Lay those walls just once, before the chains and chips.
+        if off.forgot() { self.floor.walls_follow(); }
         self.asks_lay();
         self.ropes_lay();
         self.machines_lay(off);
