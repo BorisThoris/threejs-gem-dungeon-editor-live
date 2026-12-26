@@ -189,4 +189,3 @@ are packed or told apart, the camera, the time a pose is at, and the noise itsel
 | scene.rs | 24 | 21, 50, 52, 57, 59 |
 | streams.rs | 10 | 0 |
 | swarm.rs | 7 | 0 |
-| wakes.rs | 1 | 0 |
