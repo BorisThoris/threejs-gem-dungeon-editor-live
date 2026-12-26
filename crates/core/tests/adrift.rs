@@ -585,3 +585,71 @@ fn the_pull_lifts_a_flying_shaft() {
     assert!(bent > 5. * DT && plain.abs() < 0.001);
     assert!(fast < slow && slow < 0.);
 }
+
+/// A powder shot angled down crosses the floor five tiles on. A sideways pull moves that
+/// contact one tile across. Only the false flag at the actual impact should give way.
+#[test]
+fn a_bent_ball_breaks_the_flag_it_lands_on() {
+    for bent in [false, true] {
+        let mut w = World::lab(5);
+        w.mobs.clear();
+        stand(&mut w, 6.5, 6.5);
+        for t in &mut w.floor.things { if t.kind == ThingKind::Brazier { t.gone = true; } }
+        if bent { w.floor.add_thing(ThingKind::Lode, 8.5, 4.5, 0).face = FRAC_PI_2; }
+        let straight = w.floor.add_thing(ThingKind::Flag, 11.5, 6.5, 0).id;
+        let aside = w.floor.add_thing(ThingKind::Flag, 11.5, 7.8, 0).id;
+        w.player.weapon = Weapon::Pistol;
+        w.player.charges = 1;
+        for k in 0..45 {
+            w.step(&Input { aim: Some(0.), pitch: -0.245, attack: k == 1, ..Default::default() });
+            w.audit().unwrap();
+        }
+        assert_eq!(w.player.charges, 0);
+        let hit = |i: usize| w.floor.things[i].state == 2;
+        assert_eq!((hit(straight), hit(aside)), (!bent, bent), "bent={bent}");
+    }
+}
+
+/// A lamp hangs on the far side of the sight line. Only a ball rising along the
+/// curve reaches the rope between that lamp and the south wall.
+#[test]
+fn the_bent_shot_cuts_a_rope_above_the_far_end_of_the_curve() {
+    for bent in [false, true] {
+        let mut w = World::lab(5);
+        w.mobs.clear();
+        stand(&mut w, 6.5, 6.5);
+        if bent { w.floor.add_thing(ThingKind::Lode, 8.5, 4.5, 0).face = FRAC_PI_2; }
+        let (lamp, _) = w.lab_lamp((11.25, 7.15), (11.25, 11.98));
+        let rope = w.floor.things.iter().find(|t| t.kind == ThingKind::Rope).unwrap();
+        let pitch = ((rope.t - (tuning::EYE_H - 0.1)) / 5.).atan();
+        w.player.weapon = Weapon::Pistol;
+        w.player.charges = 1;
+        for k in 0..45 {
+            w.step(&Input { aim: Some(0.), pitch, attack: k == 1, ..Default::default() });
+            w.audit().unwrap();
+        }
+        let bitten = w.floor.things.iter().filter(|t| t.kind == ThingKind::Rope).any(|t| w.prop(t.id).is_some_and(|p| p.body.left < p.body.skin.len() as u32));
+        assert_eq!(w.player.charges, 0);
+        assert_eq!(bitten || w.floor.things[lamp].gone, bent);
+    }
+}
+
+/// A discharge follows the same curved sight line to the water. It spends one round.
+#[test]
+fn the_ether_round_lands_on_the_wet_part_of_the_curve() {
+    let mut w = World::lab(5);
+    w.mobs.clear();
+    stand(&mut w, 6.5, 6.5);
+    w.floor.add_thing(ThingKind::Lode, 8.5, 4.5, 0).face = FRAC_PI_2;
+    w.player.weapon = Weapon::Pistol;
+    (w.player.charges, w.player.ether) = (0, 90.);
+    for _ in 0..3 { w.lab_pour(Stuff::Water, 11.25, 7.75); }
+    for k in 0..40 {
+        w.step(&Input { aim: Some(0.), pitch: -0.245, attack: k == 1, ..Default::default() });
+        w.audit().unwrap();
+    }
+    let arcs: Vec<_> = w.events.iter().filter(|e| e.kind == Ev::Arc).collect();
+    assert_eq!(arcs.len(), 1);
+    assert!((arcs[0].x - 11.25).hypot(arcs[0].y - 7.75) < 0.4);
+    assert_eq!(w.events.iter().filter(|e| e.kind == Ev::EtherShot).count(), 1);
+}

@@ -2,19 +2,47 @@
 use gem_matter::same::Same;
 use gem_matter::same::Alike;
 use super::*;
+use gem_matter::V;
+use crate::adrift::{Weight, weight_at};
+use crate::tuning::adrift::{PIECE, BENDS};
 
 pub(super) struct LineOfFire {
     pub eye: f32, pub flat: f32, pub block: Option<(f32, usize, usize)>, pub line: f32, pub far: f32,
     pub mob: Option<usize>, pub thing: Option<usize>, pub mound: Option<f32>, pub shard: Option<(usize, f32)>,
     pub stop: f32, pub contact: (f32, f32),
+    pub root: Option<(usize, usize, f32)>, pub rope: Option<usize>, pub floor: Option<(f32, f32)>,
 }
+#[derive(Clone, Copy)]
+pub(super) struct Ball { pub x: f32, pub y: f32, pub a: f32, pub reach: f32, pub flown: f32, pub bent: bool }
 impl World {
-    /// The same collision query on every piece of a bent path, including heaps and masonry.
-    pub(crate) fn ball_stops(&self, x: f32, y: f32, a: f32, reach: f32, flown: f32, mobs: &[Mob]) -> bool {
-        let l = self.ball_line(x, y, a, reach, flown, mobs);
-        l.stop < reach || l.thing.is_some() || l.mob.is_some() || l.shard.is_some()
+    /// Stop on the first occupied segment. A shot that never encounters a field keeps the
+    /// usual full-length query, including the sights' allowance for things hung on walls.
+    pub(super) fn ball_line(&self, x: f32, y: f32, a: f32, reach: f32, mobs: &[Mob]) -> (Ball, LineOfFire) {
+        let start = Ball { x, y, a, reach, flown: 0., bent: false };
+        if self.adrift_near(x, y, reach) {
+            let mut b = start;
+            // Each probe uses its own origin, including the straight portion on the
+            // way into a field. Never step through a rope or floor before the bend.
+            for _ in 0..(reach / PIECE).ceil() as usize {
+                b.reach = PIECE.smaller(reach - b.flown);
+                let w = weight_at(self, b.x, b.y);
+                if w != Weight::PLAIN {
+                    b.bent = true;
+                    b.a = (b.a.sine() + w.y * BENDS * b.reach).arctangent2(b.a.cosine() + w.x * BENDS * b.reach);
+                }
+                let l = self.ball_segment(Ball { bent: true, ..b }, mobs);
+                if l.stop < b.reach || l.thing.is_some() || l.mob.is_some() || l.shard.is_some() || l.root.is_some() || l.rope.is_some() || l.floor.is_some() || b.flown + b.reach >= reach {
+                    if b.bent { return (b, l); }
+                    break;
+                }
+                let (dy, dx) = b.a.sine_cosine();
+                (b.x, b.y, b.flown) = (b.x + dx * b.reach, b.y + dy * b.reach, b.flown + b.reach);
+            }
+        }
+        (start, self.ball_segment(start, mobs))
     }
-    pub(super) fn ball_line(&self, x: f32, y: f32, a: f32, reach: f32, flown: f32, mobs: &[Mob]) -> LineOfFire {
+    fn ball_segment(&self, b: Ball, mobs: &[Mob]) -> LineOfFire {
+        let Ball { x, y, a, reach, flown, bent } = b;
         let (dx, dy) = (a.cosine(), a.sine());
         // On one level a ball finds what it is pointed at, high or low; to another level it has to be aimed.
         let (tall, tilt) = (self.floor.tall, self.sim.pitch.tangent());
@@ -25,6 +53,9 @@ impl World {
         if let Some(b) = block { flat = b.0; }
         let line = if tall { nav::flight(&self.floor, (x, y, eye), a, tilt, reach).smaller(flat) } else { flat };
         let mut far = line;
+        let local = V(x, y, EYE_H - 0.1 + tilt * flown);
+        let mut floor = if bent { self.floor_along(x, y, a, reach, flown) } else { None };
+        if let Some((u, v)) = floor { far = far.smaller((u - x).hypotenuse(v - y)); }
         let lined = |feet: f32, d: f32, far: f32, first: bool| {
             if !tall { return d < far; }
             if (feet - eye + EYE_H - 0.1).abs() <= crate::heights::CLIMB { return d < if first { flat } else { far }; }
@@ -41,17 +72,35 @@ impl World {
         }
         for (i, t) in self.floor.things.iter().enumerate().filter(|(_, t)| !t.gone && (takes_blows(t.kind) || is_alight(t))) {
             // A torch hangs on the very wall that stops the ball.
-            if crate::elder::is_elder(t.kind) { if let Some((_, d)) = self.elder_met(i, a, far + 0.6, 0.08) { (far, mob, thing) = (d, None, Some(i)); } continue; }
+            if crate::elder::is_elder(t.kind) {
+                let cos = self.sim.pitch.cosine();
+                let hit = if bent { self.elder_along(i, local, a, far / cos, 0.08).map(|(_, d)| d * cos) } else { self.elder_met(i, a, far + 0.6, 0.08).map(|(_, d)| d) };
+                if let Some(d) = hit { (far, mob, thing) = (d, None, Some(i)); }
+                continue;
+            }
             if let Some(d) = meet(t.x, t.y, 0.38).filter(|d| lined(if tall { self.floor.foot_of(t) } else { 0. }, *d - if t.kind == ThingKind::Torch && mob.is_none() { 0.2 } else { 0. }, far, mob.is_none() && thing.is_none()) && !behind(if is_hung(t.kind) { nav::WAIST } else { LOW_MIDDLE }, *d)) { (far, mob, thing) = (d, None, Some(i)); }
         }
         let mound = if tall || mob.is_some() || thing.is_some() { None } else { self.floor.mound_ahead((x, y, eye), a, tilt, far) };
         let shard = self.shard_along(x, y, a, far, tilt * flown);
         let stop = far.smaller(mound.unwrap_or(far)).smaller(shard.map_or(far, |q| q.1));
-        let d = if mob.is_none() && thing.is_none() {
+        // Roots measure along the sloping ray, ropes from a world-height eye. The segment
+        // and its remaining range are horizontal, so convert only at those boundaries.
+        let mut root = None;
+        let mut rope = None;
+        let mut d = stop;
+        if bent {
+            let cos = self.sim.pitch.cosine();
+            root = self.root_along(V(x, y, eye), a, stop / cos, 0.04).map(|(i, k, t)| (i, k, t * cos));
+            if let Some((_, _, t)) = root { d = t; }
+            if let Some((i, t)) = self.rope_along(V(x, y, eye), a, d / cos, crate::tuning::ropes::BALL) {
+                (root, rope, d) = (None, Some(i), t * cos);
+            }
+            if floor.is_some_and(|(u, v)| (u - x).hypotenuse(v - y) > stop + 1e-4) { floor = None; }
+        } else if mob.is_none() && thing.is_none() {
             let at = if tilt < -0.02 { stop.smaller((EYE_H - 0.1) / -tilt) } else { stop };
-            self.root_ahead(a, at, 0.04).map_or(at, |(_, _, d)| d)
-        } else { stop };
+            d = self.root_ahead(a, at, 0.04).map_or(at, |(_, _, d)| d);
+        }
         let d = if d == flat { (d - 0.05).larger(0.) } else { d };
-        LineOfFire { eye, flat, block, line, far, mob, thing, mound, shard, stop, contact: (x + dx * d, y + dy * d) }
+        LineOfFire { eye, flat, block, line, far, mob, thing, mound, shard, stop, contact: (x + dx * d, y + dy * d), root, rope, floor }
     }
 }

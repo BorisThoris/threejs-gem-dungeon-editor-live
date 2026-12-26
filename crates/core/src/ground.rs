@@ -196,7 +196,9 @@ impl World {
     }
     /// A blow aimed at the floor. Says whether it met thin ground.
     pub(crate) fn ground_hewn(&mut self, damage: i32, reach: f32) -> bool {
-        let Some((x, y)) = self.floor_ahead(reach) else { return false };
+        self.floor_ahead(reach).is_some_and(|(x, y)| self.ground_hewn_at(x, y, damage))
+    }
+    pub(crate) fn ground_hewn_at(&mut self, x: f32, y: f32, damage: i32) -> bool {
         let at = self.floor.idx(x, y);
         if !self.floor.things.iter().any(|t| t.kind == ThingKind::Slab && t.state < HOLE && !dug(t) && self.floor.idx(t.x, t.y) == at) { return false; }
         self.ground_struck(x, y, damage as f32 * BLOW);

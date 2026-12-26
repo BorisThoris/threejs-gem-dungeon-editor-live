@@ -146,8 +146,11 @@ impl World {
     // ------------------------------------------------------------ blows
     /// The run that a line from the eye comes nearest to within `reach`, which of its lengths, and how far off that is.
     pub(crate) fn root_ahead(&self, angle: f32, reach: f32, near: f32) -> Option<(usize, usize, f32)> {
+        self.root_along(V(self.player.x, self.player.y, self.player.z + EYE_H - 0.1), angle, reach, near)
+    }
+    pub(crate) fn root_along(&self, from: V, angle: f32, reach: f32, near: f32) -> Option<(usize, usize, f32)> {
         let (up, flat) = self.sim.pitch.sine_cosine();
-        let (from, dir) = (V(self.player.x, self.player.y, self.player.z + EYE_H - 0.1), V(angle.cosine() * flat, angle.sine() * flat, up));
+        let dir = V(angle.cosine() * flat, angle.sine() * flat, up);
         let mut best: Option<(f32, usize, usize, f32)> = None;
         for (i, r) in self.roots.runs.iter().enumerate().filter(|(_, r)| !r.gone) {
             let (m, eye) = (r.mid(), from - V(0., 0., r.ground));

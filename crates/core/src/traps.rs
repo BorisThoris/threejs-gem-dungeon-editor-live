@@ -187,7 +187,7 @@ impl World {
         let (x, y, face) = (self.player.x, self.player.y, self.player.face);
         let up = |t: &Thing| t.kind == ThingKind::Spikes && t.state == 2 && (t.x - x).hypotenuse(t.y - y) - 0.3 < reach.smaller(2.) && angle_gap((t.y - y).arctangent2(t.x - x), face) < arc && clear(&self.floor, x, y, t.x, t.y, false);
         let near = |t: &&Thing| (t.x - x).hypotenuse(t.y - y);
-        let low = self.trap_below(reach);
+        let low = self.floor_ahead(reach).and_then(|(x, y)| self.trap_at(x, y));
         let Some(i) = low.or_else(|| self.floor.things.iter().filter(|t| !t.gone && up(t)).min_by(|a, b| near(a).against(&near(b))).map(|t| t.id)) else { return false };
         let t = &self.floor.things[i];
         let a = if near(&t) < 0.3 { face } else { (t.y - y).arctangent2(t.x - x) };
@@ -195,11 +195,8 @@ impl World {
         self.chip(i, damage, a, cut);
         true
     }
-    /// A ball that has met nobody goes where it was aimed.
-    pub(crate) fn trap_shot(&mut self, damage: i32, a: f32, reach: f32) { if let Some(i) = self.trap_below(reach) { let cut = self.aimed(a, true); self.chip(i, damage, a, cut); } }
-    /// The trap on the floor where the player looks down, if there is anything left of it and no ice over it.
-    fn trap_below(&self, reach: f32) -> Option<usize> {
-        let (fx, fy) = self.floor_ahead(reach)?;
+    /// The trap at a floor contact, if anything remains uncovered by ice.
+    pub(crate) fn trap_at(&self, fx: f32, fy: f32) -> Option<usize> {
         if self.pools.at(fx, fy).is_some_and(|(s, _)| s.row().warmth.melts.is_some()) { return None; }
         self.floor.things.iter().find(|t| !t.gone && in_floor(t.kind) && (t.x - fx).abs() < 0.5 && (t.y - fy).abs() < 0.5).map(|t| t.id).filter(|i| self.prop(*i).is_none_or(|p| p.body.left > 0))
     }

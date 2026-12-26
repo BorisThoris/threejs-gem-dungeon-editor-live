@@ -247,23 +247,9 @@ impl World {
     }
 
     // ------------------------------------------------------------ what is shot
-    /// Trace only a shot within reach of a stone. Keep just the last segment, for both the sights and the hit.
-    pub(crate) fn adrift_bent(&self, x: f32, y: f32, a: f32, reach: f32, mobs: &[Mob]) -> (f32, f32, f32, f32) {
-        let start = (x, y, a, reach);
-        if !self.drift.fields.iter().any(|s| (s.x - x).raised(2) + (s.y - y).raised(2) < (reach + FAR).raised(2)) { return start; }
-        let (mut x, mut y, mut a, mut left) = start;
-        let mut bent = false;
-        while left > PIECE {
-            let w = weight_at(self, x, y);
-            if w != Weight::PLAIN {
-                bent = true;
-                a = (a.sine() + w.y * BENDS * PIECE).arctangent2(a.cosine() + w.x * BENDS * PIECE);
-            }
-            let (dy, dx) = a.sine_cosine();
-            if self.ball_stops(x, y, a, PIECE, reach - left, mobs) { break; }
-            (x, y, left) = (x + dx * PIECE, y + dy * PIECE, left - PIECE);
-        }
-        if bent { (x, y, a, left) } else { start }
+    /// Only a shot within reach of a stone needs to be followed in pieces.
+    pub(crate) fn adrift_near(&self, x: f32, y: f32, reach: f32) -> bool {
+        self.drift.fields.iter().any(|s| (s.x - x).raised(2) + (s.y - y).raised(2) < (reach + FAR).raised(2))
     }
 
     // ------------------------------------------------------------ what comes back
