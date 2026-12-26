@@ -1719,6 +1719,27 @@ fn a_grain_wide_hole_lets_sight_through_but_keeps_the_wall() {
 }
 
 #[test]
+fn a_recess_in_stone_gives_the_weapon_room() {
+    use crate::tuning::{EYE_H, contact::{HAND_DROP, HAND_ROOM}};
+    let mut w = World::lab_walls(5, Biome::Stone, 1);
+    let (x, y) = (7, 8);
+    w.wall_laid(x, y);
+    w.lab_stand(6.7, 8.5);
+    w.player.face = 0.;
+    let near = w.weapon_clearance([true; 2]);
+    assert!(near.into_iter().all(|d| d < HAND_ROOM * 0.5), "a solid wall tucks both hands: {near:?}");
+    let high = ((w.player.z + EYE_H - HAND_DROP) / GRAIN).floor() as i32;
+    let tile = (y * w.floor.w + x) as u32;
+    let mut cuts = vec![];
+    for gx in x * TILE..x * TILE + 16 {
+        for gy in y * TILE + 1..(y + 1) * TILE - 1 { cuts.push([gx, gy, high]); }
+    }
+    w.floor.walls.removed.insert(tile, cuts);
+    assert_eq!(w.weapon_clearance([true; 2]), [HAND_ROOM; 2]);
+    assert!(!w.floor.tile(7.5, 8.5).open(), "a recess for a weapon is still a wall to feet");
+}
+
+#[test]
 fn a_ball_and_an_arrow_can_cross_a_slit_in_stone() {
     let mut w = World::lab_walls(5, Biome::Stone, 1);
     let (x, y) = (7, 8);

@@ -520,6 +520,8 @@ Where a stream is close to the delver, its current carries waves and foam. Water
 
 Sight through a chipped wall follows the line between the grains left standing. A narrow slit can admit sight from either side while the wall still stops feet. Powder balls and arrows also cross an opening when their path clears the stone. A shot beside the slit meets the first solid grain in its path.
 
+A weapon held close to a wall draws in on that side. A two-handed weapon draws in when either hand is crowded. The hands can extend into a recess that clears the remaining stone. A wide swing can catch and rebound from a corner along its windup. A short thrust or pick stroke can still work into the material ahead.
+
 Smoke can seep around bends in a cut wall. Only holes that connect two exposed faces transfer gas between rooms. The size of the connected mouths limits the transfer, and a blind recess stops it.
 
 A pool against a cut wall can seep toward a lower floor or liquid surface on the far side. The connected route must fit below the source surface, and the mouths limit how much goes through. The pool gives up the same amount that reaches the other side, where it can mix, cool, or react with what is already there.

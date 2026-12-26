@@ -4047,11 +4047,14 @@ pub mod contact {
     pub const HAND_DROP: f32 = 0.18;
     pub const HAND_ROOM: f32 = 0.92;
     pub const HAND_NEAR: f32 = 0.24;
+    /// Angle from the look to either hand's ready position, in degrees.
+    pub const HAND_SWEEP: f32 = 28.;
     /// Half width of a solid obstacle that can catch the grip, in tiles.
     pub const HAND_OBSTACLE: f32 = 0.55;
     /// Arc of a wide stroke, and farthest angle sampled at the shoulder, in degrees.
     pub const ROOM_ARC: f32 = 35.;
     pub const ROOM_SWEEP: f32 = 70.;
+    pub const ROOM_TRACES: u32 = 4;
     /// How much room a wide stroke needs to begin at the shoulder, in tiles.
     pub const SWING_ROOM: f32 = 0.48;
     /// How long a solid surface holds the blade, in seconds, and how much of the swing comes back.
