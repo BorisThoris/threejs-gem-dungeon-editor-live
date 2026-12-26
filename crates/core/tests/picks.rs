@@ -305,7 +305,14 @@ fn a_floor_is_dug_through() {
             assert!(slab(&w, x + 1., y).is_none_or(|t| t.state < 2) || said, "seed {n}: nobody heard it coming");
         }
         if slab(&w, x + 1., y).is_none() { refused += 1; assert!(w.notice.contains("trodden") || w.notice.contains("laid to stay"), "{}", w.notice); continue; }
-        if w.notice.contains("rings on iron") { iron += 1; for _ in 0..12 { down(&mut w, 1.); } assert!(slab(&w, x + 1., y).unwrap().state == 0); continue; }
+        if w.notice.contains("rings on iron") {
+            iron += 1;
+            for _ in 0..12 { down(&mut w, 1.); }
+            let protected = slab(&w, x + 1., y).unwrap();
+            assert_eq!(protected.t, gem_core::tuning::picks::HALF_WAY, "seed {n}: the blow crossed the lining");
+            assert_eq!(protected.state, 0);
+            continue;
+        }
         // Rock takes sixteen, and what is softer fewer.
         assert!((4..=20).contains(&blows), "seed {n}: {blows} blows");
         go(&mut w, &Input::default(), 1.5);

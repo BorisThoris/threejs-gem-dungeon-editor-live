@@ -100,7 +100,8 @@ impl World {
         let g = self.underfoot(x, y);
         if g.wet.is_some() || self.pools.at(x, y).is_some_and(|(s, deep)| deep > 0.05 && (!self.floor.is_land() || gem_matter::bank::rests(s).is_none())) { return self.say("The water takes the blow."); }
         let at = self.floor.idx(x, y);
-        let of = self.soil_bed(at).unwrap_or(g.stuff);
+        let covered = self.pools.at(x, y).is_some_and(|(s, _)| gem_matter::bank::rests(s).is_some());
+        let of = if covered { g.stuff } else { self.soil_bed(at).unwrap_or(g.stuff) };
         self.point_wears(of);
         self.struck_stuff(of, x, y, 0.03, damage);
         let by = (damage as f32 * self.digs_into(of) / (crate::masonry::stands(of) * DEEP)).smaller(AT_MOST);
