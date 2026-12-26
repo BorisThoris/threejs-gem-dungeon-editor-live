@@ -19,7 +19,7 @@ use gem_matter::{GRAIN, Stuff, V};
 use crate::pack::{In, Out, Pack, Shape};
 
 mod air;
-pub(crate) use air::{Ports, Vents};
+pub(crate) use air::{Port, Ports, Vents};
 
 /// A bit per tile and the exact heights of just the tiles that can be opened. Within each group of 64
 /// the number of earlier bits set gives the height's place. Digging only adds to the group it touches.
@@ -740,6 +740,7 @@ impl World {
             all.extend(removed);
             all.sort_unstable();
             walls.stir(x, y);
+            self.flow_wake_wall(x, y);
         }
         if !per_stone.is_empty() {
             let walls = &mut self.floor.walls;
@@ -805,7 +806,7 @@ impl World {
         self.floor.walls.slips(n, k);
         self.floor.walls.moves(n);
         for (x, y) in &tiles { self.wall_laid(*x, *y); }
-        for (x, y) in &tiles { self.floor.walls.stir(*x, *y); }
+        for (x, y) in &tiles { self.floor.walls.stir(*x, *y); self.flow_wake_wall(*x, *y); }
         self.floor.walls.rev += 1;
         self.building.rev += 1;
     }

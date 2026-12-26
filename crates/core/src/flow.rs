@@ -17,6 +17,8 @@ use crate::wet::{Cell, Pools, kin};
 use gem_matter::{Meet, Stuff, bank::{carries, rests, rides, runs}, meet};
 use std::collections::VecDeque;
 
+mod cuts;
+
 /// Where what is gone went.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Why { Dried, /// Spent on a fire or by one, or gone up as steam.
@@ -42,9 +44,10 @@ pub struct Run {
     swept: Vec<(u32, u32)>, seen: Vec<u32>, stamp: u32,
     /// How much of every stuff there has been, and what became of it.
     came: Vec<f64>, went: Vec<[f64; 7]>,
+    cuts: cuts::Cuts,
 }
 // `seen` and `stamp` are of one pouring; `swept` of one turn; and who is `up` is who is `awake`, says `lie_again`.
-crate::pack::pack!(Run { key, to, shut, still, awake, slides, beat, turn, came, went } anew { up: vec![], swept: vec![], seen: vec![], stamp: 0 });
+crate::pack::pack!(Run { key, to, shut, still, awake, slides, beat, turn, came, went } anew { up: vec![], swept: vec![], seen: vec![], stamp: 0, cuts: cuts::Cuts::default() });
 const LIES: u8 = 4;
 use crate::building::SIDES;
 
@@ -302,7 +305,7 @@ impl World {
         let (x, y) = self.pools.spot(at);
         if (!self.floor.made.is_empty() || !self.secrets.scenes.is_empty()) && self.kept(x, y) { return false; }
         if let Some(steep) = rests(c.stuff) { let slid = self.heap_slides(at, steep); return self.sand_seeps(at) || slid; }
-        let mut more = false;
+        let mut more = self.flow_cuts(at, c);
         // It spreads over what it lies on, and over that of its neighbours, until it is thin.
         for d in 0..4 {
             let Some(j) = self.pools.beside(at, d).and_then(|n| self.pools.place(n)) else { continue };

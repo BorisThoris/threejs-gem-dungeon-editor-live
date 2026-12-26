@@ -55,6 +55,10 @@
     "paths": ["crates/core/src/breach.rs", "crates/core/src/delve/brook.rs", "crates/core/src/links.rs", "crates/core/src/icefall.rs", "crates/core/src/lie.rs", "crates/core/src/ways.rs", "crates/core/tests/links.rs", "crates/core/src/spate.rs", "crates/core/src/stream.rs", "crates/core/src/swell.rs", "crates/core/src/torrent.rs", "crates/render/src/streams.rs", "crates/render/src/shaders/stream.wgsl"],
     "checks": ["links/the_gate_stair_opens_into_the_same_world_for_players_and_matter", "links/water_runs_over_the_brink_and_lies_below", "links/smoke_rises_through_it_and_none_is_lost", "spate/a_fall_comes_through_the_space_left_by_ice", "icefall/it_grows_from_what_is_cold_and_nothing_hangs_on_nothing", "save/running_water_is_kept_as_it_runs", "stream/some_floors_below_have_a_brook_that_gets_to_its_pool", "stream/a_course_at_its_search_limit_ends_on_a_reach_that_exists"]
   },
+  "liquids": {
+    "paths": ["crates/core/src/flow.rs", "crates/core/src/flow/*.rs", "crates/core/src/masonry/air.rs", "crates/core/tests/flow.rs"],
+    "checks": ["flow/it_runs_to_the_bottom_and_settles", "flow/on_the_level_it_lies_as_it_was_poured", "flow/oil_lies_on_water_and_burns_there", "links/water_runs_over_the_brink_and_lies_below"]
+  },
   "bot": {
     "paths": ["crates/core/src/bot*.rs", "crates/core/src/bot/*.rs", "crates/core/src/play/*.rs"],
     "checks": ["playthrough/a_checkpoint_brings_back_the_same_floor", "fuzz/a_difference_is_seen"]
