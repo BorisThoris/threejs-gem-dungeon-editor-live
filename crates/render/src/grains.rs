@@ -870,6 +870,30 @@ mod tests {
         for f in Figure::ALL.iter().copied() { let v = gem_matter::green::sways(f); assert!((0. ..0.5).contains(&v) && (bears(f, true).fract() - v).abs() < 1e-5, "{f:?}"); }
     }
 
+    /// Damage changes the cap even if the pose stays the same. A loose piece takes only
+    /// what travelled with it, even over ground still covered in snow.
+    #[test]
+    fn snow_on_a_struck_or_moving_piece_follows_its_own_load() {
+        use gem_core::{World, glade::DELL, map::ThingKind};
+        let mut w = World::lab_glade(3, gem_core::sky::Weather { warm: -5., hour: 12., ..Default::default() });
+        let (x, y) = (DELL.0 - 5., DELL.1 - 3.);
+        let i = w.floor.add_thing(ThingKind::Crate, x, y, 0).id;
+        w.lab_snow(0., 0.6, 0.6);
+        let mut g = Grains::default();
+        g.items.push(Item { stands: true, ..item(&still(Figure::Crate, [x, y, 0.], 0.), (0, 0)) });
+        let cap = |g: &Grains, w: &World| sways_and_bears(&g.items[0], &|x, y| w.snow_over(x, y)).floor();
+        assert_eq!(cap(&g, &w), 60.);
+        w.lab_chip(i);
+        assert!(cap(&g, &w) < 60.);
+        g.items[0].stands = false;
+        g.items[0].mid.0 += 2.;
+        assert!(w.snow_over(x + 2., y) > 0.);
+        g.bears(0.42);
+        assert_eq!(cap(&g, &w), 42.);
+        g.bears(0.);
+        assert_eq!(cap(&g, &w), 0.);
+    }
+
     #[test]
     fn a_crowd_never_takes_the_room_the_hands_need() {
         let mut g = Grains::default();

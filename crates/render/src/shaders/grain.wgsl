@@ -202,7 +202,7 @@ fn shines(rgb: vec3f, heat: f32) -> Hot {
         rgb *= 1.0 - 0.2 * g.soak.x;
     }
     // It stays on what is level enough, more of it the more level, and a bough holds it better than a plank. It goes with the grain it lies on.
-    if (snow > 0.0 && !core && n.z > select(0.6, 0.3, sways > 0.0) && snow * n.z > 0.05 + 0.5 * hash(vec2f(f32(j), 7.0))) { rgb = vec3f(0.92, 0.94, 0.965); p.z += 0.06 * snow; }
+    if (snow > 0.0 && !core && n.z > select(0.6, 0.3, sways > 0.0) && snow * n.z > 0.3) { rgb = vec3f(0.92, 0.94, 0.965); p.z += 0.06 * snow; }
     if ((flags & 8u) != 0u) { rgb *= 0.2; }
     if (p.z > bitcast<f32>(h2.z)) { return o; }
     // It is turned to whoever looks, lamp in hand, so it would outshine the face.
