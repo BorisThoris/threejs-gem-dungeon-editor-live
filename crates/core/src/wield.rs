@@ -118,6 +118,7 @@ impl World {
     /// Assign a weapon already carried. One physical weapon can only occupy one hand.
     pub fn equip_in(&mut self, hand: Hand, weapon: Weapon) -> String {
         if !self.player.weapons.contains(&weapon) { return "You do not have that.".into(); }
+        if self.arm_on_floor() == Some(weapon) { return "That weapon is strapped to your satchel on the floor.".into(); }
         if matches!(self.player.act, Act::Attack | Act::Kick) && !self.sim.struck {
             return if self.player.visible_weapon_in(hand) == Some(weapon) { String::new() } else { "Finish the blow first.".into() };
         }

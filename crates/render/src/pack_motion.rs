@@ -14,6 +14,7 @@ struct Bag {
     turn: R,
     face: f32,
     pockets: [Pocket; WIDE * DEEP],
+    arm: Option<gem_core::Weapon>,
 }
 
 impl Bag {
@@ -25,7 +26,7 @@ impl Bag {
             let Some((x, y)) = w.satchel_spot(id, place) else { continue };
             pockets[place] = Some((body, what, V(x, y, BOTTOM + 0.09)));
         }
-        Some(Self { id, mid, turn, face: w.floor.things[id].face, pockets })
+        Some(Self { id, mid, turn, face: w.floor.things[id].face, pockets, arm: w.satchel_arm(id) })
     }
 }
 
@@ -130,6 +131,7 @@ impl PackMotion {
             + across * (0.61 * shoulder) + V(0., 0., 0.70 * lift);
         let tip = b.turn.then(pitch(0.36 * lift)).then(roll(0.30 * shoulder));
         prop(out, Figure::Satchel, mid, tip);
+        if let Some(arm) = b.arm { mounted_arm(out, arm, mid, tip, 0.); }
         // Keep the contents stuck to the leather as long as it is in the hands.
         for &(_, what, at) in b.pockets.iter().flatten() {
             let relative = b.turn.back(at + V(0., 0., ground) - floor);
@@ -220,4 +222,15 @@ mod tests {
         assert!(!motion.carrying());
         assert_eq!(w.player.at(7), Some(Item::Healing));
     }
+}
+
+/// Keep the arm just outside the side pockets as the bag moves.
+pub(crate) fn mounted_arm(out: &mut Grains, arm: gem_core::Weapon, mid: V, turn: R, g: f32) {
+    use gem_matter::moves::{self, Grip};
+    let side = lying::side(Figure::Satchel).mid;
+    let at = mid + turn.go(V(-0.02, 0.69, 0.16) - side);
+    let direction = turn.go(V(-1., 0., 0.));
+    let grip = Grip { at, turn: aim(direction, turn.go(V(0., 0., 1.))) };
+    let figure = gem_core::seen::weapon(arm);
+    out.body(0, figure, &Body::default(), g, 0., 0., |parts, _| moves::hold(figure, &grip, parts));
 }

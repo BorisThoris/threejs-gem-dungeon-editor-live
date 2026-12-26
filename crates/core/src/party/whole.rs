@@ -35,7 +35,7 @@ impl World {
         w.put(&mut o);
         let rest = w.others_all();
         let awake: Vec<PlaceId> = w.links().awake().collect();
-        let Party { mut out, seated: _, gone, after, aside, stair: _, said: _, lamps, got, turn: _, came } = take(&mut w.party);
+        let Party { mut out, seated: _, gone, after, aside, stair: _, said: _, lamps, got, turn: _, came, hands, share_mark } = take(&mut w.party);
         if let Some(s) = out.first_mut() { **s = Seat::default(); }
         out.len().put(&mut o);
         for s in &out { s.put(&mut o); }
@@ -44,6 +44,8 @@ impl World {
         (aside, awake).put(&mut o);
         rest.len().put(&mut o);
         for l in &rest { l.put(&mut o); }
+
+        if !hands.is_empty() || share_mark != 0 { (hands, share_mark).put(&mut o); }
         o.0
     }
     /// And back: it goes on to the bit as the one it was written from. None for anything else than such a line.
@@ -65,8 +67,11 @@ impl World {
         let (aside, awake): (Vec<Aside>, Vec<PlaceId>) = Pack::get(&mut i)?;
         let mut rest = vec![];
         for _ in 0..usize::get(&mut i).filter(|n| *n < 1000)? { rest.push(crate::places::Lifted::get(&mut i)?); }
-        if !i.left.is_empty() || i.other { return None; }
+        let (hands, share_mark): (Vec<crate::share::HandOff>, u32) = if i.left.is_empty() { Default::default() } else { Pack::get(&mut i)? };
+        if hands.len() > PARTY_MAX || hands.iter().any(|h| h.giver >= n || h.receiver >= n || h.giver == h.receiver || !h.until.is_finite())
+            || !i.left.is_empty() || i.other { return None; }
         w.floor.count_things();
+        if let Some(text) = crate::save::get(w.checkpoint(), "locker") { w.home.lockers = crate::locker::Lockers::read(text)?; }
         w.save_sane()?;
         w.save_again()?;
         w.audit().ok()?;
@@ -77,7 +82,7 @@ impl World {
         if !w.links().awake().eq(awake.iter().copied()) { return None; }
         let is = |p: PlaceId| p == w.floor.place || awake.contains(&p);
         if !out.iter().skip(1).all(|s| is(s.place)) || !aside.iter().all(|a| is(a.place) && a.after.iter().all(|a| (a.seat as usize) < n) && a.lamps.iter().all(|l| (l.1 as usize) < n)) { return None; }
-        w.party = Party { out, gone, after, aside, lamps, got, came, ..Default::default() };
+        w.party = Party { out, gone, after, aside, lamps, got, came, hands, share_mark, ..Default::default() };
         if !w.party.after.iter().all(|a| (a.seat as usize) < n) || !w.party.lamps.iter().all(|l| l.0 < w.lights.len() && (l.1 as usize) < n) { return None; }
         for k in 1..n {
             w.sit(k);

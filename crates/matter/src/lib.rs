@@ -328,7 +328,7 @@ figures! {
     /// From the plain shaft to the one that carries balm, in the order of the quiver.
     Arrow Bodkin Blunt WaterArrow TowArrow RattleArrow LineArrow BileArrow BalmArrow
     Clapper IronShoe Shears Rail HollowShoe CrystalSight BellFoot CoalCup RuleBrace EmptyCup
-    ArmSatchelLeft ArmSatchelRight
+    ArmSatchelLeft ArmSatchelRight WornSatchel
     Hatch
     /// `Open`: how far round its wheels are.
     Cart
@@ -367,7 +367,7 @@ pub fn figure(m: &mut sdf::Model, f: Figure, act: Act, t: f32) {
     let t = if span(f, act).1 { t.rem_euclid(1.) } else { t.clamp(0., 1.) };
     m.clear(match f {
         Warden | Bonehand | Ironhand | Cutpurse | Harrier | Keeper | Reaper | Crown | Husk | Rat | Louse | Stoat | Toad | Moth | Bat | Wisp | Shopkeeper | Vagrant | Robber | Ratcatcher | Courier | Pilgrim | DartBolt | ArenaArm | ArmLantern | ArmSword | ArmSpear | ArmAxe | ArmPistol | ArmBlunderbuss | LegKick => R::ID,
-        Shield | ArmShield | ArmSatchelLeft | ArmSatchelRight => R::ID,
+        Shield | ArmShield | ArmSatchelLeft | ArmSatchelRight | WornSatchel => R::ID,
         ArmMaul | ArmGreatsword | ArmBill | ArmKnife | ArmPick | ArmStaff | ArmFlail | ArmBow | ArmBailiff | ArmSurveyor | ArmRam | ArmCaster => R::ID,
         Arrow | Bodkin | Blunt | WaterArrow | TowArrow | RattleArrow | LineArrow | BileArrow | BalmArrow => R::ID,
         Clapper | IronShoe | Shears | Rail | HollowShoe | CrystalSight | BellFoot | CoalCup | RuleBrace | EmptyCup => R::ID,
@@ -420,6 +420,7 @@ pub fn figure(m: &mut sdf::Model, f: Figure, act: Act, t: f32) {
         WMaul | WGreatsword | WBill | WKnife | WStaff | WFlail | WBow | WBailiff | WSurveyor | WRam | WCaster => hands::loose(m, f),
         Arrow | Bodkin | Blunt | WaterArrow | TowArrow | RattleArrow | LineArrow | BileArrow | BalmArrow => hands::arrow(m, f),
         Clapper | IronShoe | Shears | Rail | HollowShoe | CrystalSight | BellFoot | CoalCup | RuleBrace | EmptyCup => hands::fitting(m, f, act),
+        WornSatchel => props::worn_satchel(m),
         ArmSatchelLeft => hands::satchel(m, -1.),
         ArmSatchelRight => hands::satchel(m, 1.),
         Shield => shields::build(m, act, t),

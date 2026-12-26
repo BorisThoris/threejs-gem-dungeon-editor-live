@@ -79,7 +79,8 @@ fn opened(a: &Args) -> Game {
         if let Some(d) = a.get("--depth") { game.world.as_mut().unwrap().floor.depth = d.parse().unwrap(); }
     }
     else if !matches!(a.get("--screen"), Some("title" | "resume")) {
-        game.bot = Some(Bot::new(!a.has("--direct")));
+        game.hub = a.get("--depth") == Some("0");
+        if !game.hub { game.bot = Some(Bot::new(!a.has("--direct"))); }
         game.start(Delver::ALL[a.num("--delver", 0.) as usize % Delver::ALL.len()], Some(a.num("--seed", 7.) as u32));
         let depth = a.num("--depth", 1.) as u32;
         let w = game.world.as_mut().unwrap();

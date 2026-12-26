@@ -52,7 +52,7 @@ impl Game {
         let Some(p) = &mut self.party else { return };
         if !p.session.reigns() || p.table.is_some() { return; }
         let me = p.session.who(p.session.seat()).map_or(Delver::default(), |w| w.1);
-        let mut table = Table::new(seed, me);
+        let mut table = if self.hub { Table::in_courtyard(seed, me) } else { Table::new(seed, me) };
         // Whoever comes later is given the dungeon as it is, and that with it.
         if self.breaks { gem_link::Party::does(&mut table, 0, &Between::Breaks); }
         p.table = Some(table);

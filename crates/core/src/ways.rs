@@ -171,6 +171,17 @@ impl World {
         let mut p = World::arriving(self.seed, self.delver, blank(0, 0, 1, 1, vec![])).player;
         let had = &self.player;
         if self.ways.dives == 0 { p.outfit(had.arms.kit); p.loot = had.loot.clone(); p.weapons.clone_from(&had.weapons); p.weapons.retain(|w| *w != crate::data::Weapon::Found); p.craft.spell = had.craft.spell; p.arms.conserve = had.arms.conserve; p.arms.head = had.arms.head; }
+        // The locker is a place to prepare the next loadout. Bring what was deliberately taken to the gate.
+        if self.home.lockers.written() || self.satchel_left().is_some() {
+            p.weapons.clone_from(&had.weapons);
+            p.weapon = had.weapon;
+            p.wield = had.wield.clone();
+            p.loot = had.loot.clone();
+            p.gear = had.gear.clone();
+            p.gear.irons.held = None;
+            p.arms.lining = had.arms.lining;
+            (p.items, p.gaps, p.slots) = (had.items.clone(), had.gaps, had.slots);
+        }
         if p.arms.kit != 21 { p.gear.cracked &= had.gear.cracked; }
         if !matches!(p.arms.kit, 26 | 27 | 29) { p.oil = p.oil.larger(had.oil); }
         for w in p.weapons.iter().map(|w| *w as usize) {

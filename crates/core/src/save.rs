@@ -9,7 +9,7 @@ use gem_matter::Stuff;
 use std::fmt::Write;
 
 fn list<T: Copy>(v: &[T], id: impl Fn(T) -> usize) -> String { v.iter().map(|t| id(*t).to_string()).collect::<Vec<_>>().join(",") }
-fn get<'a>(s: &'a str, key: &str) -> Option<&'a str> { s.trim().split(' ').find_map(|p| p.split_once('=').filter(|p| p.0 == key).map(|p| p.1)) }
+pub(crate) fn get<'a>(s: &'a str, key: &str) -> Option<&'a str> { s.trim().split(' ').find_map(|p| p.split_once('=').filter(|p| p.0 == key).map(|p| p.1)) }
 fn num<T: std::str::FromStr>(s: &str, key: &str) -> Option<T> { get(s, key)?.parse().ok() }
 fn ids<T>(s: &str, key: &str, of: impl Fn(usize) -> Option<T>) -> Vec<T> { get(s, key).unwrap_or("").split(',').filter_map(|n| of(n.parse().ok()?)).collect() }
 /// Nobody has the same of these twice.
@@ -48,6 +48,7 @@ impl World {
         if let Some((p, s)) = self.slab.took { let _ = write!(o, " took={p:?}:{s:?}"); }
         if self.landing.on { o += " landing=1"; }
         let _ = write!(o, " arms={} loot={}", p.arms.carried(), p.loot.carried());
+        if self.home.lockers.written() { let _ = write!(o, " locker={}", self.home.lockers.text()); }
         if let Some(hands) = p.wield_checkpoint() { let _ = write!(o, " wield={hands}"); }
         self.sim.checkpoint = o;
     }
@@ -161,6 +162,7 @@ impl World {
         w.ways = crate::ways::Ways::from_text(get(s, "ways"), get(s, "stays") == Some("1"));
         w.ways.above |= depth == 0;
         (w.home, w.shown) = above.unwrap_or_default();
+        if let Some(locker) = get(s, "locker") { w.home.lockers = crate::locker::Lockers::read(locker)?; }
         w.odds = crate::odd::Odds::from_text(get(s, "odd"), get(s, "knew"));
         w.events.clear();
         w.fallen = get(s, "fell").map_or(vec![], |t| crate::ground::from_text(t, depth));

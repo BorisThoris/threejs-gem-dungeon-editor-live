@@ -252,7 +252,7 @@ impl World {
             if !self.player.loot.add((w, m)) { return self.say("No space for another find."); }
             let at = self.lost.swap_remove(k).at;
             self.emit(Ev::WeaponGet, at.0, at.1, w as usize as f32);
-            return self.say(format!("{}. Compare it in the satchel.", m.name(w)));
+            return self.say(format!("Packed {}. See Weapon finds in the satchel.", m.name(w)));
         }
         let (figure, mut body, at, mut wear) = (l.figure, l.body.clone(), (l.at.0, l.at.1), l.wear.as_ref().map_or(Wear::default(), |w| **w));
         // What cold water did to its grains is one temper for all of its iron from here on, and the hand warms it.
@@ -285,7 +285,10 @@ impl World {
         self.clear_other_weapon(Weapon::Found);
         if self.player.weapon == Weapon::Found {
             self.player.blade_lit_until = self.player.blade_lit_until.smaller(self.time);
-            let to = Some(self.sim.had).filter(|w| w.info().balls == 0 && self.player.weapons.contains(w)).or_else(|| self.player.weapons.iter().rev().copied().find(|w| w.info().balls == 0)).or(self.player.weapons.first().copied()).unwrap_or_default();
+            let grounded = self.arm_on_floor();
+            let carried = self.player.weapons.iter().rev().copied().filter(|w| Some(*w) != grounded);
+            let to = Some(self.sim.had).filter(|w| Some(*w) != grounded && w.info().balls == 0 && self.player.weapons.contains(w))
+                .or_else(|| carried.clone().find(|w| w.info().balls == 0)).or_else(|| carried.last()).unwrap_or_default();
             self.draws(to);
         }
         Some((piece, wear))

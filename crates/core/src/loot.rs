@@ -21,11 +21,26 @@ impl Loot {
     pub fn get_mut(&mut self, w: Weapon) -> Option<&mut Make> { self.fitted[w as usize].as_mut() }
     pub fn put(&mut self, w: Weapon, m: Make) { self.fitted[w as usize] = Some(m); }
     pub fn count(&self) -> usize { self.waiting.len() + self.offer.is_some() as usize }
-    fn finds(&self) -> impl Iterator<Item=Find> + '_ { self.offer.into_iter().chain(self.waiting.iter().copied()) }
+    pub fn finds(&self) -> impl Iterator<Item=Find> + '_ { self.offer.into_iter().chain(self.waiting.iter().copied()) }
     pub(crate) fn add(&mut self, f: Find) -> bool {
         if self.count() >= POCKETS || self.finds().any(|q| q.0 == f.0 && q.1.seed() == f.1.seed()) || self.get(f.0).is_some_and(|m| m.seed() == f.1.seed()) { return false; }
         if let Some(old) = self.offer.replace(f) { self.waiting.push(old); }
         true
+    }
+    /// Put a specific packed weapon on the comparison stand, preserving all the others.
+    pub fn choose(&mut self, weapon: Weapon, mark: u32) -> bool {
+        let Some(old) = self.offer else { return false };
+        if old.0 == weapon && old.1.seed() == mark { return true; }
+        let Some(at) = self.waiting.iter().position(|q| q.0 == weapon && q.1.seed() == mark) else { return false };
+        self.offer = Some(std::mem::replace(&mut self.waiting[at], old));
+        true
+    }
+    pub(crate) fn take(&mut self, w: Weapon) -> Option<Make> { self.fitted[w as usize].take() }
+    pub(crate) fn unpack_find(&mut self, w: Weapon, mark: u32) -> Option<Make> {
+        if !self.choose(w, mark) { return None; }
+        let q = self.offer.take()?;
+        self.offer = self.waiting.pop();
+        Some(q.1)
     }
     fn next(&mut self) {
         if let Some(f) = self.offer && !self.waiting.is_empty() {
@@ -155,7 +170,7 @@ impl World {
         let p = &self.player;
         let mut rows = vec![];
         if let Some((w, m)) = p.loot.offer {
-            rows.push((108, "Finds", format!("Take  {}", m.name(w)), self.compare_loot(), true));
+            rows.push((108, "Finds", format!("Equip {}", m.name(w)), self.compare_loot(), true));
             rows.push((113, "Finds", "Inspect find".into(), format!("{}\n{}", m.parts(w), m.details(w)), true));
             rows.push((109, "Finds", format!("Salvage for {} grains", returns(m)), format!("Break it down for {}. The find is lost.", m.material().row().name), p.craft.store.room(m.material()) >= returns(m)));
             if p.loot.count() > 1 { rows.push((111,"Finds",format!("Next of {}",p.loot.count()),"Keep this one and compare the next.".into(),true)); }
@@ -206,6 +221,7 @@ impl World {
             108 | 109 => {
                 let Some((kind, m)) = self.player.loot.offer else { return };
                 if n == 108 && (w == Weapon::Staff || kind == Weapon::Staff) && self.planted_staff().is_some() { return self.say("Take up the staff before changing its parts."); }
+                if n == 108 && self.arm_on_floor() == Some(kind) { return self.say("Take up your satchel before swapping its strapped weapon."); }
                 let old = if n == 109 {
                     let count = returns(m);
                     if self.player.craft.store.room(m.material()) < count { return self.say("No room for the grains."); }
@@ -251,6 +267,20 @@ mod tests {
             assert_eq!(r.player.loot.count(),1);
             assert!(!r.lost.iter().any(|l| l.id == id));
         }
+    }
+    #[test]
+    fn the_weapon_brought_out_of_finds_is_the_one_the_player_chose() {
+        let mut w = World::lab(7);
+        let old = Make::roll(230, 3, Weapon::Axe);
+        let last = Make::roll(541, 2, Weapon::Pistol);
+        for m in [old, last] { assert!(w.player.loot.add((m.weapon(), m))); }
+        let pick = crate::tape::Between::ChooseFind(old.weapon(), old.seed());
+        crate::tape::Between::from_text(&pick.text()).unwrap().on(&mut w);
+        assert_eq!(w.player.loot.offer, Some((Weapon::Axe, old)));
+        w.work_loot(108);
+        assert_eq!(w.player.loot.get(Weapon::Axe), Some(old));
+        assert_eq!(w.player.loot.offer, Some((Weapon::Pistol, last)));
+        assert_eq!(w.player.weapon, Weapon::Axe);
     }
     #[test]
     fn a_full_bag_leaves_the_find_alone() {

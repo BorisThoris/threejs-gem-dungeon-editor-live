@@ -63,7 +63,7 @@ pub fn blade_in(p: &Player, hand: Hand, rev: u32) -> Option<(Figure, Body, Optio
 
 pub fn blade(p: &Player, rev: u32) -> (Figure, Body, Option<(V, R)>) { blade_of(p, p.weapon, rev) }
 
-fn blade_of(p: &Player, w: Weapon, rev: u32) -> (Figure, Body, Option<(V, R)>) {
+pub fn blade_of(p: &Player, w: Weapon, rev: u32) -> (Figure, Body, Option<(V, R)>) {
     if let (Weapon::Found, Some(k), Some((f, b))) = (w, &p.gear.piece, crate::takes::in_hand(&p.gear, rev)) { return (f, b, Some(k.grip)); }
     let f = weapon(p.gear.like(w));
     // Plates and glass are no business of a blade's.

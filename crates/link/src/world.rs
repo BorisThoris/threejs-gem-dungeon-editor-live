@@ -18,6 +18,10 @@ impl Together {
     pub fn new(seed: u32, delver: Delver) -> Together {
         Together { w: Some(World::party(seed, &[delver])), at: 0, marks: vec![], tape: None }
     }
+    /// A hosted company begins above, where everybody arrives with their own kit.
+    pub fn in_courtyard(seed: u32, delver: Delver) -> Together {
+        Together { w: Some(World::above(seed, delver)), at: 0, marks: vec![], tape: None }
+    }
     /// From its beginning on: whoever has come later has not seen that.
     pub fn taped(seed: u32, delver: Delver) -> Together { Together { tape: Some(format!("party {seed} {}\n", delver as usize)), ..Together::new(seed, delver) } }
     fn notes(&mut self, line: impl FnOnce() -> String) { if let Some(t) = &mut self.tape { t.push_str(&line()); t.push('\n'); } }

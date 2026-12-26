@@ -37,6 +37,22 @@ fn sewn(p: V) -> bool { (p.2 * 15.).rem_euclid(1.) < 0.42 && p.0 > 0.012 && p.1.
 static THREAD: Seam = Seam { runs: sewn, rgb: [0x9c, 0x7c, 0x58], stuff: Stuff::Cloth, glow: 0 };
 /// What a satchel holds, and the satchel: one looks at them from as near as at one's own hands.
 pub(crate) fn carried(f: Figure) -> bool { use Figure::*; matches!(f, Satchel | Potion0 | Potion1 | Potion2 | Potion3 | Scroll | Ward | Bomb | Rattle | Snare) }
+/// The leather folds shut when it is on a back. Local x is towards the wearer.
+pub(crate) fn worn_satchel(m: &mut Model) {
+    let hide = HIDE.up(-1.7).pat(worn);
+    let straps = HIDE.up(-2.2).pat(worn);
+    m.put(hide, block(0.135, 0.305, 0.31, 0.075), v(0., 0., -0.02));
+    m.put(hide.up(0.30).seam(&THREAD), block(0.055, 0.294, 0.165, 0.035), v(-0.115, 0., 0.13));
+    for side in [-1., 1.] {
+        let y = side * 0.163;
+        // A loop round each shoulder, and two cinches over the flap.
+        let points = [v(-0.05, y, 0.29), v(0.20, y, 0.40), v(0.39, y, 0.32), v(0.43, y, 0.18), v(0.40, y, -0.14), v(0.12, y, -0.27)];
+        for p in points.windows(2) { m.limb(straps, p[0], p[1], 0.028, 0.028); }
+        m.put(straps, block(0.013, 0.031, 0.13, 0.005), v(-0.172, y, 0.06));
+        m.put(BRASS.up(-1.2), block(0.019, 0.040, 0.023, 0.006), v(-0.178, y, -0.028));
+    }
+}
+
 /// Open, with its mouth to the viewer: soft walls that sag between the corners, and the flap thrown back over the far one.
 /// Its inside is as wide as `tuning::bags` says, three places deep and four across.
 fn satchel(m: &mut Model) {
