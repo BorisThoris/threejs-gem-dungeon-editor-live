@@ -67,6 +67,10 @@ fn a_sword_gone_blunt_is_a_poor_cutter_and_a_fair_hammer() {
     println!("iron {:.2} and {:.2}, legs {:.2} and {:.2}", left(&keen, iron), left(&blunt, iron), legs(&keen), legs(&blunt));
     assert!(left(&blunt, iron) > left(&keen, iron) + 0.05);
     assert!(saw(&blunt, Ev::Crunch) && !saw(&keen, Ev::Crunch));
+    let event = |kind| blunt.events.iter().find(|e| e.kind == kind).unwrap();
+    let (ring, crunch) = (event(Ev::Clang), event(Ev::Crunch));
+    assert_eq!((ring.x, ring.y, ring.h), (crunch.x, crunch.y, crunch.h));
+    assert!(blunt.player.swing.bounces() && blunt.player.swing.back > keen.player.swing.back);
     assert!(blunt.mobs[0].hp >= keen.mobs[0].hp && legs(&blunt) >= legs(&keen), "a keen one is still the better");
 }
 #[test]

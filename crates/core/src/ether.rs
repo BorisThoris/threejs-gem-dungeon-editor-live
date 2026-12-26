@@ -605,6 +605,8 @@ impl World {
         // Flesh and bone cost one each, for that is what a blow is measured in. Armour, and what somebody built, cost what
         // their stuff does, so there the same blow gets less far.
         let (mut stopped, mut iron) = (0., 0.);
+        let mut plate_hit = None;
+        let edge = matches!(cut, Cut::Blade { .. }) && force.is_some();
         let keen = self.sim.edge.map_or(1., |e| e.0);
         // Stone bound on a blade breaks the plate itself, and is felt under it as well.
         let hammer = self.hammers();
@@ -625,13 +627,19 @@ impl World {
                 } else if melt { crate::tuning::changes::cinder::CLOSES } else if b.worn > 0 { 1. / gash } else { 1. };
                 // One inside stands for more than itself; and what is the same all through closes on a blade, if it is timber or iron.
                 let hard = if blow.built { hard * binds[skin[i].stuff.breaks() as usize] * if slots[i].core { crate::tuning::shards::CORE_WEIGHS } else { 1. } } else { hard };
-                let hard = if hammer { hard } else { crate::blows::costs(force, thrust, &slots[i], &skin[i], keen, hard, left) };
+                let hard = if hammer { hard } else { crate::blows::costs(force, (thrust, cut), &slots[i], &skin[i], keen, hard, left) };
                 let hard = if b.damped() { hard / b.brittle(i) } else { hard };
-                left -= hard;
-                if crate::gear::turns(skin[i].stuff) { iron += hard; }
+                let plated = slots[i].plate();
+                if edge && self.sim.touch.is_some() && plated && plate_hit.is_none() { plate_hit = Some((at(i), skin[i].stuff)); }
+                // A blade that runs out of force on sound plate still meets it but leaves it attached.
+                let can_cut = !edge || hammer || !plated || skin[i].frail > 0 || left >= hard;
+                let spent = if can_cut { hard } else { left };
+                left -= spent;
+                if crate::gear::turns(skin[i].stuff) { iron += spent; }
                 // Of what is hard all through, only what it costs beyond flesh was stopped.
                 // On a big one what is brittle stops nothing: it goes, and what is under it is hit.
-                if big { if skin[i].frail == 0 && !matches!(slots[i].zone, Zone::Heart | Zone::Head) { stopped += hard; } } else if slots[i].plate() { stopped += hard; } else if solid && !slots[i].worn { stopped += hard - 1.; }
+                if big { if skin[i].frail == 0 && !matches!(slots[i].zone, Zone::Heart | Zone::Head) { stopped += hard; } } else if plated { stopped += spent; } else if solid && !slots[i].worn { stopped += hard - 1.; }
+                if !can_cut { break; }
                 k += 1;
             }
             n = k;
@@ -644,7 +652,7 @@ impl World {
         if let Some(e) = &mut self.sim.edge { e.1 = e.1.larger(s.order[..n].iter().filter(|i| crate::gear::turns(skin[**i as u32 as usize].stuff)).count() as f32 / n.max(1) as f32); }
         // In a gash few grains go, and what the edge was spent on is what it is worn by.
         if self.sim.touch.is_some() && let Some(e) = &mut self.sim.edge { e.1 = e.1.larger((iron / budget.larger(1.)).smaller(1.)); }
-        let (felt, place) = crate::blows::under(force.filter(|f| stopped > 0. && (f.blunt > 0. || thrust == Thrust::Square)), stopped, (cut, push), &s.order[n..], (slots, skin, spots), b.left, &mut s.broke);
+        let (felt, place) = crate::blows::under(force.filter(|f| stopped > 0. && (f.blunt > 0. || thrust == Thrust::Square)), stopped, (cut, push, plate_hit.map(|(at, _)| at)), &s.order[n..], (slots, skin, spots), b.left, &mut s.broke);
         self.sim.felt = felt;
         let done = end((stopped - self.sim.felt * BRUISES).larger(0.));
         // However hard it was, the blow that ends somebody takes off a bite where it met them. The rest of them goes down.
@@ -674,6 +682,12 @@ impl World {
         if big { if let Some((_, id)) = blow.who { self.crown_sheds(f, b, id, &mut off, &s.spots, blow); } }
         else if done && !self.goes_down(f, b, &mut off, blow) { self.leave_suit(f, b, &mut off, blow, share >= 1.); }
         if let Some((_, id)) = blow.who { self.let_go(f, b, id, &mut off, &s.spots, blow); self.gland_goes(f, b, id, &mut off, &s.spots, blow); }
+        let rings = stopped > 0.25;
+        if let Some((at, stuff)) = plate_hit.filter(|_| rings) {
+            let back = push.1.arctangent2(push.0) + std::f32::consts::PI;
+            self.strikes_fire(stuff, (at.0, at.1, at.2), Some(back), stopped.larger(crate::tuning::flakes::DULL_RING));
+            self.events.push(Event { kind: Ev::Clang, x: at.0, y: at.1, h: at.2, n: stopped, cells: off.len() as u64, mob: blow.who.map(|w| w.0) });
+        }
         if off.is_empty() { cool(b, &warm); (s.off, s.warm) = (off, warm); self.sim.cut = s; return done; }
         if anatomy(f).bleeds.is_some() && !done { b.leak = (b.leak + off.iter().filter(|(i, _)| !slots[*i].worn).count() as f32 * DRIPS).smaller(LEAK_MAX); }
 
@@ -719,9 +733,9 @@ impl World {
         let at = mid[(n > 0) as usize];
         let (spot, back) = ((at.0, at.1, at.2), (push.1).arctangent2(push.0) + std::f32::consts::PI);
         self.off_all(&unkept, spot, (-push.0 * 1.6, -push.1 * 1.6, 1.3));
-        if let Some(s) = met.filter(|_| stopped > 0.25 || blow.built) { self.strikes_fire(s, spot, Some(back), stopped.larger(crate::tuning::flakes::DULL_RING)); }
+        if let Some(s) = met.filter(|_| rings && plate_hit.is_none() || blow.built) { self.strikes_fire(s, spot, Some(back), stopped.larger(crate::tuning::flakes::DULL_RING)); }
         self.prism_rings(f, at, stopped, blow.who);
-        if stopped > 0.25 { self.events.push(Event { kind: Ev::Clang, x: at.0, y: at.1, h: at.2, n: stopped, cells: off.len() as u64, mob: blow.who.map(|w| w.0) }); }
+        if rings && plate_hit.is_none() { self.events.push(Event { kind: Ev::Clang, x: at.0, y: at.1, h: at.2, n: stopped, cells: off.len() as u64, mob: blow.who.map(|w| w.0) }); }
         if !done && s.broke.len() >= HEARD { self.events.push(Event { kind: Ev::Crunch, x: place.0, y: place.1, h: place.2, n: self.sim.felt, cells: s.broke.len() as u64, mob: blow.who.map(|w| w.0) }); }
         if thrust == Thrust::Square && stopped > SKIDS { self.events.push(Event { kind: Ev::Skids, x: place.0, y: place.1, h: place.2, n: stopped, cells: 0, mob: blow.who.map(|w| w.0) }); }
         match blow.who {

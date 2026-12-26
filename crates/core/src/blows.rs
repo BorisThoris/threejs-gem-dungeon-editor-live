@@ -117,23 +117,28 @@ pub(crate) fn aims(f: Option<Force>, cut: Cut, heart: V, straps: bool, slots: &[
 }
 /// Order the exposed body before the plates when the point found a gap.
 pub(crate) fn shies(t: Thrust, s: &Slot, k: &Skin) -> f32 { if t == Thrust::Gap && plate(s, k) { 9. } else { 0. } }
-/// What a worn grain costs this blow, that would cost an edge or a ball `hard`: whatever has next to no edge stops dead at iron,
-/// and a point pays for having missed the gaps. `keen` is in `hard` already. What was quenched goes for the same as ever.
-pub(crate) fn costs(f: Option<Force>, t: Thrust, s: &Slot, k: &Skin, keen: f32, hard: f32, left: f32) -> f32 {
+/// What a sound plate costs. An edge needs its sharpness to shear it. A point also pays for missing a gap.
+pub(crate) fn costs(f: Option<Force>, (t, cut): (Thrust, Cut), s: &Slot, k: &Skin, keen: f32, hard: f32, left: f32) -> f32 {
     let Some(f) = f.filter(|_| plate(s, k) && k.frail == 0) else { return hard };
-    let sharp = ((f.edge + f.point) / keen / CUTS_FROM).smaller(1.);
     let hard = if t == Thrust::Square { hard * (1. + (SQUARE - 1.) * f.point / (f.edge + f.point)) } else { hard };
-    if sharp < 1. { (hard / sharp.larger(0.01)).smaller(left.larger(1.)) } else { hard }
+    let edge = matches!(cut, Cut::Blade { .. });
+    let cutting = (f.edge + f.point) / if edge { 1. } else { keen };
+    let sharp = (cutting / CUTS_FROM).smaller(1.);
+    if sharp >= 1. { return hard; }
+    let hard = hard / sharp.larger(0.01);
+    if edge { hard } else { hard.smaller(left.larger(1.)) }
 }
 /// Iron stopped `share` of it, and the weight of that goes on. What is soft under there takes some up, and what is brittle
 /// breaks: those places go in `broke`, out of `rest`, which the blow has not struck. Says how much arrived, and where.
-pub(crate) fn under(f: Option<Force>, share: f32, (cut, push): (Cut, (f32, f32)), rest: &[u64], (slots, skin, spots): (&[Slot], &[Skin], &[V]), salt: u32, broke: &mut Vec<u32>) -> (f32, V) {
+pub(crate) fn under(f: Option<Force>, share: f32, (cut, push, place): (Cut, (f32, f32), Option<V>), rest: &[u64], (slots, skin, spots): (&[Slot], &[Skin], &[V]), salt: u32, broke: &mut Vec<u32>) -> (f32, V) {
     broke.clear();
     let Some(f) = f else { return (0., V::default()) };
-    // Where it met the iron: the first of it along the way.
-    let (eye, line, flat) = match cut { Cut::Ball { eye, dir } => (eye, dir, None), Cut::Blade { eye, normal } => (eye, V(push.0, push.1, 0.), Some(normal)), Cut::None => return (0., V::default()) };
-    let far = |i: usize| { let d = spots[i] - eye; let k = d.dot(line); let off = match flat { Some(n) => d.dot(n).abs(), None => (d.dot(d) - k * k).larger(0.).sqrt() }; (off - 0.05).larger(0.) * 100. + d.dot(d) };
-    let Some(place) = (0..slots.len()).filter(|i| plate(&slots[*i], &skin[*i])).min_by(|a, b| far(*a).against(&far(*b))).map(|i| spots[i]) else { return (0., V::default()) };
+    let place = place.or_else(|| {
+        let (eye, line, flat) = match cut { Cut::Ball { eye, dir } => (eye, dir, None), Cut::Blade { eye, normal } => (eye, V(push.0, push.1, 0.), Some(normal)), Cut::None => return None };
+        let far = |i: usize| { let d = spots[i] - eye; let k = d.dot(line); let off = match flat { Some(n) => d.dot(n).abs(), None => (d.dot(d) - k * k).larger(0.).sqrt() }; (off - 0.05).larger(0.) * 100. + d.dot(d) };
+        (0..slots.len()).filter(|i| plate(&slots[*i], &skin[*i])).min_by(|a, b| far(*a).against(&far(*b))).map(|i| spots[i])
+    });
+    let Some(place) = place else { return (0., V::default()) };
     let heft = share * (f.blunt * f.weight.smaller(HEAVIEST)).smaller(1.);
     if heft <= 0. { return (0., place); }
     let mut pads = 0.;
@@ -191,6 +196,28 @@ mod tests {
             assert!(m.timer > cut.timer + 0.1, "and he feels it for longer");
         }
     }
+    #[test]
+    fn sound_plate_rings_even_when_the_edge_takes_nothing_off() {
+        let (mut w, mut m) = guard(true);
+        m.strip(&[]);
+        m.stand(1., &mut w.sim.pose, &mut w.sim.spare);
+        let s = plan(m.figure()).slots.iter().zip(&m.body.skin).find(|(s, k)| plate(s, k)).unwrap().0;
+        let at = w.sim.pose[s.part as usize].put(s.at);
+        let eye = V(m.x, m.y + 1.2, at.2);
+        let cut = Cut::Blade { eye, normal: V(0., 0., 1.) };
+        w.sim.force = Some(Force { edge: 0.01, ..Force::EDGE });
+        w.sim.touch = Some(crate::contact::Touch { at, way: V(1., 0., 0.), far: 2., stopped: 0., when: crate::contact::LANDS });
+        w.events.clear();
+        let held = m.body.left;
+        assert!(!w.cleave(&mut m, 0.005, 1, cut, (0., -1.), false));
+        assert_eq!(m.body.left, held);
+        let rings: Vec<_> = w.events.iter().filter(|e| e.kind == Ev::Clang).collect();
+        assert_eq!(rings.len(), 1);
+        let ring = rings[0];
+        assert!((V(ring.x, ring.y, ring.h) - at).len() < 1e-5 && ring.cells == 0, "{ring:?} at {at:?}");
+        assert!(w.sim.touch.unwrap().stopped > 0.9);
+    }
+
     #[test]
     fn padding_takes_some_of_it_up() {
         let soft = |s: &Slot, k: &Skin| s.worn && soaks(k.stuff) > 0.;
