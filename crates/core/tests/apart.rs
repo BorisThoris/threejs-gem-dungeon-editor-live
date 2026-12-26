@@ -6,7 +6,7 @@ use gem_core::places::PlaceId;
 use gem_core::tape::sums;
 use gem_core::*;
 
-const REST: Input = Input { heavy: false, bench: 0, mx: 0., my: 0., sprint: false, aim: None, pitch: 0., attack: false, kick: false, use_: false, lamp: false, bar: false, drop_key: false, bag: false, mark: false, next: false, prev: false, slot: 0, toss: false, power: false };
+const REST: Input = Input { heavy: false, bench: 0, mx: 0., my: 0., sprint: false, aim: None, pitch: 0., attack: false, offhand: false, kick: false, use_: false, lamp: false, bar: false, drop_key: false, bag: false, mark: false, next: false, prev: false, slot: 0, toss: false, toss_force: 0, power: false };
 const UNDER: PlaceId = PlaceId(2);
 const OVER: PlaceId = PlaceId(1);
 
@@ -116,6 +116,35 @@ fn the_stair_comes_out_where_the_other_is() {
         assert_eq!(w.place_within(OVER, |w| w.audit()), Some(Ok(())));
         assert_eq!(w.audit(), Ok(()));
     }
+}
+
+#[test]
+fn a_handoff_and_the_other_floor_survive_the_same_party_checkpoint() {
+    use gem_core::share::Share;
+
+    let mut w = stands(0, 3);
+    falls(&mut w, 2);
+    let (x, y) = (w.player.x.floor() + 0.5, w.player.y.floor() + 0.5);
+    w.lab_stand(x - 0.2, y);
+    w.by(1, |w| w.lab_stand(x + 0.2, y));
+    w.player.items = vec![Item::Healing];
+    w.player.gaps = 0;
+    steps(&mut w, &[REST; 3], 1);
+    // Start the handoff after reloading the split party, which rebinds each seat to its floor.
+    let mut w = World::party_again(&w.party_whole()).expect("the split party loads");
+    assert!(w.share(Share::Offer(1, 0, Item::Healing)));
+    let offer = w.by(1, |w| w.share_waiting().expect("the other seat sees the offer"));
+
+    let packed = w.party_whole();
+    let mut back = World::party_again(&packed).expect("a handoff and a linked floor both load");
+    assert!(back.party_whole() == packed, "the party changed on load");
+    assert_eq!([0, 1, 2].map(|i| back.at(i)), [OVER, OVER, UNDER]);
+    let healing = |w: &World| w.seat(1).items.iter().filter(|it| **it == Item::Healing).count();
+    let before = healing(&back);
+    assert!(back.by(1, |w| w.share(Share::Answer(offer.id, true))));
+    assert_eq!(back.seat(0).at(0), None);
+    assert_eq!(healing(&back), before + 1);
+    assert_eq!(back.audit(), Ok(()));
 }
 
 /// On every machine the same, for whoever was there from the start and for whoever was handed it half way: with one of them on each floor.

@@ -124,7 +124,7 @@ pub mod party {
   { file: 'sky.rs', fn: 'rain_quenches', from: 'if self.time < self.player.blade_lit_until' },
   { file: 'secrets/tales.rs', fn: 'tales_step', find: '(m.x - self.player.x).hypot(m.y - self.player.y) > STAYS', put: 'about.iter().all(|p| (m.x - p.0).hypot(m.y - p.1) > STAYS)' },
   { file: 'secrets/tales.rs', fn: 'tales_step', find: 'let s = &self.secrets.scenes[k];', put: 'let about = self.party_spots();\n            $&' },
-  { file: 'tread.rs', fn: 'tread_mine', find: 'self.press(0, ', put: 'let who = self.party.feet();\n        self.press(who, ' },
+  { file: 'tread.rs', fn: 'tread_mine', find: 'let delver = self.delver;\n        self.press(0, ', put: 'let who = self.party.feet();\n        let delver = self.delver;\n        self.press(who, ' },
   { file: 'tread.rs', fn: 'tread_step', find: 'self.soaks_sole(0, self.player.x, self.player.y);', put: 'self.each(|w| { let who = w.party.feet(); w.soaks_sole(who, w.player.x, w.player.y); });' },
   { file: 'tread.rs', fn: 'tread_step', find: 'w.who == 0 ||', put: 'crate::party::walks(w.who) ||' },
   { file: 'green.rs', fn: 'green_step', from: 'let i = self.floor.idx(self.player.x', to: 'if i != self.green.under' },
