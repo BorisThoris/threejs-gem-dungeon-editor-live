@@ -184,7 +184,7 @@ impl World {
         if self.depth == 0 || self.depth >= FLOORS { return Some("There is nothing but rock under this."); }
         self.built_to_stay(at).then_some("This was laid to stay. The point skids off.")
     }
-    fn built_to_stay(&self, at: usize) -> bool {
+    pub(crate) fn built_to_stay(&self, at: usize) -> bool {
         let f = &self.floor;
         shuts(f, at) || f.door_at[at] >= 0 || f.tiles[at] != Tile::Floor || f.deck_over(at).is_some()
     }

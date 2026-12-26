@@ -28,18 +28,28 @@ impl World {
 
     /// Remove up to `by` tiles of ground, or the loose material already heaped on the tile.
     pub(crate) fn soil_bitten(&mut self, at: usize, by: f32, nearby: crate::links::NearbyFloors<'_>) -> Option<&'static str> {
+        let spare = self.spoil_cells(at);
+        let reason = self.soil_bitten_into(at, by, nearby, &spare);
+        self.mounds_lie();
+        reason
+    }
+
+    pub(crate) fn soil_exposed(&self, at: usize) -> Option<Stuff> {
         let f = &self.floor;
-        let Some(bed) = self.soil_bed(at) else { return Some("This was laid to stay. The point skids off."); };
-        if f.deck_over(at).is_some() || f.flags[at] & SOLID != 0
-            || f.things.iter().any(|t| !t.gone && f.idx(t.x, t.y) == at) {
-            return Some("This was laid to stay. The point skids off.");
-        }
-        match self.heap_bitten(at, by) {
+        let bed = self.soil_bed(at)?;
+        (f.deck_over(at).is_none() && f.flags[at] & SOLID == 0
+            && (f.is_land() || !self.built_to_stay(at))
+            && !f.things.iter().any(|t| !t.gone && f.idx(t.x, t.y) == at)).then_some(bed)
+    }
+
+    /// The caller sets where the displaced material can land and rebuilds the heaps after all cuts.
+    pub(crate) fn soil_bitten_into(&mut self, at: usize, by: f32, nearby: crate::links::NearbyFloors<'_>, spare: &[u32]) -> Option<&'static str> {
+        let Some(bed) = self.soil_exposed(at) else { return Some("This was laid to stay. The point skids off."); };
+        match self.heap_bitten_into(at, by, Some(spare)) {
             Ok(true) => return None,
             Err(why) => return Some(why),
             Ok(false) => {}
         }
-        let spare = self.spoil_cells(at);
         let (x, y) = (at as i32 % self.floor.w, at as i32 / self.floor.w);
         // The height map describes the volume of a tile. Lower it by just what found room outside the cut.
         let before = self.floor.bed(at);
@@ -49,9 +59,9 @@ impl World {
             return None;
         }
         let dug = if self.floor.soil[at] == Soil::Rock {
-            self.rock_spoil((x, y), before, before - cut, &spare).map(|after| before - after)
+            self.rock_spoil((x, y), before, before - cut, spare).map(|after| before - after)
         } else {
-            self.cut_spoil(bed, cut, &spare)
+            self.cut_spoil(bed, cut, spare)
         };
         let dug = match dug { Ok(dug) if dug > 0. => dug, Ok(_) => return None, Err(why) => return Some(why) };
         self.floor.sink(at, dug);
@@ -60,28 +70,36 @@ impl World {
         if let Some(t) = self.green.tufts.get_mut(at) { t.sort = crate::green::Sort::Bare; t.high = 0.; self.green.rev += 1; }
         self.sim.dirty = true;
         if sill.is_some_and(|h| self.floor.bed(at) - h < gem_matter::GRAIN / 4.) { self.surface_opens(at); }
-        self.mounds_lie();
         None
     }
 
     /// Loose ground takes the cut before the floor underneath it. False means there was no heap.
     pub(crate) fn heap_bitten(&mut self, at: usize, by: f32) -> Result<bool, &'static str> {
+        let moved = self.heap_bitten_into(at, by, None);
+        if matches!(moved, Ok(true)) { self.mounds_lie(); }
+        moved
+    }
+
+    fn heap_bitten_into(&mut self, at: usize, by: f32, spare: Option<&[u32]>) -> Result<bool, &'static str> {
         let f = &self.floor;
         if f.tiles[at] != Tile::Floor || f.flags[at] & SOLID != 0 { return Ok(false); }
         let (x, y) = (at as i32 % f.w, at as i32 / f.w);
         let heaps = self.pools.tile(x, y).filter_map(|c| self.pools.place(c)).map(|k| self.pools.cells[k])
             .filter(|c| rests(c.stuff).is_some()).collect::<Vec<_>>();
         if heaps.is_empty() { return Ok(false); }
-        let spare = self.spoil_cells(at);
+        let sides;
+        let spare = match spare {
+            Some(spare) => spare,
+            None => { sides = self.spoil_cells(at); &sides }
+        };
         let mut moved = 0.;
         for c in heaps {
-            let n = self.spoil(&spare, c.stuff, by.smaller(c.deep), Some((c.at, c.deep)));
+            let n = self.spoil(spare, c.stuff, by.smaller(c.deep), Some((c.at, c.deep)));
             if n <= 0. { continue; }
             self.pools.draw(c.at, false, n);
             moved += n;
         }
         if moved <= 0. { return Err("There is nowhere for the loose ground to go."); }
-        self.mounds_lie();
         Ok(true)
     }
 
