@@ -48,13 +48,15 @@ fn pours(w: &World, eye: [f32; 3]) -> (Vec<Drops>, u32) {
     all.sort_unstable_by(|a, b| a.0.total_cmp(&b.0));
     let near = all.first().map_or(f32::MAX, |l| l.0.sqrt());
     let each = EACH.iter().find(|e| near < e.0).map_or(EACH[2].1, |e| e.1);
+    // All lumps share one draw. Keep the stepped edges until even the nearest is in the far tier.
+    let laid = if near < EACH[1].0 { LAID } else { 1 };
     let wide = (FULL / each as f32).sqrt();
     (all.iter().map(|(_, l)| {
         // As much as there is in it, but a trickle has grains too.
         let much = (l.much / 0.08).cbrt().clamp(0.35, 1.3);
         let c = if l.of == Stuff::Water { [0; 4] } else { let c = gem_core::flakes::colour(l.of); [c[0], c[1], c[2], 190] };
-        Drops { at: [l.at.0, l.at.1, l.at.2, wide * much], v: [l.v.0, l.v.1, l.v.2, l.age], rgb: c, one: [l.one, l.broke as u32 | LAID << 8], foot: w.streams.at(&w.floor, l.at.0, l.at.1).map_or_else(|| w.floor.ground[w.floor.idx(l.at.0, l.at.1)] - 0.3, |r| r.z) }
-    }).collect(), each * LAID)
+        Drops { at: [l.at.0, l.at.1, l.at.2, wide * much], v: [l.v.0, l.v.1, l.v.2, l.age], rgb: c, one: [l.one, l.broke as u32 | laid << 8], foot: w.streams.at(&w.floor, l.at.0, l.at.1).map_or_else(|| w.floor.ground[w.floor.idx(l.at.0, l.at.1)] - 0.3, |r| r.z) }
+    }).collect(), each * laid)
 }
 
 /// The top of one tile of water that moves, at the corners of its cells: how high, how white, and how steep each way, a byte each.
@@ -304,6 +306,32 @@ impl Streams {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn only_a_distant_fall_uses_one_rectangle_per_block() {
+        use gem_core::spate::Lump;
+        use gem_matter::V;
+        let mut w = World::lab(7);
+        w.streams.spate.lumps = [8., 5.].into_iter().enumerate().map(|(i, x)| Lump {
+            at: V(x, 5., 3.), v: V(1., 0., -3.), much: 0.08, of: Stuff::Water, age: 0.5, broke: 1, one: i as u32,
+        }).collect();
+        // Just inside the boundary the second lump is already far away. The whole draw stays detailed.
+        for (distance, tier) in [(2., 0), (EACH[1].0 - 0.5, 1), (EACH[1].0, 2)] {
+            let (drops, quads) = pours(&w, [5. - distance, 5., 3.]);
+            let blocks = EACH[tier].1;
+            let old_vertices = 6 * blocks * LAID;
+            assert_eq!(drops.len(), 2);
+            assert_eq!(drops[0].one[0], 1);
+            for d in &drops {
+                assert_eq!(d.at[3], (FULL / blocks as f32).sqrt());
+                assert_eq!(d.one[1], 1 | (quads / blocks) << 8);
+            }
+            if tier == 2 {
+                assert_eq!(6 * quads * LAID, old_vertices);
+                assert!(6 * quads < old_vertices);
+            } else { assert_eq!(6 * quads, old_vertices); }
+        }
+    }
+
     /// Streams that are followed, and what is on the card of them.
     #[derive(Default)]
     struct Follows { s: Streams, card: [Vec<Skin>; 3], built: u32 }

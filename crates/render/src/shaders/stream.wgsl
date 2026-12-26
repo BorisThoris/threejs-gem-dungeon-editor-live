@@ -280,7 +280,7 @@ const STRAND: f32 = 0.1667; // seconds between two lumps of one strand
     // for then a tablet's card can hide nothing behind anything.
     if (part > 0u && min(many.x, many.y) < 2.5) { return o; }
     var from_ = vec2f(0.0); var some = many;
-    if (min(many.x, many.y) > 2.5) {
+    if (laid > 1u && min(many.x, many.y) > 2.5) {
         let share = select(vec2f(1.0, 0.55), select(vec2f(0.6, 0.82), vec2f(0.34, 1.0), part == 2u), part > 0u);
         some = clamp(round(many * share), vec2f(1.0), many);
         from_ = round((many - some) * mix(vec2f(0.5), h.xy, 0.4));
