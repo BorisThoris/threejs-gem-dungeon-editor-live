@@ -1,11 +1,12 @@
 //! Close weapon surfaces share their pose and the scene's lights.
 
 mod bow;
+mod handheld;
 pub(crate) mod grip;
 
 use bytemuck::{Pod, Zeroable};
 use gem_core::ether::Body;
-use gem_matter::{Figure, Part, V, Zone, plan};
+use gem_matter::{Figure, Part, Stuff, V, Zone, plan};
 use std::f32::consts::TAU;
 use std::sync::OnceLock;
 
@@ -186,34 +187,48 @@ fn maul() -> &'static [Vertex] {
 pub(crate) use bow::nock as bow_nock;
 
 pub(crate) fn draw(out: &mut Vec<Vertex>, figure: Figure, skin: &Body, parts: &[Part], glow: f32, hot: f32) -> u32 {
-    if glow > 0. || hot > 0. || skin.share(Zone::Held) < 1. { return 0; }
-    if figure == Figure::ArmBow { return bow::draw(out, parts); }
-    if (Figure::Arrow as usize..=Figure::BalmArrow as usize).contains(&(figure as usize)) { return bow::arrow(out, figure, parts); }
+    let share = skin.share(Zone::Held);
+    if glow > 0. || hot > 0. || share < 0.92 { return 0; }
+    if figure == Figure::ArmBow { return if share == 1. { bow::draw(out, parts) } else { 0 }; }
+    if (Figure::Arrow as usize..=Figure::BalmArrow as usize).contains(&(figure as usize)) {
+        return if share == 1. { bow::arrow(out, figure, parts) } else { 0 };
+    }
     let (anchor, centre, hidden, geometry) = match figure {
-        Figure::ArmGreatsword => (BLADE_PART, BLADE_CENTRE, GREATSWORD_PARTS, greatsword()),
-        Figure::ArmMaul => (MAUL_HEAD, MAUL_CENTRE, MAUL_PARTS, maul()),
-        _ => return 0,
+        Figure::ArmGreatsword if share == 1. => (BLADE_PART, V(0., 0., BLADE_CENTRE), GREATSWORD_PARTS, greatsword()),
+        Figure::ArmMaul if share == 1. => (MAUL_HEAD, V(0., 0., MAUL_CENTRE), MAUL_PARTS, maul()),
+        _ => {
+            let Some(model) = handheld::model(figure) else { return 0; };
+            if !shows_plain_steel(figure, skin, share) { return 0; }
+            model
+        }
     };
     let Some(part) = parts.get(anchor) else { return 0; };
     let Some(steel) = steel_grain(figure, anchor).and_then(|i| skin.skin.get(i)) else { return 0; };
     let color = steel.rgb.map(|c| (c as f32 / 150.).clamp(0.60, 1.20));
-    let at = part.at - part.turn.2 * centre;
-    let r = part.turn;
-    let (a, b, c) = (r.1.cross(r.2), r.2.cross(r.0), r.0.cross(r.1));
-    let sign = if r.0.dot(a) < 0. { -1. } else { 1. };
-    out.extend(geometry.iter().map(|v| {
-        let V(x, y, z) = vector(v.normal);
-        let mut surface = v.color;
-        if v.local[2] > 0.15 && surface[3] > 0.6 { for i in 0..3 { surface[i] *= color[i]; } }
-        Vertex { at: array(at + r.go(vector(v.at))), normal: array((a * x + b * y + c * z).norm() * sign), color: surface, ..*v }
+    let at = part.at - part.turn.go(centre);
+    out.extend(geometry.iter().map(|&v| {
+        let finish = if v.local[2] > 0.15 && v.color[3] > 0.6 {
+            [color[0], color[1], color[2], 1. - (1. - share) * 2.]
+        } else { [1.; 4] };
+        grip::set(v, at, part.turn, finish)
     }));
     hidden
 }
 
+fn shows_plain_steel(f: Figure, skin: &Body, share: f32) -> bool {
+    let edge = plan(f).slots.iter().zip(&skin.skin);
+    // A coating or heated edge needs the individual grains to show exactly where it has changed.
+    if edge.clone().any(|(s, g)| s.zone == Zone::Held && (s.stuff != g.stuff || s.glow != g.glow || g.heat > 0)) { return false; }
+    if share == 1. { return true; }
+    // A little wear dulls the finish. An absent blade or head must still show what is left.
+    let length = gem_core::snaps::length(f);
+    edge.enumerate().any(|(i, (s, g))| s.zone == Zone::Held && s.stuff == Stuff::Iron && g.held
+        && !length.keeps(gem_core::snaps::Broke::Snapped, i))
+}
+
 fn steel_grain(figure: Figure, anchor: usize) -> Option<usize> {
-    static STEEL: [OnceLock<Option<usize>>; 2] = [const { OnceLock::new() }; 2];
-    let i = usize::from(figure == Figure::ArmMaul);
-    *STEEL[i].get_or_init(|| plan(figure).slots.iter().position(|s| s.part as usize == anchor && s.normal.1.abs() > 0.9))
+    static STEEL: [OnceLock<Option<usize>>; Figure::ALL.len()] = [const { OnceLock::new() }; Figure::ALL.len()];
+    *STEEL[figure as usize].get_or_init(|| plan(figure).slots.iter().position(|s| s.part as usize == anchor && s.normal.1.abs() > 0.9))
 }
 
 #[cfg(test)]
@@ -239,5 +254,66 @@ mod tests {
                 assert!((parts[anchor].at - turn.2 * centre - at).len() < 0.005, "{f:?} {act:?}");
             }
         }
+    }
+
+    #[test]
+    fn close_blades_follow_their_grips_and_end_where_the_authored_weapons_end() {
+        for f in [Figure::ArmSword, Figure::ArmKnife, Figure::ArmSpear, Figure::ArmAxe] {
+            let (anchor, centre, hidden, geometry) = handheld::model(f).expect("a solid model");
+            let body = Body::whole(f);
+            let held: Vec<_> = plan(f).slots.iter().filter(|s| s.zone == Zone::Held).collect();
+            assert!(held.iter().all(|s| u32::from(s.part) < hidden), "{f:?} weapon beyond masking boundary");
+            assert!(plan(f).slots.iter().filter(|s| s.zone == Zone::ArmR).all(|s| u32::from(s.part) >= hidden), "{f:?} arm inside masking boundary");
+            let mut parts = vec![];
+            let mut drawn = vec![];
+            for (act, step) in [(Act::Idle, 0.), (Act::Charge, 2. / 7.), (Act::Open, 3. / 7.), (Act::Stir, 3. / 7.)] {
+                pose(f, act, step, &mut parts);
+                let (at, turn) = hands::grip(f, act, step);
+                assert!((parts[anchor].at - parts[anchor].turn.go(centre) - at).len() < 0.004,
+                    "{f:?} {act:?} anchor {anchor} at {:?}", turn.back(parts[anchor].at - at));
+                drawn.clear();
+                assert_eq!(draw(&mut drawn, f, &body, &parts, 0., 0.), hidden, "{f:?}");
+                assert_eq!(drawn.len(), geometry.len());
+                let ends = |v: V| if f == Figure::ArmAxe { v.0 } else { v.2 };
+                let original = held.iter().map(|s| ends(turn.back(parts[s.part as usize].put(s.at) - at))).fold(0., f32::max);
+                let solid = drawn.iter().map(|v| ends(turn.back(vector(v.at) - at))).fold(0., f32::max);
+                assert!((original - solid).abs() < 0.055, "{f:?} {act:?} edge: {original} original, {solid} solid");
+                assert!(drawn.iter().all(|v| vector(v.at).len().is_finite() && vector(v.normal).len() > 0.9), "{f:?}");
+            }
+        }
+    }
+
+    #[test]
+    fn a_torch_grip_does_not_draw_a_sword_and_a_coated_edge_keeps_its_grains() {
+        let f = Figure::ArmSword;
+        let mut parts = vec![];
+        pose(f, Act::Idle, 0., &mut parts);
+        let mut drawn = vec![];
+        let empty_grip = gem_core::gear::hand(f, Some(gem_core::Weapon::Found), &Default::default(), 0);
+        assert_eq!(draw(&mut drawn, f, &empty_grip, &parts, 0., 0.), 0);
+        let mut coated = Body::whole(f);
+        let i = plan(f).slots.iter().position(|s| s.zone == Zone::Held && s.stuff == gem_matter::Stuff::Iron).unwrap();
+        coated.skin[i].stuff = gem_matter::Stuff::Gem;
+        assert_eq!(draw(&mut drawn, f, &coated, &parts, 0., 0.), 0);
+        assert!(drawn.is_empty());
+    }
+
+    #[test]
+    fn small_nicks_keep_the_solid_blade_and_a_snap_reveals_the_stump() {
+        let f = Figure::ArmSword;
+        let mut parts = vec![];
+        pose(f, Act::Idle, 0., &mut parts);
+        let weapon = gem_core::Weapon::Sword;
+        let mut g = gem_core::gear::Gear::default();
+        g.dull[weapon as usize] = 0.08;
+        let mut drawn = vec![];
+        let worn = gem_core::gear::hand(f, Some(weapon), &g, 0);
+        assert!(worn.share(Zone::Held) < 1.);
+        assert_ne!(draw(&mut drawn, f, &worn, &parts, 0., 0.), 0);
+        g.blades[weapon as usize].broke = gem_core::snaps::Broke::Snapped;
+        let b = gem_core::gear::hand(f, Some(weapon), &g, 0);
+        drawn.clear();
+        assert_eq!(draw(&mut drawn, f, &b, &parts, 0., 0.), 0);
+        assert!(drawn.is_empty());
     }
 }
