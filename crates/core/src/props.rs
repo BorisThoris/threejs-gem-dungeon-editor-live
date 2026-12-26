@@ -44,6 +44,8 @@ pub fn stance(t: &Thing) -> Option<(Figure, f32)> {
     if t.kind == ThingKind::Bars { return Some((crate::cages::made(t), t.face)); }
     Some(match t.kind { ThingKind::Barrel => (Figure::Barrel, askew(t)), ThingKind::Crate => (Figure::Crate, askew(t)), ThingKind::Table => (Figure::Table, askew(t)), ThingKind::Shelf => (Figure::Shelf, t.face), ThingKind::Pillar => (Figure::Pillar, t.face), ThingKind::Tub => (tub(t), askew(t)), ThingKind::Cask => (Figure::Cask, t.face), ThingKind::Sac => (Figure::Sac, askew(t)),
         ThingKind::Sluice => (Figure::Sluice, t.face), ThingKind::Post => (Figure::Post, askew(t)), ThingKind::Lamppost => (Figure::Lamppost, t.face), ThingKind::Cleat => (if t.on { Figure::CleatBare } else { Figure::Cleat }, t.face), ThingKind::Rope => (crate::ropes::figure(t), t.face), ThingKind::Boards => (Figure::Boards, t.face), ThingKind::Bench => (Figure::Bench, t.face),
+        ThingKind::Gland => (Figure::Gland, askew(t)),
+        ThingKind::Rind => (Figure::Rind, t.face),
         ThingKind::Icefast => (Figure::Icefast, askew(t)),
         ThingKind::Bulge => (Figure::Bulge, t.face),
         ThingKind::Coffer => (crate::hoard::Case::of(t).figure(), t.face),
@@ -67,7 +69,7 @@ pub fn stand(t: &Thing, sunk: f32, parts: &mut Vec<Part>) -> Option<Figure> {
     let (f, face) = stance(t)?;
     let turn = yaw(face);
     // A lid that is up stays up.
-    if t.kind == ThingKind::Coffer && t.on { pose(f, Act::Open, 1., parts); } else if f == Figure::Bulge { pose(f, Act::Open, t.state as f32 / 3., parts); } else if f == Figure::Cart { pose(f, Act::Open, crate::carts::turned(t), parts); } else if matches!(f, Figure::Wallbow | Figure::Sinker | Figure::Lever | Figure::Sluice | Figure::Chime) { pose(f, Act::Open, t.t.smaller(1.), parts); } else { pose(f, Act::Idle, 0., parts); }
+    if let Some((act, k)) = crate::gullet::pulse(t) { pose(f, act, k, parts); } else if t.kind == ThingKind::Coffer && t.on { pose(f, Act::Open, 1., parts); } else if f == Figure::Bulge { pose(f, Act::Open, t.state as f32 / 3., parts); } else if f == Figure::Cart { pose(f, Act::Open, crate::carts::turned(t), parts); } else if matches!(f, Figure::Wallbow | Figure::Sinker | Figure::Lever | Figure::Sluice | Figure::Chime) { pose(f, Act::Open, t.t.smaller(1.), parts); } else { pose(f, Act::Idle, 0., parts); }
     let sunk = if in_floor(t.kind) { crate::traps::stand(t, f, sunk, parts) } else { sunk };
     for q in parts.iter_mut() { *q = Part { at: turn.go(q.at) + V(t.x, t.y, crate::cages::lift(t) - sunk), turn: turn.then(q.turn) }; }
     Some(f)
@@ -123,6 +125,8 @@ impl World {
         // A ball bores a small hole in ice. Most of its momentum leaves with the chips.
         let bores = kind == ThingKind::Icefast && matches!(cut, Cut::Ball { .. });
         let bite = if bores { bite.smaller(crate::tuning::icehouse::CHIP * all) } else { bite };
+        // The ribs take the force and the heart yields under the edge. It still falls when the last connection is cut.
+        let bite = if kind == ThingKind::Gland { bite * crate::tuning::gullet::YIELDS } else { bite };
         let share = (damage as f32 * bite / p.body.left.max(1) as f32).smaller(1.);
         let share = if kind == ThingKind::Bars { crate::cages::bite(&self.floor.things[i], &p.body, damage) } else { share };
         let blow = Blow { share, cut, push: (angle.cosine(), angle.sine()), at: V(x, y, 0.4), iron: false, built: true, apart: !is_set(kind), weight: 0, who: None };
@@ -133,7 +137,7 @@ impl World {
         if !is_set(kind) {
             let face = yaw(stance(&self.floor.things[i]).expect("furniture").1);
             let roof = self.frame_on(i).unwrap_or(0.);
-            let knock = damage as f32 * KNOCKS * if bores { crate::tuning::icehouse::IMPULSE } else { 1. };
+            let knock = damage as f32 * KNOCKS * if bores { crate::tuning::icehouse::IMPULSE } else if kind == ThingKind::Gland { crate::tuning::gullet::YIELDS } else { 1. };
             let weak = self.comes_apart(f, &mut p.body, face, V(angle.cosine(), angle.sine(), 0.), roof, knock);
             p.strain = weak.share;
             self.weakened(i, &weak);

@@ -211,7 +211,7 @@ impl Fx {
                 } else { self.shake(if own { 0.3 } else { 0.1 }); }
             }
             Ev::Seethe if e.n == gem_core::beings::OWN => self.shake(0.12),
-            Ev::Swell => self.ring(x, y, 0.2, SPORES, CAP_SWELLS, [240, 130, 90], 0.7),
+            Ev::Swell if e.n == 0. => self.ring(x, y, 0.2, SPORES, CAP_SWELLS, [240, 130, 90], 0.7),
             Ev::Burst => self.shake(0.08),
             Ev::HarrierDive => self.ring(x, y, 1.1, 0.3, 0.5, [255, 90, 60], 1.2),
             Ev::SentrySees => self.ring(x, y, 0.3, 1.4, 0.35, [255, 190, 80], 1.4),

@@ -51,7 +51,7 @@ pub fn flammable(kind: ThingKind) -> bool { use ThingKind::*; matches!(kind, Bar
     | Oak | Pine | Birch | Bush | Log
     | Cabbage | Herbs | Sunflower | Beans | Trellis | Wicket
     | Wallbow
-    | Ledge | Bed) }
+    | Ledge | Bed | Rind | Gland) }
 /// The same of one that stands there: the boards of a gate that is up are in its frame, out of the way of any fire.
 pub(crate) fn takes_fire(t: &Thing) -> bool { crate::cages::burns(t) && !(t.kind == ThingKind::Sluice && t.t > 0.5)
     || t.kind == ThingKind::Coffer && crate::hoard::Case::of(t).burns() }
@@ -204,6 +204,7 @@ impl Body {
     pub(crate) fn singe(&mut self, i: usize, by: f32) { let was = self.stain(i); self.stain_with(i, gem_matter::looks::Stain { char: was.char + ((255 - was.char) as f32 * by).ceil() as u8, ..was }); }
     /// A coal that burns no more: black, and as hot as it still is.
     pub(crate) fn goes_out(&mut self, i: usize) { self.hot = self.hot.saturating_sub(1); self.singe(i, 0.8); }
+    pub(crate) fn pales(&mut self) { for i in 0..self.skin.len() { let s = &mut self.skin[i]; if !s.held { continue; } let l = s.rgb.iter().map(|c| *c as f32).sum::<f32>() / 3.; s.rgb = [1.02, 0.98, 0.9].map(|k| ((34. + l * 0.8) * k).smaller(255.) as u8); self.touch(i); } }
     /// What no longer hangs on the heart, in `out`.
     pub(crate) fn loose(&self, l: &Lean, f: &mut Flood, out: &mut Vec<u32>) {
         // One bit for each place that is held and not yet reached: all of a big one fits where the processor is quickest.
@@ -904,6 +905,7 @@ impl World {
         self.why_mark("furniture");
         self.made_step();
         crate::icehouse::step(self);
+        crate::gullet::step(self);
         crate::caldera::step(self);
         self.secrets_step();
         self.sits_back();

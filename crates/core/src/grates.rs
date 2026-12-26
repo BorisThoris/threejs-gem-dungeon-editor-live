@@ -29,7 +29,7 @@ impl World {
         let f = &self.floor;
         let d = &f.doors[door];
         let (x, y) = d.center();
-        if d.kind != DoorKind::Door || d.locked || d.barred || d.broken || (x - f.start.0).hypotenuse(y - f.start.1) < FROM_START { return false; }
+        if d.kind != DoorKind::Door || crate::gullet::living(f, d) || d.locked || d.barred || d.broken || (x - f.start.0).hypotenuse(y - f.start.1) < FROM_START { return false; }
         if f.things.iter().any(|t| !t.gone && t.kind == ThingKind::Grate && t.n == door as i32) { return false; }
         // On either side of it, and there to the left or the right.
         let along = if d.across { (1., 0.) } else { (0., 1.) };

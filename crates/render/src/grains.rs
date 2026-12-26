@@ -681,7 +681,7 @@ fn put_box(q: &wgpu::Queue, t: &Texture, (x, y): (u32, u32), (w, h): (u32, u32),
 }
 
 /// What a closed door shows, `open` of the way up.
-pub fn lifted(f: Figure, at: V3, face: f32, open: f32) -> Pose { Pose { at: [at[0], at[1], at[2] + open * gem_core::tuning::building::DOOR_LIFTS], cut: at[2] + DOOR_H, ..still(f, at, face) } }
+pub fn lifted(f: Figure, at: V3, face: f32, open: f32) -> Pose { if f == Figure::DoorFlesh { return Pose { act: gem_matter::Act::Open, t: open, ..still(f, at, face) }; } Pose { at: [at[0], at[1], at[2] + open * gem_core::tuning::building::DOOR_LIFTS], cut: at[2] + DOOR_H, ..still(f, at, face) } }
 
 #[cfg(test)]
 mod tests {

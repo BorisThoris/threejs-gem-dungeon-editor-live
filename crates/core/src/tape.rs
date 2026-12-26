@@ -465,7 +465,7 @@ pub fn sums(w: &World) -> Vec<(&'static str, u64)> { crate::party::sums(w, sums_
 fn sums_one(w: &World) -> Vec<(&'static str, u64)> {
     let part = |name: &'static str, go: &dyn Fn(&mut Sum)| { let mut h = Sum::new(); go(&mut h); (name, h.0) };
     // Every field by name, so that a new one has to be thought of here. Those with an underscore are left out for the reasons above.
-    let World { party: _, seed: _, cycle: _, delver: _, floor: f, depth: _, phase: _, phase_t: _, time: _, dwell: _, grains: _, fires: _, building: _, pair, pools: _, caldera, icehouse, props: _, lost: _, lying: _, bowled, stores, met: _, fallen, growth: _, roots, life, sky, stars, gathered: _, snow: _, lake: _, leaves: _, litter: _, green, haven, landing, home, shown: _, player: p, mobs: _,
+    let World { party: _, seed: _, cycle: _, delver: _, floor: f, depth: _, phase: _, phase_t: _, time: _, dwell: _, grains: _, fires: _, building: _, pair, pools: _, caldera, icehouse, flesh, props: _, lost: _, lying: _, bowled, stores, met: _, fallen, growth: _, roots, life, sky, stars, gathered: _, snow: _, lake: _, leaves: _, litter: _, green, haven, landing, home, shown: _, player: p, mobs: _,
         clouds,
         hems,
         streams,
@@ -610,6 +610,7 @@ fn sums_one(w: &World) -> Vec<(&'static str, u64)> {
         part("pools", &|h| {
             for c in &w.pools.cells { h.n((c.at as u64) << 8 | c.stuff as u64); h.f(&[c.deep, c.warm]); }
             h.f(&icehouse.told());
+            h.f(&flesh.told());
             if caldera.room.is_some() { h.f(&caldera.told()); }
         }),
         part("growth", &|h| {

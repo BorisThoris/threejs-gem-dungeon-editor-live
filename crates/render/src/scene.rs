@@ -263,8 +263,12 @@ impl Scene {
             let d = &w.floor.doors[l.door];
             let (x, y) = d.center();
             let g = s.level.ground_at(x, y);
-            // Up in its slot it is as far out of sight as a whole one.
-            if s.cam.sees([x, y, 1.3], 2.4) { out.body(LEAVES | l.door as u32, figure(&w.floor, d), &l.body, g + (s.lifts(l.door) - d.open) * gem_core::tuning::building::DOOR_LIFTS, 0., 0., |parts, _| { hang(&w.floor, d, parts); }); out.trim(g + gem_core::map::DOOR_H); }
+            if !s.cam.sees([x, y, 1.3], 2.4) { continue; }
+            // Pose the cut leaf at the same instant as a whole one, whether it lifts or draws aside.
+            let mut shown = d.clone();
+            shown.open = s.lifts(l.door);
+            out.body(LEAVES | l.door as u32, figure(&w.floor, d), &l.body, g, 0., 0., |parts, _| { hang(&w.floor, &shown, parts); });
+            out.trim(g + gem_core::map::DOOR_H);
         }
         crate::roots::draw(s, w, &self.unseen, out);
         for l in &w.lost {
@@ -516,7 +520,7 @@ impl Scene {
                 Rubble => 0.4, Mushroom | Bomb => 0.3, Chest => 0.55, Forge => 0.75, Anvil | Tub | Cauldron => 0.55, Cask | Sac => 0.6, Sporecap => 0.35,
                 Jar => 0.3, Lodestone => 0.5, Scuttle => 0.45,
                 Brazier => 0.45, Font => 0.6, Shopkeeper => 0.5, Gem | Key | Drop => 0.22, Post | Lamppost => 0.3, Lamp => 0.45,
-                Icefast => 0.62,
+                Icefast => 0.62, Gland => 0.6,
                 Coffer => 0.55, Wonder | Bulge => 0.7, Oak | Pine | Birch => 0.5, Bush => 0.6, Satchel => 0.6, Stump => 0.4, Cabbage | Herbs => 0.24, Sunflower => 0.18, Beans => 0.5, Trellis => 0.3, Well => 0.62, _ => 0.,
             };
             if r > 0. { self.shade(x, y, g, r, 0.55); }
@@ -569,6 +573,7 @@ impl Scene {
                 }
                 // Taut, and shaking a little.
                 Sporecap if t.state == 1 && s.world.is_none_or(|w| w.prop(t.id).is_none()) => { let k = (t.t / CAP_SWELLS).min(1.); out.put(Pose { act: Act::Open, t: k, glow: 0.15 * k, ..still(Figure::Sporecap, [x + if s.even { 0. } else { (s.time * 60.).sin() * 0.012 * k }, y, g], askew(t)) }); }
+                Gland | Rind if s.world.is_none_or(|w| w.prop(t.id).is_none()) => { let (act, k) = gem_core::gullet::pulse(t).unwrap_or((Act::Idle, 0.)); out.put(Pose { act, t: k, ..still(if t.kind == Gland { Figure::Gland } else { Figure::Rind }, [x, y, g], if t.kind == Gland { askew(t) } else { t.face }) }); }
                 Drop | Charges if s.world.is_some_and(|w| w.overgrown(x, y)) => {}
                 Keepsake => if let Some(d) = gem_core::Deed::from_index(t.n as usize) { out.put(Pose { size: gem_core::house::SMALL, ..still(gem_core::house::keepsake(d), [x, y, g + f.keepsake_lies(t)], t.face) }); },
                 // It lies as it came to lie. On the move it is one of the lost.
@@ -1015,6 +1020,7 @@ fn dress(t: &Thing, floor: &Floor, level: &Level, veins: bool, lit: bool, leaf: 
         Ledge => still(Figure::Ledge, at, t.face), Bed => still(Figure::Bed, at, t.face), Scuttle => Pose { dead: t.n == 0, ..still(Figure::Scuttle, at, askew) },
         Sluice => Pose { dead: !gem_core::store::behind(t).is_some_and(gem_matter::bank::sears), ..open(Figure::Sluice, t.t) },
         Wonder if t.n > 0 => still(gem_core::wonders::part(t), at, t.face),
+        Gland | Rind => return,
         Icefast => still(Figure::Icefast, at, askew),
         Sunk => still(Figure::Sunk, at, askew),
         Vent => Pose { dead: t.state == 3 || !t.on, ..open(Figure::Vent, (t.state % 3) as f32 / 2.) },

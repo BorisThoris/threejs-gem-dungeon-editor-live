@@ -18,12 +18,14 @@ crate::pack::pack_on!(Leaf on floor { door, lit } body { body: hung(floor, door)
 fn hung(f: &Floor, door: &usize) -> Option<Figure> { f.doors.get(*door).filter(|d| d.room < f.rooms.len()).map(|d| figure(f, d)) }
 
 /// What fills this doorway.
-pub fn figure(f: &Floor, d: &Door) -> Figure { if d.kind == DoorKind::Vault { Figure::DoorVault } else { Figure::DoorTimber.look(f.rooms[d.room].biome as usize) } }
+pub fn figure(f: &Floor, d: &Door) -> Figure { if crate::gullet::living(f, d) { return Figure::DoorFlesh; } if d.kind == DoorKind::Vault { Figure::DoorVault } else { Figure::DoorTimber.look(f.rooms[d.room].biome as usize) } }
 /// Poses it where it hangs, as far up as it is.
 pub fn hang(f: &Floor, d: &Door, parts: &mut Vec<Part>) -> Figure {
     let (of, turn, (x, y)) = (figure(f, d), yaw(if d.across { 0. } else { std::f32::consts::FRAC_PI_2 }), d.center());
-    pose(of, Act::Idle, 0., parts);
-    for q in parts { *q = Part { at: turn.go(q.at) + V(x, y, d.open * DOOR_LIFTS), turn: turn.then(q.turn) }; }
+    // Flesh does not go up: it draws aside.
+    let (aside, lifts) = if of == Figure::DoorFlesh { (d.open, 0.) } else { (0., d.open * DOOR_LIFTS) };
+    pose(of, if aside > 0. { Act::Open } else { Act::Idle }, aside, parts);
+    for q in parts { *q = Part { at: turn.go(q.at) + V(x, y, lifts), turn: turn.then(q.turn) }; }
     of
 }
 /// Can be broken: nothing but wood, iron or bone between here and there.

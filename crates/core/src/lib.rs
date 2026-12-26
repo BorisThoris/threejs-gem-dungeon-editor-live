@@ -6,6 +6,7 @@ mod test_costs;
 pub mod ahead;
 pub mod caldera;
 pub mod icehouse;
+pub mod gullet;
 pub mod aid;
 pub mod arsenal;
 pub mod make;

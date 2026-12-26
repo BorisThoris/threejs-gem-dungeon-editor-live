@@ -54,6 +54,7 @@ mod holds;
 pub mod machines;
 mod caldera;
 mod icehouse;
+mod gullet;
 pub mod roots;
 pub mod joint;
 pub mod lay;
@@ -336,6 +337,7 @@ figures! {
     PuzzlePlate PlateFace
     Vent Bulge Shard
     Icefast Sunk
+    Gland Rind DoorFlesh
 }
 impl Figure {
     /// A piece that can be lifted by itself, even when it has lost its head.
@@ -405,6 +407,7 @@ pub fn figure(m: &mut sdf::Model, f: Figure, act: Act, t: f32) {
         Moth => vermin::moth(m, t),
         Wisp => vermin::wisp(m, t),
         Vagrant | Robber | Ratcatcher | Courier | Pilgrim => delvers::build(m, f, act, t),
+        Gland | Rind | DoorFlesh => gullet::build(m, f, act, t),
         Icefast | Sunk => icehouse::build(m, f, act, t),
         Vent | Bulge | Shard => caldera::build(m, f, act, t),
         StairArch => doors::arch(m),

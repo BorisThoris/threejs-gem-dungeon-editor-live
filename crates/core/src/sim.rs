@@ -201,7 +201,7 @@ impl World {
         };
         let mut w = World { party: Default::default(),
             seed, cycle: 0, delver, floor, depth: 1, phase: Phase::Play, phase_t: 0., time: 0., dwell: 0.,
-            player, grains: vec![], fires: vec![], pair: None, building: Default::default(), pools: Default::default(), caldera: Default::default(), icehouse: Default::default(), props: vec![], lost: vec![], lying: vec![], bowled: vec![], stores: vec![], met: 0, fallen: vec![], growth: Default::default(), roots: Default::default(), life: Default::default(), mobs: vec![], lights: vec![], secrets: Default::default(), hoard: vec![], wonder: None, odds: Default::default(), alarm: 0., heat: 0., warden_says: "", toll: 0, prompt: None, notice: String::new(), notice_at: -99.,
+            player, grains: vec![], fires: vec![], pair: None, building: Default::default(), pools: Default::default(), caldera: Default::default(), icehouse: Default::default(), flesh: Default::default(), props: vec![], lost: vec![], lying: vec![], bowled: vec![], stores: vec![], met: 0, fallen: vec![], growth: Default::default(), roots: Default::default(), life: Default::default(), mobs: vec![], lights: vec![], secrets: Default::default(), hoard: vec![], wonder: None, odds: Default::default(), alarm: 0., heat: 0., warden_says: "", toll: 0, prompt: None, notice: String::new(), notice_at: -99.,
             codex: Default::default(),
             hems: Default::default(),
             streams: Default::default(),
@@ -343,6 +343,7 @@ impl World {
         self.support_settles();
         self.flow_stills();
         crate::icehouse::lay(self);
+        crate::gullet::lay(self);
         crate::caldera::lay(self);
         self.ground_lay(&hollows);
         self.heaps_under(&fell);
@@ -538,7 +539,7 @@ impl World {
         for d in &f.doors { for (x, y) in d.tiles() {
             let i = (y * f.w + x) as usize;
             if d.locked { s.walk[i] = true; s.thru[i] = true; }
-            if d.barred || d.grate_until > self.time { s.walk[i] = true; }
+            if d.barred || d.grate_until > self.time || self.flesh.grips(d) { s.walk[i] = true; }
         } }
         crate::ground::holes(f, &mut s.walk, &mut s.thru);
         self.lake.ways(&mut s.walk, &mut s.thru);
@@ -1681,6 +1682,7 @@ impl World {
             if d.locked || d.broken { continue; }
             let mine = (cx - px).hypotenuse(cy - py) < 1.3;
             let want = !d.barred && !self.iced(i) && (mine || !self.party.havens(&self.haven, self.floor.place).any(|h| h.holds && d.room as i32 == h.room) && self.mobs.iter().any(|m| m.walks() && !m.gone && !crate::appetite::small(m.kind) && m.mode != Mode::Sleep && m.mode != Mode::Dead && (m.x - cx).hypotenuse(m.y - cy) < 1.2));
+            let want = self.gullet_door(i, want);
             if want { self.sim.door_shut_at[i] = time + 0.6; }
             let goal = if want || !self.floor.doors[i].barred && time < self.sim.door_shut_at[i] { 1. } else { 0. };
             let d = &mut self.floor.doors[i];
@@ -1968,6 +1970,7 @@ impl World {
             if t.gone || !near(t.x, t.y) { continue; }
             let (h, radius, kind) = match t.kind {
                 ThingKind::Vent if t.state == 2 => (0.6, 3.6, LightKind::Fire),
+                ThingKind::Gland if t.on => (0.7, 3.8 + 0.9 * crate::gullet::pulse(t).map_or(0., |p| p.1), LightKind::Heart),
                 ThingKind::Icefast => (0.8, 2.2, LightKind::Wisp),
                 ThingKind::Bulge => (0.7, 2.6 + 0.7 * t.state as f32, LightKind::Brazier),
                 ThingKind::Brazier | ThingKind::Forge if t.on => (0.9, 6.5, LightKind::Brazier),

@@ -4786,3 +4786,61 @@ pub mod icehouse {
     /// Nothing is worked out for a room further off than this, in tiles.
     pub const NEAR: f32 = 10.;
 }
+
+pub mod gullet {
+    /// How much of a blow reaches the heart through the cage of ribs.
+    pub const YIELDS: f32 = 0.32;
+    /// How many walls of it are flesh, and fewer than which are no room of it.
+    pub const RINDS: usize = 6;
+    pub const RINDS_LEAST: usize = 3;
+    /// What lies about the heart, in full cells.
+    pub const BILE: f32 = 2.;
+    /// It lives while the player is this near its room, or in it.
+    pub const LIVES: f32 = 10.;
+    /// Seconds from one beat to the next, at peace and at worst.
+    pub const BEAT: (f32, f32) = (1.5, 0.5);
+    /// How much one wound vexes it, 0 to 1, and how long until it is over all of it.
+    pub const VEXED: f32 = 0.2;
+    pub const FORGIVES: f32 = 25.;
+    /// How long it is left alone before it closes, the heart itself and all, and how many steps from one ring of grains to the next.
+    pub const CLOSES_AFTER: f32 = 2.;
+    pub const MENDS_AFTER: f32 = 5.;
+    pub const RING_EVERY: u32 = 20;
+    /// When one was cut right through: how long the wall is bare, and one grain in so many is where it starts again.
+    pub const BARE: f32 = 5.;
+    pub const STRANDS: usize = 60;
+    /// Drops in a wound, the most there are ever to come, and how many fall at once, every so many steps.
+    pub const BLEEDS: f32 = 26.;
+    pub const BLEEDS_MOST: f32 = 60.;
+    pub const DRIPS: usize = 3;
+    pub const DRIPS_EVERY: u32 = 8;
+    /// Cells of each that it will let lie in its room.
+    pub const BLOOD_MOST: usize = 50;
+    pub const BILE_MOST: usize = 36;
+    /// Hurt once it is wary for so long, and only then is it a fight.
+    pub const WARY: f32 = 7.;
+    pub const ONE_BLOW: f32 = 0.3;
+    /// Bile: how long it draws itself up, how long that is in the air, how far it is sent, how wide it comes down, how many drops
+    /// that is, what it does to a creature, how soon there can be more, and how far off it is heard.
+    pub const DRAWS: f32 = 0.9;
+    pub const FLIES: f32 = 0.45;
+    pub const FAR: f32 = 10.;
+    pub const WIDE: f32 = 0.95;
+    pub const DROPS: usize = 28;
+    pub const EATS: i32 = 2;
+    pub const AGAIN: f32 = 2.4;
+    pub const HEARD: f32 = 10.;
+    /// The door: how long it holds by itself, how long somebody leans on it before it gives, from how near, and how long it then
+    /// stays open.
+    pub const HOLDS: f32 = 12.;
+    pub const LEANS: f32 = 1.2;
+    pub const LEANS_FROM: f32 = 1.5;
+    pub const GIVES: f32 = 4.;
+    /// From how far off it takes what lies there, how much of a pool and how many grains are enough, and how long it is content.
+    pub const TASTES: f32 = 2.6;
+    pub const MEAL: f32 = 1.2;
+    pub const MOUTHFUL: usize = 24;
+    pub const CONTENT: f32 = 20.;
+    /// Powder that somebody had on them.
+    pub const HELD: i32 = 4;
+}
