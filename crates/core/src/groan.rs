@@ -164,21 +164,23 @@ mod tests {
         let many = groans(&mut w, 30.);
         assert!(!some.is_empty() && many.len() > some.len() * 2, "{} {}", some.len(), many.len());
         assert!(many.iter().all(|e| e.n.fract() > 0.8));
-        // And it says it as what it is: boards creak, stone grinds.
+        // A board creaks, and stone or dressed brick grinds. Check the actual face of each wall.
         let mut both = [false; 2];
+        let mut checked = Vec::new();
         for seed in gem_asked::seeds(40) {
             let mut w = World::lab_weak(seed);
             hurt(&mut w, 0.1);
             w.building.weak.truncate(1);
-            // Asked where the wall begins: whoever looks at it from two steps off may stand in the next room already.
             let k = w.building.weak[0];
             let (x, y) = (k.x as f32 + 0.5, k.y as f32 + 0.5);
-            let wood = w.floor.faced(w.floor.idx(x + (w.player.x - x).clamp(-1., 1.), y + (w.player.y - y).clamp(-1., 1.))) == Stuff::Wood;
-            if std::mem::replace(&mut both[wood as usize], true) { continue; }
+            let material = w.floor.faced(w.floor.idx(x + (w.player.x - x).clamp(-1., 1.), y + (w.player.y - y).clamp(-1., 1.)));
+            both[(material == Stuff::Wood) as usize] = true;
+            if checked.contains(&material) { continue; }
+            checked.push(material);
             let said = groans(&mut w, 10.);
-            assert!(!said.is_empty() && said.iter().all(|e| e.n as usize == if wood { Stuff::Wood } else { Stuff::Stone } as usize), "{seed} {wood}");
+            assert!(!said.is_empty() && said.iter().all(|e| e.n as usize == material as usize), "seed {seed}: {material:?} at {x},{y}");
         }
-        if gem_asked::all("how many there are of all the seeds") { assert_eq!(both, [true; 2], "one of each was found"); }
+        if gem_asked::all("how many there are of all the seeds") { assert_eq!(both, [true; 2], "wood and another wall material were heard"); }
     }
 
     #[test]

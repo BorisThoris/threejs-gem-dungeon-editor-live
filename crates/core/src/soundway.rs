@@ -461,14 +461,22 @@ mod tests {
     #[test]
     fn every_ear_that_has_an_open_way_hears_what_is_loud_enough() {
         for seed in 1..5 {
-            let w = World::new(seed, crate::data::Delver::ALL[0]);
+            let mut w = World::new(seed, crate::data::Delver::ALL[0]);
+            let (wide, me) = (w.floor.w, (w.player.x, w.player.y));
+            // Open the ordinary leaves so this checks sound along actual open routes.
+            // Shut and damaged leaves have separate attenuation tests.
+            for door in w.floor.doors.iter_mut().filter(|d| d.kind == DoorKind::Door) {
+                door.open = 1.;
+                for (x, y) in door.tiles() {
+                    w.floor.flags[(y * wide + x) as usize] &= !(OPAQUE | SOLID);
+                }
+            }
             let f = &w.floor;
             let mut walk = crate::nav::Field::new(f);
-            // Through doors as well: they are thin.
-            let shut: Vec<bool> = f.tiles.iter().zip(&f.flags).map(|(t, g)| !t.open() || g & OPAQUE != 0 && g & SOLID != 0).collect();
-            walk.flood(w.player.x, w.player.y, &shut, 10);
+            let shut: Vec<bool> = f.tiles.iter().zip(&f.flags).map(|(t, g)| !t.open() || g & OPAQUE != 0).collect();
+            walk.flood(me.0, me.1, &shut, 10);
             let mut s = Soundway::default();
-            s.sends(&w, w.player.x, w.player.y, 60., SPECKS);
+            s.sends(&w, me.0, me.1, 60., SPECKS);
             for i in (0..shut.len()).filter(|i| walk.d[*i] <= 10) {
                 let h = s.heard(f, (i as i32 % f.w) as f32 + 0.5, (i as i32 / f.w) as f32 + 0.5);
                 assert!(h.far < 40., "seed {seed}, {} steps off: {h:?}", walk.d[i]);
