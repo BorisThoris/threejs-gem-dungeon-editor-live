@@ -139,14 +139,15 @@ impl World {
         }
         if self.digs() > 0. { self.point_wears(of); }
         self.struck_stuff(of, x, y, 0.03, damage);
-        let by = (damage as f32 * work / (crate::masonry::stands(of) * DEEP)).smaller(AT_MOST);
+        let force = damage as f32 * work / (crate::masonry::stands(of) * DEEP);
+        let by = force.smaller(AT_MOST);
         let laid = !self.floor.heaps.on(at) && self.floor.flag_under(x, y) == Some(of);
         if let Some(why) = self.floor_bitten(at, by, Default::default()) {
             if why == LINING { self.emit(Ev::Clang, x, y, 0.6); }
             self.say(why);
             return true;
         }
-        if laid { self.paving_hewn(x, y, false, of, by, self.player.face); }
+        if laid { self.paving_hewn(x, y, false, of, force, self.player.face); }
         if of.breaks() == Breaks::Rings && self.floor.lining_at(at) == Some(of) && !self.floor.heaps.on(at) { self.say("The point rings on the iron lining."); }
         self.rain(x, y, 0.3, 0.3, CRUMBS / 2);
         true

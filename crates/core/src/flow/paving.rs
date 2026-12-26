@@ -57,6 +57,28 @@ impl Bed {
 }
 
 impl World {
+    /// Which grains of an edited pool cell are wet, row by row from its northwest corner.
+    pub fn pool_paving_mask(&self, c: &Cell) -> Option<u64> {
+        if hard(c.stuff) || !self.floor.walls.has_paving_cuts() { return None; }
+        let i = self.pools.tile_of(c.at);
+        if self.floor.walls.paving_cut(i, false).is_empty() { return None; }
+        let bed = Bed::at(&self.floor, &self.pools, c.at);
+        if !bed.chipped() { return None; }
+        let top = bed.surface(c.deep + c.under.map_or(0., |l| l.1));
+        let (u, v) = ((c.at as i32 % self.pools.w) * WIDTH, (c.at as i32 / self.pools.w) * WIDTH);
+        let level = self.floor.lies_level(i);
+        let mut mask = 0;
+        for (k, &d) in bed.columns.iter().enumerate() {
+            let z = if level { bed.base - d as f32 * GRAIN } else {
+                let x = (u as f32 + (k as i32 % WIDTH) as f32 + 0.5) * GRAIN;
+                let y = (v as f32 + (k as i32 / WIDTH) as f32 + 0.5) * GRAIN;
+                self.floor.ground_at(x, y)
+            };
+            if (top - z) * CELLS as f32 > REST { mask |= 1 << k; }
+        }
+        (mask != (1 << COLUMNS) - 1).then_some(mask)
+    }
+
     /// A cut can open space beneath a still pool or at its edge.
     pub(crate) fn flow_wake_paving(&mut self, x: i32, y: i32) {
         if self.pools.runs == 0 { return; }

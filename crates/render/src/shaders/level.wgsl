@@ -553,6 +553,28 @@ const GRAINS: f32 = 24.0; // to a tile
 fn pool(c: vec2i) -> vec4f { return textureLoad(ground, clamp(c, vec2i(0), vec2i(i32(CELLS) * MAP - 1)), 0) * vec4f(255.0, 1.0, 1.0, 1.0); }
 fn name_of(stuff: f32, k: i32) -> vec4f { return textureLoad(ground, vec2i(i32(stuff - 0.5) * 3 + k, i32(CELLS) * MAP), 0); }
 
+const POCKET_AT: i32 = 2033; // `POCKETS` in gpu.rs
+const POCKET_GRAINS: i32 = 6;
+fn pocket_bits(i: i32) -> vec4u {
+    let wide = i32(CELLS) * MAP;
+    return vec4u(round(textureLoad(ground, vec2i(i % wide, POCKET_AT + i / wide), 0) * 255.0));
+}
+/// Two six-byte masks use three texels. The mask is in world grain order, independent of the paving page's resolution.
+fn pocket_at(index: i32, grain: i32) -> vec2f {
+    let pair = index / 2 * 3;
+    let first = index % 2 == 0;
+    let a = pocket_bits(pair + select(1, 0, first));
+    let b = pocket_bits(pair + select(2, 1, first));
+    let low = select(vec4u(a.b, a.a, b.r, b.g), a, first);
+    let high = select(b.ba, b.rg, first);
+    var wet = false;
+    if (grain < 32) { wet = ((low[grain / 8] >> u32(grain % 8)) & 1u) != 0u; }
+    else { wet = ((high.x >> u32(grain - 32)) & 1u) != 0u; }
+    let stuff = (high.x >> 4u) | ((high.y & 3u) << 4u);
+    let depth = f32(high.y >> 2u) / 12.0;
+    return select(vec2f(0.0), vec2f(f32(stuff), depth), wet);
+}
+
 /// The same of what grows, which is counted by itself.
 const GROWERS: i32 = 384;
 fn grower(which: f32, k: i32) -> vec4f { return textureLoad(ground, vec2i(GROWERS + i32(which - 0.5) * 2 + k, i32(CELLS) * MAP), 0); }
@@ -582,14 +604,34 @@ fn lying(at: vec3f, lean: vec2f, water: bool, floor_: vec3f, ao: f32) -> Lying {
     let i = vec2i(floor(c)); let f = c - floor(c);
     let a = pool(i); let b = pool(i + vec2i(1, 0)); let d = pool(i + vec2i(0, 1)); let e = pool(i + vec2i(1, 1));
     var what = round(vec4f(a.r, b.r, d.r, e.r));
+    var deep = vec4f(a.g, b.g, d.g, e.g);
+    var struck = step(vec4f(0.5), vec4f(a.b, b.b, d.b, e.b));
+    var near = vec4f((1.0 - f.x) * (1.0 - f.y), f.x * (1.0 - f.y), (1.0 - f.x) * f.y, f.x * f.y);
+    let tagged = what >= vec4f(128.0);
+    var pocket_wet = false;
+    if (any(tagged)) {
+        let cell = vec2i(floor((q + 0.5) / f32(POCKET_GRAINS)));
+        let offset = cell - i;
+        let own = offset.x + 2 * offset.y;
+        if (tagged[own] && !water) {
+            let k = vec2i(q) - cell * POCKET_GRAINS;
+            let exact = pocket_at(i32(what[own]) - 128 + i32(round(deep[own] * 255.0)) * 128, k.y * POCKET_GRAINS + k.x);
+            pocket_wet = exact.x > 0.5;
+            struck = vec4f(select(0.0, struck[own], pocket_wet), 0.0, 0.0, 0.0);
+            what = vec4f(exact.x, 0.0, 0.0, 0.0);
+            deep = vec4f(exact.y, 0.0, 0.0, 0.0);
+            near = vec4f(1.0, 0.0, 0.0, 0.0);
+        } else {
+            // A pocket never tints the intact surface in the next cell.
+            what = select(what, vec4f(0.0), tagged);
+            struck = select(struck, vec4f(0.0), tagged);
+        }
+    }
     o.left = mix(mix(left(a.b), left(b.b), f.x), mix(left(d.b), left(e.b), f.x), f.y);
     // On standing water nothing lies but what is frozen.
     if (water) { what *= vec4f(frozen(what.x), frozen(what.y), frozen(what.z), frozen(what.w)); }
-    let deep = vec4f(a.g, b.g, d.g, e.g);
-    let struck = step(vec4f(0.5), vec4f(a.b, b.b, d.b, e.b));
     // What is missing to the next depth, of twelve, is how full of water a heap is, in fifteenths.
     let soaked = clamp((floor(ceil(deep * 12.0 - 0.02) * 21.25) - deep * 255.0) / 15.0, vec4f(0.0), vec4f(1.0));
-    let near = vec4f((1.0 - f.x) * (1.0 - f.y), f.x * (1.0 - f.y), (1.0 - f.x) * f.y, f.x * f.y);
     let still = g.wet.z > 0.5; let plain = g.wet.w >= 1.5; let even = still || g.wet.w - select(0.0, 2.0, plain) > 0.5;
     let time = select(g.eye.w, 0.0, still);
     let charge = dot(near, struck) * step(0.45, dot(near, struck)) * (1.0 - smoothstep(0.12, 0.32, g.wet.y));
@@ -603,7 +645,7 @@ fn lying(at: vec3f, lean: vec2f, water: bool, floor_: vec3f, ao: f32) -> Lying {
         if (sums.w > much) { best = what.w; much = sums.w; }
         let all = have.x + have.y + have.z + have.w;
         let rough = (noise(q * 0.21) - 0.5) * 0.34 + (hash(q) - 0.5) * 0.12;
-        let inside = all - 0.4 - rough;
+        let inside = select(all - 0.4 - rough, 0.35, pocket_wet);
         if (inside <= 0.0) { o.over = smoothstep(-0.2, -0.02, inside); o.over = floor(o.over * 2.0 + 0.5) / 2.0; }
         else {
             let look = name_of(best, 0); let more = name_of(best, 1); let seen = name_of(best, 2);

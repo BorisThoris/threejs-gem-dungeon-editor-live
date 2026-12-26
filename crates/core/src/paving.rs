@@ -709,58 +709,78 @@ impl Floor {
 }
 
 impl crate::World {
-    /// Chips a pocket into the exposed paving and sends exactly its grains into the room.
+    /// A hand drives into the material where it lands. A stronger blow reaches more columns, with its deepest cut at the middle.
     pub(crate) fn paving_hewn(&mut self, x: f32, y: f32, roof: bool, of: Stuff, power: f32, way: f32) -> bool {
-        let settles = crate::crumbs::settles_as(of).is_some();
-        let budget = if settles { i32::MAX } else if gem_matter::bank::fibrous(of) {
-            (crate::tuning::ether::GRAINS_MAX / 2).saturating_sub(self.grains.len()) as i32
-        } else { 0 };
-        if power <= 0. || budget == 0 { return false; }
-        let (u, v) = ((x * TILE as f32).floor() as i32, (y * TILE as f32).floor() as i32);
-        let radius = (2. + power.sqrt() * 4.).clamp(2., 6.) as i32;
+        if power <= 0. { return false; }
+        let [u, v] = [x, y].map(|p| (p * TILE as f32).floor() as i32);
+        let radius = (3. + power.sqrt() * 7.).clamp(3., 11.) as i32;
         let salt = self.seed ^ self.time.to_bits();
+        let (cx, cy) = (u.div_euclid(TILE), v.div_euclid(TILE));
         let mut removed = 0;
+        let mut splinters = self.splinter_room();
         for ty in (v - radius).div_euclid(TILE)..=(v + radius).div_euclid(TILE) {
             for tx in (u - radius).div_euclid(TILE)..=(u + radius).div_euclid(TILE) {
-                if !self.floor.inside(tx, ty) { continue; }
-                let i = (ty * self.floor.w + tx) as usize;
-                if self.floor.steps_in(i).is_some() || self.floor.deck_over(i).is_some() || self.floor.lining_at(i).is_some()
-                    || crate::picks::shuts(&self.floor, i) || (!roof && self.floor.heaps.on(i))
-                    || (roof && self.floor.ceil[i] != self.floor.roof_was(i)) { continue; }
-                let Some(lay) = self.floor.laid(tx, ty, roof) else { continue };
-                let beds = lay.beds(tx, ty);
-                let visible = page(&lay, &beds, tx, ty, &|_| 0);
-                if visible.is_empty() { continue; }
-                let mut cuts = self.floor.walls.paving_cut(i, roof).to_vec();
-                let before = removed;
-                for a in (u - radius).larger(tx * TILE)..=(u + radius).smaller((tx + 1) * TILE - 1) {
-                    for b in (v - radius).larger(ty * TILE)..=(v + radius).smaller((ty + 1) * TILE - 1) {
-                        let at = ((b - ty * TILE) * TILE + a - tx * TILE) as usize;
-                        let Some((id, _)) = visible[at].of.filter(|&(_, s)| s == of) else { continue };
-                        let Some(bed) = beds.iter().find(|k| k.id == id && !k.beam && k.cut == Cut::Flat) else { continue };
-                        let max = CHIP_DEPTH.smaller(bed.thick - 1);
-                        if max <= 0 { continue; }
-                        let d = (a - u).pow(2) + (b - v).pow(2);
-                        let tooth = radius * radius + within(hash(a, b, salt as i32, 111), 5) - 2;
-                        if d > tooth { continue; }
-                        let cut = if d * 4 <= tooth && power >= 0.24 { 2_i32 } else { 1 };
-                        let cut = cut.smaller(budget - removed);
-                        if cut == 0 { continue; }
-                        match cuts.binary_search_by_key(&(a, b), |&[x, y, _]| (x, y)) {
-                            Ok(j) => { let old = cuts[j][2]; cuts[j][2] = (old + cut).smaller(max).larger(old); removed += cuts[j][2] - old; }
-                            Err(j) => { let deep = cut.smaller(max); cuts.insert(j, [a, b, deep]); removed += deep; }
-                        }
-                    }
-                }
-                if removed != before {
-                    self.floor.walls.paving_keeps(i, roof, cuts);
-                    if !roof { self.flow_wake_paving(tx, ty); }
-                }
+                if tx != cx && ty != cy && !self.floor.tile(tx as f32 + 0.5, cy as f32 + 0.5).open()
+                    && !self.floor.tile(cx as f32 + 0.5, ty as f32 + 0.5).open() { continue; }
+                let work = |a: i32, b: i32, stuff| {
+                    if stuff != of { return 0; }
+                    let d = (a - u).pow(2) + (b - v).pow(2);
+                    let rim = radius * radius + within(hash(a, b, salt as i32, 111), 5) - 2;
+                    if d > rim { 0 } else if d * 9 <= rim && power >= 0.54 { 3 } else if d * 4 <= rim && power >= 0.24 { 2 } else { 1 }
+                };
+                removed += self.cut_paving((tx, ty), roof, work, &mut splinters)[of as usize];
             }
         }
         if removed == 0 { return false; }
+        self.paving_spoil(x, y, roof, of, removed, way);
+        true
+    }
+
+    pub(crate) fn splinter_room(&self) -> i32 { (crate::tuning::ether::GRAINS_MAX / 2).saturating_sub(self.grains.len()) as i32 }
+
+    /// Removes only the visible boards and flags. The load-bearing slab underneath keeps its own damage and collapse rules.
+    pub(crate) fn cut_paving(&mut self, (x, y): (i32, i32), roof: bool, work: impl Fn(i32, i32, Stuff) -> i32, splinters: &mut i32) -> [i32; Stuff::ALL.len()] {
+        let mut removed = [0; Stuff::ALL.len()];
+        let f = &self.floor;
+        if !f.inside(x, y) { return removed; }
+        let i = (y * f.w + x) as usize;
+        if f.steps_in(i).is_some() || f.deck_over(i).is_some() || f.lining_at(i).is_some() || crate::picks::shuts(f, i)
+            || (!roof && f.heaps.on(i)) || (roof && f.ceil[i] != f.roof_was(i)) { return removed; }
+        let Some(lay) = f.laid(x, y, roof) else { return removed };
+        let beds = lay.beds(x, y);
+        let visible = page(&lay, &beds, x, y, &|_| 0);
+        if visible.is_empty() { return removed; }
+        let mut cuts = f.walls.paving_cut(i, roof).to_vec();
+        for u in 0..TILE { for v in 0..TILE {
+            let Some((id, of)) = visible[(v * TILE + u) as usize].of else { continue };
+            let (a, b) = (x * TILE + u, y * TILE + v);
+            let cut = work(a, b, of);
+            if cut <= 0 { continue; }
+            let settles = crate::crumbs::settles_as(of).is_some();
+            let cut = if settles { cut } else if gem_matter::bank::fibrous(of) { cut.smaller(*splinters) } else { 0 };
+            if cut == 0 { continue; }
+            let Some(bed) = beds.iter().find(|k| k.id == id && !k.beam && k.cut == Cut::Flat) else { continue };
+            let most = CHIP_DEPTH.smaller(bed.thick - 1);
+            if most <= 0 { continue; }
+            let cut = match cuts.binary_search_by_key(&(a, b), |&[x, y, _]| (x, y)) {
+                Ok(j) => { let old = cuts[j][2]; cuts[j][2] = (old + cut).smaller(most).larger(old); cuts[j][2] - old }
+                Err(j) => { let deep = cut.smaller(most); cuts.insert(j, [a, b, deep]); deep }
+            };
+            if !settles { *splinters -= cut; }
+            removed[of as usize] += cut;
+        } }
+        if removed.iter().any(|&n| n > 0) {
+            self.floor.walls.paving_keeps(i, roof, cuts);
+            if !roof { self.flow_wake_paving(x, y); }
+        }
+        removed
+    }
+
+    pub(crate) fn paving_spoil(&mut self, x: f32, y: f32, roof: bool, of: Stuff, removed: i32, way: f32) {
+        let settles = crate::crumbs::settles_as(of).is_some();
         let i = self.floor.idx(x, y);
         let high = if roof { self.floor.ceil_at(x, y) - self.floor.ground[i] - 0.06 } else { 0.06 };
+        let salt = self.seed ^ self.time.to_bits();
         let rgb = of.rgb().unwrap_or([112, 99, 83]);
         if settles {
             // It is flung clear of the pocket; loose material otherwise shields the next cut.
@@ -779,7 +799,6 @@ impl crate::World {
                 self.free(crate::ether::Grain::chip((x, y, high), crate::ether::Mind::Fly, v, of, rgb).splinter());
             }
         }
-        true
     }
 }
 /// One that hangs loose: it has gone from what lies beside it on every side, the mortar is out, and it hangs lower by as much.
@@ -811,6 +830,18 @@ fn page(lay: &Lay, all: &[Bed], x: i32, y: i32, wide: &dyn Fn(&Bed) -> i32) -> V
         g.high = g.high.saturating_sub((deep * PART) as i8);
     }
     out
+}
+
+#[test]
+fn a_harder_strike_reaches_more_paving_grains() {
+    let before = crate::World::lab_on(Floor::generate(0, 1, crate::map::Options::default()));
+    let cuts = |power| {
+        let mut w = before.clone();
+        assert!(w.paving_hewn(41.5, 13.125, false, Stuff::Wood, power, 0.));
+        w.floor.paving_cuts().map(|(_, _, g)| g.len()).sum::<usize>()
+    };
+    let (light, heavy) = (cuts(0.03), cuts(0.75));
+    assert!(heavy > light * 2, "light {light}, heavy {heavy}");
 }
 
 #[test]

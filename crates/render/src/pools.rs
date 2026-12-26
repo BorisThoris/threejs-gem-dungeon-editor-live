@@ -18,6 +18,10 @@ use gem_matter::{Meet, Stuff, bank::{MEETINGS, MOST, carries, lumpy, sears, slic
 
 /// Cells across the picture, and down.
 pub const WIDE: usize = MAP * CELLS as usize;
+const POCKET_BYTES: usize = 6;
+const POCKET_TAG: u8 = 128;
+pub(crate) const POCKET_ROWS: usize = (gem_core::tuning::wet::POOLS_MAX * POCKET_BYTES).div_ceil(WIDE * 4);
+const _: () = assert!(gem_core::paving::TILE / CELLS == 6 && Stuff::ALL.len() < 64);
 /// Texels a stuff has in the row under the cells: colour and glow; gloss, pattern, whether it is frozen, and how coarse a heap of it is; its colour through the lens.
 const ROW: usize = 3;
 /// Where in that row the looks of what grows begin, two texels each: behind all the stuffs there may be. `level.wgsl` has it too.
@@ -49,7 +53,8 @@ fn takes_in(p: &mut Option<Patch>, x: usize, y: usize) { let q = p.unwrap_or((x,
 
 #[derive(Default)]
 pub struct Pools {
-    /// What the card has, and what it should have. r: one more than the stuff, g: how deep, b: `left_here`, and `CHARGED` if a
+    /// What the card has, and what it should have. r: one more than the stuff, g: how deep, or r and g are a tagged pocket index.
+    /// b: `left_here`, and `CHARGED` if a
     /// charge runs through it, a: what grows over it, as `growing` packs it.
     card: Vec<[u8; 4]>, now: Vec<[u8; 4]>, wet: Vec<u32>, was: Vec<u32>,
     /// Cells at the foot of walls that stand in wet ground, and what is written of that. Once for a floor.
@@ -62,6 +67,7 @@ pub struct Pools {
     /// What came off the walls, where nothing else lies, and how wet the feet of walls are; which cells have some, those that have to be looked at again for it, and which tiles it is on.
     base: Vec<[u8; 4]>, under: Vec<u32>, gone: Vec<u32>, on: Vec<u32>, crumbs: Option<(Which, u32, usize)>,
     rev: u32, floor: Option<Which>, wait: f32, lens: Option<Lens>,
+    pockets: Vec<u8>, pockets_changed: bool,
     /// Cells a charge is in, where they are, and for how long it has been.
     struck: Vec<u32>, pub sparks: Vec<(f32, f32)>, pub since: f32,
     /// Pools that light the room: where, their colour, and how much of them there is, up to 1.
@@ -74,13 +80,18 @@ impl Pools {
         self.since += dt;
         self.crumbs(floor);
         self.follow(world, dt);
+        if std::mem::take(&mut self.pockets_changed) && !self.pockets.is_empty() {
+            let (rows, left) = (self.pockets.len() / (WIDE * 4), self.pockets.len() % (WIDE * 4));
+            if rows > 0 { gpu.send_ground(0, crate::gpu::POCKETS, &self.pockets, WIDE, (WIDE, rows)); }
+            if left > 0 { gpu.send_ground(0, crate::gpu::POCKETS + rows, &self.pockets[rows * WIDE * 4..], WIDE, (left / 4, 1)); }
+        }
         for (x0, y0, x1, y1) in self.new.drain(..) { gpu.send_ground(x0, y0, bytemuck::cast_slice(&self.card[y0 * WIDE + x0..]), WIDE, (x1 - x0, y1 - y0)); }
     }
 
     /// Brings `card` up to the world, and says which parts of it are not what they were.
     fn follow(&mut self, world: Option<&World>, dt: f32) -> Option<&[Patch]> {
         self.new.clear();
-        let (rev, floor) = (world.map_or(0, |w| w.pools.rev.wrapping_add(w.growth.rev).wrapping_add(w.lake.rev)), world.map(|w| w.floor.which()));
+        let (rev, floor) = (world.map_or(0, |w| w.pools.rev.wrapping_add(w.growth.rev).wrapping_add(w.lake.rev).wrapping_add(w.floor.walls.rev)), world.map(|w| w.floor.which()));
         self.wait -= dt;
         let over = !self.struck.is_empty() && self.since > ARC;
         if over { self.struck.clear(); self.sparks.clear(); }
@@ -160,6 +171,7 @@ impl Pools {
         self.wet.clear();
         for i in &self.was { self.now[*i as usize] = self.base[*i as usize]; }
         self.lights.clear();
+        let mut pockets = Vec::new();
         if let Some(w) = world {
             let across = w.pools.w.max(1);
             let place = |x: i32, y: i32| (x >= 0 && y >= 0 && x < WIDE as i32 && y < WIDE as i32).then_some(y as usize * WIDE + x as usize);
@@ -193,7 +205,18 @@ impl Pools {
             }
             for c in &w.pools.cells {
                 let (x, y) = (c.at as i32 % across, c.at as i32 / across);
-                if let Some(i) = place(x, y) { let was = self.now[i][2]; self.now[i] = texel(c); self.now[i][2] = over(was, self.now[i][2]); self.wet.push(i as u32); }
+                if let Some(i) = place(x, y) {
+                    let was = self.now[i][2];
+                    let mut cell = texel(c);
+                    if let Some(mask) = w.pool_paving_mask(c) {
+                        let k = pockets.len() / POCKET_BYTES;
+                        pockets.extend(pocket(mask, [cell[0], cell[1]]));
+                        (cell[0], cell[1]) = (POCKET_TAG | (k & 127) as u8, (k >> 7) as u8);
+                    }
+                    cell[2] = over(was, cell[2]);
+                    self.now[i] = cell;
+                    self.wet.push(i as u32);
+                }
                 let row = c.stuff.row();
                 if let Some(f) = row.flow.filter(|_| row.glow >= SHINES) {
                     // Cells within a tile or so of each other are one light.
@@ -214,6 +237,8 @@ impl Pools {
             for l in &mut self.lights { l.3 = l.3.min(1.); }
             for c in &self.struck { if let Some(i) = place(*c as i32 % across, *c as i32 / across) { self.now[i][2] |= CHARGED; self.wet.push(i as u32); } }
         }
+        pockets.resize(pockets.len().next_multiple_of(4), 0);
+        if self.pockets != pockets { self.pockets = pockets; self.pockets_changed = true; }
         // Snow and leaves are where nothing else lies: the byte that says how deep is free there. See `on_open`.
         if whole { return; }
         let mut patch = None;
@@ -274,6 +299,13 @@ impl Pools {
 
 /// The cells about one.
 const ROUND: [(i32, i32); 8] = [(-1, 0), (1, 0), (0, -1), (0, 1), (-1, -1), (1, -1), (-1, 1), (1, 1)];
+/// The first 36 bits are its wet grains, then six bits for the material and four for its apparent depth.
+fn pocket(mask: u64, [stuff, deep]: [u8; 2]) -> [u8; POCKET_BYTES] {
+    let depth = (deep as f32 * DEPTHS / 255.).round() as u64;
+    let bytes = (mask | (stuff as u64) << 36 | depth << 42).to_le_bytes();
+    [bytes[0], bytes[1], bytes[2], bytes[3], bytes[4], bytes[5]]
+}
+
 /// What lies in a cell, and how deep, as the card has it.
 fn lies(c: &Cell) -> [u8; 2] {
     let stands = c.stuff.row().flow.map_or(1., |f| f.stands);
@@ -393,6 +425,51 @@ mod tests {
         for c in &mut w.pools.cells { c.deep *= 0.5; }
         assert!(p.follow(Some(&w), 0.01).is_none(), "not looked at every frame");
         assert!(p.follow(Some(&w), 1.).is_some());
+    }
+
+    #[test]
+    fn a_shallow_pool_sends_its_wet_grains_instead_of_a_solid_cell() {
+        use gem_core::map::Options;
+        use gem_core::tuning::EYE_H;
+        let mut w = World::lab_on(Floor::generate(0, 1, Options::default()));
+        let (x, y) = (41.5, 13.125);
+        let from = (x - 0.44, y);
+        w.lab_stand(from.0, from.1);
+        w.lab_pick();
+        w.lab_strikes(from, (x, y), -((EYE_H - 0.1) / 0.44_f32).atan(), false);
+        let (wx, wy) = w.floor.paving_cuts().filter(|(_, roof, _)| !roof).flat_map(|(_, _, grains)| grains.iter()).find_map(|&[u, v, _]| {
+            let (a, b) = (u.div_euclid(6) * 6, v.div_euclid(6) * 6);
+            let only = w.floor.paving_cuts().flat_map(|(_, _, g)| g.iter()).filter(|&&[x, y, _]| (a..a + 6).contains(&x) && (b..b + 6).contains(&y)).count();
+            (only < 36).then_some(((u as f32 + 0.5) * gem_matter::GRAIN, (v as f32 + 0.5) * gem_matter::GRAIN))
+        }).expect("a cut meets unbroken grain within a pool cell");
+        w.lab_strew(Stuff::Water, wx, wy, 0.003);
+        let (at, mask) = w.pools.cells.iter().find_map(|c| w.pool_paving_mask(c).map(|mask| (c.at, mask))).expect("a partially wet cut");
+        assert!(mask > 0 && mask.count_ones() < 36);
+        let mut p = Pools::default();
+        p.follow(Some(&w), 1.);
+        let i = (at as usize / w.pools.w as usize) * WIDE + at as usize % w.pools.w as usize;
+        let [tag, row, _, _] = p.card[i];
+        assert_eq!(tag & POCKET_TAG, POCKET_TAG);
+        let start = ((tag & 127) as usize + 128 * row as usize) * POCKET_BYTES;
+        let mut raw = [0; 8];
+        raw[..POCKET_BYTES].copy_from_slice(&p.pockets[start..start + POCKET_BYTES]);
+        let raw = u64::from_le_bytes(raw);
+        assert_eq!(raw & ((1 << 36) - 1), mask);
+        assert_eq!(raw >> 36 & 63, Stuff::Water as u64 + 1);
+        assert!(p.pockets_changed);
+        w.lab_strew(Stuff::Water, wx, wy, 1.);
+        assert!(p.follow(Some(&w), 1.).is_some());
+        assert_eq!(p.card[i][0], Stuff::Water as u8 + 1);
+        assert!(p.pockets.is_empty(), "the filled pool uses its ordinary cell again");
+    }
+
+    #[test]
+    fn wet_grain_table_fits_the_ground_texture() {
+        let shader = include_str!("shaders/level.wgsl");
+        let row: usize = shader.split_once("const POCKET_AT: i32 = ").unwrap().1.split(';').next().unwrap().parse().unwrap();
+        assert_eq!(row, crate::gpu::POCKETS);
+        let grain = 1 << 35;
+        assert_eq!(pocket(grain, [Stuff::Water as u8 + 1, 255]), [0, 0, 0, 0, 200, 48]);
     }
 
     /// The foot of a wall is as dark as the ground there is wet, and no wall is because it is a wall.

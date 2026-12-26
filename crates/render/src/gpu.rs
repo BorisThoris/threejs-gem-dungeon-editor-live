@@ -173,8 +173,10 @@ pub(crate) const GAS: usize = CLOUDS + gem_core::clouds::ACROSS;
 pub(crate) const FACES: usize = GAS + MAP;
 /// And, last of all, the shade of leaves: crowns.rs.
 pub(crate) const SHADES: usize = FACES + crate::faces::ROWS;
+/// Sparse wet-grain masks appear after all the other ground data.
+pub(crate) const POCKETS: usize = SHADES + crate::crowns::ROWS;
 /// Every card there is takes a picture so high, and some no higher.
-const _: () = assert!(SHADES + crate::crowns::ROWS <= 2048 && crate::pools::WIDE <= 2048);
+const _: () = assert!(POCKETS + crate::pools::POCKET_ROWS <= 2048 && crate::pools::WIDE <= 2048);
 fn send(q: &Queue, t: &Texture, w: u32, h: u32, rgba: &[u8]) {
     if w == 0 || h == 0 || rgba.len() < (w * h * 4) as usize { return; }
     q.write_texture(t.as_image_copy(), &rgba[..(w * h * 4) as usize], TexelCopyBufferLayout { offset: 0, bytes_per_row: Some(w * 4), rows_per_image: None }, Extent3d { width: w, height: h, depth_or_array_layers: 1 });
@@ -453,7 +455,7 @@ impl Gpu {
         let map_tex = image(d, &queue, "ui map", 1, 1, TextureFormat::Rgba8Unorm, &[0; 4]);
         let map = (view(&map_tex), (1, 1));
         // The pools, a row that names their stuffs, and the tiles: one picture, for WebGL 2 lets a pipeline have no more than sixteen.
-        let ground = image(d, &queue, "ground", crate::pools::WIDE as u32, (SHADES + crate::crowns::ROWS) as u32, TextureFormat::Rgba8Unorm, &[]);
+        let ground = image(d, &queue, "ground", crate::pools::WIDE as u32, (POCKETS + crate::pools::POCKET_ROWS) as u32, TextureFormat::Rgba8Unorm, &[]);
         let common = common(d, &shared, &globals, &pages, &ground, &sheet, &map.0, &samplers, &surfaces);
         let stones = (paper(d, 1), 1);
         let to_draw = reads(d, &group, &stones.0, &blank);
