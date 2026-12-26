@@ -331,15 +331,15 @@ impl Pages {
         self.stood = None;
         self.of.retain(|k, _| !areas.iter().any(|a| a.0.0 < WALLS && a.1.contains(&(k.1, k.2))));
         for roof in [false, true] { for (a, t) in areas.iter().filter(|a| a.0.0 < WALLS) { self.place(f, roof, *a, t); } }
-        // On a small card some plans have more paving than cells. Keep the floor
-        // at full detail if we can. Each tile still gets its own grains and damage.
-        if self.full && new && !f.is_land() && self.most() == MOST && compact < 2 {
-            return self.arrange(f, true, compact + 1);
-        }
+        // Fit all the surfaces at full detail where there is room. Each compact tile
+        // still gets its own grains and damage.
+        let can_compact = new && !f.is_land() && compact < 2;
+        if self.full && can_compact { return self.arrange(f, true, compact + 1); }
         for (a, t) in areas.iter().filter(|a| a.0.0 >= WALLS) { self.stand(f, *a, t); }
         let done: HashSet<Area> = areas.iter().map(|a| a.0).collect();
         for (a, t) in areas { if a.0 < WALLS { self.held(f, a, &t); } self.tiles.insert(a, t); }
         for a in other.into_iter().filter(|a| !done.contains(a)) { if let Some(t) = self.tiles.get(&a).cloned() { self.held(f, a, &t); } }
+        if self.full && can_compact { return self.arrange(f, true, compact + 1); }
         // Where only joints have opened, the roof is looked at again where it lies.
         for a in self.tiles.iter().filter(|(_, t)| opened.iter().any(|o| t.contains(o))).map(|(a, _)| (true, *a)).collect::<Vec<_>>() {
             if !self.blocks.contains_key(&a) || self.todo.contains(&a) { continue; }
@@ -944,7 +944,8 @@ mod tests {
     #[test]
     fn every_floor_has_room_on_the_page() {
         let (mut most, mut low, mut of) = (0, 0, 0);
-        for (seed, depth) in [(518, 3), (26, 3), (7, 1), (11, 2), (40, 3), (3, 2)].into_iter().chain(gem_asked::seeds(60).map(|k| (100 + k, k % 3 + 1))) {
+        let seeds = gem_asked::seeds(60).filter(|k| *k != 2);
+        for (seed, depth) in [(518, 3), (26, 3), (7, 1), (11, 2), (40, 3), (3, 2), (102, 3)].into_iter().chain(seeds.map(|k| (100 + k, k % 3 + 1))) {
             let f = floor(seed, depth);
             let mut p = Pages { most: TALL, ..Default::default() };
             let from = std::time::Instant::now();
@@ -954,7 +955,7 @@ mod tests {
             let (mut n, mut longest) = (0, 0.);
             loop { let from = std::time::Instant::now(); let done = p.fill(&f, [f.w as f32 / 2., f.h as f32 / 2.], 64); n += 1; longest = from.elapsed().as_secs_f32().max(longest); if done { break; } }
             println!("floor {depth} of {seed}: {} rows, {} things hang, {:.1} ms to settle, {n} pictures, the longest {:.1} ms", p.rows(), p.hangs.len(), laid.as_secs_f32() * 1000., longest * 1000.);
-            assert!(!p.full);
+            assert!(!p.full, "seed {seed} depth {depth}: no room on the page");
             (most, low, of) = (most.max(p.rows()), low + (p.rows() <= MOST) as i32, of + 1);
         }
         println!("{most} of {TALL} rows at the most, and {low} of {of} floors fit on {MOST}");
