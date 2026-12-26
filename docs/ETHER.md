@@ -94,6 +94,11 @@ burns like any other. Coals and a little ether put it right, or a shopkeeper doe
 
 **The kick (`kick.rs`).** K sends a boot forward. What it meets and the kicker share the speed by their weight. A light creature flies and a heavy one sends you back. A wall, spikes, a fall or another body can hurt what you send flying. A friend can go over an edge, but the fall leaves at least one heart. A statue tips over its foot, an empty barrel rolls away and a door gives way if its boards cannot bear the blow. Q raises the lantern. The boot is out in about an eighth of a second. If it meets something, the two materials ring at contact and the recoil follows what comes back through the braced leg. A creature that leaves its feet loses the blow it was winding up.
 
+**What each hand holds (`wield.rs`, `shields.rs`, `torches.rs`).** The right and left inputs each have a grip and a recovery clock.
+A late tap can wait for the other arm to finish its stroke. The satchel can pass a shield, torch or lantern between hands.
+Two shields keep their own holes, and a blow approaches the nearer one first. A torch brings its own light and spends its own fuel.
+The same choices go through the tape and the party. Heavy and forged blows use the contact pause of a light weapon.
+
 **What a hand can do (`arsenal.rs`, `strokes.rs`).** The hand draws back before it strikes. A kick can check a heavy
 blow early. A low roof checks it later, after the time is spent. The edge meets what is in its sweep in order of distance.
 A guard stops it and a cut through flesh leaves less for the next body. When a head takes hold of a loose piece the hand
