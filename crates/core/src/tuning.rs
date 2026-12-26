@@ -36,8 +36,10 @@ pub mod kick {
     /// Of two it could meet it takes the one in front: a radian aside counts as so many tiles further off.
     pub const ASIDE: f32 = 1.6;
     /// Seconds until it lands, until both feet are down again, and from landing until the next.
-    pub const WINDUP: f32 = 0.15;
-    pub const LASTS: f32 = 0.55;
+    pub const WINDUP: f32 = 0.12;
+    pub const LASTS: f32 = 0.46;
+    /// A short follow-through before the leg is pulled back.
+    pub const THROUGH: f32 = 0.075;
     pub const RECOVERY: f32 = 1.4;
     /// How much of a walk is left while it is on its way, and once it has landed.
     pub const STEPS_IN: f32 = 0.8;
@@ -50,6 +52,10 @@ pub mod kick {
     /// How fast whoever is struck in the middle of one is thrown back, and for how long they stagger.
     pub const CAUGHT: f32 = 5.;
     pub const CAUGHT_FOR: f32 = 0.6;
+    /// Time to recover footing per tile a second above the fastest backward step.
+    pub const FINDS_FEET: f32 = 0.075;
+    pub const FINDS_FEET_MIN: f32 = 0.20;
+    pub const FINDS_FEET_MAX: f32 = 0.66;
     /// How far under the line of sight it lands, and no higher than this over the ground.
     pub const DROPS: f32 = 0.3;
     pub const HIGHEST: f32 = 1.3;

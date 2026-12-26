@@ -70,9 +70,12 @@ impl Camera {
         }
         self.knock *= 1. - k(7.);
         self.fall += ((p.act == Act::Dead) as u8 as f32 - self.fall) * k(3.5);
-        // The head goes back as the leg comes up, and is over the feet again once that is down.
-        let out = p.act == Act::Kick && !self.calm && p.act_t < kick::WINDUP + (kick::LASTS - kick::WINDUP) * 0.5;
-        self.back += (out as u8 as f32 - self.back) * k(if out { 15. } else { 8. });
+        // Plant on the back foot before the strike, then come over it as the boot comes down.
+        let pose = gem_core::kick::pose_at(p.act_t);
+        let brace = if p.act != Act::Kick || self.calm { 0. }
+            else if pose < 0.5 { (pose * 3.).min(1.) }
+            else { ((1. - pose) * 2.).clamp(0., 1.) };
+        self.back += (brace - self.back) * k(if brace > self.back { 22. } else { 14. });
         let rock = if bob { self.gait } else { 0. };
         let s = (self.stride * TAU / 2.).sin();
         // Down on the bad leg, every other step.

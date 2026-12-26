@@ -23,6 +23,10 @@
     "paths": ["crates/matter/sheets/*.txt", "crates/core/src/beings*.rs", "crates/core/src/bench/*.rs"],
     "checks": ["sheets/a_wrong_sheet_changes_nothing_and_says_which_line", "sheets/fire_is_done_with_a_wick_sooner_than_with_bones"]
   },
+  "kick": {
+    "paths": ["crates/core/src/kick.rs", "crates/core/src/shards.rs", "crates/core/src/blow.rs", "crates/core/src/seen.rs", "crates/core/src/sim.rs", "crates/core/src/state.rs", "crates/core/src/tuning.rs", "crates/matter/src/hands.rs", "crates/render/src/camera.rs", "crates/render/src/fx.rs", "crates/render/src/hands.rs", "crates/audio/src/lib.rs", "crates/audio/src/mixer.rs", "crates/audio/src/patches.rs", "crates/audio/src/touch.rs"],
+    "checks": ["kick/the_lighter_flies_and_the_heavier_sends_the_kicker_back", "kick/the_boot_winds_up_then_only_contacts_what_it_meets", "kick/someone_sent_flying_cannot_keep_winding_up_a_blow", "bowled/a_door_is_burst_by_kicks_and_the_kicker_is_thrown_back_by_one_that_holds", "party/a_friend_can_kick_you_off_the_gallery_but_the_fall_leaves_one_heart"]
+  },
   "bot": {
     "paths": ["crates/core/src/bot*.rs", "crates/core/src/bot/*.rs", "crates/core/src/play/*.rs"],
     "checks": ["playthrough/a_checkpoint_brings_back_the_same_floor", "fuzz/a_difference_is_seen"]

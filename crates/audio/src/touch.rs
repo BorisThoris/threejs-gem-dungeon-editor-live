@@ -118,7 +118,11 @@ pub fn heard(w: &World, e: &Event) -> Option<f32> {
             let mass = plan(f).slots.iter().map(|s| s.stuff.weighs()).sum::<f32>() * d.tiles().count() as f32;
             Touch { on: groan::mostly(f), by: w.floor.faced(i), size: crate::heap::weighs(mass), force: 0.5, ..Touch::default() }
         }
-        Ev::Hit => { let m = gem_core::blow::Met::of(e.cells)?; Touch { on: m.on, by: m.by, size: 0.4, force: m.force, state: damp(w.dampness_at(e.x, e.y)).unwrap_or(State::Whole), ..Touch::default() } }
+        Ev::Hit | Ev::Kick => {
+            let m = gem_core::blow::Met::of(e.cells)?;
+            let size = if e.kind == Ev::Kick { 0.32 + 0.60 * e.n.clamp(0., 1.) } else { 0.4 };
+            Touch { on: m.on, by: m.by, size, force: m.force, state: damp(w.dampness_at(e.x, e.y)).unwrap_or(State::Whole), ..Touch::default() }
+        }
         Ev::Chest => { let f = w.floor.things.iter().filter(|t| (t.x - e.x).hypot(t.y - e.y) < 0.1).find_map(gem_core::props::stance).map_or(Figure::Chest, |s| s.0); Touch { by: Stuff::Iron, ..thing(f, 0.5) } }
         // Something let go of has landed.
         Ev::Clang if e.h < 0.1 && e.cells == 0 && e.mob.is_none() => {

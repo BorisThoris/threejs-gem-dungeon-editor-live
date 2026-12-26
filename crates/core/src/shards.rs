@@ -1456,21 +1456,22 @@ impl World {
         self.lost = lost;
         self.goods_blown(push);
     }
-    /// A kick at what lies in front of the player. Says whether there was anything.
-    pub(crate) fn shard_kicked(&mut self, reach: f32) -> bool {
+    /// A kick at what lies in front of the player. Returns the struck piece, as it was when the boot met it.
+    pub(crate) fn shard_kicked(&mut self, reach: f32) -> Option<(V, Stuff, f32)> {
         let (x, y, face) = (self.player.x, self.player.y, self.player.face);
         let near = |l: &Lost| { let s = l.shard.as_ref()?; let d = (l.at.0 - x).hypotenuse(l.at.1 - y); (!s.rooted && s.hinge.is_none() && d - s.reach < reach && crate::sim::angle_gap((l.at.1 - y).arctangent2(l.at.0 - x), face) < 0.8).then_some(d) };
-        let Some((k, _)) = self.lost.iter().enumerate().filter_map(|(k, l)| Some((k, near(l)?))).min_by(|a, b| a.1.against(&b.1)) else { return false };
+        let (k, _) = self.lost.iter().enumerate().filter_map(|(k, l)| Some((k, near(l)?))).min_by(|a, b| a.1.against(&b.1))?;
         let l = &mut self.lost[k];
+        let met = (l.at, l.body.mostly(l.figure), l.shard.as_ref()?.mass);
         if let Some(s) = &mut l.shard {
             let k = (LIGHT * 3. / s.mass).sqrt().clamp(0.2, 1.);
-            // Whoever shoves at it in the same moment as somebody else adds to what they do, or takes from it.
+            // Whoever kicks it in the same moment as somebody else adds to what they do, or takes from it.
             let both = !self.party.alone() && s.yours && !l.rests && l.t == 0.;
             let had = if both { (l.v, l.spin) } else { Default::default() };
             (l.rests, s.still, s.yours, l.t) = (false, 0., true, 0.);
             (l.v, l.spin) = (had.0 + V(face.cosine() * 4., face.sine() * 4., if both { 0. } else { 1.2 }) * k, had.1 + V(-face.sine(), face.cosine(), 0.) * (3. * k));
         }
-        true
+        Some(met)
     }
 
     // ------------------------------------------------------------ kept

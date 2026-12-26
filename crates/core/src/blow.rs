@@ -13,6 +13,8 @@ use std::sync::OnceLock;
 #[derive(Clone, Copy, PartialEq, Debug)]
 pub struct Met { pub on: Stuff, pub by: Stuff, pub force: f32 }
 impl Met {
+    /// This hit still counts for simulation and captions. The kick event carries its own audiovisual impact.
+    pub const HEARD_AS_KICK: u64 = 1 << 24;
     pub fn pack(self) -> u64 { (1 + self.on as u64) | (self.by as u64) << 8 | ((self.force.clamp(0., 1.) * 255.) as u64) << 16 }
     pub fn of(cells: u64) -> Option<Met> {
         let of = |n: u64| Stuff::ALL.get(n as usize & 255).copied();

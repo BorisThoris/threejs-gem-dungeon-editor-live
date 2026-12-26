@@ -126,11 +126,16 @@ impl Fx {
             }
             Ev::DryFire => cam.recoil(0.25),
             Ev::Draw => cam.knock += 0.05,
-            // It gives where it lands.
-            Ev::Kick if e.h > 0. => { cam.recoil(1.3); self.shake(0.3); }
-            Ev::Kick => cam.recoil(0.4),
+            // The boot stops at contact. Only the return that gets through the braced leg throws the view back.
+            Ev::Kick if !cam.calm => {
+                if let Some(m) = gem_core::blow::Met::of(e.cells) {
+                    let back = n.clamp(0., 1.);
+                    cam.recoil(0.24 + 0.5 * m.force + 0.75 * back);
+                    self.shake(0.06 + 0.12 * m.force + 0.12 * back);
+                } else { cam.recoil(0.16); }
+            }
             // As hard as it was.
-            Ev::Hit => { let k = gem_core::blow::Met::of(e.cells).map_or(0.5, |m| m.force); self.shake(0.06 + 0.26 * k); cam.recoil(0.12 + 0.5 * k); }
+            Ev::Hit if e.cells & gem_core::blow::Met::HEARD_AS_KICK == 0 => { let k = gem_core::blow::Met::of(e.cells).map_or(0.5, |m| m.force); self.shake(0.06 + 0.26 * k); cam.recoil(0.12 + 0.5 * k); }
             Ev::BarHit => { self.shake(0.22); cam.recoil(0.35); }
             Ev::Kill | Ev::BoneDown | Ev::HarrierDown => { self.shake(0.25); }
             Ev::Hurt => { self.hurt = 1.; self.shake(0.55); cam.recoil(-1.2); cam.knock += if self.unit() < 0.5 { 1. } else { -1. }; }

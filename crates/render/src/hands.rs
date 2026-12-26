@@ -345,7 +345,7 @@ impl Hands {
         }
         // It lands halfway through its own time, and when the rules say it does.
         if kicking {
-            let u = if act_t < kick::WINDUP { act_t / kick::WINDUP * 0.5 } else { 0.5 + (act_t - kick::WINDUP) / (kick::LASTS - kick::WINDUP) * 0.5 };
+            let u = gem_core::kick::pose_at(act_t);
             out.held(Figure::LegKick, self.arm(Figure::LegKick, None, p, bled), Do::Attack, u.min(1.), V::default(), cam, 0., 0.);
         }
     }
