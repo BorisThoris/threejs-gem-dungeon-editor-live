@@ -31,7 +31,6 @@ that goes by the name of a thing or a place (21, 22, 57 to 59), and a noise that
 | 26 | The torn edge of snow, and which grains of a thing it lies on | season19 |
 | 39 | Splinters and cut faces on broken joists | cavein |
 | 40 | Earth behind a torn wall | soil18 |
-| 41 | Rain and snow in the air: sheets round the eye | season19 |
 | 42 | Ripples, cracks of ice, crust, charge and the edge of what lies in pools | water8 |
 | 43 | Streams and falls: froth, bed, wet rock, mist | water8 |
 | 44 | The shade under trees | zero3 |
@@ -102,13 +101,12 @@ are packed or told apart, the camera, the time a pose is at, and the noise itsel
 |---|---|---|
 | above.wgsl daylight | 1 | 56 |
 | above.wgsl open_air | 1 | 56 |
-| above.wgsl weathered | 1 | 41 |
 | air.wgsl air_at | 7 | 61 |
 | air.wgsl veil | 1 | 61 |
 | air.wgsl lamp | 1 | 61 |
 | air.wgsl vs_speck | 6 | 61 |
 | air.wgsl speck | 2 | 61 |
-| clouds.wgsl showers | 2 | 41, 56 |
+| clouds.wgsl showers | 2 | 56 |
 | clouds.wgsl clouded | 3 | 56 |
 | clouds.wgsl cloud_shade | 2 | 56 |
 | common.wgsl pack_shape | 1 | 0 |
@@ -122,7 +120,7 @@ are packed or told apart, the camera, the time a pose is at, and the noise itsel
 | common.wgsl stepped | 1 | 0 |
 | compose.wgsl shown | 1 | 42 |
 | compose.wgsl swell | 5 | 42 |
-| compose.wgsl fs | 4 | 42 |
+| compose.wgsl fs | 3 | 42 |
 | ether_mote.wgsl vs | 4 | 64 |
 | ether_mote.wgsl dust | 14 | 64 |
 | ether_pour.wgsl rnd | 1 | 64 |
@@ -168,7 +166,6 @@ are packed or told apart, the camera, the time a pose is at, and the noise itsel
 | swarm_draw.wgsl draw | 1 | 64 |
 | swarm_step.wgsl curl | 5 | 64 |
 | swarm_step.wgsl advance | 1 | 64 |
-| weather.wgsl weather | 17 | 41 |
 | weather.wgsl heaped | 2 | 26 |
 | weather.wgsl lies_built | 1 | 26 |
 | weather.wgsl lies | 8 | 26 |
@@ -190,6 +187,7 @@ are packed or told apart, the camera, the time a pose is at, and the noise itsel
 | joists.rs | 7 | 39 |
 | level.rs | 9 | 39 |
 | lib.rs | 21 | 0 |
+| pack_motion.rs | 3 | 0 |
 | pages.rs | 1 | 0 |
 | pools.rs | 2 | 42 |
 | scene.rs | 27 | 21, 50, 51, 52, 57, 59 |
