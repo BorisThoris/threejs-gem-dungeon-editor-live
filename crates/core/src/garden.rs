@@ -101,7 +101,7 @@ impl Floor {
     pub fn drift(&self, x: i32, y: i32) -> Option<(u8, f32)> { if self.has_gardens() { drift(self.seed, x, y) } else { None } }
     /// Walls, paths and beds, before the ground settles.
     pub(crate) fn lay_gardens(&mut self) {
-        let mut rng = dice_for("garden");
+        let mut rng = dice_for(self.seed, "garden");
         for (x, y, c, spot) in tiles(self.seed) {
             let i = (y * self.w + x) as usize;
             // Whoever built it took away what rock there was.
@@ -128,7 +128,7 @@ impl Floor {
     }
     /// What grows in them, before anything grows wild.
     pub(crate) fn plant_gardens(&mut self) {
-        let mut rng = dice_for("beds");
+        let mut rng = dice_for(self.seed, "beds");
         for (x, y, c, _) in tiles(self.seed) {
             let Some((kind, face)) = planted(c) else { continue };
             if kind == ThingKind::Well && !WELL_DUG { continue; }

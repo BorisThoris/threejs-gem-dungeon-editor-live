@@ -119,7 +119,7 @@ impl World {
     pub fn above_as(seed: u32, delver: Delver, open: u8, home: crate::home::Home, shown: crate::house::Shown) -> World { World::raised(seed, delver, open, None, home, shown) }
     /// All of these.
     pub(crate) fn raised(seed: u32, delver: Delver, open: u8, known: Option<crate::odd::Known>, home: crate::home::Home, shown: crate::house::Shown) -> World {
-        let mut w = World::arriving(seed, delver, Floor::land(land::LAND));
+        let mut w = World::arriving(seed, delver, Floor::land(seed));
         w.odds = crate::odd::Odds::begun(seed, known);
         w.depth = 0;
         w.ways = Ways { above: true, open: open & 7, ..Default::default() };

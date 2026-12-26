@@ -310,3 +310,39 @@ fn a_lantern_stands_by_the_road_and_burns_at_night() {
     w.step(&Input::default());
     assert!(posts.iter().all(|&i| !w.floor.things[i].on) && !shines(&w));
 }
+
+/// Stair and biome access is a property of the generator, including the extreme seed values.
+#[test]
+fn the_country_is_born_from_its_seed() {
+    let reference = Floor::land(LAND);
+    let places = |f: &Floor, what: &dyn Fn(usize) -> bool| (0..f.tiles.len()).filter(|&i| what(i)).collect::<Vec<_>>();
+    for seed in gem_asked::seeds(180).map(|k| k.wrapping_mul(0x9e37_79b9)).chain([0, 7, u32::MAX]) {
+        let f = Floor::land(seed);
+        let d = walked(&f, &STACKED);
+        for p in WAYS { assert_ne!(d[id(&f, p)], u16::MAX, "seed {seed}: no way to {p:?}"); }
+        for r in &f.rooms { assert!((0..d.len()).any(|i| f.room_at[i] == r.id as i16 && d[i] < u16::MAX), "seed {seed}: no way to {}", r.name); }
+        assert_eq!(f.things.iter().filter(|t| t.kind == ThingKind::Lamppost).count(), 2, "seed {seed}");
+        for tile in [Tile::Void, Tile::Wall, Tile::Water] {
+            assert_ne!(places(&f, &|i| f.tiles[i] == tile), places(&reference, &|i| reference.tiles[i] == tile), "seed {seed}: same {tile:?}");
+        }
+        assert_ne!(places(&f, &|i| f.soil[i] == Soil::Path), places(&reference, &|i| reference.soil[i] == Soil::Path), "seed {seed}: same roads");
+        assert_ne!(places(&f, &|i| f.room_at[i] == Spot::Cave as i16), places(&reference, &|i| reference.room_at[i] == Spot::Cave as i16), "seed {seed}: same cave");
+    }
+}
+
+/// The dungeon changes between dives, but home and all the ways back to it keep their seed.
+#[test]
+fn returning_and_reloading_find_the_same_country() {
+    let mut w = above();
+    let first = w.floor.clone();
+    for _ in 0..2 {
+        w.lab_under();
+        w = World::resume(w.checkpoint()).unwrap();
+        w.lab_up();
+        assert_eq!(w.floor.seed, first.seed);
+        assert_eq!(w.floor.tiles, first.tiles);
+        assert_eq!(w.floor.soil, first.soil);
+        assert_eq!(w.floor.ground, first.ground);
+    }
+    assert_ne!(w.seed, first.seed);
+}

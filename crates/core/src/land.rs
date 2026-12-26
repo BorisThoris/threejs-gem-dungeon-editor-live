@@ -1,5 +1,5 @@
-//! The place above: one floor like any other, with the sky for a ceiling. It is drawn by hand and roughened by its seed, so it is
-//! the same country every time somebody comes up. Floors under it are numbered from 1; this is number 0.
+//! The country over the dungeon. The sky keeps its birth seed across dives. The yard and the places people return to
+//! anchor the terrain, and roads find their way across it. Floors below it are numbered from 1.
 //!
 //! What is different about a floor with a sky, all of it in `Floor`: over an open tile `ceil` is `SKY`; a solid tile has a top,
 //! which is its `ceil`; a roofed tile under a hill has the hill's top in `over`; and `soil` says what the ground is.
@@ -30,7 +30,7 @@ pub const LOWEST: f32 = -1.75;
 pub const HIGHEST: f32 = 24.;
 /// About where the lanterns stand along the southern road: each comes to the nearest free place beside it.
 const LANTERNS: [(f32, f32); 2] = [(74.5, 70.), (84.5, 69.)];
-/// Which country it is. There is one.
+/// A reference country for tools and tests.
 pub const LAND: u32 = 61;
 
 /// What the ground is made of, roughly: for what grows there, how it sounds, and what it looks like.
@@ -140,14 +140,24 @@ struct Lie { seed: u32 }
 impl Lie {
     /// Tiles from the sea, about; below 0 it is sea.
     fn inland(&self, x: i32, y: i32) -> f32 {
-        let wob = (lumps(self.seed ^ 1, x, y, 13.) - 0.5) * 9.;
-        (H as f32 - 11. - y as f32 + wob).smaller(W as f32 - 8. - x as f32 + wob * 0.6)
+        let bay = (lumps(self.seed ^ 1, x, y, 15.) - 0.5) * 12.;
+        let cove = (lumps(self.seed ^ 19, x, y, 6.) - 0.5) * 4.;
+        // The fishing village needs dry land below its last terrace.
+        let south = H as f32 - 11. + bay + cove;
+        let east = W as f32 - 8. + (lumps(self.seed ^ 21, x, y, 11.) - 0.5) * 7. + cove;
+        (south.larger(83. - ((x - 87).abs() - 12).max(0) as f32) - y as f32).smaller(east - x as f32)
     }
     /// How far out from the middle of the lake: 1 is its edge.
     fn lake(&self, x: i32, y: i32) -> f32 {
         let isle = country::ISLE;
         if (x as f32 + 0.5 - isle.0).hypotenuse(y as f32 + 0.5 - isle.1) < isle.2 { return 1.05; }
-        ((x as f32 - 86.) / 11.5).hypotenuse((y as f32 - 45.) / 9.) + (lumps(self.seed ^ 2, x, y, 6.) - 0.5) * 0.3
+        let vary = |k| dice(self.seed, -91, k) - 0.5;
+        let u = (x as f32 - 86. - 2. * vary(0)) / (11.5 + 2. * vary(1));
+        let v = (y as f32 - 45. - vary(2)) / (9. + 2. * vary(3));
+        // The outflow ends in the lake even on a narrow northern shore.
+        let mouth = country::STREAM[5];
+        let pool = (x as f32 - mouth.0).hypotenuse(y as f32 - mouth.1) / 3.;
+        (u.hypotenuse(v) + (lumps(self.seed ^ 2, x, y, 6.) - 0.5) * 0.3).smaller(pool)
     }
     /// Rock too steep to walk on, and how high it stands.
     fn crag(&self, x: i32, y: i32) -> Option<f32> {
@@ -161,16 +171,29 @@ impl Lie {
         // In the north-east it runs down to the cave's crag, with no way between them that ends nowhere.
         let rim = if x > 84 { rim.larger(17. + rough * 2. - fy) } else { rim };
         if rim > 0. { top = Some(1.2 + rim * 0.8 + 3.4 * lumps(self.seed ^ 11, x, y, 7.)); }
-        // Middle, half-widths, height: each hides one part of the country from another, and can be known again.
-        for (cx, cy, rx, ry, h) in [(31., 31., 10., 3.5, 3.4), (94., 22., 12., 10., 4.6), (24., 68., 8., 3.5, 3.), (71.5, 27., 1.7, 4., 1.8), (71., 13., 4.2, 3.6, 4.4), (83., 13., 4.2, 3.4, 5.), (45., 14., 3., 3., 5.2), (47., 23., 8.4, 6.6, 3.2), (42., 61.5, 4., 5.2, 2.6)] {
-            let d = ((fx - cx) / rx).hypotenuse((fy - cy) / ry) + (rough - 0.5) * 0.5;
-            if d < 1. { top = Some(top.unwrap_or(0.).larger(h * (0.4 + 0.75 * smooth((1. - d) * 1.6)))); }
+        // A fractured belt in the west. Stretch the noise along the strike of the rock,
+        // keeping clear of the meadow, the trade route through the wood and the yard.
+        if x < 53 {
+            let open = |cx: f32, cy: f32, rx: f32, ry: f32| ((fx - cx) / rx).hypotenuse((fy - cy) / ry);
+            let room = open(36., 49., 13., 11.).smaller(open(20., 52., 8., 7.)).smaller(open(56., 50., 18., 18.));
+            let strike = (lumps(self.seed ^ 22, x, y, 20.) - 0.5) * 10.;
+            let seam = lumps(self.seed ^ 23, x, y * 2 + strike as i32, 12.);
+            let lift = (seam + 0.32 * rough - 0.85) * 10. * smooth((room - 0.91) * 4.);
+            if lift > 0.2 { top = Some(top.unwrap_or(0.).larger(1. + lift)); }
         }
+        // The roof of the deep stair reaches into the mountain. Its outer face and
+        // the spur beside the warm spring follow the same fractures as the rim.
+        let (cx, cy) = WAYS[1];
+        let crag = ((fx - cx) / (10. + 4. * dice(self.seed, -1, 0))).hypotenuse((fy - cy) / 9.);
+        let spur = ((fx - country::CRACK.0 - 6.) / 7.).hypotenuse((fy - country::CRACK.1) / 6.);
+        let d = crag.smaller(spur) + (rough - 0.5) * 0.45;
+        if d < 1. { top = Some(top.unwrap_or(0.).larger(1.8 + 3. * smooth((1. - d) * 1.6))); }
         top.map(|t| ((t + rough * 0.8 + dice(self.seed ^ 4, x, y) * 0.4) * 4.).round() / 4.)
     }
     fn ground(&self, x: i32, y: i32) -> f32 { country::height(self.seed, x, y, self.lake(x, y), self.inland(x, y)) }
     fn spot(&self, x: i32, y: i32) -> Spot {
-        let (x, y) = (x + ((lumps(self.seed ^ 6, x, y, 7.) - 0.5) * 7.) as i32, y + ((lumps(self.seed ^ 7, x, y, 7.) - 0.5) * 7.) as i32);
+        let edge = |salt: u32| ((lumps(self.seed ^ salt, x, y, 16.) - 0.5) * 13. + (lumps(self.seed ^ (salt + 20), x, y, 5.) - 0.5) * 4.) as i32;
+        let (x, y) = (x + edge(6), y + edge(7));
         if y < 33 { Spot::Foothills } else if x < 42 { Spot::Wood } else if x > 70 && y < 59 { Spot::Lake } else if x > 73 && y < 82 { Spot::Village } else if y > 68 && x > 50 { Spot::Marsh } else { Spot::Meadow }
     }
 }
@@ -222,9 +245,9 @@ impl Floor {
         f.cover();
         f.build_village();
         f.build_tower();
-        f.roads();
         f.heap_earth();
         f.lay_gardens();
+        f.roads();
         f.wash_and_wear();
         f.settle();
         let (x, y) = country::STREAM[0];
@@ -291,12 +314,25 @@ impl Floor {
 
     /// Under the eastern crag, from the lake's shore to the other way down.
     fn build_cave(&mut self) {
-        for (x, y, r) in [(93, 34, 1), (93, 32, 1), (93, 30, 1), (94, 28, 2), (95, 26, 3), (94, 24, 3), (90, 26, 2), (98, 24, 2)] {
+        let mut rng = dice_for(self.seed, "cave");
+        let (goal, end) = (WAYS[1].0 as i32, WAYS[1].1 as i32);
+        let mut x = CAVE_MOUTH.0 as i32;
+        let mut cuts = Vec::new();
+        for y in (end..=CAVE_MOUTH.1 as i32 + 1).rev() {
+            let reach = (y - end).min(3);
+            if y < CAVE_MOUTH.1 as i32 { x = (x + rng.int(-1, 1)).clamp(goal - reach, goal + reach); }
+            cuts.push((x, y, if y < end + 4 { 2 } else { 1 }));
+            if (end + 2..=end + 6).contains(&y) && rng.chance(0.55) {
+                let side = *rng.pick(&[-1, 1]);
+                for i in 1..=rng.int(2, 5) { cuts.push((x + side * i, y, rng.int(1, 2))); }
+            }
+        }
+        for (x, y, r) in cuts {
             for b in -r..=r { for a in -r..=r {
                 if a * a + b * b > r * r + 1 { continue; }
                 let i = ((y + b) * W + x + a) as usize;
-                if self.tiles[i].open() && self.ceil[i] < SKY || self.tiles[i].open() && y + b > 30 { continue; }
-                self.plot(x + a, y + b, Spot::Cave, 0., 2.6 + if r > 2 { 0.75 } else { 0. });
+                if self.tiles[i] == Tile::Void || self.tiles[i].open() && (self.ceil[i] < SKY || y + b > 30) { continue; }
+                self.plot(x + a, y + b, Spot::Cave, 0., 2.6 + if r > 1 { 0.75 } else { 0. });
                 self.soil[i] = Soil::Rock;
             } }
         }
@@ -323,9 +359,17 @@ impl Floor {
     }
     /// Where people lived before there was a yard. One house still has its cellar, and the cellar had a floor.
     fn build_village(&mut self) {
-        let mut rng = dice_for("village");
+        let mut rng = dice_for(self.seed, "village");
         // Left, top, width, depth, and where its door was, counted along the south side.
-        for (k, (x0, y0, w, h, door)) in [(88, 67, 7, 6, 2), (79, 70, 6, 6, 3), (81, 79, 6, 5, 2), (90, 76, 6, 5, 3)].into_iter().enumerate() {
+        let cellar = WAYS[2].0 as i32 - 3;
+        let (left, right, terrace) = country::TERRACE[0];
+        let width = rng.int(5, 7);
+        let (a, b, w, h) = crate::house::LODGE;
+        let (x, y, wide, deep) = crate::house::HOUSE;
+        let lots = [(cellar, 67, rng.int(6, 8), 6, rng.int(2, 4)), (a, b, w, h, 3),
+            (rng.int(left, right - width), terrace + 2, width, rng.int(4, 5), rng.int(1, width - 2)),
+            (x, y, wide, deep, crate::house::DOOR.0 - x)];
+        for (k, (x0, y0, w, h, door)) in lots.into_iter().enumerate() {
             let low = (y0..y0 + h).flat_map(|y| (x0..x0 + w).map(move |x| (y * W + x) as usize)).filter(|&i| self.tiles[i].open()).fold(f32::MAX, |g, i| g.smaller(self.ground[i]));
             for y in y0..y0 + h { for x in x0..x0 + w {
                 let i = (y * self.w + x) as usize;
@@ -340,6 +384,14 @@ impl Floor {
                 let top = if side && end || whole { 2.8 } else { 0.9 + 0.5 * rng.int(0, 3) as f32 };
                 self.ruin(x, y, top);
             } }
+        }
+        // A paved apron at the window, level with the lodge, so that one can see the fire from the street.
+        let (wx, wy) = crate::house::WINDOW;
+        let level = self.ground[(wy * W + wx + 1) as usize];
+        for x in wx - 4..wx {
+            let i = (wy * W + x) as usize;
+            self.ground[i] = level;
+            self.soil[i] = Soil::Built;
         }
         // Earth held up by stones, with a way down between them.
         for (from, to, y) in country::TERRACE { for x in from..=to {
@@ -363,23 +415,37 @@ impl Floor {
             if d >= 3.6 && !(x == 56 && y > 17) { self.ruin(x, y, if x < 55 && y < 16 { 2. } else { 9. }); }
         } }
     }
-    /// Trodden ways from one place to the next. Nobody walks them now, and they still go where they went.
+    /// One survey from the yard. A road pays for the grade, avoids cliffs and marsh,
+    /// and follows an existing track where it can. Tile order settles ties on every machine.
     fn roads(&mut self) {
-        let roads: [&[(f32, f32)]; 4] = [&[(56., 22.), (55., 29.), (47., 36.), (44., 43.), (43.5, 50.), (46., 59.), (55., 61.), (58., 63.), (66., 62.), (71., 69.), (79., 68.5), (86., 71.), (86.5, 73.5), (91., 73.5)], &[(86.5, 73.5), (87., 78.), (91., 82.)], &[(66., 62.), (69., 55.), (71., 46.), (72., 38.), (80., 34.), (93.5, 35.5)], &[(43.5, 50.), (34., 51.), (24., 47.), (14., 50.)]];
-        for (a, b) in roads.iter().flat_map(|r| r.windows(2)).map(|p| (p[0], p[1])) {
-            let n = ((b.0 - a.0).hypotenuse(b.1 - a.1) * 3.) as i32;
-            for k in 0..=n {
-                let t = k as f32 / n as f32;
-                let (x, y) = (a.0 + (b.0 - a.0) * t, a.1 + (b.1 - a.1) * t);
-                let off = (lumps(self.seed ^ 10, x as i32, y as i32, 5.) - 0.5) * 2.4;
-                for (dx, dy) in [(0., 0.), (0.6, 0.6)] {
-                    let (x, y) = (x + off + dx, y + off * 0.6 + dy);
-                    let y = y + crate::earth::round(self.seed, x.floor() as i32, y.floor() as i32) as f32;
-                    // On the side of a bank there is room for one behind the other, and turf has taken some of that.
-                    if crate::earth::regrown(self.seed, x.floor() as i32, y.floor() as i32, dx > 0.) { continue; }
-                    let i = self.idx(x, y);
-                    if self.tiles[i] == Tile::Floor && self.ceil[i] >= SKY && self.soil[i] != Soil::Built { self.soil[i] = Soil::Path; }
-                }
+        use std::{cmp::Reverse, collections::BinaryHeap};
+        let start = self.idx(57.5, 61.5);
+        let mut cost = vec![u32::MAX; self.tiles.len()];
+        let mut via = vec![start; self.tiles.len()];
+        let mut todo = BinaryHeap::from([Reverse((0, start))]);
+        cost[start] = 0;
+        while let Some(Reverse((paid, i))) = todo.pop() {
+            if paid != cost[i] { continue; }
+            let (x, y) = (i as i32 % W, i as i32 / W);
+            for (a, b) in [(x - 1, y), (x + 1, y), (x, y - 1), (x, y + 1)] {
+                let j = (b * W + a) as usize;
+                if (66..=67).contains(&a) && (41..=49).contains(&b) || cost[j] <= paid || self.tiles[j] != Tile::Floor || self.ceil[j] < SKY || ravine::breaks((x, y), (a, b)) { continue; }
+                let walk = match self.soil[j] { Soil::Bed | Soil::Built => continue, Soil::Path => 5, Soil::Marsh => 28, Soil::Rock => 15, _ => 10 };
+                let grade = (self.ground[j] - self.ground[i]).abs();
+                let next = paid + walk + (grade * 18. + dice(self.seed ^ 10, a, b) * 6.) as u32;
+                if next < cost[j] { cost[j] = next; via[j] = i; todo.push(Reverse((next, j))); }
+            }
+        }
+        let gate = crate::garden::GATE;
+        let lodge = crate::house::LODGE_DOOR;
+        let home = crate::house::DOOR;
+        for (x, y) in [(56., 22.), (45., 49.), (66., 52.), (29., 49.), (70., 48.), CAVE_MOUTH, (gate.0, gate.1 + 1.), (WAYS[2].0, 73.), (lodge.0 as f32 + 1., lodge.1 as f32), (home.0 as f32, home.1 as f32 + 1.)] {
+            let mut i = self.idx(x, y);
+            if cost[i] == u32::MAX { continue; }
+            loop {
+                self.soil[i] = Soil::Path;
+                if i == start { break; }
+                i = via[i];
             }
         }
     }
@@ -431,7 +497,7 @@ impl Floor {
             let mut best: Option<(f32, f32, f32, f32)> = None;
             for b in -8..=8 { for a in -8..=8 {
                 let (px, py) = (x.floor() + a as f32 + 0.5, y.floor() + b as f32 + 0.5);
-                if path(self, px, py) || !free(self, px, py) { continue; }
+                if py < 68. || self.soil_at(px, py) == Soil::Built || path(self, px, py) || !free(self, px, py) { continue; }
                 let Some((dx, dy)) = [(1., 0.), (0., 1.), (-1., 0.), (0., -1.)].into_iter().find(|d| path(self, px + d.0, py + d.1)) else { continue };
                 let far = (px - x).hypotenuse(py - y);
                 if best.is_none_or(|b| far < b.0) { best = Some((far, px, py, Same::arctangent2(dy, dx))); }
@@ -484,4 +550,4 @@ impl World {
 pub(crate) fn built(x: i32, y: i32) -> Biome { if crate::garden::walled(x, y) { Biome::Stone } else if x > 72 && y > 60 || (58..64).contains(&x) && y > 57 { Biome::Timber } else { Biome::Stone } }
 
 /// Dice of the land's own, for whoever adds to it: the same every time.
-pub fn dice_for(what: &str) -> Rng { Rng::named(LAND, &format!("land-{what}")) }
+pub fn dice_for(seed: u32, what: &str) -> Rng { Rng::named(seed, &format!("land-{what}")) }
