@@ -139,7 +139,7 @@ impl World {
     pub(crate) fn sees_player(&self, m: &Mob, props: bool) -> bool {
         let p = &self.player;
         // Their eyes, and the player's face: over an edge that is what shows.
-        let (eyes, face) = ((m.x, m.y, m.z + m.h + 1.2), (p.x, p.y, p.z + EYE_H - 0.1));
+        let (eyes, face) = ((m.x, m.y, m.z + m.h + 1.2), (p.x, p.y, p.z + p.eyes() - 0.1));
         !self.green_veils(m.x, m.y) && (!m.blind() || (m.x - p.x).hypotenuse(m.y - p.y) < crate::tuning::minds::FEELS) && nav::sees(&self.floor, eyes, face, props) && !self.air_hides(face, eyes) && !self.veiled(m.x, m.y, p.x, p.y)
             && (!props || self.seen_over(V(eyes.0, eyes.1, eyes.2)))
     }

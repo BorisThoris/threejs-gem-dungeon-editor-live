@@ -631,7 +631,7 @@ fn pressed(w: &World, view: &View, p: &Input, hands: &Hands, playing: bool, help
     let (s, c) = view.yaw.sin_cos();
     let attack = if h.combat { h.attack } else { p.attack | h.attack };
     Input {
-        mx: -s * h.mx - c * h.my, my: c * h.mx - s * h.my, pitch: view.pitch, aim: Some(view.yaw + if hands.device == Device::Keyboard || !helps { 0. } else { assist(w, view.yaw) }), sprint: h.sprint, attack, combat: p.combat | h.combat, offhand: p.offhand | h.offhand, kick: p.kick | h.kick, use_: p.use_ | h.use_, lamp: p.lamp | h.lamp,
+        mx: -s * h.mx - c * h.my, my: c * h.mx - s * h.my, pitch: view.pitch, aim: Some(view.yaw + if hands.device == Device::Keyboard || !helps { 0. } else { assist(w, view.yaw) }), sprint: h.sprint, jump: p.jump | h.jump, low: p.low | h.low, attack, combat: p.combat | h.combat, offhand: p.offhand | h.offhand, kick: p.kick | h.kick, use_: p.use_ | h.use_, lamp: p.lamp | h.lamp,
         bar: p.bar | h.bar, mark: p.mark | h.mark, drop_key: p.drop_key | h.drop_key, bag: p.bag | h.bag, next: p.next | h.next, prev: p.prev | h.prev, slot: if h.slot > 0 { h.slot } else { p.slot }, toss: if h.slot > 0 { h.toss } else { p.toss }, toss_force: if h.slot > 0 { h.toss_force } else { p.toss_force }, power: p.power | h.power, heavy: p.heavy | h.heavy, bench: if p.bench != 0 { p.bench } else { h.bench },
     }
 }

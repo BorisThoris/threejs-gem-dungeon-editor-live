@@ -23,7 +23,8 @@ pub enum Does { #[default] Nothing, /// The three ways a blade goes. All of them
 pub struct Moves {
     /// 0 stands, 1 walks, 2 runs. `foot`: how far through two steps.
     pub pace: f32, pub foot: f32,
-    pub low: f32, /// How far the lantern is held up; at 0 it hangs at the side.
+    pub low: f32,
+    pub slide: f32, pub air: f32, pub swim: f32, pub climb: f32, pub air_kick: f32, /// How far the lantern is held up; at 0 it hangs at the side.
     pub lamp: f32, /// Goes round, about once in three seconds.
     pub breath: f32, /// How far the eyes are turned up, in radians.
     pub pitch: f32,
@@ -58,6 +59,15 @@ impl Moves {
         p.lean.0 += 0.55 * k;
         p.head.0 -= 0.45 * k;
         p.foot = [p.foot[0] + v(0.12, -0.03, 0.) * k, p.foot[1] + v(-0.12, 0.03, 0.) * k];
+        p = p.mix(&Pose { root: v(-0.15, 0., -0.37), lean: (-0.43, 0.10), foot: [v(0.52, -0.02, 0.02), v(0.29, 0.04, 0.03)],
+            hand: [v(0.21, -0.16, -0.13), v(0.27, 0.11, -0.14)], ..p }, self.slide);
+        p = p.mix(&Pose { root: v(0.04, 0., -0.09), lean: (0.32, 0.), foot: [v(-0.18, -0.03, 0.18), v(0.16, 0.04, 0.34)],
+            hand: [v(0.20, -0.12, -0.08), v(0.13, 0.13, -0.12)], ..p }, self.air);
+        let stroke = (self.foot * TAU).sine();
+        p = p.mix(&Pose { root: v(0., 0., 0.08), lean: (1.08, 0.08 * stroke), head: (-0.75, 0., 0.), foot: [v(-0.32, -0.05, 0.08 * stroke), v(-0.28, 0.05, -0.08 * stroke)],
+            hand: [v(0.32 + 0.20 * stroke, -0.19, 0.07), v(0.32 - 0.20 * stroke, 0.19, 0.07)], ..p }, self.swim);
+        p = p.mix(&Pose { root: v(0.03, 0., -0.07), lean: (0.23, 0.), foot: [v(0.13, -0.03, 0.14 + 0.09 * stroke), v(0.10, 0.03, 0.14 - 0.09 * stroke)],
+            hand: [v(0.30, -0.06, 0.27 + 0.12 * stroke), v(0.31, 0.06, 0.27 - 0.12 * stroke)], ..p }, self.climb);
         // Down is up for a neck: a nod is positive.
         p.head.0 -= self.pitch.clamp(-0.8, 0.8) * 0.6;
         // The bad leg is let go of again at once, and the body drops onto the good one.
@@ -75,6 +85,13 @@ impl Moves {
             p.twist = -p.twist;
         } else if self.left_ready {
             p.hand[0] = mirror(p.hand[1]);
+        }
+        if self.air_kick > 0. {
+            let strike = smooth(0., 0.47, self.u) * (1. - smooth(0.66, 1., self.u)) * self.air_kick;
+            p.root = p.root + v(-0.13, 0., -0.09) * strike;
+            p.lean.0 -= 0.58 * strike;
+            p.foot[0] = p.foot[0].lerp(v(0.62, -0.03, 0.36), strike);
+            p.foot[1] = p.foot[1].lerp(v(0.23, 0.05, 0.25), strike);
         }
         if self.lamp_right { p.hand[1] = p.hand[1].lerp(v(0.27, 0.12, -0.05), self.lamp); }
         for (i, &up) in self.guard.iter().enumerate() {

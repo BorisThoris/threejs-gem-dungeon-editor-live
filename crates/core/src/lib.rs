@@ -45,6 +45,7 @@ pub mod haven;
 pub mod landing;
 pub mod decks;
 pub mod falls;
+pub mod traversal;
 pub mod heights;
 mod banks;
 pub mod heaps;

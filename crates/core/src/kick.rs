@@ -15,16 +15,18 @@ use crate::nav::{self, clear};
 use crate::sim::angle_gap;
 use crate::state::*;
 use crate::tuning::kick::*;
-use crate::tuning::{DT, EYE_H, building::WALL_REACH, noise};
+use crate::tuning::{DT, building::WALL_REACH, noise};
 use gem_matter::{Figure, Stuff, V};
 use crate::blow::{Met, energy};
 
 /// How far through the pose the kick is. Halfway is contact, for both the kicker and anyone watching.
-pub fn pose_at(t: f32) -> f32 {
-    if t < WINDUP { return 0.5 * (t / WINDUP).larger(0.); }
-    let after = t - WINDUP;
+pub fn pose_at(t: f32) -> f32 { pose_with(t, WINDUP) }
+
+pub fn pose_with(t: f32, windup: f32) -> f32 {
+    if t < windup { return 0.5 * (t / windup).larger(0.); }
+    let after = t - windup;
     if after < THROUGH { 0.5 + after / THROUGH / 6. }
-    else { (2. / 3. + (after - THROUGH) / (LASTS - WINDUP - THROUGH) / 3.).smaller(1.) }
+    else { (2. / 3. + (after - THROUGH) / (LASTS - windup - THROUGH) / 3.).smaller(1.) }
 }
 
 /// What each goes away with, tiles a second: the one that was met, and the one that kicked. Nothing moves what weighs without end.
@@ -90,7 +92,7 @@ impl World {
     /// How far a kick would take it over plain ground, from where nobody runs.
     pub fn kick_sends(&self, m: &Mob) -> f32 { carries(self.shared(LEG, self.weight_behind(), m).0) }
     /// How high over its feet it meets somebody so far off, going by where the kicker looks.
-    fn boot_high(&self, d: f32) -> f32 { (EYE_H + self.sim.pitch.tangent() * d - DROPS).clamp(0.1, HIGHEST) }
+    fn boot_high(&self, d: f32) -> f32 { (self.player.eyes() + self.sim.pitch.tangent() * d - DROPS).clamp(0.1, HIGHEST) }
 
     /// What would be met by a kick from here, the way the player looks.
     pub fn kick_meets(&self) -> Meets {
@@ -121,11 +123,12 @@ impl World {
     fn kick_finds(&self) -> Option<usize> {
         let p = &self.player;
         let near = crate::tuning::falls::STRIKES;
+        let reach = if p.motion.air_kick { crate::tuning::traversal::AIR_KICK_REACH } else { REACH };
         self.mobs.iter().enumerate().filter(|(_, m)| m.fightable() && m.h <= 1.2 && (near.0..=near.1).contains(&(self.mob_above(m) + if self.floor.tall { m.h } else { 0. }))).filter_map(|(i, m)| {
             let (dx, dy) = (m.x - p.x, m.y - p.y);
             let d = dx.hypotenuse(dy) - m.girth();
             let off = angle_gap(dy.arctangent2(dx), p.face);
-            (d <= REACH && (d <= 0.3 || off <= ARC.to_radians() + m.girth() - 0.35) && clear(&self.floor, p.x, p.y, m.x, m.y, false)).then_some((i, d.larger(0.) + off * ASIDE))
+            (d <= reach && (d <= 0.3 || off <= ARC.to_radians() + m.girth() - 0.35) && clear(&self.floor, p.x, p.y, m.x, m.y, false)).then_some((i, d.larger(0.) + off * ASIDE))
         }).min_by(|a, b| a.1.against(&b.1)).map(|(i, _)| i)
     }
 
@@ -236,7 +239,7 @@ impl World {
             any = true;
         }
         // The leg takes up part of the return before it reaches the kicker's head.
-        landed.n = ((back - BRACE * self.grips(x, y)) / LEG).clamp(0., 1.);
+        landed.n = ((back - self.kick_brace()) / LEG).clamp(0., 1.);
         self.events.push(landed);
         if any { self.noise(x, y, noise::HIT, true); }
         // And whatever lies about loose there flies.
@@ -305,7 +308,8 @@ impl World {
         self.body_pushed(who, at, V(face.cosine(), face.sine(), 0.25) * (mass * its)).then_some((at, of, mass))
     }
     /// The kicker takes the rest of it, on one leg.
-    fn thrown_back(&mut self, a: f32, own: f32) { self.player_sent(a + std::f32::consts::PI, own - BRACE * self.grips(self.player.x, self.player.y)); }
+    fn kick_brace(&self) -> f32 { if self.player.vz == 0. { BRACE * self.grips(self.player.x, self.player.y) } else { 0. } }
+    fn thrown_back(&mut self, a: f32, own: f32) { self.player_sent(a + std::f32::consts::PI, own - self.kick_brace()); }
     /// The player is sent that way at that speed, and has to find their feet if it is much.
     pub(crate) fn player_sent(&mut self, a: f32, speed: f32) {
         if speed <= 0. { return; }

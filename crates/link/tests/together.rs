@@ -97,3 +97,37 @@ fn a_party_that_is_played_once_more_is_the_same_party() {
     assert!(t.marks.len() == 4, "there is something to hold against each other");
     assert!(Again::new("party 12").is_none() && Again::new("party 12 0\n1,2,3").unwrap().step().is_none(), "what cannot be read is the end of it");
 }
+
+#[test]
+fn the_guest_jumps_and_crouches_once_over_a_bad_line() {
+    let held = gem_link::item::Held::from(&Input { bench: 255, offhand: true, jump: true, low: true, ..Input::default() });
+    let text = held.text();
+    let input = gem_link::item::Held::from_text(&text).unwrap().input();
+    assert_eq!((input.bench, input.offhand, input.jump, input.low), (255, true, true, true));
+
+    let bad = Bad { delay: 46., uneven: 24., loses: 0.05, doubles: 0.05 };
+    let mut r = Rig::new(9, bad, Together::taped(77, Delver::Vagrant), 1);
+    let idle = |_: u16, _: u32, _: Option<&Together>| Input::default();
+    assert!(r.until(12., &mut { idle }, |r| r.all_play() && r.all[0].s.at() > 200));
+    let up = r.all[1].turns + 1;
+    let mut seen = [false; 2];
+    r.run(2.5, &mut |n, turn, world| {
+        if let Some(w) = world {
+            seen[n as usize] |= w.world().seat(1).vz > 0.;
+        }
+        Input { jump: n == 1 && turn == up, low: n == 1 && turn == up + 54, ..Input::default() }
+    });
+    assert_eq!(seen, [true; 2]);
+    whole(&r);
+    for m in &r.all {
+        let w = m.world.as_ref().unwrap().world();
+        assert_eq!(w.seat(1).motion.bend, 1.);
+        assert!(!w.seat(0).motion.low);
+    }
+    let mut bots = [Mate::new(true), Mate::new(true)];
+    alike(&mut r, &mut bots);
+    let host = r.all[0].world.as_ref().unwrap();
+    let mut again = gem_link::world::Again::new(host.tape.as_ref().unwrap()).unwrap();
+    while again.step().is_some() {}
+    assert_eq!(again.party.sums(), host.sums());
+}

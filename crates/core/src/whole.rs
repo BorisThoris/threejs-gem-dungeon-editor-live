@@ -37,7 +37,12 @@ fn shape_of<T: Pack>() -> u64 { shape_sum(Shape::of::<T>()) }
 fn shape_sum(shape: u64) -> u64 { sum(&[&format!("{shape:x} {CELLS} {HEAPS} {:?} {:?}", gem_matter::bank::MEETINGS, crate::appetite::APPETITES)]) }
 fn before_item_use() -> u64 {
     static SHAPE: OnceLock<u64> = OnceLock::new();
-    *SHAPE.get_or_init(|| shape_sum(Shape::version::<World>(true)))
+    *SHAPE.get_or_init(|| shape_sum(Shape::version::<World>(true, true)))
+}
+
+fn before_traversal() -> u64 {
+    static SHAPE: OnceLock<u64> = OnceLock::new();
+    *SHAPE.get_or_init(|| shape_sum(Shape::version::<World>(false, true)))
 }
 
 /// The line of `save_sane` that said no last, for `save_why_not`.
@@ -119,9 +124,10 @@ impl World {
     }
     fn save_opens(of: &str, all: &str, start: &str, above: Option<(crate::home::Home, crate::house::Shown)>) -> Option<World> {
         let old = of == format!("{:016x}", before_item_use());
-        if !old && of != format!("{:016x}", shape()) { return World::resume_floor(start, above); }
+        let no_motion = old || of == format!("{:016x}", before_traversal());
+        if !no_motion && of != format!("{:016x}", shape()) { return World::resume_floor(start, above); }
         let packed = miniz_oxide::inflate::decompress_to_vec_with_limit(&bytes(all)?, MOST).ok()?;
-        let (w, other) = World::save_unpack_version(&packed, old);
+        let (w, other) = World::save_unpack_version(&packed, old, no_motion);
         // The world has the shape of ours, but somebody's figure is drawn otherwise since.
         if other { return World::resume_floor(start, above); }
         let mut w = w.filter(|w| !start.is_empty() && w.checkpoint_now() == start)?;
@@ -133,10 +139,11 @@ impl World {
         Some(w)
     }
     /// The world out of `save_pack`, and whether it holds a body of a blueprint that this build does not have.
-    pub fn save_unpack(packed: &[u8]) -> (Option<World>, bool) { Self::save_unpack_version(packed, false) }
-    fn save_unpack_version(packed: &[u8], old: bool) -> (Option<World>, bool) {
+    pub fn save_unpack(packed: &[u8]) -> (Option<World>, bool) { Self::save_unpack_version(packed, false, false) }
+    fn save_unpack_version(packed: &[u8], old: bool, no_motion: bool) -> (Option<World>, bool) {
         let mut i = In::new(packed);
         i.before_item_use = old;
+        i.before_traversal = no_motion;
         let w = World::get(&mut i).and_then(|mut w| {
             w.floor.count_things();
             if let Some(text) = crate::save::get(w.checkpoint(), "locker") { w.home.lockers = crate::locker::Lockers::read(text)?; }
@@ -180,6 +187,7 @@ impl World {
         yes((0..=FLOORS + 1).contains(&self.depth) && self.ways.sane() && self.depth == f.depth && s.rng.is_some() && self.cycle <= 9999)?;
         yes(on(p.x, p.y) && on(p.px, p.py) && f.tile(p.x, p.y).open() && room(p.room) && p.vx.abs().larger(p.vy.abs()) < HIGH)?;
         yes((1..100).contains(&p.lives) && (1..100).contains(&p.max_lives) && p.slots <= 16 && p.items.len() <= p.slots && p.weapons.contains(&p.weapon) && self.audit_piece().is_ok() && (0..=CHARGES_MAX).contains(&p.charges))?;
+        yes(p.motion.sane(things, on))?;
         yes(p.using.is_none_or(|u| u.sane() && (u.spent() || p.at(u.slot as usize) == Some(u.item))))?;
         yes({ let mut q = Player { items: p.items.clone(), gaps: p.gaps, slots: p.slots, ..Default::default() }; q.tidy_gaps(); q.gaps == p.gaps && q.places() <= q.slots })?;
         yes(self.mobs.iter().map(|m| (m.z, m.pz, m.vz)).chain([(p.z, p.pz, p.vz)]).all(|z| z.0.abs().larger(z.1.abs()).larger(z.2.abs()) < HIGH) && [0, n].contains(&f.treads.len()) && s.drips.sane(n))?;
@@ -357,7 +365,11 @@ mod item_save_tests {
         w.player.lives -= 1;
         let mut out = Out(vec![], Some(vec![]));
         w.put(&mut out);
-        let at = out.1.unwrap().into_iter().find(|m| m.1 == "Player.using").unwrap().0;
+        let marks = out.1.take().unwrap();
+        let at = marks.iter().position(|m| m.1 == "Player.motion").unwrap();
+        let end = marks[at + 1..].iter().find(|m| !m.1.starts_with("Motion.")).unwrap().0;
+        out.0.drain(marks[at].0..end);
+        let at = marks.into_iter().find(|m| m.1 == "Player.using").unwrap().0;
         assert_eq!(out.0.remove(at), 0);
         let packed = crate::writing::letters(&miniz_oxide::deflate::compress_to_vec(&out.0, 3));
         let of = format!("{:016x}", before_item_use());

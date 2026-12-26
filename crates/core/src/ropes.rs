@@ -11,7 +11,7 @@ use crate::ether::Body;
 use crate::map::*;
 use crate::state::*;
 use crate::support::{Load, On, Rest};
-use crate::tuning::{EYE_H, ropes::*};
+use crate::tuning::ropes::*;
 use gem_matter::{Figure, GRAIN, V, plan};
 
 pub fn figure(t: &Thing) -> Figure { match t.v { 1 => Figure::RopeUp, 2 => Figure::RopeShort, _ => Figure::Rope } }
@@ -115,7 +115,7 @@ impl World {
     /// never touches it.
     pub(crate) fn rope_ahead(&self, face: f32, reach: f32, near: f32) -> Option<(usize, f32)> {
         let ((s, c), (up, flat)) = (face.sine_cosine(), self.sim.pitch.sine_cosine());
-        let (eye, dir) = (V(self.player.x, self.player.y, self.floor.ground_at(self.player.x, self.player.y) + EYE_H - 0.1), V(c * flat, s * flat, up));
+        let (eye, dir) = (V(self.player.x, self.player.y, self.player.z + self.player.eyes() - 0.1), V(c * flat, s * flat, up));
         self.floor.things.iter().filter(|t| t.kind == ThingKind::Rope && !t.gone).filter_map(|t| {
             let mid = V(t.x, t.y, self.floor.ground_at(t.x, t.y) + t.t);
             let way = if t.v == 1 { V(0., 0., 1.) } else { V(t.face.cosine(), t.face.sine(), 0.) };

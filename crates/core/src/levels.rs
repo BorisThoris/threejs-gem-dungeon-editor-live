@@ -77,6 +77,7 @@ impl World {
     pub fn lab_stand(&mut self, x: f32, y: f32) {
         let z = self.floor.ground_at(x, y);
         let p = &mut self.player;
-        (p.x, p.y, p.px, p.py, p.z, p.pz, p.vz, p.stood) = (x, y, x, y, z, z, 0., (x, y));
+        (p.x, p.y, p.px, p.py, p.z, p.pz, p.vx, p.vy, p.vz, p.stood) = (x, y, x, y, z, z, 0., 0., 0., (x, y));
+        p.motion = Default::default();
     }
 }

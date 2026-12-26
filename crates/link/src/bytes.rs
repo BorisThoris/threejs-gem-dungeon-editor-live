@@ -9,7 +9,12 @@ impl Out {
     pub fn n64(&mut self, v: u64) { self.0.extend(v.to_le_bytes()); }
     pub fn n128(&mut self, v: u128) { self.0.extend(v.to_le_bytes()); }
     /// Seven bits at a time, the low ones first: small numbers are short.
-    pub fn count(&mut self, mut v: u32) { while v > 127 { self.n8(v as u8 | 128); v >>= 7; } self.n8(v as u8); }
+    pub fn count(&mut self, v: u32) { self.bits(v.into()); }
+    pub(crate) fn bits(&mut self, mut v: u64) {
+        debug_assert!(v < 1 << 35);
+        while v > 127 { self.n8(v as u8 | 128); v >>= 7; }
+        self.n8(v as u8);
+    }
     /// How far `v` is from `from`, either way.
     pub fn off(&mut self, v: u32, from: u32) { let d = v.wrapping_sub(from) as i32; self.count((d << 1 ^ d >> 31) as u32); }
     /// At most 255 bytes of it.
@@ -25,9 +30,10 @@ impl<'a> In<'a> {
     pub fn n32(&mut self) -> Option<u32> { self.some().map(u32::from_le_bytes) }
     pub fn n64(&mut self) -> Option<u64> { self.some().map(u64::from_le_bytes) }
     pub fn n128(&mut self) -> Option<u128> { self.some().map(u128::from_le_bytes) }
-    pub fn count(&mut self) -> Option<u32> {
+    pub fn count(&mut self) -> Option<u32> { u32::try_from(self.bits()?).ok() }
+    pub(crate) fn bits(&mut self) -> Option<u64> {
         let mut v = 0u64;
-        for k in 0..5 { let b = self.n8()?; v |= ((b & 127) as u64) << (7 * k); if b < 128 { return u32::try_from(v).ok(); } }
+        for k in 0..5 { let b = self.n8()?; v |= ((b & 127) as u64) << (7 * k); if b < 128 { return Some(v); } }
         None
     }
     pub fn off(&mut self, from: u32) -> Option<u32> { let z = self.count()?; Some(from.wrapping_add((z >> 1) ^ (z & 1).wrapping_neg())) }

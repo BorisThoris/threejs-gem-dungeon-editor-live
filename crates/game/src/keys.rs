@@ -26,14 +26,17 @@ pub fn digit(k: KeyCode) -> Option<u8> {
 
 fn default_for(b: Bind) -> u16 {
     code(match b {
-        Bind::Up => KeyW, Bind::Down => KeyS, Bind::Left => KeyA, Bind::Right => KeyD, Bind::Sprint => ShiftLeft, Bind::Use => KeyE, Bind::Attack => Space, Bind::Kick => KeyK,
-        Bind::Lamp => KeyQ, Bind::Bar => KeyB, Bind::Mark => KeyH, Bind::DropKey => KeyX, Bind::Inventory => KeyI, Bind::Slot1 => Digit1, Bind::Slot2 => Digit2, Bind::Slot3 => Digit3, Bind::Slot4 => Digit4, Bind::NextWeapon => KeyR, Bind::Power => KeyC, Bind::Heavy => KeyV, Bind::Quick => KeyZ, Bind::Offhand => KeyF, Bind::Throw => KeyG,
+        Bind::Up => KeyW, Bind::Down => KeyS, Bind::Left => KeyA, Bind::Right => KeyD, Bind::Sprint => ShiftLeft, Bind::Use => KeyE, Bind::Attack => KeyT, Bind::Kick => KeyK,
+        Bind::Lamp => KeyQ, Bind::Bar => KeyB, Bind::Mark => KeyH, Bind::DropKey => KeyX, Bind::Inventory => KeyI, Bind::Slot1 => Digit1, Bind::Slot2 => Digit2, Bind::Slot3 => Digit3, Bind::Slot4 => Digit4, Bind::NextWeapon => KeyR, Bind::Power => KeyC, Bind::Heavy => KeyV, Bind::Quick => KeyZ, Bind::Offhand => KeyF, Bind::Throw => KeyG, Bind::Jump => Space, Bind::Low => KeyN,
     }).unwrap_or(0)
 }
 /// A bind nobody has set (0) takes its default; or, if that key does something else by now, one that does nothing.
 pub fn fill(keys: &mut [u16; Bind::ALL.len()]) {
     if keys[Bind::Throw as usize] == 0 && keys[Bind::Mark as usize] == default_for(Bind::Throw) {
         keys[Bind::Mark as usize] = 0;
+    }
+    if keys[Bind::Jump as usize] == 0 && keys[Bind::Attack as usize] == default_for(Bind::Jump) {
+        keys[Bind::Attack as usize] = 0;
     }
     for i in 0..keys.len() {
         if keys[i] != 0 && keys[i] as usize <= KEYS.len() { continue; }
@@ -64,7 +67,6 @@ pub fn tool(k: KeyCode, shift: bool) -> Option<Tool> {
 
 #[cfg(test)]
 mod tests {
-    use gem_ui::Bind;
     #[test]
     fn a_new_bind_does_not_double_a_key_that_is_taken() {
         use winit::keyboard::KeyCode::*;

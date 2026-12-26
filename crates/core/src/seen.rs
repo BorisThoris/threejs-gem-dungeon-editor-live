@@ -17,6 +17,7 @@ pub fn figure(d: Delver) -> Figure { Figure::Vagrant.look(d as usize) }
 /// The weapon that would lie on the floor if it were dropped is the one in the hand.
 pub fn weapon(w: Weapon) -> Figure { w.figure() }
 fn lantern_in_hand(p: &Player) -> bool {
+    if p.climbing() || p.motion.swim { return false; }
     let h = p.lamp_hand();
     p.lamp_hand_free() && p.gear.shield_in(h).is_none_or(|_| !p.shield_free(h) && !p.shield_selected(h))
 }
@@ -78,7 +79,7 @@ pub fn does(p: &Player, since: f32) -> (Does, f32) {
     match p.act {
         Act::Dead => return (Does::Falls, (p.act_t / FALLS).smaller(1.)),
         // It lands when the rules say it does, halfway to the eye.
-        Act::Kick => return (Does::Kick, crate::kick::pose_at(p.act_t)),
+        Act::Kick => return (Does::Kick, crate::kick::pose_with(p.act_t, p.kick_windup())),
         Act::Hurt => return (Does::Hurt, (p.act_t / 0.28).smaller(1.)),
         _ => {}
     }

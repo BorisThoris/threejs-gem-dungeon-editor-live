@@ -435,7 +435,7 @@ impl World {
         if self.party.alone() { return; }
         for a in 0..self.seats() { for b in a + 1..self.seats() {
             let (p, q) = (self.seat(a), self.seat(b));
-            if !p.stands() || !q.stands() || (p.z - q.z).abs() > 1. { continue; }
+            if !p.stands() || !q.stands() || p.climbing() || q.climbing() || (p.z - q.z).abs() > 1. { continue; }
             let (dx, dy) = (q.x - p.x, q.y - p.y);
             let d = dx.hypotenuse(dy);
             if d >= APART { continue; }
@@ -444,7 +444,7 @@ impl World {
             let by = ((APART - d) * 0.5).smaller(DRIFTS * DT);
             for (k, by) in [(a, -by), (b, by)] { self.by(k, |w| {
                 let p = &w.player;
-                (w.player.x, w.player.y, _) = nav::slide_at(&w.floor, (p.x, p.y, p.z), ux * by, uy * by, crate::tuning::PLAYER_R, crate::heights::HEAD, &w.sim.walk, true);
+                (w.player.x, w.player.y, _) = nav::slide_at(&w.floor, (p.x, p.y, p.z), ux * by, uy * by, crate::tuning::PLAYER_R, p.headroom(), &w.sim.walk, true);
             }); }
         } }
     }

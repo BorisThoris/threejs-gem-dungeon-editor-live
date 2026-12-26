@@ -21,7 +21,7 @@ use crate::ui::Ui;
 use crate::*;
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub enum Touch { Stick, Use, Attack, Offhand, Kick, Lamp, Bar, Run, Pause, Map, Bag, /// A belt slot, 0..=3.
+pub enum Touch { Stick, Use, Attack, Offhand, Kick, Jump, Low, Lamp, Bar, Run, Pause, Map, Bag, /// A belt slot, 0..=3.
     Slot(u8), /// Drag anywhere in it to look around; report the drag, not the place.
     Look, /// The next weapon you own.
     Next, /// Chalk on this room's floor, for the map.
@@ -85,14 +85,15 @@ impl Ui {
             (Touch::Next, at(114., 42.), Icon::Turn, w.player.weapons.len() > 1),
             (Touch::Heavy, if floor < 270. { at(158., 22.) } else { at(114., 134.) }, Icon::Fist, true), (Touch::Quick, at(158., 112.), Icon::Turn, true),
             (Touch::Power, at(158., 66.), crate::strip::power_icon(w), self.power.ready(w)),
+            (Touch::Jump, at(202., 44.), Icon::Boot, true), (Touch::Low, at(202., 88.), Icon::Boot, true),
         ] {
-            let down = self.touch.held.contains(&what);
+            let down = self.touch.held.contains(&what) || what == Touch::Low && w.player.motion.low;
             pen.cut(sheet.disc, x - 19., y - 19., if down { fade(GOLD, 0.55) } else { [11, 9, 13, 120] });
             pen.cut(sheet.ring, x - 19., y - 19., fade(if matches!(what, Touch::Use | Touch::Power) && live { GOLD } else { TEXT }, if live { 0.75 } else { 0.28 }));
             let busy = match what { Touch::Attack => hud::recovering(w, false), Touch::Kick => hud::recovering(w, true), _ => 0. };
             let face = r(x - 19., y - 19., 38., 38.);
             let c = fade(WHITE, if live && busy <= 0. { 0.95 } else { 0.4 });
-            if matches!(what, Touch::Heavy | Touch::Quick) { pen.line(face, Al::Mid, if what == Touch::Heavy { "Heavy" } else { "Quick" }, c, On::Strip); } else if what == Touch::Attack { pen.whole(self.art.held(&w.player.gear, w.player.weapon), face.inset(5.), crate::armory::tint(w.player.loot.get(w.player.weapon), c)); } else { pen.icon_mid(icon, face, c); }
+            if matches!(what, Touch::Heavy | Touch::Quick | Touch::Jump | Touch::Low) { pen.line(face, Al::Mid, match what { Touch::Heavy => "Heavy", Touch::Jump => "Jump", Touch::Low => "Low", _ => "Quick" }, c, On::Strip); } else if what == Touch::Attack { pen.whole(self.art.held(&w.player.gear, w.player.weapon), face.inset(5.), crate::armory::tint(w.player.loot.get(w.player.weapon), c)); } else { pen.icon_mid(icon, face, c); }
             if what == Touch::Power {
                 let k = crate::power::pays(w);
                 pen.line(r(x - 19., y - 14., 38., 8.), Al::Mid, w.player.craft.power.name(), if live { PALE } else { DIM }, On::Strip);

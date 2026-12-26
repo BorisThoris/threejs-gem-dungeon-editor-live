@@ -15,19 +15,19 @@ const ROW: f32 = 17.;
 impl Bind {
     /// What the options call it.
     pub fn name(self) -> &'static str {
-        ["Walk up", "Walk down", "Walk left", "Walk right", "Run", "Use", "Attack", "Kick", "Raise or lower the lantern", "Bar a door", "Mark this room", "Drop a key, or your plates", "Satchel", "Belt, first", "Belt, second", "Belt, third", "Belt, fourth", "Next weapon", "Work ether: tap to use, hold to change", "Heavy move", "Quick action", "Use left hand", "Throw: hold for force"][self as usize]
+        ["Walk up", "Walk down", "Walk left", "Walk right", "Run", "Use", "Attack", "Kick", "Raise or lower the lantern", "Bar a door", "Mark this room", "Drop a key, or your plates", "Satchel", "Belt, first", "Belt, second", "Belt, third", "Belt, fourth", "Next weapon", "Work ether: tap to use, hold to change", "Heavy move", "Quick action", "Use left hand", "Throw: hold for force", "Jump or grab rope", "Crouch or slide"][self as usize]
     }
 }
 
 #[derive(Clone, Copy, PartialEq)]
 enum Row { Head(&'static str), Slide(Id), Switch(Id), Scale, Wounds, Quality, Key(usize), Reset, Sharp, Prefer, Rate }
-const ROWS: [Row; 53] = [
+const ROWS: [Row; 55] = [
     Row::Head("Sound"), Row::Slide(0), Row::Slide(1), Row::Switch(18), Row::Switch(2),
     Row::Head("Sight"), Row::Switch(14), Row::Slide(10), Row::Switch(11), Row::Switch(15), Row::Switch(3), Row::Switch(4), Row::Switch(5), Row::Scale, Row::Switch(7),
     Row::Sharp, Row::Quality, Row::Prefer, Row::Rate,
     Row::Head("Hands"), Row::Slide(12), Row::Switch(13), Row::Switch(8), Row::Switch(9),
     Row::Head("Harm"), Row::Wounds,
-    Row::Head("Keys"), Row::Key(0), Row::Key(1), Row::Key(2), Row::Key(3), Row::Key(4), Row::Key(5), Row::Key(6), Row::Key(7), Row::Key(8), Row::Key(9), Row::Key(10), Row::Key(11), Row::Key(12), Row::Key(13), Row::Key(14), Row::Key(15), Row::Key(16), Row::Key(17), Row::Key(18), Row::Key(19), Row::Key(20), Row::Key(21), Row::Key(22),
+    Row::Head("Keys"), Row::Key(0), Row::Key(1), Row::Key(2), Row::Key(3), Row::Key(4), Row::Key(5), Row::Key(6), Row::Key(7), Row::Key(8), Row::Key(9), Row::Key(10), Row::Key(11), Row::Key(12), Row::Key(13), Row::Key(14), Row::Key(15), Row::Key(16), Row::Key(17), Row::Key(18), Row::Key(19), Row::Key(20), Row::Key(21), Row::Key(22), Row::Key(23), Row::Key(24),
     Row::Switch(22), Row::Switch(23),
     Row::Reset,
 ];

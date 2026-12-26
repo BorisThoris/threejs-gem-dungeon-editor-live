@@ -50,6 +50,50 @@ impl World {
         w.sim.checkpoint.clear();
         w
     }
+    /// The assay floor with a low passage, a broken step, a rope and a basin to practice in.
+    pub fn lab_course(seed: u32) -> World {
+        let mut f = Floor::lab(seed);
+        f.rooms[0].name = "The Traversal Course";
+        for t in f.things.iter().filter(|t| t.kind != ThingKind::Brazier && t.solid) {
+            let at = f.idx(t.x, t.y);
+            f.flags[at] &= !(SOLID | ROUND);
+        }
+        f.things.retain(|t| t.kind == ThingKind::Brazier);
+        for (i, t) in f.things.iter_mut().enumerate() { t.id = i; }
+        f.spawns.clear();
+        f.tall = true;
+        f.start = (3.5, 7.5);
+        for x in 7..9 {
+            for y in 6..9 {
+                let i = f.idx(x as f32, y as f32);
+                f.ceil[i] = 1.12;
+            }
+        }
+        for y in 3..6 {
+            for x in 11..15 {
+                let i = f.idx(x as f32, y as f32);
+                f.ground[i] = 1.17;
+            }
+        }
+        for y in 8..11 {
+            for x in 11..15 {
+                let i = f.idx(x as f32, y as f32);
+                f.ground[i] = if x == 11 { -0.32 } else { -1.12 };
+            }
+        }
+        // A sill sets the basin's height and spills into a drain below the dry course.
+        let (sill, drain) = (f.idx(14.5, 10.5), f.idx(15.5, 10.5));
+        (f.ground[sill], f.ground[drain], f.tiles[drain]) = (-0.44, -0.55, Tile::Water);
+        f.springs.push(crate::stream::Spring { x: 13, y: 9, wide: 1, high: None });
+        for h in [1.12, 2.08, 3.04] {
+            let rope = f.add_thing(ThingKind::Rope, 5.5, 4.5, 0);
+            (rope.v, rope.t) = (1, h);
+        }
+        f.spawns.push(Spawn { kind: MobKind::Bonehand, x: 10.1, y: 7.5, room: 0 });
+        let mut w = World::lab_on(f);
+        w.player.face = 0.;
+        w
+    }
     /// The same room built as the Moss is, with nothing in it but two braziers, and roots over its walls and roof.
     pub fn lab_roots(seed: u32) -> World {
         let mut f = Floor::lab(seed);

@@ -147,9 +147,11 @@ fn a_floor_remembers_consumed_loads_and_the_one_contract() {
 #[test]
 fn the_high_bits_of_a_tape_are_independent() {
     for bench in [0, 1, 12, 21, 57, 78, 95, 255] {
-        let i = Input { bench, heavy: true, slot: 16, toss: true, power: true, ..Default::default() };
-        let o = gem_core::tape::Given::from(&i).input();
-        assert_eq!((o.bench, o.heavy, o.slot, o.toss, o.power), (bench, true, 16, true, true));
+        for (jump, low) in [(false, false), (true, false), (false, true), (true, true)] {
+            let i = Input { bench, heavy: true, slot: 16, toss: true, power: true, jump, low, ..Default::default() };
+            let o = gem_core::tape::Given::from(&i).input();
+            assert_eq!((o.bench, o.heavy, o.slot, o.toss, o.power, o.jump, o.low), (bench, true, 16, true, true, jump, low));
+        }
     }
 }
 #[test]

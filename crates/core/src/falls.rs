@@ -110,13 +110,23 @@ impl World {
         p.pz = p.z;
         let ground = self.floor.bears(p.x, p.y, p.z);
         // Set down somewhere else is not fallen there.
-        if !self.floor.tall || (p.x - p.stood.0).hypotenuse(p.y - p.stood.1) > SET_DOWN || p.z < ground {
+        if (!self.floor.tall && p.vz == 0.) || (p.x - p.stood.0).hypotenuse(p.y - p.stood.1) > SET_DOWN || p.z < ground {
             p.sent_by_friend = false;
             (p.z, p.vz, p.stood) = (ground, 0., (p.x, p.y));
             return;
         }
+        if p.vz > 0. {
+            let (x, y, z) = (p.x, p.y, p.z);
+            let r = PLAYER_R;
+            let roof = [(0., 0.), (r, 0.), (-r, 0.), (0., r), (0., -r)].into_iter()
+                .map(|(dx, dy)| self.floor.roof_over(x + dx, y + dy, z)).fold(f32::INFINITY, |a, b| a.smaller(b));
+            if z + p.vz * DT + p.headroom() > roof {
+                p.z = (roof - p.headroom()).larger(z);
+                p.vz = -FALLS * DT;
+            }
+        }
         let v = drops(&mut p.z, &mut p.vz, ground);
-        if p.vz != 0. { (p.x, p.y) = off_the_edge(&self.floor, (p.x, p.y, p.z), PLAYER_R, &self.sim.walk); }
+        if p.vz != 0. && self.floor.tall { (p.x, p.y) = off_the_edge(&self.floor, (p.x, p.y, p.z), PLAYER_R, &self.sim.walk); }
         p.stood = (p.x, p.y);
         let (x, y) = p.stood;
         let Some(v) = v else {

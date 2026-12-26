@@ -42,7 +42,7 @@ impl Camera {
     pub fn follow(&mut self, w: &World, heap: f32, view: View, alpha: f32, dt: f32, bob: bool) {
         let p = &w.player;
         let (x, y) = (mix(p.px, p.x, alpha), mix(p.py, p.y, alpha));
-        let ground = if w.floor.tall { mix(p.pz, p.z, alpha) } else { w.floor.ground_at(x, y) } + heap;
+        let ground = if w.floor.tall || p.moves_vertically() { mix(p.pz, p.z, alpha) } else { w.floor.ground_at(x, y) } + heap;
         if !self.placed || (x - self.eye[0]).hypot(y - self.eye[1]) > 4. { (self.placed, self.ground, self.yaw, self.pitch, self.fall) = (true, ground, view.yaw, view.pitch, 0.); }
         let k = |rate: f32| 1. - (-dt * rate).exp();
         // Steps are smoothed over; a fall is not.
@@ -71,18 +71,18 @@ impl Camera {
         self.knock *= 1. - k(7.);
         self.fall += ((p.act == Act::Dead) as u8 as f32 - self.fall) * k(3.5);
         // Plant on the back foot before the strike, then come over it as the boot comes down.
-        let pose = gem_core::kick::pose_at(p.act_t);
+        let pose = gem_core::kick::pose_with(p.act_t, p.kick_windup());
         let brace = if p.act != Act::Kick || self.calm { 0. }
             else if pose < 0.5 { (pose * 3.).min(1.) }
             else { ((1. - pose) * 2.).clamp(0., 1.) };
         self.back += (brace - self.back) * k(if brace > self.back { 22. } else { 14. });
-        let rock = if bob { self.gait } else { 0. };
+        let rock = if bob && p.vz == 0. && !p.motion.slide && !p.motion.swim && !p.climbing() { self.gait } else { 0. };
         let s = (self.stride * TAU / 2.).sin();
         // Down on the bad leg, every other step.
         let limp = w.player.wounds.of(gem_core::wounds::Ail::Leg) * s.max(0.).powi(2) * if self.calm { 0. } else { rock };
         // No further back than a head is from its own shoulders, so it is never in a wall.
         let (away, down) = (self.back * LEANS.0, self.back * LEANS.1);
-        self.eye = [x - self.yaw.cos() * away, y - self.yaw.sin() * away, self.ground + mix(EYE_H, 0.3, self.fall) + (s * s - 0.5) * 0.055 * rock - limp * 0.06 - down];
+        self.eye = [x - self.yaw.cos() * away, y - self.yaw.sin() * away, self.ground + mix(p.eyes(), 0.3, self.fall) + (s * s - 0.5) * 0.055 * rock - limp * 0.06 - down];
         let side = if bob { p.vy * self.yaw.cos() - p.vx * self.yaw.sin() } else { 0. };
         let lean = (self.stride * TAU / 2.).cos() * 0.0035 * rock + limp * 0.02 + self.knock * 0.09 + self.fall * 0.5 + side * 0.0012 - self.back * LEANS.2;
         self.aim(self.yaw, self.pitch + self.kick + self.back * LEANS.3, lean);

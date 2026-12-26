@@ -13,21 +13,25 @@ pub struct Held { mx: i16, my: i16, /// Quarter turns up or down.
     pitch: i16, /// Of a whole turn. Nought when there is no aim.
     aim: u16, /// The buttons, one bit each, then the slot, then whether there is an aim, the satchel, the heavy blow, and what is asked for at the
     /// bench. What is new goes above that.
-    down: u32, combat: bool }
+    down: u64, combat: bool }
 const BUTTONS: u32 = 12;
-const AIMS: u32 = 1 << (BUTTONS + 8);
-const BAG: u32 = AIMS << 1;
-const HEAVY: u32 = BAG << 1;
+const AIMS: u64 = 1 << (BUTTONS + 8);
+const BAG: u64 = AIMS << 1;
+const HEAVY: u64 = BAG << 1;
 const BENCH: u32 = HEAVY.trailing_zeros() + 1;
-const OFFHAND: u32 = 1 << (BENCH + 8);
+const OFFHAND: u64 = 1 << (BENCH + 8);
+// Bit 32 carries combat on party tapes. On the wire combat shares the note byte.
+const COMBAT_TEXT: u64 = OFFHAND << 1;
+const JUMP: u64 = COMBAT_TEXT << 1;
+const LOW: u64 = JUMP << 1;
 impl From<&Input> for Held {
     fn from(i: &Input) -> Held {
         // Every field by name: a new one that does not travel would be a party that parts.
-        let Input { mx, my, pitch, aim, sprint, attack, kick, use_, lamp, bar, mark, drop_key, bag, next, prev, slot, toss, toss_force, power, heavy, offhand, bench, combat } = *i;
+        let Input { mx, my, pitch, aim, sprint, attack, kick, use_, lamp, bar, mark, drop_key, bag, next, prev, slot, toss, toss_force, power, heavy, offhand, bench, combat, jump, low } = *i;
         let part = |v: f32| (v.max(-1.).min(1.) * 32767.).round() as i16;
-        let down = [sprint, attack, kick, use_, lamp, bar, mark, drop_key, next, prev, power, toss].iter().enumerate().fold(((slot & 63 | (toss_force & 3) << 6) as u32) << BUTTONS, |n, (k, on)| n | (*on as u32) << k);
+        let down = [sprint, attack, kick, use_, lamp, bar, mark, drop_key, next, prev, power, toss].iter().enumerate().fold(((slot & 63 | (toss_force & 3) << 6) as u64) << BUTTONS, |n, (k, on)| n | (*on as u64) << k);
         let aim = aim.filter(|a| a.is_finite());
-        Held { mx: part(mx), my: part(my), pitch: part(pitch / FRAC_PI_2), aim: aim.map_or(0, |a| (a.rem_euclid(TAU) / TAU * 65536.).round() as u32 as u16), combat, down: down | if aim.is_some() { AIMS } else { 0 } | if bag { BAG } else { 0 } | if heavy { HEAVY } else { 0 } | (bench as u32) << BENCH | if offhand { OFFHAND } else { 0 } }
+        Held { mx: part(mx), my: part(my), pitch: part(pitch / FRAC_PI_2), aim: aim.map_or(0, |a| (a.rem_euclid(TAU) / TAU * 65536.).round() as u32 as u16), combat, down: down | if aim.is_some() { AIMS } else { 0 } | if bag { BAG } else { 0 } | if heavy { HEAVY } else { 0 } | (bench as u64) << BENCH | if jump { JUMP } else { 0 } | if low { LOW } else { 0 } | if offhand { OFFHAND } else { 0 } }
     }
 }
 impl Held {
@@ -35,21 +39,21 @@ impl Held {
         let (part, d) = (|v: i16| v as f32 * (1. / 32767.), |k: u32| self.down >> k & 1 == 1);
         Input { mx: part(self.mx), my: part(self.my), pitch: self.pitch as f32 * (FRAC_PI_2 / 32767.), aim: (self.down & AIMS != 0).then_some(self.aim as f32 * (TAU / 65536.)),
             sprint: d(0), attack: d(1), kick: d(2), use_: d(3), lamp: d(4), bar: d(5), mark: d(6), drop_key: d(7), bag: self.down & BAG != 0, next: d(8), prev: d(9), power: d(10), toss: d(11), slot: (self.down >> BUTTONS & 63) as u8, toss_force: (self.down >> (BUTTONS + 6) & 3) as u8,
-            heavy: self.down & HEAVY != 0, offhand: self.down & OFFHAND != 0, combat: self.combat, bench: (self.down >> BENCH & 255) as u8 }
+            heavy: self.down & HEAVY != 0, offhand: self.down & OFFHAND != 0, jump: self.down & JUMP != 0, low: self.down & LOW != 0, combat: self.combat, bench: (self.down >> BENCH) as u8 }
     }
     /// The same on a tape; what stands there and cannot be read is nothing.
     pub fn text(&self) -> String {
-        let flags = u64::from(self.down) | (u64::from(self.combat) << 32);
+        let flags = self.down | if self.combat { COMBAT_TEXT } else { 0 };
         format!("{:x},{:x},{:x},{:x},{flags:x}", self.mx as u16, self.my as u16, self.pitch as u16, self.aim)
     }
     pub fn from_text(s: &str) -> Option<Held> {
         let n: Vec<u64> = s.split(',').map(|v| u64::from_str_radix(v, 16).ok()).collect::<Option<_>>()?;
         let [mx, my, pitch, aim] = [0, 1, 2, 3].map(|k| n.get(k).and_then(|v| u16::try_from(*v).ok()));
         let flags = *n.get(4)?;
-        Some(Held { mx: mx? as i16, my: my? as i16, pitch: pitch? as i16, aim: aim?, down: flags as u32, combat: flags >> 32 == 1 })
-            .filter(|h| n.len() == 5 && flags >> 32 <= 1 && h.real())
+        Some(Held { mx: mx? as i16, my: my? as i16, pitch: pitch? as i16, aim: aim?, down: flags & !COMBAT_TEXT, combat: flags & COMBAT_TEXT != 0 })
+            .filter(|h| n.len() == 5 && h.real())
     }
-    fn real(&self) -> bool { self.down & AIMS != 0 || self.aim == 0 }
+    fn real(&self) -> bool { self.down < LOW << 1 && self.down & COMBAT_TEXT == 0 && (self.down & AIMS != 0 || self.aim == 0) }
 }
 
 /// What else there is to say of a seat at a step. Only the host says any of it.
@@ -91,7 +95,7 @@ pub fn write<'a>(items: impl Iterator<Item = &'a Item>, room: usize, o: &mut Out
             let what = [(MX, h.mx != w.mx), (MY, h.my != w.my), (PITCH, h.pitch != w.pitch), (AIM, h.aim != w.aim), (DOWN, h.down != w.down), (DID, !i.does.is_empty()), (NOTE, i.note != was.note || h.combat != w.combat)].iter().fold(0, |n, (b, on)| if *on { n | b } else { n });
             o.n8(what);
             for (b, v) in [(MX, h.mx as u16), (MY, h.my as u16), (PITCH, h.pitch as u16), (AIM, h.aim)] { if what & b != 0 { o.n16(v); } }
-            if what & DOWN != 0 { o.count(h.down); }
+            if what & DOWN != 0 { o.bits(h.down); }
             if what & DID != 0 { o.n8(i.does.len().min(DOES) as u8); for b in i.does.iter().take(DOES) { o.text(&b.text()); } }
             if what & NOTE != 0 {
                 let note = match i.note { Note::Plays => 0, Note::Still => 1, Note::Goes => 2, Note::Comes(d) => 3 + d as u8 };
@@ -125,7 +129,7 @@ pub fn read(i: &mut In) -> Option<Vec<Item>> {
         if what & MY != 0 { h.my = i.n16()? as i16; }
         if what & PITCH != 0 { h.pitch = i.n16()? as i16; }
         if what & AIM != 0 { h.aim = i.n16()?; }
-        if what & DOWN != 0 { h.down = i.count()?; }
+        if what & DOWN != 0 { h.down = i.bits()?; }
         if !h.real() { return None; }
         if what & DID != 0 {
             let n = i.n8()? as usize;
@@ -149,7 +153,7 @@ mod combat_input {
     #[test]
     fn the_charge_and_parry_buttons_travel_with_the_other_buttons() {
         let items: Vec<_> = [(false, false), (true, true), (true, false), (false, false)].into_iter().map(|(combat, attack)| {
-            let held = Held::from(&Input { combat, attack, offhand: true, bench: 255, ..Input::default() });
+            let held = Held::from(&Input { combat, attack, offhand: true, bench: 255, jump: combat, low: !attack, ..Input::default() });
             assert_eq!(Held::from_text(&held.text()), Some(held));
             Item { held, ..Default::default() }
         }).collect();
@@ -157,8 +161,8 @@ mod combat_input {
         assert_eq!(write(items.iter(), 64, &mut out), items.len());
         let came = read(&mut In(&out.0)).unwrap();
         assert_eq!(came, items);
-        assert!(came[1].held.input().combat && came[1].held.input().attack);
-        assert!(came[2].held.input().combat && !came[2].held.input().attack);
+        assert!(came[1].held.input().combat && came[1].held.input().attack && came[1].held.input().jump && !came[1].held.input().low);
+        assert!(came[2].held.input().combat && !came[2].held.input().attack && came[2].held.input().jump && came[2].held.input().low);
         assert!(!came[3].held.input().combat);
     }
 }

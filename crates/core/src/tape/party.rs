@@ -62,7 +62,7 @@ impl Tape {
             t.entries.push(match v[..] {
                 ["end", _] => break,
                 ["=", ..] => Entry::Mark(v[1..].iter().map(|s| bits(s)).collect::<Option<Vec<_>>>().filter(|m| m.len() == t.parts.len())?),
-                ["gives", k, mx, my, pitch, aim, down] => Entry::Gives(seat(k)?, Given { mx: bits(mx)?, my: bits(my)?, pitch: bits(pitch)?, aim: if aim == "-" { None } else { Some(bits(aim)?) }, down: bits(down)? }),
+                ["gives", k, mx, my, pitch, aim, down] => Entry::Gives(seat(k)?, Given { mx: bits(mx)?, my: bits(my)?, pitch: bits(pitch)?, aim: if aim == "-" { None } else { Some(bits(aim)?) }, down: Given::read_down(down)? }),
                 ["seat", k, "do", ..] => Entry::Between(seat(k)?, Between::read(l.splitn(4, ' ').nth(3)?)?),
                 ["joins", k, d] => Entry::Joins(seat(k)?, who(d)?),
                 ["leaves", k] => Entry::Leaves(seat(k)?),
