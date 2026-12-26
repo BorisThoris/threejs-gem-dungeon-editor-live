@@ -216,6 +216,7 @@ impl World {
             self.floor_opens(&[at], hollow);
         } else {
             let deep = if self.over_the_gap() { crate::tuning::crown::GAP_DEEP } else { DEEP };
+            self.floor.walls.paving_forget(at, false);
             self.floor.sink(at, deep);
             self.sim.dirty = true;
             self.emit(Ev::GroundGives, x, y, 0.);

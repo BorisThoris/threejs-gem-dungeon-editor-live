@@ -93,12 +93,28 @@ const NEAR: f32 = 0.5;
 
 /// A flag, slab, joist or rib in grains, its height counted from the level it was laid to.
 #[derive(Clone, Copy)]
-struct Paved { from: [i32; 3], to: [i32; 3], level: f32, up: i32, of: Stuff, id: Id }
+struct Paved { from: [i32; 3], to: [i32; 3], level: f32, up: i32, of: Stuff, id: Id, chips: bool }
 impl Paved {
     fn high(&self, z: i32) -> f32 { self.level + z as f32 * GRAIN }
     fn place(&self, p: [i32; 3]) -> [f32; 3] { [p[0] as f32 * GRAIN, p[1] as f32 * GRAIN, self.high(p[2])] }
     fn over(&self, p: [f32; 3]) -> bool { (0..2).all(|k| p[k] >= self.from[k] as f32 * GRAIN && p[k] < self.to[k] as f32 * GRAIN) }
     fn piece(&self) -> Piece { Piece { id: self.id, kind: Kind::Laid, of: self.of, from: self.place(self.from), to: self.place(self.to), out: [0.; 4], edge: 0., chips: [0.; 8], turn: 0., rise: self.up as f32 * GRAIN / 4., sound: 1., firm: true } }
+    fn pieces(&self, f: &Floor) -> Vec<Piece> {
+        let q = self.piece();
+        if !self.chips || !f.walls.has_paving_cuts() { return vec![q]; }
+        let roof = self.id.layer() == OVER;
+        let mut boxes = vec![(self.from, self.to)];
+        for y in self.from[1].div_euclid(TILE)..=(self.to[1] - 1).div_euclid(TILE) {
+            for x in self.from[0].div_euclid(TILE)..=(self.to[0] - 1).div_euclid(TILE) {
+                if !f.inside(x, y) { continue; }
+                for &[u, v, deep] in f.walls.paving_cut((y * f.w + x) as usize, roof) {
+                    let (lo, hi) = if roof { (self.from[2], self.from[2] + deep) } else { (self.to[2] - deep, self.to[2]) };
+                    bond::cut_box(&mut boxes, ([u, v, lo], [u + 1, v + 1, hi]));
+                }
+            }
+        }
+        boxes.into_iter().map(|(a, b)| Piece { from: self.place(a), to: self.place(b), ..q }).collect()
+    }
 }
 /// What is laid on floors and overhead, for whoever asks about many tiles: every room is looked at once.
 struct Paver<'a> { f: &'a Floor, rooms: gem_matter::same::Found<(i16, bool), Lay<'a>> }
@@ -132,7 +148,8 @@ impl<'a> Paver<'a> {
                 let v = (b.from[1] + b.to[1] - 2 * y * TILE) as f32 * GRAIN / 2.;
                 f.bare_in(i, u, v)
             } else { level };
-            Paved { from: [b.from[0], b.from[1], lo], to: [b.to[0], b.to[1], hi], level, up: if b.cut == Cut::Flat { b.up } else { 0 }, of: b.of, id: Id((b.id as u64) << 24 | (if roof { OVER } else { FLAG } as u64) << 20) }
+            Paved { from: [b.from[0], b.from[1], lo], to: [b.to[0], b.to[1], hi], level, up: if b.cut == Cut::Flat { b.up } else { 0 }, of: b.of,
+                id: Id((b.id as u64) << 24 | (if roof { OVER } else { FLAG } as u64) << 20), chips: b.cut == Cut::Flat && !b.beam }
         }).collect()
     }
     /// What is laid over or under a point near one of the two levels of its tile.
@@ -165,7 +182,7 @@ impl Floor {
     pub fn inside(&self, x: i32, y: i32) -> bool { x >= 0 && y >= 0 && x < self.w && y < self.h }
     /// Laid pieces that support the floor over this tile, before it falls.
     pub(crate) fn paving_in_tile(&self, x: i32, y: i32) -> Vec<Piece> {
-        Paver::new(self).tile(x, y, false).iter().map(Paved::piece).collect()
+        Paver::new(self).tile(x, y, false).iter().flat_map(|b| b.pieces(self)).collect()
     }
     /// Blocks left in a cave or exposed by digging take their material from the bed they stand in.
     pub(crate) fn stone_stuff(&self, s: &Stone) -> Stuff {
@@ -316,6 +333,11 @@ impl Floor {
             if let Some(s) = yard.reach(x, y).iter().find(|s| (0..3).all(|k| g[k] >= s.from[k] && g[k] < s.to[k])).copied() { return Some((self.cut(&s, hung)?, Some(s))); }
             if p[2] >= lo && p[2] < hi { return None; }
         }
+        if self.walls.has_paving_cuts() && self.inside(x, y) {
+            let i = (y * self.w + x) as usize;
+            if p[2] < self.ground[i] && p[2] >= self.ground[i] - self.paving_recess(i, p[0], p[1], false)
+                || p[2] >= self.ceil[i] && p[2] < self.ceil_at(p[0], p[1]) { return None; }
+        }
         let near = Paver::new(self).near(p);
         // A joist is let into the beam it crosses: there it is the beam.
         if let Some(b) = near.iter().map(|b| b.piece()).filter(|b| b.holds(p)).min_by(|a, b| a.from[2].against(&b.from[2]).then(a.id.cmp(&b.id))) { return Some((b, None)); }
@@ -338,7 +360,7 @@ impl Floor {
             for s in yard.reach(x, y) {
                 let id = Id::new(s.x, s.y, 0, s.key as u32);
                 if near.iter().any(|n| n.id == id) || self.walls.at(s.x, s.y).is_some_and(|w| w.block(s.key).is_none_or(|b| !b.there)) { continue; }
-                near.push(Paved { from: [s.from[0], s.from[1], s.from[2] - level], to: [s.to[0], s.to[1], s.to[2] - level], level: me.level, up: 0, of: Stuff::Stone, id });
+                near.push(Paved { from: [s.from[0], s.from[1], s.from[2] - level], to: [s.to[0], s.to[1], s.to[2] - level], level: me.level, up: 0, of: Stuff::Stone, id, chips: false });
             }
         } }
         // Where a joist crosses a beam it is the beam that whatever lies there lies on.
@@ -395,7 +417,11 @@ impl Floor {
                 for b in paver.tile(x, y, roof) {
                     let q = b.piece();
                     own.push(q);
-                    if into(q.from, q.to) && laid.insert(q.id) { all.pieces.push(q); self.bedded(&mut yard, &mut paver, &b, roof, &mut all.joints); }
+                    if into(q.from, q.to) && laid.insert(q.id) {
+                        if self.walls.has_paving_cuts() { all.pieces.extend(b.pieces(self).into_iter().filter(|p| into(p.from, p.to))); }
+                        else { all.pieces.push(q); }
+                        self.bedded(&mut yard, &mut paver, &b, roof, &mut all.joints);
+                    }
                 }
             }
             if !mass { continue; }

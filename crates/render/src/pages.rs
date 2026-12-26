@@ -140,6 +140,7 @@ pub struct Pages { was: Vec<Was>, of: HashMap<(bool, i32, i32), u32>, /// Where 
     gives: Vec<((i32, i32), i32)>, cracked: u32, changed_walls: HashSet<(i32, i32, usize)>,
     /// How far joints of roofs stand open, by tile, and how far they did when they were last looked at.
     parted: BTreeMap<usize, u8>, was_parted: BTreeMap<usize, u8>,
+    was_cuts: BTreeMap<(bool, usize), u64>,
     /// Which have still to be looked at.
     todo: Vec<(bool, Area)>, /// Only what is in sight or close by is laid, for somebody walks about. Else all of it is, sooner or later.
     pub walks: bool, /// Which tiles were in sight of where he has been, and in which tile he was last.
@@ -310,7 +311,13 @@ impl Pages {
         self.was_looks.clone_from(&self.looks);
         let opened: Vec<(i32, i32)> = self.parted.iter().chain(&self.was_parted).filter(|(i, _)| self.parted.get(i) != self.was_parted.get(i)).map(|(i, _)| (*i as i32 % f.w, *i as i32 / f.w)).collect();
         self.was_parted.clone_from(&self.parted);
-        if now == self.was && other.is_empty() && opened.is_empty() && self.changed_walls.is_empty() { return; }
+        let cuts: BTreeMap<_, _> = f.paving_cuts().map(|(i, roof, g)| {
+            let hash = g.iter().flatten().fold(0xcbf2_9ce4_8422_2325_u64, |h, n| (h ^ *n as u64).wrapping_mul(0x100_0000_01b3));
+            ((roof, i), hash)
+        }).collect();
+        let chipped: HashSet<_> = cuts.keys().chain(self.was_cuts.keys()).filter(|k| cuts.get(k) != self.was_cuts.get(k)).copied().collect();
+        self.was_cuts = cuts;
+        if now == self.was && other.is_empty() && opened.is_empty() && chipped.is_empty() && self.changed_walls.is_empty() { return; }
         self.kept = if !f.is_land() && (0..now.len()).any(|i| f.wild(i as i32 % f.w, i as i32 / f.w)) { KEPT } else { 0 };
         for i in (0..now.len()).filter(|i| self.was.get(*i).is_some_and(|w| *w != now[*i])) { let (x, y) = (i as i32 % f.w, i as i32 / f.w); if f.is_land() { self.fields.moved(x, y); } else { self.fields.stirs(x, y); } }
         let id = |t: (i32, i32)| (t.1 * f.w + t.0) as usize;
@@ -342,12 +349,14 @@ impl Pages {
         // The tall page can give roof or floor space back to walls and timber.
         // On the small page keep the paving resolution chosen for its own space.
         if self.full && can_compact && self.most() > MOST { return self.arrange(f, true, compact + 1); }
-        // Where only joints have opened, the roof is looked at again where it lies.
-        for a in self.tiles.iter().filter(|(_, t)| opened.iter().any(|o| t.contains(o))).map(|(a, _)| (true, *a)).collect::<Vec<_>>() {
+        // A cut or an open joint only needs its own surface looked at again.
+        for (&area, tiles) in self.tiles.iter().filter(|(a, _)| a.0 < WALLS) { for roof in [false, true] {
+            let a = (roof, area);
             if !self.blocks.contains_key(&a) || self.todo.contains(&a) { continue; }
+            if !(roof && opened.iter().any(|o| tiles.contains(o)) || !chipped.is_empty() && tiles.iter().any(|p| chipped.contains(&(roof, id(*p))))) { continue; }
             if self.now.as_ref().is_some_and(|l| (l.roof, l.area) == a) { self.now = None; }
             self.todo.push(a);
-        }
+        } }
         // Much has been laid anew: all of it once more, and close together.
         if self.full && !new && !done.is_empty() { self.follow(f, true); }
     }
@@ -944,6 +953,26 @@ mod tests {
         p.follow(&f, false);
         while !p.fill(&f, [0.; 2], usize::MAX) {}
         assert!(p.sides == was && p.told() == told);
+    }
+
+    #[test]
+    fn a_pick_repaints_only_the_chipped_paving_face() {
+        use gem_core::tuning::EYE_H;
+        let mut w = gem_core::World::lab_on(Floor::generate(0, 1, Options::default()));
+        let (x, y) = (41.5, 13.125);
+        let from = (x - 0.44, y);
+        w.lab_stand(from.0, from.1);
+        w.lab_pick();
+        let mut p = Pages::default();
+        p.follow(&w.floor, true);
+        while !p.fill(&w.floor, [x, y], usize::MAX) {}
+        let was = p.sides.clone();
+        w.lab_strikes(from, (x, y), -((EYE_H - 0.1) / 0.44_f32).atan(), false);
+        assert!(w.floor.paving_cuts().any(|(i, roof, _)| i == w.floor.idx(x, y) && !roof));
+        p.follow(&w.floor, false);
+        assert!(!p.todo.is_empty() && p.todo.iter().all(|&(roof, _)| !roof));
+        while !p.fill(&w.floor, [x, y], usize::MAX) {}
+        assert!(p.sides != was);
     }
     /// What the shader takes for a gap is one: deeper than any joint, and no deeper than where slabs have parted.
     #[test]

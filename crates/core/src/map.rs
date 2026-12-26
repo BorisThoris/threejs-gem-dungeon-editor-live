@@ -366,14 +366,21 @@ impl Floor {
         self.rooms.iter().min_by_key(|r| { let (dx, dy) = ((r.x - x).larger(x - r.x - r.w + 1).max(0), (r.y - y).larger(y - r.y - r.h + 1).max(0)); dx * dx + dy * dy }).map_or(Biome::Stone, |r| r.biome)
     }
 
-    pub fn ceil_at(&self, x: f32, y: f32) -> f32 { self.ceil[self.idx(x, y)] }
+    pub fn ceil_at(&self, x: f32, y: f32) -> f32 {
+        let i = self.idx(x, y);
+        self.ceil[i] + self.paving_recess(i, x, y, true)
+    }
     /// How high whatever stands there stands: on the ground, or on what is heaped on it.
     pub fn ground_at(&self, x: f32, y: f32) -> f32 {
         let i = self.idx(x, y);
-        if self.treads.is_empty() && self.soil.is_empty() && self.heaps.none() { self.ground[i] } else { self.ground_in(i, x - x.floor(), y - y.floor()) }
+        let base = if self.treads.is_empty() && self.soil.is_empty() && self.heaps.none() { self.ground[i] } else { self.ground_in(i, x - x.floor(), y - y.floor()) };
+        base - self.paving_recess(i, x, y, false)
     }
     /// The ground itself.
-    pub fn bare_at(&self, x: f32, y: f32) -> f32 { self.bare_in(self.idx(x, y), x - x.floor(), y - y.floor()) }
+    pub fn bare_at(&self, x: f32, y: f32) -> f32 {
+        let i = self.idx(x, y);
+        self.bare_in(i, x - x.floor(), y - y.floor()) - self.paving_recess(i, x, y, false)
+    }
 
     /// The best of several layouts, every one of which passes its own audit. See `delve`.
     pub fn generate(seed: u32, depth: u32, opts: Options) -> Floor {

@@ -142,11 +142,11 @@ fn flies<const GRAINS: bool>(f: &Floor, from: Point, way: Point, reach: f32) -> 
             let w = f.walls.at(tx, ty);
             if solid && !admits(f, i, w, a, v, (was, to)) { return Flight { wall: was, stone: None, ground }; }
             if let Some(stone) = w.and_then(|w| crate::masonry::stops_in(f, w, a, v, (was, to))) {
-                if f.tall && ground.is_none() { ground = meets(f, i, from, way, was, stone.0); }
+                if ground.is_none() && (f.tall || f.walls.paving_cut_at(i)) { ground = meets(f, i, from, way, was, stone.0); }
                 return Flight { wall: stone.0, stone: Some(stone), ground };
             }
         } else if solid { return Flight { wall: was, stone: None, ground }; }
-        if f.tall && ground.is_none() {
+        if ground.is_none() && (f.tall || f.walls.paving_cut_at(i)) {
             ground = meets(f, i, from, way, was, to);
             if !GRAINS && ground.is_some() { return Flight { wall: to, stone: None, ground }; }
         }
@@ -173,9 +173,10 @@ fn meets(f: &Floor, i: usize, a: Point, v: Point, from: f32, to: f32) -> Option<
         let bad = |k: f32| if over { z(k) > h + 1e-3 } else { z(k) < h - 1e-3 };
         if bad(at) { Some(at) } else if bad(to) { Some((h - a.2) / v.2) } else { None }
     };
-    let roof = first(from, f.ceil[i], true, to);
+    let chipped = f.walls.paving_cut_at(i);
+    let roof = if chipped { None } else { first(from, f.ceil[i], true, to) };
     // Where the ground is not level it is looked at a little at a time, from just inside.
-    let ground = if f.lies_level(i) { first(from, f.ground[i], false, to) } else {
+    let ground = if chipped { cut_planes(f, i, a, v, from, to, first) } else if f.lies_level(i) { first(from, f.ground[i], false, to) } else {
         let n = ((to - from) * 8.).ceil().larger(1.);
         (0..n as i32).map(|k| from + (to - from) * (k as f32 + 0.5) / n).find(|&k| z(k) < f.ground_in(i, (a.0 + v.0 * k).clamp((i as i32 % f.w) as f32, (i as i32 % f.w) as f32 + 0.999) - (i as i32 % f.w) as f32, (a.1 + v.1 * k).clamp((i as i32 / f.w) as f32, (i as i32 / f.w) as f32 + 0.999) - (i as i32 / f.w) as f32) - 1e-3)
     };
@@ -185,6 +186,38 @@ fn meets(f: &Floor, i: usize, a: Point, v: Point, from: f32, to: f32) -> Option<
         Some(if za >= top { (top - a.2) / v.2 } else if za <= under { (under - a.2) / v.2 } else { from })
     });
     [roof, ground, deck].into_iter().flatten().reduce(Alike::smaller)
+}
+
+/// Walks the exact horizontal grain columns under a ray, only within a tile that has chipped paving.
+fn cut_planes(f: &Floor, i: usize, a: Point, v: Point, mut from: f32, to: f32, first: impl Fn(f32, f32, bool, f32) -> Option<f32>) -> Option<f32> {
+    use crate::paving::TILE;
+    let g = gem_matter::GRAIN;
+    let (a, v) = ([a.0, a.1], [v.0, v.1]);
+    let tile = [(i as i32 % f.w) * TILE, (i as i32 / f.w) * TILE];
+    let step = v.map(|d| if d < 0. { -1 } else { 1 });
+    let mut cell = [0, 1].map(|k| {
+        let p = (a[k] + v[k] * from) * TILE as f32;
+        (if v[k] < 0. { p.ceil() as i32 - 1 } else { p.floor() as i32 }).clamp(tile[k], tile[k] + TILE - 1)
+    });
+    let cross = |k: usize, cell: i32| if v[k] == 0. { f32::INFINITY } else { ((cell + i32::from(step[k] > 0)) as f32 * g - a[k]) / v[k] };
+    let beds = [false, true].map(|roof| f.walls.paving_cut(i, roof));
+    loop {
+        let next = [0, 1].map(|k| cross(k, cell[k]));
+        let exit = next[0].smaller(next[1]);
+        let end = to.smaller(exit);
+        if end > from {
+            let [down, up] = beds.map(|cut| Floor::paving_depth(cut, cell[0], cell[1]) as f32 * g);
+            let [u, w] = [0, 1].map(|k| (a[k] + v[k] * ((from + end) / 2.) - (tile[k] as f32 * g)).clamp(0., 0.999));
+            let hit = [first(from, f.ground_in(i, u, w) - down, false, end), first(from, f.ceil[i] + up, true, end)].into_iter().flatten().reduce(Alike::smaller);
+            if hit.is_some() { return hit; }
+        }
+        if exit >= to { return None; }
+        for k in 0..2 { if next[k] == exit {
+            cell[k] += step[k];
+            if !(tile[k]..tile[k] + TILE).contains(&cell[k]) { return None; }
+        } }
+        from = from.larger(exit);
+    }
 }
 
 /// `sees` between two places on the ground, at the height of whoever stands there.
@@ -223,7 +256,7 @@ pub fn sees(f: &Floor, a: Point, b: Point, props: bool) -> bool {
             let (px, py) = (cx - dx * u, cy - dy * u);
             if u > 0. && u < 1. && px * px + py * py < ROUND_R * ROUND_R { return false; }
         }
-        if f.tall && meets(f, i, (ax, ay, az), (dx, dy, bz - az), was, to).is_some() { return false; }
+        if (f.tall || f.walls.paving_cut_at(i)) && meets(f, i, (ax, ay, az), (dx, dy, bz - az), was, to).is_some() { return false; }
         if end { return true; }
         was = to;
         if tx < ty { tx += ix; x += sx; } else { ty += iy; y += sy; }

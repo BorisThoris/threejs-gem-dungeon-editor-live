@@ -96,7 +96,7 @@ impl World {
         // Along the line until it is over the ceiling there, or in a wall.
         let Some((far, tx, ty)) = (0..).map(|k| k as f32 * 0.05).take_while(|d| *d < reach).map(|d| (d, x + face.cosine() * d, y + face.sine() * d)).take_while(|p| self.floor.tile(p.1, p.2).open()).find(|p| eye + up * p.0 >= self.floor.ceil_at(p.1, p.2)) else { return false };
         let i = self.floor.idx(tx, ty);
-        let (top, open) = (self.floor.ceil[i], self.floor.ceil[i] >= crate::land::SKY || self.building.fallen.contains(&i));
+        let (top, open) = (self.floor.ceil_at(tx, ty), self.floor.ceil[i] >= crate::land::SKY || self.building.fallen.contains(&i));
         if open { return false; }
         if top - eye > OVERHEAD || (top - eye).hypotenuse(far) > reach + OVERHEAD / 2. { if up > 1.5 { self.say("The roof is out of reach."); } return false; }
         // What hangs under the slabs is met first.
@@ -111,7 +111,10 @@ impl World {
         let h = top - self.floor.ground[i];
         if beam.is_some() { self.beam_worn(tx, ty, by); }
         else if cave.is_some() { self.cave_roof_bitten(i, (by / crate::masonry::stands(of)).smaller(AT_MOST)); }
-        else if !self.bay_worn(i, by) { self.say("Rock, as far up as it goes. A crumb of it comes down."); }
+        else {
+            let cut = laid.is_some() && self.paving_hewn(tx, ty, true, of, by, face);
+            if !self.bay_worn(i, by) && !cut { self.say("Rock, as far up as it goes. A crumb of it comes down."); }
+        }
         if self.digs() > 0. { self.point_wears(of); }
         self.struck_stuff(of, tx, ty, h - 0.05, damage);
         self.rain(tx, ty, 0.2, h - 0.05, CRUMBS);
@@ -137,11 +140,13 @@ impl World {
         if self.digs() > 0. { self.point_wears(of); }
         self.struck_stuff(of, x, y, 0.03, damage);
         let by = (damage as f32 * work / (crate::masonry::stands(of) * DEEP)).smaller(AT_MOST);
+        let laid = !self.floor.heaps.on(at) && self.floor.flag_under(x, y) == Some(of);
         if let Some(why) = self.floor_bitten(at, by, Default::default()) {
             if why == LINING { self.emit(Ev::Clang, x, y, 0.6); }
             self.say(why);
             return true;
         }
+        if laid { self.paving_hewn(x, y, false, of, by, self.player.face); }
         if of.breaks() == Breaks::Rings && self.floor.lining_at(at) == Some(of) && !self.floor.heaps.on(at) { self.say("The point rings on the iron lining."); }
         self.rain(x, y, 0.3, 0.3, CRUMBS / 2);
         true
@@ -302,8 +307,12 @@ fn picks_and_blasts_take_the_material_of_the_generated_flag() {
     assert_ne!(by, (w.digs_into(w.underfoot(x, y).stuff) * into / (crate::masonry::stands(w.underfoot(x, y).stuff) * DEEP)).smaller(AT_MOST));
     assert!(w.floor_hewn(x, y, 1));
     assert_eq!(cut(&w), by, "the pick takes what its point met");
+    assert!(!w.floor.walls.paving_cut(at, false).is_empty());
+    let removed: i32 = w.floor.paving_cuts().flat_map(|(_, _, g)| g.iter()).map(|g| g[2]).sum();
+    assert_eq!(w.grains.iter().filter(|g| g.stuff == of && g.stays()).count(), removed as usize);
     let restored = World::resume(&w.save_exact()).unwrap();
     assert_eq!(cut(&restored), by, "the cut is retained");
+    assert_eq!(restored.grains.iter().filter(|g| g.stuff == of && g.stays()).count(), removed as usize);
 
     let reach = 2.;
     let height = bombed.floor.ground_at(x, y) + 1.;
@@ -312,4 +321,5 @@ fn picks_and_blasts_take_the_material_of_the_generated_flag() {
     let by = (FLOOR_BITE * left * left * crate::masonry::stands(Stuff::Stone) / crate::masonry::blast_stands(of)).smaller(FLOOR_BITE);
     bombed.blast_terrain(&push, height, Default::default());
     assert_eq!(cut(&bombed), by, "the blast pushes against the same material");
+    assert!(!bombed.floor.walls.paving_cut(at, false).is_empty());
 }

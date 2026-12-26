@@ -151,9 +151,12 @@ pub struct Walls {
     first: Vec<usize>, held: Vec<(u16, u16)>, /// The stones that have been laid out in this step, for the next tile that it bites into: one blast asks for the same ones many times.
     laid: bond::Laid, /// Goes up with every change to a block; and which tiles have joints with each.
     clock: u64, beside: Vec<Vec<usize>>,
-    /// Missing grain coordinates, in tile order. Untouched masonry is still laid from the seed.
+    /// Missing wall grains and recessed paving columns. The high key bits distinguish the two paving faces from walls.
     removed: std::collections::BTreeMap<u32, Vec<[i32; 3]>>,
 }
+const PAVING_FLOOR: u32 = 1 << 30;
+const PAVING_ROOF: u32 = 2 << 30;
+const CUT_TILE: u32 = PAVING_FLOOR - 1;
 // Where the other one is they find out for themselves.
 crate::pack::pack!(Tie { side, open, done, dead, to, area } anew { at: IS_NONE });
 crate::pack::pack!(Block { key, from, to, of, there, sound, shove, bends, hang, torn, ties });
@@ -258,9 +261,13 @@ impl Walls {
             && (self.of.is_empty() && self.nth.is_empty() || self.nth.len() == n && self.wide == w)
             && self.nth.iter().filter(|k| **k > 0).count() == self.of.len()
             && self.of.iter().enumerate().all(|(k, o)| on(o.x, o.y) && self.nth[(o.y * w + o.x) as usize] as usize == k + 1 && o.sane())
-            && self.removed.iter().all(|(&i, cells)| {
-                (i as usize) < n && self.kept(i as usize).is_some() && !cells.is_empty() && cells.windows(2).all(|p| p[0] < p[1])
-                    && cells.iter().all(|&[x, y, z]| x.div_euclid(TILE) == i as i32 % w && y.div_euclid(TILE) == i as i32 / w && (-1000..20_000).contains(&z))
+            && self.removed.iter().all(|(&key, cells)| {
+                let i = (key & CUT_TILE) as usize;
+                let paving = key >= PAVING_FLOOR;
+                (key >> 30) <= 2 && i < n && (paving || self.kept(i).is_some()) && !cells.is_empty()
+                    && cells.windows(2).all(|p| if paving { p[0][..2] < p[1][..2] } else { p[0] < p[1] })
+                    && cells.iter().all(|&[x, y, z]| x.div_euclid(TILE) == i as i32 % w && y.div_euclid(TILE) == i as i32 / w
+                        && if paving { (1..=crate::paving::CHIP_DEPTH).contains(&z) } else { (-1000..20_000).contains(&z) })
             })
             && [self.over, self.said.0, self.said.1, self.said.2, self.hand.0, self.hand.1, self.hand.2].iter().all(|v| v.is_finite())
     }
@@ -358,7 +365,25 @@ impl Walls {
         self.removed_at(g[0].div_euclid(TILE), g[1].div_euclid(TILE)).binary_search(&g).is_ok()
     }
     pub(crate) fn removed_grains(&self) -> impl Iterator<Item = &[i32; 3]> {
-        self.removed.values().flatten()
+        self.removed.range(..PAVING_FLOOR).flat_map(|(_, g)| g)
+    }
+    fn paving_key(tile: usize, roof: bool) -> u32 { tile as u32 | if roof { PAVING_ROOF } else { PAVING_FLOOR } }
+    pub(crate) fn has_paving_cuts(&self) -> bool { self.removed.last_key_value().is_some_and(|(&k, _)| k >= PAVING_FLOOR) }
+    pub(crate) fn paving_cut_at(&self, tile: usize) -> bool {
+        self.has_paving_cuts() && (!self.paving_cut(tile, false).is_empty() || !self.paving_cut(tile, true).is_empty())
+    }
+    pub(crate) fn paving_cut(&self, tile: usize, roof: bool) -> &[[i32; 3]] {
+        self.removed.get(&Self::paving_key(tile, roof)).map_or(&[], Vec::as_slice)
+    }
+    pub(crate) fn paving_cuts(&self) -> impl Iterator<Item = (usize, bool, &[[i32; 3]])> {
+        self.removed.range(PAVING_FLOOR..).map(|(&k, c)| ((k & CUT_TILE) as usize, k >= PAVING_ROOF, c.as_slice()))
+    }
+    pub(crate) fn paving_keeps(&mut self, tile: usize, roof: bool, cuts: Vec<[i32; 3]>) {
+        self.removed.insert(Self::paving_key(tile, roof), cuts);
+        self.rev = self.rev.wrapping_add(1);
+    }
+    pub(crate) fn paving_forget(&mut self, tile: usize, roof: bool) {
+        if self.removed.remove(&Self::paving_key(tile, roof)).is_some() { self.rev = self.rev.wrapping_add(1); }
     }
     fn cuts_in(&self, (from, to): bond::Flat) -> Vec<[i32; 3]> {
         if self.removed.is_empty() { return vec![]; }
@@ -392,27 +417,7 @@ impl Walls {
             i += 1;
             let mut end = z + 1;
             while cuts.get(i) == Some(&[x, y, end]) { i += 1; end += 1; }
-            let (lo, hi) = ([x, y, z], [x + 1, y + 1, end]);
-            let mut k = 0;
-            while k < boxes.len() {
-                let (mut a, mut b) = boxes[k];
-                if (0..3).any(|j| b[j] <= lo[j] || a[j] >= hi[j]) { k += 1; continue; }
-                boxes.swap_remove(k);
-                for j in 0..3 {
-                    if a[j] < lo[j] {
-                        let mut wall = b;
-                        wall[j] = lo[j];
-                        boxes.push((a, wall));
-                        a[j] = lo[j];
-                    }
-                    if b[j] > hi[j] {
-                        let mut wall = a;
-                        wall[j] = hi[j];
-                        boxes.push((wall, b));
-                        b[j] = hi[j];
-                    }
-                }
-            }
+            bond::cut_box(&mut boxes, ([x, y, z], [x + 1, y + 1, end]));
         }
         boxes
     }
@@ -832,7 +837,7 @@ impl World {
     pub(crate) fn wall_cuts_again(&mut self) {
         let w = &self.floor.walls;
         let mut faces = std::collections::BTreeMap::<_, u8>::new();
-        for (&tile, grains) in &w.removed {
+        for (&tile, grains) in w.removed.range(..PAVING_FLOOR) {
             let Some(n) = w.kept(tile as usize) else { continue };
             let parts = self.wall_into(n);
             for &g in grains {

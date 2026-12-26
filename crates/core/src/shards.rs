@@ -746,7 +746,13 @@ impl World {
         let fall = (top - self.floor.ground[tile] - 0.3) / crate::tuning::frame::LOOSENS;
         let v = V(d.between(-0.3, 0.3), d.between(-0.3, 0.3), -(fall - 2.).clamp(0., FASTEST * 0.7));
         let stuff = self.floor.faced(tile);
-        let k = self.block_falls(Figure::Slab, V(x, y, top), 0., stuff, |_| true, v, spin)?;
+        let cuts = self.floor.walls.paving_cut(tile, true).to_vec();
+        let keep = |q: V| {
+            let (u, w) = (((x + q.0) / GRAIN).floor() as i32, ((y + q.1) / GRAIN).floor() as i32);
+            let deep = crate::map::Floor::paving_depth(&cuts, u, w);
+            deep == 0 || q.2 >= deep as f32 * GRAIN
+        };
+        let k = self.block_falls(Figure::Slab, V(x, y, top), 0., stuff, keep, v, spin)?;
         if let Some(s) = &mut self.lost[k].shard { s.struck = true; }
         Some(k)
     }

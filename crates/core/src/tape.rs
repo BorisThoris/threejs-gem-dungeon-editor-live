@@ -613,6 +613,7 @@ fn sums_one(w: &World) -> Vec<(&'static str, u64)> {
             h.n(w.building.rests.len() as u64);
             for k in &f.walls.of { h.i(&[k.x, k.y]); k.told(|n| h.n(n)); }
             for g in f.walls.removed_grains() { h.i(g); }
+            for (tile, roof, columns) in f.paving_cuts() { h.at(tile); h.b(&[roof]); for g in columns { h.i(g); } }
             h.f(&[s.fell_on]);
             for (who, gone, t) in &s.used { h.n(*who as u64); h.f(&[*gone, *t]); }
         }),

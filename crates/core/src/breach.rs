@@ -251,7 +251,11 @@ impl World {
         for &tile in tiles {
             let (x, y) = ((tile as i32 % self.floor.w) as f32 + 0.5, (tile as i32 / self.floor.w) as f32 + 0.5);
             if !self.floor.tiles[tile].open() || self.links().hole_at(self.floor.place, x, y) { continue; }
-            if self.opens_up(tile, through) { open += 1; } else { self.floor.tall = true; self.floor.sink(tile, WHOLE); }
+            if self.opens_up(tile, through) { open += 1; } else {
+                self.floor.tall = true;
+                self.floor.walls.paving_forget(tile, false);
+                self.floor.sink(tile, WHOLE);
+            }
             self.sim.dirty = true;
             self.emit(Ev::GroundGives, x, y, 0.);
             self.noise(x, y, ROOF_HEARD, true);
@@ -297,6 +301,7 @@ impl World {
         let top = self.floor.ground[tile];
         let country = self.floor.is_country();
         let laid = (paving && !country).then(|| self.floor.paving_in_tile(x, y));
+        self.floor.walls.paving_forget(tile, false);
         self.floor.tall = true;
         self.floor.ground[tile] = low;
         self.floor.opened.push(tile);
@@ -338,6 +343,7 @@ impl World {
         self.floor.tall = true;
         // A piece counts its height from the ground it is over.
         if slab && !self.building.fallen.contains(&tile) { self.slab_falls(mx, my, top - self.floor.ground[tile], tile); }
+        self.floor.walls.paving_forget(tile, true);
         self.bay_out(tile);
         self.floor.ceil[tile] = high;
         self.floor.opened.push(tile);

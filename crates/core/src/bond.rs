@@ -504,6 +504,29 @@ impl<'a> Yard<'a> {
 }
 /// A box as thin as nothing one way, from here to there.
 pub type Flat = ([i32; 3], [i32; 3]);
+/// Subtracts a solid box from a set of disjoint boxes, keeping all the remaining volume.
+pub(crate) fn cut_box(boxes: &mut Vec<Flat>, (lo, hi): Flat) {
+    let mut k = 0;
+    while k < boxes.len() {
+        let (mut a, mut b) = boxes[k];
+        if (0..3).any(|j| b[j] <= lo[j] || a[j] >= hi[j]) { k += 1; continue; }
+        boxes.swap_remove(k);
+        for j in 0..3 {
+            if a[j] < lo[j] {
+                let mut end = b;
+                end[j] = lo[j];
+                boxes.push((a, end));
+                a[j] = lo[j];
+            }
+            if b[j] > hi[j] {
+                let mut start = a;
+                start[j] = hi[j];
+                boxes.push((start, b));
+                b[j] = hi[j];
+            }
+        }
+    }
+}
 /// What is left of one, which is thin along `k`, when another is taken out of it.
 pub fn without((mut from, mut upto): Flat, (a, b): Flat, k: usize) -> Vec<Flat> {
     if (0..3).any(|i| i != k && (a[i] >= upto[i] || b[i] <= from[i])) { return vec![(from, upto)]; }

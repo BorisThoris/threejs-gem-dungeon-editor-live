@@ -412,9 +412,10 @@ impl World {
         let top = self.floor.ceil[tile];
         self.bay_out(tile);
         self.ground_learnt(tile, nearby);
+        let slab = self.slab_falls(f.x, f.y, top, tile);
         self.floor.unroof(tile);
         self.sim.dirty = true;
-        if let Some(k) = self.slab_falls(f.x, f.y, top, tile) { self.roof_rides(tile, k); }
+        if let Some(k) = slab { self.roof_rides(tile, k); }
         // What hung from it comes too.
         for r in self.building.rests.clone() {
             if let Load::Hangs(i) = r.load && matches!(r.on, On::Thing(_)) && { let t = &self.floor.things[i]; !t.gone && self.floor.idx(t.x, t.y) == tile } && !self.building.falls.iter().any(|q| q.load == r.load) { self.support_gives(r); }
@@ -450,6 +451,7 @@ impl Floor {
     pub(crate) fn unroof(&mut self, i: usize) {
         self.tall = true;
         self.bares(i);
+        self.walls.paving_forget(i, true);
         // Where it is known what lies over it, that is what one sees.
         if let Some(h) = self.beds_open(i) { self.ceil[i] = h; self.opened.push(i); return; }
         self.ceil[i] += hole(i);

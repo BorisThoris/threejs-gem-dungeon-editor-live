@@ -230,15 +230,21 @@ impl World {
     pub(crate) fn floor_along(&self, x: f32, y: f32, face: f32, reach: f32, flown: f32) -> Option<(f32, f32)> {
         let down = -self.sim.pitch.tangent();
         let far = if down > 0.05 { ((EYE_H - 0.1) / down - flown).larger(0.) } else { return None };
-        if self.floor.tall {
+        let (s, c) = face.sine_cosine();
+        let flat = (x + c * far, y + s * far);
+        if self.floor.tall || far < reach && self.floor.walls.paving_cut_at(self.floor.idx(flat.0, flat.1)) {
             let eye = self.player.z + EYE_H - 0.1 - down * flown;
             let far = crate::nav::flight(&self.floor, (x, y, eye), face, -down, reach);
-            let at = (x + face.cosine() * far, y + face.sine() * far);
+            let at = (x + c * far, y + s * far);
             // Ground that is not level is looked at an eighth of a tile at a time: see `nav::flight`.
             let near = if self.floor.lies_level(self.floor.idx(at.0, at.1)) { 0.05 } else { 0.05 + down / 8. };
-            return (far < reach && self.floor.tile(at.0, at.1).open() && (eye - down * far - self.floor.ground_at(at.0, at.1)).abs() < near).then_some(at);
+            // An angled blow can meet the side of a grain column below the rim.
+            let chipped = self.floor.walls.paving_cut_at(self.floor.idx(flat.0, flat.1));
+            let gap = eye - down * far - self.floor.ground_at(at.0, at.1);
+            let below = if chipped { near + crate::paving::CHIP_DEPTH as f32 * gem_matter::GRAIN } else { near };
+            return (far < reach && self.floor.tile(at.0, at.1).open() && -below < gap && gap < near).then_some(at);
         }
-        (far < reach && far < crate::nav::ray(&self.floor, x, y, face, reach)).then(|| (x + face.cosine() * far, y + face.sine() * far))
+        (far < reach && far < crate::nav::ray(&self.floor, x, y, face, reach)).then_some(flat)
     }
 
     // ------------------------------------------------------------ ice

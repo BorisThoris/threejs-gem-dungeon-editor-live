@@ -372,15 +372,32 @@ impl Grain {
     /// What `worth` is of a bit that came off a wall: nothing, but it is no dust. It lies there until somebody takes it up, or it settles into
     /// what lies about it.
     const STAYS: f32 = -1.;
+    const SPLINTER: f32 = -2.;
     pub fn stays(&self) -> bool { self.worth < 0. }
     /// Such a bit.
     pub(crate) fn chip(at: (f32, f32, f32), mind: Mind, v: (f32, f32, f32), stuff: Stuff, rgb: [u8; 3]) -> Grain { Grain::new(at.0, at.1, at.2, v, rgb, stuff, mind).worthy(Grain::STAYS) }
+    pub(crate) fn splinter(self) -> Grain { self.worthy(Grain::SPLINTER) }
     /// It is coming to the player, and is worth no less than nothing to them.
     fn sets_out(&mut self, k: usize) { (self.mind, self.t, self.pinned, self.host, self.worth) = (Mind::Reel, 0., false, (whim(k) < 0.5) as u32, self.worth.larger(0.)); }
     pub(crate) fn worthy(self, worth: f32) -> Grain { Grain { worth, ..self } }
 }
 const _: () = assert!(size_of::<Grain>() == 48);
 crate::pack::pack!(Grain { x, y, h, vx, vy, vh, rgb, stuff, mind, pinned, iron, heat, t, worth, host });
+
+#[test]
+fn a_full_grain_pool_keeps_splinters_and_incoming_ether() {
+    let mut w = World::lab(5);
+    let at = (8., 8., 0.1);
+    let v = (0., 0., 0.);
+    let ether = Grain::chip(at, Mind::Lie, v, Stuff::Ether, [100; 3]).worthy(1.);
+    let wood = Grain::chip(at, Mind::Lie, v, Stuff::Wood, [100; 3]).splinter();
+    w.grains = vec![ether; GRAINS_MAX];
+    w.grains[..64].fill(wood);
+    w.sim.sink = 0;
+    w.free(ether);
+    assert!(w.grains[..64].iter().all(|g| g.stuff == Stuff::Wood && g.worth == Grain::SPLINTER));
+    assert_eq!(w.grains[64].worth, 2.);
+}
 
 /// Scratch for a blow, kept from one to the next.
 #[derive(Default, Clone)]
@@ -793,8 +810,16 @@ impl World {
         let at = self.sim.sink;
         self.sim.sink = (at + 64) % GRAINS_MAX;
         let mut near = (at..at + 64).map(|k| k % GRAINS_MAX);
-        if let Some(k) = near.clone().find(|k| self.grains[*k].worth <= 0.) { self.lift(k); self.grains[k] = g; }
-        else if g.worth > 0. { let k = near.find(|k| self.grains[*k].iron == g.iron).unwrap_or(at); self.grains[k].worth += g.worth; }
+        if let Some(k) = near.clone().find(|k| self.grains[*k].worth <= 0. && self.grains[*k].worth != Grain::SPLINTER) { self.lift(k); self.grains[k] = g; }
+        else if g.worth > 0. {
+            let k = near.find(|k| self.grains[*k].iron == g.iron && self.grains[*k].worth != Grain::SPLINTER)
+                .or_else(|| (self.grains[at].worth != Grain::SPLINTER).then_some(at))
+                .or_else(|| self.grains.iter().position(|p| p.worth != Grain::SPLINTER));
+            if let Some(k) = k {
+                if self.grains[k].worth <= 0. { self.lift(k); self.grains[k] = g; }
+                else { self.grains[k].worth += g.worth; }
+            }
+        }
     }
 
     // ------------------------------------------------------------ places
@@ -1134,7 +1159,7 @@ impl World {
                     if g.heat > 0. && g.heat <= 0.8 { g.heat = (g.heat - LOOSE_COOLS * 8. * DT).larger(0.); }
                     // Alight, it lasts about a second more.
                     if g.heat > 0.8 { g.heat += 8. * DT * (0.6 + 0.6 * whim(k)); if g.heat > 1.6 { self.lift(k); gone = true; } }
-                    else if g.worth <= 0. { if g.t > if g.stays() { crate::tuning::drifts::SETTLES } else { DUST_LASTS } * (0.6 + 0.8 * whim(k)) {
+                    else if g.worth <= 0. { if g.worth != Grain::SPLINTER && g.t > if g.stays() { crate::tuning::drifts::SETTLES } else { DUST_LASTS } * (0.6 + 0.8 * whim(k)) {
                         self.lift(k);
                         gone = true;
                         // One grain more of what lies there, and none less.

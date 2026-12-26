@@ -202,6 +202,7 @@ fn a_maul_can_break_into_the_generated_paving() {
     down(&mut w, 1.);
     let cut = |w: &World| slab(w, x + 1., y).map_or(0., |t| t.t);
     assert!(cut(&w) > 0., "the hammer should leave a cut in the floor: {}", w.notice);
+    assert!(w.floor.paving_cuts().any(|(i, roof, _)| i == w.floor.idx(x + 1., y) && !roof));
     let back = World::save_unpack(&w.save_pack()).0.expect("the cracked paving saves");
     assert_eq!(cut(&back), cut(&w));
 }

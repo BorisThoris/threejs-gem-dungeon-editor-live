@@ -38,7 +38,10 @@ impl World {
                     if left > 0. {
                         let of = self.floor_impact_stuff(x, y, self.underfoot(x, y).stuff);
                         let by = (FLOOR_BITE * left * left * stone / crate::masonry::blast_stands(of)).smaller(FLOOR_BITE);
-                        let _ = self.floor_bitten(i, by, nearby);
+                        let laid = !self.floor.heaps.on(i) && self.floor.flag_under(x, y) == Some(of);
+                        if self.floor_bitten(i, by, nearby).is_none() && laid {
+                            self.paving_hewn(x, y, false, of, by, p.way.1.arctangent2(p.way.0));
+                        }
                     }
                 }
             }
@@ -54,7 +57,10 @@ impl World {
                 let by = (ROOF_BITE * left * stone / crate::masonry::blast_stands(of)).smaller(ROOF_BITE);
                 if beam.is_some() { self.beam_worn(x, y, by); }
                 else if cave.is_some() { self.cave_roof_bitten(i, by); }
-                else { self.bay_worn(i, by); }
+                else {
+                    if laid.is_some() { self.paving_hewn(x, y, true, of, by, p.way.1.arctangent2(p.way.0)); }
+                    self.bay_worn(i, by);
+                }
             }
         }
     }

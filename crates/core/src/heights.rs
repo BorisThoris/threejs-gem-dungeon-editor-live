@@ -66,7 +66,8 @@ impl Floor {
     /// What is over the head of a body whose feet are at `z`: the roof, or the deck it is under.
     pub fn roof_over(&self, x: f32, y: f32, z: f32) -> f32 {
         let i = self.idx(x, y);
-        match self.deck_over(i) { Some(k) => { let (under, top) = self.deck_faces(k); if top <= z + CLIMB + 1e-3 { self.ceil[i] } else { under.smaller(self.ceil[i]) } } None => self.ceil[i] }
+        let roof = self.ceil_at(x, y);
+        match self.deck_over(i) { Some(k) => { let (under, top) = self.deck_faces(k); if top <= z + CLIMB + 1e-3 { roof } else { under.smaller(roof) } } None => roof }
     }
     /// What feet can do between two neighbouring places: tiles, or the decks over them (see `decks`). Doors and furniture are not
     /// asked about, and `HEAD` has to be free.
