@@ -15,14 +15,18 @@ impl Player {
 
 impl World {
     /// A right-button tap opens a brief defense. Holding past it commits to the weapon's heavier move.
-    /// With a shield the button brings up its boards. A left-button release commits the drawn blow.
+    /// With a shield the button brings up its boards. Each weapon hand releases its own drawn blow.
     pub(crate) fn combat_input(&mut self, mut input: Input, primary: bool) -> Input {
         if primary && !input.attack { input.combat = false; }
         let right = input.combat && !primary && !input.attack && !input.offhand;
-        let cancel = input.kick || input.next || input.prev || input.offhand || input.use_ || input.bag || input.slot != 0;
+        let offhand = input.offhand && input.offhand_draw;
+        let cancel = input.kick || input.next || input.prev || input.use_ || input.bag || input.slot != 0;
         if self.player.act == Act::Charge {
             let p = &mut self.player;
-            if input.combat && input.attack && !cancel && p.can_parry() {
+            let left = p.weapon_hand() == crate::wield::Hand::Left;
+            let cancel = cancel || if left { input.attack || input.offhand && !offhand } else { input.offhand };
+            let held = if left { offhand } else { primary && input.attack };
+            if held && !cancel && p.can_parry() {
                 input.attack = false;
                 return input;
             }
@@ -35,7 +39,7 @@ impl World {
         }
         if self.player.act == Act::Parry {
             let p = &mut self.player;
-            if cancel || !p.can_parry() {
+            if cancel || input.offhand || !p.can_parry() {
                 p.act = Act::Idle;
                 p.ready_at = p.ready_at.larger(self.time + RECOVERY);
             } else if right && p.act_t >= SPECIAL {
@@ -62,7 +66,8 @@ impl World {
                     (p.arms.queued, p.arms.primed, p.arms.taps) = (false, false, 0);
                 } else if p.weapon == Bow || p.weapon.info().balls > 0 { input.heavy = true; }
             }
-        } else if input.combat && input.attack && !input.heavy && !cancel && free {
+        } else if input.attack && !input.heavy && !cancel && free
+            && if self.player.weapon_hand() == crate::wield::Hand::Left { offhand } else { primary && !input.offhand } {
             let p = &mut self.player;
             if p.can_parry() && self.time >= p.ready_at && p.arms.counter <= self.time {
                 (p.act, p.act_t) = (Act::Charge, 0.);

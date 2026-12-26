@@ -232,13 +232,13 @@ mod tests {
         type Does = fn(&mut Input);
         struct Nobody;
         impl Line for Nobody { fn send(&mut self, _: Peer, _: &[u8]) {} fn hear(&mut self, _: &mut Vec<u8>) -> Option<Peer> { None } }
-        let all: [(&str, Does); 18] = [("attack", |i| i.attack = true), ("offhand", |i| i.offhand = true), ("heavy", |i| i.heavy = true), ("power", |i| i.power = true), ("kick", |i| i.kick = true), ("use", |i| i.use_ = true), ("lamp", |i| i.lamp = true),
+        let all: [(&str, Does); 19] = [("attack", |i| i.attack = true), ("offhand", |i| i.offhand = true), ("offhand draw", |i| (i.offhand, i.offhand_draw) = (true, true)), ("heavy", |i| i.heavy = true), ("power", |i| i.power = true), ("kick", |i| i.kick = true), ("use", |i| i.use_ = true), ("lamp", |i| i.lamp = true),
             ("bar", |i| i.bar = true), ("mark", |i| i.mark = true), ("drop key", |i| i.drop_key = true), ("bag", |i| i.bag = true), ("next", |i| i.next = true), ("prev", |i| i.prev = true), ("slot", |i| i.slot = 1),
             ("toss", |i| (i.slot, i.toss) = (1, true)), ("a word to the staff", |i| i.bench = 9), ("reload", |i| i.bench = 16), ("fire", |i| i.bench = 1)];
         // What is pressed, without where one looks and goes.
         let only = |i: Input| Given::from(&Input { mx: 0., my: 0., aim: None, pitch: 0., sprint: false, ..i });
         for hz in [15, 30, 60, 144, 240] { for party in [false, true] { for (k, (name, does)) in all.iter().enumerate() { for keeps in [false, true] {
-            if keeps && k > 3 { continue; }
+            if keeps && k > 4 { continue; }
             let mut g = Game::new(&gem_art::Atlas::load(), Store::Nowhere);
             g.hub = false;
             let frame = |g: &mut Game, down: bool| {

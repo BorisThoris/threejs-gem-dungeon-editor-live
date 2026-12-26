@@ -11,7 +11,7 @@ impl Out {
     /// Seven bits at a time, the low ones first: small numbers are short.
     pub fn count(&mut self, v: u32) { self.bits(v.into()); }
     pub(crate) fn bits(&mut self, mut v: u64) {
-        debug_assert!(v < 1 << 35);
+        debug_assert!(v < 1 << 36);
         while v > 127 { self.n8(v as u8 | 128); v >>= 7; }
         self.n8(v as u8);
     }
@@ -33,7 +33,12 @@ impl<'a> In<'a> {
     pub fn count(&mut self) -> Option<u32> { u32::try_from(self.bits()?).ok() }
     pub(crate) fn bits(&mut self) -> Option<u64> {
         let mut v = 0u64;
-        for k in 0..5 { let b = self.n8()?; v |= ((b & 127) as u64) << (7 * k); if b < 128 { return Some(v); } }
+        for k in 0..6 {
+            let b = self.n8()?;
+            if k == 5 && b > 1 { return None; }
+            v |= ((b & 127) as u64) << (7 * k);
+            if b < 128 { return Some(v); }
+        }
         None
     }
     pub fn off(&mut self, from: u32) -> Option<u32> { let z = self.count()?; Some(from.wrapping_add((z >> 1) ^ (z & 1).wrapping_neg())) }

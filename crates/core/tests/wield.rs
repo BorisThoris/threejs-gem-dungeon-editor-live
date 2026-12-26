@@ -39,6 +39,49 @@ fn either_hand_attacks_with_the_weapon_assigned_to_it() {
 }
 
 #[test]
+fn the_offhand_can_tap_or_draw_without_spending_the_right_hands_recovery() {
+    for charged in [false, true] {
+        let mut w = bare();
+        assert!(w.equip_in(Hand::Left, Weapon::Knife).is_empty());
+        let right_ready = w.time + 2.;
+        w.player.ready_at = right_ready;
+        let left = Input { offhand: true, offhand_draw: true, ..Default::default() };
+        step(&mut w, left);
+        assert_eq!((w.player.act, w.player.weapon_hand(), w.player.weapon), (Act::Charge, Hand::Left, Weapon::Knife));
+        if charged {
+            let ticks = (w.player.charge_time() / gem_core::tuning::DT).ceil() as usize + 2;
+            for _ in 0..ticks { step(&mut w, left); }
+        }
+        assert_eq!(w.player.act, Act::Charge);
+        assert!(!w.events.iter().any(|e| e.kind == Ev::Swing));
+        step(&mut w, Input::default());
+        assert_eq!((w.player.act, w.player.arms.charged()), (Act::Attack, charged));
+        for _ in 0..40 { step(&mut w, Input::default()); }
+        let swings: Vec<_> = w.events.iter().filter(|e| e.kind == Ev::Swing).collect();
+        assert_eq!(swings.len(), 1);
+        assert_eq!(swings[0].n as usize, Weapon::Knife as usize);
+        assert_eq!(swings[0].charged_swing(), charged);
+        assert_eq!(w.player.weapon_in(Hand::Right), Some(Weapon::Sword));
+        step(&mut w, Input { attack: true, ..Default::default() });
+        assert_eq!(w.player.weapon_hand(), Hand::Left, "the right hand is still recovering");
+        while w.time < right_ready { step(&mut w, Input::default()); }
+        step(&mut w, Input { attack: true, ..Default::default() });
+        assert_eq!((w.player.act, w.player.weapon_hand()), (Act::Attack, Hand::Right));
+    }
+}
+
+#[test]
+fn a_left_draw_is_cancelled_by_a_right_attack_without_sending_the_knife() {
+    let mut w = bare();
+    assert!(w.equip_in(Hand::Left, Weapon::Knife).is_empty());
+    step(&mut w, Input { offhand: true, offhand_draw: true, ..Default::default() });
+    assert_eq!(w.player.act, Act::Charge);
+    step(&mut w, Input { attack: true, combat: true, ..Default::default() });
+    for _ in 0..35 { step(&mut w, Input::default()); }
+    assert!(w.events.iter().all(|e| e.kind != Ev::Swing || e.n as usize != Weapon::Knife as usize));
+}
+
+#[test]
 fn a_long_weapon_lowers_the_lantern_and_takes_back_its_support_hand_for_a_blow() {
     for hand in Hand::ALL {
         let mut w = bare();
@@ -125,8 +168,8 @@ fn two_torches_can_be_lit_and_tended_separately() {
     for hand in Hand::ALL { assert!(w.player.torch_held(hand).unwrap().lit); }
     let lights = w.lights.iter().filter(|l| l.kind == gem_core::LightKind::Torch).count();
     assert_eq!(lights, 2);
-    step(&mut w, Input { offhand: true, ..Default::default() });
-    step(&mut w, Input { offhand: true, ..Default::default() });
+    step(&mut w, Input { offhand: true, offhand_draw: true, ..Default::default() });
+    step(&mut w, Input { offhand: true, offhand_draw: true, ..Default::default() });
     assert!(!w.player.torch_held(Hand::Left).unwrap().lit);
     assert!(w.player.torch_held(Hand::Right).unwrap().lit);
     step(&mut w, Input::default());
@@ -175,7 +218,7 @@ fn a_gun_reports_the_muzzle_of_either_hand() {
         w.player.weapons.push(Weapon::Pistol);
         assert!(w.equip_in(h, Weapon::Pistol).is_empty());
         for _ in 0..30 { step(&mut w, Input::default()); }
-        step(&mut w, Input { attack: h == Hand::Right, offhand: h == Hand::Left, ..Default::default() });
+        step(&mut w, Input { attack: h == Hand::Right, offhand: h == Hand::Left, offhand_draw: h == Hand::Left, ..Default::default() });
         for _ in 0..35 { step(&mut w, Input::default()); }
         let fired = w.events.iter().find(|e| e.kind == Ev::Shoot).expect("one pistol shot");
         assert_eq!(fired.left_shot(), h == Hand::Left);

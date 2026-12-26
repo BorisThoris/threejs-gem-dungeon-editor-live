@@ -369,6 +369,7 @@ impl Hands {
         if i.mx == 0. && i.my == 0. && self.device != Device::Touch { self.running = false; }
         if self.offhand_cancelled { i.offhand = false; }
         else { i.offhand |= offhand_held; }
+        i.offhand_draw = i.offhand;
         let offhand = offhand_held && !self.offhand_cancelled;
         self.offhand_cancelled &= offhand_held || self.mouse_held[1];
         let right = self.device == Device::Keyboard && self.mouse_held[1] && !self.offhand_cancelled;
@@ -581,7 +582,7 @@ mod tests {
         let key = keys::key(s.keys[Bind::Offhand as usize]).unwrap();
         h.key(key, true, false, &s, false);
         let (i, p, _) = h.take(0.01, &s);
-        assert!(i.offhand && p.offhand && !i.combat);
+        assert!(i.offhand && i.offhand_draw && p.offhand && !i.combat);
     }
 
     /// Pressed and let go within one picture it is a blow and nothing is held; kept down it is both, whichever hand it is. So is the power.
