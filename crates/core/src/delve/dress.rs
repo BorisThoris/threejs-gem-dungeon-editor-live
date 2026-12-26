@@ -1,4 +1,4 @@
-//! What stands where, and who waits there. The drawings say what a place could hold; this decides what it does, with the
+//! What stands where, and who waits there. The layout says what a place could hold; this decides what it does, with the
 //! whole floor's economy, light and pressure in view.
 
 pub mod goal;
@@ -526,7 +526,11 @@ impl Dresser<'_> {
         lairs.sort_unstable();
         let (lair, (x, y)) = lairs.into_iter().rev().find_map(|(_, r)| {
             let (cx, cy) = centre(self, r);
-            self.spot(r, 9, |_, x, y| -((x - cx).abs() + (y - cy).abs()) as f32).map(|p| (r, p))
+            let (x, y) = self.spot(r, 9, |_, x, y| -((x - cx).abs() + (y - cy).abs()) as f32)?;
+            // A long route may fold back beside the entrance.
+            let (dx, dy) = (x as f32 + 0.5 - self.p.f.start.0, y as f32 + 0.5 - self.p.f.start.1);
+            let far = crate::tuning::WARDEN_FROM_START;
+            (dx * dx + dy * dy >= far * far).then_some((r, (x, y)))
         })?;
         self.mob(MobKind::Warden, lair, x, y);
 

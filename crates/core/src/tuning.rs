@@ -82,6 +82,8 @@ pub const WARDEN_STAGGER: f32 = 3.5;
 pub const WARDEN_RETURNS: f32 = 60.;
 /// On the first floor it keeps to its own room so long, unless whoever came down rouses it or is heard.
 pub const WARDEN_KEEPS: f32 = 120.;
+/// Minimum distance in tiles from the entrance to a sleeping Warden.
+pub const WARDEN_FROM_START: f32 = 20.;
 /// There, too, it turns away when it has struck twice within `WARDEN_HUNT`, or when one life is left, and minds nothing for `WARDEN_TURNS`.
 pub const WARDEN_HUNT: f32 = 30.;
 pub const WARDEN_TURNS: f32 = 25.;

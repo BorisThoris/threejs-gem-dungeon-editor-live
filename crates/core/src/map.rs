@@ -449,7 +449,7 @@ impl Floor {
         if self.depth == FLOORS && !self.spawns.iter().any(|m| m.kind == MobKind::Keeper && m.room == self.exit_room && near(m, self.exit, 3.5)) { return no("no Keeper by the stair".into()); }
         let walk = self.steps(self.start);
         for m in &self.spawns {
-            let far = if m.kind == MobKind::Warden { 20. } else { 5. };
+            let far = if m.kind == MobKind::Warden { crate::tuning::WARDEN_FROM_START } else { 5. };
             if m.kind == MobKind::Bonehand && crate::nav::clear(self, self.start.0, self.start.1, m.x, m.y, false) { return no("a sleeper can be seen from the way in".into()); }
             if near(m, self.start, far) { return no(format!("{:?} waits at the way in", m.kind)); }
             let i = self.idx(m.x, m.y);
