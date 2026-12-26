@@ -133,6 +133,15 @@ impl World {
     }
     /// Where the place that is here lies among all the others. Nothing until somebody has asked what is under it.
     pub fn lie_here(&self) -> Option<Lie> { self.links().lies.iter().find(|l| l.0 == self.floor.place).map(|l| l.1) }
+    /// The world column and the tile it meets on the next floor. The two floor plans
+    /// have different origins. Inspecting the rock and breaking through must agree.
+    pub(crate) fn ground_column(&self, tile: usize) -> ((i32, i32), (i32, i32)) {
+        let local = (tile as i32 % self.floor.w, tile as i32 / self.floor.w);
+        if !self.breaks() { return (local, local); }
+        let world = self.links().lie(self.floor.place).over(local.0, local.1);
+        let below = self.links().lie(PlaceId::of(self.depth + 1, self.cycle));
+        (world, below.under(world.0, world.1))
+    }
     /// The ground of a tile gives way. If something is open right under it, or so close that the rest goes along, there is a hole from now on; if not, it
     /// is a pit, and what is at the bottom of that is rock. Thin ground has a hollow under it, however deep.
     fn opens_up(&mut self, tile: usize, hollow: bool) -> bool {
@@ -140,10 +149,9 @@ impl World {
         if !self.below_wakes() { return false; }
         let (from, to) = (self.floor.place, PlaceId::of(self.depth + 1, self.cycle));
         let (a, b) = (self.links().lie(from), self.links().lie(to));
-        let o = a.over(x, y);
-        let q = b.under(o.0, o.1);
+        let (o, q) = self.ground_column(tile);
         let ground = self.floor.ground[tile] + a.nought as f32 / CELLS as f32;
-        let roof = self.place_within(to, |w| w.floor.inside(q.0, q.1).then(|| (q.1 * w.floor.w + q.0) as usize).filter(|j| w.floor.tiles[*j].open()).map(|j| w.floor.ceil[j])).flatten();
+        let roof = self.place_within(to, |w| w.floor.inside(q.0, q.1).then(|| (q.1 * w.floor.w + q.0) as usize).filter(|j| w.floor.tiles[*j].open() && !crate::picks::shuts(&w.floor, *j)).map(|j| w.floor.ceil[j])).flatten();
         let Some(roof) = roof.map(|r| r + b.nought as f32 / CELLS as f32).filter(|r| hollow || ground - r <= WHOLE + 0.15) else { return false };
         // One is through half way between the two.
         let at = ((ground + roof) * 0.5 * CELLS as f32).floor() as i32;

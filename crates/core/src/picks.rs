@@ -19,7 +19,7 @@ impl Piece {
     pub fn digs(&self) -> bool { !self.thrusts() && goes_in(self.force()) > 0. }
 }
 /// A room nobody gets into but by its own door.
-fn shuts(f: &Floor, i: usize) -> bool { f.room_at[i] >= 0 && matches!(f.rooms[f.room_at[i] as usize].kind, RoomKind::Vault | RoomKind::Secret | RoomKind::Arena | RoomKind::Trap | RoomKind::Boss) }
+pub(crate) fn shuts(f: &Floor, i: usize) -> bool { f.room_at[i] >= 0 && matches!(f.rooms[f.room_at[i] as usize].kind, RoomKind::Vault | RoomKind::Secret | RoomKind::Arena | RoomKind::Trap | RoomKind::Boss) }
 
 impl World {
     /// How well what is in hand digs: 0 for a blade, about 1 for a pick with a good point.
@@ -151,8 +151,8 @@ impl World {
     }
     /// Whether what lies under a tile is a room that locks, hides or shuts somebody in.
     fn shut_below(&mut self, at: usize) -> bool {
-        let (x, y) = (at as i32 % self.floor.w, at as i32 / self.floor.w);
-        self.below().is_some_and(|f| x < f.w && y < f.h && shuts(f, (y * f.w + x) as usize))
+        let (_, (x, y)) = self.ground_column(at);
+        self.below().is_some_and(|f| f.inside(x, y) && shuts(f, (y * f.w + x) as usize))
     }
     /// The hole goes down a hand's breadth, where that leaves no step nobody can take.
     fn pit_sinks(&mut self, at: usize, by: f32) {
@@ -205,4 +205,38 @@ impl World {
         self.take_up(id);
         self.player.ready_at = 0.;
     }
+}
+
+/// Local coordinates on two generated floors can disagree about a locked room in both directions.
+#[cfg(test)]
+#[test]
+fn the_pick_and_a_breach_meet_the_same_room_below() {
+    use crate::places::PlaceId;
+    let mut seen = [false; 2];
+    for seed in 0..8 {
+        let mut w = World::lab_breaks(seed);
+        let to = PlaceId::of(w.depth + 1, w.cycle);
+        let (a, b) = (w.lie_here().unwrap(), w.links().lie(to));
+        let f = w.below().unwrap().clone();
+        for i in 0..w.floor.tiles.len() {
+            if w.floor.tiles[i] != Tile::Floor || shuts(&w.floor, i) { continue; }
+            let (x, y) = (i as i32 % w.floor.w, i as i32 / w.floor.w);
+            let world = a.over(x, y);
+            let q = b.under(world.0, world.1);
+            let blocked = |x, y| f.inside(x, y) && shuts(&f, (y * f.w + x) as usize);
+            let expected = blocked(q.0, q.1);
+            if !f.inside(q.0, q.1) {
+                assert!(!w.shut_below(i));
+                continue;
+            }
+            if blocked(x, y) == expected || seen[expected as usize] || f.tiles[(q.1 * f.w + q.0) as usize] != Tile::Floor { continue; }
+            assert_eq!(w.shut_below(i), expected, "seed {seed}: ({x},{y}) over {q:?}");
+            let opened = w.floor_opens(&[i], true);
+            assert_eq!(opened, usize::from(!expected), "seed {seed}: ({x},{y}) over {q:?}");
+            assert_eq!(w.shut_below(i), expected, "the awake room must agree with the survey");
+            seen[expected as usize] = true;
+            if seen == [true; 2] { return; }
+        }
+    }
+    panic!("expected both kinds of offset between generated rooms, saw {seen:?}");
 }
