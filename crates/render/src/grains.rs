@@ -14,6 +14,7 @@ use crate::state;
 use gem_core::ether::{Body, Grain, Mind};
 use gem_core::inspect::Lens;
 use gem_core::map::DOOR_H;
+use gem_core::season::{leaf_life, leaf_step};
 use gem_core::{Ev, Event, tuning::DT};
 use gem_matter::{Act, Figure, GRAIN, Part, R, Slot, Stuff, V, bank, plan, pose, yaw};
 
@@ -92,7 +93,7 @@ const SLIM: u32 = 20;
 const LEAF: u32 = 24;
 /// How many grains across one is that has come off.
 const LEAF_FLIES: f32 = 2.2;
-fn leafy(k: f32) -> u32 { if k == 1. { 0 } else { (1 + (k.clamp(0., 2.) * 127.).round() as u32) << LEAF } }
+fn leafy(k: f32) -> u32 { let age = leaf_step(k); if age == 127 { 0 } else { (1 + age as u32) << LEAF } }
 
 /// What lives on the card.
 struct Card { slots: Texture, rows: u32, bones: Texture, heads: Texture, skins: Texture, group: BindGroup }
@@ -327,14 +328,16 @@ impl Grains {
             let (at, room) = old.unwrap_or((self.slots.len() as u32, slots.len() as u32));
             if old.is_some() { self.sent = self.sent.min(at as usize); } else { self.slots.resize((at + room) as usize, [0; 4]); }
             let mut to = vec![0; slots.len()];
-            // A petal gives off no light: there it says when it lets go.
+            // Leaves and petals give off no light. That byte says when they are out.
             let petals = gem_matter::tree::petals(f);
-            let lets = |i: usize, glow: u8| if petals.contains(&i) { gem_core::petals::lets_go(i - petals.start, petals.len()) } else { glow };
             for (j, &i) in order.iter().enumerate() {
                 let s = &slots[i as usize];
                 to[i as usize] = j as u32;
                 let n = s.normal;
-                self.slots[at as usize + j] = [q(s.at.0) | q(s.at.1) << 16, q(s.at.2) | (s.part as u32) << 16 | if s.thin { THIN } else { 0 }, byte(n.0) | byte(n.1) << 8 | byte(n.2) << 16 | (gloss(s.stuff) as u32 | shape(s)) << 24, s.rgb[0] as u32 | (s.rgb[1] as u32) << 8 | (s.rgb[2] as u32) << 16 | (lets(i as usize, s.glow) as u32) << 24];
+                let top = if s.thin && s.stuff == Stuff::Leaf { leaf_life(s) }
+                    else if petals.contains(&(i as usize)) { gem_core::petals::lets_go(i as usize - petals.start, petals.len()) }
+                    else { s.glow };
+                self.slots[at as usize + j] = [q(s.at.0) | q(s.at.1) << 16, q(s.at.2) | (s.part as u32) << 16 | if s.thin { THIN } else { 0 }, byte(n.0) | byte(n.1) << 8 | byte(n.2) << 16 | (gloss(s.stuff) as u32 | shape(s)) << 24, s.rgb[0] as u32 | (s.rgb[1] as u32) << 8 | (s.rgb[2] as u32) << 16 | (top as u32) << 24];
             }
             let shell = slots.iter().filter(|s| !s.core).count() as u32;
             let trunk = slots.iter().filter(|s| is_stem(s)).count() as u32;
@@ -701,6 +704,21 @@ mod tests {
             assert_ne!((code[2] >> 24) & 15, 1);
             assert_eq!(code[3] >> 24, gem_core::petals::lets_go(k, range.len()) as u32);
         }
+    }
+    #[test]
+    fn a_leaf_keeps_its_life_when_its_slot_moves_on_the_card() {
+        let mut draw = Grains::default();
+        let f = Figure::Oak;
+        draw.fig(f);
+        let fig = draw.figs[f as usize].as_ref().unwrap();
+        let mut moved = false;
+        for (i, s) in plan(f).slots.iter().enumerate().filter(|(_, s)| s.thin && s.stuff == Stuff::Leaf) {
+            let j = fig.to[i];
+            moved |= i != j as usize;
+            let code = draw.slots[(fig.at + j) as usize];
+            assert_eq!(code[3] >> 24, leaf_life(s) as u32, "{i} moved to {j}");
+        }
+        assert!(moved);
     }
     use gem_matter::sheet;
     /// Two surfaces in one plane fight over every pixel of it.

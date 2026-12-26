@@ -133,9 +133,11 @@ fn shines(rgb: vec3f, heat: f32) -> Hot {
     }
     let s = textureLoad(slots, texel(h0.y + j), 0);
     var rgb = vec3f(f32(s.w & 255u), f32((s.w >> 8u) & 255u), f32((s.w >> 16u) & 255u)) / 255.0;
-    var glow = f32(s.w >> 24u) / 255.0;
     var heat = 0u;
     var gloss = (s.z >> 24u) & 15u;
+    let thin = (s.y >> 31u) != 0u;
+    let blade = thin && gloss == 1u;
+    var glow = select(f32(s.w >> 24u) / 255.0, 0.0, blade);
     var holds = false;
     if (h0.w != 0xffffffffu) {
         let q = both.x;
@@ -152,7 +154,6 @@ fn shines(rgb: vec3f, heat: f32) -> Hot {
     let local = vec3f(f32(s.x & 65535u), f32(s.x >> 16u), f32(s.y & 65535u)) / 4096.0 - 8.0;
     let normal = (vec3f(f32(s.z & 255u), f32((s.z >> 8u) & 255u), f32((s.z >> 16u) & 255u)) - 127.0) / 127.0;
     let b = (h0.z + ((s.y >> 16u) & 0x7fffu)) * 3u;
-    let thin = (s.y >> 31u) != 0u;
     let r0 = textureLoad(bones, texel(b), 0);
     let r1 = textureLoad(bones, texel(b + 1u), 0);
     let r2 = textureLoad(bones, texel(b + 2u), 0);
@@ -172,8 +173,6 @@ fn shines(rgb: vec3f, heat: f32) -> Hot {
     let flags = h2.w;
     // What it does in the wind, and how deep snow lies on it: `sways_and_bears`.
     let sways = fract(bitcast<f32>(h3.z)); let snow = floor(bitcast<f32>(h3.z)) / 100.0;
-    // A leaf: thin, and it has the gloss of one, which a twig has not.
-    let blade = thin && ((s.z >> 24u) & 15u) == 1u;
     let needle = blade && (s.z >> 29u) == 7u;
     let petal = thin && !blade && (s.z >> 29u) == 7u;
     if (petal) {
@@ -184,13 +183,14 @@ fn shines(rgb: vec3f, heat: f32) -> Hot {
     }
     var grown = 1.0;
     if (blade && (flags >> 24u) != 0u) {
-        // Where its tree is in the year: each leaf comes, turns and lets go in its own time.
-        let year = f32((flags >> 24u) - 1u) / 127.0;
-        let whim = hash(vec2f(f32(j), 23.0));
-        if (year <= whim * 0.8 || year >= 1.3 + whim * 0.7) { return o; }
-        grown = clamp((year - whim * 0.8) * 5.0, 0.3, 1.0);
+        // The same lifetime that lets this leaf into the crown's shadow.
+        let age = (flags >> 24u) - 1u;
+        let opens = ((s.w >> 24u) & 15u) * 8u;
+        let falls = 128u + (s.w >> 28u) * 8u;
+        if (age <= opens || age >= falls) { return o; }
+        grown = clamp(f32(age - opens) * (5.0 / 127.0), 0.3, 1.0);
         // The green goes, and what was under it shows: gold where the leaf was pale, rust where it was dark.
-        let turned = clamp((year - 1.0 - whim * 0.6) * 6.0, 0.0, 1.0);
+        let turned = clamp(((f32(age) - 127.0) / f32(falls - 127u) - 0.25) * 2.0, 0.0, 1.0);
         rgb = mix(rgb, mix(vec3f(0.24, 0.10, 0.05), vec3f(0.90, 0.66, 0.18), smoothstep(0.1, 0.7, max(rgb.r, rgb.g))), floor(turned * 4.0) / 4.0);
     }
     if (sways > 0.0) {

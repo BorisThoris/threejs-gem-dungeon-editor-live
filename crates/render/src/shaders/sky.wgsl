@@ -26,8 +26,8 @@ fn crowns(p: vec3f, to: vec3f) -> f32 {
     if (p.z > high(vec2i(floor(p.xy)), 0).x + UNDER) { return 1.0; }
     // As high as so many eighths: from one picture to the next a height is not known more finely than that.
     let at = p.xy + to.xy * ((PLANE - round(p.z * 8.0) / 8.0) / max(to.z, LOWEST));
-    // Leaves give with the wind.
-    let l = vec2i(floor((at + g.wind.xy * sin(dot(at, vec2f(0.3, 0.2)) - g.wind.w) * 0.02) * 16.0));
+    // Sample behind the drift of a crown in the same gust that bends its boughs.
+    let l = vec2i(floor((at - blows_at(at) * 0.02) * 16.0));
     if (any(l < vec2i(0)) || any(l >= vec2i(g.out_.zw) * 16)) { return 1.0; }
     let four = vec4u(round(textureLoad(ground, vec2i(l.x >> 2u, SHADES + (l.y >> 3u)), 0) * 255.0));
     let bit = u32((l.y & 1) * 4 + (l.x & 3));

@@ -3240,6 +3240,9 @@ pub mod season {
     /// Leaf opening in 127ths when the first and last petals come off, and how long each is out.
     pub const LETS_GO: (u8, u8) = (89, 126);
     pub const LASTS: u8 = 57;
+    /// The latest opening and the earliest and latest fall, in eighths of the packed leaf age. For individual leaf grains.
+    pub const LEAF_OPENS: f32 = 12.;
+    pub const LEAF_FALLS: (f32, f32) = (5., 15.);
     /// Days in one of the four, and where in the year the first morning is: 0 is the middle of spring, 1 of summer.
     pub const DAYS: f64 = 6.;
     pub const FIRST: f64 = 0.6;

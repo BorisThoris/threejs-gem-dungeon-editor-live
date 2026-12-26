@@ -8,13 +8,11 @@ use gem_matter::same::{Same, Alike};
 use crate::ether::{Body, Grain};
 use crate::map::ThingKind;
 use crate::props::stand;
-use crate::season::{lies_at, own};
+use crate::season::{leaf_step, lies_at, own};
 use crate::state::*;
 use crate::tuning::{litter::*, season::*};
 use gem_matter::{Figure, Part, Stuff, V, plan, tree::petals};
 
-/// How far a leaf has opened, as the picture has it.
-pub(crate) fn step(leaf: f32) -> u8 { (leaf.clamp(0., 2.) * 127.).round() as u8 }
 /// How far open the bush is when the `k`th of `n` lets go, in 127ths.
 pub fn lets_go(k: usize, n: usize) -> u8 { LETS_GO.1 - ((LETS_GO.1 - LETS_GO.0) as usize * k / n.max(1)) as u8 }
 fn out(now: u8, lets: u8) -> bool { now < lets && now + LASTS >= lets }
@@ -23,14 +21,14 @@ fn gone(leaf: f32) -> f32 { ((leaf * 127. - LETS_GO.0 as f32) / (LETS_GO.1 - LET
 /// Those that are not out are not on it.
 pub(crate) fn only_out(f: Figure, b: &mut Body, leaf: f32) {
     let all = petals(f);
-    for (k, i) in all.clone().enumerate() { if !out(step(leaf), lets_go(k, all.len())) { b.drop(&plan(f).slots[i], i); } }
+    for (k, i) in all.clone().enumerate() { if !out(leaf_step(leaf), lets_go(k, all.len())) { b.drop(&plan(f).slots[i], i); } }
 }
 
 impl World {
     /// How many petals are on something rooted here.
     pub fn petals_on(&self, thing: usize) -> usize {
         if self.floor.things[thing].gone || self.floor.things[thing].kind != ThingKind::Bush { return 0; }
-        let (all, now, p) = (petals(Figure::Bush), step(self.leaves.of(thing)), self.prop(thing));
+        let (all, now, p) = (petals(Figure::Bush), leaf_step(self.leaves.of(thing)), self.prop(thing));
         all.clone().enumerate().filter(|(k, i)| p.map_or(out(now, lets_go(*k, all.len())), |p| p.body.skin[*i].held)).count()
     }
     /// The land has been opened. Those that let go last lie there still, each under where it was.
@@ -40,7 +38,7 @@ impl World {
         let all = petals(Figure::Bush);
         let lies = (lies_at(self.sky.days(), BELOW * self.sky.hearth(t.x, t.y), own(thing), gone, TENDER) * all.len() as f32) as usize;
         if lies == 0 { return; }
-        let now = step(self.leaves.of(thing));
+        let now = leaf_step(self.leaves.of(thing));
         let mut parts = vec![];
         let Some(f) = stand(&self.floor.things[thing], 0., &mut parts) else { return };
         // In summer all have gone; those out now, and those to come, have not.
@@ -50,7 +48,7 @@ impl World {
     /// A leaf on it is so much older than it was.
     pub(crate) fn petals_step(&mut self, thing: usize, was: f32, now: f32) {
         if self.floor.things[thing].gone || self.floor.things[thing].kind != ThingKind::Bush { return; }
-        let (was, now) = (step(was), step(now));
+        let (was, now) = (leaf_step(was), leaf_step(now));
         // Outside blossom time there is no body to pose or detach.
         if was == now || was.smaller(now) >= LETS_GO.1 || was.larger(now) < LETS_GO.0 - LASTS { return; }
         let all = petals(Figure::Bush);
@@ -79,7 +77,7 @@ impl World {
         for n in 0..self.lost.len() {
             let l = &self.lost[n];
             if l.figure != Figure::Bush || !all.clone().any(|i| l.body.skin[i].held) { continue; }
-            let now = step(self.leaf_by(l.figure, l.at.0, l.at.1));
+            let now = leaf_step(self.leaf_by(l.figure, l.at.0, l.at.1));
             let mut parts = vec![];
             self.lost_parts(l, 0., &mut parts);
             for (k, i) in all.clone().enumerate() {

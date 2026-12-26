@@ -414,7 +414,7 @@ impl Scene {
         for t in f.things.iter().filter(|t| t.kind == ThingKind::Grate) { mix(&mut self.keys[t.room], (gem_core::grates::foot(t) * 4000.) as u64 | (t.id as u64) << 16); }
         for t in f.things.iter().filter(|t| t.kind == ThingKind::Pendulum) { mix(&mut self.keys[t.room], (gem_core::pendulums::share(t) * 4000.) as u64 | (t.id as u64) << 16); }
         // A leaf's year goes on slowly, and is looked at again now and then.
-        if let Some(w) = s.world { for (i, leaf) in w.leaves.all() { if let Some(t) = f.things.get(i) { mix(&mut self.keys[t.room], (leaf * 16.) as u64); } } }
+        if let Some(w) = s.world { for (i, leaf) in w.leaves.all() { if let Some(t) = f.things.get(i) { mix(&mut self.keys[t.room], gem_core::season::leaf_step(leaf) as u64); } } }
         if let Some(w) = s.world { for p in &w.props { mix(&mut self.keys[f.things[p.thing].room], 91 + p.thing as u64); } }
         // The lens draws some of them by themselves.
         let load = out.looks_at_load();

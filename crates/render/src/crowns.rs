@@ -6,6 +6,7 @@ use crate::level::{Level, MAP};
 use gem_core::map::{Floor, Thing};
 use gem_core::places::Which;
 use gem_core::props::{Prop, stance, stand};
+use gem_core::season::{leaf_life, leaf_out, leaf_step};
 use gem_core::{World, elder::is_elder, green::is_tree};
 use gem_matter::{Figure, Part, Stuff, plan};
 
@@ -27,7 +28,7 @@ const NEAR: f32 = 14.;
 
 /// What a shade was laid from.
 #[derive(Clone, Copy, PartialEq)]
-struct Key { sun: [i32; 3], leaf: i32, rev: u32, figure: Figure, at: [i32; 3] }
+struct Key { sun: [i32; 3], leaf: u8, rev: u32, figure: Figure, at: [i32; 3] }
 struct Shade { id: usize, key: Key, /// Which tiles it is on, and the bits of each, row by row.
     from: (i32, i32), size: (i32, i32), bits: Vec<[u32; 8]> }
 /// Tiles that are not as they were: from where, and how many.
@@ -63,11 +64,11 @@ impl Crowns {
             let prop = w.prop(t.id);
             let Some((figure, _)) = stance(t) else { continue };
             let ground = level.ground_at(t.x, t.y);
-            let key = Key { sun: sun.map(|v| (v * FINE).round() as i32), leaf: (w.leaves.of(t.id) * 127.) as i32, rev: prop.map_or(0, |p| p.body.rev + 1), figure, at: [t.x, t.y, ground - prop.map_or(0., |p| p.sunk)].map(|v| (v * 64.) as i32) };
+            let key = Key { sun: sun.map(|v| (v * FINE).round() as i32), leaf: leaf_step(w.leaves.of(t.id)), rev: prop.map_or(0, |p| p.body.rev + 1), figure, at: [t.x, t.y, ground - prop.map_or(0., |p| p.sunk)].map(|v| (v * 64.) as i32) };
             let was = self.all.iter().position(|s| s.id == t.id);
             if was.is_some_and(|k| self.all[k].key == key) { continue; }
             laid += 1;
-            let s = lay(t, prop, key, w.leaves.of(t.id), ground, sun, (f.w, f.h), &mut self.parts);
+            let s = lay(t, prop, key, ground, sun, (f.w, f.h), &mut self.parts);
             let (from, size) = (s.from, s.size);
             let old = match was { Some(k) => { let old = std::mem::replace(&mut self.all[k], s); (old.from, old.size) } None => { self.all.push(s); (from, (0, 0)) } };
             anew.extend(self.merge(f, old.0, old.1));
@@ -98,23 +99,16 @@ impl Crowns {
         u32::from_le_bytes(self.card[b / 8 * WIDE + a / 4]) >> (b % 8 * 4 + a % 4) & 1 == 1
     }
 }
-/// As `hash` in common.wgsl: a leaf that is not drawn throws no shade.
-fn whim(j: usize) -> f32 {
-    let p = [j as f32, 23., j as f32].map(|v| (v * 0.1031).fract());
-    let more = p[0] * (p[1] + 33.33) + p[1] * (p[2] + 33.33) + p[2] * (p[0] + 33.33);
-    let q = p.map(|v| v + more);
-    ((q[0] + q[1]) * q[2]).fract()
-}
 /// Everything of one tree that is over a head, thrown on the level.
 #[allow(clippy::too_many_arguments)]
-fn lay(t: &Thing, prop: Option<&Prop>, key: Key, year: f32, ground: f32, sun: [f32; 3], floor: (i32, i32), parts: &mut Vec<Part>) -> Shade {
+fn lay(t: &Thing, prop: Option<&Prop>, key: Key, ground: f32, sun: [f32; 3], floor: (i32, i32), parts: &mut Vec<Part>) -> Shade {
     let none = Shade { id: t.id, key, from: (0, 0), size: (0, 0), bits: vec![] };
     let Some(f) = stand(t, prop.map_or(0., |p| p.sunk), parts) else { return none };
     let steep = sun[2].max(LOWEST);
     let mut lumps: Vec<(i32, i32)> = vec![];
     for (j, s) in plan(f).slots.iter().enumerate() {
         if s.core || prop.is_some_and(|p| p.body.skin.get(j).is_some_and(|k| !k.held)) { continue; }
-        if s.thin && s.stuff == Stuff::Leaf && year != 1. { let own = whim(j); if year <= own * 0.8 || year >= 1.3 + own * 0.7 { continue; } }
+        if s.thin && s.stuff == Stuff::Leaf && !leaf_out(key.leaf, leaf_life(s)) { continue; }
         let p = parts[s.part as usize].put(s.at);
         if p.2 < UNDER { continue; }
         let far = (PLANE - p.2 - ground) / steep;
@@ -173,6 +167,35 @@ mod tests {
         assert!((0..40).all(|_| c.frame(Some(&w), &l, [12., 12., 1.6], other).is_empty()));
         // It ends where the sky does.
         assert!(Crowns::default().frame(None, &l, [0.; 3], SUN).is_empty());
+    }
+    #[test]
+    fn a_leaf_stops_shading_when_it_goes_and_a_bough_still_shades() {
+        let (mut w, l, _) = wood(1.);
+        let t = w.floor.things.iter().find(|t| t.kind == gem_core::map::ThingKind::Oak).unwrap().clone();
+        w.lab_chip(t.id);
+        let mut prop = w.prop(t.id).unwrap().clone();
+        let mut parts = vec![];
+        let f = stand(&t, prop.sunk, &mut parts).unwrap();
+        let slots = &plan(f).slots;
+        let lump = |s: &gem_matter::Slot| {
+            let p = parts[s.part as usize].put(s.at);
+            [p.0, p.1].map(|v| (v * LUMPS as f32).floor() as i32)
+        };
+        let high = |s: &gem_matter::Slot| !s.core && parts[s.part as usize].put(s.at).2 > UNDER;
+        let leaf = slots.iter().position(|s| high(s) && s.thin && s.stuff == Stuff::Leaf).unwrap();
+        let bough = slots.iter().position(|s| high(s) && s.stuff == Stuff::Wood && lump(s) != lump(&slots[leaf])).unwrap();
+        for (i, skin) in prop.body.skin.iter_mut().enumerate() { skin.held = i == leaf || i == bough; }
+        let ground = l.ground_at(t.x, t.y);
+        let count = |prop: &Prop, age: u8| {
+            let key = Key { sun: [0, 0, 48], leaf: age, rev: prop.body.rev, figure: f, at: [0; 3] };
+            lay(&t, Some(prop), key, ground, [0., 0., 1.], (w.floor.w, w.floor.h), &mut vec![])
+                .bits.iter().flatten().map(|b| b.count_ones()).sum::<u32>()
+        };
+        let life = leaf_life(&slots[leaf]);
+        let (opens, falls) = ((life & 15) * 8, 128 + (life >> 4) * 8);
+        assert_eq!([opens, opens + 1, falls - 1, falls].map(|age| count(&prop, age)), [1, 2, 2, 1]);
+        prop.body.skin[leaf].held = false;
+        assert_eq!(count(&prop, 127), 1);
     }
     #[test]
     fn the_shader_has_the_same_numbers() {

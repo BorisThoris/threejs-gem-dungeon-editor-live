@@ -91,6 +91,20 @@ pub fn sward_at(days: f64, warmer: f32) -> f32 {
 /// A needle is made to stay the winter, and ages as fast as it grows.
 fn stays(k: ThingKind) -> bool { k == ThingKind::Pine }
 
+/// Where a crown is in the year. Bud is 0, full green 127, and bare 254.
+pub fn leaf_step(leaf: f32) -> u8 { (leaf.clamp(0., 2.) * 127.).round() as u8 }
+
+/// When a leaf grain opens and falls. Leaves that turn to the light open first and keep longer.
+/// The low four bits are the opening, the high four the fall from the second half of the year.
+pub fn leaf_life(s: &gem_matter::Slot) -> u8 {
+    let light = ((s.normal.2 + 1.) * 0.5).clamp(0., 1.);
+    let opens = ((1. - light) * LEAF_OPENS).round() as u8;
+    let falls = (LEAF_FALLS.0 + light * (LEAF_FALLS.1 - LEAF_FALLS.0)).round() as u8;
+    opens | (falls << 4)
+}
+/// Whether that leaf grain is open and still on the twig at this age.
+pub fn leaf_out(step: u8, life: u8) -> bool { step > (life & 15) * 8 && step < 128 + (life >> 4) * 8 }
+
 /// How much one of them is ahead of the others, -1 to 1.
 pub(crate) fn own(thing: usize) -> f32 { ((thing as u32).wrapping_mul(0x9e37_79b1) >> 16) as f32 / 32768. - 1. }
 
@@ -124,7 +138,7 @@ impl World {
         let lets = down(now) - down(self.leaves.of[i]);
         if lets > 0. || now < 1. && self.leaves.of[i] > 1. { self.sheds(i, if lets > 0. { lets } else { 1. - down(self.leaves.of[i]) }, true); }
         self.petals_step(i, self.leaves.of[i], now);
-        if (now * 127.) as u32 != (self.leaves.of[i] * 127.) as u32 || self.floor.things[i].kind == ThingKind::Bush && crate::petals::step(now) != crate::petals::step(self.leaves.of[i]) { self.leaves.rev = self.leaves.rev.wrapping_add(1); }
+        if leaf_step(now) != leaf_step(self.leaves.of[i]) { self.leaves.rev = self.leaves.rev.wrapping_add(1); }
         self.leaves.of[i] = now;
     }
     /// The wind takes a leaf off a crown now and then, one that sat loosely: it is gone from its tree, and lies where it comes down.
@@ -148,7 +162,11 @@ impl World {
         let (mut p, mut lost) = (self.unprop(i), false);
         if let Some(f) = crate::props::stand(&self.floor.things[i], p.sunk, &mut self.sim.pose) {
             let slots = &gem_matter::plan(f).slots;
-            let loose = |j: &usize| slots[*j].thin && slots[*j].stuff == gem_matter::Stuff::Leaf && p.body.skin[*j].held && p.body.skin[*j].heat == 0 && crate::ether::whim(*j) < LOOSE;
+            let age = leaf_step(self.leaves.of(i));
+            let loose = |j: &usize| {
+                let s = &slots[*j];
+                s.thin && s.stuff == gem_matter::Stuff::Leaf && p.body.skin[*j].held && p.body.skin[*j].heat == 0 && crate::ether::whim(*j) < LOOSE && leaf_out(age, leaf_life(s))
+            };
             // A crown may reach over a wall, and what hangs there has nowhere to fly.
             let clear = |at: &(usize, gem_matter::V)| self.floor.tile(at.1.0, at.1.1).open();
             let mut all: Vec<_> = (0..TRIES).map(|k| (d(3 + k) * slots.len() as f32) as usize).filter(loose).map(|j| (j, self.sim.pose[slots[j].part as usize].put(slots[j].at))).filter(clear).take(HANDFUL).collect();

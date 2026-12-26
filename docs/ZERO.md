@@ -30,7 +30,6 @@ that goes by the name of a thing or a place (21, 22, 57 to 59), and a noise that
 | 40 | Earth behind a torn wall | soil18 |
 | 42 | Ripples, cracks of ice, crust, charge and the edge of what lies in pools | water8 |
 | 43 | Streams and falls: froth, bed, wet rock, mist | water8 |
-| 44 | The shade under trees | zero3 |
 | 45 | Leaves off trees, pollen, and what flies over flowers | zero3 |
 | 49 | Wet and poisoned bodies | stuffs |
 | 52 | A ward, a wisp and the glint of a vein | myth |
@@ -130,7 +129,7 @@ are packed or told apart, the camera, the time a pose is at, and the noise itsel
 | fx.wgsl fs | 13 | 52, 57, 61 |
 | grain.wgsl square | 4 | 20 |
 | grain.wgsl vs | 3 | 0 |
-| grain.wgsl vs_body | 16 | 20, 49, 52 |
+| grain.wgsl vs_body | 15 | 20, 49, 52 |
 | grass.wgsl vs | 1 | 24 |
 | land.wgsl lumps_at | 1 | 4 |
 | land.wgsl fs_land | 4 | 4 |
@@ -162,7 +161,6 @@ are packed or told apart, the camera, the time a pose is at, and the noise itsel
 | flame.rs | 2 | 20 |
 | flies.rs | 13 | 45 |
 | company.rs | 2 | 0 |
-| crowns.rs | 3 | 44 |
 | glide.rs | 7 | 0 |
 | flung.rs | 1 | 64 |
 | fx.rs | 19 | 61, 64 |
