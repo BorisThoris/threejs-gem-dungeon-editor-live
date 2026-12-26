@@ -735,15 +735,54 @@ impl World {
     }
     pub fn with_shaft(seed: u32) -> Option<World> {
         let mut w = World::above(seed, crate::data::Delver::ALL[0]);
-        (w.links().on() || w.shaft()).then_some(w)
+        (w.links().on() || w.shaft(false)).then_some(w)
     }
-    pub(crate) fn shaft(&mut self) -> bool {
+    /// Cut both ends of a gate shaft together, after checking the starting chamber's landing.
+    fn gate_shaft(&mut self, below: &mut Lifted, lie: Lie) -> Option<Hole> {
+        let (x, y) = self.floor.gate_mouth()?;
+        let (a, b) = lie.under(x, y);
+        if !crate::lie::gate_landing(&below.floor, a, b) { return None; }
+        let ledges = [(1, 1, 0), (1, 0, 0), (0, 0, 1), (0, 1, 2)];
+        let sill = self.floor.bare_at(x as f32 + 0.5, y as f32 + 2.5);
+        let at = ((sill - SLAB) * CELLS as f32).floor() as i32;
+        let high = (at - lie.nought) as f32 / CELLS as f32;
+        let bed = below.floor.ground[(b * below.floor.w + a) as usize];
+        if high - bed > LEDGES.0 + 3. * LEDGES.1 || high + OPEN - bed < crate::heights::HEAD { return None; }
+        for (dx, dy, n) in ledges {
+            let up = ((y + dy) * self.floor.w + x + dx) as usize;
+            self.floor.ground[up] = at as f32 / CELLS as f32 - WELL;
+            self.floor.treads[up] = 0;
+            self.floor.opened.push(up);
+            let down = ((b + dy) * below.floor.w + a + dx) as usize;
+            below.floor.ceil[down] = high + OPEN;
+            below.floor.ground[down] = bed.larger(high - LEDGES.0 - n as f32 * LEDGES.1);
+            below.floor.opened.push(down);
+        }
+        Some(Hole { over: self.floor.place, under: below.floor.place, x, y, w: 2, h: 2, at })
+    }
+
+    pub(crate) fn shaft(&mut self, gate: bool) -> bool {
         let mut b = self.clone();
         b.go_under(0);
         let first = b.odds.clone();
         let known = b.lie_here();
         let mut below = b.place_lifts();
         let lie = known.unwrap_or_else(|| crate::lie::Whole::new(self.seed, &self.floor).hang(&below.floor));
+        let hole = if gate { self.gate_shaft(&mut below, lie) } else { None };
+        let Some(hole) = hole.or_else(|| self.yard_shaft(&mut below, lie)) else { return false };
+        (self.floor.tall, below.floor.tall) = (true, true);
+        (self.sim.dirty, below.sim.dirty) = (true, true);
+        below.sky.follows(&self.sky);
+        let links = &mut self.sim.links;
+        links.lies = vec![(hole.over, Lie::LAND), (hole.under, lie)];
+        links.holes.push(hole);
+        links.bind_floor(&mut self.floor);
+        links.awakens(below);
+        links.first = Some(first.into());
+        true
+    }
+
+    fn yard_shaft(&mut self, below: &mut Lifted, lie: Lie) -> Option<Hole> {
         let (wide, long) = SHAFT;
         let (yx, yy, yw, yh) = crate::land::YARD;
         // Dry and level ground up there with nothing on it nor beside it, and the same in a room under it that one gets out of.
@@ -757,7 +796,7 @@ impl World {
         let mut all: Vec<(i32, i32)> = (yy + 1..yy + yh - long).flat_map(|y| (yx + 1..yx + yw - wide).map(move |x| (x, y))).collect();
         all.sort_by_key(|&(x, y)| (far(x, y), y, x));
         let start = self.floor.start;
-        let Some((x, y)) = all.into_iter().find(|&(x, y)| { let q = lie.under(x, y); (x as f32 + 1. - start.0).hypotenuse(y as f32 + 1. - start.1) > 3. && bare(&self.floor, x, y) && room(q.0, q.1) }) else { return false };
+        let (x, y) = all.into_iter().find(|&(x, y)| { let q = lie.under(x, y); (x as f32 + 1. - start.0).hypotenuse(y as f32 + 1. - start.1) > 3. && bare(&self.floor, x, y) && room(q.0, q.1) })?;
         let i = |f: &Floor, x: i32, y: i32| (y * f.w + x) as usize;
         let at = ((self.floor.ground[i(&self.floor, x, y)] - SLAB) * CELLS as f32).floor() as i32;
         // From one ledge down to the next, and round: a fall that costs nothing each time.
@@ -771,17 +810,7 @@ impl World {
             below.floor.ceil[down] = high + OPEN;
             below.floor.ground[down] = below.floor.ground[down].larger(high - LEDGES.0 - k as f32 * LEDGES.1);
         }
-        (self.floor.tall, below.floor.tall) = (true, true);
-        (self.sim.dirty, below.sim.dirty) = (true, true);
-        below.sky.follows(&self.sky);
-        let (a, b) = (self.floor.place, below.floor.place);
-        let links = &mut self.sim.links;
-        links.lies = vec![(a, Lie::LAND), (b, lie)];
-        links.holes.push(Hole { over: a, under: b, x, y, w: wide, h: long, at });
-        links.bind_floor(&mut self.floor);
-        links.awakens(below);
-        links.first = Some(first.into());
-        true
+        Some(Hole { over: self.floor.place, under: below.floor.place, x, y, w: wide, h: long, at })
     }
 }
 

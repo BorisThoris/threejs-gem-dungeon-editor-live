@@ -79,6 +79,18 @@ fn work(f: &Floor, plot: &Plot, (x, y): (i32, i32), (a, b): (i32, i32)) -> Vec<(
     f.walls.left(w).filter(|s| (0..2).all(|k| (s.from[k] as i32..s.to[k] as i32).contains(&g[k]))).map(|s| (first(s.from[2]), first(s.to[2]))).filter(|r| r.0 < r.1).collect()
 }
 
+/// A shaft can land in the starting chamber when its four ledges and an exit share dry, level ground.
+pub(crate) fn gate_landing(f: &Floor, x: i32, y: i32) -> bool {
+    let Some(first) = at(f, x, y) else { return false };
+    let room = f.room_at[f.idx(f.start.0, f.start.1)];
+    room >= 0 && [(0, 0), (1, 0), (0, 1), (1, 1), (-1, 1)].into_iter().all(|(a, b)| {
+        let q = (x + a, y + b);
+        at(f, q.0, q.1).is_some_and(|i| f.tiles[i] == Tile::Floor && f.room_at[i] == room
+            && f.ground[i] == f.ground[first] && f.flags[i] & SOLID == 0 && f.door_at[i] < 0
+            && !f.things.iter().any(|t| !t.gone && tile((t.x, t.y)) == q))
+    })
+}
+
 impl<'a> Whole<'a> {
     /// Only the country, and the ground under it.
     pub fn new(seed: u32, land: &'a Floor) -> Whole<'a> { Whole { layers: Layers::new(seed), places: vec![(Lie::LAND, land)], walls: vec![walls(land)] } }
@@ -108,7 +120,18 @@ impl<'a> Whole<'a> {
             (YARD.1 + 1..YARD.1 + YARD.3 - 1).flat_map(|y| (YARD.0 + 1..YARD.0 + YARD.2 - 1).map(move |x| (x, y))).filter_map(|(x, y)| { let q = lie.under(x, y); at(f, q.0, q.1) })
                 .filter(|i| f.tiles[*i] == Tile::Floor && f.flags[*i] & SOLID == 0 && f.room_at[*i] >= 0).count()
         };
-        let m = all.iter().find(|m| dry(m) >= LANDS).copied().unwrap_or((0, 0));
+        let mouth = self.places[0].1.gate_mouth();
+        let landing = |m: &(i32, i32)| {
+            mouth.is_some_and(|(x, y)| {
+                let lie = Lie { by: tile(f.start), at: (gate.0 + m.0, gate.1 + m.1), nought: 0 };
+                let (x, y) = lie.under(x, y);
+                gate_landing(f, x, y)
+            })
+        };
+        let m = all.iter().find(|m| landing(m) && dry(m) >= LANDS)
+            .or_else(|| all.iter().find(|m| landing(m)))
+            .or_else(|| all.iter().find(|m| dry(m) >= LANDS))
+            .copied().unwrap_or((0, 0));
         (gate.0 + m.0, gate.1 + m.1)
     }
     /// The highest it may lie, with `COVER` between it and whatever is over it.

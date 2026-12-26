@@ -380,6 +380,64 @@ fn a_run_with_a_hole_goes_on_after_it_was_saved() {
 }
 
 #[test]
+fn the_gate_stair_opens_into_the_same_world_for_players_and_matter() {
+    use gem_core::map::ThingKind;
+    use gem_matter::Stuff;
+    for seed in [0, 1, 3, 5, 7, 11, 24, 61] {
+        let mut w = World::above(seed, Delver::ALL[0]);
+        let stair = w.floor.things.iter().find(|t| t.kind == ThingKind::Stairs && t.n == 0).unwrap();
+        let (x, y) = (stair.x + 0.5, stair.y.floor());
+        w.set_breaks(true);
+        let h = w.links().holes.iter().find(|h| h.x == x as i32 - 1 && h.y == y as i32).copied()
+            .unwrap_or_else(|| panic!("seed {seed}: no shaft at the gate"));
+        let hgt = h.at as f32 / gem_core::tuning::lie::CELLS as f32;
+        assert!(w.floor.stands_at([x, y + 1.5, hgt - 0.3]).is_none());
+        let under = w.links().lie(h.under);
+        let [a, b, z] = under.local_of([x, y + 1.5, hgt]);
+        assert_eq!(w.place_within(h.under, |w| w.floor.stands_at([a, b, z + 0.1]).is_none()), Some(true));
+        let ledges = [(a, b), (a, b - 1.), (a - 1., b - 1.), (a - 1., b), (a - 2., b)];
+        assert_eq!(w.place_within(h.under, |w| {
+            ledges.windows(2).all(|p| {
+                let (i, j) = (w.floor.idx(p[0].0, p[0].1), w.floor.idx(p[1].0, p[1].1));
+                match w.floor.feet(i, j) {
+                    gem_core::heights::Go::Walk => true,
+                    gem_core::heights::Go::Drop(h) => h <= LEDGES.1 + 0.01,
+                    _ => false,
+                }
+            })
+        }), Some(true), "seed {seed}: the ledges give a walkable route into the chamber");
+        let wet = holds(&mut w, h.under, Stuff::Water);
+        w.lab_pour(Stuff::Water, x, y + 1.5);
+        let stone = gem_matter::Figure::Roundstone;
+        let pieces = |w: &mut World| w.lost.iter().filter(|l| l.figure == stone).count();
+        let before = w.place_within(h.under, pieces).unwrap();
+        let lip = hgt - w.floor.ground_at(x, y + 1.5);
+        w.lab_piece(stone, x, y + 1.5, lip + 0.4);
+        w.lab_stand(x, y + 2.7);
+        let lives = w.player.lives;
+        let mut last = [w.player.x, w.player.y, w.player.z];
+        let mut went = false;
+        for _ in 0..180 {
+            let input = if went { Input::default() } else { Input { my: -0.5, ..Default::default() } };
+            w.step(&input);
+            assert_eq!(w.phase, Phase::Play, "seed {seed}: the entrance uses a physical crossing");
+            let at = w.links().lie(w.floor.place).world_of([w.player.x, w.player.y, w.player.z]);
+            assert!((0..3).all(|k| (at[k] - last[k]).abs() < 0.4), "seed {seed}: jumped from {last:?} to {at:?}");
+            last = at;
+            went |= w.floor.place == h.under;
+        }
+        assert!(went, "seed {seed}: never crossed the gate shaft");
+        assert_eq!(w.player.lives, lives, "seed {seed}: the main approach lands safely");
+        assert_eq!(w.ways.dives, 1);
+        assert!(holds(&mut w, h.under, Stuff::Water) > wet, "seed {seed}: water traverses the opening");
+        assert_eq!(pieces(&mut w), before + 1, "seed {seed}: the loose stone is below");
+        assert_eq!(w.place_within(h.over, pieces), Some(0), "seed {seed}: the stone left the yard");
+        let back = World::resume(&w.save_exact()).expect("the linked gate survives reload");
+        assert_eq!(back.links().holes, w.links().holes);
+    }
+}
+
+#[test]
 fn the_generated_yard_and_the_stair_share_the_same_floor() {
     // Begin a normal run, without the lab moving the player to the lip or changing the seed.
     let mut w = (0..64).find_map(|seed| {

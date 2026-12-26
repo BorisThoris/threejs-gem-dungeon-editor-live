@@ -97,7 +97,7 @@ impl World {
         if self.depth == 0 {
             (self.sim.links.breaks, self.ways.stays) = (true, true);
             // Keep the yard and its seed even where there is no safe way down but the stair.
-            if !self.links().on() { self.shaft(); }
+            if !self.links().on() { self.shaft(true); }
         } else { *self = self.clone().with_breaks(); }
     }
     /// The same run with that switched on, begun again on the floor it is on.

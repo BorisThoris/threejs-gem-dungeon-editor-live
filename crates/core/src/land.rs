@@ -704,6 +704,17 @@ impl Floor {
         }
     }
 
+    /// The two by two opening at the foot of the gatehouse stair.
+    pub(crate) fn gate_mouth(&self) -> Option<(i32, i32)> {
+        if !self.is_country() { return None; }
+        let stair = self.things.iter().find(|t| t.kind == ThingKind::Stairs && t.n == 0 && !t.gone)?;
+        let (x, y) = (stair.x.floor() as i32 - 1, stair.y.floor() as i32);
+        (y..y + 2).all(|b| (x..x + 2).all(|a| {
+            let i = (b * self.w + a) as usize;
+            self.room_at.get(i) == Some(&(Spot::Gate as i16)) && self.steps_in(i).is_some()
+        })).then_some((x, y))
+    }
+
     /// It has a sky, somewhere.
     pub fn is_land(&self) -> bool { self.depth == 0 }
     /// Nothing is over it but the weather.
