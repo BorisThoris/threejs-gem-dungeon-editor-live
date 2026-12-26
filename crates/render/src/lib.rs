@@ -54,6 +54,7 @@ mod roofs;
 mod roots;
 mod scene;
 mod stairs;
+mod cracks;
 mod sky;
 mod state;
 mod streams;
@@ -355,6 +356,7 @@ impl Renderer {
             }
             for i in &w.building.fallen { self.level.over[*i] = level::BROKEN; }
         }
+        self.level.reveal(world);
         self.level.pages.cracks_are(world.map_or(&[], |w| &w.building.weak));
         self.level.pages.beams_are(world.map_or(&[], |w| &w.building.beams));
         self.level.pages.parts(parted);

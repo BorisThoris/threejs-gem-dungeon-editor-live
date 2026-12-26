@@ -104,7 +104,7 @@ impl World {
         self.tread = Default::default();
         self.smoke = crate::smoke::Smoke::of(&self.floor, self.smoke.rev);
     }
-    pub(crate) fn senses_step(&mut self) { self.tread_step(); self.traces_step(); self.smoke_step(); self.groan_step(); self.drips_step(); self.song_step(); }
+    pub(crate) fn senses_step(&mut self) { self.tread_step(); self.traces_step(); self.smoke_step(); self.groan_step(); self.cracks_step(); self.drips_step(); self.song_step(); }
 
     /// Something as hot as fire has been at the floor about a point.
     pub(crate) fn chars(&mut self, x: f32, y: f32, r: f32, by: f32) {
@@ -142,11 +142,11 @@ impl World {
         }
         self.faces_step(k);
         // It is cold behind a wall that hides a way, and that comes out at the joint: frost lies along its foot, where no lamp warms it.
-        if self.sees_cracks() { for i in (k..self.floor.doors.len()).step_by(SLICES) {
+        if self.anybody(|p| self.band_of(p) >= 4) { for i in (k..self.floor.doors.len()).step_by(SLICES) {
             let d = &self.floor.doors[i];
             if d.kind != DoorKind::Crack || d.open > 0. || self.door_overgrown(d) { continue; }
             let (c, across) = (d.center(), d.across);
-            if (c.0 - self.player.x).hypotenuse(c.1 - self.player.y) > SEAM_FAR { continue; }
+            if !self.anybody(|p| self.band_of(p) >= 4 && (c.0 - p.x).hypotenuse(c.1 - p.y) <= SEAM_FAR) { continue; }
             for side in [-0.56, 0.56] { for along in [-0.4, 0., 0.4] { let (x, y) = if across { (c.0 + side, c.1 + along) } else { (c.0 + along, c.1 + side) }; self.rimes(x, y, SEAM_REACH, secs * SEAM_COLD); } }
         } }
         let t = &mut self.traces;

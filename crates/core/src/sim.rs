@@ -458,7 +458,8 @@ impl World {
         if self.alarm > was { self.emit(Ev::AlarmUp, self.player.x, self.player.y, self.alarm); }
         if was < ALARM_HUNTS && self.alarm >= ALARM_HUNTS { self.say("The Warden has your scent now."); }
     }
-    pub fn band(&self) -> usize { if self.time < self.player.gloom_until { 4 } else { band_for(self.player.oil, self.player.lamp_up && self.player.raise >= 1.) } }
+    pub(crate) fn band_of(&self, p: &Player) -> usize { if self.time < p.gloom_until { 4 } else { band_for(p.oil, p.lamp_up && p.raise >= 1.) } }
+    pub fn band(&self) -> usize { self.band_of(&self.player) }
     pub fn sees_veins(&self) -> bool { self.band() >= 3 }
     pub fn sees_cracks(&self) -> bool { self.band() >= 4 }
     pub fn knows(&self, i: Item) -> bool { self.player.known.contains(&i) }

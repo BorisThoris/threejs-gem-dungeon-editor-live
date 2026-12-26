@@ -168,7 +168,7 @@ impl Scene {
         m.free(&s.level.heaps.bits, s.alpha, s.cam.eye, s.cam.fwd, |x, y| s.level.ground_at(x, y));
         self.furniture(s, atlas, m);
         self.standing(s, m);
-        self.doors(s, atlas, m);
+        self.doors(s, m);
         if let Some(w) = s.world { for d in w.darts() { let (x, y, face) = d.stands(s.alpha); m.put(still(d.figure(), [x, y, s.level.ground_at(x, y) + gem_core::tuning::traps::DART_H], face)); } }
         self.burning(s, fx);
         if let Some(w) = s.world {
@@ -666,48 +666,17 @@ impl Scene {
         if lit { self.glow(s, [t.x, t.y, g + RUNE_UP], RUNE_FAR, light::shown(Figure::Glim).map(|c| c * RUNE), 0.1); }
     }
 
-    /// Doors on their way up or down, and cracked walls. A door that rests stands with its room.
-    fn doors(&mut self, s: &Shot, atlas: &Atlas, out: &mut Grains) {
+    /// Doors on their way up or down. A door that rests stands with its room.
+    fn doors(&mut self, s: &Shot, out: &mut Grains) {
         let f = s.floor;
         for (i, d) in f.doors.iter().enumerate() {
             let (x, y) = d.center();
             let (dx, dy) = (s.cam.eye[0] - x, s.cam.eye[1] - y);
             if dx.hypot(dy) > s.cam.reach() || dx.hypot(dy) > 3. && !s.cam.sees([x, y, 1.3], 2.4) { continue; }
             let g = s.level.ground_at(x, y);
-            if d.kind != DoorKind::Crack {
-                let up = s.lifts(i);
-                if up > 0. && up < 1. && s.world.is_none_or(|w| w.building.leaves.iter().all(|l| l.door != i)) { out.put(lifted(figure(f, d), [x, y, g], if d.across { 0. } else { FRAC_PI_2 }, up)); }
-                continue;
-            }
-            // The side of the wall the eye is on, and the way that side faces.
-            let side = if (if d.across { dx } else { dy }) < 0. { -1. } else { 1. };
-            let face: f32 = if d.across { if side > 0. { 0. } else { PI } } else { FRAC_PI_2 * side };
-            let at = if d.across { (x + side * 0.5, y) } else { (x, y + side * 0.5) };
-            if let (Some(w), true) = (s.world, d.open == 0.) { self.crack(s, w, i, at, g, face, atlas); }
-        }
-    }
-
-    /// A wall like any other, unless it has been found, or the lamp is low enough for the cold behind it to show.
-    #[allow(clippy::too_many_arguments)]
-    fn crack(&mut self, s: &Shot, w: &World, i: usize, (x, y): (f32, f32), g: f32, face: f32, atlas: &Atlas) {
-        let d = &s.floor.doors[i];
-        let near = (1. - ((x - s.cam.eye[0]).hypot(y - s.cam.eye[1]) - 2.) / 8.).clamp(0., 1.);
-        let shows = w.sees_cracks();
-        if near <= 0. || !shows && !d.seen || w.door_overgrown(d) { return; }
-        // Flat, before a wall that may not be: it stands where the wall comes out furthest.
-        let far = |p: &[f32; 2]| (p[0] - x) * face.cos() + (p[1] - y) * face.sin();
-        let [x, y] = [0.1, 1., 2.4].map(|z| s.level.moved([x, y, g + z])).into_iter().max_by(|a, b| far(a).total_cmp(&far(b))).unwrap();
-        self.hang(atlas.rect(Sprite::CrackFace, 0, 0, 0), x, y, g, face, Look { show: 0.3 + 0.7 * near, ..PLAINLY });
-        if !shows { return; }
-        let beat = s.time * 0.5 + i as f32 * 0.31;
-        let k = beat.fract();
-        if k < 0.45 {
-            let r = (k / 0.45 * PI).sin();
-            let n = beat.floor();
-            let (off, h) = ((n * 2.4).sin() * 0.5, g + 1.2 + (n * 1.7).cos() * 0.6);
-            let at = [x + face.cos() * 0.08 - face.sin() * off, y + face.sin() * 0.08 + face.cos() * off, h];
-            self.marks.push(mark(7, at, [9. / 32.; 2], [r * 7., 0., 0., 0.], [150, 200, 255], 2.4, near, 0));
-            self.marks.push(mark(6, [at[0], at[1], g + 1.2], [1.3, 1.3], [1.3, 1.3, 0., 0.], [90, 140, 220], 0.6, near * r, 0));
+            if d.kind == DoorKind::Crack { continue; }
+            let up = s.lifts(i);
+            if up > 0. && up < 1. && s.world.is_none_or(|w| w.building.leaves.iter().all(|l| l.door != i)) { out.put(lifted(figure(f, d), [x, y, g], if d.across { 0. } else { FRAC_PI_2 }, up)); }
         }
     }
 

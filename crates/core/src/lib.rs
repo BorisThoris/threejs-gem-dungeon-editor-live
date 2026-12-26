@@ -216,6 +216,7 @@ pub mod lode;
 pub mod void;
 pub mod merge;
 pub mod flakes;
+pub mod cracks;
 pub mod lying;
 mod lumps;
 pub mod tossing;

@@ -295,6 +295,7 @@ pub struct Level {
     pub biomes: Vec<u8>, pub ground: Vec<f32>, treads: Vec<u8>, /// Decks: over which tile, and how high.
     pub decks: Vec<(u32, f32)>, pub w: i32, pub h: i32, /// The corners of tiles that slope, if any do.
     corners: Vec<[f32; 4]>, /// Worked out once for a floor, and again when a wall comes to lie in blocks: those walls are `square`.
+    cracks: Vec<usize>,
     stairs: Vec<crate::stairs::Stair>,
     form: Option<Form>, square: Vec<(i32, i32)>, /// The highest the roof of a cave is drawn over each tile, for light; nothing where there is none.
     lids: Vec<f32>, /// How much less crooked it is drawn than it is, 0 to 1. For looking at.
@@ -361,13 +362,21 @@ impl Level {
     pub fn is(&self, f: &Floor) -> bool { self.key.0 == Some(f.which()) }
     /// The slabs are laid once more, and nothing else is: somebody else looks at them from now on.
     pub fn again(&mut self) { self.key.3 = !self.key.3; }
+    /// Reuse the list across frames. The lamp belongs to the viewer, discovery to the door.
+    pub fn reveal(&mut self, world: Option<&gem_core::World>) {
+        self.cracks.clear();
+        if let Some(w) = world {
+            self.cracks.extend(w.floor.doors.iter().enumerate().filter_map(|(i, d)| w.crack_shows(d).then_some(i)));
+        }
+    }
+
     /// Rebuilds when the floor under us is another one (first), or a wall has come down (second).
     pub fn build(&mut self, f: &Floor) -> (bool, bool) {
         // A second route can cut a back stair into a floor that is already awake.
         let changes = f.things.iter().filter_map(|t| {
             if t.kind == ThingKind::Stairs { (!t.gone).then_some((1 << 31) | t.id as u32) }
             else { gem_core::ground::loose(t).map(|l| (t.id as u32) << 1 | l as u32) }
-        });
+        }).chain(self.cracks.iter().map(|d| (1 << 30) | *d as u32));
         let key = (Some(f.which()), f.w * 1000 + f.h, f.opened.len() + 1000 * f.things.iter().filter(|t| gem_core::shards::pier(f, t).is_some()).count(),
             self.over.iter().enumerate().fold(changes.fold(self.pages.told(), |a, k| (a ^ k).wrapping_mul(0x0100_0193)), |a, (i, k)| if *k == 0 { a } else { a.wrapping_mul(0x0100_0193) ^ (i as u32) << 8 ^ *k as u32 }), f.walls.rev);
         if key == self.key && self.less == self.drawn { return (false, false); }
@@ -375,6 +384,7 @@ impl Level {
         self.key = key;
         // Blocks lie square. So a wall that has lost one, and what meets it, stands upright from then on.
         let mut square: Vec<(i32, i32)> = f.walls.of.iter().filter(|w| crate::masonry::bitten(f, w.x, w.y).is_some()).map(|w| (w.x, w.y)).collect();
+        square.extend(self.cracks.iter().flat_map(|d| f.doors[*d].tiles()));
         self.stairs = crate::stairs::Stair::all(f);
         square.extend(self.stairs.iter().map(|s| s.tile));
         if new || self.less != self.drawn || self.form.is_none() || square != self.square {
@@ -438,7 +448,7 @@ impl Level {
         if Self::dug(f) { self.lids.extend((0..f.tiles.len()).map(|i| { let (x, y) = (i as i32 % f.w, i as i32 / f.w); if caves.has(x, y) { caves.top(x, y) } else { f.ceil[i] } })); }
         for y in 0..f.h { for x in 0..f.w {
             if solid(f, x, y) { continue; }
-            if caves.has(x, y) { caves.build(x, y, self.biomes[id(x, y)], &self.stairs, &lie, &ceil, &mut self.slabs, &mut self.pages); continue; }
+            if caves.has(x, y) { caves.build(x, y, self.biomes[id(x, y)], &self.stairs, &self.cracks, &lie, &ceil, &mut self.slabs, &mut self.pages); continue; }
             let (fx, fy, g, c) = (x as f32, y as f32, ground(x, y), ceil(x, y));
             let (two, mix) = f.border(id(x, y));
             let mask = |hit: &dyn Fn(i32, i32) -> bool| ROUND_US.iter().enumerate().fold(0u8, |m, (k, d)| m | (hit(x + d.0, y + d.1) as u8) << k);
@@ -459,6 +469,7 @@ impl Level {
                 let turns = EDGES[k].0.map(|c| mix[c]);
                 let across = [turns[0], turns[1], turns[0], turns[1]];
                 let first = self.slabs.len();
+                if crate::cracks::covers(f, &self.cracks, a, b, k) { continue; }
                 // Keep the passage open even when there are shallower steps in the room before it.
                 if self.stairs.iter().any(|s| s.tile == (a, b) && s.kind == k) {
                     let high = EDGES[k].0.map(|c| roof[c]);
@@ -525,6 +536,7 @@ impl Level {
         self.loosen(f);
         // A hewn flight is square even where wild rock around it has slipped.
         for stair in &self.stairs { stair.lay(f, &mut self.slabs); }
+        for &d in &self.cracks { crate::cracks::lay(f, d, &mut self.slabs); }
         self.slabs.sort_by_key(Slab::program);
     }
 

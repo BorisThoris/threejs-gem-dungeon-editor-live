@@ -29,7 +29,6 @@ that goes by the name of a thing or a place (21, 22, 57 to 59), and a noise that
 | 23 | The glow in the walls of Ember | zero1 |
 | 24 | Grass and flowers: all blades of a tile follow one tuft | zero3 |
 | 26 | The torn edge of snow, and which grains of a thing it lies on | season19 |
-| 33 | The cracked wall of a secret: a picture, with a glint by the clock | zero2 |
 | 34 | The flag over a pit where the floor is not laid stone by stone, and the pit it leaves | zero2 |
 | 35 | The plates of the puzzle rooms | zero2 |
 | 36 | Writing on walls | zero2 |
@@ -74,7 +73,6 @@ Every use of one of them, by the file that uses it, and the files they are baked
 | art/lib.rs color.png | 65 |
 | art/lib.rs shape.png | 65 |
 | game/lib.rs Sprite::Gem | 65 |
-| render/scene.rs Sprite::CrackFace | 33 |
 | render/scene.rs Sprite::Flag | 34 |
 | render/scene.rs Sprite::Flag, again | 34 |
 | render/scene.rs Sprite::Glyph | 35 |
@@ -202,6 +200,6 @@ are packed or told apart, the camera, the time a pose is at, and the noise itsel
 | lib.rs | 21 | 0 |
 | pages.rs | 1 | 0 |
 | pools.rs | 2 | 42 |
-| scene.rs | 29 | 21, 33, 50, 51, 52, 57, 59 |
+| scene.rs | 27 | 21, 50, 51, 52, 57, 59 |
 | streams.rs | 10 | 0 |
 | swarm.rs | 7 | 0 |

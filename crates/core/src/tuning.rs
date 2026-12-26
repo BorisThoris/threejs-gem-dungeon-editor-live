@@ -4610,3 +4610,16 @@ pub mod beds {
     /// No ground is higher or lower than this, in 64ths of a tile.
     pub const HIGHEST: i32 = 8192;
 }
+
+/// The thin wall before a way that is hidden: see `crate::cracks`. Lengths are in grains.
+pub mod cracks {
+    /// How high a course is and how long a stone, from and to, and how far the furthest sits back.
+    pub const COURSE: (i32, i32) = (5, 8);
+    pub const LONG: (i32, i32) = (9, 17);
+    pub const BACK: i32 = 2;
+    /// Every so many steps something comes through one of its joints, so far from the player at most, in tiles: grains of ether, and dust.
+    pub const EVERY: u32 = 75;
+    pub const SEEPS_TO: f32 = 10.;
+    pub const SEEPS: u32 = 5;
+    pub const DUST: u32 = 3;
+}
