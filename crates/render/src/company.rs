@@ -87,13 +87,6 @@ impl Company {
                 let k = &t.piece;
                 self.parts = in_grip(k.figure, k.grip, by.at, by.turn, 1.);
                 turn(&mut self.parts);
-                if t.lit {
-                    if let Some(&(slot, _)) = gem_matter::light::bed(k.figure).first() {
-                        let spot = &plan(k.figure).slots[slot];
-                        let mid = self.parts[spot.part as usize].put(spot.at);
-                        self.torches.push([mid.0, mid.1, mid.2 + g]);
-                    }
-                }
                 out.body(item | 1, k.figure, &k.body, g, 0., if t.lit { 0.2 } else { 0. }, |parts, _| std::mem::swap(parts, &mut self.parts));
             } else if let Some(shield) = p.gear.shield_in(h).filter(|_| p.shield_selected(h) || p.shield_free(h)) {
                 let side = if h == Hand::Left { -1. } else { 1. };
@@ -139,6 +132,7 @@ impl One {
         if p.act == Act::Attack { self.since = p.act_t; }
         self.now.gun = p.gear.info(p.weapon).balls > 0;
         (self.now.does, self.now.u) = seen::does(p, self.since);
+        self.now.lamp_right = p.lamp_hand() == Hand::Right;
         self.now.left_ready = p.visible_weapon_in(Hand::Left).is_some() || p.torch_selected(Hand::Left);
         self.now.left = self.now.left_ready && p.weapon_hand() == Hand::Left && matches!(self.now.does, moves::Does::Slash | moves::Does::Chop | moves::Does::Thrust | moves::Does::Shoot | moves::Does::Load);
         self.now.guard = [Hand::Left, Hand::Right].map(|h| p.gear.shield_raise(h));

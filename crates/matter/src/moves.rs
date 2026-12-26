@@ -30,7 +30,7 @@ pub struct Moves {
     pub u: f32, /// What is in the right hand is levelled and not carried upright.
     pub gun: bool, /// 0 to 1: how bad a leg is, and how far down the arm hangs that holds the weapon.
     pub limp: f32, pub arm: f32,
-    pub left: bool, pub left_ready: bool, pub guard: [f32; 2],
+    pub left: bool, pub left_ready: bool, pub lamp_right: bool, pub guard: [f32; 2],
 }
 
 /// Where a hand holds something: the grip of it, and which way that stands.
@@ -75,6 +75,7 @@ impl Moves {
         } else if self.left_ready {
             p.hand[0] = mirror(p.hand[1]);
         }
+        if self.lamp_right { p.hand[1] = p.hand[1].lerp(v(0.27, 0.12, -0.05), self.lamp); }
         for (i, &up) in self.guard.iter().enumerate() {
             let at = v(0.33, if i == 0 { 0.11 } else { -0.11 }, -0.02);
             p.hand[i] = p.hand[i].lerp(at, up);
@@ -130,7 +131,7 @@ fn of(who: Figure, now: &Moves) -> Pose { let mut p = now.pose(); p.lean.0 -= de
 /// Where every part of them is, and where their left and right hand hold what they hold.
 pub fn stand(who: Figure, now: &Moves, out: &mut Vec<Part>) -> [Grip; 2] {
     let mut hands = [Grip { at: V::default(), turn: R::ID }; 2];
-    grain::pose_by(made(who), scale(who), |m| hands = delvers::wear(m, who, of(who, now), 0.), out);
+    grain::pose_by(made(who), scale(who), |m| hands = delvers::wear_in(m, who, of(who, now), 0., now.lamp_right), out);
     for h in &mut hands { h.at = h.at * scale(who); }
     if now.left || now.left_ready {
         let mirror = |q: V| v(q.0, -q.1, q.2);

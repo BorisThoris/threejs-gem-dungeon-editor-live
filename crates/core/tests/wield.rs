@@ -118,3 +118,35 @@ fn an_offhand_tap_during_the_return_goes_off_when_the_hand_can_move() {
     assert!(w.events.iter().any(|e| e.kind == Ev::Swing && e.n == Weapon::Knife as usize as f32));
     assert_eq!(w.player.weapon_hand(), Hand::Left);
 }
+
+#[test]
+fn the_same_lantern_moves_between_hands_beside_a_sword() {
+    use gem_core::wield::Support;
+    let mut w = bare();
+    assert!(w.equip_in(Hand::Left, Weapon::Knife).is_empty());
+    assert!(w.ready_support(Hand::Right, Support::Lantern).is_empty());
+    assert_eq!(w.player.visible_weapon_in(Hand::Right), None);
+    assert_eq!(w.player.visible_weapon_in(Hand::Left), Some(Weapon::Knife));
+    step(&mut w, Input { attack: true, ..Default::default() });
+    assert!(w.player.lamp_up);
+    assert_eq!(w.player.act, Act::Idle);
+    assert!(w.ready_support(Hand::Left, Support::Lantern).is_empty());
+    assert_eq!(w.player.lamp_hand(), Hand::Left);
+    assert_eq!(w.player.visible_weapon_in(Hand::Right), Some(Weapon::Sword));
+    step(&mut w, Input { offhand: true, ..Default::default() });
+    assert!(!w.player.lamp_up);
+}
+
+#[test]
+fn a_gun_reports_the_muzzle_of_either_hand() {
+    for h in Hand::ALL {
+        let mut w = bare();
+        w.player.weapons.push(Weapon::Pistol);
+        assert!(w.equip_in(h, Weapon::Pistol).is_empty());
+        for _ in 0..30 { step(&mut w, Input::default()); }
+        step(&mut w, Input { attack: h == Hand::Right, offhand: h == Hand::Left, ..Default::default() });
+        for _ in 0..35 { step(&mut w, Input::default()); }
+        let fired = w.events.iter().find(|e| e.kind == Ev::Shoot).expect("one pistol shot");
+        assert_eq!(fired.left_shot(), h == Hand::Left);
+    }
+}

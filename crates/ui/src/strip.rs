@@ -171,7 +171,7 @@ impl Ui {
         use gem_core::wield::Hand;
         let live = p.weapon.info().balls > 0;
         let shield = |h| p.shield_selected(h) || p.gear.shield_in(h).is_some() && p.shield_free(h);
-        let split = p.visible_weapon_in(Hand::Left).is_some() || Hand::ALL.into_iter().any(|h| p.torch_selected(h) || shield(h));
+        let split = p.lamp_hand() == Hand::Right || p.visible_weapon_in(Hand::Left).is_some() || Hand::ALL.into_iter().any(|h| p.torch_selected(h) || shield(h));
         if split {
             for (i, h) in [Hand::Left, Hand::Right].into_iter().enumerate() {
                 let at = r(well.x + 2. + i as f32 * 18., well.y + 2., 18., 23.);
@@ -182,6 +182,8 @@ impl Ui {
                     pen.sprite_mid(self.art.torch[0], held, if t.lit { WHITE } else { DIM });
                 } else if shield(h) {
                     pen.icon_mid(Icon::Guard, held, if p.shield_lowered(h) { DIM } else { WHITE });
+                } else if p.lamp_hand() == h && p.lamp_hand_free() {
+                    pen.icon_mid(if p.lamp_up { Icon::Lamp0 } else { Icon::Lamp3 }, held, WHITE);
                 }
                 pen.line(r(at.x, at.y + 15., at.w, 8.), Al::Mid, if h == Hand::Left { "L" } else { "R" }, TEXT, On::Shade);
             }

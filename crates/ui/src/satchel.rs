@@ -275,18 +275,33 @@ impl Ui {
             return;
         }
         use gem_core::wield::{Hand, Support};
-        for (row, of) in [Support::Shield, Support::Torch].into_iter().enumerate() {
-            let carried = |h| if of == Support::Shield { p.gear.shield_in(h).is_some() } else { p.gear.torch_in(h).is_some() };
+        for (row, of) in [Support::Shield, Support::Torch, Support::Lantern].into_iter().enumerate() {
+            let carried = |h| match of {
+                Support::Shield => p.gear.shield_in(h).is_some(),
+                Support::Torch => p.gear.torch_in(h).is_some(),
+                Support::Lantern => true,
+                Support::Weapon => false,
+            };
             if !Hand::ALL.into_iter().any(carried) { continue; }
             let at = arms.top(bh + 2.);
             let half = (at.w / 2.).floor();
-            let labels = if of == Support::Shield { ["Shield L", "Shield R"] } else { ["Torch L", "Torch R"] };
+            let labels = match of {
+                Support::Shield => ["Shield L", "Shield R"],
+                Support::Torch => ["Torch L", "Torch R"],
+                Support::Lantern => ["Lantern L", "Lantern R"],
+                Support::Weapon => continue,
+            };
             for (i, hand) in [Hand::Left, Hand::Right].into_iter().enumerate() {
                 let b = r(at.x + half * i as f32, at.y, half - 2., bh);
                 if self.button(pen, SUPPORT + (row * 2 + i) as Id, b, labels[i], self.satchel.moving.is_none()) {
                     acts.push(Action::ReadySupport(hand, of));
                 }
-                let up = if of == Support::Shield { carried(hand) && (p.shield_selected(hand) || p.shield_free(hand)) } else { p.torch_selected(hand) };
+                let up = match of {
+                    Support::Shield => carried(hand) && (p.shield_selected(hand) || p.shield_free(hand)),
+                    Support::Torch => p.torch_selected(hand),
+                    Support::Lantern => p.lamp_hand() == hand && p.lamp_hand_free(),
+                    Support::Weapon => false,
+                };
                 if up { pen.icon(Icon::Check, b.right() - 12., b.y + (bh - 7.) * 0.5); }
             }
         }

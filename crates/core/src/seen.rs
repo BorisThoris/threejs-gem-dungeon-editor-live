@@ -17,8 +17,8 @@ pub fn figure(d: Delver) -> Figure { Figure::Vagrant.look(d as usize) }
 /// The weapon that would lie on the floor if it were dropped is the one in the hand.
 pub fn weapon(w: Weapon) -> Figure { w.figure() }
 fn lantern_in_hand(p: &Player) -> bool {
-    p.visible_weapon_in(Hand::Left).is_none() && !p.torch_selected(Hand::Left)
-        && p.gear.shield_in(Hand::Left).is_none_or(|_| !p.shield_free(Hand::Left) && !p.shield_selected(Hand::Left))
+    let h = p.lamp_hand();
+    p.lamp_hand_free() && p.gear.shield_in(h).is_none_or(|_| !p.shield_free(h) && !p.shield_selected(h))
 }
 /// Whether there is a flame in their lantern.
 pub fn alight(p: &Player) -> bool { p.lamp_up && p.oil > 0. && lantern_in_hand(p) }

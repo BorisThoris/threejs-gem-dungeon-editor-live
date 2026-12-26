@@ -23,8 +23,9 @@ pub enum Support {
     #[default] Weapon,
     Shield,
     Torch,
+    Lantern,
 }
-crate::pack::pack_enum!(Support { Weapon, Shield, Torch });
+crate::pack::pack_enum!(Support { Weapon, Shield, Torch, Lantern });
 
 #[derive(Clone, Default, Debug, PartialEq)]
 pub struct Wield {
@@ -61,8 +62,22 @@ impl Player {
         self.wield.support[hand.index()] == Support::Shield && self.gear.shield_in(hand).is_some()
     }
 
+    pub(crate) fn held_clear(&self, hand: Hand) -> bool { self.wield.support[hand.index()] == Support::Weapon && self.weapon_in(hand).is_none() }
+
     pub fn shield_lowered(&self, hand: Hand) -> bool { self.wield.lowered[hand.index()] }
     pub fn torch_selected(&self, hand: Hand) -> bool { self.wield.support[hand.index()] == Support::Torch && self.gear.torch_in(hand).is_some() }
+
+    pub fn lamp_hand(&self) -> Hand {
+        if self.wield.support[Hand::Right.index()] == Support::Lantern { Hand::Right } else { Hand::Left }
+    }
+    pub fn lamp_hand_free(&self) -> bool {
+        let h = self.lamp_hand();
+        match self.wield.support[h.index()] {
+            Support::Lantern => true,
+            Support::Weapon => self.weapon_in(h).is_none(),
+            _ => false,
+        }
+    }
 
     pub fn weapon_hand(&self) -> Hand { self.wield.active }
 
@@ -86,7 +101,7 @@ impl Player {
         let data = data.parse::<u8>().ok().filter(|n| *n < 64)?;
         for side in Hand::ALL {
             let at = data >> (side.index() * 3);
-            self.wield.support[side.index()] = match at & 3 { 0 => Support::Weapon, 1 => Support::Shield, 2 => Support::Torch, _ => return None };
+            self.wield.support[side.index()] = match at & 3 { 0 => Support::Weapon, 1 => Support::Shield, 2 => Support::Torch, _ => Support::Lantern };
             self.wield.lowered[side.index()] = at & 4 != 0;
         }
         self.wield.active = match hand { "0" => Hand::Right, "1" => Hand::Left, _ => return None };
@@ -106,6 +121,7 @@ impl World {
         if matches!(self.player.act, Act::Attack | Act::Kick) && !self.sim.struck {
             return if self.player.visible_weapon_in(hand) == Some(weapon) { String::new() } else { "Finish the blow first.".into() };
         }
+        if self.player.lamp_hand() == hand && self.player.wield.support[hand.index()] == Support::Lantern { (self.player.lamp_up, self.player.raise) = (false, 0.); }
         self.clear_support(hand);
         if self.player.weapon_in(hand) == Some(weapon) { return String::new(); }
         let p = &mut self.player;
@@ -120,7 +136,7 @@ impl World {
             p.wield.spare_loads_until = 0.;
         }
         let p = &mut self.player;
-        if p.weapon_in(Hand::Left).is_some() && p.lamp_up { (p.lamp_up, p.raise) = (false, 0.); }
+        if !p.lamp_hand_free() && p.lamp_up { (p.lamp_up, p.raise) = (false, 0.); }
         String::new()
     }
 
@@ -128,8 +144,19 @@ impl World {
         match of {
             Support::Shield => self.ready_shield_in(hand),
             Support::Torch => self.ready_torch_in(hand),
+            Support::Lantern => self.ready_lantern_in(hand),
             Support::Weapon => self.player.weapon_in(hand).map_or_else(String::new, |w| self.equip_in(hand, w)),
         }
+    }
+
+    /// The same lantern may be carried in either hand.
+    fn ready_lantern_in(&mut self, hand: Hand) -> String {
+        if matches!(self.player.act, Act::Attack | Act::Kick | Act::Hurt) { return "Finish what your hands are doing first.".into(); }
+        let other = hand.other();
+        if self.player.wield.support[other.index()] == Support::Lantern { self.clear_support(other); }
+        self.clear_support(hand);
+        self.player.wield.support[hand.index()] = Support::Lantern;
+        String::new()
     }
 
     /// Bring a shield to a hand, moving it if the only shield is in the other one.
@@ -142,10 +169,10 @@ impl World {
             std::mem::swap(&mut p.gear.shield, &mut p.gear.shield_right);
             *p.gear.shield_raise_mut(hand.other()) = 0.;
         }
+        if hand == p.lamp_hand() { (p.lamp_up, p.raise) = (false, 0.); }
         p.wield.waiting = None;
         p.wield.support[hand.index()] = Support::Shield;
         p.wield.lowered[hand.index()] = false;
-        if hand == Hand::Left { (p.lamp_up, p.raise) = (false, 0.); }
         String::new()
     }
 
@@ -158,9 +185,9 @@ impl World {
             if p.torch_selected(hand.other()) { p.wield.support[hand.other().index()] = Support::Weapon; }
             p.gear.torches.swap(hand.index(), hand.other().index());
         }
+        if hand == p.lamp_hand() { (p.lamp_up, p.raise) = (false, 0.); }
         p.wield.waiting = None;
         p.wield.support[hand.index()] = Support::Torch;
-        if hand == Hand::Left { (p.lamp_up, p.raise) = (false, 0.); }
         String::new()
     }
 
@@ -180,7 +207,8 @@ impl World {
             if self.player.wield.support[side.index()] == Support::Weapon { continue; }
             let pressed = std::mem::replace(&mut self.player.wield.pressed[side.index()], *button);
             if *button && !pressed && !matches!(self.player.act, Act::Hurt | Act::Dead) {
-                if self.player.torch_selected(side) { self.toggle_torch(side); }
+                if self.player.wield.support[side.index()] == Support::Lantern && !input.lamp { self.tends_lantern(); }
+                else if self.player.torch_selected(side) { self.toggle_torch(side); }
                 else if self.player.shield_selected(side) {
                     self.player.wield.lowered[side.index()] ^= true;
                     if self.player.shield_lowered(side) { *self.player.gear.shield_raise_mut(side) = 0.; }

@@ -121,8 +121,8 @@ impl crate::gear::Gear {
 impl Player {
     /// Whether this hand can hold up the shield assigned to it.
     pub fn shield_free(&self, hand: Hand) -> bool {
-        (self.shield_selected(hand) && !self.shield_lowered(hand) || !self.shield_selected(hand) && !self.torch_selected(hand) && hand == Hand::Left && self.weapon_in(hand).is_none())
-            && (hand != Hand::Left || !self.lamp_up) && self.arms.draw == 0.
+        (self.shield_selected(hand) && !self.shield_lowered(hand) || hand == Hand::Left && self.held_clear(hand))
+            && (hand != self.lamp_hand() || !self.lamp_up) && self.arms.draw == 0.
             && !(self.arms.heavy && self.act == crate::state::Act::Attack)
     }
 

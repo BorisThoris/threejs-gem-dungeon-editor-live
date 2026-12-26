@@ -391,6 +391,11 @@ impl World {
 
     // ------------------------------------------------------------ small helpers
     pub(crate) fn rng(&mut self) -> &mut Rng { self.sim.rng.get_or_insert_with(|| Rng::new(1)) }
+    pub(crate) fn gun_fired(&mut self, w: Weapon) {
+        let p = &self.player;
+        self.events.push(Event { kind: Ev::Shoot, x: p.x, y: p.y, n: w as usize as f32, cells: (p.weapon_hand() == crate::wield::Hand::Left) as u64, ..Default::default() });
+    }
+
     pub(crate) fn emit(&mut self, kind: Ev, x: f32, y: f32, n: f32) { self.events.push(Event { kind, x, y, n, ..Default::default() }); }
     pub(crate) fn say(&mut self, text: impl Into<String>) {
         self.notice = text.into();
@@ -670,14 +675,7 @@ impl World {
 
         // The lamp.
         let gloomy = time < self.player.gloom_until;
-        if input.lamp {
-            self.player.arms.shutter = false;
-            if self.player.weapon_in(crate::wield::Hand::Left).is_some() || self.player.torch_selected(crate::wield::Hand::Left) || self.player.shield_selected(crate::wield::Hand::Left) { self.say("Your left hand is occupied."); }
-            else if gloomy { self.say("The lantern will not catch. Find a lit brazier."); }
-            else if self.player.lamp_up { self.player.lamp_up = false; self.player.raise = 0.; self.goes_out(x, y, 0.); }
-            else if self.player.oil < RAISE_OIL { self.say("Too little in the lantern to raise it."); self.emit(Ev::Deny, x, y, 0.); }
-            else { self.player.lamp_up = true; self.player.raise = 0.; self.player.oil -= RAISE_OIL; self.emit(Ev::LampUp, x, y, 0.); }
-        }
+        if input.lamp { self.tends_lantern(); }
         let p = &mut self.player;
         if p.lamp_up { p.raise = (p.raise + DT / RAISE_S).smaller(1.); self.sim.lamp_for += DT; if self.sim.lamp_for > 8. { self.stats.floor_lamp = true; } }
         if p.lamp_up && p.oil <= 0. { p.lamp_up = false; p.raise = 0.; self.say("The lantern is empty, and goes out."); }
@@ -693,6 +691,16 @@ impl World {
             self.player.room = room;
             if room >= 0 { self.enter_room(room as usize); }
         }
+    }
+
+    pub(crate) fn tends_lantern(&mut self) {
+        let (x, y) = (self.player.x, self.player.y);
+        self.player.arms.shutter = false;
+        if !self.player.lamp_hand_free() { self.say("The lantern's hand is occupied."); }
+        else if self.time < self.player.gloom_until { self.say("The lantern will not catch. Find a lit brazier."); }
+        else if self.player.lamp_up { self.player.lamp_up = false; self.player.raise = 0.; self.goes_out(x, y, 0.); }
+        else if self.player.oil < RAISE_OIL { self.say("Too little in the lantern to raise it."); self.emit(Ev::Deny, x, y, 0.); }
+        else { self.player.lamp_up = true; self.player.raise = 0.; self.player.oil -= RAISE_OIL; self.emit(Ev::LampUp, x, y, 0.); }
     }
 
     fn enter_room(&mut self, id: usize) {
@@ -900,7 +908,7 @@ impl World {
             if p.arms.loaded == 0 { p.ready_at += arms::LAST_LOAD * p.handling().recovery; p.gear.loads_until = p.ready_at; }
         }
         else if !ether { p.charges -= 1; } else { p.ether -= crate::tuning::ether::ETHER_SHOT; self.emit(Ev::EtherShot, x, y, crate::tuning::ether::ETHER_SHOT); }
-        self.emit(Ev::Shoot, x, y, self.player.weapon as usize as f32);
+        self.gun_fired(self.player.weapon);
         self.noise(x, y, w.noise, true);
         self.gas_muzzle();
         if !ether { self.powder_smokes(face, if w.balls > 1 { 1.7 } else { 1. }); }

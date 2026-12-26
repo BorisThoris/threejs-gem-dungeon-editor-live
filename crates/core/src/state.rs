@@ -269,6 +269,10 @@ pub struct Event { pub kind: Ev, pub x: f32, pub y: f32, pub n: f32,
     /// For things made of grains: the height it happened at, how many it happened to (for `Grain`, its colour as 0xRRGGBB;
     /// for `Smash`, one more than the `Figure` that broke, and its n two more than what that was of), and whose they were.
     pub h: f32, pub cells: u64, pub mob: Option<MobKind> }
+impl Event {
+    /// Whether a report and its sparks come from the left-hand muzzle.
+    pub fn left_shot(self) -> bool { self.kind == Ev::Shoot && self.cells & 1 != 0 }
+}
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Hash, Default)]
 pub enum Ev {
     /// n: 0 walk, 1 run.

@@ -115,7 +115,7 @@ impl Between {
                 use crate::wield::{Hand, Support};
                 let (h, of) = of.split_once(' ')?;
                 let h = match h { "0" => Hand::Right, "1" => Hand::Left, _ => return None };
-                let of = match of { "Shield" => Support::Shield, "Torch" => Support::Torch, "Weapon" => Support::Weapon, _ => return None };
+                let of = match of { "Shield" => Support::Shield, "Torch" => Support::Torch, "Lantern" => Support::Lantern, "Weapon" => Support::Weapon, _ => return None };
                 Between::ReadySupport(h, of)
             }
             "guess" => Between::Guess(of.split(',').filter(|p| !p.is_empty()).map(|p| { let (a, b) = p.split_once(':')?; Some((item(a)?, item(b)?)) }).collect::<Option<_>>()?),

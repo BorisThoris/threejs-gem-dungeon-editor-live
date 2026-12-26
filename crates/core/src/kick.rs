@@ -75,7 +75,7 @@ impl World {
     /// What is behind the boot, in grains of stone: all of the kicker, and a shield held in front.
     fn weight_behind(&self) -> f32 {
         let p = &self.player;
-        p.heft(self.delver) + p.gear.shield.as_ref().filter(|_| p.guards_with(crate::wield::Hand::Left)).map_or(0., |b| crate::shards::weight(gem_matter::Figure::Shield, b))
+        p.heft(self.delver)
     }
     /// How fast it comes in: a leg, the shoulder after it of whoever holds a shield before them, and whatever way the kicker was going
     /// already.

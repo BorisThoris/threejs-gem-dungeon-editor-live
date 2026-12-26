@@ -21,7 +21,8 @@ impl Player {
     /// With the plates, as far as they are left, and every weapon.
     pub fn heft(&self, d: Delver) -> f32 {
         let torches = self.gear.torches.iter().flatten().map(|t| weight(t.piece.figure, &t.piece.body)).sum::<f32>();
-        bare(d) + torches + self.gear.shield_right.as_ref().map_or(0., |b| weight(Figure::Shield, b)) + self.gear.fitting_mass() + self.gear.plates.as_ref().map_or(0., |(f, b)| weight(*f, b)) + self.weapons.iter().map(|w| whole(w.figure()) * self.loot.get(*w).map_or(1., |m| m.stats(*w).mass)).sum::<f32>()
+        let shields = crate::wield::Hand::ALL.into_iter().filter_map(|h| self.gear.shield_in(h)).map(|b| weight(Figure::Shield, b)).sum::<f32>();
+        bare(d) + torches + shields + self.gear.fitting_mass() + self.gear.plates.as_ref().map_or(0., |(f, b)| weight(*f, b)) + self.weapons.iter().map(|w| whole(w.figure()) * self.loot.get(*w).map_or(1., |m| m.stats(*w).mass)).sum::<f32>()
     }
 }
 impl Mob {
