@@ -66,6 +66,7 @@ pub mod inspect;
 pub mod lab;
 pub mod kept;
 pub mod kick;
+pub mod wield;
 pub mod country;
 pub mod pendulums;
 pub mod ravine;

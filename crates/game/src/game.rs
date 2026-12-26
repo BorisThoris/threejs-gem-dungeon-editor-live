@@ -432,7 +432,7 @@ impl Game {
         #[cfg(not(target_arch = "wasm32"))]
         if self.party_acts(&a) { return; }
         // What is done from a menu happens between steps, and is as final.
-        self.due |= matches!(a, Action::UseItem(_) | Action::Swap(..) | Action::Equip(_) | Action::Guess(_) | Action::FaceCrown | Action::ClimbOut | Action::ContinueCycle);
+        self.due |= matches!(a, Action::UseItem(_) | Action::Swap(..) | Action::Equip(_) | Action::EquipIn(..) | Action::Guess(_) | Action::FaceCrown | Action::ClimbOut | Action::ContinueCycle);
         let does = self.tape.as_ref().and_then(|_| between(&a));
         match (a, &mut self.world) {
             (Action::Practice, _) => self.visit_yard(),
@@ -479,6 +479,7 @@ impl Game {
             (Action::Work(k), Some(w)) => { if let Err(e) = w.work_bench(k) { self.ui.say(&e); } self.events.append(&mut w.events); }
             (Action::Swap(a, b), Some(w)) => w.swap(a, b),
             (Action::Equip(k), Some(w)) => { let e = w.equip(k); if !e.is_empty() { self.ui.say(&e); } }
+            (Action::EquipIn(hand, k), Some(w)) => { let e = w.equip_in(hand, k); if !e.is_empty() { self.ui.say(&e); } }
             (Action::Guess(n), Some(w)) => { let e = w.guess(&n); self.ui.say(if e.is_empty() { "All three are right, and settle." } else { &e }); }
             (Action::FaceCrown, Some(w)) => { w.face_crown(); self.view = View { yaw: w.player.face, pitch: 0. }; }
             (Action::ClimbOut, Some(w)) => w.climb_out(),
@@ -509,6 +510,7 @@ fn between(a: &Action) -> Option<Between> {
         Action::UseItem(i) => Between::UseItem(*i),
         Action::Swap(a, b) => Between::Swap(*a, *b),
         Action::Equip(k) => Between::Equip(*k),
+        Action::EquipIn(hand, k) => Between::EquipIn(*hand, *k),
         Action::Guess(n) => Between::Guess(n.clone()),
         Action::FaceCrown => Between::FaceCrown,
         Action::ClimbOut => Between::ClimbOut,
@@ -534,7 +536,7 @@ fn pressed(w: &World, view: &View, p: &Input, hands: &Hands, playing: bool, help
     if !playing { return if p.bench != 0 { Input { bench: p.bench, aim: Some(view.yaw), pitch: view.pitch, ..Input::default() } } else if p.toss { Input { slot: p.slot, toss: true, aim: Some(view.yaw), pitch: view.pitch, ..Input::default() } } else { Input::default() }; }
     let (s, c) = view.yaw.sin_cos();
     Input {
-        mx: -s * h.mx - c * h.my, my: c * h.mx - s * h.my, pitch: view.pitch, aim: Some(view.yaw + if hands.device == Device::Keyboard || !helps { 0. } else { assist(w, view.yaw) }), sprint: h.sprint, attack: p.attack | h.attack, kick: p.kick | h.kick, use_: p.use_ | h.use_, lamp: p.lamp | h.lamp,
+        mx: -s * h.mx - c * h.my, my: c * h.mx - s * h.my, pitch: view.pitch, aim: Some(view.yaw + if hands.device == Device::Keyboard || !helps { 0. } else { assist(w, view.yaw) }), sprint: h.sprint, attack: p.attack | h.attack, offhand: p.offhand | h.offhand, kick: p.kick | h.kick, use_: p.use_ | h.use_, lamp: p.lamp | h.lamp,
         bar: p.bar | h.bar, mark: p.mark | h.mark, drop_key: p.drop_key | h.drop_key, bag: p.bag | h.bag, next: p.next | h.next, prev: p.prev | h.prev, slot: if h.slot > 0 { h.slot } else { p.slot }, toss: if h.slot > 0 { h.toss } else { p.toss }, power: p.power | h.power, heavy: p.heavy | h.heavy, bench: if p.bench != 0 { p.bench } else { h.bench },
     }
 }

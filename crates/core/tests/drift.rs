@@ -27,7 +27,7 @@ fn all(w: &World) -> i64 {
     let on = w.snow.loads.iter().map(|l| l.much() as i64).sum::<i64>() + w.snow.roofs.all.iter().map(|r| r.deep() as i64).sum::<i64>();
     w.snow.all as i64 + on + 24 * (w.grains.iter().filter(|g| g.stuff == Stuff::Ice).count() + balls * BALL as usize) as i64
 }
-const DOWN: Input = Input { mx: 0., my: 0., pitch: -1., aim: Some(0.), sprint: false, attack: false, kick: false, use_: false, bag: false, lamp: false, bar: false, mark: false, drop_key: false, next: false, prev: false, slot: 0, toss: false, power: false, heavy: false, bench: 0 };
+const DOWN: Input = Input { mx: 0., my: 0., pitch: -1., aim: Some(0.), sprint: false, attack: false, offhand: false, kick: false, use_: false, bag: false, lamp: false, bar: false, mark: false, drop_key: false, next: false, prev: false, slot: 0, toss: false, power: false, heavy: false, bench: 0 };
 
 #[test]
 fn a_ball_is_pressed_thrown_and_is_snow_again_and_none_is_lost() {

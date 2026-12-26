@@ -37,8 +37,8 @@ const TO: f32 = 4. / 7.;
 const LANDS: f32 = 3. / 7.;
 
 fn path(f: Figure) -> &'static [Line; STEPS + 1] {
-    static ALL: [OnceLock<[Line; STEPS + 1]>; 3] = [const { OnceLock::new() }; 3];
-    ALL[match f { Figure::ArmAxe => 1, Figure::ArmSpear => 2, _ => 0 }].get_or_init(|| {
+    static ALL: [OnceLock<[Line; STEPS + 1]>; Figure::ALL.len()] = [const { OnceLock::new() }; Figure::ALL.len()];
+    ALL[f as usize].get_or_init(|| {
         let mut parts: Vec<Part> = vec![];
         // The end of it is the mean of what is furthest from the hand.
         pose(f, Act::Attack, LANDS, &mut parts);
@@ -109,7 +109,8 @@ impl World {
         let line = path(self.sweeps()?);
         let mut spots = std::mem::take(&mut self.sim.spots);
         self.bones_of(m, &mut spots);
-        let e = self.eye_on(m.z, lean);
+        let mut e = self.eye_on(m.z, lean);
+        if self.player.weapon_hand() == crate::wield::Hand::Left { e.right = e.right * -1.; }
         let k = |u: f32| ((u - FROM) / (TO - FROM) * STEPS as f32).clamp(0., STEPS as f32);
         let (a, b) = (k(from).floor() as usize, k(to).ceil() as usize);
         let long = |v: f32| ARM + (reach + GIVES - ARM) * v.clamp(0., 1.);

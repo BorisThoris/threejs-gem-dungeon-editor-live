@@ -13,7 +13,7 @@ WebAssembly for the browser (WebGPU, or WebGL 2 where there is none).
 | --- | --- | --- |
 | Move, dash | WASD, Shift | left stick, LB |
 | Look | mouse | right stick |
-| Attack, kick | left click or Space, right click or F | RT, LT |
+| Right hand, left hand, kick | left click or Space, right click or F, K | RT, LT, hold L3 and press LT |
 | Next weapon | R or the wheel | tap Y |
 | Heavy move or draw a bow | V | hold Y |
 | Quick action | Z | hold Back |

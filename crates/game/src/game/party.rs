@@ -232,7 +232,7 @@ mod tests {
         type Does = fn(&mut Input);
         struct Nobody;
         impl Line for Nobody { fn send(&mut self, _: Peer, _: &[u8]) {} fn hear(&mut self, _: &mut Vec<u8>) -> Option<Peer> { None } }
-        let all: [(&str, Does); 17] = [("attack", |i| i.attack = true), ("heavy", |i| i.heavy = true), ("power", |i| i.power = true), ("kick", |i| i.kick = true), ("use", |i| i.use_ = true), ("lamp", |i| i.lamp = true),
+        let all: [(&str, Does); 18] = [("attack", |i| i.attack = true), ("offhand", |i| i.offhand = true), ("heavy", |i| i.heavy = true), ("power", |i| i.power = true), ("kick", |i| i.kick = true), ("use", |i| i.use_ = true), ("lamp", |i| i.lamp = true),
             ("bar", |i| i.bar = true), ("mark", |i| i.mark = true), ("drop key", |i| i.drop_key = true), ("bag", |i| i.bag = true), ("next", |i| i.next = true), ("prev", |i| i.prev = true), ("slot", |i| i.slot = 1),
             ("toss", |i| (i.slot, i.toss) = (1, true)), ("a word to the staff", |i| i.bench = 9), ("reload", |i| i.bench = 16), ("fire", |i| i.bench = 1)];
         // What is pressed, without where one looks and goes.

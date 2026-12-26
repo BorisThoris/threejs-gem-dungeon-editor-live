@@ -101,7 +101,7 @@ impl Mob {
 }
 impl Player {
     /// Whether there is nothing in the left hand that keeps a shield down: the lantern, for one.
-    pub fn left_hand_free(&self) -> bool { !self.lamp_up && self.arms.draw == 0. && !(self.arms.heavy && self.act == crate::state::Act::Attack) }
+    pub fn left_hand_free(&self) -> bool { self.weapon_in(crate::wield::Hand::Left).is_none() && !self.lamp_up && self.arms.draw == 0. && !(self.arms.heavy && self.act == crate::state::Act::Attack) }
     /// Whether the shield is in front of them now. The hand that holds it is the lantern's, and whoever strikes is open.
     pub fn guards(&self) -> bool { self.gear.shield.is_some() && self.gear.raise >= 1. && self.arms.draw == 0. && !matches!(self.act, crate::state::Act::Attack | crate::state::Act::Dead) }
 }

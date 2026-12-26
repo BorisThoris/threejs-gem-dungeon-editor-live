@@ -531,7 +531,8 @@ impl World {
             self.fate_acts(true);
             self.sim.pitch = input.pitch.clamp(-1.3, 1.3);
             self.sim.pitch += self.player.wounds.waver(self.time);
-            let hands = self.hands(input);
+            let input = self.choose_weapon_hand(input);
+            let hands = self.hands(&input);
             self.actions(&hands);
             self.why_mark("you");
             self.power_button(input.power);
@@ -670,7 +671,8 @@ impl World {
         let gloomy = time < self.player.gloom_until;
         if input.lamp {
             self.player.arms.shutter = false;
-            if gloomy { self.say("The lantern will not catch. Find a lit brazier."); }
+            if self.player.weapon_in(crate::wield::Hand::Left).is_some() { self.say("Your left hand is occupied."); }
+            else if gloomy { self.say("The lantern will not catch. Find a lit brazier."); }
             else if self.player.lamp_up { self.player.lamp_up = false; self.player.raise = 0.; self.goes_out(x, y, 0.); }
             else if self.player.oil < RAISE_OIL { self.say("Too little in the lantern to raise it."); self.emit(Ev::Deny, x, y, 0.); }
             else { self.player.lamp_up = true; self.player.raise = 0.; self.player.oil -= RAISE_OIL; self.emit(Ev::LampUp, x, y, 0.); }
@@ -1501,14 +1503,11 @@ impl World {
     // ------------------------------------------------------------ satchel
     pub fn swap(&mut self, a: usize, b: usize) { self.player.trade(a, b); }
     pub fn equip(&mut self, w: Weapon) -> String {
-        if !self.player.weapons.contains(&w) { return "You do not have that.".into(); }
-        if self.player.weapon == w { return String::new(); }
-        if matches!(self.player.act, Act::Attack | Act::Kick) && !self.sim.struck { return "Finish the blow first.".into(); }
-        self.draws(w);
-        String::new()
+        self.equip_in(crate::wield::Hand::Right, w)
     }
     /// It is in hand now, blow or no blow: what was there may have been laid down or broken in the middle of one.
     pub(crate) fn draws(&mut self, w: Weapon) {
+        self.clear_other_weapon(w);
         self.player.arms.clear_grip();
         self.player.weapon = w;
         self.player.ready_at = self.player.ready_at.larger(self.time + arms::RECOVER);

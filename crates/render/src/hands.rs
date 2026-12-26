@@ -206,6 +206,14 @@ impl Hands {
         self.grips.clear();
         self.flame = None;
         let p = &w.player;
+        let hand = p.weapon_hand();
+        let other = p.weapon_in(hand.other());
+        let dual = other.is_some_and(|off| !off.needs_both_hands() && !p.weapon.needs_both_hands());
+        if dual && self.held != Some(p.weapon) {
+            // Both are already out. The stroke starts in the hand that took the input.
+            (self.held, self.up, self.since) = (Some(p.weapon), 1., -99.);
+        }
+        let left = hand == gem_core::wield::Hand::Left;
         // Down with one weapon, up with the next.
         if events.iter().any(|e| e.kind == Ev::Draw) && self.held == Some(p.weapon) { self.up = 0.; }
         if self.held.is_none() { self.held = Some(p.weapon); }
@@ -290,14 +298,14 @@ impl Hands {
                 let mut parts = std::mem::take(&mut out.spare[0]);
                 pose(f, act, u, &mut parts);
                 shape(&mut parts, weapon, made, act, u, true);
-                out.held_as(f, f, b, &parts, shift, cam, glow, hot);
+                out.held_as_on(f, f, b, &parts, shift, cam, glow, hot, left);
                 out.spare[0] = parts;
-            } else { out.held(f, b, act, u, shift, cam, glow, hot); }
+            } else { out.held_on(f, b, act, u, shift, cam, glow, hot, left); }
         }
         if let (Weapon::Found, Some(k)) = (weapon, &p.gear.piece) {
             let (at, to) = gem_matter::hands::grip(f, act, u);
             let parts = in_grip(k.figure, k.grip, at, to, NEARER);
-            if let Some((of, b)) = self.piece(&p.gear) { out.held_as(f, of, b, &parts, shift, cam, glow, hot); }
+            if let Some((of, b)) = self.piece(&p.gear) { out.held_as_on(f, of, b, &parts, shift, cam, glow, hot, left); }
         }
         // On whatever was drawn last, which is what the hand holds.
         self.blaze.begin();
@@ -309,7 +317,7 @@ impl Hands {
             let mut parts = std::mem::take(&mut out.spare[0]);
             mounted(head, if open { Do::Open } else { Do::Idle }, at, turn, &mut parts);
             if shaped { shape(&mut parts, weapon, made, act, u, false); }
-            out.held_as(f, head, self.arm(head, None, p, 0), &parts, shift, cam, glow, hot);
+            out.held_as_on(f, head, self.arm(head, None, p, 0), &parts, shift, cam, glow, hot, left);
             out.spare[0] = parts;
         }
         // The shaft shares the bow’s frame until it leaves the fingers.
@@ -318,12 +326,31 @@ impl Hands {
             let (tail, turn) = gem_matter::hands::nocked(act, u);
             let mut parts = std::mem::take(&mut out.spare[0]);
             shaft(arrow, tail, turn, &mut parts);
-            out.held_as(f, arrow, self.arm(arrow, None, p, 0), &parts, shift, cam, 0., 0.);
+            out.held_as_on(f, arrow, self.arm(arrow, None, p, 0), &parts, shift, cam, 0., 0., left);
             out.spare[0] = parts;
+        }
+        if let Some(other) = other.filter(|_| dual && p.act != Act::Dead) {
+            let f = p.gear.like(other).arm();
+            let shift = V(-0.02, (-bx * 0.5 + sway.0) * k, -(by + breath + sway.1 + sink) * k - 0.14 - sag);
+            let u = (self.still / span(f, Do::Idle).0.max(0.1)).fract();
+            let made = p.loot.get(other);
+            let b = self.arm(f, Some(other), p, bled);
+            if made.is_some() {
+                let mut parts = std::mem::take(&mut out.spare[0]);
+                pose(f, Do::Idle, u, &mut parts);
+                shape(&mut parts, other, made, Do::Idle, u, true);
+                out.held_as_on(f, f, b, &parts, shift, cam, 0., 0., !left);
+                out.spare[0] = parts;
+            } else { out.held_on(f, b, Do::Idle, u, shift, cam, 0., 0., !left); }
+            if let (Weapon::Found, Some(k)) = (other, &p.gear.piece) {
+                let (at, to) = gem_matter::hands::grip(f, Do::Idle, u);
+                let parts = in_grip(k.figure, k.grip, at, to, NEARER);
+                if let Some((of, b)) = self.piece(&p.gear) { out.held_as_on(f, of, b, &parts, shift, cam, 0., 0., !left); }
+            }
         }
         // A load, a draw or the long swing wants the lantern hand.
         let busy = gun && act == Do::Open || bow && !stowed || matches!(weapon, Weapon::Maul | Weapon::Greatsword) && matches!(act, Do::Kneel | Do::Open | Do::Rise | Do::Stir | Do::Dive);
-        self.lamp += ((if p.lamp_up && !busy && p.act != Act::Dead { p.raise.clamp(0.12, 1.) } else { 0. }) - self.lamp).clamp(-dt * 6., dt * 6.);
+        self.lamp += ((if p.weapon_in(gem_core::wield::Hand::Left).is_none() && p.lamp_up && !busy && p.act != Act::Dead { p.raise.clamp(0.12, 1.) } else { 0. }) - self.lamp).clamp(-dt * 6., dt * 6.);
         if self.lamp > 0. {
             let (act, u) = if self.lamp < 1. { (Do::Cast, smooth(self.lamp)) } else { (Do::Idle, (self.still / span(Figure::ArmLantern, Do::Idle).0.max(0.1)).fract()) };
             let shift = V(0., (-bx * 0.7 + sway.0 * 1.25) * k, -(-by * 0.6 + breath * 0.7 + sway.1 * 1.2 + sink) * k);

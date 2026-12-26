@@ -46,6 +46,7 @@ impl World {
         if let Some((p, s)) = self.slab.took { let _ = write!(o, " took={p:?}:{s:?}"); }
         if self.landing.on { o += " landing=1"; }
         let _ = write!(o, " arms={} loot={}", p.arms.carried(), p.loot.carried());
+        if let Some(hands) = p.wield_checkpoint() { let _ = write!(o, " wield={hands}"); }
         self.sim.checkpoint = o;
     }
     /// The run as it stood when this floor began. Empty once the run is over: a finished run cannot be resumed.
@@ -116,6 +117,7 @@ impl World {
         p.weapons = ids(s, "weapons", Weapon::from_index);
         if let Some(t) = get(s, "loot") { p.loot = crate::loot::Loot::read(t, &p.weapons)?; }
         if !p.weapons.contains(&p.weapon) { return None; }
+        if let Some(hands) = get(s, "wield") { p.read_wield_checkpoint(hands)?; }
         p.gear = crate::gear::Gear::from_text(get(s, "dull"), get(s, "plates"), get(s, "cracked"));
         // Saves from before had nothing but oil in it.
         p.gear.fuel = get(s, "fuel").and_then(crate::craft::named).filter(|s| gem_matter::light::wick(*s).is_some()).unwrap_or(Stuff::Oil);

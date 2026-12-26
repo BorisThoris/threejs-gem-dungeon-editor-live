@@ -194,10 +194,14 @@ impl Ui {
         for (i, &a) in p.weapons.iter().skip(from).take(slots).enumerate() {
             let at = arms.top(rack);
             let at = r(at.x, at.y, at.w, rack - 2.);
-            let hit = self.nav.item(ARMS + i as Id, at, None);
-            let held = p.weapon == a;
+            use gem_core::wield::Hand;
+            let grip = r(at.right() - 31., at.y, 31., at.h);
+            let hit = self.nav.item(ARMS + i as Id, r(at.x, at.y, at.w - grip.w, at.h), None);
+            let left = self.button(pen, ARMS + 60 + i as Id, grip, "L", true);
+            let held = p.weapon_in(Hand::Right) == Some(a);
+            let held_left = p.weapon_in(Hand::Left) == Some(a);
             let k = p.gear.info(a);
-            pen.nine(Nine::Slot, at, WHITE);
+            pen.nine(Nine::Slot, r(at.x, at.y, at.w - grip.w, at.h), WHITE);
             let made = p.loot.get(a);
             let tint = crate::armory::tint(made, if held { WHITE } else { [170, 162, 174, 255] });
             pen.whole(self.art.held(&p.gear, a), r(at.x + 2., at.y + 1., 34., at.h - 2.), tint);
@@ -206,11 +210,14 @@ impl Ui {
             }
             // A long name in a narrow rack leaves room for the tick, and not for the words after it.
             let name = made.map(|m| m.name(a));
-            let title = name.as_deref().filter(|s| pen.width(s) <= at.w - 52.).unwrap_or(k.name);
-            let wide = pen.width(title) <= at.w - 87.;
+            let title = name.as_deref().filter(|s| pen.width(s) <= at.w - 52. - grip.w).unwrap_or(k.name);
+            let wide = pen.width(title) <= at.w - 87. - grip.w;
+            let at = r(at.x, at.y, at.w - grip.w, at.h);
             pen.line(r(at.x + 38., at.y, at.w - if wide { 87. } else { 52. }, at.h), Al::Left, title, if held { PALE } else { TEXT }, On::Shade);
             if held { pen.icon(Icon::Check, at.right() - if wide { 47. } else { 11. }, at.y + ((at.h - 7.) / 2.).floor()); }
-            pen.line(r(at.right() - 50., at.y, 45., at.h), Al::Right, if held && wide { "in hand" } else { "" }, DIM, On::Shade);
+            pen.line(r(at.right() - 50., at.y, 45., at.h), Al::Right, if held && wide { "right" } else { "" }, DIM, On::Shade);
+            if held_left { pen.icon(Icon::Check, grip.right() - 11., grip.y + ((grip.h - 7.) / 2.).floor()); }
+            if left && !held_left { acts.push(Action::EquipIn(Hand::Left, a)); }
             if hit.on {
                 shown = Some(a);
                 seen = Some(if let Some(m) = made {

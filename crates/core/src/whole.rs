@@ -147,7 +147,7 @@ impl World {
         let on = |x: f32, y: f32| x >= 0. && y >= 0. && x < w as f32 && y < h as f32;
         let tile = |x: i32, y: i32| (0..w).contains(&x) && (0..h).contains(&y);
         let (rooms, things) = (f.rooms.len(), f.things.len());
-        yes(p.arms_sane(n, things) && p.craft.sane())?;
+        yes(p.arms_sane(n, things) && p.craft.sane() && p.wield_sane())?;
         let room = |r: i32| (-2..rooms as i32).contains(&r);
         yes(rooms > 0 && rooms < 1000 && f.doors.len() < 1000 && things < 20_000 && self.mobs.len() < 2000)?;
         yes(f.room_at.iter().all(|r| (-2..rooms as i32).contains(&(*r as i32))) && f.door_at.iter().all(|d| (-1..f.doors.len() as i32).contains(&(*d as i32))))?;

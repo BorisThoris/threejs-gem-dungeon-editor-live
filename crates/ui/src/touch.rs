@@ -21,7 +21,7 @@ use crate::ui::Ui;
 use crate::*;
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub enum Touch { Stick, Use, Attack, Kick, Lamp, Bar, Run, Pause, Map, Bag, /// A belt slot, 0..=3.
+pub enum Touch { Stick, Use, Attack, Offhand, Kick, Lamp, Bar, Run, Pause, Map, Bag, /// A belt slot, 0..=3.
     Slot(u8), /// Drag anywhere in it to look around; report the drag, not the place.
     Look, /// The next weapon you own.
     Next, /// Chalk on this room's floor, for the map.
@@ -79,7 +79,8 @@ impl Ui {
         let at = |dx: f32, dy: f32| (cw - dx, floor - dy);
         let can_use = w.prompt.as_ref().is_some_and(|p| p.ok);
         for (what, (x, y), icon, live) in [
-            (Touch::Attack, at(70., 66.), Icon::Sword, true), (Touch::Use, at(26., 90.), Icon::Hand, can_use), (Touch::Kick, at(26., 44.), Icon::Kick, true),
+            (Touch::Attack, at(70., 66.), Icon::Sword, true), (Touch::Use, at(26., 90.), Icon::Hand, can_use),
+            (Touch::Offhand, at(26., 44.), Icon::Sword, true), (Touch::Kick, at(26., 136.), Icon::Kick, true),
             (Touch::Run, at(70., 22.), Icon::Boot, true), (Touch::Lamp, at(70., 112.), Icon::Lamp1, true), (Touch::Bar, at(114., 88.), Icon::Kit, w.player.kits > 0),
             (Touch::Next, at(114., 42.), Icon::Turn, w.player.weapons.len() > 1),
             (Touch::Heavy, if floor < 270. { at(158., 22.) } else { at(114., 134.) }, Icon::Fist, true), (Touch::Quick, at(158., 112.), Icon::Turn, true),
