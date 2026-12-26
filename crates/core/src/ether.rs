@@ -1494,8 +1494,11 @@ impl World {
             if let (true, Some(stuff)) = (drips, m.sap()) {
                 let (rgb, start) = (stuff.row().flow.map_or([0; 3], |f| f.rgb), self.rng().int(0, n as i32 - 1) as usize);
                 // Out of the edge of a gap: a grain still held, next to one that is not.
-                let raw = (0..n.min(400)).map(|k| (start + k * 7919) % n).filter(|&i| m.body.skin[i].held && !p.slots[i].worn && p.near[i].iter().any(|j| m.body.skin.get(*j as usize).is_some_and(|s| !s.held) && !p.slots[*j as usize].worn));
-                let raw: Vec<usize> = raw.take((m.body.leak.smaller(DRIPS_AT_ONCE)) as usize).collect();
+                let edge = |&i: &usize| m.body.skin[i].held && !p.slots[i].worn && p.near[i].iter().any(|j| m.body.skin.get(*j as usize).is_some_and(|s| !s.held) && !p.slots[*j as usize].worn);
+                let drops = m.body.leak.smaller(DRIPS_AT_ONCE) as usize;
+                let mut raw: Vec<usize> = (0..n.min(400)).map(|k| (start + k * 7919) % n).filter(edge).take(drops).collect();
+                // A narrow wound can fall between sampled grains. Check the rest before calling it closed.
+                if raw.is_empty() { raw.extend((start..n).chain(0..start).filter(edge).take(drops)); }
                 if raw.is_empty() { m.body.leak = 0.; }
                 for i in raw {
                     m.body.leak -= 1.;
