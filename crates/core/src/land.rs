@@ -352,14 +352,22 @@ impl Floor {
         let (west, east) = (axis - rng.int(2, 3), axis + rng.int(1, 2));
         let rear = front - rng.int(4, 6);
         let roof = YARD_H + 2.75 + 0.25 * rng.int(0, 2) as f32;
-        let crown = roof + 1.;
+        let ridge = axis + rng.int(-1, 1);
+        let snap = |z: f32| (z / gem_matter::GRAIN).round() * gem_matter::GRAIN;
         for y in front - 7..front { for x in axis - 5..=axis + 4 {
+            let weathered = lumps(self.seed ^ 0x54f8, x, y, 2.2);
             if (west..=east).contains(&x) && y > rear {
                 self.plot(x, y, Spot::Gate, YARD_H, roof);
-                self.over[(y * self.w + x) as usize] = crown;
+                // The roof keeps a level underside while its weathered ridge rises over the passage.
+                let ridge = (1. - (x - ridge).abs() as f32 * 0.38).larger(0.);
+                self.over[(y * self.w + x) as usize] = snap(roof + 0.55 + 0.96 * ridge + 0.28 * weathered);
             } else {
                 let tower = x < west - 1 || x > east + 1;
-                self.yard_masonry(x, y, YARD_H - 1., if tower { crown + 0.75 } else { crown });
+                // The outer stacks have slumped at different points along the tops.
+                let broken = lumps(self.seed ^ 0x2cb7, x, y, 1.15);
+                let top = if tower { roof + 1.15 + 0.95 * weathered + 0.54 * broken }
+                    else { roof + 0.75 + 0.52 * weathered };
+                self.yard_masonry(x, y, YARD_H - 1., snap(top));
             }
         } }
     }

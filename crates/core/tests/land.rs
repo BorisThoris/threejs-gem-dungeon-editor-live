@@ -151,6 +151,28 @@ fn the_seed_builds_the_gatehouse_and_lean_to_around_their_routes() {
 }
 
 #[test]
+fn the_gatehouse_has_an_uneven_roof_of_stone() {
+    for seed in [0, 5, LAND] {
+        let f = Floor::land(seed);
+        let y = YARD.1 - 1;
+        let row: Vec<_> = (51..=60).filter_map(|x| {
+            let i = (y * f.w + x) as usize;
+            (f.room_at[i] == Spot::Gate as i16).then_some((x, i))
+        }).collect();
+        let top = |(_, i): &(i32, usize)| f.over[*i];
+        let low = row.iter().map(top).fold(f32::MAX, f32::min);
+        let high = row.iter().map(top).fold(f32::MIN, f32::max);
+        assert!(high - low >= 0.5, "seed {seed}: the roof has a ridge");
+        for (x, i) in row {
+            let (x, y) = (x as f32 + 0.5, y as f32 + 0.5);
+            let below = f.stands_at([x, y, f.over[i] - 0.15]).expect("the silhouette contains stone").0;
+            assert_eq!(below.of, gem_matter::Stuff::Stone);
+            assert!(f.stands_at([x, y, f.over[i] + 0.15]).is_none(), "seed {seed}: air above the roof");
+        }
+    }
+}
+
+#[test]
 fn the_seed_lays_out_the_fitting_arcade() {
     let survey = |seed| {
         let w = World::lab_land(seed);
