@@ -35,6 +35,8 @@ use std::io::Write;
 mod look;
 #[path = "capture/scenes.rs"]
 mod scenes;
+#[path = "capture/room.rs"]
+mod room;
 
 struct Args(Vec<String>);
 impl Args {
@@ -294,7 +296,7 @@ fn talkers(seed: u32) -> World {
 ///     works SEED Grate|Hatch|Cart (on a real floor from here on, a few steps from the first of those) | lets (the nearest of them goes, as by hand)
 ///     roll NAME (films from here on) | rest (stops filming, for setting up; `roll` goes on with the same film)
 ///     hem SEED DEPTH Moss Bone (on a real floor from here on, before the broadest border of those two that it has)
-///     move X Y to X Y P S (walks and turns there in S seconds, P the pitch) | panel [off] | lens Stuff|Zone|Heat|Bonds|Worn|Hangs|Carries|Wet|Owner|Load|Off | shot NAME
+///     move X Y to X Y P S (walks and turns there in S seconds, P the pitch) | panel [off] | lens Stuff|Zone|Heat|Bonds|Worn|Hangs|Carries|Wet|Owner|Load|Off | shot NAME | plan NAME (the live room as SVG)
 ///     cost N [1] (what a picture from here costs the card and the processor, over N readings; with 1, all of them one by one)
 ///     page Paint|SetDown|Harm|Why|Bank|Scene|Cost [ROW TO] (the workbench, and one row of it turned to this; an underscore is a space) | do (what the page does, where you look) | back | stop | go (the lab's clock) | bring (the scene last kept, out of its line of text)
 ///     slow (the clock runs 4 times slower, then 16, then as in life)
@@ -674,6 +676,7 @@ fn lab(s: &mut Studio, dir: &str, text: &str) {
                 cpu.sort_by(f32::total_cmp);
                 println!("cost: cpu median {:.3} ms, slowest tenth from {:.3} ms, slowest {:.3} ms, of {} frames", cpu[cpu.len() / 2], cpu[cpu.len() * 9 / 10], cpu[cpu.len() - 1], cpu.len());
             }
+            "plan" => room::save(world, &format!("{dir}/{}.svg", w[1])).unwrap(),
             "shot" => { s.play(1. / 60., Press::default(), input); s.save(&format!("{dir}/{}.png", w[1])); }
             _ => panic!("no such thing to do: {line:?}"),
         }
