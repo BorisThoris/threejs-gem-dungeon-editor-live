@@ -179,14 +179,15 @@ impl<'a> Whole<'a> {
     fn pole(&self, x: i32, y: i32) -> Pole<'_> {
         let (a, b) = (x.div_euclid(CELLS), y.div_euclid(CELLS));
         let up = |l: &Lie, (lo, hi): (i32, i32)| (lo + l.nought, hi + l.nought);
-        let cuts = self.places.iter().zip(&self.walls).skip(1).filter_map(|((l, f), walls)| {
+        let mut cuts: Vec<_> = self.places.iter().zip(&self.walls).skip(1).filter_map(|((l, f), walls)| {
             let q = l.under(a, b);
             let i = at(f, q.0, q.1)?;
             let struck = f.walls.at(q.0, q.1).and(built_of(&walls[i])).map(|(lo, hi)| up(l, (cell(lo), cell(hi))));
             Some(Cut { place: f.place, built: work(f, &walls[i], q, (x.rem_euclid(CELLS), y.rem_euclid(CELLS))).into_iter().map(|r| up(l, r)).collect(), air: [air(f, i).map(|r| up(l, r)), struck] })
         }).collect();
         let land = self.places[0].1;
-        let (tall, soil, roof, built) = match at(land, a, b) {
+        let surface = at(land, a, b);
+        let (tall, soil, roof, built) = match surface {
             None => (top(land, a, b, cell), Soil::Rock, None, None),
             Some(i) => {
                 let (ground, soil) = (cell(land.bed(i)), land.soil[i]);
@@ -199,7 +200,20 @@ impl<'a> Whole<'a> {
                 }
             }
         };
-        Pole { land: land.place, cuts, tall, soil, roof, built, top: tall, ground: self.layers.over(x, y) }
+        let mut top = tall;
+        if let Some(plot) = surface.map(|i| &self.walls[0][i])
+            && let Some((lo, hi)) = built_of(plot) {
+            let mut laid = work(land, plot, (a, b), (x.rem_euclid(CELLS), y.rem_euclid(CELLS)));
+            // Kept walls already include every surviving coping block in their saved courses.
+            if land.walls.at(a, b).is_none() {
+                let mid = |c: i32| (c as f32 + 0.5) / CELLS as f32;
+                if let Some((lo, hi)) = land.cap_at(mid(x), mid(y)) { laid.push((cell(lo), cell(hi))); }
+            }
+            for &(_, high) in &laid { top = top.larger(high); }
+            // The original plot stays carved out. Where a stone came out there is air.
+            cuts.push(Cut { place: land.place, built: laid, air: [None, Some((cell(lo), cell(hi)))] });
+        }
+        Pole { land: land.place, cuts, tall, soil, roof, built, top, ground: self.layers.over(x, y) }
     }
 }
 

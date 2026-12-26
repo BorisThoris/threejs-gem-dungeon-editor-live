@@ -232,6 +232,46 @@ fn a_hole_in_a_wall_is_a_hole_in_the_world() {
     assert!(after.iter().all(|c| c.0 == c.1), "the wall and the world differ in {} cells", after.iter().filter(|c| c.0 != c.1).count());
 }
 
+#[test]
+fn the_country_column_keeps_the_holes_in_built_walls() {
+    let mut w = World::lab_land(LAND);
+    let (x, y) = (47, 48);
+    let (lo, hi) = w.floor.built_in(x, y).expect("a generated yard wall");
+    let cell = |h: f32| (h * CELLS as f32 - 0.5).ceil() as i32;
+    let point = |a, b, z| [(a as f32 + 0.5) / CELLS as f32, (b as f32 + 0.5) / CELLS as f32, (z as f32 + 0.5) / CELLS as f32];
+    let low = cell(lo + 0.25);
+    let high = cell(hi + 1.);
+    let columns = || (y * CELLS..(y + 1) * CELLS).flat_map(|b| (x * CELLS..(x + 1) * CELLS).map(move |a| (a, b)));
+    let coping = columns().flat_map(|(a, b)| (cell(hi)..high).map(move |z| (a, b, z)))
+        .find(|&(a, b, z)| w.floor.stands_at(point(a, b, z)).is_some_and(|(p, _)| p.from[2] >= hi - 0.01))
+        .expect("there is coping over the wall");
+    let (a, b, z) = coping;
+    let missing = [(a, b, z), (x * CELLS + 2, y * CELLS + 2, (low + cell(hi)) / 2)];
+    let check = |f: &Floor, removed| {
+        let whole = Whole::new(f.seed, f);
+        for (a, b) in columns() {
+            let runs = whole.column(a, b, low, high);
+            for z in low..high {
+                let expected = if f.stands_at(point(a, b, z)).is_some() { Stands::Built(f.place) } else { Stands::Air(f.place) };
+                assert_eq!(whole.stands(a, b, z), expected, "world cell {a},{b},{z}, damaged={removed}");
+                assert_eq!(runs.iter().find(|r| (r.low..r.high).contains(&z)).map(|r| r.is), Some(expected));
+            }
+        }
+        for (a, b, z) in missing {
+            assert_eq!(whole.stands(a, b, z).open(), removed);
+        }
+        let (a, b, z) = coping;
+        assert_eq!(whole.sky_over(a, b, z), removed);
+    };
+    check(&Floor::land(LAND), false);
+    check(&w.floor, false);
+    for (a, b, z) in missing { w.lab_block_out(point(a, b, z)); }
+    for _ in 0..3 { w.step(&gem_core::Input::default()); }
+    check(&w.floor, true);
+    let back = World::save_unpack(&w.save_pack()).0.expect("the edited country was saved");
+    check(&back.floor, true);
+}
+
 /// Round a glade there is no sea: its edge stands as high as it is laid, and its pond has a bed.
 #[test]
 fn round_a_glade_is_no_sea() {
