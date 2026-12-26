@@ -1,4 +1,5 @@
 //! A straight length of iron on dry stone. The cage is extra furniture, never a gate on the route.
+use gem_matter::same::Same;
 use super::*;
 
 impl Dresser<'_> {
