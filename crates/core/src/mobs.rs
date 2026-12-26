@@ -64,7 +64,7 @@ impl World {
                     MobKind::Keeper => self.keeper(m),
                     MobKind::Reaper => self.reaper(m),
                     MobKind::Crown => {}
-                    MobKind::Smith | MobKind::Lamplighter | MobKind::Watcher => self.folk_step(m),
+                    MobKind::Smith | MobKind::Lamplighter | MobKind::Watcher | MobKind::Outfitter => self.folk_step(m),
                     // Whoever is only a row or a sheet.
                     _ => self.bonehand(m),
                 }
@@ -715,7 +715,7 @@ impl World {
                 } else if matches!(m.mode, Mode::Wander | Mode::Seek) { let (x, y) = (self.player.x, self.player.y); self.send_warden(m, x, y); m.face = angle + PI; }
             }
             MobKind::Bonehand | MobKind::Husk => m.reel(if pushed { 1.2 } else { 0.4 + crate::tuning::blows::REELS * self.sim.felt }),
-            MobKind::Smith | MobKind::Lamplighter | MobKind::Watcher => self.folk_struck(m),
+            MobKind::Smith | MobKind::Lamplighter | MobKind::Watcher | MobKind::Outfitter => self.folk_struck(m),
             // What it does not feel does not stop it.
             k => if let Some(n) = crate::beings::nature(k).filter(|_| pushed || m.hp < had) { if damage > 0 { self.being_holed(m); } m.reel(n.flinch * if pushed { 1.2 } else { 0.4 }); },
         }

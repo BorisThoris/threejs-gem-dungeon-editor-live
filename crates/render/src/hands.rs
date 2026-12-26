@@ -198,6 +198,13 @@ impl Hands {
         self.found.as_ref().map(|f| (f.1, &f.2))
     }
 
+    pub(crate) fn lower_for_fitting(&mut self) {
+        self.grips.clear();
+        self.flame = None;
+        self.held = None;
+        self.up = 0.;
+    }
+
     /// `size`: the scene in pixels. `time`: between steps, like the camera.
     pub fn hold(&mut self, w: &World, events: &[Event], cam: &Camera, out: &mut Grains, size: (f32, f32), time: f32, dt: f32, bob: bool, casting: Option<(gem_core::Item, u8)>) {
         self.grips.clear();

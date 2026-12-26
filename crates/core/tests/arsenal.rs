@@ -1,5 +1,6 @@
 //! A carried load has exactly one owner, through the wind-up, flight, landing and resume.
 use gem_core::*;
+use gem_core::map::MobKind;
 use gem_matter::Figure;
 use Weapon::*;
 const UP: f32 = -std::f32::consts::FRAC_PI_2;
@@ -276,4 +277,57 @@ fn a_spear_clicked_on_at_its_length_strikes_every_time() {
         hits += met as u8;
     }
     assert_eq!((hits, w.player.arms.beat), (3, 3));
+}
+
+#[test]
+fn the_courtyard_fitting_requires_marek_and_survives_a_save() {
+    let mut w = World::above(5, Delver::Vagrant);
+    bench(&mut w, 25);
+    assert_eq!(w.player.arms.kit, 0);
+    w.lab_stand(54.1, 53.1);
+    let at = gem_core::land::FITTER;
+    let yaw = (at.1 - w.player.y).atan2(at.0 - w.player.x);
+    w.step(&Input { aim: Some(yaw), use_: true, ..Default::default() });
+    w.audit().unwrap();
+    assert!(w.notice.contains("Marek") && w.notice.contains("outfit"));
+    assert!(w.looking_at_outfitter());
+    assert_eq!(w.player.arms.kit, 0);
+    bench(&mut w, 25);
+    assert_eq!(w.player.weapon, Spear);
+    assert!(w.player.gear.shield.is_some());
+    assert!(w.events.iter().any(|e| e.kind == Ev::Outfit && (e.x, e.y) == gem_core::land::FITTING));
+    let mut w = again(&w);
+    assert!(w.mobs.iter().any(|m| m.kind == MobKind::Outfitter));
+    wait(&mut w, 125);
+    assert!(w.fitting_near());
+    bench(&mut w, 20);
+    assert_eq!(w.player.arms.kit, 25);
+    assert!(!w.events.iter().any(|e| e.kind == Ev::Outfit));
+}
+
+#[test]
+fn an_old_courtyard_gains_one_outfitter_and_keeps_its_people() {
+    let mut w = World::above(5, Delver::Vagrant);
+    use gem_core::land::FITTING;
+    w.mobs.retain(|m| m.kind != MobKind::Outfitter);
+    let residents: Vec<_> = w.mobs.iter().map(|m| (m.id, m.kind)).collect();
+    let last = w.floor.things.iter().position(|t| (t.x, t.y) == FITTING).unwrap();
+    w.floor.things.truncate(last);
+    w.snow = Default::default();
+    w.leaves = Default::default();
+    w.building = Default::default();
+    let open = w.floor.idx(54.5, 52.5);
+    for x in 50..=53 { for y in 51..=54 {
+        let i = w.floor.idx(x as f32 + 0.5, y as f32 + 0.5);
+        w.floor.ceil[i] = w.floor.ceil[open];
+        w.floor.over[i] = w.floor.over[open];
+    } }
+    let w = again(&w);
+    assert!(residents.iter().all(|&(id, kind)| w.mobs.iter().any(|m| (m.id, m.kind) == (id, kind))));
+    assert_eq!(w.mobs.iter().filter(|m| m.kind == MobKind::Outfitter).count(), 1);
+    assert!(w.floor.ceil_at(FITTING.0, FITTING.1) < w.floor.ceil[open]);
+    assert_eq!(w.building.rests.iter().filter(|r| matches!(r.on, gem_core::support::On::Thing(i) if i >= last)).count(), 4);
+    let w = again(&w);
+    assert_eq!(w.mobs.iter().filter(|m| m.kind == MobKind::Outfitter).count(), 1);
+    assert_eq!(w.floor.things.iter().filter(|t| (t.x, t.y) == FITTING).count(), 1);
 }

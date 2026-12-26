@@ -63,6 +63,7 @@ impl World {
     pub(crate) fn comes_back(&mut self, l: Lifted, from: u32) {
         let (sky, clouds, snow, stars) = (std::mem::take(&mut self.sky), std::mem::take(&mut self.clouds), std::mem::take(&mut self.snow), std::mem::take(&mut self.stars));
         self.place_lays(l);
+        self.fitting_lays();
         (self.sky, self.clouds, self.snow) = (sky, clouds, snow);
         let fell = self.fallen.iter().any(|f| f.depth == self.depth && matches!(f.what, What::You));
         let (x, y, face) = self.comes_in(from);

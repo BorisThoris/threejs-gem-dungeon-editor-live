@@ -314,7 +314,7 @@ impl Scene {
         // Its footprint.
         let r = match m.kind {
             Warden | Keeper => 0.6, Bonehand | Husk => 0.4, Cutpurse => 0.34, Harrier => 0.6, Golem => 0.7, Clockwork => 0.45, Slime => 0.65, Gob => 0.36,
-            Smith | Lamplighter | Watcher => 0.4,
+            Smith | Lamplighter | Watcher | Outfitter => 0.4,
             Cinder | Prism | Mimic => 0.5, Briar => 0.6,
             Reaper => 0.5, Crown => 1., Sentry => 0.36, Rat | Toad | Louse | Stoat => 0.24, Olm => 0.4, Chiton => 0.32, Moth | Wisp => 0.18, Bats => 0.42,
             k => gem_core::kept::kept(k).map_or(0.45, |b| b.wide),

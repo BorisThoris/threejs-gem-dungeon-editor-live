@@ -103,7 +103,7 @@ pub(crate) async fn sculpted(f: Figure) -> Blueprint {
     let k = scale(f);
     let near_eye = matches!(f, Figure::ArmLantern | Figure::ArmSword | Figure::ArmSpear | Figure::ArmAxe | Figure::ArmPistol | Figure::ArmBlunderbuss | Figure::LegKick | Figure::ArmShield) || (Figure::ArmMaul as u8..=Figure::ArmCaster as u8).contains(&(f as u8));
     // Whoever is talked to is looked in the face, and into a satchel one looks from as near: as fine as the marks painted on it.
-    let faced = matches!(f, Figure::Smith | Figure::Lamplighter | Figure::Watcher) || crate::props::carried(f);
+    let faced = matches!(f, Figure::Smith | Figure::Lamplighter | Figure::Watcher | Figure::Outfitter) || crate::props::carried(f);
     // What lies open on the bench looks as loose as on the floor, where a grain is drawn no wider than it is.
     let grain = if near_eye { GRAIN * 0.3 } else if f == Figure::Bench { GRAIN / crate::COVER } else if faced { GRAIN * 0.6 } else if crate::roots::is_run(f) { GRAIN * crate::roots::FINE } else { GRAIN * crate::green::coarse(f) };
     let gap = grain * SPACING / k;

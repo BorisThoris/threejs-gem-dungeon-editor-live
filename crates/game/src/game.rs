@@ -303,9 +303,12 @@ impl Game {
         }
         let hands = &frame_hands;
         let packing = self.ui.packing();
-        let outfits = !packing && !self.paused && (hands.input.bag || hands.press.inventory)
-            && self.world.as_ref().is_some_and(|w| w.depth == 0 && w.phase == Phase::Play && w.outfitter());
+        let outfits = !packing && !self.paused && self.world.as_ref().is_some_and(|w| w.depth == 0 && w.outfitter()
+            && (hands.input.use_ && w.looking_at_outfitter() || hands.input.bag || hands.press.inventory));
         if outfits {
+            if let Some(m) = self.world.as_ref().and_then(|w| w.mobs.iter().find(|m| m.kind == gem_core::map::MobKind::Outfitter)) {
+                self.events.push(Event { kind: Ev::Speaks, x: m.x, y: m.y, h: 1.5, n: 49., ..Default::default() });
+            }
             self.ui.open_outfits();
             self.paused = true;
         } else if packing {
@@ -516,9 +519,15 @@ impl Game {
             (Action::Which { here }, _) => self.asks.push(Ask::Which { here }),
             (Action::UseItem(i), Some(w)) => { let e = w.use_item(i); if !e.is_empty() { self.ui.say(&e); } self.events.append(&mut w.events); }
             // From the hand, as from the belt: it goes with the next step.
-            (Action::Bench(n), Some(_)) => {
+            (Action::Bench(n), Some(w)) => {
                 self.pending = Input { bench: n, ..Default::default() };
-                if matches!(n, 5 | 7 | 8 | 15 | 16) { self.paused = false; }
+                let fitting = (20..=30).contains(&n) && w.depth == 0 && w.outfitter();
+                if matches!(n, 5 | 7 | 8 | 15 | 16) || fitting { self.paused = false; }
+                if fitting && !self.settings.calm {
+                    let (x, y) = gem_core::land::FITTING;
+                    let (dx, dy) = (x - w.player.x, y - w.player.y);
+                    self.view = View { yaw: dy.atan2(dx), pitch: (-0.12f32).atan2(dx.hypot(dy)) };
+                }
             }
             (Action::WearPack, _) => self.pending.bag = true,
             (Action::Pack(i, from, to, item), Some(w)) => {
@@ -695,13 +704,37 @@ mod tests {
     #[test]
     fn the_courtyard_inventory_key_opens_the_outfitter() {
         let mut g = Game::new(&gem_art::Atlas::load(), Store::Nowhere);
-        g.world = Some(World::above(5, Delver::ALL[0]));
-        assert!(g.world.as_ref().unwrap().outfitter());
+        let mut w = World::above(5, Delver::ALL[0]);
+        w.lab_stand(54.1, 53.1);
+        assert!(w.outfitter());
+        g.world = Some(w);
         let inventory = Input { bag: true, ..Default::default() };
         g.frame(1. / 60., &hands(inventory, (0., 0.)));
         assert!(g.paused);
         assert_eq!(g.out.screen, gem_ui::Screen::Satchel);
         assert!(g.world.as_ref().unwrap().player.wears_satchel());
+    }
+
+    #[test]
+    fn speaking_to_marek_opens_his_offers_and_accepting_reveals_gear() {
+        let mut g = Game::new(&gem_art::Atlas::load(), Store::Nowhere);
+        let mut w = World::above(5, Delver::Vagrant);
+        w.lab_stand(54.1, 53.1);
+        let (x, y) = gem_core::land::FITTER;
+        g.view = View { yaw: (y - w.player.y).atan2(x - w.player.x), pitch: 0. };
+        w.step(&Input { aim: Some(g.view.yaw), ..Default::default() });
+        g.world = Some(w);
+        g.frame(1. / 60., &hands(Input::default(), (0., 0.)));
+        assert!(g.world.as_ref().unwrap().looking_at_outfitter());
+        g.frame(1. / 60., &hands(Input { use_: true, ..Default::default() }, (0., 0.)));
+        assert!(g.paused);
+        assert_eq!(g.out.screen, gem_ui::Screen::Satchel);
+        assert_eq!(g.world.as_ref().unwrap().player.arms.kit, 0);
+        g.act(Action::Bench(25));
+        g.frame(1. / 60., &hands(Input::default(), (0., 0.)));
+        assert_eq!(g.world.as_ref().unwrap().player.weapon, Weapon::Spear);
+        assert!(g.events.iter().any(|e| e.kind == Ev::Outfit && (e.x, e.y) == gem_core::land::FITTING));
+        assert!(!g.paused);
     }
 
     #[test]

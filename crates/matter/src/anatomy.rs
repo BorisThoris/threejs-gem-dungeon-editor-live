@@ -70,7 +70,7 @@ pub fn anatomy(f: Figure) -> &'static Anatomy {
         Clockwork => const { &Anatomy { organs: &[EYES, LEGS, HAND, TOOL, ARMS], bleeds: Some(Stuff::Oil), runs_on: 220., shorts: 3.5, ..PLAIN } },
         Slime => const { &Anatomy { organs: &[EYES], bleeds: Some(Stuff::Water), drinks: true, ..PLAIN } },
         Gob => const { &Anatomy { organs: &[], bleeds: Some(Stuff::Water), drinks: true, ..PLAIN } },
-        Smith | Lamplighter | Watcher => const { &Anatomy { organs: &[EYES, LEGS], bleeds: Some(Stuff::Blood), ..PLAIN } },
+        Smith | Lamplighter | Watcher | Outfitter => const { &Anatomy { organs: &[EYES, LEGS], bleeds: Some(Stuff::Blood), ..PLAIN } },
         Cinder => const { &Anatomy { organs: &[EYES, LEGS, FISTS], bleeds: Some(Stuff::Slag), sets: true, ..PLAIN } },
         Prism => const { &Anatomy { organs: &[EYES, LEGS, FISTS], plates: true, ..PLAIN } },
         Briar => const { &Anatomy { organs: &[EYES, FISTS], roots: Some(Stuff::Creeper), ..PLAIN } },

@@ -1,6 +1,7 @@
 //! What moves for a moment: particles, rings, flashes, shaking. Fixed pools, no allocation once warm.
 
 mod ground;
+mod fitting;
 
 
 use bytemuck::{Pod, Zeroable};
@@ -38,14 +39,14 @@ pub struct Flash { pub x: f32, pub y: f32, pub h: f32, pub r: f32, pub rgb: [f32
 const POOL: usize = 3000;
 
 pub struct Fx {
-    bits: Vec<Bit>, rings: Vec<Ring>, pub flashes: Vec<Flash>, seed: u32, /// Height of the ground where the event being drawn happened.
+    bits: Vec<Bit>, rings: Vec<Ring>, fittings: Vec<fitting::Fitting>, pub flashes: Vec<Flash>, seed: u32, /// Height of the ground where the event being drawn happened.
     base: f32,
     pub trauma: f32, pub glare: f32, pub hurt: f32, /// A thing picked up: a breath of gold.
     pub gain: f32, /// Until the next breath that shows.
     breathes: f32,
 }
 impl Default for Fx {
-    fn default() -> Self { Fx { bits: Vec::with_capacity(POOL), rings: Vec::with_capacity(64), flashes: Vec::with_capacity(16), seed: 0x9e3779b9, base: 0., gain: 0., trauma: 0., glare: 0., hurt: 0., breathes: 0. } }
+    fn default() -> Self { Fx { bits: Vec::with_capacity(POOL), rings: Vec::with_capacity(64), fittings: Vec::with_capacity(4), flashes: Vec::with_capacity(16), seed: 0x9e3779b9, base: 0., gain: 0., trauma: 0., glare: 0., hurt: 0., breathes: 0. } }
 }
 
 /// What a burst is made of.
@@ -63,7 +64,7 @@ impl Fx {
         (self.seed >> 8) as f32 / 16_777_216.
     }
     fn span(&mut self, a: f32, b: f32) -> f32 { a + (b - a) * self.unit() }
-    pub fn clear(&mut self) { self.bits.clear(); self.rings.clear(); self.flashes.clear(); }
+    pub fn clear(&mut self) { self.bits.clear(); self.rings.clear(); self.flashes.clear(); self.fittings.clear(); }
 
     fn put(&mut self, mut b: Bit) { if self.bits.len() < POOL { b.h += self.base; b.floor += self.base; self.bits.push(b); } }
     /// `n` bits thrown out from a point: `out` sideways speed, `up` upward speed.
@@ -109,6 +110,14 @@ impl Fx {
     fn happen(&mut self, e: &Event, x: f32, y: f32, n: f32, own: bool, cam: &mut Camera) {
         let tau = |k: usize, of: usize| k as f32 / of as f32 * TAU;
         match e.kind {
+            Ev::Outfit => {
+                self.fittings.retain(|f| f.seat != e.cells as usize);
+                self.fittings.push(fitting::Fitting { seat: e.cells as usize, kit: e.n as u8, x: e.x, y: e.y, age: 0. });
+                if !cam.calm {
+                    self.burst(MAGIC, 36, e.x, e.y, 0.8, 0.55, 1.15);
+                    self.ring(e.x, e.y, 0.35, 1.6, 1.35, [100, 222, 201], 0.65);
+                }
+            }
             Ev::Splash => { self.ring(x, y, 0.1, 0.9, 0.7, [130, 190, 210], 0.35); }
             Ev::Swing => {
                 // The head goes with the arm.
@@ -254,6 +263,7 @@ impl Fx {
     pub fn smoulders(&mut self, x: f32, y: f32, h: f32, k: f32, dt: f32) { if self.unit() < (9. + 14. * k) * dt { self.puff(x, y, h, 0.4, 1.2, 1.8, 0.14 + 0.16 * k, [92, 88, 90], 0.8); } }
 
     pub fn step(&mut self, dt: f32, f: &Floor, time: f32) {
+        self.fittings.retain_mut(|f| { f.age += dt; f.age < fitting::SHOW_FOR });
         self.trauma = (self.trauma - dt * 1.7).max(0.);
         self.glare = (self.glare - dt * 5.).max(0.);
         self.hurt = (self.hurt - dt * 1.6).max(0.);

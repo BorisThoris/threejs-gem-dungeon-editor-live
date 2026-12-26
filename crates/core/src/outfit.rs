@@ -20,6 +20,9 @@ const KITS: [(&str, Weapon, &str); 11] = [
     ("Powder clerk", Pistol, "Knife and two charges. Less oil."),
     ("Turnkey", Bailiff, "Shield, rattle and two charges. One already in."),
 ];
+fn extra_arm(n: u8) -> Option<Weapon> {
+    match n { 21 | 29 => Some(Knife), 23 => Some(Bill), _ => None }
+}
 pub(crate) const SUITS: [(&str, Stuff); 5] = [("Quilted jack", Stuff::Cloth), ("Watch coat", Stuff::Iron), ("Reed mantle", Stuff::Leaf), ("Kiln apron", Stuff::Stone), ("Mirror harness", Stuff::Lightstone)];
 impl Player {
     pub(crate) fn receive_arm(&mut self, w: Weapon) {
@@ -35,11 +38,11 @@ impl Player {
         self.weapon = w;
         self.weapons.retain(|v| *v != Pistol);
         if !self.weapons.contains(&w) { self.weapons.push(w); }
+        if let Some(extra) = extra_arm(n) { self.weapons.push(extra); }
         match n {
             20 => { self.craft.start_staff(0); self.craft.spell.first = Verb::Draw; self.craft.spell.then = Some(Verb::Set); self.ether = self.ether.larger(30.); }
-            21 => { self.weapons.push(Knife); self.arms.arrows = ARROWS; self.arms.bulbs[0] = 1; self.gear.cracked = true; }
+            21 => { self.arms.arrows = ARROWS; self.arms.bulbs[0] = 1; self.gear.cracked = true; }
             22 => { self.slots -= 2; self.suit(1); }
-            23 => self.weapons.push(Bill),
             24 => {
                 self.craft.store.add(Stuff::Iron, crate::tuning::craft::MEND_TAKES);
                 self.arms.device = 1;
@@ -49,7 +52,7 @@ impl Player {
             27 => self.craft.store.add(Stuff::Iron, crate::tuning::limbs::TAKES),
             25 => self.suit(2),
             26 => { self.ether = self.ether.larger(crate::tuning::runes::STOKE); self.craft.bring_fork(); self.craft.spell.first = Verb::Stoke; self.craft.spell.then = None; }
-            29 => { self.weapons.push(Knife); self.charges = 2; self.arms.conserve = true; }
+            29 => { self.charges = 2; self.arms.conserve = true; }
             30 => { self.put_in(Item::Rattle); self.arms.loaded = 1; self.charges = 1; }
             _ => {}
         }
@@ -72,11 +75,28 @@ impl Player {
 }
 impl World {
     pub fn outfitter(&self) -> bool {
-        self.depth <= 1 && self.cycle == 0 && self.player.arms.kit == 0 && self.stats.taken == 0 && self.player.weapons == [Sword, Pistol] && self.player.loot.get(Pistol).is_none() && self.player.loot.get(Sword).is_none() && self.player.items.len() <= self.player.slots.saturating_sub(4) && self.player.gear.shield.is_none() && self.player.gear.plates.is_none() && (self.player.x - self.floor.start.0).hypotenuse(self.player.y - self.floor.start.1) <= 3.
+        self.depth <= 1 && self.cycle == 0 && self.player.arms.kit == 0 && self.stats.taken == 0 && self.player.weapons == [Sword, Pistol] && self.player.loot.get(Pistol).is_none() && self.player.loot.get(Sword).is_none() && self.player.items.len() <= self.player.slots.saturating_sub(4) && self.player.gear.shield.is_none() && self.player.gear.plates.is_none() && if self.depth == 0 { self.fitting_near() } else { (self.player.x - self.floor.start.0).hypotenuse(self.player.y - self.floor.start.1) <= 3. }
     }
+    /// The outfitter must be there, within reach, with neither a wall nor a height between you.
+    pub fn fitting_near(&self) -> bool {
+        self.depth == 0 && self.phase == Phase::Play && self.mobs.iter().any(|m| m.kind == crate::map::MobKind::Outfitter && !m.gone && m.mode == crate::Mode::Idle
+            && (m.x - self.player.x).hypotenuse(m.y - self.player.y) < crate::tuning::folk::TALKS
+            && self.level_with(m.x, m.y) && crate::nav::clear(&self.floor, self.player.x, self.player.y, m.x, m.y, false))
+    }
+
+    pub fn looking_at_outfitter(&self) -> bool {
+        self.fitting_near() && matches!(self.target(), Some((crate::sim::Target::Folk(id), p)) if p.ok && self.mobs.iter().any(|m| m.id == id && m.kind == crate::map::MobKind::Outfitter))
+    }
+
     pub(crate) fn trades_arms(&self) -> bool {
         self.at_bench().is_some() || self.floor.things.iter().any(|t| !t.gone && t.kind == ThingKind::Shopkeeper && (t.x - self.player.x).hypotenuse(t.y - self.player.y) < crate::tuning::USE_REACH && crate::nav::clear(&self.floor, self.player.x, self.player.y, t.x, t.y, false))
     }
+    pub fn outfit_arm(&self, n: u8) -> Option<Weapon> { KITS.get(n.checked_sub(20)? as usize).map(|k| k.1) }
+
+    pub fn outfit_weapons(&self, n: u8) -> impl Iterator<Item = Weapon> {
+        [self.outfit_arm(n), extra_arm(n)].into_iter().flatten()
+    }
+
     pub fn bench_choices(&self) -> Vec<(u8, &'static str, String, String, bool)> {
         let (p, a) = (&self.player, &self.player.arms);
         let mut rows = vec![];
@@ -149,7 +169,26 @@ impl World {
             17 if self.player.arms.arrows <= u8::MAX - 3 && self.stock_used(Stuff::Wood, SHAFT_COST) => self.player.arms.arrows += 3,
             18 => self.gather_load(),
             19 if !self.player.arms.stone && self.stock_used(Stuff::Stone, WEIGHT_COST) => self.player.arms.stone = true,
-            20..=30 if self.outfitter() => { let first = !self.anybody(|p| p.arms.kit != 0); self.player.outfit(n); self.kit_make(); if first { self.furnish_works(); } self.write_checkpoint(); self.say(KITS[(n - 20) as usize].0); }
+            20..=30 if self.outfitter() => {
+                let first = !self.anybody(|p| p.arms.kit != 0);
+                self.player.wield = Default::default();
+                self.player.outfit(n);
+                self.kit_make();
+                if first { self.furnish_works(); }
+                self.write_checkpoint();
+                let name = KITS[(n - 20) as usize].0;
+                if self.depth == 0 {
+                    let (x, y) = crate::land::FITTING;
+                    if let Some(m) = self.mobs.iter_mut().find(|m| m.kind == crate::map::MobKind::Outfitter) {
+                        m.set(crate::Mode::Kneel);
+                        m.timer = crate::tuning::folk::FITS_FOR;
+                        m.face = (y - m.y).arctangent2(x - m.x);
+                    }
+                    let cells = self.seated() as u64;
+                    self.events.push(crate::Event { kind: crate::Ev::Outfit, x, y, h: 0.85, n: n as f32, cells, mob: None });
+                    self.say(format!("Marek: The {name} is yours. May it see you home."));
+                } else { self.say(name); }
+            }
             40..=57 => {
                 let Some(w) = Weapon::from_index((n - 40) as usize).filter(|w| *w != Found) else { return };
                 if !self.player.weapons.contains(&w) {

@@ -252,6 +252,7 @@ impl World {
         // What falls upwards lies under the roof: see `settle`.
         for g in self.grains.iter().filter(|g| g.mind == Mind::Lie && !g.stuff.rises()) { heaps[self.heap_at(g.x, g.y)] += 1; }
         self.sim.heaps = heaps;
+        self.fitting_lays();
         Some(())
     }
 }
