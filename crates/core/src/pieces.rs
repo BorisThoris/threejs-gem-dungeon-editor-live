@@ -12,6 +12,7 @@ use crate::bond::{self, Is, Meet, Stone, TILE, Yard, by_tile, dice, stands_out, 
 use crate::map::{Floor, is_hung};
 use crate::paving::{Cut, Lay, Still};
 use crate::tuning::bond::{WAYS, Way};
+use crate::tuning::lie::CELLS;
 use crate::tuning::paving::BOARD;
 use gem_matter::{GRAIN, Stuff};
 
@@ -78,7 +79,7 @@ impl Stands {
     pub fn round(&self, id: Id) -> impl Iterator<Item = &Joint> { self.joints.iter().filter(move |j| j.of == id) }
 }
 
-/// What a piece belongs to that is no wall's: rock and earth are told of by the cube, below a floor, over a roof, inside a hill.
+/// What a piece belongs to that is no wall's: rock and earth are told of by geological cell.
 const BELOW: u32 = 1;
 const ABOVE: u32 = 2;
 const DECK: u32 = 3;
@@ -89,8 +90,6 @@ const FLAG: u32 = 6;
 const OVER: u32 = 7;
 /// Further than this from its level nothing is laid of either.
 const NEAR: f32 = 0.5;
-/// Heights are counted from here, so that none is less than nothing.
-const DEEP: i32 = -512;
 
 /// A flag, slab, joist or rib in grains, its height counted from the level it was laid to.
 #[derive(Clone, Copy)]
@@ -255,14 +254,17 @@ impl Floor {
     fn mass(&self, p: [f32; 3]) -> Option<Piece> {
         let (x, y) = (p[0].floor() as i32, p[1].floor() as i32);
         let i = if self.inside(x, y) { Some((y * self.w + x) as usize) } else { None };
-        let piece = |kind: Kind, of: Stuff, layer: u32, n: u32, lo: f32, hi: f32| Some(Piece { id: Id::new(x, y, layer, n), kind, of, from: [x as f32, y as f32, lo], to: [x as f32 + 1., y as f32 + 1., hi], out: [0.; 4], edge: 0., chips: [0.; 8], turn: 0., rise: 0., sound: 1., firm: true });
+        let piece = |id, kind, of, from, to| Some(Piece { id, kind, of, from, to, out: [0.; 4], edge: 0., chips: [0.; 8], turn: 0., rise: 0., sound: 1., firm: true });
         let cube = |layer: u32, lo: f32, hi: f32| {
-            let z = p[2].floor();
+            let [a, b, c] = p.map(|v| (v * CELLS as f32).floor() as i32);
+            let from = [a, b, c].map(|v| v as f32 / CELLS as f32);
+            let to = [a, b, c].map(|v| (v + 1) as f32 / CELLS as f32);
             let kind = if self.is_land() && i.is_some_and(|i| self.soil.get(i).is_some_and(|s| !matches!(s, crate::land::Soil::Rock | crate::land::Soil::Built))) { Kind::Earth } else { Kind::Rock };
-            piece(kind, Stuff::Stone, layer, (z as i32 - DEEP).max(0) as u32, z.larger(lo), (z + 1.).smaller(hi))
+            let of = self.rock_at(p[0], p[1], p[2]);
+            piece(Id::new(a, b, layer, c as u32 & 0xf_ffff), kind, of, [from[0], from[1], from[2].larger(lo)], [to[0], to[1], to[2].smaller(hi)])
         };
         let Some(i) = i else { return if self.is_land() { None } else { cube(OUTSIDE, f32::MIN, f32::MAX) } };
-        if let Some(k) = self.deck_over(i) { let (lo, hi) = self.deck_faces(k); if p[2] >= lo && p[2] < hi { return piece(Kind::Slab, self.decks[k].stuff, DECK, k as u32, lo, hi); } }
+        if let Some(k) = self.deck_over(i) { let (lo, hi) = self.deck_faces(k); if p[2] >= lo && p[2] < hi { return piece(Id::new(x, y, DECK, k as u32), Kind::Slab, self.decks[k].stuff, [x as f32, y as f32, lo], [x as f32 + 1., y as f32 + 1., hi]); } }
         if self.tiles[i].open() {
             let ground = self.bed(i);
             if p[2] < ground { return cube(BELOW, f32::MIN, ground); }
@@ -380,16 +382,22 @@ impl Floor {
             // Rock and earth are told of from under the thickest flag and over the thickest slab of the tile.
             let (under, over) = own.iter().fold((f32::MAX, f32::MIN), |a, q| if q.id.layer() == FLAG { (a.0.smaller(q.from[2]), a.1) } else { (a.0, a.1.larger(q.to[2])) });
             let built = self.built_in(x, y);
-            let mut z = from[2];
-            while z < to[2] {
-                if let Some((lo, hi)) = built && z >= lo && z < hi { z = hi; continue; }
-                match self.mass([x as f32 + 0.5, y as f32 + 0.5, z]) {
-                    Some(mut q) => { if let Some((lo, hi)) = built { if q.from[2] < lo { q.to[2] = q.to[2].smaller(lo); } else { q.from[2] = q.from[2].larger(hi); } } z = q.to[2].larger(z + 0.01);
-                        match q.id.layer() { BELOW => q.to[2] = q.to[2].smaller(under), ABOVE => q.from[2] = q.from[2].larger(over), _ => {} }
-                        if q.from[2] < q.to[2] { all.pieces.push(q); } }
-                    None => z += 0.125,
+            let cells = |k: usize, t: i32| (t * CELLS).larger((from[k] * CELLS as f32).floor() as i32)..((t + 1) * CELLS).smaller((to[k] * CELLS as f32).ceil() as i32);
+            for b in cells(1, y) { for a in cells(0, x) {
+                let mut z = from[2];
+                while z < to[2] {
+                    if let Some((lo, hi)) = built && z >= lo && z < hi { z = hi; continue; }
+                    match self.mass([(a as f32 + 0.5) / CELLS as f32, (b as f32 + 0.5) / CELLS as f32, z]) {
+                        Some(mut q) => {
+                            if let Some((lo, hi)) = built { if q.from[2] < lo { q.to[2] = q.to[2].smaller(lo); } else { q.from[2] = q.from[2].larger(hi); } }
+                            z = q.to[2].larger(z + 0.01);
+                            match q.id.layer() { BELOW => q.to[2] = q.to[2].smaller(under), ABOVE => q.from[2] = q.from[2].larger(over), _ => {} }
+                            if q.from[2] < q.to[2] && laid.insert(q.id) { all.pieces.push(q); }
+                        }
+                        None => z += 0.125,
+                    }
                 }
-            }
+            } }
         }
         all
     }

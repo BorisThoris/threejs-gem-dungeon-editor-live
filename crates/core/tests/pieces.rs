@@ -128,6 +128,25 @@ fn every_place_has_an_answer() {
     assert!(all.pieces.iter().any(|p| p.to[2] <= f.ground[i]) && all.pieces.iter().any(|p| p.from[2] >= f.ceil[i]));
 }
 
+#[test]
+fn buried_ground_reports_the_same_beds_to_point_and_box_queries() {
+    let w = World::lab_walls(1, map::Biome::Stone, 1);
+    let f = &w.floor;
+    for z in [-1.4, 4.4] {
+        let all = f.stands_in([6.2, 8.2, z - 0.1], [6.85, 8.85, z + 0.1], true);
+        let mut ids = Vec::new();
+        for (x, y) in [(6.24, 8.24), (6.26, 8.24), (6.24, 8.26), (6.74, 8.74)] {
+            let p = [x, y, z];
+            let (one, _) = f.stands_at(p).expect("solid ground");
+            assert!(one.id.ground());
+            assert_eq!(one.of, f.rock_at(x, y, z));
+            assert_eq!(all.at(p), Some(&one));
+            assert!(!ids.contains(&one.id), "each cell has its own identity");
+            ids.push(one.id);
+        }
+    }
+}
+
 /// Whoever wants them all at once has them laid row by row, and they are the same ones in the same order.
 #[test]
 fn a_floor_laid_at_once_has_the_stones_of_every_tile() {
