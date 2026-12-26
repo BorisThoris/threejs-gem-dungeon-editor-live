@@ -152,7 +152,7 @@ impl Audio {
             let o = self.odd as usize * BLOCK;
             if self.odd { self.low.clear(); }
             self.fx.run_both(&mut self.world, if self.odd { Some(&mut self.low) } else { None });
-            if !s.paused { self.voice.run(&mut self.world, self.sr); }
+            if !s.paused { self.voice.run(&mut self.world, self.sr, false); }
             lap!(0);
             let w = &mut self.world;
             self.into_room[o..o + BLOCK].copy_from_slice(&w.s);
@@ -179,6 +179,7 @@ impl Audio {
             lap!(2);
         } else { self.from_room = [[0.; 2 * BLOCK]; 2]; }
         self.ui.run(&mut self.front);
+        if s.paused { self.voice.run(&mut self.front, self.sr, true); }
         if self.veiled > 0. {
             self.veiled -= dt;
             let u = &mut self.front;

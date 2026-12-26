@@ -52,7 +52,7 @@ impl Listener {
         let mut scene = world.map_or_else(Scene::empty, |w| listen(w, view, &mut self.ears, dt));
         (scene.paused, scene.volume, scene.music) = (paused, volume, music);
         self.speech.1 += dt;
-        if let Some(w) = world { for e in events.iter().filter(|e| e.kind == Ev::Speaks) { self.speech = (self.ears.hear(&w.floor, e.x, e.y, patches::manner(Ev::Speaks).reach).gain.min(1.), 0.); } } else { self.speech.0 = 0.; }
+        if let Some(w) = world { for e in events.iter().filter(|e| e.kind == Ev::Speaks && e.mob.is_none()) { self.speech = (self.ears.hear(&w.floor, e.x, e.y, patches::manner(Ev::Speaks).reach).gain.min(1.), 0.); } } else { self.speech.0 = 0.; }
         scene.speech = self.speech.0 * (1. - (self.speech.1 - SPEAKS.0) / SPEAKS.1).clamp(0., 1.);
         let voice = self.voice.take().zip(world).map(|(voice, w)| {
             let at = self.ears.hear_at(&w.floor, voice.x, voice.y, 1.5, patches::manner(Ev::Speaks).reach);
@@ -84,6 +84,7 @@ impl Listener {
             if let Some((t, at)) = slides { send(Cmd::Play { ev: Ev::PieceDown, n: t.pack(), at }); }
         } else { (self.heap, self.breaking) = Default::default(); }
         for e in events.iter().filter(|e| !matches!(e.kind, Ev::Unravel | Ev::Grain | Ev::PieceDown | Ev::ComesApart)).chain(&handful) {
+            if e.kind == Ev::Speaks && e.mob.is_some() { continue; }
             let heard_as_kick = e.kind == Ev::Hit && e.cells & gem_core::blow::Met::HEARD_AS_KICK != 0;
             if heard_as_kick || e.kind == Ev::Kick && e.cells == 0 { continue; }
             let m = patches::manner(e.kind);

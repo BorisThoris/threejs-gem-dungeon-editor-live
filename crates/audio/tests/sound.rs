@@ -456,7 +456,7 @@ fn recorded_words_arrive_from_the_side_and_stop_when_cut() {
         let mut a = Audio::new(SR, 3);
         a.apply(Cmd::Scene(Scene { music: 0., ..Scene::empty() }));
         let place = gem_audio::voice::Place { pan: -0.75, late: 0.11, wet: 0., ..HERE };
-        let voice = Speech { clip, starts: 3., elapsed: 0., x: 0., y: 0. };
+        let voice = Speech { clip, starts: 3., elapsed: 0., x: 0., y: 0., over_menu: false };
         a.apply(Cmd::Speech(Some((voice, place))));
         assert!(peak(&hear(&mut a, 0.1)) < 1e-5);
         let first = hear(&mut a, 0.28);
@@ -470,4 +470,22 @@ fn recorded_words_arrive_from_the_side_and_stop_when_cut() {
     };
     let (whole, cut) = (take(false), take(true));
     assert!(whole > 0.005 && cut < whole / 50., "whole {whole}, cut {cut}");
+}
+
+#[test]
+fn the_outfitter_can_still_be_heard_while_his_menu_is_open() {
+    use gem_audio::speech::{Clip, Speech};
+    use gem_core::{folk::OUTFITTER, rng::hash};
+
+    let clip = Clip::find(OUTFITTER.name, hash(OUTFITTER.hello)).expect("the fitting is voiced");
+    let during = |over_menu| {
+        let mut a = Audio::new(SR, 3);
+        a.apply(Cmd::Scene(Scene { music: 0., paused: true, ..Scene::empty() }));
+        a.apply(Cmd::Speech(Some((Speech { clip, starts: 3., elapsed: 0., x: 0., y: 0., over_menu }, HERE))));
+        let heard = hear(&mut a, 0.7);
+        sound(&heard);
+        peak(&heard)
+    };
+    assert!(during(true) > 0.02);
+    assert!(during(false) < 1e-5);
 }

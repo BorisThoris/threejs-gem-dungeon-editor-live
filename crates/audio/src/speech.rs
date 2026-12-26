@@ -4,7 +4,8 @@ use crate::dsp::{BLOCK, Pass, Svf};
 use crate::voice::{Bus, HERE, Past, Place};
 use gem_core::rng::hash;
 
-const BANK: &[u8] = include_bytes!("../voices/bonehands.mulaw");
+const BONEHANDS: &[u8] = include_bytes!("../voices/bonehands.mulaw");
+const COURTYARD: &[u8] = include_bytes!("../voices/courtyard.mulaw");
 const RATE: f64 = 12000.;
 const ENTRY: usize = 16;
 
@@ -14,8 +15,12 @@ pub struct Clip(&'static [u8]);
 impl Clip {
     /// A piece that has no recording is left to the syllable synth.
     pub fn find(speaker: &str, text: u32) -> Option<Clip> {
-        let word = |at: usize| u32::from_le_bytes(BANK[at..at + 4].try_into().unwrap());
         let key = (hash(speaker), text);
+        Self::in_bank(BONEHANDS, key).or_else(|| Self::in_bank(COURTYARD, key))
+    }
+
+    fn in_bank(bank: &'static [u8], key: (u32, u32)) -> Option<Clip> {
+        let word = |at: usize| u32::from_le_bytes(bank[at..at + 4].try_into().unwrap());
         let (mut lo, mut hi) = (0, word(0) as usize);
         while lo < hi {
             let i = (lo + hi) / 2;
@@ -25,12 +30,14 @@ impl Clip {
                 std::cmp::Ordering::Greater => hi = i,
                 std::cmp::Ordering::Equal => {
                     let start = word(at + 8) as usize;
-                    return BANK.get(start..start + word(at + 12) as usize).map(Clip);
+                    return bank.get(start..start + word(at + 12) as usize).map(Clip);
                 }
             }
         }
         None
     }
+
+    pub fn seconds(self) -> f64 { self.0.len() as f64 / RATE }
 
     fn sample(self, at: usize) -> f32 {
         let Some(&byte) = self.0.get(at) else { return 0.; };
@@ -42,11 +49,11 @@ impl Clip {
 
 /// A piece and its place on the clock of the current conversation.
 #[derive(Clone, Copy)]
-pub struct Speech { pub clip: Clip, pub starts: f64, pub elapsed: f64, pub x: f32, pub y: f32 }
+pub struct Speech { pub clip: Clip, pub starts: f64, pub elapsed: f64, pub x: f32, pub y: f32, pub over_menu: bool }
 
 #[derive(Clone, Copy)]
 struct Playing {
-    clip: Clip, starts: f64, at: f64, place: Place, filter: Svf, past: Past, side: f32, gain: f32,
+    clip: Clip, starts: f64, at: f64, over_menu: bool, place: Place, filter: Svf, past: Past, side: f32, gain: f32,
 }
 
 #[derive(Default)]
@@ -62,7 +69,7 @@ impl SpeechVoice {
             self.stop();
             self.now = Some(Playing {
                 clip: speech.clip, starts: speech.starts, at: (speech.elapsed - at.late as f64) * RATE,
-                place: at, filter: Svf::default(), past: [0.; 128], side: 0., gain: 0.,
+                over_menu: speech.over_menu, place: at, filter: Svf::default(), past: [0.; 128], side: 0., gain: 0.,
             });
         } else {
             self.stop();
@@ -73,10 +80,10 @@ impl SpeechVoice {
         if let Some(now) = self.now.take() { self.fading = Some(now); }
     }
 
-    pub fn run(&mut self, bus: &mut Bus, sr: f32) {
-        if let Some(now) = &mut self.now { now.run(bus, sr, now.place.gain.min(1.)); }
+    pub fn run(&mut self, bus: &mut Bus, sr: f32, paused: bool) {
+        if let Some(now) = &mut self.now && (!paused || now.over_menu) { now.run(bus, sr, now.place.gain.min(1.)); }
         if let Some(mut old) = self.fading.take() {
-            old.run(bus, sr, 0.);
+            if !paused || old.over_menu { old.run(bus, sr, 0.); } else { return; }
             if old.gain > 0.0001 { self.fading = Some(old); }
         }
     }

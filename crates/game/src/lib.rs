@@ -12,6 +12,7 @@ pub mod friends;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod trial;
 pub mod game;
+mod yard_voice;
 mod output;
 #[cfg(feature = "diagnostics")]
 mod diagnostics;
