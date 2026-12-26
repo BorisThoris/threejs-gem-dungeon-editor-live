@@ -12,7 +12,7 @@
 //! Bodies, loose pieces and grains go through. What runs comes to the brink, falls as drops and lies where they land; what hangs in the air
 //! goes to where there is less of it, up or down as it is light or heavy; a noise is heard on the other side as far as it still reaches.
 //!
-//! While the player is far from every hole the other places stand still, and nobody can tell: nothing of them is to be seen or heard.
+//! When everyone is far from every hole on one floor, empty floors still receive falling matter but do not step, send sound or exchange air.
 
 use gem_matter::same::Same;
 use gem_matter::same::Alike;
@@ -214,11 +214,9 @@ impl World {
                 self.sim.links.here = true;
                 self.steps(given);
                 self.sim.links.here = false;
-                if near && self.floor.place == mine {
-                    let links = take(&mut self.sim.links);
-                    self.goes_through(&links, &mut goes);
-                    self.sim.links = links;
-                    cries.extend(take(&mut self.sim.cries).into_iter().map(|n| (id, n)));
+                if on && self.floor.place == mine {
+                    self.lets_through(&mut goes);
+                    if near { cries.extend(take(&mut self.sim.cries).into_iter().map(|n| (id, n))); }
                 }
                 continue;
             }
@@ -343,6 +341,12 @@ impl World {
             self.place_within(h.under, |w| for (x, y) in h.tiles() { let ((x, y), (u, v)) = (a.under(x, y), b.under(x, y)); up.goes_down((y * wa + x) as usize, &mut w.smoke, (v * wb + u) as usize); });
             self.place_within(h.over, |w| w.smoke = up);
         }
+    }
+    /// Matter leaves a floor whenever it steps. Distance only governs the empty floor, sound and air.
+    pub(crate) fn lets_through(&mut self, goes: &mut Vec<Goes>) {
+        let links = take(&mut self.sim.links);
+        self.goes_through(&links, goes);
+        self.sim.links = links;
     }
     /// Takes out of the place that is here whatever has gone through a hole of it.
     pub(crate) fn goes_through(&mut self, links: &Links, goes: &mut Vec<Goes>) {
@@ -705,11 +709,7 @@ mod tests {
         w.mobs.clear();
         let hole = w.links().holes[0];
         let at = V(hole.x as f32 + 0.5, hole.y as f32 + 0.5, WELL + 0.6);
-        let figure = Figure::Bonehand;
-        let parts = plan(figure).slots.iter().map(|s| s.part as usize + 1).max().unwrap_or(0);
-        let body = Body::of(figure, true, 0);
-        let left = body.left;
-        w.lost.push(Lost { id: 900, figure, body, parts: vec![Part { at, turn: R::ID }; parts], at, v: V(0., 0., 0.), spin: V(0., 0., 0.), rests: false, t: 0., owner: 7, suit: None, shard: None, wear: None, limp: None });
+        let (figure, left) = drop_piece(&mut w, at);
         let count = |w: &mut World| [hole.over, hole.under].map(|p| w.place_within(p, |w| w.lost.iter().filter(|l| l.figure == figure).map(|l| l.body.left).sum::<u32>()).unwrap());
         let mut last = [left, 0];
         for n in 0..180 {
@@ -721,4 +721,49 @@ mod tests {
         }
         assert_eq!(last, [0, left]);
     }
+
+    fn drop_piece(w: &mut World, at: V) -> (Figure, u32) {
+        let figure = Figure::Bonehand;
+        let parts = plan(figure).slots.iter().map(|s| s.part as usize + 1).max().unwrap_or(0);
+        let body = Body::of(figure, true, 0);
+        let left = body.left;
+        w.lost.push(Lost { id: 900, figure, body, parts: vec![Part { at, turn: R::ID }; parts], at, v: V(0., 0., 0.), spin: V(0., 0., 0.), rests: false, t: 0., owner: 7, suit: None, shard: None, wear: None, limp: None });
+        (figure, left)
+    }
+
+    /// The upper floor keeps playing even where nobody is watching. Only the empty floor below may stand still.
+    fn distant_drop(seats: usize) {
+        let mut w = World::lab_shaft(3);
+        let h = w.links().holes[0];
+        let (x, y) = h.middle();
+        for k in 1..seats { assert_eq!(w.joins(Delver::ALL[k]), Some(k)); }
+        let far: Vec<_> = (0..w.floor.tiles.len()).filter(|&i| w.floor.tiles[i] == Tile::Floor && w.floor.flags[i] & SOLID == 0)
+            .map(|i| ((i as i32 % w.floor.w) as f32 + 0.5, (i as i32 / w.floor.w) as f32 + 0.5))
+            .filter(|&(a, b)| (NEAR + 3. ..NEAR + 7.).contains(&(a - x).hypotenuse(b - y))).step_by(3).take(seats).collect();
+        assert_eq!(far.len(), seats);
+        for (k, (a, b)) in far.into_iter().enumerate() { w.by(k, |w| w.sets_down(a, b)); }
+        // The generated floor can already contain loose pieces of a Bonehand.
+        for place in [h.over, h.under] { w.place_within(place, |w| w.lost.retain(|l| l.figure != Figure::Bonehand)).unwrap(); }
+        let (figure, left) = drop_piece(&mut w, V(x, y, WELL + 0.6));
+        let mut below = None;
+        for n in 0..60 {
+            assert_eq!(w.everybody().count(), seats);
+            for (k, p) in w.everybody() { assert!(p.stands() && w.at(k) == h.over && !w.links().near(h.over, p.x, p.y), "seat {k}, step {n}"); }
+            w.step_party(&[Input::default(); 2][..seats]);
+            let lower = &w.links().awake.iter().find(|l| l.floor.place == h.under).unwrap().lost;
+            let count = |pieces: &[Lost]| pieces.iter().filter(|l| l.figure == figure).map(|l| l.body.left).sum::<u32>();
+            let now = [count(&w.lost), count(lower)];
+            assert!(now == [left, 0] && below.is_none() || now == [0, left], "step {n}: {now:?}");
+            if now[1] == left {
+                let piece = lower.iter().find(|l| l.figure == figure).unwrap();
+                assert_eq!(*below.get_or_insert(piece.t), piece.t, "empty floor ticked at {n}");
+            }
+        }
+        assert!(below.is_some(), "seed {}: the piece stayed upstairs with {seats} distant players", w.seed);
+    }
+
+    #[test]
+    fn a_piece_crosses_a_distant_shaft_in_solo_play() { distant_drop(1); }
+    #[test]
+    fn a_piece_crosses_a_distant_shaft_in_party_play() { distant_drop(2); }
 }

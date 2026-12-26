@@ -126,7 +126,8 @@ impl World {
                 self.sit(k);
                 self.steps_here(given);
                 if self.phase != Phase::Play { break; }
-                if near { self.lets_through(&mut goes); cries.extend(take(&mut self.sim.cries).into_iter().map(|n| (id, n))); }
+                self.lets_through(&mut goes);
+                if near { cries.extend(take(&mut self.sim.cries).into_iter().map(|n| (id, n))); }
             } else if near { self.steps_empty(id, given, &mut goes, &mut cries); }
         }
         for g in goes { self.gives_over(g); }
@@ -142,11 +143,6 @@ impl World {
         self.sim.links.here = true;
         self.steps(given);
         self.sim.links.here = false;
-    }
-    fn lets_through(&mut self, goes: &mut Vec<crate::links::Goes>) {
-        let links = take(&mut self.sim.links);
-        self.goes_through(&links, goes);
-        self.sim.links = links;
     }
     /// The first who stands, wherever that is.
     fn sits_up(&mut self) { if let Some(k) = (0..self.seats()).find(|k| self.up(*k)) { self.sit(k); } }
