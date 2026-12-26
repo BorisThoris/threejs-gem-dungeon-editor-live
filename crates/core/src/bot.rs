@@ -146,6 +146,12 @@ impl Bot {
         let p = &w.player;
         if w.phase != Phase::Play { return i; }
         if self.depth != (w.depth, w.cycle) || self.to.d.len() != w.floor.tiles.len() { *self = Bot { habits: self.habits.again(), greedy: self.greedy, falls: self.falls, depth: (w.depth, w.cycle), to: Field::new(&w.floor), last: (p.x, p.y), ..Default::default() }; }
+        if p.using.is_some() { return Input { aim: Some(p.face), ..i }; }
+        if p.lives < p.max_lives && p.lives <= 2 && !matches!(p.act, Act::Attack | Act::Kick | Act::Hurt)
+            && p.arms.load <= 0. && p.arms.draw <= 0. && !p.arms.wedged
+            && let Some(k) = p.find(Item::Healing).filter(|_| w.knows(Item::Healing)) {
+            return Input { slot: k as u8 + 1, aim: Some(p.face), ..i };
+        }
         if let Some(b) = &w.boss { return self.duel(w, b); }
 
         // --- keep breathing
@@ -181,7 +187,6 @@ impl Bot {
                 else if d < 1.4 && in_time(m) { i.kick = true; i.aim = Some(a); }
             } }
         }
-        if p.lives < p.max_lives && p.lives <= 2 { if let Some(k) = p.find(Item::Healing).filter(|_| w.knows(Item::Healing)) { i.slot = k as u8 + 1; } }
 
         // --- decide, a few times a second
         self.think += 1;

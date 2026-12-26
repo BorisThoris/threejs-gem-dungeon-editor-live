@@ -328,6 +328,16 @@ impl Ui {
             pen.line(r(at.x, at.y, at.w, 15.), Al::Mid, &words, GOLD, On::Shade);
             if item.is_some() { bar(pen, r(at.x + 8., at.bottom() - 9., at.w - 16., 5.), self.throw_force as f32 / 3., ORANGE); }
         }
+        if let Some(work) = w.player.using {
+            let item = w.short_name(work.item);
+            let name = if work.spent() { item } else { format!("{} · {item}", work.verb()) };
+            let width = (pen.width(&name) + 22.).clamp(112., ctx.w - 20.);
+            let y = if touch { ctx.h * 0.43 } else { ctx.h - crate::strip(ctx.w) - 33. };
+            let at = r(((ctx.w - width) / 2.).round(), y.round(), width, 23.);
+            pen.nine(Nine::Tag, at, WHITE);
+            pen.line(r(at.x + 5., at.y, at.w - 10., 17.), Al::Mid, &name, if work.spent() { TEAL } else { GOLD }, On::Shade);
+            bar(pen, r(at.x + 9., at.bottom() - 6., at.w - 18., 3.), work.progress().min(1.), TEAL);
+        }
         self.compass(ctx, w, pen, r((ctx.w / 2.).round() - 66., 6., 132., 13.));
         let bw = if tall { ctx.w - 16. } else { (ctx.w - 330.).clamp(130., 240.) };
         let mut top = r(((ctx.w - bw) / 2.).round(), if tall { 118. } else { 29. }, bw, 30.);

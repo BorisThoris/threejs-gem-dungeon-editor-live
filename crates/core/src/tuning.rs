@@ -4093,3 +4093,12 @@ pub mod loot {
     pub const KICK: f32 = 0.7;
     pub const FLETCH: f32 = 0.018;
 }
+
+/// When the item takes effect and when the hands are free again, in steps.
+pub mod item_use {
+    pub const DRINK: (u8, u8) = (30, 43);
+    pub const READ: (u8, u8) = (25, 38);
+    pub const SET: (u8, u8) = (16, 29);
+    pub const LIGHT: (u8, u8) = (20, 32);
+    pub const PACE: f32 = 0.65;
+}

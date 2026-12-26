@@ -71,10 +71,10 @@ impl Out {
 }
 /// What is still to be read; how many bytes of memory it may yet ask for; and whether it is of a blueprint this build does
 /// not have.
-pub(crate) struct In<'a> { pub left: &'a [u8], room: usize, pub other: bool }
+pub(crate) struct In<'a> { pub left: &'a [u8], room: usize, pub other: bool, pub before_item_use: bool }
 impl<'a> In<'a> {
     /// A world takes a few of these sixty-four million bytes. What asks for more is not one.
-    pub fn new(left: &'a [u8]) -> In<'a> { In { left, room: 64 << 20, other: false } }
+    pub fn new(left: &'a [u8]) -> In<'a> { In { left, room: 64 << 20, other: false, before_item_use: false } }
     fn spend(&mut self, n: usize) -> Option<()> { self.room = self.room.checked_sub(n)?; Some(()) }
 }
 impl In<'_> {
@@ -115,16 +115,18 @@ pub(crate) fn columns<T: Pack>(n: usize, i: &mut In) -> Option<Vec<T>> {
         if bool::get(i)? { let b = i.byte()?; t.iter_mut().skip(k).step_by(wide).for_each(|a| *a = b); }
         else { let (a, rest) = i.left.split_at_checked(n)?; i.left = rest; t.iter_mut().skip(k).step_by(wide).zip(a).for_each(|(t, a)| *t = *a); }
     }
-    let mut each = In { left: &t, room: i.room, other: false };
+    let mut each = In { left: &t, room: i.room, other: false, before_item_use: i.before_item_use };
     let all = (0..n).map(|_| T::get(&mut each)).collect::<Option<Vec<T>>>()?;
     i.room = each.room;
     each.left.is_empty().then_some(all)
 }
 
 /// The names of everything that has been written, in the order it is.
-pub(crate) struct Shape { hash: u64, seen: Vec<&'static str> }
+pub(crate) struct Shape { hash: u64, seen: Vec<&'static str>, before_item_use: bool }
 impl Shape {
-    pub fn of<T: Pack>() -> u64 { let mut s = Shape { hash: 0xcbf2_9ce4_8422_2325, seen: vec![] }; T::shape(&mut s); s.hash }
+    pub fn of<T: Pack>() -> u64 { Self::version::<T>(false) }
+    pub fn version<T: Pack>(before_item_use: bool) -> u64 { let mut s = Shape { hash: 0xcbf2_9ce4_8422_2325, seen: vec![], before_item_use }; T::shape(&mut s); s.hash }
+    pub fn has_item_use(&self) -> bool { !self.before_item_use }
     pub fn say(&mut self, text: &str) { for b in text.bytes().chain([0]) { self.hash = (self.hash ^ b as u64).wrapping_mul(0x100_0000_01b3); } }
     /// A type with a name. Its insides are only gone through once.
     pub fn named(&mut self, name: &'static str, inside: impl FnOnce(&mut Shape)) { self.say(name); if !self.seen.contains(&name) { self.seen.push(name); inside(self); } }
@@ -158,23 +160,37 @@ pub(crate) trait Parts {
 }
 /// A struct, field by field. See the top of this file.
 macro_rules! pack {
-    ($t:ident { $($f:ident),* $(,)? } $(anew { $($g:ident: $e:expr),* $(,)? })?) => {
+    ($t:ident { $($f:ident),* $(,)? } $(item_use { $new:ident })? $(anew { $($g:ident: $e:expr),* $(,)? })?) => {
         impl $crate::pack::Parts for $t {
-            fn names(&self) -> &'static [&'static str] { &[$(stringify!($f)),*] }
+            fn names(&self) -> &'static [&'static str] { &[$(stringify!($f),)* $(stringify!($new),)?] }
             #[allow(unused)]
-            fn part(&self, k: usize, o: &mut $crate::pack::Out) { let mut n = 0; $(if n == k { return $crate::pack::Pack::put(&self.$f, o); } n += 1;)* }
+            fn part(&self, k: usize, o: &mut $crate::pack::Out) { let mut n = 0; $(if n == k { return $crate::pack::Pack::put(&self.$f, o); } n += 1;)* $(if n == k { $crate::pack::Pack::put(&self.$new, o); })? }
         }
-        // There may be nothing in it yet.
         #[allow(unused_variables)]
         impl $crate::pack::Pack for $t {
-            fn put(&self, o: &mut $crate::pack::Out) { let $t { $($f,)* $($($g: _,)*)? } = self; $(o.mark(stringify!($t.$f)); $crate::pack::Pack::put($f, o);)* }
-            fn get(i: &mut $crate::pack::In) -> Option<$t> { Some($t { $($f: $crate::pack::Pack::get(i)?,)* $($($g: $e,)*)? }) }
-            fn shape(s: &mut $crate::pack::Shape) { s.named(concat!(module_path!(), "::", stringify!($t $($f)*)), |s| { $(s.field(|t: &$t| &t.$f);)* }); }
+            fn put(&self, o: &mut $crate::pack::Out) {
+                let $t { $($f,)* $($new,)? $($($g: _,)*)? } = self;
+                $(o.mark(stringify!($t.$f)); $crate::pack::Pack::put($f, o);)*
+                $(o.mark(stringify!($t.$new)); $crate::pack::Pack::put($new, o);)?
+            }
+            fn get(i: &mut $crate::pack::In) -> Option<$t> {
+                Some($t { $($f: $crate::pack::Pack::get(i)?,)* $($new: if i.before_item_use { Default::default() } else { $crate::pack::Pack::get(i)? },)? $($($g: $e,)*)? })
+            }
+            fn shape(s: &mut $crate::pack::Shape) {
+                s.named(concat!(module_path!(), "::", stringify!($t $($f)*)), |s| {
+                    $(s.field(|t: &$t| &t.$f);)*
+                    $(if s.has_item_use() { s.say(stringify!($new)); s.field(|t: &$t| &t.$new); })?
+                });
+            }
             // Each field of all of them, and then the next field.
-            fn put_all(all: &[$t], o: &mut $crate::pack::Out) { $(o.mark(stringify!($t.$f)); $crate::pack::column(all.iter().map(|t| &t.$f), o);)* }
+            fn put_all(all: &[$t], o: &mut $crate::pack::Out) {
+                $(o.mark(stringify!($t.$f)); $crate::pack::column(all.iter().map(|t| &t.$f), o);)*
+                $(o.mark(stringify!($t.$new)); $crate::pack::column(all.iter().map(|t| &t.$new), o);)?
+            }
             fn get_all(n: usize, i: &mut $crate::pack::In) -> Option<Vec<$t>> {
                 $(let mut $f = $crate::pack::columns(n, i)?.into_iter();)*
-                (0..n).map(|_| Some($t { $($f: $f.next()?,)* $($($g: $e,)*)? })).collect()
+                $(let mut $new = if i.before_item_use { (0..n).map(|_| Default::default()).collect::<Vec<_>>() } else { $crate::pack::columns(n, i)? }.into_iter();)?
+                (0..n).map(|_| Some($t { $($f: $f.next()?,)* $($new: $new.next()?,)? $($($g: $e,)*)? })).collect()
             }
         }
     };

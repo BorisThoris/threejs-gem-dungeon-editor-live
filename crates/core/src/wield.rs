@@ -48,6 +48,11 @@ impl Weapon {
     }
 }
 
+impl Wield {
+    /// An attack still waiting for its hand can be put away before the hand takes something else.
+    pub(crate) fn clear_attack(&mut self) { self.waiting = None; }
+}
+
 impl Player {
     pub fn weapon_in(&self, hand: Hand) -> Option<Weapon> {
         if self.wield.active == hand { Some(self.weapon) } else { self.wield.spare }

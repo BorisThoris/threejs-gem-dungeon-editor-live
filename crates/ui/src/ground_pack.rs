@@ -93,6 +93,14 @@ impl Ui {
         if let Some(q) = p.pointer && (q.0 - hand.from.0).hypot(q.1 - hand.from.1) > 4. { hand.moved = true; }
         let can = |from: usize, to: usize| !(from < BELT && to >= BELT && items[to].is_none() && full);
         let mut message = String::new();
+        if !hand.guest && hand.held.is_none() && !p.up_now
+            && let Some(to) = p.belt_key.filter(|&j| j < BELT)
+            && let Some(from) = at.filter(|&j| j != to)
+            && let Some(item) = items[from] {
+            acts.push(Action::Pack(i, from, to, item));
+            acts.push(Action::Sound(1));
+            message = format!("{} · Belt {}", w.short_name(item), to + 1);
+        }
         if p.up_now {
             if over == hand.pressed && over == Some(WEAR) { acts.push(Action::WearPack); }
             else if over == hand.pressed && over == Some(LEAVE) { self.leave_pack(); return; }

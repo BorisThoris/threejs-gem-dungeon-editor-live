@@ -244,14 +244,18 @@ impl Ui {
 
         for (i, at) in belt(ctx).iter().enumerate() {
             let up = self.raised == Some(i) && p.at(i).is_some();
-            pen.nine(Nine::Belt, *at, if up { GOLD } else { WHITE });
+            let using = p.using.filter(|u| u.slot as usize == i && (!u.spent() || p.at(i).is_none()));
+            pen.nine(Nine::Belt, *at, if up { GOLD } else if using.is_some() { TEAL } else { WHITE });
             if pen.contrast { pen.rect(at.inset(3.), INK); }
-            let Some(item) = p.at(i) else { continue };
+            let Some(item) = p.at(i).or_else(|| using.map(|u| u.item)) else { continue };
             // Out of its loop and in the hand; and what letting go will do with it.
             let at = &at.moved(0., if up { -7. } else { 0. });
             if up { pen.line(r(at.mid().0 - 40., at.y - 22., 80., 9.), Al::Mid, if w.goes_in() { "Put it in" } else if w.lays_it() { "Lay it down" } else { "Throw" }, PALE, On::Strip); }
-            pen.sprite_mid(self.art.item(item, &w.lore), *at, WHITE);
-            mark(pen, w.lore.charge[item as usize], at.right() - 9., at.bottom() - 9.);
+            pen.sprite_mid(self.art.item(item, &w.lore), *at, if using.is_some_and(|u| u.spent()) { DIM } else { WHITE });
+            if let Some(work) = using {
+                bar(pen, r(at.x + 3., at.bottom() - 5., at.w - 6., 3.), work.progress().min(1.), TEAL);
+            } else { mark(pen, w.lore.charge[item as usize], at.right() - 9., at.bottom() - 9.); }
+
         }
         // Buttons sit on the strip's edge like tabs.
         if !touch {

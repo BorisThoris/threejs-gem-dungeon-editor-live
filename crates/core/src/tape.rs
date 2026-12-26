@@ -508,6 +508,7 @@ fn sums_one(w: &World) -> Vec<(&'static str, u64)> {
             h.i(&[p.act as i32, p.weapon as i32, p.lives, p.max_lives, p.gems, p.keys, p.kits, p.charges, p.slots as i32, p.room]);
             h.u(&p.weapons.iter().map(|k| *k as usize).collect::<Vec<_>>());
             for of in [&p.items, &p.known] { h.u(&of.iter().map(|k| *k as usize).collect::<Vec<_>>()); } h.n(p.gaps as u64);
+            if let Some(u) = p.using { h.i(&[u.item as i32, u.slot as i32, u.ticks as i32]); }
             h.u(&p.relics.iter().map(|k| *k as usize).collect::<Vec<_>>());
             h.f(&p.gear.dull[..Weapon::MADE.len()]);
             // Only of whoever has taken something up, so that a tape from before anybody could still holds.

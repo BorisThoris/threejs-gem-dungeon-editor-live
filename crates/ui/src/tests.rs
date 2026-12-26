@@ -184,6 +184,13 @@ fn using_and_moving_from_the_satchel() {
     assert_eq!(acts, vec![Action::Swap(0, 2)]);
 }
 #[test]
+fn a_belt_key_in_the_satchel_moves_the_highlighted_item() {
+    use stage::*;
+    let bind = Press { belt_key: Some(3), ..Press::default() };
+    let (_, acts) = drive("pause", vec![down(), ok(), right(), bind]);
+    assert_eq!(acts, vec![Action::Swap(1, 3)]);
+}
+#[test]
 fn abandoning_asks_first_and_the_crossroads_has_three_ways() {
     use stage::*;
     assert_eq!(drive("pause", vec![up(), ok(), ok()]).1, vec![]);

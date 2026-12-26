@@ -154,6 +154,13 @@ impl Ui {
         if hand.pick.or(hand.moving).or(hand.down).is_some_and(|i| p.at(i).is_none()) { hand.rest(); }
         // A quick stroke may have only two samples. Remember the press through the release frame.
         let over = press.pointer.and_then(|q| (0..n).find(|&i| place(i).inset(-1.).has(q)));
+        if let Some(to) = press.belt_key.filter(|&i| i < BELT)
+            && let Some(from) = over.or(hand.pick).or(Some(self.nav.focus as usize)).filter(|&i| i < n && i != to)
+            && p.at(from).is_some() && hand.moving.is_none() {
+            acts.push(Action::Swap(from, to));
+            hand.rest();
+            self.nav.focus = to as Id;
+        }
         if press.down_now { hand.down = over.filter(|&i| p.at(i).is_some()); }
         if let Some(i) = hand.down && hand.moving.is_none() && (press.held || press.up_now)
             && let Some(q) = press.pointer && (q.0 - self.nav.from.0).hypot(q.1 - self.nav.from.1) > 5. {
@@ -454,7 +461,7 @@ impl Ui {
                 let row = b.w >= 146.;
                 let bw = if row { (b.w - 8.) / 3. } else { (b.w - 4.) / 2. }.floor();
                 let over = if row { r(b.x + (bw + 4.) * 2., b.y, bw, bh) } else { let u = mid.foot(bh + 3.); r(u.x, u.y, u.w, bh) };
-                let verb = match info.family { Family::Potion => "Drink", Family::Scroll => "Read", _ => "Set down" };
+                let verb = match info.family { Family::Potion => "Drink", Family::Scroll => "Read", Family::Bomb => "Light", _ => "Set down" };
                 if self.button(pen, DO, r(b.x, b.y, bw, bh), verb, true) { acts.push(Action::UseItem(i)); acts.push(Action::Pause(false)); self.satchel.rest(); }
                 else if self.button(pen, DO + 1, r(b.x + bw + 4., b.y, bw, bh), "Move", true) { self.satchel.moving = Some(i); self.satchel.pick = None; self.nav.focus = i as Id; }
                 else if self.button(pen, DO + 2, over, if w.goes_in() { "Put in" } else if w.lays_it() { "Lay down" } else { "Throw" }, true) { acts.push(Action::Toss(i)); acts.push(Action::Pause(false)); self.satchel.rest(); }
@@ -535,7 +542,7 @@ impl Ui {
         let back = self.footer(ctx, pen, accept, if busy { "Never mind" } else { "Back" });
         if !busy && ctx.device != Device::Pad {
             let hint = if ctx.device == Device::Touch { "Drag items between slots" }
-                else if ctx.w >= 460. { "Drag to move or swap     Shift + click to transfer" } else { "Shift + click to transfer" };
+                else if ctx.w >= 460. { "Drag to move     Slot key to bind" } else { "Slot key to bind" };
             pen.text(8., ctx.h - FOOT + 5., hint, TEXT, On::Shade);
         }
         if back && busy { let i = self.satchel.pick.or(self.satchel.moving).unwrap_or(0); self.satchel.rest(); self.nav.focus = i as Id; self.nav.sounds.push(2); }

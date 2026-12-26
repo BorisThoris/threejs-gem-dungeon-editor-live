@@ -294,15 +294,17 @@ fn talkers(seed: u32) -> World {
 ///     dark (every light there is goes out, the lantern too)
 ///     pair SEED (on a real first floor from here on, beside the two who talk) | line N (until somebody is in the middle of the Nth line from now, for 90 s at most)
 ///     goods gem|key|charges|NUMBER X Y H (a loose thing let go that high over the floor; a number is that item)
+///     belt ITEM... (put these items in the belt) | slot N (use the numbered belt slot through play) | hearts N
 ///     raise X Y H (that tile of ground is so high: to look down from) | rots X Y SHARE (the roof there bears that share of what it did) | leans X Y BY (it falls to the east, so much a tile)
 ///     moor X Y A (a boulder that falls upwards, on two chains) | unchain N | piece Boulder X Y H (any figure, as a piece let go of there) | seam X Y N A (an ore, by its number) | star X Y (one comes down there) | hour H (so late, and it goes on)
-///     friend Robber X Y TOX TOY [Axe] (somebody else who goes down, there and looking there, with that in hand) | bid N walk X Y S | bid N run X Y S | bid N look X Y | bid N hit|kick|lamp|still|falls|rises|plates (what the Nth of them does; the first is 1)
+///     friend Robber X Y TOX TOY [Axe] (somebody else who goes down, there and looking there, with that in hand) | bid N walk X Y S | bid N run X Y S | bid N look X Y | bid N hit|kick|lamp|still|falls|rises|plates|drink (what the Nth of them does; the first is 1)
 ///     set calm|flashes|contrast|captions|marks|touch [off]
 fn lab(s: &mut Studio, dir: &str, text: &str) {
     use gem_core::Mode;
     std::fs::create_dir_all(dir).unwrap();
     let mut held = false;
     let mut awake = false;
+    let mut keep_hearts = true;
     let mut kept = String::new();
     let (mut reel, mut rolling): (Option<Reel>, bool) = (None, false);
     for line in text.lines().filter(|l| !l.starts_with('#')).flat_map(|l| l.split(';')) {
@@ -318,6 +320,13 @@ fn lab(s: &mut Studio, dir: &str, text: &str) {
             "to" => s.game.view.yaw = (n(2) - world.player.y).atan2(n(1) - world.player.x),
             "pitch" => s.game.view.pitch = n(1),
             "wait" => secs = n(1),
+            "belt" => {
+                world.player.items = w[1..].iter().map(|name| *gem_core::Item::ALL.iter().find(|i| format!("{i:?}") == *name).expect("a belt item")).collect();
+                world.player.gaps = 0;
+            }
+            "slot" => { input.slot = n(1) as u8; secs = 0.02; }
+            "hearts" => { keep_hearts = false; world.player.lives = (n(1) as i32).clamp(1, world.player.max_lives); }
+
             // One click and nothing held: the next one goes on from it.
             "click" => (secs, input.attack) = (gem_core::tuning::DT, true),
             "hit" => (secs, input.attack) = (0.9, true),
@@ -363,6 +372,10 @@ fn lab(s: &mut Studio, dir: &str, text: &str) {
                 match w[2] {
                     "walk" | "run" => { let a = n(4).atan2(n(3)); (o.mx, o.my, o.sprint, o.aim, secs) = (a.cos(), a.sin(), w[2] == "run", Some(a), n(5)); }
                     "look" => (o.aim, secs) = (Some((n(4) - y).atan2(n(3) - x)), 0.1),
+                    "drink" => {
+                        world.by(k, |w| { w.player.lives = w.player.max_lives - 1; w.player.items = vec![gem_core::Item::Healing]; w.player.gaps = 0; });
+                        (o.slot, secs) = (1, 0.02);
+                    }
                     "hit" => o.attack = true,
                     "kick" => o.kick = true,
                     "lamp" => o.lamp = true,
@@ -688,7 +701,7 @@ fn lab(s: &mut Studio, dir: &str, text: &str) {
         }
         for k in 0..(secs * 60.) as u32 {
             let world = s.game.world.as_mut().unwrap();
-            world.player.lives = 9;
+            if keep_hearts { world.player.lives = 9; }
             if mode.as_ref().is_some_and(|q| world.mobs.iter().any(|m| format!("{:?}", m.mode) == *q)) { break; }
             if held && awake { let (x, y) = (world.player.x, world.player.y); for m in world.mobs.iter_mut().filter(|m| m.mode != Mode::Dead) { m.set(Mode::Idle); m.face = (y - m.y).atan2(x - m.x); } }
             else if held { for m in world.mobs.iter_mut().filter(|m| !matches!(m.mode, Mode::Dead | Mode::Stagger)) { m.set(Mode::Stagger); m.timer = 0.4; } }

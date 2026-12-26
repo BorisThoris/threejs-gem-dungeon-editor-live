@@ -15,7 +15,7 @@ pub fn at_once(e: Ev) -> bool {
         // What it cost.
         Hurt | Die | Pull | ThiefTakes | ThiefAway | Nick | Plated | Crack | Disarm
         // What was found, spent, drunk and read.
-        | Gem | Vein | Key | Chest | ItemGet | Drink | Read | Buy | Heal | RelicGet | WeaponGet | Charges | Mend | Rearm | Whet | ThiefCaught
+        | Gem | Vein | Key | Chest | ItemGet | ItemReady | Drink | Read | Rattle | WardSet | SnareSet | BombLit | Buy | Heal | RelicGet | WeaponGet | Charges | Mend | Rearm | Whet | ThiefCaught
         // What a room gave away, or did.
         | Unlock | PuzzleWon | PlateBad | GrateDrop | SpikesUp | Dart | SnareSprung | FlagCrack | ArenaStart | ArenaEnd | WallOpen | WallFall | RoofFall | Boom | SentryAlarm
         // How far one got.

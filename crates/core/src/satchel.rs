@@ -19,6 +19,7 @@ impl Player {
 
     pub(crate) fn take_from(&mut self, place: usize) -> Option<Item> {
         let item = self.items.remove(self.index(place)?);
+        if self.using.is_some_and(|u| !u.spent() && u.slot as usize == place) { self.using = None; }
         if place < 32 { self.gaps |= 1 << place; }
         self.tidy_gaps();
         Some(item)
@@ -33,7 +34,8 @@ impl Player {
     /// Two places change what they hold; one of them may be empty.
     pub(crate) fn trade(&mut self, a: usize, b: usize) {
         let n = self.places();
-        if a >= n || b >= n { return; }
+        if a >= n || b >= n || a == b { return; }
+        if self.using.is_some_and(|u| !u.spent() && [a, b].contains(&(u.slot as usize))) { self.using = None; }
         let mut all: Vec<Option<Item>> = (0..n).map(|p| self.at(p)).collect();
         all.swap(a, b);
         self.gaps = all.iter().enumerate().take(32).filter(|(_, i)| i.is_none()).fold(0, |g, (p, _)| g | 1 << p);
@@ -42,6 +44,7 @@ impl Player {
     }
     /// These in these places and nothing else, where there are so many places.
     pub(crate) fn carries(&mut self, all: impl Iterator<Item = (usize, Item)>, slots: usize) {
+        self.using = None;
         let mut all: Vec<(usize, Item)> = all.collect();
         all.sort_by_key(|a| a.0);
         self.gaps = (0..32).filter(|p| all.iter().all(|a| a.0 != *p)).fold(0, |g, p| g | 1 << p);
@@ -63,10 +66,15 @@ mod tests {
     fn a_button_keeps_its_meaning_until_something_new_is_put_there() {
         let mut w = World::lab(5);
         (w.player.items, w.player.slots) = (vec![Item::Bomb, Item::Bomb, Item::Snare, Item::Bomb, Item::Rattle], 8);
-        assert_eq!(w.use_item(0), "");
+        let use_at = |w: &mut World, place| {
+            assert_eq!(w.use_item(place), "");
+            for _ in 0..crate::tuning::item_use::LIGHT.1 { w.step(&crate::Input::default()); }
+        };
+        w.mobs.clear();
+        use_at(&mut w, 0);
         assert_eq!([0, 1, 2, 3, 4].map(|p| w.player.at(p)), [None, Some(Item::Bomb), Some(Item::Snare), Some(Item::Bomb), Some(Item::Rattle)]);
         assert!(!w.use_item(0).is_empty());
-        for p in [1, 3] { assert_eq!(w.use_item(p), ""); }
+        for p in [1, 3] { use_at(&mut w, p); }
         assert_eq!((w.player.items.clone(), w.player.find(Item::Rattle)), (vec![Item::Snare, Item::Rattle], Some(4)));
         // What is new goes to the first empty place, and moves nothing.
         w.player.put_in(Item::Gloom);

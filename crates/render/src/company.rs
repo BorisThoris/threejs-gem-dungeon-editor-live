@@ -70,10 +70,17 @@ impl Company {
         let turn = |parts: &mut [Part]| { let r = gem_matter::yaw(p.face); for q in parts.iter_mut() { q.at = r.go(q.at) + V(x, y, 0.); q.turn = r.then(q.turn); } };
         let offered = w.hand_out(seat as usize);
         let mut pose = one.now;
-        if offered.is_some() { (pose.does, pose.u) = (moves::Does::Carry, 1.); }
+        if let Some(work) = p.using {
+            use gem_core::data::Family;
+            pose.does = match work.item.info().family {
+                Family::Potion => moves::Does::Drink, Family::Scroll => moves::Does::Read, _ => moves::Does::SetItem,
+            };
+            pose.u = work.progress().min(1.) * 0.74 + work.recovery() * 0.26;
+            (pose.lamp, pose.guard, pose.left_ready, pose.lamp_right) = (0., [0.; 2], false, false);
+        } else if offered.is_some() { (pose.does, pose.u) = (moves::Does::Carry, 1.); }
         let hands = moves::stand(f, &pose, &mut self.parts);
         turn(&mut self.parts);
-        if let Some((i, v)) = plan(f).flame.filter(|_| seen::alight(p)) { let at = self.parts[i as usize].put(v); self.flames.push(([at.0, at.1, at.2 + g], p.sees)); }
+        if let Some((i, v)) = plan(f).flame.filter(|_| p.using.is_none() && seen::alight(p)) { let at = self.parts[i as usize].put(v); self.flames.push(([at.0, at.1, at.2 + g], p.sees)); }
         self.feet.push((x, y, g));
         let id = OTHERS | seat << 3;
         if far < FAR { casts.note(id, f, &one.body, &self.parts, g, true); }
@@ -129,10 +136,23 @@ impl Company {
             }
         }
         if let Some((f, b)) = p.gear.plates.as_ref().filter(|(f, _)| *f == Figure::Ironhand) {
-            moves::clad(seen::figure(who), &one.now, &mut self.parts);
+            moves::clad(seen::figure(who), &pose, &mut self.parts);
             turn(&mut self.parts);
             out.body(id | 1, *f, b, g, flash, 0., |parts, _| std::mem::swap(parts, &mut self.parts));
             trim(out);
+        }
+        if let Some(work) = p.using {
+            if !work.spent() || work.item.info().family == gem_core::data::Family::Potion {
+                let figure = crate::hands::Hands::item_figure(work, &w.lore.tint);
+                let at = hands[1].at + V(0.08, 0., 0.09);
+                let tilt = if work.item.info().family == gem_core::data::Family::Potion { -work.progress().min(1.) } else { -0.2 };
+                out.body(0, figure, &Body::default(), g, 0., 0., |parts, _| {
+                    gem_core::lying::posed(figure, at, gem_matter::pitch(tilt), parts);
+                    turn(parts);
+                });
+                trim(out);
+            }
+            return;
         }
         if let Some(item) = offered {
             let figure = gem_core::lying::look(item as usize, &w.lore.tint);

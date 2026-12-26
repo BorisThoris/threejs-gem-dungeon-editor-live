@@ -35,6 +35,7 @@ pub fn manner(ev: Ev) -> Manner {
         PowerTurns => (4, 0., 0.),
         Tried => (6, 0., 0.2),
         Clink => (2, 4., 0.),
+        ItemReady => (3, 4., 0.),
         Outfit | Rearm | Chip => (5, 6., 0.),
         // They go on after the blow that let them out, and must never take its voices.
         Pour | Quench | Freeze => (4, 7., 0.),
@@ -321,6 +322,18 @@ pub fn play(ev: Ev, m: Moment, k: &mut Kit) {
             k.t(Tone { src: Noise, pass: Some(High), c: 3500., cto: 8500., ct: 0.2, a: 0.14, d: 0.18, amp: 0.22, ..T });
             k.hit(Iron, 1180., 0.9, 1.4, 0.2, 0.12); k.hit(Iron, 1766., 0.6, 1.1, 0.1, 0.13);
             k.t(Tone { src: Pluck(0.5), f: midi(50.), d: 1.2, amp: 0.3, at: 0.14, ..T });
+        }
+        ItemReady => {
+            k.hiss(Band, 840., 2200., 0.6, 0.025, 0.12, 0.13);
+            match gem_core::Item::from_index(m.n as usize).map(|i| i.info().family) {
+                Some(gem_core::data::Family::Potion) => {
+                    k.hit(Glass, 2290., 0.45, 0.13, 0.13, 0.11);
+                    k.hit(Wood, 308., 0.7, 0.1, 0.16, 0.22);
+                }
+                Some(gem_core::data::Family::Bomb) => k.hiss(High, 1300., 5800., 1.2, 0.008, 0.11, 0.27),
+                Some(gem_core::data::Family::Device) => k.hit(Iron, 1060., 0.25, 0.1, 0.14, 0.1),
+                _ => k.hiss(High, 1900., 4300., 1.1, 0.02, 0.13, 0.12),
+            }
         }
         Drink => {
             for i in 0..3 { let f = 210. + 40. * i as f32; k.t(Tone { f, to: f * 1.9, slide: 0.05, a: 0.012, d: 0.1, amp: 0.4, at: i as f32 * 0.15, loose: 0.06, ..T }); k.t(Tone { src: Noise, pass: Some(Band), c: 700., q: 2., a: 0.01, d: 0.06, amp: 0.2, at: i as f32 * 0.15, ..T }); }

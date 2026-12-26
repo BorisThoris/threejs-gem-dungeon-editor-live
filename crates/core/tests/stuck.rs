@@ -95,6 +95,7 @@ fn a_bomb_put_out_with_set_is_not_the_end() {
     put(&mut w, x, y);
     step(&mut w, Input::default());
     step(&mut w, Input { slot: 1, ..Default::default() });
+    for _ in 0..tuning::item_use::LIGHT.1 { step(&mut w, Input::default()); }
     let bomb = find(&w, ThingKind::Bomb);
     // Looked at from as near as may be, and stilled.
     let b = (w.floor.things[bomb].x, w.floor.things[bomb].y);

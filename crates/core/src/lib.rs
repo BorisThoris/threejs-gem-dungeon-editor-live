@@ -120,6 +120,7 @@ pub mod ropes;
 pub mod salvage;
 pub mod scrawl;
 pub mod satchel;
+pub mod item_use;
 mod save;
 pub mod scene;
 pub mod shields;

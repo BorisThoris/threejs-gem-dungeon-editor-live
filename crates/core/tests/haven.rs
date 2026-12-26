@@ -149,13 +149,15 @@ fn the_alarm_holds_still() {
     let (mut w, r) = held(1).remove(0);
     w.alarm = 3.;
     w.player.items = vec![Item::Rattle];
-    w.use_item(0);
+    assert!(w.use_item(0).is_empty());
+    for _ in 0..tuning::item_use::SET.1 { step(&mut w, Input::default()); }
     assert_eq!(w.alarm, 3.);
     let d = door(&w, r);
     let (x, y) = outside(&w, d, 1.5);
     put(&mut w, x, y);
     w.player.items = vec![Item::Rattle];
-    w.use_item(0);
+    assert!(w.use_item(0).is_empty());
+    for _ in 0..tuning::item_use::SET.1 { step(&mut w, Input::default()); }
     assert!(w.alarm > 3.);
 }
 
@@ -200,7 +202,8 @@ fn a_ward_stone_answers_for_three_of_four() {
     wait(&mut w, 1.);
     assert!(!w.asks(r).shut && !w.asks(r).lit);
     w.player.items = vec![Item::Wardstone];
-    w.use_item(0);
+    assert!(w.use_item(0).is_empty());
+    for _ in 0..tuning::item_use::SET.1 { step(&mut w, Input::default()); }
     assert!(w.asks(r).all());
     let (x, y) = (w.player.x, w.player.y);
     wakes(&mut w, MobKind::Bonehand, x, y, Mode::Sleep);

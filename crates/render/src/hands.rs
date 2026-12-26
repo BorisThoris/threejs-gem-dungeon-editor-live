@@ -18,6 +18,7 @@ use std::f32::consts::TAU;
 use std::sync::OnceLock;
 
 mod strap;
+mod item;
 
 /// One picture for `hand.wgsl`: x, y, w, h in scene pixels; its place on the atlas; nothing, flash, glow gain / 2.
 #[derive(Clone, Copy, Pod, Zeroable)]
@@ -214,6 +215,12 @@ impl Hands {
         self.grips.clear();
         self.flame = None;
         let p = &w.player;
+        if let Some(work) = p.using {
+            self.use_item(w, work, cam, out);
+            self.up = 1.;
+            self.lamp = 0.;
+            return;
+        }
         if let Some((item, force)) = casting.or_else(|| w.hand_out(w.seated()).map(|i| (i, 0))) {
             let draw = force.saturating_sub(1) as f32 * 0.5;
             self.cast = (self.cast + dt * 10.).min(1.);

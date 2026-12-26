@@ -56,11 +56,12 @@ pub struct Player {
     pub room: i32, /// 0..1: how lit the player is, and so how quickly they are seen.
     pub exposure: f32, /// Gems a door let them by without: the next one asks for them. See `crate::passage`.
     pub owed: i32,
+    pub using: Option<crate::item_use::ItemUse>,
 }
 pack!(Player {
     x, y, px, py, vx, vy, z, pz, vz, stood, face, moving, sprinting, act, act_t, ready_at, kick_at, sent_by_friend, weapon, weapons, lives, max_lives, safe_until, gems, keys, kits, charges, ether,
     blade_lit_until, oil, lamp_up, raise, sees, gear, items, gaps, slots, known, relics, swift_until, mire_until, gloom_until, ill, mends, room, exposure, owed, craft, wounds, limbs, arms, loot, swing, wield,
-});
+} item_use { using });
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
 pub enum Mode { #[default] Idle, Wander, Seek, Chase, Windup, Attack, Stagger, Flee, Sleep, Rise, Away, Down, Kneel, Dead, Carry }
@@ -468,6 +469,7 @@ pub enum Ev {
     /// A satchel is set down (`n` 0), taken up (1), or something goes into it (2); or somebody is about to go without it (3).
     Satchel,
     Outfit,
+    ItemReady,
     Notice,
     /// The kick starts. The impact, if any, is heard separately.
     KickWindup,

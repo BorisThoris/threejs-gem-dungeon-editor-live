@@ -502,6 +502,7 @@ fn a_bow_is_taken_down_and_hung_elsewhere_and_shoots_whoever_goes_through_its_wi
     let p = &mut w.player; (p.x, p.y, p.px, p.py) = (wall + 5., home.1, wall + 5., home.1);
     p.items = vec![gem_core::data::Item::Snare];
     w.step(&Input { aim: Some(0.), slot: 1, ..Default::default() });
+    for _ in 0..gem_core::tuning::item_use::SET.0 { w.step(&Input::default()); }
     let wire = w.floor.things.iter().find(|t| t.kind == ThingKind::Snare && !t.gone).expect("it is laid").id;
     assert_eq!(w.pull_ends(wire), Some(bow));
     let p = &mut w.player; (p.x, p.y, p.px, p.py) = (wall + 3., home.1 + 3., wall + 3., home.1 + 3.);
@@ -519,6 +520,7 @@ fn beside_a_bow_of_the_dungeon_a_snare_stays_a_snare() {
     r.put(AT.0 + 1.5, AT.1);
     r.w.player.items = vec![gem_core::data::Item::Snare];
     r.w.step(&Input { aim: Some(0.), slot: 1, ..Default::default() });
+    for _ in 0..gem_core::tuning::item_use::SET.0 { r.w.step(&Input::default()); }
     let wire = r.w.floor.things.iter().find(|t| t.kind == ThingKind::Snare && !t.gone).expect("it is laid").id;
     assert!(r.w.pull_ends(wire).is_none());
 }

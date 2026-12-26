@@ -93,7 +93,7 @@ impl Hands {
         i.power |= is(Bind::Power);
         i.heavy |= is(Bind::Heavy);
         self.quick |= is(Bind::Quick);
-        if let Some(n) = slot(k) { self.belt_down(n); }
+        if let Some(n) = slot(k) { self.press.belt_key = Some(n as usize - 1); self.belt_down(n); }
         if is(Bind::Inventory) { self.pack_down(); }
         if is(Bind::Throw) && self.playing { self.belt = None; self.throwing = Some(0.); }
         if is(Bind::Sprint) { self.running = !self.running; }

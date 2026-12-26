@@ -211,7 +211,7 @@ impl World {
     /// The same for somebody who has left where they were already, `from` how deep. Where they have been before is as they left it.
     pub(crate) fn arrives(&mut self, from: u32, depth: u32) {
         self.depth = depth;
-        self.each(|w| w.player.arms.new_floor());
+        self.each(|w| { w.player.arms.new_floor(); w.player.using = None; });
         if self.ways.stays && let Some(l) = self.wakes(crate::places::PlaceId::of(depth, self.cycle)) { return self.comes_back(l, from); }
         let mut known = None;
         let floor = if depth == 0 { Floor::land(crate::land::LAND) } else if depth > FLOORS { Floor::crown_chamber(self.seed) } else {
@@ -425,7 +425,7 @@ impl World {
     pub fn sees_veins(&self) -> bool { self.band() >= 3 }
     pub fn sees_cracks(&self) -> bool { self.band() >= 4 }
     pub fn knows(&self, i: Item) -> bool { self.player.known.contains(&i) }
-    fn know(&mut self, i: Item) {
+    pub(crate) fn know(&mut self, i: Item) {
         if self.knows(i) { return; }
         self.player.known.push(i);
         if Item::ALL.iter().all(|i| matches!(i.info().family, Family::Device | Family::Bomb) || self.knows(*i)) { self.deed(Deed::EveryDraught); }
@@ -537,7 +537,8 @@ impl World {
             self.fate_acts(true);
             self.sim.pitch = input.pitch.clamp(-1.3, 1.3);
             self.sim.pitch += self.player.wounds.waver(self.time);
-            let input = self.choose_weapon_hand(input);
+            let input = self.item_step(input);
+            let input = self.choose_weapon_hand(&input);
             let hands = self.hands(&input);
             self.actions(&hands);
             self.torches_step();
@@ -616,14 +617,16 @@ impl World {
         let len = input.mx.hypotenuse(input.my);
         let (mut mx, mut my) = if len > 1. { (input.mx / len, input.my / len) } else { (input.mx, input.my) };
         let busy = matches!(p.act, Act::Attack | Act::Kick);
+        let using = p.using.is_some();
         p.moving = len > 0.1;
-        p.sprinting = p.moving && input.sprint && !busy;
+        p.sprinting = p.moving && input.sprint && !busy && !using;
         let mired = time < p.mire_until;
         let mut speed = (if p.sprinting { DASH } else { WALK }) * p.carry_class(grounded).gait(p.sprinting);
         if time < p.swift_until { speed *= SWIFT; }
         if mired { speed *= MIRE; }
         if held && !mired { speed *= crate::tuning::changes::briar::DRAGS; }
         if p.act == Act::Kick { speed *= if p.act_t < kick::WINDUP { kick::STEPS_IN } else { kick::STANDS }; } else if busy { speed *= 0.5; }
+        if using { speed *= crate::tuning::item_use::PACE; }
         if wet { speed *= 0.85; }
         speed *= snow;
         // Of a bad leg and a bad floor the worse one tells, not both.
@@ -1059,6 +1062,7 @@ impl World {
         self.fate_lost(n, by, fx, fy);
         if self.player.act == Act::Kick { self.caught_kicking(fx, fy); }
         let p = &mut self.player;
+        p.using = None;
         p.lives -= n;
         p.safe_until = self.time + HURT_GRACE;
         (p.act, p.act_t) = (Act::Hurt, 0.);
@@ -1547,49 +1551,6 @@ impl World {
         String::new()
     }
 
-    pub fn use_item(&mut self, i: usize) -> String {
-        if self.phase != Phase::Play { return String::new(); }
-        let Some(item) = self.player.at(i) else { return "That part of the belt is empty.".into() };
-        let (x, y, time) = (self.player.x, self.player.y, self.time);
-        let charge = self.lore.charge[item as usize];
-        let room = self.player.room;
-        if item == Item::Wardstone && room < 0 { return "A ward stone wants a room around it.".into(); }
-        self.player.take_from(i);
-        let new = !self.knows(item);
-        self.know(item);
-        let info = item.info();
-        self.emit(match info.family { Family::Potion => Ev::Drink, Family::Scroll => Ev::Read, _ => Ev::ItemGet }, x, y, item as usize as f32);
-        if new { self.say(format!("It was a {}. {}", info.name, info.blurb)); }
-        let lasts = |s: f32| time + s * if info.cruel { 2. - charge.scale() } else { charge.scale() };
-        match item {
-            Item::Healing => {
-                let n = if charge == Charge::Blessed { 2 } else { 1 };
-                self.player.lives = (self.player.lives + n).smaller(self.player.max_lives);
-                self.wounds_mend();
-                self.emit(Ev::Heal, x, y, n as f32);
-            }
-            Item::Swiftness => { self.player.swift_until = lasts(SWIFT_S); self.player.mire_until = 0.; }
-            Item::Mire => { self.player.mire_until = lasts(MIRE_S); self.player.swift_until = 0.; }
-            Item::Gloom => { self.player.gloom_until = lasts(GLOOM_S); self.player.lamp_up = false; self.player.raise = 0.; }
-            Item::Mapping => { self.mapped = true; for r in &mut self.floor.rooms { if r.kind != RoomKind::Secret { r.charted = true; } } }
-            Item::Dread => { self.rouse(2.); self.lure_far(ECHO_S * 0.7); }
-            Item::Echoes => self.lure_far(ECHO_S * charge.scale()),
-            Item::Banish => { self.rouse(-3. * charge.scale()); self.banish_warden(); }
-            Item::Avarice => { let n = match charge { Charge::Blessed => 3, Charge::Plain => 2, Charge::Cursed => 1 }; self.player.gems += n; self.stats.taken += n; self.emit(Ev::Gem, x, y, n as f32); self.rouse(2.); }
-            Item::Snare => { let id = self.lay(ThingKind::Snare); self.emit(Ev::SnareSet, x, y, id as f32); if self.wire_pulls(id) { self.say("The wire runs to the bow."); } }
-            Item::Rattle => { self.set_down(ThingKind::Rattle, x, y, self.player.room.max(0) as usize); self.emit(Ev::Rattle, x, y, 0.); self.noise(x, y, noise::RATTLE, false); self.rouse(1.); }
-            Item::Wardstone => {
-                self.lay(ThingKind::Ward);
-                self.sim.wards.clear();
-                self.sim.wards.push((room as usize, time + WARD_S * charge.scale()));
-                self.sim.dirty = true;
-                self.emit(Ev::WardSet, x, y, 0.);
-            }
-            Item::Bomb => { let id = self.lay(ThingKind::Bomb); self.floor.things[id].on = true; self.floor.things[id].t = BOMB_FUSE; self.emit(Ev::BombLit, x, y, 0.); }
-        }
-        if charge == Charge::Cursed { self.noise(x, y, noise::SPRINT, true); }
-        String::new()
-    }
     /// What can be taken up and set down for ever goes where one of its kind was that has been taken up since: those have a `state`
     /// of 1. The list of things would grow by one each time else, and every step goes through it.
     pub(crate) fn set_down(&mut self, kind: ThingKind, x: f32, y: f32, room: usize) -> usize {
@@ -1598,7 +1559,6 @@ impl World {
         t.state = 1;
         t.id
     }
-    fn lay(&mut self, kind: ThingKind) -> usize { let (x, y, r) = (self.player.x, self.player.y, self.player.room.max(0) as usize); self.floor.add_thing(kind, x, y, r).id }
 
     // ------------------------------------------------------------ what the floor does
     fn doors(&mut self) {

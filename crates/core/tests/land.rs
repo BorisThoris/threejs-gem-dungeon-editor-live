@@ -281,7 +281,10 @@ fn what_is_left_of_the_statue_is_not_in_the_way() {
 fn no_noise_rouses_anything_above_ground() {
     let mut w = above();
     w.player.items = vec![Item::Dread, Item::Rattle];
-    for place in 0..2 { w.use_item(place); }
+    for place in 0..2 {
+        assert!(w.use_item(place).is_empty());
+        for _ in 0..tuning::item_use::DRINK.1 { w.step(&Input::default()); }
+    }
     assert!(w.player.items.is_empty() && w.alarm == 0., "{}", w.alarm);
     assert!(!w.notice.contains("Warden has your scent"), "{}", w.notice);
 }

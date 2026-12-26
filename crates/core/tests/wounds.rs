@@ -293,6 +293,8 @@ fn a_potion_of_healing_clears_all_of_it() {
     w.player.items = vec![Item::Healing];
     for a in Ail::ALL { w.lab_wound(a, 1.); }
     step(&mut w, Input { slot: 1, ..Default::default() });
+    assert_eq!(w.player.at(0), Some(Item::Healing));
+    for _ in 0..tuning::item_use::DRINK.0 { step(&mut w, Input::default()); }
     assert_eq!(all(&w), [0.; Ail::ALL.len()]);
 }
 

@@ -15,7 +15,8 @@ pub enum Does { #[default] Nothing, /// The three ways a blade goes. All of them
     Shoot, Load, Kick, /// Lets go halfway.
     Throw, Hurt, /// Comes down, and lies there. Backwards it is getting up.
     Falls, /// These are held for as long as they last.
-    Point, Tend, Call, Carry }
+    Point, Tend, Call, Carry,
+    Drink, Read, SetItem }
 
 /// One moment of somebody. Everything goes from 0 to 1 but where it says otherwise.
 #[derive(Clone, Copy, PartialEq, Debug, Default)]
@@ -122,6 +123,14 @@ impl Moves {
             Does::Tend => over(Pose { root: v(0.06, 0., -0.21), lean: (0.75, 0.), twist: 0.1, head: (0.1, 0., 0.), foot: [v(0.20, -0.04, 0.), v(-0.26, 0.04, 0.)], hand: [v(0.26, 0.04, -0.34 + 0.02 * (self.breath * 3. * TAU).sine()), v(0.24, -0.02, -0.36)], aim: way(0.6, -0.1), ..p }, smooth(0., 1., u)),
             Does::Call => over(Pose { lean: (-0.12, 0.), head: (-0.35, 0., 0.), hand: [v(0.20, 0.13, 0.20), p.hand[1]], ..p }, smooth(0., 1., u)),
             Does::Carry => over(Pose { lean: (-0.10, 0.), hand: [v(0.32, 0.08, -0.20), v(0.32, -0.08, -0.20)], aim: way(-1.2, 0.1), ..p }, smooth(0., 1., u)),
+            Does::Drink => {
+                let sip = smooth(0.29, 0.72, u);
+                let support = bell(0.12, 0.44);
+                over(Pose { head: (-0.32 * sip, 0., 0.), hand: [p.hand[0].lerp(v(0.31, 0.05, 0.02), support), v(0.34 - 0.14 * sip, -0.14 + 0.10 * sip, -0.17 + 0.30 * sip)], aim: way(0., 1.24 - sip), ..p }, bell(0.21, 0.77))
+            }
+            Does::Read => over(Pose { head: (0.25, 0., 0.), hand: [v(0.34, 0.11, 0.04), v(0.34, -0.12, 0.04)], aim: way(0., 0.8), ..p }, bell(0.22, 0.74)),
+            Does::SetItem => over(Pose { lean: (0.31, 0.), head: (0.21, 0., 0.), hand: [v(0.30, 0.14, -0.09), v(0.38, -0.12, -0.17 - 0.18 * smooth(0.33, 0.75, u))], aim: way(0., -0.8), ..p }, bell(0.20, 0.75)),
+
         }
     }
 }
@@ -165,7 +174,7 @@ mod tests {
     use crate::{Zone, plan};
 
     const WHO: [Figure; 5] = [Figure::Vagrant, Figure::Robber, Figure::Ratcatcher, Figure::Courier, Figure::Pilgrim];
-    const ALL: [Does; 14] = [Does::Nothing, Does::Slash, Does::Thrust, Does::Chop, Does::Shoot, Does::Load, Does::Kick, Does::Throw, Does::Hurt, Does::Falls, Does::Point, Does::Tend, Does::Call, Does::Carry];
+    const ALL: [Does; 17] = [Does::Nothing, Does::Slash, Does::Thrust, Does::Chop, Does::Shoot, Does::Load, Does::Kick, Does::Throw, Does::Hurt, Does::Falls, Does::Point, Does::Tend, Does::Call, Does::Carry, Does::Drink, Does::Read, Does::SetItem];
     fn moments() -> impl Iterator<Item = Moves> {
         ALL.into_iter().flat_map(|does| [0., 1., 2.].into_iter().flat_map(move |pace| [0., 1.].into_iter().flat_map(move |low| (0..=6).map(move |k| Moves { pace, low, does, foot: k as f32 / 6., u: k as f32 / 6., lamp: 1. - low, breath: 0.3, ..Default::default() }))))
     }

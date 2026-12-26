@@ -775,6 +775,12 @@ mod tests {
         g.frame(1. / 60., &Hands { device: Device::Touch, to_ui: &project, ..hands(Input::default(), (0., 0.)) });
         for q in [pocket, belt] { click(&mut g, q, true); click(&mut g, q, false); }
         assert_eq!(g.world.as_ref().unwrap().player.at(0), Some(Item::Healing));
+        click(&mut g, belt, true);
+        click(&mut g, pocket, false);
+        frame(&mut g, Input { slot: 3, ..Default::default() }, Press { pointer: Some(pocket), belt_key: Some(2), ..Default::default() });
+        let w = g.world.as_ref().unwrap();
+        assert_eq!(w.player.at(2), Some(Item::Healing));
+        assert!(w.player.using.is_none() && w.satchel_holds(i).is_empty());
         frame(&mut g, bag, Press::default());
         assert!(!g.ui.packing() && !g.paused && g.world.as_ref().unwrap().player.wears_satchel());
     }
@@ -967,7 +973,7 @@ mod tests {
         // A draught.
         g.world.as_mut().unwrap().player.items = vec![Item::Swiftness, Item::Bomb];
         g.act(Action::UseItem(0));
-        play(&mut g, WRITTEN);
+        play(&mut g, gem_core::tuning::item_use::DRINK.1 as u32 + WRITTEN);
         assert_eq!(at.again().world.unwrap().player.items, [Item::Bomb]);
         // And at the end there is nothing to go back to, also while one is still falling.
         let w = g.world.as_mut().unwrap();

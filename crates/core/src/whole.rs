@@ -33,7 +33,12 @@ const FLOWN: f32 = 24.;
 pub(crate) fn shape() -> u64 { static SHAPE: OnceLock<u64> = OnceLock::new(); *SHAPE.get_or_init(shape_of::<World>) }
 /// The same of a place that sleeps.
 pub(crate) fn shape_asleep() -> u64 { static SHAPE: OnceLock<u64> = OnceLock::new(); *SHAPE.get_or_init(shape_of::<Lifted>) }
-fn shape_of<T: Pack>() -> u64 { sum(&[&format!("{:x} {CELLS} {HEAPS} {:?} {:?}", Shape::of::<T>(), gem_matter::bank::MEETINGS, crate::appetite::APPETITES)]) }
+fn shape_of<T: Pack>() -> u64 { shape_sum(Shape::of::<T>()) }
+fn shape_sum(shape: u64) -> u64 { sum(&[&format!("{shape:x} {CELLS} {HEAPS} {:?} {:?}", gem_matter::bank::MEETINGS, crate::appetite::APPETITES)]) }
+fn before_item_use() -> u64 {
+    static SHAPE: OnceLock<u64> = OnceLock::new();
+    *SHAPE.get_or_init(|| shape_sum(Shape::version::<World>(true)))
+}
 
 /// The line of `save_sane` that said no last, for `save_why_not`.
 static NO: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
@@ -113,9 +118,10 @@ impl World {
         Some(w)
     }
     fn save_opens(of: &str, all: &str, start: &str, above: Option<(crate::home::Home, crate::house::Shown)>) -> Option<World> {
-        if of != format!("{:016x}", shape()) { return World::resume_floor(start, above); }
+        let old = of == format!("{:016x}", before_item_use());
+        if !old && of != format!("{:016x}", shape()) { return World::resume_floor(start, above); }
         let packed = miniz_oxide::inflate::decompress_to_vec_with_limit(&bytes(all)?, MOST).ok()?;
-        let (w, other) = World::save_unpack(&packed);
+        let (w, other) = World::save_unpack_version(&packed, old);
         // The world has the shape of ours, but somebody's figure is drawn otherwise since.
         if other { return World::resume_floor(start, above); }
         let mut w = w.filter(|w| !start.is_empty() && w.checkpoint_now() == start)?;
@@ -127,8 +133,10 @@ impl World {
         Some(w)
     }
     /// The world out of `save_pack`, and whether it holds a body of a blueprint that this build does not have.
-    pub fn save_unpack(packed: &[u8]) -> (Option<World>, bool) {
+    pub fn save_unpack(packed: &[u8]) -> (Option<World>, bool) { Self::save_unpack_version(packed, false) }
+    fn save_unpack_version(packed: &[u8], old: bool) -> (Option<World>, bool) {
         let mut i = In::new(packed);
+        i.before_item_use = old;
         let w = World::get(&mut i).and_then(|mut w| {
             w.floor.count_things();
             if let Some(text) = crate::save::get(w.checkpoint(), "locker") { w.home.lockers = crate::locker::Lockers::read(text)?; }
@@ -172,6 +180,7 @@ impl World {
         yes((0..=FLOORS + 1).contains(&self.depth) && self.ways.sane() && self.depth == f.depth && s.rng.is_some() && self.cycle <= 9999)?;
         yes(on(p.x, p.y) && on(p.px, p.py) && f.tile(p.x, p.y).open() && room(p.room) && p.vx.abs().larger(p.vy.abs()) < HIGH)?;
         yes((1..100).contains(&p.lives) && (1..100).contains(&p.max_lives) && p.slots <= 16 && p.items.len() <= p.slots && p.weapons.contains(&p.weapon) && self.audit_piece().is_ok() && (0..=CHARGES_MAX).contains(&p.charges))?;
+        yes(p.using.is_none_or(|u| u.sane() && (u.spent() || p.at(u.slot as usize) == Some(u.item))))?;
         yes({ let mut q = Player { items: p.items.clone(), gaps: p.gaps, slots: p.slots, ..Default::default() }; q.tidy_gaps(); q.gaps == p.gaps && q.places() <= q.slots })?;
         yes(self.mobs.iter().map(|m| (m.z, m.pz, m.vz)).chain([(p.z, p.pz, p.vz)]).all(|z| z.0.abs().larger(z.1.abs()).larger(z.2.abs()) < HIGH) && [0, n].contains(&f.treads.len()) && s.drips.sane(n))?;
         yes(f.decks.iter().all(|d| (d.tile as usize) < n && d.raft as usize <= f.rafts.len()) && [0, n].contains(&f.deck_at.len()) && f.deck_at.iter().all(|d| *d as usize <= f.decks.len()) && (f.decks.is_empty() || f.deck_at.len() == n))?;
@@ -333,5 +342,29 @@ mod tests {
             }
             assert!(ends, "{what}: it is not over");
         } }
+    }
+}
+
+#[cfg(test)]
+mod item_save_tests {
+    use super::*;
+    use crate::Delver;
+
+    #[test]
+    fn a_save_from_before_item_use_resumes_at_the_same_step() {
+        let mut w = World::new(7, Delver::Vagrant);
+        for _ in 0..12 { w.step(&Input::default()); }
+        w.player.lives -= 1;
+        let mut out = Out(vec![], Some(vec![]));
+        w.put(&mut out);
+        let at = out.1.unwrap().into_iter().find(|m| m.1 == "Player.using").unwrap().0;
+        assert_eq!(out.0.remove(at), 0);
+        let packed = crate::writing::letters(&miniz_oxide::deflate::compress_to_vec(&out.0, 3));
+        let of = format!("{:016x}", before_item_use());
+        let start = w.checkpoint_now();
+        let seal = sum(&[&of, &packed, "", &start]);
+        let back = World::resume(&format!("gem2 {of} {seal:016x} {packed} {start}")).expect("old exact save");
+        assert_eq!((back.time, back.player.lives), (w.time, w.player.lives));
+        assert!(back.player.using.is_none());
     }
 }
