@@ -1,9 +1,36 @@
-//! An item comes off the belt, is used in view, and goes back out of sight.
+//! An item comes out of its place, is used in view, and goes back out of sight.
 
 use super::{Body, Camera, Do, Figure, Fit, Grains, Hands, V, smooth};
-use gem_core::{World, data::Family, item_use::ItemUse};
+use gem_core::{World, data::Family, item_use::ItemUse, tuning::bags::{BELT, WIDE}};
 use gem_matter::{pitch, plan, pose, roll, yaw, R};
 use std::sync::OnceLock;
+
+struct Reach { left: bool, at: V, grasp: f32, lift: f32 }
+
+impl Reach {
+    fn slot(slot: usize) -> Self {
+        let pocket = slot >= BELT;
+        let place = slot.saturating_sub(BELT);
+        let column = if pocket { place % WIDE } else { slot };
+        let left = column < WIDE / 2;
+        let from_middle = (column as f32 - (WIDE as f32 - 1.) * 0.5).abs();
+        if pocket {
+            let depth = (place / WIDE) as f32;
+            Self { left, at: V(0.39 - 0.041 * depth, 0.57 + 0.09 * from_middle, -0.75 - 0.06 * depth), grasp: 0.17, lift: 0.41 }
+        } else {
+            Self { left, at: V(0.57, 0.33 + 0.19 * from_middle, -0.68), grasp: 0.09, lift: 0.32 }
+        }
+    }
+
+    fn raised(&self, progress: f32) -> f32 { smooth((progress - self.grasp) / (self.lift - self.grasp)) }
+
+    fn wrist(&self, ready: V, progress: f32, lower: f32) -> V {
+        let reaches = smooth(progress / self.grasp);
+        let low = ready - V(0., 0., 0.39);
+        let start = low.lerp(self.at, reaches);
+        start.lerp(ready, self.raised(progress)).lerp(low, lower)
+    }
+}
 
 impl Hands {
     pub(crate) fn item_figure(work: ItemUse, tint: &[u8]) -> Figure {
@@ -14,7 +41,8 @@ impl Hands {
     pub(super) fn use_item(&mut self, w: &World, work: ItemUse, cam: &Camera, out: &mut Grains) {
         let p = &w.player;
         let progress = work.progress().clamp(0., 1.);
-        let raise = smooth(progress / 0.32);
+        let reach = Reach::slot(work.slot as usize);
+        let raise = reach.raised(progress);
         let turn = smooth((progress - 0.38) / 0.62);
         let lower = smooth(work.recovery());
         let local = if cam.calm { 0.55 } else { 1. };
@@ -26,8 +54,8 @@ impl Hands {
             Family::Bomb => (0.82 + 0.09 * turn, 0.24, -0.30 - 0.09 * turn, -0.13 * turn, 0.52, 1. - smooth((progress - 0.75) / 0.25)),
         };
         let arm = Figure::ArmSatchelRight;
-        let at = V(x, y, z - 0.39 * (1. - raise + lower));
-        let shift = smooth(progress / 0.27) * (1. - lower);
+        let at = reach.wrist(V(x, y, z), progress, lower);
+        let shift = smooth(progress / reach.grasp) * (1. - smooth((lower - 0.62) / 0.38));
         if shift < 0.97 && let Some(weapon) = p.visible_weapon_in(p.weapon_hand()) {
             let f = p.gear.like(weapon).arm();
             let arms = self.arm(f, Some(weapon), p, 0);
@@ -37,13 +65,13 @@ impl Hands {
         pose(arm, Do::Idle, 0., &mut parts);
         let hand = R(V(0.78, -0.15, 0.12), V(0., 0.63, 0.05), V(0., 0., 0.64));
         for q in &mut parts { q.at = hand.go(q.at); q.turn = hand.then(q.turn); }
-        out.held_as_on(arm, arm, self.arm(arm, None, p, 0), &parts, at, cam, 0., 0., false);
-        if support > 0. {
-            let reach = smooth(progress / 0.27) * support;
-            let grip = V(x - 0.02, if family == Family::Scroll { 0.11 } else { -0.10 }, at.2 + 0.045 - 0.29 * (1. - reach));
-            out.held_as_on(arm, arm, self.arm(arm, None, p, 0), &parts, grip, cam, 0., 0., true);
+        out.held_as_on(arm, arm, self.arm(arm, None, p, 0), &parts, at, cam, 0., 0., reach.left);
+        if support * raise > 0. {
+            let support = raise * support;
+            let grip = V(x - 0.02, if family == Family::Scroll { 0.11 } else { -0.10 }, at.2 + 0.045 - 0.29 * (1. - support));
+            out.held_as_on(arm, arm, self.arm(arm, None, p, 0), &parts, grip, cam, 0., 0., !reach.left);
         }
-        if !work.spent() || matches!(family, Family::Potion | Family::Scroll) {
+        if progress >= reach.grasp && (!work.spent() || matches!(family, Family::Potion | Family::Scroll)) {
             let f = Self::item_figure(work, &w.lore.tint);
             let r = match f {
                 Figure::RCant => yaw(-0.15).then(pitch(0.62)).then(roll(0.14 - 0.2 * turn)),
@@ -63,7 +91,7 @@ impl Hands {
             }
             let plain = Body::default();
             let (body, glow) = if f == Figure::RCant { (reading_leaf(), 0.50) } else { (&plain, 0.12) };
-            out.held_as_on(arm, f, body, &parts, at, cam, glow, 0., false);
+            out.held_as_on(arm, f, body, &parts, at, cam, glow, 0., reach.left);
         }
         if family == Family::Bomb && progress > 0.62 && !work.spent() {
             let fit = Fit::of(arm, cam.tan);
@@ -72,7 +100,8 @@ impl Hands {
             for i in 0..5 {
                 let age = (progress * 5. + i as f32 * 0.21).fract() * span;
                 let local = fit.put(at + V(0.11, (i as f32 - 2.) * 0.028 * age, 0.23 + 0.10 * age));
-                let at = eye + forward * local.0 + right * local.1 + up * local.2;
+                let hand = if reach.left { -1. } else { 1. };
+                let at = eye + forward * local.0 + right * (local.1 * hand) + up * local.2;
                 out.live.push(crate::grains::dot(at, 0.012 * (1. - age * 0.65), 0, [255, 170 + i * 12, 74], 3, up, 0, 0));
             }
         }
@@ -99,4 +128,27 @@ fn reading_leaf() -> &'static Body {
         }
         b
     })
+}
+
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_hand_reaches_the_chosen_loop_or_pocket_before_lifting_the_item() {
+        let ready = V(0.78, 0.24, -0.31);
+        let left = Reach::slot(0);
+        let right = Reach::slot(BELT - 1);
+        let top = Reach::slot(BELT);
+        let bottom = Reach::slot(BELT + WIDE);
+        assert!(left.left && !right.left && top.left);
+        assert_eq!(left.wrist(ready, left.grasp, 0.), right.wrist(ready, right.grasp, 0.));
+        assert!(top.grasp > left.grasp && top.lift > left.lift);
+        assert!(bottom.at.0 < top.at.0 && bottom.at.2 < top.at.2);
+        for reach in [left, right, top, bottom] {
+            assert!((reach.wrist(ready, reach.grasp, 0.) - reach.at).len() < 0.00001);
+            assert!((reach.wrist(ready, reach.lift, 0.) - ready).len() < 0.00001);
+        }
+    }
 }
