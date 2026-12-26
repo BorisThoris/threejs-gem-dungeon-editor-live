@@ -1614,6 +1614,47 @@ fn a_grain_wide_hole_lets_sight_through_but_keeps_the_wall() {
 }
 
 #[test]
+fn a_ball_and_an_arrow_can_cross_a_slit_in_stone() {
+    let mut w = World::lab_walls(5, Biome::Stone, 1);
+    let (x, y) = (7, 8);
+    w.wall_laid(x, y);
+    let row = y * TILE + TILE / 2;
+    let high = ((crate::tuning::EYE_H - 0.1) / GRAIN).floor() as i32;
+    let tile = (y * w.floor.w + x) as u32;
+    let mut cuts = vec![];
+    for gx in x * TILE..(x + 1) * TILE {
+        for gy in row - 2..=row + 2 { for gz in high - 2..=high + 2 { cuts.push([gx, gy, gz]); } }
+    }
+    w.floor.walls.removed.insert(tile, cuts);
+    let kept = World::save_unpack(&w.save_pack()).0.expect("a slit in stone saves");
+    for weapon in [crate::Weapon::Pistol, crate::Weapon::Bow] {
+        for (mut w, open) in [(w.clone(), false), (kept.clone(), true)] {
+            let y = (row as f32 + if open { 0.5 } else { 8.5 }) * GRAIN;
+            w.lab_stand(6.5, y);
+            w.lab_guard(8.7, y, false);
+            w.mobs[0].set(crate::Mode::Stagger);
+            w.mobs[0].timer = 10.;
+            w.player.weapons.push(weapon);
+            w.equip(weapon);
+            w.player.arms.arrows = 2;
+            let ray = crate::nav::shot(&w.floor, (6.5, y, crate::tuning::EYE_H - 0.1), (1., 0., 0.), 2.);
+            assert_eq!(ray.wall == 2., open, "stone contact at {} on the lane for {weapon:?}", ray.wall);
+            for step in 0..100 {
+                w.step(&crate::Input { attack: step == 30 || weapon == crate::Weapon::Bow && (30..72).contains(&step), aim: Some(0.), ..Default::default() });
+                let done = if weapon == crate::Weapon::Bow { w.player.arms.arrows < 2 && w.shafts().is_empty() }
+                    else { w.events.iter().any(|e| e.kind == crate::Ev::Shoot) };
+                if done { break; }
+            }
+            let fired = if weapon == crate::Weapon::Bow { w.player.arms.arrows < 2 && w.shafts().is_empty() }
+                else { w.events.iter().any(|e| e.kind == crate::Ev::Shoot) };
+            assert!(fired, "{weapon:?} flies and stops");
+            let hits: Vec<_> = w.events.iter().filter(|e| e.kind == crate::Ev::Hit).map(|e| e.n).collect();
+            assert_eq!(!hits.is_empty(), open, "{weapon:?}, open {open}, hits {hits:?}");
+        }
+    }
+}
+
+#[test]
 fn a_chip_at_a_joint_takes_away_contact_from_both_stones() {
     let mut w = World::lab_walls(5, Biome::Stone, 1);
     let (x, y) = (7, 8);

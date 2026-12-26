@@ -114,6 +114,9 @@ pub struct Meets { pub x: i32, pub y: i32, pub side: u8, pub along: f32, pub far
 pub fn meets(f: &Floor, x: f32, y: f32, angle: f32, reach: f32) -> Option<Meets> {
     let far = nav::ray(f, x, y, angle, reach);
     if far >= reach { return None; }
+    meets_at(f, x, y, angle, far)
+}
+pub(crate) fn meets_at(f: &Floor, x: f32, y: f32, angle: f32, far: f32) -> Option<Meets> {
     let (dx, dy) = (angle.cosine(), angle.sine());
     let (px, py) = (x + dx * far, y + dy * far);
     // It is on the line between two tiles, one way or the other: whichever it is nearer to.

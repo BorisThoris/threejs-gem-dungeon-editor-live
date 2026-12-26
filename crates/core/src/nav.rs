@@ -108,21 +108,60 @@ pub fn ray(f: &Floor, x: f32, y: f32, angle: f32, reach: f32) -> f32 { flight(f,
 
 /// The same from a point in space, climbing `tilt` for each tile. Where there are levels, ground and ceiling stop it too.
 pub fn flight(f: &Floor, from: Point, angle: f32, tilt: f32, reach: f32) -> f32 {
+    let (dy, dx) = angle.sine_cosine();
+    flies::<false>(f, from, (dx, dy, tilt), reach).line()
+}
+
+pub(crate) struct Flight {
+    pub wall: f32, pub stone: Option<(f32, usize, usize)>, ground: Option<f32>,
+}
+impl Flight {
+    pub fn line(&self) -> f32 { self.ground.map_or(self.wall, |g| g.smaller(self.wall)) }
+}
+
+/// A line whose tip can pass through a cut in a wall.
+pub(crate) fn shot(f: &Floor, from: Point, way: Point, reach: f32) -> Flight { flies::<true>(f, from, way, reach) }
+
+fn flies<const GRAINS: bool>(f: &Floor, from: Point, way: Point, reach: f32) -> Flight {
     let (x, y, z) = from;
-    let (dx, dy) = (angle.cosine(), angle.sine());
+    let (dx, dy, tilt) = way;
     let (mut tx, mut ty) = (x.floor() as i32, y.floor() as i32);
+    let start = (tx, ty);
     let (ix, iy) = ((1. / dx).abs().smaller(1e9), (1. / dy).abs().smaller(1e9));
-    let mut nx = if dx > 0. { tx as f32 + 1. - x } else { x - tx as f32 } * ix;
-    let mut ny = if dy > 0. { ty as f32 + 1. - y } else { y - ty as f32 } * iy;
-    let mut was = 0.;
+    let mut nx = if GRAINS && dx == 0. { f32::INFINITY } else { (if dx > 0. { tx as f32 + 1. - x } else { x - tx as f32 }) * ix };
+    let mut ny = if GRAINS && dy == 0. { f32::INFINITY } else { (if dy > 0. { ty as f32 + 1. - y } else { y - ty as f32 }) * iy };
+    let (a, v) = ([x, y, z], [dx, dy, tilt]);
+    let (mut was, mut ground) = (0., None);
     loop {
+        if tx < 0 || ty < 0 || tx >= f.w || ty >= f.h { return Flight { wall: was, stone: None, ground }; }
+        let i = (ty * f.w + tx) as usize;
         let d = nx.smaller(ny);
-        if f.tall && let Some(k) = meets(f, (ty * f.w + tx) as usize, (x, y, z), (dx, dy, tilt), was, d.smaller(reach)) { return k; }
-        if d >= reach { return reach; }
+        let to = d.smaller(reach);
+        let solid = (GRAINS || (tx, ty) != start) && f.flags[i] & OPAQUE != 0;
+        if GRAINS {
+            let w = f.walls.at(tx, ty);
+            if solid && !admits(f, i, w, a, v, (was, to)) { return Flight { wall: was, stone: None, ground }; }
+            if let Some(stone) = w.and_then(|w| crate::masonry::stops_in(f, w, a, v, (was, to))) {
+                if f.tall && ground.is_none() { ground = meets(f, i, from, way, was, stone.0); }
+                return Flight { wall: stone.0, stone: Some(stone), ground };
+            }
+        } else if solid { return Flight { wall: was, stone: None, ground }; }
+        if f.tall && ground.is_none() {
+            ground = meets(f, i, from, way, was, to);
+            if !GRAINS && ground.is_some() { return Flight { wall: to, stone: None, ground }; }
+        }
+        if d >= reach { return Flight { wall: reach, stone: None, ground }; }
         was = d;
         if nx < ny { nx += ix; tx += if dx > 0. { 1 } else { -1 }; } else { ny += iy; ty += if dy > 0. { 1 } else { -1 }; }
-        if tx < 0 || ty < 0 || tx >= f.w || ty >= f.h || f.flags[(ty * f.w + tx) as usize] & OPAQUE != 0 { return d; }
     }
+}
+
+/// A coarse wall can admit a line once its edited material can answer for the space.
+fn admits(f: &Floor, i: usize, w: Option<&crate::masonry::Wall>, a: [f32; 3], v: [f32; 3], (from, to): (f32, f32)) -> bool {
+    f.door_at[i] < 0 && w.is_some_and(|w| {
+        let z = |t| a[2] + v[2] * t;
+        f.walls.bitten(w) && z(from).smaller(z(to)) >= w.lo && z(from).larger(z(to)) < w.hi
+    })
 }
 
 /// Where a line meets the ground or the ceiling of one tile, between `from` and `to` along it.
@@ -177,13 +216,7 @@ pub fn sees(f: &Floor, a: Point, b: Point, props: bool) -> bool {
         let edited = f.walls.at(x, y).filter(|w| f.walls.bitten(w));
         if edited.is_some_and(|w| crate::masonry::stops_in(f, w, a, v, (was, to)).is_some()) { return false; }
         let traverses = (x, y) != start && !end;
-        if traverses && f.flags[i] & OPAQUE != 0 {
-            // A slit in a wall can show the far side while the way is still closed to feet.
-            if f.door_at[i] >= 0 || edited.is_none_or(|w| {
-                let z = |t| az + v[2] * t;
-                z(was).smaller(z(to)) < w.lo || z(was).larger(z(to)) >= w.hi
-            }) { return false; }
-        }
+        if traverses && f.flags[i] & OPAQUE != 0 && !admits(f, i, edited, a, v, (was, to)) { return false; }
         if traverses && props && f.flags[i] & ROUND != 0 {
             let (cx, cy) = (x as f32 + 0.5 - ax, y as f32 + 0.5 - ay);
             let u = (cx * dx + cy * dy) / len2;

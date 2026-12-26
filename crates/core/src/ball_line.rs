@@ -43,15 +43,13 @@ impl World {
     }
     fn ball_segment(&self, b: Ball, mobs: &[Mob]) -> LineOfFire {
         let Ball { x, y, a, reach, flown, bent } = b;
-        let (dx, dy) = (a.cosine(), a.sine());
+        let (dy, dx) = a.sine_cosine();
         // On one level a ball finds what it is pointed at, high or low; to another level it has to be aimed.
         let (tall, tilt) = (self.floor.tall, self.sim.pitch.tangent());
         let eye = if tall { self.player.z } else { self.floor.ground_at(x, y) } + EYE_H - 0.1 - self.mire.me() + tilt * flown;
         // Through a hole in a wall, or into what is left about it.
-        let mut flat = nav::ray(&self.floor, x, y, a, reach);
-        let block = crate::masonry::stops(&self.floor, x, y, eye, tilt, a, flat);
-        if let Some(b) = block { flat = b.0; }
-        let line = if tall { nav::flight(&self.floor, (x, y, eye), a, tilt, reach).smaller(flat) } else { flat };
+        let through = nav::shot(&self.floor, (x, y, eye), (dx, dy, tilt), reach);
+        let (flat, block, line) = (through.wall, through.stone, through.line());
         let mut far = line;
         let local = V(x, y, EYE_H - 0.1 + tilt * flown);
         let mut floor = if bent { self.floor_along(x, y, a, reach, flown) } else { None };

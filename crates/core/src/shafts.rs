@@ -60,9 +60,9 @@ impl World {
             q.v.2 -= FALL * gravity.down * dt;
             q.left -= (to - from).len();
             let V(x, y, z) = to;
-            let d = (x - from.0).hypotenuse(y - from.1);
-            let slope = (z - from.2) / d.larger(0.001);
-            let stop = if nav::flight(&self.floor, (from.0, from.1, from.2), a, slope, d) < d || crate::masonry::stops(&self.floor, from.0, from.1, from.2, slope, a, d).is_some() || !self.floor.tile(x, y).open() { Some(Stop::Wall) }
+            let way = to - from;
+            let hit = nav::shot(&self.floor, (from.0, from.1, from.2), (way.0, way.1, way.2), 1.).line();
+            let stop = if hit < 1. { q.at = from + way * hit; Some(Stop::Wall) }
                 else if let Some((k, _)) = self.piece_between(from, to, 0.) { Some(Stop::Loose(k)) }
                 else if z < self.floor.ground_at(x, y) || z > self.floor.ceil_at(x, y) || q.left <= 0. { Some(Stop::Ground) }
                 else {

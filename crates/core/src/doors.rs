@@ -37,6 +37,9 @@ impl World {
     pub(crate) fn meets_door(&self, x: f32, y: f32, angle: f32, reach: f32) -> Option<usize> {
         let far = nav::ray(&self.floor, x, y, angle, reach);
         if far >= reach { return None; }
+        self.door_at_hit(x, y, angle, far)
+    }
+    pub(crate) fn door_at_hit(&self, x: f32, y: f32, angle: f32, far: f32) -> Option<usize> {
         let k = self.floor.door_at[self.floor.idx(x + angle.cosine() * (far + 0.01), y + angle.sine() * (far + 0.01))];
         (k >= 0 && plain(&self.floor.doors[k as usize])).then_some(k as usize)
     }
