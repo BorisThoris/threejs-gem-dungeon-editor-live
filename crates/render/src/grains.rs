@@ -917,6 +917,38 @@ mod tests {
     }
 
     #[test]
+    fn a_staff_keeps_its_fitted_head_in_either_hand() {
+        use gem_core::{Input, Weapon, wield::Hand};
+        let mut w = gem_core::World::lab(7);
+        w.mobs.clear();
+        w.player.weapons.push(Weapon::Staff);
+        assert!(w.equip(Weapon::Staff).is_empty());
+        w.lab_store(gem_matter::Stuff::Wood, 900);
+        w.step(&Input { bench: 72, ..Input::default() });
+        assert_eq!(crate::hands::staff_head(&w.player), Some(Figure::HollowShoe));
+        let mut cam = crate::camera::Camera::default();
+        cam.tan = (1., 0.56);
+        cam.fwd = [1., 0., 0.];
+        cam.right = [0., 1., 0.];
+        cam.up = [0., 0., 1.];
+        let mut g = Grains::default();
+        let mut hands = crate::hands::Hands::default();
+        for side in [Hand::Right, Hand::Left] {
+            if side == Hand::Left {
+                assert!(w.equip(Weapon::Sword).is_empty());
+                assert!(w.equip_in(side, Weapon::Staff).is_empty());
+            }
+            for _ in 0..40 {
+                g.begin(1. / 60., Lens::Off);
+                g.wear_arms(&w);
+                hands.hold(&w, &[], &cam, &mut g, (640., 360.), w.time, 1. / 60., false, false, None);
+            }
+            assert!(g.items.iter().any(|i| i.f == Figure::ArmStaff), "{side:?} missing haft");
+            assert_eq!(g.items.iter().filter(|i| i.f == Figure::HollowShoe).count(), 1, "{side:?} fitting");
+        }
+    }
+
+    #[test]
     fn a_crowd_never_takes_the_room_the_hands_need() {
         let mut g = Grains::default();
         g.begin(0.1, Lens::Off);

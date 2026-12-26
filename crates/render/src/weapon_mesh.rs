@@ -1,6 +1,7 @@
 //! Close weapon surfaces share their pose and the scene's lights.
 
 mod bow;
+mod hafted;
 mod handheld;
 pub(crate) mod grip;
 
@@ -192,6 +193,9 @@ pub(crate) fn draw(out: &mut Vec<Vertex>, figure: Figure, skin: &Body, parts: &[
     if figure == Figure::ArmBow { return if share == 1. { bow::draw(out, parts) } else { 0 }; }
     if (Figure::Arrow as usize..=Figure::BalmArrow as usize).contains(&(figure as usize)) {
         return if share == 1. { bow::arrow(out, figure, parts) } else { 0 };
+    }
+    if matches!(figure, Figure::ArmBill | Figure::ArmPick | Figure::ArmStaff | Figure::ArmFlail) {
+        return if shows_plain_steel(figure, skin, share) { hafted::draw(out, figure, skin, parts, share) } else { 0 };
     }
     let (anchor, centre, hidden, geometry) = match figure {
         Figure::ArmGreatsword if share == 1. => (BLADE_PART, V(0., 0., BLADE_CENTRE), GREATSWORD_PARTS, greatsword()),

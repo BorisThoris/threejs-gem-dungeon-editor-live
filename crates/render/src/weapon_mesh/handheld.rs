@@ -6,17 +6,17 @@ use std::sync::OnceLock;
 
 type Finish = [f32; 4];
 type Ring = (V, f32, f32);
-const STEEL: Finish = [0.61, 0.65, 0.67, 0.82];
-const EDGE: Finish = [0.76, 0.79, 0.79, 0.91];
+pub(super) const STEEL: Finish = [0.61, 0.65, 0.67, 0.82];
+pub(super) const EDGE: Finish = [0.76, 0.79, 0.79, 0.91];
 const FULLER: Finish = [0.40, 0.46, 0.49, 0.72];
-const IRON: Finish = [0.38, 0.42, 0.44, 0.73];
-const BRASS: Finish = [0.56, 0.39, 0.18, 0.58];
-const OAK: Finish = [0.37, 0.24, 0.14, 0.22];
+pub(super) const IRON: Finish = [0.38, 0.42, 0.44, 0.73];
+pub(super) const BRASS: Finish = [0.56, 0.39, 0.18, 0.58];
+pub(super) const OAK: Finish = [0.37, 0.24, 0.14, 0.22];
 const HIDE: [Finish; 3] = [[0.24, 0.14, 0.09, 0.18], [0.33, 0.20, 0.11, 0.24], [0.28, 0.17, 0.10, 0.19]];
 
-fn ring(z: f32, x: f32, y: f32) -> Ring { (V(0., 0., z), x, y) }
+pub(super) fn ring(z: f32, x: f32, y: f32) -> Ring { (V(0., 0., z), x, y) }
 
-fn wrap(out: &mut Vec<Vertex>, bottom: f32, top: f32, wide: f32, bands: usize) {
+pub(super) fn wrap(out: &mut Vec<Vertex>, bottom: f32, top: f32, wide: f32, bands: usize) {
     let rows: Vec<_> = (0..=bands * 3).map(|i| {
         let r = wide + if i % 3 == 1 { 0.004 } else { 0. };
         ring(bottom + (top - bottom) * i as f32 / (bands * 3) as f32, r, r * 0.88)
@@ -25,7 +25,7 @@ fn wrap(out: &mut Vec<Vertex>, bottom: f32, top: f32, wide: f32, bands: usize) {
 }
 
 /// The bevel, flats and central ridge or fuller follow the taper of the blade.
-fn blade(out: &mut Vec<Vertex>, rows: &[(f32, f32, f32)], hollow: f32) {
+pub(super) fn blade(out: &mut Vec<Vertex>, rows: &[(f32, f32, f32)], hollow: f32) {
     let section = [(-1., 0.), (-0.64, 0.76), (-0.22, 1.), (-0.10, hollow),
         (0.10, hollow), (0.22, 1.), (0.64, 0.76), (1., 0.),
         (0.64, -0.76), (0.22, -1.), (0.10, -hollow), (-0.10, -hollow),

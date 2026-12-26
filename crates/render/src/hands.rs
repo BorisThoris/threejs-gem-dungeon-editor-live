@@ -210,6 +210,17 @@ fn mounted(f: Figure, act: Do, tail: V, turn: gem_matter::R, parts: &mut Vec<gem
     for p in parts { p.at = tail + turn.go(p.at); p.turn = turn.then(p.turn); }
 }
 
+/// A fitting follows the grip of the weapon that owns it, in either hand.
+fn fitting_parts(p: &gem_core::Player, w: Weapon, act: Do, t: f32, parts: &mut Vec<gem_matter::Part>) -> Option<Figure> {
+    let (head, open) = if w == Weapon::Staff { staff_head(p).map(|head| (head, false)) } else { p.gear.attachment(w) }?;
+    let (at, turn) = gem_matter::hands::grip(p.gear.like(w).arm(), act, t);
+    mounted(head, if open { Do::Open } else { Do::Idle }, at, turn, parts);
+    let made = p.loot.get(w);
+    if made.is_some() || matches!(w, Weapon::Greatsword | Weapon::Maul) { shape(parts, w, made, act, t, false); }
+    Some(head)
+}
+
+
 impl Hands {
     pub fn forget(&mut self) { self.held = None; self.since = -99.; self.draw = 0.; self.bow_loosed = None; self.lever = 0.; self.up = 0.; self.parried = None; self.fired = None; self.muzzle = None; }
 
@@ -515,14 +526,12 @@ impl Hands {
         self.blaze.begin();
         if present && p.gear.blaze.lit != 0 && !gun && !planted && !stowed && weapon == p.weapon { self.burns(f, p, cam, out, dt); }
 
-        let fitting = if weapon == Weapon::Staff { staff_head(&w.player).map(|head| (head, false)) } else { p.gear.attachment(weapon) };
-        if present && !planted && let Some((head, open)) = fitting {
-            let (at, turn) = gem_matter::hands::grip(f, act, u);
+        if present && !planted {
             let mut parts = std::mem::take(&mut out.spare[0]);
-            mounted(head, if open { Do::Open } else { Do::Idle }, at, turn, &mut parts);
-            if shaped { shape(&mut parts, weapon, made, act, u, false); }
-            if let Some((root, lean)) = bend { bend_point(&mut parts, root, lean); }
-            out.held_as_on(f, head, self.arm(head, None, p, 0), &parts, shift, cam, glow, hot, left);
+            if let Some(head) = fitting_parts(p, weapon, act, u, &mut parts) {
+                if let Some((root, lean)) = bend { bend_point(&mut parts, root, lean); }
+                out.held_as_on(f, head, self.arm(head, None, p, 0), &parts, shift, cam, glow, hot, left);
+            }
             out.spare[0] = parts;
         }
         // The shaft shares the bow’s frame until it leaves the fingers.
@@ -558,6 +567,11 @@ impl Hands {
                 let parts = in_grip(k.figure, k.grip, at, to, NEARER);
                 if let Some((of, b)) = self.piece(&p.gear) { out.held_as_on(f, of, b, &parts, shift, cam, 0., 0., off_left); }
             }
+            let mut parts = std::mem::take(&mut out.spare[0]);
+            if let Some(head) = fitting_parts(p, other, Do::Idle, u, &mut parts) {
+                out.held_as_on(f, head, self.arm(head, None, p, 0), &parts, shift, cam, 0., 0., off_left);
+            }
+            out.spare[0] = parts;
         }
         // A support item follows its own hand and stays clear of the lead weapon's swing.
         let cam = view;
