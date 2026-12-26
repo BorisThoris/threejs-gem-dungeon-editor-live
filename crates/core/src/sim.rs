@@ -177,7 +177,8 @@ impl World {
     }
     /// The same for somebody who has found odd places before: see `crate::odd`.
     pub fn knowing(seed: u32, delver: Delver, known: Option<crate::odd::Known>) -> World {
-        let mut w = World::arriving(seed, delver, Floor::generate(seed, 1, Options::default()));
+        // enter builds the actual floor after the run has its odds. Nobody visits the placeholder.
+        let mut w = World::arriving(seed, delver, blank(seed, 1, 1, 1, vec![]));
         w.odds = crate::odd::Odds::begun(seed, known);
         w.enter(1);
         w
@@ -1974,4 +1975,24 @@ impl Mob {
     pub fn walks(&self) -> bool { crate::beings::made(self.kind) || crate::folk::is(self.kind) || matches!(self.kind, MobKind::Warden | MobKind::Bonehand | MobKind::Cutpurse | MobKind::Rat | MobKind::Husk | MobKind::Louse | MobKind::Stoat | MobKind::Olm | MobKind::Chiton) }
     /// Has feet on the ground now, for things that bite feet.
     pub fn grounded(&self) -> bool { !self.gone && !matches!(self.mode, Mode::Dead | Mode::Sleep) && (self.walks() || self.kind == MobKind::Harrier && (self.mode == Mode::Down || self.flag)) }
+}
+
+#[test]
+fn arriving_once_opens_the_same_world() {
+    // Match the old two-floor start byte for byte, including the first simulation step.
+    for seed in [0, 7, 0x9e37_79b1, u32::MAX] {
+        let delver = Delver::ALL[seed as usize % Delver::ALL.len()];
+        let mut old = World::arriving(seed, delver, Floor::generate(seed, 1, Options::default()));
+        old.odds = crate::odd::Odds::begun(seed, None);
+        old.enter(1);
+        let mut now = World::new(seed, delver);
+        for _ in 0..2 {
+            let save = old.save_exact();
+            assert!(!save.is_empty());
+            assert!(save == now.save_exact(), "first difference at seed {seed}");
+            assert_eq!(crate::tape::sums(&old), crate::tape::sums(&now));
+            old.step(&Input::default());
+            now.step(&Input::default());
+        }
+    }
 }

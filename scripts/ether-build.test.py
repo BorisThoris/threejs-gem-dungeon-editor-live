@@ -43,6 +43,7 @@ if [ "$1" = metadata ]; then
   printf '{"workspace_root":"%s","target_directory":"%s","build_directory":"%s"}' "$PWD" "${CARGO_TARGET_DIR:-$PWD/target}" "${CARGO_BUILD_BUILD_DIR:-$PWD/target}"
   exit
 fi
+echo "$RUST_TEST_THREADS $GEM_TEST_WORKERS" > workers
 echo "$@" >> compiled
 if [ "$EDIT" ]; then echo edit >> crates/input; fi
 exit "${FAIL:-0}"
@@ -75,6 +76,22 @@ exit "${FAIL:-0}"
         self.call('--ticket', 'check')
         (self.root / 'Cargo.toml').write_text('[profile.release]\nincremental = false\n')
         self.call('--ticket', 'check', code=2)
+
+    def test_seed_budget(self):
+        args = ['exec', 'cargo', 'test', '-p', 'gem_core', '--test', 'hill']
+        def check(want, *flags, **env):
+            self.call(*args, '--', *flags, **env)
+            self.assertEqual((self.root / 'workers').read_text().strip(), want)
+        check('1 4')
+        check('1 2', CARGO_BUILD_JOBS='2')
+        check('1 1', GEM_TEST_WORKERS='1')
+        check('2 2', RUST_TEST_THREADS='2')
+        check('1 1', '--test-threads=4', RUST_TEST_THREADS='1')
+        check('1 2', '--test-threads', '2', RUST_TEST_THREADS='1')
+        self.gate.with_name('run-test').touch()
+        check('2 4')
+        check('1 1', CARGO_BUILD_JOBS='1')
+        check('2 1', '--test-threads=3', RUST_TEST_THREADS='2')
 
     def test_queue_report(self):
         log = self.gate.parent / '.tested/queue.tsv'
