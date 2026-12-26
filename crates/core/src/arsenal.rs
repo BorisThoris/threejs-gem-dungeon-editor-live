@@ -26,6 +26,31 @@ pub struct Arms {
 crate::pack::pack!(Arms { steadied, heavy, wedged, draw, loaded, casting, kit, head, arrows, stone, conserve, heard, clamp, shutter, braced, device, bulbs, lining, load, shot, held, pressed, queued, beat, taps, rang, anchor, counter, pull, primed, quick });
 
 impl Player {
+    /// The motion shared by the blow and the hands that show it.
+    pub fn blow_motion(&self, weapon: Weapon) -> gem_matter::Act {
+        use gem_matter::Act;
+        if weapon.info().balls > 0 || self.arms.casting { Act::Cast }
+        else if self.arms.heavy { Act::Open }
+        else if self.arms.beat == 2 { Act::Stir }
+        else if self.arms.beat == 3 && matches!(weapon, Greatsword | Maul) { Act::Dive }
+        else if self.arms.beat == 3 && weapon == Bill { Act::Open }
+        else { Act::Attack }
+    }
+    pub(crate) fn points_first(&self) -> bool {
+        let w = self.weapon;
+        if follow(w, self.arms.beat).is_some() { return self.arms.beat == 3 && matches!(w, Knife | Spear | Pick); }
+        matches!(w, Knife | Spear | Pick) || w == Sword && self.arms.heavy || w == Greatsword && (!self.arms.heavy || self.arms.quick)
+    }
+    pub(crate) fn stroke_span(&self) -> (f32, f32, i32) {
+        if self.arms.heavy {
+            let (_, _, reach, arc, damage) = stroke(self.weapon);
+            let shape = self.handling();
+            (reach * shape.reach + self.gear.purchase_reach(self.weapon), arc * shape.arc, (damage + shape.damage).max(1))
+        } else {
+            let w = self.working_arm();
+            (w.reach, w.arc, w.damage)
+        }
+    }
     pub fn swing_times(&self) -> (f32, f32) {
         let w = self.working_arm();
         let (start, end) = if self.arms.heavy { let (a, b, ..) = stroke(self.weapon); (a * self.handling().windup, b * self.handling().recovery) }
