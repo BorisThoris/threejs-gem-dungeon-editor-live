@@ -5,6 +5,8 @@
 //!
 //! Nothing is mixed and nothing rounded, so of each stuff there is as much as came, to the last unit.
 
+use crate::flow::Why;
+use crate::map::Tile;
 use crate::state::*;
 use crate::sands::whole;
 use crate::tuning::heaps::{HIGH, LAYERS};
@@ -61,7 +63,16 @@ impl World {
     /// So much of what heaps comes down on a cell, with so much water in it, and lies there as high as there is room for. Says how
     /// much found any; the rest is still in the hands of whoever asks. It is in the books from here on.
     pub(crate) fn heap_comes(&mut self, at: u32, stuff: Stuff, much: f32, wet: f32) -> f32 {
-        let got = self.flow_enter(at, stuff, whole(much));
+        let offered = whole(much);
+        // Falling soil enters standing water by the same sink accounting as soil that slides in.
+        if self.floor.tiles[self.pools.tile_of(at)] == Tile::Water {
+            let wet = if offered > 0. { wet * offered / much } else { 0. };
+            for (s, n) in [(stuff, offered), (Stuff::Water, wet)] {
+                if n > 0. { self.pools.run.came(s, n); self.pools.run.went(s, n, Why::Sunk); }
+            }
+            return offered;
+        }
+        let got = self.flow_enter(at, stuff, offered);
         if got <= 0. { return 0.; }
         self.pools.run.came(stuff, got);
         let water = if wet > 0. { self.sand_drinks(at, wet * got / much) } else { 0. };

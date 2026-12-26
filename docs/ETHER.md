@@ -580,6 +580,8 @@ pouch. A wire snare that is laid in the row of a bow without a chain is chained 
 whoever that is, the bow lets go.
 
 **Beams bear.** A joist, beam or rib that is burnt, hewn or laden through breaks, and only the slabs it bore come down, after the usual warning. A pick aimed up meets the joist before the slab. (`core/src/beams.rs`)
+The ground that falls into a player-caused cave-in can fill the space below the roof and block an approach. It stays as material in the
+fallen bed and surrounding heaps. The route audit applies to the intact generated floor.
 
 **Floors and roofs are laid, not painted.** In rooms and passages of stone every flag, slab, rib, joist and boss is a stone or a beam of its own (`core/paving.rs`, `beams.rs`): its size, how deep it was sunk, how much of it
 feet have worn and whether it is cracked or gone follow from the floor's seed, the ways between the doors and the bed of the rock it was split from. Nothing of that is kept, any tile can be asked by itself. `render/pages.rs` looks at

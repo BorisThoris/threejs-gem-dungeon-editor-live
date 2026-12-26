@@ -54,10 +54,16 @@ impl Floor {
 
     /// Whether a tile is there to be gone through: a doorway, or a passage.
     fn way(&self, i: usize) -> bool { self.door_at[i] >= 0 || self.room_at[i] < 0 }
-    /// How high anything may be heaped at a point and still leave a way for everybody. In a doorway or a passage as much stays free over it as
-    /// somebody needs who goes through, and in a room it goes down to that on all sides of each of its doors, as steeply as `DOWN_TO`.
+    /// What lies under a broken roof or shares an edge with it is in reach of the collapse.
+    pub(crate) fn collapse_reaches(&self, i: usize) -> bool {
+        if self.beds.none() { return false; }
+        let open = |t: usize| self.beds.open(t as i32 % self.w, t as i32 / self.w);
+        open(i) || self.beside(i).any(open)
+    }
+    /// In an intact room heaps leave headroom on the way to each door. At a collapse the actual roof limits the heap.
     pub(crate) fn heaped_to(&self, x: f32, y: f32) -> f32 {
         let i = self.idx(x, y);
+        if self.collapse_reaches(i) { return self.ceil[i]; }
         if self.way(i) { return self.ceil[i] - HEAD; }
         self.doors.iter().filter(|d| d.room as i16 == self.room_at[i] && !shuts(d)).map(|d| {
             let (wide, high) = if d.across { (1., d.wide as f32) } else { (d.wide as f32, 1.) };

@@ -90,21 +90,26 @@ impl World {
             let lies = p.place((c.1 * w + c.0) as u32).and_then(|i| lies[i]);
             lies.map_or_else(|| About::Bare(f.bare_at((c.0 as f32 + 0.5) / CELLS as f32, (c.1 as f32 + 0.5) / CELLS as f32)), |(h, on)| About::Heaped(h, on))
         };
-        // From west to east, whatever order they are listed in: where the ground of a tile slopes, the last has the say at a corner.
-        let mut order: Vec<(i32, i32, f32)> = p.cells.iter().zip(&lies).filter_map(|(c, l)| l.map(|l| (c.at as i32 % w, c.at as i32 / w, l.1))).collect();
-        order.sort_by_key(|c| (c.0, c.1));
+        // From west to east, whatever order they are listed in.
+        let mut order: Vec<(i32, i32)> = p.cells.iter().zip(&lies).filter_map(|(c, l)| l.map(|_| (c.at as i32 % w, c.at as i32 / w))).collect();
+        order.sort_unstable();
         let (mut lie, mut place): (Vec<(u32, [f32; (SIDE * SIDE) as usize])>, _) = (vec![], vec![0usize; f.tiles.len()]);
-        for (x, y, g) in order {
+        for (x, y) in order {
             let i = (y / CELLS * f.w + x / CELLS) as usize;
-            // Whoever is on it still has room to stand under a low roof: there it is trodden down, and as far before a lower one as a body is wide.
+            // In an intact passage the heap leaves room for feet under the lower roof. A cave-in can fill that space.
             let roof = |p: i32, q: i32| { let (p, q) = (i as i32 % f.w + p, i as i32 / f.w + q); if p < 0 || q < 0 || p >= f.w || q >= f.h { return f32::MAX; } let j = (q * f.w + p) as usize; if f.tiles[j].open() { f.ceil[j] } else { f32::MAX } };
+            let head = if f.collapse_reaches(i) { 0. } else { HEAD };
             let roofs: [f32; 9] = std::array::from_fn(|k| roof(k as i32 % 3 - 1, k as i32 / 3 - 1));
             if place[i] == 0 { lie.push((i as u32, [0.; (SIDE * SIDE) as usize])); place[i] = lie.len(); }
             let to = &mut lie[place[i] - 1].1;
             for (a, b) in [(0, 0), (1, 0), (0, 1), (1, 1)] {
                 let near = |k: i32, d: i32| match d { -1 => k <= WIDE, 1 => k >= CELLS - WIDE, _ => true };
                 let low = (0..9).filter(|k| near(x % CELLS + a, k % 3 - 1) && near(y % CELLS + b, k / 3 - 1)).fold(f32::MAX, |r, k| r.smaller(roofs[k as usize]));
-                let most = (low - g - HEAD - 0.001).clamp(0., TALL * HIGH);
+                // Render and passage both add this height to the ground at the corner.
+                // A slope's cell centre can be lower and leave too little headroom at the edge.
+                let (u, v) = ((x % CELLS + a) as f32 / CELLS as f32, (y % CELLS + b) as f32 / CELLS as f32);
+                let g = f.bare_in(i, u, v);
+                let most = (low - g - head - 0.001).clamp(0., TALL * HIGH);
                 to[((y % CELLS + b) * SIDE + x % CELLS + a) as usize] = corner([(-1, -1), (0, -1), (-1, 0), (0, 0)].map(|d| about((x + a + d.0, y + b + d.1))), g).unwrap_or(0.).clamp(0., most);
             }
         }

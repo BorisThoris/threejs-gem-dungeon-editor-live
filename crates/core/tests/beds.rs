@@ -1,7 +1,7 @@
 //! The ground over a room: what of it stays up, what comes down, and that none of it is lost.
 
 use gem_core::beds::{Bed, Beds, Ground::{self, *}, TILE};
-use gem_core::map::{DoorKind, Floor, OPAQUE, Options, RoomKind, SOLID, ThingKind, holds_roof};
+use gem_core::map::{Floor, OPAQUE, Options, RoomKind, SOLID, ThingKind, holds_roof};
 use gem_core::*;
 
 const ALL: (i32, i32, i32, i32) = (3, 3, 13, 11);
@@ -285,57 +285,48 @@ fn over_a_real_room_lies_what_the_country_has_there() {
         assert!(w.audit().is_ok(), "{:?}", w.audit());
     }
 }
-/// Whoever is in a room when the ground comes into it gets out of it again, and whoever is out there gets to them: by every door, over all of it,
-/// on real floors, and as well where floors have heights and a lintel stops whoever stands too high for it.
+/// Intact floors have open routes. Once a roof comes down the same soil can seal a walking route and stays in the material books.
 #[test]
-fn what_comes_down_shuts_nobody_in() {
-    let mut tried = 0;
-    for seed in gem_asked::seeds(40) { for of in [Sand, Clay] {
-        let depth = 1 + seed % 3;
-        let mut f = Floor::generate(seed, depth, Options::default());
-        f.tall = true;
-        let room = f.rooms.iter().position(|r| r.kind == RoomKind::Normal).unwrap();
-        let r = &f.rooms[room];
-        let of_room = (r.x, r.y, r.x + r.w, r.y + r.h);
-        f.ground_over(of_room, &[(of, 12 * TILE)], None);
-        // Bare rooms: what somebody put in the way there is not asked about here.
-        f.things.retain(|t| !t.solid);
-        for (k, t) in f.things.iter_mut().enumerate() { t.id = k; }
-        for i in 0..f.tiles.len() { if f.tiles[i].open() { f.flags[i] &= !(SOLID | OPAQUE); } }
-        f.spawns.clear();
-        for d in &mut f.doors { (d.open, d.broken, d.locked, d.barred) = (1., true, false, false); }
-        let mut w = World::lab_on(f);
-        w.mobs.clear();
-        for d in &mut w.floor.doors { if matches!(d.kind, DoorKind::Door | DoorKind::Arch) { (d.open, d.broken) = (1., true); } }
-        // And the same with its roof on, for as long.
-        let mut whole = w.clone();
-        for w in [&mut whole, &mut w] { w.lab_stand(w.floor.start.0, w.floor.start.1); }
-        // The roof goes before each of its doors, from wall to wall.
-        for d in w.floor.doors.clone().iter().filter(|d| d.room == room || d.other == room) {
-            let (x, y) = d.center();
-            let (x, y) = (x as i32, y as i32);
-            w.lab_unroof((x - 3).max(of_room.0), (y - 3).max(of_room.1), (x + 4).min(of_room.2), (y + 4).min(of_room.3));
-        }
-        for w in [&mut whole, &mut w] { for _ in 0..40 * 60 { w.player.lives = 9; w.step(&Input::default()); } }
-        let (ways, now) = (whole.floor.reachable(true), w.floor.reachable(true));
-        assert!(ways.iter().filter(|w| **w).count() > 200, "seed {seed}: hardly any of it was open before");
-        let shut: Vec<usize> = (0..ways.len()).filter(|i| ways[*i] && !now[*i]).collect();
-        for d in w.floor.doors.clone().iter().filter(|d| d.room == room && matches!(d.kind, DoorKind::Door | DoorKind::Arch)) {
-            let (x, y) = d.center();
-            let (a, b) = if d.across { (if w.floor.room_of(x + 1.5, y) == room as i32 { 1. } else { -1. }, 0.) } else { (0., if w.floor.room_of(x, y + 1.5) == room as i32 { 1. } else { -1. }) };
-            if w.floor.room_of(x + a * 1.5, y + b * 1.5) != room as i32 { continue; }
-            for way in [-1., 1.] {
-                w.lab_stand(x - a * way * 1.6, y - b * way * 1.6);
-                let top = [-1.6, -0.6, 0., 0.6, 1.6].map(|k| w.heaped(x + a * k, y + b * k));
-                for _ in 0..8 * 60 { w.player.lives = 9; w.step(&Input { mx: a * way, my: b * way, aim: Some((b * way).atan2(a * way)), ..Default::default() }); }
-                let gone = (w.player.x - x) * a * way + (w.player.y - y) * b * way;
-                println!("{seed} {of:?} {:?} {} at {x},{y}, {} heaps {top:.1?}: {gone:.1}", d.kind, w.floor.doors.iter().find(|o| (o.x, o.y) == (d.x, d.y)).unwrap().open, if way < 0. { "out" } else { "in" });
-                assert!(gone > 0.6, "seed {seed}, {of:?}: nobody gets {} by the door at {x},{y}, {top:?}", if way < 0. { "out" } else { "in" });
-                tried += (top[4] > 1.2) as i32;
+fn a_cave_in_can_seal_a_route_without_losing_soil() {
+    let seeds = std::iter::once(0).chain(gem_asked::seeds(40).filter(|s| *s != 0));
+    let blocked = gem_asked::map(seeds, |seed| {
+        let mut cut_off = 0;
+        for of in [Sand, Clay] {
+            let depth = 1 + seed % 3;
+            let mut f = Floor::generate(seed, depth, Options::default());
+            assert!(f.audit().is_ok(), "intact seed {seed}, floor {depth}");
+            f.tall = true;
+            let room = f.rooms.iter().position(|r| r.kind == RoomKind::Normal).unwrap();
+            let r = &f.rooms[room];
+            let of_room = (r.x, r.y, r.x + r.w, r.y + r.h);
+            f.ground_over(of_room, &[(of, 12 * TILE)], None);
+            // Keep object IDs for all the made rooms, even where we clear furniture.
+            for t in &mut f.things { t.gone |= t.solid; }
+            for i in 0..f.tiles.len() { if f.tiles[i].open() { f.flags[i] &= !(SOLID | OPAQUE); } }
+            f.spawns.clear();
+            for d in &mut f.doors { (d.open, d.broken, d.locked, d.barred) = (1., true, false, false); }
+            let mut w = World::lab_on(f);
+            w.mobs.clear();
+            w.lab_stand(w.floor.start.0, w.floor.start.1);
+            let ways = w.floor.reachable(true);
+            assert!(ways[w.floor.idx(w.floor.exit.0, w.floor.exit.1)], "seed {seed}: the exit was closed before damage");
+            let lay = heaped(&w);
+            for d in w.floor.doors.clone().iter().filter(|d| d.room == room || d.other == room) {
+                let (x, y) = d.center();
+                let (x, y) = (x as i32, y as i32);
+                w.lab_unroof((x - 3).max(of_room.0), (y - 3).max(of_room.1), (x + 4).min(of_room.2), (y + 4).min(of_room.3));
             }
+            waits(&mut w, 40, |w| adds_to(w, lay));
+            let now = w.floor.reachable(true);
+            let lost = ways.iter().zip(now).filter(|(before, after)| **before && !*after).count();
+            if lost > 0 {
+                assert!(down(&w, of) > 0., "seed {seed}, {of:?}: no ground came down");
+                cut_off += lost;
+            }
+            assert!(w.audit().is_ok(), "seed {seed}, {of:?}: {:?}", w.audit());
         }
-        for i in &shut { let (x, y) = (*i as i32 % w.floor.w, *i as i32 / w.floor.w); println!("  shut {x},{y} room {} heap {:.2} ground {:.2} roof {:.2}", w.floor.room_at[*i], w.heaped(x as f32 + 0.5, y as f32 + 0.5), w.floor.ground[*i], w.floor.ceil[*i]); }
-        assert!(shut.is_empty(), "seed {seed}, {of:?}: {} places nobody comes to any more", shut.len());
-    } }
-    assert!(tried > 3, "too little lies before the doors to tell: {tried}");
+        cut_off
+    });
+    let count = blocked.into_iter().sum::<usize>();
+    assert!(count > 0, "falling soil never sealed a walking route");
 }
