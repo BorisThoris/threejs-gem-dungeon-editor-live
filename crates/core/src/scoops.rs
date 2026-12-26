@@ -55,7 +55,9 @@ impl World {
             let much = self.spoil(&spare, stuff, by * cells / HIGH, None);
             if much <= 0. { return Some("There is nowhere for the spoil to go."); }
             self.pools.run.came(stuff, much);
+            let before = self.floor.bed(at);
             self.floor.sink(at, much * HIGH / cells);
+            self.surface_lowered((x, y), before, self.floor.bed(at));
             self.floor.tall = true;
             if let Some(t) = self.green.tufts.get_mut(at) { t.sort = crate::green::Sort::Bare; t.high = 0.; self.green.rev += 1; }
             self.sim.dirty = true;

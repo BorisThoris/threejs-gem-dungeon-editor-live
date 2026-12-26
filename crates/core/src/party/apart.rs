@@ -158,6 +158,7 @@ impl World {
         let said = self.steps_offscreen(id, &mut awake, &links, goes, cries);
         (self.sim.links, self.party) = (links, party);
         self.sim.links.awake = awake;
+        self.send_surface_cuts();
         self.sim.links.beyond.extend(said.into_iter().map(|e| (id, e)));
         if let Some(k) = lie.first() { self.by(*k, World::party_lights); }
     }

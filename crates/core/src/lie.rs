@@ -59,7 +59,7 @@ fn tile(p: (f32, f32)) -> (i32, i32) { (p.0.floor() as i32, p.1.floor() as i32) 
 fn down(h: f32) -> i32 { (h * CELLS as f32).floor() as i32 }
 fn up(h: f32) -> i32 { (h * CELLS as f32).ceil() as i32 }
 /// The first cell whose middle is not under that.
-fn cell(h: f32) -> i32 { (h * CELLS as f32 - 0.5).ceil() as i32 }
+pub(crate) fn cell(h: f32) -> i32 { (h * CELLS as f32 - 0.5).ceil() as i32 }
 fn at(f: &Floor, x: i32, y: i32) -> Option<usize> { f.inside(x, y).then(|| (y * f.w + x) as usize) }
 /// From how high to how high a tile of a floor is open, in its own cells.
 fn air(f: &Floor, i: usize) -> Option<(i32, i32)> { f.tiles[i].open().then(|| (cell(f.bed(i)), cell(f.ceil[i]))) }

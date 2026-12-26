@@ -151,6 +151,28 @@ pub enum Does { /// It has begun to give, there.
 
 fn z_of(h: f32) -> i32 { (h * TILE as f32).round() as i32 }
 
+/// The new surface height of a country tile, in world cells.
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct SurfaceCut { tile: (i32, i32), top: i32 }
+impl SurfaceCut {
+    fn enters(self, floor: &Floor) -> Option<(usize, i32)> {
+        let at = floor.rock_lie?;
+        let (x, y) = at.under(self.tile.0, self.tile.1);
+        let b = &floor.beds;
+        let c = b.col(x, y)? as usize;
+        if !b.sky[c] { return None; }
+        let bottom = b.cols[c].first()?.lo;
+        let top = ((self.top - at.nought) * (TILE / lie::CELLS)).larger(bottom);
+        (top < b.tops[c]).then_some((c, top))
+    }
+
+    fn applies_to(self, floor: &mut Floor) -> bool {
+        let Some((c, top)) = self.enters(floor) else { return false };
+        floor.beds.trim(c, top);
+        true
+    }
+}
+
 impl Beds {
     pub fn none(&self) -> bool { self.cols.is_empty() }
     fn known(&self, tile: usize) -> bool { self.place.get(tile).is_some_and(|c| *c != NONE) }
@@ -185,6 +207,16 @@ impl Beds {
     pub fn given(&self, of: Ground) -> i64 { self.given.get(of as usize).copied().unwrap_or(0) }
     /// How much of a kind is still over the room and round about, in the same measure.
     pub fn stays(&self, of: Ground) -> i64 { self.cols.iter().flatten().filter(|b| b.of == of).map(|b| (b.hi - b.lo) as i64 * of.row().swells as i64).sum() }
+    /// Remove the top of a column. The surface dig already put this soil in its spoil heaps.
+    fn trim(&mut self, c: usize, top: i32) {
+        let beds = &mut self.cols[c];
+        beds.truncate(beds.partition_point(|b| b.lo < top));
+        if let Some(last) = beds.last_mut() { last.hi = last.hi.smaller(top); }
+        self.tops[c] = top;
+        self.water[c] = self.water[c].filter(|&(foot, _)| foot < top).map(|(foot, high)| (foot, high.smaller(top)));
+        self.rev += 1;
+        if !self.pieces.is_empty() { (self.look, self.still) = (true, false); }
+    }
     pub(crate) fn sane(&self, w: i32, h: i32, things: usize) -> bool {
         let n = self.cols.len();
         n == 0 && self.tiles.is_empty() && self.place.is_empty() && self.pieces.is_empty() && self.lumps.is_empty() && self.props.is_empty() && self.down.is_empty() || self.w == w && self.place.len() == (w * h) as usize && self.tiles.len() == n
@@ -596,6 +628,32 @@ impl Country<'_> {
 }
 
 impl World {
+    pub(crate) fn surface_lowered(&mut self, tile: (i32, i32), before: f32, after: f32) {
+        let top = crate::lie::cell(after);
+        if self.floor.is_country() && top < crate::lie::cell(before) {
+            self.sim.surface_cuts.push(SurfaceCut { tile, top });
+            self.send_surface_cuts();
+        }
+    }
+
+    /// During an offscreen step the other awake floors are temporarily detached.
+    /// Send their edits once the original floor and its peers are back.
+    pub(crate) fn send_surface_cuts(&mut self) {
+        if self.sim.nobody || self.sim.surface_cuts.is_empty() { return; }
+        for cut in std::mem::take(&mut self.sim.surface_cuts) {
+            cut.applies_to(&mut self.floor);
+            for l in &mut self.sim.links.awake {
+                if cut.applies_to(&mut l.floor) { l.text.take(); }
+            }
+            for l in &mut self.asleep.0 {
+                let Some((c, top)) = cut.enters(&l.floor) else { continue };
+                let l = std::sync::Arc::make_mut(l);
+                l.floor.beds.trim(c, top);
+                l.text.take();
+            }
+        }
+    }
+
     fn country<'a>(&'a mut self, nearby: NearbyFloors<'a>) -> Country<'a> {
         let depths = 1..=self.depth;
         // Survey from the original layouts if needed. Later edits change material, never these offsets.
@@ -853,19 +911,53 @@ fn a_dig_on_the_surface_lightens_the_roof_below_after_reload() {
                 .then_some((i, j, over.top))
         }).expect("a room under deep, open ground")
     };
-    w.lab_up();
-    assert_eq!(w.depth, 0);
-    let before = w.floor.bed(surface);
-    for _ in 0..3 {
-        if before - w.floor.bed(surface) >= 0.25 { break; }
-        assert_eq!(w.soil_bitten(surface, 0.6), None);
-    }
-    let dug = w.floor.bed(surface);
-    assert!(dug <= before - 0.25, "surface moved from {before} to {dug}");
-    w.lab_under();
-    assert_eq!(w.depth, 1);
     let (x, y) = (under as i32 % w.floor.w, under as i32 / w.floor.w);
+    let mut surveyed = w.clone();
+    surveyed.ground_learnt(under, NearbyFloors::default());
+    let mut bombed = surveyed.clone();
+    surveyed.floor.unroof(under);
+    let b = &mut surveyed.floor.beds;
+    let col = b.col(x, y).unwrap();
+    let piece = b.pieces.binary_search_by_key(&col, |p| p.col).unwrap();
+    let first = b.cols[col as usize][0];
+    b.pieces[piece].thick = (first.hi - first.lo).smaller(TILE / 4);
+    b.lets_go(col, piece);
+    let underside = b.under(col);
+    let already_fell = Ground::ALL.map(|of| b.books(of));
+    surveyed.floor.ceil[under] = underside as f32 / TILE as f32;
+    let before = w.asleep.floor(id).unwrap().bed(surface);
+    for world in [&mut w, &mut surveyed] {
+        world.lab_up();
+        assert_eq!(world.depth, 0);
+        for _ in 0..3 {
+            if before - world.floor.bed(surface) >= 0.25 { break; }
+            assert_eq!(world.soil_bitten(surface, 0.6), None);
+        }
+        world.lab_under();
+        assert_eq!(world.depth, 1);
+    }
+    let dug = w.asleep.floor(id).unwrap().bed(surface);
+    assert!(dug <= before - 0.25, "surface moved from {before} to {dug}");
     let expected = ((dug * lie::CELLS as f32 - 0.5).ceil() as i32 - w.lie_here().unwrap().nought) * (TILE / lie::CELLS);
+    let surveyed = World::resume(&surveyed.save_exact()).expect("the collapse and later cuts are saved");
+    let b = &surveyed.floor.beds;
+    assert_eq!(b.top(x, y), Some(expected), "an earlier survey was trimmed by a later dig");
+    assert_eq!(b.under(col), underside, "the part that fell from below stays out");
+    assert_eq!(Ground::ALL.map(|of| b.books(of)), already_fell, "the cut did not duplicate or consume collapse debris");
+    let surface_lift = bombed.asleep.wakes(id).expect("the surface can be woken");
+    let width = surface_lift.floor.w as usize;
+    bombed.sim.links.awakens(surface_lift);
+    bombed.place_within(id, |land| land.lab_bomb((surface % width) as f32 + 0.5, (surface / width) as f32 + 0.5)).unwrap();
+    bombed.phase = crate::Phase::Play;
+    for _ in 0..60 {
+        bombed.step(&crate::Input::default());
+        if bombed.floor.beds.top(x, y) != Some(original) { break; }
+    }
+    let crater = bombed.links().awake.iter().find(|l| l.floor.place == id).unwrap().floor.bed(surface);
+    let crater_top = (crate::lie::cell(crater) - bombed.lie_here().unwrap().nought) * (TILE / lie::CELLS);
+    assert!(crater_top < original, "the offscreen bomb digs down through the surface, from {before} to {crater}");
+    assert_eq!(bombed.floor.beds.top(x, y), Some(crater_top), "the blast edit reached the live roof below");
+    assert!(bombed.sim.surface_cuts.is_empty());
     let restored = World::resume(&w.save_exact()).expect("the edited run is saved");
     assert_eq!(restored.asleep.floor(id).expect("the surface was saved").bed(surface), dug);
     let awake = w.asleep.wakes(id).expect("the edited surface can be woken");

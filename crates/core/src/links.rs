@@ -194,6 +194,7 @@ impl World {
         // Somebody may be there who hears it.
         if !self.party.alone() { links.beyond.extend(said.into_iter().map(|e| (id, e))); }
         self.sim.links = links;
+        self.send_surface_cuts();
         done
     }
     /// The same, with a read-only view of the floor the player is in and the events heard offscreen.
@@ -260,6 +261,7 @@ impl World {
             let said = self.steps_offscreen(id, &mut awake, &links, &mut goes, &mut cries);
             self.sim.links = links;
             self.sim.links.awake = awake;
+            self.send_surface_cuts();
             self.sim.links.beyond.extend(said.into_iter().map(|e| (id, e)));
         }
         if on { (self.time, self.sim.links.still) = (time + DT, !near); }
@@ -380,6 +382,7 @@ impl World {
             w.sim.links = links;
         });
         (self.party, self.sim.cries, self.sim.links.awake) = (party, cries, awake);
+        self.send_surface_cuts();
     }
     /// Matter leaves a floor whenever it steps. Distance only governs the empty floor, sound and air.
     pub(crate) fn lets_through(&mut self, goes: &mut Vec<Goes>) {
