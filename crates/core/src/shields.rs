@@ -124,11 +124,13 @@ impl Player {
         (self.shield_selected(hand) && !self.shield_lowered(hand) || hand == Hand::Left && self.held_clear(hand))
             && (hand != self.lamp_hand() || !self.lamp_up) && self.arms.draw == 0.
             && !(self.arms.heavy && self.act == crate::state::Act::Attack)
+            && (!self.has_two_handed_weapon() || self.rests_two_handed_weapon())
     }
 
     pub fn guards_with(&self, hand: Hand) -> bool {
         self.gear.shield_in(hand).is_some() && self.gear.shield_raise(hand) >= 1. && self.arms.draw == 0.
             && !matches!(self.act, crate::state::Act::Attack | crate::state::Act::Dead)
+            && (!self.has_two_handed_weapon() || self.rests_two_handed_weapon())
     }
 
     pub fn guards(&self) -> bool { Hand::ALL.into_iter().any(|side| self.guards_with(side)) }

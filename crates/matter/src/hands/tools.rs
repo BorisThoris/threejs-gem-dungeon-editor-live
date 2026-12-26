@@ -287,16 +287,13 @@ pub(super) fn held(f: Figure, act: Act, t: f32) -> Hold {
 pub(super) fn blow(m: &mut Model, f: Figure, act: Act, t: f32) {
     let h = held(f, act, t);
     let long = matches!(f, ArmMaul | ArmGreatsword);
-    let heavy = act == Act::Open;
     let width = if f == ArmMaul { 0.045 } else { 0.034 };
     wield(m, &h, 1., width, false, |m| steel(m, f, act, t));
     if long {
-        let k = if heavy || matches!(act, Act::Stir | Act::Dive) { smooth(0., 0.21, t) * (1. - smooth(0.78, 1., t)) } else if act == Act::Kneel { 1. } else if act == Act::Rise { 1. - smooth(0.38, 0.73, t) } else { 0. };
         let g = aim(h.dir, h.edge);
-        let at = v(0.96, -0.90, -1.32).lerp(h.at - g.2 * 0.29, k);
-        let left = g.then(yaw(-0.56));
-        m.within(at, left, |m| fist(m, -1., width, false));
-        forearm(m, at + left.go(v(-0.105, -width - 0.042, -0.028)), v(0.44, -0.74, -0.93));
+        let at = h.at - g.2 * 0.29;
+        let elbow = v(0.44, -0.74, -0.93) + (at - DROP[0].at) * 0.28;
+        support_grip(m, at, g.then(yaw(-0.56)), width, elbow);
     }
 }
 
@@ -305,6 +302,18 @@ mod tests {
     use crate::same::Alike;
     use super::*;
     use crate::{plan, pose};
+
+    #[test]
+    fn the_second_glove_stays_on_the_long_handle() {
+        for f in [ArmGreatsword, ArmMaul] { for (act, t) in [(Act::Idle, 0.), (Act::Attack, 3. / 7.), (Act::Open, 3. / 7.)] {
+            let (at, turn) = super::super::grip(f, act, t);
+            let behind = at - turn.2 * 0.29;
+            let mut parts = vec![];
+            pose(f, act, t, &mut parts);
+            let grains = plan(f).slots.iter().filter(|s| s.zone == Zone::ArmL && (parts[s.part as usize].put(s.at) - behind).len() < 0.13).count();
+            assert!(grains >= 8, "{f:?} {act:?} has {grains} grains at the second grip");
+        } }
+    }
 
     #[test]
     fn the_string_follows_the_nock_and_the_bulbs_carry_their_fill() {

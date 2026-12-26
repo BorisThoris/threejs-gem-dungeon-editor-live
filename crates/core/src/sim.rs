@@ -1536,6 +1536,7 @@ impl World {
         self.clear_other_weapon(w);
         self.player.arms.clear_grip();
         self.player.weapon = w;
+        if w.needs_both_hands() { (self.player.lamp_up, self.player.raise) = (false, 0.); }
         self.player.ready_at = self.player.ready_at.larger(self.time + arms::RECOVER);
         self.emit(Ev::Draw, self.player.x, self.player.y, self.player.gear.like(w) as usize as f32);
     }

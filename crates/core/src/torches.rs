@@ -40,8 +40,7 @@ impl Gear {
 
 impl Player {
     pub fn torch_held(&self, hand: Hand) -> Option<&Torch> {
-        let busy = self.visible_weapon_in(self.weapon_hand()).is_some_and(|w| w.needs_both_hands())
-            && (self.arms.draw > 0. || self.act == Act::Attack);
+        let busy = self.has_two_handed_weapon() && !self.rests_two_handed_weapon();
         (!busy && self.act != Act::Dead && self.torch_selected(hand)).then(|| self.gear.torch_in(hand)).flatten()
     }
 
