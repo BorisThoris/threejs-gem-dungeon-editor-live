@@ -29,7 +29,7 @@ pub struct Shard {
     base: Vec<Part>, pub turn: R, /// What a push that turns it comes to, for each unit it weighs, in its own frame.
     ease: R, /// Its outermost points, and the box round all of it.
     hull: Vec<V>, lo: V, hi: V, /// The same in slices along its longest way (0 to 2), each as wide as it is there.
-    cuts: Slices, reach: f32, /// Going over, and not off yet.
+    cuts: Slices, pub(crate) reach: f32, /// Going over, and not off yet.
     hinge: Option<Hinge>, /// It has a foot in the ground, and stays.
     pub rooted: bool, /// Seconds it has hardly moved; how often it has broken already; seconds somebody has leant on it.
     still: f32, worn: u8, leant: f32, /// It has hit somebody on this way down.
@@ -232,6 +232,11 @@ impl Block {
     }
 }
 impl Lost {
+    /// It moves no more, until somebody wakes it.
+    pub(crate) fn lies(&mut self) {
+        (self.rests, self.v, self.spin, self.t) = (true, V::default(), V::default(), 0.);
+        if let Some(s) = &mut self.shard { (s.struck, s.yours) = (false, false); }
+    }
     /// Its place in `floor.things`, if it is one of those that lie about to be taken.
     pub fn goods(&self) -> Option<usize> { self.shard.as_ref()?.goods }
     /// A chain from one place to another: straight if it is as far as it is long, and else as slack as it must be. Each link by itself.

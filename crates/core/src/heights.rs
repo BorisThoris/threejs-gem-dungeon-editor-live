@@ -77,13 +77,15 @@ impl Floor {
         let Some(d) = WAYS.iter().position(|d| i as i32 + d.0 + d.1 * w == j as i32) else { return Go::Shut };
         let decked = |p: usize| p.checked_sub(self.tiles.len());
         // On both sides of the border between them, in its middle.
-        let rim = |p: usize, d: usize| match decked(p) { Some(k) => self.deck_faces(k).1, None => { let (a, b) = WAYS[d]; self.ground_in(p, 0.5 + a as f32 * 0.499, 0.5 + b as f32 * 0.499) } };
+        let rim = |p: usize, d: usize| match decked(p) { Some(k) => self.deck_faces(k).1, None => { let (a, b) = WAYS[d]; self.bare_in(p, 0.5 + a as f32 * 0.499, 0.5 + b as f32 * 0.499) } };
+        // What is heaped there gives way to feet, and is in the way of heads: see `walls_off`.
+        let heap = |p: usize, d: usize| if decked(p).is_some() { 0. } else { let (a, b) = WAYS[d]; self.heaps.over(p, 0.5 + a as f32 * 0.499, 0.5 + b as f32 * 0.499) };
         let mid = |p: usize| decked(p).map_or_else(|| self.ground[p], |k| self.deck_faces(k).1);
         let roof = |p: usize| match self.deck_over(self.tile_of(p)) { Some(k) if p < self.tiles.len() => self.deck_faces(k).0.smaller(self.ceil[p]), _ => self.ceil[self.tile_of(p)] };
         let (a, b) = (rim(from, d), rim(to, d ^ 1));
         let built = from < self.tiles.len() && self.steps_in(from).is_some() || to < self.tiles.len() && self.steps_in(to).is_some();
         let by = if built { b - a } else { let m = mid(to) - mid(from); if m.abs() > (b - a).abs() { m } else { b - a } };
-        if roof(to).smaller(roof(from)) - a.larger(b) < HEAD { Go::Shut } else if by > CLIMB + 1e-3 { Go::Rise(by) } else if by < -CLIMB - 1e-3 { Go::Drop(-by) } else { Go::Walk }
+        if roof(to).smaller(roof(from)) - (a + heap(from, d)).larger(b + heap(to, d ^ 1)) < HEAD { Go::Shut } else if by > CLIMB + 1e-3 { Go::Rise(by) } else if by < -CLIMB - 1e-3 { Go::Drop(-by) } else { Go::Walk }
     }
     /// Whether a body with its feet at `z`, that needs `head` over them, is kept out of a point by how high or how low it is there.
     /// What is heaped gives way to feet, however steep its side is: only the ground under it can be too high.

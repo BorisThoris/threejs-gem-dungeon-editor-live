@@ -119,8 +119,11 @@ impl World {
         // What one tile adds may lie on the next.
         for _ in 0..8 { self.crumbs_covered(true); }
     }
-    /// Nothing dries where nobody has been: it is as it was left until somebody sees it.
-    pub(crate) fn kept(&self, x: f32, y: f32) -> bool { let r = self.floor.room_of(x, y); r >= 0 && !self.floor.rooms[r as usize].visited && self.floor.made_of(r as usize).is_some() || self.untold(x, y) }
+    /// Nothing dries where nobody has been: it is as it was left until somebody sees it, or until its roof comes in.
+    pub(crate) fn kept(&self, x: f32, y: f32) -> bool {
+        let r = self.floor.room_of(x, y);
+        (r >= 0 && !self.floor.rooms[r as usize].visited && self.floor.made_of(r as usize).is_some() || self.untold(x, y)) && !self.building.fallen.iter().any(|i| self.floor.room_at[*i] as i32 == r)
+    }
 
     pub(crate) fn made_step(&mut self) {
         if self.floor.made.is_empty() { return; }

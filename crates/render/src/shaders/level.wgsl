@@ -144,18 +144,22 @@ fn mine_of(m: Mid, along: vec2f) -> Mine {
 /// height the look comes down to. And how far under its top it meets it: more than nothing is the side of a stone. What stands out furthest lies in the plane of the slab.
 const HIGHEST: f32 = 1.5;
 const SUNK: f32 = 4.0;
+/// No joint is so deep. Where the look goes in there the stones have parted, and that is told by adding `GAPES` to how far under.
+const PARTED: f32 = 4.0;
+const GAPES: f32 = 10.0;
 fn sunk_to(mine: Mine, look: vec3f, w: Way) -> vec3f {
     let by = vec2f(dot(look, w.side), -dot(look, w.top)) / max(-dot(look, w.out_), 0.001);
     let slant = by * min(1.0, 5.0 / max(length(by), 0.001));
-    var deep = 0.0; var under = 0.0;
+    var deep = 0.0; var under = 0.0; var gapes = 0.0;
     // Steps of a quarter of a grain, as heights are, or a level top would be passed by a little and taken for the side of a stone.
     for (var i = 0; i < 17; i++) {
         let high = textureLoad(t1, vec2i(floor(mine.from_ + mine.at + slant * deep)), 0).b * 63.75 - 16.0;
+        if (i == 0 && high < -PARTED) { gapes = GAPES; }
         under = max(deep - HIGHEST + high, 0.0);
         if (HIGHEST - high <= deep) { break; }
         deep += SUNK / 16.0;
     }
-    return vec3f(slant * min(deep, SUNK), under);
+    return vec3f(slant * min(deep, SUNK), under + gapes);
 }
 
 /// Ribs and bosses: each is a box under the roof, `deep` grains deep, and out of it is carved what is on the page. Where a look goes past that nothing is drawn, and
@@ -257,7 +261,7 @@ fn carved(from_: vec2f, deep: f32, look: vec3f, under: f32) -> vec3f {
     var n = normalize(side * t.x + top * t.y + select(out_, facet, (wall || kind == 1u) && dot(facet, out_) > 0.5) * t.z);
     if (!wall && kind != 1u && any(m.lean != vec2f(0.0))) { n = normalize(n + vec3f(m.lean, 0.0)); }
     // The side of a stone faces whoever looks into the joint, and the deeper down the less light gets there.
-    if (into.z > 0.3) { let l = into.xy / max(length(into.xy), 0.001); n = normalize(out_ * 0.35 - side * l.x + top * l.y); color *= max(0.72 - 0.2 * into.z, 0.25); }
+    if (into.z > 0.3) { let l = into.xy / max(length(into.xy), 0.001); n = normalize(out_ * 0.35 - side * l.x + top * l.y); color *= max(0.72 - 0.2 * into.z, select(0.25, 0.06, into.z >= GAPES)); }
     var glow = aux.a; var gloss = 0.06;
     if (g.gas.y > 0.5 && g.sun.w > 0.5 && kind != 1u && !water) { let on = lies_built(color, m.at, out_, select(9.0, m.uv.y * m.size.y, wall && (by & 4u) == 0u)); color = on.rgb; gloss = max(gloss, on.gloss); }
     let e = edges(m);
@@ -288,24 +292,6 @@ fn carved(from_: vec2f, deep: f32, look: vec3f, under: f32) -> vec3f {
     }
     if (kind == 1u) { color *= 0.8; }
     if (wall || kind == 1u) { let k = sooted(m, wall && !paged, w, layer, e.w, ao, color); color = k.color; gloss = max(gloss, 0.08 * k.damp) * k.bare; glow *= k.bare; }
-    // A crack where it is on its way down, wider step by step; one that closed again leaves a hair of it in a pale seam.
-    if (kind == 1u && m.meta_.w >= 100u && m.meta_.w <= 110u) {
-        let p = floor(m.at.xy * GRAINS); let q = p / GRAINS;
-        let bent = q + 0.5 * vec2f(noise(q * 3.1), noise(q * 3.1 + 17.0)) + 0.1 * vec2f(noise(q * 11.0), noise(q * 11.0 + 5.0));
-        let off = min(abs(fract(bent.x * 0.9 + bent.y * 0.35) - 0.5), abs(fract(bent.y * 0.8 - bent.x * 0.3 + 0.2) - 0.5));
-        if (m.meta_.w == 110u) { if (off < 0.014) { color *= 0.2; gloss = 0.0; } else if (off < 0.075) { color = mix(color, vec3f(0.5, 0.47, 0.42), 0.35 + 0.35 * hash(p)); gloss = 0.0; } }
-        else {
-            let wide = 0.02 + 0.018 * f32(m.meta_.w - 100u);
-            if (off < wide) { color *= 0.06; glow = 0.0; gloss = 0.0; }
-            else if (off < wide + 0.025) { color *= 1.7; }
-        }
-    }
-    // Over a hole in the roof is what the house stands under: rough, and next to black.
-    if (kind == 1u && m.meta_.w == 120u) {
-        let p = floor(m.at.xy * GRAINS);
-        color *= 0.1 + 0.22 * floor(noise(p * 0.17) * 4.0) / 4.0; gloss = 0.0; glow = 0.0;
-        n = normalize(n + vec3f(noise(p * 0.3) - 0.5, noise(p * 0.3 + 9.0) - 0.5, 0.0) * 1.6);
-    }
     color *= ao;
     if (water) {
         let q = floor(m.at.xy * PPU) / PPU * vec2f(2.1, 2.9);

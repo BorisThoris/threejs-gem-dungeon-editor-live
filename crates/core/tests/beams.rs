@@ -14,7 +14,8 @@ fn a_roof_nobody_touched_stays_up() {
     for way in [Way::Joists, Way::Ribs, Way::Vault] {
         let all = rooms(way);
         println!("{way:?}: {} rooms, {} lengths", all.len(), all.iter().map(|b| b.1.spars.len()).sum::<usize>());
-        if gem_asked::all("how many there are of all the seeds") { assert!(all.len() > 10); }
+        assert!(!all.is_empty());
+        if gem_asked::all("how many rooms there are of all the seeds") { assert!(all.len() > 10); }
         for (_, mut b) in all { assert_eq!(b.settles(), Vec::<usize>::new()); }
     }
 }
@@ -60,12 +61,16 @@ fn without_the_beam_under_them_joists_reach_too_far() {
         more += (c.spars.iter().filter(|s| s.gone).count() > 1) as i32;
     } }
     println!("{more} beams took joists along");
+    assert!(more > 0);
     if gem_asked::all("how many there are of all the seeds") { assert!(more > 3); }
 }
 #[test]
 fn a_rib_without_a_wedge_is_none() {
-    let (_, b) = rooms(Way::Vault).swap_remove(0);
-    let k = b.spars.iter().position(|s| !s.bears.is_empty()).unwrap();
+    // Vault ribs can also be bone. Exercise the stone wedge specifically.
+    let (b, k) = rooms(Way::Vault).into_iter().find_map(|(_, b)| {
+        let k = b.spars.iter().position(|s| s.of == Stuff::Stone && !s.bears.is_empty())?;
+        Some((b, k))
+    }).expect("a load-bearing stone rib");
     assert_eq!(b.spars[k].of, Stuff::Stone);
     let mut c = b.clone();
     c.spars[k].left = 0.;
@@ -178,4 +183,39 @@ fn a_joist_breaks_where_it_was_hewn_and_one_without_slabs_is_down_with_them() {
     // The others are as long as they were built, though some of the roof is not there any more.
     let whole = Beams::of(&under(Way::Joists).0.floor, r);
     assert_eq!(w.building.beams[0].spars.iter().map(|s| (s.from, s.to)).collect::<Vec<_>>(), whole.spars.iter().map(|s| (s.from, s.to)).collect::<Vec<_>>());
+}
+
+/// A joist whose wall is gone stands out from the next thing it lies on, and if that is far it is too much for it. A rib leans on both or falls.
+#[test]
+fn a_joist_with_one_end_free_bears_less() {
+    let (mut n, mut falls) = (0, 0);
+    for way in [Way::Joists, Way::Ribs] { for (_, b) in rooms(way) { for k in 0..b.spars.len() {
+        let mut c = b.clone();
+        c.spars[k].free[0] = true;
+        assert!(c.share(k) > b.share(k) * 1.5 || !b.spars[k].on.is_empty(), "{:?}", b.spars[k]);
+        assert!(c.share(k) >= b.share(k));
+        if b.spars[k].of != Stuff::Wood { assert!(c.share(k) > 1.); }
+        c.spars[k].free = [true; 2];
+        if b.spars[k].on.len() < 2 { assert!(c.share(k) > 1., "it hangs in the air"); }
+        (n, falls) = (n + 1, falls + (c.share(k) > 1.) as i32);
+    } } }
+    println!("{n} lengths, {falls} come down with both ends free");
+    assert!(n > 100);
+}
+
+/// The wall is taken out stone by stone, and what lay on it knows: a joist on the line between two tiles when both are out, and no other.
+#[test]
+fn whatever_lay_on_a_wall_that_is_out_has_a_free_end() {
+    use gem_core::map::Biome;
+    let free = |tiles: &[i32]| {
+        let mut w = World::lab_walls(5, Biome::Stone, 1);
+        for x in tiles { w.lab_blocks_out(*x, 1, -1., 9.); }
+        for _ in 0..360 { w.player.lives = 9; w.step(&Input::default()); }
+        w.audit().unwrap();
+        w.building.beams.iter().flat_map(|b| &b.spars).filter(|s| s.free != [false; 2]).map(|s| (s.along, s.at, s.from, s.free)).collect::<Vec<_>>()
+    };
+    let (one, two) = (free(&[3]), free(&[3, 4]));
+    println!("free ends with one tile out: {one:?}, with both: {two:?}");
+    assert!(one.is_empty(), "{one:?}");
+    assert_eq!(two, [(1, 4 * TILE, 2 * TILE, [true, false])]);
 }

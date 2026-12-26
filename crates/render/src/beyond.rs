@@ -138,7 +138,7 @@ impl Renderer {
         let Some(mut other) = self.beyond.take_if(|b| b.level.is(&w.floor) && !self.level.is(&w.floor)) else { return };
         let o = &mut *other;
         macro_rules! change { ($($f:ident),*) => { $(std::mem::swap(&mut self.$f, &mut o.$f);)* } }
-        change!(gpu, level, marks, broke, haze, clouds, scene, grains, fx, pools, roofs, grass, streams, grade, under_sky, outside, dazzled, drift);
+        change!(gpu, level, marks, broke, beds, haze, clouds, scene, grains, fx, pools, roofs, grass, streams, grade, under_sky, outside, dazzled, drift);
         // The clock and the map belong to the picture, not to the place.
         std::mem::swap(&mut self.gpu.clock, &mut o.gpu.clock);
         self.fx.feels_as(&mut o.fx);

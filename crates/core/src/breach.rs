@@ -184,6 +184,7 @@ impl World {
         self.floor.tall = true;
         // A piece counts its height from the ground it is over.
         self.slab_falls(mx, my, top - self.floor.ground[tile], tile);
+        self.bay_out(tile);
         self.floor.ceil[tile] = high;
         self.floor.opened.push(tile);
         self.sim.dirty = true;
@@ -269,6 +270,11 @@ mod tests {
                 for _ in 0..60 { if !under || gems(&mut w, to) > below { break; } w.step(&Input::default()); assert_eq!(gems(&mut w, from) + gems(&mut w, to), above + below); }
                 assert_eq!((gems(&mut w, from), gems(&mut w, to)), if under { (above - 1, below + 1) } else { (above, below) }, "gem {gem}");
                 if under { assert_eq!(w.floor_opens(&[tile], through), 0, "what is open is not opened again"); }
+                // The roof under it is out like any other: it bears nothing, and what is left beside it lies as it was built.
+                if under {
+                    let q = { let o = a.over(tile as i32 % here.w, tile as i32 / here.w); b.under(o.0, o.1) };
+                    w.place_within(to, |w| { let i = (q.1 * w.floor.w + q.0) as usize; assert!(w.building.fallen.contains(&i) && w.floor.roof_was(i) < w.floor.ceil[i]); });
+                }
                 println!("through {through}, a room under it {under}: open after {times:?}");
                 for _ in 0..30 { w.step(&Input::default()); }
                 for id in [from, to] { assert_eq!(w.place_within(id, |w| w.audit()), Some(Ok(()))); }

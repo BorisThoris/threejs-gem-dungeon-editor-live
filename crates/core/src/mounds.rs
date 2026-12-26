@@ -18,6 +18,8 @@ const SIDE: i32 = CELLS + 1;
 const LEDGE: f32 = 0.2;
 /// A line is looked at so often on its way, in tiles; and what lies no higher than that stops nothing.
 const STEP: f32 = 0.1;
+/// So many cells the widest body reaches from its middle.
+const WIDE: i32 = 2;
 /// So many beats go by between two looks.
 const LOOKS: u32 = 5;
 
@@ -68,6 +70,9 @@ impl Floor {
     }
 }
 
+/// How high the middle of a stone lies over a heap it has come to light on.
+const BARED: f32 = 0.1;
+
 impl World {
     /// The shape of all heaps, if any of them is another than before.
     pub(crate) fn mounds_step(&mut self) { if self.pools.run.beat.is_multiple_of(LOOKS) { self.mounds_lie(); } }
@@ -91,13 +96,31 @@ impl World {
         let (mut lie, mut place): (Vec<(u32, [f32; (SIDE * SIDE) as usize])>, _) = (vec![], vec![0usize; f.tiles.len()]);
         for (x, y, g) in order {
             let i = (y / CELLS * f.w + x / CELLS) as usize;
-            // Whoever is on it still has room to stand under a low roof: there it is trodden down.
-            let most = (f.ceil[i] - g - HEAD).clamp(0., TALL * HIGH);
+            // Whoever is on it still has room to stand under a low roof: there it is trodden down, and as far before a lower one as a body is wide.
+            let roof = |p: i32, q: i32| { let (p, q) = (i as i32 % f.w + p, i as i32 / f.w + q); if p < 0 || q < 0 || p >= f.w || q >= f.h { return f32::MAX; } let j = (q * f.w + p) as usize; if f.tiles[j].open() { f.ceil[j] } else { f32::MAX } };
+            let roofs: [f32; 9] = std::array::from_fn(|k| roof(k as i32 % 3 - 1, k as i32 / 3 - 1));
             if place[i] == 0 { lie.push((i as u32, [0.; (SIDE * SIDE) as usize])); place[i] = lie.len(); }
             let to = &mut lie[place[i] - 1].1;
-            for (a, b) in [(0, 0), (1, 0), (0, 1), (1, 1)] { to[((y % CELLS + b) * SIDE + x % CELLS + a) as usize] = corner([(-1, -1), (0, -1), (-1, 0), (0, 0)].map(|d| about((x + a + d.0, y + b + d.1))), g).unwrap_or(0.).clamp(0., most); }
+            for (a, b) in [(0, 0), (1, 0), (0, 1), (1, 1)] {
+                let near = |k: i32, d: i32| match d { -1 => k <= WIDE, 1 => k >= CELLS - WIDE, _ => true };
+                let low = (0..9).filter(|k| near(x % CELLS + a, k % 3 - 1) && near(y % CELLS + b, k / 3 - 1)).fold(f32::MAX, |r, k| r.smaller(roofs[k as usize]));
+                let most = (low - g - HEAD - 0.001).clamp(0., TALL * HIGH);
+                to[((y % CELLS + b) * SIDE + x % CELLS + a) as usize] = corner([(-1, -1), (0, -1), (-1, 0), (0, 0)].map(|d| about((x + a + d.0, y + b + d.1))), g).unwrap_or(0.).clamp(0., most);
+            }
         }
         lie.sort_by_key(|l| l.0);
+        let was: Vec<f32> = self.lost.iter().map(|l| self.floor.ground_at(l.at.0, l.at.1)).collect();
         self.floor.heaps = Mounds { lie, sum };
+        // What comes down over broken stone buries it, and does not lift it: once that is down it is held as it lies.
+        for (l, was) in self.lost.iter_mut().zip(was) {
+            let more = self.floor.ground_at(l.at.0, l.at.1) - was;
+            let Some(reach) = l.shard.as_ref().map(|s| s.reach) else { continue };
+            // Where that goes away again it comes to light, and then lies on it.
+            let to = if more > 0. { l.at.2 - more } else if l.at.2 < BARED { (l.at.2 - more).smaller(BARED) } else { continue };
+            if more > 0. && l.at.2 < reach * 0.7 { l.lies(); }
+            // It is drawn by its parts.
+            for p in &mut l.parts { p.at.2 += to - l.at.2; }
+            l.at.2 = to;
+        }
     }
 }

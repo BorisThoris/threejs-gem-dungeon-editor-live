@@ -24,7 +24,6 @@ that goes by the name of a thing or a place (21, 22, 57 to 59), and a noise that
 | 9 | Patches of wear on the open land | biome6 |
 | 11 | Knocked edges and shifted courses, each by a roll; a fallen cornice | shape18 |
 | 12 | Marks between sunk stretches of roofs that are not laid stone by stone | shape18 |
-| 13 | The cracks of a roof on its way down, and the scar of one that held | cavein |
 | 14 | The web of cracks on a weak wall | walls7 |
 | 15 | Chips and holes from blows: round, with a depth and a light that are pretended | walls7 |
 | 16 | A wall that lost its first block stands up straight at once; until then its hurt blocks look whole | shape18 |
@@ -45,7 +44,7 @@ that goes by the name of a thing or a place (21, 22, 57 to 59), and a noise that
 | 36 | Writing on walls | zero2 |
 | 37 | Decks and piers of stone: the look of the place, whatever they are of | zero2 |
 | 38 | Unfinished, toothed ends of walls | shape18 |
-| 39 | Stubs of beams at a broken roof where its beams are not known, and what is behind the hole | cavein |
+| 39 | Splinters and cut faces on broken joists | cavein |
 | 40 | Earth behind a torn wall | soil18 |
 | 41 | Rain and snow in the air: sheets round the eye | season19 |
 | 42 | Ripples, cracks of ice, crust, charge and the edge of what lies in pools | water8 |
@@ -177,7 +176,7 @@ are packed or told apart, the camera, the time a pose is at, and the noise itsel
 | level.wgsl sooted | 3 | 7 |
 | level.wgsl waves | 8 | 18 |
 | level.wgsl foam | 2 | 18 |
-| level.wgsl fs | 30 | 1, 3, 13, 14, 18, 23 |
+| level.wgsl fs | 20 | 1, 3, 14, 18, 23 |
 | level.wgsl fs_box | 1 | 1, 3 |
 | level.wgsl covered | 11 | 25 |
 | level.wgsl grown | 9 | 25 |
@@ -223,7 +222,7 @@ are packed or told apart, the camera, the time a pose is at, and the noise itsel
 | hands.rs | 13 | 0, 75 |
 | heaps.rs | 3 | 69 |
 | joists.rs | 7 | 39 |
-| level.rs | 17 | 13, 38, 39 |
+| level.rs | 13 | 38, 39 |
 | lib.rs | 21 | 0 |
 | pages.rs | 1 | 0 |
 | pools.rs | 2 | 42 |

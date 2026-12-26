@@ -135,7 +135,7 @@ fn falls(f: &Floor, shut: &[bool], still: &[usize], drinks: &[usize]) -> Vec<u8>
 }
 
 /// Doorways that keep in what runs: a wall nobody has broken and a vault nobody has opened are walls.
-fn shuts(d: &Door) -> bool { d.kind != DoorKind::Door && d.open == 0. }
+pub(crate) fn shuts(d: &Door) -> bool { d.kind != DoorKind::Door && d.open == 0. }
 fn closed(f: &Floor) -> Vec<bool> {
     let mut on = vec![false; f.tiles.len()];
     for (x, y) in f.doors.iter().filter(|d| shuts(d)).flat_map(|d| d.tiles()) { on[(y * f.w + x) as usize] = true; }

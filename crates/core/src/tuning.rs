@@ -2384,6 +2384,9 @@ pub mod paving {
     pub const THICK: (i32, i32) = (3, 6);
     pub const CORNER: i32 = 3;
     pub const JOINT: i32 = 10;
+    /// How far the joints of a roof stand open, in grains, that is just about to come down, and how deep one looks into them, in quarters.
+    pub const PARTS: u8 = 4;
+    pub const PARTED: i32 = 24;
     /// A thin flag cracks if it is longer than so many tenths of its breadth, or lies where feet go; and there it crumbles where the rock is so
     /// soft. How deep the ground lies that comes up where it was, and in a crack.
     pub const SLENDER: i32 = 18;
@@ -3459,6 +3462,10 @@ pub mod heaps {
     pub const UNITS: f32 = 1048576.;
     /// How many cells that slide get a look each time what runs does. The rest wait.
     pub const AWAKE: usize = 640;
+    /// Through a doorway that is full it runs on so many cells at the most.
+    pub const THROUGH: i32 = 24;
+    /// How steeply a heap goes down to a door of its room at the least where there is enough of it, in tiles for a tile.
+    pub const DOWN_TO: f32 = 1.;
     /// The least that slides, in full cells: less than that stays, or a heap would never come to rest.
     pub const LEAST: f32 = 0.004;
     /// How far water creeps into a heap from its foot, in cells.
@@ -4113,4 +4120,81 @@ pub mod links {
     pub const LEDGES: (f32, f32) = (2.5, 3.5);
     /// The hole: its west and north tile, and how wide and long it is.
     pub const HOLE: (i32, i32, i32, i32) = (9, 6, 2, 2);
+}
+
+/// The ground over a room: see `core::beds`. Whole numbers all of them, for it has to come out the same everywhere.
+pub mod beds {
+    use gem_matter::Stuff;
+    /// What a kind of ground weighs, bears and does. These are the numbers of a kind that has grown where it lies and was never
+    /// moved: whatever was dug spans two to three times less.
+    pub struct Row { /// What a tile of it weighs, where one of stone is 4096.
+        pub weighs: i32, /// How thick one bed of it is, in 64ths of a tile.
+        pub bed: i32, /// The width at which a full bed bears just itself, in 64ths of a tile. None at all: it runs.
+        pub spans: i32, /// How steeply it lies in a heap, in 16ths of a tile for a tile.
+        pub rests: i32, /// How much of it lies there for every 16 that came down.
+        pub swells: i32, /// Seconds a bed goes on for that is asked for twice what it bears.
+        pub lasts: i32, /// How much of it runs out of a tile in a step, in 64ths of a tile.
+        pub runs: i32, /// It carries itself, dry, where it is at least a third as thick as it is far to what holds it.
+        pub vaults: bool, /// What it is to a hand, a foot or a fire, and its colour.
+        pub stuff: Stuff, pub rgb: [u8; 3], /// What it is in a heap once it is down.
+        pub heaps: Stuff }
+    /// In the order of `Ground`: turf, earth, sand, gravel, clay, chalk, flint, limestone, sandstone, slate, coal, granite, and what is full of water.
+    pub static ROWS: [Row; 13] = [
+        Row { weighs: 3000, bed: 16, spans: 160, rests: 16, swells: 20, lasts: 5, runs: 0, vaults: false, stuff: Stuff::Earth, rgb: [72, 78, 40], heaps: Stuff::Earth },
+        Row { weighs: 3280, bed: 32, spans: 128, rests: 14, swells: 19, lasts: 4, runs: 0, vaults: false, stuff: Stuff::Earth, rgb: [84, 62, 42], heaps: Stuff::Earth },
+        Row { weighs: 3280, bed: 16, spans: 0, rests: 10, swells: 16, lasts: 0, runs: 3, vaults: false, stuff: Stuff::Sand, rgb: [166, 146, 110], heaps: Stuff::Sand },
+        Row { weighs: 3480, bed: 16, spans: 0, rests: 12, swells: 17, lasts: 0, runs: 3, vaults: false, stuff: Stuff::Gravel, rgb: [124, 116, 106], heaps: Stuff::Gravel },
+        Row { weighs: 3280, bed: 64, spans: 192, rests: 14, swells: 19, lasts: 12, runs: 0, vaults: false, stuff: Stuff::Clay, rgb: [138, 98, 78], heaps: Stuff::Clay },
+        Row { weighs: 3200, bed: 48, spans: 448, rests: 16, swells: 22, lasts: 6, runs: 0, vaults: true, stuff: Stuff::Lime, rgb: [206, 202, 186], heaps: Stuff::Gravel },
+        Row { weighs: 4096, bed: 16, spans: 256, rests: 18, swells: 24, lasts: 3, runs: 0, vaults: false, stuff: Stuff::Flint, rgb: [62, 60, 66], heaps: Stuff::Gravel },
+        Row { weighs: 4000, bed: 96, spans: 832, rests: 20, swells: 24, lasts: 10, runs: 0, vaults: true, stuff: Stuff::Limestone, rgb: [168, 160, 140], heaps: Stuff::Gravel },
+        Row { weighs: 3700, bed: 96, spans: 704, rests: 18, swells: 23, lasts: 8, runs: 0, vaults: true, stuff: Stuff::Sandstone, rgb: [164, 124, 86], heaps: Stuff::Sand },
+        Row { weighs: 4000, bed: 24, spans: 320, rests: 16, swells: 22, lasts: 3, runs: 0, vaults: false, stuff: Stuff::Slate, rgb: [66, 74, 88], heaps: Stuff::Gravel },
+        Row { weighs: 2200, bed: 32, spans: 256, rests: 16, swells: 22, lasts: 4, runs: 0, vaults: false, stuff: Stuff::Coal, rgb: [34, 32, 36], heaps: Stuff::Gravel },
+        Row { weighs: 4096, bed: 128, spans: 896, rests: 20, swells: 24, lasts: 10, runs: 0, vaults: true, stuff: Stuff::Granite, rgb: [104, 102, 108], heaps: Stuff::Gravel },
+        Row { weighs: 4096, bed: 16, spans: 0, rests: 1, swells: 16, lasts: 0, runs: 5, vaults: false, stuff: Stuff::Sand, rgb: [122, 108, 80], heaps: Stuff::Sand },
+    ];
+    /// From how wet on sand and gravel run as water does, of 255.
+    pub const FULL_OF_WATER: u8 = 200;
+    /// What spans less than this goes down with what it lay on, in 64ths of a tile, and by how much between two looks.
+    pub const SOFT: i32 = 192;
+    pub const SINKS: i32 = 12;
+    /// What a tile of water weighs, all of which stands on the first bed under it that is tight; and how far under it that may be.
+    pub const WATER: i32 = 1638;
+    pub const TIGHT: i32 = 64;
+    /// How stiffly a piece is joined to what holds, where one piece to the next is 1.
+    pub const HOLDS: i32 = 2;
+    /// Rounds in a step, and at most when it is worked out where all of it ends up.
+    pub const ROUNDS: usize = 6;
+    pub const SETTLES: usize = 400;
+    /// Steps a piece has to be asked too much before that counts, steps it warns at least, and at most on top of that.
+    pub const FINDS: i32 = 18;
+    pub const WARNS: i32 = 90;
+    pub const SLOWEST: i32 = 900;
+    /// So many beds let go in a step, and so many lumps are in the air; the quarters of one let go within so many steps.
+    pub const FALL: usize = 3;
+    pub const FALLING: usize = 24;
+    pub const APART: i32 = 14;
+    /// How much faster a lump falls with every step, in 4096ths of a tile.
+    pub const PULL: i32 = 16;
+    /// What runs through one hole in a step, in quarter tiles a 64th high: twelve tiles in a second. For so many steps after, it is seen to run.
+    pub const FLOW: i32 = 204;
+    pub const RUNS_ON: i32 = 12;
+    /// Steps between two looks at the heaps, and for how many none of them must have moved before all of it lies still.
+    pub const SLIDES: u32 = 6;
+    pub const CALM: i32 = 30;
+    /// What a blast shakes into it and the most there can be, in hundredths of what it bears; and steps until one of those is gone.
+    pub const SHAKES: i32 = 25;
+    pub const SHAKEN: i32 = 25;
+    pub const CALMS: u32 = 4;
+    /// How thick the built roof is under it, and how far round a room the ground is known.
+    pub const ROOF: i32 = 16;
+    pub const BESIDE: i32 = 6;
+    /// Steps between crumbs while it warns, and how many fly when it goes.
+    pub const TRICKLE: u32 = 4;
+    pub const CRUMBS: usize = 8;
+    /// How many fly up where it comes down as it pours, each time.
+    pub const DUSTS: usize = 2;
+    /// No ground is higher or lower than this, in 64ths of a tile.
+    pub const HIGHEST: i32 = 8192;
 }

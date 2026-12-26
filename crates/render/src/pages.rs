@@ -6,7 +6,7 @@
 //! Where everything lies is settled at once (`follow`), and what is there a room at a time, the nearest first (`fill`).
 
 use gem_core::map::{Biome, Floor};
-use gem_core::paving::{Cut, Grain, TILE};
+use gem_core::paving::{Cut, Grain, OPEN, TILE};
 use gem_core::tuning::paving::{DARK, JOINT};
 use gem_matter::{GRAIN, Stuff};
 use gem_matter::lay::{self, Laid, Lies, Of};
@@ -103,6 +103,8 @@ pub struct Pages { was: Vec<Was>, of: HashMap<(bool, i32, i32), u32>, /// Where 
     beams: Vec<gem_core::beams::Beams>, looks: BTreeMap<usize, u32>, was_looks: BTreeMap<usize, u32>, pub(crate) beamed: u32,
     /// Ground that nobody laid, which comes before all else on the page.
     pub(crate) fields: crate::fields::Fields,
+    /// How far joints of roofs stand open, by tile, and how far they did when they were last looked at.
+    parted: BTreeMap<usize, u8>, was_parted: BTreeMap<usize, u8>,
     /// Which have still to be looked at.
     todo: Vec<(bool, Area)>, /// Only what is in sight or close by is laid, for somebody walks about. Else all of it is, sooner or later.
     pub walks: bool, /// Which tiles were in sight of where he has been, and in which tile he was last.
@@ -122,7 +124,7 @@ struct Dot { kind: u8, tone: i8, high: i8 }
 fn of(g: &Grain, roof: bool, look: Biome) -> Dot {
     let kind = match g.of { Some((_, s)) => match s { Stuff::Wood => if roof { 7 } else { 1 }, Stuff::Iron => 2, Stuff::Earth => 3, Stuff::Creeper => 4,
         Stuff::Brick if look == Biome::Cistern => 8, Stuff::Brick => 9, Stuff::Bone => 10, Stuff::Lime => 11, Stuff::Ash => 12,
-        Stuff::Ember => 13, _ if matches!(look, Biome::Cistern | Biome::Bone) => 14, _ => 0 }, None => if g.tone as i32 <= -DARK { 5 } else { 6 } };
+        Stuff::Ember => 13, _ if matches!(look, Biome::Cistern | Biome::Bone) => 14, _ => 0 }, None => if g.high == OPEN.high || g.tone as i32 <= -DARK { 5 } else { 6 } };
     Dot { kind, tone: g.tone, high: g.high }
 }
 /// How a lean is written, and how much a grain leans for so many quarters that one side of it is higher than the other, each no more than 12 from its own.
@@ -144,6 +146,8 @@ fn ink() -> &'static Ink {
     })
 }
 
+fn page_key(a: u32, tile: u32) -> u32 { (a ^ tile).wrapping_mul(0x0100_0193) }
+
 impl Pages {
     pub fn rows(&self) -> usize { self.rows.max(self.fields.deep().div_ceil(N)) }
     /// Where the floor of a tile is on the page, or the roof over it. None: nobody laid any there.
@@ -156,11 +160,13 @@ impl Pages {
     pub fn beams_are(&mut self, all: &[gem_core::beams::Beams]) {
         let looks: BTreeMap<usize, u32> = all.iter().filter(|b| !b.spars.is_empty()).map(|b| (b.room, crate::joists::look(b))).collect();
         if looks == self.looks { return; }
-        self.beamed = looks.iter().fold(0u32, |a, (r, l)| (a ^ *r as u32).wrapping_mul(0x0100_0193) ^ l);
+        self.beamed = looks.iter().fold(0u32, |a, (r, l)| page_key(a, *r as u32) ^ l);
         (self.beams, self.looks) = (all.to_vec(), looks);
     }
-    /// Whether the beams of a room are told one by one.
-    pub fn knows(&self, room: i16) -> bool { usize::try_from(room).is_ok_and(|r| self.looks.contains_key(&r)) }
+    /// How far the joints of each roof stand open. Before `follow`.
+    pub fn parts(&mut self, all: BTreeMap<usize, u8>) { self.parted = all; }
+    /// Something other than the floor itself that is to be seen on the page, in a number.
+    pub fn told(&self) -> u32 { self.parted.iter().fold(self.beamed, |a, (i, k)| page_key(a, (*i as u32) << 3 | *k as u32)) }
 
     fn most(&self) -> usize { if self.most == 0 { MOST } else { self.most } }
     /// Where a face of open country lies. See `Fields::face`.
@@ -214,10 +220,12 @@ impl Pages {
     pub fn follow(&mut self, f: &Floor, new: bool) {
         let mut now: Vec<Was> = (0..f.tiles.len()).map(|i| Was { ground: f.ground[i], ceil: f.ceil[i], open: f.tiles[i].open(), wall: f.walls.at(i as i32 % f.w, i as i32 / f.w).is_some(), tile: f.tiles[i] as u8, loose: None }).collect();
         for t in &f.things { if let Some(l) = gem_core::ground::loose(t) { now[f.idx(t.x, t.y)].loose = Some(l); } }
-        if new || now.len() != self.was.len() { *self = Pages { sides: std::mem::take(&mut self.sides), beams: std::mem::take(&mut self.beams), looks: std::mem::take(&mut self.looks), beamed: self.beamed, most: self.most, fields: std::mem::take(&mut self.fields), walks: self.walks, built: self.built, ..Default::default() }; self.opens(f); }
+        if new || now.len() != self.was.len() { *self = Pages { sides: std::mem::take(&mut self.sides), beams: std::mem::take(&mut self.beams), looks: std::mem::take(&mut self.looks), parted: std::mem::take(&mut self.parted), beamed: self.beamed, most: self.most, fields: std::mem::take(&mut self.fields), walks: self.walks, built: self.built, ..Default::default() }; self.opens(f); }
         let other: Vec<Area> = self.looks.iter().map(|(r, l)| (*r, Some(l))).chain(self.was_looks.keys().map(|r| (*r, self.looks.get(r)))).filter(|(r, l)| self.was_looks.get(r) != *l).map(|(r, _)| (false, r)).collect();
         self.was_looks.clone_from(&self.looks);
-        if now == self.was && other.is_empty() { return; }
+        let opened: Vec<(i32, i32)> = self.parted.iter().chain(&self.was_parted).filter(|(i, _)| self.parted.get(i) != self.was_parted.get(i)).map(|(i, _)| (*i as i32 % f.w, *i as i32 / f.w)).collect();
+        self.was_parted.clone_from(&self.parted);
+        if now == self.was && other.is_empty() && opened.is_empty() { return; }
         if f.is_land() { for i in (0..now.len()).filter(|i| self.was.get(*i).is_some_and(|w| *w != now[*i])) { self.fields.moved(i as i32 % f.w, i as i32 / f.w); } }
         let id = |t: (i32, i32)| (t.1 * f.w + t.0) as usize;
         let mut areas = areas(f);
@@ -238,8 +246,14 @@ impl Pages {
         let done: HashSet<Area> = areas.iter().map(|a| a.0).collect();
         for (a, t) in areas { self.held(f, a, &t); self.tiles.insert(a, t); }
         for a in other.into_iter().filter(|a| !done.contains(a)) { if let Some(t) = self.tiles.get(&a).cloned() { self.held(f, a, &t); } }
+        // Where only joints have opened, the roof is looked at again where it lies.
+        for a in self.tiles.iter().filter(|(_, t)| opened.iter().any(|o| t.contains(o))).map(|(a, _)| (true, *a)).collect::<Vec<_>>() {
+            if !self.blocks.contains_key(&a) || self.todo.contains(&a) { continue; }
+            if self.now.as_ref().is_some_and(|l| (l.roof, l.area) == a) { self.now = None; }
+            self.todo.push(a);
+        }
         // Much has been laid anew: all of it once more, and close together.
-        if self.full && !new { self.follow(f, true); }
+        if self.full && !new && !done.is_empty() { self.follow(f, true); }
     }
     fn place(&mut self, f: &Floor, roof: bool, area: Area, tiles: &[(i32, i32)]) {
         let id = |t: (i32, i32)| (t.1 * f.w + t.0) as usize;
@@ -385,7 +399,7 @@ impl Pages {
             // A grain takes light from the next row too.
             let about = if l.open { 0..l.left.len() } else { r.saturating_sub(1)..(r + 2).min(l.left.len()) };
             if let Some(row) = about.into_iter().find(|k| !l.left[*k].is_empty()) {
-                for _ in 0..2 { if let Some(t) = l.left[row].pop() { Self::see(f, &lays, l, t); } }
+                for _ in 0..2 { if let Some(t) = l.left[row].pop() { self.see(f, &lays, l, t); } }
                 n += 1;
                 continue;
             }
@@ -398,10 +412,11 @@ impl Pages {
         if l.left.iter().any(|r| !r.is_empty()) { l.ways = lays.iter().map(|(r, k)| (*r, k.ways().to_vec())).collect(); }
         n
     }
-    fn see(f: &Floor, lays: &HashMap<i16, gem_core::paving::Lay>, l: &mut Look, (x, y): (i32, i32)) {
+    fn see(&self, f: &Floor, lays: &HashMap<i16, gem_core::paving::Lay>, l: &mut Look, (x, y): (i32, i32)) {
         let (a, b, w) = ((x - l.block.from.0) as usize, (y - l.block.from.1) as usize, l.block.size.0 * N);
         let Some(lay) = lays.get(&f.room_at[(y * f.w + x) as usize]) else { return };
-        for (k, g) in lay.seen(x, y).iter().enumerate() {
+        let grains = if l.roof && !self.parted.is_empty() { lay.seen_parted(x, y, &|x, y| self.parted.get(&((y * f.w + x) as usize)).map_or(0, |k| *k as i32)) } else { lay.seen(x, y) };
+        for (k, g) in grains.iter().enumerate() {
             let (u, v, g) = (a * N + k % N, b * N + k / N, of(g, l.roof, lay.look()));
             l.all[v * w + u] = g;
             l.high[(v + ROUND) * (w + 2 * ROUND) + u + ROUND] = g.high as i16;
@@ -623,6 +638,35 @@ mod tests {
             for y in 0..f.h { for x in 0..f.w { if gem_core::nav::clear(&f, eye[0], eye[1], x as f32 + 0.5, y as f32 + 0.5, false) { assert!(p.laid(false, x, y) && p.laid(true, x, y), "{x} {y} from {eye:?}"); } } }
             if r.id == 0 { assert!(p.todo.len() * 2 > all, "{} of {all} wait", p.todo.len()); }
         }
+    }
+    /// Joints that open and close again leave the page as it was, and only the roof they are in is looked at again.
+    #[test]
+    fn a_roof_that_parts_is_looked_at_again_and_nothing_else() {
+        let f = Floor::generate(26, 3, Options::default());
+        let mut p = Pages::default();
+        p.follow(&f, true);
+        while !p.fill(&f, [0.; 2], usize::MAX) {}
+        let (was, told) = (p.sides.clone(), p.told());
+        p.fresh.clear();
+        let i = (0..f.tiles.len()).find(|i| p.at(true, *i as i32 % f.w, *i as i32 / f.w).is_some()).unwrap();
+        p.parts([(i, 3)].into());
+        assert!(p.told() != told);
+        p.follow(&f, false);
+        assert_eq!(p.todo.len(), 1);
+        while !p.fill(&f, [0.; 2], usize::MAX) {}
+        assert!(p.sides != was);
+        p.parts(Default::default());
+        p.follow(&f, false);
+        while !p.fill(&f, [0.; 2], usize::MAX) {}
+        assert!(p.sides == was && p.told() == told);
+    }
+    /// What the shader takes for a gap is one: deeper than any joint, and no deeper than where slabs have parted.
+    #[test]
+    fn a_gap_is_deeper_than_any_joint() {
+        let s = include_str!("shaders/level.wgsl");
+        let from = s.find("const PARTED: f32 = ").unwrap() + 20;
+        let gap: f32 = s[from..from + 3].parse().unwrap();
+        assert!(gap * 4. > JOINT as f32 && gap * 4. < -OPEN.high as f32);
     }
     /// The page has room for every floor, and no picture waits long for a room.
     #[test]

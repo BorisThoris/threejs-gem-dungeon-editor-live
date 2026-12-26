@@ -72,6 +72,8 @@ impl Floor {
     /// How high the foot of a thing is: on the ground, but for the boards of a deck.
     pub fn foot_of(&self, t: &Thing) -> f32 {
         if t.kind == ThingKind::Boards && let Some(k) = self.deck_over(self.idx(t.x, t.y)) { return self.deck_faces(k).1 - PLANKS; }
+        // What was heaped on rubble since lies over it.
+        if t.kind == ThingKind::Rubble { return self.bare_at(t.x, t.y); }
         self.ground_at(t.x, t.y)
     }
     /// What bears one tile of a deck: whether it is let into a wall or lies on the edge of the ground, west, east, north and south

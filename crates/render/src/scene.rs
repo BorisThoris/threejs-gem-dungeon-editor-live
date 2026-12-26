@@ -289,7 +289,7 @@ impl Scene {
         crate::roots::draw(s, w, &self.unseen, out);
         for l in &w.lost {
             let (id, g) = (LOST | l.id, s.level.ground_at(l.at.0, l.at.1));
-            if let Some(p) = w.lost_patch(l, s.alpha) { self.under_piece(s, &p, g); }
+            if l.at.2 > 0. && let Some(p) = w.lost_patch(l, s.alpha) { self.under_piece(s, &p, g); }
             let (close, seen) = ((l.at.0 - s.cam.eye[0]).hypot(l.at.1 - s.cam.eye[1]) < FAR, s.cam.sees([l.at.0, l.at.1, l.at.2 + g], if gem_matter::green::coarse(l.figure) > 1. { 2.6 } else { 1.2 }));
             if !close && !seen { continue; }
             w.lost_parts(l, s.alpha, &mut self.parts);

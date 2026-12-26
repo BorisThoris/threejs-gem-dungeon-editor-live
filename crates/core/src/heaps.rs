@@ -6,7 +6,8 @@
 
 use gem_matter::same::Same;
 use gem_matter::same::Alike;
-use crate::flow::Why;
+use crate::flow::{Why, shuts};
+use crate::heights::HEAD;
 use crate::map::*;
 use crate::state::*;
 use crate::tuning::heaps::*;
@@ -24,14 +25,32 @@ const RESTS: usize = 600;
 /// Whether it is all of one thin stuff, that a heap can push aside.
 fn thin(c: &Cell) -> bool { wets(c.stuff) && c.under.is_none() }
 
+impl Floor {
+    /// Whether a tile is there to be gone through: a doorway, or a passage.
+    fn way(&self, i: usize) -> bool { self.door_at[i] >= 0 || self.room_at[i] < 0 }
+    /// How high anything may be heaped at a point and still leave a way for everybody. In a doorway or a passage as much stays free over it as
+    /// somebody needs who goes through, and in a room it goes down to that on all sides of each of its doors, as steeply as `DOWN_TO`.
+    pub(crate) fn heaped_to(&self, x: f32, y: f32) -> f32 {
+        let i = self.idx(x, y);
+        if self.way(i) { return self.ceil[i] - HEAD; }
+        self.doors.iter().filter(|d| d.room as i16 == self.room_at[i] && !shuts(d)).map(|d| {
+            let (wide, high) = if d.across { (1., d.wide as f32) } else { (d.wide as f32, 1.) };
+            let off = |v: f32, from: f32, long: f32| (from - v).larger(v - from - long).larger(0.);
+            self.ceil[(d.y * self.w + d.x) as usize] - HEAD + off(x, d.x as f32, wide).hypotenuse(off(y, d.y as f32, high)) * DOWN_TO
+        }).fold(f32::MAX, Alike::smaller)
+    }
+}
 impl World {
     /// How high the top of a cell is: its ground, and what is heaped on that.
     fn heap_top(&self, at: u32) -> f32 {
         let (x, y) = self.pools.spot(at);
         self.floor.bare_at(x, y) + self.pools.place(at).map(|i| self.pools.cells[i]).map_or(0., |c| high(&c))
     }
-    /// How much of what heaps a cell has room for in all, in full cells: up to the roof, and no higher than `TALL`.
-    pub(crate) fn heap_room(&self, at: u32) -> f32 { let (x, y) = self.pools.spot(at); whole(((self.floor.ceil_at(x, y) - self.floor.bare_at(x, y)) / HIGH).clamp(0., TALL)) }
+    /// How much of what heaps a cell has room for in all, in full cells: up to the roof or as high as leaves the ways open, and no higher than `TALL`.
+    pub(crate) fn heap_room(&self, at: u32) -> f32 {
+        let (x, y) = self.pools.spot(at);
+        whole(((self.floor.ceil_at(x, y).smaller(self.floor.heaped_to(x, y)) - self.floor.bare_at(x, y)) / HIGH).clamp(0., TALL))
+    }
     /// How high what is heaped at a point lies over the ground, in tiles.
     pub fn heaped(&self, x: f32, y: f32) -> f32 { self.pools.place(self.pools.cell(x, y)).map_or(0., |i| high(&self.pools.cells[i])) }
 
@@ -95,9 +114,23 @@ impl World {
         let top = self.heap_top(at);
         let open = |w: &World, n: u32| { let t = w.pools.tile_of(n); w.floor.tiles[t].open() && !w.pools.run.shut[t] };
         let full = |w: &World, n: u32| w.pools.place(n).map(|i| w.pools.cells[i]).is_some_and(|o| !thin(&o) && (rests(o.stuff).is_none() || o.on + o.deep > w.heap_room(n) - LEAST));
-        let down = (0..4).filter_map(|d| self.pools.beside(at, d)).filter(|n| open(self, *n) && !full(self, *n)).map(|n| (self.heap_top(n) + self.crumbs_top(n), n)).min_by(|a, b| a.0.against(&b.0).then(a.1.cmp(&b.1)));
-        let Some((low, n)) = down else { return false };
-        let step = steep * self.sand_lies(&c, low - top + c.deep * HIGH) / CELLS as f32;
+        // The next one that way. Where a doorway or a passage has as much in it as it may have, it runs on through that.
+        let next = |d: usize| {
+            let mut n = self.pools.beside(at, d)?;
+            for far in 1..=THROUGH {
+                if !open(self, n) { return None; }
+                if !full(self, n) { return Some((self.heap_top(n) + self.crumbs_top(n), n, far)); }
+                if !self.floor.way(self.pools.tile_of(n)) { return None; }
+                n = self.pools.beside(n, d)?;
+            }
+            None
+        };
+        let steps = |low: f32, far: i32| steep * self.sand_lies(&c, low - top + c.deep * HIGH) * far as f32 / CELLS as f32;
+        // To where it goes down most steeply.
+        let steeper = |a: &(f32, u32, i32), b: &(f32, u32, i32)| if a.2 == b.2 { a.0.against(&b.0) } else { ((a.0 - top) / a.2 as f32).against(&((b.0 - top) / b.2 as f32)) };
+        let near = (0..4).filter_map(next).min_by(|a, b| steeper(a, b).then(a.1.cmp(&b.1)));
+        let Some((low, n, far)) = near else { return false };
+        let step = steps(low, far);
         // Half of what is too much, for the other side grows by as much as this one loses.
         let gives = whole((top - low - step) / (2. * HIGH)).smaller(c.deep);
         if gives < LEAST { return false; }

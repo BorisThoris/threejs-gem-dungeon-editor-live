@@ -172,6 +172,8 @@ impl Walls {
     fn nth(&self, x: i32, y: i32) -> Option<usize> { if self.of.is_empty() || x < 0 || y < 0 || x >= self.wide { return None; } self.nth.get((y * self.wide + x) as usize).and_then(|n| (*n as usize).checked_sub(1)) }
     /// The same by the number of the tile.
     pub(crate) fn kept(&self, tile: usize) -> Option<usize> { self.nth.get(tile).and_then(|n| (*n as usize).checked_sub(1)) }
+    /// Whether nothing of a wall there reaches the roof any more.
+    pub fn bare(&self, x: i32, y: i32) -> bool { self.at(x, y).is_some_and(|w| w.bare) }
     pub fn at(&self, x: i32, y: i32) -> Option<&Wall> { self.nth(x, y).map(|n| &self.of[n]) }
     /// What is across a joint, whether it still stands or not, looked up.
     fn across(&self, x: i32, y: i32, to: (i8, i8, u16)) -> (u16, u16) {

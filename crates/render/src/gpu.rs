@@ -41,7 +41,7 @@ pub const PICTURE: TextureFormat = TextureFormat::Rgba8Unorm;
 macro_rules! wgsl { ($($f:literal),+) => { concat!($(include_str!(concat!("shaders/", $f, ".wgsl")), "\n"),+) } }
 /// Name, source, and the entry points a pipeline uses; the tests translate the same list to GLSL.
 pub const SHADERS: [(&str, &str); 19] = [
-    ("level", wgsl!("common", "weather", "level", "land", "rock")), ("sprite", wgsl!("common", "sprite")), ("light", wgsl!("common", "high_floor", "reach", "light")), ("compose", wgsl!("common", "roof", "compose")),
+    ("level", wgsl!("common", "weather", "level", "land", "rock", "dug")), ("sprite", wgsl!("common", "sprite")), ("light", wgsl!("common", "high_floor", "reach", "light")), ("compose", wgsl!("common", "roof", "compose")),
     ("fx", wgsl!("common", "high_floor", "reach", "fx")), ("bloom", wgsl!("common", "bloom")), ("final", wgsl!("common", "final")), ("ui", wgsl!("common", "ui")), ("hand", wgsl!("common", "hand")), ("window", wgsl!("common", "window")), ("grain", wgsl!("common", "grain")),
     ("grass", wgsl!("common", "grass")), ("air", wgsl!("common", "high_floor", "reach", "air")), ("hole", wgsl!("common", "hole")),
     ("compose above", wgsl!("common", "clouds", "sky", "weather", "above", "compose")),
@@ -57,18 +57,19 @@ const ABOVE: usize = SHADERS.len() - 5;
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Late { ComposeAbove, LightLow, FxLow, AirLow, Land, Hand, Cave, /// Running water, what of it falls, and what it has wetted.
     Stream, Fall, Soak, /// Puts the picture together where there is no sky.
-    Compose, /// Ribs and bosses of stone.
+    Compose, /// The ground over a room, and what falls out of it.
+    Dug, /// Ribs and bosses of stone.
     Box }
 impl Late {
-    pub const ALL: [Late; 12] = [Late::ComposeAbove, Late::LightLow, Late::FxLow, Late::AirLow, Late::Land, Late::Hand, Late::Cave, Late::Stream, Late::Fall, Late::Soak, Late::Compose, Late::Box];
-    /// Whether a floor with a sky over it, with great heights, with a cave, with a stream, or with ribs of stone, is drawn with this one once it is there.
-    pub fn wanted(self, sky: bool, high: bool, dug: bool, runs: bool, ribs: bool) -> bool { match self { Late::Box => ribs, Late::Hand => true, Late::Stream | Late::Fall | Late::Soak => runs, Late::ComposeAbove | Late::Land => sky, Late::Cave => dug, Late::Compose => !sky, _ => !high } }
+    pub const ALL: [Late; 13] = [Late::ComposeAbove, Late::LightLow, Late::FxLow, Late::AirLow, Late::Land, Late::Hand, Late::Cave, Late::Stream, Late::Fall, Late::Soak, Late::Compose, Late::Dug, Late::Box];
+    /// `Dug` is asked for by whoever knows that there is ground over a room. Whether a floor with a sky over it, with great heights, with a cave, with a stream, or with ribs of stone, is drawn with this one once it is there.
+    pub fn wanted(self, sky: bool, high: bool, dug: bool, runs: bool, ribs: bool) -> bool { match self { Late::Box => ribs, Late::Hand => true, Late::Stream | Late::Fall | Late::Soak => runs, Late::ComposeAbove | Late::Land => sky, Late::Cave => dug, Late::Dug => false, Late::Compose => !sky, _ => !high } }
     /// Whether it is made while the title stands, if the yard comes next: what is long enough to be worth standing still for there.
     pub fn on_title(self) -> bool { matches!(self, Late::ComposeAbove | Late::Land) }
     /// What walks to a lamp on floors without great heights only. Nobody waits for it: see `Gpu::low`.
     pub fn low(self) -> bool { matches!(self, Late::LightLow | Late::FxLow | Late::AirLow) }
     /// The place of its text in `SHADERS`.
-    pub fn place(self) -> usize { match self { Late::Land | Late::Cave | Late::Box => 0, Late::Hand => HAND, Late::Compose => 3, Late::Stream | Late::Fall | Late::Soak => SHADERS.len() - 1, _ => ABOVE + self as usize } }
+    pub fn place(self) -> usize { match self { Late::Land | Late::Cave | Late::Dug | Late::Box => 0, Late::Hand => HAND, Late::Compose => 3, Late::Stream | Late::Fall | Late::Soak => SHADERS.len() - 1, _ => ABOVE + self as usize } }
 }
 
 /// Likewise one of those that pour ether, which look after themselves.
@@ -119,7 +120,8 @@ pub struct Gpu {
     pages: ([Texture; 2], usize), pub to_draw: BindGroup,
     pub globals: Buffer, pub common: BindGroup, atlas: [TextureView; 2], sheet: TextureView, map: (TextureView, (u32, u32)), map_tex: Texture, ground: Texture,
     pub blades: (Buffer, u32), /// What is heaped on the floor, drawn as the floor is.
-    pub heaps: (Buffer, u32),
+    /// How many of them are drawn as what is built, and then how many as ground.
+    pub heaps: (Buffer, [u32; 2]),
     /// Which of them each `Program` draws.
     pub slabs: (Buffer, [std::ops::Range<u32>; Program::ALL.len()]), pub instances: Buffer, pub hdr: TextureFormat, pub range: f32, pub clock: Option<Clock>,
     /// What the swarm can keep its grains in: full floats, half floats, or nothing it can draw into (see swarm.rs).
@@ -329,6 +331,7 @@ impl Gpu {
             match which {
                 Late::Land => laying(d, layout, m, "fs_land"),
                 Late::Cave => laying(d, layout, m, "fs_cave"),
+                Late::Dug => laying(d, layout, m, "fs_dug"),
                 Late::Box => laying(d, layout, m, "fs_box"),
                 Late::ComposeAbove | Late::Compose => composing(d, layout, SHADERS[which.place()].0, m, self.hdr),
                 Late::LightLow => lamps(d, layout, "light", m, self.hdr),
@@ -360,11 +363,11 @@ impl Gpu {
         let to_draw = reads(d, &self.group, &stones.0, &self.blank);
         Gpu { texts: self.texts.clone(), late: self.late.clone(), hole: self.hole.clone(), opening: self.opening.clone(), air: self.air.clone(), layout: self.layout.clone(), info: self.info.clone(), pipes: self.pipes.clone(), group: self.group.clone(), bodies: self.bodies.clone(),
             shared: self.shared.clone(), samplers: self.samplers.clone(), blank: self.blank.clone(), surfaces: self.surfaces.clone(), pages: stones, to_draw, globals, common, atlas: self.atlas.clone(), sheet: self.sheet.clone(), map, map_tex, ground,
-            blades: (vertices(d, 64), 0), heaps: (vertices(d, 64), 0), slabs: (vertices(d, 64), Default::default()), instances: vertices(d, 1 << 19), hdr: self.hdr, range: self.range, clock: None, sim: self.sim, device: d.clone(), queue: q.clone() }
+            blades: (vertices(d, 64), 0), heaps: (vertices(d, 64), [0; 2]), slabs: (vertices(d, 64), Default::default()), instances: vertices(d, 1 << 19), hdr: self.hdr, range: self.range, clock: None, sim: self.sim, device: d.clone(), queue: q.clone() }
     }
     /// Makes one more of those, and says whether there was one.
     pub fn prepare_air(&self) -> bool { self.air.one_more(&self.device, &self.layout, self.hdr, read(&self.texts, &self.device, AIR)) }
-    pub fn slabs_by(&self, which: Program) -> &RenderPipeline { match which { Program::Built => &self.pipes.level, Program::Land => self.late(Late::Land), Program::Cave => self.late(Late::Cave), Program::Box => self.late(Late::Box) } }
+    pub fn slabs_by(&self, which: Program) -> &RenderPipeline { match which { Program::Built => &self.pipes.level, Program::Land => self.late(Late::Land), Program::Cave => self.late(Late::Cave), Program::Dug => self.late(Late::Dug), Program::Box => self.late(Late::Box) } }
     /// The first of `these` that is still to be made.
     pub fn to_make(&self, these: impl Fn(Late) -> bool) -> Option<Late> { Late::ALL.into_iter().find(|k| these(*k) && self.late[*k as usize].get().is_none()) }
     pub fn new(adapter: &Adapter, device: Device, queue: Queue, out: TextureFormat, sheet: (u32, u32, &[u8]), atlas: &Atlas) -> Gpu {
@@ -448,7 +451,7 @@ impl Gpu {
         let stones = (paper(d, 1), 1);
         let to_draw = reads(d, &group, &stones.0, &blank);
         let slabs = (vertices(d, 64), Default::default());
-        let (blades, heaps) = ((vertices(d, 64), 0), (vertices(d, 64), 0));
+        let (blades, heaps) = ((vertices(d, 64), 0), (vertices(d, 64), [0; 2]));
         let instances = vertices(d, 1 << 19);
         let clock = d.features().contains(Features::TIMESTAMP_QUERY).then(|| Clock {
             set: d.create_query_set(&QuerySetDescriptor { label: None, ty: QueryType::Timestamp, count: 2 }),
@@ -523,7 +526,7 @@ impl Gpu {
     /// so that a new one has to be thought of.
     pub fn wipe(&mut self) {
         let Gpu { ground, blades, heaps, slabs, info: _, pipes: _, late: _, hole: _, opening: _, texts: _, air: _, layout: _, group: _, bodies: _, shared: _, samplers: _, blank: _, surfaces: _, pages: _, to_draw: _, globals: _, common: _, atlas: _, sheet: _, map: _, map_tex: _, instances: _, hdr: _, range: _, clock: _, sim: _, device: _, queue: _ } = self;
-        (blades.1, heaps.1, slabs.1) = (0, 0, Default::default());
+        (blades.1, heaps.1, slabs.1) = (0, [0; 2], Default::default());
         let (w, h) = (ground.width() as usize, ground.height() as usize);
         self.send_ground(0, 0, &vec![0; w * h * 4], w, (w, h));
     }
@@ -555,11 +558,14 @@ impl Gpu {
         } }
     }
 
-    pub fn send_heaps(&mut self, slabs: &[Slab]) {
+    pub fn send_heaps(&mut self, slabs: &mut [Slab]) {
+        slabs.sort_by_key(|s| s.program());
+        let built = slabs.partition_point(|s| s.program() < Program::Dug);
+        let slabs = &*slabs;
         let bytes: &[u8] = bytemuck::cast_slice(slabs);
         if self.heaps.0.size() < bytes.len() as u64 { self.heaps.0 = vertices(&self.device, bytes.len()); }
         if !bytes.is_empty() { self.queue.write_buffer(&self.heaps.0, 0, bytes); }
-        self.heaps.1 = slabs.len() as u32;
+        self.heaps.1 = [built as u32, (slabs.len() - built) as u32];
     }
 
     /// `anew`: which of them the card does not have yet.

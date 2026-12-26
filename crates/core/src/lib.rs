@@ -53,6 +53,7 @@ pub mod crumbs;
 pub mod sands;
 pub mod piles;
 pub mod mire;
+pub mod beds;
 pub mod mounds;
 pub mod levels;
 mod heat;

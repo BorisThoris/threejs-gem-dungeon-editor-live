@@ -13,10 +13,11 @@ pub(crate) const CAVE: u8 = 253;
 const AT: [(i32, i32); 4] = [(0, 0), (1, 0), (0, 1), (1, 1)];
 
 pub struct Caves<'a> { f: &'a Floor, form: &'a Form, any: bool, /// Tiles with a shaft over them. The roof round one hangs as if that were not there.
-    shafts: &'a [usize] }
+    shafts: &'a [usize], /// Where the roof has come down, and how much lower than it was built a bed of it hangs that is on its way.
+    gone: &'a dyn Fn(i32, i32) -> bool, sags: &'a dyn Fn(i32, i32) -> f32 }
 impl<'a> Caves<'a> {
-    pub fn of(f: &'a Floor, form: &'a Form, shafts: &'a [usize]) -> Caves<'a> { Caves { f, form, any: !f.is_land() && !f.soil.is_empty(), shafts } }
-    fn shaft(&self, x: i32, y: i32) -> bool { self.shafts.contains(&((y * self.f.w + x) as usize)) }
+    pub fn of(f: &'a Floor, form: &'a Form, shafts: &'a [usize], gone: &'a dyn Fn(i32, i32) -> bool, sags: &'a dyn Fn(i32, i32) -> f32) -> Caves<'a> { Caves { f, form, any: !f.is_land() && !f.soil.is_empty(), shafts, gone, sags } }
+    fn shaft(&self, x: i32, y: i32) -> bool { self.shafts.contains(&((y * self.f.w + x) as usize)) || (self.gone)(x, y) }
     /// Is this open ground that nobody made?
     pub fn has(&self, x: i32, y: i32) -> bool { self.any && !solid(self.f, x, y) && self.f.soil[(y * self.f.w + x) as usize] != Soil::Built }
 
@@ -46,21 +47,22 @@ impl<'a> Caves<'a> {
     pub fn top(&self, x: i32, y: i32) -> f32 { if self.shaft(x, y) { return self.f.ceil[(y * self.f.w + x) as usize]; } AT.iter().map(|(p, q)| self.roof(x + p, y + q)).fold(f32::MIN, f32::max) + 0.06 }
 
     /// Everything seen from one tile. `lie`: the corners of the ground.
-    pub fn build(&self, x: i32, y: i32, biome: u8, lie: &dyn Fn(i32, i32) -> [f32; 4], slabs: &mut Vec<Slab>) {
+    pub fn build(&self, x: i32, y: i32, biome: u8, lie: &dyn Fn(i32, i32) -> [f32; 4], ceil: &dyn Fn(i32, i32) -> f32, slabs: &mut Vec<Slab>) {
         const ROUND_US: [(i32, i32); 8] = [(-1, 0), (1, 0), (0, -1), (0, 1), (-1, -1), (1, -1), (-1, 1), (1, 1)];
         let f = self.f;
         let i = (y * f.w + x) as usize;
         let wet = f.tiles[i] == Tile::Water;
-        let (fx, fy, g, c) = (x as f32, y as f32, snap(f.ground[i] - if wet { SUNK } else { 0. }), snap(f.ceil[i]));
+        let (fx, fy, g, c) = (x as f32, y as f32, snap(f.ground[i] - if wet { SUNK } else { 0. }), snap(ceil(x, y)));
         let own = lie(x, y);
-        let over = |a: i32, b: i32| if self.has(a, b) && !self.shaft(a, b) { AT.map(|(p, q)| self.roof(a + p, b + q)) } else { [snap(f.ceil[(b * f.w + a) as usize]); 4] };
+        let over = |a: i32, b: i32| if self.has(a, b) && !self.shaft(a, b) { { let sag = (self.sags)(a, b); AT.map(|(p, q)| self.roof(a + p, b + q) - sag) } } else { [snap(ceil(a, b)); 4] };
         let roof = over(x, y);
         let round = AT.map(|(p, q)| self.form.corner(x + p, y + q));
         let mask = |hit: &dyn Fn(i32, i32) -> bool| ROUND_US.iter().enumerate().fold(0u8, |m, (k, d)| m | (hit(x + d.0, y + d.1) as u8) << k);
         // Water laps at whatever is not water; ground is only dark where rock stands on it.
         let edge = if wet { mask(&|a, b| solid(f, a, b) || f.tiles[(b * f.w + a) as usize] != Tile::Water) } else { mask(&|a, b| solid(f, a, b)) };
         slabs.push(Slab { pos: [fx, fy, g, g], size: [1., 1.], meta: [if wet { WATER } else { FLOOR }, biome, edge, CAVE], lift: lifts(g, own), lean: if wet { Default::default() } else { leans(f, x, y) }, nudge: round.map(|c| c.foot), ..Default::default() });
-        slabs.push(Slab { pos: [fx, fy, c, c], size: [1., 1.], meta: [CEILING, CEILINGS + biome, mask(&|a, b| solid(f, a, b)), CAVE], lift: lifts(c, roof), nudge: round.map(|c| c.head), ..Default::default() });
+        // Over a roof that is gone the ground draws itself.
+        if !(self.gone)(x, y) { slabs.push(Slab { pos: [fx, fy, c, c], size: [1., 1.], meta: [CEILING, CEILINGS + biome, mask(&|a, b| solid(f, a, b)), CAVE], lift: lifts(c, roof), nudge: round.map(|c| c.head), ..Default::default() }); }
         for (k, (dx, dy)) in [(-1, 0), (0, -1), (1, 0), (0, 1)].into_iter().enumerate() {
             let (a, b) = (x + dx, y + dy);
             let ends = EDGES[k].0;

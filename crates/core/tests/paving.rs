@@ -187,6 +187,40 @@ fn feet_go_round_what_stands_there() {
     println!("{n} ways, {bends} go round something");
     if gem_asked::all("how many there are of all the seeds") { assert!(n > 200 && bends > 20); }
 }
+/// What comes down parts along its joints, further and further, and what hangs elsewhere does not stir.
+#[test]
+fn a_roof_on_its_way_down_parts_along_its_joints() {
+    let (mut n, mut wider) = (0, 0);
+    for seed in [7, 26, 40] {
+        let f = Floor::generate(seed, 3, Options::default());
+        for y in 0..f.h { for x in 0..f.w {
+            let Some(lay) = f.laid(x, y, true).filter(|_| (x * 5 + y * 3) % 11 == 0) else { continue };
+            let open = |g: &[Grain]| g.iter().filter(|g| **g == OPEN).count();
+            let shut = lay.seen(x, y);
+            assert!(open(&shut) == 0 && lay.seen_parted(x, y, &|_, _| 0) == shut);
+            let mut last = 0;
+            let mut first = 0;
+            for wide in 1..=PARTS as i32 {
+                let now = lay.seen_parted(x, y, &|a, b| if (a, b) == (x, y) { wide } else { 0 });
+                assert!(open(&now) >= last, "seed {seed} at {x} {y}: less at {wide}");
+                last = open(&now);
+                if wide == 1 { first = last; }
+                // Only a joint opens, or a crack that ran through a slab before, and never a stone in its middle.
+                for (k, _) in now.iter().enumerate().filter(|(k, g)| **g == OPEN && shut[*k].of.is_some()) {
+                    let (u, v) = (x * TILE + k as i32 % TILE, y * TILE + k as i32 / TILE);
+                    assert!(lay.beds(x, y).iter().filter(|b| b.cut == Cut::Flat && b.holds(u, v)).all(|b| (u - b.from[0]).min(b.to[0] - 1 - u).min(v - b.from[1]).min(b.to[1] - 1 - v) <= wide), "seed {seed} at {x} {y}");
+                }
+            }
+            // Four tiles on no slab of this one reaches.
+            assert!(lay.seen_parted(x, y, &|a, b| if (a - x).abs().max((b - y).abs()) > 4 { PARTS as i32 } else { 0 }) == shut);
+            // One great slab may hide its joints behind a beam, or have them all over the next tile.
+            wider += (last > first) as i32;
+            n += 1;
+        } }
+    }
+    println!("{n} tiles, over {wider} it goes on opening");
+    assert!(n > 100 && wider * 10 > n * 9, "{n} {wider}");
+}
 #[test]
 fn passages_are_laid_too() {
     let mut n = (0, 0);
@@ -326,6 +360,21 @@ fn thin_ground_is_of_its_own_floor() {
     }
     println!("{asked:?}");
     assert!(asked.len() > 1);
+}
+
+/// A roof is as it was built, whatever has come down out of it: no beam is there that was not there before, and no slab lies otherwise.
+#[test]
+fn a_hole_in_a_roof_changes_nothing_of_the_rest() {
+    use gem_core::{Input, World};
+    let mut w = World::lab(5);
+    w.mobs.clear();
+    let all = |w: &World| (0..w.floor.w * w.floor.h).map(|i| w.floor.overhead(i % w.floor.w, i / w.floor.w)).collect::<Vec<_>>();
+    let was = all(&w);
+    w.lab_unroof(7, 6, 8, 7);
+    for _ in 0..60 { w.player.lives = 9; w.step(&Input::default()); }
+    let i = (6 * w.floor.w + 7) as usize;
+    assert!(w.building.fallen == [i] && w.floor.ceil[i] > w.floor.roof_was(i));
+    assert!(was[i].len() > 1 && all(&w) == was);
 }
 /// Thin ground and flags over teeth are a warning: each is a stone by itself, and no two of them have broken alike.
 #[test]

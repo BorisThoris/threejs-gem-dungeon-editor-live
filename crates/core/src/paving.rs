@@ -59,6 +59,8 @@ impl Bed {
 pub struct Grain { pub high: i8, /// How light or dark the rock is there, in quarters of a step: see `rock`.
     pub tone: i8, pub of: Option<(u32, Stuff)> }
 pub(crate) const GAP: Grain = Grain { high: -JOINT as i8, tone: 0, of: None };
+/// A joint with nothing in it any more.
+pub const OPEN: Grain = Grain { high: -PARTED as i8, tone: 0, of: None };
 /// Where a round stone is not, and one sees past it.
 const NOTHING: Grain = Grain { high: i8::MIN, tone: 0, of: None };
 
@@ -110,7 +112,14 @@ impl<'a> Lay<'a> {
     }
     /// The stones that reach over a tile, and what one sees of them. None for one of another room.
     pub fn beds(&self, x: i32, y: i32) -> Vec<Bed> { let t = self.turn([x, y]); if self.level(t).is_none() { vec![] } else if self.roof { self.overhead(t) } else { self.floor(t) } }
-    pub fn seen(&self, x: i32, y: i32) -> Vec<Grain> { page(self, &self.beds(x, y), x, y) }
+    pub fn seen(&self, x: i32, y: i32) -> Vec<Grain> { page(self, &self.beds(x, y), x, y, &|_| 0) }
+    /// The same where joints stand open, by how far over each tile. A slab comes loose as a whole, and as far as where it is loosest.
+    pub fn seen_parted(&self, x: i32, y: i32, open: &dyn Fn(i32, i32) -> i32) -> Vec<Grain> {
+        page(self, &self.beds(x, y), x, y, &|b| {
+            let over = |k: usize| b.from[k].div_euclid(TILE)..=(b.to[k] - 1).div_euclid(TILE);
+            if b.cut == Cut::Flat { over(1).flat_map(|y| over(0).map(move |x| open(x, y))).max().unwrap_or(0) } else { 0 }
+        })
+    }
     /// Whose way of building it is.
     pub fn look(&self) -> Biome { self.look }
     /// Whether a tile was laid by whoever laid this.
@@ -156,7 +165,7 @@ impl<'a> Lay<'a> {
         match self.room { Some(r) => if f.room_at[i] != r as i16 { return None; }, None => if f.goes_down(x, y) != Some(self.turned) { return None; } }
         if !f.tiles[i].open() || f.soil.get(i).is_some_and(|s| *s != crate::land::Soil::Built) || f.walls.at(x, y).is_some() { return None; }
         if self.room.is_none() && f.near_at(i) != self.look { return None; }
-        if self.roof { return Some((f.ceil[i] * 96.).round() as i32); }
+        if self.roof { return Some((f.roof_was(i) * 96.).round() as i32); }
         // One that is held by nothing goes into no other's row, nor two of them into one.
         let apart = if self.loose(i).is_some() { (1 + ((x + y) & 1)) << 28 } else { 0 };
         (f.tiles[i] == Tile::Floor).then(|| (f.ground[i] * 96.).round() as i32 * 256 + f.steps_in(i).map_or(0, |s| s.byte() as i32) + apart)
@@ -666,14 +675,22 @@ impl Floor {
     /// And of the roof over it, from below: there a higher number is nearer to the eye too.
     pub fn overhead_seen(&self, x: i32, y: i32) -> Vec<Grain> { self.laid(x, y, true).map_or(vec![], |l| l.seen(x, y)) }
 }
-fn page(lay: &Lay, all: &[Bed], x: i32, y: i32) -> Vec<Grain> {
+/// One that hangs loose: it has gone from what lies beside it on every side, the mortar is out, and it hangs lower by as much.
+fn parted(g: Grain, b: &Bed, u: i32, v: i32, wide: i32) -> Grain {
+    if wide == 0 { return g; }
+    let (l, r, n, s) = (u - b.from[0], b.to[0] - 1 - u, v - b.from[1], b.to[1] - 1 - v);
+    if g.of.is_none() || l.smaller(n) < (wide + 1) / 2 || r.smaller(s) < wide / 2 { return OPEN; }
+    Grain { high: (g.high as i32 + wide).smaller(HIGH) as i8, ..g }
+}
+fn page(lay: &Lay, all: &[Bed], x: i32, y: i32, wide: &dyn Fn(&Bed) -> i32) -> Vec<Grain> {
     if all.is_empty() { return vec![]; }
     let mut out = vec![NOTHING; (TILE * TILE) as usize];
     let (a, c) = ([x, y].map(|t| t * TILE), [x, y].map(|t| (t + 1) * TILE));
-    for (b, one) in all.iter().map(|b| (b, b.one())) { let dice = std::array::from_fn(|k| hash(b.id as i32, k as i32, 0, 95)); for v in b.from[1].larger(a[1])..b.to[1].smaller(c[1]) { for u in b.from[0].larger(a[0])..b.to[0].smaller(c[0]) {
+    for (b, one) in all.iter().map(|b| (b, b.one())) { let wide = wide(b); let dice = std::array::from_fn(|k| hash(b.id as i32, k as i32, 0, 95)); for v in b.from[1].larger(a[1])..b.to[1].smaller(c[1]) { for u in b.from[0].larger(a[0])..b.to[0].smaller(c[0]) {
         // What hangs lowest hides what lies on it.
         let g = seen(lay, b, one.as_ref(), &dice, u, v);
         let g = if lay.look == Biome::Moss && b.of == Stuff::Stone && b.sort.is_none() && !matches!(b.still, Still::Loose | Still::Broken) { crate::courses::grown(b, g, u, v) } else { g };
+        let g = parted(g, b, u, v, wide);
         let there = &mut out[((v - a[1]) * TILE + u - a[0]) as usize];
         if g.high > there.high { *there = g; }
     } } }

@@ -569,6 +569,7 @@ impl World {
         self.spans_step();
         self.frame_step();
         self.building_step();
+        self.beds_step();
         self.seeps_step();
         self.walls_step();
         self.walls_burn();
@@ -1786,6 +1787,7 @@ impl World {
         self.ground_blown(&push);
         self.ropes_blown(x, y, BOMB_RADIUS);
         self.frame_shaken(x, y, frame::BLAST_FAR, frame::BLAST_SHAKES);
+        self.beds_shaken(x, y, frame::BLAST_FAR);
         for i in 0..self.floor.things.len() {
             let t = &self.floor.things[i];
             if crate::elder::is_elder(t.kind) { if !t.gone { self.elder_blown(i, x, y, BOMB_RADIUS); } continue; }

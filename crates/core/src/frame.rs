@@ -246,6 +246,7 @@ impl World {
             let Some(k) = self.frame_at(beside) else { continue };
             let f = &mut self.building.frames[k];
             if let Some(b) = f.bays.iter_mut().find(|b| b.tile == beside && b.near[d] == NONE) { b.joins[d] = 0; f.still = false; }
+            self.beams_unwalled(beside, d);
         }
     }
     /// What the bays beside each tile of wall that is kept put on it, in `sum`'s units. Of a roof nobody has touched only that it
@@ -380,13 +381,20 @@ impl World {
         let of = self.floor.faced(tile);
         self.events.push(Event { kind: Ev::Holds, x: f.x, y: f.y, h: top, n: of as usize as f32, ..Default::default() });
     }
-    /// It lets go: there is a hole where it was, and it is on its way.
-    pub(crate) fn bay_looses(&mut self, f: &Fall, tile: usize) {
+    /// The roof over a tile bears nothing any more and lies on nothing, whoever took it out: from below, or through the floor over it.
+    pub(crate) fn bay_out(&mut self, tile: usize) {
+        if self.building.fallen.contains(&tile) { return; }
         for b in self.building.frames.iter_mut().flat_map(|q| { q.still = false; &mut q.bays }).filter(|b| b.tile == tile) { b.gone = true; b.bends = 0; }
-        let top = self.floor.ceil[tile];
         self.beams_before(tile);
         self.building.fallen.push(tile);
         self.beams_bared(tile);
+        self.floor.bares(tile);
+    }
+    /// It lets go: there is a hole where it was, and it is on its way.
+    pub(crate) fn bay_looses(&mut self, f: &Fall, tile: usize) {
+        let top = self.floor.ceil[tile];
+        self.bay_out(tile);
+        self.ground_learnt(tile);
         self.floor.unroof(tile);
         if let Some(k) = self.slab_falls(f.x, f.y, top, tile) { self.roof_rides(tile, k); }
         // What hung from it comes too.
@@ -409,7 +417,9 @@ impl World {
         let push = self.shove(x, y, BAY_R);
         self.ground_blown(&push);
         self.rain(x, y, 0.6, self.floor.ground[tile] + 1.5, BAY_CRUMBS);
-        if self.floor.tiles[tile] == Tile::Floor && self.floor.flags[tile] & SOLID == 0 && !self.floor.things.iter().any(|t| !t.gone && t.kind != ThingKind::Scale && self.floor.idx(t.x, t.y) == tile) {
+        // On a heap lies the slab, and no more of it than that.
+        let heaped = self.floor.ground_at(x, y) - self.floor.bare_at(x, y) > 0.1;
+        if !heaped && self.floor.tiles[tile] == Tile::Floor && self.floor.flags[tile] & SOLID == 0 && !self.floor.things.iter().any(|t| !t.gone && t.kind != ThingKind::Scale && self.floor.idx(t.x, t.y) == tile) {
             let room = self.floor.room_at[tile].max(0) as usize;
             self.floor.add_thing(ThingKind::Rubble, x, y, room);
         }
@@ -420,11 +430,16 @@ fn hole(i: usize) -> f32 { HOLE.0 + (HOLE.1 - HOLE.0) * ((i as u32).wrapping_mul
 impl Floor {
     /// A tile has lost its ceiling, and there is broken stone and the dark over it. Whoever has a picture of the floor is told.
     pub(crate) fn unroof(&mut self, i: usize) {
+        self.bares(i);
+        // Where it is known what lies over it, that is what one sees.
+        if let Some(h) = self.beds_open(i) { self.ceil[i] = h; self.opened.push(i); return; }
         self.ceil[i] += hole(i);
         self.opened.push(i);
     }
+    /// How high its roof was is kept: what is left beside it lies as it was built.
+    fn bares(&mut self, i: usize) { if !self.bare.iter().any(|b| b.0 == i) { self.bare.push((i, self.ceil[i])); } }
     /// How high the roof was over a tile that has lost it.
-    pub fn roof_was(&self, i: usize) -> f32 { self.ceil[i] - hole(i) }
+    pub fn roof_was(&self, i: usize) -> f32 { self.bare.iter().find(|b| b.0 == i).map_or(self.ceil[i], |b| b.1) }
 }
 
 #[cfg(test)]
