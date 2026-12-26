@@ -51,6 +51,7 @@ impl World {
             else { self.sim.links.lies.push((at, whole.hang(g))); }
         }
         self.sim.links.lies.sort_by_key(|l| l.0);
+        self.sim.links.bind_rock(&mut self.floor);
         self.links().lie(id)
     }
     /// How far it is down to the roof of what lies under each tile of the place that is here, and to the ground there. Nothing: that is rock.

@@ -226,6 +226,7 @@ impl Floor {
             Room { id: s as usize, kind, cx: 0, cy: 0, x: 0, y: 0, w: 0, h: 0, dist: s as i32, biome, links: vec![], name, visited: false, charted: false, marked: false, felt: false }
         };
         let mut f = blank(seed, 0, W, H, Spot::ALL.map(room).to_vec());
+        f.rock_lie = Some(crate::lie::Lie::LAND);
         let n = (W * H) as usize;
         (f.over, f.soil, f.toll) = (vec![0.; n], vec![Soil::Built; n], 0);
         f.ceil.fill(SKY);

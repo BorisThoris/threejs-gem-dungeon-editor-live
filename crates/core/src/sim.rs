@@ -243,7 +243,7 @@ impl World {
         let fell = if self.breaks() && depth > 1 && depth <= FLOORS && !self.sim.lab { self.fell_out(&floor) } else { vec![] };
         self.floor = self.cut_ways(floor);
         self.floor.place = crate::places::PlaceId::of(depth, self.cycle);
-        self.floor.rock_lie = self.lie_here();
+        self.sim.links.bind_rock(&mut self.floor);
         self.landing_dig();
         if depth > 0 { crate::support::rig(&mut self.floor); }
         let (crumbs, mut off) = self.floor.finds_out(known);

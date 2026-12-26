@@ -83,7 +83,16 @@ impl Links {
         })
     }
     pub fn on(&self) -> bool { !self.awake.is_empty() }
-    pub(crate) fn awakens(&mut self, l: Lifted) { self.awake.push(l); self.awake.sort_by_key(|l| l.floor.place); }
+    /// The country is the origin even before a shaft opens. A floor surveyed later,
+    /// or woken from a save, takes its position from the same survey as the holes.
+    pub(crate) fn bind_rock(&self, f: &mut Floor) {
+        f.rock_lie = if f.is_country() { Some(Lie::LAND) } else { self.lies.iter().find(|l| l.0 == f.place).map(|l| l.1) };
+    }
+    pub(crate) fn awakens(&mut self, mut l: Lifted) {
+        self.bind_rock(&mut l.floor);
+        self.awake.push(l);
+        self.awake.sort_by_key(|l| l.floor.place);
+    }
     /// As much of it as a place where nobody is has to know, for what is asked there about holes.
     pub(crate) fn known(&self) -> Links { Links { lies: self.lies.clone(), holes: self.holes.clone(), went: self.went.clone(), breaks: self.breaks, ..Default::default() } }
     /// Whether there are others to be stepped, and it is not one of all of them that is.
@@ -255,12 +264,11 @@ impl World {
         for h in take(&mut self.sim.links.holes) {
             let to = if h.over == here { h.under } else if h.under == here { h.over } else { self.sim.links.holes.push(h); continue };
             if self.links().awake().any(|p| p == to) { self.sim.links.holes.push(h); continue; }
-            if let Some(l) = self.asleep.wakes(to) { self.sim.links.awake.push(l); self.sim.links.holes.push(h); continue; }
+            if let Some(l) = self.asleep.wakes(to) { self.sim.links.awakens(l); self.sim.links.holes.push(h); continue; }
             let lie = self.links().lie(here);
             for (x, y) in h.tiles() { let (x, y) = lie.under(x, y); let i = (y * self.floor.w + x) as usize; if h.over == here { self.floor.ground[i] = h.high() + SLAB; } }
             self.sim.dirty = true;
         }
-        self.sim.links.awake.sort_by_key(|l| l.floor.place);
     }
     /// The place with this name, if it is awake, changes places with the one that is here; and says how far it is from the one's measure to the other's.
     fn changes_place(&mut self, to: PlaceId) -> Option<[f32; 3]> {
@@ -565,8 +573,10 @@ impl World {
         w.sim.links = Links {
             lies: vec![(a, Lie::LAND), (b, lie)],
             holes: vec![Hole { over: a, under: b, x: hx, y: hy, w: hw, h: hh, at: -(SLAB * CELLS as f32) as i32 }],
-            awake: vec![below], ..Default::default()
+            ..Default::default()
         };
+        w.sim.links.bind_rock(&mut w.floor);
+        w.sim.links.awakens(below);
         // Something to go through it from the first step on.
         w.lab_beast(MobKind::Bonehand, hx as f32 + 1., hy as f32 + 1.);
         if let Some(m) = w.mobs.last_mut() { (m.z, m.pz) = (0., 0.); }

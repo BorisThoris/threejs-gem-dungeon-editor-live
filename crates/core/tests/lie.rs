@@ -265,3 +265,27 @@ fn past_the_edge_the_country_goes_on() {
     } }
     assert!(high > 10. && low < 0., "mountains and sea, from {low} to {high}");
 }
+
+/// East and south of the coast the same hill reaches the sea again. Its visible
+/// height bounds the rock, and a pick below the water still meets the same beds.
+#[test]
+fn the_rock_of_a_distant_island_continues_below_the_water() {
+    let land = Floor::land(LAND);
+    let whole = Whole::new(land.seed, &land);
+    let mut above = [0; 2];
+    for out in (100..420).step_by(9) { for along in (0..180).step_by(11) {
+        for (side, (x, y)) in [(land.w + out, along), (along, land.h + out)].into_iter().enumerate() {
+            let h = gem_core::afar::height(land.seed, x, y);
+            if h < gem_core::land::SEA + 1. { continue; }
+            above[side] += 1;
+            let top = (h * CELLS as f32 - 0.5).ceil() as i32;
+            let (a, b) = (x * CELLS + 2, y * CELLS + 2);
+            assert_eq!(whole.stands(a, b, top), Stands::Air(land.place));
+            for z in [top - 1, SEABED, SEABED - 12 * CELLS] {
+                let Stands::Ground(g) = whole.stands(a, b, z) else { panic!("no rock at {x},{y}, cell {z}") };
+                assert_eq!(land.rock_at(x as f32 + 0.5, y as f32 + 0.5, (z as f32 + 0.5) / CELLS as f32), g.bed.stuff());
+            }
+        }
+    } }
+    assert!(above.iter().all(|n| *n > 0), "island samples east and south: {above:?}");
+}

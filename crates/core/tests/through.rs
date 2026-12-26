@@ -128,3 +128,29 @@ fn the_room_below_is_where_the_world_says() {
         assert!(rooms > 0, "seed {seed}: thin ground has a room under it");
     }
 }
+
+/// A shaft is hung after both places have opened. Looking up the stone there must
+/// give the same answer before the first save as it does when the places wake.
+#[test]
+fn the_rock_of_a_shaft_is_the_same_before_and_after_a_save() {
+    fn check(f: &Floor, lie: gem_core::lie::Lie) {
+        let hill = gem_core::layers::Layers::new(f.seed);
+        for y in (0..f.h).step_by(7) { for x in (0..f.w).step_by(5) {
+            let at = (x as f32 + 0.5, y as f32 + 0.5);
+            let z = f.bed(f.idx(at.0, at.1)) - 0.5;
+            let [a, b, c] = lie.world_of([at.0, at.1, z]).map(|v| (v * CELLS as f32).floor() as i32);
+            assert_eq!(f.rock_at(at.0, at.1, z), hill.ground_of(a, b, c).bed.stuff(),
+                "seed {}, depth {}, at {x},{y} ({a},{b},{c})", f.seed, f.depth);
+        } }
+    }
+    let mut w = World::lab_shaft(3);
+    let mut back = World::resume(&w.save_exact()).expect("the yard and the floor beneath it");
+    for run in [&mut w, &mut back] {
+        let hole = run.links().holes[0];
+        for id in [hole.under, hole.over] {
+            let lie = run.links().lie(id);
+            run.place_within(id, |p| check(&p.floor, lie)).expect("open at both ends");
+        }
+    }
+    check(&Floor::land(w.seed), gem_core::lie::Lie::LAND);
+}
