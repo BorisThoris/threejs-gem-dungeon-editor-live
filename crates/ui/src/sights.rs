@@ -86,17 +86,17 @@ impl Ui {
         let (cx, cy) = ((ctx.w / 2.).round(), (ctx.h / 2.).round());
         let k = w.player.holds();
         let c = fade([255, 246, 226, 255], if pen.contrast { 1. } else { 0.88 });
-        let mark = |pen: &mut Pen, b: R| { pen.rect(b.inset(-1.), fade(INK, 0.62)); pen.rect(b, c); };
+        let mark = |pen: &mut Pen, b: R| { pen.rect(b.inset(-1.), INK); pen.rect(b, c); };
         let strays = w.shot_strays();
+        mark(pen, r(cx - 1., cy - 1., 2., 2.));
         if k.balls > 0 && !w.player.supplied() {
             // Nothing to fire.
-            pen.icon(Icon::Cross, cx - 3., cy - 3.);
+            pen.icon(Icon::Cross, cx - 3., cy + 6.);
         } else {
-            mark(pen, r(cx - 1., cy - 1., 2., 2.));
             let wide = k.balls > 1 || k.balls == 1 && strays > WIDE_SHOT;
             if k.balls == 1 && !wide { for (x, y, a, b) in [(-7., -1., 3., 2.), (4., -1., 3., 2.), (-1., -7., 2., 3.), (-1., 4., 2., 3.)] { mark(pen, r(cx + x, cy + y, a, b)); } }
             if wide {
-                let half_high = (s.fov.clamp(70., 110.).to_radians() / 2.).tan() * 9. / 16.;
+                let half_high = (s.fov.clamp(50., 130.).to_radians() / 2.).tan() * 9. / 16.;
                 let rad = (strays.to_radians().tan() / half_high * ctx.h / 2.).round();
                 for a in [-PI / 2., PI / 2.] { arc(pen, (cx, cy), rad, a, 0.42, 3., fade(INK, 0.4)); arc(pen, (cx, cy), rad, a, 0.42, 1., c); }
             }

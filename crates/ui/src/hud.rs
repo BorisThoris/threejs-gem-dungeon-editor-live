@@ -18,7 +18,11 @@ use std::borrow::Cow;
 const UNDERFOOT: f32 = 0.5;
 struct Caption { ev: Ev, text: Cow<'static, str>, x: f32, y: f32, t: f32 }
 
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum LiveMap { Corner, Overlay, Hidden }
+
 pub struct Hud {
+    map: LiveMap,
     captions: Vec<Caption>, pub clock: f32,
     /// Shown values easing after the real ones, and when a count last changed.
     pub met: bool, pub oil: f32, gems: i32, lives: i32, pub chase: f32,
@@ -35,7 +39,7 @@ pub struct Hud {
 }
 
 impl Default for Hud {
-    fn default() -> Hud { Hud { captions: vec![], clock: 0., met: false, oil: 0., gems: 0, lives: 0, chase: 0., gems_t: 9., lives_t: 9., grin: 9., hurt: 9., hit: 9., kill: 9., hurt_at: (0., 0.), hunter: (0., 0.), hurt_by: None, low: 8., warm: 0., panel_y: 8., ail: None } }
+    fn default() -> Hud { Hud { map: LiveMap::Corner, captions: vec![], clock: 0., met: false, oil: 0., gems: 0, lives: 0, chase: 0., gems_t: 9., lives_t: 9., grin: 9., hurt: 9., hit: 9., kill: 9., hurt_at: (0., 0.), hunter: (0., 0.), hurt_by: None, low: 8., warm: 0., panel_y: 8., ail: None } }
 }
 
 /// What a sound says when captions are on, and how far off it still deserves a line.
@@ -167,8 +171,12 @@ pub fn bar(pen: &mut Pen, at: R, k: f32, c: Color) {
 
 impl Ui {
     pub(crate) fn draw_hud(&mut self, ctx: &Ctx, w: &World, s: &mut Settings, pen: &mut Pen, map: &mut MapImage, acts: &mut Vec<Action>) {
-        let want = if ctx.press.inventory { Some(Screen::Satchel) } else if ctx.press.map { Some(Screen::Chart) } else { None };
-        if want.is_some() || ctx.press.pause { self.direct = want; acts.push(Action::Pause(true)); }
+        if ctx.press.inventory || ctx.press.pause {
+            self.direct = ctx.press.inventory.then_some(Screen::Satchel);
+            acts.push(Action::Pause(true));
+        } else if ctx.press.map {
+            self.hud.map = match self.hud.map { LiveMap::Corner => LiveMap::Overlay, LiveMap::Overlay => LiveMap::Hidden, LiveMap::Hidden => LiveMap::Corner };
+        }
         let touch = ctx.device == Device::Touch || s.touch_controls;
         let tall = ctx.w < 460.;
         let (p, dt) = (&w.player, ctx.dt);
@@ -191,6 +199,14 @@ impl Ui {
 
         self.marks.watch(w, &mut self.hints, dt);
         if s.marks { self.knowhow.watch(w, &ctx.records.learnt, dt); }
+        // Keep the map behind all combat cues. The arrow sits above the point of aim.
+        if self.hud.map == LiveMap::Overlay && !chart::dark(w) {
+            let view = r(8., 26., ctx.w - 16., ctx.h - crate::strip(ctx.w) - 34.);
+            let k = if ctx.h < 320. { 4 } else { 5 };
+            self.chart.update(w, Style::Overlay, k, s.high_contrast, map);
+            let k = k as f32;
+            self.plot(ctx, w, pen, map, view, (ctx.w / 2. - p.x * k).round(), (ctx.h / 2. - 40. - p.y * k).round(), k);
+        }
         self.hunted(ctx, w, s, pen);
         self.sights(ctx, w, s, pen);
         self.underfoot(ctx, w, pen);
@@ -240,7 +256,12 @@ impl Ui {
 
         // ---------------------------------------- top right: the map, the mood of the floor
         let map_at = corner(ctx);
-        self.corner_map(ctx, w, s, pen, map, map_at);
+        if self.hud.map == LiveMap::Corner || self.hud.map == LiveMap::Overlay && chart::dark(w) {
+            self.corner_map(ctx, w, s, pen, map, map_at);
+        } else if touch {
+            pen.nine(Nine::Belt, map_at, WHITE);
+            pen.line(map_at, Al::Mid, "Map", TEXT, On::Shade);
+        }
         let mut y = map_at.bottom() + 5.;
         // Above ground there is no floor to rouse.
         if !w.floor.is_land() {
@@ -349,16 +370,25 @@ impl Ui {
     pub(crate) fn plot(&self, ctx: &Ctx, w: &World, pen: &mut Pen, map: &MapImage, view: R, ox: f32, oy: f32, k: f32) {
         let clip = pen.clip.replace(view.moved(pen.dx, pen.dy));
         let (mw, mh) = (map.w as f32, map.h as f32);
-        pen.quad(r(ox, oy, mw, mh), [0., 0., mw, mh], WHITE, Tex::Map);
+        let overlay = self.base == Screen::Hud && self.hud.map == LiveMap::Overlay;
+        let aim = r((ctx.w / 2.).round() - 13., (ctx.h / 2.).round() - 13., 26., 26.);
+        let image = r(ox, oy, mw, mh);
+        if overlay {
+            // Leave a clear patch for the sights, even when a wall runs through them.
+            for part in [r(0., 0., ctx.w, aim.y), r(0., aim.bottom(), ctx.w, ctx.h - aim.bottom()),
+                r(0., aim.y, aim.x, aim.h), r(aim.right(), aim.y, ctx.w - aim.right(), aim.h)] {
+                let b = image.and(part);
+                pen.quad(b, [b.x - ox, b.y - oy, b.w, b.h], WHITE, Tex::Map);
+            }
+        } else { pen.quad(image, [0., 0., mw, mh], WHITE, Tex::Map); }
         chart::signs(w, |g| {
             let (iw, ih) = pen.icon_size(g.icon);
             let (sx, sy) = ((ox + g.x * k - iw / 2.).round(), (oy + g.y * k - ih / 2.).round());
+            if overlay && aim.inset(-6.).has((sx + iw / 2., sy + ih / 2.)) { return; }
             pen.icon_tint(g.icon, sx, sy, if g.faint { [150, 140, 150, 255] } else { WHITE });
             if g.n > 0 { pen.text(sx + iw + 2., sy, &g.n.to_string(), TEAL, On::World); }
         });
-        // The player: an arrowhead the way they face, breathing so the eye finds it.
-        let (cx, cy) = (ox + w.player.x * k, oy + w.player.y * k);
-        if ctx.time % 1.2 < 0.9 || !matches!(self.base, Screen::Hud) { arrow(pen, cx, cy, ctx.view.yaw); }
+        arrow(pen, ox + w.player.x * k, oy + w.player.y * k, ctx.view.yaw);
         pen.clip = clip;
     }
 
@@ -433,11 +463,14 @@ fn what_strikes_from_behind_has_an_arrow() {
 /// An arrowhead of whole pixels pointing along `face`, edged in ink.
 fn arrow(pen: &mut Pen, x: f32, y: f32, face: f32) {
     let (c, s) = (face.cos(), face.sin());
-    for (grow, col) in [(1f32, INK), (0., WHITE)] {
-        for j in -5..=5i32 { for i in -5..=5i32 {
-            let (fx, fy) = (i as f32 * c + j as f32 * s, -(i as f32) * s + j as f32 * c);
-            // Along the nose, and across it.
-            if fx <= 3.6 + grow && fx >= -2.4 - grow && fy.abs() <= (3.6 - fx) * 0.52 + grow * 0.6 { pen.rect(r((x + i as f32).floor(), (y + j as f32).floor(), 1., 1.), col); }
+    // A long nose and a split tail. Draw the outline first so it stands out over signs too.
+    for (grow, col) in [(1f32, INK), (0., [88, 255, 230, 255])] {
+        for j in -10..=10i32 { for i in -10..=10i32 {
+            let along = i as f32 * c + j as f32 * s;
+            let across = (j as f32 * c - i as f32 * s).abs();
+            if along >= -4. - grow && along + across * 2.5 <= 8. + grow * 2.7 && along + across >= -0.5 - grow * 1.5 {
+                pen.rect(r(x.floor() + i as f32, y.floor() + j as f32, 1., 1.), col);
+            }
         } }
     }
 }

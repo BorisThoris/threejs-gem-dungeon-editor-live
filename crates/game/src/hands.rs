@@ -329,7 +329,7 @@ impl Hands {
         if std::mem::take(&mut self.quick) && matches!(s.quick, 1..=6 | 8..=19) { i.bench = s.quick; }
         if i.heavy && !self.heavy_down && self.bow && s.toggle_heavy { self.prepared = !self.prepared; }
         self.heavy_down = i.heavy;
-        if !self.bow || !s.toggle_heavy || i.shove || i.next || i.prev || self.press.pause || self.press.inventory || self.press.map { self.prepared = false; }
+        if !self.bow || !s.toggle_heavy || i.shove || i.next || i.prev || self.press.pause || self.press.inventory { self.prepared = false; }
         if self.bow && s.toggle_heavy { (i.heavy, holds.1) = (self.prepared, self.prepared); }
         if i.mx == 0. && i.my == 0. && self.device != Device::Touch { self.running = false; }
         let p = Press { blow: holds.0, heavy: holds.1, power: holds.2, ..self.press };
@@ -478,6 +478,12 @@ mod tests {
             assert_eq!(h.take(HOLDS, &s).0.heavy, on);
             h.pad_release(Button::North);
             assert_eq!(h.take(0.01, &s).0.heavy, on);
+            h.key(KeyCode::Tab, true, false, &s, false);
+            let (i, p, _) = h.take(0.01, &s);
+            assert!(p.map && i.heavy == on);
+            h.key(KeyCode::Tab, true, true, &s, false);
+            assert!(!h.take(0.01, &s).1.map);
+            h.key(KeyCode::Tab, false, false, &s, false);
         }
     }
 

@@ -21,9 +21,12 @@ WebAssembly for the browser (WebGPU, or WebGL 2 where there is none).
 | Raise or lower the lantern | F | X |
 | Bar a doorway | B | B |
 | Belt | 1 to 4 | d-pad |
-| Satchel, map, pause | I, Tab, Esc | tap Back, right stick click, Start |
+| Satchel, cycle map, pause | I, Tab or M, Esc | tap Back, right stick click, Start |
 | Work ether: tap to use, hold for the next power | C | RB |
 | Mark a room, drop a key | G, X | hold right stick click, left stick click |
+
+Press Tab to switch from the corner map to a see-through map, then hide it, then bring it back. Play continues.
+The turquoise arrow points where you look. The white dot is your aim. For the full map and its key, choose Map in the pause menu.
 
 Every key can be changed in Options. Touch controls appear when a finger does. F11 is fullscreen.
 
