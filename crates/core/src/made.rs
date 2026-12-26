@@ -102,13 +102,50 @@ crate::pack::pack!(Making { what, room, lies, smith });
 
 impl Floor {
     pub fn made_of(&self, room: usize) -> Option<Made> { self.made.iter().find(|m| m.room == room).map(|m| m.what) }
+
+    /// Stockpiles go by the work that uses them. Reserve the middle of the yard for traffic,
+    /// and keep the piles away from furniture, walls and each other.
+    pub fn yard_heaps(&self) -> Vec<Lie> {
+        use crate::land::{H, Spot, W, YARD, dice};
+        if !self.is_land() || (self.w, self.h) != (W, H) { return vec![]; }
+        let Some(anvil) = self.things.iter().find(|t| t.kind == ThingKind::Anvil && self.room_of(t.x, t.y) == Spot::Yard as i32) else {
+            return vec![];
+        };
+        let (left, top, wide, high) = YARD;
+        let sources = [
+            (Stuff::Sand, (anvil.x, anvil.y), 14.),
+            (Stuff::Gravel, (left as f32, top as f32 + high as f32 * 0.4), 11.),
+            (Stuff::Earth, (left as f32 + wide as f32 * 0.25, (top + high) as f32), 16.),
+        ];
+        let center = left as f32 + wide as f32 * 0.5;
+        let mut heaps: Vec<Lie> = Vec::with_capacity(sources.len());
+        for (n, (stuff, (ax, ay), typical)) in sources.into_iter().enumerate() {
+            let mut best = None::<(f32, f32, f32)>;
+            for y in top + 1..top + high {
+                for x in left + 1..left + wide {
+                    let (px, py) = (x as f32 + 0.5, y as f32 + 0.5);
+                    let distance = (px - ax).hypotenuse(py - ay);
+                    if distance > 4. || (px - center).abs() < 2. || self.room_of(px, py) != Spot::Yard as i32 || !self.under_sky(px, py) { continue; }
+                    if self.things.iter().any(|t| !t.gone && (px - t.x).hypotenuse(py - t.y) < 1.15)
+                        || heaps.iter().any(|pile| (px - pile.x).hypotenuse(py - pile.y) < 2.5) { continue; }
+                    let score = distance + 2.4 * dice(self.seed ^ (n as u32 + 101), x, y);
+                    if best.is_none_or(|(last, _, _)| score < last) { best = Some((score, px, py)); }
+                }
+            }
+            if let Some((_, x, y)) = best {
+                let much = typical * (0.85 + 0.30 * dice(self.seed, -104, n as i32));
+                heaps.push(Lie { stuff, x, y, much, from: None });
+            }
+        }
+        heaps
+    }
 }
 
 impl World {
     /// Before anybody has set foot on the floor.
     pub(crate) fn lay_out(&mut self, crumbs: crate::crumbs::Crumbs) {
         self.crumbs_lie(crumbs);
-        if self.floor.is_land() { for (s, x, y, much) in crate::land::HEAPS { self.pour(s, x, y, much); }
+        if self.floor.is_land() { for pile in self.floor.yard_heaps() { self.pour(pile.stuff, pile.x, pile.y, pile.much); }
             if let Some(s) = crate::hill::Hill::of(self.seed).shows() { let (x, y) = crate::tuning::hill::HEAP; self.pour(s, x, y, crate::tuning::hill::HEAPED); }
             self.mounds_lie(); }
         else { self.earth_came(); }

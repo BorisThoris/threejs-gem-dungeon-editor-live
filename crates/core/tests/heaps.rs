@@ -171,10 +171,38 @@ fn the_yard_has_its_heaps_and_they_lie_still() {
     let mut w = World::above(3, Delver::ALL[0]);
     // Under one of them may be a little that came off the house, and it comes to rest on that first.
     wait(&mut w, 3.);
-    let had = land::HEAPS.map(|(s, _, _, much)| { let all = w.pools.all_of(s); assert!((-0.1..8.).contains(&(all - much)), "{s:?} {all}"); all });
+    let piles = w.floor.yard_heaps();
+    assert_eq!(piles.len(), 3);
+    let had: Vec<_> = piles.iter().map(|pile| {
+        let all = w.pools.all_of(pile.stuff);
+        assert!((-0.1..8.).contains(&(all - pile.much)), "{:?} {all}", pile.stuff);
+        all
+    }).collect();
     wait(&mut w, 15.);
-    for ((s, _, _, _), had) in land::HEAPS.into_iter().zip(had) { println!("{s:?} {:?}", shape(&w, s)); assert!((w.pools.all_of(s) - had).abs() < 0.2, "{s:?} {}", w.pools.all_of(s)); }
+    for (pile, had) in piles.iter().zip(had) {
+        println!("{:?} {:?}", pile.stuff, shape(&w, pile.stuff));
+        assert!((w.pools.all_of(pile.stuff) - had).abs() < 0.2, "{:?} {}", pile.stuff, w.pools.all_of(pile.stuff));
+    }
     assert_eq!(w.pools.awake(), 0);
+}
+
+#[test]
+fn the_yard_sets_its_stockpiles_beside_work_and_out_of_traffic() {
+    let mut plans = std::collections::BTreeSet::new();
+    for seed in gem_asked::seeds(24) {
+        let floor = Floor::land(seed);
+        let piles = floor.yard_heaps();
+        assert_eq!(piles, floor.yard_heaps(), "{seed}: changed on the same floor");
+        assert_eq!(piles.len(), 3, "{seed}: work without supplies");
+        for (pile, material) in piles.iter().zip([Stuff::Sand, Stuff::Gravel, Stuff::Earth]) {
+            assert_eq!(pile.stuff, material);
+            assert!(floor.under_sky(pile.x, pile.y) && floor.room_of(pile.x, pile.y) == land::Spot::Yard as i32);
+            assert!((pile.x - 56.).abs() >= 2. && pile.much > 8.);
+            assert!(floor.things.iter().all(|t| { let (dx, dy) = (pile.x - t.x, pile.y - t.y); dx * dx + dy * dy >= 1.15 * 1.15 }));
+        }
+        plans.insert(piles.iter().map(|pile| (pile.x as i32, pile.y as i32)).collect::<Vec<_>>());
+    }
+    assert!(plans.len() >= 3, "the same stockpiles were laid everywhere");
 }
 
 /// What a hand can be laid on is there for everybody: feet go up it, a line stops in it, and over it one sees.
