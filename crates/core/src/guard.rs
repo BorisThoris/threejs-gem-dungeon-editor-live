@@ -16,8 +16,9 @@ impl Player {
 impl World {
     /// A right-button tap opens a brief defense. Holding past it commits to the weapon's heavier move.
     /// With a shield the button brings up its boards. A left-button release commits the drawn blow.
-    pub(crate) fn combat_input(&mut self, mut input: Input) -> Input {
-        let right = input.combat && !input.attack && !input.offhand;
+    pub(crate) fn combat_input(&mut self, mut input: Input, primary: bool) -> Input {
+        if primary && !input.attack { input.combat = false; }
+        let right = input.combat && !primary && !input.attack && !input.offhand;
         let cancel = input.kick || input.next || input.prev || input.offhand || input.use_ || input.bag || input.slot != 0;
         if self.player.act == Act::Charge {
             let p = &mut self.player;

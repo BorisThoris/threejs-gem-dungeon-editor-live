@@ -538,8 +538,9 @@ impl World {
             self.sim.pitch = input.pitch.clamp(-1.3, 1.3);
             self.sim.pitch += self.player.wounds.waver(self.time);
             let input = self.item_step(input);
+            let primary = input.combat && input.attack;
             let input = self.choose_weapon_hand(&input);
-            let input = self.combat_input(input);
+            let input = self.combat_input(input, primary);
             let hands = self.hands(&input);
             self.actions(&hands);
             self.torches_step();

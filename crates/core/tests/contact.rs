@@ -287,3 +287,17 @@ fn the_drawn_blow_survives_an_exact_save() {
     }
     assert_eq!(w.save_differs(&copy), None);
 }
+
+#[test]
+fn the_primary_button_can_still_lower_a_right_hand_shield() {
+    use gem_core::wield::{Hand, Support};
+    let mut w = before(1.3, 0., |_| {});
+    w.lab_shield(None);
+    assert!(w.ready_support(Hand::Right, Support::Shield).is_empty());
+    let aim = Some(w.player.face);
+    w.step(&Input { combat: true, attack: true, aim, ..Input::default() });
+    assert!(w.player.shield_lowered(Hand::Right));
+    w.step(&Input { aim, ..Input::default() });
+    w.step(&Input { combat: true, aim, ..Input::default() });
+    assert!(!w.player.shield_lowered(Hand::Right));
+}

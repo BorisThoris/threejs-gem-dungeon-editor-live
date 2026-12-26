@@ -566,6 +566,20 @@ mod tests {
         }
     }
 
+    #[test]
+    fn the_right_mouse_button_and_offhand_key_send_separate_inputs() {
+        let s = settings();
+        let mut h = hands();
+        h.click(1, true);
+        let (i, p, _) = h.take(0.01, &s);
+        assert!(i.combat && p.combat && !i.attack && !i.offhand);
+        h.click(1, false);
+        let key = keys::key(s.keys[Bind::Offhand as usize]).unwrap();
+        h.key(key, true, false, &s, false);
+        let (i, p, _) = h.take(0.01, &s);
+        assert!(i.offhand && p.offhand && !i.combat);
+    }
+
     /// Pressed and let go within one picture it is a blow and nothing is held; kept down it is both, whichever hand it is. So is the power.
     #[test]
     fn a_tap_is_not_held() {
