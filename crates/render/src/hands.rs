@@ -113,6 +113,25 @@ impl Fit {
     /// Where that is on the screen, -1 to 1 to the right and up.
     pub(crate) fn seen(&self, v: V) -> (f32, f32) { let p = self.put(v); (p.1 / p.0 / self.tan.0, p.2 / p.0 / self.tan.1) }
 }
+/// Bring the point onto the blow's line at extension, then ease the grip back
+/// through the authored recovery. The advance and the weapon's proportions stay in the pose.
+fn follow_point(fit: Fit, tip: V, left: bool, lean: (f32, f32), u: f32) -> V {
+    let (from, land, back) = (2. / 7., 3. / 7., 5. / 7.);
+    let blend = smooth((u - from) / (land - from)) * (1. - smooth((u - land) / (back - land)));
+    let V(ahead, right, up) = fit.put(tip);
+    let side = if left { -1. } else { 1. };
+    V(0., (ahead * lean.0.tan() * side - right) / fit.scale, (ahead * lean.1.tan() - up) / fit.scale) * blend
+}
+
+/// Keep the sleeve at the near end of the forearm while the grip and point line up.
+fn bend_point(parts: &mut [gem_matter::Part], root: f32, lean: V) {
+    let turn = |v: V| v + lean * v.0;
+    for part in parts {
+        part.at = part.at + lean * (part.at.0 - root);
+        part.turn = gem_matter::R(turn(part.turn.0), turn(part.turn.1), turn(part.turn.2));
+    }
+}
+
 /// How far to the right the middle of what is seen of it is, at one unit ahead.
 fn middle(f: Figure) -> f32 {
     static ALL: [OnceLock<f32>; Figure::ALL.len()] = [const { OnceLock::new() }; Figure::ALL.len()];
@@ -352,7 +371,6 @@ impl Hands {
         let turn = draw_turn + settled * (sway.0 * 0.003 + gait * step.sin() * 0.017);
         let tilt = draw_tilt + settled * (sway.1 * 0.003 - breath * 0.018) - rest * 0.30;
         let view = cam;
-        let cam = &view.turned(p.swing.lean.0 * goes + turn, p.swing.lean.1 * goes + tilt);
         let u = if matches!(act, Do::Attack | Do::Open | Do::Stir | Do::Dive | Do::Charge) && !gun && p.swing.bounces() && t > p.swing.met {
             // The same way back that it came, fast at first.
             let (met, k) = (if p.swing.met < wind { p.swing.met / wind * 3. / 7. } else { 3. / 7. + (p.swing.met - wind) / recover * 4. / 7. }, ((t - p.swing.met) / (whole - p.swing.met).max(0.1)).min(1.));
@@ -365,6 +383,17 @@ impl Hands {
             else if weapon.needs_both_hands() { (0.32, 0.22) } else { (0.24, 0.12) };
         let shift = V(-closer * settled, (bx + sway.0) * k + rest * 0.12,
             -(by + breath + sway.1 + sink) * k - low - sag + settled * lift) + draw_shift;
+        let point = (weapon == p.weapon && matches!(act, Do::Attack | Do::Open | Do::Charge) && t < whole)
+            .then(|| p.thrust_tip(u)).flatten();
+        let bend = point.and_then(|tip| {
+            let fit = Fit::of(f, view.tan);
+            let by = follow_point(fit, tip + shift, left, p.swing.lean, u);
+            let (V(wrist, _, _), _) = gem_matter::hands::grip(f, act, u);
+            let root = wrist - 0.78;
+            (by != V::default()).then(|| (root, by * (1. / (tip.0 - root).max(0.35))))
+        });
+        let lean = if point.is_some() { (0., 0.) } else { p.swing.lean };
+        let cam = &view.turned(lean.0 * goes + turn, lean.1 * goes + tilt);
         if dropped {
             let f = Figure::ArmSatchelRight;
             let grip = V(0.72, 0.25, -0.28) + draw_shift;
@@ -375,10 +404,11 @@ impl Hands {
         let shaped = made.is_some() || matches!(weapon, Weapon::Greatsword | Weapon::Maul);
         if present && !planted && !stowed {
             let b = self.arm(f, Some(weapon), p, bled);
-            if shaped {
+            if shaped || bend.is_some() {
                 let mut parts = std::mem::take(&mut out.spare[0]);
                 pose(f, act, u, &mut parts);
-                shape(&mut parts, weapon, made, act, u, true);
+                if shaped { shape(&mut parts, weapon, made, act, u, true); }
+                if let Some((root, lean)) = bend { bend_point(&mut parts, root, lean); }
                 out.held_as_on(f, f, b, &parts, shift, cam, glow, hot, left);
                 out.spare[0] = parts;
             } else { out.held_on(f, b, act, u, shift, cam, glow, hot, left); }
@@ -398,6 +428,7 @@ impl Hands {
             let mut parts = std::mem::take(&mut out.spare[0]);
             mounted(head, if open { Do::Open } else { Do::Idle }, at, turn, &mut parts);
             if shaped { shape(&mut parts, weapon, made, act, u, false); }
+            if let Some((root, lean)) = bend { bend_point(&mut parts, root, lean); }
             out.held_as_on(f, head, self.arm(head, None, p, 0), &parts, shift, cam, glow, hot, left);
             out.spare[0] = parts;
         }
@@ -584,6 +615,33 @@ mod tests {
     }
 
     /// Upright, wide or as it was framed: a hand is as tall for its width as ever, and comes up from the lower edge.
+    #[test]
+    fn a_thrust_brings_either_hand_to_the_same_line() {
+        let mut p = gem_core::Player::default();
+        p.weapon = Weapon::Spear;
+        p.weapons.push(Weapon::Spear);
+        let land = 3. / 7.;
+        let tip = p.thrust_tip(land).expect("a stock spear has a modeled point");
+        for tan in [(1., 0.56), (0.72, 0.58), (1.7, 0.63)] {
+            let fit = Fit::of(Figure::ArmSpear, tan);
+            let lean = (0.11f32, -0.07f32);
+            for left in [false, true] {
+                let by = follow_point(fit, tip, left, lean, land);
+                let root = 1.;
+                let mut parts = [gem_matter::Part { at: V(root, 0.3, -0.5), turn: gem_matter::R::ID }, gem_matter::Part { at: tip, turn: gem_matter::R::ID }];
+                let sleeve = parts[0].at;
+                bend_point(&mut parts, root, by * (1. / (tip.0 - root)));
+                assert_eq!(parts[0].at, sleeve);
+                let (x, y) = fit.seen(parts[1].at);
+                let x = if left { -x } else { x };
+                assert!((x - lean.0.tan() / tan.0).abs() < 1e-5 && (y - lean.1.tan() / tan.1).abs() < 1e-5);
+                assert_eq!(by.0, 0., "the fitted pose keeps its reach");
+                assert_eq!(follow_point(fit, tip, left, lean, 2. / 7.), V::default());
+                assert_eq!(follow_point(fit, tip, left, lean, 5. / 7.), V::default());
+            }
+        }
+    }
+
     #[test]
     fn a_hand_keeps_its_proportions_in_any_window() {
         let close = |a: f32, b: f32| (a - b).abs() < 1e-3;

@@ -107,6 +107,7 @@ Its length and shape come from the same pattern as the picture. The edge enters 
 A block jolts the shield arm that caught it and opens a short counter with the weapon in the other hand.
 An intact crate can catch the edge on its way to a low target. A swing that clears the crate can still land.
 At close range a thrust can line up with a body already under the sight. Cover and shields test that same line.
+The held point moves onto that line through extension, holds there at impact, then withdraws with its grip.
 A point through a gap spends its force on the body. A square hit on plate can skid and throw the point back.
 The weapon recoils when hard material stops it. Stone pushes it back more sharply than wood.
 

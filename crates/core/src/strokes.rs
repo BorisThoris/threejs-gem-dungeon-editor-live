@@ -181,6 +181,7 @@ impl World {
                     if t.kind == ThingKind::Line && heavy && matches!(w, Bill | Flail | Spear) { self.tug_chain(i); break; }
                     // Aimed at what bears a flame, it cuts that. At any other height it goes through the fire, and that stops nothing.
                     if fire && !self.below_flame(i, (t.x - x).hypotenuse(t.y - y)) { contact = before; self.light_blade(0.8); continue; }
+                    if let (Some(p), Some(t)) = (aim, exact) { self.follows_point(p, &t); }
                     let cut = aim.filter(|_| exact.is_some()).map_or_else(|| self.aimed_at(a, point, z), |p| p.cut(if self.floor.tall { z } else { 0. }));
                     self.lets_out();
                     self.chip(i, damage, a, cut);
@@ -210,7 +211,10 @@ impl World {
                     let damage = if receive { damage + (incoming / RECEIVE).smaller(RECEIVE_MAX) as i32 } else { damage };
                     let force = if wheel { HAMMER_THROW } else if pull { -BRACE } else if receive || blunt && !close { BRACE } else { RECOVER };
                     if guarded && (pull || w == Maul && !heavy && !close) { self.shield_shoves(m, a); }
-                    let cut = if let Some(p) = aim.filter(|_| exact.is_some()) { p.cut(if self.floor.tall { m.z } else { 0. }) }
+                    let cut = if let (Some(p), Some(t)) = (aim, exact) {
+                        self.follows_point(p, &t);
+                        p.cut(if self.floor.tall { m.z } else { 0. })
+                    }
                         else { touch.as_ref().map_or_else(|| self.aimed_at(if point { face } else { a }, point, m.z), |t| self.cuts_from(m, t)) };
                     // The wheel carries them out with the head even if the blow kills them.
                     // Give it the first step here and leave the rest to the fall.

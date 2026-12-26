@@ -37,11 +37,16 @@ const TO: f32 = 4. / 7.;
 const LANDS: f32 = 3. / 7.;
 
 struct Path { lines: [Line; STEPS + 1], grips: [(V, R); STEPS + 1], end: V }
-fn line((at, turn): (V, R), end: V, length: f32, width: f32) -> Line {
-    let on = |v: V| (v.1 / v.0.larger(0.1) * SEEN, v.2 / v.0.larger(0.1) * SEEN);
+fn seen(v: V) -> (f32, f32) { (v.1 / v.0.larger(0.1) * SEEN, v.2 / v.0.larger(0.1) * SEEN) }
+
+fn tip((at, turn): (V, R), end: V, length: f32, width: f32) -> V {
+    at + turn.go(V(end.0 * width, end.1 * width, end.2 * length))
+}
+
+fn line(grip @ (at, turn): (V, R), end: V, length: f32, width: f32) -> Line {
     Line {
-        hand: on(at + turn.go(V(0., 0., GUARD * length))),
-        tip: on(at + turn.go(V(end.0 * width, end.1 * width, end.2 * length))),
+        hand: seen(at + turn.go(V(0., 0., GUARD * length))),
+        tip: seen(tip(grip, end, length, width)),
     }
 }
 fn path(f: Figure, act: Act) -> &'static Path {
@@ -96,6 +101,24 @@ fn along(l: &Line, p: (f32, f32)) -> f32 {
     ((p.0 - l.hand.0) * x + (p.1 - l.hand.1) * y) / (x * x + y * y).larger(1e-4)
 }
 
+impl crate::Player {
+    /// The tip of a modeled thrust, at this moment in the weapon's pose.
+    pub fn thrust_tip(&self, u: f32) -> Option<V> {
+        let weapon = self.weapon;
+        if self.arms.casting || !self.points_first() || self.gear.blades[weapon as usize].broke != crate::snaps::Broke::No { return None; }
+        let act = self.blow_motion(weapon);
+        match (weapon, act) {
+            (Weapon::Spear, Act::Attack | Act::Open | Act::Charge)
+            | (Weapon::Greatsword | Weapon::Knife, Act::Attack | Act::Charge)
+            | (Weapon::Sword, Act::Open) => {}
+            _ => return None,
+        }
+        let figure = self.gear.like(weapon).arm();
+        let (length, width) = crate::make::proportions(weapon, self.loot.get(weapon));
+        Some(tip(gem_matter::hands::grip(figure, act, u), path(figure, act).end, length, width))
+    }
+}
+
 impl World {
     /// The arm that is drawn, if it sweeps an edge.
     fn sweeps(&self) -> Option<(Figure, Act)> {
@@ -104,26 +127,26 @@ impl World {
         if p.thrusts() && !p.arms.charged() || p.points_first() || w.info().balls > 0 || p.arms.casting || p.arms.beat >= 2 || w == Weapon::Bow { return None; }
         Some((p.gear.like(w).arm(), p.blow_motion(w)))
     }
-    /// The point's aim comes from the same model, wrist and blade proportions as the drawn weapon.
+    /// The same point on the fitted weapon that draws its first-person thrust.
     pub(crate) fn thrust_point(&self, reach: f32) -> Option<Point> {
         let p = &self.player;
-        if p.arms.casting || !p.points_first() || p.gear.blades[p.weapon as usize].broke != crate::snaps::Broke::No { return None; }
-        let motion = p.blow_motion(p.weapon);
-        match (p.weapon, motion) {
-            (Weapon::Spear, Act::Attack | Act::Open | Act::Charge)
-            | (Weapon::Greatsword | Weapon::Knife, Act::Attack | Act::Charge)
-            | (Weapon::Sword, Act::Open) => {}
-            _ => return None,
-        }
-        let figure = p.gear.like(p.weapon).arm();
-        let path = path(figure, motion);
-        let (length, width) = crate::make::proportions(p.weapon, p.loot.get(p.weapon));
-        let tip = line(gem_matter::hands::grip(figure, motion, LANDS), path.end, length, width).tip;
+        let tip = seen(p.thrust_tip(LANDS)?);
         let e = self.eye_on(0., (0., 0.));
         let side = if p.weapon_hand() == crate::wield::Hand::Left { -tip.0 } else { tip.0 };
         let from = V(0., 0., COVER_SHOULDER + END);
         let to = (e.ahead + e.right * side + e.up * tip.1) * reach + from;
         Some(Point { eye: e.at - from, dir: to.norm(), far: to.len() + END })
+    }
+
+    /// Where the line actually met something, in the player's view. Keeps the pose
+    /// on the line through the impact pause and carries that angle into recovery.
+    pub(crate) fn follows_point(&mut self, point: Point, touch: &Touch) {
+        if self.player.act != crate::Act::Attack { return; }
+        let e = self.eye_on(0., (0., 0.));
+        let at = point.eye + point.dir * touch.far - e.at;
+        let ahead = at.dot(e.ahead).larger(ARM);
+        let angle = |across: f32| (across / ahead).arctangent().clamp(-POINT_LEAN, POINT_LEAN);
+        self.player.swing.lean = (angle(at.dot(e.right)), angle(at.dot(e.up)));
     }
 
     /// Up close, bring the point along the sight when there is a grain under it.

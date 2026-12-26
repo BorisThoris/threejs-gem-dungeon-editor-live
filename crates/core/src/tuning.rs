@@ -3785,6 +3785,8 @@ pub mod contact {
     pub const COVER_SHOULDER: f32 = 0.55;
     /// Maximum horizontal distance for a thrust to converge on a grain under the sight.
     pub const POINT_SIGHT: f32 = 1.4;
+    /// The wrist follows a struck point this far from the sight, in radians.
+    pub const POINT_LEAN: f32 = 0.30;
     pub const COVER_HEIGHT: (f32, f32) = (0.25, 1.65);
     /// How far from the middle a grain is present, in grain widths.
     pub const COVER_GRAIN: f32 = 1.2;
