@@ -106,7 +106,7 @@ impl Studio {
         let pause = Press { pause: true, ..Default::default() };
         let (open, down) = match a.get("--screen") {
             Some("pause") => (pause, None), Some("handbook") => (pause, Some(3)), Some("options") => (pause, Some(4)),
-            Some("satchel") => (Press { inventory: true, ..Default::default() }, None), Some("map") => (Press { map: true, ..Default::default() }, None),
+            Some("satchel") => (Press { inventory: true, ..Default::default() }, None), Some("map") => (pause, Some(2)),
             _ => return,
         };
         let mut press = |p: Press| { self.frame(1. / 60., p); for _ in 0..40 { self.frame(1. / 60., Press::default()); } };
@@ -728,7 +728,7 @@ fn main() {
             s.wait(&a);
             for k in a.get("--press").unwrap_or("").split_whitespace() {
                 let mut p = Press::default();
-                match k { "up" => p.up = true, "down" => p.down = true, "left" => p.left = true, "right" => p.right = true, "accept" => p.accept = true, "back" => p.back = true, "pause" => p.pause = true, _ => { s.save(&format!("{}-{k}.png", a.0[1].trim_end_matches(".png"))); continue; } }
+                match k { "up" => p.up = true, "down" => p.down = true, "left" => p.left = true, "right" => p.right = true, "accept" => p.accept = true, "back" => p.back = true, "pause" => p.pause = true, "map" => p.map = true, _ => { s.save(&format!("{}-{k}.png", a.0[1].trim_end_matches(".png"))); continue; } }
                 s.frame(1. / 60., p);
                 for _ in 0..if k == "pause" || k == "accept" { 40 } else { 8 } { s.frame(1. / 60., Press::default()); }
             }
