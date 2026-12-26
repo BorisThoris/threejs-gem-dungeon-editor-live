@@ -539,6 +539,7 @@ impl World {
             self.sim.pitch += self.player.wounds.waver(self.time);
             let input = self.item_step(input);
             let input = self.choose_weapon_hand(&input);
+            let input = self.combat_input(input);
             let hands = self.hands(&input);
             self.actions(&hands);
             self.torches_step();
@@ -616,7 +617,7 @@ impl World {
         if p.swing.hold > 0. { p.swing.hold -= DT; } else { p.act_t += DT; }
         let len = input.mx.hypotenuse(input.my);
         let (mut mx, mut my) = if len > 1. { (input.mx / len, input.my / len) } else { (input.mx, input.my) };
-        let busy = matches!(p.act, Act::Attack | Act::Kick);
+        let busy = matches!(p.act, Act::Attack | Act::Kick | Act::Parry | Act::Charge);
         let using = p.using.is_some();
         p.moving = len > 0.1;
         p.sprinting = p.moving && input.sprint && !busy && !using;
@@ -649,6 +650,7 @@ impl World {
         (p.vx, p.vy) = ((p.x - p.px) / DT, (p.y - p.py) / DT);
         p.act = match p.act {
             Act::Attack if p.act_t < p.swing_times().0 + 0.2 => Act::Attack,
+            Act::Parry | Act::Charge => p.act,
             Act::Kick if p.act_t < kick::LASTS => Act::Kick,
             Act::Hurt if p.act_t < 0.28 => Act::Hurt,
             was => {
@@ -760,7 +762,7 @@ impl World {
             }
             self.player.arms.steadied = !kick && !self.player.arms.heavy && self.surveyor_rest();
             let p = &mut self.player;
-            p.act_t = 0.;
+            p.act_t = if !kick && input.combat && p.arms.heavy { p.swing_times().0 * crate::tuning::guard::DRAWN } else { 0. };
             self.sim.struck = false;
             p.swing = Default::default();
             if kick { p.arms.beat = 0; p.arms.taps = 0; p.arms.rang = false; p.act = Act::Kick; p.kick_at = time + kick::WINDUP + kick::RECOVERY * sore; }
@@ -1540,6 +1542,7 @@ impl World {
     }
     /// It is in hand now, blow or no blow: what was there may have been laid down or broken in the middle of one.
     pub(crate) fn draws(&mut self, w: Weapon) {
+        if matches!(self.player.act, Act::Parry | Act::Charge) { self.player.act = Act::Idle; }
         self.clear_other_weapon(w);
         self.player.arms.clear_grip();
         self.player.draw_weapon(w);

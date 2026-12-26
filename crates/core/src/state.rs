@@ -9,8 +9,14 @@ use crate::map::{Floor, MobKind};
 use crate::pack::{pack, pack_enum};
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
-pub enum Act { #[default] Idle, Walk, Run, Attack, Kick, Hurt, Dead }
-pack_enum!(Act { Idle, Walk, Run, Attack, Kick, Hurt, Dead });
+pub enum Act { #[default] Idle, Walk, Run, Attack, Kick, Hurt, Dead, Parry, Charge }
+const ACTS: [Act; 9] = [Act::Idle, Act::Walk, Act::Run, Act::Attack, Act::Kick, Act::Hurt, Act::Dead, Act::Parry, Act::Charge];
+impl crate::pack::Pack for Act {
+    fn put(&self, out: &mut crate::pack::Out) { out.byte(*self as u8); }
+    fn get(input: &mut crate::pack::In) -> Option<Self> { ACTS.get(input.byte()? as usize).copied() }
+    // The two new poses use spare discriminants in the existing one-byte field.
+    fn shape(s: &mut crate::pack::Shape) { s.named(concat!(module_path!(), "::Act Idle Walk Run Attack Kick Hurt Dead"), |_| {}); }
+}
 
 #[derive(Clone, Debug, Default)]
 pub struct Player {
@@ -503,13 +509,15 @@ pub struct Input {
     /// Down for as long as the button is: a tap works the power to hand, and holding brings the next.
     pub power: bool,
     pub heavy: bool, pub bench: u8,
+    /// The new combat buttons: with attack, draw back a melee blow; on its own, defend or use the weapon's special.
+    pub combat: bool,
 }
 impl Input {
     /// The same, where a number that is none counts for nothing.
     pub(crate) fn sane(&self) -> Input { let n = |v: f32| if v.is_finite() { v } else { 0. }; Input { mx: n(self.mx), my: n(self.my), pitch: n(self.pitch), aim: self.aim.filter(|a| a.is_finite()), ..*self } }
 }
 impl Default for Input {
-    fn default() -> Self { Self { mx: 0., my: 0., pitch: 0., aim: None, sprint: false, attack: false, offhand: false, kick: false, use_: false, lamp: false, bar: false, mark: false, drop_key: false, next: false, prev: false, slot: 0, toss: false, toss_force: 0, bag: false, power: false, heavy: false, bench: 0 } }
+    fn default() -> Self { Self { mx: 0., my: 0., pitch: 0., aim: None, sprint: false, attack: false, offhand: false, kick: false, use_: false, lamp: false, bar: false, mark: false, drop_key: false, next: false, prev: false, slot: 0, toss: false, toss_force: 0, bag: false, power: false, heavy: false, bench: 0, combat: false } }
 }
 
 /// Where the player's eyes are pointed. The shell owns it, so looking is as smooth as the screen; the rules only ever hear

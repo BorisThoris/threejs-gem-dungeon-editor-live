@@ -174,15 +174,15 @@ pub struct Given { mx: u32, my: u32, pitch: u32, aim: Option<u32>, /// The butto
 impl From<&Input> for Given {
     fn from(i: &Input) -> Given {
         // Every field by name: a new one that is not on the tape would be a run that does not play back.
-        let Input { mx, my, pitch, aim, sprint, attack, kick, use_, lamp, bar, mark, drop_key, next, prev, slot, toss, toss_force, bag, power, heavy, offhand, bench } = *i;
-        let down = [sprint, attack, kick, use_, lamp, bar, mark, drop_key, next, prev, power, toss, bag, heavy, offhand].iter().enumerate().fold(((slot & 63 | (toss_force & 3) << 6) as u32) << 16 | (bench as u32) << 24, |n, (k, on)| n | (*on as u32) << k);
+        let Input { mx, my, pitch, aim, sprint, attack, kick, use_, lamp, bar, mark, drop_key, next, prev, slot, toss, toss_force, bag, power, heavy, offhand, bench, combat } = *i;
+        let down = [sprint, attack, kick, use_, lamp, bar, mark, drop_key, next, prev, power, toss, bag, heavy, offhand, combat].iter().enumerate().fold(((slot & 63 | (toss_force & 3) << 6) as u32) << 16 | (bench as u32) << 24, |n, (k, on)| n | (*on as u32) << k);
         Given { mx: mx.to_bits(), my: my.to_bits(), pitch: pitch.to_bits(), aim: aim.map(f32::to_bits), down }
     }
 }
 impl Given {
     pub fn input(&self) -> Input {
         let (f, d) = (f32::from_bits, |k: u32| self.down >> k & 1 == 1);
-        Input { mx: f(self.mx), my: f(self.my), pitch: f(self.pitch), aim: self.aim.map(f), sprint: d(0), attack: d(1), kick: d(2), use_: d(3), lamp: d(4), bar: d(5), mark: d(6), drop_key: d(7), next: d(8), prev: d(9), power: d(10), toss: d(11), bag: d(12), heavy: d(13), offhand: d(14), bench: (self.down >> 24) as u8, slot: (self.down >> 16 & 63) as u8, toss_force: (self.down >> 22 & 3) as u8 }
+        Input { mx: f(self.mx), my: f(self.my), pitch: f(self.pitch), aim: self.aim.map(f), sprint: d(0), attack: d(1), kick: d(2), use_: d(3), lamp: d(4), bar: d(5), mark: d(6), drop_key: d(7), next: d(8), prev: d(9), power: d(10), toss: d(11), bag: d(12), heavy: d(13), offhand: d(14), combat: d(15), bench: (self.down >> 24) as u8, slot: (self.down >> 16 & 63) as u8, toss_force: (self.down >> 22 & 3) as u8 }
     }
 }
 

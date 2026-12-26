@@ -315,7 +315,7 @@ impl Game {
             let guest = self.ui.visiting_pack();
             if guest && (hands.input.bag || hands.press.inventory) { self.ui.leave_pack(); }
             let input = Input { bag: !guest && (hands.input.bag || hands.press.inventory), ..Default::default() };
-            let press = Press { blow: false, power: false, heavy: false, ..hands.press };
+            let press = Press { blow: false, power: false, heavy: false, combat: false, ..hands.press };
             self.step(dt.min(0.1), &Hands { input, press, look: (0., 0.), ..*hands });
             if hands.input.mx != 0. || hands.input.my != 0. { self.ui.leave_pack(); }
         } else { self.step(dt.min(0.1), hands); }
@@ -629,15 +629,16 @@ fn pressed(w: &World, view: &View, p: &Input, hands: &Hands, playing: bool, help
     // What was thrown out of the satchel's window goes all the same, to where the eyes were left.
     if !playing { return if p.bench != 0 { Input { bench: p.bench, aim: Some(view.yaw), pitch: view.pitch, ..Input::default() } } else if p.toss { Input { slot: p.slot, toss: true, toss_force: p.toss_force, aim: Some(view.yaw), pitch: view.pitch, ..Input::default() } } else { Input::default() }; }
     let (s, c) = view.yaw.sin_cos();
+    let attack = if h.combat { h.attack } else { p.attack | h.attack };
     Input {
-        mx: -s * h.mx - c * h.my, my: c * h.mx - s * h.my, pitch: view.pitch, aim: Some(view.yaw + if hands.device == Device::Keyboard || !helps { 0. } else { assist(w, view.yaw) }), sprint: h.sprint, attack: p.attack | h.attack, offhand: p.offhand | h.offhand, kick: p.kick | h.kick, use_: p.use_ | h.use_, lamp: p.lamp | h.lamp,
+        mx: -s * h.mx - c * h.my, my: c * h.mx - s * h.my, pitch: view.pitch, aim: Some(view.yaw + if hands.device == Device::Keyboard || !helps { 0. } else { assist(w, view.yaw) }), sprint: h.sprint, attack, combat: p.combat | h.combat, offhand: p.offhand | h.offhand, kick: p.kick | h.kick, use_: p.use_ | h.use_, lamp: p.lamp | h.lamp,
         bar: p.bar | h.bar, mark: p.mark | h.mark, drop_key: p.drop_key | h.drop_key, bag: p.bag | h.bag, next: p.next | h.next, prev: p.prev | h.prev, slot: if h.slot > 0 { h.slot } else { p.slot }, toss: if h.slot > 0 { h.toss } else { p.toss }, toss_force: if h.slot > 0 { h.toss_force } else { p.toss_force }, power: p.power | h.power, heavy: p.heavy | h.heavy, bench: if p.bench != 0 { p.bench } else { h.bench },
     }
 }
 /// What is left of it for the next step, once one has had it. A long picture has several steps in it: what was only tapped is in the
 /// first of them, as it is where pictures are short, and what is kept down is in all.
 fn still_down(p: &Input, press: &Press, held: bool) -> Input {
-    Input { mx: p.mx, my: p.my, aim: p.aim, pitch: p.pitch, sprint: p.sprint, attack: press.blow && held, offhand: press.offhand && held, heavy: press.heavy && held, power: press.power && held, ..Input::default() }
+    Input { mx: p.mx, my: p.my, aim: p.aim, pitch: p.pitch, sprint: p.sprint, attack: press.blow && held, combat: press.combat && held, offhand: press.offhand && held, heavy: press.heavy && held, power: press.power && held, ..Input::default() }
 }
 /// What is said just now, to be heard.
 fn voiced(e: &gem_talk::Ears) -> impl Iterator<Item = Event> { e.voice.iter().map(|s| Event { kind: Ev::Speaks, x: s.x, y: s.y, n: s.note, h: 1.5, ..Event::default() }) }

@@ -98,7 +98,7 @@ pub struct Session<W> {
     seats: [Option<Seat>; SEATS], streams: [Stream; SEATS],
     now: u64, was: u64, turns: u32, no: u32, /// Steps taken, and the one this world was read after.
     cur: u32, base: u32,
-    delay: u32, hold: Input, todo: VecDeque<Between>, gauge: Gauge, /// How much lies ready with everybody, by the host's word.
+    delay: u32, hold: Input, combat_held: Option<bool>, todo: VecDeque<Between>, gauge: Gauge, /// How much lies ready with everybody, by the host's word.
     usual: Option<f32>, calm: u32, calm_for: u32, grown: u32, shrunk: Option<u32>,
     since: u32, lost: bool, load: Option<Load>, got: Got, fails: u32, /// How far the host is.
     far: u32, /// The last step of this machine's own that the host has.
@@ -110,7 +110,7 @@ pub struct Session<W> {
 impl<W: Party> Session<W> {
     fn begin(who: Me, me: usize, stage: Stage) -> Session<W> {
         Session { me, host: 0, reign: 0, secret: 0, who, stage, to: Peer::default(), opens: Opens::default(), rests: false, ready: false, seats: [const { None }; SEATS], streams: Default::default(), now: 0, was: 0, turns: 0, no: 0, cur: 0, base: 0,
-            delay: DELAY, hold: Input::default(), todo: VecDeque::new(), gauge: Gauge::default(), usual: None, calm: 0, calm_for: CALM, grown: 0, shrunk: None, since: 0, lost: false, load: None, got: Got::default(), fails: 0, far: 0, acked: 0, came_at: 0, bye: false, rolls: 0, saves: 0,
+            delay: DELAY, hold: Input::default(), combat_held: None, todo: VecDeque::new(), gauge: Gauge::default(), usual: None, calm: 0, calm_for: CALM, grown: 0, shrunk: None, since: 0, lost: false, load: None, got: Got::default(), fails: 0, far: 0, acked: 0, came_at: 0, bye: false, rolls: 0, saves: 0,
             marks: VecDeque::new(), waits: None, told: vec![], room: vec![], wrong: None, events: vec![] }
     }
     /// The first of a party, in a world that has them at seat 0 and nobody else.
@@ -132,6 +132,7 @@ impl<W: Party> Session<W> {
         (self.was, self.now) = (if self.turns == 0 { now } else { self.now }, now.max(self.now));
         self.turns = self.turns.wrapping_add(1);
         self.hold = merged(&self.hold, given);
+        self.combat_held = given.combat.then_some(given.attack);
         line.now(self.now);
         let mut went = Went::default();
         let mut room = std::mem::take(&mut self.room);
@@ -199,8 +200,10 @@ impl<W: Party> Session<W> {
         let mine = &mut self.streams[self.me];
         while mine.last() < self.cur + self.delay {
             let n = self.todo.len().min(DOES);
-            mine.push(Item { held: (&self.hold).into(), does: self.todo.drain(..n).collect(), note: Note::Plays });
-            // By name what stays: a press that is forgotten here would be pressed again in every step from then on.
+            let mut input = self.hold;
+            if !input.combat && let Some(attack) = self.combat_held { (input.combat, input.attack) = (true, attack); }
+            mine.push(Item { held: (&input).into(), does: self.todo.drain(..n).collect(), note: Note::Plays });
+            // Presses are consumed once; a button still down is sampled separately each step.
             let Input { mx, my, pitch, aim, sprint, power, .. } = self.hold;
             self.hold = Input { mx, my, pitch, aim, sprint, power, ..Input::default() };
         }
@@ -325,10 +328,10 @@ impl<W: Party> Session<W> {
 /// The newest of what is held down, and every press that has not been given yet.
 fn merged(a: &Input, b: &Input) -> Input {
     // Every field by name: a new one that is not here would be a press that is lost.
-    let Input { mx, my, pitch, aim, sprint, attack, kick, use_, lamp, bar, mark, drop_key, bag, next, prev, slot, toss, toss_force, power, heavy, offhand, bench } = *b;
+    let Input { mx, my, pitch, aim, sprint, attack, kick, use_, lamp, bar, mark, drop_key, bag, next, prev, slot, toss, toss_force, power, heavy, offhand, bench, combat } = *b;
     // A slot and whether what is in it is thrown are one press.
     let (slot, toss, toss_force) = if slot > 0 { (slot, toss, toss_force) } else { (a.slot, a.toss, a.toss_force) };
-    Input { mx, my, pitch, aim, sprint, power, slot, toss, toss_force, bench: if bench > 0 { bench } else { a.bench }, heavy: a.heavy | heavy, attack: a.attack | attack, offhand: a.offhand | offhand, kick: a.kick | kick, use_: a.use_ | use_, lamp: a.lamp | lamp, bar: a.bar | bar, mark: a.mark | mark, drop_key: a.drop_key | drop_key, bag: a.bag | bag, next: a.next | next, prev: a.prev | prev }
+    Input { mx, my, pitch, aim, sprint, power, slot, toss, toss_force, combat: a.combat | combat, bench: if bench > 0 { bench } else { a.bench }, heavy: a.heavy | heavy, attack: if combat { attack } else { a.attack | attack }, offhand: a.offhand | offhand, kick: a.kick | kick, use_: a.use_ | use_, lamp: a.lamp | lamp, bar: a.bar | bar, mark: a.mark | mark, drop_key: a.drop_key | drop_key, bag: a.bag | bag, next: a.next | next, prev: a.prev | prev }
 }
 
 #[cfg(test)]

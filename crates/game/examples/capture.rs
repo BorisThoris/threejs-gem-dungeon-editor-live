@@ -251,7 +251,7 @@ fn talkers(seed: u32) -> World {
 
 /// Does what a line of words says in the lab, and takes pictures of it.
 ///
-///     at X Y | to X Y (look there) | pitch P | wait S | hit | strike (and no longer than the blow itself) | draw (the pistol) | shoot | kick | offhand | use | hold [awake] (the guards stand still from here on; awake, with what they hold up) | free
+///     at X Y | to X Y (look there) | pitch P | wait S | hit | strike (and no longer than the blow itself) | charge S | guard-for S | draw (the pistol) | shoot | kick | offhand | use | hold [awake] (the guards stand still from here on; awake, with what they hold up) | free
 ///     gear DULL [plates] [crack] (0 to 1 of every edge gone, a suit on, the glass gone) | wield Sword|Spear|Axe|Bow|Staff|.. | roll SEED DEPTH (reforge the weapon in hand) | heavy S | bench N (one armory action) | counterweight
 ///     shield [guards] (up, in the player's left hand and the lantern down; or in every guard's) | snap (the blade in hand is notched from end to end, and goes at the next knock on iron)
 ///     found WSword FROM TO X Y (a weapon on the floor there, or that much of its length, 0 to 1; `use` takes it up; Wallbow and Sinker too) | uses N (what hangs in that place of the belt) | lay (what is held, or worn, is laid down)
@@ -331,6 +331,8 @@ fn lab(s: &mut Studio, dir: &str, text: &str) {
             "click" => (secs, input.attack) = (gem_core::tuning::DT, true),
             "hit" => (secs, input.attack) = (0.9, true),
             "strike" => (secs, input.attack) = (0.3, true),
+            "charge" => (secs, input.attack, input.combat) = (n(1), true, true),
+            "guard-for" => (secs, input.combat) = (n(1), true),
             "kick" => (secs, input.kick) = (0.6, true),
             "offhand" => (secs, input.offhand) = (0.6, true),
             "fells" => {
@@ -711,7 +713,7 @@ fn lab(s: &mut Studio, dir: &str, text: &str) {
                 (world.player.x, world.player.y) = (from.0 + (to.0 - from.0) * u, from.1 + (to.1 - from.1) * u);
                 (s.game.view.yaw, s.game.view.pitch) = (view.yaw + turn * u, view.pitch + tilt * u);
             }
-            s.play(1. / 60., Press::default(), { let on = Input { mx: input.mx, my: input.my, heavy: input.heavy, ..Input::default() }; std::mem::replace(&mut input, on) });
+            s.play(1. / 60., Press::default(), { let on = Input { mx: input.mx, my: input.my, heavy: input.heavy, combat: input.combat, attack: input.combat && input.attack, ..Input::default() }; std::mem::replace(&mut input, on) });
             if rolling { if let Some(r) = &mut reel { r.take(s); } }
             if lines > 0 && let (Some(w), Some(e)) = (&s.game.world, &s.game.ears) && let Some((l, _)) = e.now(w) && (w.time as f64) > (l.at + l.end) / 2. && l.text != last {
                 println!("{:.1} s, {}: {}", w.time, l.who.name(), l.text);

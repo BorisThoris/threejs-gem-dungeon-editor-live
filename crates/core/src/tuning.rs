@@ -3749,6 +3749,22 @@ pub mod layers {
 }
 /// Bodies that go down. See `tumble.rs`.
 /// Where an edge meets a body, and how the hand feels it. See `contact`.
+pub mod guard {
+    /// Time until the steel can catch a blow, when it ceases to, and when holding the button commits to a special.
+    pub const OPENS: f32 = 0.045;
+    pub const CLOSES: f32 = 0.185;
+    pub const SPECIAL: f32 = 0.34;
+    pub const RECOVERY: f32 = 0.12;
+    /// The attacker's recovery on a deflection and the time to start a riposte.
+    pub const STAGGER: f32 = 0.52;
+    pub const RIPOSTE: f32 = 0.55;
+    /// Forward arc, in radians either side of the player's aim.
+    pub const FRONT: f32 = 0.78;
+    /// The time held to commit the weight, and the part of its windup spent drawing it back.
+    pub const CHARGE: f32 = 0.17;
+    pub const WEIGHT: f32 = 0.68;
+    pub const DRAWN: f32 = 0.62;
+}
 pub mod contact {
     /// Moments the swing is looked at in, and how much of a weapon's length its end is.
     pub const STEPS: usize = 24; pub const END: f32 = 0.16;

@@ -5,6 +5,7 @@ use crate::data::Weapon::{self, *};
 use crate::state::*;
 use crate::tuning::{DT, arms::*, ether::ETHER_SHOT};
 use gem_matter::{Figure, Stuff, V};
+#[path = "guard.rs"] mod guard;
 #[path = "outfit.rs"] pub(crate) mod outfit;
 #[path = "strokes.rs"] mod strokes;
 #[path = "shafts.rs"] pub(crate) mod shafts;
@@ -128,7 +129,7 @@ impl World {
         if self.player.arms.steadied && (self.player.act != Act::Attack || !self.surveyor_rest()) { self.player.arms.steadied = false; }
         let p = &mut self.player;
         let (heavy, mut fresh) = (i.heavy && !p.arms.held, i.attack && !p.arms.pressed);
-        (p.arms.held, p.arms.pressed) = (i.heavy, i.attack);
+        (p.arms.held, p.arms.pressed) = (i.heavy || i.combat && !i.attack, i.attack);
         if p.act == Act::Hurt || p.act == Act::Dead { p.arms.clear_grip(); return i; }
         // The hand can come back before the weight has passed the shoulder.
         if i.kick && p.act == Act::Attack && p.arms.heavy && !self.sim.struck && p.act_t < p.swing_times().0 * BACK_OUT {

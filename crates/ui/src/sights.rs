@@ -101,6 +101,11 @@ impl Ui {
                 for a in [-PI / 2., PI / 2.] { arc(pen, (cx, cy), rad, a, 0.42, 3., fade(INK, 0.4)); arc(pen, (cx, cy), rad, a, 0.42, 1., c); }
             }
         }
+        if w.player.act == gem_core::Act::Charge {
+            let fill = (w.player.act_t / w.player.charge_time()).clamp(0., 1.);
+            pen.rect(r(cx - 11., cy + 10., 22., 3.), INK);
+            pen.rect(r(cx - 10., cy + 11., (20. * fill).round(), 1.), if fill >= 1. { GOLD } else { c });
+        }
         // The brackets step aside while a blow is being marked.
         let landed = self.hud.kill < 0.3 || self.hud.hit < 0.18 || s.marks && self.marks.stopped();
         if !landed && w.prompt.as_ref().is_some_and(|p| p.ok) {

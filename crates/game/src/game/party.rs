@@ -244,7 +244,7 @@ mod tests {
             let frame = |g: &mut Game, down: bool| {
                 let mut input = Input::default();
                 if down { does(&mut input); }
-                let press = Press { blow: keeps && input.attack, offhand: keeps && input.offhand, heavy: keeps && input.heavy, power: keeps && input.power, ..Default::default() };
+                let press = Press { blow: keeps && input.attack, combat: keeps && input.combat, offhand: keeps && input.offhand, heavy: keeps && input.heavy, power: keeps && input.power, ..Default::default() };
                 g.frame(1. / hz as f32, &Hands { input, look: (0., 0.), press, device: Device::Keyboard, ui: (640., 360.), to_ui: &|_, _, _| (0., 0.), key_name: &|_| String::new() });
             };
             if party {

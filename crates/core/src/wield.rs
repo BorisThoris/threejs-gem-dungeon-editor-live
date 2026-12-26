@@ -221,10 +221,24 @@ impl World {
         self.player.wield.waiting = None;
     }
 
+    pub(crate) fn bring_up_shields(&mut self) -> bool {
+        let p = &mut self.player;
+        if p.has_two_handed_weapon() && !p.rests_two_handed_weapon() { return false; }
+        let mut shield = false;
+        for hand in Hand::ALL {
+            if p.shield_selected(hand) || hand == Hand::Left && p.held_clear(hand) && p.gear.shield_in(hand).is_some() {
+                p.wield.lowered[hand.index()] = false;
+                shield = true;
+            }
+        }
+        shield
+    }
+
     /// The existing stroke code reads the weapon that actually took the input. An occupied pair
     /// stays readied while alternating attacks. Taking up a two-handed weapon still takes a draw.
     pub(crate) fn choose_weapon_hand(&mut self, input: &Input) -> Input {
         let mut input = *input;
+        if input.combat && !input.attack && !input.offhand { return input; }
         for side in Hand::ALL {
             let button = if side == Hand::Right { &mut input.attack } else { &mut input.offhand };
             if self.player.wield.support[side.index()] == Support::Weapon { continue; }
@@ -240,6 +254,7 @@ impl World {
             *button = false;
         }
         let p = &mut self.player;
+        if matches!(p.act, Act::Parry | Act::Charge) { return input; }
         if input.kick || input.next || input.prev || matches!(p.act, Act::Hurt | Act::Dead) { p.wield.waiting = None; }
         let queued = p.wield.waiting.take().filter(|(hand, until)| self.time <= *until && p.visible_weapon_in(*hand).is_some());
         let hand = if input.attack { Hand::Right } else if input.offhand { Hand::Left }

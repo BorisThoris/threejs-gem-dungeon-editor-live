@@ -181,7 +181,14 @@ fn beat(t: f32, last: usize, lands: usize) -> (usize, f32) {
     let (i, u) = ((x as usize).smaller(last - 1), x - (x as usize).smaller(last - 1) as f32);
     (i, if i + 1 == lands { u.raised(4) } else if i == lands { 1. - (1. - u) * (1. - u) } else { smooth(0., 1., u) })
 }
+fn guarding(home: Hold, t: f32, long: bool) -> Hold {
+    let cross = hold(v(1.13, if long { 0.02 } else { 0.18 }, -0.22),
+        v(0.10, -0.93, 0.38), v(0.2, 0.4, -0.9), 0.5, v(0.65, 0.76, -0.66));
+    hold(home.at.lerp(cross.at, t), home.dir.lerp(cross.dir, t), home.edge.lerp(cross.edge, t),
+        lerp(home.round, cross.round, t), home.elbow.lerp(cross.elbow, t))
+}
 fn swing(keys: &[Hold; 7], act: Act, t: f32) -> Hold {
+    if act == Act::Carry { return guarding(keys[0], t, false); }
     // A return cut starts across the body and opens to the right.
     if act == Act::Stir {
         let home = keys[0];

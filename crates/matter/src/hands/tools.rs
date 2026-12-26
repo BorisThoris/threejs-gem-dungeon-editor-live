@@ -256,6 +256,7 @@ const LONG_READY: Hold = hold(v(1.20, 0.05, -0.23), v(0.76, -0.57, 0.32), v(0.35
 
 pub(super) fn held(f: Figure, act: Act, t: f32) -> Hold {
     let long = matches!(f, ArmMaul | ArmGreatsword);
+    if long && act == Act::Carry { return guarding(LONG_READY, t, true); }
     if long && act == Act::Dive {
         // Haul the head round at waist height. The grip and both elbows travel with the turn.
         let k = smooth(0., 0.24, t) * (1. - smooth(0.73, 1., t));

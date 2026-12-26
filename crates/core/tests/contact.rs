@@ -213,3 +213,77 @@ fn the_point_can_clear_the_crate_and_stops_at_the_first_guard() {
         assert!(w.mobs[1].hp < hp, "{hand:?}: the nearer guard takes the hit");
     }
 }
+
+#[test]
+fn the_button_releases_a_light_or_charged_blow() {
+    for heavy in [false, true] {
+        let mut w = before(1.3, 0., guard(false));
+        let aim = Some(w.player.face);
+        let held = if heavy { (w.player.charge_time() * 60.) as usize + 3 } else { 3 };
+        for _ in 0..held { w.step(&Input { combat: true, attack: true, aim, ..Input::default() }); }
+        assert_eq!(w.player.act, Act::Charge);
+        assert!(w.events.iter().all(|e| e.kind != Ev::Swing));
+        let who = w.player.weapon;
+        w.step(&Input { aim, ..Input::default() });
+        assert_eq!((w.player.act, w.player.arms.heavy), (Act::Attack, heavy), "{who:?}");
+        for _ in 0..34 { w.step(&Input { aim, ..Input::default() }); }
+        assert!(w.events.iter().any(|e| e.kind == Ev::Hit));
+    }
+}
+
+#[test]
+fn the_guard_deflects_only_a_timed_attack_in_front() {
+    for (early, away) in [(false, false), (true, false), (false, true)] {
+        let mut w = before(1.3, if away { std::f32::consts::PI } else { 0. }, guard(false));
+        w.player.safe_until = 0.;
+        let aim = Some(w.player.face);
+        let hearts = w.player.lives;
+        w.step(&Input { combat: true, aim, ..Input::default() });
+        assert_eq!(w.player.act, Act::Parry);
+        if !early { for _ in 0..5 { w.step(&Input { aim, ..Input::default() }); } }
+        let guard = &mut w.mobs[0];
+        guard.set(Mode::Windup);
+        guard.t = 9.;
+        w.step(&Input { aim, ..Input::default() });
+        let caught = !early && !away;
+        assert_eq!(w.player.lives == hearts, caught, "early {early}, away {away}");
+        if caught {
+            assert_eq!(w.mobs[0].mode, Mode::Stagger);
+            w.step(&Input { combat: true, attack: true, aim, ..Input::default() });
+            assert!(w.player.arms.quick && w.player.act == Act::Attack);
+        }
+    }
+}
+
+#[test]
+fn holding_the_other_button_commits_once_unless_a_shield_is_ready() {
+    use gem_core::wield::{Hand, Support};
+    for shield in [false, true] {
+        let mut w = before(1.3, 0., |_| {});
+        if shield { w.lab_shield(None); assert!(w.ready_support(Hand::Left, Support::Shield).is_empty()); }
+        let aim = Some(w.player.face);
+        let mut swings = 0;
+        for _ in 0..130 {
+            w.events.clear();
+            w.step(&Input { combat: true, aim, ..Input::default() });
+            swings += w.events.iter().filter(|e| e.kind == Ev::Swing).count();
+        }
+        assert_eq!(swings, usize::from(!shield));
+        if shield { assert!(w.player.guards()); }
+    }
+}
+
+#[test]
+fn the_drawn_blow_survives_an_exact_save() {
+    let mut w = before(1.3, 0., guard(false));
+    let aim = Some(w.player.face);
+    for _ in 0..24 { w.step(&Input { combat: true, attack: true, aim, ..Input::default() }); }
+    assert_eq!(w.player.act, Act::Charge);
+    let mut copy = World::save_unpack(&w.save_pack()).0.expect("the charge is in the save");
+    for _ in 0..48 {
+        let input = Input { aim, ..Input::default() };
+        w.step(&input);
+        copy.step(&input);
+    }
+    assert_eq!(w.save_differs(&copy), None);
+}

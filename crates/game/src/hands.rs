@@ -106,7 +106,7 @@ impl Hands {
         self.device = Device::Keyboard;
         self.mouse_held[button] = down;
         if button == 0 { self.press.down_now |= down; self.press.up_now |= !down; self.press.held = down; }
-        if down { if button == 0 { self.shot.attack = true } else { self.shot.offhand = true } }
+        if down { if button == 0 { self.shot.attack = true } else { self.shot.combat = true } }
     }
     pub fn scroll(&mut self, by: f32) {
         self.press.scroll += by;
@@ -260,11 +260,11 @@ impl Hands {
     fn pack_does(&mut self, held: bool) { if held == (self.device == Device::Keyboard) { self.press.inventory = true; } else { self.shot.bag = true; } }
     /// The other hand, or the way out of anything, takes back what is up in this one, and does nothing else by it.
     fn thinks_better(&mut self) {
-        if self.raised().is_none() || !(self.shot.kick || self.touch.kick || self.shot.offhand || self.touch.offhand || self.press.back || self.press.pause) { return; }
-        self.offhand_cancelled |= self.shot.offhand || self.touch.offhand;
+        if self.raised().is_none() || !(self.shot.kick || self.touch.kick || self.shot.offhand || self.shot.combat || self.touch.offhand || self.press.back || self.press.pause) { return; }
+        self.offhand_cancelled |= self.shot.offhand || self.shot.combat || self.touch.offhand;
         self.puts_back();
         (self.shot.kick, self.touch.kick, self.press.back, self.press.pause) = (false, false, false, false);
-        (self.shot.offhand, self.touch.offhand) = (false, false);
+        (self.shot.offhand, self.touch.offhand, self.shot.combat) = (false, false, false);
         // On a pad that way out also bars doors.
         self.shot.bar &= self.device != Device::Pad;
     }
@@ -326,7 +326,7 @@ impl Hands {
         self.thinks_better();
         if let Some(t) = &mut self.pack { *t += dt; if *t >= THROWS { self.pack = None; self.pack_does(true); } }
         let offhand_held = match self.device {
-            Device::Keyboard => self.mouse_held[1] || self.down(s, Bind::Offhand),
+            Device::Keyboard => self.down(s, Bind::Offhand),
             Device::Pad => self.pad_offhand,
             Device::Touch => self.touch.offhand,
         };
@@ -366,8 +366,13 @@ impl Hands {
         if self.offhand_cancelled { i.offhand = false; }
         else { i.offhand |= offhand_held; }
         let offhand = offhand_held && !self.offhand_cancelled;
-        self.offhand_cancelled &= offhand_held;
-        let p = Press { offhand, quick_move: self.holds(KeyCode::ShiftLeft) || self.holds(KeyCode::ShiftRight), blow: holds.0, heavy: holds.1, power: holds.2, ..self.press };
+        self.offhand_cancelled &= offhand_held || self.mouse_held[1];
+        let right = self.device == Device::Keyboard && self.mouse_held[1] && !self.offhand_cancelled;
+        let alternate = i.combat || right;
+        if alternate { i.attack = false; }
+        i.combat = alternate || i.attack;
+        let p = Press { offhand, quick_move: self.holds(KeyCode::ShiftLeft) || self.holds(KeyCode::ShiftRight),
+            blow: holds.0 && !alternate, combat: right || holds.0 && !alternate, heavy: holds.1, power: holds.2, ..self.press };
         self.press = Press { held: p.held, ..Press::default() };
         let (x, y) = std::mem::take(&mut self.look);
         let k = s.sensitivity;

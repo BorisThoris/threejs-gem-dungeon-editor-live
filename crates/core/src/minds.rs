@@ -292,6 +292,7 @@ impl World {
         if r.dash == 0. {
             if d < r.near + 0.2 && crate::sim::angle_gap(dir, m.face) < 1. && clear(self, m) {
                 self.sim.rung = 0.;
+                if m.wits.by == Move::Blow && self.deflects(m) { return; }
                 if self.struck(who, m.x, m.y, m.strikes()) { self.struck_home(); }
                 self.weapon_gives(m);
                 self.charge_climbs_to(m);
