@@ -212,7 +212,7 @@ impl World {
         if !m.guards() { return Some((damage, cut)); }
         // The shield is in front of the body. Test the incoming line of aim there,
         // before the edge follows the grain it found on the far side.
-        let line = if self.sim.touch.is_some() { self.aimed_at(angle, false, m.z) } else { cut };
+        let line = if self.sim.touch.is_some() && matches!(cut, Cut::Blade { .. }) { self.aimed_at(angle, false, m.z) } else { cut };
         let (eye, dir) = match line {
             // Thrown aside, and whoever is behind it is thrown back as anybody is.
             Cut::None => { if damage == 0 && angle_gap(angle + PI, m.face) < FRONT { self.drives_aside(m, ASIDE); } return Some((damage, cut)); }

@@ -106,6 +106,8 @@ The same choices go through the tape and the party. A forged slash or a heavy sw
 Its length and shape come from the same pattern as the picture. The edge enters where it touches, and hard armour can throw it back.
 A block jolts the shield arm that caught it and opens a short counter with the weapon in the other hand.
 An intact crate can catch the edge on its way to a low target. A swing that clears the crate can still land.
+At close range a thrust can line up with a body already under the sight. Cover and shields test that same line.
+A point through a gap spends its force on the body. A square hit on plate can skid and throw the point back.
 The weapon recoils when hard material stops it. Stone pushes it back more sharply than wood.
 
 **What a hand can do (`arsenal.rs`, `strokes.rs`).** The hand draws back before it strikes. A kick can check a heavy

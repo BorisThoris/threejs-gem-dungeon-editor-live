@@ -1362,8 +1362,6 @@ pub mod blows {
     pub const SEEKS: f32 = 0.1;
     pub const HEAD: f32 = 0.06;
     pub const GAP: u32 = 1;
-    /// How much of what the same blow would take of him bare it takes between his plates: there is no room there to do more.
-    pub const NARROW: f32 = 0.85;
     /// What whole iron costs a point that meets it square, times what it costs a ball; and from how much stopped it skids off.
     pub const SQUARE: f32 = 8.;
     pub const SKIDS: f32 = 0.6;
@@ -3785,6 +3783,8 @@ pub mod contact {
     /// Width to look on either side of the line and height above the feet when there is no edge sample, in tiles.
     pub const COVER_WIDTH: f32 = 0.9;
     pub const COVER_SHOULDER: f32 = 0.55;
+    /// Maximum horizontal distance for a thrust to converge on a grain under the sight.
+    pub const POINT_SIGHT: f32 = 1.4;
     pub const COVER_HEIGHT: (f32, f32) = (0.25, 1.65);
     /// How far from the middle a grain is present, in grain widths.
     pub const COVER_GRAIN: f32 = 1.2;

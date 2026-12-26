@@ -87,7 +87,7 @@ impl Point {
 
     pub(crate) fn distance(self, touch: &Touch) -> f32 { touch.far * self.dir.0.hypotenuse(self.dir.1) }
 
-    pub(crate) fn cut(touch: &Touch) -> Cut { Cut::Ball { eye: touch.at, dir: touch.way } }
+    pub(crate) fn cut(self, ground: f32) -> Cut { Cut::Ball { eye: self.on(ground).eye, dir: self.dir } }
 }
 
 fn off(l: &Line, p: (f32, f32)) -> f32 { (l.tip.0 - l.hand.0) * (p.1 - l.hand.1) - (l.tip.1 - l.hand.1) * (p.0 - l.hand.0) }
@@ -121,18 +121,28 @@ impl World {
         let tip = line(gem_matter::hands::grip(figure, motion, LANDS), path.end, length, width).tip;
         let e = self.eye_on(0., (0., 0.));
         let side = if p.weapon_hand() == crate::wield::Hand::Left { -tip.0 } else { tip.0 };
-        // The point comes up from the hand to the projected end of the blade.
         let from = V(0., 0., COVER_SHOULDER + END);
         let to = (e.ahead + e.right * side + e.up * tip.1) * reach + from;
         Some(Point { eye: e.at - from, dir: to.norm(), far: to.len() + END })
     }
 
-    pub(crate) fn thrust_body(&mut self, point: Point, m: &Mob, reach: f32) -> Option<Touch> {
+    /// Up close, bring the point along the sight when there is a grain under it.
+    pub(crate) fn sighted_thrust(&mut self, point: Point, reach: f32, mobs: &[Mob]) -> Point {
+        let e = self.eye_on(0., (0., 0.));
+        let sight = Point { eye: e.at, dir: e.ahead, far: point.far };
+        let near = reach.smaller(POINT_SIGHT);
+        let lined = mobs.iter().filter(|m| m.fightable() && Self::met_by_grain(m)).any(|m| {
+            self.thrust_body(sight, m, near, 0.).is_some_and(|t| sight.distance(&t) <= near)
+        });
+        if lined { sight } else { point }
+    }
+
+    pub(crate) fn thrust_body(&mut self, point: Point, m: &Mob, reach: f32, padding: f32) -> Option<Touch> {
         let (x, y) = (self.player.x, self.player.y);
         if (m.x - x).hypotenuse(m.y - y) > reach + m.girth() + END { return None; }
         let mut spots = std::mem::take(&mut self.sim.spots);
         self.bones_of(m, &mut spots);
-        let near = plan(m.figure()).grain * COVER_GRAIN + END * 0.5;
+        let near = plan(m.figure()).grain * COVER_GRAIN + padding;
         let met = point.on(if self.floor.tall { m.z } else { 0. }).meets(spots.iter().map(|(v, _)| *v), near);
         self.sim.spots = spots;
         met

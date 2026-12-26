@@ -115,8 +115,8 @@ pub(crate) fn aims(f: Option<Force>, cut: Cut, heart: V, straps: bool, slots: &[
         _ => (cut, Thrust::Plain),
     }
 }
-/// How much further from the line of a thrust (`off`, squared) a place counts as being: between the plates, it leaves them be.
-pub(crate) fn shies(t: Thrust, s: &Slot, k: &Skin, off: f32) -> f32 { if t == Thrust::Gap && plate(s, k) && off > HEAD * HEAD { 9. } else { 0. } }
+/// Order the exposed body before the plates when the point found a gap.
+pub(crate) fn shies(t: Thrust, s: &Slot, k: &Skin) -> f32 { if t == Thrust::Gap && plate(s, k) { 9. } else { 0. } }
 /// What a worn grain costs this blow, that would cost an edge or a ball `hard`: whatever has next to no edge stops dead at iron,
 /// and a point pays for having missed the gaps. `keen` is in `hard` already. What was quenched goes for the same as ever.
 pub(crate) fn costs(f: Option<Force>, t: Thrust, s: &Slot, k: &Skin, keen: f32, hard: f32, left: f32) -> f32 {
