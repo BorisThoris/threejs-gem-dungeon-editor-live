@@ -52,6 +52,8 @@ pub const H: i32 = 96;
 /// The yard inside its walls: x, y, width, depth; and how high it lies.
 pub const YARD: (i32, i32, i32, i32) = (48, 44, 16, 13);
 pub const YARD_H: f32 = 3.;
+/// A cave that reaches the foot of the crag keeps this much rock over it.
+const CAVE_COVER: f32 = 1.4;
 /// And how high the old tower stands: nobody gets higher.
 pub const TOWER_H: f32 = 8.5;
 /// A barrel of it stands beside the fire next to the anvil.
@@ -73,9 +75,9 @@ pub fn ways(seed: u32) -> [(f32, f32); 3] {
     at[2].0 += (dice(seed, -83, 3) * 4.).floor();
     at
 }
-/// The passage bends back towards the lake as it comes out into daylight.
+/// The cave comes out where its crag gives way to a walkable approach to the lake.
 pub fn cave_mouth(seed: u32) -> (f32, f32) {
-    (ways(seed)[1].0 + (dice(seed, -83, 4) * 5.).floor() - 1.5, 33.5)
+    Lie { seed }.cave_mouth(&ravine::Cut::new(seed))
 }
 /// The cracked stones in the yard's west wall; the crates in the gap in the south one; the statue in the east one.
 pub const CRACKED: [(i32, i32); 2] = [(47, 49), (47, 50)];
@@ -213,6 +215,17 @@ impl Lie {
         }
         top.map(|t| ((t + rough * 0.8 + dice(self.seed ^ 4, x, y) * 0.4) * 4.).round() / 4.)
     }
+    fn cave_mouth(&self, cut: &ravine::Cut) -> (f32, f32) {
+        let x = ways(self.seed)[1].0 + (dice(self.seed, -83, 4) * 5.).floor() - 1.5;
+        let a = x as i32;
+        let dry = |x, y| self.lake(x, y) >= 1. && self.inland(x, y) >= 0. && self.crag(x, y, cut).is_none();
+        let row = (30..=35).find(|&y| {
+            (y - 2..y).any(|b| self.crag(a, b, cut).is_some())
+                && (a - 1..=a + 1).all(|x| dry(x, y))
+                && dry(a, y + 1)
+        }).unwrap_or(33);
+        (x, row as f32 + 0.5)
+    }
     fn ground(&self, x: i32, y: i32, cut: &ravine::Cut) -> f32 { country::height_in(self.seed, x, y, self.lake(x, y), self.inland(x, y), cut) }
     fn spot(&self, x: i32, y: i32) -> Spot {
         let edge = |salt: u32| ((lumps(self.seed ^ salt, x, y, 16.) - 0.5) * 13. + (lumps(self.seed ^ (salt + 20), x, y, 5.) - 0.5) * 4.) as i32;
@@ -226,6 +239,7 @@ impl Floor {
     pub fn land(seed: u32) -> Floor {
         let lie = Lie { seed };
         let cut = ravine::Cut::new(seed);
+        let mouth = lie.cave_mouth(&cut);
         let room = |s: Spot| {
             let (kind, biome, name) = match s {
                 Spot::Yard => (RoomKind::Start, Biome::Stone, "The Yard"), Spot::Gate => (RoomKind::Exit, Biome::Stone, "The Gate"), Spot::Meadow => (RoomKind::Normal, Biome::Moss, "The Meadow"),
@@ -268,13 +282,13 @@ impl Floor {
         } }
         f.bare_ravine(&cut);
         f.build_yard();
-        f.build_cave();
+        f.build_cave(mouth);
         f.cover();
         f.build_village();
         f.build_tower();
         f.heap_earth();
         f.lay_gardens();
-        f.roads(&cut);
+        f.roads(&cut, mouth);
         f.wash_and_wear();
         f.settle(&cut);
         let (x, y) = country::stream(seed)[0];
@@ -378,44 +392,55 @@ impl Floor {
     }
 
     /// Under the eastern crag, from the lake's shore to the other way down.
-    fn build_cave(&mut self) {
+    fn build_cave(&mut self, mouth: (f32, f32)) {
         let mut rng = dice_for(self.seed, "cave");
         let (cx, cy) = ways(self.seed)[1];
         let (goal, end) = (cx as i32, cy as i32);
-        let mouth = cave_mouth(self.seed);
+        let portal = mouth.1 as i32;
+        let seal = portal - 3;
         let mut x = mouth.0 as i32;
         let mut cuts = Vec::new();
-        for y in (end..=mouth.1 as i32 + 1).rev() {
+        for y in (end..=portal + 1).rev() {
             let reach = (y - end).min(3);
-            if y < mouth.1 as i32 { x = (x + rng.int(-1, 1)).clamp(goal - reach, goal + reach); }
+            if y < portal { x = (x + rng.int(-1, 1)).clamp(goal - reach, goal + reach); }
             cuts.push((x, y, if y < end + 4 { 2 } else { 1 }));
             if (end + 2..=end + 6).contains(&y) && rng.chance(0.55) {
                 let side = *rng.pick(&[-1, 1]);
                 for i in 1..=rng.int(2, 5) { cuts.push((x + side * i, y, rng.int(1, 2))); }
             }
         }
+        let mut width = vec![0u8; self.tiles.len()];
         for (x, y, r) in cuts {
             for b in -r..=r { for a in -r..=r {
-                if a * a + b * b > r * r + 1 { continue; }
+                if a * a + b * b > r * r + 1 || x + a < 86 { continue; }
                 let i = ((y + b) * W + x + a) as usize;
-                if x + a < 86 || self.tiles[i] == Tile::Void { continue; }
-                if y + b >= mouth.1 as i32 {
-                    self.plot(x + a, y + b, Spot::Foothills, 0., SKY);
-                    self.soil[i] = Soil::Rock;
-                    continue;
-                }
-                if self.tiles[i].open() && (self.ceil[i] < SKY || y + b > 30) { continue; }
-                self.plot(x + a, y + b, Spot::Cave, 0., 2.6 + if r > 1 { 0.75 } else { 0. });
-                self.soil[i] = Soil::Rock;
+                if self.tiles[i] != Tile::Void { width[i] = width[i].larger(r as u8); }
             } }
+        }
+        for (i, wide) in width.into_iter().enumerate() {
+            if wide == 0 { continue; }
+            let (x, y) = (i as i32 % W, i as i32 / W);
+            if y >= portal {
+                self.plot(x, y, Spot::Foothills, 0., SKY);
+            } else {
+                if self.tiles[i].open() && (self.ceil[i] < SKY || y > seal) { continue; }
+                // Follow the foot and crown of the crag. Where a high chamber would cut through
+                // the rock, lower its ceiling; reserve headroom along the route to the stair.
+                let ground = (self.ground[i] * 0.125).clamp(-0.2, 0.25);
+                let chamber = ground + 2.4 + (wide - 1) as f32 * 0.52 + 0.68 * lumps(self.seed ^ 47, x, y, 3.2);
+                let crown = if self.tiles[i] == Tile::Wall { self.ceil[i] } else { self.ground[i] + 4. };
+                let roof = ((chamber.smaller(crown - CAVE_COVER) * 8.).round() / 8.).larger(ground + 2.25);
+                self.plot(x, y, Spot::Cave, ground, roof);
+            }
+            self.soil[i] = Soil::Rock;
         }
         // A side gallery can reach the thin side of the crag. Leave a skin of rock there so
         // the stream cannot drain into the back stair through a hole in the hillside.
-        for y in end - 2..=30 { for x in 86..=107 {
+        for y in end - 2..=seal { for x in 86..=107 {
             if self.room_at[(y * W + x) as usize] != Spot::Cave as i16 { continue; }
             for (a, b) in [(x - 1, y), (x + 1, y), (x, y - 1), (x, y + 1)] {
                 let j = (b * W + a) as usize;
-                if b <= 30 && self.tiles[j].open() && self.ceil[j] >= SKY {
+                if b <= seal && self.tiles[j].open() && self.ceil[j] >= SKY {
                     self.wall(a, b, 0., self.ground[j].larger(4.), Biome::Stone);
                     self.soil[j] = Soil::Rock;
                 }
@@ -425,11 +450,10 @@ impl Floor {
 
     /// No hollow in rock is seen into from above: what stands round it is higher than its roof, and so is what lies on that.
     fn cover(&mut self) {
-        const OVER: f32 = 1.4;
         for y in 1..self.h - 1 { for x in 1..self.w - 1 {
             let i = (y * self.w + x) as usize;
             if !self.tiles[i].open() || self.ceil[i] >= SKY || self.soil[i] != Soil::Rock { continue; }
-            let least = self.ceil[i] + OVER;
+            let least = self.ceil[i] + CAVE_COVER;
             self.over[i] = self.over[i].larger(least);
             for b in -1..=1 { for a in -1..=1 { let j = ((y + b) * self.w + x + a) as usize; if self.tiles[j] == Tile::Wall && self.soil[j] == Soil::Rock { self.ceil[j] = self.ceil[j].larger(least); } } }
         } }
@@ -506,7 +530,7 @@ impl Floor {
     }
     /// One survey from the yard. A road pays for the grade, avoids cliffs and marsh,
     /// and follows an existing track where it can. Tile order settles ties on every machine.
-    fn roads(&mut self, cut: &ravine::Cut) {
+    fn roads(&mut self, cut: &ravine::Cut, mouth: (f32, f32)) {
         use std::{cmp::Reverse, collections::BinaryHeap};
         let start = self.idx(57.5, 61.5);
         let mut cost = vec![u32::MAX; self.tiles.len()];
@@ -529,7 +553,7 @@ impl Floor {
         let gate = crate::garden::GATE;
         let lodge = crate::house::LODGE_DOOR;
         let home = crate::house::DOOR;
-        for (x, y) in [(tower.0 as f32, tower.1 as f32 + 5.), (45., 49.), (66., 52.), (29., 49.), (70., 48.), cave_mouth(self.seed), (gate.0, gate.1 + 1.), (ways(self.seed)[2].0, 73.), (lodge.0 as f32 + 1., lodge.1 as f32), (home.0 as f32, home.1 as f32 + 1.)] {
+        for (x, y) in [(tower.0 as f32, tower.1 as f32 + 5.), (45., 49.), (66., 52.), (29., 49.), (70., 48.), mouth, (gate.0, gate.1 + 1.), (ways(self.seed)[2].0, 73.), (lodge.0 as f32 + 1., lodge.1 as f32), (home.0 as f32, home.1 as f32 + 1.)] {
             let mut i = self.idx(x, y);
             if cost[i] == u32::MAX { continue; }
             loop {

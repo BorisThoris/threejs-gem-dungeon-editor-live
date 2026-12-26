@@ -543,10 +543,24 @@ fn a_lantern_stands_by_the_road_and_burns_at_night() {
 #[test]
 fn the_country_is_born_from_its_seed() {
     let reference = Floor::land(LAND);
+    let mut mouth_rows = std::collections::BTreeSet::new();
     let places = |f: &Floor, what: &dyn Fn(usize) -> bool| (0..f.tiles.len()).filter(|&i| what(i)).collect::<Vec<_>>();
     for seed in gem_asked::seeds(180).map(|k| k.wrapping_mul(0x9e37_79b9)).chain([0, 7, u32::MAX]) {
         let f = Floor::land(seed);
         let d = walked(&f, &STACKED);
+        let mouth = cave_mouth(seed);
+        mouth_rows.insert(mouth.1.floor() as i32);
+        assert!(f.under_sky(mouth.0, mouth.1) && d[id(&f, mouth)] < u16::MAX, "seed {seed}: the cave mouth has no open approach at {mouth:?}");
+        let mut heights = std::collections::BTreeSet::new();
+        for i in places(&f, &|i| f.room_at[i] == Spot::Cave as i16) {
+            let (x, y) = ((i as i32 % f.w) as f32 + 0.5, (i as i32 / f.w) as f32 + 0.5);
+            let roof = f.ceil[i];
+            assert!(roof - f.ground[i] >= 2.1 && f.over[i] - roof >= 1.3, "seed {seed}: cave clearance or cover at {x},{y}");
+            heights.insert((roof * 16.).round() as i32);
+            let rock = f.stands_at([x, y, roof + 0.1]).expect("the cave has a physical rock cap").0;
+            assert_eq!(rock.of, f.rock_at(x, y, roof + 0.1));
+        }
+        assert!(heights.len() > 2, "seed {seed}: the cave repeats stock roof heights: {heights:?}");
         for p in ways(seed) { assert_ne!(d[id(&f, p)], u16::MAX, "seed {seed}: no way to {p:?}"); }
         for r in &f.rooms { assert!((0..d.len()).any(|i| f.room_at[i] == r.id as i16 && d[i] < u16::MAX), "seed {seed}: no way to {}", r.name); }
         assert_eq!(f.things.iter().filter(|t| t.kind == ThingKind::Lamppost).count(), 2, "seed {seed}");
@@ -556,6 +570,7 @@ fn the_country_is_born_from_its_seed() {
         assert_ne!(places(&f, &|i| f.soil[i] == Soil::Path), places(&reference, &|i| reference.soil[i] == Soil::Path), "seed {seed}: same roads");
         assert_ne!(places(&f, &|i| f.room_at[i] == Spot::Cave as i16), places(&reference, &|i| reference.room_at[i] == Spot::Cave as i16), "seed {seed}: same cave");
     }
+    assert!(mouth_rows.len() > 1, "the surveyed cave mouths all end at the same row");
 }
 
 /// The dungeon changes between dives, but home and all the ways back to it keep their seed.

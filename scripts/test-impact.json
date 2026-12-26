@@ -12,8 +12,8 @@
     "checks": ["passage/a_stair_walled_off_is_not_a_way_on", "fuzz/a_floor_that_cannot_be_left_is_noticed"]
   },
   "floors": {
-    "paths": ["crates/core/src/delve/*.rs", "crates/core/src/delve.rs", "crates/core/src/map.rs", "crates/core/src/nature.rs", "crates/core/src/secrets*.rs", "crates/core/src/made.rs", "crates/core/src/rng.rs"],
-    "checks": ["generation/the_same_seed_is_the_same_floor_everywhere", "secrets/nothing_the_way_on_needs_is_hidden", "passage/a_stair_walled_off_is_not_a_way_on"]
+    "paths": ["crates/core/src/land.rs", "crates/core/tests/land.rs", "crates/core/src/delve/*.rs", "crates/core/src/delve.rs", "crates/core/src/map.rs", "crates/core/src/nature.rs", "crates/core/src/secrets*.rs", "crates/core/src/made.rs", "crates/core/src/rng.rs"],
+    "checks": ["land/the_country_is_born_from_its_seed", "generation/the_same_seed_is_the_same_floor_everywhere", "secrets/nothing_the_way_on_needs_is_hidden", "passage/a_stair_walled_off_is_not_a_way_on"]
   },
   "walls": {
     "paths": ["crates/core/src/house.rs", "crates/core/src/garden.rs", "crates/render/src/masonry.rs", "crates/core/src/earth.rs", "crates/core/src/banks.rs", "crates/core/src/bond.rs", "crates/core/src/building.rs", "crates/core/src/land.rs", "crates/core/src/lie.rs", "crates/core/src/looks.rs", "crates/core/src/masonry.rs", "crates/core/src/pieces.rs", "crates/core/tests/land.rs", "crates/core/tests/lie.rs", "crates/core/tests/masonry.rs", "crates/core/tests/rocks.rs", "crates/core/tests/pieces.rs"],
