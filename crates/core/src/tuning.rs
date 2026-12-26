@@ -3616,7 +3616,7 @@ pub mod shove {
     pub const NEAR: f32 = 0.4;
     /// The fraction of a stone floor a close blast breaks, and how much it weakens its ceiling.
     pub const FLOOR_BITE: f32 = 0.48;
-    pub const ROOF_BITE: f32 = 0.7;
+    pub const ROOF_BITE: f32 = 0.28;
     /// A blast can shake a roof further away than it can take material out of it.
     pub const ROOF_REACH: f32 = 3.6;
 }

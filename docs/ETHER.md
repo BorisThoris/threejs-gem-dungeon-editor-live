@@ -528,7 +528,8 @@ Whatever carries something in a building goes by one sum (`core/src/sum.rs`): th
 
 A place stays as it was left for as long as the run lasts: its bodies, holes, doors and keys, and what its door asks. Nothing in it moves while nobody is there. A new run finds everything as its seed makes it. A save holds all of these places. (Switched off until exact saves are on.)
 
-Whatever is on the belt or in the satchel can be thrown or laid down (`tossing.rs`). Within arm's reach of the eyes it is laid there, past that it flies in an arc as far as an arm sends that weight. It then lies as any loose thing does (`lying.rs`), can be taken up again, and counts in `weight_lying`. A trap is held by any one thing of 1150 grains of stone or by all that lies there together from 950, what the player weighs. It travels as an input on the tape. Tap **G** to throw the selected belt item. Hold **G** to increase force, and press **1–4** while charging to select a belt slot. The arc previews where that tier of throw will land.
+Whatever is on the belt or in the satchel can be thrown or laid down (`tossing.rs`). Within arm's reach of the eyes it is laid there, past that it flies in an arc as far as an arm sends that weight. It then lies as any loose thing does (`lying.rs`), can be taken up again, and counts in `weight_lying`. A trap is held by any one thing of 1150 grains of stone or by all that lies there together from 950, what the player weighs. It travels as an input on the tape. Tap **G** to throw the selected belt item. Hold **G** to increase force, and press **1–4** while charging to select a belt slot. The arc previews where that tier of throw will land. Throwing a bomb with **G** lights its three-second fuse. It carries the same fuse in
+flight, through a linked opening and across a save. Handle it as an unlit item from the satchel to move it without lighting it.
 
 Crafted weapon pickups go to **Weapon finds** in the satchel. Compare a find before fitting it. A hip loop and the satchel's back straps take one weapon each. Oversized weapons can stay in hand. A long arm cinched to the bag stays on the floor when its owner sets the satchel down. Worn armour, weapons and supplies count toward light, medium and heavy carry loads.
 
@@ -584,7 +585,8 @@ whoever that is, the bow lets go.
 
 **Beams bear.** A joist, beam or rib that is burnt, hewn or laden through breaks, and only the slabs it bore come down, after the usual warning. A pick aimed up meets the joist before the slab. (`core/src/beams.rs`)
 The ground that falls into a player-caused cave-in can fill the space below the roof and block an approach. It stays as material in the
-fallen bed and surrounding heaps. The route audit applies to the intact generated floor.
+fallen bed and surrounding heaps. The route audit applies to the intact generated floor. A blast takes material out of floors and weakens nearby beams or roof bays
+according to pressure and material strength. A pick deepens cuts in the ground, and the dirt moved out of a surface cut collects in heaps.
 
 **Floors and roofs are laid, not painted.** In rooms and passages of stone every flag, slab, rib, joist and boss is a stone or a beam of its own (`core/paving.rs`, `beams.rs`): its size, how deep it was sunk, how much of it
 feet have worn and whether it is cracked or gone follow from the floor's seed, the ways between the doors and the bed of the rock it was split from. Nothing of that is kept, any tile can be asked by itself. `render/pages.rs` looks at
