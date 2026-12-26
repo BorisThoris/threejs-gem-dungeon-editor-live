@@ -10,9 +10,6 @@ use crate::land::{H, SLOPE, TOWER_H, W, YARD_H, dice, lumps, smooth};
 pub const STREAM: [(f32, f32); 6] = [(77., 4.), (77., 14.5), (77., 19.5), (75., 25.), (78., 30.5), (82., 38.)];
 /// How many tiles wide its bed is, and how deep it is over the middle of that.
 pub const RIVER: (i32, f32) = (6, 0.85);
-/// How much higher than its bed the rock stands at the edge it goes over, tile by tile from the west. One tooth stands out of the water
-/// and parts it: a strand on the one side, the great sheet on the other.
-pub const LIP: [f32; 12] = [0.05, 0., 2.9, 0.12, 0., 0.1, 0., 0.05, 0.4, 0.15, 1.6, 2.6];
 /// A runnel across the valley floor, with its spring on the shelf and its mouth in the lake.
 pub fn stream(seed: u32) -> [(f32, f32); 6] {
     let mut path = STREAM;
@@ -91,10 +88,34 @@ pub fn ledge(x: i32, y: i32) -> bool { behind(x, y) || (80..=82).contains(&x) &&
 pub fn worn(a: (i32, i32), b: (i32, i32)) -> bool { ledge(a.0, a.1) && !ledge(b.0, b.1) && pool(b.0 as f32 + 0.5, b.1 as f32 + 0.5) < 1.1 }
 pub fn on_shelf(x: i32, y: i32) -> bool { (SHELF.0..SHELF.0 + SHELF.2).contains(&x) && (SHELF.1..SHELF.1 + SHELF.3).contains(&y) }
 
+/// Above the drop the stream spreads out on the shelf. The high bank on the east
+/// keeps the way behind it dry. A harder rib left in the wider western shallows
+/// divides off a strand, fed from above the point where the rib surfaces.
+fn lip(seed: u32, x: i32, y: i32) -> f32 {
+    let (spring, brink) = (STREAM[0], STREAM[1]);
+    let along = ((y as f32 + 0.5 - spring.1) / (brink.1 - spring.1)).clamp(0., 1.);
+    let bed = BED[0] + (BED[1] - BED[0]) * along;
+    let half = RIVER.0 as f32 * 0.5;
+    let across = x as f32 + 0.5 - brink.0;
+    let grain = dice(seed ^ 0x726f_636b, x, brink.1 as i32);
+    if across > half { return bed + RIVER.1 * (1. + across - half + 0.65 * grain); }
+    // Leave two tiles for the side channel so the outer bank cannot pinch it shut.
+    let first = SHELF.0 + 2;
+    let width = (brink.0 - half) as i32 - first;
+    let rib = first + ((dice(seed, SHELF.0, SHELF.1) * width as f32) as i32).smaller(width - 1);
+    let rise = if x == rib { 2. + 1.5 * grain } else {
+        // A shallow, rough bed, scoured deepest on the line of the spring.
+        let bank = if across < 0. { brink.0 - SHELF.0 as f32 } else { half };
+        let off = across / bank;
+        (0.12 + 0.3 * grain) * off * off
+    };
+    bed + RIVER.1 * rise * smooth((along - 0.3) / 0.55)
+}
+
 /// `lake` counts from its middle, 1 at the shore; `inland` is tiles from the sea.
 pub fn height(seed: u32, x: i32, y: i32, lake: f32, inland: f32) -> f32 {
     let at = (x as f32 + 0.5, y as f32 + 0.5);
-    if on_shelf(x, y) { return BED[1] + 0.05 * (14. - y as f32).larger(0.) + LIP[(x - SHELF.0) as usize] * if x > 79 { 1. } else { smooth((y as f32 - 7.) / 5.) }; }
+    if on_shelf(x, y) { return lip(seed, x, y); }
     if ledge(x, y) { return BEHIND_H - 0.11 * (y as f32 - 18.).larger(0.); }
     let far = |p: (f32, f32)| (at.0 - p.0).hypotenuse(at.1 - p.1);
     let roll = |salt: u32, size: f32| lumps(seed ^ salt, x, y, size) - 0.5;

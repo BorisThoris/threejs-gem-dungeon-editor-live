@@ -371,3 +371,37 @@ fn the_stream_and_the_trade_route_reach_their_destinations() {
     }
     assert!(broken.is_empty(), "{}", broken.join("\n"));
 }
+
+/// Where the river crosses the shelf it cuts a different channel in each hill.
+/// Follow the water itself to the lake, and take the dry route behind its curtain.
+#[test]
+fn the_river_cuts_its_own_lip_above_the_hollow() {
+    let (left, north, width, length) = country::SHELF;
+    let edge = north + length - 1;
+    let mut profiles = std::collections::BTreeSet::new();
+    let mut divisions = std::collections::BTreeSet::new();
+    for seed in gem_asked::seeds(64) {
+        let w = World::lab_land(seed);
+        let f = &w.floor;
+        let steps = walked(f, &[STATUE]);
+        let mut profile = vec![];
+        for x in left..left + width {
+            let at = (x as f32 + 0.5, edge as f32 + 0.5);
+            let i = id(f, at);
+            let top = if country::behind(x, edge) {
+                assert!(steps[i] < u16::MAX && w.stream_deep(at.0, at.1) == 0., "seed {seed}: no dry route to {x}");
+                f.over[i]
+            } else { f.ceil[i] };
+            assert_eq!(top, country::height(seed, x, edge, 0., 0.));
+            profile.push((top * 100.).round() as i32);
+        }
+        let mut sheet: Vec<_> = w.streams.falls.iter().filter(|l| l.drop() > 12.).map(|l| l.x as i32).collect();
+        sheet.sort_unstable();
+        let gaps: Vec<_> = sheet.windows(2).filter(|p| p[1] > p[0] + 1).collect();
+        assert!(sheet.len() >= 8 && gaps.len() == 1 && gaps[0][1] == gaps[0][0] + 2, "seed {seed}: {sheet:?}");
+        assert!(w.streams.arrives(f) > 0.1, "seed {seed}: no water reaches the lake");
+        assert!(profiles.insert(profile), "seed {seed}: the same lip again");
+        divisions.insert(gaps[0][0] + 1);
+    }
+    assert!(divisions.len() > 1, "every river split at {divisions:?}");
+}
