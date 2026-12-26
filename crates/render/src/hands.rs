@@ -308,7 +308,9 @@ impl Hands {
             (Do::Carry, up)
         } else if p.act == Act::Charge && weapon == p.weapon {
             use gem_core::tuning::guard::*;
-            (Do::Open, smooth(act_t / p.charge_time()) * DRAWN * 3. / 7.)
+            let drawn = (act_t / p.charge_time()).min(1.);
+            if drawn < 0.3 { (Do::Attack, (act_t / info.windup).min(DRAWN) * 3. / 7.) }
+            else { (Do::Open, smooth(drawn) * DRAWN * 3. / 7.) }
         } else if weapon == Weapon::Bailiff && p.arms.load > 0. { (Do::Open, 1. - p.arms.load / arms::LOAD) }
         else if weapon == Weapon::Maul && p.arms.wedged { (Do::Kneel, 1.) }
         else if time < self.lever { (Do::Rise, 1. - (self.lever - time) / arms::LEVER) }

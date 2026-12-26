@@ -69,6 +69,8 @@ impl World {
                 input.attack = false;
             }
         }
+        // A primary tap that is already acting is a normal swing; only a release carries windup from the draw.
+        if input.attack { input.combat = false; }
         input
     }
 
