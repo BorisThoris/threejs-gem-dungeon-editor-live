@@ -58,6 +58,9 @@ pub const TOWER_H: f32 = 8.5;
 const SAND_BY: (f32, f32) = (60.5, 45.5);
 /// Where somebody stands who begins here, looking at the way down.
 pub const START: (f32, f32) = (56., 53.5);
+/// The outfitter and his display counter inside the west arcade.
+pub const FITTER: (f32, f32) = (52.5, 52.5);
+pub const FITTING: (f32, f32) = (51.5, 53.5);
 /// The gate and the districts of the back stairs. Use `ways` for their actual positions.
 pub const WAYS: [(f32, f32); 3] = [(56., 41.), (94., 23.), (91.5, 69.5)];
 /// In front of the stairs, by their number. The same survey is used when a sleeping
@@ -280,6 +283,7 @@ impl Floor {
         cut.bridge(&mut f);
         f.plant_land(seed, &cut);
         f.light_roads();
+        f.fitting_bay();
         f.add_thing(ThingKind::Barrel, SAND_BY.0, SAND_BY.1, Spot::Yard as usize).n = crate::props::barrel_of(Stuff::Sand);
         // One can fall into the ravine, and nowhere else is it steeper than feet climb.
         f.tall = true;
@@ -532,6 +536,24 @@ impl Floor {
         for (x, y) in [STATUE, (49.5, 53.5)] { self.add_thing(Statue, x, y, yard); }
         self.add_thing(Table, 49.5, 47.5, yard);
         self.add_thing(Anvil, 61.5, 47.5, yard);
+    }
+
+    /// The outfitter's arcade also goes into a courtyard brought back from an older save.
+    pub(crate) fn fitting_bay(&mut self) {
+        use ThingKind::*;
+        let yard = Spot::Yard as usize;
+        if !self.is_land() || self.w != W || self.h != H || self.things.iter().any(|t| t.kind == Table && (t.x, t.y) == FITTING) { return; }
+        for x in 50..=53 { for y in 51..=54 {
+            let at = (y * self.w + x) as usize;
+            if self.tiles[at].open() && self.room_at[at] == Spot::Yard as i16 {
+                self.ceil[at] = YARD_H + 2.45;
+                self.over[at] = YARD_H + 3.2;
+            }
+        } }
+        self.add_thing(Table, FITTING.0, FITTING.1, yard);
+        for (x, y) in [(50.5, 51.5), (53.5, 51.5), (50.5, 54.5), (53.5, 54.5)] { self.add_thing(Post, x, y, yard); }
+        let cloth = self.add_thing(Banner, 50.55, 52.5, yard);
+        cloth.face = 0.;
     }
 
     /// A lantern here and there beside the southern road, never on it. Last of all, so that nothing older gets another number.

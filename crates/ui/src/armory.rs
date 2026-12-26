@@ -24,7 +24,7 @@ const LEFT_HAND: Id = 402;
 
 #[derive(Default)]
 pub(crate) struct Choices {
-    at: Option<(u32, Weapon, Option<gem_core::make::Make>, Option<(Weapon, gem_core::make::Make)>)>,
+    at: Option<(bool, u32, Weapon, Option<gem_core::make::Make>, Option<(Weapon, gem_core::make::Make)>)>,
     rows: Vec<(Id, &'static str, String, String, bool, Option<Weapon>)>,
     status: String,
 }
@@ -35,7 +35,8 @@ impl Ui {
         let p = &w.player;
         self.scrim(ctx, pen, 0.62);
         let tall = ctx.w < 460.;
-        let title = if self.direct == Some(crate::ui::Screen::Armory) && w.outfitter() { "Outfitter" } else { "Arms and runes" };
+        let fitting = self.direct == Some(crate::ui::Screen::Armory) && w.outfitter() && w.depth == 0;
+        let title = if fitting { "Marek the Outfitter" } else { "Arms and runes" };
         let mut room = self.window(ctx, pen, 600., if tall { 580. } else { 350. }, title);
         let bh = self.thumb(ctx, 19.);
         let head = room.top(15.);
@@ -54,6 +55,11 @@ impl Ui {
             bind_glyph(pen, ctx, s, key, at.x + 7., at.y - 2., true);
             pen.line(r(at.right() - name_w, at.y, name_w, 10.), Al::Right, name, DIM, On::Shade);
         }
+        if fitting {
+            let words = gem_core::folk::OUTFITTER.hello;
+            let h = pen.height(words, room.w);
+            pen.para(room.top(h + 5.), Al::Left, words, TEXT, On::Shade);
+        }
         let view = if tall {
             let list = room.top((room.h * 0.48).floor());
             room.top(8.);
@@ -66,7 +72,7 @@ impl Ui {
         // One list includes the whole rack, even when only the nearest arms fit beside the belt.
         let mut choices = std::mem::take(&mut self.choices);
         let first_view = choices.at.is_none();
-        let at = Some((w.time.to_bits(), p.weapon, p.loot.get(p.weapon), p.loot.offer));
+        let at = Some((fitting, w.time.to_bits(), p.weapon, p.loot.get(p.weapon), p.loot.offer));
         if choices.at != at {
             choices.at = at;
             choices.status = w.arms_hint();
@@ -75,15 +81,16 @@ impl Ui {
                 if n == 20 {
                     choices.rows.push((PRACTICE, "Outfits", "Practice yard".into(), "Try the arms, a hanging lamp and a pool. Pause to return. Your run waits here. Nothing comes back with you.".into(), true, None));
                 }
+                if fitting && !(20..=30).contains(&n) { continue; }
                 let arm = n.checked_sub(40).and_then(|i| Weapon::from_index(i as usize));
                 if arm.is_some_and(|a| p.weapons.contains(&a)) { continue; }
-                let arm = match n { 108 | 109 | 113 => p.loot.offer.map(|q| q.0), 100..=107 | 112 => Some(p.weapon), _ => arm };
+                let arm = match n { 108 | 109 | 113 => p.loot.offer.map(|q| q.0), 100..=107 | 112 => Some(p.weapon), 20..=30 => w.outfit_arm(n), _ => arm };
                 choices.rows.push((n as Id, group, name, note, live && (n != 7 || w.bite_pending()), arm));
             }
-            for (j, (w, m)) in p.loot.finds().enumerate().skip(1) {
+            for (j, (w, m)) in p.loot.finds().enumerate().skip(1).filter(|_| !fitting) {
                 choices.rows.push((FIND + j as Id, "Packed weapons", m.name(w), format!("{}\n{}", m.parts(w), m.details(w)), true, Some(w)));
             }
-            for &a in &p.weapons {
+            for &a in p.weapons.iter().filter(|_| !fitting) {
                 let info = p.gear.info(a);
                 let (name, note) = match p.loot.get(a) {
                     Some(m) => (m.name(a), format!("{}\n{}", m.parts(a), m.details(a))),
@@ -197,7 +204,7 @@ impl Ui {
             }
             let label = match *id {
                 5 => "Use", 6 if w.biting() => "Stop eating", 6 => "Take a bite", 7 => "Spend gem", 8 => "Release", 15 => "Use", 16 => "Load",
-                1..=4 | 10 | 12 | 14 => "Next", 20..=30 => "Take outfit", 40..=64 => "Buy",
+                1..=4 | 10 | 12 | 14 => "Next", 20..=30 if fitting => "Accept outfit", 20..=30 => "Take outfit", 40..=64 => "Buy",
                 72..=76 => "Fit head", 77 => "Fill", 78 => "Rehearse", 80..=95 => "Fit pattern",
                 108 => "Equip find", 109 => "Salvage", 110 => "Forge", 111 => "Next", 112 | 113 => "Inspect", 114 => "Next", 115 => "Hone",
                 PRACTICE => "Enter yard",
@@ -221,7 +228,7 @@ impl Ui {
             pen.thumbnail(self.art.held(&p.gear, a), heading.left(32.).inset(1.), tint(made(*id, a), WHITE));
             heading.left(5.);
             pen.para(heading, Al::Left, name, if *id == 7 { ORANGE } else { GOLD }, On::Shade);
-            let part = if *id <= 11 || *id >= 100 { note } else { &choices.status };
+            let part = if fitting || *id <= 11 || *id >= 100 { note } else { &choices.status };
             let mut words = |text: &str, c| {
                 let h = pen.height(text, card.w);
                 if h > 0. && h + 4. <= card.h { pen.para(card.top(h + 4.), Al::Left, text, c, On::Shade); }
@@ -252,11 +259,11 @@ impl Ui {
                 14 => "Choose a tool, then use it from the next row. Set that row on Quick to use the tool in play.",
                 _ => "Each change takes one step. Casting and using return you to play.",
             };
-            words(help, DIM);
+            if !fitting { words(help, DIM); }
         }
         self.choices = choices;
         self.end_window(pen);
-        if self.footer(ctx, pen, "Choose", "Satchel") || ctx.press.inventory && self.t > ctx.dt {
+        if self.footer(ctx, pen, "Choose", if fitting { "Leave" } else { "Satchel" }) || ctx.press.inventory && self.t > ctx.dt {
             self.close();
             self.nav.focus = 29;
         }

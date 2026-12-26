@@ -458,8 +458,11 @@ impl Renderer {
         self.scene.build(&Shot { pack: ui.pack.map(|p| p.0), pack_motion: &self.pack_motion, floor, world, level: &self.level, cam: &self.cam, pools: &self.pools, glide: &self.glide, day: up.is_some().then_some(&day), time, dt, alpha, even: !settings.flashes, still: settings.calm, lamp: self.guest.as_ref().and_then(|g| g.lamp) }, &self.gpu, &mut self.fx, &mut self.grains);
         if let Some((at, r, c)) = world.and_then(|w| self.daylight(w)) { if let Some(cover) = self.cam.cover(at, r) { self.scene.glows.push(scene::Glow { at: [at[0], at[1], at[2], r], color: [c[0], c[1], c[2], 0.], cover, ends: r * 2., gain: 1. }); } }
         self.wakes.frame(&self.gpu, world, events, new, settings.calm);
+        if let Some(w) = world { self.fx.show_fittings(w, &self.level, &mut self.grains, settings.calm); }
         if let Some(w) = world { self.pack_motion.draw(&self.cam, &self.level, w, &mut self.hands, &mut self.grains); }
-        if let Some(w) = world.filter(|_| self.guest.is_none() && ui.pack.is_none() && !self.pack_motion.carrying()) { self.hands.hold(w, events, &self.cam, &mut self.grains, (sw as f32, sh as f32), time, dt, settings.bob, ui.casting); } else { self.hands.grips.clear(); self.hands.flame = None; }
+        if world.is_some_and(|w| !settings.calm && self.fx.fitting_hands(w.seated())) {
+            self.hands.lower_for_fitting();
+        } else if let Some(w) = world.filter(|_| self.guest.is_none() && ui.pack.is_none() && !self.pack_motion.carrying()) { self.hands.hold(w, events, &self.cam, &mut self.grains, (sw as f32, sh as f32), time, dt, settings.bob, ui.casting); } else { self.hands.grips.clear(); self.hands.flame = None; }
         self.grains.end(&self.gpu, &self.cam, |x, y| world.map_or(0., |w| w.snow_over(x, y)));
         self.fx.draw(&mut self.scene.marks, &self.cam);
         if let Some(w) = world { let s = &mut self.scene; billows::draw(w, &s.glows, &self.cam, alpha, &mut s.marks); }

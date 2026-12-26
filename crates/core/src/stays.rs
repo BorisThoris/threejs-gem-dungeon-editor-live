@@ -68,6 +68,7 @@ impl World {
         self.place_lays(l);
         self.sim.links.bind_rock(&mut self.floor);
         self.party_opens();
+        self.fitting_lays();
         (self.sky, self.clouds, self.snow) = (sky, clouds, snow);
         let fell = self.fallen.iter().any(|f| f.depth == self.depth && matches!(f.what, What::You));
         let (x, y, face) = self.comes_in(from);

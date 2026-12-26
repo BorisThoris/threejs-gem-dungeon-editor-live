@@ -469,18 +469,19 @@ pub enum Ev {
     Answers,
     /// A satchel is set down (`n` 0), taken up (1), or something goes into it (2); or somebody is about to go without it (3).
     Satchel,
-    /// Iron out in the open takes on charge from the air. n: how much of what it can hold it has.
-    IronHums,
+    Outfit,
     Notice,
     /// The kick starts. The impact, if any, is heard separately.
     KickWindup,
     Jet, Rumble, Breach,
     IceGives, Thawed, Flinch, Throb, Slack, Tilt, Remade,
+    /// Exposed iron takes on charge from the air. n: how much it holds.
+    IronHums,
 }
 
 impl Ev {
     /// The number of event kinds, for tables indexed by the event.
-    pub const COUNT: usize = Self::Remade as usize + 1;
+    pub const COUNT: usize = Self::IronHums as usize + 1;
 }
 
 /// One step's worth of intent, filled in by the shell. The booleans past `sprint` are true for one step per press.
