@@ -524,6 +524,8 @@ Smoke can seep around bends in a cut wall. Only holes that connect two exposed f
 
 A pool against a cut wall can seep toward a lower floor or liquid surface on the far side. The connected route must fit below the source surface, and the mouths limit how much goes through. The pool gives up the same amount that reaches the other side, where it can mix, cool, or react with what is already there.
 
+Bile eats the limestone it wets at a wall's face. A resistant grain shields whatever lies behind it. The pool spends bile on the grains it removes, and the remaining stone carries its load through the contact that is still there.
+
 **Chipping intact masonry.** A suitable tool or blast takes individual grains out of breakable laid stone. The saved cut determines the visible surface and which part of the stone a ray can still hit. The materials that come out enter the room as flying chips or spoil. Freely moving rubble gives with the blow and wears the point of a pick less. A hard blow also loads the stone and its joints, so repeated damage can loosen what the cut leaves behind.
 
 **Excavating the deepest floor.** Where a cave exposes rock on the last floor, picks and blasts cut the bed itself and move its spoil into nearby space. The bed stays lower after a save. Where a cut opens a shaft between floors, the saved link describes the opening for both floors. Paving and rock queries leave that passage clear.

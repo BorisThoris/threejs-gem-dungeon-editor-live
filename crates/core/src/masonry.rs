@@ -678,12 +678,35 @@ impl World {
         let walls = &self.floor.walls;
         walls.of[n].into.iter().filter_map(|b| walls.whose(b).map(|(m, k)| (m, k, *b))).filter(|(m, k, _)| walls.of[*m].blocks[*k].there).collect()
     }
-    /// What a live stone holds at this grain of the impact.
-    fn grain_of(walls: &Walls, parts: &[(usize, usize, Into)], g: [i32; 3]) -> Option<(Stuff, usize, usize)> {
+    /// The standing stone at this grain, if none of its material has gone from there.
+    fn grain_block(walls: &Walls, parts: &[(usize, usize, Into)], g: [i32; 3]) -> Option<(Stuff, usize, usize)> {
         if walls.grain_out(g) { return None; }
         let &(n, k, _) = parts.iter().find(|(_, _, b)| (0..3).all(|i| (b.from[i] as i32..b.to[i] as i32).contains(&g[i])))?;
-        let of = walls.of[n].blocks[k].of;
-        crate::crumbs::settles_as(of).map(|_| (of, n, k))
+        Some((walls.of[n].blocks[k].of, n, k))
+    }
+    fn grain_of(walls: &Walls, parts: &[(usize, usize, Into)], g: [i32; 3]) -> Option<(Stuff, usize, usize)> {
+        Self::grain_block(walls, parts, g).filter(|(of, ..)| crate::crumbs::settles_as(*of).is_some())
+    }
+    fn wall_keeps_cuts(&mut self, x: i32, y: i32, removed: Vec<[i32; 3]>) {
+        if removed.is_empty() { return; }
+        let walls = &mut self.floor.walls;
+        let cuts = walls.removed.entry((y * walls.wide + x) as u32).or_default();
+        cuts.extend(removed);
+        cuts.sort_unstable();
+        walls.stir(x, y);
+        self.flow_wake_wall(x, y);
+    }
+    fn wall_loses_grains(&mut self, per_stone: std::collections::BTreeMap<(usize, usize), (u32, u8)>) {
+        if per_stone.is_empty() { return; }
+        self.floor.walls.rev += 1;
+        for ((n, k), (lost, faces)) in per_stone {
+            let walls = &mut self.floor.walls;
+            let b = &mut walls.of[n].blocks[k];
+            b.sound = (b.sound - lost as f32 / b.volume()).larger(0.);
+            walls.loose |= b.sound <= 0.;
+            walls.moves(n);
+            if faces != 0 { self.wall_cut_ties(n, k, faces); }
+        }
     }
     /// Remove the grains reached by the hit, starting at the first one still along that line.
     pub(crate) fn wall_grains(&mut self, x: i32, y: i32, chip: crate::building::Chip) -> [u32; Stuff::ALL.len()] {
@@ -734,26 +757,9 @@ impl World {
                     }
                 }
             }
-            if removed.is_empty() { continue; }
-            let walls = &mut self.floor.walls;
-            let all = walls.removed.entry((y * walls.wide + x) as u32).or_default();
-            all.extend(removed);
-            all.sort_unstable();
-            walls.stir(x, y);
-            self.flow_wake_wall(x, y);
+            self.wall_keeps_cuts(x, y, removed);
         }
-        if !per_stone.is_empty() {
-            let walls = &mut self.floor.walls;
-            walls.rev += 1;
-            for ((n, k), (lost, faces)) in per_stone {
-                let walls = &mut self.floor.walls;
-                let b = &mut walls.of[n].blocks[k];
-                b.sound = (b.sound - lost as f32 / b.volume()).larger(0.);
-                walls.loose |= b.sound <= 0.;
-                walls.moves(n);
-                if faces != 0 { self.wall_cut_ties(n, k, faces); }
-            }
-        }
+        self.wall_loses_grains(per_stone);
         out
     }
     /// Refresh the contacts on the sides a cut has actually reached, including the other stone at each contact.
@@ -1251,41 +1257,79 @@ impl World {
         self.rain(x as f32 + 0.5, y as f32 + 0.5, 0.5, h.larger(0.1), 8);
         for (m, j) in gone { self.wall_after(m, j); }
     }
-    /// What lies in a pool and eats what a wall beside it is of goes into the foot of that, and is used up by it. It fizzes.
+    /// What eats stone works along the wet face a grain at a time.
     pub(crate) fn walls_dissolve(&mut self) {
+        use crate::tuning::wet::CELLS;
         if !self.sim.beat.is_multiple_of(BURNS_EVERY) || self.pools.runs == 0 { return; }
-        // One pass over the meetings, however many cells of water there are.
-        let mut bites = [false; gem_matter::Stuff::ALL.len()];
-        for &(s, _, how) in gem_matter::trial::meetings() { if how == gem_matter::Meet::Eat { bites[s as usize] = true; } }
-        let mut wet: Vec<(i32, i32, gem_matter::Stuff)> = self.pools.cells[..self.pools.runs].iter().filter(|c| bites[c.stuff as usize]).map(|c| { let (x, y) = self.pools.spot(c.at); (x as i32, y as i32, c.stuff) }).collect();
-        wet.sort_by_key(|w| (w.1, w.0, w.2 as usize));
-        wet.dedup();
-        for (x, y, s) in wet { for d in SIDES {
-            let (bx, by) = (x + d.0, y + d.1);
-            if self.pools.on(x, y, |o| o == s) < BITES || !self.wall_gives(bx, by) || self.building.weak_at(bx, by).is_some() { continue; }
-            let top = self.floor.ground_at(x as f32 + 0.5, y as f32 + 0.5) + LAPS;
-            let Some(n) = self.wall_reacts(bx, by, top, |of| gem_matter::bank::eats(s, of)) else { continue };
-            let (mut gone, mut bitten) = (vec![], [false; Stuff::ALL.len()]);
-            let (k, on) = axis((SIDES.iter().position(|q| *q == d).unwrap_or(0) + 2) % 4);
-            let all = self.wall_into(n);
-            for (m, j, b) in all.iter().filter(|b| b.2.span().0 < top) {
-                let of = self.floor.walls.of[*m].blocks[*j].of;
-                if !gem_matter::bank::eats(s, of) || all.iter().any(|o| b.behind(&o.2, k, on)) { continue; }
-                let b = &mut self.floor.walls.of[*m].blocks[*j];
-                b.sound -= DISSOLVES * BURNS_EVERY as f32 * DT;
-                bitten[of as usize] = true;
-                if b.sound <= 0. { gone.push((*m, *j)); }
-                self.floor.walls.moves(*m);
+        let mut eats = [false; Stuff::ALL.len()];
+        for &(s, _, how) in gem_matter::trial::meetings() { if how == gem_matter::Meet::Eat { eats[s as usize] = true; } }
+        let mut wet: Vec<_> = self.pools.cells[..self.pools.runs].iter().filter(|c| eats[c.stuff as usize] || c.under.is_some_and(|u| eats[u.0 as usize])).map(|c| c.at).collect();
+        wet.sort_unstable();
+        let quota = DISSOLVES * BURNS_EVERY as f32 * DT * (TILE * TILE * TILE) as f32;
+        let cost = BITES / quota;
+        for at in wet { for d in 0..4 {
+            let Some(to) = self.pools.beside(at, d) else { continue };
+            let tile = self.pools.tile_of(to);
+            if tile == self.pools.tile_of(at) { continue; }
+            let (bx, by) = (tile as i32 % self.floor.w, tile as i32 / self.floor.w);
+            if !self.wall_gives(bx, by) { continue; }
+            let (px, py) = self.pools.spot(at);
+            let floor = self.floor.ground_at(px, py);
+            let side = (d + 2) % 4;
+            let (k, _) = axis(side);
+            let lane = (if k == 0 { at as i32 / self.pools.w } else { at as i32 % self.pools.w }) % CELLS;
+            let width = TILE / CELLS;
+            let first = [bx, by][1 - k] * TILE + lane * width;
+            for below in [true, false] {
+                let Some(c) = self.pools.place(at).map(|i| self.pools.cells[i]) else { break };
+                let (layer, foot) = if below { (c.under, floor) } else { (Some((c.stuff, c.deep)), floor + c.under.map_or(0., |u| u.1 / CELLS as f32)) };
+                let Some((s, deep)) = layer.filter(|(s, deep)| eats[*s as usize] && *deep >= cost) else { continue };
+                let top = foot + (deep / CELLS as f32).smaller(LAPS);
+                let Some(n) = self.wall_reacts(bx, by, top, |of| gem_matter::bank::eats(s, of)) else { continue };
+                let limit = (deep / cost).smaller(quota / CELLS as f32) as usize;
+                let gone = self.wall_dissolved(n, side, first..first + width, (foot, top), s, limit);
+                if gone == 0 { continue; }
+                let spent = (cost * gone as f32).smaller(deep);
+                self.pools.draw(at, below, spent);
+                self.pools.run.went(s, spent, crate::flow::Why::Used);
+                self.steam(px, py);
             }
-            if !bitten.contains(&true) { continue; }
-            self.floor.walls.wears += 1;
-            self.floor.walls.of[n].busy = true;
-            self.pools.drain(x, y, BITES, |o| o == s);
-            let (fx, fy) = (x as f32 + 0.5 + d.0 as f32 * 0.4, y as f32 + 0.5 + d.1 as f32 * 0.4);
-            self.steam(fx, fy);
-            for (of, hit) in Stuff::ALL.into_iter().zip(bitten) { if hit { self.came(s, of, fx, fy); } }
-            self.wall_eaten(bx, by, gone);
         } }
+    }
+
+    fn wall_dissolved(&mut self, n: usize, side: usize, along: std::ops::Range<i32>, (foot, top): (f32, f32), s: Stuff, limit: usize) -> usize {
+        let w = &self.floor.walls.of[n];
+        let (x, y) = (w.x, w.y);
+        let (k, on) = axis(side);
+        let edge = [x, y][k] * TILE + if on { TILE - 1 } else { 0 };
+        let parts = self.wall_into(n);
+        let mut cuts = Vec::new();
+        let mut by = std::collections::BTreeMap::<_, (u32, u8)>::new();
+        let mut stuff = [false; Stuff::ALL.len()];
+        'face: for z in (foot / GRAIN).floor() as i32..(top / GRAIN).ceil() as i32 { for a in along.clone() {
+            if cuts.len() >= limit { break 'face; }
+            let mut g = [0, 0, z];
+            g[1 - k] = a;
+            for d in 0..TILE {
+                g[k] = if on { edge - d } else { edge + d };
+                let Some((of, n, i)) = Self::grain_block(&self.floor.walls, &parts, g) else { continue };
+                if gem_matter::bank::eats(s, of) {
+                    cuts.push(g);
+                    let (lost, faces) = by.entry((n, i)).or_default();
+                    *lost += 1;
+                    *faces |= self.floor.walls.of[n].blocks[i].cut_faces(g);
+                    stuff[of as usize] = true;
+                }
+                break;
+            }
+        } }
+        let gone = cuts.len();
+        if gone == 0 { return 0; }
+        self.floor.walls.wears += 1;
+        self.wall_keeps_cuts(x, y, cuts);
+        self.wall_loses_grains(by);
+        for (of, hit) in Stuff::ALL.into_iter().zip(stuff) { if hit { self.came(s, of, x as f32 + 0.5, y as f32 + 0.5); } }
+        gone
     }
 
     /// Every tile a block reached into that is out of it now may be open, or without a top.

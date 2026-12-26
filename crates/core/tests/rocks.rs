@@ -114,6 +114,37 @@ fn bile_eats_limestone_from_below_and_not_granite() {
 }
 
 #[test]
+fn bile_cuts_the_wet_grains_of_a_generated_limestone_wall() {
+    use gem_core::flow::Why;
+    use gem_matter::GRAIN;
+    let (mut w, x, y) = before(Stuff::Limestone);
+    w.player.x -= 1.;
+    let from = x as f32 - 0.125;
+    let face = x as f32 + 0.5 * GRAIN;
+    let points: Vec<_> = (0..gem_core::bond::TILE).filter_map(|row| {
+        let along = y as f32 + (row as f32 + 0.5) * GRAIN;
+        let ground = w.floor.ground_at(from, along);
+        let low = [face, along, ground + GRAIN * 0.5];
+        let above = [face, along, ground + 0.5];
+        let a = w.floor.stands_at(low)?.0;
+        let b = w.floor.stands_at(above)?.0;
+        (a.of == Stuff::Limestone).then_some((low, above, b.id))
+    }).collect();
+    assert!(!points.is_empty(), "the generated face has limestone below the dry courses");
+    w.lab_pour(Stuff::Bile, from, y as f32 + 0.5);
+    go(&mut w, &Input::default(), 0.6);
+    let cut = |w: &World| points.iter().filter(|(p, ..)| w.floor.stands_at(*p).is_none()).count();
+    let gone = cut(&w);
+    assert!(gone > 0, "seed {}: the pool cut none of the {} exposed limestone grains", w.floor.seed, points.len());
+    assert!(w.pools.gone(Stuff::Bile, Why::Used) > 0.);
+    let dry = |w: &World| points.iter().all(|(_, p, id)| w.floor.stands_at(*p).is_some_and(|p| p.0.id == *id));
+    assert!(dry(&w), "the dry courses are still the same stones");
+    let kept = World::save_unpack(&w.save_pack()).0.expect("the pool and its cuts survive a save");
+    assert_eq!(cut(&kept), gone);
+    assert!(dry(&kept));
+}
+
+#[test]
 fn bile_reaches_limestone_in_a_wall_of_other_rock() {
     let mut w = World::lab_walls(5, Biome::Stone, 1);
     w.lab_blocks_out(7, 8, 9., 10.);

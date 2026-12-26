@@ -2322,7 +2322,7 @@ pub mod masonry {
     pub const OUT_OF: f32 = 4.;
     /// How many times as much wall a blow reaches in what comes away in sheets.
     pub const SHEETS: f32 = 3.;
-    /// What eats rock: how much of a block in a second, how high over the pool, and how much of it goes each time, in full cells.
+    /// How many cubic tiles of stone a full wet face can lose in a second, the tallest wet band, and the cost of one bite across the face.
     pub const DISSOLVES: f32 = 0.06;
     pub const LAPS: f32 = 0.4;
     pub const BITES: f32 = 0.12;
