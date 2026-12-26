@@ -8,6 +8,7 @@ use crate::ether::Body;
 use crate::state::*;
 use crate::tuning::seen::*;
 use crate::wounds::Ail;
+use crate::wield::Hand;
 use gem_matter::looks::Stain;
 use gem_matter::moves::Does;
 use gem_matter::{Figure, R, Stuff, V, Zone, plan};
@@ -15,23 +16,29 @@ use gem_matter::{Figure, R, Stuff, V, Zone, plan};
 pub fn figure(d: Delver) -> Figure { Figure::Vagrant.look(d as usize) }
 /// The weapon that would lie on the floor if it were dropped is the one in the hand.
 pub fn weapon(w: Weapon) -> Figure { w.figure() }
+fn lantern_in_hand(p: &Player) -> bool {
+    let h = p.lamp_hand();
+    p.lamp_hand_free() && p.gear.shield_in(h).is_none_or(|_| !p.shield_free(h) && !p.shield_selected(h))
+}
 /// Whether there is a flame in their lantern.
-pub fn alight(p: &Player) -> bool { p.lamp_up && p.oil > 0. }
+pub fn alight(p: &Player) -> bool { p.lamp_up && p.oil > 0. && lantern_in_hand(p) }
 
 /// What there is to go by: while this is the same, so are the bodies.
 #[derive(Clone, Copy, PartialEq, Debug)]
-pub struct Shows { who: Delver, weapon: Weapon, edge: (u32, u32), piece: (u32, u32), limbs: u64, plates: u32, cracked: bool, alight: bool, /// Eighths of the worst there is: blood, soot and rime.
+pub struct Shows { who: Delver, weapons: [Option<Weapon>; 2], edge: [(u32, u32); 2], lantern: bool, piece: (u32, u32), limbs: u64, plates: u32, cracked: bool, alight: bool, /// Eighths of the worst there is: blood, soot and rime.
     marks: [u8; 3] }
 impl Shows {
-    pub fn of(who: Delver, p: &Player) -> Shows { Shows { who, weapon: p.weapon, edge: (p.gear.nicked(p.weapon), p.gear.look_of(p.weapon)), piece: p.gear.piece.as_ref().filter(|_| p.weapon == Weapon::Found).map_or((0, 0), |k| (k.figure as u32 + 1, k.body.skin.iter().filter(|s| s.held).count() as u32)), limbs: p.limbs.look(), plates: p.gear.plates.as_ref().map_or(0, |b| b.1.rev), cracked: p.gear.cracked, alight: alight(p), marks: [Ail::Bleed, Ail::Burn, Ail::Chill].map(|a| (p.wounds.of(a) * 8.).ceil() as u8) } }
+    pub fn of(who: Delver, p: &Player) -> Shows { Shows { who, weapons: Hand::ALL.map(|h| p.visible_weapon_in(h)), edge: Hand::ALL.map(|h| p.visible_weapon_in(h).map_or((0, 0), |w| (p.gear.nicked(w), p.gear.look_of(w)))), lantern: lantern_in_hand(p), piece: p.gear.piece.as_ref().filter(|_| Hand::ALL.into_iter().any(|h| p.visible_weapon_in(h) == Some(Weapon::Found))).map_or((0, 0), |k| (k.figure as u32 + 1, k.body.skin.iter().filter(|s| s.held).count() as u32)), limbs: p.limbs.look(), plates: p.gear.plates.as_ref().map_or(0, |b| b.1.rev), cracked: p.gear.cracked, alight: alight(p), marks: [Ail::Bleed, Ail::Burn, Ail::Chill].map(|a| (p.wounds.of(a) * 8.).ceil() as u8) } }
 }
 
 /// Somebody's body, lantern and all. `rev`: newer than this.
 pub fn body(who: Delver, p: &Player, rev: u32) -> Body {
     let f = figure(who);
     let (plan, mut b) = (plan(f), Body::of(f, true, rev));
+    if !lantern_in_hand(p) { for (i, s) in plan.slots.iter().enumerate().filter(|(_, s)| s.zone == Zone::Held) { b.drop(s, i); } }
     let glass = |s: &gem_matter::Slot| s.zone == Zone::Held && s.stuff == Stuff::Ember;
     for (i, s) in plan.slots.iter().enumerate().filter(|(_, s)| glass(s)) {
+        if !b.skin[i].held { continue; }
         // A crack runs once round the glass, and what was in its way is out.
         let round = s.at.1.arctangent2(s.at.0);
         if p.gear.cracked && (s.at.2 - 0.04 * (round * 3.).sine()).abs() < plan.grain * 0.5 { b.drop(s, i); continue; }
@@ -49,19 +56,20 @@ pub fn body(who: Delver, p: &Player, rev: u32) -> Body {
     }
     b
 }
-/// What is in their right hand, and how it is held there if it is something that was taken up.
-pub fn blade(p: &Player, rev: u32) -> (Figure, Body, Option<(V, R)>) {
-    blade_for(p, p.weapon, rev)
+/// What is held there, as a body of its own.
+pub fn blade_in(p: &Player, hand: Hand, rev: u32) -> Option<(Figure, Body, Option<(V, R)>)> {
+    p.visible_weapon_in(hand).map(|w| blade_of(p, w, rev))
 }
 
-/// The same weapon off the shoulder or hip, with exactly the wear it has in the hand.
-pub fn blade_for(p: &Player, weapon: Weapon, rev: u32) -> (Figure, Body, Option<(V, R)>) {
-    if let (Weapon::Found, Some(k), Some((f, b))) = (weapon, &p.gear.piece, crate::takes::in_hand(&p.gear, rev)) { return (f, b, Some(k.grip)); }
-    let f = p.gear.like(weapon).figure();
+pub fn blade(p: &Player, rev: u32) -> (Figure, Body, Option<(V, R)>) { blade_of(p, p.weapon, rev) }
+
+pub fn blade_of(p: &Player, w: Weapon, rev: u32) -> (Figure, Body, Option<(V, R)>) {
+    if let (Weapon::Found, Some(k), Some((f, b))) = (w, &p.gear.piece, crate::takes::in_hand(&p.gear, rev)) { return (f, b, Some(k.grip)); }
+    let f = weapon(p.gear.like(w));
     // Plates and glass are no business of a blade's.
     let mut g = p.gear.clone();
     (g.plates, g.cracked) = (None, false);
-    (f, crate::gear::hand(f, (p.gear.info(weapon).balls == 0).then_some(weapon), &g, rev), None)
+    (f, crate::gear::hand(f, (p.gear.info(w).balls == 0).then_some(w), &g, rev), None)
 }
 
 /// What the arms are at, and how far through it, 0 to 1. `since`: seconds since the last blow or shot began, which goes on

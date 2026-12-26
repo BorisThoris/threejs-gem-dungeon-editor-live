@@ -10,6 +10,7 @@ use gem_core::make::Make;
 use gem_core::gear::{self, Gear};
 use gem_core::takes::{in_grip, in_hand};
 use gem_core::wounds::Ail;
+use gem_core::wield::Hand;
 use gem_core::{Act, Ev, Event, Weapon, World, tuning::*};
 use crate::flame::{Flames, Source};
 use gem_core::burning::Fuel;
@@ -26,15 +27,15 @@ pub struct Hands {
     since: f32, draw: f32, lever: f32, /// 0 out of sight .. 1 raised.
     up: f32, lamp: f32, still: f32, cast: f32, /// The lantern's flame, in scene pixels, while it is up.
     pub flame: Option<(f32, f32)>, /// The arms as worn as they are, and what there was to go by when they were last made.
-    arms: Vec<(Figure, Worn, Body)>, revs: u32,
+    arms: Vec<((Figure, bool), Worn, Body)>, revs: u32,
     /// What was taken up, as worn as it is.
     found: Option<(Worn, Figure, Body)>,
     /// How far up the shield is, and how hard it has just been struck.
-    shield: f32, jolt: f32, /// The fire on the blade, and where it stands.
+    shield: [f32; 2], jolt: f32, /// The fire on the blade, and where it stands.
     blaze: Flames, bed: Vec<V>,
 }
 type Worn = (u32, u32, bool, (u32, u32), u32, u64, Option<Make>);
-impl Default for Hands { fn default() -> Self { Hands { grips: Vec::with_capacity(4), held: None, since: -99., draw: 0., lever: 0., up: 0., lamp: 0., still: 0., cast: 0., flame: None, arms: vec![], revs: 0, found: None, shield: 0., jolt: 0., blaze: Flames::default(), bed: vec![] } } }
+impl Default for Hands { fn default() -> Self { Hands { grips: Vec::with_capacity(4), held: None, since: -99., draw: 0., lever: 0., up: 0., lamp: 0., still: 0., cast: 0., flame: None, arms: vec![], revs: 0, found: None, shield: [0.; 2], jolt: 0., blaze: Flames::default(), bed: vec![] } } }
 
 /// Dress only the weapon. Bands run round the actual grip axis, across the joins between parts.
 fn inlay(b: &mut Body, f: Figure, m: Make) {
@@ -163,13 +164,17 @@ impl Hands {
 
     /// The body of an arm, made again when what it holds or has on has changed.
     pub(crate) fn arm(&mut self, f: Figure, w: Option<Weapon>, p: &gem_core::Player, bled: u32) -> &Body {
+        self.arm_in(f, w, p, bled, Hand::Left)
+    }
+    fn arm_in(&mut self, f: Figure, w: Option<Weapon>, p: &gem_core::Player, bled: u32, side: Hand) -> &Body {
         let g = &p.gear;
+        let key = (f, f == Figure::ArmShield && side == Hand::Right);
         let made = w.and_then(|a| p.loot.get(a));
         let w = w.filter(|a| a.info().balls == 0);
         let loaded = gear::chamber(f, p);
-        let now = (w.map_or(0, |w| g.nicked(w)), g.plates.as_ref().map_or(0, |q| q.1.worn) ^ (p.arms.lining as u32) << 24 ^ (loaded as u32) << 28, g.cracked && f == Figure::ArmLantern || w == Some(Weapon::Found), (w.map_or(0, |w| g.look_of(w) | alight(g, w)), g.shield.as_ref().filter(|_| f == Figure::ArmShield).map_or(0, |b| b.rev)), bled, p.limbs.look(), made);
-        let k = self.arms.iter().position(|a| a.0 == f).unwrap_or_else(|| { self.arms.push((f, (u32::MAX, 0, false, (0, 0), 0, 0, None), Body::default())); self.arms.len() - 1 });
-        if self.arms[k].1 != now { let mut b = if f == Figure::ArmShield { gem_core::shields::hand(g, self.revs) } else { gear::hand(f, w, g, self.revs) }; if let Some(m) = made { inlay(&mut b, f, m); } gear::load(&mut b, f, loaded); gem_core::limbs::dress(&mut b, f, &p.limbs); gear::bloody(&mut b, bled, p.limbs.bleeds()); self.revs = b.rev; self.arms[k] = (f, now, b); }
+        let now = (w.map_or(0, |w| g.nicked(w)), g.plates.as_ref().map_or(0, |q| q.1.worn) ^ (p.arms.lining as u32) << 24 ^ (loaded as u32) << 28, g.cracked && f == Figure::ArmLantern || w == Some(Weapon::Found), (w.map_or(0, |w| g.look_of(w) | alight(g, w)), g.shield_in(side).filter(|_| f == Figure::ArmShield).map_or(0, |b| b.rev)), bled, p.limbs.look(), made);
+        let k = self.arms.iter().position(|a| a.0 == key).unwrap_or_else(|| { self.arms.push((key, (u32::MAX, 0, false, (0, 0), 0, 0, None), Body::default())); self.arms.len() - 1 });
+        if self.arms[k].1 != now { let mut b = if f == Figure::ArmShield { gem_core::shields::hand_in(g, side, self.revs) } else { gear::hand(f, w, g, self.revs) }; if let Some(m) = made { inlay(&mut b, f, m); } gear::load(&mut b, f, loaded); gem_core::limbs::dress(&mut b, f, &p.limbs); gear::bloody(&mut b, bled, p.limbs.bleeds()); self.revs = b.rev; self.arms[k] = (key, now, b); }
         &self.arms[k].2
     }
 
@@ -224,10 +229,19 @@ impl Hands {
                 q.at = item_at + q.at * k;
                 q.turn = gem_matter::R(q.turn.0 * k, q.turn.1 * k, q.turn.2 * k);
             }
-            out.held_as(arm, figure, &Body::default(), &parts, at, cam, 0., 0.);
+            out.held_as_on(arm, figure, &Body::default(), &parts, at, cam, 0., 0., false);
             return;
         }
         self.cast = 0.;
+        let hand = p.weapon_hand();
+        let visible = p.visible_weapon_in(hand).is_some();
+        let other = p.visible_weapon_in(hand.other());
+        let dual = other.is_some_and(|off| !off.needs_both_hands() && !p.weapon.needs_both_hands());
+        if dual && self.held != Some(p.weapon) {
+            // Both are already out. The stroke starts in the hand that took the input.
+            (self.held, self.up, self.since) = (Some(p.weapon), 1., -99.);
+        }
+        let left = hand == Hand::Left;
         // Down with one weapon, up with the next.
         if events.iter().any(|e| e.kind == Ev::Draw) && self.held == Some(p.weapon) { self.up = 0.; }
         if self.held.is_none() { self.held = Some(p.weapon); }
@@ -295,7 +309,7 @@ impl Hands {
         // The arm goes out of its way to what the blow is meant for, as the rules have it, and comes back; what stops it throws it back.
         let goes = if gun || t >= whole { 0. } else if t < wind { smooth(t / wind) } else { 1. - smooth(((t - wind) / recover * 7. / 4. - 1.).clamp(0., 1.)) };
         let cam = &cam.turned(p.swing.lean.0 * goes, p.swing.lean.1 * goes);
-        let u = if act == Do::Attack && !gun && p.swing.bounces() && t > p.swing.met {
+        let u = if matches!(act, Do::Attack | Do::Open | Do::Stir | Do::Dive) && !gun && p.swing.bounces() && t > p.swing.met {
             // The same way back that it came, fast at first.
             let (met, k) = (if p.swing.met < wind { p.swing.met / wind * 3. / 7. } else { 3. / 7. + (p.swing.met - wind) / recover * 4. / 7. }, ((t - p.swing.met) / (whole - p.swing.met).max(0.1)).min(1.));
             met * (1. - k).powi(3)
@@ -306,64 +320,106 @@ impl Hands {
         let (glow, hot) = (if lit { 0.1 } else { 0. }, if gun { 0. } else { p.blade_glows(time) });
         let made = p.loot.get(weapon);
         let shaped = made.is_some() || matches!(weapon, Weapon::Greatsword | Weapon::Maul);
-        if !planted && !stowed {
+        if visible && !planted && !stowed {
             let b = self.arm(f, Some(weapon), p, bled);
             if shaped {
                 let mut parts = std::mem::take(&mut out.spare[0]);
                 pose(f, act, u, &mut parts);
                 shape(&mut parts, weapon, made, act, u, true);
-                out.held_as(f, f, b, &parts, shift, cam, glow, hot);
+                out.held_as_on(f, f, b, &parts, shift, cam, glow, hot, left);
                 out.spare[0] = parts;
-            } else { out.held(f, b, act, u, shift, cam, glow, hot); }
+            } else { out.held_on(f, b, act, u, shift, cam, glow, hot, left); }
         }
-        if let (Weapon::Found, Some(k)) = (weapon, &p.gear.piece) {
+        if visible && let (Weapon::Found, Some(k)) = (weapon, &p.gear.piece) {
             let (at, to) = gem_matter::hands::grip(f, act, u);
             let parts = in_grip(k.figure, k.grip, at, to, NEARER);
-            if let Some((of, b)) = self.piece(&p.gear) { out.held_as(f, of, b, &parts, shift, cam, glow, hot); }
+            if let Some((of, b)) = self.piece(&p.gear) { out.held_as_on(f, of, b, &parts, shift, cam, glow, hot, left); }
         }
         // On whatever was drawn last, which is what the hand holds.
         self.blaze.begin();
-        if p.gear.blaze.lit != 0 && !gun && !planted && !stowed && weapon == p.weapon { self.burns(f, p, cam, out, dt); }
+        if visible && p.gear.blaze.lit != 0 && !gun && !planted && !stowed && weapon == p.weapon { self.burns(f, p, cam, out, dt); }
 
         let fitting = if weapon == Weapon::Staff { staff_head(&w.player).map(|head| (head, false)) } else { p.gear.attachment(weapon) };
-        if !planted && let Some((head, open)) = fitting {
+        if visible && !planted && let Some((head, open)) = fitting {
             let (at, turn) = gem_matter::hands::grip(f, act, u);
             let mut parts = std::mem::take(&mut out.spare[0]);
             mounted(head, if open { Do::Open } else { Do::Idle }, at, turn, &mut parts);
             if shaped { shape(&mut parts, weapon, made, act, u, false); }
-            out.held_as(f, head, self.arm(head, None, p, 0), &parts, shift, cam, glow, hot);
+            out.held_as_on(f, head, self.arm(head, None, p, 0), &parts, shift, cam, glow, hot, left);
             out.spare[0] = parts;
         }
         // The shaft shares the bow’s frame until it leaves the fingers.
-        if bow && !stowed && p.arms.arrows > 0 && (t < wind || t >= whole || p.arms.draw > 0.) {
+        if visible && bow && !stowed && p.arms.arrows > 0 && (t < wind || t >= whole || p.arms.draw > 0.) {
             let arrow = Figure::Arrow.look(p.arms.head.min(8) as usize);
             let (tail, turn) = gem_matter::hands::nocked(act, u);
             let mut parts = std::mem::take(&mut out.spare[0]);
             shaft(arrow, tail, turn, &mut parts);
-            out.held_as(f, arrow, self.arm(arrow, None, p, 0), &parts, shift, cam, 0., 0.);
+            out.held_as_on(f, arrow, self.arm(arrow, None, p, 0), &parts, shift, cam, 0., 0., left);
             out.spare[0] = parts;
         }
+        if let Some(other) = other.filter(|off| (dual || !visible && !off.needs_both_hands()) && p.act != Act::Dead) {
+            let f = p.gear.like(other).arm();
+            let shift = V(-0.02, (-bx * 0.5 + sway.0) * k, -(by + breath + sway.1 + sink) * k - 0.14 - sag);
+            let u = (self.still / span(f, Do::Idle).0.max(0.1)).fract();
+            let made = p.loot.get(other);
+            let b = self.arm(f, Some(other), p, bled);
+            if made.is_some() {
+                let mut parts = std::mem::take(&mut out.spare[0]);
+                pose(f, Do::Idle, u, &mut parts);
+                shape(&mut parts, other, made, Do::Idle, u, true);
+                out.held_as_on(f, f, b, &parts, shift, cam, 0., 0., !left);
+                out.spare[0] = parts;
+            } else { out.held_on(f, b, Do::Idle, u, shift, cam, 0., 0., !left); }
+            if let (Weapon::Found, Some(k)) = (other, &p.gear.piece) {
+                let (at, to) = gem_matter::hands::grip(f, Do::Idle, u);
+                let parts = in_grip(k.figure, k.grip, at, to, NEARER);
+                if let Some((of, b)) = self.piece(&p.gear) { out.held_as_on(f, of, b, &parts, shift, cam, 0., 0., !left); }
+            }
+        }
         // A load, a draw or the long swing wants the lantern hand.
-        let busy = gun && act == Do::Open || bow && !stowed || matches!(weapon, Weapon::Maul | Weapon::Greatsword) && matches!(act, Do::Kneel | Do::Open | Do::Rise | Do::Stir | Do::Dive);
-        self.lamp += ((if p.lamp_up && !busy && p.act != Act::Dead { p.raise.clamp(0.12, 1.) } else { 0. }) - self.lamp).clamp(-dt * 6., dt * 6.);
+        let busy = visible && (gun && act == Do::Open || bow && !stowed || matches!(weapon, Weapon::Maul | Weapon::Greatsword) && matches!(act, Do::Kneel | Do::Open | Do::Rise | Do::Stir | Do::Dive));
+        self.lamp += ((if p.lamp_hand_free() && p.lamp_up && !busy && p.act != Act::Dead { p.raise.clamp(0.12, 1.) } else { 0. }) - self.lamp).clamp(-dt * 6., dt * 6.);
         if self.lamp > 0. {
             let (act, u) = if self.lamp < 1. { (Do::Cast, smooth(self.lamp)) } else { (Do::Idle, (self.still / span(Figure::ArmLantern, Do::Idle).0.max(0.1)).fract()) };
             let shift = V(0., (-bx * 0.7 + sway.0 * 1.25) * k, -(-by * 0.6 + breath * 0.7 + sway.1 * 1.2 + sink) * k);
-            if let Some(at) = out.held(Figure::ArmLantern, self.arm(Figure::ArmLantern, None, p, bled), act, u, shift, cam, 0., 0.) {
+            if let Some(at) = out.held_on(Figure::ArmLantern, self.arm(Figure::ArmLantern, None, p, bled), act, u, shift, cam, 0., 0., p.lamp_hand() == Hand::Right) {
                 // Where its fire is on the screen, for the light it throws and the glass it shines through.
                 self.flame = Some((size.0 * (0.5 + at.0 * 0.5), size.1 * (0.5 - at.1 * 0.5)));
             }
         }
+        for side in Hand::ALL {
+            let Some(torch) = p.torch_held(side) else { continue };
+            let piece = &torch.piece;
+            let f = Figure::ArmSword;
+            let left = side == Hand::Left;
+            let u = (self.still / span(f, Do::Idle).0.max(0.1)).fract();
+            let shift = V(0., (-bx * 0.5 + sway.0) * k, -(by + breath + sway.1 + sink) * k - 0.1 - kicked * 0.1);
+            let arm = self.arm(f, Some(Weapon::Found), p, bled);
+            out.held_on(f, arm, Do::Idle, u, shift, cam, 0., 0., left);
+            let (at, turn) = gem_matter::hands::grip(f, Do::Idle, u);
+            let parts = in_grip(piece.figure, piece.grip, at, turn, NEARER);
+            out.held_as_on(f, piece.figure, &piece.body, &parts, shift, cam, if torch.lit { 0.11 } else { 0. }, 0., left);
+            if !torch.lit { continue; }
+            let Some(&(part, _)) = gem_matter::light::bed(piece.figure).first() else { continue };
+            let mid = out.in_hand(plan(piece.figure).slots[part].part, plan(piece.figure).slots[part].at);
+            let key = 2 + side.index() as u32;
+            let fuel = Fuel { of: gem_matter::Stuff::Tallow, much: 0.8, wide: 0.06, on: Some(piece.figure) };
+            self.blaze.burn(&Source { key: key as u64, fuel, air: 1., at: [mid.0, mid.1, mid.2], bed: &[V::default()], draught: (0., 0.), restless: if cam.calm { 0.3 } else { 1. }, fine: 0.7, row: part, gives: &[] }, dt);
+            self.blaze.draw(key as u64, cam.eye, 0.7, &mut out.live);
+        }
         // The shield comes up where the lantern was, and is out of the way of the player's own blow.
         self.jolt = (self.jolt - dt * 5.).max(0.);
         if events.iter().any(|e| e.kind == Ev::Blocked && e.mob.is_none()) { self.jolt = 1.; }
-        let to = if p.gear.shield.is_none() || !p.left_hand_free() || busy || p.act == Act::Dead { 0. } else if p.act == Act::Attack { 0.6 } else { 1. };
-        self.shield += (to - self.shield).clamp(-dt * 5., dt * 5.);
-        if p.gear.shield.is_none() { self.shield = 0.; }
-        if self.shield > 0. {
-            let (act, u) = if self.shield < 1. { (Do::Cast, self.shield) } else { (Do::Idle, 0.) };
-            let shift = V(-0.12 * self.jolt * self.jolt, (-bx * 0.7 + sway.0 * 1.1) * k, -(-by * 0.6 + breath * 0.7 + sway.1 * 1.1 + sink) * k - 0.03 * self.jolt);
-            out.held(Figure::ArmShield, self.arm(Figure::ArmShield, None, p, bled), act, u, shift, cam, 0., 0.);
+        for side in Hand::ALL {
+            let at = &mut self.shield[side.index()];
+            let held = p.gear.shield_in(side).is_some();
+            let to = if !held || busy || p.act == Act::Dead { 0. } else if p.shield_selected(side) && p.shield_lowered(side) { 0.32 } else if !p.shield_free(side) { 0. } else if p.act == Act::Attack { 0.6 } else { 1. };
+            *at = if held { *at + (to - *at).clamp(-dt * 5., dt * 5.) } else { 0. };
+            if *at > 0. {
+                let (act, u) = if *at < 1. { (Do::Cast, *at) } else { (Do::Idle, 0.) };
+                let shift = V(-0.12 * self.jolt * self.jolt, (-bx * 0.7 + sway.0 * 1.1) * k, -(-by * 0.6 + breath * 0.7 + sway.1 * 1.1 + sink) * k - 0.03 * self.jolt);
+                out.held_on(Figure::ArmShield, self.arm_in(Figure::ArmShield, None, p, bled, side), act, u, shift, cam, 0., 0., side == Hand::Right);
+            }
         }
         // It lands halfway through its own time, and when the rules say it does.
         if kicking {

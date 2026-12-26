@@ -54,17 +54,22 @@ impl Player {
     /// Bring this weapon to the front of the rack so it is the one the strap takes.
     pub fn strap(&mut self, weapon: crate::Weapon) -> bool {
         let Some(mount) = weapon.sling() else { return false };
-        if weapon == self.weapon || mount == 1 && !self.wears_satchel() { return false; }
+        if self.arm_assigned(weapon) || mount == 1 && !self.wears_satchel() { return false; }
         let Some(at) = self.weapons.iter().position(|&w| w == weapon) else { return false };
         self.weapons.remove(at);
         self.weapons.insert(0, weapon);
         true
     }
 
+    /// A weapon assigned to either hand cannot also ride on a strap.
+    pub fn arm_assigned(&self, weapon: crate::Weapon) -> bool {
+        crate::wield::Hand::ALL.into_iter().any(|h| self.weapon_in(h) == Some(weapon))
+    }
+
     /// The shorter arm on a hip loop and a longer one cinched to the bag. Polearms and odd pieces need a hand.
     pub fn slung_arms(&self) -> [Option<crate::Weapon>; 2] {
         let mut mounts = [None; 2];
-        for &weapon in self.weapons.iter().filter(|&&w| w != self.weapon) {
+        for &weapon in self.weapons.iter().filter(|&&w| !self.arm_assigned(w)) {
             let Some(slot) = weapon.sling() else { continue };
             if slot == 1 && !self.wears_satchel() { continue; }
             mounts[slot].get_or_insert(weapon);

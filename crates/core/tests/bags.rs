@@ -354,6 +354,7 @@ fn the_long_arm_stays_on_the_bag_until_it_is_worn_again() {
     assert!(heavy - w.player.carried_kg(w.arm_on_floor()) >= back.carry_kg());
     assert_eq!(w.player.weapon, held);
     assert!(!w.equip(back).is_empty());
+    assert!(!w.equip_in(gem_core::wield::Hand::Left, back).is_empty());
     step(&mut w, Input { next: true, ..Default::default() });
     assert_eq!(w.player.weapon, hip);
     let mut w = World::save_unpack(&w.save_pack()).0.expect("the grounded satchel saves");

@@ -39,7 +39,7 @@ impl World {
         let w = p.weapon;
         let damage = if bulb.is_some() { 1 } else { (1 + (draw * 2.).round() as i32 + stats.damage).max(1) };
         p.arms.shot.push(Shaft { at, v, head, damage, rune, left: w.info().reach * stats.reach });
-        self.emit(if gun { Ev::Shoot } else { Ev::BowDraws }, x, y, if gun { w as usize as f32 } else { 2. });
+        if gun { self.gun_fired(w); } else { self.emit(Ev::BowDraws, x, y, 2.); }
         self.noise(x, y, w.info().noise * stats.noise, true);
         if gun { self.player.kick(crate::tuning::loot::KICK); self.gas_muzzle(); }
     }
@@ -130,7 +130,7 @@ impl World {
         if !self.drop_stone(true) { return self.say("No room to roll it."); }
         self.player.charges -= 1;
         let (x, y) = (self.player.x, self.player.y);
-        self.player.kick(crate::tuning::loot::KICK); self.gas_muzzle(); self.noise(x, y, self.player.working_arm().noise, true); self.emit(Ev::Shoot, x, y, Ram as usize as f32);
+        self.player.kick(crate::tuning::loot::KICK); self.gas_muzzle(); self.noise(x, y, self.player.working_arm().noise, true); self.gun_fired(Ram);
     }
     pub(super) fn gather_load(&mut self) {
         let p = &self.player;

@@ -6,7 +6,10 @@ use gem_core::*;
 use gem_matter::{Stuff, bank};
 
 const SEEDS: u32 = 400;
-fn floors() -> impl Iterator<Item = Floor> { gem_asked::seeds(SEEDS).flat_map(|s| (1..=tuning::FLOORS).map(move |d| Floor::generate(s.wrapping_mul(0x9e37_79b1), d, Options::default()))) }
+fn floor(seed: u32, depth: u32) -> Floor {
+    Floor::generate(seed.wrapping_mul(0x9e37_79b1), depth, Options::default())
+}
+fn floors() -> impl Iterator<Item = Floor> { gem_asked::seeds(SEEDS).flat_map(|s| (1..=tuning::FLOORS).map(move |d| floor(s, d))) }
 fn opened(f: &Floor) -> World { World::lab_on(f.clone()) }
 fn deep(w: &World, s: Stuff) -> f32 { w.pools.cells.iter().filter(|c| c.stuff == s).map(|c| c.deep).sum() }
 fn saw(w: &World, e: Ev) -> bool { w.events.iter().any(|x| x.kind == e) }
@@ -38,46 +41,53 @@ fn every_kind_turns_up_and_never_too_many() {
 /// Nothing lies on a doorstep or out of the room, there is not much of it, and all anybody wants can be had with dry feet.
 #[test]
 fn the_way_on_is_always_open_and_the_door_is_fair() {
-    for f in floors() {
-        if f.made.is_empty() { continue; }
-        let w = opened(&f);
-        let at = format!("seed {} depth {} {:?}", f.seed, f.depth, f.made.iter().map(|m| (m.what, m.room)).collect::<Vec<_>>());
-        // The one it was meant for wears it, whoever else does.
-        for m in &f.made { if let Some(i) = m.smith { assert!(w.mobs[i].kind == MobKind::Bonehand && w.mobs[i].clad && f.room_of(w.mobs[i].x, w.mobs[i].y) == m.room as i32, "{at}"); } }
-        let own = w.pools.cells.iter().filter(|c| !matches!(c.stuff, Stuff::Earth | Stuff::Gravel) && { let (x, y) = w.pools.spot(c.at); usize::try_from(f.room_of(x, y)).is_ok_and(|r| f.made_of(r).is_some()) }).count();
-        assert!(own < 400, "{own} cells; {at}");
-        let mut bad = vec![false; f.tiles.len()];
-        for c in &w.pools.cells {
-            let (x, y) = w.pools.spot(c.at);
-            let r = f.room_of(x, y);
-            // What came through a torn wall lies in any room, with what had come off that wall, and on no doorstep either.
-            if matches!(c.stuff, Stuff::Earth | Stuff::Gravel) { for d in &f.doors { let (a, b) = d.center(); assert!((a - x).hypot(b - y) > 1., "earth on the doorstep; {at}"); } continue; }
-            // Blood that tells of something is not theirs, nor is old ice.
-            if w.secrets.frozen.iter().any(|z| z.room as i32 == r) && c.stuff == Stuff::Ice { continue; }
-            if w.secrets.scenes.iter().any(|s| s.room as i32 == r) && f.made_of(r as usize).is_none() { continue; }
-            // Where two kinds of place meet something comes up out of the ground by itself, and never in one of these rooms.
-            if (r < 0 || f.made_of(r as usize).is_none()) && w.hems.seeps.iter().any(|s| ((s.0 as i32 % f.w) as f32 + 0.5 - x).hypot((s.0 as i32 / f.w) as f32 + 0.5 - y) < 1.5) { continue; }
-            assert!(r >= 0 && f.made_of(r as usize).is_some(), "it ran out of the room; {at}");
-            let i = f.idx(x, y);
-            for d in &f.doors { let (a, b) = d.center(); assert!((a - x).hypot(b - y) > 1.5, "{:?} on the doorstep; {at}", c.stuff); }
-            if bank::sears(c.stuff) { bad[i] = true; }
+    gem_asked::map(gem_asked::seeds(SEEDS), |seed| {
+        for depth in 1..=tuning::FLOORS {
+            let f = floor(seed, depth);
+            check_room_routes(&f);
         }
-        for m in f.made.iter().filter(|m| m.what == Made::Cistern) { for i in 0..f.tiles.len() { if f.room_at[i] == m.room as i16 && f.tiles[i] == Tile::Water { bad[i] = true; } } }
-        // With every one of those a wall, from every door of the room to every other, and to what is worth having.
-        let (mut seen, mut q) = (vec![false; f.tiles.len()], Vec::new());
-        for m in &f.made {
-            let clear = |i: usize| f.room_at[i] == m.room as i16 && f.flags[i] & SOLID == 0 && !bad[i];
-            let ways: Vec<usize> = f.doors.iter().filter(|d| d.kind != DoorKind::Crack).filter_map(|d| { let (x, y) = d.center(); [(1., 0.), (-1., 0.), (0., 1.), (0., -1.)].into_iter().map(|(a, b)| f.idx(x + a, y + b)).find(|&i| clear(i)) }).collect();
-            let Some(&first) = ways.first() else { panic!("no dry door; {at}") };
-            seen.fill(false);
-            q.push(first);
-            seen[first] = true;
-            while let Some(i) = q.pop() { for d in [1, -1, f.w, -f.w] { let n = (i as i32 + d) as usize; if n < seen.len() && !seen[n] && clear(n) { seen[n] = true; q.push(n); } } }
-            assert!(ways.iter().all(|&i| seen[i]), "a door cut off; {at}");
-            for t in f.things.iter().filter(|t| t.room == m.room && matches!(t.kind, ThingKind::Gem | ThingKind::Key | ThingKind::Chest)) {
-                let i = f.idx(t.x, t.y) as i32;
-                assert!([0, 1, -1, f.w, -f.w].iter().any(|d| seen[(i + d) as usize]), "{:?} out of reach; {at}", t.kind);
-            }
+    });
+}
+
+fn check_room_routes(f: &Floor) {
+    if f.made.is_empty() { return; }
+    let w = opened(f);
+    let at = format!("seed {} depth {} {:?}", f.seed, f.depth, f.made.iter().map(|m| (m.what, m.room)).collect::<Vec<_>>());
+    // The one it was meant for wears it, whoever else does.
+    for m in &f.made { if let Some(i) = m.smith { assert!(w.mobs[i].kind == MobKind::Bonehand && w.mobs[i].clad && f.room_of(w.mobs[i].x, w.mobs[i].y) == m.room as i32, "{at}"); } }
+    let own = w.pools.cells.iter().filter(|c| !matches!(c.stuff, Stuff::Earth | Stuff::Gravel) && { let (x, y) = w.pools.spot(c.at); usize::try_from(f.room_of(x, y)).is_ok_and(|r| f.made_of(r).is_some()) }).count();
+    assert!(own < 400, "{own} cells; {at}");
+    let mut bad = vec![false; f.tiles.len()];
+    for c in &w.pools.cells {
+        let (x, y) = w.pools.spot(c.at);
+        let r = f.room_of(x, y);
+        // What came through a torn wall lies in any room, with what had come off that wall, and on no doorstep either.
+        if matches!(c.stuff, Stuff::Earth | Stuff::Gravel) { for d in &f.doors { let (a, b) = d.center(); assert!((a - x).hypot(b - y) > 1., "earth on the doorstep; {at}"); } continue; }
+        // Blood that tells of something is not theirs, nor is old ice.
+        if w.secrets.frozen.iter().any(|z| z.room as i32 == r) && c.stuff == Stuff::Ice { continue; }
+        if w.secrets.scenes.iter().any(|s| s.room as i32 == r) && f.made_of(r as usize).is_none() { continue; }
+        // Where two kinds of place meet something comes up out of the ground by itself, and never in one of these rooms.
+        if (r < 0 || f.made_of(r as usize).is_none()) && w.hems.seeps.iter().any(|s| ((s.0 as i32 % f.w) as f32 + 0.5 - x).hypot((s.0 as i32 / f.w) as f32 + 0.5 - y) < 1.5) { continue; }
+        assert!(r >= 0 && f.made_of(r as usize).is_some(), "it ran out of the room; {at}");
+        let i = f.idx(x, y);
+        for d in &f.doors { let (a, b) = d.center(); assert!((a - x).hypot(b - y) > 1.5, "{:?} on the doorstep; {at}", c.stuff); }
+        if bank::sears(c.stuff) { bad[i] = true; }
+    }
+    for m in f.made.iter().filter(|m| m.what == Made::Cistern) { for i in 0..f.tiles.len() { if f.room_at[i] == m.room as i16 && f.tiles[i] == Tile::Water { bad[i] = true; } } }
+    // With every one of those a wall, from every door of the room to every other, and to what is worth having.
+    let (mut seen, mut q) = (vec![false; f.tiles.len()], Vec::new());
+    for m in &f.made {
+        let clear = |i: usize| f.room_at[i] == m.room as i16 && f.flags[i] & SOLID == 0 && !bad[i];
+        let ways: Vec<usize> = f.doors.iter().filter(|d| d.kind != DoorKind::Crack).filter_map(|d| { let (x, y) = d.center(); [(1., 0.), (-1., 0.), (0., 1.), (0., -1.)].into_iter().map(|(a, b)| f.idx(x + a, y + b)).find(|&i| clear(i)) }).collect();
+        let Some(&first) = ways.first() else { panic!("no dry door; {at}") };
+        seen.fill(false);
+        q.push(first);
+        seen[first] = true;
+        while let Some(i) = q.pop() { for d in [1, -1, f.w, -f.w] { let n = (i as i32 + d) as usize; if n < seen.len() && !seen[n] && clear(n) { seen[n] = true; q.push(n); } } }
+        assert!(ways.iter().all(|&i| seen[i]), "a door cut off; {at}");
+        for t in f.things.iter().filter(|t| t.room == m.room && matches!(t.kind, ThingKind::Gem | ThingKind::Key | ThingKind::Chest)) {
+            let i = f.idx(t.x, t.y) as i32;
+            assert!([0, 1, -1, f.w, -f.w].iter().any(|d| seen[(i + d) as usize]), "{:?} out of reach; {at}", t.kind);
         }
     }
 }

@@ -10,12 +10,13 @@ use gem_core::ether::Body;
 use gem_core::seen::{self, Shows};
 use gem_core::tuning::WALK;
 use gem_core::wounds::Ail;
+use gem_core::wield::Hand;
 use gem_core::takes::in_grip;
 use gem_core::{Act, Player, Weapon, World};
 use gem_matter::moves::{self, Grip, Moves};
 use gem_matter::{Figure, Part, R, V, plan};
 
-/// Bodies are told apart by number: four for each of them, clear of the creatures', the furniture's and the doors'.
+/// Bodies are told apart by number, clear of the creatures', the furniture's and the doors'.
 const OTHERS: u32 = 1 << 27;
 const CARRY: u32 = 1 << 26;
 const ARRIVE: f32 = 0.70;
@@ -24,7 +25,8 @@ const STRIDE: (f32, f32) = (1.55, 2.9);
 /// Nearer than this the eyes are inside them, on the way past in a doorway: nothing of them is drawn, only their light and their shadow.
 const WITHIN: f32 = 0.5;
 
-struct One { id: u32, used: bool, arrival: f32, slung: [Option<Slung>; 2], at: (f32, f32), now: Moves, since: f32, weapon: Weapon, shows: Option<Shows>, body: Body, blade: (Figure, Body, Option<(V, R)>) }
+type Held = (Figure, Body, Option<(V, R)>);
+struct One { id: u32, used: bool, arrival: f32, slung: [Option<Slung>; 2], at: (f32, f32), now: Moves, since: f32, weapon: Weapon, shows: Option<Shows>, body: Body, blades: [Option<Held>; 2] }
 struct Slung { weapon: Weapon, wear: (u32, u32), figure: Figure, body: Body }
 
 #[derive(Default)]
@@ -45,7 +47,7 @@ impl Company {
         let (p, who, cam, alpha) = (w.seat(seat as usize), w.who(seat as usize), s.cam, s.alpha);
         let (x, y) = (p.px + (p.x - p.px) * alpha, p.py + (p.y - p.py) * alpha);
         let k = self.all.iter().position(|a| a.id == seat).unwrap_or_else(|| {
-            self.all.push(One { id: seat, used: true, arrival: 0., slung: Default::default(), at: (x, y), now: Moves { lamp: if p.lamp_up { 1. } else { 0. }, ..Default::default() }, since: 99., weapon: p.weapon, shows: None, body: Body::default(), blade: (Figure::WSword, Body::default(), None) });
+            self.all.push(One { id: seat, used: true, arrival: 0., slung: Default::default(), at: (x, y), now: Moves { lamp: if p.lamp_up { 1. } else { 0. }, ..Default::default() }, since: 99., weapon: p.weapon, shows: None, body: Body::default(), blades: Default::default() });
             self.all.len() - 1
         });
         let one = &mut self.all[k];
@@ -54,8 +56,13 @@ impl Company {
         let shows = Shows::of(who, p);
         if one.shows != Some(shows) {
             one.body = seen::body(who, p, self.rev);
-            one.blade = seen::blade(p, one.body.rev);
-            (self.rev, one.shows) = (one.blade.1.rev, Some(shows));
+            self.rev = one.body.rev;
+            for h in Hand::ALL {
+                let b = seen::blade_in(p, h, self.rev);
+                if let Some((_, body, _)) = &b { self.rev = body.rev; }
+                one.blades[h.index()] = b;
+            }
+            one.shows = Some(shows);
         }
         one.walk((x, y), p, s.dt);
         let far = (x - cam.eye[0]).hypot(y - cam.eye[1]);
@@ -68,7 +75,7 @@ impl Company {
         turn(&mut self.parts);
         if let Some((i, v)) = plan(f).flame.filter(|_| seen::alight(p)) { let at = self.parts[i as usize].put(v); self.flames.push(([at.0, at.1, at.2 + g], p.sees)); }
         self.feet.push((x, y, g));
-        let id = OTHERS | seat << 2;
+        let id = OTHERS | seat << 3;
         if far < FAR { casts.note(id, f, &one.body, &self.parts, g, true); }
         if far < WITHIN && p.act != Act::Dead || !cam.sees([x, y, g + 0.9], 2.) && far > 3. { return; }
         out.sick = p.ill;
@@ -106,7 +113,7 @@ impl Company {
                 let Some(w) = w else { *cached = None; continue };
                 let wear = (p.gear.nicked(w), p.gear.look_of(w));
                 if cached.as_ref().is_none_or(|a| a.weapon != w || a.wear != wear) {
-                    let (figure, body, _) = seen::blade_for(p, w, self.rev);
+                    let (figure, body, _) = seen::blade_of(p, w, self.rev);
                     self.rev = body.rev;
                     *cached = Some(Slung { weapon: w, wear, figure, body });
                 }
@@ -136,18 +143,39 @@ impl Company {
             trim(out);
             return;
         }
-        let (arm, blade, held) = &one.blade;
-        match held {
-            Some(way) => self.parts = in_grip(*arm, *way, hands[1].at, hands[1].turn, 1.),
-            None => moves::hold(*arm, &hands[1], &mut self.parts),
+        let active = p.weapon_hand();
+        let busy = p.visible_weapon_in(active).is_some_and(|w| w.needs_both_hands()) && (p.arms.draw > 0. || p.act == Act::Attack);
+        for (h, by) in [(Hand::Left, &hands[0]), (Hand::Right, &hands[1])] {
+            if h != active && busy { continue; }
+            let item = id | (2 + 2 * h.index() as u32);
+            if let Some(t) = p.torch_held(h) {
+                let k = &t.piece;
+                self.parts = in_grip(k.figure, k.grip, by.at, by.turn, 1.);
+                turn(&mut self.parts);
+                out.body(item | 1, k.figure, &k.body, g, 0., if t.lit { 0.2 } else { 0. }, |parts, _| std::mem::swap(parts, &mut self.parts));
+                trim(out);
+            } else if let Some(shield) = p.gear.shield_in(h).filter(|_| p.shield_selected(h) || p.shield_free(h)) {
+                let side = if h == Hand::Left { -1. } else { 1. };
+                let f = Figure::Shield;
+                gem_matter::pose(f, gem_matter::Act::Idle, 0., &mut self.parts);
+                let up = p.gear.shield_raise(h);
+                let r = gem_matter::yaw(side * (1. - up) * 0.9).then(gem_matter::pitch((1. - up) * -0.45));
+                for q in &mut self.parts { q.at = by.at + V(0.08, 0., 0.03) + r.go(q.at); q.turn = r.then(q.turn); }
+                turn(&mut self.parts);
+                out.body(item | 1, f, shield, g, 0., 0., |parts, _| std::mem::swap(parts, &mut self.parts));
+                trim(out);
+            } else if let Some((arm, blade, held)) = &one.blades[h.index()] {
+                if let Some(way) = held { self.parts = in_grip(*arm, *way, by.at, by.turn, 1.); }
+                else { moves::hold(*arm, by, &mut self.parts); }
+                turn(&mut self.parts);
+                let iron = h == active && p.gear.info(p.weapon).balls == 0;
+                let lit = p.blade_lit_until > w.time && iron;
+                if lit { let tip = tip(by, p.face); self.torches.push([x + tip.0, y + tip.1, g + tip.2]); }
+                out.hot = if iron { p.blade_heat(w.time) } else { 0. };
+                out.body(item, *arm, blade, g, 0., if lit { 0.35 } else { 0. }, |parts, _| std::mem::swap(parts, &mut self.parts));
+                trim(out);
+            }
         }
-        turn(&mut self.parts);
-        let iron = p.gear.info(p.weapon).balls == 0;
-        let lit = p.blade_lit_until > w.time && iron;
-        if lit { let tip = tip(&hands[1], p.face); self.torches.push([x + tip.0, y + tip.1, g + tip.2]); }
-        out.hot = if iron { p.blade_heat(w.time) } else { 0. };
-        out.body(id | 2, *arm, blade, g, 0., if lit { 0.35 } else { 0. }, |parts, _| std::mem::swap(parts, &mut self.parts));
-        trim(out);
     }
 }
 fn tip(g: &Grip, face: f32) -> V { gem_matter::yaw(face).go(g.at + g.turn.2 * 0.6) }
@@ -172,5 +200,9 @@ impl One {
         if p.act == Act::Attack { self.since = p.act_t; }
         self.now.gun = p.gear.info(p.weapon).balls > 0;
         (self.now.does, self.now.u) = seen::does(p, self.since);
+        self.now.lamp_right = p.lamp_hand() == Hand::Right;
+        self.now.left_ready = p.visible_weapon_in(Hand::Left).is_some() || p.torch_selected(Hand::Left);
+        self.now.left = self.now.left_ready && p.weapon_hand() == Hand::Left && matches!(self.now.does, moves::Does::Slash | moves::Does::Chop | moves::Does::Thrust | moves::Does::Shoot | moves::Does::Load);
+        self.now.guard = [Hand::Left, Hand::Right].map(|h| p.gear.shield_raise(h));
     }
 }

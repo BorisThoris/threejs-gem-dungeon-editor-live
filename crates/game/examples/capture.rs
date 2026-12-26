@@ -251,7 +251,7 @@ fn talkers(seed: u32) -> World {
 
 /// Does what a line of words says in the lab, and takes pictures of it.
 ///
-///     at X Y | to X Y (look there) | pitch P | wait S | hit | strike (and no longer than the blow itself) | draw (the pistol) | shoot | kick | use | hold [awake] (the guards stand still from here on; awake, with what they hold up) | free
+///     at X Y | to X Y (look there) | pitch P | wait S | hit | strike (and no longer than the blow itself) | draw (the pistol) | shoot | kick | offhand | use | hold [awake] (the guards stand still from here on; awake, with what they hold up) | free
 ///     gear DULL [plates] [crack] (0 to 1 of every edge gone, a suit on, the glass gone) | wield Sword|Spear|Axe|Bow|Staff|.. | roll SEED DEPTH (reforge the weapon in hand) | heavy S | bench N (one armory action) | counterweight
 ///     shield [guards] (up, in the player's left hand and the lantern down; or in every guard's) | snap (the blade in hand is notched from end to end, and goes at the next knock on iron)
 ///     found WSword FROM TO X Y (a weapon on the floor there, or that much of its length, 0 to 1; `use` takes it up; Wallbow and Sinker too) | uses N (what hangs in that place of the belt) | lay (what is held, or worn, is laid down)
@@ -323,6 +323,7 @@ fn lab(s: &mut Studio, dir: &str, text: &str) {
             "hit" => (secs, input.attack) = (0.9, true),
             "strike" => (secs, input.attack) = (0.3, true),
             "kick" => (secs, input.kick) = (0.6, true),
+            "offhand" => (secs, input.offhand) = (0.6, true),
             "fells" => {
                 let up = world.mobs.iter().filter(|m| m.fightable()).map(|m| (m.x, m.y)).min_by(|a, b| { let d = |p: &(f32, f32)| (p.0 - world.player.x).hypot(p.1 - world.player.y); d(a).total_cmp(&d(b)) });
                 if let Some((x, y)) = up { world.lab_strikes((x + n(1), y + n(2)), (x, y), if w.len() > 3 { n(3) } else { -0.2 }, false); }
@@ -410,10 +411,12 @@ fn lab(s: &mut Studio, dir: &str, text: &str) {
                 let p = &mut world.player;
                 p.loot.put(p.weapon, gem_core::make::Make::roll(w[1].parse().expect("seed"), w[2].parse().expect("depth"), p.weapon));
             }
-            "wield" => {
+            "wield" | "wield-left" => {
                 let a = *gem_core::Weapon::ALL.iter().find(|a| **a != gem_core::Weapon::Found && format!("{a:?}") == w[1]).expect("a weapon");
                 if !world.player.weapons.contains(&a) { world.player.weapons.push(a); }
-                world.equip(a);
+                let hand = if w[0] == "wield-left" { gem_core::wield::Hand::Left } else { gem_core::wield::Hand::Right };
+                let said = world.equip_in(hand, a);
+                assert!(said.is_empty(), "{said}");
                 secs = 0.8;
             }
             "heavy" => (secs, input.heavy) = (n(1), true),
@@ -421,6 +424,22 @@ fn lab(s: &mut Studio, dir: &str, text: &str) {
             "counterweight" => world.lab_counterweight(),
             // In the player's hand, or `shield guards`: in everybody's.
             "shield" => if w.get(1) == Some(&"guards") { let of: Vec<u32> = world.mobs.iter().map(|m| m.id).collect(); for id in of { world.lab_shield(Some(id)); } } else { world.lab_shield(None) },
+            "shield-left" | "shield-right" => {
+                let hand = if w[0] == "shield-left" { gem_core::wield::Hand::Left } else { gem_core::wield::Hand::Right };
+                if world.player.gear.shield_in(hand).is_none() {
+                    world.lab_shield(None);
+                }
+                let said = world.ready_shield_in(hand);
+                assert!(said.is_empty(), "{said}");
+                secs = 0.6;
+            }
+            "torch" => {
+                let p = &world.player;
+                let x = p.x + 0.5 * p.face.cos();
+                let y = p.y + 0.5 * p.face.sin();
+                world.floor.add_thing(gem_core::map::ThingKind::Torch, x, y, world.floor.room_of(x, y).max(0) as usize);
+                (secs, input.use_) = (gem_core::tuning::DT, true);
+            }
             "snap" => world.lab_worn_out(),
             "pick" => world.lab_pick(),
             "found" => { let f = *gem_matter::Figure::ALL.iter().find(|f| format!("{f:?}") == w[1]).expect("a figure"); world.lab_found(f, (n(2), n(3)), n(4), n(5)); }

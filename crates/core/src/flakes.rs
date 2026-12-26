@@ -203,7 +203,8 @@ impl World {
                 // Powder: what it burns to goes out before the ball and is still alight, and the rest is smoke. Out of the purse it is ether.
                 Ev::Shoot => {
                     let (p, k) = (&self.player, if e.n as usize == crate::data::Weapon::Blunderbuss as usize { 1.7 } else { 1. });
-                    let (a, at) = (p.face, (p.x + p.face.cosine() * 0.8 - p.face.sine() * 0.14, p.y + p.face.sine() * 0.8 + p.face.cosine() * 0.14, 1.15 + self.sim.pitch.tangent() * 0.8));
+                    let side = if e.left_shot() { -0.14 } else { 0.14 };
+                    let (a, at) = (p.face, (p.x + p.face.cosine() * 0.8 - p.face.sine() * side, p.y + p.face.sine() * 0.8 + p.face.cosine() * side, 1.15 + self.sim.pitch.tangent() * 0.8));
                     if self.events[from..].iter().any(|e| e.kind == Ev::EtherShot) { self.throws_hot(Stuff::Ether, (20. * k) as u32, at, Some(a), 6., 0.4); continue; }
                     self.throws_hot(Stuff::Ash, (24. * k) as u32, at, Some(a), 6., 0.4);
                 }

@@ -477,7 +477,7 @@ impl Game {
         #[cfg(not(target_arch = "wasm32"))]
         if self.party_acts(&a) { return; }
         // What is done from a menu happens between steps, and is as final.
-        self.due |= matches!(a, Action::UseItem(_) | Action::Pack(..) | Action::Locker(_) | Action::ToLocker | Action::Strap(_) | Action::Swap(..) | Action::Equip(_) | Action::Guess(_) | Action::FaceCrown | Action::ClimbOut | Action::ContinueCycle);
+        self.due |= matches!(a, Action::UseItem(_) | Action::Pack(..) | Action::Locker(_) | Action::ToLocker | Action::Strap(_) | Action::Swap(..) | Action::Equip(_) | Action::EquipIn(..) | Action::ReadySupport(..) | Action::Guess(_) | Action::FaceCrown | Action::ClimbOut | Action::ContinueCycle);
         let does = self.tape.as_ref().and_then(|_| between(&a));
         match (a, &mut self.world) {
             (Action::Practice, _) => self.visit_yard(),
@@ -554,6 +554,8 @@ impl Game {
             (Action::Work(k), Some(w)) => { if let Err(e) = w.work_bench(k) { self.ui.say(&e); } self.events.append(&mut w.events); }
             (Action::Swap(a, b), Some(w)) => w.swap(a, b),
             (Action::Equip(k), Some(w)) => { let e = w.equip(k); if !e.is_empty() { self.ui.say(&e); } }
+            (Action::ReadySupport(hand, of), Some(w)) => { let e = w.ready_support(hand, of); if !e.is_empty() { self.ui.say(&e); } }
+            (Action::EquipIn(hand, k), Some(w)) => { let e = w.equip_in(hand, k); if !e.is_empty() { self.ui.say(&e); } }
             (Action::Guess(n), Some(w)) => { let e = w.guess(&n); self.ui.say(if e.is_empty() { "All three are right, and settle." } else { &e }); }
             (Action::FaceCrown, Some(w)) => { w.face_crown(); self.view = View { yaw: w.player.face, pitch: 0. }; }
             (Action::ClimbOut, Some(w)) => w.climb_out(),
@@ -590,6 +592,8 @@ fn between(a: &Action) -> Option<Between> {
         Action::Strap(w) => Between::Strap(*w),
         Action::Share(s) => Between::Share(*s),
         Action::ChooseFind(w, mark) => Between::ChooseFind(*w, *mark),
+        Action::EquipIn(hand, k) => Between::EquipIn(*hand, *k),
+        Action::ReadySupport(hand, of) => Between::ReadySupport(*hand, *of),
         Action::Guess(n) => Between::Guess(n.clone()),
         Action::FaceCrown => Between::FaceCrown,
         Action::ClimbOut => Between::ClimbOut,
@@ -615,14 +619,14 @@ fn pressed(w: &World, view: &View, p: &Input, hands: &Hands, playing: bool, help
     if !playing { return if p.bench != 0 { Input { bench: p.bench, aim: Some(view.yaw), pitch: view.pitch, ..Input::default() } } else if p.toss { Input { slot: p.slot, toss: true, toss_force: p.toss_force, aim: Some(view.yaw), pitch: view.pitch, ..Input::default() } } else { Input::default() }; }
     let (s, c) = view.yaw.sin_cos();
     Input {
-        mx: -s * h.mx - c * h.my, my: c * h.mx - s * h.my, pitch: view.pitch, aim: Some(view.yaw + if hands.device == Device::Keyboard || !helps { 0. } else { assist(w, view.yaw) }), sprint: h.sprint, attack: p.attack | h.attack, kick: p.kick | h.kick, use_: p.use_ | h.use_, lamp: p.lamp | h.lamp,
+        mx: -s * h.mx - c * h.my, my: c * h.mx - s * h.my, pitch: view.pitch, aim: Some(view.yaw + if hands.device == Device::Keyboard || !helps { 0. } else { assist(w, view.yaw) }), sprint: h.sprint, attack: p.attack | h.attack, offhand: p.offhand | h.offhand, kick: p.kick | h.kick, use_: p.use_ | h.use_, lamp: p.lamp | h.lamp,
         bar: p.bar | h.bar, mark: p.mark | h.mark, drop_key: p.drop_key | h.drop_key, bag: p.bag | h.bag, next: p.next | h.next, prev: p.prev | h.prev, slot: if h.slot > 0 { h.slot } else { p.slot }, toss: if h.slot > 0 { h.toss } else { p.toss }, toss_force: if h.slot > 0 { h.toss_force } else { p.toss_force }, power: p.power | h.power, heavy: p.heavy | h.heavy, bench: if p.bench != 0 { p.bench } else { h.bench },
     }
 }
 /// What is left of it for the next step, once one has had it. A long picture has several steps in it: what was only tapped is in the
 /// first of them, as it is where pictures are short, and what is kept down is in all.
 fn still_down(p: &Input, press: &Press, held: bool) -> Input {
-    Input { mx: p.mx, my: p.my, aim: p.aim, pitch: p.pitch, sprint: p.sprint, attack: press.blow && held, heavy: press.heavy && held, power: press.power && held, ..Input::default() }
+    Input { mx: p.mx, my: p.my, aim: p.aim, pitch: p.pitch, sprint: p.sprint, attack: press.blow && held, offhand: press.offhand && held, heavy: press.heavy && held, power: press.power && held, ..Input::default() }
 }
 /// What is said just now, to be heard.
 fn voiced(e: &gem_talk::Ears) -> impl Iterator<Item = Event> { e.voice.iter().map(|s| Event { kind: Ev::Speaks, x: s.x, y: s.y, n: s.note, h: 1.5, ..Event::default() }) }
@@ -643,12 +647,12 @@ fn found_from(t: &str) -> Option<(u32, usize, f32)> {
 }
 fn settings_text(s: &Settings) -> String {
     let b = |v: bool| v as u8;
-    format!("set1 volume={} music={} shake={} flashes={} toggle_sprint={} captions={} subtitles={} contrast={} scale={} fullscreen={} touch={} fov={} turn={} invert={} bob={} calm={} marks={} wounds={} quality={} sharp={} prefer={} rate={} heavy={} quick={} assist={} kick=1 keys={}", s.volume, s.music, b(s.shake), b(s.flashes), b(s.toggle_sprint), b(s.captions), b(s.subtitles), b(s.high_contrast), s.ui_scale, b(s.fullscreen), b(s.touch_controls), s.fov, s.sensitivity, b(s.invert_y), b(s.bob), b(s.calm), b(s.marks), s.wounds.word().to_lowercase(), s.quality, s.sharp, s.prefer, s.rate, b(s.toggle_heavy), s.quick, b(s.assist),
+    format!("set1 volume={} music={} shake={} flashes={} toggle_sprint={} captions={} subtitles={} contrast={} scale={} fullscreen={} touch={} fov={} turn={} invert={} bob={} calm={} marks={} wounds={} quality={} sharp={} prefer={} rate={} heavy={} quick={} assist={} kick=2 keys={}", s.volume, s.music, b(s.shake), b(s.flashes), b(s.toggle_sprint), b(s.captions), b(s.subtitles), b(s.high_contrast), s.ui_scale, b(s.fullscreen), b(s.touch_controls), s.fov, s.sensitivity, b(s.invert_y), b(s.bob), b(s.calm), b(s.marks), s.wounds.word().to_lowercase(), s.quality, s.sharp, s.prefer, s.rate, b(s.toggle_heavy), s.quick, b(s.assist),
         s.keys.map(|k| k.to_string()).join(","))
 }
 pub(crate) fn settings_from(t: &str) -> Settings {
     let mut s = Settings::default();
-    let (mut sharp, mut kicks) = (None, false);
+    let (mut sharp, mut kicks) = (None, 0);
     for (k, v) in t.split(' ').filter_map(|p| p.trim().split_once('=')) {
         let (n, on) = (v.parse::<f32>().ok().filter(|n| n.is_finite()), v == "1");
         match k {
@@ -659,8 +663,7 @@ pub(crate) fn settings_from(t: &str) -> Settings {
             "wounds" => s.wounds = gem_core::wounds::Bites::ALL.into_iter().find(|b| b.word().eq_ignore_ascii_case(v)).unwrap_or_default(),
             "quality" => s.quality = n.unwrap_or(0.).clamp(0., (gem_ui::QUALITY.len() - 1) as f32) as u32,
             "sharp" => sharp = Some(n.unwrap_or(0.).clamp(0., (gem_ui::SHARP.len() - 1) as f32) as u32),
-            // Written since the kick has the key it has.
-            "kick" => kicks = on,
+            "kick" => kicks = v.parse().unwrap_or(0),
             "prefer" => s.prefer = n.unwrap_or(0.).clamp(0., (gem_ui::PREFER.len() - 1) as f32) as u32, "rate" => s.rate = n.unwrap_or(0.).clamp(0., (gem_ui::RATE.len() - 1) as f32) as u32,
             "heavy" => s.toggle_heavy = on, "assist" => s.assist = on,
             "quick" => s.quick = v.parse().ok().filter(|k| matches!(k, 1..=6 | 8..=19)).unwrap_or(5),
@@ -668,7 +671,7 @@ pub(crate) fn settings_from(t: &str) -> Settings {
             _ => {}
         }
     }
-    if !kicks { crate::keys::moved(&mut s.keys); }
+    crate::keys::moved(&mut s.keys, kicks);
     // Whoever chose to have less drawn before there was a choice of this keeps the picture that was chosen.
     s.sharp = sharp.unwrap_or(if s.quality > 1 { 4 } else { 0 });
     s

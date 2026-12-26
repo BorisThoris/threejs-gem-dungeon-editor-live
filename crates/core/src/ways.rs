@@ -175,6 +175,7 @@ impl World {
         if self.home.lockers.written() || self.satchel_left().is_some() {
             p.weapons.clone_from(&had.weapons);
             p.weapon = had.weapon;
+            p.wield = had.wield.clone();
             p.loot = had.loot.clone();
             p.gear = had.gear.clone();
             p.gear.irons.held = None;

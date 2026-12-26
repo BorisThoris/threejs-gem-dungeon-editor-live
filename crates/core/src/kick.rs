@@ -75,14 +75,16 @@ impl World {
     /// What is behind the boot, in grains of stone: all of the kicker, and a shield held in front.
     fn weight_behind(&self) -> f32 {
         let p = &self.player;
-        p.heft(self.delver) + p.gear.shield.as_ref().filter(|_| p.guards()).map_or(0., |b| crate::shards::weight(gem_matter::Figure::Shield, b))
+        p.heft(self.delver)
     }
     /// How fast it comes in: a leg, the shoulder after it of whoever holds a shield before them, and whatever way the kicker was going
     /// already.
     fn boot_speed(&self, a: f32) -> f32 { LEG + if self.player.guards() { SHOULDER } else { 0. } + (self.player.vx * a.cosine() + self.player.vy * a.sine()).larger(0.) }
     fn boot_material(&self) -> Stuff {
         let p = &self.player;
-        if let Some(b) = p.gear.shield.as_ref().filter(|_| p.guards()) { return b.mostly(Figure::Shield); }
+        if let Some(b) = crate::wield::Hand::ALL.into_iter().filter(|h| p.guards_with(*h)).filter_map(|h| p.gear.shield_in(h)).next() {
+            return b.mostly(Figure::Shield);
+        }
         p.limbs.of(crate::limbs::Place::Legs).filter(|l| l.share() > 0.35).map_or(Stuff::Cloth, |l| l.stuff)
     }
     /// How far a kick would take it over plain ground, from where nobody runs.

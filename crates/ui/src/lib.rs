@@ -112,16 +112,16 @@ pub struct Press { pub up: bool, pub down: bool, pub left: bool, pub right: bool
     /// A key pressed while the options screen is listening for one to bind: an opaque code the shell understands.
     pub raw_key: Option<u16>,
     /// Whether the blow's button, the heavy one's and the power's are still down when the picture ends. One that was only tapped is not.
-    pub blow: bool, pub heavy: bool, pub power: bool,
+    pub blow: bool, pub offhand: bool, pub heavy: bool, pub power: bool,
 }
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
 pub enum Device { #[default] Keyboard, Pad, Touch }
 
 /// Actions that can be bound to a key, in the order the options list them.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub enum Bind { Up, Down, Left, Right, Sprint, Use, Attack, Kick, Lamp, Bar, Mark, DropKey, Inventory, Slot1, Slot2, Slot3, Slot4, NextWeapon, Power, Heavy, Quick, Throw }
+pub enum Bind { Up, Down, Left, Right, Sprint, Use, Attack, Kick, Lamp, Bar, Mark, DropKey, Inventory, Slot1, Slot2, Slot3, Slot4, NextWeapon, Power, Heavy, Quick, Offhand, Throw }
 impl Bind {
-    pub const ALL: [Bind; 22] = [Bind::Up, Bind::Down, Bind::Left, Bind::Right, Bind::Sprint, Bind::Use, Bind::Attack, Bind::Kick, Bind::Lamp, Bind::Bar, Bind::Mark, Bind::DropKey, Bind::Inventory, Bind::Slot1, Bind::Slot2, Bind::Slot3, Bind::Slot4, Bind::NextWeapon, Bind::Power, Bind::Heavy, Bind::Quick, Bind::Throw];
+    pub const ALL: [Bind; 23] = [Bind::Up, Bind::Down, Bind::Left, Bind::Right, Bind::Sprint, Bind::Use, Bind::Attack, Bind::Kick, Bind::Lamp, Bind::Bar, Bind::Mark, Bind::DropKey, Bind::Inventory, Bind::Slot1, Bind::Slot2, Bind::Slot3, Bind::Slot4, Bind::NextWeapon, Bind::Power, Bind::Heavy, Bind::Quick, Bind::Offhand, Bind::Throw];
 }
 
 /// Kept between sessions. The interface edits it in place; the shell saves it when `Ui::frame` says it changed.
@@ -191,7 +191,7 @@ pub enum Action {
     Work(gem_core::craft::Work),
     Bench(u8), Practice,
     UseItem(usize), /// Out of that place of the satchel, to where the player looks.
-    Toss(usize), Swap(usize, usize), Equip(Weapon), Guess(Vec<(Item, Item)>),
+    Toss(usize), Swap(usize, usize), Equip(Weapon), EquipIn(gem_core::wield::Hand, Weapon), ReadySupport(gem_core::wield::Hand, gem_core::wield::Support), Guess(Vec<(Item, Item)>),
     /// At the crossroads: face the Crown Warden, or go round again at double the danger. Also offered after winning.
     FaceCrown, ContinueCycle,
     /// At the crossroads: leave now with the haul, which is a win.

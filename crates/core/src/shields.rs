@@ -3,6 +3,7 @@
 //!
 //! Nobody asks from which side a blow comes. It goes along a line, and either there are boards on that line or there are not.
 
+use crate::wield::Hand;
 use gem_matter::same::Same;
 use gem_matter::same::Alike;
 use crate::ether::{Blow, Body, Cut};
@@ -99,11 +100,38 @@ impl Mob {
         set(hand + V(face.cosine(), face.sine(), 0.) * 0.09, face, 0., out);
     }
 }
+impl crate::gear::Gear {
+    pub fn shield_in(&self, hand: Hand) -> Option<&Body> {
+        match hand { Hand::Left => self.shield.as_ref(), Hand::Right => self.shield_right.as_ref() }
+    }
+
+    fn shield_body(&mut self, hand: Hand) -> &mut Option<Body> {
+        match hand { Hand::Left => &mut self.shield, Hand::Right => &mut self.shield_right }
+    }
+
+    pub fn shield_raise(&self, hand: Hand) -> f32 {
+        match hand { Hand::Left => self.raise, Hand::Right => self.raise_right }
+    }
+
+    pub(crate) fn shield_raise_mut(&mut self, hand: Hand) -> &mut f32 {
+        match hand { Hand::Left => &mut self.raise, Hand::Right => &mut self.raise_right }
+    }
+}
+
 impl Player {
-    /// Whether there is nothing in the left hand that keeps a shield down: the lantern, for one.
-    pub fn left_hand_free(&self) -> bool { !self.lamp_up && self.arms.draw == 0. && !(self.arms.heavy && self.act == crate::state::Act::Attack) }
-    /// Whether the shield is in front of them now. The hand that holds it is the lantern's, and whoever strikes is open.
-    pub fn guards(&self) -> bool { self.gear.shield.is_some() && self.gear.raise >= 1. && self.arms.draw == 0. && !matches!(self.act, crate::state::Act::Attack | crate::state::Act::Dead) }
+    /// Whether this hand can hold up the shield assigned to it.
+    pub fn shield_free(&self, hand: Hand) -> bool {
+        (self.shield_selected(hand) && !self.shield_lowered(hand) || hand == Hand::Left && self.held_clear(hand))
+            && (hand != self.lamp_hand() || !self.lamp_up) && self.arms.draw == 0.
+            && !(self.arms.heavy && self.act == crate::state::Act::Attack)
+    }
+
+    pub fn guards_with(&self, hand: Hand) -> bool {
+        self.gear.shield_in(hand).is_some() && self.gear.shield_raise(hand) >= 1. && self.arms.draw == 0.
+            && !matches!(self.act, crate::state::Act::Attack | crate::state::Act::Dead)
+    }
+
+    pub fn guards(&self) -> bool { Hand::ALL.into_iter().any(|side| self.guards_with(side)) }
 }
 
 /// A shield's places near the line through `eye` along `dir`, no further along it than `far`: how many there are, and how many
@@ -144,8 +172,13 @@ impl World {
     pub(crate) fn shielded(&mut self, s: &Strike, fx: f32, fy: f32) -> bool {
         let p = &self.player;
         if !p.guards() || (fx - p.x).hypotenuse(fy - p.y) < 0.3 { return false; }
-        let (x, y, face) = (p.x, p.y, p.face);
-        let Some(mut b) = self.player.gear.shield.take() else { return false };
+        let side = if (fy - p.y) * p.face.cosine() - (fx - p.x) * p.face.sine() > 0. { Hand::Right } else { Hand::Left };
+        [side, side.other()].into_iter().any(|hand| self.player.guards_with(hand) && self.shielded_on(s, fx, fy, hand))
+    }
+
+    fn shielded_on(&mut self, s: &Strike, fx: f32, fy: f32, hand: Hand) -> bool {
+        let (x, y, face) = (self.player.x, self.player.y, self.player.face);
+        let Some(mut b) = self.player.gear.shield_body(hand).take() else { return false };
         let eye = V(fx, fy, s.h);
         let to = V(x, y, s.h) - eye;
         let (dir, far) = (to.norm(), to.len());
@@ -154,14 +187,15 @@ impl World {
         let cut = if s.force.point > s.force.edge { Cut::Ball { eye, dir } } else { Cut::Blade { eye, normal: V(-dir.1 * slant.sine(), dir.0 * slant.sine(), slant.cosine()) } };
         let mut to = std::mem::take(&mut self.sim.pose);
         let (c, n) = (face.cosine(), face.sine());
-        set(V(x + c * 0.42 + n * 0.10, y + n * 0.42 - c * 0.10, 1.02), face, 0., &mut to);
+        let side = if hand == Hand::Left { 0.10 } else { -0.10 };
+        set(V(x + c * 0.42 + n * side, y + n * 0.42 - c * side, 1.02), face, 0., &mut to);
         self.sim.pose = to;
         // What it meets there may be the end of the weapon: see `weapon_gives`.
         let edge = self.sim.edge.replace((1., 0.));
         let met = self.meets_shield(&mut b, cut, (eye, dir, far), YOURS, None);
         self.sim.rung = std::mem::replace(&mut self.sim.edge, edge).map_or(0., |e| e.1);
         let ends = met == Some(true);
-        if ends { self.say("The shield comes apart on your arm."); } else { self.player.gear.shield = Some(b); }
+        if ends { self.clear_support(hand); self.say("The shield comes apart on your arm."); } else { *self.player.gear.shield_body(hand) = Some(b); }
         if met.is_none() { return false; }
         if self.player.weapon == crate::Weapon::Greatsword { self.player.gear.crossguard(); }
         self.player.arms.counter = self.time + crate::tuning::arms::RECOVER;
@@ -218,16 +252,20 @@ impl World {
     // ------------------------------------------------------------ up and down, and burning
     pub(crate) fn shields_step(&mut self) {
         // A gun wants both hands until it is loaded again.
-        let g = &self.player;
-        let up = g.gear.shield.is_some() && g.left_hand_free() && !(self.time < g.gear.loads_until && g.weapon.info().balls > 0);
-        let g = &mut self.player.gear;
-        g.raise = if up { (g.raise + DT / RAISES).smaller(1.) } else { 0. };
-        if self.player.gear.shield.as_ref().is_some_and(|b| b.hot > 0) {
-            let mut b = self.player.gear.shield.take().expect("just seen");
-            let mut at = std::mem::take(&mut self.sim.pose);
-            set(V(self.player.x, self.player.y, 1.), self.player.face, 0., &mut at);
-            if self.burns_shield(&mut b, &at, (self.player.x, self.player.y)) { self.player.gear.shield = Some(b); } else { self.say("What is left of the shield is not worth holding."); }
-            self.sim.pose = at;
+        for hand in Hand::ALL {
+            let g = &self.player;
+            let up = g.gear.shield_in(hand).is_some() && g.shield_free(hand) && !(self.time < g.gear.loads_until && g.weapon.info().balls > 0);
+            let raised = self.player.gear.shield_raise_mut(hand);
+            *raised = if up { (*raised + DT / RAISES).smaller(1.) } else { 0. };
+            if self.player.gear.shield_in(hand).is_some_and(|b| b.hot > 0) {
+                let mut b = self.player.gear.shield_body(hand).take().expect("just seen");
+                let mut at = std::mem::take(&mut self.sim.pose);
+                set(V(self.player.x, self.player.y, 1.), self.player.face, 0., &mut at);
+                if self.burns_shield(&mut b, &at, (self.player.x, self.player.y)) {
+                    *self.player.gear.shield_body(hand) = Some(b);
+                } else { self.clear_support(hand); self.say("What is left of the shield is not worth holding."); }
+                self.sim.pose = at;
+            }
         }
         if !self.party_leads() { return; }
         if self.mobs.iter().all(|m| m.shield.is_none()) { return; }
@@ -299,21 +337,30 @@ impl World {
     /// What Use says of one on the floor, if it is any better than what the player has.
     pub(crate) fn offers_shield(&self, l: &crate::lost::Lost) -> Option<&'static str> {
         if l.figure != F || !l.rests { return None; }
+        if self.player.gear.shield.is_some() && self.player.gear.shield_right.is_none() { return Some("Take a second shield"); }
         match &self.player.gear.shield { None => Some("Take up the shield"), Some(b) if l.body.left > b.left + plan(F).slots.len() as u32 / 20 => Some("Change your shield for this one"), _ => None }
     }
     pub(crate) fn take_shield(&mut self, id: u32) {
         let Some(k) = self.lost.iter().position(|l| l.id == id) else { return };
         let l = self.lost.swap_remove(k);
-        self.lay_shield();
+        let hand = if self.player.gear.shield.is_some() && self.player.gear.shield_right.is_none() { Hand::Right } else { Hand::Left };
+        self.lay_shield_in(hand);
         let (x, y) = (self.player.x, self.player.y);
         self.events.push(Event { kind: Ev::Rearm, x, y, h: 1., n: 1., cells: l.body.left as u64, mob: None });
         self.noise(x, y, crate::tuning::noise::HIT, true);
-        self.player.gear.shield = Some(l.body);
-        self.say(if self.player.lamp_up { "It hangs at your back while the lantern is up. Lower the light and it is in front of you." } else { "It is in front of you while the lantern is down." });
+        *self.player.gear.shield_body(hand) = Some(l.body);
+        self.say(if hand == Hand::Right { "Second shield carried. Ready it on the right from the satchel." } else if self.player.lamp_up { "It hangs at your back while the lantern is up. Lower the light and it is in front of you." } else { "It is in front of you while the lantern is down." });
     }
     /// It lies where it is put. Says whether there was one.
     pub(crate) fn lay_shield(&mut self) -> bool {
-        let Some(b) = self.player.gear.shield.take() else { return false };
+        self.lay_shield_in(Hand::Left) || self.lay_shield_in(Hand::Right)
+    }
+
+    pub(crate) fn lay_shield_in(&mut self, hand: Hand) -> bool {
+        let selected = self.player.shield_selected(hand);
+        let Some(b) = self.player.gear.shield_body(hand).take() else { return false };
+        *self.player.gear.shield_raise_mut(hand) = 0.;
+        if selected { self.clear_support(hand); }
         let (x, y, a) = (self.player.x, self.player.y, self.player.face);
         let at = self.within(x + a.cosine() * 0.6, y + a.sine() * 0.6);
         self.lay_suit(F, b, at, a + PI, 0.);
@@ -323,17 +370,22 @@ impl World {
     pub(crate) fn audit_shields(&self) -> Result<(), String> {
         let ok = |b: &Body, whose: &str| { let n = b.skin.iter().filter(|s| s.held).count() as u32; if b.skin.len() != plan(F).slots.len() || n != b.left || n == 0 { Err(format!("{whose} shield holds {n} of {}, says {}", b.skin.len(), b.left)) } else { Ok(()) } };
         for m in &self.mobs { if let Some(h) = &m.shield { ok(&h.body, "a creature's")?; if !(0. ..=1.).contains(&h.up) { return Err(format!("a shield {} up", h.up)); } } }
-        self.player.gear.shield.as_ref().map_or(Ok(()), |b| ok(b, "the player's"))
+        for hand in Hand::ALL {
+            if let Some(b) = self.player.gear.shield_in(hand) { ok(b, "the player's")?; }
+        }
+        Ok(())
     }
 }
 
 /// The player's own arm and what is on it: a finer figure of the same thing, so every place in it is as the nearest one in
 /// the shield itself. For whoever draws it; `rev` as for any body.
-pub fn hand(g: &crate::gear::Gear, rev: u32) -> Body {
+pub fn hand(g: &crate::gear::Gear, rev: u32) -> Body { hand_in(g, Hand::Left, rev) }
+
+pub fn hand_in(g: &crate::gear::Gear, side: Hand, rev: u32) -> Body {
     static NEAREST: OnceLock<Vec<u16>> = OnceLock::new();
     let (f, p) = (Figure::ArmShield, plan(Figure::ArmShield));
     let mut b = crate::gear::hand(f, None, g, rev);
-    let Some(own) = &g.shield else { return b };
+    let Some(own) = g.shield_in(side) else { return b };
     let near = NEAREST.get_or_init(|| {
         let (mut fine, mut coarse) = (vec![], vec![]);
         pose(f, Act::Idle, 0., &mut fine);

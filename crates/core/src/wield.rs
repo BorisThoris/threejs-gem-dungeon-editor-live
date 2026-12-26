@@ -1,0 +1,261 @@
+//! Which hand holds each weapon. The active hand lends its weapon and recovery clock to the stroke rules.
+
+use crate::{Act, Input, Player, Weapon, World};
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Hand {
+    #[default] Right,
+    Left,
+}
+crate::pack::pack_enum!(Hand { Right, Left });
+
+impl Hand {
+    pub const ALL: [Self; 2] = [Self::Right, Self::Left];
+    pub fn index(self) -> usize { self as usize }
+
+    pub fn other(self) -> Self {
+        match self { Self::Right => Self::Left, Self::Left => Self::Right }
+    }
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Support {
+    #[default] Weapon,
+    Shield,
+    Torch,
+    Lantern,
+}
+crate::pack::pack_enum!(Support { Weapon, Shield, Torch, Lantern });
+
+#[derive(Clone, Default, Debug, PartialEq)]
+pub struct Wield {
+    /// The weapon in the hand that is not running the current stroke.
+    spare: Option<Weapon>,
+    active: Hand,
+    spare_ready: f32,
+    spare_loads_until: f32,
+    support: [Support; 2],
+    pressed: [bool; 2],
+    lowered: [bool; 2],
+    waiting: Option<(Hand, f32)>,
+}
+crate::pack::pack!(Wield { spare, active, spare_ready, spare_loads_until, support, pressed, lowered, waiting });
+
+impl Weapon {
+    /// Arms whose draw, swing or firing mechanism needs both hands.
+    pub fn needs_both_hands(self) -> bool {
+        matches!(self, Self::Blunderbuss | Self::Maul | Self::Greatsword | Self::Bow | Self::Surveyor | Self::Ram | Self::Caster)
+    }
+}
+
+impl Player {
+    pub fn weapon_in(&self, hand: Hand) -> Option<Weapon> {
+        if self.wield.active == hand { Some(self.weapon) } else { self.wield.spare }
+    }
+
+    /// The weapon is still assigned while a shield is in front of it.
+    pub fn visible_weapon_in(&self, hand: Hand) -> Option<Weapon> {
+        if self.wield.support[hand.index()] == Support::Weapon { self.weapon_in(hand) } else { None }
+    }
+
+    pub fn shield_selected(&self, hand: Hand) -> bool {
+        self.wield.support[hand.index()] == Support::Shield && self.gear.shield_in(hand).is_some()
+    }
+
+    pub(crate) fn held_clear(&self, hand: Hand) -> bool { self.wield.support[hand.index()] == Support::Weapon && self.weapon_in(hand).is_none() }
+
+    pub fn shield_lowered(&self, hand: Hand) -> bool { self.wield.lowered[hand.index()] }
+    pub fn torch_selected(&self, hand: Hand) -> bool { self.wield.support[hand.index()] == Support::Torch && self.gear.torch_in(hand).is_some() }
+
+    pub fn lamp_hand(&self) -> Hand {
+        if self.wield.support[Hand::Right.index()] == Support::Lantern { Hand::Right } else { Hand::Left }
+    }
+    pub fn lamp_hand_free(&self) -> bool {
+        let h = self.lamp_hand();
+        match self.wield.support[h.index()] {
+            Support::Lantern => true,
+            Support::Weapon => self.weapon_in(h).is_none(),
+            _ => false,
+        }
+    }
+
+    pub fn weapon_hand(&self) -> Hand { self.wield.active }
+
+    pub(crate) fn wield_sane(&self) -> bool {
+        self.wield.spare.is_none_or(|w| w != self.weapon && self.weapons.contains(&w))
+            && [self.wield.spare_ready, self.wield.spare_loads_until].iter().all(|v| v.is_finite() && *v >= 0.)
+            && self.wield.waiting.is_none_or(|(_, t)| t.is_finite() && t >= 0.)
+    }
+
+    pub(crate) fn wield_checkpoint(&self) -> Option<String> {
+        let w = &self.wield;
+        let bits = |side: Hand| w.support[side.index()] as u8 | (w.lowered[side.index()] as u8) << 2;
+        let support = bits(Hand::Right) | bits(Hand::Left) << 3;
+        if w.active == Hand::Right && w.spare.is_none() && support == 0 { return None; }
+        Some(format!("{},{},{}", (w.active == Hand::Left) as u8, w.spare.map_or(String::new(), |s| (s as usize).to_string()), support))
+    }
+
+    pub(crate) fn read_wield_checkpoint(&mut self, text: &str) -> Option<()> {
+        let (hand, rest) = text.split_once(',')?;
+        let (spare, data) = rest.split_once(',').unwrap_or((rest, "0"));
+        let data = data.parse::<u8>().ok().filter(|n| *n < 64)?;
+        for side in Hand::ALL {
+            let at = data >> (side.index() * 3);
+            self.wield.support[side.index()] = match at & 3 { 0 => Support::Weapon, 1 => Support::Shield, 2 => Support::Torch, _ => Support::Lantern };
+            self.wield.lowered[side.index()] = at & 4 != 0;
+        }
+        self.wield.active = match hand { "0" => Hand::Right, "1" => Hand::Left, _ => return None };
+        self.wield.spare = if spare.is_empty() { None } else { Some(Weapon::from_index(spare.parse().ok()?)?) };
+        self.wield_sane().then_some(())
+    }
+}
+
+impl World {
+    pub(crate) fn clear_other_weapon(&mut self, w: Weapon) {
+        if self.player.wield.spare == Some(w) { self.player.wield.spare = None; }
+    }
+
+    /// Assign a weapon already carried. One physical weapon can only occupy one hand.
+    pub fn equip_in(&mut self, hand: Hand, weapon: Weapon) -> String {
+        if !self.player.weapons.contains(&weapon) { return "You do not have that.".into(); }
+        if self.arm_on_floor() == Some(weapon) { return "That weapon is strapped to your satchel on the floor.".into(); }
+        if matches!(self.player.act, Act::Attack | Act::Kick) && !self.sim.struck {
+            return if self.player.visible_weapon_in(hand) == Some(weapon) { String::new() } else { "Finish the blow first.".into() };
+        }
+        if self.player.lamp_hand() == hand && self.player.wield.support[hand.index()] == Support::Lantern { (self.player.lamp_up, self.player.raise) = (false, 0.); }
+        self.clear_support(hand);
+        if self.player.weapon_in(hand) == Some(weapon) { return String::new(); }
+        let p = &mut self.player;
+        if p.weapon_in(hand.other()) == Some(weapon) {
+            // Moving one of the held weapons trades the hands, including an empty one.
+            p.wield.active = p.wield.active.other();
+        } else if p.weapon_hand() == hand {
+            self.draws(weapon);
+        } else {
+            p.wield.spare = Some(weapon);
+            p.wield.spare_ready = self.time;
+            p.wield.spare_loads_until = 0.;
+        }
+        let p = &mut self.player;
+        if !p.lamp_hand_free() && p.lamp_up { (p.lamp_up, p.raise) = (false, 0.); }
+        String::new()
+    }
+
+    pub fn ready_support(&mut self, hand: Hand, of: Support) -> String {
+        match of {
+            Support::Shield => self.ready_shield_in(hand),
+            Support::Torch => self.ready_torch_in(hand),
+            Support::Lantern => self.ready_lantern_in(hand),
+            Support::Weapon => self.player.weapon_in(hand).map_or_else(String::new, |w| self.equip_in(hand, w)),
+        }
+    }
+
+    /// The same lantern may be carried in either hand.
+    fn ready_lantern_in(&mut self, hand: Hand) -> String {
+        if matches!(self.player.act, Act::Attack | Act::Kick | Act::Hurt) { return "Finish what your hands are doing first.".into(); }
+        let other = hand.other();
+        if self.player.wield.support[other.index()] == Support::Lantern { self.clear_support(other); }
+        self.clear_support(hand);
+        self.player.wield.support[hand.index()] = Support::Lantern;
+        String::new()
+    }
+
+    /// Bring a shield to a hand, moving it if the only shield is in the other one.
+    pub fn ready_shield_in(&mut self, hand: Hand) -> String {
+        if matches!(self.player.act, Act::Attack | Act::Kick | Act::Hurt) { return "Finish what your hands are doing first.".into(); }
+        let p = &mut self.player;
+        if p.gear.shield_in(hand).is_none() {
+            if p.gear.shield_in(hand.other()).is_none() { return "You do not have a shield.".into(); }
+            if p.shield_selected(hand.other()) { p.wield.support[hand.other().index()] = Support::Weapon; }
+            std::mem::swap(&mut p.gear.shield, &mut p.gear.shield_right);
+            *p.gear.shield_raise_mut(hand.other()) = 0.;
+        }
+        if hand == p.lamp_hand() { (p.lamp_up, p.raise) = (false, 0.); }
+        p.wield.waiting = None;
+        p.wield.support[hand.index()] = Support::Shield;
+        p.wield.lowered[hand.index()] = false;
+        String::new()
+    }
+
+    /// Bring one carried torch out, or pass it over if there is only one.
+    pub fn ready_torch_in(&mut self, hand: Hand) -> String {
+        if matches!(self.player.act, Act::Attack | Act::Kick | Act::Hurt) { return "Finish what your hands are doing first.".into(); }
+        let p = &mut self.player;
+        if p.gear.torch_in(hand).is_none() {
+            if p.gear.torch_in(hand.other()).is_none() { return "You do not have a torch.".into(); }
+            if p.torch_selected(hand.other()) { p.wield.support[hand.other().index()] = Support::Weapon; }
+            p.gear.torches.swap(hand.index(), hand.other().index());
+        }
+        if hand == p.lamp_hand() { (p.lamp_up, p.raise) = (false, 0.); }
+        p.wield.waiting = None;
+        p.wield.support[hand.index()] = Support::Torch;
+        String::new()
+    }
+
+    pub(crate) fn clear_support(&mut self, hand: Hand) {
+        self.player.wield.support[hand.index()] = Support::Weapon;
+        self.player.wield.lowered[hand.index()] = false;
+        self.player.wield.pressed[hand.index()] = false;
+        self.player.wield.waiting = None;
+    }
+
+    /// The existing stroke code reads the weapon that actually took the input. An occupied pair
+    /// stays readied while alternating attacks. Taking up a two-handed weapon still takes a draw.
+    pub(crate) fn choose_weapon_hand(&mut self, input: &Input) -> Input {
+        let mut input = *input;
+        for side in Hand::ALL {
+            let button = if side == Hand::Right { &mut input.attack } else { &mut input.offhand };
+            if self.player.wield.support[side.index()] == Support::Weapon { continue; }
+            let pressed = std::mem::replace(&mut self.player.wield.pressed[side.index()], *button);
+            if *button && !pressed && !matches!(self.player.act, Act::Hurt | Act::Dead) {
+                if self.player.wield.support[side.index()] == Support::Lantern && !input.lamp { self.tends_lantern(); }
+                else if self.player.torch_selected(side) { self.toggle_torch(side); }
+                else if self.player.shield_selected(side) {
+                    self.player.wield.lowered[side.index()] ^= true;
+                    if self.player.shield_lowered(side) { *self.player.gear.shield_raise_mut(side) = 0.; }
+                }
+            }
+            *button = false;
+        }
+        let p = &mut self.player;
+        if input.kick || input.next || input.prev || matches!(p.act, Act::Hurt | Act::Dead) { p.wield.waiting = None; }
+        let queued = p.wield.waiting.take().filter(|(hand, until)| self.time <= *until && p.visible_weapon_in(*hand).is_some());
+        let hand = if input.attack { Hand::Right } else if input.offhand { Hand::Left }
+            else if let Some((hand, _)) = queued { hand } else { return input };
+        if p.weapon_hand() == hand {
+            if let Some((_, until)) = queued.filter(|(h, _)| *h == hand && !input.attack && !input.offhand)
+                && self.time < p.ready_at {
+                p.wield.waiting = Some((hand, until));
+                return input;
+            }
+            return Input { attack: true, ..input };
+        }
+        let Some(next) = p.wield.spare else { return Input { attack: false, ..input } };
+        if matches!(p.act, Act::Attack | Act::Kick | Act::Hurt) || p.arms.draw > 0. || self.time < p.wield.spare_ready {
+            let buffer = crate::tuning::arms::BUFFER;
+            let left = match p.act {
+                Act::Attack => p.swing_times().0 + 0.2 - p.act_t,
+                Act::Kick => crate::tuning::kick::LASTS - p.act_t,
+                _ => 0.,
+            };
+            if let Some(press) = queued.filter(|(h, _)| *h == hand) { p.wield.waiting = Some(press); }
+            else if !input.kick && p.arms.draw == 0. && left <= buffer && p.wield.spare_ready <= self.time + buffer {
+                p.wield.waiting = Some((hand, self.time + buffer));
+            }
+            return Input { attack: false, ..input };
+        }
+
+        let needs_draw = p.weapon.needs_both_hands() || next.needs_both_hands();
+        p.wield.spare = Some(std::mem::replace(&mut p.weapon, next));
+        p.wield.active = hand;
+        std::mem::swap(&mut p.ready_at, &mut p.wield.spare_ready);
+        std::mem::swap(&mut p.gear.loads_until, &mut p.wield.spare_loads_until);
+        p.arms.clear_grip();
+        if needs_draw {
+            self.draws(next);
+            self.player.wield.waiting = Some((hand, self.player.ready_at + crate::tuning::arms::BUFFER));
+            return Input { attack: false, ..input };
+        }
+        Input { attack: true, ..input }
+    }
+}

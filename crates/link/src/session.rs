@@ -325,10 +325,10 @@ impl<W: Party> Session<W> {
 /// The newest of what is held down, and every press that has not been given yet.
 fn merged(a: &Input, b: &Input) -> Input {
     // Every field by name: a new one that is not here would be a press that is lost.
-    let Input { mx, my, pitch, aim, sprint, attack, kick, use_, lamp, bar, mark, drop_key, bag, next, prev, slot, toss, toss_force, power, heavy, bench } = *b;
+    let Input { mx, my, pitch, aim, sprint, attack, kick, use_, lamp, bar, mark, drop_key, bag, next, prev, slot, toss, toss_force, power, heavy, offhand, bench } = *b;
     // A slot and whether what is in it is thrown are one press.
     let (slot, toss, toss_force) = if slot > 0 { (slot, toss, toss_force) } else { (a.slot, a.toss, a.toss_force) };
-    Input { mx, my, pitch, aim, sprint, power, slot, toss, toss_force, bench: if bench > 0 { bench } else { a.bench }, heavy: a.heavy | heavy, attack: a.attack | attack, kick: a.kick | kick, use_: a.use_ | use_, lamp: a.lamp | lamp, bar: a.bar | bar, mark: a.mark | mark, drop_key: a.drop_key | drop_key, bag: a.bag | bag, next: a.next | next, prev: a.prev | prev }
+    Input { mx, my, pitch, aim, sprint, power, slot, toss, toss_force, bench: if bench > 0 { bench } else { a.bench }, heavy: a.heavy | heavy, attack: a.attack | attack, offhand: a.offhand | offhand, kick: a.kick | kick, use_: a.use_ | use_, lamp: a.lamp | lamp, bar: a.bar | bar, mark: a.mark | mark, drop_key: a.drop_key | drop_key, bag: a.bag | bag, next: a.next | next, prev: a.prev | prev }
 }
 
 #[cfg(test)]

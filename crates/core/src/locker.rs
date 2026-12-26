@@ -156,9 +156,10 @@ impl World {
             Locker::Arm(w) if self.player.weapons.contains(&w) && self.player.weapons.iter().any(|a| *a != w && Some(*a) != self.arm_on_floor()) && Some(w) != self.arm_on_floor() => {
                 if w == Weapon::Found { let (p, wear) = self.unhands()?; return Some(Parcel::Loose(p,wear)); }
                 if w == Weapon::Staff && self.planted_staff().is_some() { return None; }
-                let carried = self.arm_on_floor();
+                self.clear_other_weapon(w);
+                let grounded = self.arm_on_floor();
                 self.player.weapons.retain(|a| *a != w);
-                if self.player.weapon == w && let Some(&next) = self.player.weapons.iter().find(|a| Some(**a) != carried) { self.draws(next); }
+                if self.player.weapon == w && let Some(&next) = self.player.weapons.iter().find(|a| Some(**a) != grounded) { self.draws(next); }
                 let p = &mut self.player;
                 let k = w as usize;
                 let gear = &mut p.gear;

@@ -1392,6 +1392,19 @@ pub mod lab {
     pub const HEAT_REACH: f32 = 0.2;
 }
 
+/// Fire carried in a hand. See `crate::torches`.
+pub mod torches {
+    /// Seconds of fuel in a full torch.
+    pub const FUEL: f32 = 95.;
+    /// How far a hand is to the side and ahead, and where the flame is above the floor, in tiles.
+    pub const SIDE: f32 = 0.33;
+    pub const AHEAD: f32 = 0.39;
+    pub const HIGH: f32 = 1.48;
+    pub const LIGHT: f32 = 5.2;
+    pub const KINDLE: f32 = 1.55;
+    pub const SET_DOWN: f32 = 0.7;
+}
+
 /// What is held in front. See `crate::shields`.
 pub mod shields {
     pub const SHOVES: f32 = 0.9;
@@ -3750,6 +3763,7 @@ pub mod contact {
     pub const GASH: f32 = 0.5;
     /// Of how much of it stopped a blow is thrown back.
     pub const BOUNCES: f32 = 0.35;
+    pub const GUARD_REBUFF: f32 = 0.75;
     /// How far under where one looks the blade goes through; how much of whoever is struck is too low, and too high, to be aimed at; how wide they
     /// are; and how far up or down an arm goes out of its way, in radians.
     pub const UNDER: f32 = 0.16; pub const SHINS: f32 = 0.3; pub const CROWN: f32 = 0.14; pub const WIDE: f32 = 0.16; pub const LEANS: f32 = 1.1;

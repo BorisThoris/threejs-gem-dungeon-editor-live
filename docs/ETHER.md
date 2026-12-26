@@ -92,7 +92,12 @@ whatever is as hard as itself, and bites armour less for it, bone as well as eve
 hearts and are chipped away; fire does not care about them, and everything hears them. The lantern is glass, and leaks oil that
 burns like any other. Coals and a little ether put it right, or a shopkeeper does.
 
-**The kick (`kick.rs`).** F sends a boot forward. What it meets and the kicker share the speed by their weight. A light creature flies and a heavy one sends you back. A wall, spikes, a fall or another body can hurt what you send flying. A friend can go over an edge, but the fall leaves at least one heart. A statue tips over its foot, an empty barrel rolls away and a door gives way if its boards cannot bear the blow. Q raises the lantern. The boot is out in about an eighth of a second. If it meets something, the two materials ring at contact and the recoil follows what comes back through the braced leg. A creature that leaves its feet loses the blow it was winding up.
+**The kick (`kick.rs`).** K sends a boot forward. What it meets and the kicker share the speed by their weight. A light creature flies and a heavy one sends you back. A wall, spikes, a fall or another body can hurt what you send flying. A friend can go over an edge, but the fall leaves at least one heart. A statue tips over its foot, an empty barrel rolls away and a door gives way if its boards cannot bear the blow. Q raises the lantern. The boot is out in about an eighth of a second. If it meets something, the two materials ring at contact and the recoil follows what comes back through the braced leg. A creature that leaves its feet loses the blow it was winding up.
+
+**What each hand holds (`wield.rs`, `shields.rs`, `torches.rs`).** The right and left inputs each have a grip and a recovery clock.
+A late tap can wait for the other arm to finish its stroke. The satchel can pass a shield, torch or lantern between hands.
+Two shields keep their own holes, and a blow approaches the nearer one first. A torch brings its own light and spends its own fuel.
+The same choices go through the tape and the party. Heavy and forged blows use the contact pause of a light weapon.
 
 **What a hand can do (`arsenal.rs`, `strokes.rs`).** The hand draws back before it strikes. A kick can check a heavy
 blow early. A low roof checks it later, after the time is spent. The edge meets what is in its sweep in order of distance.
@@ -513,7 +518,11 @@ Whatever carries something in a building goes by one sum (`core/src/sum.rs`): th
 
 A place stays as it was left for as long as the run lasts: its bodies, holes, doors and keys, and what its door asks. Nothing in it moves while nobody is there. A new run finds everything as its seed makes it. A save holds all of these places. (Switched off until exact saves are on.)
 
-Whatever is on the belt or in the satchel can be thrown or laid down (`tossing.rs`). Within arm's reach of the eyes it is laid there, past that it flies in an arc as far as an arm sends that weight. It then lies as any loose thing does (`lying.rs`), can be taken up again, and counts in `weight_lying`. A trap is held by any one thing of 1150 grains of stone or by all that lies there together from 950, what the player weighs. It travels as an input (`Input.toss`, on the tape).
+Whatever is on the belt or in the satchel can be thrown or laid down (`tossing.rs`). Within arm's reach of the eyes it is laid there, past that it flies in an arc as far as an arm sends that weight. It then lies as any loose thing does (`lying.rs`), can be taken up again, and counts in `weight_lying`. A trap is held by any one thing of 1150 grains of stone or by all that lies there together from 950, what the player weighs. It travels as an input on the tape. Tap **G** to throw the selected belt item. Hold **G** to increase force, and press **1–4** while charging to select a belt slot. The arc previews where that tier of throw will land.
+
+Crafted weapon pickups go to **Weapon finds** in the satchel. Compare a find before fitting it. A hip loop and the satchel's back straps take one weapon each. Oversized weapons can stay in hand. A long arm cinched to the bag stays on the floor when its owner sets the satchel down. Worn armour, weapons and supplies count toward light, medium and heavy carry loads.
+
+In co-op, look at a friend's open satchel to request a pocket item, or hold a belt shortcut facing them and release to offer it. Each handoff needs the other player's consent. The keeper's courtyard locker stores extracted gear by party seat. Open it with **Use**, then select gear to leave or take. The courtyard outfitter uses **I** while a starting outfit is available.
 
 A blow on a wall is felt by so much of it and not by so many stones. What a stone takes goes by its size and by how much its joints still hold, so a hole costs the same in rubble and in ashlar. Its weight finds its way by the one sum that roofs and decks use, however many stones it touches.
 

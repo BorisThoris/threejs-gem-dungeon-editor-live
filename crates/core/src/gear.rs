@@ -31,6 +31,8 @@ pub struct Gear {
     pub(crate) fittings: [Fitting; Weapon::ALL.len()],
     /// What is on the left arm, and how far it has been brought up since the lantern went down. See `shields`.
     pub shield: Option<Body>, pub raise: f32,
+    pub shield_right: Option<Body>, pub raise_right: f32,
+    pub(crate) torches: [Option<crate::torches::Torch>; 2],
     /// World time until which both hands are at a gun, loading it.
     pub loads_until: f32,
     /// What was taken up off the floor: `Weapon::Found`. See `takes`.
@@ -42,10 +44,10 @@ pub struct Gear {
     /// How hot the iron of each is, and what the last bath made of it.
     pub irons: crate::temper::Irons,
 }
-crate::pack::pack!(Gear { dull, plates, cracked, drip, fuel, blades, fittings, shield, raise, loads_until, bound, blaze, piece, irons });
+crate::pack::pack!(Gear { dull, plates, cracked, drip, fuel, blades, fittings, shield, raise, shield_right, raise_right, torches, loads_until, bound, blaze, piece, irons });
 /// As it was made: whole, and with oil in the lantern.
 impl Default for Gear {
-    fn default() -> Gear { Gear { dull: Default::default(), plates: None, cracked: false, drip: 0., fuel: Stuff::Oil, blades: Default::default(), fittings: Default::default(), shield: None, raise: 0., loads_until: 0., piece: None, bound: Default::default(), blaze: Default::default(), irons: Default::default() } }
+    fn default() -> Gear { Gear { dull: Default::default(), plates: None, cracked: false, drip: 0., fuel: Stuff::Oil, blades: Default::default(), fittings: Default::default(), shield: None, raise: 0., shield_right: None, raise_right: 0., torches: Default::default(), loads_until: 0., piece: None, bound: Default::default(), blaze: Default::default(), irons: Default::default() } }
 }
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ArmourWeight { Light, Medium, Heavy }
@@ -98,7 +100,7 @@ impl Gear {
         })
     }
     /// Ether's worth of what is worn, and of what was taken up.
-    pub fn worth(&self) -> f32 { self.plates.iter().map(|(_, b)| b).chain(self.piece.iter().map(|p| &p.body)).flat_map(|b| &b.skin).filter(|s| s.held).map(|s| s.worth).sum() }
+    pub fn worth(&self) -> f32 { self.plates.iter().map(|(_, b)| b).chain(self.piece.iter().map(|p| &p.body)).chain(self.torches.iter().flatten().map(|t| &t.piece.body)).flat_map(|b| &b.skin).filter(|s| s.held).map(|s| s.worth).sum() }
     pub(crate) fn audit(&self) -> Result<(), String> {
         if !self.fittings_sane() { return Err("a fitting without a blade to hold it".into()); }
         if let Some(d) = self.dull.iter().find(|d| !(0. ..=1.).contains(*d)) { return Err(format!("an edge {d} gone")); }
@@ -142,7 +144,10 @@ impl Player {
             else { w.carry_kg() }
         }).sum::<f32>();
         let finds = self.loot.finds().map(|(w,m)| w.carry_kg() * m.stats(w).mass).sum::<f32>();
-        self.gear.plate_mass() + arms + things + finds + if self.gear.shield.is_some() { 3.2 } else { 0. }
+        let hands = crate::wield::Hand::ALL;
+        let shields = hands.into_iter().filter(|&h| self.gear.shield_in(h).is_some()).count() as f32 * 3.2;
+        let torches = hands.into_iter().filter(|&h| self.gear.torch_in(h).is_some()).count() as f32 * 0.6;
+        self.gear.plate_mass() + arms + things + finds + shields + torches
     }
 
     pub fn carry_class(&self, grounded: Option<Weapon>) -> ArmourWeight {

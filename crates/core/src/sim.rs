@@ -392,6 +392,11 @@ impl World {
 
     // ------------------------------------------------------------ small helpers
     pub(crate) fn rng(&mut self) -> &mut Rng { self.sim.rng.get_or_insert_with(|| Rng::new(1)) }
+    pub(crate) fn gun_fired(&mut self, w: Weapon) {
+        let p = &self.player;
+        self.events.push(Event { kind: Ev::Shoot, x: p.x, y: p.y, n: w as usize as f32, cells: (p.weapon_hand() == crate::wield::Hand::Left) as u64, ..Default::default() });
+    }
+
     pub(crate) fn emit(&mut self, kind: Ev, x: f32, y: f32, n: f32) { self.events.push(Event { kind, x, y, n, ..Default::default() }); }
     pub(crate) fn say(&mut self, text: impl Into<String>) {
         self.notice = text.into();
@@ -532,8 +537,10 @@ impl World {
             self.fate_acts(true);
             self.sim.pitch = input.pitch.clamp(-1.3, 1.3);
             self.sim.pitch += self.player.wounds.waver(self.time);
-            let hands = self.hands(input);
+            let input = self.choose_weapon_hand(input);
+            let hands = self.hands(&input);
             self.actions(&hands);
+            self.torches_step();
             self.why_mark("you");
             self.power_button(input.power);
             self.fate_acts(false);
@@ -670,13 +677,7 @@ impl World {
 
         // The lamp.
         let gloomy = time < self.player.gloom_until;
-        if input.lamp {
-            self.player.arms.shutter = false;
-            if gloomy { self.say("The lantern will not catch. Find a lit brazier."); }
-            else if self.player.lamp_up { self.player.lamp_up = false; self.player.raise = 0.; self.goes_out(x, y, 0.); }
-            else if self.player.oil < RAISE_OIL { self.say("Too little in the lantern to raise it."); self.emit(Ev::Deny, x, y, 0.); }
-            else { self.player.lamp_up = true; self.player.raise = 0.; self.player.oil -= RAISE_OIL; self.emit(Ev::LampUp, x, y, 0.); }
-        }
+        if input.lamp { self.tends_lantern(); }
         let p = &mut self.player;
         if p.lamp_up { p.raise = (p.raise + DT / RAISE_S).smaller(1.); self.sim.lamp_for += DT; if self.sim.lamp_for > 8. { self.stats.floor_lamp = true; } }
         if p.lamp_up && p.oil <= 0. { p.lamp_up = false; p.raise = 0.; self.say("The lantern is empty, and goes out."); }
@@ -692,6 +693,16 @@ impl World {
             self.player.room = room;
             if room >= 0 { self.enter_room(room as usize); }
         }
+    }
+
+    pub(crate) fn tends_lantern(&mut self) {
+        let (x, y) = (self.player.x, self.player.y);
+        self.player.arms.shutter = false;
+        if !self.player.lamp_hand_free() { self.say("The lantern's hand is occupied."); }
+        else if self.time < self.player.gloom_until { self.say("The lantern will not catch. Find a lit brazier."); }
+        else if self.player.lamp_up { self.player.lamp_up = false; self.player.raise = 0.; self.goes_out(x, y, 0.); }
+        else if self.player.oil < RAISE_OIL { self.say("Too little in the lantern to raise it."); self.emit(Ev::Deny, x, y, 0.); }
+        else { self.player.lamp_up = true; self.player.raise = 0.; self.player.oil -= RAISE_OIL; self.emit(Ev::LampUp, x, y, 0.); }
     }
 
     fn enter_room(&mut self, id: usize) {
@@ -771,7 +782,7 @@ impl World {
         if input.bag { let e = self.satchel_moves(); if !e.is_empty() { self.say(e); self.emit(Ev::Deny, self.player.x, self.player.y, 0.); } }
         if input.mark && self.player.room >= 0 { let r = &mut self.floor.rooms[self.player.room as usize]; r.marked = !r.marked; }
         let onto = input.drop_key && self.slab_thrown();
-        if input.drop_key && !onto && self.player.keys == 0 && !(self.player.weapon == Weapon::Found && self.lays_found(None)) && !self.lay_shield() { self.lay_down(); }
+        if input.drop_key && !onto && self.player.keys == 0 && !(self.player.weapon == Weapon::Found && self.lays_found(None)) && !self.lays_torch() && !self.lay_shield() { self.lay_down(); }
         if input.drop_key && !onto && self.player.keys > 0 {
             self.player.keys -= 1;
             let (dx, dy) = self.free_near(x, y);
@@ -900,7 +911,7 @@ impl World {
             if p.arms.loaded == 0 { p.ready_at += arms::LAST_LOAD * p.handling().recovery; p.gear.loads_until = p.ready_at; }
         }
         else if !ether { p.charges -= 1; } else { p.ether -= crate::tuning::ether::ETHER_SHOT; self.emit(Ev::EtherShot, x, y, crate::tuning::ether::ETHER_SHOT); }
-        self.emit(Ev::Shoot, x, y, self.player.weapon as usize as f32);
+        self.gun_fired(self.player.weapon);
         self.noise(x, y, w.noise, true);
         self.gas_muzzle();
         if !ether { self.powder_smokes(face, if w.balls > 1 { 1.7 } else { 1. }); }
@@ -1153,6 +1164,7 @@ impl World {
             Drop if self.satchel_at(t.x, t.y).is_some() && self.satchel_wants(t).is_none() => (format!("Take the {}", self.short_name(Item::from_index(t.n as usize)?)), !full),
             Drop => { let it = self.name_of(Item::from_index(t.n as usize)?); if let Some((_, back)) = self.satchel_wants(t) { (format!("Take the {}\nfor the {}", self.short_name(Item::from_index(t.n as usize)?), self.short_name(back)), true) } else { (format!("Take {it}"), !full) } }
             Satchel if self.satchel_owner(t.id) != Some(self.seated()) => ("Somebody else's satchel".into(), false),
+            Torch => self.torch_offer(),
             Satchel => (if p.wears_satchel() { "You have a satchel on your back" } else { "Put the satchel on your back" }.into(), !p.wears_satchel()),
             Chest if crate::locker::is_locker(t) => ("Open the keeper’s locker".into(), true),
             Chest if !t.on => ("Open the chest".into(), true),
@@ -1292,6 +1304,7 @@ impl World {
             }
             Vein => { self.floor.things[i].gone = true; self.shed_shards(x, y); self.emit(Ev::Vein, x, y, 0.); self.noise(x, y, noise::HIT, true); self.take_gems(1, x, y); }
             Key => { self.floor.things[i].gone = true; self.player.keys += 1; self.emit(Ev::Key, x, y, 0.); self.say("An iron key. It opens a vault, somewhere on this floor."); }
+            Torch => self.take_wall_torch(i),
             Satchel => { let e = self.satchel_on(i); if !e.is_empty() { self.say(e); } }
             // What goes in for it may have been given its very number: that is not gone.
             Drop if self.foreign_satchel_at(x, y) => self.say("That belongs to another delver."),
@@ -1509,15 +1522,11 @@ impl World {
     // ------------------------------------------------------------ satchel
     pub fn swap(&mut self, a: usize, b: usize) { self.player.trade(a, b); }
     pub fn equip(&mut self, w: Weapon) -> String {
-        if !self.player.weapons.contains(&w) { return "You do not have that.".into(); }
-        if self.arm_on_floor() == Some(w) { return "That weapon is strapped to your satchel on the floor.".into(); }
-        if self.player.weapon == w { return String::new(); }
-        if matches!(self.player.act, Act::Attack | Act::Kick) && !self.sim.struck { return "Finish the blow first.".into(); }
-        self.draws(w);
-        String::new()
+        self.equip_in(crate::wield::Hand::Right, w)
     }
     /// It is in hand now, blow or no blow: what was there may have been laid down or broken in the middle of one.
     pub(crate) fn draws(&mut self, w: Weapon) {
+        self.clear_other_weapon(w);
         self.player.arms.clear_grip();
         self.player.weapon = w;
         self.player.ready_at = self.player.ready_at.larger(self.time + arms::RECOVER);
@@ -1886,6 +1895,7 @@ impl World {
         let mut out = std::mem::take(&mut self.lights);
         out.clear();
         if self.player.sees > 2.2 { out.push(Light { x: px, y: py, h: 0.9, radius: self.player.sees, kind: LightKind::Lamp }); }
+        for k in 0..self.seats() { self.seat(k).torch_lights(&mut out); }
         // Below, walls end what one sees long before that. In open country a fire is seen from as far off as things are drawn.
         let (wide, deep) = if self.floor.is_land() { (60., 60.) } else { LIGHTS };
         let near = |x: f32, y: f32| (x - px).abs() < wide && (y - py).abs() < deep;
