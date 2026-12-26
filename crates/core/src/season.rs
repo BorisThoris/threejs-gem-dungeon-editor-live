@@ -58,8 +58,9 @@ pub fn leaf_at(days: f64, warmer: f32, early: f32) -> f32 {
 
 /// How much of a crown has come down at that age.
 fn down(leaf: f32) -> f32 { ((leaf - LETS) / (2. - LETS)).clamp(0., 1.) }
-/// How much of a crown lies under a tree after so many days, 1 for all of one: what has come down and has not rotted since.
-fn lies_at(days: f64, warmer: f32, early: f32) -> f32 {
+/// How much of a crown lies under a tree after so many days, 1 for all of one: what has come down and has not rotted since. `down`
+/// says how much of it has at what age, of leaves or of petals, and those rot so much faster.
+pub(crate) fn lies_at(days: f64, warmer: f32, early: f32, down: fn(f32) -> f32, tender: f32) -> f32 {
     const STEP: f64 = 0.125;
     let (mut leaf, mut lies) = (0f32, 0f32);
     let mut t = ((FIRST + days / DAYS).div_euclid(4.) * 4. - 5. - FIRST) * DAYS;
@@ -67,7 +68,7 @@ fn lies_at(days: f64, warmer: f32, early: f32) -> f32 {
         let year = year_at(t) + early * APART * 0.25;
         let now = ages(leaf, warmth(year) + warmer, daylight(year), (year * FRAC_PI_2).cosine() > 0., STEP as f32);
         lies += if leaf > 1. && now < 1. { 1. - down(leaf) } else { down(now) - down(leaf) };
-        lies *= (1. - crate::litter::rots(warmth(year) + warmer, 0.3) * STEP as f32).larger(0.);
+        lies *= (1. - crate::litter::rots(warmth(year) + warmer, 0.3) * tender * STEP as f32).larger(0.);
         leaf = now;
         t += STEP;
     }
@@ -91,7 +92,7 @@ pub fn sward_at(days: f64, warmer: f32) -> f32 {
 fn stays(k: ThingKind) -> bool { k == ThingKind::Pine }
 
 /// How much one of them is ahead of the others, -1 to 1.
-fn own(thing: usize) -> f32 { ((thing as u32).wrapping_mul(0x9e37_79b1) >> 16) as f32 / 32768. - 1. }
+pub(crate) fn own(thing: usize) -> f32 { ((thing as u32).wrapping_mul(0x9e37_79b1) >> 16) as f32 / 32768. - 1. }
 
 /// How the leaves of everything rooted here are, by its place among the things: 1 for whatever has none.
 #[derive(Clone, Default)]
@@ -116,12 +117,14 @@ impl World {
     pub(crate) fn leaves_step(&mut self) {
         if self.leaves.trees.is_empty() { return; }
         self.leaves.turn = (self.leaves.turn + 1) % (self.leaves.trees.len() * 4);
+        if self.leaves.turn == 0 { self.petals_lost(); }
         if !self.leaves.turn.is_multiple_of(4) { return; }
         let i = self.leaves.trees[self.leaves.turn / 4] as usize;
         let now = self.leaf_now(i);
         let lets = down(now) - down(self.leaves.of[i]);
         if lets > 0. || now < 1. && self.leaves.of[i] > 1. { self.sheds(i, if lets > 0. { lets } else { 1. - down(self.leaves.of[i]) }, true); }
-        if (now * 127.) as u32 != (self.leaves.of[i] * 127.) as u32 { self.leaves.rev = self.leaves.rev.wrapping_add(1); }
+        self.petals_step(i, self.leaves.of[i], now);
+        if (now * 127.) as u32 != (self.leaves.of[i] * 127.) as u32 || self.floor.things[i].kind == ThingKind::Bush && crate::petals::step(now) != crate::petals::step(self.leaves.of[i]) { self.leaves.rev = self.leaves.rev.wrapping_add(1); }
         self.leaves.of[i] = now;
     }
     /// The wind takes a leaf off a crown now and then, one that sat loosely: it is gone from its tree, and lies where it comes down.
@@ -175,7 +178,7 @@ impl World {
     pub(crate) fn lies_under(&self, thing: usize) -> f32 {
         let t = &self.floor.things[thing];
         if stays(t.kind) || crate::litter::hue_of(t.kind) == 0 { return 0.; }
-        lies_at(self.sky.days(), BELOW * self.sky.hearth(t.x, t.y), own(thing))
+        lies_at(self.sky.days(), BELOW * self.sky.hearth(t.x, t.y), own(thing), down, 1.)
     }
     /// The same place at another time of the year, for trying things in.
     pub fn lab_year(&mut self, year: f32) { (self.sky.clock, self.sky.ahead) = (clock_of(year), 0.); self.sky.fix(self.sky.fixed); self.leaves_lay(); self.litter_lay(); (self.green.fresh, self.green.rev) = (sward_at(self.sky.days(), 0.), self.green.rev + 1); }

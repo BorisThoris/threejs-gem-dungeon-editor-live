@@ -127,7 +127,7 @@ impl Stuff {
     /// What it does with light that falls on it: more than 0 lets it through and draws it together, less throws it back as a
     /// mirror does. Iron would, if any here were ever without rust.
     pub const fn gathers(self) -> f32 { match self { Stuff::Gem => 1., Stuff::Ice => 0.7, Stuff::Gold => -0.8, _ => 0. } }
-    pub const ALL: [Stuff; 47] = { use Stuff::*; [Bone, Iron, Flesh, Cloth, Wood, Stone, Gold, Gem, Ember, Ether, Ash, Water, Blood, Oil, Tallow, Slag, Bile, Ice, Creeper, Fungus,
+    pub const ALL: [Stuff; 48] = { use Stuff::*; [Bone, Iron, Flesh, Cloth, Wood, Stone, Gold, Gem, Ember, Ether, Ash, Water, Blood, Oil, Tallow, Slag, Bile, Ice, Creeper, Fungus,
         Clinker, Leaf,
         Venom,
         Balm,
@@ -145,7 +145,7 @@ impl Stuff {
         Stuff::Lime,
         Stuff::Quicklime,
         Stuff::Quicksilver,
-        Flint, Limestone, Sandstone, Slate, Coal, Granite, Fireglass,
+        Flint, Limestone, Sandstone, Slate, Coal, Granite, Fireglass, Petal,
     ] };
     /// What the rules read: the row as it is written here, or as the lab would have it (`trial`).
     #[inline]
@@ -188,6 +188,7 @@ impl Stuff {
             Stuff::Leaf => const { &dry("leaf", 1., 1., 0.9, 1) },
             Stuff::Glimmer => const { &Row { glow: 150, stirs: 0.75, ..dry("glimmer", 1., 1., 0.4, 2) } },
             // Which way it falls is in what it bears: see `breaks`. For the rest it is a stone, and a soft one.
+            Stuff::Petal => const { &dry("petal", 1., 1., 0.9, 2) },
             Stuff::Fireglass => const { &Row { glow: 30, warmth: holds(0.05, 0.6), ..dry("fireglass", 6., 2., 0., 8) } },
             Stuff::Lightstone => const { &Row { cracks: 4, glow: 12, warmth: holds(0.12, 0.3), ..dry("light stone", 6., 4., 0., 3) } },
             Stuff::Bark => const { &dry("bark", 1.6, 1.2, 0.4, 0) },
@@ -416,7 +417,7 @@ pub const fn grip(s: Stuff) -> f32 {
         Stuff::Oil | Stuff::Tallow | Stuff::Ice => 0.16,
         Stuff::Stone | Stuff::Lime | Stuff::Brick | Stuff::Lightstone | Stuff::Clinker | Stuff::Wood | Stuff::Bone | Stuff::Iron | Stuff::Gold | Stuff::Gem | Stuff::Fireglass => 1.,
         Stuff::Flint | Stuff::Limestone | Stuff::Sandstone | Stuff::Slate | Stuff::Coal | Stuff::Granite => 1.,
-        Stuff::Cloth | Stuff::Flesh | Stuff::Ash | Stuff::Ember | Stuff::Creeper | Stuff::Fungus | Stuff::Leaf | Stuff::Glimmer => 1.,
+        Stuff::Cloth | Stuff::Flesh | Stuff::Ash | Stuff::Ember | Stuff::Creeper | Stuff::Fungus | Stuff::Leaf | Stuff::Petal | Stuff::Glimmer => 1.,
         Stuff::Water | Stuff::Blood | Stuff::Bile | Stuff::Slag | Stuff::Ether => 1.,
         // It rolls away from under a foot.
         Stuff::Quicksilver => 0.5,

@@ -102,8 +102,10 @@ impl World {
     pub(crate) fn unprop(&mut self, i: usize) -> Prop {
         if let Some(k) = self.props.iter().position(|p| p.thing == i) { return self.props.swap_remove(k); }
         let t = &self.floor.things[i];
-        Prop::new(i, stance(t).expect("furniture").0, holds(t))
+        self.now_new(i, stance(t).expect("furniture").0)
     }
+    /// A body for what nobody has touched yet, as it is today: petals that are not out are not on it.
+    fn now_new(&self, i: usize, f: Figure) -> Prop { let mut p = Prop::new(i, f, holds(&self.floor.things[i])); if self.floor.things[i].kind == ThingKind::Bush { crate::petals::only_out(f, &mut p.body, self.leaves.of(i)); } p }
     /// A blow on a piece of furniture. It takes out what is nearest to it, as deep as the stuff lets it.
     pub(crate) fn chip(&mut self, i: usize, damage: i32, angle: f32, cut: Cut) {
         if in_floor(self.floor.things[i].kind) { return self.trap_chip(i, damage as f32, angle, cut); }
@@ -206,7 +208,7 @@ impl World {
         // Wood that stands in a fire burns from the feet up, and is a body from then on.
         for f in &self.fires { for (i, t) in self.floor.things.iter().enumerate() {
             if f.heat <= 0.35 || t.gone || (t.x as i32, t.y as i32) != (f.x, f.y) || !(crate::ether::takes_fire(t) || t.kind == ThingKind::Coffer) || props.iter().any(|p| p.thing == i) { continue; }
-            if let Some((f, _)) = stance(t) { props.push(Prop::new(i, f, holds(t))); }
+            if let Some((f, _)) = stance(t) { props.push(self.now_new(i, f)); }
         } }
         for p in &mut props {
             if self.floor.things[p.thing].kind == ThingKind::Elder { continue; } // kind: `elders_burn` has burnt it already, slower and never to ash.

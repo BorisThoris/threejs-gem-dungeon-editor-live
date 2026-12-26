@@ -16,7 +16,7 @@ impl Stuff {
             Gem => [10., 16., 22.],
             Wood | Bone => [3., 6., 12.],
             Ice => [6., 10., 14.],
-            Cloth | Leaf | Creeper | Fungus => [0.8, 2.5, 6.],
+            Cloth | Leaf | Petal | Creeper | Fungus => [0.8, 2.5, 6.],
             // Anything else goes by how hard it is until it has a row here.
             _ => { let k = self.ring().hard.clamp(0., 1.); [2. + 6. * k, 4. + 10. * k, 8. + 12. * k] }
         }

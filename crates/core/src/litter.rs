@@ -13,7 +13,7 @@ use crate::sky::dice;
 use crate::tuning::{DT, litter::*, wet::CELLS};
 use gem_matter::Stuff;
 
-/// How thick they lie, 0 to 255, and whose they are, by `HUES`.
+/// How thick they lie, 0 to 255, and whose they are, by `HUES`: leaves, or petals.
 #[derive(Clone, Copy, Default, PartialEq, Debug)]
 pub struct Fallen { pub deep: u8, pub hue: u8 }
 crate::pack::pack!(Fallen { deep, hue });
@@ -55,6 +55,7 @@ impl World {
         for i in 0..self.floor.things.len() {
             let lies = self.lies_under(i);
             if lies > 0. { self.sheds(i, lies, false); }
+            self.petals_lay(i);
         }
     }
     /// A tree lets go so much of its crown. Near the player they are seen to come down.
@@ -76,14 +77,14 @@ impl World {
         }
     }
     /// Loose leaves come down there, and lie with the others. Not under a roof, and not on water.
-    fn litter_takes(&mut self, x: f32, y: f32, hue: u8) -> bool {
+    pub(crate) fn litter_takes(&mut self, x: f32, y: f32, hue: u8) -> bool {
         let Some(c) = self.litter.cell(x, y).filter(|c| *c < self.litter.cells.len()) else { return false };
         if !self.lies_open(x, y) { return false; }
-        self.litter.add(c, CLUMP, hue);
+        self.litter.add(c, if hue == PETALS { PETAL } else { CLUMP }, hue);
         true
     }
     fn lies_open(&self, x: f32, y: f32) -> bool { self.floor.under_sky(x, y) && !self.watery(x, y) && self.pools.at(x, y).is_none_or(|p| p.0.row().warmth.melts.is_some() || gem_matter::bank::rests(p.0).is_some()) }
-    pub(crate) fn litter_lands(&mut self, g: &Grain) -> bool { !self.litter.cells.is_empty() && g.heat <= 0. && self.litter_takes(g.x, g.y, hue_like(g.rgb)) }
+    pub(crate) fn litter_lands(&mut self, g: &Grain) -> bool { !self.litter.cells.is_empty() && g.heat <= 0. && self.litter_takes(g.x, g.y, if g.stuff == Stuff::Petal { PETALS } else { hue_like(g.rgb) }) }
     /// How thick they lie at a point, 0 to 1. Snow lies over them.
     pub fn litter_at(&self, x: f32, y: f32) -> f32 { self.litter.at(x, y).deep as f32 / 255. }
 
@@ -101,7 +102,7 @@ impl World {
             let (x, y) = self.pools.spot(at as u32);
             let snow = self.snow.at(x, y);
             let damp = self.sky.soaked.larger(snow.wet as f32 / 255.);
-            let goes = (rots(self.sky.warm, damp) * secs / crate::tuning::sky::DAY as f32 * f.deep as f32 + by) as u8;
+            let goes = (rots(self.sky.warm, damp) * if f.hue == PETALS { TENDER } else { 1. } * secs / crate::tuning::sky::DAY as f32 * f.deep as f32 + by) as u8;
             let deep = f.deep - goes.smaller(f.deep);
             self.litter.set(at, Fallen { deep, hue: if deep == 0 { 0 } else { f.hue } });
             // Wet leaves lie flat, and nothing under snow goes anywhere.
@@ -125,7 +126,8 @@ impl World {
     /// A foot goes through them. They are thrown up if they are dry, and whoever listens hears it.
     pub(crate) fn litter_trod(&mut self, who: u32, x: f32, y: f32, face: f32) {
         let f = self.litter.at(x, y);
-        if (f.deep as u32) < CLUMP * 2 || self.snow.at(x, y).deep > 0 || self.sky.soaked > 0.5 { return; }
+        // Petals make no noise.
+        if f.hue == PETALS || (f.deep as u32) < CLUMP * 2 || self.snow.at(x, y).deep > 0 || self.sky.soaked > 0.5 { return; }
         let Some(c) = self.litter.cell(x, y) else { return };
         self.noise(x, y, RUSTLES * (f.deep as f32 / 128.).smaller(1.), who == 0);
         self.litter.set(c, Fallen { deep: f.deep - (CLUMP * 2) as u8, ..f });
@@ -141,12 +143,13 @@ impl World {
             let (cx, cy) = (x + i as f32 / CELLS as f32, y + j as f32 / CELLS as f32);
             let Some(c) = self.litter.cell(cx, cy) else { continue };
             let f = self.litter.cells[c];
-            if (f.deep as u32) < CLUMP || left == 0 { continue; }
+            let much = if f.hue == PETALS { PETAL } else { CLUMP };
+            if (f.deep as u32) < much || left == 0 { continue; }
             let Some(p) = push.on(cx, cy) else { continue };
             left -= 1;
-            self.litter.set(c, Fallen { deep: f.deep - CLUMP as u8, ..f });
+            self.litter.set(c, Fallen { deep: f.deep - much as u8, ..f });
             let (a, v) = (p.way.1.arctangent2(p.way.0), speed * (0.4 + 0.6 * dice(self.sim.beat, c as u32, 9)));
-            self.free(Grain::dust(cx, cy, 0.1, (a.cosine() * v * 0.6, a.sine() * v * 0.6, v), Stuff::Leaf, HUES[f.hue as usize]));
+            self.free(Grain::dust(cx, cy, 0.1, (a.cosine() * v * 0.6, a.sine() * v * 0.6, v), if f.hue == PETALS { Stuff::Petal } else { Stuff::Leaf }, HUES[f.hue as usize]));
         } }
     }
     /// How long what lies on a tile would burn if it were dry, in seconds.

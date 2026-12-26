@@ -125,12 +125,13 @@ const MOTE_GLOWS: u8 = 110;
 fn is_stem(s: &Slot) -> bool { s.part == 0 && !s.thin && !s.core }
 /// Of loose grains, 0 is kept however far it is, 1 up to the middle distance, 2 and 3 only near. For bodies see `gem_matter::thin`.
 fn rank(i: usize) -> u32 { (i as u32).wrapping_mul(0x9e37_79b1) >> 30 }
+fn is_petal(s: &Slot) -> bool { s.thin && s.stuff == Stuff::Petal }
 fn gloss(s: Stuff) -> u8 { s.row().gloss }
 /// Over the four bits of gloss: whether its light answers whoever is near, and how much bigger than the rest it is, in quarters.
 /// The top bit of a slot's second number, over the number of its part: a leaf or a twig, seen from both sides.
 const THIN: u32 = 1 << 31;
-/// Its last three bits: how much wider it is, in quarters; the last of them all is a needle.
-fn shape(s: &Slot) -> u32 { ((s.stuff.row().stirs > 0.) as u32) << 4 | if s.thin && s.big < 1. && s.stuff == Stuff::Leaf { 7 } else { (((s.big - 1.) * 4.).round() as u32).min(6) } << 5 }
+/// Its last three bits: how much wider it is, in quarters; the last of them all is a needle, or, without the gloss of a leaf, a petal.
+fn shape(s: &Slot) -> u32 { ((s.stuff.row().stirs > 0.) as u32) << 4 | if s.thin && s.big < 1. && s.stuff == Stuff::Leaf || is_petal(s) { 7 } else { (((s.big - 1.) * 4.).round() as u32).min(6) } << 5 }
 /// The half of a doorway's stones that stands inside the passage, a tile from its middle, lies in the plane of the walls
 /// there or a hair behind it, and would show through them in broken lines. The half towards the room stays.
 fn buried(f: Figure, s: &Slot) -> bool { f == Figure::Frame && (0.96..1.09).contains(&s.at.0.abs()) && s.at.1 < 0.02 }
@@ -326,11 +327,14 @@ impl Grains {
             let (at, room) = old.unwrap_or((self.slots.len() as u32, slots.len() as u32));
             if old.is_some() { self.sent = self.sent.min(at as usize); } else { self.slots.resize((at + room) as usize, [0; 4]); }
             let mut to = vec![0; slots.len()];
+            // A petal gives off no light: there it says when it lets go.
+            let petals = gem_matter::tree::petals(f);
+            let lets = |i: usize, glow: u8| if petals.contains(&i) { gem_core::petals::lets_go(i - petals.start, petals.len()) } else { glow };
             for (j, &i) in order.iter().enumerate() {
                 let s = &slots[i as usize];
                 to[i as usize] = j as u32;
                 let n = s.normal;
-                self.slots[at as usize + j] = [q(s.at.0) | q(s.at.1) << 16, q(s.at.2) | (s.part as u32) << 16 | if s.thin { THIN } else { 0 }, byte(n.0) | byte(n.1) << 8 | byte(n.2) << 16 | (gloss(s.stuff) as u32 | shape(s)) << 24, s.rgb[0] as u32 | (s.rgb[1] as u32) << 8 | (s.rgb[2] as u32) << 16 | (s.glow as u32) << 24];
+                self.slots[at as usize + j] = [q(s.at.0) | q(s.at.1) << 16, q(s.at.2) | (s.part as u32) << 16 | if s.thin { THIN } else { 0 }, byte(n.0) | byte(n.1) << 8 | byte(n.2) << 16 | (gloss(s.stuff) as u32 | shape(s)) << 24, s.rgb[0] as u32 | (s.rgb[1] as u32) << 8 | (s.rgb[2] as u32) << 16 | (lets(i as usize, s.glow) as u32) << 24];
             }
             let shell = slots.iter().filter(|s| !s.core).count() as u32;
             let trunk = slots.iter().filter(|s| is_stem(s)).count() as u32;
@@ -682,6 +686,22 @@ pub fn lifted(f: Figure, at: V3, face: f32, open: f32) -> Pose { Pose { at: [at[
 #[cfg(test)]
 mod tests {
     use super::*;
+    /// The picture has a petal on the bush as long as the rules have.
+    #[test]
+    fn the_shader_and_the_rules_let_petals_go_at_once() {
+        assert!(include_str!("shaders/grain.wgsl").contains(&format!("const PETAL_LASTS: i32 = {};", gem_core::tuning::season::LASTS)));
+        let mut draw = Grains::default();
+        let f = Figure::Bush;
+        draw.fig(f);
+        let fig = draw.figs[f as usize].as_ref().unwrap();
+        let range = gem_matter::tree::petals(f);
+        for (k, i) in range.clone().enumerate() {
+            let code = draw.slots[(fig.at + fig.to[i]) as usize];
+            assert_eq!(code[2] >> 29, 7);
+            assert_ne!((code[2] >> 24) & 15, 1);
+            assert_eq!(code[3] >> 24, gem_core::petals::lets_go(k, range.len()) as u32);
+        }
+    }
     use gem_matter::sheet;
     /// Two surfaces in one plane fight over every pixel of it.
     #[test]

@@ -136,6 +136,8 @@ pub enum Stuff { Bone, Iron, Flesh, Cloth, Wood, Stone, Gold, Gem, Ember, Ether,
     /// The hardest and the deepest.
     Granite,
     Fireglass,
+    /// A grain of hawthorn blossom.
+    Petal,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Hash)]

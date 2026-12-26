@@ -70,7 +70,7 @@ impl Stuff {
             // Crystal and ice keep a charge out.
             Stuff::Gem | Stuff::Ice | Stuff::Fireglass => const { &LIES },
             // Too thin to take up a blow.
-            Stuff::Leaf | Stuff::Glimmer | Stuff::Ash => const { &LIES },
+            Stuff::Leaf | Stuff::Petal | Stuff::Glimmer | Stuff::Ash => const { &LIES },
             // No grain of these is ever struck or poured.
             Stuff::Ether | Stuff::Damp => const { &LIES },
             // It is to run like slag; until `gem_core::void` has a rule for it, it lies.

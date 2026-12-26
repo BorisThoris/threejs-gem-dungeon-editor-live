@@ -3214,6 +3214,9 @@ pub mod elder {
 
 /// The year. See `crate::season`.
 pub mod season {
+    /// Leaf opening in 127ths when the first and last petals come off, and how long each is out.
+    pub const LETS_GO: (u8, u8) = (89, 126);
+    pub const LASTS: u8 = 57;
     /// Days in one of the four, and where in the year the first morning is: 0 is the middle of spring, 1 of summer.
     pub const DAYS: f64 = 6.;
     pub const FIRST: f64 = 0.6;
@@ -3250,8 +3253,12 @@ pub mod season {
 pub mod litter {
     /// Steps in which every cell has had its turn.
     pub const SHARE: usize = 240;
-    /// How they lie: grass, oak, birch, and bushes.
-    pub const HUES: [[u8; 3]; 4] = [[124, 128, 66], [146, 86, 38], [206, 160, 52], [134, 58, 36]];
+    /// How they lie: grass, oak, birch, bushes and hawthorn petals.
+    pub const HUES: [[u8; 3]; 5] = [[124, 128, 66], [146, 86, 38], [206, 160, 52], [134, 58, 36], [236, 216, 220]];
+    pub const PETALS: u8 = 4;
+    /// How much faster petals rot than leaves, and how much one adds to a cell.
+    pub const TENDER: f32 = 4.;
+    pub const PETAL: u32 = 6;
     /// What one loose crumb of them stands for in a cell.
     pub const CLUMP: u32 = 24;
     /// Crumbs in the crown of a tree and in a bush, and how wide the crown is; and from how far off they are seen to fall.

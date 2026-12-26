@@ -176,6 +176,7 @@ pub mod drops;
 mod spans;
 pub mod nights;
 pub mod season;
+pub mod petals;
 pub mod snow;
 pub mod sod;
 pub mod afar;

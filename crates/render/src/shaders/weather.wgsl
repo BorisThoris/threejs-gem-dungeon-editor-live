@@ -50,7 +50,7 @@ fn lies_built(rgb: vec3f, p: vec3f, out_: vec3f, under: f32) -> Lies {
     return Lies(rgb * (1.0 - 0.45 * damp), 0.36 * damp, vec2f(0.0));
 }
 /// Leaves as they lie: `HUES` in tuning.rs.
-const LEAVES = array<vec3f, 4>(vec3f(0.202, 0.216, 0.054), vec3f(0.287, 0.093, 0.019), vec3f(0.617, 0.352, 0.034), vec3f(0.238, 0.042, 0.018));
+const LEAVES = array<vec3f, 5>(vec3f(0.202, 0.216, 0.054), vec3f(0.287, 0.093, 0.019), vec3f(0.617, 0.352, 0.034), vec3f(0.238, 0.042, 0.018), vec3f(0.831, 0.679, 0.708));
 /// `before`: a little way out from the face. A wall lies just where two tiles meet, and which one `p` is in would be chance.
 fn lies(rgb: vec3f, p: vec3f, before: vec3f, up: f32) -> Lies {
     var o = Lies(rgb, 0.0, vec2f(0.0));
@@ -89,7 +89,9 @@ fn lies(rgb: vec3f, p: vec3f, before: vec3f, up: f32) -> Lies {
         // Leaves lie one by one, thicker or thinner, and not all of a colour: `on_open` in pools.rs says how many and whose.
         let v = textureLoad(ground, vec2i(floor((at + 0.3 * (vec2f(hash(q + 1.0), hash(q + 2.0)) - 0.5)) * CELLS)), 0);
         let k = i32(v.g * 255.0 + 0.5);
-        if (v.r == 0.0 && k < 16 && hash(q + 7.0) < f32(k & 3) * 0.3) { o.rgb = LEAVES[i32(v.a * 255.0 + 0.5) & 3] * (0.45 + 0.75 * hash(floor(q * 0.5) + 4.0)); o.gloss *= 0.5; }
+        let hue = i32(v.a * 255.0 + 0.5);
+        if (v.r == 0.0 && k < 16 && hue == 4) { o.rgb = mix(o.rgb, LEAVES[4], f32(k & 3) / 3.0); o.gloss *= 0.5; }
+        if (v.r == 0.0 && k < 16 && hue < 4 && hash(q + 7.0) < f32(k & 3) * 0.3) { o.rgb = LEAVES[hue] * (0.45 + 0.75 * hash(floor(q * 0.5) + 4.0)); o.gloss *= 0.5; }
     }
     o.rgb *= (1.0 - 0.45 * damp) * select(1.0, 0.6, next > 0.07);
     let rime = g.soak.z * (1.0 - hearth(at)) * up * step(0.35, hash(q + 3.0) * 0.6 + 0.6 * broad) * 0.3;

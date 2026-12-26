@@ -24,7 +24,7 @@ impl Stuff {
             Flesh => [0.15, 0.30, 0.45],
             Cloth => [0.10, 0.45, 0.70],
             Ash | Ember => [0.15, 0.35, 0.60],
-            Leaf | Creeper | Fungus => [0.12, 0.40, 0.65],
+            Leaf | Petal | Creeper | Fungus => [0.12, 0.40, 0.65],
             // What runs lies flat, and gives nearly all of it back.
             _ if self.row().flow.is_some() => [0.01, 0.015, 0.025],
             // Anything new goes by how hard a face it has until it has a row here.

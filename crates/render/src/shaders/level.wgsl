@@ -419,13 +419,13 @@ fn grown(q: Quad, on: vec2f, far: f32, high: f32, under: vec3f, ao: f32) -> Lyin
     var o: Lying;
     o.is = false; o.over = 0.0; o.marked = false; o.glow = 0.0; o.gloss = 0.0; o.n = vec3f(0.0, 0.0, 1.0); o.color = under;
     let code = round(cells * 255.0);
-    if (all(code < vec4f(3.5))) { return o; }
-    let what = floor(code / 4.0);
+    if (all(code < vec4f(7.5))) { return o; }
+    let what = max(floor(code / 4.0) - 1.0, vec4f(0.0));
     let near = vec4f((1.0 - f.x) * (1.0 - f.y), f.x * (1.0 - f.y), (1.0 - f.x) * f.y, f.x * f.y) * step(vec4f(0.5), what);
     let most = max(max(near.x, near.y), max(near.z, near.w));
     let kind = select(select(select(what.w, what.z, near.z >= most), what.y, near.y >= most), what.x, near.x >= most);
     let look = grower(kind, 0); let seen = grower(kind, 1);
-    let inside = dot(near, (code - what * 4.0 + 1.0) / 4.0) - mix(0.1, 0.72, high);
+    let inside = dot(near, (code - what * 4.0 - 3.0) / 4.0) - mix(0.1, 0.72, high);
     if (inside <= -0.25) { return o; }
     let mat = textureSampleLevel(flat_aux, chunky, (floor(on * GRAINS) + 0.5) / vec2f(textureDimensions(flat_aux)), MAT, log2(max(far / 9.0, 1.0)));
     // Its edge is that of its topmost leaves.

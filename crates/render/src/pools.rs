@@ -330,9 +330,9 @@ fn looks(now: &mut [u8; 4], card: &mut [u8; 4], base: [u8; 4], f: Flakes, l: Fal
     if f.deep | f.wet | l.deep == 0 && u32::from_ne_bytes(*now) | u32::from_ne_bytes(*card) == 0 { return false; }
     // Snow and leaves come down on what fell off the walls as well, and it is there again when they are gone.
     if base[0] != 0 && (now[0] == 0 || now[..2] == base[..2]) {
-        if f.deep | l.deep != 0 { now[0] = 0; } else { (now[0], now[1]) = (base[0], base[1]); if now[3] < 4 { now[3] = 0; } }
+        if f.deep | l.deep != 0 { now[0] = 0; } else { (now[0], now[1]) = (base[0], base[1]); if now[3] < 8 { now[3] = 0; } }
     }
-    if now[0] == 0 { let (lies, hue) = on_open(f, l); now[1] = lies; if now[3] < 4 { now[3] = hue; } }
+    if now[0] == 0 { let (lies, hue) = on_open(f, l); now[1] = lies; if now[3] < 8 { now[3] = hue; } }
     if card == now { return false; }
     *card = *now;
     true
@@ -341,13 +341,13 @@ fn looks(now: &mut [u8; 4], card: &mut [u8; 4], base: [u8; 4], f: Flakes, l: Fal
 /// Then whose leaves they are, which is less than any number that `growing` gives.
 fn on_open(f: Flakes, l: Fallen) -> (u8, u8) { let s = gem_core::snow::shown(f); if f.deep > 0 { (s, 0) } else { (s & 0b1100 | gem_core::litter::shown(l.deep), if l.deep > 0 { l.hue } else { 0 }) } }
 
-/// Which of the stuffs that grow it is, counted from 1 by themselves: there is room for 63 of those, however many others there are.
+/// Which of the stuffs that grow it is, counted from 1 by themselves: there is room for 62 of those, however many others there are.
 fn grower(s: Stuff) -> u8 {
     static ALL: std::sync::OnceLock<[u8; Stuff::ALL.len()]> = std::sync::OnceLock::new();
     ALL.get_or_init(|| { let mut n = 0; Stuff::ALL.map(|s| { n += s.written().grows.is_some() as u8; n }) })[s as usize]
 }
-/// What grows in a cell, in one number: four thicknesses to a stuff, and 0 for nothing.
-pub(crate) fn growing(s: Stuff, deep: f32) -> u8 { grower(s) * 4 + (deep * 4.).ceil().clamp(1., 4.) as u8 - 1 }
+/// What grows in a cell, in one number: four thicknesses to a stuff. Codes below eight are for litter.
+pub(crate) fn growing(s: Stuff, deep: f32) -> u8 { (grower(s) + 1) * 4 + (deep * 4.).ceil().clamp(1., 4.) as u8 - 1 }
 /// The pattern a stuff goes by where colour is not enough, as `weave` in the shader numbers them. The bank says which.
 fn weave(s: Stuff) -> u8 {
     let eats = MEETINGS.iter().any(|m| m.0 == s && m.2 == Meet::Eat);
@@ -528,7 +528,7 @@ mod tests {
             for (i, t) in p.card.iter().enumerate().filter(|(_, t)| t[0] == 0) {
                 let (x, y) = ((i % WIDE) as i32, (i / WIDE) as i32);
                 let (lies, hue) = if x < w.snow.w && y < w.snow.h { let c = (y * w.snow.w + x) as usize; on_open(w.snow.cells[c], w.litter.cells[c]) } else { (0, 0) };
-                assert!(t[1] == lies && (t[3] >= 4 || t[3] == hue), "{what}: {t:?} at {x} {y}, and it should be {lies} {hue}");
+                assert!(t[1] == lies && (t[3] >= 8 || t[3] == hue), "{what}: {t:?} at {x} {y}, and it should be {lies} {hue}");
             }
         };
         for (what, sky, lies) in [("leaves in the wind", Weather { wind: 9., ..fair }, 0.), ("snow coming down", Weather { cloud: 1., snow: 1., warm: -5., ..fair }, 0.), ("a thaw", Weather { warm: 14., ..fair }, 0.3), ("rain", Weather { cloud: 1., rain: 1., ..fair }, 0.)] {
@@ -607,9 +607,9 @@ mod tests {
         let (mut w, mut p) = (wet(), Pools::default());
         w.lab_pour(Stuff::Creeper, 9.5, 7.);
         p.follow(Some(&w), 1.);
-        assert!(p.card.iter().any(|t| t[0] as usize == Stuff::Water as usize + 1 && t[3] / 4 == grower(Stuff::Creeper)));
+        assert!(p.card.iter().any(|t| t[0] as usize == Stuff::Water as usize + 1 && t[3] / 4 == grower(Stuff::Creeper) + 1));
         let last = grower(Stuff::ALL[Stuff::ALL.len() - 1]) as usize;
-        assert!(last * 4 + 3 < 256 && GROWERS + last * 2 <= WIDE);
+        assert!((last + 1) * 4 + 3 < 256 && GROWERS + last * 2 <= WIDE);
         assert!(include_str!("shaders/level.wgsl").contains(&format!("const GROWERS: i32 = {GROWERS};")));
         w.growth.cells.clear();
         w.growth.rev += 1;

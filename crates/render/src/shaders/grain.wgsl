@@ -20,6 +20,8 @@ fn head(b: u32, k: u32) -> vec4u { return textureLoad(heads, texel(b * 4u + k), 
 
 /// How wide a leaf may be, in pixels of a picture 640 wide.
 const LEAF_WIDE: f32 = 4.0;
+/// `LASTS` in `tuning::season`.
+const PETAL_LASTS: i32 = 57;
 // The square for a grain at p facing n, `side` across in the world when seen square on, at most `most` pixels of the scene. `seed` picks its flicker when it burns.
 fn square(i: u32, p: vec3f, n: vec3f, side: f32, rgb: vec3f, glow_in: f32, burn: u32, gloss: u32, seed: f32, most: f32, leaf: u32) -> Mid {
     var o: Mid;
@@ -173,6 +175,13 @@ fn shines(rgb: vec3f, heat: f32) -> Hot {
     // A leaf: thin, and it has the gloss of one, which a twig has not.
     let blade = thin && ((s.z >> 24u) & 15u) == 1u;
     let needle = blade && (s.z >> 29u) == 7u;
+    let petal = thin && !blade && (s.z >> 29u) == 7u;
+    if (petal) {
+        // It is out for so many steps of an opening leaf, and its slot says at which it lets go.
+        let stays = i32(s.w >> 24u) + 1 - i32(flags >> 24u);
+        if ((flags >> 24u) == 0u || stays <= 0 || stays > PETAL_LASTS) { return o; }
+        glow = 0.0;
+    }
     var grown = 1.0;
     if (blade && (flags >> 24u) != 0u) {
         // Where its tree is in the year: each leaf comes, turns and lets go in its own time.
@@ -255,7 +264,7 @@ fn shines(rgb: vec3f, heat: f32) -> Hot {
     let lean = min(1.18 / max(abs(dot(n, normalize(p - g.eye.xyz))), 0.5), 1.7);
     // From afar a trunk keeps more of its grains than its leaves do, and each is less wide. So are those of the boughs and twigs, though they
     // are no more: wood as wide as leaves are from there is a flat square among them.
-    let stem = select(1.0, 1.0 - f32((flags >> 20u) & 15u) / 30.0, !blade && !core);
+    let stem = select(1.0, 1.0 - f32((flags >> 20u) & 15u) / 30.0, !blade && !petal && !core);
     // A leaf or a twig that hangs before the eye does not fill it: it dwindles as it comes near, and one looks past it.
     if (thin && (flags & 4u) == 0u) {
         let near = smoothstep(0.4, 1.8, distance(p, g.eye.xyz));
@@ -265,7 +274,7 @@ fn shines(rgb: vec3f, heat: f32) -> Hot {
     let own_side = select(1.0, 1.18 / lean, thin) * grown * stem;
     // However few of them there are, one is no wider than this on the screen, but near.
     let most = select(1e4, LEAF_WIDE * g.size.x / 640.0 * max(1.0, 5.0 / distance(p, g.eye.xyz)), thin && (flags & 4u) == 0u);
-    var o2 = square(i, p, n, own_side * bitcast<f32>(h3.x) * select(1.0, 1.65, core) * select(1.0 + 0.25 * f32(s.z >> 29u), 1.0, needle), rgb, glow, burn, gloss, f32(j), most, select(select(0u, 1u, blade), 2u, needle));
+    var o2 = square(i, p, n, own_side * bitcast<f32>(h3.x) * select(1.0, 1.65, core) * select(1.0 + 0.25 * f32(s.z >> 29u), 1.0, needle || petal), rgb, glow, burn, gloss, f32(j), most, select(select(0u, 1u, blade), 2u, needle));
     // Under a lens a skin is what the lens says and nothing else.
     if (g.wet.x > 0.5 && h0.w != 0xffffffffu && (flags & 4u) == 0u) { o2.color.a = pack_marked(1.0, 0.0); }
     // What the player holds is in front of everything, walls too, but lit where it really is.

@@ -62,6 +62,7 @@ fn nothing(s: Stuff) -> &'static str {
         Stuff::Lode => "fire water charge edge eating growth pouring breath",
         Stuff::Void => "fire heat cold water charge load blow edge eating growth pouring breath light",
         Stuff::Glimmer => "heat cold water charge load blow edge eating growth pouring breath",
+        Stuff::Petal => "heat charge load blow edge eating pouring breath light",
         Stuff::Fireglass => "fire water charge eating growth pouring breath",
         Stuff::Lightstone => "fire charge eating growth pouring breath",
         Stuff::Bark => "heat charge edge eating pouring breath light",
