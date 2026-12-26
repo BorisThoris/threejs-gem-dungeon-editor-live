@@ -39,10 +39,11 @@ pub const PICTURE: TextureFormat = TextureFormat::Rgba8Unorm;
 
 macro_rules! wgsl { ($($f:literal),+) => { concat!($(include_str!(concat!("shaders/", $f, ".wgsl")), "\n"),+) } }
 /// Name, source, and the entry points a pipeline uses; the tests translate the same list to GLSL.
-pub const SHADERS: [(&str, &str); 18] = [
+pub const SHADERS: [(&str, &str); 19] = [
     ("level", wgsl!("common", "weather", "level", "land", "rock")), ("sprite", wgsl!("common", "sprite")), ("light", wgsl!("common", "high_floor", "reach", "light")), ("compose", wgsl!("common", "roof", "compose")),
     ("fx", wgsl!("common", "high_floor", "reach", "fx")), ("bloom", wgsl!("common", "bloom")), ("final", wgsl!("common", "final")), ("ui", wgsl!("common", "ui")), ("hand", wgsl!("common", "hand")), ("window", wgsl!("common", "window")), ("grain", wgsl!("common", "grain")),
     ("grass", wgsl!("common", "grass")), ("air", wgsl!("common", "high_floor", "reach", "air")),
+    ("weapon_mesh", wgsl!("common", "weapon_mesh")),
     ("compose above", wgsl!("common", "clouds", "sky", "weather", "above", "compose")),
     ("light low", wgsl!("common", "level_floor", "reach", "light")), ("fx low", wgsl!("common", "level_floor", "reach", "fx")),
     ("air low", wgsl!("common", "level_floor", "reach", "air")),
@@ -84,7 +85,7 @@ const HAND: usize = 8;
 const AIR: usize = 12;
 
 pub struct Pipes {
-    pub level: RenderPipeline, pub grain: RenderPipeline, pub body: RenderPipeline, pub sprite: RenderPipeline, pub light: RenderPipeline, pub fx: RenderPipeline,
+    pub level: RenderPipeline, pub grain: RenderPipeline, pub body: RenderPipeline, pub weapon_mesh: RenderPipeline, pub sprite: RenderPipeline, pub light: RenderPipeline, pub fx: RenderPipeline,
     pub pick: RenderPipeline, pub down: RenderPipeline, pub finish: RenderPipeline, pub ui: RenderPipeline, pub window: RenderPipeline,
     pub grass: RenderPipeline,
 }
@@ -394,6 +395,10 @@ impl Gpu {
             level: laying(d, &layout, m(0), "fs"),
             sprite: pipe("sprite", m(1), "fs", &[inst(size_of::<Stamp>(), &vertex_attr_array![0 => Float32x3, 1 => Float32x2, 2 => Uint16x4, 3 => Sint16x2, 4 => Unorm8x4, 5 => Unorm8x4])], &gbuffer, depth(true, CompareFunction::LessEqual)),
             grain: pipe("grain", m(10), "fs", &[inst(size_of::<Dot>(), &vertex_attr_array![0 => Uint16x4, 1 => Unorm8x4, 2 => Uint8x4])], &gbuffer, depth(true, CompareFunction::Less)),
+            weapon_mesh: pipe("close weapon mesh", m(13), "fs", &[Some(VertexBufferLayout {
+                array_stride: size_of::<crate::weapon_mesh::Vertex>() as u64, step_mode: VertexStepMode::Vertex,
+                attributes: &vertex_attr_array![0 => Float32x3, 1 => Float32x3, 2 => Float32x3, 3 => Float32x4],
+            })], &gbuffer, depth(true, CompareFunction::Less)),
             light: lamps(d, &layout, "light", m(2), hdr),
             fx: effects(d, &layout, m(4), hdr),
             pick: pipe("bloom pick", m(5), "pick", &[], &[plain(hdr)], None),

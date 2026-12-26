@@ -168,13 +168,15 @@ fn shines(rgb: vec3f, heat: f32) -> Hot {
     let h2 = head(lo, 2u);
     let h3 = head(lo, 3u);
     let flags = h2.w;
+    // In the hand these parts have a solid surface in place of their grains.
+    if ((flags & 4u) != 0u && ((s.y >> 16u) & 0x7fffu) < (flags >> 24u)) { return o; }
     // What it does in the wind, and how deep snow lies on it: `sways_and_bears`.
     let sways = fract(bitcast<f32>(h3.z)); let snow = floor(bitcast<f32>(h3.z)) / 100.0;
     // A leaf: thin, and it has the gloss of one, which a twig has not.
     let blade = thin && ((s.z >> 24u) & 15u) == 1u;
     let needle = blade && (s.z >> 29u) == 7u;
     var grown = 1.0;
-    if (blade && (flags >> 24u) != 0u) {
+    if (blade && (flags & 4u) == 0u && (flags >> 24u) != 0u) {
         // Where its tree is in the year: each leaf comes, turns and lets go in its own time.
         let year = f32((flags >> 24u) - 1u) / 127.0;
         let whim = hash(vec2f(f32(j), 23.0));

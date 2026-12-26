@@ -22,6 +22,7 @@ mod fx;
 mod glide;
 mod gpu;
 mod grains;
+mod weapon_mesh;
 mod grass;
 mod flies;
 mod hands;
@@ -454,6 +455,8 @@ impl Renderer {
         self.lay_out(ui);
         let grains = self.bytes.len() as u64;
         self.bytes.extend_from_slice(bytemuck::cast_slice(&self.grains.live));
+        let mesh = self.bytes.len() as u64;
+        self.bytes.extend_from_slice(bytemuck::cast_slice(&self.grains.weapon_mesh));
         self.gpu.send_instances(&self.bytes);
 
         if self.gpu.air().is_some() { self.aired = (self.aired + dt / air::COMES).min(1.); }
@@ -502,7 +505,7 @@ impl Renderer {
         self.title = title;
 
         let counts = [self.scene.stamps.len(), self.scene.glows.len(), self.scene.marks.len(), self.hands.grips.len(), ui.quads.len()].map(|n| n as u32);
-        let outcome = self.show([a, b, c, d, grains], counts)?;
+        let outcome = self.show([a, b, c, d, grains, mesh], counts)?;
         #[cfg(not(target_arch = "wasm32"))]
         {
             self.cpu_ms += (started.elapsed().as_secs_f32() * 1000. - self.stood - self.cpu_ms) * 0.05;
@@ -551,11 +554,11 @@ impl Renderer {
         };
         self.gpu.queue.write_buffer(&self.gpu.globals, 0, bytemuck::bytes_of(&globals));
         self.bare = self.ahead(ui.screen, None, dt);
-        self.show([0, 0, 0, 0, self.bytes.len() as u64], [0, 0, 0, 0, ui.quads.len() as u32])
+        self.show([0, 0, 0, 0, self.bytes.len() as u64, self.bytes.len() as u64], [0, 0, 0, 0, ui.quads.len() as u32])
     }
 
     /// Onto the window.
-    fn show(&mut self, at: [u64; 5], counts: [u32; 5]) -> Result<Frame, String> {
+    fn show(&mut self, at: [u64; 6], counts: [u32; 5]) -> Result<Frame, String> {
         #[cfg(not(target_arch = "wasm32"))]
         let asked = std::time::Instant::now();
         if self.faults.lost()? { return Ok(Frame::DeviceLost); }
@@ -615,7 +618,7 @@ impl Renderer {
         !title && self.gpu.to_make(|k| these(k) && !k.low()).is_some()
     }
 
-    fn record(&mut self, window: &TextureView, at: [u64; 5], mut n: [u32; 5]) {
+    fn record(&mut self, window: &TextureView, at: [u64; 6], mut n: [u32; 5]) {
         if self.bare { (n[1], n[2]) = (0, 0); }
         let high = !self.level.highs.is_empty();
         let timed = self.gpu.clock.as_mut().is_some_and(|c| c.due());
@@ -636,13 +639,19 @@ impl Renderer {
             // Bodies first, then pictures: what stands in front of the floor saves shading the floor behind it.
             p.set_pipeline(&g.pipes.grain);
             let live = self.grains.live.len() as u32;
-            if live > 0 { p.set_vertex_buffer(0, g.instances.slice(at[4]..)); p.draw(0..6, 0..live); draws += 1; }
+            if live > 0 { p.set_vertex_buffer(0, g.instances.slice(at[4]..at[5])); p.draw(0..6, 0..live); draws += 1; }
             if let (Some(card), true) = (self.grains.card(), self.grains.posed > 0) {
                 p.set_pipeline(&g.pipes.body);
                 p.set_bind_group(2, card, &[]);
                 p.draw(0..6, 0..self.grains.posed);
                 draws += 1;
                 p.set_pipeline(&g.pipes.grain);
+            }
+            if !self.grains.weapon_mesh.is_empty() {
+                p.set_pipeline(&g.pipes.weapon_mesh);
+                p.set_vertex_buffer(0, g.instances.slice(at[5]..));
+                p.draw(0..self.grains.weapon_mesh.len() as u32, 0..1);
+                draws += 1;
             }
             if n[0] > 0 { p.set_pipeline(&g.pipes.sprite); p.set_vertex_buffer(0, g.instances.slice(..at[0])); p.draw(0..6, 0..n[0]); draws += 1; }
             if g.blades.1 > 0 { p.set_pipeline(&g.pipes.grass); p.set_vertex_buffer(0, g.blades.0.slice(..)); p.draw(0..12, 0..g.blades.1); draws += 1; }

@@ -98,6 +98,7 @@ struct Card { slots: Texture, rows: u32, bones: Texture, heads: Texture, skins: 
 #[derive(Default)]
 pub struct Grains {
     lens: Lens, pub live: Vec<Dot>,
+    pub(crate) weapon_mesh: Vec<crate::weapon_mesh::Vertex>,
     one: Vec<Part>, rest: Rest, pub spare: [Vec<Part>; 2], blows: Vec<(V, f32)>,
     figs: Vec<Option<Fig>>, slots: Vec<[u32; 4]>, sent: usize,
     rooms: Vec<Set>, items: Vec<Item>, parts: Vec<Part>, bones: Vec<[f32; 4]>, heads: Vec<[u32; 4]>,
@@ -227,6 +228,7 @@ impl Grains {
     pub fn begin(&mut self, dt: f32, lens: Lens) {
         if self.lens != lens { self.lens = lens; self.rows.clear(); }
         self.live.clear();
+        self.weapon_mesh.clear();
         self.items.clear();
         self.parts.clear();
         self.frame += 1;
@@ -296,8 +298,11 @@ impl Grains {
         let from = self.parts.len() as u32;
         self.parts.extend(one.iter().map(|p| Part { at: e + go(p.at + shift), turn: gem_matter::R(go(p.turn.0), go(p.turn.1), go(p.turn.2)) }));
         let fire = plan(f).flame.and_then(|(k, v)| one.get(k as usize).map(|p| p.put(v) + shift)).filter(|v| v.0 > 0.05).map(|v| { let at = fit.seen(v); (at.0 * side, at.1) });
+        let mesh = self.lens == Lens::Off
+            && crate::weapon_mesh::draw(&mut self.weapon_mesh, f, body, &self.parts[from as usize..], glow, hot);
+        let flags = HAND | if mesh { crate::weapon_mesh::GREATSWORD_PARTS << 24 } else { 0 };
         let skin = self.skin(HELD | (left as u32) << 26 | f as u32, f, body);
-        self.items.push(Item { f, parts: (from, self.parts.len() as u32), mid: e, r: 9., skin, hot: hot * bank::ALIGHT as f32, ground: 0., own: None, stands: false, snow: 0., flash: 0., glow, cut: 99., flags: HAND });
+        self.items.push(Item { f, parts: (from, self.parts.len() as u32), mid: e, r: 9., skin, hot: hot * bank::ALIGHT as f32, ground: 0., own: None, stands: false, snow: 0., flash: 0., glow, cut: 99., flags });
         fire
     }
 
