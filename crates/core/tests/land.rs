@@ -33,6 +33,55 @@ fn the_ground_is_ground() {
     for r in &f.rooms { assert!(r.w > 0, "{} is nowhere", r.name); }
 }
 
+#[test]
+fn a_bomb_breaks_the_yard_wall_into_its_stones() {
+    let mut w = World::lab_land(LAND);
+    let (x, y) = (47, 48);
+    let at = (x as f32 + 0.5, y as f32 + 0.5);
+    let i = id(&w.floor, at);
+    assert_eq!(w.floor.tiles[i], Tile::Wall);
+    assert!(w.building.weak_at(x, y).is_none());
+    let piece = w.floor.stands_at([at.0, at.1, YARD_H + 1.]).unwrap().0;
+    assert!(!piece.id.ground() && piece.of == gem_matter::Stuff::Stone, "the yard's wall is laid stone");
+    assert!(w.floor.stands_at([at.0, at.1, w.floor.ceil[i] + 0.25]).is_none());
+    assert!(w.wall_gives(x, y));
+    let mut old = w.clone();
+    old.floor.walls.plots.clear();
+    old.floor.walls.may.fill(None);
+    let restored = World::save_unpack(&old.save_pack()).0.expect("older surface save");
+    assert_eq!(restored.floor.stands_at(piece.mid()).unwrap().0, piece);
+    for _ in 0..3 {
+        w.lab_bomb(x as f32 + 1.3, at.1);
+        for _ in 0..60 { w.step(&Input::default()); }
+        if w.floor.tiles[i].open() { break; }
+    }
+    let wall = w.floor.walls.at(x, y);
+    assert!(w.floor.tiles[i].open() && wall.is_some(), "a breach remains in the wall, tile {:?}, ground {:?}, pieces {:?}", w.floor.tiles[i], w.floor.walls.may[i], wall.map(|wall| w.floor.walls.left(wall).map(|b| (b.from, b.to)).collect::<Vec<_>>()));
+    assert!(w.lost.iter().any(|b| b.figure == gem_matter::Figure::Block), "what came out is a block");
+    let restored = World::save_unpack(&w.save_pack()).0.expect("broken surface wall is saved");
+    assert!(restored.floor.tiles[i].open() && restored.floor.walls.at(x, y).is_some());
+}
+
+#[test]
+fn the_village_and_tower_have_their_built_material() {
+    for seed in [LAND, 7] {
+        let w = World::lab_land(seed);
+        let f = &w.floor;
+        let mut village = 0;
+        let mut tower = 0;
+        for i in (0..f.tiles.len()).filter(|i| f.tiles[*i] == Tile::Wall && f.soil[*i] == Soil::Built) {
+            let (x, y) = (i as i32 % f.w, i as i32 / f.w);
+            let high = f.ceil[i] - 0.25;
+            let p = f.stands_at([x as f32 + 0.5, y as f32 + 0.5, high]).expect("solid wall near the crown").0;
+            let s = gem_core::bond::stones(f, x, y).into_iter().find(|s| s.from.map(|v| v as f32 * gem_matter::GRAIN) == p.from && s.to.map(|v| v as f32 * gem_matter::GRAIN) == p.to).expect("wall is a laid block");
+            assert!(!p.id.ground() && p.of == f.faced((s.y * f.w + s.x) as usize), "wall {x} {y} of seed {seed} at {high}: {p:?}");
+            village += (p.of == gem_matter::Stuff::Wood && y > 60) as usize;
+            tower += (high > 10.) as usize;
+        }
+        assert!(village > 10 && tower > 10, "seed {seed}: {village} timber walls and {tower} tall walls");
+    }
+}
+
 /// It is deep enough to walk under a bridge, both sides are level where one would rest, and from all of its floor one can walk out.
 #[test]
 fn nobody_who_falls_into_the_ravine_stays_there() {

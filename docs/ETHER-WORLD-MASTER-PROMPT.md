@@ -39,7 +39,7 @@ Use the constructive dungeon-generation reference for building a playable layout
 ## Where to start in this checkout
 
 - `delve/works.rs` and `delve/needs.rs` already generate room layouts from what a place is for. Preserve that pipeline. `plans.rs` reads constraints such as putting a fixture near a doorway. Audit the geometry and placement those constraints generate, including the default world and specially named rooms.
-- `layers.rs` and `rock.rs` generate geology. `pieces.rs` exposes geological cells and laid pieces to spatial queries. Keep this identity through excavation. `masonry.rs` currently admits breakable wall tiles using `may_open`, which exits early on the surface. The yard and village need full physical wall coverage and the same damage and load paths as the dungeon.
+- `layers.rs` and `rock.rs` generate geology. `pieces.rs` exposes geological cells and laid pieces to spatial queries. Keep this identity through excavation. Built surface walls use the same masonry courses and damaged block geometry as the dungeon. Extend the material-backed rendering to intact wall faces and the collapse model to all surface roofs and other structures.
 - `secrets.rs` currently places ore on eligible exposed faces using room purpose and the nature field. `layers.rs` already generates an ore flag in the volume. Follow a deposit from seed to exposure, extraction, and restored state when those two systems are joined.
 - `links.rs`, `beds.rs`, and `picks.rs` already cover shafts, falling beds, and player cuts. Expand their evidence to generated sequences where one edit affects several systems. Keep `docs/ZERO.md` as the inventory of renderer treatments still detached from physical state.
 

@@ -448,6 +448,13 @@ impl Level {
         self.pages.built += new as u32;
         self.slabs.clear();
         self.lids.clear();
+        // A bitten wall is drawn from the remaining blocks on both sides of the world.
+        for w in f.walls.of.iter().filter(|w| crate::masonry::bitten(f, w.x, w.y).is_some()) {
+            let first = self.slabs.len();
+            let biome = if f.is_land() { built_of(w.of) as u8 } else { self.biomes[(w.y * f.w + w.x) as usize] };
+            crate::masonry::blocks(f, w, biome, &mut self.slabs);
+            for (k, s) in gem_core::building::SIDES.into_iter().enumerate() { self.pages.wall(&mut self.slabs[first..], (w.x + s.0, w.y + s.1), k); }
+        }
         if f.is_land() {
             self.build_land(f); self.lined_slabs(f); self.build_rubble_top(f); self.stone_decks(f); self.finish(f);
             return (new, true);
@@ -471,12 +478,6 @@ impl Level {
         const ROUND_US: [(i32, i32); 8] = [(-1, 0), (1, 0), (0, -1), (0, 1), (-1, -1), (1, -1), (-1, 1), (1, 1)];
         // Walls that are not whole any more draw themselves.
         let bitten = |x: i32, y: i32| crate::masonry::bitten(f, x, y).is_some();
-        for w in f.walls.of.iter().filter(|w| bitten(w.x, w.y)) {
-            let first = self.slabs.len();
-            crate::masonry::blocks(f, w, self.biomes[id(w.x, w.y)], &mut self.slabs);
-            // What is left of its faces is as it was: the same stones, where they were.
-            for (k, s) in gem_core::building::SIDES.into_iter().enumerate() { self.pages.wall(&mut self.slabs[first..], (w.x + s.0, w.y + s.1), k); }
-        }
         let form = self.form.as_ref().unwrap();
         let mut torn = Vec::new();
         let caves = crate::caves::Caves::of(f, form, &self.shafts, &gone, &sags);
@@ -705,6 +706,7 @@ impl Level {
         let id = |x: i32, y: i32| (y * f.w + x) as usize;
         let on = |x: i32, y: i32| x >= 0 && y >= 0 && x < f.w && y < f.h;
         let sea = |x: i32, y: i32| !on(x, y) || f.tiles[id(x, y)] == Tile::Void;
+        let bitten = |x: i32, y: i32| crate::masonry::bitten(f, x, y).is_some();
         let foot = |i: usize| snap(f.ground[i] - if f.tiles[i] == Tile::Water { SUNK } else { 0. });
         // The corners of the ground of a tile, as it is drawn.
         let lie = |x: i32, y: i32| { let i = id(x, y); if solid(f, x, y) { crown(f, x, y) } else if f.slopes(i) { self.corners[i] } else { [foot(i); 4] } };
@@ -736,7 +738,7 @@ impl Level {
         const SIDES: [(i32, i32); 4] = [(-1, 0), (0, -1), (1, 0), (0, 1)];
         const ROUND_US: [(i32, i32); 8] = [(-1, 0), (1, 0), (0, -1), (0, 1), (-1, -1), (1, -1), (-1, 1), (1, 1)];
         for y in 0..f.h { for x in 0..f.w {
-            if sea(x, y) { continue; }
+            if sea(x, y) || solid(f, x, y) && bitten(x, y) { continue; }
             let (i, fx, fy, biome) = (id(x, y), x as f32, y as f32, self.biomes[id(x, y)]);
             // Which sorts of ground meet here, for their edges to run into each other: three bits for its own and each neighbour's.
             let own = soil(x, y) as u8;
@@ -758,7 +760,7 @@ impl Level {
                 let page = self.pages.at(false, x, y).filter(|_| k == 0 && own == 0 && !wet && f.tiles[i].open());
                 let base = if wet && k == 0 { f.bed(i) } else { page.map_or(lo, Cell::code) };
                 self.slabs.push(Slab { pos: [fx, fy, lo, base], size: [1., 1.], meta: [if wet && k == 0 { WATER } else { FLOOR | page.map_or(0, |_| PAGED) | if own == 0 && !wet { let b = f.built_at(i); chars((b, b)) } else { 0 } }, if wet { 3 } else { packed }, if wet { ROUND_US.iter().enumerate().fold(0u8, |m, (k, d)| m | ((!sea(x + d.0, y + d.1) && f.tiles[id(x + d.0, y + d.1)] != Tile::Water) as u8) << k) } else { low }, spare | (128 * (if wet { k == 0 } else { own != 0 }) as u8)], ..if sloped { Slab { lift: lifts(lo, hem), lean: if grown { facet(hem) } else { leans(f, x, y) }, ..Default::default() } } else { Default::default() } });
-                if hi < SKY {
+                if hi < SKY && !bitten(x, y) {
                     let lower = ROUND_US.iter().enumerate().fold(0u8, |m, (k, d)| m | (solid(f, x + d.0, y + d.1) as u8) << k);
                     let lift = if own == Soil::Rock as u8 { lifts(snap(hi), hung(x, y)) } else { Default::default() };
                     self.slabs.push(Slab { lift, pos: [fx, fy, snap(hi), hi], size: [1., 1.], meta: [CEILING, if own == 0 { CEILINGS + biome } else { own | own << 3 | (own & 3) << 6 }, lower, if own == 0 { 0 } else { 128 | own | (own >> 2) << 3 | own << 4 }], ends: if own == 0 { [0; 4] } else { self.pages.face(Face { at: (x, y), side: 4, low: (hi * LUMPS as f32) as i32, high: LUMPS, soil: Soil::Rock }) }, ..Default::default() });
@@ -766,6 +768,8 @@ impl Level {
                 for (s, (dx, dy)) in SIDES.into_iter().enumerate() {
                     let (a, b) = (x + dx, y + dy);
                     if sea(a, b) { continue; }
+                    // The exposed blocks provide their own faces, including the edges of a hole.
+                    if bitten(a, b) { continue; }
                     let at = [fx + (dx > 0) as u8 as f32, fy + (dy > 0) as u8 as f32];
                     // What is solid in the next tile: below its air, and between its two airs.
                     let there = air(a, b);

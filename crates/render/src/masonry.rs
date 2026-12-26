@@ -51,12 +51,12 @@ pub fn blocks(f: &Floor, w: &Wall, biome: u8, slabs: &mut Vec<Slab>) {
     let own = within(w);
     let lies = |(a, b): Flat, up: bool, slabs: &mut Vec<Slab>| { let (kind, layer, z) = if up { (FLOOR, biome, g(a[2])) } else { (CEILING, CEILINGS + biome, g(a[2])) }; slabs.push(Slab { pos: [g(a[0]), g(a[1]), z, z], size: [g(b[0] - a[0]), g(b[1] - a[1])], meta: [kind, layer, 0, RAW], ..Default::default() }); };
     for b in &own {
-        if b.1[2] < all.1[2] { for l in bare(side(b.0, b.1, UP), &own, UP) { lies(l, true, slabs); } }
+        if f.is_land() || b.1[2] < all.1[2] { for l in bare(side(b.0, b.1, UP), &own, UP) { lies(l, true, slabs); } }
         if b.0[2] > all.0[2] { for l in bare(side(b.0, b.1, DOWN), &own, DOWN) { lies(l, false, slabs); } }
     }
     // Where they are gone at the bottom and at the top.
     if !open { for l in bare(side(all.0, all.1, DOWN), &own, UP) { lies(l, true, slabs); } }
-    for l in bare(side(all.0, all.1, UP), &own, DOWN) { lies(l, false, slabs); }
+    if !f.is_land() { for l in bare(side(all.0, all.1, UP), &own, DOWN) { lies(l, false, slabs); } }
     for (d, s) in SIDES.into_iter().enumerate() {
         let ((k, on), (a, b)) = (axis(d), (w.x + s.0, w.y + s.1));
         let edge = side(all.0, all.1, d);
@@ -101,6 +101,21 @@ pub fn blocks(f: &Floor, w: &Wall, biome: u8, slabs: &mut Vec<Slab>) {
 mod tests {
     use crate::level::{Level, WALL};
     use gem_core::{World, map::Biome};
+
+    #[test]
+    fn a_yard_wall_shows_the_blocks_left_after_a_blast() {
+        let mut w = World::lab_land(gem_core::land::LAND);
+        let mut l = Level::default();
+        l.build(&w.floor);
+        let at = (47., 48.);
+        let here = |s: &&crate::level::Slab| (at.0..=at.0 + 1.).contains(&s.pos[0]) && (at.1..at.1 + 1.).contains(&s.pos[1]);
+        assert!(!l.slabs.iter().filter(here).any(|s| s.meta[3] == super::RAW));
+        w.lab_bomb(48.3, 48.5);
+        for _ in 0..60 { w.step(&Default::default()); }
+        assert!(super::bitten(&w.floor, 47, 48).is_some());
+        assert!(l.build(&w.floor).1);
+        assert!(l.slabs.iter().filter(here).any(|s| s.meta[3] == super::RAW));
+    }
 
     #[test]
     fn a_wall_with_a_hole_is_drawn_as_blocks_and_lets_light_through() {

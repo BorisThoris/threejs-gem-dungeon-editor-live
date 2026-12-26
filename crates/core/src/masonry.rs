@@ -358,8 +358,6 @@ pub fn may_open(f: &Floor) -> Openings {
 /// behind it may open next, and a way goes on as far as the rock does.
 fn may_too(f: &Floor, out: &mut Openings, some: &[(i32, i32)]) {
     let (w, reach) = (f.w, f.reachable(false));
-    // Houses in the open are not built of blocks yet: see `gem_render`, which draws them another way.
-    if f.is_land() { return; }
     let shut = |r: i16| r >= 0 && matches!(f.rooms[r as usize].kind, RoomKind::Vault | RoomKind::Secret | RoomKind::Arena | RoomKind::Trap | RoomKind::Boss);
     // What cannot fall off a wall holds the tile it is built into.
     let mut keep = vec![false; f.tiles.len()];
@@ -372,6 +370,11 @@ fn may_too(f: &Floor, out: &mut Openings, some: &[(i32, i32)]) {
         if x < 2 || y < 2 || x >= w - 2 || y >= f.h - 2 { continue; }
         let i = (y * w + x) as usize;
         if out[i].is_some() { continue; }
+        if f.is_land() {
+            if f.tiles[i] == Tile::Wall && f.soil.get(i) == Some(&crate::land::Soil::Built) && !keep[i]
+                && let Some(g) = f.beside(i).filter(|j| reach[*j] && f.tiles[*j].open() && f.flags[*j] & SOLID == 0).map(|j| f.ground[j]).reduce(Alike::larger) { out.allow(i, g); }
+            continue;
+        }
         let fine = |j: usize| f.door_at[j] < 0 && (!f.tiles[j].open() || reach[j] || f.flags[j] & SOLID != 0) && !shut(f.room_at[j]);
         if f.tiles[i] != Tile::Wall || keep[i] || !(-1..=1).all(|b| (-1..=1).all(|a| fine((i as i32 + b * w + a) as usize))) { continue; }
         // No higher than a step from anything beside it that is open, or may be.
@@ -634,19 +637,21 @@ impl World {
         had
     }
     /// A blast at (x, y) goes into the blocks of a tile, the nearest first, and through them as far as it lasts.
-    pub(crate) fn wall_blown(&mut self, bx: i32, by: i32, x: f32, y: f32, radius: f32) {
+    pub(crate) fn wall_blown(&mut self, bx: i32, by: i32, x: f32, y: f32, radius: f32, struck: &mut gem_matter::same::Seen<(usize, usize)>) {
         let n = self.wall_laid(bx, by);
-        let w = &self.floor.walls.of[n];
         let low = self.floor.ground_at(x, y) + 0.3;
-        let mut near: Vec<(f32, usize)> = w.stand().map(|(k, b)| { let m = b.mid(); ((m[0] - x).hypotenuse(m[1] - y).hypotenuse(m[2] - low), k) }).collect();
+        // A surface course can straddle the hit tile. Each such block feels the blast once.
+        let blocks: Vec<_> = if self.floor.is_land() { self.wall_into(n).into_iter().map(|(m, k, _)| (m, k)).collect() } else { self.floor.walls.of[n].stand().map(|(k, _)| (n, k)).collect() };
+        let distance = |&(m, k): &(usize, usize)| { let [a, b, h] = self.floor.walls.of[m].blocks[k].mid(); (a - x).hypotenuse(b - y).hypotenuse(h - low) };
+        let mut near: Vec<_> = blocks.into_iter().map(|p| (distance(&p), p)).collect();
         near.sort_by(|a, b| a.0.against(&b.0).then(a.1.cmp(&b.1)));
         let d = (bx as f32 + 0.5 - x, by as f32 + 0.5 - y);
         let long = d.0.hypotenuse(d.1).larger(0.1);
-        for (far, k) in near {
+        for (far, (n, k)) in near {
             let left = BLAST * (1. - far / radius).larger(0.).raised(2);
             // The larger one is the more of it goes into it.
             let left = left * self.floor.walls.of[n].blocks[k].takes();
-            if left > 0. { self.wall_harm(n, k, left, f32::MAX, (d.0 / long * 3., d.1 / long * 3.)); }
+            if left > 0. && struck.insert((n, k)) { self.wall_harm(n, k, left, f32::MAX, (d.0 / long * 3., d.1 / long * 3.)); }
         }
     }
     /// A wall that was cracked through, or thin, has had enough: as high as somebody is, all of it goes at once, `on` and away.
@@ -686,7 +691,8 @@ impl World {
         if !matches!(w.of, Stuff::Wood | Stuff::Stone | Stuff::Brick) || buried() {
             return depth.smaller(DEEP as f32) * w.of.weighs() * t.area as f32;
         }
-        (depth * w.of.weighs() + ROOF / FACE) * t.area as f32
+        let roof = if f.is_land() && !f.beside((w.y * f.w + w.x) as usize).any(|i| f.tiles[i].open() && f.ceil[i] < crate::land::SKY) { 0. } else { ROOF / FACE };
+        (depth * w.of.weighs() + roof) * t.area as f32
     }
     /// What goes down through a joint of a block to what is under it, or out through one at its side, over what it bears.
     fn wall_asked(&self, n: usize, k: usize, t: &Tie) -> f32 {
@@ -1094,9 +1100,9 @@ impl World {
         let room = SIDES.into_iter().map(|s| self.floor.room_at[((y + s.1) * self.floor.w + x + s.0) as usize]).find(|r| *r >= 0).unwrap_or(-1);
         if !was { self.wall_let_go(x, y); }
         self.wall_under(x, y);
-        walled_about(&mut self.floor, x, y);
+        if !self.floor.is_land() { walled_about(&mut self.floor, x, y); }
         self.floor.open_up(x, y, room, ground);
-        self.rock_bared(x, y, ground);
+        if !self.floor.is_land() { self.rock_bared(x, y, ground); }
         let mut may = std::mem::take(&mut self.floor.walls.may);
         may_too(&self.floor, &mut may, &[(x + 1, y), (x - 1, y), (x, y + 1), (x, y - 1)]);
         self.floor.walls.may = may;
@@ -1119,7 +1125,10 @@ impl World {
         let i = (w.y * self.floor.w + w.x) as usize;
         let g = self.floor.ground[i];
         // The lowest over the middle of it.
-        let top = self.floor.walls.left(w).filter(|b| b.deep(w.x, w.y) > TOOTH && !in_the_way(b.span(), g) && b.span().0 > g + 1.).map(|b| b.span().0).fold(w.hi, Alike::smaller);
+        let left = self.floor.walls.left(w).filter(|b| b.deep(w.x, w.y) > TOOTH && !in_the_way(b.span(), g) && b.span().0 > g + 1.);
+        let sky = self.floor.is_land();
+        let (top, over) = left.map(|b| b.span()).fold((if sky { crate::land::SKY } else { w.hi }, 0.), |(lo, hi), b| (lo.smaller(b.0), hi.larger(b.1)));
+        if sky { self.floor.over[i] = over; }
         if self.floor.ceil[i] != top { self.floor.ceil[i] = top; self.floor.walls.rev += 1; }
     }
     /// For `scene`: a tile that somebody had opened is open. Says whether it is one that may be.

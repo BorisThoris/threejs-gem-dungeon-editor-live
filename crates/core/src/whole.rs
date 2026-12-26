@@ -245,6 +245,10 @@ impl World {
     pub(crate) fn save_again(&mut self) -> Option<()> {
         self.floor.place = crate::places::PlaceId::of(self.depth, self.cycle);
         self.sim.links.bind_rock(&mut self.floor);
+        if self.floor.is_land() && self.floor.walls.plots.is_empty() {
+            self.floor.walls.plots = crate::bond::plots(&self.floor);
+            self.floor.walls.may = crate::masonry::may_open(&self.floor);
+        }
         self.pools.lie_again(&self.floor)?;
         self.growth.lie_again(&self.floor)?;
         crate::past::takes_over(self, [0; 15]);

@@ -290,7 +290,8 @@ impl World {
             self.strain(bx, by, (-s.0, -s.1), BLAST * near);
         }
         let mut blown = vec![];
-        for (bx, by, ..) in all { if !blown.contains(&(bx, by)) && self.building.weak_at(bx, by).is_none() && self.wall_gives(bx, by) { blown.push((bx, by)); self.wall_blown(bx, by, x, y, radius); } }
+        let mut struck = gem_matter::same::Seen::new();
+        for (bx, by, ..) in all { if !blown.contains(&(bx, by)) && self.building.weak_at(bx, by).is_none() && self.wall_gives(bx, by) { blown.push((bx, by)); self.wall_blown(bx, by, x, y, radius, &mut struck); } }
     }
 
     /// A wall that is cracked through takes harm, and comes down when it has had enough; what is over goes `on` into the
