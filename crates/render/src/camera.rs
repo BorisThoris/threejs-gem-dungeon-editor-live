@@ -53,7 +53,7 @@ impl Camera {
             self.swing.0 += (to.0.clamp(-9., 9.) - self.swing.0) * k(12.);
             self.swing.1 += (to.1.clamp(-6., 6.) - self.swing.1) * k(12.);
         }
-        (self.yaw, self.pitch) = (view.yaw, view.pitch.clamp(-1.4, 1.4));
+        (self.yaw, self.pitch) = (view.yaw, view.pitch.clamp(traversal::LOOK_DOWN, 1.4));
         let speed = p.vx.hypot(p.vy);
         self.gait += ((speed / WALK).min(1.5) - self.gait) * k(9.);
         self.stride += speed * dt / 1.9;

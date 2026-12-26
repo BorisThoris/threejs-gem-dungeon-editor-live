@@ -308,6 +308,8 @@ figures! {
     Arrow Bodkin Blunt WaterArrow TowArrow RattleArrow LineArrow BileArrow BalmArrow
     Clapper IronShoe Shears Rail HollowShoe CrystalSight BellFoot CoalCup RuleBrace EmptyCup
     ArmSatchelLeft ArmSatchelRight WornSatchel Outfitter
+    /// A delver’s closely drawn limbs. The current view chooses whose model supplies them.
+    OwnLimbs
 }
 impl Figure {
     /// A piece that can be lifted by itself, even when it has lost its head.
@@ -336,7 +338,7 @@ pub fn figure(m: &mut sdf::Model, f: Figure, act: Act, t: f32) {
     let t = if span(f, act).1 { t.rem_euclid(1.) } else { t.clamp(0., 1.) };
     m.clear(match f {
         Warden | Bonehand | Ironhand | Cutpurse | Harrier | Keeper | Reaper | Crown | Husk | Rat | Louse | Stoat | Toad | Moth | Bat | Wisp | Shopkeeper | Vagrant | Robber | Ratcatcher | Courier | Pilgrim | DartBolt | ArenaArm | ArmLantern | ArmSword | ArmSpear | ArmAxe | ArmPistol | ArmBlunderbuss | LegKick => R::ID,
-        Shield | ArmShield | ArmSatchelLeft | ArmSatchelRight | WornSatchel => R::ID,
+        Shield | ArmShield | ArmSatchelLeft | ArmSatchelRight | WornSatchel | OwnLimbs => R::ID,
         ArmMaul | ArmGreatsword | ArmBill | ArmKnife | ArmPick | ArmStaff | ArmFlail | ArmBow | ArmBailiff | ArmSurveyor | ArmRam | ArmCaster => R::ID,
         Arrow | Bodkin | Blunt | WaterArrow | TowArrow | RattleArrow | LineArrow | BileArrow | BalmArrow => R::ID,
         Clapper | IronShoe | Shears | Rail | HollowShoe | CrystalSight | BellFoot | CoalCup | RuleBrace | EmptyCup => R::ID,
@@ -378,6 +380,7 @@ pub fn figure(m: &mut sdf::Model, f: Figure, act: Act, t: f32) {
         Moth => vermin::moth(m, t),
         Wisp => vermin::wisp(m, t),
         Vagrant | Robber | Ratcatcher | Courier | Pilgrim => delvers::build(m, f, act, t),
+        OwnLimbs => delvers::build(m, moves::own_class(), act, t),
         DoorTimber | DoorStone | DoorMoss | DoorCistern | DoorEmber | DoorBone | DoorVault | Bars | Grate | Frame => doors::build(m, f),
         ArmLantern | ArmSword | ArmSpear | ArmAxe | ArmPistol | ArmBlunderbuss | LegKick => { m.within(hands::place(f), R::ID, |m| hands::build(m, f, act, t)); }
         ArmMaul | ArmGreatsword | ArmBill | ArmKnife | ArmPick | ArmStaff | ArmFlail | ArmBow | ArmBailiff | ArmSurveyor | ArmRam | ArmCaster => { m.within(hands::place(f), R::ID, |m| hands::build(m, f, act, t)); }
@@ -413,7 +416,7 @@ pub fn figure(m: &mut sdf::Model, f: Figure, act: Act, t: f32) {
     }
 }
 /// The models were drawn to one scale and are worn at another.
-pub fn scale(f: Figure) -> f32 { match sheet::like(f) { Figure::Warden => 1.19, Figure::Keeper => 1.16, Figure::Crown => 1.28, Figure::Reaper => 1.36, Figure::Cutpurse => 1.44, Figure::Bonehand | Figure::Ironhand => 1.06, Figure::Husk => 1.16, Figure::Harrier => 1.3, /* Their eyes are where the rules have them. */ Figure::Vagrant | Figure::Robber | Figure::Ratcatcher | Figure::Courier | Figure::Pilgrim => 1.2, _ => 1. } }
+pub fn scale(f: Figure) -> f32 { match sheet::like(f) { Figure::Warden => 1.19, Figure::Keeper => 1.16, Figure::Crown => 1.28, Figure::Reaper => 1.36, Figure::Cutpurse => 1.44, Figure::Bonehand | Figure::Ironhand => 1.06, Figure::Husk => 1.16, Figure::Harrier => 1.3, /* Their eyes are where the rules have them. */ Figure::Vagrant | Figure::Robber | Figure::Ratcatcher | Figure::Courier | Figure::Pilgrim | Figure::OwnLimbs => 1.2, _ => 1. } }
 
 static PLANS: [OnceLock<grain::Blueprint>; Figure::ALL.len()] = [const { OnceLock::new() }; Figure::ALL.len()];
 /// The one that `warm_while` has put down half made. Whoever needs it first makes the rest of it.
@@ -421,6 +424,7 @@ static BEGUN: Mutex<Option<(Figure, slow::Slow<grain::Blueprint>)>> = Mutex::new
 fn begun() -> MutexGuard<'static, Option<(Figure, slow::Slow<grain::Blueprint>)>> { BEGUN.lock().unwrap_or_else(|e| e.into_inner()) }
 
 pub(crate) fn made(f: Figure) -> &'static grain::Blueprint {
+    if f == Figure::OwnLimbs { return moves::own_blueprint(); }
     // The lab's own is whatever its world says it is.
     if let Some(s) = sheet::shown().filter(|_| f == Figure::Draft) { return s.blueprint(); }
     kept(f)
@@ -435,10 +439,10 @@ fn kept(f: Figure) -> &'static grain::Blueprint {
 /// The blueprint, built the first time it is asked for.
 pub fn plan(f: Figure) -> &'static Plan { &made(f).plan }
 /// Whether it is built, for whoever would rather wait than build it.
-pub fn is_made(f: Figure) -> bool { PLANS[f as usize].get().is_some() }
+pub fn is_made(f: Figure) -> bool { f == Figure::OwnLimbs || PLANS[f as usize].get().is_some() }
 
 /// Whether nothing is left to build.
-pub fn all_made() -> bool { PLANS.iter().all(|p| p.get().is_some()) }
+pub fn all_made() -> bool { Figure::ALL.iter().copied().all(is_made) }
 
 /// What the title shows, and what every run needs in its first moments: these are built before the rest.
 pub const FIRST: &[Figure] = { use Figure::*; &[

@@ -40,9 +40,15 @@ pub(crate) fn wear(m: &mut Model, who: Figure, p: Pose, lost: f32) -> [Grip; 2] 
 }
 
 pub(crate) fn wear_in(m: &mut Model, who: Figure, p: Pose, lost: f32, right: bool) -> [Grip; 2] {
+    wear_at(m, who, p, lost, right, |_| {})
+}
+
+/// Put on the same clothes with a limb set by the near view.
+pub(crate) fn wear_at(m: &mut Model, who: Figure, p: Pose, lost: f32, right: bool, adjust: impl FnOnce(&mut Joints)) -> [Grip; 2] {
     let p = held_up(who, p);
     let b = body(who);
-    let j = b.joints(&p);
+    let mut j = b.joints(&p);
+    adjust(&mut j);
     let (at, turn) = toppled(&p);
     m.within(at, turn, |m| match who {
         Figure::Vagrant => vagrant(m, &b, &j, &p),

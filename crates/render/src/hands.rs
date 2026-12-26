@@ -7,6 +7,7 @@ use crate::grains::Grains;
 use gem_matter::{Act as Do, Figure, V, plan, pose, span};
 use gem_core::ether::Body;
 use gem_core::make::Make;
+use gem_core::data::Delver;
 use gem_core::gear::{self, Gear};
 use gem_core::takes::{in_grip, in_hand};
 use gem_core::wounds::Ail;
@@ -31,6 +32,8 @@ pub struct Hands {
     up: f32, rest: f32, motion: strap::Motion, lamp: f32, still: f32, cast: f32, /// The lantern's flame, in scene pixels, while it is up.
     pub flame: Option<(f32, f32)>, /// The arms as worn as they are, and what there was to go by when they were last made.
     arms: Vec<((Figure, bool), Worn, Body)>, revs: u32,
+    who: Delver,
+    leg: Option<(gem_core::seen::Shows, Body)>,
     /// What was taken up, as worn as it is.
     found: Option<(Worn, Figure, Body)>,
     /// How far up the shield is, and how hard it has just been struck.
@@ -41,7 +44,7 @@ pub struct Hands {
     pub muzzle: Option<[f32; 3]>,
 }
 type Worn = (u32, u32, bool, (u32, u32), u32, u64, Option<Make>);
-impl Default for Hands { fn default() -> Self { Hands { grips: Vec::with_capacity(4), held: None, since: -99., draw: 0., bow_loosed: None, lever: 0., up: 0., rest: 0., motion: strap::Motion::default(), lamp: 0., still: 0., cast: 0., flame: None, arms: vec![], revs: 0, found: None, shield: [0.; 2], jolt: [0.; 2], blaze: Flames::default(), bed: vec![], parried: None, fired: None, muzzle: None } } }
+impl Default for Hands { fn default() -> Self { Hands { grips: Vec::with_capacity(4), held: None, since: -99., draw: 0., bow_loosed: None, lever: 0., up: 0., rest: 0., motion: strap::Motion::default(), lamp: 0., still: 0., cast: 0., flame: None, arms: vec![], revs: 0, who: Delver::ALL[0], leg: None, found: None, shield: [0.; 2], jolt: [0.; 2], blaze: Flames::default(), bed: vec![], parried: None, fired: None, muzzle: None } } }
 
 /// Dress only the weapon. Bands run round the actual grip axis, across the joins between parts.
 fn inlay(b: &mut Body, f: Figure, m: Make) {
@@ -222,7 +225,7 @@ impl Hands {
         let loaded = gear::chamber(f, p);
         let now = (w.map_or(0, |w| g.nicked(w)), g.plates.as_ref().map_or(0, |q| q.1.worn) ^ (p.arms.lining as u32) << 24 ^ (loaded as u32) << 28, g.cracked && f == Figure::ArmLantern || w == Some(Weapon::Found), (w.map_or(0, |w| g.look_of(w) | alight(g, w)), g.shield_in(side).filter(|_| f == Figure::ArmShield).map_or(0, |b| b.rev)), bled, p.limbs.look(), made);
         let k = self.arms.iter().position(|a| a.0 == key).unwrap_or_else(|| { self.arms.push((key, (u32::MAX, 0, false, (0, 0), 0, 0, None), Body::default())); self.arms.len() - 1 });
-        if self.arms[k].1 != now { let mut b = if f == Figure::ArmShield { gem_core::shields::hand_in(g, side, self.revs) } else { gear::hand(f, w, g, self.revs) }; if let Some(m) = made { inlay(&mut b, f, m); } gear::load(&mut b, f, loaded); gem_core::limbs::dress(&mut b, f, &p.limbs); gear::bloody(&mut b, bled, p.limbs.bleeds()); self.revs = b.rev; self.arms[k] = (key, now, b); }
+        if self.arms[k].1 != now { let mut b = if f == Figure::ArmShield { gem_core::shields::hand_in(g, side, self.revs) } else { gear::hand(f, w, g, self.revs) }; if let Some(m) = made { inlay(&mut b, f, m); } gear::load(&mut b, f, loaded); gem_core::limbs::dress(&mut b, f, &p.limbs); gem_core::seen::clear_grip_limbs(f, &mut b); gear::bloody(&mut b, bled, p.limbs.bleeds()); self.revs = b.rev; self.arms[k] = (key, now, b); }
         &self.arms[k].2
     }
 
@@ -267,6 +270,7 @@ impl Hands {
     pub fn hold(&mut self, w: &World, events: &[Event], cam: &Camera, out: &mut Grains, size: (f32, f32), time: f32, dt: f32, bob: bool, flashes: bool, casting: Option<(gem_core::Item, u8)>) {
         self.grips.clear();
         self.flame = None;
+        if self.who != w.delver { self.who = w.delver; self.arms.clear(); }
         let p = &w.player;
         for e in events.iter().copied() {
             if let Some((seat, draw)) = e.bow_release() && seat == w.seated() {
@@ -592,7 +596,18 @@ impl Hands {
         if kicking {
             let u = gem_core::kick::pose_with(act_t, p.kick_windup());
             let shift = if p.motion.air_kick { V(0.10, 0., 0.13) * (1. - (2. * u - 1.).abs()) } else { V::default() };
-            out.held(Figure::LegKick, self.arm(Figure::LegKick, None, p, bled), Do::Attack, u.min(1.), shift, cam, 0., 0.);
+            if view.pitch >= crate::company::LOOK_AT_BODY {
+                let shows = gem_core::seen::Shows::of(self.who, p);
+                if self.leg.as_ref().is_none_or(|(was, _)| *was != shows) {
+                    let body = gem_core::seen::limb_of(self.who, p, self.revs, gem_matter::Zone::LegR);
+                    self.revs = body.rev;
+                    self.leg = Some((shows, body));
+                }
+                let mut parts = std::mem::take(&mut out.spare[0]);
+                gem_matter::moves::kick_in_view(u, &mut parts);
+                out.held_limb(Figure::LegKick, Figure::OwnLimbs, &self.leg.as_ref().unwrap().1, &parts, shift, view, false, 2);
+                out.spare[0] = parts;
+            }
         }
     }
 }

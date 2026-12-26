@@ -234,10 +234,12 @@ impl World {
         p.motion.grace = if grounded { GRACE } else { (p.motion.grace - DT).larger(0.) };
         p.motion.buffer = if input.jump { BUFFER } else { (p.motion.buffer - DT).larger(0.) };
         if p.motion.buffer > 0. && p.motion.grace > 0. && !p.motion.swim
-            && p.can_traverse()
+            && !matches!(p.act, Act::Dead | Act::Hurt)
             && self.floor.roof_over(p.x, p.y, p.z) > p.z + p.headroom() + STEP_EPSILON {
             p.vz = LEAP * handling * if p.motion.low && !p.motion.slide { LOW_LEAP } else { 1. };
             (p.motion.buffer, p.motion.grace, p.motion.slide) = (0., 0., false);
+            let (x, y, speed) = (p.x, p.y, p.vz);
+            self.emit(Ev::Jump, x, y, speed);
         }
         false
     }

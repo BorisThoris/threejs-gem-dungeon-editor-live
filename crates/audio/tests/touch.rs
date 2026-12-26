@@ -26,6 +26,17 @@ fn sound(ev: Ev, t: Touch) -> Vec<f32> {
 fn bright(b: &[f32]) -> f32 { let l: Vec<f32> = b.iter().step_by(2).copied().collect(); l.windows(2).map(|w| (w[1] - w[0]).powi(2)).sum::<f32>() / l.iter().map(|x| x * x).sum::<f32>().max(1e-9) }
 
 #[test]
+fn the_takeoff_uses_the_ground_and_makes_an_audible_sound() {
+    let mut w = World::lab(7);
+    w.step(&gem_core::Input { jump: true, ..Default::default() });
+    let jump = *w.events.iter().find(|e| e.kind == Ev::Jump).expect("a takeoff");
+    let touch = heard(&w, jump);
+    assert!(touch.force >= 0.35);
+    let wave = sound(Ev::Jump, touch);
+    assert!(wave[..9600].iter().any(|sample| sample.abs() > 0.005), "takeoff is silent");
+}
+
+#[test]
 fn a_step_is_the_ground_it_falls_on() {
     let mut w = World::lab(5);
     let e = Event { kind: Ev::Step, x: w.player.x, y: w.player.y, ..Default::default() };

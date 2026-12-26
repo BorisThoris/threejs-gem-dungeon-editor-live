@@ -501,11 +501,13 @@ pub enum Ev {
     KickWindup,
     /// A weapon deflects a blow. n: direction across the guard, -1 to 1. cells: seat, hand and weapon.
     Parried,
+    /// A delver pushes away from the ground. n: takeoff speed.
+    Jump,
 }
 
 impl Ev {
     /// The number of event kinds, for tables indexed by the event.
-    pub const COUNT: usize = Self::Parried as usize + 1;
+    pub const COUNT: usize = Self::Jump as usize + 1;
 }
 
 /// One step's worth of intent, filled in by the shell. The booleans past `sprint` are true for one step per press.

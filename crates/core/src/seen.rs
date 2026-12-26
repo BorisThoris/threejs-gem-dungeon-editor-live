@@ -57,6 +57,41 @@ pub fn body(who: Delver, p: &Player, rev: u32) -> Body {
     }
     b
 }
+/// The parts of their own body below the eyes. The arms are drawn with what they hold.
+pub fn body_below_eyes(who: Delver, p: &Player, rev: u32) -> Body {
+    visible_body(who, p, rev, |zone| matches!(zone, Zone::Torso | Zone::Heart | Zone::LegL | Zone::LegR))
+}
+
+/// One limb from the same dressed figure used in the world.
+pub fn limb_of(who: Delver, p: &Player, rev: u32, zone: Zone) -> Body {
+    let _view = gem_matter::moves::near_view(figure(who));
+    let f = Figure::OwnLimbs;
+    let mut b = Body::of(f, true, rev);
+    for (i, slot) in plan(f).slots.iter().enumerate() {
+        if slot.zone != zone { b.drop(slot, i); }
+    }
+    crate::limbs::dress(&mut b, f, &p.limbs);
+    crate::gear::bloody(&mut b, Shows::of(who, p).marks[0] as u32, p.limbs.bleeds());
+    b
+}
+
+fn visible_body(who: Delver, p: &Player, rev: u32, shows: impl Fn(Zone) -> bool) -> Body {
+    let mut b = body(who, p, rev);
+    for (i, slot) in plan(figure(who)).slots.iter().enumerate() {
+        if !shows(slot.zone) { b.drop(slot, i); }
+    }
+    b
+}
+
+/// Leave what the hand holds and wears. Its bare arm comes from the class figure.
+pub fn clear_grip_limbs(f: Figure, b: &mut Body) {
+    let arms = gem_matter::hands::limb_anchors(f);
+    for (i, slot) in plan(f).slots.iter().enumerate() {
+        let side = match slot.zone { Zone::ArmL => 0, Zone::ArmR => 1, _ => continue };
+        if !slot.worn && arms[side].is_some() { b.drop(slot, i); }
+    }
+}
+
 /// What is held there, as a body of its own.
 pub fn blade_in(p: &Player, hand: Hand, rev: u32) -> Option<(Figure, Body, Option<(V, R)>)> {
     p.visible_weapon_in(hand).map(|w| blade_of(p, w, rev))

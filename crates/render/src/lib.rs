@@ -315,6 +315,7 @@ impl Renderer {
     pub fn adapter(&self) -> &AdapterInfo { &self.gpu.info }
     pub fn preparing(&self) -> bool { self.bare || self.ether.hides() || self.ether.pouring() }
     pub fn frame(&mut self, world: Option<&World>, view: View, alpha: f32, dt: f32, events: &[Event], ui: &UiFrame, settings: &Settings) -> Result<Frame, String> {
+        let _limbs = world.map(|w| gem_matter::moves::near_view(gem_core::seen::figure(w.delver)));
         #[cfg(not(target_arch = "wasm32"))]
         let started = std::time::Instant::now();
         self.choose((settings.sharp, settings.quality, settings.prefer), if self.gap > 0. { self.gap } else { dt });
@@ -426,6 +427,7 @@ impl Renderer {
         day.redden(omens[0]);
         self.scene.build(&Shot { pack: ui.pack.map(|p| p.0), pack_motion: &self.pack_motion, floor, world, level: &self.level, cam: &self.cam, pools: &self.pools, glide: &self.glide, day: up.is_some().then_some(&day), time, dt, alpha, even: !settings.flashes, still: settings.calm }, &self.gpu, &self.atlas, &mut self.fx, &mut self.grains);
         if let Some(w) = world {
+            self.grains.wear_arms(w);
             pools::wakes(w, &mut self.scene.marks);
             self.fx.show_fittings(w, &self.level, &mut self.grains, settings.calm);
         }

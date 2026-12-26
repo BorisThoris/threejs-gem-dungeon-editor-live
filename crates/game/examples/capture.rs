@@ -57,6 +57,7 @@ fn told(w: &World) {
 fn opened(a: &Args) -> Game {
     let mut game = Game::new(&look::atlas(a.checkout().map(std::path::Path::new)), a.get("--data").map_or(Store::Nowhere, |d| { std::fs::create_dir_all(d).unwrap(); Store::Folder(d.into()) }));
     game.settings.shake = !a.has("--steady");
+    if a.has("--no-music") { game.settings.music = 0.; }
     game.settings.quality = a.num("--quality", 0.) as u32;
     game.settings.sharp = a.num("--sharp", 0.) as u32;
     if a.0.first().is_some_and(|c| c == "lab") {
@@ -64,6 +65,9 @@ fn opened(a: &Args) -> Game {
         match a.get("--lab-room") {
             Some(name) => { game.lab_place(seed, gem_core::scene::Place::named(name).unwrap_or_else(|| panic!("no room called {name}"))); told(game.world.as_ref().unwrap()); }
             None => game.lab(seed),
+        }
+        if let Some(class) = a.get("--delver").and_then(|n| n.parse::<usize>().ok()) {
+            game.world.as_mut().unwrap().delver = Delver::ALL[class % Delver::ALL.len()];
         }
     }
     else if !matches!(a.get("--screen"), Some("title" | "resume")) {
@@ -160,7 +164,7 @@ impl Reel {
     fn take(&mut self, s: &mut Studio) {
         if let Some((k, t)) = s.gfx.pour() { self.mic.pour(k, t); }
         let g = &s.game;
-        self.mic.frame(g.world.as_ref(), g.view, &g.events, g.paused, 0.8, 0.6, 1. / self.fps, &mut self.heard);
+        self.mic.frame(g.world.as_ref(), g.view, &g.events, g.paused, 0.8, g.settings.music, 1. / self.fps, &mut self.heard);
         self.ff.stdin.as_mut().unwrap().write_all(&s.gfx.read_pixels().2).unwrap();
     }
     fn cut(mut self) {

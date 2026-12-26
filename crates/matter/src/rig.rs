@@ -33,9 +33,13 @@ pub struct Pose {
     /// Toppled over backwards by this angle.
     pub fall: f32,
 }
+#[derive(Clone, Copy)]
+pub(crate) struct KickingLeg { pub hip: V, pub knee: V, pub ankle: V, pub boot: V, pub turn: R }
+
 pub struct Joints {
     pub hips: V, pub spine: R, pub chest: V, pub shoulder: [V; 2], pub foot: [V; 2], pub hand: [V; 2],
     pub head: V, pub look: R, pub grip: R,
+    pub(crate) kicking: Option<KickingLeg>,
 }
 impl Body {
     pub fn joints(&self, p: &Pose) -> Joints {
@@ -49,7 +53,7 @@ impl Body {
         let shoulder = [0, 1].map(|i| chest + spine.go(v(0., side(i) * self.shoulders * s, -0.02 * s)));
         let hand = [0, 1].map(|i| shoulder[i] + spine.go(p.hand[i] * s));
         let foot = [0, 1].map(|i| v(p.foot[i].0 * s, (p.foot[i].1 + side(i) * self.hips) * s, (p.foot[i].2 + 0.07) * s));
-        Joints { hips, spine, chest, shoulder, foot, hand, head, look, grip: aim(p.aim + v(0., 0., 1e-4), p.edge + v(1e-4, 0., 0.)) }
+        Joints { hips, spine, chest, shoulder, foot, hand, head, look, kicking: None, grip: aim(p.aim + v(0., 0., 1e-4), p.edge + v(1e-4, 0., 0.)) }
     }
 }
 
@@ -132,8 +136,15 @@ pub fn legs(m: &mut Model, b: &Body, j: &Joints, cloth: Mat, boot: Mat, r: f32) 
         let hip = v(j.hips.0, j.hips.1 + side * b.hips * 0.8 * s, j.hips.2);
         let ankle = j.foot[i] + v(-0.01 * s, 0., 0.02 * s);
         let bone = b.hip * 0.52 * s;
-        m.bend([cloth, boot], hip, ankle, (bone, bone), v(1., side * 0.25, 0.), [r * 1.1 * s, r * s, r * 0.95 * s]);
-        m.join_turn(0.03, boot, ball(r * 1.65 * s, r * 1.15 * s, r * 0.95 * s), j.foot[i] + v(0.05 * s, side * 0.01, -0.01), pitch(-j.foot[i].2 * 0.2 + 0.5 * smooth(0.07 * s, 0.12 * s, j.foot[i].2) * smooth(-0.05 * s, 0.03 * s, -j.foot[i].0)));
+        let (boot_at, boot_turn) = if let Some(k) = j.kicking.filter(|_| i == 1) {
+            m.limb(cloth, k.hip, k.knee, r * 1.1 * s, r * s)
+                .join_limb(0.03, boot, k.knee, k.ankle, r * s, r * 0.95 * s);
+            (k.boot, k.turn)
+        } else {
+            m.bend([cloth, boot], hip, ankle, (bone, bone), v(1., side * 0.25, 0.), [r * 1.1 * s, r * s, r * 0.95 * s]);
+            (j.foot[i] + v(0.05 * s, side * 0.01, -0.01), pitch(-j.foot[i].2 * 0.2 + 0.5 * smooth(0.07 * s, 0.12 * s, j.foot[i].2) * smooth(-0.05 * s, 0.03 * s, -j.foot[i].0)))
+        };
+        m.join_turn(0.03, boot, ball(r * 1.65 * s, r * 1.15 * s, r * 0.95 * s), boot_at, boot_turn);
     }
     m.zone = zone;
 }

@@ -622,7 +622,7 @@ fn between(a: &Action) -> Option<Between> {
 }
 
 /// Where the head is after it was turned by so much.
-fn turn(view: &mut View, by: (f32, f32)) { (view.yaw, view.pitch) = ((view.yaw + by.0).rem_euclid(std::f32::consts::TAU), (view.pitch + by.1).clamp(-1.2, 1.2)); }
+fn turn(view: &mut View, by: (f32, f32)) { (view.yaw, view.pitch) = ((view.yaw + by.0).rem_euclid(std::f32::consts::TAU), (view.pitch + by.1).clamp(gem_core::tuning::traversal::LOOK_DOWN, 1.2)); }
 /// What the hands do, as the rules hear it: towards where the eyes are, and with every press that has not been given yet.
 fn pressed(w: &World, view: &View, p: &Input, hands: &Hands, playing: bool, helps: bool) -> Input {
     let h = &hands.input;
@@ -659,7 +659,7 @@ fn found_from(t: &str) -> Option<(u32, usize, f32)> {
 }
 fn settings_text(s: &Settings) -> String {
     let b = |v: bool| v as u8;
-    format!("set1 volume={} music={} shake={} flashes={} toggle_sprint={} captions={} subtitles={} contrast={} scale={} fullscreen={} touch={} fov={} turn={} invert={} bob={} calm={} marks={} wounds={} quality={} sharp={} prefer={} rate={} heavy={} quick={} assist={} kick=2 keys={}", s.volume, s.music, b(s.shake), b(s.flashes), b(s.toggle_sprint), b(s.captions), b(s.subtitles), b(s.high_contrast), s.ui_scale, b(s.fullscreen), b(s.touch_controls), s.fov, s.sensitivity, b(s.invert_y), b(s.bob), b(s.calm), b(s.marks), s.wounds.word().to_lowercase(), s.quality, s.sharp, s.prefer, s.rate, b(s.toggle_heavy), s.quick, b(s.assist),
+    format!("set1 volume={} music={} shake={} flashes={} toggle_sprint={} captions={} subtitles={} contrast={} scale={} fullscreen={} touch={} fov={} turn={} invert={} bob={} calm={} marks={} wounds={} quality={} sharp={} prefer={} rate={} heavy={} quick={} assist={} kick=3 keys={}", s.volume, s.music, b(s.shake), b(s.flashes), b(s.toggle_sprint), b(s.captions), b(s.subtitles), b(s.high_contrast), s.ui_scale, b(s.fullscreen), b(s.touch_controls), s.fov, s.sensitivity, b(s.invert_y), b(s.bob), b(s.calm), b(s.marks), s.wounds.word().to_lowercase(), s.quality, s.sharp, s.prefer, s.rate, b(s.toggle_heavy), s.quick, b(s.assist),
         s.keys.map(|k| k.to_string()).join(","))
 }
 pub(crate) fn settings_from(t: &str) -> Settings {

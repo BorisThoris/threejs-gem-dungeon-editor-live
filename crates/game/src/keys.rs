@@ -26,8 +26,8 @@ pub fn digit(k: KeyCode) -> Option<u8> {
 
 fn default_for(b: Bind) -> u16 {
     code(match b {
-        Bind::Up => KeyW, Bind::Down => KeyS, Bind::Left => KeyA, Bind::Right => KeyD, Bind::Sprint => ShiftLeft, Bind::Use => KeyE, Bind::Attack => KeyT, Bind::Kick => KeyK,
-        Bind::Lamp => KeyQ, Bind::Bar => KeyB, Bind::Mark => KeyH, Bind::DropKey => KeyX, Bind::Inventory => KeyI, Bind::Slot1 => Digit1, Bind::Slot2 => Digit2, Bind::Slot3 => Digit3, Bind::Slot4 => Digit4, Bind::NextWeapon => KeyR, Bind::Power => KeyC, Bind::Heavy => KeyV, Bind::Quick => KeyZ, Bind::Offhand => KeyF, Bind::Throw => KeyG, Bind::Jump => Space, Bind::Low => KeyN, Bind::Guard => KeyU,
+        Bind::Up => KeyW, Bind::Down => KeyS, Bind::Left => KeyA, Bind::Right => KeyD, Bind::Sprint => ShiftLeft, Bind::Use => KeyE, Bind::Attack => KeyR, Bind::Kick => KeyF,
+        Bind::Lamp => KeyL, Bind::Bar => KeyB, Bind::Mark => KeyH, Bind::DropKey => KeyX, Bind::Inventory => KeyI, Bind::Slot1 => Digit1, Bind::Slot2 => Digit2, Bind::Slot3 => Digit3, Bind::Slot4 => Digit4, Bind::NextWeapon => KeyT, Bind::Power => KeyC, Bind::Heavy => KeyV, Bind::Quick => KeyZ, Bind::Offhand => KeyQ, Bind::Throw => KeyG, Bind::Jump => Space, Bind::Low => ControlLeft, Bind::Guard => KeyU,
     }).unwrap_or(0)
 }
 /// A bind nobody has set (0) takes its default; or, if that key does something else by now, one that does nothing.
@@ -46,16 +46,18 @@ pub fn fill(keys: &mut [u16; Bind::ALL.len()]) {
     }
 }
 
-/// The oldest keyboard presets used Q for shove and F for the lamp.
+/// Retire the old defaults together so that hand and movement keys can trade places.
 pub fn moved(keys: &mut [u16; Bind::ALL.len()], version: u8) {
-    let (kick, lamp) = (Bind::Kick as usize, Bind::Lamp as usize);
-    let (f, q) = (code(KeyF).unwrap(), code(KeyQ).unwrap());
-    if version == 0 && (keys[kick], keys[lamp]) == (q, f) {
-        (keys[kick], keys[lamp]) = (0, q);
-    } else if version < 2 && (keys[kick] == f || version == 0 && keys[kick] == q && !keys.contains(&f)) {
-        // Leave K to the action that already owns it. Fill picks an unused key on the next load.
-        keys[kick] = 0;
+    if version >= 3 { return; }
+    let is = |keys: &[u16], b: Bind, k| code(k) == Some(keys[b as usize]);
+    let old_kick = version == 0 && is(keys, Bind::Kick, KeyQ);
+    let old_lamp = old_kick && is(keys, Bind::Lamp, KeyF);
+    for (bind, old) in [(Bind::Attack, KeyT), (Bind::NextWeapon, KeyR), (Bind::Kick, KeyK),
+        (Bind::Lamp, KeyQ), (Bind::Offhand, KeyF), (Bind::Low, KeyN)] {
+        if is(keys, bind, old) { keys[bind as usize] = 0; }
     }
+    if old_kick { keys[Bind::Kick as usize] = 0; }
+    if old_lamp { keys[Bind::Lamp as usize] = 0; }
 }
 
 /// The inspector's keys. None of them is in `KEYS`, so nobody can have bound one to anything else.
@@ -78,38 +80,32 @@ mod tests {
         assert!((0..gem_ui::Bind::ALL.len()).all(|i| keys[i] != 0 && !keys[..i].contains(&keys[i])), "{keys:?}");
     }
     #[test]
-    fn kick_no_longer_uses_f_in_defaults_or_old_settings() {
+    fn old_defaults_move_and_custom_keys_keep_their_binding() {
         use winit::keyboard::KeyCode::*;
         use gem_ui::Bind;
         let c = |k| super::code(k).unwrap();
-        let (kick, lamp) = (Bind::Kick as usize, Bind::Lamp as usize);
-        let mut defaults = [0; gem_ui::Bind::ALL.len()];
-        super::fill(&mut defaults);
-        assert_eq!((defaults[kick], defaults[lamp]), (c(KeyK), c(KeyQ)));
-        for (version, old, intended) in [
-            (0, (KeyQ, KeyF), (KeyK, KeyQ)),
-            (0, (KeyY, KeyF), (KeyY, KeyF)),
-            (0, (KeyQ, KeyL), (KeyK, KeyL)),
-            (1, (KeyF, KeyQ), (KeyK, KeyQ)),
-            (1, (KeyY, KeyQ), (KeyY, KeyQ)),
-        ] {
-            let mut keys = defaults;
-            keys[Bind::Offhand as usize] = 0;
-            (keys[kick], keys[lamp]) = (c(old.0), c(old.1));
-            super::moved(&mut keys, version);
-            super::fill(&mut keys);
-            assert_eq!((keys[kick], keys[lamp]), (c(intended.0), c(intended.1)));
-            assert!((0..gem_ui::Bind::ALL.len()).all(|i| !keys[..i].contains(&keys[i])), "{keys:?}");
-        }
-        let mut keys = defaults;
-        keys[Bind::Bar as usize] = c(KeyK);
-        keys[kick] = c(KeyF);
-        super::moved(&mut keys, 1);
+        let old = [(Bind::Attack, KeyT), (Bind::NextWeapon, KeyR), (Bind::Kick, KeyK),
+            (Bind::Lamp, KeyQ), (Bind::Offhand, KeyF), (Bind::Low, KeyN)];
+        let mut keys = [0; Bind::ALL.len()];
+        for (bind, key) in old { keys[bind as usize] = c(key); }
+        keys[Bind::Mark as usize] = c(KeyY);
+        super::moved(&mut keys, 2);
         super::fill(&mut keys);
-        assert_eq!(keys[Bind::Bar as usize], c(KeyK));
-        assert_ne!(keys[kick], c(KeyF));
-        assert_ne!(keys[kick], c(KeyK));
+        for (bind, key) in [(Bind::Attack, KeyR), (Bind::NextWeapon, KeyT), (Bind::Kick, KeyF),
+            (Bind::Lamp, KeyL), (Bind::Offhand, KeyQ), (Bind::Low, ControlLeft), (Bind::Mark, KeyY)] {
+            assert_eq!(keys[bind as usize], c(key), "{bind:?}");
+        }
+        let mut original = [0; Bind::ALL.len()];
+        original[Bind::Kick as usize] = c(KeyQ);
+        original[Bind::Lamp as usize] = c(KeyJ);
+        super::moved(&mut original, 0);
+        super::fill(&mut original);
+        assert_eq!((original[Bind::Kick as usize], original[Bind::Lamp as usize]), (c(KeyF), c(KeyJ)));
+        keys[Bind::Kick as usize] = c(KeyK);
+        super::moved(&mut keys, 3);
+        assert_eq!(keys[Bind::Kick as usize], c(KeyK));
     }
+
     #[test]
     fn a_tools_key_is_nobody_elses() {
         use winit::keyboard::KeyCode::*;

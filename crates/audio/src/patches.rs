@@ -17,6 +17,7 @@ pub fn manner(ev: Ev) -> Manner {
         Boom => (9, 14., 0.8),
         Kick => (6, 6., 0.08),
         KickWindup => (4, 3., 0.),
+        Jump => (5, 5., 0.),
         HuskRise => (8, 10., 0.4),
         Mend => (8, 0., 0.45),
         EtherShot => (8, 0., 0.),
@@ -189,6 +190,7 @@ pub fn play(ev: Ev, m: Moment, k: &mut Kit) {
     match ev {
         // The ground and whatever comes down on it: `touch`.
         Step | Land => touch::foot(k, Touch::of(m.n)),
+        Jump => { touch::foot(k, Touch::of(m.n)); k.whoosh(260., 890., 0.13, 0.32); }
         Tread => touch::foot(k, Touch::of(m.n)),
         WardenStep => touch::foot(k, Touch::of(m.n)),
         // A jaw and no tongue. The note is Nine's or Four's, and what is shouted lies higher.

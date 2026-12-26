@@ -52,8 +52,8 @@
     "checks": ["contact/the_guard_deflects_only_a_timed_attack_in_front", "contact/holding_the_other_button_commits_once_unless_a_shield_is_ready", "contact/the_button_releases_a_light_or_charged_blow", "wield/the_offhand_can_tap_or_draw_without_spending_the_right_hands_recovery"]
   },
   "traversal": {
-    "paths": ["crates/core/src/traversal.rs", "crates/core/src/falls.rs", "crates/core/tests/traversal.rs"],
-    "checks": ["traversal/the_jump_carries_momentum_and_the_load_and_bad_leg_take_height", "traversal/the_low_passage_checks_clearance_and_the_slide_spends_speed", "traversal/the_air_kick_contacts_once_and_needs_no_second_ground_trace", "traversal/the_rope_holds_across_segments_then_gives_way", "traversal/a_reachable_edge_can_be_hauled_and_a_deep_basin_can_be_swum", "traversal/movement_in_flight_survives_an_exact_save"]
+    "paths": ["crates/core/src/traversal.rs", "crates/core/src/falls.rs", "crates/core/src/seen.rs", "crates/core/tests/traversal.rs", "crates/render/src/company.rs", "crates/game/src/game.rs", "crates/game/src/hands.rs", "crates/game/src/keys.rs", "crates/ui/src/hud.rs", "crates/ui/src/glyphs.rs", "crates/ui/src/options.rs", "crates/audio/src/touch.rs", "crates/audio/src/patches.rs", "crates/audio/tests/touch.rs"],
+    "checks": ["traversal/the_jump_lifts_during_a_swing_and_sounds_once_at_takeoff", "traversal/the_jump_is_not_swallowed_by_a_riser_underfoot", "traversal/the_jump_carries_momentum_and_the_load_and_bad_leg_take_height", "traversal/the_low_passage_checks_clearance_and_the_slide_spends_speed", "traversal/the_air_kick_contacts_once_and_needs_no_second_ground_trace", "traversal/the_rope_holds_across_segments_then_gives_way", "traversal/a_reachable_edge_can_be_hauled_and_a_deep_basin_can_be_swum", "traversal/movement_in_flight_survives_an_exact_save"]
   },
   "bot": {
     "paths": ["crates/core/src/bot*.rs", "crates/core/src/bot/*.rs", "crates/core/src/play/*.rs"],

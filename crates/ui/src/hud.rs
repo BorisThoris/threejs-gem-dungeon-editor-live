@@ -115,15 +115,15 @@ impl Hud {
 
 /// A button on the pad, by its name on the glyph.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub enum PadButton { A, B, X, Y, Lb, Rb, Lt, Rt, Up, Right, Down, Left, Start, Back, LeftStick, RightStick, LeftClick, /// The right stick pressed, and kept down.
+pub enum PadButton { A, B, X, Y, Lb, Rb, Lt, Rt, Up, Right, Down, Left, Start, Back, LeftStick, RightClick, LeftClick, /// The right stick pressed, and kept down.
     RightHold, YHold, BackHold, LeftClickLt, LeftClickA, LeftClickB, LeftClickRb }
 /// The pad layout every prompt assumes; the shell reads its pad through this too, so the two cannot disagree.
-/// Not binds: Start pauses, and a click of the right stick opens the map. In menus A accepts and B goes back.
+/// Not binds: Start pauses, and L3 plus Y opens the map. In menus A accepts and B goes back.
 pub fn pad_button(b: Bind) -> PadButton {
     use PadButton::*;
     match b {
-        Bind::Up | Bind::Down | Bind::Left | Bind::Right => LeftStick, Bind::Use => A, Bind::Attack => Rt, Bind::Offhand => Lt, Bind::Kick => LeftClickLt, Bind::Lamp => X, Bind::Bar => B, Bind::Mark => RightHold, Bind::Power => LeftClickRb, Bind::Guard => Rb,
-        Bind::Sprint => Lb, Bind::DropKey => LeftClick, Bind::Inventory => Back, Bind::Slot1 => Up, Bind::Slot2 => Right, Bind::Slot3 => Down, Bind::Slot4 => Left, Bind::NextWeapon => Y, Bind::Heavy => YHold, Bind::Quick | Bind::Throw => BackHold, Bind::Jump => LeftClickA, Bind::Low => LeftClickB,
+        Bind::Up | Bind::Down | Bind::Left | Bind::Right => LeftStick, Bind::Use => X, Bind::Attack => Rt, Bind::Offhand => Lt, Bind::Kick => RightClick, Bind::Lamp => LeftClickA, Bind::Bar => LeftClickB, Bind::Mark => RightHold, Bind::Power => LeftClickRb, Bind::Guard => Rb,
+        Bind::Sprint => Lb, Bind::DropKey => LeftClick, Bind::Inventory => Back, Bind::Slot1 => Up, Bind::Slot2 => Right, Bind::Slot3 => Down, Bind::Slot4 => Left, Bind::NextWeapon => Y, Bind::Heavy => YHold, Bind::Quick | Bind::Throw => BackHold, Bind::Jump => A, Bind::Low => B,
     }
 }
 

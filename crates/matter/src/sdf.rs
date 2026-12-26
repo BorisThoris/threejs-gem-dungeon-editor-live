@@ -161,6 +161,7 @@ pub struct Model {
     pub prims: Vec<Prim>,
     pub groups: Vec<Group>,
     pub dots: Vec<Dot>,
+    pub(crate) view_grips: [[Option<usize>; 2]; 2],
     at: Vec<(R, V)>,
     /// What is being put together now.
     pub zone: Zone,
@@ -172,7 +173,7 @@ pub struct Model {
     over: Zone,
 }
 impl Default for Model {
-    fn default() -> Model { Model { prims: vec![], groups: vec![], dots: vec![], at: vec![(R::ID, V::default())], zone: Zone::Torso, lit: true, flames: false, clump: 0, whole: false, worn: false, over: Zone::Torso } }
+    fn default() -> Model { Model { prims: vec![], groups: vec![], dots: vec![], view_grips: [[None; 2]; 2], at: vec![(R::ID, V::default())], zone: Zone::Torso, lit: true, flames: false, clump: 0, whole: false, worn: false, over: Zone::Torso } }
 }
 impl Model {
     fn push(&mut self, mat: Mat, shape: Shape, p: V, r: R, k: f32, cut: bool) -> &mut Model {
@@ -183,6 +184,7 @@ impl Model {
     /// Back to nothing, keeping the memory. Everything after is turned by `r`.
     pub fn clear(&mut self, r: R) {
         self.prims.clear(); self.groups.clear(); self.dots.clear(); self.at.clear();
+        self.view_grips = [[None; 2]; 2];
         self.at.push((r, V::default()));
         (self.zone, self.clump, self.whole, self.worn) = (Zone::Torso, 0, false, false);
     }

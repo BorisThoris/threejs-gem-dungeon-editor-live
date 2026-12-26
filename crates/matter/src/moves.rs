@@ -90,8 +90,8 @@ impl Moves {
             let strike = smooth(0., 0.47, self.u) * (1. - smooth(0.66, 1., self.u)) * self.air_kick;
             p.root = p.root + v(-0.13, 0., -0.09) * strike;
             p.lean.0 -= 0.58 * strike;
-            p.foot[0] = p.foot[0].lerp(v(0.62, -0.03, 0.36), strike);
-            p.foot[1] = p.foot[1].lerp(v(0.23, 0.05, 0.25), strike);
+            p.foot[0] = p.foot[0].lerp(v(0.23, -0.05, 0.25), strike);
+            p.foot[1] = p.foot[1].lerp(v(0.62, 0.03, 0.36), strike);
         }
         if self.lamp_right { p.hand[1] = p.hand[1].lerp(v(0.27, 0.12, -0.05), self.lamp); }
         for (i, &up) in self.guard.iter().enumerate() {
@@ -166,6 +166,57 @@ pub fn stand(who: Figure, now: &Moves, out: &mut Vec<Part>) -> [Grip; 2] {
     }
     hands
 }
+thread_local! { static OWN: std::cell::Cell<Figure> = const { std::cell::Cell::new(Figure::Vagrant) }; }
+
+/// The close model is chosen for the duration of a view.
+pub struct OwnView(Figure, std::marker::PhantomData<std::rc::Rc<()>>);
+impl Drop for OwnView { fn drop(&mut self) { OWN.set(self.0); } }
+
+pub fn near_view(who: Figure) -> OwnView { OwnView(OWN.replace(who), std::marker::PhantomData) }
+pub fn own_class() -> Figure { OWN.get() }
+pub(crate) fn own_blueprint() -> &'static grain::Blueprint {
+    use std::sync::OnceLock;
+    static PLANS: [OnceLock<grain::Blueprint>; 5] = [const { OnceLock::new() }; 5];
+    let who = own_class();
+    PLANS[who as usize - Figure::Vagrant as usize].get_or_init(|| crate::slow::now(grain::blueprint_at(who, true)))
+}
+
+/// The class's own arm meets a grip already posed by the weapon.
+pub fn arm_in_view(side: usize, palm: V, cuff: Part, out: &mut Vec<Part>) {
+    let who = own_class();
+    let k = 1. / scale(who);
+    let toward_shoulder = cuff.turn.2.norm();
+    let shoulder = palm + toward_shoulder * (2. * delvers::body(who).arm * scale(who) * 0.94);
+    grain::pose_by(own_blueprint(), scale(who), |m| {
+        delvers::wear_at(m, who, Pose::default(), 0., false, |j| {
+            (j.hand[side], j.shoulder[side]) = (palm * k, shoulder * k);
+        });
+    }, out);
+}
+
+fn striking_leg(who: Figure, u: f32) -> KickingLeg {
+    let (ankle, knee, toe) = crate::hands::kicking(crate::Act::Attack, u);
+    let r = aim(toe, v(1., 0., -0.4));
+    let k = 1. / scale(who);
+    let root = crate::hands::place(Figure::LegKick);
+    KickingLeg { hip: (root + v(0.09, 0.46, -1.19)) * k,
+        knee: (root + knee) * k, ankle: (root + ankle) * k,
+        boot: (root + ankle + r.2 * 0.12) * k, turn: R(r.2, r.1, -r.0) }
+}
+
+/// The class's own boot and leg, following the close view's ankle and knee through a kick.
+pub fn kick_in_view(u: f32, out: &mut Vec<Part>) {
+    let who = own_class();
+    grain::pose_by(own_blueprint(), scale(who), |m| {
+        delvers::wear_at(m, who, Pose::default(), 0., false, |j| j.kicking = Some(striking_leg(who, u)));
+    }, out);
+}
+
+/// Sample the sole and the stretched shin where they are seen at impact.
+pub(crate) fn limb_model(m: &mut Model, who: Figure) {
+    delvers::wear_at(m, who, Pose::default(), 0., false, |j| j.kicking = Some(striking_leg(who, 0.5)));
+}
+
 /// The weapon that lies about as `f`, in somebody's hand: its parts are the same, so whatever is gone from it is gone here too.
 pub fn hold(f: Figure, by: &Grip, out: &mut Vec<Part>) {
     grain::pose_by(made(f), 1., |m| { m.within(by.at, by.turn, |m| match f {

@@ -24,9 +24,11 @@ const ARRIVE: f32 = 0.70;
 const STRIDE: (f32, f32) = (1.55, 2.9);
 /// Nearer than this the eyes are inside them, on the way past in a doorway: nothing of them is drawn, only their light and their shadow.
 const WITHIN: f32 = 0.5;
+/// Below this angle the eyes can see the coat and boots they are above.
+pub(crate) const LOOK_AT_BODY: f32 = -0.62;
 
 type Held = (Figure, Body, Option<(V, R)>);
-struct One { id: u32, used: bool, arrival: f32, slung: [Option<Slung>; 2], at: (f32, f32), now: Moves, since: f32, weapon: Weapon, shows: Option<Shows>, body: Body, blades: [Option<Held>; 2] }
+struct One { id: u32, own: bool, used: bool, arrival: f32, slung: [Option<Slung>; 2], at: (f32, f32), now: Moves, since: f32, weapon: Weapon, shows: Option<Shows>, body: Body, blades: [Option<Held>; 2] }
 struct Slung { weapon: Weapon, wear: (u32, u32), figure: Figure, body: Body }
 
 #[derive(Default)]
@@ -45,29 +47,40 @@ impl Company {
     /// Whoever sits at `seat`. `s.world` has somebody else seated. `g`: how high they stand.
     pub fn draw(&mut self, seat: u32, w: &World, s: &Shot, g: f32, casts: &mut Near, out: &mut Grains) {
         let (p, who, cam, alpha) = (w.seat(seat as usize), w.who(seat as usize), s.cam, s.alpha);
+        let own = seat as usize == w.seated();
         let (x, y) = (p.px + (p.x - p.px) * alpha, p.py + (p.y - p.py) * alpha);
-        let k = self.all.iter().position(|a| a.id == seat).unwrap_or_else(|| {
-            self.all.push(One { id: seat, used: true, arrival: 0., slung: Default::default(), at: (x, y), now: Moves { lamp: if p.lamp_up { 1. } else { 0. }, ..Default::default() }, since: 99., weapon: p.weapon, shows: None, body: Body::default(), blades: Default::default() });
+        let k = self.all.iter().position(|a| a.id == seat && a.own == own).unwrap_or_else(|| {
+            self.all.push(One { id: seat, own, used: true, arrival: 0., slung: Default::default(), at: (x, y), now: Moves { lamp: if p.lamp_up { 1. } else { 0. }, ..Default::default() }, since: 99., weapon: p.weapon, shows: None, body: Body::default(), blades: Default::default() });
             self.all.len() - 1
         });
         let one = &mut self.all[k];
         one.used = true;
         one.arrival += s.dt;
+        one.walk((x, y), p, s.dt);
+        if own && (cam.pitch >= LOOK_AT_BODY || p.act == Act::Dead) { return; }
+        let f = seen::figure(who);
         let shows = Shows::of(who, p);
         if one.shows != Some(shows) {
-            one.body = seen::body(who, p, self.rev);
+            one.body = if own { seen::body_below_eyes(who, p, self.rev) } else { seen::body(who, p, self.rev) };
             self.rev = one.body.rev;
-            for h in Hand::ALL {
+            for h in Hand::ALL.into_iter().filter(|_| !own) {
                 let b = seen::blade_in(p, h, self.rev);
                 if let Some((_, body, _)) = &b { self.rev = body.rev; }
                 one.blades[h.index()] = b;
             }
             one.shows = Some(shows);
         }
-        one.walk((x, y), p, s.dt);
         let far = (x - cam.eye[0]).hypot(y - cam.eye[1]);
-        let f = seen::figure(who);
-        let turn = |parts: &mut [Part]| { let r = gem_matter::yaw(p.face); for q in parts.iter_mut() { q.at = r.go(q.at) + V(x, y, 0.); q.turn = r.then(q.turn); } };
+        let face = if own { cam.yaw } else { p.face };
+        let turn = |parts: &mut [Part]| {
+            let r = gem_matter::yaw(face);
+            for q in parts {
+                // In the close view the eyes look ahead of the chest and down past the knees.
+                let back = if own { 0.16 + (0.34 + 0.26 * one.now.air) * q.at.2.max(0.) } else { 0. };
+                q.at = r.go(q.at - V(back, 0., 0.)) + V(x, y, 0.);
+                q.turn = r.then(q.turn);
+            }
+        };
         let offered = w.hand_out(seat as usize);
         let mut pose = one.now;
         if let Some(work) = p.using {
@@ -80,6 +93,19 @@ impl Company {
         } else if offered.is_some() { (pose.does, pose.u) = (moves::Does::Carry, 1.); }
         let hands = moves::stand(f, &pose, &mut self.parts);
         turn(&mut self.parts);
+        if own {
+            let id = OTHERS | seat << 3 | 6;
+            let cut = cam.eye[2] - 0.34 - 0.14 * pose.air;
+            out.body(id, f, &one.body, g, 0., 0., |parts, _| std::mem::swap(parts, &mut self.parts));
+            out.trim(cut);
+            if let Some((armour, body)) = p.gear.plates.as_ref().filter(|(f, _)| *f == Figure::Ironhand) {
+                moves::clad(f, &pose, &mut self.parts);
+                turn(&mut self.parts);
+                out.body(id | 1, *armour, body, g, 0., 0., |parts, _| std::mem::swap(parts, &mut self.parts));
+                out.trim(cut);
+            }
+            return;
+        }
         if let Some((i, v)) = plan(f).flame.filter(|_| p.using.is_none() && seen::alight(p)) { let at = self.parts[i as usize].put(v); self.flames.push(([at.0, at.1, at.2 + g], p.sees)); }
         self.feet.push((x, y, g));
         let id = OTHERS | seat << 3;

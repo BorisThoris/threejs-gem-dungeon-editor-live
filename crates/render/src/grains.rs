@@ -95,10 +95,18 @@ fn leafy(k: f32) -> u32 { if k == 1. { 0 } else { (1 + (k.clamp(0., 2.) * 127.).
 /// What lives on the card.
 struct Card { slots: Texture, rows: u32, bones: Texture, heads: Texture, skins: Texture, group: BindGroup }
 
+struct Eyes {
+    shows: gem_core::seen::Shows,
+    arms: [Body; 2],
+    parts: Vec<Part>,
+    frame: u64,
+}
+
 #[derive(Default)]
 pub struct Grains {
     lens: Lens, pub live: Vec<Dot>,
     pub(crate) weapon_mesh: Vec<crate::weapon_mesh::Vertex>,
+    eyes: Option<Eyes>,
     one: Vec<Part>, rest: Rest, pub spare: [Vec<Part>; 2], blows: Vec<(V, f32)>,
     figs: Vec<Option<Fig>>, slots: Vec<[u32; 4]>, sent: usize,
     rooms: Vec<Set>, items: Vec<Item>, parts: Vec<Part>, bones: Vec<[f32; 4]>, heads: Vec<[u32; 4]>,
@@ -290,7 +298,40 @@ impl Grains {
         self.one = one;
         fire
     }
+    pub(crate) fn wear_arms(&mut self, w: &gem_core::World) {
+        let who = w.delver;
+        let shows = gem_core::seen::Shows::of(who, &w.player);
+        if let Some(eyes) = &mut self.eyes && eyes.shows == shows {
+            eyes.frame = self.frame;
+            return;
+        }
+        let revs = self.eyes.as_ref().map_or([0; 2], |e| e.arms.each_ref().map(|b| b.rev));
+        let arms = [gem_matter::Zone::ArmL, gem_matter::Zone::ArmR].map(|z| {
+            gem_core::seen::limb_of(who, &w.player, revs[usize::from(z == gem_matter::Zone::ArmR)], z)
+        });
+        self.eyes = Some(Eyes { shows, arms, parts: Vec::new(), frame: self.frame });
+    }
+
     pub fn held_as_on(&mut self, arm: Figure, f: Figure, body: &Body, one: &[Part], shift: V, cam: &crate::camera::Camera, glow: f32, hot: f32, left: bool) -> Option<(f32, f32)> {
+        if arm == f && let Some(mut eyes) = self.eyes.take() {
+            if eyes.frame == self.frame {
+                for (side, points) in gem_matter::hands::limb_anchors(f).into_iter().enumerate() {
+                    let Some((palm, cuff)) = points else { continue };
+                    let (Some(palm), Some(cuff)) = (one.get(palm), one.get(cuff)) else { continue };
+                    gem_matter::moves::arm_in_view(side, palm.at, *cuff, &mut eyes.parts);
+                    self.held_limb(arm, Figure::OwnLimbs, &eyes.arms[side], &eyes.parts, shift, cam, left, side as u32);
+                }
+            }
+            self.eyes = Some(eyes);
+        }
+        self.held_mesh(arm, f, body, one, shift, cam, glow, hot, left, 0)
+    }
+
+    pub(crate) fn held_limb(&mut self, arm: Figure, f: Figure, body: &Body, one: &[Part], shift: V, cam: &crate::camera::Camera, left: bool, limb: u32) {
+        self.held_mesh(arm, f, body, one, shift, cam, 0., 0., left, ((1 + limb) << 23) | (gem_matter::moves::own_class() as u32) << 10);
+    }
+
+    fn held_mesh(&mut self, arm: Figure, f: Figure, body: &Body, one: &[Part], shift: V, cam: &crate::camera::Camera, glow: f32, hot: f32, left: bool, skin_key: u32) -> Option<(f32, f32)> {
         let fit = crate::hands::Fit::of(arm, cam.tan);
         let side = if left { -1. } else { 1. };
         let [e, r, u, w] = [cam.eye, cam.right, cam.up, cam.fwd].map(|v| V(v[0], v[1], v[2]));
@@ -301,7 +342,7 @@ impl Grains {
         let mesh = self.lens == Lens::Off
             && crate::weapon_mesh::draw(&mut self.weapon_mesh, f, body, &self.parts[from as usize..], glow, hot);
         let flags = HAND | if mesh { crate::weapon_mesh::GREATSWORD_PARTS << 24 } else { 0 };
-        let skin = self.skin(HELD | (left as u32) << 26 | f as u32, f, body);
+        let skin = self.skin(HELD | (left as u32) << 26 | skin_key | f as u32, f, body);
         self.items.push(Item { f, parts: (from, self.parts.len() as u32), mid: e, r: 9., skin, hot: hot * bank::ALIGHT as f32, ground: 0., own: None, stands: false, snow: 0., flash: 0., glow, cut: 99., flags });
         fire
     }

@@ -35,7 +35,7 @@ impl PadKind {
             (Lb, Xbox) => "LB", (Rb, Xbox) => "RB", (Lt, Xbox) => "LT", (Rt, Xbox) => "RT",
             (Lb, Nintendo) => "L", (Rb, Nintendo) => "R", (Lt, Nintendo) => "ZL", (Rt, Nintendo) => "ZR",
             (Lb, _) => "L1", (Rb, _) => "R1", (Lt, _) => "L2", (Rt, _) => "R2",
-            (LeftStick, _) => "L", (RightStick, _) => "R", (LeftClick, _) => "L3", (RightHold, _) => "R3",
+            (LeftStick, _) => "L", (LeftClick, _) => "L3", (RightClick | RightHold, _) => "R3",
             (Up | Right | Down | Left | Start | Back | YHold | BackHold | LeftClickLt | LeftClickA | LeftClickB | LeftClickRb, _) => return None,
         })
     }
@@ -58,17 +58,17 @@ pub fn pad_glyph(pen: &mut Pen, x: f32, y: f32, b: PadButton) -> f32 {
     let pad = if SHOP { pen.pad } else { PadKind::Xbox };
     let label = pad.label(b);
     match b {
-        A | B | X | Y | LeftStick | RightStick => {
+        A | B | X | Y | LeftStick => {
             pen.icon(Icon::PadFace, x, y);
             if let Some(l) = label {
                 // In the colours of the letters where the make has any.
-                let c = match (l, pad, b) { (_, PadKind::Nintendo | PadKind::Deck, _) | (_, _, LeftStick | RightStick) => WHITE, ("A", ..) => [140, 214, 104, 255], ("B", ..) => [244, 112, 98, 255], ("X", ..) => [120, 184, 250, 255], _ => [250, 212, 96, 255] };
+                let c = match (l, pad, b) { (_, PadKind::Nintendo | PadKind::Deck, _) | (_, _, LeftStick) => WHITE, ("A", ..) => [140, 214, 104, 255], ("B", ..) => [244, 112, 98, 255], ("X", ..) => [120, 184, 250, 255], _ => [250, 212, 96, 255] };
                 pen.text(x + 3., y + 2., l, c, On::Bare);
             } else if SHOP && let Some((rows, c)) = shape(b) {
                 for (j, row) in rows.iter().enumerate() { for (i, p) in row.bytes().enumerate() { if p == b'#' { pen.rect(r(x + 3. + i as f32, y + 3. + j as f32, 1., 1.), c); } } }
             }
         }
-        Lb | Rb | Lt | Rt | LeftClick | RightHold => {
+        Lb | Rb | Lt | Rt | LeftClick | RightClick | RightHold => {
             pen.nine(if matches!(b, Lt | Rt) { Nine::Trigger } else { Nine::Pad }, r(x, y, 17., 12.), WHITE);
             let l = label.unwrap_or_default();
             pen.text(x + ((17. - pen.width(l)) / 2.).ceil(), y + 2., l, WHITE, On::Bare);
@@ -92,4 +92,4 @@ pub fn pad_glyph(pen: &mut Pen, x: f32, y: f32, b: PadButton) -> f32 {
     }
     pad_width(b)
 }
-pub fn pad_width(b: PadButton) -> f32 { use PadButton::*; match b { Lb | Rb | Lt | Rt | LeftClick => 17., RightHold | YHold | BackHold => 38., LeftClickLt | LeftClickA | LeftClickB | LeftClickRb => 41., Start | Back => 13., _ => 11. } }
+pub fn pad_width(b: PadButton) -> f32 { use PadButton::*; match b { Lb | Rb | Lt | Rt | LeftClick | RightClick => 17., RightHold | YHold | BackHold => 38., LeftClickLt | LeftClickA | LeftClickB | LeftClickRb => 41., Start | Back => 13., _ => 11. } }

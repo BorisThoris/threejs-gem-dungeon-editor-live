@@ -38,6 +38,36 @@ fn the_jump_carries_momentum_and_the_load_and_bad_leg_take_height() {
 }
 
 #[test]
+fn the_jump_lifts_during_a_swing_and_sounds_once_at_takeoff() {
+    let mut w = World::lab(7);
+    w.mobs.clear();
+    w.step(&Input { attack: true, ..east() });
+    assert_eq!(w.player.act, Act::Attack);
+    w.events.clear();
+    let ground = w.player.z;
+    w.step(&Input { jump: true, ..east() });
+    assert!(w.player.z > ground && w.player.vz > 0., "the swing swallowed a jump");
+    steps(&mut w, 9, east());
+    assert!(w.player.z > ground + 0.3);
+    assert_eq!(w.events.iter().filter(|e| e.kind == Ev::Jump).count(), 1);
+    steps(&mut w, 55, Input::default());
+    assert_eq!((w.player.z, w.player.vz), (ground, 0.));
+    assert!(w.events.iter().any(|e| e.kind == Ev::Land));
+}
+
+#[test]
+fn the_jump_is_not_swallowed_by_a_riser_underfoot() {
+    let mut w = course();
+    w.lab_stand(4.99, 7.5);
+    let at = w.floor.idx(5.5, 7.5);
+    w.floor.ground[at] = 0.20;
+    w.player.vx = 2.5;
+    w.step(&Input { jump: true, ..east() });
+    assert!(w.player.x > 5. && w.player.z > 0.20 && w.player.vz > 0.,
+        "a shallow rise took the jump at ({}, {}), vertical speed {}", w.player.x, w.player.z, w.player.vz);
+}
+
+#[test]
 fn the_low_passage_checks_clearance_and_the_slide_spends_speed() {
     let mut w = course();
     steps(&mut w, 49, Input { sprint: true, ..east() });

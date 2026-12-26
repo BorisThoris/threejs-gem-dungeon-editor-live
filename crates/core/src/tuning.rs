@@ -4128,6 +4128,8 @@ pub mod item_use {
 
 /// Body clearance, launch and movement rates. Distances are in tiles and times in seconds.
 pub mod traversal {
+    /// Down far enough to see the boots without turning the camera over.
+    pub const LOOK_DOWN: f32 = -1.48;
     pub const LEAP: f32 = 4.65;
     pub const LOW_LEAP: f32 = 0.79;
     pub const BUFFER: f32 = 0.12;

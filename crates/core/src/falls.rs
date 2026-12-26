@@ -109,6 +109,8 @@ impl World {
         let p = &mut self.player;
         p.pz = p.z;
         let ground = self.floor.bears(p.x, p.y, p.z);
+        // A step under a rising foot lifts the point of takeoff without spending the jump.
+        if p.vz > 0. && p.z < ground && ground - p.z <= CLIMB + 1e-3 { p.z = ground; }
         // Set down somewhere else is not fallen there.
         if (!self.floor.tall && p.vz == 0.) || (p.x - p.stood.0).hypotenuse(p.y - p.stood.1) > SET_DOWN || p.z < ground {
             p.sent_by_friend = false;

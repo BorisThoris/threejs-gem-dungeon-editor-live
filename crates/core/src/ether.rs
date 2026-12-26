@@ -307,6 +307,7 @@ pub(crate) struct Lean { plan: &'static Plan, at: Vec<V>, runs: Vec<(u16, u32, u
 pub(crate) fn lean(f: Figure) -> &'static Lean {
     use std::sync::OnceLock;
     static ALL: [OnceLock<Lean>; Figure::ALL.len()] = [const { OnceLock::new() }; Figure::ALL.len()];
+    static OWN: [OnceLock<Lean>; crate::Delver::ALL.len()] = [const { OnceLock::new() }; crate::Delver::ALL.len()];
     let make = || {
         let plan = plan(f);
         let each = worth(f) / plan.slots.len() as f32;
@@ -320,6 +321,7 @@ pub(crate) fn lean(f: Figure) -> &'static Lean {
         l.print = plan.slots.iter().zip(&l.skin).fold(0x811c_9dc5, |h, (p, s)| [p.part as u32, p.zone as u32 | (p.worn as u32) << 8, u32::from_be_bytes([s.stuff as u8, s.rgb[0], s.rgb[1], s.rgb[2]]), s.glow as u32, s.worth.to_bits()].into_iter().fold(h, |h, n| (h ^ n).wrapping_mul(0x0100_0193).rotate_left(5)));
         l
     };
+    if f == Figure::OwnLimbs { return OWN[gem_matter::moves::own_class() as usize - Figure::Vagrant as usize].get_or_init(make); }
     match gem_matter::sheet::of(f) { Some(s) => s.keep(1, make), None => ALL[f as usize].get_or_init(make) }
 }
 impl Lean {

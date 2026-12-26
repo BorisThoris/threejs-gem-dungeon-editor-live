@@ -37,7 +37,9 @@ const fn hold(at: V, dir: V, edge: V, round: f32, elbow: V) -> Hold { Hold { at,
 
 /// A closed fist round z, thumb side up, knuckles towards x. `s` is 1 for a right hand. `trigger` straightens the forefinger along a trigger.
 fn fist(m: &mut Model, s: f32, r: f32, trigger: bool) {
-    m.on(if s < 0. { Zone::ArmL } else { Zone::ArmR });
+    let side = usize::from(s >= 0.);
+    m.view_grips[side][0] = Some(m.prims.len());
+    m.on([Zone::ArmL, Zone::ArmR][side]);
     let p = |x: f32, y: f32, z: f32| v(x, y * s, z);
     m.put(GLOVE, block(0.078, 0.042, 0.105, 0.035), p(-0.012, r + 0.045, 0.)).join_limb(0.05, GLOVE, p(-0.05, r + 0.045, -0.02), p(-0.12, r + 0.04, -0.03), 0.075, 0.066);
     // A plate over the back of the hand, riveted at the corners.
@@ -61,8 +63,30 @@ fn fist(m: &mut Model, s: f32, r: f32, trigger: bool) {
     m.limb(GLOVE.up(0.1), a, b, 0.040, 0.032).join_limb(0.015, GLOVE.up(0.1), b, b.lerp(c, 0.55), 0.031, 0.029).join_limb(0.005, TIP.up(0.2), b.lerp(c, 0.55), c, 0.025, 0.019);
 }
 
+/// Palm and cuff parts carried along by each grip motion, even while the weapon itself is bent.
+pub fn limb_anchors(f: Figure) -> [Option<(usize, usize)>; 2] {
+    use std::sync::{LazyLock, OnceLock};
+    type Anchors = [Option<(usize, usize)>; 2];
+    static ALL: LazyLock<Vec<OnceLock<Anchors>>> = LazyLock::new(|| Figure::ALL.iter().map(|_| OnceLock::new()).collect());
+    if !matches!(f, Figure::ArmLantern | Figure::ArmSword | Figure::ArmSpear | Figure::ArmAxe | Figure::ArmPistol
+        | Figure::ArmBlunderbuss | Figure::ArmShield | Figure::ArmMaul | Figure::ArmGreatsword | Figure::ArmBill
+        | Figure::ArmKnife | Figure::ArmPick | Figure::ArmStaff | Figure::ArmFlail | Figure::ArmBow | Figure::ArmBailiff
+        | Figure::ArmSurveyor | Figure::ArmRam | Figure::ArmCaster | Figure::ArmSatchelLeft | Figure::ArmSatchelRight) {
+        return [None; 2];
+    }
+    *ALL[f as usize].get_or_init(|| {
+        let mut m = Model::default();
+        crate::figure(&mut m, f, Act::Idle, 0.);
+        let first = |at| m.prims[..at].iter().map(|p| crate::grain::parts_of(&p.shape)).sum();
+        m.view_grips.map(|[palm, cuff]| Some((first(palm?), first(cuff?))))
+    })
+}
+
 /// Cuff, straps and sleeve, from the wrist towards an elbow somewhere off the screen.
 fn forearm(m: &mut Model, wrist: V, elbow: V) {
+    if matches!(m.zone, Zone::ArmL | Zone::ArmR) {
+        m.view_grips[usize::from(m.zone == Zone::ArmR)][1] = Some(m.prims.len());
+    }
     let (d, len) = (elbow - wrist, 0.95);
     m.within(wrist, aim(d, v(0., 0., 1.)), |m| {
         m.put(GLOVE.up(-0.2), Shape::Cone(0.066, 0.112, 0.085), v(0., 0., 0.085)).join(0.01, GLOVE.up(0.6), Shape::Ring(0.108, 0.013), v(0., 0., 0.168)).cut(SHADE, Shape::Cone(0.05, 0.10, 0.05), v(0., 0., 0.20));
@@ -427,7 +451,7 @@ fn gun(m: &mut Model, f: Figure, act: Act, t: f32) {
 const LEATHERS: Mat = mat(LEATHER).up(-1.0).pat(worn);
 const SOLE: Mat = mat(BLACK).up(0.8);
 /// The right leg, sole first: the knee comes up into sight, and the boot goes out from under it. It waits out of sight.
-fn kick(m: &mut Model, act: Act, t: f32) {
+pub(crate) fn kicking(act: Act, t: f32) -> (V, V, V) {
     // The ankle, the knee, and which way the toes point.
     const LOW: (V, V, V) = (v(0.70, 0.34, -1.55), v(0.45, 0.34, -1.10), v(0.9, 0.1, 0.3));
     let keys = [
@@ -441,7 +465,11 @@ fn kick(m: &mut Model, act: Act, t: f32) {
     ];
     let (i, u) = if act == Act::Attack { beat(t, 6, 3) } else { (0, 0.) };
     let (a, b) = (keys[i], keys[i + 1]);
-    let (at, knee, toe) = (a.0.lerp(b.0, u), a.1.lerp(b.1, u), a.2.lerp(b.2, u));
+    (a.0.lerp(b.0, u), a.1.lerp(b.1, u), a.2.lerp(b.2, u))
+}
+
+fn kick(m: &mut Model, act: Act, t: f32) {
+    let (at, knee, toe) = kicking(act, t);
     m.on(Zone::LegR);
     // Toes up z, the sole ahead towards x.
     m.within(at, aim(toe, v(1., 0., -0.4)), |m| {

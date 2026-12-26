@@ -19,7 +19,7 @@ pub struct Blueprint {
 pub(crate) const SPACING: f32 = 1.12;
 /// A cloth sways in this many bands, each a part of its own.
 const BANDS: usize = 4;
-fn parts_of(s: &Shape) -> usize { if let Shape::Cloth(_) = s { BANDS } else { 1 } }
+pub(crate) fn parts_of(s: &Shape) -> usize { if let Shape::Cloth(_) = s { BANDS } else { 1 } }
 /// Sway at the top and bottom of a band goes with the square of how far down it is; between, in a straight line.
 fn band(i: usize, h: f32, sway: (f32, f32)) -> (V, V) {
     let (a, b) = (i as f32 / BANDS as f32, (i + 1) as f32 / BANDS as f32);
@@ -91,23 +91,30 @@ async fn in_sight(f: Figure, rest: &[V], slots: &mut Vec<Slot>, spots: &mut Vec<
 const AT_ONCE: usize = 32;
 
 /// The same whether it is done in one go or a breath at a time.
-pub async fn blueprint(f: Figure) -> Blueprint {
+pub async fn blueprint(f: Figure) -> Blueprint { blueprint_at(f, false).await }
+
+pub(crate) async fn blueprint_at(f: Figure, limbs: bool) -> Blueprint {
+    if limbs { return sculpted_at(f, true).await; }
     if let Some(s) = crate::sheet::file(f) { return s.build().await.unwrap_or_else(|e| panic!("the sheet of {f:?}, {e}")); }
     if let Some(b) = crate::tree::blueprint(f).await { b } else if crate::elder::is(f) { crate::elder::blueprint(f).await } else { sculpted(f).await }
 }
-pub(crate) async fn sculpted(f: Figure) -> Blueprint {
+pub(crate) async fn sculpted(f: Figure) -> Blueprint { sculpted_at(f, false).await }
+
+async fn sculpted_at(f: Figure, limbs: bool) -> Blueprint {
     let mut m = Model::default();
     let (act, t) = rest(f);
-    figure(&mut m, f, act, t);
+    if limbs { crate::moves::limb_model(&mut m, f); } else { figure(&mut m, f, act, t); }
     m.seal();
     let k = scale(f);
     let near_eye = matches!(f, Figure::ArmLantern | Figure::ArmSword | Figure::ArmSpear | Figure::ArmAxe | Figure::ArmPistol | Figure::ArmBlunderbuss | Figure::LegKick | Figure::ArmShield) || (Figure::ArmMaul as u8..=Figure::ArmCaster as u8).contains(&(f as u8));
     // Whoever is talked to is looked in the face, and into a satchel one looks from as near: as fine as the marks painted on it.
     let faced = matches!(f, Figure::Smith | Figure::Lamplighter | Figure::Watcher | Figure::Outfitter) || crate::props::carried(f);
     // What lies open on the bench looks as loose as on the floor, where a grain is drawn no wider than it is.
-    let grain = if near_eye { GRAIN * 0.3 } else if f == Figure::Bench { GRAIN / crate::COVER } else if faced { GRAIN * 0.6 } else if crate::roots::is_run(f) { GRAIN * crate::roots::FINE } else { GRAIN * crate::green::coarse(f) };
+    let grain = if limbs { GRAIN * 0.52 } else if near_eye { GRAIN * 0.3 } else if f == Figure::Bench { GRAIN / crate::COVER } else if faced { GRAIN * 0.6 } else if crate::roots::is_run(f) { GRAIN * crate::roots::FINE } else { GRAIN * crate::green::coarse(f) };
     let gap = grain * SPACING / k;
-    let all: Vec<u16> = (0..m.groups.len() as u16).collect();
+    let zone = |g: u16| m.prims[m.groups[g as usize].from].zone;
+    let all: Vec<u16> = (0..m.groups.len() as u16)
+        .filter(|&g| !limbs || matches!(zone(g), Zone::ArmL | Zone::ArmR | Zone::LegR)).collect();
     let balls: Vec<(V, f32)> = m.spheres().collect();
     let mut slots: Vec<Slot> = vec![];
     // Where each slot is at rest, unscaled.
@@ -118,10 +125,12 @@ pub(crate) async fn sculpted(f: Figure) -> Blueprint {
     let mut seen = Cells::new(gap);
     let first: Vec<usize> = m.prims.iter().scan(0, |n, p| { let at = *n; *n += parts_of(&p.shape); Some(at) }).collect();
     let mut skin = vec![];
-    for (gi, g) in m.groups.iter().enumerate() {
-        let list = [gi as u16];
+    for &group in &all {
+        let gi = group as usize;
+        let g = &m.groups[gi];
+        let list = [group];
         // Who can cover or shade it at all.
-        let near: Vec<u16> = all.iter().copied().filter(|&o| (balls[o as usize].0 - balls[gi].0).len() < balls[o as usize].1 + balls[gi].1 + 0.45).collect();
+        let near: Vec<u16> = all.iter().copied().filter(|&o| (!limbs || zone(o) == zone(group)) && (balls[o as usize].0 - balls[gi].0).len() < balls[o as usize].1 + balls[gi].1 + 0.45).collect();
         // What it wears throws no shade on it: it may be gone.
         let bare: Vec<u16> = near.iter().copied().filter(|&o| !m.worn(o)).collect();
         let solid = stuff_of(m.prims[g.from].mat.ramp).unwrap_or(Stuff::Ash);
@@ -139,7 +148,7 @@ pub(crate) async fn sculpted(f: Figure) -> Blueprint {
                 if d > 0.3 * s || d < -0.3 * s - melt { continue; }
                 let n = slope(&m, &list, at);
                 if d.abs() > 0.02 * s { at = at - n * d; }
-                if at.2 < -0.02 && !near_eye || !seen.free(at, n, 0.55 * s, &spots, &faces) || m.buried(at, gi, &near, 1.2 * gap) { continue; }
+                if at.2 < -0.02 && !near_eye && !limbs || !seen.free(at, n, 0.55 * s, &spots, &faces) || m.buried(at, gi, &near, 1.2 * gap) { continue; }
                 // Where shapes meet, the one on top says what it is.
                 let i = id as usize;
                 let p = &m.prims[i];
@@ -160,12 +169,12 @@ pub(crate) async fn sculpted(f: Figure) -> Blueprint {
             }
         }
     }
-    dots(&m, &all, k, &first, &mut slots, &mut spots, &mut plate);
+    if !limbs { dots(&m, &all, k, &first, &mut slots, &mut spots, &mut plate); }
     if solid(f) { fill(&m, &all, k, gap, &first, &mut slots, &mut spots, &mut plate).await; }
     let rest: Vec<V> = m.prims.iter().map(|p| extent(&p.shape)).collect();
     if near_eye { in_sight(f, &rest, &mut slots, &mut spots, &mut plate).await; }
     breath().await;
-    if !slots.iter().any(|s| s.zone == Zone::Heart) {
+    if !limbs && !slots.iter().any(|s| s.zone == Zone::Heart) {
         // No heart of its own: what is nearest the middle of the body will do.
         let body: Vec<usize> = (0..slots.len()).filter(|&i| slots[i].zone == Zone::Torso).collect();
         let body = if body.is_empty() { (0..slots.len()).collect() } else { body };
