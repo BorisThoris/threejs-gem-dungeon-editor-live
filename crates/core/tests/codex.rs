@@ -122,6 +122,13 @@ fn show(w: &mut World, l: &mut Learnt, s: Stuff, t: Trait) {
                     play(w, l, 0.7, Input { attack: true, aim: Some(0.), pitch, ..still });
                     return;
                 }
+                // The rock of a cave, high and low, until a blow meets the bed that was asked for.
+                Stuff::Flint | Stuff::Limestone | Stuff::Sandstone | Stuff::Slate | Stuff::Coal | Stuff::Granite => {
+                    let x = { let (rock, x, _) = World::lab_rock(s).unwrap_or_else(|| panic!("no cave has a wall of {s:?}")); *w = rock; x };
+                    if ball { w.equip(Weapon::Pistol); w.player.x = x as f32 - 1.5; }
+                    for k in 0..30 { if l.knows(s, t) { break; } (w.player.ready_at, w.player.charges) = (0., 9); play(w, l, 0.8, Input { attack: true, aim: Some(0.), pitch: if k == 0 { if ball { -0.16 } else { -0.395 } } else { 0.3 - (k % 10) as f32 * 0.1 }, ..still }); }
+                    return;
+                }
                 Stuff::Iron | Stuff::Bone => { dummy(w, 9.5, 6.5, s == Stuff::Iron); (w.player.x, w.player.y) = (9.5, 6.5 + far); }
                 Stuff::Wood => { let i = w.floor.things.iter().position(|t| t.kind == ThingKind::Table).unwrap(); let (x, y) = (w.floor.things[i].x, w.floor.things[i].y); (w.player.x, w.player.y) = (x, y + far); }
                 Stuff::Stone => { w.lab_pillar(9.5, 6.5); (w.player.x, w.player.y) = (9.5, 6.5 + far); }

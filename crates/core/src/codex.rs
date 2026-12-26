@@ -44,6 +44,8 @@ fn walls(s: Stuff) -> bool {
     OF.get_or_init(|| {
         let mut v = vec![false; Stuff::ALL.len()];
         for b in { use Biome::*; [Timber, Stone, Moss, Cistern, Ember, Bone] } { v[crate::tread::faced(b) as usize] = true; }
+        // Of the ground only what a cave can stand in: the rest gives.
+        for s in crate::layers::Bed::ALL.into_iter().map(|b| b.stuff()).filter(|s| s.bears().breaks != gem_matter::breaks::Breaks::Gives) { v[s as usize] = true; }
         for look in (0..LOOKS).filter(|l| laid(*l)) { for g in page(look, Deep::Face).all() { v[g.stuff() as usize] = true; } }
         v
     })[s as usize]

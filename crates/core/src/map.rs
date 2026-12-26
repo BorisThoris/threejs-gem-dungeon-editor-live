@@ -238,6 +238,8 @@ pub struct Floor {
     pub made: Vec<crate::made::Making>,
     /// What the ground is like: see `crate::nature`.
     pub nature: crate::nature::Nature,
+    /// Rebuilt from the seed and placement. Neither is a second record of the world in a save.
+    pub(crate) rock_lie: Option<crate::lie::Lie>, pub(crate) layers: std::sync::OnceLock<crate::layers::Layers>,
     /// Only where there is a sky, empty below: the top of what is over a roofed tile, and what the ground is. See `crate::land`.
     pub over: Vec<f32>, pub soil: Vec<crate::land::Soil>,
     /// What it was built as, room by room: see `crate::place`.
@@ -262,7 +264,7 @@ pack!(Floor {
     seed, depth, w, h, tiles, flags, room_at, door_at, ceil, ground, rooms, doors, things, spawns, opened, start, exit, exit_room, toll, free_gems,
     made,
     nature, plan, over, soil, tall, treads, walls, decks, deck_at, rafts, springs, heaps, crumbs,
-} anew { place: Default::default(), anew: 0 });
+} anew { place: Default::default(), anew: 0, rock_lie: None, layers: Default::default() });
 
 pub fn is_solid(k: ThingKind) -> bool {
     use ThingKind::*;
@@ -571,7 +573,7 @@ pub(crate) fn blank(seed: u32, depth: u32, w: i32, h: i32, rooms: Vec<Room>) -> 
     Floor {
         seed, depth, w, h, tiles: vec![Tile::Void; n], flags: vec![0; n], room_at: vec![-1; n], door_at: vec![-1; n], ceil: vec![3.; n], ground: vec![0.; n], rooms, doors: vec![], things: vec![],
         spawns: vec![], opened: vec![], start: (0., 0.), exit: (0., 0.), exit_room: 0, toll: toll_for(depth), free_gems: 0, made: vec![],
-        nature: Default::default(), over: vec![], soil: vec![],
+        nature: Default::default(), rock_lie: None, layers: Default::default(), over: vec![], soil: vec![],
         plan: Default::default(),
         walls: Default::default(),
         springs: vec![],

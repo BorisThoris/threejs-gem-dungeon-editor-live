@@ -212,6 +212,7 @@ pub mod gathered;
 pub use data::*;
 pub use state::*;
 pub mod layers;
+mod rock;
 pub mod lie;
 pub mod breach;
 pub mod links;

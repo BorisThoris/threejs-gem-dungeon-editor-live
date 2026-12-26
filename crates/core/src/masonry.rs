@@ -516,10 +516,11 @@ impl World {
         let (mut left, mut felt) = (force, 0.);
         for (_, n, k) in near {
             let b = &self.floor.walls.of[n].blocks[k];
-            let (edge, size) = (b.of.row().edge * CUTS, b.size());
-            left -= self.wall_harm(n, k, left, edge, (s.0 as f32, s.1 as f32));
+            let (edge, size, sheets) = (b.of.row().edge * CUTS, b.size(), gem_matter::bank::sheets(b.of));
+            // Along a sheet a crack runs on by itself, and what is beside it has as much of the blow.
+            left -= self.wall_harm(n, k, left, edge, (s.0 as f32, s.1 as f32)) / if sheets { SHEETS } else { 1. };
             felt += size;
-            if left <= 0. || felt >= OUT_OF { break; }
+            if left <= 0. || felt >= OUT_OF * if sheets { SHEETS } else { 1. } { break; }
         }
     }
     /// A block takes harm, and is on its way `to` when it has had enough: it breaks, or is cut through if that takes less, which is
@@ -833,12 +834,55 @@ impl World {
             }
             self.floor.walls.wears += wears;
             self.floor.walls.of[n].busy = true;
-            if ash.is_empty() { continue; }
-            let h = self.floor.walls.of[ash[0].0].blocks[ash[0].1].span().0;
-            self.floor.walls.loose = true;
-            for (m, j) in &ash { self.wall_out(*m, *j); }
-            self.rain(bx as f32 + 0.5, by as f32 + 0.5, 0.5, h.larger(0.1), 8);
-            for (m, j) in ash { self.wall_after(m, j); }
+            self.wall_eaten(bx, by, ash);
+        } }
+    }
+    /// Those blocks are gone, and nothing of them falls.
+    fn wall_eaten(&mut self, x: i32, y: i32, gone: Vec<(usize, usize)>) {
+        let Some(first) = gone.first() else { return };
+        let h = self.floor.walls.of[first.0].blocks[first.1].span().0;
+        self.floor.walls.loose = true;
+        for (m, j) in &gone { self.wall_out(*m, *j); }
+        self.rain(x as f32 + 0.5, y as f32 + 0.5, 0.5, h.larger(0.1), 8);
+        for (m, j) in gone { self.wall_after(m, j); }
+    }
+    /// What lies in a pool and eats what a wall beside it is of goes into the foot of that, and is used up by it. It fizzes.
+    pub(crate) fn walls_dissolve(&mut self) {
+        if !self.sim.beat.is_multiple_of(BURNS_EVERY) || self.pools.runs == 0 { return; }
+        // One pass over the meetings, however many cells of water there are.
+        let mut bites = [false; gem_matter::Stuff::ALL.len()];
+        for &(s, _, how) in gem_matter::trial::meetings() { if how == gem_matter::Meet::Eat { bites[s as usize] = true; } }
+        let mut wet: Vec<(i32, i32, gem_matter::Stuff)> = self.pools.cells[..self.pools.runs].iter().filter(|c| bites[c.stuff as usize]).map(|c| { let (x, y) = self.pools.spot(c.at); (x as i32, y as i32, c.stuff) }).collect();
+        wet.sort_by_key(|w| (w.1, w.0, w.2 as usize));
+        wet.dedup();
+        for (x, y, s) in wet { for d in SIDES {
+            let (bx, by) = (x + d.0, y + d.1);
+            if self.pools.on(x, y, |o| o == s) < BITES || !self.wall_gives(bx, by) || self.building.weak_at(bx, by).is_some() { continue; }
+            let of = self.floor.faced((by * self.floor.w + bx) as usize);
+            if !gem_matter::bank::eats(s, of) { continue; }
+            let n = self.wall_laid(bx, by);
+            let top = self.floor.ground_at(x as f32 + 0.5, y as f32 + 0.5) + LAPS;
+            let (mut gone, mut bitten) = (vec![], false);
+            let (k, on) = axis((SIDES.iter().position(|q| *q == d).unwrap_or(0) + 2) % 4);
+            let all = self.wall_into(n);
+            for (m, j, b) in all.iter().filter(|b| b.2.span().0 < top) {
+                let before = |o: &Into| (if on { o.from[k] >= b.to[k] } else { o.to[k] <= b.from[k] }) && [1 - k, 2].iter().all(|i| o.from[*i] < b.to[*i] && o.to[*i] > b.from[*i]);
+                if all.iter().any(|o| before(&o.2)) { continue; }
+                let b = &mut self.floor.walls.of[*m].blocks[*j];
+                if !gem_matter::bank::eats(s, b.of) { continue; }
+                b.sound -= DISSOLVES * BURNS_EVERY as f32 * DT;
+                bitten = true;
+                if b.sound <= 0. { gone.push((*m, *j)); }
+                self.floor.walls.moves(*m);
+            }
+            if !bitten { continue; }
+            self.floor.walls.wears += 1;
+            self.floor.walls.of[n].busy = true;
+            self.pools.drain(x, y, BITES, |o| o == s);
+            let (fx, fy) = (x as f32 + 0.5 + d.0 as f32 * 0.4, y as f32 + 0.5 + d.1 as f32 * 0.4);
+            self.steam(fx, fy);
+            self.came(s, of, fx, fy);
+            self.wall_eaten(bx, by, gone);
         } }
     }
 

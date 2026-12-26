@@ -9,7 +9,7 @@ use crate::state::*;
 use crate::tuning::{EYE_H, FLOORS, picks::*};
 use crate::lost::Lost;
 use crate::takes::{Piece, apart, firm, holdable};
-use gem_matter::{Figure, Stuff, arms::Force, breaks::Breaks};
+use gem_matter::{Figure, Stuff, arms::Force, bank::{sparks, turns}, breaks::Breaks};
 
 /// As far as it is a point, and by its weight.
 fn goes_in(f: Force) -> f32 { if f.point < POINTED { 0. } else { f.point * f.weight.larger(0.).sqrt() } }
@@ -53,15 +53,18 @@ impl World {
     pub(crate) fn dug_at(&mut self, x: i32, y: i32, of: Stuff) {
         if self.digs() == 0. { return; }
         // It goes in instead of along, and that is easier on it.
-        if let Some(e) = &mut self.sim.edge { e.1 = KEEPS; }
+        self.point_wears(of);
         if self.building.weak_at(x, y).is_some() { return; }
         if !self.wall_gives(x, y) { return self.say("The point skids off. Too much rests on this for one block of it to come out."); }
         match of.bears().breaks {
             Breaks::Splinters => self.say("The point sticks in the wood. This wants an edge."),
             Breaks::Rings => self.say("The iron throws the point back."),
+            _ if turns(of) => self.say("The point turns on it. This is slow work, and hard on iron."),
             _ => {}
         }
     }
+    /// What a blow that goes in costs the point: little, but on what turns it as much as an edge loses that is drawn along stone.
+    fn point_wears(&mut self, of: Stuff) { if let Some(e) = &mut self.sim.edge { e.1 = if turns(of) { 1. } else { KEEPS }; } }
     /// Whoever looks up strikes the roof, if that comes before the wall. Says whether anything was met.
     pub(crate) fn roof_hewn(&mut self, damage: i32, reach: f32) -> bool {
         let (x, y, face, up) = (self.player.x, self.player.y, self.player.face, self.sim.pitch.tangent());
@@ -79,7 +82,7 @@ impl World {
         let h = top - self.floor.ground[i];
         if beam.is_some() { self.beam_worn(tx, ty, damage as f32 * self.digs_into(of) * ROOF); }
         else if !self.bay_worn(i, damage as f32 * self.digs_into(of) * ROOF) { self.say("Rock, as far up as it goes. A crumb of it comes down."); }
-        if let Some(e) = &mut self.sim.edge { e.1 = KEEPS; }
+        self.point_wears(of);
         self.struck_stuff(of, tx, ty, h - 0.05, damage);
         self.rain(tx, ty, 0.2, h - 0.05, CRUMBS);
         true
@@ -95,7 +98,7 @@ impl World {
     fn floor_struck(&mut self, x: f32, y: f32, damage: i32) {
         let g = self.underfoot(x, y);
         if g.wet.is_some() || self.pools.at(x, y).is_some_and(|p| p.1 > 0.05) { return self.say("The water takes the blow."); }
-        if let Some(e) = &mut self.sim.edge { e.1 = KEEPS; }
+        self.point_wears(g.stuff);
         self.struck_stuff(g.stuff, x, y, 0.03, damage);
         // What was rooted there comes out with the point.
         if self.floor.is_land() { self.green_trod(x, y, crate::tuning::sod::UPROOTS); }
@@ -161,6 +164,10 @@ impl World {
     pub(crate) fn struck_stuff(&mut self, of: Stuff, x: f32, y: f32, h: f32, damage: i32) {
         let wood = of.bears().breaks == Breaks::Splinters;
         if !wood && of.row().edge >= Stuff::Iron.row().edge { self.events.push(Event { kind: Ev::Clang, x, y, n: 0.25, h, ..Default::default() }); }
+        // The sparks fall at the foot of it, on whatever lies there. What is bound over the edge is what strikes.
+        let held = || gem_matter::plan(crate::blows::arm(self.player.weapon)).slots.iter().any(|s| s.zone == gem_matter::Zone::Held && s.stuff.goes().metal);
+        let iron = !self.sim.fist && self.player.gear.bound.edges[self.player.weapon as usize].map_or_else(held, |e| e.stuff.goes().metal);
+        if iron && sparks(of) { self.ignite_by(x, y, 0., crate::blame::Spark::You); }
         self.events.push(Event { kind: Ev::Chip, x, y, n: if wood { Figure::Crate } else { Figure::Pillar } as usize as f32, h, cells: damage.max(0) as u64 * 40, mob: None });
     }
 

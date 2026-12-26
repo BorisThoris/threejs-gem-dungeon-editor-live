@@ -13,10 +13,20 @@ impl Floor {
     pub fn look_of(&self, x: f32, y: f32, z: f32, out: (i32, i32)) -> usize { self.faced_at(x, y, z, out) as usize }
     /// What a wall is of at that point of its face: of the very grain where it is shown as it was laid, and else what most of it is.
     pub fn shows_at(&self, x: f32, y: f32, z: f32, out: (i32, i32)) -> Stuff {
+        if let Some(s) = self.rock_behind(x, y, z, out) { return s; }
         let look = self.look_of(x, y, z, out);
         if lay::laid(look) { lay::wall(look, lay::along(out, x, y), z, 0).stuff() } else { crate::tread::faced(self.faced_at(x, y, z, out)) }
     }
+    /// What a wall that nobody laid is of there: the bed it is in.
+    pub(crate) fn rock_behind(&self, x: f32, y: f32, z: f32, out: (i32, i32)) -> Option<Stuff> {
+        let (x, y) = (x - out.0 as f32 * BEHIND, y - out.1 as f32 * BEHIND);
+        if x < 0. || y < 0. || x >= self.w as f32 || y >= self.h as f32 { return None; }
+        let i = self.idx(x, y);
+        (!self.tiles[i].open() && self.bare(i)).then(|| self.rock_at(x, y, z))
+    }
 }
+/// So far behind the point where something met a face it is asked what is there, in tiles.
+const BEHIND: f32 = 0.15;
 
 #[cfg(test)]
 mod tests {

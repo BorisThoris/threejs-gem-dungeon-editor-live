@@ -280,10 +280,12 @@ impl World {
     fn fired(&self, at: u32) -> f32 {
         let (x, y) = self.pools.spot(at);
         let off = |t: i32, p: f32| (t as f32 - p).larger(p - t as f32 - 1.).larger(0.);
-        let fires = self.fires.iter().filter(|f| f.heat > 0.35).map(|f| degrees(ALIGHT) - off(f.x, x).hypotenuse(off(f.y, y)) * FIRE_FADES);
+        let fires = self.fires.iter().filter(|f| f.heat > 0.35).map(|f| degrees(ALIGHT) + self.fierce_on(f.x, f.y) - off(f.x, x).hypotenuse(off(f.y, y)) * FIRE_FADES);
         let glows = (0..4).filter_map(|d| self.pools.place(self.pools.beside(at, d)?)).map(|i| self.pools.cells[i].stuff).filter(|s| sears(*s)).map(|s| s.row().warmth.comes);
         fires.chain(glows).fold(self.sky_air(x, y), Alike::larger)
     }
+    /// By how much a fire on a tile is hotter for what it eats there.
+    fn fierce_on(&self, tx: i32, ty: i32) -> f32 { self.pools.tile(tx, ty).filter_map(|c| self.pools.place(c)).map(|i| gem_matter::bank::fierce(self.pools.cells[i].stuff)).fold(0., Alike::larger) }
     /// What bakes grows hot beside a fire, as slowly as its row says, and in the end it is that instead. While water is in it, it
     /// grows no hotter than water does, and there it bursts.
     pub(crate) fn bakes(&mut self, i: usize, secs: f32) {

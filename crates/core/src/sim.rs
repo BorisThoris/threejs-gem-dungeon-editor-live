@@ -241,6 +241,7 @@ impl World {
         let fell = if self.breaks() && depth > 1 && depth <= FLOORS && !self.sim.lab { self.fell_out(&floor) } else { vec![] };
         self.floor = self.cut_ways(floor);
         self.floor.place = crate::places::PlaceId::of(depth, self.cycle);
+        self.floor.rock_lie = self.lie_here();
         self.landing_dig();
         if depth > 0 { crate::support::rig(&mut self.floor); }
         let (crumbs, off) = self.floor.finds_out(known);
@@ -571,6 +572,7 @@ impl World {
         self.seeps_step();
         self.walls_step();
         self.walls_burn();
+        self.walls_dissolve();
         self.beams_burn();
         self.events_step();
         self.ground_step();

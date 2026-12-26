@@ -66,6 +66,7 @@ impl World {
     /// What a wall is of behind its face, `h` above the ground before it, and its colour there. `out` is the way that face looks.
     pub(crate) fn wall_of(&self, x: f32, y: f32, h: f32, out: (i32, i32)) -> (Stuff, [u8; 3]) {
         let high = self.floor.ground_at(x + out.0 as f32 * 0.6, y + out.1 as f32 * 0.6) + h;
+        if let Some((s, rgb)) = self.floor.rock_behind(x, y, high, out).and_then(|s| Some((s, s.rgb()?))) { return (s, rgb); }
         let l = lay::wall(self.floor.look_of(x, y, high, out), lay::along(out, x, y), high, 1);
         (l.stuff(), l.rgb)
     }
@@ -92,7 +93,7 @@ impl World {
     }
     /// Filings, where something as hard as iron meets iron or stone; on wood and flesh there are none. `k`: how hard, 0 to 1.
     pub(crate) fn strikes_fire(&mut self, on: Stuff, at: (f32, f32, f32), way: Option<f32>, k: f32) {
-        if on.ring().hard < STRIKES || on == Stuff::Gem { return; }
+        if on.ring().hard < STRIKES || on.breaks() == gem_matter::breaks::Breaks::Shatters && !gem_matter::bank::sparks(on) { return; }
         self.off(Flakes { of: Stuff::Iron, rgb: colour(Stuff::Iron), lost: (FILINGS * k.clamp(0.1, 1.)) as u32, speed: 1.8 + 2.6 * k, up: 1.1, how: How::Glowing }, at, way);
     }
     /// So many grains of it fly off alight.

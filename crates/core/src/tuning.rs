@@ -2174,6 +2174,12 @@ pub mod masonry {
     pub const ALONE: f32 = 0.3;
     /// So much of a wall at the most feels one blow, in blocks of half a tile each way.
     pub const OUT_OF: f32 = 4.;
+    /// How many times as much wall a blow reaches in what comes away in sheets.
+    pub const SHEETS: f32 = 3.;
+    /// What eats rock: how much of a block in a second, how high over the pool, and how much of it goes each time, in full cells.
+    pub const DISSOLVES: f32 = 0.06;
+    pub const LAPS: f32 = 0.4;
+    pub const BITES: f32 = 0.12;
     /// So many seconds after a blow, and so near to it, what comes down is still the work of whoever struck.
     pub const AT_IT: f32 = 4.;
     pub const AT_IT_R: f32 = 2.;

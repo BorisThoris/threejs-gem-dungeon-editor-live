@@ -243,6 +243,28 @@ impl World {
         self.sim.rng = dice;
         is
     }
+    /// Somebody with a pick, a step to the west of a cave's wall of that, on dry and level ground; and which tile that wall is.
+    pub fn lab_rock(of: gem_matter::Stuff) -> Option<(World, i32, i32)> {
+        (1..=crate::tuning::FLOORS).flat_map(|depth| (0..60).map(move |seed| (depth, seed))).find_map(|(depth, seed)| {
+            let mut f = Floor::cavern(seed);
+            f.depth = depth;
+            let at = |x: i32, y: i32| (y * f.w + x) as usize;
+            let free = |i: usize| f.tiles[i] == Tile::Floor && f.flags[i] & SOLID == 0;
+            let spots: Vec<(i32, i32)> = (2..f.h - 2).flat_map(|y| (4..f.w - 2).map(move |x| (x, y))).filter(|&(x, y)| f.tiles[at(x, y)] == Tile::Wall && f.faced(at(x, y)) == of
+                // A seam may be only a quarter of a tile deep. Aim at the exposed face as well as asking what bears it.
+                && f.shows_at(x as f32 - 0.05, y as f32 + 0.5, f.ground_at(x as f32 - 0.05, y as f32 + 0.5) + 1., (-1, 0)) == of
+                && (1..3).all(|k| free(at(x - k, y))) && (f.ground[at(x - 1, y)] - f.ground[at(x - 2, y)]).abs() < 0.2).collect();
+            if spots.is_empty() { return None; }
+            let mut w = World::lab_on(f);
+            w.mobs.clear();
+            let (x, y) = spots.into_iter().find(|&(x, y)| w.wall_gives(x, y) && !w.floor.things.iter().any(|t| (t.x - x as f32).hypotenuse(t.y - y as f32) < 2.))?;
+            w.lab_pick();
+            let z = w.floor.ground_at(x as f32 - 0.6, y as f32 + 0.5);
+            let p = &mut w.player;
+            (p.x, p.y, p.px, p.py, p.z, p.face, p.safe_until) = (x as f32 - 0.6, y as f32 + 0.5, x as f32 - 0.6, y as f32 + 0.5, z, 0., f32::MAX);
+            Some((w, x, y))
+        })
+    }
     /// Pours something out where the inspector points.
     pub fn lab_pour(&mut self, stuff: gem_matter::Stuff, x: f32, y: f32) {
         if stuff.row().grows.is_some() { self.growth_sow(stuff, x, y, 14.); }

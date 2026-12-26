@@ -84,6 +84,8 @@ pub fn laid(b: Biome) -> (Stuff, bool) {
     match b { Biome::Timber => (Stuff::Wood, true), Biome::Moss => (Stuff::Cloth, false), Biome::Ember => (Stuff::Ash, false), Biome::Bone => (Stuff::Bone, false), Biome::Stone | Biome::Cistern => (Stuff::Stone, false) }
 }
 
+/// How high over the ground a wall of rock is asked what it is of.
+const HAND: f32 = 1.;
 /// What the walls of a biome are faced with.
 pub(crate) fn faced(b: Biome) -> Stuff { match b { Biome::Timber => Stuff::Wood, Biome::Cistern | Biome::Ember => Stuff::Brick, Biome::Stone | Biome::Moss | Biome::Bone => Stuff::Stone } }
 impl Floor {
@@ -97,13 +99,20 @@ impl Floor {
         round.peek().is_some() && round.all(rock)
     }
     /// What the walls and the roof at a tile show.
-    pub fn faced(&self, i: usize) -> Stuff { if self.bare(i) { Stuff::Stone } else { faced(self.built_at(i)) } }
+    pub fn faced(&self, i: usize) -> Stuff { if self.bare(i) { self.rocks(i) } else { faced(self.built_at(i)) } }
+    /// The rock of a tile, as high up as a hand reaches: of a wall over whatever ground it stands by.
+    fn rocks(&self, i: usize) -> Stuff {
+        let (x, y) = (i as i32 % self.w, i as i32 / self.w);
+        let by = |i: usize| self.tiles[i].open().then(|| self.ground[i]);
+        let g = by(i).or_else(|| [(1, 0), (0, 1), (-1, 0), (0, -1)].into_iter().map(|d| (x + d.0, y + d.1)).filter(|p| p.0 >= 0 && p.1 >= 0 && p.0 < self.w && p.1 < self.h).find_map(|p| by((p.1 * self.w + p.0) as usize)));
+        self.rock_at(x as f32 + 0.5, y as f32 + 0.5, g.unwrap_or(0.) + HAND)
+    }
 }
 
 impl World {
     /// What is underfoot at a point.
     pub fn underfoot(&self, x: f32, y: f32) -> Ground {
-        let (stuff, hollow) = if let Some(l) = self.sod_at(x, y) { (l.is.stuff(), false) } else if self.floor.bare(self.floor.idx(x, y)) { (Stuff::Stone, false) } else { laid(self.floor.laid_at(x, y)) };
+        let (stuff, hollow) = if let Some(l) = self.sod_at(x, y) { (l.is.stuff(), false) } else if self.floor.bare(self.floor.idx(x, y)) { (self.floor.rock_at(x, y, self.floor.bare_at(x, y) - 0.05), false) } else { laid(self.floor.laid_at(x, y)) };
         let on = |t: &&Thing| !t.gone && t.kind == ThingKind::Flag && t.state == 1 && (t.x - x).abs() < 0.5 && (t.y - y).abs() < 0.5;
         let cracked = self.floor.things.iter().find(on).is_some();
         let dry = Ground { stuff, hollow, cracked, wet: None };
