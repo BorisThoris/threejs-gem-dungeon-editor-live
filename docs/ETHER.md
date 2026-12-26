@@ -520,6 +520,8 @@ Where a stream is close to the delver, its current carries waves and foam. Water
 
 **Excavating cave ceilings.** A pick or blast can remove rock from the lowest exposed bed above a cave. The cut increases the headroom at that tile. The excavated rock falls into the room as rubble, and the remaining beds carry the new load. The cut and the debris persist across saves.
 
+**Breaking through from below.** When excavation in a cave reaches the underside of an open dungeon floor above, the remaining paving falls and both rooms share one shaft. The opening uses surveyed world coordinates and can wake the upper room while the player stays in the cave. Locked room boundaries and lined stairs still bear the floor.
+
 **Surface wall materials.** The layout that places each wall also chooses how it is built. The timber on a generated doorway stays timber on both sides and after a blow. A wall's saved masonry plot supplies the material for its blocks, collision, and exposed faces. The garden gate has a seed-chosen stone roof borne by its two stone jambs. Removing both jambs makes the lintel fall as stone and opens the gate to the sky.
 
 **The cave under the eastern crag.** The survey looks for a dry apron where the crag meets the lake approach. The road and the cave use the same mouth. Chambers are cut to the local rock crown with enough headroom to reach the stair and rock left over the roof. Where the survey finds no dry apron wide enough, it uses the usual approach and cuts the entrance there.

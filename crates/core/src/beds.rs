@@ -649,7 +649,7 @@ impl World {
     /// Send their edits once the original floor and its peers are back.
     pub(crate) fn send_surface_cuts(&mut self) {
         if self.sim.nobody { return; }
-        if self.sim.surface_cuts.is_empty() && self.sim.surface_openings.is_empty() { return; }
+        if self.sim.surface_cuts.is_empty() && self.sim.surface_openings.is_empty() && self.sim.cave_openings.is_empty() { return; }
         for cut in std::mem::take(&mut self.sim.surface_cuts) {
             cut.applies_to(&mut self.floor);
             for l in &mut self.sim.links.awake {
@@ -663,6 +663,7 @@ impl World {
             }
         }
         if !self.sim.surface_openings.is_empty() { self.finish_surface_openings(); }
+        for (under, tile) in std::mem::take(&mut self.sim.cave_openings) { self.open_cave_shaft(under, tile); }
     }
 
     fn country<'a>(&'a mut self, nearby: NearbyFloors<'a>) -> Country<'a> {
@@ -722,6 +723,20 @@ impl World {
             (b.cols[c as usize], b.tops[c as usize], b.water[c as usize], b.sky[c as usize]) = (over.beds, over.top, over.water, over.sky);
             (b.look, b.still, b.rev) = (true, false, b.rev + 1);
         }
+        if let Some((sill, top)) = self.cave_sill((x, y), nearby) {
+            let b = &mut self.floor.beds;
+            let high = b.tops[c as usize];
+            let sill = z_of(sill);
+            if high > sill && high <= z_of(top) + TILE / lie::CELLS / 2 && b.under(c) <= sill {
+                b.trim(c as usize, sill);
+                if b.cols[c as usize].is_empty() {
+                    if !b.open(x, y) { b.opens(x, y); }
+                    self.bed_exposed(c, tile);
+                    return None;
+                }
+            }
+            if b.open(x, y) && b.cols[c as usize].is_empty() { self.sim.cave_openings.push((self.floor.place, tile)); }
+        }
         self.floor.beds.over(x, y).first().map(|b| b.of.row().stuff)
     }
     /// Take a share of the exposed bed. The next bed remains on its own supports.
@@ -741,6 +756,9 @@ impl World {
         self.floor.ceil[tile] = self.floor.beds.under(c) as f32 / TILE as f32;
         self.floor.opened.push(tile);
         if !self.sim.dirty { self.sim.dirty = self.walk_changed_at(tile); }
+        if self.breaks() && self.depth > 1 && self.floor.beds.cols[c as usize].is_empty() {
+            self.sim.cave_openings.push((self.floor.place, tile));
+        }
     }
     pub(crate) fn beds_step(&mut self) {
         if self.floor.beds.none() { return; }

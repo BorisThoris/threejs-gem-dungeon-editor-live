@@ -17,7 +17,78 @@ use gem_matter::same::Alike;
 use crate::tuning::{FLOORS, building::ROOF_HEARD, ground::WHOLE, lie::CELLS, links::*};
 use std::mem::take;
 
+impl Floor {
+    /// A floor that a cave can reach, and the underside where its paving begins.
+    fn shaft_lip(&self, x: i32, y: i32) -> Option<(usize, f32)> {
+        if !self.inside(x, y) { return None; }
+        let i = (y * self.w + x) as usize;
+        if self.tiles[i] != Tile::Floor || self.door_at[i] >= 0 || self.deck_over(i).is_some()
+            || self.steps_in(i).is_some() || self.lining_at(i).is_some() || crate::picks::shuts(self, i)
+        { return None; }
+        let sill = self.paving_in_tile(x, y).iter().fold(self.bed(i), |z, p| z.smaller(p.from[2]));
+        Some((i, sill))
+    }
+}
+
 impl World {
+    /// Where an edited floor is, whether or not its simulation is awake.
+    fn shaft_floor(&self, id: PlaceId) -> Option<&Floor> {
+        if self.floor.place == id { return Some(&self.floor); }
+        self.links().awake.iter().find(|l| l.floor.place == id).map(|l| &l.floor).or_else(|| self.asleep.floor(id))
+    }
+
+    /// The upper floor's underside and top over a cave tile, in the cave's heights.
+    pub(crate) fn cave_sill(&self, (x, y): (i32, i32), nearby: crate::links::NearbyFloors<'_>) -> Option<(f32, f32)> {
+        if !self.breaks() || self.depth <= 1 { return None; }
+        let upper = PlaceId::of(self.depth - 1, self.cycle);
+        let a = self.links().lie(upper);
+        let b = self.lie_here()?;
+        let o = b.over(x, y);
+        let (x, y) = a.under(o.0, o.1);
+        let f = nearby.floor(upper).or_else(|| self.shaft_floor(upper))?;
+        let (i, bottom) = f.shaft_lip(x, y)?;
+        let dz = (a.nought - b.nought) as f32 / CELLS as f32;
+        Some((bottom + dz, f.bed(i) + dz))
+    }
+
+    /// A cave has reached an occupied column of the world. Check the current geometry before changing either floor.
+    pub(crate) fn open_cave_shaft(&mut self, under: PlaceId, tile: usize) {
+        if !self.breaks() { return; }
+        let Some(f) = self.shaft_floor(under) else { return };
+        if !(2..=FLOORS).contains(&f.depth) || tile >= f.tiles.len() { return; }
+        let q = (tile as i32 % f.w, tile as i32 / f.w);
+        if !f.wild(q.0, q.1) || !f.beds.open(q.0, q.1) || !f.beds.over(q.0, q.1).is_empty()
+            || f.roof_holes.binary_search(&tile).is_ok() { return; }
+        let over = PlaceId::of(f.depth - 1, self.cycle);
+        let (a, b) = (self.links().lie(over), self.links().lie(under));
+        let o = b.over(q.0, q.1);
+        let (ux, uy) = a.under(o.0, o.1);
+        let roof = f.ceil[tile] + b.nought as f32 / CELLS as f32;
+        let Some(f) = self.shaft_floor(over) else { return };
+        let Some((u, sill)) = f.shaft_lip(ux, uy) else { return };
+        let sill = sill + a.nought as f32 / CELLS as f32;
+        let ground = f.bed(u) + a.nought as f32 / CELLS as f32;
+        let half = 0.5 / CELLS as f32;
+        if roof < sill - half || roof > ground + half || self.links().hole_at(over, ux as f32 + 0.5, uy as f32 + 0.5) { return; }
+        // The last geological bed stops where the laid floor starts. An older cut may already include its volume.
+        let paving = roof <= sill + 1. / crate::beds::TILE as f32;
+        let at = (ground * CELLS as f32).floor() as i32;
+        let high = at as f32 / CELLS as f32;
+        for id in [over, under] {
+            if let Some(l) = self.asleep.wakes(id) { self.sim.links.awakens(l); }
+        }
+        self.sim.links.holes.push(Hole { over, under, x: o.0, y: o.1, w: 1, h: 1, at });
+        self.place_within(over, |w| {
+            let deep = w.floor_breaks(u, high - a.nought as f32 / CELLS as f32 - WELL, paving, false);
+            w.brink_goes(u, deep);
+            w.emit(Ev::GroundGives, ux as f32 + 0.5, uy as f32 + 0.5, 0.);
+            w.noise(ux as f32 + 0.5, uy as f32 + 0.5, ROOF_HEARD, true);
+        });
+        self.place_within(under, |w| {
+            w.roof_breaks(q, high - b.nought as f32 / CELLS as f32 + OPEN, false);
+            w.sim.links.bind_floor(&mut w.floor);
+        });
+    }
     /// Whether ground that gives way in this run opens onto what is under it. Then every place stays as it is left, or there would be nothing there.
     pub fn breaks(&self) -> bool { self.links().breaks }
     /// To be said before the first step. Said again it changes nothing, as a tape does that says it where it began.
@@ -191,7 +262,6 @@ impl World {
     /// The ground of a tile gives way. If something is open right under it, or so close that the rest goes along, there is a hole from now on; if not, it
     /// is a pit, and what is at the bottom of that is rock. Thin ground has a hollow under it, however deep.
     fn opens_up(&mut self, tile: usize, hollow: bool) -> bool {
-        let (x, y) = (tile as i32 % self.floor.w, tile as i32 / self.floor.w);
         if !self.below_wakes() { return false; }
         let (from, to) = (self.floor.place, PlaceId::of(self.depth + 1, self.cycle));
         let (a, b) = (self.links().lie(from), self.links().lie(to));
@@ -202,26 +272,34 @@ impl World {
         // One is through half way between the two.
         let at = ((ground + roof) * 0.5 * CELLS as f32).floor() as i32;
         let high = at as f32 / CELLS as f32;
+        self.sim.links.holes.push(Hole { over: from, under: to, x: o.0, y: o.1, w: 1, h: 1, at });
+        let deep = self.floor_breaks(tile, high - a.nought as f32 / CELLS as f32 - WELL, true, true);
+        self.place_within(to, |w| {
+            w.roof_breaks(q, high - b.nought as f32 / CELLS as f32 + OPEN, true);
+            w.sim.links.bind_floor(&mut w.floor);
+        });
+        self.brink_goes(tile, deep);
+        true
+    }
+    /// The upper mouth of a shaft, with whatever was still there going down.
+    fn floor_breaks(&mut self, tile: usize, low: f32, paving: bool, rock: bool) -> f32 {
+        let (x, y) = (tile as i32 % self.floor.w, tile as i32 / self.floor.w);
         let top = self.floor.ground[tile];
-        let laid = (!self.floor.is_country()).then(|| self.floor.paving_in_tile(x, y));
+        let country = self.floor.is_country();
+        let laid = (paving && !country).then(|| self.floor.paving_in_tile(x, y));
         self.floor.tall = true;
-        self.floor.ground[tile] = high - a.nought as f32 / CELLS as f32 - WELL;
+        self.floor.ground[tile] = low;
         self.floor.opened.push(tile);
         self.sim.dirty = true;
-        if let Some(laid) = laid {
+        if let Some(laid) = laid && (rock || !laid.is_empty()) {
             self.paving_falls(tile, top, &laid);
-        } else {
+        }
+        if country {
             // The soil above the bay already went into spoil. Keep the shaft's lip separate from the surrounding slopes.
             self.floor.soil[tile] = crate::land::Soil::Built;
         }
-        self.sim.links.holes.push(Hole { over: from, under: to, x: o.0, y: o.1, w: 1, h: 1, at });
         self.sim.links.bind_floor(&mut self.floor);
-        self.place_within(to, |w| {
-            w.roof_breaks(q, high - b.nought as f32 / CELLS as f32 + OPEN);
-            w.sim.links.bind_floor(&mut w.floor);
-        });
-        self.brink_goes(tile, top - self.floor.ground[tile]);
-        true
+        top - low
     }
     /// What stood or lay there goes along: what stands breaks up, and what somebody may pick up falls from where it lay, `deep` over what is under it
     /// now, and through the hole as everything does.
@@ -244,12 +322,12 @@ impl World {
         self.fires.retain(|f| (f.x, f.y) != (x, y));
     }
     /// And so it looks from below: stone comes down, and there is a shaft where it was.
-    fn roof_breaks(&mut self, (x, y): (i32, i32), high: f32) {
+    fn roof_breaks(&mut self, (x, y): (i32, i32), high: f32, slab: bool) {
         let tile = (y * self.floor.w + x) as usize;
         let (mx, my, top) = (x as f32 + 0.5, y as f32 + 0.5, self.floor.ceil[tile]);
         self.floor.tall = true;
         // A piece counts its height from the ground it is over.
-        if !self.building.fallen.contains(&tile) { self.slab_falls(mx, my, top - self.floor.ground[tile], tile); }
+        if slab && !self.building.fallen.contains(&tile) { self.slab_falls(mx, my, top - self.floor.ground[tile], tile); }
         self.bay_out(tile);
         self.floor.ceil[tile] = high;
         self.floor.opened.push(tile);
@@ -281,6 +359,76 @@ impl World {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_cave_dug_upward_opens_the_generated_room_above() {
+        let (mut w, tile, upper, ux, uy) = (0..12).find_map(|seed| {
+            let mut w = World::new(seed, crate::Delver::ALL[0]).with_breaks();
+            w.lab_goes(2);
+            w.lab_goes(3);
+            let upper = PlaceId::of(2, w.cycle);
+            let a = w.links().lie(upper);
+            let b = w.links().lie(w.floor.place);
+            let offset = (a.nought - b.nought) as f32 / CELLS as f32;
+            let f = w.asleep.floor(upper)?.clone();
+            for tile in 0..w.floor.tiles.len() {
+                let (x, y) = (tile as i32 % w.floor.w, tile as i32 / w.floor.w);
+                let o = b.over(x, y);
+                let (ux, uy) = a.under(o.0, o.1);
+                if !w.floor.wild(x, y) { continue; }
+                let Some((i, sill)) = f.shaft_lip(ux, uy) else { continue };
+                let above = sill + offset;
+                if sill >= f.bed(i) || !(0.5..3.).contains(&(above - w.floor.ceil[tile])) { continue; }
+                if w.cave_roof_stuff(tile, Default::default()).is_none() { continue; }
+                let top = w.floor.beds.top(x, y)? as f32 / crate::beds::TILE as f32;
+                if (top - above).abs() <= 0.5 / CELLS as f32 { return Some((w, tile, upper, ux, uy)); }
+            }
+            None
+        }).expect("a generated cave that reaches the floor of a room above");
+        let (x, y) = (tile as i32 % w.floor.w, tile as i32 / w.floor.w);
+        let (lx, ly) = (x as f32 + 0.5, y as f32 + 0.5);
+        let (ux, uy) = (ux as f32 + 0.5, uy as f32 + 0.5);
+        let lower = w.floor.place;
+        w.mobs.clear();
+        w.lab_stand(lx, ly);
+        w.cave_roof_bitten(tile, 0.125);
+        w.step(&Input::default());
+        assert!(w.links().holes.is_empty(), "a partial cut stays a recess");
+        let mut away = w.clone();
+        away.lab_wakes();
+        assert!(away.walks_over(2), "the player can return upstairs while the cave still exists");
+        for mut w in [w, away] {
+            let here = w.floor.place;
+            for _ in 0..32 {
+                if !w.links().holes.is_empty() { break; }
+                assert_eq!(w.place_within(lower, |w| w.cave_roof_bitten(tile, 0.25)), Some(()));
+            }
+            w.step(&Input::default());
+            let [hole] = w.links().holes.as_slice() else { panic!("the final cut should open exactly one shaft"); };
+            let hole = *hole;
+            assert_eq!(w.floor.place, here, "opening a shaft leaves the player where they were");
+            assert_eq!((hole.over, hole.under), (upper, lower));
+            assert!(w.links().hole_at(upper, ux, uy));
+            let lower_plane = (hole.at - w.links().lie(lower).nought) as f32 / CELLS as f32;
+            let upper_plane = (hole.at - w.links().lie(upper).nought) as f32 / CELLS as f32;
+            let mut back = World::resume(&w.save_exact()).expect("both ends of the new shaft save");
+            assert_eq!(back.links().holes, w.links().holes);
+            assert_eq!(back.place_within(lower, |w| {
+                w.roof_holes().contains(&tile) && w.floor.stands_at([lx, ly, lower_plane + OPEN + 0.05]).is_none()
+            }), Some(true));
+            assert_eq!(back.place_within(upper, |w| {
+                w.floor.stands_at([ux, uy, upper_plane - WELL - 0.05]).is_none()
+            }), Some(true));
+            if here == lower {
+                // A delver propelled up to the opening reaches the same column in the upper room.
+                back.player.z = lower_plane + 0.05 - crate::tuning::EYE_H;
+                back.player.vz = 1.;
+                back.player_goes_through();
+                assert_eq!(back.floor.place, upper);
+                assert!((back.player.x - ux).abs() < 0.01 && (back.player.y - uy).abs() < 0.01);
+            }
+        }
+    }
     use gem_matter::Stuff;
     use gem_matter::same::Same;
     fn surface_with_room() -> (World, usize, (i32, i32), f32) {

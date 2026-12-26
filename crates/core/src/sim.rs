@@ -122,6 +122,8 @@ pub struct Hidden {
     pub(crate) surface_cuts: Vec<crate::beds::SurfaceCut>,
     /// Surface tiles where a cut has reached a roof and the shaft can open once the peers return.
     pub(crate) surface_openings: Vec<usize>,
+    /// Cave ceilings awaiting the floor above once the peers return.
+    pub(crate) cave_openings: Vec<(crate::places::PlaceId, usize)>,
 }
 crate::pack::pack!(Hidden {
     rng, walk, thru, shun, deaf, dirty, rev, to_player, to_target, to_lure, to_nest, player_key, target_key, noises, stride, loud_at, struck, still, lamp_for,
@@ -145,7 +147,7 @@ crate::pack::pack!(Hidden {
     // Only for whoever draws what fell between two steps: what has no line in it is drawn where it is.
     trail: Default::default(),
     // Between two steps the player is somewhere.
-    nobody: false, cries: vec![], surface_cuts: vec![], surface_openings: vec![],
+    nobody: false, cries: vec![], surface_cuts: vec![], surface_openings: vec![], cave_openings: vec![],
 });
 /// A floor that is being drawn. A copy of the world draws its own.
 #[derive(Default)]
@@ -267,7 +269,7 @@ impl World {
             rng: Some(Rng::named(self.seed, &format!("play{depth}:{}", self.cycle))), dirty: true, books_used: old.books_used, lore_seed: old.lore_seed, stolen: old.stolen,
             to_player: f(), to_target: f(), to_lure: f(), to_nest: f(), ear: f(), to_errand: f(), errand_key: (usize::MAX, 0), next_id: 1, door_shut_at: vec![0.; self.floor.doors.len()],
             player_key: (usize::MAX, 0), target_key: (usize::MAX, 0, false), why: old.why, trial: old.trial, lab: old.lab, falls_free: old.falls_free, draft: old.draft, room: old.room, closes: old.closes, links: old.links,
-            surface_cuts: old.surface_cuts, surface_openings: old.surface_openings, ..Default::default()
+            surface_cuts: old.surface_cuts, surface_openings: old.surface_openings, cave_openings: old.cave_openings, ..Default::default()
         };
         // Sound goes over edges.
         self.sim.ear.feet = None;
