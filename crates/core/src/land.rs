@@ -100,7 +100,8 @@ impl Floor {
         let Some(top) = self.water_at(i) else { return self.ground[i] };
         let (x, y) = (i as i32 % self.w, i as i32 / self.w);
         let lie = Lie { seed: self.seed };
-        if self.tiles[i] == Tile::Void { return lie.ground(x, y).clamp(SEABED as f32 / CELLS as f32, top - LEAST); }
+        // Below the surf the shelf descends more slowly than the bluff on land.
+        if self.tiles[i] == Tile::Void { return (top - LEAST + 0.25 * lie.inland(x, y)).clamp(SEABED as f32 / CELLS as f32, top - LEAST); }
         let lake = if self.is_country() { lie.lake(x, y) } else { 1. };
         top - if lake < 1. { country::depth(lake) } else { SHALLOW - SUNK }
     }
@@ -167,7 +168,9 @@ impl Lie {
         let v = (y as f32 - 45. - vary(2)) / (9. + 2. * vary(3));
         // The outflow ends in the lake even on a narrow northern shore.
         let mouth = country::stream(self.seed)[5];
-        let pool = (x as f32 - mouth.0).hypotenuse(y as f32 - mouth.1) / 3.;
+        // The inflow fans out in the shallows. Its three-tile inlet must not dig another
+        // full-depth basin in that distance, which would leave a step under level water.
+        let pool = 0.5 + (x as f32 - mouth.0).hypotenuse(y as f32 - mouth.1) / 6.;
         (u.hypotenuse(v) + (lumps(self.seed ^ 2, x, y, 6.) - 0.5) * 0.3).smaller(pool)
     }
     /// Rock too steep to walk on, and how high it stands.
