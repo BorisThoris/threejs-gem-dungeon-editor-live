@@ -18,13 +18,11 @@ that goes by the name of a thing or a place (21, 22, 57 to 59), and a noise that
 | 2 | Corners of caves and the push of earth behind a wall, by dice; load put on later moves nothing | shape18 |
 | 4 | Ground of the land: meadow, bare patches, beds and cracks of rock, garden rows, shore | zero3 |
 | 5 | One stuff to a tile of wall, though its face shows several | zero1 |
-| 6 | The face of a wall of Stone: one page for all, whose joints are not those of its blocks | shape18 |
-| 11 | Knocked edges and shifted courses, each by a roll; a fallen cornice | shape18 |
+| 11 | Knocked edges and shifted courses outside laid stone walls, and a fallen cornice | shape18 |
 | 12 | Marks between sunk stretches of roofs that are not laid stone by stone | shape18 |
-| 14 | The web of cracks on a weak wall | walls7 |
+| 14 | Cracks on unpaged walls and rock | walls7 |
 | 15 | Chips and holes from blows: round, with a depth and a light that are pretended | walls7 |
 | 16 | A wall that lost its first block stands up straight at once; until then its hurt blocks look whole | shape18 |
-| 17 | Raw broken faces: the face itself made grey | walls7 |
 | 18 | Water in basins and channels: a tinted floor with waves by the clock | water8 |
 | 20 | The light and beat of flames nobody sees, of what shines without one, and the licking of a grain that burns | flame21 |
 | 21 | How large and how restless a light is, by its name | flame21 |
@@ -38,7 +36,6 @@ that goes by the name of a thing or a place (21, 22, 57 to 59), and a noise that
 | 35 | The plates of the puzzle rooms | zero2 |
 | 36 | Writing on walls | zero2 |
 | 37 | Decks and piers of stone: the look of the place, whatever they are of | zero2 |
-| 38 | Unfinished, toothed ends of walls | shape18 |
 | 39 | Splinters and cut faces on broken joists | cavein |
 | 40 | Earth behind a torn wall | soil18 |
 | 41 | Rain and snow in the air: sheets round the eye | season19 |
@@ -166,11 +163,12 @@ are packed or told apart, the camera, the time a pose is at, and the noise itsel
 | land.wgsl shore | 3 | 4 |
 | land.wgsl fs_land | 5 | 4 |
 | level.wgsl vs | 2 | 2 |
+| level.wgsl stratum | 1 | 0 |
 | level.wgsl ragged | 3 | 40 |
 | level.wgsl ripple | 2 | 42 |
 | level.wgsl waves | 8 | 18 |
 | level.wgsl foam | 2 | 18 |
-| level.wgsl fs | 19 | 1, 14, 18, 23 |
+| level.wgsl fs | 15 | 1, 14, 18, 23 |
 | level.wgsl covered | 1 | 26, 42 |
 | level.wgsl hash3 | 1 | 2, 26 |
 | level.wgsl broken | 7 | 14, 15 |
@@ -208,7 +206,7 @@ are packed or told apart, the camera, the time a pose is at, and the noise itsel
 | hands.rs | 13 | 0, 75 |
 | heaps.rs | 3 | 69 |
 | joists.rs | 7 | 39 |
-| level.rs | 13 | 38, 39 |
+| level.rs | 9 | 39 |
 | lib.rs | 21 | 0 |
 | pages.rs | 1 | 0 |
 | pools.rs | 2 | 42 |
