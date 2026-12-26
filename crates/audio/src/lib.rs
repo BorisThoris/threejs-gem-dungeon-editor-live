@@ -76,6 +76,8 @@ impl Listener {
             if let Some((t, at)) = slides { send(Cmd::Play { ev: Ev::PieceDown, n: t.pack(), at }); }
         } else { (self.heap, self.breaking) = Default::default(); }
         for e in events.iter().filter(|e| !matches!(e.kind, Ev::Unravel | Ev::Grain | Ev::PieceDown | Ev::ComesApart)).chain(&handful) {
+            let heard_as_kick = e.kind == Ev::Hit && e.cells & gem_core::blow::Met::HEARD_AS_KICK != 0;
+            if heard_as_kick || e.kind == Ev::Kick && e.cells == 0 { continue; }
             let m = patches::manner(e.kind);
             let at = match world { Some(w) if m.reach > 0. => self.ears.hear_at(&w.floor, e.x, e.y, e.h, m.reach), _ => HERE };
             if at.gain < 0.004 { continue; }
@@ -90,7 +92,7 @@ impl Listener {
             // A nick is not a limb.
             let size = if e.kind == Ev::Shed { 0.55 + 0.45 * (e.cells as f32 / 300.).min(1.) } else { 1. };
             let touch = world.and_then(|w| touch::heard(w, e));
-            let n = match e.kind { Ev::Pour => patches::much(e.n, e.cells as f32 / 30.), Ev::Clink => patches::much(e.n, e.cells as f32 / 100.), _ => e.n };
+            let n = match e.kind { Ev::Pour => patches::much(e.n, e.cells as f32 / 30.), Ev::Clink => patches::much(e.n, e.cells as f32 / 100.), Ev::Kick => 0., _ => e.n };
             send(Cmd::Play { ev: e.kind, n: touch.unwrap_or(n), at: Place { gain: at.gain.min(1.) * size, ..at } });
         }
     }

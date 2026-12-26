@@ -131,3 +131,30 @@ fn what_is_said_is_known_to_all_that_plays_under_it() {
     assert_eq!(hears(1., false, 0.5), 0.);
     assert!(hears(4., true, DT) < near);
 }
+
+#[test]
+fn the_kick_hears_its_surface_and_only_thumps_on_contact() {
+    use gem_core::blow::Met;
+    let w = World::lab(5);
+    let mut e = Event { kind: Ev::Kick, x: w.player.x, y: w.player.y, ..Default::default() };
+    let mut impact = false;
+    Listener::default().frame(Some(&w), View::default(), &[e], false, 1., 0., DT, |c| {
+        impact |= matches!(c, Cmd::Play { ev: Ev::Kick, .. });
+    });
+    assert!(!impact, "a miss has no material impact");
+    let wind = sound(Ev::KickWindup, Touch::default());
+    assert!(wind.iter().any(|s| s.abs() > 0.01), "the windup reaches the mixer");
+
+    let pack = |on| Met { on, by: Stuff::Cloth, force: 0.8 }.pack();
+    e.cells = pack(Stuff::Bone);
+    let bone = heard(&w, e);
+    e.cells = pack(Stuff::Iron);
+    e.n = 0.6;
+    let iron = heard(&w, e);
+    assert_eq!((bone.on, iron.on, iron.by), (Stuff::Bone, Stuff::Iron, Stuff::Cloth));
+    assert!(iron.size > bone.size);
+    let (b, i) = (sound(Ev::Kick, bone), sound(Ev::Kick, iron));
+    let peak = |a: &[f32]| a.iter().map(|x| x.abs()).fold(0., f32::max);
+    assert!(peak(&b) > 0.03 && peak(&i) > 0.03);
+    assert!((bright(&i) - bright(&b)).abs() > 0.0001);
+}

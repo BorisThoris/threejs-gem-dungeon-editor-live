@@ -160,3 +160,47 @@ fn whoever_flies_is_saved_in_the_air_and_replayed_the_same() {
     assert_eq!(tape::sums(&w), tape::sums(&o));
     assert_eq!(tape::sums(&w), tape::sums(&same));
 }
+
+#[test]
+fn the_boot_winds_up_then_only_contacts_what_it_meets() {
+    use gem_core::blow::Met;
+    let impact = |mut w: World| {
+        let start = w.time;
+        kicked(&mut w);
+        assert!(heard(&w, Ev::KickWindup) && !heard(&w, Ev::Kick));
+        while !heard(&w, Ev::Kick) && w.time < start + kick::LASTS { step(&mut w, Input::default()); }
+        let e = *w.events.iter().find(|e| e.kind == Ev::Kick).expect("the boot lands");
+        assert!((w.time - start - kick::WINDUP).abs() <= 2. * DT);
+        (Met::of(e.cells), e.n)
+    };
+    assert_eq!(impact(room()), (None, 0.));
+
+    let mut bone = room();
+    stands(&mut bone, MobKind::Bonehand, false, 9.5, 9.4);
+    let mut wall = room();
+    put(&mut wall, 9.5, 2.7);
+    let (b, buck) = impact(bone);
+    let (s, back) = impact(wall);
+    let (b, s) = (b.unwrap(), s.unwrap());
+    assert_ne!(b.on, s.on);
+    assert_eq!(b.by, Stuff::Cloth);
+    assert!(s.force >= b.force && back > buck);
+}
+
+#[test]
+fn someone_sent_flying_cannot_keep_winding_up_a_blow() {
+    let mut w = room();
+    let id = stands(&mut w, MobKind::Bonehand, false, 9.5, 9.4);
+    kicked(&mut w);
+    while w.player.act_t < kick::WINDUP - DT * 1.5 { step(&mut w, Input::default()); }
+    let m = w.mobs.iter_mut().find(|m| m.id == id).unwrap();
+    m.set(Mode::Windup);
+    let hp = m.hp;
+    for _ in 0..3 {
+        step(&mut w, Input::default());
+        if heard(&w, Ev::Kick) { break; }
+    }
+    let m = of(&w, id);
+    assert!(heard(&w, Ev::Kick) && m.flung.1 < 0. && m.mode == Mode::Stagger);
+    assert_eq!(m.hp, hp);
+}

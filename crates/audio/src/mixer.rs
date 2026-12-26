@@ -22,7 +22,7 @@ pub enum Cmd { Scene(Scene), Play { ev: Ev, n: f32, at: Place }, Ui(u8), /// The
 const LAG: usize = 2 * BLOCK + 15;
 /// Beneath a click, so that a button is always answered.
 const POUR: u8 = 4;
-const KINDS: usize = Ev::Notice as usize + 1;
+const KINDS: usize = Ev::COUNT;
 /// What leaves here never passes this.
 pub const CEILING: f32 = 0.95;
 
