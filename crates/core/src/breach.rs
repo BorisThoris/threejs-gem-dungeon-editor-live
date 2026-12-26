@@ -274,6 +274,7 @@ impl World {
 mod tests {
     use super::*;
     use gem_matter::Stuff;
+    use gem_matter::same::Same;
     fn surface_with_room() -> (World, usize, (i32, i32), f32) {
         let mut w = World::above(crate::land::LAND, crate::Delver::ALL[0]);
         w.set_breaks(true);
@@ -395,6 +396,58 @@ mod tests {
             assert!(smoke > 0.02, "air from the room rises out of the shaft: {smoke}");
             assert!(oil_pool > 0.8, "most of the oil settles as usable liquid below: {oil_pool}");
         }
+    }
+
+    #[test]
+    fn a_bomb_leaves_the_hand_above_a_dug_shaft_and_bursts_below() {
+        let (mut w, tile, (a, b), roof) = surface_with_room();
+        let from = w.floor.place;
+        let to = PlaceId::of(1, w.cycle);
+        let (x, y) = (tile as i32 % w.floor.w, tile as i32 / w.floor.w);
+        let spot = (x as f32 + 0.5, y as f32 + 0.5);
+        for _ in 0..10 {
+            if w.links().hole_at(from, spot.0, spot.1) { break; }
+            assert_eq!(w.soil_bitten(tile, 0.5, Default::default()), None);
+        }
+        let sight = w.sights().into_iter().find(|s| s.to == to && s.down).expect("the generated room is visible from above");
+        assert!(sight.open.contains(&([x as f32, y as f32, 1., 1.], roof)));
+        let neighbor = w.floor.beside(tile).find(|&j| w.floor.tiles[j] == Tile::Floor && w.floor.flags[j] & SOLID == 0).unwrap();
+        let (dx, dy) = (x - neighbor as i32 % w.floor.w, y - neighbor as i32 / w.floor.w);
+        w.sets_down(spot.0 - dx as f32 * 0.68, spot.1 - dy as f32 * 0.68);
+        w.player.face = (dy as f32).arctangent2(dx as f32);
+        w.sim.pitch = -1.3;
+        let item = crate::data::Item::Bomb;
+        w.player.put_in(item);
+        let slot = w.player.find(item).unwrap();
+        let hand = w.player.z + crate::tuning::tossing::HIGH;
+        assert!(w.throw_shown(slot, 1).iter().filter(|g| w.links().hole_at(from, g.x, g.y))
+            .all(|g| g.h + w.floor.ground_at(g.x, g.y) >= roof),
+            "the preview ends at the opening instead of marking an impact on the placeholder ground");
+        assert!(w.throw_item(slot, 1).is_empty());
+        let id = w.floor.things.iter().find(|t| crate::tossing::thrown_bomb(t) && t.on && !t.gone).unwrap().id;
+        let release = w.lost.iter().find(|l| l.goods() == Some(id)).unwrap().at;
+        assert_eq!((release.0.floor() as i32, release.1.floor() as i32), (x, y), "the hand extends over the opening");
+        let absolute = w.floor.ground_at(release.0, release.1) + release.2;
+        assert!((absolute - hand).abs() < 1e-4, "the release jumped from hand height {hand} to {absolute}");
+
+        let mut w = World::resume(&w.save_exact()).expect("the flight and opening are saved");
+        let before = w.place_within(to, |w| w.floor.ground.clone()).unwrap();
+        let mut arrived = false;
+        let mut burst = false;
+        for _ in 0..240 {
+            w.step(&Input::default());
+            assert_eq!(w.floor.place, from, "the thrower remains above");
+            arrived |= w.place_within(to, |w| w.floor.things.iter().any(|t| crate::tossing::thrown_bomb(t) && !t.gone && t.on)).unwrap();
+            burst = w.links().beyond.iter().any(|(place, e)| *place == to && e.kind == crate::Ev::Boom &&
+                (e.x - a as f32 - 0.5).abs() < 2. && (e.y - b as f32 - 0.5).abs() < 2.);
+            if burst { break; }
+        }
+        assert!(arrived && burst, "the armed bomb must cross and detonate in the generated room");
+        let changed = w.place_within(to, |w| {
+            (b - 2..=b + 2).flat_map(|y| (a - 2..=a + 2).map(move |x| (x, y))).filter(|&(x, y)| w.floor.inside(x, y))
+                .any(|(x, y)| { let i = (y * w.floor.w + x) as usize; w.floor.ground[i] < before[i] })
+        }).unwrap();
+        assert!(changed, "the detonation excavates the generated ground below");
     }
 
     #[test]

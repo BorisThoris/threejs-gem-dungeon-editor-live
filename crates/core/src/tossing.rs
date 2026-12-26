@@ -58,12 +58,16 @@ impl World {
     pub fn lays_it(&self) -> bool { self.looked_at().is_some_and(|d| d < ARM) }
     /// How something made to `f` would leave the hand now.
     fn sends(&self, f: Figure, force: u8) -> Sent {
-        let (x, y) = (self.player.x, self.player.y);
-        let (s, c) = self.player.face.sine_cosine();
-        // No further than there is room for a hand.
-        let open = |far: f32| (0..=8).rev().map(|k| far * k as f32 / 8.).find(|r| clear(&self.floor, x, y, x + c * r, y + s * r, false)).unwrap_or(0.);
+        let (x, y, face) = (self.player.x, self.player.y, self.player.face);
+        let (s, c) = face.sine_cosine();
         let to = self.looked_at();
         let laid = force == 0 && self.lays_it();
+        let hand = self.player.z + HIGH;
+        // A throw extends the hand at its actual height, even where the ground falls away ahead.
+        let open = |far: f32| (0..=8).rev().map(|k| far * k as f32 / 8.).find(|&r| {
+            if laid { clear(&self.floor, x, y, x + c * r, y + s * r, false) }
+            else { crate::nav::flight(&self.floor, (x, y, hand), face, 0., r) >= r }
+        }).unwrap_or(0.);
         let out = open(if laid { to.unwrap_or(ARM).larger(FEET) } else { HAND });
         let at = (x + c * out, y + s * out);
         if laid { return Sent { at, h: LAID, v: V::default(), spin: V::default(), laid }; }
@@ -83,7 +87,8 @@ impl World {
             _ => { let fast = THROWS * heft; let (up, on) = (self.sim.pitch + LIFT).sine_cosine(); V(c * on * fast, s * on * fast, up * fast) }
         }};
         // It turns back on itself, and so stays about where it comes down.
-        Sent { at, h: HIGH, v, spin: V(s, -c, 0.) * TURNS, laid }
+        let h = HIGH + (self.player.z - self.floor.ground_at(at.0, at.1));
+        Sent { at, h, v, spin: V(s, -c, 0.) * TURNS, laid }
     }
     /// From the player's hand to wherever they look.
     fn leaves_hand(&mut self, i: usize, force: u8) {
@@ -105,8 +110,16 @@ impl World {
         let Some(item) = self.player.at(place) else { return vec![] };
         let f = look(item as usize, &self.lore.tint);
         let (l, low, any) = (self.sends(f, force), side(f).h, reach(f));
+        let here = self.floor.place;
+        let links = self.links();
+        let lie = links.lie(here);
         let dust = |at: V| Grain::dust(at.0, at.1, at.2, (0., 0., 0.), Stuff::Ash, SHOWN);
-        let ring = |at: V| (0..RING).map(move |k| { let (s, c) = (k as f32 * std::f32::consts::TAU / RING as f32).sine_cosine(); V(at.0 + c * ROUND, at.1 + s * ROUND, GRAIN * 0.5) });
+        let ring = |at: V| (0..RING).filter_map(move |k| {
+            let (s, c) = (k as f32 * std::f32::consts::TAU / RING as f32).sine_cosine();
+            let (x, y) = (at.0 + c * ROUND, at.1 + s * ROUND);
+            // At a rim, the part of the ground marker over the opening has no surface.
+            (!links.hole_at(here, x, y)).then_some(V(x, y, GRAIN * 0.5))
+        });
         let mut at = V(l.at.0, l.at.1, l.h.larger(low));
         let mut all = vec![];
         if force == 0 && let Some(to) = self.satchel_shown() { return to.map_or(vec![], |at| ring(V(at.0, at.1, 0.)).map(|p| dust(p + V(0., 0., crate::tuning::bags::BOTTOM))).collect()); }
@@ -123,6 +136,8 @@ impl World {
             let now = self.floor.ground_at(at.0, at.1);
             at.2 += g - now;
             g = now;
+            // The preview stops when the item leaves this floor's geometry.
+            if links.holes.iter().any(|h| h.leads(here, lie.world_of([at.0, at.1, at.2 + g]), v.2).is_some()) { return all; }
             if at.2 <= low { all.extend(ring(was + (at - was) * ((was.2 - low) / (was.2 - at.2).larger(1e-4)).clamp(0., 1.)).map(dust)); return all; }
             // Right before the eyes a grain would hide what is thrown at. And it turns as it flies: so near the floor any side of it may touch.
             if k % EVERY == 0 && at.2 > any && (at.0 - self.player.x).hypotenuse(at.1 - self.player.y) > CLEAR { all.push(dust(at)); }

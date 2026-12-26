@@ -35,6 +35,10 @@
     "paths": ["crates/core/src/kick.rs", "crates/core/src/shards.rs", "crates/core/src/blow.rs", "crates/core/src/seen.rs", "crates/core/src/sim.rs", "crates/core/src/state.rs", "crates/core/src/tuning.rs", "crates/matter/src/hands.rs", "crates/render/src/camera.rs", "crates/render/src/fx.rs", "crates/render/src/hands.rs", "crates/audio/src/lib.rs", "crates/audio/src/mixer.rs", "crates/audio/src/patches.rs", "crates/audio/src/touch.rs"],
     "checks": ["kick/the_lighter_flies_and_the_heavier_sends_the_kicker_back", "kick/the_boot_winds_up_then_only_contacts_what_it_meets", "kick/someone_sent_flying_cannot_keep_winding_up_a_blow", "bowled/a_door_is_burst_by_kicks_and_the_kicker_is_thrown_back_by_one_that_holds", "party/a_friend_can_kick_you_off_the_gallery_but_the_fall_leaves_one_heart"]
   },
+  "throw": {
+    "paths": ["crates/core/src/tossing.rs", "crates/core/src/breach.rs", "crates/core/src/links.rs", "crates/core/tests/bags.rs"],
+    "checks": ["bags/a_thrown_bomb_keeps_its_fuse_and_bursts_where_it_lands", "links/whoever_falls_with_all_of_it_loses_nothing", "through/the_rock_of_a_shaft_is_the_same_before_and_after_a_save"]
+  },
   "waterfall": {
     "paths": ["crates/core/src/breach.rs", "crates/core/src/links.rs", "crates/core/src/icefall.rs", "crates/core/src/spate.rs", "crates/core/src/stream.rs", "crates/core/src/swell.rs", "crates/core/src/torrent.rs", "crates/render/src/streams.rs", "crates/render/src/shaders/stream.wgsl"],
     "checks": ["links/water_runs_over_the_brink_and_lies_below", "links/smoke_rises_through_it_and_none_is_lost", "spate/a_fall_comes_through_the_space_left_by_ice", "icefall/it_grows_from_what_is_cold_and_nothing_hangs_on_nothing", "save/running_water_is_kept_as_it_runs"]

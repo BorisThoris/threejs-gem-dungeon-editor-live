@@ -38,7 +38,7 @@ impl Hole {
     fn high(&self) -> f32 { self.at as f32 / CELLS as f32 }
     fn middle(&self) -> (f32, f32) { (self.x as f32 + self.w as f32 * 0.5, self.y as f32 + self.h as f32 * 0.5) }
     /// Which place somebody comes into who is there, goes so fast upwards, and is in `from` now. None: they stay.
-    fn leads(&self, from: PlaceId, at: [f32; 3], up: f32) -> Option<PlaceId> {
+    pub(crate) fn leads(&self, from: PlaceId, at: [f32; 3], up: f32) -> Option<PlaceId> {
         if !self.has(at[0], at[1]) { None } else if from == self.over && at[2] < self.high() { Some(self.under) } else if from == self.under && at[2] >= self.high() && up > 0. { Some(self.over) } else { None }
     }
 }
