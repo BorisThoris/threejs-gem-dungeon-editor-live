@@ -16,7 +16,7 @@ use crate::tuning::ether::*;
 use crate::tuning::tumble::{STEPS, STRIDE};
 use crate::tuning::{DT, EYE_H, beings::CRACKED, heat::{BRITTLE_COSTS, LOOSE_COOLS}, noise};
 use crate::blows::Thrust;
-use crate::tuning::blows::{BRUISES, HEARD, NARROW, SKIDS};
+use crate::tuning::blows::{BRUISES, HEARD, SKIDS};
 use gem_matter::bank::ALIGHT;
 use gem_matter::{Act, Can, Figure, GRAIN, Meet, Part, Plan, Stuff, V, Zone, able, anatomy, meet, plan, pose, span, strike, yaw};
 
@@ -566,7 +566,7 @@ impl World {
         // What kind of blow it is matters to whatever wears something.
         let force = self.sim.force.filter(|_| b.plated > 0 && !blow.built && share < 1.);
         let (cut, thrust) = crate::blows::aims(force, cut, heart, anatomy(f).straps > 0., slots, skin, spots);
-        let shy = |i: usize, off: f32| crate::blows::shies(thrust, &slots[i], &skin[i], off);
+        let shy = |i: usize| crate::blows::shies(thrust, &slots[i], &skin[i]);
         s.order.clear();
         // The same for one so big that no blow goes through it.
         let big = gem_matter::bulky(f);
@@ -589,10 +589,10 @@ impl World {
             // An edge that is known to have met it there goes in there.
             Cut::Blade { eye, normal } if self.sim.touch.is_some() => { let t = self.sim.touch.unwrap(); s.order.extend(held.map(|i| rank(crate::contact::wedge(&t, eye, normal, at(i)), i))); }
             Cut::Blade { eye, normal } => { let side = if (heart - eye).dot(normal) >= 0. { 1. } else { -1. }; s.order.extend(held.map(|i| rank(dot(less(at(i), eye), normal) * side, i))); }
-            Cut::Ball { eye, dir } => s.order.extend(held.map(|i| { let d = less(at(i), eye); let k = dot(d, dir); let off = dot(d, d) - k * k; rank(off + shy(i, off), i) })),
+            Cut::Ball { eye, dir } => s.order.extend(held.map(|i| { let d = less(at(i), eye); let k = dot(d, dir); let off = dot(d, d) - k * k; rank(off + shy(i), i) })),
         }
-        // Between his plates there is only him to be had, and not much room to do it in.
-        let share = if thrust == Thrust::Gap { share * NARROW * (1. - b.plated as f32 / s.order.len().max(1) as f32) } else { share };
+        // A point that found a gap spends its blow on the body inside the plate.
+        let share = if thrust == Thrust::Gap { share * (1. - b.plated as f32 / s.order.len().max(1) as f32) } else { share };
         // An edge that goes in somewhere opens it there, and does not take a third of whoever it is along. Plates pay for a blow by
         // themselves: with those on, only what is soft costs it more.
         let gash = if self.sim.touch.is_some() && share < 1. && !blow.built && !big { crate::tuning::contact::GASH } else { 1. };

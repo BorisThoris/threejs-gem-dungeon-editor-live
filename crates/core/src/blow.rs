@@ -36,7 +36,8 @@ impl World {
     pub(crate) fn met(&self, m: &Mob, damage: i32, cut: &Cut) -> Met {
         let on = m.body.mostly(m.figure());
         let p = &self.player;
-        let mine = matches!(cut, Cut::Blade { eye, .. } | Cut::Ball { eye, .. } if (eye.0, eye.1) == (p.x, p.y) && (eye.2 - EYE_H).abs() < 0.2);
+        let touched_point = matches!(cut, Cut::Ball { .. }) && self.sim.touch.is_some();
+        let mine = touched_point || matches!(cut, Cut::Blade { eye, .. } | Cut::Ball { eye, .. } if (eye.0, eye.1) == (p.x, p.y) && (eye.2 - EYE_H).abs() < 0.2);
         let w = p.working_arm();
         let (by, force) = match cut {
             _ if mine && w.balls > 0 => (Stuff::Iron, energy(BALL.0, BALL.1)),

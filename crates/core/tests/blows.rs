@@ -50,6 +50,18 @@ fn a_point_goes_in_at_a_gap_and_skids_off_the_breastplate() {
     assert!(saw(&at(Weapon::Sword, 0., 0.45), Ev::Clang));
 }
 #[test]
+fn a_crate_stops_a_close_point_before_it_reaches_the_knee() {
+    let mut w = meet(Weapon::Spear, 0., 1.2);
+    let hp = w.mobs[0].hp;
+    let id = w.floor.add_thing(gem_core::map::ThingKind::Crate, w.player.x, 6.4, 0).id;
+    pin(&mut w, 1., UP, to(0.45, 1.2), true);
+    assert!(saw(&w, Ev::Swing));
+    assert!(w.prop(id).is_some() || w.floor.things[id].gone, "the crate takes the point");
+    assert_eq!(w.mobs[0].hp, hp);
+    assert_eq!(w.mobs[0].can(Can::Walk), 1.);
+}
+
+#[test]
 fn a_sword_gone_blunt_is_a_poor_cutter_and_a_fair_hammer() {
     let (keen, blunt) = (at(Weapon::Sword, 0., 0.5), at(Weapon::Sword, 1., 0.5));
     println!("iron {:.2} and {:.2}, legs {:.2} and {:.2}", left(&keen, iron), left(&blunt, iron), legs(&keen), legs(&blunt));

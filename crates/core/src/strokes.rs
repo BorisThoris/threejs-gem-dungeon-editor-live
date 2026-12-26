@@ -78,21 +78,22 @@ impl World {
         hits
     }
     /// Reorder the narrow thrust by its actual contact with each standing body or prop.
-    fn thrust_hits(&mut self, reach: f32, arc: f32, point: crate::contact::Point) -> Vec<(f32, Hit, f32, Option<crate::contact::Touch>)> {
+    fn thrust_hits(&mut self, reach: f32, arc: f32, point: &mut crate::contact::Point) -> Vec<(f32, Hit, f32, Option<crate::contact::Touch>)> {
         let (x, y, z) = (self.player.x, self.player.y, self.player.z);
         let mut hits = self.reaches(reach, arc).into_iter().map(|(d, hit, a)| (d, hit, a, None)).collect::<Vec<_>>();
         let mobs = std::mem::take(&mut self.mobs);
+        *point = self.sighted_thrust(*point, reach, &mobs);
         // Build both lists before filtering. The centre of a body need not lie on the thrust.
         let mut aimed = Vec::new();
         let mut tested = Vec::new();
         for m in mobs.iter().filter(|m| m.fightable() && World::met_by_grain(m)) {
             let hit = Hit::Body(m.id);
             tested.push(hit);
-            if let Some(touch) = self.thrust_body(point, m, reach) { aimed.push((hit, touch)); }
+            if let Some(touch) = self.thrust_body(*point, m, reach, crate::tuning::contact::END * 0.5) { aimed.push((hit, touch)); }
         }
         let mut pose = std::mem::take(&mut self.sim.pose);
         for t in self.floor.things.iter().filter(|t| t.solid && !t.gone && (t.x - x).hypotenuse(t.y - y) <= reach + WIDE) {
-            if let Some(touch) = self.thrust_prop(point, t.id, &mut pose) {
+            if let Some(touch) = self.thrust_prop(*point, t.id, &mut pose) {
                 let hit = Hit::Prop(t.id);
                 tested.push(hit);
                 if let Some(touch) = touch { aimed.push((hit, touch)); }
@@ -144,8 +145,8 @@ impl World {
         let (mut contact, mut body) = (None, false);
         let mut catch = false;
         let old = self.lost.len();
-        let aim = self.thrust_point(reach);
-        let mut hits = if let Some(aim) = aim { self.thrust_hits(reach, arc.to_radians(), aim) }
+        let mut aim = self.thrust_point(reach);
+        let mut hits = if let Some(ref mut aim) = aim { self.thrust_hits(reach, arc.to_radians(), aim) }
             else { self.reaches(reach, arc.to_radians()).into_iter().map(|(d, hit, a)| (d, hit, a, None)).collect() };
         if sweep {
             let mut seen = Vec::new();
@@ -180,7 +181,7 @@ impl World {
                     if t.kind == ThingKind::Line && heavy && matches!(w, Bill | Flail | Spear) { self.tug_chain(i); break; }
                     // Aimed at what bears a flame, it cuts that. At any other height it goes through the fire, and that stops nothing.
                     if fire && !self.below_flame(i, (t.x - x).hypotenuse(t.y - y)) { contact = before; self.light_blade(0.8); continue; }
-                    let cut = exact.as_ref().map_or_else(|| self.aimed_at(a, point, z), crate::contact::Point::cut);
+                    let cut = aim.filter(|_| exact.is_some()).map_or_else(|| self.aimed_at(a, point, z), |p| p.cut(if self.floor.tall { z } else { 0. }));
                     self.lets_out();
                     self.chip(i, damage, a, cut);
                     if sweep {
@@ -209,7 +210,7 @@ impl World {
                     let damage = if receive { damage + (incoming / RECEIVE).smaller(RECEIVE_MAX) as i32 } else { damage };
                     let force = if wheel { HAMMER_THROW } else if pull { -BRACE } else if receive || blunt && !close { BRACE } else { RECOVER };
                     if guarded && (pull || w == Maul && !heavy && !close) { self.shield_shoves(m, a); }
-                    let cut = if let Some(t) = &exact { crate::contact::Point::cut(t) }
+                    let cut = if let Some(p) = aim.filter(|_| exact.is_some()) { p.cut(if self.floor.tall { m.z } else { 0. }) }
                         else { touch.as_ref().map_or_else(|| self.aimed_at(if point { face } else { a }, point, m.z), |t| self.cuts_from(m, t)) };
                     // The wheel carries them out with the head even if the blow kills them.
                     // Give it the first step here and leave the rest to the fall.
