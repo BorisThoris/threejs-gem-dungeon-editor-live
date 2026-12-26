@@ -58,9 +58,10 @@ pub const TOWER_H: f32 = 8.5;
 const SAND_BY: (f32, f32) = (60.5, 45.5);
 /// Where somebody stands who begins here, looking at the way down.
 pub const START: (f32, f32) = (56., 53.5);
-/// The outfitter and his display counter inside the west arcade.
+/// The outfitter and his display counter in courtyards saved before the arcade was generated.
 pub const FITTER: (f32, f32) = (52.5, 52.5);
 pub const FITTING: (f32, f32) = (51.5, 53.5);
+const FITTING_COUNTER: i32 = 1;
 /// The gate and the districts of the back stairs. Use `ways` for their actual positions.
 pub const WAYS: [(f32, f32); 3] = [(56., 41.), (94., 23.), (91.5, 69.5)];
 /// In front of the stairs, by their number. The same survey is used when a sleeping
@@ -538,22 +539,54 @@ impl Floor {
         self.add_thing(Anvil, 61.5, 47.5, yard);
     }
 
-    /// The outfitter's arcade also goes into a courtyard brought back from an older save.
-    pub(crate) fn fitting_bay(&mut self) {
+    fn fitting_table(&self) -> Option<&Thing> {
+        self.things.iter().find(|t| t.kind == ThingKind::Table && t.room == Spot::Yard as usize && (t.n == FITTING_COUNTER || (t.x, t.y) == FITTING))
+    }
+
+    /// The position of the counter as built, including when somebody has taken it apart.
+    pub fn fitting_counter(&self) -> (f32, f32) { self.fitting_table().map_or(FITTING, |t| (t.x, t.y)) }
+
+    /// Where Marek stands beside the display, with a way up to him from the east.
+    pub fn fitting_stand(&self) -> (f32, f32) {
+        let (x, y) = self.fitting_counter();
+        (x + 1., y - 1.)
+    }
+
+    /// Find a clear footprint along the west side of the courtyard, away from its ways out.
+    pub(crate) fn fitting_bay(&mut self) -> bool {
         use ThingKind::*;
+        if !self.is_country() { return false; }
+        if self.fitting_table().is_some() { return true; }
+        let (left, north, _, _) = YARD;
         let yard = Spot::Yard as usize;
-        if !self.is_land() || self.w != W || self.h != H || self.things.iter().any(|t| t.kind == Table && (t.x, t.y) == FITTING) { return; }
-        for x in 50..=53 { for y in 51..=54 {
-            let at = (y * self.w + x) as usize;
-            if self.tiles[at].open() && self.room_at[at] == Spot::Yard as i16 {
-                self.ceil[at] = YARD_H + 2.45;
-                self.over[at] = YARD_H + 3.2;
-            }
+        let occupied: Vec<_> = self.things.iter().filter(|t| !t.gone && t.room == yard).map(|t| self.idx(t.x, t.y)).collect();
+        let tile = |x, y| (y * self.w + x) as usize;
+        let clear = |x, y| {
+            let i = tile(x, y);
+            self.tiles[i] == Tile::Floor && self.room_at[i] == yard as i16 && self.flags[i] & SOLID == 0
+                && self.ceil[i] >= SKY && !occupied.contains(&i)
+        };
+        let mut lots = Vec::new();
+        for x in left + 1..=left + 3 { for y in north + 6..=north + 8 {
+            for w in 3..=4 { for h in 3..=4 {
+                // One extra strip on the east stays open as the approach.
+                if (y..y + h).all(|b| (x..=x + w).all(|a| clear(a, b))) { lots.push((x, y, w, h)); }
+            } }
         } }
-        self.add_thing(Table, FITTING.0, FITTING.1, yard);
-        for (x, y) in [(50.5, 51.5), (53.5, 51.5), (50.5, 54.5), (53.5, 54.5)] { self.add_thing(Post, x, y, yard); }
-        let cloth = self.add_thing(Banner, 50.55, 52.5, yard);
-        cloth.face = 0.;
+        if lots.is_empty() { return false; }
+        let (x, y, w, h) = lots[dice_for(self.seed, "fitting-bay").int(0, lots.len() as i32 - 1) as usize];
+        let roof = self.ground[tile(x + 1, y + 1)] + 2.45;
+        for b in y..y + h { for a in x..x + w {
+            let at = tile(a, b);
+            self.ceil[at] = roof;
+            self.over[at] = roof + 0.75;
+        } }
+        self.add_thing(Table, x as f32 + 1.5, y as f32 + 2.5, yard).n = FITTING_COUNTER;
+        for (a, b) in [(x, y), (x + w - 1, y), (x, y + h - 1), (x + w - 1, y + h - 1)] {
+            self.add_thing(Post, a as f32 + 0.5, b as f32 + 0.5, yard);
+        }
+        self.add_thing(Banner, x as f32 + 0.55, y as f32 + 1.5, yard).face = 0.;
+        true
     }
 
     /// A lantern here and there beside the southern road, never on it. Last of all, so that nothing older gets another number.

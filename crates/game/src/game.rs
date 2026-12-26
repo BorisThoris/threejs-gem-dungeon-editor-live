@@ -530,7 +530,7 @@ impl Game {
                 let fitting = (20..=30).contains(&n) && w.depth == 0 && w.outfitter();
                 if matches!(n, 5 | 7 | 8 | 15 | 16) || fitting { self.paused = false; }
                 if fitting && !self.settings.calm {
-                    let (x, y) = gem_core::land::FITTING;
+                    let (x, y) = w.floor.fitting_counter();
                     let (dx, dy) = (x - w.player.x, y - w.player.y);
                     self.view = View { yaw: dy.atan2(dx), pitch: (-0.12f32).atan2(dx.hypot(dy)) };
                 }
@@ -711,7 +711,8 @@ mod tests {
     fn the_courtyard_inventory_key_opens_the_outfitter() {
         let mut g = Game::new(&gem_art::Atlas::load(), Store::Nowhere);
         let mut w = World::above(5, Delver::ALL[0]);
-        w.lab_stand(54.1, 53.1);
+        let (x, y) = w.floor.fitting_stand();
+        w.lab_stand(x + 1.6, y);
         assert!(w.outfitter());
         g.world = Some(w);
         let inventory = Input { bag: true, ..Default::default() };
@@ -725,8 +726,9 @@ mod tests {
     fn speaking_to_marek_opens_his_offers_and_accepting_reveals_gear() {
         let mut g = Game::new(&gem_art::Atlas::load(), Store::Nowhere);
         let mut w = World::above(5, Delver::Vagrant);
-        w.lab_stand(54.1, 53.1);
-        let (x, y) = gem_core::land::FITTER;
+        let (x, y) = w.floor.fitting_stand();
+        let counter = w.floor.fitting_counter();
+        w.lab_stand(x + 1.6, y);
         g.view = View { yaw: (y - w.player.y).atan2(x - w.player.x), pitch: 0. };
         w.step(&Input { aim: Some(g.view.yaw), ..Default::default() });
         g.world = Some(w);
@@ -739,7 +741,7 @@ mod tests {
         g.act(Action::Bench(25));
         g.frame(1. / 60., &hands(Input::default(), (0., 0.)));
         assert_eq!(g.world.as_ref().unwrap().player.weapon, Weapon::Spear);
-        assert!(g.events.iter().any(|e| e.kind == Ev::Outfit && (e.x, e.y) == gem_core::land::FITTING));
+        assert!(g.events.iter().any(|e| e.kind == Ev::Outfit && (e.x, e.y) == counter));
         assert!(!g.paused);
     }
 

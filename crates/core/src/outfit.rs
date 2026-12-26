@@ -178,7 +178,7 @@ impl World {
                 self.write_checkpoint();
                 let name = KITS[(n - 20) as usize].0;
                 if self.depth == 0 {
-                    let (x, y) = crate::land::FITTING;
+                    let (x, y) = self.floor.fitting_counter();
                     if let Some(m) = self.mobs.iter_mut().find(|m| m.kind == crate::map::MobKind::Outfitter) {
                         m.set(crate::Mode::Kneel);
                         m.timer = crate::tuning::folk::FITS_FOR;

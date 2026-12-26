@@ -131,17 +131,17 @@ impl World {
         if self.depth != 0 || !self.floor.is_land() || self.floor.w != crate::land::W || self.floor.h != crate::land::H
             || self.mobs.iter().any(|m| m.kind == OUTFITTER.kind) { return; }
         let before = self.floor.things.len();
-        self.floor.fitting_bay();
+        if !self.floor.fitting_bay() { return; }
         if self.floor.things.len() > before {
             self.building.rests.extend(crate::support::rests(&self.floor).into_iter()
                 .filter(|r| matches!(r.on, crate::support::On::Thing(i) if i >= before)));
             self.building.frames.clear();
         }
         let dice = self.sim.rng.clone();
-        let t = OUTFITTER.at(self.hour());
-        let (x, y) = self.free_near(t.at.0, t.at.1);
+        let (x, y) = self.floor.fitting_stand();
+        let (x, y) = self.free_near(x, y);
         let m = self.spawn(OUTFITTER.kind, x, y);
-        m.face = (t.faces.1 - y).arctangent2(t.faces.0 - x);
+        m.face = 0.;
         self.sim.rng = dice;
         self.sim.dirty = true;
     }
