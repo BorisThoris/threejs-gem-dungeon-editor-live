@@ -752,7 +752,10 @@ impl crate::World {
                         }
                     }
                 }
-                if removed != before { self.floor.walls.paving_keeps(i, roof, cuts); }
+                if removed != before {
+                    self.floor.walls.paving_keeps(i, roof, cuts);
+                    if !roof { self.flow_wake_paving(tx, ty); }
+                }
             }
         }
         if removed == 0 { return false; }

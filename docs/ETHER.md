@@ -526,6 +526,8 @@ Smoke can seep around bends in a cut wall. Only holes that connect two exposed f
 
 A pool against a cut wall can seep toward a lower floor or liquid surface on the far side. The connected route must fit below the source surface, and the mouths limit how much goes through. The pool gives up the same amount that reaches the other side, where it can mix, cool, or react with what is already there.
 
+A cut in level paving wakes the pools beside it. Within each pool cell, the volume fills the lowest grain columns first. Water moving between pools of the same liquid crosses a cell edge only when its surface rises over a shared lip. Feet and digging blows read the water depth at the grain they touch, so a shallow pocket can be wet while its rim is dry.
+
 Bile eats the limestone it wets at a wall's face. A resistant grain shields whatever lies behind it. The pool spends bile on the grains it removes, and the remaining stone carries its load through the contact that is still there.
 
 Fire burns exposed timber and coal a grain at a time. Dampness and char slow the burn. The burned material adds smoke to the air beside the wall, and losing a burnt joint can bring down the material it held up. When a cut clears enough room to walk through, the remaining grains set the headroom.

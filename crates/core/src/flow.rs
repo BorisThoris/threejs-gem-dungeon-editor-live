@@ -18,6 +18,7 @@ use gem_matter::{Meet, Stuff, bank::{carries, rests, rides, runs}, meet};
 use std::collections::VecDeque;
 
 mod cuts;
+mod paving;
 
 /// Where what is gone went.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -306,6 +307,7 @@ impl World {
         if (!self.floor.made.is_empty() || !self.secrets.scenes.is_empty()) && self.kept(x, y) { return false; }
         if let Some(steep) = rests(c.stuff) { let slid = self.heap_slides(at, steep); return self.sand_seeps(at) || slid; }
         let mut more = self.flow_cuts(at, c);
+        if self.floor.walls.has_paving_cuts() { more |= self.flow_paving(at); }
         // It spreads over what it lies on, and over that of its neighbours, until it is thin.
         for d in 0..4 {
             let Some(j) = self.pools.beside(at, d).and_then(|n| self.pools.place(n)) else { continue };

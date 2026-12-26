@@ -133,7 +133,7 @@ impl World {
         let of = self.floor_impact_stuff(x, y, g.stuff);
         let work = self.surface_bite(of);
         if work <= 0. { return false; }
-        if g.wet.is_some() || self.pools.at(x, y).is_some_and(|(s, deep)| deep > 0.05 && gem_matter::bank::rests(s).is_none()) {
+        if g.wet.is_some() || self.pool_touch(x, y).is_some_and(|(s, deep)| deep > 0.05 && gem_matter::bank::rests(s).is_none()) {
             self.say("The water takes the blow.");
             return true;
         }
