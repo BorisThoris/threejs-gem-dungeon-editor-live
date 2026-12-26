@@ -65,7 +65,8 @@ impl Stuff {
             Stuff::Sandstone => const { &Goes { crumbs: Some(Stuff::Sand), ..LIES } },
             // It lies in lumps as gravel does, and is the one thing down there that lime can be burnt with.
             Stuff::Coal => const { &Goes { lumpy: true, fierce: 480., ..heaps(0.75, 1., 1.) } },
-            Stuff::Flint | Stuff::Limestone | Stuff::Slate | Stuff::Granite => const { &LIES },
+            Stuff::Limestone => const { &Goes { lumpy: true, ..heaps(0.75, 1., 1.) } },
+            Stuff::Flint | Stuff::Slate | Stuff::Granite => const { &LIES },
             // Crystal and ice keep a charge out.
             Stuff::Gem | Stuff::Ice => const { &LIES },
             // Too thin to take up a blow.

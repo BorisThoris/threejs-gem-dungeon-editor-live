@@ -1460,7 +1460,9 @@ impl World {
         let all: Vec<usize> = held(&b_).collect();
         let (_, mid) = Shard::of(f, &b_, &all, &parts, turn)?;
         for q in &mut parts { q.at = q.at + V(x, y, z) - mid; }
-        let (mut s, at) = Shard::of(f, &b_, &all, &parts, turn)?;
+        let (mut s, _) = Shard::of(f, &b_, &all, &parts, turn)?;
+        // Do not re-average thousands of translated points to recover the position just read.
+        let at = V(x, y, z);
         (s.rooted, s.worn, s.tie) = (rooted > 0., worn as u8, tie);
         let id = self.sim.next_id;
         self.sim.next_id += 1;

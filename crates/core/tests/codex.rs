@@ -66,6 +66,10 @@ fn show(w: &mut World, l: &mut Learnt, s: Stuff, t: Trait) {
             // No fire on the floor is hot enough for it, but slag is that lies against it.
             for _ in 0..180 { if l.knows(s, t) { break; } w.lab_pour(Stuff::Slag, 9.5, 6.5); wait(w, l, 1.); }
         }
+        (Trait::Bakes, Stuff::Limestone) => {
+            // A kiln needs sustained heat. Keep slag against the stone until it calcines.
+            for _ in 0..180 { if l.knows(s, t) { break; } w.lab_pour(Stuff::Slag, 9.5, 6.5); wait(w, l, 1.); }
+        }
         (Trait::Bakes, _) => for _ in 0..40 { if l.knows(s, t) { break; } w.lab_pour(Stuff::Oil, 9.5, 5.3); w.lab_light(9.5, 5.5); wait(w, l, 2.); },
         (Trait::Melts, _) => { w.lab_light(9.5, 5.5); wait(w, l, 15.); }
         // Something it does not grow on, or it would be gone before it had lain.

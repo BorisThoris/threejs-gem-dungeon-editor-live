@@ -204,7 +204,8 @@ impl Stuff {
             Stuff::Quicksilver => const { &wet("quicksilver", 0., 15, 0, Flow { lasts: f32::INFINITY, stands: 0.25, fuel: 0., rgb: [176, 184, 196] }) },
             // What the ground is. Struck, it cracks as stone does; and what is as hard as iron or harder gives a spark.
             Stuff::Flint => const { &Row { cracks: 4, warmth: holds(0.12, 0.3), ..dry("flint", 12., 8., 0., 6) } },
-            Stuff::Limestone => const { &Row { cracks: 4, warmth: holds(0.12, 0.3), ..dry("limestone", 9., 6., 0., 2) } },
+            Stuff::Limestone => const { &Row { cracks: 4, warmth: Warmth { bakes: Some((900., 90., Stuff::Quicklime)), ..holds(0.12, 0.3) },
+                flow: Some(Flow { lasts: f32::INFINITY, stands: 1., fuel: 0., rgb: [158, 154, 140] }), ..dry("limestone", 9., 6., 0., 2) } },
             Stuff::Sandstone => const { &Row { cracks: 4, warmth: holds(0.1, 0.3), ..dry("sandstone", 6., 5., 0., 1) } },
             Stuff::Slate => const { &Row { cracks: 4, warmth: holds(0.12, 0.3), ..dry("slate", 6., 4., 0., 4) } },
             // It is long in burning, longer than oil by fifteen times, and a heap of it goes on when everything about it is ash.

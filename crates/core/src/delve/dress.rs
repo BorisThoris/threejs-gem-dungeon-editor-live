@@ -382,7 +382,7 @@ impl Dresser<'_> {
             let biome = self.p.f.built_at(self.at(x, y));
             let worked = matches!(biome, Biome::Timber | Biome::Stone | Biome::Cistern) && plain;
             if self.rng.chance(few * if worked { 0.3 } else { 0.08 }) {
-                let kinds = if self.rng.chance(0.5) { [Barrel, Barrel, Crate] } else { [Crate, Crate, Barrel] };
+                let kinds = if self.rng.chance(0.5 + 0.09 * self.depth as f32) { [Barrel, Barrel, Crate] } else { [Crate, Crate, Barrel] };
                 let (dx, dy) = (if self.wall(x - 1, y) { 1 } else { -1 }, if self.wall(x, y - 1) { 1 } else { -1 });
                 for ((x, y), k) in [(x, y), (x + dx, y), (x, y + dy)].into_iter().zip(kinds) { if !self.try_put(r, k, x, y) { break; } }
             } else if self.rng.chance(few * match biome { Biome::Stone | Biome::Bone => 0.4, Biome::Timber | Biome::Moss => 0.25, _ => 0.1 }) { self.try_put(r, Web, x, y); }
@@ -595,6 +595,20 @@ impl Dresser<'_> {
         dim.sort_by_key(|&r| (self.glow(r) * 10.) as i32);
         for k in 0..deep { let r = dim[k % dim.len()]; if let Some((x, y)) = self.spot(r, 12, |s, x, y| -(s.walls_by(x, y) as f32)) { self.mob(MobKind::Bats, r, x, y); } }
         for (r, _, x, y) in self.marks.clone().into_iter().filter(|m| m.1 == b't') { if self.p.nodes[r].dist > 0 && !self.solid(self.at(x, y)) { self.mob(MobKind::Toad, r, x, y); } }
+
+        // Still water in the upper galleries breeds toads, even in a room built for another purpose.
+        // Leave the deepest pools to the creatures that live below.
+        if deep < FLOORS as usize {
+            let mut left = deep;
+            for &r in &dens {
+                if left == 0 { break; }
+                let wet = self.floor(r).into_iter().filter(|&(x, y)| {
+                    let i = self.at(x, y);
+                    self.p.f.tiles[i] == Tile::Water && !self.taken[i] && !self.solid(i) && self.door2(r, x, y) >= 9
+                }).max_by_key(|&(x, y)| self.door2(r, x, y));
+                if let Some((x, y)) = wet { self.mob(MobKind::Toad, r, x, y); left -= 1; }
+            }
+        }
 
         // The thief keeps its nest off the beaten track.
         if deep > 1 {
