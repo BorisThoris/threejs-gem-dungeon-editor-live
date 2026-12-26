@@ -266,7 +266,7 @@ fn talkers(seed: u32) -> World {
 
 /// Does what a line of words says in the lab, and takes pictures of it.
 ///
-///     at X Y | to X Y (look there) | pitch P | wait S | hit | strike (and no longer than the blow itself) | draw (the pistol) | shoot | kick | use | hold [awake] (the guards stand still from here on; awake, with what they hold up) | free
+///     at X Y | to X Y (look there) | pitch P | bridge west|below | wait S | hit | strike (and no longer than the blow itself) | draw (the pistol) | shoot | kick | use | hold [awake] (the guards stand still from here on; awake, with what they hold up) | free
 ///     gear DULL [plates] [crack] (0 to 1 of every edge gone, a suit on, the glass gone) | wield Sword|Spear|Axe|Bow|Staff|.. | roll SEED DEPTH (reforge the weapon in hand) | heavy S | bench N (one armory action) | counterweight
 ///     shield [guards] (up, in the player's left hand and the lantern down; or in every guard's) | snap (the blade in hand is notched from end to end, and goes at the next knock on iron)
 ///     found WSword FROM TO X Y (a weapon on the floor there, or that much of its length, 0 to 1; `use` takes it up; Wallbow and Sinker too) | uses N (what hangs in that place of the belt) | lay (what is held, or worn, is laid down)
@@ -334,6 +334,20 @@ fn lab(s: &mut Studio, dir: &str, text: &str) {
             "at" => world.lab_stand(n(1), n(2)),
             "to" => s.game.view.yaw = (n(2) - world.player.y).atan2(n(1) - world.player.x),
             "pitch" => s.game.view.pitch = n(1),
+            "bridge" => {
+                assert!(world.floor.is_land(), "a bridge view needs the land");
+                let cut = gem_core::ravine::Cut::new(world.seed);
+                let (x, y) = cut.run[2];
+                let (px, py) = match w.get(1).copied() {
+                    Some("west") => (x - 2.6, y - 0.4),
+                    Some("below") => cut.run[3],
+                    _ => panic!("bridge west or bridge below"),
+                };
+                world.lab_stand(px, py);
+                s.game.view.yaw = (y - py).atan2(x - px);
+                s.game.view.pitch = (cut.high - world.player.z - gem_core::tuning::EYE_H).atan2((x - px).hypot(y - py));
+                println!("bridge at {x},{y}, west/below view at {px},{py}");
+            }
             "wait" => secs = n(1),
             // One click and nothing held: the next one goes on from it.
             "click" => (secs, input.attack) = (gem_core::tuning::DT, true),
