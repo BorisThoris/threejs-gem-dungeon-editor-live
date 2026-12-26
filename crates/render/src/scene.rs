@@ -535,7 +535,7 @@ impl Scene {
                 Plate if plate_lit(s.world, t) => self.glow(s, [x, y, g + RUNE_UP], RUNE_FAR, light::shown(Figure::Glim).map(|c| c * RUNE), 0.1),
                 // They go up into the wall over them, and that hides them.
                 Bars if s.world.is_none_or(|w| w.prop(t.id).is_none()) => out.put(still(gem_core::cages::made(t), [x, y, g + gem_core::cages::lift(t)], t.face)),
-                Banner => out.put(Pose { t: s.time * 0.35 + x, ..still(Figure::Banner, [x, y, g], t.face) }),
+                Banner => out.put(banner(s.world, t, g)),
                 Shopkeeper => out.put(Pose { t: s.time * 0.6, ..still(Figure::Shopkeeper, [x, y, g], t.face) }),
                 _ if self.flames.has(t.id as u64) => self.flames.draw(t.id as u64, s.cam.eye, 1., &mut out.live),
                 Vein if veins => { let o = t.out(); self.glint(s, x + o.0 * 0.2, y + o.1 * 0.2, g + 1.25, t.id, 0.55, 6., [130, 235, 255], 1.); }
@@ -940,6 +940,23 @@ pub(crate) fn hangs(f: &Floor, [x, y, z]: V3, yaw: f32) -> (f32, f32) {
     let at = |k: f32| (x + (c * 0.3 + s * 0.32) * k, y + (s * 0.3 - c * 0.32) * k);
     (1..=8).rev().map(|k| at(k as f32 / 8.)).find(|p| free(p) && clear(f, x, y, p.0, p.1, false)).unwrap_or((x, y))
 }
+/// The gust travels with the sky. Under a roof the cloth follows the pull of a crack or leak;
+/// in still air it shares the cached resting pose.
+fn banner(world: Option<&World>, t: &Thing, ground: f32) -> Pose {
+    let mut p = still(Figure::Banner, [t.x, t.y, ground], t.face);
+    let Some(w) = world else { return p };
+    let wind = w.wind_at(t.x, t.y);
+    let (dx, dy) = if wind == (0., 0.) { w.draught(t.x, t.y) } else {
+        p.t = w.sky.drift / PI;
+        wind
+    };
+    // A crosswind tugs less than air blowing straight out from the wall.
+    let (nx, ny) = t.out();
+    let pull = dx * nx + dy * ny + (dy * nx - dx * ny) * 0.5;
+    p.t += 0.25 * pull / (1. + pull.abs());
+    p
+}
+
 /// Which way a flame is drawn: see `World::draught`.
 fn drawn(s: &Shot, x: f32, y: f32) -> (f32, f32) { s.world.map_or((0., 0.), |w| w.draught(x, y)) }
 
@@ -1025,6 +1042,34 @@ mod tests {
     use super::*;
     use gem_core::map::SOLID;
     use gem_core::nav;
+
+    #[test]
+    fn only_air_moves_the_banner_and_its_rod_stays_fixed() {
+        let mut w = World::lab_glade(1, gem_core::sky::Weather { wind: 2., ..Default::default() });
+        let cloth = |p: Pose| { let mut parts = vec![]; gem_matter::pose(p.f, p.act, p.t, &mut parts); parts };
+        let outside = w.floor.add_thing(ThingKind::Banner, 14.02, 10.5, 0).clone();
+        let inside = w.floor.add_thing(ThingKind::Banner, 7.02, 10.5, 0).clone();
+        let still = banner(None, &inside, 1.);
+        assert_eq!(still.at, [inside.x, inside.y, 1.]);
+        assert_eq!(banner(Some(&w), &inside, 1.).t, 0.);
+        let first = cloth(banner(Some(&w), &outside, 0.));
+        w.sky.drift += PI / 3.;
+        let next = cloth(banner(Some(&w), &outside, 0.));
+        assert_eq!(first[..3], next[..3]);
+        assert_ne!(first[3..], next[3..]);
+        assert_eq!(cloth(banner(Some(&w), &inside, 1.)), cloth(still));
+        w.sky.wind = 0.;
+        assert_eq!(banner(Some(&w), &outside, 0.).t, 0.);
+        w.haven.room = w.floor.room_of(inside.x, inside.y);
+        w.haven.holds = true;
+        w.haven.leak = Some((inside.x + 1., inside.y));
+        let pulled = banner(Some(&w), &inside, 1.);
+        assert_ne!(cloth(pulled), cloth(still));
+        w.haven.leak = Some((inside.x - 1., inside.y));
+        assert_eq!(banner(Some(&w), &inside, 1.).t, -pulled.t);
+        w.haven.leak = None;
+        assert_eq!(banner(Some(&w), &inside, 1.).t, 0.);
+    }
 
     #[test]
     fn the_ravine_bridge_stands_on_its_actual_boards() {
