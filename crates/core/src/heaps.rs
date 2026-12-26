@@ -16,7 +16,7 @@ use crate::wet::Cell;
 use gem_matter::Stuff;
 use crate::sands::whole;
 use crate::piles::high;
-use gem_matter::bank::{grip, grip_wet, rests};
+use gem_matter::bank::{crumbles, grip, grip_wet, rests};
 use gem_matter::damp::wets;
 
 /// So many times at the most everything is looked at that slides, before a floor begins.
@@ -26,6 +26,32 @@ const RESTS: usize = 600;
 fn thin(c: &Cell) -> bool { wets(c.stuff) && c.under.is_none() }
 
 impl Floor {
+    /// What came through each torn wall before anything slid or someone furnished the room.
+    pub fn torn_heaps(&self) -> Vec<crate::made::Lie> {
+        let f = self;
+        // A room set up by hand is swept.
+        if f.plan.tiles.is_empty() { return vec![]; }
+        let in_way: Vec<(f32, f32)> = f.doors.iter().flat_map(|d| d.tiles()).map(|(x, y)| (x as f32 + 0.5, y as f32 + 0.5))
+            .chain(f.things.iter().filter(|t| in_floor(t.kind) || matches!(t.kind, ThingKind::Slab | ThingKind::Snare | ThingKind::Plate | ThingKind::Scale | ThingKind::Stairs | ThingKind::Boards | ThingKind::Sluice | ThingKind::Lever)).map(|t| (t.x, t.y)))
+            .chain((0..f.treads.len()).filter(|i| f.treads[*i] > 0).map(|i| ((i as i32 % f.w) as f32 + 0.5, (i as i32 / f.w) as f32 + 0.5))).collect();
+        let near = 0.5 / CELLS as f32;
+        crate::form::torn(f).into_iter().filter_map(|t| {
+            let (u, v) = [(near, 0.5), (0.5, near), (1. - near, 0.5), (0.5, 1. - near)][t.side];
+            let (x, y) = (t.x as f32 + u, t.y as f32 + v);
+            let clear = f.tile(x, y) == Tile::Floor && f.ceil_at(x, y) - f.bare_at(x, y) >= ROOF && in_way.iter().all(|p| (p.0 - x).hypotenuse(p.1 - y) > CLEAR);
+            if !clear { return None; }
+            // Sample the exposed plane, not the cell on the room floor where the grains land.
+            // As with a pick, a sandstone yields sand and a coal seam yields coal.
+            let (dx, dy) = [(-1, 0), (0, -1), (1, 0), (0, 1)][t.side];
+            let stuff = if f.inside(t.x + dx, t.y + dy) {
+                let [low, high] = crate::tuning::form::TORN;
+                let z = f.bare_at(x, y) + (low + high) * 0.5;
+                crumbles(f.rock_at(t.x as f32 + (dx + 1) as f32 * 0.5, t.y as f32 + (dy + 1) as f32 * 0.5, z))
+            } else { None };
+            Some(crate::made::Lie { stuff: stuff.unwrap_or(Stuff::Earth), x, y, much: COMES[!t.middle as usize], from: None })
+        }).collect()
+    }
+
     /// Whether a tile is there to be gone through: a doorway, or a passage.
     fn way(&self, i: usize) -> bool { self.door_at[i] >= 0 || self.room_at[i] < 0 }
     /// How high anything may be heaped at a point and still leave a way for everybody. In a doorway or a passage as much stays free over it as
@@ -56,21 +82,9 @@ impl World {
 
     /// The earth that has come through torn walls lies before them as a floor begins, and has long since come to rest.
     pub(crate) fn earth_came(&mut self) {
-        let f = &self.floor;
-        // A room set up by hand is swept.
-        if f.plan.tiles.is_empty() { return; }
-        let in_way: Vec<(f32, f32)> = f.doors.iter().flat_map(|d| d.tiles()).map(|(x, y)| (x as f32 + 0.5, y as f32 + 0.5))
-            .chain(f.things.iter().filter(|t| in_floor(t.kind) || matches!(t.kind, ThingKind::Slab | ThingKind::Snare | ThingKind::Plate | ThingKind::Scale | ThingKind::Stairs | ThingKind::Boards | ThingKind::Sluice | ThingKind::Lever)).map(|t| (t.x, t.y)))
-            .chain((0..f.treads.len()).filter(|i| f.treads[*i] > 0).map(|i| ((i as i32 % f.w) as f32 + 0.5, (i as i32 / f.w) as f32 + 0.5))).collect();
-        let near = 0.5 / CELLS as f32;
-        let from: Vec<(f32, f32, f32)> = crate::form::torn(f).into_iter().filter_map(|t| {
-            let (u, v) = [(near, 0.5), (0.5, near), (1. - near, 0.5), (0.5, 1. - near)][t.side];
-            let (x, y) = (t.x as f32 + u, t.y as f32 + v);
-            let clear = f.tile(x, y) == Tile::Floor && f.ceil_at(x, y) - f.ground_at(x, y) >= ROOF && in_way.iter().all(|p| (p.0 - x).hypotenuse(p.1 - y) > CLEAR);
-            clear.then_some((x, y, COMES[!t.middle as usize]))
-        }).collect();
+        let from = self.floor.torn_heaps();
         if from.is_empty() { return; }
-        for (x, y, much) in from { self.pour_to(Stuff::Earth, x, y, much, 1.); }
+        for pile in from { self.pour_to(pile.stuff, pile.x, pile.y, pile.much, 1.); }
         self.heaps_rest();
     }
     /// Lets everything slide that will, before anybody sees it.

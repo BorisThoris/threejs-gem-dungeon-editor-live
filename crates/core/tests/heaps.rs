@@ -224,6 +224,42 @@ fn a_heap_bears_feet_and_stops_what_flies_into_it() {
     assert!(high > top * 0.8 && w.player.y < 5., "up to {high} of {top}, at {}", w.player.y);
 }
 
+#[test]
+fn the_bed_of_a_tear_survives_as_loose_grains_and_resumes() {
+    use gem_core::tuning::form::TORN;
+    use gem_matter::bank::crumbles;
+    let mut sand = false;
+    for (seed, depth) in [(1, 1), (2, 3), (2767441077, 2)] {
+        let f = Floor::generate(seed, depth, Default::default());
+        let piles = f.torn_heaps();
+        assert!(!piles.is_empty());
+        let w = World::lab_on(f.clone());
+        let back = World::save_unpack(&w.save_pack()).0.expect("read the opened floor");
+        let cells = CELLS as f32;
+        let center = |a: f32| ((a * cells).floor() + 0.5) / cells;
+        for pile in &piles {
+            let (a, b) = (pile.x, pile.y);
+            let t = form::torn(&f).into_iter().find(|t| t.x == a as i32 && t.y == b as i32).unwrap();
+            let (u, v) = [(0., 0.5), (0.5, 0.), (1., 0.5), (0.5, 1.)][t.side];
+            let bed = f.rock_at(t.x as f32 + u, t.y as f32 + v, f.bare_at(a, b) + (TORN[0] + TORN[1]) * 0.5);
+            let grain = crumbles(bed).unwrap_or(Stuff::Earth);
+            assert_eq!(pile.stuff, grain);
+            assert_eq!(pile.much, tuning::heaps::COMES[!t.middle as usize]);
+            // Wall chips can already have settled on top of the original grains.
+            let top = w.pools.cells.iter().find(|c| w.pools.spot(c.at) == (center(a), center(b))).unwrap();
+            assert!(top.stuff == grain || w.pools.beneath(top.at).iter().any(|l| l.stuff == grain));
+            assert_eq!(w.pools.at(a, b), back.pools.at(a, b));
+            assert_eq!(w.pools.beneath(top.at), back.pools.beneath(top.at));
+            assert_eq!(w.pools.over(grain), 0.);
+            let came: f32 = piles.iter().filter(|p| p.stuff == grain).map(|p| p.much).sum();
+            assert!(w.pools.all_of(grain) >= came);
+            assert_eq!(w.pools.all_of(grain), back.pools.all_of(grain));
+            sand |= bed == Stuff::Sandstone && grain == Stuff::Sand;
+        }
+    }
+    assert!(sand);
+}
+
 /// Real earth lies before torn walls when a floor begins: at rest, as high as a knee or a hip, and in nobody's way.
 #[test]
 fn earth_that_came_through_a_wall_lies_there_and_shuts_no_way() {
