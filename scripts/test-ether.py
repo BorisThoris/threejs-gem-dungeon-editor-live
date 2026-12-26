@@ -283,7 +283,7 @@ def main():
             env.setdefault('LANE', 'ether-' + Path.cwd().name)
             env['CARGO_BUILD_JOBS'] = str(min(4, max(1, int(env.get('CARGO_BUILD_JOBS', '4')))))
             env['RUST_TEST_THREADS'] = '1'
-            env['GEM_TEST_WORKERS'] = str(min(2, int(env['CARGO_BUILD_JOBS'])))
+            env['GEM_TEST_WORKERS'] = str(max(1, min(int(env.get('GEM_TEST_WORKERS', '4')), int(env['CARGO_BUILD_JOBS']))))
             env.setdefault('LIMIT', '300' if args.mode in ('changed', 'smoke') else '1800')
             result = execute(command, env)
             print(f'Exit {result} after {time.monotonic()-start:.1f}s including queue wait')

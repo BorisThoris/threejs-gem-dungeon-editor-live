@@ -471,8 +471,10 @@ fn hangs_still(w: &mut World) { for _ in 0..40 { if !w.floor.things.iter().any(|
 fn every_trap_on_a_real_floor_can_be_dealt_with_in_two_ways() {
     let mut count = [0usize; 4];
     let mut kinds = vec![];
-    // Some fifty to a floor: nine floors are three of each depth, and more than four hundred traps.
-    for n in 0..9u32 {
+    // Three independent floors at each depth. Reduce in seed order so the same failure is reported first.
+    let floors = gem_asked::map(0..9, |n| {
+        let mut count = [0usize; 4];
+        let mut kinds = vec![];
         let mut whole = World::lab_on(Floor::generate(n.wrapping_mul(0x9e37_79b1), n % 3 + 1, Options::default()));
         whole.mobs.clear();
         // A plate that only rings, or lets something run, hurts nobody by itself: `machines` asks what those do.
@@ -526,6 +528,11 @@ fn every_trap_on_a_real_floor_can_be_dealt_with_in_two_ways() {
             count[1] += stone[k] as usize;
             count[2] += bomb[k] as usize;
         }
+        (count, kinds)
+    });
+    for (counts, seen) in floors {
+        for (total, n) in count.iter_mut().zip(counts) { *total += n; }
+        for kind in seen { if !kinds.contains(&kind) { kinds.push(kind); } }
     }
     println!("{} traps: {} held by stone, {} broken by a bomb, {} by blade of the third that was tried", count[0], count[1], count[2], count[3]);
     assert!(count[0] > 300 && kinds.len() == 3 && count[3] * 3 > count[0] * 9 / 10);
