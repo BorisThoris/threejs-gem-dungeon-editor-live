@@ -16,7 +16,7 @@ pub enum Does { #[default] Nothing, /// The three ways a blade goes. All of them
     Throw, Hurt, /// Comes down, and lies there. Backwards it is getting up.
     Falls, /// These are held for as long as they last.
     Point, Tend, Call, Carry,
-    Drink, Read, SetItem }
+    Drink, Read, SetItem, Wind, Guard, Return, Turn }
 
 /// One moment of somebody. Everything goes from 0 to 1 but where it says otherwise.
 #[derive(Clone, Copy, PartialEq, Debug, Default)]
@@ -32,7 +32,7 @@ pub struct Moves {
     pub u: f32, /// What is in the right hand is levelled and not carried upright.
     pub gun: bool, /// 0 to 1: how bad a leg is, and how far down the arm hangs that holds the weapon.
     pub limp: f32, pub arm: f32,
-    pub left: bool, pub left_ready: bool, pub lamp_right: bool, pub guard: [f32; 2],
+    pub left: bool, pub left_ready: bool, pub lamp_right: bool, pub lamp_hip: f32, pub guard: [f32; 2],
     /// A hand reaching for something at this place in the body frame.
     pub reach: [Option<Grip>; 2],
 }
@@ -114,6 +114,13 @@ impl Moves {
             Does::Nothing => p,
             Does::Slash => blow(delver(crate::Act::Attack, u)),
             Does::Chop => blow(overhead(u, 6)),
+            Does::Return => blow(delver(crate::Act::Attack, 1. - u)),
+            Does::Turn => over(Pose { root: v(0.03, 0., -0.07), lean: (0.23, -0.12), twist: -0.45,
+                hand: [p.hand[0], v(0.34, -0.16, -0.23)], aim: way(-0.60, 0.19), edge: v(0., 0., -1.), ..p }, bell(0.26, 0.76)),
+            Does::Wind => over(Pose { root: v(-0.08, 0., -0.04), lean: (-0.17, 0.), twist: 0.53,
+                hand: [p.hand[0], v(-0.16, 0.06, 0.17)], aim: way(-0.27, 0.89), ..p }, u),
+            Does::Guard => over(Pose { lean: (-0.16, 0.05), twist: -0.21,
+                hand: [p.hand[0], v(0.37, -0.16, 0.04)], aim: way(-1.00, 0.76), edge: v(0., 0., 1.), ..p }, u),
             Does::Thrust => {
                 let back = Pose { root: v(-0.10, 0., -0.05), lean: (0.02, 0.), twist: 0.55, foot: [v(0.16, -0.02, 0.), v(-0.16, 0.05, 0.)], hand: [v(0.26, 0.02, -0.12), v(-0.14, 0.10, -0.16)], aim: way(-0.05, 0.02), edge: v(0., 0., -1.), ..p };
                 let out = Pose { root: v(0.16, 0., -0.12), lean: (0.38, 0.), twist: -0.45, foot: [v(0.32, -0.02, 0.), v(-0.22, 0.05, 0.02)], hand: [v(-0.06, -0.22, -0.16), v(0.46, -0.08, -0.02)], aim: way(0., 0.02), edge: v(0., 0., -1.), ..p };
@@ -196,7 +203,14 @@ pub fn hand_grips(who: Figure, now: &Moves) -> [Grip; 2] {
 /// Where every part of them is, and where their left and right hand hold what they hold.
 pub fn stand(who: Figure, now: &Moves, out: &mut Vec<Part>) -> [Grip; 2] {
     let mut hands = [Grip { at: V::default(), turn: R::ID }; 2];
-    grain::pose_by(made(who), scale(who), |m| hands = delvers::wear_in(m, who, of(who, now), 0., now.lamp_right), out);
+    grain::pose_by(made(who), scale(who), |m| {
+        hands = delvers::wear_at(m, who, of(who, now), 0., now.lamp_right, |j| {
+            if now.lamp_hip > 0. {
+                let hip = j.hips + v(0.04, if now.lamp_right { 0.37 } else { -0.37 }, -0.20);
+                j.lantern = Some(j.hand[now.lamp_right as usize].lerp(hip, now.lamp_hip));
+            }
+        });
+    }, out);
     grips(who, now, hands)
 }
 thread_local! { static OWN: std::cell::Cell<Figure> = const { std::cell::Cell::new(Figure::Vagrant) }; }
@@ -252,12 +266,17 @@ pub(crate) fn limb_model(m: &mut Model, who: Figure) {
 
 /// The weapon that lies about as `f`, in somebody's hand: its parts are the same, so whatever is gone from it is gone here too.
 pub fn hold(f: Figure, by: &Grip, out: &mut Vec<Part>) {
+    hold_during(f, by, crate::Act::Idle, 0., out);
+}
+
+/// The parts of a held object while it moves on its own around the grip.
+pub fn hold_during(f: Figure, by: &Grip, act: crate::Act, u: f32, out: &mut Vec<Part>) {
     grain::pose_by(made(f), 1., |m| { m.within(by.at, by.turn, |m| match f {
         Figure::WSpear => spear(m),
         Figure::WAxe => axe(m),
         Figure::WPistol => crate::guns::pistol(m, 1.2),
         Figure::WBlunderbuss => crate::guns::blunderbuss(m, 1.05),
-        Figure::WMaul | Figure::WGreatsword | Figure::WBill | Figure::WKnife | Figure::WPick | Figure::WStaff | Figure::WFlail | Figure::WBow | Figure::WBailiff | Figure::WSurveyor | Figure::WRam | Figure::WCaster => crate::hands::in_hand(m, f),
+        Figure::WMaul | Figure::WGreatsword | Figure::WBill | Figure::WKnife | Figure::WPick | Figure::WStaff | Figure::WFlail | Figure::WBow | Figure::WBailiff | Figure::WSurveyor | Figure::WRam | Figure::WCaster => crate::hands::in_hand(m, f, act, u),
         _ => sword(m, 0.9),
     }); }, out);
 }
@@ -275,7 +294,7 @@ mod tests {
     use crate::{Zone, plan};
 
     const WHO: [Figure; 5] = [Figure::Vagrant, Figure::Robber, Figure::Ratcatcher, Figure::Courier, Figure::Pilgrim];
-    const ALL: [Does; 17] = [Does::Nothing, Does::Slash, Does::Thrust, Does::Chop, Does::Shoot, Does::Load, Does::Kick, Does::Throw, Does::Hurt, Does::Falls, Does::Point, Does::Tend, Does::Call, Does::Carry, Does::Drink, Does::Read, Does::SetItem];
+    const ALL: [Does; 21] = [Does::Nothing, Does::Slash, Does::Thrust, Does::Chop, Does::Shoot, Does::Load, Does::Kick, Does::Throw, Does::Hurt, Does::Falls, Does::Point, Does::Tend, Does::Call, Does::Carry, Does::Drink, Does::Read, Does::SetItem, Does::Wind, Does::Guard, Does::Return, Does::Turn];
     fn moments() -> impl Iterator<Item = Moves> {
         ALL.into_iter().flat_map(|does| [0., 1., 2.].into_iter().flat_map(move |pace| [0., 1.].into_iter().flat_map(move |low| (0..=6).map(move |k| Moves { pace, low, does, foot: k as f32 / 6., u: k as f32 / 6., lamp: 1. - low, breath: 0.3, ..Default::default() }))))
     }

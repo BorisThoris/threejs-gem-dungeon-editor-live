@@ -7,6 +7,11 @@ use crate::{sim::angle_gap, tuning::guard::*};
 impl Player {
     pub fn charge_time(&self) -> f32 { CHARGE + self.working_arm().windup * WEIGHT }
 
+    /// How far the guard rises during the same parry window in either view.
+    pub fn parry_raise_at(&self, age: f32) -> f32 {
+        gem_matter::smooth(0., OPENS, age) * (1. - gem_matter::smooth(CLOSES, SPECIAL, age))
+    }
+
     pub fn can_parry(&self) -> bool {
         self.visible_weapon_in(self.weapon_hand()).is_some() && self.weapon.info().balls == 0
             && self.weapon != Bow && !self.arms.wedged && self.using.is_none()

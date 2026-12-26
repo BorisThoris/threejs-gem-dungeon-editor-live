@@ -301,7 +301,7 @@ fn talkers(seed: u32) -> World {
 ///     belt ITEM... (put these items in the belt) | slot N (use the numbered belt slot through play) | hearts N
 ///     raise X Y H (that tile of ground is so high: to look down from) | rots X Y SHARE (the roof there bears that share of what it did) | leans X Y BY (it falls to the east, so much a tile)
 ///     moor X Y A (a boulder that falls upwards, on two chains) | unchain N | piece Boulder X Y H (any figure, as a piece let go of there) | seam X Y N A (an ore, by its number) | star X Y (one comes down there) | hour H (so late, and it goes on)
-///     friend Robber X Y TOX TOY [Axe] (somebody else who goes down, there and looking there, with that in hand) | bid N walk X Y S | bid N run X Y S | bid N look X Y | bid N hit|kick|lamp|still|falls|rises|plates|drink (what the Nth of them does; the first is 1)
+///     friend Robber X Y TOX TOY [Axe] (somebody else who goes down, there and looking there, with that in hand) | bid N walk X Y S | bid N run X Y S | bid N look X Y | bid N charge|guard SECONDS | bid N hit|kick|lamp|still|falls|rises|plates|drink (what the Nth of them does; the first is 1)
 ///     set calm|flashes|contrast|captions|marks|touch [off]
 fn lab(s: &mut Studio, dir: &str, text: &str) {
     use gem_core::Mode;
@@ -319,6 +319,7 @@ fn lab(s: &mut Studio, dir: &str, text: &str) {
         let weapon = |i: usize| *gem_core::Weapon::ALL.iter().find(|a| **a != gem_core::Weapon::Found && format!("{a:?}") == w[i]).expect("a weapon");
         let (mut secs, mut input, mut going, mut mode) = (0., Input::default(), None, None::<String>);
         let (mut lines, mut last) = (0, String::new());
+        let mut combat_bid = None;
         let world = s.game.world.as_mut().unwrap();
         match *w.first().unwrap_or(&"") {
             "" => {}
@@ -396,6 +397,7 @@ fn lab(s: &mut Studio, dir: &str, text: &str) {
                         (o.slot, secs) = (1, 0.02);
                     }
                     "hit" => o.attack = true,
+                    "charge" | "guard" => { combat_bid = Some((k - 1, w[2] == "charge")); secs = n(3); }
                     "kick" => o.kick = true,
                     "jump" => o.jump = true,
                     "low" => o.low = true,
@@ -735,6 +737,10 @@ fn lab(s: &mut Studio, dir: &str, text: &str) {
                 let u = u * u * (3. - 2. * u);
                 (world.player.x, world.player.y) = (from.0 + (to.0 - from.0) * u, from.1 + (to.1 - from.1) * u);
                 (s.game.view.yaw, s.game.view.pitch) = (view.yaw + turn * u, view.pitch + tilt * u);
+            }
+            if let Some((seat, attack)) = combat_bid {
+                let other = &mut s.game.others[seat];
+                (other.combat, other.attack) = (true, attack);
             }
             s.play(1. / 60., Press::default(), { let on = Input { mx: input.mx, my: input.my, heavy: input.heavy, sprint: input.sprint, combat: input.combat, attack: input.combat && input.attack, offhand: input.offhand_draw && input.offhand, offhand_draw: input.offhand_draw, ..Input::default() }; std::mem::replace(&mut input, on) });
             if rolling { if let Some(r) = &mut reel { r.take(s); } }

@@ -58,7 +58,8 @@ pub(crate) fn wear_at(m: &mut Model, who: Figure, p: Pose, lost: f32, right: boo
         _ => pilgrim(m, &b, &j, &p),
     });
     let hand = j.hand.map(|h| turn.go(h) + at);
-    m.within(hand[right as usize].lerp(v(-0.1, if right { 0.60 } else { -0.60 }, 0.10), lost), roll(1.5 * lost), |m| lantern(m, V::default(), (p.sway.0 * 1.4 * (1. - lost), p.sway.1 * 2. * (1. - lost))));
+    let lamp = j.lantern.map_or(hand[right as usize], |p| turn.go(p) + at);
+    m.within(lamp.lerp(v(-0.1, if right { 0.60 } else { -0.60 }, 0.10), lost), roll(1.5 * lost), |m| lantern(m, V::default(), (p.sway.0 * 1.4 * (1. - lost), p.sway.1 * 2. * (1. - lost))));
     [Grip { at: hand[0], turn }, Grip { at: hand[1], turn: turn.then(j.grip) }]
 }
 
