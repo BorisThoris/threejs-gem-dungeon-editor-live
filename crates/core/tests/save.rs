@@ -1129,6 +1129,30 @@ fn a_save_of_another_build_is_entered_without_harm() {
     for r in [&exact, &other] { assert_eq!((r.odds.draw, r.odds.on, &r.odds.known), (odd::Draw { what: Some(odd::Odd::Lake), deep: 2 }, None, &knew)); assert_eq!((r.player.lives, r.player.charges), (2, 1)); }
 }
 
+/// Two lines as d1a76427b wrote them, the build in which staves, runes and forged weapons came: of a floor's start, and of that
+/// with what was used since. The floor begins anew and everybody has in hand what was theirs.
+#[test]
+fn a_run_of_the_build_with_the_first_staves_goes_on() {
+    use gem_core::powers::{Carrier, Facet, Spell, Verb};
+    use Weapon::*;
+    for (line, ether) in include_str!("saves/staves-and-marks.txt").lines().zip([85.841805, 59.841805]) {
+        let mut w = World::resume(line).expect("it gives the start of its floor");
+        w.audit().unwrap();
+        let p = &w.player;
+        assert_eq!((w.seed, w.depth, w.time, p.lives, p.ether), (91, 2, 0., 3, ether));
+        assert_eq!((p.weapon, &p.weapons[..], p.arms.arrows, p.items.len()), (Bill, &[Sword, Bow, Knife, Staff, Bill][..], 6, 2));
+        assert_eq!(p.craft.spell, Spell { carrier: Carrier::Line, first: Verb::Thrust, then: Some(Verb::Set), facet: Facet::Broad });
+        let bow = p.loot.get(Bow).expect("the smith's");
+        assert_eq!((bow.name(Bow).as_str(), bow.quality(), bow.enchant()), ("Swift wood bow", 11, 3));
+        let (of, m) = p.loot.offer.expect("one to look at");
+        assert_eq!((of, m.name(of).as_str(), m.quality(), p.loot.count()), (Bill, "Heavy iron bill", 39, 3));
+        let r = World::resume(&w.save_exact()).unwrap_or_else(|| panic!("and is saved as this build saves: {}", w.save_why_not()));
+        assert_eq!(w.save_differs(&r), None);
+        let mut bot = Bot::new(true);
+        for k in 0..60 * 60 { let i = bot.play(&w); step(&mut w, &mut [], &i, k, "a run with staves"); if k % 200 == 0 { w.audit().unwrap(); } }
+    }
+}
+
 /// What it takes: the letters of it, and the time to write it and to read it.
 #[test]
 fn a_save_is_small_and_quick() {
