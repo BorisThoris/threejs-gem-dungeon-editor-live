@@ -450,8 +450,10 @@ impl Hands {
         let low = kicked * 0.10 + rest * 0.86;
         let lit = p.blade_lit_until > time && !gun;
         let (closer, lift) = if bow { (0.02, 0.07) }
-            else if matches!(weapon, Weapon::Greatsword | Weapon::Maul) { (0.32, 0.30) }
-            else if weapon.needs_both_hands() { (0.32, 0.22) } else { (0.24, 0.12) };
+            else if matches!(weapon, Weapon::Greatsword | Weapon::Maul) { (0.32, 0.36) }
+            else if weapon.needs_both_hands() { (0.32, 0.22) }
+            else if crate::weapon_mesh::grip::hold(f).is_some() { (0.24, 0.20) }
+            else { (0.24, 0.12) };
         let shift = V(-closer * settled - 0.15 * jolt, (bx + sway.0) * k + rest * 0.12,
             -(by + breath + sway.1 + sink) * k - low - sag + settled * lift) + draw_shift;
         let point = (weapon == p.weapon && matches!(act, Do::Attack | Do::Open | Do::Charge) && t < whole)
@@ -527,7 +529,8 @@ impl Hands {
             let cam = &view.turned(turn, tilt);
             let f = p.gear.like(other).arm();
             let busy = if gun && act == Do::Open { smooth(u * 8.) * (1. - smooth((u - 0.76) / 0.24)) } else { 0. };
-            let shift = V(-0.02, (-bx * 0.5 + sway.0) * k, -(by + breath + sway.1 + sink) * k - 0.14 - sag - 1.15 * busy) + slide;
+            let low = if crate::weapon_mesh::grip::hold(f).is_some() { 0. } else { 0.14 };
+            let shift = V(-0.02, (-bx * 0.5 + sway.0) * k, -(by + breath + sway.1 + sink) * k - low - sag - 1.15 * busy) + slide;
             let u = (self.still / span(f, Do::Idle).0.max(0.1)).fract();
             let made = p.loot.get(other);
             let b = self.arm(f, Some(other), p, bled);

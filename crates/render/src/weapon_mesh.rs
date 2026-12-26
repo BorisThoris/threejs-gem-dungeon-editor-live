@@ -1,4 +1,6 @@
-//! Close steel surfaces share the held weapon's pose and the scene's lights.
+//! Close weapon surfaces share their pose and the scene's lights.
+
+pub(crate) mod grip;
 
 use bytemuck::{Pod, Zeroable};
 use gem_core::ether::Body;
@@ -9,7 +11,10 @@ use std::sync::OnceLock;
 /// The broad blade in the greatsword figure. Its centre sits above the grip.
 const BLADE_PART: usize = 11;
 const BLADE_CENTRE: f32 = 0.835;
-pub(crate) const GREATSWORD_PARTS: u32 = 17;
+const GREATSWORD_PARTS: u32 = 17;
+const MAUL_HEAD: usize = 9;
+const MAUL_CENTRE: f32 = 0.87;
+const MAUL_PARTS: u32 = 18;
 
 #[derive(Clone, Copy, Pod, Zeroable)]
 #[repr(C)]
@@ -120,28 +125,90 @@ fn greatsword() -> &'static [Vertex] {
     })
 }
 
+fn maul() -> &'static [Vertex] {
+    static IRON: OnceLock<Vec<Vertex>> = OnceLock::new();
+    IRON.get_or_init(|| {
+        let mut mesh = vec![];
+        let row = |z, x, y| (V(0., 0., z), x, y);
+        let oak = [0.39, 0.24, 0.12, 0.18];
+        let iron = [0.40, 0.44, 0.46, 0.68];
+        let face_steel = [0.63, 0.65, 0.65, 0.80];
+        let brass = [0.57, 0.41, 0.23, 0.69];
+        round(&mut mesh, &[row(-0.500, 0.041, 0.037), row(-0.468, 0.052, 0.043),
+            row(-0.33, 0.045, 0.041), row(0., 0.045, 0.038), row(0.45, 0.041, 0.037),
+            row(0.68, 0.048, 0.044), row(0.96, 0.052, 0.041)], &[brass, oak, oak, oak, oak, iron]);
+        let rings: Vec<_> = (0..=30).map(|i| {
+            let r = if i % 3 == 1 { 0.048 } else { 0.046 };
+            row(-0.40 + i as f32 * 0.018, r, r * 0.89)
+        }).collect();
+        round(&mut mesh, &rings, &[[0.24, 0.14, 0.08, 0.11], [0.28, 0.17, 0.10, 0.11], [0.20, 0.12, 0.07, 0.12]]);
+
+        // A forged cheek between two hard striking faces. The chamfers show at each edge of the iron.
+        let profile = [(-0.287, 0.091, 0.098), (-0.269, 0.111, 0.119),
+            (-0.220, 0.109, 0.115), (-0.180, 0.092, 0.103), (-0.150, 0.092, 0.103),
+            (0.0, 0.095, 0.105), (0.150, 0.092, 0.103), (0.180, 0.092, 0.103),
+            (0.220, 0.109, 0.115), (0.269, 0.111, 0.119), (0.287, 0.091, 0.098)];
+        let section = [(1., 0.79), (0.78, 1.), (-0.78, 1.), (-1., 0.79),
+            (-1., -0.79), (-0.78, -1.), (0.78, -1.), (1., -0.79)];
+        let p = |(x, y, z): (f32, f32, f32), i: usize| {
+            let (a, b) = section[i % section.len()];
+            V(x, y * a, MAUL_CENTRE + z * b)
+        };
+        for (i, pair) in profile.windows(2).enumerate() {
+            let material = match i { 3 | 6 => brass, 0 | 1 | 8 | 9 => face_steel, _ => iron };
+            for j in 0..section.len() {
+                face(&mut mesh, [p(pair[0], j), p(pair[0], j + 1), p(pair[1], j + 1), p(pair[1], j)], material);
+            }
+        }
+        for end in [profile[0], profile[profile.len() - 1]] {
+            let centre = V(end.0, 0., MAUL_CENTRE);
+            for j in 0..section.len() {
+                face(&mut mesh, [centre, p(end, j), p(end, j + 1), centre], face_steel);
+            }
+        }
+        let wedge = [(0.171, 0.075, 0.774, 0.801), (0.307, 0.064, 0.724, 0.791), (0.342, 0.055, 0.726, 0.746)];
+        let corner = |(x, y, low, high): (f32, f32, f32, f32), i: usize| {
+            V(x, if i < 2 { -y } else { y }, if i == 0 || i == 3 { low } else { high })
+        };
+        for pair in wedge.windows(2) {
+            for i in 0..4 {
+                let j = (i + 1) % 4;
+                face(&mut mesh, [corner(pair[0], i), corner(pair[0], j), corner(pair[1], j), corner(pair[1], i)], iron);
+            }
+        }
+        face(&mut mesh, std::array::from_fn(|i| corner(wedge[2], i)), face_steel);
+        mesh
+    })
+}
+
 /// The drawn steel sits in the same grip as the figure, including forged dimensions and the point's movement at contact.
-pub(crate) fn draw(out: &mut Vec<Vertex>, figure: Figure, skin: &Body, parts: &[Part], glow: f32, hot: f32) -> bool {
-    if figure != Figure::ArmGreatsword || glow > 0. || hot > 0. || skin.share(Zone::Held) < 1. { return false; }
-    let Some(part) = parts.get(BLADE_PART) else { return false; };
-    let Some(steel) = steel_grain(figure).and_then(|i| skin.skin.get(i)) else { return false; };
+pub(crate) fn draw(out: &mut Vec<Vertex>, figure: Figure, skin: &Body, parts: &[Part], glow: f32, hot: f32) -> u32 {
+    if glow > 0. || hot > 0. || skin.share(Zone::Held) < 1. { return 0; }
+    let (anchor, centre, hidden, geometry) = match figure {
+        Figure::ArmGreatsword => (BLADE_PART, BLADE_CENTRE, GREATSWORD_PARTS, greatsword()),
+        Figure::ArmMaul => (MAUL_HEAD, MAUL_CENTRE, MAUL_PARTS, maul()),
+        _ => return 0,
+    };
+    let Some(part) = parts.get(anchor) else { return 0; };
+    let Some(steel) = steel_grain(figure, anchor).and_then(|i| skin.skin.get(i)) else { return 0; };
     let color = steel.rgb.map(|c| (c as f32 / 150.).clamp(0.60, 1.20));
-    let at = part.at - part.turn.2 * BLADE_CENTRE;
+    let at = part.at - part.turn.2 * centre;
     let r = part.turn;
     let (a, b, c) = (r.1.cross(r.2), r.2.cross(r.0), r.0.cross(r.1));
     let sign = if r.0.dot(a) < 0. { -1. } else { 1. };
-    out.extend(greatsword().iter().map(|v| {
+    out.extend(geometry.iter().map(|v| {
         let V(x, y, z) = vector(v.normal);
         let mut surface = v.color;
         if v.local[2] > 0.15 && surface[3] > 0.6 { for i in 0..3 { surface[i] *= color[i]; } }
         Vertex { at: array(at + r.go(vector(v.at))), normal: array((a * x + b * y + c * z).norm() * sign), color: surface, ..*v }
     }));
-    true
+    hidden
 }
 
-fn steel_grain(figure: Figure) -> Option<usize> {
-    static STEEL: OnceLock<Option<usize>> = OnceLock::new();
-    *STEEL.get_or_init(|| plan(figure).slots.iter().position(|s| s.part as usize == BLADE_PART && s.normal.1.abs() > 0.9))
+fn steel_grain(figure: Figure, anchor: usize) -> Option<usize> {
+    static STEEL: [OnceLock<Option<usize>>; 2] = [const { OnceLock::new() }; 2];
+    let i = usize::from(figure == Figure::ArmMaul);
+    *STEEL[i].get_or_init(|| plan(figure).slots.iter().position(|s| s.part as usize == anchor && s.normal.1.abs() > 0.9))
 }
 
 #[cfg(test)]
@@ -150,18 +217,22 @@ mod tests {
     use gem_matter::{Act, hands, pose};
 
     #[test]
-    fn the_solid_blade_uses_the_grip_and_keeps_the_arms_separate() {
-        let f = Figure::ArmGreatsword;
-        let p = plan(f);
-        assert!(p.slots.iter().filter(|s| s.zone == Zone::Held).all(|s| u32::from(s.part) < GREATSWORD_PARTS));
-        assert!(p.slots.iter().filter(|s| matches!(s.zone, Zone::ArmL | Zone::ArmR)).all(|s| u32::from(s.part) >= GREATSWORD_PARTS));
-        assert!(steel_grain(f).is_some());
-        assert!(greatsword().iter().all(|v| vector(v.at).len().is_finite() && vector(v.normal).len() > 0.9));
-        let mut parts = vec![];
-        for (act, step) in [(Act::Idle, 0.), (Act::Charge, 3. / 7.), (Act::Open, 3. / 7.)] {
-            pose(f, act, step, &mut parts);
-            let (at, turn) = hands::grip(f, act, step);
-            assert!((parts[BLADE_PART].at - turn.2 * BLADE_CENTRE - at).len() < 0.005);
+    fn solid_weapons_use_the_grip_and_keep_the_arms_separate() {
+        for (f, anchor, centre, hidden, mesh) in [
+            (Figure::ArmGreatsword, BLADE_PART, BLADE_CENTRE, GREATSWORD_PARTS, greatsword()),
+            (Figure::ArmMaul, MAUL_HEAD, MAUL_CENTRE, MAUL_PARTS, maul()),
+        ] {
+            let p = plan(f);
+            assert!(p.slots.iter().filter(|s| s.zone == Zone::Held).all(|s| u32::from(s.part) < hidden), "{f:?}");
+            assert!(p.slots.iter().filter(|s| matches!(s.zone, Zone::ArmL | Zone::ArmR)).all(|s| u32::from(s.part) >= hidden), "{f:?}");
+            assert!(steel_grain(f, anchor).is_some(), "{f:?}");
+            assert!(mesh.iter().all(|v| vector(v.at).len().is_finite() && vector(v.normal).len() > 0.9), "{f:?}");
+            let mut parts = vec![];
+            for (act, step) in [(Act::Idle, 0.), (Act::Charge, 3. / 7.), (Act::Open, 3. / 7.)] {
+                pose(f, act, step, &mut parts);
+                let (at, turn) = hands::grip(f, act, step);
+                assert!((parts[anchor].at - turn.2 * centre - at).len() < 0.005, "{f:?} {act:?}");
+            }
         }
     }
 }

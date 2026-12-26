@@ -1,4 +1,4 @@
-// The close steel shares depth, material normals and lights with the figure holding it.
+// Close weapons and hands share depth, material normals and lights with the figure holding it.
 struct In {
     @location(0) at: vec3f,
     @location(1) normal: vec3f,
@@ -10,7 +10,7 @@ struct Mid {
     @location(0) normal: vec3f,
     @location(1) z: f32,
     @location(2) local: vec3f,
-    @location(3) @interpolate(flat, either) color: vec4f,
+    @location(3) color: vec4f,
     @location(4) view: vec3f,
 }
 struct Surface { @location(0) color: vec4f, @location(1) shape: vec4f }
@@ -33,7 +33,8 @@ struct Surface { @location(0) color: vec4f, @location(1) shape: vec4f }
 @fragment fn fs(m: Mid) -> Surface {
     let work = noise(vec2f(m.local.x * 450.0, m.local.z * 28.0));
     let grain = noise(vec2f(m.local.x * 58.0 + m.local.y * 37.0, m.local.z * 54.0));
-    let finish = mix(grain, work, m.color.a);
+    let cloth = 0.76 * grain + 0.24 * noise(vec2f(m.local.y * 41.0, m.local.z * 198.0));
+    let finish = mix(cloth, work, m.color.a);
     let n = normalize(select(-m.normal, m.normal, dot(m.normal, m.view) >= 0.0));
     let color = to_linear(m.color.rgb * (0.86 + 0.21 * finish));
     let gloss = m.color.a * (0.78 + 0.22 * finish);

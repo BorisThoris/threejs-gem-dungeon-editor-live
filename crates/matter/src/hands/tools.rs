@@ -288,9 +288,9 @@ const SPIKE: [Hold; 7] = [
     DROP[5], DROP[0],
 ];
 
-// The maul rests across the body. The greatsword points forward and out, with the rear hand closer to centre.
+// Each heavy weapon has its own ready pose, with room between its head and the sightline.
 const GREATSWORD_READY: Hold = hold(v(1.34, 0.12, -0.36), v(0.76, 0.14, 0.63), v(-0.23, 0.95, 0.), -1.32, RIGHT);
-const LONG_READY: Hold = hold(v(1.20, 0.05, -0.23), v(0.76, -0.57, 0.32), v(0.35, -0.07, -0.93), -0.32, RIGHT);
+const LONG_READY: Hold = hold(v(1.28, 0.18, -0.35), v(0.77, 0.28, 0.53), v(0.42, 0.12, -0.90), -0.54, RIGHT);
 
 pub(super) fn held(f: Figure, act: Act, t: f32) -> Hold {
     let long = matches!(f, ArmMaul | ArmGreatsword);
