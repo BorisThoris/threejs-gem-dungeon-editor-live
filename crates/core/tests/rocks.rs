@@ -18,6 +18,52 @@ fn blow(w: &mut World, pitch: f32) { let i = Input { aim: Some(0.), pitch, ..Def
 /// All the harm there is in the walls, in whole blocks. One tile's blocks reach into the next.
 fn harm(w: &World) -> f32 { w.floor.walls.of.iter().flat_map(|b| &b.blocks).map(|b| 1. - b.sound()).sum() }
 /// How many blocks the first blow goes into, and in how many one is through the tile.
+#[test]
+fn the_ore_in_a_generated_face_keeps_its_material_when_dug() {
+    use gem_core::sod::LUMPS;
+    use gem_matter::Figure;
+
+    let mineral = |of| matches!(of, Stuff::Iron | Stuff::Gold | Stuff::Gem);
+    let (mut w, piece) = (0..32).flat_map(|seed| (2..=3).map(move |depth| (seed, depth))).find_map(|(seed, depth)| {
+        let w = World::lab_on(Floor::generate(seed, depth, Options::default()));
+        let f = &w.floor;
+        let piece = (0..f.tiles.len()).find_map(|i| {
+            let (x, y) = (i as i32 % f.w, i as i32 / f.w);
+            if x == 0 || !w.wall_gives(x, y) || f.tiles[i - 1] != Tile::Floor || !f.wild(x - 1, y) { return None; }
+            let (a, b) = (x as f32, y as f32);
+            let low = f.ground[i - 1];
+            let end = low + 2.25;
+            let pieces = f.stands_in([a, b, low], [a + 1., b + 1., end], false);
+            pieces.pieces.into_iter().filter(|p| mineral(p.of) && !p.id.ground() && p.mid()[0].floor() == a && p.mid()[1].floor() == b).find(|p| {
+                let [_, v, z] = p.mid();
+                let row = (z * LUMPS as f32).floor() as i32;
+                let along = ((v - b) * LUMPS as f32).floor() as usize;
+                let h = (row as f32 + 0.5) / LUMPS as f32;
+                let face_y = b + (along as f32 + 0.5) / LUMPS as f32;
+                if f.shows_at(a - 0.05, face_y, h, (-1, 0)) != p.of { return false; }
+                assert_eq!(f.rock_face(x, y, 0, row, 1)[along].stuff, p.of);
+                true
+            })
+        });
+        piece.map(|p| (w, p))
+    }).expect("a generated cave exposes ore in an excavatable block");
+    let point = piece.mid();
+    println!("seed {} depth {} at {point:?}: {:?}", w.floor.seed, w.floor.depth, piece.of);
+    (w.player.x, w.player.y) = (point[0].floor() - 0.5, point[1]);
+    w.mobs.clear();
+    assert_eq!(w.floor.stands_at(point).unwrap().0.id, piece.id);
+    w.lab_block_out(point);
+    let is_ore = |l: &gem_core::lost::Lost| l.figure == Figure::Block && l.shard.as_ref().is_some_and(|s| s.of == piece.of);
+    for _ in 0..30 {
+        w.step(&Input::default());
+        if w.lost.iter().any(is_ore) { break; }
+    }
+    let shard = w.lost.iter().find(|l| is_ore(l)).expect("the excavated mineral keeps its material");
+    let restored = World::resume(&w.save_exact()).expect("restore after excavation");
+    assert_eq!(restored.lost.iter().find(|l| l.id == shard.id).unwrap().shard.as_ref().unwrap().of, piece.of);
+    assert!(restored.floor.stands_in(piece.from, piece.to, false).piece(piece.id).is_none());
+}
+
 fn digs(of: Stuff) -> (usize, u32) {
     let (mut w, x, y) = before(of);
     blow(&mut w, 0.);

@@ -9,7 +9,9 @@ use gem_core::green::{Sort, Tuft};
 use gem_core::land::Soil;
 use gem_core::layers::Bed;
 use gem_core::map::Floor;
+use gem_core::rock::Chunk;
 use gem_core::sod::{Is, LUMPS, Lump};
+use gem_matter::Stuff;
 
 /// Tiles that are looked at and sent together, each way.
 const PATCH: i32 = 4;
@@ -242,7 +244,7 @@ impl Fields {
             let at = |i: i32, j: i32| all[(j.clamp(0, c.high - 1) * LUMPS + i.clamp(0, LUMPS - 1)) as usize];
             for j in 0..c.high { for i in 0..LUMPS {
                 let l = at(i, j);
-                write(sides, (to.0 + i as usize, to.1 + j as usize), rock(l.of, l.damp as f32 / 15., l.tone as f32 / 7.), l.high, [at(i - 1, j).high, at(i + 1, j).high], [at(i, j - 1).high, at(i, j + 1).high], 0);
+                write(sides, (to.0 + i as usize, to.1 + j as usize), rock(l), l.high, [at(i - 1, j).high, at(i + 1, j).high], [at(i, j - 1).high, at(i, j + 1).high], 0);
             } }
             return;
         }
@@ -268,14 +270,17 @@ fn write(sides: &mut [Vec<[u8; 4]>; 2], (u, v): (usize, usize), c: Rgb, high: i8
     sides[1][k] = [lean(across), lean(along), (high as i32 + 64).clamp(0, 255) as u8, lives];
 }
 /// The colour of a bed of the hill, by how damp it is and how light of its kind, 0 to 1.
-fn rock(of: Bed, damp: f32, tone: f32) -> Rgb {
-    let (dark, pale) = match of {
-        Bed::Turf | Bed::Earth => ([50, 34, 22], [96, 68, 46]), Bed::Sand => ([130, 104, 66], [196, 168, 116]), Bed::Gravel => ([86, 80, 74], [150, 142, 132]), Bed::Clay => ([94, 68, 54], [146, 112, 92]),
-        Bed::Chalk => ([84, 79, 70], [176, 169, 151]), Bed::Flint => ([30, 30, 36], [84, 84, 92]), Bed::Limestone => ([84, 80, 70], [162, 155, 136]), Bed::Sandstone => ([80, 64, 50], [158, 134, 106]),
-        Bed::Slate => ([32, 36, 46], [92, 99, 114]), Bed::Coal => ([10, 10, 13], [42, 42, 48]), Bed::Granite => ([62, 57, 60], [160, 149, 146]),
+fn rock(chunk: Chunk) -> Rgb {
+    let (dark, pale) = match (chunk.stuff, chunk.of) {
+        (Stuff::Iron, _) => ([48, 41, 38], [127, 108, 99]),
+        (Stuff::Gold, _) => ([107, 73, 22], [210, 161, 67]),
+        (Stuff::Gem, _) => ([40, 96, 101], [116, 196, 198]),
+        (_, Bed::Turf | Bed::Earth) => ([50, 34, 22], [96, 68, 46]), (_, Bed::Sand) => ([130, 104, 66], [196, 168, 116]), (_, Bed::Gravel) => ([86, 80, 74], [150, 142, 132]), (_, Bed::Clay) => ([94, 68, 54], [146, 112, 92]),
+        (_, Bed::Chalk) => ([84, 79, 70], [176, 169, 151]), (_, Bed::Flint) => ([30, 30, 36], [84, 84, 92]), (_, Bed::Limestone) => ([84, 80, 70], [162, 155, 136]), (_, Bed::Sandstone) => ([80, 64, 50], [158, 134, 106]),
+        (_, Bed::Slate) => ([32, 36, 46], [92, 99, 114]), (_, Bed::Coal) => ([10, 10, 13], [42, 42, 48]), (_, Bed::Granite) => ([62, 57, 60], [160, 149, 146]),
     };
     let light = |c: [u8; 3]| c.map(|v| { let v = v as f32 / 255.; if v <= 0.04045 { v / 12.92 } else { ((v + 0.055) / 1.055).powf(2.4) } });
-    mix(light(dark), light(pale), tone).map(|v| v * (1. - 0.5 * damp))
+    mix(light(dark), light(pale), chunk.tone as f32 / 7.).map(|v| v * (1. - 0.5 * chunk.damp as f32 / 15.))
 }
 /// How many rows of cells of the page that is, with one free between them and whatever comes after.
 pub(crate) fn rows(texels: usize) -> usize { if texels == 0 { 0 } else { texels.div_ceil(N) + 1 } }
@@ -319,7 +324,7 @@ mod tests {
         let exposed = w.floor.rock_face(x, y, face.side, face.low, face.high);
         for (i, sample) in exposed.iter().enumerate() {
             let px = i % LUMPS as usize + i / LUMPS as usize * WIDE;
-            let col = rock(sample.of, sample.damp as f32 / 15., sample.tone as f32 / 7.);
+            let col = rock(*sample);
             assert_eq!(sides[0][px], [byte(col[0]), byte(col[1]), byte(col[2]), 255]);
             assert_eq!(sides[1][px][2], (sample.high as i32 + 64).clamp(0, 255) as u8);
         }
@@ -347,7 +352,7 @@ mod tests {
                 let face = f.rock_face(a, b, (k + 2) % 4, lo, hi - lo + 1);
                 for (n, c) in face.iter().enumerate() {
                     let i = (row + lo + n as i32 / LUMPS) as usize * WIDE + x as usize * LUMPS as usize + n % LUMPS as usize;
-                    let rgb = rock(c.of, c.damp as f32 / 15., c.tone as f32 / 7.);
+                    let rgb = rock(*c);
                     assert_eq!(l.pages.sides[0][i], [byte(rgb[0]), byte(rgb[1]), byte(rgb[2]), 255]);
                 }
                 checked += 1;

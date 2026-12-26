@@ -31,6 +31,17 @@ impl Bed {
 /// eaten a cavern out of the bed there, and where that is wet through a stream stands in it.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub struct Lies { pub bed: Bed, pub sound: u8, pub wet: u8, pub ore: bool, pub hollow: bool }
+impl Lies {
+    /// What occupies this cell. A mineral seam takes the place of its host bed here.
+    pub fn stuff(self) -> Stuff {
+        match (self.ore, self.bed) {
+            (true, Bed::Slate) => Stuff::Iron,
+            (true, Bed::Granite) => Stuff::Gold,
+            (true, Bed::Limestone) => Stuff::Gem,
+            _ => self.bed.stuff(),
+        }
+    }
+}
 /// As much of a column as is the same all through, from `low` up to but not with `high`.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub struct Run { pub low: i32, pub high: i32, pub is: Lies }

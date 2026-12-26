@@ -3168,7 +3168,6 @@ pub mod rock {
     pub const SWEATS: f32 = 0.25;
     pub const SEEPS: f32 = 0.35;
     /// How far, in lumps, one bed runs into the next.
-    pub const RAGGED: f32 = 7.;
     /// How far sheets bend, in tiles, how far cracks do, in lumps, and how far those lean, in lumps to a lump of height.
     pub const BENT: f32 = 1.1;
     pub const WOBBLES: f32 = 15.;

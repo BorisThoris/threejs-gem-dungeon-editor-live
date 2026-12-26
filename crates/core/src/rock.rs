@@ -24,7 +24,7 @@ pub const GROUND: usize = 5;
 /// A lump of rock, as `sod::Lump` is one of open ground: which bed it is of, how far it stands out, in quarters of a grain, how light of its
 /// kind, 0 to 7, and how damp, 0 to 15.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub struct Chunk { pub of: Bed, pub high: i8, pub tone: u8, pub damp: u8 }
+pub struct Chunk { pub of: Bed, pub stuff: Stuff, pub high: i8, pub tone: u8, pub damp: u8 }
 
 /// How a bed breaks. `sheets`: how many it has to a tile of height, and `told` how much one differs from the next in how light it is. `joint`: how
 /// far it is from one crack across them to the next, in lumps, and `gapes` how much of those has opened. `faces`: how steep its broken faces
@@ -36,21 +36,17 @@ struct Mass<'a> { f: &'a Floor, layers: &'a Layers, seed: u32, columns: BTreeMap
     from: i32, to: i32 }
 impl Mass<'_> {
     /// Which bed is at a lump. A floor hangs with its way in under the gate, and about as deep as `DOWN` says.
-    fn lies(&mut self, u: i32, v: i32, w: i32) -> Lies {
-        let s = self.seed;
-        // The beds are known by the quarter of a tile. Where two meet no edge is as straight as that.
-        let off = |k: u32| ((lumps(s ^ k, u + w, v - w, 3.) - 0.5) * RAGGED) as i32;
-        let cell = |k: i32| k.div_euclid(LUMPS / 4);
-        let (x, y, z) = (cell(u + off(60)), cell(v + off(61)), cell(w + off(62)).clamp(self.from, self.to - 1));
+    fn lies(&mut self, p: [f32; 3]) -> Lies {
+        let [x, y, z] = rock_cells(p);
         let [ax, ay, down] = self.f.rock_origin();
         let (layers, from, to) = (&self.layers, self.from, self.to);
         let runs = self.columns.entry((x, y)).or_insert_with(|| layers.column(x + ax, y + ay, from + down, to + down));
         runs.iter().find(|r| (r.low..r.high).contains(&(z + down))).map_or(runs[0].is, |r| r.is)
     }
     /// A lump that many to the east, south and up.
-    fn chunk(&mut self, u: i32, v: i32, w: f32) -> Chunk {
+    fn chunk(&mut self, u: i32, v: i32, w: f32, is: Lies) -> Chunk {
         let s = self.seed;
-        let is = self.lies(u, v, w.floor() as i32);
+        let stuff = is.stuff();
         let b = &BREAKS[is.bed as usize];
         let (x, y) = (u as f32, v as f32);
         let part = |k: f32| k - k.floor();
@@ -81,12 +77,12 @@ impl Mass<'_> {
         }
         let own = dice(s ^ 49, block[0].wrapping_mul(7919) ^ sheet.div_euclid(3), block[1]);
         let wet = is.wet as f32 / 255. * SEEPS;
-        if near < 0.75 { return Chunk { of: is.bed, high: -14, tone: 0, damp: ((wet + 0.3).smaller(1.) * 15.) as u8 }; }
+        if near < 0.75 { return Chunk { of: is.bed, stuff, high: -14, tone: 0, damp: ((wet + 0.3).smaller(1.) * 15.) as u8 }; }
         // A sheet stands out over the one below it, here and there.
         let step = 6. * (dice(s ^ 50, sheet, 1) - 0.5) * (1. - b.specks).larger(0.);
         let high = face * b.faces + step + 3. * (lumps(s ^ 51, u, v + w as i32, 5.) - 0.5) + 2. * b.specks * (fine - 0.5);
         let tone = 3.4 + b.told * (dice(s ^ 52, sheet, 2) - 0.5) + 2.2 * (own - 0.5) + 2.4 * (lumps(s ^ 53, u, v - w as i32, 13.) - 0.5) + b.specks * 5. * (fine - 0.5) - if near < 1.6 { 1.2 } else { 0. };
-        Chunk { of: is.bed, high: high.round().clamp(-60., 60.) as i8, tone: tone.round().clamp(0., 7.) as u8, damp: (wet * 15.) as u8 }
+        Chunk { of: is.bed, stuff, high: high.round().clamp(-60., 60.) as i8, tone: tone.round().clamp(0., 7.) as u8, damp: (wet * 15.) as u8 }
     }
 }
 
@@ -129,7 +125,18 @@ impl Floor {
             let up = (low + j) as f32 + 0.5;
             let (u, v, w) = match side { 0 => (x * LUMPS, y * LUMPS + i, up), 1 => (x * LUMPS + i, y * LUMPS, up), 2 => ((x + 1) * LUMPS, y * LUMPS + i, up), 3 => (x * LUMPS + i, (y + 1) * LUMPS, up),
                 _ => (x * LUMPS + i, y * LUMPS + j, rise(lies, (i as f32 + 0.5) / l, (j as f32 + 0.5) / l) * l) };
-            let mut b = mass.chunk(u, v, w);
+            // Sample inside the solid, on the same side of the boundary as a strike.
+            let (a, b, z) = (u as f32 / l, v as f32 / l, w / l);
+            let half = 0.5 / l;
+            let inside = 0.5 / CELLS as f32;
+            let p = match side {
+                0 => [a + inside, b + half, z], 1 => [a + half, b + inside, z],
+                2 => [a - inside, b + half, z], 3 => [a + half, b - inside, z],
+                ROOF => [a + half, b + half, z + inside],
+                _ => [a + half, b + half, z - inside],
+            };
+            let is = mass.lies(p);
+            let mut b = mass.chunk(u, v, w, is);
             let soaked = water.map_or(0., |z| (1. - (w / l - z) / CLIMBS).clamp(0., 1.));
             b.damp = b.damp.larger((sweats.larger(soaked).clamp(0., 1.) * 15.).round() as u8);
             b
@@ -149,7 +156,9 @@ impl Floor {
 
     pub fn rock_at(&self, x: f32, y: f32, h: f32) -> Stuff {
         let [ax, ay, down] = self.rock_origin();
-        let [a, b, z] = [x, y, h].map(|x| (x * CELLS as f32).floor() as i32);
-        self.layers.get_or_init(|| Layers::new(self.seed)).ground_of(a + ax, b + ay, z + down).bed.stuff()
+        let [a, b, z] = rock_cells([x, y, h]);
+        self.layers.get_or_init(|| Layers::new(self.seed)).ground_of(a + ax, b + ay, z + down).stuff()
     }
 }
+
+fn rock_cells(p: [f32; 3]) -> [i32; 3] { p.map(|x| (x * CELLS as f32).floor() as i32) }

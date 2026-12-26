@@ -259,6 +259,7 @@ impl Stuff {
     pub fn rgb(self) -> Option<[u8; 3]> {
         match self {
             Stuff::Lime => Some([222, 220, 206]),
+            Stuff::Gold => Some([210, 161, 67]),
             Stuff::Flint => Some([58, 56, 60]), Stuff::Limestone => Some([158, 154, 140]), Stuff::Sandstone => Some([170, 120, 78]),
             Stuff::Slate => Some([66, 70, 82]), Stuff::Coal => Some([26, 25, 28]), Stuff::Granite => Some([136, 124, 122]),
             _ => { let r = self.row(); self.hone().map(|h| h.rgb).or(r.flow.map(|f| f.rgb)).or(r.grows.map(|g| g.rgb)) }
