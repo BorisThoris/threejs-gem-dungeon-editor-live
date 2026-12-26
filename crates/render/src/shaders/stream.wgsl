@@ -18,7 +18,6 @@ struct Mid {
 }
 struct Surface { @location(0) color: vec4f, @location(1) shape: vec4f }
 const FAST: f32 = 4.0;
-const ICICLES: u32 = 3u; // to a cell of ice, side by side
 const FINE: f32 = 24.0; // grains to a tile, as on the floor
 
 @vertex fn vs(@builtin(vertex_index) i: u32, v: In) -> Mid {
@@ -41,39 +40,34 @@ const FINE: f32 = 24.0; // grains to a tile, as on the floor
     return o;
 }
 
-/// One row of the cells of ice on a fall, see `icefall`: each of the four is a few icicles side by side, whole grains wide, as thick as
-/// the rule says. Under one that has none below it they end in points, over one that has none above it they stand up from there.
+/// One row of ice cells. Their ends meet where ice continues and taper where it stops.
 @vertex fn vs_ices(@builtin(vertex_index) i: u32, v: In) -> Mid {
     var o: Mid;
-    let part = i / 36u % ICICLES; let col = i / 36u / ICICLES; let f = i / 6u % 6u;
+    let col = i / 36u; let f = i / 6u % 6u;
     let ice = round(v.foam[col] * 255.0); let over = v.flow_a[col] * 127.0; let under = v.slick[col] * 255.0;
     o.clip = vec4f(0.0, 0.0, 0.0, 1.0);
     if (ice < 0.5) { return o; }
     let side = vec2f(v.drop.y, -v.drop.x);
-    let own = floor(dot(v.at.xy, abs(side)) * 4.0 + 0.5) * 7.0 + f32(col) * 3.0 + f32(part);
-    let h = vec3f(hash(vec2f(own, v.at.w)), hash(vec2f(v.at.w + 17.0, own)), hash(vec2f(own + 5.0, v.at.w * 3.0 + 1.0)));
     let grain = 1.0 / FINE;
-    let tip = under < 0.5; let stub = over < 0.5;
-    // How wide, how far it stands out, and from where to where.
-    let wide = select(2.0, 1.0, tip || ice < 2.5) + select(0.0, 1.0, ice > 5.5 && h.y > 0.5);
-    let deep = max(round((ice + 0.5) * 0.1 * (0.5 + 0.7 * h.x) * select(1.0, 0.5, tip) * FINE), 1.0) * grain;
-    let from_ = select(0.0, 0.9 * h.z, stub); let to = select(1.0, max(from_ + 0.1, 0.35 + 0.65 * h.y), tip);
+    let tip = under < 0.5;
+    let high = max(round(mix(ice, over, 0.5) * 0.1 * FINE), 1.0) * grain;
+    let low = max(round(mix(ice, under, 0.5) * 0.1 * FINE), 1.0) * grain;
     // The six sides of it: right, left, front, back, upper, lower.
     let c = corner(i % 6u);
     var b = vec3f(0.0); var n = vec3f(0.0); let far = f32(f & 1u);
     if (f < 2u) { b = vec3f(1.0 - far, c.x, c.y); n = vec3f(side * (1.0 - 2.0 * far), 0.0); }
     else if (f < 4u) { b = vec3f(c.x, 1.0 - far, c.y); n = vec3f(v.drop.xy * (1.0 - 2.0 * far), 0.0); }
     else { b = vec3f(c.x, c.y, far); n = vec3f(0.0, 0.0, 1.0 - 2.0 * far); }
-    let across = -0.5 + f32(col) * 0.25 + (f32(part) * 2.0 + b.x * wide) * grain;
-    // No two of them end at the same height, and where one ends the next begins.
-    let shift = select(vec2f(0.0), (vec2f(hash(vec2f(own + 90.0, v.at.w)), hash(vec2f(own + 90.0, v.at.w + 1.0))) - 0.5) * 0.9, vec2<bool>(v.at.w > 0.5, v.at.w < 10.5));
-    let down = mix(from_, to, b.z) + mix(shift.x, shift.y, b.z);
-    let out_ = mix(v.z.z, v.z.w, down) + mix(-0.4, 1.0, b.y) * deep;
+    let down = b.z;
+    let wide = mix(0.25, select(0.25, grain, tip), down);
+    let across = -0.5 + (f32(col) + 0.5) * 0.25 + (b.x - 0.5) * wide;
+    let deep = mix(high, select(low, grain, tip), down);
+    let out_ = mix(v.z.z, v.z.w, down) + (b.y - 0.5) * deep;
     var at = vec3f(v.at.xy + side * across + v.drop.xy * out_, mix(v.z.x, v.z.y, down));
     // The edge of the rock is not straight, and what hangs from it neither.
     let ends = vec2f(select(0.0, 1.0, (v.meta_.x & 4u) != 0u), select(0.0, 1.0, (v.meta_.x & 8u) != 0u));
     at += vec3f(mix(slipped(round(v.at.xy - side * 0.5)) * ends.x, slipped(round(v.at.xy + side * 0.5)) * ends.y, clamp(across + 0.5, 0.0, 1.0)), 0.0);
-    o.clip = place(at); o.at = at; o.uv = vec2f(ice, h.x); o.kind = v.at; o.z = v.z; o.drop = v.drop; o.meta_ = v.meta_; o.lid = v.lid;
+    o.clip = place(at); o.at = at; o.uv = vec2f(deep, 0.0); o.kind = v.at; o.z = v.z; o.drop = v.drop; o.meta_ = v.meta_; o.lid = v.lid;
     o.swell = vec4f(n, -1.0);
     return o;
 }
@@ -181,11 +175,9 @@ fn bow(way: vec3f) -> vec3f {
     let hue = clamp(vec3f(1.6) - abs(vec3f(k) - vec3f(0.86, 0.5, 0.16)) * 4.6, vec3f(0.0), vec3f(1.0));
     return hue * sin(k * 3.1416) * 0.75 * smoothstep(0.02, 0.2, luma(g.sunlight.rgb));
 }
-/// Ice, grain by grain: clear and blue where there is much of it, white where air froze in.
+/// Thick ice is darker. The thinnest ends let more light through.
 @fragment fn falling(m: Mid) -> Surface {
-    let p = floor((m.at - m.swell.xyz * 0.01) * FINE);
-    let die = hash(vec2f(p.x + p.y * 7.0, p.z));
-    let tone = clamp(floor(2.9 - m.uv.x * 0.22 + (die - 0.5) * 1.3 + (m.uv.y - 0.5) * 2.2), 0.0, 4.0);
+    let tone = 4.0 - clamp(floor(m.uv.x * 8.0), 0.0, 4.0);
     var o: Surface;
     o.color = vec4f(mix(vec3f(0.035, 0.16, 0.27), vec3f(0.3, 0.52, 0.7), tone / 4.0) + vec3f(0.24, 0.2, 0.14) * step(3.5, tone), pack_alpha(0.0, 0.35));
     o.shape = pack_shape(normalize(m.swell.xyz), dot(m.at - g.eye.xyz, g.fwd.xyz));

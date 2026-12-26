@@ -47,7 +47,7 @@ pub struct Fall { /// The middle of the edge it goes over, and which way it goes
 crate::pack::pack!(Fall { x, y, dir, lip, foot, throw, much, ice, cells });
 impl Fall {
     /// How hard it comes down: how much of it still runs, and how far it falls.
-    pub fn weighs(&self) -> f32 { self.much * self.drop() * (1. - self.frozen()) }
+    pub fn weighs(&self) -> f32 { self.runs() * self.drop() }
     pub fn drop(&self) -> f32 { self.lip - self.foot }
     /// Where it lands.
     pub fn lands(&self) -> (f32, f32) { (self.x + self.dir.0 * self.throw, self.y + self.dir.1 * self.throw) }
@@ -81,7 +81,7 @@ impl Streams {
         let (n, many) = (w * h, self.reaches.len());
         let inside = |x: f32, y: f32| x >= 0. && y >= 0. && x < w as f32 && y < h as f32;
         self.reaches.iter().all(|r| (r.at as i64) < n as i64 && { let (x, y) = (r.at as i32 % w, r.at as i32 / w); let to = (x as f32 + r.dir.0, y as f32 + r.dir.1); r.dir.0.abs() + r.dir.1.abs() <= 1. && inside(to.0, to.1) } && r.to.is_none_or(|t| (t as usize) < many))
-            && [0, n as usize].contains(&self.on.len()) && self.on.iter().all(|k| *k as usize <= many) && self.falls.iter().all(|l| inside(l.x, l.y) && (0. ..=crate::tuning::lake::MOST).contains(&l.ice) && l.cells.iter().all(|c| *c <= 100))
+            && [0, n as usize].contains(&self.on.len()) && self.on.iter().all(|k| *k as usize <= many) && self.falls.iter().all(|l| inside(l.x, l.y) && l.ice_sane())
             && self.adrift.iter().all(|a| (a.on as usize) < many) && self.spate.sane(w, h)
     }
     /// How deep it is there. 0: nothing runs there.
@@ -404,7 +404,7 @@ impl World {
         if self.streams.beat.is_multiple_of(EVERY) { self.stream_look(); }
         // Whatever lies about where a little fall lands is wet. A great one wets what its drops come to: see `spate`.
         let n = self.streams.falls.len() as u32;
-        if n > 0 && self.streams.beat % 60 < n { let l = self.streams.falls[(self.streams.beat % 60) as usize]; let (x, y) = l.lands(); if l.frozen() < 1. && l.drop() <= VEILS { self.damps(x, y, SPRAY); } }
+        if n > 0 && self.streams.beat % 60 < n { let l = self.streams.falls[(self.streams.beat % 60) as usize]; let (x, y) = l.lands(); if l.runs() > 0. && l.drop() <= VEILS { self.damps(x, y, SPRAY); } }
         self.stream_freezes();
         self.spate_step();
     }
@@ -422,7 +422,7 @@ impl World {
             // Ground or ice to hold on to, and water that does not tear it away.
             let holds = SIDES.iter().any(|(dx, dy)| { let (a, b) = (cx + *dx as f32 * 0.25, cy + *dy as f32 * 0.25); self.streams.deep(&self.floor, a, b) <= 0. || self.pools.at(a, b).is_some_and(|p| p.0.row().warmth.melts.is_some()) });
             let bank = SIDES.iter().any(|(dx, dy)| self.streams.deep(&self.floor, cx + *dx as f32, cy + *dy as f32) <= 0.);
-            let calm = !self.streams.falls.iter().any(|l| { let (a, b) = l.lands(); l.frozen() < 1. && (a - cx).hypotenuse(b - cy) < 2.5 });
+            let calm = !self.streams.falls.iter().any(|l| { let (a, b) = l.lands(); l.runs() > 0. && (a - cx).hypotenuse(b - cy) < 2.5 });
             if holds && bank && calm && self.pools.at(cx, cy).is_none() { self.pools.skin_over(cx, cy, gem_matter::Stuff::Ice); }
         }
     }

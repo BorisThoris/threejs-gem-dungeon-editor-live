@@ -898,7 +898,12 @@ fn running_water_is_kept_as_it_runs() {
     for lie in [|w: &mut World| w.streams.reaches[0].at = u32::MAX, |w: &mut World| w.streams.reaches[0].to = Some(9999), |w: &mut World| w.floor.springs[0].x = -4] { let mut w = w.clone(); lie(&mut w); assert!(World::save_unpack(&w.save_pack()).0.is_none()); }
     let mut w = World::lab_land(7);
     (w.player.x, w.player.y) = (82.5, 32.8);
-    plays_on(w, 10., "the stream on the land", |_, k| about(k));
+    let mut w = plays_on(w, 10., "the stream on the land", |_, k| about(k));
+    w.lab_ice(0.65);
+    let (x, y) = w.streams.falls.iter().find(|f| f.drop() > 10.).expect("the great fall").lands();
+    for _ in 0..4 { w.lab_strikes_ice(x, y, 0.5); }
+    let w = plays_on(w, 3., "a waterfall with ice broken away from it", |_, k| about(k));
+    assert!(w.streams.falls.iter().any(|f| f.ice > 0.));
 }
 
 /// What the place above remembers is kept beside the run and is newer than it: whoever has cleared it does not get it back from a save.

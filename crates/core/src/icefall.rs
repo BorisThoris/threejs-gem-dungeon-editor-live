@@ -29,8 +29,22 @@ impl Fall {
         let low = self.low() * ACROSS;
         self.cells[CELLS - low..].iter().map(|c| *c as f32).sum::<f32>() * LAYER >= SHUTS * WHOLE * low as f32
     }
-    /// How much of one of its columns is open, 0 to 1, from the west of who looks at it.
-    pub(crate) fn open(&self, col: usize) -> f32 { (0..DOWN).filter(|r| self.cells[r * ACROSS + col] == 0).count() as f32 / DOWN as f32 }
+    /// How much room water has at the narrowest part of a column, from the left of the sheet.
+    pub(crate) fn open(&self, col: usize) -> f32 {
+        let thick = self.cells.iter().skip(col).step_by(ACROSS).copied().max().unwrap_or(0);
+        (1. - thick as f32 * LAYER / WHOLE).larger(0.)
+    }
+    /// The saved thickness can differ from its packed cells by less than one step of one cell.
+    pub(crate) fn ice_sane(&self) -> bool {
+        let steps: u32 = self.cells.iter().map(|c| *c as u32).sum();
+        let step = LAYER / CELLS as f32;
+        (0. ..=MOST).contains(&self.ice) && (steps as f32 * step - self.ice).abs() <= step * 1.01
+    }
+    /// How much water still goes down the face, in tiles a second.
+    pub(crate) fn runs(&self) -> f32 {
+        if self.ice == 0. { return self.much; }
+        self.much * (0..ACROSS).map(|c| self.open(c)).sum::<f32>() / ACROSS as f32
+    }
 }
 
 impl Streams {

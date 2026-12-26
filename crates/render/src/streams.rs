@@ -28,9 +28,8 @@ const FALL: f32 = 1.;
 const SOAK: f32 = 2.;
 /// Tiles a second that a full step of `flow` stands for.
 const FAST: f32 = 4.;
-/// Pieces of ice to a cell of a fall, and corners to a row of cells. The shader's too.
-pub const ICICLES: u32 = 3;
-pub const ICES: u32 = ICICLES * ACROSS as u32 * 36;
+/// Vertices for one solid per cell in a row of ice.
+pub const ICES: u32 = ACROSS as u32 * 36;
 
 /// One lump of falling water for `vs_pours`.
 #[derive(Clone, Copy, Pod, Zeroable, Debug)]

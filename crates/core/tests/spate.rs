@@ -30,6 +30,33 @@ fn what_goes_over_comes_down() {
     w.audit().unwrap();
 }
 
+/// Ice that spans the fall leaves the water a way down through its thin side.
+#[test]
+fn a_fall_comes_through_the_space_left_by_ice() {
+    use gem_core::tuning::icefall::{ACROSS, LAYER, COVERS, CELLS};
+    let mut w = land();
+    put(&mut w, (72.5, 23.5));
+    w.sky.fix(Some(Weather { warm: -12., ..MILD }));
+    let fall = w.streams.falls.iter_mut().find(|f| f.x > 75. && f.x < 76. && f.drop() > 10.).expect("the great fall");
+    for row in fall.cells.chunks_exact_mut(ACROSS) { row.fill(COVERS); row[0] = 1; }
+    fall.ice = fall.cells.iter().map(|c| *c as f32).sum::<f32>() * LAYER / CELLS as f32;
+    let (x, y, (dx, dy)) = (fall.x, fall.y, fall.dir);
+    let mut drops = 0;
+    for _ in 0..60 {
+        w.step(&Input::default());
+        for l in w.streams.spate.lumps.iter().filter(|l| l.age <= tuning::DT && l.broke == 0) {
+            let (a, b) = (l.at.0 - x, l.at.1 - y);
+            let side = a * dy - b * dx + 0.5;
+            if (0. ..1.).contains(&side) && (a * dx + b * dy).abs() < 0.2 {
+                drops += 1;
+                assert!(side < 0.25, "water came through solid ice at {side}");
+            }
+        }
+    }
+    assert!(drops > 2, "the thin side let only {drops} drops through");
+    w.audit().unwrap();
+}
+
 #[test]
 fn it_falls_as_everything_does() {
     let mut w = land();

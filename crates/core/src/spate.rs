@@ -93,7 +93,7 @@ impl Spate {
             match comes {
                 Some(f) => {
                     // Ice holds nothing back: under it the river finds its way.
-                    l.full = f.much * (1. - f.frozen());
+                    l.full = f.runs();
                     let surge = (l.kept / SURGES).smaller(l.full * SURGE);
                     l.kept = (l.kept - surge * DT).larger(0.);
                     l.now += (l.full + surge - l.now) * (DT / COMES).smaller(1.);
@@ -148,16 +148,21 @@ impl World {
             let each = (l.now / RATE).larger(LEAST);
             // What else goes over there with it.
             let from = self.floor.idx(l.x - l.dir.0 * 0.5, l.y - l.dir.1 * 0.5) as u32;
-            let iced = self.streams.falls.iter().find(|f| f.ice > 0. && (l.x, l.y, l.dir) == (f.x, f.y, f.dir)).copied();
+            let iced = self.streams.falls.iter().find(|f| f.ice > 0. && (l.x, l.y, l.dir) == (f.x, f.y, f.dir));
+            let open: [f32; ACROSS] = std::array::from_fn(|c| iced.map_or(1., |f| f.open(c)));
             let mut left = l.owed;
             while left >= each && s.lumps.len() < MOST {
+                let turn = s.lips[i].turn;
+                let first = turn % STRANDS;
+                let on = |strand: u32| ((1. - (strand as f32 + 0.5) / STRANDS as f32) * ACROSS as f32) as usize;
+                // If this strand is shut, the same lump takes the next gap. A shut face holds back the remaining spill.
+                let space = |k| open[on(k)];
+                let strands = (0..STRANDS).map(|k| (first + k) % STRANDS);
+                let one = s.n.wrapping_add(1);
+                let Some(strand) = strands.clone().find(|k| space(*k) > die(one, 7)).or_else(|| strands.into_iter().find(|k| space(*k) > 0.)) else { break; };
                 left -= each;
                 let one = s.one();
-                // Where it is ice from top to bottom nothing comes down any more: that finds its way beside it.
-                let turn = s.lips[i].turn;
-                let on = |strand: u32| ((1. - (strand as f32 + 0.5) / STRANDS as f32) * ACROSS as f32) as usize;
-                let strand = (0..STRANDS).map(|k| (turn + k) % STRANDS).find(|k| iced.is_none_or(|f| f.open(on(*k)) > die(one, 7))).unwrap_or(turn % STRANDS);
-                s.lips[i].turn = (strand + 1) % STRANDS;
+                s.lips[i].turn = turn.wrapping_add((strand + STRANDS - first) % STRANDS + 1);
                 let of = self.streams.adrift.iter().filter(|a| self.streams.reaches.get(a.on as usize).is_some_and(|r| r.at == from)).find(|a| die(one, 5) < (a.much * TINTS).smaller(0.9)).map_or(Stuff::Water, |a| a.stuff);
                 // Strand by strand, none of them quite where it was.
                 let across = (strand as f32 + 0.5 + 0.35 * sway(one, 0)) / STRANDS as f32 - 0.5;
