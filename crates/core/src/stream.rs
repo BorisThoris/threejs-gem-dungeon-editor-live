@@ -107,9 +107,10 @@ pub struct Run { /// Something lies in its bed, or somebody has shut it.
     pub foul: Option<(Stuff, f32)> }
 
 /// The way water goes from a spring until it comes to where some runs already. `dam`: how much higher a tile is than its ground, for what is on it.
-pub fn course(f: &Floor, s: &Spring, dam: &[f32]) -> Vec<Reach> { course_to(f, s, dam, &[]) }
-fn course_to(f: &Floor, s: &Spring, dam: &[f32], met: &[u16]) -> Vec<Reach> {
+pub fn course(f: &Floor, s: &Spring, dam: &[f32]) -> Vec<Reach> { course_to(f, s, dam, &[], &[]) }
+fn course_to(f: &Floor, s: &Spring, dam: &[f32], met: &[u16], outlets: &[usize]) -> Vec<Reach> {
     let drinks = |f: &Floor, i: usize| drinks(f, i) || met.get(i).is_some_and(|k| *k > 0);
+    let outlet = |i| outlets.binary_search(&i).is_ok();
     let w = f.w as usize;
     let mut out: Vec<Reach> = vec![];
     let mut been = std::collections::BTreeMap::new();
@@ -130,6 +131,7 @@ fn course_to(f: &Floor, s: &Spring, dam: &[f32], met: &[u16]) -> Vec<Reach> {
             let me = out.len();
             been.insert(new.0, me);
             out.push(Reach { at: new.0.0 as u32, top: new.0.1, bed: new.1, z: 0., dir: (0., 0.), speed: 0., to: None, pool: false });
+            if !new.0.1 && outlet(new.0.0) { break; }
             let (x, y) = (new.0.0 % w, new.0.0 / w);
             for (d, (dx, dy)) in SIDES.iter().enumerate() {
                 let (nx, ny) = (x as i32 + dx, y as i32 + dy);
@@ -204,7 +206,7 @@ fn course_to(f: &Floor, s: &Spring, dam: &[f32], met: &[u16]) -> Vec<Reach> {
     let of = |k: u32| now[been[&(out[k as usize].at as usize, out[k as usize].top)]];
     let mut out: Vec<Reach> = (0..out.len()).filter(|k| now[*k] != u32::MAX).map(|k| Reach { to: out[k].to.map(of), ..out[k] }).collect();
     let mut been = been.into_keys().collect();
-    widen(f, s, dam, &drinks, &mut out, &mut been);
+    widen(f, s, dam, &|f, i| outlet(i) || drinks(f, i), &mut out, &mut been);
     evens(f, s, &mut out);
     // Each goes down where it is, and not first to the middle.
     let by = beside(&out);
@@ -280,7 +282,7 @@ pub(crate) fn washed(f: &Floor) -> Vec<bool> {
     let mut out = vec![false; f.tiles.len()];
     for s in &f.springs {
         let all = course(f, s, &dam);
-        let down = falls(f, &all);
+        let down = falls(f, &all, &[]);
         for (i, wet) in out.iter_mut().enumerate() {
             let (x, y) = ((i as i32 % f.w) as f32 + 0.5, (i as i32 / f.w) as f32 + 0.5);
             let near = |r: &Reach| { let at = r.at as i32; ((at % f.w) as f32 + 0.5 - x).abs().larger(((at / f.w) as f32 + 0.5 - y).abs()) < 1.1 };
@@ -290,7 +292,7 @@ pub(crate) fn washed(f: &Floor) -> Vec<bool> {
     out
 }
 /// Everywhere the course goes over an edge.
-fn falls(f: &Floor, reaches: &[Reach]) -> Vec<Fall> {
+fn falls(f: &Floor, reaches: &[Reach], outlets: &[usize]) -> Vec<Fall> {
     let mut out = vec![];
     let by = beside(reaches);
     for r in reaches {
@@ -298,6 +300,8 @@ fn falls(f: &Floor, reaches: &[Reach]) -> Vec<Fall> {
         let (x, y) = (r.at as i32 % f.w + r.dir.0 as i32, r.at as i32 / f.w + r.dir.1 as i32);
         let i = (y * f.w + x) as u32;
         let Some(b) = [false, true].iter().filter_map(|top| by.get(&(i, *top)).map(|k| &reaches[*k])).filter(|b| b.z < r.z - FALLS).max_by(|a, b| a.z.against(&b.z)) else { continue };
+        // The shaft sends water to the floor below through the shared drop simulation.
+        if !b.top && outlets.binary_search(&(i as usize)).is_ok() { continue; }
         let (cx, cy) = (r.at as i32 % f.w, r.at as i32 / f.w);
         let fall = Fall { x: cx as f32 + 0.5 + r.dir.0 * 0.5, y: cy as f32 + 0.5 + r.dir.1 * 0.5, dir: r.dir, lip: r.z, foot: b.z, throw: throw(r.z - b.z), much: (r.z - r.bed) * r.speed, ice: 0., cells: [0; crate::tuning::icefall::CELLS] };
         if !out.contains(&fall) { out.push(fall); }
@@ -347,13 +351,14 @@ impl World {
         // One that has run dry leaves a bed to be emptied.
         if self.floor.springs.is_empty() && self.streams.reaches.is_empty() { return; }
         let dam = self.stream_dams();
+        let outlets = self.stream_outlets();
         let f = &self.floor;
         let mut reaches: Vec<Reach> = vec![];
         let mut met = vec![0u16; f.tiles.len()];
         for s in &f.springs {
             let from = reaches.len();
             // Two that meet are one from there on.
-            reaches.extend(course_to(f, s, &dam, &met).into_iter().map(|r| {
+            reaches.extend(course_to(f, s, &dam, &met, &outlets).into_iter().map(|r| {
                 let next = (r.at as i32 + r.dir.0 as i32 + r.dir.1 as i32 * f.w) as usize;
                 Reach { to: r.to.map(|t| t + from as u32).or_else(|| met[next].checked_sub(1).filter(|_| r.dir != (0., 0.)).map(u32::from)), ..r }
             }));
@@ -365,12 +370,21 @@ impl World {
         let now = beside(&reaches);
         let was = std::mem::take(&mut st.adrift);
         st.adrift = was.into_iter().filter_map(|a| { let r = &st.reaches[a.on as usize]; now.get(&(r.at, r.top)).map(|k| crate::torrent::Adrift { on: *k as u32, ..a }) }).collect();
-        let was = std::mem::replace(&mut st.falls, falls(f, &reaches));
+        let was = std::mem::replace(&mut st.falls, falls(f, &reaches, &outlets));
         for l in &mut st.falls { if let Some(o) = was.iter().find(|o| (o.x, o.y, o.dir) == (l.x, l.y, l.dir)) { (l.ice, l.cells) = (o.ice, o.cells); } }
         st.on = vec![0; f.tiles.len()];
         for (k, r) in reaches.iter().enumerate().filter(|(_, r)| !r.top) { st.on[r.at as usize] = k as u16 + 1; }
         st.reaches = reaches;
         st.rev += 1;
+    }
+    fn stream_outlets(&self) -> Vec<usize> {
+        let f = &self.floor;
+        let lie = self.links().lie(f.place);
+        let mut outlets: Vec<_> = self.links().holes.iter().filter(|h| h.over == f.place).flat_map(|h| h.tiles())
+            .map(|(x, y)| lie.under(x, y)).filter(|&(x, y)| f.inside(x, y))
+            .map(|(x, y)| (y * f.w + x) as usize).collect();
+        outlets.sort_unstable();
+        outlets
     }
     /// How much higher each tile is than its ground, for what is on it.
     fn stream_dams(&self) -> Vec<f32> {
@@ -385,9 +399,10 @@ impl World {
     /// How things stand with a spring of the floor: whether the bed it would run in is free, and what is in its water.
     pub fn spring_runs(&self, spring: usize) -> Option<Run> {
         let (s, dam) = (self.floor.springs.get(spring)?, self.stream_dams());
+        let outlets = self.stream_outlets();
         let mut met = vec![0u16; dam.len()];
-        for o in &self.floor.springs[..spring] { for r in course_to(&self.floor, o, &dam, &met).iter().filter(|r| !r.top) { met[r.at as usize] = 1; } }
-        let bed: Vec<u32> = course_to(&self.floor, s, &vec![0.; dam.len()], &met).iter().filter(|r| !r.top).map(|r| r.at).collect();
+        for o in &self.floor.springs[..spring] { for r in course_to(&self.floor, o, &dam, &met, &outlets).iter().filter(|r| !r.top) { met[r.at as usize] = 1; } }
+        let bed: Vec<u32> = course_to(&self.floor, s, &vec![0.; dam.len()], &met, &outlets).iter().filter(|r| !r.top).map(|r| r.at).collect();
         let foul = self.streams.adrift.iter().filter(|a| a.stuff != Stuff::Water && bed.contains(&self.streams.reaches[a.on as usize].at)).map(|a| (a.stuff, a.much)).max_by(|a, b| a.1.against(&b.1));
         Some(Run { blocked: bed.iter().any(|i| dam[*i as usize] > LEVEL), foul })
     }

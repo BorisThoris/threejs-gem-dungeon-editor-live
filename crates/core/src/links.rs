@@ -479,19 +479,43 @@ impl World {
     }
     /// What runs has come over the brink: it falls as drops, and each is again what it was where it lands. A film stays on the stone.
     fn runs_over(&mut self, hole: &Hole, lie: &Lie) {
-        if self.pools.cells.is_empty() { return; }
-        for (x, y) in hole.tiles() { let (x, y) = lie.under(x, y); for at in self.pools.tile(x, y) {
-            let Some(c) = self.pools.place(at).map(|i| self.pools.cells[i]).filter(|c| runs(c.stuff) > 0. && c.stuff.row().flow.is_some()) else { continue };
-            let (sx, sy) = self.pools.spot(at);
-            let from = lie.local_of([0., 0., hole.high()])[2] - self.floor.ground_at(sx, sy) - 0.02;
-            for k in 0..(c.deep / DROP) as usize {
-                if self.grains.len() >= GRAINS_MAX { return; }
-                self.pools.lift(at, DROP);
-                let (px, py) = self.pools.spot(at);
-                let (u, v) = (self.pools.whim(px + k as f32, py) - 0.5, self.pools.whim(px, py + k as f32) - 0.5);
-                self.grains.push(Grain::dust(px + u * 0.2, py + v * 0.2, from, (u * 0.3, v * 0.3, 0.), c.stuff, c.stuff.row().flow.map_or([200; 3], |f| f.rgb)));
+        if self.pools.cells.is_empty() && self.streams.reaches.is_empty() { return; }
+        let lip = lie.local_of([0., 0., hole.high()])[2];
+        for (x, y) in hole.tiles() {
+            let (x, y) = lie.under(x, y);
+            self.stream_over(x, y, lip);
+            for at in self.pools.tile(x, y) {
+                let Some(c) = self.pools.place(at).map(|i| self.pools.cells[i]).filter(|c| runs(c.stuff) > 0. && c.stuff.row().flow.is_some()) else { continue };
+                let (sx, sy) = self.pools.spot(at);
+                let from = lip - self.floor.ground_at(sx, sy) - 0.02;
+                for k in 0..(c.deep / DROP) as usize {
+                    if self.grains.len() >= GRAINS_MAX { return; }
+                    self.pools.lift(at, DROP);
+                    let (px, py) = self.pools.spot(at);
+                    let (u, v) = (self.pools.whim(px + k as f32, py) - 0.5, self.pools.whim(px, py + k as f32) - 0.5);
+                    self.grains.push(Grain::dust(px + u * 0.2, py + v * 0.2, from, (u * 0.3, v * 0.3, 0.), c.stuff, c.stuff.row().flow.map_or([200; 3], |f| f.rgb)));
+                }
             }
-        } }
+        }
+    }
+
+    fn stream_over(&mut self, x: i32, y: i32, lip: f32) {
+        let Some(r) = self.streams.at(&self.floor, x as f32 + 0.5, y as f32 + 0.5).filter(|r| !r.top && r.to.is_none()) else { return };
+        use crate::tuning::wet::CELLS;
+        // The course stores flux in tiles cubed per second. A drop represents part of a wet cell.
+        // The saved stream clock distributes fractional drops without storing another counter.
+        const PHASE: u32 = 256;
+        let rate = ((r.z - r.bed) * r.speed * (CELLS * CELLS) as f32 * DT / DROP * PHASE as f32).round() as u32;
+        let beat = self.streams.beat();
+        let carry = beat.wrapping_sub(1).wrapping_mul(rate) % PHASE;
+        for k in 0..rate.saturating_add(carry) / PHASE {
+            if self.grains.len() >= GRAINS_MAX { break; }
+            let cell = beat.wrapping_mul(5).wrapping_add(k) % (CELLS * CELLS) as u32;
+            let (px, py) = (x as f32 + ((cell % CELLS as u32) as f32 + 0.5) / CELLS as f32,
+                y as f32 + ((cell / CELLS as u32) as f32 + 0.5) / CELLS as f32);
+            let h = lip - self.floor.ground_at(px, py) - 0.02;
+            self.grains.push(Grain::dust(px, py, h, (0., 0., -0.08), Stuff::Water, Stuff::Water.row().flow.map_or([200; 3], |f| f.rgb)));
+        }
     }
     /// And puts it where it comes out.
     pub(crate) fn gives_over(&mut self, g: Goes) {

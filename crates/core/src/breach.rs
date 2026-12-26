@@ -336,6 +336,45 @@ mod tests {
     }
 
     #[test]
+    fn a_spring_drains_into_a_new_surface_shaft() {
+        let (mut w, tile, (a, b), _) = surface_with_room();
+        let from = w.floor.place;
+        let to = PlaceId::of(1, w.cycle);
+        let (x, y) = (tile as i32 % w.floor.w, tile as i32 / w.floor.w);
+        let (px, py) = (x as f32 + 0.5, y as f32 + 0.5);
+        for _ in 0..10 {
+            if w.links().hole_at(from, px, py) { break; }
+            assert_eq!(w.soil_bitten(tile, 0.5, Default::default()), None);
+        }
+        assert!(w.links().hole_at(from, px, py));
+        let source = w.floor.beside(tile).find(|&j| w.floor.tiles[j] == Tile::Floor && w.floor.flags[j] & SOLID == 0).unwrap();
+        let (sx, sy) = (source as i32 % w.floor.w, source as i32 / w.floor.w);
+        w.floor.springs = vec![crate::stream::Spring { x: sx, y: sy, wide: 1, high: None, deep: 0.20 }];
+        w.stream_look();
+        w.sets_down(sx as f32 + 0.5, sy as f32 + 0.5);
+        let water = |w: &mut World| w.place_within(to, |w| {
+            w.pools.all_of(gem_matter::Stuff::Water) + w.grains.iter().filter(|g| g.stuff == gem_matter::Stuff::Water).count() as f32 * crate::tuning::wet::DROP
+        }).expect("the floor below the shaft is awake");
+        let before = water(&mut w);
+        w.place_within(to, |w| w.air_add(gem_matter::Stuff::Ash, a as f32 + 0.5, b as f32 + 0.5, 0.9)).unwrap();
+        let mut back = World::resume(&w.save_exact()).expect("the spring and the shaft were saved");
+        for world in [&mut w, &mut back] {
+            assert!(world.streams.at(&world.floor, px, py).is_some_and(|r| r.to.is_none()), "the course ends at the shaft");
+            assert!(!world.streams.falls.iter().any(|fall| {
+                ((fall.x + fall.dir.0 * 0.5).floor() as i32, (fall.y + fall.dir.1 * 0.5).floor() as i32) == (x, y)
+            }), "the spring is falling to a fake landing on the surface");
+            let (mut most, mut smoke) = (before, 0f32);
+            for _ in 0..120 {
+                world.step(&Input::default());
+                most = most.larger(water(world));
+                if world.floor.place == from { smoke = smoke.larger(world.air_of(gem_matter::Stuff::Ash, px, py)); }
+            }
+            assert!(most > before + 2., "the stream itself reaches the room below: {before} to {most}");
+            assert!(smoke > 0.02, "air from the room rises out of the shaft: {smoke}");
+        }
+    }
+
+    #[test]
     fn an_offscreen_bomb_can_open_the_last_of_a_surface_cut() {
         let (mut w, tile, (a, b), roof) = surface_with_room();
         let sill = w.surface_sill(tile, Default::default()).unwrap();
