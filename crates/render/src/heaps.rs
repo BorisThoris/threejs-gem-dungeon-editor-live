@@ -8,7 +8,7 @@ use gem_core::World;
 use gem_core::ether::Grain;
 use gem_core::form::Form;
 use gem_core::map::Floor;
-use gem_core::mounds::{About, corner};
+use gem_core::mounds::{About as Lies, corner};
 use gem_core::places::Which;
 use gem_core::tuning::heaps::HIGH;
 use gem_core::tuning::wet::CELLS;
@@ -75,8 +75,6 @@ fn as_one(all: &[Option<Piece>; (N * N) as usize], x: i32, y: i32, w: i32, h: i3
 /// cells round it as have a say in how it looks.
 struct About { from: (i32, i32), cells: [Lies; (ACROSS * ACROSS) as usize], /// The corners between them, and for which ground that was.
     corners: [(f32, f32); (ACROSS * ACROSS) as usize] }
-#[derive(Clone, Copy)]
-enum Lies { Rock, Nothing, Heap(f32, f32) }
 const ROUND: i32 = 2;
 const ACROSS: i32 = N + 2 * ROUND;
 impl About {
@@ -86,14 +84,14 @@ impl About {
         let cells = std::array::from_fn(|i| {
             let (a, b) = (i as i32 % ACROSS, i as i32 / ACROSS);
             let beside = |c: i32| (c - ROUND).div_euclid(N) + 1;
-            if rock[(beside(b) * 3 + beside(a)) as usize] { return Lies::Rock; }
+            if rock[(beside(b) * 3 + beside(a)) as usize] { return Lies::Shut; }
             let c = (from.0 + a, from.1 + b);
-            h.at(c).map_or(Lies::Nothing, |h| Lies::Heap(h, ground(f, c)))
+            h.at(c).map_or_else(|| Lies::Bare(ground(f, c)), |h| Lies::Heaped(h, ground(f, c)))
         });
         About { from, cells, corners: [(f32::NAN, 0.); (ACROSS * ACROSS) as usize] }
     }
     fn i(&self, (x, y): (i32, i32)) -> usize { ((y - self.from.1) * ACROSS + x - self.from.0) as usize }
-    fn rock(&self, c: (i32, i32)) -> bool { matches!(self.cells[self.i(c)], Lies::Rock) }
+    fn rock(&self, c: (i32, i32)) -> bool { matches!(self.cells[self.i(c)], Lies::Shut) }
     /// `Heaps::corner`.
     fn corner(&mut self, c: (i32, i32), g: f32) -> f32 {
         let i = self.i(c);
@@ -103,9 +101,7 @@ impl About {
 }
 /// The middle of what the cells about a corner are, and the rim where one of them has none.
 fn middle(about: [Lies; 4], g: f32) -> f32 {
-    let (mut sum, mut n) = (0., 0.);
-    for c in about { match c { Lies::Rock => {} Lies::Heap(h, on) if (on - g).abs() < LEDGE => { sum += h; n += 1.; } _ => return RIM } }
-    if n == 0. { RIM } else { sum / n }
+    corner(about, g).unwrap_or(RIM)
 }
 
 impl Heaps {
@@ -176,7 +172,7 @@ impl Heaps {
         let mut all: [Option<Piece>; (N * N) as usize] = std::array::from_fn(|i| {
             let (x, y) = (tx * N + i as i32 % N, ty * N + i as i32 / N);
             let at = [(x, y), (x + 1, y), (x, y + 1), (x + 1, y + 1)];
-            let Lies::Heap(_, g) = about.cells[about.i((x, y))] else { return None };
+            let Lies::Heaped(_, g) = about.cells[about.i((x, y))] else { return None };
             let own = at.map(|c| about.corner(c, g));
             // On a slope each corner has its own ground.
             let foot = |k: usize| { let inside = |c: i32, own: i32| (c as f32 + if c == own { 0.02 } else { -0.02 }) / N as f32; f.bare_at(inside(at[k].0, x), inside(at[k].1, y)) };
@@ -237,8 +233,8 @@ impl Heaps {
     /// How high it stands at a corner over ground that is so high, and the rim where it ends.
     fn corner(&self, f: &Floor, (x, y): (i32, i32), g: f32) -> f32 {
         corner([(x - 1, y - 1), (x, y - 1), (x - 1, y), (x, y)].map(|c| {
-            if solid(f, c.0.div_euclid(N), c.1.div_euclid(N)) { return About::Shut; }
-            self.at(c).map_or_else(|| About::Bare(ground(f, c)), |h| About::Heaped(h, ground(f, c)))
+            if solid(f, c.0.div_euclid(N), c.1.div_euclid(N)) { return Lies::Shut; }
+            self.at(c).map_or_else(|| Lies::Bare(ground(f, c)), |h| Lies::Heaped(h, ground(f, c)))
         }), g).unwrap_or(RIM)
     }
     /// How much higher the ground is there for what is heaped on it.
