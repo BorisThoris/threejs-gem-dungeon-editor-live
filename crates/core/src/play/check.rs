@@ -38,7 +38,11 @@ fn places(w: &World) -> Result<(), String> {
         if held != l.body.left || held == 0 { return Err(format!("{:?} that lies there holds {held}, says {}", l.figure, l.body.left)); }
         let Some(s) = &l.shard else { continue };
         if !all(l.spin) || !s.mass.is_finite() || s.mass <= 0. || ![s.turn.0, s.turn.1, s.turn.2].iter().all(|v| all(*v) && (v.len() - 1.).abs() < 0.01) || !l.parts.iter().all(|p| all(p.at)) { return Err(format!("a piece of {:?} is out of shape: at {:?} going {:?} turning {:?}, it weighs {}", l.figure, l.at, l.v, l.spin, s.mass)); }
-        if !(-1. ..=8.).contains(&l.at.2) { return Err(format!("a piece of {:?} is out of the room: at {:?}", l.figure, l.at)); }
+        // A shard's height is relative to the walking surface. Heaps can bury it without
+        // moving either the shard or the room, so count from the bare floor at both ends.
+        let V(x, y, z) = l.at;
+        let above = z + f.heaps.over(f.idx(x, y), x - x.floor(), y - y.floor());
+        if !(-1. ..=8.).contains(&above) { return Err(format!("a piece of {:?} is out of the room: at {:?}, {above} above the bare floor", l.figure, l.at)); }
         if l.rests && !f.tile(l.at.0, l.at.1).open() { return Err(format!("a piece of {:?} lies in a wall: at {:?}", l.figure, l.at)); }
     }
     for r in &w.building.rests { for i in [match r.load { crate::support::Load::Hangs(i) => Some(i), _ => None }, match r.on { crate::support::On::Thing(i) => Some(i), _ => None }].into_iter().flatten() { if i >= f.things.len() { return Err(format!("{r:?}, and there is no such thing")); } } }
@@ -117,3 +121,22 @@ pub fn sums(w: &World) -> Vec<(&'static str, u64)> {
 }
 /// The first part in which two worlds are not the same.
 pub fn differs(a: &World, b: &World) -> Option<&'static str> { sums(a).iter().zip(sums(b)).find(|(a, b)| **a != *b).map(|k| k.0.0) }
+
+#[test]
+fn a_heap_can_bury_a_block_but_not_move_the_room() {
+    use gem_matter::{Figure, Stuff};
+    let mut w = World::lab(5);
+    w.floor.ceil.fill(6.);
+    let k = w.block_falls(Figure::Block, V(9.5, 6.5, 0.), 0., Stuff::Stone, |_| true, V::default(), V::default()).unwrap();
+    let V(x, y, before) = w.lost[k].at;
+    let at = w.pools.cell(x, y) as i32;
+    for b in -1..=1 { for a in -1..=1 { w.heap_comes((at + b * w.pools.w + a) as u32, Stuff::Earth, 2., 0.); } }
+    w.mounds_lie();
+    let heap = w.floor.ground_at(x, y) - w.floor.bare_at(x, y);
+    assert!(w.lost[k].at.2 < -1. && (w.lost[k].at.2 + heap - before).abs() < 0.001);
+    places(&w).unwrap();
+    for above in [-1.01, 8.01] {
+        w.lost[k].at.2 = above - heap;
+        assert!(places(&w).unwrap_err().contains("out of the room"));
+    }
+}
