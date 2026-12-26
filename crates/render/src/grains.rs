@@ -326,6 +326,10 @@ impl Grains {
     }
 
     pub fn held_as_on(&mut self, arm: Figure, f: Figure, body: &Body, one: &[Part], shift: V, cam: &crate::camera::Camera, glow: f32, hot: f32, left: bool) -> Option<(f32, f32)> {
+        self.held_gripping_on(arm, f, body, one, shift, cam, glow, hot, left, 0.)
+    }
+
+    pub(crate) fn held_gripping_on(&mut self, arm: Figure, f: Figure, body: &Body, one: &[Part], shift: V, cam: &crate::camera::Camera, glow: f32, hot: f32, left: bool, open: f32) -> Option<(f32, f32)> {
         if arm == f && let Some(mut eyes) = self.eyes.take() {
             if eyes.frame == self.frame {
                 let grip = if self.lens == Lens::Off { grip::hold(f) } else { None };
@@ -337,7 +341,7 @@ impl Grains {
                     gem_matter::moves::arm_in_view(side, palm.at, *cuff, &mut eyes.parts);
                     let mesh = grip.zip(eyes.sleeves[side].as_ref()).is_some_and(|(hold, sleeve)| {
                         sleeve.draw(&mut self.weapon_mesh, &mut eyes.mesh, hold.for_side(side), side,
-                            *palm, *cuff, &eyes.parts, &go, eye, shift, string)
+                            *palm, *cuff, &eyes.parts, &go, eye, shift, string, if side == 0 { open } else { 0. })
                     });
                     if !mesh { self.held_limb(arm, Figure::OwnLimbs, &eyes.arms[side], &eyes.parts, shift, cam, left, side as u32); }
                 }

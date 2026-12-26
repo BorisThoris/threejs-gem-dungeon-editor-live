@@ -258,7 +258,7 @@ fn talkers(seed: u32) -> World {
 ///     at X Y | to X Y (look there) | pitch P | wait S | hit | strike (and no longer than the blow itself) | charge S | guard-for S | draw (the pistol) | shoot | jump | low | jumpkick | kick | offhand | offhand-draw S | use | hold [awake] (the guards stand still from here on; awake, with what they hold up) | free
 ///     gear DULL [plates] [crack] (0 to 1 of every edge gone, a suit on, the glass gone) | wield Sword|Spear|Axe|Bow|Staff|.. | roll SEED DEPTH (reforge the weapon in hand) | heavy S | bench N (one armory action) | counterweight
 ///     shield [guards] (up, in the player's left hand and the lantern down; or in every guard's) | snap (the blade in hand is notched from end to end, and goes at the next knock on iron)
-///     found WSword FROM TO X Y (a weapon on the floor there, or that much of its length, 0 to 1; `use` takes it up; Wallbow and Sinker too) | uses N (what hangs in that place of the belt) | lay (what is held, or worn, is laid down)
+///     found WSword FROM TO X Y (a weapon on the floor there, or that much of its length, 0 to 1; `use` takes it up; Wallbow and Sinker too) | uses N (what hangs in that place of the belt) | lay (what is held, or worn, is laid down) | lay WEAPON (set the named weapon down) | strap WEAPON (bring it to its mount)
 ///     fells DX DY [PITCH] (the same on whoever is nearest, from so far beside them, wherever they have got to)
 ///     strikes X Y to-X to-Y [PITCH] | kicks .. (the player's own blow, as from there, while they look on from where they stand)
 ///     wound Bleed|Chill|Burn|Arm|Leg HOW (0 to 1)
@@ -316,6 +316,7 @@ fn lab(s: &mut Studio, dir: &str, text: &str) {
         let n = |i: usize| w.get(i).and_then(|v| v.parse::<f32>().ok()).unwrap_or_else(|| panic!("a number, in {line:?}"));
         let n_or = |i: usize, default| w.get(i).map_or(default, |_| n(i));
         let stuff = |i: usize| *gem_matter::Stuff::ALL.iter().find(|s| format!("{s:?}") == w[i]).unwrap_or_else(|| panic!("no stuff called {}", w[i]));
+        let weapon = |i: usize| *gem_core::Weapon::ALL.iter().find(|a| **a != gem_core::Weapon::Found && format!("{a:?}") == w[i]).expect("a weapon");
         let (mut secs, mut input, mut going, mut mode) = (0., Input::default(), None, None::<String>);
         let (mut lines, mut last) = (0, String::new());
         let world = s.game.world.as_mut().unwrap();
@@ -446,7 +447,7 @@ fn lab(s: &mut Studio, dir: &str, text: &str) {
                 p.loot.put(p.weapon, gem_core::make::Make::roll(w[1].parse().expect("seed"), w[2].parse().expect("depth"), p.weapon));
             }
             "wield" | "wield-left" => {
-                let a = *gem_core::Weapon::ALL.iter().find(|a| **a != gem_core::Weapon::Found && format!("{a:?}") == w[1]).expect("a weapon");
+                let a = weapon(1);
                 if !world.player.weapons.contains(&a) { world.player.weapons.push(a); }
                 let hand = if w[0] == "wield-left" { gem_core::wield::Hand::Left } else { gem_core::wield::Hand::Right };
                 let said = world.equip_in(hand, a);
@@ -651,6 +652,8 @@ fn lab(s: &mut Studio, dir: &str, text: &str) {
             "edge" => world.lab_edge(stuff(1)),
             "store" => world.lab_store(stuff(1), n(2) as u16),
             "device" => { s.device = *[Device::Keyboard, Device::Pad, Device::Touch].iter().find(|d| format!("{d:?}") == w[1]).expect("a device"); secs = 0.05; }
+            "strap" => assert!(world.player.strap(weapon(1)), "the weapon must be carried with a free mount"),
+            "lay" if w.len() > 1 => { assert!(world.lay_arm(weapon(1)), "the weapon cannot be laid down here"); secs = 0.3; }
             "lay" => (secs, input.drop_key) = (0.3, true),
             "press" => {
                 let mut p = Press::default();

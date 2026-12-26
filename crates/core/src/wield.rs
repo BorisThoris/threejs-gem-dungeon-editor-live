@@ -150,7 +150,9 @@ impl Player {
 
     /// The weapon is lowered to let its support hand carry a light or raise the shield.
     pub fn rests_two_handed_weapon(&self) -> bool {
-        if !self.has_two_handed_weapon() || self.arms.draw > 0. || self.arms.load > 0. || matches!(self.act, Act::Attack | Act::Kick | Act::Hurt | Act::Dead) { return false; }
+        if !self.has_two_handed_weapon() || self.arms.draw > 0. || self.arms.load > 0.
+            || matches!(self.act, Act::Attack | Act::Charge | Act::Parry | Act::Kick | Act::Hurt | Act::Dead)
+        { return false; }
         let support = self.weapon_hand().other();
         self.torch_selected(support) || (support == self.lamp_hand() && self.lamp_up && self.lamp_hand_free())
             || (self.gear.shield_in(support).is_some() && (self.shield_selected(support) && !self.shield_lowered(support) || support == Hand::Left && self.held_clear(support)))

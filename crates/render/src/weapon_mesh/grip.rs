@@ -45,9 +45,10 @@ impl Hold {
         }
     }
 
-    fn hand(self, side: usize) -> &'static [Vertex] {
-        static HANDS: [[OnceLock<Vec<Vertex>>; 2]; 7] = [const { [const { OnceLock::new() }; 2] }; 7];
-        HANDS[self as usize][side].get_or_init(|| hand(self.radii().1, if side == 0 { -1. } else { 1. }, false))
+    fn hand(self, side: usize, open: bool) -> &'static [Vertex] {
+        static HANDS: [[[OnceLock<Vec<Vertex>>; 2]; 2]; 7] = [const { [const { [const { OnceLock::new() }; 2] }; 2] }; 7];
+        HANDS[self as usize][side][usize::from(open)]
+            .get_or_init(|| hand(self.radii().1, if side == 0 { -1. } else { 1. }, open))
     }
 }
 
@@ -183,7 +184,7 @@ impl Sleeve {
 
     /// The wrist and both sleeves move with the same pose as the blade. Color and size come from the delver.
     pub(crate) fn draw(&self, out: &mut Vec<Vertex>, scratch: &mut Vec<Vertex>, hold: Hold, side: usize,
-        palm: Part, cuff: Part, parts: &[Part], go: &impl Fn(V) -> V, eye: V, shift: V, string: Option<V>) -> bool
+        palm: Part, cuff: Part, parts: &[Part], go: &impl Fn(V) -> V, eye: V, shift: V, string: Option<V>, open: f32) -> bool
     {
         let [upper, lower, _] = self.parts.map(|i| parts.get(i));
         let (Some(upper), Some(lower)) = (upper, lower) else { return false; };
@@ -200,13 +201,13 @@ impl Sleeve {
         let skin = self.colors[2].map(|v| v * 0.87);
         let turn = fit(palm.turn);
         let from = origin(root);
-        let hand = hold.hand(side);
-        if matches!(hold, Hold::Nock) && let Some(nock) = string {
-            static OPEN: OnceLock<Vec<Vertex>> = OnceLock::new();
-            let open = OPEN.get_or_init(|| self::hand(radius, palm_side, true));
-            let contact = root + palm.turn.go(V(0.031, -0.023, 0.044));
-            let t = (((nock - contact).len() - 0.025) / 0.17).clamp(0., 1.);
-            out.extend(hand.iter().zip(open).map(|(&closed, open)| {
+        let hand = hold.hand(side, false);
+        let contact = root + palm.turn.go(V(0.031, -0.023, 0.044));
+        let t = if matches!(hold, Hold::Nock) {
+            string.map_or(0., |nock| (((nock - contact).len() - 0.025) / 0.17).clamp(0., 1.))
+        } else { open };
+        if t > 0. {
+            out.extend(hand.iter().zip(hold.hand(side, true)).map(|(&closed, open)| {
                 let at = array(vector(closed.at).lerp(vector(open.at), t));
                 let normal = array(vector(closed.normal).lerp(vector(open.normal), t).norm());
                 set(Vertex { at, normal, ..closed }, from, turn, skin)
@@ -278,9 +279,9 @@ mod tests {
                     moves::arm_in_view(side, posed[palm].at, posed[cuff], &mut parts);
                     let mut mesh = vec![];
                     assert!(Sleeve::of(&body, side).unwrap().draw(&mut mesh, &mut scratch, Hold::Greatsword,
-                        side, posed[palm], posed[cuff], &parts, &|v| v, V::default(), V::default(), None));
+                        side, posed[palm], posed[cuff], &parts, &|v| v, V::default(), V::default(), None, 0.));
                     let grip = grip - axes.2 * if side == 0 { 0.29 } else { 0. };
-                    let hand = &mesh[..Hold::Greatsword.hand(side).len()];
+                    let hand = &mesh[..Hold::Greatsword.hand(side, false).len()];
                     let touch = hand.iter().filter(|v| {
                         let V(x, y, z) = axes.back(vector(v.at) - grip);
                         x.hypot(y) < 0.058 && z.abs() < 0.12

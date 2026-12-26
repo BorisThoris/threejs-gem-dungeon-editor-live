@@ -103,6 +103,37 @@ fn a_long_weapon_lowers_the_lantern_and_takes_back_its_support_hand_for_a_blow()
 }
 
 #[test]
+fn the_greatsword_takes_both_hands_while_charging_and_parrying() {
+    use gem_core::wield::Support;
+    for hand in Hand::ALL {
+        let mut w = bare();
+        w.player.weapons.push(Weapon::Greatsword);
+        assert!(w.ready_support(hand.other(), Support::Lantern).is_empty());
+        if hand == Hand::Left { assert!(w.equip_in(hand, Weapon::Sword).is_empty()); }
+        assert!(w.equip_in(hand, Weapon::Greatsword).is_empty());
+        while w.time < w.player.ready_at { step(&mut w, Input::default()); }
+        step(&mut w, Input { lamp: true, ..Default::default() });
+        assert!(w.player.rests_two_handed_weapon(), "{hand:?}");
+
+        let charge = if hand == Hand::Left { Input { offhand: true, offhand_draw: true, ..Default::default() } }
+            else { Input { attack: true, combat: true, ..Default::default() } };
+        for _ in 0..6 {
+            step(&mut w, charge);
+            assert_eq!(w.player.act, Act::Charge, "{hand:?}");
+            assert!(!w.player.rests_two_handed_weapon(), "{hand:?} lent the grip to the lantern while charging");
+        }
+        step(&mut w, Input::default());
+        assert_eq!(w.player.act, Act::Attack);
+        while w.player.act == Act::Attack || w.time < w.player.ready_at { step(&mut w, Input::default()); }
+        assert!(w.player.rests_two_handed_weapon(), "the lantern returns after the swing");
+
+        step(&mut w, Input { combat: true, ..Default::default() });
+        assert_eq!(w.player.act, Act::Parry, "{hand:?}");
+        assert!(!w.player.rests_two_handed_weapon(), "{hand:?} lent the grip to the lantern while parrying");
+    }
+}
+
+#[test]
 fn moving_a_weapon_to_an_empty_hand_does_not_make_another_copy() {
     let mut w = bare();
     assert!(w.equip_in(Hand::Left, Weapon::Sword).is_empty());

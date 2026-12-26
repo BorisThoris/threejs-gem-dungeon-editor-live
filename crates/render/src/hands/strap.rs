@@ -120,11 +120,27 @@ impl Motion {
         (shift, if hand == Hand::Left { -turn } else { turn }, tilt)
     }
 
+    pub(super) fn support_open(&self, away: bool, up: f32, rest: f32) -> f32 {
+        let route = if away { self.leave } else { self.draw };
+        let reach = match route { Route::Back => 0.42, Route::Floor => 0.25, _ => 0.16 };
+        let off = 1. - super::smooth((up - reach) / (0.90 - reach));
+        off.max(rest)
+    }
+
     pub(super) fn frame(&self, away: bool, hand: Hand, down: f32) -> (Hand, V, f32, f32) {
         let (route, hand) = if away { (self.leave, self.old_hand) } else { (self.draw, hand) };
         let (shift, turn, tilt) = route.pose(down);
         (hand, shift, if hand == Hand::Left { -turn } else { turn }, tilt)
     }
+}
+
+/// The second hand leaves the handle toward its own side, free of whatever the lead hand raises.
+pub(super) fn release_grip(f: gem_matter::Figure, parts: &mut [gem_matter::Part], open: f32, shift: V) {
+    if open == 0. { return; }
+    let Some((palm, _)) = gem_matter::hands::limb_anchors(f)[0] else { return; };
+    let by = (V(-0.15, -0.57, -0.77) - shift * 0.8) * open;
+    // The support arm is built after the weapon and lead arm.
+    for p in &mut parts[palm..] { p.at = p.at + by; }
 }
 
 #[cfg(test)]
@@ -149,6 +165,32 @@ mod tests {
         let expected = Route::Hip.pose(0.65);
         assert_eq!(motion.frame(false, Hand::Right, 0.65), (Hand::Right, expected.0, expected.1, expected.2));
         assert_eq!(motion.frame(true, Hand::Right, 0.65), (Hand::Right, expected.0, expected.1, expected.2));
+    }
+
+    #[test]
+    fn the_support_hand_meets_the_grip_after_the_weapon_clears_the_back() {
+        use gem_matter::{Act, Figure, Zone, plan, pose};
+        let m = Motion { draw: Route::Back, leave: Route::Back, ..Motion::default() };
+        assert_eq!(m.support_open(false, 0.38, 0.), 1.);
+        assert!(m.support_open(false, 0.63, 0.) < 1.);
+        assert_eq!(m.support_open(false, 0.90, 0.), 0.);
+        assert_eq!(m.support_open(true, 0.90, 0.), 0.);
+        assert_eq!(m.support_open(false, 1., 1.), 1.);
+
+        for f in [Figure::ArmGreatsword, Figure::ArmMaul] {
+            let mut closed = vec![];
+            pose(f, Act::Idle, 0., &mut closed);
+            let mut open = closed.clone();
+            release_grip(f, &mut open, 1., Route::Back.pose(0.7).0);
+            for s in &plan(f).slots {
+                let k = s.part as usize;
+                match s.zone {
+                    Zone::ArmL => assert!((open[k].at - closed[k].at).len() > 0.4, "{f:?} support part {k}"),
+                    Zone::Held | Zone::ArmR => assert_eq!(open[k], closed[k], "{f:?} {:?} part {k}", s.zone),
+                    _ => {}
+                }
+            }
+        }
     }
 
     #[test]
