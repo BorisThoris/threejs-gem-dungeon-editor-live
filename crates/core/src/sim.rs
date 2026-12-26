@@ -1970,7 +1970,7 @@ impl World {
             if (cx - x).hypotenuse(cy - y) < DOOR_BLAST { self.burst(i, (cy - y).arctangent2(cx - x)); }
         }
         // Doors have gone and walls opened since, and what was behind them does not feel this one.
-        self.blast(&push);
+        self.blast(&push, blast_height);
         self.snow_flung(x, y, BOMB_RADIUS, 1., 6.);
         self.heaps_flung(x, y, BOMB_RADIUS, crate::tuning::drifts::BLOWN, 6., None);
         self.litter_flung(&push, 5.);

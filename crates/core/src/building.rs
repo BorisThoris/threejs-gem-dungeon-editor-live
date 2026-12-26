@@ -11,7 +11,7 @@ use crate::shove::Shove;
 use crate::state::*;
 use crate::tuning::{EYE_H, building::*, frame::LOOSENS};
 use crate::support::{Load, On, Rest, rests};
-use gem_matter::Stuff;
+use gem_matter::{Stuff, V};
 
 /// The four faces of a wall, by the way they look out: east, south, west, north.
 pub const SIDES: [(i32, i32); 4] = [(1, 0), (0, 1), (-1, 0), (0, -1)];
@@ -222,7 +222,7 @@ impl World {
             self.flies_off(of, rgb, ((2.1 * (r / gem_matter::GRAIN).raised(3)) as u32).saturating_sub(real), place, Some(way), speed, 0.9);
         }
         self.strikes_fire(of, (at.0, at.1, h), Some(way), (0.05 * force).larger(crate::tuning::flakes::DULL_RING));
-        self.strain(m.x, m.y, (-s.0, -s.1), force);
+        self.strain(m.x, m.y, (-s.0, -s.1), V(at.0, at.1, chip.h), force);
         if !weak && !grain_wall && self.wall_gives(m.x, m.y) { self.wall_struck(m.x, m.y, m.side as usize, m.along, g + h, force); }
     }
 
@@ -321,8 +321,9 @@ impl World {
     }
 
     /// A blast takes a bite out of every wall that it can see.
-    pub(crate) fn blast(&mut self, push: &Shove) {
+    pub(crate) fn blast(&mut self, push: &Shove, height: f32) {
         let ((x, y), radius) = (push.at, push.reach());
+        let at = V(x, y, height);
         let (tx, ty, r) = (x.floor() as i32, y.floor() as i32, radius.ceil() as i32);
         let mut hit = vec![];
         for by in ty - r..=ty + r { for bx in tx - r..=tx + r { if is_wall(&self.floor, bx, by) { for (k, s) in SIDES.iter().enumerate() {
@@ -349,7 +350,7 @@ impl World {
                 }
             }
             let s = SIDES[side as usize];
-            self.strain(bx, by, (-s.0, -s.1), BLAST * near);
+            self.strain(bx, by, (-s.0, -s.1), at, BLAST * near);
         }
         let mut blown = vec![];
         let mut struck = gem_matter::same::Seen::new();
@@ -358,7 +359,7 @@ impl World {
 
     /// A wall that is cracked through takes harm, and comes down when it has had enough; what is over goes `on` into the
     /// next. Sound stone does not care.
-    pub(crate) fn strain(&mut self, x: i32, y: i32, on: (i32, i32), force: f32) {
+    pub(crate) fn strain(&mut self, x: i32, y: i32, on: (i32, i32), at: V, force: f32) {
         self.raps(x, y);
         self.support_shaken((y * self.floor.w + x) as usize, force);
         let Some(k) = self.building.weak.iter().position(|w| (w.x, w.y) == (x, y)) else { return };
@@ -375,9 +376,9 @@ impl World {
         self.emit(Ev::WallFall, cx, cy, 0.);
         self.noise(cx, cy, FALL_HEARD, true);
         self.rain(cx, cy, 0.45, w.ground + DOOR_H, WALL_CRUMBS / 3);
-        if self.floor.is_land() { self.floor.add_thing(ThingKind::Rubble, cx, cy, w.room.max(0) as usize); } else { self.wall_bursts(x, y, on); }
+        if self.floor.is_land() { self.floor.add_thing(ThingKind::Rubble, cx, cy, w.room.max(0) as usize); } else { self.wall_bursts(x, y, on, at, force); }
         self.hollow_opens(x, y);
-        if w.left < 0. { self.strain(x + on.0, y + on.1, on, -w.left); }
+        if w.left < 0. { self.strain(x + on.0, y + on.1, on, at, -w.left); }
     }
 
     /// Something that held up roof does not any more. The stone on its head comes down with it, and the rest of the roof has

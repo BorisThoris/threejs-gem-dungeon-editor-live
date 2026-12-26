@@ -172,6 +172,14 @@ impl Block {
     /// What it takes to get it out, by its size: not all of one that is twice as large, for it reaches further than whoever
     /// digs has to go. So a hole of one width costs much the same, however large the stones are.
     fn takes(&self) -> f32 { (self.size() * self.size().sqrt()).sqrt() }
+    /// Pressure fades away from the contact. What can crumble goes to grains once the stone itself has had enough.
+    fn crushes(&self, V(x, y, z): V, force: f32) -> bool {
+        let d = [x, y, z].into_iter().enumerate().map(|(i, v)| {
+            let near = v.clamp(self.from[i] as f32 * GRAIN, self.to[i] as f32 * GRAIN);
+            ((v - near) / CRUMBLE_REACH).raised(2)
+        }).sum::<f32>();
+        force >= (1. + d) * CRUMBLE * tough(self.of.bears()) * self.takes() * self.sound.larger(CRUMBLE_MIN)
+    }
     fn lies_on(&self) -> f32 { (self.to[0] - self.from[0]) as f32 * (self.to[1] - self.from[1]) as f32 }
     /// How much of it is whole, 0 to 1.
     pub fn sound(&self) -> f32 { self.sound }
@@ -797,7 +805,7 @@ impl World {
     }
     /// A wall that was cracked through, or thin, has had enough: as high as somebody is, all of it goes at once, `on` and away.
     /// Its tile is open by now.
-    pub(crate) fn wall_bursts(&mut self, x: i32, y: i32, on: (i32, i32)) {
+    pub(crate) fn wall_bursts(&mut self, x: i32, y: i32, on: (i32, i32), at: V, force: f32) {
         let n = self.wall_laid(x, y);
         let i = (y * self.floor.w + x) as usize;
         let ground = self.floor.ground[i];
@@ -805,12 +813,12 @@ impl World {
         let mut spoil = [0; Stuff::ALL.len()];
         for (n, k, b) in &all {
             let block = &mut self.floor.walls.of[*n].blocks[*k];
+            let into = crate::crumbs::settles_as(block.of).filter(|_| block.crushes(at, force));
             (block.sound, block.shove) = (0., (on.0 as f32 * 2.5, on.1 as f32 * 2.5));
-            let into = crate::crumbs::settles_as(block.of);
             let count = block.volume() as usize;
             self.floor.walls.moves(*n);
-            // Some courses crumble at once. The chips already struck out are on the ground.
-            if bond::course(b.key).is_multiple_of(2) && let Some(of) = into {
+            // The chips already struck out are on the ground.
+            if let Some(of) = into {
                 let missing = self.floor.walls.cuts_in((b.from.map(i32::from), b.to.map(i32::from))).len();
                 spoil[of as usize] += count.saturating_sub(missing);
                 self.wall_out(*n, *k);
@@ -1459,31 +1467,41 @@ fn falling_areas((lo, hi): bond::Flat) -> impl Iterator<Item = bond::Flat> {
 }
 
 #[test]
-fn a_cracked_course_turns_into_spoil_without_its_old_chips() {
+fn a_wall_crumbles_where_the_blow_lands_and_keeps_its_spoil() {
     let mut w = World::lab_walls(5, Biome::Stone, 1);
     let (x, y) = (7, 8);
     let n = w.wall_laid(x, y);
     let tile = w.floor.idx(x as f32 + 0.5, y as f32 + 0.5);
     let ground = w.floor.ground[tile];
-    let crumbles: Vec<_> = w.wall_into(n).into_iter().filter(|(_, _, b)| bond::course(b.key).is_multiple_of(2)
-        && b.deep(x, y) > TOOTH && in_the_way(b.span(), ground)).collect();
-    let fitting = crumbles.iter().find(|(_, _, b)| (y * TILE..y * TILE + TILE).contains(&(b.from[1] as i32))).unwrap();
+    let parts: Vec<_> = w.wall_into(n).into_iter().filter(|(_, _, b)| b.deep(x, y) > TOOTH && in_the_way(b.span(), ground)).collect();
+    let fitting = parts.iter().find(|(_, _, b)| (y * TILE..y * TILE + TILE).contains(&(b.from[1] as i32))
+        && b.from[0] as i32 <= x * TILE + TOOTH && b.span().0 < ground + 0.6).unwrap();
     let (a, b) = (fitting.2.from.map(i32::from), fitting.2.to.map(i32::from));
     let h = (a[2] + b[2]) as f32 * GRAIN * 0.5;
     let along = (a[1] + b[1]) as f32 * GRAIN * 0.5 - y as f32;
     w.wall_grains(x, y, crate::building::Chip { side: 2, along, h, r: 0.18 });
-    let mut all = 0.;
-    let mut missing = 0;
-    for (n, k, _) in crumbles {
-        let b = &w.floor.walls.of[n].blocks[k];
-        all += b.volume();
-        missing += w.floor.walls.cuts_in((b.from.map(i32::from), b.to.map(i32::from))).len();
-    }
-    assert!(missing > 0, "the crumbling courses have a chip already");
+    let (near, key, _) = *fitting;
+    let contact = V(x as f32, y as f32 + along, h);
+    let force = 8.;
     let spoil = crate::crumbs::settles_as(Stuff::Stone).unwrap();
     let was = w.pools.all_of(spoil);
     w.floor.open_up(x, y, 0, ground);
-    w.wall_bursts(x, y, (1, 0));
+    let mut high = w.clone();
+    let mut soft = w.clone();
+    w.wall_bursts(x, y, (1, 0), contact, force);
+    high.wall_bursts(x, y, (1, 0), contact + V(0., 0., 1.5), force);
+    soft.wall_bursts(x, y, (1, 0), contact, 0.25 * force);
+    assert!(!w.floor.walls.of[near].blocks[key].there && high.floor.walls.of[near].blocks[key].there,
+        "the same stone crumbles only when the blow is close enough");
+    assert!(soft.floor.walls.of[near].blocks[key].there, "the weaker blow leaves the stone in pieces rather than grains");
+    let (mut all, mut missing) = (0., 0);
+    for (n, k, _) in parts {
+        let b = &w.floor.walls.of[n].blocks[k];
+        if b.there || crate::crumbs::settles_as(b.of) != Some(spoil) { continue; }
+        all += b.volume();
+        missing += w.floor.walls.cuts_in((b.from.map(i32::from), b.to.map(i32::from))).len();
+    }
+    assert!(missing > 0, "the crumbling stone has a chip already");
     let expect = crate::sands::whole((all - missing as f32) * crate::crumbs::BIT);
     let got = w.pools.all_of(spoil) - was;
     assert!((got - expect).abs() < 0.01, "the remaining courses make {expect} cells of spoil, got {got}");

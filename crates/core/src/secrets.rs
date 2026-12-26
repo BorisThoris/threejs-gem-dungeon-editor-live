@@ -427,7 +427,8 @@ impl World {
                 // It has found its own way in.
                 let (seam, out, first) = (h.seam, h.out, h.cells[0]);
                 let by = self.lit_by(seam.0 + out.0, seam.1 + out.1);
-                self.strain(seam.0, seam.1, (-out.0, -out.1), THIN);
+                let at = gem_matter::V(c.0, c.1, self.floor.ground_at(c.0, c.1));
+                self.strain(seam.0, seam.1, (-out.0, -out.1), at, THIN);
                 self.ignite_by(first.0 as f32 + 0.5, first.1 as f32 + 0.5, 0., by);
                 continue;
             }

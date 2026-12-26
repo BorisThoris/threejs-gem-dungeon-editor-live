@@ -2376,6 +2376,12 @@ pub mod masonry {
     pub const NICKED: f32 = 1.03;
     /// Pieces that come out in one step.
     pub const OUTS: usize = 3;
+    /// Distance from a burst, in tiles, at which half the pressure is felt.
+    pub const CRUMBLE_REACH: f32 = 0.45;
+    /// What it takes to crush a stone to loose grains, in multiples of its breaking strength.
+    pub const CRUMBLE: f32 = 3.;
+    /// Even a badly chipped stone takes this share of what the whole stone took.
+    pub const CRUMBLE_MIN: f32 = 0.25;
     /// How high somebody is who has to get through, and between which heights over the ground a hole is one to look through.
     pub const HEAD: f32 = 1.75;
     pub const SEEN: (f32, f32) = (0.25, 2.5);
