@@ -133,13 +133,17 @@ def current(value):
     return snapshot() == value
 
 
-def report(path):
+def report(path, since=0, lane=None):
     rows = {}
     for line in path.read_text().splitlines():
         fields = line.split()
-        if len(fields) != 6 or not all(i.isdigit() for i in fields[3:]):
+        if len(fields) != 6 or not fields[0].isdigit() or not all(i.isdigit() for i in fields[3:]):
+            continue
+        if int(fields[0]) < since or lane and fields[1] != lane:
             continue
         rows.setdefault(fields[2], []).append(tuple(map(int, fields[3:])))
+    if not rows:
+        print('No completed queue phases in this selection.')
     for kind, jobs in sorted(rows.items()):
         ok = [(w, r) for w, r, code in jobs if not code]
         print(f'{kind}  {len(ok)}/{len(jobs)} successful phases', end='')
@@ -159,8 +163,16 @@ def main(args):
             print('Ether inputs changed or preview superseded. Discard this result and replan.', file=sys.stderr)
             return 75
         return 0
-    if args == ['stats']:
-        report(QUEUE / '.tested/queue.tsv')
+    if args[:1] == ['stats']:
+        import argparse
+        parser = argparse.ArgumentParser(prog='ether-build stats')
+        parser.add_argument('--minutes', type=int, help='include only phases completed this recently')
+        parser.add_argument('--lane', help='match one lane exactly')
+        window = parser.parse_args(args[1:])
+        if window.minutes is not None and window.minutes <= 0:
+            parser.error('--minutes must be positive')
+        since = int(time.time()) - 60 * window.minutes if window.minutes else 0
+        report(QUEUE / '.tested/queue.tsv', since, window.lane)
         return 0
     if len(args) >= 3 and args[:2] == ['exec', 'cargo'] and args[2] in ('check', 'build', 'test', 'clippy'):
         mode, cmd = 'exec', args[1:]

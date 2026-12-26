@@ -133,8 +133,9 @@ fn what_nobody_touches_costs_nothing_and_twice_the_same_is_the_same() {
 
 #[test]
 fn no_room_there_is_comes_down_under_hard_rock_unless_a_lake_lies_on_it() {
-    let rooms = std::sync::Mutex::new((0, vec![], 0, 0));
-    std::thread::scope(|s| for part in 0..4u32 { let rooms = &rooms; s.spawn(move || for seed in (1..=200u32).filter(|s| s % 4 == part) { for depth in 1..=3 {
+    let rooms = gem_asked::map(0..600, |k| {
+        let (seed, depth) = (1 + k / 3, 1 + k % 3);
+        let mut all = (0, vec![], 0, 0);
         let f = Floor::generate(seed, depth, Options::default());
         for r in &f.rooms {
             let of = |i: usize| (i as i32 % f.w, i as i32 / f.w);
@@ -149,14 +150,20 @@ fn no_room_there_is_comes_down_under_hard_rock_unless_a_lake_lies_on_it() {
             let mut lake = f.clone(); lake.beds = Default::default();
             lake.ground_over((x0, y0, x1, y1), &[(Granite, 6 * TILE)], Some((6 * TILE, 11 * TILE)));
             let wet = lake.beds.would(&open);
-            let mut all = rooms.lock().unwrap();
             all.3 += (wet > 100) as u32;
             all.0 += 1;
             all.2 = all.2.max(open.len());
             if worst > 100 { all.1.push((seed, depth, r.id, open.len(), worst)); }
         }
-    } }); });
-    let (n, bad, most, wet) = rooms.into_inner().unwrap();
+        all
+    });
+    let (mut n, mut bad, mut most, mut wet) = (0, vec![], 0, 0);
+    for (count, failures, size, flooded) in rooms {
+        n += count;
+        bad.extend(failures);
+        most = most.max(size);
+        wet += flooded;
+    }
     println!("{n} rooms, up to {most} tiles, {wet} come down under a lake");
     assert!(n > 8000 && bad.is_empty(), "{} of {n} come down: {:?}", bad.len(), &bad[..bad.len().min(5)]);
     assert!(wet > 400, "under water rock is no vault: {wet}");

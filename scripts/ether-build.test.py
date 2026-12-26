@@ -99,6 +99,16 @@ exit "${FAIL:-0}"
         log.write_text('1 lane small 50 4 0\n2 lane small 0 2 0\n3 lane small 500 98 101\n4 incomplete')
         self.assertIn('2/3 successful phases  median wait 25s  run 3s  wait > run 1', self.call('stats'))
 
+    def test_recent_queue(self):
+        log = self.gate.parent / '.tested/queue.tsv'
+        log.parent.mkdir()
+        t = int(time.time())
+        log.write_text(f'{t-800} now light 930 4 0\n{t} next light 100 8 0\n{t} now light 2 5 0\n{t} now light 4 1 101\n')
+        line = self.call('stats', '--lane', 'now', '--minutes', '10')
+        self.assertIn('1/2 successful phases  median wait 2s  run 5s', line)
+        self.assertIn('No completed', self.call('stats', '--lane', 'unknown'))
+        self.call('stats', '--minutes', '0', code=2)
+
     def test_isolation(self):
         for key in ['CARGO_TARGET_DIR', 'CARGO_BUILD_BUILD_DIR', 'RUSTFLAGS', 'GEM_DEBUG', 'CARGO_PROFILE_RELEASE_LTO']:
             self.call('build', 'gem_core', code=2, **{key: 'outside'})
