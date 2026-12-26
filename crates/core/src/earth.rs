@@ -150,7 +150,7 @@ impl Floor {
         for y in HELD.1..=HELD.3 { for x in HELD.0..=HELD.2 + 1 {
             let i = (y * self.w + x) as usize;
             if !holds(x, y) || !self.slopes(i) { continue; }
-            self.wall(x, y, self.ground[i], YARD_H + low(&stones(self.seed, x, y, |_, _, _| false)));
+            self.wall(x, y, self.ground[i], YARD_H + low(&stones(self.seed, x, y, |_, _, _| false)), crate::map::Biome::Stone);
         } }
     }
     /// What fell out of the wall lies on the slope below it, and a stone here and there along its foot.

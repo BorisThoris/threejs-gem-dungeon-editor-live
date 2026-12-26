@@ -357,7 +357,10 @@ impl Floor {
     pub(crate) fn near_at(&self, i: usize) -> Biome {
         if let Some(r) = usize::try_from(self.room_at[i]).ok().and_then(|r| self.rooms.get(r)) { return r.biome; }
         let (x, y) = (i as i32 % self.w, i as i32 / self.w);
-        if self.is_land() { return crate::land::built(x, y); }
+        if self.is_land() {
+            if self.walls.plots.is_empty() { return crate::land::legacy_built(x, y); }
+            return self.walls.plots.get(i).and_then(crate::bond::Plot::land_biome).unwrap_or(Biome::Stone);
+        }
         self.rooms.iter().min_by_key(|r| { let (dx, dy) = ((r.x - x).larger(x - r.x - r.w + 1).max(0), (r.y - y).larger(y - r.y - r.h + 1).max(0)); dx * dx + dy * dy }).map_or(Biome::Stone, |r| r.biome)
     }
 

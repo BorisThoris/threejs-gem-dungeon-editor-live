@@ -38,6 +38,22 @@ pub struct Plot { pub is: Is, pub way: u8, pub lo: i16, pub hi: i16 }
 crate::pack::pack_enum!(Is { Rock, Room, Wall, Under });
 crate::pack::pack!(Plot { is, way, lo, hi });
 
+impl Plot {
+    pub(crate) fn land_wall(ground: f32, top: f32, material: Biome) -> Self {
+        let grains = |h: f32| (h * TILE as f32).round() as i16;
+        Self { is: Is::Wall, way: way(crate::tread::faced(material), false, material), lo: grains(ground), hi: grains(top) }
+    }
+
+    /// The material implied by the bond of a constructed wall above ground.
+    pub(crate) fn land_biome(&self) -> Option<Biome> {
+        matches!(self.is, Is::Wall | Is::Under).then_some(match self.way {
+            4 => Biome::Timber,
+            3 => Biome::Cistern,
+            _ => Biome::Stone,
+        })
+    }
+}
+
 /// One stone: whose tile its middle is in, its number there, and where it lies in the world, in grains.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub struct Stone { pub x: i32, pub y: i32, pub key: u16, pub from: [i32; 3], pub to: [i32; 3], /// A number of its own for whatever is its own.
@@ -73,23 +89,32 @@ pub fn stands_out(way: &Way, own: u32, side: usize) -> i32 {
 
 /// The first of the two ways in which rock lies that was dug into.
 pub const ROCK: u8 = 5;
+fn way(of: Stuff, bare: bool, biome: Biome) -> u8 {
+    match biome {
+        _ if of == Stuff::Wood => 4,
+        _ if bare => 2,
+        _ if of == Stuff::Brick => 3,
+        Biome::Moss | Biome::Bone => 2,
+        _ => 1,
+    }
+}
+
 /// What stands in every tile, for `Walls` to keep from the day the floor is made.
 pub fn plots(f: &Floor) -> Vec<Plot> {
     let grains = |h: f32| (h * TILE as f32).round() as i32;
     let near = |i: usize, all: bool| (-1..=1).flat_map(move |b| (-1..=1).map(move |a| (a, b))).filter(move |d| (d.0 != 0 || d.1 != 0) && (all || d.0 == 0 || d.1 == 0))
         .map(move |d| (i as i32 % f.w + d.0, i as i32 / f.w + d.1)).filter(|p| p.0 >= 0 && p.1 >= 0 && p.0 < f.w && p.1 < f.h).map(|p| (p.1 * f.w + p.0) as usize);
-    let way = |i: usize| match f.near_at(i) { _ if f.faced(i) == Stuff::Wood => 4, _ if f.bare(i) => 2, _ if f.faced(i) == Stuff::Brick => 3, Biome::Moss | Biome::Bone => 2, _ => 1 };
     let mut all: Vec<Plot> = (0..f.tiles.len()).map(|i| {
         if f.tiles[i].open() { return Plot { is: Is::Room, ..Plot::default() }; }
         if f.tiles[i] != Tile::Wall { return Plot::default(); }
         if f.is_land() {
             if f.soil.get(i) != Some(&crate::land::Soil::Built) { return Plot::default(); }
-            return Plot { is: Is::Wall, way: way(i), lo: grains(f.ground[i]) as i16, hi: grains(f.ceil[i]) as i16 };
+            return Plot::land_wall(f.ground[i], f.ceil[i], f.near_at(i));
         }
         let (mut lo, mut hi) = (i32::MAX, i32::MIN);
         for j in near(i, true).filter(|j| f.tiles[*j].open()) { (lo, hi) = (lo.smaller(grains(f.ground[j])), hi.larger(grains(f.ceil[j]))); }
         if lo >= hi { return Plot::default(); }
-        Plot { is: Is::Wall, way: way(i), lo: lo.larger(LIFTS.0 * TILE) as i16, hi: hi.smaller(LIFTS.1 * TILE) as i16 }
+        Plot { is: Is::Wall, way: way(f.faced(i), f.bare(i), f.near_at(i)), lo: lo.larger(LIFTS.0 * TILE) as i16, hi: hi.smaller(LIFTS.1 * TILE) as i16 }
     }).collect();
     // Over a door the wall goes on.
     for i in 0..all.len() { if all[i].is == Is::Room && f.door_at[i] >= 0 {

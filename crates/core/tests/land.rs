@@ -101,13 +101,33 @@ fn the_seed_builds_bays_into_the_yard_perimeter() {
 fn the_seed_builds_the_gatehouse_and_lean_to_around_their_routes() {
     let (mut gates, mut stores) = (std::collections::BTreeSet::new(), std::collections::BTreeSet::new());
     for seed in 0..24 {
-        let w = World::lab_land(seed);
+        let w = World::above(seed, Delver::ALL[0]);
         let f = &w.floor;
         let stair = f.things.iter().find(|t| t.kind == ThingKind::Stairs && t.n == 0).unwrap();
         let tile = f.idx(stair.x, stair.y);
         assert!(f.steps(f.start)[tile] < u16::MAX, "seed {seed}: the gate stair is walled off");
         let way = walked(f, &STACKED);
         assert!(way[f.idx(60.5, 59.5)] < u16::MAX && way[f.idx(57.5, 61.5)] < u16::MAX, "seed {seed}: the lean-to does not lead out");
+        let front = STACKED[0].1.floor() as i32;
+        let (left, right) = (STACKED[0].0.floor() as i32 - 1, STACKED[1].0.floor() as i32 + 1);
+        let timber_at_door = |floor: &Floor| {
+            let post_top = floor.ceil_at(STACKED[0].0, STACKED[0].1) + 0.45;
+            let mut jambs = 0;
+            for x in [left, right] {
+                let i = (front * floor.w + x) as usize;
+                if floor.tiles[i] != Tile::Wall { continue; }
+                let p = floor.stands_at([x as f32 + 0.5, front as f32 + 0.5, floor.ceil[i] - 0.25])
+                    .expect("the generated wall has physical pieces").0;
+                // The yard wall can meet the door on the side without a timber jamb.
+                let timber = (floor.ceil[i] - post_top).abs() < 0.01;
+                let material = if timber { gem_matter::Stuff::Wood } else { gem_matter::Stuff::Stone };
+                assert_eq!((floor.faced(i), p.of), (material, material), "seed {seed}: the front of the lean-to at {x},{front}");
+                jambs += timber as usize;
+            }
+            assert!(jambs > 0, "seed {seed}: the door has a jamb");
+        };
+        timber_at_door(f);
+        if seed == 0 { timber_at_door(&World::resume(&w.save_exact()).expect("the generated yard can be reloaded").floor); }
         for (spot, layouts, stuff) in [(Spot::Gate, &mut gates, gem_matter::Stuff::Stone), (Spot::Store, &mut stores, gem_matter::Stuff::Wood)] {
             let tiles: Vec<_> = (0..f.tiles.len()).filter(|&i| f.room_at[i] == spot as i16 && f.ceil[i] < SKY).collect();
             assert!(!tiles.is_empty(), "seed {seed}: no roof for {spot:?}");

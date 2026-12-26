@@ -110,8 +110,8 @@ impl Floor {
             let g = self.ground[i];
             match c {
                 // A course is gone here and there.
-                b'#' | b'x' => { let top = (g + WALL_H - if c == b'x' { 0.5 } else if rng.chance(0.2) { 0.25 } else { 0. }).smaller(HIGHEST); self.wall(x, y, g - 0.5, top); }
-                b'P' => self.wall(x, y, g - 0.5, self.ground[self.idx(GATE.0, GATE.1)] + ARCH_H + 0.5),
+                b'#' | b'x' => { let top = (g + WALL_H - if c == b'x' { 0.5 } else if rng.chance(0.2) { 0.25 } else { 0. }).smaller(HIGHEST); self.wall(x, y, g - 0.5, top, crate::map::Biome::Stone); }
+                b'P' => self.wall(x, y, g - 0.5, self.ground[self.idx(GATE.0, GATE.1)] + ARCH_H + 0.5, crate::map::Biome::Stone),
                 b'A' => { let room = self.room_at[i]; self.plot(x, y, spot, g, g + ARCH_H); (self.over[i], self.room_at[i]) = (g + ARCH_H + 0.5, room); }
                 b'.' | b'w' => self.soil[i] = Soil::Path,
                 _ => self.soil[i] = Soil::Bed,

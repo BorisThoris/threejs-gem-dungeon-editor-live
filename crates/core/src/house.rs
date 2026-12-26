@@ -76,7 +76,7 @@ impl Floor {
         for y in y0..y0 + h { for x in x0..x0 + w {
             let g = self.ground[(y * self.w + x) as usize];
             let side = x == x0 || x == x0 + w - 1 || y == y0 || y == y0 + h - 1;
-            if side && (x, y) != door { self.wall(x, y, g.smaller(floor) - 0.25, floor + 2.8); } else { self.plot(x, y, Spot::Village, g, floor + 2.5); }
+            if side && (x, y) != door { self.wall(x, y, g.smaller(floor) - 0.25, floor + 2.8, Biome::Timber); } else { self.plot(x, y, Spot::Village, g, floor + 2.5); }
         } }
         floor
     }
@@ -114,7 +114,7 @@ impl Floor {
                 let holds = |x: i32, y: i32| x == x0 && y <= y0 + 2;
                 for y in y0..y0 + h { for x in x0..x0 + w {
                     let side = x == x0 || x == x0 + w - 1 || y == y0 || y == y0 + h - 1;
-                    if side && (x, y) != DOOR { self.wall(x, y, self.ground[at(x, y)].smaller(floor) - 0.25, floor + if holds(x, y) { 2.8 } else { [0., 1.4, 2.8][stage] }); }
+                    if side && (x, y) != DOOR { self.wall(x, y, self.ground[at(x, y)].smaller(floor) - 0.25, floor + if holds(x, y) { 2.8 } else { [0., 1.4, 2.8][stage] }, Biome::Timber); }
                 } }
             }
             let room = Spot::Village as usize;

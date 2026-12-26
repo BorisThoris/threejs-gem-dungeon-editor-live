@@ -239,6 +239,7 @@ impl Floor {
         let n = (W * H) as usize;
         (f.over, f.soil, f.toll) = (vec![0.; n], vec![Soil::Built; n], 0);
         f.ceil.fill(SKY);
+        f.walls.plots.resize(n, Default::default());
         for y in 0..H { for x in 0..W {
             let i = (y * W + x) as usize;
             f.ground[i] = lie.ground(x, y, &cut).larger(LOWEST);
@@ -250,7 +251,7 @@ impl Floor {
             if on_shelf(x, y) {
                 // Rock with water over it, and behind where that falls a hollow.
                 let top = f.ground[i];
-                if country::behind(x, y) { let (low, roof) = (country::hollow(f.seed, x, y), 1.95 + 1.1 * lumps(f.seed ^ 19, x, y, 1.7)); f.plot(x, y, Spot::Foothills, low, country::BEHIND_H + roof); (f.over[i], f.soil[i]) = (top, Soil::Rock); } else { f.wall(x, y, country::BEHIND_H, top); f.soil[i] = Soil::Rock; }
+                if country::behind(x, y) { let (low, roof) = (country::hollow(f.seed, x, y), 1.95 + 1.1 * lumps(f.seed ^ 19, x, y, 1.7)); f.plot(x, y, Spot::Foothills, low, country::BEHIND_H + roof); (f.over[i], f.soil[i]) = (top, Soil::Rock); } else { f.wall(x, y, country::BEHIND_H, top, Biome::Stone); f.soil[i] = Soil::Rock; }
                 continue;
             }
             if let Some(top) = lie.crag(x, y, &cut) {
@@ -297,12 +298,14 @@ impl Floor {
 
     pub(crate) fn plot(&mut self, x: i32, y: i32, spot: Spot, ground: f32, ceil: f32) {
         let i = (y * self.w + x) as usize;
+        self.walls.plots[i] = Default::default();
         // What was over it stays over it.
         if ceil < SKY { self.over[i] = if self.tiles[i].open() { ceil + 0.75 } else { self.ceil[i].larger(ceil + 0.5) }; }
         (self.tiles[i], self.flags[i], self.room_at[i], self.ground[i], self.ceil[i], self.soil[i]) = (Tile::Floor, 0, spot as i16, ground, ceil, Soil::Built);
     }
-    pub(crate) fn wall(&mut self, x: i32, y: i32, ground: f32, top: f32) {
+    pub(crate) fn wall(&mut self, x: i32, y: i32, ground: f32, top: f32, material: Biome) {
         let i = (y * self.w + x) as usize;
+        self.walls.plots[i] = crate::bond::Plot::land_wall(ground, top, material);
         (self.tiles[i], self.flags[i], self.room_at[i], self.ground[i], self.ceil[i], self.over[i], self.soil[i]) = (Tile::Wall, SOLID | OPAQUE, -1, ground, top, 0., Soil::Built);
     }
 
@@ -312,7 +315,7 @@ impl Floor {
         let g = YARD_H;
         let plan = crate::earth::YardPlan::new(self.seed);
         for y in y0 - 2..=y0 + h + 1 { for x in x0 - 2..=x0 + w + 1 {
-            if plan.wall(x, y) { self.wall(x, y, g - 1., g + plan.wall_top(self.seed, x, y)); }
+            if plan.wall(x, y) { self.wall(x, y, g - 1., g + plan.wall_top(self.seed, x, y), Biome::Stone); }
             else if plan.inside(x, y) { self.plot(x, y, Spot::Yard, g, SKY); }
         } }
         self.build_gatehouse();
@@ -336,7 +339,7 @@ impl Floor {
                 self.over[(y * self.w + x) as usize] = crown;
             } else {
                 let tower = x < west - 1 || x > east + 1;
-                self.wall(x, y, YARD_H - 1., if tower { crown + 0.75 } else { crown });
+                self.wall(x, y, YARD_H - 1., if tower { crown + 0.75 } else { crown }, Biome::Stone);
             }
         } }
     }
@@ -356,7 +359,7 @@ impl Floor {
             if doorway || room {
                 self.plot(x, y, Spot::Store, YARD_H, roof);
             } else if (y != front || (west..=east).contains(&x)) && (x != west - 1 || y != front + 2) {
-                self.wall(x, y, YARD_H - 1., roof + 0.45);
+                self.wall(x, y, YARD_H - 1., roof + 0.45, Biome::Timber);
             }
         } }
     }
@@ -412,7 +415,7 @@ impl Floor {
             for (a, b) in [(x - 1, y), (x + 1, y), (x, y - 1), (x, y + 1)] {
                 let j = (b * W + a) as usize;
                 if b <= 30 && self.tiles[j].open() && self.ceil[j] >= SKY {
-                    self.wall(a, b, 0., self.ground[j].larger(4.));
+                    self.wall(a, b, 0., self.ground[j].larger(4.), Biome::Stone);
                     self.soil[j] = Soil::Rock;
                 }
             }
@@ -432,11 +435,11 @@ impl Floor {
     }
 
     /// Stones of a house that was: its wall, higher in the corners, with what fell out of it.
-    fn ruin(&mut self, x: i32, y: i32, top: f32) {
+    fn ruin(&mut self, x: i32, y: i32, top: f32, material: Biome) {
         let i = (y * self.w + x) as usize;
         if !self.tiles[i].open() || self.ceil[i] < SKY { return; }
         let g = self.ground[i];
-        self.wall(x, y, (g - 0.5).larger(LOWEST), (g + top).smaller(HIGHEST));
+        self.wall(x, y, (g - 0.5).larger(LOWEST), (g + top).smaller(HIGHEST), material);
     }
     /// Where people lived before there was a yard. One house still has its cellar, and the cellar had a floor.
     fn build_village(&mut self) {
@@ -463,7 +466,7 @@ impl Floor {
                 let whole = k == 0 && y == y0;
                 if !whole && !(side && end) && rng.chance(0.22) { self.soil[i] = Soil::Built; continue; }
                 let top = if side && end || whole { 2.8 } else { 0.9 + 0.5 * rng.int(0, 3) as f32 };
-                self.ruin(x, y, top);
+                self.ruin(x, y, top, Biome::Timber);
             } }
         }
         // A paved apron at the window, level with the lodge, so that one can see the fire from the street.
@@ -479,7 +482,7 @@ impl Floor {
             let i = (y * self.w + x) as usize;
             if country::STEPS.contains(&x) || !self.tiles[i].open() || self.soil[i] == Soil::Built { continue; }
             let up = self.ground[i - W as usize];
-            self.wall(x, y, self.ground[i], up + 0.15 + 0.2 * dice(self.seed ^ 15, x, y));
+            self.wall(x, y, self.ground[i], up + 0.15 + 0.2 * dice(self.seed ^ 15, x, y), Biome::Stone);
             self.soil[i] = Soil::Rock;
         } }
     }
@@ -494,7 +497,10 @@ impl Floor {
             self.ground[i] = TOWER_H;
             self.soil[i] = Soil::Built;
             // Its door looks at the yard.
-            if d >= 3.6 && !(x == cx && y > cy) { self.ruin(x, y, if x < cx && y < cy && lumps(self.seed ^ 33, x, y, 3.) < 0.62 { 2. } else { 9. }); }
+            if d >= 3.6 && !(x == cx && y > cy) {
+                let top = if x < cx && y < cy && lumps(self.seed ^ 33, x, y, 3.) < 0.62 { 2. } else { 9. };
+                self.ruin(x, y, top, Biome::Stone);
+            }
         } }
     }
     /// One survey from the yard. A road pays for the grade, avoids cliffs and marsh,
@@ -685,8 +691,8 @@ impl World {
     pub fn is_above(&self) -> bool { self.depth == 0 }
 }
 
-/// What a wall up here is built like: the yard of stone, the village and the lean-to of boards.
-pub(crate) fn built(x: i32, y: i32) -> Biome { if crate::garden::walled(x, y) { Biome::Stone } else if x > 72 && y > 60 || (58..64).contains(&x) && y > 57 { Biome::Timber } else { Biome::Stone } }
+/// Material of walls on old saves that have no masonry plots to read.
+pub(crate) fn legacy_built(x: i32, y: i32) -> Biome { if crate::garden::walled(x, y) { Biome::Stone } else if x > 72 && y > 60 || (58..64).contains(&x) && y > 57 { Biome::Timber } else { Biome::Stone } }
 
 /// Dice of the land's own, for whoever adds to it: the same every time.
 pub fn dice_for(seed: u32, what: &str) -> Rng { Rng::named(seed, &format!("land-{what}")) }

@@ -60,8 +60,8 @@ pub fn blocks(f: &Floor, w: &Wall, biome: u8, slabs: &mut Vec<Slab>) {
     for (d, s) in SIDES.into_iter().enumerate() {
         let ((k, on), (a, b)) = (axis(d), (w.x + s.0, w.y + s.1));
         let edge = side(all.0, all.1, d);
-        // On the outside it goes by the ground before it, as `level` has it for a wall that is whole.
-        let (layer, mix) = if solid(f, a, b) { (biome, [0; 4]) } else { let (two, m) = f.border(id(a, b)); let (p, q) = [(0, 2), (0, 1), (1, 3), (2, 3)][d]; (both(two, 0), [m[p], m[q], m[p], m[q]]) };
+        // Outside, the wall's own material stays visible when it breaks. The dungeon can have a facing on each side.
+        let (layer, mix) = if f.is_land() || solid(f, a, b) { (biome, [0; 4]) } else { let (two, m) = f.border(id(a, b)); let (p, q) = [(0, 2), (0, 1), (1, 3), (2, 3)][d]; (both(two, 0), [m[p], m[q], m[p], m[q]]) };
         let mut face = |kind: usize, l: Flat, base: f32, by: u8, raw: u8| if l.1[2] > l.0[2] {
             let (layer, ends) = if raw == 0 { (layer, mix) } else { (biome, [0; 4]) };
             slabs.push(Slab { pos: [g(l.0[0]), g(l.0[1]), g(l.0[2]), base], size: [g(l.1[1 - k] - l.0[1 - k]), g(l.1[2] - l.0[2])], meta: [WALL + kind as u8, layer, by, raw], ends, ..Default::default() });
@@ -115,6 +115,24 @@ mod tests {
         assert!(super::bitten(&w.floor, 47, 48).is_some());
         assert!(l.build(&w.floor).1);
         assert!(l.slabs.iter().filter(here).any(|s| s.meta[3] == super::RAW));
+    }
+
+    #[test]
+    fn a_damaged_timber_jamb_keeps_its_own_wall_finish() {
+        let mut w = World::lab_land(0);
+        let (x, y) = (59, 57);
+        let i = (y * w.floor.w + x) as usize;
+        assert_eq!(w.floor.built_at(i), Biome::Timber);
+        let low = w.floor.ground[i];
+        w.lab_blocks_out(x, y, low + 0.8, low + 1.1);
+        for _ in 0..40 { w.step(&Default::default()); }
+        let wall = super::bitten(&w.floor, x, y).expect("the generated jamb has lost blocks");
+        let mut slabs = vec![];
+        super::blocks(&w.floor, wall, Biome::Timber as u8, &mut slabs);
+        let faces: Vec<_> = slabs.iter().filter(|s| (WALL..WALL + 4).contains(&(s.meta[0] & 15)) && s.meta[3] == 0).collect();
+        assert!(!faces.is_empty(), "some exterior faces remain");
+        assert!(faces.iter().all(|s| s.meta[1] == Biome::Timber as u8 && s.ends == [0; 4]),
+            "the wall's timber carries across every remaining exterior face");
     }
 
     #[test]
