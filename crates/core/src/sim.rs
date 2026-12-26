@@ -679,7 +679,7 @@ impl World {
         // Speed is what the walls allowed.
         (p.vx, p.vy) = ((p.x - p.px) / DT, (p.y - p.py) / DT);
         p.act = match p.act {
-            Act::Attack if p.act_t < p.swing_times().0 + 0.2 => Act::Attack,
+            Act::Attack if p.act_t < p.attack_pose_time() => Act::Attack,
             Act::Parry | Act::Charge => p.act,
             Act::Kick if p.act_t < kick::LASTS => Act::Kick,
             Act::Hurt if p.act_t < 0.28 => Act::Hurt,

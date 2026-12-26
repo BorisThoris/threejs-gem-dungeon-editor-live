@@ -271,7 +271,7 @@ impl World {
         if matches!(p.act, Act::Attack | Act::Kick | Act::Hurt) || p.arms.draw > 0. || self.time < p.wield.spare_ready {
             let buffer = crate::tuning::arms::BUFFER;
             let left = match p.act {
-                Act::Attack => p.swing_times().0 + 0.2 - p.act_t,
+                Act::Attack => p.attack_pose_time() - p.act_t,
                 Act::Kick => crate::tuning::kick::LASTS - p.act_t,
                 _ => 0.,
             };

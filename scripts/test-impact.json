@@ -36,8 +36,8 @@
     "checks": ["arsenal/every_gun_fires_when_it_is_loaded_and_says_why_when_it_is_not", "arsenal/the_bailiff_pays_when_the_chamber_closes", "wield/a_gun_reports_the_muzzle_of_either_hand"]
   },
   "melee-contact": {
-    "paths": ["crates/core/src/contact.rs", "crates/core/src/strokes.rs", "crates/core/tests/contact.rs"],
-    "checks": ["contact/the_light_blade_stops_at_its_first_body", "contact/the_light_blade_only_chips_a_crate_it_reaches", "contact/a_forged_or_committed_edge_only_chips_a_crate_it_reaches", "contact/the_charged_edge_can_reach_a_farther_guard_first", "contact/the_edge_is_where_the_wound_is", "contact/a_crate_stops_a_blow_aimed_at_a_rat_behind_it", "cages/wood_gives_to_an_axe_and_sooner_than_to_a_sword", "same/a_kept_tape_comes_out_as_it_is_written"]
+    "paths": ["crates/core/src/contact.rs", "crates/core/src/strokes.rs", "crates/core/src/arsenal.rs", "crates/core/src/sim.rs", "crates/core/src/wield.rs", "crates/core/tests/contact.rs", "crates/matter/src/hands.rs", "crates/matter/src/hands/tools.rs"],
+    "checks": ["contact/the_light_blade_stops_at_its_first_body", "contact/the_light_blade_only_chips_a_crate_it_reaches", "contact/a_forged_or_committed_edge_only_chips_a_crate_it_reaches", "contact/the_charged_edge_can_reach_a_farther_guard_first", "contact/the_linked_edge_can_go_over_a_crate", "contact/the_linked_return_and_finishing_points_still_meet_low_cover", "contact/the_full_turn_can_meet_a_crate_behind_the_player", "contact/the_edge_is_where_the_wound_is", "contact/a_crate_stops_a_blow_aimed_at_a_rat_behind_it", "cages/wood_gives_to_an_axe_and_sooner_than_to_a_sword", "same/a_kept_tape_comes_out_as_it_is_written"]
   },
   "plate-impact": {
     "paths": ["crates/core/src/blows.rs", "crates/core/tests/blows.rs"],

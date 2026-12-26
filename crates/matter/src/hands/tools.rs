@@ -251,6 +251,15 @@ pub(super) const DROP: [Hold; 7] = [
     hold(v(1.25, 0.24, -0.42), v(0.77, -0.17, 0.46), v(0.3, -0.65, -0.65), -0.3, RIGHT),
 ];
 
+// Drive the narrow side of the pick into the target with the haft held upright.
+const SPIKE: [Hold; 7] = [
+    DROP[0], DROP[1],
+    hold(v(1.02, 0.15, -0.37), v(0.14, 0.10, 0.98), v(0.96, -0.24, -0.11), 0.15, RIGHT),
+    hold(v(1.55, 0.02, -0.38), v(0.09, -0.12, 0.99), v(0.98, -0.14, -0.10), 0.18, RIGHT),
+    hold(v(1.48, 0.03, -0.42), v(0.14, -0.10, 0.98), v(0.98, -0.12, -0.14), 0.18, RIGHT),
+    DROP[5], DROP[0],
+];
+
 // Ready across the body so there is room on screen for the butt of the weapon and both wrists.
 const LONG_READY: Hold = hold(v(1.20, 0.05, -0.23), v(0.76, -0.57, 0.32), v(0.35, -0.07, -0.93), -0.32, RIGHT);
 
@@ -261,7 +270,7 @@ pub(super) fn held(f: Figure, act: Act, t: f32) -> Hold {
         // Haul the head round at waist height. The grip and both elbows travel with the turn.
         let k = smooth(0., 0.24, t) * (1. - smooth(0.73, 1., t));
         let home = LONG_READY;
-        let a = 1.12 - TAU * smooth(0.25, 0.87, t);
+        let a = turn_angle(t);
         let (s, c) = a.sine_cosine();
         let lift = if f == ArmMaul { -0.41 } else { -0.26 };
         let hand = v(1.12 + 0.38*c, -0.28 + 0.72*s, lift + 0.09*c);
@@ -272,6 +281,7 @@ pub(super) fn held(f: Figure, act: Act, t: f32) -> Hold {
     let heavy = act == Act::Open;
     let keys = match (f, heavy) {
         (ArmGreatsword, true) => &SWORD,
+        (ArmPick, false) if act == Act::Attack => &SPIKE,
         (ArmMaul | ArmPick, true) | (ArmPick, false) => &DROP,
         (ArmMaul | ArmFlail, _) | (ArmBill | ArmStaff, true) => &AXE,
         (ArmKnife, true) => &SWORD,

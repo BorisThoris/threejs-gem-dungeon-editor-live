@@ -115,6 +115,7 @@ The weapon recoils when hard material stops it. Stone pushes it back more sharpl
 blow early. A low roof checks it later, after the time is spent. The blade meets bodies and solid furniture in the order it crosses them.
 Tap the attack button to release a light hit. Hold it until the aiming bar fills to draw the weapon further back.
 An ordinary light sword or axe stops where its edge first meets a body or solid furniture. A cut above a crate leaves it whole.
+Linking light blows gives a return cut and a finisher. They follow the height and direction of the held weapon. The spear sweeps with its butt and the pick finishes with the narrow side of its head. The Greatsword and maul can catch a body behind the player during their final turn.
 A charged sword or axe sweeps across the body and can carry through an exposed foe. A charged spear, Greatsword or knife drives its point into the first thing in the way.
 The maul's charge comes across at waist height. Its right-click special is the overhead blow that catches a low roof.
 With a melee weapon, tap right-click just before a frontal weapon strike to parry, then attack while the enemy reels for a fast riposte.

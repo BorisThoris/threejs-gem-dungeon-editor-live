@@ -224,8 +224,19 @@ fn edge_swing(f: Figure, act: Act, t: f32) -> Hold {
         Figure::ArmSword if act == Act::Open => &THRUST,
         _ => &SWORD,
     };
-    swing(keys, act, t)
+    let mut h = swing(keys, act, t);
+    if f == Figure::ArmSpear && act == Act::Stir {
+        let turn = yaw(2. * FRAC_PI_2 * smooth(0.08, 0.27, t) * (1. - smooth(0.62, 0.95, t)));
+        h.dir = turn.go(h.dir);
+        h.edge = turn.go(h.edge);
+    }
+    h
 }
+
+/// The part of the long-weapon finisher that makes a complete turn.
+pub const TURN_SPAN: (f32, f32) = (0.25, 0.87);
+
+pub fn turn_angle(t: f32) -> f32 { 1.12 - TAU * smooth(TURN_SPAN.0, TURN_SPAN.1, t) }
 
 /// Between which of `last` + 1 key poses `t` is, and how far. The move into the one that `lands` comes late and fast.
 fn beat(t: f32, last: usize, lands: usize) -> (usize, f32) {

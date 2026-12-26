@@ -481,3 +481,79 @@ fn the_charged_edge_can_reach_a_farther_guard_first() {
     let order: Vec<_> = w.events.iter().filter(|e| e.kind == Ev::Hit).map(|e| e.y).collect();
     assert_eq!(order, [first, last], "the right hand's charged cut goes across the farther guard first");
 }
+
+/// Ready the last cut of a chain in empty air, so the first cuts never touch its target.
+fn before_link(weapon: Weapon, strike: u8, hand: gem_core::wield::Hand) -> World {
+    let mut w = before(1.4, 0., |_| {});
+    if !w.player.weapons.contains(&weapon) { w.player.weapons.push(weapon); }
+    assert!(w.equip_in(w.player.weapon_hand(), weapon).is_empty());
+    assert!(w.equip_in(hand, weapon).is_empty());
+    let aim = Some(w.player.face);
+    let hold = Input { aim, ..Input::default() };
+    for _ in 0..60 { w.step(&hold); w.events.clear(); }
+    for beat in 1..strike {
+        w.step(&Input { attack: hand == gem_core::wield::Hand::Right, offhand: hand == gem_core::wield::Hand::Left, ..hold });
+        assert_eq!(w.player.arms.beat, beat, "{weapon:?} {hand:?}");
+        for _ in 0..150 {
+            w.step(&hold);
+            w.events.clear();
+            if w.time >= w.player.ready_at && w.player.act != Act::Attack { break; }
+        }
+    }
+    w
+}
+
+fn linked_cut(w: &mut World, hand: gem_core::wield::Hand, pitch: f32, beat: u8) {
+    use gem_core::wield::Hand;
+    let aim = Some(w.player.face);
+    w.step(&Input { attack: hand == Hand::Right, offhand: hand == Hand::Left, aim, pitch, ..Input::default() });
+    assert_eq!(w.player.arms.beat, beat);
+    for _ in 0..150 {
+        if w.events.iter().any(|e| e.kind == Ev::Swing) { return; }
+        w.step(&Input { aim, pitch, ..Input::default() });
+    }
+    panic!("{:?} {hand:?} never made its {beat} cut", w.player.weapon);
+}
+
+#[test]
+fn the_linked_edge_can_go_over_a_crate() {
+    use gem_core::{map::ThingKind, wield::Hand};
+    for (weapon, beat) in [(Weapon::Sword, 2), (Weapon::Axe, 3), (Weapon::Greatsword, 2),
+        (Weapon::Maul, 2), (Weapon::Bill, 3), (Weapon::Flail, 3), (Weapon::Spear, 2), (Weapon::Knife, 2), (Weapon::Pick, 2)] {
+        for hand in Hand::ALL {
+            let mut w = before_link(weapon, beat, hand);
+            let d = if weapon == Weapon::Knife { 0.9 } else { 1.4 };
+            let id = w.floor.add_thing(ThingKind::Crate, w.player.x - d, 6., 0).id;
+            linked_cut(&mut w, hand, 0.4, beat);
+            assert!(w.prop(id).is_none() && !w.floor.things[id].gone, "{weapon:?} {hand:?} cut {beat} went over the crate");
+        }
+    }
+}
+
+#[test]
+fn the_linked_return_and_finishing_points_still_meet_low_cover() {
+    use gem_core::{map::ThingKind, wield::Hand};
+    for (weapon, beat, d) in [(Weapon::Sword, 2, 1.4), (Weapon::Spear, 3, 1.4),
+        (Weapon::Knife, 3, 0.9), (Weapon::Pick, 3, 1.4)] {
+        for hand in Hand::ALL {
+            for low in [false, true] {
+                let mut w = before_link(weapon, beat, hand);
+                let id = w.floor.add_thing(ThingKind::Crate, w.player.x - d, 6., 0).id;
+                linked_cut(&mut w, hand, if low { -0.5 } else { 0.4 }, beat);
+                assert_eq!(w.prop(id).is_some() || w.floor.things[id].gone, low, "{weapon:?} {hand:?} cut {beat}, low {low}");
+                if low { assert!(w.floor.things[id].gone || w.player.swing.met > 0.); }
+            }
+        }
+    }
+}
+
+#[test]
+fn the_full_turn_can_meet_a_crate_behind_the_player() {
+    use gem_core::{map::ThingKind, wield::Hand};
+    for weapon in [Weapon::Greatsword, Weapon::Maul] {
+        let mut w = before_link(weapon, 3, Hand::Right);
+        let id = w.floor.add_thing(ThingKind::Crate, w.player.x + 1.4, 6., 0).id;
+        linked_cut(&mut w, Hand::Right, 0., 3);
+        assert!(w.prop(id).is_some() && w.player.swing.met > 0., "{weapon:?}: the turn meets the rear crate and recoils ({:?})", w.player.swing);
+    }
+}

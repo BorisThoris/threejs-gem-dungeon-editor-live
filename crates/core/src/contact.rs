@@ -8,7 +8,7 @@ use crate::{Weapon, ether::Cut};
 use crate::state::{Mob, World};
 use crate::tuning::contact::*;
 use gem_matter::{Act, Figure, Part, R, V, Zone, plan, pose};
-use std::sync::OnceLock;
+use std::{f32::consts::TAU, sync::OnceLock};
 
 /// What a blow of the player's own is doing, from the moment they begin it. `lean`: how far the arm goes out of its way to the right and up, to
 /// what it is meant for. `hold`: how much longer it sticks in what it met. `back`: how much of it was stopped, 0 to 1.
@@ -40,6 +40,10 @@ const TO: f32 = 4. / 7.;
 /// Where the picture has the blow land.
 pub(crate) const LANDS: f32 = 3. / 7.;
 
+fn stroke_span(act: Act) -> (f32, f32) {
+    if act == Act::Dive { gem_matter::hands::TURN_SPAN } else { (FROM, TO) }
+}
+
 struct Path { lines: [Line; STEPS + 1], grips: [(V, R); STEPS + 1], end: V }
 fn seen(v: V) -> (f32, f32) { (v.1 / v.0.larger(0.1) * SEEN, v.2 / v.0.larger(0.1) * SEEN) }
 
@@ -49,23 +53,30 @@ fn tip((at, turn): (V, R), end: V, length: f32, width: f32) -> V {
 
 fn line(grip @ (at, turn): (V, R), end: V, length: f32, width: f32) -> Line {
     Line {
-        hand: seen(at + turn.go(V(0., 0., GUARD * length))),
+        hand: seen(at + turn.go(V(0., 0., GUARD * length * end.2.signum()))),
         tip: seen(tip(grip, end, length, width)),
     }
 }
 fn path(f: Figure, act: Act) -> &'static Path {
-    static ALL: [[OnceLock<Path>; 3]; Figure::ALL.len()] = [const { [const { OnceLock::new() }; 3] }; Figure::ALL.len()];
-    let stroke = match act { Act::Open => 1, Act::Charge => 2, _ => 0 };
+    static ALL: [[OnceLock<Path>; 5]; Figure::ALL.len()] = [const { [const { OnceLock::new() }; 5] }; Figure::ALL.len()];
+    let stroke = match act { Act::Open => 1, Act::Charge => 2, Act::Stir => 3, Act::Dive => 4, _ => 0 };
     ALL[f as usize][stroke].get_or_init(|| {
         let mut parts: Vec<Part> = vec![];
         // The end of it is the mean of what is furthest from the hand.
         pose(f, act, LANDS, &mut parts);
         let (at, turn) = gem_matter::hands::grip(f, act, LANDS);
         let held: Vec<V> = plan(f).slots.iter().filter(|s| s.zone == Zone::Held).map(|s| turn.back(parts[s.part as usize].put(s.at) - at)).collect();
-        let long = held.iter().map(|v| v.2).fold(0., Alike::larger);
-        let end = held.iter().filter(|v| v.2 > long - END).fold((V::default(), 0.), |a, v| (a.0 + *v, a.1 + 1.));
+        let rank = |v: &V| match (f, act) {
+            (Figure::ArmSpear, Act::Stir) => -v.2,
+            (Figure::ArmPick, Act::Attack) => v.0,
+            _ => v.2,
+        };
+        let depth = if f == Figure::ArmPick && act == Act::Attack { END * 0.5 } else { END };
+        let long = held.iter().map(rank).fold(0., Alike::larger);
+        let end = held.iter().filter(|v| rank(v) > long - depth).fold((V::default(), 0.), |a, v| (a.0 + *v, a.1 + 1.));
         let end = end.0 * (1. / Alike::larger(end.1, 1.));
-        let grips = std::array::from_fn(|k| gem_matter::hands::grip(f, act, FROM + (TO - FROM) * k as f32 / STEPS as f32));
+        let (from, to) = stroke_span(act);
+        let grips = std::array::from_fn(|k| gem_matter::hands::grip(f, act, from + (to - from) * k as f32 / STEPS as f32));
         Path { lines: grips.map(|grip| line(grip, end, 1., 1.)), grips, end }
     })
 }
@@ -106,6 +117,16 @@ fn along(l: &Line, p: (f32, f32)) -> f32 {
 }
 
 impl crate::Player {
+    /// Keep a linked cut active until the modeled edge is through its path.
+    pub(crate) fn attack_pose_time(&self) -> f32 {
+        let (wind, back) = self.swing_times();
+        let follow = if self.arms.beat >= 2 && !self.points_first() {
+            let end = stroke_span(self.blow_motion(self.weapon)).1;
+            (end - LANDS) / (1. - LANDS) * back.larger(0.1) + crate::tuning::DT
+        } else { 0. };
+        wind + follow.larger(0.2)
+    }
+
     /// The tip of a modeled thrust, at this moment in the weapon's pose.
     pub fn thrust_tip(&self, u: f32) -> Option<V> {
         let weapon = self.weapon;
@@ -114,7 +135,7 @@ impl crate::Player {
         match (weapon, act) {
             (Weapon::Spear, Act::Attack | Act::Open | Act::Charge)
             | (Weapon::Greatsword | Weapon::Knife, Act::Attack | Act::Charge)
-            | (Weapon::Sword, Act::Open) => {}
+            | (Weapon::Pick, Act::Attack) | (Weapon::Sword, Act::Open) => {}
             _ => return None,
         }
         let figure = self.gear.like(weapon).arm();
@@ -128,8 +149,9 @@ impl World {
     pub(crate) fn sweeps(&self) -> Option<(Figure, Act)> {
         let p = &self.player;
         let w = p.weapon;
-        if p.thrusts() && !p.arms.charged() || p.points_first() || w.info().balls > 0 || p.arms.casting || p.arms.beat >= 2 || w == Weapon::Bow { return None; }
-        Some((p.gear.like(w).arm(), p.blow_motion(w)))
+        let motion = p.blow_motion(w);
+        if p.thrusts() && !p.arms.charged() && motion != Act::Stir || p.points_first() || w.info().balls > 0 || p.arms.casting || w == Weapon::Bow { return None; }
+        Some((p.gear.like(w).arm(), motion))
     }
     /// The same point on the fitted weapon that draws its first-person thrust.
     pub(crate) fn thrust_point(&self, reach: f32) -> Option<Point> {
@@ -233,12 +255,13 @@ impl World {
         let path = path(figure, motion);
         let w = self.player.weapon;
         let (length, width) = crate::make::proportions(w, self.player.loot.get(w));
+        if self.player.weapon_hand() == crate::wield::Hand::Left { e.right = e.right * -1.; }
+        if motion == Act::Dive { return turned_spots(spots, e, (reach, length, width), (from, to), path); }
         let shaped;
         let line = if (length, width) == (1., 1.) { &path.lines } else {
             shaped = path.grips.map(|grip| line(grip, path.end, length, width));
             &shaped
         };
-        if self.player.weapon_hand() == crate::wield::Hand::Left { e.right = e.right * -1.; }
         let k = |u: f32| ((u - FROM) / (TO - FROM) * STEPS as f32).clamp(0., STEPS as f32);
         let (a, b) = (k(from).floor() as usize, k(to).ceil() as usize);
         let long = |v: f32| ARM + (reach + GIVES - ARM) * v.clamp(0., 1.);
@@ -305,7 +328,8 @@ impl World {
 
     /// The standing grains the blade passes through in this part of its swing.
     pub(crate) fn sweep_furniture(&mut self, reach: f32, arc: f32) -> Vec<(usize, Touch)> {
-        self.swept_props(reach, arc, (FROM, TO))
+        let Some((_, motion)) = self.sweeps() else { return Vec::new(); };
+        self.swept_props(reach, arc, stroke_span(motion))
     }
 
     fn swept_props(&mut self, reach: f32, arc: f32, span: (f32, f32)) -> Vec<(usize, Touch)> {
@@ -316,7 +340,7 @@ impl World {
         for t in self.floor.things.iter().filter(|t| self.edge_prop(t)) {
             let (dx, dy) = (t.x - self.player.x, t.y - self.player.y);
             if dx.hypotenuse(dy) > reach + COVER_WIDTH
-                || crate::sim::angle_gap(dy.arctangent2(dx), self.player.face) >= arc
+                || arc < std::f32::consts::PI && crate::sim::angle_gap(dy.arctangent2(dx), self.player.face) >= arc
                 || !crate::nav::clear(&self.floor, self.player.x, self.player.y, t.x, t.y, false) { continue; }
             let prop = self.prop(t.id);
             let Some(f) = crate::props::stand(t, prop.map_or(0., |p| p.sunk), &mut pose) else { continue; };
@@ -343,22 +367,26 @@ impl World {
     /// How far through its swing the weapon is, as it is drawn.
     fn swung(&self, t: f32) -> f32 {
         let (wind, back) = self.player.swing_times();
-        (if t < wind { t / wind * LANDS } else { LANDS + (t - wind) / back.larger(0.1) * (1. - LANDS) }).smaller(TO)
+        if t < wind { t / wind * LANDS } else { LANDS + (t - wind) / back.larger(0.1) * (1. - LANDS) }
     }
     /// Whether the weapon comes down already, before the moment it lands in if there is nobody in its way.
-    pub(crate) fn blade_comes(&self) -> bool { self.sweeps().is_some() && self.player.act_t >= self.player.swing_times().0 * FROM / LANDS }
+    pub(crate) fn blade_comes(&self) -> bool { self.sweeps().is_some_and(|(_, motion)| self.swung(self.player.act_t) >= stroke_span(motion).0) }
     /// Whether anybody is near enough for the blow at all.
     fn in_reach(&self, m: &Mob, reach: f32, arc: f32) -> bool {
         let near = crate::tuning::falls::STRIKES;
         if !m.fightable() || m.h > 1.2 || !(near.0..=near.1).contains(&(self.mob_above(m) + if self.floor.tall { m.h } else { 0. })) { return false; }
         let (dx, dy) = (m.x - self.player.x, m.y - self.player.y);
         let d = dx.hypotenuse(dy) - m.girth();
-        d <= reach && (d <= 0.3 || crate::sim::angle_gap(dy.arctangent2(dx), self.player.face) <= arc.to_radians() + m.girth() - 0.35) && crate::nav::clear(&self.floor, self.player.x, self.player.y, m.x, m.y, false)
+        d <= reach && (arc >= 180. || d <= 0.3 || crate::sim::angle_gap(dy.arctangent2(dx), self.player.face) <= arc.to_radians() + m.girth() - 0.35) && crate::nav::clear(&self.floor, self.player.x, self.player.y, m.x, m.y, false)
     }
     /// A step of a blow that has begun: the arm goes to whoever it is meant for. Says whether it is time: when it touches somebody, when it is
     /// through, or when there is nobody to touch.
     pub(crate) fn swing_step(&mut self, landing: bool) -> Option<EdgeStrike> {
-        if self.sweeps().is_none() { self.player.swing.lean = (0., 0.); return landing.then_some(EdgeStrike::Legacy); }
+        let Some((_, motion)) = self.sweeps() else {
+            self.player.swing.lean = (0., 0.);
+            return landing.then_some(EdgeStrike::Legacy);
+        };
+        let span = stroke_span(motion);
         let committed = self.special_stroke();
         let light = matches!(self.player.weapon, Weapon::Sword | Weapon::Axe) && !committed;
         let (reach, arc, damage) = self.player.stroke_span();
@@ -367,9 +395,10 @@ impl World {
         let there: Vec<usize> = (0..mobs.len()).filter(|i| self.in_reach(&mobs[*i], reach, arc)).collect();
         let (x, y, face) = (self.player.x, self.player.y, self.player.face);
         let meant = there.iter().copied().min_by(|a, b| { let v = |i: &usize| crate::sim::angle_gap((mobs[*i].y - y).arctangent2(mobs[*i].x - x), face); v(a).against(&v(b)) });
-        let now = self.swung(self.player.act_t);
+        let now = self.swung(self.player.act_t).smaller(span.1);
         // Once it lands it goes where it goes.
-        if now <= FROM + 0.02 || !landing { self.player.swing.lean = meant.map_or((0., 0.), |i| if gem_matter::bulky(mobs[i].figure()) { (0., 0.) } else { self.arm_finds(&mobs[i], reach) }); }
+        if motion == Act::Dive { self.player.swing.lean = (0., 0.); }
+        else if now <= FROM + 0.02 || !landing { self.player.swing.lean = meant.map_or((0., 0.), |i| if gem_matter::bulky(mobs[i].figure()) { (0., 0.) } else { self.arm_finds(&mobs[i], reach) }); }
         let lean = self.player.swing.lean;
         let (wind, back) = self.player.swing_times();
         let landed = self.player.act_t >= wind;
@@ -383,9 +412,9 @@ impl World {
             let when = if landing { there.iter().filter_map(|i| {
                 let m = &mobs[*i];
                 if !Self::met_by_grain(m) { return landed.then_some(now); }
-                self.touches(m, reach, lean, (FROM, now)).filter(|t| !committed || !self.behind_cover(m, Some(t))).map(|t| t.when)
+                self.touches(m, reach, lean, (span.0, now)).filter(|t| !committed || !self.behind_cover(m, Some(t))).map(|t| t.when)
             }).reduce(Alike::smaller) } else { None };
-            let props = if landing && committed { self.swept_props(reach, arc.to_radians(), (FROM, TO)) } else { vec![] };
+            let props = if landing && committed { self.swept_props(reach, arc.to_radians(), span) } else { vec![] };
             let when = props.iter().map(|(_, t)| t.when).filter(|t| *t <= now).chain(when).reduce(Alike::smaller);
             (when, EdgeStrike::Legacy, !props.is_empty())
         };
@@ -393,7 +422,7 @@ impl World {
         if let Some(when) = first.filter(|w| *w < now) {
             self.player.act_t = if when < LANDS { when / LANDS * wind } else { wind + (when - LANDS) / (1. - LANDS) * back };
         }
-        let due = first.is_some() || landed && (there.is_empty() && !prop || now >= TO);
+        let due = first.is_some() || landed && (there.is_empty() && !prop || now >= span.1);
         self.mobs = mobs;
         due.then_some(hit)
     }
@@ -401,9 +430,10 @@ impl World {
     pub(crate) fn met_by_grain(m: &Mob) -> bool { crate::ether::parts(m.kind) && !gem_matter::bulky(m.figure()) && !gem_matter::anatomy(m.figure()).sets }
     /// Everybody the blow touches on its whole way, and where. None: it is not that kind of blow, or not that kind of body.
     pub(crate) fn touch_of(&mut self, m: &Mob, reach: f32) -> Option<Option<Touch>> {
-        if self.sweeps().is_none() || !Self::met_by_grain(m) { return None; }
+        let (_, motion) = self.sweeps()?;
+        if !Self::met_by_grain(m) { return None; }
         let lean = if self.player.act == crate::state::Act::Attack { self.player.swing.lean } else { self.arm_finds(m, reach) };
-        Some(self.touches(m, reach, lean, (FROM, TO)))
+        Some(self.touches(m, reach, lean, stroke_span(motion)))
     }
     /// The solid grains between the hand and the place the blow would go through.
     pub(crate) fn behind_cover(&mut self, m: &Mob, touch: Option<&Touch>) -> bool {
@@ -463,6 +493,52 @@ impl World {
         if let Some(l) = self.lost.iter_mut().rev().find(|l| l.owner == m.id && l.t == 0.) && let Some(l) = &mut l.limp { l.waits = hold; }
     }
 }
+
+// During a full turn the point leaves the view, so measure it around the eye
+// rather than projecting it onto the plane in front of the player.
+fn turned_spots(spots: &[(V, bool)], e: Eye, (reach, length, width): (f32, f32, f32), (from, to): (f32, f32), path: &Path) -> Option<Touch> {
+    let (begin, end) = gem_matter::hands::TURN_SPAN;
+    let step = (end - begin) / STEPS as f32;
+    let angle = gem_matter::hands::turn_angle;
+    let heights = path.grips.map(|grip| {
+        let p = tip(grip, path.end, length, width);
+        let slope = |v: V| v.2 / v.0.hypotenuse(v.1).larger(ARM) * SEEN;
+        (slope(grip.0), slope(p))
+    });
+    let far = reach + GIVES;
+    [false, true].into_iter().find_map(|limbs| {
+        (0..STEPS).find_map(|i| {
+            let at = begin + i as f32 * step;
+            if at + step < from || at > to { return None; }
+            let a = angle(at);
+            let across = a - angle(at + step);
+            let [h, n] = [heights[i], heights[i + 1]];
+            let mut first: Option<(Touch, f32)> = None;
+            for (p, _) in spots.iter().filter(|p| p.1 == limbs) {
+                let d = *p - e.at;
+                let (x, y) = (d.dot(e.ahead), d.dot(e.right));
+                let dist = x.hypotenuse(y);
+                if !(ARM..=far).contains(&dist) { continue; }
+                let yaw = y.arctangent2(x);
+                let travel = (a - yaw).rem_euclid(TAU);
+                if travel > across { continue; }
+                let part = travel / across.larger(1e-4);
+                let when = at + step * part;
+                if !(from..=to).contains(&when) { continue; }
+                let along = (dist - ARM) / (far - ARM);
+                let slope = |(grip, point): (f32, f32)| grip + (point - grip) * along;
+                let z = (slope(h) + (slope(n) - slope(h)) * part) * dist;
+                if (d.dot(e.up) - z).abs() > TURN_DEPTH { continue; }
+                if first.is_some_and(|(t, d)| when > t.when || when == t.when && dist >= d) { continue; }
+                let (s, c) = yaw.sine_cosine();
+                let way = (e.ahead * (s + INTO * c) + e.right * (-c + INTO * s)).norm();
+                first = Some((Touch { at: *p, way, far, stopped: 0., when }, dist));
+            }
+            first.map(|(t, _)| t)
+        })
+    })
+}
+
 /// How far from where the edge met a body a place in it counts as being: a gash is long the way the blade goes, shallow, and thin, and no deeper
 /// than the blade is long.
 pub(crate) fn wedge(t: &Touch, eye: V, normal: V, v: V) -> f32 {

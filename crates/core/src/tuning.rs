@@ -3774,6 +3774,8 @@ pub mod contact {
     pub const SEEN: f32 = 1.34375;
     /// Where the blade begins over the hand; how far off the hand is, and how much further than its length a blow reaches because the arm goes along.
     pub const GUARD: f32 = 0.16; pub const ARM: f32 = 0.4; pub const GIVES: f32 = 0.35;
+    /// Half the height of a blade contact in a full turn, while it is out of view.
+    pub const TURN_DEPTH: f32 = 0.12;
     /// How much a blow goes ahead for each tile across.
     pub const INTO: f32 = 0.55;
     /// How soon a gash runs out along the way of the blade, into the body, and to its sides, each for itself.

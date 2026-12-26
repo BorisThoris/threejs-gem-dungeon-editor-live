@@ -63,7 +63,8 @@ impl Player {
             (reach * shape.reach + self.gear.purchase_reach(self.weapon), arc * shape.arc, (damage + shape.damage).max(1))
         } else {
             let w = self.working_arm();
-            (w.reach, w.arc, w.damage)
+            let arc = if self.blow_motion(self.weapon) == gem_matter::Act::Dive { 180. } else { w.arc };
+            (w.reach, arc, w.damage)
         }
     }
     pub fn swing_times(&self) -> (f32, f32) {
