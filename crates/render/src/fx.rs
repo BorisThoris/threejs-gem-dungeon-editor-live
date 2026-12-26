@@ -102,7 +102,7 @@ impl Fx {
     pub fn event(&mut self, e: &Event, f: &Floor, seat: Option<usize>, cam: &mut Camera) {
         let (mut x, mut y, n) = (e.x, e.y, e.n);
         self.base = f.ground_at(x, y);
-        let own = e.parry().map_or_else(|| (x - cam.eye[0]).hypot(y - cam.eye[1]) < 0.6, |(who, ..)| Some(who) == seat);
+        let own = e.shooter().or_else(|| e.parry().map(|(who, ..)| who)).map_or_else(|| (x - cam.eye[0]).hypot(y - cam.eye[1]) < 0.6, |who| Some(who) == seat);
         if own && e.kind != Ev::Parried { (x, y) = (x + cam.fwd[0] * 0.9, y + cam.fwd[1] * 0.9); }
         self.happen(e, x, y, n, own, cam);
         self.base = 0.;
@@ -126,7 +126,7 @@ impl Fx {
                 let k = if e.charged_swing() && !cam.calm { 1.3 * k } else { k };
                 cam.recoil(-0.5 * k); cam.knock -= 0.12 * k;
             }
-            Ev::Shoot => {
+            Ev::Shoot if own => {
                 let k = match Weapon::from_index(n as usize) {
                     Some(Weapon::Blunderbuss | Weapon::Ram) => 1.7,
                     Some(Weapon::Surveyor) => 1.3,
@@ -319,6 +319,27 @@ impl Fx {
             let fade = if b.wander > 0. { (u * 4.).min((1. - u) * 3.).min(1.) } else { ((1. - u) * 2.).min(1.) };
             let px = b.size * 0.5 * PX;
             out.push(mark(0, [b.x, b.y, b.h], [px, px], [if b.glow { 1. } else { 0. }, 0., 0., 0.], b.rgb, b.gain, b.alpha * fade, if b.glow { 0 } else { LIT }));
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn only_the_shooter_feels_their_own_recoil() {
+        let w = gem_core::World::lab(5);
+        let (x, y) = (w.player.x, w.player.y);
+        let event = Event { kind: Ev::Shoot, x, y, n: Weapon::Pistol as usize as f32, cells: 3, ..Event::default() };
+        for seat in [0, 1] {
+            let mut cam = Camera::default();
+            cam.eye = [x, y, 1.5];
+            let mut fx = Fx::default();
+            fx.event(&event, &w.floor, Some(seat), &mut cam);
+            assert_eq!(cam.knock > 0., seat == 1);
+            assert_eq!(fx.trauma > 0., seat == 1);
+            assert_eq!(fx.glare > 0., seat == 1);
         }
     }
 }

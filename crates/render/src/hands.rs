@@ -37,9 +37,11 @@ pub struct Hands {
     shield: [f32; 2], jolt: [f32; 2], /// The fire on the blade, and where it stands.
     blaze: Flames, bed: Vec<V>,
     parried: Option<(Weapon, Hand, f32, f32)>,
+    fired: Option<(Weapon, Hand, f32)>,
+    pub muzzle: Option<[f32; 3]>,
 }
 type Worn = (u32, u32, bool, (u32, u32), u32, u64, Option<Make>);
-impl Default for Hands { fn default() -> Self { Hands { grips: Vec::with_capacity(4), held: None, since: -99., draw: 0., lever: 0., up: 0., rest: 0., motion: strap::Motion::default(), lamp: 0., still: 0., cast: 0., flame: None, arms: vec![], revs: 0, found: None, shield: [0.; 2], jolt: [0.; 2], blaze: Flames::default(), bed: vec![], parried: None } } }
+impl Default for Hands { fn default() -> Self { Hands { grips: Vec::with_capacity(4), held: None, since: -99., draw: 0., lever: 0., up: 0., rest: 0., motion: strap::Motion::default(), lamp: 0., still: 0., cast: 0., flame: None, arms: vec![], revs: 0, found: None, shield: [0.; 2], jolt: [0.; 2], blaze: Flames::default(), bed: vec![], parried: None, fired: None, muzzle: None } } }
 
 /// Dress only the weapon. Bands run round the actual grip axis, across the joins between parts.
 fn inlay(b: &mut Body, f: Figure, m: Make) {
@@ -124,6 +126,37 @@ fn follow_point(fit: Fit, tip: V, left: bool, lean: (f32, f32), u: f32) -> V {
     V(0., (ahead * lean.0.tan() * side - right) / fit.scale, (ahead * lean.1.tan() - up) / fit.scale) * blend
 }
 
+/// The barrel tip and its axes in the same frame used to draw the fitted model.
+fn muzzle(cam: &Camera, f: Figure, w: Weapon, act: Do, t: f32, shift: V, left: bool, made: Option<Make>) -> (V, gem_matter::R) {
+    let (at, turn) = gem_matter::hands::grip(f, act, t);
+    let V(x, y, z) = gem_matter::hands::mouth(f);
+    let (length, width) = gem_core::make::proportions(w, made);
+    let fit = Fit::of(f, cam.tan);
+    let [eye, right, up, forward] = [cam.eye, cam.right, cam.up, cam.fwd].map(|v| V(v[0], v[1], v[2]));
+    let side = if left { -1. } else { 1. };
+    let into = |v| { let v = fit.put(v); forward * v.0 + right * (v.1 * side) + up * v.2 };
+    (eye + into(at + turn.go(V(x * width, y * width, z * length)) + shift), gem_matter::R(into(turn.0), into(turn.1), into(turn.2)))
+}
+
+fn flash(out: &mut Grains, w: Weapon, at: V, axes: gem_matter::R, age: f32) {
+    let (wide, colour) = match w {
+        Weapon::Blunderbuss | Weapon::Ram => (1.4, [255, 169, 78]),
+        Weapon::Caster => (0.65, [154, 223, 250]),
+        Weapon::Surveyor => (0.9, [255, 197, 102]),
+        _ => (0.85, [255, 182, 88]),
+    };
+    let burn = 1. - age;
+    for (offset, size, rgb) in [
+        (V(0., 0., 0.045), 0.14, [255, 236, 183]),
+        (V(-0.055, 0.06, 0.12), 0.10, colour),
+        (V(0.052, -0.07, 0.12), 0.10, colour),
+        (V(0.02, 0., 0.24), 0.09, colour),
+    ] {
+        let point = at + axes.go(offset * (wide * (1. + 0.7 * age)));
+        out.live.push(crate::grains::dot(point, size * wide * burn, 0, rgb, 255, V::default(), crate::grains::OF_FLAME, 0));
+    }
+}
+
 /// Keep the sleeve at the near end of the forearm while the grip and point line up.
 fn bend_point(parts: &mut [gem_matter::Part], root: f32, lean: V) {
     let turn = |v: V| v + lean * v.0;
@@ -175,7 +208,7 @@ fn mounted(f: Figure, act: Do, tail: V, turn: gem_matter::R, parts: &mut Vec<gem
 }
 
 impl Hands {
-    pub fn forget(&mut self) { self.held = None; self.since = -99.; self.lever = 0.; self.up = 0.; self.parried = None; }
+    pub fn forget(&mut self) { self.held = None; self.since = -99.; self.lever = 0.; self.up = 0.; self.parried = None; self.fired = None; self.muzzle = None; }
 
     /// The body of an arm, made again when what it holds or has on has changed.
     pub(crate) fn arm(&mut self, f: Figure, w: Option<Weapon>, p: &gem_core::Player, bled: u32) -> &Body {
@@ -231,13 +264,16 @@ impl Hands {
     }
 
     /// `size`: the scene in pixels. `time`: between steps, like the camera.
-    pub fn hold(&mut self, w: &World, events: &[Event], cam: &Camera, out: &mut Grains, size: (f32, f32), time: f32, dt: f32, bob: bool, casting: Option<(gem_core::Item, u8)>) {
+    pub fn hold(&mut self, w: &World, events: &[Event], cam: &Camera, out: &mut Grains, size: (f32, f32), time: f32, dt: f32, bob: bool, flashes: bool, casting: Option<(gem_core::Item, u8)>) {
         self.grips.clear();
         self.flame = None;
         let p = &w.player;
         for e in events.iter().copied() {
             if let Some((seat, hand, weapon)) = e.parry() && seat == w.seated() {
                 self.parried = Some((weapon, hand, time, e.n));
+            }
+            if e.shooter() == Some(w.seated()) && let Some(weapon) = Weapon::from_index(e.n as usize) {
+                self.fired = Some((weapon, if e.left_shot() { Hand::Left } else { Hand::Right }, time));
             }
         }
         if p.climbing() || p.motion.swim {
@@ -355,7 +391,7 @@ impl Hands {
             let drawn = (act_t / p.charge_time()).min(1.);
             if drawn < 0.3 { (Do::Attack, (act_t / info.windup).min(DRAWN) * 3. / 7.) }
             else { (Do::Charge, smooth(drawn) * DRAWN * 3. / 7.) }
-        } else if weapon == Weapon::Bailiff && p.arms.load > 0. { (Do::Open, 1. - p.arms.load / arms::LOAD) }
+        } else if weapon == Weapon::Bailiff && p.arms.load > 0. { (Do::Open, (1. - p.arms.load / (arms::LOAD * p.handling().recovery)).clamp(0., 1.)) }
         else if weapon == Weapon::Maul && p.arms.wedged { (Do::Kneel, 1.) }
         else if time < self.lever { (Do::Rise, 1. - (self.lever - time) / arms::LEVER) }
         else if weapon == Weapon::Greatsword && p.act == Act::Kick { (Do::Attack, (p.act_t / p.kick_windup() * 3. / 7.).min(1.)) }
@@ -363,10 +399,16 @@ impl Hands {
         else if gun && !p.arms.heavy() {
             let shot = t - wind;
             let kick = span(f, Do::Attack).0;
-            if shot < 0. && weapon == Weapon::Surveyor && p.arms.steadied { (Do::Carry, (t / wind).min(0.999)) }
-            else if shot < 0. { (Do::Idle, 0.) } else if shot < kick { (Do::Attack, shot / kick) }
-            else if weapon == Weapon::Bailiff { (Do::Idle, 0.) }
-            else { (Do::Open, ((shot - kick) / (recover - kick).max(0.1)).min(1.)) }
+            let braced = weapon == Weapon::Surveyor && p.arms.steadied;
+            if shot < 0. && braced { (Do::Carry, (t / wind).clamp(0., 1.)) }
+            else if shot < 0. { (Do::Idle, 0.) }
+            else if shot < kick { (if braced { Do::Kneel } else { Do::Attack }, shot / kick) }
+            else if matches!(weapon, Weapon::Bailiff | Weapon::Ram | Weapon::Caster) { (Do::Idle, 0.) }
+            else {
+                let ready = if braced { 0.13 } else { 0. };
+                if shot < kick + ready { (Do::Rise, (shot - kick) / ready) }
+                else { (Do::Open, ((shot - kick - ready) / (recover - kick - ready).max(0.1)).min(1.)) }
+            }
         } else {
             // The figure's own blow lands at 3/7. Stretch the windup and follow-through separately.
             let action = p.blow_motion(weapon);
@@ -426,6 +468,13 @@ impl Hands {
                 out.held_as_on(f, f, b, &parts, shift, cam, glow, hot, left);
                 out.spare[0] = parts;
             } else { out.held_on(f, b, act, u, shift, cam, glow, hot, left); }
+            if gun && let Some((of, by, at)) = self.fired && (of, by) == (weapon, draw_hand)
+                && (0. ..0.065).contains(&(time - at))
+            {
+                let (V(x, y, z), axes) = muzzle(cam, f, weapon, act, u, shift, left, made);
+                self.muzzle = Some([x, y, z]);
+                if flashes && !cam.calm { flash(out, weapon, V(x, y, z), axes, (time - at) / 0.065); }
+            }
         }
         if present && let (Weapon::Found, Some(k)) = (weapon, &p.gear.piece) {
             let (at, to) = gem_matter::hands::grip(f, act, u);
@@ -461,7 +510,8 @@ impl Hands {
             let (slide, turn, tilt) = self.motion.off_frame(off_hand);
             let cam = &view.turned(turn, tilt);
             let f = p.gear.like(other).arm();
-            let shift = V(-0.02, (-bx * 0.5 + sway.0) * k, -(by + breath + sway.1 + sink) * k - 0.14 - sag) + slide;
+            let busy = if gun && act == Do::Open { smooth(u * 8.) * (1. - smooth((u - 0.76) / 0.24)) } else { 0. };
+            let shift = V(-0.02, (-bx * 0.5 + sway.0) * k, -(by + breath + sway.1 + sink) * k - 0.14 - sag - 1.15 * busy) + slide;
             let u = (self.still / span(f, Do::Idle).0.max(0.1)).fract();
             let made = p.loot.get(other);
             let b = self.arm(f, Some(other), p, bled);

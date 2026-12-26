@@ -131,6 +131,10 @@ keeps its number. On the next stroke the piece must still be free and in reach. 
 it left. The bow draws along the side of the sightline. A full draw sends the shaft farther before it drops.
 It tests the short stretches between where it was and where it goes. Points can lodge in timber or flesh. A hard shot can catch exposed bone, and a shaft in a creature follows the part it struck.
 Hard surfaces turn a shaft away and filled bulbs spill at contact. Use recovers a whole shaft within reach once it lies still.
+The flintlock rises sharply, the blunderbuss puts its weight back against both arms, and the Ram drives low.
+The Bailiff returns quickly between its two shots. The Surveyor stays close to the sight when braced. The Glass Clerk gives a short snap.
+The flash and the trail through the air begin at the fitted muzzle in either hand. A friend's shot can be heard without moving your view.
+The Ram and Glass Clerk settle after a shot and wait for the next load.
 A chamber holds its powder once
 it closes. Loaded powder counts against what will fit in the bag. The sights and the discharge of a gun ask the same
 question of the wall, the loose pieces and anybody in the way.

@@ -425,14 +425,15 @@ impl Renderer {
             self.fx.show_fittings(w, &self.level, &mut self.grains, settings.calm);
         }
         if let Some(w) = world { self.pack_motion.draw(&self.cam, &self.level, w, &mut self.hands, &mut self.grains); }
+        self.hands.muzzle = None;
         if world.is_some_and(|w| !settings.calm && self.fx.fitting_hands(w.seated())) {
             self.hands.lower_for_fitting();
-        } else if let Some(w) = world.filter(|_| ui.pack.is_none() && !self.pack_motion.carrying()) { self.hands.hold(w, events, &self.cam, &mut self.grains, (sw as f32, sh as f32), time, dt, settings.bob, ui.casting); } else { self.hands.grips.clear(); self.hands.flame = None; }
+        } else if let Some(w) = world.filter(|_| ui.pack.is_none() && !self.pack_motion.carrying()) { self.hands.hold(w, events, &self.cam, &mut self.grains, (sw as f32, sh as f32), time, dt, settings.bob, settings.flashes, ui.casting); } else { self.hands.grips.clear(); self.hands.flame = None; }
         self.grains.end(&self.gpu, &self.cam, |x, y| world.map_or(0., |w| w.snow_over(x, y)));
         self.fx.draw(&mut self.scene.marks, &self.cam);
         if let Some(w) = world { let s = &mut self.scene; billows::draw(w, &s.glows, &self.cam, alpha, &mut s.marks); }
 
-        let now = ether::Now { world, cam: &self.cam, level: &self.level, flame: self.hands.flame, ui, ui_scale: self.fine().1, fine: self.fine().0, calm: settings.calm, weak: settings.touch_controls, struck: &self.pools.sparks, broke: &self.broke.bits, dt };
+        let now = ether::Now { world, cam: &self.cam, level: &self.level, flame: self.hands.flame, muzzle: self.hands.muzzle, ui, ui_scale: self.fine().1, fine: self.fine().0, calm: settings.calm, weak: settings.touch_controls, struck: &self.pools.sparks, broke: &self.broke.bits, dt };
         self.ether.frame(&self.gpu, &self.targets, &now, events);
 
         // --- one buffer for every instance
@@ -528,7 +529,7 @@ impl Renderer {
     fn menu(&mut self, dt: f32, ui: &UiFrame, settings: &Settings) -> Result<Frame, String> {
         self.comes_to(false);
         self.pace.rest();
-        let now = ether::Now { world: None, cam: &self.cam, level: &self.level, flame: None, ui, ui_scale: self.fine().1, fine: self.fine().0, calm: settings.calm, weak: settings.touch_controls, struck: &[], broke: &[], dt };
+        let now = ether::Now { world: None, cam: &self.cam, level: &self.level, flame: None, muzzle: None, ui, ui_scale: self.fine().1, fine: self.fine().0, calm: settings.calm, weak: settings.touch_controls, struck: &[], broke: &[], dt };
         self.ether.frame(&self.gpu, &self.targets, &now, &[]);
         self.bytes.clear();
         self.lay_out(ui);

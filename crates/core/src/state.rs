@@ -296,6 +296,9 @@ impl Event {
 
     pub fn charged_swing(self) -> bool { self.kind == Ev::Swing && self.cells == 1 }
 
+    /// The seat that fired this report.
+    pub fn shooter(self) -> Option<usize> { (self.kind == Ev::Shoot).then_some((self.cells >> 1) as usize) }
+
     /// Whether a report and its sparks come from the left-hand muzzle.
     pub fn left_shot(self) -> bool { self.kind == Ev::Shoot && self.cells & 1 != 0 }
 }

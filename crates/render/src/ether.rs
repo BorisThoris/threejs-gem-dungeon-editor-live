@@ -69,7 +69,8 @@ fn manner(a: Shown, b: Shown, calm: bool) -> Option<Manner> {
 /// The frame as the ether sees it.
 pub struct Now<'a> {
     pub world: Option<&'a World>, pub cam: &'a Camera, pub level: &'a Level, /// The lantern's flame, in picture pixels.
-    pub flame: Option<(f32, f32)>, pub ui: &'a UiFrame, /// Picture pixels to an interface pixel.
+    pub flame: Option<(f32, f32)>, /// Where the held firearm's report begins this frame.
+    pub muzzle: Option<V3>, pub ui: &'a UiFrame, /// Picture pixels to an interface pixel.
     pub ui_scale: f32, /// Pixels of the picture to one of the game's.
     pub fine: u32, pub calm: bool, /// A machine that would rather move blocks of four.
     pub weak: bool, /// Where a charge is running through the wet.
@@ -441,10 +442,13 @@ impl Ether {
                 self.throw([x + a, y + b, now.level.ground_at(x, y) + 0.03], [v[0], v[1], v[2].abs() + 0.8], Stuff { rgb: ETHER, glow: 1., size: 2, life, wait }, Throw { fall: 5., drag: 1., floor: 0., wander: 0. });
             } },
             // The bulb and the stone are bodies in the world. Only a ball needs a tracer.
-            Ev::Shoot if !matches!(gem_core::Weapon::from_index(e.n as usize), Some(gem_core::Weapon::Caster | gem_core::Weapon::Ram)) => {
+            Ev::Shoot if e.shooter().is_some_and(|seat| now.world.is_some_and(|w| w.seated() == seat))
+                && !matches!(gem_core::Weapon::from_index(e.n as usize), Some(gem_core::Weapon::Caster | gem_core::Weapon::Ram)) =>
+            {
                 let mut far = 0.5;
                 if let Some(w) = now.world { while far < 14. && w.floor.tile(cam.eye[0] + cam.fwd[0] * far, cam.eye[1] + cam.fwd[1] * far).open() { far += 0.25; } }
-                self.ball = Ball { at: self.clock, from: ahead(0.8, if e.left_shot() { -0.14 } else { 0.14 }, -0.16), way: cam.fwd, far };
+                let from = now.muzzle.unwrap_or_else(|| ahead(0.8, if e.left_shot() { -0.14 } else { 0.14 }, -0.16));
+                self.ball = Ball { at: self.clock, from, way: cam.fwd, far: (far - cam.local(from)[2]).max(0.) };
             }
             _ => {}
         }

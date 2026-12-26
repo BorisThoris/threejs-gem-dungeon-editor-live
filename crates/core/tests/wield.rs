@@ -215,12 +215,18 @@ fn the_same_lantern_moves_between_hands_beside_a_sword() {
 fn a_gun_reports_the_muzzle_of_either_hand() {
     for h in Hand::ALL {
         let mut w = bare();
-        w.player.weapons.push(Weapon::Pistol);
-        assert!(w.equip_in(h, Weapon::Pistol).is_empty());
+        let other = w.joins(Delver::ALL[0]).expect("two places in the dungeon");
+        w.by(other, |w| {
+            w.player.weapons.push(Weapon::Pistol);
+            assert!(w.equip_in(h, Weapon::Pistol).is_empty());
+        });
         for _ in 0..30 { step(&mut w, Input::default()); }
-        step(&mut w, Input { attack: h == Hand::Right, offhand: h == Hand::Left, offhand_draw: h == Hand::Left, ..Default::default() });
+        w.step_party(&[Input::default(), Input { aim: Some(UP), attack: h == Hand::Right, offhand: h == Hand::Left, offhand_draw: h == Hand::Left, ..Default::default() }]);
         for _ in 0..35 { step(&mut w, Input::default()); }
-        let fired = w.events.iter().find(|e| e.kind == Ev::Shoot).expect("one pistol shot");
+        let fired = *w.events.iter().find(|e| e.kind == Ev::Shoot).expect("one pistol shot");
+        assert_eq!(fired.shooter(), Some(other));
         assert_eq!(fired.left_shot(), h == Hand::Left);
+        w.hears(0);
+        assert!(w.events.iter().any(|e| e.shooter() == Some(other)), "the other player hears the report");
     }
 }

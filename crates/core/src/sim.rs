@@ -394,7 +394,7 @@ impl World {
     pub(crate) fn rng(&mut self) -> &mut Rng { self.sim.rng.get_or_insert_with(|| Rng::new(1)) }
     pub(crate) fn gun_fired(&mut self, w: Weapon) {
         let p = &self.player;
-        self.events.push(Event { kind: Ev::Shoot, x: p.x, y: p.y, n: w as usize as f32, cells: (p.weapon_hand() == crate::wield::Hand::Left) as u64, ..Default::default() });
+        self.events.push(Event { kind: Ev::Shoot, x: p.x, y: p.y, n: w as usize as f32, cells: (self.seated() as u64) << 1 | p.weapon_hand().index() as u64, ..Default::default() });
     }
 
     pub(crate) fn emit(&mut self, kind: Ev, x: f32, y: f32, n: f32) { self.events.push(Event { kind, x, y, n, ..Default::default() }); }
