@@ -330,7 +330,21 @@ fn some_ground_was_laid_to_stay() {
 /// A hole half dug is half dug after a save.
 #[test]
 fn a_pit_is_kept() {
-    let (mut w, x, y) = (0..40).find_map(|n| { let mut w = World::new(seed(n), Delver::ALL[0]); w.mobs.clear(); w.lab_pick(); let (x, y) = stands_on(n, &w)?; (w.player.x, w.player.y, w.player.px, w.player.py) = (x, y, x, y); for _ in 0..6 { down(&mut w, 1.); (w.player.x, w.player.y) = (x, y); } slab(&w, x + 1., y)?; Some((w, x, y)) }).unwrap();
+    let (mut w, x, y) = (0..40).find_map(|n| {
+        let mut w = World::new(seed(n), Delver::ALL[0]);
+        w.mobs.clear();
+        w.lab_pick();
+        let (x, y) = stands_on(n, &w)?;
+        // The three east-west tiles are level. A step to the north or south can also
+        // prevent the notch from sinking, even when the point has worn the slab.
+        let at = w.floor.idx(x + 1., y);
+        let width = w.floor.w as usize;
+        if [at - width, at + width].iter().any(|&j| w.floor.tiles[j].open() && w.floor.ground[j] != w.floor.ground[at]) { return None; }
+        (w.player.x, w.player.y, w.player.px, w.player.py) = (x, y, x, y);
+        for _ in 0..6 { down(&mut w, 1.); (w.player.x, w.player.y) = (x, y); }
+        slab(&w, x + 1., y)?;
+        Some((w, x, y))
+    }).unwrap();
     let mut again = World::save_unpack(&w.save_pack()).0.expect("a save");
     let (a, b) = (slab(&w, x + 1., y).unwrap(), slab(&again, x + 1., y).unwrap());
     println!("{} {} {} {}", a.t, b.t, w.floor.ground_at(x + 1., y), again.floor.ground_at(x + 1., y));
