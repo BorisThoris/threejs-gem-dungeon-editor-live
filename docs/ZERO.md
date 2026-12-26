@@ -29,7 +29,6 @@ that goes by the name of a thing or a place (21, 22, 57 to 59), and a noise that
 | 23 | The glow in the walls of Ember | zero1 |
 | 24 | Grass and flowers: all blades of a tile follow one tuft | zero3 |
 | 26 | The torn edge of snow, and which grains of a thing it lies on | season19 |
-| 32 | The stairs down: a picture hung on the wall | zero2 |
 | 33 | The cracked wall of a secret: a picture, with a glint by the clock | zero2 |
 | 34 | The flag over a pit where the floor is not laid stone by stone, and the pit it leaves | zero2 |
 | 35 | The plates of the puzzle rooms | zero2 |
@@ -79,7 +78,6 @@ Every use of one of them, by the file that uses it, and the files they are baked
 | render/scene.rs Sprite::Flag | 34 |
 | render/scene.rs Sprite::Flag, again | 34 |
 | render/scene.rs Sprite::Glyph | 35 |
-| render/scene.rs Sprite::Stairs | 32 |
 | render/scene.rs Sprite::Writing | 36 |
 | ui/art.rs Sprite::Bomb | 65 |
 | ui/art.rs Sprite::Courier | 65 |

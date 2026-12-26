@@ -323,6 +323,8 @@ figures! {
     Hatch
     /// `Open`: how far round its wheels are.
     Cart
+    /// A stone arch round the way in to a stair.
+    StairArch
 }
 impl Figure {
     /// A piece that can be lifted by itself, even when it has lost its head.
@@ -392,6 +394,7 @@ pub fn figure(m: &mut sdf::Model, f: Figure, act: Act, t: f32) {
         Moth => vermin::moth(m, t),
         Wisp => vermin::wisp(m, t),
         Vagrant | Robber | Ratcatcher | Courier | Pilgrim => delvers::build(m, f, act, t),
+        StairArch => doors::arch(m),
         DoorTimber | DoorStone | DoorMoss | DoorCistern | DoorEmber | DoorBone | DoorVault | Bars | Grate | Frame => doors::build(m, f),
         ArmLantern | ArmSword | ArmSpear | ArmAxe | ArmPistol | ArmBlunderbuss | LegKick => { m.within(hands::place(f), R::ID, |m| hands::build(m, f, act, t)); }
         ArmMaul | ArmGreatsword | ArmBill | ArmKnife | ArmPick | ArmStaff | ArmFlail | ArmBow | ArmBailiff | ArmSurveyor | ArmRam | ArmCaster => { m.within(hands::place(f), R::ID, |m| hands::build(m, f, act, t)); }
@@ -453,7 +456,7 @@ pub fn all_made() -> bool { PLANS.iter().all(|p| p.get().is_some()) }
 
 /// What the title shows, and what every run needs in its first moments: these are built before the rest.
 pub const FIRST: &[Figure] = { use Figure::*; &[
-    ArmLantern, ArmSword, Warden, DoorTimber, DoorMoss, DoorStone, DoorBone, Banner, Barrel, Crate, Torch, Shelf, Table, Web, Urn, Brazier, Chest, Spikes, Plate, Pillar, Lectern, Statue, Plinth, Frame, Sac,
+    ArmLantern, ArmSword, StairArch, Warden, DoorTimber, DoorMoss, DoorStone, DoorBone, Banner, Barrel, Crate, Torch, Shelf, Table, Web, Urn, Brazier, Chest, Spikes, Plate, Pillar, Lectern, Statue, Plinth, Frame, Sac,
     Rubble0, Rubble1, Rubble2, Rubble3, Bones0, Bones1, Bones2, Bones3, Mushroom0, Mushroom1, Mushroom2, Mushroom3, Gem, Bonehand, Rat, Moth, Bat, Louse, Stoat,
 ] };
 /// Every figure once, in the order they are wanted.

@@ -53,6 +53,7 @@ mod quality;
 mod roofs;
 mod roots;
 mod scene;
+mod stairs;
 mod sky;
 mod state;
 mod streams;

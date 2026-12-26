@@ -42,7 +42,7 @@ impl<'a> Caves<'a> {
     pub fn top(&self, x: i32, y: i32) -> f32 { if self.shaft(x, y) { return self.f.ceil[(y * self.f.w + x) as usize]; } AT.iter().map(|(p, q)| self.roof(x + p, y + q)).fold(f32::MIN, f32::max) + 0.06 }
 
     /// Everything seen from one tile. `lie`: the corners of the ground.
-    pub fn build(&self, x: i32, y: i32, biome: u8, lie: &dyn Fn(i32, i32) -> [f32; 4], ceil: &dyn Fn(i32, i32) -> f32, slabs: &mut Vec<Slab>, pages: &mut Pages) {
+    pub fn build(&self, x: i32, y: i32, biome: u8, stairs: &[crate::stairs::Stair], lie: &dyn Fn(i32, i32) -> [f32; 4], ceil: &dyn Fn(i32, i32) -> f32, slabs: &mut Vec<Slab>, pages: &mut Pages) {
         const ROUND_US: [(i32, i32); 8] = [(-1, 0), (1, 0), (0, -1), (0, 1), (-1, -1), (1, -1), (-1, 1), (1, 1)];
         let f = self.f;
         let i = (y * f.w + x) as usize;
@@ -72,7 +72,9 @@ impl<'a> Caves<'a> {
                 let ends = pages.face(Face { at: (a, b), side: (k + 2) % 4, low: lo, high: hi - lo, soil: Soil::Rock });
                 for s in slabs[from..].iter_mut().filter(|s| s.meta[3] == CAVE) { s.ends = ends; }
             };
-            if solid(f, a, b) {
+            if stairs.iter().any(|s| s.tile == (a, b) && s.kind == k) {
+                face([g + crate::stairs::HIGH; 2], high, 4);
+            } else if solid(f, a, b) {
                 let (sx, sy) = (dy.abs(), dx.abs());
                 // 16 and 32: the rock ends there, and has an edge.
                 let ends = |s: i32| !solid(f, x + sx * s, y + sy * s) && !solid(f, a + sx * s, b + sy * s);

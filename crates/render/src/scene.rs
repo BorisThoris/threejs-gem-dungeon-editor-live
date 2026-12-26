@@ -544,7 +544,7 @@ impl Scene {
             }
             match t.kind {
                 // Pictures on the ground and on the walls.
-                Stairs => self.hang(atlas.rect(Sprite::Stairs, 0, 0, 0), x, y, g, t.face, PLAINLY),
+                Stairs => out.put(still(Figure::StairArch, [x, y, g], t.face)),
                 Writing => self.hang(atlas.rect(Sprite::Writing, 0, 0, 0), x, y, g, t.face, PLAINLY),
                 Slab if gem_core::ground::dug(t) => {}
                 // Where the floor was laid stone by stone it is one of those.
