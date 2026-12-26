@@ -265,8 +265,12 @@ fn every_bed_of_the_country_bears_or_runs() {
 #[test]
 fn over_a_real_room_lies_what_the_country_has_there() {
     for of in [Sand, Clay] {
-        let mut w = World::lab_beneath(if of == Sand { 117 } else { 1 }, of);
+        let mut w = World::lab_beneath(if of == Sand { 133 } else { 1 }, of);
         let (x, y) = (w.player.x as i32, w.player.y as i32 - 3);
+        for yy in y - 1..=y + 1 { for xx in x - 1..=x + 1 {
+            let b = w.floor.beds.over(xx, yy).first().expect("a bed above each slab");
+            assert!(b.of == of && b.hi - b.lo >= TILE, "expected {of:?} at {xx},{yy}, found {b:?}");
+        } }
         let began = std::time::Instant::now();
         w.lab_unroof(x - 1, y - 1, x + 2, y + 2);
         let took = began.elapsed();

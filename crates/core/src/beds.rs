@@ -750,32 +750,41 @@ impl World {
         w.lab_stand(9.5, 11.);
         w
     }
-    /// For looking and testing: the first room from a seed on, on a real floor and as it is there, that has at least a tile of this right over its roof. Its own
-    /// roof is of slabs. Whoever asked stands in it by its south wall, looking north.
+    /// Find a real three-by-three patch with at least a tile of the requested bed above every slab.
+    /// The observer stands three tiles south, looking north. Only open a world after finding a match.
     pub fn lab_beneath(seed: u32, of: Ground) -> World {
-        for (s, depth) in (seed..seed + 400).flat_map(|s| (1..=2).map(move |d| (s, d))) {
-            let mut w = World::lab_on(Floor::generate(s, depth, Options::default()));
-            let country = w.country();
-            let whole = country.whole(s);
-            for r in 0..w.floor.rooms.len() {
-                let (x, y, wide, high, kind) = { let r = &w.floor.rooms[r]; (r.x + r.w / 2, r.y + r.h / 2, r.w, r.h, r.kind) };
-                let i = (y * w.floor.w + x) as usize;
-                if wide < 7 || high < 7 || kind != RoomKind::Normal || w.floor.room_at[i] != r as i16 || w.floor.faced(i) == Stuff::Wood { continue; }
-                if country.over(&whole, i, i).beds.first().is_none_or(|b| b.of != of || b.hi - b.lo < TILE) { continue; }
-                let free = (0..high).rev().map(|k| w.floor.rooms[r].y + k).find(|b| { let j = (*b * w.floor.w + x) as usize; w.floor.tiles[j] == Tile::Floor && w.floor.flags[j] & SOLID == 0 && w.floor.room_at[j] == r as i16 });
-                let Some(b) = free else { continue };
-                // Check the whole opening three steps in front of the observer. A single clay
-                // column beside saturated sand cannot represent a continuous clay ceiling.
-                if (b - 4..=b - 2).any(|yy| (x - 1..=x + 1).any(|xx| {
-                    let j = (yy * w.floor.w + xx) as usize;
-                    w.floor.room_at.get(j) != Some(&(r as i16)) || !w.floor.tiles[j].open()
-                        || country.over(&whole, j, j).beds.first().is_none_or(|bed| bed.of != of || bed.hi - bed.lo < TILE)
-                })) { continue; }
-                w.ground_learnt(i);
-                w.mobs.clear();
-                w.lab_stand(x as f32 + 0.5, b as f32 + 0.5);
-                (w.player.lives, w.player.max_lives, w.player.face) = (9, 9, -std::f32::consts::FRAC_PI_2);
-                return w;
+        for s in (0..400).map(|k| seed.wrapping_add(k)) {
+            let mut country = Country { land: Floor::land(s), all: vec![], lies: vec![] };
+            for depth in 1..=2 {
+                country.all.push(Floor::generate(s, depth, Options::default()));
+                let here = country.whole(s).hang(country.own());
+                country.lies.push(here);
+                let whole = country.whole(s);
+                let f = country.own();
+                for (r, room) in f.rooms.iter().enumerate() {
+                    if room.w < 7 || room.h < 7 || room.kind != RoomKind::Normal { continue; }
+                    // Search the usable span of the roof, not just its geometric centre. The
+                    // same room may sit across several beds. The observer stands three tiles south.
+                    for y in room.y + 1..room.y + room.h - 3 { for x in room.x + 1..room.x + room.w - 1 {
+                        let at = |x: i32, y: i32| (y * f.w + x) as usize;
+                        let (i, foot) = (at(x, y), at(x, y + 3));
+                        if f.tiles[foot] != Tile::Floor || f.flags[foot] & SOLID != 0 || f.room_at[foot] != r as i16 || f.faced(i) == Stuff::Wood { continue; }
+                        let fits = |xx, yy| {
+                            let j = at(xx, yy);
+                            if f.room_at[j] != r as i16 || !f.tiles[j].open() { return false; }
+                            let col = country.over(&whole, j, j);
+                            let Some(bed) = col.beds.first() else { return false; };
+                            bed.of == of && bed.hi - bed.lo >= TILE
+                        };
+                        if (y - 1..=y + 1).any(|yy| (x - 1..=x + 1).any(|xx| !fits(xx, yy))) { continue; }
+                        let mut w = World::lab_on(f.clone());
+                        w.ground_learnt(i);
+                        w.mobs.clear();
+                        w.lab_stand(x as f32 + 0.5, (y + 3) as f32 + 0.5);
+                        (w.player.lives, w.player.max_lives, w.player.face) = (9, 9, -std::f32::consts::FRAC_PI_2);
+                        return w;
+                    } }
+                }
             }
         }
         panic!("no room from {seed} on lies under {of:?}")
