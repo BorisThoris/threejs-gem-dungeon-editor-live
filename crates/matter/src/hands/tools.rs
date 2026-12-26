@@ -250,12 +250,15 @@ pub(super) const DROP: [Hold; 7] = [
     hold(v(1.25, 0.24, -0.42), v(0.77, -0.17, 0.46), v(0.3, -0.65, -0.65), -0.3, RIGHT),
 ];
 
+// Ready across the body so there is room on screen for the butt of the weapon and both wrists.
+const LONG_READY: Hold = hold(v(1.20, 0.05, -0.23), v(0.76, -0.57, 0.32), v(0.35, -0.07, -0.93), -0.32, RIGHT);
+
 pub(super) fn held(f: Figure, act: Act, t: f32) -> Hold {
     let long = matches!(f, ArmMaul | ArmGreatsword);
     if long && act == Act::Dive {
         // Haul the head round at waist height. The grip and both elbows travel with the turn.
         let k = smooth(0., 0.24, t) * (1. - smooth(0.73, 1., t));
-        let home = DROP[0];
+        let home = LONG_READY;
         let a = 1.12 - TAU * smooth(0.25, 0.87, t);
         let (s, c) = a.sine_cosine();
         let lift = if f == ArmMaul { -0.41 } else { -0.26 };
@@ -279,8 +282,13 @@ pub(super) fn held(f: Figure, act: Act, t: f32) -> Hold {
     };
     if long {
         // With the face of the hammer low in the stone, both hands stay round the haft.
-        if act == Act::Kneel { h = DROP[4]; }
-        if act == Act::Idle || act == Act::Walk { h = DROP[0]; }
+        if act == Act::Kneel { return DROP[4]; }
+        if matches!(act, Act::Idle | Act::Walk) { return LONG_READY; }
+        let k = if act == Act::Rise { 1. - smooth(0.40, 1., t) }
+            else { smooth(0., 0.22, t) * (1. - smooth(0.81, 1., t)) };
+        let r = LONG_READY;
+        h = hold(r.at.lerp(h.at, k), r.dir.lerp(h.dir, k), r.edge.lerp(h.edge, k),
+            lerp(r.round, h.round, k), r.elbow.lerp(h.elbow, k));
     }
     h
 }

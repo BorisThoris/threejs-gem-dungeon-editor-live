@@ -205,6 +205,8 @@ impl Hands {
         self.flame = None;
         self.held = None;
         self.up = 0.;
+        self.rest = 0.;
+        self.motion = strap::Motion::default();
     }
 
     /// `size`: the scene in pixels. `time`: between steps, like the camera.
