@@ -396,11 +396,12 @@ impl Hands {
         // press stays separate until it is released, even after the shaft goes.
         let drawing = i.heavy || if self.bow_left { i.offhand } else { i.attack };
         self.bow_focus = self.bow && guard && (drawing || self.bow_focus);
-        let alternate = (i.combat || guard) && !self.bow_focus;
+        let defend = guard && !self.bow_focus;
+        let alternate = defend || i.combat && !self.bow_focus;
         if alternate { i.attack = false; }
         i.combat = alternate || i.attack;
         let p = Press { offhand, quick_move: self.holds(KeyCode::ShiftLeft) || self.holds(KeyCode::ShiftRight),
-            blow: holds.0 && !alternate, combat: guard || holds.0 && !alternate, heavy: holds.1, power: holds.2, ..self.press };
+            blow: holds.0 && !alternate, combat: defend || holds.0 && !alternate, heavy: holds.1, power: holds.2, ..self.press };
         self.press = Press { held: p.held, ..Press::default() };
         let (x, y) = std::mem::take(&mut self.look);
         let k = s.sensitivity * if self.bow_focus && drawing { 0.78 } else { 1. };
@@ -726,8 +727,9 @@ mod tests {
                 let (i, _, _) = h.take(1. / 60., &s);
                 assert_eq!((i.attack, i.offhand, h.bow_focus()), (!left, left, true));
                 draw(&mut h, false);
-                let (i, _, _) = h.take(1. / 60., &s);
+                let (i, p, _) = h.take(1. / 60., &s);
                 assert!(!i.attack && !i.offhand && !i.combat && !i.heavy && h.bow_focus());
+                assert!(!p.combat, "held steps must not draw another arrow while Guard is down");
                 guard(&mut h, false);
                 h.take(1. / 60., &s);
                 assert!(!h.bow_focus());
