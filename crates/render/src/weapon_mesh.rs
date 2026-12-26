@@ -1,5 +1,6 @@
 //! Close weapon surfaces share their pose and the scene's lights.
 
+mod bow;
 pub(crate) mod grip;
 
 use bytemuck::{Pod, Zeroable};
@@ -182,8 +183,12 @@ fn maul() -> &'static [Vertex] {
 }
 
 /// The drawn steel sits in the same grip as the figure, including forged dimensions and the point's movement at contact.
+pub(crate) use bow::nock as bow_nock;
+
 pub(crate) fn draw(out: &mut Vec<Vertex>, figure: Figure, skin: &Body, parts: &[Part], glow: f32, hot: f32) -> u32 {
     if glow > 0. || hot > 0. || skin.share(Zone::Held) < 1. { return 0; }
+    if figure == Figure::ArmBow { return bow::draw(out, parts); }
+    if (Figure::Arrow as usize..=Figure::BalmArrow as usize).contains(&(figure as usize)) { return bow::arrow(out, figure, parts); }
     let (anchor, centre, hidden, geometry) = match figure {
         Figure::ArmGreatsword => (BLADE_PART, BLADE_CENTRE, GREATSWORD_PARTS, greatsword()),
         Figure::ArmMaul => (MAUL_HEAD, MAUL_CENTRE, MAUL_PARTS, maul()),

@@ -475,13 +475,22 @@ impl Hands {
         let (glow, hot) = (if lit { 0.1 } else { 0. }, if gun { 0. } else { p.blade_glows(time) });
         let made = p.loot.get(weapon);
         let shaped = made.is_some() || matches!(weapon, Weapon::Greatsword | Weapon::Maul);
+        let mut string = None;
         if present && !planted && !stowed {
             let b = self.arm(f, Some(weapon), p, bled);
-            if shaped || bend.is_some() || release.is_some() {
+            if bow || shaped || bend.is_some() {
                 let mut parts = std::mem::take(&mut out.spare[0]);
                 if let Some((draw, age)) = release { gem_matter::hands::bow_release(draw, age, &mut parts); }
                 else { pose(f, act, u, &mut parts); }
+                let original = if bow && shaped { crate::weapon_mesh::bow_nock(&parts) } else { None };
                 if shaped { shape(&mut parts, weapon, made, act, u, true); }
+                if bow {
+                    string = crate::weapon_mesh::bow_nock(&parts);
+                    // A resized stave moves the string. Follow it with the drawing hand, including recoil.
+                    if let (Some(at), Some(before), Some((palm, _))) = (string, original, gem_matter::hands::limb_anchors(f)[1]) {
+                        for part in &mut parts[palm..] { part.at = part.at + (at - before); }
+                    }
+                }
                 if let Some((root, lean)) = bend { bend_point(&mut parts, root, lean); }
                 out.held_as_on(f, f, b, &parts, shift, cam, glow, hot, left);
                 out.spare[0] = parts;
@@ -518,7 +527,7 @@ impl Hands {
             let arrow = Figure::Arrow.look(p.arms.head.min(8) as usize);
             let (tail, turn) = gem_matter::hands::nocked(act, u);
             let mut parts = std::mem::take(&mut out.spare[0]);
-            shaft(arrow, tail, turn, &mut parts);
+            shaft(arrow, string.unwrap_or(tail), turn, &mut parts);
             out.held_as_on(f, arrow, self.arm(arrow, None, p, 0), &parts, shift, cam, 0., 0., left);
             out.spare[0] = parts;
         }
