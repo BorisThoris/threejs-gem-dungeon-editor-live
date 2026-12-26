@@ -324,13 +324,18 @@ impl Floor {
         (self.tiles[i], self.flags[i], self.room_at[i], self.ground[i], self.ceil[i], self.over[i], self.soil[i]) = (Tile::Wall, SOLID | OPAQUE, -1, ground, top, 0., Soil::Built);
     }
 
+    fn yard_masonry(&mut self, x: i32, y: i32, ground: f32, top: f32) {
+        self.wall(x, y, ground, top, Biome::Stone);
+        self.walls.plots[(y * self.w + x) as usize].way = crate::tuning::bond::MEGALITHIC;
+    }
+
     /// Walls higher than a head, the gatehouse over the way down, and a lean-to against the outside.
     fn build_yard(&mut self) {
         let (x0, y0, w, h) = YARD;
         let g = YARD_H;
         let plan = crate::earth::YardPlan::new(self.seed);
         for y in y0 - 2..=y0 + h + 1 { for x in x0 - 2..=x0 + w + 1 {
-            if plan.wall(x, y) { self.wall(x, y, g - 1., g + plan.wall_top(self.seed, x, y), Biome::Stone); }
+            if plan.wall(x, y) { self.yard_masonry(x, y, g - 1., g + plan.wall_top(self.seed, x, y)); }
             else if plan.inside(x, y) { self.plot(x, y, Spot::Yard, g, SKY); }
         } }
         self.build_gatehouse();
@@ -354,7 +359,7 @@ impl Floor {
                 self.over[(y * self.w + x) as usize] = crown;
             } else {
                 let tower = x < west - 1 || x > east + 1;
-                self.wall(x, y, YARD_H - 1., if tower { crown + 0.75 } else { crown }, Biome::Stone);
+                self.yard_masonry(x, y, YARD_H - 1., if tower { crown + 0.75 } else { crown });
             }
         } }
     }

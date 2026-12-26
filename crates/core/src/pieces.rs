@@ -306,6 +306,7 @@ impl Floor {
         let (x, y) = (p[0].floor() as i32, p[1].floor() as i32);
         if let Some((lo, hi)) = self.built_in(x, y) {
             let g = p.map(|v| (v / GRAIN).floor() as i32);
+            if self.walls.grain_out(g) { return None; }
             if let Some(s) = yard.reach(x, y).iter().find(|s| (0..3).all(|k| g[k] >= s.from[k] && g[k] < s.to[k])).copied() { return Some((self.cut(&s, hung)?, Some(s))); }
             if p[2] >= lo && p[2] < hi { return None; }
         }
@@ -377,7 +378,10 @@ impl Floor {
             for s in yard.reach(x, y).to_vec() {
                 if !into(s.from.map(|v| v as f32 * GRAIN), s.to.map(|v| v as f32 * GRAIN)) || !had.insert((s.x, s.y, s.key)) { continue; }
                 let Some(q) = self.cut(&s, &hung) else { continue };
-                all.pieces.push(q);
+                all.pieces.extend(self.walls.grain_sections((s.from, s.to)).into_iter().filter_map(|(lo, hi)| {
+                    let (from, to) = (lo.map(|v| v as f32 * GRAIN), hi.map(|v| v as f32 * GRAIN));
+                    into(from, to).then_some(Piece { from, to, ..q })
+                }));
                 self.joined(&yard.meets(&s), &s, &mut all.joints);
             }
             let mut own = vec![];

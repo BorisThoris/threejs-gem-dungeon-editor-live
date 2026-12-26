@@ -47,7 +47,7 @@ pub fn blocks(f: &Floor, w: &Wall, biome: u8, slabs: &mut Vec<Slab>) {
     // The part of each stone that is in this tile: the rest of it is drawn with the next.
     let tile = |x: i32, y: i32, lo: i32, hi: i32| ([x * TILE, y * TILE, lo], [x * TILE + TILE, y * TILE + TILE, hi]);
     let all = tile(w.x, w.y, grains(w.lo), grains(w.hi));
-    let within = |w: &Wall| -> Vec<Flat> { let t = tile(w.x, w.y, i32::MIN, i32::MAX); f.walls.left(w).filter(|b| !b.is_coping()).map(|b: &Into| ([0, 1, 2].map(|k| (b.from[k] as i32).max(t.0[k])), [0, 1, 2].map(|k| (b.to[k] as i32).min(t.1[k])))).collect() };
+    let within = |w: &Wall| -> Vec<Flat> { let t = tile(w.x, w.y, i32::MIN, i32::MAX); f.walls.left(w).filter(|b| !b.is_coping()).flat_map(|b: &Into| f.walls.grain_sections(([0, 1, 2].map(|k| (b.from[k] as i32).max(t.0[k])), [0, 1, 2].map(|k| (b.to[k] as i32).min(t.1[k]))))).collect() };
     let own = within(w);
     let lies = |(a, b): Flat, up: bool, slabs: &mut Vec<Slab>| { let (kind, layer, z) = if up { (FLOOR, biome, g(a[2])) } else { (CEILING, CEILINGS + biome, g(a[2])) }; slabs.push(Slab { pos: [g(a[0]), g(a[1]), z, z], size: [g(b[0] - a[0]), g(b[1] - a[1])], meta: [kind, layer, 0, RAW], ..Default::default() }); };
     for b in &own {
@@ -101,6 +101,24 @@ pub fn blocks(f: &Floor, w: &Wall, biome: u8, slabs: &mut Vec<Slab>) {
 mod tests {
     use crate::level::{Level, WALL};
     use gem_core::{World, map::Biome};
+
+    #[test]
+    fn courtyard_faces_show_the_generated_stonework() {
+        let w = World::lab_land(gem_core::land::LAND);
+        let mut l = Level::default();
+        l.pages.most = crate::pages::TALL;
+        l.build(&w.floor);
+        let (left, north, width, _) = gem_core::land::YARD;
+        let mut faces = Vec::new();
+        for y in north..north + 3 { for x in left..left + width {
+            if w.floor.walled(x, y, 1) { faces.push((x, y)); }
+        } }
+        assert!(!faces.is_empty(), "the towers have exposed faces on the courtyard side");
+        assert!(faces.into_iter().any(|(x, y)| {
+            let Some(page) = l.pages.wall_face(x, y, 1) else { return false };
+            l.slabs.iter().any(|s| s.pos[..2] == [x as f32, y as f32] && s.pos[3] == page.code())
+        }), "the visible stones use a generated wall page");
+    }
 
     #[test]
     fn a_yard_wall_shows_the_blocks_left_after_a_blast() {

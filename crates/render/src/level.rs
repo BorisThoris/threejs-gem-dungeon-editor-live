@@ -805,7 +805,8 @@ impl Level {
                             let low = (from * LUMPS as f32).floor() as i32;
                             self.pages.face(Face { at: (a, b), side: (s + 2) % 4, low, high: (top * LUMPS as f32).ceil() as i32 - low + 1, soil: if rock == Soil::Rock as u8 { Soil::Rock } else { soil(a, b) } })
                         };
-                        let face = Slab { pos: [at[0], at[1], from, if let Some(first) = f.courses(a, b) { first } else if rock == 0 { f.ground[id(a, b)].max(lo.min(f.ground[i])) } else { lo }], size: [1., to - from], meta: [WALL + s as u8, if rock == 0 { self.biomes[id(a, b)] } else { rock | rock << 3 | (rock & 3) << 6 }, ends, if rock == 0 { 0 } else { 128 | rock | (rock >> 2) << 3 | rock << 4 }] , lift, ends: page, ..Default::default() };
+                        let page_wall = (rock == 0).then(|| self.pages.wall_face(x, y, s)).flatten();
+                        let face = Slab { pos: [at[0], at[1], from, if let Some(page) = page_wall { page.code() } else if let Some(first) = f.courses(a, b) { first } else if rock == 0 { f.ground[id(a, b)].max(lo.min(f.ground[i])) } else { lo }], size: [1., to - from], meta: [WALL + s as u8 | page_wall.map_or(0, |_| PAGED), if rock == 0 { self.biomes[id(a, b)] } else { rock | rock << 3 | (rock & 3) << 6 }, ends, if rock == 0 { 0 } else { 128 | rock | (rock >> 2) << 3 | rock << 4 }] , lift, ends: page, ..Default::default() };
                         // In a hollow of rock the wall is cut across where it is deepest, and the two halves lean back to that.
                         let bends = if hi < SKY && rock == Soil::Rock as u8 && own == rock { let (bx, by) = (fx as i32 + (dx > 0) as i32, fy as i32 + (dy > 0) as i32); [belly(bx, by), belly(bx + sx, by + sy)] } else { [None; 2] };
                         // A corner that has none is cut as high as the other, and stays where it is.

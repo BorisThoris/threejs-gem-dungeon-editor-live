@@ -19,8 +19,11 @@ impl Floor {
     /// and in stone.
     pub fn walled(&self, x: i32, y: i32, k: usize) -> bool {
         let (a, b) = beyond(x, y, k);
-        if a < 0 || b < 0 || a >= self.w || b >= self.h || self.is_land() { return false; }
+        if a < 0 || b < 0 || a >= self.w || b >= self.h { return false; }
         let (i, j) = ((y * self.w + x) as usize, (b * self.w + a) as usize);
+        if self.is_land() {
+            return self.tiles[i].open() && self.walls.plots.get(j).is_some_and(|p| p.is == Is::Wall && p.way == crate::tuning::bond::MEGALITHIC);
+        }
         self.tiles[i].open() && self.walls.plots.get(j).is_some_and(|p| matches!(p.is, Is::Wall | Is::Under)) && !self.bare(j) && self.faced(j) == Stuff::Stone && self.near_at(i) == Biome::Stone
     }
     pub fn facing(&self) -> Facing<'_> { Facing { f: self, yard: Yard::new(self), hung: self.hung(), ground: Layers::new(self.seed), gives: vec![] } }
@@ -37,7 +40,19 @@ impl Face {
         let die = |what: i32, n: i32| dice(self.own, 40 + what, n);
         // The joint is as wide as it was made, and half of it is the next one's.
         let (one, two) = ((self.way.joint + 1) / 2, self.way.joint / 2);
-        let (l, r, a, b) = (u - self.from[0] - one, self.to[0] - 1 - u - two, v - self.from[1] - one, self.to[1] - 1 - v - two);
+        let (mut l, mut r, mut a, mut b) = (u - self.from[0] - one, self.to[0] - 1 - u - two, v - self.from[1] - one, self.to[1] - 1 - v - two);
+        if self.way.seed == WAYS[crate::tuning::bond::MEGALITHIC as usize].seed {
+            let taper = |at: i32, span: i32, k: i32| {
+                let t = (2 * at - span) as f32 / span.max(1) as f32;
+                (t * t * (2 + die(35 + k, 5)) as f32).round() as i32
+            };
+            let (wide, high) = (l + r, a + b);
+            let (u, v) = (l, a);
+            l -= taper(v, high, 0).smaller(wide / 3);
+            r -= taper(v, high, 1).smaller(wide / 3);
+            a -= taper(u, wide, 2).smaller(high / 3);
+            b -= taper(u, wide, 3).smaller(high / 3);
+        }
         let chip = [(l, a), (r, a), (l, b), (r, b)].iter().zip(self.chips).map(|((p, q), c)| p + q - c / 4).min().unwrap_or(0);
         // Where it has come loose the mortar is out of its joints, and its own edge has gone after it, on one side more than on another.
         // Every other one is broken through from joint to joint, a step to the side here and there.

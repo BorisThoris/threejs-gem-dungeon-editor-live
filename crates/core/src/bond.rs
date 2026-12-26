@@ -109,7 +109,11 @@ pub fn plots(f: &Floor) -> Vec<Plot> {
         if f.tiles[i] != Tile::Wall { return Plot::default(); }
         if f.is_land() {
             if f.soil.get(i) != Some(&crate::land::Soil::Built) { return Plot::default(); }
-            return Plot::land_wall(f.ground[i], f.ceil[i], f.near_at(i));
+            let mut plot = Plot::land_wall(f.ground[i], f.ceil[i], f.near_at(i));
+            if f.walls.plots.get(i).is_some_and(|p| p.way == MEGALITHIC)
+                || f.walls.plots.is_empty() && crate::earth::yard_masonry(f, i)
+            { plot.way = MEGALITHIC; }
+            return plot;
         }
         let (mut lo, mut hi) = (i32::MAX, i32::MIN);
         for j in near(i, true).filter(|j| f.tiles[*j].open()) { (lo, hi) = (lo.smaller(grains(f.ground[j])), hi.larger(grains(f.ceil[j]))); }

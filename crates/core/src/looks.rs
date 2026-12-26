@@ -50,7 +50,7 @@ impl Floor {
     }
     /// Rock left open by the first excavation or by a later break in the wall.
     pub(crate) fn rock_wall(&self, i: usize) -> bool {
-        self.lining_at(i).is_none() && (self.walls.plots.get(i).is_some_and(|p| p.way >= crate::bond::ROCK) || self.bare(i))
+        self.lining_at(i).is_none() && (self.walls.plots.get(i).is_some_and(|p| (crate::bond::ROCK..=crate::bond::ROCK + 1).contains(&p.way)) || self.bare(i))
     }
     /// What a wall that nobody laid is of there: the bed it is in.
     pub(crate) fn rock_behind(&self, x: f32, y: f32, z: f32, out: (i32, i32)) -> Option<Stuff> {

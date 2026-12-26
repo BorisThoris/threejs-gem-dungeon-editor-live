@@ -376,8 +376,16 @@ impl Pages {
         if self.now.as_ref().is_some_and(|l| l.area == area) { self.now = None; }
         let k = (area.0 - WALLS) as usize;
         let id = |t: &(i32, i32)| (t.1 * f.w + t.0) as usize;
-        let low = tiles.iter().map(|t| f.ground[id(t)]).fold(f32::MAX, f32::min).floor() as i32;
-        let high = tiles.iter().map(|t| f.ceil[id(t)]).fold(f32::MIN, f32::max).ceil() as i32;
+        let (low, high) = if f.is_land() {
+            let (a, b) = [(-1, 0), (0, -1), (1, 0), (0, 1)][k];
+            tiles.iter().fold((i32::MAX, i32::MIN), |(lo, hi), &(x, y)| {
+                let p = f.walls.plots[id(&(x + a, y + b))];
+                (lo.min((p.lo as i32).div_euclid(gem_core::bond::TILE)), hi.max(-(-(p.hi as i32)).div_euclid(gem_core::bond::TILE)))
+            })
+        } else {
+            (tiles.iter().map(|t| f.ground[id(t)]).fold(f32::MAX, f32::min).floor() as i32,
+                tiles.iter().map(|t| f.ceil[id(t)]).fold(f32::MIN, f32::max).ceil() as i32)
+        };
         if high < UNDER || high > UNDER + UP_TO { return; }
         let along = |t: &(i32, i32)| if k % 2 == 0 { t.1 } else { t.0 };
         let (from, size) = ((along(&tiles[0]), high), (tiles.len(), (high - low).max(1) as usize));
@@ -667,28 +675,31 @@ impl Pages {
 }
 /// Every room, and every piece of passage whose tiles lie side by side and go one way; the tiles of each row by row.
 fn areas(f: &Floor) -> Vec<(Area, Vec<(i32, i32)>)> {
-    if f.is_land() { return yards(f); }
     let mut rooms: BTreeMap<Area, Vec<(i32, i32)>> = BTreeMap::new();
-    let way: Vec<Option<(bool, Biome)>> = (0..f.tiles.len()).map(|i| f.passage(i as i32 % f.w, i as i32 / f.w)).collect();
-    let mut had = vec![false; f.tiles.len()];
-    for i in 0..f.tiles.len() {
-        let t = (i as i32 % f.w, i as i32 / f.w);
-        if let Ok(r) = usize::try_from(f.room_at[i]) { rooms.entry((ROOM, r)).or_default().push(t); continue; }
-        if way[i].is_none() || had[i] { continue; }
-        had[i] = true;
-        let mut all = vec![t];
-        let mut k = 0;
-        while k < all.len() {
-            let (x, y) = all[k];
-            for (a, b) in [(x + 1, y), (x - 1, y), (x, y + 1), (x, y - 1)] {
-                if a < 0 || b < 0 || a >= f.w || b >= f.h { continue; }
-                let j = (b * f.w + a) as usize;
-                if !had[j] && way[j] == way[i] { had[j] = true; all.push((a, b)); }
+    if f.is_land() {
+        rooms.extend(yards(f));
+    } else {
+        let way: Vec<Option<(bool, Biome)>> = (0..f.tiles.len()).map(|i| f.passage(i as i32 % f.w, i as i32 / f.w)).collect();
+        let mut had = vec![false; f.tiles.len()];
+        for i in 0..f.tiles.len() {
+            let t = (i as i32 % f.w, i as i32 / f.w);
+            if let Ok(r) = usize::try_from(f.room_at[i]) { rooms.entry((ROOM, r)).or_default().push(t); continue; }
+            if way[i].is_none() || had[i] { continue; }
+            had[i] = true;
+            let mut all = vec![t];
+            let mut k = 0;
+            while k < all.len() {
+                let (x, y) = all[k];
+                for (a, b) in [(x + 1, y), (x - 1, y), (x, y + 1), (x, y - 1)] {
+                    if a < 0 || b < 0 || a >= f.w || b >= f.h { continue; }
+                    let j = (b * f.w + a) as usize;
+                    if !had[j] && way[j] == way[i] { had[j] = true; all.push((a, b)); }
+                }
+                k += 1;
             }
-            k += 1;
+            all.sort_unstable_by_key(|t| (t.1, t.0));
+            rooms.insert((PASSAGE, i), all);
         }
-        all.sort_unstable_by_key(|t| (t.1, t.0));
-        rooms.insert((PASSAGE, i), all);
     }
     let broken = |x: i32, y: i32| f.tiles[(y * f.w + x) as usize].open() && f.walls.at(x, y).is_some();
     // Walls, side by side as far as they go straight on. What a blow takes out of one is not drawn, and the rest of it is as it was.

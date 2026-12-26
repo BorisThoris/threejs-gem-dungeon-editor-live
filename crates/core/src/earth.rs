@@ -110,6 +110,16 @@ impl YardPlan {
     }
 }
 
+/// Recover the kind of stonework when a surface save has no original plots.
+pub(crate) fn yard_masonry(f: &Floor, i: usize) -> bool {
+    let (x, y) = (i as i32 % f.w, i as i32 / f.w);
+    let front = YARD.1;
+    let axis = crate::land::WAYS[0].0 as i32;
+    (front - 7..front).contains(&y) && (axis - 5..=axis + 4).contains(&x)
+        || (YARD.0 - 2..=YARD.0 + YARD.2 + 1).contains(&x) && (front - 2..=front + YARD.3 + 1).contains(&y)
+        && YardPlan::new(f.seed).wall(x, y) && f.near_at(i) != crate::map::Biome::Timber
+}
+
 /// How high the wall stands over the yard, stone by stone, rows from the north. Along its outside there was a parapet, of which
 /// something is left; along its inside a kerb; and where a length is down, no stone lies like the next.
 fn stones(seed: u32, x: i32, y: i32, bare: impl Fn(i32, i32, bool) -> bool) -> [[f32; STONES]; STONES] {

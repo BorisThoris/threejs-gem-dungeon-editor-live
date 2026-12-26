@@ -2494,7 +2494,8 @@ pub mod bond {
         pub out: &'static [(u32, i32)] }
     /// Cut stone, stone squared by the hammer, whatever lay about, brick, and beams.
     /// And rock that somebody dug into, by turns, so that the next tile's is another's.
-    pub const WAYS: [Way; 7] = [
+    pub const MEGALITHIC: u8 = 7;
+    pub const WAYS: [Way; 8] = [
         Way { seed: 1, splits: &[&[12, 12], &[14, 10], &[10, 14], &[13, 11]], head: &[&[14, 10]], long: 22, stray: 60, least: 12, lap: 5, joint: 1, jump: 0, corner: 1, out: &[(800, 1), (1000, 2)] },
         Way { seed: 2, splits: &[&[10, 14], &[8, 9, 7], &[6, 10, 8], &[13, 11], &[9, 5, 10], &[15, 9], &[7, 7, 10]], head: &[&[14, 10], &[8, 6, 10], &[5, 9, 10]], long: 21, stray: 88, least: 6, lap: 4, joint: 1, jump: 34, corner: 2, out: &[(620, 2), (880, 4), (975, 7), (1000, 10)] },
         Way { seed: 3, splits: &[&[7, 9, 8], &[10, 6, 8], &[5, 8, 11], &[12, 12], &[6, 6, 5, 7], &[9, 15]], head: &[&[8, 6, 10], &[6, 8, 10], &[5, 9, 10]], long: 17, stray: 96, least: 5, lap: 3, joint: 2, jump: 46, corner: 3, out: &[(520, 3), (830, 5), (965, 8), (1000, 11)] },
@@ -2502,6 +2503,7 @@ pub mod bond {
         Way { seed: 5, splits: &[&[12, 12], &[14, 10], &[10, 14]], head: &[&[14, 10]], long: 30, stray: 70, least: 10, lap: 6, joint: 1, jump: 0, corner: 1, out: &[(900, 1), (1000, 2)] },
         Way { seed: 6, splits: &[&[12, 12], &[14, 10], &[10, 14], &[8, 16]], head: &[&[14, 10], &[8, 6, 10]], long: 17, stray: 96, least: 6, lap: 3, joint: 1, jump: 0, corner: 3, out: &[(520, 3), (830, 5), (965, 8), (1000, 11)] },
         Way { seed: 7, splits: &[&[12, 12], &[14, 10], &[10, 14], &[8, 16]], head: &[&[14, 10], &[8, 6, 10]], long: 17, stray: 96, least: 6, lap: 3, joint: 1, jump: 0, corner: 3, out: &[(520, 3), (830, 5), (965, 8), (1000, 11)] },
+        Way { seed: 8, splits: &[&[17, 7], &[5, 19], &[14, 4, 6], &[8, 16], &[6, 5, 13], &[12, 12]], head: &[&[14, 10], &[5, 9, 10]], long: 28, stray: 100, least: 5, lap: 3, joint: 0, jump: 61, corner: 7, out: &[(260, 2), (620, 6), (925, 11), (1000, 15)] },
     ];
     pub const BACK: i32 = 6;
     /// The tile's height in which doors end, and how high in it.
