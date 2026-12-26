@@ -20,6 +20,14 @@ pub const SIDES: [(i32, i32); 4] = [(1, 0), (0, 1), (-1, 0), (0, -1)];
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Chip { pub side: u8, pub along: f32, pub h: f32, pub r: f32 }
 crate::pack::pack!(Chip { side, along, h, r });
+impl Chip {
+    pub(crate) fn at(&self, x: i32, y: i32) -> (f32, f32, f32) {
+        let (x, y) = (x as f32, y as f32);
+        let s = SIDES[self.side as usize];
+        if s.0 != 0 { (x + 0.5 + s.0 as f32 * 0.5, y + self.along, self.h) }
+        else { (x + self.along, y + 0.5 + s.1 as f32 * 0.5, self.h) }
+    }
+}
 /// How much of a cube as wide as its half a hole is.
 const HALF_BALL: f32 = std::f32::consts::PI * 2. / 3.;
 /// One tile of wall with marks on it.
@@ -30,9 +38,8 @@ impl Marked {
     /// Whether something is out of the wall at a point in it, from any side.
     pub(crate) fn bitten(&self, (x, y, h): (f32, f32, f32)) -> bool {
         self.chips.iter().any(|c| {
-            let s = SIDES[c.side as usize];
-            let at = if s.0 != 0 { (self.x as f32 + 0.5 + s.0 as f32 * 0.5, self.y as f32 + c.along) } else { (self.x as f32 + c.along, self.y as f32 + 0.5 + s.1 as f32 * 0.5) };
-            (at.0 - x).hypotenuse(at.1 - y).hypotenuse(c.h - h) < c.r
+            let at = c.at(self.x, self.y);
+            (at.0 - x).hypotenuse(at.1 - y).hypotenuse(at.2 - h) < c.r
         })
     }
 }

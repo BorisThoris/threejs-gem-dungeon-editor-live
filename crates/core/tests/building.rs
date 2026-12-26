@@ -145,9 +145,11 @@ fn a_cracked_wall_comes_down_and_everybody_knows() {
             assert_eq!(w.depth, 1, "seed {n}: the test still stands by the wall");
         }
         assert!(saw(&w, Ev::WallFall) && w.floor.opened == [i] && w.building.weak_at(weak.x, weak.y).is_none());
-        // The next stone behind it, if there is one, and then through.
-        // Whoever a stone that comes down nudges aside walks to the middle of the opening again, as anybody would.
-        for _ in 0..12 {
+        // Clear any loose pieces and the next stone, then walk through. Keep steering back to the middle of the opening
+        // as the falling pieces nudge the player aside.
+        let progress = |w: &World| (w.player.x - x) * d.0 as f32 + (w.player.y - y) * d.1 as f32;
+        for _ in 0..24 {
+            if progress(&w) > 1.9 { break; }
             w.step(&Input { aim, attack: true, ..Default::default() });
             for _ in 0..42 {
                 let aside = |on: i32, at: f32, was: f32| if on != 0 { on as f32 } else { ((was - at) * 5.).clamp(-1., 1.) };
@@ -155,7 +157,7 @@ fn a_cracked_wall_comes_down_and_everybody_knows() {
                 go(&mut w, &i, 1.5 / 60.);
             }
         }
-        let gone = (w.player.x - x) * d.0 as f32 + (w.player.y - y) * d.1 as f32;
+        let gone = progress(&w);
         assert!(gone > 1.9, "seed {n}: only {gone} of the way through");
         assert!(gem_core::nav::clear(&w.floor, x, y, x + d.0 as f32 * 2., y + d.1 as f32 * 2., false), "and it can be seen through");
         w.audit().unwrap();

@@ -1178,22 +1178,31 @@ impl World {
         } }
         self.wall_out(n, k);
         self.wall_after(n, k);
-        let (d, [mx, my, _], span) = ([0, 1, 2].map(|k| (b.to[k] - b.from[k]) as i32), b.mid(), b.span());
-        // A long one breaks in two as it comes down.
-        let along = if d[1] > d[0] { 1 } else { 0 };
-        let parts = if d[along] > 2 * DEEP { 2 } else { 1 };
-        for part in 0..parts {
-            let mut size = d;
-            size[along] = d[along] / parts;
-            let by = if parts == 2 { (part as f32 - 0.5) * size[along] as f32 * GRAIN } else { 0. };
-            self.wall_drops(&b, if along == 0 { (mx + by, my) } else { (mx, my + by) }, span, size);
+        let area = (b.from.map(i32::from), b.to.map(i32::from));
+        if breaks_on_release(&b) {
+            for (lo, hi) in falling_areas(area) {
+                let [a, d, _] = [0, 1, 2].map(|k| (lo[k] + hi[k]) as f32 * (GRAIN / 2.));
+                self.wall_drops(&b, (a, d), [0, 1, 2].map(|k| hi[k] - lo[k]));
+            }
+        } else {
+            let (lo, hi) = area;
+            let (d, [a, y, _]) = ([0, 1, 2].map(|k| hi[k] - lo[k]), b.mid());
+            let along = if d[1] > d[0] { 1 } else { 0 };
+            let parts = if d[along] > 2 * DEEP { 2 } else { 1 };
+            for part in 0..parts {
+                let mut size = d;
+                size[along] /= parts;
+                let by = (part as f32 - (parts - 1) as f32 * 0.5) * size[along] as f32 * GRAIN;
+                self.wall_drops(&b, if along == 0 { (a + by, y) } else { (a, y + by) }, size);
+            }
         }
     }
-    fn wall_drops(&mut self, b: &Block, mut mid: (f32, f32), span: (f32, f32), size: [i32; 3]) {
-        let (shove, lay) = (b.shove, mid);
+    fn wall_drops(&mut self, b: &Block, mut mid: (f32, f32), size: [i32; 3]) {
+        let (shove, lay, span, breaks) = (b.shove, mid, b.span(), breaks_on_release(b));
         let (x, y) = (mid.0.floor() as i32, mid.1.floor() as i32);
         let i = (y * self.floor.w + x) as usize;
         let tall = (span.1 - span.0) * 0.5;
+        let mut crowded = false;
         if !self.floor.tiles[i].open() {
             // There is no room for it in there: it comes out on the side it was knocked to, or the nearest there is.
             let to = (mid.0 - x as f32 - 0.5 + shove.0, mid.1 - y as f32 - 0.5 + shove.1);
@@ -1205,17 +1214,35 @@ impl World {
             if there(self, mid) {
                 let was = mid;
                 mid = (mid.0 + s.0 as f32 * 2. * half, mid.1 + s.1 as f32 * 2. * half);
-                if !self.floor.tile(mid.0, mid.1).open() || there(self, mid) { return self.rain(was.0, was.1, 0.3, span.0.larger(0.1), 24); }
+                if !self.floor.tile(mid.0, mid.1).open() || there(self, mid) { (mid, crowded) = (was, true); }
             }
         }
         // What was struck out of the wall here lies at its foot already, unless it is of what leaves nothing there.
         let marked: Vec<_> = self.building.marked.iter().filter(|m| crate::crumbs::settles_as(b.of).is_some() && (m.x as f32 + 0.5 - lay.0).hypotenuse(m.y as f32 + 0.5 - lay.1) < 3.).cloned().collect();
-        let cuts = self.floor.walls.cuts_in((b.from.map(i32::from), b.to.map(i32::from)));
-        // On a heap that is high enough already it goes to bits: nobody is to be walled in by what they broke.
+        let lo = [(lay.0 / GRAIN - size[0] as f32 * 0.5).round() as i32, (lay.1 / GRAIN - size[1] as f32 * 0.5).round() as i32, b.from[2] as i32];
+        let hi = [0, 1, 2].map(|k| lo[k] + size[k]);
+        let cuts = self.floor.walls.cuts_in(if breaks { (lo, hi) } else { (b.from.map(i32::from), b.to.map(i32::from)) });
+        // A crowded pile takes more spoil without adding another loose body.
         // One with a nick in it is as much in the way as a whole one.
         let each = if marked.is_empty() { 1. } else { NICKED };
         let lies: f32 = self.lost.iter().filter(|l| l.figure == gem_matter::Figure::Block && (l.at.0 - mid.0).hypotenuse(l.at.1 - mid.1) < HEAP_R).map(|l| l.body.left as f32 * each).sum();
-        if lies + (size[0] * size[1] * size[2]) as f32 > HEAP * WHOLE { return self.rain(mid.0, mid.1, 0.3, span.0.larger(0.1), 24); }
+        if crowded || lies + (size[0] * size[1] * size[2]) as f32 > HEAP * WHOLE {
+            if !breaks { return self.rain(mid.0, mid.1, 0.3, span.0.larger(0.1), 24); }
+            if let Some(of) = crate::crumbs::settles_as(b.of) {
+                let grains = if marked.is_empty() { (size[0] * size[1] * size[2]) as usize - cuts.len() } else {
+                    let mut grains = 0;
+                    for x in lo[0]..hi[0] { for y in lo[1]..hi[1] { for z in lo[2]..hi[2] {
+                        let [a, b, c] = [x, y, z].map(|g| (g as f32 + 0.5) * GRAIN);
+                        if cuts.binary_search(&[x, y, z]).is_err() && !marked.iter().any(|m| m.bitten((a, b, c))) { grains += 1; }
+                    } } }
+                    grains
+                };
+                let (x, y) = if self.floor.tile(mid.0, mid.1).open() { mid } else { self.within(mid.0, mid.1) };
+                self.pour(of, x, y, grains as f32 * crate::crumbs::BIT);
+                return;
+            }
+            return self.rain(mid.0, mid.1, 0.3, span.0.larger(0.1), 24);
+        }
         // The figure is a long stone along y as it is posed. As much of that as this one was large.
         let turn = size[0] > size[1];
         let (wide, long) = if turn { (size[1], size[0]) } else { (size[0], size[1]) };
@@ -1231,10 +1258,22 @@ impl World {
                 && !marked.iter().any(|m| m.bitten((x, y, z)))
         };
         let fell = self.block_falls(gem_matter::Figure::Block, V(mid.0, mid.1, foot.larger(0.02)), if turn { std::f32::consts::FRAC_PI_2 } else { 0. }, b.of, |q| whole(q) && there(q), v, V(-v.1, v.0, 0.) * 0.8 + r);
-        // What was beaten out of it is cracked all through. And what comes after it costs whoever is at it no more than that does.
+        // A blown joint lets the stone fall whole. An impact that breaks brittle stone sends its pieces out from the hit.
         let hand = self.floor.walls.hand;
         let theirs = hand.2 > 0. && self.time - hand.2 < AT_IT && (hand.0 - mid.0).hypotenuse(hand.1 - mid.1) < AT_IT_R;
-        if let Some(l) = fell { if b.sound <= 0. { self.shard_spent(l); } else if theirs { self.shard_theirs(l); } }
+        let Some(l) = fell else { return };
+        if breaks {
+            let z = (span.0 + span.1) * 0.5;
+            let struck = (lay.0, lay.1, z);
+            let distance = |p: &(f32, f32, f32)| (V(p.0, p.1, p.2) - V(struck.0, struck.1, struck.2)).len();
+            let at = marked.iter().flat_map(|m| m.chips.iter().map(|c| c.at(m.x, m.y)))
+                .min_by(|p, q| distance(p).against(&distance(q)));
+            let speed = shove.0.hypotenuse(shove.1);
+            let (dx, dy) = (shove.0 / speed, shove.1 / speed);
+            let at = at.unwrap_or((lay.0 - dx * size[0] as f32 * GRAIN * 0.5, lay.1 - dy * size[1] as f32 * GRAIN * 0.5, z));
+            let hit = V(mid.0 + at.0 - lay.0, mid.1 + at.1 - lay.1, foot.larger(0.02) + at.2 - span.0);
+            self.shard_wall_break(l, hit);
+        } else if b.sound <= 0. { self.shard_spent(l); } else if theirs { self.shard_theirs(l); }
     }
     /// The roof has nothing to lie on there any more, if that was the last at the top.
     fn wall_bared(&mut self, n: usize) {
@@ -1402,6 +1441,23 @@ fn in_the_way(s: (f32, f32), ground: f32) -> bool { s.1 > ground + STEP + 0.05 &
 /// How stiff a joint is: the more of it is whole the more, and one on the other more than side by side.
 fn stiff(t: &Tie) -> f32 { t.bears() / FACE * if t.side as usize >= UP { STIFF } else { 1. } }
 
+/// A hard impact also breaks the brittle stone itself. Lesser blows can loosen it from its bed.
+fn breaks_on_release(b: &Block) -> bool {
+    use gem_matter::breaks::Breaks;
+    b.sound <= 0. && b.shove.0 * b.shove.0 + b.shove.1 * b.shove.1 >= 4.
+        && matches!(b.of.breaks(), Breaks::Blocks | Breaks::Shatters)
+}
+
+/// A long stone may hinge into two pieces as it falls. Keep the extra grain on an odd length.
+fn falling_areas((lo, hi): bond::Flat) -> impl Iterator<Item = bond::Flat> {
+    let axis = if hi[1] - lo[1] > hi[0] - lo[0] { 1 } else { 0 };
+    let len = hi[axis] - lo[axis];
+    let split = len > 2 * DEEP;
+    let (mut end, mut start) = (hi, lo);
+    if split { (end[axis], start[axis]) = (lo[axis] + len / 2, lo[axis] + len / 2); }
+    [(lo, end), (start, hi)].into_iter().take(if split { 2 } else { 1 })
+}
+
 #[test]
 fn a_cracked_course_turns_into_spoil_without_its_old_chips() {
     let mut w = World::lab_walls(5, Biome::Stone, 1);
@@ -1433,4 +1489,55 @@ fn a_cracked_course_turns_into_spoil_without_its_old_chips() {
     assert!((got - expect).abs() < 0.01, "the remaining courses make {expect} cells of spoil, got {got}");
     let back = World::save_unpack(&w.save_pack()).0.expect("the spoil survives reload");
     assert_eq!(back.pools.all_of(spoil), w.pools.all_of(spoil));
+}
+
+#[test]
+fn a_stone_that_cannot_fit_among_rubble_keeps_its_uncut_grains() {
+    let mut w = World::lab_walls(5, Biome::Stone, 1);
+    let (x, y) = (7, 8);
+    let n = w.wall_laid(x, y);
+    let mut b = w.floor.walls.of[n].blocks.iter().find(|b| b.of == Stuff::Stone).unwrap().clone();
+    (b.sound, b.shove) = (0., (2., 0.));
+    let [a, d, _] = b.mid();
+    let (lo, hi) = (b.from.map(i32::from), b.to.map(i32::from));
+    let cut = [lo[0], lo[1], lo[2]];
+    let tile = w.floor.idx(a, d);
+    let cut_tile = (cut[1].div_euclid(TILE) * w.floor.w + cut[0].div_euclid(TILE)) as u32;
+    w.floor.walls.removed.insert(cut_tile, vec![cut]);
+    w.floor.open_up(a.floor() as i32, d.floor() as i32, 0, w.floor.ground[tile]);
+    let mut crowded = 0;
+    while (crowded as f32) < HEAP * WHOLE {
+        let before = w.lost.len();
+        w.lab_piece(gem_matter::Figure::Block, a, d, 0.1);
+        assert!(w.lost.len() > before);
+        crowded += w.lost[before..].iter().map(|l| l.body.left).sum::<u32>();
+    }
+    let bodies = w.lost.len();
+    let gravel = crate::crumbs::settles_as(b.of).unwrap();
+    let was = w.pools.all_of(gravel);
+    w.wall_drops(&b, (a, d), [0, 1, 2].map(|k| hi[k] - lo[k]));
+    let want = crate::sands::whole((b.volume() - 1.) * crate::crumbs::BIT);
+    assert!((w.pools.all_of(gravel) - was - want).abs() < 0.01, "expected {want} cells of spoil");
+    assert_eq!(w.lost.len(), bodies, "the rubble pile still limits the number of loose bodies");
+}
+
+#[test]
+fn a_stone_broken_by_impact_leaves_smaller_moving_pieces() {
+    let mut w = World::lab_walls(5, Biome::Stone, 1);
+    let n = w.wall_laid(7, 8);
+    let mut b = w.floor.walls.of[n].blocks.iter().filter(|b| b.of == Stuff::Stone && b.volume() < HEAP * WHOLE)
+        .max_by(|a, b| a.volume().against(&b.volume())).unwrap().clone();
+    let [x, y, _] = b.mid();
+    w.floor.open_up(x.floor() as i32, y.floor() as i32, 0, 0.);
+    let size = [0, 1, 2].map(|k| (b.to[k] - b.from[k]) as i32);
+    let mut fell = w.clone();
+    fell.wall_drops(&b, (x, y), size);
+    assert_eq!(fell.lost.len(), 1, "support alone releases the stone");
+    b.sound = 0.;
+    b.shove = (2., 0.);
+    w.wall_drops(&b, (x, y), size);
+    w.lost_step();
+    assert!(w.lost.len() >= 2, "the impact should release several pieces");
+    assert!(w.lost.iter().all(|l| l.body.left < fell.lost[0].body.left && !l.rests));
+    assert!(w.lost.windows(2).any(|p| p[0].v != p[1].v), "pieces fly apart");
 }
