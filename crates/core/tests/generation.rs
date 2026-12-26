@@ -402,8 +402,8 @@ fn the_same_seed_is_the_same_floor_everywhere() {
         for s in &f.springs { eat(s.x as u32); eat(s.y as u32); }
         for m in &f.made { eat(m.what as u32); eat(m.room as u32); eat(m.smith.map_or(0, |i| i as u32 + 1)); for l in &m.lies { eat(l.stuff as u32); eat((l.x * 100.) as u32); eat((l.y * 100.) as u32); eat((l.much * 100.) as u32); } }
     } }
-    // Every room is cut from its purpose and the ground.
-    assert_eq!(h, 0x9a159e8b, "{h:#010x}");
+    // The fingerprint includes the Old Engine and the Crystal Cellar's paved conductor.
+    assert_eq!(h, 0x84c4d949, "{h:#010x}");
 }
 
 /// Somebody who comes back does not go the way they went: neither from one run to the next nor from one floor to the one below.
