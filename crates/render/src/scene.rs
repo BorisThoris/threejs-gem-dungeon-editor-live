@@ -540,7 +540,7 @@ impl Scene {
                 // They go up into the wall over them, and that hides them.
                 Bars if s.world.is_none_or(|w| w.prop(t.id).is_none()) => out.put(still(gem_core::cages::made(t), [x, y, g + gem_core::cages::lift(t)], t.face)),
                 Banner => out.put(banner(s.world, t, g)),
-                Shopkeeper => out.put(Pose { t: s.time * 0.6, ..still(Figure::Shopkeeper, [x, y, g], t.face) }),
+                Shopkeeper => out.put(shopkeeper(s.world, t, g, s.alpha)),
                 _ if self.flames.has(t.id as u64) => self.flames.draw(t.id as u64, s.cam.eye, 1., &mut out.live),
                 Vein if veins => { let o = t.out(); self.glint(s, x + o.0 * 0.2, y + o.1 * 0.2, g + 1.25, t.id, 0.55, 6., [130, 235, 255], 1.); }
                 // One that has been struck has a body, and is drawn with those.
@@ -945,6 +945,28 @@ pub(crate) fn hangs(f: &Floor, [x, y, z]: V3, yaw: f32) -> (f32, f32) {
     let at = |k: f32| (x + (c * 0.3 + s * 0.32) * k, y + (s * 0.3 - c * 0.32) * k);
     (1..=8).rev().map(|k| at(k as f32 / 8.)).find(|p| free(p) && clear(f, x, y, p.0, p.1, false)).unwrap_or((x, y))
 }
+/// The trader attends to the closest visitor they can see across the counter.
+fn shopkeeper(world: Option<&World>, t: &Thing, ground: f32, alpha: f32) -> Pose {
+    let mut pose = still(Figure::Shopkeeper, [t.x, t.y, ground], t.face);
+    let Some(w) = world else { return pose };
+    const ACROSS: f32 = 2. * USE_REACH;
+    let (a, b) = t.out();
+    let visitor = w.everybody().filter(|(_, p)| p.stands()).filter_map(|(_, p)| {
+        let x = p.px + (p.x - p.px) * alpha;
+        let y = p.py + (p.y - p.py) * alpha;
+        let (dx, dy) = (x - t.x, y - t.y);
+        let forward = dx * a + dy * b;
+        let distance = dx * dx + dy * dy;
+        (forward > 0. && distance < ACROSS * ACROSS && clear(&w.floor, x, y, t.x, t.y, false))
+            .then(|| (distance, (dy * a - dx * b).atan2(forward)))
+    }).min_by(|a, b| a.0.total_cmp(&b.0));
+    if let Some((distance, turn)) = visitor {
+        pose.t = 1. - distance.sqrt() / ACROSS;
+        pose.face += turn.clamp(-0.65, 0.65) * pose.t;
+    }
+    pose
+}
+
 /// The gust travels with the sky. Under a roof the cloth follows the pull of a crack or leak;
 /// in still air it shares the cached resting pose.
 fn banner(world: Option<&World>, t: &Thing, ground: f32) -> Pose {
@@ -1048,6 +1070,35 @@ mod tests {
     use super::*;
     use gem_core::map::SOLID;
     use gem_core::nav;
+
+    #[test]
+    fn the_shopkeeper_turns_to_a_visible_customer_and_rests_without_one() {
+        let mut w = World::lab_glade(1, Default::default());
+        let mut t = w.floor.add_thing(ThingKind::Shopkeeper, 18.5, 17.5, 0).clone();
+        t.face = 0.;
+        let place = |w: &mut World, x, y| { (w.player.x, w.player.y, w.player.px, w.player.py) = (x, y, x, y); };
+        let draw = |w: Option<&World>| shopkeeper(w, &t, 0., 1.);
+        let rest = draw(None);
+        assert_eq!((rest.face, rest.t), (0., 0.));
+
+        place(&mut w, 20.5, 18.25);
+        let first = draw(Some(&w));
+        assert!(first.face > 0. && first.t > 0.);
+        let bones = |p: Pose| { let mut out = vec![]; gem_matter::pose(p.f, p.act, p.t, &mut out); out };
+        assert_ne!(bones(first), bones(rest));
+
+        let other = w.joins(gem_core::data::Delver::ALL[0]).unwrap();
+        w.by(other, |w| place(w, 19.9, 16.9));
+        let closer = draw(Some(&w));
+        assert!(closer.face < 0. && closer.t > first.t);
+        w.by(other, |w| w.player.lives = 0);
+        assert_eq!(draw(Some(&w)).face, first.face);
+
+        let between = w.floor.idx(19.5, 17.5);
+        w.floor.flags[between] |= OPAQUE;
+        let hidden = draw(Some(&w));
+        assert_eq!((hidden.face, hidden.t), (rest.face, rest.t));
+    }
 
     #[test]
     fn only_air_moves_the_banner_and_its_rod_stays_fixed() {

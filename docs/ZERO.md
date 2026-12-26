@@ -36,7 +36,6 @@ that goes by the name of a thing or a place (21, 22, 57 to 59), and a noise that
 | 44 | The shade under trees | zero3 |
 | 45 | Leaves off trees, pollen, and what flies over flowers | zero3 |
 | 49 | Wet and poisoned bodies | stuffs |
-| 50 | The shopkeeper moves by the clock | season19 |
 | 52 | A ward, a wisp and the glint of a vein | myth |
 | 53 | The dust in the Sentry's fan of light | beings |
 | 54 | The shadow under things: one circle a kind | speed4 |
@@ -181,6 +180,6 @@ are packed or told apart, the camera, the time a pose is at, and the noise itsel
 | lib.rs | 21 | 0 |
 | pack_motion.rs | 3 | 0 |
 | pages.rs | 1 | 0 |
-| scene.rs | 24 | 21, 50, 52, 57, 59 |
+| scene.rs | 23 | 21, 52, 57, 59 |
 | streams.rs | 10 | 0 |
 | swarm.rs | 7 | 0 |
