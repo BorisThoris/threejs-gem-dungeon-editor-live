@@ -383,7 +383,7 @@ fn a_run_with_a_hole_goes_on_after_it_was_saved() {
 fn the_gate_stair_opens_into_the_same_world_for_players_and_matter() {
     use gem_core::map::ThingKind;
     use gem_matter::Stuff;
-    for seed in [0, 1, 3, 5, 7, 11, 24, 61] {
+    for seed in [0, 1, 2, 3, 5, 7, 11, 24, 40, 61] {
         let mut w = World::above(seed, Delver::ALL[0]);
         let stair = w.floor.things.iter().find(|t| t.kind == ThingKind::Stairs && t.n == 0).unwrap();
         let (x, y) = (stair.x + 0.5, stair.y.floor());
@@ -395,17 +395,8 @@ fn the_gate_stair_opens_into_the_same_world_for_players_and_matter() {
         let under = w.links().lie(h.under);
         let [a, b, z] = under.local_of([x, y + 1.5, hgt]);
         assert_eq!(w.place_within(h.under, |w| w.floor.stands_at([a, b, z + 0.1]).is_none()), Some(true));
-        let ledges = [(a, b), (a, b - 1.), (a - 1., b - 1.), (a - 1., b), (a - 2., b)];
-        assert_eq!(w.place_within(h.under, |w| {
-            ledges.windows(2).all(|p| {
-                let (i, j) = (w.floor.idx(p[0].0, p[0].1), w.floor.idx(p[1].0, p[1].1));
-                match w.floor.feet(i, j) {
-                    gem_core::heights::Go::Walk => true,
-                    gem_core::heights::Go::Drop(h) => h <= LEDGES.1 + 0.01,
-                    _ => false,
-                }
-            })
-        }), Some(true), "seed {seed}: the ledges give a walkable route into the chamber");
+        assert_eq!(w.place_within(h.under, |w| gate_egress(&w.floor, a, b)), Some(true),
+            "seed {seed}: the ledges give a walkable route into the chamber");
         let wet = holds(&mut w, h.under, Stuff::Water);
         w.lab_pour(Stuff::Water, x, y + 1.5);
         let stone = gem_matter::Figure::Roundstone;
@@ -435,6 +426,41 @@ fn the_gate_stair_opens_into_the_same_world_for_players_and_matter() {
         let back = World::resume(&w.save_exact()).expect("the linked gate survives reload");
         assert_eq!(back.links().holes, w.links().holes);
     }
+}
+
+/// From the landing below the east tread, round the lower ledges and into the room.
+fn gate_egress(f: &gem_core::map::Floor, a: f32, b: f32) -> bool {
+    let ledges = [(a, b), (a, b - 1.), (a - 1., b - 1.), (a - 1., b), (a - 2., b)];
+    ledges.windows(2).all(|p| {
+        let (i, j) = (f.idx(p[0].0, p[0].1), f.idx(p[1].0, p[1].1));
+        match f.feet(i, j) {
+            gem_core::heights::Go::Walk => true,
+            gem_core::heights::Go::Drop(h) => h <= LEDGES.1 + 0.01,
+            _ => false,
+        }
+    })
+}
+
+#[test]
+fn the_generated_gate_has_a_landing_across_seeds() {
+    if !gem_asked::all("the gate fits across 64 generated yards") { return; }
+    use gem_core::map::ThingKind;
+    let missing: Vec<_> = (0..64).filter(|&seed| {
+        let mut w = World::above(seed, Delver::ALL[0]);
+        let stair = w.floor.things.iter().find(|t| t.kind == ThingKind::Stairs && t.n == 0).unwrap();
+        let mouth = (stair.x.floor() as i32 - 1, stair.y.floor() as i32);
+        w.set_breaks(true);
+        let Some(h) = w.links().holes.iter().find(|h| (h.x, h.y) == mouth).copied() else { return true };
+        let (x, y) = (h.x as f32 + 1.5, h.y as f32 + 1.5);
+        let lip = w.floor.bare_at(x, y + 1.);
+        let lie = w.links().lie(h.under);
+        let [a, b, _] = lie.local_of([x, y, 0.]);
+        w.place_within(h.under, |w| {
+            let landing = lie.world_of([a, b, w.floor.bare_at(a, b)])[2];
+            !(0. ..=4.).contains(&(lip - landing)) || !gate_egress(&w.floor, a, b)
+        }).unwrap_or(true)
+    }).collect();
+    assert!(missing.is_empty(), "gate shaft has no safe landing and egress for seeds {missing:?}");
 }
 
 #[test]

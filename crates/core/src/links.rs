@@ -29,6 +29,9 @@ use crate::tuning::{DT, EYE_H, ether::GRAINS_MAX, lie::CELLS, links::*, wet::DRO
 use gem_matter::{Stuff, V, bank::runs};
 use std::mem::take;
 
+/// The chamber tile beside the last ledge of the gate shaft.
+pub(crate) const GATE_EGRESS: (i32, i32) = (-1, 1);
+
 /// A way through from one place down into another: tiles of the country, and the height between them, in cells.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub struct Hole { pub over: PlaceId, pub under: PlaceId, pub x: i32, pub y: i32, pub w: i32, pub h: i32, pub at: i32 }
@@ -741,7 +744,7 @@ impl World {
     fn gate_shaft(&mut self, below: &mut Lifted, lie: Lie) -> Option<Hole> {
         let (x, y) = self.floor.gate_mouth()?;
         let (a, b) = lie.under(x, y);
-        if !crate::lie::gate_landing(&below.floor, a, b) { return None; }
+        if !crate::lie::gate_landing(&below.floor, a, b, None) { return None; }
         let ledges = [(1, 1, 0), (1, 0, 0), (0, 0, 1), (0, 1, 2)];
         let sill = self.floor.bare_at(x as f32 + 0.5, y as f32 + 2.5);
         let at = ((sill - SLAB) * CELLS as f32).floor() as i32;
@@ -758,6 +761,11 @@ impl World {
             below.floor.ground[down] = bed.larger(high - LEDGES.0 - n as f32 * LEDGES.1);
             below.floor.opened.push(down);
         }
+        // The last ledge can be higher than the chamber's original headroom.
+        let exit = ((b + GATE_EGRESS.1) * below.floor.w + a + GATE_EGRESS.0) as usize;
+        let last = below.floor.ground[((b + 1) * below.floor.w + a) as usize];
+        below.floor.ceil[exit] = below.floor.ceil[exit].larger(last + crate::heights::HEAD + gem_matter::GRAIN);
+        below.floor.opened.push(exit);
         Some(Hole { over: self.floor.place, under: below.floor.place, x, y, w: 2, h: 2, at })
     }
 

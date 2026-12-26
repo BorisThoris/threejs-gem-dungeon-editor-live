@@ -71,9 +71,20 @@ impl Floor {
             best.map(|b| b.1)
         })
     }
+    fn front_foot(&self) -> Option<Foot> {
+        usize::try_from(self.room_of(self.start.0, self.start.1)).ok().and_then(|r| self.bare_wall(r, false))
+    }
+
+    /// The return stair is added during world setup, after the landing survey.
+    pub(crate) fn front_stair_tile(&self) -> Option<(i32, i32)> {
+        let placed = self.things.iter().find(|t| t.kind == ThingKind::Stairs && t.n == UP && !t.gone);
+        let (x, y) = if let Some(t) = placed { (t.x, t.y) } else { let f = self.front_foot()?; (f.x, f.y) };
+        Some((x.floor() as i32, y.floor() as i32))
+    }
+
     /// Lets the stair of a way out of a wall, and says where one stands at its foot and which way one looks there.
     fn cut_foot(&mut self, by: usize) -> Option<(f32, f32, f32)> {
-        let Foot { x, y, out, room } = if by == 0 { usize::try_from(self.room_of(self.start.0, self.start.1)).ok().and_then(|r| self.bare_wall(r, false)) } else { self.back_room() }?;
+        let Foot { x, y, out, room } = if by == 0 { self.front_foot() } else { self.back_room() }?;
         let t = self.add_thing(ThingKind::Stairs, x, y, room);
         (t.n, t.face) = (UP + by as i32, out.1.arctangent2(out.0));
         let face = t.face;

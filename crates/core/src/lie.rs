@@ -75,17 +75,20 @@ fn work(f: &Floor, plot: &Plot, (x, y): (i32, i32), (a, b): (i32, i32)) -> Vec<(
     const EACH: i32 = TILE / CELLS;
     let mid = |c: i32| c * EACH + EACH / 2;
     let g = [x * TILE + mid(a), y * TILE + mid(b)];
-    let first = |v: i16| (v as i32 - EACH / 2 + EACH - 1).div_euclid(EACH);
-    f.walls.left(w).filter(|s| (0..2).all(|k| (s.from[k] as i32..s.to[k] as i32).contains(&g[k]))).map(|s| (first(s.from[2]), first(s.to[2]))).filter(|r| r.0 < r.1).collect()
+    let first = |v: i32| (v - EACH / 2 + EACH - 1).div_euclid(EACH);
+    f.walls.left(w).filter(|s| (0..2).all(|k| (s.from[k] as i32..s.to[k] as i32).contains(&g[k]))).flat_map(|s| {
+        let (lo, hi) = ([g[0], g[1], s.from[2] as i32], [g[0] + 1, g[1] + 1, s.to[2] as i32]);
+        f.walls.grain_sections((lo, hi)).into_iter().map(|(lo, hi)| (first(lo[2]), first(hi[2])))
+    }).filter(|r| r.0 < r.1).collect()
 }
 
 /// A shaft can land in the starting chamber when its four ledges and an exit share dry, level ground.
-pub(crate) fn gate_landing(f: &Floor, x: i32, y: i32) -> bool {
+pub(crate) fn gate_landing(f: &Floor, x: i32, y: i32, reserved: Option<(i32, i32)>) -> bool {
     let Some(first) = at(f, x, y) else { return false };
     let room = f.room_at[f.idx(f.start.0, f.start.1)];
-    room >= 0 && [(0, 0), (1, 0), (0, 1), (1, 1), (-1, 1)].into_iter().all(|(a, b)| {
+    room >= 0 && [(0, 0), (1, 0), (0, 1), (1, 1), crate::links::GATE_EGRESS].into_iter().all(|(a, b)| {
         let q = (x + a, y + b);
-        at(f, q.0, q.1).is_some_and(|i| f.tiles[i] == Tile::Floor && f.room_at[i] == room
+        Some(q) != reserved && at(f, q.0, q.1).is_some_and(|i| f.tiles[i] == Tile::Floor && f.room_at[i] == room
             && f.ground[i] == f.ground[first] && f.flags[i] & SOLID == 0 && f.door_at[i] < 0
             && !f.things.iter().any(|t| !t.gone && tile((t.x, t.y)) == q))
     })
@@ -121,11 +124,12 @@ impl<'a> Whole<'a> {
                 .filter(|i| f.tiles[*i] == Tile::Floor && f.flags[*i] & SOLID == 0 && f.room_at[*i] >= 0).count()
         };
         let mouth = self.places[0].1.gate_mouth();
+        let stair = mouth.and_then(|_| f.front_stair_tile());
         let landing = |m: &(i32, i32)| {
             mouth.is_some_and(|(x, y)| {
                 let lie = Lie { by: tile(f.start), at: (gate.0 + m.0, gate.1 + m.1), nought: 0 };
                 let (x, y) = lie.under(x, y);
-                gate_landing(f, x, y)
+                gate_landing(f, x, y, stair)
             })
         };
         let m = all.iter().find(|m| landing(m) && dry(m) >= LANDS)
@@ -277,4 +281,21 @@ impl Pole<'_> {
         if self.built.is_some_and(|b| z >= b) { return Stands::Built(self.land); }
         self.ground.under(z, tall * (64 / CELLS), self.soil).map_or(sky, Stands::Ground)
     }
+}
+
+#[test]
+fn a_chipped_wall_leaves_air_in_the_world_column() {
+    use crate::{World, building::Chip};
+    let mut w = World::lab_land(crate::land::LAND);
+    let (x, y) = (47, 48);
+    let (a, b, z) = (x * CELLS + CELLS - 1, y * CELLS + 1, (crate::land::YARD_H as i32 + 1) * CELLS);
+    let at = [a, b, z].map(|v| (v as f32 + 0.5) / CELLS as f32);
+    let query = |f: &Floor| Whole::new(f.seed, f).stands(a, b, z);
+    assert_eq!(query(&w.floor), Stands::Built(w.floor.place));
+    assert!(w.floor.stands_at(at).is_some());
+    let chip = Chip { side: 0, along: (1.5 / CELLS as f32), h: at[2], r: 0.18 };
+    assert!(w.wall_grains(x, y, chip).iter().sum::<u32>() > 0);
+    assert!(w.floor.stands_at(at).is_none());
+    assert_eq!(query(&w.floor), Stands::Air(w.floor.place));
+    assert_eq!(Whole::new(w.floor.seed, &w.floor).stands(a - 1, b, z), Stands::Built(w.floor.place));
 }
