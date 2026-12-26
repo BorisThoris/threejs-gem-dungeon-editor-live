@@ -97,7 +97,7 @@ fn the_yard_is_shut_and_has_three_ways_out() {
         let lost = (0..f.tiles.len()).filter(|&i| f.tiles[i].open() && f.flags[i] & SOLID == 0 && d[i] == u16::MAX).count();
         let all = d.iter().filter(|d| **d < u16::MAX).count();
         assert!(all > 4000 && lost * 100 < all, "{lost} tiles cannot be got to, of {all}");
-        println!("{way:?}: {all} tiles; to the second way down {} steps; furthest {}", d[id(&f, WAYS[1])], d.iter().filter(|d| **d < u16::MAX).max().unwrap());
+        println!("{way:?}: {all} tiles; to the second way down {} steps; furthest {}", d[id(&f, ways(f.seed)[1])], d.iter().filter(|d| **d < u16::MAX).max().unwrap());
     }
 }
 
@@ -121,7 +121,7 @@ fn the_hollow_behind_the_fall_is_dry_and_can_be_walked_to() {
     // The stream's bed goes nowhere uphill.
     let n = 200; let mut last = f32::MAX;
     for k in 0..=n {
-        let t = k as f32 / n as f32 * 3.; let i = (t as usize).min(2); let (a, b) = (country::STREAM[i + 2], country::STREAM[i + 3]);
+        let t = k as f32 / n as f32 * 3.; let i = (t as usize).min(2); let path = country::stream(f.seed); let (a, b) = (path[i + 2], path[i + 3]);
         let g = f.ground[id(&f, (a.0 + (b.0 - a.0) * (t - i as f32), a.1 + (b.1 - a.1) * (t - i as f32)))];
         if k > 40 { assert!(g <= last + 0.05, "uphill at {k}: {last} to {g}"); }
         last = last.min(g).max(if k <= 40 { g } else { f32::MIN });
@@ -220,7 +220,7 @@ fn each_way_goes_both_ways() {
         let k = stair(&w, UP + by as i32);
         w.player.gems = 3;
         take(&mut w, k);
-        assert!(w.is_above() && (w.player.x - WAYS[by].0).hypot(w.player.y - WAYS[by].1) < 0.5 && w.phase == Phase::Descend);
+        assert!(w.is_above() && (w.player.x - ways(seed)[by].0).hypot(w.player.y - ways(seed)[by].1) < 0.5 && w.phase == Phase::Descend);
         // A second time is another dungeon, with what one starts with.
         let k = stair(&w, 0);
         for _ in 0..240 { w.step(&Input::default()); }
@@ -245,7 +245,7 @@ fn an_opened_wall_stays_open() {
     let k = stair(&w, gem_core::ways::UP + 1);
     take(&mut w, k);
     let d = w.floor.steps(START);
-    assert!(d[id(&w.floor, WAYS[1])] < u16::MAX, "the crates are back: {:?}", w.ways);
+    assert!(d[id(&w.floor, ways(w.floor.seed)[1])] < u16::MAX, "the crates are back: {:?}", w.ways);
 }
 
 /// A floor of a run that did not begin above is just what it was.
@@ -319,7 +319,7 @@ fn the_country_is_born_from_its_seed() {
     for seed in gem_asked::seeds(180).map(|k| k.wrapping_mul(0x9e37_79b9)).chain([0, 7, u32::MAX]) {
         let f = Floor::land(seed);
         let d = walked(&f, &STACKED);
-        for p in WAYS { assert_ne!(d[id(&f, p)], u16::MAX, "seed {seed}: no way to {p:?}"); }
+        for p in ways(seed) { assert_ne!(d[id(&f, p)], u16::MAX, "seed {seed}: no way to {p:?}"); }
         for r in &f.rooms { assert!((0..d.len()).any(|i| f.room_at[i] == r.id as i16 && d[i] < u16::MAX), "seed {seed}: no way to {}", r.name); }
         assert_eq!(f.things.iter().filter(|t| t.kind == ThingKind::Lamppost).count(), 2, "seed {seed}");
         for tile in [Tile::Void, Tile::Wall, Tile::Water] {
@@ -345,4 +345,28 @@ fn returning_and_reloading_find_the_same_country() {
         assert_eq!(w.floor.ground, first.ground);
     }
     assert_ne!(w.seed, first.seed);
+}
+
+#[test]
+fn the_stream_and_the_trade_route_reach_their_destinations() {
+    let mut broken = vec![];
+    for seed in gem_asked::seeds(240).chain([0, 6, 7, LAND, 69, u32::MAX]) {
+        let w = World::above(seed, Delver::ALL[0]);
+        let f = &w.floor;
+        if w.streams.arrives(f) <= 0.1 {
+            let ends: Vec<_> = w.streams.reaches.iter().filter(|r| r.to.is_none()).map(|r| (r.at as i32 % W, r.at as i32 / W, r.z)).collect();
+            broken.push(format!("seed {seed}: no water reaches the lake, ends {ends:?}, {} reaches", w.streams.reaches.len()));
+        }
+        for p in &folk::PEOPLE {
+            let path = f.steps(p.day[0].at);
+            for t in p.day {
+                let i = id(f, t.at);
+                if !f.tiles[i].open() || f.flags[i] & SOLID != 0 || path[i] == u16::MAX { broken.push(format!("seed {seed}: {} cannot get to {:?}", p.name, t.at)); }
+            }
+        }
+        let sill = house::WINDOW.1 as f32 + 0.5;
+        let fire = house::HEARTH;
+        if !nav::clear(f, 75.5, sill, fire.0, fire.1, false) { broken.push(format!("seed {seed}: no sight of the fire, street, sill and hearth at {:?}", (75..=81).map(|x| f.ground_at(x as f32 + 0.5, sill)).collect::<Vec<_>>())); }
+    }
+    assert!(broken.is_empty(), "{}", broken.join("\n"));
 }

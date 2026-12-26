@@ -86,7 +86,10 @@ impl Floor {
         // The ground dips where the door is: its sill is as high as the room, or nobody gets out.
         let room = self.ground[(LODGE_DOOR.1 * self.w + LODGE_DOOR.0 - 1) as usize];
         self.plot(LODGE_DOOR.0, LODGE_DOOR.1, Spot::Village, room, floor + 2.5);
-        self.plot(WINDOW.0, WINDOW.1, Spot::Village, floor + 0.9, floor + 2.);
+        // The street may fall away from the hearth. Lower the sill with it, leaving the room dry.
+        let street = self.ground[(WINDOW.1 * self.w + WINDOW.0 - 4) as usize];
+        let sill = (0.8 - (room - street).larger(0.) * 0.5).clamp(0.25, 0.8);
+        self.plot(WINDOW.0, WINDOW.1, Spot::Village, room + sill, floor + 2.);
         // Light goes through it, and nobody.
         self.flags[(WINDOW.1 * self.w + WINDOW.0) as usize] = SOLID;
         // He keeps what grows from standing in the light.

@@ -9,7 +9,7 @@ use gem_matter::same::Same;
 use gem_matter::same::Alike;
 use crate::ether::Mind;
 use crate::ground::What;
-use crate::land::WAYS;
+use crate::land::ways;
 use crate::map::*;
 use crate::nav;
 use crate::places::{Lifted, PlaceId};
@@ -89,7 +89,7 @@ impl World {
     /// Where one comes in, and which way one looks there: at the foot of the stair one took, or before its head in the open.
     pub(crate) fn comes_in(&mut self, from: u32) -> (f32, f32, f32) {
         let by = self.ways.by as usize;
-        if self.depth == 0 { let (x, y) = WAYS[by]; return (x, y, -std::f32::consts::FRAC_PI_2); }
+        if self.depth == 0 { let (x, y) = ways(self.floor.seed)[by]; return (x, y, -std::f32::consts::FRAC_PI_2); }
         if from == 0 && DEEP[by] == self.depth && let Some((x, y, face)) = self.floor.foot_of_way(by) { return (x, y, face); }
         // Down the stair from the floor above.
         let f = &self.floor;

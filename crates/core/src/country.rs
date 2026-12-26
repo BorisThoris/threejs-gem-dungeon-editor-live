@@ -4,10 +4,22 @@
 use gem_matter::same::Same;
 use gem_matter::same::Alike;
 use crate::ravine;
-use crate::land::{H, SLOPE, TOWER_H, W, YARD_H, lumps, smooth};
+use crate::land::{H, SLOPE, TOWER_H, W, YARD_H, dice, lumps, smooth};
 
 /// Where the stream rises, falls, and goes to the lake. Downhill all the way.
 pub const STREAM: [(f32, f32); 6] = [(77., 9.), (77., 14.5), (77., 18.5), (75., 23.5), (78., 29.5), (82., 38.)];
+/// A runnel across the valley floor, with its spring on the shelf and its mouth in the lake.
+pub fn stream(seed: u32) -> [(f32, f32); 6] {
+    let mut path = STREAM;
+    for (i, p) in path.iter_mut().enumerate().skip(3) {
+        p.0 += (dice(seed, -82, i as i32) - 0.5) * 4.;
+    }
+    path
+}
+/// The keeper's three stations must all fit inside the surviving ring of stone.
+pub fn tower(seed: u32) -> (i32, i32) {
+    (55 + i32::from(dice(seed, -81, 0) > 0.5), 16 + i32::from(dice(seed, -81, 1) > 0.5))
+}
 /// How high its bed is at each of them.
 const BED: [f32; 6] = [7.5, 7.3, 3.2, 2.5, 1.4, -0.5];
 /// The rock it springs on: x, y, width, depth. Over its south side it falls.
@@ -34,7 +46,7 @@ pub fn depth(lake: f32) -> f32 { 2.4 * smooth(1. - lake) + 0.2 }
 fn over(a: f32, b: f32, soft: f32) -> f32 { let h = (0.5 + 0.5 * (a - b) / soft).clamp(0., 1.); b + (a - b) * h + soft * h * (1. - h) }
 fn under(a: f32, b: f32, soft: f32) -> f32 { -over(-a, -b, soft) }
 /// Where nothing grows that would hide the stream, its fall, or the first look at the lake from the yard's east gap.
-pub(crate) fn bare(x: f32, y: f32) -> bool { along((x, y), &STREAM[..3]).0 < 5. || along((x, y), &STREAM[2..]).0 < 2. || (65. ..77.).contains(&x) && (49. ..56.).contains(&y) }
+pub(crate) fn bare(seed: u32, x: f32, y: f32) -> bool { along((x, y), &STREAM[..3]).0 < 5. || along((x, y), &stream(seed)[2..]).0 < 2.5 || (65. ..77.).contains(&x) && (49. ..56.).contains(&y) }
 /// How far a point is from a line through some others, and how far along: in pieces, and parts of one.
 pub(crate) fn along(at: (f32, f32), line: &[(f32, f32)]) -> (f32, f32) {
     let mut best = (f32::MAX, 0.);
@@ -62,13 +74,18 @@ pub fn height(seed: u32, x: i32, y: i32, lake: f32, inland: f32) -> f32 {
     // The yard on its shoulder, and the watch hill over it.
     let (a, b) = ((46. - at.0).larger(at.0 - 66.).larger(0.), (36. - at.1).larger(at.1 - 62.).larger(0.));
     h = over(h, YARD_H - 0.3 * (a.hypotenuse(b) - 0.5).larger(0.), 0.8);
-    h = over(h, TOWER_H - (SLOPE - 0.05) * (far((56., 17.)) - 6.5).larger(0.) - 0.6 * roll(13, 6.) * smooth((far((56., 17.)) - 7.) / 4.), 1.);
+    let (tx, ty) = tower(seed);
+    h = over(h, TOWER_H - (SLOPE - 0.05) * (far((tx as f32, ty as f32)) - 6.5).larger(0.) - 0.6 * roll(13, 6.) * smooth((far((tx as f32, ty as f32)) - 7.) / 4.), 1.);
     // West of it a long ridge with a saddle where the road goes over, and another in the north-east.
-    let (off, k) = along(at, &[(32., 41.), (35., 52.), ELDERS[0]]);
+    let shift = |k| (dice(seed, -80, k) - 0.5) * 9.;
+    let (off, k) = along(at, &[(32. + shift(0), 41. + shift(1)), (35. + shift(2), 52.), ELDERS[0]]);
     h = over(h, 4.3 - 1.5 * smooth(1. - (at.1 - 51.).abs() / 6.) - (SLOPE - 0.05) * (off - 1.2 - 1.8 * smooth(k - 1.)).larger(0.), 0.8);
     h = over(h, 6. - (SLOPE - 0.03) * (along(at, &[(65., 19.), ELDERS[1], (67., 30.)]).0 - 2.).larger(0.), 0.7);
     h = over(h, 2.7 - 0.25 * (far(ELDERS[2]) - 3.).larger(0.), 0.6);
-    for p in DIPS { h -= 0.7 * smooth(1.4 - far(p) / 2.6); }
+    for (i, p) in DIPS.into_iter().enumerate() {
+        let center = (p.0 - shift(3 + 2 * i as i32).abs() * 0.55, p.1 + shift(4 + 2 * i as i32) * 0.6);
+        h -= 0.7 * smooth(1.4 - far(center) / 2.6);
+    }
     // Low and even, where something is to lie.
     let even = |h: f32, to: f32, (l, t, r, b): (f32, f32, f32, f32)| { let d = (l - at.0).larger(at.0 - r).larger(0.).hypotenuse((t - at.1).larger(at.1 - b).larger(0.)); h + (to - h) * smooth(1. - d / 6.) };
     h = even(h, 1.6, (73., 59., 85., 67.));
@@ -79,7 +96,7 @@ pub fn height(seed: u32, x: i32, y: i32, lake: f32, inland: f32) -> f32 {
     h = even(h, ravine::HEADS.1, ravine::HEADS.0);
     if let Some(deep) = ravine::floor(x, y) { return deep; }
     // The valley: its water has cut down into whatever was there.
-    let (off, k) = along(at, &STREAM[2..]);
+    let (off, k) = along(at, &stream(seed)[2..]);
     let i = (k as usize).min(2);
     let bed = BED[i + 2] + (BED[i + 3] - BED[i + 2]) * (k - i as f32);
     let basin = far(STREAM[2]);

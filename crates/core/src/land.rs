@@ -60,10 +60,21 @@ pub const HEAPS: [(Stuff, f32, f32, f32); 3] = [(Stuff::Sand, 62.8, 45.2, 14.), 
 const SAND_BY: (f32, f32) = (60.5, 45.5);
 /// Where somebody stands who begins here, looking at the way down.
 pub const START: (f32, f32) = (56., 53.5);
-/// In front of each way down, by `Thing::n` of its stair.
+/// The gate and the districts of the back stairs. Use `ways` for their actual positions.
 pub const WAYS: [(f32, f32); 3] = [(56., 41.), (94., 23.), (91.5, 69.5)];
-/// The way into the cave, for tests and tools.
-pub const CAVE_MOUTH: (f32, f32) = (93.5, 33.5);
+/// In front of the stairs, by their number. The same survey is used when a sleeping
+/// floor wakes, a checkpoint is read, and a new dungeon opens under the old sky.
+pub fn ways(seed: u32) -> [(f32, f32); 3] {
+    let mut at = WAYS;
+    at[1].0 += (dice(seed, -83, 1) * 7.).floor() - 4.;
+    at[1].1 += (dice(seed, -83, 2) * 5.).floor() - 2.;
+    at[2].0 += (dice(seed, -83, 3) * 4.).floor();
+    at
+}
+/// The passage bends back towards the lake as it comes out into daylight.
+pub fn cave_mouth(seed: u32) -> (f32, f32) {
+    (ways(seed)[1].0 + (dice(seed, -83, 4) * 5.).floor() - 1.5, 33.5)
+}
 /// The cracked stones in the yard's west wall; the crates in the gap in the south one; the statue in the east one.
 pub const CRACKED: [(i32, i32); 2] = [(47, 49), (47, 50)];
 pub const STACKED: [(f32, f32); 2] = [(60.5, 57.5), (61.5, 57.5)];
@@ -155,13 +166,14 @@ impl Lie {
         let u = (x as f32 - 86. - 2. * vary(0)) / (11.5 + 2. * vary(1));
         let v = (y as f32 - 45. - vary(2)) / (9. + 2. * vary(3));
         // The outflow ends in the lake even on a narrow northern shore.
-        let mouth = country::STREAM[5];
+        let mouth = country::stream(self.seed)[5];
         let pool = (x as f32 - mouth.0).hypotenuse(y as f32 - mouth.1) / 3.;
         (u.hypotenuse(v) + (lumps(self.seed ^ 2, x, y, 6.) - 0.5) * 0.3).smaller(pool)
     }
     /// Rock too steep to walk on, and how high it stands.
     fn crag(&self, x: i32, y: i32) -> Option<f32> {
         // Falling water keeps its shelf and its basin open, and the ravine its floor.
+        if (70..=86).contains(&x) && (15..=38).contains(&y) && country::along((x as f32 + 0.5, y as f32 + 0.5), &country::stream(self.seed)[2..]).0 < 2. { return None; }
         if on_shelf(x, y) || (74..=79).contains(&x) && (15..=22).contains(&y) || ravine::floor(x, y).is_some() { return None; }
         let rough = lumps(self.seed ^ 3, x, y, 5.);
         let (fx, fy) = (x as f32, y as f32);
@@ -183,7 +195,7 @@ impl Lie {
         }
         // The roof of the deep stair reaches into the mountain. Its outer face and
         // the spur beside the warm spring follow the same fractures as the rim.
-        let (cx, cy) = WAYS[1];
+        let (cx, cy) = ways(self.seed)[1];
         let crag = ((fx - cx) / (10. + 4. * dice(self.seed, -1, 0))).hypotenuse((fy - cy) / 9.);
         let spur = ((fx - country::CRACK.0 - 6.) / 7.).hypotenuse((fy - country::CRACK.1) / 6.);
         let d = crag.smaller(spur) + (rough - 0.5) * 0.45;
@@ -250,7 +262,7 @@ impl Floor {
         f.roads();
         f.wash_and_wear();
         f.settle();
-        let (x, y) = country::STREAM[0];
+        let (x, y) = country::stream(seed)[0];
         f.springs.push(crate::stream::Spring { x: x as i32 - 1, y: y as i32, wide: 2, high: None });
         f.furnish();
         f.strew();
@@ -315,12 +327,14 @@ impl Floor {
     /// Under the eastern crag, from the lake's shore to the other way down.
     fn build_cave(&mut self) {
         let mut rng = dice_for(self.seed, "cave");
-        let (goal, end) = (WAYS[1].0 as i32, WAYS[1].1 as i32);
-        let mut x = CAVE_MOUTH.0 as i32;
+        let (cx, cy) = ways(self.seed)[1];
+        let (goal, end) = (cx as i32, cy as i32);
+        let mouth = cave_mouth(self.seed);
+        let mut x = mouth.0 as i32;
         let mut cuts = Vec::new();
-        for y in (end..=CAVE_MOUTH.1 as i32 + 1).rev() {
+        for y in (end..=mouth.1 as i32 + 1).rev() {
             let reach = (y - end).min(3);
-            if y < CAVE_MOUTH.1 as i32 { x = (x + rng.int(-1, 1)).clamp(goal - reach, goal + reach); }
+            if y < mouth.1 as i32 { x = (x + rng.int(-1, 1)).clamp(goal - reach, goal + reach); }
             cuts.push((x, y, if y < end + 4 { 2 } else { 1 }));
             if (end + 2..=end + 6).contains(&y) && rng.chance(0.55) {
                 let side = *rng.pick(&[-1, 1]);
@@ -331,11 +345,29 @@ impl Floor {
             for b in -r..=r { for a in -r..=r {
                 if a * a + b * b > r * r + 1 { continue; }
                 let i = ((y + b) * W + x + a) as usize;
-                if self.tiles[i] == Tile::Void || self.tiles[i].open() && (self.ceil[i] < SKY || y + b > 30) { continue; }
+                if x + a < 86 || self.tiles[i] == Tile::Void { continue; }
+                if y + b >= mouth.1 as i32 {
+                    self.plot(x + a, y + b, Spot::Foothills, 0., SKY);
+                    self.soil[i] = Soil::Rock;
+                    continue;
+                }
+                if self.tiles[i].open() && (self.ceil[i] < SKY || y + b > 30) { continue; }
                 self.plot(x + a, y + b, Spot::Cave, 0., 2.6 + if r > 1 { 0.75 } else { 0. });
                 self.soil[i] = Soil::Rock;
             } }
         }
+        // A side gallery can reach the thin side of the crag. Leave a skin of rock there so
+        // the stream cannot drain into the back stair through a hole in the hillside.
+        for y in end - 2..=30 { for x in 86..=107 {
+            if self.room_at[(y * W + x) as usize] != Spot::Cave as i16 { continue; }
+            for (a, b) in [(x - 1, y), (x + 1, y), (x, y - 1), (x, y + 1)] {
+                let j = (b * W + a) as usize;
+                if b <= 30 && self.tiles[j].open() && self.ceil[j] >= SKY {
+                    self.wall(a, b, 0., self.ground[j].larger(4.));
+                    self.soil[j] = Soil::Rock;
+                }
+            }
+        } }
     }
 
     /// No hollow in rock is seen into from above: what stands round it is higher than its roof, and so is what lies on that.
@@ -361,7 +393,7 @@ impl Floor {
     fn build_village(&mut self) {
         let mut rng = dice_for(self.seed, "village");
         // Left, top, width, depth, and where its door was, counted along the south side.
-        let cellar = WAYS[2].0 as i32 - 3;
+        let cellar = ways(self.seed)[2].0 as i32 - 3;
         let (left, right, terrace) = country::TERRACE[0];
         let width = rng.int(5, 7);
         let (a, b, w, h) = crate::house::LODGE;
@@ -377,7 +409,7 @@ impl Floor {
                 self.ground[i] = low;
                 let (side, end) = (x == x0 || x == x0 + w - 1, y == y0 || y == y0 + h - 1);
                 if !side && !end { self.soil[i] = Soil::Built; self.room_at[i] = Spot::Village as i16; continue; }
-                if y == y0 + h - 1 && x - x0 == door { self.soil[i] = Soil::Path; continue; }
+                if (x, y) == crate::house::LODGE_DOOR || y == y0 + h - 1 && x - x0 == door { self.soil[i] = Soil::Path; continue; }
                 // The cellar's wall stands; of the others there is more or less.
                 let whole = k == 0 && y == y0;
                 if !whole && !(side && end) && rng.chance(0.22) { self.soil[i] = Soil::Built; continue; }
@@ -388,11 +420,11 @@ impl Floor {
         // A paved apron at the window, level with the lodge, so that one can see the fire from the street.
         let (wx, wy) = crate::house::WINDOW;
         let level = self.ground[(wy * W + wx + 1) as usize];
-        for x in wx - 4..wx {
-            let i = (wy * W + x) as usize;
+        for y in wy - 2..=wy + 2 { for x in wx - 6..wx {
+            let i = (y * W + x) as usize;
             self.ground[i] = level;
-            self.soil[i] = Soil::Built;
-        }
+            if y == wy && x >= wx - 4 { self.soil[i] = Soil::Built; }
+        } }
         // Earth held up by stones, with a way down between them.
         for (from, to, y) in country::TERRACE { for x in from..=to {
             let i = (y * self.w + x) as usize;
@@ -404,15 +436,16 @@ impl Floor {
     }
     /// A round tower on the high ground, that can be seen from nearly everywhere and is always north.
     fn build_tower(&mut self) {
-        for y in 12..=22 { for x in 51..=61 {
-            let d = (x as f32 - 56.).hypotenuse(y as f32 - 17.);
+        let (cx, cy) = country::tower(self.seed);
+        for y in cy - 5..=cy + 5 { for x in cx - 5..=cx + 5 {
+            let d = ((x - cx) as f32).hypotenuse((y - cy) as f32);
             let i = (y * self.w + x) as usize;
             if d >= 4.6 { continue; }
             if !self.tiles[i].open() { self.plot(x, y, Spot::Foothills, TOWER_H, SKY); }
             self.ground[i] = TOWER_H;
             self.soil[i] = Soil::Built;
             // Its door looks at the yard.
-            if d >= 3.6 && !(x == 56 && y > 17) { self.ruin(x, y, if x < 55 && y < 16 { 2. } else { 9. }); }
+            if d >= 3.6 && !(x == cx && y > cy) { self.ruin(x, y, if x < cx && y < cy && lumps(self.seed ^ 33, x, y, 3.) < 0.62 { 2. } else { 9. }); }
         } }
     }
     /// One survey from the yard. A road pays for the grade, avoids cliffs and marsh,
@@ -436,10 +469,11 @@ impl Floor {
                 if next < cost[j] { cost[j] = next; via[j] = i; todo.push(Reverse((next, j))); }
             }
         }
+        let tower = country::tower(self.seed);
         let gate = crate::garden::GATE;
         let lodge = crate::house::LODGE_DOOR;
         let home = crate::house::DOOR;
-        for (x, y) in [(56., 22.), (45., 49.), (66., 52.), (29., 49.), (70., 48.), CAVE_MOUTH, (gate.0, gate.1 + 1.), (WAYS[2].0, 73.), (lodge.0 as f32 + 1., lodge.1 as f32), (home.0 as f32, home.1 as f32 + 1.)] {
+        for (x, y) in [(tower.0 as f32, tower.1 as f32 + 5.), (45., 49.), (66., 52.), (29., 49.), (70., 48.), cave_mouth(self.seed), (gate.0, gate.1 + 1.), (ways(self.seed)[2].0, 73.), (lodge.0 as f32 + 1., lodge.1 as f32), (home.0 as f32, home.1 as f32 + 1.)] {
             let mut i = self.idx(x, y);
             if cost[i] == u32::MAX { continue; }
             loop {
@@ -473,7 +507,7 @@ impl Floor {
     fn furnish(&mut self) {
         use ThingKind::*;
         let (yard, gate) = (Spot::Yard as usize, Spot::Gate as usize);
-        for (k, (x, y)) in WAYS.into_iter().enumerate() {
+        for (k, (x, y)) in ways(self.seed).into_iter().enumerate() {
             // On the wall straight north of there.
             let mut y = y.floor();
             while self.tile(x, y - 0.5).open() { y -= 1.; }

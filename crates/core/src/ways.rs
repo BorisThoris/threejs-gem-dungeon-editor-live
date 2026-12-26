@@ -143,7 +143,7 @@ impl World {
             f.raise_lodge();
             f.raise_house(&self.shown);
             f.hang_hooks(&self.home.gone);
-            f.start = if dives == 0 { START } else { WAYS[by] };
+            f.start = if dives == 0 { START } else { land::ways(f.seed)[by] };
             return f;
         }
         self.ways.comes_out(self.depth, &mut f);
