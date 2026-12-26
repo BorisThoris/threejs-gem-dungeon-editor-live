@@ -272,11 +272,11 @@ pub struct Event { pub kind: Ev, pub x: f32, pub y: f32, pub n: f32,
 impl Event {
     /// Which of the player's shields had the blow.
     pub fn guarding_hand(self) -> Option<crate::wield::Hand> {
-        (self.kind == Ev::Blocked && self.mob.is_none()).then(|| match self.cells {
-            1 => Some(crate::wield::Hand::Right),
-            2 => Some(crate::wield::Hand::Left),
+        match (self.kind, self.mob, self.cells) {
+            (Ev::Blocked, None, 1) => Some(crate::wield::Hand::Right),
+            (Ev::Blocked, None, 2) => Some(crate::wield::Hand::Left),
             _ => None,
-        }).flatten()
+        }
     }
 
     /// Whether a report and its sparks come from the left-hand muzzle.
