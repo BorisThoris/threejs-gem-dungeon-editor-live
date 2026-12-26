@@ -16,6 +16,8 @@ mod grown;
 mod forge;
 mod handbook;
 mod hud;
+mod ground_pack;
+pub use ground_pack::{SET_DOWN, PUT_ON};
 mod icons;
 mod inspect;
 mod knowhow;
@@ -92,7 +94,7 @@ pub struct Anchors {
 
 /// Reused every frame.
 #[derive(Default)]
-pub struct UiFrame { pub quads: Vec<Quad>, pub map: MapImage,
+pub struct UiFrame { pub pack: Option<(usize, f32)>, pub quads: Vec<Quad>, pub map: MapImage,
     pub screen: Screen, /// What was last chosen, or the middle of the screen when nothing was: where a pour should start from.
     pub focus: (f32, f32), pub anchors: Anchors }
 
@@ -102,6 +104,8 @@ pub struct Press { pub up: bool, pub down: bool, pub left: bool, pub right: bool
     pub inventory: bool, pub pause: bool, pub map: bool,
     /// Mouse or finger in interface pixels, and whether it went down or came up this frame.
     pub pointer: Option<(f32, f32)>, pub down_now: bool, pub up_now: bool, pub held: bool, pub scroll: f32,
+    /// Shift with a click moves an item to the other row. A finger can bring one up from the strip.
+    pub quick_move: bool, pub belt_drag: Option<usize>,
     /// A digit typed (for the seed, or an address), 10 for backspace, 11 for a point and 12 for a colon.
     pub digit: Option<u8>,
     /// A key pressed while the options screen is listening for one to bind: an opaque code the shell understands.
@@ -199,4 +203,6 @@ pub enum Action {
     Today, /// Into the lab, to see that one of what others have made.
     Visit(usize), /// Of the page for playing with friends.
     Party(Party),
+    /// From the belt into an open satchel on the floor, or back.
+    Pack(usize, usize, usize, Item), WearPack,
 }

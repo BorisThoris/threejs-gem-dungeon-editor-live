@@ -20,6 +20,8 @@ use gem_core::Phase;
 pub enum Screen { Title, Choose, Deeds, Handbook, Records, Options, Hud, Pause, Satchel, Forge, Armory, Naming, Chart, Abandon, Floor, Cross, End, Which, Today, Guests, Friends, Address }
 
 pub struct Ui {
+    pub(crate) ground: crate::ground_pack::GroundPack,
+    pub(crate) pack_exit: f32,
     pub(crate) art: Art, pub(crate) nav: Nav,
     /// What the game itself calls for, and what the player has opened on top of it.
     pub(crate) base: Screen, pub(crate) stack: Vec<Screen>,
@@ -74,7 +76,7 @@ impl Ui {
     pub fn for_practice(&self) -> Ui { Ui { practice: true, finger: self.finger, drawn: self.drawn, ..Self::from_art(self.art.clone()) } }
     fn from_art(art: Art) -> Ui {
         Ui {
-            art, practice: false, nav: Nav::default(), base: Screen::Title, stack: vec![], direct: None, t: 0., scroll: 0., scroll_to: 0., toasts: vec![], black: 0.,
+            ground: Default::default(), pack_exit: 0., art, practice: false, nav: Nav::default(), base: Screen::Title, stack: vec![], direct: None, t: 0., scroll: 0., scroll_to: 0., toasts: vec![], black: 0.,
             hud: Hud::default(), matter: Matter::default(), hints: Hints::default(), marks: Marks::default(),
             knowhow: Default::default(), codex: Default::default(),
             chart: Chart::default(), choose: Choose::default(), satchel: Satchel::default(), touch: Overlay::default(), raised: None,
@@ -85,6 +87,7 @@ impl Ui {
     /// The interface's texture: width, height, RGBA. Texel (0,0) is solid white. Sample with nearest; alpha is straight.
     pub fn sheet() -> (u32, u32, Vec<u8>) { let s = Sheet::get(); (s.w, s.h, s.px.clone()) }
     /// A menu is open: show a cursor and stop aiming.
+    pub fn putting_on_pack(&mut self) { self.pack_exit = crate::PUT_ON; }
     pub fn wants_pointer(&self) -> bool { !matches!(self.top(), Screen::Hud | Screen::Floor) }
     /// A line of the shell's own, shown for a few seconds: a deed earned, a pad unplugged.
     pub fn say(&mut self, text: &str) {
@@ -134,6 +137,12 @@ impl Ui {
             },
         };
         self.calm = settings.calm;
+        self.pack_exit = if base == Screen::Hud && !self.calm { (self.pack_exit - ctx.dt).max(0.) } else { 0. };
+        if let Some(i) = self.ground.bag {
+            if base != Screen::Hud || ctx.world.and_then(World::open_pack) != Some(i) || ctx.device == Device::Pad { self.leave_pack(); }
+            else { self.ground.age += ctx.dt; }
+        }
+        out.pack = self.ground.bag.map(|i| (i, if self.calm { 1. } else { ease(self.ground.age / 0.43) }));
         if base != self.base {
             // The satchel opens from the strip; the game's own turns come from the middle.
             if self.base == Screen::Hud { self.chosen = match self.direct { Some(Screen::Satchel) if base == Screen::Pause => Some(crate::strip::belt(ctx)[1].mid()), _ => None }; }

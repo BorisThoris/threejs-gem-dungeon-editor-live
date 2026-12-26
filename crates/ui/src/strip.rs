@@ -252,7 +252,7 @@ impl Ui {
         pen.rect(r(l.ether.x + 2., l.ether.y + 3., 1., l.ether.h - 8.), [255, 255, 255, 60]);
 
         // What it can be spent on, on a tab of its own.
-        if !touch { self.power_tab(ctx, w, s, pen, l.ether.right(), l.y - 14.); }
+        if !touch && !self.packing() { self.power_tab(ctx, w, s, pen, l.ether.right(), l.y - 14.); }
 
         self.lantern(w, pen, l.lamp.0, l.lamp.1 + 33.);
         self.face(ctx, w, s, pen, l.face, l.zoom);

@@ -299,3 +299,39 @@ fn where_places_stay_it_stays() {
     let i = satchel(&w);
     assert!((w.floor.things[i].x, w.floor.things[i].y) == at && w.satchel_holds(i).len() == 5);
 }
+
+#[test]
+fn the_hand_moves_real_things_between_the_belt_and_the_open_leather() {
+    use gem_core::tape::Between;
+    let mut w = lab(&ALL);
+    bag(&mut w);
+    let i = w.open_pack().unwrap();
+    let move_it = |w: &mut World, from, to, item| {
+        let act = Between::Pack(i, from, to, item);
+        let read = Between::from_text(&act.text()).unwrap();
+        assert_eq!(act, read);
+        read.on(w);
+        w.audit().unwrap();
+    };
+    let there = |w: &World, slot| w.satchel_holds(i).into_iter().find(|h| h.1 + 4 == slot).map(|h| h.0);
+    move_it(&mut w, 0, 15, ALL[0]);
+    let k = there(&w, 15).unwrap();
+    assert_eq!((w.player.at(0), w.floor.things[k].n), (None, ALL[0] as i32));
+    move_it(&mut w, 15, 5, ALL[0]);
+    assert_eq!(there(&w, 5), Some(k));
+    move_it(&mut w, 5, 2, ALL[0]);
+    assert_eq!(w.player.at(2), Some(ALL[0]));
+    assert_eq!(w.floor.things[there(&w, 5).unwrap()].n, ALL[2] as i32);
+    move_it(&mut w, 15, 0, ALL[5]);
+    assert_eq!(w.player.at(0), Some(ALL[5]));
+    assert!(!w.move_in_pack(i, 0, 9, ALL[0]));
+    assert!(!w.move_in_pack(i, 1, usize::MAX, ALL[1]));
+    stand(&mut w, 12.5, 7.5);
+    assert!(!w.move_in_pack(i, 1, 9, ALL[1]));
+    stand(&mut w, 6.5, 7.5);
+    bag(&mut w);
+    let mut want = ALL;
+    want.swap(0, 5);
+    want.swap(2, 5);
+    assert_eq!(w.player.items, want);
+}

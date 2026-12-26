@@ -67,7 +67,7 @@ impl World {
         (a >= 0. && b >= 0. && a < DEEP as f32 && b < WIDE as f32).then_some(a as usize * WIDE + b as usize)
     }
     /// Where that place is.
-    fn satchel_spot(&self, i: usize, place: usize) -> Option<(f32, f32)> {
+    pub fn satchel_spot(&self, i: usize, place: usize) -> Option<(f32, f32)> {
         let (foot, turn) = self.satchel_stands(i)?;
         let at = |n: usize, of: usize| (n as f32 + 0.5 - of as f32 * 0.5) * EACH;
         let q = foot + turn.go(V(at(place / WIDE, DEEP), at(place % WIDE, WIDE), 0.));
@@ -130,6 +130,52 @@ impl World {
             let q = foot + turn.go(V(o.at.0, o.at.1, 0.));
             (self.floor.things[o.thing].x, self.floor.things[o.thing].y) = (q.0, q.1);
         }
+    }
+
+    /// The open satchel the player could put back on. Its contents still stand in the world.
+    pub fn open_pack(&self) -> Option<usize> {
+        if self.phase != Phase::Play || self.player.wears_satchel() || !self.player.stands() || self.player.act == crate::state::Act::Dead { return None; }
+        let (x, y) = (self.player.x, self.player.y);
+        self.floor.things.iter().filter(|t| t.kind == ThingKind::Satchel && !t.gone && self.level_with(t.x, t.y))
+            .map(|t| (t.id, (t.x - x).hypotenuse(t.y - y))).filter(|&(i, d)| d < REACH && self.satchel_stands(i).is_some() && {
+                let t = &self.floor.things[i];
+                clear(&self.floor, x, y, t.x, t.y, false)
+            }).min_by(|a, b| a.1.against(&b.1)).map(|a| a.0)
+    }
+
+    /// The belt is numbered first, as when worn. The world may have changed since the hand went down.
+    pub fn move_in_pack(&mut self, i: usize, from: usize, to: usize, held: Item) -> bool {
+        if from == to || from >= BELT + WIDE * DEEP || to >= BELT + WIDE * DEEP || self.open_pack() != Some(i) { return false; }
+        let all = self.satchel_holds(i);
+        let body = |slot: usize| all.iter().find(|h| BELT + h.1 == slot).map(|h| h.0);
+        let item = |slot| if slot < BELT { self.player.at(slot) } else { Item::from_index(self.floor.things[body(slot)?].n as usize) };
+        if item(from) != Some(held) { return false; }
+        if from < BELT && to < BELT { self.player.trade(from, to); return true; }
+        if from >= BELT && to >= BELT {
+            // Moving it inside the leather leaves the same body standing, even if it is burning.
+            for (a, b) in [(from, to), (to, from)] {
+                if let Some(k) = body(a) {
+                    let Some((x, y)) = self.satchel_spot(i, b - BELT) else { return false };
+                    (self.floor.things[k].x, self.floor.things[k].y) = (x, y);
+                }
+            }
+        } else {
+            let (belt, pack) = if from < BELT { (from, to) } else { (to, from) };
+            let (back, k) = (item(pack), body(pack));
+            if k.is_some() && back.is_none() { return false; }
+            if k.is_none() && BELT + all.len() >= self.floor.things[i].n as usize { return false; }
+            let out = self.player.take_from(belt);
+            if let Some(k) = k { self.floor.things[k].gone = true; }
+            if let Some(a) = out { self.into_satchel(i, a, pack - BELT); }
+            if let Some(a) = back {
+                let first = (0..BELT).find(|&j| self.player.at(j).is_none()).unwrap();
+                self.player.put_in(a);
+                self.player.trade(first, belt);
+            }
+        }
+        self.satchel_settles(i);
+        self.emit(Ev::Satchel, self.player.x, self.player.y, 2.);
+        true
     }
 
     /// Off the back and open before the player, or on again if it stands within reach. Says why not.
