@@ -40,6 +40,7 @@ pub struct Joints {
     pub hips: V, pub spine: R, pub chest: V, pub shoulder: [V; 2], pub foot: [V; 2], pub hand: [V; 2],
     pub head: V, pub look: R, pub grip: R,
     pub(crate) kicking: Option<KickingLeg>,
+    pub(crate) lantern: Option<V>,
 }
 impl Body {
     pub fn joints(&self, p: &Pose) -> Joints {
@@ -53,7 +54,7 @@ impl Body {
         let shoulder = [0, 1].map(|i| chest + spine.go(v(0., side(i) * self.shoulders * s, -0.02 * s)));
         let hand = [0, 1].map(|i| shoulder[i] + spine.go(p.hand[i] * s));
         let foot = [0, 1].map(|i| v(p.foot[i].0 * s, (p.foot[i].1 + side(i) * self.hips) * s, (p.foot[i].2 + 0.07) * s));
-        Joints { hips, spine, chest, shoulder, foot, hand, head, look, kicking: None, grip: aim(p.aim + v(0., 0., 1e-4), p.edge + v(1e-4, 0., 0.)) }
+        Joints { hips, spine, chest, shoulder, foot, hand, head, look, kicking: None, lantern: None, grip: aim(p.aim + v(0., 0., 1e-4), p.edge + v(1e-4, 0., 0.)) }
     }
 }
 

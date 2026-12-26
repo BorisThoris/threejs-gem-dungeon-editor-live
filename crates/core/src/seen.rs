@@ -116,6 +116,8 @@ pub fn does(p: &Player, since: f32) -> (Does, f32) {
         // It lands when the rules say it does, halfway to the eye.
         Act::Kick => return (Does::Kick, crate::kick::pose_with(p.act_t, p.kick_windup())),
         Act::Hurt => return (Does::Hurt, (p.act_t / 0.28).smaller(1.)),
+        Act::Parry => return (Does::Guard, p.parry_raise_at(p.act_t)),
+        Act::Charge => return (Does::Wind, gem_matter::smooth(0., p.charge_time(), p.act_t)),
         _ => {}
     }
     let (i, (windup, recovery)) = (p.gear.info(p.weapon), p.swing_times());
@@ -124,8 +126,17 @@ pub fn does(p: &Player, since: f32) -> (Does, f32) {
         let shot = since - windup;
         return if shot < 0. { (Does::Shoot, 0.) } else if shot < KICKS { (Does::Shoot, shot / KICKS) } else { (Does::Load, (shot - KICKS) / (recovery - KICKS).larger(crate::tuning::DT)) };
     }
-    let how = match p.gear.like(p.weapon) { Weapon::Spear | Weapon::Bill | Weapon::Knife => Does::Thrust, Weapon::Axe | Weapon::Maul | Weapon::Pick | Weapon::Flail => Does::Chop, _ => Does::Slash };
-    (how, if since < windup { since / windup * 0.5 } else { 0.5 + (since - windup) / recovery * 0.5 })
+    use gem_matter::Act as Motion;
+    let how = match (p.gear.like(p.weapon), p.blow_motion(p.weapon)) {
+        (_, Motion::Dive) => Does::Turn,
+        (_, Motion::Stir) => Does::Return,
+        (Weapon::Greatsword, Motion::Attack) | (Weapon::Spear | Weapon::Bill | Weapon::Knife, _) => Does::Thrust,
+        (Weapon::Axe | Weapon::Maul | Weapon::Pick | Weapon::Flail, _) => Does::Chop,
+        _ => Does::Slash,
+    };
+    let phase = p.swing.rebound(since, windup, recovery, 0.5).unwrap_or_else(||
+        if since < windup { since / windup * 0.5 } else { 0.5 + (since - windup) / recovery * 0.5 });
+    (how, phase)
 }
 
 /// Whether what happens to somebody else is heard by whoever goes along. What only their own hands, head and purse tell them is not.

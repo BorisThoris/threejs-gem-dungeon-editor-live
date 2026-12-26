@@ -17,6 +17,7 @@ use gem_matter::moves::{self, Grip, Moves};
 use gem_matter::{Figure, Part, R, V, plan};
 
 mod draw;
+mod melee;
 
 /// Bodies are told apart by number, clear of the creatures', the furniture's and the doors'.
 const OTHERS: u32 = 1 << 27;
@@ -30,7 +31,7 @@ const WITHIN: f32 = 0.5;
 pub(crate) const LOOK_AT_BODY: f32 = -0.62;
 
 type Held = (Figure, Body, Option<(V, R)>);
-struct One { id: u32, own: bool, used: bool, arrival: f32, slung: [Option<Slung>; 2], at: (f32, f32), now: Moves, since: f32, weapon: Weapon, shows: Option<Shows>, body: Body, blades: [Option<Held>; 2], draws: draw::Draws, moved: [Option<(Weapon, Held)>; 2] }
+struct One { id: u32, own: bool, used: bool, arrival: f32, slung: [Option<Slung>; 2], at: (f32, f32), now: Moves, since: f32, weapon: Weapon, shows: Option<Shows>, body: Body, blades: [Option<Held>; 2], draws: draw::Draws, brace: f32, caught: f32, moved: [Option<(Weapon, Held)>; 2] }
 struct Slung { weapon: Weapon, wear: (u32, u32), figure: Figure, body: Body }
 
 #[derive(Default)]
@@ -52,7 +53,7 @@ impl Company {
         let own = seat as usize == w.seated();
         let (x, y) = (p.px + (p.x - p.px) * alpha, p.py + (p.y - p.py) * alpha);
         let k = self.all.iter().position(|a| a.id == seat && a.own == own).unwrap_or_else(|| {
-            self.all.push(One { id: seat, own, used: true, arrival: 0., slung: Default::default(), at: (x, y), now: Moves { lamp: if p.lamp_up { 1. } else { 0. }, ..Default::default() }, since: 99., weapon: p.weapon, shows: None, body: Body::default(), blades: Default::default(), draws: Default::default(), moved: Default::default() });
+            self.all.push(One { id: seat, own, used: true, arrival: 0., slung: Default::default(), at: (x, y), now: Moves { lamp: if p.lamp_up { 1. } else { 0. }, ..Default::default() }, since: 99., weapon: p.weapon, shows: None, body: Body::default(), blades: Default::default(), draws: Default::default(), brace: 0., caught: 0., moved: Default::default() });
             self.all.len() - 1
         });
         let one = &mut self.all[k];
@@ -84,7 +85,14 @@ impl Company {
             }
         };
         let offered = w.hand_out(seat as usize);
+        let active = p.weapon_hand();
         let mut pose = one.now;
+        const CATCH: f32 = 0.23;
+        if s.events.iter().any(|e| e.parry() == Some((seat as usize, active, p.weapon))) { one.caught = CATCH; }
+        else { one.caught = (one.caught - s.dt).max(0.); }
+        if !own && one.caught > 0. && pose.does == moves::Does::Nothing {
+            (pose.does, pose.u, pose.left) = (moves::Does::Guard, gem_matter::smooth(0., CATCH, one.caught), active == Hand::Left);
+        }
         if let Some(work) = p.using {
             use gem_core::data::Family;
             pose.does = match work.item.info().family {
@@ -93,8 +101,7 @@ impl Company {
             pose.u = work.progress().min(1.) * 0.74 + work.recovery() * 0.26;
             (pose.lamp, pose.guard, pose.left_ready, pose.lamp_right) = (0., [0.; 2], false, false);
         } else if offered.is_some() { (pose.does, pose.u) = (moves::Does::Carry, 1.); }
-        let active = p.weapon_hand();
-        let busy = p.visible_weapon_in(active).is_some_and(Weapon::needs_both_hands) && (p.arms.draw > 0. || p.act == Act::Attack);
+        let busy = melee::claimed(p, active);
         let visible = Hand::ALL.map(|h| p.visible_weapon_in(h));
         let moving = if own { [None; 2] } else {
             let can_reach = !s.still && !busy && offered.is_none() && p.using.is_none() && !p.climbing()
@@ -118,6 +125,9 @@ impl Company {
                     fixed[h.index()] = m.fixed.map(|place| draw::Reach::Place(place, 1.).grip(h, ready, bob));
                 }
             }
+        }
+        if !own && offered.is_none() && p.using.is_none() {
+            melee::brace(p, f, active, &mut pose, &mut one.brace, s.dt);
         }
         let hands = moves::stand(f, &pose, &mut self.parts);
         turn(&mut self.parts);
@@ -218,7 +228,7 @@ impl Company {
             return;
         }
         for (h, by) in [(Hand::Left, &hands[0]), (Hand::Right, &hands[1])] {
-            if h != active && busy { continue; }
+            if h != active && (busy || (one.brace > 0.6 && pose.reach[h.other().index()].is_some() && moving[h.index()].is_none())) { continue; }
             let hand = h.index();
             let weapon = moving[hand].map_or(visible[hand], |m| m.weapon);
             if let Some(w) = weapon.filter(|w| Some(*w) != visible[hand]) {
@@ -249,7 +259,10 @@ impl Company {
             } else if let Some((arm, blade, held)) = blade {
                 let by = fixed[hand].as_ref().unwrap_or(by);
                 if let Some(way) = held { self.parts = in_grip(*arm, *way, by.at, by.turn, 1.); }
-                else { moves::hold(*arm, by, &mut self.parts); }
+                else if *arm == Figure::WFlail && h == active && moving[hand].is_none() {
+                    let (act, phase) = melee::flail(p, one.since);
+                    moves::hold_during(*arm, by, act, phase, &mut self.parts);
+                } else { moves::hold(*arm, by, &mut self.parts); }
                 turn(&mut self.parts);
                 let iron = h == active && weapon == Some(p.weapon) && p.gear.info(p.weapon).balls == 0;
                 let lit = p.blade_lit_until > w.time && iron;
@@ -292,7 +305,8 @@ impl One {
         (self.now.does, self.now.u) = seen::does(p, self.since);
         self.now.lamp_right = p.lamp_hand() == Hand::Right;
         self.now.left_ready = p.visible_weapon_in(Hand::Left).is_some() || p.torch_selected(Hand::Left);
-        self.now.left = self.now.left_ready && p.weapon_hand() == Hand::Left && matches!(self.now.does, moves::Does::Slash | moves::Does::Chop | moves::Does::Thrust | moves::Does::Shoot | moves::Does::Load);
+        self.now.left = self.now.left_ready && p.weapon_hand() == Hand::Left && matches!(self.now.does, moves::Does::Slash | moves::Does::Chop | moves::Does::Thrust | moves::Does::Shoot | moves::Does::Load |
+            moves::Does::Wind | moves::Does::Guard | moves::Does::Return | moves::Does::Turn);
         self.now.guard = [Hand::Left, Hand::Right].map(|h| p.gear.shield_raise(h));
     }
 }

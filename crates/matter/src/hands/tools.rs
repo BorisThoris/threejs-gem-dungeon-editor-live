@@ -184,11 +184,11 @@ pub fn loose(m: &mut Model, f: Figure) {
 }
 
 /// The same in the hand of somebody else.
-pub(crate) fn in_hand(m: &mut Model, f: Figure) {
+pub(crate) fn in_hand(m: &mut Model, f: Figure, act: Act, u: f32) {
     match f {
         WBailiff | WSurveyor | WRam | WCaster => gun_body(m, f),
         WStaff => staff(m),
-        _ => steel(m, f, Act::Idle, 0.),
+        _ => steel(m, f, act, u),
     }
 }
 
@@ -347,7 +347,7 @@ pub(super) fn blow(m: &mut Model, f: Figure, act: Act, t: f32) {
     wield(m, &h, 1., width, false, |m| steel(m, f, act, t));
     if long {
         let g = aim(h.dir, h.edge);
-        let at = h.at - g.2 * 0.29;
+        let at = h.at - g.2 * super::SUPPORT_GAP;
         let elbow = v(0.44, -0.74, -0.93) + (at - DROP[0].at) * 0.28;
         support_grip(m, at, g.then(yaw(-0.56)), width, elbow);
     }
