@@ -193,7 +193,7 @@ impl Renderer {
         // Only the country has a day to give.
         if s.down && self.guest.as_ref().is_some_and(|g| !g.from_land) || !s.down && s.to != gem_core::places::PlaceId::of(0, 0) { return None; }
         let ([x, y, a, b], high) = s.open.first().map(|(o, h)| ([o[0] + by[0], o[1] + by[1], o[2], o[3]], h + by[2]))?;
-        let day = sky::day(w.hour(), w.sky.cloud);
+        let day = sky::day(w.hour(), w.sky.cloud, w.sky.moon_age());
         Some(([x + a * 0.5, y + b * 0.5, high - 0.2], DAY.0, std::array::from_fn(|k| (day.fill[k] + day.light[k] * 0.25) * DAY.1)))
     }
 }

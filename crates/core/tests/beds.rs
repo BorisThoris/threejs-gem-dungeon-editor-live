@@ -143,10 +143,10 @@ fn no_room_there_is_comes_down_under_hard_rock_unless_a_lake_lies_on_it() {
             if open.is_empty() { continue; }
             let (x0, x1) = (open.iter().map(|p| p.0).min().unwrap(), open.iter().map(|p| p.0).max().unwrap() + 1);
             let (y0, y1) = (open.iter().map(|p| p.1).min().unwrap(), open.iter().map(|p| p.1).max().unwrap() + 1);
-            let mut g = Floor { beds: Default::default(), ..f.clone() };
+            let mut g = f.clone(); g.beds = Default::default();
             g.ground_over((x0, y0, x1, y1), &[(Granite, 6 * TILE)], None);
             let worst = g.beds.would(&open);
-            let mut lake = Floor { beds: Default::default(), ..f.clone() };
+            let mut lake = f.clone(); lake.beds = Default::default();
             lake.ground_over((x0, y0, x1, y1), &[(Granite, 6 * TILE)], Some((6 * TILE, 11 * TILE)));
             let wet = lake.beds.would(&open);
             let mut all = rooms.lock().unwrap();
