@@ -159,6 +159,13 @@ const SPEAR: [Hold; 7] = [
     hold(v(1.38, 0.34, -0.34), v(0.90, -0.24, 0.32), v(0.3, 0.9, 0.), 1.2, RIGHT),
     hold(v(1.24, 0.41, -0.37), v(0.83, -0.29, 0.45), v(0.3, 0.9, 0.), 1.2, RIGHT),
 ];
+/// At extension the weapon reaches back towards the line the player is looking along.
+const THRUST: [Hold; 7] = [
+    SPEAR[0], SPEAR[1], SPEAR[2],
+    hold(v(1.75, -0.20, -0.26), v(0.97, -0.20, 0.12), v(0.3, 0.9, 0.), 1.2, v(0.65, 0.55, -0.65)),
+    hold(v(1.66, -0.12, -0.28), v(0.96, -0.19, 0.14), v(0.3, 0.9, 0.), 1.2, v(0.62, 0.56, -0.68)),
+    SPEAR[5], SPEAR[6],
+];
 const AXE: [Hold; 7] = [
     hold(v(1.30, 0.42, -0.36), v(0.40, -0.26, 0.86), v(0.55, -0.80, 0.), -0.5, RIGHT),
     hold(v(1.26, 0.50, -0.14), v(0.05, 0.10, 0.99), v(0.75, -0.65, 0.), -0.4, RIGHT),
@@ -211,8 +218,8 @@ pub fn place(f: Figure) -> V { v(0.70, match f { Figure::ArmLantern => -0.52, Fi
 pub fn build(m: &mut Model, f: Figure, act: Act, t: f32) {
     let step = if act == Act::Walk { let (s, c) = (t * TAU).sine_cosine(); v(0., 0.014 * s, 0.010 * c * c) } else { V::default() };
     m.within(step, R::ID, |m| match f {
-        Figure::ArmSword => wield(m, &swing(if act == Act::Open { &SPEAR } else { &SWORD }, act, t), 1., 0.032, false, sword),
-        Figure::ArmSpear => wield(m, &swing(&SPEAR, act, t), 1., 0.030, false, spear),
+        Figure::ArmSword => wield(m, &swing(if act == Act::Open { &THRUST } else { &SWORD }, act, t), 1., 0.032, false, sword),
+        Figure::ArmSpear => wield(m, &swing(&THRUST, act, t), 1., 0.030, false, spear),
         Figure::ArmAxe => wield(m, &swing(if act == Act::Open { &tools::DROP } else { &AXE }, act, t), 1., 0.036, false, axe),
         Figure::ArmPistol | Figure::ArmBlunderbuss | Figure::ArmBailiff | Figure::ArmSurveyor | Figure::ArmRam | Figure::ArmCaster => gun(m, f, act, t),
         Figure::ArmBow => tools::bow_in_hand(m, act, t),
@@ -264,11 +271,11 @@ pub fn barrel(act: Act, t: f32) -> (V, R) {
 pub fn grip(f: Figure, act: Act, t: f32) -> (V, R) {
     let h = match f {
         Figure::ArmMaul | Figure::ArmGreatsword | Figure::ArmKnife | Figure::ArmStaff | Figure::ArmPick | Figure::ArmBill | Figure::ArmFlail => tools::held(f, act, t),
-        Figure::ArmSword if act == Act::Open => swing(&SPEAR, act, t),
+        Figure::ArmSword if act == Act::Open => swing(&THRUST, act, t),
         Figure::ArmAxe if act == Act::Open => swing(&tools::DROP, act, t),
         Figure::ArmPistol | Figure::ArmBlunderbuss | Figure::ArmBailiff | Figure::ArmSurveyor | Figure::ArmRam | Figure::ArmCaster => { let (at, turn) = barrel(act, t); return (place(f) + at, turn); }
         Figure::ArmBow => { let (at, turn) = tools::nocked(act, t); return (at, R(turn.2, -turn.1, turn.0)); }
-        _ => swing(match f { Figure::ArmSpear => &SPEAR, Figure::ArmAxe => &AXE, _ => &SWORD }, act, t),
+        _ => swing(match f { Figure::ArmSpear => &THRUST, Figure::ArmAxe => &AXE, _ => &SWORD }, act, t),
     };
     (place(f) + h.at, aim(h.dir, h.edge))
 }

@@ -274,6 +274,7 @@ pub(super) fn held(f: Figure, act: Act, t: f32) -> Hold {
         (ArmMaul | ArmPick, true) | (ArmPick, false) => &DROP,
         (ArmMaul | ArmFlail, _) | (ArmBill | ArmStaff, true) => &AXE,
         (ArmKnife, true) => &SWORD,
+        (ArmGreatsword | ArmKnife, false) => &THRUST,
         _ => &SPEAR,
     };
     let mut h = match act {
@@ -281,6 +282,10 @@ pub(super) fn held(f: Figure, act: Act, t: f32) -> Hold {
         Act::Cast if f == ArmStaff => swing(&SPEAR, Act::Attack, t),
         _ => swing(keys, act, t),
     };
+    if f == ArmKnife && act == Act::Attack {
+        // The short blade has less length to lead the hand back towards the aim.
+        h.at.1 -= 0.22 * smooth(0.29, 0.43, t) * (1. - smooth(0.5, 0.79, t));
+    }
     if long {
         // With the face of the hammer low in the stone, both hands stay round the haft.
         if act == Act::Kneel { return DROP[4]; }

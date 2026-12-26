@@ -167,3 +167,49 @@ fn a_sword_meets_a_wall_and_rebounds_without_a_body_there() {
     strikes(&mut w, 0., |w| w.events.iter().any(|e| e.kind == Ev::Swing));
     assert!(w.player.swing.bounces(), "stone stops the blade: {:?}", w.player.swing);
 }
+
+#[test]
+fn a_point_must_be_lowered_to_strike_a_rat() {
+    for (weapon, lowered) in [(Weapon::Spear, -0.39), (Weapon::Greatsword, -0.54)] {
+        let hit = |pitch| {
+            let mut w = before(1.7, 0., |w| {
+                w.lab_beast(MobKind::Rat, 9.5, 6.);
+                w.mobs[0].set(Mode::Stagger);
+                w.mobs[0].timer = 9.;
+            });
+            w.player.weapons.push(weapon);
+            assert!(w.equip_in(gem_core::wield::Hand::Right, weapon).is_empty());
+            for _ in 0..50 { w.step(&Input::default()); }
+            w.events.clear();
+            strikes(&mut w, pitch, |w| w.events.iter().any(|e| e.kind == Ev::Hit));
+            w.events.iter().any(|e| e.kind == Ev::Hit)
+        };
+        assert!(!hit(0.), "{weapon:?} passes above the rat");
+        assert!(hit(lowered), "{weapon:?} reaches the rat when lowered");
+    }
+}
+
+#[test]
+fn the_point_can_clear_the_crate_and_stops_at_the_first_guard() {
+    use gem_core::map::ThingKind;
+    use gem_core::wield::Hand;
+    for hand in Hand::ALL {
+        let mut w = before(2.5, 0., guard(false));
+        w.lab_guard(10.15, 6., false);
+        for m in &mut w.mobs { m.set(Mode::Stagger); m.timer = 9.; }
+        let crate_id = w.floor.add_thing(ThingKind::Crate, 10.9, 6., 0).id;
+        w.player.weapon = Weapon::Spear;
+        w.player.weapons.push(Weapon::Spear);
+        assert!(w.equip_in(hand, Weapon::Spear).is_empty());
+        let hp = w.mobs[0].hp;
+        let aim = Some(w.player.face);
+        for n in 0..60 {
+            w.step(&Input { attack: hand == Hand::Right && n == 0, offhand: hand == Hand::Left && n == 0,
+                aim, pitch: 0.25, ..Input::default() });
+            if w.events.iter().any(|e| e.kind == Ev::Swing) { break; }
+        }
+        assert!(w.prop(crate_id).is_none() && !w.floor.things[crate_id].gone, "{hand:?}: the point cleared the crate");
+        assert_eq!(w.mobs[0].hp, hp, "{hand:?}: the farther guard is protected");
+        assert!(w.mobs[1].hp < hp, "{hand:?}: the nearer guard takes the hit");
+    }
+}

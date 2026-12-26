@@ -63,6 +63,32 @@ fn path(f: Figure, act: Act) -> &'static Path {
 #[derive(Clone, Copy)]
 struct Eye { at: V, ahead: V, right: V, up: V }
 
+/// The line of a thrust at extension. Heights are relative to the object being tested.
+#[derive(Clone, Copy)]
+pub(crate) struct Point { eye: V, dir: V, far: f32 }
+
+impl Point {
+    fn on(self, ground: f32) -> Self { Self { eye: self.eye - V(0., 0., ground), ..self } }
+
+    fn meets(self, spots: impl Iterator<Item = V>, radius: f32) -> Option<Touch> {
+        spots.filter_map(|at| {
+            let d = at - self.eye;
+            let along = d.dot(self.dir);
+            if along < 0. { return None; }
+            let off = (d - self.dir * along).len();
+            if off > radius { return None; }
+            let first = (along - (radius * radius - off * off).larger(0.).sqrt()).larger(0.);
+            (first <= self.far).then_some(Touch { at, way: self.dir, far: first, stopped: 0., when: LANDS })
+        }).min_by(|a, b| a.far.against(&b.far))
+    }
+
+    pub(crate) fn height(self) -> f32 { self.eye.2 }
+
+    pub(crate) fn distance(self, touch: &Touch) -> f32 { touch.far * self.dir.0.hypotenuse(self.dir.1) }
+
+    pub(crate) fn cut(touch: &Touch) -> Cut { Cut::Ball { eye: touch.at, dir: touch.way } }
+}
+
 fn off(l: &Line, p: (f32, f32)) -> f32 { (l.tip.0 - l.hand.0) * (p.1 - l.hand.1) - (l.tip.1 - l.hand.1) * (p.0 - l.hand.0) }
 fn along(l: &Line, p: (f32, f32)) -> f32 {
     let (x, y) = (l.tip.0 - l.hand.0, l.tip.1 - l.hand.1);
@@ -77,6 +103,51 @@ impl World {
         if p.thrusts() || p.points_first() || w.info().balls > 0 || p.arms.casting || p.arms.beat >= 2 || w == Weapon::Bow { return None; }
         Some((p.gear.like(w).arm(), p.blow_motion(w)))
     }
+    /// The point's aim comes from the same model, wrist and blade proportions as the drawn weapon.
+    pub(crate) fn thrust_point(&self, reach: f32) -> Option<Point> {
+        let p = &self.player;
+        if p.arms.casting || !p.points_first() { return None; }
+        let motion = p.blow_motion(p.weapon);
+        match (p.weapon, motion) {
+            (Weapon::Spear, Act::Attack | Act::Open)
+            | (Weapon::Greatsword | Weapon::Knife, Act::Attack)
+            | (Weapon::Sword, Act::Open) => {}
+            _ => return None,
+        }
+        let figure = p.gear.like(p.weapon).arm();
+        let path = path(figure, motion);
+        let (length, width) = crate::make::proportions(p.weapon, p.loot.get(p.weapon));
+        let tip = line(gem_matter::hands::grip(figure, motion, LANDS), path.end, length, width).tip;
+        let e = self.eye_on(0., (0., 0.));
+        let side = if p.weapon_hand() == crate::wield::Hand::Left { -tip.0 } else { tip.0 };
+        // The point comes up from the hand to the projected end of the blade.
+        let from = V(0., 0., COVER_SHOULDER + END);
+        let to = (e.ahead + e.right * side + e.up * tip.1) * reach + from;
+        Some(Point { eye: e.at - from, dir: to.norm(), far: to.len() + END })
+    }
+
+    pub(crate) fn thrust_body(&mut self, point: Point, m: &Mob, reach: f32) -> Option<Touch> {
+        let (x, y) = (self.player.x, self.player.y);
+        if (m.x - x).hypotenuse(m.y - y) > reach + m.girth() + END { return None; }
+        let mut spots = std::mem::take(&mut self.sim.spots);
+        self.bones_of(m, &mut spots);
+        let near = plan(m.figure()).grain * COVER_GRAIN + END * 0.5;
+        let met = point.on(if self.floor.tall { m.z } else { 0. }).meets(spots.iter().map(|(v, _)| *v), near);
+        self.sim.spots = spots;
+        met
+    }
+
+    pub(crate) fn thrust_prop(&self, point: Point, i: usize, pose: &mut Vec<Part>) -> Option<Option<Touch>> {
+        let t = &self.floor.things[i];
+        let prop = self.prop(i);
+        let f = crate::props::stand(t, prop.map_or(0., |p| p.sunk), pose)?;
+        let plan = plan(f);
+        let spots = plan.slots.iter().enumerate().filter(|(i, _)| prop.is_none_or(|p| p.body.skin[*i].held))
+            .map(|(_, s)| pose[s.part as usize].put(s.at));
+        let base = if self.floor.tall { self.floor.foot_of(t) } else { 0. };
+        Some(point.on(base).meets(spots, plan.grain * COVER_GRAIN))
+    }
+
     fn eye_on(&self, ground: f32, lean: (f32, f32)) -> Eye {
         let ((s, c), (up, flat)) = ((self.player.face + lean.0).sine_cosine(), (self.sim.pitch + lean.1).sine_cosine());
         Eye { at: V(self.player.x, self.player.y, EYE_H - 0.1 + if self.floor.tall { self.player.z - ground } else { 0. }), ahead: V(c * flat, s * flat, up), right: V(-s, c, 0.), up: V(-c * up, -s * up, flat) }

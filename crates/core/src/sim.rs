@@ -806,7 +806,7 @@ impl World {
         let p = &self.player;
         if p.weapon == Weapon::Bow { return self.loose_shaft(false); }
         if p.arms.casting { self.cast_spell(); return; }
-        if self.special_stroke() { return self.weapon_stroke(); }
+        if self.special_stroke() || p.weapon == Weapon::Spear { return self.weapon_stroke(); }
         if p.weapon.info().balls > 0 { return self.shoot(); }
         let (x, y, face, w) = (p.x, p.y, p.face, p.working_arm());
         let arc = w.arc;

@@ -77,6 +77,44 @@ impl World {
         hits.sort_by(|a, b| a.0.against(&b.0).then(a.1.cmp(&b.1)));
         hits
     }
+    /// Reorder the narrow thrust by its actual contact with each standing body or prop.
+    fn thrust_hits(&mut self, reach: f32, arc: f32, point: crate::contact::Point) -> Vec<(f32, Hit, f32, Option<crate::contact::Touch>)> {
+        let (x, y, z) = (self.player.x, self.player.y, self.player.z);
+        let mut hits = self.reaches(reach, arc).into_iter().map(|(d, hit, a)| (d, hit, a, None)).collect::<Vec<_>>();
+        let mobs = std::mem::take(&mut self.mobs);
+        // Build both lists before filtering. The centre of a body need not lie on the thrust.
+        let mut aimed = Vec::new();
+        let mut tested = Vec::new();
+        for m in mobs.iter().filter(|m| m.fightable() && World::met_by_grain(m)) {
+            let hit = Hit::Body(m.id);
+            tested.push(hit);
+            if let Some(touch) = self.thrust_body(point, m, reach) { aimed.push((hit, touch)); }
+        }
+        let mut pose = std::mem::take(&mut self.sim.pose);
+        for t in self.floor.things.iter().filter(|t| t.solid && !t.gone && (t.x - x).hypotenuse(t.y - y) <= reach + WIDE) {
+            if let Some(touch) = self.thrust_prop(point, t.id, &mut pose) {
+                let hit = Hit::Prop(t.id);
+                tested.push(hit);
+                if let Some(touch) = touch { aimed.push((hit, touch)); }
+            }
+        }
+        hits.retain(|(_, hit, _, _)| !tested.contains(hit));
+        let exact = |hit, touch: crate::contact::Touch| {
+            let a = touch.way.1.arctangent2(touch.way.0);
+            let d = point.distance(&touch);
+            let slope = touch.way.2 / touch.way.0.hypotenuse(touch.way.1).larger(1e-4);
+            let eye = if self.floor.tall { point.height() } else { z + point.height() };
+            if nav::ray(&self.floor, x, y, a, d) + STEP < d
+                || crate::masonry::stops(&self.floor, x, y, eye, slope, a, d).is_some_and(|b| b.0 + STEP < d) { return None; }
+            Some((d, hit, a, Some(touch)))
+        };
+        hits.extend(aimed.into_iter().filter_map(|(hit, touch)| exact(hit, touch)));
+        self.mobs = mobs;
+        self.sim.pose = pose;
+        hits.sort_by(|a, b| a.0.against(&b.0).then(a.1.cmp(&b.1)));
+        hits
+    }
+
     pub(crate) fn weapon_stroke(&mut self) {
         let p = &self.player;
         let (w, heavy, x, y, face, quick, z) = (p.weapon, p.arms.heavy, p.x, p.y, p.face, p.arms.quick, p.z);
@@ -104,19 +142,24 @@ impl World {
         let (mut contact, mut body) = (None, false);
         let mut catch = false;
         let old = self.lost.len();
-        let mut hits = self.reaches(reach, arc.to_radians());
+        let aim = self.thrust_point(reach);
+        let mut hits = if let Some(aim) = aim { self.thrust_hits(reach, arc.to_radians(), aim) }
+            else { self.reaches(reach, arc.to_radians()).into_iter().map(|(d, hit, a)| (d, hit, a, None)).collect() };
         if sweep {
             let mut seen = Vec::new();
-            hits.retain(|&(_, target, _)| {
+            hits.retain(|&(_, target, _, _)| {
                 if seen.contains(&target) { return false; }
                 seen.push(target);
                 true
             });
         }
         let down = self.floor_ahead(reach).map(|(a,b)| (a - x).hypotenuse(b - y));
-        for (d, hit, a) in hits {
+        for (d, hit, a, exact) in hits {
             if sweep && blocked.iter().any(|&(ray, width)| angle_gap(ray, a) <= width) { continue; }
-            if down.is_some_and(|f| f + STEP < d) { break; }
+            if exact.is_none() && down.is_some_and(|f| f + STEP < d) {
+                if aim.is_none() { break; }
+                continue;
+            }
             let at = (x + a.cosine() * d, y + a.sine() * d);
             let before = contact;
             contact.get_or_insert(at);
@@ -135,20 +178,20 @@ impl World {
                     if t.kind == ThingKind::Line && heavy && matches!(w, Bill | Flail | Spear) { self.tug_chain(i); break; }
                     // Aimed at what bears a flame, it cuts that. At any other height it goes through the fire, and that stops nothing.
                     if fire && !self.below_flame(i, (t.x - x).hypotenuse(t.y - y)) { contact = before; self.light_blade(0.8); continue; }
-                    let cut = self.aimed_at(a, point, z);
+                    let cut = exact.as_ref().map_or_else(|| self.aimed_at(a, point, z), crate::contact::Point::cut);
                     self.lets_out();
                     self.chip(i, damage, a, cut);
                     if sweep {
                         if !self.floor.things[i].gone { blocked.push((a, (WIDE / (d + WIDE)).arcsine())); }
                         continue;
                     }
-                    if !self.floor.things[i].gone || !matches!(w, Greatsword | Axe) { self.checks_prop(i); break; }
+                    if aim.is_some() || !self.floor.things[i].gone || !matches!(w, Greatsword | Axe) { self.checks_prop(i); break; }
                     left -= CLEAVE_COST;
                 }
                 Hit::Body(id) => {
                     let mut mobs = std::mem::take(&mut self.mobs);
                     let Some(m) = mobs.iter_mut().find(|m| m.id == id && m.fightable()) else { contact = before; self.mobs = mobs; continue };
-                    let touch = self.touch_of(m, reach);
+                    let touch = exact.map_or_else(|| self.touch_of(m, reach), |t| Some(Some(t)));
                     if matches!(touch, Some(None)) {
                         contact = before;
                         self.mobs = mobs;
@@ -164,7 +207,8 @@ impl World {
                     let damage = if receive { damage + (incoming / RECEIVE).smaller(RECEIVE_MAX) as i32 } else { damage };
                     let force = if wheel { HAMMER_THROW } else if pull { -BRACE } else if receive || blunt && !close { BRACE } else { RECOVER };
                     if guarded && (pull || w == Maul && !heavy && !close) { self.shield_shoves(m, a); }
-                    let cut = touch.as_ref().map_or_else(|| self.aimed_at(if point { face } else { a }, point, m.z), |t| self.cuts_from(m, t));
+                    let cut = if let Some(t) = &exact { crate::contact::Point::cut(t) }
+                        else { touch.as_ref().map_or_else(|| self.aimed_at(if point { face } else { a }, point, m.z), |t| self.cuts_from(m, t)) };
                     // The wheel carries them out with the head even if the blow kills them.
                     // Give it the first step here and leave the rest to the fall.
                     let step = if sweep && self.player.arms.beat == 3 && !guarded { (crate::tuning::tumble::BACKS * DT).smaller(force) } else { 0. };
