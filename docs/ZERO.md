@@ -135,7 +135,7 @@ are packed or told apart, the camera, the time a pose is at, and the noise itsel
 | fx.wgsl fs | 14 | 52, 57, 61 |
 | grain.wgsl square | 4 | 20 |
 | grain.wgsl vs | 3 | 0 |
-| grain.wgsl vs_body | 17 | 20, 26, 49, 52 |
+| grain.wgsl vs_body | 16 | 20, 49, 52 |
 | grass.wgsl vs | 1 | 24 |
 | land.wgsl lumps_at | 1 | 4 |
 | land.wgsl fs_land | 4 | 4 |
