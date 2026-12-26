@@ -2538,6 +2538,8 @@ pub mod folk {
     pub const SEES_TO: f32 = 4.;
     /// How far off they can be spoken to: from where a whole head is in sight, with room under it.
     pub const TALKS: f32 = 2.4;
+    /// Seconds to draw the outfit together.
+    pub const FITS_FOR: f32 = 1.65;
     /// With less than this of their legs they sit down.
     pub const SITS: f32 = 0.4;
     /// What it takes to put one down.

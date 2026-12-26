@@ -26,10 +26,10 @@ pub enum Does { Works, Stands, Sleeps }
 pub struct Turn { pub from: f32, pub at: (f32, f32), pub faces: (f32, f32), pub does: Does }
 /// What somebody can put right.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub enum Trade { Edge, Oil, Glass }
+pub enum Trade { Edge, Oil, Glass, Outfit }
 impl Trade {
     /// What somebody with it is known for.
-    fn does(self) -> &'static str { match self { Trade::Edge => "mends blades", Trade::Oil => "makes lamp oil", Trade::Glass => "grinds glass" } }
+    fn does(self) -> &'static str { match self { Trade::Edge => "mends blades", Trade::Oil => "makes lamp oil", Trade::Glass => "grinds glass", Trade::Outfit => "fits delvers" } }
 }
 
 pub struct Person {
@@ -68,6 +68,15 @@ pub static PEOPLE: [Person; 3] = [
     },
 ];
 
+/// Marek's yard booth faces the way in, with room in front to lay out an outfit.
+pub static OUTFITTER: Person = Person {
+    kind: MobKind::Outfitter, key: "outfitter", name: "Marek", looks: "Marek", trade: Trade::Outfit,
+    takes: |_| false, word: "",
+    day: &[turn(0., crate::land::FITTER, (55., 53.5), Does::Stands)],
+    hello: "I am Marek. Choose what you will carry below. I can draw one outfit for your descent.",
+    idle: &["You already have your outfit. Let it see you safely back."], later: &[],
+};
+
 /// What one of them says to a stranger, and what they say when there is nothing to say. `who` counts along `PEOPLE`.
 pub(crate) fn folk_hello(_: &World, who: usize) -> String { PEOPLE[who].hello.into() }
 pub(crate) fn folk_idle(w: &World, who: usize) -> String {
@@ -76,9 +85,11 @@ pub(crate) fn folk_idle(w: &World, who: usize) -> String {
     all[(w.time as usize / 7 + w.ways.dives as usize) % all.len()].into()
 }
 
-pub fn person(kind: MobKind) -> Option<&'static Person> { which(kind).map(|i| &PEOPLE[i]) }
+pub fn person(kind: MobKind) -> Option<&'static Person> {
+    if kind == OUTFITTER.kind { Some(&OUTFITTER) } else { which(kind).map(|i| &PEOPLE[i]) }
+}
 /// Whether it is one of these.
-pub fn is(kind: MobKind) -> bool { which(kind).is_some() }
+pub fn is(kind: MobKind) -> bool { person(kind).is_some() }
 /// Whether a lantern by the road ought to burn.
 fn burns_at(hour: f32) -> bool { hour >= LANTERNS_FROM || hour < LANTERNS_TO }
 fn which(kind: MobKind) -> Option<usize> { PEOPLE.iter().position(|p| p.kind == kind) }
@@ -110,10 +121,31 @@ impl World {
             m.face = (t.faces.1 - y).arctangent2(t.faces.0 - x);
         }
         self.sim.rng = dice;
+        self.fitting_lays();
         // What he did before anybody came.
         let lit = burns_at(hour);
         for t in &mut self.floor.things { if t.kind == ThingKind::Lamppost && !t.gone { t.on = lit; } }
     }
+    /// An old yard has its original people and everything that happened there. Marek opens in the empty arcade.
+    pub(crate) fn fitting_lays(&mut self) {
+        if self.depth != 0 || !self.floor.is_land() || self.floor.w != crate::land::W || self.floor.h != crate::land::H
+            || self.mobs.iter().any(|m| m.kind == OUTFITTER.kind) { return; }
+        let before = self.floor.things.len();
+        self.floor.fitting_bay();
+        if self.floor.things.len() > before {
+            self.building.rests.extend(crate::support::rests(&self.floor).into_iter()
+                .filter(|r| matches!(r.on, crate::support::On::Thing(i) if i >= before)));
+            self.building.frames.clear();
+        }
+        let dice = self.sim.rng.clone();
+        let t = OUTFITTER.at(self.hour());
+        let (x, y) = self.free_near(t.at.0, t.at.1);
+        let m = self.spawn(OUTFITTER.kind, x, y);
+        m.face = (t.faces.1 - y).arctangent2(t.faces.0 - x);
+        self.sim.rng = dice;
+        self.sim.dirty = true;
+    }
+
     /// What the lamplighter does before anything else while he is up: the next lantern that burns by day or is dark by night. And on
     /// a night of lanterns he stands and looks.
     fn folk_lamp(&self, m: &Mob, now: &Turn) -> Option<(Turn, Option<usize>)> {
@@ -127,6 +159,12 @@ impl World {
     }
     /// One step of somebody's day.
     pub(crate) fn folk_step(&mut self, m: &mut Mob) {
+        if m.kind == OUTFITTER.kind {
+            if matches!(m.mode, Mode::Stagger | Mode::Flee | Mode::Kneel) && m.t >= m.timer { m.set(Mode::Idle); }
+            let (d, dir) = self.to_player(m);
+            if m.mode == Mode::Idle && d < LOOKS && self.sees_player(m, false) { m.face = eased(m.face, dir); }
+            return;
+        }
         let Some(who) = which(m.kind) else { return };
         let (d, dir) = self.to_player(m);
         match m.mode {
@@ -207,7 +245,7 @@ impl World {
     pub(crate) fn folk_falls(&mut self, m: &mut Mob) {
         (m.hp, m.body.leak) = (1, 0.);
         m.set(Mode::Down);
-        let name = PEOPLE[which(m.kind).expect("one of them")].name;
+        let name = person(m.kind).expect("one of them").name;
         self.say(format!("{name} will live. No thanks to anybody."));
     }
     /// The player did this. It is remembered by whoever it was done to, and by whoever saw it.
@@ -233,6 +271,13 @@ impl World {
     }
     /// What Use says of the one looked at.
     pub(crate) fn folk_offers(&self, m: &Mob) -> Option<(String, bool)> {
+        if m.kind == OUTFITTER.kind {
+            return match m.mode {
+                Mode::Idle => Some((if self.outfitter() { "Speak to Marek about outfits" } else { "Speak to Marek" }.into(), true)),
+                Mode::Down => Some(("Marek is hurt".into(), false)),
+                _ => None,
+            };
+        }
         let who = which(m.kind)?;
         let (p, r) = (&PEOPLE[who], self.home.folk[who]);
         let name = if r.met { p.name } else { p.looks };
@@ -253,6 +298,11 @@ impl World {
     /// Use, with them in front of you.
     pub(crate) fn folk_asked(&mut self, id: u32) {
         let Some(m) = self.mobs.iter().find(|m| m.id == id) else { return };
+        if m.kind == OUTFITTER.kind {
+            if m.mode != Mode::Idle { return; }
+            let line = if self.outfitter() { OUTFITTER.hello } else if self.player.arms.kit != 0 { OUTFITTER.idle[0] } else { "I fit delvers before their first descent. Keep what you have brought back." };
+            return self.say(format!("Marek: {line}"));
+        }
         let Some(who) = which(m.kind) else { return };
         let (p, r) = (&PEOPLE[who], self.home.folk[who]);
         if !r.met { self.home.folk[who].met = true; let line = folk_hello(self, who); return self.say(line); }
@@ -263,6 +313,7 @@ impl World {
                     Trade::Edge => { self.player.gear.dull = Default::default(); self.emit(Ev::Whet, self.player.x, self.player.y, 0.); }
                     Trade::Oil => { self.lamp_takes(Stuff::Oil, OIL_MEASURE); self.emit(Ev::LampUp, self.player.x, self.player.y, 0.); }
                     Trade::Glass => { self.player.gear.cracked = false; self.emit(Ev::Whet, self.player.x, self.player.y, 0.); }
+                    Trade::Outfit => return,
                 }
                 self.home.folk[who].dealt = true;
                 // Given and got are written down together.

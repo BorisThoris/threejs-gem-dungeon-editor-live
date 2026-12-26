@@ -467,6 +467,7 @@ pub enum Ev {
     Answers,
     /// A satchel is set down (`n` 0), taken up (1), or something goes into it (2); or somebody is about to go without it (3).
     Satchel,
+    Outfit,
     Notice,
     /// The kick starts. The impact, if any, is heard separately.
     KickWindup,

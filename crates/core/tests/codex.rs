@@ -464,7 +464,7 @@ macro_rules! all { ($of:ident: $($k:ident)*) => { { let _asks = |k: $of| match k
 #[test]
 fn everybody_and_everything_there_is_has_a_page() {
     let all = Learnt::everything();
-    for k in all!(MobKind: Warden Harrier Bonehand Rat Moth Bats Toad Cutpurse Sentry Keeper Reaper Crown Wisp Husk Louse Stoat Golem Clockwork Slime Gob Olm Chiton Smith Lamplighter Watcher Cinder Prism Briar Mimic Draft Wick) {
+    for k in all!(MobKind: Warden Harrier Bonehand Rat Moth Bats Toad Cutpurse Sentry Keeper Reaper Crown Wisp Husk Louse Stoat Golem Clockwork Slime Gob Olm Chiton Smith Lamplighter Watcher Cinder Prism Briar Mimic Draft Wick Outfitter) {
         // One that nobody can meet yet.
         if !changes::about(k) { println!("no page yet: {k:?}"); continue; }
         assert_eq!(codex::has_page(k), !folk::is(k) && k != MobKind::Draft, "{k:?}");

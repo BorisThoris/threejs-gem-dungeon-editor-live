@@ -27,6 +27,11 @@ fn moves(f: Figure, act: Act, t: f32) -> Pose {
                 Pose { root: v(0.02, 0., -0.05 - 0.03 * (1. - up)), lean: (0.36 - 0.24 * up, 0.), twist: 0.25 * up - 0.1, head: (0.28, 0., 0.), hand: [v(0.30, 0.02, -0.24), v(0.26 - 0.14 * up, 0.02, -0.16 + 0.42 * up)], aim: v(1. - 0.9 * up, 0., 0.1 + 0.9 * up), edge: v(0., 0., -1.), ..i }
             }
             Figure::Lamplighter => Pose { root: v(0., 0., -0.20), lean: (0.62 + 0.05 * s, 0.), head: (0.30, 0.1 * s, 0.), foot: [v(0.14, -0.03, 0.), v(-0.12, 0.05, 0.)], hand: [v(0.24, -0.02, -0.30), v(0.28 + 0.05 * s, 0., -0.34 + 0.05 * s)], ..i },
+            Figure::Outfitter => {
+                let raises = smooth(0., 0.6, t) * (1. - smooth(0.7, 1., t));
+                Pose { head: (0.12 + 0.17 * raises, 0., 0.), lean: (0.14 * raises, 0.),
+                    hand: [v(0.26 + 0.12 * raises, -0.22, -0.25 + 0.47 * raises), v(0.29 + 0.17 * raises, 0.19, -0.25 + 0.57 * raises)], ..i }
+            }
             // With the glass to an eye.
             _ => Pose { lean: (-0.10, 0.), head: (-0.22, 0.12 * s, 0.), hand: [v(0.28, 0.12, 0.16), v(0.20, -0.10, 0.20)], aim: v(1., 0., 0.25), ..i },
         },
@@ -42,7 +47,7 @@ pub fn build(m: &mut Model, f: Figure, act: Act, t: f32) {
     };
     let p = moves(f, act, t);
     let j = b.joints(&p);
-    match f { Figure::Smith => smith(m, &b, &j, &p), Figure::Lamplighter => lamplighter(m, &b, &j, &p), _ => watcher(m, &b, &j, &p) }
+    match f { Figure::Smith => smith(m, &b, &j, &p), Figure::Lamplighter => lamplighter(m, &b, &j, &p), Figure::Outfitter => outfitter(m, &b, &j, &p), _ => watcher(m, &b, &j, &p) }
 }
 
 /// How high the chin is, or the beard under it, of one who stands and listens.
@@ -102,6 +107,30 @@ fn smith(m: &mut Model, b: &Body, j: &Joints, p: &Pose) {
             "  d    d  ",
             "   mmmm   ",
             "    nn  d ",
+        ]);
+    });
+}
+
+fn outfitter(m: &mut Model, b: &Body, j: &Joints, p: &Pose) {
+    let coat = mt(TEAL, 0.3).of(crate::Stuff::Cloth);
+    let trim = mt(GOLD, -0.5).of(crate::Stuff::Cloth);
+    legs(m, b, j, mt(DRAB, -0.5), HIDE, 0.074);
+    m.turn(coat, Shape::Cloth(Cloth { h: 0.64, top: 0.23, hem: 0.29, flat: 0.95, folds: 5., deep: 0.02, rag: 0., sway: p.sway, phase: 0. }), j.chest + v(0., 0., 0.07), j.spine);
+    m.within(j.chest, j.spine, |m| {
+        m.limb(trim, v(0.17, -0.20, 0.28), v(0.21, 0.15, -0.24), 0.045, 0.035);
+        m.put(BRASS, block(0.025, 0.05, 0.07, 0.01), v(0.24, -0.04, 0.02));
+    });
+    for i in 0..2 { arm(m, b, j, i, [coat, coat.up(-0.4)], FLESH.up(-0.7), 0.076); }
+    m.on(Zone::Head);
+    m.within(j.head, j.look, |m| {
+        let skin = FLESH.up(-0.7);
+        m.put(skin, ball(0.18, 0.175, 0.20), v(0.02, 0., -0.02));
+        nose(m, skin, 0.02, 0.035, -0.006);
+        m.put(coat, ball(0.20, 0.20, 0.12), v(-0.018, 0.0, 0.15));
+        m.put(trim, ball(0.205, 0.204, 0.03), v(-0.016, 0., 0.09));
+        m.put(mt(DRAB, -0.6), ball(0.095, 0.15, 0.074), v(0.10, 0., -0.17));
+        face(m, [0xcb9975, 0x8e634d, 0xefbf96], 0x42342c, 0x4b7263, &[
+            " bbb  bb  ", "  ww  ww  ", "  is  si  ", "          ", "    h     ", "    d     ", "          ",
         ]);
     });
 }

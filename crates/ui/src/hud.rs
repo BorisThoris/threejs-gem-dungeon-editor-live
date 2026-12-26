@@ -70,6 +70,7 @@ fn caption(e: Ev) -> Option<(&'static str, f32)> {
         Seethe => ("slag, spitting", 11.), Shiver => ("glass, singing under its breath", 12.), Rustle => ("dry stems, moving", 9.), Clatter => ("boards, knocking together", 9.),
         Quench => ("steam, hissing", 12.), Arc => ("a charge, crackling through the wet", 16.), Pour => ("something running out", 8.), Clang => ("iron, stopping a blow", 10.), Crunch => ("something breaking under iron", 10.), Skids => ("a point, sliding off iron", 10.), Blocked => ("a shield, taking a blow", 10.), Splits => ("boards, splitting", 12.), Snaps => ("a blade, snapping", 12.), Disarm => ("a weapon, spinning away", 10.), Crack => ("your lantern's glass, cracking", 3.),
         Looms => ("a blow drawn back", 8.),
+        Outfit => ("ether threading into gear", 8.),
         BowDraws => ("a bow, drawn in the wall", 10.),
         Toll => ("a great bell", 99.),
         Hum => ("a crack in the wall, humming", 5.), Gulp => ("the wall, swallowing", 9.),
@@ -260,7 +261,7 @@ impl Ui {
             y += 17.;
         }
         if ctx.panel.is_none() {
-            let hint = if self.practice { format!("Practice. Pause to return.  {}", w.arms_hint()) } else if p.arms.beat == 0 && w.outfitter() { if w.depth == 0 { "Choose an outfit".to_owned() } else { "Hold for outfits".to_owned() } } else { w.arms_hint() };
+            let hint = if self.practice { format!("Practice. Pause to return.  {}", w.arms_hint()) } else if p.arms.beat == 0 && w.outfitter() { if w.depth == 0 { "See Marek for an outfit".to_owned() } else { "Hold for outfits".to_owned() } } else { w.arms_hint() };
             // The compass and notices own the middle. Below the compass a long name wraps beside the notice.
             let side = if tall { 98. } else { ((ctx.w - 320.) * 0.5).max(corner(ctx).w + if touch { 40. } else { 12. }) - 15. };
             let made = p.loot.get(p.weapon);

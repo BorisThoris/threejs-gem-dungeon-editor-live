@@ -582,6 +582,10 @@ fn lab(s: &mut Studio, dir: &str, text: &str) {
             "unhang" => for z in gem_matter::Zone::ALL.into_iter().filter(|z| w[1].split(',').any(|n| n == format!("{z:?}"))) { world.lab_unhang(z); },
             "laws" => world.lab_laws(),
             "last" => for m in &mut world.mobs { m.hp = 1; },
+            "outfitter" => {
+                *world = World::above(n(1) as u32, Delver::Vagrant);
+                s.game.view.yaw = world.player.face;
+            }
             "glade" | "grove" | "above" => {
                 *world = match w[0] { "glade" => gem_core::World::lab_glade(n(1) as u32, Default::default()), "grove" => gem_core::World::lab_grove(n(1) as u32, Default::default()), _ => gem_core::World::lab_land(n(1) as u32) };
                 s.game.view.yaw = world.player.face;

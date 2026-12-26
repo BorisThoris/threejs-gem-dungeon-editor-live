@@ -204,12 +204,13 @@ pub enum MobKind { Warden, Harrier, Bonehand, Rat, Moth, Bats, Toad, Cutpurse, S
     /// From here on they are sheets, and the first is the lab's: see `crate::kept`.
     Draft,
     Wick,
+    Outfitter,
 }
 pack_enum!(MobKind {
     Warden, Harrier, Bonehand, Rat, Moth, Bats, Toad, Cutpurse, Sentry, Keeper, Reaper, Crown, Wisp, Husk,
     Louse, Stoat,
     Golem, Clockwork, Slime, Gob, Olm, Chiton,
-    Smith, Lamplighter, Watcher, Cinder, Prism, Briar, Mimic, Draft, Wick,
+    Smith, Lamplighter, Watcher, Cinder, Prism, Briar, Mimic, Draft, Wick, Outfitter,
 });
 #[derive(Clone, Copy, Debug)]
 pub struct Spawn { pub kind: MobKind, pub x: f32, pub y: f32, pub room: usize }

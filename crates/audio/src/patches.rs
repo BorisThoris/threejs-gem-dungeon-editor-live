@@ -35,7 +35,7 @@ pub fn manner(ev: Ev) -> Manner {
         PowerTurns => (4, 0., 0.),
         Tried => (6, 0., 0.2),
         Clink => (2, 4., 0.),
-        Rearm | Chip => (5, 6., 0.),
+        Outfit | Rearm | Chip => (5, 6., 0.),
         // They go on after the blow that let them out, and must never take its voices.
         Pour | Quench | Freeze => (4, 7., 0.),
         IceBreaks => (5, 7., 0.),
@@ -486,7 +486,7 @@ pub fn play(ev: Ev, m: Moment, k: &mut Kit) {
             }
         }
         // The same thing backwards, a tritone out, and it stops as if a door had shut on it.
-        Knit => {
+        Outfit | Knit => {
             let sour = Cloud { chord: m.chord.map(|n| n + 6.), warp: 0.5, ..cloud(9., 0., 14., 85.) };
             k.dust(sour, (0.42, 0.02, 0.06), 0.55, 0., 0.45);
             k.t(Tone { src: Noise, pass: Some(Band), c: 2600., cto: 420., ct: 0.4, q: 2., a: 0.4, d: 0.03, amp: 0.45, ..T });

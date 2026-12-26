@@ -307,7 +307,7 @@ figures! {
     /// From the plain shaft to the one that carries balm, in the order of the quiver.
     Arrow Bodkin Blunt WaterArrow TowArrow RattleArrow LineArrow BileArrow BalmArrow
     Clapper IronShoe Shears Rail HollowShoe CrystalSight BellFoot CoalCup RuleBrace EmptyCup
-    ArmSatchelLeft ArmSatchelRight WornSatchel
+    ArmSatchelLeft ArmSatchelRight WornSatchel Outfitter
 }
 impl Figure {
     /// A piece that can be lifted by itself, even when it has lost its head.
@@ -340,7 +340,7 @@ pub fn figure(m: &mut sdf::Model, f: Figure, act: Act, t: f32) {
         Arrow | Bodkin | Blunt | WaterArrow | TowArrow | RattleArrow | LineArrow | BileArrow | BalmArrow => R::ID,
         Clapper | IronShoe | Shears | Rail | HollowShoe | CrystalSight | BellFoot | CoalCup | RuleBrace | EmptyCup => R::ID,
         Golem | Clockwork | Slime | Gob => R::ID,
-        Smith | Lamplighter | Watcher => R::ID,
+        Smith | Lamplighter | Watcher | Outfitter => R::ID,
         RootGreat | Root | Rootlet | Vine => R::ID,
         Olm | Chiton => R::ID,
         Cinder | Prism | Briar | Mimic => R::ID,
@@ -394,7 +394,7 @@ pub fn figure(m: &mut sdf::Model, f: Figure, act: Act, t: f32) {
         Snowball => { m.put(palette::mt(palette::SNOW, 0.6).of(Stuff::Ice), sdf::orb(0.085), V(0., 0., 0.085)); }
         OreIron | OreGold | OreCrystal | Glim => ores::build(m, f),
         Block => holds::stones(m),
-        Smith | Lamplighter | Watcher => folk::build(m, f, act, t),
+        Smith | Lamplighter | Watcher | Outfitter => folk::build(m, f, act, t),
         RootGreat | Root | Rootlet | Vine => roots::build(m, f),
         Sluice | Post | Lamp | Cleat | Boards | Slab | Lamppost | Hook | HookLamp | Rope | RopeUp | RopeShort | CleatBare => holds::build(m, f, act, t),
         Wallbow | Sinker | Line | LineBend | Lever | LineTee | Chime | Pipe | Roundstone => machines::build(m, f, act, t),
@@ -495,10 +495,11 @@ pub fn span(f: Figure, act: Act) -> (f32, bool) {
         (Idle, Golem) => (2.4, true),
         (Idle, Slime) => (1.6, true),
         (Idle, Briar) => (3.2, true),
-        (Idle | Down | Sleep, Smith | Lamplighter | Watcher) => (3.2, true),
-        (Walk, Smith | Lamplighter | Watcher) => (0.95, true),
+        (Idle | Down | Sleep, Smith | Lamplighter | Watcher | Outfitter) => (3.2, true),
+        (Walk, Smith | Lamplighter | Watcher | Outfitter) => (0.95, true),
         (Kneel, Smith) => (1.3, true),
         (Kneel, Lamplighter | Watcher) => (3., true),
+        (Kneel, Outfitter) => (1.65, false),
         (Sleep, Mimic) => (5., true),
         (Rise, Mimic) => (0.9, false),
         (Attack, ArmPistol | ArmBlunderbuss | ArmBailiff | ArmSurveyor | ArmRam | ArmCaster) => (0.35, false),
