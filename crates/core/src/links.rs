@@ -747,6 +747,29 @@ mod tests {
         assert_eq!(last, [0, left]);
     }
 
+    #[test]
+    fn an_armed_bomb_keeps_its_fuse_through_a_live_opening() {
+        let mut w = World::lab_two(5);
+        w.mobs.clear();
+        let hole = w.links().holes[0];
+        let (x, y) = (hole.x as f32 + 0.5, hole.y as f32 + 0.5);
+        let id = w.set_down(ThingKind::Bomb, x, y, 0);
+        let fuse = 2.45;
+        (w.floor.things[id].on, w.floor.things[id].t) = (true, fuse);
+        w.goods_sent(id, WELL + 0.6, V(0., 0., -0.1), V::default());
+        let mut arrived = None;
+        for _ in 0..100 {
+            w.step(&Input::default());
+            arrived = w.place_within(hole.under, |w| {
+                w.floor.things.iter().find(|t| crate::tossing::thrown_bomb(t) && t.on && !t.gone).map(|t| t.t)
+            }).flatten();
+            if arrived.is_some() { break; }
+        }
+        let left = arrived.expect("an armed bomb on the lower floor");
+        assert!(left > 0.5 && left < fuse);
+        assert!(w.floor.things[id].gone);
+    }
+
     fn drop_piece(w: &mut World, at: V) -> (Figure, u32) {
         let figure = Figure::Bonehand;
         let parts = plan(figure).slots.iter().map(|s| s.part as usize + 1).max().unwrap_or(0);
