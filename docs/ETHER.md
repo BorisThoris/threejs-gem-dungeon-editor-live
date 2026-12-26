@@ -98,6 +98,9 @@ burns like any other. Coals and a little ether put it right, or a shopkeeper doe
 A late tap can wait for the other arm to finish its stroke. The satchel can pass a shield, torch or lantern between hands.
 Two shields keep their own holes, and a blow approaches the nearer one first. A torch brings its own light and spends its own fuel.
 The same choices go through the tape and the party. Heavy and forged blows use the contact pause of a light weapon.
+A block jolts the shield arm that caught it and opens a short counter with the weapon in the other hand.
+An intact crate can catch the edge on its way to a low target. A swing that clears the crate can still land.
+The weapon recoils when hard material stops it. Stone pushes it back more sharply than wood.
 
 **What a hand can do (`arsenal.rs`, `strokes.rs`).** The hand draws back before it strikes. A kick can check a heavy
 blow early. A low roof checks it later, after the time is spent. The edge meets what is in its sweep in order of distance.
