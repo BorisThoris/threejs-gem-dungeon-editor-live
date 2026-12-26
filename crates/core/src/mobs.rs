@@ -186,7 +186,7 @@ impl World {
                     }
                     MobKind::Bonehand if m.mode == Mode::Sleep && d <= n.r * 0.75 => { m.set(Mode::Rise); self.emit(Ev::BoneRise, m.x, m.y, 0.); }
                     MobKind::Bonehand if m.mode == Mode::Idle && self.paired(m) && d <= n.r * 0.75 => self.pair_wakes(m),
-                    MobKind::Bats if m.v == 0. && n.r >= 7. && d <= n.r * 0.7 => { m.v = 0.01; self.emit(Ev::BatsStir, m.x, m.y, 0.); }
+                    MobKind::Bats if m.v == 0. && n.r >= 7. && d <= n.r * 0.7 => self.bat_stirs(m),
                     MobKind::Rat if n.r >= 5. && d <= n.r * 0.7 && !matches!(m.mode, Mode::Flee | Mode::Stagger) => { m.set(Mode::Flee); self.emit(Ev::RatSqueak, m.x, m.y, 0.); }
                     MobKind::Toad if m.v == 0. && n.r >= 5. && d <= n.r * 0.5 => self.plop(m),
                     _ => self.being_hears(m, n, d),
@@ -458,26 +458,6 @@ impl World {
             m.timer -= DT;
             if m.timer < 0. { m.timer = 5.; self.ping(m.x, m.y); }
         } else { m.flag = false; }
-    }
-
-    fn bats(&mut self, m: &mut Mob) {
-        m.h = 2.2;
-        if m.v == 0. { let (d, _) = self.to_player(m); if d < 2.2 && self.player.lamp_up { m.v = 0.01; self.emit(Ev::BatsStir, m.x, m.y, 0.); } return; }
-        if m.v < 1. {
-            m.v = (m.v + DT / 1.2).smaller(1.);
-            if m.v >= 1. { m.set(Mode::Flee); self.emit(Ev::BatsBurst, m.x, m.y, 0.); self.noise(m.x, m.y, noise::BATS, false); m.face = self.rng().between(-PI, PI); }
-            return;
-        }
-        m.x += m.face.cosine() * 6. * DT;
-        m.y += m.face.sine() * 6. * DT;
-        // Walls do not stop them, but there is nothing past the rim: there they turn back, as light does off a mirror.
-        let (w, h) = (self.floor.w as f32 - 0.5, self.floor.h as f32 - 0.5);
-        if m.x < 0.5 && m.face.cosine() < 0. || m.x > w && m.face.cosine() > 0. { m.face = PI - m.face; }
-        if m.y < 0.5 && m.face.sine() < 0. || m.y > h && m.face.sine() > 0. { m.face = -m.face; }
-        (m.x, m.y) = (m.x.clamp(0.5, w), m.y.clamp(0.5, h));
-        m.face += (self.time * 7.).sine() * 0.06;
-        m.h += DT * 0.8;
-        if m.t > 3.5 { (m.gone, m.mode) = (true, Mode::Dead); }
     }
 
     fn plop(&mut self, m: &mut Mob) {

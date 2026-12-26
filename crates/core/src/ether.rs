@@ -455,6 +455,7 @@ impl Mob {
             Windup => return (Act::Attack, (self.t / self.windup()).smaller(1.) * strike(f) * 0.96),
             Attack => return (Act::Attack, strike(f) + (1. - strike(f)) * (self.t / 0.45).smaller(1.)),
             _ if self.kind == MobKind::Toad && self.v > 0.5 => Act::Under,
+            _ if self.kind == MobKind::Bats && self.v < 1. => if self.v > 0. { Act::Stir } else { Act::Idle },
             _ if flies => Act::Fly, _ if self.moving => Act::Walk, _ => Act::Idle,
         };
         let (long, round) = span(f, act);

@@ -26,7 +26,7 @@ use gem_core::lying;
 use gem_core::shards::rubble::Patch;
 use gem_core::shine::{Rest, Shine, share, strength};
 use gem_core::tuning::wet::BARREL_HOLDS;
-use gem_matter::{Act, Figure, Part, V, span, light, yaw};
+use gem_matter::{Act, Figure, Part, V, light, yaw};
 use std::f32::consts::{FRAC_PI_2, PI, TAU};
 
 #[derive(Clone, Copy, Pod, Zeroable)]
@@ -296,11 +296,11 @@ impl Scene {
             Warden | Keeper => 0.6, Bonehand | Husk => 0.4, Cutpurse => 0.34, Harrier => 0.6, Golem => 0.7, Clockwork => 0.45, Slime => 0.65, Gob => 0.36,
             Smith | Lamplighter | Watcher => 0.4,
             Cinder | Prism | Mimic => 0.5, Briar => 0.6,
-            Reaper => 0.5, Crown => 1., Sentry => 0.36, Rat | Toad | Louse | Stoat => 0.24, Olm => 0.4, Chiton => 0.32, Moth | Wisp => 0.18, Bats => 0.42,
+            Reaper => 0.5, Crown => 1., Sentry => 0.36, Rat | Toad | Louse | Stoat => 0.24, Olm => 0.4, Chiton => 0.32, Moth | Wisp => 0.18, Bats => 0.14,
             k => gem_core::kept::kept(k).map_or(0.45, |b| b.wide),
         };
-        // Six bats are not one body, and there is nobody in a Reaper's cloak.
-        let (close, casts) = (far < FAR && m.kind != Bats, m.kind != Reaper);
+        // There is nobody in a Reaper's cloak.
+        let (close, casts) = (far < FAR, m.kind != Reaper);
         // As high as it is drawn. Its body knows only how high it is at the end of the step, so the ground is moved by the rest.
         let h = s.glide.at(What::Height, m.id, m.h);
         let at = g + (h - m.h);
@@ -313,16 +313,7 @@ impl Scene {
         let flash = if s.time < m.hurt_until { 0.7 } else { 0. };
         // A blow about to land glimmers, so it can be read in the dark.
         let warn = if m.mode == Mode::Windup && m.kind != Sentry { 0.16 * (0.5 + 0.5 * (m.t * 30.).sin()) } else { 0. };
-        if m.kind == Bats {
-            // One roost, six bats.
-            let (a, spread) = if m.v == 0. { (Act::Idle, 0.35) } else if m.v < 1. { (Act::Stir, 0.45) } else { (Act::Fly, 0.45 + (m.t * 1.6).min(1.6)) };
-            for k in 0..6 {
-                let c = k as f32 * 1.047 + m.id as f32;
-                let wob = if m.v >= 1. { s.time * (3. + k as f32 * 0.4) } else { 0. };
-                let at = [x + (c * 2.3 + wob).cos() * spread, y + (c * 1.7 + wob * 1.2).sin() * spread * 0.7, g + h + (c * 5. + wob).sin() * 0.25];
-                out.put(Pose { act: a, t: (s.time + k as f32 * 0.13) / span(Figure::Bat, a).0, ..still(Figure::Bat, at, c + wob) });
-            }
-        } else if m.kind == Sentry {
+        if m.kind == Sentry {
             out.put(Pose { glow: if m.mode == Mode::Idle { 0. } else { 0.1 }, ..still(Figure::Sentry, [x, y, g], s.glide.at(What::Beam, m.id, m.v)) });
             if close { m.stand(s.alpha, &mut self.parts, &mut out.spare); self.near.note(m.id, m.figure(), &m.body, &self.parts, at, casts); }
         } else if m.body.skin.is_empty() || m.body.left > 0 {

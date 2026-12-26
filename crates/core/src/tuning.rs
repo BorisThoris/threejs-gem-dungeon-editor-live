@@ -4699,3 +4699,14 @@ pub mod caldera {
     pub const GLASS_AT: [u32; 2] = [3, 24];
     pub const PICKS: f32 = 0.7;
 }
+
+/// Bats. See `life::roost`.
+pub mod roost {
+    /// How many hang together, and how far from the first of them.
+    pub const IN_ONE: usize = 6;
+    pub const SPREAD: f32 = 0.45;
+    /// How high they hang; seconds from the first wing that stirs until the first is off; tiles in a second.
+    pub const HANGS: f32 = 2.2;
+    pub const STIRS: f32 = 1.2;
+    pub const FLIES: f32 = 6.;
+}
