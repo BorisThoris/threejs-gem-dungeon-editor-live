@@ -92,6 +92,7 @@ impl World {
         }
         let linked = follow(w, self.player.arms.beat);
         let point = self.player.points_first();
+        if !point && self.catches_swing(arc) { return; }
         let sweep = linked.is_some() && !point;
         let wheel = w == Maul && self.player.arms.beat == 3;
         let mut room = linked.map_or(1, |q| q.6);

@@ -893,6 +893,7 @@ impl World {
         // Right to left and down, never twice the same.
         self.sim.swing_tilt = -0.5 + self.rng().between(-0.4, 0.4);
         let thrust = self.player.thrusts();
+        if !thrust && !self.player.points_first() && self.catches_swing(arc) { return; }
         let lit = self.blade_sears();
         let mut fire = false;
         let mut mobs = std::mem::take(&mut self.mobs);

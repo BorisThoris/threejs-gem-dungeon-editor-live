@@ -27,7 +27,7 @@ pub struct Grip { pub at: [f32; 4], pub rect: [u16; 4], pub extra: [f32; 4] }
 pub struct Hands {
     pub grips: Vec<Grip>, held: Option<Weapon>, /// World time the last blow or shot began.
     since: f32, draw: f32, lever: f32, /// 0 out of sight .. 1 raised.
-    up: f32, rest: f32, motion: strap::Motion, lamp: f32, still: f32, cast: f32, /// The lantern's flame, in scene pixels, while it is up.
+    up: f32, rest: f32, tight: f32, motion: strap::Motion, lamp: f32, still: f32, cast: f32, /// The lantern's flame, in scene pixels, while it is up.
     pub flame: Option<(f32, f32)>, /// The arms as worn as they are, and what there was to go by when they were last made.
     arms: Vec<((Figure, bool), Worn, Body)>, revs: u32,
     /// What was taken up, as worn as it is.
@@ -37,7 +37,7 @@ pub struct Hands {
     blaze: Flames, bed: Vec<V>,
 }
 type Worn = (u32, u32, bool, (u32, u32), u32, u64, Option<Make>);
-impl Default for Hands { fn default() -> Self { Hands { grips: Vec::with_capacity(4), held: None, since: -99., draw: 0., lever: 0., up: 0., rest: 0., motion: strap::Motion::default(), lamp: 0., still: 0., cast: 0., flame: None, arms: vec![], revs: 0, found: None, shield: [0.; 2], jolt: [0.; 2], blaze: Flames::default(), bed: vec![] } } }
+impl Default for Hands { fn default() -> Self { Hands { grips: Vec::with_capacity(4), held: None, since: -99., draw: 0., lever: 0., up: 0., rest: 0., tight: 0., motion: strap::Motion::default(), lamp: 0., still: 0., cast: 0., flame: None, arms: vec![], revs: 0, found: None, shield: [0.; 2], jolt: [0.; 2], blaze: Flames::default(), bed: vec![] } } }
 
 /// Dress only the weapon. Bands run round the actual grip axis, across the joins between parts.
 fn inlay(b: &mut Body, f: Figure, m: Make) {
@@ -155,7 +155,7 @@ fn mounted(f: Figure, act: Do, tail: V, turn: gem_matter::R, parts: &mut Vec<gem
 }
 
 impl Hands {
-    pub fn forget(&mut self) { self.held = None; self.since = -99.; self.lever = 0.; self.up = 0.; }
+    pub fn forget(&mut self) { self.held = None; self.since = -99.; self.lever = 0.; self.up = 0.; self.tight = 0.; }
 
     /// The body of an arm, made again when what it holds or has on has changed.
     pub(crate) fn arm(&mut self, f: Figure, w: Option<Weapon>, p: &gem_core::Player, bled: u32) -> &Body {
@@ -207,6 +207,7 @@ impl Hands {
         self.held = None;
         self.up = 0.;
         self.rest = 0.;
+        self.tight = 0.;
         self.motion = strap::Motion::default();
     }
 
@@ -259,6 +260,11 @@ impl Hands {
         let rest = smooth(self.rest);
         let dropped = away && !p.weapons.contains(&weapon);
         let present = visible && !dropped && self.rest < 0.99;
+        let tucked = if present || other.is_some() {
+            1. - (w.weapon_clearance() - contact::HAND_NEAR) / (contact::HAND_ROOM - contact::HAND_NEAR)
+        } else { 0. };
+        self.tight = tucked.clamp(0., 1.).max(self.tight - dt * 8.);
+        let tight = smooth(self.tight);
         let act_t = goes(p, time - w.time);
         if p.act == Act::Attack && weapon == p.weapon { self.since = time - act_t.min(time); }
 
@@ -329,8 +335,9 @@ impl Hands {
         let lit = p.blade_lit_until > time && !gun;
         let (closer, lift) = if matches!(weapon, Weapon::Greatsword | Weapon::Maul) { (0.32, 0.30) }
             else if weapon.needs_both_hands() { (0.32, 0.22) } else { (0.24, 0.12) };
+        let pull = V(-0.50 * tight, 0., -0.14 * tight);
         let shift = V(-closer * settled, (bx + sway.0) * k + rest * 0.12,
-            -(by + breath + sway.1 + sink) * k - low - sag + settled * lift) + draw_shift;
+            -(by + breath + sway.1 + sink) * k - low - sag + settled * lift) + draw_shift + pull;
         if dropped {
             let f = Figure::ArmSatchelRight;
             let grip = V(0.72, 0.25, -0.28) + draw_shift;
@@ -379,7 +386,7 @@ impl Hands {
         if let Some(other) = other.filter(|off| (dual || !visible && !off.needs_both_hands()) && p.act != Act::Dead) {
             let off_left = hand.other() == Hand::Left;
             let f = p.gear.like(other).arm();
-            let shift = V(-0.02, (-bx * 0.5 + sway.0) * k, -(by + breath + sway.1 + sink) * k - 0.14 - sag);
+            let shift = V(-0.02, (-bx * 0.5 + sway.0) * k, -(by + breath + sway.1 + sink) * k - 0.14 - sag) + pull;
             let u = idle_phase(self.still, f);
             let made = p.loot.get(other);
             let b = self.arm(f, Some(other), p, bled);

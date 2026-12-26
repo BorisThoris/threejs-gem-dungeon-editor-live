@@ -104,6 +104,8 @@ Its length and shape come from the same pattern as the picture. The edge enters 
 A block jolts the shield arm that caught it and opens a short counter with the weapon in the other hand.
 An intact crate can catch the edge on its way to a low target. A swing that clears the crate can still land.
 The weapon recoils when hard material stops it. Stone pushes it back more sharply than wood.
+The hands draw the weapon inward near a wall or solid obstacle. A wide swing can catch the wall on the weapon side
+before it comes round. A thrust, a pick stroke or a blow aimed into the wall can still meet what is directly ahead.
 
 **What a hand can do (`arsenal.rs`, `strokes.rs`).** The hand draws back before it strikes. A kick can check a heavy
 blow early. A low roof checks it later, after the time is spent. The edge meets what is in its sweep in order of distance.
