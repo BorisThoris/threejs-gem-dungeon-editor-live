@@ -238,13 +238,28 @@ fn a_blow_spares_it_and_a_blast_does_not_lose_anything() {
 /// Before the stair down, looking at it, with gems for the door.
 fn at_the_stair(w: &mut World) -> Input {
     let s = w.floor.things.iter().find(|t| t.kind == ThingKind::Stairs && t.n < 8 && !t.gone).expect("a stair").clone();
-    let (x, y) = [(1., 0.), (-1., 0.), (0., 1.), (0., -1.)].iter().map(|d| (s.x + d.0, s.y + d.1)).find(|p| { let i = w.floor.idx(p.0, p.1); w.floor.tiles[i] == Tile::Floor && w.floor.flags[i] & SOLID == 0 }).expect("room before it");
     w.mobs.clear();
-    (w.player.gems, w.player.room) = (w.toll, w.floor.room_of(x, y));
-    stand(w, x, y);
-    let i = Input { aim: Some((s.y - y).atan2(s.x - x)), pitch: -0.4, ..Default::default() };
-    step(w, i);
-    i
+    w.player.gems = w.toll;
+    let (dx, dy) = s.out();
+    // Approach the cut from its front. A nearby cleat can own the prompt
+    // when the first open tile is beside the stair instead of in front of it.
+    for fore in [0.85, 1.15, 1.45] {
+        for side in [0., -0.3, 0.3] {
+            let at = (s.x + fore * dx - side * dy, s.y + fore * dy + side * dx);
+            let tile = w.floor.idx(at.0, at.1);
+            if w.floor.tiles[tile] != Tile::Floor || w.floor.flags[tile] & SOLID != 0 { continue; }
+            w.player.room = w.floor.room_of(at.0, at.1);
+            w.lab_stand(at.0, at.1);
+            for pitch in [-0.4, -0.2, 0.] {
+                let input = Input { aim: Some((s.y - at.1).atan2(s.x - at.0)), pitch, ..Default::default() };
+                step(w, input);
+                if w.prompt.as_ref().is_some_and(|p| p.ok && p.text.to_ascii_lowercase().contains("go down")) {
+                    return input;
+                }
+            }
+        }
+    }
+    panic!("cannot look at the stair on seed {} at {},{}: {:?}", w.seed, s.x, s.y, w.prompt);
 }
 /// Off, before the stair, wherever there is room.
 fn without_it(w: &mut World) {
