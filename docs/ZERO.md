@@ -46,7 +46,6 @@ that goes by the name of a thing or a place (21, 22, 57 to 59), and a noise that
 | 59 | Flashes of light by event | flame21 |
 | 61 | Rolls and motes in smoke, steam and clean air | blast21 |
 | 62 | How single grains glance on wet and polished ground | flame21 |
-| 63 | The edge of a footprint | biome6 |
 | 64 | Sparks, splashes, chips and the ether on its way to the purse: a swarm only the picture knows; how one picture pours into the next | flame21, combat |
 | 65 | Things, weapons, relics, the Crown and the delvers in the menus: pictures baked beforehand | zero2 |
 | 66 | The face on the strip: five heads drawn by hand | zero2 |
@@ -131,7 +130,7 @@ are packed or told apart, the camera, the time a pose is at, and the noise itsel
 | ether_pour.wgsl dark | 3 | 64 |
 | fx.wgsl vs | 1 | 0 |
 | fx.wgsl gap | 1 | 0 |
-| fx.wgsl fs | 14 | 52, 57, 61 |
+| fx.wgsl fs | 13 | 52, 57, 61 |
 | grain.wgsl square | 4 | 20 |
 | grain.wgsl vs | 3 | 0 |
 | grain.wgsl vs_body | 16 | 20, 49, 52 |
