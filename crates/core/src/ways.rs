@@ -167,7 +167,7 @@ impl World {
     }
     /// Whoever goes down, with what they take along: the first time and every other, what they always began with (`docs/ETHER.md` §9).
     /// It is the same lantern and the same blades, so what was done to those up here stays done. Nobody goes down with worse than new.
-    fn carried(&self) -> Player {
+    pub(crate) fn carried(&self) -> Player {
         let mut p = World::arriving(self.seed, self.delver, blank(0, 0, 1, 1, vec![])).player;
         let had = &self.player;
         if self.ways.dives == 0 { p.outfit(had.arms.kit); p.loot = had.loot.clone(); p.weapons.clone_from(&had.weapons); p.weapons.retain(|w| *w != crate::data::Weapon::Found); p.craft.spell = had.craft.spell; p.arms.conserve = had.arms.conserve; p.arms.head = had.arms.head; }
@@ -185,14 +185,16 @@ impl World {
         if !self.party_leaves() { return; }
         self.note_open();
         let by = by.smaller(WAYS.len() - 1);
-        let (again, seed) = (self.ways.dives > 0, self.seed_under());
-        if again && !self.ways.stays {
+        // What is awake under the yard is the same run, as is what stays.
+        let stays = self.ways.stays || self.links().awake().any(|p| p == crate::places::PlaceId::of(DEEP[by], self.cycle));
+        let (again, seed) = (self.ways.dives > 0, if stays { self.seed } else { self.seed_under() });
+        if again && !stays {
             let fresh = World::arriving(seed, self.delver, blank(0, 0, 1, 1, vec![]));
             (self.seed, self.cycle, self.stats, self.lore) = (seed, 0, fresh.stats, fresh.lore);
             self.sim.lore_seed = seed;
             self.odds.again(seed);
         }
-        if !again || !self.ways.stays { let mut gems = 0;
+        if !again || !stays { let mut gems = 0;
         self.each(|w| { w.player = w.carried(); gems += w.player.gems; });
         self.player.gems = gems; }
         self.home_left();

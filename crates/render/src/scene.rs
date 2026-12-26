@@ -50,7 +50,8 @@ const PLAINLY: Look = Look { rgb: [1.; 3], show: 1., flash: 0., gloss: 0., cut: 
 
 /// What the picture is taken of this frame.
 pub struct Shot<'a> { pub floor: &'a Floor, pub world: Option<&'a World>, pub level: &'a Level, pub cam: &'a Camera, pub pools: &'a Pools, pub glide: &'a Glide, pub day: Option<&'a Day>, pub time: f32, pub dt: f32, pub alpha: f32, /// No light flickers or flashes; and nothing that only stirs stirs.
-    pub even: bool, pub still: bool }
+    pub even: bool, pub still: bool, /// Where the lamp in the hand hangs and how far it lets one see, if the hand is in another place than this.
+    pub lamp: Option<(V3, f32)> }
 impl Shot<'_> { /// How far up a door is drawn.
     fn lifts(&self, i: usize) -> f32 { self.glide.at(What::Door, i as u32, self.floor.doors[i].open) }
     /// How far flames get in this frame.
@@ -774,7 +775,7 @@ impl Scene {
         lights.clear();
         if let Some(w) = s.world {
             // What the others carry shines from their hands: see `lanterns`.
-            lights.extend(w.lights.iter().enumerate().filter(|(i, l)| l.kind != LightKind::Lamp || w.lamp_of(*i).is_none_or(|k| k == w.seated())).map(|(_, l)| *l));
+            lights.extend(w.lights.iter().enumerate().filter(|(i, l)| l.kind != LightKind::Lamp || w.lamp_of(*i).is_none_or(|k| k == w.seated())).map(|(_, l)| *l)); if let Some((at, radius)) = s.lamp { lights.push(Light { x: at[0], y: at[1], h: 0.9, radius, kind: LightKind::Lamp }); }
         } else {
             // Nobody is home: the fires on the title screen are the renderer's own, and so is the lamp going round.
             lights.push(Light { x: 0., y: 0., h: 0.9, radius: 8., kind: LightKind::Lamp });
@@ -854,7 +855,7 @@ impl Scene {
         }
     }
 
-    fn lamp_at(&self, s: &Shot) -> V3 { let c = s.cam; let (x, y) = hangs(s.floor, c.eye[0], c.eye[1], c.yaw); [x, y, c.eye[2] - 0.3] }
+    fn lamp_at(&self, s: &Shot) -> V3 { if let Some(l) = s.lamp { return l.0; } let c = s.cam; let (x, y) = hangs(s.floor, c.eye, c.yaw); [x, y, c.eye[2] - 0.3] }
 
     pub(crate) fn glow(&mut self, s: &Shot, at: V3, r: f32, c: V3, size: f32) { self.wavering(s, at, r, c, size, 1.); }
     fn wavering(&mut self, s: &Shot, at: V3, r: f32, c: V3, size: f32, gain: f32) {
@@ -975,8 +976,9 @@ fn put_by(s: &Shot, what: gem_core::secrets::What) -> Option<Figure> {
 }
 /// Where the lamp hangs: ahead and to the left of the eye, and drawn back as a hand would be from a wall or a shut door. `clear` says
 /// whether light gets to a tile and not whether there is room in it.
-fn hangs(f: &Floor, x: f32, y: f32, yaw: f32) -> (f32, f32) {
-    let free = |p: &(f32, f32)| f.flags[f.idx(p.0, p.1)] & OPAQUE == 0;
+pub(crate) fn hangs(f: &Floor, [x, y, z]: V3, yaw: f32) -> (f32, f32) {
+    // Nor in the side of a shaft that he falls down.
+    let free = |p: &(f32, f32)| { let i = f.idx(p.0, p.1); f.flags[i] & OPAQUE == 0 && f.ground[i] < z && f.ceil[i] > z - 0.3 };
     // A door that came down on him: the nearest side of it.
     if !free(&(x, y)) {
         return (1..=40).map(|k| (((k + 7) / 8) as f32 * 0.12, k as f32 * TAU / 8.)).map(|(r, a)| (x + a.cos() * r, y + a.sin() * r)).find(free).unwrap_or((x, y));
@@ -1066,7 +1068,7 @@ mod tests {
         // The wall's face is at 11, and he looks at it along -x, turned by so much.
         let light = |away: f32, turn: f32, r: f32| {
             let (x, y) = (11. + away, 8.5);
-            let at = hangs(&f, x, y, std::f32::consts::PI + turn);
+            let at = hangs(&f, [x, y, f.ground_at(x, y) + gem_core::tuning::EYE_H], std::f32::consts::PI + turn);
             let to = [at.0 - 11., at.1 - (y - away * turn.tan()), -0.3];
             let d = dot(to, to).sqrt();
             let ramp = |a: f32, b: f32| { let s = ((d - a) / (b - a)).clamp(0., 1.); s * s * (3. - 2. * s) };
@@ -1102,7 +1104,7 @@ mod tests {
                     let (x, y, hit) = nav::slide(&f, sx, sy, (cx - sx) * 0.9, (cy - sy) * 0.9, PLAYER_R, &shut);
                     assert!(hit);
                     for turn in 0..16 {
-                        let (lx, ly) = hangs(&f, x, y, turn as f32 * TAU / 16.);
+                        let (lx, ly) = hangs(&f, [x, y, f.ground_at(x, y) + gem_core::tuning::EYE_H], turn as f32 * TAU / 16.);
                         assert!(f.flags[f.idx(lx, ly)] & OPAQUE == 0 && clear(&f, x, y, lx, ly, false), "seed {seed}: {lx} {ly} from {x} {y}");
                         // From its face, half a tile in, there is nothing in the way; from the other side there is the door.
                         let (face, back) = (to(0.1), to(-0.9));
@@ -1110,7 +1112,7 @@ mod tests {
                     }
                     // And when it came down on him, a little to this side of its middle.
                     let (x, y) = to(0.1);
-                    let (lx, ly) = hangs(&f, x, y, 1.);
+                    let (lx, ly) = hangs(&f, [x, y, f.ground_at(x, y) + gem_core::tuning::EYE_H], 1.);
                     assert!(f.flags[f.idx(lx, ly)] & OPAQUE == 0 && (lx - x).hypot(ly - y) < 0.61);
                     *sides.entry((d.across, side > 0.)).or_insert(0) += 1;
                 } }

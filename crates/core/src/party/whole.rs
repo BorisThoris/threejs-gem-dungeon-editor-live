@@ -2,6 +2,7 @@
 //! it, with the first one seated, and beside it everybody who stands aside. Only builds of the same rules hand it to each other.
 
 use super::*;
+use super::apart::Aside;
 use crate::pack::{In, Out, Pack, pack};
 use crate::whole::MOST;
 use crate::writing::{bytes, letters, sum};
@@ -11,10 +12,11 @@ pack!(Own {
     scent, to_player, player_key, stride, loud_at, struck, still, reels_until, fell_on, brews, lamp_for, draft_at, plate_under, pitch, swing_tilt, edge, told_dull, coming, wants, salvaging, soothes_at,
 } anew { view: vec![] });
 pack!(Air { me, warned, tells, told });
-pack!(Seat { player, delver, prompt, notice, notice_at, fate, haven, under, air, own, gone });
+pack!(Seat { player, delver, prompt, notice, notice_at, fate, haven, under, air, own, place, gone });
+pack!(Aside { place, after, lamps });
 pack!(After { mob, seat, till });
 
-const HEAD: &str = "party2";
+const HEAD: &str = "party3";
 
 impl World {
     /// The party as it stands, in one line of text. Asked between two steps.
@@ -31,11 +33,17 @@ impl World {
         w.player.lives.put(&mut o);
         w.player.lives = w.player.lives.max(1);
         w.put(&mut o);
-        let Party { mut out, seated: _, gone, after, said: _, lamps, got, turn: _, came } = take(&mut w.party);
+        let rest = w.others_all();
+        let awake: Vec<PlaceId> = w.links().awake().collect();
+        let Party { mut out, seated: _, gone, after, aside, stair: _, said: _, lamps, got, turn: _, came } = take(&mut w.party);
         if let Some(s) = out.first_mut() { **s = Seat::default(); }
         out.len().put(&mut o);
         for s in &out { s.put(&mut o); }
         ((gone, came), after, lamps, got).put(&mut o);
+        // The places where the first one is not, and which of them are awake.
+        (aside, awake).put(&mut o);
+        rest.len().put(&mut o);
+        for l in &rest { l.put(&mut o); }
         o.0
     }
     /// And back: it goes on to the bit as the one it was written from. None for anything else than such a line.
@@ -54,12 +62,22 @@ impl World {
         let mut out: Vec<Box<Seat>> = vec![];
         for _ in 0..n { out.push(Box::new(Seat::get(&mut i)?)); }
         let ((gone, came), after, lamps, got) = Pack::get(&mut i)?;
+        let (aside, awake): (Vec<Aside>, Vec<PlaceId>) = Pack::get(&mut i)?;
+        let mut rest = vec![];
+        for _ in 0..usize::get(&mut i).filter(|n| *n < 1000)? { rest.push(crate::places::Lifted::get(&mut i)?); }
         if !i.left.is_empty() || i.other { return None; }
         w.floor.count_things();
         w.save_sane()?;
         w.save_again()?;
         w.audit().ok()?;
-        w.party = Party { out, gone, after, lamps, got, came, ..Default::default() };
+        for l in rest {
+            let Some(l) = w.place_sane(l) else { continue };
+            if awake.contains(&l.floor.place) { w.sim.links.awakens(l); } else { w.asleep.0.push(l.into()); }
+        }
+        if !w.links().awake().eq(awake.iter().copied()) { return None; }
+        let is = |p: PlaceId| p == w.floor.place || awake.contains(&p);
+        if !out.iter().skip(1).all(|s| is(s.place)) || !aside.iter().all(|a| is(a.place) && a.after.iter().all(|a| (a.seat as usize) < n) && a.lamps.iter().all(|l| (l.1 as usize) < n)) { return None; }
+        w.party = Party { out, gone, after, aside, lamps, got, came, ..Default::default() };
         if !w.party.after.iter().all(|a| (a.seat as usize) < n) || !w.party.lamps.iter().all(|l| l.0 < w.lights.len() && (l.1 as usize) < n) { return None; }
         for k in 1..n {
             w.sit(k);

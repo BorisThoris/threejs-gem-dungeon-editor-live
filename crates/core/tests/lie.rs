@@ -55,8 +55,6 @@ fn the_world_says_what_each_floor_says() {
         let mut yes = |ok: bool, what: &str, f: &Floor, at: (i32, i32, i32)| if !ok { wrong.push(format!("floor {} at {at:?}: {what}, {:?} from {} to {}", f.depth, f.tiles[(at.1 * f.w + at.0) as usize], f.ground[(at.1 * f.w + at.0) as usize], f.ceil[(at.1 * f.w + at.0) as usize])); };
         for (l, f) in all {
             for y in (0..f.h).step_by(3) { for x in (0..f.w).step_by(3) { for h in (-12..40).step_by(3) {
-                // The country says where the water of the lake and the sea stands and not how deep it is: down to the bed they differ.
-                if f.is_land() && matches!(f.tiles[(y * f.w + x) as usize], Tile::Water | Tile::Void) && h >= SEABED { continue; }
                 let at = l.over(x, y);
                 let (cx, cy, cz) = (at.0 * 4 + 1, at.1 * 4 + 2, l.nought + h);
                 let own = f.stands_at([x as f32 + 0.375, y as f32 + 0.625, h as f32 / 4. + 0.125]);
@@ -176,4 +174,74 @@ fn what_lies_over_a_tile_is_what_the_world_says_of_each_cell() {
     }
     println!("{:.2} ms for a thousand tiles; {} tiles thick on the average, {sky} times up to the sky, {higher} times over masonry; {:?}", took * 1e6 / many as f64, thick / 4, Bed::ALL.iter().zip(met).collect::<Vec<_>>());
     assert!(sky > 0 && higher > 0 && met.iter().filter(|m| **m > 0).count() >= 8);
+}
+
+/// The country, the world under it and the rock itself say the same of the shore: water over a bed that goes down from there, deep enough
+/// to drown in the middle, and nowhere rock right under the face of it.
+#[test]
+fn water_stands_over_a_bed() {
+    let land = Floor::land(LAND);
+    let whole = Whole::new(1, &land);
+    let id = |x: i32, y: i32| (y * land.w + x) as usize;
+    let (mut lake, mut sea, mut far) = (0f32, 0f32, 0);
+    for y in 1..land.h - 1 { for x in 1..land.w - 1 {
+        let i = id(x, y);
+        let Some(z) = land.water_at(i) else { assert_eq!(land.bed(i), land.ground[i]); continue };
+        let bed = land.bed(i);
+        let deep = z - bed;
+        assert!((0.19..=2.75).contains(&deep), "{deep} at {x}, {y}");
+        if land.tiles[i] == Tile::Water { lake = lake.max(deep); } else { sea = sea.max(deep); }
+        let p = |h: f32| [x as f32 + 0.6, y as f32 + 0.6, h];
+        assert!(land.stands_at(p(bed + 0.05)).is_none() && land.stands_at(p(bed - 0.05)).is_some(), "the rock begins elsewhere at {x}, {y}");
+        let c = |h: i32| whole.stands(x * CELLS + 2, y * CELLS + 2, h);
+        let low = (bed * CELLS as f32 - 0.5).ceil() as i32;
+        assert!(c(low).open() && matches!(c(low - 1), Stands::Ground(_)), "at {x}, {y}: {:?} on {:?}", c(low), c(low - 1));
+        assert_eq!(whole.ground_of(land.place, p(bed - 0.3)).map(|l| l.hollow), Some(false), "whoever digs there finds ground");
+        // From one tile to the next it goes down as a bed does, and not as a wall.
+        for (a, b) in [(x + 1, y), (x, y + 1)] { if land.water_at(id(a, b)).is_some_and(|o| o == z) && (land.bed(id(a, b)) - bed).abs() > 1. { far += 1; } }
+    } }
+    assert!(lake > 2. && sea > 1.5 && far == 0, "the lake is {lake} deep, the sea {sea}, and {far} times there is a step");
+}
+
+/// What is out of a wall is air, what is left of it stands: the world asks the same stones as whoever climbs through.
+#[test]
+fn a_hole_in_a_wall_is_a_hole_in_the_world() {
+    let mut w = World::lab_walls(1, Biome::Stone, 1);
+    let land = Floor::land(LAND);
+    let (x, y) = (7, 8);
+    let cells = |f: &Floor| -> Vec<(bool, bool)> {
+        let mut whole = Whole::new(1, &land);
+        let lie = whole.hang(f);
+        let at = lie.over(x, y);
+        (0..CELLS * CELLS * 10).map(|k| {
+            let (a, b, h) = (k % CELLS, k / CELLS % CELLS, k / CELLS / CELLS);
+            let p = [x as f32 + (a as f32 + 0.5) / 4., y as f32 + (b as f32 + 0.5) / 4., (h as f32 + 0.5) / 4.];
+            (whole.stands(at.0 * CELLS + a, at.1 * CELLS + b, lie.nought + h) == Stands::Built(f.place), f.stands_at(p).is_some_and(|q| !q.0.id.ground()))
+        }).collect()
+    };
+    let before = cells(&w.floor);
+    assert!(before.iter().all(|c| c.0), "it is whole");
+    w.lab_block_out([x as f32 + 0.5, y as f32 + 0.5, 1.1]);
+    w.lab_block_out([x as f32 + 0.5, y as f32 + 0.5, 1.6]);
+    for _ in 0..3 { w.step(&gem_core::Input::default()); }
+    let after = cells(&w.floor);
+    let out = after.iter().filter(|c| !c.0).count();
+    assert!(out > 2 && out < after.len(), "{out} of {} cells are out", after.len());
+    assert!(after.iter().all(|c| c.0 == c.1), "the wall and the world differ in {} cells", after.iter().filter(|c| c.0 != c.1).count());
+}
+
+/// Round a glade there is no sea: its edge stands as high as it is laid, and its pond has a bed.
+#[test]
+fn round_a_glade_is_no_sea() {
+    for f in [Floor::glade(1), Floor::elder_dell(1)] {
+        let edge: Vec<usize> = (0..f.tiles.len()).filter(|i| f.tiles[*i] == Tile::Void).collect();
+        assert!(!edge.is_empty(), "it has an edge");
+        for i in edge {
+            assert_eq!((f.water_at(i), f.bed(i)), (None, f.ground[i]));
+            let p = [(i as i32 % f.w) as f32 + 0.5, (i as i32 / f.w) as f32 + 0.5, f.ceil[i] - 0.05];
+            assert!(f.stands_at(p).is_some(), "it is open at {p:?}");
+        }
+        let pond = (0..f.tiles.len()).find(|i| f.tiles[*i] == Tile::Water).expect("a pond");
+        assert!((f.ground[pond] - f.bed(pond) - gem_core::tuning::lie::SHALLOW).abs() < 1e-5);
+    }
 }

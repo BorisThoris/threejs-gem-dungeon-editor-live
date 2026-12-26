@@ -148,6 +148,8 @@ impl Shard {
     /// Whatever happens to it, it stays whole and is there.
     fn keeps(&self) -> bool { self.goods.is_some() }
     /// Where it is on its way down: going over, about to break, or one of several that broke off together.
+    /// Nothing ties it to where it is, and it is no thing of the floor's.
+    pub(crate) fn goes_free(&self) -> bool { self.hinge.is_none() && !self.rooted && self.tie.is_none() && self.moored == 0 && self.laden.is_empty() && self.goods.is_none() }
     pub fn stage(&self) -> [bool; 3] { [self.hinge.is_some(), self.due.is_some(), self.kin != 0] }
     /// Whether a save may say this of what `l` is.
     pub(crate) fn sane(&self, l: &Lost) -> bool {

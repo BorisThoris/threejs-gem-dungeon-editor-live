@@ -74,12 +74,18 @@ fn air_at(p: vec3f, clean: f32) -> Air {
     }
     return a;
 }
-/// The way through a pixel of the scene, one long, and how far it goes until something stands there.
+/// How far it is along a way that rises so much to a hole that high. Nothing where the way does not lead there.
+fn to_hole(high: f32, rises: f32) -> f32 { return max((high - g.eye.z) / select(rises, 0.0001, abs(rises) < 0.0001), 0.0); }
+/// Where the air of this place begins: at the eye, or at the hole one looks through. What is before that belongs to the other picture.
+fn begins(rises: f32) -> f32 { if (g.gate.y == 0.0) { return 0.0; } return to_hole(g.gate.x, rises); }
+/// The way through a pixel of the scene, one long, and how far it goes until something stands there, or until it is in another place.
 fn sees(px: vec2i) -> vec4f {
     let to = ray(vec2f(px) + 0.5);
     let far = far_of(textureLoad(t1, px, 0));
     let long = length(to);
-    return vec4f(to / long, select(far, g.fwd.w, far <= 0.0) * long);
+    var end = select(far, g.fwd.w, far <= 0.0) * long;
+    if (g.gate.w > 0.0 && far <= 0.0) { let hole = to_hole(g.gate.z, to.z / long); if (hole > 0.0) { end = min(end, hole); } }
+    return vec4f(to / long, end);
 }
 
 @vertex fn vs(@builtin(vertex_index) i: u32) -> @builtin(position) vec4f { return full(i); }
@@ -91,10 +97,11 @@ const PAST_HANDS: f32 = 0.0205;
 @fragment fn veil(@builtin(position) at: vec4f) -> @location(0) vec4f {
     let half_ = vec2i(at.xy);
     let see = sees(half_ * coarse() + coarse() / 2);
-    let end = min(see.w, select(16.0, 42.0, g.fall.z > 0.0));
+    let from_ = begins(see.z);
+    let end = max(min(see.w, select(16.0, 42.0, g.fall.z > 0.0)) - from_, 0.0);
     var sum = 0.0; var hue = vec3f(0.0);
     for (var k = 0; k < 6; k++) {
-        let s = end * (f32(k) + turn(half_)) / 6.0;
+        let s = from_ + end * (f32(k) + turn(half_)) / 6.0;
         let a = air_at(g.eye.xyz + see.xyz * s, 0.0);
         let thick = a.thick * parted(s);
         sum += thick; hue += a.rgb * thick;
@@ -126,7 +133,7 @@ const FAR_LAMP: f32 = 24.0;
     let r2 = m.at.w * m.at.w; let end2 = min(r2, m.ends * m.ends);
     if (off2 >= end2) { discard; }
     let half_way = sqrt(end2 - off2);
-    let from_ = max(near - half_way, 0.05); let until = min(near + half_way, see.w);
+    let from_ = max(near - half_way, max(begins(see.z), 0.05)); let until = min(near + half_way, see.w);
     if (until <= from_) { discard; }
     // As wide as the flame itself, no light comes nearer to a point.
     let off = sqrt(off2 + 0.02);

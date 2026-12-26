@@ -47,7 +47,9 @@ pub enum Between { UseItem(usize), Swap(usize, usize), Equip(Weapon), Guess(Vec<
     Wounds(Bites), /// What is done at a forge, an anvil or lit coals: `craft::Work`.
     Mend, Bind(Stuff), Glow, Snuff, Mould(Stuff), Heat, /// Places stay as they are left in this run: said once, before its first step.
     Stays, /// Another run at once, when this one is over, for all who are here.
-    Anew(u32) }
+    Anew(u32), /// Floors break open in this run onto what lies under them, and so places stay as well: said once, before its first step.
+    Breaks, /// The run becomes the lab's two rooms, one under the other: only a tape for proving begins so.
+    Two }
 impl Between {
     pub fn on(&self, w: &mut World) {
         match self {
@@ -67,6 +69,8 @@ impl Between {
             Between::Heat => { let _ = w.work_bench(Work::Heat); }
             Between::Stays => w.set_stays(true),
             Between::Anew(seed) => w.party_anew(*seed),
+            Between::Breaks => w.set_breaks(true),
+            Between::Two => *w = World::lab_two(w.seed),
         }
     }
     fn write(&self, o: &mut String) {
@@ -87,6 +91,8 @@ impl Between {
             Between::Heat => write!(o, "do heat"),
             Between::Stays => write!(o, "do stays"),
             Between::Anew(seed) => write!(o, "do anew {seed}"),
+            Between::Breaks => write!(o, "do breaks"),
+            Between::Two => write!(o, "do two"),
         };
     }
     fn read(s: &str) -> Option<Between> {
@@ -109,6 +115,8 @@ impl Between {
             "heat" => Between::Heat,
             "stays" => Between::Stays,
             "anew" => Between::Anew(of.parse().ok()?),
+            "breaks" => Between::Breaks,
+            "two" => Between::Two,
             _ => return None,
         })
     }
@@ -300,12 +308,12 @@ fn unlike(names: &[String], a: &[u32], b: &[u32]) -> Vec<String> { names.iter().
 const UNSAID: Bites = Bites::Off;
 
 /// Writes a tape while a run is played. It reads the world and never touches it.
-pub struct Recorder { tape: Tape, at: u32, eyes: Eyes, bites: Bites, stays: bool }
+pub struct Recorder { tape: Tape, at: u32, eyes: Eyes, bites: Bites, stays: bool, breaks: bool }
 impl Recorder {
     /// `w` is what `start` has just made, before its first step. None in the lab, which writes the world in too many ways.
     pub fn new(start: Start, w: &World) -> Option<Recorder> {
         if w.sim.lab { return None; }
-        let mut r = Recorder { tape: Tape { start, home: w.home.clone(), shown: w.shown.clone(), count: COUNT, parts: sums(w).iter().map(|s| s.0.into()).collect(), entries: vec![] }, at: 0, eyes: Eyes::of(w), bites: UNSAID, stays: false };
+        let mut r = Recorder { tape: Tape { start, home: w.home.clone(), shown: w.shown.clone(), count: COUNT, parts: sums(w).iter().map(|s| s.0.into()).collect(), entries: vec![] }, at: 0, eyes: Eyes::of(w), bites: UNSAID, stays: false, breaks: false };
         r.mark(w);
         Some(r)
     }
@@ -316,6 +324,7 @@ impl Recorder {
         let bites = w.player.wounds.bites;
         if bites != self.bites { self.bites = bites; self.tape.entries.push(Entry::Between(Between::Wounds(bites))); }
         if w.ways.stays && !std::mem::replace(&mut self.stays, true) { self.tape.entries.push(Entry::Between(Between::Stays)); }
+        if w.breaks() && !std::mem::replace(&mut self.breaks, true) { self.tape.entries.push(Entry::Between(Between::Breaks)); }
         let given = Given::from(input);
         let bits = |v: View| (v.yaw.to_bits(), v.pitch.to_bits());
         let last = self.tape.entries.iter().rev().find_map(|e| if let Entry::Steps { look, .. } = e { Some(*look) } else { None }).unwrap_or(Look::Aim);
@@ -342,6 +351,8 @@ impl Player {
     /// None when it does not begin with anything this build can make a world of.
     pub fn new(tape: &Tape) -> Option<(World, Player)> {
         let mut w = tape.start.world_as(tape.home.clone(), tape.shown.clone())?;
+        // Its floors are others from the start.
+        if tape.entries.contains(&Entry::Between(Between::Breaks)) { w.set_breaks(true); }
         let mut p = Player { tape: tape.clone(), next: 0, done: 0, at: 0, eyes: Eyes::of(&w), from: 0, parted: None };
         p.check(&w);
         w.set_bites(tape.entries.iter().find_map(|e| if let Entry::Between(Between::Wounds(b)) = e { Some(*b) } else { None }).unwrap_or(UNSAID));
@@ -610,6 +621,8 @@ fn sums_one(w: &World) -> Vec<(&'static str, u64)> {
             for n in s.owing.iter() { h.n(*n as u64); }
             // What the shopkeeper is short of says what he pays for later.
             if let Some(c) = &s.commission { h.i(&[c.stuff as i32, c.grains as i32, c.gems]); h.b(&[c.paid]); }
+            // And all there is of the other places that are awake, if there are any.
+            s.links.told(|n| h.n(n));
         }),
     ]
 }

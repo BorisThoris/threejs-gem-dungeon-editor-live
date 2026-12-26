@@ -365,6 +365,8 @@ impl Grain {
     /// Somebody's already: it is on its way onto their body.
     pub fn claimed(&self) -> bool { self.mind == Mind::Creep && self.host != 0 }
     pub(crate) fn new(x: f32, y: f32, h: f32, v: (f32, f32, f32), rgb: [u8; 3], stuff: Stuff, mind: Mind) -> Grain { Grain { x, y, h, vx: v.0, vy: v.1, vh: v.2, rgb, stuff, mind, pinned: false, iron: false, heat: 0., t: 0., worth: 0., host: 0 } }
+    /// The same grain where another place has other measures: by itself, whatever it was part of or on its way to.
+    pub(crate) fn elsewhere(self, by: [f32; 3]) -> Grain { Grain { x: self.x + by[0], y: self.y + by[1], h: self.h + by[2], mind: Mind::Fly, pinned: false, t: 0., host: 0, ..self } }
     /// What `worth` is of a bit that came off a wall: nothing, but it is no dust. It lies there until somebody takes it up, or it settles into
     /// what lies about it.
     const STAYS: f32 = -1.;
@@ -1477,7 +1479,7 @@ impl World {
     /// Close enough, it takes the substance back out of you, through the glass, and wears it.
     fn pull(&mut self) {
         let Some(k) = self.mobs.iter().position(|m| m.kind == MobKind::Warden && !m.gone) else { return };
-        let whom = self.party_after(MobKind::Warden); // kind: it is the Warden whose pull this is, and the one it is after is pulled
+        let whom = self.party_after(MobKind::Warden);
         self.sit(whom);
         let m = &self.mobs[k];
         let (x, y, d, mode) = (m.x, m.y, (m.x - self.player.x).hypotenuse(m.y - self.player.y), m.mode);

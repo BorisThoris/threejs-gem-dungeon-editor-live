@@ -51,6 +51,10 @@ impl World {
         }).collect();
         if from.is_empty() { return; }
         for (x, y, much) in from { self.pour_to(Stuff::Earth, x, y, much, 1.); }
+        self.heaps_rest();
+    }
+    /// Lets everything slide that will, before anybody sees it.
+    pub(crate) fn heaps_rest(&mut self) {
         for _ in 0..RESTS {
             let lie: Vec<(u32, f32)> = self.pools.cells.iter().filter_map(|c| rests(c.stuff).map(|s| (c.at, s))).collect();
             if !lie.into_iter().fold(false, |more, (at, steep)| self.heap_slides(at, steep) || more) { break; }

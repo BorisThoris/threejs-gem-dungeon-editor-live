@@ -47,6 +47,9 @@ struct Globals {
     omens: vec4f,
     // Four falling stars: where from, and how bright, below 0 if it comes down to the ground; where to, and how far on it is.
     falls: array<vec4f, 8>,
+    // Of a place seen through a hole (beyond.rs): how high the hole is, and 1 if it is seen from over it, -1 from under it, 0 if it is no such place.
+    // Of a place with a hole in it that is looked through: how high that is, and 1.
+    gate: vec4f,
 }
 @group(0) @binding(0) var<uniform> g: Globals;
 @group(0) @binding(1) var atlas_color: texture_2d<f32>;

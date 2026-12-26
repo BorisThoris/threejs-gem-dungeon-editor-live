@@ -8,7 +8,7 @@
 //! Cells are a quarter of a tile each way. Places are counted from the country's corner, east, south and up. Asking changes nothing.
 
 use gem_matter::same::Alike;
-use crate::bond::{Plot, plots};
+use crate::bond::{Plot, TILE, plots};
 use crate::land::{Soil, YARD};
 use crate::layers::{self, Layers, Lies, Over};
 use crate::map::{Floor, SOLID, Tile};
@@ -58,11 +58,19 @@ fn up(h: f32) -> i32 { (h * CELLS as f32).ceil() as i32 }
 fn cell(h: f32) -> i32 { (h * CELLS as f32 - 0.5).ceil() as i32 }
 fn at(f: &Floor, x: i32, y: i32) -> Option<usize> { f.inside(x, y).then(|| (y * f.w + x) as usize) }
 /// From how high to how high a tile of a floor is open, in its own cells.
-fn air(f: &Floor, i: usize) -> Option<(i32, i32)> { f.tiles[i].open().then(|| (cell(f.ground[i]), cell(f.ceil[i]))) }
-/// The top of what may be dug. How deep the lake and the sea are is said nowhere, so they count as deep as the lake can be.
-fn top(land: &Floor, x: i32, y: i32, cells: fn(f32) -> i32) -> i32 {
-    let Some(i) = at(land, x, y) else { return SEABED };
-    match land.tiles[i] { Tile::Void => SEABED, Tile::Water => cells(land.ground[i]) - LAKE, _ => cells(land.ground[i]) }
+fn air(f: &Floor, i: usize) -> Option<(i32, i32)> { f.tiles[i].open().then(|| (cell(f.bed(i)), cell(f.ceil[i]))) }
+/// The top of what may be dug.
+fn top(land: &Floor, x: i32, y: i32, cells: fn(f32) -> i32) -> i32 { at(land, x, y).map_or(SEABED, |i| cells(land.bed(i))) }
+/// From where to where somebody's work stands in a tile, in the floor's own cells: all of the wall that was laid, or, where it has been
+/// struck, what is left of that over the middle of the cell.
+fn work(f: &Floor, plot: &Plot, (x, y): (i32, i32), (a, b): (i32, i32)) -> Vec<(i32, i32)> {
+    let Some(all) = built_of(plot).map(|(lo, hi)| (cell(lo), cell(hi))) else { return vec![] };
+    let Some(w) = f.walls.at(x, y) else { return vec![all] };
+    const EACH: i32 = TILE / CELLS;
+    let mid = |c: i32| c * EACH + EACH / 2;
+    let g = [x * TILE + mid(a), y * TILE + mid(b)];
+    let first = |v: i16| (v as i32 - EACH / 2 + EACH - 1).div_euclid(EACH);
+    f.walls.left(w).filter(|s| (0..2).all(|k| (s.from[k] as i32..s.to[k] as i32).contains(&g[k]))).map(|s| (first(s.from[2]), first(s.to[2]))).filter(|r| r.0 < r.1).collect()
 }
 
 impl<'a> Whole<'a> {
@@ -76,9 +84,13 @@ impl<'a> Whole<'a> {
         let at = if self.places.len() > 1 { gate } else { self.under_the_yard(f, gate) };
         let mut lie = Lie { by: tile(f.start), at, nought: 0 };
         lie.nought = self.hangs(f, &lie);
+        self.puts(lie, f);
+        lie
+    }
+    /// One whose lie is known.
+    pub fn puts(&mut self, lie: Lie, f: &'a Floor) {
         self.places.push((lie, f));
         self.walls.push(walls(f));
-        lie
     }
     pub fn places(&self) -> impl Iterator<Item = (PlaceId, Lie)> + '_ { self.places.iter().map(|p| (p.1.place, p.0)) }
     /// The first floor goes a step or two to the side if else there would be no room under the yard to fall into. The nearest that does.
@@ -101,7 +113,7 @@ impl<'a> Whole<'a> {
             if !f.tiles[i].open() { continue; }
             let (a, b) = lie.over(x, y);
             let mut low = top(self.places[0].1, a, b, down);
-            for (l, o) in &self.places[1..] { let q = l.under(a, b); if let Some(i) = at(o, q.0, q.1).filter(|i| o.tiles[*i].open()) { low = low.smaller(l.nought + down(o.ground[i]) - if o.tiles[i] == Tile::Water { WATER } else { 0 }); } }
+            for (l, o) in &self.places[1..] { let q = l.under(a, b); if let Some(i) = at(o, q.0, q.1).filter(|i| o.tiles[*i].open()) { low = low.smaller(l.nought + down(o.bed(i))); } }
             high = high.smaller(low - COVER - up(f.ceil[i]));
         } }
         high
@@ -148,7 +160,7 @@ impl<'a> Whole<'a> {
         let k = self.places.iter().position(|p| p.1.place == place).expect("it hangs here");
         let (lie, f) = &self.places[k];
         let (a, b) = lie.over(tile as i32 % f.w, tile as i32 / f.w);
-        let own = built_of(&self.walls[k][tile]).map_or(i32::MIN, |(_, hi)| cell(hi));
+        let own = work(f, &self.walls[k][tile], (tile as i32 % f.w, tile as i32 / f.w), (CELLS / 2, CELLS / 2)).iter().map(|r| r.1).max().unwrap_or(i32::MIN);
         let pole = self.pole(a * CELLS + CELLS / 2, b * CELLS + CELLS / 2);
         let mut runs: Vec<layers::Run> = vec![];
         for z in lie.nought + up(f.ceil[tile] + roof).larger(own).. {
@@ -164,13 +176,14 @@ impl<'a> Whole<'a> {
         let cuts = self.places.iter().zip(&self.walls).skip(1).filter_map(|((l, f), walls)| {
             let q = l.under(a, b);
             let i = at(f, q.0, q.1)?;
-            Some((f.place, air(f, i).map(|r| up(l, r)), built_of(&walls[i]).map(|(lo, hi)| up(l, (cell(lo), cell(hi))))))
+            let struck = f.walls.at(q.0, q.1).and(built_of(&walls[i])).map(|(lo, hi)| up(l, (cell(lo), cell(hi))));
+            Some(Cut { place: f.place, built: work(f, &walls[i], q, (x.rem_euclid(CELLS), y.rem_euclid(CELLS))).into_iter().map(|r| up(l, r)).collect(), air: [air(f, i).map(|r| up(l, r)), struck] })
         }).collect();
         let land = self.places[0].1;
         let (tall, soil, roof, built) = match at(land, a, b) {
             None => (SEABED, Soil::Rock, None, None),
             Some(i) => {
-                let (ground, soil) = (cell(land.ground[i]), land.soil[i]);
+                let (ground, soil) = (cell(land.bed(i)), land.soil[i]);
                 let built = (soil == Soil::Built).then_some(ground);
                 match land.tiles[i] {
                     t if !t.open() && t != Tile::Void => (cell(land.ceil[i]), soil, None, built),
@@ -184,18 +197,22 @@ impl<'a> Whole<'a> {
     }
 }
 
+/// What a floor has of a column: from where to where there is something somebody built, and from where to where it is open. The second
+/// is the wall that was there before it was struck: what is out of it is air, and not the rock it was built into.
+struct Cut { place: PlaceId, built: Vec<(i32, i32)>, air: [Option<(i32, i32)>; 2] }
+
 /// All that is the same up and down a column of the world.
-struct Pole<'a> { land: PlaceId, /// Of each floor that is there: from where to where it is open, and built.
-    cuts: Vec<(PlaceId, Option<(i32, i32)>, Option<(i32, i32)>)>, /// How high the country stands and of what soil; where there is a roof, the ground under it, the roof, and the top of what may be dug there.
+struct Pole<'a> { land: PlaceId, /// What each floor that is there has of it.
+    cuts: Vec<Cut>, /// How high the country stands and of what soil; where there is a roof, the ground under it, the roof, and the top of what may be dug there.
     tall: i32, soil: Soil, roof: Option<(i32, i32, i32)>, /// Whatever stands over that and is not rock was put there.
     built: Option<i32>, beyond: bool, /// From here up all is sky.
     top: i32, ground: Over<'a> }
 impl Pole<'_> {
     fn at(&self, z: i32) -> Stands {
-        let has = |r: Option<(i32, i32)>| r.is_some_and(|(lo, hi)| (lo..hi).contains(&z));
-        for (place, air, built) in &self.cuts {
-            if has(*air) { return Stands::Air(*place); }
-            if has(*built) { return Stands::Built(*place); }
+        let has = |r: &(i32, i32)| (r.0..r.1).contains(&z);
+        for c in &self.cuts {
+            if c.built.iter().any(has) { return Stands::Built(c.place); }
+            if c.air.iter().flatten().any(has) { return Stands::Air(c.place); }
         }
         self.country(z)
     }

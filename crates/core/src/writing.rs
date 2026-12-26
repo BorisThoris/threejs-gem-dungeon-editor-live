@@ -156,7 +156,7 @@ impl World {
     /// Begins to write down the run as it stands now. None where there is none to go back to: see `save_exact`.
     pub fn save_begins(&self) -> Option<Writing> {
         let start = self.checkpoint_now();
-        (!start.is_empty()).then(|| Writing { copy: Some(Packing::new(Box::new(self.clone()))), world: None, asleep: self.asleep.0.clone(), wakes: None, first: None, start, line: String::new(), adds: vec![], sum: NOTHING })
+        (!start.is_empty()).then(|| Writing { copy: Some(Packing::new(Box::new(self.clone()))), world: None, asleep: self.others_all(), wakes: None, first: None, start, line: String::new(), adds: vec![], sum: NOTHING })
     }
 }
 

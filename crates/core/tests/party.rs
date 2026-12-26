@@ -578,3 +578,61 @@ fn each_picks_a_kit_and_the_works_of_a_floor_are_hung_once() {
     // Whoever goes along is seen with what they hold.
     for k in 0..2 { let p = w.seat(k); assert_eq!(gem_core::seen::blade(p, 0).0, p.weapon.figure()); }
 }
+
+/// With the toll in hand and gems left that both would rather fetch, each is at the stair only because the other is. It was four minutes
+/// before a stair that stood open.
+#[test]
+fn two_at_an_open_stair_do_not_let_each_other_go_first_for_ever() {
+    for (seed, lag) in [(5, 10), (5, 0), (7, 10), (11, 10), (12, 14)] {
+        let mut w = World::party(seed, &[Delver::ALL[0], Delver::ALL[1]]);
+        w.mobs.clear();
+        w.player.gems = w.toll;
+        let s = w.floor.things.iter().find(|t| t.kind == ThingKind::Stairs && t.n < gem_core::ways::UP).cloned().expect("a stair");
+        let shut: Vec<bool> = w.floor.flags.iter().map(|g| g & gem_core::map::SOLID != 0).collect();
+        let free: Vec<(f32, f32)> = (0..48).map(|k| (k as f32 * 0.131, 1.6 + k as f32 % 3. * 0.6)).map(|(a, d)| (s.x + a.cos() * d, s.y + a.sin() * d)).filter(|p| !gem_core::nav::bumps(&w.floor, p.0, p.1, 0.3, &shut) && gem_core::nav::clear(&w.floor, p.0, p.1, s.x, s.y, false)).collect();
+        puts(&mut w, 0, free[0].0, free[0].1);
+        puts(&mut w, 1, free[free.len() - 1].0, free[free.len() - 1].1);
+        let (mut bots, mut late) = ([Mate::new(true), Mate::new(true)], std::collections::VecDeque::from(vec![[REST; 2]; lag]));
+        let mut n = 0;
+        while w.depth == 1 {
+            n += 1;
+            assert!(n < 60 * 20, "seed {seed}, {lag} steps late: still up here, {:?}, the stair at {:?}, {:?}", [at(&w, 0), at(&w, 1)], (s.x, s.y), w.door_terms());
+            late.push_back([0, 1].map(|k| w.by(k, |w| bots[k].play(w))));
+            w.step_party(&late.pop_front().unwrap());
+        }
+    }
+}
+/// From both sides at the same stones, in the same step each time. Neither blow is lost, no stone falls twice, and it is through sooner.
+#[test]
+fn both_break_one_wall_from_its_two_sides() {
+    use gem_core::{map::Biome, paving::TILE, tuning::EYE_H};
+    // What stands there, in grains. Nobody has counted a wall that was never struck.
+    let stands = |w: &World| w.floor.walls.at(7, 8).map_or(0, |b| w.floor.walls.left(b).map(|q| (0..3).map(|k| (q.to[k] - q.from[k]) as i64).product::<i64>()).sum::<i64>());
+    let blows = |who: [bool; 2]| {
+        let mut w = World::lab_walls(5, Biome::Stone, 1);
+        assert_eq!(w.joins(Delver::ALL[1]), Some(1));
+        for k in 0..2 { w.by(k, |w| w.lab_pick()); }
+        let mut first = 0;
+        for n in 0..60 {
+            if w.floor.tile(7.5, 8.5).open() { return (n, first); }
+            let t = TILE as f32;
+            // Where there is something left, both at the same place.
+            let at = w.floor.walls.at(7, 8).and_then(|b| w.floor.walls.left(b).filter(|q| q.to[2] as f32 / t > 0.4 && (q.from[2] as f32) < 1.75 * t).max_by_key(|q| (q.from[2], -q.from[1])).map(|q| ((q.from[1] + q.to[1]) as f32 / 2. / t, (q.from[2] + q.to[2]) as f32 / 2. / t)));
+            let (y, z) = at.map_or((8.25, 1.7), |q| (q.0.clamp(8.1, 8.9), q.1.clamp(0.3, 1.7)));
+            for (k, x) in [(0, 6.4), (1, 8.6)] { puts(&mut w, k, x, y); w.by(k, |w| w.player.ready_at = 0.); }
+            let i = [0., std::f32::consts::PI].map(|aim| Input { aim: Some(aim), pitch: ((z - EYE_H + 0.1) / 0.6).atan(), ..REST });
+            for step in 0..54 {
+                w.step_party(&[0, 1].map(|k| Input { attack: step == 0 && who[k], ..i[k] }));
+                let mut ids: Vec<u32> = w.lost.iter().map(|l| l.id).collect();
+                ids.sort_unstable();
+                assert!(ids.windows(2).all(|p| p[0] != p[1]), "one stone lies there twice");
+            }
+            w.audit().unwrap();
+            if n == 0 { first = stands(&w); }
+        }
+        panic!("{who:?} never got through");
+    };
+    let (a, b, both) = (blows([true, false]), blows([false, true]), blows([true, true]));
+    assert!(both.1 > 0 && both.1 < a.1.min(b.1), "left after the first blow: one {a:?}, the other {b:?}, both {both:?}");
+    assert!(both.0 < a.0.min(b.0), "blows: one {a:?}, the other {b:?}, both {both:?}");
+}

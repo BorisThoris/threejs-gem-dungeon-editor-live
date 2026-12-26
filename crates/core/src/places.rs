@@ -14,6 +14,7 @@ use std::mem::swap;
 /// The name of a place. Every cycle goes on counting where the last one ended, so that none is used twice in a run.
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Debug, Default)]
 pub struct PlaceId(pub u16);
+crate::pack::pack_tuple!(PlaceId 0 a);
 impl PlaceId {
     /// The land is 0, and stays that through all cycles: it is the same land.
     pub fn of(depth: u32, cycle: u32) -> PlaceId { PlaceId(if depth == 0 { 0 } else { (depth + cycle * (FLOORS + 1)) as u16 }) }
@@ -36,7 +37,7 @@ impl Floor {
 /// taken up again. A field in neither list does not compile, so nobody can add one without a thought to where it belongs: what
 /// is left behind when somebody goes away is the place's, what goes with them the run's.
 macro_rules! sorted {
-    (place { $($(#[$d:meta])* $p:ident: $t:ty),* $(,)? } run { $($r:ident),* $(,)? }) => {
+    (place { $($(#[$d:meta])* $p:ident: $t:ty),* $(,)? } run { $($r:ident),* $(,)? } you { $($y:ident: $u:ty),* $(,)? }) => {
         /// A place that nobody is in: all there is of it, as they left it.
         #[derive(Clone)]
         pub struct Lifted { pub(crate) floor: Floor, $($(#[$d])* pub(crate) $p: $t,)* pub(crate) own: Own, pub(crate) sim: Box<Hidden>,
@@ -48,15 +49,23 @@ macro_rules! sorted {
         }
         impl World {
             /// Puts the place that is here where that one is, and that one here.
-            fn trades(&mut self, l: &mut Lifted) {
-                let World { floor, $($p,)* sim, $($r: _,)* } = self;
+            pub(crate) fn trades(&mut self, l: &mut Lifted) {
+                let World { floor, $($p,)* sim, $($r: _,)* $($y: _,)* } = self;
                 swap(floor, &mut l.floor);
                 $(swap($p, &mut l.$p);)*
                 swap(sim, &mut *l.sim);
                 sim.keeps(&mut l.sim);
                 l.own.trades(&mut self.player, &mut self.stats, &mut self.odds);
             }
+            /// Puts whoever is in the world where that one is, and that one here.
+            pub(crate) fn you_trades(&mut self, o: &mut You) {
+                $(swap(&mut self.$y, &mut o.$y);)*
+                self.sim.you_trades(&mut o.sim);
+            }
         }
+        /// Whoever is in the world, and what they have done and been told: of what is the run's, all that goes on only where they are.
+        #[derive(Default)]
+        pub(crate) struct You { $(pub $y: $u,)* sim: YouHidden }
     };
 }
 sorted! {
@@ -73,8 +82,11 @@ sorted! {
         stars: crate::stars::Stars, gathered: crate::gathered::Gathered,
     }
     run {
-        seed, cycle, delver, phase, phase_t, time, player, met, codex, fallen, odds, notice, notice_at, lore, stats, ended_by, fate, deeds, events,
-        ways, home, shown, asleep, party,
+        seed, cycle, delver, time, fallen, odds, lore, ways, home, shown, asleep, party,
+    }
+    you {
+        phase: Phase, phase_t: f32, player: Player, met: u128, codex: crate::codex::Seen, notice: String, notice_at: f32, stats: Stats, ended_by: &'static str,
+        fate: crate::fate::Fate, deeds: Vec<crate::data::Deed>, events: Vec<Event>,
     }
 }
 
@@ -98,14 +110,27 @@ impl Own {
     }
 }
 
+impl You {
+    /// One who is nowhere, wants for nothing and can be found by nobody.
+    pub(crate) fn nobody() -> You {
+        let (x, y) = crate::tuning::links::NOWHERE;
+        let player = Player { x, y, px: x, py: y, stood: (x, y), lives: 1, max_lives: 1, ether: crate::tuning::ether::ETHER_MAX, safe_until: f32::INFINITY, room: -1, weapons: vec![crate::data::Weapon::default()], ..Default::default() };
+        You { player, sim: YouHidden { nobody: true, ..Default::default() }, ..Default::default() }
+    }
+}
+
 /// The same for the simulation's private business.
 macro_rules! sorted_hidden {
-    (place { $($p:ident),* $(,)? } run { $($r:ident),* $(,)? }) => {
+    (place { $($p:ident),* $(,)? } run { $($r:ident),* $(,)? } you { $($y:ident: $u:ty),* $(,)? }) => {
+        #[derive(Default)]
+        struct YouHidden { $($y: $u,)* }
         impl Hidden {
+            fn you_trades(&mut self, o: &mut YouHidden) { $(swap(&mut self.$y, &mut o.$y);)* }
             /// All of it has changed places with another's: this takes back what is the run's.
             fn keeps(&mut self, o: &mut Hidden) {
-                let Hidden { $($p: _,)* $($r,)* } = self;
+                let Hidden { $($p: _,)* $($r,)* $($y,)* } = self;
                 $(swap($r, &mut o.$r);)*
+                $(swap($y, &mut o.$y);)*
             }
         }
     };
@@ -119,9 +144,11 @@ sorted_hidden! {
         hiss_at, frost_at, felled, buried, stumps, trail, folk, caps, rot, glows, bitten, wild, bursts, gaps, iced, jolts, sprung, rained, darts,
     }
     run {
-        books_used, lore_seed, stolen, why, trial, lab, draft, room, falls_free, closes, below, answers,
-        stride, loud_at, struck, still, reels_until, had, fell_on, pitch, swing_tilt, pulled, edge, told_dull, force, felt, rung, fist, brews, soothes_at, wants,
-        pose, spare, cut,
+        books_used, lore_seed, trial, lab, draft, room, falls_free, closes, below, answers, pose, spare, cut, links, cries,
+    }
+    you {
+        nobody: bool, had: crate::data::Weapon, stolen: f32, why: Option<Box<crate::why::Why>>, stride: f32, loud_at: f32, struck: bool, still: f32, reels_until: f32, fell_on: f32, pitch: f32, swing_tilt: f32,
+        pulled: f32, edge: Option<(f32, f32)>, told_dull: bool, force: Option<gem_matter::arms::Force>, felt: f32, rung: f32, fist: bool, brews: f32, soothes_at: f32, wants: (f32, f32),
     }
 }
 

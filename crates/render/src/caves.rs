@@ -12,9 +12,11 @@ pub(crate) const CAVE: u8 = 253;
 /// The corners of a tile.
 const AT: [(i32, i32); 4] = [(0, 0), (1, 0), (0, 1), (1, 1)];
 
-pub struct Caves<'a> { f: &'a Floor, form: &'a Form, any: bool }
+pub struct Caves<'a> { f: &'a Floor, form: &'a Form, any: bool, /// Tiles with a shaft over them. The roof round one hangs as if that were not there.
+    shafts: &'a [usize] }
 impl<'a> Caves<'a> {
-    pub fn of(f: &'a Floor, form: &'a Form) -> Caves<'a> { Caves { f, form, any: !f.is_land() && !f.soil.is_empty() } }
+    pub fn of(f: &'a Floor, form: &'a Form, shafts: &'a [usize]) -> Caves<'a> { Caves { f, form, any: !f.is_land() && !f.soil.is_empty(), shafts } }
+    fn shaft(&self, x: i32, y: i32) -> bool { self.shafts.contains(&((y * self.f.w + x) as usize)) }
     /// Is this open ground that nobody made?
     pub fn has(&self, x: i32, y: i32) -> bool { self.any && !solid(self.f, x, y) && self.f.soil[(y * self.f.w + x) as usize] != Soil::Built }
 
@@ -33,7 +35,7 @@ impl<'a> Caves<'a> {
     fn roof(&self, x: i32, y: i32) -> f32 {
         let (mut sum, mut n, mut level) = (0., 0., f32::MAX);
         for (a, b) in [(x - 1, y - 1), (x, y - 1), (x - 1, y), (x, y)] {
-            if solid(self.f, a, b) { continue; }
+            if solid(self.f, a, b) || self.shaft(a, b) { continue; }
             let c = self.f.ceil[(b * self.f.w + a) as usize];
             if self.has(a, b) { (sum, n) = (sum + c, n + 1.); } else { level = level.min(c); }
         }
@@ -41,7 +43,7 @@ impl<'a> Caves<'a> {
     }
 
     /// The highest the roof comes over a tile. By the middle of it alone its own slope would throw a shadow on itself.
-    pub fn top(&self, x: i32, y: i32) -> f32 { AT.iter().map(|(p, q)| self.roof(x + p, y + q)).fold(f32::MIN, f32::max) + 0.06 }
+    pub fn top(&self, x: i32, y: i32) -> f32 { if self.shaft(x, y) { return self.f.ceil[(y * self.f.w + x) as usize]; } AT.iter().map(|(p, q)| self.roof(x + p, y + q)).fold(f32::MIN, f32::max) + 0.06 }
 
     /// Everything seen from one tile. `lie`: the corners of the ground.
     pub fn build(&self, x: i32, y: i32, biome: u8, lie: &dyn Fn(i32, i32) -> [f32; 4], slabs: &mut Vec<Slab>) {
@@ -51,7 +53,7 @@ impl<'a> Caves<'a> {
         let wet = f.tiles[i] == Tile::Water;
         let (fx, fy, g, c) = (x as f32, y as f32, snap(f.ground[i] - if wet { SUNK } else { 0. }), snap(f.ceil[i]));
         let own = lie(x, y);
-        let over = |a: i32, b: i32| if self.has(a, b) { AT.map(|(p, q)| self.roof(a + p, b + q)) } else { [snap(f.ceil[(b * f.w + a) as usize]); 4] };
+        let over = |a: i32, b: i32| if self.has(a, b) && !self.shaft(a, b) { AT.map(|(p, q)| self.roof(a + p, b + q)) } else { [snap(f.ceil[(b * f.w + a) as usize]); 4] };
         let roof = over(x, y);
         let round = AT.map(|(p, q)| self.form.corner(x + p, y + q));
         let mask = |hit: &dyn Fn(i32, i32) -> bool| ROUND_US.iter().enumerate().fold(0u8, |m, (k, d)| m | (hit(x + d.0, y + d.1) as u8) << k);

@@ -105,6 +105,23 @@ impl Smoke {
         self.thick[at] -= gone;
         self.lost[k] += gone as f64;
     }
+    /// Between a tile and the one right under it in another place. What came to the one has now come to the other, and none is lost.
+    pub(crate) fn goes_down(&mut self, i: usize, under: &mut Smoke, j: usize) {
+        if !self.any && !under.any || i >= self.n() || j >= under.n() { return; }
+        let secs = SMOKE_EVERY as f32 * DT;
+        for k in 0..KINDS {
+            let (a, b) = (self.of_kind(k, i), under.of_kind(k, j));
+            // What is light goes up by the same that what is heavy goes down.
+            let pull = 1. - airs(k).rises * 2.;
+            let (down, up) = (goes_by(k, a, b, pull, secs), goes_by(k, b, a, -pull, secs));
+            let (from, fi, to, ti, much) = if down >= up { (&mut *self, i, &mut *under, j, down) } else { (&mut *under, j, &mut *self, i, up) };
+            if much <= 0. { continue; }
+            let got = to.put(k, ti, much);
+            from.lose(k, fi, got);
+            (from.lost[k], from.came[k]) = (from.lost[k] - got as f64, from.came[k] - got as f64);
+            (from.rev, to.rev) = (from.rev + 1, to.rev + 1);
+        }
+    }
     /// All of it that decides how the world goes on, for the tape: nothing if there is none. What tells of it (`tells`, `told`,
     /// `bubbles`) is words, light and sound, and nothing follows from those.
     pub(crate) fn decides(&self, mut n: impl FnMut(u64)) {
@@ -137,8 +154,10 @@ impl Smoke {
 /// How much of what there is of a kind over a tile is at a height, 0 the floor and 1 the ceiling: a little keeps to its own.
 fn at(k: usize, much: f32, high: f32) -> f32 { if much <= 0. { 0. } else { much * ((DEEP.0 + DEEP.1 * much - (high - airs(k).rises).abs()) / EDGE).clamp(0., 1.) } }
 /// How much of it goes from a tile with `a` to the next with `b`, which lies `down` lower, in so many seconds.
-fn goes(k: usize, a: f32, b: f32, down: f32, secs: f32) -> f32 {
-    let more = a - b + down * RUNS_DOWN * (1. - airs(k).rises * 2.).larger(0.);
+fn goes(k: usize, a: f32, b: f32, down: f32, secs: f32) -> f32 { goes_by(k, a, b, down * RUNS_DOWN * (1. - airs(k).rises * 2.).larger(0.), secs) }
+/// The same, with so much more that drives it than there is more of it.
+fn goes_by(k: usize, a: f32, b: f32, pull: f32, secs: f32) -> f32 {
+    let more = a - b + pull;
     if more <= 0. { return 0.; }
     let goes = (more * (airs(k).spreads * secs).smaller(SHARE_MOST)).smaller(a * SHARE_MOST).smaller((1. - b).larger(0.) * SHARE_MOST);
     // Too thin a breath of it to stay there does not set out: else the edge would eat all of it.

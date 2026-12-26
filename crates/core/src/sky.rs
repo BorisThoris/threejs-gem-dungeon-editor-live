@@ -147,6 +147,8 @@ impl Sky {
     }
     /// Somebody goes down for a while, and it takes a while longer than it seemed to.
     pub(crate) fn goes_on(&mut self) { self.ahead += DIVE * DAY; self.read(); }
+    /// It is as late here as there.
+    pub(crate) fn follows(&mut self, o: &Sky) { (self.clock, self.ahead) = (o.clock, o.ahead); self.read(); }
     /// From here on it is like this, or like itself again.
     pub fn fix(&mut self, w: Option<Weather>) { self.fixed = w; self.read(); }
     /// 0 in the dead of night to 1 at noon under a clear sky: what there is to see by.

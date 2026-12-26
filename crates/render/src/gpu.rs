@@ -13,6 +13,7 @@ use crate::quality::Sizes;
 use crate::scene::{Glow, Stamp};
 use crate::streams::Skin;
 use bytemuck::{Pod, Zeroable};
+use std::rc::Rc;
 use gem_art::{Atlas, Sprite};
 use wgpu::*;
 
@@ -27,7 +28,7 @@ pub struct Globals {
     pub under: [[f32; 4]; 4],
     pub wind: [f32; 4], pub fall: [f32; 4], pub soak: [f32; 4], pub warmth: [f32; 4], pub gas: [f32; 4],
     pub clouds: [f32; 4],
-    pub fair: crate::palette::Tints, pub ill: crate::palette::Tints, pub omens: [f32; 4], pub falls: [[f32; 4]; 8],
+    pub fair: crate::palette::Tints, pub ill: crate::palette::Tints, pub omens: [f32; 4], pub falls: [[f32; 4]; 8], pub gate: [f32; 4],
 }
 #[derive(Clone, Copy, Pod, Zeroable)]
 #[repr(C)]
@@ -39,10 +40,10 @@ pub const PICTURE: TextureFormat = TextureFormat::Rgba8Unorm;
 
 macro_rules! wgsl { ($($f:literal),+) => { concat!($(include_str!(concat!("shaders/", $f, ".wgsl")), "\n"),+) } }
 /// Name, source, and the entry points a pipeline uses; the tests translate the same list to GLSL.
-pub const SHADERS: [(&str, &str); 18] = [
+pub const SHADERS: [(&str, &str); 19] = [
     ("level", wgsl!("common", "weather", "level", "land", "rock")), ("sprite", wgsl!("common", "sprite")), ("light", wgsl!("common", "high_floor", "reach", "light")), ("compose", wgsl!("common", "roof", "compose")),
     ("fx", wgsl!("common", "high_floor", "reach", "fx")), ("bloom", wgsl!("common", "bloom")), ("final", wgsl!("common", "final")), ("ui", wgsl!("common", "ui")), ("hand", wgsl!("common", "hand")), ("window", wgsl!("common", "window")), ("grain", wgsl!("common", "grain")),
-    ("grass", wgsl!("common", "grass")), ("air", wgsl!("common", "high_floor", "reach", "air")),
+    ("grass", wgsl!("common", "grass")), ("air", wgsl!("common", "high_floor", "reach", "air")), ("hole", wgsl!("common", "hole")),
     ("compose above", wgsl!("common", "clouds", "sky", "weather", "above", "compose")),
     ("light low", wgsl!("common", "level_floor", "reach", "light")), ("fx low", wgsl!("common", "level_floor", "reach", "fx")),
     ("air low", wgsl!("common", "level_floor", "reach", "air")),
@@ -82,7 +83,9 @@ fn read<'a>(texts: &'a Texts, d: &Device, k: usize) -> &'a ShaderModule {
 /// Its place in `SHADERS`.
 const HAND: usize = 8;
 const AIR: usize = 12;
+const HOLE: usize = 13;
 
+#[derive(Clone)]
 pub struct Pipes {
     pub level: RenderPipeline, pub grain: RenderPipeline, pub body: RenderPipeline, pub sprite: RenderPipeline, pub light: RenderPipeline, pub fx: RenderPipeline,
     pub pick: RenderPipeline, pub down: RenderPipeline, pub finish: RenderPipeline, pub ui: RenderPipeline, pub window: RenderPipeline,
@@ -105,9 +108,10 @@ pub struct Targets {
 }
 
 pub struct Gpu {
-    late: [std::cell::OnceCell<RenderPipeline>; Late::ALL.len()], /// Each text is read once: what draws the land comes later than what draws walls, and out of the same.
-    texts: Texts, layout: PipelineLayout, /// Light in the air: see `air`.
-    air: crate::air::Pipes,
+    late: Rc<[std::cell::OnceCell<RenderPipeline>; Late::ALL.len()]>, /// What lays another place over a hole in this one: only whoever looks through one waits for it.
+    hole: Rc<std::cell::OnceCell<RenderPipeline>>, opening: Rc<std::cell::OnceCell<RenderPipeline>>, /// Each text is read once: what draws the land comes later than what draws walls, and out of the same.
+    texts: Rc<Texts>, layout: PipelineLayout, /// Light in the air: see `air`.
+    air: Rc<crate::air::Pipes>,
     pub device: Device, pub queue: Queue, pub info: AdapterInfo,
     pub pipes: Pipes, group: BindGroupLayout, /// What bodies are posed from: see `grains`.
     pub bodies: BindGroupLayout, shared: BindGroupLayout, samplers: [Sampler; 2], blank: TextureView, /// Floors and ceilings, then walls: colour and shape of each.
@@ -342,6 +346,22 @@ impl Gpu {
     pub fn low(&self) -> bool { self.to_make(Late::low).is_none() }
     /// What draws the light in the air, or nothing until all of it is there.
     pub fn air(&self) -> Option<[&RenderPipeline; 4]> { self.air.all() }
+    pub fn hole(&self) -> &RenderPipeline { self.hole.get_or_init(|| crate::beyond::laying(&self.device, &self.layout, read(&self.texts, &self.device, HOLE), self.hdr)) }
+    pub fn opening(&self) -> &RenderPipeline { self.opening.get_or_init(|| crate::beyond::opening(&self.device, &self.layout, read(&self.texts, &self.device, HOLE))) }
+    /// The same card with the same programs and pictures, for drawing another place: whatever tells of a place is its own.
+    pub fn twin(&self) -> Gpu {
+        let (d, q) = (&self.device, &self.queue);
+        let globals = d.create_buffer(&BufferDescriptor { label: Some("globals"), size: size_of::<Globals>() as u64, usage: BufferUsages::UNIFORM | BufferUsages::COPY_DST, mapped_at_creation: false });
+        let ground = image(d, q, "ground", self.ground.width(), self.ground.height(), TextureFormat::Rgba8Unorm, &[]);
+        let map_tex = image(d, q, "ui map", 1, 1, TextureFormat::Rgba8Unorm, &[0; 4]);
+        let map = (view(&map_tex), (1, 1));
+        let common = common(d, &self.shared, &globals, &self.atlas, &ground, &self.sheet, &map.0, &self.samplers, &self.surfaces);
+        let stones = (paper(d, 1), 1);
+        let to_draw = reads(d, &self.group, &stones.0, &self.blank);
+        Gpu { texts: self.texts.clone(), late: self.late.clone(), hole: self.hole.clone(), opening: self.opening.clone(), air: self.air.clone(), layout: self.layout.clone(), info: self.info.clone(), pipes: self.pipes.clone(), group: self.group.clone(), bodies: self.bodies.clone(),
+            shared: self.shared.clone(), samplers: self.samplers.clone(), blank: self.blank.clone(), surfaces: self.surfaces.clone(), pages: stones, to_draw, globals, common, atlas: self.atlas.clone(), sheet: self.sheet.clone(), map, map_tex, ground,
+            blades: (vertices(d, 64), 0), heaps: (vertices(d, 64), 0), slabs: (vertices(d, 64), Default::default()), instances: vertices(d, 1 << 19), hdr: self.hdr, range: self.range, clock: None, sim: self.sim, device: d.clone(), queue: q.clone() }
+    }
     /// Makes one more of those, and says whether there was one.
     pub fn prepare_air(&self) -> bool { self.air.one_more(&self.device, &self.layout, self.hdr, read(&self.texts, &self.device, AIR)) }
     pub fn slabs_by(&self, which: Program) -> &RenderPipeline { match which { Program::Built => &self.pipes.level, Program::Land => self.late(Late::Land), Program::Cave => self.late(Late::Cave), Program::Box => self.late(Late::Box) } }
@@ -365,7 +385,7 @@ impl Gpu {
         let group = d.create_bind_group_layout(&BindGroupLayoutDescriptor { label: Some("pass"), entries: &[tex(0), tex(1), tex(2)] });
         let layout = d.create_pipeline_layout(&PipelineLayoutDescriptor { label: None, bind_group_layouts: &[Some(&shared), Some(&group)], immediate_size: 0 });
 
-        let texts = Texts::default();
+        let texts = Rc::new(Texts::default());
         let m = |k| read(&texts, d, k);
         let depth = |write, compare| Some(DepthStencilState { format: DEPTH, depth_write_enabled: Some(write), depth_compare: Some(compare), stencil: StencilState::default(), bias: DepthBiasState::default() });
         // The names of both ends of it, "vs/fs", or only the second where the first is `vs`.
@@ -436,7 +456,7 @@ impl Gpu {
             read: d.create_buffer(&BufferDescriptor { label: None, size: 16, usage: BufferUsages::MAP_READ | BufferUsages::COPY_DST, mapped_at_creation: false }),
             state: Default::default(), wait: 0, ms: 0., new: None, period: queue.get_timestamp_period(),
         });
-        Gpu { texts, late: Default::default(), air: Default::default(), layout, info: adapter.get_info(), pipes, group, bodies, shared, samplers, blank, surfaces, pages: stones, to_draw, globals, common, atlas: pages, sheet, map, map_tex, ground, blades, heaps, slabs, instances, hdr, range, clock, sim, device, queue }
+        Gpu { texts, late: Default::default(), hole: Default::default(), opening: Default::default(), air: Default::default(), layout, info: adapter.get_info(), pipes, group, bodies, shared, samplers, blank, surfaces, pages: stones, to_draw, globals, common, atlas: pages, sheet, map, map_tex, ground, blades, heaps, slabs, instances, hdr, range, clock, sim, device, queue }
     }
 
     /// `picture`: one of that size to go on drawing into, for a pour may be about to begin from what is in it.
@@ -499,7 +519,7 @@ impl Gpu {
     /// Forgets the last scene: whatever is sent only when it changes would else stay for the next one. All fields are named here,
     /// so that a new one has to be thought of.
     pub fn wipe(&mut self) {
-        let Gpu { ground, blades, heaps, slabs, info: _, pipes: _, late: _, texts: _, air: _, layout: _, group: _, bodies: _, shared: _, samplers: _, blank: _, surfaces: _, pages: _, to_draw: _, globals: _, common: _, atlas: _, sheet: _, map: _, map_tex: _, instances: _, hdr: _, range: _, clock: _, sim: _, device: _, queue: _ } = self;
+        let Gpu { ground, blades, heaps, slabs, info: _, pipes: _, late: _, hole: _, opening: _, texts: _, air: _, layout: _, group: _, bodies: _, shared: _, samplers: _, blank: _, surfaces: _, pages: _, to_draw: _, globals: _, common: _, atlas: _, sheet: _, map: _, map_tex: _, instances: _, hdr: _, range: _, clock: _, sim: _, device: _, queue: _ } = self;
         (blades.1, heaps.1, slabs.1) = (0, 0, Default::default());
         let (w, h) = (ground.width() as usize, ground.height() as usize);
         self.send_ground(0, 0, &vec![0; w * h * 4], w, (w, h));

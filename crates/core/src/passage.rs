@@ -115,6 +115,7 @@ impl World {
         let (toll, owed, gems) = (self.toll, self.player.owed, self.player.gems);
         let of = if owed > 0 { format!(" ({owed} of it owed)") } else { String::new() };
         match self.door_terms() {
+            Terms::Pays if toll == 0 => ("Go down".into(), true),
             Terms::Pays => (format!("Pay {toll}{of} and go down"), true),
             Terms::Short { by, left } => (format!("The door asks {toll} gems{of}. You are {by} short, with {left} left on this floor"), false),
             Terms::Owes(by) => {

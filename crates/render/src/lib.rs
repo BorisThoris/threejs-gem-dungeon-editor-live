@@ -31,6 +31,7 @@ mod level;
 mod look;
 mod marks;
 mod masonry;
+mod beyond;
 mod billows;
 mod broke;
 mod clouds;
@@ -114,7 +115,9 @@ pub struct Renderer {
     under_sky: bool, /// 0 to 1: how much of the day falls on what the player holds.
     outside: f32, /// Eyes used to the dark, in the first moment under the sky: 1 and then less.
     streams: streams::Streams, dazzled: f32, /// Whether it shows nothing of the floor, for that cannot be drawn yet (see `ahead`), and how long nothing was made.
-    bare: bool, breath: f32, /// What of the light in the air is drawn, how much of its specks (`air::Wants`), and how much of all of it, which comes a
+    bare: bool, /// What draws the place behind a hole, the hole this frame has, where in `bytes` that is, and on the other side for whom it is drawn (`beyond`).
+    beyond: Option<Box<Renderer>>, hole: Option<gem_core::links::Sight>, hole_at: u64, /// Which of the walls and floors the card has: `Guest::region`.
+    region: [i32; 4], guest: Option<beyond::Guest>, breath: f32, /// What of the light in the air is drawn, how much of its specks (`air::Wants`), and how much of all of it, which comes a
     /// little after the first picture.
     air: air::Wants, motes: f32, aired: f32,
 }
@@ -177,7 +180,7 @@ impl Renderer {
             gpu, targets, surface, offscreen: None, format, w, h, scale, ui_scale: 1, hand: 0., atlas, level: Level::default(), marks: Default::default(), broke: Default::default(), haze: Default::default(), clouds: Default::default(), crowns: Default::default(), scene: Scene::default(), grains: Grains::default(), fx: Fx::default(), pools: Pools::default(), roofs: Default::default(),
             ether, hands: Hands::default(), cam: Camera::default(), grade: look::under([look::DIM; 3]), time: 0., drift: (0., 0.), title: None, on_title: false,
             bytes: Vec::with_capacity(1 << 18), used: 1., map_version: None, draws: 0, count: 0, cpu_ms: 0., stood: 0., stood_ms: 0., lens: Default::default(), glide: Default::default(), shown: vec![], grass: Default::default(), streams: Default::default(),
-            step: 0, dot: scale, ways: vec![], made_for: (9, 9, 9), kept: None, held: false, card: None, pace: Pace::new(0), work: 0., gap: 0., screen: 0., cap: 0., wood: 0, loading: false, idle: false, unseen: false, plain: false, yard: false, world: false, under_sky: false, outside: 0., dazzled: 0., bare: false, breath: 0., air: Default::default(), motes: 1., aired: 0.,
+            step: 0, dot: scale, ways: vec![], made_for: (9, 9, 9), kept: None, held: false, card: None, pace: Pace::new(0), work: 0., gap: 0., screen: 0., cap: 0., wood: 0, loading: false, idle: false, unseen: false, plain: false, yard: false, world: false, under_sky: false, outside: 0., dazzled: 0., bare: false, beyond: None, hole: None, hole_at: 0, region: beyond::ALL, guest: None, breath: 0., air: Default::default(), motes: 1., aired: 0.,
         };
         r.level.pages.most = if r.gpu.device.limits().max_texture_dimension_2d >= 4096 { pages::TALL } else { pages::MOST };
         r.offscreen();
@@ -313,7 +316,7 @@ impl Renderer {
     pub fn frame(&mut self, world: Option<&World>, view: View, alpha: f32, dt: f32, events: &[Event], ui: &UiFrame, settings: &Settings) -> Result<Frame, String> {
         #[cfg(not(target_arch = "wasm32"))]
         let started = std::time::Instant::now();
-        self.choose((settings.sharp, settings.quality, settings.prefer), if self.gap > 0. { self.gap } else { dt });
+        if self.guest.is_none() { self.choose((settings.sharp, settings.quality, settings.prefer), if self.gap > 0. { self.gap } else { dt }); }
         let dt = dt.clamp(0., 0.1);
         self.time += dt;
         self.ui_scale = settings.ui_scale.max(1);
@@ -344,9 +347,22 @@ impl Renderer {
             for i in &w.building.fallen { self.level.over[*i] = level::BROKEN; }
         }
         self.level.pages.beams_are(world.map_or(&[], |w| &w.building.beams));
+        self.level.shafts = world.map_or(vec![], |w| w.roof_holes());
         self.level.tall(!self.gpu.low());
         let (new, changed) = self.level.build(floor);
-        if changed { self.gpu.send_slabs(&self.level.slabs); }
+        if let Some(g) = self.guest.as_ref().filter(|_| changed) { g.cuts(&mut self.level.slabs); }
+        // Behind a hole only what can be seen through it. The country is too wide for that, and stands higher than anybody knows.
+        let region = self.guest.as_ref().filter(|_| !floor.is_land()).map_or(beyond::ALL, |g| {
+            let open = || (0..floor.tiles.len()).filter(|i| floor.tiles[*i].open());
+            g.region(if g.sight.down { open().map(|i| floor.ground[i]).fold(f32::INFINITY, f32::min) } else { open().map(|i| floor.ceil[i]).fold(f32::NEG_INFINITY, f32::max) })
+        });
+        if changed || region != self.region {
+            self.region = region;
+            if region == beyond::ALL { self.gpu.send_slabs(&self.level.slabs); } else {
+                let some: Vec<level::Slab> = self.level.slabs.iter().filter(|s| s.within(region)).copied().collect();
+                self.gpu.send_slabs(&some);
+            }
+        }
         // A few rows of tiles at a time, those nearest first, so that no picture waits for the stones of a whole room. Before a run nobody stands anywhere.
         let eye = world.map_or([0.; 2], |w| [w.player.x, w.player.y]);
         self.level.pages.fields.grows(world.map_or(&[], |w| &w.green.tufts), world.map_or(0, |w| w.green.rev), dt);
@@ -354,7 +370,7 @@ impl Renderer {
         self.level.pages.fill(floor, eye, paves(self.ether.hides(), world.is_none()));
         self.gpu.send_pages(&mut self.level.pages);
         if let Some(slabs) = self.level.loose(world, floor, dt) { self.gpu.send_heaps(slabs); }
-        if new { self.pace.rest(); self.scene.forget(); self.grains.forget(); self.fx.clear(); self.cam.forget(); self.grass.forget(); if floor.is_land() != self.under_sky { self.under_sky = floor.is_land(); self.dazzled = (self.under_sky && world.is_some_and(|w| w.ways.dives > 0)) as u8 as f32; self.grade = if self.under_sky { look::above(Biome::Stone) } else { look::grade(Biome::Stone) }; } }
+        if new { self.pace.rest(); self.scene.forget(); self.grains.forget(); self.fx.clear(); if !world.is_some_and(|w| self.cam.comes_along(w)) { self.cam.forget(); } self.grass.forget(); if floor.is_land() != self.under_sky { self.under_sky = floor.is_land(); self.dazzled = (self.under_sky && world.is_some_and(|w| w.ways.dives > 0)) as u8 as f32; self.grade = if self.under_sky { look::above(Biome::Stone) } else { look::grade(Biome::Stone) }; } }
         let fresh = self.level.update(floor);
         if fresh { self.gpu.send_highs(&self.level.highs); self.grass.ground(); }
         let hazy = self.haze.follow(world, &mut self.level, fresh);
@@ -384,6 +400,7 @@ impl Renderer {
         }
         self.cam.calm = settings.calm;
         match (world, &title) {
+            _ if self.guest.is_some() => if let Some(g) = &self.guest { self.cam = g.cam.clone(); },
             (Some(w), _) => self.cam.follow(w, self.level.drifted(&w.floor, w.player.x, w.player.y), view, alpha, dt, settings.bob),
             (None, Some((f, path))) => self.cam.stroll(f, path, self.time, dt),
             _ => {}
@@ -392,7 +409,7 @@ impl Renderer {
         let (gw, gh) = self.targets.grid;
         self.cam.lens(settings.fov, gw, gh);
         self.cam.far = if floor.is_land() { sky::FAR_ABOVE } else { FAR };
-        if settings.shake { self.cam.shake(self.fx.trauma * self.fx.trauma, self.time); }
+        if settings.shake && self.guest.is_none() { self.cam.shake(self.fx.trauma * self.fx.trauma, self.time); }
 
         self.glide.follow(world, alpha);
         let time = world.map_or(self.time, |w| w.time + alpha * gem_core::tuning::DT);
@@ -415,9 +432,10 @@ impl Renderer {
         let mut day = up.unwrap_or_default();
         let omens = world.filter(|_| up.is_some()).map_or([0.; 4], |w| sky::omens(&w.sky));
         day.redden(omens[0]);
-        self.scene.build(&Shot { floor, world, level: &self.level, cam: &self.cam, pools: &self.pools, glide: &self.glide, day: up.is_some().then_some(&day), time, dt, alpha, even: !settings.flashes, still: settings.calm }, &self.gpu, &self.atlas, &mut self.fx, &mut self.grains);
+        self.scene.build(&Shot { floor, world, level: &self.level, cam: &self.cam, pools: &self.pools, glide: &self.glide, day: up.is_some().then_some(&day), time, dt, alpha, even: !settings.flashes, still: settings.calm, lamp: self.guest.as_ref().and_then(|g| g.lamp) }, &self.gpu, &self.atlas, &mut self.fx, &mut self.grains);
+        if let Some((at, r, c)) = world.and_then(|w| self.daylight(w)) { if let Some(cover) = self.cam.cover(at, r) { self.scene.glows.push(scene::Glow { at: [at[0], at[1], at[2], r], color: [c[0], c[1], c[2], 0.], cover, ends: r * 2., gain: 1. }); } }
         if let Some(w) = world { pools::wakes(w, &mut self.scene.marks); }
-        if let Some(w) = world { self.hands.hold(w, events, &self.cam, &mut self.grains, (sw as f32, sh as f32), time, dt, settings.bob); } else { self.hands.grips.clear(); }
+        if let Some(w) = world.filter(|_| self.guest.is_none()) { self.hands.hold(w, events, &self.cam, &mut self.grains, (sw as f32, sh as f32), time, dt, settings.bob); } else { self.hands.grips.clear(); }
         self.grains.end(&self.gpu, &self.cam, |x, y| world.map_or(0., |w| w.snow_over(x, y)));
         self.fx.draw(&mut self.scene.marks, &self.cam);
         if let Some(w) = world { let s = &mut self.scene; billows::draw(w, &s.glows, &self.cam, alpha, &mut s.marks); }
@@ -438,6 +456,9 @@ impl Renderer {
         self.lay_out(ui);
         let grains = self.bytes.len() as u64;
         self.bytes.extend_from_slice(bytemuck::cast_slice(&self.grains.live));
+        self.hole_at = self.bytes.len() as u64;
+        if let Some(g) = &self.guest { for o in g.opens() { self.bytes.extend_from_slice(bytemuck::cast_slice(&o)); } }
+        else if let Some(h) = &self.hole { for (o, high) in &h.open { self.bytes.extend_from_slice(bytemuck::cast_slice(&[o[0], o[1], o[2], o[3], *high])); } }
         self.gpu.send_instances(&self.bytes);
 
         if self.gpu.air().is_some() { self.aired = (self.aired + dt / air::COMES).min(1.); }
@@ -481,6 +502,7 @@ impl Renderer {
             wind, fall, soak, warmth, gas: [self.haze.others as u8 as f32, (self.pools.lies || fall[3] > 0. || soak[0] > 0.) as u8 as f32, self.targets.sizes.air as f32, (self.step + 1 == STEPS.len()) as u8 as f32],
             clouds: [self.drift.0, self.drift.1, world.map_or(0., |w| w.clouds.shed), self.scale as f32 / self.dot as f32],
             fair: day.tints, ill: day.tints, omens, falls: world.map_or([[0.; 4]; 8], |w| sky::falls(w, self.glide.star(w), eye, |x, y| self.level.ground_at(x, y))),
+            gate: match (&self.guest, &self.hole) { (Some(g), _) => g.gate(), (None, Some(h)) => h.open.first().map_or([0.; 4], |o| [0., 0., o.1, 1.]), _ => [0.; 4] },
         };
         self.gpu.queue.write_buffer(&self.gpu.globals, 0, bytemuck::bytes_of(&globals));
         self.title = title;
@@ -608,15 +630,21 @@ impl Renderer {
         let clear = |view, load| Some(RenderPassColorAttachment { view, depth_slice: None, resolve_target: None, ops: Operations { load, store: StoreOp::Store } });
         let black = LoadOp::Clear(Color { r: 0., g: 0., b: 0., a: 0. });
         let stamp = |first: bool| if timed { g.clock.as_ref().map(|c| RenderPassTimestampWrites { query_set: &c.set, beginning_of_pass_write_index: first.then_some(0), end_of_pass_write_index: (!first).then_some(1) }) } else { None };
-        self.ether.keep(&mut e, g, t);
+        // For a hole only what it covers is drawn, and nothing after the scene.
+        let covers = self.guest.as_ref().map(|g| g.covers);
+        let only = |p: &mut RenderPass, by: u32| if let Some([x, y, w, h]) = covers { p.set_scissor_rect(x / by, y / by, (x + w).div_ceil(by) - x / by, (y + h).div_ceil(by) - y / by); };
+        if covers.is_none() { self.ether.keep(&mut e, g, t); }
         let mut draws = 0;
         {
             let mut p = e.begin_render_pass(&RenderPassDescriptor {
                 label: Some("shapes"), color_attachments: &[clear(&t.color, black), clear(&t.shape, black)], timestamp_writes: stamp(true),
-                depth_stencil_attachment: Some(RenderPassDepthStencilAttachment { view: &t.depth, depth_ops: Some(Operations { load: LoadOp::Clear(1.), store: StoreOp::Store }), stencil_ops: None }), ..Default::default()
+                depth_stencil_attachment: Some(RenderPassDepthStencilAttachment { view: &t.depth, depth_ops: Some(Operations { load: LoadOp::Clear(if covers.is_some() { 0. } else { 1. }), store: StoreOp::Store }), stencil_ops: None }), ..Default::default()
             });
             p.set_bind_group(0, &g.common, &[]);
             p.set_bind_group(1, &g.to_draw, &[]);
+            only(&mut p, 1);
+            // Of a place behind a hole only what the hole shows: no light falls where nothing was drawn.
+            if let Some(o) = &self.guest { let n = o.sight.open.len(); p.set_pipeline(g.opening()); p.set_vertex_buffer(0, g.instances.slice(self.hole_at..self.hole_at + 20 * n as u64)); p.draw(0..6, 0..n as u32); draws += 1; }
             // Bodies first, then pictures: what stands in front of the floor saves shading the floor behind it.
             p.set_pipeline(&g.pipes.grain);
             let live = self.grains.live.len() as u32;
@@ -638,11 +666,12 @@ impl Renderer {
             let mut p = e.begin_render_pass(&RenderPassDescriptor { label: Some("light"), color_attachments: &[clear(&t.light, black)], ..Default::default() });
             p.set_bind_group(0, &g.common, &[]);
             p.set_bind_group(1, &t.to_light, &[]);
+            only(&mut p, t.div.1);
             if n[1] > 0 { p.set_pipeline(if high { &g.pipes.light } else { g.late(Late::LightLow) }); p.set_vertex_buffer(0, g.instances.slice(at[0]..at[1])); p.draw(0..6, 0..n[1]); draws += 1; }
         }
         // Under a lens there is no air to see.
         let air = g.air().filter(|_| self.lens == Lens::Off && !self.bare && self.air.any());
-        if let Some([veil, lamp, ..]) = air { draws += air::gather(&mut e, g, t, [veil, if high { lamp } else { g.late(Late::AirLow) }], self.aired, g.instances.slice(at[0]..at[1]), n[1], self.air); }
+        if let Some([veil, lamp, ..]) = air { draws += air::gather(&mut e, g, t, [veil, if high { lamp } else { g.late(Late::AirLow) }], self.aired, g.instances.slice(at[0]..at[1]), n[1], self.air, |p| only(p, t.sizes.air)); }
         {
             let mut p = e.begin_render_pass(&RenderPassDescriptor {
                 label: Some("scene"), color_attachments: &[clear(&t.scene, black)],
@@ -650,10 +679,19 @@ impl Renderer {
             });
             p.set_bind_group(0, &g.common, &[]);
             p.set_bind_group(1, &t.to_compose, &[]);
+            only(&mut p, 1);
             // The menus hide the room behind them, so the title does not wait for what would show it.
             if !self.bare && (self.world || g.to_make(|k| k == Late::Compose).is_none()) {
                 p.set_pipeline(g.late(if self.under_sky { Late::ComposeAbove } else { Late::Compose }));
                 p.draw(0..3 * 2, 0..1);
+                draws += 1;
+            }
+            if let (Some(b), Some(s)) = (&self.beyond, &self.hole) {
+                p.set_pipeline(g.hole());
+                p.set_bind_group(1, &b.targets.to_bloom[0], &[]);
+                p.set_vertex_buffer(0, g.instances.slice(self.hole_at..self.hole_at + 20 * s.open.len() as u64));
+                p.draw(0..6, 0..s.open.len() as u32);
+                p.set_bind_group(1, &t.to_compose, &[]);
                 draws += 1;
             }
             if let Some([.., lay, speck]) = air { draws += air::lay(&mut p, t, [lay, speck], self.air); }
@@ -661,6 +699,7 @@ impl Renderer {
             draws += self.ether.in_world(&mut p);
             if n[3] > 0 { p.set_pipeline(g.late(Late::Hand)); p.set_vertex_buffer(0, g.instances.slice(at[2]..at[3])); p.draw(0..6, 0..n[3]); draws += 1; }
         }
+        if covers.is_some() { g.queue.submit([e.finish()]); self.draws = draws; return; }
         let steps = [(&g.pipes.pick, 0, 0), (&g.pipes.down, 1, 1)];
         for (pipe, from, to) in steps {
             let mut p = e.begin_render_pass(&RenderPassDescriptor { label: Some("bloom"), color_attachments: &[clear(&t.bloom[to], black)], ..Default::default() });
@@ -751,7 +790,7 @@ mod tests {
         use crate::gpu::Globals;
         use std::mem::offset_of;
         macro_rules! at { ($($f:ident),+) => { vec![$((stringify!($f).trim_end_matches('_'), offset_of!(Globals, $f))),+] } }
-        let ours = at!(eye, right, up, fwd, size, scr, out, fine, amb, low, high, post, hand_dir, hand_color, movers, wet, air, sun, sunlight, fill, zenith, horizon, disc, moon, under, wind, fall, soak, warmth, gas, clouds, fair, ill, omens, falls);
+        let ours = at!(eye, right, up, fwd, size, scr, out, fine, amb, low, high, post, hand_dir, hand_color, movers, wet, air, sun, sunlight, fill, zenith, horizon, disc, moon, under, wind, fall, soak, warmth, gas, clouds, fair, ill, omens, falls, gate);
         let module = naga::front::wgsl::parse_str(include_str!("shaders/common.wgsl")).unwrap();
         let (members, span) = module.types.iter().find_map(|(_, t)| match &t.inner { naga::TypeInner::Struct { members, span } if t.name.as_deref() == Some("Globals") => Some((members, *span)), _ => None }).unwrap();
         let theirs: Vec<(&str, usize)> = members.iter().map(|m| (m.name.as_deref().unwrap().trim_end_matches('_'), m.offset as usize)).collect();

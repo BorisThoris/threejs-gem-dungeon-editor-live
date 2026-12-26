@@ -53,6 +53,8 @@ impl Company {
             (self.rev, one.shows) = (one.blade.1.rev, Some(shows));
         }
         one.walk((x, y), p, s.dt);
+        // Sooner than anything else about them: it is how one friend shows another where to look.
+        near(&mut one.now.pitch, if p.act == Act::Dead { 0. } else { w.nods(seat as usize) }, s.dt * 6.);
         let far = (x - cam.eye[0]).hypot(y - cam.eye[1]);
         let f = seen::figure(who);
         let turn = |parts: &mut [Part]| { let r = gem_matter::yaw(p.face); for q in parts.iter_mut() { q.at = r.go(q.at) + V(x, y, 0.); q.turn = r.then(q.turn); } };

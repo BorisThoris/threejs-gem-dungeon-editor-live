@@ -46,7 +46,7 @@ impl World {
             m.t += DT;
             m.since += DT;
             m.wits.wore = m.wits.wore.larger(m.armour());
-            if self.quenches(m) || self.steps_out(m) || self.airs_out(m) || self.poison_rules(m) {
+            if self.quenches(m) || self.steps_out(m) || self.airs_out(m) || self.poison_rules(m) || self.sim.nobody && self.goes_after(m) {
             } else if m.mode != Mode::Dead {
                 match m.kind {
                     MobKind::Warden => { self.warden(m); self.knock_step(m); }
@@ -130,8 +130,9 @@ impl World {
         match self.next(m, way, r) { Some(p) => { self.go(m, p, speed, r); true } None => false }
     }
 
-    pub(crate) fn to_player(&self, m: &Mob) -> (f32, f32) { let (dx, dy) = (self.player.x - m.x, self.player.y - m.y); (dx.hypotenuse(dy).hypotenuse((self.mob_above(m).abs() - 1.).larger(0.)), dy.arctangent2(dx)) }
+    pub(crate) fn to_player(&self, m: &Mob) -> (f32, f32) { if self.sim.nobody { return (nav::FAR as f32, m.face); } let (dx, dy) = (self.player.x - m.x, self.player.y - m.y); (dx.hypotenuse(dy).hypotenuse((self.mob_above(m).abs() - 1.).larger(0.)), dy.arctangent2(dx)) }
     pub(crate) fn sees_player(&self, m: &Mob, props: bool) -> bool {
+        if self.sim.nobody { return false; }
         let p = &self.player;
         // Their eyes, and the player's face: over an edge that is what shows.
         let (eyes, face) = ((m.x, m.y, m.z + m.h + 1.2), (p.x, p.y, p.z + EYE_H - 0.1));

@@ -12,13 +12,14 @@ pub fn dot(a: V3, b: V3) -> f32 { a[0] * b[0] + a[1] * b[1] + a[2] * b[2] }
 pub fn mix(a: f32, b: f32, k: f32) -> f32 { a + (b - a) * k }
 fn turn(from: f32, to: f32) -> f32 { (to - from + TAU / 2.).rem_euclid(TAU) - TAU / 2. }
 
-#[derive(Default)]
+#[derive(Clone, Default)]
 pub struct Camera {
     pub eye: V3, pub right: V3, pub up: V3, pub fwd: V3, /// Tangents of half the field of view.
     pub tan: (f32, f32),
     pub yaw: f32, pub pitch: f32, /// Nothing is drawn beyond this.
     pub far: f32,
-    placed: bool, /// Height of the ground underfoot, smoothed over steps.
+    placed: bool, /// The place the eyes are in.
+    place: Option<gem_core::places::PlaceId>, /// Height of the ground underfoot, smoothed over steps.
     ground: f32, /// How far along a stride, in steps, and how much of the rocking applies.
     pub stride: f32, pub gait: f32,
     /// Thrown back by a gun, and settling. Radians.
@@ -26,17 +27,25 @@ pub struct Camera {
     pub knock: f32, dash: f32, fall: f32,
     /// How fast the view is turning, smoothed; the hands lag behind it.
     pub swing: (f32, f32), /// Nothing is added to the view that only moves it.
-    pub calm: bool,
+    pub calm: bool, /// Whoever looks through a hole sees only this much of the picture: x0, y0, x1, y1 with y up.
+    pub through: Option<[f32; 4]>,
 }
 
 impl Camera {
     /// How far off anything that stands on the ground is still drawn.
     pub fn reach(&self) -> f32 { if self.far > FAR { 60. } else { 26. } }
     pub fn forget(&mut self) { self.placed = false; }
+    /// Whether the eyes come into this place through a hole: then they go on as they were, and nothing about them is forgotten.
+    pub fn comes_along(&self, w: &World) -> bool { self.placed && self.place.is_some_and(|p| w.links().joins(p, w.floor.place)) }
     pub fn recoil(&mut self, v: f32) { self.kick_v += v; }
 
     pub fn follow(&mut self, w: &World, heap: f32, view: View, alpha: f32, dt: f32, bob: bool) {
         let p = &w.player;
+        // The same eyes in another place's measure.
+        if let Some(from) = self.place.replace(w.floor.place).filter(|f| *f != w.floor.place && w.links().joins(*f, w.floor.place)) {
+            self.eye = w.links().lie(w.floor.place).local_of(w.links().lie(from).world_of([self.eye[0], self.eye[1], self.ground]));
+            self.ground = self.eye[2];
+        }
         let (x, y) = (mix(p.px, p.x, alpha), mix(p.py, p.y, alpha));
         let ground = if w.floor.tall { mix(p.pz, p.z, alpha) } else { w.floor.ground_at(x, y) } + heap;
         if !self.placed || (x - self.eye[0]).hypot(y - self.eye[1]) > 4. { (self.placed, self.ground, self.yaw, self.pitch, self.fall) = (true, ground, view.yaw, view.pitch, 0.); }
@@ -139,10 +148,16 @@ impl Camera {
             (lo < hi).then_some((lo, hi))
         };
         let ((x0, x1), (y0, y1)) = (span(l[0], self.tan.0)?, span(l[1], self.tan.1)?);
-        Some([x0, y0, x1, y1])
+        let [a, b, c, d] = self.through.unwrap_or([-1., -1., 1., 1.]);
+        let (x0, y0, x1, y1) = (x0.max(a), y0.max(b), x1.min(c), y1.min(d));
+        (x0 < x1 && y0 < y1).then_some([x0, y0, x1, y1])
     }
     pub fn sees(&self, p: V3, r: f32) -> bool {
         let l = self.local(p);
+        if let Some([x0, y0, x1, y1]) = self.through {
+            let (z, rx, ry) = (l[2].max(0.), r * (1. + self.tan.0), r * (1. + self.tan.1));
+            if l[0] < x0 * self.tan.0 * z - rx || l[0] > x1 * self.tan.0 * z + rx || l[1] < y0 * self.tan.1 * z - ry || l[1] > y1 * self.tan.1 * z + ry { return false; }
+        }
         l[2] > -r && l[2] < self.far && l[0].abs() < l[2].max(0.) * self.tan.0 + r * (1. + self.tan.0) && l[1].abs() < l[2].max(0.) * self.tan.1 + r * (1. + self.tan.1)
     }
 }
@@ -189,6 +204,28 @@ pub fn wander(f: &Floor) -> Vec<(f32, f32)> {
 
 #[cfg(test)]
 mod tests {
+    /// What is seen through a hole is what one sees and lies in that part of the picture; without a hole nothing is asked.
+    #[test]
+    fn through_a_hole_one_sees_a_part_of_the_picture() {
+        let world = World::lab(5);
+        let mut c = Camera::default();
+        c.follow(&world, 0., View::default(), 1., DT, false);
+        c.lens(90., 1600, 900);
+        c.far = FAR;
+        let at = |c: &Camera, x: f32, y: f32| std::array::from_fn::<f32, 3, _>(|k| c.eye[k] + (c.fwd[k] + c.right[k] * x * c.tan.0 + c.up[k] * y * c.tan.1) * 6.);
+        let all = c.clone();
+        c.through = Some([-0.2, -0.3, 0.5, 0.1]);
+        for x in -9..=9 { for y in -9..=9 {
+            let (x, y) = (x as f32 / 10. + 0.05, y as f32 / 10. + 0.05);
+            let p = at(&c, x, y);
+            assert!(all.sees(p, 0.01) && all.cover(p, 0.01).is_some());
+            let inside = x > -0.2 && x < 0.5 && y > -0.3 && y < 0.1;
+            assert_eq!((c.sees(p, 0.01), c.cover(p, 0.01).is_some()), (inside, inside), "{x} {y}");
+        } }
+        // A large lamp beside it shines in, and no further than the hole.
+        let [a, _, b, _] = c.cover(at(&c, 0.8, 0.), 3.).unwrap();
+        assert!(a >= -0.2 && b == 0.5);
+    }
     #[test]
     fn recoil_survives_a_hitch_and_tracks_the_same_arc() {
         let world = World::lab(5);
@@ -207,6 +244,49 @@ mod tests {
     }
 
     use super::*;
+
+    /// Falls through a hole with the gun still kicking, at so many pictures a second. In no picture do the eyes go further than the fall itself
+    /// takes them, and what throws them back goes on as if there were no hole. Eyes that forget where they were would jump there, by as much as
+    /// they are behind the feet.
+    #[test]
+    fn a_hole_is_nothing_to_the_eyes() {
+        use gem_core::Input;
+        for hz in [30, 60, 144, 240] {
+            let mut w = World::lab_two(5);
+            let (h, was) = (w.links().holes[0].clone(), w.floor.place);
+            w.lab_stand(h.x as f32 + 0.8, h.y as f32 + 1.);
+            (w.player.z, w.player.pz) = (0., 0.);
+            let (mut c, mut alone, mut forgets, look) = (Camera::default(), Camera::default(), Camera::default(), View { yaw: w.player.face, pitch: -0.4 });
+            let (mut owed, mut last, mut crossed, mut after, mut fastest) = (0., None::<V3>, false, 0, 0f32);
+            let mut jumps = 0.;
+            for n in 0..hz * 2 {
+                owed += 60. / hz as f32;
+                while owed >= 0.999 { owed -= 1.; w.step(&Input::default()); }
+                let there = w.floor.place != was;
+                // A shot in the first picture of the fall through the hole's plane, or just before.
+                if n == hz / 8 { c.recoil(2.); alone.recoil(2.); }
+                c.follow(&w, 0., look, owed.clamp(0., 1.), 1. / hz as f32, true);
+                if there && !crossed { forgets.forget(); }
+                forgets.follow(&w, 0., look, owed.clamp(0., 1.), 1. / hz as f32, true);
+                if there && !crossed { jumps = (c.eye[2] - forgets.eye[2]).abs(); }
+                alone.follow(&World::lab(5), 0., look, 1., 1. / hz as f32, true);
+                assert_eq!((c.kick, c.kick_v), (alone.kick, alone.kick_v), "{hz} a second, picture {n}");
+                let eye = w.links().lie(w.floor.place).world_of(c.eye);
+                if let Some(last) = last {
+                    let (went, falls) = ((0..3).map(|k| (eye[k] - last[k]).powi(2)).sum::<f32>().sqrt(), w.player.vz.abs() / hz as f32);
+                    fastest = fastest.max(w.player.vz.abs());
+                    // A picture may hold a step more or less than the one before; at thirty it is two of them.
+                    assert!(went < falls + 0.06, "{hz} a second, picture {n}: {went:.3} at {:.1}, crossed {crossed}, there {there}", w.player.vz);
+                }
+                if there { crossed = true; after += 1; }
+                last = Some(eye);
+                if after > hz / 12 { break; }
+            }
+            assert!(crossed && fastest > 3., "{hz}: fell at {fastest}");
+            println!("{hz} a second: whoever forgets jumps by {jumps:.3} of a tile");
+            assert!(hz < 144 || jumps > 0.06, "{hz}: this would not have seen it, {jumps}");
+        }
+    }
 
     /// Runs sideways for a second. The tilt of the picture, how far the eyes stray from their height, and half its width.
     fn sidestep(bob: bool) -> (f32, f32, f32) {

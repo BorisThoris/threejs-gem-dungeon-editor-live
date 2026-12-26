@@ -63,6 +63,10 @@ impl Fx {
         (self.seed >> 8) as f32 / 16_777_216.
     }
     fn span(&mut self, a: f32, b: f32) -> f32 { a + (b - a) * self.unit() }
+    /// What the eyes themselves still feel stays with them when they go from one place to another; the sparks stay where they are.
+    pub fn feels_as(&mut self, o: &mut Fx) {
+        for (a, b) in [(&mut self.trauma, &mut o.trauma), (&mut self.glare, &mut o.glare), (&mut self.hurt, &mut o.hurt), (&mut self.gain, &mut o.gain), (&mut self.breathes, &mut o.breathes)] { std::mem::swap(a, b); }
+    }
     pub fn clear(&mut self) { self.bits.clear(); self.rings.clear(); self.flashes.clear(); }
 
     fn put(&mut self, mut b: Bit) { if self.bits.len() < POOL { b.h += self.base; b.floor += self.base; self.bits.push(b); } }

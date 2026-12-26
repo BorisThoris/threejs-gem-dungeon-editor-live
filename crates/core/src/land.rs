@@ -13,7 +13,7 @@ use crate::map::*;
 use crate::ravine;
 use crate::rng::Rng;
 use crate::state::*;
-use crate::tuning::building::WALL_STANDS;
+use crate::tuning::{building::WALL_STANDS, lie::{CELLS, LEAST, SEABED, SHALLOW}};
 use gem_matter::Stuff;
 use std::f32::consts::FRAC_PI_2;
 
@@ -78,6 +78,21 @@ pub fn rise(c: [f32; 4], u: f32, v: f32) -> f32 {
     if u + v <= 1. { c[0] + (c[1] - c[0]) * u + (c[2] - c[0]) * v } else { c[3] + (c[2] - c[3]) * (1. - u) + (c[1] - c[3]) * (1. - v) }
 }
 impl Floor {
+    /// Whether it is the country with its lake and its sea, and not a glade cut out for the lab.
+    pub fn is_country(&self) -> bool { self.is_land() && (self.w, self.h) == (W, H) }
+    /// How high the water stands in a tile where it lies still: a pool, the lake, the sea. What runs says that itself (`Reach::z`).
+    pub fn water_at(&self, i: usize) -> Option<f32> {
+        match self.tiles[i] { Tile::Water => Some(self.ground[i] - SUNK), Tile::Void if self.is_country() => Some(SEA), _ => None }
+    }
+    /// How high the firm ground is in a tile, under whatever water stands there. `ground` is how high feet go, and those wade.
+    pub fn bed(&self, i: usize) -> f32 {
+        let Some(top) = self.water_at(i) else { return self.ground[i] };
+        let (x, y) = (i as i32 % self.w, i as i32 / self.w);
+        let lie = Lie { seed: self.seed };
+        if self.tiles[i] == Tile::Void { return lie.ground(x, y).clamp(SEABED as f32 / CELLS as f32, top - LEAST); }
+        let lake = if self.is_country() { lie.lake(x, y) } else { 1. };
+        top - if lake < 1. { country::depth(lake) } else { SHALLOW - SUNK }
+    }
     /// Open ground that nobody has levelled: it runs from corner to corner. All else is as flat as its tile. Whoever wants a slope
     /// below ground says what the ground there is, as up here: a floor without `soil` has none.
     pub fn slopes(&self, i: usize) -> bool { self.tiles[i] == Tile::Floor && self.soil.get(i).is_some_and(|s| *s != Soil::Built) }

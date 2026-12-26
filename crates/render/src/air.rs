@@ -63,11 +63,12 @@ impl Wants {
 
 /// The picture of the air, so much of it as `share` says, from the same lamps the light pass has had. `through`: what draws them, by how
 /// the floor's heights are written. Returns how many draws it took.
-pub fn gather(e: &mut CommandEncoder, g: &Gpu, t: &Targets, [veil, through]: [&RenderPipeline; 2], share: f32, lamps: BufferSlice, n: u32, wants: Wants) -> u32 {
+pub fn gather(e: &mut CommandEncoder, g: &Gpu, t: &Targets, [veil, through]: [&RenderPipeline; 2], share: f32, lamps: BufferSlice, n: u32, wants: Wants, only: impl Fn(&mut RenderPass)) -> u32 {
     let into = RenderPassColorAttachment { view: &t.air, depth_slice: None, resolve_target: None, ops: Operations { load: LoadOp::Clear(Color::TRANSPARENT), store: StoreOp::Store } };
     let mut p = e.begin_render_pass(&RenderPassDescriptor { label: Some("air"), color_attachments: &[Some(into)], ..Default::default() });
     p.set_bind_group(0, &g.common, &[]);
     p.set_bind_group(1, &t.to_light, &[]);
+    only(&mut p);
     let s = share as f64;
     p.set_blend_constant(Color { r: s, g: s, b: s, a: s });
     if wants.veil { p.set_pipeline(veil); p.draw(0..6, 0..1); }

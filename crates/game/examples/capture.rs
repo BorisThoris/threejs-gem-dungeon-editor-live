@@ -8,6 +8,8 @@
 //!     capture lab   <folder> --do "at 9.5 8; to 9.5 4.5; hold; hit; shot armour"      (or --script FILE; every word it knows: `lab` below)
 //!                       [--lab-room cistern|oilstore|smithy|nest|kitchen|overgrown|rot|sluice|slagvault|vault|boss|..]   (one of the dungeon's own rooms, see `scene::Place`; says where everything in it is)
 //!
+//!                       [--two | --shaft | --breaks]      (a real first floor in front of its thin ground, which opens onto the second; two rooms with a hole between them, or the yard with one down to the first floor: `gem_core::links`)
+//!
 //!     capture list            (every room, biome, creature and thing there is a name for)
 //!     capture check --from CHECKOUT      (are its shaders right? no graphics card)
 //!     ... --from CHECKOUT     (its shaders and pictures instead of the ones built in: needs `--features look`)
@@ -65,6 +67,10 @@ fn opened(a: &Args) -> Game {
             Some(name) => { game.lab_place(seed, gem_core::scene::Place::named(name).unwrap_or_else(|| panic!("no room called {name}"))); told(game.world.as_ref().unwrap()); }
             None => game.lab(seed),
         }
+        // One place over another, with a hole between them.
+        if a.has("--two") { game.lab_with(World::lab_two(seed)); }
+        if a.has("--breaks") { game.lab_with(World::lab_breaks(seed)); }
+        if a.has("--shaft") { game.lab_with(World::lab_shaft(seed)); told(game.world.as_ref().unwrap()); }
     }
     else if !matches!(a.get("--screen"), Some("title" | "resume")) {
         game.bot = Some(Bot::new(!a.has("--direct")));
@@ -135,12 +141,16 @@ impl Studio {
         let ui = self.gfx.ui_size(self.game.settings.ui_scale);
         self.game.ui.drawn = self.gfx.drawn();
         let g = &self.gfx;
+        let was = self.game.world.as_ref().map(|w| w.floor.place);
         self.game.frame(dt, &Hands { input, look: (0., 0.), press, device: self.device, ui, to_ui: &|x, y, h| g.to_ui(x, y, h), key_name: &keys::name });
         if !self.hud { self.game.out.quads.clear(); }
         let game = start.elapsed().as_secs_f32() * 1000.;
         (self.gfx.lens, self.gfx.shown) = (self.game.lens(), self.game.shown());
-        self.gfx.frame(self.game.world.as_ref(), self.game.view, self.game.alpha, dt, &self.game.events, &self.game.out, &self.game.settings).expect("a frame");
-        (start.elapsed().as_secs_f32() * 1000., game)
+        self.gfx.frame_all(self.game.world.as_mut(), self.game.view, self.game.alpha, dt, &self.game.events, &self.game.out, &self.game.settings).expect("a frame");
+        let all = start.elapsed().as_secs_f32() * 1000.;
+        // The first picture of another place is the longest there is.
+        if let Some(w) = self.game.world.as_ref().filter(|w| was.is_some_and(|p| p != w.floor.place)) { println!("floor {} in {all:.1} ms, {game:.1} of them the game's", w.depth); }
+        (all, game)
     }
 }
 

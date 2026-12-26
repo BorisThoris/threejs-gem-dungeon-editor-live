@@ -256,13 +256,13 @@ impl Floor {
         let Some(i) = i else { return if self.is_land() { None } else { cube(OUTSIDE, f32::MIN, f32::MAX) } };
         if let Some(k) = self.deck_over(i) { let (lo, hi) = self.deck_faces(k); if p[2] >= lo && p[2] < hi { return piece(Kind::Slab, self.decks[k].stuff, DECK, k as u32, lo, hi); } }
         if self.tiles[i].open() {
-            let ground = self.ground[i];
+            let ground = self.bed(i);
             if p[2] < ground { return cube(BELOW, f32::MIN, ground); }
             let (roof, top) = (self.ceil[i], if self.is_land() { self.over.get(i).copied().unwrap_or(0.) } else { f32::MAX });
             return if p[2] >= roof && p[2] < top { cube(ABOVE, roof, top) } else { None };
         }
         // As high as a wall in the open is, and no end to it down here.
-        let top = if self.is_land() { self.ceil[i] } else { f32::MAX };
+        let top = if !self.is_land() { f32::MAX } else if self.tiles[i] == crate::map::Tile::Void && self.is_country() { self.bed(i) } else { self.ceil[i] };
         if p[2] < top { cube(INSIDE, f32::MIN, top) } else { None }
     }
     /// From how high to how high a tile is built of pieces, whether they are there or not.

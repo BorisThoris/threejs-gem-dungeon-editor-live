@@ -79,9 +79,14 @@ impl World {
         if of != format!("{:016x}", shape_asleep()) { return None; }
         let packed = miniz_oxide::inflate::decompress_to_vec_with_limit(&bytes(all)?, MOST).ok()?;
         let mut i = In::new(&packed);
-        let mut l = Lifted::get(&mut i).filter(|_| i.left.is_empty() && !i.other)?;
+        let l = Lifted::get(&mut i).filter(|_| i.left.is_empty() && !i.other)?;
+        self.place_sane(l).filter(|l| l.floor.place == id)
+    }
+    /// It, if everything in it is something there is.
+    pub(crate) fn place_sane(&self, mut l: Lifted) -> Option<Lifted> {
+        let id = PlaceId::of(l.depth, self.cycle);
         l.floor.count_things();
-        if PlaceId::of(l.depth, self.cycle) != id || id == self.floor.place || self.asleep.places().any(|p| p == id) { return None; }
+        if id == self.floor.place || self.asleep.places().any(|p| p == id) { return None; }
         let mut w = self.clone();
         w.place_lays(l);
         (w.fate, w.phase) = (Default::default(), Phase::Play);
@@ -109,7 +114,8 @@ impl World {
         let (of, sum, all, asleep, start) = (words.next()?, words.next()?, words.next()?, if sleeps { words.next()? } else { "" }, words.next()?);
         if sum != format!("{:016x}", crate::writing::sum(&[of, all, asleep, start])) { return None; }
         let mut w = World::save_opens(of, all, start, above)?;
-        if w.ways.stays { for l in asleep.split(',').filter(|l| !l.is_empty()) { if let Some(l) = w.place_reads(l) { w.asleep.0.push(l.into()); } } }
+        if w.ways.stays || !w.links().holes.is_empty() { for l in asleep.split(',').filter(|l| !l.is_empty()) { if let Some(l) = w.place_reads(l) { w.asleep.0.push(l.into()); } } }
+        w.links_wake();
         Some(w)
     }
     fn save_opens(of: &str, all: &str, start: &str, above: Option<(crate::home::Home, crate::house::Shown)>) -> Option<World> {

@@ -64,6 +64,10 @@ pub struct Wits {
 crate::pack::pack!(Wits {
     by, landed, heard, gropes, wore, ran, dares_at, side, balked, driven_until, water, balm, still_until, chill, sap, icy, stiff, mixed, wants, looks_at,
     want, hungry_at, bites_at, squeals_at, full_until, turn, grace });
+impl Wits {
+    /// It is somewhere else: wherever it had a place in mind, that was there.
+    pub(crate) fn forgets_where(&mut self) { (self.heard, self.gropes, self.ran, self.water, self.balm, self.wants, self.want) = (None, Default::default(), false, None, None, None, None); }
+}
 /// What everybody may know of everybody while they act.
 #[derive(Clone, Copy)]
 pub struct Folk { pub(crate) id: u32, pub(crate) kind: MobKind, pub(crate) x: f32, pub(crate) y: f32 }

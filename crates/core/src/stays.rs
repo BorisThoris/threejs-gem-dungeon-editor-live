@@ -24,7 +24,8 @@ pub struct Asleep(pub(crate) Vec<Arc<Lifted>>);
 impl Asleep {
     /// Which they are.
     pub fn places(&self) -> impl Iterator<Item = PlaceId> + '_ { self.0.iter().map(|l| l.floor.place) }
-    fn wakes(&mut self, id: PlaceId) -> Option<Lifted> { let k = self.places().position(|p| p == id)?; Some(Arc::unwrap_or_clone(self.0.swap_remove(k))) }
+    pub(crate) fn floor(&self, id: PlaceId) -> Option<&crate::map::Floor> { self.0.iter().map(|l| &l.floor).find(|f| f.place == id) }
+    pub(crate) fn wakes(&mut self, id: PlaceId) -> Option<Lifted> { let k = self.places().position(|p| p == id)?; Some(Arc::unwrap_or_clone(self.0.swap_remove(k))) }
 }
 
 impl World {
@@ -33,6 +34,8 @@ impl World {
     /// The place that is here is left behind, if it is one that stays. The world is nowhere then, until `arrives`.
     pub(crate) fn leaves(&mut self) {
         if !self.ways.stays { return; }
+        self.party_home();
+        self.party_puts_down();
         self.purse_fills();
         self.grains.retain(|g| g.mind != Mind::Reel);
         // The hour and the weather are the run's, and what falls is told by them wherever one comes out.
@@ -63,11 +66,13 @@ impl World {
     pub(crate) fn comes_back(&mut self, l: Lifted, from: u32) {
         let (sky, clouds, snow, stars) = (std::mem::take(&mut self.sky), std::mem::take(&mut self.clouds), std::mem::take(&mut self.snow), std::mem::take(&mut self.stars));
         self.place_lays(l);
+        self.party_opens();
         (self.sky, self.clouds, self.snow) = (sky, clouds, snow);
         let fell = self.fallen.iter().any(|f| f.depth == self.depth && matches!(f.what, What::You));
         let (x, y, face) = self.comes_in(from);
         self.sets_down(x, y);
         self.player.face = face;
+        if self.first_here() { (self.player.keys, self.player.kits) = (0, crate::tuning::KITS); }
         self.weather_lays();
         self.star_stays(stars.had);
         // The door has not been told yet of what came down with whoever fell.
@@ -77,11 +82,12 @@ impl World {
         self.emit(Ev::FloorStart, x, y, self.depth as f32);
         self.rebuild();
         self.ground_lands();
-        self.light_up();
+        self.party_settles();
+        self.links_wake();
         self.write_checkpoint();
     }
     /// Where one comes in, and which way one looks there: at the foot of the stair one took, or before its head in the open.
-    fn comes_in(&mut self, from: u32) -> (f32, f32, f32) {
+    pub(crate) fn comes_in(&mut self, from: u32) -> (f32, f32, f32) {
         let by = self.ways.by as usize;
         if self.depth == 0 { let (x, y) = WAYS[by]; return (x, y, -std::f32::consts::FRAC_PI_2); }
         if from == 0 && DEEP[by] == self.depth && let Some((x, y, face)) = self.floor.foot_of_way(by) { return (x, y, face); }

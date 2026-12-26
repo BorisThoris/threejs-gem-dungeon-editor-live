@@ -43,6 +43,11 @@ pub(crate) fn both(two: (gem_core::map::Biome, gem_core::map::Biome), from: u8) 
 pub enum Program { Built, Land, Cave, Box }
 impl Program { pub const ALL: [Program; 4] = [Program::Built, Program::Land, Program::Cave, Program::Box]; }
 impl Slab {
+    /// Whether any of it can lie on these tiles. Which way it runs is not asked.
+    pub fn within(&self, [x0, y0, x1, y1]: [i32; 4]) -> bool {
+        let long = self.size[0].max(self.size[1]) + 1.;
+        self.pos[0] + long >= x0 as f32 && self.pos[0] - 1. <= x1 as f32 && self.pos[1] + long >= y0 as f32 && self.pos[1] - 1. <= y1 as f32
+    }
     pub fn program(&self) -> Program { match self.meta[3] { crate::caves::CAVE => Program::Cave, 128.. => Program::Land, _ if self.meta[0] & PAGED != 0 && crate::pages::boxed(self.pos[3]) => Program::Box, _ => Program::Built } }
 }
 
@@ -374,6 +379,8 @@ pub struct Level {
     /// What is to be seen of the roof, by tile: `BROKEN` where it has come down, `SCAR` where it cracked and held,
     /// `CRACKS` and up to 3 more where it is on its way, or how much is asked of it, 1 to `MOST`.
     pub over: Vec<u8>,
+    /// The tiles whose roof has a hole through it to another place.
+    pub shafts: Vec<usize>,
     /// What is heaped on the floor. Send its slabs when it says so.
     pub heaps: crate::heaps::Heaps,
     /// The stones of floors and roofs that were laid one by one, as the card has them.
@@ -455,6 +462,10 @@ impl Level {
     }
     /// Whether the heights of every floor are written wide, for want of what draws the others (`Gpu::low`). Before `build`.
     pub fn tall(&mut self, all: bool) { if self.tall != all { self.tall = all; self.key.3 = !self.key.3; } }
+    /// Whether it is this floor that was built the last time.
+    pub fn is(&self, f: &Floor) -> bool { self.key.0 == Some(f.which()) }
+    /// The slabs are laid once more, and nothing else is: somebody else looks at them from now on.
+    pub fn again(&mut self) { self.key.3 = !self.key.3; }
     /// Rebuilds when the floor under us is another one (first), or a wall has come down (second).
     pub fn build(&mut self, f: &Floor) -> (bool, bool) {
         let key = (Some(f.which()), f.w * 1000 + f.h, f.opened.len() + 1000 * f.things.iter().filter(|t| gem_core::shards::pier(f, t).is_some()).count(),
@@ -503,7 +514,7 @@ impl Level {
         let bitten = |x: i32, y: i32| crate::masonry::bitten(f, x, y).is_some();
         for w in f.walls.of.iter().filter(|w| bitten(w.x, w.y)) { crate::masonry::blocks(f, w, self.biomes[id(w.x, w.y)], &mut self.slabs); }
         let form = self.form.as_ref().unwrap();
-        let caves = crate::caves::Caves::of(f, form);
+        let caves = crate::caves::Caves::of(f, form, &self.shafts);
         if Self::dug(f) { self.lids.extend((0..f.tiles.len()).map(|i| { let (x, y) = (i as i32 % f.w, i as i32 / f.w); if caves.has(x, y) { caves.top(x, y) } else { f.ceil[i] } })); }
         for y in 0..f.h { for x in 0..f.w {
             if solid(f, x, y) { continue; }

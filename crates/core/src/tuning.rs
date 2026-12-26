@@ -3875,10 +3875,11 @@ pub mod lie {
     pub const CELLS: i32 = 4;
     /// How much ground there is at least between a ceiling and whatever is over it.
     pub const COVER: i32 = 8;
-    /// How deep water may be in a floor; how deep the lake is at its deepest; and where the bed of the sea lies.
-    pub const WATER: i32 = 2;
-    pub const LAKE: i32 = 11;
+    /// No bed of the sea lies lower, and past the edge of the map all of it is as low. The sea is at least so deep, in tiles; and so deep
+    /// is water of which nobody says more.
     pub const SEABED: i32 = -14;
+    pub const LEAST: f32 = 0.25;
+    pub const SHALLOW: f32 = 0.5;
     /// How far down somebody looks for something to stand on.
     pub const DEEP: i32 = 256;
     /// How many tiles the first floor may lie to the side of the gate, and how many dry tiles of it there should be under the yard.
@@ -3952,4 +3953,35 @@ pub mod hill {
     /// Where what came out of it lies in the yard, beside the way to the gate, and how much of it, in full cells.
     pub const HEAP: (f32, f32) = (53.2, 48.5);
     pub const HEAPED: f32 = 9.;
+}
+
+/// Several places awake at once: see `crate::links`.
+pub mod links {
+    /// Where somebody is who is nowhere: in the rim of the floor, which nobody sees through.
+    pub const NOWHERE: (f32, f32) = (0.5, 0.5);
+    /// The lab's two rooms: how thick the stone is between them, and how far under that a hole seems to go to whoever falls into it.
+    pub const SLAB: f32 = 1.;
+    pub const WELL: f32 = 2.6;
+    /// How high the opening in the lower room's ceiling goes on over the upper one's floor.
+    pub const OPEN: f32 = 3.;
+    /// The one from the yard down: so many tiles, and how far under it the first ledge is, and each of the others under the one before. A fall
+    /// of three tiles and a half costs nothing.
+    pub const SHAFT: (i32, i32) = (2, 2);
+    /// Whether ground that gives way in a run opens onto what is under it: see `crate::breach`.
+    pub const BREAKS: bool = false;
+    /// What fell out of a hollow lies under it: so many tiles full at the most, and nowhere deeper than so many when it is laid.
+    pub const SPILT: f32 = 8.;
+    /// Whoever is after somebody jumps after them from as far as this.
+    pub const AFTER: f32 = 12.;
+    /// And from so near they do not stop at the edge.
+    pub const JUMPS: f32 = 1.3;
+    pub const HEAPED: f32 = 2.;
+    /// So near a hole, in tiles, the place behind it goes on. How much farther a noise has gone when it is through, and from how far
+    /// behind it one hears what happens there.
+    pub const NEAR: f32 = 14.;
+    pub const THROUGH: f32 = 3.;
+    pub const HEARD: f32 = 12.;
+    pub const LEDGES: (f32, f32) = (2.5, 3.5);
+    /// The hole: its west and north tile, and how wide and long it is.
+    pub const HOLE: (i32, i32, i32, i32) = (9, 6, 2, 2);
 }

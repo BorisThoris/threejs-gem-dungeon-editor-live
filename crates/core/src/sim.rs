@@ -113,13 +113,16 @@ pub struct Hidden {
     pub rained: f32,
     /// What came of nothing: see `crate::answers`.
     pub answers: crate::answers::Answers,
+    /// The other places that are awake: see `crate::links`. While one of them is stepped there is nobody in it.
+    pub links: crate::links::Links, pub nobody: bool, /// The noises of this step, for whoever is behind a hole.
+    pub cries: Vec<Noise>,
 }
 crate::pack::pack!(Hidden {
     rng, walk, thru, shun, deaf, dirty, rev, to_player, to_target, to_lure, to_nest, player_key, target_key, noises, stride, loud_at, struck, still, lamp_for,
     wards, warden, bought, heat_band, lab, books_used, draft_at, next_id, plate_under, door_shut_at, beat_t, same_side, lure_key, nest_rev, lore_seed, checkpoint,
     pitch, swing_tilt, stolen, pulled, told_husk, edge, told_dull, coming, pieces, doused, sparks, hiss_at, frost_at, beat, sink, to_errand, errand_key,
     caps, rot, glows, bitten, wild, rife, felled, stumps, salvaging, owing, gaps, iced, jolts, wants, sprung, darts, rained, buried, scent, soothes_at, bursts, commission, rounds, answers,
-    drips, songs, reels_until, had, closes, force, fell, falls_free, fell_on, used, spans_ask, felt, rung, live, fist, brews, turn_at, told_pull,
+    drips, songs, reels_until, had, closes, force, fell, falls_free, fell_on, used, spans_ask, felt, rung, live, fist, brews, turn_at, told_pull, links,
 } anew {
     // Filled for each noise before anybody asks it. `World::save_again` gives it its size.
     ear: Field::default(),
@@ -135,6 +138,8 @@ crate::pack::pack!(Hidden {
     why: None, trial: None, draft: None, room: None,
     // Only for whoever draws what fell between two steps: what has no line in it is drawn where it is.
     trail: Default::default(),
+    // Between two steps the player is somewhere.
+    nobody: false, cries: vec![],
 });
 /// A floor that is being drawn. A copy of the world draws its own.
 #[derive(Default)]
@@ -205,7 +210,14 @@ impl World {
     }
 
     /// Opens a floor: fresh ground, the toll it will ask, and the alarm this delver brings with them.
-    pub(crate) fn enter(&mut self, depth: u32) { let from = self.depth; self.satchel_goes_ahead(depth); self.leaves(); self.arrives(from, depth); }
+    pub(crate) fn enter(&mut self, depth: u32) {
+        if self.walks_over(depth) { return; }
+        let from = self.depth;
+        self.links_sleep();
+        self.satchel_goes_ahead(depth);
+        self.leaves();
+        self.arrives(from, depth);
+    }
     /// The same for somebody who has left where they were already, `from` how deep. Where they have been before is as they left it.
     pub(crate) fn arrives(&mut self, from: u32, depth: u32) {
         self.depth = depth;
@@ -222,6 +234,8 @@ impl World {
     fn opens(&mut self, floor: Floor, known: Option<Known>) { self.party_home(); self.by(0, |w| w.opens_one(floor, known)); }
     fn opens_one(&mut self, floor: Floor, known: Option<Known>) {
         let depth = self.depth;
+        let hollows = if self.breaks() && depth > 0 && depth < FLOORS && !self.sim.lab { self.hollows(&floor) } else { vec![] };
+        let fell = if self.breaks() && depth > 1 && depth <= FLOORS && !self.sim.lab { self.fell_out(&floor) } else { vec![] };
         self.floor = self.cut_ways(floor);
         self.floor.place = crate::places::PlaceId::of(depth, self.cycle);
         self.landing_dig();
@@ -239,7 +253,7 @@ impl World {
         self.sim = Hidden {
             rng: Some(Rng::named(self.seed, &format!("play{depth}:{}", self.cycle))), dirty: true, books_used: old.books_used, lore_seed: old.lore_seed, stolen: old.stolen,
             to_player: f(), to_target: f(), to_lure: f(), to_nest: f(), ear: f(), to_errand: f(), errand_key: (usize::MAX, 0), next_id: 1, door_shut_at: vec![0.; self.floor.doors.len()],
-            player_key: (usize::MAX, 0), target_key: (usize::MAX, 0, false), why: old.why, trial: old.trial, lab: old.lab, falls_free: old.falls_free, draft: old.draft, room: old.room, closes: old.closes, ..Default::default()
+            player_key: (usize::MAX, 0), target_key: (usize::MAX, 0, false), why: old.why, trial: old.trial, lab: old.lab, falls_free: old.falls_free, draft: old.draft, room: old.room, closes: old.closes, links: old.links, ..Default::default()
         };
         // Sound goes over edges.
         self.sim.ear.feet = None;
@@ -314,7 +328,8 @@ impl World {
         }
         self.support_settles();
         self.flow_stills();
-        self.ground_lay();
+        self.ground_lay(&hollows);
+        self.heaps_under(&fell);
         self.cages_lay();
         self.asks_lay();
         self.ropes_lay();
@@ -397,7 +412,7 @@ impl World {
     pub(crate) fn deed(&mut self, d: Deed) {
         if !self.deeds.contains(&d) { self.sky.heard(d); self.deeds.push(d); self.emit(Ev::DeedDone, self.player.x, self.player.y, d as usize as f32); }
     }
-    pub(crate) fn noise(&mut self, x: f32, y: f32, r: f32, mine: bool) { let r = r * self.sky_hushes(x, y) * self.haven_hushes(x, y); self.sim.noises.push(Noise { x, y, r, mine, alarm: false }); self.wonder_hums(r); }
+    pub(crate) fn noise(&mut self, x: f32, y: f32, r: f32, mine: bool) { let r = r * self.sky_hushes(x, y) * self.haven_hushes(x, y); self.sim.noises.push(Noise { x, y, r, mine, alarm: false }); if !self.sim.links.holes.is_empty() { self.sim.cries.push(Noise { x, y, r, mine, alarm: false }); } self.wonder_hums(r); }
     pub(crate) fn rouse(&mut self, by: f32) {
         // Nothing that is done in a haven is heard of.
         if by > 0. && self.in_haven(self.player.x, self.player.y) { return; }
@@ -485,7 +500,7 @@ impl World {
         self.lake.ways(&mut s.walk, &mut s.thru);
         for (i, _) in &s.iced { for (x, y) in f.doors[*i].tiles() { s.walk[(y * f.w + x) as usize] = true; } }
         s.shun.copy_from_slice(&s.walk);
-        for room in s.wards.iter().map(|w| w.0).chain(self.party.havens(&self.haven).filter(|h| h.holds).map(|h| h.room as usize)) { for i in 0..n { if f.room_at[i] == room as i16 { s.shun[i] = true; } } }
+        for room in s.wards.iter().map(|w| w.0).chain(self.party.havens(&self.haven, self.floor.place).filter(|h| h.holds).map(|h| h.room as usize)) { for i in 0..n { if f.room_at[i] == room as i16 { s.shun[i] = true; } } }
         if s.warden.learned { for t in &f.things { if crate::traps::live(t) || t.kind == ThingKind::Slab { s.shun[f.idx(t.x, t.y)] = true; } } }
     }
 
@@ -499,8 +514,13 @@ impl World {
     // ------------------------------------------------------------ the step
     pub fn step(&mut self, input: &Input) { self.step_party(std::slice::from_ref(input)); }
     /// One step, with an input for each seat. Whoever gets none does nothing.
-    pub fn step_party(&mut self, inputs: &[Input]) { let given = self.party_given(inputs); self.steps(&given); self.sit(0); }
-    fn steps(&mut self, given: &crate::party::Given) {
+    pub fn step_party(&mut self, inputs: &[Input]) {
+        let given = self.party_given(inputs);
+        if !self.sim.links.others() { self.steps(&given); } else if self.party.alone() { self.steps_all(&given); } else { self.steps_apart(&given); }
+        self.sit(0);
+    }
+    pub(crate) fn steps(&mut self, given: &crate::party::Given) {
+        self.sim.cries.clear();
         let input = &given.any;
         #[cfg(feature = "test-costs")]
         crate::test_costs::step();
@@ -1437,7 +1457,7 @@ impl World {
 
     // ------------------------------------------------------------ going down, and out
     pub(crate) fn descend(&mut self) {
-        if !self.party_leaves() { return; }
+        if self.party_waits_below() || !self.party_leaves() { return; }
         let (x, y) = (self.player.x, self.player.y);
         if self.depth == FLOORS { self.deed(Deed::Slipped); }
         if heat_band(self.heat) == 4 { self.deed(Deed::LastBreath); }
@@ -1447,6 +1467,7 @@ impl World {
         self.phase_t = 0.;
         if self.depth < FLOORS {
             let (from, due) = (self.depth, self.landing_due());
+            self.links_sleep();
             self.satchel_goes_ahead(from + 1);
             self.leaves();
             self.landing = due;
@@ -1589,7 +1610,7 @@ impl World {
             }
             if d.locked || d.broken { continue; }
             let mine = (cx - px).hypotenuse(cy - py) < 1.3;
-            let want = !d.barred && !self.iced(i) && (mine || !self.party.havens(&self.haven).any(|h| h.holds && d.room as i32 == h.room) && self.mobs.iter().any(|m| m.walks() && !m.gone && !crate::appetite::small(m.kind) && m.mode != Mode::Sleep && m.mode != Mode::Dead && (m.x - cx).hypotenuse(m.y - cy) < 1.2));
+            let want = !d.barred && !self.iced(i) && (mine || !self.party.havens(&self.haven, self.floor.place).any(|h| h.holds && d.room as i32 == h.room) && self.mobs.iter().any(|m| m.walks() && !m.gone && !crate::appetite::small(m.kind) && m.mode != Mode::Sleep && m.mode != Mode::Dead && (m.x - cx).hypotenuse(m.y - cy) < 1.2));
             if want { self.sim.door_shut_at[i] = time + 0.6; }
             let goal = if want || !self.floor.doors[i].barred && time < self.sim.door_shut_at[i] { 1. } else { 0. };
             let d = &mut self.floor.doors[i];
@@ -1859,7 +1880,9 @@ impl World {
 
     /// The lights the rules and the renderer share.
     pub(crate) fn light_up(&mut self) {
-        let (px, py, time) = (self.player.x, self.player.y, self.time);
+        // Where nobody is, whoever looks in looks through a hole.
+        let (px, py) = if self.sim.nobody { self.links().hole_in(self.floor.place) } else { None }.unwrap_or((self.player.x, self.player.y));
+        let time = self.time;
         let mut out = std::mem::take(&mut self.lights);
         out.clear();
         if self.player.sees > 2.2 { out.push(Light { x: px, y: py, h: 0.9, radius: self.player.sees, kind: LightKind::Lamp }); }
