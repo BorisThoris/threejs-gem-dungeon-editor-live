@@ -306,6 +306,9 @@ figures! {
     /// From the plain shaft to the one that carries balm, in the order of the quiver.
     Arrow Bodkin Blunt WaterArrow TowArrow RattleArrow LineArrow BileArrow BalmArrow
     Clapper IronShoe Shears Rail HollowShoe CrystalSight BellFoot CoalCup RuleBrace EmptyCup
+    Hatch
+    /// `Open`: how far round its wheels are.
+    Cart
 }
 impl Figure {
     /// A piece that can be lifted by itself, even when it has lost its head.
@@ -391,7 +394,7 @@ pub fn figure(m: &mut sdf::Model, f: Figure, act: Act, t: f32) {
         Smith | Lamplighter | Watcher => folk::build(m, f, act, t),
         RootGreat | Root | Rootlet | Vine => roots::build(m, f),
         Sluice | Post | Lamp | Cleat | Boards | Slab | Lamppost | Hook | HookLamp | Rope | RopeUp | RopeShort | CleatBare => holds::build(m, f, act, t),
-        Wallbow | Sinker | Line | LineBend | Lever | LineTee | Chime | Pipe | Roundstone => machines::build(m, f, act, t),
+        Wallbow | Sinker | Line | LineBend | Lever | LineTee | Chime | Pipe | Roundstone | Hatch | Cart => machines::build(m, f, act, t),
         Pendulum => pendulum::build(m, f, act, t),
         CageIron | CageWood | CageIce | Pan | Chain => bars::build(m, f, act, t),
         Coffer | Strongbox | Tomb => cases::build(m, f, act, t),

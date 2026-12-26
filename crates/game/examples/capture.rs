@@ -286,6 +286,8 @@ fn talkers(seed: u32) -> World {
 ///     house N (the place above from here on, and the house there with N stuffs known)
 ///     crown SEED (the Crown Chamber from here on) | last (one more blow is the end of anybody) | unhang Heart,ArmL,.. (what the Crown wears over that is shot off)
 ///     open (the nearest gate, in a room that has one) | hollow X Y R (the floor goes down there) | lamp X Y WX WY (and the cleat on a wall that holds it) | post X Y | boards X Y | plate X Y [bell|blade|pipe] (with a bow, or a lamp over it, or a bell, or a blade on a beam)
+///     loads Bomb|Bile|Stone (what every wall bow has in it)
+///     works SEED Grate|Hatch|Cart (on a real floor from here on, a few steps from the first of those) | lets (the nearest of them goes, as by hand)
 ///     roll NAME (films from here on) | rest (stops filming, for setting up; `roll` goes on with the same film)
 ///     hem SEED DEPTH Moss Bone (on a real floor from here on, before the broadest border of those two that it has)
 ///     move X Y to X Y P S (walks and turns there in S seconds, P the pitch) | panel [off] | lens Stuff|Zone|Heat|Bonds|Worn|Hangs|Carries|Wet|Owner|Load|Off | shot NAME
@@ -466,6 +468,17 @@ fn lab(s: &mut Studio, dir: &str, text: &str) {
             "post" => { world.lab_rest(gem_core::map::ThingKind::Post, n(1), n(2)); }
             "boards" => { world.lab_rest(gem_core::map::ThingKind::Boards, n(1), n(2)); }
             "plate" => { let i = world.floor.add_thing(gem_core::map::ThingKind::Dart, n(1), n(2), 0).id; assert!(match w.get(3) { Some(&"bell") => world.chime_for(i), Some(&"blade") => world.blade_for(i), Some(&"pipe") => world.pipe_for(i, gem_matter::Stuff::Oil), _ => world.machine_for(i) }, "no wall for that"); }
+            "loads" => { let v = match w[1] { "Bomb" => gem_core::casts::POWDER, "Bile" => gem_core::casts::BILE, _ => gem_core::casts::STONE }; for t in world.floor.things.iter_mut().filter(|t| t.kind == gem_core::map::ThingKind::Wallbow) { t.v = v; } }
+            "works" => { let kind = match w[2] { "Grate" => gem_core::map::ThingKind::Grate, "Hatch" => gem_core::map::ThingKind::Hatch, _ => gem_core::map::ThingKind::Cart }; *world = gem_core::World::lab_with(n(1) as u32, kind).0; s.game.view.yaw = world.player.face; }
+            "lets" => {
+                use gem_core::map::ThingKind::*;
+                let (x, y) = (world.player.x, world.player.y);
+                let far = |t: &gem_core::map::Thing| (t.x - x).hypot(t.y - y);
+                let f = &world.floor.things;
+                let by = |t: &&gem_core::map::Thing| !t.gone && (t.kind == Cart || t.kind == Cleat && world.grate_at(t.id).is_some() || t.kind == Lever && world.pull_ends(t.id).is_some_and(|e| f[e].kind == Hatch));
+                let i = f.iter().filter(by).min_by(|a, b| far(a).total_cmp(&far(b))).expect("something to let go").id;
+                world.lab_use(i);
+            }
             "door" => { let b = [gem_core::map::Biome::Timber, gem_core::map::Biome::Stone, gem_core::map::Biome::Moss, gem_core::map::Biome::Cistern, gem_core::map::Biome::Ember, gem_core::map::Biome::Bone]; *world = gem_core::World::lab_door(n(1) as u32, *b.iter().find(|b| format!("{b:?}") == w[2]).expect("a biome")); s.game.view.yaw = world.player.face; }
             // An old hand, who has found out all there is.
             "learnt" => s.game.records.learnt = gem_core::learn::Learnt::everything(),

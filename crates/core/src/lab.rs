@@ -316,6 +316,25 @@ impl World {
         self.floor.made_anew();
         self.sim.dirty = true;
     }
+    /// A real floor with nobody on it, a few steps from the first thing of this kind there, and which that is (seeds without one are passed over).
+    pub fn lab_with(seed: u32, kind: ThingKind) -> (World, usize) {
+        let (mut w, i) = (seed..seed + 60).flat_map(|s| (1..=crate::tuning::FLOORS).map(move |k| (s, k))).find_map(|(s, depth)| {
+            let mut w = World::new(s, crate::data::Delver::ALL[0]);
+            if depth > 1 { w.enter(depth); }
+            let i = w.floor.things.iter().find(|t| t.kind == kind && !t.gone)?.id;
+            Some((w, i))
+        }).expect("some floor has one");
+        w.mobs.clear();
+        let (x, y) = { let t = &w.floor.things[i]; (t.x, t.y) };
+        let f = &w.floor;
+        // A few steps off, where one sees it from.
+        let free = |k: usize| { let p = ((k as i32 % f.w) as f32 + 0.5, (k as i32 / f.w) as f32 + 0.5); let far = (p.0 - x).hypotenuse(p.1 - y); (f.tiles[k] == Tile::Floor && f.flags[k] & SOLID == 0 && f.door_at[k] < 0 && !f.things.iter().any(|t| !t.gone && !is_hung(t.kind) && f.idx(t.x, t.y) == k) && far > 2. && crate::nav::clear(f, p.0, p.1, x, y, false)).then_some((far, p)) };
+        let (_, p) = (0..f.tiles.len()).filter_map(free).min_by(|a, b| (a.0 - 3.).abs().against(&(b.0 - 3.).abs())).expect("somewhere to stand");
+        let q = &mut w.player;
+        (q.x, q.y, q.px, q.py, q.face, q.lives, q.max_lives) = (p.0, p.1, p.0, p.1, (y - p.1).arctangent2(x - p.0), 9, 9);
+        w.sim.checkpoint.clear();
+        (w, i)
+    }
     /// A real floor with nobody on it, two steps in front of a door of this biome (seeds without one are passed over).
     pub fn lab_door(seed: u32, biome: Biome) -> World {
         let (mut w, x, y, d) = (seed..seed + 40).flat_map(|s| (1..=crate::tuning::FLOORS).map(move |k| (s, k))).find_map(|(s, depth)| {

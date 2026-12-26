@@ -144,6 +144,12 @@ pub enum ThingKind {
     Pendulum,
     /// A pipe in a wall, with a valve: see `crate::pipes`.
     Pipe,
+    /// A grate that hangs over a doorway: see `crate::grates`.
+    Grate,
+    /// A tile of the lid over a hollow: see `crate::hatches`.
+    Hatch,
+    /// See `crate::carts`.
+    Cart,
 }
 pack_enum!(ThingKind {
     Gem, Chest, Key, Brazier, Torch, Pillar, Barrel, Crate, Urn, Statue, Table, Shelf, Bones, Rubble, Web, Mushroom, Banner, Spikes, Dart, Flag,
@@ -164,6 +170,9 @@ pack_enum!(ThingKind {
     Chime,
     Pendulum,
     Pipe,
+    Grate,
+    Hatch,
+    Cart,
 });
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
 pub enum Goods { #[default] None, /// The nth relic the shop offers.
@@ -263,6 +272,7 @@ pub fn is_solid(k: ThingKind) -> bool {
         | Post | Lamppost
         | Coffer
         | Wonder | Oak | Pine | Birch | Scuttle
+        | Cart
         | Bench | Elder | Well)
 }
 pub fn is_round(k: ThingKind) -> bool { crate::green::is_tree(k) || matches!(k, ThingKind::Pillar | ThingKind::Statue | ThingKind::Barrel | ThingKind::Crate | ThingKind::Forge | ThingKind::Cask
@@ -295,6 +305,7 @@ pub fn is_breakable(k: ThingKind) -> bool { crate::green::is_wood(k) || crate::g
     | ThingKind::Ledge | ThingKind::Bed
     | ThingKind::Wallbow | ThingKind::Sinker | ThingKind::Chime | ThingKind::Pipe
     | ThingKind::Lever
+    | ThingKind::Hatch | ThingKind::Cart
     | ThingKind::Elder) }
 /// Has a flame of its own to light a blade at, and to be knocked over.
 pub fn is_alight(t: &Thing) -> bool { t.kind == ThingKind::Torch || matches!(t.kind, ThingKind::Brazier | ThingKind::Cauldron) && t.on }
@@ -382,7 +393,7 @@ impl Floor {
     pub fn reachable(&self, force: bool) -> Vec<bool> { self.flood(self.start, force, false).into_iter().map(|d| d < u16::MAX).collect() }
 
     /// Everywhere without breaking a lock or setting foot on a trap.
-    pub(crate) fn careful(&self) -> Vec<bool> { self.flood(self.start, false, true).into_iter().map(|d| d < u16::MAX).collect() }
+    pub fn careful(&self) -> Vec<bool> { self.flood(self.start, false, true).into_iter().map(|d| d < u16::MAX).collect() }
     /// `careful` never sets foot on a trap.
     fn flood(&self, from: (f32, f32), force: bool, careful: bool) -> Vec<u16> {
         let tiles = self.tiles.len();

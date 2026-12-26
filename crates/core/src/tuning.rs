@@ -3748,6 +3748,47 @@ pub mod blades {
     pub const ROOFS: std::ops::RangeInclusive<f32> = 3.0..=3.7;
     pub const SHARE: f32 = 0.2;
 }
+pub mod hatches {
+    /// How many of the thin places are under a hatch, where there is a wall for its lever.
+    pub const SHARE: f32 = 0.35;
+}
+pub mod carts {
+    /// How many of the rooms with a slope for one have a cart. How long that slope is, at least and at most, and how far it falls.
+    pub const SHARE: f32 = 0.5;
+    pub const SHORTEST: i32 = 4;
+    pub const LONGEST: i32 = 12;
+    pub const FALLS: f32 = 0.5;
+    /// The highest step a wheel goes over, and how far from where somebody arrives.
+    pub const WHEELS_OVER: f32 = 0.35;
+    pub const FROM_START: f32 = 5.;
+    /// Tiles a second it is given by whoever sends it off, what its axles take of that in a second, and the most it reaches.
+    pub const PUSHED: f32 = 0.8;
+    pub const DRAGS: f32 = 0.45;
+    pub const FASTEST: f32 = 9.;
+    /// Where it would go slower than this, in its square, it may as well stand still.
+    pub const SLOWEST: f32 = 0.3;
+    /// How fast it has to be to hurt, how near to its front, how much, how much of its way it keeps, and beats until it can again.
+    pub const STRIKES: f32 = 1.5;
+    pub const WIDE: f32 = 0.62;
+    pub const HURTS: i32 = 4;
+    pub const KEEPS: f32 = 0.75;
+    pub const AGAIN: i32 = 20;
+    /// From its middle to its front.
+    pub const HALF: f32 = 0.45;
+}
+pub mod grates {
+    /// How high the foot of a grate hangs, so that its points are seen under the lintel, and where it is held up by whoever is under it.
+    pub const UP: f32 = 2.2;
+    pub const CAUGHT: f32 = 1.75;
+    /// How near the middle of a tile of the doorway it strikes somebody.
+    pub const UNDER: f32 = 0.51;
+    /// Tiles from a door to the cleat beside it, and from its middle to the room before it.
+    pub const BESIDE: i32 = 3;
+    pub const DEEP: i32 = 3;
+    /// Nobody arrives before one. How many of the doors have one, where there is a wall for the rope.
+    pub const FROM_START: f32 = 6.;
+    pub const SHARE: f32 = 0.18;
+}
 pub mod ropes {
     /// How far under the roof a rope runs, and out from the wall where it comes down.
     pub const UNDER_ROOF: f32 = 0.10;

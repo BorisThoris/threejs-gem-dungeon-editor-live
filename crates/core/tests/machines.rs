@@ -669,12 +669,135 @@ fn the_player_can_step_out_of_every_loaded_row() {
 #[test]
 fn a_blade_that_swings_without_its_rope_comes_back_swinging() {
     let at = gem_core::scene::Place::ALL[3];
-    let mut w = World::lab_at(5, at);
-    let blade = w.floor.things.iter().position(|t| t.kind == ThingKind::Pendulum).expect("a blade in this lab");
+    // The room is generated. Find a hanging blade before cutting its rope.
+    let (seed, mut w, blade) = (5..65).find_map(|seed| {
+        let w = World::lab_at(seed, at);
+        let blade = w.floor.things.iter().position(|t| t.kind == ThingKind::Pendulum && !t.gone)?;
+        w.floor.things.iter().any(|t| t.kind == ThingKind::Rope && !t.gone && t.n == blade as i32).then_some((seed, w, blade))
+    }).expect("a blade hanging by a rope in a generated lab");
     for t in w.floor.things.iter_mut().filter(|t| t.kind == ThingKind::Rope && t.n == blade as i32) { t.gone = true; }
     w.floor.things[blade].state = gem_core::pendulums::SWINGS;
-    let text = w.lab_text(5, at);
+    let text = w.lab_text(seed, at);
     let (r, ..) = World::lab_read(&text).unwrap();
     assert!(!r.floor.things[blade].gone && r.floor.things[blade].state == gem_core::pendulums::SWINGS);
-    assert_eq!(r.lab_text(5, at), text);
+    assert_eq!(r.lab_text(seed, at), text);
+}
+
+// ------------------------------------------------------------ what is let go
+fn goes_on(w: &mut World, secs: f32, mut each: impl FnMut(&mut World)) { for _ in 0..(secs * 60.) as u32 { each(w); w.player.lives = 9; w.step(&Input { aim: Some(w.player.face), ..Default::default() }); w.audit().unwrap(); } }
+fn sets(w: &mut World, x: f32, y: f32) { let p = &mut w.player; (p.x, p.y, p.px, p.py, p.vx, p.vy) = (x, y, x, y, 0., 0.); }
+
+#[test]
+fn a_grate_comes_down_when_its_rope_goes_and_goes_up_again() {
+    let (mut w, i) = World::lab_with(3, ThingKind::Grate);
+    let door = w.floor.things[i].n as usize;
+    goes_on(&mut w, 2., |_| {});
+    assert!(w.floor.doors[door].grate_until <= w.time, "it hangs");
+    let cleat = w.floor.things.iter().find(|t| t.kind == ThingKind::Cleat && t.n == i as i32 && !t.gone).expect("a cleat").id;
+    assert_eq!(w.grate_at(cleat), Some(door));
+    w.lab_use(cleat);
+    goes_on(&mut w, 1.5, |_| {});
+    assert!(w.floor.doors[door].grate_until > w.time && w.floor.things[i].gone, "it is down");
+    assert!(w.floor.things.iter().all(|t| t.kind != ThingKind::Rope || t.n != i as i32 || t.gone), "and its rope with it");
+    goes_on(&mut w, tuning::GRATE_S + 0.5, |_| {});
+    assert!(w.floor.doors[door].grate_until <= w.time, "nobody is shut in for long");
+}
+/// It strikes whoever is under it, once, and comes to rest only when he is out.
+#[test]
+fn a_grate_does_not_come_to_rest_on_anybody() {
+    let (mut w, i) = World::lab_with(3, ThingKind::Grate);
+    let door = w.floor.things[i].n as usize;
+    let (x, y) = { let t = w.floor.doors[door].tiles().next().unwrap(); (t.0 as f32 + 0.5, t.1 as f32 + 0.5) };
+    let (from, hearts) = ((w.player.x, w.player.y), w.stats.lives_lost);
+    let cleat = w.floor.things.iter().find(|t| t.kind == ThingKind::Cleat && t.n == i as i32 && !t.gone).expect("a cleat").id;
+    w.player.safe_until = 0.;
+    w.lab_use(cleat);
+    goes_on(&mut w, 3., |w| sets(w, x, y));
+    assert_eq!(w.stats.lives_lost, hearts + 1);
+    assert!(w.floor.doors[door].grate_until <= w.time, "it is held up");
+    sets(&mut w, from.0, from.1);
+    goes_on(&mut w, 0.5, |_| {});
+    assert!(w.floor.doors[door].grate_until > w.time, "and now it is down");
+}
+#[test]
+fn a_hatch_bears_whoever_walks_on_it_until_it_is_let_go() {
+    let (mut w, i) = World::lab_with(3, ThingKind::Hatch);
+    let (x, y, n) = { let t = &w.floor.things[i]; (t.x, t.y, t.n) };
+    let of: Vec<usize> = w.floor.things.iter().filter(|t| t.kind == ThingKind::Hatch && t.n == n).map(|t| t.id).collect();
+    assert!(of.len() >= 4);
+    let from = (w.player.x, w.player.y);
+    goes_on(&mut w, 6., |w| sets(w, x, y));
+    assert!(of.iter().all(|i| !w.floor.things[*i].gone), "it bears");
+    sets(&mut w, from.0, from.1);
+    let g = w.lab_guard(x, y, true);
+    let lever = w.floor.things.iter().find(|t| t.kind == ThingKind::Lever && of.contains(&w.pull_ends(t.id).unwrap_or(usize::MAX))).expect("a lever").id;
+    let depth = w.depth;
+    w.lab_use(lever);
+    goes_on(&mut w, 1.5, |_| {});
+    assert!(of.iter().all(|i| w.floor.things[*i].gone), "all of it went");
+    assert!(w.mobs.iter().all(|m| m.id != g || m.gone), "and he with it");
+    assert_eq!(w.depth, depth, "whoever stood off it is where he was");
+    sets(&mut w, x, y);
+    goes_on(&mut w, 3., |_| {});
+    assert_eq!(w.depth, depth + 1, "a way down for whoever steps in");
+}
+#[test]
+fn a_cart_runs_down_its_slope_over_whoever_is_in_the_way() {
+    let (mut w, i) = World::lab_with(1, ThingKind::Cart);
+    let (x, y, (s, c)) = { let t = &w.floor.things[i]; (t.x, t.y, t.face.sin_cos()) };
+    goes_on(&mut w, 3., |_| {});
+    assert_eq!((w.floor.things[i].x, w.floor.things[i].y), (x, y), "the wedge holds it");
+    let at = (x + c * 3., y + s * 3.);
+    let g = w.lab_guard(at.0, at.1, false);
+    let hp = w.mobs.iter().find(|m| m.id == g).unwrap().hp;
+    w.lab_use(i);
+    let mut hurt = false;
+    goes_on(&mut w, 12., |w| { if let Some(m) = w.mobs.iter_mut().find(|m| m.id == g) { hurt |= m.hp < hp; if !hurt { (m.x, m.y) = at; } } else { hurt = true; } });
+    let t = &w.floor.things[i];
+    println!("{:.1} tiles", (t.x - x).hypot(t.y - y));
+    assert!(hurt && (t.x - x).hypot(t.y - y) > 2.5 && (t.gone || t.state == carts::STANDS), "hurt {hurt}, from {x},{y} to {},{}", t.x, t.y);
+}
+/// Wherever one comes to rest on real floors, all that could be walked to can be walked to still, but for the tile it stands on.
+#[test]
+fn a_cart_that_has_run_bars_no_way() {
+    let mut runs = 0;
+    for seed in gem_asked::seeds(40) {
+        let mut w = World::new(seed * 7919 + 5, data::Delver::ALL[0]);
+        for depth in 1..=3 {
+            if depth > 1 { w.lab_goes(depth); }
+            let all: Vec<usize> = w.floor.things.iter().filter(|t| t.kind == ThingKind::Cart && !t.gone).map(|t| t.id).collect();
+            if all.is_empty() { continue; }
+            w.mobs.clear();
+            let was = w.floor.careful();
+            for i in &all { w.lab_use(*i); }
+            goes_on(&mut w, 14., |_| {});
+            let now = w.floor.careful();
+            let under: Vec<usize> = all.iter().filter(|i| !w.floor.things[**i].gone).map(|i| w.floor.idx(w.floor.things[*i].x, w.floor.things[*i].y)).collect();
+            assert!(all.iter().all(|i| w.floor.things[*i].gone || w.floor.things[*i].state == carts::STANDS), "seed {seed} depth {depth}: it is at rest");
+            for k in 0..was.len() { assert!(!was[k] || now[k] || under.contains(&k), "seed {seed} depth {depth}: tile {k} is cut off"); }
+            runs += all.len();
+        }
+    }
+    println!("{runs} carts have run");
+}
+/// How many there are, and that each of them can be used.
+#[test]
+fn grates_hatches_and_carts_are_on_real_floors() {
+    let (mut grates, mut hatches, mut runs) = (0, 0, 0);
+    for seed in gem_asked::seeds(40) {
+        let mut w = World::new(seed * 7919 + 5, data::Delver::ALL[0]);
+        for depth in 1..=3 {
+            if depth > 1 { w.lab_goes(depth); }
+            for t in w.floor.things.iter().filter(|t| !t.gone) {
+                match t.kind {
+                    ThingKind::Grate => { grates += 1; assert!(w.floor.things.iter().any(|c| c.kind == ThingKind::Cleat && w.grate_at(c.id) == Some(t.n as usize)), "seed {seed} depth {depth}"); }
+                    ThingKind::Cart => runs += 1,
+                    ThingKind::Lever => if w.pull_ends(t.id).is_some_and(|h| w.floor.things[h].kind == ThingKind::Hatch) { hatches += 1; },
+                    _ => {}
+                }
+            }
+        }
+    }
+    println!("{grates} grates, {hatches} hatches, {runs} carts");
+    if gem_asked::all("how many there are on 120 floors") { assert!(grates > 20 && hatches > 8 && runs > 5, "{grates}, {hatches}, {runs}"); }
 }

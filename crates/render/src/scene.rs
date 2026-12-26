@@ -423,6 +423,8 @@ impl Scene {
         for t in &f.things { mix(&mut self.keys[t.room], t.gone as u64 | (t.on as u64) << 1 | (t.state.min(3) as u64) << 2 | (t.n as u64 & 255) << 4 | ((veins && t.kind == ThingKind::Vein) as u64) << 12 | (t.id as u64) << 16); }
         // Parts of machines move a little at a time, and are seen to.
         for t in f.things.iter().filter(|t| matches!(t.kind, ThingKind::Wallbow | ThingKind::Sinker | ThingKind::Lever | ThingKind::Sluice | ThingKind::Chime)) { mix(&mut self.keys[t.room], (t.t.clamp(0., 1.) * 40.) as u64 | (t.v as u64) << 8 | (t.id as u64) << 16); }
+        for t in f.things.iter().filter(|t| t.kind == ThingKind::Cart) { mix(&mut self.keys[t.room], (gem_core::carts::turned(t) * 4000.) as u64 | (t.id as u64) << 16); }
+        for t in f.things.iter().filter(|t| t.kind == ThingKind::Grate) { mix(&mut self.keys[t.room], (gem_core::grates::foot(t) * 4000.) as u64 | (t.id as u64) << 16); }
         for t in f.things.iter().filter(|t| t.kind == ThingKind::Pendulum) { mix(&mut self.keys[t.room], (gem_core::pendulums::share(t) * 4000.) as u64 | (t.id as u64) << 16); }
         // A leaf's year goes on slowly, and is looked at again now and then.
         if let Some(w) = s.world { for (i, leaf) in w.leaves.all() { if let Some(t) = f.things.get(i) { mix(&mut self.keys[t.room], (leaf * 16.) as u64); } } }
@@ -1021,7 +1023,7 @@ fn dress(t: &Thing, level: &Level, veins: bool, leaf: f32, to: &mut Vec<Pose>) {
         Brazier => Pose { dead: !t.on, ..still(Figure::Brazier, at, t.face) }, Font => Pose { dead: t.on, ..still(Figure::Font, at, t.face) },
         Torch => still(Figure::Torch, at, t.face),
         Wallbow => open(Figure::Wallbow, gem_core::machines::drawn(t)),
-        Sinker => open(Figure::Sinker, t.t), Lever => open(Figure::Lever, t.t), Chime => open(Figure::Chime, t.t), Pipe => still(Figure::Pipe, at, t.face), Pendulum => Pose { act: Act::Open, t: gem_core::pendulums::share(t), ..still(Figure::Pendulum, at, t.face) }, Line => still(gem_core::machines::made(t), at, t.face),
+        Sinker => open(Figure::Sinker, t.t), Lever => open(Figure::Lever, t.t), Chime => open(Figure::Chime, t.t), Pipe => still(Figure::Pipe, at, t.face), Hatch => still(Figure::Hatch, at, 0.), Cart => Pose { act: Act::Open, t: gem_core::carts::turned(t), ..still(Figure::Cart, at, t.face - FRAC_PI_2) }, Grate => still(Figure::Grate, [at[0], at[1], at[2] + gem_core::grates::foot(t)], t.face), Pendulum => Pose { act: Act::Open, t: gem_core::pendulums::share(t), ..still(Figure::Pendulum, at, t.face) }, Line => still(gem_core::machines::made(t), at, t.face),
         Scale => open(Figure::Pan, t.state.min(3) as f32 / 3.),
         // They are drawn as they go up. What lifts them stays.
         Bars => still(Figure::Chain, at, t.face),

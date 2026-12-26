@@ -536,6 +536,12 @@ it and is wound up by hand. A throw is over as soon as the frame is up: it sinks
 its warning over again. Cut its chain, or let the weight run out, and it is something to walk over. Where no wall can bear a weight there is a spring under
 the frame, as there is under one that is set down by itself.
 
+**Three things that a hand lets go of.** A grate (`grates.rs`) hangs over a doorway on a rope, like a lamp; let go or cut it comes down on
+whoever is there, waits until nobody is under it, and is wound up again after a while, so it holds up a hunter and shuts nobody in. A hatch
+(`hatches.rs`) is a lid over thin ground: it bears whoever walks on it until its lever is pulled, and then that ground goes at once. A cart
+(`carts.rs`) stands wedged at the top of a slope steep enough to carry it. Nothing but the ground says how fast it goes and where it stops,
+and beside a doorway it goes to planks.
+
 **A lamp hangs by a rope** (`ropes.rs`) that goes from its hook along under the roof to a wall and down to a cleat, tile by tile, and is
 drawn where it is. Whoever looks up can cut it wherever he stands, fire and a blast part it, and a hand lets it go at the cleat: down comes
 the lamp on whatever is under it. A plate under a lamp is chained to that cleat, and does the same for whoever treads on it.

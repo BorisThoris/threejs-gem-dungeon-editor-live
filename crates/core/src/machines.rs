@@ -134,6 +134,9 @@ impl World {
         self.frames_lay();
         self.levers_lay();
         self.load_bows();
+        self.grates_lay();
+        self.hatches_lay();
+        self.carts_lay();
         // What came off the walls lies beside a chain, and not over it.
         if self.floor.things.iter().any(|t| t.kind == ThingKind::Line) { self.crumbs_part(&mut off); }
     }
@@ -234,7 +237,7 @@ impl World {
     fn chain_bare(&self, home: usize) -> Vec<bool> {
         let f = &self.floor;
         let mut v: Vec<bool> = (0..f.tiles.len()).map(|i| f.tiles[i] == Tile::Floor && f.flags[i] & (SOLID | OPAQUE) == 0 && f.door_at[i] < 0 && f.ground[i] == f.ground[home]).collect();
-        for t in f.things.iter().filter(|t| !t.gone && (in_floor(t.kind) || matches!(t.kind, ThingKind::Slab | ThingKind::Scale | ThingKind::Plate | ThingKind::Boards | ThingKind::Stairs | ThingKind::Lever))) { v[f.idx(t.x, t.y)] = false; }
+        for t in f.things.iter().filter(|t| !t.gone && (in_floor(t.kind) || matches!(t.kind, ThingKind::Slab | ThingKind::Scale | ThingKind::Plate | ThingKind::Boards | ThingKind::Stairs | ThingKind::Lever | ThingKind::Hatch))) { v[f.idx(t.x, t.y)] = false; }
         v
     }
     /// The tiles of chain to a thing that another chain can come in at.
@@ -281,26 +284,28 @@ impl World {
     /// A lever for every gate, where there is a place for one: by a wall of the same room, a few steps off and in sight of it, so that
     /// whoever lets out what is behind it need not stand before it.
     fn levers_lay(&mut self) {
-        for g in 0..self.floor.things.len() {
-            let t = &self.floor.things[g];
-            if t.kind != ThingKind::Sluice || t.gone { continue; }
-            let (gate, room, f) = ((t.x.floor() + 0.5, t.y.floor() + 0.5), t.room, &self.floor);
-            let bare = self.chain_bare(f.idx(gate.0, gate.1));
-            let at = |i: usize| ((i as i32 % f.w) as f32 + 0.5, (i as i32 / f.w) as f32 + 0.5);
-            let far = |i: usize| { let p = at(i); (p.0 - gate.0).hypotenuse(p.1 - gate.1) };
-            let mut all: Vec<usize> = (0..f.tiles.len()).filter(|&i| {
-                let p = at(i);
-                bare[i] && f.room_at[i] == room as i16 && (LEVER_OFF.0..LEVER_OFF.1).contains(&far(i)) && self.leans(p).is_some() && crate::nav::clear(f, p.0, p.1, gate.0, gate.1, false)
-                    && !f.things.iter().any(|t| !t.gone && (t.x - p.0).hypotenuse(t.y - p.1) < LEVER_ROOM) && !f.doors.iter().any(|d| { let c = d.center(); (c.0 - p.0).hypotenuse(c.1 - p.1) < LEVER_ROOM * 2. })
-                    && !self.mobs.iter().any(|m| (m.x - p.0).hypotenuse(m.y - p.1) < LEVER_ROOM) && (p.0 - f.start.0).hypotenuse(p.1 - f.start.1) > LEVER_ROOM
-            }).collect();
-            all.sort_by(|a, b| (far(*a) - LEVER_BEST).abs().against(&(far(*b) - LEVER_BEST).abs()));
-            for p in all.into_iter().map(at).collect::<Vec<_>>() {
-                let i = self.floor.add_thing(ThingKind::Lever, p.0, p.1, room).id;
-                if self.lever_to(i, g) { break; }
-                self.floor.things.pop();
-            }
+        for g in 0..self.floor.things.len() { if self.floor.things[g].kind == ThingKind::Sluice && !self.floor.things[g].gone { self.lever_by(g); } }
+    }
+    /// A lever for this, and the chain between them. Says whether there is a place for both.
+    pub(crate) fn lever_by(&mut self, g: usize) -> bool {
+        let t = &self.floor.things[g];
+        let (gate, room, f) = ((t.x.floor() + 0.5, t.y.floor() + 0.5), t.room, &self.floor);
+        let bare = self.chain_bare(f.idx(gate.0, gate.1));
+        let at = |i: usize| ((i as i32 % f.w) as f32 + 0.5, (i as i32 / f.w) as f32 + 0.5);
+        let far = |i: usize| { let p = at(i); (p.0 - gate.0).hypotenuse(p.1 - gate.1) };
+        let mut all: Vec<usize> = (0..f.tiles.len()).filter(|&i| {
+            let p = at(i);
+            bare[i] && f.room_at[i] == room as i16 && (LEVER_OFF.0..LEVER_OFF.1).contains(&far(i)) && self.leans(p).is_some() && crate::nav::clear(f, p.0, p.1, gate.0, gate.1, false)
+                && !f.things.iter().any(|t| !t.gone && (t.x - p.0).hypotenuse(t.y - p.1) < LEVER_ROOM) && !f.doors.iter().any(|d| { let c = d.center(); (c.0 - p.0).hypotenuse(c.1 - p.1) < LEVER_ROOM * 2. })
+                && !self.mobs.iter().any(|m| (m.x - p.0).hypotenuse(m.y - p.1) < LEVER_ROOM) && (p.0 - f.start.0).hypotenuse(p.1 - f.start.1) > LEVER_ROOM
+        }).collect();
+        all.sort_by(|a, b| (far(*a) - LEVER_BEST).abs().against(&(far(*b) - LEVER_BEST).abs()));
+        for p in all.into_iter().map(at).collect::<Vec<_>>() {
+            let i = self.floor.add_thing(ThingKind::Lever, p.0, p.1, room).id;
+            if self.lever_to(i, g) { return true; }
+            self.floor.things.pop();
         }
+        false
     }
     /// The way out from the wall that somebody at a place could have at his back.
     fn leans(&self, p: (f32, f32)) -> Option<usize> { (0..4).find(|s| { let o = SIDES[*s]; let i = self.floor.idx(p.0 - o.0 as f32, p.1 - o.1 as f32); self.floor.tiles[i] == Tile::Wall && self.floor.door_at[i] < 0 }) }
@@ -308,7 +313,7 @@ impl World {
     pub(crate) fn chain_to(&mut self, i: usize, end: usize) -> bool {
         let (at, room) = { let t = &self.floor.things[i]; ((t.x.floor() + 0.5, t.y.floor() + 0.5), t.room) };
         // Bars stand in the wall, one tile further in than what hangs on it.
-        let (front, out) = { let t = &self.floor.things[end]; let (o, k) = (t.out(), (t.kind == ThingKind::Bars) as i32 as f32); ((t.x.floor() + 0.5 + o.0 * k, t.y.floor() + 0.5 + o.1 * k), o) };
+        let (front, out) = { let t = &self.floor.things[end]; let (o, k) = (t.out(), matches!(t.kind, ThingKind::Bars | ThingKind::Hatch) as i32 as f32); ((t.x.floor() + 0.5 + o.0 * k, t.y.floor() + 0.5 + o.1 * k), o) };
         let f = &self.floor;
         let mut ends = self.chain_ends(end);
         let (foot, first) = (f.idx(front.0, front.1), way(at, front));
@@ -389,7 +394,7 @@ impl World {
         let mut t = self.floor.things.get(i)?;
         for _ in 0..HOPS {
             match t.kind {
-                ThingKind::Wallbow | ThingKind::Sluice | ThingKind::Bars | ThingKind::Sinker | ThingKind::Cleat | ThingKind::Chime | ThingKind::Pipe => return (!t.gone).then_some(t.id),
+                ThingKind::Wallbow | ThingKind::Sluice | ThingKind::Bars | ThingKind::Sinker | ThingKind::Cleat | ThingKind::Chime | ThingKind::Pipe | ThingKind::Hatch => return (!t.gone).then_some(t.id),
                 // A pan has another count of what it is.
                 ThingKind::Scale if !t.gone => t = self.pulls(t)?,
                 ThingKind::Dart | ThingKind::Line | ThingKind::Lever | ThingKind::Spikes | ThingKind::Snare if !t.gone && t.state != DEAD && !self.anybody(|p| p.arms.clamp == Some(t.id)) => t = self.pulls(t)?,
@@ -544,6 +549,9 @@ impl World {
             ThingKind::Sinker => Some(TAKE_DOWN),
             ThingKind::Chime => Some(RING),
             ThingKind::Pipe => self.pipe_line(t),
+            ThingKind::Hatch if !self.treads(t) => Some(crate::hatches::OPEN),
+            ThingKind::Cart if t.state == crate::carts::WEDGED => Some(crate::carts::KICK),
+            ThingKind::Cleat if self.grate_at(t.id).is_some() => Some(crate::grates::LET_DOWN),
             ThingKind::Cleat if self.lamp_on(t.id).is_some() => Some(LETS_GO),
             ThingKind::Lever if self.has_arm(t.id) => Some(if t.state == 1 { UP } else { DOWN }),
             // Somebody walks along it all the time: it is told of to who looks at it.
@@ -589,7 +597,9 @@ impl World {
             }
             Some(crate::pipes::OPEN | crate::pipes::SHUT) => self.valve_turned(i),
             Some(RING) => self.chime_rings(i, true),
-            Some(LETS_GO) => self.rope_goes(i),
+            Some(crate::hatches::OPEN) => self.hatch_opens(i),
+            Some(crate::carts::KICK) => self.cart_goes(i),
+            Some(LETS_GO | crate::grates::LET_DOWN) => self.rope_goes(i),
             Some(DOWN | UP) => {
                 self.floor.things[i].state = 1 - t.state.min(1);
                 self.emit(Ev::BowDraws, t.x, t.y, 4.);
