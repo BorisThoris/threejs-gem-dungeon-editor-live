@@ -22,8 +22,14 @@ pub const BLOCK: i32 = 12;
 pub const ROUND: i32 = 192;
 /// How high in the world the lowest row of a page is, in units.
 pub const LOWEST: f32 = -1.;
-/// How many ways of building there are: the biomes, in their order.
-pub const LOOKS: usize = 6;
+/// How many ways of building there are: the biomes in their order, then iron lining.
+pub const LOOKS: usize = 7;
+pub const IRON: usize = 6;
+
+/// The finish of a lining material.
+pub fn look_for(of: Stuff) -> usize {
+    match of { Stuff::Iron => IRON, _ => 1 }
+}
 
 /// Which way what is laid looks.
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Hash)]
@@ -103,6 +109,8 @@ pub fn page(look: usize, deep: Deep) -> &'static Page { leaf(Side::Wall, look, d
 /// The same of any side.
 pub fn leaf(side: Side, look: usize, deep: Deep) -> &'static Page {
     static PAGES: [[[OnceLock<Page>; 4]; LOOKS]; 3] = [const { [const { [const { OnceLock::new() }; 4] }; LOOKS] }; 3];
+    // The iron finish uses the same grains on every side and through its thickness.
+    let (side, deep) = if look == IRON { (Side::Wall, Deep::Face) } else { (side, deep) };
     let (s, l) = first_of(side, look, deep);
     PAGES[s as usize][l][deep as usize].get_or_init(|| make(s, l, deep))
 }
@@ -231,6 +239,14 @@ fn cut(u: i32, v: i32, how: i32) -> Cut {
 }
 
 fn bit(side: Side, look: usize, u: i32, v: i32, deep: Deep) -> Bit {
+    if look == IRON {
+        // Hammered plates with shallow seams and rivets. Both are iron in the material bank.
+        const PLATE: i32 = 24;
+        let (x, y) = (u.rem_euclid(PLATE), v.rem_euclid(PLATE));
+        let high = if (x == 2 || x == PLATE - 3) && (y == 2 || y == PLATE - 3) { 2. } else if x == 0 || y == 0 { 0. } else { 1. };
+        let plate = (v.rem_euclid(ROUND) / PLATE * (ROUND / PLATE) + u.rem_euclid(ROUND) / PLATE + 1) as u16;
+        return Bit { of: Of::Iron, stone: plate, high, tone: 0. };
+    }
     match side {
         Side::Wall => {}
         _ if deep != Deep::Face => return flats::beyond(look, u, v, deep),

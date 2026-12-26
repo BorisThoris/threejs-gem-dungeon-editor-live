@@ -33,10 +33,10 @@ impl World {
                 let slab = self.floor.things.iter().find(|t| t.kind == ThingKind::Slab && !t.gone && self.floor.idx(t.x, t.y) == i);
                 // The old thin stones already felt the full blast.
                 if slab.is_none_or(crate::ground::dug) {
-                    let of = self.soil_bed(i).unwrap_or_else(|| self.underfoot(x, y).stuff);
+                    let of = self.floor.lining_at(i).or_else(|| self.soil_bed(i)).unwrap_or_else(|| self.underfoot(x, y).stuff);
                     let off = (self.floor.ground_at(x, y) - height).abs();
                     let left = (p.hard - off / push.reach()).larger(0.);
-                    let _ = self.floor_bitten(i, (FLOOR_BITE * left * left * stone / crate::masonry::stands(of)).smaller(FLOOR_BITE));
+                    let _ = self.floor_bitten(i, (FLOOR_BITE * left * left * stone / crate::masonry::blast_stands(of)).smaller(FLOOR_BITE));
                 }
             }
             if self.floor.tiles[i].open() && !crate::picks::shuts(&self.floor, i) {
@@ -46,7 +46,7 @@ impl World {
                 if left <= 0. || self.floor.roof_over(x, y, height) < roof { continue; }
                 let beam = self.beam_over(x, y).map(|b| b.0);
                 let of = beam.unwrap_or_else(|| self.floor.faced(i));
-                let by = (ROOF_BITE * left * stone / crate::masonry::stands(of)).smaller(ROOF_BITE);
+                let by = (ROOF_BITE * left * stone / crate::masonry::blast_stands(of)).smaller(ROOF_BITE);
                 if beam.is_some() { self.beam_worn(x, y, by); } else { self.bay_worn(i, by); }
             }
         }

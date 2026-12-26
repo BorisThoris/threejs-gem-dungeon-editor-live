@@ -19,7 +19,7 @@ use gem_core::places::Which;
 ///
 /// Who has which bits, so that no two mean different things by one. Ask team skin11 before you take a new one.
 /// * `meta[0]`: the kind in `& 15`; 16 its foot stands in water; 32 its layer chars, by the bank; 64 so does its second layer; 128 it is on the page of `pages`, and `pos[3]` says where.
-/// * `meta[1]`, wild slabs apart: the layer in `& 15`: 0..=5 the looks, and `CEILINGS` more for ceilings. In `>> 4` the layer it runs into at a border, to be looked at only where `ends` is not nought.
+/// * `meta[1]`, wild slabs apart: the layer in `& 15`: the looks, and `CEILINGS` more for ceilings. In `>> 4` the layer it runs into at a border, to be looked at only where `ends` is not nought.
 /// * `meta[2]`: which neighbours stand higher. On a torn wall only, bit 16 marks a rock strip in pos[3].
 /// * `meta[3]`: 0 for most. Of ceilings, 1..=96 how much is asked of the roof, for the lens, 100..=103 a crack that opens, 110 one that has closed, and 120 where it is broken. 126 a raw face, where a block is out of a wall (`masonry`), its former faces in the high bits of `meta[1]`, 127 on a wall or underfoot is earth that has come through a wall (`EARTH`). Over 127 it is drawn by `fs_land` (`program`). 253 rock of
 ///   a cave, drawn by `fs_cave`. 123 on a ceiling, a wall or a heap is ground of a room (`GROUND`), drawn by `fs_dug`, and its `ends` are no border. 128..=238 is wild ground, and `meta[1]` and the rest of
@@ -282,7 +282,7 @@ pub(crate) const WATER: u8 = 6;
 const CHARS: u8 = 32;
 pub(crate) fn chars(two: (gem_core::map::Biome, gem_core::map::Biome)) -> u8 { let k = |b| if gem_core::tread::laid(b).0.looks().chars { CHARS } else { 0 }; k(two.0) | k(two.1) << 1 }
 /// The array layer ceilings start at.
-pub const CEILINGS: u8 = 6;
+pub const CEILINGS: u8 = gem_matter::lay::LOOKS as u8;
 
 /// A pier is cut from its support, just like the pieces shed by `pier_falls`.
 /// Only indoor roofs have these extensions. There is nothing to hold up under a breach.
@@ -449,7 +449,7 @@ impl Level {
         self.slabs.clear();
         self.lids.clear();
         if f.is_land() {
-            self.build_land(f); self.build_rubble_top(f); self.stone_decks(f); self.finish(f);
+            self.build_land(f); self.lined_slabs(f); self.build_rubble_top(f); self.stone_decks(f); self.finish(f);
             return (new, true);
         }
         let id = |x: i32, y: i32| (y * f.w + x) as usize;
@@ -568,6 +568,7 @@ impl Level {
         for (i, at, side) in torn { behind(&mut self.pages, &mut self.slabs[i], at, side); }
         self.pages.fields.turns();
         self.beams(f);
+        self.lined_slabs(f);
         self.stone_decks(f);
         // What the roof stands on its pillars with.
         for t in &f.things { if let Some((from, to, biome)) = pier(f, t) {
@@ -588,6 +589,34 @@ impl Level {
         for stair in &self.stairs { stair.lay(f, &mut self.slabs); }
         for &d in &self.cracks { crate::cracks::lay(f, d, &mut self.slabs); }
         self.slabs.sort_by_key(Slab::program);
+    }
+
+    /// One finish for the whole thickness of the stair's surrounding material.
+    fn lined_slabs(&mut self, f: &Floor) {
+        if !f.has_lining() { return; }
+        for slab in &mut self.slabs {
+            let kind = slab.meta[0] & 15;
+            let [x, y, z, _] = slab.pos;
+            let at = match kind {
+                FLOOR | CEILING => (x + slab.size[0] * 0.5, y + slab.size[1] * 0.5),
+                WALL..=5 => {
+                    let (dx, dy) = gem_core::building::SIDES[(kind - WALL) as usize];
+                    let along = slab.size[0] * 0.5;
+                    if dx != 0 { (x - dx as f32 * 0.02, y + along) } else { (x + along, y - dy as f32 * 0.02) }
+                }
+                _ => continue,
+            };
+            if !f.inside(at.0.floor() as i32, at.1.floor() as i32) { continue; }
+            let i = f.idx(at.0, at.1);
+            let Some(of) = f.lining_at(i) else { continue };
+            if kind == FLOOR && slab.meta[3] != RAW && z > snap(f.ground[i]) + 0.25 { continue; }
+            let look = gem_matter::lay::look_for(of) as u8 + if kind == CEILING { CEILINGS } else { 0 };
+            if slab.meta[0] & PAGED != 0 || slab.meta[3] >= 128 { slab.pos[3] = f.ground[i].min(z); }
+            slab.meta[0] = kind | (slab.meta[0] & 16);
+            slab.meta[1] = look;
+            if slab.meta[3] != RAW { slab.meta[3] = 0; }
+            slab.ends = [0; 4];
+        }
     }
 
     /// The steps of a flight that lie in one tile: the top of each, and the riser up to it from the one before.
@@ -936,6 +965,19 @@ impl Level {
 mod tests {
     use super::*;
     use std::collections::BTreeMap;
+
+    #[test]
+    fn stair_lining_has_one_finish_on_each_surface() {
+        let f = Floor::generate(5, 1, Default::default());
+        let mut level = Level::default();
+        assert!(level.build(&f).1);
+        let iron = gem_matter::lay::IRON as u8;
+        let has = |kind, look| level.slabs.iter().any(|s| s.meta[0] & 15 == kind && s.meta[1] == look && s.program() == Program::Built);
+        assert!(has(FLOOR, iron));
+        assert!(has(CEILING, iron + CEILINGS));
+        assert!((WALL..=5).any(|kind| has(kind, iron)));
+        assert!(has(FLOOR, gem_core::map::Biome::Stone as u8) || has(FLOOR, gem_core::map::Biome::Timber as u8));
+    }
 
     #[test]
     fn deck_faces_follow_the_span_even_when_its_material_alone_changes() {

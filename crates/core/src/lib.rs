@@ -88,6 +88,7 @@ pub mod earth;
 pub mod lantern;
 pub mod learn;
 pub mod looks;
+mod lining;
 pub mod life;
 pub mod lightway;
 mod boughs;

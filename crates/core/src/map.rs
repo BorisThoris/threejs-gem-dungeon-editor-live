@@ -245,6 +245,8 @@ pub struct Floor {
     pub nature: crate::nature::Nature,
     /// Rebuilt from the seed and placement. Neither is a second record of the world in a save.
     pub(crate) rock_lie: Option<crate::lie::Lie>, pub(crate) layers: std::sync::OnceLock<crate::layers::Layers>,
+    /// Physical stair lining, rebuilt from the stair anchors.
+    pub(crate) lining: Vec<u32>,
     /// Only where there is a sky, empty below: the top of what is over a roofed tile, and what the ground is. See `crate::land`.
     pub over: Vec<f32>, pub soil: Vec<crate::land::Soil>,
     /// What it was built as, room by room: see `crate::place`.
@@ -274,7 +276,7 @@ pack!(Floor {
     made,
     nature, plan, over, soil, tall, treads, walls, decks, deck_at, rafts, springs, heaps, crumbs,
     beds, bare,
-} anew { place: Default::default(), anew: 0, rock_lie: None, layers: Default::default() });
+} anew { place: Default::default(), anew: 0, rock_lie: None, layers: Default::default(), lining: vec![] });
 
 pub fn is_solid(k: ThingKind) -> bool {
     use ThingKind::*;
@@ -372,7 +374,9 @@ impl Floor {
     pub fn generate(seed: u32, depth: u32, opts: Options) -> Floor {
         #[cfg(feature = "test-costs")]
         crate::test_costs::floor();
-        crate::delve::floor(seed, depth, opts)
+        let mut f = crate::delve::floor(seed, depth, opts);
+        f.lay_stair_lining();
+        f
     }
 
     /// Walls go wherever solid ground touches floor, and flags follow the tiles.
@@ -391,7 +395,7 @@ impl Floor {
     }
 
     /// After it has been read: no save tells the number of a thing.
-    pub(crate) fn count_things(&mut self) { for (i, t) in self.things.iter_mut().enumerate() { t.id = i; } }
+    pub(crate) fn count_things(&mut self) { for (i, t) in self.things.iter_mut().enumerate() { t.id = i; } self.lay_stair_lining(); }
     pub fn add_thing(&mut self, kind: ThingKind, x: f32, y: f32, room: usize) -> &mut Thing {
         let id = self.things.len();
         let solid = is_solid(kind);
@@ -584,7 +588,7 @@ pub(crate) fn blank(seed: u32, depth: u32, w: i32, h: i32, rooms: Vec<Room>) -> 
     Floor {
         seed, depth, w, h, tiles: vec![Tile::Void; n], flags: vec![0; n], room_at: vec![-1; n], door_at: vec![-1; n], ceil: vec![3.; n], ground: vec![0.; n], rooms, doors: vec![], things: vec![],
         spawns: vec![], opened: vec![], start: (0., 0.), exit: (0., 0.), exit_room: 0, toll: toll_for(depth), free_gems: 0, made: vec![],
-        nature: Default::default(), rock_lie: None, layers: Default::default(), over: vec![], soil: vec![],
+        nature: Default::default(), rock_lie: None, layers: Default::default(), lining: vec![], over: vec![], soil: vec![],
         plan: Default::default(),
         walls: Default::default(),
         springs: vec![],

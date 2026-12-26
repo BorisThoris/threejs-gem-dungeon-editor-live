@@ -110,7 +110,7 @@ fn patches(f: &Floor, lies: impl Iterator<Item = usize>, under: Option<&[Option<
         // Level, with nothing on it, and not on a threshold.
         let ground = f.ground[id(x, y)];
         if under.is_some_and(|u| all.iter().any(|p| !plain(p.0, p.1, room) || u[id(p.0, p.1)].is_none())) { continue; }
-        if !all.iter().all(|p| plain(p.0, p.1, room) && !taken[id(p.0, p.1)] && f.ground[id(p.0, p.1)] == ground) { continue; }
+        if !all.iter().all(|p| plain(p.0, p.1, room) && f.lining_at(id(p.0, p.1)).is_none() && !taken[id(p.0, p.1)] && f.ground[id(p.0, p.1)] == ground) { continue; }
         if (-2..h + 2).any(|b| (-2..w + 2).any(|a| { let (p, q) = (x + a, y + b); p >= 0 && q >= 0 && p < f.w && q < f.h && f.door_at[id(p, q)] >= 0 })) { continue; }
         tries += 1;
         out.push(all.iter().map(|p| id(p.0, p.1)).collect());

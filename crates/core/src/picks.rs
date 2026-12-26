@@ -101,7 +101,7 @@ impl World {
         if g.wet.is_some() || self.pools.at(x, y).is_some_and(|(s, deep)| deep > 0.05 && (!self.floor.is_land() || gem_matter::bank::rests(s).is_none())) { return self.say("The water takes the blow."); }
         let at = self.floor.idx(x, y);
         let covered = self.pools.at(x, y).is_some_and(|(s, _)| gem_matter::bank::rests(s).is_some());
-        let of = if covered { g.stuff } else { self.soil_bed(at).unwrap_or(g.stuff) };
+        let of = if covered { g.stuff } else { self.floor.lining_at(at).or_else(|| self.soil_bed(at)).unwrap_or(g.stuff) };
         self.point_wears(of);
         self.struck_stuff(of, x, y, 0.03, damage);
         let by = (damage as f32 * self.digs_into(of) / (crate::masonry::stands(of) * DEEP)).smaller(AT_MOST);
@@ -109,6 +109,7 @@ impl World {
             if why == LINING { self.emit(Ev::Clang, x, y, 0.6); }
             return self.say(why);
         }
+        if self.floor.lining_at(at).is_some() && of.breaks() == Breaks::Rings { self.say("The point rings on the iron lining."); }
         self.rain(x, y, 0.3, 0.3, CRUMBS / 2);
     }
     /// Takes a share of the floor's thickness. Where a lining lies below it, the rock thins only as far as the lining.
@@ -134,11 +135,8 @@ impl World {
     fn stays_shut(&self, at: usize) -> Option<&'static str> {
         let f = &self.floor;
         if self.depth == 0 || self.depth >= FLOORS { return Some("There is nothing but rock under this."); }
-        let (x, y) = (at as i32 % f.w, at as i32 / f.w);
         let shut = shuts(f, at) || f.door_at[at] >= 0 || f.tiles[at] != Tile::Floor || f.deck_over(at).is_some();
-        // The stair is cut out of what is about it.
-        let stair = f.things.iter().any(|t| t.kind == ThingKind::Stairs && (t.x - x as f32 - 0.5).hypotenuse(t.y - y as f32 - 0.5) < FROM_STAIRS);
-        if shut || stair { return Some("This was laid to stay. The point skids off."); }
+        if shut { return Some("This was laid to stay. The point skids off."); }
         None
     }
     fn floor_begun(&mut self, at: usize) -> usize {

@@ -56,6 +56,7 @@ pub(crate) async fn readies(floor: Floor, n: Next) -> Ahead {
 }
 /// `says`: it is for later, and has to say of which floor it is.
 async fn finds(f: &mut Floor, says: bool) -> Known {
+    f.lay_stair_lining();
     let of = if says { told(f) } else { vec![] };
     let may = crate::masonry::may_open(f);
     breath().await;
@@ -69,6 +70,7 @@ impl Floor {
     /// All that is known of a floor before anybody has set foot on it goes into it, but for its crumbs and what they came off:
     /// those lie down later.
     pub(crate) fn finds_out(&mut self, ahead: Option<Known>) -> (Crumbs, Off) {
+        self.lay_stair_lining();
         let k = ahead.filter(|k| k.of == told(self));
         if k.is_some() { FITTED.set(FITTED.get() + 1); }
         let k = k.unwrap_or_else(|| slow::now(finds(self, false)));

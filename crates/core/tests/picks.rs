@@ -277,7 +277,7 @@ fn the_pick_cuts_a_walkable_trench_and_moves_its_soil() {
 fn stands_on(n: u32, w: &World) -> Option<(f32, f32)> {
     let f = &w.floor;
     let lies = |x: i32, y: i32| w.lost.iter().any(|l| (l.at.0 - x as f32 - 0.5).abs() < 1.5 && (l.at.1 - y as f32 - 0.5).abs() < 1.5);
-    let free = |x: i32, y: i32| !lies(x, y) && { let i = (y * f.w + x) as usize; f.tiles[i] == Tile::Floor && f.room_at[i] >= 0 && f.rooms[f.room_at[i] as usize].kind == RoomKind::Normal && f.flags[i] & (SOLID | OPAQUE) == 0 && f.door_at[i] < 0 && f.ground[i] == 0. && w.pools.at(x as f32 + 0.5, y as f32 + 0.5).is_none() && !f.things.iter().any(|t| !t.gone && (t.x - x as f32 - 0.5).hypot(t.y - y as f32 - 0.5) < 1.2) };
+    let free = |x: i32, y: i32| !lies(x, y) && { let i = (y * f.w + x) as usize; f.tiles[i] == Tile::Floor && f.lining_at(i).is_none() && f.room_at[i] >= 0 && f.rooms[f.room_at[i] as usize].kind == RoomKind::Normal && f.flags[i] & (SOLID | OPAQUE) == 0 && f.door_at[i] < 0 && f.ground[i] == 0. && w.pools.at(x as f32 + 0.5, y as f32 + 0.5).is_none() && !f.things.iter().any(|t| !t.gone && (t.x - x as f32 - 0.5).hypot(t.y - y as f32 - 0.5) < 1.2) };
     let all: Vec<(i32, i32)> = (3..f.h - 3).flat_map(|y| (3..f.w - 3).map(move |x| (x, y))).filter(|p| (0..3).all(|k| free(p.0 + k, p.1))).collect();
     (!all.is_empty()).then(|| all[n as usize * 7919 % all.len()]).map(|p| (p.0 as f32 + 0.5, p.1 as f32 + 0.5))
 }
@@ -351,16 +351,14 @@ fn who_digs_under_themselves_goes_down_with_it() {
     }
 }
 
-/// Never where it would cut something off, by a stair, or in a room that shuts; and not on the last floor.
+/// The anchor is still set in the wall and ordinary ground on the final floor has nowhere to go.
 #[test]
 fn some_ground_was_laid_to_stay() {
-    let mut w = World::new(seed(1), Delver::ALL[0]);
-    w.mobs.clear();
-    w.lab_pick();
-    let s = w.floor.things.iter().find(|t| t.kind == ThingKind::Stairs).map(|t| { let o = t.out(); (t.x + o.0 * 1.2, t.y + o.1 * 1.2) }).unwrap();
-    (w.player.x, w.player.y) = s;
-    for _ in 0..4 { down(&mut w, 0.5); (w.player.x, w.player.y) = s; }
-    assert!(w.floor.things.iter().all(|t| !gem_core::ground::dug(t)), "{}", w.notice);
+    let w = World::new(seed(1), Delver::ALL[0]);
+    let stair = w.floor.things.iter().find(|t| t.kind == ThingKind::Stairs).unwrap();
+    let (dx, dy) = stair.out();
+    let (x, y) = ((stair.x - dx * 0.5).floor() as i32, (stair.y - dy * 0.5).floor() as i32);
+    assert!(!w.wall_gives(x, y));
     let mut w = World::lab_on(Floor::generate(seed(2), FLOORS, Options::default()));
     w.depth = FLOORS;
     w.mobs.clear();
@@ -369,6 +367,57 @@ fn some_ground_was_laid_to_stay() {
     (w.player.x, w.player.y) = (x, y);
     down(&mut w, 1.);
     assert!(w.notice.contains("nothing but rock"), "{}", w.notice);
+}
+
+#[test]
+fn the_same_pick_and_bomb_cut_iron_less_than_ordinary_ground() {
+    use gem_matter::Stuff;
+    let mut w = World::new(seed(1), Delver::ALL[0]);
+    w.mobs.clear();
+    w.lab_pick();
+    let dry = |w: &World, x, y| {
+        let i = w.floor.idx(x, y);
+        w.floor.tiles[i] == Tile::Floor && w.floor.flags[i] & SOLID == 0 && w.pools.at(x, y).is_none()
+    };
+    let (near, x, y) = (2..w.floor.h - 2).flat_map(|y| (2..w.floor.w - 2).map(move |x| (x as f32 + 0.5, y as f32 + 0.5))).find_map(|(x, y)| {
+        let i = w.floor.idx(x, y);
+        (w.floor.lining_at(i) == Some(Stuff::Iron) && dry(&w, x, y) && dry(&w, x - 1., y) && w.floor.ground_at(x - 1., y) == w.floor.ground[i]).then_some((i, x, y))
+    }).expect("a dry, level landing beside a stair");
+    let (a, b) = stands_on(0, &w).expect("ordinary dry ground");
+    assert_eq!(w.underfoot(x, y).stuff, Stuff::Iron);
+    assert_eq!(w.floor.faced(near), Stuff::Iron);
+    let at = &w.floor;
+    assert!(!at.things.iter().any(|t| t.kind == ThingKind::Slab && at.lining_at(at.idx(t.x, t.y)).is_some()), "thin ground generated in the lining");
+    let strike = |w: &mut World, x, y| {
+        w.lab_stand(x - 1., y);
+        down(w, 1.);
+        slab(w, x, y).unwrap_or_else(|| panic!("no cut at ({x}, {y}): {}", w.notice)).t
+    };
+    let blast = |w: &mut World, x, y| {
+        w.lab_stand(x, y);
+        (w.player.items, w.player.gaps, w.player.lives, w.player.max_lives) = (vec![Item::Bomb], 0, 99, 99);
+        w.step(&Input { slot: 1, ..Default::default() });
+        assert!(w.events.iter().any(|e| e.kind == Ev::BombLit));
+        for _ in 0..260 {
+            w.step(&Input::default());
+            if w.events.iter().any(|e| e.kind == Ev::Boom && w.floor.idx(e.x, e.y) == w.floor.idx(x, y)) { return slab(w, x, y).unwrap().t; }
+        }
+        panic!("no blast at ({x}, {y})");
+    };
+    let mut ordinary = w.clone();
+    let iron_pick = strike(&mut w, x, y);
+    let plain_pick = strike(&mut ordinary, a + 1., b);
+    assert!(iron_pick > 0. && iron_pick < plain_pick, "{iron_pick} versus {plain_pick}");
+    let iron_cut = blast(&mut w, x, y);
+    let plain_cut = blast(&mut ordinary, a + 1., b);
+    println!("iron {iron_pick:.4} after pick, {iron_cut:.4} after bomb, ordinary {plain_pick:.4} and {plain_cut:.4}");
+    assert!(iron_cut > iron_pick, "iron was unaffected at {iron_pick}");
+    assert!(iron_cut - iron_pick < plain_cut - plain_pick, "{iron_cut} - {iron_pick} versus {plain_cut} - {plain_pick}");
+
+    let saved = World::resume(&w.save_exact()).unwrap_or_else(|| panic!("{}", w.save_why_not()));
+    assert_eq!(saved.save_differs(&w), None);
+    assert_eq!(saved.floor.lining_at(near), Some(Stuff::Iron));
+    assert_eq!(slab(&saved, x, y).unwrap().t, iron_cut);
 }
 
 /// A hole half dug is half dug after a save.

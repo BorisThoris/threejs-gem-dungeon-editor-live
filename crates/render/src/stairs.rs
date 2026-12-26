@@ -46,7 +46,11 @@ impl Stair {
         let i = self.foot(f);
         crate::level::snap(f.ground[i] - if f.tiles[i] == gem_core::map::Tile::Water { crate::level::SUNK } else { 0. })
     }
-    pub fn lay(&self, f: &Floor, to: &mut Vec<Slab>) { self.build(self.sill(f), f.built_at(self.foot(f)) as u8, to); }
+    pub fn lay(&self, f: &Floor, to: &mut Vec<Slab>) {
+        let i = (self.tile.1 * f.w + self.tile.0) as usize;
+        let look = f.lining_at(i).map_or_else(|| f.built_at(self.foot(f)) as usize, gem_matter::lay::look_for);
+        self.build(self.sill(f), look as u8, to);
+    }
 
     /// Its steps, its roof and both its sides, from the ground at `g`.
     pub fn build(&self, g: f32, biome: u8, to: &mut Vec<Slab>) {
@@ -65,8 +69,8 @@ impl Stair {
         // It is dark in the corner between a step and the one over it, and by the walls: from west round to south, as floors count it.
         let to_step = if self.up { (-out.0, -out.1) } else { out };
         let by = match to_step { (-1, _) => 1, (1, _) => 2, (_, -1) => 4, _ => 8 } | if out.0 != 0 { 12 } else { 3 };
-        let of = Biome::ALL[biome as usize];
-        let edge = if of == Biome::Stone { Biome::Bone } else { Biome::Stone };
+        let of = Biome::ALL.get(biome as usize).copied();
+        let edge = match of { Some(Biome::Stone) => Biome::Bone as u8, Some(_) => Biome::Stone as u8, None => biome };
         for k in 0..n {
             let (from, upto) = (k as f32 * DEEP, (k + 1) as f32 * DEEP);
             let (at, size) = flat(from, upto);
@@ -74,9 +78,9 @@ impl Stair {
             // The end of it that one treads off: the outer one of a flight that goes up, the inner one of a flight that goes down.
             let lip = if self.up { (from, from + LIP) } else { (upto - LIP, upto) };
             let tread = if self.up { (from + LIP, upto) } else { (from, upto - LIP) };
-            for ((from, upto), top, of, by) in [(tread, top, of, by), (lip, top + PROUD, edge, 0)] {
+            for ((from, upto), top, of, by) in [(tread, top, biome, by), (lip, top + PROUD, edge, 0)] {
                 let (at, size) = flat(from, upto);
-                to.push(Slab { pos: [at[0], at[1], top, top], size, meta: [FLOOR | chars((of, of)), of as u8, by, 0], ..Default::default() });
+                to.push(Slab { pos: [at[0], at[1], top, top], size, meta: [FLOOR | Biome::ALL.get(of as usize).map_or(0, |b| chars((*b, *b))), of, by, 0], ..Default::default() });
             }
             to.push(wall(self.kind, across(if self.up { from } else { upto - LIP }), 1., top, top + PROUD, false));
             to.push(Slab { pos: [at[0], at[1], over, over], size, meta: [CEILING, CEILINGS + biome, 0, 0], ..Default::default() });

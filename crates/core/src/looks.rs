@@ -16,7 +16,7 @@ pub fn built_of(stuff: Stuff) -> Biome {
 
 impl Floor {
     /// Of paving or of a ceiling, at a point in the world. What hangs over a place is as what is laid there.
-    pub fn look_at(&self, _side: Side, x: f32, y: f32) -> usize { self.laid_at(x, y) as usize }
+    pub fn look_at(&self, _side: Side, x: f32, y: f32) -> usize { self.lining_at(self.idx(x, y)).map_or_else(|| self.laid_at(x, y) as usize, lay::look_for) }
     /// At which sides of its tile a wall had a face while it was whole, a bit for each of `SIDES`. None where there never was a wall.
     pub fn dressed(&self, x: i32, y: i32) -> u8 {
         let on = |x: i32, y: i32| x >= 0 && y >= 0 && x < self.w && y < self.h;
@@ -31,9 +31,10 @@ impl Floor {
     }
     /// Of a wall, at a point on its face, `z` high in the world. `out` is the way it faces, one step along x or y. A wall goes by the ground
     /// before it, so the two sides of one need not be alike.
-    pub fn look_of(&self, x: f32, y: f32, z: f32, out: (i32, i32)) -> usize { self.faced_at(x, y, z, out) as usize }
+    pub fn look_of(&self, x: f32, y: f32, z: f32, out: (i32, i32)) -> usize { self.lining_behind(x, y, out).map_or_else(|| self.faced_at(x, y, z, out) as usize, lay::look_for) }
     /// What a wall is of at that point of its face: the grain a blow would hit there.
     pub fn shows_at(&self, x: f32, y: f32, z: f32, out: (i32, i32)) -> Stuff {
+        if let Some(s) = self.lining_behind(x, y, out) { return s; }
         if let Some(s) = self.rock_behind(x, y, z, out) { return s; }
         let look = self.look_of(x, y, z, out);
         // Where the wall is broken, it is what lies so far in: the very grain that is drawn there.
@@ -43,12 +44,16 @@ impl Floor {
         if self.walls.at(tx, ty).is_some() && ((x.floor() as i32, y.floor() as i32) == (tx, ty) || self.dressed(tx, ty) >> side & 1 == 0) { return lay::wall(look, lay::along(out, x, y), z, self.grains_in(sx, sy).max(1)).stuff(); }
         lay::wall(look, lay::along(out, x, y), z, 0).stuff()
     }
+    fn lining_behind(&self, x: f32, y: f32, out: (i32, i32)) -> Option<Stuff> {
+        let (x, y) = (x - out.0 as f32 * BEHIND, y - out.1 as f32 * BEHIND);
+        self.inside(x.floor() as i32, y.floor() as i32).then(|| self.lining_at(self.idx(x, y))).flatten()
+    }
     /// What a wall that nobody laid is of there: the bed it is in.
     pub(crate) fn rock_behind(&self, x: f32, y: f32, z: f32, out: (i32, i32)) -> Option<Stuff> {
         let (x, y) = (x - out.0 as f32 * BEHIND, y - out.1 as f32 * BEHIND);
         if x < 0. || y < 0. || x >= self.w as f32 || y >= self.h as f32 { return None; }
         let i = self.idx(x, y);
-        (!self.tiles[i].open() && self.bare(i)).then(|| self.rock_at(x, y, z))
+        (self.lining_at(i).is_none() && !self.tiles[i].open() && self.bare(i)).then(|| self.rock_at(x, y, z))
     }
 }
 /// So far behind the point where something met a face it is asked what is there, in tiles.
@@ -68,14 +73,14 @@ mod tests {
             if f.tiles[i(x, y)].open() || !f.tiles[i(x + out.0, y + out.1)].open() { continue; }
             n += 1;
             let at = |k: i32, o: i32, along: f32| if o == 0 { k as f32 + along } else { k as f32 + 0.5 + o as f32 * 0.5 };
-            for along in [0.02, 0.5, 0.98] { assert_eq!(f.look_of(at(x, out.0, along), at(y, out.1, along), 1., out), f.built_at(i(x + out.0, y + out.1)) as usize, "{x} {y} {out:?}"); }
+            for along in [0.02, 0.5, 0.98] { assert_eq!(f.look_of(at(x, out.0, along), at(y, out.1, along), 1., out), f.lining_at(i(x, y)).map_or_else(|| f.built_at(i(x + out.0, y + out.1)) as usize, lay::look_for), "{x} {y} {out:?}"); }
         } } }
         assert!(n > 20);
     }
     #[test]
     fn touching_each_finish_finds_the_grain_that_is_shown() {
         let out = (-1, 0);
-        let mut seen = [false; lay::LOOKS];
+        let mut seen = [false; Biome::ALL.len()];
         for biome in crate::map::Biome::ALL {
             let w = crate::World::lab_walls(5, biome, 1);
             let f = &w.floor;

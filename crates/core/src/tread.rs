@@ -135,7 +135,7 @@ impl Floor {
         round.peek().is_some() && round.all(rock)
     }
     /// What the walls and the roof at a tile show.
-    pub fn faced(&self, i: usize) -> Stuff { if self.bare(i) { self.rocks(i) } else { faced(self.built_at(i)) } }
+    pub fn faced(&self, i: usize) -> Stuff { if let Some(of) = self.lining_at(i) { of } else if self.bare(i) { self.rocks(i) } else { faced(self.built_at(i)) } }
     /// The rock of a tile, as high up as a hand reaches: of a wall over whatever ground it stands by.
     fn rocks(&self, i: usize) -> Stuff {
         let (x, y) = (i as i32 % self.w, i as i32 / self.w);
@@ -148,7 +148,7 @@ impl Floor {
 impl World {
     /// What is underfoot at a point.
     pub fn underfoot(&self, x: f32, y: f32) -> Ground {
-        let (stuff, hollow) = if let Some(l) = self.sod_at(x, y) { (l.is.stuff(), false) } else if self.floor.bare(self.floor.idx(x, y)) { (self.floor.rock_at(x, y, self.floor.bare_at(x, y) - 0.05), false) } else { laid(self.floor.laid_at(x, y)) };
+        let (stuff, hollow) = if let Some(of) = self.floor.lining_at(self.floor.idx(x, y)) { (of, false) } else if let Some(l) = self.sod_at(x, y) { (l.is.stuff(), false) } else if self.floor.bare(self.floor.idx(x, y)) { (self.floor.rock_at(x, y, self.floor.bare_at(x, y) - 0.05), false) } else { laid(self.floor.laid_at(x, y)) };
         let on = |t: &&Thing| !t.gone && t.kind == ThingKind::Flag && t.state == 1 && (t.x - x).abs() < 0.5 && (t.y - y).abs() < 0.5;
         let cracked = self.floor.things.iter().find(on).is_some();
         let dry = Ground { stuff, hollow, cracked, wet: None };

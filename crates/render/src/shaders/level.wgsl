@@ -148,7 +148,7 @@ fn raw(m: Mid) -> bool { return m.meta_.w == 126u; }
 fn stratum(m: Mid, out_: vec3f) -> i32 {
     let p = (floor(fract(m.at.xy - out_.xy * 0.01) * GRAINS) + 0.5) / GRAINS; let had = vec4<bool>(vec4u(m.meta_.y >> 4u) & vec4u(1u, 2u, 4u, 8u));
     let far = select(vec4f(1.0), vec4f(1.0 - p, p), had);
-    return (i32(m.meta_.y & 15u)) + 6 * band_of(max(floor(min(min(far.x, far.y), min(far.z, far.w)) * GRAINS), 1.0));
+    return (i32(m.meta_.y & 15u)) + LOOKS * band_of(max(floor(min(min(far.x, far.y), min(far.z, far.w)) * GRAINS), 1.0));
 }
 
 /// Where on the page of `pages` a slab marked `PAGED` has its grains (t0: colour, t1: lean and glow), all in grains: from which corner on, how many
@@ -425,7 +425,8 @@ const RIME: vec3f = vec3f(0.2, 0.28, 0.34);
 /// What has been left on the floor in a cell: char, frost, damp. `left_here` in pools.rs puts it together.
 fn left(a: f32) -> vec3f { let k = u32(a * 255.0 + 0.5); return vec3f(f32(k & 7u) / 7.0, f32((k >> 3u) & 3u) / 3.0, f32((k >> 5u) & 3u) / 3.0); }
 /// The page of the leaves and caps that lie thick on a stone: `gem_matter::mat`.
-const MAT: i32 = 12;
+const LOOKS: i32 = 7;
+const MAT: i32 = 2 * LOOKS;
 /// What grows there, over whatever else there is, by the four cells about it. It takes hold in what is hollow, and where it is thick it goes
 /// over what stands out as well. `on`: where on its surface that is; `far`: how far from the eye.
 fn grown(q: Quad, on: vec2f, far: f32, high: f32, under: vec3f, ao: f32) -> Lying {
@@ -467,7 +468,7 @@ fn band_of(grains: f32) -> i32 { return select(select(select(0, 1, grains >= 1.0
 fn on_wall(at: vec3f, out_: vec3f, foot: f32) -> vec2f { return vec2f(dot(at.xy, vec2f(out_.y, -out_.x)), foot - at.z) / 8.0; }
 fn on_flat(at: vec3f) -> vec2f { return at.xy / 8.0; }
 /// What a wall is of so many grains behind its face, by what the place is built of (the layers are the biomes in order).
-fn inner(built: i32, uv: vec2f, gx: vec2f, gy: vec2f, grains: f32) -> vec3f { return textureSampleGrad(wall_color, chunky, uv, built + 6 * band_of(max(grains, 1.0)), gx, gy).rgb; }
+fn inner(built: i32, uv: vec2f, gx: vec2f, gy: vec2f, grains: f32) -> vec3f { return textureSampleGrad(wall_color, chunky, uv, built + LOOKS * band_of(max(grains, 1.0)), gx, gy).rgb; }
 
 /// What has been done to the wall here. `marks.rs` writes it: a solid tile's red says how cracked it is, its blue which of
 /// the rows of holes beside the tile map is its own.
@@ -498,7 +499,7 @@ fn broken(at: vec3f, out_: vec3f, built: i32, gx: vec2f, gy: vec2f, color: vec3f
     let along = p.x - select(f32(t.x), f32(t.y), abs(out_.x) > 0.5);
     // It breaks along the line that `lay::rough` has for it, which stands in every layer behind a face.
     let uv = on_wall(at, out_, LOWEST);
-    let rough = textureSampleLevel(wall_aux, chunky, uv, built + 6, 0.0).b - 0.5;
+    let rough = textureSampleLevel(wall_aux, chunky, uv, built + LOOKS, 0.0).b - 0.5;
     // The deepest of the holes it is in.
     var deep = -1.0; var off = vec2f(0.0); var grains = 0.0; var half = 1.0;
     for (var i = 0; i < 16; i++) {

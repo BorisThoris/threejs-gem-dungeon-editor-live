@@ -76,7 +76,9 @@ impl Floor {
         let Foot { x, y, out, room } = if by == 0 { usize::try_from(self.room_of(self.start.0, self.start.1)).ok().and_then(|r| self.bare_wall(r, false)) } else { self.back_room() }?;
         let t = self.add_thing(ThingKind::Stairs, x, y, room);
         (t.n, t.face) = (UP + by as i32, out.1.arctangent2(out.0));
-        Some((x + out.0 * 1.48, y + out.1 * 1.48, t.face))
+        let face = t.face;
+        self.lay_stair_lining();
+        Some((x + out.0 * 1.48, y + out.1 * 1.48, face))
     }
     /// The same of the stair that is there. A way nobody has come by yet is let out of the wall now.
     pub(crate) fn foot_of_way(&mut self, by: usize) -> Option<(f32, f32, f32)> {

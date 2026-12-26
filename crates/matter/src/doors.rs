@@ -158,20 +158,20 @@ pub fn build(m: &mut Model, f: Figure) {
     }
 }
 
-/// Round the way in to a stair, one unit wide: a stone up each side, wedges over it, and the one in the middle that holds them.
+/// Round the way in to a stair, one unit wide: iron plates up each side, wedges over it, and the one in the middle that holds them.
 pub fn arch(m: &mut Model) {
     const HALF: f32 = 0.48;
     const SPRINGS: f32 = 1.52;
-    let stone = mat(STONE).up(-0.2);
+    let iron = mat(DARK_IRON).up(1.6);
     for k in [-1., 1.] {
-        for i in 0..5u32 { let w = if i % 2 == 0 { 0.13 } else { 0.095 }; m.put(stone.up(0.4 * hash(i + 11)), block(w, 0.08, 0.145, 0.02), v((HALF + w) * k, 0.03, 0.155 + 0.305 * i as f32)); }
-        m.put(stone.up(0.5), block(0.17, 0.11, 0.05, 0.02), v((HALF + 0.12) * k, 0.05, SPRINGS));
+        for i in 0..5u32 { let w = if i % 2 == 0 { 0.13 } else { 0.095 }; m.put(iron.up(0.4 * hash(i + 11)), block(w, 0.08, 0.145, 0.02), v((HALF + w) * k, 0.03, 0.155 + 0.305 * i as f32)); }
+        m.put(iron.up(0.5), block(0.17, 0.11, 0.05, 0.02), v((HALF + 0.12) * k, 0.05, SPRINGS));
     }
     // Four wedges a side, and behind them what fills the corners.
-    m.put(stone.up(-0.7), block(0.66, 0.05, 0.32, 0.01), v(0., 0.0, SPRINGS + 0.32)).cut_turn(VOID, Shape::Cyl(HALF, 0.5, 0.), v(0., 0., SPRINGS), FLAT);
+    m.put(iron.up(-0.7), block(0.66, 0.05, 0.32, 0.01), v(0., 0.0, SPRINGS + 0.32)).cut_turn(VOID, Shape::Cyl(HALF, 0.5, 0.), v(0., 0., SPRINGS), FLAT);
     for i in 0..9 {
         let a = std::f32::consts::PI * (i as f32 + 0.5) / 9.;
         let key = i == 4;
-        m.turn(if key { stone.up(0.9) } else { stone.up(0.35 * hash(i as u32 + 23)) }, block(if key { 0.16 } else { 0.115 }, if key { 0.12 } else { 0.08 }, 0.072, 0.015), v(a.cosine() * (HALF + 0.12), if key { 0.06 } else { 0.03 }, SPRINGS + a.sine() * (HALF + 0.12)), pitch(-a));
+        m.turn(if key { iron.up(0.9) } else { iron.up(0.35 * hash(i as u32 + 23)) }, block(if key { 0.16 } else { 0.115 }, if key { 0.12 } else { 0.08 }, 0.072, 0.015), v(a.cosine() * (HALF + 0.12), if key { 0.06 } else { 0.03 }, SPRINGS + a.sine() * (HALF + 0.12)), pitch(-a));
     }
 }

@@ -356,12 +356,12 @@ fn may_too(f: &Floor, out: &mut Openings, some: &[(i32, i32)]) {
     // Houses in the open are not built of blocks yet: see `gem_render`, which draws them another way.
     if f.is_land() { return; }
     let shut = |r: i16| r >= 0 && matches!(f.rooms[r as usize].kind, RoomKind::Vault | RoomKind::Secret | RoomKind::Arena | RoomKind::Trap | RoomKind::Boss);
-    // What cannot fall off a wall holds it up, and nothing comes down near the stair.
+    // What cannot fall off a wall holds the tile it is built into.
     let mut keep = vec![false; f.tiles.len()];
     for t in f.things.iter().filter(|t| is_hung(t.kind) && !falls_off(t.kind)) {
-        let (o, r) = (t.out(), if t.kind == ThingKind::Stairs { 3 } else { 0 });
+        let o = t.out();
         let (x, y) = ((t.x - o.0 * 0.5).floor() as i32, (t.y - o.1 * 0.5).floor() as i32);
-        for y in y - r..=y + r { for x in x - r..=x + r { if x >= 0 && y >= 0 && x < w && y < f.h { keep[(y * w + x) as usize] = true; } } }
+        if f.inside(x, y) { keep[(y * w + x) as usize] = true; }
     }
     for &(x, y) in some {
         if x < 2 || y < 2 || x >= w - 2 || y >= f.h - 2 { continue; }
@@ -473,6 +473,10 @@ fn fresh(f: &Floor, yard: &mut Yard, x: i32, y: i32) -> Wall {
 }
 
 fn tough(b: &gem_matter::breaks::Bears) -> f32 { (b.pressed * b.pulled).sqrt() * TOUGH }
+/// Blast pressure must tear a ductile lining. It does not have a cutting edge.
+pub(crate) fn blast_stands(of: Stuff) -> f32 {
+    if of.breaks() == gem_matter::breaks::Breaks::Rings { tough(of.bears()) } else { stands(of) }
+}
 /// What a block of that takes before it comes out, held on every side.
 pub(crate) fn stands(of: Stuff) -> f32 { tough(of.bears()).smaller(of.row().edge * CUTS).larger(0.1) }
 

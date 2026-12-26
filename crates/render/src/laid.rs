@@ -68,7 +68,8 @@ mod tests {
         }
         assert!(s.contains(&format!("* c.b * GRAINS), {}.0)", lay::BLOCK)), "how deep a hole may be");
         assert!(s.contains("let wall_uv = on_wall(at, out_, LOWEST);"));
-        assert!(s.contains(&format!("const MAT: i32 = {};", 2 * LOOKS)));
+        assert!(s.contains(&format!("const LOOKS: i32 = {LOOKS};")));
+        assert!(s.contains("const MAT: i32 = 2 * LOOKS;"));
     }
     #[test]
     fn the_card_has_the_grain_that_lies_there() {
