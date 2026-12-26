@@ -36,6 +36,7 @@ impl Marked {
         })
     }
 }
+
 /// A tile of wall that will not last. `left` of `WALL_STANDS` is what it can still take; `room` whose ground it will be, or
 /// -1, and `ground` how high that lies.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -192,6 +193,10 @@ impl Floor {
 impl World {
     /// Something hard meets a wall `h` above the ground in front of it.
     pub(crate) fn mar(&mut self, m: Meets, h: f32, force: f32) {
+        self.wall_impact(m, h, force, false);
+    }
+
+    fn wall_impact(&mut self, m: Meets, h: f32, force: f32, cuts_crack: bool) {
         let s = SIDES[m.side as usize];
         let g = self.floor.ground_at((m.x + s.0) as f32 + 0.5, (m.y + s.1) as f32 + 0.5);
         let r = (CHIP * force.cube_root()).smaller(CHIP_MOST);
@@ -203,7 +208,11 @@ impl World {
         self.flies_off(of, rgb, ((2.1 * (r / gem_matter::GRAIN).raised(3)) as u32).saturating_sub(real), (at.0, at.1, h), Some(way), 1. + 0.3 * force, 0.9);
         self.strikes_fire(of, (at.0, at.1, h), Some(way), (0.05 * force).larger(crate::tuning::flakes::DULL_RING));
         self.strain(m.x, m.y, (-s.0, -s.1), force);
-        if self.building.weak_at(m.x, m.y).is_none() && self.wall_gives(m.x, m.y) { self.wall_struck(m.x, m.y, m.side as usize, m.along, g + h, force); }
+        let loose = match self.building.weak_at(m.x, m.y) {
+            Some(_) => cuts_crack && !self.floor.is_land(),
+            None => self.wall_gives(m.x, m.y),
+        };
+        if loose { self.wall_struck(m.x, m.y, m.side as usize, m.along, g + h, force); }
     }
 
     /// So much has come out of a wall, in cubic tiles, and no more or less than that is there now: a few chips fly, and whoever is quick
@@ -253,9 +262,25 @@ impl World {
         let met = self.floor.shows_at(hx, hy, self.floor.ground_at(hx, hy) + h, SIDES[m.side as usize]);
         let i = (m.y * self.floor.w + m.x) as usize;
         let of = if self.floor.rock_wall(i) { met } else { self.floor.walls.at(m.x, m.y).map_or_else(|| self.floor.faced(i), |w| w.of) };
-        // What is cracked already asks for no point.
-        let goes = if self.building.weak_at(m.x, m.y).is_some() { self.digs_into(of).larger(1.) } else { self.digs_into(of) };
-        self.mar(m, h, damage as f32 * goes);
+        let mut goes = self.digs_into(of);
+        let mut cuts_crack = false;
+        if self.building.weak_at(m.x, m.y).is_some() {
+            // A cracked wall gives to an ordinary blow; a heavy head also drives brittle pieces apart.
+            use gem_matter::breaks::Breaks;
+            goes = goes.larger(1.);
+            if !self.sim.fist {
+                let force = self.sim.force.unwrap_or_else(|| self.wields());
+                let brittle = matches!(of.breaks(), Breaks::Blocks | Breaks::Shatters);
+                let crushes = brittle && force.blunt >= force.edge + force.point;
+                cuts_crack = crushes || brittle && self.digs() > 0. || of.breaks() == Breaks::Splinters && force.edge > force.blunt || of.breaks() == Breaks::Gives;
+                if crushes {
+                    let (dx, dy) = SIDES[m.side as usize];
+                    let into = (dx as f32 * face.cosine() + dy as f32 * face.sine()).abs();
+                    goes += (CRACK_CRUSH * force.heft().sqrt() * into).smaller(1.);
+                }
+            }
+        }
+        self.wall_impact(m, h, damage as f32 * goes, cuts_crack);
         self.codex_saw(met, crate::codex::Trait::Blade, hx, hy);
         // Stone all the way: nothing is harder on an edge.
         if let Some(e) = &mut self.sim.edge { e.1 = 1.; }
@@ -372,4 +397,38 @@ impl World {
             self.free(crate::ether::Grain::dust(to.0, to.1, (h * top).larger(0.05), (a.cosine() * out, a.sine() * out, 0.), stuff, rgb));
         }
     }
+}
+
+#[test]
+fn a_heavy_head_damages_the_real_blocks_of_a_cracked_wall() {
+    use crate::data::Weapon;
+    use gem_matter::breaks::Breaks;
+    let (mut w, weak, side) = (0..12).find_map(|seed| {
+        let w = World::lab_weak(seed);
+        let f = &w.floor;
+        let k = *w.building.weak.first()?;
+        let i = (k.y * f.w + k.x) as usize;
+        let side = SIDES.into_iter().find(|&(dx, dy)| {
+            let j = ((k.y + dy) * f.w + k.x + dx) as usize;
+            f.tiles[j].open() && f.flags[j] & SOLID == 0
+        })?;
+        matches!(f.faced(i).breaks(), Breaks::Blocks | Breaks::Shatters).then_some((w, k, side))
+    }).expect("a generated brittle wall with a crack");
+    w.lab_stand(weak.x as f32 + 0.5 + side.0 as f32, weak.y as f32 + 0.5 + side.1 as f32);
+    w.player.face = (-side.1 as f32).arctangent2(-side.0 as f32);
+    let hit = |mut w: World, weapon| {
+        if !w.player.weapons.contains(&weapon) { w.player.weapons.push(weapon); }
+        w.equip(weapon);
+        assert!(w.hew(1, 1.5, false));
+        w
+    };
+    let blade = hit(w.clone(), Weapon::Sword);
+    let hammer = hit(w, Weapon::Maul);
+    let left = |w: &World| w.building.weak_at(weak.x, weak.y).unwrap().left;
+    assert!(left(&hammer) < left(&blade), "the heavier contact transfers more of the same swing into the crack");
+    let sound = |w: &World| w.floor.walls.of.iter().flat_map(|wall| wall.blocks.iter()).map(|b| b.sound()).collect::<Vec<_>>();
+    let struck = sound(&hammer);
+    assert!(struck.iter().any(|&s| s < 1.), "the force reaches actual masonry");
+    let back = World::save_unpack(&hammer.save_pack()).0.expect("the cracked wall saves");
+    assert_eq!(sound(&back), struck);
 }

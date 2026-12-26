@@ -1103,6 +1103,7 @@ impl World {
         self.wall_under(x, y);
         if !self.floor.is_land() { walled_about(&mut self.floor, x, y); }
         self.floor.open_up(x, y, room, ground);
+        self.building.weak.retain(|w| (w.x, w.y) != (x, y));
         if !self.floor.is_land() { self.rock_bared(x, y, ground); }
         let mut may = std::mem::take(&mut self.floor.walls.may);
         may_too(&self.floor, &mut may, &[(x + 1, y), (x - 1, y), (x, y + 1), (x, y - 1)]);

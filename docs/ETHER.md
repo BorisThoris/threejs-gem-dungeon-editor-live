@@ -514,6 +514,8 @@ Where a stream is close to the delver, its current carries waves and foam. Water
 
 **Striking a built floor.** Picks and blasts ask the generated paving for the board or flag at the point of impact. The material sets the resistance of the cut. Where loose matter or stair lining covers the point, that material takes the blow first. The cut is still tracked per tile.
 
+**Striking a cracked dungeon wall.** A suitable melee hit wears the actual blocks at the point of impact. A blunt head drives brittle blocks apart in proportion to its heft and how square it struck. A pick bites brittle masonry, and an edge cuts timber. The weakened blocks survive a reload and can fall if their support goes.
+
 **Excavating the deepest floor.** Where a cave exposes rock on the last floor, picks and blasts cut the bed itself and move its spoil into nearby space. The bed stays lower after a save. Where a cut opens a shaft between floors, the saved link describes the opening for both floors. Paving and rock queries leave that passage clear.
 
 **Surface wall materials.** The layout that places each wall also chooses how it is built. The timber on a generated doorway stays timber on both sides and after a blow. A wall's saved masonry plot supplies the material for its blocks, collision, and exposed faces. The garden gate has a seed-chosen stone roof borne by its two stone jambs. Removing both jambs makes the lintel fall as stone and opens the gate to the sky.

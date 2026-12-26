@@ -376,6 +376,8 @@ pub mod building {
     pub const BLAST_CHIPS: usize = 4;
     /// What a cracked tile of wall takes in all: a bomb is enough for two, a sword wants six good blows for one.
     pub const WALL_STANDS: f32 = 12.;
+    /// A blunt head drives already cracked brittle masonry apart, by its heft and how square it struck.
+    pub const CRACK_CRUSH: f32 = 0.3;
     /// How many places on a floor are cracked through, how thick, how far from each other, and how many steps one has to save.
     pub const WEAK_PLACES: usize = 3;
     pub const WALL_THICK: i32 = 2;
