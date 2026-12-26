@@ -135,6 +135,7 @@ The flintlock rises sharply, the blunderbuss puts its weight back against both a
 The Bailiff returns quickly between its two shots. The Surveyor stays close to the sight when braced. The Glass Clerk gives a short snap.
 The flash and the trail through the air begin at the fitted muzzle in either hand. A friend's shot can be heard without moving your view.
 The Ram and Glass Clerk settle after a shot and wait for the next load.
+Powder smoke starts below the sight and drifts away on the side of the hand that fired. It still hides what passes through the cloud.
 A chamber holds its powder once
 it closes. Loaded powder counts against what will fit in the bag. The sights and the discharge of a gun ask the same
 question of the wall, the loose pieces and anybody in the way.

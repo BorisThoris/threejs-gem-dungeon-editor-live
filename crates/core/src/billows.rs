@@ -6,7 +6,7 @@ use gem_matter::same::Same;
 use gem_matter::same::Alike;
 use crate::smoke::{HANGS, KINDS, airs, kind_of};
 use crate::state::*;
-use crate::tuning::{DT, EYE_H, billows::*, flakes::{BOMB_EACH, BOMB_SMOKE, POWDER, POWDER_EACH}, gas::ROOM};
+use crate::tuning::{DT, billows::*, flakes::{BOMB_EACH, BOMB_SMOKE, POWDER, POWDER_EACH}, gas::ROOM};
 use gem_matter::{Stuff, V};
 use std::f32::consts::PI;
 
@@ -56,12 +56,26 @@ impl World {
         if self.smoke.billows.len() >= MOST { let b = self.smoke.billows.remove(0); self.gas_pour(b.stuff(), b.at.0, b.at.1, b.holds, b.each); }
         self.smoke.billows.push(Billow { kind: kind as u8, at, v, r: wide(much) * STARTS, holds: much, each, age: 0., one: ((at.0 * 97.7 + at.1 * 33.1 + at.2 * 11.3).rem_euclid(1.) * 60.) as u8 });
     }
-    /// A charge of powder: half of it stays at the mouth, and half goes on ahead.
+    /// Powder goes out from the firing side, below the sight, and drifts away along the barrel.
     pub(crate) fn powder_smokes(&mut self, face: f32, k: f32) {
-        let (x, y, up) = (self.player.x, self.player.y, self.sim.pitch.tangent());
-        let (dx, dy, h) = (face.cosine(), face.sine(), EYE_H - 0.1);
-        let far = crate::nav::ray(&self.floor, x, y, face, MOUTH) * 0.9;
-        for (on, v) in [(far, 0.9), (far * 0.8, 3.6)] { self.billow(Stuff::Ash, V(x + dx * on - dy * 0.12, y + dy * on + dx * 0.12, h + up * on), POWDER * k * 0.5, POWDER_EACH, V(dx * v, dy * v, up * v)); }
+        let p = &self.player;
+        let (x, y, z) = (p.x, p.y, p.z + p.eyes() - POWDER_LOW);
+        let side = if p.weapon_hand() == crate::wield::Hand::Left { -1. } else { 1. };
+        let (dx, dy, slope) = (face.cosine(), face.sine(), self.sim.pitch.tangent());
+        for (ahead, across, speed, drift) in POWDER_WAKE {
+            let line = face + (side * across).arctangent2(ahead);
+            let reach = ahead.hypotenuse(across);
+            let climb = slope * ahead / reach;
+            let clear = crate::nav::flight(&self.floor, (x, y, z), line, climb, reach + POWDER_ROOM);
+            let d = reach.smaller((clear - POWDER_ROOM).larger(0.));
+            let (x, y) = (x + line.cosine() * d, y + line.sine() * d);
+            let on = self.floor.ground_at(x, y);
+            let lo = on + POWDER_ROOM;
+            let hi = (self.floor.ceil_at(x, y) - POWDER_ROOM).larger(lo);
+            let high = (z + climb * d).clamp(lo, hi) - on;
+            let v = V(dx * speed - dy * side * drift, dy * speed + dx * side * drift, slope * speed);
+            self.billow(Stuff::Ash, V(x, y, high), POWDER * k * 0.5, POWDER_EACH, v);
+        }
     }
     /// A bomb: most of it stands over the seat of the blast, and the rest is thrown out to three sides.
     pub(crate) fn bomb_smokes(&mut self, x: f32, y: f32) {

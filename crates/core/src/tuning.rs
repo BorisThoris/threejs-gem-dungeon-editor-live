@@ -3420,8 +3420,11 @@ pub mod billows {
     pub const MOST: usize = 16;
     /// Nobody has any of it right before their eyes, and beyond the second all of it. Tiles.
     pub const PARTS: (f32, f32) = (0.4, 1.4);
-    /// How far ahead of the player the smoke of a shot comes out.
-    pub const MOUTH: f32 = 1.4;
+    /// A shot's two clouds: ahead and across in tiles, ahead and out in tiles a second.
+    pub const POWDER_WAKE: [(f32, f32, f32, f32); 2] = [(0.96, 0.44, 0.9, 0.75), (1.42, 0.56, 3.2, 1.10)];
+    /// The mouth is below the eyes, and the cloud lies this far off walls and ground. Tiles.
+    pub const POWDER_LOW: f32 = 0.43;
+    pub const POWDER_ROOM: f32 = 0.075;
 }
 /// What flies off what is struck: see `crate::flakes`.
 pub mod flakes {
