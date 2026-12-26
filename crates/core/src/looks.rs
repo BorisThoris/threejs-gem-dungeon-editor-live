@@ -48,12 +48,16 @@ impl Floor {
         let (x, y) = (x - out.0 as f32 * BEHIND, y - out.1 as f32 * BEHIND);
         self.inside(x.floor() as i32, y.floor() as i32).then(|| self.lining_at(self.idx(x, y))).flatten()
     }
+    /// Rock left open by the first excavation or by a later break in the wall.
+    pub(crate) fn rock_wall(&self, i: usize) -> bool {
+        self.lining_at(i).is_none() && (self.walls.plots.get(i).is_some_and(|p| p.way >= crate::bond::ROCK) || self.bare(i))
+    }
     /// What a wall that nobody laid is of there: the bed it is in.
     pub(crate) fn rock_behind(&self, x: f32, y: f32, z: f32, out: (i32, i32)) -> Option<Stuff> {
         let (x, y) = (x - out.0 as f32 * BEHIND, y - out.1 as f32 * BEHIND);
         if x < 0. || y < 0. || x >= self.w as f32 || y >= self.h as f32 { return None; }
         let i = self.idx(x, y);
-        (self.lining_at(i).is_none() && !self.tiles[i].open() && self.bare(i)).then(|| self.rock_at(x, y, z))
+        (!self.tiles[i].open() && self.rock_wall(i)).then(|| self.rock_at(x, y, z))
     }
 }
 /// So far behind the point where something met a face it is asked what is there, in tiles.

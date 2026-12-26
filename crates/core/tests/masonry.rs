@@ -12,6 +12,32 @@ fn held(w: &World, x: i32, y: i32) -> u32 { w.floor.walls.at(x, y).map_or(99, |b
 /// Of all walls: the stones that are out, or are to go in the next step.
 fn out(w: &World) -> Vec<(i32, i32, u16)> { let mut all: Vec<_> = w.floor.walls.of.iter().flat_map(|t| t.blocks.iter().filter(|b| !b.there || b.sound() <= 0.).map(|b| (t.x, t.y, b.key))).collect(); all.sort(); all }
 fn open(w: &World, x: i32, y: i32) -> bool { w.floor.tile(x as f32 + 0.5, y as f32 + 0.5).open() }
+
+#[test]
+fn cave_blocks_keep_their_own_bed() {
+    let mut f = World::lab_walls(5, Biome::Stone, 1).floor;
+    f.soil = vec![gem_core::land::Soil::Rock; f.tiles.len()];
+    let mut w = World::lab_on(f);
+    let cave = w.floor.stands_in([7., 7., 0.], [8., 8., 2.], false);
+    let blocks: Vec<_> = cave.pieces.iter().filter(|p| {
+        let [x, y, _] = p.mid();
+        !p.id.ground() && x.floor() == 7. && y.floor() == 7.
+    }).map(|p| {
+        let [x, y, h] = p.mid();
+        (p, w.floor.rock_at(x, y, h))
+    }).collect();
+    let &(flint, bed) = blocks.iter().find(|b| b.1 == gem_matter::Stuff::Flint).expect("flint band");
+    assert!(blocks.iter().any(|b| b.1 == gem_matter::Stuff::Lime), "lime in the same tile");
+    w.lab_blocks_out(7, 7, 9., 10.);
+    let wall = w.floor.walls.at(7, 7).unwrap();
+    for (p, bed) in blocks {
+        let kept = wall.blocks.iter().find(|b| b.from.map(|v| v as f32 * gem_matter::GRAIN) == p.from).unwrap();
+        assert_eq!((p.of, kept.of), (bed, bed), "bed of the block at {:?}", p.mid());
+    }
+    let restored = World::save_unpack(&w.save_pack()).0.expect("mixed beds survive the save");
+    assert_eq!(restored.floor.stands_at(flint.mid()).unwrap().0.of, bed);
+}
+
 fn walk(f: &Floor, from: (f32, f32), not: &[usize]) -> Vec<bool> {
     let mut out = vec![false; f.tiles.len()];
     let mut q = vec![f.idx(from.0, from.1)];

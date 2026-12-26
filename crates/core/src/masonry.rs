@@ -467,7 +467,7 @@ fn fresh(f: &Floor, yard: &mut Yard, x: i32, y: i32) -> Wall {
             }) { return None; }
             Some(Tie { side: m.side, to: m.to.map_or(FIRM, |o| ((o.0 - x) as i8, (o.1 - y) as i8, o.2)), area: m.area().smaller(u16::MAX as i32) as u16, open: (open * CUT as f32) as u16, done: false, dead: false, at: IS_NONE })
         }).collect();
-        Block { key: s.key, from: s.from.map(|v| v as i16), to: s.to.map(|v| v as i16), of, there: true, sound: 1., shove: (0., 0.), bends: 0, hang: 0., torn: 0., ties }
+        Block { key: s.key, from: s.from.map(|v| v as i16), to: s.to.map(|v| v as i16), of: f.stone_stuff(s), there: true, sound: 1., shove: (0., 0.), bends: 0, hang: 0., torn: 0., ties }
     }).collect();
     Wall { x, y, lo, hi, of, blocks, into: into.iter().map(|s| Into { x: s.x as i16, y: s.y as i16, key: s.key, from: s.from.map(|v| v as i16), to: s.to.map(|v| v as i16) }).collect(), bare: false, roofed: None, laden: 0, busy: true, asks: 0., moved: 0, worst: (0., 0, 0), told_at: 0 }
 }
@@ -687,14 +687,15 @@ impl World {
     fn wall_asked(&self, n: usize, k: usize, t: &Tie) -> f32 {
         let next = self.floor.walls.next(t);
         let other = match next { Next::Block(m, j) => self.floor.walls.of[m].blocks[j].bends, Next::Firm => 0, Next::Nothing => return 0. };
-        // No more of it is good than of the weaker of its two sides.
-        let one = |b: &Block, presses: f32, slides: f32| b.of.asked(0, 0, (b.sound * (1. - b.torn)).larger(0.05) * t.bears() * MORTAR, DEEP as f32, presses, 0., slides);
+        // A joint carries through the surrounding bed on each side. Its weakest side sets the limit,
+        // and damage to an individual block still reduces how much of that joint can carry.
+        let one = |w: &Wall, b: &Block, presses: f32, slides: f32| w.of.asked(0, 0, (b.sound * (1. - b.torn)).larger(0.05) * t.bears() * MORTAR, DEEP as f32, presses, 0., slides);
         let b = &self.floor.walls.of[n].blocks[k];
         let down = t.side as usize == DOWN;
         let goes = grains(b.bends - other) * stiff(t);
         let (presses, slides) = if down { (goes + self.wall_bore(n, b, t), 0.) } else { (0., goes.abs()) };
-        let a = one(b, presses, slides);
-        if let Next::Block(m, j) = next { a.larger(one(&self.floor.walls.of[m].blocks[j], presses, slides)) } else { a }
+        let a = one(&self.floor.walls.of[n], b, presses, slides);
+        if let Next::Block(m, j) = next { let w = &self.floor.walls.of[m]; a.larger(one(w, &w.blocks[j], presses, slides)) } else { a }
     }
     /// Lets the weight find its way for so many rounds: every block gives a little towards where what lies on it and its
     /// neighbours would have it. Counted from how it was laid, so that what nobody touched is at rest. `rests`: what

@@ -152,6 +152,14 @@ fn chip(s: &Stone, way: &Way, c: usize) -> f32 {
 pub(crate) fn built_of(p: &bond::Plot) -> Option<(f32, f32)> { matches!(p.is, Is::Wall | Is::Under).then(|| (p.lo as f32 * GRAIN, p.hi as f32 * GRAIN)) }
 impl Floor {
     pub fn inside(&self, x: i32, y: i32) -> bool { x >= 0 && y >= 0 && x < self.w && y < self.h }
+    /// Blocks left in a cave or exposed by digging take their material from the bed they stand in.
+    pub(crate) fn stone_stuff(&self, s: &Stone) -> Stuff {
+        let i = (s.y * self.w + s.x) as usize;
+        if self.rock_wall(i) {
+            let [x, y, z] = [0, 1, 2].map(|k| (s.from[k] + s.to[k]) as f32 * (GRAIN / 2.));
+            self.rock_at(x, y, z)
+        } else { self.faced(i) }
+    }
     /// A stone as whoever cut it cut that one, and as it is now. None: it is out.
     pub(crate) fn cut(&self, s: &Stone, hung: &[(i32, i32)]) -> Option<Piece> {
         let i = (s.y * self.w + s.x) as usize;
@@ -163,8 +171,8 @@ impl Floor {
         let out = [0, 1, 2, 3].map(|d| { let v = stands_out(way, s.own, d); (if even { v.clamp(-1, 0) } else { v }) as f32 * part });
         let (edge, chips) = (worn(s, way), [0, 1, 2, 3, 4, 5, 6, 7].map(|c| chip(s, way, c)));
         let firm = !s.tiles().any(|t| self.walls.may.get((t.1 * self.w + t.0) as usize).is_some_and(|g| g.is_some()));
-        let kind = if self.bare(i) { Kind::Rock } else { Kind::Laid };
-        Some(Piece { id: Id::new(s.x, s.y, 0, s.key as u32), kind, of: block.map_or_else(|| self.faced(i), |b| b.of), from: s.from.map(|v| v as f32 * GRAIN), to: s.to.map(|v| v as f32 * GRAIN), out, edge, chips, turn: 0., rise: 0., sound: block.map_or(1., |b| b.sound()), firm })
+        let kind = if self.rock_wall(i) { Kind::Rock } else { Kind::Laid };
+        Some(Piece { id: Id::new(s.x, s.y, 0, s.key as u32), kind, of: block.map_or_else(|| self.stone_stuff(s), |b| b.of), from: s.from.map(|v| v as f32 * GRAIN), to: s.to.map(|v| v as f32 * GRAIN), out, edge, chips, turn: 0., rise: 0., sound: block.map_or(1., |b| b.sound()), firm })
     }
     /// What is off a wall on one of its four `SIDES`, for a tile of it, in cubic tiles, and of what: worn edges, corners and whole
     /// stones. Behind planks is earth, and that is what comes through where they do not meet.
@@ -174,7 +182,7 @@ impl Floor {
         let i = (y * self.w + x) as usize;
         let (own, joint) = (yard.reach(x, y), WAYS[self.walls.plots[i].way as usize].joint as f32 * GRAIN);
         let edges = [x * TILE, y * TILE];
-        // A stone is of what its own tile is faced with, and most of them are of this one.
+        // Old weathering is told of for the face as a whole.
         let faced = self.faced(i);
         let (k, on) = along(side);
         let (mut of, mut much) = (None, 0.);

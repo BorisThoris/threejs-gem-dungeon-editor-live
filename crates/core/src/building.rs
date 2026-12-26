@@ -250,8 +250,9 @@ impl World {
         let h = (EYE_H - 0.1 + self.sim.pitch.tangent() * m.far).clamp(0.1, 2.4);
         let (hx, hy) = (x + face.cosine() * (m.far - 0.05), y + face.sine() * (m.far - 0.05));
         // How deep it goes is for what the wall is made of; what the blow itself meets is the grain there, and that may be mortar.
-        let of = self.floor.walls.at(m.x, m.y).map_or_else(|| self.floor.faced((m.y * self.floor.w + m.x) as usize), |w| w.of);
         let met = self.floor.shows_at(hx, hy, self.floor.ground_at(hx, hy) + h, SIDES[m.side as usize]);
+        let i = (m.y * self.floor.w + m.x) as usize;
+        let of = if self.floor.rock_wall(i) { met } else { self.floor.walls.at(m.x, m.y).map_or_else(|| self.floor.faced(i), |w| w.of) };
         // What is cracked already asks for no point.
         let goes = if self.building.weak_at(m.x, m.y).is_some() { self.digs_into(of).larger(1.) } else { self.digs_into(of) };
         self.mar(m, h, damage as f32 * goes);
