@@ -50,9 +50,14 @@ What the grains are made of, what that does, and what it may cost is in [docs/ET
 
 ## Floors (`gem_core::delve`)
 
-A mission first (what leads to what, where the keys go), then rooms from a library of drawings, then walls, dressing and
-a check of every promise; a floor that breaks one is thrown away and tried again. The same seed is the same floor on every machine,
-pinned by a fingerprint in `tests/generation.rs`.
+A mission first decides what leads where and where the keys go. Ground, purpose and the seed shape rooms and passages.
+Dressing fits materials, furniture and hazards around the routes the mission needs. Relief and streams follow the terrain.
+The generator scores the candidates, audits the routes and retries if none keep the mission's promises. The same seed gives
+the same floor on every machine, pinned by a fingerprint in `tests/generation.rs`.
+
+The generation rules live in `delve/`. Reusable material shapes live in `gem_matter` and `paving.rs`. The simulation can
+break, burn and move what those rules put down. [ZERO.md](docs/ZERO.md) tracks which parts of the picture still need to
+follow the physical world.
 
 ## Drawing
 
