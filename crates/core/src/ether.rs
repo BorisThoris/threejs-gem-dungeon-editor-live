@@ -882,6 +882,7 @@ impl World {
         self.leaf_blown();
         self.litter_step();
         self.stars_step();
+        self.heavens_step();
         self.gathered_step();
         self.wet_step();
         self.flow_step();
@@ -1283,6 +1284,7 @@ impl World {
             // Along anything that has been spilt it runs.
             if spread && f.heat > 0.6 { for (dx, dy) in [(1, 0), (-1, 0), (0, 1), (0, -1), (1, 1), (-1, -1), (1, -1), (-1, 1)] { let runs = self.fuel_on(f.x + dx, f.y + dy).larger(self.growth_fuel(f.x + dx, f.y + dy)).larger(self.green_fuel(f.x + dx, f.y + dy)) > 0.8; let fans = self.sky_fans(f.x, f.y, dx, dy) * self.green_slows(f.x + dx, f.y + dy); if self.rng().chance((if runs { RUNS } else { 0.1 }) * fans) { next.push((f.x + dx, f.y + dy, self.lit_by(f.x, f.y))); } } }
         }
+        if spread { for f in fires.iter().filter(|f| f.heat > 0.3) { self.blades_catch(f.x, f.y); } }
         // What burnt is gone, and so is what was in it.
         fires.retain(|f| {
             if f.fuel > 0. { return true; }

@@ -494,6 +494,9 @@ impl Gpu {
     /// What is out of the walls: beside the tiles.
     pub fn send_marks(&self, texels: &[[u8; 4]]) { use crate::marks::{TALL, WIDE}; self.send_ground(MAP, TILES, bytemuck::cast_slice(texels), WIDE, (WIDE, TALL)); }
 
+    /// What stands over the land by night: beside what hangs in the air. See `heavens.rs`.
+    pub fn send_heavens(&self, (x, y): (usize, usize), texels: &[[u8; 4]], row: usize) { self.send_ground(MAP + x, GAS + y, bytemuck::cast_slice(texels), row, (row, texels.len() / row)); }
+
     /// Whole rows of the clouds, from this one on.
     pub fn send_clouds(&self, row: usize, texels: &[[u8; 4]]) { use crate::clouds::WIDE; self.send_ground(0, CLOUDS + row, bytemuck::cast_slice(texels), WIDE, (WIDE, texels.len() / WIDE)); }
 

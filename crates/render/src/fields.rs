@@ -22,11 +22,12 @@ pub(crate) const OFF: i32 = 1024;
 
 /// As much of what grows on a tile as its ground shows.
 #[derive(Clone, Copy, PartialEq, Default)]
-struct From { sort: Sort, worn: u8, black: bool, damp: u8 }
-impl From { fn of(t: &Tuft) -> From { From { sort: t.sort, worn: (t.worn * 10.).round() as u8, black: t.burnt > gem_core::tuning::sod::BLACK, damp: (t.damp * 15.) as u8 } } }
+struct From { sort: Sort, worn: u8, bare: u16, black: u16, damp: u8 }
+impl From { fn of(t: &Tuft) -> From { From { sort: t.sort, worn: (t.worn * 5.).round() as u8, bare: t.bare, black: t.black, damp: (t.damp * 15.) as u8 } } }
 
 #[derive(Default)]
-pub struct Fields { tufts: Vec<Tuft>, was: Vec<From>, rev: u32, since: f32, todo: Vec<(i32, i32)>, wide: i32, high: i32, /// Where each face has its place, and which still has to be looked at.
+pub struct Fields { tufts: Vec<Tuft>, was: Vec<From>, rev: u32, since: f32, todo: Vec<(i32, i32)>, /// Single tiles that are not as they were. They go first, for somebody has just been there.
+    anew: Vec<(i32, i32)>, wide: i32, high: i32, /// Where each face has its place, and which still has to be looked at.
     faces: HashMap<Face, (usize, usize)>, blank: Vec<Face>, /// Free strips one lump tile wide, beside the land and wherever it is sea: from where, and from which row to which. Then the
     /// rows below all that was built.
     lanes: Vec<(usize, usize, usize)>, shelf: (usize, usize, usize) }
@@ -68,7 +69,7 @@ impl Fields {
     /// Another floor: all of it is to be looked at.
     pub fn begin(&mut self, f: &Floor) {
         (self.wide, self.high) = (f.w, f.h);
-        (self.faces, self.blank, self.lanes, self.shelf) = Default::default();
+        (self.faces, self.blank, self.lanes, self.shelf, self.anew) = Default::default();
         let (l, high) = (LUMPS as usize, (f.h * LUMPS) as usize);
         self.lanes.extend(((f.w * LUMPS) as usize..WIDE + 1 - l).step_by(l).map(|u| (u, 0, high)));
         // Nobody sees the bed of the open sea, so what would be its place is free.
@@ -117,8 +118,8 @@ impl Fields {
     pub fn moved(&mut self, x: i32, y: i32) { for b in -1..=1 { for a in -1..=1 { self.again(x + a, y + b); } } }
     fn again(&mut self, x: i32, y: i32) {
         if x < 0 || y < 0 || x >= self.wide || y >= self.high { return; }
-        let p = (x / PATCH, y / PATCH);
-        if !self.todo.contains(&p) { self.todo.push(p); }
+        // What is still to be laid with all of its patch is laid as it is then.
+        if !self.anew.contains(&(x, y)) && !self.todo.contains(&(x / PATCH, y / PATCH)) { self.anew.push((x, y)); }
     }
     /// What grows there now.
     pub fn grows(&mut self, tufts: &[Tuft], rev: u32, dt: f32) {
@@ -134,10 +135,16 @@ impl Fields {
             if std::mem::replace(&mut self.was[i], now) != now && same && self.wide > 0 { self.moved(i as i32 % self.wide, i as i32 / self.wide); }
         }
     }
-    pub fn done(&self) -> bool { self.todo.is_empty() && self.blank.is_empty() }
-    /// The nearest that is still to be looked at, and how many tiles that was. The part of the page is to be sent.
+    pub fn done(&self) -> bool { self.todo.is_empty() && self.anew.is_empty() && self.blank.is_empty() }
+    /// The nearest that is still to be looked at, and what that counts for. The part of the page is to be sent.
     pub fn fill(&mut self, f: &Floor, eye: [f32; 2], sides: &mut [Vec<[u8; 4]>; 2]) -> Option<(Part, usize)> {
         let far = |p: &(i32, i32)| ((p.0 as f32 + 0.5) * PATCH as f32 - eye[0]).hypot((p.1 as f32 + 0.5) * PATCH as f32 - eye[1]);
+        if let Some(k) = (0..self.anew.len()).min_by(|a, b| { let off = |p: (i32, i32)| (p.0 as f32 + 0.5 - eye[0]).hypot(p.1 as f32 + 0.5 - eye[1]); off(self.anew[*a]).total_cmp(&off(self.anew[*b])) }) {
+            let (x, y) = self.anew.swap_remove(k);
+            self.tile(f, x, y, sides);
+            let l = LUMPS as usize;
+            return Some((Part { at: (x as usize * l, y as usize * l), size: (l, l) }, 1));
+        }
         // Faces take turns with the ground, so that what one stands before is not the last.
         let near = |c: &Face| (c.at.0 as f32 - eye[0]).hypot(c.at.1 as f32 - eye[1]);
         let own = (0..self.blank.len()).min_by(|a, b| near(&self.blank[*a]).total_cmp(&near(&self.blank[*b])));
@@ -145,7 +152,7 @@ impl Fields {
             let c = self.blank.swap_remove(k);
             let at = self.faces[&c];
             self.cut(f, c, at, sides);
-            return Some((Part { at, size: (LUMPS as usize, c.high as usize) }, 1 + c.high as usize / N));
+            return Some((Part { at, size: (LUMPS as usize, c.high as usize) }, (1 + c.high as usize / N)));
         }
         let k = (0..self.todo.len()).min_by(|a, b| far(&self.todo[*a]).total_cmp(&far(&self.todo[*b])))?;
         let (a, b) = self.todo.swap_remove(k);
@@ -208,7 +215,8 @@ mod tests {
         let i = (0..tufts.len()).find(|i| tufts[*i].sort == Sort::Grass && w.floor.soil[*i] == gem_core::land::Soil::Meadow && tufts[*i].worn == 0.).unwrap();
         let (x, y) = (i as i32 % w.floor.w, i as i32 / w.floor.w);
         let was = bare(&p, x, y);
-        tufts[i].worn = 0.85;
+        // Feet have been everywhere on it, and wherever they were no blade is left.
+        (tufts[i].worn, tufts[i].bare) = (0.85, u16::MAX);
         p.fields.grows(&tufts, 2, 1.);
         p.fill(&w.floor, [x as f32, y as f32], usize::MAX);
         assert!(bare(&p, x, y) > was + 40, "{was} then {}", bare(&p, x, y));

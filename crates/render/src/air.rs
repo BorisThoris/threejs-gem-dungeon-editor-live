@@ -122,7 +122,7 @@ mod tests {
     /// Light in the air goes with the morning and comes with the evening, a little at a time, and by day it costs nothing.
     #[test]
     fn by_day_a_lamp_is_not_seen_in_the_air_and_it_fades_before_it_is_left_out() {
-        let left = |m: u32, cloud: f32| { let d = crate::sky::day((m % 1440) as f32 / 60., cloud); glimmers(d.fill, d.light) };
+        let left = |m: u32, cloud: f32| { let d = crate::sky::day((m % 1440) as f32 / 60., cloud, 0.5); glimmers(d.fill, d.light) };
         for cloud in [0., 0.5, 1.] {
             println!("cloud {cloud}: {:?}", (0..24).map(|h| (left(h * 60, cloud) * 100.) as u32).collect::<Vec<_>>());
             assert!(left(0, cloud) > 0.8 && left(720, cloud) == 0., "under clouds of {cloud}");

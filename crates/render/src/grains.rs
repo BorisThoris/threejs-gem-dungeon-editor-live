@@ -90,6 +90,8 @@ const WAKES: u32 = 16;
 const SLIM: u32 = 20;
 /// And how its leaves are: 0 says nothing of them, and they are green; else a 127th for each step from the bud on, and one.
 const LEAF: u32 = 24;
+/// How many grains across one is that has come off.
+const LEAF_FLIES: f32 = 2.2;
 fn leafy(k: f32) -> u32 { if k == 1. { 0 } else { (1 + (k.clamp(0., 2.) * 127.).round() as u32) << LEAF } }
 
 /// What lives on the card.
@@ -444,6 +446,8 @@ impl Grains {
             let burning = g.heat > 0.8;
             let (side, glow) = match g.mind {
                 Mind::Reel => (1., 130), Mind::Creep => (1., 26),
+                // A leaf is no crumb: it is as wide as those that still hang there.
+                _ if g.stuff == gem_matter::Stuff::Leaf && !g.pinned => (LEAF_FLIES, g.stuff.row().gleam(g.t)),
                 _ => (1., if g.pinned { 90 } else { g.stuff.row().gleam(g.t) }),
             };
             let still = g.pinned || matches!(g.mind, Mind::Lie | Mind::Reel);

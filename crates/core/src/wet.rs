@@ -367,7 +367,7 @@ impl World {
         let stands = |x: f32, y: f32| lit.contains(&self.pools.cell(x, y));
         let hit: Vec<u32> = self.mobs.iter().filter(|m| m.h < 0.4 && !m.gone && m.fightable() && stands(m.x, m.y)).map(|m| m.id).collect();
         // What nobody aimed gives no warning, and leaves the player out.
-        let jumps = |p: &crate::state::Player| { let (r, k) = (crate::tuning::limbs::JUMPS, CELLS as f32); let n = (r * k) as i32; (-n..=n).any(|b| (-n..=n).any(|a| { let (a, b) = (a as f32 / k, b as f32 / k); a.hypotenuse(b) <= r && stands(p.x + a, p.y + b) })) };
+        let jumps = |p: &crate::state::Player| { let (r, k) = (crate::tuning::limbs::JUMPS * (1. + crate::tuning::heavens::FURTHER * self.high_charge(p.x, p.y)), CELLS as f32); let n = (r * k) as i32; (-n..=n).any(|b| (-n..=n).any(|a| { let (a, b) = (a as f32 / k, b as f32 / k); a.hypotenuse(b) <= r && stands(p.x + a, p.y + b) })) };
         let me = if self.sim.wild { 0 } else { self.everybody().filter(|(k, p)| stands(p.x, p.y) || draws >> k & 1 == 1 && jumps(p)).fold(0u8, |a, (k, _)| a | 1 << k) };
         let mut mobs = std::mem::take(&mut self.mobs);
         for m in mobs.iter_mut().filter(|m| hit.contains(&m.id)) {
@@ -378,7 +378,9 @@ impl World {
         }
         mobs.append(&mut self.mobs);
         self.mobs = mobs;
-        self.sim.live = (self.time + crate::tuning::snaps::LIVE, lit.clone());
+        // The aftershock climbs a held weapon on the next step. It belongs to an aimed shot only,
+        // just like the immediate shock above. Leave any earlier aimed charge alone.
+        if !self.sim.wild { self.sim.live = (self.time + crate::tuning::snaps::LIVE, lit); }
         self.each_of(me, |w| w.sear("your own shot, through the wet", ax, ay));
     }
     /// How long what lies on a tile would burn, in seconds.

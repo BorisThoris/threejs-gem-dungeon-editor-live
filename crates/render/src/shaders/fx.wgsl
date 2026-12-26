@@ -29,8 +29,8 @@ fn level(kind: u32) -> bool { return kind == 1u || kind == 2u || kind == 4u || k
         // Never less than a speck, however far.
         let z = dot(v.pos - g.eye.xyz, g.fwd.xyz);
         ext = max(ext, vec2f(z * g.right.w / g.size.x * 1.05 * speck_wide()));
-        // Sparks and motes stay specks however near: two of the game's pixels across at most.
-        if (kind == 0u) { ext = min(ext, vec2f(z * g.right.w / g.size.x * 2.0 * finer())); }
+        // Sparks and motes stay specks however near: two of the game's pixels across at most. What lives (p.y) is as large as it is.
+        if (kind == 0u && v.p.y < 0.5) { ext = min(ext, vec2f(z * g.right.w / g.size.x * 2.0 * finer())); }
         at += g.right.xyz * c.x * ext.x - g.up.xyz * c.y * ext.y;
     }
     o.clip = place(at);
@@ -69,7 +69,7 @@ fn gap(a: f32, b: f32) -> f32 { let d = fract((a - b) / TAU + 0.5) - 0.5; return
     var own = 1.0;          // light and dark of its own
     let p = m.p;
     switch m.meta_.x {
-        case 0u: { a = 1.0; add = p.x; }                                       // a square; p.x: how much it glows
+        case 0u: { a = 1.0; add = p.x; }                                       // a square; p.x: how much it glows; p.y: 1 if it lives
         case 1u: {                                                             // shadow underfoot: p.x radius
             a = clamp(1.25 - d / p.x * 1.25, 0.0, 1.0);
             a = floor(a * 4.0 + dots) / 4.0; add = 0.0;

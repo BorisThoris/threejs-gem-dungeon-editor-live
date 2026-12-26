@@ -3,7 +3,7 @@
 //! swarm lights the ground under it as one lamp that swells and sinks with them. None of these lights throws a shadow anybody would miss.
 
 use crate::crowns::drawn_in;
-use crate::fx::mark;
+use crate::fx::{LIT, mark};
 use crate::grains::{Grains, Pose, still};
 use crate::scene::{Scene, Shot};
 use gem_core::World;
@@ -19,7 +19,7 @@ const SHINES: f32 = 1.5;
 /// How near somebody may come before they make room.
 const ROOM: f32 = 1.5;
 /// How far off those are seen that go to the flowers by day, and what colours they have: bees and two sorts of small moth.
-const VISITS: f32 = 12.;
+const VISITS: f32 = 14.;
 const GUEST: [[u8; 3]; 3] = [[214, 150, 40], [244, 236, 206], [130, 168, 232]];
 /// Not seen from further off than this one by one.
 const FAR: f32 = 34.;
@@ -159,8 +159,20 @@ impl Scene {
                 let h = s.level.ground_at(u, v) + w.tuft(u, v).high * 0.8 + 0.08 + 0.35 * (k * (1. - k) * 4.);
                 let far = s.cam.local([u, v, h])[2];
                 if !(0.3..VISITS).contains(&far) { continue; }
-                let e = (far * 0.0022).max(0.016);
-                self.marks.push(mark(0, [u, v, h], [e, e], [1., 0., 0., 0.], GUEST[(p(7) * 3.) as usize % 3], 0., 1. - ramp(VISITS * 0.7, VISITS, far), 0));
+                let (e, fades) = ((far * 0.0034).max(0.017), 1. - ramp(VISITS * 0.7, VISITS, far));
+                let to = (b.1 - a.1).atan2(b.0 - a.0);
+                let rgb = GUEST[(p(7) * 3.) as usize % 3];
+                let mut dot = |along: f32, across: f32, up: f32, e: f32, rgb: [u8; 3]| self.marks.push(mark(0, [u + to.cos() * along - to.sin() * across, v + to.sin() * along + to.cos() * across, h + up], [e, e], [0., 1., 0., 0.], rgb, 1., fades, LIT));
+                if rgb == GUEST[0] {
+                    // A bee: a dark head, a body in two colours, and wings one sees as something pale above it.
+                    for (k, c) in [[52, 38, 28], rgb, [52, 38, 28], rgb].into_iter().enumerate() { dot(e * (2. - 1.5 * k as f32), 0., 0., e, c); }
+                    dot(0., 0., e * 2., e * 0.9, [226, 232, 236]);
+                } else {
+                    // A moth is two wings, and they open and shut.
+                    let open = e * (0.5 + 1.3 * (s.time * (7. + 3. * p(5)) + p(6) * 9.).sin().abs());
+                    for side in [-1., 1.] { dot(0., side * open, e * 0.6 * open / e, e * 1.2, rgb); }
+                    dot(0., 0., 0., e * 0.6, [66, 52, 44]);
+                }
             }
         } }
     }

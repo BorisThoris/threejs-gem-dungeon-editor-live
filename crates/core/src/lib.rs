@@ -176,6 +176,7 @@ pub mod tread;
 pub mod traces;
 pub mod smoke;
 pub mod clouds;
+pub mod heavens;
 pub mod groan;
 pub mod drips;
 pub mod song;

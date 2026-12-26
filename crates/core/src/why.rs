@@ -145,6 +145,7 @@ impl World {
             Ev::Knit => "loose grains climbed back on".into(),
             Ev::HuskRise => "loose ether stood up as a Husk".into(),
             Ev::Pour => format!("{} runs out", gem_matter::Stuff::ALL.get(e.n as usize).map_or("something", |s| bank::name(*s))),
+            Ev::IronHums => format!("iron out there has {:.0} % of the charge it can hold", e.n * 100.),
             Ev::Arc => format!("a charge ran through {:.0} wet cells", e.n),
             Ev::Freeze => format!("{:.0} cells went to ice", e.n),
             Ev::IceBreaks => format!("ice broke: {:.0} grains", e.n),

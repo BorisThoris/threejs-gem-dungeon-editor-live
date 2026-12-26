@@ -195,10 +195,15 @@ impl<'a> Here<'a> {
         let full = if !self.f.tiles[at].open() || crack { IN_CRACKS } else { COVERS[t.sort as usize] * if soil == Soil::Path { 0.2 } else { 1. } };
         // In the wood little grows on the ground itself, and what fell lies there; and little holds in sand.
         let full = full * match soil { Soil::Wood => 0.45, Soil::Shore => 0.25, _ => 1. };
-        let cover = full * (1. - WEARS * t.worn);
+        // The sixteenth of the tile it is in, whose blades are there or not.
+        let (x, y) = (at as i32 % self.f.w * LUMPS, at as i32 / self.f.w * LUMPS);
+        let cell = |k: i32, from: i32| (k - from).clamp(0, LUMPS - 1) / (LUMPS / 4);
+        let one = 1u16 << (cell(v, y) * 4 + cell(u, x));
+        let worn = if t.bare & one != 0 { t.worn.larger(BARE) } else { t.worn * 0.3 };
+        let cover = full * (1. - WEARS * worn);
         let edge = out + 0.3 * (fine - 0.5) + 0.35 * (own - 0.5);
         if edge < cover {
-            if t.burnt > BLACK { return Some((Is::Black, 1. + 2. * fine, 3. * fine)); }
+            if t.black & one != 0 { return Some((Is::Black, 1. + 2. * fine, 3. * fine)); }
             let k = (1. - out).larger(0.);
             return Some((is, 2. + 7. * k * (0.6 + 0.4 * own), 1.2 + 3.6 * k + 2. * (own - 0.5) + 2.2 * (fine - 0.5)));
         }

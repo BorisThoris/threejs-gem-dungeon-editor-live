@@ -2748,6 +2748,52 @@ pub mod nights {
     pub const RED: f32 = 0.11;
     pub const LIGHTS: f32 = 0.16;
 }
+/// What stands over the land by night. See `crate::heavens`.
+pub mod heavens {
+    /// Whether the moon goes through its phases, and the nights with it. Without, it is always full and up all night.
+    pub const WANES: bool = true;
+    /// How much more the stars light where there is no moon: nobody is blind out of doors.
+    pub const STARLIGHT: f32 = 0.8;
+    /// Days from one full moon to the next, and how far on it is on the first morning: so the first night has a full one.
+    pub const MONTH: f64 = 8.;
+    pub const FIRST_AGE: f64 = 0.43;
+    /// How many of the places on the sphere have a star, and how many more where they stand thick.
+    pub const SOWN: (f32, f32) = (0.16, 0.42);
+    /// The coolest and the hottest, in degrees.
+    pub const HEAT: (f32, f32) = (2600., 11_600.);
+    /// What has come down on the moon, from the largest to the least.
+    pub const HITS: u32 = 90;
+    /// Out of so many stars the brightest falls; and no more of them than this are gone for good.
+    pub const FEELS: u32 = 24;
+    pub const GONE: usize = 4096;
+    /// How much of the charge high up is felt on the ground: 0, and the aurora is only to be looked at.
+    pub const AURORA: f32 = 1.;
+    /// How much further a charge leaps to iron that is worn, right under the most of it.
+    pub const FURTHER: f32 = 0.6;
+    /// Beats from one look at it to the next.
+    pub const STEP: u32 = 6;
+    /// In how many places it comes in, how wide each is and how much it brings; what is left of it from one look to the next.
+    pub const COMES_IN: u32 = 4;
+    pub const WIDE_IN: f32 = 46.;
+    pub const FEEDS: f32 = 22.;
+    pub const LASTS: f32 = 0.965;
+    /// What a stroke of lightning leaves of itself up there, and how far to each side.
+    pub const STRUCK: f32 = 90.;
+    pub const STORMS: i32 = 14;
+    /// Iron within this of the player is looked at, so many things at a time; what share of a thing has to be iron: the hoops of a barrel are enough.
+    pub const NEAR: f32 = 26.;
+    pub const LOOKS: u32 = 24;
+    pub const IRON: f32 = 0.12;
+    /// How much charge there has to be for iron to take it on; seconds until it can hold no more, under the most of it, and until it has lost it again.
+    pub const TAKES: f32 = 0.16;
+    pub const HOLDS: f32 = 9.;
+    pub const LEAKS: f32 = 12.;
+    /// When one has let go, no other does for so many seconds. From how far off that is heard, and how many sparks one sees.
+    pub const RESTS: f32 = 40.;
+    pub const HEARD: f32 = 6.;
+    pub const SPARKS_OFF: u32 = 26;
+    pub const SPARK: [u8; 3] = [150, 240, 255];
+}
 /// The open sky and its weather. See `crate::sky`.
 pub mod sky {
     /// Seconds in a day, the hour the first one begins at, and for how long it stays fair.
@@ -2819,6 +2865,8 @@ pub mod green {
     /// How far round its middle a foot presses blades down, and how many that were cut have grown again each time a tile has its turn.
     pub const FOOT: f32 = 0.17;
     pub const REGROWN: u32 = 3;
+    /// How far a flame goes from one blade to the next, four times a second.
+    pub const LEAPS: f32 = 0.3;
     pub const MOWS: f32 = 2.;
     /// Seconds: the highest and driest grass, and a tree.
     pub const GRASS_BURNS: f32 = 3.2;
@@ -2875,10 +2923,10 @@ pub mod sod {
     pub const TUSSOCK: i32 = 6;
     pub const COVERS: [f32; 5] = [0.28, 0.95, 0.9, 0.62, 0.5];
     pub const WEARS: f32 = 0.95;
-    /// The same in the cracks of rock; how much more of a wood's ground lies under old leaves; and from how much of a fire on it is black.
+    /// The same in the cracks of rock; how much more of a wood's ground lies under old leaves; and how worn the ground at least is where the blades are out.
     pub const IN_CRACKS: f32 = 0.55;
     pub const LITTERS: f32 = 0.55;
-    pub const BLACK: f32 = 0.35;
+    pub const BARE: f32 = 0.7;
     /// Beds of bare rock to a tile of height, and how far they bend, in beds. A block of one is so long at the least, and how much more.
     pub const BEDS: f32 = 2.4;
     pub const BENT: f32 = 5.;
@@ -2912,7 +2960,7 @@ pub mod flies {
     pub const CALMS: f32 = 14.;
     pub const STARTLES: f32 = 2.5;
     /// So many come by day to a tile full of open flowers.
-    pub const GUESTS: f32 = 0.6;
+    pub const GUESTS: f32 = 1.6;
 }
 /// What an elder tree takes: `crate::elder`.
 pub mod elder {
@@ -2967,12 +3015,13 @@ pub mod season {
     /// How much one tree is ahead of another, in the same measure.
     pub const APART: f32 = 0.5;
     /// Steps between two tugs of the wind at the trees so near by, how likely one is for each tile a second it goes to have a leaf, which share of them
-    /// sits loosely enough, how many places it feels for one, and how many trees at most have lost any so.
-    pub const TUGS: u32 = 18;
+    /// sits loosely enough, how many places it feels for one, how many go at once, and how many trees at most have lost any so.
+    pub const TUGS: u32 = 54;
     pub const TUGGED: f32 = 14.;
     pub const TUG: f32 = 0.14;
     pub const LOOSE: f32 = 0.08;
-    pub const TRIES: u32 = 24;
+    pub const TRIES: u32 = 90;
+    pub const HANDFUL: usize = 7;
     pub const TORN: usize = 10;
 }
 

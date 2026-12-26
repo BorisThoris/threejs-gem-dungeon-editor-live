@@ -591,6 +591,7 @@ fn lab(s: &mut Studio, dir: &str, text: &str) {
             "sky" => world.sky.fix(Some(gem_core::sky::Weather { hour: n(1), cloud: n(2), rain: n(3), snow: n(4), mist: n(5), wind: n(6), warm: n(7) })),
             "warms" => world.sky_warms(n(1), n(2), n(3)),
             "hour" => world.sky.wait_till(n(1)),
+            "moon" => world.lab_moon(n(1)),
             "night" => world.sky.night_fixed = Some(*gem_core::nights::Night::ALL.iter().find(|k| format!("{k:?}") == w[1]).expect("Quiet, Falling, Red, Lights or Lanterns")),
             "lies" => world.lab_snow(n(1), n(2), n(2)),
             "ice" => world.lab_ice(n(1)),

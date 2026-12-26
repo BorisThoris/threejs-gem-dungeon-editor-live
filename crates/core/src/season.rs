@@ -148,7 +148,10 @@ impl World {
             let loose = |j: &usize| slots[*j].thin && slots[*j].stuff == gem_matter::Stuff::Leaf && p.body.skin[*j].held && p.body.skin[*j].heat == 0 && crate::ether::whim(*j) < LOOSE;
             // A crown may reach over a wall, and what hangs there has nowhere to fly.
             let clear = |at: &(usize, gem_matter::V)| self.floor.tile(at.1.0, at.1.1).open();
-            if let Some((j, at)) = (0..TRIES).map(|k| (d(3 + k) * slots.len() as f32) as usize).filter(loose).map(|j| (j, self.sim.pose[slots[j].part as usize].put(slots[j].at))).find(clear) {
+            let mut all: Vec<_> = (0..TRIES).map(|k| (d(3 + k) * slots.len() as f32) as usize).filter(loose).map(|j| (j, self.sim.pose[slots[j].part as usize].put(slots[j].at))).filter(clear).take(HANDFUL).collect();
+            all.sort_by_key(|a| a.0);
+            all.dedup_by_key(|a| a.0);
+            for (j, at) in all {
                 lost = true;
                 p.body.drop(&slots[j], j);
                 self.free(crate::ether::Grain::dust(at.0, at.1, at.2, (w.0 * 0.25, w.1 * 0.25, 0.), gem_matter::Stuff::Leaf, crate::tuning::litter::HUES[crate::litter::hue_of(self.floor.things[i].kind) as usize]));

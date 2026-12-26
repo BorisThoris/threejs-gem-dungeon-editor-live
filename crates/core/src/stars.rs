@@ -94,18 +94,20 @@ impl World {
         // Whoever has had a piece off it has had it.
         if let Some((id, n)) = self.stars.lies && self.lost.iter().find(|l| l.id == id).is_none_or(|l| l.body.left < l.body.skin.len() as u32 * 9 / 10) { (self.stars.had, self.stars.lies) = (n, None); }
     }
-    /// One that is only a light: from anywhere up there to where they all go.
+    /// One that is only a light: one of those up there, on its way to where they all go. Where it was there is none any more.
     fn star_shoots(&mut self, night: u32, k: u32) {
         if self.stars.lights.len() >= AT_ONCE { return; }
-        let d = |i: u32| dice(self.sky.seed, night, k * 7 + 1 + i);
+        let own = self.sky.seed;
+        let d = |i: u32| dice(own, night, k * 7 + 1 + i);
         let e = self.empty_sky();
         let to = V(e[0], e[1], e[2]);
+        let left = self.star_leaves(|i| dice(own ^ 0x57a3, night, k * 64 + i));
         // So far off it, to any side, and never from under the edge of the world.
         let aside = to.cross(V(0., 0., 1.)).norm();
         let up = aside.cross(to);
         let (a, far) = (d(1) * TAU, 0.35 + d(2) * 0.6);
         let from = to * far.cosine() + (aside * a.cosine() + up * a.sine()) * far.sine();
-        let from = V(from.0, from.1, from.2.larger(0.12));
+        let from = left.unwrap_or(V(from.0, from.1, from.2.larger(0.12)));
         self.stars.lights.push(Falling { from: norm(from), to: norm(to), t: 0., bright: 0.35 + 0.65 * d(3) * d(3), real: false });
         self.stars.lasts.push(SEEN.0 + SEEN.1 * d(4));
     }

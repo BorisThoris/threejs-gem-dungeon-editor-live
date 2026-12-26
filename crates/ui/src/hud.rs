@@ -68,7 +68,7 @@ fn caption(e: Ev) -> Option<(&'static str, f32)> {
         Looms => ("a blow drawn back", 8.),
         BowDraws => ("a bow, drawn in the wall", 10.),
         Toll => ("a great bell", 99.),
-        Hum => ("a crack in the wall, humming", 5.), Gulp => ("the wall, swallowing", 9.),
+        Hum => ("a crack in the wall, humming", 5.), IronHums => ("iron, humming in the open", 14.), Gulp => ("the wall, swallowing", 9.),
         Flood => ("a gate gives, and something is coming", 30.), Creak => ("wood, straining", 12.),
         _ => return None,
     })

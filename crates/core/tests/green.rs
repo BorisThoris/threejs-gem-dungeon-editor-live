@@ -322,3 +322,62 @@ fn a_blade_is_cut_by_itself() {
     println!("{} tiles after a while", w.green.touched.len());
     assert!(w.touched(at).flat == 0 && w.touched(at).cut.count_ones() < is.cut.count_ones());
 }
+/// A fire goes through a tile blade by blade, and round what somebody has mown.
+#[test]
+fn a_fire_goes_from_blade_to_blade_and_leaves_what_is_mown() {
+    let mut w = World::lab_glade(3, FAIR);
+    let grown = |i: usize| w.green.tufts[i].high > 0.5 && w.green.tufts[i].sort == Sort::Grass;
+    let at = (1..w.green.tufts.len() - 1).filter(|i| grown(*i) && grown(*i - 1) && grown(*i + 1)).nth(3).unwrap();
+    let wide = w.floor.w as usize;
+    let (tx, ty) = ((at % wide) as i32, (at / wide) as i32);
+    let (x, y) = (tx as f32 + 0.5, ty as f32 + 0.5);
+    // Some of it is cut by somebody who stands in it.
+    (w.player.x, w.player.y) = (x, y);
+    w.step(&Input { attack: true, aim: Some(0.), ..Default::default() });
+    run(&mut w, 1., Input::default());
+    let cut = w.touched(at).cut;
+    (w.player.x, w.player.y) = w.floor.start;
+    w.lab_light(x, y);
+    let mut seen = vec![];
+    for _ in 0..600 {
+        let was = w.touched(at);
+        w.step(&Input::default());
+        let now = w.touched(at);
+        // What has grown again meanwhile burns like any other.
+        assert!(now.black & !was.black & was.cut == 0, "a blade burnt that was cut short");
+        seen.push(now.black.count_ones());
+    }
+    let is = w.touched(at);
+    let mut steps = seen.clone();
+    steps.dedup();
+    println!("cut {}, black by and by {steps:?}", cut.count_ones());
+    assert!(cut != 0 && steps.len() > 3 && seen.windows(2).all(|s| s[0] <= s[1]));
+    assert!(is.black != 0 && w.green.tufts[at].black != 0);
+}
+/// A path is where the feet were, and not the tiles they were on.
+#[test]
+fn a_path_is_as_narrow_as_the_feet_that_made_it() {
+    let mut w = World::lab_glade(3, FAIR);
+    let wide = w.floor.w as usize;
+    let grown = |w: &World, i: usize| w.green.tufts[i].sort == Sort::Grass && w.green.tufts[i].high > 0.3;
+    let at = (0..w.green.tufts.len() - 5).find(|i| (0..5).all(|k| grown(&w, i + k))).expect("five in a row");
+    let (x, y) = ((at % wide) as f32 + 0.5, (at / wide) as f32 + 0.3);
+    (w.player.x, w.player.y) = (x, y);
+    for k in 0..24 {
+        let to = if k % 2 == 0 { 1. } else { -1. };
+        for _ in 0..70 { w.step(&Input { mx: to, aim: Some(if to > 0. { 0. } else { std::f32::consts::PI }), ..Default::default() }); w.player.y = y; }
+        w.player.x = if to > 0. { x + 4. } else { x };
+    }
+    let (mut out, mut there) = ((0., 0), (0., 0));
+    for k in 1..4 {
+        let is = w.touched(at + k);
+        for b in 0..34 {
+            let p = gem_core::blades::stands(gem_core::blades::dice(((at + k) % wide) as i32, (at / wide) as i32, b));
+            let off = (p.1 - 0.3).abs();
+            if is.gone >> b & 1 == 1 { out = (out.0 + off, out.1 + 1); } else { there = (there.0 + off, there.1 + 1); }
+        }
+    }
+    let (out, there) = ((out.0 / out.1.max(1) as f32, out.1), (there.0 / there.1.max(1) as f32, there.1));
+    println!("gone {out:?}, still there {there:?}: how far from the way");
+    assert!(out.1 > 8 && there.1 > 8 && out.0 < there.0 * 0.7);
+}
