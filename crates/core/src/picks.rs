@@ -101,12 +101,16 @@ impl World {
         if top - eye > OVERHEAD || (top - eye).hypotenuse(far) > reach + OVERHEAD / 2. { if up > 1.5 { self.say("The roof is out of reach."); } return false; }
         // What hangs under the slabs is met first.
         let beam = self.beam_over(tx, ty).map(|b| b.0);
-        let of = beam.or_else(|| self.floor.paving_stuff(tx, ty, true))
-            .unwrap_or_else(|| self.floor.rock_at(tx, ty, top + gem_matter::GRAIN / 2.));
+        let laid = beam.or_else(|| self.floor.paving_stuff(tx, ty, true));
+        let surface = laid.unwrap_or_else(|| self.floor.rock_at(tx, ty, top + gem_matter::GRAIN / 2.));
+        if self.surface_bite(surface) <= 0. { return false; }
+        let cave = if laid.is_none() { self.cave_roof_stuff(i, Default::default()) } else { None };
+        let of = cave.unwrap_or(surface);
         let by = damage as f32 * self.surface_bite(of) * ROOF;
         if by <= 0. { return false; }
         let h = top - self.floor.ground[i];
         if beam.is_some() { self.beam_worn(tx, ty, by); }
+        else if cave.is_some() { self.cave_roof_bitten(i, (by / crate::masonry::stands(of)).smaller(AT_MOST)); }
         else if !self.bay_worn(i, by) { self.say("Rock, as far up as it goes. A crumb of it comes down."); }
         if self.digs() > 0. { self.point_wears(of); }
         self.struck_stuff(of, tx, ty, h - 0.05, damage);

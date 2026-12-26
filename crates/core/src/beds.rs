@@ -14,7 +14,7 @@
 use gem_matter::same::Same;
 use gem_matter::same::Alike;
 use crate::layers;
-use crate::lie::{Lie, Stands, Whole};
+use crate::lie::{Lie, Stands, Whole, cell};
 use crate::links::NearbyFloors;
 use crate::map::*;
 use crate::places::PlaceId;
@@ -470,7 +470,13 @@ impl Beds {
     }
     /// That much of its lowest bed is a lump in the air now.
     fn lets_go(&mut self, c: u32, k: usize) -> Ground {
-        let thick = self.pieces[k].thick;
+        let of = self.release(c, self.pieces[k].thick, true);
+        (self.pieces[k].over, self.pieces[k].goes, self.pieces[k].bends) = (0, 0, 0);
+        of
+    }
+
+    /// What came away now falls with the same material and volume it had in the ground.
+    fn release(&mut self, c: u32, thick: i32, strikes: bool) -> Ground {
         let col = &mut self.cols[c as usize];
         let b = col[0];
         col[0].lo += thick;
@@ -483,11 +489,10 @@ impl Beds {
             // There is only so much in the air: the rest is down with it.
             if self.lumps.len() >= FALLING { let on = self.quarter(c, part); self.falls_on(&on, b.of, n); continue; }
             let waits = (gem_matter::hash(c * 4 + part as u32 + self.beat * 977) * APART as f32) as i32;
-            self.lumps.push(Lump { col: c, part, of: b.of, much: n, thick, z: b.lo * TILE, v: 0, waits, strikes: part == 0 });
+            self.lumps.push(Lump { col: c, part, of: b.of, much: n, thick, z: b.lo * TILE, v: 0, waits, strikes: strikes && part == 0 });
         }
-        (self.pieces[k].over, self.pieces[k].goes, self.pieces[k].bends) = (0, 0, 0);
         self.roof[c as usize] = self.under(c);
-        (self.look, self.rev) = (true, self.rev + 1);
+        (self.look, self.still, self.rev) = (true, false, self.rev + 1);
         b.of
     }
     fn quarter(&self, c: u32, part: u8) -> [usize; CELLS / 4] {
@@ -621,9 +626,12 @@ impl Country<'_> {
     /// What lies over a tile of the lowest. Over a wall it lies as high as over the roof beside it, which is that of `by`.
     fn over(&self, whole: &Whole, i: usize, by: usize) -> Over {
         let (own, here) = (self.own(), self.lies[self.lies.len() - 1]);
-        let floor = z_of(own.ceil[if own.tiles[i].open() { i } else { by }]) + ROOF;
+        let z = own.ceil[if own.tiles[i].open() { i } else { by }];
+        let bare = own.wild(i as i32 % own.w, i as i32 / own.w);
+        let floor = z_of(z) + if bare { 0 } else { ROOF };
+        let start = if bare { cell(z) } else { floor.div_euclid(TILE / lie::CELLS) };
         let (a, b) = here.over(i as i32 % own.w, i as i32 / own.w);
-        let (runs, sky) = truly(whole, &self.land, (a * lie::CELLS + lie::CELLS / 2, b * lie::CELLS + lie::CELLS / 2), here.nought + floor.div_euclid(TILE / lie::CELLS));
+        let (runs, sky) = truly(whole, &self.land, (a * lie::CELLS + lie::CELLS / 2, b * lie::CELLS + lie::CELLS / 2), here.nought + start);
         Over::of(&runs, here.nought, floor, sky)
     }
 }
@@ -698,6 +706,42 @@ impl World {
         };
         self.floor.ground_known(&tiles, |_| cols.next().expect("a survey for every new tile"));
     }
+    /// The first bed taking an overhead strike in a cave.
+    pub(crate) fn cave_roof_stuff(&mut self, tile: usize, nearby: NearbyFloors<'_>) -> Option<Stuff> {
+        let (x, y) = (tile as i32 % self.floor.w, tile as i32 / self.floor.w);
+        if !self.floor.wild(x, y) || self.floor.ceil[tile] >= crate::land::SKY
+            || self.floor.roof_holes.binary_search(&tile).is_ok() || crate::picks::shuts(&self.floor, tile)
+        { return None; }
+        self.ground_learnt(tile, nearby);
+        let c = self.floor.beds.col(x, y)?;
+        // An older survey may have reserved a thickness for masonry over bare rock.
+        if !self.floor.beds.open(x, y) && self.floor.beds.under(c) > z_of(self.floor.ceil[tile]) {
+            let seed = self.seed;
+            let over = { let country = self.country(nearby); country.over(&country.whole(seed), tile, tile) };
+            let b = &mut self.floor.beds;
+            (b.cols[c as usize], b.tops[c as usize], b.water[c as usize], b.sky[c as usize]) = (over.beds, over.top, over.water, over.sky);
+            (b.look, b.still, b.rev) = (true, false, b.rev + 1);
+        }
+        self.floor.beds.over(x, y).first().map(|b| b.of.row().stuff)
+    }
+    /// Take a share of the exposed bed. The next bed remains on its own supports.
+    pub(crate) fn cave_roof_bitten(&mut self, tile: usize, by: f32) {
+        let (x, y) = (tile as i32 % self.floor.w, tile as i32 / self.floor.w);
+        let beds = &mut self.floor.beds;
+        let Some(c) = beds.col(x, y) else { return };
+        let Some(b) = beds.cols[c as usize].first() else { return };
+        let thick = z_of(by).smaller(b.hi - b.lo);
+        if thick <= 0 { return; }
+        if !beds.open(x, y) { beds.opens(x, y); }
+        beds.release(c, thick, false);
+        self.bed_exposed(c, tile);
+    }
+    fn bed_exposed(&mut self, c: u32, tile: usize) {
+        self.floor.tall = true;
+        self.floor.ceil[tile] = self.floor.beds.under(c) as f32 / TILE as f32;
+        self.floor.opened.push(tile);
+        if !self.sim.dirty { self.sim.dirty = self.walk_changed_at(tile); }
+    }
     pub(crate) fn beds_step(&mut self) {
         if self.floor.beds.none() { return; }
         self.beds_propped();
@@ -723,9 +767,7 @@ impl World {
                 Does::Goes(c, of) => { let (x, y, i) = place(self, c); self.beds_crumble(x, y, self.floor.ceil[i], of, CRUMBS, i as u32); }
                 Does::Opens(c) => {
                     let (_, _, i) = place(self, c);
-                    self.floor.ceil[i] = self.floor.beds.under(c) as f32 / TILE as f32;
-                    self.floor.opened.push(i);
-                    if !self.sim.dirty { self.sim.dirty = self.walk_changed_at(i); }
+                    self.bed_exposed(c, i);
                 }
                 Does::Holds(c) => {
                     let (x, y, i) = place(self, c);

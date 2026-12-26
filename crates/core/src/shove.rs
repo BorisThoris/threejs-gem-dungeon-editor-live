@@ -48,9 +48,13 @@ impl World {
                 // A deck between the blast and the ceiling shields the bay.
                 if left <= 0. || self.floor.roof_over(x, y, height) < roof { continue; }
                 let beam = self.beam_over(x, y).map(|b| b.0);
-                let of = beam.unwrap_or_else(|| self.floor.faced(i));
+                let laid = beam.or_else(|| self.floor.paving_stuff(x, y, true));
+                let cave = if laid.is_none() { self.cave_roof_stuff(i, nearby) } else { None };
+                let of = laid.or(cave).unwrap_or_else(|| self.floor.faced(i));
                 let by = (ROOF_BITE * left * stone / crate::masonry::blast_stands(of)).smaller(ROOF_BITE);
-                if beam.is_some() { self.beam_worn(x, y, by); } else { self.bay_worn(i, by); }
+                if beam.is_some() { self.beam_worn(x, y, by); }
+                else if cave.is_some() { self.cave_roof_bitten(i, by); }
+                else { self.bay_worn(i, by); }
             }
         }
     }

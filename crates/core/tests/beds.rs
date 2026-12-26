@@ -6,6 +6,61 @@ use gem_core::*;
 
 const ALL: (i32, i32, i32, i32) = (3, 3, 13, 11);
 const SMALL: (i32, i32, i32, i32) = (8, 5, 11, 8);
+
+#[test]
+fn picks_and_bombs_can_excavate_a_generated_cave_roof() {
+    use gem_core::tuning::{EYE_H, FLOORS};
+    use gem_matter::breaks::Breaks;
+    let (mut w, x, y, tile, pitch) = (0..12).find_map(|seed| {
+        let w = World::lab_on(Floor::generate(seed, FLOORS, Options::default()));
+        let f = &w.floor;
+        (0..f.tiles.len()).find_map(|i| {
+            let (x, y) = (i as i32 % f.w, i as i32 / f.w);
+            if x < 2 { return None; }
+            let (tx, ty) = (x as f32 + 0.5, y as f32 + 0.5);
+            let open = |x| {
+                let i = (y * f.w + x) as usize;
+                f.wild(x, y) && f.tiles[i].open() && f.flags[i] & SOLID == 0 && f.door_at[i] < 0 && f.deck_over(i).is_none()
+                    && !f.things.iter().any(|t| !t.gone && f.idx(t.x, t.y) == i)
+            };
+            if !open(x) || !open(x - 1) || f.ceil_at(tx - 1., ty) < f.ceil[i] - 0.1 { return None; }
+            let rise = f.ceil[i] - f.ground_at(tx - 1., ty) - EYE_H + 0.1;
+            let of = f.rock_at(tx, ty, f.ceil[i] + 0.05);
+            ((0.3..1.5).contains(&rise) && matches!(of.breaks(), Breaks::Blocks | Breaks::Shatters))
+                .then_some((tx, ty, i, rise.atan()))
+        }).map(|(x, y, i, pitch)| (w, x, y, i, pitch))
+    }).expect("a reachable roof in a generated cave");
+    w.mobs.clear();
+    w.lab_stand(x - 1., y);
+    w.lab_pick();
+    let mut bombed = w.clone();
+    let before = w.floor.ceil[tile];
+    let p = [x, y, before + 0.005];
+    assert!(w.floor.stands_at(p).is_some());
+    let aim = Input { aim: Some(0.), pitch, ..Default::default() };
+    w.step(&Input { attack: true, ..aim });
+    for _ in 0..53 { w.step(&aim); }
+    let after = w.floor.ceil[tile];
+    assert!(after > before, "the pick should remove some of the cave roof: {} ({before} to {after})", w.notice);
+    bombed.player.safe_until = f32::MAX;
+    bombed.lab_bomb(x, y);
+    for _ in 0..53 { bombed.step(&Input::default()); }
+    assert!(bombed.floor.ceil[tile] > before, "the blast should cut the cave roof as well");
+    for mut w in [w, bombed] {
+        assert!(w.floor.stands_at(p).is_none(), "the cut is open");
+        assert!(Ground::ALL.iter().any(|&of| w.floor.beds.books(of).0 > 0), "the material entered the beds' books");
+        for of in Ground::ALL { let (cut, kept) = w.floor.beds.books(of); assert_eq!(cut, kept, "{of:?}"); }
+        let mut back = World::resume(&w.save_exact()).expect("the excavated cave saves");
+        assert_eq!(back.floor.ceil[tile], w.floor.ceil[tile]);
+        assert!(back.floor.stands_at(p).is_none());
+        for of in Ground::ALL { assert_eq!(back.floor.beds.books(of), w.floor.beds.books(of)); }
+        for _ in 0..120 { w.step(&Input::default()); back.step(&Input::default()); }
+        let received = |w: &World| Ground::ALL.map(|of| w.floor.beds.given(of));
+        assert!(received(&w).iter().any(|&much| much > 0), "the excavated rock came down into the heaps");
+        assert_eq!(received(&back), received(&w), "reloading preserves how the debris settles");
+    }
+}
+
 /// A room under so much ground, and its roof gone from there to there.
 fn under(beds: &[(Ground, f32)], hole: (i32, i32, i32, i32), props: &[(f32, f32)]) -> World { wet(beds, None, hole, props) }
 fn wet(beds: &[(Ground, f32)], water: Option<(f32, f32)>, hole: (i32, i32, i32, i32), props: &[(f32, f32)]) -> World {
