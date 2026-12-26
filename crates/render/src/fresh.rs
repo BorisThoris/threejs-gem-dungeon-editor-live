@@ -14,7 +14,7 @@ pub(crate) fn strict() -> bool { FRESH.get().is_some() }
 
 macro_rules! files { ($($f:literal)+) => { [$(($f, include_str!(concat!("shaders/", $f, ".wgsl")))),+] } }
 /// Every file there is, as it was built in.
-const FILES: [(&str, &str); 31] = files!["above" "air" "bloom" "clouds" "common" "compose" "dug" "ether_copy" "ether_mote" "ether_pour" "final" "fx" "grain" "grass" "hand" "high_floor" "land" "level" "level_floor" "light" "reach" "rock" "roof" "sky" "sprite" "stream" "swarm_draw" "swarm_step" "ui" "weather" "window"];
+const FILES: [(&str, &str); 31] = files!["above" "air" "bloom" "clouds" "common" "compose" "dug" "ether_copy" "ether_mote" "ether_pour" "final" "fx" "grain" "grass" "hand" "high_floor" "hole" "land" "level" "level_floor" "light" "reach" "rock" "roof" "sky" "stream" "swarm_draw" "swarm_step" "ui" "weather" "window"];
 /// Which files a shader was put together from, read off its text: so whoever adds one says it once, in `SHADERS`.
 fn parts(name: &str, mut baked: &str) -> Vec<&'static str> {
     let mut out = vec![];
@@ -90,7 +90,14 @@ mod tests {
     use super::*;
 
     #[test]
-    fn the_files_are_the_shaders_that_were_built_in() { assert_eq!(from(Path::new(env!("CARGO_MANIFEST_DIR")).ancestors().nth(2).unwrap()), Ok(vec![])); }
+    fn the_files_are_the_shaders_that_were_built_in() {
+        let root = Path::new(env!("CARGO_MANIFEST_DIR"));
+        let mut disk: Vec<_> = std::fs::read_dir(root.join("src/shaders")).unwrap().map(|e| e.unwrap().path())
+            .filter(|p| p.extension().is_some_and(|s| s == "wgsl")).map(|p| p.file_stem().unwrap().to_string_lossy().into_owned()).collect();
+        disk.sort();
+        assert_eq!(disk, FILES.map(|(name, _)| name));
+        assert_eq!(from(root.ancestors().nth(2).unwrap()), Ok(vec![]));
+    }
 
     /// In any of the files, and whether it is the grammar that is wrong or the sense.
     #[test]

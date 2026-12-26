@@ -467,16 +467,14 @@ impl Renderer {
 
         // --- one buffer for every instance
         self.bytes.clear();
-        self.bytes.extend_from_slice(bytemuck::cast_slice(&self.scene.stamps));
-        let a = self.bytes.len() as u64;
         self.bytes.extend_from_slice(bytemuck::cast_slice(&self.scene.glows));
-        let b = self.bytes.len() as u64;
+        let marks_at = self.bytes.len() as u64;
         self.bytes.extend_from_slice(bytemuck::cast_slice(&self.scene.marks));
-        let c = self.bytes.len() as u64;
+        let grips_at = self.bytes.len() as u64;
         self.bytes.extend_from_slice(bytemuck::cast_slice(&self.hands.grips));
-        let d = self.bytes.len() as u64;
+        let ui_at = self.bytes.len() as u64;
         self.lay_out(ui);
-        let grains = self.bytes.len() as u64;
+        let grains_at = self.bytes.len() as u64;
         self.bytes.extend_from_slice(bytemuck::cast_slice(&self.grains.live));
         self.hole_at = self.bytes.len() as u64;
         if let Some(g) = &self.guest { for o in g.opens() { self.bytes.extend_from_slice(bytemuck::cast_slice(&o)); } }
@@ -530,8 +528,8 @@ impl Renderer {
         self.gpu.queue.write_buffer(&self.gpu.globals, 0, bytemuck::bytes_of(&globals));
         self.title = title;
 
-        let counts = [self.scene.stamps.len(), self.scene.glows.len(), self.scene.marks.len(), self.hands.grips.len(), ui.quads.len()].map(|n| n as u32);
-        let outcome = self.show([a, b, c, d, grains], counts)?;
+        let counts = [self.scene.glows.len(), self.scene.marks.len(), self.hands.grips.len(), ui.quads.len()].map(|n| n as u32);
+        let outcome = self.show([marks_at, grips_at, ui_at, grains_at], counts)?;
         #[cfg(not(target_arch = "wasm32"))]
         {
             self.cpu_ms += (started.elapsed().as_secs_f32() * 1000. - self.stood - self.cpu_ms) * 0.05;
@@ -580,11 +578,11 @@ impl Renderer {
         };
         self.gpu.queue.write_buffer(&self.gpu.globals, 0, bytemuck::bytes_of(&globals));
         self.bare = self.ahead(ui.screen, None, dt);
-        self.show([0, 0, 0, 0, self.bytes.len() as u64], [0, 0, 0, 0, ui.quads.len() as u32])
+        self.show([0, 0, 0, self.bytes.len() as u64], [0, 0, 0, ui.quads.len() as u32])
     }
 
     /// Onto the window.
-    fn show(&mut self, at: [u64; 5], counts: [u32; 5]) -> Result<Frame, String> {
+    fn show(&mut self, at: [u64; 4], counts: [u32; 4]) -> Result<Frame, String> {
         #[cfg(not(target_arch = "wasm32"))]
         let asked = std::time::Instant::now();
         if self.faults.lost()? { return Ok(Frame::DeviceLost); }
@@ -644,8 +642,10 @@ impl Renderer {
         !title && self.gpu.to_make(|k| these(k) && !k.low()).is_some()
     }
 
-    fn record(&mut self, window: &TextureView, at: [u64; 5], mut n: [u32; 5]) {
-        if self.bare { (n[1], n[2]) = (0, 0); }
+    fn record(&mut self, window: &TextureView, at: [u64; 4], counts: [u32; 4]) {
+        let [marks_at, grips_at, ui_at, grains_at] = at;
+        let [mut glows, mut marks, grips, quads] = counts;
+        if self.bare { (glows, marks) = (0, 0); }
         let high = !self.level.highs.is_empty();
         let timed = self.gpu.clock.as_mut().is_some_and(|c| c.due());
         let (g, t) = (&self.gpu, &self.targets);
@@ -668,18 +668,15 @@ impl Renderer {
             only(&mut p, 1);
             // Of a place behind a hole only what the hole shows: no light falls where nothing was drawn.
             if let Some(o) = &self.guest { let n = o.sight.open.len(); p.set_pipeline(g.opening()); p.set_vertex_buffer(0, g.instances.slice(self.hole_at..self.hole_at + 20 * n as u64)); p.draw(0..6, 0..n as u32); draws += 1; }
-            // Bodies first, then pictures: what stands in front of the floor saves shading the floor behind it.
-            p.set_pipeline(&g.pipes.grain);
+            // Bodies first: what stands in front of the floor saves shading the floor behind it.
             let live = self.grains.live.len() as u32;
-            if live > 0 { p.set_vertex_buffer(0, g.instances.slice(at[4]..)); p.draw(0..6, 0..live); draws += 1; }
+            if live > 0 { p.set_pipeline(&g.pipes.grain); p.set_vertex_buffer(0, g.instances.slice(grains_at..)); p.draw(0..6, 0..live); draws += 1; }
             if let (Some(card), true) = (self.grains.card(), self.grains.posed > 0) {
                 p.set_pipeline(&g.pipes.body);
                 p.set_bind_group(2, card, &[]);
                 p.draw(0..6, 0..self.grains.posed);
                 draws += 1;
-                p.set_pipeline(&g.pipes.grain);
             }
-            if n[0] > 0 { p.set_pipeline(&g.pipes.sprite); p.set_vertex_buffer(0, g.instances.slice(..at[0])); p.draw(0..6, 0..n[0]); draws += 1; }
             if g.blades.1 > 0 { p.set_pipeline(&g.pipes.grass); p.set_vertex_buffer(0, g.blades.0.slice(..)); p.draw(0..12, 0..g.blades.1); draws += 1; }
             let [built, dug] = g.heaps.1;
             for (k, own) in [(level::Program::Built, 0..built), (level::Program::Dug, built..built + dug)] { if !own.is_empty() && !self.bare { p.set_pipeline(g.slabs_by(k)); p.set_vertex_buffer(0, g.heaps.0.slice(..)); p.draw(0..6, own); draws += 1; } }
@@ -691,11 +688,11 @@ impl Renderer {
             p.set_bind_group(0, &g.common, &[]);
             p.set_bind_group(1, &t.to_light, &[]);
             only(&mut p, t.div.1);
-            if n[1] > 0 { p.set_pipeline(if high { &g.pipes.light } else { g.late(Late::LightLow) }); p.set_vertex_buffer(0, g.instances.slice(at[0]..at[1])); p.draw(0..6, 0..n[1]); draws += 1; }
+            if glows > 0 { p.set_pipeline(if high { &g.pipes.light } else { g.late(Late::LightLow) }); p.set_vertex_buffer(0, g.instances.slice(..marks_at)); p.draw(0..6, 0..glows); draws += 1; }
         }
         // Under a lens there is no air to see.
         let air = g.air().filter(|_| self.lens == Lens::Off && !self.bare && self.air.any());
-        if let Some([veil, lamp, ..]) = air { draws += air::gather(&mut e, g, t, [veil, if high { lamp } else { g.late(Late::AirLow) }], self.aired, g.instances.slice(at[0]..at[1]), n[1], self.air, |p| only(p, t.sizes.air)); }
+        if let Some([veil, lamp, ..]) = air { draws += air::gather(&mut e, g, t, [veil, if high { lamp } else { g.late(Late::AirLow) }], self.aired, g.instances.slice(..), glows, self.air, |p| only(p, t.sizes.air)); }
         {
             let mut p = e.begin_render_pass(&RenderPassDescriptor {
                 label: Some("scene"), color_attachments: &[clear(&t.scene, black)],
@@ -719,9 +716,9 @@ impl Renderer {
                 draws += 1;
             }
             if let Some([.., lay, speck]) = air { draws += air::lay(&mut p, t, [lay, speck], self.air); }
-            if n[2] > 0 { p.set_pipeline(if high { &g.pipes.fx } else { g.late(Late::FxLow) }); p.set_vertex_buffer(0, g.instances.slice(at[1]..at[2])); p.draw(0..6, 0..n[2]); draws += 1; }
+            if marks > 0 { p.set_pipeline(if high { &g.pipes.fx } else { g.late(Late::FxLow) }); p.set_vertex_buffer(0, g.instances.slice(marks_at..grips_at)); p.draw(0..6, 0..marks); draws += 1; }
             draws += self.ether.in_world(&mut p);
-            if n[3] > 0 { p.set_pipeline(g.late(Late::Hand)); p.set_vertex_buffer(0, g.instances.slice(at[2]..at[3])); p.draw(0..6, 0..n[3]); draws += 1; }
+            if grips > 0 { p.set_pipeline(g.late(Late::Hand)); p.set_vertex_buffer(0, g.instances.slice(grips_at..ui_at)); p.draw(0..6, 0..grips); draws += 1; }
         }
         if covers.is_some() { g.queue.submit([e.finish()]); self.draws = draws; return; }
         let steps = [(&g.pipes.pick, 0, 0), (&g.pipes.down, 1, 1)];
@@ -740,7 +737,7 @@ impl Renderer {
             p.set_pipeline(&g.pipes.finish);
             p.draw(0..6, 0..1);
             draws += 1;
-            if n[4] > 0 { p.set_pipeline(&g.pipes.ui); p.set_vertex_buffer(0, g.instances.slice(at[3]..)); p.draw(0..6, 0..n[4]); draws += 1; }
+            if quads > 0 { p.set_pipeline(&g.pipes.ui); p.set_vertex_buffer(0, g.instances.slice(ui_at..grains_at)); p.draw(0..6, 0..quads); draws += 1; }
             draws += self.ether.in_glass(&mut p, t);
         }
         draws += self.ether.bend(&mut e, g, t);
@@ -757,7 +754,7 @@ impl Renderer {
         if timed { if let Some(c) = &g.clock { c.fetch(); } }
         if self.offscreen.is_some() { let _ = g.device.poll(PollType::Poll); }
         self.draws = draws;
-        self.count = g.slabs.1.iter().map(|r| r.len() as u32).sum::<u32>() + n.iter().sum::<u32>() + self.grains.live.len() as u32 + self.grains.posed;
+        self.count = g.slabs.1.iter().map(|r| r.len() as u32).sum::<u32>() + glows + marks + grips + quads + self.grains.live.len() as u32 + self.grains.posed;
     }
 
     /// A pour that has begun since this was last asked, once: what kind (0 boot, 1 menu bend, 2 descend, 3 new floor, 4 sag and

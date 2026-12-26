@@ -1,7 +1,7 @@
 //! The device and everything that lives on it: pipelines, textures, one vertex buffer refilled each frame.
 //!
 //! Seven kinds of thing are drawn, each one instanced draw of quads whose corners come from the vertex index:
-//! slabs (the floor), dots (grains: whatever has a body), stamps (pictures on walls and ground), glows (lights), marks (effects), grips (hands) and the interface's quads.
+//! slabs (the floor), dots (grains: whatever has a body), glows (lights), marks (effects), grips (hands) and the interface's quads.
 
 use crate::fx::Mark;
 use crate::level::{MAP, Program, Slab};
@@ -10,7 +10,7 @@ use crate::grass::Blade;
 use crate::hands::Grip;
 use crate::pages::{self, Pages};
 use crate::quality::Sizes;
-use crate::scene::{Glow, Stamp};
+use crate::scene::Glow;
 use crate::streams::Skin;
 use bytemuck::{Pod, Zeroable};
 use std::rc::Rc;
@@ -40,8 +40,8 @@ pub const PICTURE: TextureFormat = TextureFormat::Rgba8Unorm;
 
 macro_rules! wgsl { ($($f:literal),+) => { concat!($(include_str!(concat!("shaders/", $f, ".wgsl")), "\n"),+) } }
 /// Name, source, and the entry points a pipeline uses; the tests translate the same list to GLSL.
-pub const SHADERS: [(&str, &str); 19] = [
-    ("level", wgsl!("common", "weather", "level", "land", "rock", "dug")), ("sprite", wgsl!("common", "sprite")), ("light", wgsl!("common", "high_floor", "reach", "light")), ("compose", wgsl!("common", "roof", "compose")),
+pub const SHADERS: [(&str, &str); 18] = [
+    ("level", wgsl!("common", "weather", "level", "land", "rock", "dug")), ("light", wgsl!("common", "high_floor", "reach", "light")), ("compose", wgsl!("common", "roof", "compose")),
     ("fx", wgsl!("common", "high_floor", "reach", "fx")), ("bloom", wgsl!("common", "bloom")), ("final", wgsl!("common", "final")), ("ui", wgsl!("common", "ui")), ("hand", wgsl!("common", "hand")), ("window", wgsl!("common", "window")), ("grain", wgsl!("common", "grain")),
     ("grass", wgsl!("common", "grass")), ("air", wgsl!("common", "high_floor", "reach", "air")), ("hole", wgsl!("common", "hole")),
     ("compose above", wgsl!("common", "clouds", "sky", "weather", "above", "compose")),
@@ -69,7 +69,7 @@ impl Late {
     /// What walks to a lamp on floors without great heights only. Nobody waits for it: see `Gpu::low`.
     pub fn low(self) -> bool { matches!(self, Late::LightLow | Late::FxLow | Late::AirLow) }
     /// The place of its text in `SHADERS`.
-    pub fn place(self) -> usize { match self { Late::Land | Late::Cave | Late::Dug | Late::Box => 0, Late::Hand => HAND, Late::Compose => 3, Late::Stream | Late::Fall | Late::Soak | Late::Pour | Late::Heave => SHADERS.len() - 1, _ => ABOVE + self as usize } }
+    pub fn place(self) -> usize { match self { Late::Land | Late::Cave | Late::Dug | Late::Box => 0, Late::Hand => HAND, Late::Compose => 2, Late::Stream | Late::Fall | Late::Soak | Late::Pour | Late::Heave => SHADERS.len() - 1, _ => ABOVE + self as usize } }
 }
 
 /// Likewise one of those that pour ether, which look after themselves.
@@ -82,13 +82,13 @@ fn read<'a>(texts: &'a Texts, d: &Device, k: usize) -> &'a ShaderModule {
 }
 
 /// Its place in `SHADERS`.
-const HAND: usize = 8;
-const AIR: usize = 12;
-const HOLE: usize = 13;
+const HAND: usize = 7;
+const AIR: usize = 11;
+const HOLE: usize = 12;
 
 #[derive(Clone)]
 pub struct Pipes {
-    pub level: RenderPipeline, pub grain: RenderPipeline, pub body: RenderPipeline, pub sprite: RenderPipeline, pub light: RenderPipeline, pub fx: RenderPipeline,
+    pub level: RenderPipeline, pub grain: RenderPipeline, pub body: RenderPipeline, pub light: RenderPipeline, pub fx: RenderPipeline,
     pub pick: RenderPipeline, pub down: RenderPipeline, pub finish: RenderPipeline, pub ui: RenderPipeline, pub window: RenderPipeline,
     pub grass: RenderPipeline,
 }
@@ -420,22 +420,21 @@ impl Gpu {
         let posed = d.create_pipeline_layout(&PipelineLayoutDescriptor { label: Some("bodies"), bind_group_layouts: &[Some(&shared), Some(&group), Some(&bodies)], immediate_size: 0 });
         let body = d.create_render_pipeline(&RenderPipelineDescriptor {
             label: Some("body"), layout: Some(&posed),
-            vertex: VertexState { module: m(10), entry_point: Some("vs_body"), compilation_options: Default::default(), buffers: &[] },
-            fragment: Some(FragmentState { module: m(10), entry_point: Some("fs"), compilation_options: Default::default(), targets: &gbuffer }),
+            vertex: VertexState { module: m(9), entry_point: Some("vs_body"), compilation_options: Default::default(), buffers: &[] },
+            fragment: Some(FragmentState { module: m(9), entry_point: Some("fs"), compilation_options: Default::default(), targets: &gbuffer }),
             primitive: PrimitiveState::default(), depth_stencil: depth(true, CompareFunction::Less), multisample: MultisampleState::default(), multiview_mask: None, cache: None,
         });
         let pipes = Pipes { body,
-            grass: pipe("grass", m(11), "fs", &[inst(size_of::<Blade>(), &vertex_attr_array![0 => Float32x4, 1 => Unorm8x4, 2 => Unorm8x4])], &gbuffer, depth(true, CompareFunction::Less)),
+            grass: pipe("grass", m(10), "fs", &[inst(size_of::<Blade>(), &vertex_attr_array![0 => Float32x4, 1 => Unorm8x4, 2 => Unorm8x4])], &gbuffer, depth(true, CompareFunction::Less)),
             level: laying(d, &layout, m(0), "fs"),
-            sprite: pipe("sprite", m(1), "fs", &[inst(size_of::<Stamp>(), &vertex_attr_array![0 => Float32x3, 1 => Float32x2, 2 => Uint16x4, 3 => Sint16x2, 4 => Unorm8x4, 5 => Unorm8x4])], &gbuffer, depth(true, CompareFunction::LessEqual)),
-            grain: pipe("grain", m(10), "fs", &[inst(size_of::<Dot>(), &vertex_attr_array![0 => Uint16x4, 1 => Unorm8x4, 2 => Uint8x4])], &gbuffer, depth(true, CompareFunction::Less)),
-            light: lamps(d, &layout, "light", m(2), hdr),
-            fx: effects(d, &layout, m(4), hdr),
-            pick: pipe("bloom pick", m(5), "pick", &[], &[plain(hdr)], None),
-            down: pipe("bloom down", m(5), "down", &[], &[plain(hdr)], None),
-            finish: pipe("final", m(6), "fs", &[], &[plain(PICTURE)], None),
-            window: pipe("window", m(9), "fs", &[], &[plain(out)], None),
-            ui: pipe("ui", m(7), "fs", &[inst(size_of::<UiQuad>(), &vertex_attr_array![0 => Float32x4, 1 => Float32x4, 2 => Unorm8x4, 3 => Uint8x4])], &[blend(PICTURE, BlendFactor::SrcAlpha, BlendFactor::OneMinusSrcAlpha)], None),
+            grain: pipe("grain", m(9), "fs", &[inst(size_of::<Dot>(), &vertex_attr_array![0 => Uint16x4, 1 => Unorm8x4, 2 => Uint8x4])], &gbuffer, depth(true, CompareFunction::Less)),
+            light: lamps(d, &layout, "light", m(1), hdr),
+            fx: effects(d, &layout, m(3), hdr),
+            pick: pipe("bloom pick", m(4), "pick", &[], &[plain(hdr)], None),
+            down: pipe("bloom down", m(4), "down", &[], &[plain(hdr)], None),
+            finish: pipe("final", m(5), "fs", &[], &[plain(PICTURE)], None),
+            window: pipe("window", m(8), "fs", &[], &[plain(out)], None),
+            ui: pipe("ui", m(6), "fs", &[inst(size_of::<UiQuad>(), &vertex_attr_array![0 => Float32x4, 1 => Float32x4, 2 => Unorm8x4, 3 => Uint8x4])], &[blend(PICTURE, BlendFactor::SrcAlpha, BlendFactor::OneMinusSrcAlpha)], None),
         };
 
         // Up close every texel is a hard square; far off, smaller pictures stand in and nothing sparkles.
@@ -638,5 +637,12 @@ mod tests {
         for (name, s) in [("grain", include_str!("shaders/grain.wgsl")), ("swarm_draw", include_str!("shaders/swarm_draw.wgsl")), ("swarm_step", include_str!("shaders/swarm_step.wgsl")), ("ether_pour", include_str!("shaders/ether_pour.wgsl"))] {
             assert!(shared + pictures(s, 2) <= 16, "{name} is laid out for {} pictures", shared + pictures(s, 2));
         }
+    }
+
+    #[test]
+    fn shader_slots_match_the_pipeline_modules() {
+        assert_eq!(SHADERS[..ABOVE].iter().map(|m| m.0).collect::<Vec<_>>(),
+            ["level", "light", "compose", "fx", "bloom", "final", "ui", "hand", "window", "grain", "grass", "air", "hole"]);
+        assert_eq!([HAND, AIR, HOLE].map(|i| SHADERS[i].0), ["hand", "air", "hole"]);
     }
 }

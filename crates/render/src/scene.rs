@@ -31,9 +31,6 @@ use std::f32::consts::{FRAC_PI_2, PI, TAU};
 
 #[derive(Clone, Copy, Pod, Zeroable)]
 #[repr(C)]
-pub struct Stamp { pos: [f32; 3], turn: [f32; 2], rect: [u16; 4], anchor: [i16; 2], tint: [u8; 4], extra: [u8; 4] }
-#[derive(Clone, Copy, Pod, Zeroable)]
-#[repr(C)]
 pub struct Glow { pub at: [f32; 4], pub color: [f32; 4], /// Where on the picture it can fall.
     pub cover: [f32; 4], /// Out to where it is worked out: `beside`.
     pub ends: f32, /// How many times as strong it is just now as it is on the whole: a flame wavers.
@@ -54,7 +51,7 @@ impl Shot<'_> { /// How far up a door is drawn.
 #[derive(Default)]
 pub struct Scene {
     writing: crate::lime::Writing,
-    pub stamps: Vec<Stamp>, pub glows: Vec<Glow>, pub marks: Vec<Mark>,
+    pub glows: Vec<Glow>, pub marks: Vec<Mark>,
     /// x, y, radius, height of bodies that throw shadows.
     pub movers: [[f32; 4]; 8], /// The height each begins at and how dark its shadow is, by twos.
     pub under: [[f32; 4]; 4], casts: Casts, near: Near, lit: Lit, beside: Beside, flames: Flames, /// Whole furniture that glows.
@@ -106,7 +103,7 @@ impl Scene {
     fn shade(&mut self, x: f32, y: f32, h: f32, r: f32, a: f32) { self.marks.push(ground(1, x, y, h + 0.02, r, [r, r, 0., 0.], [0, 0, 0], 0., a)); }
 
     pub fn build(&mut self, s: &Shot, _gpu: &Gpu, fx: &mut Fx, m: &mut Grains) {
-        self.stamps.clear(); self.glows.clear(); self.marks.clear();
+        self.glows.clear(); self.marks.clear();
         (self.movers, self.under) = ([[0.; 4]; 8], [[0.; 4]; 4]);
         self.near.begin();
         self.fires(s);
