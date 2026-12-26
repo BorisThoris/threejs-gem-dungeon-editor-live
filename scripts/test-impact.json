@@ -32,8 +32,8 @@
     "checks": ["guns/powder_keeps_its_cover_to_the_side_of_the_sight", "save/what_hangs_in_the_air_is_kept"]
   },
   "bow-handling": {
-    "paths": ["crates/core/src/arsenal.rs", "crates/core/src/shafts.rs", "crates/core/tests/arsenal.rs", "crates/matter/src/hands/tools.rs", "crates/render/src/hands.rs", "crates/render/src/camera.rs", "crates/render/src/scene.rs", "crates/game/src/hands.rs", "crates/game/src/shell.rs"],
-    "checks": ["arsenal/let_down_or_release_one_shaft", "arsenal/the_bow_waits_for_a_new_press_after_letting_down"]
+    "paths": ["crates/core/src/arsenal.rs", "crates/core/src/shafts.rs", "crates/core/src/props.rs", "crates/core/src/arms_costs.rs", "crates/core/tests/arsenal.rs", "crates/matter/src/hands/tools.rs", "crates/render/src/hands.rs", "crates/render/src/camera.rs", "crates/render/src/scene.rs", "crates/game/src/hands.rs", "crates/game/src/shell.rs"],
+    "checks": ["arsenal/let_down_or_release_one_shaft", "arsenal/the_bow_waits_for_a_new_press_after_letting_down", "arsenal/the_arrow_can_fly_over_a_crate_and_still_strike_the_pillar_beyond_it", "arsenal/a_point_stays_in_timber_and_is_recovered_once", "arsenal/a_full_draw_leaves_the_arrow_in_the_moving_body"]
   },
   "gun-handling": {
     "paths": ["crates/matter/src/guns.rs", "crates/matter/src/hands.rs", "crates/core/src/ball_line.rs", "crates/core/tests/wield.rs"],

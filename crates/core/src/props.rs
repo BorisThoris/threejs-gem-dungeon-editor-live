@@ -114,6 +114,15 @@ impl World {
     }
     /// A blow on a piece of furniture. It takes out what is nearest to it, as deep as the stuff lets it.
     pub(crate) fn chip(&mut self, i: usize, damage: i32, angle: f32, cut: Cut) {
+        self.chip_with(i, damage, angle, cut, 1.);
+    }
+
+    /// The point takes a narrow bite in timber while leaving its surrounding boards intact.
+    pub(crate) fn chip_arrow(&mut self, i: usize, damage: i32, angle: f32, cut: Cut) {
+        self.chip_with(i, damage, angle, cut, crate::tuning::arms::SHAFT_WOOD_BITE);
+    }
+
+    fn chip_with(&mut self, i: usize, damage: i32, angle: f32, cut: Cut, bite_scale: f32) {
         if in_floor(self.floor.things[i].kind) { return self.trap_chip(i, damage as f32, angle, cut); }
         let t = &self.floor.things[i];
         let (x, y, kind) = (t.x, t.y, t.kind);
@@ -125,7 +134,7 @@ impl World {
         stand(&self.floor.things[i], p.sunk, &mut self.sim.pose);
         let all = p.body.skin.len() as f32;
         let bite = if is_set(kind) { crate::tuning::secrets::SEAM_BITE[crate::secrets::Ore::of(&self.floor.things[i]) as usize] * all } else { crate::shards::bites(f, all) };
-        let share = (damage as f32 * bite / p.body.left.max(1) as f32).smaller(1.);
+        let share = (damage as f32 * bite * bite_scale / p.body.left.max(1) as f32).smaller(1.);
         let share = if kind == ThingKind::Bars { crate::cages::bite(&self.floor.things[i], &p.body, damage) } else { share };
         let blow = Blow { share, cut, push: (angle.cosine(), angle.sine()), at: V(x, y, 0.4), iron: false, built: true, apart: !is_set(kind), weight: 0, who: None };
         // What comes off a basket of coals has them in it, alight.

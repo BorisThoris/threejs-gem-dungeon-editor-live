@@ -132,7 +132,7 @@ keeps its number. On the next stroke the piece must still be free and in reach. 
 **What leaves the hand (`shafts.rs`, `ball_line.rs`).** A shaft carries its head, its speed and any stroke paid for when
 it left. The bow rises beside the sightline as the string takes its weight. Hold Attack to draw and release it to shoot. Hold Guard during the draw to focus the view on keyboard or pad. Lifting Attack still looses the shaft while Guard is down. Kick lets the string down without spending a shaft.
 The string comes forward before the drawing hand and the hand returns below the bow. A full draw sends the shaft farther before it drops.
-It tests the short stretches between where it was and where it goes. Points can lodge in timber or flesh. A hard shot can catch exposed bone, and a shaft in a creature follows the part it struck.
+It tests each short stretch of flight against furniture and bodies as they stand. A shot can go over a crate or through a gap, and strikes the first surface it reaches. A point leaves a narrow wound in wood and can lodge there or in flesh. A hard shot can catch exposed bone, and a shaft in a creature follows the part it struck.
 Hard surfaces turn a shaft away and filled bulbs spill at contact. Use recovers a whole shaft within reach once it lies still.
 The flintlock rises sharply, the blunderbuss puts its weight back against both arms, and the Ram drives low.
 The Bailiff returns quickly between its two shots. The Surveyor stays close to the sight when braced. The Glass Clerk gives a short snap.

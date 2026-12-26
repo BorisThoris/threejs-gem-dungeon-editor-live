@@ -432,3 +432,29 @@ fn the_bow_waits_for_a_new_press_after_letting_down() {
     assert_eq!(seat, 0);
     assert!(draw > 0.8);
 }
+
+#[test]
+fn the_arrow_can_fly_over_a_crate_and_still_strike_the_pillar_beyond_it() {
+    use gem_core::map::ThingKind;
+    let mut w = bay(Bow);
+    for thing in &mut w.floor.things { thing.gone = true; }
+    w.player.arms.arrows = 2;
+    let low = w.floor.add_thing(ThingKind::Crate, 9.5, 6.5, 0).id;
+    let behind = w.floor.add_thing(ThingKind::Pillar, 9.5, 4.5, 0).id;
+    let shoot = |w: &mut World, pitch| {
+        for _ in 0..55 { tick(w, Input { attack: true, pitch, ..Input::default() }); }
+        for _ in 0..23 { tick(w, Input { pitch, ..Input::default() }); }
+        assert!(w.shafts().is_empty());
+    };
+    shoot(&mut w, 0.14);
+    assert!(w.prop(low).is_none() && !w.floor.things[low].gone, "the shaft cleared the top");
+    assert!(w.prop(behind).is_some(), "the shaft kept going into the pillar");
+    let arrow = w.lost.iter().find(|l| l.figure == Figure::Arrow).expect("a shaft after the pillar");
+    assert!(!arrow.rests && arrow.v.1 > 0., "stone turns the shaft away: {:?}, resting {}", arrow.v, arrow.rests);
+    wait(&mut w, 30);
+    shoot(&mut w, -0.3);
+    let crate_body = &w.prop(low).expect("lowering the shot hits the wood").body;
+    assert!(!w.floor.things[low].gone && crate_body.left as usize * 10 >= gem_matter::plan(Figure::Crate).slots.len() * 9,
+        "an arrow takes a small bite from the board");
+    assert!(w.lost.iter().any(|l| l.figure == Figure::Arrow && l.rests && l.at.2 > 0.2 && l.at.1 > 6.5), "the shaft holds in the crate");
+}

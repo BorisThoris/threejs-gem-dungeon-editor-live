@@ -2,10 +2,10 @@
 use gem_matter::same::Same;
 use gem_matter::same::Alike;
 use super::*;
-use crate::{ether::Cut, map::{takes_blows, is_alight, ThingKind}, nav};
+use crate::{contact::Point, ether::Cut, map::{takes_blows, is_alight, ThingKind}, nav};
 use crate::tuning::traps::{ROLL, RELEASE, TURNS};
 use crate::{ether::Body, lost::Lost, takes::Wear};
-use gem_matter::{Part, aim, plan, pose};
+use gem_matter::{Part, Zone, aim, plan, pose};
 use gem_matter::arms::Force;
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -29,6 +29,31 @@ fn arrow_pose(f: Figure, tip: V, direction: V, parts: &mut Vec<Part>) {
 
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 enum Stop { Wall, Loose(usize), Thing(usize), Body(u32), Ground, Spent }
+
+#[derive(Clone, Copy)]
+struct Surface { grain: usize, at: V, stuff: Stuff, anchor: Option<Lodged> }
+
+#[derive(Clone, Copy)]
+struct Impact { stop: Stop, along: f32, surface: Option<Surface> }
+
+fn first_surface(figure: Figure, parts: &[Part], line: Point, base: f32, body: Option<&Body>, mob: Option<(u32, V)>) -> Option<(f32, Surface)> {
+    let line = line.on(base);
+    let shape = plan(figure);
+    let near = shape.grain * crate::tuning::contact::COVER_GRAIN;
+    shape.slots.iter().enumerate().filter_map(|(grain, slot)| {
+        if mob.is_some() && matches!(slot.zone, Zone::Held | Zone::Loose) { return None; }
+        let stuff = match body.filter(|b| !b.skin.is_empty()) {
+            Some(b) => b.skin.get(grain).filter(|s| s.held)?.stuff,
+            None => slot.stuff,
+        };
+        let part = parts.get(slot.part as usize)?;
+        let at = part.put(slot.at);
+        let along = line.enters(at, near * slot.big.larger(0.65))?;
+        let anchor = mob.map(|(id, dir)| Lodged::Mob(id, slot.part as usize, slot.at, part.turn.back(dir)));
+        Some((along, Surface { grain, at: at + V(0., 0., base), stuff, anchor }))
+    }).min_by(|(a, _), (b, _)| a.against(b))
+}
+
 
 impl World {
     pub(crate) fn loose_shaft(&mut self, gun: bool) {
@@ -79,11 +104,14 @@ impl World {
         let a = q.v.1.arctangent2(q.v.0);
         let count = ((q.v.len() * DT / STEP).ceil() as usize).clamp(1, 16);
         let dt = DT / count as f32;
+        let mut parts = vec![];
+        let mut spare = [vec![], vec![]];
         for _ in 0..count {
             let from = q.at;
             let to = from + q.v * dt;
             q.v.2 -= FALL * dt;
-            q.left -= (to - from).len();
+            let span = (to - from).len();
+            q.left -= span;
             let V(x, y, z) = to;
             let d = (x - from.0).hypotenuse(y - from.1);
             let slope = (z - from.2) / d.larger(0.001);
@@ -91,38 +119,67 @@ impl World {
             let ceiling = self.floor.ceil_at(x, y);
             let wall = nav::flight(&self.floor, (from.0, from.1, from.2), a, slope, d);
             let wall = crate::masonry::stops(&self.floor, from.0, from.1, from.2, slope, a, wall).map_or(wall, |m| m.0);
-            let (stop, along) = if self.floor.tile(x, y).open() && (z < ground || z > ceiling) {
-                    let level = if z < ground { ground } else { ceiling };
-                    let dy = z - from.2;
-                    (Some(Stop::Ground), if dy.abs() > 0.001 { ((level - from.2) / dy).clamp(0., 1.) } else { 1. })
-                } else if wall < d || !self.floor.tile(x, y).open() { (Some(Stop::Wall), wall / d.larger(0.001)) }
-                else if let Some((k, u)) = self.piece_between(from, to, 0.) { (Some(Stop::Loose(k)), u) }
-                else if q.left <= 0. { (Some(Stop::Spent), 1.) }
-                else {
-                    let things = self.floor.things.iter().filter(|t| !t.gone && (takes_blows(t.kind) || is_alight(t) || t.kind == ThingKind::Line && q.head == 6) && (t.x - x).hypotenuse(t.y - y) < WIDE && (z - self.floor.foot_of(t)).abs() < LOFT).map(|t| Stop::Thing(t.id));
-                    let mobs = self.mobs.iter().filter(|m| m.fightable() && (m.x - x).hypotenuse(m.y - y) < m.girth() && (0. ..LOFT).contains(&(z - m.z - m.h))).map(|m| Stop::Body(m.id));
-                    (things.chain(mobs).min(), 1.)
-                };
-            if let Some(hit) = stop {
-                q.at = from + (to - from) * along;
-                self.struck_by_shaft(q, hit, a);
+            let mut first: Option<Impact> = None;
+            let mut consider = |stop, along, surface| {
+                if first.is_none_or(|hit| along < hit.along || along == hit.along && stop < hit.stop) {
+                    first = Some(Impact { stop, along, surface });
+                }
+            };
+            let open = self.floor.tile(x, y).open();
+            if wall < d || !open { consider(Stop::Wall, (wall / d.larger(0.001)).clamp(0., 1.), None); }
+            if open && (z < ground || z > ceiling) {
+                let level = if z < ground { ground } else { ceiling };
+                let rise = z - from.2;
+                consider(Stop::Ground, if rise.abs() > 0.001 { ((level - from.2) / rise).clamp(0., 1.) } else { 1. }, None);
+            }
+            if let Some((k, u)) = self.piece_between(from, to, 0.) { consider(Stop::Loose(k), u, None); }
+            if q.left <= 0. { consider(Stop::Spent, (1. + q.left / span.larger(1e-6)).clamp(0., 1.), None); }
+
+            let line = Point::segment(from, to);
+            for t in &self.floor.things {
+                if t.gone || !(takes_blows(t.kind) || is_alight(t) || t.kind == ThingKind::Line && q.head == 6) { continue; }
+                let near = (t.x - x).hypotenuse(t.y - y);
+                let base = self.floor.foot_of(t);
+                if let Some((f, _)) = crate::props::stance(t) {
+                    let shape = plan(f);
+                    // Size is measured across its rest pose. Allow for length and turning.
+                    if near > shape.size.0 + WIDE { continue; }
+                    let prop = self.prop(t.id);
+                    crate::props::stand(t, prop.map_or(0., |p| p.sunk), &mut parts);
+                    if let Some((u, surface)) = first_surface(f, &parts, line, base, prop.map(|p| &p.body), None) {
+                        consider(Stop::Thing(t.id), u, Some(surface));
+                    }
+                } else if near < WIDE && (z - base).abs() < LOFT {
+                    consider(Stop::Thing(t.id), 1., None);
+                }
+            }
+            let direction = (to - from).norm();
+            for m in &self.mobs {
+                if !m.fightable() || (m.x - x).hypotenuse(m.y - y) > m.girth() + WIDE { continue; }
+                m.stand(1., &mut parts, &mut spare);
+                if let Some((u, surface)) = first_surface(m.figure(), &parts, line, m.z, Some(&m.body), Some((m.id, direction))) {
+                    consider(Stop::Body(m.id), u, Some(surface));
+                }
+            }
+            if let Some(hit) = first {
+                q.at = from + (to - from) * hit.along;
+                self.struck_by_shaft(q, hit, a, direction);
                 return false;
             }
             q.at = to;
         }
         true
     }
-    fn struck_by_shaft(&mut self, q: &Shaft, hit: Stop, face: f32) {
+    fn struck_by_shaft(&mut self, q: &Shaft, hit: Impact, face: f32, dir: V) {
         let V(x, y, z) = q.at;
-        let h = z - self.floor.ground_at(x, y);
-        let dir = q.v.norm();
-        let cut = Cut::Ball { eye: V(x, y, h) - dir * WIDE, dir };
+        let cut_at = |base| Cut::Ball { eye: V(x, y, z - base) - dir * WIDE, dir };
+        let cut = cut_at(self.floor.ground_at(x, y));
         let mut lodged = None;
         let mut tip = q.at;
         let points = matches!(q.head, 0 | 1 | 4 | 6);
         let back = q.at + dir * EMBED;
         let prev = self.sim.force.replace(if q.head == 2 { Force::BLUNT } else if q.head == 0 { Force::EDGE } else { Force::POINT });
-        match hit {
+        match hit.stop {
             Stop::Loose(k) if q.head == 6 => {
                 let l = &mut self.lost[k];
                 if let Some(s) = &mut l.shard && !s.rooted && s.tie.is_none() && s.hinge_free() && s.moored == 0 {
@@ -135,9 +192,15 @@ impl World {
                 let t = &self.floor.things[i];
                 if q.head == 6 && t.kind == ThingKind::Line {
                     self.tug_chain(i);
-                } else if takes_blows(t.kind) { self.chip(i, q.damage, face, cut); }
+                } else if takes_blows(t.kind) {
+                    let cut = cut_at(self.floor.foot_of(t));
+                    if points && hit.surface.is_some_and(|s| gem_matter::bank::fibrous(s.stuff)) && !crate::map::in_floor(t.kind) {
+                        self.chip_arrow(i, q.damage, face, cut);
+                    } else { self.chip(i, q.damage, face, cut); }
+                }
                 else if q.head != 3 { self.spill(i, face); }
-                if points && let Some((grain, touch)) = self.arrow_in_prop(i, q.at) {
+                if points && let Some(surface) = hit.surface.filter(|s| penetrable(s.stuff))
+                    && let Some((grain, touch)) = self.arrow_in_prop(i, surface) {
                     tip = touch;
                     lodged = Some(Lodged::Thing(i, grain));
                 }
@@ -145,16 +208,20 @@ impl World {
             Stop::Body(id) => {
                 let mut mobs = std::mem::take(&mut self.mobs);
                 if let Some(m) = mobs.iter_mut().find(|m| m.id == id) {
-                    if points {
-                        if m.body.skin.is_empty() { m.body = Body::of(m.figure(), true, m.body.rev); }
-                        lodged = arrow_in_mob(m, q.at, dir, q.damage >= 3);
+                    if points && let Some(surface) = hit.surface.filter(|s| penetrable(s.stuff) || q.damage >= 3 && s.stuff == Stuff::Bone) {
+                        lodged = surface.anchor;
+                        tip = surface.at;
                     }
                     let before = V(m.x, m.y, m.z + m.h);
-                    self.wound(m, q.damage, face, if q.head == 2 { BRACE } else { RECOVER }, cut);
-                    // The cut can carry away an entire part. The point can hold in what remains beside it.
-                    if let Some(Lodged::Mob(_, part, ..)) = lodged && !holds_part(m, part) {
+                    let events = self.events.len();
+                    self.wound(m, q.damage, face, if q.head == 2 { BRACE } else { RECOVER }, cut_at(m.z));
+                    let blocked = self.events[events..].iter().any(|e| matches!(e.kind, Ev::Blocked | Ev::Splits) && e.mob == Some(m.kind));
+                    if blocked {
+                        lodged = None;
+                        tip = q.at;
+                    } else if let Some(Lodged::Mob(_, part, ..)) = lodged && !holds_part(m, part) {
                         let after = V(m.x, m.y, m.z + m.h);
-                        lodged = arrow_in_mob(m, q.at + (after - before), dir, q.damage >= 3);
+                        lodged = arrow_in_mob(m, tip + (after - before), dir, q.damage >= 3);
                     }
                 }
                 mobs.append(&mut self.mobs); self.mobs = mobs;
@@ -178,22 +245,24 @@ impl World {
         self.noise(x, y, if q.head == 5 { SHOT } else { crate::tuning::noise::HIT }, true);
         let f = Figure::Arrow.look(q.head as usize);
         if !matches!(q.head, 3 | 7 | 8) {
-            let v = if hit == Stop::Spent { q.v * 0.35 } else { dir * -NEAR + V(0., 0., 0.25) };
+            let v = if hit.stop == Stop::Spent { q.v * 0.35 } else { dir * -NEAR + V(0., 0., 0.25) };
             self.put_arrow(f, tip, dir, v, lodged);
         }
     }
 
-    fn arrow_in_prop(&self, id: usize, tip: V) -> Option<(usize, V)> {
+    fn arrow_in_prop(&self, id: usize, hit: Surface) -> Option<(usize, V)> {
         let t = &self.floor.things[id];
         if t.gone { return None; }
         let prop = self.prop(id);
         let mut parts = vec![];
         let f = crate::props::stand(t, prop.map_or(0., |p| p.sunk), &mut parts)?;
         let above = V(0., 0., self.floor.foot_of(t));
-        let (i, slot) = closest_grain(f, &parts, tip - above, |i| prop.is_none_or(|p| p.body.skin.get(i).is_some_and(|s| s.held)))?;
+        let holds = |i: usize| prop.is_none_or(|p| p.body.skin.get(i).is_some_and(|s| s.held));
+        let (i, slot) = if holds(hit.grain) { (hit.grain, plan(f).slots.get(hit.grain)?) }
+            else { closest_grain(f, &parts, hit.at - above, holds)? };
         let stuff = prop.map_or(slot.stuff, |p| p.body.skin[i].stuff);
         let surface = parts[slot.part as usize].put(slot.at) + above;
-        (penetrable(stuff) && (surface - tip).len() < WIDE).then_some((i, surface))
+        (penetrable(stuff) && (surface - hit.at).len() < WIDE).then_some((i, surface))
     }
 
     fn put_arrow(&mut self, f: Figure, tip: V, dir: V, recoil: V, anchor: Option<Lodged>) {

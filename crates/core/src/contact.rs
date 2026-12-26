@@ -89,7 +89,26 @@ struct Eye { at: V, ahead: V, right: V, up: V }
 pub(crate) struct Point { eye: V, dir: V, far: f32 }
 
 impl Point {
-    fn on(self, ground: f32) -> Self { Self { eye: self.eye - V(0., 0., ground), ..self } }
+    pub(crate) fn segment(from: V, to: V) -> Self {
+        let span = to - from;
+        let far = span.len();
+        Self { eye: from, dir: span * (1. / far.larger(1e-6)), far }
+    }
+
+    /// The fraction of the finite segment at which it first enters the sphere.
+    pub(crate) fn enters(self, at: V, radius: f32) -> Option<f32> {
+        let d = at - self.eye;
+        let along = d.dot(self.dir);
+        if along > self.far + radius || along < -radius { return None; }
+        let off = d - self.dir * along;
+        let inside = radius * radius - off.dot(off);
+        if inside < 0. { return None; }
+        let depth = inside.sqrt();
+        let first = (along - depth).larger(0.);
+        (along + depth >= 0. && first <= self.far).then(|| first / self.far.larger(1e-6))
+    }
+
+    pub(crate) fn on(self, ground: f32) -> Self { Self { eye: self.eye - V(0., 0., ground), ..self } }
 
     fn meets(self, spots: impl Iterator<Item = V>, radius: f32) -> Option<Touch> {
         spots.filter_map(|at| {

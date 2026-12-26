@@ -63,6 +63,8 @@ pub const SHOT: f32 = 18.;
 pub const BOW_SPEED: (f32, f32) = (18., 34.);
 /// How much of a shaft sits in the material it struck.
 pub const EMBED: f32 = 0.07;
+/// The narrow point takes this fraction of a normal stroke out of wood.
+pub const SHAFT_WOOD_BITE: f32 = 0.18;
 /// An old shaft works loose, even if the material still holds it.
 pub const LODGED: f32 = 35.;
 pub const BULB: f32 = 3.;
