@@ -23,6 +23,19 @@ impl Default for Stats {
 }
 
 fn shoots(w: Weapon) -> bool { w.info().balls > 0 || w == Weapon::Bow }
+/// How long and wide a weapon is in the hand, relative to its pattern.
+pub fn proportions(w: Weapon, made: Option<Make>) -> (f32, f32) {
+    let (length, width) = made.map_or((1., 1.), |m| {
+        let stats = m.stats(w);
+        let length = (if shoots(w) { stats.speed } else { stats.reach }).clamp(0.84, 1.18);
+        (length, (stats.mass / length).sqrt().clamp(0.83, 1.19))
+    });
+    match w {
+        Weapon::Greatsword => (length * 1.24, width * 1.34),
+        Weapon::Maul => (length * 1.22, width * 1.28),
+        _ => (length, width),
+    }
+}
 pub const STOCK: [Stuff; 7] = [Stuff::Iron, Stuff::Wood, Stuff::Stone, Stuff::Bone, Stuff::Brick, Stuff::Gem, Stuff::Lightstone];
 impl Make {
     pub(crate) fn from_stock(mut self, stock: u8) -> Self {

@@ -102,6 +102,38 @@ fn a_heavy_and_a_forged_contact_share_the_pause_of_a_light_blade() {
     }
 }
 
+
+#[test]
+fn the_forged_edge_and_the_heavy_edge_follow_a_low_target() {
+    use gem_core::wield::Hand;
+    for (hand, heavy) in Hand::ALL.into_iter().flat_map(|hand| [false, true].map(|heavy| (hand, heavy))) {
+        let mut w = before(1.3, 0., |w| {
+            w.lab_beast(MobKind::Rat, 9.5, 6.);
+            w.mobs[0].set(Mode::Stagger);
+            w.mobs[0].timer = 9.;
+        });
+        let weapon = if heavy {
+            w.player.weapons.push(Weapon::Axe);
+            w.player.weapon = Weapon::Axe;
+            Weapon::Axe
+        } else {
+            w.player.loot.put(Weapon::Sword, gem_core::make::Make::roll(3, 1, Weapon::Sword));
+            Weapon::Sword
+        };
+        assert!(w.equip_in(hand, weapon).is_empty());
+        let aim = Some(w.player.face);
+        let mut hit = false;
+        for n in 0..90 {
+            w.events.clear();
+            w.step(&Input { heavy: heavy && n == 0, attack: hand == Hand::Right && !heavy && n == 0,
+                offhand: hand == Hand::Left && n == 0, aim, ..Input::default() });
+            hit = w.events.iter().any(|e| e.kind == Ev::Hit);
+            if hit { break; }
+        }
+        assert!(hit && w.player.swing.lean.1 < -0.2 && w.player.weapon_hand() == hand, "{hand:?}, heavy {heavy}, hit {hit}, {:?}", w.player.swing);
+    }
+}
+
 #[test]
 fn a_crate_stops_a_blow_aimed_at_a_rat_behind_it() {
     use gem_core::map::ThingKind;

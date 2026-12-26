@@ -75,15 +75,7 @@ fn shape(parts: &mut [gem_matter::Part], w: Weapon, m: Option<Make>, act: Do, t:
         keep
     });
     let (at, turn) = gem_matter::hands::grip(f, act, t);
-    let stats = m.map_or_else(gem_core::make::Stats::default, |q| q.stats(w));
-    let length = (if w.info().balls > 0 || w == Weapon::Bow { stats.speed } else { stats.reach }).clamp(0.84, 1.18);
-    let width = (stats.mass / length).sqrt().clamp(0.83, 1.19);
-    // Keep the two-handed weapons large even on a light roll. Fittings share the same scale.
-    let (length, width) = match w {
-        Weapon::Greatsword => (length * 1.24, width * 1.34),
-        Weapon::Maul => (length * 1.22, width * 1.28),
-        _ => (length, width),
-    };
+    let (length, width) = gem_core::make::proportions(w, m);
     let resize = |v: V| {
         let V(x, y, z) = turn.back(v);
         turn.go(V(if w == Weapon::Bow { x } else { x * width }, y * width, z * length))
@@ -295,11 +287,7 @@ impl Hands {
             else { (Do::Open, ((shot - kick) / (recover - kick).max(0.1)).min(1.)) }
         } else {
             // The figure's own blow lands at 3/7. Stretch the windup and follow-through separately.
-            let action = if gun || p.arms.casting { Do::Cast } else if p.arms.heavy { Do::Open }
-                else if p.arms.beat == 2 { Do::Stir }
-                else if p.arms.beat == 3 && matches!(weapon, Weapon::Greatsword | Weapon::Maul) { Do::Dive }
-                else if p.arms.beat == 3 && weapon == Weapon::Bill { Do::Open }
-                else { Do::Attack };
+            let action = p.blow_motion(weapon);
             (action, if t < wind { t / wind * 3. / 7. } else { 3. / 7. + (t - wind) / recover * 4. / 7. })
         };
         let kicking = p.act == Act::Kick;

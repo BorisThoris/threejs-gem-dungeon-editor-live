@@ -80,8 +80,7 @@ impl World {
     pub(crate) fn weapon_stroke(&mut self) {
         let p = &self.player;
         let (w, heavy, x, y, face, quick, z) = (p.weapon, p.arms.heavy, p.x, p.y, p.face, p.arms.quick, p.z);
-        let (reach, arc, damage) = if heavy { let (_, _, r, a, d) = stroke(w); let s = p.handling(); (r * s.reach, a * s.arc, (d + s.damage).max(1)) } else { let q = p.working_arm(); (q.reach, q.arc, q.damage) };
-        let reach = if heavy { reach + p.gear.purchase_reach(w) } else { reach };
+        let (reach, arc, damage) = p.stroke_span();
         let (reach, mut left) = self.with_what_is_left(reach, damage + self.cuts());
         let high = heavy && matches!(w, Maul | Greatsword | Axe | Pick);
         self.emit(Ev::Swing, x, y, w as usize as f32);
@@ -92,8 +91,7 @@ impl World {
             self.say("The ceiling catches the rise."); self.noise(x, y, crate::tuning::noise::HIT, true); return;
         }
         let linked = follow(w, self.player.arms.beat);
-        let point = if linked.is_some() { self.player.arms.beat == 3 && matches!(w, Knife | Spear | Pick) }
-            else { matches!(w, Knife | Spear | Pick) || w == Sword && heavy || w == Greatsword && (!heavy || quick) };
+        let point = self.player.points_first();
         let sweep = linked.is_some() && !point;
         let wheel = w == Maul && self.player.arms.beat == 3;
         let mut room = linked.map_or(1, |q| q.6);
@@ -148,9 +146,17 @@ impl World {
                     left -= CLEAVE_COST;
                 }
                 Hit::Body(id) => {
-                    body = true;
                     let mut mobs = std::mem::take(&mut self.mobs);
-                    let Some(m) = mobs.iter_mut().find(|m| m.id == id && m.fightable()) else { self.mobs = mobs; continue };
+                    let Some(m) = mobs.iter_mut().find(|m| m.id == id && m.fightable()) else { contact = before; self.mobs = mobs; continue };
+                    let touch = self.touch_of(m, reach);
+                    if matches!(touch, Some(None)) {
+                        contact = before;
+                        self.mobs = mobs;
+                        continue;
+                    }
+                    let touch = touch.flatten();
+                    if let Some(t) = touch { contact = before.or(Some((t.at.0, t.at.1))); }
+                    body = true;
                     let guarded = m.guards();
                     let pull = heavy && matches!(w, Bill | Flail) && !close;
                     let incoming = ((m.px - m.x) * a.cosine() + (m.py - m.y) * a.sine()) / DT;
@@ -158,17 +164,19 @@ impl World {
                     let damage = if receive { damage + (incoming / RECEIVE).smaller(RECEIVE_MAX) as i32 } else { damage };
                     let force = if wheel { HAMMER_THROW } else if pull { -BRACE } else if receive || blunt && !close { BRACE } else { RECOVER };
                     if guarded && (pull || w == Maul && !heavy && !close) { self.shield_shoves(m, a); }
-                    let cut = self.aimed_at(if point { face } else { a }, point, m.z);
+                    let cut = touch.as_ref().map_or_else(|| self.aimed_at(if point { face } else { a }, point, m.z), |t| self.cuts_from(m, t));
                     // The wheel carries them out with the head even if the blow kills them.
                     // Give it the first step here and leave the rest to the fall.
                     let step = if sweep && self.player.arms.beat == 3 && !guarded { (crate::tuning::tumble::BACKS * DT).smaller(force) } else { 0. };
                     if step > 0. { self.mob_slides(m, a.cosine() * step, a.sine() * step, 0.3, false); }
+                    self.sim.touch = touch;
                     let feels = self.met(m, damage, &cut).force;
                     let first = self.events.len();
                     self.wound(m, damage, a, force - step, cut);
                     let stopped = self.events[first..].iter().any(|e| e.kind == Ev::Blocked);
+                    let armour_back = self.sim.touch.take().map_or(0., |t| t.stopped);
                     if self.player.act == Act::Attack {
-                        let back = if stopped { crate::tuning::contact::GUARD_REBUFF } else { 0. };
+                        let back = if stopped { armour_back.larger(crate::tuning::contact::GUARD_REBUFF) } else { armour_back };
                         self.sticks(m, feels, back);
                     }
                     self.coat_lands(m, lit);

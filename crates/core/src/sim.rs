@@ -768,7 +768,7 @@ impl World {
         }
         let p = &self.player;
         let due = match p.act { Act::Attack => p.act_t >= p.swing_times().0, Act::Kick => p.act_t >= kick::WINDUP, _ => false };
-        let due = if p.act == Act::Attack && !self.sim.struck && !self.special_stroke() { let comes = due || self.blade_comes(); self.swing_step(comes) } else { due };
+        let due = if p.act == Act::Attack && !self.sim.struck { let comes = due || self.blade_comes(); self.swing_step(comes) } else { due };
         if due && !self.sim.struck { self.sim.struck = true; if self.player.act == Act::Kick { self.kicks(); } else { self.strike(); } }
 
         if free && (input.next || input.prev) && self.player.weapons.len() > 1 {
