@@ -84,3 +84,20 @@ fn iron_throws_a_blade_back_and_flesh_does_not() {
     let (iron, bone) = (back(true), back(false));
     assert!(iron > bone + 0.2, "{iron} and {bone}");
 }
+
+#[test]
+fn a_heavy_and_a_forged_contact_share_the_pause_of_a_light_blade() {
+    for heavy in [false, true] {
+        let mut w = before(1.3, 0., guard(false));
+        if !heavy { w.player.loot.put(Weapon::Sword, gem_core::make::Make::roll(3, 1, Weapon::Sword)); }
+        let aim = Some(w.player.face);
+        for n in 0..60 {
+            w.step(&Input { heavy: heavy && n == 0, attack: !heavy && n == 0, aim, ..Input::default() });
+            if w.events.iter().any(|e| e.kind == Ev::Hit) { break; }
+        }
+        let (t, act, target) = (w.time, w.player.act_t, w.mobs[0].t);
+        assert!(w.mobs[0].stuck > 0. && w.player.swing.hold > 0., "heavy {heavy}");
+        w.step(&Input::default());
+        assert!(w.time > t && w.player.act_t == act && w.mobs[0].t == target);
+    }
+}

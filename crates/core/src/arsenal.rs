@@ -93,6 +93,11 @@ impl World {
     pub(crate) fn hands(&mut self, input: &Input) -> Input {
         let mut i = *input;
         self.shafts_step();
+        if self.player.visible_weapon_in(self.player.weapon_hand()).is_none() {
+            (i.attack, i.heavy) = (false, false);
+            self.player.arms.clear_grip();
+            return i;
+        }
         if self.player.arms.steadied && (self.player.act != Act::Attack || !self.surveyor_rest()) { self.player.arms.steadied = false; }
         let p = &mut self.player;
         let (heavy, mut fresh) = (i.heavy && !p.arms.held, i.attack && !p.arms.pressed);

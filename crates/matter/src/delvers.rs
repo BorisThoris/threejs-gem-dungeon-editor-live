@@ -36,6 +36,10 @@ pub fn build(m: &mut Model, who: Figure, act: Act, t: f32) {
 }
 /// One of them in any pose, and where their hands are. `lost`: how far the lantern has gone out of the left one.
 pub(crate) fn wear(m: &mut Model, who: Figure, p: Pose, lost: f32) -> [Grip; 2] {
+    wear_in(m, who, p, lost, false)
+}
+
+pub(crate) fn wear_in(m: &mut Model, who: Figure, p: Pose, lost: f32, right: bool) -> [Grip; 2] {
     let p = held_up(who, p);
     let b = body(who);
     let j = b.joints(&p);
@@ -48,7 +52,7 @@ pub(crate) fn wear(m: &mut Model, who: Figure, p: Pose, lost: f32) -> [Grip; 2] 
         _ => pilgrim(m, &b, &j, &p),
     });
     let hand = j.hand.map(|h| turn.go(h) + at);
-    m.within(hand[0].lerp(v(-0.1, -0.60, 0.10), lost), roll(1.5 * lost), |m| lantern(m, V::default(), (p.sway.0 * 1.4 * (1. - lost), p.sway.1 * 2. * (1. - lost))));
+    m.within(hand[right as usize].lerp(v(-0.1, if right { 0.60 } else { -0.60 }, 0.10), lost), roll(1.5 * lost), |m| lantern(m, V::default(), (p.sway.0 * 1.4 * (1. - lost), p.sway.1 * 2. * (1. - lost))));
     [Grip { at: hand[0], turn }, Grip { at: hand[1], turn: turn.then(j.grip) }]
 }
 

@@ -162,7 +162,14 @@ impl World {
                     // Give it the first step here and leave the rest to the fall.
                     let step = if sweep && self.player.arms.beat == 3 && !guarded { (crate::tuning::tumble::BACKS * DT).smaller(force) } else { 0. };
                     if step > 0. { self.mob_slides(m, a.cosine() * step, a.sine() * step, 0.3, false); }
+                    let feels = self.met(m, damage, &cut).force;
+                    let first = self.events.len();
                     self.wound(m, damage, a, force - step, cut);
+                    let stopped = self.events[first..].iter().any(|e| e.kind == Ev::Blocked);
+                    if self.player.act == Act::Attack {
+                        let back = if stopped { crate::tuning::contact::GUARD_REBUFF } else { 0. };
+                        self.sticks(m, feels, back);
+                    }
                     self.coat_lands(m, lit);
                     if lit { self.kindle(m, 0.9); }
                     self.charge_climbs(m); self.codex_struck(m);

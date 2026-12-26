@@ -8,7 +8,7 @@ use gem_core::party::PARTY_MAX;
 use gem_core::tape::sums;
 use gem_core::*;
 
-const REST: Input = Input { mx: 0., my: 0., sprint: false, aim: None, pitch: 0., attack: false, kick: false, use_: false, lamp: false, bar: false, drop_key: false, bag: false, mark: false, next: false, prev: false, slot: 0, toss: false, power: false, heavy: false, bench: 0 };
+const REST: Input = Input { mx: 0., my: 0., sprint: false, aim: None, pitch: 0., attack: false, offhand: false, kick: false, use_: false, lamp: false, bar: false, drop_key: false, bag: false, mark: false, next: false, prev: false, slot: 0, toss: false, power: false, heavy: false, bench: 0 };
 /// The lab, with nobody in it but so many players.
 fn lab(n: usize) -> World {
     let mut w = World::lab(7);

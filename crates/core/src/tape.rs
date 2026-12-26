@@ -43,14 +43,14 @@ impl Start {
 
 /// What a menu does to the world, between two steps.
 #[derive(Clone, PartialEq, Debug)]
-pub enum Between { UseItem(usize), Swap(usize, usize), Equip(Weapon), Guess(Vec<(Item, Item)>), FaceCrown, ClimbOut, ContinueCycle, /// How much of a wound the player is to feel.
+pub enum Between { UseItem(usize), Swap(usize, usize), Equip(Weapon), EquipIn(crate::wield::Hand, Weapon), Guess(Vec<(Item, Item)>), FaceCrown, ClimbOut, ContinueCycle, /// How much of a wound the player is to feel.
     Wounds(Bites), /// What is done at a forge, an anvil or lit coals: `craft::Work`.
     Mend, Bind(Stuff), Glow, Snuff, Mould(Stuff), Heat, /// Places stay as they are left in this run: said once, before its first step.
     Stays, /// Another run at once, when this one is over, for all who are here.
     Anew(u32), /// Floors break open in this run onto what lies under them, and so places stay as well: said once, before its first step.
     Breaks, /// The run becomes the lab's two rooms, one under the other: only a tape for proving begins so.
     Two,
-    Pack(usize, usize, usize, Item) }
+    Pack(usize, usize, usize, Item), ReadySupport(crate::wield::Hand, crate::wield::Support) }
 impl Between {
     pub fn on(&self, w: &mut World) {
         match self {
@@ -58,6 +58,8 @@ impl Between {
             Between::Swap(a, b) => w.swap(*a, *b),
             Between::Pack(i, a, b, held) => { w.move_in_pack(*i, *a, *b, *held); }
             Between::Equip(k) => { w.equip(*k); }
+            Between::EquipIn(hand, k) => { w.equip_in(*hand, *k); }
+            Between::ReadySupport(hand, of) => { w.ready_support(*hand, *of); }
             Between::Guess(n) => { w.guess(n); }
             Between::FaceCrown => w.face_crown(),
             Between::ClimbOut => w.climb_out(),
@@ -81,6 +83,8 @@ impl Between {
             Between::Pack(i, a, b, held) => write!(o, "do pack {i} {a} {b} {}", *held as usize),
             Between::Swap(a, b) => write!(o, "do swap {a} {b}"),
             Between::Equip(k) => write!(o, "do equip {}", *k as usize),
+            Between::EquipIn(hand, k) => write!(o, "do grip {} {}", (*hand == crate::wield::Hand::Left) as u8, *k as usize),
+            Between::ReadySupport(hand, of) => write!(o, "do hold {} {of:?}", *hand as u8),
             Between::Guess(n) => write!(o, "do guess {}", n.iter().map(|(a, b)| format!("{}:{}", *a as usize, *b as usize)).collect::<Vec<_>>().join(",")),
             Between::FaceCrown => write!(o, "do crown"),
             Between::ClimbOut => write!(o, "do climb"),
@@ -109,6 +113,18 @@ impl Between {
             }
             "swap" => { let (a, b) = of.split_once(' ')?; Between::Swap(a.parse().ok()?, b.parse().ok()?) }
             "equip" => Between::Equip(Weapon::from_index(of.parse().ok()?)?),
+            "grip" => {
+                let (hand, k) = of.split_once(' ')?;
+                let hand = match hand { "0" => crate::wield::Hand::Right, "1" => crate::wield::Hand::Left, _ => return None };
+                Between::EquipIn(hand, Weapon::from_index(k.parse().ok()?)?)
+            }
+            "hold" => {
+                use crate::wield::{Hand, Support};
+                let (h, of) = of.split_once(' ')?;
+                let h = match h { "0" => Hand::Right, "1" => Hand::Left, _ => return None };
+                let of = match of { "Shield" => Support::Shield, "Torch" => Support::Torch, "Lantern" => Support::Lantern, "Weapon" => Support::Weapon, _ => return None };
+                Between::ReadySupport(h, of)
+            }
             "guess" => Between::Guess(of.split(',').filter(|p| !p.is_empty()).map(|p| { let (a, b) = p.split_once(':')?; Some((item(a)?, item(b)?)) }).collect::<Option<_>>()?),
             "crown" => Between::FaceCrown,
             "climb" => Between::ClimbOut,
@@ -139,15 +155,15 @@ pub struct Given { mx: u32, my: u32, pitch: u32, aim: Option<u32>, /// The butto
 impl From<&Input> for Given {
     fn from(i: &Input) -> Given {
         // Every field by name: a new one that is not on the tape would be a run that does not play back.
-        let Input { mx, my, pitch, aim, sprint, attack, kick, use_, lamp, bar, mark, drop_key, next, prev, slot, toss, bag, power, heavy, bench } = *i;
-        let down = [sprint, attack, kick, use_, lamp, bar, mark, drop_key, next, prev, power, toss, bag, heavy].iter().enumerate().fold((slot as u32) << 16 | (bench as u32) << 24, |n, (k, on)| n | (*on as u32) << k);
+        let Input { mx, my, pitch, aim, sprint, attack, kick, use_, lamp, bar, mark, drop_key, next, prev, slot, toss, bag, power, heavy, offhand, bench } = *i;
+        let down = [sprint, attack, kick, use_, lamp, bar, mark, drop_key, next, prev, power, toss, bag, heavy, offhand].iter().enumerate().fold((slot as u32) << 16 | (bench as u32) << 24, |n, (k, on)| n | (*on as u32) << k);
         Given { mx: mx.to_bits(), my: my.to_bits(), pitch: pitch.to_bits(), aim: aim.map(f32::to_bits), down }
     }
 }
 impl Given {
     pub fn input(&self) -> Input {
         let (f, d) = (f32::from_bits, |k: u32| self.down >> k & 1 == 1);
-        Input { mx: f(self.mx), my: f(self.my), pitch: f(self.pitch), aim: self.aim.map(f), sprint: d(0), attack: d(1), kick: d(2), use_: d(3), lamp: d(4), bar: d(5), mark: d(6), drop_key: d(7), next: d(8), prev: d(9), power: d(10), toss: d(11), bag: d(12), heavy: d(13), bench: (self.down >> 24) as u8, slot: (self.down >> 16) as u8 }
+        Input { mx: f(self.mx), my: f(self.my), pitch: f(self.pitch), aim: self.aim.map(f), sprint: d(0), attack: d(1), kick: d(2), use_: d(3), lamp: d(4), bar: d(5), mark: d(6), drop_key: d(7), next: d(8), prev: d(9), power: d(10), toss: d(11), bag: d(12), heavy: d(13), offhand: d(14), bench: (self.down >> 24) as u8, slot: (self.down >> 16) as u8 }
     }
 }
 
@@ -486,6 +502,12 @@ fn sums_one(w: &World) -> Vec<(&'static str, u64)> {
             let extra = Weapon::Found as usize + 1;
             for (i, f) in p.gear.fittings.iter().enumerate() { if *f != Default::default() { h.i(&[i as i32, *f as i32]); } }
             if p.gear.dull[extra..].iter().any(|d| *d != 0.) { h.f(&p.gear.dull[extra..]); }
+            if p.wield != Default::default() {
+                use crate::pack::Pack;
+                let mut out = crate::pack::Out::default();
+                p.wield.put(&mut out);
+                for byte in out.0 { h.n(byte as u64); }
+            }
             if p.loot != Default::default() {
                 use crate::pack::Pack;
                 let mut out = crate::pack::Out::default();
@@ -498,6 +520,8 @@ fn sums_one(w: &World) -> Vec<(&'static str, u64)> {
                 p.arms.put(&mut out); p.craft.spell.put(&mut out); p.craft.working.put(&mut out);
                 for byte in out.0 { h.n(byte as u64); }
             }
+            for (i, t) in p.gear.torches.iter().enumerate() { if let Some(t) = t { h.n(i as u64); h.f(&[t.left]); h.b(&[t.lit]); h.body(&t.piece.body); } }
+            if let Some(b) = &p.gear.shield_right { h.body(b); h.f(&[p.gear.raise_right]); }
             if let Some((of, b)) = &p.gear.plates { h.n(*of as u64); h.body(b); }
             for (k, e) in p.gear.bound.edges.iter().enumerate() { if let Some(e) = e { h.i(&[k as i32, e.stuff as i32, e.left as i32]); } }
             for (k, c) in p.gear.bound.coats.iter().enumerate() { if let Some(c) = c { h.i(&[k as i32, c.stuff as i32, c.left as i32]); } }

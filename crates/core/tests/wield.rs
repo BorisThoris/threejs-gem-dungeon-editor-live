@@ -1,0 +1,162 @@
+use gem_core::{Act, Delver, Ev, Input, Phase, Weapon, World, wield::Hand};
+
+const UP: f32 = -std::f32::consts::FRAC_PI_2;
+
+fn bare() -> World {
+    let mut w = World::lab(5);
+    w.mobs.clear();
+    w.player.weapons = vec![Weapon::Sword, Weapon::Knife];
+    w.player.weapon = Weapon::Sword;
+    w
+}
+
+fn step(w: &mut World, input: Input) {
+    w.step(&Input { aim: input.aim.or(Some(UP)), ..input });
+    w.audit().unwrap();
+}
+
+#[test]
+fn either_hand_attacks_with_the_weapon_assigned_to_it() {
+    let mut w = bare();
+    assert!(w.equip_in(Hand::Left, Weapon::Knife).is_empty());
+    step(&mut w, Input { attack: true, ..Default::default() });
+    assert_eq!(w.player.weapon_hand(), Hand::Right);
+
+    for _ in 0..50 {
+        if w.player.act != Act::Attack { break; }
+        step(&mut w, Input::default());
+    }
+
+    let right_ready = w.player.ready_at;
+    assert!(right_ready > w.time, "there is still some right-hand recovery");
+    step(&mut w, Input { offhand: true, ..Default::default() });
+    assert_eq!((w.player.act, w.player.weapon_hand(), w.player.weapon), (Act::Attack, Hand::Left, Weapon::Knife));
+    for _ in 0..40 { step(&mut w, Input::default()); }
+    let swings: Vec<_> = w.events.iter().filter(|e| e.kind == Ev::Swing).map(|e| e.n as usize).collect();
+    assert_eq!(swings, [Weapon::Sword as usize, Weapon::Knife as usize]);
+    assert_eq!(w.player.weapon_in(Hand::Right), Some(Weapon::Sword));
+    assert_eq!(w.player.weapon_in(Hand::Left), Some(Weapon::Knife));
+}
+
+#[test]
+fn moving_a_weapon_to_an_empty_hand_does_not_make_another_copy() {
+    let mut w = bare();
+    assert!(w.equip_in(Hand::Left, Weapon::Sword).is_empty());
+    assert_eq!(w.player.weapon_in(Hand::Right), None);
+    assert_eq!(w.player.weapon_in(Hand::Left), Some(Weapon::Sword));
+    step(&mut w, Input { attack: true, ..Default::default() });
+    assert_ne!(w.player.act, Act::Attack);
+    assert!(w.equip_in(Hand::Right, Weapon::Sword).is_empty());
+    assert_eq!(w.player.weapon_in(Hand::Left), None);
+    assert_eq!(w.player.weapon_in(Hand::Right), Some(Weapon::Sword));
+}
+
+#[test]
+fn the_two_hands_are_kept_in_the_exact_save_and_checkpoint() {
+    let mut w = World::new(7, Delver::ALL[0]);
+    w.phase = Phase::Play;
+    let primary = w.player.weapon;
+    let secondary = if primary == Weapon::Knife { Weapon::Sword } else { Weapon::Knife };
+    if !w.player.weapons.contains(&secondary) { w.player.weapons.push(secondary); }
+    assert!(w.equip_in(Hand::Left, secondary).is_empty());
+    w.mobs.clear();
+    let (x, y) = (w.player.x, w.player.y);
+    let room = w.floor.room_of(x, y).max(0) as usize;
+    for dx in [0.35, 0.6] {
+        let id = w.floor.add_thing(gem_core::map::ThingKind::Torch, x + dx, y, room).id;
+        step(&mut w, Input { aim: Some(0.), ..Default::default() });
+        step(&mut w, Input { aim: Some(0.), use_: true, ..Default::default() });
+        assert!(w.floor.things[id].gone);
+    }
+    let depth = w.depth;
+    let stairs = w.floor.things.iter().find(|t| t.kind == gem_core::map::ThingKind::Stairs).unwrap();
+    let (x, y) = (stairs.x, stairs.y);
+    let out = stairs.out();
+    w.player.gems = 99;
+    w.mobs.clear();
+    w.lab_stand(x + out.0 * 0.8, y + out.1 * 0.8);
+    let aim = Some((-out.1).atan2(-out.0));
+    for n in 0..6 { step(&mut w, Input { aim, use_: n == 5, ..Default::default() }); }
+    assert_eq!(w.depth, depth + 1);
+    let at = |w: &World| [w.player.weapon_in(Hand::Right), w.player.weapon_in(Hand::Left)];
+    for text in [w.checkpoint().into(), w.save_exact()] {
+        let saved = World::resume(&text).expect("a run with two weapons can be resumed");
+        assert_eq!(at(&saved), [Some(primary), Some(secondary)]);
+        for h in Hand::ALL { assert!(saved.player.torch_held(h).is_some_and(|t| t.lit)); }
+    }
+}
+
+#[test]
+fn two_torches_can_be_lit_and_tended_separately() {
+    use gem_core::map::ThingKind::Torch;
+    let mut w = bare();
+    let (x, y) = (w.player.x, w.player.y);
+    let room = w.floor.room_of(x, y).max(0) as usize;
+    let first = w.floor.add_thing(Torch, x, y - 0.6, room).id;
+    let second = w.floor.add_thing(Torch, x, y - 1., room).id;
+    step(&mut w, Input::default());
+    assert_eq!(w.prompt.as_ref().map(|p| p.text.as_str()), Some("Take the torch"));
+    for id in [first, second] {
+        step(&mut w, Input { use_: true, ..Default::default() });
+        assert!(w.floor.things[id].gone);
+        step(&mut w, Input::default());
+    }
+    for hand in Hand::ALL { assert!(w.player.torch_held(hand).unwrap().lit); }
+    let lights = w.lights.iter().filter(|l| l.kind == gem_core::LightKind::Torch).count();
+    assert_eq!(lights, 2);
+    step(&mut w, Input { offhand: true, ..Default::default() });
+    step(&mut w, Input { offhand: true, ..Default::default() });
+    assert!(!w.player.torch_held(Hand::Left).unwrap().lit);
+    assert!(w.player.torch_held(Hand::Right).unwrap().lit);
+    step(&mut w, Input::default());
+    step(&mut w, Input { offhand: true, ..Default::default() });
+    assert!(w.player.torch_held(Hand::Left).unwrap().lit, "the other flame lights it again");
+    assert_eq!(w.player.act, Act::Idle);
+}
+
+#[test]
+fn an_offhand_tap_during_the_return_goes_off_when_the_hand_can_move() {
+    let mut w = bare();
+    assert!(w.equip_in(Hand::Left, Weapon::Knife).is_empty());
+    step(&mut w, Input { attack: true, ..Default::default() });
+    let windup = w.player.swing_times().0;
+    while w.player.act_t < windup { step(&mut w, Input::default()); }
+    assert_eq!(w.player.act, Act::Attack);
+    step(&mut w, Input { offhand: true, ..Default::default() });
+    assert_eq!(w.player.weapon_hand(), Hand::Right);
+    for _ in 0..40 { step(&mut w, Input::default()); }
+    assert!(w.events.iter().any(|e| e.kind == Ev::Swing && e.n == Weapon::Knife as usize as f32));
+    assert_eq!(w.player.weapon_hand(), Hand::Left);
+}
+
+#[test]
+fn the_same_lantern_moves_between_hands_beside_a_sword() {
+    use gem_core::wield::Support;
+    let mut w = bare();
+    assert!(w.equip_in(Hand::Left, Weapon::Knife).is_empty());
+    assert!(w.ready_support(Hand::Right, Support::Lantern).is_empty());
+    assert_eq!(w.player.visible_weapon_in(Hand::Right), None);
+    assert_eq!(w.player.visible_weapon_in(Hand::Left), Some(Weapon::Knife));
+    step(&mut w, Input { attack: true, ..Default::default() });
+    assert!(w.player.lamp_up);
+    assert_eq!(w.player.act, Act::Idle);
+    assert!(w.ready_support(Hand::Left, Support::Lantern).is_empty());
+    assert_eq!(w.player.lamp_hand(), Hand::Left);
+    assert_eq!(w.player.visible_weapon_in(Hand::Right), Some(Weapon::Sword));
+    step(&mut w, Input { offhand: true, ..Default::default() });
+    assert!(!w.player.lamp_up);
+}
+
+#[test]
+fn a_gun_reports_the_muzzle_of_either_hand() {
+    for h in Hand::ALL {
+        let mut w = bare();
+        w.player.weapons.push(Weapon::Pistol);
+        assert!(w.equip_in(h, Weapon::Pistol).is_empty());
+        for _ in 0..30 { step(&mut w, Input::default()); }
+        step(&mut w, Input { attack: h == Hand::Right, offhand: h == Hand::Left, ..Default::default() });
+        for _ in 0..35 { step(&mut w, Input::default()); }
+        let fired = w.events.iter().find(|e| e.kind == Ev::Shoot).expect("one pistol shot");
+        assert_eq!(fired.left_shot(), h == Hand::Left);
+    }
+}

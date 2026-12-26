@@ -444,7 +444,7 @@ impl Ether {
             Ev::Shoot if !matches!(gem_core::Weapon::from_index(e.n as usize), Some(gem_core::Weapon::Caster | gem_core::Weapon::Ram)) => {
                 let mut far = 0.5;
                 if let Some(w) = now.world { while far < 14. && w.floor.tile(cam.eye[0] + cam.fwd[0] * far, cam.eye[1] + cam.fwd[1] * far).open() { far += 0.25; } }
-                self.ball = Ball { at: self.clock, from: ahead(0.8, 0.14, -0.16), way: cam.fwd, far };
+                self.ball = Ball { at: self.clock, from: ahead(0.8, if e.left_shot() { -0.14 } else { 0.14 }, -0.16), way: cam.fwd, far };
             }
             _ => {}
         }

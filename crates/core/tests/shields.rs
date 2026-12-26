@@ -501,3 +501,27 @@ fn it_is_down_while_a_gun_is_loaded() {
     wait(&mut w, 0.4);
     assert!(w.player.guards());
 }
+
+#[test]
+fn each_hand_can_take_and_lose_its_own_shield() {
+    use gem_core::wield::Hand::{Left, Right};
+    let mut w = found();
+    w.lab_shield(None);
+    assert!(w.ready_shield_in(Right).is_empty());
+    assert!(w.player.gear.shield_in(Left).is_none());
+    assert_eq!(w.player.gear.shield_in(Right).unwrap().left, whole());
+    assert!(w.ready_shield_in(Left).is_empty());
+    step(&mut w, Input { use_: true, ..Default::default() });
+    assert!(on_floor(&w).is_none());
+    assert_eq!(w.player.gear.shield_in(Right).unwrap().left, whole());
+    assert!(w.ready_shield_in(Right).is_empty());
+    wait(&mut w, 0.6);
+    assert!(w.player.guards_with(Left) && w.player.guards_with(Right));
+    for (a, hand) in [(-0.15, Left), (0.15, Right)] {
+        let had = w.player.gear.shield_in(hand).unwrap().left;
+        let other = w.player.gear.shield_in(hand.other()).unwrap().left;
+        assert!(!struck(&mut w, a) && saw(&w, Ev::Blocked));
+        assert!(w.player.gear.shield_in(hand).unwrap().left < had);
+        assert_eq!(w.player.gear.shield_in(hand.other()).unwrap().left, other);
+    }
+}

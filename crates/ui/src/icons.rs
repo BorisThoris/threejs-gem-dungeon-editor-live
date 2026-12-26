@@ -351,6 +351,14 @@ Boot "
 qqqqqqqqqr
 rrrrrrrrrr
 rr.....rrr"
+Guard "
+..ggggg..
+.ggggggg.
+.ggooogg.
+.ggooogg.
+..ggggg..
+..ggggg..
+...ggg..."
 Hand "
 ...p.p....
 .p.p.p.p..
