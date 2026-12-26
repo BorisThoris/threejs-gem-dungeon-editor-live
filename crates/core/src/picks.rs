@@ -11,6 +11,8 @@ use crate::lost::Lost;
 use crate::takes::{Piece, apart, firm, holdable};
 use gem_matter::{Figure, Stuff, arms::Force, bank::{sparks, turns}, breaks::Breaks};
 
+const LINING: &str = "The point rings on iron. Somebody below has built against this.";
+
 /// As far as it is a point, and by its weight.
 fn goes_in(f: Force) -> f32 { if f.point < POINTED { 0. } else { f.point * f.weight.larger(0.).sqrt() } }
 
@@ -102,22 +104,30 @@ impl World {
         // What was rooted there comes out with the point.
         if self.floor.is_land() { self.green_trod(x, y, crate::tuning::sod::UPROOTS); }
         let at = self.floor.idx(x, y);
+        let by = (damage as f32 * self.digs_into(g.stuff) / (crate::masonry::stands(g.stuff) * DEEP)).smaller(AT_MOST);
+        if let Some(why) = self.floor_bitten(at, by) {
+            if why == LINING { self.emit(Ev::Clang, x, y, 0.6); }
+            return self.say(why);
+        }
+        self.rain(x, y, 0.3, 0.3, CRUMBS / 2);
+    }
+    /// Takes a share of the floor's thickness. Where a lining lies below it, the rock thins only as far as the lining.
+    pub(crate) fn floor_bitten(&mut self, at: usize, by: f32) -> Option<&'static str> {
+        if by <= 0. || self.links().hole_at(self.floor.place, (at as i32 % self.floor.w) as f32 + 0.5, (at as i32 / self.floor.w) as f32 + 0.5) { return None; }
         let slab = self.floor.things.iter().position(|t| t.kind == ThingKind::Slab && !t.gone && self.floor.idx(t.x, t.y) == at);
         let slab = match slab {
             Some(i) => i,
-            None => { if let Some(why) = self.stays_shut(at) { return self.say(why); } self.floor_begun(at) }
+            None => { if let Some(why) = self.stays_shut(at) { return Some(why); } self.floor_begun(at) }
         };
-        // What was built below against whoever comes from above is met half way.
-        if self.floor.things[slab].t >= HALF_WAY && self.shut_below(at) {
-            self.emit(Ev::Clang, x, y, 0.6);
-            return self.say("The point rings on iron. Somebody below has built against this.");
-        }
-        let (was, by) = (self.floor.things[slab].t, (damage as f32 * self.digs_into(g.stuff) / (crate::masonry::stands(g.stuff) * DEEP)).smaller(AT_MOST));
-        self.ground_dug(slab, by);
+        let was = self.floor.things[slab].t;
+        let half = was + by >= HALF_WAY;
+        let lined = half && self.shut_below(at);
+        if lined && was >= HALF_WAY { return Some(LINING); }
+        self.ground_dug(slab, if lined { HALF_WAY - was } else { by });
         let now = self.floor.things[slab].t;
-        self.rain(x, y, 0.3, 0.3, CRUMBS / 2);
         for (from, lower) in NOTCHES { if was < from && now >= from { self.pit_sinks(at, lower); } }
-        if was < HALF_WAY && now >= HALF_WAY && !self.shut_below(at) { self.say("It sounds hollow under the point."); }
+        if was < HALF_WAY && half && !lined { self.say("It sounds hollow under the point."); }
+        None
     }
     /// Why nobody digs down there, if that is so.
     fn stays_shut(&self, at: usize) -> Option<&'static str> {
@@ -129,13 +139,6 @@ impl World {
         // The stair is cut out of what is about it.
         let stair = f.things.iter().any(|t| t.kind == ThingKind::Stairs && (t.x - x as f32 - 0.5).hypotenuse(t.y - y as f32 - 0.5) < FROM_STAIRS);
         if shut || stair { return Some("This was laid to stay. The point skids off."); }
-        // With this one open as well, everything can still be walked to.
-        let mut g = f.clone();
-        for t in f.things.iter().filter(|t| t.kind == ThingKind::Slab && !t.gone) { g.flags[f.idx(t.x, t.y)] |= SOLID; }
-        let before = g.careful();
-        g.flags[at] |= SOLID;
-        let after = g.careful();
-        if (0..before.len()).any(|i| i != at && before[i] && !after[i]) { return Some("Too much goes over this. It is trodden as hard as iron."); }
         None
     }
     fn floor_begun(&mut self, at: usize) -> usize {
