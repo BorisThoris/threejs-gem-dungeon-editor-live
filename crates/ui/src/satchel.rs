@@ -306,7 +306,7 @@ impl Ui {
             }
         }
         // The rest are on the full rack with their fittings.
-        let rack = if p.weapons.len() > 3 { if ctx.h < 300. { 17. } else { 20. } } else { 24. };
+        let rack: f32 = if p.weapons.len() > 3 { if ctx.h < 300. { 17. } else { 20. } } else { 24. };
         let rack = if ctx.device == Device::Touch { rack.max(self.thumb(ctx, 0.) + 2.) } else { rack };
         let slots = (((arms.h - 87.) / rack).floor() as usize).clamp(1, 6);
         let from = p.weapons.iter().position(|a| *a == p.weapon).unwrap_or(0).saturating_sub(slots - 1);
