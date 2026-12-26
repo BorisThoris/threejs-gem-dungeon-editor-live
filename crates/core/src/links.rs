@@ -709,7 +709,7 @@ mod tests {
         let parts = plan(figure).slots.iter().map(|s| s.part as usize + 1).max().unwrap_or(0);
         let body = Body::of(figure, true, 0);
         let left = body.left;
-        w.lost.push(Lost { id: 900, figure, body, parts: vec![Part { at, turn: R::ID }; parts], at, v: V(0., 0., 0.), spin: V(0., 0., 0.), rests: false, t: 0., owner: 7, suit: None, shard: None, wear: None });
+        w.lost.push(Lost { id: 900, figure, body, parts: vec![Part { at, turn: R::ID }; parts], at, v: V(0., 0., 0.), spin: V(0., 0., 0.), rests: false, t: 0., owner: 7, suit: None, shard: None, wear: None, limp: None });
         let count = |w: &mut World| [hole.over, hole.under].map(|p| w.place_within(p, |w| w.lost.iter().filter(|l| l.figure == figure).map(|l| l.body.left).sum::<u32>()).unwrap());
         let mut last = [left, 0];
         for n in 0..180 {
