@@ -208,6 +208,8 @@ impl World {
     pub(crate) fn seed_under(&self) -> u32 { if self.ways.dives > 0 && !self.ways.stays { self.seed.wrapping_mul(1664525).wrapping_add(1013904223 + self.ways.dives) } else { self.seed } }
     /// Down through the gate, from wherever one is.
     pub fn lab_under(&mut self) { self.go_under(0); }
+    /// The same by any of the ways.
+    pub fn lab_under_by(&mut self, by: usize) { self.go_under(by); }
     /// Up by the way one came, from wherever one is.
     pub fn lab_up(&mut self) { self.go_up(UP + self.ways.by as i32); }
     /// Up into the open, by the stair with this number.

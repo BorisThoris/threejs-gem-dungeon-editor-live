@@ -150,6 +150,8 @@ impl Drawing {
     /// The floor itself, whenever it is asked for: it is waited for, so that everybody has the same answer at the same step.
     fn made(self) -> Option<Drawing> { self.done().map(|f| Drawing::Done(f.into())) }
     fn on(&mut self) { if let Drawing::Between(f) = self && let Some(f) = f.get_mut().ok().and_then(|f| f.step()) { *self = Drawing::Done(Box::new(f)); } }
+    /// One worker per world. A second player near another exit must not start a second worker.
+    fn ready(&self) -> bool { match self { Drawing::Beside(t) => t.is_finished(), Drawing::Done(_) => true, Drawing::Between(_) => false } }
     fn done(self) -> Option<Ahead> { match self { Drawing::Beside(t) => t.join().ok(), Drawing::Between(f) => f.into_inner().ok().map(|f| f.finish()), Drawing::Done(f) => Some(*f) } }
 }
 impl Clone for Below { fn clone(&self) -> Below { Below(None) } }
@@ -366,26 +368,45 @@ impl World {
     /// Drawing a floor takes several frames, so the next one is begun beside the game when the player finds the way down.
     /// A floor is its seed and options and nothing else: whether this is done, or when it is ready, changes nothing.
     fn look_below(&mut self) {
-        let stair = self.player.room == self.floor.exit_room as i32;
-        // Begun for somebody who breaks through the floor, and now they come to the stair after all.
-        if stair && self.depth > 0 && self.sim.below.0.as_ref().is_some_and(|(n, _)| !n.stair) { self.sim.below.0 = None; }
-        if let Some((_, f)) = &mut self.sim.below.0 { return f.on(); }
-        if stair { self.draws_below(true); }
+        let to = self.next_way();
+        match (self.sim.below.0.take(), to) {
+            (Some((n, d)), Some(to)) if n != to && d.ready() => match if n.is(&to) { d.done() } else { None } {
+                // They come there another way than it seemed. The floor is the same, and is not drawn again.
+                Some(a) => self.makes_ready(to, crate::ahead::readies(a.floor, to)),
+                None => self.makes_ready(to, crate::ahead::draws(to)),
+            },
+            (Some((n, mut d)), _) => { d.on(); self.sim.below.0 = Some((n, d)); }
+            (None, Some(to)) => self.makes_ready(to, crate::ahead::draws(to)),
+            (None, None) => {}
+        }
+    }
+    fn makes_ready(&mut self, of: Next, work: impl Future<Output = Ahead> + Send + 'static) {
+        // On the web, or if the OS cannot spare a thread, make progress between steps.
+        use gem_matter::slow::{Slow, now};
+        let made = if cfg!(target_arch = "wasm32") {
+            Drawing::Between(Slow::new(work).into())
+        } else {
+            std::thread::Builder::new().spawn(move || now(work))
+                .map_or_else(|_| Drawing::Between(Slow::new(crate::ahead::draws(of)).into()), Drawing::Beside)
+        };
+        self.sim.below.0 = Some((of, made));
+    }
+    /// Finish just the work already started, without guessing another route.
+    pub fn finish_ahead(&mut self) {
+        if let Some((of, d)) = self.sim.below.0.take() { self.sim.below.0 = d.made().map(|d| (of, d)); }
     }
     /// The next floor down, as it will be.
     pub(crate) fn below(&mut self) -> Option<&Floor> {
         self.draws_below(false);
-        let (of, d) = self.sim.below.0.take()?;
-        self.sim.below.0 = d.made().map(|d| (of, d));
-        match &self.sim.below.0 { Some((_, Drawing::Done(f))) => Some(&f.floor), _ => None }
+        self.finish_ahead();
+        if let Some(f) = self.existing_floor(self.next_down(false)) { return Some(f); }
+        match &self.sim.below.0 { Some((n, Drawing::Done(f))) if n.is(&self.next_down(false)) => Some(&f.floor), _ => None }
     }
     /// `stair`: for somebody who goes down by it, and not through the floor.
     pub(crate) fn draws_below(&mut self, stair: bool) {
         if self.depth >= FLOORS || self.sim.below.0.is_some() { return; }
         let of = self.next_down(stair);
-        // The web has one thread.
-        let beside = if cfg!(target_arch = "wasm32") { None } else { std::thread::Builder::new().spawn(move || gem_matter::slow::now(crate::ahead::draws(of))).ok() };
-        self.sim.below.0 = Some((of, beside.map_or_else(|| Drawing::Between(gem_matter::slow::Slow::new(crate::ahead::draws(of)).into()), Drawing::Beside)));
+        if self.existing_floor(of).is_none() { self.makes_ready(of, crate::ahead::draws(of)); }
     }
 
     pub(crate) fn spawn(&mut self, kind: MobKind, x: f32, y: f32) -> &mut Mob {
@@ -537,6 +558,7 @@ impl World {
         match self.phase {
             Phase::Play => {}
             Phase::Descend => { if self.phase_t > 3.4 || self.landing.on && self.phase_t > crate::tuning::landing::DARK || self.phase_t > 0.8 && (input.use_ || input.attack) { self.phase = Phase::Play; self.phase_t = 0.; } return; }
+            Phase::Crossroads | Phase::Won => return self.look_below(),
             _ => return,
         }
         self.time += DT;
@@ -548,7 +570,7 @@ impl World {
             if !self.party_turn(k, input) { continue; }
             self.move_player(input);
             self.player_falls();
-            self.look_below();
+            if k == 0 || self.sim.below.0.is_none() { self.look_below(); }
             self.fate_acts(true);
             self.sim.pitch = input.pitch.clamp(-1.3, 1.3);
             self.sim.pitch += self.player.wounds.waver(self.time);
@@ -1502,11 +1524,12 @@ impl World {
         if self.stats.lives_lost == 0 { self.deed(Deed::Unspent); }
         self.emit(Ev::Win, self.player.x, self.player.y, self.player.gems as f32);
     }
+    /// The seed and the number of the dungeon after this one.
+    pub(crate) fn goes_again(&self) -> (u32, u32) { let next = self.cycle + 1; (self.seed.wrapping_mul(1664525).wrapping_add(1013904223 + next), next) }
     /// At the crossroads or after winning: fresh floors, twice the danger, everything you carry.
     pub fn continue_cycle(&mut self) {
         if !matches!(self.phase, Phase::Crossroads | Phase::Won) { return; }
-        self.cycle += 1;
-        self.seed = self.seed.wrapping_mul(1664525).wrapping_add(1013904223 + self.cycle);
+        (self.seed, self.cycle) = self.goes_again();
         self.odds.again(self.seed);
         // What fell in the last dungeon does not lie in this one.
         self.fallen.clear();

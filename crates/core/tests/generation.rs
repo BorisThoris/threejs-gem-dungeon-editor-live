@@ -562,3 +562,56 @@ fn the_way_into_the_last_room_keeps_the_way_down() {
     } }
     assert!(arches > 0 && missing.is_empty(), "{arches} exits with arches, missing stairs (seed, depth, arch): {missing:?}");
 }
+
+/// Whoever is near a way down finds it ready, whichever it is: by the cave and by the shaft, through the floor beside the stair, and into the
+/// next dungeon. Nobody says so: it is seen from where they are.
+#[test]
+fn it_is_seen_from_where_somebody_is_which_way_they_will_go() {
+    use gem_core::*;
+    let by_stair = |k: i32| move |w: &mut World| { let t = w.floor.things.iter().find(|t| t.kind == map::ThingKind::Stairs && t.n == k).expect("a way down").clone(); (w.player.x, w.player.y) = (t.x + t.out().0 * 3., t.y + t.out().1 * 3.); };
+    let exit = |w: &mut World| { let r = &w.floor.rooms[w.floor.exit_room]; let (x, y) = (0..r.w * r.h).map(|k| (r.x + k % r.w, r.y + k / r.w)).map(|p| (p.0 as f32 + 0.5, p.1 as f32 + 0.5)).find(|p| w.floor.tile(p.0, p.1) == map::Tile::Floor && w.floor.room_of(p.0, p.1) == r.id as i32 && w.floor.flags[w.floor.idx(p.0, p.1)] & SOLID == 0).expect("room to stand"); (w.player.x, w.player.y, w.player.room) = (x, y, r.id as i32); };
+    let steps = |w: &mut World| for _ in 0..3 { w.player.lives = 9; w.step(&Input::default()); };
+    let mut tried = 0;
+    let mut goes = |name: &str, mut w: World, go: &dyn Fn(&mut World)| {
+        // A copy has nothing made ready.
+        let mut one = w.clone();
+        let t = Instant::now();
+        go(&mut one);
+        let (without, before) = (t.elapsed(), ahead::fitted());
+        // It is drawn beside the game, and here nobody waits for that but this.
+        w.finish_ahead();
+        let t = Instant::now();
+        go(&mut w);
+        println!("{name}: {without:.1?} to draw and open, {:.1?} to open what was ready", t.elapsed());
+        assert_eq!(ahead::fitted(), before + 1, "{name}: nothing was ready for depth {}", w.depth);
+        assert!(one.save_differs(&w).is_none(), "{name}: {:?}", one.save_differs(&w));
+        tried += 1;
+    };
+    for s in 0..4 {
+        for k in 0..3 {
+            let mut w = World::above_with(seed(s), Delver::ALL[0], 7);
+            by_stair(k)(&mut w);
+            steps(&mut w);
+            goes(["the gate", "the cave", "the shaft"][k as usize], w, &|w| w.lab_under_by(k as usize));
+        }
+        let mut w = World::new(seed(s), Delver::ALL[0]);
+        exit(&mut w);
+        steps(&mut w);
+        let (x, y) = (w.player.x, w.player.y);
+        // They were on their way to the stair, and the floor gives.
+        w.finish_ahead();
+        let t = w.floor.add_thing(map::ThingKind::Slab, x, y, w.floor.exit_room);
+        (t.state, t.t) = (1, 0.8);
+        steps(&mut w);
+        goes("the floor beside the stair", w, &|w| { let d = w.depth + 1; w.lab_goes(d) });
+        let mut w = World::new(seed(s), Delver::ALL[0]);
+        w.lab_goes(FLOORS);
+        exit(&mut w);
+        steps(&mut w);
+        w.lab_descends();
+        assert!(w.phase == Phase::Crossroads);
+        steps(&mut w);
+        goes("another dungeon", w, &|w| w.continue_cycle());
+    }
+    assert_eq!(tried, 20);
+}
