@@ -10,7 +10,7 @@ impl Dresser<'_> {
             let at = |k| (x + k * dx, y + k * dy);
             if !(0..=own::STRIP).all(|k| {
                 let (a, b) = at(k);
-                self.inside(r, a, b) && self.free(r, a, b) && !self.trap[self.at(a, b)] && self.door2(r, a, b) >= 9
+                self.inside(r, a, b) && !self.rock(a, b) && self.free(r, a, b) && !self.trap[self.at(a, b)] && self.door2(r, a, b) >= 9
                     && DIRS.iter().all(|d| self.p.f.tiles[self.at(a + d.0, b + d.1)] != Tile::Water)
             }) { continue; }
             if let Some(done) = self.attempt(|s| {
