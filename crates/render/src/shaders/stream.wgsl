@@ -198,6 +198,7 @@ fn bow(way: vec3f) -> vec3f {
     }
     // What still runs is no sheet: see `pours`.
     discard;
+    return Surface(); // Tint requires an explicit result even when the fragment is discarded.
 }
 
 /// Falling water, lump by lump as the rules have them (`gem_core::spate`): each is drawn as so many grains. They leave the lump's
