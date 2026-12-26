@@ -1514,7 +1514,8 @@ impl World {
     /// Close enough, it takes the substance back out of you, through the glass, and wears it.
     fn pull(&mut self) {
         let Some(k) = self.mobs.iter().position(|m| m.kind == MobKind::Warden && !m.gone) else { return };
-        let whom = self.party_after(MobKind::Warden); // kind: it is the Warden whose pull this is, and the one it is after is pulled
+        // The Warden pulls the one it is after.
+        let whom = self.party_after(MobKind::Warden);
         self.sit(whom);
         let m = &self.mobs[k];
         let (x, y, d, mode) = (m.x, m.y, (m.x - self.player.x).hypotenuse(m.y - self.player.y), m.mode);
