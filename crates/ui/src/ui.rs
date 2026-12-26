@@ -135,8 +135,8 @@ impl Ui {
         };
         self.calm = settings.calm;
         if base != self.base {
-            // Doors in the strip and corner map open from where they are; the game's own turns come from the middle.
-            if self.base == Screen::Hud { self.chosen = match self.direct { Some(Screen::Satchel) if base == Screen::Pause => Some(crate::strip::belt(ctx)[1].mid()), Some(Screen::Chart) if base == Screen::Pause => Some(crate::hud::corner(ctx).mid()), _ => None }; }
+            // The satchel opens from the strip; the game's own turns come from the middle.
+            if self.base == Screen::Hud { self.chosen = match self.direct { Some(Screen::Satchel) if base == Screen::Pause => Some(crate::strip::belt(ctx)[1].mid()), _ => None }; }
             if self.base == Screen::Floor { self.chosen = None; }
             if self.base == Screen::Floor && base == Screen::Hud { self.black = if self.calm { 1. } else { 0. }; }
             // A new floor or a new run is looked at afresh: what differs from last time did not just happen.

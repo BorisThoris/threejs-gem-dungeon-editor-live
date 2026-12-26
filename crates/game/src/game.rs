@@ -1162,6 +1162,26 @@ mod tests {
         g.world.as_mut().unwrap().mobs.clear();
         g
     }
+    #[test]
+    fn changing_the_map_keeps_the_world_moving() {
+        let mut g = alone();
+        play(&mut g, 30);
+        let mut h = hands(Input::default(), (0., 0.));
+        for (press, scale) in [(false, 2), (true, 5), (true, 0), (true, 2)] {
+            h.press.map = press;
+            g.frame(DT, &h);
+            assert!(g.playing() && g.out.screen == gem_ui::Screen::Play);
+            assert_eq!(steps(&mut g, DT, Input::default()), 1);
+            assert_eq!(g.out.quads.iter().any(|q| matches!(q.tex, gem_ui::Tex::Map)), scale != 0);
+            if scale != 0 { assert_eq!(g.out.map.w, (g.world.as_ref().unwrap().floor.w * scale) as u32); }
+            if scale == 5 {
+                assert!(g.out.map.rgba.as_chunks::<4>().0.iter().any(|p| (1..255).contains(&p[3])));
+                for q in g.out.quads.iter().filter(|q| matches!(q.tex, gem_ui::Tex::Map)) {
+                    assert!(q.x > 320. || q.x + q.w < 320. || q.y > 180. || q.y + q.h < 180., "clear of the sights");
+                }
+            }
+        }
+    }
     /// Steps taken in a frame of `dt`.
     fn steps(g: &mut Game, dt: f32, input: Input) -> i32 {
         let was = g.world.as_ref().unwrap().time;

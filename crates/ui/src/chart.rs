@@ -1,13 +1,13 @@
-//! The map. One image serves both the corner and the full sheet; it is redrawn only when what it shows changes.
+//! The map. One image serves the corner, the overlay and the full sheet; it is redrawn only when what it shows changes.
 
 use crate::MapImage;
 use gem_core::map::{Door, DoorKind, RoomKind, ThingKind, Tile};
 use gem_core::nature::{Bent, Nature};
 use gem_core::World;
 
-/// Light on dark for the corner, ink on parchment for the full sheet.
+/// Light on dark for the corner, ink on parchment for the sheet, thin washes over the view.
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
-pub enum Style { #[default] Corner, Sheet }
+pub enum Style { #[default] Corner, Sheet, Overlay }
 
 #[derive(Default)]
 pub struct Chart { key: u64, pub k: i32, known: Vec<u8>, walk: Vec<(i32, i32, i32)>, /// Which kinds of ground are on it, in the order of `Bent`.
@@ -90,15 +90,17 @@ impl Chart {
         }
 
         let (fill, water, line) = match (style, contrast) {
+            (Style::Overlay, false) => ([[28, 27, 38], [35, 38, 48], [55, 45, 37]], [42, 114, 148], [[165, 154, 142], [246, 208, 148], [255, 242, 188]]),
             (Style::Corner, false) => ([[38, 33, 45], [62, 53, 68], [96, 78, 70]], [40, 66, 84], [[104, 92, 92], [202, 178, 132], [255, 226, 160]]),
-            (Style::Corner, true) => ([[30, 30, 30], [70, 70, 70], [120, 110, 80]], [30, 70, 130], [[170, 170, 170], [255, 255, 255], [255, 240, 120]]),
+            (Style::Corner | Style::Overlay, true) => ([[30, 30, 30], [70, 70, 70], [120, 110, 80]], [30, 70, 130], [[170, 170, 170], [255, 255, 255], [255, 240, 120]]),
             (Style::Sheet, _) => ([[190, 168, 124], [222, 203, 162], [240, 224, 184]], [168, 184, 172], [[136, 108, 80], [66, 44, 34], [66, 44, 34]]),
         };
-        let mut px = |x: i32, y: i32, c: [u8; 3]| {
+        let mut px = |x: i32, y: i32, c: [u8; 3], alpha: u8| {
             if x < 0 || y < 0 || x >= out.w as i32 || y >= out.h as i32 { return; }
             let i = ((y * out.w as i32 + x) * 4) as usize;
-            out.rgba[i..i + 4].copy_from_slice(&[c[0], c[1], c[2], 255]);
+            out.rgba[i..i + 4].copy_from_slice(&[c[0], c[1], c[2], alpha]);
         };
+        let floor_alpha = if style != Style::Overlay { 255 } else if contrast { 146 } else { 80 };
         // Walls first, drawn just outside the floor so rooms keep their true size; then floors, which no corner may bite.
         for walls in [true, false] { for y in 0..f.h { for x in 0..f.w {
             let i = (y * f.w + x) as usize;
@@ -106,11 +108,11 @@ impl Chart {
             if v == 0 { continue; }
             if !walls {
                 let c = if w.watery(x as f32 + 0.5, y as f32 + 0.5) && v > 1 { water } else { fill[v as usize - 1] };
-                for a in 0..k { for b in 0..k { px(x * k + a, y * k + b, c); } }
+                for a in 0..k { for b in 0..k { px(x * k + a, y * k + b, c, floor_alpha); } }
                 // Only on the sheet, and only where the player has been: what lies further on is theirs to reckon.
                 if style == Style::Sheet && v > 1 && f.tiles[i] != Tile::Water && let Some((b, much)) = ground(&f.nature, x as f32, y as f32) {
                     self.ground[b as usize] = true;
-                    for n in 0..k * k { let (x, y) = (x * k + n % k, y * k + n / k); if hatch(b, much, x, y) { px(x, y, hatched(b)); } }
+                    for n in 0..k * k { let (x, y) = (x * k + n % k, y * k + n / k); if hatch(b, much, x, y) { px(x, y, hatched(b), 255); } }
                 }
                 continue;
             }
@@ -118,7 +120,7 @@ impl Chart {
             for (dx, dy) in [(1, 0), (-1, 0), (0, 1), (0, -1)] {
                 if at(x + dx, y + dy).is_some_and(|n| f.tiles[n].open()) { continue; }
                 for a in -1..=k {
-                    match (dx, dy) { (1, 0) => px(x * k + k, y * k + a, l), (-1, 0) => px(x * k - 1, y * k + a, l), (0, 1) => px(x * k + a, y * k + k, l), _ => px(x * k + a, y * k - 1, l) }
+                    match (dx, dy) { (1, 0) => px(x * k + k, y * k + a, l, 255), (-1, 0) => px(x * k - 1, y * k + a, l, 255), (0, 1) => px(x * k + a, y * k + k, l, 255), _ => px(x * k + a, y * k - 1, l, 255) }
                 }
             }
         } } }
@@ -128,7 +130,7 @@ impl Chart {
             let what = look(w, d);
             if what == DoorLook::Open {
                 let (c, m) = (ink([148, 108, 62], [150, 96, 52]), (k - 1) / 2);
-                for (x, y) in door_tiles(d) { for a in 0..k { if d.across { px(x * k + m, y * k + a, c) } else { px(x * k + a, y * k + m, c) } } }
+                for (x, y) in door_tiles(d) { for a in 0..k { if d.across { px(x * k + m, y * k + a, c, 255) } else { px(x * k + a, y * k + m, c, 255) } } }
                 continue;
             }
             // Five by five signs, each its own shape: a block with a hole, a cross, three bars.
@@ -137,7 +139,7 @@ impl Chart {
             for y in -3..=3i32 { for x in -3..=3i32 {
                 let far = x.abs().max(y.abs());
                 let on = far <= 2 && match what { DoorLook::Locked => far > 0, DoorLook::Barred => x.abs() == y.abs(), _ => x % 2 == 0 };
-                px(cx + x, cy + y, if on { c } else { ink([14, 11, 16], [222, 203, 162]) });
+                px(cx + x, cy + y, if on { c } else { ink([14, 11, 16], [222, 203, 162]) }, 255);
             } }
         }
     }
