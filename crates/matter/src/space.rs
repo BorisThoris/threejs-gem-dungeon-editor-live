@@ -9,15 +9,15 @@ use std::ops::{Add, Mul, Neg, Sub};
 #[derive(Clone, Copy, Default, PartialEq, Debug)]
 pub struct V(pub f32, pub f32, pub f32);
 pub const fn v(x: f32, y: f32, z: f32) -> V { V(x, y, z) }
-impl Add for V { type Output = V; fn add(self, o: V) -> V { V(self.0 + o.0, self.1 + o.1, self.2 + o.2) } }
-impl Sub for V { type Output = V; fn sub(self, o: V) -> V { V(self.0 - o.0, self.1 - o.1, self.2 - o.2) } }
-impl Neg for V { type Output = V; fn neg(self) -> V { V(-self.0, -self.1, -self.2) } }
-impl Mul<f32> for V { type Output = V; fn mul(self, k: f32) -> V { V(self.0 * k, self.1 * k, self.2 * k) } }
+impl Add for V { type Output = V; #[inline] fn add(self, o: V) -> V { V(self.0 + o.0, self.1 + o.1, self.2 + o.2) } }
+impl Sub for V { type Output = V; #[inline] fn sub(self, o: V) -> V { V(self.0 - o.0, self.1 - o.1, self.2 - o.2) } }
+impl Neg for V { type Output = V; #[inline] fn neg(self) -> V { V(-self.0, -self.1, -self.2) } }
+impl Mul<f32> for V { type Output = V; #[inline] fn mul(self, k: f32) -> V { V(self.0 * k, self.1 * k, self.2 * k) } }
 impl V {
-    pub fn dot(self, o: V) -> f32 { self.0 * o.0 + self.1 * o.1 + self.2 * o.2 }
-    pub fn len(self) -> f32 { self.dot(self).sqrt() }
-    pub fn norm(self) -> V { self * (1. / self.len().larger(1e-6)) }
-    pub fn cross(self, o: V) -> V { V(self.1 * o.2 - self.2 * o.1, self.2 * o.0 - self.0 * o.2, self.0 * o.1 - self.1 * o.0) }
+    #[inline] pub fn dot(self, o: V) -> f32 { self.0 * o.0 + self.1 * o.1 + self.2 * o.2 }
+    #[inline] pub fn len(self) -> f32 { self.dot(self).sqrt() }
+    #[inline] pub fn norm(self) -> V { self * (1. / self.len().larger(1e-6)) }
+    #[inline] pub fn cross(self, o: V) -> V { V(self.1 * o.2 - self.2 * o.1, self.2 * o.0 - self.0 * o.2, self.0 * o.1 - self.1 * o.0) }
     pub fn lerp(self, o: V, t: f32) -> V { self + (o - self) * t }
 }
 pub fn lerp(a: f32, b: f32, t: f32) -> f32 { a + (b - a) * t }
@@ -28,10 +28,10 @@ pub fn smooth(a: f32, b: f32, x: f32) -> f32 { let t = ((x - a) / (b - a)).clamp
 pub struct R(pub V, pub V, pub V);
 impl R {
     pub const ID: R = R(V(1., 0., 0.), V(0., 1., 0.), V(0., 0., 1.));
-    pub fn go(self, p: V) -> V { self.0 * p.0 + self.1 * p.1 + self.2 * p.2 }
-    pub fn back(self, p: V) -> V { V(self.0.dot(p), self.1.dot(p), self.2.dot(p)) }
+    #[inline] pub fn go(self, p: V) -> V { self.0 * p.0 + self.1 * p.1 + self.2 * p.2 }
+    #[inline] pub fn back(self, p: V) -> V { V(self.0.dot(p), self.1.dot(p), self.2.dot(p)) }
     /// Applies `o` first, then `self`.
-    pub fn then(self, o: R) -> R { R(self.go(o.0), self.go(o.1), self.go(o.2)) }
+    #[inline] pub fn then(self, o: R) -> R { R(self.go(o.0), self.go(o.1), self.go(o.2)) }
     /// Part of the way to another, the short way round. What the axes have beyond a rotation goes along.
     pub fn blend(self, o: R, k: f32) -> R {
         let size = |a: V, b: V| lerp(a.len(), b.len(), k);

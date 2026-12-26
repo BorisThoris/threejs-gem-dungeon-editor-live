@@ -196,7 +196,7 @@ fn the_bow_does_not_spend_while_drawing_and_a_paid_shaft_survives_a_save() {
     for _ in 0..48 { w.step(&Input { attack: true, aim, ..Default::default() }); }
     assert_eq!(w.player.ether, 60.);
     let mut cancel = w.clone();
-    cancel.step(&Input { shove: true, aim, ..Default::default() });
+    cancel.step(&Input { kick: true, aim, ..Default::default() });
     assert_eq!((cancel.player.ether, cancel.player.arms.arrows), (60., 2));
     for _ in 0..40 { w.step(&Input { aim, ..Default::default() }); if !w.shafts().is_empty() { break; } }
     assert_eq!((w.player.ether, w.player.arms.arrows, w.shafts().len()), (42., 1, 1));

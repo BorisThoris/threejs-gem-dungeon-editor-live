@@ -72,7 +72,7 @@ sorted! {
     place {
         depth: u32, dwell: f32, alarm: f32, heat: f32, toll: i32, warden_says: &'static str, prompt: Option<Prompt>, mapped: bool,
         grains: Vec<crate::ether::Grain>, fires: Vec<Fire>, pair: Option<[u32; 2]>, building: crate::building::Building, pools: crate::wet::Pools, props: Vec<crate::props::Prop>,
-        lost: Vec<crate::lost::Lost>, lying: Vec<crate::lying::Lies>, stores: Vec<crate::store::Store>, growth: crate::wet::Pools,
+        lost: Vec<crate::lost::Lost>, lying: Vec<crate::lying::Lies>, bowled: Vec<crate::bowled::Bowled>, stores: Vec<crate::store::Store>, growth: crate::wet::Pools,
         roots: crate::roots::Roots, life: crate::life::Life, mobs: Vec<Mob>, lights: Vec<Light>, secrets: crate::secrets::Secrets,
         hoard: Vec<crate::hoard::Coffer>, wonder: Option<crate::wonders::Marvel>, arena: Option<Arena>, boss: Option<Boss>, memory: Option<Memory>,
         tread: crate::tread::Treads, traces: crate::traces::Traces, mire: crate::mire::Mire, hems: crate::hems::Hems, smoke: crate::smoke::Smoke, green: crate::green::Green,
@@ -91,7 +91,7 @@ sorted! {
 }
 
 crate::pack::pack!(Lifted {
-    floor, depth, dwell, alarm, heat, toll, warden_says, prompt, mapped, grains, fires, pair, pools, lost, lying, stores, growth, roots, life, mobs, lights,
+    floor, depth, dwell, alarm, heat, toll, warden_says, prompt, mapped, grains, fires, pair, pools, lost, lying, bowled, stores, growth, roots, life, mobs, lights,
     secrets, hoard, wonder, arena, boss, memory, tread, traces, mire, hems, smoke, green, haven, landing, flies, slab, streams, sky, clouds, snow, lake, leaves, litter,
     stars, gathered, own, sim,
 } on floor { building, props } anew { text: Default::default() });
@@ -144,7 +144,7 @@ sorted_hidden! {
         hiss_at, frost_at, felled, buried, stumps, trail, folk, caps, rot, glows, bitten, wild, bursts, gaps, iced, jolts, sprung, rained, darts,
     }
     run {
-        books_used, lore_seed, trial, lab, draft, room, falls_free, closes, below, answers, pose, spare, cut, links, cries,
+        books_used, lore_seed, trial, lab, draft, room, falls_free, closes, below, answers, pose, spare, cut, links, cries, touch, spots,
     }
     you {
         nobody: bool, had: crate::data::Weapon, stolen: f32, why: Option<Box<crate::why::Why>>, stride: f32, loud_at: f32, struck: bool, still: f32, reels_until: f32, fell_on: f32, pitch: f32, swing_tilt: f32,

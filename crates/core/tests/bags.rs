@@ -210,7 +210,7 @@ fn a_blow_spares_it_and_a_blast_does_not_lose_anything() {
     bag(&mut w);
     let i = satchel(&w);
     let holds = w.satchel_holds(i);
-    for pitch in [-0.9, -0.7, -0.5] { for shove in [false, true] { for k in 0..40 { step(&mut w, Input { aim: Some(0.), pitch, attack: k == 0 && !shove, shove: k == 0 && shove, ..Default::default() }); } } }
+    for pitch in [-0.9, -0.7, -0.5] { for kick in [false, true] { for k in 0..40 { step(&mut w, Input { aim: Some(0.), pitch, attack: k == 0 && !kick, kick: k == 0 && kick, ..Default::default() }); } } }
     assert_eq!(w.satchel_holds(i), holds, "struck and pushed");
     let drops = |w: &World| w.floor.things.iter().filter(|t| t.kind == ThingKind::Drop && !t.gone).count();
     let many = drops(&w);

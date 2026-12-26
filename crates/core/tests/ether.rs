@@ -121,14 +121,14 @@ fn enough_grains_stand_up_and_light_stops_them() {
 }
 
 #[test]
-fn a_shoved_brazier_burns_what_is_beside_it() {
+fn a_kicked_brazier_burns_what_is_beside_it() {
     let mut w = stage(5.);
     w.mobs.clear();
     let (x, y, a) = (w.player.x, w.player.y, w.player.face);
     let b = w.floor.add_thing(ThingKind::Brazier, x + a.cos() * 0.9, y + a.sin() * 0.9, 0).id;
     w.floor.things[b].on = true;
     let c = w.floor.add_thing(ThingKind::Crate, x + a.cos() * 1.9, y + a.sin() * 1.9, 0).id;
-    w.step(&Input { shove: true, aim: Some(a), ..Default::default() });
+    w.step(&Input { kick: true, aim: Some(a), ..Default::default() });
     still(&mut w, 0.4);
     assert!(!w.floor.things[b].on && saw(&w, Ev::Ignite), "it fell and caught");
     w.player.lives = 9;
@@ -445,7 +445,7 @@ fn a_brazier_against_a_wall_does_not_burn_inside_it() {
     let b = w.floor.add_thing(ThingKind::Brazier, r.x as f32 + 0.5, y, 0).id;
     w.floor.things[b].on = true;
     (w.player.x, w.player.face, w.player.lives) = (r.x as f32 + 1.5, std::f32::consts::PI, 9);
-    w.step(&Input { shove: true, aim: Some(std::f32::consts::PI), ..Default::default() });
+    w.step(&Input { kick: true, aim: Some(std::f32::consts::PI), ..Default::default() });
     still(&mut w, 0.4);
     assert!(!w.fires.is_empty());
     for f in &w.fires { assert!(w.floor.tile(f.x as f32 + 0.5, f.y as f32 + 0.5).open(), "{f:?}"); }
@@ -556,25 +556,34 @@ fn a_ball_goes_through_and_throws_one_piece() {
     assert!(apart(&w) < was * 1.25, "{was} apart became {}: a cloud, not a piece", apart(&w));
 }
 
+/// An edge opens a body where it goes in, along the way it goes, and what hung on that comes down with it. It used to take all there was on
+/// one side of a line, wherever the blade was.
 #[test]
 fn a_sword_parts_a_body_along_its_swing() {
-    let mut w = stage(1.4);
-    (w.mobs[0].hp, w.mobs[0].max_hp) = (6, 6);
-    w.equip(Weapon::Sword);
-    let (a, eye) = (w.player.face, gem_matter::V(w.player.x, w.player.y, tuning::EYE_H - 0.1));
-    strike(&mut w);
-    let t = w.events.iter().find(|e| e.kind == Ev::Shed).unwrap().n;
-    let normal = gem_matter::V(-a.sin() * t.sin(), a.cos() * t.sin(), t.cos());
-    let (mut kept, mut gone): (Vec<f32>, Vec<f32>) = (vec![], vec![]);
-    for (p, held) in body(&w) { if held { &mut kept } else { &mut gone }.push((p - eye).dot(normal)); }
-    let line = |v: &mut Vec<f32>, u: f32| { v.sort_by(f32::total_cmp); v[(v.len() as f32 * u) as usize] };
-    println!("kept {} from {} up, gone {} down to {}", kept.len(), line(&mut kept, 0.02), gone.len(), line(&mut gone, 0.3));
-    // One side of a slanting line stays and the other goes, but for what hung on it.
-    let (top, low) = (kept.iter().copied().fold(f32::MIN, f32::max), kept.iter().copied().fold(f32::MAX, f32::min));
-    let over = gone.iter().filter(|d| **d >= top || **d <= low).count();
-    assert!(over * 3 > gone.len() * 2, "{over} of {} are past the cut", gone.len());
+    let cut = |hp: i32| {
+        let mut w = stage(1.4);
+        (w.mobs[0].hp, w.mobs[0].max_hp) = (hp, hp);
+        w.equip(Weapon::Sword);
+        let (a, eye) = (w.player.face, gem_matter::V(w.player.x, w.player.y, tuning::EYE_H - 0.1));
+        strike(&mut w);
+        let t = w.events.iter().find(|e| e.kind == Ev::Shed).unwrap().n;
+        // Over the cut, and along it: the way it went, as it is seen.
+        let (over, along) = (gem_matter::V(-a.sin() * t.sin(), a.cos() * t.sin(), t.cos()), gem_matter::V(-a.sin() * t.cos(), a.cos() * t.cos(), -t.sin()));
+        let gone: Vec<(f32, f32)> = body(&w).iter().filter(|p| !p.1).map(|p| ((p.0 - eye).dot(over), (p.0 - eye).dot(along))).collect();
+        assert!(!gone.is_empty() && gone.len() < body(&w).len());
+        gone
+    };
+    // Somebody with much life loses the gash and next to nothing else.
+    let (gash, big) = (cut(40), cut(6));
+    let wide = |of: &dyn Fn(&(f32, f32)) -> f32| { let m = gash.iter().map(of).sum::<f32>() / gash.len() as f32; (gash.iter().map(|p| (of(p) - m).powi(2)).sum::<f32>() / gash.len() as f32).sqrt() };
+    let (thin, long) = (wide(&|p| p.0), wide(&|p| p.1));
+    println!("a gash of {} is {thin:.3} by {long:.3}; a hard blow takes {}", gash.len(), big.len());
+    assert!(thin * 1.3 < long, "{thin} by {long} is a hole and not a cut");
+    assert!(big.len() > gash.len() * 2, "{} and {}", big.len(), gash.len());
 }
 
+/// Up to the step in which nobody lies there as a body any more: no longer than anybody would wait for it.
+fn until_grains(w: &mut World) { for _ in 0..60 * 4 { if w.lost.iter().all(|l| l.limp.is_none()) { return; } still(w, 0.017); } panic!("it still lies there"); }
 #[test]
 fn what_you_look_at_starts_coming_in_half_a_second() {
     let mut w = stage(1.8);
@@ -585,7 +594,14 @@ fn what_you_look_at_starts_coming_in_half_a_second() {
     let reeling = |w: &World| w.grains.iter().filter(|g| g.mind == ether::Mind::Reel).count();
     still(&mut w, 0.3);
     assert!(reeling(&w) * 100 < all, "first it falls");
+    // Whoever was struck down lies there to be seen, and then is grains.
+    until_grains(&mut w);
+    // As long after they came loose as ever. They used to in the moment of the blow, so the 0.3 s above were half of it; and none
+    // comes that has been loose for less than 0.35 s in the air, or for 0.1 to 0.5 s on the floor.
     still(&mut w, 0.3);
+    let half = reeling(&w);
+    still(&mut w, 0.3);
+    println!("{half} of {all} come 0.3 s after they are loose, {} after 0.6 s", reeling(&w));
     assert!(reeling(&w) * 20 > all, "{} of {all} after 0.6 s", reeling(&w));
     still(&mut w, 1.4);
     println!("{} of {all} left after 2 s", w.loose().0);

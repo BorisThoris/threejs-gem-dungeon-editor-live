@@ -187,7 +187,7 @@ impl World {
         for q in &mut parts { q.at = q.at + shift; }
         let id = self.sim.next_id;
         self.sim.next_id += 1;
-        self.lost.push(Lost { id, figure, body, parts, at: to, v: V(v.0, v.1, 2.2), spin: V(3., 4., 2.), rests: false, t: 0., owner: u32::MAX, suit: None, shard: None, wear: wear.map(Box::new) });
+        self.lost.push(Lost { id, figure, body, parts, at: to, v: V(v.0, v.1, 2.2), spin: V(3., 4., 2.), rests: false, t: 0., owner: u32::MAX, suit: None, shard: None, wear: wear.map(Box::new), limp: None });
     }
 
     /// A creature's weapon has just struck something, `sim.rung` of it as hard as itself. What was brittle breaks there.

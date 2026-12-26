@@ -193,7 +193,7 @@ pub(super) fn arrived(h: &mut Habits, w: &World, e: &Errand, i: &mut Input) {
     let (long, rest) = match (e.piece, e.id) { (Piece::Bind, id) if id >= GRAINS => (2.5, 25.), (Piece::Bind, id) if id >= BREAKS => (10., 90.), (Piece::Dip, _) => (3., 60.), _ => (4., 45.) };
     if w.time - since > long { h.work.at = None; return h.tire(e.piece, e.id, w, rest); }
     // Somebody is being hit.
-    if i.attack || i.shove { return; }
+    if i.attack || i.kick { return; }
     let p = &w.player;
     i.aim = Some(toward(w, e.x, e.y));
     match e.piece {
@@ -201,7 +201,7 @@ pub(super) fn arrived(h: &mut Habits, w: &World, e: &Errand, i: &mut Input) {
         Piece::Body => {
             // Off a slab, the first that there is; it goes in the arm if it can.
             if let Some((x, y)) = (0..3).find(|k| w.slab.heaps[*k].is_some()).and_then(|k| w.slab_spot(k)).filter(|_| w.slab.thing == Some(e.id as usize)) { i.aim = Some(toward(w, x, y)); i.pitch = -0.3; press(h, w, e, "Take", i); }
-            else { press(h, w, e, if w.player.limbs.of(crate::limbs::Place::Hands).is_some() { "Fill" } else { "Put" }, i); }
+            else { press(h, w, e, if w.player.limbs.of(crate::limbs::Place::Legs).is_some() { "Fill" } else { "Put" }, i); }
         }
         Piece::Suit => { step_up(w, e, 0.5, i); press(h, w, e, "P", i); }
         Piece::Dip => {
@@ -273,8 +273,8 @@ fn go_on(h: &mut Habits, w: &World, mut c: Cast, i: &mut Input) -> Option<Cast> 
     };
     if p.ether < c.power.cost() { return None; }
     // A blow on its way goes where the eyes are: that first.
-    if c.tap == 0 && (p.act == Act::Attack && p.act_t < p.weapon.info().windup || p.act == Act::Shove && p.act_t < SHOVE_WINDUP) { return (w.time - c.since < 4.).then_some(c); }
-    (i.aim, i.pitch, i.attack, i.shove) = (Some(a), pitch, false, false);
+    if c.tap == 0 && (p.act == Act::Attack && p.act_t < p.weapon.info().windup || p.act == Act::Kick && p.act_t < kick::WINDUP) { return (w.time - c.since < 4.).then_some(c); }
+    (i.aim, i.pitch, i.attack, i.kick) = (Some(a), pitch, false, false);
     c.tap += 1;
     i.power = c.tap < 3;
     c.had = p.ether;

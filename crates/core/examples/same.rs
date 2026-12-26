@@ -132,7 +132,7 @@ fn lab() -> String {
         let _ = write!(o, "{name:14}");
         for k in 1..=720u32 {
             w.player.lives = 9;
-            w.step(&Input { aim: Some(k as f32 * 0.02), attack: k % 40 == 0, shove: k % 170 == 0, mx: if k % 200 < 60 { 0.5 } else { 0. }, ..Default::default() });
+            w.step(&Input { aim: Some(k as f32 * 0.02), attack: k % 40 == 0, kick: k % 170 == 0, mx: if k % 200 < 60 { 0.5 } else { 0. }, ..Default::default() });
             w.events.clear();
             if k % 180 == 0 { let _ = write!(o, " {:016x}", all(&w)); }
         }

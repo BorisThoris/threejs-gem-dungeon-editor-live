@@ -149,9 +149,9 @@ fn a_broken_box_breaks_glass_and_was_heard_to_hold_it() {
 }
 
 #[test]
-fn a_shove_tells_as_much_and_harms_nothing() {
+fn a_kick_tells_as_much_and_harms_nothing() {
     let (mut w, i) = before(Whose::Smith, vec![What::Charges(3)]);
-    go(&mut w, Input { shove: true, ..Default::default() }, 0.6);
+    go(&mut w, Input { kick: true, ..Default::default() }, 0.6);
     assert!(w.hoard[0].known && w.notice.contains("powder"), "{}", w.notice);
     assert!(w.prop(i).is_none());
 }

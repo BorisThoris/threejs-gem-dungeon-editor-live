@@ -21,7 +21,7 @@ pub enum Tool { /// Opens the panel, and shuts it.
     Page, PageBack, /// The next row of the page.
     Row, /// Turns that row up, and down.
     More, Less, /// Does what the page is for, where the eyes are.
-    Do, /// The page is in the player's hand, in place of the weapon: a blow does it, the wheel turns the row, a shove goes to the next.
+    Do, /// The page is in the player's hand, in place of the weapon: a blow does it, the wheel turns the row, a kick goes to the next.
     Hand }
 impl Tool {
     pub const ALL: [Tool; 14] = [Tool::Panel, Tool::Lens, Tool::Hold, Tool::Step, Tool::Page, Tool::Row, Tool::Less, Tool::More, Tool::PageBack, Tool::Hand, Tool::Slow, Tool::Back, Tool::Over, Tool::Do];

@@ -3,7 +3,7 @@
 use gem_core::*;
 
 /// Walks about and hits what is there.
-fn about(k: u32) -> Input { Input { mx: (k as f32 / 40.).cos(), my: (k as f32 / 40.).sin(), attack: k % 50 == 10, shove: k % 170 == 90, use_: k % 90 == 60, aim: Some(k as f32 / 60.), ..Default::default() } }
+fn about(k: u32) -> Input { Input { mx: (k as f32 / 40.).cos(), my: (k as f32 / 40.).sin(), attack: k % 50 == 10, kick: k % 170 == 90, use_: k % 90 == 60, aim: Some(k as f32 / 60.), ..Default::default() } }
 fn plays(w: &mut World, steps: u32) { for n in 0..steps { let given: Vec<Input> = (0..w.seats()).map(|k| about(n + 25 * k as u32)).collect(); w.step_party(&given); } }
 
 #[test]

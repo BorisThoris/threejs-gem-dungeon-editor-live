@@ -21,7 +21,7 @@ fn a_fight_without_it_has_none_of_it() {
             let aim = near.map(|d| d.1.atan2(d.0));
             let far = near.is_some_and(|d| d.0.hypot(d.1) > 1.2);
             let go = aim.filter(|_| far && k % 200 < 120).map_or((0., 0.), |a| (a.cos(), a.sin()));
-            w.step(&Input { mx: go.0, my: go.1, aim, pitch: -0.15, attack: k % 50 == 10, shove: k % 230 == 100, ..Default::default() });
+            w.step(&Input { mx: go.0, my: go.1, aim, pitch: -0.15, attack: k % 50 == 10, kick: k % 230 == 100, ..Default::default() });
             assert!(w.player.ill == 0. && w.player.mends == 0. && w.mobs.iter().all(|m| m.body.ill == 0. && !m.body.drawn), "seed {seed}, step {k}");
             assert!(deep(&w, Stuff::Venom) == 0. && deep(&w, Stuff::Balm) == 0. && coat(&w).is_none(), "seed {seed}, step {k}");
             hurt = hurt.max(all - w.mobs.iter().map(|m| m.hp).sum::<i32>());
@@ -62,11 +62,11 @@ fn deep(w: &World, s: Stuff) -> f32 { w.pools.all_of(s) }
 fn saw(w: &World, e: Ev) -> usize { w.events.iter().filter(|x| x.kind == e).count() }
 fn all(w: &World) -> f32 { w.mobs.iter().map(ether::weight).sum::<f32>() + w.loose().1 + w.player.ether }
 fn stand(w: &mut World, x: f32, y: f32) { let p = &mut w.player; (p.x, p.y, p.px, p.py) = (x, y, x, y); }
-fn act(w: &mut World, weapon: Weapon, shove: bool, at: (f32, f32), pitch: f32) {
+fn act(w: &mut World, weapon: Weapon, kick: bool, at: (f32, f32), pitch: f32) {
     w.equip(weapon);
-    (w.player.ready_at, w.player.shove_at) = (0., 0.);
+    (w.player.ready_at, w.player.kick_at) = (0., 0.);
     let aim = Some((at.1 - w.player.y).atan2(at.0 - w.player.x));
-    w.step(&Input { attack: !shove, shove, aim, pitch, ..Default::default() });
+    w.step(&Input { attack: !kick, kick, aim, pitch, ..Default::default() });
     for _ in 0..40 { w.step(&Input { aim, pitch, ..Default::default() }); }
 }
 /// Awake and alive, whatever it is, and nowhere near doing anything.
@@ -285,7 +285,7 @@ fn a_swing_through_a_crowd_gives_no_more_than_the_blade_held() {
     for k in 0..5 { beast(&mut w, MobKind::Rat, 9.5, 6.1 + 0.2 * k as f32); }
     for m in &mut w.mobs { (m.hp, m.max_hp) = (60, 60); }
     w.equip(Weapon::Sword);
-    (w.player.ready_at, w.player.shove_at) = (0., 0.);
+    (w.player.ready_at, w.player.kick_at) = (0., 0.);
     // The most each had in it at any time: it begins to bleed out of them at once, and a drop may be gone in the same step.
     let mut most = [0f32; 5];
     for k in 0..30 {

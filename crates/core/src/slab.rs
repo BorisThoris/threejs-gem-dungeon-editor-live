@@ -131,7 +131,7 @@ impl World {
         let Some(t) = self.slab.thing.and_then(|i| self.floor.things.get(i)) else { return false };
         let p = &self.player;
         let a = (t.y - p.y).arctangent2(t.x - p.x) - p.face;
-        if (t.x - p.x).hypotenuse(t.y - p.y) > crate::tuning::SHOVE_REACH + 0.4 || a.cosine() < 0.8 { return false; }
+        if (t.x - p.x).hypotenuse(t.y - p.y) > crate::tuning::kick::REACH + 0.4 || a.cosine() < 0.8 { return false; }
         let Some(k) = self.slab_looked() else { return false };
         let Some((lies, n)) = self.slab.heaps[k] else { return false };
         // What there is most of.

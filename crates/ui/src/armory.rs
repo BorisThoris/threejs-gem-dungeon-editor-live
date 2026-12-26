@@ -203,8 +203,8 @@ impl Ui {
                 3 => "Use a staff for a point, line or planted foot. An impact travels with a hit or shot.",
                 4 => "A broad cut spreads the work. Draw can sift out one liquid.",
                 6 | 7 => "Eating takes time. Press Eat again to stop before the gem is gone.",
-                12 if s.toggle_heavy => "Heavy starts a draw. Press again to loose. Shove cancels.",
-                12 => "Hold Attack to draw. Release to loose. Shove cancels.",
+                12 if s.toggle_heavy => "Heavy starts a draw. Press again to loose. Kick cancels.",
+                12 => "Hold Attack to draw. Release to loose. Kick cancels.",
                 14 => "Choose a tool, then use it from the next row. Set that row on Quick to use the tool in play.",
                 _ => "Each change takes one step. Casting and using return you to play.",
             };

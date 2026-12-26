@@ -104,13 +104,13 @@ fn the_last_line_says_whose_fire_it_was() {
     for y in [7.5, 8.5, 9.5, 7.5, 8.5, 9.5] { w.lab_pour(Stuff::Oil, 9.5, y); }
     w.lab_pour(Stuff::Slag, 9.5, 7.5);
     assert_eq!(die(&mut w), blame::Spark::Slag.says());
-    // A brazier shoved over onto what was spilt.
+    // A brazier kicked over onto what was spilt.
     let mut w = room();
     let (x, y) = lab::FIRE;
     (w.player.x, w.player.y) = (x - 1., y);
     w.lab_pour(Stuff::Oil, x - 1., y);
     w.lab_pour(Stuff::Oil, x, y);
-    w.step(&Input { shove: true, aim: Some(0.), ..Default::default() });
+    w.step(&Input { kick: true, aim: Some(0.), ..Default::default() });
     assert_eq!(die(&mut w), blame::Spark::You.says());
 }
 

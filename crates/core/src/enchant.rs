@@ -63,7 +63,7 @@ impl World {
     fn may_inscribe(&self, next: Option<Verb>, shop: bool) -> Result<(), &'static str> {
         let p = &self.player;
         if self.phase != Phase::Play || p.lives <= 0 { return Err("Stand up to have a weapon engraved."); }
-        if p.arms.load > 0. || p.arms.draw > 0. || p.arms.wedged || matches!(p.act, Act::Attack | Act::Shove | Act::Hurt | Act::Dead) { return Err("Free your hands before engraving."); }
+        if p.arms.load > 0. || p.arms.draw > 0. || p.arms.wedged || matches!(p.act, Act::Attack | Act::Kick | Act::Hurt | Act::Dead) { return Err("Free your hands before engraving."); }
         if p.loot.get(p.weapon).is_none() { return Err("Take a crafted weapon in hand."); }
         if !self.holds_whole() { return Err("Take a whole weapon in hand."); }
         if !shop { return Err("Take it to a smith or a shop."); }

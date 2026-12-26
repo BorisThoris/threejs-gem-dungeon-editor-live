@@ -93,7 +93,7 @@ fn a_shove_a_second_press_or_a_change_of_terms_stops_the_bite() {
         step(&mut w, 6);
         match cancel {
             0 => step(&mut w, 6),
-            1 => w.step(&Input { shove: true, ..Default::default() }),
+            1 => w.step(&Input { kick: true, ..Default::default() }),
             2 => w.player.ether = 70.,
             _ => w.player.gems -= 1,
         }

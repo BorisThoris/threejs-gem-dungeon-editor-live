@@ -22,7 +22,9 @@ fn alone() -> World {
 }
 fn step(w: &mut World, i: Input) { w.step(&Input { aim: Some(i.aim.unwrap_or(UP)), ..i }); if let Err(e) = w.audit() { panic!("{e}"); } }
 fn stand(w: &mut World, secs: f32) { for _ in 0..(secs / DT) as u32 { step(w, Input::default()); } }
-fn arm(w: &World) -> Option<(Stuff, u16)> { w.player.limbs.of(Place::Hands).map(|l| (l.stuff, l.left)) }
+fn arm(w: &World) -> Option<(Stuff, u16)> { of(w, Place::Hands) }
+fn leg(w: &World) -> Option<(Stuff, u16)> { of(w, Place::Legs) }
+fn of(w: &World, p: Place) -> Option<(Stuff, u16)> { w.player.limbs.of(p).map(|l| (l.stuff, l.left)) }
 fn heard(w: &World, e: Ev) -> usize { w.events.iter().filter(|x| x.kind == e).count() }
 /// Whoever is made to swing at the player from the left (-1), in front (0) or from the right (1).
 fn swung(w: &mut World, side: f32) {
@@ -35,13 +37,13 @@ fn swung(w: &mut World, side: f32) {
     for _ in 0..90 { step(w, Input::default()); if heard(w, Ev::Hurt) > 0 { w.mobs.clear(); return; } }
     panic!("it never hit");
 }
-fn shoved(w: &mut World) -> (i32, Mode) {
+fn kicked(w: &mut World) -> (i32, Mode) {
     let (x, y) = (w.player.x, w.player.y);
     let id = w.lab_guard(x, y - 1.1, false);
     { let m = w.mobs.iter_mut().find(|m| m.id == id).unwrap(); m.set(Mode::Chase); m.face = -UP; }
     let hp = w.mobs[0].hp;
-    step(w, Input { shove: true, ..Default::default() });
-    for _ in 0..(SHOVE_WINDUP / DT) as u32 + 3 { step(w, Input::default()); }
+    step(w, Input { kick: true, ..Default::default() });
+    for _ in 0..(gem_core::tuning::kick::WINDUP / DT) as u32 + 3 { step(w, Input::default()); }
     let m = &w.mobs[0];
     let out = (hp - m.hp, m.mode);
     w.mobs.clear();
@@ -63,20 +65,20 @@ fn the_arm_that_is_hit_is_the_arm_that_is_iron() {
     for w in [&right, &flesh] { assert!(w.player.wounds.of(Ail::Bleed) > 0.); }
 }
 #[test]
-fn a_heavier_hand_hits_harder_and_shoves_as_before() {
-    let with = |s: Option<Stuff>| { let mut w = alone(); if let Some(s) = s { w.lab_limb(Place::Hands, s, 1.); } shoved(&mut w) };
+fn a_heavier_foot_hits_harder_and_pushes_as_before() {
+    let with = |s: Option<Stuff>| { let mut w = alone(); if let Some(s) = s { w.lab_limb(Place::Legs, s, 1.); } kicked(&mut w) };
     let (flesh, wood, stone, iron) = (with(None), with(Some(Stuff::Wood)), with(Some(Stuff::Stone)), with(Some(Stuff::Iron)));
     assert_eq!((flesh.0, wood.0), (0, 0));
     assert!(stone.0 > 0 && iron.0 > stone.0, "stone {stone:?}, iron {iron:?}");
     assert!(iron.1 == Mode::Dead || iron.1 == flesh.1, "{iron:?} {flesh:?}");
-    // With a shield up it is the shield that lands.
+    // With a shield up it is the foot that lands all the same, and no harder for it.
     let mut w = alone();
-    w.lab_limb(Place::Hands, Stuff::Iron, 1.);
+    w.lab_limb(Place::Legs, Stuff::Iron, 1.);
     w.lab_shield(None);
-    assert_eq!(shoved(&mut w).0, 0);
+    assert_eq!(kicked(&mut w).0, iron.0);
 }
 #[test]
-fn the_mould_takes_what_it_says_and_gives_an_arm() {
+fn the_mould_takes_what_it_says_and_gives_a_leg() {
     let mut w = alone();
     let i = near(&mut w, ThingKind::Forge, true);
     give(&mut w, Stuff::Iron, TAKES + 50);
@@ -86,9 +88,9 @@ fn the_mould_takes_what_it_says_and_gives_an_arm() {
     w.player.ether = 50.;
     step(&mut w, Input::default());
     let p = w.prompt.clone().unwrap();
-    assert!(p.ok && p.text.contains("left arm"), "{}", p.text);
+    assert!(p.ok && p.text.contains("left leg"), "{}", p.text);
     step(&mut w, Input { use_: true, ..Default::default() });
-    assert_eq!((arm(&w), w.player.craft.store.of(Stuff::Iron)), (Some((Stuff::Iron, TAKES)), 50));
+    assert_eq!((leg(&w), w.player.craft.store.of(Stuff::Iron)), (Some((Stuff::Iron, TAKES)), 50));
     assert!(w.player.ether <= 50. - ETHER + 0.01);
     assert!(w.player.limbs.loud() > 1.2 && w.moulds().is_none());
     // What cracks, burns or runs is not cast.
@@ -96,7 +98,7 @@ fn the_mould_takes_what_it_says_and_gives_an_arm() {
 }
 /// With an edge to be had as well there is something to choose, and what is chosen there goes on the tape.
 #[test]
-fn the_table_at_the_forge_lists_the_arm() {
+fn the_table_at_the_forge_lists_the_leg() {
     use gem_core::craft::Work;
     let can = |w: &World, k: Work| w.bench().and_then(|b| b.jobs.into_iter().find(|j| j.work == k)).map(|j| j.can.is_ok());
     let mut w = alone();
@@ -109,16 +111,16 @@ fn the_table_at_the_forge_lists_the_arm() {
     near(&mut w, ThingKind::Forge, true);
     step(&mut w, Input::default());
     assert_eq!(can(&w, Work::Mould(Stuff::Iron)), Some(false), "there is no ether for it");
-    assert!(w.work_bench(Work::Mould(Stuff::Iron)).is_err() && arm(&w).is_none());
+    assert!(w.work_bench(Work::Mould(Stuff::Iron)).is_err() && leg(&w).is_none());
     w.player.ether = 50.;
     step(&mut w, Input::default());
-    assert!(w.bench_asks().is_some() && can(&w, Work::Heat).is_none(), "a hand of flesh is not held in there");
+    assert!(w.bench_asks().is_some() && can(&w, Work::Heat).is_none(), "a foot of flesh is not held in there");
     tape::Between::Mould(Stuff::Iron).on(&mut w);
-    assert_eq!(arm(&w), Some((Stuff::Iron, TAKES)));
-    w.lab_limb_is(Place::Hands, 0., 0.);
+    assert_eq!(leg(&w), Some((Stuff::Iron, TAKES)));
+    w.lab_limb_is(Place::Legs, 0., 0.);
     step(&mut w, Input::default());
     tape::Between::Heat.on(&mut w);
-    assert!(w.player.limbs.of(Place::Hands).unwrap().sears());
+    assert!(w.player.limbs.of(Place::Legs).unwrap().sears());
     w.audit().unwrap();
 }
 /// Poison goes round with the blood.
@@ -136,27 +138,27 @@ fn poison_finds_nothing_in_veins_full_of_oil() {
     assert_eq!(ill(Some(Stuff::Oil)), 0.);
 }
 #[test]
-fn hot_iron_can_be_held_and_water_makes_it_brittle() {
+fn hot_iron_is_stood_on_and_water_makes_it_brittle() {
     let mut w = alone();
-    w.lab_limb(Place::Hands, Stuff::Iron, 1.);
+    w.lab_limb(Place::Legs, Stuff::Iron, 1.);
     near(&mut w, ThingKind::Brazier, true);
     step(&mut w, Input::default());
     assert!(w.prompt.as_ref().unwrap().text.contains("in the coals"), "{:?}", w.prompt);
     let lives = w.player.lives;
     step(&mut w, Input { use_: true, ..Default::default() });
-    assert!(w.player.limbs.of(Place::Hands).unwrap().sears() && w.player.lives == lives);
+    assert!(w.player.limbs.of(Place::Legs).unwrap().sears() && w.player.lives == lives);
     stand(&mut w, 20.);
-    assert!(!w.player.limbs.of(Place::Hands).unwrap().sears(), "it cools by itself");
-    assert_eq!(w.player.limbs.of(Place::Hands).unwrap().frail, 0.);
+    assert!(!w.player.limbs.of(Place::Legs).unwrap().sears(), "it cools by itself");
+    assert_eq!(w.player.limbs.of(Place::Legs).unwrap().frail, 0.);
     // The same into water.
     let mut w = alone();
-    w.lab_limb(Place::Hands, Stuff::Iron, 1.);
-    w.lab_limb_is(Place::Hands, 200., 0.);
+    w.lab_limb(Place::Legs, Stuff::Iron, 1.);
+    w.lab_limb_is(Place::Legs, 200., 0.);
     let (x, y) = (w.player.x, w.player.y);
     for k in 0..6 { w.lab_pour(Stuff::Water, x, y - 0.5 - 0.15 * k as f32); }
-    step(&mut w, Input { shove: true, pitch: -0.9, ..Default::default() });
+    step(&mut w, Input { kick: true, pitch: -0.9, ..Default::default() });
     for _ in 0..40 { step(&mut w, Input { pitch: -0.9, ..Default::default() }); }
-    let l = *w.player.limbs.of(Place::Hands).unwrap();
+    let l = *w.player.limbs.of(Place::Legs).unwrap();
     assert!(l.heat == 0. && l.frail > 0., "{l:?}");
 }
 /// Legs that do not burn walk through a fire until they glow: iron for a moment, stone for longer, and wood, flesh or what is left of a
@@ -235,13 +237,14 @@ fn it_is_on_the_tape() {
 fn one_sees_as_much_of_it_as_there_is_and_only_on_that_arm() {
     let made = |share: f32, f: Figure| {
         let mut w = alone();
-        w.lab_limb(Place::Hands, Stuff::Iron, share);
+        let (place, zones) = if f == Figure::LegKick { (Place::Legs, [Zone::LegL, Zone::LegR]) } else { (Place::Hands, [Zone::ArmL; 2]) };
+        w.lab_limb(place, Stuff::Iron, share);
         let mut b: Body = gem_core::gear::hand(f, None, &w.player.gear, 0);
         let before = b.skin.iter().filter(|s| s.held && s.stuff == Stuff::Iron).count();
         dress(&mut b, f, &w.player.limbs);
-        (b.skin.iter().filter(|s| s.held && s.stuff == Stuff::Iron).count() - before, plan(f).slots.iter().filter(|s| s.zone == Zone::ArmL && !s.worn && s.stuff != Stuff::Iron).count())
+        (b.skin.iter().filter(|s| s.held && s.stuff == Stuff::Iron).count() - before, plan(f).slots.iter().filter(|s| zones.contains(&s.zone) && !s.worn && s.stuff != Stuff::Iron).count())
     };
-    for f in [Figure::ArmShove, Figure::ArmLantern] {
+    for f in [Figure::LegKick, Figure::ArmLantern] {
         let (whole, half, all) = (made(1., f).0, made(0.5, f).0, made(1., f).1);
         assert!(all > 500 && whole == all && half > all / 3 && half < all * 2 / 3, "{f:?}: {half} of {whole} of {all}");
     }
@@ -267,7 +270,7 @@ fn others_see_it_on_the_whole_figure() {
     assert_eq!(on(Place::Skin, Stuff::Creeper), [Zone::Head, Zone::Heart, Zone::Torso, Zone::ArmL, Zone::ArmR, Zone::LegL, Zone::LegR]);
     assert_eq!(on(Place::Blood, Stuff::Oil), []);
     // One's own hands have neither.
-    for f in [Figure::ArmShove, Figure::ArmLantern, Figure::ArmSword] { assert!(plan(f).slots.iter().all(|s| !matches!(s.zone, Zone::Head | Zone::Torso | Zone::LegL | Zone::LegR)), "{f:?}"); }
+    for f in [Figure::LegKick, Figure::ArmLantern, Figure::ArmSword] { assert!(plan(f).slots.iter().all(|s| !matches!(s.zone, Zone::Head | Zone::Torso) && (f == Figure::LegKick || !matches!(s.zone, Zone::LegL | Zone::LegR))), "{f:?}"); }
 }
 
 /// Whoever is overgrown and keeps still is hardly lit by a fire next to them. Moving, or with the lamp up, they are seen as anybody is,

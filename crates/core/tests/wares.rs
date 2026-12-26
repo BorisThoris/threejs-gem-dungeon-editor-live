@@ -16,58 +16,58 @@ fn all(w: &World) -> f32 { w.mobs.iter().map(ether::weight).sum::<f32>() + w.loo
 fn with(r: &[Relic]) -> World { let mut w = World::lab(5); w.mobs.clear(); at(&mut w, 9.5, 8.5); w.player.relics = r.to_vec(); w }
 fn hold(w: &mut World) { for m in w.mobs.iter_mut().filter(|m| m.mode != Mode::Dead) { m.set(Mode::Stagger); m.timer = 9.; } }
 fn guard(w: &mut World, x: f32, y: f32, clad: bool) { w.lab_guard(x, y, clad); let m = w.mobs.last_mut().unwrap(); (m.hp, m.max_hp) = (40, 40); }
-/// One swing, or one shove. Whoever is there stands still for it.
+/// One swing, or one kick. Whoever is there stands still for it.
 fn swing(w: &mut World, a: f32) { for k in 0..80 { hold(w); step(w, Input { attack: k == 0, aim: Some(a), ..Default::default() }); } }
-fn shove(w: &mut World, a: f32) { for k in 0..95 { step(w, Input { shove: k == 0, aim: Some(a), ..Default::default() }); } }
+fn kick(w: &mut World, a: f32) { for k in 0..95 { step(w, Input { kick: k == 0, aim: Some(a), ..Default::default() }); } }
 fn cells(w: &World, s: Stuff) -> usize { w.pools.cells.iter().filter(|c| c.stuff == s).count() }
 fn brittle(w: &World) -> usize { w.mobs[0].body.skin.iter().filter(|s| s.held && s.stuff == Stuff::Iron && s.frail > 0).count() }
 /// As near the wall ahead as a blade needs.
 fn to_wall(w: &mut World) { let d = nav::ray(&w.floor, 9.5, 8.5, UP, 20.); at(w, 9.5, 8.5 - d + 0.7); }
 
-// ------------------------------------------------------------ the glove
+// ------------------------------------------------------------ the boot
 #[test]
-fn a_shove_with_the_glove_is_cold_and_a_shove_is_not() {
+fn a_kick_with_the_boot_is_cold_and_a_kick_is_not() {
     for (relics, cold) in [(&[Relic::Glove][..], true), (&[], false)] {
         // Fire.
         let mut w = with(relics);
         w.lab_light(9.5, 7.5);
         wait(&mut w, 0.5);
-        shove(&mut w, UP);
+        kick(&mut w, UP);
         assert_eq!(w.fires.is_empty(), cold, "fire, {relics:?}");
         // Water on the floor, and water that stands.
         let mut w = with(relics);
         w.lab_pour(Stuff::Water, 9.5, 7.4);
-        shove(&mut w, UP);
+        kick(&mut w, UP);
         assert_eq!(cells(&w, Stuff::Ice) > 5, cold, "a pool, {relics:?}");
         let mut w = with(relics);
         for x in 8..11 { for y in 5..8 { let i = w.floor.idx(x as f32, y as f32); w.floor.tiles[i] = Tile::Water; } }
         at(&mut w, 9.5, 8.3);
-        shove(&mut w, UP);
+        kick(&mut w, UP);
         assert_eq!(w.wades(9.5, 7.5), !cold, "deep water, {relics:?}");
         // Iron, and what glows.
         let mut w = with(relics);
         guard(&mut w, 9.5, 7.3, true);
-        shove(&mut w, UP);
+        kick(&mut w, UP);
         assert_eq!(brittle(&w) > 50, cold, "iron, {relics:?}");
         let mut w = with(relics);
         w.lab_pour(Stuff::Slag, 9.5, 7.2);
-        shove(&mut w, UP);
+        kick(&mut w, UP);
         assert_eq!(cells(&w, Stuff::Slag) == 0, cold, "slag, {relics:?}");
         // A fuse.
         let mut w = with(relics);
         w.lab_bomb(9.5, 7.2);
-        shove(&mut w, UP);
+        kick(&mut w, UP);
         wait(&mut w, 3.);
         assert_eq!(!saw(&w, Ev::Boom), cold, "a fuse, {relics:?}");
     }
 }
 #[test]
-fn the_glove_reaches_as_far_as_a_hand_and_no_further() {
+fn the_boot_reaches_as_far_as_a_leg_and_no_further() {
     let mut w = with(&[Relic::Glove]);
     w.lab_light(9.5, 4.5);
     w.lab_pour(Stuff::Water, 6.5, 8.5);
     wait(&mut w, 0.3);
-    shove(&mut w, UP);
+    kick(&mut w, UP);
     assert!(!w.fires.is_empty() && cells(&w, Stuff::Ice) == 0);
     // Nor through a wall, nor at a door across the room.
     let mut w = World::lab_door(1, Biome::Timber);
@@ -75,7 +75,7 @@ fn the_glove_reaches_as_far_as_a_hand_and_no_further() {
     let a = w.player.face;
     let (x, y) = (w.player.x, w.player.y);
     at(&mut w, x - a.cos() * 1.5, y - a.sin() * 1.5);
-    shove(&mut w, a);
+    kick(&mut w, a);
     assert!((0..w.floor.doors.len()).all(|i| !w.iced(i)));
 }
 
@@ -184,7 +184,7 @@ fn cold_iron_splits_what_the_cold_has_hold_of() {
         let mut w = with(relics);
         guard(&mut w, 9.5, 7.3, true);
         let had = all(&w);
-        if cold { shove(&mut w, UP); }
+        if cold { kick(&mut w, UP); }
         // Wherever he was thrown to.
         w.mobs[0].x = 9.5; w.mobs[0].y = 7.3;
         hold(&mut w);
@@ -193,10 +193,10 @@ fn cold_iron_splits_what_the_cold_has_hold_of() {
         // The iron; what is quilted under it is not brittle.
         w.mobs[0].body.plated
     };
-    let (both, glove) = (worn(&[Relic::Glove, Relic::Flint], true), worn(&[Relic::Glove], true));
+    let (both, boot) = (worn(&[Relic::Glove, Relic::Flint], true), worn(&[Relic::Glove], true));
     let (warm, plain) = (worn(&[Relic::Glove, Relic::Flint], false), worn(&[], false));
     assert_eq!(both, 0, "every brittle plate");
-    assert!(glove > 100 && warm > 100 && warm.abs_diff(plain) < 60, "glove alone leaves {glove}, a warm guard keeps {warm} of {plain}");
+    assert!(boot > 100 && warm > 100 && warm.abs_diff(plain) < 60, "boot alone leaves {boot}, a warm guard keeps {warm} of {plain}");
 }
 #[test]
 fn cold_iron_breaks_a_frozen_door_down() {
@@ -205,8 +205,8 @@ fn cold_iron_breaks_a_frozen_door_down() {
         w.player.relics = relics.to_vec();
         w.mobs.clear();
         let a = w.player.face;
-        shove(&mut w, a);
-        let i = (0..w.floor.doors.len()).find(|i| w.iced(*i)).expect("shoved, it is frozen shut");
+        kick(&mut w, a);
+        let i = (0..w.floor.doors.len()).find(|i| w.iced(*i)).expect("kicked, it is frozen shut");
         // A guard in the way of the blade, for the iron.
         let c = w.floor.doors[i].center();
         guard(&mut w, c.0 - a.cos() * 0.8, c.1 - a.sin() * 0.8, true);

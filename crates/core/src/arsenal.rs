@@ -65,7 +65,7 @@ impl World {
     /// A gun with powder for it and nothing else in it clicks, and says what it is short of.
     pub(crate) fn wants_load(&mut self) {
         let (x, y, w) = (self.player.x, self.player.y, self.player.weapon);
-        if w == Bailiff { self.say("Loading one. Shove to stop."); return self.reload_pair(); }
+        if w == Bailiff { self.say("Loading one. Kick to stop."); return self.reload_pair(); }
         self.player.ready_at = self.time + CLICK;
         self.emit(Ev::DryFire, x, y, 0.);
         self.noise(x, y, crate::tuning::noise::WALK, true);
@@ -99,11 +99,11 @@ impl World {
         (p.arms.held, p.arms.pressed) = (i.heavy, i.attack);
         if p.act == Act::Hurt || p.act == Act::Dead { p.arms.clear_grip(); return i; }
         // The hand can come back before the weight has passed the shoulder.
-        if i.shove && p.act == Act::Attack && p.arms.heavy && !self.sim.struck && p.act_t < p.swing_times().0 * BACK_OUT {
+        if i.kick && p.act == Act::Attack && p.arms.heavy && !self.sim.struck && p.act_t < p.swing_times().0 * BACK_OUT {
             p.act = Act::Idle; p.arms.clear_grip();
-            p.ready_at = self.time + RECOVER; p.shove_at = p.shove_at.larger(p.ready_at);
+            p.ready_at = self.time + RECOVER; p.kick_at = p.kick_at.larger(p.ready_at);
             p.gear.loads_until = p.ready_at;
-            i.shove = false; i.attack = false;
+            i.kick = false; i.attack = false;
             return i;
         }
         if i.bench != 0 {
@@ -112,7 +112,7 @@ impl World {
         }
         let p = &mut self.player;
         if p.arms.load > 0. {
-            if i.shove || i.next || i.prev || fresh && p.arms.loaded > 0 { p.arms.load = 0.; p.gear.loads_until = self.time; }
+            if i.kick || i.next || i.prev || fresh && p.arms.loaded > 0 { p.arms.load = 0.; p.gear.loads_until = self.time; }
             else {
                 p.arms.load = (p.arms.load - DT).larger(0.);
                 if p.arms.load == 0. && p.charges > 0 && p.arms.loaded < 2 { p.charges -= 1; p.arms.loaded += 1; let (x, y) = (p.x, p.y); self.emit(Ev::Draw, x, y, Bailiff as usize as f32); }
@@ -120,14 +120,14 @@ impl World {
             }
         }
         let p = &mut self.player;
-        let ready = !matches!(p.act, Act::Attack | Act::Shove | Act::Hurt) && self.time >= p.ready_at;
-        if p.arms.wedged && (fresh || i.shove) {
-            if ready { self.turn_piece(i.shove); }
-            i.shove = false; i.attack = false; return i;
+        let ready = !matches!(p.act, Act::Attack | Act::Kick | Act::Hurt) && self.time >= p.ready_at;
+        if p.arms.wedged && (fresh || i.kick) {
+            if ready { self.turn_piece(i.kick); }
+            i.kick = false; i.attack = false; return i;
         }
         if p.weapon == Bow {
             i.attack = false;
-            if i.shove || i.next || i.prev { if p.arms.draw > 0. { i.shove = false; } p.arms.draw = 0.; }
+            if i.kick || i.next || i.prev { if p.arms.draw > 0. { i.kick = false; } p.arms.draw = 0.; }
             else if ready && (input.attack || input.heavy) { p.arms.draw = (p.arms.draw + DT / (DRAW * p.handling().windup)).smaller(1.); p.gear.loads_until = self.time + BUSY; }
             else if ready && p.arms.draw > 0. { i.attack = true; }
         } else {
@@ -135,8 +135,8 @@ impl World {
             // Count press edges, never held frames. A quick triple click can pay for two returns.
             let chain = follow(p.weapon, 2).is_some();
             if p.act != Act::Attack && self.time > p.ready_at + LINK { p.arms.beat = 0; p.arms.taps = 0; }
-            if i.shove || heavy || i.next || i.prev { p.arms.taps = 0; }
-            let link = chain && matches!(p.arms.beat, 1 | 2) && !p.arms.rang && !i.shove && !heavy && !p.arms.primed;
+            if i.kick || heavy || i.next || i.prev { p.arms.taps = 0; }
+            let link = chain && matches!(p.arms.beat, 1 | 2) && !p.arms.rang && !i.kick && !heavy && !p.arms.primed;
             if link && fresh && !ready {
                 p.arms.taps = (p.arms.taps + 1).smaller(3 - p.arms.beat);
             } else if !ready && (fresh && !p.arms.rang || heavy) && p.ready_at - self.time <= BUFFER && p.ready_at >= self.time { p.arms.queued = true; p.arms.primed = heavy; }

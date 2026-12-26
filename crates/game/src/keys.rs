@@ -26,8 +26,8 @@ pub fn digit(k: KeyCode) -> Option<u8> {
 
 fn default_for(b: Bind) -> u16 {
     code(match b {
-        Bind::Up => KeyW, Bind::Down => KeyS, Bind::Left => KeyA, Bind::Right => KeyD, Bind::Sprint => ShiftLeft, Bind::Use => KeyE, Bind::Attack => Space, Bind::Shove => KeyQ,
-        Bind::Lamp => KeyF, Bind::Bar => KeyB, Bind::Mark => KeyG, Bind::DropKey => KeyX, Bind::Inventory => KeyI, Bind::Slot1 => Digit1, Bind::Slot2 => Digit2, Bind::Slot3 => Digit3, Bind::Slot4 => Digit4, Bind::NextWeapon => KeyR, Bind::Power => KeyC, Bind::Heavy => KeyV, Bind::Quick => KeyZ,
+        Bind::Up => KeyW, Bind::Down => KeyS, Bind::Left => KeyA, Bind::Right => KeyD, Bind::Sprint => ShiftLeft, Bind::Use => KeyE, Bind::Attack => Space, Bind::Kick => KeyF,
+        Bind::Lamp => KeyQ, Bind::Bar => KeyB, Bind::Mark => KeyG, Bind::DropKey => KeyX, Bind::Inventory => KeyI, Bind::Slot1 => Digit1, Bind::Slot2 => Digit2, Bind::Slot3 => Digit3, Bind::Slot4 => Digit4, Bind::NextWeapon => KeyR, Bind::Power => KeyC, Bind::Heavy => KeyV, Bind::Quick => KeyZ,
     }).unwrap_or(0)
 }
 /// A bind nobody has set (0) takes its default; or, if that key does something else by now, one that does nothing.
@@ -37,6 +37,15 @@ pub fn fill(keys: &mut [u16; 21]) {
         let own = default_for(Bind::ALL[i]);
         keys[i] = if !keys.contains(&own) { own } else { (1..=KEYS.len() as u16).find(|k| !keys.contains(k) && Bind::ALL.iter().all(|b| default_for(*b) != *k)).unwrap_or(own) };
     }
+}
+
+/// Settings kept from when F was the lantern and Q pushed people away: the kick has F now, and the lantern Q. Only a key that
+/// nobody had chosen moves, and only where nothing else is.
+pub fn moved(keys: &mut [u16; 21]) {
+    let (kick, lamp) = (Bind::Kick as usize, Bind::Lamp as usize);
+    let (f, q) = (code(KeyF).unwrap_or(0), code(KeyQ).unwrap_or(0));
+    if (keys[kick], keys[lamp]) == (q, f) { (keys[kick], keys[lamp]) = (f, q); }
+    else if keys[kick] == q && !keys.contains(&f) { keys[kick] = f; }
 }
 
 /// The inspector's keys. None of them is in `KEYS`, so nobody can have bound one to anything else.
@@ -53,10 +62,33 @@ mod tests {
         use winit::keyboard::KeyCode::*;
         let mut keys = [0; 21];
         super::fill(&mut keys);
-        // Saved before there was a last one, by somebody who shoves with what became its key.
+        // Saved before there was a last one, by somebody who kicks with what became its key.
         (keys[7], keys[18]) = (super::code(KeyC).unwrap(), 0);
         super::fill(&mut keys);
         assert!((0..21).all(|i| keys[i] != 0 && !keys[..i].contains(&keys[i])), "{keys:?}");
+    }
+    #[test]
+    fn the_kick_takes_over_the_key_of_the_shove() {
+        use winit::keyboard::KeyCode::*;
+        let c = |k| super::code(k).unwrap();
+        let mut new = [0; 21];
+        super::fill(&mut new);
+        assert_eq!((new[7], new[8]), (c(KeyF), c(KeyQ)));
+        // As it was kept, what somebody had set for the two, and what they have now.
+        for (was, is) in [((KeyQ, KeyF), (KeyF, KeyQ)), ((KeyV, KeyF), (KeyV, KeyF)), ((KeyQ, KeyL), (KeyF, KeyL)), ((KeyF, KeyQ), (KeyF, KeyQ))] {
+            let mut keys = new;
+            if let Some(i) = keys.iter().position(|k| *k == c(KeyV)) { keys[i] = 0; }
+            (keys[7], keys[8]) = (c(was.0), c(was.1));
+            super::moved(&mut keys);
+            super::fill(&mut keys);
+            assert_eq!((keys[7], keys[8]), (c(is.0), c(is.1)), "{was:?}");
+            assert!((0..21).all(|i| !keys[..i].contains(&keys[i])), "{keys:?}");
+        }
+        // F is something else by now.
+        let mut keys = new;
+        (keys[7], keys[8], keys[9]) = (c(KeyQ), c(KeyL), c(KeyF));
+        super::moved(&mut keys);
+        assert_eq!((keys[7], keys[9]), (c(KeyQ), c(KeyF)));
     }
     #[test]
     fn a_tools_key_is_nobody_elses() {

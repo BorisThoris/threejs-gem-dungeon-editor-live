@@ -303,7 +303,7 @@ fn print(w: &World) -> u64 {
     let mut h = 0xcbf2_9ce4_8422_2325u64;
     let mut mix = |v: u64| h = (h ^ v).wrapping_mul(0x100_0000_01b3).rotate_left(5);
     let p = &w.player;
-    for v in [p.x, p.y, p.face, p.ether, p.oil, p.ready_at, p.shove_at, w.alarm, w.heat, p.gear.armour()] { mix(v.to_bits() as u64); }
+    for v in [p.x, p.y, p.face, p.ether, p.oil, p.ready_at, p.kick_at, w.alarm, w.heat, p.gear.armour()] { mix(v.to_bits() as u64); }
     for v in [p.lives, p.gems, p.charges, p.keys] { mix(v as u64); }
     for m in &w.mobs { for v in [m.x, m.y, m.t, m.face] { mix(v.to_bits() as u64); } mix(m.hp as u64); mix(m.body.left as u64); }
     for g in &w.grains { mix(g.x.to_bits() as u64 ^ (g.y.to_bits() as u64) << 32); }

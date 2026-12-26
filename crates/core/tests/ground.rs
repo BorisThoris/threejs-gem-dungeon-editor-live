@@ -108,7 +108,7 @@ fn a_fall_never_takes_the_last_heart() {
     assert_eq!((w.depth, w.player.lives, w.phase), (2, 1, Phase::Descend));
 }
 
-/// Nobody walks into a hole: it takes a leap, a shove, or the ground going.
+/// Nobody walks into a hole: it takes a leap, a kick, or the ground going.
 #[test]
 fn an_open_hole_stops_feet_and_offers_a_way_down() {
     let mut w = World::lab_ground(1);

@@ -60,14 +60,14 @@ fn three_clicks_and_no_fourth_even_after_loading() {
     }
 }
 #[test]
-fn a_hold_a_pause_a_shove_or_a_change_of_grip_cannot_start_a_spin() {
+fn a_hold_a_pause_a_kick_or_a_change_of_grip_cannot_start_a_spin() {
     let mut w = bay(Greatsword);
     for _ in 0..150 { tick(&mut w,Input {attack:true,..Default::default()}); assert!(w.player.arms.beat < 2); }
     wait(&mut w,120);
     tap(&mut w); wait(&mut w,110); tap(&mut w);
     assert_eq!(w.player.arms.beat,1);
     tap(&mut w); tap(&mut w);
-    tick(&mut w,Input {shove:true,..Default::default()});
+    tick(&mut w,Input {kick:true,..Default::default()});
     assert_eq!(w.player.arms.taps,0);
     wait(&mut w,22);
     assert!(w.equip(Sword).is_empty());

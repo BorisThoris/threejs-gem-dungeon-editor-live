@@ -126,7 +126,7 @@ impl Ui {
             Work::Bind(s) => { let h = s.hone().expect("it is on the bench"); (format!("{}.", heading(h.says)), besides(s, h)) }
             Work::Mend { takes, .. } => (format!("{takes} ether runs into the iron and is iron."), "What is bound over it stays as it is.".into()),
             Work::Glow => ("Stay by it until it glows. Then it takes a bath, or a flame to whatever burns.".into(), if w.player.gear.temper(w.player.weapon).any() { "What the last bath made of it goes.".into() } else { String::new() }),
-            Work::Mould(s) => (format!("Your left arm in the mould, and {} ether. It is {} after that.", w.moulds().map_or(0, |m| m.2), s.row().name), "Heavy, and loud. What it hits stays hit.".into()),
+            Work::Mould(s) => (format!("Your left leg in the mould, and {} ether. It is {} after that.", w.moulds().map_or(0, |m| m.2), s.row().name), "Heavy, and loud. What it hits stays hit.".into()),
             Work::Heat => ("It glows, and lights what it touches.".into(), "Keep it out of water while it does.".into()),
             Work::Snuff => ("Dark, and nobody sees you by it.".into(), String::new()),
         };
