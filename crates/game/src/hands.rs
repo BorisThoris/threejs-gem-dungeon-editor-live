@@ -43,7 +43,7 @@ pub struct Hands {
     pub playing: bool,
     /// A short press changes weapon or opens the bag. A long press does neither.
     /// The left stick pressed in and let go drops a key; held, it takes the satchel off or on.
-    pad_l3: Option<f32>, pad_attack: bool, pad_y: Option<f32>, pad_back: Option<f32>, quick: bool, heavy_down: bool, prepared: bool,
+    pad_l3: Option<f32>, pad_attack: bool, pad_offhand: bool, offhand_cancelled: bool, pad_y: Option<f32>, pad_back: Option<f32>, quick: bool, heavy_down: bool, prepared: bool,
 }
 
 impl Hands {
@@ -51,7 +51,7 @@ impl Hands {
     pub fn new() -> Hands {
         Hands {
             held: vec![], press: Press::default(), shot: Input::default(), look: (0., 0.), wheel: 0., mouse: None, mouse_held: [false; 2], fingers: vec![], touch: Input::default(), tools: vec![], device: Device::Keyboard, pad_kind: PadKind::Xbox, pad_lost: false, running: false, bow: false,
-            pad: Gilrs::new().ok(), pad_stick: (0., 0.), pad_aim: (0., 0.), pad_run: false, pad_power: false, pad_repeat: 0., pad_map: None, belt: None, pack: None, playing: false, pad_l3: None, pad_attack: false, pad_y: None, pad_back: None, quick: false, heavy_down: false, prepared: false,
+            pad: Gilrs::new().ok(), pad_stick: (0., 0.), pad_aim: (0., 0.), pad_run: false, pad_power: false, pad_repeat: 0., pad_map: None, belt: None, pack: None, playing: false, pad_l3: None, pad_attack: false, pad_offhand: false, offhand_cancelled: false, pad_y: None, pad_back: None, quick: false, heavy_down: false, prepared: false,
         }
     }
 
@@ -140,7 +140,7 @@ impl Hands {
                 f.on = ui.touch_at(from.0, from.1);
                 let p = &mut self.press;
                 match f.on {
-                    Some(Touch::Use) => t.use_ = true, Some(Touch::Kick) => t.kick = true, Some(Touch::Offhand) => t.offhand = true, Some(Touch::Lamp) => t.lamp = true, Some(Touch::Bar) => t.bar = true, Some(Touch::Next) => t.next = true, Some(Touch::Mark) => t.mark = true, Some(Touch::DropKey) => t.drop_key = true, Some(Touch::Slot(n)) => slot = Some(n + 1),
+                    Some(Touch::Use) => t.use_ = true, Some(Touch::Kick) => t.kick = true, Some(Touch::Lamp) => t.lamp = true, Some(Touch::Bar) => t.bar = true, Some(Touch::Next) => t.next = true, Some(Touch::Mark) => t.mark = true, Some(Touch::DropKey) => t.drop_key = true, Some(Touch::Slot(n)) => slot = Some(n + 1),
                     Some(Touch::Quick) => self.quick = true,
                     Some(Touch::Run) => self.running = !self.running,
                     Some(Touch::Pause) => p.pause = true, Some(Touch::Map) => p.map = true, Some(Touch::Bag) => pack = true, Some(Touch::Tool(t)) => self.tools.push(t),
@@ -161,11 +161,12 @@ impl Hands {
                     stick = Some((from, at));
                 }
                 // The trigger finger may aim as well.
-                Some(b @ (Touch::Look | Touch::Attack | Touch::Heavy)) => {
+                Some(b @ (Touch::Look | Touch::Attack | Touch::Offhand | Touch::Heavy)) => {
                     self.look.0 += (f.at.0 - f.last.0) * k.0 * FINGER;
                     self.look.1 -= (f.at.1 - f.last.1) * k.1 * FINGER;
                     f.last = f.at;
                     if b == Touch::Attack { t.attack = true; lit.push(b); }
+                    if b == Touch::Offhand { t.offhand = true; lit.push(b); }
                     if b == Touch::Heavy { t.heavy = true; lit.push(b); }
                 }
                 Some(b) => { t.power |= b == Touch::Power; lit.push(b); }
@@ -187,7 +188,7 @@ impl Hands {
         (self.press, self.shot, self.touch) = (Press::default(), Input::default(), Input::default());
         (self.look, self.wheel) = ((0., 0.), 0.);
         (self.pad_stick, self.pad_aim, self.pad_repeat) = ((0., 0.), (0., 0.), 0.);
-        self.pad_run = false; self.pad_power = false; self.pad_map = None; self.running = false; self.heavy_down = false; self.puts_back();
+        self.pad_run = false; self.pad_power = false; self.pad_map = None; self.running = false; self.heavy_down = false; self.offhand_cancelled = false; self.puts_back();
     }
 
     /// A button on the pad goes down. The same table as `gem_ui::pad_button`, from the other side; no button waits for
@@ -201,7 +202,7 @@ impl Hands {
             Button::West => i.lamp = true,
             Button::North => self.pad_y = Some(0.),
             Button::RightTrigger2 => { i.attack = true; self.pad_attack = true; }
-            Button::LeftTrigger2 => if self.pad_l3.take().is_some() { i.kick = true; } else { i.offhand = true; },
+            Button::LeftTrigger2 => if self.pad_l3.take().is_some() { i.kick = true; } else { i.offhand = true; self.pad_offhand = true; },
             Button::RightTrigger => i.power = true,
             Button::LeftThumb => self.pad_l3 = Some(0.),
             Button::RightThumb => self.pad_map = Some(0.),
@@ -217,6 +218,7 @@ impl Hands {
     fn pad_release(&mut self, b: Button) {
         if b == Button::LeftThumb && self.pad_l3.take().is_some() { self.shot.drop_key = true; }
         if b == Button::RightTrigger2 { self.pad_attack = false; }
+        if b == Button::LeftTrigger2 { self.pad_offhand = false; }
         if b == Button::North && self.pad_y.take().is_some_and(|t| t < HOLDS) { self.shot.next = true; }
         if b == Button::Select && self.pad_back.take().is_some_and(|t| t < HOLDS) { self.press.inventory = true; }
         if let Some(n) = [Button::DPadUp, Button::DPadRight, Button::DPadDown, Button::DPadLeft].iter().position(|q| *q == b) { self.belt_up(n as u8 + 1); }
@@ -235,6 +237,7 @@ impl Hands {
         self.pad_back = None;
         self.pad_y = None;
         self.pad_attack = false;
+        self.pad_offhand = false;
         self.quick = false;
         self.prepared = false;
     }
@@ -246,6 +249,7 @@ impl Hands {
     /// The other hand, or the way out of anything, takes back what is up in this one, and does nothing else by it.
     fn thinks_better(&mut self) {
         if self.raised().is_none() || !(self.shot.kick || self.touch.kick || self.shot.offhand || self.touch.offhand || self.press.back || self.press.pause) { return; }
+        self.offhand_cancelled |= self.shot.offhand || self.touch.offhand;
         self.puts_back();
         (self.shot.kick, self.touch.kick, self.press.back, self.press.pause) = (false, false, false, false);
         (self.shot.offhand, self.touch.offhand) = (false, false);
@@ -307,6 +311,11 @@ impl Hands {
         self.poll_pad(dt);
         self.thinks_better();
         if let Some(t) = &mut self.pack { *t += dt; if *t >= THROWS { self.pack = None; self.pack_does(true); } }
+        let offhand_held = match self.device {
+            Device::Keyboard => self.mouse_held[1] || self.down(s, Bind::Offhand),
+            Device::Pad => self.pad_offhand,
+            Device::Touch => self.touch.offhand,
+        };
         let mut i = std::mem::take(&mut self.shot);
         let axis = |a, b| self.down(s, b) as u8 as f32 - self.down(s, a) as u8 as f32;
         (i.mx, i.my) = (axis(Bind::Left, Bind::Right), axis(Bind::Up, Bind::Down));
@@ -340,7 +349,11 @@ impl Hands {
         if !self.bow || !s.toggle_heavy || i.kick || i.next || i.prev || self.press.pause || self.press.inventory { self.prepared = false; }
         if self.bow && s.toggle_heavy { (i.heavy, holds.1) = (self.prepared, self.prepared); }
         if i.mx == 0. && i.my == 0. && self.device != Device::Touch { self.running = false; }
-        let p = Press { quick_move: self.holds(KeyCode::ShiftLeft) || self.holds(KeyCode::ShiftRight), blow: holds.0, heavy: holds.1, power: holds.2, ..self.press };
+        if self.offhand_cancelled { i.offhand = false; }
+        else { i.offhand |= offhand_held; }
+        let offhand = offhand_held && !self.offhand_cancelled;
+        self.offhand_cancelled &= offhand_held;
+        let p = Press { offhand, quick_move: self.holds(KeyCode::ShiftLeft) || self.holds(KeyCode::ShiftRight), blow: holds.0, heavy: holds.1, power: holds.2, ..self.press };
         self.press = Press { held: p.held, ..Press::default() };
         let (x, y) = std::mem::take(&mut self.look);
         let k = s.sensitivity;

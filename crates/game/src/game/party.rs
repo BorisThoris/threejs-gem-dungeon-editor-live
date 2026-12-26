@@ -238,13 +238,13 @@ mod tests {
         // What is pressed, without where one looks and goes.
         let only = |i: Input| Given::from(&Input { mx: 0., my: 0., aim: None, pitch: 0., sprint: false, ..i });
         for hz in [15, 30, 60, 144, 240] { for party in [false, true] { for (k, (name, does)) in all.iter().enumerate() { for keeps in [false, true] {
-            if keeps && k > 2 { continue; }
+            if keeps && k > 3 { continue; }
             let mut g = Game::new(&gem_art::Atlas::load(), Store::Nowhere);
             g.hub = false;
             let frame = |g: &mut Game, down: bool| {
                 let mut input = Input::default();
                 if down { does(&mut input); }
-                let press = Press { blow: keeps && input.attack, heavy: keeps && input.heavy, power: keeps && input.power, ..Default::default() };
+                let press = Press { blow: keeps && input.attack, offhand: keeps && input.offhand, heavy: keeps && input.heavy, power: keeps && input.power, ..Default::default() };
                 g.frame(1. / hz as f32, &Hands { input, look: (0., 0.), press, device: Device::Keyboard, ui: (640., 360.), to_ui: &|_, _, _| (0., 0.), key_name: &|_| String::new() });
             };
             if party {

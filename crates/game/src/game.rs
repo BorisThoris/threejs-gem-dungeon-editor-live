@@ -563,7 +563,7 @@ fn pressed(w: &World, view: &View, p: &Input, hands: &Hands, playing: bool, help
 /// What is left of it for the next step, once one has had it. A long picture has several steps in it: what was only tapped is in the
 /// first of them, as it is where pictures are short, and what is kept down is in all.
 fn still_down(p: &Input, press: &Press, held: bool) -> Input {
-    Input { mx: p.mx, my: p.my, aim: p.aim, pitch: p.pitch, sprint: p.sprint, attack: press.blow && held, heavy: press.heavy && held, power: press.power && held, ..Input::default() }
+    Input { mx: p.mx, my: p.my, aim: p.aim, pitch: p.pitch, sprint: p.sprint, attack: press.blow && held, offhand: press.offhand && held, heavy: press.heavy && held, power: press.power && held, ..Input::default() }
 }
 /// What is said just now, to be heard.
 fn voiced(e: &gem_talk::Ears) -> impl Iterator<Item = Event> { e.voice.iter().map(|s| Event { kind: Ev::Speaks, x: s.x, y: s.y, n: s.note, h: 1.5, ..Event::default() }) }

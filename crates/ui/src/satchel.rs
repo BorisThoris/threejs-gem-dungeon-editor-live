@@ -302,13 +302,12 @@ impl Ui {
                     Support::Lantern => p.lamp_hand() == hand && p.lamp_hand_free(),
                     Support::Weapon => false,
                 };
-                if up { pen.icon(Icon::Check, b.right() - 12., b.y + (bh - 7.) * 0.5); }
+                if up { pen.icon(Icon::Check, b.right() - 12., b.y + ((bh - 7.) * 0.5).floor()); }
             }
         }
         // The rest are on the full rack with their fittings.
         let rack = if p.weapons.len() > 3 { if ctx.h < 300. { 17. } else { 20. } } else { 24. };
-        // For a finger as tall as leaves room for the relics.
-        let rack = if ctx.device == Device::Touch { ((arms.h - 87.) / p.weapons.len().clamp(1, 6) as f32).floor().clamp(rack, rack.max(self.thumb(ctx, 0.) + 2.)) } else { rack };
+        let rack = if ctx.device == Device::Touch { rack.max(self.thumb(ctx, 0.) + 2.) } else { rack };
         let slots = (((arms.h - 87.) / rack).floor() as usize).clamp(1, 6);
         let from = p.weapons.iter().position(|a| *a == p.weapon).unwrap_or(0).saturating_sub(slots - 1);
         for (i, &a) in p.weapons.iter().skip(from).take(slots).enumerate() {
@@ -329,7 +328,12 @@ impl Ui {
             }
             // A long name in a narrow rack leaves room for the tick, and not for the words after it.
             let name = made.map(|m| m.name(a));
-            let title = name.as_deref().filter(|s| pen.width(s) <= at.w - 52. - grip.w).unwrap_or(k.name);
+            let width = at.w - 52. - grip.w;
+            let name_fits = |s: &&str| pen.width(s) <= width;
+            let title = name.as_deref().filter(name_fits)
+                .or_else(|| Some(k.name).filter(name_fits))
+                .or_else(|| k.name.split_whitespace().last().filter(name_fits))
+                .unwrap_or("");
             let wide = pen.width(title) <= at.w - 87. - grip.w;
             let at = r(at.x, at.y, at.w - grip.w, at.h);
             pen.line(r(at.x + 38., at.y, at.w - if wide { 87. } else { 52. }, at.h), Al::Left, title, if held { PALE } else { TEXT }, On::Shade);
