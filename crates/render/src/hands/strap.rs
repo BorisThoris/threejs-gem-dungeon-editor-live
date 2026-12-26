@@ -1,10 +1,22 @@
 //! How a weapon travels between a live grip and the place it is carried.
 
-use gem_core::{Player, Weapon, wield::Hand};
+use gem_core::{Event, Player, Weapon, wield::{DrawFrom, Hand, WeaponDraw}};
 use gem_matter::V;
 
 #[derive(Clone, Copy, Default)]
-enum Route { #[default] Low, Hip, Back, Floor }
+enum Route { #[default] Low, Hip, Back, Floor, Exchange }
+
+impl From<DrawFrom> for Route {
+    fn from(place: DrawFrom) -> Self {
+        match place {
+            DrawFrom::Carried => Self::Low,
+            DrawFrom::Hip => Self::Hip,
+            DrawFrom::Back => Self::Back,
+            DrawFrom::Floor => Self::Floor,
+            DrawFrom::OtherHand => Self::Exchange,
+        }
+    }
+}
 
 impl Route {
     fn from_mounts(weapon: Weapon, mounts: [Option<Weapon>; 2]) -> Self {
@@ -17,9 +29,16 @@ impl Route {
         let arc = 4. * down * (1. - down);
         let (shift, turn, tilt) = match self {
             Self::Low => (V(-0.19 * down, 0.26 * arc, -0.64 * down), 0.12 * arc, -0.17 * down),
-            Self::Hip => (V(-0.28 * down, 0.50 * down + 0.19 * arc, -0.78 * down), 0.27 * down, -0.27 * down),
-            Self::Back => (V(-0.43 * down, 0.56 * down + 0.20 * arc, 0.84 * down), 0.31 * down, 0.38 * down),
+            Self::Hip => {
+                let clear = super::smooth((1. - down) * 2.);
+                (V(-0.28 * down, 0.52 * down + 0.12 * arc, -0.78 * down + 0.10 * arc), 0.24 * down * clear, -0.42 * down + 0.10 * arc)
+            }
+            Self::Back => {
+                let clear = super::smooth((1. - down) * 2.);
+                (V(-0.46 * down, 0.54 * down + 0.30 * arc, 0.84 * down - 0.14 * arc), 0.38 * down + 0.29 * arc, 0.48 * down * clear)
+            }
             Self::Floor => (V(0.13 * down, 0.12 * arc, -0.92 * down), 0.04 * down, -0.30 * down),
+            Self::Exchange => (V(0.10 * arc, -0.95 * down, -0.19 * arc), -0.40 * arc, -0.15 * arc),
         };
         (shift, turn, tilt)
     }
@@ -34,19 +53,48 @@ pub(super) struct Motion {
     draw: Route,
     leave: Route,
     other: (Route, f32),
+    seat: Option<usize>,
+    pending: [Option<WeaponDraw>; 2],
+}
+
+impl super::Hands {
+    /// Remember draws that happen while the satchel covers the hands.
+    pub(crate) fn note_weapon_draws(&mut self, world: Option<&gem_core::World>, events: &[Event]) {
+        self.motion.note(world.map(|w| w.seated()), events);
+    }
 }
 
 impl Motion {
+    fn note(&mut self, seat: Option<usize>, events: &[Event]) {
+        if self.seat != seat { self.pending = [None; 2]; }
+        self.seat = seat;
+        for draw in events.iter().filter_map(|e| e.weapon_draw()).filter(|d| Some(d.seat) == seat) {
+            self.pending[draw.hand.index()] = Some(draw);
+            if let Some((weapon, DrawFrom::OtherHand)) = draw.stowed {
+                let hand = draw.hand.other();
+                self.pending[hand.index()] = Some(WeaponDraw { hand, weapon, from: DrawFrom::OtherHand, stowed: None, ..draw });
+            }
+        }
+    }
+
+    fn take(&mut self, hand: Hand, weapon: Weapon) -> Option<WeaponDraw> {
+        self.pending[hand.index()].take().filter(|d| d.weapon == weapon)
+    }
+
+
     /// Says whether this weapon was already visible in this hand on the last frame.
     pub(super) fn observe(&mut self, p: &Player, held: Option<Weapon>, from_floor: bool, off: Option<Weapon>, dt: f32) -> bool {
         let hand = p.weapon_hand();
         let wanted = p.weapon;
         let mounts = p.slung_arms();
-        let seen = self.shown[hand.index()] == Some(wanted);
+        let command = self.take(hand, wanted);
+        let seen = self.shown[hand.index()] == Some(wanted) && command.is_none();
         let spare = hand.other().index();
         if let Some(w) = off {
-            if self.shown[spare] != off {
-                self.other = (Route::from_mounts(w, self.mounts), 0.);
+            let command = self.take(hand.other(), w);
+            if self.shown[spare] != off || command.is_some() {
+                let route = command.map_or_else(|| Route::from_mounts(w, self.mounts), |d| d.from.into());
+                self.other = (route, 0.);
             } else if self.chosen.is_some_and(|(h, _)| h.index() == spare) {
                 self.other.1 = 1.;
             }
@@ -57,8 +105,9 @@ impl Motion {
         if self.chosen != Some((hand, wanted)) || !seen && self.shown[hand.index()].is_some() {
             self.old_hand = self.chosen.map_or(hand, |(hand, _)| hand);
             self.chosen = Some((hand, wanted));
-            self.draw = if from_floor { Route::Floor } else { Route::from_mounts(wanted, self.mounts) };
+            self.draw = command.map_or_else(|| if from_floor { Route::Floor } else { Route::from_mounts(wanted, self.mounts) }, |d| d.from.into());
             self.leave = held.map_or(Route::Low, |w| {
+                if let Some((_, to)) = command.and_then(|d| d.stowed).filter(|(weapon, _)| *weapon == w) { return to.into(); }
                 if p.weapons.contains(&w) { Route::from_mounts(w, mounts) } else { Route::Floor }
             });
         }
@@ -81,6 +130,26 @@ impl Motion {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_draw_remembers_its_mount_after_its_occupant_has_changed() {
+        let mut w = gem_core::World::lab(7);
+        w.player.weapon = Weapon::Sword;
+        w.player.weapons = vec![Weapon::Sword, Weapon::Axe];
+        assert!(w.player.strap(Weapon::Axe));
+        assert!(w.equip(Weapon::Axe).is_empty());
+        assert_eq!(w.player.slung_arms()[0], Some(Weapon::Sword));
+
+        let mut motion = Motion::default();
+        motion.note(Some(1), &w.events);
+        assert!(motion.pending.iter().all(Option::is_none));
+        motion.note(Some(0), &w.events);
+        motion.note(Some(0), &[]);
+        motion.observe(&w.player, Some(Weapon::Sword), false, None, 0.02);
+        let expected = Route::Hip.pose(0.65);
+        assert_eq!(motion.frame(false, Hand::Right, 0.65), (Hand::Right, expected.0, expected.1, expected.2));
+        assert_eq!(motion.frame(true, Hand::Right, 0.65), (Hand::Right, expected.0, expected.1, expected.2));
+    }
 
     #[test]
     fn the_back_and_the_hip_move_the_hand_in_opposite_directions() {

@@ -230,3 +230,34 @@ fn a_gun_reports_the_muzzle_of_either_hand() {
         assert!(w.events.iter().any(|e| e.shooter() == Some(other)), "the other player hears the report");
     }
 }
+
+#[test]
+fn the_draw_names_the_seat_hand_mount_and_weapon_put_away() {
+    use gem_core::wield::{DrawFrom, WeaponDraw};
+    let mut w = World::new(4, Delver::ALL[0]);
+    let seat = w.joins(Delver::ALL[1]).unwrap();
+    w.sit(seat);
+    w.player.weapon = Weapon::Sword;
+    w.player.weapons = vec![Weapon::Sword, Weapon::Knife];
+    assert!(w.player.strap(Weapon::Knife));
+    w.events.clear();
+
+    assert!(w.equip_in(Hand::Right, Weapon::Knife).is_empty());
+    assert_eq!(w.events.iter().find_map(|e| e.weapon_draw()), Some(WeaponDraw {
+        seat, hand: Hand::Right, weapon: Weapon::Knife, from: DrawFrom::Hip,
+        stowed: Some((Weapon::Sword, DrawFrom::Hip)),
+    }));
+    assert_eq!(w.player.slung_arms()[0], Some(Weapon::Sword));
+
+    w.events.clear();
+    assert!(w.equip_in(Hand::Left, Weapon::Sword).is_empty());
+    assert!(w.equip_in(Hand::Left, Weapon::Knife).is_empty());
+    let draws: Vec<_> = w.events.iter().filter_map(|e| e.weapon_draw()).collect();
+    assert_eq!(draws, [
+        WeaponDraw { seat, hand: Hand::Left, weapon: Weapon::Sword, from: DrawFrom::Hip, stowed: None },
+        WeaponDraw { seat, hand: Hand::Left, weapon: Weapon::Knife, from: DrawFrom::OtherHand, stowed: Some((Weapon::Sword, DrawFrom::OtherHand)) },
+    ]);
+    assert_eq!(w.player.weapon_in(Hand::Right), Some(Weapon::Sword));
+    assert_eq!(w.player.weapon_in(Hand::Left), Some(Weapon::Knife));
+    w.audit().unwrap();
+}

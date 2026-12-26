@@ -388,7 +388,7 @@ impl World {
             let wear = **l.wear.as_ref().unwrap();
             if !self.unpack_arm(w, wear, fitting) { return; }
             let at = self.lost.swap_remove(k).at;
-            let _ = self.equip_in(self.player.weapon_hand(), w);
+            let _ = self.equip_from(self.player.weapon_hand(), w, Some(crate::wield::DrawFrom::Floor));
             self.emit(Ev::WeaponGet, at.0, at.1, w as usize as f32);
             return;
         }
@@ -422,7 +422,8 @@ impl World {
         if self.player.weapon != Weapon::Found { self.sim.had = self.player.weapon; }
         self.player.gear.piece = Some(piece);
         self.player.weapons.push(Weapon::Found);
-        self.draws(Weapon::Found);
+        let from = if at.is_some() { crate::wield::DrawFrom::Floor } else { crate::wield::DrawFrom::Carried };
+        self.draws_from(Weapon::Found, from);
         self.events.push(Event { kind: Ev::Rearm, x, y, h: 1., n: 1., cells: n as u64, mob: None });
         self.noise(x, y, crate::tuning::noise::HIT, true);
     }
@@ -623,8 +624,12 @@ mod tests {
         w.take_up(id);
         assert!(w.lost.iter().any(|l| l.id == id), "a second copy cannot be taken");
         w.player.weapons.retain(|a| *a != arm);
+        w.events.clear();
         w.take_up(id);
         w.take_up(id);
+        let draws: Vec<_> = w.events.iter().filter_map(|e| e.weapon_draw()).collect();
+        assert_eq!(draws.len(), 1);
+        assert_eq!((draws[0].weapon, draws[0].from), (arm, crate::wield::DrawFrom::Floor));
         assert!(!w.lost.iter().any(|l| l.id == id));
         assert_eq!(w.player.weapons.iter().filter(|a| **a == arm).count(), 1);
         assert_eq!(w.player.loot.get(arm), Some(made));

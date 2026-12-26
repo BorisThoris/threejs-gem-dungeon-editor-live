@@ -1610,12 +1610,22 @@ impl World {
     }
     /// It is in hand now, blow or no blow: what was there may have been laid down or broken in the middle of one.
     pub(crate) fn draws(&mut self, w: Weapon) {
+        self.draws_from(w, self.player.draw_mount(w));
+    }
+
+    pub(crate) fn draws_from(&mut self, w: Weapon, from: crate::wield::DrawFrom) {
+        let hand = self.player.weapon_hand();
+        let was = self.player.visible_weapon_in(hand);
+        self.draw_ready(w);
+        self.show_draw(hand, w, from, was);
+    }
+
+    pub(crate) fn draw_ready(&mut self, w: Weapon) {
         if matches!(self.player.act, Act::Parry | Act::Charge) { self.player.act = Act::Idle; }
         self.clear_other_weapon(w);
         self.player.arms.clear_grip();
         self.player.draw_weapon(w);
         self.player.ready_at = self.player.ready_at.larger(self.time + arms::RECOVER);
-        self.emit(Ev::Draw, self.player.x, self.player.y, self.player.gear.like(w) as usize as f32);
     }
     /// Name three unknown kinds at once. All right and they are known; any wrong and none settle, and you are not told which.
     pub fn guess(&mut self, names: &[(Item, Item)]) -> String {

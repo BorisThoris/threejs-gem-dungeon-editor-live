@@ -430,6 +430,7 @@ impl Renderer {
         }
         if let Some(w) = world { self.pack_motion.draw(&self.cam, &self.level, w, &mut self.hands, &mut self.grains); }
         self.hands.muzzle = None;
+        self.hands.note_weapon_draws(world, events);
         if world.is_some_and(|w| !settings.calm && self.fx.fitting_hands(w.seated())) {
             self.hands.lower_for_fitting();
         } else if let Some(w) = world.filter(|_| ui.pack.is_none() && !self.pack_motion.carrying()) { self.hands.hold(w, events, &self.cam, &mut self.grains, (sw as f32, sh as f32), time, dt, settings.bob, settings.flashes, ui.casting); } else { self.hands.grips.clear(); self.hands.flame = None; }

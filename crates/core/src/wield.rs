@@ -1,6 +1,6 @@
 //! Which hand holds each weapon. The active hand lends its weapon and recovery clock to the stroke rules.
 
-use crate::{Act, Input, Player, Weapon, World};
+use crate::{Act, Ev, Event, Input, Player, Weapon, World};
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum Hand {
@@ -15,6 +15,51 @@ impl Hand {
 
     pub fn other(self) -> Self {
         match self { Self::Right => Self::Left, Self::Left => Self::Right }
+    }
+}
+
+/// Where a weapon travels from when it comes to hand.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum DrawFrom { Carried, Hip, Back, Floor, OtherHand }
+
+impl DrawFrom {
+    const ALL: [Self; 5] = [Self::Carried, Self::Hip, Self::Back, Self::Floor, Self::OtherHand];
+}
+
+/// The weapon that came to hand and what it displaced.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct WeaponDraw {
+    pub seat: usize,
+    pub hand: Hand,
+    pub weapon: Weapon,
+    pub from: DrawFrom,
+    pub stowed: Option<(Weapon, DrawFrom)>,
+}
+
+const _: () = assert!(Weapon::ALL.len() < 64);
+
+impl WeaponDraw {
+    fn cells(self) -> u64 {
+        let stowed = self.stowed.map_or(0, |(w, to)| (w as u64 + 1) << 12 | (to as u64) << 18);
+        1 | (self.hand as u64) << 1 | (self.from as u64) << 2 | (self.weapon as u64) << 6 | stowed | (self.seat as u64) << 21
+    }
+}
+
+impl Event {
+    /// Where this draw started, even after the weapon has left its old place.
+    pub fn weapon_draw(self) -> Option<WeaponDraw> {
+        let cells = self.cells;
+        if self.kind != Ev::Draw || cells & 1 == 0 { return None; }
+        let weapon_at = |shift: u32| Weapon::from_index((cells >> shift & 63) as usize);
+        let place_at = |shift: u32| DrawFrom::ALL.get((cells >> shift & 7) as usize).copied();
+        let stowed = ((cells >> 12 & 63) as usize).checked_sub(1).and_then(Weapon::from_index);
+        Some(WeaponDraw {
+            seat: (cells >> 21) as usize,
+            hand: Hand::ALL[(cells >> 1 & 1) as usize],
+            weapon: weapon_at(6)?,
+            from: place_at(2)?,
+            stowed: stowed.zip(place_at(18)),
+        })
     }
 }
 
@@ -86,6 +131,14 @@ impl Player {
 
     pub fn weapon_hand(&self) -> Hand { self.wield.active }
 
+    pub(crate) fn draw_mount(&self, weapon: Weapon) -> DrawFrom {
+        let [hip, back] = self.slung_arms();
+        if hip == Some(weapon) { DrawFrom::Hip }
+        else if back == Some(weapon) { DrawFrom::Back }
+        else { DrawFrom::Carried }
+    }
+
+
     pub(crate) fn draw_weapon(&mut self, weapon: Weapon) {
         self.weapon = weapon;
         if weapon.needs_both_hands() { (self.lamp_up, self.raise) = (false, 0.); }
@@ -137,29 +190,50 @@ impl World {
         if self.player.wield.spare == Some(w) { self.player.wield.spare = None; }
     }
 
+    pub(crate) fn show_draw(&mut self, hand: Hand, weapon: Weapon, from: DrawFrom, was: Option<Weapon>) {
+        let p = &self.player;
+        let stowed = was.filter(|&w| w != weapon).map(|w| {
+            let to = if p.weapon_in(hand.other()) == Some(w) { DrawFrom::OtherHand }
+                else if p.weapons.contains(&w) { p.draw_mount(w) }
+                else { DrawFrom::Floor };
+            (w, to)
+        });
+        let draw = WeaponDraw { seat: self.seated(), hand, weapon, from, stowed };
+        self.events.push(Event { kind: Ev::Draw, x: p.x, y: p.y, n: p.gear.like(weapon) as usize as f32, cells: draw.cells(), ..Event::default() });
+    }
+
     /// Assign a weapon already carried. One physical weapon can only occupy one hand.
     pub fn equip_in(&mut self, hand: Hand, weapon: Weapon) -> String {
+        self.equip_from(hand, weapon, None)
+    }
+
+    pub(crate) fn equip_from(&mut self, hand: Hand, weapon: Weapon, source: Option<DrawFrom>) -> String {
         if !self.player.weapons.contains(&weapon) { return "You do not have that.".into(); }
         if self.arm_on_floor() == Some(weapon) { return "That weapon is strapped to your satchel on the floor.".into(); }
+        let was = self.player.visible_weapon_in(hand);
         if matches!(self.player.act, Act::Attack | Act::Kick) && !self.sim.struck {
-            return if self.player.visible_weapon_in(hand) == Some(weapon) { String::new() } else { "Finish the blow first.".into() };
+            return if was == Some(weapon) { String::new() } else { "Finish the blow first.".into() };
         }
+        let other = self.player.weapon_in(hand.other()) == Some(weapon);
+        let from = source.unwrap_or_else(|| if other { DrawFrom::OtherHand } else { self.player.draw_mount(weapon) });
         if self.player.lamp_hand() == hand && self.player.wield.support[hand.index()] == Support::Lantern { (self.player.lamp_up, self.player.raise) = (false, 0.); }
         self.clear_support(hand);
-        if self.player.weapon_in(hand) == Some(weapon) { return String::new(); }
         let p = &mut self.player;
-        if p.weapon_in(hand.other()) == Some(weapon) {
-            // Moving one of the held weapons trades the hands, including an empty one.
-            p.wield.active = p.wield.active.other();
-        } else if p.weapon_hand() == hand {
-            self.draws(weapon);
-        } else {
-            p.wield.spare = Some(weapon);
-            p.wield.spare_ready = self.time;
-            p.wield.spare_loads_until = 0.;
+        if p.weapon_in(hand) != Some(weapon) {
+            if other {
+                // Moving one of the held weapons trades the hands, including an empty one.
+                p.wield.active = p.wield.active.other();
+            } else if p.weapon_hand() == hand {
+                self.draw_ready(weapon);
+            } else {
+                p.wield.spare = Some(weapon);
+                p.wield.spare_ready = self.time;
+                p.wield.spare_loads_until = 0.;
+            }
         }
         let p = &mut self.player;
         if !p.lamp_hand_free() && p.lamp_up { (p.lamp_up, p.raise) = (false, 0.); }
+        if was != Some(weapon) { self.show_draw(hand, weapon, from, was); }
         String::new()
     }
 

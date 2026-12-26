@@ -102,7 +102,7 @@ impl Fx {
     pub fn event(&mut self, e: &Event, f: &Floor, seat: Option<usize>, cam: &mut Camera) {
         let (mut x, mut y, n) = (e.x, e.y, e.n);
         self.base = f.ground_at(x, y);
-        let own = e.shooter().or_else(|| e.parry().map(|(who, ..)| who)).map_or_else(|| (x - cam.eye[0]).hypot(y - cam.eye[1]) < 0.6, |who| Some(who) == seat);
+        let own = e.shooter().or_else(|| e.parry().map(|(who, ..)| who)).or_else(|| e.weapon_draw().map(|d| d.seat)).map_or_else(|| (x - cam.eye[0]).hypot(y - cam.eye[1]) < 0.6, |who| Some(who) == seat);
         if own && e.kind != Ev::Parried { (x, y) = (x + cam.fwd[0] * 0.9, y + cam.fwd[1] * 0.9); }
         self.happen(e, x, y, n, own, cam);
         self.base = 0.;
@@ -136,7 +136,7 @@ impl Fx {
                 cam.recoil(2.1 * k); cam.knock += 0.35 * k; self.shake(0.3 * k); self.glare = self.glare.max(0.12 * k);
             }
             Ev::DryFire => cam.recoil(0.25),
-            Ev::Draw => cam.knock += 0.05,
+            Ev::Draw if own && e.weapon_draw().is_none_or(|d| d.from != gem_core::wield::DrawFrom::OtherHand) => cam.knock += 0.05,
             // The boot stops at contact. Only the return that gets through the braced leg throws the view back.
             Ev::Kick if !cam.calm => {
                 if let Some(m) = gem_core::blow::Met::of(e.cells) {
