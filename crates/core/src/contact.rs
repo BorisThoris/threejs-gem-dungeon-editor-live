@@ -38,7 +38,7 @@ struct Line { hand: (f32, f32), tip: (f32, f32) }
 const FROM: f32 = 2. / 7.;
 const TO: f32 = 4. / 7.;
 /// Where the picture has the blow land.
-const LANDS: f32 = 3. / 7.;
+pub(crate) const LANDS: f32 = 3. / 7.;
 
 struct Path { lines: [Line; STEPS + 1], grips: [(V, R); STEPS + 1], end: V }
 fn seen(v: V) -> (f32, f32) { (v.1 / v.0.larger(0.1) * SEEN, v.2 / v.0.larger(0.1) * SEEN) }
@@ -125,7 +125,7 @@ impl crate::Player {
 
 impl World {
     /// The arm that is drawn, if it sweeps an edge.
-    fn sweeps(&self) -> Option<(Figure, Act)> {
+    pub(crate) fn sweeps(&self) -> Option<(Figure, Act)> {
         let p = &self.player;
         let w = p.weapon;
         if p.thrusts() && !p.arms.charged() || p.points_first() || w.info().balls > 0 || p.arms.casting || p.arms.beat >= 2 || w == Weapon::Bow { return None; }
@@ -280,7 +280,6 @@ impl World {
     /// Find a single place for the pause. The grain nearest the hand wins if two are met together.
     fn first_edge(&mut self, mobs: &[Mob], there: &[usize], (reach, arc): (f32, f32), lean: (f32, f32), (from, now): (f32, f32)) -> (Option<(f32, EdgeStrike)>, bool) {
         let mut first: Option<(f32, EdgeStrike, f32)> = None;
-        let mut found = false;
         let eye = self.eye_on(0., lean);
         let mut take = |t: Touch, ground: f32, hit: EdgeStrike| {
             let far = (t.at + V(0., 0., ground) - eye.at).len();
@@ -296,8 +295,24 @@ impl World {
                 take(t, if self.floor.tall { m.z } else { 0. }, EdgeStrike::Body(m.id, t));
             }
         }
+        let props = self.swept_props(reach, arc, (from, TO));
+        for &(i, hit) in &props {
+            let ground = if self.floor.tall { self.floor.foot_of(&self.floor.things[i]) } else { 0. };
+            if hit.when <= now { take(hit, ground, EdgeStrike::Prop(i, hit)); }
+        }
+        (first.map(|(t, hit, _)| (t, hit)), !props.is_empty())
+    }
+
+    /// The standing grains the blade passes through in this part of its swing.
+    pub(crate) fn sweep_furniture(&mut self, reach: f32, arc: f32) -> Vec<(usize, Touch)> {
+        self.swept_props(reach, arc, (FROM, TO))
+    }
+
+    fn swept_props(&mut self, reach: f32, arc: f32, span: (f32, f32)) -> Vec<(usize, Touch)> {
+        let lean = self.player.swing.lean;
         let mut pose = std::mem::take(&mut self.sim.pose);
         let mut spots = std::mem::take(&mut self.sim.spots);
+        let mut hits = Vec::new();
         for t in self.floor.things.iter().filter(|t| self.edge_prop(t)) {
             let (dx, dy) = (t.x - self.player.x, t.y - self.player.y);
             if dx.hypotenuse(dy) > reach + COVER_WIDTH
@@ -309,14 +324,11 @@ impl World {
             spots.extend(plan(f).slots.iter().enumerate().filter(|(i, _)| prop.is_none_or(|p| p.body.skin[*i].held))
                 .map(|(_, s)| (pose[s.part as usize].put(s.at), false)));
             let ground = self.floor.foot_of(t);
-            if let Some(hit) = self.swept_spots(&spots, self.eye_on(ground, lean), reach, (from, TO)) {
-                found = true;
-                if hit.when <= now { take(hit, if self.floor.tall { ground } else { 0. }, EdgeStrike::Prop(t.id, hit)); }
-            }
+            if let Some(hit) = self.swept_spots(&spots, self.eye_on(ground, lean), reach, span) { hits.push((t.id, hit)); }
         }
         self.sim.pose = pose;
         self.sim.spots = spots;
-        (first.map(|(t, hit, _)| (t, hit)), found)
+        hits
     }
 
     /// The cut that goes on from there: through the eye, the place, and along the way of the blade.
@@ -347,7 +359,8 @@ impl World {
     /// through, or when there is nobody to touch.
     pub(crate) fn swing_step(&mut self, landing: bool) -> Option<EdgeStrike> {
         if self.sweeps().is_none() { self.player.swing.lean = (0., 0.); return landing.then_some(EdgeStrike::Legacy); }
-        let light = matches!(self.player.weapon, Weapon::Sword | Weapon::Axe) && !self.special_stroke();
+        let committed = self.special_stroke();
+        let light = matches!(self.player.weapon, Weapon::Sword | Weapon::Axe) && !committed;
         let (reach, arc, damage) = self.player.stroke_span();
         let (reach, _) = self.with_what_is_left(reach, damage + self.cuts());
         let mobs = std::mem::take(&mut self.mobs);
@@ -367,8 +380,14 @@ impl World {
             let (when, hit) = met.map_or((whole.then_some(now), EdgeStrike::Clear), |(when, hit)| (Some(when), hit));
             (when, hit, prop)
         } else {
-            let when = if landing { there.iter().filter_map(|i| if Self::met_by_grain(&mobs[*i]) { self.touches(&mobs[*i], reach, lean, (FROM, now)).map(|t| t.when) } else { landed.then_some(now) }).reduce(Alike::smaller) } else { None };
-            (when, EdgeStrike::Legacy, false)
+            let when = if landing { there.iter().filter_map(|i| {
+                let m = &mobs[*i];
+                if !Self::met_by_grain(m) { return landed.then_some(now); }
+                self.touches(m, reach, lean, (FROM, now)).filter(|t| !committed || !self.behind_cover(m, Some(t))).map(|t| t.when)
+            }).reduce(Alike::smaller) } else { None };
+            let props = if landing && committed { self.swept_props(reach, arc.to_radians(), (FROM, TO)) } else { vec![] };
+            let when = props.iter().map(|(_, t)| t.when).filter(|t| *t <= now).chain(when).reduce(Alike::smaller);
+            (when, EdgeStrike::Legacy, !props.is_empty())
         };
         // It is there where it touched, and not wherever this step would have brought it.
         if let Some(when) = first.filter(|w| *w < now) {

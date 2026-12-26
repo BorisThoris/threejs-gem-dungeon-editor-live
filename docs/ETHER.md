@@ -112,7 +112,7 @@ A point through a gap spends its force on the body. A square hit on plate can sk
 The weapon recoils when hard material stops it. Stone pushes it back more sharply than wood.
 
 **What a hand can do (`arsenal.rs`, `strokes.rs`).** The hand draws back before it strikes. A kick can check a heavy
-blow early. A low roof checks it later, after the time is spent. The edge meets what is in its sweep in order of distance.
+blow early. A low roof checks it later, after the time is spent. The blade meets bodies and solid furniture in the order it crosses them.
 Tap the attack button to release a light hit. Hold it until the aiming bar fills to draw the weapon further back.
 An ordinary light sword or axe stops where its edge first meets a body or solid furniture. A cut above a crate leaves it whole.
 A charged sword or axe sweeps across the body and can carry through an exposed foe. A charged spear, Greatsword or knife drives its point into the first thing in the way.

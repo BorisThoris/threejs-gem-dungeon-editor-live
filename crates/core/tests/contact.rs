@@ -433,3 +433,51 @@ fn the_light_blade_only_chips_a_crate_it_reaches() {
         assert_eq!(w.prop(id).is_some() || w.floor.things[id].gone, lowered, "lowered {lowered}");
     }
 }
+
+#[test]
+fn a_forged_or_committed_edge_only_chips_a_crate_it_reaches() {
+    use gem_core::map::ThingKind;
+    for (weapon, motion) in [(Weapon::Sword, gem_matter::Act::Attack), (Weapon::Sword, gem_matter::Act::Charge), (Weapon::Axe, gem_matter::Act::Open)] {
+        for lowered in [false, true] {
+            let mut w = before(1.4, 0., |_| {});
+            assert!(w.equip_in(gem_core::wield::Hand::Right, weapon).is_empty());
+            if motion == gem_matter::Act::Attack {
+                w.player.loot.put(weapon, gem_core::make::Make::roll(3, 1, weapon));
+            }
+            let id = w.floor.add_thing(ThingKind::Crate, 9.5, 6., 0).id;
+            let (aim, pitch) = (Some(w.player.face), if lowered { -0.5 } else { 0.4 });
+            for _ in 0..45 { w.step(&Input { aim, pitch, ..Input::default() }); }
+            w.events.clear();
+            if motion == gem_matter::Act::Charge { charges(&mut w, pitch); }
+            for n in 0..120 {
+                w.step(&Input { attack: motion == gem_matter::Act::Attack && n == 0,
+                    heavy: motion == gem_matter::Act::Open && n == 0, aim, pitch, ..Input::default() });
+                if w.events.iter().any(|e| e.kind == Ev::Swing) { break; }
+            }
+            assert!(w.events.iter().any(|e| e.kind == Ev::Swing), "{weapon:?} {motion:?}: no swing");
+            assert_eq!(w.player.blow_motion(weapon), motion);
+            assert_eq!(w.prop(id).is_some() || w.floor.things[id].gone, lowered, "{weapon:?} {motion:?}, lowered {lowered}");
+            if lowered { assert!(w.player.swing.met > 0. || w.floor.things[id].gone, "the edge pauses against the crate"); }
+        }
+    }
+}
+
+#[test]
+fn the_charged_edge_can_reach_a_farther_guard_first() {
+    let (first, last) = (6.4, 5.6);
+    let mut w = before(1.4, 0., |w| {
+        w.lab_guard(9.5, first, false);
+        w.lab_guard(9.8, last, false);
+        for m in &mut w.mobs { m.set(Mode::Stagger); m.timer = 9.; m.face = 0.; }
+    });
+    let (aim, pitch) = (Some(w.player.face), -0.25);
+    for _ in 0..45 { w.step(&Input { aim, pitch, ..Input::default() }); }
+    w.events.clear();
+    charges(&mut w, pitch);
+    for _ in 0..60 {
+        w.step(&Input { aim, pitch, ..Input::default() });
+        if w.events.iter().any(|e| e.kind == Ev::Swing) { break; }
+    }
+    let order: Vec<_> = w.events.iter().filter(|e| e.kind == Ev::Hit).map(|e| e.y).collect();
+    assert_eq!(order, [first, last], "the right hand's charged cut goes across the farther guard first");
+}
