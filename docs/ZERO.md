@@ -22,7 +22,6 @@ that goes by the name of a thing or a place (21, 22, 57 to 59), and a noise that
 | 14 | Cracks on unpaged walls and rock | walls7 |
 | 15 | Chips and holes from blows: round, with a depth and a light that are pretended | walls7 |
 | 16 | A wall that lost its first block stands up straight at once; until then its hurt blocks look whole | shape18 |
-| 18 | Water in basins and channels: a tinted floor with waves by the clock | water8 |
 | 20 | The light and beat of flames nobody sees, of what shines without one, and the licking of a grain that burns | flame21 |
 | 21 | How large and how restless a light is, by its name | flame21 |
 | 22 | The tint of shadow, light and air by the name of the place | flame21 |
@@ -138,14 +137,14 @@ are packed or told apart, the camera, the time a pose is at, and the noise itsel
 | level.wgsl stratum | 1 | 0 |
 | level.wgsl ragged | 3 | 40 |
 | level.wgsl ripple | 2 | 42 |
-| level.wgsl fs | 6 | 14, 18, 23 |
+| level.wgsl fs | 6 | 14, 23 |
 | level.wgsl covered | 1 | 42, 69 |
 | level.wgsl hash3 | 1 | 40, 69 |
 | level.wgsl broken | 7 | 14, 15 |
 | level.wgsl solid | 2 | 42 |
 | level.wgsl lying | 28 | 42, 69 |
 | light.wgsl fs | 9 | 62 |
-| rock.wgsl fs_cave | 3 | 14, 15, 18 |
+| rock.wgsl fs_cave | 3 | 14, 15 |
 | sky.wgsl lanterns | 7 | 55 |
 | sky.wgsl stars | 2 | 56 |
 | sky.wgsl heavens | 1 | 56 |

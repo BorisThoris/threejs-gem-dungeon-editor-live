@@ -24,6 +24,7 @@ use gem_core::places::Which;
 /// * `meta[3]`: 0 for most. Of ceilings, 1..=96 how much is asked of the roof, for the lens, 100..=103 a crack that opens, 110 one that has closed, and 120 where it is broken. 126 a raw face, where a block is out of a wall (`masonry`), its former faces in the high bits of `meta[1]`, 127 on a wall or underfoot is earth that has come through a wall (`EARTH`). Over 127 it is drawn by `fs_land` (`program`). 253 rock of
 ///   a cave, drawn by `fs_cave`. 123 on a ceiling, a wall or a heap is ground of a room (`GROUND`), drawn by `fs_dug`, and its `ends` are no border. 128..=238 is wild ground, and `meta[1]` and the rest of
 ///   this byte say which soils meet there: there are 7, so it gets no higher. 239..=252 are free.
+/// * With water, `pos[3]` is the bed's height and `meta[1]` of a built basin is one more than its bed's stuff.
 /// * `pos[3]` of open country underfoot (kind 0, wild): how rich the soil is, 0 to 1 (soil18, not in yet). Of a wall of the yard: the yard's own level (soil18, not in yet).
 /// * `lift`: how much higher each corner is, in 512ths, first the two with the smaller y (on a wall: its top), of each two first the one further west (on a wall: north or west). An odd one is of a corner that may slip.
 /// * Locations of an instance: 0 `pos`, 1 `size`, 2 `meta`, 3 `lift`, 4 and 5 `lean`, 6 and 7 `nudge`, 8 `ends`. Between the stages: 0 `at`,
@@ -491,7 +492,15 @@ impl Level {
             let steps = f.steps_in(id(x, y));
             let deep = f.bottomless(id(x, y));
             if deep {} else if let Some(s) = steps { Self::flight(&mut self.slabs, s, (fx, fy), g, two, mix); }
-            else { let page = self.pages.at(false, x, y).filter(|_| !wet); self.slabs.push(Slab { pos: [fx, fy, g, page.map_or(g, Cell::code)], size: [1., 1.], meta: [if wet { WATER } else { FLOOR | chars(two) | if page.is_some() { PAGED } else { 0 } }, both(two, 0), low, 0], ends: mix, nudge: round.map(|c| c.foot), ..if f.slopes(id(x, y)) { Slab { lift: lifts(g, lie(x, y)), lean: leans(f, x, y), ..Default::default() } } else { Default::default() } }); }
+            else if wet {
+                let bed = f.bed(id(x, y));
+                let stuff = f.rock_at(fx + 0.5, fy + 0.5, bed) as u8 + 1;
+                let bank = mask(&|a, b| solid(f, a, b) || f.tiles[id(a, b)] != Tile::Water);
+                self.slabs.push(Slab { pos: [fx, fy, g, bed], size: [1., 1.], meta: [WATER, stuff, bank, 0], nudge: round.map(|c| c.foot), ..Default::default() });
+            } else {
+                let page = self.pages.at(false, x, y);
+                self.slabs.push(Slab { pos: [fx, fy, g, page.map_or(g, Cell::code)], size: [1., 1.], meta: [FLOOR | chars(two) | if page.is_some() { PAGED } else { 0 }, both(two, 0), low, 0], ends: mix, nudge: round.map(|c| c.foot), ..if f.slopes(id(x, y)) { Slab { lift: lifts(g, lie(x, y)), lean: leans(f, x, y), ..Default::default() } } else { Default::default() } });
+            }
             if !bitten(x, y) && !gone(x, y) { let page = self.pages.at(true, x, y).filter(|_| over(x, y) != BROKEN); self.slabs.push(Slab { pos: [fx, fy, snap(c), page.map_or(0., Cell::code)], size: [1., 1.], meta: [CEILING | if page.is_some() { PAGED } else { 0 }, both(two, CEILINGS), mask(&|a, b| solid(f, a, b) || ceil(a, b) < c - 0.01), over(x, y)], ends: mix, nudge: [0, 1, 2, 3].map(|c| { let (a, b) = spot(x, y, c); form.offset(a, b, roof[c]) }), ..Default::default() }); }
             // Where it is known which beams there were, those are drawn as they are.
             // The faces of whatever stands around, seen from here: whole walls, risers, and the drop of a lower ceiling.
@@ -716,7 +725,8 @@ impl Level {
                 let (packed, spare, own) = if turf { let s = Soil::Meadow as u8; (s | s << 3 | (s & 3) << 6, s | s << 4, s) } else { (packed, spare, own) };
                 // Whoever laid it laid it flag by flag.
                 let page = self.pages.at(false, x, y).filter(|_| k == 0 && own == 0 && !wet && f.tiles[i].open());
-                self.slabs.push(Slab { pos: [fx, fy, lo, page.map_or(lo, Cell::code)], size: [1., 1.], meta: [if wet && k == 0 { WATER } else { FLOOR | page.map_or(0, |_| PAGED) | if own == 0 && !wet { let b = f.built_at(i); chars((b, b)) } else { 0 } }, if wet { 3 } else { packed }, if wet { ROUND_US.iter().enumerate().fold(0u8, |m, (k, d)| m | ((!sea(x + d.0, y + d.1) && f.tiles[id(x + d.0, y + d.1)] != Tile::Water) as u8) << k) } else { low }, spare | (128 * (if wet { k == 0 } else { own != 0 }) as u8)], ..if sloped { Slab { lift: lifts(lo, hem), lean: if grown { facet(hem) } else { leans(f, x, y) }, ..Default::default() } } else { Default::default() } });
+                let base = if wet && k == 0 { f.bed(i) } else { page.map_or(lo, Cell::code) };
+                self.slabs.push(Slab { pos: [fx, fy, lo, base], size: [1., 1.], meta: [if wet && k == 0 { WATER } else { FLOOR | page.map_or(0, |_| PAGED) | if own == 0 && !wet { let b = f.built_at(i); chars((b, b)) } else { 0 } }, if wet { 3 } else { packed }, if wet { ROUND_US.iter().enumerate().fold(0u8, |m, (k, d)| m | ((!sea(x + d.0, y + d.1) && f.tiles[id(x + d.0, y + d.1)] != Tile::Water) as u8) << k) } else { low }, spare | (128 * (if wet { k == 0 } else { own != 0 }) as u8)], ..if sloped { Slab { lift: lifts(lo, hem), lean: if grown { facet(hem) } else { leans(f, x, y) }, ..Default::default() } } else { Default::default() } });
                 if hi < SKY {
                     let lower = ROUND_US.iter().enumerate().fold(0u8, |m, (k, d)| m | (solid(f, x + d.0, y + d.1) as u8) << k);
                     let lift = if own == Soil::Rock as u8 { lifts(snap(hi), hung(x, y)) } else { Default::default() };
@@ -1278,6 +1288,45 @@ mod tests {
         assert!(land.iter().all(|s| s.1 != WATER || s.0 == Program::Land), "its water has a shore");
         assert!(of(&gem_core::World::lab(5).floor).iter().all(|s| s.0 == Program::Built));
     }
+    /// Each water surface carries its surveyed bed to the card. Dry tiles still
+    /// draw their own ground, even next to unpaged water.
+    #[test]
+    fn basin_surfaces_follow_the_bed_and_stop_at_dry_ground() {
+        let mut built = gem_core::World::lab(5).floor;
+        let (x, y) = (9., 7.);
+        let first = built.idx(x, y);
+        let next = built.idx(x + 1., y);
+        (built.tiles[first], built.tiles[next]) = (Tile::Water, Tile::Floor);
+        let mut cave = built.clone();
+        cave.soil = vec![Soil::Built; cave.tiles.len()];
+        cave.soil[first] = Soil::Rock;
+
+        for (f, program) in [(built, Program::Built), (cave, Program::Cave), (Floor::land(gem_core::land::LAND), Program::Land)] {
+            let mut l = Level::default();
+            l.build(&f);
+            let mut depths = vec![];
+            for s in l.slabs.iter().filter(|s| s.meta[0] == WATER) {
+                let [x, y, top, bed] = s.pos;
+                let i = f.idx(x, y);
+                assert_eq!(f.water_at(i).map(snap), Some(top), "{x},{y} {program:?}");
+                assert_eq!(f.bed(i), bed, "{x},{y} {program:?}");
+                assert!(top > bed);
+                depths.push(top - bed);
+                if s.program() == Program::Built {
+                    assert_eq!(s.meta[1], f.rock_at(x + 0.5, y + 0.5, bed) as u8 + 1);
+                }
+            }
+            if program == Program::Land {
+                assert!(depths.iter().any(|d| *d < 0.4) && depths.iter().any(|d| *d > 1.), "a lake with shallows and a deep bed");
+            } else {
+                let wet = l.slabs.iter().find(|s| s.meta[0] == WATER && s.pos[..2] == [x, y]).unwrap();
+                assert_eq!(wet.program(), program);
+                assert_eq!(wet.meta[2] & 2, 2, "the east bank is dry");
+                assert!(l.slabs.iter().all(|s| s.meta[0] != WATER || s.pos[..2] != [x + 1., y]));
+            }
+        }
+    }
+
     /// Rays go through a tile on one look when `free_of` in common.wgsl says so, so that may never let them through anything.
     #[test]
     fn one_look_never_misses_what_is_in_the_way() {

@@ -10,6 +10,8 @@ const LEFT: usize = crate::clouds::WIDE;
 const _: () = assert!(LEFT + SIDE <= crate::pools::WIDE && CLOUDS + SIDE < GAS);
 const HITS: usize = 8;
 const LASTS: u32 = 180;
+/// Scale of a rise in the card, with `WAKE_RISE` in the shader.
+const RISE: f32 = 3.;
 
 /// Use the point that was struck, before the camera moves its owner's effects forward.
 pub fn contact(e: &Event, w: &World) -> bool {
@@ -90,7 +92,7 @@ impl Wakes {
                 let b = if by[k + 1] { s.up[i + d] } else { h };
                 signed((a - b) * (0.5 * CELLS as f32))
             };
-            self.card[SIDE + i] = [slope(0, 1), slope(2, SIDE), signed(h * 3.), 255];
+            self.card[SIDE + i] = [slope(0, 1), slope(2, SIDE), signed(h * RISE), 255];
         }
     }
 }
@@ -213,5 +215,6 @@ mod tests {
         assert!(!wakes.follow(&w, &[e], tick) && wakes.left == 0);
         let shader = include_str!("shaders/level.wgsl");
         assert!(shader.contains(&format!("const WAKE: vec2i = vec2i({LEFT}, {CLOUDS});")));
+        assert!(shader.contains(&format!("const WAKE_RISE: f32 = {RISE:?};")));
     }
 }

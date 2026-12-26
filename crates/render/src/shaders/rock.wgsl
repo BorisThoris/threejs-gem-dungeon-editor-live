@@ -18,17 +18,7 @@
     var s = Seen(on.color, normalize(facing + abs(w.side) * on.lean.x + select(vec3f(0.0, on.lean.y, 0.0), vec3f(0.0, 0.0, on.lean.y), wall)), 0.05, 0.0, false, clamp(0.5 + on.high * 0.03, 0.0, 1.0));
     if (wall) { let k = broken(m.at, w.out_, 1, vec2f(fine / size.x, 0.0), vec2f(0.0, fine / size.y), s.color, s.n, false); s.color = k.color; s.n = k.n; s.gloss *= k.whole; }
     if (kind == 1u) { s.color *= 0.8; }
-    s.color *= ao;
-    if (water) {
-        // It has no kerb: its bed comes out at its edge, further where a lump of it stands up.
-        let cut = vec4f(length(e.xz), length(e.yz), length(e.xw), length(e.yw));
-        let near = min(lap(by, e), min(min(select(9.0, cut.x, (by & 16u) != 0u), select(9.0, cut.y, (by & 32u) != 0u)), min(select(9.0, cut.z, (by & 64u) != 0u), select(9.0, cut.w, (by & 128u) != 0u))));
-        let dry = clamp(1.0 + on.high * 0.09 - near * 3.0, 0.0, 1.0);
-        if (dry > 0.0) { s.gloss = 0.7 * (1.0 - dry); }
-        else {
-            s.n = waves(m.at.xy).xyz;
-            s.color = s.color * vec3f(0.16, 0.3, 0.36) + vec3f(0.001, 0.005, 0.007); s.gloss = 1.0;
-        }
-    }
+    if (water) { s = basin(m, on.color, on.high / LUMPS, lap(by, e), ao); }
+    else { s.color *= ao; }
     return covered(m, wall, w, ao, s);
 }

@@ -397,7 +397,9 @@ the other, and never through. The lamp hangs ahead and to the left of the eye an
 from a wall or a shut door (`hangs`). Eight bodies throw shadows, and who lives counts more than rubble (`ALIVE` in
 `cast.rs`), since a fight is read by the shadows of who fights.
 
-**Water and burnt floors.** Standing water mirrors what is in the picture, darker and tinted by the water, most at a flat angle. Long slow swells break it into streaks. A creature moving through it leaves rings. A floor of what chars, by the bank, burns to black scales with a brown rim and a little ash; any other only gets sooty. Nothing about this is kept in the World.
+**Standing water.** The colour of a basin, cave pool or lake comes from the bed's material under its measured depth. More water takes more light, red first. The surface mirrors the room or sky, most at a flat angle. Steps, splashes and drops wake the water where they touch it. The wave turns at a dry bank and fades as it spreads. The renderer keeps only a small patch of these waves, so the water and its contents save as before.
+
+**Burnt floors.** A floor of what chars, by the bank, burns to black scales with a brown rim and a little ash. Any other only gets sooty.
 
 **The least light.** Every grain holds a little ether, and that glimmers in the grain's own colour, too faintly for any but an eye
 that has no other light. It is in the picture alone: no rule counts it, and nobody is found by it.
@@ -426,7 +428,7 @@ lap the Warden does not heed it either for the first two minutes, unless somethi
 
 **Gardens.** What people planted in the land is drawn in `garden.rs`, a tile to a letter, and laid on whatever ground is there: `lay_gardens` before the land settles (walls, paths, `Soil::Bed`), `plant_gardens` before anything grows wild. Each cabbage, lavender and sunflower is a thing of its own, three or four to a tile (`stands`), and a body of wood, leaf and stone grains (`gem_matter::garden`), so blade and fire need no rule for it: one spark in the sunflowers takes the whole bed on a dry day, and in the rain it goes out. The flowers of the meadow are no things but tufts: `Floor::drift` says which kind stands on a tile and how thickly, and `grass.rs` draws their heads after the grass, in the time of the year when flowers bloom. Still by hand: where everything stands, which kind of flower a drift is, and the colour of turned earth. Nothing is picked, traded or grown over days. The well is built and tested as matter, but not dug: `WELL_DUG` in tuning.
 
-**Mirrors in water.** Water mirrors from the height feet stand on, which is a little above its surface, so whoever wades has no wide gap to their own picture. Rings begin where a creature was when it made them, lie as high as its feet, and are left out where they would run over the edge of the water.
+**Mirrors in water.** Water mirrors from the height feet stand on, which is a little above its surface, so whoever wades has no wide gap to their own picture. Where water was struck, its slope is read from the standing or running water's own cells.
 
 **Light close by.** The lamp in the hand counts as hanging at least 0.9 tiles from the face it shines on, or a wall one is pressed against would only be grazed and go black. This ends at 1.2 tiles, so that bodies keep their shades. Close by, its strength never falls below what it is three steps off (`HANGS_OFF`, `HELD_LEAST` in `light.wgsl`). What reaches less far than a torch is held back over a shorter way, so that a pool of bile lights the floor beside it.
 

@@ -1,7 +1,7 @@
 // The floor itself: walls, paving, ceilings and water, one instance per rectangle, built once. `fs` draws what is built, below and
 // above; open country has `fs_land` in land.wgsl, and caves `fs_cave` in rock.wgsl, and ribs and bosses of stone `fs_box`. Whatever they share stands here, once. Which draws what: `Slab::program`.
 struct In {
-    @location(0) pos: vec4f, @location(1) size: vec2f, // w: height of the ground the wall stands on
+    @location(0) pos: vec4f, @location(1) size: vec2f, // w: height of the ground the wall stands on or of a bed under water
     @location(3) lift: vec4i, // how much higher each corner is than the rectangle's, in 512ths; the odd ones are of corners that may slip
     @location(4) east: vec4f, @location(5) south: vec4f, // how steeply the ground falls that way at each corner, in one and a halves
     @location(6) north: vec4f, @location(7) under: vec4f, // how far each corner is moved east and south, in halves: of a wall, first its top
@@ -122,6 +122,7 @@ fn quad(m: Mid, wall: bool, w: Way) -> Quad {
 }
 /// Standing water: which way its waves lean at a place, and how high they are there.
 const WAKE: vec2i = vec2i(384, 769);
+const WAKE_RISE: f32 = 3.0;
 fn waves(p: vec2f) -> vec4f {
     let region = vec3i(round(textureLoad(ground, WAKE, 0).xyz * 255.0));
     let cell = vec2i(floor(p * CELLS)) - region.xy * i32(CELLS);
@@ -261,7 +262,7 @@ fn carved(from_: vec2f, deep: f32, look: vec3f, under: f32, scale: f32) -> vec3f
     let s = squeeze(select(dpdx(flat_uv), dpdx(wall_uv), wall) * size, select(dpdy(flat_uv), dpdy(wall_uv), wall) * size);
     let gx = vec2f(s.fine / size.x, 0.0); let gy = vec2f(0.0, s.fine / size.y);
     // Which of the two that meet here, square by square, and a dark line where they do. `Floor::laid_at` goes by the same.
-    var layer = i32(m.meta_.y & 15u); var seam = 1.0; var here = m;
+    var layer = select(i32(m.meta_.y & 15u), 0, water); var seam = 1.0; var here = m;
     if (any(m.ends > vec4f(0.0))) {
         let p = floor(select(m.at.xy, vec2f(dot(m.at, side), m.at.z), wall) * GRAINS);
         let c = select(m.uv, vec2f(fract((p.x + 0.5) / GRAINS * (side.x + side.y)), 0.0), wall);
@@ -280,7 +281,7 @@ fn carved(from_: vec2f, deep: f32, look: vec3f, under: f32, scale: f32) -> vec3f
     // What hangs under a roof has no foot for anything to climb.
     let hangs = paged && wall && !mine.stands;
     if (hangs) { here.base = m.at.z - 9.0; } else if (mine.stands && paged) { here.base = m.at.z - edges(m).w; here.meta_.x &= 127u; }
-    for (var k = 0; k < s.looks; k++) {
+    for (var k = 0; k < select(s.looks, 0, water); k++) {
         let q = uv + s.along / size * ((f32(k) + 0.5) / f32(s.looks) - 0.5);
         if (paged) {
             // Never over the edge of its cell, however small a copy it is taken from.
@@ -337,10 +338,9 @@ fn carved(from_: vec2f, deep: f32, look: vec3f, under: f32, scale: f32) -> vec3f
     if (kind == 1u) { color *= 0.8; }
     color *= ao;
     if (water) {
-        let v = waves(m.at.xy);
-        n = v.xyz;
-        color = foam(color * vec3f(0.16, 0.3, 0.36) + vec3f(0.001, 0.005, 0.007), lap(by, e), v);
-        gloss = 1.0; glow = 0.0;
+        let bed = to_linear(name_of(f32(m.meta_.y), 0).rgb);
+        let wet = basin(m, bed, 0.0, lap(by, e), ao);
+        n = wet.n; color = wet.color; gloss = wet.gloss; glow = wet.glow;
     }
     var marked = false;
     // The lens has it: each bay by what is asked of it, with the joints between them dark.
@@ -354,6 +354,18 @@ fn carved(from_: vec2f, deep: f32, look: vec3f, under: f32, scale: f32) -> vec3f
 fn hash3(p: vec3f) -> f32 { return hash(p.xy + p.z * vec2f(31.7, 17.3)); }
 /// What a surface is before anything lies on it. `high`: how far the grain stands out over those about it, 0.5 if it does not.
 struct Seen { color: vec3f, n: vec3f, gloss: f32, glow: f32, marked: bool, high: f32 }
+/// Light goes through the water to the bed and back. Red goes first. A bank whitens only when a wave reaches it.
+fn basin(m: Mid, bed: vec3f, relief: f32, near: f32, ao: f32) -> Seen {
+    let v = waves(m.at.xy);
+    let at_rest = max(m.at.z - m.base, 0.0);
+    // Grain relief can change how far the light goes through a wet tile. Only the water level sets which tiles are wet.
+    let reach = at_rest * 0.45;
+    let deep = max(at_rest - clamp(relief, -reach, reach) + (v.w - 0.75) / WAKE_RISE, 0.0);
+    let ink = to_linear(name_of(POOL_WATER, 0).rgb) * 0.18;
+    let through = 1.0 / (vec3f(1.0) + deep * vec3f(14.0, 7.0, 5.0));
+    let color = foam(mix(ink, bed, through), near, v) * ao;
+    return Seen(color, v.xyz, 1.0, 0.0, false, 0.5);
+}
 /// What char, damp and frost make of it: `left`. Soot comes up a wall from below: it lies in what is hollow and under what hangs over, and hardly
 /// on what sticks out. A floor chars from above, last where it is lowest. Water stays in the hollows, and frost begins on the edges.
 fn stained(s: Seen, left: vec3f, floor_: bool, ao: f32) -> Seen {

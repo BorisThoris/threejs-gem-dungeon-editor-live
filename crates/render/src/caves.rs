@@ -57,7 +57,8 @@ impl<'a> Caves<'a> {
         let edge = if wet { mask(&|a, b| solid(f, a, b) || f.tiles[(b * f.w + a) as usize] != Tile::Water) } else { mask(&|a, b| solid(f, a, b)) };
         let mut flat = |side: usize| pages.face(Face { at: (x, y), side, low: 0, high: LUMPS, soil: Soil::Rock });
         let (ground, above) = (flat(GROUND), if (self.gone)(x, y) { Default::default() } else { flat(ROOF) });
-        slabs.push(Slab { pos: [fx, fy, g, g], size: [1., 1.], meta: [if wet { WATER } else { FLOOR }, biome, edge, CAVE], lift: lifts(g, own), lean: if wet { Default::default() } else { leans(f, x, y) }, nudge: round.map(|c| c.foot), ends: ground, ..Default::default() });
+        let base = if wet { f.bed(i) } else { g };
+        slabs.push(Slab { pos: [fx, fy, g, base], size: [1., 1.], meta: [if wet { WATER } else { FLOOR }, biome, edge, CAVE], lift: lifts(g, own), lean: if wet { Default::default() } else { leans(f, x, y) }, nudge: round.map(|c| c.foot), ends: ground, ..Default::default() });
         // Over a roof that is gone the ground draws itself.
         if !(self.gone)(x, y) { slabs.push(Slab { pos: [fx, fy, c, c], size: [1., 1.], meta: [CEILING, CEILINGS + biome, mask(&|a, b| solid(f, a, b)), CAVE], lift: lifts(c, roof), nudge: round.map(|c| c.head), ends: above, ..Default::default() }); }
         for (k, (dx, dy)) in [(-1, 0), (0, -1), (1, 0), (0, 1)].into_iter().enumerate() {

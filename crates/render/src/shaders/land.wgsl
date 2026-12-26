@@ -39,19 +39,6 @@ fn face_at(m: Mid, wall: bool, s: Look, sort: u32) -> Ground {
     return lumps_at(first + vec2f(m.uv.x * LUMPS, up), vec2f(first.x + 0.5, 0.0), vec2f(first.x + LUMPS - 0.5, 9999.0), s, sort, m.at.xy);
 }
 
-/// Water out of doors.
-fn shore(m: Mid, by: u32, e: vec4f, ao: f32, bed: Ground) -> Seen {
-    let v = waves(m.at.xy); let laps = lap(by, e);
-    let color = foam(tint(WATER, blight_at(m.at.xy)).rgb * (0.7 + 0.6 * v.w * 0.66), laps, v);
-    // It has no kerb: the sand of its bed comes out at its edge, further where it lies in a bank, and is dark where it is wet.
-    let cut = vec4f(length(e.xz), length(e.yz), length(e.xw), length(e.yw));
-    let near = min(laps, min(min(select(9.0, cut.x, (by & 16u) != 0u), select(9.0, cut.y, (by & 32u) != 0u)), min(select(9.0, cut.z, (by & 64u) != 0u), select(9.0, cut.w, (by & 128u) != 0u))));
-    let reach = clamp(0.4 + bed.high * 0.03, 0.05, 0.95) + 0.1 * (v.w - 0.75);
-    if (near >= reach) { return Seen(color, v.xyz, 1.0, 0.0, false, 0.5); }
-    let dry = floor(clamp((reach - near) * 3.0, 0.0, 1.0) * 4.0) / 4.0;
-    return Seen(bed.color * mix(1.0, 2.1, dry) * ao, normalize(vec3f(bed.lean, 1.0)), 0.3 * (1.0 - dry), 0.0, false, 0.5);
-}
-
 /// A cube of the country past the edge: of what it is and how light, and it takes the light as the slope does that it is part of.
 fn afar(m: Mid, w: Way) -> Surface {
     let b = blight_at(m.at.xy); let k = f32(m.meta_.y >> 4u) / 7.0;
@@ -80,7 +67,7 @@ fn afar(m: Mid, w: Way) -> Surface {
     var on: Ground;
     if (face) { on = face_at(m, wall, seen, m.meta_.w & 7u); } else { on = lumps_at(m.at.xy * LUMPS, vec2f(0.0), vec2f(9999.0), seen, m.meta_.w & 7u, m.at.xy); }
     var s = Seen(vec3f(0.0), w.out_, 0.0, 0.0, false, 0.5);
-    if (kind == 6u) { s = shore(m, by, e, ao, on); }
+    if (kind == 6u) { s = basin(m, on.color, on.high / LUMPS, lap(by, e), ao); }
     else {
         s.color = on.color; s.high = clamp(0.5 + on.high * 0.03, 0.0, 1.0);
         // A hillside takes the light as one, however it is cut, and every lump on it by its own lean.
