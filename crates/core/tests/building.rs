@@ -7,6 +7,40 @@ use gem_core::*;
 
 fn seed(n: u32) -> u32 { n.wrapping_mul(0x9e37_79b1) }
 fn saw(w: &World, e: Ev) -> bool { w.events.iter().any(|x| x.kind == e) }
+
+#[test]
+fn a_maul_takes_grains_out_of_a_sound_wall() {
+    use gem_matter::GRAIN;
+    let mut w = World::new(0, Delver::ALL[0]);
+    let (x, y) = (42, 12);
+    let (px, py) = (42.5, 13.5);
+    assert!(w.wall_gives(x, y) && w.building.weak_at(x, y).is_none());
+    w.lab_stand(px, py);
+    w.player.weapons.push(Weapon::Maul);
+    w.equip(Weapon::Maul);
+    let h = w.floor.ground_at(px, py) + gem_core::tuning::EYE_H - 0.1;
+    let struck = [px, y as f32 + 1. - GRAIN * 0.5, h];
+    let beside = [px, struck[1], h + GRAIN * 8.];
+    let of = w.floor.stands_at(struck).unwrap().0.of;
+    let holds = w.floor.stands_at(beside).unwrap().0.id;
+    let angle = -std::f32::consts::FRAC_PI_2;
+    let aim = Some(angle);
+    go(&mut w, &Input { aim, ..Default::default() }, 0.92);
+    w.step(&Input { aim, attack: true, ..Default::default() });
+    for _ in 0..42 {
+        if w.floor.stands_at(struck).is_none() { break; }
+        go(&mut w, &Input { aim, ..Default::default() }, 1.5 / 60.);
+    }
+    assert!(w.floor.stands_at(struck).is_none(), "seed 0, the struck grain is air");
+    assert_eq!(w.floor.stands_at(beside).unwrap().0.id, holds, "the same stone stands beside the chip");
+    let ahead = gem_core::masonry::stops(&w.floor, px, py, h, 0., angle, 1.).unwrap().0;
+    assert!(ahead > 0.5 + GRAIN, "the ray goes into the hole before it hits stone, at {ahead}");
+    assert!(w.grains.iter().any(|g| g.stuff == of), "the struck material enters the room");
+    let restored = World::save_unpack(&w.save_pack()).0.expect("a wall with a chip saves");
+    assert!(restored.floor.stands_at(struck).is_none());
+    assert_eq!(restored.floor.stands_at(beside).unwrap().0.id, holds);
+}
+
 /// Everywhere that can be walked to from a place without going through any tile `not` says no to.
 fn walk(f: &Floor, from: (f32, f32), not: impl Fn(usize) -> bool) -> Vec<bool> {
     let mut out = vec![false; f.tiles.len()];

@@ -203,7 +203,7 @@ impl World {
         self.wall_impact(m, h, force, false);
     }
 
-    fn wall_impact(&mut self, m: Meets, h: f32, force: f32, cuts_crack: bool) {
+    fn wall_impact(&mut self, m: Meets, h: f32, force: f32, cuts_grains: bool) {
         let s = SIDES[m.side as usize];
         let g = self.floor.ground_at((m.x + s.0) as f32 + 0.5, (m.y + s.1) as f32 + 0.5);
         let r = (CHIP * force.cube_root()).smaller(CHIP_MOST);
@@ -213,17 +213,17 @@ impl World {
         let place = (at.0, at.1, h);
         let speed = 1. + 0.3 * force;
         let weak = self.building.weak_at(m.x, m.y).is_some();
-        let grain_wall = self.grain_wall(m.x, m.y);
-        if grain_wall {
-            if cuts_crack { self.loosen_wall_grains(m.x, m.y, chip, (of, rgb), place, way, speed); }
-        } else {
+        let yard = self.yard_grain_wall(m.x, m.y);
+        if cuts_grains && self.grain_wall(m.x, m.y) && crate::crumbs::settles_as(of).is_some() {
+            self.loosen_wall_grains(m.x, m.y, chip, (of, rgb), place, way, speed);
+        } else if !(weak && !self.floor.is_land() || yard) {
             let out = self.building.mark(m.x, m.y, chip);
             let real = self.wall_yields((of, rgb), out, place, way, speed);
             self.flies_off(of, rgb, ((2.1 * (r / gem_matter::GRAIN).raised(3)) as u32).saturating_sub(real), place, Some(way), speed, 0.9);
         }
         self.strikes_fire(of, (at.0, at.1, h), Some(way), (0.05 * force).larger(crate::tuning::flakes::DULL_RING));
         self.strain(m.x, m.y, (-s.0, -s.1), V(at.0, at.1, chip.h), force);
-        if !weak && !grain_wall && self.wall_gives(m.x, m.y) { self.wall_struck(m.x, m.y, m.side as usize, m.along, g + h, force); }
+        if !weak && !yard && self.wall_gives(m.x, m.y) { self.wall_struck(m.x, m.y, m.side as usize, m.along, g + h, force); }
     }
 
     fn yard_grain_wall(&self, x: i32, y: i32) -> bool {
@@ -232,7 +232,8 @@ impl World {
     }
 
     pub(crate) fn grain_wall(&self, x: i32, y: i32) -> bool {
-        self.floor.inside(x, y) && (self.building.weak_at(x, y).is_some() && !self.floor.is_land() || self.yard_grain_wall(x, y))
+        self.floor.inside(x, y) && (self.building.weak_at(x, y).is_some() && !self.floor.is_land()
+            || self.floor.built_in(x, y).is_some() && self.wall_gives(x, y))
     }
 
     #[allow(clippy::too_many_arguments)]
@@ -293,24 +294,23 @@ impl World {
         let i = (m.y * self.floor.w + m.x) as usize;
         let of = if self.floor.rock_wall(i) { met } else { self.floor.walls.at(m.x, m.y).map_or_else(|| self.floor.faced(i), |w| w.of) };
         let mut goes = self.digs_into(of);
-        let mut cuts_crack = false;
-        if self.building.weak_at(m.x, m.y).is_some() || self.yard_grain_wall(m.x, m.y) {
-            // A cracked wall gives to an ordinary blow; a heavy head also drives brittle pieces apart.
+        let cracked = self.building.weak_at(m.x, m.y).is_some() || self.yard_grain_wall(m.x, m.y);
+        if cracked { goes = goes.larger(1.); }
+        let mut cuts_grains = false;
+        if !self.sim.fist && self.grain_wall(m.x, m.y) {
             use gem_matter::breaks::Breaks;
-            goes = goes.larger(1.);
-            if !self.sim.fist {
-                let force = self.sim.force.unwrap_or_else(|| self.wields());
-                let brittle = matches!(of.breaks(), Breaks::Blocks | Breaks::Shatters);
-                let crushes = brittle && force.blunt >= force.edge + force.point;
-                cuts_crack = crushes || brittle && self.digs() > 0. || of.breaks() == Breaks::Splinters && force.edge > force.blunt || of.breaks() == Breaks::Gives;
-                if crushes {
-                    let (dx, dy) = SIDES[m.side as usize];
-                    let into = (dx as f32 * face.cosine() + dy as f32 * face.sine()).abs();
-                    goes += (CRACK_CRUSH * force.heft().sqrt() * into).smaller(1.);
-                }
+            let force = self.sim.force.unwrap_or_else(|| self.wields());
+            let how = if cracked { of } else { met }.breaks();
+            let brittle = matches!(how, Breaks::Blocks | Breaks::Shatters);
+            let crushes = brittle && force.blunt >= force.edge + force.point;
+            cuts_grains = crushes || brittle && self.digs() > 0. || how == Breaks::Splinters && force.edge > force.blunt || how == Breaks::Gives;
+            if cracked && crushes {
+                let (dx, dy) = SIDES[m.side as usize];
+                let into = (dx as f32 * face.cosine() + dy as f32 * face.sine()).abs();
+                goes += (CRACK_CRUSH * force.heft().sqrt() * into).smaller(1.);
             }
         }
-        self.wall_impact(m, h, damage as f32 * goes, cuts_crack);
+        self.wall_impact(m, h, damage as f32 * goes, cuts_grains);
         self.codex_saw(met, crate::codex::Trait::Blade, hx, hy);
         // Stone all the way: nothing is harder on an edge.
         if let Some(e) = &mut self.sim.edge { e.1 = 1.; }
@@ -342,7 +342,7 @@ impl World {
                 let of = self.wall_of(at.0, at.1, up, s);
                 let way = (s.1 as f32).arctangent2(s.0 as f32);
                 let at = (at.0, at.1, up);
-                if self.grain_wall(bx, by) {
+                if self.grain_wall(bx, by) && crate::crumbs::settles_as(of.0).is_some() {
                     self.loosen_wall_grains(bx, by, chip, of, at, way, 2.);
                 } else {
                     let out = self.building.mark(bx, by, chip);

@@ -3919,6 +3919,8 @@ pub mod picks {
     pub const RINGS: f32 = 0.1;
     /// What a blow takes off the point, where an edge that is drawn along stone loses 1.
     pub const KEEPS: f32 = 0.15;
+    /// Share of the usual wear when a point cuts brittle rubble that can move with the blow.
+    pub const LOOSE_WEAR: f32 = 0.8;
     /// How high over the eye a roof can be reached; how much less the bay bears for each point of harm; the crumbs of a blow.
     pub const OVERHEAD: f32 = 1.85;
     pub const ROOF: f32 = 0.04;
