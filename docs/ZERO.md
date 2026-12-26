@@ -29,7 +29,6 @@ that goes by the name of a thing or a place (21, 22, 57 to 59), and a noise that
 | 24 | Grass and flowers: all blades of a tile follow one tuft | zero3 |
 | 40 | Earth behind a torn wall | soil18 |
 | 42 | Ripples, cracks of ice, crust, charge and the edge of what lies in pools | water8 |
-| 43 | Streams and falls: froth, bed, wet rock, mist | water8 |
 | 45 | Leaves off trees, pollen, and what flies over flowers | zero3 |
 | 49 | Wet and poisoned bodies | stuffs |
 | 52 | A ward, a wisp and the glint of a vein | myth |
@@ -147,7 +146,6 @@ are packed or told apart, the camera, the time a pose is at, and the noise itsel
 | sky.wgsl stars | 2 | 56 |
 | sky.wgsl heavens | 1 | 56 |
 | sky.wgsl beyond | 6 | 56 |
-| stream.wgsl soak | 1 | 43 |
 | swarm_draw.wgsl draw | 1 | 64 |
 | swarm_step.wgsl curl | 5 | 64 |
 | swarm_step.wgsl advance | 1 | 64 |

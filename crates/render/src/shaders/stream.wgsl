@@ -297,7 +297,9 @@ fn wet_(lid: u32, c: vec2i) -> f32 {
 @fragment fn soak(m: Mid) -> Surface {
     let along = dot(m.at.xy, abs(vec2f(m.drop.y, m.drop.x)));
     let p = floor(vec2f(along, m.at.z) * FINE);
-    let q = vec2f(fract((p.x + 0.5) / FINE) * 2.0, ((p.y + 0.5) / FINE - m.z.w) / max(m.z.z - m.z.w, 0.1) * 8.0) - 0.5;
+    // The wet cells are ordered by increasing world coordinate even when the rock faces the other way.
+    let across = select(m.uv.x, 1.0 - m.uv.x, m.drop.y < 0.0 || m.drop.x > 0.0);
+    let q = vec2f(across * 2.0, ((p.y + 0.5) / FINE - m.z.w) / max(m.z.z - m.z.w, 0.1) * 8.0) - 0.5;
     let c = vec2i(floor(q)); let f = q - floor(q);
     let k = mix(mix(wet_(m.lid, c), wet_(m.lid, c + vec2i(1, 0)), f.x), mix(wet_(m.lid, c + vec2i(0, 1)), wet_(m.lid, c + vec2i(1, 1)), f.x), f.y);
     let wet = floor(k * 3.0 + bayer(vec2i(p))) / 3.0;
