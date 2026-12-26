@@ -59,6 +59,15 @@ fn the_two_hands_are_kept_in_the_exact_save_and_checkpoint() {
     let secondary = if primary == Weapon::Knife { Weapon::Sword } else { Weapon::Knife };
     if !w.player.weapons.contains(&secondary) { w.player.weapons.push(secondary); }
     assert!(w.equip_in(Hand::Left, secondary).is_empty());
+    w.mobs.clear();
+    let (x, y) = (w.player.x, w.player.y);
+    let room = w.floor.room_of(x, y).max(0) as usize;
+    for dx in [0.35, 0.6] {
+        let id = w.floor.add_thing(gem_core::map::ThingKind::Torch, x + dx, y, room).id;
+        step(&mut w, Input { aim: Some(0.), ..Default::default() });
+        step(&mut w, Input { aim: Some(0.), use_: true, ..Default::default() });
+        assert!(w.floor.things[id].gone);
+    }
     let depth = w.depth;
     let stairs = w.floor.things.iter().find(|t| t.kind == gem_core::map::ThingKind::Stairs).unwrap();
     let (x, y) = (stairs.x, stairs.y);
@@ -73,6 +82,7 @@ fn the_two_hands_are_kept_in_the_exact_save_and_checkpoint() {
     for text in [w.checkpoint().into(), w.save_exact()] {
         let saved = World::resume(&text).expect("a run with two weapons can be resumed");
         assert_eq!(at(&saved), [Some(primary), Some(secondary)]);
+        for h in Hand::ALL { assert!(saved.player.torch_held(h).is_some_and(|t| t.lit)); }
     }
 }
 

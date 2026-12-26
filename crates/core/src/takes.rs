@@ -136,12 +136,12 @@ impl Piece {
     pub(crate) fn leads(&self) -> bool { crate::snaps::runs_up(&self.at, self.fist, |i| self.body.skin.get(i).filter(|s| s.held).map(|s| s.stuff)) }
     /// A line for the checkpoint, and back: which places are filled, with what, and what they come to.
     pub(crate) fn to_text(&self) -> String { format!("{:?}:{}:{}", self.figure, worth(&self.body), crate::scene::body_text(self.figure, &self.body)) }
-    pub(crate) fn from_text(s: &str) -> Option<Piece> {
+    pub(crate) fn from_text(s: &str, accepts: impl FnOnce(Figure, &Body) -> bool) -> Option<Piece> {
         let mut f = s.splitn(3, ':');
         let (name, sum) = (f.next()?, f.next()?.parse::<f32>().ok().filter(|n| n.is_finite() && *n >= 0.)?);
         let figure = Figure::ALL.iter().copied().find(|k| format!("{k:?}") == name);
         let mut body = crate::scene::body_from(figure?, f.next()?)?;
-        let figure = figure.filter(|k| full_of(&body).is_some() || holdable(*k) && apart(*k, &body))?;
+        let figure = figure.filter(|k| accepts(*k, &body))?;
         let was = worth(&body);
         for s in body.skin.iter_mut().filter(|s| s.held) { s.worth = if was > 0. { s.worth * sum / was } else { 0. }; }
         Piece::of(figure, body)
@@ -203,7 +203,7 @@ impl Gear {
     pub(crate) fn piece_text(&self) -> String { self.piece.as_ref().map_or(String::new(), |p| format!(" piece={}", p.to_text())) }
     /// Whatever makes no sense was never taken up. Says whether there is one.
     pub(crate) fn piece_from(&mut self, s: Option<&str>) -> bool {
-        self.piece = s.and_then(Piece::from_text);
+        self.piece = s.and_then(|s| Piece::from_text(s, |f, b| full_of(b).is_some() || holdable(f) && apart(f, b)));
         if self.piece.is_none() { self.wear_of_found(); }
         self.piece.is_some()
     }

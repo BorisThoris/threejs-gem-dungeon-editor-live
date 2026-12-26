@@ -29,7 +29,7 @@ impl Torch {
         let (lit, piece) = rest.split_once('/')?;
         let lit = match lit { "0" => false, "1" => true, _ => return None };
         let left = left.parse().ok().filter(|n| (0. ..=FUEL).contains(n))?;
-        let piece = Piece::from_text(piece).filter(|p| p.figure == Figure::Torch)?;
+        let piece = Piece::from_text(piece, |f, _| f == Figure::Torch)?;
         Some(Self { piece, lit: lit && left > 0., left })
     }
 }
