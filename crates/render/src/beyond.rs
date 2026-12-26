@@ -6,7 +6,6 @@ use crate::camera::Camera;
 use crate::gpu::DEPTH;
 use crate::level::{CEILING, FLOOR, Slab, WATER};
 use crate::{Renderer, sky};
-use gem_art::Atlas;
 use gem_core::links::Sight;
 use gem_core::{Event, View, World};
 use gem_ui::{Settings, UiFrame};
@@ -171,7 +170,7 @@ impl Renderer {
         let [l, t, wide, high] = covers.map(|v| v as f32);
         cam.through = Some([l / w0 * 2. - 1., 1. - (t + high) / h0 * 2., (l + wide) / w0 * 2. - 1., 1. - t / h0 * 2.]);
         self.hole = Some(sight.clone());
-        let mut other = self.beyond.take().unwrap_or_else(|| Box::new(Renderer::over(self.gpu.twin(), None, self.format, self.w, self.h, Atlas::load())));
+        let mut other = self.beyond.take().unwrap_or_else(|| Box::new(Renderer::over(self.gpu.twin(), None, self.format, self.w, self.h)));
         (other.w, other.h, other.scale, other.dot, other.step, other.lens, other.wood) = (self.w, self.h, self.scale, self.dot, self.step, self.lens, self.wood);
         other.fit();
         other.guest = Some(Guest { cam, sight, covers, from_land: w.floor.is_land(), lamp });

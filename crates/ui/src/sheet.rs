@@ -126,6 +126,26 @@ fn glyph_pics(blocks: Blocks, height: usize) -> Vec<(char, Pic)> {
     }
     out
 }
+/// The reading face before it is packed, for lettering made of grains in the world.
+/// Advance in columns, then the occupied columns and rows measured from the top left.
+pub fn strokes(c: char) -> (usize, &'static [(u8, u8)]) {
+    type Letter = (usize, Vec<(u8, u8)>);
+    static LETTERS: OnceLock<Vec<Letter>> = OnceLock::new();
+    let letters = LETTERS.get_or_init(|| {
+        let mut all = vec![Letter::default(); 95 + EXTRA.chars().count()];
+        for (c, p) in glyph_pics(font_body::GLYPHS, font_body::ROWS) {
+            let ink = p.px.iter().enumerate().filter(|(_, px)| px[3] != 0)
+                .map(|(i, _)| ((i % p.w) as u8, (i / p.w) as u8)).collect();
+            all[slot(c)] = (p.w + 1, ink);
+        }
+        all[0] = (font_body::SPACE as usize + 1, vec![]);
+        all
+    });
+    let glyph = &letters[slot(c)];
+    let (advance, ink) = if glyph.0 == 0 { &letters[slot('?')] } else { glyph };
+    (*advance, ink)
+}
+
 fn face(pack: &mut Packer, blocks: Blocks, rows: usize, kern: &[(&str, i8)], space: u8, gap: i8, cap: u8, carve: bool) -> Face {
     let mut glyphs = vec![Glyph::default(); 95 + EXTRA.chars().count()];
     for (c, p) in glyph_pics(blocks, rows) {
@@ -319,7 +339,13 @@ mod tests {
     #[test]
     fn the_reading_face_covers_what_we_write() {
         let f = &Sheet::get().body;
-        for c in (' '..='~').chain(EXTRA.chars()) { assert!(f.has(c), "no {c:?}"); }
+        for c in (' '..='~').chain(EXTRA.chars()) {
+            assert!(f.has(c), "no {c:?}");
+            let (step, parts) = strokes(c);
+            if c == ' ' { assert!(parts.is_empty()); continue; }
+            assert_eq!(step, f.glyph(c).w as usize + 1);
+            assert!(!parts.is_empty() && parts.iter().all(|&(x, y)| x < f.glyph(c).w && (y as usize) < font_body::ROWS), "{c:?}");
+        }
         assert_eq!(&Sheet::get().px[..4], &[255; 4]);
     }
 }

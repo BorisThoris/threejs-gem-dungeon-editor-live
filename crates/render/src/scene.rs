@@ -15,7 +15,6 @@ use crate::lit::{Lamp, Lit};
 use bytemuck::{Pod, Zeroable};
 use crate::gpu::Gpu;
 use crate::grains::{Grains, Pose, lifted, still};
-use gem_art::{Atlas, Rect, Sprite};
 use gem_core::map::{Door, DoorKind, Floor, Goods, MobKind, OPAQUE, Puzzle, Thing, ThingKind, is_hung};
 use gem_core::nav::clear;
 use gem_core::places::Which;
@@ -42,11 +41,6 @@ pub struct Glow { pub at: [f32; 4], pub color: [f32; 4], /// Where on the pictur
 
 const MAX_LIGHTS: usize = 48;
 
-/// How a sprite is drawn, past which one and where.
-#[derive(Clone, Copy)]
-struct Look { rgb: [f32; 3], show: f32, flash: f32, gloss: f32, /// Nothing above this height in the world is drawn.
-    cut: f32, glow: f32 }
-const PLAINLY: Look = Look { rgb: [1.; 3], show: 1., flash: 0., gloss: 0., cut: 9., glow: 1. };
 
 /// What the picture is taken of this frame.
 pub struct Shot<'a> { pub pack: Option<usize>, pub(crate) pack_motion: &'a crate::pack_motion::PackMotion, pub floor: &'a Floor, pub world: Option<&'a World>, pub level: &'a Level, pub cam: &'a Camera, pub pools: &'a Pools, pub glide: &'a Glide, pub day: Option<&'a Day>, pub time: f32, pub dt: f32, pub alpha: f32, /// No light flickers or flashes; and nothing that only stirs stirs.
@@ -59,6 +53,7 @@ impl Shot<'_> { /// How far up a door is drawn.
 
 #[derive(Default)]
 pub struct Scene {
+    writing: crate::lime::Writing,
     pub stamps: Vec<Stamp>, pub glows: Vec<Glow>, pub marks: Vec<Mark>,
     /// x, y, radius, height of bodies that throw shadows.
     pub movers: [[f32; 4]; 8], /// The height each begins at and how dark its shadow is, by twos.
@@ -107,21 +102,10 @@ const LOOSE: u64 = 1 << 41;
 const IN_HAND: f32 = 0.085;
 
 impl Scene {
-    pub fn forget(&mut self) { self.unseen.clear(); self.casts.forget(); self.near.forget(); self.lit.forget(); self.beside.forget(); self.flames.forget(); self.nights = Default::default(); self.company.forget(); }
-    fn put(&mut self, r: Rect, pos: V3, turn: f32, size: f32, l: Look) {
-        if l.show <= 0. || r.w == 0 { return; }
-        let b = |v: f32| (v * 255.).clamp(0., 255.) as u8;
-        self.stamps.push(Stamp {
-            pos, turn: [turn, size], rect: [r.x, r.y, r.w, r.h], anchor: [r.ax, r.ay], tint: [b(l.rgb[0]), b(l.rgb[1]), b(l.rgb[2]), b(l.show)],
-            extra: [b(l.flash), b(l.gloss), b((l.cut + 1.) / 10.), b(l.glow * 0.5)],
-        });
-    }
-    /// Flat on a wall that faces `face`, or on any upright plane.
-    fn hang(&mut self, r: Rect, x: f32, y: f32, h: f32, face: f32, l: Look) { self.put(r, [x + face.cos() * 0.015, y + face.sin() * 0.015, h], face, 1., l); }
-    /// The same, but turned another way than those beside it.
+    pub fn forget(&mut self) { self.writing = Default::default(); self.unseen.clear(); self.casts.forget(); self.near.forget(); self.lit.forget(); self.beside.forget(); self.flames.forget(); self.nights = Default::default(); self.company.forget(); }
     fn shade(&mut self, x: f32, y: f32, h: f32, r: f32, a: f32) { self.marks.push(ground(1, x, y, h + 0.02, r, [r, r, 0., 0.], [0, 0, 0], 0., a)); }
 
-    pub fn build(&mut self, s: &Shot, _gpu: &Gpu, atlas: &Atlas, fx: &mut Fx, m: &mut Grains) {
+    pub fn build(&mut self, s: &Shot, _gpu: &Gpu, fx: &mut Fx, m: &mut Grains) {
         self.stamps.clear(); self.glows.clear(); self.marks.clear();
         (self.movers, self.under) = ([[0.; 4]; 8], [[0.; 4]; 4]);
         self.near.begin();
@@ -163,7 +147,7 @@ impl Scene {
             m.shown(&self.shown, s.cam.eye, s.cam.fwd, |x, y| s.level.ground_at(x, y));
         }
         m.free(&s.level.heaps.bits, s.alpha, s.cam.eye, s.cam.fwd, |x, y| s.level.ground_at(x, y));
-        self.furniture(s, atlas, m);
+        self.furniture(s, m);
         self.standing(s, m);
         self.doors(s, m);
         if let Some(w) = s.world { for d in w.darts() { let (x, y, face) = d.stands(s.alpha); m.put(still(d.figure(), [x, y, s.level.ground_at(x, y) + gem_core::tuning::traps::DART_H], face)); } }
@@ -511,7 +495,7 @@ impl Scene {
     }
 
     /// What lies flat, what moves, and the shadows and gleams of all of it.
-    fn furniture(&mut self, s: &Shot, atlas: &Atlas, out: &mut Grains) {
+    fn furniture(&mut self, s: &Shot, out: &mut Grains) {
         use ThingKind::*;
         let f = s.floor;
         let eye = s.cam.eye;
@@ -524,7 +508,7 @@ impl Scene {
             }
         }
         let pockets = s.pack.zip(s.world).map(|(i, w)| (i, w, w.satchel_holds(i)));
-        for t in f.things.iter().filter(|t| !t.gone) {
+        for (i, t) in f.things.iter().enumerate().filter(|(_, t)| !t.gone) {
             let far = (t.x - eye[0]).hypot(t.y - eye[1]);
             if far > s.cam.reach() || far > 3. && !s.cam.sees([t.x, t.y, 1.4], 2.) { continue; }
             let (x, y) = (t.x, t.y);
@@ -553,7 +537,7 @@ impl Scene {
             match t.kind {
                 // Pictures on the ground and on the walls.
                 Stairs => out.put(still(Figure::StairArch, [x, y, g], t.face)),
-                Writing => self.hang(atlas.rect(Sprite::Writing, 0, 0, 0), x, y, g, t.face, PLAINLY),
+                Writing => self.writing.show(f, s.world, i, g, eye, &mut out.live),
                 // The cover and what remains after its fall use the same material as the floor.
                 Slab => {}
                 // The ether in the cut lights the room like a small lamp, in the colour of a glim's.

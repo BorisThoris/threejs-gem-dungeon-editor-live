@@ -23,11 +23,22 @@ const NOTHING: Room = [Is { loose: false, stands: false, worn: false }; Stuff::A
 
 /// The stuffs a figure has enough of to matter, with or without what it wears.
 fn mostly(f: Figure, clad: bool) -> impl Iterator<Item = Stuff> {
-    let p = plan(f);
-    let mut n = [0usize; Stuff::ALL.len()];
-    for s in p.slots.iter().filter(|s| clad || !s.worn) { n[s.stuff as usize] += 1; }
-    let least = (p.slots.len() as f32 * MATTERS) as usize;
-    Stuff::ALL.into_iter().filter(move |s| n[*s as usize] > least)
+    // A wall in view asks every time its room changes. Count each immutable plan once.
+    use std::sync::OnceLock;
+    type Materials = [[bool; Stuff::ALL.len()]; 2];
+    static CACHE: [OnceLock<Materials>; Figure::ALL.len()] = [const { OnceLock::new() }; Figure::ALL.len()];
+    let count = || {
+        let p = plan(f);
+        let mut n = [[0usize; Stuff::ALL.len()]; 2];
+        for s in &p.slots {
+            n[1][s.stuff as usize] += 1;
+            if !s.worn { n[0][s.stuff as usize] += 1; }
+        }
+        let least = (p.slots.len() as f32 * MATTERS) as usize;
+        n.map(|row| row.map(|n| n > least))
+    };
+    let has = if f == Figure::Draft { count()[clad as usize] } else { CACHE[f as usize].get_or_init(count)[clad as usize] };
+    Stuff::ALL.into_iter().filter(move |s| has[*s as usize])
 }
 /// Open fire goes by `Ember` in the table.
 fn name(s: Stuff) -> &'static str { if s == Stuff::Ember { "fire" } else { s.row().name } }
@@ -123,8 +134,11 @@ impl World {
     /// What is written on a wall, and what it is about. One that has been read says the same again; `state` and `v` of the thing are which.
     fn writing(&self, i: usize) -> (Says, String) {
         let t = &self.floor.things[i];
+        self.line_for(t, &self.stuffs_of(t.room))
+    }
+    fn line_for(&self, t: &Thing, room: &Room) -> (Says, String) {
         let n = t.n.max(0) as usize;
-        let mut said = all(&self.stuffs_of(t.room), n / 3);
+        let mut said = all(room, n / 3);
         if !said.is_empty() { let by = n % said.len(); said.rotate_left(by); }
         let was = match t.state { OF_ROOM => row_at(t.v as usize), OF_SHIFT => return (Says::Shift(t.v as usize), WRITINGS[t.v as usize % WRITINGS.len()].into()), _ => None };
         if let Some(r) = was { let l = said.into_iter().find(|s| s.0 == r).map(|s| s.1).or_else(|| of_row(r, n / 3)).unwrap_or_default(); return (Says::Room(r), l); }
@@ -150,6 +164,30 @@ impl World {
             (t.state, t.v) = (now.0, now.1 as u8);
         }
         self.say(format!("Scratched in the wall: \u{201c}{line}\u{201d}"));
+    }
+}
+
+/// A visible clue. Asking what it says must not count as reading it. Reuse the words
+/// while the same things are present in its room and the reader knows the same rows.
+#[derive(Default)]
+pub struct Clue {
+    checked: Option<u32>, room: Option<Room>, read: Read, state: (u32, i32, u8, u8), line: String,
+}
+impl Clue {
+    pub fn words(&mut self, w: &World, i: usize) -> &str {
+        let t = &w.floor.things[i];
+        let state = (w.depth, t.n, t.state, t.v);
+        let same = self.state == state && self.read == w.home.read;
+        if same && self.checked == Some(w.sim.beat) { return &self.line; }
+        self.checked = Some(w.sim.beat);
+        let room = if t.state == OF_SHIFT { NOTHING } else { w.stuffs_of(t.room) };
+        if self.room != Some(room) || !same {
+            self.line = w.line_for(t, &room).1;
+            self.read.clone_from(&w.home.read);
+            self.state = state;
+            self.room = Some(room);
+        }
+        &self.line
     }
 }
 

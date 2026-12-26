@@ -23,7 +23,7 @@ use gem_matter::{Act, Figure, GRAIN, Part, R, Slot, Stuff, V, bank, plan, pose, 
 pub struct Dot { at: [u16; 4], rgb: [u8; 4], face: [u8; 4] }
 
 /// What a frame may hold of moving ones.
-const LIVE: usize = if cfg!(target_arch = "wasm32") { 30_000 } else { 60_000 };
+pub(crate) const LIVE: usize = if cfg!(target_arch = "wasm32") { 30_000 } else { 60_000 };
 const RIPPLE: f32 = 0.22;
 /// Nearer than this a grain in the air is drawn smaller, so that it is no bigger on the screen than it was here.
 const NEAR_EYE: f32 = 1.4;

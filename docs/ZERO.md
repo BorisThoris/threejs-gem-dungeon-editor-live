@@ -29,7 +29,6 @@ that goes by the name of a thing or a place (21, 22, 57 to 59), and a noise that
 | 23 | The glow in the walls of Ember | zero1 |
 | 24 | Grass and flowers: all blades of a tile follow one tuft | zero3 |
 | 26 | The torn edge of snow, and which grains of a thing it lies on | season19 |
-| 36 | Writing on walls | zero2 |
 | 39 | Splinters and cut faces on broken joists | cavein |
 | 40 | Earth behind a torn wall | soil18 |
 | 41 | Rain and snow in the air: sheets round the eye | season19 |
@@ -70,7 +69,6 @@ Every use of one of them, by the file that uses it, and the files they are baked
 | art/lib.rs color.png | 65 |
 | art/lib.rs shape.png | 65 |
 | game/lib.rs Sprite::Gem | 65 |
-| render/scene.rs Sprite::Writing | 36 |
 | ui/art.rs Sprite::Bomb | 65 |
 | ui/art.rs Sprite::Courier | 65 |
 | ui/art.rs Sprite::Crown | 65 |
