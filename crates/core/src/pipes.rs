@@ -16,6 +16,11 @@ pub(crate) const SHUT: &str = "Shut the valve";
 
 pub fn holds(t: &Thing) -> Stuff { Stuff::ALL.get(t.n as usize).copied().unwrap_or(Stuff::Water) }
 
+/// Fill a closed or chain-operated valve from the same finite reservoir.
+pub(crate) fn fill(t: &mut Thing, of: Stuff, shut: bool) {
+    (t.n, t.t, t.on) = (Stuff::ALL.iter().position(|s| *s == of).unwrap_or(0) as i32, HOLDS, shut);
+}
+
 impl World {
     /// Lets a pipe with this in it into the nearest wall that will take one, and chains the plate to its flap. Says whether there is one.
     pub fn pipe_for(&mut self, plate: usize, of: Stuff) -> bool {
@@ -24,7 +29,7 @@ impl World {
         self.pipe_filled(p, of);
         true
     }
-    pub(crate) fn pipe_filled(&mut self, i: usize, of: Stuff) { let t = &mut self.floor.things[i]; (t.n, t.t, t.on) = (Stuff::ALL.iter().position(|s| *s == of).unwrap_or(0) as i32, HOLDS, false); }
+    pub(crate) fn pipe_filled(&mut self, i: usize, of: Stuff) { fill(&mut self.floor.things[i], of, false); }
     /// What the valve offers.
     pub(crate) fn pipe_line(&self, t: &Thing) -> Option<&'static str> { (t.t > 0. && self.has_arm(t.id)).then_some(if t.on { OPEN } else { SHUT }) }
     pub(crate) fn valve_turned(&mut self, i: usize) {
@@ -38,7 +43,7 @@ impl World {
         let t = &self.floor.things[i];
         if t.t <= 0. && t.state == 0 { return; }
         let runs = t.t > 0. && !t.on && (t.v == 1 || self.latch_pulled(i).is_some());
-        let (x, y, was, of) = { let o = t.out(); (t.x + o.0 * 0.3, t.y + o.1 * 0.3, t.state, holds(t)) };
+        let (x, y, was, of) = { let o = t.out(); (t.x + o.0 * SPOUT, t.y + o.1 * SPOUT, t.state, holds(t)) };
         self.floor.things[i].state = runs as u8;
         if !runs { return; }
         if was == 0 { self.noise(x, y, noise::SPLASH, false); }
@@ -53,7 +58,7 @@ impl World {
     pub(crate) fn pipe_bursts(&mut self, i: usize) {
         let t = &mut self.floor.things[i];
         let (much, of, o) = (std::mem::take(&mut t.t), holds(t), t.out());
-        let (x, y) = (t.x + o.0 * 0.3, t.y + o.1 * 0.3);
+        let (x, y) = (t.x + o.0 * SPOUT, t.y + o.1 * SPOUT);
         if much > 0. { self.pour(of, x, y, much); }
     }
 }

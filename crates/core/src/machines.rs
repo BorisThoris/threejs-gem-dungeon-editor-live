@@ -351,7 +351,14 @@ impl World {
         if self.sim.beat.wrapping_add(i as u32).is_multiple_of(LOOKS) && !self.has_arm(i) { self.floor.things[i].state = 0; }
         let t = &mut self.floor.things[i];
         let to = t.state as f32;
-        if t.t != to { t.t += (to - t.t).clamp(-DT / LEVER_SECS, DT / LEVER_SECS); }
+        if t.t == to { return; }
+        t.t += (to - t.t).clamp(-DT / LEVER_SECS, DT / LEVER_SECS);
+        // Only a completed downstroke drives the generator. A held handle never repeats.
+        if t.t == 1. && t.v == crate::cellar::ENGINE {
+            let at = (t.x.floor() + 0.5, t.y.floor() + 0.5);
+            let room = t.room;
+            if self.floor.made_of(room) == Some(crate::made::Made::Machine) { self.strip_pulse(at.0, at.1); }
+        }
     }
     /// Whether enough is left of what a hand takes hold of there: the arm of a lever, the wheel of a gate.
     pub(crate) fn has_arm(&self, i: usize) -> bool { self.prop(i).is_none_or(|p| p.body.skin.is_empty() || p.body.share(Zone::Held) >= GRIP) }

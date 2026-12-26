@@ -1824,9 +1824,7 @@ impl World {
         if solved { return; }
         self.emit(Ev::Plate, t.x, t.y, t.n as f32);
         if t.puzzle == Puzzle::None && self.floor.made_of(t.room) == Some(crate::made::Made::Cellar) {
-            let was = std::mem::replace(&mut self.sim.wild, true);
-            self.arc(t.x, t.y);
-            self.sim.wild = was;
+            self.strip_pulse(t.x, t.y);
             return;
         }
         if t.puzzle == Puzzle::Ledger { self.floor.things[i].on = !t.on; return; }

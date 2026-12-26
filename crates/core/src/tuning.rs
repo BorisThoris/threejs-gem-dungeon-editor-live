@@ -4183,6 +4183,8 @@ pub mod works {
 
 /// Parts of machines: see `crate::machines`.
 pub mod pipes {
+    /// Distance from a valve to the point where its contents reach the floor.
+    pub const SPOUT: f32 = 0.3;
     /// Full cells behind one, how many of them come in a second, and how many steps go by between two lots.
     pub const HOLDS: f32 = 14.;
     pub const RUNS: f32 = 3.5;
