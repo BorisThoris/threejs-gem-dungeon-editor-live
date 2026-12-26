@@ -142,7 +142,7 @@ are packed or told apart, the camera, the time a pose is at, and the noise itsel
 | level.wgsl stratum | 1 | 0 |
 | level.wgsl ragged | 3 | 40 |
 | level.wgsl ripple | 2 | 42 |
-| level.wgsl fs | 7 | 14, 18, 23 |
+| level.wgsl fs | 6 | 14, 18, 23 |
 | level.wgsl covered | 1 | 26, 42 |
 | level.wgsl hash3 | 1 | 2, 26 |
 | level.wgsl broken | 7 | 14, 15 |
@@ -160,9 +160,7 @@ are packed or told apart, the camera, the time a pose is at, and the noise itsel
 | swarm_draw.wgsl draw | 1 | 64 |
 | swarm_step.wgsl curl | 5 | 64 |
 | swarm_step.wgsl advance | 1 | 64 |
-| weather.wgsl heaped | 2 | 26 |
-| weather.wgsl lies_built | 1 | 26 |
-| weather.wgsl lies | 8 | 26 |
+| weather.wgsl lies | 6 | 26 |
 | broke.rs | 1 | 0 |
 | camera.rs | 9 | 0 |
 | ether.rs | 52 | 64 |
