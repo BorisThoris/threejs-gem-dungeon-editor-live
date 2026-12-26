@@ -339,7 +339,9 @@ impl Pages {
         let done: HashSet<Area> = areas.iter().map(|a| a.0).collect();
         for (a, t) in areas { if a.0 < WALLS { self.held(f, a, &t); } self.tiles.insert(a, t); }
         for a in other.into_iter().filter(|a| !done.contains(a)) { if let Some(t) = self.tiles.get(&a).cloned() { self.held(f, a, &t); } }
-        if self.full && can_compact { return self.arrange(f, true, compact + 1); }
+        // The tall page can give roof or floor space back to walls and timber.
+        // On the small page keep the paving resolution chosen for its own space.
+        if self.full && can_compact && self.most() > MOST { return self.arrange(f, true, compact + 1); }
         // Where only joints have opened, the roof is looked at again where it lies.
         for a in self.tiles.iter().filter(|(_, t)| opened.iter().any(|o| t.contains(o))).map(|(a, _)| (true, *a)).collect::<Vec<_>>() {
             if !self.blocks.contains_key(&a) || self.todo.contains(&a) { continue; }
