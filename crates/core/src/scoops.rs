@@ -81,7 +81,6 @@ impl World {
         }
         if moved <= 0. { return Err("There is nowhere for the loose ground to go."); }
         self.mounds_lie();
-        self.sim.dirty = true;
         Ok(true)
     }
 

@@ -115,7 +115,12 @@ impl World {
         }
         lie.sort_by_key(|l| l.0);
         let was: Vec<f32> = self.lost.iter().map(|l| self.floor.ground_at(l.at.0, l.at.1)).collect();
-        self.floor.heaps = Mounds { lie, sum };
+        let old = std::mem::replace(&mut self.floor.heaps, Mounds { lie, sum });
+        if !self.sim.dirty && self.floor.tall {
+            let heaps = &self.floor.heaps;
+            let touched = old.lie.iter().map(|(i, _)| *i as usize).chain(heaps.lie.iter().map(|(i, _)| *i as usize).filter(|&i| !old.on(i)));
+            self.sim.dirty = touched.filter(|&i| old.tile(i) != heaps.tile(i)).any(|i| self.walk_changed_at(i));
+        }
         // What comes down over broken stone buries it, and does not lift it: once that is down it is held as it lies.
         for (l, was) in self.lost.iter_mut().zip(was) {
             let more = self.floor.ground_at(l.at.0, l.at.1) - was;
@@ -128,4 +133,17 @@ impl World {
             l.at.2 = to;
         }
     }
+}
+
+#[test]
+fn a_low_heap_leaves_the_walking_graph_cached() {
+    let mut w = World::lab(7);
+    w.floor.tall = true;
+    w.rebuild();
+    let (x, y) = (w.player.x, w.player.y);
+    let cell = w.pools.cell(x, y);
+    assert!(w.heap_comes(cell, gem_matter::Stuff::Earth, 0.0625, 0.) > 0.);
+    w.mounds_lie();
+    assert!(w.floor.heaps.on(w.floor.idx(x, y)));
+    assert!(!w.sim.dirty, "the heap leaves enough headroom to keep every route");
 }

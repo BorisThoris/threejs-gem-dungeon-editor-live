@@ -530,7 +530,11 @@ impl World {
         self.free_near(r.x as f32 + r.w as f32 / 2., r.y as f32 + r.h as f32 / 2.)
     }
 
-    /// Recomputes where bodies and sound may go. Called when a door, a prop or a ward changes, never per step.
+    pub(crate) fn walk_changed_at(&self, i: usize) -> bool {
+        self.floor.tall && self.sim.to_player.feet.as_deref().is_none_or(|feet| feet.changed_at(&self.floor, i))
+    }
+
+    /// Recomputes where bodies and sound may go when something changes their routes.
     pub(crate) fn rebuild(&mut self) {
         let (f, s) = (&self.floor, &mut self.sim);
         s.dirty = false;

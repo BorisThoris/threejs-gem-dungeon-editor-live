@@ -721,7 +721,12 @@ impl World {
                 Does::Trickles(c, of) => { let (x, y, i) = place(self, c); self.beds_crumble(x, y, self.floor.ceil[i], of, 1, i as u32); }
                 Does::Pours(c, of) => { let (x, y, i) = place(self, c); self.beds_crumble(x, y, self.floor.ceil[i], of, 1, i as u32); self.beds_dusts(x, y, of, i as u32); }
                 Does::Goes(c, of) => { let (x, y, i) = place(self, c); self.beds_crumble(x, y, self.floor.ceil[i], of, CRUMBS, i as u32); }
-                Does::Opens(c) => { let (_, _, i) = place(self, c); self.floor.ceil[i] = self.floor.beds.under(c) as f32 / TILE as f32; self.floor.opened.push(i); }
+                Does::Opens(c) => {
+                    let (_, _, i) = place(self, c);
+                    self.floor.ceil[i] = self.floor.beds.under(c) as f32 / TILE as f32;
+                    self.floor.opened.push(i);
+                    if !self.sim.dirty { self.sim.dirty = self.walk_changed_at(i); }
+                }
                 Does::Holds(c) => {
                     let (x, y, i) = place(self, c);
                     let h = self.floor.ceil[i];
@@ -889,6 +894,35 @@ impl World {
             self.building.falls.push(f);
         } }
     }
+}
+
+#[test]
+fn creature_routes_follow_rubble_as_it_falls() {
+    let mut w = World::lab_beneath(133, Ground::Sand);
+    let (x, y) = (w.player.x as i32, w.player.y as i32 - 3);
+    let from = ((y - 2) * w.floor.w + x - 1) as usize;
+    let to = from + w.floor.w as usize;
+    w.lab_unroof(x - 1, y - 1, x + 2, y + 2);
+    w.rebuild();
+    let route = |w: &World| w.sim.to_player.feet.as_ref().unwrap().leads(from, 0, 1);
+    assert_eq!(route(&w), Some(to), "there is headroom before the rubble lands");
+    for _ in 0..1800 {
+        w.player.lives = 9;
+        w.step(&crate::Input::default());
+        if w.floor.feet(from, to) == crate::heights::Go::Shut { break; }
+    }
+    assert_eq!(w.floor.feet(from, to), crate::heights::Go::Shut);
+    // Heaps move late in a step. Creatures use the refreshed routes on the next step.
+    w.step(&crate::Input::default());
+    assert_eq!(route(&w), None, "creatures must stop routing through the blocked edge");
+    for _ in 0..32 {
+        if w.floor.feet(from, to) == crate::heights::Go::Walk { break; }
+        assert!(w.heap_bitten(to, 0.17).unwrap());
+    }
+    assert_eq!(w.floor.feet(from, to), crate::heights::Go::Walk);
+    assert!(w.sim.dirty, "clearing the edge invalidates the cached route");
+    w.rebuild();
+    assert_eq!(route(&w), Some(to));
 }
 
 #[test]

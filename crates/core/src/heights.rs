@@ -111,19 +111,34 @@ impl Feet {
         (to != NOWHERE).then_some(to as usize)
     }
     pub fn tile_of(&self, place: usize) -> usize { let n = self.ways.len() - self.decks.len(); if place < n { place } else { self.decks[place - n] as usize } }
+    fn across(f: &Floor, p: usize, (a, b): (i32, i32)) -> u32 {
+        let n = f.tiles.len();
+        let i = f.tile_of(p);
+        let (x, y) = (i as i32 % f.w + a, i as i32 / f.w + b);
+        if !f.inside(x, y) { return NOWHERE; }
+        let j = (y * f.w + x) as usize;
+        // A door that is stone or shut now may open: the walls are for `blocked` to say.
+        if p < n && (!f.tiles[i].open() || !f.tiles[j].open()) { return j as u32; }
+        // Over there one may stand on the ground or on a deck, never both by the same step.
+        [Some(j), f.deck_over(j).map(|k| n + k)].into_iter().flatten().find(|&q| f.feet(p, q) == Go::Walk).map_or(NOWHERE, |q| q as u32)
+    }
+    /// Any step into or out of this tile changed, including a step between ground and a deck.
+    pub(crate) fn changed_at(&self, f: &Floor, tile: usize) -> bool {
+        let n = f.tiles.len();
+        if self.ways.len() != n + f.decks.len() { return true; }
+        let changed = |i, d: usize| {
+            [Some(i), f.deck_over(i).map(|k| n + k)].into_iter().flatten()
+                .any(|p| self.ways[p][d] != Self::across(f, p, WAYS[d]))
+        };
+        WAYS.iter().enumerate().any(|(d, &(dx, dy))| {
+            let (x, y) = (tile as i32 % f.w + dx, tile as i32 / f.w + dy);
+            f.inside(x, y) && (changed(tile, d) || changed((y * f.w + x) as usize, d ^ 1))
+        })
+    }
     pub fn of(f: &Floor) -> Option<std::sync::Arc<Feet>> {
         if !f.tall { return None; }
         let n = f.tiles.len();
-        let ways = (0..n + f.decks.len()).map(|p| WAYS.map(|(a, b)| {
-            let i = f.tile_of(p);
-            let (x, y) = (i as i32 % f.w + a, i as i32 / f.w + b);
-            if x < 0 || y < 0 || x >= f.w || y >= f.h { return NOWHERE; }
-            let j = (y * f.w + x) as usize;
-            // A door that is stone or shut now may open: the walls are for `blocked` to say.
-            if p < n && (!f.tiles[i].open() || !f.tiles[j].open()) { return j as u32; }
-            // Over there one may stand on the ground or on a deck, never both by the same step.
-            [Some(j), f.deck_over(j).map(|k| n + k)].into_iter().flatten().find(|&q| f.feet(p, q) == Go::Walk).map_or(NOWHERE, |q| q as u32)
-        })).collect();
+        let ways = (0..n + f.decks.len()).map(|p| WAYS.map(|d| Self::across(f, p, d))).collect();
         Some(std::sync::Arc::new(Feet { ways, decks: f.decks.iter().map(|d| d.tile).collect() }))
     }
 }
