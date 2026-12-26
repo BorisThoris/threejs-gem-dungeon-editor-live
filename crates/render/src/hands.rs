@@ -73,6 +73,7 @@ fn inlay(b: &mut Body, f: Figure, m: Make) {
 fn shape(parts: &mut [gem_matter::Part], w: Weapon, m: Option<Make>, act: Do, t: f32, arm: bool) {
     static ALL: [OnceLock<Vec<bool>>; Figure::ALL.len()] = [const { OnceLock::new() }; Figure::ALL.len()];
     let f = w.arm();
+    let barrel = (arm && w.info().balls > 0).then(|| gem_matter::hands::limb_anchors(f)[1]).flatten();
     let held = ALL[f as usize].get_or_init(|| {
         // A part can contain both the grip and the fingers. Leave any such joint at its authored size.
         let mut keep = vec![];
@@ -90,7 +91,7 @@ fn shape(parts: &mut [gem_matter::Part], w: Weapon, m: Option<Make>, act: Do, t:
         turn.go(V(if w == Weapon::Bow { x } else { x * width }, y * width, z * length))
     };
     for (i, p) in parts.iter_mut().enumerate() {
-        if arm && !held.get(i).copied().unwrap_or(false) { continue; }
+        if arm && !barrel.map_or_else(|| held.get(i).copied().unwrap_or(false), |(palm, _)| i < palm) { continue; }
         p.at = at + resize(p.at - at);
         p.turn = gem_matter::R(resize(p.turn.0), resize(p.turn.1), resize(p.turn.2));
     }
@@ -130,9 +131,9 @@ fn follow_point(fit: Fit, tip: V, left: bool, lean: (f32, f32), u: f32) -> V {
 }
 
 /// The barrel tip and its axes in the same frame used to draw the fitted model.
-fn muzzle(cam: &Camera, f: Figure, w: Weapon, act: Do, t: f32, shift: V, left: bool, made: Option<Make>) -> (V, gem_matter::R) {
+fn muzzle(cam: &Camera, f: Figure, w: Weapon, act: Do, t: f32, shift: V, left: bool, made: Option<Make>, remaining: u8) -> (V, gem_matter::R) {
     let (at, turn) = gem_matter::hands::grip(f, act, t);
-    let V(x, y, z) = gem_matter::hands::mouth(f);
+    let V(x, y, z) = gem_matter::hands::chamber_mouth(f, remaining);
     let (length, width) = gem_core::make::proportions(w, made);
     let fit = Fit::of(f, cam.tan);
     let [eye, right, up, forward] = [cam.eye, cam.right, cam.up, cam.fwd].map(|v| V(v[0], v[1], v[2]));
@@ -359,7 +360,7 @@ impl Hands {
         self.rest = (self.rest + if resting { dt * 6. } else { -dt * 11. }).clamp(0., 1.);
         let rest = smooth(self.rest);
         let dropped = away && !p.weapons.contains(&weapon);
-        let long_grip = matches!(weapon, Weapon::Greatsword | Weapon::Maul);
+        let long_grip = weapon != Weapon::Bow && weapon.needs_both_hands();
         let present = visible && !dropped && (long_grip || self.rest < 0.99);
         let act_t = goes(p, time - w.time);
         if p.act == Act::Attack && weapon == p.weapon { self.since = time - act_t.min(time); }
@@ -491,10 +492,12 @@ impl Hands {
         if present && !planted && !stowed {
             let open = if long_grip { self.motion.support_open(away, self.up, rest) } else { 0. };
             let b = self.arm(f, Some(weapon), p, bled);
-            if bow || shaped || bend.is_some() {
+            if bow || shaped || bend.is_some() || long_grip {
                 let mut parts = std::mem::take(&mut out.spare[0]);
                 if let Some((draw, age)) = release { gem_matter::hands::bow_release(draw, age, &mut parts); }
-                else { pose(f, act, u, &mut parts); }
+                else if gun && made.is_some() {
+                    gem_matter::hands::shaped_gun(f, act, u, gem_core::make::proportions(weapon, made), &mut parts);
+                } else { pose(f, act, u, &mut parts); }
                 let original = if bow && shaped { crate::weapon_mesh::bow_nock(&parts) } else { None };
                 if shaped { shape(&mut parts, weapon, made, act, u, true); }
                 if bow {
@@ -512,7 +515,7 @@ impl Hands {
             if gun && let Some((of, by, at)) = self.fired && (of, by) == (weapon, draw_hand)
                 && (0. ..0.065).contains(&(time - at))
             {
-                let (V(x, y, z), axes) = muzzle(cam, f, weapon, act, u, shift, left, made);
+                let (V(x, y, z), axes) = muzzle(cam, f, weapon, act, u, shift, left, made, p.arms.loaded);
                 self.muzzle = Some([x, y, z]);
                 if flashes && !cam.calm { flash(out, weapon, V(x, y, z), axes, (time - at) / 0.065); }
             }
@@ -557,7 +560,9 @@ impl Hands {
             let b = self.arm(f, Some(other), p, bled);
             if made.is_some() {
                 let mut parts = std::mem::take(&mut out.spare[0]);
-                pose(f, Do::Idle, u, &mut parts);
+                if p.gear.info(other).balls > 0 {
+                    gem_matter::hands::shaped_gun(f, Do::Idle, u, gem_core::make::proportions(other, made), &mut parts);
+                } else { pose(f, Do::Idle, u, &mut parts); }
                 shape(&mut parts, other, made, Do::Idle, u, true);
                 out.held_as_on(f, f, b, &parts, shift, cam, 0., 0., off_left);
                 out.spare[0] = parts;
@@ -738,6 +743,31 @@ mod tests {
                     }
                     assert!(farthest > 0.1);
                 }
+            }
+        }
+    }
+
+    #[test]
+    fn a_forged_long_gun_meets_both_hands_and_keeps_its_loading_tools_the_same_size() {
+        for w in [Weapon::Blunderbuss, Weapon::Surveyor, Weapon::Ram, Weapon::Caster] {
+            let f = w.arm();
+            let made = (0..256).map(|s| Make::roll(s, 6, w)).find(|m| (gem_core::make::proportions(w, Some(*m)).0 - 1.).abs() > 0.05).unwrap();
+            let size = gem_core::make::proportions(w, Some(made));
+            let (mut original, mut parts) = (vec![], vec![]);
+            let [Some((support, _)), Some((lead, _))] = gem_matter::hands::limb_anchors(f) else { panic!("{w:?}") };
+            for (act, phase) in [(Do::Idle, 0.), (Do::Open, 3. / 7.), (Do::Attack, 0.3)] {
+                pose(f, act, phase, &mut original);
+                gem_matter::hands::shaped_gun(f, act, phase, size, &mut parts);
+                assert!((original[support].at - parts[support].at).len() > 0.009, "{w:?} {act:?}");
+                assert!((original[lead].at - parts[lead].at).len() > 0.002, "{w:?} {act:?}");
+                assert!(parts.iter().zip(&original).skip(lead).all(|(p, q)| (p.turn.2.len() - q.turn.2.len()).abs() < 0.002));
+                let same = parts.clone();
+                shape(&mut parts, w, Some(made), act, phase, true);
+                assert_eq!(&parts[lead..], &same[lead..]);
+                assert!((parts[0].at - same[0].at).len() > 0.001);
+                strap::release_grip(f, &mut parts, 1., V::default());
+                assert_eq!(&parts[lead..support], &same[lead..support]);
+                assert!((parts[support].at - same[support].at).len() > 0.6);
             }
         }
     }

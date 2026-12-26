@@ -13,7 +13,7 @@ type Finish = [f32; 4];
 type Row = (V, f32, f32);
 
 #[derive(Clone, Copy)]
-pub(crate) enum Hold { Light, Sword, Axe, Greatsword, Maul, Bow, Nock }
+pub(crate) enum Hold { Light, Sword, Axe, Greatsword, Maul, Bow, Nock, Trigger, GunSupport }
 
 pub(crate) fn hold(f: Figure) -> Option<Hold> {
     Some(match f {
@@ -23,13 +23,18 @@ pub(crate) fn hold(f: Figure) -> Option<Hold> {
         Figure::ArmGreatsword => Hold::Greatsword,
         Figure::ArmMaul => Hold::Maul,
         Figure::ArmBow => Hold::Bow,
+        Figure::ArmPistol | Figure::ArmBlunderbuss | Figure::ArmBailiff | Figure::ArmSurveyor | Figure::ArmRam | Figure::ArmCaster => Hold::Trigger,
         _ => return None,
     })
 }
 
 impl Hold {
     pub(crate) fn for_side(self, side: usize) -> Self {
-        if matches!(self, Self::Bow) && side == 1 { Self::Nock } else { self }
+        match (self, side) {
+            (Self::Bow, 1) => Self::Nock,
+            (Self::Trigger, 0) => Self::GunSupport,
+            _ => self,
+        }
     }
 
     fn radii(self) -> (f32, f32) {
@@ -42,13 +47,16 @@ impl Hold {
             Self::Maul => (0.045, 0.053),
             Self::Bow => (0.038, 0.038),
             Self::Nock => (0.01, 0.01),
+            Self::Trigger => (0.048, 0.048),
+            Self::GunSupport => (0.030, 0.034),
         }
     }
 
     fn hand(self, side: usize, open: bool) -> &'static [Vertex] {
-        static HANDS: [[[OnceLock<Vec<Vertex>>; 2]; 2]; 7] = [const { [const { [const { OnceLock::new() }; 2] }; 2] }; 7];
+        const HOLDS: usize = Hold::GunSupport as usize + 1;
+        static HANDS: [[[OnceLock<Vec<Vertex>>; 2]; 2]; HOLDS] = [const { [const { [const { OnceLock::new() }; 2] }; 2] }; HOLDS];
         HANDS[self as usize][side][usize::from(open)]
-            .get_or_init(|| hand(self.radii().1, if side == 0 { -1. } else { 1. }, open))
+            .get_or_init(|| hand(self.radii().1, if side == 0 { -1. } else { 1. }, open, matches!(self, Self::Trigger)))
     }
 }
 
@@ -89,7 +97,7 @@ fn tube(mesh: &mut Vec<Vertex>, rows: &[Row], edge: V, finish: impl Fn(usize) ->
     }
 }
 
-fn hand(r: f32, side: f32, open: bool) -> Vec<Vertex> {
+fn hand(r: f32, side: f32, open: bool, trigger: bool) -> Vec<Vertex> {
     let mut mesh = vec![];
     let p = |x, y: f32, z| V(x, y * side, z);
     let coat = [0.94, 0.93, 0.92, 0.23];
@@ -118,7 +126,13 @@ fn hand(r: f32, side: f32, open: bool) -> Vec<Vertex> {
             (finger(-0.016 * size, -r - 0.018, -0.018), 0.013 * size, 0.012 * size),
             (finger(-0.024 * size, -r - 0.016, -0.021), 0.004, 0.005),
         ];
-        if open {
+        if trigger && i == 0 {
+            // The forefinger lies along the guard and curls in past it.
+            for (j, row) in rows.iter_mut().enumerate().skip(2) {
+                let t = (j as f32 - 1.) / 5.;
+                row.0 = finger(r + 0.047 + t * 0.088, r + 0.024 - t * (r + 0.030), t * 0.025);
+            }
+        } else if open {
             // The string rolls off the fingers. The little finger stays closer to the palm.
             for (j, row) in rows.iter_mut().enumerate().skip(2) {
                 let reach = (j - 1) as f32 * size;

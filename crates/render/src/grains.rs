@@ -949,6 +949,33 @@ mod tests {
     }
 
     #[test]
+    fn a_long_gun_stays_in_the_lead_hand_when_the_lantern_comes_up() {
+        use gem_core::Weapon;
+        let mut w = gem_core::World::lab(7);
+        w.mobs.clear();
+        w.player.weapons.push(Weapon::Blunderbuss);
+        assert!(w.equip(Weapon::Blunderbuss).is_empty());
+        w.player.lamp_up = true;
+        w.player.raise = 1.;
+        assert!(w.player.rests_two_handed_weapon());
+        let mut cam = crate::camera::Camera::default();
+        cam.tan = (1., 0.56);
+        cam.fwd = [1., 0., 0.];
+        cam.right = [0., 1., 0.];
+        cam.up = [0., 0., 1.];
+        let mut g = Grains::default();
+        let mut hands = crate::hands::Hands::default();
+        for _ in 0..45 {
+            g.begin(1. / 60., Lens::Off);
+            g.wear_arms(&w);
+            hands.hold(&w, &[], &cam, &mut g, (640., 360.), w.time, 1. / 60., false, false, None);
+        }
+        let gun = g.items.iter().find(|i| i.f == Figure::ArmBlunderbuss).expect("gun hangs from the firing hand");
+        assert!(gun.flags >> 24 > 0, "gun has solid geometry");
+        assert!(g.items.iter().any(|i| i.f == Figure::ArmLantern));
+    }
+
+    #[test]
     fn a_crowd_never_takes_the_room_the_hands_need() {
         let mut g = Grains::default();
         g.begin(0.1, Lens::Off);

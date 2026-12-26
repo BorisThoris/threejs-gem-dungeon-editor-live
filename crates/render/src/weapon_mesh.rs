@@ -1,6 +1,7 @@
 //! Close weapon surfaces share their pose and the scene's lights.
 
 mod bow;
+mod firearms;
 mod hafted;
 mod handheld;
 pub(crate) mod grip;
@@ -188,8 +189,10 @@ fn maul() -> &'static [Vertex] {
 pub(crate) use bow::nock as bow_nock;
 
 pub(crate) fn draw(out: &mut Vec<Vertex>, figure: Figure, skin: &Body, parts: &[Part], glow: f32, hot: f32) -> u32 {
+    if glow > 0. || hot > 0. { return 0; }
+    if let Some(hidden) = firearms::draw(out, figure, skin, parts) { return hidden; }
     let share = skin.share(Zone::Held);
-    if glow > 0. || hot > 0. || share < 0.92 { return 0; }
+    if share < 0.92 { return 0; }
     if figure == Figure::ArmBow { return if share == 1. { bow::draw(out, parts) } else { 0 }; }
     if (Figure::Arrow as usize..=Figure::BalmArrow as usize).contains(&(figure as usize)) {
         return if share == 1. { bow::arrow(out, figure, parts) } else { 0 };

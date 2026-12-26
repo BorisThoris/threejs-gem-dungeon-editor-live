@@ -315,7 +315,7 @@ pub fn build(m: &mut Model, f: Figure, act: Act, t: f32) {
         Figure::ArmSword => wield(m, &edge_swing(f, act, t), 1., 0.032, false, sword),
         Figure::ArmSpear => wield(m, &edge_swing(f, act, t), 1., 0.030, false, spear),
         Figure::ArmAxe => wield(m, &edge_swing(f, act, t), 1., 0.036, false, axe),
-        Figure::ArmPistol | Figure::ArmBlunderbuss | Figure::ArmBailiff | Figure::ArmSurveyor | Figure::ArmRam | Figure::ArmCaster => gun(m, f, act, t),
+        Figure::ArmPistol | Figure::ArmBlunderbuss | Figure::ArmBailiff | Figure::ArmSurveyor | Figure::ArmRam | Figure::ArmCaster => gun(m, f, act, t, (1., 1.)),
         Figure::ArmBow => tools::bow_in_hand(m, act, t),
         Figure::ArmMaul | Figure::ArmGreatsword | Figure::ArmBill | Figure::ArmKnife | Figure::ArmPick | Figure::ArmStaff | Figure::ArmFlail => tools::blow(m, f, act, t),
         Figure::LegKick => kick(m, act, t),
@@ -394,6 +394,12 @@ pub fn mouth(f: Figure) -> V {
         _ => muzzle(false),
     }
 }
+/// The Bailiff spends its last loaded chamber first.
+pub fn chamber_mouth(f: Figure, remaining: u8) -> V {
+    let at = mouth(f);
+    if f == Figure::ArmBailiff { at + v(0., if remaining == 0 { -0.052 } else { 0.052 }, 0.) } else { at }
+}
+
 /// The frame of what the right arm holds, for something else to be put there: its place, and its flat, its thickness and its length.
 pub fn grip(f: Figure, act: Act, t: f32) -> (V, R) {
     let h = match f {
@@ -404,23 +410,31 @@ pub fn grip(f: Figure, act: Act, t: f32) -> (V, R) {
     };
     (place(f) + h.at, aim(h.dir, h.edge))
 }
-fn gun(m: &mut Model, f: Figure, act: Act, t: f32) {
+/// The hands and loading tools follow a forged firearm's grip, stock and mouth.
+pub fn shaped_gun(f: Figure, act: Act, t: f32, size: (f32, f32), out: &mut Vec<crate::Part>) {
+    crate::grain::pose_by(crate::made(f), crate::scale(f), |m| {
+        m.within(place(f), R::ID, |m| gun(m, f, act, t, size));
+    }, out);
+}
+
+fn gun(m: &mut Model, f: Figure, act: Act, t: f32, (length, width): (f32, f32)) {
     let big = matches!(f, Figure::ArmBlunderbuss | Figure::ArmRam);
     let (at, g) = barrel(f, act, t);
+    let at_gun = |V(x, y, z)| at + g.go(v(x * width, y * width, z * length));
     m.on(Zone::Held).within(at, g, |m| match f { Figure::ArmBlunderbuss => blunderbuss(m, 1.05), Figure::ArmPistol => pistol(m, 1.), _ => tools::gun_body(m, f) });
     // The hand goes round the grip, which slants away from the barrel.
     let grip = aim(g.go(if big { v(-0.55, 0., 0.84) } else { v(-0.74, 0., 0.67) }), g.go(v(0.4, 0., 1.)));
-    let palm = at + g.go(if big { v(0.075, 0., -0.12) } else { v(0.105, 0., -0.055) });
+    let palm = at_gun(if big { v(0.075, 0., -0.12) } else { v(0.105, 0., -0.055) });
     m.within(palm, grip, |m| fist(m, 1., 0.048, true));
     forearm(m, palm + grip.go(v(-0.105, 0.09, -0.028)), v(0.50, 0.66, -0.80));
     // The left hand comes up from below: horn over the muzzle, rod down, rod home, then the cock drawn back.
-    let (muzzle, low) = (at + g.go(mouth(f)), v(1.05, -0.75, -1.35));
+    let (muzzle, low) = (at_gun(mouth(f)), v(1.05, -0.75, -1.35));
     let ((i, u), up) = (if act == Act::Open { beat(t, 7, 9) } else { (0, 0.) }, v(0., 0., 1.));
     let key = |k: usize| match k {
         2 => (muzzle + v(-0.02, -0.17, 0.10), aim(v(0.2, 0.9, 0.1), v(0.7, 0.7, 0.))),
         3 => (muzzle + v(0., -0.02, 0.24), aim(g.2, v(0.7, 0.7, 0.))),
         4 => (muzzle + v(0., -0.01, 0.07), aim(g.2, v(0.7, 0.7, 0.))),
-        5 => (at + g.go(v(-0.13, -0.10, 0.04)), aim(v(0.4, 0.2, 0.85), v(0.5, 0.8, 0.))),
+        5 => (at_gun(v(-0.13, -0.10, 0.04)), aim(v(0.4, 0.2, 0.85), v(0.5, 0.8, 0.))),
         _ => (low, aim(v(0.2, 0.9, 0.1), v(0.7, 0.7, 0.))),
     };
     let next = (i + 1) % 7;
@@ -430,7 +444,7 @@ fn gun(m: &mut Model, f: Figure, act: Act, t: f32) {
         Figure::ArmCaster => v(-0.010, -0.065, 0.24),
         _ => v(0.090, -0.012, 0.39),
     };
-    let steady = (at + g.go(stock), g.then(yaw(-0.82)));
+    let steady = (at_gun(stock), g.then(yaw(-0.82)));
     let hold = |n| if long && matches!(n, 0 | 6) { steady } else { key(n) };
     let (a, b) = (hold(i), hold(next));
     let (p, own) = (a.0.lerp(b.0, u), a.1.blend(b.1, u));
