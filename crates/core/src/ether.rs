@@ -445,7 +445,7 @@ impl Mob {
         use Mode::*;
         if let Some(act) = self.reigns() { return act; }
         let f = self.figure();
-        let flies = self.h > 0.4 && matches!(self.kind, MobKind::Harrier | MobKind::Moth | MobKind::Bats);
+        let flies = self.h > 0.4 && matches!(self.kind, MobKind::Harrier | MobKind::Moth);
         // Pushed, its feet go along: back a step or two, or on if it was struck from behind.
         let far = self.slips.0.hypotenuse(self.slips.1);
         if self.mode == Stagger && far > STEPS { let on = (self.slips.0 * self.face.cosine() + self.slips.1 * self.face.sine()) * -1.; return (Act::Walk, (far.copysign(on) / STRIDE).rem_euclid(1.)); }
@@ -455,7 +455,7 @@ impl Mob {
             Windup => return (Act::Attack, (self.t / self.windup()).smaller(1.) * strike(f) * 0.96),
             Attack => return (Act::Attack, strike(f) + (1. - strike(f)) * (self.t / 0.45).smaller(1.)),
             _ if self.kind == MobKind::Toad && self.v > 0.5 => Act::Under,
-            _ if self.kind == MobKind::Bats && self.v < 1. => if self.v > 0. { Act::Stir } else { Act::Idle },
+            _ if self.kind == MobKind::Bats => if self.v >= 1. { Act::Fly } else if self.v > 0. { Act::Stir } else { Act::Idle },
             _ if flies => Act::Fly, _ if self.moving => Act::Walk, _ => Act::Idle,
         };
         let (long, round) = span(f, act);

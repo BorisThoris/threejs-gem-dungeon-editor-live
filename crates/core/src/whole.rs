@@ -184,7 +184,7 @@ impl World {
 
         yes(self.grains.len() <= GRAINS_MAX && s.sink < GRAINS_MAX && s.pieces.len() <= crate::tuning::ether::PIECES)?;
         yes(self.grains.iter().chain(self.mobs.iter().flat_map(|m| &m.maw)).all(|g| on(g.x, g.y) && g.h.abs() < HIGH && g.vx.abs().larger(g.vy.abs()).larger(g.vh.abs()) < HIGH))?;
-        // Bats go through walls, and out over the edge, for as long as they are seen; and are kept there when they are gone.
+        // Older saves can have bats beyond the rim, including ones already gone.
         let near = |x: f32, y: f32| x > -FLOWN && y > -FLOWN && x < w as f32 + FLOWN && y < h as f32 + FLOWN;
         yes(self.mobs.iter().all(|m| near(m.x, m.y) && near(m.px, m.py) && on(m.tx, m.ty)))?;
         yes(self.mobs.iter().all(|m| room(m.room) && m.id < s.next_id && (m.gone || m.mode == Mode::Dead || m.maw.len() < GRAINS_MAX)))?;

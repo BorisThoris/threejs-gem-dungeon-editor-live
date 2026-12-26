@@ -204,7 +204,7 @@ impl World {
         w.drip += DT * w.wet;
         if w.drip < DRIPS_EVERY { return; }
         w.drip = 0.;
-        // Bats go through walls, and what falls off them there is seen by nobody.
+        // There may be room to fly through a gap without room to drip onto the ground.
         if self.shut(m.x, m.y, 0.5) { return; }
         let a = (self.sim.beat.wrapping_mul(0x9e37_79b1) >> 20) as f32;
         let (x, y) = self.home(m.x + a.cosine() * 0.15, m.y + a.sine() * 0.15, 0.5, (m.x, m.y));

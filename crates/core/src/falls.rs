@@ -157,6 +157,12 @@ impl World {
     pub(crate) fn mob_falls(&mut self, m: &mut Mob) {
         m.pz = m.z;
         let ground = self.floor.bears(m.x, m.y, m.z);
+        // A bat already chose its altitude against the stone. A change of ground must not carry it through the roof.
+        if m.kind == MobKind::Bats && m.v >= 1. && !m.gone {
+            m.h += m.z - ground;
+            (m.z, m.vz, m.stood) = (ground, 0., (m.x, m.y));
+            return;
+        }
         if !self.floor.tall || (m.x - m.stood.0).hypotenuse(m.y - m.stood.1) > SET_DOWN { (m.z, m.vz, m.stood) = (ground, 0., (m.x, m.y)); return; }
         m.stood = (m.x, m.y);
         if m.gone { (m.z, m.vz) = (ground, 0.); return; }

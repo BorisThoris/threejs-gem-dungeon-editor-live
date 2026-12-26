@@ -69,3 +69,77 @@ fn the_same_bats_are_there_after_a_save_in_mid_flight() {
     for _ in 0..45 { w.events.clear(); back.events.clear(); w.step(&Input::default()); back.step(&Input::default()); }
     assert_eq!(w.save_differs(&back), None);
 }
+
+fn launched(w: &mut World, x: f32, y: f32, h: f32) {
+    w.mobs.clear();
+    w.lab_beast(MobKind::Bats, x, y);
+    let b = &mut w.mobs[0];
+    b.set(Mode::Flee);
+    (b.v, b.face, b.h) = (1., 0., h);
+}
+
+#[test]
+fn the_bat_turns_at_stone_and_only_fits_a_gap_at_its_height() {
+    let cross = |hole: Option<(f32, f32)>| {
+        let mut w = World::lab_walls(5, map::Biome::Stone, 1);
+        if let Some((lo, hi)) = hole {
+            w.lab_blocks_out(7, 8, lo, hi);
+            for _ in 0..60 { w.step(&Input::default()); }
+        }
+        assert!(!w.floor.tile(7.5, 8.5).open());
+        launched(&mut w, 6.7, 8.5, 1.15);
+        let mut far = 0f32;
+        for _ in 0..18 {
+            w.step(&Input::default());
+            far = far.max(w.mobs[0].x);
+        }
+        far
+    };
+    assert!(cross(None) <= 6.86);
+    assert!(cross(Some((0., 0.5))) <= 6.86);
+    let through = cross(Some((1., 2.)));
+    assert!(through > 8., "across the opening: {through}");
+}
+
+#[test]
+fn a_roof_or_deck_checks_the_climb_and_an_enclosed_bat_still_leaves() {
+    for deck in [true, false] {
+        let mut w = World::lab(7);
+        let i = w.floor.idx(8.5, 8.5);
+        let roof = if deck {
+            let k = w.floor.lay_deck(i, 2.8, gem_matter::Stuff::Wood, 1);
+            w.floor.deck_faces(k).0
+        } else { w.floor.ceil[i] = 2.55; w.floor.ceil[i] };
+        for j in [i - 1, i + 1, i - w.floor.w as usize, i + w.floor.w as usize] {
+            w.floor.flags[j] = SOLID | map::OPAQUE;
+        }
+        // The deck must rest on a real wall, otherwise it falls and the bat is free to climb.
+        w.floor.tiles[i - 1] = map::Tile::Wall;
+        launched(&mut w, 8.5, 8.5, 2.);
+        let mut ticks = 0;
+        for _ in 0..240 {
+            w.step(&Input::default());
+            let Some(b) = w.mobs.first().filter(|b| !b.gone) else { break };
+            assert_eq!(w.floor.deck_over(i).is_some(), deck);
+            assert!(b.z + b.h + 0.5 <= roof + 1e-5);
+            assert_eq!(w.floor.idx(b.x, b.y), i);
+            ticks += 1;
+        }
+        assert!((209..=211).contains(&ticks), "flew {ticks} steps");
+    }
+}
+
+#[test]
+fn flying_over_a_step_does_not_push_the_bat_into_the_roof() {
+    let mut w = World::lab(7);
+    let i = w.floor.idx(8.5, 8.5);
+    w.floor.tall = true;
+    w.floor.ground[i] = 1.9;
+    launched(&mut w, 7.7, 8.5, 2.);
+    for _ in 0..6 { w.step(&Input::default()); }
+    let b = &w.mobs[0];
+    assert_eq!(w.floor.idx(b.x, b.y), i);
+    assert_eq!(b.z, 1.9);
+    assert_eq!(b.act().0, gem_matter::Act::Fly);
+    assert!((b.z + b.h - 2.08).abs() < 1e-5);
+}
