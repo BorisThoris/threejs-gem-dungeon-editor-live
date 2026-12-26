@@ -419,7 +419,7 @@ impl Pages {
                 h.wood = was.and_then(|o| o.wood);
                 // Out of the same tree as before, however much of it is left.
                 if let Some(o) = old.iter().find(|o| o.tree > 0 && o.way == h.way && (0..2).all(|k| o.from[k] <= h.from[k] && o.to[k] >= h.to[k])) { h.tree = o.tree; }
-                let same = was.is_some_and(|o| (o.ends, o.burnt) == (h.ends, h.burnt));
+                let same = was.is_some_and(|o| (o.ends, o.burnt, o.fresh) == (h.ends, h.burnt, h.fresh));
                 if h.wood.is_none() { h.wood = self.give(((h.to[h.way] - h.from[h.way]) as usize).div_ceil(N), 1, true).map(|c| c as u32); }
                 let Some(first) = h.wood else { continue };
                 if !waits && !same { self.timber(&h, first as usize); }
@@ -744,7 +744,7 @@ const TREES: u32 = 8;
 /// How much darker boards overhead are than those one walks on.
 const OVERHEAD: f32 = 0.6;
 /// A beam out of one of them, `lay::ROUND` grains long, each of its three faces by itself: a side, what is under it, and the other side, which goes on to the end of the cell.
-fn log(broad: i32, deep: i32, tree: u32) -> std::sync::Arc<Vec<Laid>> {
+pub(crate) fn log(broad: i32, deep: i32, tree: u32) -> std::sync::Arc<Vec<Laid>> {
     static ALL: std::sync::Mutex<Vec<((i32, i32, u32), std::sync::Arc<Vec<Laid>>)>> = std::sync::Mutex::new(vec![]);
     let mut all = ALL.lock().unwrap_or_else(|e| e.into_inner());
     if let Some(l) = all.iter().find(|l| l.0 == (broad, deep, tree)) { return l.1.clone(); }
