@@ -157,7 +157,7 @@ impl App {
         self.game.frame(dt, &crate::game::Hands { input, look, press, device: self.hands.device, ui, to_ui: &|x, y, h| gfx.to_ui(x, y, h), key_name: &keys::name });
 
         // The mouse belongs to the game only while there is something to look at with it.
-        let want = self.focused && self.by_hand() && self.game.playing() && self.hands.device != Device::Touch;
+        let want = self.focused && self.by_hand() && self.game.playing() && !self.game.ui.packing() && self.hands.device != Device::Touch;
         #[cfg(target_arch = "wasm32")]
         if self.grabbed && want && web_sys::window().and_then(|w| w.document()).is_some_and(|d| d.pointer_lock_element().is_none()) && self.tried.is_none_or(|t| t.elapsed().as_secs_f32() > 1.) {
             // The browser took it back, which is what Escape does there.

@@ -20,6 +20,7 @@ use gem_core::Phase;
 pub enum Screen { Title, Choose, Deeds, Handbook, Records, Options, Hud, Pause, Satchel, Forge, Armory, Naming, Chart, Abandon, Floor, Cross, End, Which, Today, Guests, Friends, Address }
 
 pub struct Ui {
+    pub(crate) ground: crate::ground_pack::GroundPack,
     pub(crate) art: Art, pub(crate) nav: Nav,
     /// What the game itself calls for, and what the player has opened on top of it.
     pub(crate) base: Screen, pub(crate) stack: Vec<Screen>,
@@ -74,7 +75,7 @@ impl Ui {
     pub fn for_practice(&self) -> Ui { Ui { practice: true, finger: self.finger, drawn: self.drawn, ..Self::from_art(self.art.clone()) } }
     fn from_art(art: Art) -> Ui {
         Ui {
-            art, practice: false, nav: Nav::default(), base: Screen::Title, stack: vec![], direct: None, t: 0., scroll: 0., scroll_to: 0., toasts: vec![], black: 0.,
+            ground: Default::default(), art, practice: false, nav: Nav::default(), base: Screen::Title, stack: vec![], direct: None, t: 0., scroll: 0., scroll_to: 0., toasts: vec![], black: 0.,
             hud: Hud::default(), matter: Matter::default(), hints: Hints::default(), marks: Marks::default(),
             knowhow: Default::default(), codex: Default::default(),
             chart: Chart::default(), choose: Choose::default(), satchel: Satchel::default(), touch: Overlay::default(), raised: None,
@@ -134,6 +135,11 @@ impl Ui {
             },
         };
         self.calm = settings.calm;
+        if let Some(i) = self.ground.bag {
+            if base != Screen::Hud || ctx.world.and_then(World::open_pack) != Some(i) || ctx.device == Device::Pad { self.leave_pack(); }
+            else { self.ground.age += ctx.dt; }
+        }
+        out.pack = self.ground.bag.map(|i| (i, if self.calm { 1. } else { ease(self.ground.age / 0.16) }));
         if base != self.base {
             // The satchel opens from the strip; the game's own turns come from the middle.
             if self.base == Screen::Hud { self.chosen = match self.direct { Some(Screen::Satchel) if base == Screen::Pause => Some(crate::strip::belt(ctx)[1].mid()), _ => None }; }

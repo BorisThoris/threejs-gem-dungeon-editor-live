@@ -16,6 +16,7 @@ mod grown;
 mod forge;
 mod handbook;
 mod hud;
+mod ground_pack;
 mod icons;
 mod inspect;
 mod knowhow;
@@ -92,7 +93,7 @@ pub struct Anchors {
 
 /// Reused every frame.
 #[derive(Default)]
-pub struct UiFrame { pub quads: Vec<Quad>, pub map: MapImage,
+pub struct UiFrame { pub pack: Option<(usize, f32)>, pub quads: Vec<Quad>, pub map: MapImage,
     pub screen: Screen, /// What was last chosen, or the middle of the screen when nothing was: where a pour should start from.
     pub focus: (f32, f32), pub anchors: Anchors }
 
@@ -201,4 +202,6 @@ pub enum Action {
     Today, /// Into the lab, to see that one of what others have made.
     Visit(usize), /// Of the page for playing with friends.
     Party(Party),
+    /// From the belt into an open satchel on the floor, or back.
+    Pack(usize, usize, usize, Item), WearPack,
 }

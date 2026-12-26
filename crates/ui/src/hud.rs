@@ -171,6 +171,7 @@ pub fn bar(pen: &mut Pen, at: R, k: f32, c: Color) {
 
 impl Ui {
     pub(crate) fn draw_hud(&mut self, ctx: &Ctx, w: &World, s: &mut Settings, pen: &mut Pen, map: &mut MapImage, acts: &mut Vec<Action>) {
+        if self.packing() { return self.ground_pack(ctx, w, s, pen, acts); }
         self.satchel.incoming = ctx.press.belt_drag.filter(|&i| w.player.at(i).is_some());
         let inventory = ctx.press.inventory || self.satchel.incoming.is_some();
         if inventory || ctx.press.pause {
