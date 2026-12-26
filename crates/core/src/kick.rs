@@ -174,6 +174,8 @@ impl World {
         if let Meets::Thing(i) = meets { (any, back) = (true, self.kick_thing(i, harm, lit)); }
         if !any { any = self.kick_dead(); }
         if !any { any = self.shard_kicked(REACH.smaller(1.4)) || self.goods_struck(REACH.smaller(1.4), true); }
+        // The cold binds the door to its frame before the weight of the boot comes on it.
+        self.cold_hand();
         if !any && let Some(own) = self.kick_door() { (any, back) = (true, own); }
         if !any && harm > 0 { any = self.hew(harm, REACH.smaller(WALL_REACH), true); }
         // Nothing gives in a wall, so all of it comes back.
@@ -183,7 +185,6 @@ impl World {
         // And whatever lies about loose there flies.
         let to = (x + face.cosine() * SCUFFS.0, y + face.sine() * SCUFFS.0);
         if self.floor.tile(to.0, to.1).open() { self.heaps_flung(to.0, to.1, SCUFFS.0, SCUFFS.1, SCUFFS.2, Some(face)); self.snow_flung(to.0, to.1, SCUFFS.0, SCUFFS.1, SCUFFS.2); }
-        self.cold_hand();
         self.sim.fist = false;
         self.stamp_wears(any, REACH);
         self.thrown_back(face, back);
@@ -219,6 +220,7 @@ impl World {
     fn kick_door(&mut self) -> Option<f32> {
         let (x, y, face) = (self.player.x, self.player.y, self.player.face);
         let i = self.meets_door(x, y, face, REACH.smaller(WALL_REACH))?;
+        if self.iced(i) { return Some(self.boot_speed(face)); }
         let (speed, bears) = (self.boot_speed(face), self.door_bears(i));
         let much = speed * self.weight_behind() / bears;
         let harm = (much * crate::tuning::bowled::DOOR_SPLITS) as i32;

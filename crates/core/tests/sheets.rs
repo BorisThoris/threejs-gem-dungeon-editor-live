@@ -169,11 +169,11 @@ fn a_cut_wick_runs_dry_and_what_it_leaves_burns() {
     w.equip(Weapon::Sword);
     pin(&mut w, 1.);
     assert!(w.mobs[0].filled() == 1. && oil(&w) == 0.);
-    // Through what it is wound in, and so far into it that it runs.
+    // Aim down into the oil beneath the wrappings, clear of the head.
     let blows = 5;
     for _ in 0..blows {
         (w.player.x, w.player.y, w.player.ready_at) = (AT.0, AT.1 + 1.2, 0.);
-        for k in 0..50 { for m in &mut w.mobs { (m.x, m.y) = AT; m.set(Mode::Stagger); m.timer = 9.; } step(&mut w, Input { attack: k == 0, aim: Some(-std::f32::consts::FRAC_PI_2), ..Default::default() }); }
+        for k in 0..50 { for m in &mut w.mobs { (m.x, m.y) = AT; m.set(Mode::Stagger); m.timer = 9.; } step(&mut w, Input { attack: k == 0, pitch: -0.3, aim: Some(-std::f32::consts::FRAC_PI_2), ..Default::default() }); }
     }
     let (mut left, mut most) = (1f32, 0f32);
     for _ in 0..60 { pin(&mut w, 0.1); (left, most) = (left.min(w.mobs[0].filled()), most.max(oil(&w))); }
