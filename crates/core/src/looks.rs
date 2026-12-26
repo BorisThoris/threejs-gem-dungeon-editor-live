@@ -1,10 +1,18 @@
 //! Which way of building is to be seen at a place: a number for `gem_matter::lay`. Rules, rubble and picture all ask here, never what
 //! biome a room is of, so that they cannot differ. A floor whose surfaces are of another kind answers here too.
 
-use crate::map::Floor;
+use crate::map::{Biome, Floor};
 use gem_matter::{GRAIN, Stuff};
 use crate::building::SIDES;
 use gem_matter::lay::{self, Side};
+
+/// A free-standing structure has its own material even where the room changes under it.
+pub fn built_of(stuff: Stuff) -> Biome {
+    match stuff {
+        Stuff::Wood => Biome::Timber, Stuff::Brick | Stuff::Clay | Stuff::Lime => Biome::Cistern,
+        Stuff::Bone => Biome::Bone, Stuff::Iron => Biome::Ember, _ => Biome::Stone,
+    }
+}
 
 impl Floor {
     /// Of paving or of a ceiling, at a point in the world. What hangs over a place is as what is laid there.

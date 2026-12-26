@@ -9,7 +9,7 @@ use std::path::{Path, PathBuf};
 
 /// The rows there were on 25 December 2026, and all that was asked of dice, noise and clocks then. Rows may go from the ledger and never come.
 /// 75 came with the weapons made by dice, on 25 December.
-const ROWS: [std::ops::RangeInclusive<u32>; 11] = [2..=2, 4..=5, 11..=12, 14..=16, 18..=18, 20..=24, 26..=26, 36..=37, 39..=45, 49..=69, 75..=75];
+const ROWS: [std::ops::RangeInclusive<u32>; 11] = [2..=2, 4..=5, 11..=12, 14..=16, 18..=18, 20..=24, 26..=26, 36..=36, 39..=45, 49..=69, 75..=75];
 const MOST: usize = 726;
 /// Functions that ask for them and paint nothing by it, and why.
 const HARMLESS: &str = "0";
@@ -208,6 +208,6 @@ fn what_is_slipped_in_is_found() {
     assert_eq!(told(&ledger(row, call, ""), 2), 1, "a picture that is not in it");
     assert_eq!(told(&ledger(&format!("{row}\n| 34 | flag | zero2 |"), call, picture), 2), 1, "a row that was done");
     assert_eq!(told(&ledger(&format!("{row}\n| 99 | dust | zero2 |"), call, picture), 2), 1, "a new row");
-    assert_eq!(told(&ledger("| 37 | spans | zero2 |", call, picture), 2), 2, "a row taken out while something still belongs to it");
+    assert_eq!(told(&ledger("| 39 | joist | cavein |", call, picture), 2), 2, "a row taken out while something still belongs to it");
     assert_eq!(told(&ledger(row, &format!("| a.wgsl fs | {} | 36 |", MOST + 1), picture), MOST + 1), 1, "more than ever there was");
 }

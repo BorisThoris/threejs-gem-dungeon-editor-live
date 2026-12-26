@@ -231,7 +231,7 @@ impl Scene {
         for p in &w.props {
             let t = &w.floor.things[p.thing];
             let Some((f, _)) = stance(t).filter(|_| !t.gone && s.cam.sees([t.x, t.y, 0.6], if gem_core::elder::is_elder(t.kind) { 11. } else if gem_core::green::is_tree(t.kind) { 8.5 } else { 1.6 })) else { continue };
-            let (id, g) = (PROPS | p.thing as u32, foot(t, s.level));
+            let (id, g) = (PROPS | p.thing as u32, foot(t, s.floor, s.level));
             out.load = Some(w.roof_on(p.thing));
             out.body(id, f, &p.body, g, 0., 0., |parts, _| { stand(t, p.sunk, parts); self.near.note(id, f, &p.body, parts, g, false); });
             if gem_core::elder::is_elder(t.kind) { out.wakes(self.nights.awake(p.thing)); }
@@ -254,7 +254,7 @@ impl Scene {
         if out.looks_at_load() { for (i, t) in w.floor.things.iter().enumerate().filter(|(i, t)| bears_roof(w, *i, t) && s.cam.sees([t.x, t.y, 0.6], 1.6)) {
             let Some((f, _)) = stance(t) else { continue };
             out.load = Some(w.roof_on(i));
-            out.body(PROPS | i as u32, f, &Body::whole(f), foot(t, s.level), 0., 0., |parts, _| { stand(t, 0., parts); });
+            out.body(PROPS | i as u32, f, &Body::whole(f), foot(t, s.floor, s.level), 0., 0., |parts, _| { stand(t, 0., parts); });
             out.load = None;
         } }
         // Half out of the ice.
@@ -268,13 +268,13 @@ impl Scene {
             if t.gone || !s.cam.sees([t.x, t.y, 0.6], 1.6) { continue; }
             let Some(what) = put_by(s, k.what) else { continue };
             let h = match t.kind { ThingKind::Statue => 0.62, ThingKind::Pillar => 0.9, _ => 0.16 };
-            out.put(still(what, [t.x, t.y, foot(t, s.level) + h], t.id as f32));
+            out.put(still(what, [t.x, t.y, foot(t, s.floor, s.level) + h], t.id as f32));
         }
         // And in one that is open, whatever lies on top.
         for c in &w.hoard {
             let t = &w.floor.things[c.thing];
             if t.gone || !t.on || !s.cam.sees([t.x, t.y, 0.6], 1.6) { continue; }
-            if let Some(f) = c.holds.iter().find_map(|h| put_by(s, *h)) { out.put(still(f, [t.x, t.y, foot(t, s.level) + 0.12], t.face + std::f32::consts::PI)); }
+            if let Some(f) = c.holds.iter().find_map(|h| put_by(s, *h)) { out.put(still(f, [t.x, t.y, foot(t, s.floor, s.level) + 0.12], t.face + std::f32::consts::PI)); }
         }
         for l in &w.building.leaves {
             let d = &w.floor.doors[l.door];
@@ -419,7 +419,14 @@ impl Scene {
         self.keys.clear();
         self.keys.resize(f.rooms.len(), 0xcbf2_9ce4_8422_2325);
         let mix = |k: &mut u64, v: u64| *k = (*k ^ v).wrapping_mul(0x100_0000_01b3);
-        for t in &f.things { mix(&mut self.keys[t.room], t.gone as u64 | (t.on as u64) << 1 | (t.state.min(3) as u64) << 2 | (t.n as u64 & 255) << 4 | ((veins && t.kind == ThingKind::Vein) as u64) << 12 | (t.id as u64) << 16); }
+        for t in &f.things {
+            mix(&mut self.keys[t.room], t.gone as u64 | (t.on as u64) << 1 | (t.state.min(3) as u64) << 2 | (t.n as u64 & 255) << 4 | ((veins && t.kind == ThingKind::Vein) as u64) << 12 | (t.id as u64) << 16);
+            // A board on a deck stands where the simulation puts it, even after the span is relaid.
+            if t.kind == ThingKind::Boards && !t.gone && let Some(k) = f.deck_over(f.idx(t.x, t.y)) {
+                let d = f.decks[k];
+                mix(&mut self.keys[t.room], (d.tile as u64) << 40 | (d.stuff as u64) << 32 | f.deck_faces(k).1.to_bits() as u64);
+            }
+        }
         // Both halves of a plate stand with the room. Only its pressure or the sign being shown changes them.
         if let Some(m) = s.world.and_then(|w| w.memory.as_ref()).filter(|m| m.show >= 0)
             && let Some(key) = self.keys.get_mut(m.room as usize) { mix(key, 0x100 + m.show as u64); }
@@ -442,7 +449,7 @@ impl Scene {
             let round = (r.w as f32).hypot(r.h as f32) * 0.5;
             if (mid[0] - ex).hypot(mid[1] - ey) - round > s.cam.reach() { continue; }
             out.room(i, self.keys[i], unseen[i] < 0.6, |to| {
-                for (_, t) in f.things.iter().enumerate().filter(|(k, t)| t.room == i && s.world.is_none_or(|w| w.prop(*k).is_none() && !(load && bears_roof(w, *k, t)))) { dress(t, s.level, veins, plate_lit(s.world, t), s.world.map_or(1., |w| w.leaves.of(t.id)), to); }
+                for (_, t) in f.things.iter().enumerate().filter(|(k, t)| t.room == i && s.world.is_none_or(|w| w.prop(*k).is_none() && !(load && bears_roof(w, *k, t)))) { dress(t, f, s.level, veins, plate_lit(s.world, t), s.world.map_or(1., |w| w.leaves.of(t.id)), to); }
             });
         }
         // A doorway shows from both its sides, so it stands by itself.
@@ -520,7 +527,7 @@ impl Scene {
             let far = (t.x - eye[0]).hypot(t.y - eye[1]);
             if far > s.cam.reach() || far > 3. && !s.cam.sees([t.x, t.y, 1.4], 2.) { continue; }
             let (x, y) = (t.x, t.y);
-            let g = foot(t, s.level);
+            let g = foot(t, s.floor, s.level);
             if t.kind == Wallbow {
                 // One lies before the string, and the rest over it.
                 let o = t.out();
@@ -677,7 +684,7 @@ impl Scene {
             let Some(mut fuel) = burning::fuel(t) else { continue };
             let far = (t.x - eye[0]).hypot(t.y - eye[1]);
             if far > 26. { continue; }
-            let at = [t.x, t.y, foot(t, s.level)];
+            let at = [t.x, t.y, foot(t, s.floor, s.level)];
             let (bed, turn) = (fuel.on.map_or(&[][..], light::bed), yaw(t.face));
             // What has been struck out of the bed burns no more.
             if let Some(p) = s.world.and_then(|w| w.prop(t.id)).filter(|_| !bed.is_empty()) { fuel.much *= bed.iter().filter(|b| p.body.skin.get(b.0).is_some_and(|s| s.held)).count() as f32 / bed.len() as f32; }
@@ -899,8 +906,8 @@ impl Scene {
 
 
 /// Where the ground is for a thing: in front of it, if it hangs.
-fn foot(t: &Thing, level: &Level) -> f32 {
-    if t.kind == ThingKind::Boards && let Some(d) = level.decks.iter().find(|d| d.0 as i32 == t.y as i32 * level.w + t.x as i32) { return d.1 - gem_core::decks::PLANKS; }
+fn foot(t: &Thing, floor: &Floor, level: &Level) -> f32 {
+    if t.kind == ThingKind::Boards { return floor.foot_of(t); }
     if is_hung(t.kind) { let o = t.out(); level.ground_at(t.x + o.0 * 0.5, t.y + o.1 * 0.5) } else { level.ground_at(t.x, t.y) } }
 
 
@@ -965,9 +972,10 @@ fn plate_lit(w: Option<&World>, t: &Thing) -> bool {
 }
 
 /// `leaf`: how far what grows there is through its year, see `Pose::leaf`.
-fn dress(t: &Thing, level: &Level, veins: bool, lit: bool, leaf: f32, to: &mut Vec<Pose>) {
+fn dress(t: &Thing, floor: &Floor, level: &Level, veins: bool, lit: bool, leaf: f32, to: &mut Vec<Pose>) {
     use ThingKind::*;
-    let at = [t.x, t.y, foot(t, level)];
+    if t.kind == Boards && floor.deck_over(floor.idx(t.x, t.y)).is_some_and(|k| floor.decks[k].stuff != gem_matter::Stuff::Wood) { return; }
+    let at = [t.x, t.y, foot(t, floor, level)];
     if t.gone { return; }
     let v = t.v as usize;
     let askew = askew(t);
@@ -1033,6 +1041,37 @@ mod tests {
     use gem_core::nav;
 
     #[test]
+    fn the_ravine_bridge_stands_on_its_actual_boards() {
+        use gem_core::{land::LAND, ravine::Cut};
+        let cut = Cut::new(LAND);
+        let mut w = World::lab_on(Floor::land(LAND));
+        let level = Level::default();
+        let mut crossed = 0;
+        let mut where_at = None;
+        for d in &w.floor.decks {
+            let (x, y) = (d.tile as i32 % w.floor.w, d.tile as i32 / w.floor.w);
+            if cut.floor(x, y).is_none() { continue; }
+            let t = w.floor.things.iter().find(|t| t.kind == ThingKind::Boards && w.floor.idx(t.x, t.y) == d.tile as usize).unwrap();
+            let mut to = vec![];
+            dress(t, &w.floor, &level, false, false, 1., &mut to);
+            assert_eq!(to.len(), 1);
+            assert_eq!(to[0].f, Figure::Boards);
+            assert_eq!(gem_core::groan::mostly(to[0].f), d.stuff);
+            assert_eq!(to[0].at, [t.x, t.y, d.top - gem_core::decks::PLANKS]);
+            assert_eq!(d.top, cut.high);
+            where_at = Some((t.id, t.x, t.y));
+            crossed += 1;
+        }
+        assert!(crossed > 1);
+        let (id, x, y) = where_at.unwrap();
+        w.lab_undeck(x, y);
+        let t = w.floor.things.iter().find(|t| t.id == id).unwrap();
+        let mut to = vec![];
+        dress(t, &w.floor, &level, false, false, 1., &mut to);
+        assert!(to.is_empty() && w.floor.deck_over(w.floor.idx(x, y)).is_none());
+    }
+
+    #[test]
     fn each_puzzle_plate_has_one_pan_and_its_own_moving_face() {
         let w = World::lab_kind(2, gem_core::map::RoomKind::Memory);
         let mut t = w.floor.things.iter().find(|t| t.kind == ThingKind::Plate).unwrap().clone();
@@ -1043,7 +1082,7 @@ mod tests {
             for (on, lit, glow) in [(false, false, 0.), (true, false, 0.25), (false, true, 0.5)] {
                 t.on = on;
                 let mut to = vec![];
-                dress(&t, &level, false, lit, 1., &mut to);
+                dress(&t, &w.floor, &level, false, lit, 1., &mut to);
                 let [pan, face] = to[..] else { panic!("expected exactly two pieces"); };
                 assert_eq!((pan.f, pan.t, pan.glow), (Figure::PuzzlePlate, on as u8 as f32, glow));
                 assert_eq!((face.f, face.t), (Figure::PlateFace, gem_matter::plates::position(sign as usize)));
@@ -1052,7 +1091,7 @@ mod tests {
         }
         t.puzzle = Puzzle::None;
         let mut to = vec![];
-        dress(&t, &level, false, false, 1., &mut to);
+        dress(&t, &w.floor, &level, false, false, 1., &mut to);
         assert!(to.len() == 1 && to[0].f == Figure::Plate);
     }
 

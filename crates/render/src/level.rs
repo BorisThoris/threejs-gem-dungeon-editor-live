@@ -10,8 +10,9 @@ use gem_core::heights::{RISER, Steps};
 use gem_core::paving::TILE;
 use gem_core::sod::LUMPS;
 use gem_core::land::{SKY, Soil};
-use gem_matter::GRAIN;
-use gem_core::map::{DOOR_H, DoorKind, Floor, ROUND, ThingKind, Tile};
+use gem_matter::{GRAIN, Stuff};
+use gem_core::looks::built_of;
+use gem_core::map::{DOOR_H, DoorKind, Floor, ROUND, Thing, ThingKind, Tile};
 use gem_core::places::Which;
 
 /// One rectangle for `level.wgsl`, `land.wgsl` and `rock.wgsl`. `pos[3]` is the height of the ground its wall stands on.
@@ -280,6 +281,16 @@ pub(crate) fn chars(two: (gem_core::map::Biome, gem_core::map::Biome)) -> u8 { l
 /// The array layer ceilings start at.
 pub const CEILINGS: u8 = 6;
 
+/// A pier is cut from its support, just like the pieces shed by `pier_falls`.
+/// Only indoor roofs have these extensions. There is nothing to hold up under a breach.
+fn pier(f: &Floor, t: &Thing) -> Option<(f32, f32, u8)> {
+    if f.is_land() { return None; }
+    let (from, to) = gem_core::shards::pier(f, t)?;
+    if f.beds.open(t.x as i32, t.y as i32) { return None; }
+    let stuff = gem_core::groan::mostly(gem_core::props::stance(t)?.0);
+    Some((from, to, built_of(stuff) as u8))
+}
+
 #[derive(Default)]
 pub struct Level {
     key: (Option<Which>, i32, usize, u32, u32), pub slabs: Vec<Slab>, /// What lies past the edge of the land of a seed.
@@ -292,8 +303,8 @@ pub struct Level {
     pub highs: Vec<[u8; 4]>, /// Whether this floor needs it: see `wide`. And whether all are written so: see `tall`.
     pub deep: bool, tall: bool, /// How high anything on such a floor stands.
     pub top: f32,
-    pub biomes: Vec<u8>, pub ground: Vec<f32>, treads: Vec<u8>, /// Decks: over which tile, and how high.
-    pub decks: Vec<(u32, f32)>, pub w: i32, pub h: i32, /// The corners of tiles that slope, if any do.
+    pub biomes: Vec<u8>, pub ground: Vec<f32>, treads: Vec<u8>,
+    pub w: i32, pub h: i32, /// The corners of tiles that slope, if any do.
     corners: Vec<[f32; 4]>, /// Worked out once for a floor, and again when a wall comes to lie in blocks: those walls are `square`.
     cracks: Vec<usize>,
     stairs: Vec<crate::stairs::Stair>,
@@ -378,7 +389,12 @@ impl Level {
             else if t.kind == ThingKind::Flag { (!t.gone).then_some((1 << 29) | (t.id as u32) << 2 | t.state.min(2) as u32) }
             else { gem_core::ground::loose(t).map(|l| (t.id as u32) << 1 | l as u32) }
         }).chain(self.cracks.iter().map(|d| (1 << 30) | *d as u32));
-        let key = (Some(f.which()), f.w * 1000 + f.h, f.opened.len() + 1000 * f.things.iter().filter(|t| gem_core::shards::pier(f, t).is_some()).count(),
+        // Replacing a span or a support need not change how many there are.
+        let changes = changes.chain(f.decks.iter().filter(|d| d.raft == 0)
+            .flat_map(|d| [d.tile, d.stuff as u32, d.top.to_bits(), d.under.to_bits()]))
+            .chain(f.things.iter().filter_map(|t| pier(f, t).map(|(from, to, look)|
+                [t.x.to_bits(), t.y.to_bits(), from.to_bits(), to.to_bits(), look as u32])).flatten());
+        let key = (Some(f.which()), f.w * 1000 + f.h, f.opened.len(),
             self.over.iter().enumerate().fold(changes.fold(self.pages.told(), |a, k| (a ^ k).wrapping_mul(0x0100_0193)), |a, (i, k)| if *k == 0 { a } else { a.wrapping_mul(0x0100_0193) ^ (i as u32) << 8 ^ *k as u32 }), f.walls.rev);
         if key == self.key && self.less == self.drawn { return (false, false); }
         let new = (key.0, key.1) != (self.key.0, self.key.1);
@@ -398,8 +414,6 @@ impl Level {
         self.texels.resize(MAP * MAP, [255, 0, 0, 0]);
         self.ground.clone_from(&f.ground);
         self.treads.clone_from(&f.treads);
-        self.decks.clear();
-        self.decks.extend((0..f.decks.len()).map(|k| (f.decks[k].tile, f.deck_faces(k).1)));
         self.corners.clear();
         if !f.soil.is_empty() { self.corners.extend((0..f.tiles.len() as i32).map(|i| if f.slopes(i as usize) { f.corners(i % f.w, i / f.w).map(snap) } else { [f.ground[i as usize]; 4] })); }
         // Eight bits have room for so much, and most floors need no more.
@@ -521,9 +535,9 @@ impl Level {
         self.beams(f);
         self.stone_decks(f);
         // What the roof stands on its pillars with.
-        for t in &f.things { if let Some((from, to)) = gem_core::shards::pier(f, t) {
+        for t in &f.things { if let Some((from, to, biome)) = pier(f, t) {
             const HALF: f32 = 0.25;
-            let (g, biome) = (f.ground_at(t.x, t.y), self.biomes[f.idx(t.x, t.y)]);
+            let g = f.ground_at(t.x, t.y);
             for (k, (dx, dy)) in [(HALF, -HALF), (-HALF, HALF), (-HALF, -HALF), (-HALF, -HALF)].into_iter().enumerate() {
                 self.slabs.push(Slab { pos: [t.x + dx, t.y + dy, g + from, g], size: [HALF * 2., to - from], meta: [WALL + k as u8, biome, 4, 0], ..Default::default() });
             }
@@ -608,8 +622,8 @@ impl Level {
     /// on a raft is drawn by whoever moves it.
     fn stone_decks(&mut self, f: &Floor) {
         let id = |x: i32, y: i32| (y * f.w + x) as usize;
-        for (k, d) in f.decks.iter().enumerate().filter(|(_, d)| d.raft == 0 && d.stuff != gem_matter::Stuff::Wood) {
-            let (x, y, biome) = (d.tile as i32 % f.w, d.tile as i32 / f.w, self.biomes[d.tile as usize]);
+        for (k, d) in f.decks.iter().enumerate().filter(|(_, d)| d.raft == 0 && d.stuff != Stuff::Wood) {
+            let (x, y, biome) = (d.tile as i32 % f.w, d.tile as i32 / f.w, built_of(d.stuff) as u8);
             let (fx, fy, (under, top)) = (x as f32, y as f32, f.deck_faces(k));
             self.slabs.push(Slab { pos: [fx, fy, top, top], size: [1., 1.], meta: [FLOOR, biome, 0, 0], ..Default::default() });
             self.slabs.push(Slab { pos: [fx, fy, under, under], size: [1., 1.], meta: [CEILING, CEILINGS + biome, 0, 0], ..Default::default() });
@@ -886,6 +900,58 @@ impl Level {
 mod tests {
     use super::*;
     use std::collections::BTreeMap;
+
+    #[test]
+    fn deck_faces_follow_the_span_even_when_its_material_alone_changes() {
+        use gem_core::map::Biome;
+        let mut f = Floor::lab_levels(7);
+        let mut level = Level::default();
+        let k = f.decks.iter().position(|d| d.stuff == Stuff::Stone).unwrap();
+        let d = f.decks[k];
+        let (x, y) = ((d.tile as i32 % f.w) as f32, (d.tile as i32 / f.w) as f32);
+        for (of, look) in [(Stuff::Stone, Biome::Stone), (Stuff::Brick, Biome::Cistern), (Stuff::Bone, Biome::Bone)] {
+            f.decks[k].stuff = of;
+            assert!(level.build(&f).1);
+            let mut sides = 0;
+            for slab in &level.slabs {
+                let layer = if slab.pos == [x, y, d.top, d.top] && slab.meta[0] == FLOOR { Some(look as u8) }
+                    else if slab.pos == [x, y, d.under, d.under] && slab.meta[0] == CEILING { Some(look as u8 + CEILINGS) }
+                    else if slab.pos == [x, y, d.under, d.under] && slab.meta[0] == WALL + 2 { Some(look as u8) }
+                    else { None };
+                if let Some(layer) = layer { assert_eq!(slab.meta[1], layer); sides += 1; }
+            }
+            assert_eq!(sides, 3, "top, underside and exposed west edge");
+        }
+        // Adjoining planks cover the exposed edge only while they are level with it.
+        let west = (d.tile - 1) as usize;
+        let edge = |l: &Level| l.slabs.iter().any(|s| s.pos == [x, y, d.under, d.under] && s.meta[0] == WALL + 2);
+        f.lay_boards(x as i32 - 1, y as i32, d.top, 2);
+        assert!(level.build(&f).1 && !edge(&level));
+        f.lay_deck(west, d.top - 0.5, Stuff::Wood, 2);
+        assert!(level.build(&f).1 && edge(&level));
+        f.lift_deck(d.tile as usize).unwrap();
+        assert!(level.build(&f).1);
+        assert!(!level.slabs.iter().any(|s| s.pos == [x, y, d.top, d.top] && s.meta[0] == FLOOR));
+    }
+
+    #[test]
+    fn pier_faces_follow_the_support_and_go_when_it_goes() {
+        use gem_core::map::Biome;
+        let mut f = Floor::lab_levels(7);
+        let mut level = Level::default();
+        let k = f.things.len();
+        f.add_thing(ThingKind::Post, 7.5, 6.5, 0);
+        let sides = |l: &Level| l.slabs.iter().filter(|s| s.size[0] == 0.5 && s.meta[2] == 4 &&
+            (s.pos[0] - 7.5).abs() == 0.25 && (s.pos[1] - 6.5).abs() == 0.25).map(|s| s.meta[1]).collect::<Vec<_>>();
+        for (kind, look) in [(ThingKind::Post, Biome::Timber), (ThingKind::Pillar, Biome::Stone)] {
+            f.things[k].kind = kind;
+            assert!(level.build(&f).1);
+            assert_eq!(sides(&level), [look as u8; 4]);
+        }
+        f.things[k].gone = true;
+        assert!(level.build(&f).1);
+        assert!(sides(&level).is_empty());
+    }
 
     /// Its kind, and of a wall the same whether it is on the page or not. What hangs under a roof is on it too and is no wall.
     // A cut stair has fractional edges just like a damaged wall. Identify only its own slabs.
