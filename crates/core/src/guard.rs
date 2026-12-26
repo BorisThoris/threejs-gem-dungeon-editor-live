@@ -81,10 +81,11 @@ impl World {
 
     /// The other blade has made it to the player. A trap, a claw or a blow from behind does not meet the guard.
     pub(crate) fn deflects(&mut self, m: &mut Mob) -> bool {
+        let seat = self.seated();
         let p = &mut self.player;
-        let (x, y) = (m.x - p.x, m.y - p.y);
+        let yaw = (m.y - p.y).arctangent2(m.x - p.x);
         if p.act != Act::Parry || !(OPENS..CLOSES).contains(&p.act_t)
-            || angle_gap(y.arctangent2(x), p.face) > FRONT || !p.can_parry() { return false; }
+            || angle_gap(yaw, p.face) > FRONT || !p.can_parry() { return false; }
         (p.act, p.act_t) = (Act::Idle, 0.);
         p.arms.counter = self.time + RIPOSTE;
         p.arms.taps = 0;
@@ -92,7 +93,9 @@ impl World {
         m.set(Mode::Stagger);
         m.timer = STAGGER;
         let (x, y) = ((p.x + m.x) * 0.5, (p.y + m.y) * 0.5);
-        self.events.push(Event { kind: Ev::Clang, x, y, h: crate::tuning::EYE_H, n: 1., cells: 0, mob: None });
+        let n = ((yaw - p.face + std::f32::consts::PI).rem_euclid(std::f32::consts::TAU) - std::f32::consts::PI) / FRONT;
+        let cells = (seat as u64) << 9 | (p.weapon_hand().index() as u64) << 8 | p.weapon as u64;
+        self.events.push(Event { kind: Ev::Parried, x, y, h: crate::tuning::EYE_H - 0.25, n: n.clamp(-1., 1.), cells, mob: None });
         self.noise(x, y, crate::tuning::noise::HIT, true);
         self.say("Parried. Strike back.");
         true

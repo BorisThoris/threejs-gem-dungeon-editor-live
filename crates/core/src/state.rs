@@ -287,6 +287,13 @@ impl Event {
         }
     }
 
+    /// The seat, hand and weapon that caught a blow. The direction is in `n`.
+    pub fn parry(self) -> Option<(usize, crate::wield::Hand, Weapon)> {
+        if self.kind != Ev::Parried { return None; }
+        let weapon = Weapon::from_index((self.cells & 255) as usize)?;
+        Some(((self.cells >> 9) as usize, crate::wield::Hand::ALL[(self.cells >> 8 & 1) as usize], weapon))
+    }
+
     pub fn charged_swing(self) -> bool { self.kind == Ev::Swing && self.cells == 1 }
 
     /// Whether a report and its sparks come from the left-hand muzzle.
@@ -482,11 +489,13 @@ pub enum Ev {
     Notice,
     /// The kick starts. The impact, if any, is heard separately.
     KickWindup,
+    /// A weapon deflects a blow. n: direction across the guard, -1 to 1. cells: seat, hand and weapon.
+    Parried,
 }
 
 impl Ev {
     /// The number of event kinds, for tables indexed by the event.
-    pub const COUNT: usize = Self::KickWindup as usize + 1;
+    pub const COUNT: usize = Self::Parried as usize + 1;
 }
 
 /// One step's worth of intent, filled in by the shell. The booleans past `sprint` are true for one step per press.

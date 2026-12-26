@@ -117,6 +117,7 @@ Tap the attack button to release a light hit. Hold it until the aiming bar fills
 A charged sword or axe sweeps across the body and can carry through an exposed foe. A charged spear, Greatsword or knife drives its point into the first thing in the way.
 The maul's charge comes across at waist height. Its right-click special is the overhead blow that catches a low roof.
 With a melee weapon, tap right-click just before a frontal weapon strike to parry, then attack while the enemy reels for a fast riposte.
+On contact the weapon recoils in the catching hand. Two gold ticks below the sight mark the opening for a counter.
 Hold right-click past the parry to commit to the weapon's heavy move. A ready shield takes that button and comes up instead.
 Tap the offhand key for a left-hand light hit. Hold and release it for a charged hit with that weapon.
 The same key works a left-hand torch, lantern or shield immediately.

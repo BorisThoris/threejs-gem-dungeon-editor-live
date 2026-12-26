@@ -106,6 +106,14 @@ impl Ui {
             pen.rect(r(cx - 11., cy + 10., 22., 3.), INK);
             pen.rect(r(cx - 10., cy + 11., (20. * fill).round(), 1.), if fill >= 1. { GOLD } else { c });
         }
+        let counter = w.player.arms.counter - w.time;
+        if counter > 0. && w.player.act == gem_core::Act::Idle && w.player.can_parry() {
+            let fade_by = (counter / 0.15).min(1.);
+            let points = [(cx - 9., 1.), (cx + 9., -1.)].into_iter()
+                .flat_map(|(x, dir)| (0..3).map(move |d| r(x + dir * d as f32, cy + 6. + d as f32, 1., 1.)));
+            for p in points.clone() { pen.rect(p.inset(-1.), fade(INK, fade_by)); }
+            for p in points { pen.rect(p, fade(GOLD, fade_by)); }
+        }
         // The brackets step aside while a blow is being marked.
         let landed = self.hud.kill < 0.3 || self.hud.hit < 0.18 || s.marks && self.marks.stopped();
         if !landed && w.prompt.as_ref().is_some_and(|p| p.ok) {

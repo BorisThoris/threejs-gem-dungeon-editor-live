@@ -27,6 +27,7 @@ pub fn manner(ev: Ev) -> Manner {
         Unravel => (4, 7., 0.),
         BladeLit => (6, 0., 0.1),
         Clang | Disarm => (6, 7., 0.),
+        Parried => (7, 7., 0.06),
         // What happens to your own things is never far away, and the walk must not drown the walls.
         Plated => (8, 0., 0.4),
         Crack | Whet => (7, 0., 0.2),
@@ -576,6 +577,11 @@ pub fn play(ev: Ev, m: Moment, k: &mut Kit) {
         }
         // Two voices in it: the plate, short and flat, and the blade, which goes on ringing. What gets through is a tick on
         // the rim; what is stopped dead has the whole arm behind it. Never the same place on the plate twice running.
+        Parried => {
+            k.hit(Iron, 1060., 0.85, 0.07, 0.48, 0.);
+            k.hit(Iron, 2330., 0.72, 0.16, 0.34, 0.005);
+            k.hiss(High, 4450., 0., 0.75, 0.001, 0.038, 0.28);
+        }
         Clang if m.n > 1. => touch::strike(k, Touch::of(m.n), 0.75, 0.),
         Clang => {
             let x = m.n.max(0.).min(1.);

@@ -233,24 +233,32 @@ fn the_button_releases_a_light_or_charged_blow() {
 
 #[test]
 fn the_guard_deflects_only_a_timed_attack_in_front() {
-    for (early, away) in [(false, false), (true, false), (false, true)] {
-        let mut w = before(1.3, if away { std::f32::consts::PI } else { 0. }, guard(false));
-        w.player.safe_until = 0.;
-        let aim = Some(w.player.face);
-        let hearts = w.player.lives;
-        w.step(&Input { combat: true, aim, ..Input::default() });
-        assert_eq!(w.player.act, Act::Parry);
-        if !early { for _ in 0..5 { w.step(&Input { aim, ..Input::default() }); } }
-        let guard = &mut w.mobs[0];
-        guard.set(Mode::Windup);
-        guard.t = 9.;
-        w.step(&Input { aim, ..Input::default() });
-        let caught = !early && !away;
-        assert_eq!(w.player.lives == hearts, caught, "early {early}, away {away}");
-        if caught {
-            assert_eq!(w.mobs[0].mode, Mode::Stagger);
-            w.step(&Input { combat: true, attack: true, aim, ..Input::default() });
-            assert!(w.player.arms.quick && w.player.act == Act::Attack);
+    use gem_core::wield::Hand;
+    for hand in Hand::ALL {
+        for (early, away) in [(false, false), (true, false), (false, true)] {
+            let mut w = before(1.3, if away { std::f32::consts::PI } else { 0. }, guard(false));
+            assert!(w.equip_in(hand, Weapon::Sword).is_empty());
+            w.player.safe_until = 0.;
+            let aim = Some(w.player.face);
+            let hearts = w.player.lives;
+            w.step(&Input { combat: true, aim, ..Input::default() });
+            assert_eq!(w.player.act, Act::Parry);
+            if !early { for _ in 0..5 { w.step(&Input { aim, ..Input::default() }); } }
+            let guard = &mut w.mobs[0];
+            guard.set(Mode::Windup);
+            guard.t = 9.;
+            w.step(&Input { aim, ..Input::default() });
+            let caught = !early && !away;
+            assert_eq!(w.player.lives == hearts, caught, "{hand:?}: early {early}, away {away}");
+            let clashes: Vec<_> = w.events.iter().filter_map(|e| e.parry()).collect();
+            assert_eq!(clashes, if caught { vec![(0, hand, Weapon::Sword)] } else { vec![] });
+            if caught {
+                assert_eq!(w.mobs[0].mode, Mode::Stagger);
+                let tap = if hand == Hand::Right { Input { combat: true, attack: true, aim, ..Input::default() } }
+                    else { Input { offhand: true, offhand_draw: true, aim, ..Input::default() } };
+                w.step(&tap);
+                assert!(w.player.arms.quick && w.player.act == Act::Attack);
+            }
         }
     }
 }

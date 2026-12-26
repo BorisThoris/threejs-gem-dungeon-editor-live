@@ -54,6 +54,7 @@ impl Default for Fx {
 struct Stuff { rgb: [u8; 3], glow: bool, gain: f32, size: f32, life: f32, fall: f32, drag: f32 }
 /// `size` is in art pixels.
 const EMBER: Stuff = Stuff { rgb: [255, 132, 40], glow: true, gain: 3., size: 1., life: 1.3, fall: -0.7, drag: 0.8 };
+const PARRY_SPARK: Stuff = Stuff { rgb: [255, 215, 136], glow: true, gain: 1.8, size: 0.85, life: 0.17, fall: 6., drag: 2. };
 const FROTH: Stuff = Stuff { rgb: [206, 226, 230], glow: false, gain: 1.2, size: 1., life: 0.45, fall: 11., drag: 0.5 };
 const MAGIC: Stuff = Stuff { rgb: [170, 150, 255], glow: true, gain: 2.5, size: 1., life: 1.2, fall: -1., drag: 1.6 };
 const HEAL: Stuff = Stuff { rgb: [130, 255, 170], glow: true, gain: 2., size: 1., life: 1.2, fall: -1.2, drag: 1.6 };
@@ -98,11 +99,11 @@ impl Fx {
     fn shake(&mut self, t: f32) { self.trauma = (self.trauma + t).min(1.); }
 
     /// `cam` as it stood last frame: what the player does to themselves happens in front of their eyes.
-    pub fn event(&mut self, e: &Event, f: &Floor, cam: &mut Camera) {
+    pub fn event(&mut self, e: &Event, f: &Floor, seat: Option<usize>, cam: &mut Camera) {
         let (mut x, mut y, n) = (e.x, e.y, e.n);
         self.base = f.ground_at(x, y);
-        let own = (x - cam.eye[0]).hypot(y - cam.eye[1]) < 0.6;
-        if own { (x, y) = (x + cam.fwd[0] * 0.9, y + cam.fwd[1] * 0.9); }
+        let own = e.parry().map_or_else(|| (x - cam.eye[0]).hypot(y - cam.eye[1]) < 0.6, |(who, ..)| Some(who) == seat);
+        if own && e.kind != Ev::Parried { (x, y) = (x + cam.fwd[0] * 0.9, y + cam.fwd[1] * 0.9); }
         self.happen(e, x, y, n, own, cam);
         self.base = 0.;
     }
@@ -168,6 +169,10 @@ impl Fx {
             Ev::Smash => self.shake(0.14),
             // What flies off alight lights the place, as much of it as there is.
             Ev::Off => if let Some((r, c, life)) = Flakes::of(e.cells).and_then(|f| flung::light(&f)) { self.flash(e.x, e.y, e.h, r, c, life); }
+            Ev::Parried => {
+                self.burst(PARRY_SPARK, if cam.calm { 3 } else { 8 }, x, y, e.h, 2.2, 1.25);
+                if own && !cam.calm { self.shake(0.17); cam.recoil(-0.35); cam.knock += n * 0.14; }
+            }
             Ev::Clang => if n > 0.35 { self.shake(0.1 * n.min(1.)); }
             Ev::Disarm => { self.shake(0.2); }
             Ev::Plated => { self.shake(0.35); cam.recoil(-0.8); }
