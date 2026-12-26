@@ -1,6 +1,6 @@
 ---
 name: add-room
-description: Put a new kind of made room in Gem Dungeon, one with a trick in it such as the oil store, the smithy or the kitchen, so that it is filled, turns up on floors, stays fair and can be the lab. For one more drawn floor plan only PREFABS changes; for the furniture in it use add-furniture.
+description: Put a new kind of made room in Gem Dungeon, one with a trick in it such as the oil store, the smithy or the kitchen, so that it is filled, turns up on floors, stays fair and can be the lab. For a new room shape use the seeded builders in delve; for the furniture in it use add-furniture.
 ---
 # Add a made room
 
@@ -11,8 +11,9 @@ A made room is a `Made` (`crates/core/src/made.rs`): an ordinary room that the g
 (`crates/core/src/delve/dress/stock.rs`). It adds nobody; it uses who sleeps there. The trick is what lies and stands in it,
 doing what the bank has it do; a rule for this room alone is the wrong way. See first, in
 the lab, that the things do it: a shove moves only some of them (`heaves` in `secrets.rs`) and knocks over what burns. If the trick needs more, that
-is a rule for every thing of its sort, and work of its own before the room. A plan alone is a drawing in `PREFABS`
-(`delve/prefabs.rs`), checked by `every_drawing_is_a_room` in `tests/generation.rs`, and needs none of this.
+is a rule for every thing of its sort, and work of its own before the room. For a floor plan, use the seeded builders in `delve/needs.rs` and the shared shape rules.
+Keep routes open after placing hazards and furniture. Check variety, reachability and repeatability in `tests/generation.rs`.
+Never paste a room drawing into the generator.
 
 ## 1. In this order
 1. `made.rs`, `enum Made`: add it **last**. The compiler asks for `name`, `line` (said on walking in), `suits` (the biomes it

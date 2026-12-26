@@ -101,3 +101,16 @@ fn the_wall_can_be_broken_through() {
     for k in 0..60 * 60 { if w.floor.flags[i] & SOLID == 0 { println!("open after {:.1} s", k as f32 / 60.); return; } stand(&mut w, (x as f32 - 0.5, y as f32 + 0.5), 0.); w.step(&Input { attack: k % 10 == 0, aim: Some(0.), ..Default::default() }); }
     panic!("it holds");
 }
+
+#[test]
+fn the_seed_rotates_the_beds_and_keeps_a_path_to_water() {
+    let mut planted = std::collections::BTreeSet::new();
+    for seed in 1..=16 {
+        let mut f = Floor::land(seed);
+        for p in STACKED { let i = f.idx(p.0, p.1); f.flags[i] = 0; }
+        let d = f.steps(GATE);
+        assert_ne!(d[f.idx(WELL.0, WELL.1 + 1.)], u16::MAX, "seed {seed}");
+        planted.insert(f.things.iter().filter(|t| is_garden(t.kind)).map(|t| (t.kind as usize, t.x as i32, t.y as i32)).collect::<Vec<_>>());
+    }
+    assert_eq!(planted.len(), 16);
+}

@@ -532,3 +532,20 @@ fn every_way_down_finds_its_floor_ready() {
     } } }
     if gem_asked::all("how many there are of all the seeds") { assert!(chains > 0); }
 }
+
+#[test]
+fn the_crown_has_room_to_charge_in_many_different_vaults() {
+    let mut plans = std::collections::BTreeSet::new();
+    for s in 0..96 {
+        let f = Floor::crown_chamber(seed(s));
+        let d = f.steps(f.start);
+        let boss = &f.spawns[0];
+        assert!(d[f.idx(boss.x, boss.y)] < u16::MAX, "seed {s}");
+        for (i, tile) in f.tiles.iter().enumerate() {
+            if tile.open() && f.flags[i] & SOLID == 0 { assert_ne!(d[i], u16::MAX, "seed {s}, tile {i}"); }
+        }
+        for t in &f.things { assert!(f.tile(t.x, t.y).open(), "seed {s}: {:?} in rock", t.kind); }
+        plans.insert(f.tiles.iter().map(|t| *t as u8).collect::<Vec<_>>());
+    }
+    assert!(plans.len() > 80, "only {} different vaults", plans.len());
+}

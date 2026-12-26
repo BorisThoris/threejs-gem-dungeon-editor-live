@@ -504,29 +504,53 @@ impl Floor {
 
     /// The last room of all: one chamber, four fires, no doors.
     pub fn crown_chamber(seed: u32) -> Floor {
-        let room = Room { id: 0, kind: RoomKind::Boss, cx: 0, cy: 0, x: 5, y: 6, w: 17, h: 14, dist: 0, biome: Biome::Bone, links: vec![], name: "The Crown Chamber", visited: false, charted: false, marked: false, felt: false };
-        let mut f = blank(seed, FLOORS + 1, 27, 26, vec![room]);
-        f.start = (13.5, 18.5);
+        let mut rng = crate::rng::Rng::named(seed, "crown vault");
+        // The length of a charge sets the clear span between the four piers. The galleries
+        // outside it go as far as the rock allows, each corner giving way separately.
+        let (w, h) = (27, 26);
+        let (cx, cy) = (w / 2, (h - 1) / 2);
+        let (west, east) = (cx - rng.int(8, 10), cx + rng.int(8, 10));
+        let (north, south) = (cy - rng.int(6, 8), cy + rng.int(7, 9));
+        let room = Room { id: 0, kind: RoomKind::Boss, cx: 0, cy: 0, x: west, y: north, w: east - west + 1, h: south - north + 1,
+            dist: 0, biome: Biome::Bone, links: vec![], name: "The Crown Chamber", visited: false, charted: false, marked: false, felt: false };
+        let mut f = blank(seed, FLOORS + 1, w, h, vec![room]);
+        let (ox, oy) = (cx as f32 + 0.5, cy as f32 + 0.5);
+        f.start = (ox, oy + 6.);
         f.exit = f.start;
         f.toll = 0;
         f.nature = crate::nature::Nature::draw(seed, f.depth, f.w, f.h);
-        f.spawns.push(Spawn { kind: MobKind::Crown, x: 13.5, y: 12.5, room: 0 });
-        for y in 0..14 { for x in 0..17 {
-            if x.smaller(16 - x) + y.smaller(13 - y) >= 3 { let i = ((6 + y) * f.w + 5 + x) as usize; f.tiles[i] = Tile::Floor; f.room_at[i] = 0; }
+        f.spawns.push(Spawn { kind: MobKind::Crown, x: ox, y: oy, room: 0 });
+        let cuts = [(); 4].map(|_| rng.int(1, 4));
+        for y in north..=south { for x in west..=east {
+            let corner = (x > cx) as usize + 2 * (y > cy) as usize;
+            let inset = (x - west).smaller(east - x) + (y - north).smaller(south - y);
+            if inset < cuts[corner] { continue; }
+            let i = (y * w + x) as usize;
+            f.tiles[i] = Tile::Floor;
+            f.room_at[i] = 0;
+            let d = (x - cx).abs().larger((y - cy).abs());
+            f.ground[i] = -((7 - d).clamp(0, 2) as f32) * STEP;
+            f.ceil[i] = 6. - (d - 5).clamp(0, 3) as f32 * 0.75;
         } }
         f.wall_up();
-        // A bowl under a dome, and the Crown at the bottom of it.
-        for y in 0..f.h { for x in 0..f.w {
-            let (i, d) = ((y * f.w + x) as usize, (x - 13).abs().larger((y - 12).abs()));
-            if f.tiles[i].open() { f.ground[i] = -((7 - d).clamp(0, 2) as f32) * STEP; f.ceil[i] = if d > 6 { 4.5 } else if d > 5 { 5.25 } else { 6. }; }
-        } }
         crate::delve::clad(&mut f);
-        for (x, y) in [(8., 9.), (18., 9.), (8., 16.), (18., 16.)] { f.add_thing(ThingKind::Brazier, x + 0.5, y + 0.5, 0).on = true; }
-        for x in [10., 13., 16.] { f.add_thing(ThingKind::Banner, x + 0.5, 6.02, 0); }
-        // What it lives on, what would quench it, and what holds up the roof: see `crown`.
-        f.add_thing(ThingKind::Forge, 13.5, 7.5, 0).on = true;
-        for (x, y) in [(14.6, 9.5), (10.9, 13.4), (16.1, 13.4)] { f.add_thing(ThingKind::Tub, x, y, 0); }
-        for (x, y) in [(10.5, 8.5), (16.5, 8.5), (10.5, 16.5), (16.5, 16.5)] { f.add_thing(ThingKind::Pillar, x, y, 0); }
+        // Fire along the wings, with a way past each fire to the outer wall.
+        for side in [-1, 1] {
+            let wall = if side < 0 { west } else { east };
+            let reach = (wall - cx).abs() - 3;
+            for dy in [-3, 4] {
+                let x = cx + side * rng.int(5, reach);
+                f.add_thing(ThingKind::Brazier, x as f32 + 0.5, oy + dy as f32, 0).on = true;
+            }
+        }
+        let span = rng.int(2, 4) as f32;
+        for dx in [-span, 0., span] { f.add_thing(ThingKind::Banner, ox + dx, north as f32 + 0.02, 0); }
+        // Keep the forge on the lip of the basin even when the gallery grows.
+        f.add_thing(ThingKind::Forge, ox, oy - 5., 0).on = true;
+        let hand = if rng.chance(0.5) { -1. } else { 1. };
+        f.add_thing(ThingKind::Tub, ox + hand * 1.1, oy - 3., 0);
+        for side in [-1., 1.] { f.add_thing(ThingKind::Tub, ox + side * 2.6, oy + 0.9, 0); }
+        for dx in [-3., 3.] { for dy in [-4., 4.] { f.add_thing(ThingKind::Pillar, ox + dx, oy + dy, 0); } }
         f
     }
 }
