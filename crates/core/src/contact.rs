@@ -106,7 +106,7 @@ impl World {
     /// The point's aim comes from the same model, wrist and blade proportions as the drawn weapon.
     pub(crate) fn thrust_point(&self, reach: f32) -> Option<Point> {
         let p = &self.player;
-        if p.arms.casting || !p.points_first() { return None; }
+        if p.arms.casting || !p.points_first() || p.gear.blades[p.weapon as usize].broke != crate::snaps::Broke::No { return None; }
         let motion = p.blow_motion(p.weapon);
         match (p.weapon, motion) {
             (Weapon::Spear, Act::Attack | Act::Open)

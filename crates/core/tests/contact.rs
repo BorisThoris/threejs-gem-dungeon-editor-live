@@ -279,11 +279,14 @@ fn the_drawn_blow_survives_an_exact_save() {
     let aim = Some(w.player.face);
     for _ in 0..24 { w.step(&Input { combat: true, attack: true, aim, ..Input::default() }); }
     assert_eq!(w.player.act, Act::Charge);
+    w.events.clear();
     let mut copy = World::save_unpack(&w.save_pack()).0.expect("the charge is in the save");
     for _ in 0..48 {
         let input = Input { aim, ..Input::default() };
         w.step(&input);
         copy.step(&input);
+        w.events.clear();
+        copy.events.clear();
     }
     assert_eq!(w.save_differs(&copy), None);
 }
