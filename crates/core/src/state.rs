@@ -277,7 +277,8 @@ pub enum Ev {
     Puff, /// The trigger pulled on nothing.
     DryFire, /// Another weapon comes to hand. n: weapon index.
     Draw, /// n: how many.
-    Charges, Kick, Hit, Kill, Hurt, Die,
+    Charges, /// A boot reaches the end of its swing. cells: a `blow::Met` on contact. n: how much rebounds.
+    Kick, Hit, Kill, Hurt, Die,
     Gem, Vein, Key, Chest, ItemGet, Drink, Read, Buy, Deny, Heal, RelicGet, WeaponGet,
     LampUp, LampDown, EnterRoom,
     DoorOpen, DoorShut, Unlock, Bar, Unbar, BarHit, GrateDrop, GrateLift, GrateBreak,
@@ -453,6 +454,13 @@ pub enum Ev {
     /// A satchel is set down (`n` 0), taken up (1), or something goes into it (2); or somebody is about to go without it (3).
     Satchel,
     Notice,
+    /// The kick starts. The impact, if any, is heard separately.
+    KickWindup,
+}
+
+impl Ev {
+    /// The number of event kinds, for tables indexed by the event.
+    pub const COUNT: usize = Self::KickWindup as usize + 1;
 }
 
 /// One step's worth of intent, filled in by the shell. The booleans past `sprint` are true for one step per press.

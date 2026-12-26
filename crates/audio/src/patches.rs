@@ -15,6 +15,8 @@ pub fn manner(ev: Ev) -> Manner {
     use Ev::*;
     let (prio, reach, duck) = match ev {
         Boom => (9, 14., 0.8),
+        Kick => (6, 6., 0.08),
+        KickWindup => (4, 3., 0.),
         HuskRise => (8, 10., 0.4),
         Mend => (8, 0., 0.45),
         EtherShot => (8, 0., 0.),
@@ -253,7 +255,15 @@ pub fn play(ev: Ev, m: Moment, k: &mut Kit) {
             for i in 0..4 { let f = 1100. + 500. * k.roll(); k.hit(Stone, f, 0.5, 0.04, 0.25, 0.04 + i as f32 * 0.045); }
             k.hiss(Band, 3800., 2600., 0.9, 0.05, 0.2, 0.16); k.hit(Iron, 1174.7, 0.4, 0.3, 0.1, 0.2);
         }
-        Kick => { k.whoosh(300., 850., 0.09, 0.6); k.thump(150., 62., 0.16, 0.5); k.hiss(Low, 900., 300., 0.7, 0.002, 0.1, 0.35); }
+        KickWindup => k.whoosh(370., 960., 0.11, 0.44),
+        Kick => {
+            if m.n == 0. { return; }
+            let t = Touch::of(m.n);
+            let f = t.force;
+            // Put the short, dry impact in front of the room sound. The struck material supplies the rest.
+            k.thump(136. + 25. * f, 54., 0.075 + 0.035 * f, 0.18 + 0.36 * f);
+            touch::strike(k, t, 0.39 + 0.56 * f, 0.);
+        }
         Hit => crate::knock::blow(k, Touch::of(m.n), m.run),
         Kill => {
             k.thump(180., 44., 0.4, 0.65);
@@ -1065,5 +1075,5 @@ pub fn pour(kind: u8, s: f32, chord: [f32; 4], back: bool, k: &mut Kit) {
 pub fn every() -> impl Iterator<Item = Ev> {
     const { assert!(size_of::<Ev>() == 1) };
     // Safety: a fieldless enum with no explicit numbers counts up from 0, and `Notice` is the last of them.
-    (0..=Ev::Notice as u8).map(|i| unsafe { std::mem::transmute::<u8, Ev>(i) }).filter(|e| !matches!(e, Ev::Grain | Ev::Off))
+    (0..Ev::COUNT).map(|i| unsafe { std::mem::transmute::<u8, Ev>(i as u8) }).filter(|e| !matches!(e, Ev::Grain | Ev::Off))
 }

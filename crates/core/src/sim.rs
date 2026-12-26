@@ -751,6 +751,7 @@ impl World {
             else { p.act = Act::Attack; let (a, b) = p.swing_times();
                 p.ready_at = time + if p.arms.heavy || p.arms.quick { a + b * slow } else { p.gear.bound.takes(p.weapon, &p.working_arm(), slow * p.gear.recovery(p.weapon)) }; }
             if !kick { p.gear.loads_until = if p.weapon.info().balls > 0 { p.ready_at } else { 0. }; }
+            if kick { self.emit(Ev::KickWindup, x, y, 0.); }
         }
         let p = &self.player;
         let due = match p.act { Act::Attack => p.act_t >= p.swing_times().0, Act::Kick => p.act_t >= kick::WINDUP, _ => false };

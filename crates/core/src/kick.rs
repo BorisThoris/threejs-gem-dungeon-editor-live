@@ -16,7 +16,16 @@ use crate::sim::angle_gap;
 use crate::state::*;
 use crate::tuning::kick::*;
 use crate::tuning::{DT, EYE_H, building::WALL_REACH, noise};
-use gem_matter::V;
+use gem_matter::{Figure, Stuff, V};
+use crate::blow::{Met, energy};
+
+/// How far through the pose the kick is. Halfway is contact, for both the kicker and anyone watching.
+pub fn pose_at(t: f32) -> f32 {
+    if t < WINDUP { return 0.5 * (t / WINDUP).larger(0.); }
+    let after = t - WINDUP;
+    if after < THROUGH { 0.5 + after / THROUGH / 6. }
+    else { (2. / 3. + (after - THROUGH) / (LASTS - WINDUP - THROUGH) / 3.).smaller(1.) }
+}
 
 /// What each goes away with, tiles a second: the one that was met, and the one that kicked. Nothing moves what weighs without end.
 pub fn shares(speed: f32, mine: f32, its: f32) -> (f32, f32) {
@@ -71,6 +80,11 @@ impl World {
     /// How fast it comes in: a leg, the shoulder after it of whoever holds a shield before them, and whatever way the kicker was going
     /// already.
     fn boot_speed(&self, a: f32) -> f32 { LEG + if self.player.guards() { SHOULDER } else { 0. } + (self.player.vx * a.cosine() + self.player.vy * a.sine()).larger(0.) }
+    fn boot_material(&self) -> Stuff {
+        let p = &self.player;
+        if let Some(b) = p.gear.shield.as_ref().filter(|_| p.guards()) { return b.mostly(Figure::Shield); }
+        p.limbs.of(crate::limbs::Place::Legs).filter(|l| l.share() > 0.35).map_or(Stuff::Cloth, |l| l.stuff)
+    }
     /// How far a kick would take it over plain ground, from where nobody runs.
     pub fn kick_sends(&self, m: &Mob) -> f32 { carries(self.shared(LEG, self.weight_behind(), m).0) }
     /// How high over its feet it meets somebody so far off, going by where the kicker looks.
@@ -121,6 +135,12 @@ impl World {
         let lit = self.stamp_sears();
         // Where it landed, once that is known.
         let mut landed = Event { kind: Ev::Kick, x, y, ..Default::default() };
+        let (mine, boot) = (self.weight_behind(), self.boot_material());
+        let mark = |e: &mut Event, at: V, of: Stuff, weight: f32, speed: f32| {
+            let struck = if weight.is_finite() { mine * weight / (mine + weight) } else { mine };
+            (e.x, e.y, e.h) = (at.0, at.1, at.2);
+            e.cells = Met { on: of, by: boot, force: energy(struck, speed) }.pack();
+        };
         self.noise(x, y, noise::SWING, true);
         self.sim.fist = harm > 0;
         let mut back = 0.;
@@ -130,13 +150,18 @@ impl World {
         if let Meets::Friend(k) = meets {
             let q = self.seat(k);
             let reach = ((q.x - x).hypotenuse(q.y - y) - crate::tuning::PLAYER_R).smaller(REACH.smaller(1.4));
-            any = self.shard_kicked(reach);
+            if let Some((at, of, mass)) = self.shard_kicked(reach) {
+                mark(&mut landed, at - V(0., 0., self.floor.ground_at(at.0, at.1)), of, mass, self.boot_speed(face));
+                any = true;
+            }
         }
         if !any && let Meets::Friend(k) = meets {
             let q = self.seat(k);
             let a = (q.y - y).arctangent2(q.x - x);
-            let (its, own) = shares(self.boot_speed(a), self.weight_behind(), q.heft(self.who(k)));
-            (landed.x, landed.y, landed.h) = (q.x, q.y, self.boot_high((q.x - x).hypotenuse(q.y - y)));
+            let (speed, weight) = (self.boot_speed(a), q.heft(self.who(k)));
+            let (its, own) = shares(speed, mine, weight);
+            let of = q.gear.plates.as_ref().map_or(Stuff::Flesh, |(f, b)| b.mostly(*f));
+            mark(&mut landed, V(q.x, q.y, self.boot_high((q.x - x).hypotenuse(q.y - y))), of, weight, speed);
             (any, back) = (true, own);
             self.by(k, |w| {
                 w.player_sent(a, its);
@@ -149,17 +174,23 @@ impl World {
             let m = &mut mobs[i];
             let a = if gem_matter::bulky(m.figure()) { face } else { (m.y - y).arctangent2(m.x - x) };
             let heavy = unmoved(m);
-            let (its, own) = self.shared(self.boot_speed(a), self.weight_behind(), m);
+            let speed = self.boot_speed(a);
+            let (its, own) = self.shared(speed, mine, m);
             back = own;
             let (id, at) = (m.id, V(m.x, m.y, m.z + m.h + self.boot_high((m.x - x).hypotenuse(m.y - y))));
-            (landed.x, landed.y, landed.h) = (m.x - a.cosine() * m.girth(), m.y - a.sine() * m.girth(), m.h + self.boot_high((m.x - x).hypotenuse(m.y - y)));
-            let of = m.body.mostly(m.figure());
+            let of = m.shield.as_ref().filter(|_| m.guards() && angle_gap(a + std::f32::consts::PI, m.face) < crate::tuning::shields::FRONT)
+                .map_or_else(|| m.body.mostly(m.figure()), |h| h.body.mostly(Figure::Shield));
+            mark(&mut landed, V(m.x - a.cosine() * m.girth(), m.y - a.sine() * m.girth(), at.2 - m.z), of, heavy, speed);
             self.flies_off(of, crate::flakes::colour(of), CHIPS, (landed.x, landed.y, landed.h), None, 2.2, 1.6);
             self.off(crate::flakes::Flakes { of, rgb: crate::flakes::colour(of), lost: CHIPS, speed: 0.9, up: 0.5, how: crate::flakes::How::Raised }, (landed.x, landed.y, landed.h), None);
             let cut = if harm > 0 { self.punches(a, m.z) } else { Cut::None };
             if self.player.weapon == crate::Weapon::Greatsword { self.player.gear.crossguard(); }
             self.player.arms.counter = self.time + crate::tuning::arms::RECOVER + WINDUP;
+            let first = self.events.len();
             self.sends_off(m, harm, a, its, cut);
+            if harm == 0 && let Some(hit) = self.events[first..].iter_mut().find(|e| e.kind == Ev::Hit) {
+                hit.cells |= Met::HEARD_AS_KICK;
+            }
             // What did no harm lights nobody up.
             if harm == 0 { m.hurt_until = self.time; }
             self.cold_touch(m);
@@ -171,15 +202,39 @@ impl World {
             // It bends where the boot is, and not where its middle is.
             self.body_pushed(id, at, V(a.cosine(), a.sine(), 0.) * (heavy.smaller(1e6) * its * BENDS));
         }
-        if let Meets::Thing(i) = meets { (any, back) = (true, self.kick_thing(i, harm, lit)); }
-        if !any { any = self.kick_dead(); }
-        if !any { any = self.shard_kicked(REACH.smaller(1.4)) || self.goods_struck(REACH.smaller(1.4), true); }
+        if let Meets::Thing(i) = meets {
+            let t = &self.floor.things[i];
+            let of = crate::props::stance(t).map_or(Stuff::Wood, |(f, _)| self.prop(i).map_or_else(|| crate::groan::mostly(f), |p| p.body.mostly(f)));
+            let a = (t.y - y).arctangent2(t.x - x);
+            let d = (t.x - x).hypotenuse(t.y - y);
+            mark(&mut landed, V(t.x, t.y, self.boot_high(d)), of, self.thing_weighs(i), self.boot_speed(a));
+            (any, back) = (true, self.kick_thing(i, harm, lit));
+        }
+        if !any {
+            let loose = self.kick_dead().or_else(|| self.shard_kicked(REACH.smaller(1.4)));
+            if let Some((at, of, mass)) = loose {
+                mark(&mut landed, at - V(0., 0., self.floor.ground_at(at.0, at.1)), of, mass, self.boot_speed(face));
+                any = true;
+            } else { any = self.goods_struck(REACH.smaller(1.4), true); }
+        }
         // The cold binds the door to its frame before the weight of the boot comes on it.
         self.cold_hand();
-        if !any && let Some(own) = self.kick_door() { (any, back) = (true, own); }
+        if !any && let Some((own, at, of)) = self.kick_door() {
+            mark(&mut landed, at, of, f32::INFINITY, self.boot_speed(face));
+            (any, back) = (true, own);
+        }
         if !any && harm > 0 { any = self.hew(harm, REACH.smaller(WALL_REACH), true); }
         // Nothing gives in a wall, so all of it comes back.
-        if !any && nav::ray(&self.floor, x, y, face, WALL_REACH) < AT_A_WALL { (any, back) = (true, self.boot_speed(face)); }
+        let wall = if any { WALL_REACH } else { nav::ray(&self.floor, x, y, face, WALL_REACH) };
+        if !any && wall < AT_A_WALL {
+            let (c, s) = (face.cosine(), face.sine());
+            let i = self.floor.idx(x + c * (wall + 0.05), y + s * (wall + 0.05));
+            back = self.boot_speed(face);
+            mark(&mut landed, V(x + c * wall, y + s * wall, self.boot_high(wall)), self.floor.faced(i), f32::INFINITY, back);
+            any = true;
+        }
+        // The leg takes up part of the return before it reaches the kicker's head.
+        landed.n = ((back - BRACE * self.grips(x, y)) / LEG).clamp(0., 1.);
         self.events.push(landed);
         if any { self.noise(x, y, noise::HIT, true); }
         // And whatever lies about loose there flies.
@@ -217,10 +272,15 @@ impl World {
         }
     }
     /// A door bears what its stuff bears, and goes in whole if that is less than the kick. If it holds, all of it comes back.
-    fn kick_door(&mut self) -> Option<f32> {
+    fn kick_door(&mut self) -> Option<(f32, V, Stuff)> {
         let (x, y, face) = (self.player.x, self.player.y, self.player.face);
         let i = self.meets_door(x, y, face, REACH.smaller(WALL_REACH))?;
-        if self.iced(i) { return Some(self.boot_speed(face)); }
+        let d = &self.floor.doors[i];
+        let (cx, cy) = d.center();
+        let at = V(cx, cy, self.boot_high((cx - x).hypotenuse(cy - y)));
+        let f = crate::doors::figure(&self.floor, d);
+        let of = self.building.leaves.iter().find(|l| l.door == i).map_or_else(|| crate::groan::mostly(f), |l| l.body.mostly(f));
+        if self.iced(i) { return Some((self.boot_speed(face), at, Stuff::Ice)); }
         let (speed, bears) = (self.boot_speed(face), self.door_bears(i));
         let much = speed * self.weight_behind() / bears;
         let harm = (much * crate::tuning::bowled::DOOR_SPLITS) as i32;
@@ -230,16 +290,17 @@ impl World {
             let normal = if self.floor.doors[i].across { V(0., 1., 0.) } else { V(1., 0., 0.) };
             self.batter(i, harm, face, Cut::Blade { eye: V(x + face.cosine() * far, y + face.sine() * far, 1.), normal });
         }
-        Some(if self.floor.doors[i].broken { 0. } else { speed })
+        Some((if self.floor.doors[i].broken { 0. } else { speed }, at, of))
     }
     /// Somebody dead who lies there goes a little further.
-    fn kick_dead(&mut self) -> bool {
+    fn kick_dead(&mut self) -> Option<(V, Stuff, f32)> {
         let (x, y, face) = (self.player.x, self.player.y, self.player.face);
         let far = |o: &crate::lost::Lost| (o.at.0 - x).hypotenuse(o.at.1 - y);
         let near = self.lost.iter().filter(|o| o.limp.is_some() && far(o) < REACH.smaller(1.6) && (far(o) < 0.4 || angle_gap((o.at.1 - y).arctangent2(o.at.0 - x), face) < 0.8)).min_by(|a, b| far(a).against(&far(b)));
-        let Some((who, at, mass)) = near.map(|o| (o.owner, o.at, o.limp.as_ref().map_or(0., |l| l.mass()))) else { return false };
+        let o = near?;
+        let (who, at, mass, of) = (o.owner, o.at, o.limp.as_ref()?.mass(), o.body.mostly(o.figure));
         let (its, _) = shares(self.boot_speed(face), self.weight_behind(), mass);
-        self.body_pushed(who, at, V(face.cosine(), face.sine(), 0.25) * (mass * its))
+        self.body_pushed(who, at, V(face.cosine(), face.sine(), 0.25) * (mass * its)).then_some((at, of, mass))
     }
     /// The kicker takes the rest of it, on one leg.
     fn thrown_back(&mut self, a: f32, own: f32) { self.player_sent(a + std::f32::consts::PI, own - BRACE * self.grips(self.player.x, self.player.y)); }
@@ -262,6 +323,15 @@ impl World {
         let slips = m.slips;
         self.wound(m, harm, a, carries(speed).larger(0.05), cut);
         if m.mode == Mode::Dead || speed <= crate::tuning::tumble::BACKS { return; }
+        // Someone off their feet cannot finish the blow they were winding up.
+        if m.grounded() && !m.rooted() {
+            let feet = ((speed - crate::tuning::tumble::BACKS) * FINDS_FEET).clamp(FINDS_FEET_MIN, FINDS_FEET_MAX);
+            if m.mode == Mode::Stagger { m.timer = m.timer.larger(feet); }
+            else {
+                m.reel(feet);
+                self.gives_way(m, a, carries(speed), true, cut);
+            }
+        }
         m.slips = slips;
         m.flung = (m.flung.0 + a.cosine() * speed, m.flung.1 + a.sine() * speed);
     }

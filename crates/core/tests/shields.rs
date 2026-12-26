@@ -104,7 +104,13 @@ fn it_is_chopped_through_and_then_does_nothing() {
 fn a_kick_drives_it_aside() { for clad in [true, false] { kicked_aside(clad); } }
 fn kicked_aside(clad: bool) {
     let mut w = meet(clad, true, 1.2);
-    for k in 0..36 { hold(&mut w, Input { kick: k == 0, ..Default::default() }); }
+    hold(&mut w, Input { kick: true, ..Default::default() });
+    // Take the first opening, when both feet are back down.
+    for _ in 0..60 {
+        if w.player.act != Act::Kick { break; }
+        hold(&mut w, Input::default());
+    }
+    assert_ne!(w.player.act, Act::Kick);
     assert!(!w.mobs[0].guards());
     w.player.ready_at = 0.;
     blow(&mut w);
