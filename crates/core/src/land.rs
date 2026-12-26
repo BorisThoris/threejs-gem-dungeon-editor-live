@@ -313,19 +313,50 @@ impl Floor {
             if x < x0 || y < y0 || x == x0 + w || y == y0 + h { self.wall(x, y, g - 1., g + 2.75); } else { self.plot(x, y, Spot::Yard, g, SKY); }
         } }
         for y in y0 - 2..=y0 + h + 1 { for x in x0 - 2..=x0 + w + 1 { if crate::earth::walled(x, y) { self.wall(x, y, g - 1., g + crate::earth::top(self.seed, x, y)); } } }
-        for y in y0 - 7..y0 { for x in 51..=60 {
-            let tower = !(53..=58).contains(&x);
-            if (54..=57).contains(&x) && y > y0 - 5 { self.plot(x, y, Spot::Gate, g, g + 3.); self.over[(y * self.w + x) as usize] = g + 4.; } else { self.wall(x, y, g - 1., g + if tower { 4.75 } else { 4. }); }
-        } }
-        // Where stores were handed through. It was roofed over, and the way round behind it was never shut.
-        for x in 59..=62 { for y in 57..=60 {
-            if y == 57 && !(60..=61).contains(&x) { continue; }
-            self.plot(x, y, Spot::Store, g, g + 2.6);
-        } }
-        for (x, y) in [(63, 58), (63, 59), (63, 60), (63, 61), (62, 61), (61, 61), (60, 61), (59, 61), (58, 58), (58, 59), (58, 61)] { self.wall(x, y, g - 1., g + 3.); }
+        self.build_gatehouse();
+        self.build_lean_to();
         // A niche right through the wall, for somebody of stone.
         self.plot(STATUE.0 as i32, STATUE.1 as i32, Spot::Yard, g, g + 2.5);
         self.over[STATUE.1 as usize * W as usize + STATUE.0 as usize] = g + 3.25;
+    }
+
+    /// Lay the chamber and its two flanking towers around the stair's approach.
+    fn build_gatehouse(&mut self) {
+        let mut rng = dice_for(self.seed, "gatehouse");
+        let (axis, front) = (WAYS[0].0 as i32, YARD.1);
+        let (west, east) = (axis - rng.int(2, 3), axis + rng.int(1, 2));
+        let rear = front - rng.int(4, 6);
+        let roof = YARD_H + 2.75 + 0.25 * rng.int(0, 2) as f32;
+        let crown = roof + 1.;
+        for y in front - 7..front { for x in axis - 5..=axis + 4 {
+            if (west..=east).contains(&x) && y > rear {
+                self.plot(x, y, Spot::Gate, YARD_H, roof);
+                self.over[(y * self.w + x) as usize] = crown;
+            } else {
+                let tower = x < west - 1 || x > east + 1;
+                self.wall(x, y, YARD_H - 1., if tower { crown + 0.75 } else { crown });
+            }
+        } }
+    }
+
+    /// Build around the crate doorway, leaving a way out on the west side under the overhang.
+    fn build_lean_to(&mut self) {
+        let mut rng = dice_for(self.seed, "lean-to");
+        let [a, b] = STACKED.map(|(x, _)| x as i32);
+        let front = STACKED[0].1 as i32;
+        let (west_pad, east_pad) = [(1, 0), (0, 1), (1, 1)][rng.int(0, 2) as usize];
+        let (west, east) = (a - west_pad, b + east_pad);
+        let back = front + rng.int(3, 4);
+        let roof = YARD_H + 2.6;
+        for y in front..=back { for x in west - 1..=east + 1 {
+            let doorway = y == front && (a..=b).contains(&x);
+            let room = y > front && y < back && (west..=east).contains(&x);
+            if doorway || room {
+                self.plot(x, y, Spot::Store, YARD_H, roof);
+            } else if (y != front || (west..=east).contains(&x)) && (x != west - 1 || y != front + 2) {
+                self.wall(x, y, YARD_H - 1., roof + 0.45);
+            }
+        } }
     }
 
     /// Stone lies open on the floor of the ravine, and here and there along its edges.
@@ -530,7 +561,13 @@ impl Floor {
             self.add_thing(Stairs, x, y + 0.02, [gate, Spot::Cave as usize, Spot::Village as usize][k]).n = k as i32;
         }
         for x in [52.5, 59.5] { self.add_thing(Brazier, x, 45.5, yard).on = true; }
-        for x in [54.02, 57.98] { let t = self.add_thing(Torch, x, 41.5, gate); t.face = if x < 56. { 0. } else { 2. * FRAC_PI_2 }; }
+        let y = self.things.iter().find(|t| t.kind == Stairs && t.n == 0).expect("the gate stair").y.floor() as i32 + 1;
+        let mut span = (0..self.w).filter(|x| self.room_at[(y * self.w + x) as usize] == gate as i16);
+        let west = span.next().expect("the gate room");
+        let east = span.next_back().expect("the gate room spans more than one tile");
+        for (x, face) in [(west as f32 + 0.02, 0.), (east as f32 + 0.98, 2. * FRAC_PI_2)] {
+            self.add_thing(Torch, x, y as f32 + 0.5, gate).face = face;
+        }
         for (x, y) in STACKED { self.add_thing(Crate, x, y, yard); }
         for (x, y) in [(62.5, 55.5), (62.5, 56.5), (59.5, 56.5)] { self.add_thing(Crate, x, y, yard); }
         for (x, y) in [(63.5, 55.5), (49.5, 45.5)] { self.add_thing(Barrel, x, y, yard).n = 1; }

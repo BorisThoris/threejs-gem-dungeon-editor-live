@@ -21,7 +21,7 @@
   },
   "roofs": {
     "paths": ["crates/core/src/land.rs", "crates/core/src/frame.rs", "crates/core/src/paving.rs", "crates/core/src/roofs.rs", "crates/core/src/pieces.rs", "crates/render/src/level.rs"],
-    "checks": ["land/the_seed_lays_out_the_fitting_arcade", "land/the_arcade_roof_falls_when_its_posts_are_gone", "snow/every_roof_of_the_land_bears_the_most_there_can_be", "same/a_kept_tape_comes_out_as_it_is_written"]
+    "checks": ["land/the_seed_builds_the_gatehouse_and_lean_to_around_their_routes", "land/the_seed_lays_out_the_fitting_arcade", "land/the_arcade_roof_falls_when_its_posts_are_gone", "snow/every_roof_of_the_land_bears_the_most_there_can_be", "same/a_kept_tape_comes_out_as_it_is_written"]
   },
   "conservation": {
     "paths": ["crates/matter/src/*.rs", "crates/core/src/ether*.rs", "crates/core/src/grain*.rs", "crates/core/src/sim.rs", "crates/core/src/state.rs", "crates/core/src/tuning*.rs"],

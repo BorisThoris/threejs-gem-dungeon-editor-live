@@ -63,6 +63,39 @@ fn a_bomb_breaks_the_yard_wall_into_its_stones() {
 }
 
 #[test]
+fn the_seed_builds_the_gatehouse_and_lean_to_around_their_routes() {
+    let (mut gates, mut stores) = (std::collections::BTreeSet::new(), std::collections::BTreeSet::new());
+    for seed in 0..24 {
+        let w = World::lab_land(seed);
+        let f = &w.floor;
+        let stair = f.things.iter().find(|t| t.kind == ThingKind::Stairs && t.n == 0).unwrap();
+        let tile = f.idx(stair.x, stair.y);
+        assert!(f.steps(f.start)[tile] < u16::MAX, "seed {seed}: the gate stair is walled off");
+        let way = walked(f, &STACKED);
+        assert!(way[f.idx(60.5, 59.5)] < u16::MAX && way[f.idx(57.5, 61.5)] < u16::MAX, "seed {seed}: the lean-to does not lead out");
+        for (spot, layouts, stuff) in [(Spot::Gate, &mut gates, gem_matter::Stuff::Stone), (Spot::Store, &mut stores, gem_matter::Stuff::Wood)] {
+            let tiles: Vec<_> = (0..f.tiles.len()).filter(|&i| f.room_at[i] == spot as i16 && f.ceil[i] < SKY).collect();
+            assert!(!tiles.is_empty(), "seed {seed}: no roof for {spot:?}");
+            let i = tiles[tiles.len() / 2];
+            let (x, y) = ((i as i32 % f.w) as f32 + 0.5, (i as i32 / f.w) as f32 + 0.5);
+            let p = f.stands_at([x, y, f.ceil[i] + 0.1]).expect("a material roof").0;
+            assert_eq!(p.of, stuff, "seed {seed}: {spot:?} roof");
+            let shares = w.roof_shares(x, y);
+            assert_eq!(shares.len(), tiles.len());
+            assert!(shares.iter().all(|(_, share)| *share <= 1.));
+            let row = i / f.w as usize;
+            let wall = tiles.iter().rev().copied().find(|j| j / f.w as usize == row).unwrap() + 1;
+            assert_eq!(f.tiles[wall], Tile::Wall);
+            let x = (wall % f.w as usize) as f32 + 0.5;
+            let support = f.stands_at([x, y, f.ceil[i] - 0.2]).expect("a material support").0;
+            assert_eq!(support.of, stuff, "seed {seed}: {spot:?} wall");
+            layouts.insert(tiles);
+        }
+    }
+    assert!(gates.len() >= 6 && stores.len() >= 6, "{} gatehouses and {} lean-tos", gates.len(), stores.len());
+}
+
+#[test]
 fn the_seed_lays_out_the_fitting_arcade() {
     let survey = |seed| {
         let w = World::lab_land(seed);
