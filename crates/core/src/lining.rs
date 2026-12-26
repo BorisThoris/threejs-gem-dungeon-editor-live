@@ -1,5 +1,6 @@
 //! The material around a stair mouth is part of the floor, derived from the generated anchor.
 
+use gem_matter::same::Alike;
 use crate::map::{Floor, ThingKind, Tile};
 use gem_matter::{Stuff, same::Same};
 
@@ -15,8 +16,8 @@ impl Floor {
             let x = (t.x - dx * 0.5).floor() as i32;
             let y = (t.y - dy * 0.5).floor() as i32;
             if !self.inside(x, y) { continue; }
-            for ty in (y - 3).max(0)..=(y + 3).min(self.h - 1) {
-                for tx in (x - 3).max(0)..=(x + 3).min(self.w - 1) {
+            for ty in (y - 3).max(0)..=(y + 3).smaller(self.h - 1) {
+                for tx in (x - 3).max(0)..=(x + 3).smaller(self.w - 1) {
                     let i = (ty * self.w + tx) as usize;
                     let near = (t.x - tx as f32 - 0.5).hypotenuse(t.y - ty as f32 - 0.5) < crate::tuning::picks::FROM_STAIRS;
                     let down = ((x - tx) as f32, (y - ty) as f32);
