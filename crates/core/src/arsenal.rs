@@ -222,6 +222,6 @@ impl Player {
             && a.heard.is_none_or(|(x, y)| x.is_finite() && y.is_finite())
             && a.shot.len() <= SHAFTS && a.shot.iter().all(|q| q.head < 9 && (1..=4).contains(&q.damage)
                 && (0. ..=Bow.info().reach.larger(Caster.info().reach) * 2.).contains(&q.left)
-                && q.at.len().is_finite() && q.v.len() <= SHOT * 2. && q.rune.is_none_or(|r| r.face.is_finite()))
+                && q.at.len().is_finite() && q.v.len() <= SHOT.larger(BOW_SPEED.1) * 2. && q.rune.is_none_or(|r| r.face.is_finite()))
     }
 }
