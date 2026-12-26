@@ -163,6 +163,9 @@ impl Swell {
 }
 
 impl World {
+    /// The fixed simulation step. A renderer may draw it several times or miss a step.
+    pub fn swell_tick(&self) -> u32 { self.sim.beat }
+
     /// Lays out the piece round the falls, when the water has found another way.
     fn swell_lies(&mut self) {
         let f = &self.floor;

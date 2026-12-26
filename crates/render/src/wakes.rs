@@ -35,12 +35,11 @@ impl Wakes {
     fn update(&mut self, world: Option<&World>, events: &[Event], new: bool, calm: bool) -> bool {
         if new { self.left = 0; self.tick = None; }
         let Some(w) = world.filter(|_| !calm) else { self.left = 0; return false };
-        self.follow(w, events)
+        self.follow(w, events, w.swell_tick())
     }
 
-    fn follow(&mut self, w: &World, events: &[Event]) -> bool {
-        let tick = (w.time / DT).round() as u32;
-        let steps = self.tick.replace(tick).map_or(1, |last| tick.saturating_sub(last));
+    fn follow(&mut self, w: &World, events: &[Event], tick: u32) -> bool {
+        let steps = self.tick.replace(tick).map_or(1, |last| tick.wrapping_sub(last));
         if steps == 0 { return false; }
         let eye = (w.player.x, w.player.y);
         if self.left > 0 && self.water.off(eye.0, eye.1) > SEEN { self.left = 0; }
@@ -110,32 +109,33 @@ mod tests {
     #[test]
     fn whatever_wades_leaves_rings() {
         let (mut w, mut wakes) = (World::lab(5), Wakes::default());
+        let mut tick = 0;
         w.mobs.clear();
         w.lab_guard(9.5, 7., false);
         w.mobs[0].moving = true;
         w.mobs[0].py = 6.99;
-        assert!(!wakes.follow(&w, &[]), "on dry stone");
+        assert!(!wakes.follow(&w, &[], tick), "on dry stone");
         basin(&mut w);
-        w.time += DT;
-        assert!(wakes.follow(&w, &[]));
+        tick += 1;
+        assert!(wakes.follow(&w, &[], tick));
         let s = &wakes.water;
         assert!(s.at(9.5, 7.).0 < 0. && s.at(9.5, 6.75).0 > 0., "the dent and its crest");
         assert!(s.at(9.5, 6.5).0 == 0., "nothing moves ahead of the front");
         w.mobs[0].moving = false;
         w.mobs[0].y = 8.5;
-        w.time += DT;
-        wakes.follow(&w, &[]);
+        tick += 1;
+        wakes.follow(&w, &[], tick);
         assert!(wakes.water.at(9.5, 6.5).0 > 0., "the wake stays where it began and spreads");
         assert_eq!(wakes.water.at(9.5, 8.5).0, 0., "it stands still");
         for _ in 0..60 {
-            w.time += DT;
-            wakes.follow(&w, &[]);
+            tick += 1;
+            wakes.follow(&w, &[], tick);
             assert_eq!(wakes.water.at(11., 7.).0, 0., "dry shore");
             assert_eq!(wakes.water.at(12., 7.).0, 0., "no jump across a bank");
             assert!(wakes.water.up.iter().sum::<f32>().abs() < 1e-5, "no net water");
         }
-        w.time += LASTS as f32 * DT;
-        assert!(!wakes.follow(&w, &[]) && wakes.left == 0);
+        tick += LASTS;
+        assert!(!wakes.follow(&w, &[], tick) && wakes.left == 0);
     }
 
     #[test]
@@ -148,8 +148,7 @@ mod tests {
         w.lab_ice(0.);
         assert!(wakes.update(Some(&w), &[e], true, false));
         w.lab_ice(0.9);
-        w.time += DT;
-        wakes.follow(&w, &[e]);
+        wakes.follow(&w, &[e], w.swell_tick() + 1);
         assert_eq!(wakes.water.at(e.x, e.y), (0., 0.));
         assert!(!wakes.update(Some(&w), &[e], false, true) && wakes.left == 0);
         let mut river = World::lab_falls(5);
@@ -166,15 +165,16 @@ mod tests {
     #[test]
     fn a_wake_costs_nothing_at_rest_and_never_changes_a_save() {
         let (mut w, mut wakes) = (World::lab(5), Wakes::default());
+        let mut tick = 0;
         w.mobs.clear();
         basin(&mut w);
         let e = Event { kind: Ev::Splash, x: 10.875, y: 7.5, ..Default::default() };
-        assert!(!wakes.follow(&w, &[]) && wakes.card.is_empty());
-        w.time += DT;
+        assert!(!wakes.follow(&w, &[], tick) && wakes.card.is_empty());
+        tick += 1;
         let before = w.save_pack();
-        assert!(wakes.follow(&w, &[e; 128]));
+        assert!(wakes.follow(&w, &[e; 128], tick));
         let first = wakes.water.clone();
-        assert!(!wakes.follow(&w, &[e]));
+        assert!(!wakes.follow(&w, &[e], tick));
         assert_eq!(first, wakes.water, "no second impulse between simulation ticks");
         assert_eq!(wakes.card.len(), SIDE * (SIDE + 1));
         assert!(first.up.iter().sum::<f32>().abs() < 1e-6);
@@ -182,8 +182,8 @@ mod tests {
         assert!(wakes.card[SIDE..].iter().any(|c| c[3] != 0 && c[..2] != [128, 128]));
         assert_eq!(before, w.save_pack());
         w.player.x += SEEN + 20.;
-        w.time += DT;
-        assert!(!wakes.follow(&w, &[e]) && wakes.left == 0);
+        tick += 1;
+        assert!(!wakes.follow(&w, &[e], tick) && wakes.left == 0);
         let shader = include_str!("shaders/level.wgsl");
         assert!(shader.contains(&format!("const WAKE: vec2i = vec2i({LEFT}, {CLOUDS});")));
     }
