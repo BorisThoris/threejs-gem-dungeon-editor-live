@@ -328,6 +328,25 @@ fn a_mouse_drag_swaps_two_things() {
     assert!(acts.contains(&Action::Swap(0, 5)), "{acts:?}");
 }
 #[test]
+fn the_arrow_follows_the_view_and_an_empty_gun_keeps_its_point_of_aim() {
+    let (atlas, _) = stage::atlas();
+    let (mut ui, mut out) = (Ui::new(&atlas), UiFrame::default());
+    let mut sc = scene("hud");
+    let p = &mut sc.world.as_mut().unwrap().player;
+    p.weapon = Weapon::Bailiff;
+    p.arms.loaded = 0;
+    for (n, (dx, dy)) in [(1., 0.), (0., 1.), (-1., 0.), (0., -1.)].into_iter().enumerate() {
+        let mut c = ctx(&sc, 640., 360.);
+        c.time = 1.;
+        c.view.yaw = n as f32 * std::f32::consts::FRAC_PI_2;
+        ui.frame(&c, &mut sc.settings.clone(), &mut out);
+        assert!(out.quads.iter().any(|q| (q.x, q.y, q.w, q.h) == (319., 179., 2., 2.)));
+        let (x, y) = crate::hud::corner(&c).mid();
+        let nose = |k: f32| out.quads.iter().any(|q| q.color[..3] == [88, 255, 230] && (q.x - x - dx * k).abs() <= 1. && (q.y - y - dy * k).abs() <= 1.);
+        assert!(nose(6.) && !nose(-6.), "turn {n}");
+    }
+}
+#[test]
 fn the_map_only_changes_when_it_should() {
     let (atlas, _) = stage::atlas();
     let mut ui = Ui::new(&atlas);
