@@ -478,6 +478,31 @@ mod tests {
         }
     }
 
+    /// On a dry morning a spill can leave its own damp patch. The weather changes independently
+    /// of the patch, and neither the snow byte nor the leaf colour supplies that trace.
+    #[test]
+    fn rime_has_local_moisture_and_the_cold_of_the_morning() {
+        use gem_core::{glade::DELL, sky::Weather};
+        let fair = Weather { hour: 6., warm: 9., wind: 0.5, cloud: 0., ..Default::default() };
+        let mut w = World::lab_glade(3, fair);
+        w.lab_strew(Stuff::Water, DELL.0 + 5., DELL.1, 0.6);
+        for _ in 0..1800 {
+            w.step(&gem_core::Input::default());
+            if w.pools.cells.is_empty() { break; }
+        }
+        let mut p = Pools::default();
+        p.follow(Some(&w), 1.);
+        assert!(w.traces.cells.iter().any(|&at| {
+            let (x, y) = (at as usize % w.pools.w as usize, at as usize / w.pools.w as usize);
+            let c = p.card[y * WIDE + x];
+            c[0] == 0 && c[2] >> 5 & 3 != 0 && c[2] == left_here(&w, at)
+        }), "{} pools, {} traces", w.pools.cells.len(), w.traces.cells.len());
+        let sky = |w: &World| crate::grass::weather(Some(w), Lens::Off, false, false)[2];
+        assert_eq!(sky(&w)[2], 0.);
+        w.sky.fix(Some(Weather { warm: -2., ..fair }));
+        assert!(sky(&w)[2] > 0.9 && sky(&w)[0] == 0.);
+    }
+
     /// The smallest dusting has its own depth bit. A cleared print may have litter in the
     /// packing bits, but no depth, even when wet and surrounded by a bank.
     #[test]

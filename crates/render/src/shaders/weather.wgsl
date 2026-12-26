@@ -40,7 +40,7 @@ fn lies_built(rgb: vec3f, p: vec3f, out_: vec3f, under: f32) -> Lies {
     let q = floor(by * 16.0); let at = (q + 0.5) / 16.0;
     // The cells under a roof are the floor's, and what lies on it has others. Rock and walls have their own.
     var s = vec3f(0.0);
-    if (c.solid || c.ceil > 90.0) { s = snow_at(at, true); } else { s = roof_snow(at); }
+    if (c.solid || c.ceil > 90.0) { s = snow_at(at, true).xyz; } else { s = roof_snow(at); }
     let deep = heaped(s, 1.0);
     if (hung && floor(under * 16.0) / 16.0 < 0.4 * deep - 0.03) { return Lies(snowy(s), 0.0, vec2f(0.0)); }
     // It lies on top of things, and a wall has only the wet of it.
@@ -61,14 +61,20 @@ fn lies(rgb: vec3f, p: vec3f, before: vec3f, up: f32) -> Lies {
     let to = round(normalize(g.eye.xy - p.xy + vec2f(1e-4, 0.0)));
     // All the places snow is asked for at, from one place in here (`written_out` in lib.rs says why): this one, the next, and
     // round about, for how it leans.
-    var s = vec3f(0.0); var deep = 0.0; var next = 0.0; var lean = vec2f(0.0);
+    var s = vec3f(0.0); var traces = 0.0; var deep = 0.0; var next = 0.0; var lean = vec2f(0.0);
     for (var k = 0; k < 6; k++) {
         if (k == 1 && (up <= 0.5 || s.x <= 0.0)) { continue; }
         if (k == 2 && deep <= SNOW_EDGE) { break; }
         let r = q + select(vec2f(0.0), select(-to, to, deep > SNOW_EDGE), k == 1);
         let way = select(vec2f(0.0), select(vec2f(0.0, 1.0), vec2f(1.0, 0.0), k < 4) * (f32(k % 2) * 2.0 - 1.0), k > 1);
         var there = vec3f(0.0);
-        if (roofed) { there = roof_snow((r + 0.5) / 16.0 + way * 0.2); } else { there = snow_at((r + 0.5) / 16.0 + way * 0.2, true); }
+        let spot = (r + 0.5) / 16.0 + way * 0.2;
+        if (roofed) { there = roof_snow(spot); }
+        else {
+            let below = snow_at(spot, true);
+            there = below.xyz;
+            if (k == 0) { traces = below.w; }
+        }
         if (k > 1) { lean -= way * there.x; continue; }
         let d = heaped(there, up);
         if (k == 0) { s = there; deep = d; } else { next = d; }
@@ -94,7 +100,12 @@ fn lies(rgb: vec3f, p: vec3f, before: vec3f, up: f32) -> Lies {
         if (v.r == 0.0 && k < 16 && hue < 4 && hash(q + 7.0) < f32(k & 3) * 0.3) { o.rgb = LEAVES[hue] * (0.45 + 0.75 * hash(floor(q * 0.5) + 4.0)); o.gloss *= 0.5; }
     }
     o.rgb *= (1.0 - 0.45 * damp) * select(1.0, 0.6, next > SNOW_EDGE);
-    let rime = g.soak.z * (1.0 - hearth(at)) * up * step(0.35, hash(q + 3.0) * 0.6 + 0.6 * broad) * 0.3;
+    // A cold, still dawn (Sky::rime) sets mist, rain, melt and damp left by a pool.
+    // Only the contact cell supplies its trace. A roof never borrows damp from the room underneath.
+    // Frost from a local cold source is already in stained(), separate from this morning's weather.
+    let damp_here = f32((u32(traces * 255.0 + 0.5) >> 5u) & 3u) / 3.0;
+    let moisture = max(max(g.fall.z, g.soak.x), max(s.y, damp_here));
+    let rime = g.soak.z * (1.0 - hearth(at)) * up * moisture * 0.3;
     o.rgb = mix(o.rgb, vec3f(0.50, 0.58, 0.68), rime);
     return o;
 }

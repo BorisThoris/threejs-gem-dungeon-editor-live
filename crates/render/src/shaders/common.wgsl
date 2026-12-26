@@ -193,27 +193,28 @@ fn band(l: vec3f, dots: f32) -> vec3f {
 /// ice above 0.8. It is in the picture of the pools, where no pool lies: `gem_core::snow::shown`. For fragments only.
 const ICE: i32 = 17; // its place in `Stuff`
 const EARTH: f32 = 35.0; // its name in the pools, one more than its place
-fn flakes(c: vec2i) -> vec3f {
+/// The fourth component carries the surface traces in blue, still packed as in pools.rs.
+fn flakes(c: vec2i) -> vec4f {
     let v = textureLoad(ground, clamp(c, vec2i(0), vec2i(i32(CELLS) * MAP - 1)), 0);
-    if (v.r > 0.0) { return vec3f(0.0, 0.0, 0.0); }
+    if (v.r > 0.0) { return vec4f(0.0); }
     let k = u32(v.g * 255.0 + 0.5);
-    return vec3f(f32(k >> 4u) / 15.0, f32((k >> 2u) & 3u) / 3.0, select(0.0, f32(k & 3u) / 3.0, k > 15u));
+    return vec4f(f32(k >> 4u) / 15.0, f32((k >> 2u) & 3u) / 3.0, select(0.0, f32(k & 3u) / 3.0, k > 15u), v.b);
 }
 /// Sample the four depths once. At the surface a bare cell stays bare even between deep banks.
 /// Grass takes the surrounding depth as before. Wetness can still spread across the edge.
-fn snow_at(at: vec2f, contact: bool) -> vec3f {
+fn snow_at(at: vec2f, contact: bool) -> vec4f {
     let c = at * CELLS - 0.5; let i = vec2i(floor(c)); let f = c - floor(c);
     let here = vec2i(floor(at * CELLS)) - i;
-    var s = vec3f(0.0); var bare = false;
+    var s = vec3f(0.0); var bare = false; var traces = 0.0;
     for (var k = 0; k < 4; k++) {
         let to = vec2i(k & 1, k >> 1u); let near = select(1.0 - f, f, to == vec2i(1));
         let part = flakes(i + to);
-        if (contact && all(to == here)) { bare = part.x == 0.0; }
-        s += part * near.x * near.y;
+        if (contact && all(to == here)) { bare = part.x == 0.0; traces = part.w; }
+        s += part.xyz * near.x * near.y;
     }
-    return select(s, vec3f(0.0, s.y, 0.0), bare);
+    return vec4f(select(s, vec3f(0.0, s.y, 0.0), bare), traces);
 }
-fn snow_in(at: vec2f) -> vec3f { return snow_at(at, false); }
+fn snow_in(at: vec2f) -> vec3f { return snow_at(at, false).xyz; }
 fn tile_at(t: vec2i) -> vec4f { return textureLoad(ground, clamp(t, vec2i(0), vec2i(g.out_.zw) - 1) + vec2i(0, i32(CELLS) * MAP + 1), 0); }
 
 /// Two heights out of a picture of a floor with slopes or levels: 0 ground and ceiling, 1 the top of what is solid or roofed, and the corner
