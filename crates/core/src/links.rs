@@ -500,7 +500,9 @@ impl World {
     }
 
     fn stream_over(&mut self, x: i32, y: i32, lip: f32) {
-        let Some(r) = self.streams.at(&self.floor, x as f32 + 0.5, y as f32 + 0.5).filter(|r| !r.top && r.to.is_none()) else { return };
+        let Some(on) = self.streams.place(&self.floor, x as f32 + 0.5, y as f32 + 0.5) else { return };
+        let r = self.streams.reaches[on as usize];
+        if r.to.is_some() { return; }
         use crate::tuning::wet::CELLS;
         // The course stores flux in tiles cubed per second. A drop represents part of a wet cell.
         // The saved stream clock distributes fractional drops without storing another counter.
@@ -508,15 +510,33 @@ impl World {
         let rate = ((r.z - r.bed) * r.speed * (CELLS * CELLS) as f32 * DT / DROP * PHASE as f32).round() as u32;
         let beat = self.streams.beat();
         let carry = beat.wrapping_sub(1).wrapping_mul(rate) % PHASE;
-        for k in 0..rate.saturating_add(carry) / PHASE {
-            if self.grains.len() >= GRAINS_MAX { break; }
-            let cell = beat.wrapping_mul(5).wrapping_add(k) % (CELLS * CELLS) as u32;
+        let capacity = GRAINS_MAX.saturating_sub(self.grains.len());
+        let water = (rate.saturating_add(carry) / PHASE) as usize;
+        let water = water.smaller(capacity);
+        let floor = &self.floor;
+        let drop = |k: usize, stuff: Stuff, lit: bool| {
+            let cell = beat.wrapping_mul(5).wrapping_add(k as u32) % (CELLS * CELLS) as u32;
             let (px, py) = (x as f32 + ((cell % CELLS as u32) as f32 + 0.5) / CELLS as f32,
                 y as f32 + ((cell / CELLS as u32) as f32 + 0.5) / CELLS as f32);
-            let h = lip - self.floor.ground_at(px, py) - 0.02;
-            self.grains.push(Grain::dust(px, py, h, (0., 0., -0.08), Stuff::Water, Stuff::Water.row().flow.map_or([200; 3], |f| f.rgb)));
+            let h = lip - floor.ground_at(px, py) - 0.02;
+            let mut drop = Grain::dust(px, py, h, (0., 0., -0.08), stuff, stuff.row().flow.map_or([200; 3], |f| f.rgb));
+            if lit { drop.heat = 1.; }
+            drop
+        };
+        for k in 0..water { self.grains.push(drop(k, Stuff::Water, false)); }
+
+        // Floating matter crosses only as fast as the current can carry it. Debit each drop once.
+        let limit = water.smaller(capacity - water);
+        let mut sent = 0;
+        for a in self.streams.adrift.iter_mut().filter(|a| a.on == on && a.floats()) {
+            if sent == limit { break; }
+            let count = (limit - sent).smaller((a.much / DROP) as usize);
+            for k in sent..sent + count { self.grains.push(drop(water + k, a.stuff, a.lit)); }
+            a.much -= count as f32 * DROP;
+            sent += count;
         }
     }
+
     /// And puts it where it comes out.
     pub(crate) fn gives_over(&mut self, g: Goes) {
         let Goes { from, to, what } = g;

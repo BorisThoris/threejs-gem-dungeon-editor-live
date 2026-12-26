@@ -273,6 +273,7 @@ impl World {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use gem_matter::Stuff;
     fn surface_with_room() -> (World, usize, (i32, i32), f32) {
         let mut w = World::above(crate::land::LAND, crate::Delver::ALL[0]);
         w.set_breaks(true);
@@ -352,25 +353,47 @@ mod tests {
         w.floor.springs = vec![crate::stream::Spring { x: sx, y: sy, wide: 1, high: None, deep: 0.20 }];
         w.stream_look();
         w.sets_down(sx as f32 + 0.5, sy as f32 + 0.5);
-        let water = |w: &mut World| w.place_within(to, |w| {
-            w.pools.all_of(gem_matter::Stuff::Water) + w.grains.iter().filter(|g| g.stuff == gem_matter::Stuff::Water).count() as f32 * crate::tuning::wet::DROP
+        let shaft_foot = |x: f32, y: f32| (x - a as f32 - 0.5).abs() < 1.5 && (y - b as f32 - 0.5).abs() < 1.5;
+        let liquid = |w: &mut World, stuff| w.place_within(to, |w| {
+            let pooled = if stuff == Stuff::Oil {
+                // The rest of the generated floor can have its own oil and leaking lamps.
+                w.pools.cells.iter().filter(|c| {
+                    let (x, y) = w.pools.spot(c.at);
+                    shaft_foot(x, y)
+                }).map(|c| {
+                    (if c.stuff == stuff { c.deep } else { 0. }) + c.under.filter(|(s, _)| *s == stuff).map_or(0., |(_, deep)| deep)
+                }).sum()
+            } else { w.pools.all_of(stuff) };
+            let flying = w.grains.iter().filter(|g| g.stuff == stuff && (stuff != Stuff::Oil || shaft_foot(g.x, g.y))).count() as f32 * crate::tuning::wet::DROP;
+            (pooled, flying)
         }).expect("the floor below the shaft is awake");
-        let before = water(&mut w);
-        w.place_within(to, |w| w.air_add(gem_matter::Stuff::Ash, a as f32 + 0.5, b as f32 + 0.5, 0.9)).unwrap();
+        let (water, drops) = liquid(&mut w, Stuff::Water);
+        let before = water + drops;
+        let (oil_below, oil_drops_below) = liquid(&mut w, Stuff::Oil);
+        assert_eq!((oil_below, oil_drops_below), (0., 0.));
+        let oil = 1.37;
+        w.pour(Stuff::Oil, sx as f32 + 0.5, sy as f32 + 0.5, oil);
+        assert!(w.streams.adrift.iter().any(|a| a.stuff == Stuff::Oil));
+        w.place_within(to, |w| w.air_add(Stuff::Ash, a as f32 + 0.5, b as f32 + 0.5, 0.9)).unwrap();
         let mut back = World::resume(&w.save_exact()).expect("the spring and the shaft were saved");
         for world in [&mut w, &mut back] {
             assert!(world.streams.at(&world.floor, px, py).is_some_and(|r| r.to.is_none()), "the course ends at the shaft");
             assert!(!world.streams.falls.iter().any(|fall| {
                 ((fall.x + fall.dir.0 * 0.5).floor() as i32, (fall.y + fall.dir.1 * 0.5).floor() as i32) == (x, y)
             }), "the spring is falling to a fake landing on the surface");
-            let (mut most, mut smoke) = (before, 0f32);
-            for _ in 0..120 {
+            let (mut most, mut oil_pool, mut smoke) = (before, 0f32, 0f32);
+            for _ in 0..180 {
                 world.step(&Input::default());
-                most = most.larger(water(world));
-                if world.floor.place == from { smoke = smoke.larger(world.air_of(gem_matter::Stuff::Ash, px, py)); }
+                let (water, drops) = liquid(world, Stuff::Water);
+                most = most.larger(water + drops);
+                let (pooled, flying) = liquid(world, Stuff::Oil);
+                assert!(pooled + flying <= oil + 1e-4, "oil was duplicated: {pooled} + {flying}");
+                oil_pool = oil_pool.larger(pooled);
+                if world.floor.place == from { smoke = smoke.larger(world.air_of(Stuff::Ash, px, py)); }
             }
             assert!(most > before + 2., "the stream itself reaches the room below: {before} to {most}");
             assert!(smoke > 0.02, "air from the room rises out of the shaft: {smoke}");
+            assert!(oil_pool > 0.8, "most of the oil settles as usable liquid below: {oil_pool}");
         }
     }
 

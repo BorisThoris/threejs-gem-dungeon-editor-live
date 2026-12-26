@@ -20,6 +20,9 @@ use gem_matter::{Meet, Stuff};
 pub struct Adrift { pub stuff: Stuff, pub much: f32, /// Which reach, and how far along it, 0 to 1.
     pub on: u32, pub along: f32, /// It burns as it goes.
     pub lit: bool }
+impl Adrift {
+    pub(crate) fn floats(&self) -> bool { matches!(meet(self.stuff, Stuff::Water), Some((Meet::Float, true))) }
+}
 crate::pack::pack!(Adrift { stuff, much, on, along, lit });
 
 impl World {
@@ -106,20 +109,24 @@ impl World {
     fn torrent_drifts(&mut self) {
         let secs = BEAT as f32 * DT;
         let mut all = std::mem::take(&mut self.streams.adrift);
-        for a in &mut all {
+        all.retain_mut(|a| {
             let r = self.streams.reaches[a.on as usize];
             let (x, y) = ((r.at as i32 % self.floor.w) as f32 + 0.5, (r.at as i32 / self.floor.w) as f32 + 0.5);
             let fuel = a.stuff.row().flow.map_or(0., |f| f.fuel);
             a.lit |= fuel > 0. && !r.top && self.fires.iter().any(|f| f.heat > 0.35 && (f.x, f.y) == (x as i32, y as i32));
             if a.lit { a.much -= SLICK_USES * secs; }
+            let floats = a.floats();
+            // The shaft takes whole drops. Leave the remainder in the stream until there is enough to fall.
+            if floats && !r.top && r.to.is_none() && self.links().hole_at(self.floor.place, x, y) { return a.much > 0.; }
             a.along += r.speed * secs;
-            if a.along < 1. { continue; }
-            a.along -= 1.;
-            match r.to { Some(to) => a.on = to, None => a.much = 0. }
-            // What floats keeps together; what mixes is thinner every time.
-            a.much *= if gem_matter::bank::rides(a.stuff, Stuff::Water) && meet(a.stuff, Stuff::Water).is_some_and(|m| m.0 == Meet::Float) { KEEPS } else { MIXES };
-        }
-        all.retain(|a| a.much > 0.02);
+            if a.along >= 1. {
+                a.along -= 1.;
+                match r.to { Some(to) => a.on = to, None => a.much = 0. }
+                // What floats keeps together; what mixes is thinner every time.
+                a.much *= if floats { KEEPS } else { MIXES };
+            }
+            a.much > 0.02
+        });
         all.sort_by_key(|a| (a.on, a.stuff as usize));
         all.dedup_by(|b, a| { let one = (a.on, a.stuff) == (b.on, b.stuff); if one { a.much += b.much; a.lit |= b.lit; } one });
         self.streams.adrift = all;
