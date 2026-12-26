@@ -285,6 +285,54 @@ fn over_a_real_room_lies_what_the_country_has_there() {
         assert!(w.audit().is_ok(), "{:?}", w.audit());
     }
 }
+
+#[test]
+fn a_pick_can_reopen_a_route_in_a_generated_cave_in() {
+    use gem_core::heights::Go;
+    use gem_core::tuning::EYE_H;
+
+    let mut w = World::lab_beneath(133, Sand);
+    let (x, y) = (w.player.x as i32, w.player.y as i32 - 3);
+    let a = (x as f32 - 0.5, y as f32 - 1.5);
+    let b = (a.0, a.1 + 1.);
+    let (from, to) = (w.floor.idx(a.0, a.1), w.floor.idx(b.0, b.1));
+    assert_eq!(w.floor.feet(from, to), Go::Walk);
+    let ground = w.floor.ground[to];
+    w.lab_unroof(x - 1, y - 1, x + 2, y + 2);
+    assert!(w.floor.tall, "the former flat floor now has physical heights");
+    let lay = heaped(&w);
+    waits(&mut w, 60, |w| adds_to(w, lay));
+    assert_eq!(w.floor.feet(from, to), Go::Shut, "the collapse blocked a walkable edge");
+    assert!(w.heaped(b.0, b.1) > 0.3);
+
+    w.floor.tall = false;
+    let mut w = World::resume(&w.save_exact()).expect("an older save can hold a collapse on a formerly flat floor");
+    assert!(w.floor.tall);
+    assert_eq!(w.floor.feet(from, to), Go::Shut);
+    w.lab_stand(a.0, a.1);
+    w.lab_pick();
+    w.player.safe_until = f32::MAX;
+    let aim = Some(std::f32::consts::FRAC_PI_2);
+    for _ in 0..32 {
+        if w.floor.feet(from, to) == Go::Walk { break; }
+        let pitch = (w.floor.ground_at(b.0, b.1) - w.player.z - EYE_H + 0.1).atan();
+        w.player.ready_at = 0.;
+        w.step(&Input { aim, pitch, attack: true, ..Default::default() });
+        for _ in 0..42 { w.step(&Input { aim, pitch, ..Default::default() }); }
+    }
+    assert_eq!(w.floor.feet(from, to), Go::Walk, "the pick did not reopen the edge: {}", w.notice);
+    assert_eq!(w.floor.ground[to], ground, "clearing a heap keeps the floor below it");
+    assert!(w.floor.things.iter().all(|t| t.gone || !gem_core::ground::dug(t) || w.floor.idx(t.x, t.y) != to));
+    adds_to(&w, lay);
+    let mut back = World::resume(&w.save_exact()).expect("the reopened route can be saved");
+    assert_eq!(back.floor.feet(from, to), Go::Walk);
+    for _ in 0..90 {
+        if back.floor.idx(back.player.x, back.player.y) == to { break; }
+        back.step(&Input { aim, my: 0.4, ..Default::default() });
+    }
+    assert_eq!(back.floor.idx(back.player.x, back.player.y), to, "the player can cross the reopened edge");
+    back.audit().unwrap();
+}
 /// Intact floors have open routes. Once a roof comes down the same soil can seal a walking route and stays in the material books.
 #[test]
 fn a_cave_in_can_seal_a_route_without_losing_soil() {

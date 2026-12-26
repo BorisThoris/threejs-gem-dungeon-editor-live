@@ -397,8 +397,13 @@ impl Floor {
         } }
     }
 
-    /// After it has been read: no save tells the number of a thing.
-    pub(crate) fn count_things(&mut self) { for (i, t) in self.things.iter_mut().enumerate() { t.id = i; } self.lay_stair_lining(); }
+    /// After it has been read: restore thing IDs and physical geometry required by the retained edits.
+    pub(crate) fn count_things(&mut self) {
+        for (i, t) in self.things.iter_mut().enumerate() { t.id = i; }
+        // Earlier saves could keep a missing roof without enabling height-aware movement.
+        self.tall |= !self.bare.is_empty();
+        self.lay_stair_lining();
+    }
     pub fn add_thing(&mut self, kind: ThingKind, x: f32, y: f32, room: usize) -> &mut Thing {
         let id = self.things.len();
         let solid = is_solid(kind);

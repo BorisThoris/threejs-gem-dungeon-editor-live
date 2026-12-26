@@ -33,44 +33,63 @@ impl World {
             || f.things.iter().any(|t| !t.gone && f.idx(t.x, t.y) == at) {
             return Some("This was laid to stay. The point skids off.");
         }
-        let (x, y) = (at as i32 % f.w, at as i32 / f.w);
-        let mut sides = f.beside(at).filter(|i| f.tiles[*i] == Tile::Floor && f.flags[*i] & SOLID == 0 && f.door_at[*i] < 0).collect::<Vec<_>>();
-        sides.sort_by(|a, b| f.ground[*a].against(&f.ground[*b]).then(a.cmp(b)));
-        let spare = sides.into_iter().flat_map(|i| self.pools.tile(i as i32 % f.w, i as i32 / f.w)).collect::<Vec<_>>();
-        let heaps = self.pools.tile(x, y).filter_map(|c| self.pools.place(c)).map(|k| self.pools.cells[k])
-            .filter(|c| rests(c.stuff).is_some()).collect::<Vec<_>>();
-        if !heaps.is_empty() {
-            let mut moved = 0.;
-            for c in heaps {
-                let n = self.spoil(&spare, c.stuff, by.smaller(c.deep), Some((c.at, c.deep)));
-                if n <= 0. { continue; }
-                self.pools.draw(c.at, false, n);
-                moved += n;
-            }
-            if moved <= 0. { return Some("There is nowhere for the loose ground to go."); }
-        } else {
-            // The height map describes the volume of a tile. Lower it by just what found room outside the cut.
-            let before = self.floor.bed(at);
-            let sill = self.surface_sill(at, nearby);
-            let cut = sill.map_or(by, |h| by.smaller((before - h).larger(0.)));
-            if cut < gem_matter::GRAIN / 4. && sill.is_some_and(|h| before - h < gem_matter::GRAIN / 4.) && self.surface_opens(at) {
-                return None;
-            }
-            let dug = if self.floor.soil[at] == Soil::Rock {
-                self.rock_spoil((x, y), before, before - cut, &spare).map(|after| before - after)
-            } else {
-                self.cut_spoil(bed, cut, &spare)
-            };
-            let dug = match dug { Ok(dug) if dug > 0. => dug, Ok(_) => return None, Err(why) => return Some(why) };
-            self.floor.sink(at, dug);
-            self.surface_lowered((x, y), before, self.floor.bed(at));
-            self.floor.tall = true;
-            if let Some(t) = self.green.tufts.get_mut(at) { t.sort = crate::green::Sort::Bare; t.high = 0.; self.green.rev += 1; }
-            self.sim.dirty = true;
-            if sill.is_some_and(|h| self.floor.bed(at) - h < gem_matter::GRAIN / 4.) { self.surface_opens(at); }
+        match self.heap_bitten(at, by) {
+            Ok(true) => return None,
+            Err(why) => return Some(why),
+            Ok(false) => {}
         }
+        let spare = self.spoil_cells(at);
+        let (x, y) = (at as i32 % self.floor.w, at as i32 / self.floor.w);
+        // The height map describes the volume of a tile. Lower it by just what found room outside the cut.
+        let before = self.floor.bed(at);
+        let sill = self.surface_sill(at, nearby);
+        let cut = sill.map_or(by, |h| by.smaller((before - h).larger(0.)));
+        if cut < gem_matter::GRAIN / 4. && sill.is_some_and(|h| before - h < gem_matter::GRAIN / 4.) && self.surface_opens(at) {
+            return None;
+        }
+        let dug = if self.floor.soil[at] == Soil::Rock {
+            self.rock_spoil((x, y), before, before - cut, &spare).map(|after| before - after)
+        } else {
+            self.cut_spoil(bed, cut, &spare)
+        };
+        let dug = match dug { Ok(dug) if dug > 0. => dug, Ok(_) => return None, Err(why) => return Some(why) };
+        self.floor.sink(at, dug);
+        self.surface_lowered((x, y), before, self.floor.bed(at));
+        self.floor.tall = true;
+        if let Some(t) = self.green.tufts.get_mut(at) { t.sort = crate::green::Sort::Bare; t.high = 0.; self.green.rev += 1; }
+        self.sim.dirty = true;
+        if sill.is_some_and(|h| self.floor.bed(at) - h < gem_matter::GRAIN / 4.) { self.surface_opens(at); }
         self.mounds_lie();
         None
+    }
+
+    /// Loose ground takes the cut before the floor underneath it. False means there was no heap.
+    pub(crate) fn heap_bitten(&mut self, at: usize, by: f32) -> Result<bool, &'static str> {
+        let f = &self.floor;
+        if f.tiles[at] != Tile::Floor || f.flags[at] & SOLID != 0 { return Ok(false); }
+        let (x, y) = (at as i32 % f.w, at as i32 / f.w);
+        let heaps = self.pools.tile(x, y).filter_map(|c| self.pools.place(c)).map(|k| self.pools.cells[k])
+            .filter(|c| rests(c.stuff).is_some()).collect::<Vec<_>>();
+        if heaps.is_empty() { return Ok(false); }
+        let spare = self.spoil_cells(at);
+        let mut moved = 0.;
+        for c in heaps {
+            let n = self.spoil(&spare, c.stuff, by.smaller(c.deep), Some((c.at, c.deep)));
+            if n <= 0. { continue; }
+            self.pools.draw(c.at, false, n);
+            moved += n;
+        }
+        if moved <= 0. { return Err("There is nowhere for the loose ground to go."); }
+        self.mounds_lie();
+        self.sim.dirty = true;
+        Ok(true)
+    }
+
+    fn spoil_cells(&self, at: usize) -> Vec<u32> {
+        let f = &self.floor;
+        let mut sides = f.beside(at).filter(|i| f.tiles[*i] == Tile::Floor && f.flags[*i] & SOLID == 0 && f.door_at[*i] < 0).collect::<Vec<_>>();
+        sides.sort_by(|a, b| f.ground[*a].against(&f.ground[*b]).then(a.cmp(b)));
+        sides.into_iter().flat_map(|i| self.pools.tile(i as i32 % f.w, i as i32 / f.w)).collect()
     }
 
     /// What came out of this thickness, in tiles of cut. Full layers are quantized once,

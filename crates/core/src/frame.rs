@@ -413,6 +413,7 @@ impl World {
         self.bay_out(tile);
         self.ground_learnt(tile, nearby);
         self.floor.unroof(tile);
+        self.sim.dirty = true;
         if let Some(k) = self.slab_falls(f.x, f.y, top, tile) { self.roof_rides(tile, k); }
         // What hung from it comes too.
         for r in self.building.rests.clone() {
@@ -447,6 +448,7 @@ fn hole(i: usize) -> f32 { HOLE.0 + (HOLE.1 - HOLE.0) * ((i as u32).wrapping_mul
 impl Floor {
     /// A tile has lost its ceiling, and there is broken stone and the dark over it. Whoever has a picture of the floor is told.
     pub(crate) fn unroof(&mut self, i: usize) {
+        self.tall = true;
         self.bares(i);
         // Where it is known what lies over it, that is what one sees.
         if let Some(h) = self.beds_open(i) { self.ceil[i] = h; self.opened.push(i); return; }

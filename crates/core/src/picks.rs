@@ -98,7 +98,7 @@ impl World {
     }
     fn floor_struck(&mut self, x: f32, y: f32, damage: i32) {
         let g = self.underfoot(x, y);
-        if g.wet.is_some() || self.pools.at(x, y).is_some_and(|(s, deep)| deep > 0.05 && (!self.floor.is_land() || gem_matter::bank::rests(s).is_none())) { return self.say("The water takes the blow."); }
+        if g.wet.is_some() || self.pools.at(x, y).is_some_and(|(s, deep)| deep > 0.05 && gem_matter::bank::rests(s).is_none()) { return self.say("The water takes the blow."); }
         let at = self.floor.idx(x, y);
         let covered = self.pools.at(x, y).is_some_and(|(s, _)| gem_matter::bank::rests(s).is_some());
         let of = if covered { g.stuff } else { self.floor.lining_at(at).or_else(|| self.soil_bed(at)).unwrap_or(g.stuff) };
@@ -109,13 +109,18 @@ impl World {
             if why == LINING { self.emit(Ev::Clang, x, y, 0.6); }
             return self.say(why);
         }
-        if self.floor.lining_at(at).is_some() && of.breaks() == Breaks::Rings { self.say("The point rings on the iron lining."); }
+        if !covered && self.floor.lining_at(at).is_some() && of.breaks() == Breaks::Rings { self.say("The point rings on the iron lining."); }
         self.rain(x, y, 0.3, 0.3, CRUMBS / 2);
     }
-    /// Takes a share of the floor's thickness. Where a lining lies below it, the rock thins only as far as the lining.
+    /// Moves a heap off the floor or takes a share of the floor's thickness. A lining limits how far the rock thins.
     pub(crate) fn floor_bitten(&mut self, at: usize, by: f32, nearby: crate::links::NearbyFloors<'_>) -> Option<&'static str> {
         if by <= 0. || self.links().hole_at(self.floor.place, (at as i32 % self.floor.w) as f32 + 0.5, (at as i32 / self.floor.w) as f32 + 0.5) { return None; }
         if self.floor.is_land() { return self.soil_bitten(at, by, nearby); }
+        match self.heap_bitten(at, by) {
+            Ok(true) => return None,
+            Err(why) => return Some(why),
+            Ok(false) => {}
+        }
         let slab = self.floor.things.iter().position(|t| t.kind == ThingKind::Slab && !t.gone && self.floor.idx(t.x, t.y) == at);
         let slab = match slab {
             Some(i) => i,
