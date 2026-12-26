@@ -1455,10 +1455,14 @@ impl World {
             self.emit(Ev::Toll, l.at.0, l.at.1, 1.);
             self.noise(l.at.0, l.at.1, crate::tuning::noise::BOMB, true);
         }
-        let share = (damage as f32 * bites(l.figure, l.body.skin.len() as f32) / l.body.left.max(1) as f32).smaller(1.);
+        // A pick that finds the stone still drives into it after the stone comes loose.
+        let picked = matches!(cut, Cut::Blade { .. }) && !s.rooted && s.moored == 0 && s.tie.is_none()
+            && gem_matter::bank::brittle(s.of) && self.digs() > 0.;
+        let bite = if picked { self.digs_into(s.of) } else { 1. };
+        let share = (bite * damage as f32 * bites(l.figure, l.body.skin.len() as f32) / l.body.left.max(1) as f32).smaller(1.);
         self.sim.pose.clone_from(&l.parts);
         let push = V(angle.cosine(), angle.sine(), 0.);
-        let edge = self.sim.edge.filter(|_| self.digs() > 0. && !s.rooted && s.moored == 0 && s.tie.is_none() && gem_matter::bank::brittle(s.of));
+        let edge = self.sim.edge.filter(|_| picked);
         self.carve(f, &mut l.body, &Blow { share, cut, push: (push.0, push.1), at: l.at, iron: false, built: true, apart: true, weight: 0, who: None }, |_| false);
         if let (Some((_, was)), Some((_, met))) = (edge, &mut self.sim.edge) { *met = was.larger(*met * crate::tuning::picks::LOOSE_WEAR); }
         self.noise(l.at.0, l.at.1, crate::tuning::noise::HIT, true);
