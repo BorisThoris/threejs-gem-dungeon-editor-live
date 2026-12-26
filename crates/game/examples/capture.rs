@@ -164,6 +164,7 @@ impl Reel {
     fn take(&mut self, s: &mut Studio) {
         if let Some((k, t)) = s.gfx.pour() { self.mic.pour(k, t); }
         let g = &s.game;
+        self.mic.speech(g.speech());
         self.mic.frame(g.world.as_ref(), g.shown_view(), &g.events, g.paused, 0.8, g.settings.music, 1. / self.fps, &mut self.heard);
         self.ff.stdin.as_mut().unwrap().write_all(&s.gfx.read_pixels().2).unwrap();
     }

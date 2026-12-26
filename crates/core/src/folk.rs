@@ -20,6 +20,8 @@ use crate::tuning::folk::*;
 use crate::tuning::{DT, OIL_MAX, OIL_MEASURE, gear::MENDS_AT};
 use gem_matter::Stuff;
 
+pub mod voice;
+
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Does { Works, Stands, Sleeps }
 /// From this hour until the next one's: where, what they turn to there, and what they do.
@@ -78,11 +80,10 @@ pub static OUTFITTER: Person = Person {
 };
 
 /// What one of them says to a stranger, and what they say when there is nothing to say. `who` counts along `PEOPLE`.
-pub(crate) fn folk_hello(_: &World, who: usize) -> String { PEOPLE[who].hello.into() }
-pub(crate) fn folk_idle(w: &World, who: usize) -> String {
+fn folk_idle(w: &World, who: usize) -> &'static str {
     let p = &PEOPLE[who];
     let all: Vec<&str> = p.idle.iter().copied().chain(p.later.iter().filter(|l| w.home.gone.len() >= l.0).map(|l| l.1)).collect();
-    all[(w.time as usize / 7 + w.ways.dives as usize) % all.len()].into()
+    all[(w.time as usize / 7 + w.ways.dives as usize) % all.len()]
 }
 
 pub fn person(kind: MobKind) -> Option<&'static Person> {
@@ -300,12 +301,15 @@ impl World {
         let Some(m) = self.mobs.iter().find(|m| m.id == id) else { return };
         if m.kind == OUTFITTER.kind {
             if m.mode != Mode::Idle { return; }
-            let line = if self.outfitter() { OUTFITTER.hello } else if self.player.arms.kit != 0 { OUTFITTER.idle[0] } else { "I fit delvers before their first descent. Keep what you have brought back." };
-            return self.say(format!("Marek: {line}"));
+            let line = if self.outfitter() { OUTFITTER.hello } else if self.player.arms.kit != 0 { OUTFITTER.idle[0] } else { voice::LAST_FITTING };
+            return self.folk_says(id, format!("Marek: {line}"), line);
         }
         let Some(who) = which(m.kind) else { return };
         let (p, r) = (&PEOPLE[who], self.home.folk[who]);
-        if !r.met { self.home.folk[who].met = true; let line = folk_hello(self, who); return self.say(line); }
+        if !r.met {
+            self.home.folk[who].met = true;
+            return self.folk_says(id, p.hello, p.hello);
+        }
         match self.folk_deal(p) {
             Some((_, n, true)) => {
                 p.pay(&mut self.player, n);
@@ -318,22 +322,34 @@ impl World {
                 self.home.folk[who].dealt = true;
                 // Given and got are written down together.
                 self.write_checkpoint();
-                self.say(format!("{} weighs out what the work takes, and hands back the rest.", p.name));
+                self.folk_says(id, format!("{} weighs out what the work takes, and hands back the rest.", p.name), p.done_voice());
             }
-            Some((what, n, false)) if r.told || self.home.last.is_none() => self.say(format!("\u{201c}I could {what}. It takes {n} grains of {}.\u{201d}", p.word)),
-            _ if !r.told && self.home.last.is_some() => { self.home.folk[who].told = true; let line = self.folk_news(r.dealt); self.say(line); }
-            _ => { let line = folk_idle(self, who); self.say(line); }
+            Some((what, n, false)) if r.told || self.home.last.is_none() => {
+                self.folk_says(id, format!("“I could {what}. It takes {n} grains of {}.”", p.word), p.offer_voice());
+            }
+            _ if !r.told && self.home.last.is_some() => {
+                self.home.folk[who].told = true;
+                let (line, words) = self.folk_news(r.dealt);
+                self.folk_says(id, line, words);
+            }
+            _ => { let line = folk_idle(self, who); self.folk_says(id, line, line); }
         }
     }
+
+    fn folk_says(&mut self, id: u32, notice: impl Into<String>, text: &'static str) {
+        self.say(notice);
+        if let Some(m) = self.mobs.iter().find(|m| m.id == id) { self.events.push(voice::reply(m, text, self.seated())); }
+    }
+
     /// What there is to say of the last dive. To whoever they have dealt with they say a little more.
-    fn folk_news(&self, dealt: bool) -> String {
+    fn folk_news(&self, dealt: bool) -> (String, &'static str) {
         let l = self.home.last.expect("asked for");
         let who = l.who.info().name.trim_start_matches("The ").to_lowercase();
         let floor = l.floor();
         match l.fate {
-            Fate::Lost => format!("\u{201c}A {who} went down before you, as far as {floor}. {}{}\u{201d}", self.home.gone.last().and_then(|g| g.by).map_or(String::new(), |s| ended(s) + " "), if dealt { "I left a light on. I still do." } else { "Nobody came up." }),
-            Fate::Out => format!("\u{201c}A {who} walked out of there with full pockets. {}\u{201d}", if dealt { "I had stopped counting on it." } else { "It can be done, then." }),
-            Fate::Back => format!("\u{201c}Back already? {}\u{201d}", if dealt { "Good. Sit down a minute." } else { "Most who come back up do it sooner than they say." }),
+            Fate::Lost => (format!("\u{201c}A {who} went down before you, as far as {floor}. {}{}\u{201d}", self.home.gone.last().and_then(|g| g.by).map_or(String::new(), |s| ended(s) + " "), if dealt { "I left a light on. I still do." } else { "Nobody came up." }), if dealt { voice::LOST_FRIEND } else { voice::LOST }),
+            Fate::Out => (format!("\u{201c}A {who} walked out of there with full pockets. {}\u{201d}", if dealt { "I had stopped counting on it." } else { "It can be done, then." }), if dealt { voice::OUT_FRIEND } else { voice::OUT }),
+            Fate::Back => (format!("\u{201c}Back already? {}\u{201d}", if dealt { "Good. Sit down a minute." } else { "Most who come back up do it sooner than they say." }), if dealt { voice::BACK_FRIEND } else { voice::BACK }),
         }
     }
 }

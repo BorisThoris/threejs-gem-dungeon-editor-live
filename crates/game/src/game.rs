@@ -60,7 +60,7 @@ pub struct Game {
     taken: i32, pub(crate) lab: bool, /// The inspector, and everything of the lab's.
     pub tools: Tools,
     /// Who listens to those who have words, for the player; and how many lines of theirs are in the records.
-    pub ears: Option<gem_talk::Ears>, spoken: usize,
+    pub ears: Option<gem_talk::Ears>, spoken: usize, yard_voice: crate::yard_voice::YardVoice,
     /// Whether runs are put on tape, and the one that is, or was last.
     taping: bool, tape: Option<Recorder>, /// The day whose dungeon this is, as long as the run counts.
     day: Option<u32>, /// The step of drawing that was found for this device, and the patience with it.
@@ -98,7 +98,7 @@ impl Game {
             #[cfg(not(target_arch = "wasm32"))]
             trace: None,
             home: gem_core::home::Home::from_text(&store.get("above")), store, saved, time: 0., owed: 0., held: 0., pending: Input::default(), over: false, due: false, since: 0., no_room: false, writes: None, exact: false, hub: false, signs: 0, begins: None, dives: 0, taken: 0, lab: false, tools: Tools::default(),
-            waiting: None, taping: false, tape: None, day: None, ears: None, spoken: 0, step, below, others: vec![],
+            waiting: None, taping: false, tape: None, day: None, ears: None, spoken: 0, yard_voice: Default::default(), step, below, others: vec![],
         }
     }
 
@@ -153,6 +153,7 @@ impl Game {
         // The same floor again is not the one that has been drawn on.
         if let Some(was) = &self.world { w.floor.comes_after(&was.floor); }
         self.tools.rest();
+        self.yard_voice = Default::default();
         (self.tape, self.day) = (None, None);
         (self.dives, self.taken) = (w.ways.dives, w.stats.taken);
         self.view = View { yaw: w.player.face, pitch: w.save_look() };
@@ -307,7 +308,7 @@ impl Game {
             && (hands.input.use_ && w.looking_at_outfitter() || hands.input.bag || hands.press.inventory));
         if outfits {
             if let Some(m) = self.world.as_ref().and_then(|w| w.mobs.iter().find(|m| m.kind == gem_core::map::MobKind::Outfitter)) {
-                self.events.push(Event { kind: Ev::Speaks, x: m.x, y: m.y, h: 1.5, n: 49., ..Default::default() });
+                self.events.push(gem_core::folk::voice::reply(m, gem_core::folk::OUTFITTER.hello, self.world.as_ref().unwrap().seated()));
             }
             self.ui.open_outfits();
             self.paused = true;
@@ -328,8 +329,12 @@ impl Game {
             return;
         }
         if let Some(w) = &mut self.world { self.ui.events(w, &self.events); }
+        self.yard_voice.tick(self.world.as_ref(), &self.events, f64::from(self.time), self.paused, outfits);
         let panel = self.panel();
-        let speech = self.world.as_ref().and_then(|w| Some((w, self.ears.as_ref()?.now(w)?))).map(|(w, (l, at))| gem_ui::Speech { who: l.who.name(), text: &l.text, near: (at.0 - w.player.x).hypot(at.1 - w.player.y) < 8. });
+        let speech = self.world.as_ref().and_then(|w| self.yard_voice.subtitle(w, f64::from(self.time)).or_else(|| {
+            let (l, at) = self.ears.as_ref()?.now(w)?;
+            Some(gem_ui::Speech { who: l.who.name(), text: &l.text, near: (at.0 - w.player.x).hypot(at.1 - w.player.y) < 8. })
+        }));
         let ctx = Ctx {
             w: hands.ui.0, h: hands.ui.1, time: self.time, dt, press: Press { inventory: !packing && hands.press.inventory, ..hands.press }, device: hands.device, world: self.world.as_ref(), paused: self.paused, view: self.shown_view(), records: &self.records,
             can_resume: !self.saved.is_empty(), version: env!("GEM_VERSION"), key_name: hands.key_name, to_screen: hands.to_ui, can_exit: cfg!(not(target_arch = "wasm32")), panel: panel.as_ref(), tools: self.may_look(), speech,
@@ -650,7 +655,17 @@ fn still_down(p: &Input, press: &Press, held: bool) -> Input {
     Input { mx: p.mx, my: p.my, aim: p.aim, pitch: p.pitch, sprint: p.sprint, attack: press.blow && held, combat: press.combat && held, offhand: press.offhand && held, offhand_draw: p.offhand_draw && press.offhand && held, heavy: press.heavy && held, power: press.power && held, ..Input::default() }
 }
 /// What is said just now, to be heard.
-fn voiced(e: &gem_talk::Ears) -> impl Iterator<Item = Event> { e.voice.iter().map(|s| Event { kind: Ev::Speaks, x: s.x, y: s.y, n: s.note, h: 1.5, ..Event::default() }) }
+impl Game {
+    pub fn speech(&self) -> Option<gem_audio::speech::Speech> {
+        let w = self.world.as_ref().filter(|w| w.phase == Phase::Play)?;
+        if w.is_above() { return self.yard_voice.audio(w, f64::from(self.time)); }
+        let (line, (x, y)) = self.ears.as_ref()?.now(w)?;
+        let (piece, starts) = line.piece_at(f64::from(w.time))?;
+        let clip = gem_audio::speech::Clip::find(line.who.name(), gem_core::rng::hash(piece))?;
+        Some(gem_audio::speech::Speech { clip, starts, elapsed: f64::from(w.time) - starts, x, y, over_menu: false })
+    }
+}
+fn voiced(e: &gem_talk::Ears) -> impl Iterator<Item = Event> { e.voice.iter().filter(|s| gem_audio::speech::Clip::find(s.who.name(), s.piece).is_none()).map(|s| Event { kind: Ev::Speaks, x: s.x, y: s.y, n: s.note, h: 1.5, ..Event::default() }) }
 
 /// Thumbs are not mice: a blow or a ball bends a few degrees towards whatever is nearly in front.
 fn assist(w: &World, yaw: f32) -> f32 {
@@ -728,6 +743,61 @@ mod tests {
     }
 
     #[test]
+    fn courtyard_residents_speak_on_arrival_and_when_asked() {
+        use gem_core::folk::{OUTFITTER, PEOPLE, voice};
+        let atlas = gem_art::Atlas::load();
+        for seed in [5, 23, 71] {
+            let mut g = Game::new(&atlas, Store::Nowhere);
+            g.hub = true;
+            g.start(Delver::Vagrant, Some(seed));
+            g.frame(DT, &hands(Input::default(), (0., 0.)));
+            let w = g.world.as_ref().unwrap();
+            assert!(w.is_above());
+            assert_eq!(g.yard_voice.subtitle(w, f64::from(g.time)).unwrap().who, "Marek", "{seed}");
+            let words = g.speech().expect("Marek greets a new delver");
+            if seed == 5 {
+                let render = |speech| {
+                    let mut r = gem_audio::Recorder::new(48000, 1);
+                    let mut samples = vec![];
+                    r.speech(speech);
+                    r.frame(Some(w), g.view, &[], false, 1., 0., 0.9, &mut samples);
+                    samples
+                };
+                let (spoken, quiet) = (render(Some(words)), render(None));
+                let difference = spoken.iter().zip(quiet).map(|(a, b)| (a - b).abs()).fold(0., f32::max);
+                assert!(difference > 0.01, "Marek should be audible from the start, difference {difference}");
+            }
+        }
+        let mut g = Game::new(&atlas, Store::Nowhere);
+        g.hub = true;
+        g.start(Delver::Vagrant, Some(5));
+        for who in PEOPLE.iter().chain([&OUTFITTER]) {
+            g.yard_voice = Default::default();
+            let w = g.world.as_mut().unwrap();
+            let m = w.mobs.iter().find(|m| m.kind == who.kind).expect("a resident in the yard");
+            let (x, y) = (m.x, m.y);
+            let near = [1.35, 1.8, 2.15, 0.9].into_iter().flat_map(|reach| (0..16).map(move |n| {
+                let (s, c) = (n as f32 * std::f32::consts::TAU / 16.).sin_cos();
+                (x + c * reach, y + s * reach)
+            })).find(|&(a, b)| w.floor.flags[w.floor.idx(a, b)] & gem_core::map::SOLID == 0
+                && gem_core::nav::clear(&w.floor, a, b, x, y, false)
+                && (w.floor.ground_at(a, b) - w.floor.ground_at(x, y)).abs() < 0.42)
+                .unwrap_or_else(|| panic!("no place to approach {} at ({x}, {y}), height {}", who.name, w.floor.ground_at(x, y)));
+            w.lab_stand(near.0, near.1);
+            g.view.yaw = (y - near.1).atan2(x - near.0);
+            g.frame(DT, &hands(Input::default(), (0., 0.)));
+            let w = g.world.as_ref().unwrap();
+            assert_eq!(g.yard_voice.subtitle(w, f64::from(g.time)).unwrap().who, who.name);
+            assert!(g.speech().is_some());
+            if who.kind == OUTFITTER.kind { continue; }
+            g.frame(DT, &hands(Input { use_: true, ..Default::default() }, (0., 0.)));
+            let w = g.world.as_ref().unwrap();
+            assert!(g.events.iter().any(|e| voice::heard(w, e).is_some_and(|(p, _)| p.kind == who.kind)), "Use reached {}", who.name);
+            assert_eq!(g.yard_voice.subtitle(w, f64::from(g.time)).unwrap().text, voice::words(who.hello));
+        }
+    }
+
+    #[test]
     fn speaking_to_marek_opens_his_offers_and_accepting_reveals_gear() {
         let mut g = Game::new(&gem_art::Atlas::load(), Store::Nowhere);
         let mut w = World::above(5, Delver::Vagrant);
@@ -740,6 +810,7 @@ mod tests {
         assert!(g.world.as_ref().unwrap().looking_at_outfitter());
         g.frame(1. / 60., &hands(Input { use_: true, ..Default::default() }, (0., 0.)));
         assert!(g.paused);
+        assert!(g.speech().is_some_and(|s| s.over_menu));
         assert_eq!(g.out.screen, gem_ui::Screen::Satchel);
         assert_eq!(g.world.as_ref().unwrap().player.arms.kit, 0);
         g.act(Action::Bench(25));
@@ -747,6 +818,7 @@ mod tests {
         assert_eq!(g.world.as_ref().unwrap().player.weapon, Weapon::Spear);
         assert!(g.events.iter().any(|e| e.kind == Ev::Outfit && (e.x, e.y) == gem_core::land::FITTING));
         assert!(!g.paused);
+        assert_eq!(g.yard_voice.subtitle(g.world.as_ref().unwrap(), f64::from(g.time)).unwrap().text, gem_core::folk::voice::FITTED);
     }
 
     #[test]

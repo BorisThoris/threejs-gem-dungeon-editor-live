@@ -1,4 +1,4 @@
-//! Every sound in Gem Dungeon, made from nothing: no samples, no files.
+//! The sound of Gem Dungeon: synthesis for the world and recorded words for those who speak.
 //!
 //! `Sound` is the game's end: give it the world and its events once a frame. `Audio` is the instrument at the other
 //! end of a lock-free queue, and renders just as well into a file. In between, `scene` turns a world into what can be
@@ -24,6 +24,7 @@ pub mod touch;
 pub mod shower;
 pub mod scene;
 pub mod score;
+pub mod speech;
 pub mod voice;
 
 pub use mixer::{Audio, Cmd};
@@ -39,10 +40,11 @@ pub struct Listener { ears: Ears, /// When each kind last sounded, by `Ev as usi
     purse: Option<(f32, f32, f32, f32)>, /// Pieces of things that have come down.
     heap: heap::Heap, /// And that have come apart.
     breaking: heap::Heap, /// How near the last syllable was, and seconds since.
-    speech: (f32, f32) }
+    speech: (f32, f32), voice: Option<speech::Speech> }
 /// Seconds after a syllable for which somebody is still speaking, and that it then takes to be over.
 const SPEAKS: (f32, f32) = (0.35, 0.5);
 impl Listener {
+    pub fn speech(&mut self, voice: Option<speech::Speech>) { self.voice = voice; }
     /// Sounds with the next frame, so that the very first pour finds the instrument awake and its volume known.
     pub fn pour(&mut self, kind: u8, seconds: f32) { self.pour = Some((kind, seconds)); }
     pub fn frame(&mut self, world: Option<&World>, view: View, events: &[Event], paused: bool, volume: f32, music: f32, dt: f32, mut send: impl FnMut(Cmd)) {
@@ -50,10 +52,16 @@ impl Listener {
         let mut scene = world.map_or_else(Scene::empty, |w| listen(w, view, &mut self.ears, dt));
         (scene.paused, scene.volume, scene.music) = (paused, volume, music);
         self.speech.1 += dt;
-        if let Some(w) = world { for e in events.iter().filter(|e| e.kind == Ev::Speaks) { self.speech = (self.ears.hear(&w.floor, e.x, e.y, patches::manner(Ev::Speaks).reach).gain.min(1.), 0.); } } else { self.speech.0 = 0.; }
+        if let Some(w) = world { for e in events.iter().filter(|e| e.kind == Ev::Speaks && e.mob.is_none()) { self.speech = (self.ears.hear(&w.floor, e.x, e.y, patches::manner(Ev::Speaks).reach).gain.min(1.), 0.); } } else { self.speech.0 = 0.; }
         scene.speech = self.speech.0 * (1. - (self.speech.1 - SPEAKS.0) / SPEAKS.1).clamp(0., 1.);
+        let voice = self.voice.take().zip(world).map(|(voice, w)| {
+            let at = self.ears.hear_at(&w.floor, voice.x, voice.y, 1.5, patches::manner(Ev::Speaks).reach);
+            scene.speech = scene.speech.max(at.gain.min(1.));
+            (voice, at)
+        });
         // The scene first: a gem's chord is built on the alarm it has just caused.
         send(Cmd::Scene(scene));
+        send(Cmd::Speech(voice));
         if let Some((kind, s)) = self.pour.take() { send(Cmd::Pour(kind, s)); }
         // Grains arrive a few a step for as long as there are any, and are heard a handful at a time.
         for e in events.iter().filter(|e| e.kind == Ev::Unravel) {
@@ -76,6 +84,7 @@ impl Listener {
             if let Some((t, at)) = slides { send(Cmd::Play { ev: Ev::PieceDown, n: t.pack(), at }); }
         } else { (self.heap, self.breaking) = Default::default(); }
         for e in events.iter().filter(|e| !matches!(e.kind, Ev::Unravel | Ev::Grain | Ev::PieceDown | Ev::ComesApart)).chain(&handful) {
+            if e.kind == Ev::Speaks && e.mob.is_some() { continue; }
             let heard_as_kick = e.kind == Ev::Hit && e.cells & gem_core::blow::Met::HEARD_AS_KICK != 0;
             if heard_as_kick || e.kind == Ev::Kick && e.cells == 0 { continue; }
             let m = patches::manner(e.kind);
@@ -103,6 +112,7 @@ impl Listener {
 pub struct Sound { out: Option<output::Output>, wanted: bool, retry: f32, tries: u32, seed: u32, ears: Listener }
 impl Default for Sound { fn default() -> Self { Self::new() } }
 impl Sound {
+    pub fn speech(&mut self, voice: Option<speech::Speech>) { self.ears.speech(voice); }
     pub fn new() -> Sound { Sound { out: None, wanted: false, retry: 0., tries: 0, seed: 0x6e3, ears: Listener::default() } }
     /// Call from the first key, click or button: browsers allow no sound before one. Later calls do nothing.
     pub fn start(&mut self) {
@@ -138,6 +148,7 @@ impl Sound {
 /// frame, for captures and tests. Same seed, same frames, same samples.
 pub struct Recorder { ears: Listener, audio: Audio, rate: f32, owed: f32 }
 impl Recorder {
+    pub fn speech(&mut self, voice: Option<speech::Speech>) { self.ears.speech(voice); }
     pub fn new(sample_rate: u32, seed: u32) -> Recorder { Recorder { ears: Listener::default(), audio: Audio::new(sample_rate as f32, seed), rate: sample_rate as f32, owed: 0. } }
     pub fn frame(&mut self, world: Option<&World>, view: View, events: &[Event], paused: bool, volume: f32, music: f32, dt: f32, out: &mut Vec<f32>) {
         let audio = &mut self.audio;

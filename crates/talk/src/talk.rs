@@ -59,6 +59,17 @@ impl Line {
     /// When a letter is spoken, and how many letters have been by some time.
     pub fn when(&self, letter: usize) -> f64 { self.starts().filter(|s| s.1 <= letter).last().map_or(self.at, |(t, i, _)| t + LEAD + (letter - i) as f64 / RATE) }
     pub fn spoken(&self, t: f64) -> usize { self.starts().filter(|s| s.0 <= t).last().map_or(0, |(at, i, n)| i + (((t - at - LEAD).max(0.) * RATE) as usize).min(n)) }
+    /// Which piece has the turn now, and when its words begin.
+    pub fn piece_at(&self, t: f64) -> Option<(&str, f64)> {
+        if t < self.at || t >= self.end { return None; }
+        let mut at = self.at;
+        for piece in &self.pieces {
+            let end = at + takes(piece.chars().count());
+            if t < end { return Some((piece, at + LEAD)); }
+            at = end + JOIN;
+        }
+        None
+    }
     pub fn lie(&self) -> bool { !RULES[self.rule].row.lie.is_empty() } pub fn id(&self) -> &'static str { &RULES[self.rule].id }
 }
 /// Seconds for a piece of so many letters.

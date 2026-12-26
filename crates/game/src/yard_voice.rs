@@ -1,0 +1,77 @@
+//! A visitor hears each resident once on coming close, and hears answers whenever they speak to one.
+
+use gem_audio::speech::{Clip, Speech};
+use gem_core::folk::{OUTFITTER, Person, person, voice};
+use gem_core::rng::hash;
+use gem_core::{Ev, Event, Mob, Mode, Phase, World};
+
+const BESIDE: f32 = 6.;
+const FAR: f32 = 14.;
+const WAIT: f64 = 0.65;
+
+#[derive(Default)]
+pub(crate) struct YardVoice {
+    visit: Option<(u32, u32, u32, gem_core::places::PlaceId)>,
+    greeted: Vec<gem_core::map::MobKind>,
+    line: Option<Line>,
+    after: f64,
+}
+
+struct Line { who: &'static Person, text: &'static str, clip: Clip, at: f64, end: f64, over_menu: bool }
+
+fn can_speak(m: &Mob) -> bool {
+    !m.gone && !matches!(m.mode, Mode::Sleep | Mode::Flee | Mode::Stagger | Mode::Down | Mode::Dead)
+}
+
+impl YardVoice {
+    pub fn tick(&mut self, world: Option<&World>, events: &[Event], now: f64, paused: bool, fitting: bool) {
+        let Some(w) = world.filter(|w| w.is_above() && w.phase == Phase::Play) else { *self = Self::default(); return; };
+        let visit = (w.seed, w.cycle, w.ways.dives, w.floor.place);
+        if self.visit != Some(visit) { *self = Self { visit: Some(visit), ..Self::default() }; }
+        let reply = events.iter().rev().find_map(|e| {
+            if e.kind == Ev::Outfit && e.cells == w.seated() as u64 { Some((&OUTFITTER, voice::FITTED)) }
+            else { voice::heard(w, e) }
+        });
+        if let Some((who, text)) = reply {
+            self.say(who, text, now, fitting);
+            return;
+        }
+        if paused || self.after > now { return; }
+        let returning = w.ways.dives > 0;
+        if let Some((who, _)) = w.mobs.iter().filter(|m| can_speak(m) && !self.greeted.contains(&m.kind)).filter_map(|m| {
+            let who = person(m.kind)?;
+            let p = &w.player;
+            let d = (m.x - p.x).hypot(m.y - p.y);
+            // Marek calls across the entrance, even if the player is still looking up the road.
+            (d <= BESIDE && (who.kind == OUTFITTER.kind || gem_core::nav::clear(&w.floor, p.x, p.y, m.x, m.y, false))).then_some((who, d))
+        }).min_by(|a, b| a.1.total_cmp(&b.1)) {
+            self.say(who, who.greeting(returning), now, false);
+        }
+    }
+
+    fn say(&mut self, who: &'static Person, text: &'static str, now: f64, over_menu: bool) {
+        if self.line.as_ref().is_some_and(|l| l.who.kind == who.kind && l.text == text && l.end > now) { return; }
+        let Some(clip) = Clip::find(who.name, hash(text)) else { return; };
+        let end = now + clip.seconds() + 0.24;
+        self.line = Some(Line { who, text, clip, at: now, end, over_menu });
+        self.after = end + WAIT;
+        if !self.greeted.contains(&who.kind) { self.greeted.push(who.kind); }
+    }
+
+    fn current<'a>(&self, w: &'a World, now: f64) -> Option<(&Line, &'a Mob, f32)> {
+        let l = self.line.as_ref().filter(|l| w.is_above() && w.phase == Phase::Play && now < l.end)?;
+        let m = w.mobs.iter().find(|m| m.kind == l.who.kind && can_speak(m))?;
+        let d = (m.x - w.player.x).hypot(m.y - w.player.y);
+        (d <= FAR).then_some((l, m, d))
+    }
+
+    pub fn audio(&self, w: &World, now: f64) -> Option<Speech> {
+        let (l, m, _) = self.current(w, now)?;
+        Some(Speech { clip: l.clip, starts: l.at, elapsed: now - l.at, x: m.x, y: m.y, over_menu: l.over_menu })
+    }
+
+    pub fn subtitle(&self, w: &World, now: f64) -> Option<gem_ui::Speech<'_>> {
+        let (l, _, d) = self.current(w, now)?;
+        Some(gem_ui::Speech { who: l.who.name, text: l.text, near: d < BESIDE })
+    }
+}
