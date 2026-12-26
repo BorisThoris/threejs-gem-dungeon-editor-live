@@ -1,6 +1,7 @@
 //! An old engine. A hand lever on the wall drives a strip of iron which turns away from
 //! the wall under a valve. Only what runs out of the pipe, or another conductor, bridges it.
 use super::*;
+use gem_matter::same::Same;
 
 impl Dresser<'_> {
     pub(super) fn machine(&mut self, r: usize) -> Filled {
