@@ -287,7 +287,7 @@ impl Hands {
         // The arm goes out of its way to what the blow is meant for, as the rules have it, and comes back; what stops it throws it back.
         let goes = if gun || t >= whole { 0. } else if t < wind { smooth(t / wind) } else { 1. - smooth(((t - wind) / recover * 7. / 4. - 1.).clamp(0., 1.)) };
         let cam = &cam.turned(p.swing.lean.0 * goes, p.swing.lean.1 * goes);
-        let u = if act == Do::Attack && !gun && p.swing.bounces() && t > p.swing.met {
+        let u = if matches!(act, Do::Attack | Do::Open | Do::Stir | Do::Dive) && !gun && p.swing.bounces() && t > p.swing.met {
             // The same way back that it came, fast at first.
             let (met, k) = (if p.swing.met < wind { p.swing.met / wind * 3. / 7. } else { 3. / 7. + (p.swing.met - wind) / recover * 4. / 7. }, ((t - p.swing.met) / (whole - p.swing.met).max(0.1)).min(1.));
             met * (1. - k).powi(3)

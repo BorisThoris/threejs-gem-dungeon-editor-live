@@ -423,6 +423,22 @@ fn lab(s: &mut Studio, dir: &str, text: &str) {
             "counterweight" => world.lab_counterweight(),
             // In the player's hand, or `shield guards`: in everybody's.
             "shield" => if w.get(1) == Some(&"guards") { let of: Vec<u32> = world.mobs.iter().map(|m| m.id).collect(); for id in of { world.lab_shield(Some(id)); } } else { world.lab_shield(None) },
+            "shield-left" | "shield-right" => {
+                let hand = if w[0] == "shield-left" { gem_core::wield::Hand::Left } else { gem_core::wield::Hand::Right };
+                if world.player.gear.shield_in(hand).is_none() {
+                    world.lab_shield(None);
+                }
+                let said = world.ready_shield_in(hand);
+                assert!(said.is_empty(), "{said}");
+                secs = 0.6;
+            }
+            "torch" => {
+                let p = &world.player;
+                let x = p.x + 0.5 * p.face.cos();
+                let y = p.y + 0.5 * p.face.sin();
+                world.floor.add_thing(gem_core::map::ThingKind::Torch, x, y, world.floor.room_of(x, y).max(0) as usize);
+                (secs, input.use_) = (gem_core::tuning::DT, true);
+            }
             "snap" => world.lab_worn_out(),
             "pick" => world.lab_pick(),
             "found" => { let f = *gem_matter::Figure::ALL.iter().find(|f| format!("{f:?}") == w[1]).expect("a figure"); world.lab_found(f, (n(2), n(3)), n(4), n(5)); }

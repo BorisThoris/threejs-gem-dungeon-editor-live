@@ -25,6 +25,10 @@ WebAssembly for the browser (WebGPU, or WebGL 2 where there is none).
 | Work ether: tap to use, hold for the next power | C | RB |
 | Mark a room, drop a key | G, X | hold right stick click, left stick click |
 
+Choose **Equip L** or **Equip R** in Arms and Runes to put a weapon in either hand. Each hand has its own recovery.
+A shield's hand button raises or lowers it. Pick up wall torches with Use and tend each flame with its hand button.
+You can carry two shields or two torches. A lit torch can relight the one in your other hand.
+
 Press Tab to switch from the corner map to a see-through map, then hide it, then bring it back. Play continues.
 The turquoise arrow points where you look. The white dot is your aim. For the full map and its key, choose Map in the pause menu.
 

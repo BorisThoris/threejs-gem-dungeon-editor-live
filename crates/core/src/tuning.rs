@@ -3750,6 +3750,7 @@ pub mod contact {
     pub const GASH: f32 = 0.5;
     /// Of how much of it stopped a blow is thrown back.
     pub const BOUNCES: f32 = 0.35;
+    pub const GUARD_REBUFF: f32 = 0.75;
     /// How far under where one looks the blade goes through; how much of whoever is struck is too low, and too high, to be aimed at; how wide they
     /// are; and how far up or down an arm goes out of its way, in radians.
     pub const UNDER: f32 = 0.16; pub const SHINS: f32 = 0.3; pub const CROWN: f32 = 0.14; pub const WIDE: f32 = 0.16; pub const LEANS: f32 = 1.1;

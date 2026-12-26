@@ -168,33 +168,51 @@ impl Ui {
         let well = r(x, y + 5., 40., 28.);
         pen.nine(Nine::Well, well, WHITE);
         let made = p.loot.get(p.weapon);
-        pen.whole(self.art.held(&p.gear, p.weapon), well.inset(2.), crate::armory::tint(made, if recovering(w, false) > 0. { [150, 140, 150, 255] } else { WHITE }));
-        if let Some(m) = made {
-            let [rune, green, blue] = m.inlay();
-            for i in 0..m.tier() {
-                pen.rect(r(well.x + 3. + i as f32 * 5., well.bottom() - 3., 4., 2.), if m.enchant() != 0 { [rune, green, blue, 255] } else { GOLD });
-            }
-        }
+        use gem_core::wield::Hand;
         let live = p.weapon.info().balls > 0;
-        // How much edge is left on it, once some is gone.
-        let dull = p.gear.dull[p.weapon as usize];
-        let bound = (p.gear.bound.edges[p.weapon as usize], p.gear.bound.coats[p.weapon as usize]);
-        if let (Some(e), false) = (bound.0, live) {
-            // What is bound over it goes first.
-            let long = (32. * e.left as f32 / EDGE_TAKES as f32).ceil().min(32.);
-            let c = edge_rgb(e.stuff);
-            pen.rect(r(well.x + 3., well.bottom() - 6., 34., 4.), INK);
-            pen.rect(r(well.x + 4., well.bottom() - 5., long, 2.), [c[0], c[1], c[2], 255]);
-            pen.icon(crate::forge::sign(e.stuff), well.right() - 10., well.y + 3.);
-        } else if !live && dull > 0. {
-            pen.rect(r(well.x + 3., well.bottom() - 5., 34., 3.), INK);
-            pen.rect(r(well.x + 4., well.bottom() - 4., 32., 1.), [110, 40, 40, 255]);
-            pen.rect(r(well.x + 4., well.bottom() - 4., (32. * (1. - dull)).round(), 1.), if dull >= MENDS_AT { ORANGE } else { PALE });
-        }
-        // What it is wet with, and a notch for each blow that is good for.
-        if let (Some(k), false) = (bound.1, live) {
-            pen.icon(crate::forge::sign(k.stuff), well.x + 3., well.y + 3.);
-            for i in 0..k.left { let at = r(well.x + 13. + i as f32 * 3., well.y + 4., 1., 5.); pen.rect(at.inset(-1.), INK); pen.rect(at, PALE); }
+        let shield = |h| p.shield_selected(h) || p.gear.shield_in(h).is_some() && p.shield_free(h);
+        let split = p.visible_weapon_in(Hand::Left).is_some() || Hand::ALL.into_iter().any(|h| p.torch_selected(h) || shield(h));
+        if split {
+            for (i, h) in [Hand::Left, Hand::Right].into_iter().enumerate() {
+                let at = r(well.x + 2. + i as f32 * 18., well.y + 2., 18., 23.);
+                let held = r(at.x, at.y, at.w, 14.);
+                if let Some(a) = p.visible_weapon_in(h) {
+                    pen.whole(self.art.held(&p.gear, a), held, crate::armory::tint(p.loot.get(a), WHITE));
+                } else if let Some(t) = p.gear.torch_in(h).filter(|_| p.torch_selected(h)) {
+                    pen.sprite_mid(self.art.torch[0], held, if t.lit { WHITE } else { DIM });
+                } else if shield(h) {
+                    pen.icon_mid(Icon::Guard, held, if p.shield_lowered(h) { DIM } else { WHITE });
+                }
+                pen.line(r(at.x, at.y + 15., at.w, 8.), Al::Mid, if h == Hand::Left { "L" } else { "R" }, TEXT, On::Shade);
+            }
+        } else {
+            pen.whole(self.art.held(&p.gear, p.weapon), well.inset(2.), crate::armory::tint(made, if recovering(w, false) > 0. { [150, 140, 150, 255] } else { WHITE }));
+            if let Some(m) = made {
+                let [rune, green, blue] = m.inlay();
+                for i in 0..m.tier() {
+                    pen.rect(r(well.x + 3. + i as f32 * 5., well.bottom() - 3., 4., 2.), if m.enchant() != 0 { [rune, green, blue, 255] } else { GOLD });
+                }
+            }
+            // How much edge is left on it, once some is gone.
+            let dull = p.gear.dull[p.weapon as usize];
+            let bound = (p.gear.bound.edges[p.weapon as usize], p.gear.bound.coats[p.weapon as usize]);
+            if let (Some(e), false) = (bound.0, live) {
+                // What is bound over it goes first.
+                let long = (32. * e.left as f32 / EDGE_TAKES as f32).ceil().min(32.);
+                let c = edge_rgb(e.stuff);
+                pen.rect(r(well.x + 3., well.bottom() - 6., 34., 4.), INK);
+                pen.rect(r(well.x + 4., well.bottom() - 5., long, 2.), [c[0], c[1], c[2], 255]);
+                pen.icon(crate::forge::sign(e.stuff), well.right() - 10., well.y + 3.);
+            } else if !live && dull > 0. {
+                pen.rect(r(well.x + 3., well.bottom() - 5., 34., 3.), INK);
+                pen.rect(r(well.x + 4., well.bottom() - 4., 32., 1.), [110, 40, 40, 255]);
+                pen.rect(r(well.x + 4., well.bottom() - 4., (32. * (1. - dull)).round(), 1.), if dull >= MENDS_AT { ORANGE } else { PALE });
+            }
+            // What it is wet with, and a notch for each blow that is good for.
+            if let (Some(k), false) = (bound.1, live) {
+                pen.icon(crate::forge::sign(k.stuff), well.x + 3., well.y + 3.);
+                for i in 0..k.left { let at = r(well.x + 13. + i as f32 * 3., well.y + 4., 1., 5.); pen.rect(at.inset(-1.), INK); pen.rect(at, PALE); }
+            }
         }
         if p.weapon == Weapon::Bow {
             pen.line(r(x + 45., y + 6., 53., 11.), Al::Left, &format!("{} shafts", p.arms.arrows), PALE, On::Shade);

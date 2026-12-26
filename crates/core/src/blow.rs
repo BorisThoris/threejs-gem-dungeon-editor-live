@@ -43,8 +43,14 @@ impl World {
             _ if mine => {
                 let (weight, by) = p.found().map_or_else(|| weighed(p.weapon), |k| k.weighs());
                 // Round as far as its arc, or straight out, in the time it takes to come.
-                let way = w.reach * (2. * w.arc.to_radians()).larger(1.);
-                (if p.loot.get(p.weapon).is_some() { self.blade_is() } else { by }, energy(weight * self.heft() * p.handling().mass, way / (w.windup + COMES)))
+                let (reach, arc) = if p.arms.heavy {
+                    let (_, _, reach, arc, _) = crate::tuning::arms::stroke(p.weapon);
+                    let s = p.handling();
+                    (reach * s.reach, arc * s.arc)
+                } else { (w.reach, w.arc) };
+                let way = reach * (2. * arc.to_radians()).larger(1.);
+                let wind = if p.arms.heavy || p.arms.quick { p.swing_times().0 } else { w.windup };
+                (if p.loot.get(p.weapon).is_some() { self.blade_is() } else { by }, energy(weight * self.heft() * p.handling().mass, way / (wind + COMES)))
             }
             Cut::None => (Stuff::Flesh, HAND),
             _ => (Stuff::Iron, energy(HARM.0 * damage.clamp(1, 8) as f32, HARM.1)),

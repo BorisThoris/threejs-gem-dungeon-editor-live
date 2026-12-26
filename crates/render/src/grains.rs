@@ -288,11 +288,6 @@ impl Grains {
         self.one = one;
         fire
     }
-    /// The same of any figure, its parts posed where `arm` has its hand, and fitted into the view as that is.
-    pub fn held_as(&mut self, arm: Figure, f: Figure, body: &Body, one: &[Part], shift: V, cam: &crate::camera::Camera, glow: f32, hot: f32) -> Option<(f32, f32)> {
-        self.held_as_on(arm, f, body, one, shift, cam, glow, hot, false)
-    }
-
     pub fn held_as_on(&mut self, arm: Figure, f: Figure, body: &Body, one: &[Part], shift: V, cam: &crate::camera::Camera, glow: f32, hot: f32, left: bool) -> Option<(f32, f32)> {
         let fit = crate::hands::Fit::of(arm, cam.tan);
         let side = if left { -1. } else { 1. };
