@@ -573,7 +573,8 @@ impl World {
         let shy = |i: usize, off: f32| crate::blows::shies(thrust, &slots[i], &skin[i], off);
         s.order.clear();
         // The same for one so big that no blow goes through it.
-        let big = gem_matter::bulky(f);
+        let (big, solid) = (gem_matter::bulky(f), anatomy(f).hard);
+        let hammer = self.hammers();
         let held = (0..skin.len()).filter(|i| skin[*i].held);
         match cut {
             Cut::None => {}
@@ -591,7 +592,22 @@ impl World {
                 s.order.extend(held.map(|i| { let d = less(at(i), hit); let up = flat.map_or(0., |n| dot(d, n)); rank(dot(d, d) + thin * up * up, i) }));
             }
             // An edge that is known to have met it there goes in there.
-            Cut::Blade { eye, normal } if self.sim.touch.is_some() => { let t = self.sim.touch.unwrap(); s.order.extend(held.map(|i| rank(crate::contact::wedge(&t, eye, normal, at(i)), i))); }
+            Cut::Blade { eye, normal } if self.sim.touch.is_some() => {
+                let t = self.sim.touch.unwrap();
+                // An edge that does not crack sound stone chips the surface before reaching whatever lies underneath.
+                let resist = if solid && share < 1. && !hammer {
+                    let near = |i| { let v = at(i) - t.at; v.dot(v) };
+                    held.clone().min_by(|&a, &b| near(a).against(&near(b))).map_or(0., |i| {
+                        let r = skin[i].stuff.row();
+                        if skin[i].frail == 0 && (r.cracks == 0 || blow.weight < r.cracks) { (r.edge - 1.).larger(0.) } else { 0. }
+                    })
+                } else { 0. };
+                let wedge = |v| crate::contact::wedge(&t, eye, normal, v);
+                if resist > 0. {
+                    let inward = (t.at - eye).norm() * resist;
+                    s.order.extend(held.map(|i| { let v = at(i); rank(wedge(v) + (v - t.at).dot(inward).larger(0.), i) }));
+                } else { s.order.extend(held.map(|i| rank(wedge(at(i)), i))); }
+            }
             Cut::Blade { eye, normal } => { let side = if (heart - eye).dot(normal) >= 0. { 1. } else { -1. }; s.order.extend(held.map(|i| rank(dot(less(at(i), eye), normal) * side, i))); }
             Cut::Ball { eye, dir } => s.order.extend(held.map(|i| { let d = less(at(i), eye); let k = dot(d, dir); let off = dot(d, d) - k * k; rank(off + shy(i, off), i) })),
         }
@@ -611,8 +627,6 @@ impl World {
         let (mut stopped, mut iron) = (0., 0.);
         let keen = self.sim.edge.map_or(1., |e| e.0);
         // Stone bound on a blade breaks the plate itself, and is felt under it as well.
-        let hammer = self.hammers();
-        let solid = anatomy(f).hard;
         // One that runs closes behind an edge, but where it has set.
         let melt = anatomy(f).sets;
         let mut binds = [1.; 5];
