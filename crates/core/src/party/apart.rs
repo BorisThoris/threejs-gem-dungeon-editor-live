@@ -129,6 +129,7 @@ impl World {
                 self.lets_through(&mut goes);
                 if near { cries.extend(take(&mut self.sim.cries).into_iter().map(|n| (id, n))); }
             } else if near { self.steps_empty(id, given, &mut goes, &mut cries); }
+            else { self.settle_empty(id, &mut goes); }
         }
         for g in goes { self.gives_over(g); }
         if self.phase != Phase::Play { return; }

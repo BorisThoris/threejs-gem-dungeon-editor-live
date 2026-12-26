@@ -12,7 +12,7 @@
 //! Bodies, loose pieces and grains go through. What runs comes to the brink, falls as drops and lies where they land; what hangs in the air
 //! goes to where there is less of it, up or down as it is light or heavy; a noise is heard on the other side as far as it still reaches.
 //!
-//! When everyone is far from every hole on one floor, empty floors still receive falling matter but do not step, send sound or exchange air.
+//! When everyone is far from every hole on one floor, loose bodies on empty floors finish falling. Their clocks, sound and air wait.
 
 use gem_matter::same::Same;
 use gem_matter::same::Alike;
@@ -220,7 +220,7 @@ impl World {
                 }
                 continue;
             }
-            if !near { continue; }
+            if !near { if on { self.settle_empty(id, &mut goes); } continue; }
             // The player may have come there by a stair in this very step.
             let mut awake = take(&mut self.sim.links.awake);
             let links = take(&mut self.sim.links);
@@ -342,6 +342,22 @@ impl World {
             self.place_within(h.over, |w| w.smoke = up);
         }
     }
+    /// A loose body may have crossed on the last step, or a watcher may have walked away mid-fall.
+    /// The motion itself is the work list, including after a save. Do not trade in a floor at rest.
+    pub(crate) fn settle_empty(&mut self, id: PlaceId, goes: &mut Vec<Goes>) {
+        let moving = |l: &Lost| !l.rests && l.t >= 0. && (l.goes_free() || l.goods().is_some());
+        let Some(k) = self.links().awake.iter().position(|l| l.floor.place == id && l.lost.iter().any(moving)) else { return };
+        let mut awake = take(&mut self.sim.links.awake);
+        let (party, cries) = (take(&mut self.party), take(&mut self.sim.cries));
+        // Use the ordinary gravity, contacts and rest tests. Leave the floor clock and all its other systems asleep.
+        self.goes_into(&mut awake[k], |w| {
+            w.lost_step();
+            let links = take(&mut w.sim.links);
+            for h in links.holes.iter().filter(|h| h.over == id || h.under == id) { w.pieces_through(&links, h, goes); }
+            w.sim.links = links;
+        });
+        (self.party, self.sim.cries, self.sim.links.awake) = (party, cries, awake);
+    }
     /// Matter leaves a floor whenever it steps. Distance only governs the empty floor, sound and air.
     pub(crate) fn lets_through(&mut self, goes: &mut Vec<Goes>) {
         let links = take(&mut self.sim.links);
@@ -365,29 +381,7 @@ impl World {
                 m.goes_elsewhere(by(to));
                 goes.push(Goes { from, to, what: Through::Body(m.into()) });
             }
-            let mut k = 0;
-            while k < self.lost.len() {
-                let l = &self.lost[k];
-                // Its height counts from the ground it is over, and so does a grain's.
-                let ground = self.floor.ground_at(l.at.0, l.at.1);
-                let Some(to) = to(l.at.0, l.at.1, ground + l.at.2, l.v.2).filter(|_| l.goes_free()) else { k += 1; continue };
-                let mut l = self.lost.remove(k);
-                let by = by(to);
-                l.goes_by(V(by[0], by[1], by[2] + ground));
-                goes.push(Goes { from, to, what: Through::Piece(l.into()) });
-            }
-            // A thing on the move is a piece that says which.
-            let mut k = 0;
-            while k < self.lost.len() {
-                let l = &self.lost[k];
-                let ground = self.floor.ground_at(l.at.0, l.at.1);
-                let Some((i, to)) = l.goods().zip(to(l.at.0, l.at.1, ground + l.at.2, l.v.2)) else { k += 1; continue };
-                let l = self.lost.remove(k);
-                let mut t = self.floor.things[i].clone();
-                self.floor.things[i].gone = true;
-                (t.x, t.y) = (l.at.0, l.at.1);
-                goes.push(Goes { from, to, what: Through::Goods(t.into(), ground + l.at.2, l.v, l.spin).goes_by(by(to)) });
-            }
+            self.pieces_through(links, hole, goes);
             let mut k = 0;
             while k < self.grains.len() {
                 let g = self.grains[k];
@@ -398,6 +392,36 @@ impl World {
                 let by = by(to);
                 goes.push(Goes { from, to, what: Through::Grain(g.elsewhere([by[0], by[1], by[2] + ground])) });
             }
+        }
+    }
+    /// A piece can meet a second opening before it comes to rest.
+    fn pieces_through(&mut self, links: &Links, hole: &Hole, goes: &mut Vec<Goes>) {
+        let from = self.floor.place;
+        let lie = links.lie(from);
+        let to = |x: f32, y: f32, z: f32, up: f32| hole.leads(from, lie.world_of([x, y, z]), up);
+        let by = |to: PlaceId| off(&lie, &links.lie(to));
+        let mut k = 0;
+        while k < self.lost.len() {
+            let l = &self.lost[k];
+            // Its height counts from the ground it is over, and so does a grain's.
+            let ground = self.floor.ground_at(l.at.0, l.at.1);
+            let Some(to) = to(l.at.0, l.at.1, ground + l.at.2, l.v.2).filter(|_| l.goes_free()) else { k += 1; continue };
+            let mut l = self.lost.remove(k);
+            let by = by(to);
+            l.goes_by(V(by[0], by[1], by[2] + ground));
+            goes.push(Goes { from, to, what: Through::Piece(l.into()) });
+        }
+        // A thing on the move is a piece that says which.
+        let mut k = 0;
+        while k < self.lost.len() {
+            let l = &self.lost[k];
+            let ground = self.floor.ground_at(l.at.0, l.at.1);
+            let Some((i, to)) = l.goods().zip(to(l.at.0, l.at.1, ground + l.at.2, l.v.2)) else { k += 1; continue };
+            let l = self.lost.remove(k);
+            let mut t = self.floor.things[i].clone();
+            self.floor.things[i].gone = true;
+            (t.x, t.y) = (l.at.0, l.at.1);
+            goes.push(Goes { from, to, what: Through::Goods(t.into(), ground + l.at.2, l.v, l.spin).goes_by(by(to)) });
         }
     }
     /// What runs has come over the brink: it falls as drops, and each is again what it was where it lands. A film stays on the stone.
@@ -745,21 +769,32 @@ mod tests {
         // The generated floor can already contain loose pieces of a Bonehand.
         for place in [h.over, h.under] { w.place_within(place, |w| w.lost.retain(|l| l.figure != Figure::Bonehand)).unwrap(); }
         let (figure, left) = drop_piece(&mut w, V(x, y, WELL + 0.6));
+        let lower = |w: &World| w.links().awake.iter().position(|l| l.floor.place == h.under).unwrap();
+        let packed = |w: &World| { let mut out = Out::default(); w.links().awake[lower(w)].put(&mut out); out.0 };
+        let (beat, air) = (w.links().awake[lower(&w)].sim.beat, w.links().turn);
         let mut below = None;
-        for n in 0..60 {
+        let mut settled = false;
+        for n in 0..360 {
             assert_eq!(w.everybody().count(), seats);
             for (k, p) in w.everybody() { assert!(p.stands() && w.at(k) == h.over && !w.links().near(h.over, p.x, p.y), "seat {k}, step {n}"); }
             w.step_party(&[Input::default(); 2][..seats]);
-            let lower = &w.links().awake.iter().find(|l| l.floor.place == h.under).unwrap().lost;
+            let floor = &w.links().awake[lower(&w)];
+            assert_eq!(floor.sim.beat, beat, "the whole empty floor ticked at {n}");
+            assert!(w.links().beyond.is_empty() && w.links().turn == air);
             let count = |pieces: &[Lost]| pieces.iter().filter(|l| l.figure == figure).map(|l| l.body.left).sum::<u32>();
-            let now = [count(&w.lost), count(lower)];
+            let now = [count(&w.lost), count(&floor.lost)];
             assert!(now == [left, 0] && below.is_none() || now == [0, left], "step {n}: {now:?}");
             if now[1] == left {
-                let piece = lower.iter().find(|l| l.figure == figure).unwrap();
-                assert_eq!(*below.get_or_insert(piece.t), piece.t, "empty floor ticked at {n}");
+                let piece = floor.lost.iter().find(|l| l.figure == figure).unwrap();
+                let start = *below.get_or_insert(piece.at.2);
+                if piece.rests { assert!(piece.at.2 < start, "no descent from {start}"); settled = true; break; }
             }
         }
         assert!(below.is_some(), "seed {}: the piece stayed upstairs with {seats} distant players", w.seed);
+        assert!(settled, "seed {}: the piece hung below the shaft with {seats} distant players", w.seed);
+        let still = packed(&w);
+        for _ in 0..60 { w.step_party(&[Input::default(); 2][..seats]); }
+        assert!(packed(&w) == still, "the empty floor kept working after landing");
     }
 
     #[test]
