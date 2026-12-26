@@ -4,6 +4,7 @@
 
 use gem_matter::same::Same;
 use gem_matter::same::Alike;
+use crate::data::Item;
 use crate::ether::Grain;
 use crate::lying::{figure, heft_of, look, posed, side};
 use crate::map::{SOLID, Thing, ThingKind};
