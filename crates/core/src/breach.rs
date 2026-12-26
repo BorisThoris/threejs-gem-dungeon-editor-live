@@ -96,7 +96,7 @@ impl World {
 
     /// The floor below as whoever takes the stair would find it, awake from now on. Says whether there is one.
     pub(crate) fn below_wakes(&mut self) -> bool {
-        if !self.breaks() || self.depth == 0 || self.depth >= FLOORS { return false; }
+        if !self.breaks() || self.depth >= FLOORS { return false; }
         let to = PlaceId::of(self.depth + 1, self.cycle);
         if self.links().awake().any(|p| p == to) { return true; }
         if let Some(l) = self.asleep.wakes(to) { self.sim.links.awakens(l); return true; }
@@ -107,11 +107,42 @@ impl World {
         b.sim.below = below;
         b.sim.links.holes.clear();
         b.player.owed = 0;
+        if self.depth == 0 { b.ways.by = 0; }
         b.arrives(self.depth, self.depth + 1);
         self.sim.links.lies.clone_from(&b.sim.links.lies);
         let first = b.odds.clone();
         self.sim.links.awakens(b.place_lifts());
-        self.sim.links.firsts.push((to, first));
+        if self.depth == 0 && self.ways.dives == 0 { self.sim.links.first = Some(first.into()); }
+        else { self.sim.links.firsts.push((to, first)); }
+        true
+    }
+
+    /// The top of a room's roof at the bottom of a surface excavation.
+    pub(crate) fn surface_sill(&mut self, tile: usize) -> Option<f32> {
+        if !self.breaks() || self.sim.nobody || !self.floor.is_country() || self.floor.ceil[tile] < crate::land::SKY { return None; }
+        let to = PlaceId::of(1, self.cycle);
+        if !self.links().lies.iter().any(|&(p, _)| p == to) {
+            let seed = self.seed;
+            let land = Floor::land(self.sky.seed);
+            let lie = Whole::new(seed, &land).hang(self.below()?);
+            self.sim.links.lies.push((to, lie));
+        }
+        let (_, (x, y)) = self.ground_column(tile);
+        let lie = self.links().lie(to);
+        let next = self.next_down(false);
+        let f = if self.existing_floor(next).is_some() { self.existing_floor(next)? } else { self.below()? };
+        if !f.inside(x, y) { return None; }
+        let i = (y * f.w + x) as usize;
+        if f.tiles[i] != Tile::Floor || f.flags[i] & SOLID != 0 || f.door_at[i] >= 0 || crate::picks::shuts(f, i) { return None; }
+        Some(f.ceil[i] + lie.nought as f32 / CELLS as f32 + crate::tuning::beds::ROOF as f32 / crate::beds::TILE as f32)
+    }
+
+    /// Surface excavation has reached a built roof.
+    pub(crate) fn surface_opens(&mut self, tile: usize) -> bool {
+        if !self.opens_up(tile, false) { return false; }
+        let (x, y) = ((tile % self.floor.w as usize) as f32 + 0.5, (tile / self.floor.w as usize) as f32 + 0.5);
+        self.emit(Ev::GroundGives, x, y, 0.);
+        self.noise(x, y, ROOF_HEARD, true);
         true
     }
     /// For whoever opens a floor, with whatever: these tiles of the place that is here are open from now on, with all that stood and lay on them, onto
@@ -163,7 +194,10 @@ impl World {
         self.floor.ground[tile] = high - a.nought as f32 / CELLS as f32 - WELL;
         self.floor.opened.push(tile);
         self.sim.dirty = true;
-        if let Some(k) = self.slab_falls(mid.0, mid.1, top - self.floor.ground[tile], tile) { self.lost[k].v.2 = 0.; }
+        if self.floor.is_country() {
+            // The soil above the bay already went into spoil. Keep the shaft's lip separate from the surrounding slopes.
+            self.floor.soil[tile] = crate::land::Soil::Built;
+        } else if let Some(k) = self.slab_falls(mid.0, mid.1, top - self.floor.ground[tile], tile) { self.lost[k].v.2 = 0.; }
         self.sim.links.holes.push(Hole { over: from, under: to, x: o.0, y: o.1, w: 1, h: 1, at });
         self.place_within(to, |w| w.roof_breaks(q, high - b.nought as f32 / CELLS as f32 + OPEN));
         self.brink_goes(tile, top - self.floor.ground[tile]);
@@ -192,7 +226,7 @@ impl World {
         let (mx, my, top) = (x as f32 + 0.5, y as f32 + 0.5, self.floor.ceil[tile]);
         self.floor.tall = true;
         // A piece counts its height from the ground it is over.
-        self.slab_falls(mx, my, top - self.floor.ground[tile], tile);
+        if !self.building.fallen.contains(&tile) { self.slab_falls(mx, my, top - self.floor.ground[tile], tile); }
         self.bay_out(tile);
         self.floor.ceil[tile] = high;
         self.floor.opened.push(tile);
@@ -224,6 +258,60 @@ impl World {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn a_surface_cut_reaches_the_room_it_was_dug_over() {
+        let mut w = World::above(crate::land::LAND, crate::Delver::ALL[0]);
+        w.set_breaks(true);
+        let to = PlaceId::of(1, w.cycle);
+        let lie = w.links().lie(to);
+        let lower = &w.links().awake.iter().find(|l| l.floor.place == to).expect("a generated floor below").floor;
+        let (tile, (x, y), (a, b), roof) = (0..w.floor.tiles.len()).find_map(|i| {
+            let f = &w.floor;
+            let (x, y) = (i as i32 % f.w, i as i32 / f.w);
+            let (a, b) = lie.under(x, y);
+            if !lower.inside(a, b) || !f.slopes(i) || f.ceil[i] < crate::land::SKY
+                || f.flags[i] & SOLID != 0 || f.deck_over(i).is_some()
+                || f.things.iter().any(|t| !t.gone && f.idx(t.x, t.y) == i)
+                || f.beside(i).filter(|&j| f.tiles[j] == Tile::Floor && f.flags[j] & SOLID == 0).count() < 3 { return None; }
+            let j = (b * lower.w + a) as usize;
+            let roof = lower.ceil[j] + lie.nought as f32 / CELLS as f32;
+            (lower.tiles[j] == Tile::Floor && lower.room_at[j] >= 0 && !crate::picks::shuts(lower, j)
+                && lower.door_at[j] < 0 && lower.flags[j] & SOLID == 0 && (1.2..=3.0).contains(&(f.ground[i] - roof)))
+                .then_some((i, (x, y), (a, b), roof))
+        }).expect("a natural patch above a generated room");
+        let from = w.floor.place;
+        let before = w.floor.ground[tile];
+        let (px, py) = (x as f32 + 0.5, y as f32 + 0.5);
+        let mut unvisited = w.clone();
+        unvisited.sim.links = Default::default();
+        unvisited.sim.links.breaks = true;
+        for mut w in [w, unvisited] {
+            let old_holes = w.links().holes.len();
+            assert_eq!(w.soil_bitten(tile, 0.5), None);
+            assert_eq!(w.links().holes.len(), old_holes, "a shallow cut stays a pit");
+            for _ in 0..10 {
+                if w.links().hole_at(from, px, py) { break; }
+                assert_eq!(w.soil_bitten(tile, 0.5), None);
+            }
+            let hole = *w.links().holes.iter().find(|h| (h.over, h.x, h.y) == (from, x, y))
+                .unwrap_or_else(|| panic!("no shaft after digging from {before} to {} over a roof at {roof}", w.floor.ground[tile]));
+            assert_eq!((hole.under, hole.w, hole.h), (to, 1, 1));
+            assert_eq!(w.links().lie(to), lie);
+            assert!(w.floor.ground[tile] < roof);
+            assert!(w.lost.iter().all(|l| l.figure != gem_matter::Figure::Slab), "the excavated soil became spoil");
+            assert_eq!(w.place_within(to, |w| w.roof_holes().contains(&((b * w.floor.w + a) as usize))), Some(true));
+            let mut w = World::resume(&w.save_exact()).expect("the new shaft is saved");
+            assert!(w.links().holes.contains(&hole));
+            (w.player.x, w.player.y, w.player.z) = (px, py, roof + 0.5);
+            (w.player.px, w.player.py, w.player.pz) = (px, py, roof + 0.5);
+            for _ in 0..180 {
+                w.step(&Input::default());
+                if w.depth == 1 { break; }
+            }
+            assert_eq!(w.floor.place, to, "the player actually descends through the cut");
+        }
+    }
+
     /// The ground has gone and somebody takes the stair all the same: it is the first time they are there, as if there were no hole, and not a second one
     /// when they fall there later.
     #[test]

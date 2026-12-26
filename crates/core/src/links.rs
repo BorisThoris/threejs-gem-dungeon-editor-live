@@ -56,7 +56,7 @@ pub struct Links {
     /// What was heard in them in this step.
     pub beyond: Vec<(PlaceId, Event)>,
     /// Nobody has been under the yard yet. Whoever comes there through the hole begins there what the stair would have begun.
-    first: First,
+    pub(crate) first: First,
     /// The same of floors further down that nobody has been on.
     pub(crate) firsts: Vec<(PlaceId, crate::odd::Odds)>,
     /// Whether ground that gives way opens onto what is under it: see `breach`.

@@ -510,6 +510,8 @@ Where a stream is close to the delver, its current carries waves and foam. Water
 
 **A new survey above a damaged roof.** `beds.rs` reads each newly exposed column at its original world position. It takes the geometry from the current, awake and sleeping floors, including surface excavation retained in a save. An offscreen collapse borrows geometry from the player’s floor and the other awake floors during its step. The survey generates terrain where it has no floor data. Later surface excavation trims already surveyed columns that reach the sky. The soil goes to the dig’s spoil heaps and the load below is recalculated from the remaining beds.
 
+**Digging down from the surface.** With floor breaches enabled, a cut in exposed soil makes a pit until the cut reaches the roof of a room at the same world coordinates. The excavated soil goes into spoil, the roof bay falls, and the opening uses the same shaft as a break between underground floors. A wall, blocked tile or protected room below leaves a pit. Opening a new shaft begins while the player is on the surface.
+
 **What a moment on the land costs.** What lies on open ground is looked through once a second, and only the squares of the card that
 changed are sent. The light on the clouds is worked out again only where grains have changed, and for all of them when the sun has gone
 three degrees. The ear keeps what it has worked out for a sound while neither it, the sound, the tiles nor the doors have changed.

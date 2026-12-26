@@ -51,16 +51,22 @@ impl World {
             if moved <= 0. { return Some("There is nowhere for the loose ground to go."); }
         } else {
             // The height map describes the volume of a tile. Lower it by just what found room outside the cut.
+            let before = self.floor.bed(at);
+            let sill = self.surface_sill(at);
+            let cut = sill.map_or(by, |h| by.smaller((before - h).larger(0.)));
+            if cut < gem_matter::GRAIN / 4. && sill.is_some_and(|h| before - h < gem_matter::GRAIN / 4.) && self.surface_opens(at) {
+                return None;
+            }
             let cells = (CELLS * CELLS) as f32;
-            let much = self.spoil(&spare, stuff, by * cells / HIGH, None);
+            let much = self.spoil(&spare, stuff, cut * cells / HIGH, None);
             if much <= 0. { return Some("There is nowhere for the spoil to go."); }
             self.pools.run.came(stuff, much);
-            let before = self.floor.bed(at);
             self.floor.sink(at, much * HIGH / cells);
             self.surface_lowered((x, y), before, self.floor.bed(at));
             self.floor.tall = true;
             if let Some(t) = self.green.tufts.get_mut(at) { t.sort = crate::green::Sort::Bare; t.high = 0.; self.green.rev += 1; }
             self.sim.dirty = true;
+            if sill.is_some_and(|h| self.floor.bed(at) - h < gem_matter::GRAIN / 4.) { self.surface_opens(at); }
         }
         self.mounds_lie();
         None
