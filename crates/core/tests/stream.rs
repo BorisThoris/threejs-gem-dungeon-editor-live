@@ -62,6 +62,26 @@ fn a_hollow_without_a_way_out_is_filled_to_no_more_than_its_rim() {
 }
 
 #[test]
+fn a_course_at_its_search_limit_ends_on_a_reach_that_exists() {
+    use gem_core::stream::Spring;
+    use gem_core::tuning::stream::{LONGEST, STANDS};
+
+    let mut f = Floor::lab(1);
+    (f.w, f.h) = (LONGEST as i32 + 4, 3);
+    let w = f.w as usize;
+    f.tiles = vec![Tile::Wall; 3 * w];
+    f.tiles[w + 1..2 * w - 1].fill(Tile::Floor);
+    f.ground = (0..3 * w).map(|i| -(i as i32 % f.w) as f32 * 0.25).collect();
+    let reaches = course(&f, &Spring { x: 1, y: 1, wide: 1, high: None, deep: STANDS }, &vec![0.; f.tiles.len()]);
+    assert_eq!(reaches.len(), LONGEST);
+    for (i, r) in reaches.iter().enumerate() {
+        assert_eq!(r.at as usize, w + i + 1);
+        assert_eq!(r.to, (i + 1 < reaches.len()).then_some(i as u32 + 1));
+    }
+    assert_eq!(reaches.last().unwrap().dir, (0., 0.));
+}
+
+#[test]
 fn whoever_stands_behind_the_fall_is_not_seen_from_the_bank() {
     let w = World::lab_falls(1);
     let inside = (12.5, 9.);

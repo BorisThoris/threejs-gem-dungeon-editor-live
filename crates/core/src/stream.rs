@@ -193,6 +193,8 @@ fn course_to(f: &Floor, s: &Spring, dam: &[f32], met: &[u16], outlets: &[usize])
             }
         }
         let Some((spot, h, by)) = next else { break };
+        // The next reach will only exist if the search can take another step.
+        if out.len() >= LONGEST { break; }
         let at = out.len();
         let (a, b) = (out[by].at as usize, spot.0);
         (out[by].to, out[by].dir) = (Some(at as u32), ((b % w) as f32 - (a % w) as f32, (b / w) as f32 - (a / w) as f32));

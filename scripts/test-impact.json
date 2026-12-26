@@ -45,7 +45,7 @@
   },
   "waterfall": {
     "paths": ["crates/core/src/breach.rs", "crates/core/src/delve/brook.rs", "crates/core/src/links.rs", "crates/core/src/icefall.rs", "crates/core/src/spate.rs", "crates/core/src/stream.rs", "crates/core/src/swell.rs", "crates/core/src/torrent.rs", "crates/render/src/streams.rs", "crates/render/src/shaders/stream.wgsl"],
-    "checks": ["links/water_runs_over_the_brink_and_lies_below", "links/smoke_rises_through_it_and_none_is_lost", "spate/a_fall_comes_through_the_space_left_by_ice", "icefall/it_grows_from_what_is_cold_and_nothing_hangs_on_nothing", "save/running_water_is_kept_as_it_runs", "stream/some_floors_below_have_a_brook_that_gets_to_its_pool"]
+    "checks": ["links/water_runs_over_the_brink_and_lies_below", "links/smoke_rises_through_it_and_none_is_lost", "spate/a_fall_comes_through_the_space_left_by_ice", "icefall/it_grows_from_what_is_cold_and_nothing_hangs_on_nothing", "save/running_water_is_kept_as_it_runs", "stream/some_floors_below_have_a_brook_that_gets_to_its_pool", "stream/a_course_at_its_search_limit_ends_on_a_reach_that_exists"]
   },
   "bot": {
     "paths": ["crates/core/src/bot*.rs", "crates/core/src/bot/*.rs", "crates/core/src/play/*.rs"],
