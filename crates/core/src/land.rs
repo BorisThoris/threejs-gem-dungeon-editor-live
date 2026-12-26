@@ -309,10 +309,11 @@ impl Floor {
     fn build_yard(&mut self) {
         let (x0, y0, w, h) = YARD;
         let g = YARD_H;
-        for y in y0 - 1..=y0 + h { for x in x0 - 1..=x0 + w {
-            if x < x0 || y < y0 || x == x0 + w || y == y0 + h { self.wall(x, y, g - 1., g + 2.75); } else { self.plot(x, y, Spot::Yard, g, SKY); }
+        let plan = crate::earth::YardPlan::new(self.seed);
+        for y in y0 - 2..=y0 + h + 1 { for x in x0 - 2..=x0 + w + 1 {
+            if plan.wall(x, y) { self.wall(x, y, g - 1., g + plan.wall_top(self.seed, x, y)); }
+            else if plan.inside(x, y) { self.plot(x, y, Spot::Yard, g, SKY); }
         } }
-        for y in y0 - 2..=y0 + h + 1 { for x in x0 - 2..=x0 + w + 1 { if crate::earth::walled(x, y) { self.wall(x, y, g - 1., g + crate::earth::top(self.seed, x, y)); } } }
         self.build_gatehouse();
         self.build_lean_to();
         // A niche right through the wall, for somebody of stone.
@@ -606,8 +607,8 @@ impl Floor {
         let mut lots = Vec::new();
         for x in left + 1..=left + 3 { for y in north + 6..=north + 8 {
             for w in 3..=4 { for h in 3..=4 {
-                // One extra strip on the east stays open as the approach.
-                if (y..y + h).all(|b| (x..=x + w).all(|a| clear(a, b))) { lots.push((x, y, w, h)); }
+                // Keep the east approach and an aisle in front of the south recess.
+                if y + h <= YARD.1 + YARD.3 - 2 && (y..y + h).all(|b| (x..=x + w).all(|a| clear(a, b))) { lots.push((x, y, w, h)); }
             } }
         } }
         if lots.is_empty() { return false; }

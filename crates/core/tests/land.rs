@@ -63,6 +63,40 @@ fn a_bomb_breaks_the_yard_wall_into_its_stones() {
 }
 
 #[test]
+fn the_seed_builds_bays_into_the_yard_perimeter() {
+    let (left, north, wide, deep) = YARD;
+    let mut plans = std::collections::BTreeSet::new();
+    for seed in 0..24 {
+        let w = World::lab_land(seed);
+        let f = &w.floor;
+        let walk = f.steps(f.start);
+        let bays: Vec<_> = (0..f.tiles.len()).filter(|&i| {
+            let (x, y) = (i as i32 % f.w, i as i32 / f.w);
+            f.room_at[i] == Spot::Yard as i16 && f.tiles[i].open()
+                && (!(left..left + wide).contains(&x) || y >= north + deep) && f.ceil[i] >= SKY
+        }).collect();
+        let shut: Vec<_> = bays.iter().filter(|&&i| walk[i] == u16::MAX).map(|&i| (i as i32 % f.w, i as i32 / f.w)).collect();
+        assert!(bays.len() >= 6 && shut.is_empty(), "seed {seed}: {} bays, unreachable at {shut:?}", bays.len());
+        for &i in &bays {
+            let (mut x, mut y) = (i as i32 % f.w, i as i32 / f.w);
+            if x < left { x -= 1; } else if x >= left + wide { x += 1; } else { y += 1; }
+            assert!(f.yard_wall(x, y), "seed {seed}: missing wall at {x},{y}");
+            let stone = f.stands_at([x as f32 + 0.5, y as f32 + 0.5, YARD_H + 1.]).expect("the bay has a physical rim").0;
+            assert_eq!(stone.of, gem_matter::Stuff::Stone);
+            assert!(!stone.id.ground());
+        }
+        for (x, y) in CRACKED {
+            assert!(f.yard_wall(x, y));
+            assert!(w.building.weak_at(x, y).is_some());
+        }
+        let walls: Vec<_> = (north - 2..=north + deep + 1).flat_map(|y| (left - 2..=left + wide + 1).map(move |x| (x, y)))
+            .filter(|&(x, y)| f.yard_wall(x, y)).collect();
+        plans.insert((bays, walls));
+    }
+    assert!(plans.len() >= 10, "only {} perimeter plans", plans.len());
+}
+
+#[test]
 fn the_seed_builds_the_gatehouse_and_lean_to_around_their_routes() {
     let (mut gates, mut stores) = (std::collections::BTreeSet::new(), std::collections::BTreeSet::new());
     for seed in 0..24 {

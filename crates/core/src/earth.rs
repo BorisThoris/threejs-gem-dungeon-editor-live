@@ -5,7 +5,7 @@
 
 use gem_matter::same::Same;
 use gem_matter::same::Alike;
-use crate::land::{H, Soil, W, YARD, YARD_H, lumps, smooth};
+use crate::land::{H, Soil, W, YARD, YARD_H, dice, lumps, smooth};
 use crate::map::*;
 use crate::state::World;
 use crate::tuning::earth::*;
@@ -23,7 +23,10 @@ pub(crate) fn off(at: (f32, f32), b: (f32, f32, f32, f32)) -> f32 { (b.0 - at.0)
 /// How much earth lies on the ground there.
 pub fn lies(seed: u32, x: i32, y: i32) -> f32 {
     let at = (x as f32 + 0.5, y as f32 + 0.5);
-    let wall = AGAINST.iter().map(|b| off(at, *b)).fold(f32::MAX, Alike::smaller) - 0.5;
+    let (a, b) = south_bay(seed);
+    let south = (YARD.1 + YARD.3) as f32;
+    let bay = (a as f32 - 1., south - 1., b as f32 + 2., south + 2.);
+    let wall = AGAINST.iter().map(|b| off(at, *b)).fold(off(at, bay), Alike::smaller) - 0.5;
     if wall > 12. { return 0.; }
     let north = smooth((50. - at.1) / 9.);
     let fan = smooth(1. - (at.0 - SLUMP.0).hypotenuse(at.1 - SLUMP.1) / 4.5);
@@ -56,21 +59,61 @@ pub const STONES: usize = 4;
 fn second(x: i32, y: i32) -> bool {
     y == 42 && (46..=50).contains(&x) || y == 42 && (61..=65).contains(&x) || x == 46 && ((42..=47).contains(&y) || (53..=58).contains(&y)) || x == 65 && ((42..=49).contains(&y) || y == 56) || y == 56 && (48..=55).contains(&x)
 }
-/// Whether the yard's wall stands on a tile, or stood there.
-pub fn walled(x: i32, y: i32) -> bool {
-    let (x0, y0, w, h) = YARD;
-    let ring = (x0 - 1..=x0 + w).contains(&x) && (y0 - 1..=y0 + h).contains(&y) && (x < x0 || y < y0 || x == x0 + w || y == y0 + h);
-    (ring || second(x, y)) && !((51..=60).contains(&x) && y < y0) && !((59..=63).contains(&x) && y >= y0 + h)
-}
 fn inside(x: i32, y: i32) -> bool { let (x0, y0, w, h) = YARD; (x0..x0 + w).contains(&x) && (y0..y0 + h).contains(&y) }
+
+/// Where the yard perimeter may stand, including its earlier layout in a saved courtyard.
+fn yard_rim(x: i32, y: i32) -> bool {
+    let (left, north, w, h) = YARD;
+    let (right, south) = (left + w, north + h);
+    let ring = (left - 1..=right).contains(&x) && (north - 1..=south).contains(&y) && !inside(x, y);
+    let bay = x == right + 1 && y == north + 6 || y == south + 1 && (left + 1..=left + 9).contains(&x);
+    (ring || second(x, y) || bay) && !((51..=60).contains(&x) && y < north) && !((59..=63).contains(&x) && y >= south)
+}
+
+fn south_bay(seed: u32) -> (i32, i32) {
+    // The recess has sound stone to the east of the slumped wall and room before the lean-to.
+    let x = SLUMP.0 as i32 + 3 + (dice(seed, -84, 0) * 2.) as i32;
+    let last = YARD.0 + YARD.2 - 8;
+    (x, (x + 1 + (dice(seed, -84, 1) * 2.) as i32).smaller(last))
+}
+
+/// The open bays along the yard walls. Their rims join the older straight walls at both ends.
+pub(crate) struct YardPlan {
+    west: std::ops::RangeInclusive<i32>,
+    east: std::ops::RangeInclusive<i32>,
+    south: std::ops::RangeInclusive<i32>,
+}
+impl YardPlan {
+    pub(crate) fn new(seed: u32) -> YardPlan {
+        let mut rng = crate::land::dice_for(seed, "yard-perimeter");
+        let north = YARD.1;
+        let west = north + rng.int(0, 1);
+        let east = north + rng.int(1, 2);
+        let (south, end) = south_bay(seed);
+        YardPlan { west: west..=north + rng.int(west - north + 1, 2), east: east..=east + rng.int(1, 3), south: south..=end }
+    }
+    pub(crate) fn inside(&self, x: i32, y: i32) -> bool {
+        let (left, north, w, h) = YARD;
+        inside(x, y) || x == left - 1 && self.west.contains(&y) || x == left + w && self.east.contains(&y)
+            || y == north + h && self.south.contains(&x)
+    }
+    pub(crate) fn wall(&self, x: i32, y: i32) -> bool {
+        let inner = y == YARD.1 + YARD.3 - 1;
+        if self.inside(x, y) { return inner && second(x, y) && !self.south.contains(&x); }
+        second(x, y) || (-1..=1).any(|b| (-1..=1).any(|a| self.inside(x + a, y + b)))
+    }
+    pub(crate) fn wall_top(&self, seed: u32, x: i32, y: i32) -> f32 {
+        if !yard_rim(x, y) { return 2.75; }
+        low(&stones(seed, x, y, |a, b, out| !(yard_rim(a, b) && self.wall(a, b)) && self.inside(a, b) != out))
+    }
+}
 
 /// How high the wall stands over the yard, stone by stone, rows from the north. Along its outside there was a parapet, of which
 /// something is left; along its inside a kerb; and where a length is down, no stone lies like the next.
-fn stones(seed: u32, x: i32, y: i32) -> [[f32; STONES]; STONES] {
+fn stones(seed: u32, x: i32, y: i32, bare: impl Fn(i32, i32, bool) -> bool) -> [[f32; STONES]; STONES] {
     let n = STONES as i32;
     // The low wall in the east lost its coping long ago: hardly two stones are of a height.
     if holds(x, y) { return std::array::from_fn(|j| std::array::from_fn(|i| { let (a, b) = (x * n + i as i32, y * n + j as i32); ((TERRACE + 0.05 + 0.3 * lumps(seed ^ 29, a.div_euclid(2), b.div_euclid(2), 1.) + 0.08 * lumps(seed ^ 30, a, b, 1.)) * 16.).round() / 16. })); }
-    let bare = |a: i32, b: i32, out: bool| !walled(a, b) && inside(a, b) != out;
     std::array::from_fn(|j| std::array::from_fn(|i| {
         let (i, j) = (i as i32, j as i32);
         let at = (x as f32 + (i as f32 + 0.5) / n as f32, y as f32 + (j as f32 + 0.5) / n as f32);
@@ -88,8 +131,7 @@ fn stones(seed: u32, x: i32, y: i32) -> [[f32; STONES]; STONES] {
         (h.larger(LEAST) * 16.).round() / 16.
     }))
 }
-/// How high all of it is, over the yard: what lies on that is `Floor::rubble_top`.
-pub fn top(seed: u32, x: i32, y: i32) -> f32 { stones(seed, x, y).iter().flatten().fold(f32::MAX, |a, b| a.smaller(*b)) }
+fn low(stones: &[[f32; STONES]; STONES]) -> f32 { stones.iter().flatten().fold(f32::MAX, |a, b| a.smaller(*b)) }
 
 /// The bank in the east, and the low wall that holds it: from x, y to x, y, the last ones in.
 const HELD: (i32, i32, i32, i32) = (66, 41, 67, 49);
@@ -106,7 +148,7 @@ impl Floor {
         for y in HELD.1..=HELD.3 { for x in HELD.0..=HELD.2 + 1 {
             let i = (y * self.w + x) as usize;
             if !holds(x, y) || !self.slopes(i) { continue; }
-            self.wall(x, y, self.ground[i], YARD_H + top(self.seed, x, y));
+            self.wall(x, y, self.ground[i], YARD_H + low(&stones(self.seed, x, y, |_, _, _| false)));
         } }
     }
     /// What fell out of the wall lies on the slope below it, and a stone here and there along its foot.
@@ -123,14 +165,28 @@ impl Floor {
     }
     fn has_yard(&self) -> bool { self.is_land() && self.w == W && self.h == H }
     /// Whether it is the yard's wall that stands on a tile: its courses are level, whatever the ground does beside it.
-    pub fn yard_wall(&self, x: i32, y: i32) -> bool { self.has_yard() && walled(x, y) && self.tiles[(y * self.w + x) as usize] == Tile::Wall }
+    pub fn yard_wall(&self, x: i32, y: i32) -> bool {
+        self.has_yard() && yard_rim(x, y) && self.yard_wall_was(x, y) && self.tiles[(y * self.w + x) as usize] == Tile::Wall
+    }
+    fn yard_wall_was(&self, x: i32, y: i32) -> bool {
+        if !yard_rim(x, y) { return false; }
+        let i = (y * self.w + x) as usize;
+        self.walls.plots.get(i).map_or_else(|| self.tiles[i] == Tile::Wall && self.soil[i] == Soil::Built, |p| p.is == crate::bond::Is::Wall)
+    }
     /// Where the lowest course of a wall begins that was laid level: the yard's, and the low one in the east.
     pub fn courses(&self, x: i32, y: i32) -> Option<f32> {
         if self.yard_wall(x, y) { Some(YARD_H) } else { (self.has_yard() && holds(x, y) && self.tiles[(y * self.w + x) as usize] == Tile::Wall).then_some(YARD_H - FOOTING) }
     }
     /// What lies on that, over its `ceil`, by stones; rows from the north.
     pub fn rubble_top(&self, x: i32, y: i32) -> Option<[[f32; STONES]; STONES]> {
-        self.courses(x, y).map(|_| { let all = stones(self.seed, x, y); let low = top(self.seed, x, y); all.map(|r| r.map(|h| h - low)) })
+        self.courses(x, y).map(|_| {
+            let all = stones(self.seed, x, y, |a, b, out| {
+                let yard = self.room_at[(b * self.w + a) as usize] == crate::land::Spot::Yard as i16;
+                !self.yard_wall_was(a, b) && yard != out
+            });
+            let low = low(&all);
+            all.map(|r| r.map(|h| h - low))
+        })
     }
     /// Whether earth has come to lie on something built, and turf on that: on the wall's walk, and on the roof between the two towers.
     pub fn turfed(&self, x: i32, y: i32) -> bool { self.yard_wall(x, y) || self.has_yard() && (53..=58).contains(&x) && (38..=43).contains(&y) }
