@@ -81,6 +81,11 @@ impl Player {
 
     pub fn weapon_hand(&self) -> Hand { self.wield.active }
 
+    pub(crate) fn draw_weapon(&mut self, weapon: Weapon) {
+        self.weapon = weapon;
+        if weapon.needs_both_hands() { (self.lamp_up, self.raise) = (false, 0.); }
+    }
+
     pub fn has_two_handed_weapon(&self) -> bool {
         self.visible_weapon_in(self.weapon_hand()).is_some_and(Weapon::needs_both_hands)
     }

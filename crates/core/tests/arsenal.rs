@@ -306,6 +306,16 @@ fn the_courtyard_fitting_requires_marek_and_survives_a_save() {
 }
 
 #[test]
+fn receiving_the_bellbreaker_outfit_puts_both_hands_on_the_greatsword() {
+    let mut w = World::above(5, Delver::Vagrant);
+    w.lab_stand(54.1, 53.1);
+    w.player.lamp_up = true;
+    bench(&mut w, 22);
+    assert_eq!(w.player.weapon, Greatsword);
+    assert!(w.player.has_two_handed_weapon() && !w.player.lamp_up && !w.player.rests_two_handed_weapon());
+}
+
+#[test]
 fn an_old_courtyard_gains_one_outfitter_and_keeps_its_people() {
     let mut w = World::above(5, Delver::Vagrant);
     use gem_core::land::FITTING;
