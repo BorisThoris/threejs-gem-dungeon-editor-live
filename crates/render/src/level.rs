@@ -375,6 +375,7 @@ impl Level {
         // A second route can cut a back stair into a floor that is already awake.
         let changes = f.things.iter().filter_map(|t| {
             if t.kind == ThingKind::Stairs { (!t.gone).then_some((1 << 31) | t.id as u32) }
+            else if t.kind == ThingKind::Flag { (!t.gone).then_some((1 << 29) | (t.id as u32) << 2 | t.state.min(2) as u32) }
             else { gem_core::ground::loose(t).map(|l| (t.id as u32) << 1 | l as u32) }
         }).chain(self.cracks.iter().map(|d| (1 << 30) | *d as u32));
         let key = (Some(f.which()), f.w * 1000 + f.h, f.opened.len() + 1000 * f.things.iter().filter(|t| gem_core::shards::pier(f, t).is_some()).count(),

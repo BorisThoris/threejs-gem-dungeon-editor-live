@@ -35,7 +35,9 @@ fn out(t: &Thing) -> f32 {
     match (t.kind, t.state) { (ThingKind::Flag, _) => 1., (ThingKind::Dart, 0) => 0., (ThingKind::Dart, _) => 1., (_, 0) => 0., (_, 1) => 0.16, (_, 2) => (t.t / 0.09).smaller(1.), _ => t.t.clamp(0., 1.) }
 }
 /// Poses it as it is now; says how far below the floor it lies. A false flag's teeth are at the bottom of a hole.
-pub(crate) fn stand(t: &Thing, f: Figure, sunk: f32, parts: &mut Vec<Part>) -> f32 { pose(f, Act::Open, out(t), parts); sunk + if t.kind == ThingKind::Flag { 0.12 } else { 0. } }
+/// The thickness of the cover over a false flag.
+pub const FLAG_DEPTH: f32 = 3. * gem_matter::GRAIN;
+pub(crate) fn stand(t: &Thing, f: Figure, sunk: f32, parts: &mut Vec<Part>) -> f32 { pose(f, Act::Open, out(t), parts); sunk }
 /// Whether what is left of it is enough to go off with.
 pub fn works(f: Figure, b: &Body) -> bool {
     if b.skin.is_empty() { return true; }
@@ -128,6 +130,11 @@ impl World {
         self.emit(Ev::FlagFall, x, y, 0.);
         self.noise(x, y, noise::DART, false);
         self.trap_bites(i);
+        // Where the cover was, the pit now takes feet, liquid and debris.
+        let tile = self.floor.idx(x, y);
+        self.floor.ground[tile] -= FLAG_DEPTH;
+        self.sim.dirty = true;
+        self.flow_turns();
     }
     /// Whether what lies on a tile is too much for a spring: rubble, ice, a suit of plates, or enough loose grains. What came off
     /// a creature and is still worth something to it does not count, for it does not lie still; nor does anybody alive.

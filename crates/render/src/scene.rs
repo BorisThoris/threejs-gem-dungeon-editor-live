@@ -119,7 +119,6 @@ impl Scene {
     /// Flat on a wall that faces `face`, or on any upright plane.
     fn hang(&mut self, r: Rect, x: f32, y: f32, h: f32, face: f32, l: Look) { self.put(r, [x + face.cos() * 0.015, y + face.sin() * 0.015, h], face, 1., l); }
     /// The same, but turned another way than those beside it.
-    fn lay_turned(&mut self, r: Rect, x: f32, y: f32, h: f32) { let k = (x as i32 + 2 * y as i32).rem_euclid(4); self.put(r, [x, y, h + 0.012], 100. + k as f32 * std::f32::consts::FRAC_PI_2, 1., PLAINLY); }
     fn shade(&mut self, x: f32, y: f32, h: f32, r: f32, a: f32) { self.marks.push(ground(1, x, y, h + 0.02, r, [r, r, 0., 0.], [0, 0, 0], 0., a)); }
 
     pub fn build(&mut self, s: &Shot, _gpu: &Gpu, atlas: &Atlas, fx: &mut Fx, m: &mut Grains) {
@@ -547,11 +546,8 @@ impl Scene {
                 // Pictures on the ground and on the walls.
                 Stairs => out.put(still(Figure::StairArch, [x, y, g], t.face)),
                 Writing => self.hang(atlas.rect(Sprite::Writing, 0, 0, 0), x, y, g, t.face, PLAINLY),
-                Slab if gem_core::ground::dug(t) => {}
-                // Where the floor was laid stone by stone it is one of those.
-                Slab | Flag if t.state < if t.kind == Slab { gem_core::ground::HOLE } else { 2 } && s.level.pages.at(false, x as i32, y as i32).is_some() => {}
-                Slab if t.state < gem_core::ground::HOLE => self.lay_turned(atlas.rect(Sprite::Flag, (t.state > 0) as usize, 0, 0), x, y, g),
-                Flag => self.lay_turned(atlas.rect(Sprite::Flag, t.state.min(2) as usize, 0, 0), x, y, g),
+                // The cover and what remains after its fall use the same material as the floor.
+                Slab => {}
                 // The ether in the cut lights the room like a small lamp, in the colour of a glim's.
                 Plate if plate_lit(s.world, t) => self.glow(s, [x, y, g + RUNE_UP], RUNE_FAR, light::shown(Figure::Glim).map(|c| c * RUNE), 0.1),
                 // They go up into the wall over them, and that hides them.
@@ -561,7 +557,10 @@ impl Scene {
                 _ if self.flames.has(t.id as u64) => self.flames.draw(t.id as u64, s.cam.eye, 1., &mut out.live),
                 Vein if veins => { let o = t.out(); self.glint(s, x + o.0 * 0.2, y + o.1 * 0.2, g + 1.25, t.id, 0.55, 6., [130, 235, 255], 1.); }
                 // One that has been struck has a body, and is drawn with those.
-                Spikes if t.state >= 2 && s.world.is_none_or(|w| w.prop(t.id).is_none()) => out.put(Pose { act: Act::Open, t: (t.t / 0.09).min(1.), ..still(Figure::Spikes, [x, y, g], 0.) }),
+                Spikes | Flag if t.state >= 2 && s.world.is_none_or(|w| w.prop(t.id).is_none()) => {
+                    let rise = if t.kind == Flag { 1. } else { (t.t / 0.09).min(1.) };
+                    out.put(Pose { act: Act::Open, t: rise, ..still(Figure::Spikes, [x, y, g], 0.) });
+                }
                 Stand => self.goods(s, t, g, far, out),
                 Plinth if !t.on => for k in 0..t.n.clamp(0, 4) as usize {
                     let (at, turn) = lying::set_on(Figure::Plinth, Figure::Gem, k, t.n as usize, t.face);
