@@ -526,6 +526,8 @@ A pool against a cut wall can seep toward a lower floor or liquid surface on the
 
 Bile eats the limestone it wets at a wall's face. A resistant grain shields whatever lies behind it. The pool spends bile on the grains it removes, and the remaining stone carries its load through the contact that is still there.
 
+Fire burns exposed timber and coal a grain at a time. Dampness and char slow the burn. The burned material adds smoke to the air beside the wall, and losing a burnt joint can bring down the material it held up. When a cut clears enough room to walk through, the remaining grains set the headroom.
+
 **Chipping intact masonry.** A suitable tool or blast takes individual grains out of breakable laid stone. The saved cut determines the visible surface and which part of the stone a ray can still hit. The materials that come out enter the room as flying chips or spoil. Freely moving rubble gives with the blow and wears the point of a pick less. A hard blow also loads the stone and its joints, so repeated damage can loosen what the cut leaves behind.
 
 **Excavating the deepest floor.** Where a cave exposes rock on the last floor, picks and blasts cut the bed itself and move its spoil into nearby space. The bed stays lower after a save. Where a cut opens a shaft between floors, the saved link describes the opening for both floors. Paving and rock queries leave that passage clear.

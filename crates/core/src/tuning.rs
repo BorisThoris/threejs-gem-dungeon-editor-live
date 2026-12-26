@@ -2365,7 +2365,7 @@ pub mod masonry {
     pub const SAYS_AGAIN: f32 = 0.4;
     /// What cuts a block through, in what a grain of its stuff costs an edge: wood is sooner cut than broken, stone never.
     pub const CUTS: f32 = 0.8;
-    /// How high over the ground flames eat a wall; how much of a block of what burns best goes in a second; every so many steps.
+    /// How high flames reach, how many tiles of depth they burn through per second at full heat and tinder, and how often the face is updated.
     pub const FLAME: f32 = 2.;
     pub const BURNS: f32 = 0.35;
     pub const BURNS_EVERY: u32 = 15;

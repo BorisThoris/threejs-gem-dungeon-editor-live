@@ -447,6 +447,50 @@ fn every_kind_of_wall_has_its_price() {
     }
 }
 
+#[test]
+fn a_fire_takes_exposed_grains_from_generated_timber() {
+    use gem_matter::{GRAIN, Stuff};
+    let mut seen = 0;
+    for seed in 0..24 {
+        let mut w = World::lab_on(Floor::generate(seed, 1, Options::default()));
+        w.mobs.clear();
+        let Some((x, y, side, from)) = (0..w.floor.tiles.len()).find_map(|i| {
+            let (x, y) = (i as i32 % w.floor.w, i as i32 / w.floor.w);
+            if w.floor.tiles[i] != Tile::Wall || w.floor.faced(i) != Stuff::Wood || !w.wall_gives(x, y) { return None; }
+            gem_core::building::SIDES.into_iter().find_map(|(dx, dy)| {
+                let from = ((x + dx) as f32 + 0.5, (y + dy) as f32 + 0.5);
+                (w.floor.tile(from.0, from.1).open() && w.floor.door_at[w.floor.idx(from.0, from.1)] < 0
+                    && w.floor.ceil[i] > w.floor.ground_at(from.0, from.1) + 2.25).then_some((x, y, (dx, dy), from))
+            })
+        }) else { continue };
+        let ground = w.floor.ground_at(from.0, from.1);
+        let points: Vec<_> = (0..gem_core::bond::TILE).filter_map(|row| {
+            let along = (row as f32 + 0.5) * GRAIN - 0.5;
+            let face = 0.5 - GRAIN * 0.5;
+            let (a, b) = (x as f32 + 0.5 + side.0 as f32 * face + side.1 as f32 * along, y as f32 + 0.5 + side.1 as f32 * face + side.0 as f32 * along);
+            let low = [a, b, ground + 0.75];
+            let high = [a, b, ground + 2.2];
+            let p = w.floor.stands_at(low)?.0;
+            let q = w.floor.stands_at(high)?.0;
+            (p.of == Stuff::Wood).then_some((low, high, q.id))
+        }).collect();
+        assert!(!points.is_empty(), "seed {seed}: the wall has timber on its face");
+        w.lab_light(from.0, from.1);
+        for _ in 0..60 { w.step(&Input::default()); }
+        w.audit().unwrap();
+        let lost = |w: &World| points.iter().filter(|(p, ..)| w.floor.stands_at(*p).is_none()).count();
+        let whole = |w: &World| points.iter().all(|(_, p, id)| w.floor.stands_at(*p).is_some_and(|p| p.0.id == *id));
+        assert!(lost(&w) > 0 && whole(&w), "seed {seed} at {x},{y}: {} grains have gone below the intact timber", lost(&w));
+        assert!(w.air_of(Stuff::Ash, from.0, from.1) > 0.);
+        let restored = World::save_unpack(&w.save_pack()).0.expect("the charred wall saves");
+        assert!(lost(&w) == lost(&restored) && whole(&restored));
+        println!("seed {seed}: fire at {from:?} takes {} grains from ({x},{y})", lost(&w));
+        seen += 1;
+        if seen == 2 { break; }
+    }
+    assert_eq!(seen, 2, "two generated timber walls at an open floor");
+}
+
 /// Flames beside a wall eat it if it burns: through timber in the end, and never through stone.
 #[test]
 fn fire_goes_through_timber() {

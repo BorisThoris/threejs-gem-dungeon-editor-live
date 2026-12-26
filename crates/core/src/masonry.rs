@@ -208,11 +208,7 @@ impl Into {
     /// How deep it reaches into a tile, at the least of the two ways.
     fn deep(&self, x: i32, y: i32) -> i32 { [x, y].iter().enumerate().map(|(k, t)| (self.to[k] as i32).smaller(t * TILE + TILE) - (self.from[k] as i32).larger(t * TILE)).min().unwrap_or(0) }
     fn span(&self) -> (f32, f32) { (self.from[2] as f32 * GRAIN, self.to[2] as f32 * GRAIN) }
-    /// Another block lies between this one and the exposed side.
-    fn behind(&self, other: &Into, k: usize, on: bool) -> bool {
-        (if on { other.from[k] >= self.to[k] } else { other.to[k] <= self.from[k] })
-            && [1 - k, 2].iter().all(|i| other.from[*i] < self.to[*i] && other.to[*i] > self.from[*i])
-    }
+
 }
 
 impl Wall {
@@ -419,6 +415,32 @@ impl Walls {
             }
         }
         boxes
+    }
+    /// Whether a band of a stone still has matter inside this tile.
+    fn fills_band(&self, w: &Wall, b: &Into, low: i32, high: i32) -> bool {
+        let (x, y) = (w.x * TILE, w.y * TILE);
+        let [(ax, bx), (ay, by), (az, bz)] = [
+            (x.larger(b.from[0] as i32), (x + TILE).smaller(b.to[0] as i32)),
+            (y.larger(b.from[1] as i32), (y + TILE).smaller(b.to[1] as i32)),
+            (low.larger(b.from[2] as i32), high.smaller(b.to[2] as i32)),
+        ];
+        if bx <= ax || by <= ay || bz <= az { return false; }
+        let volume = ((bx - ax) * (by - ay) * (bz - az)) as usize;
+        let cuts = self.removed_at(w.x, w.y);
+        cuts.len() < volume || cuts.iter().filter(|g| (ax..bx).contains(&g[0]) && (ay..by).contains(&g[1]) && (az..bz).contains(&g[2])).count() < volume
+    }
+    fn foot_blocked(&self, w: &Wall, ground: f32) -> bool {
+        let (low, high) = (((ground + STEP + 0.05) / GRAIN).floor() as i32, ((ground + HEAD) / GRAIN).ceil() as i32);
+        self.left(w).any(|b| b.deep(w.x, w.y) > TOOTH && self.fills_band(w, b, low, high))
+    }
+    /// The height of the actual lower and upper grains of a stone in this tile.
+    fn standing_span(&self, w: &Wall, b: &Into) -> Option<(f32, f32)> {
+        if self.removed_at(w.x, w.y).is_empty() { return Some(b.span()); }
+        let zs = b.from[2] as i32..b.to[2] as i32;
+        let stands = |&z: &i32| self.fills_band(w, b, z, z + 1);
+        let lo = zs.clone().find(stands)?;
+        let hi = zs.rev().find(stands).unwrap_or(lo);
+        Some((lo as f32 * GRAIN, (hi + 1) as f32 * GRAIN))
     }
     /// From how high to how high there is nothing over a flat piece of a tile, in grains, the lowest first.
     fn gaps(&self, w: &Wall, from: (i32, i32), to: (i32, i32)) -> Vec<(i32, i32)> {
@@ -684,6 +706,14 @@ impl World {
         let &(n, k, _) = parts.iter().find(|(_, _, b)| (0..3).all(|i| (b.from[i] as i32..b.to[i] as i32).contains(&g[i])))?;
         Some((walls.of[n].blocks[k].of, n, k))
     }
+    /// The first standing grain along a row from the exposed face.
+    fn face_grain(&self, parts: &[(usize, usize, Into)], mut g: [i32; 3], k: usize, inward: i32) -> Option<([i32; 3], Stuff, usize, usize)> {
+        for _ in 0..TILE {
+            if let Some((of, n, i)) = Self::grain_block(&self.floor.walls, parts, g) { return Some((g, of, n, i)); }
+            g[k] += inward;
+        }
+        None
+    }
     fn grain_of(walls: &Walls, parts: &[(usize, usize, Into)], g: [i32; 3]) -> Option<(Stuff, usize, usize)> {
         Self::grain_block(walls, parts, g).filter(|(of, ..)| crate::crumbs::settles_as(*of).is_some())
     }
@@ -708,6 +738,13 @@ impl World {
             if faces != 0 { self.wall_cut_ties(n, k, faces); }
         }
     }
+    fn wall_cut_space(&mut self, n: usize) {
+        let w = &self.floor.walls.of[n];
+        let i = (w.y * self.floor.w + w.x) as usize;
+        if self.floor.tiles[i].open() || self.floor.walls.may.get(i).copied().flatten().is_some_and(|g| !self.floor.walls.foot_blocked(w, g)) {
+            self.wall_opens(n, false);
+        }
+    }
     /// Remove the grains reached by the hit, starting at the first one still along that line.
     pub(crate) fn wall_grains(&mut self, x: i32, y: i32, chip: crate::building::Chip) -> [u32; Stuff::ALL.len()] {
         let n = self.wall_laid(x, y);
@@ -723,6 +760,7 @@ impl World {
         let Some(face) = (0..TILE).find(|&d| { at[k] = depth(d); Self::grain_of(&self.floor.walls, &parts, at).is_some() }) else { return out };
         at[k] = depth(face);
         let radius = (chip.r / GRAIN).ceil() as i32;
+        let mut cut_tiles = Vec::new();
         let mut per_stone = std::collections::BTreeMap::<_, (u32, u8)>::new();
         let (start, end) = (at[along] - radius, at[along] + radius);
         let side = SIDES[chip.side as usize];
@@ -757,9 +795,11 @@ impl World {
                     }
                 }
             }
+            if !removed.is_empty() { cut_tiles.push((x, y)); }
             self.wall_keeps_cuts(x, y, removed);
         }
         self.wall_loses_grains(per_stone);
+        for (x, y) in cut_tiles { if let Some(n) = self.floor.walls.nth(x, y) { self.wall_cut_space(n); } }
         out
     }
     /// Refresh the contacts on the sides a cut has actually reached, including the other stone at each contact.
@@ -1214,48 +1254,66 @@ impl World {
         self.floor.walls.laid = yard.laid;
         any.then(|| self.wall_laid(x, y))
     }
-    /// Flames eat what burns of a wall beside them, the near side first, as high as they reach; what is eaten is ash.
+    /// Flames consume the exposed grains that take fire and leave the rest in place.
     pub(crate) fn walls_burn(&mut self) {
         if !self.sim.beat.is_multiple_of(BURNS_EVERY) { return; }
-        for (x, y) in self.fires.iter().map(|f| (f.x, f.y)).collect::<Vec<_>>() { for s in SIDES {
-            let (bx, by) = (x + s.0, y + s.1);
-            if !self.wall_gives(bx, by) || self.building.weak_at(bx, by).is_some() { continue; }
-            let top = self.floor.ground_at(x as f32 + 0.5, y as f32 + 0.5) + FLAME;
-            let Some(n) = self.wall_reacts(bx, by, top, |of| of.row().tinder > 0.) else { continue };
-            let (mut ash, mut wears, mut hurt) = (vec![], 0, false);
-            // Of those one behind the other the one the flame is at.
-            let side = (SIDES.iter().position(|q| *q == s).unwrap_or(0) + 2) % 4;
-            let ((k, on), all) = (axis(side), self.wall_into(n));
-            for (m, j, b) in all.iter().filter(|b| b.2.span().0 < top) {
-                let of = self.floor.walls.of[*m].blocks[*j].of;
-                let tinder = of.row().tinder;
-                if tinder <= 0. || all.iter().any(|o| b.behind(&o.2, k, on)) { continue; }
-                // What is wet has to dry before it burns, and what is charred through already keeps the flame from the rest.
-                let (along, z) = ((b.from[1 - k] as f32 + b.to[1 - k] as f32) / 2. * GRAIN - [bx, by][1 - k] as f32, (b.span().0 + b.span().1.smaller(top)) / 2.);
-                let burns = self.face_damp(of, (bx, by), side, along, z).burns(of) * (1. - crate::tuning::faces::SHIELDS * self.face_level(crate::traces::Trace::Char, (bx, by), side, along, z) as f32 / 255.);
-                if burns <= 0. { continue; }
-                let b = &mut self.floor.walls.of[*m].blocks[*j];
-                let was = b.worn();
-                b.sound -= tinder * burns * BURNS * BURNS_EVERY as f32 * DT;
-                hurt = true;
-                wears += (b.worn() != was) as u32;
-                if b.sound <= 0. { ash.push((*m, *j)); }
-                self.floor.walls.moves(*m);
+        let hot: Vec<_> = self.fires.iter().filter(|f| f.heat > 0.).copied().collect();
+        let salt = self.floor.seed ^ self.sim.beat.rotate_left(11);
+        for f in hot {
+            let from = (f.x as f32 + 0.5, f.y as f32 + 0.5);
+            let floor = self.floor.ground_at(from.0, from.1);
+            let top = floor + FLAME;
+            let rate = f.heat * BURNS * BURNS_EVERY as f32 * DT / GRAIN;
+            let mut gone = 0;
+            for (d, off) in SIDES.into_iter().enumerate() {
+                let (x, y) = (f.x + off.0, f.y + off.1);
+                if !self.wall_gives(x, y) { continue; }
+                let Some(n) = self.wall_reacts(x, y, top, |of| of.row().tinder > 0.) else { continue };
+                gone += self.wall_burnt(n, (d + 2) % 4, (floor, top), rate, salt);
             }
-            if !hurt { continue; }
-            self.floor.walls.wears += wears;
-            self.floor.walls.of[n].busy = true;
-            self.wall_eaten(bx, by, ash);
-        } }
+            if gone > 0 {
+                let tile = self.floor.idx(from.0, from.1);
+                self.gas_lay(Stuff::Ash, tile, gone as f32 * GRAIN.raised(3) / crate::tuning::gas::ROOM);
+            }
+        }
     }
-    /// Those blocks are gone, and nothing of them falls.
-    fn wall_eaten(&mut self, x: i32, y: i32, gone: Vec<(usize, usize)>) {
-        let Some(first) = gone.first() else { return };
-        let h = self.floor.walls.of[first.0].blocks[first.1].span().0;
-        self.floor.walls.loose = true;
-        for (m, j) in &gone { self.wall_out(*m, *j); }
-        self.rain(x as f32 + 0.5, y as f32 + 0.5, 0.5, h.larger(0.1), 8);
-        for (m, j) in gone { self.wall_after(m, j); }
+
+    fn wall_burnt(&mut self, n: usize, side: usize, (floor, top): (f32, f32), rate: f32, salt: u32) -> usize {
+        let w = &self.floor.walls.of[n];
+        let (x, y) = (w.x, w.y);
+        let (k, on) = axis(side);
+        let tile = [x, y];
+        let edge = tile[k] * TILE + if on { TILE - 1 } else { 0 };
+        let inward = if on { -1 } else { 1 };
+        let parts = self.wall_into(n);
+        if !parts.iter().any(|&(n, i, b)| b.span().0 < top && self.floor.walls.of[n].blocks[i].of.row().tinder > 0.) { return 0; }
+        let mut cuts = Vec::new();
+        let mut by = std::collections::BTreeMap::<_, (u32, u8)>::new();
+        for high in (floor / GRAIN).floor() as i32..(top / GRAIN).ceil() as i32 { for across in 0..TILE {
+            let mut start = [0, 0, high];
+            (start[k], start[1 - k]) = (edge, tile[1 - k] * TILE + across);
+            let Some((g, of, n, i)) = self.face_grain(&parts, start, k, inward) else { continue };
+            let heat = of.row().tinder * rate;
+            let rolls = (bond::hash(g[0], g[1], g[2], salt) >> 8) as f32 / 16_777_216.;
+            if rolls >= heat { continue; }
+            let along = (across as f32 + 0.5) * GRAIN;
+            let z = (high as f32 + 0.5) * GRAIN;
+            let damp = self.face_damp(of, (x, y), side, along, z).burns(of);
+            let char = self.face_level(crate::traces::Trace::Char, (x, y), side, along, z) as f32 / 255.;
+            if rolls >= heat * damp * (1. - crate::tuning::faces::SHIELDS * char) { continue; }
+            cuts.push(g);
+            let (lost, faces) = by.entry((n, i)).or_default();
+            *lost += 1;
+            *faces |= self.floor.walls.of[n].blocks[i].cut_faces(g);
+        } }
+        let gone = cuts.len();
+        if gone > 0 {
+            self.floor.walls.wears += 1;
+            self.wall_keeps_cuts(x, y, cuts);
+            self.wall_loses_grains(by);
+            self.wall_cut_space(n);
+        }
+        gone
     }
     /// What eats stone works along the wet face a grain at a time.
     pub(crate) fn walls_dissolve(&mut self) {
@@ -1302,25 +1360,22 @@ impl World {
         let (x, y) = (w.x, w.y);
         let (k, on) = axis(side);
         let edge = [x, y][k] * TILE + if on { TILE - 1 } else { 0 };
+        let inward = if on { -1 } else { 1 };
         let parts = self.wall_into(n);
         let mut cuts = Vec::new();
         let mut by = std::collections::BTreeMap::<_, (u32, u8)>::new();
         let mut stuff = [false; Stuff::ALL.len()];
         'face: for z in (foot / GRAIN).floor() as i32..(top / GRAIN).ceil() as i32 { for a in along.clone() {
             if cuts.len() >= limit { break 'face; }
-            let mut g = [0, 0, z];
-            g[1 - k] = a;
-            for d in 0..TILE {
-                g[k] = if on { edge - d } else { edge + d };
-                let Some((of, n, i)) = Self::grain_block(&self.floor.walls, &parts, g) else { continue };
-                if gem_matter::bank::eats(s, of) {
-                    cuts.push(g);
-                    let (lost, faces) = by.entry((n, i)).or_default();
-                    *lost += 1;
-                    *faces |= self.floor.walls.of[n].blocks[i].cut_faces(g);
-                    stuff[of as usize] = true;
-                }
-                break;
+            let mut start = [0, 0, z];
+            (start[k], start[1 - k]) = (edge, a);
+            let Some((g, of, n, i)) = self.face_grain(&parts, start, k, inward) else { continue };
+            if gem_matter::bank::eats(s, of) {
+                cuts.push(g);
+                let (lost, faces) = by.entry((n, i)).or_default();
+                *lost += 1;
+                *faces |= self.floor.walls.of[n].blocks[i].cut_faces(g);
+                stuff[of as usize] = true;
             }
         } }
         let gone = cuts.len();
@@ -1328,6 +1383,7 @@ impl World {
         self.floor.walls.wears += 1;
         self.wall_keeps_cuts(x, y, cuts);
         self.wall_loses_grains(by);
+        self.wall_cut_space(n);
         for (of, hit) in Stuff::ALL.into_iter().zip(stuff) { if hit { self.came(s, of, x as f32 + 0.5, y as f32 + 0.5); } }
         gone
     }
@@ -1460,7 +1516,7 @@ impl World {
         if self.floor.tiles[i].open() { return self.wall_roofs(n); }
         let w = &self.floor.walls.of[n];
         let Some(ground) = self.floor.walls.may.get(i).copied().flatten() else { return };
-        if self.floor.walls.left(w).any(|b| b.deep(x, y) > TOOTH && in_the_way(b.span(), ground)) {
+        if self.floor.walls.foot_blocked(w, ground) {
             if self.floor.flags[i] & OPAQUE != 0 && self.floor.walls.through(w).iter().any(|g| g.1.smaller(ground + SEEN.1) - g.0.larger(ground + SEEN.0) >= LOOKS as f32 * GRAIN) { self.floor.flags[i] = SOLID; self.sim.dirty = true; }
             return;
         }
@@ -1493,9 +1549,10 @@ impl World {
         let i = (w.y * self.floor.w + w.x) as usize;
         let g = self.floor.ground[i];
         // The lowest over the middle of it.
-        let left = self.floor.walls.left(w).filter(|b| !bond::is_cap(b.key) && b.deep(w.x, w.y) > TOOTH && !in_the_way(b.span(), g) && b.span().0 > g + 1.);
+        let left = self.floor.walls.left(w).filter(|b| !bond::is_cap(b.key) && b.deep(w.x, w.y) > TOOTH)
+            .filter_map(|b| self.floor.walls.standing_span(w, b)).filter(|&b| !in_the_way(b, g) && b.0 > g + 1.);
         let sky = self.floor.is_land();
-        let (top, over) = left.map(|b| b.span()).fold((if sky { crate::land::SKY } else { w.hi }, 0.), |(lo, hi), b| (lo.smaller(b.0), hi.larger(b.1)));
+        let (top, over) = left.fold((if sky { crate::land::SKY } else { w.hi }, 0.), |(lo, hi), b| (lo.smaller(b.0), hi.larger(b.1)));
         if sky { self.floor.over[i] = over; }
         if self.floor.ceil[i] != top { self.floor.ceil[i] = top; self.floor.walls.rev += 1; }
     }
