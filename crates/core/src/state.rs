@@ -493,6 +493,8 @@ pub struct Input {
     /// What is in that slot is thrown where the eyes are, or laid there within arm's reach, and not used. The slot may then be any
     /// place of the satchel, counted from 1.
     pub toss: bool,
+    /// A deliberate throw from the hand, with strength from 1 to 3. Zero keeps the belt’s usual behaviour.
+    pub toss_force: u8,
     /// The satchel comes off the back, or goes on again.
     pub bag: bool,
     /// Down for as long as the button is: a tap works the power to hand, and holding brings the next.
@@ -504,7 +506,7 @@ impl Input {
     pub(crate) fn sane(&self) -> Input { let n = |v: f32| if v.is_finite() { v } else { 0. }; Input { mx: n(self.mx), my: n(self.my), pitch: n(self.pitch), aim: self.aim.filter(|a| a.is_finite()), ..*self } }
 }
 impl Default for Input {
-    fn default() -> Self { Self { mx: 0., my: 0., pitch: 0., aim: None, sprint: false, attack: false, offhand: false, kick: false, use_: false, lamp: false, bar: false, mark: false, drop_key: false, next: false, prev: false, slot: 0, toss: false, bag: false, power: false, heavy: false, bench: 0 } }
+    fn default() -> Self { Self { mx: 0., my: 0., pitch: 0., aim: None, sprint: false, attack: false, offhand: false, kick: false, use_: false, lamp: false, bar: false, mark: false, drop_key: false, next: false, prev: false, slot: 0, toss: false, toss_force: 0, bag: false, power: false, heavy: false, bench: 0 } }
 }
 
 /// Where the player's eyes are pointed. The shell owns it, so looking is as smooth as the screen; the rules only ever hear

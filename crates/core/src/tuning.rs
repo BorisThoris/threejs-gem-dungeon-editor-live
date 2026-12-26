@@ -304,6 +304,15 @@ pub mod gear {
     /// What stopping one life's worth of a blow takes off a suit; and how much further a whole one is heard, as a share.
     pub const BLOW_CHIPS: f32 = 0.34;
     pub const PLATES_LOUD: f32 = 0.6;
+    /// Worn mass as a share of a full suit of iron. Intact iron is heavy.
+    pub const MEDIUM_LOAD: f32 = 0.24;
+    pub const HEAVY_LOAD: f32 = 0.68;
+    /// Walking and running speed, as shares of the speed when lightly laden.
+    /// Express equipment weight in kilograms, balancing it against the weight of an iron suit.
+    pub const IRON_SUIT_KG: f32 = 23.;
+    pub const MEDIUM_KG: f32 = 9.;
+    pub const HEAVY_KG: f32 = 20.;
+    pub const LOAD_GAIT: [(f32, f32); 3] = [(1., 1.), (0.94, 0.89), (0.85, 0.75)];
     /// Oil: out at once when the glass goes, then in a second, in one drop, and down to where the crack is. Cells it wets.
     pub const LAMP_GULP: f32 = 6.;
     pub const LEAKS: f32 = 0.7;
@@ -477,6 +486,10 @@ pub mod bags {
 }
 /// What is thrown or put down out of the satchel: see `crate::tossing`.
 pub mod tossing {
+    /// Seconds held, and the strength of the corresponding deliberate release.
+    pub const CHARGES_AT: [f32; 2] = [0.26, 0.72];
+    pub const CAST_SPEED: [f32; 3] = [0.73, 1.12, 1.63];
+
     /// How far off the feet a hand lays something down, in tiles, and how near them at the least.
     pub const ARM: f32 = 1.25;
     pub const FEET: f32 = 0.35;
@@ -3962,6 +3975,10 @@ pub mod seen {
 }
 /// Several players in one world.
 pub mod party {
+    /// Reach for asking for a find or handing it to somebody, in tiles.
+    pub const SHARE_AT: f32 = 2.45;
+    /// How long a hand stays out, in seconds.
+    pub const SHARE_FOR: f32 = 12.;
     /// How near the stair everybody who stands has to be before the party goes down.
     pub const WAITS: f32 = 4.;
     /// Steps between two looks round for somebody else to be after.

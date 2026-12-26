@@ -25,7 +25,7 @@ pub struct Grip { pub at: [f32; 4], pub rect: [u16; 4], pub extra: [f32; 4] }
 pub struct Hands {
     pub grips: Vec<Grip>, held: Option<Weapon>, /// World time the last blow or shot began.
     since: f32, draw: f32, lever: f32, /// 0 out of sight .. 1 raised.
-    up: f32, lamp: f32, still: f32, /// The lantern's flame, in scene pixels, while it is up.
+    up: f32, lamp: f32, still: f32, cast: f32, /// The lantern's flame, in scene pixels, while it is up.
     pub flame: Option<(f32, f32)>, /// The arms as worn as they are, and what there was to go by when they were last made.
     arms: Vec<((Figure, bool), Worn, Body)>, revs: u32,
     /// What was taken up, as worn as it is.
@@ -35,7 +35,7 @@ pub struct Hands {
     blaze: Flames, bed: Vec<V>,
 }
 type Worn = (u32, u32, bool, (u32, u32), u32, u64, Option<Make>);
-impl Default for Hands { fn default() -> Self { Hands { grips: Vec::with_capacity(4), held: None, since: -99., draw: 0., lever: 0., up: 0., lamp: 0., still: 0., flame: None, arms: vec![], revs: 0, found: None, shield: [0.; 2], jolt: [0.; 2], blaze: Flames::default(), bed: vec![] } } }
+impl Default for Hands { fn default() -> Self { Hands { grips: Vec::with_capacity(4), held: None, since: -99., draw: 0., lever: 0., up: 0., lamp: 0., still: 0., cast: 0., flame: None, arms: vec![], revs: 0, found: None, shield: [0.; 2], jolt: [0.; 2], blaze: Flames::default(), bed: vec![] } } }
 
 /// Dress only the weapon. Bands run round the actual grip axis, across the joins between parts.
 fn inlay(b: &mut Body, f: Figure, m: Make) {
@@ -207,10 +207,32 @@ impl Hands {
     }
 
     /// `size`: the scene in pixels. `time`: between steps, like the camera.
-    pub fn hold(&mut self, w: &World, events: &[Event], cam: &Camera, out: &mut Grains, size: (f32, f32), time: f32, dt: f32, bob: bool) {
+    pub fn hold(&mut self, w: &World, events: &[Event], cam: &Camera, out: &mut Grains, size: (f32, f32), time: f32, dt: f32, bob: bool, casting: Option<(gem_core::Item, u8)>) {
         self.grips.clear();
         self.flame = None;
         let p = &w.player;
+        if let Some((item, force)) = casting.or_else(|| w.hand_out(w.seated()).map(|i| (i, 0))) {
+            let draw = force.saturating_sub(1) as f32 * 0.5;
+            self.cast = (self.cast + dt * 10.).min(1.);
+            let raise = smooth(self.cast);
+            let arm = Figure::ArmSatchelRight;
+            let body = self.arm(arm, None, p, 0);
+            let mut parts = Vec::new();
+            let at = if force == 0 { V(0.80, 0.22, -0.25 - 0.31 * (1. - raise)) }
+                else { V(0.68 - 0.22 * draw, 0.30 + 0.10 * draw, -0.28 + 0.15 * draw - 0.33 * (1. - raise)) };
+            out.held(arm, body, Do::Idle, 0., at, cam, 0., 0.);
+            let figure = gem_core::lying::look(item as usize, &w.lore.tint);
+            let item_at = V(0.13, 0., 0.11);
+            gem_core::lying::posed(figure, V::default(), gem_matter::yaw(0.3), &mut parts);
+            for q in &mut parts {
+                let k = 0.68;
+                q.at = item_at + q.at * k;
+                q.turn = gem_matter::R(q.turn.0 * k, q.turn.1 * k, q.turn.2 * k);
+            }
+            out.held_as_on(arm, figure, &Body::default(), &parts, at, cam, 0., 0., false);
+            return;
+        }
+        self.cast = 0.;
         let hand = p.weapon_hand();
         let visible = p.visible_weapon_in(hand).is_some();
         let other = p.visible_weapon_in(hand.other());

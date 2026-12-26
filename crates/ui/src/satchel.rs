@@ -266,13 +266,24 @@ impl Ui {
         let mut seen: Option<(&'static str, String, String, Color)> = None;
         let mut shown = None;
         let row = arms.top(bh + 3.);
-        let label = if p.loot.offer.is_some() { "Compare finds" } else if w.outfitter() { "Outfits and runes" } else { "Arms and runes" };
-        if self.button(pen, 29, r(row.x, row.y, row.w, bh), label, self.satchel.moving.is_none()) {
+        let label = if p.loot.offer.is_some() { format!("Weapon finds ({})", p.loot.count()) }
+            else if w.outfitter() { "Outfits and runes".into() } else { "Arms and runes".into() };
+        if self.button(pen, 29, r(row.x, row.y, row.w, bh), &label, self.satchel.moving.is_none()) {
             self.open(Screen::Armory);
             if w.bite_pending() { self.selected = 7; } else if p.loot.offer.is_some() { self.selected = 108; } else if w.outfitter() { self.selected = 20; }
             self.nav.focus = self.selected;
             self.end_window(pen);
             return;
+        }
+        if let Some((weapon, made)) = p.loot.offer {
+            let name = made.name(weapon);
+            let width = arms.w - 24.;
+            let h = pen.height(&name, width);
+            if arms.h > h + 100. {
+                let at = arms.top(h + 5.);
+                pen.thumbnail(self.art.held(&p.gear, weapon), r(at.x, at.y, 19., at.h - 2.), crate::armory::tint(Some(made), WHITE));
+                pen.para(r(at.x + 23., at.y + 1., width, h), Al::Left, &name, GOLD, On::Shade);
+            }
         }
         use gem_core::wield::{Hand, Support};
         for (row, of) in [Support::Shield, Support::Torch, Support::Lantern].into_iter().enumerate() {

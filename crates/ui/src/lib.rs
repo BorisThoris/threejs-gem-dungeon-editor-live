@@ -17,6 +17,7 @@ mod forge;
 mod handbook;
 mod hud;
 mod ground_pack;
+mod locker;
 pub use ground_pack::{SET_DOWN, PUT_ON};
 mod icons;
 mod inspect;
@@ -94,7 +95,7 @@ pub struct Anchors {
 
 /// Reused every frame.
 #[derive(Default)]
-pub struct UiFrame { pub pack: Option<(usize, f32)>, pub quads: Vec<Quad>, pub map: MapImage,
+pub struct UiFrame { pub pack: Option<(usize, f32)>, pub casting: Option<(Item, u8)>, pub quads: Vec<Quad>, pub map: MapImage,
     pub screen: Screen, /// What was last chosen, or the middle of the screen when nothing was: where a pour should start from.
     pub focus: (f32, f32), pub anchors: Anchors }
 
@@ -118,9 +119,9 @@ pub enum Device { #[default] Keyboard, Pad, Touch }
 
 /// Actions that can be bound to a key, in the order the options list them.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub enum Bind { Up, Down, Left, Right, Sprint, Use, Attack, Kick, Lamp, Bar, Mark, DropKey, Inventory, Slot1, Slot2, Slot3, Slot4, NextWeapon, Power, Heavy, Quick, Offhand }
+pub enum Bind { Up, Down, Left, Right, Sprint, Use, Attack, Kick, Lamp, Bar, Mark, DropKey, Inventory, Slot1, Slot2, Slot3, Slot4, NextWeapon, Power, Heavy, Quick, Offhand, Throw }
 impl Bind {
-    pub const ALL: [Bind; 22] = [Bind::Up, Bind::Down, Bind::Left, Bind::Right, Bind::Sprint, Bind::Use, Bind::Attack, Bind::Kick, Bind::Lamp, Bind::Bar, Bind::Mark, Bind::DropKey, Bind::Inventory, Bind::Slot1, Bind::Slot2, Bind::Slot3, Bind::Slot4, Bind::NextWeapon, Bind::Power, Bind::Heavy, Bind::Quick, Bind::Offhand];
+    pub const ALL: [Bind; 23] = [Bind::Up, Bind::Down, Bind::Left, Bind::Right, Bind::Sprint, Bind::Use, Bind::Attack, Bind::Kick, Bind::Lamp, Bind::Bar, Bind::Mark, Bind::DropKey, Bind::Inventory, Bind::Slot1, Bind::Slot2, Bind::Slot3, Bind::Slot4, Bind::NextWeapon, Bind::Power, Bind::Heavy, Bind::Quick, Bind::Offhand, Bind::Throw];
 }
 
 /// Kept between sessions. The interface edits it in place; the shell saves it when `Ui::frame` says it changed.
@@ -204,5 +205,5 @@ pub enum Action {
     Visit(usize), /// Of the page for playing with friends.
     Party(Party),
     /// From the belt into an open satchel on the floor, or back.
-    Pack(usize, usize, usize, Item), WearPack,
+    Pack(usize, usize, usize, Item), WearPack, ChooseFind(Weapon, u32), Share(gem_core::share::Share), Locker(gem_core::locker::Locker), ToLocker, Strap(Weapon),
 }

@@ -71,6 +71,8 @@ pub struct Party {
     lamps: Vec<(usize, u8)>, got: [Got; PARTY_MAX], /// Somebody is having their turn.
     turn: bool, /// Who has ever been here, a bit each.
     came: u8,
+    pub(crate) hands: Vec<crate::share::HandOff>,
+    pub(crate) share_mark: u32,
 }
 impl Party {
     /// Of all of them, the seated one's being `mine`.
@@ -114,7 +116,9 @@ impl World {
     pub fn party_anew(&mut self, seed: u32) {
         if !matches!(self.phase, Phase::Won | Phase::Lost) { return; }
         let who: Vec<Option<Delver>> = (0..self.seats()).map(|k| (!self.left(k)).then(|| self.who(k))).collect();
-        let mut w = World::new(seed, who[0].unwrap_or(self.who(0)));
+        let delver = who[0].unwrap_or(self.who(0));
+        let mut w = if self.ways.above { World::above(seed, delver) } else { World::new(seed, delver) };
+        w.home.lockers = std::mem::take(&mut self.home.lockers);
         for (k, d) in who.iter().enumerate().skip(1) { if let Some(d) = d { w.joins_at(k, *d); } }
         if who[0].is_none() { w.quits(0); }
         if !w.party.alone() { w.write_checkpoint(); }
@@ -275,6 +279,7 @@ impl World {
     pub(crate) fn party_opens(&mut self) {
         if self.party.alone() { return; }
         self.aid_wakes();
+        self.party.hands.clear();
         self.party.after.clear();
         for k in 0..self.party.out.len() { if k != self.seated() { let own = self.new_own(); let s = &mut self.party.out[k]; (s.own, s.haven, s.under, s.air, s.prompt) = (own, Haven::default(), usize::MAX, Air::default(), None); } }
     }
@@ -591,6 +596,13 @@ pub(crate) fn sums(w: &World, one: fn(&World) -> Vec<(&'static str, u64)>) -> Ve
     }
     for to in all.iter_mut().filter(|a| a.0 == "creatures") { for a in &w.party.after { mix(&mut to.1, (a.mob as u64) << 8 | a.seat as u64); mix(&mut to.1, a.till.to_bits() as u64); } }
     for to in all.iter_mut().filter(|a| a.0 == "player") { for k in 0..w.seats() { mix(&mut to.1, (w.who(k) as u64) << 1 | w.left(k) as u64); } }
+    if !w.party.hands.is_empty() || w.party.share_mark != 0 {
+        let mut o = crate::pack::Out(vec![], None);
+        crate::pack::Pack::put(&w.party.hands, &mut o);
+        crate::pack::Pack::put(&w.party.share_mark, &mut o);
+        let text = crate::writing::letters(&o.0);
+        all.push(("handoffs", crate::writing::sum(&[&text])));
+    }
     for to in all.iter_mut().filter(|a| a.0 == "grains") { for g in w.grains.iter().filter(|g| g.mind == Mind::Reel) { mix(&mut to.1, g.host as u64); } }
     all
 }

@@ -50,7 +50,7 @@ impl Game {
         let Some(p) = &mut self.party else { return };
         if !p.session.reigns() || p.table.is_some() { return; }
         let me = p.session.who(p.session.seat()).map_or(Delver::default(), |w| w.1);
-        p.table = Some(Table::new(seed, me));
+        p.table = Some(if self.hub { Table::in_courtyard(seed, me) } else { Table::new(seed, me) });
     }
     pub fn go_as(&mut self, delver: Delver) { if let Some(p) = &mut self.party { p.session.ready(delver, true); } self.records.last_delver = Some(delver); }
     /// Goodbye. The others go on.

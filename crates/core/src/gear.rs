@@ -49,7 +49,27 @@ crate::pack::pack!(Gear { dull, plates, cracked, drip, fuel, blades, fittings, s
 impl Default for Gear {
     fn default() -> Gear { Gear { dull: Default::default(), plates: None, cracked: false, drip: 0., fuel: Stuff::Oil, blades: Default::default(), fittings: Default::default(), shield: None, raise: 0., shield_right: None, raise_right: 0., torches: Default::default(), loads_until: 0., piece: None, bound: Default::default(), blaze: Default::default(), irons: Default::default() } }
 }
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ArmourWeight { Light, Medium, Heavy }
+
+impl ArmourWeight {
+    pub fn name(self) -> &'static str { match self { Self::Light => "Light", Self::Medium => "Medium", Self::Heavy => "Heavy" } }
+    pub fn gait(self, running: bool) -> f32 {
+        let (walk, run) = LOAD_GAIT[self as usize];
+        if running { run } else { walk }
+    }
+}
+
 impl Gear {
+    /// The material still hanging from the delver, in units of a full coat of iron.
+    pub fn armour_weight(&self) -> ArmourWeight {
+        let burden = self.plate_mass() / IRON_SUIT_KG;
+        if burden >= HEAVY_LOAD { ArmourWeight::Heavy }
+        else if burden >= MEDIUM_LOAD { ArmourWeight::Medium }
+        else { ArmourWeight::Light }
+    }
+    pub fn plate_mass(&self) -> f32 { self.cover(|s| s.stuff.heft() / Stuff::Iron.heft()) * IRON_SUIT_KG }
+
     /// What a delver comes down with.
     pub(crate) fn brought(k: &crate::data::Kit) -> Gear { Gear { cracked: k.cracked, bound: crate::craft::Bound::brought(k), ..Default::default() } }
     /// For the lab and for pictures: every edge as far gone as `dull`, a whole suit or none.
@@ -112,6 +132,44 @@ impl Gear {
             (b.plated > 0).then_some((f, b))
         });
         g
+    }
+}
+impl Player {
+    /// Everything still in the hands, on straps or packed weighs something. A heavy frame counts even while it rests in a loop.
+    pub fn carried_kg(&self, grounded: Option<Weapon>) -> f32 {
+        use crate::data::Family::*;
+        let things = self.items.iter().map(|i| match i.info().family { Scroll => 0.09, Potion => 0.42, Device => 0.65, Bomb => 0.95 }).sum::<f32>();
+        let arms = self.weapons.iter().copied().filter(|w| Some(*w) != grounded).map(|w| {
+            if w == Weapon::Found { self.gear.piece.as_ref().map_or(0., |p| (p.body.left as f32 * 0.0007).clamp(0.65, 8.)) }
+            else { w.carry_kg() }
+        }).sum::<f32>();
+        let finds = self.loot.finds().map(|(w,m)| w.carry_kg() * m.stats(w).mass).sum::<f32>();
+        let hands = crate::wield::Hand::ALL;
+        let shields = hands.into_iter().filter(|&h| self.gear.shield_in(h).is_some()).count() as f32 * 3.2;
+        let torches = hands.into_iter().filter(|&h| self.gear.torch_in(h).is_some()).count() as f32 * 0.6;
+        self.gear.plate_mass() + arms + things + finds + shields + torches
+    }
+
+    pub fn carry_class(&self, grounded: Option<Weapon>) -> ArmourWeight {
+        let kg = self.carried_kg(grounded);
+        if kg >= HEAVY_KG { ArmourWeight::Heavy }
+        else if kg >= MEDIUM_KG { ArmourWeight::Medium }
+        else { ArmourWeight::Light }
+    }
+}
+
+impl Weapon {
+    pub fn carry_kg(self) -> f32 {
+        use Weapon::*;
+        match self {
+            Knife | Pistol => 0.9,
+            Sword | Bow => 1.5,
+            Axe | Spear | Staff | Flail | Found => 2.4,
+            Pick | Bill | Blunderbuss | Bailiff => 3.2,
+            Greatsword | Caster => 4.1,
+            Maul | Surveyor => 5.3,
+            Ram => 6.4,
+        }
     }
 }
 fn only(b: &mut Body, p: &Plan, keep: impl Fn(&gem_matter::Slot) -> bool) { for (i, s) in p.slots.iter().enumerate() { if !keep(s) { b.drop(s, i); } } }
@@ -384,15 +442,25 @@ impl World {
     /// What Use says of plates on the floor, if they are any use.
     pub(crate) fn offers_suit(&self, l: &crate::lost::Lost) -> Option<&'static str> {
         if l.figure == Figure::Shield { return self.offers_shield(l); }
-        if l.suit.is_none() || !l.rests || self.player.gear.armour() > SUIT_FULL { return None; }
-        Some(match &self.player.gear.plates { None => "Put on the dead man's plates", Some(p) if p.0 == l.figure && self.player.arms.lining == lining(&l.body) => "Patch your plates with his", _ => "Change your plates for his" })
+        if l.suit.is_none() || !l.rests { return None; }
+        Some(match &self.player.gear.plates {
+            None => "Put on these plates",
+            Some(_) if self.patches_with(l) => "Patch your plates with these",
+            _ => "Change plates and leave yours here",
+        })
+    }
+
+    fn patches_with(&self, l: &crate::lost::Lost) -> bool {
+        self.player.gear.armour() <= SUIT_FULL && self.player.arms.lining == lining(&l.body)
+            && self.player.gear.plates.as_ref().is_some_and(|p| p.0 == l.figure)
     }
     pub(crate) fn put_on(&mut self, id: u32) {
         if self.lost.iter().any(|l| l.id == id && l.figure == Figure::Shield) { return self.take_shield(id); }
         if self.lost.iter().any(|l| l.id == id && l.figure == Figure::DartBolt) { return self.take_dart(id); }
         let Some(k) = self.lost.iter().position(|l| l.id == id) else { return };
         let coat = lining(&self.lost[k].body);
-        if self.player.gear.plates.as_ref().is_some_and(|p| p.0 != self.lost[k].figure || self.player.arms.lining != coat) { self.lay_down(); }
+        if self.lost[k].suit.is_none() || !self.lost[k].rests { return; }
+        if self.player.gear.plates.is_some() && !self.patches_with(&self.lost[k]) { self.lay_down(); }
         self.player.arms.lining = coat;
         let mut l = self.lost.swap_remove(k);
         if l.limp.is_some() { self.sheds_body(&mut l); }
@@ -410,7 +478,7 @@ impl World {
         }
         self.events.push(Event { kind: Ev::Rearm, x, y, h: 1., n: 1., cells: n as u64, mob: None });
         self.noise(x, y, crate::tuning::noise::HIT, true);
-        self.say("Plates turn a blow or two, and everything hears you coming. They come off as a key is dropped.");
+        self.say(format!("{} armour. Plates turn blows, and everything hears you coming.", self.player.gear.armour_weight().name()));
     }
     /// Out of them again. They lie where they are put.
     pub(crate) fn lay_down(&mut self) {

@@ -136,6 +136,7 @@ impl App {
         if !self.hands.playing { self.hands.puts_back(); }
         self.hands.bow = self.game.playing() && self.game.world.as_ref().is_some_and(|w| w.player.weapon == gem_core::Weapon::Bow);
         self.game.ui.raised = self.hands.raised();
+        self.game.ui.throw_force = self.hands.throw_force();
         #[cfg(not(target_arch = "wasm32"))]
         if let Some(a) = &mut self.auto {
             if let Some(w) = &mut self.game.world && !a.played && let Some(stage) = a.stage && a.ran as u32 != (a.ran + dt) as u32 { stage.tend(w); }

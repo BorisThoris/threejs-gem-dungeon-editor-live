@@ -18,13 +18,17 @@ use gem_matter::{Figure, Part, R, V, plan};
 
 /// Bodies are told apart by number, clear of the creatures', the furniture's and the doors'.
 const OTHERS: u32 = 1 << 27;
+const CARRY: u32 = 1 << 26;
+const ARRIVE: f32 = 0.70;
 /// So far they get in one round of two steps, walking and running.
 const STRIDE: (f32, f32) = (1.55, 2.9);
 /// Nearer than this the eyes are inside them, on the way past in a doorway: nothing of them is drawn, only their light and their shadow.
 const WITHIN: f32 = 0.5;
 
 type Held = (Figure, Body, Option<(V, R)>);
-struct One { id: u32, used: bool, at: (f32, f32), now: Moves, since: f32, weapon: Weapon, shows: Option<Shows>, body: Body, blades: [Option<Held>; 2] }
+struct One { id: u32, used: bool, arrival: f32, slung: [Option<Slung>; 2], at: (f32, f32), now: Moves, since: f32, weapon: Weapon, shows: Option<Shows>, body: Body, blades: [Option<Held>; 2] }
+struct Slung { weapon: Weapon, wear: (u32, u32), figure: Figure, body: Body }
+
 #[derive(Default)]
 pub struct Company { all: Vec<One>, parts: Vec<Part>, /// Newer than any body there was.
     rev: u32, /// Where a lantern burns, whose light reaches how far.
@@ -43,11 +47,12 @@ impl Company {
         let (p, who, cam, alpha) = (w.seat(seat as usize), w.who(seat as usize), s.cam, s.alpha);
         let (x, y) = (p.px + (p.x - p.px) * alpha, p.py + (p.y - p.py) * alpha);
         let k = self.all.iter().position(|a| a.id == seat).unwrap_or_else(|| {
-            self.all.push(One { id: seat, used: true, at: (x, y), now: Moves { lamp: if p.lamp_up { 1. } else { 0. }, ..Default::default() }, since: 99., weapon: p.weapon, shows: None, body: Body::default(), blades: Default::default() });
+            self.all.push(One { id: seat, used: true, arrival: 0., slung: Default::default(), at: (x, y), now: Moves { lamp: if p.lamp_up { 1. } else { 0. }, ..Default::default() }, since: 99., weapon: p.weapon, shows: None, body: Body::default(), blades: Default::default() });
             self.all.len() - 1
         });
         let one = &mut self.all[k];
         one.used = true;
+        one.arrival += s.dt;
         let shows = Shows::of(who, p);
         if one.shows != Some(shows) {
             one.body = seen::body(who, p, self.rev);
@@ -63,7 +68,10 @@ impl Company {
         let far = (x - cam.eye[0]).hypot(y - cam.eye[1]);
         let f = seen::figure(who);
         let turn = |parts: &mut [Part]| { let r = gem_matter::yaw(p.face); for q in parts.iter_mut() { q.at = r.go(q.at) + V(x, y, 0.); q.turn = r.then(q.turn); } };
-        let hands = moves::stand(f, &one.now, &mut self.parts);
+        let offered = w.hand_out(seat as usize);
+        let mut pose = one.now;
+        if offered.is_some() { (pose.does, pose.u) = (moves::Does::Carry, 1.); }
+        let hands = moves::stand(f, &pose, &mut self.parts);
         turn(&mut self.parts);
         if let Some((i, v)) = plan(f).flame.filter(|_| seen::alight(p)) { let at = self.parts[i as usize].put(v); self.flames.push(([at.0, at.1, at.2 + g], p.sees)); }
         self.feet.push((x, y, g));
@@ -72,11 +80,68 @@ impl Company {
         if far < WITHIN && p.act != Act::Dead || !cam.sees([x, y, g + 0.9], 2.) && far > 3. { return; }
         out.sick = p.ill;
         let flash = if p.act == Act::Hurt && p.act_t < 0.12 { 0.3 } else { 0. };
-        out.body(id, f, &one.body, g, flash, 0., |parts, _| std::mem::swap(parts, &mut self.parts));
+        let coming = if s.still { 1. } else { (one.arrival / ARRIVE).clamp(0., 1.) };
+        let trim = |out: &mut Grains| { if coming < 1. { out.trim(g + coming * 2.03); } };
+        out.body(id, f, &one.body, g, flash, (1. - coming) * 0.38, |parts, _| std::mem::swap(parts, &mut self.parts));
+        trim(out);
+        if coming < 1. {
+            let h = coming * 2.03;
+            for k in 0..28 {
+                let t = k as f32 * 2.4 + one.arrival * 11.;
+                let r = 0.54 - coming * 0.10;
+                let rise = (((k % 7) as f32 - 3.) * 0.074 + h).max(0.02);
+                let at = V(x + t.cos() * r, y + t.sin() * r, g + rise);
+                out.live.push(crate::grains::dot(at, 0.034, 0, [93, 231, 207], 1, V(0., 0., 1.), 0, 0));
+            }
+        }
+        if p.act != Act::Dead {
+            let bob = (one.now.foot * std::f32::consts::TAU * 2.).cos() * one.now.pace * 0.017;
+            if p.wears_satchel() {
+                let size = gem_matter::scale(f);
+                let at = V(-0.26, 0., 0.82 + bob) * size;
+                let size = size * 0.83;
+                out.body(0, Figure::WornSatchel, &Body::default(), g, flash, 0., |parts, _| {
+                    let mut rest = Vec::new();
+                    gem_matter::pose(Figure::WornSatchel, gem_matter::Act::Idle, 0., &mut rest);
+                    parts.clear();
+                    parts.extend(rest.into_iter().map(|q| Part { at: at + q.at * size, turn: R(q.turn.0 * size, q.turn.1 * size, q.turn.2 * size) }));
+                    turn(parts);
+                });
+                trim(out);
+            }
+            for (slot, (w, cached)) in p.slung_arms().into_iter().zip(&mut one.slung).enumerate() {
+                let Some(w) = w else { *cached = None; continue };
+                let wear = (p.gear.nicked(w), p.gear.look_of(w));
+                if cached.as_ref().is_none_or(|a| a.weapon != w || a.wear != wear) {
+                    let (figure, body, _) = seen::blade_of(p, w, self.rev);
+                    self.rev = body.rev;
+                    *cached = Some(Slung { weapon: w, wear, figure, body });
+                }
+                let arm = cached.as_ref().unwrap();
+                let (at, direction) = if slot == 0 { (V(-0.10, 0.32, 0.82), V(-0.20, 0.04, -1.)) }
+                    else { (V(-0.46, -0.23, 1.36), V(0., 0.64, -1.)) };
+                let grip = Grip { at: at + V(0., 0., bob), turn: gem_matter::aim(direction, V(-1., 0., 0.)) };
+                out.body(CARRY | seat << 2 | slot as u32, arm.figure, &arm.body, g, flash, 0., |parts, _| {
+                    moves::hold(arm.figure, &grip, parts);
+                    turn(parts);
+                });
+                trim(out);
+            }
+        }
         if let Some((f, b)) = p.gear.plates.as_ref().filter(|(f, _)| *f == Figure::Ironhand) {
             moves::clad(seen::figure(who), &one.now, &mut self.parts);
             turn(&mut self.parts);
             out.body(id | 1, *f, b, g, flash, 0., |parts, _| std::mem::swap(parts, &mut self.parts));
+            trim(out);
+        }
+        if let Some(item) = offered {
+            let figure = gem_core::lying::look(item as usize, &w.lore.tint);
+            out.body(0, figure, &Body::default(), g, 0., 0., |parts, _| {
+                gem_core::lying::posed(figure, hands[1].at + V(0.10, 0., 0.12), R::ID, parts);
+                turn(parts);
+            });
+            trim(out);
+            return;
         }
         let active = p.weapon_hand();
         let busy = p.visible_weapon_in(active).is_some_and(|w| w.needs_both_hands()) && (p.arms.draw > 0. || p.act == Act::Attack);
@@ -88,6 +153,7 @@ impl Company {
                 self.parts = in_grip(k.figure, k.grip, by.at, by.turn, 1.);
                 turn(&mut self.parts);
                 out.body(item | 1, k.figure, &k.body, g, 0., if t.lit { 0.2 } else { 0. }, |parts, _| std::mem::swap(parts, &mut self.parts));
+                trim(out);
             } else if let Some(shield) = p.gear.shield_in(h).filter(|_| p.shield_selected(h) || p.shield_free(h)) {
                 let side = if h == Hand::Left { -1. } else { 1. };
                 let f = Figure::Shield;
@@ -97,6 +163,7 @@ impl Company {
                 for q in &mut self.parts { q.at = by.at + V(0.08, 0., 0.03) + r.go(q.at); q.turn = r.then(q.turn); }
                 turn(&mut self.parts);
                 out.body(item | 1, f, shield, g, 0., 0., |parts, _| std::mem::swap(parts, &mut self.parts));
+                trim(out);
             } else if let Some((arm, blade, held)) = &one.blades[h.index()] {
                 if let Some(way) = held { self.parts = in_grip(*arm, *way, by.at, by.turn, 1.); }
                 else { moves::hold(*arm, by, &mut self.parts); }
@@ -106,6 +173,7 @@ impl Company {
                 if lit { let tip = tip(by, p.face); self.torches.push([x + tip.0, y + tip.1, g + tip.2]); }
                 out.hot = if iron { p.blade_heat(w.time) } else { 0. };
                 out.body(item, *arm, blade, g, 0., if lit { 0.35 } else { 0. }, |parts, _| std::mem::swap(parts, &mut self.parts));
+                trim(out);
             }
         }
     }

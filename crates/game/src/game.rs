@@ -15,6 +15,7 @@ use gem_core::*;
 use gem_ui::{Action, Ctx, Device, Press, Settings, Ui, UiFrame};
 
 /// What the player is doing with their hands this frame. The one-shot parts of `input` need be true for one frame only.
+#[derive(Clone, Copy)]
 pub struct Hands<'a> {
     /// Movement in it is relative to the view: x to the right, y backwards.
     pub input: Input, /// How far the view turned: right and up, in radians.
@@ -276,14 +277,46 @@ impl Game {
         let since = (self.tools.shown && self.tools.timed && self.may_look()).then(web_time::Instant::now);
         // The dungeon still runs while the hands sort the satchel. A click there cannot also be a blow.
         let worn = self.world.as_ref().is_some_and(|w| w.player.wears_satchel());
+        let mut frame_hands = *hands;
+        if hands.input.use_ && !self.paused && self.world.as_ref().is_some_and(World::looking_at_locker) {
+            self.ui.open_locker();
+            self.paused = true;
+            frame_hands.input.use_ = false;
+        }
+        if let Some(h) = self.world.as_ref().and_then(World::share_waiting) && (hands.press.accept || hands.press.back) {
+            self.act(Action::Share(gem_core::share::Share::Answer(h.id, !hands.press.back)));
+            frame_hands.input.use_ = false;
+            (frame_hands.press.accept, frame_hands.press.back, frame_hands.press.pause) = (false, false, false);
+        } else if hands.input.use_ && !self.paused && let Some(i) = self.world.as_ref().and_then(World::guest_pack) {
+            self.ui.inspect_pack(i);
+            frame_hands.input.use_ = false;
+        }
+        if hands.input.toss && hands.input.toss_force == 0 && hands.input.slot > 0 && !self.paused && let Some((seat, place, item)) = self.world.as_ref().and_then(|w| {
+            let from = (hands.input.slot - 1) as usize;
+            Some((w.share_target()?, from, w.player.at(from)?))
+        }) {
+            self.act(Action::Share(gem_core::share::Share::Offer(seat, place, item)));
+            (frame_hands.input.slot, frame_hands.input.toss) = (0, false);
+        }
+        if frame_hands.input.toss_force > 0 && frame_hands.input.slot > 0 && let Some(w) = &self.world {
+            frame_hands.input.slot = (w.throw_slot(frame_hands.input.slot as usize - 1) + 1) as u8;
+        }
+        let hands = &frame_hands;
         let packing = self.ui.packing();
-        if packing {
-            let input = Input { bag: hands.input.bag || hands.press.inventory, ..Default::default() };
+        let outfits = !packing && !self.paused && (hands.input.bag || hands.press.inventory)
+            && self.world.as_ref().is_some_and(|w| w.depth == 0 && w.phase == Phase::Play && w.outfitter());
+        if outfits {
+            self.ui.open_outfits();
+            self.paused = true;
+        } else if packing {
+            let guest = self.ui.visiting_pack();
+            if guest && (hands.input.bag || hands.press.inventory) { self.ui.leave_pack(); }
+            let input = Input { bag: !guest && (hands.input.bag || hands.press.inventory), ..Default::default() };
             let press = Press { blow: false, power: false, heavy: false, ..hands.press };
             self.step(dt.min(0.1), &Hands { input, press, look: (0., 0.), ..*hands });
             if hands.input.mx != 0. || hands.input.my != 0. { self.ui.leave_pack(); }
         } else { self.step(dt.min(0.1), hands); }
-        if packing && self.world.as_ref().is_some_and(|w| w.player.wears_satchel()) { self.ui.putting_on_pack(); }
+        if packing && !worn && self.world.as_ref().is_some_and(|w| w.player.wears_satchel()) { self.ui.putting_on_pack(); }
         if worn && self.bot.is_none() && hands.device != Device::Pad && let Some(i) = self.world.as_ref().and_then(World::open_pack) {
             self.ui.open_pack(i);
         }
@@ -444,7 +477,7 @@ impl Game {
         #[cfg(not(target_arch = "wasm32"))]
         if self.party_acts(&a) { return; }
         // What is done from a menu happens between steps, and is as final.
-        self.due |= matches!(a, Action::UseItem(_) | Action::Pack(..) | Action::Swap(..) | Action::Equip(_) | Action::EquipIn(..) | Action::ReadySupport(..) | Action::Guess(_) | Action::FaceCrown | Action::ClimbOut | Action::ContinueCycle);
+        self.due |= matches!(a, Action::UseItem(_) | Action::Pack(..) | Action::Locker(_) | Action::ToLocker | Action::Strap(_) | Action::Swap(..) | Action::Equip(_) | Action::EquipIn(..) | Action::ReadySupport(..) | Action::Guess(_) | Action::FaceCrown | Action::ClimbOut | Action::ContinueCycle);
         let does = self.tape.as_ref().and_then(|_| between(&a));
         match (a, &mut self.world) {
             (Action::Practice, _) => self.visit_yard(),
@@ -492,6 +525,31 @@ impl Game {
                 if !w.move_in_pack(i, from, to, item) { self.ui.say("That place has changed."); }
                 self.events.append(&mut w.events);
             }
+            (Action::ChooseFind(weapon, mark), Some(w)) => {
+                if !w.player.loot.choose(weapon, mark) { self.ui.say("That weapon is no longer packed."); }
+            }
+            (Action::Share(what), Some(w)) => { if !w.share(what) { self.ui.say("That handoff is no longer possible."); } }
+            (Action::Locker(what), Some(w)) => {
+                let mut next = w.clone();
+                if !next.use_locker(what) { self.ui.say("No room, or that piece is already in use."); }
+                else {
+                    let tally = next.checkpoint_now();
+                    if !self.lab && (tally.is_empty() || !self.store.put("run", &tally)) {
+                        self.ui.say("The keeper could not write the tally. Nothing was moved.");
+                    } else {
+                        *w = next;
+                        self.writes = None;
+                        if !self.lab {
+                            self.saved = tally;
+                            self.home = w.home.clone();
+                            self.store.put("above", &self.home.to_text());
+                        }
+                        self.ui.say("The keeper seals the new tally.");
+                    }
+                }
+            }
+            (Action::ToLocker, Some(w)) => { w.return_to_locker(); self.view = View { yaw: w.player.face, pitch: 0. }; }
+            (Action::Strap(who), Some(w)) => { if !w.player.strap(who) { self.ui.say("That will not fit a free strap."); } }
             (Action::Toss(i), _) => (self.pending.slot, self.pending.toss) = (i as u8 + 1, true),
             (Action::Work(k), Some(w)) => { if let Err(e) = w.work_bench(k) { self.ui.say(&e); } self.events.append(&mut w.events); }
             (Action::Swap(a, b), Some(w)) => w.swap(a, b),
@@ -529,6 +587,11 @@ fn between(a: &Action) -> Option<Between> {
         Action::Swap(a, b) => Between::Swap(*a, *b),
         Action::Pack(i, a, b, held) => Between::Pack(*i, *a, *b, *held),
         Action::Equip(k) => Between::Equip(*k),
+        Action::Locker(a) => Between::Locker(*a),
+        Action::ToLocker => Between::ToLocker,
+        Action::Strap(w) => Between::Strap(*w),
+        Action::Share(s) => Between::Share(*s),
+        Action::ChooseFind(w, mark) => Between::ChooseFind(*w, *mark),
         Action::EquipIn(hand, k) => Between::EquipIn(*hand, *k),
         Action::ReadySupport(hand, of) => Between::ReadySupport(*hand, *of),
         Action::Guess(n) => Between::Guess(n.clone()),
@@ -553,11 +616,11 @@ fn turn(view: &mut View, by: (f32, f32)) { (view.yaw, view.pitch) = ((view.yaw +
 fn pressed(w: &World, view: &View, p: &Input, hands: &Hands, playing: bool, helps: bool) -> Input {
     let h = &hands.input;
     // What was thrown out of the satchel's window goes all the same, to where the eyes were left.
-    if !playing { return if p.bench != 0 { Input { bench: p.bench, aim: Some(view.yaw), pitch: view.pitch, ..Input::default() } } else if p.toss { Input { slot: p.slot, toss: true, aim: Some(view.yaw), pitch: view.pitch, ..Input::default() } } else { Input::default() }; }
+    if !playing { return if p.bench != 0 { Input { bench: p.bench, aim: Some(view.yaw), pitch: view.pitch, ..Input::default() } } else if p.toss { Input { slot: p.slot, toss: true, toss_force: p.toss_force, aim: Some(view.yaw), pitch: view.pitch, ..Input::default() } } else { Input::default() }; }
     let (s, c) = view.yaw.sin_cos();
     Input {
         mx: -s * h.mx - c * h.my, my: c * h.mx - s * h.my, pitch: view.pitch, aim: Some(view.yaw + if hands.device == Device::Keyboard || !helps { 0. } else { assist(w, view.yaw) }), sprint: h.sprint, attack: p.attack | h.attack, offhand: p.offhand | h.offhand, kick: p.kick | h.kick, use_: p.use_ | h.use_, lamp: p.lamp | h.lamp,
-        bar: p.bar | h.bar, mark: p.mark | h.mark, drop_key: p.drop_key | h.drop_key, bag: p.bag | h.bag, next: p.next | h.next, prev: p.prev | h.prev, slot: if h.slot > 0 { h.slot } else { p.slot }, toss: if h.slot > 0 { h.toss } else { p.toss }, power: p.power | h.power, heavy: p.heavy | h.heavy, bench: if p.bench != 0 { p.bench } else { h.bench },
+        bar: p.bar | h.bar, mark: p.mark | h.mark, drop_key: p.drop_key | h.drop_key, bag: p.bag | h.bag, next: p.next | h.next, prev: p.prev | h.prev, slot: if h.slot > 0 { h.slot } else { p.slot }, toss: if h.slot > 0 { h.toss } else { p.toss }, toss_force: if h.slot > 0 { h.toss_force } else { p.toss_force }, power: p.power | h.power, heavy: p.heavy | h.heavy, bench: if p.bench != 0 { p.bench } else { h.bench },
     }
 }
 /// What is left of it for the next step, once one has had it. A long picture has several steps in it: what was only tapped is in the
@@ -629,6 +692,18 @@ mod tests {
     }
 
     fn hands<'a>(input: Input, look: (f32, f32)) -> Hands<'a> { Hands { input, look, press: Press::default(), device: Device::Keyboard, ui: (640., 360.), to_ui: &|_, _, _| (0., 0.), key_name: &|_| String::new() } }
+    #[test]
+    fn the_courtyard_inventory_key_opens_the_outfitter() {
+        let mut g = Game::new(&gem_art::Atlas::load(), Store::Nowhere);
+        g.world = Some(World::above(5, Delver::ALL[0]));
+        assert!(g.world.as_ref().unwrap().outfitter());
+        let inventory = Input { bag: true, ..Default::default() };
+        g.frame(1. / 60., &hands(inventory, (0., 0.)));
+        assert!(g.paused);
+        assert_eq!(g.out.screen, gem_ui::Screen::Satchel);
+        assert!(g.world.as_ref().unwrap().player.wears_satchel());
+    }
+
     #[test]
     fn drag_from_the_belt_into_the_ground_pack_and_take_it_back() {
         let mut g = Game::new(&gem_art::Atlas::load(), Store::Nowhere);

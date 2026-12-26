@@ -325,8 +325,26 @@ impl<W: Party> Session<W> {
 /// The newest of what is held down, and every press that has not been given yet.
 fn merged(a: &Input, b: &Input) -> Input {
     // Every field by name: a new one that is not here would be a press that is lost.
-    let Input { mx, my, pitch, aim, sprint, attack, kick, use_, lamp, bar, mark, drop_key, bag, next, prev, slot, toss, power, heavy, offhand, bench } = *b;
+    let Input { mx, my, pitch, aim, sprint, attack, kick, use_, lamp, bar, mark, drop_key, bag, next, prev, slot, toss, toss_force, power, heavy, offhand, bench } = *b;
     // A slot and whether what is in it is thrown are one press.
-    let (slot, toss) = if slot > 0 { (slot, toss) } else { (a.slot, a.toss) };
-    Input { mx, my, pitch, aim, sprint, power, slot, toss, bench: if bench > 0 { bench } else { a.bench }, heavy: a.heavy | heavy, attack: a.attack | attack, offhand: a.offhand | offhand, kick: a.kick | kick, use_: a.use_ | use_, lamp: a.lamp | lamp, bar: a.bar | bar, mark: a.mark | mark, drop_key: a.drop_key | drop_key, bag: a.bag | bag, next: a.next | next, prev: a.prev | prev }
+    let (slot, toss, toss_force) = if slot > 0 { (slot, toss, toss_force) } else { (a.slot, a.toss, a.toss_force) };
+    Input { mx, my, pitch, aim, sprint, power, slot, toss, toss_force, bench: if bench > 0 { bench } else { a.bench }, heavy: a.heavy | heavy, attack: a.attack | attack, offhand: a.offhand | offhand, kick: a.kick | kick, use_: a.use_ | use_, lamp: a.lamp | lamp, bar: a.bar | bar, mark: a.mark | mark, drop_key: a.drop_key | drop_key, bag: a.bag | bag, next: a.next | next, prev: a.prev | prev }
+}
+
+#[cfg(test)]
+mod charged_throws {
+    use super::*;
+    use crate::item::Held;
+
+    #[test]
+    fn a_throw_keeps_its_force_and_belt_slot_until_sent() {
+        let cast = Input { slot: 3, toss: true, toss_force: 2, ..Default::default() };
+        let latest = Input { mx: 0.5, ..Default::default() };
+        let held = Held::from(&merged(&cast, &latest));
+        let got = Held::from_text(&held.text()).unwrap().input();
+        assert!(got.slot == 3 && got.toss && got.toss_force == 2);
+        let used = Input { slot: 1, ..Default::default() };
+        let got = merged(&got, &used);
+        assert!(got.slot == 1 && !got.toss && got.toss_force == 0);
+    }
 }

@@ -423,12 +423,12 @@ fn text(all: &[Fallen]) -> String {
 }
 /// The same as somebody else in the party writes it, for whom the first is whoever writes.
 pub(crate) fn told_by(fell: &str, k: usize) -> String {
-    use crate::bags::{LEFT, WHOSE};
+    use crate::bags::{LEFT, STRAP_BITS, WHOSE};
     fell.split(',').map(|one| {
         let mut p: Vec<&str> = one.split(';').collect();
         let Some(n) = (p[0] == "thing" && p.get(3).and_then(|i| KEPT.get(i.parse::<usize>().ok()?)) == Some(&ThingKind::Satchel)).then(|| p.get(4)?.parse::<i32>().ok()).flatten().filter(|n| *n >= LEFT) else { return one.to_string() };
         let four = crate::party::PARTY_MAX as i32;
-        let n = (LEFT + (n % LEFT / WHOSE + four - k as i32).rem_euclid(four) * WHOSE + n % WHOSE).to_string();
+        let n = ((n & (-1 << STRAP_BITS)) + LEFT + (n % LEFT / WHOSE + four - k as i32).rem_euclid(four) * WHOSE + n % WHOSE).to_string();
         p[4] = &n;
         p.join(";")
     }).collect::<Vec<_>>().join(",")

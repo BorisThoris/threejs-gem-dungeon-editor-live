@@ -225,6 +225,7 @@ impl World {
     fn opens_one(&mut self, floor: Floor, known: Option<Known>) {
         let depth = self.depth;
         self.floor = self.cut_ways(floor);
+        self.stands_locker();
         self.floor.place = crate::places::PlaceId::of(depth, self.cycle);
         self.landing_dig();
         if depth > 0 { crate::support::rig(&mut self.floor); }
@@ -608,6 +609,7 @@ impl World {
         let holds = self.grips(self.player.x, self.player.y);
         let wet = self.wades(self.player.x, self.player.y);
         let snow = self.snow_drags(self.player.x, self.player.y);
+        let grounded = self.arm_on_floor();
         let p = &mut self.player;
         (p.px, p.py) = (p.x, p.y);
         if p.swing.hold > 0. { p.swing.hold -= DT; } else { p.act_t += DT; }
@@ -617,7 +619,7 @@ impl World {
         p.moving = len > 0.1;
         p.sprinting = p.moving && input.sprint && !busy;
         let mired = time < p.mire_until;
-        let mut speed = if p.sprinting { DASH } else { WALK };
+        let mut speed = (if p.sprinting { DASH } else { WALK }) * p.carry_class(grounded).gait(p.sprinting);
         if time < p.swift_until { speed *= SWIFT; }
         if mired { speed *= MIRE; }
         if held && !mired { speed *= crate::tuning::changes::briar::DRAGS; }
@@ -772,10 +774,11 @@ impl World {
         if free && (input.next || input.prev) && self.player.weapons.len() > 1 {
             let (ws, n) = (&self.player.weapons, self.player.weapons.len());
             let at = ws.iter().position(|w| *w == self.player.weapon).unwrap_or(0);
-            let to = ws[(at + if input.next { 1 } else { n - 1 }) % n];
-            self.equip(to);
+            let dir = if input.next { 1 } else { n - 1 };
+            let grounded = self.arm_on_floor();
+            if let Some(to) = (1..n).map(|d| ws[(at + d * dir) % n]).find(|w| Some(*w) != grounded) { self.equip(to); }
         }
-        if input.slot > 0 { let place = input.slot as usize - 1; let e = if input.toss { self.toss(place) } else { self.use_item(place) }; if !e.is_empty() { self.say(e); self.emit(Ev::Deny, x, y, 0.); } }
+        if input.slot > 0 { let place = input.slot as usize - 1; let e = if input.toss { self.throw_item(place, input.toss_force) } else { self.use_item(place) }; if !e.is_empty() { self.say(e); self.emit(Ev::Deny, x, y, 0.); } }
         if input.bag { let e = self.satchel_moves(); if !e.is_empty() { self.say(e); self.emit(Ev::Deny, self.player.x, self.player.y, 0.); } }
         if input.mark && self.player.room >= 0 { let r = &mut self.floor.rooms[self.player.room as usize]; r.marked = !r.marked; }
         let onto = input.drop_key && self.slab_thrown();
@@ -1164,10 +1167,13 @@ impl World {
             Gem => ("Take the gem".into(), true),
             Vein if self.sees_veins() => ("Pry the gem out of the rock".into(), true),
             Key => ("Take the iron key".into(), true),
+            Drop if self.foreign_satchel_at(t.x, t.y) => ("Look through the satchel to ask".into(), self.guest_pack().is_some()),
             Drop if self.satchel_at(t.x, t.y).is_some() && self.satchel_wants(t).is_none() => (format!("Take the {}", self.short_name(Item::from_index(t.n as usize)?)), !full),
             Drop => { let it = self.name_of(Item::from_index(t.n as usize)?); if let Some((_, back)) = self.satchel_wants(t) { (format!("Take the {}\nfor the {}", self.short_name(Item::from_index(t.n as usize)?), self.short_name(back)), true) } else { (format!("Take {it}"), !full) } }
+            Satchel if self.satchel_owner(t.id) != Some(self.seated()) => ("Somebody else's satchel".into(), false),
             Torch => self.torch_offer(),
             Satchel => (if p.wears_satchel() { "You have a satchel on your back" } else { "Put the satchel on your back" }.into(), !p.wears_satchel()),
+            Chest if crate::locker::is_locker(t) => ("Open the keeper’s locker".into(), true),
             Chest if !t.on => ("Open the chest".into(), true),
             Slab if crate::ground::open(t) => (if self.satchel_left().is_some() { format!("Let yourself drop{}", crate::bags::WITHOUT) } else { "Let yourself drop. It will hurt".into() }, true),
             Bars if crate::cages::behind(t, p.x, p.y) => ("Heave the bars up".into(), true),
@@ -1308,7 +1314,9 @@ impl World {
             Torch => self.take_wall_torch(i),
             Satchel => { let e = self.satchel_on(i); if !e.is_empty() { self.say(e); } }
             // What goes in for it may have been given its very number: that is not gone.
+            Drop if self.foreign_satchel_at(x, y) => self.say("That belongs to another delver."),
             Drop => { if !self.satchel_trades(i) { self.floor.things[i].gone = true; } if let Some(item) = Item::from_index(t.n as usize) { self.takes(item); } }
+            Chest if crate::locker::is_locker(&t) => {},
             Chest => {
                 self.floor.things[i].on = true;
                 self.emit(Ev::Chest, x, y, 0.);

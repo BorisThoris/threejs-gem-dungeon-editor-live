@@ -17,11 +17,12 @@ use crate::*;
 use gem_core::Phase;
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub enum Screen { Title, Choose, Deeds, Handbook, Records, Options, Hud, Pause, Satchel, Forge, Armory, Naming, Chart, Abandon, Floor, Cross, End, Which, Today, Guests, Friends, Address }
+pub enum Screen { Title, Choose, Deeds, Handbook, Records, Options, Hud, Pause, Satchel, Forge, Armory, Naming, Chart, Abandon, Floor, Cross, End, Which, Today, Guests, Friends, Address, Locker }
 
 pub struct Ui {
     pub(crate) ground: crate::ground_pack::GroundPack,
     pub(crate) pack_exit: f32,
+    pub(crate) locker_taking: bool,
     pub(crate) art: Art, pub(crate) nav: Nav,
     /// What the game itself calls for, and what the player has opened on top of it.
     pub(crate) base: Screen, pub(crate) stack: Vec<Screen>,
@@ -34,7 +35,7 @@ pub struct Ui {
     /// 1 just after the dark between floors, easing to 0.
     pub(crate) black: f32,
     /// The place on the belt whose button is held: letting go of it throws what hangs there.
-    pub raised: Option<usize>,
+    pub raised: Option<usize>, pub throw_force: u8,
     pub(crate) hud: Hud, pub(crate) matter: Matter, pub(crate) hints: Hints, pub(crate) marks: Marks,
     pub(crate) knowhow: crate::knowhow::Knowhow, pub(crate) codex: crate::handbook::Codex,
     pub(crate) chart: Chart, pub(crate) choose: Choose, pub(crate) satchel: Satchel, pub(crate) touch: Overlay,
@@ -76,10 +77,10 @@ impl Ui {
     pub fn for_practice(&self) -> Ui { Ui { practice: true, finger: self.finger, drawn: self.drawn, ..Self::from_art(self.art.clone()) } }
     fn from_art(art: Art) -> Ui {
         Ui {
-            ground: Default::default(), pack_exit: 0., art, practice: false, nav: Nav::default(), base: Screen::Title, stack: vec![], direct: None, t: 0., scroll: 0., scroll_to: 0., toasts: vec![], black: 0.,
+            ground: Default::default(), pack_exit: 0., locker_taking: false, art, practice: false, nav: Nav::default(), base: Screen::Title, stack: vec![], direct: None, t: 0., scroll: 0., scroll_to: 0., toasts: vec![], black: 0.,
             hud: Hud::default(), matter: Matter::default(), hints: Hints::default(), marks: Marks::default(),
             knowhow: Default::default(), codex: Default::default(),
-            chart: Chart::default(), choose: Choose::default(), satchel: Satchel::default(), touch: Overlay::default(), raised: None,
+            chart: Chart::default(), choose: Choose::default(), satchel: Satchel::default(), touch: Overlay::default(), raised: None, throw_force: 0,
             selected: 0, choices: Default::default(), forge: Default::default(), power: Default::default(),
             listen: None, swapped: String::new(), kept: String::new(), taken: false, before: Records::default(), two: None, later: false, today: Default::default(), boards: false, guests: vec![], friends: Default::default(), pad: Default::default(), sure: false, drag: None, chosen: None, calm: false, finger: 40., drawn: (0, 0), #[cfg(any(test, feature = "diagnostics"))] log: Default::default(),
         }
@@ -87,6 +88,9 @@ impl Ui {
     /// The interface's texture: width, height, RGBA. Texel (0,0) is solid white. Sample with nearest; alpha is straight.
     pub fn sheet() -> (u32, u32, Vec<u8>) { let s = Sheet::get(); (s.w, s.h, s.px.clone()) }
     /// A menu is open: show a cursor and stop aiming.
+    /// The courtyard has an outfitter, so its shortcut opens the outfits themselves.
+    pub fn open_locker(&mut self) { self.direct = Some(Screen::Locker); self.locker_taking = false; }
+    pub fn open_outfits(&mut self) { self.direct = Some(Screen::Armory); self.selected = 20; }
     pub fn putting_on_pack(&mut self) { self.pack_exit = crate::PUT_ON; }
     pub fn wants_pointer(&self) -> bool { !matches!(self.top(), Screen::Hud | Screen::Floor) }
     /// A line of the shell's own, shown for a few seconds: a deed earned, a pad unplugged.
@@ -139,10 +143,12 @@ impl Ui {
         self.calm = settings.calm;
         self.pack_exit = if base == Screen::Hud && !self.calm { (self.pack_exit - ctx.dt).max(0.) } else { 0. };
         if let Some(i) = self.ground.bag {
-            if base != Screen::Hud || ctx.world.and_then(World::open_pack) != Some(i) || ctx.device == Device::Pad { self.leave_pack(); }
+            if base != Screen::Hud || ctx.world.is_none_or(|w| if self.ground.guest { !w.visiting_pack(i) } else { w.open_pack() != Some(i) }) || ctx.device == Device::Pad { self.leave_pack(); }
             else { self.ground.age += ctx.dt; }
         }
         out.pack = self.ground.bag.map(|i| (i, if self.calm { 1. } else { ease(self.ground.age / 0.43) }));
+        out.casting = ctx.world.filter(|_| base == Screen::Hud && out.pack.is_none() && self.throw_force > 0)
+            .and_then(|w| Some((w.player.at(w.throw_slot(self.raised?))?, self.throw_force)));
         if base != self.base {
             // The satchel opens from the strip; the game's own turns come from the middle.
             if self.base == Screen::Hud { self.chosen = match self.direct { Some(Screen::Satchel) if base == Screen::Pause => Some(crate::strip::belt(ctx)[1].mid()), _ => None }; }
@@ -192,6 +198,7 @@ impl Ui {
             Screen::Abandon => self.abandon(ctx, &mut pen, &mut acts),
             Screen::Satchel => self.satchel(ctx, settings, &mut pen, &mut acts),
             Screen::Armory => self.armory(ctx, settings, &mut pen, &mut acts),
+            Screen::Locker => self.locker(ctx, &mut pen, &mut acts),
             Screen::Forge => self.forge(ctx, &mut pen, &mut acts),
             Screen::Naming => self.naming(ctx, &mut pen, &mut acts),
             Screen::Chart => self.chart(ctx, settings, &mut pen, &mut out.map, &mut acts),
@@ -214,7 +221,7 @@ impl Ui {
         out.focus = self.chosen.unwrap_or((ctx.w / 2., ctx.h / 2.));
         out.screen = match self.top() {
             Screen::Title | Screen::Which => crate::Screen::Title, Screen::Choose | Screen::Today | Screen::Guests | Screen::Friends | Screen::Address => crate::Screen::Choose, Screen::Deeds | Screen::Handbook => crate::Screen::Deeds, Screen::Records => crate::Screen::Records, Screen::Options => crate::Screen::Options,
-            Screen::Hud => crate::Screen::Play, Screen::Satchel | Screen::Naming | Screen::Armory | Screen::Forge => crate::Screen::Satchel, Screen::Chart => crate::Screen::Map, Screen::Pause | Screen::Abandon => crate::Screen::Pause,
+            Screen::Hud => crate::Screen::Play, Screen::Satchel | Screen::Naming | Screen::Armory | Screen::Forge | Screen::Locker => crate::Screen::Satchel, Screen::Chart => crate::Screen::Map, Screen::Pause | Screen::Abandon => crate::Screen::Pause,
             Screen::Floor => crate::Screen::Floor, Screen::Cross => crate::Screen::Crossroads,
             Screen::End => if ctx.world.is_some_and(|w| w.phase == Phase::Won) { crate::Screen::Won } else { crate::Screen::Lost },
         };

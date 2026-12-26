@@ -62,7 +62,7 @@ impl Game {
     /// Opens the panel, or shuts it. Outside the lab this also allows it from then on.
     pub fn inspect(&mut self, on: bool) { self.tools.allowed |= on && !self.lab; self.tools.shown = on; if !on { self.tools.lens = Lens::Off; self.tools.hand = false; } }
     /// The way that what is up in the hand would take if it were thrown now.
-    pub fn shown(&self) -> Vec<gem_core::ether::Grain> { self.ui.raised.zip(self.world.as_ref()).filter(|_| self.playing()).map_or(vec![], |(i, w)| w.toss_shown(i)) }
+    pub fn shown(&self) -> Vec<gem_core::ether::Grain> { self.ui.raised.zip(self.world.as_ref()).filter(|_| self.playing()).map_or(vec![], |(i, w)| w.throw_shown(if self.ui.throw_force == 0 { i } else { w.throw_slot(i) }, self.ui.throw_force)) }
     /// What the picture is to be coloured by: give it to the renderer before each frame. Off whenever the panel is shut.
     pub fn lens(&self) -> Lens { if self.tools.shown && self.may_look() { self.tools.lens } else { Lens::Off } }
     /// Whether the lab's time stands still.

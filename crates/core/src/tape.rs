@@ -11,6 +11,7 @@ use crate::data::*;
 use crate::ether::{Body, Grain};
 use crate::home::Home;
 use crate::house::Shown;
+use crate::map::ThingKind;
 use crate::state::*;
 use crate::tuning::DT;
 use crate::wounds::Bites;
@@ -47,7 +48,7 @@ pub enum Between { UseItem(usize), Swap(usize, usize), Equip(Weapon), EquipIn(cr
     Wounds(Bites), /// What is done at a forge, an anvil or lit coals: `craft::Work`.
     Mend, Bind(Stuff), Glow, Snuff, Mould(Stuff), Heat, /// Places stay as they are left in this run: said once, before its first step.
     Stays, /// Another run at once, when this one is over, for all who are here.
-    Anew(u32), Pack(usize, usize, usize, Item), ReadySupport(crate::wield::Hand, crate::wield::Support) }
+    Anew(u32), Pack(usize, usize, usize, Item), ChooseFind(Weapon, u32), Share(crate::share::Share), Locker(crate::locker::Locker), ToLocker, Strap(Weapon), ReadySupport(crate::wield::Hand, crate::wield::Support) }
 impl Between {
     pub fn on(&self, w: &mut World) {
         match self {
@@ -55,6 +56,11 @@ impl Between {
             Between::Swap(a, b) => w.swap(*a, *b),
             Between::Pack(i, a, b, held) => { w.move_in_pack(*i, *a, *b, *held); }
             Between::Equip(k) => { w.equip(*k); }
+            Between::ChooseFind(who, mark) => { w.player.loot.choose(*who, *mark); }
+            Between::Share(s) => { w.share(*s); }
+            Between::Locker(a) => { w.use_locker(*a); }
+            Between::ToLocker => w.return_to_locker(),
+            Between::Strap(who) => { w.player.strap(*who); }
             Between::EquipIn(hand, k) => { w.equip_in(*hand, *k); }
             Between::ReadySupport(hand, of) => { w.ready_support(*hand, *of); }
             Between::Guess(n) => { w.guess(n); }
@@ -77,6 +83,15 @@ impl Between {
             Between::UseItem(i) => write!(o, "do use {i}"),
             Between::Pack(i, a, b, held) => write!(o, "do pack {i} {a} {b} {}", *held as usize),
             Between::Swap(a, b) => write!(o, "do swap {a} {b}"),
+            Between::Locker(a) => write!(o, "do locker {}", a.text()),
+            Between::ToLocker => write!(o, "do courtyard"),
+            Between::Strap(w) => write!(o, "do strap {}", *w as usize),
+            Between::Share(s) => match s {
+                crate::share::Share::Offer(to, slot, item) => write!(o, "do offer {to} {slot} {}", *item as usize),
+                crate::share::Share::Request(bag, place, item) => write!(o, "do ask {bag} {place} {}", *item as usize),
+                crate::share::Share::Answer(id, yes) => write!(o, "do answer {id} {}", *yes as u8),
+            },
+            Between::ChooseFind(w, mark) => write!(o, "do find {} {mark}", *w as usize),
             Between::Equip(k) => write!(o, "do equip {}", *k as usize),
             Between::EquipIn(hand, k) => write!(o, "do grip {} {}", (*hand == crate::wield::Hand::Left) as u8, *k as usize),
             Between::ReadySupport(hand, of) => write!(o, "do hold {} {of:?}", *hand as u8),
@@ -105,6 +120,16 @@ impl Between {
                 Between::Pack(fields.next()?.parse().ok()?, fields.next()?.parse().ok()?, fields.next()?.parse().ok()?, item(fields.next()?)?)
             }
             "swap" => { let (a, b) = of.split_once(' ')?; Between::Swap(a.parse().ok()?, b.parse().ok()?) }
+            "locker" => Between::Locker(crate::locker::Locker::read(of)?),
+            "courtyard" => Between::ToLocker,
+            "strap" => Between::Strap(Weapon::from_index(of.parse().ok()?)?),
+            "offer" | "ask" => {
+                let mut fields = of.split(' ');
+                let (to, place, item) = (fields.next()?.parse().ok()?, fields.next()?.parse().ok()?, item(fields.next()?)?);
+                Between::Share(if what == "offer" { crate::share::Share::Offer(to, place, item) } else { crate::share::Share::Request(to, place, item) })
+            }
+            "answer" => { let (id, yes) = of.split_once(' ')?; Between::Share(crate::share::Share::Answer(id.parse().ok()?, yes == "1")) }
+            "find" => { let (w, mark) = of.split_once(' ')?; Between::ChooseFind(Weapon::from_index(w.parse().ok()?)?, mark.parse().ok()?) }
             "equip" => Between::Equip(Weapon::from_index(of.parse().ok()?)?),
             "grip" => {
                 let (hand, k) = of.split_once(' ')?;
@@ -146,15 +171,15 @@ pub struct Given { mx: u32, my: u32, pitch: u32, aim: Option<u32>, /// The butto
 impl From<&Input> for Given {
     fn from(i: &Input) -> Given {
         // Every field by name: a new one that is not on the tape would be a run that does not play back.
-        let Input { mx, my, pitch, aim, sprint, attack, kick, use_, lamp, bar, mark, drop_key, next, prev, slot, toss, bag, power, heavy, offhand, bench } = *i;
-        let down = [sprint, attack, kick, use_, lamp, bar, mark, drop_key, next, prev, power, toss, bag, heavy, offhand].iter().enumerate().fold((slot as u32) << 16 | (bench as u32) << 24, |n, (k, on)| n | (*on as u32) << k);
+        let Input { mx, my, pitch, aim, sprint, attack, kick, use_, lamp, bar, mark, drop_key, next, prev, slot, toss, toss_force, bag, power, heavy, offhand, bench } = *i;
+        let down = [sprint, attack, kick, use_, lamp, bar, mark, drop_key, next, prev, power, toss, bag, heavy, offhand].iter().enumerate().fold(((slot & 63 | (toss_force & 3) << 6) as u32) << 16 | (bench as u32) << 24, |n, (k, on)| n | (*on as u32) << k);
         Given { mx: mx.to_bits(), my: my.to_bits(), pitch: pitch.to_bits(), aim: aim.map(f32::to_bits), down }
     }
 }
 impl Given {
     pub fn input(&self) -> Input {
         let (f, d) = (f32::from_bits, |k: u32| self.down >> k & 1 == 1);
-        Input { mx: f(self.mx), my: f(self.my), pitch: f(self.pitch), aim: self.aim.map(f), sprint: d(0), attack: d(1), kick: d(2), use_: d(3), lamp: d(4), bar: d(5), mark: d(6), drop_key: d(7), next: d(8), prev: d(9), power: d(10), toss: d(11), bag: d(12), heavy: d(13), offhand: d(14), bench: (self.down >> 24) as u8, slot: (self.down >> 16) as u8 }
+        Input { mx: f(self.mx), my: f(self.my), pitch: f(self.pitch), aim: self.aim.map(f), sprint: d(0), attack: d(1), kick: d(2), use_: d(3), lamp: d(4), bar: d(5), mark: d(6), drop_key: d(7), next: d(8), prev: d(9), power: d(10), toss: d(11), bag: d(12), heavy: d(13), offhand: d(14), bench: (self.down >> 24) as u8, slot: (self.down >> 16 & 63) as u8, toss_force: (self.down >> 22 & 3) as u8 }
     }
 }
 
@@ -566,6 +591,7 @@ fn sums_one(w: &World) -> Vec<(&'static str, u64)> {
         part("things", &|h| {
             for t in &f.things { h.i(&[t.kind as i32, t.room as i32, t.state as i32, t.n]); h.f(&[t.x, t.y, t.t, t.face]); h.b(&[t.solid, t.on, t.gone]); h.t(&t.goods); h.n(t.puzzle as u64); }
             for k in fallen { h.t(k); }
+            for t in f.things.iter().filter(|t| t.kind == ThingKind::Satchel && t.v != 0) { h.u(&[t.id, t.v as usize]); }
         }),
         part("walls", &|h| {
             for m in &w.building.marked { h.i(&[m.x, m.y]); for c in &m.chips { h.n(c.side as u64); h.f(&[c.along, c.h, c.r]); } }
@@ -629,6 +655,7 @@ fn sums_one(w: &World) -> Vec<(&'static str, u64)> {
         part("the haven", &|h| h.t(haven)),
         part("the Warden's mind", &|h| { let m = &s.warden; h.f(&[m.lured_until, m.scent_at, m.back_at, m.beat_at, m.search, m.braced_until, m.bit_until, s.stolen, s.pulled]); h.b(&[m.learned, m.kept_out]); h.i(&[m.wounds]); }),
         part("the rest", &|h| {
+            if home.lockers.written() { let _ = h.write_str(&home.lockers.text()); }
             for v in [&s.walk, &s.thru, &s.shun, &s.deaf] { h.b(v); }
             for n in &s.noises { h.f(&[n.x, n.y, n.r]); h.b(&[n.mine, n.alarm]); }
             for (room, until) in &s.wards { h.n(*room as u64); h.f(&[*until]); }

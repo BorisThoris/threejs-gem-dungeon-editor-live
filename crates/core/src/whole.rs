@@ -119,13 +119,21 @@ impl World {
         // The world has the shape of ours, but somebody's figure is drawn otherwise since.
         if other { return World::resume_floor(start, above); }
         let mut w = w.filter(|w| !start.is_empty() && w.checkpoint_now() == start)?;
-        if let Some(a) = above { (w.home, w.shown) = a; }
+        if let Some(a) = above {
+            let packed = std::mem::take(&mut w.home.lockers);
+            (w.home, w.shown) = a;
+            if packed.written() { w.home.lockers = packed; }
+        }
         Some(w)
     }
     /// The world out of `save_pack`, and whether it holds a body of a blueprint that this build does not have.
     pub fn save_unpack(packed: &[u8]) -> (Option<World>, bool) {
         let mut i = In::new(packed);
-        let w = World::get(&mut i).map(|mut w| { w.floor.count_things(); w });
+        let w = World::get(&mut i).and_then(|mut w| {
+            w.floor.count_things();
+            if let Some(text) = crate::save::get(w.checkpoint(), "locker") { w.home.lockers = crate::locker::Lockers::read(text)?; }
+            Some(w)
+        });
         let (done, other) = (i.left.is_empty(), i.other);
         (w.filter(|_| done && !other).and_then(|mut w| { w.save_sane()?; w.save_again()?; w.audit().ok()?; Some(w) }), other)
     }
