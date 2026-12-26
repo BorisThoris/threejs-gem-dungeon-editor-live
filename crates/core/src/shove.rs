@@ -2,9 +2,11 @@
 //! Straight on it is as strong as it was ever said to be, round a corner it comes from the corner and has lost some there, and behind a
 //! wall there is nothing. What it moves or breaks asks this; what comes of it follows from the weight and the strength of each.
 
-use gem_matter::same::Same;
+use gem_matter::same::{Alike, Same};
+use crate::map::{ThingKind, Tile};
 use crate::state::*;
-use crate::tuning::shove::{CORNER, NEAR};
+use crate::tuning::shove::{CORNER, FLOOR_BITE, NEAR, ROOF_BITE, ROOF_REACH};
+use gem_matter::Stuff;
 
 /// One tile it gets to: the last corner on the way there, how far that is and what is left of it from there on.
 #[derive(Clone, Copy, Debug)]
@@ -18,6 +20,38 @@ pub struct Shove { /// Where it went off.
 pub struct Push { pub hard: f32, pub way: (f32, f32) }
 
 impl World {
+    /// Break what is close enough to the pressure at the floor or roof, through the same cuts a pick makes.
+    pub(crate) fn blast_terrain(&mut self, push: &Shove, height: f32) {
+        let middle = self.floor.idx(push.at.0, push.at.1);
+        let width = self.floor.w as usize;
+        let stone = crate::masonry::stands(Stuff::Stone);
+        for i in std::iter::once(middle).chain(self.floor.beside(middle)) {
+            let at = if i == middle { push.at } else { ((i % width) as f32 + 0.5, (i / width) as f32 + 0.5) };
+            let (x, y) = at;
+            let Some(p) = push.on(x, y) else { continue };
+            if self.floor.tiles[i] == Tile::Floor {
+                let slab = self.floor.things.iter().find(|t| t.kind == ThingKind::Slab && !t.gone && self.floor.idx(t.x, t.y) == i);
+                // The old thin stones already felt the full blast.
+                if slab.is_none_or(crate::ground::dug) {
+                    let of = self.soil_bed(i).unwrap_or_else(|| self.underfoot(x, y).stuff);
+                    let off = (self.floor.ground_at(x, y) - height).abs();
+                    let left = (p.hard - off / push.reach()).larger(0.);
+                    let _ = self.floor_bitten(i, (FLOOR_BITE * left * left * stone / crate::masonry::stands(of)).smaller(FLOOR_BITE));
+                }
+            }
+            if self.floor.tiles[i].open() && !crate::picks::shuts(&self.floor, i) {
+                let roof = self.floor.ceil[i];
+                let left = (p.hard - (roof - height).abs() / ROOF_REACH).larger(0.);
+                // A deck between the blast and the ceiling shields the bay.
+                if left <= 0. || self.floor.roof_over(x, y, height) < roof { continue; }
+                let beam = self.beam_over(x, y).map(|b| b.0);
+                let of = beam.unwrap_or_else(|| self.floor.faced(i));
+                let by = (ROOF_BITE * left * stone / crate::masonry::stands(of)).smaller(ROOF_BITE);
+                if beam.is_some() { self.beam_worn(x, y, by); } else { self.bay_worn(i, by); }
+            }
+        }
+    }
+
     /// What goes off at a point pushes `reach` far where nothing is in its way.
     pub fn shove(&self, x: f32, y: f32, reach: f32) -> Shove {
         let f = &self.floor;
@@ -105,6 +139,20 @@ mod tests {
         let straight = 1. - 2. / BOMB_RADIUS;
         assert!(p.hard < straight * 0.6 && p.way.0 < -0.5, "{p:?}, straight on it would be {straight}");
     }
+    #[test]
+    fn a_blast_opens_a_cut_in_real_ground() {
+        let mut w = World::lab_glade(3, crate::sky::Weather { hour: 12., warm: 14., ..Default::default() });
+        let (x, y) = (23.5, 32.5);
+        let i = w.floor.idx(x, y);
+        let old = w.floor.ground[i];
+        let far = w.floor.idx(x + 4., y);
+        let quiet = w.floor.ground[far];
+        w.boom(x, y);
+        assert!(w.floor.ground[i] < old - 0.1);
+        assert_eq!(w.floor.ground[far], quiet);
+        w.audit().unwrap();
+    }
+
     #[test]
     fn a_crate_behind_a_wall_stands_and_one_before_it_does_not() {
         for (to, stands) in [(20, true), (0, false)] {

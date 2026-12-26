@@ -188,10 +188,10 @@ impl World {
     /// Something of so much weight came down on it, as fast as that.
     pub(crate) fn ground_landed(&mut self, x: f32, y: f32, weight: f32, speed: f32) { self.ground_struck(x, y, weight * (1. + speed) / bears(THICK, false) / AT_ONCE); }
     /// The same all round a place, and less further off.
-    pub(crate) fn ground_blown(&mut self, push: &crate::shove::Shove) {
+    pub(crate) fn ground_blown(&mut self, push: &crate::shove::Shove, only_thin: bool) {
         for i in 0..self.floor.things.len() {
             let t = &self.floor.things[i];
-            if t.kind == ThingKind::Slab && !t.gone && let Some(p) = push.on(t.x, t.y) { self.ground_worn(i, BLAST * p.hard); }
+            if t.kind == ThingKind::Slab && !t.gone && (!only_thin || !dug(t)) && let Some(p) = push.on(t.x, t.y) { self.ground_worn(i, BLAST * p.hard); }
         }
     }
     /// A blow aimed at the floor. Says whether it met thin ground.

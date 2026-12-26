@@ -1792,7 +1792,12 @@ impl World {
                     let t = &mut self.floor.things[i];
                     let was = t.t;
                     t.t -= DT;
-                    if t.t <= 0. { t.gone = true; let trap = t.n == 1; self.explosion(x, y, trap); }
+                    if t.t <= 0. {
+                        t.gone = true;
+                        let trap = t.n == 1;
+                        let h = self.bomb_height(i);
+                        self.explosion(x, y, h, trap);
+                    }
                     else if (was * 2.).floor() != (t.t * 2.).floor() { let n = t.t; self.emit(Ev::BombTick, x, y, n); }
                 }
                 Snare if self.pull_ends(i).is_some() => self.wire_step(i),
@@ -1870,8 +1875,8 @@ impl World {
     }
 
     #[cfg(test)]
-    pub(crate) fn boom(&mut self, x: f32, y: f32) { self.explosion(x, y, false); }
-    fn explosion(&mut self, x: f32, y: f32, trap: bool) {
+    pub(crate) fn boom(&mut self, x: f32, y: f32) { self.explosion(x, y, 0.3, false); }
+    fn explosion(&mut self, x: f32, y: f32, h: f32, trap: bool) {
         self.emit(Ev::Boom, x, y, BOMB_RADIUS);
         self.bomb_smokes(x, y);
         self.shatter(x, y, BOMB_RADIUS);
@@ -1900,7 +1905,9 @@ impl World {
         let push = self.shove(x, y, BOMB_RADIUS);
         self.shards_blown(&push);
         self.root_blown(x, y, BOMB_RADIUS);
-        self.ground_blown(&push);
+        let blast_height = self.floor.ground_at(x, y) + h;
+        self.ground_blown(&push, true);
+        self.blast_terrain(&push, blast_height);
         self.ropes_blown(x, y, BOMB_RADIUS);
         self.frame_shaken(x, y, frame::BLAST_FAR, frame::BLAST_SHAKES);
         self.beds_shaken(x, y, frame::BLAST_FAR);
@@ -2040,12 +2047,7 @@ impl World {
                 ThingKind::Font if !t.on => (0.8, 3.6, LightKind::Font),
                 ThingKind::Ward => (0.4, 5., LightKind::Ward),
                 ThingKind::Glim => { let Some(r) = self.glim_light(t) else { continue }; (1.6, r, LightKind::Glim) }
-                ThingKind::Bomb if t.on => {
-                    let h = if crate::tossing::thrown_bomb(t) {
-                        self.lost.iter().find(|l| l.goods() == Some(t.id)).map_or(0.3, |l| l.at.2 + 0.1)
-                    } else { 0.3 };
-                    (h, 2.4, LightKind::Bomb)
-                }
+                ThingKind::Bomb if t.on => (self.bomb_height(t.id), 2.4, LightKind::Bomb),
                 _ => continue,
             };
             // Torches hang on a wall face; their light starts just in front of it.

@@ -18,6 +18,12 @@ use gem_matter::{Figure, GRAIN, R, Stuff, V, plan};
 pub fn thrown_bomb(t: &Thing) -> bool { t.kind == ThingKind::Bomb && t.state == 1 }
 
 impl World {
+    /// The fuse travels with the airborne body. A planted or settled bomb is near the ground.
+    pub(crate) fn bomb_height(&self, i: usize) -> f32 {
+        if !thrown_bomb(&self.floor.things[i]) { return 0.3; }
+        self.lost.iter().find(|l| l.goods() == Some(i)).map_or(0.3, |l| l.at.2 + 0.1)
+    }
+
     pub fn throw_slot(&self, preferred: usize) -> usize {
         if self.player.at(preferred).is_some() { preferred }
         else { (0..crate::tuning::bags::BELT).find(|&j| self.player.at(j).is_some()).unwrap_or(preferred) }
