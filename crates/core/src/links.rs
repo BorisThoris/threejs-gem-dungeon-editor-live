@@ -70,6 +70,18 @@ pub struct Links {
 crate::pack::pack!(Hole { over, under, x, y, w, h, at });
 crate::pack::pack!(Links { lies, holes, first, firsts, breaks, went, turn, still } anew { awake: vec![], beyond: vec![], here: false });
 impl Links {
+    /// Before restoring a sleeping floor or walking a hole, check both corners in that floor's measure.
+    pub(crate) fn fits(&self, id: PlaceId, floor: &Floor) -> bool {
+        if !self.lies.iter().all(|(_, l)| l.bounded()) { return false; }
+        let lie = self.lie(id);
+        self.holes.iter().all(|h| {
+            if h.over == h.under || !(1..=512).contains(&h.w) || !(1..=512).contains(&h.h)
+                || [h.x, h.y, h.at].into_iter().any(|n| n.unsigned_abs() > 1 << 20) { return false; }
+            if h.over != id && h.under != id { return true; }
+            let (x, y) = lie.under(h.x, h.y);
+            floor.inside(x, y) && floor.inside(x + h.w - 1, y + h.h - 1)
+        })
+    }
     pub fn on(&self) -> bool { !self.awake.is_empty() }
     pub(crate) fn awakens(&mut self, l: Lifted) { self.awake.push(l); self.awake.sort_by_key(|l| l.floor.place); }
     /// As much of it as a place where nobody is has to know, for what is asked there about holes.
@@ -643,6 +655,14 @@ mod tests {
     use crate::data::Delver;
     use crate::ether::Body;
     use gem_matter::{Figure, Part, R, plan};
+
+    #[test]
+    fn a_saved_hole_cannot_run_off_the_floor() {
+        let mut w = World::lab_shaft(3);
+        assert!(World::resume(&w.save_exact()).is_some());
+        w.sim.links.holes[0].w = i32::MAX;
+        assert!(World::resume(&w.save_exact()).is_none());
+    }
 
     /// All there is of the world but the places beside it, as bytes.
     fn told(w: &World) -> Vec<u8> { let mut o = Out::default(); w.put(&mut o); o.0 }

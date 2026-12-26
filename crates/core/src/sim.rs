@@ -234,6 +234,8 @@ impl World {
     fn opens(&mut self, floor: Floor, known: Option<Known>) { self.party_home(); self.by(0, |w| w.opens_one(floor, known)); }
     fn opens_one(&mut self, floor: Floor, known: Option<Known>) {
         let depth = self.depth;
+        // The last floor has no room below to survey, but its own position still matters at a deep entrance.
+        if self.breaks() && depth == FLOORS && !self.sim.lab { self.lie_found(&floor); }
         let hollows = if self.breaks() && depth > 0 && depth < FLOORS && !self.sim.lab { self.hollows(&floor) } else { vec![] };
         let fell = if self.breaks() && depth > 1 && depth <= FLOORS && !self.sim.lab { self.fell_out(&floor) } else { vec![] };
         self.floor = self.cut_ways(floor);

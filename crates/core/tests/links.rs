@@ -403,3 +403,24 @@ fn the_generated_yard_and_the_stair_share_the_same_floor() {
     assert_eq!(w.floor.place, hole.over);
     assert_eq!(w.links().holes, [hole]);
 }
+
+#[test]
+fn the_live_shaft_has_a_bounded_simulation_cost() {
+    if !gem_asked::clock() { return; }
+    let mut both = World::lab_shaft(3);
+    let mut one = both.clone();
+    one.lab_alone();
+    let mut took = [vec![], vec![]];
+    for n in 0..660 {
+        for (k, w) in [&mut one, &mut both].into_iter().enumerate() {
+            let at = Instant::now();
+            w.step(&Input::default());
+            if n >= 60 { took[k].push(at.elapsed().as_secs_f64() * 1e6); }
+            w.events.clear();
+        }
+    }
+    assert!(both.links().on() && both.depth == 0);
+    let times = took.map(|mut t| { t.sort_by(f64::total_cmp); (t[t.len() / 2], t[t.len() * 95 / 100]) });
+    println!("at the lip (us, median/p95), alone and linked: {times:?}");
+    assert!(times[1].1 < 1e6 * DT as f64, "the linked simulation ran out of time");
+}

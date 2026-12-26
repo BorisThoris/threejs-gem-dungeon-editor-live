@@ -28,7 +28,7 @@ fn no_two_places_meet() {
                 assert_eq!(l.under(at.0, at.1), (x, y));
                 let (low, high) = (l.nought as f32 / 4. + f.ground[i], l.nought as f32 / 4. + f.ceil[i]);
                 if let Some(under) = ceilings.insert(at, high) { assert!(low - under >= 2., "seed {n}: floor {} is {} over what is below it", k + 1, low - under); }
-                let top = if land.inside(at.0, at.1) { land.ground[(at.1 * land.w + at.0) as usize] } else { -3.5 };
+                let top = if land.inside(at.0, at.1) { land.ground[(at.1 * land.w + at.0) as usize] } else { gem_core::afar::height(land.seed, at.0, at.1).max(-3.5) };
                 near = near.min(((top - high) * 4.) as i32);
             } }
             assert!(near >= COVER, "seed {n}: floor {} is {near} cells under the sky", k + 1);
@@ -246,4 +246,22 @@ fn round_a_glade_is_no_sea() {
         let pond = (0..f.tiles.len()).find(|i| f.tiles[*i] == Tile::Water).expect("a pond");
         assert!((f.ground[pond] - f.bed(pond) - gem_core::tuning::lie::SHALLOW).abs() < 1e-5);
     }
+}
+
+/// Past the edge of the map the country goes on under one's feet as it is seen from afar: rock up to there, and air over it.
+#[test]
+fn past_the_edge_the_country_goes_on() {
+    let land = Floor::land(LAND);
+    let whole = Whole::new(1, &land);
+    let (mut high, mut low) = (f32::MIN, f32::MAX);
+    for k in (-60..180).step_by(7) { for (x, y) in [(k, -9), (-9, k), (k, land.h + 5), (land.w + 5, k), (k, -60), (-60, k)] {
+        if land.inside(x, y) { continue; }
+        let h = gem_core::afar::height(land.seed, x, y);
+        let top = ((h * CELLS as f32 - 0.5).ceil() as i32).max(SEABED);
+        let c = |z: i32| whole.stands(x * CELLS + 1, y * CELLS + 2, z);
+        assert!(matches!(c(top - 1), Stands::Ground(_)), "at {x}, {y}, {h} high: {:?}", c(top - 1));
+        assert_eq!(c(top), Stands::Air(land.place), "at {x}, {y}, {h} high");
+        (high, low) = (high.max(h), low.min(h));
+    } }
+    assert!(high > 10. && low < 0., "mountains and sea, from {low} to {high}");
 }

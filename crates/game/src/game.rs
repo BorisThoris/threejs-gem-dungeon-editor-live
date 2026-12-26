@@ -98,7 +98,7 @@ impl Game {
             world: None, ui, out: UiFrame::default(), settings, records: Records::from_text(&store.get("records")), paused: false, events: vec![], far: vec![], asks: vec![], alpha: 1., view: View::default(), bot: None,
             #[cfg(not(target_arch = "wasm32"))]
             trace: None,
-            home: gem_core::home::Home::from_text(&store.get("above")), store, saved, time: 0., owed: 0., held: 0., pending: Input::default(), over: false, due: false, since: 0., no_room: false, writes: None, exact: false, hub: false, breaks: gem_core::tuning::links::BREAKS, signs: 0, begins: None, dives: 0, taken: 0, lab: false, tools: Tools::default(),
+            home: gem_core::home::Home::from_text(&store.get("above")), store, saved, time: 0., owed: 0., held: 0., pending: Input::default(), over: false, due: false, since: 0., no_room: false, writes: None, exact: false, hub: false, breaks: false, signs: 0, begins: None, dives: 0, taken: 0, lab: false, tools: Tools::default(),
             waiting: None, taping: false, tape: None, day: None, ears: None, spoken: 0, step, below, others: vec![],
         }
     }

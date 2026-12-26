@@ -547,8 +547,9 @@ pub fn run() {
     if flag("inspect").is_some() { game.inspect(true); }
     // Runs begin in the yard above. `--dungeon`: on the first floor, as a run that plays by itself does unless `--yard` is asked for.
     game.hub = if auto.is_some() { flag("yard").is_some() || flag("in").as_deref() == Some("yard") } else { flag("dungeon").is_none() };
-    // `--breaks`: ground that gives way opens onto the floor that lies under it. Off until it is all there: `tuning::links::BREAKS`.
-    game.breaks |= flag("breaks").is_some();
+    // Native yard runs have a linked dungeon. Web and mobile stay opt-in pending frame timings.
+    // Keep the unlinked dungeon for comparisons and let an explicit opt-out win on every platform.
+    game.breaks = (game.hub && gem_core::tuning::links::BREAKS || flag("breaks").is_some()) && flag("no-breaks").is_none();
     #[cfg(target_arch = "wasm32")]
     { game.signs = 2; }
     let room = flag("lab-room").and_then(|s| gem_core::scene::Place::named(&s));

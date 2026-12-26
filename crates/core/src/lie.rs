@@ -22,6 +22,10 @@ use std::borrow::Cow;
 pub struct Lie { by: (i32, i32), at: (i32, i32), pub nought: i32 }
 crate::pack::pack!(Lie { by, at, nought });
 impl Lie {
+    /// A saved offset needs room for local tile coordinates in both directions.
+    pub(crate) fn bounded(&self) -> bool {
+        [self.by.0, self.by.1, self.at.0, self.at.1, self.nought].into_iter().all(|n| n.unsigned_abs() <= 1 << 20)
+    }
     /// The country itself.
     pub const LAND: Lie = Lie { by: (0, 0), at: (0, 0), nought: 0 };
     /// The country's tile over one of its own, which may be out beyond its edge.
@@ -59,8 +63,10 @@ fn cell(h: f32) -> i32 { (h * CELLS as f32 - 0.5).ceil() as i32 }
 fn at(f: &Floor, x: i32, y: i32) -> Option<usize> { f.inside(x, y).then(|| (y * f.w + x) as usize) }
 /// From how high to how high a tile of a floor is open, in its own cells.
 fn air(f: &Floor, i: usize) -> Option<(i32, i32)> { f.tiles[i].open().then(|| (cell(f.bed(i)), cell(f.ceil[i]))) }
-/// The top of what may be dug.
-fn top(land: &Floor, x: i32, y: i32, cells: fn(f32) -> i32) -> i32 { at(land, x, y).map_or(SEABED, |i| cells(land.bed(i))) }
+/// The top of what may be dug. Past the edge of the map the country goes on as it is seen from here (`afar`), and round a glade there is nothing.
+fn top(land: &Floor, x: i32, y: i32, cells: fn(f32) -> i32) -> i32 {
+    match at(land, x, y) { Some(i) => cells(land.bed(i)), None if land.is_country() => cells(crate::afar::height(land.seed, x, y)).larger(SEABED), None => SEABED }
+}
 /// From where to where somebody's work stands in a tile, in the floor's own cells: all of the wall that was laid, or, where it has been
 /// struck, what is left of that over the middle of the cell.
 fn work(f: &Floor, plot: &Plot, (x, y): (i32, i32), (a, b): (i32, i32)) -> Vec<(i32, i32)> {
@@ -181,7 +187,7 @@ impl<'a> Whole<'a> {
         }).collect();
         let land = self.places[0].1;
         let (tall, soil, roof, built) = match at(land, a, b) {
-            None => (SEABED, Soil::Rock, None, None),
+            None => (top(land, a, b, cell), Soil::Rock, None, None),
             Some(i) => {
                 let (ground, soil) = (cell(land.bed(i)), land.soil[i]);
                 let built = (soil == Soil::Built).then_some(ground);
@@ -193,7 +199,7 @@ impl<'a> Whole<'a> {
                 }
             }
         };
-        Pole { land: land.place, cuts, tall, soil, roof, built, beyond: at(land, a, b).is_none(), top: tall, ground: self.layers.over(x, y) }
+        Pole { land: land.place, cuts, tall, soil, roof, built, top: tall, ground: self.layers.over(x, y) }
     }
 }
 
@@ -205,7 +211,7 @@ struct Cut { place: PlaceId, built: Vec<(i32, i32)>, air: [Option<(i32, i32)>; 2
 struct Pole<'a> { land: PlaceId, /// What each floor that is there has of it.
     cuts: Vec<Cut>, /// How high the country stands and of what soil; where there is a roof, the ground under it, the roof, and the top of what may be dug there.
     tall: i32, soil: Soil, roof: Option<(i32, i32, i32)>, /// Whatever stands over that and is not rock was put there.
-    built: Option<i32>, beyond: bool, /// From here up all is sky.
+    built: Option<i32>, /// From here up all is sky.
     top: i32, ground: Over<'a> }
 impl Pole<'_> {
     fn at(&self, z: i32) -> Stands {
@@ -214,11 +220,17 @@ impl Pole<'_> {
             if c.built.iter().any(has) { return Stands::Built(c.place); }
             if c.air.iter().flatten().any(has) { return Stands::Air(c.place); }
         }
-        self.country(z)
+        let ground = self.country(z);
+        // Where a cavern meets the underside of a walkable floor, its paving still supports
+        // the player. Keep the underlying geology intact for the material a pick will find.
+        if matches!(ground, Stands::Ground(g) if g.hollow)
+            && let Some(c) = self.cuts.iter().find(|c| c.air[0].is_some_and(|(lo, _)| lo - 1 == z)) {
+            return Stands::Built(c.place);
+        }
+        ground
     }
     fn country(&self, z: i32) -> Stands {
         let sky = Stands::Air(self.land);
-        if self.beyond { return if z < SEABED { Stands::Ground(self.ground.at(z)) } else { sky }; }
         let tall = match self.roof {
             Some((ground, ceil, _)) if (ground..ceil).contains(&z) => return sky,
             Some((ground, _, top)) if z < ground => top,
