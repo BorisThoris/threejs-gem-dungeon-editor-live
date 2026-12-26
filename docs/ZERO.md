@@ -118,8 +118,7 @@ are packed or told apart, the camera, the time a pose is at, and the noise itsel
 | common.wgsl drift | 3 | 42 |
 | common.wgsl stepped | 1 | 0 |
 | compose.wgsl shown | 1 | 42 |
-| compose.wgsl swell | 5 | 42 |
-| compose.wgsl fs | 3 | 42 |
+| compose.wgsl fs | 2 | 42 |
 | ether_mote.wgsl vs | 4 | 64 |
 | ether_mote.wgsl dust | 14 | 64 |
 | ether_pour.wgsl rnd | 1 | 64 |
@@ -140,21 +139,20 @@ are packed or told apart, the camera, the time a pose is at, and the noise itsel
 | grain.wgsl vs_body | 17 | 20, 26, 49, 52 |
 | grass.wgsl vs | 1 | 24 |
 | land.wgsl lumps_at | 1 | 4 |
-| land.wgsl shore | 3 | 4 |
+| land.wgsl shore | 1 | 4 |
 | land.wgsl fs_land | 5 | 4 |
 | level.wgsl stratum | 1 | 0 |
 | level.wgsl ragged | 3 | 40 |
 | level.wgsl ripple | 2 | 42 |
-| level.wgsl waves | 8 | 18 |
-| level.wgsl foam | 2 | 18 |
-| level.wgsl fs | 15 | 14, 18, 23 |
+| level.wgsl foam | 1 | 18 |
+| level.wgsl fs | 8 | 14, 18, 23 |
 | level.wgsl covered | 1 | 26, 42 |
 | level.wgsl hash3 | 1 | 2, 26 |
 | level.wgsl broken | 7 | 14, 15 |
 | level.wgsl solid | 2 | 42 |
 | level.wgsl lying | 28 | 26, 42 |
 | light.wgsl fs | 9 | 62 |
-| rock.wgsl fs_cave | 4 | 14, 15, 18 |
+| rock.wgsl fs_cave | 3 | 14, 15, 18 |
 | sky.wgsl lanterns | 7 | 55 |
 | sky.wgsl stars | 2 | 56 |
 | sky.wgsl heavens | 1 | 56 |
@@ -188,7 +186,7 @@ are packed or told apart, the camera, the time a pose is at, and the noise itsel
 | lib.rs | 21 | 0 |
 | pack_motion.rs | 3 | 0 |
 | pages.rs | 1 | 0 |
-| pools.rs | 2 | 42 |
 | scene.rs | 24 | 21, 50, 52, 57, 59 |
 | streams.rs | 10 | 0 |
 | swarm.rs | 7 | 0 |
+| wakes.rs | 1 | 0 |

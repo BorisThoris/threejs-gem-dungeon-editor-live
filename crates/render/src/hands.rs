@@ -95,6 +95,7 @@ fn shape(parts: &mut [gem_matter::Part], w: Weapon, m: Option<Make>, act: Do, t:
     }
 }
 
+fn idle_phase(still: f32, f: Figure) -> f32 { (still / span(f, Do::Idle).0.max(0.1)).fract() }
 fn smooth(k: f32) -> f32 { let k = k.clamp(0., 1.); k * k * (3. - 2. * k) }
 /// Scene pixels at one unit ahead, for each unit across, as the arms were framed.
 const LENS: f32 = 430.;
@@ -338,7 +339,7 @@ impl Hands {
         if let Some(other) = other.filter(|off| (dual || !visible && !off.needs_both_hands()) && p.act != Act::Dead) {
             let f = p.gear.like(other).arm();
             let shift = V(-0.02, (-bx * 0.5 + sway.0) * k, -(by + breath + sway.1 + sink) * k - 0.14 - sag);
-            let u = (self.still / span(f, Do::Idle).0.max(0.1)).fract();
+            let u = idle_phase(self.still, f);
             let made = p.loot.get(other);
             let b = self.arm(f, Some(other), p, bled);
             if made.is_some() {
@@ -358,7 +359,7 @@ impl Hands {
         let busy = visible && (gun && act == Do::Open || bow && !stowed || matches!(weapon, Weapon::Maul | Weapon::Greatsword) && matches!(act, Do::Kneel | Do::Open | Do::Rise | Do::Stir | Do::Dive));
         self.lamp += ((if p.lamp_hand_free() && p.lamp_up && !busy && p.act != Act::Dead { p.raise.clamp(0.12, 1.) } else { 0. }) - self.lamp).clamp(-dt * 6., dt * 6.);
         if self.lamp > 0. {
-            let (act, u) = if self.lamp < 1. { (Do::Cast, smooth(self.lamp)) } else { (Do::Idle, (self.still / span(Figure::ArmLantern, Do::Idle).0.max(0.1)).fract()) };
+            let (act, u) = if self.lamp < 1. { (Do::Cast, smooth(self.lamp)) } else { (Do::Idle, idle_phase(self.still, Figure::ArmLantern)) };
             let shift = V(0., (-bx * 0.7 + sway.0 * 1.25) * k, -(-by * 0.6 + breath * 0.7 + sway.1 * 1.2 + sink) * k);
             if let Some(at) = out.held_on(Figure::ArmLantern, self.arm(Figure::ArmLantern, None, p, bled), act, u, shift, cam, 0., 0., p.lamp_hand() == Hand::Right) {
                 // Where its fire is on the screen, for the light it throws and the glass it shines through.
@@ -370,7 +371,7 @@ impl Hands {
             let piece = &torch.piece;
             let f = Figure::ArmSword;
             let left = side == Hand::Left;
-            let u = (self.still / span(f, Do::Idle).0.max(0.1)).fract();
+            let u = idle_phase(self.still, f);
             let shift = V(0., (-bx * 0.5 + sway.0) * k, -(by + breath + sway.1 + sink) * k - 0.1 - kicked * 0.1);
             let arm = self.arm(f, Some(Weapon::Found), p, bled);
             out.held_on(f, arm, Do::Idle, u, shift, cam, 0., 0., left);

@@ -137,7 +137,7 @@ pub mod party {
 
   // Creatures.
   { file: 'mobs.rs', fn: 'mobs_step', find: 'self.scent_step();', put: 'self.each(|w| w.scent_step());' },
-  { file: 'mobs.rs', fn: 'mobs_step', find: 'for m in &mut mobs {\n            (m.px, m.py)', put: 'for m in &mut mobs {\n            self.turns_to_quarry(m);\n            (m.px, m.py)' },
+  { file: 'mobs.rs', fn: 'mobs_step', find: '(m.px, m.py) = (m.x, m.y);', put: 'self.turns_to_quarry(m);\n            $&' },
   { file: 'mobs.rs', fn: 'mobs_step', find: 'self.appetite_ends(&mut mobs);', put: 'self.sits_back();\n        $&' },
   { file: 'mobs.rs', fn: 'wound', find: 'let met = self.met(', put: 'self.party_struck(m);\n        $&' },
   { file: 'crown.rs', fn: 'boss', find: 'let beat = self.sim.beat;', put: 'self.turns_to_quarry(m);\n            $&' },
