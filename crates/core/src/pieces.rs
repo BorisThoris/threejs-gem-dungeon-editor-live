@@ -157,6 +157,10 @@ fn chip(s: &Stone, way: &Way, c: usize) -> f32 {
 pub(crate) fn built_of(p: &bond::Plot) -> Option<(f32, f32)> { matches!(p.is, Is::Wall | Is::Under).then(|| (p.lo as f32 * GRAIN, p.hi as f32 * GRAIN)) }
 impl Floor {
     pub fn inside(&self, x: i32, y: i32) -> bool { x >= 0 && y >= 0 && x < self.w && y < self.h }
+    /// Laid pieces that support the floor over this tile, before it falls.
+    pub(crate) fn paving_in_tile(&self, x: i32, y: i32) -> Vec<Piece> {
+        Paver::new(self).tile(x, y, false).iter().map(Paved::piece).collect()
+    }
     /// Blocks left in a cave or exposed by digging take their material from the bed they stand in.
     pub(crate) fn stone_stuff(&self, s: &Stone) -> Stuff {
         let i = (s.y * self.w + s.x) as usize;

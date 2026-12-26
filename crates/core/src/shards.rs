@@ -685,16 +685,47 @@ impl World {
     /// its foot at `at`, made of `stuff`. It goes at `v` and turns by `spin`. Says which of `lost` it is.
     #[allow(clippy::too_many_arguments)]
     pub(crate) fn block_falls(&mut self, f: Figure, at: V, face: f32, stuff: Stuff, keep: impl Fn(V) -> bool, v: V, spin: V) -> Option<usize> {
+        self.built_falls(f, at, face, |q| keep(q).then_some(stuff), v, spin)
+    }
+    fn built_falls(&mut self, f: Figure, at: V, face: f32, material: impl Fn(V) -> Option<Stuff>, v: V, spin: V) -> Option<usize> {
         let (p, mut parts) = (plan(f), vec![]);
         gem_matter::pose(f, gem_matter::Act::Idle, 0., &mut parts);
         let mut b = Body::of(f, true, 0);
-        let of: Vec<usize> = held(&b).filter(|i| keep(spot(p, &parts, *i))).collect();
+        let mut of = vec![];
+        for i in 0..b.skin.len() {
+            if !b.skin[i].held { continue; }
+            let Some(stuff) = material(spot(p, &parts, i)) else { continue };
+            of.push(i);
+            // The blueprint is drawn in stone. Other materials keep its light and dark.
+            if stuff != Stuff::Stone {
+                let s = &mut b.skin[i];
+                let k = s.rgb[0] as f32 / 118.;
+                (s.stuff, s.rgb) = (stuff, stuff.rgb().map_or(s.rgb, |c| c.map(|c| (c as f32 * k * 0.8) as u8)));
+            }
+        }
         for q in &mut parts { *q = Part { at: yaw(face).go(q.at) + at, turn: yaw(face).then(q.turn) }; }
-        // The blueprint is drawn in stone. Of anything else it has that colour, and its own light and dark.
-        if stuff != Stuff::Stone { for &i in &of { let s = &mut b.skin[i]; let k = s.rgb[0] as f32 / 118.; (s.stuff, s.rgb) = (stuff, stuff.rgb().map_or(s.rgb, |c| c.map(|c| (c as f32 * k * 0.8) as u8))); } }
         let k = self.cast(f, &mut b, &parts, yaw(face), &of, V::default(), V::default(), 0)?;
         (self.lost[k].v, self.lost[k].spin) = (v, spin);
         Some(k)
+    }
+    /// A floor breaks away from its old level. Only grains that were in the paving move with it.
+    pub(crate) fn paving_falls(&mut self, tile: usize, top: f32, laid: &[crate::pieces::Piece]) {
+        let (x, y) = (tile as i32 % self.floor.w, tile as i32 / self.floor.w);
+        let at = V(x as f32 + 0.5, y as f32 + 0.5, top - 4. * GRAIN);
+        let mut d = self.dice(tile as u32 ^ 0x51ab);
+        let spin = V(d.between(-1.4, 1.4), d.between(-1.4, 1.4), d.between(-0.5, 0.5));
+        let v = V(d.between(-0.3, 0.3), d.between(-0.3, 0.3), 0.);
+        let rock = laid.is_empty().then(|| self.floor.rock_at(at.0, at.1, at.2));
+        let material = |q| {
+            let V(x, y, z) = at + q;
+            if z >= top { return None; }
+            rock.or_else(|| laid.iter().find(|p| p.holds([x, y, z])).map(|p| p.of))
+        };
+        // Bodies store height above their new ground, but the samples are at the old world height.
+        let local = at - V(0., 0., self.floor.ground_at(at.0, at.1));
+        if let Some(k) = self.built_falls(Figure::Slab, local, 0., material, v, spin)
+            && let Some(s) = &mut self.lost[k].shard
+        { s.struck = true; }
     }
     /// That piece was knocked out by a blow. It will not break into others any more: leant on or struck, it is dust. And it costs
     /// nobody a heart who struck it, until it has lain.

@@ -202,17 +202,18 @@ impl World {
         // One is through half way between the two.
         let at = ((ground + roof) * 0.5 * CELLS as f32).floor() as i32;
         let high = at as f32 / CELLS as f32;
-        let mid = (x as f32 + 0.5, y as f32 + 0.5);
         let top = self.floor.ground[tile];
-        // What it was goes down first.
+        let laid = (!self.floor.is_country()).then(|| self.floor.paving_in_tile(x, y));
         self.floor.tall = true;
         self.floor.ground[tile] = high - a.nought as f32 / CELLS as f32 - WELL;
         self.floor.opened.push(tile);
         self.sim.dirty = true;
-        if self.floor.is_country() {
+        if let Some(laid) = laid {
+            self.paving_falls(tile, top, &laid);
+        } else {
             // The soil above the bay already went into spoil. Keep the shaft's lip separate from the surrounding slopes.
             self.floor.soil[tile] = crate::land::Soil::Built;
-        } else if let Some(k) = self.slab_falls(mid.0, mid.1, top - self.floor.ground[tile], tile) { self.lost[k].v.2 = 0.; }
+        }
         self.sim.links.holes.push(Hole { over: from, under: to, x: o.0, y: o.1, w: 1, h: 1, at });
         self.sim.links.bind_floor(&mut self.floor);
         self.place_within(to, |w| {
@@ -225,6 +226,8 @@ impl World {
     /// What stood or lay there goes along: what stands breaks up, and what somebody may pick up falls from where it lay, `deep` over what is under it
     /// now, and through the hole as everything does.
     fn brink_goes(&mut self, tile: usize, deep: f32) {
+        let (x, y) = (tile as i32 % self.floor.w, tile as i32 / self.floor.w);
+        let (mx, my) = (x as f32 + 0.5, y as f32 + 0.5);
         for i in 0..self.floor.things.len() {
             let t = &self.floor.things[i];
             if t.gone || is_hung(t.kind) || self.floor.idx(t.x, t.y) != tile { continue; }
@@ -233,10 +236,11 @@ impl World {
             // What is on its way already falls by itself.
             if self.goes(i) { continue; }
             if !crate::ground::portable(kind) { self.floor.things[i].gone = true; continue; }
-            let lay = self.lying.iter().find(|l| l.thing == i).map_or(0., |l| l.h);
-            self.goods_sent(i, deep + lay, V::default(), V(1.3, 0.4, 0.9));
+            let lay = self.goods_lie(i).map_or(0., |(_, at, _)| at.2);
+            // The collapsing surface tips loose goods into the opening.
+            let v = V(mx - x, my - y, 0.) * 3.;
+            self.goods_sent(i, deep + lay, v, V(1.3, 0.4, 0.9));
         }
-        let (x, y) = (tile as i32 % self.floor.w, tile as i32 / self.floor.w);
         self.fires.retain(|f| (f.x, f.y) != (x, y));
     }
     /// And so it looks from below: stone comes down, and there is a shaft where it was.
@@ -514,6 +518,32 @@ mod tests {
         assert!(hole.links().firsts.is_empty(), "it has been told");
         let told = |w: &World| { let mut o = crate::pack::Out::default(); crate::pack::Pack::put(&w.odds, &mut o); (o.0, w.player.keys, w.player.kits, w.player.ill.to_bits(), w.player.owed) };
         assert!(told(&by) == told(&hole), "the same beginning by the stair, hole or no hole");
+    }
+    #[test]
+    fn falling_floor_keeps_its_generated_material() {
+        let mut w = World::lab_breaks(0);
+        let (x, y) = w.floor.things.iter().find(|t| t.kind == ThingKind::Slab).map(|t| (t.x, t.y)).unwrap();
+        let tile = w.floor.idx(x, y);
+        let top = w.floor.ground[tile];
+        let laid = w.floor.stands_in([x.floor(), y.floor(), top - 0.3], [x.floor() + 1., y.floor() + 1., top], true);
+        let drops = w.lost.len();
+        assert_eq!(w.floor_opens(&[tile], true), 1);
+        let slab = w.lost[drops..].iter().find(|l| l.figure == gem_matter::Figure::Slab).expect("a floor slab fell");
+        let plan = gem_matter::plan(slab.figure);
+        let mut count = 0;
+        for i in crate::shards::held(&slab.body) {
+            let slot = &plan.slots[i];
+            let V(x, y, z) = slab.parts[slot.part as usize].put(slot.at);
+            let ground = w.floor.ground_at(slab.at.0, slab.at.1);
+            let piece = laid.at([x, y, z + ground]).expect("the falling grain came from the floor's old volume");
+            assert_eq!(slab.body.skin[i].stuff, piece.of, "the grain keeps its material");
+            count += 1;
+        }
+        assert!(count > 0);
+        let back = World::resume(&w.save_exact()).unwrap();
+        let after = back.lost.iter().find(|l| l.id == slab.id).expect("the debris is saved");
+        assert!(crate::shards::held(&after.body).eq(crate::shards::held(&slab.body)));
+        assert!(crate::shards::held(&slab.body).all(|i| after.body.skin[i].stuff == slab.body.skin[i].stuff));
     }
     #[test]
     fn a_generated_shaft_has_no_floor_or_ceiling_across_it() {

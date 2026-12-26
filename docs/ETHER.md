@@ -512,7 +512,7 @@ Where a stream is close to the delver, its current carries waves and foam. Water
 
 **Digging through a cave-in.** Fallen ground can use up the headroom in a passage. A pick aimed at the heap moves its material and trapped water into adjoining space. If the spoil has somewhere to go, the delver can clear enough headroom to walk through again. A heap that supports the remaining roof can let more material down as it is cleared. Creatures update their routes when the new headroom opens or closes a step.
 
-**Striking a built floor.** Picks and blasts ask the generated paving for the board or flag at the point of impact. The material sets the resistance of the cut. Where loose matter or stair lining covers the point, that material takes the blow first. The cut is still tracked per tile.
+**Striking a built floor.** Picks and blasts ask the generated paving for the board or flag at the point of impact. The material sets the resistance of the cut. Where loose matter or stair lining covers the point, that material takes the blow first. The cut is still tracked per tile. When that tile opens into a shaft, the falling body samples the paving before the opening is cut. Its grains keep the material and weight of the board or flag at their original position.
 
 **Striking a cracked dungeon wall.** A suitable melee hit wears the actual blocks at the point of impact. A blunt head drives brittle blocks apart in proportion to its heft and how square it struck. A pick bites brittle masonry, and an edge cuts timber. The weakened blocks survive a reload and can fall if their support goes.
 
