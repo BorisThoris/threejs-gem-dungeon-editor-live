@@ -28,7 +28,6 @@ that goes by the name of a thing or a place (21, 22, 57 to 59), and a noise that
 | 22 | The tint of shadow, light and air by the name of the place | flame21 |
 | 23 | The glow in the walls of Ember | zero1 |
 | 24 | Grass and flowers: all blades of a tile follow one tuft | zero3 |
-| 26 | The torn edge of snow, and which grains of a thing it lies on | season19 |
 | 39 | Splinters and cut faces on broken joists | cavein |
 | 40 | Earth behind a torn wall | soil18 |
 | 42 | Ripples, cracks of ice, crust, charge and the edge of what lies in pools | water8 |
@@ -110,7 +109,7 @@ are packed or told apart, the camera, the time a pose is at, and the noise itsel
 | common.wgsl noise | 3 | 0 |
 | common.wgsl sound | 1 | 0 |
 | common.wgsl band | 1 | 0 |
-| common.wgsl roof_snow | 1 | 26 |
+| common.wgsl roof_snow | 1 | 0 |
 | common.wgsl free_of | 2 | 0 |
 | common.wgsl drift | 3 | 42 |
 | common.wgsl stepped | 1 | 0 |
@@ -141,11 +140,11 @@ are packed or told apart, the camera, the time a pose is at, and the noise itsel
 | level.wgsl ragged | 3 | 40 |
 | level.wgsl ripple | 2 | 42 |
 | level.wgsl fs | 6 | 14, 18, 23 |
-| level.wgsl covered | 1 | 26, 42 |
-| level.wgsl hash3 | 1 | 2, 26 |
+| level.wgsl covered | 1 | 42, 69 |
+| level.wgsl hash3 | 1 | 40, 69 |
 | level.wgsl broken | 7 | 14, 15 |
 | level.wgsl solid | 2 | 42 |
-| level.wgsl lying | 28 | 26, 42 |
+| level.wgsl lying | 28 | 42, 69 |
 | light.wgsl fs | 9 | 62 |
 | rock.wgsl fs_cave | 3 | 14, 15, 18 |
 | sky.wgsl lanterns | 7 | 55 |
@@ -158,7 +157,7 @@ are packed or told apart, the camera, the time a pose is at, and the noise itsel
 | swarm_draw.wgsl draw | 1 | 64 |
 | swarm_step.wgsl curl | 5 | 64 |
 | swarm_step.wgsl advance | 1 | 64 |
-| weather.wgsl lies | 5 | 26, 45 |
+| weather.wgsl lies | 4 | 45 |
 | broke.rs | 1 | 0 |
 | camera.rs | 9 | 0 |
 | ether.rs | 52 | 64 |

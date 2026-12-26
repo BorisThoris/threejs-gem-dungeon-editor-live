@@ -88,8 +88,7 @@ fn lies(rgb: vec3f, p: vec3f, before: vec3f, up: f32) -> Lies {
         return o;
     }
     // What holds water is dark and shines, and most where the snow has just gone.
-    let broad = noise(q * 0.2);
-    let damp = floor(clamp(max(g.soak.x, s.y) * up * (0.75 + 0.5 * broad), 0.0, 1.0) * 4.0 + 0.5) / 4.0;
+    let damp = floor(clamp(max(g.soak.x, s.y) * up, 0.0, 1.0) * 4.0 + 0.5) / 4.0;
     o.gloss = 0.36 * damp;
     if (up > 0.5) {
         // Leaves lie one by one, thicker or thinner, and not all of a colour: `on_open` in pools.rs says how many and whose.
