@@ -185,6 +185,73 @@ fn a_floor_is_heard_too() {
     assert!(w.player.gear.dull[Weapon::Found as usize] > 0.);
 }
 
+#[test]
+fn a_maul_can_break_into_the_generated_paving() {
+    use gem_matter::breaks::Breaks;
+    let mut w = World::new(seed(3), Delver::ALL[0]);
+    w.mobs.clear();
+    let (x, y) = (0..64).find_map(|n| {
+        let (x, y) = stands_on(n, &w)?;
+        let (p, _) = w.floor.stands_at([x + 1., y, -gem_matter::GRAIN / 2.])?;
+        (p.kind == gem_core::pieces::Kind::Laid && matches!(p.of.breaks(), Breaks::Blocks | Breaks::Shatters)).then_some((x, y))
+    }).expect("a clear approach to generated stone paving");
+    w.lab_stand(x, y);
+    w.player.weapons.push(Weapon::Maul);
+    w.equip(Weapon::Maul);
+    assert_eq!(w.digs(), 0., "the maul has no digging point");
+    down(&mut w, 1.);
+    let cut = |w: &World| slab(w, x + 1., y).map_or(0., |t| t.t);
+    assert!(cut(&w) > 0., "the hammer should leave a cut in the floor: {}", w.notice);
+    let back = World::save_unpack(&w.save_pack()).0.expect("the cracked paving saves");
+    assert_eq!(cut(&back), cut(&w));
+}
+
+#[test]
+fn an_axe_can_cut_a_generated_roof_beam() {
+    use gem_core::beams::Beams;
+    use gem_matter::{GRAIN, Stuff};
+    let (mut w, [x, y], [tx, ty], face, pitch) = (0..12).find_map(|n| {
+        let f = Floor::generate(seed(n), n % 3 + 1, Options::default());
+        let target = f.rooms.iter().filter(|r| r.biome == Biome::Timber).find_map(|room| {
+            let beams = Beams::of(&f, room.id);
+            beams.spars.iter().filter(|s| s.of == Stuff::Wood).find_map(|s| {
+                (s.from + TILE..s.to - 2).step_by(4).find_map(|i| {
+                    let mut to = [s.at as f32 * GRAIN; 2];
+                    to[s.along] = (i as f32 + 0.5) * GRAIN;
+                    let mut from = to;
+                    from[s.along] -= 1.;
+                    let open = |[x, y]: [f32; 2]| {
+                        let j = f.idx(x, y);
+                        f.tiles[j] == Tile::Floor && f.room_at[j] == room.id as i16 && f.flags[j] & SOLID == 0
+                    };
+                    let ground = f.ground_at(from[0], from[1]);
+                    let top = f.ceil_at(to[0], to[1]);
+                    let rise = top - ground - EYE_H + 0.1;
+                    if !open(from) || !open(to) || !(0.3..1.7).contains(&rise) || f.ceil_at(from[0], from[1]) != top { return None; }
+                    if f.things.iter().any(|t| !t.gone && (t.x - to[0]).hypot(t.y - to[1]) < 1.2) { return None; }
+                    let face = if s.along == 0 { 0. } else { std::f32::consts::FRAC_PI_2 };
+                    Some((from, to, face, rise.atan()))
+                })
+            })
+        });
+        target.map(|(from, to, face, pitch)| (World::lab_on(f), from, to, face, pitch))
+    }).expect("a reachable timber beam in a generated room");
+    assert_eq!(w.beam_over(tx, ty), Some((Stuff::Wood, 1.)));
+    w.mobs.clear();
+    w.lab_stand(x, y);
+    w.player.weapons.push(Weapon::Axe);
+    w.equip(Weapon::Axe);
+    assert_eq!(w.digs(), 0., "the axe has no digging point");
+    let aim = Input { aim: Some(face), pitch, ..Default::default() };
+    w.player.ready_at = 0.;
+    w.step(&Input { attack: true, ..aim });
+    go(&mut w, &aim, 0.9);
+    let beam = w.beam_over(tx, ty);
+    assert!(beam.is_some_and(|(of, left)| of == Stuff::Wood && left < 1.), "the axe should cut the beam: {beam:?}");
+    let mut back = World::save_unpack(&w.save_pack()).0.expect("the worn beam saves");
+    assert_eq!(back.beam_over(tx, ty), beam);
+}
+
 /// A roof picked at gives in the end, and not at the first blow.
 #[test]
 fn a_roof_is_picked_down() {

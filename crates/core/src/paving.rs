@@ -674,8 +674,13 @@ impl Floor {
     pub fn flags(&self, x: i32, y: i32) -> Vec<Bed> { self.laid(x, y, false).map_or(vec![], |l| l.beds(x, y)) }
     /// What was laid at the point where a blow meets the floor.
     pub(crate) fn flag_under(&self, x: f32, y: f32) -> Option<Stuff> {
+        self.paving_stuff(x, y, false)
+    }
+    /// What was laid above or below a point, beyond the beams.
+    pub(crate) fn paving_stuff(&self, x: f32, y: f32, roof: bool) -> Option<Stuff> {
         let (u, v) = ((x * TILE as f32).floor() as i32, (y * TILE as f32).floor() as i32);
-        self.flags(u.div_euclid(TILE), v.div_euclid(TILE)).into_iter()
+        let (i, j) = (u.div_euclid(TILE), v.div_euclid(TILE));
+        self.laid(i, j, roof)?.beds(i, j).into_iter()
             .find(|b| !b.beam && b.still != Still::Gone && b.holds(u, v)).map(|b| b.of)
     }
     /// The slabs and whatever bears them over a tile, each whole.

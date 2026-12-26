@@ -1,6 +1,5 @@
-//! What digs. A point that is swung goes into what breaks in blocks, as far as it is sharp and heavy; what splinters holds it
-//! fast, and what rings throws it back. So any weapon digs as well as its shape does (`gem_matter::arms`), and none is asked
-//! for by name. What comes out, and what comes down after it, is `masonry`; a roof that is struck is `frame`.
+//! What digs. Points penetrate, blunt heads crush brittle stuff, and edges cut what splinters.
+//! A swing works by the head it carries and how it meets the material. Walls give in `masonry` and roofs in `frame`.
 
 use gem_matter::same::Same;
 use gem_matter::same::Alike;
@@ -16,6 +15,10 @@ const LINING: &str = "The point rings on iron. Somebody below has built against 
 /// As far as it is a point, and by its weight.
 fn goes_in(f: Force) -> f32 { if f.point < POINTED { 0. } else { f.point * f.weight.larger(0.).sqrt() } }
 
+fn point_bite(k: f32, breaks: Breaks) -> f32 {
+    match breaks { Breaks::Blocks | Breaks::Shatters | Breaks::Gives => 1. + k * GOES_IN, Breaks::Splinters => STICKS, Breaks::Rings => RINGS }
+}
+
 impl Piece {
     /// Whether it is a pick, to look at and to work with.
     pub fn digs(&self) -> bool { !self.thrusts() && goes_in(self.force()) > 0. }
@@ -29,9 +32,12 @@ impl World {
         if self.sim.fist || self.player.holds().balls > 0 || self.player.thrusts() { return 0. }
         goes_in(self.wields())
     }
-    /// How far off the floor is that a point which digs is aimed at. Such a blow comes down there and does not sweep.
+    /// How far off the floor a blow that can work on it is aimed. The blow comes down there.
     pub(crate) fn digs_down(&self, reach: f32) -> Option<f32> {
-        self.floor_ahead(reach).filter(|&(x, y)| self.digs() > 0. || self.frozen_over(x, y) || self.pools.at(x, y).is_some_and(|(s, _)| s.row().warmth.melts.is_some())).map(|(x, y)| (x - self.player.x).hypotenuse(y - self.player.y))
+        self.floor_ahead(reach).filter(|&(x, y)| self.frozen_over(x, y)
+            || self.pools.at(x, y).is_some_and(|(s, _)| s.row().warmth.melts.is_some())
+            || self.surface_bite(self.floor_impact_stuff(x, y, self.underfoot(x, y).stuff)) > 0.)
+            .map(|(x, y)| (x - self.player.x).hypotenuse(y - self.player.y))
     }
     /// Whether what stands so far from the player is out of the way of a blow that comes down `far` before them.
     pub(crate) fn beside_the_pit(&self, far: f32, dx: f32, dy: f32) -> bool {
@@ -48,7 +54,23 @@ impl World {
         let k = self.digs();
         let breaks = of.bears().breaks;
         if k == 0. { return if breaks == Breaks::Blocks { SLIDES } else { 1. }; }
-        match breaks { Breaks::Blocks | Breaks::Shatters | Breaks::Gives => 1. + k * GOES_IN, Breaks::Splinters => STICKS, Breaks::Rings => RINGS }
+        point_bite(k, breaks)
+    }
+    /// What a melee blow transfers into a floor or roof. Weight and incidence matter for crushing and cleaving.
+    fn surface_bite(&self, of: Stuff) -> f32 {
+        if self.sim.fist || self.player.holds().balls > 0 { return 0.; }
+        let force = self.sim.force.unwrap_or_else(|| self.wields());
+        let breaks = of.breaks();
+        let into = self.sim.pitch.sine().abs();
+        let point = if self.player.thrusts() { 0. } else { goes_in(force) };
+        if point > 0. { return point_bite(point, breaks) * into; }
+        let weight = match breaks {
+            Breaks::Blocks | Breaks::Shatters => force.heft() + force.point * force.weight,
+            Breaks::Splinters => force.edge * force.weight,
+            Breaks::Gives => force.weight,
+            Breaks::Rings => 0.,
+        };
+        weight.larger(0.).sqrt() * into
     }
     /// A blow with a point that digs has met wall of that stuff: says why, if nothing comes of it.
     pub(crate) fn dug_at(&mut self, x: i32, y: i32, of: Stuff) {
@@ -69,7 +91,7 @@ impl World {
     /// Whoever looks up strikes the roof, if that comes before the wall. Says whether anything was met.
     pub(crate) fn roof_hewn(&mut self, damage: i32, reach: f32) -> bool {
         let (x, y, face, up) = (self.player.x, self.player.y, self.player.face, self.sim.pitch.tangent());
-        if up < 0.05 || self.digs() == 0. { return false; }
+        if up < 0.05 || self.sim.fist || self.player.holds().balls > 0 { return false; }
         let eye = self.player.z.larger(self.floor.ground_at(x, y)) + EYE_H - 0.1;
         // Along the line until it is over the ceiling there, or in a wall.
         let Some((far, tx, ty)) = (0..).map(|k| k as f32 * 0.05).take_while(|d| *d < reach).map(|d| (d, x + face.cosine() * d, y + face.sine() * d)).take_while(|p| self.floor.tile(p.1, p.2).open()).find(|p| eye + up * p.0 >= self.floor.ceil_at(p.1, p.2)) else { return false };
@@ -79,21 +101,16 @@ impl World {
         if top - eye > OVERHEAD || (top - eye).hypotenuse(far) > reach + OVERHEAD / 2. { if up > 1.5 { self.say("The roof is out of reach."); } return false; }
         // What hangs under the slabs is met first.
         let beam = self.beam_over(tx, ty).map(|b| b.0);
-        let of = beam.unwrap_or(self.floor.faced(i));
+        let of = beam.or_else(|| self.floor.paving_stuff(tx, ty, true))
+            .unwrap_or_else(|| self.floor.rock_at(tx, ty, top + gem_matter::GRAIN / 2.));
+        let by = damage as f32 * self.surface_bite(of) * ROOF;
+        if by <= 0. { return false; }
         let h = top - self.floor.ground[i];
-        if beam.is_some() { self.beam_worn(tx, ty, damage as f32 * self.digs_into(of) * ROOF); }
-        else if !self.bay_worn(i, damage as f32 * self.digs_into(of) * ROOF) { self.say("Rock, as far up as it goes. A crumb of it comes down."); }
-        self.point_wears(of);
+        if beam.is_some() { self.beam_worn(tx, ty, by); }
+        else if !self.bay_worn(i, by) { self.say("Rock, as far up as it goes. A crumb of it comes down."); }
+        if self.digs() > 0. { self.point_wears(of); }
         self.struck_stuff(of, tx, ty, h - 0.05, damage);
         self.rain(tx, ty, 0.2, h - 0.05, CRUMBS);
-        true
-    }
-    /// The floor under a point that digs. It gives as rock gives, until so little is left that it is thin ground like any other
-    /// (`ground`), and whoever stands on that goes down with it. Says whether the blow met
-    /// anything that is worth a sound.
-    pub(crate) fn floor_dug(&mut self, x: f32, y: f32, damage: i32) -> bool {
-        if self.digs() == 0. { return false; }
-        self.floor_struck(x, y, damage);
         true
     }
     /// Loose matter, the lining, or a flag takes the blow before whatever lies below it.
@@ -102,20 +119,28 @@ impl World {
         let at = self.floor.idx(x, y);
         self.floor.lining_at(at).or_else(|| self.soil_bed(at)).or_else(|| self.floor.flag_under(x, y)).unwrap_or(underfoot)
     }
-    fn floor_struck(&mut self, x: f32, y: f32, damage: i32) {
+    /// The floor thins where a blow has met material that it can break.
+    pub(crate) fn floor_hewn(&mut self, x: f32, y: f32, damage: i32) -> bool {
         let g = self.underfoot(x, y);
-        if g.wet.is_some() || self.pools.at(x, y).is_some_and(|(s, deep)| deep > 0.05 && gem_matter::bank::rests(s).is_none()) { return self.say("The water takes the blow."); }
         let at = self.floor.idx(x, y);
         let of = self.floor_impact_stuff(x, y, g.stuff);
-        self.point_wears(of);
+        let work = self.surface_bite(of);
+        if work <= 0. { return false; }
+        if g.wet.is_some() || self.pools.at(x, y).is_some_and(|(s, deep)| deep > 0.05 && gem_matter::bank::rests(s).is_none()) {
+            self.say("The water takes the blow.");
+            return true;
+        }
+        if self.digs() > 0. { self.point_wears(of); }
         self.struck_stuff(of, x, y, 0.03, damage);
-        let by = (damage as f32 * self.digs_into(of) / (crate::masonry::stands(of) * DEEP)).smaller(AT_MOST);
+        let by = (damage as f32 * work / (crate::masonry::stands(of) * DEEP)).smaller(AT_MOST);
         if let Some(why) = self.floor_bitten(at, by, Default::default()) {
             if why == LINING { self.emit(Ev::Clang, x, y, 0.6); }
-            return self.say(why);
+            self.say(why);
+            return true;
         }
         if of.breaks() == Breaks::Rings && self.floor.lining_at(at) == Some(of) && !self.floor.heaps.on(at) { self.say("The point rings on the iron lining."); }
         self.rain(x, y, 0.3, 0.3, CRUMBS / 2);
+        true
     }
     /// Moves a heap off the floor or takes a share of the floor's thickness. A lining limits how far the rock thins.
     pub(crate) fn floor_bitten(&mut self, at: usize, by: f32, nearby: crate::links::NearbyFloors<'_>) -> Option<&'static str> {
@@ -266,10 +291,12 @@ fn picks_and_blasts_take_the_material_of_the_generated_flag() {
 
     w.lab_stand(x, y);
     w.lab_pick();
+    w.sim.pitch = -std::f32::consts::FRAC_PI_2;
     let mut bombed = w.clone();
-    let by = (w.digs_into(of) / (crate::masonry::stands(of) * DEEP)).smaller(AT_MOST);
-    assert_ne!(by, (w.digs_into(w.underfoot(x, y).stuff) / (crate::masonry::stands(w.underfoot(x, y).stuff) * DEEP)).smaller(AT_MOST));
-    assert!(w.floor_dug(x, y, 1));
+    let into = w.sim.pitch.sine().abs();
+    let by = (w.digs_into(of) * into / (crate::masonry::stands(of) * DEEP)).smaller(AT_MOST);
+    assert_ne!(by, (w.digs_into(w.underfoot(x, y).stuff) * into / (crate::masonry::stands(w.underfoot(x, y).stuff) * DEEP)).smaller(AT_MOST));
+    assert!(w.floor_hewn(x, y, 1));
     assert_eq!(cut(&w), by, "the pick takes what its point met");
     let restored = World::resume(&w.save_exact()).unwrap();
     assert_eq!(cut(&restored), by, "the cut is retained");
