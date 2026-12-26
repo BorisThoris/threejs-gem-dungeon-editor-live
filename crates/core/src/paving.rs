@@ -647,6 +647,7 @@ impl Floor {
     /// only as far as it reaches from one to the other.
     pub fn roof_way(&self, room: usize) -> Way {
         let m = &self.rooms[room];
+        if self.is_country() && room == crate::land::Spot::GardenGate as usize { return Way::Ribs; }
         // Carpenters have beams.
         if m.biome == Biome::Timber { return Way::Joists; }
         let fine = match (m.kind, self.site(room).purpose) {

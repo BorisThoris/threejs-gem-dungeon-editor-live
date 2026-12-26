@@ -487,7 +487,7 @@ fn no_stair_goes_up_where_there_is_no_above() {
 #[test]
 fn a_picture_of_it() {
     let f = Floor::land(LAND);
-    for y in 0..f.h { println!("{}", (0..f.w).map(|x| { let i = (y * f.w + x) as usize; match f.tiles[i] { Tile::Void => ' ', Tile::Wall if f.soil[i] == Soil::Rock => '^', Tile::Wall => '#', Tile::Water => if f.flags[i] & SOLID != 0 { '=' } else { '~' }, _ if f.flags[i] & SOLID != 0 => 'o', _ if f.soil[i] == Soil::Path => ',', _ if f.ceil[i] < SKY => ':', _ => ['y', 'g', '.', 'w', 'f', 'l', 'v', 'm', 'c', 's'][f.room_at[i] as usize] } }).collect::<String>()); }
+    for y in 0..f.h { println!("{}", (0..f.w).map(|x| { let i = (y * f.w + x) as usize; match f.tiles[i] { Tile::Void => ' ', Tile::Wall if f.soil[i] == Soil::Rock => '^', Tile::Wall => '#', Tile::Water => if f.flags[i] & SOLID != 0 { '=' } else { '~' }, _ if f.flags[i] & SOLID != 0 => 'o', _ if f.soil[i] == Soil::Path => ',', _ if f.ceil[i] < SKY => ':', _ => ['y', 'g', '.', 'w', 'f', 'l', 'v', 'm', 'c', 's', 'a'][f.room_at[i] as usize] } }).collect::<String>()); }
 }
 
 /// Whatever the statue breaks into, the way it stood in can be gone through.

@@ -102,6 +102,9 @@ impl Floor {
     /// Walls, paths and beds, before the ground settles.
     pub(crate) fn lay_gardens(&mut self) {
         let mut rng = dice_for(self.seed, "garden");
+        let arch_rise = ARCH_H + dice_for(self.seed, "garden arch").int(0, 2) as f32 * 0.125;
+        let roof = self.ground[self.idx(GATE.0, GATE.1)] + arch_rise;
+        let crown = roof + 0.5;
         for (x, y, c, spot) in tiles(self.seed) {
             let i = (y * self.w + x) as usize;
             // Whoever built it took away what rock there was.
@@ -111,8 +114,8 @@ impl Floor {
             match c {
                 // A course is gone here and there.
                 b'#' | b'x' => { let top = (g + WALL_H - if c == b'x' { 0.5 } else if rng.chance(0.2) { 0.25 } else { 0. }).smaller(HIGHEST); self.wall(x, y, g - 0.5, top, crate::map::Biome::Stone); }
-                b'P' => self.wall(x, y, g - 0.5, self.ground[self.idx(GATE.0, GATE.1)] + ARCH_H + 0.5, crate::map::Biome::Stone),
-                b'A' => { let room = self.room_at[i]; self.plot(x, y, spot, g, g + ARCH_H); (self.over[i], self.room_at[i]) = (g + ARCH_H + 0.5, room); }
+                b'P' => self.wall(x, y, g - 0.5, crown, crate::map::Biome::Stone),
+                b'A' => { self.plot(x, y, Spot::GardenGate, g, roof); self.over[i] = crown; }
                 b'.' | b'w' => self.soil[i] = Soil::Path,
                 _ => self.soil[i] = Soil::Bed,
             }

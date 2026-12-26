@@ -30,10 +30,35 @@ fn the_kitchen_garden_is_whole_and_can_be_walked() {
     for i in 0..f.tiles.len() { if f.soil[i] == Soil::Bed && f.flags[i] & SOLID == 0 { assert!(d[i] < u16::MAX, "a bed nobody gets to at {},{}", i as i32 % f.w, i as i32 / f.w); } }
     // The beam over it lies on something at both ends.
     for side in [-1., 1.] { assert!(f.ceil[f.idx(GATE.0 + side, GATE.1)] >= f.over[f.idx(GATE.0, GATE.1)], "the beam hangs in the air"); }
+    let roof = f.ceil_at(GATE.0, GATE.1);
+    let at = [GATE.0, GATE.1, roof + 0.1];
+    let slab = f.stands_at(at).expect("the arch has a physical lintel").0;
+    assert_eq!(slab.of, gem_matter::Stuff::Stone, "the arch uses the material of its jambs");
     let mut shut = open.clone();
     let g = shut.idx(GATE.0, GATE.1);
     shut.flags[g] |= SOLID;
     assert_eq!(shut.steps(shut.start)[f.idx(WELL.0, WELL.1 + 1.)], u16::MAX, "there is another way in");
+    let mut w = World::above(LAND, gem_core::Delver::ALL[0]);
+    assert!(w.roof_shares(GATE.0, GATE.1).iter().any(|&(i, share)| i == g && share <= 1.));
+    for dx in [-1, 1] {
+        let (x, y) = (GATE.0 as i32 + dx, GATE.1 as i32);
+        let i = (y * w.floor.w + x) as usize;
+        w.lab_blocks_out(x, y, w.floor.ground[i] - 0.2, w.floor.ceil[i] + 0.2);
+    }
+    let (mut fell, mut stone) = (false, false);
+    for _ in 0..360 {
+        w.step(&Input::default());
+        stone |= w.lost.iter().any(|l| l.figure == gem_matter::Figure::Slab && l.body.mostly(l.figure) == gem_matter::Stuff::Stone
+            && (l.at.0 - GATE.0).abs() < 1. && (l.at.1 - GATE.1).abs() < 1.);
+        fell |= w.events.iter().any(|e| e.kind == Ev::RoofFall && (e.x, e.y) == GATE);
+        w.events.clear();
+        if fell { break; }
+    }
+    assert!(fell && w.floor.under_sky(GATE.0, GATE.1), "the arch falls when its jambs are gone");
+    assert!(stone, "the arch falls as stone");
+    assert!(w.floor.stands_at(at).is_none());
+    let restored = World::resume(&w.save_exact()).expect("the fallen arch is saved");
+    assert!(restored.floor.under_sky(GATE.0, GATE.1));
     // The same garden every time.
     let again = Floor::land(LAND);
     assert!(f.things.iter().zip(&again.things).all(|(a, b)| (a.kind, a.x, a.y, a.face) == (b.kind, b.x, b.y, b.face)));
@@ -104,13 +129,18 @@ fn the_wall_can_be_broken_through() {
 
 #[test]
 fn the_seed_rotates_the_beds_and_keeps_a_path_to_water() {
-    let mut planted = std::collections::BTreeSet::new();
+    let (mut planted, mut arches) = (std::collections::BTreeSet::new(), std::collections::BTreeSet::new());
     for seed in 1..=16 {
         let mut f = Floor::land(seed);
         for p in STACKED { let i = f.idx(p.0, p.1); f.flags[i] = 0; }
+        let tile = f.idx(GATE.0, GATE.1);
+        assert_eq!(f.room_at[tile], Spot::GardenGate as i16, "seed {seed}: the arch has its own structure");
+        assert_eq!(f.faced(tile), gem_matter::Stuff::Stone);
+        arches.insert(f.ceil[tile].to_bits());
         let d = f.steps(GATE);
         assert_ne!(d[f.idx(WELL.0, WELL.1 + 1.)], u16::MAX, "seed {seed}");
         planted.insert(f.things.iter().filter(|t| is_garden(t.kind)).map(|t| (t.kind as usize, t.x as i32, t.y as i32)).collect::<Vec<_>>());
     }
     assert_eq!(planted.len(), 16);
+    assert!(arches.len() > 1, "the seeds choose different roof heights");
 }

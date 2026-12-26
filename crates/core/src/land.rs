@@ -44,8 +44,8 @@ crate::pack::pack_enum!(Soil { Built, Meadow, Wood, Shore, Rock, Marsh, Path, Be
 /// Places with names, which are the land's rooms in this order. A room's number is its name for whoever writes something down.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 #[repr(usize)]
-pub enum Spot { Yard, Gate, Meadow, Wood, Foothills, Lake, Village, Marsh, Cave, Store }
-impl Spot { pub const ALL: [Spot; 10] = { use Spot::*; [Yard, Gate, Meadow, Wood, Foothills, Lake, Village, Marsh, Cave, Store] }; }
+pub enum Spot { Yard, Gate, Meadow, Wood, Foothills, Lake, Village, Marsh, Cave, Store, GardenGate }
+impl Spot { pub const ALL: [Spot; 11] = { use Spot::*; [Yard, Gate, Meadow, Wood, Foothills, Lake, Village, Marsh, Cave, Store, GardenGate] }; }
 
 pub const W: i32 = 112;
 pub const H: i32 = 96;
@@ -231,6 +231,7 @@ impl Floor {
                 Spot::Yard => (RoomKind::Start, Biome::Stone, "The Yard"), Spot::Gate => (RoomKind::Exit, Biome::Stone, "The Gate"), Spot::Meadow => (RoomKind::Normal, Biome::Moss, "The Meadow"),
                 Spot::Wood => (RoomKind::Normal, Biome::Moss, "The Wood"), Spot::Foothills => (RoomKind::Normal, Biome::Stone, "The Foothills"), Spot::Lake => (RoomKind::Normal, Biome::Cistern, "The Lake"),
                 Spot::Village => (RoomKind::Normal, Biome::Timber, "The Old Village"), Spot::Marsh => (RoomKind::Normal, Biome::Moss, "The Shore"), Spot::Cave => (RoomKind::Normal, Biome::Cistern, "The Cave"), Spot::Store => (RoomKind::Normal, Biome::Timber, "The Lean-to"),
+                Spot::GardenGate => (RoomKind::Normal, Biome::Stone, "The Garden Gate"),
             };
             Room { id: s as usize, kind, cx: 0, cy: 0, x: 0, y: 0, w: 0, h: 0, dist: s as i32, biome, links: vec![], name, visited: false, charted: false, marked: false, felt: false }
         };
