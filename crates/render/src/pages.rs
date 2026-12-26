@@ -470,6 +470,17 @@ impl Pages {
                 }
             }
         }
+        // A distant doorway can fall between two rays. For the areas the sweep missed,
+        // one clear line to a tile is enough to get the whole area ready.
+        if !f.inside(own.0, own.1) { return; }
+        for area in self.todo.iter().map(|t| t.1).chain(self.now.as_ref().map(|l| l.area)) {
+            let tiles = &self.tiles[&area];
+            let at = |&(x, y): &(i32, i32)| (y * f.w + x) as usize;
+            if tiles.iter().any(|t| self.sight[at(t)]) { continue; }
+            if let Some(t) = tiles.iter().find(|&&(x, y)| gem_core::nav::clear(f, eye[0], eye[1], x as f32 + 0.5, y as f32 + 0.5, false)) {
+                self.sight[at(t)] = true;
+            }
+        }
     }
     fn look(&self, f: &Floor, roof: bool, area: Area, eye: f32) -> Option<Look> {
         let (block, tiles) = (self.blocks[&(roof, area)], &self.tiles[&area]);
