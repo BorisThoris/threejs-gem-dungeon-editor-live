@@ -250,7 +250,7 @@ pub fn scenes() -> Vec<Scene> {
         w.lab_limb(gem_core::limbs::Place::Hands, Iron, 0.4);
         v.push(s("forge_arm", Some(w), true, vec![up(), up()]));
     }
-    v.push(s("satchel_edge", Some(crafted()), true, { let mut k = vec![down(), ok()]; k.extend(vec![right(); 4]); k }));
+    v.push(s("satchel_edge", Some(crafted()), true, { let mut k = vec![down(), ok(), up(), up(), up()]; k.extend(vec![right(); 4]); k }));
 
     // One of each wound by itself, and all of them on whoever has as many hearts as there can be.
     for (k, a) in wounds::Ail::ALL.into_iter().enumerate() {
@@ -332,12 +332,12 @@ pub fn scenes() -> Vec<Scene> {
     v.push(s("abandon", Some(base()), true, vec![up(), ok()]));
     v.push(s("satchel", Some(base()), true, vec![down(), ok(), right()]));
     v.push(s("satchel_use", Some(base()), true, vec![down(), ok(), right(), right(), ok()]));
-    v.push(s("satchel_arms", Some(base()), true, { let mut k = vec![down(), ok()]; k.extend(vec![right(); 4]); k.extend(vec![down(); 4]); k }));
-    v.push(s("satchel_relic", Some(base()), true, { let mut k = vec![down(), ok()]; k.extend(vec![right(); 4]); k.extend(vec![down(); 5]); k }));
+    v.push(s("satchel_arms", Some(base()), true, { let mut k = vec![down(), ok(), up(), up(), up()]; k.extend(vec![right(); 4]); k.extend(vec![down(); 4]); k }));
+    v.push(s("satchel_relic", Some(base()), true, { let mut k = vec![down(), ok(), up(), up(), up()]; k.extend(vec![right(); 4]); k.extend(vec![down(); 5]); k }));
     let mut w = base();
     w.player.items = Item::ALL.to_vec();
     w.player.known = vec![Item::Bomb, Item::Snare];
-    v.push(s("naming", Some(w), true, vec![down(), ok(), down(), down(), down(), down(), ok(), right(), down(), right(), right(), down(), right()]));
+    v.push(s("naming", Some(w), true, vec![down(), ok(), down(), ok(), right(), down(), right(), right(), down(), right()]));
     let mut w = base();
     all_known(&mut w);
     v.push(s("map", Some(w), true, vec![down(), down(), ok()]));

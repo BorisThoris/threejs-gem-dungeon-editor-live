@@ -9,6 +9,7 @@ use crate::nav::Id;
 use crate::sheet::Nine;
 use crate::ui::{FOOT, Screen, Ui};
 use crate::*;
+use gem_core::tuning::bags::BELT;
 use gem_core::{Charge, Family, Pair, Relic};
 
 #[derive(Default)]
@@ -17,6 +18,7 @@ pub struct Satchel {
     met: [bool; 13], seed: u32,
     /// The slot whose choices are open, and the slot being carried somewhere else.
     pick: Option<usize>, moving: Option<usize>, dragged: bool,
+    down: Option<usize>, pub(crate) incoming: Option<usize>,
     guess: [Option<Item>; 13],
 }
 impl Satchel {
@@ -24,7 +26,7 @@ impl Satchel {
         if self.seed != w.seed && w.cycle == 0 { *self = Satchel { seed: w.seed, ..Satchel::default() }; }
         for &i in &w.player.items { self.met[i as usize] = true; }
     }
-    pub fn rest(&mut self) { (self.pick, self.moving, self.dragged) = (None, None, false); self.guess = [None; 13]; }
+    pub fn rest(&mut self) { (self.pick, self.moving, self.dragged) = (None, None, false); self.down = None; self.guess = [None; 13]; }
 }
 
 const ARMS: Id = 30;
@@ -92,7 +94,7 @@ impl Ui {
         let bh = self.thumb(ctx, 18.);
         let gw = tile * 4. + 6.;
         let (mut left, mut mid, arms) = if tall {
-            let mut up = room.top((room.h * 0.46).round());
+            let mut up = room.top((room.h * 0.46).round().max(tile * 4. + bh + 42.));
             let l = up.left(gw);
             up.left(10.);
             (l, up, room)
@@ -103,57 +105,143 @@ impl Ui {
             (l, r(room.x, room.y, room.w - 10., room.h), a)
         };
 
-        // The bag: the belt first, because those four are the ones a hand can find in the dark.
-        pen.line(left.top(11.), Al::Left, "Belt", GOLD, On::Shade);
-        let count = format!("{} of {}", p.items.len(), p.slots);
-        pen.line(r(left.x, left.y - 11., left.w, 11.), Al::Right, &count, if p.items.len() >= p.slots { ORANGE } else { DIM }, On::Shade);
-        let top = left.y + 1.;
-        let place = |i: usize| r(left.x + (i % 4) as f32 * (tile + 2.), top + (i / 4) as f32 * (tile + 2.) + if i > 3 { 6. } else { 0. }, tile, tile);
-        if self.satchel.pick.is_some_and(|i| p.at(i).is_none()) { self.satchel.rest(); }
-        let mut looked = self.satchel.pick;
-        let mut dropped = None;
-        for i in 0..p.places().min(16) {
-            let at = place(i);
-            let hit = self.nav.item(i as Id, at, None);
-            pen.nine(if i < 4 { Nine::Belt } else { Nine::Slot }, at, WHITE);
-            let Some(item) = p.at(i) else {
-                if self.satchel.dragged { if ctx.press.up_now && ctx.press.pointer.is_some_and(|q| at.has(q)) { dropped = Some(i); } }
-                else if hit.go { if self.satchel.moving.is_some() { dropped = Some(i); } else { self.nav.sounds.push(3); } }
-                continue;
-            };
-            let lifted = self.satchel.moving == Some(i);
-            pen.sprite_mid(self.art.item(item, &w.lore), at, if lifted { [255, 255, 255, 80] } else { WHITE });
-            mark(pen, w.lore.charge[item as usize], at.right() - 9., at.bottom() - 9.);
-            if !w.knows(item) { pen.icon(Icon::Question, at.right() - 7., at.y + 3.); }
-            if hit.on && looked.is_none() { looked = Some(i); }
-            // Dragging: down on one, out, and up on another.
-            if hit.held && let Some(q) = ctx.press.pointer && (q.0 - self.nav.from.0).hypot(q.1 - self.nav.from.1) > 5. && self.satchel.moving.is_none() { self.satchel.moving = Some(i); self.satchel.dragged = true; self.satchel.pick = None; }
-            if self.satchel.dragged && ctx.press.up_now && let Some(q) = ctx.press.pointer && at.has(q) { dropped = Some(i); }
-            if !hit.go || self.satchel.dragged { continue; }
-            match self.satchel.moving.take() {
-                Some(from) => { self.satchel.moving = Some(from); dropped = Some(i); }
-                None => { self.nav.sounds.push(1); self.satchel.pick = Some(i); self.nav.focus = DO; self.nav.pointing = false; }
+        // The same four loops, in the same order and with the same keys as the strip in play.
+        let n = p.places().min(16);
+        let rows = n.saturating_sub(BELT).div_ceil(4);
+        let ground = !p.wears_satchel() && w.goes_in();
+        let pack = left.top(13.);
+        let depth = if rows > 0 { rows as f32 * (tile + 2.) } else { tile + 2. };
+        let store = left.top(depth);
+        left.top(3.);
+        let belt = left.top(13.);
+        let keys = if ctx.device == Device::Touch { 0. } else { 12. };
+        let bar = left.top(tile + keys);
+        let place = |i: usize| {
+            let y = if i < BELT { bar.y + keys } else { store.y + ((i - BELT) / 4) as f32 * (tile + 2.) };
+            r(left.x + (i % 4) as f32 * (tile + 2.), y, tile, tile)
+        };
+        let packed = (BELT..n).filter(|&i| p.at(i).is_some()).count();
+        let capacity = n.saturating_sub(BELT);
+        let badge = |pen: &mut Pen, at: R, name: &str, used: usize, total: usize, c| {
+            pen.line(at, Al::Left, name, c, On::Shade);
+            if total > 0 { pen.line(at, Al::Right, &format!("{used} / {total}"), if used == total { ORANGE } else { TEXT }, On::Shade); }
+        };
+        pen.icon_mid(Icon::Bag, r(pack.x, pack.y, 12., pack.h), WHITE);
+        badge(pen, r(pack.x + 14., pack.y, pack.w - 14., pack.h), "Backpack", packed, capacity, TEAL);
+        badge(pen, belt, "Belt", p.items.len() - packed, BELT, GOLD);
+        if rows == 0 {
+            pen.nine(Nine::Well, store, WHITE);
+            pen.line(store, Al::Mid, if ground { "Drop here to pack" } else { "Not worn" }, if ground { TEAL } else { DIM }, On::Shade);
+        }
+        if keys > 0. {
+            for (i, b) in [Bind::Slot1, Bind::Slot2, Bind::Slot3, Bind::Slot4].into_iter().enumerate() {
+                let width = bind_glyph(pen, ctx, s, b, 0., 0., false);
+                if width <= tile { bind_glyph(pen, ctx, s, b, (place(i).mid().0 - width / 2.).round(), bar.y, true); }
             }
         }
-        if let Some(to) = dropped && let Some(from) = self.satchel.moving {
+
+        let free = |i| {
+            let mut other = if i < BELT { BELT..n } else { 0..BELT };
+            other.find(|&j| p.at(j).is_none())
+        };
+        let hand = &mut self.satchel;
+        let press = &ctx.press;
+        if let Some(i) = hand.incoming.take() {
+            hand.moving = Some(i);
+            hand.dragged = true;
+        }
+        if hand.pick.or(hand.moving).or(hand.down).is_some_and(|i| p.at(i).is_none()) { hand.rest(); }
+        // A quick stroke may have only two samples. Remember the press through the release frame.
+        let over = press.pointer.and_then(|q| (0..n).find(|&i| place(i).inset(-1.).has(q)));
+        if press.down_now { hand.down = over.filter(|&i| p.at(i).is_some()); }
+        if let Some(i) = hand.down && hand.moving.is_none() && (press.held || press.up_now)
+            && let Some(q) = press.pointer && (q.0 - self.nav.from.0).hypot(q.1 - self.nav.from.1) > 5. {
+            hand.moving = Some(i);
+            hand.dragged = true;
+            hand.pick = None;
+        }
+        if !press.held || press.up_now { hand.down = None; }
+        let target = if hand.dragged { over } else { Some(self.nav.focus as usize).filter(|&i| i < n) };
+        let into = ground && hand.dragged && press.pointer.is_some_and(|q| store.has(q));
+        let mut looked = hand.moving.or(hand.pick);
+        let mut dropped = None;
+        let mut refused = None;
+        for i in 0..n {
+            let at = place(i);
+            let hit = self.nav.item(i as Id, at, None);
+            pen.nine(if i < BELT { Nine::Belt } else { Nine::Slot }, at, WHITE);
+            if pen.contrast { pen.rect(at.inset(3.), INK); }
+            let lifted = hand.moving == Some(i);
+            if let Some(item) = p.at(i) {
+                pen.sprite_mid(self.art.item(item, &w.lore), at, if lifted { fade(WHITE, 0.3) } else { WHITE });
+                mark(pen, w.lore.charge[item as usize], at.right() - 9., at.bottom() - 9.);
+                if !w.knows(item) { pen.icon(Icon::Question, at.right() - 7., at.y + 3.); }
+                if hit.on && looked.is_none() { looked = Some(i); }
+            }
+            if hand.moving.is_some() && target == Some(i) && !lifted {
+                let c = if p.at(i).is_some() { GOLD } else { TEAL };
+                pen.rect(at.inset(2.), fade(c, 0.22));
+                pen.nine(Nine::Focus, at.inset(-2.), c);
+            }
+            if !hit.go || hand.dragged { continue; }
+            if hand.moving.is_some() { dropped = Some(i); }
+            else if p.at(i).is_none() { self.nav.sounds.push(3); }
+            else if press.quick_move && press.up_now {
+                if let Some(to) = free(i) {
+                    hand.moving = Some(i);
+                    dropped = Some(to);
+                } else {
+                    self.nav.sounds.push(3);
+                    refused = Some(if i >= BELT { "The belt is full." } else if p.wears_satchel() { "The backpack is full." } else { "The satchel is off." });
+                }
+            } else {
+                self.nav.sounds.push(1);
+                hand.pick = Some(i);
+                self.nav.focus = DO;
+                self.nav.pointing = false;
+            }
+        }
+        if into { pen.nine(Nine::Focus, store.inset(-2.), TEAL); }
+        if hand.dragged && press.up_now && !press.back {
+            if into && let Some(from) = hand.moving {
+                acts.push(Action::Toss(from));
+                acts.push(Action::Pause(false));
+            } else { dropped = target; }
+        }
+        if let Some(to) = dropped && let Some(from) = hand.moving {
             if from != to { acts.push(Action::Swap(from, to)); self.nav.sounds.push(1); }
-            self.satchel.rest();
+            self.nav.focus = to as Id;
+            hand.rest();
         }
-        if self.satchel.dragged && !ctx.press.held { self.satchel.rest(); }
-        // The rest of what is carried, under the grid.
-        let rows = p.places().div_ceil(4).min(4) as f32;
-        let mut y = top + rows * (tile + 2.) + 11.;
-        for (icon, line) in [(Icon::Gem, if w.toll > 0 { format!("{} of {} for the door", p.gems, w.toll) } else { plural(p.gems, "gem", "gems") }), (Icon::Key, if p.keys > 0 { plural(p.keys, "iron key", "iron keys") } else { "No key".into() }), (Icon::Kit, if p.kits > 0 { format!("Planks for {}", plural(p.kits, "door", "doors")) } else { "No planks".into() })] {
-            if y + 9. > left.bottom() - bh - 3. { break; }
-            let (iw, ih) = pen.icon_size(icon);
-            pen.icon(icon, left.x + ((11. - iw) / 2.).floor(), y + ((8. - ih) / 2.).floor());
-            pen.line(r(left.x + 16., y, left.w - 16., 8.), Al::Left, &line, DIM, On::Shade);
-            y += 13.;
-        }
-        if y + 9. <= left.bottom() - bh - 3. {
-            pen.icon(Icon::Drop, left.x + 2., y);
-            pen.line(r(left.x + 16., y, left.w - 16., 8.), Al::Left, &format!("{:.0} ether", p.ether.floor()), DIM, On::Shade);
-            y += 13.;
+        if hand.dragged && !press.held && !press.back { hand.rest(); }
+        if let Some(why) = refused { self.say(why); }
+        // A short window still shows all four counts together.
+        let mut y = left.y + 5.;
+        let space = left.bottom() - bh - 3. - y;
+        if space < 50. {
+            let across = if space >= 23. { 2 } else { 4 };
+            let width = (left.w / across as f32).floor();
+            if space >= 9. {
+                for (i, (icon, value)) in [(Icon::Gem, p.gems), (Icon::Key, p.keys), (Icon::Kit, p.kits), (Icon::Drop, p.ether.floor() as i32)].into_iter().enumerate() {
+                    let at = r(left.x + (i % across) as f32 * width, y + (i / across) as f32 * 13., width, 9.);
+                    pen.icon_mid(icon, r(at.x, at.y, 11., at.h), WHITE);
+                    pen.line(r(at.x + 12., at.y, width - 12., at.h), Al::Left, &value.to_string(), TEXT, On::Shade);
+                }
+                y += (4 / across) as f32 * 13.;
+            }
+        } else {
+            for (icon, line) in [(Icon::Gem, if w.toll > 0 { format!("{} of {} for the door", p.gems, w.toll) } else { plural(p.gems, "gem", "gems") }), (Icon::Key, if p.keys > 0 { plural(p.keys, "iron key", "iron keys") } else { "No key".into() }), (Icon::Kit, if p.kits > 0 { format!("Planks for {}", plural(p.kits, "door", "doors")) } else { "No planks".into() })] {
+                if y + 9. > left.bottom() - bh - 3. { break; }
+                let (iw, ih) = pen.icon_size(icon);
+                pen.icon(icon, left.x + ((11. - iw) / 2.).floor(), y + ((8. - ih) / 2.).floor());
+                pen.line(r(left.x + 16., y, left.w - 16., 8.), Al::Left, &line, DIM, On::Shade);
+                y += 13.;
+            }
+            if y + 9. <= left.bottom() - bh - 3. {
+                pen.icon(Icon::Drop, left.x + 2., y);
+                pen.line(r(left.x + 16., y, left.w - 16., 8.), Al::Left, &format!("{:.0} ether", p.ether.floor()), DIM, On::Shade);
+                y += 13.;
+            }
         }
         // What has been gathered: the sign of each, over a tube marked off in edges where there is room for that.
         if y + 8. <= left.bottom() - bh - 3. {
@@ -170,7 +258,7 @@ impl Ui {
         }
         let unknown = Item::ALL.iter().filter(|i| self.satchel.met[**i as usize] && !w.knows(**i)).count();
         let b = left.foot(bh + 1.);
-        if self.button(pen, NAME, r(b.x, b.y + 1., b.w, bh), &format!("Name them ({unknown})"), unknown >= 3) { self.open(Screen::Naming); self.end_window(pen); return; }
+        if self.button(pen, NAME, r(b.x, b.y + 1., b.w, bh), &format!("Name them ({unknown})"), unknown >= 3 && self.satchel.moving.is_none()) { self.open(Screen::Naming); self.end_window(pen); return; }
 
         // Arms on top, relics under, on the right.
         let mut arms = arms;
@@ -211,13 +299,13 @@ impl Ui {
             pen.line(r(at.x + 38., at.y, at.w - if wide { 87. } else { 52. }, at.h), Al::Left, title, if held { PALE } else { TEXT }, On::Shade);
             if held { pen.icon(Icon::Check, at.right() - if wide { 47. } else { 11. }, at.y + ((at.h - 7.) / 2.).floor()); }
             pen.line(r(at.right() - 50., at.y, 45., at.h), Al::Right, if held && wide { "in hand" } else { "" }, DIM, On::Shade);
-            if hit.on {
+            if hit.on && self.satchel.moving.is_none() {
                 shown = Some(a);
                 seen = Some(if let Some(m) = made {
                     (k.name, format!("Tier {}    {}", m.tier(), m.parts(a)), m.details(a), GOLD)
                 } else { (k.name, format!("{}{}", stats(w, a), bound(w, a)), k.blurb.into(), if held { PALE } else { TEXT }) });
             }
-            if hit.go { if held { self.nav.sounds.push(3); } else { self.nav.sounds.push(1); acts.push(Action::Equip(a)); } }
+            if hit.go && self.satchel.moving.is_none() { if held { self.nav.sounds.push(3); } else { self.nav.sounds.push(1); acts.push(Action::Equip(a)); } }
         }
         arms.top(3.);
         // A pair of which one has neither half is not told: that there is one is for the finding.
@@ -240,7 +328,7 @@ impl Ui {
             let words = r(at.x + 58., at.y + ((at.h - 20.) / 2.).floor(), at.w - 62., 20.);
             pen.line(r(words.x, words.y, words.w, 9.), Al::Left, pair.name(), if whole { GOLD } else { DIM }, On::Shade);
             pen.line(r(words.x, words.y + 11., words.w, 9.), Al::Left, if whole { "whole" } else { "one half of two" }, if whole { TEAL } else { FAINT }, On::Shade);
-            if hit.on {
+            if hit.on && self.satchel.moving.is_none() {
                 let of = pair.of();
                 let mut text = String::new();
                 for rel in of { if p.relics.contains(&rel) { text.push_str(&format!("{}: {}\n", rel.info().name, rel.info().blurb)); } }
@@ -257,10 +345,13 @@ impl Ui {
         if let Some((i, item)) = looked.filter(|_| seen.is_none() || self.satchel.pick.is_some()).and_then(|i| Some((i, p.at(i)?))) {
             let (known, charge) = (w.knows(item), w.lore.charge[item as usize]);
             let info = item.info();
-            let show = mid.top(40.);
+            let show = mid.top(if mid.h >= 210. { 60. } else { 42. });
             pen.cut_to(pen.sheet.glow, show.center(84., 48.), [255, 180, 100, 50]);
-            pen.sprite_mid(self.art.item(item, &w.lore), show, WHITE);
-            let name = if known { info.name.to_string() } else { heading(&w.lore.unknown[item as usize]) };
+            let art = self.art.item(item, &w.lore);
+            let scale = if art.h as f32 * 2. <= show.h && art.w as f32 * 2. <= show.w { 2. } else { 1. };
+            pen.quad(show.center(art.w as f32 * scale, art.h as f32 * scale), [art.x as f32, art.y as f32, art.w as f32, art.h as f32], WHITE, Tex::Atlas);
+            let called = |item: Item| if w.knows(item) { item.info().name.to_string() } else { heading(&w.lore.unknown[item as usize]) };
+            let name = called(item);
             let h = pen.height(&name, mid.w);
             pen.para(mid.top(h), Al::Mid, &name, PALE, On::Shade);
             if charge != Charge::Plain {
@@ -277,8 +368,34 @@ impl Ui {
             let h = pen.height(text, mid.w);
             pen.para(mid.top(h), Al::Mid, text, TEXT, On::Shade);
             let note = match (charge, info.cruel && known) { (Charge::Blessed, false) => "Half again as strong.", (Charge::Blessed, true) => "Blessed, it is over sooner.", (Charge::Cursed, true) => "Cursed, it lingers. And it is loud.", (Charge::Cursed, false) => "Half as strong, and loud.", _ => "" };
-            if known && charge != Charge::Plain && !matches!(info.family, Family::Bomb) { mid.top(3.); pen.para(mid, Al::Mid, note, DIM, On::Shade); }
-            if self.satchel.pick == Some(i) {
+            if known && charge != Charge::Plain && !matches!(info.family, Family::Bomb) {
+                mid.top(3.);
+                let h = pen.height(note, mid.w);
+                pen.para(mid.top(h), Al::Mid, note, DIM, On::Shade);
+            }
+            if self.satchel.moving.is_some() {
+                let (line, c) = match target {
+                    _ if into => ("Put in backpack", TEAL),
+                    Some(j) if j != i && p.at(j).is_some() => ("Swap items", GOLD),
+                    Some(j) if j != i => (if j < BELT { "Move to belt" } else { "Pack here" }, TEAL),
+                    _ if self.satchel.dragged => ("Release to cancel", DIM),
+                    _ => ("Choose a slot", PALE),
+                };
+                if mid.h >= 28. {
+                    let mut foot = mid.foot(20.);
+                    if let Some(other) = target.filter(|&j| j != i).and_then(|j| p.at(j)) {
+                        let name = called(other);
+                        let h = pen.height(&name, mid.w);
+                        if mid.h >= h + 8. {
+                            foot = mid.foot(h.max(16.));
+                            foot.h = 16.;
+                            pen.para(r(mid.x, foot.bottom(), mid.w, h), Al::Mid, &name, TEXT, On::Shade);
+                        }
+                    }
+                    pen.rule(foot.x, foot.y - 3., foot.w);
+                    pen.line(foot, Al::Mid, line, c, On::Shade);
+                }
+            } else if self.satchel.pick == Some(i) {
                 let b = mid.foot(bh);
                 // The three of them in a row, or the third over the others where words want more room than that.
                 let row = b.w >= 146.;
@@ -288,6 +405,30 @@ impl Ui {
                 if self.button(pen, DO, r(b.x, b.y, bw, bh), verb, true) { acts.push(Action::UseItem(i)); acts.push(Action::Pause(false)); self.satchel.rest(); }
                 else if self.button(pen, DO + 1, r(b.x + bw + 4., b.y, bw, bh), "Move", true) { self.satchel.moving = Some(i); self.satchel.pick = None; self.nav.focus = i as Id; }
                 else if self.button(pen, DO + 2, over, if w.goes_in() { "Put in" } else if w.lays_it() { "Lay down" } else { "Throw" }, true) { acts.push(Action::Toss(i)); acts.push(Action::Pause(false)); self.satchel.rest(); }
+                else if p.wears_satchel() && mid.h >= bh + 6. {
+                    let to = free(i);
+                    let label = match (i < BELT, to.is_some()) {
+                        (true, true) => "Stow in backpack", (false, true) => "Move to belt",
+                        (true, false) => "Backpack full", (false, false) => "Belt full",
+                    };
+                    let at = mid.foot(bh + 3.);
+                    if self.button(pen, DO + 3, r(at.x, at.y, at.w, bh), label, to.is_some()) && let Some(j) = to {
+                        acts.push(Action::Swap(i, j));
+                        self.satchel.rest();
+                        self.nav.focus = j as Id;
+                    }
+                }
+            } else if mid.h >= 49. {
+                let (title, line, c) = if i < BELT {
+                    ("On the belt", "Ready to use in play.", GOLD)
+                } else {
+                    ("In the backpack", "Move to the belt for quick use.", TEAL)
+                };
+                let mut foot = mid.foot(39.);
+                pen.rule(foot.x, foot.y, foot.w);
+                foot.top(4.);
+                pen.line(foot.top(13.), Al::Mid, title, c, On::Shade);
+                pen.para(foot, Al::Mid, line, DIM, On::Shade);
             }
         } else if let Some((name, line, text, c)) = seen {
             let made = shown.and_then(|a| p.loot.get(a).map(|m| (a, m)));
@@ -311,20 +452,39 @@ impl Ui {
             if !line.is_empty() { let h = pen.height(&line, mid.w); pen.para(mid.top(h + 4.), Al::Left, &line, TEAL, On::Shade); }
             pen.para(mid, Al::Left, &text, TEXT, On::Shade);
         } else {
-            let line = if p.items.is_empty() { "Nothing in the satchel yet." } else { "Pick something to look at it." };
-            pen.para(mid.moved(0., (mid.h / 2. - 12.).max(0.)), Al::Mid, line, FAINT, On::Shade);
+            let on_belt = self.nav.focus < BELT as Id;
+            let (title, line, c) = if on_belt {
+                ("Empty belt slot", "Keep items here to use them without opening the satchel.", GOLD)
+            } else {
+                ("Backpack", "Move an item onto the belt to keep it close at hand.", TEAL)
+            };
+            let mut card = mid.center(mid.w, 42. + pen.height(line, mid.w));
+            pen.icon_mid(Icon::Bag, card.top(18.), WHITE);
+            pen.line(card.top(16.), Al::Mid, title, c, On::Shade);
+            card.top(4.);
+            pen.para(card, Al::Mid, line, TEXT, On::Shade);
         }
-        if self.nav.focus < ARMS || (ARMS..DO).contains(&self.nav.focus) { self.glow_frame(pen, ctx.dt); }
+        if self.satchel.moving.is_none() && self.nav.focus < DO { self.glow_frame(pen, ctx.dt); }
+        else if self.satchel.moving.is_some() && !self.satchel.dragged { self.nav.settle(ctx.dt); }
         // What is being carried rides with the pointer, or sits over the lit slot.
         if let Some(i) = self.satchel.moving && let Some(item) = p.at(i) {
             let (x, y) = if self.satchel.dragged { ctx.press.pointer.unwrap_or_default() } else { let g = self.nav.glide; (g.mid().0, g.mid().1 - 5.) };
-            pen.sprite_mid(self.art.item(item, &w.lore), r(x - 12., y - 12., 24., 24.), WHITE);
+            let y = if ctx.device == Device::Touch { (y - 24.).max(12.) } else { y - 6. };
+            let ghost = r(x - 12., y - 12., 24., 24.);
+            pen.cut_to(pen.sheet.glow, ghost.inset(-9.), fade(GOLD, 0.6));
+            let art = self.art.item(item, &w.lore);
+            pen.sprite_mid(art, ghost.moved(1., 2.), INK);
+            pen.sprite_mid(art, ghost, WHITE);
         }
-        let _ = s;
         self.end_window(pen);
         let busy = self.satchel.pick.is_some() || self.satchel.moving.is_some();
         let accept = if self.satchel.moving.is_some() { "Put it here" } else { "Choose" };
         let back = self.footer(ctx, pen, accept, if busy { "Never mind" } else { "Back" });
+        if !busy && ctx.device != Device::Pad {
+            let hint = if ctx.device == Device::Touch { "Drag items between slots" }
+                else if ctx.w >= 460. { "Drag to move or swap     Shift + click to transfer" } else { "Shift + click to transfer" };
+            pen.text(8., ctx.h - FOOT + 5., hint, TEXT, On::Shade);
+        }
         if back && busy { let i = self.satchel.pick.or(self.satchel.moving).unwrap_or(0); self.satchel.rest(); self.nav.focus = i as Id; self.nav.sounds.push(2); }
         else if back || (ctx.press.inventory && self.t > ctx.dt) { self.leave(acts); }
     }

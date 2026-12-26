@@ -122,7 +122,7 @@ impl Hands {
             Ended | Cancelled => {
                 if let Some(Touch::Slot(n)) = self.fingers.iter().find(|f| f.id == id).and_then(|f| f.on) { if phase == Ended { self.belt_up(n + 1); } else { self.puts_back(); } }
                 if self.fingers.iter().any(|f| f.id == id && f.on == Some(Touch::Bag)) { if phase == Ended { self.pack_up(); } else { self.pack = None; } }
-                self.fingers.retain(|f| f.id != id); self.press.up_now = true; self.press.held = !self.fingers.is_empty();
+                self.fingers.retain(|f| f.id != id); self.press.up_now = phase == Ended; self.press.held = !self.fingers.is_empty();
             }
         }
     }
@@ -147,6 +147,12 @@ impl Hands {
                 }
             }
             match f.on {
+                // Pull up from a loop to open the pack. Letting go must never use or throw it too.
+                Some(Touch::Slot(n)) if self.playing && from.1 - at.1 > 20. && self.belt.is_some_and(|b| b.0 == n + 1) => {
+                    self.belt = None;
+                    self.press.belt_drag = Some(n as usize);
+                    f.on = None;
+                }
                 Some(Touch::Stick) => {
                     let (dx, dy) = (at.0 - from.0, at.1 - from.1);
                     let l = dx.hypot(dy);
@@ -332,7 +338,7 @@ impl Hands {
         if !self.bow || !s.toggle_heavy || i.shove || i.next || i.prev || self.press.pause || self.press.inventory || self.press.map { self.prepared = false; }
         if self.bow && s.toggle_heavy { (i.heavy, holds.1) = (self.prepared, self.prepared); }
         if i.mx == 0. && i.my == 0. && self.device != Device::Touch { self.running = false; }
-        let p = Press { blow: holds.0, heavy: holds.1, power: holds.2, ..self.press };
+        let p = Press { quick_move: self.holds(KeyCode::ShiftLeft) || self.holds(KeyCode::ShiftRight), blow: holds.0, heavy: holds.1, power: holds.2, ..self.press };
         self.press = Press { held: p.held, ..Press::default() };
         let (x, y) = std::mem::take(&mut self.look);
         let k = s.sensitivity;
@@ -392,6 +398,21 @@ mod tests {
             assert_eq!((i.slot, i.toss, h.raised()), (3, comes, None), "{hand}, held for {held}");
             assert_eq!(h.take(0.01, &s).0.slot, 0, "once");
         } }
+        // A pull up from the strip hands the item to the menu, even after the time for a throw.
+        for phase in [winit::event::TouchPhase::Ended, winit::event::TouchPhase::Cancelled] {
+            let mut h = hands();
+            h.playing = true;
+            h.finger(1, x, y, winit::event::TouchPhase::Started);
+            h.read_fingers(&mut ui, (1., 1.));
+            assert_eq!(h.take(0.5, &s).1.belt_drag, None);
+            h.finger(1, x, y - 32., winit::event::TouchPhase::Moved);
+            h.read_fingers(&mut ui, (1., 1.));
+            let (i, p, _) = h.take(0.01, &s);
+            assert_eq!((p.belt_drag, i.slot, h.raised()), (Some(2), 0, None));
+            h.finger(1, x, y - 60., phase);
+            let (i, p, _) = h.take(0.01, &s);
+            assert_eq!((p.up_now, p.held, i.slot, i.toss), (phase == winit::event::TouchPhase::Ended, false, 0, false));
+        }
         // The other hand's button takes it back, or the way out, and then letting go does nothing. Neither does the other hand.
         for hand in 0..4 {
             let mut h = hands();

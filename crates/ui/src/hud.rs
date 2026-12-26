@@ -167,7 +167,8 @@ pub fn bar(pen: &mut Pen, at: R, k: f32, c: Color) {
 
 impl Ui {
     pub(crate) fn draw_hud(&mut self, ctx: &Ctx, w: &World, s: &mut Settings, pen: &mut Pen, map: &mut MapImage, acts: &mut Vec<Action>) {
-        let want = if ctx.press.inventory { Some(Screen::Satchel) } else if ctx.press.map { Some(Screen::Chart) } else { None };
+        self.satchel.incoming = ctx.press.belt_drag.filter(|&i| w.player.at(i).is_some());
+        let want = if ctx.press.inventory || self.satchel.incoming.is_some() { Some(Screen::Satchel) } else if ctx.press.map { Some(Screen::Chart) } else { None };
         if want.is_some() || ctx.press.pause { self.direct = want; acts.push(Action::Pause(true)); }
         let touch = ctx.device == Device::Touch || s.touch_controls;
         let tall = ctx.w < 460.;

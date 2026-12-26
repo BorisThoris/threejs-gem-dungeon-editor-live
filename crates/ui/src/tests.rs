@@ -61,6 +61,7 @@ fn every_button_is_tall_enough_for_a_finger() {
         stage::play(&mut ui, &mut sc, w, h, &mut out, |_, _| {});
         sc.device = Device::Touch;
         ui.frame(&ctx(&sc, w, h), &mut sc.settings.clone(), &mut out);
+        if name == "naming" { assert_eq!(ui.top(), crate::ui::Screen::Naming); }
         let all = ui.nav.all();
         assert!(!all.is_empty(), "{name}");
         for (i, (id, at, seen)) in all.iter().enumerate() {
@@ -844,16 +845,7 @@ fn an_open_satchel_is_not_covered_by_the_prompt() {
     let (atlas, _) = stage::atlas();
     let mut sc = scene("satchel_use");
     (sc.paused, sc.script) = (false, vec![]);
-    let mut w = World::lab(5);
-    w.mobs.clear();
-    let p = &mut w.player;
-    (p.x, p.y, p.px, p.py) = (7.5, 7.5, 7.5, 7.5);
-    (p.items, p.gaps, p.slots) = (vec![Item::Bomb, Item::Snare, Item::Rattle, Item::Bomb, Item::Mapping, Item::Mapping, Item::Mapping, Item::Mapping, Item::Mapping], 0, 16);
-    w.step(&Input { aim: Some(0.), bag: true, ..Default::default() });
-    let k = w.floor.things.iter().find(|t| !t.gone && t.kind == map::ThingKind::Drop && t.n == Item::Mapping as i32).expect("one in it").id;
-    let (_, m, _) = w.goods_lie(k).unwrap();
-    let (dx, dy) = (m.0 - 7.5, m.1 - 7.5);
-    w.step(&Input { aim: Some(dy.atan2(dx)), pitch: ((m.2 - 1.35) / dx.hypot(dy)).atan(), ..Default::default() });
+    let w = looking_into_a_satchel();
     let said = w.prompt.clone().expect("something to take");
     let (first, more) = said.text.split_once('\n').expect("and what for");
     assert!(first.starts_with("Take the scroll ") && more.starts_with("for the ") && w.satchel_asks(), "{}", said.text);
@@ -985,4 +977,100 @@ fn the_handbook_only_lists_patterns_that_were_learned() {
             assert_eq!(ui.log.lines.iter().any(|l| l.2.contains("Unbutton")), learned != 0);
         }
     }
+}
+
+#[test]
+fn a_quick_drag_between_belt_and_pack_needs_no_frame_in_between() {
+    let (atlas, _) = stage::atlas();
+    for device in [Device::Keyboard, Device::Touch] {
+        let mut ui = Ui::new(&atlas);
+        let mut sc = scene("satchel");
+        let mut out = UiFrame::default();
+        stage::play(&mut ui, &mut sc, 640., 360., &mut out, |_, _| {});
+        sc.device = device;
+        ui.frame(&ctx(&sc, 640., 360.), &mut sc.settings.clone(), &mut out);
+        let slot = |i| ui.nav.at(i).unwrap().mid();
+        let (a, b, empty, rack) = (slot(0), slot(5), slot(9), slot(30));
+        for (from, to, want) in [(a, empty, Some((0, 9))), (b, a, Some((5, 0))), (a, rack, None), (empty, b, None)] {
+            let mut acts = vec![];
+            for (p, down) in [(from, true), (to, false)] {
+                let press = Press { pointer: Some(p), down_now: down, up_now: !down, held: down, ..Press::default() };
+                acts.extend(ui.frame(&Ctx { press, ..ctx(&sc, 640., 360.) }, &mut sc.settings.clone(), &mut out));
+            }
+            acts.retain(|a| !matches!(a, Action::Sound(_)));
+            assert_eq!(acts, want.map(|(i, j)| Action::Swap(i, j)).into_iter().collect::<Vec<_>>(), "{device:?} {from:?} to {to:?}");
+        }
+    }
+}
+
+#[test]
+fn shift_click_uses_a_gap_and_never_displaces_a_full_belt() {
+    let (atlas, _) = stage::atlas();
+    let mut ui = Ui::new(&atlas);
+    let mut sc = scene("satchel");
+    let mut out = UiFrame::default();
+    stage::play(&mut ui, &mut sc, 640., 360., &mut out, |_, _| {});
+    for (from, to) in [(5, None), (2, Some(7)), (5, Some(2))] {
+        let pointer = Some(ui.nav.at(from).unwrap().mid());
+        let mut acts = vec![];
+        for down in [true, false] {
+            let press = Press { pointer, down_now: down, up_now: !down, held: down, quick_move: true, ..Press::default() };
+            acts.extend(ui.frame(&Ctx { press, ..ctx(&sc, 640., 360.) }, &mut sc.settings.clone(), &mut out));
+        }
+        acts.retain(|a| !matches!(a, Action::Sound(_)));
+        assert_eq!(acts, to.map(|i| Action::Swap(from as usize, i)).into_iter().collect::<Vec<_>>());
+        if let Some(i) = to { sc.world.as_mut().unwrap().swap(from as usize, i); }
+    }
+}
+
+#[test]
+fn a_finger_brings_an_item_from_play_into_the_pack() {
+    let (atlas, _) = stage::atlas();
+    let mut ui = Ui::new(&atlas);
+    let mut sc = scene("hud");
+    sc.device = Device::Touch;
+    sc.world.as_mut().unwrap().player.items = vec![Item::Snare];
+    let mut out = UiFrame::default();
+    let mut s = sc.settings.clone();
+    let mut frame = |ui: &mut Ui, paused, press| ui.frame(&Ctx { press, paused, ..ctx(&sc, 640., 360.) }, &mut s, &mut out)
+        .into_iter().filter(|a| !matches!(a, Action::Sound(_))).collect::<Vec<_>>();
+    frame(&mut ui, false, Press::default());
+    let p = Press { held: true, pointer: Some((300., 200.)), ..Press::default() };
+    assert_eq!(frame(&mut ui, false, Press { belt_drag: Some(0), ..p }), vec![Action::Pause(true)]);
+    assert!(frame(&mut ui, true, p).is_empty());
+    let pointer = Some(ui.nav.at(8).unwrap().mid());
+    assert_eq!(frame(&mut ui, true, Press { pointer, up_now: true, ..Press::default() }), vec![Action::Swap(0, 8)]);
+}
+
+fn looking_into_a_satchel() -> World {
+    let mut w = World::lab(5);
+    w.mobs.clear();
+    let p = &mut w.player;
+    (p.x, p.y, p.px, p.py) = (7.5, 7.5, 7.5, 7.5);
+    (p.items, p.gaps, p.slots) = (vec![Item::Bomb, Item::Snare, Item::Rattle, Item::Bomb, Item::Mapping, Item::Mapping, Item::Mapping, Item::Mapping, Item::Mapping], 0, 16);
+    w.step(&Input { aim: Some(0.), bag: true, ..Default::default() });
+    let k = w.floor.things.iter().find(|t| !t.gone && t.kind == map::ThingKind::Drop && t.n == Item::Mapping as i32).expect("one in it").id;
+    let (_, m, _) = w.goods_lie(k).unwrap();
+    let (dx, dy) = (m.0 - 7.5, m.1 - 7.5);
+    w.step(&Input { aim: Some(dy.atan2(dx)), pitch: ((m.2 - 1.35) / dx.hypot(dy)).atan(), ..Default::default() });
+    w
+}
+
+#[test]
+fn the_belt_can_be_emptied_into_an_open_satchel_on_the_ground() {
+    let (atlas, _) = stage::atlas();
+    let mut ui = Ui::new(&atlas);
+    let mut sc = scene("satchel");
+    sc.world = Some(looking_into_a_satchel());
+    let mut out = UiFrame::default();
+    stage::play(&mut ui, &mut sc, 640., 360., &mut out, |_, _| {});
+    let a = ui.nav.at(0).unwrap().mid();
+    let b = ui.log.lines.iter().find(|l| l.2 == "Drop here to pack").expect("the open satchel").0.mid();
+    let mut acts = vec![];
+    for (q, down) in [(a, true), (b, false)] {
+        let press = Press { pointer: Some(q), down_now: down, up_now: !down, held: down, ..Press::default() };
+        acts.extend(ui.frame(&Ctx { press, ..ctx(&sc, 640., 360.) }, &mut sc.settings.clone(), &mut out));
+    }
+    acts.retain(|a| !matches!(a, Action::Sound(_)));
+    assert_eq!(acts, vec![Action::Toss(0), Action::Pause(false)]);
 }
