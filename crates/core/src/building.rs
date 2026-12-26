@@ -334,7 +334,7 @@ impl World {
     }
 
     /// What is on its way down trickles first, and then is there.
-    pub(crate) fn building_step(&mut self) {
+    pub(crate) fn building_step(&mut self, nearby: crate::links::NearbyFloors<'_>) {
         if self.building.falls.is_empty() { return; }
         let mut room = 2;
         for mut f in std::mem::take(&mut self.building.falls) {
@@ -349,7 +349,7 @@ impl World {
                 // The rest may have come to bear it after all.
                 if !self.bay_goes(tile) { self.bay_holds(&f, tile); continue; }
                 // So many a step, however many were to come down in it.
-                if room > 0 { room -= 1; self.bay_looses(&f, tile); (f.loose, f.at) = (true, self.time + LOOSENS); }
+                if room > 0 { room -= 1; self.bay_looses(&f, tile, nearby); (f.loose, f.at) = (true, self.time + LOOSENS); }
             } else if !f.loose && (self.sim.beat + tile as u32).is_multiple_of(5) { self.rain(f.x, f.y, 0.5, self.floor.ceil[tile], 1); }
             self.building.falls.push(f);
         }

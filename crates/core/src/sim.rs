@@ -565,10 +565,10 @@ impl World {
     /// One step, with an input for each seat. Whoever gets none does nothing.
     pub fn step_party(&mut self, inputs: &[Input]) {
         let given = self.party_given(inputs);
-        if !self.sim.links.others() { self.steps(&given); } else if self.party.alone() { self.steps_all(&given); } else { self.steps_apart(&given); }
+        if !self.sim.links.others() { self.steps(&given, Default::default()); } else if self.party.alone() { self.steps_all(&given); } else { self.steps_apart(&given); }
         self.sit(0);
     }
-    pub(crate) fn steps(&mut self, given: &crate::party::Given) {
+    pub(crate) fn steps(&mut self, given: &crate::party::Given, nearby: crate::links::NearbyFloors<'_>) {
         self.sim.cries.clear();
         let input = &given.any;
         #[cfg(feature = "test-costs")]
@@ -616,7 +616,7 @@ impl World {
         self.decks_step();
         self.spans_step();
         self.frame_step();
-        self.building_step();
+        self.building_step(nearby);
         self.beds_step();
         self.seeps_step();
         self.walls_step();

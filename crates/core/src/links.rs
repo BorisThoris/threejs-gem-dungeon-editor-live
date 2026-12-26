@@ -168,6 +168,19 @@ impl Lost {
 /// So far from one place's measure to another's.
 pub(crate) fn off(a: &Lie, b: &Lie) -> [f32; 3] { b.local_of(a.world_of([0.; 3])) }
 
+/// Read-only geometry available while an unoccupied floor is stepped in isolation.
+#[derive(Clone, Copy, Default)]
+pub(crate) struct NearbyFloors<'a> {
+    player: Option<&'a Floor>,
+    before: &'a [Lifted],
+    after: &'a [Lifted],
+}
+impl<'a> NearbyFloors<'a> {
+    pub(crate) fn floor(self, id: PlaceId) -> Option<&'a Floor> {
+        self.player.into_iter().chain(self.before.iter().chain(self.after).map(|l| &l.floor)).find(|f| f.place == id)
+    }
+}
+
 impl World {
     pub fn links(&self) -> &Links { &self.sim.links }
     /// Does something in the place with this name, which is awake, as if the world were there: with nobody in it, if the player is not.
@@ -177,25 +190,44 @@ impl World {
         self.sim.links = links.known();
         let k = links.awake.iter().position(|l| l.floor.place == id);
         let mut said = vec![];
-        let done = k.map(|k| { let (done, all) = self.goes_into(&mut links.awake[k], f); said = all; done });
+        let done = k.map(|k| { let (done, all) = self.goes_into(&mut links.awake[k], |w, _| f(w)); said = all; done });
         // Somebody may be there who hears it.
         if !self.party.alone() { links.beyond.extend(said.into_iter().map(|e| (id, e))); }
         self.sim.links = links;
         done
     }
-    /// The same, and what was heard there.
-    pub(crate) fn goes_into<T>(&mut self, l: &mut Lifted, f: impl FnOnce(&mut World) -> T) -> (T, Vec<Event>) {
+    /// The same, with a read-only view of the floor the player is in and the events heard offscreen.
+    pub(crate) fn goes_into<T>(&mut self, l: &mut Lifted, f: impl FnOnce(&mut World, &Floor) -> T) -> (T, Vec<Event>) {
         let mut you = You::nobody();
         // It is not as it was written down last.
         l.text = Default::default();
         self.party_turns(l.floor.place);
         self.trades(l);
         self.you_trades(&mut you);
-        let done = f(self);
+        let done = f(self, &l.floor);
         self.you_trades(&mut you);
         self.party_turns(l.floor.place);
         self.trades(l);
         (done, you.events)
+    }
+
+    pub(crate) fn steps_offscreen(&mut self, id: PlaceId, awake: &mut [Lifted], links: &Links, goes: &mut Vec<Goes>, cries: &mut Vec<(PlaceId, Noise)>) -> Vec<Event> {
+        let Some(k) = awake.iter().position(|l| l.floor.place == id) else { return vec![] };
+        let (before, rest) = awake.split_at_mut(k);
+        let (l, after) = rest.split_first_mut().expect("the selected floor is awake");
+        let dwell = l.dwell;
+        // The hour has gone on while that place stood still.
+        if links.still { l.sky.follows(&self.sky); }
+        let ((), events) = self.goes_into(l, |w, player| {
+            let given = w.party_given(&[Input::default()]);
+            w.steps(&given, NearbyFloors { player: Some(player), before, after });
+            w.sit(0);
+            w.goes_through(links, goes);
+            cries.extend(take(&mut w.sim.cries).into_iter().map(|n| (id, n)));
+        });
+        // Nobody was there to attract the hunters.
+        l.dwell = dwell;
+        events
     }
 
     /// A step of every place that is awake.
@@ -212,7 +244,7 @@ impl World {
             self.time = time;
             if id == mine {
                 self.sim.links.here = true;
-                self.steps(given);
+                self.steps(given, NearbyFloors::default());
                 self.sim.links.here = false;
                 if on && self.floor.place == mine {
                     self.lets_through(&mut goes);
@@ -225,16 +257,7 @@ impl World {
             let mut awake = take(&mut self.sim.links.awake);
             let links = take(&mut self.sim.links);
             self.sim.links = links.known();
-            let mut said = vec![];
-            if let Some(l) = awake.iter_mut().find(|l| l.floor.place == id) {
-                let dwell = l.dwell;
-                // The hour has gone on while that place stood still.
-                if links.still { l.sky.follows(&self.sky); }
-                let ((), events) = self.goes_into(l, |w| { w.step(&Input::default()); w.goes_through(&links, &mut goes); cries.extend(take(&mut w.sim.cries).into_iter().map(|n| (id, n))); });
-                // How long somebody has been about is what brings the hunters, and nobody has.
-                l.dwell = dwell;
-                said = events;
-            }
+            let said = self.steps_offscreen(id, &mut awake, &links, &mut goes, &mut cries);
             self.sim.links = links;
             self.sim.links.awake = awake;
             self.sim.links.beyond.extend(said.into_iter().map(|e| (id, e)));
@@ -350,7 +373,7 @@ impl World {
         let mut awake = take(&mut self.sim.links.awake);
         let (party, cries) = (take(&mut self.party), take(&mut self.sim.cries));
         // Use the ordinary gravity, contacts and rest tests. Leave the floor clock and all its other systems asleep.
-        self.goes_into(&mut awake[k], |w| {
+        self.goes_into(&mut awake[k], |w, _| {
             w.lost_step();
             let links = take(&mut w.sim.links);
             for h in links.holes.iter().filter(|h| h.over == id || h.under == id) { w.pieces_through(&links, h, goes); }
@@ -719,7 +742,7 @@ mod tests {
         assert!(links.awake[0].floor.is_land());
         let (was, time) = (told(&w), w.time);
         let land = { let mut o = Out::default(); links.awake[0].put(&mut o); o.0 };
-        for _ in 0..600 { w.time = time; w.goes_into(&mut links.awake[0], |w| w.step(&Input::default())); }
+        for _ in 0..600 { w.time = time; w.goes_into(&mut links.awake[0], |w, _| w.step(&Input::default())); }
         w.time = time;
         // The dungeon is packed bit for bit as before; what of the weather is the land's went with the land.
         assert!(told(&w) == was, "{:?}", { let b = { let mut i = crate::pack::In::new(&was); World::get(&mut i).unwrap() }; w.save_differs(&b) });

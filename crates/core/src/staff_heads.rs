@@ -127,10 +127,10 @@ mod tests {
         let thing = w.lab_rest(ThingKind::Boards, 9.5, 8.5);
         let tile = w.floor.idx(9.5, 8.5);
         w.building.falls.push(Fall { thing, x: 9.5, y: 8.5, at: w.time, load: Load::Boards(tile), loose: false });
-        w.building_step();
+        w.building_step(Default::default());
         assert_eq!(w.building.falls.len(), 1);
         w.spell_command(8);
-        w.building_step();
+        w.building_step(Default::default());
         assert!(w.building.falls.is_empty());
     }
 }

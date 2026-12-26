@@ -176,7 +176,7 @@ mod tests {
         w.device_use();
         assert_eq!((w.player.kits, w.player.arms.braced), (0, Some(tile)));
         let h = w.floor.ground[tile];
-        w.building_step();
+        w.building_step(Default::default());
         assert!(w.building.falls.is_empty());
         assert_eq!(w.floor.ground[tile], h);
         w.device_use();

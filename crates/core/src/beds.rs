@@ -15,6 +15,7 @@ use gem_matter::same::Same;
 use gem_matter::same::Alike;
 use crate::layers;
 use crate::lie::{Lie, Stands, Whole};
+use crate::links::NearbyFloors;
 use crate::map::*;
 use crate::places::PlaceId;
 use crate::state::*;
@@ -595,7 +596,7 @@ impl Country<'_> {
 }
 
 impl World {
-    fn country(&mut self) -> Country<'_> {
+    fn country<'a>(&'a mut self, nearby: NearbyFloors<'a>) -> Country<'a> {
         let depths = 1..=self.depth;
         // Survey from the original layouts if needed. Later edits change material, never these offsets.
         for depth in depths.clone() {
@@ -607,7 +608,7 @@ impl World {
         let floor = |depth| {
             let id = PlaceId::of(depth, self.cycle);
             if self.floor.place == id { return Some(&self.floor); }
-            self.links().awake.iter().map(|l| &l.floor).find(|f| f.place == id).or_else(|| self.asleep.floor(id))
+            nearby.floor(id).or_else(|| self.links().awake.iter().map(|l| &l.floor).find(|f| f.place == id)).or_else(|| self.asleep.floor(id))
         };
         let land = floor(0).map(Cow::Borrowed).unwrap_or_else(|| Cow::Owned(Floor::land(self.sky.seed)));
         let all = depths.clone().map(|d| floor(d).map(Cow::Borrowed)
@@ -616,7 +617,7 @@ impl World {
         Country { land, all, lies }
     }
     /// The first slab of a roof goes. What truly lies over that room and some way round it is asked of the country, once, and the floor knows it from then on.
-    pub(crate) fn ground_learnt(&mut self, tile: usize) {
+    pub(crate) fn ground_learnt(&mut self, tile: usize, nearby: NearbyFloors<'_>) {
         if self.floor.is_land() || self.floor.beds.known(tile) { return; }
         let f = &self.floor;
         let (x, y) = (tile as i32 % f.w, tile as i32 / f.w);
@@ -630,7 +631,7 @@ impl World {
         }
         let seed = self.seed;
         let mut cols = {
-            let country = self.country();
+            let country = self.country(nearby);
             let whole = country.whole(seed);
             tiles.iter().map(|&i| country.over(&whole, i, tile)).collect::<Vec<_>>().into_iter()
         };
@@ -799,7 +800,7 @@ impl World {
                         };
                         if (y - 1..=y + 1).any(|yy| (x - 1..=x + 1).any(|xx| !fits(xx, yy))) { continue; }
                         let mut w = World::lab_on(f.clone());
-                        w.ground_learnt(i);
+                        w.ground_learnt(i, NearbyFloors::default());
                         w.mobs.clear();
                         w.lab_stand(x as f32 + 0.5, (y + 3) as f32 + 0.5);
                         (w.player.lives, w.player.max_lives, w.player.face) = (9, 9, -std::f32::consts::FRAC_PI_2);
@@ -820,7 +821,7 @@ impl World {
             // With all it had when it was built.
             self.frame_at(tile);
             let f = crate::building::Fall { thing: usize::MAX, x: x as f32 + 0.5, y: y as f32 + 0.5, at: self.time + crate::tuning::frame::LOOSENS, load: Load::Bay(tile), loose: true };
-            self.bay_looses(&f, tile);
+            self.bay_looses(&f, tile, NearbyFloors::default());
             self.building.falls.push(f);
         } }
     }
@@ -836,11 +837,11 @@ fn a_dig_on_the_surface_lightens_the_roof_below_after_reload() {
     let seed = w.seed;
     assert!(w.asleep.floor(id).is_some(), "the surface was left asleep");
     let (under, surface, original) = {
-        let country = w.country();
+        let country = w.country(NearbyFloors::default());
         let whole = country.whole(seed);
         let land = &country.land;
         let f = country.own();
-        (0..f.tiles.len()).filter(|&i| f.tiles[i].open()).find_map(|i| {
+        (0..f.tiles.len()).filter(|&i| f.tiles[i].open() && f.room_at[i] >= 0 && f.door_at[i] < 0).find_map(|i| {
             let (x, y) = (i as i32 % f.w, i as i32 / f.w);
             let (a, b) = country.lies[0].over(x, y);
             if !land.inside(a, b) { return None; }
@@ -869,8 +870,37 @@ fn a_dig_on_the_surface_lightens_the_roof_below_after_reload() {
     assert_eq!(restored.asleep.floor(id).expect("the surface was saved").bed(surface), dug);
     let awake = w.asleep.wakes(id).expect("the edited surface can be woken");
     w.sim.links.awakens(awake);
+    let underground = w.floor.place;
+    let mut offscreen = w.clone();
+    let frame = offscreen.frame_at(under).expect("the room has a roof");
+    let roof = &mut offscreen.building.frames[frame];
+    let bay = roof.bays.iter_mut().find(|b| b.tile == under).expect("the room has a bay over the test tile");
+    bay.rots(0.);
+    bay.bends = 2;
+    roof.still = true;
+    offscreen.building.falls.push(crate::building::Fall {
+        thing: usize::MAX, x: x as f32 + 0.5, y: y as f32 + 0.5, at: offscreen.time,
+        load: Load::Bay(under), loose: false,
+    });
+    // The survey can see the edit both from the player's floor and from a second offscreen floor.
+    for depth in [0, 2] {
+        let mut world = offscreen.clone();
+        if depth == 2 {
+            let mut observer = World::lab_on(Floor::generate(seed, depth, Options::default()));
+            world.lie_found(&observer.floor);
+            world.sim.links.awakens(observer.place_lifts());
+        }
+        assert!(world.walks_over(depth), "the player leaves the roof to fall");
+        world.phase = crate::Phase::Play;
+        world.step(&crate::Input::default());
+        assert_eq!(world.depth, depth, "the player stays elsewhere");
+        world.place_within(underground, |below| {
+            assert!(below.building.fallen.contains(&under), "the roof gave way offscreen");
+            assert_eq!(below.floor.beds.top(x, y), Some(expected), "the offscreen roof sees the surface cut with the player on floor {depth}");
+        }).expect("the underground floor is awake");
+    }
     for mut world in [w, restored] {
-        world.ground_learnt(under);
+        world.ground_learnt(under, NearbyFloors::default());
         assert_eq!(world.floor.beds.top(x, y), Some(expected), "original top {original}, surface lowered {before} to {dug}");
         assert!(expected < original && world.floor.beds.sky(x, y));
     }

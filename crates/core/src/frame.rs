@@ -408,10 +408,10 @@ impl World {
         self.floor.bares(tile);
     }
     /// It lets go: there is a hole where it was, and it is on its way.
-    pub(crate) fn bay_looses(&mut self, f: &Fall, tile: usize) {
+    pub(crate) fn bay_looses(&mut self, f: &Fall, tile: usize, nearby: crate::links::NearbyFloors<'_>) {
         let top = self.floor.ceil[tile];
         self.bay_out(tile);
-        self.ground_learnt(tile);
+        self.ground_learnt(tile, nearby);
         self.floor.unroof(tile);
         if let Some(k) = self.slab_falls(f.x, f.y, top, tile) { self.roof_rides(tile, k); }
         // What hung from it comes too.

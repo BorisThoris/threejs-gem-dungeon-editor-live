@@ -142,7 +142,7 @@ impl World {
     }
     fn steps_here(&mut self, given: &Given) {
         self.sim.links.here = true;
-        self.steps(given);
+        self.steps(given, Default::default());
         self.sim.links.here = false;
     }
     /// The first who stands, wherever that is.
@@ -155,14 +155,7 @@ impl World {
         let mut awake = take(&mut self.sim.links.awake);
         let (links, party) = (take(&mut self.sim.links), take(&mut self.party));
         self.sim.links = links.known();
-        let mut said = vec![];
-        if let Some(l) = awake.iter_mut().find(|l| l.floor.place == id) {
-            let dwell = l.dwell;
-            if links.still { l.sky.follows(&self.sky); }
-            let ((), events) = self.goes_into(l, |w| { w.step(&Input::default()); w.goes_through(&links, goes); cries.extend(take(&mut w.sim.cries).into_iter().map(|n| (id, n))); });
-            l.dwell = dwell;
-            said = events;
-        }
+        let said = self.steps_offscreen(id, &mut awake, &links, goes, cries);
         (self.sim.links, self.party) = (links, party);
         self.sim.links.awake = awake;
         self.sim.links.beyond.extend(said.into_iter().map(|e| (id, e)));
