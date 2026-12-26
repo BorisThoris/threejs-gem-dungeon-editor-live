@@ -45,7 +45,6 @@ that goes by the name of a thing or a place (21, 22, 57 to 59), and a noise that
 | 57 | Rings and bars on the ground that warn | beings |
 | 58 | The light of relics, scrolls, draughts, wards and deeds | myth |
 | 59 | Flashes of light by event | flame21 |
-| 60 | Rings on water | water8 |
 | 61 | Rolls and motes in smoke, steam and clean air | blast21 |
 | 62 | How single grains glance on wet and polished ground | flame21 |
 | 63 | The edge of a footprint | biome6 |
@@ -139,13 +138,11 @@ are packed or told apart, the camera, the time a pose is at, and the noise itsel
 | grain.wgsl vs_body | 17 | 20, 26, 49, 52 |
 | grass.wgsl vs | 1 | 24 |
 | land.wgsl lumps_at | 1 | 4 |
-| land.wgsl shore | 1 | 4 |
-| land.wgsl fs_land | 5 | 4 |
+| land.wgsl fs_land | 4 | 4 |
 | level.wgsl stratum | 1 | 0 |
 | level.wgsl ragged | 3 | 40 |
 | level.wgsl ripple | 2 | 42 |
-| level.wgsl foam | 1 | 18 |
-| level.wgsl fs | 8 | 14, 18, 23 |
+| level.wgsl fs | 7 | 14, 18, 23 |
 | level.wgsl covered | 1 | 26, 42 |
 | level.wgsl hash3 | 1 | 2, 26 |
 | level.wgsl broken | 7 | 14, 15 |
