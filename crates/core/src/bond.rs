@@ -13,7 +13,7 @@ use crate::map::{Biome, Floor, Tile};
 use crate::tuning::bond::*;
 use gem_matter::Stuff;
 use gem_matter::slow::{self, breath};
-use std::cell::RefCell;
+use std::cell::{Ref, RefCell};
 use gem_matter::same::Found;
 
 /// Grains in a tile, and in what is one stone deep.
@@ -107,6 +107,14 @@ struct Mason<'a> { plots: &'a [Plot], wide: i32, seed: u32, n: u8, way: &'static
 struct Had { /// How far each row goes that anybody will ask about: it is worked out all along at the first question.
     rows: Found<(usize, i32), (i32, i32)>, ends: Found<(usize, i32, usize), Known<(i32, i32)>>, joints: Found<(usize, i32, usize), Known<i32>> }
 type Known<T> = (i32, i32, Vec<T>);
+
+/// A single tile draws just its own joints. A whole floor keeps the row, so a course can read its share in place.
+enum Joints<'a> { Own(Vec<i32>), Row(Ref<'a, [i32]>) }
+impl Joints<'_> {
+    fn slice(&self) -> &[i32] { match self { Self::Own(v) => v, Self::Row(r) => r } }
+    // Only the list that has to be sorted together with another course needs a copy.
+    fn own(self) -> Vec<i32> { match self { Self::Own(v) => v, Self::Row(r) => r.to_vec() } }
+}
 /// Which way courses run in a quarter of a tile.
 #[derive(Clone, Copy, PartialEq)]
 enum Lies { /// No wall of ours.
@@ -239,8 +247,8 @@ impl Mason<'_> {
         all
     }
     /// Where the stones of a course end, one after the other, at least from `from` to `to`.
-    fn joints(&self, l: Line, c: usize, from: i32, to: i32) -> Vec<i32> {
-        if self.known.is_empty() { return self.joins(l, c, from, to); }
+    fn joints(&self, l: Line, c: usize, from: i32, to: i32) -> Joints<'_> {
+        if self.known.is_empty() { return Joints::Own(self.joins(l, c, from, to)); }
         let key = (l.a, l.row, c);
         if self.had.borrow().joints.get(&key).is_none_or(|h| h.0 > from || h.1 < to) {
             // Whoever lays the courses over it asks further along, one after the other.
@@ -248,9 +256,10 @@ impl Mason<'_> {
             let own = (from, to, self.joins(l, c, from, to));
             self.had.borrow_mut().joints.insert(key, own);
         }
-        let had = self.had.borrow();
-        let all = &had.joints[&key].2;
-        all[all.partition_point(|x| *x < from - PAST)..all.partition_point(|x| *x <= to + PAST)].to_vec()
+        Joints::Row(Ref::map(self.had.borrow(), |had| {
+            let all = &had.joints[&key].2;
+            &all[all.partition_point(|x| *x < from - PAST)..all.partition_point(|x| *x <= to + PAST)]
+        }))
     }
     fn joins(&self, l: Line, c: usize, from: i32, to: i32) -> Vec<i32> {
         let (w, b) = (self.way, self.beds[c]);
@@ -261,13 +270,15 @@ impl Mason<'_> {
         let mut near = vec![];
         if !bonded {
             let ends = |near: &mut Vec<i32>, c: usize| for (a, b) in self.settled(l, c, from - NEAR, to + NEAR) { near.push(a); near.push(b); };
-            if b.nth > 0 { near = self.joints(l, c - 1, from - NEAR, to + NEAR); } else if c > 0 { ends(&mut near, c - 1); }
-            if b.nth + 1 < b.of { ends(&mut near, c + 1); } else if b.nth > 0 && c + 1 < self.beds.len() { near.extend(self.joints(l, c + 1, from - NEAR, to + NEAR)); }
+            if b.nth > 0 { near = self.joints(l, c - 1, from - NEAR, to + NEAR).own(); } else if c > 0 { ends(&mut near, c - 1); }
+            if b.nth + 1 < b.of { ends(&mut near, c + 1); } else if b.nth > 0 && c + 1 < self.beds.len() { near.extend_from_slice(self.joints(l, c + 1, from - NEAR, to + NEAR).slice()); }
         }
         near.sort_unstable();
         let half = pitch * w.stray / 200;
-        let mut plain: Vec<i32> = vec![];
-        for k in (from - PAST).div_euclid(pitch)..=(to + PAST).div_euclid(pitch) {
+        let range = (from - PAST).div_euclid(pitch)..=(to + PAST).div_euclid(pitch);
+        let mut all = Vec::with_capacity(range.size_hint().0 + 2 * set.len());
+        let mut previous = None;
+        for k in range {
             let mut best = (-1, 0);
             for t in 0..9 {
                 let x = k * pitch + if bonded { b.odd as i32 * pitch / 2 } else { pitch / 2 } + within(hash(k, b.lift, t, l.seed ^ (b.nth as u32 + 1) << 8), 2 * half + 1) - half;
@@ -276,10 +287,9 @@ impl Mason<'_> {
                 if far == w.lap { break; }
             }
             let x = best.1;
-            if set.iter().all(|(a, b)| x <= a - w.least || x >= b + w.least) { plain.push(x); }
+            // The right of two close joints goes, even when the left was itself discarded.
+            if set.iter().all(|(a, b)| x <= a - w.least || x >= b + w.least) && previous.replace(x).is_none_or(|left| x - left >= w.least) { all.push(x); }
         }
-        // Of two too near each other the right one goes, whatever became of the left: so nobody has to know where the row began.
-        let mut all: Vec<i32> = (0..plain.len()).filter(|k| *k == 0 || plain[*k] - plain[k - 1] >= w.least).map(|k| plain[k]).collect();
         all.extend(set.iter().flat_map(|s| [s.0, s.1]));
         all.sort();
         all.dedup();
@@ -289,7 +299,7 @@ impl Mason<'_> {
     fn course(&self, l: Line, c: usize, from: i32, to: i32, out: &mut Vec<Stone>) {
         let b = self.beds[c];
         let jump: Vec<(i32, i32, usize)> = self.jumpers(l, c, from - 48, to + 48).collect();
-        for p in self.joints(l, c, from, to).windows(2).filter(|p| p[1] > from && p[0] < to) {
+        for p in self.joints(l, c, from, to).slice().windows(2).filter(|p| p[1] > from && p[0] < to) {
             let (s, e) = (p[0], p[1]);
             if !self.on(l, (s + e).div_euclid(2 * DEEP), &b) { continue; }
             let (first, (mut lo, mut hi)) = match jump.iter().find(|j| j.0 == s) { Some(j) => (j.2, (self.beds[j.2].from, self.beds[j.2 + 1].from + self.beds[j.2 + 1].tall)), None => (c, (b.from, b.from + b.tall)) };
