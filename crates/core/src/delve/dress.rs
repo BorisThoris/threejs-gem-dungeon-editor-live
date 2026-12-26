@@ -172,7 +172,8 @@ impl Dresser<'_> {
             // Nobody puts up cloth or a shelf where nobody put up the wall.
             if matches!(kind, Banner | Shelf) && self.rock(x + DIRS[s].0, y + DIRS[s].1) { continue; }
             // Whatever is for reading or prising out has to be got at.
-            if !matches!(kind, Vein | Writing) || !self.solid(self.at(x + DIRS[s].0, y + DIRS[s].1)) { best = Some((c, (x, y, s))); }
+            let floor = self.at(x + DIRS[s].0, y + DIRS[s].1);
+            if !matches!(kind, Vein | Writing) || !self.solid(floor) && !self.trap[floor] { best = Some((c, (x, y, s))); }
         } } } }
         let (_, (x, y, s)) = best?;
         Some(self.hang(r, kind, x, y, s))
@@ -519,10 +520,14 @@ impl Dresser<'_> {
         // The Warden begins at the far end of the walk, and never at the stair itself.
         let walk = self.p.f.steps(self.p.f.start);
         let centre = |s: &Self, r: usize| { let m = &s.p.f.rooms[r]; (m.x + m.w / 2, m.y + m.h / 2) };
-        let lair = (0..rooms).filter(|&r| self.p.nodes[r].dist > 1 && matches!(self.kind(r), Normal | Treasure | Memory | Ledger))
-            .max_by_key(|&r| self.floor(r).iter().map(|&(x, y)| walk[self.at(x, y)]).filter(|&d| d < u16::MAX).max().unwrap_or(0) as i32 - if self.marks_in(r, b'E').is_empty() { 0 } else { 60 })?;
-        let (cx, cy) = centre(self, lair);
-        let (x, y) = self.spot(lair, 9, |_, x, y| -((x - cx).abs() + (y - cy).abs()) as f32)?;
+        let mut lairs: Vec<_> = (0..rooms).filter(|&r| self.p.nodes[r].dist > 1 && matches!(self.kind(r), Normal | Treasure | Memory | Ledger))
+            .map(|r| (self.floor(r).iter().map(|&(x, y)| walk[self.at(x, y)]).filter(|&d| d < u16::MAX).max().unwrap_or(0) as i32 - if self.marks_in(r, b'E').is_empty() { 0 } else { 60 }, r)).collect();
+        // Keep the farthest suitable room. If it is full, try the next before abandoning the floor.
+        lairs.sort_unstable();
+        let (lair, (x, y)) = lairs.into_iter().rev().find_map(|(_, r)| {
+            let (cx, cy) = centre(self, r);
+            self.spot(r, 9, |_, x, y| -((x - cx).abs() + (y - cy).abs()) as f32).map(|p| (r, p))
+        })?;
         self.mob(MobKind::Warden, lair, x, y);
 
         // Watchers stand where they were drawn, and one more is posted on the short way if nobody drew enough.
