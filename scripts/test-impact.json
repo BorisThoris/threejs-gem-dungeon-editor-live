@@ -19,6 +19,10 @@
     "paths": ["crates/core/src/bond.rs", "crates/core/src/building.rs", "crates/core/src/looks.rs", "crates/core/src/masonry.rs", "crates/core/src/pieces.rs", "crates/core/tests/land.rs", "crates/core/tests/masonry.rs", "crates/core/tests/rocks.rs", "crates/core/tests/pieces.rs"],
     "checks": ["masonry/cave_blocks_keep_their_own_bed", "masonry/a_bomb_blows_a_hole_and_the_pieces_lie_there", "masonry/behind_a_niche_the_rock_goes_on", "building/a_roof_falls_on_whoever_is_under_it", "rocks/bile_reaches_limestone_in_a_wall_of_other_rock", "rocks/fire_reaches_coal_in_a_wall_of_other_rock", "pieces/buried_ground_reports_the_same_beds_to_point_and_box_queries", "land/a_bomb_breaks_the_yard_wall_into_its_stones", "land/the_village_and_tower_have_their_built_material"]
   },
+  "roofs": {
+    "paths": ["crates/core/src/frame.rs", "crates/core/src/paving.rs", "crates/core/src/roofs.rs", "crates/core/src/pieces.rs", "crates/render/src/level.rs"],
+    "checks": ["land/the_arcade_roof_falls_when_its_posts_are_gone", "snow/every_roof_of_the_land_bears_the_most_there_can_be", "same/a_kept_tape_comes_out_as_it_is_written"]
+  },
   "conservation": {
     "paths": ["crates/matter/src/*.rs", "crates/core/src/ether*.rs", "crates/core/src/grain*.rs", "crates/core/src/sim.rs", "crates/core/src/state.rs", "crates/core/src/tuning*.rs"],
     "checks": ["ether/a_ball_takes_grains_off_and_nothing_goes_missing", "save/what_hangs_in_the_air_is_kept", "same/a_kept_tape_comes_out_as_it_is_written"]

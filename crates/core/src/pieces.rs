@@ -109,6 +109,7 @@ impl<'a> Paver<'a> {
         let f = self.f;
         if !f.inside(x, y) || !f.tiles[(y * f.w + x) as usize].open() { return vec![]; }
         let i = (y * f.w + x) as usize;
+        if roof && f.is_land() && (f.ceil[i] >= crate::land::SKY || f.ceil[i] != f.roof_was(i)) { return vec![]; }
         // A flight has no one level, and is ground until it has pieces of its own.
         if !roof && f.steps_in(i).is_some() { return vec![]; }
         let room = f.room_at[i];
@@ -124,6 +125,7 @@ impl<'a> Paver<'a> {
             // What bears hangs under the slabs, and they lie on it.
             // Boards lie on their bearers.
             let (lo, hi) = if !roof && b.beam { (-BOARD - b.thick, -BOARD) } else if !roof || b.cut != Cut::Flat { (-b.thick, 0) } else { (0, b.thick) };
+            let hi = if roof && f.is_land() && b.cut == Cut::Flat { ((f.over[i] - level) / GRAIN).ceil() as i32 } else { hi };
             Paved { from: [b.from[0], b.from[1], lo], to: [b.to[0], b.to[1], hi], level, up: if b.cut == Cut::Flat { b.up } else { 0 }, of: b.of, id: Id((b.id as u64) << 24 | (if roof { OVER } else { FLAG } as u64) << 20) }
         }).collect()
     }
@@ -134,7 +136,11 @@ impl<'a> Paver<'a> {
         let i = (y * self.f.w + x) as usize;
         let mut all = vec![];
         if (p[2] - self.f.ground[i]).abs() < NEAR { all = self.tile(x, y, false); }
-        if (p[2] - self.f.ceil[i]).abs() < NEAR { all.extend(self.tile(x, y, true)); }
+        let roof = self.f.ceil[i];
+        let roof_near = (p[2] - roof).abs() < NEAR;
+        let over = self.f.is_land() && self.f.soil.get(i) == Some(&crate::land::Soil::Built) && p[2] >= roof;
+        let near = if over { p[2] < self.f.over[i] } else { roof_near };
+        if near { all.extend(self.tile(x, y, true)); }
         all.retain(|b| b.over(p));
         all
     }

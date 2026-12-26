@@ -63,6 +63,38 @@ fn a_bomb_breaks_the_yard_wall_into_its_stones() {
 }
 
 #[test]
+fn the_arcade_roof_falls_when_its_posts_are_gone() {
+    let mut w = World::lab_land(LAND);
+    let at = (51.5, 52.5);
+    let tile = id(&w.floor, at);
+    let roof = w.floor.ceil[tile];
+    let posts: Vec<_> = w.floor.things.iter().enumerate().filter(|(_, t)| t.kind == ThingKind::Post && (50.5..=53.5).contains(&t.x) && (51.5..=54.5).contains(&t.y)).map(|(i, _)| i).collect();
+    assert_eq!(posts.len(), 4);
+    for _ in 0..180 { w.step(&Input::default()); }
+    assert!(w.roof_shares(at.0, at.1).iter().all(|(_, share)| *share <= 1.));
+    assert!(!w.floor.under_sky(at.0, at.1));
+    let point = [at.0, at.1, roof + 0.04];
+    let slab = w.floor.stands_at(point).expect("material under the roof surface").0;
+    assert_eq!(slab.kind, gem_core::pieces::Kind::Laid);
+    let crown = w.floor.over[tile];
+    assert_eq!(w.floor.stands_at([at.0, at.1, crown - 0.02]).unwrap().0.id, slab.id);
+    assert!(w.floor.stands_at([at.0, at.1, crown + 0.02]).is_none());
+    assert!(w.floor.laid(51, 50, true).is_none(), "the open yard has no roof");
+    for i in posts { w.lab_give(i); }
+    let mut fell = false;
+    for _ in 0..900 {
+        w.step(&Input::default());
+        fell |= w.events.iter().any(|e| e.kind == Ev::RoofFall);
+        w.events.clear();
+    }
+    assert!(fell && w.floor.under_sky(at.0, at.1), "the middle of the arcade hangs over empty air");
+    assert_eq!(w.floor.roof_was(tile), roof);
+    assert!(w.floor.stands_at([at.0, at.1, roof + 0.04]).is_none());
+    let restored = World::save_unpack(&w.save_pack()).0.expect("collapsed arcade is saved");
+    assert!(restored.floor.under_sky(at.0, at.1));
+}
+
+#[test]
 fn the_village_and_tower_have_their_built_material() {
     for seed in [LAND, 7] {
         let w = World::lab_land(seed);

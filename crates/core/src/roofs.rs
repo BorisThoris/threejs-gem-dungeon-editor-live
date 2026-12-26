@@ -184,6 +184,7 @@ impl World {
         if !self.sky.on || self.sky.over(tile) || self.floor.soil.get(tile) != Some(&crate::land::Soil::Built) { return; }
         let from = self.floor.outside(tile).unwrap_or(0.);
         self.floor.ceil[tile] = crate::land::SKY;
+        self.floor.over[tile] = 0.;
         self.floor.opened.push(tile);
         self.sky.opens(tile);
         self.snow.opens(tile, self.floor.w);

@@ -760,10 +760,11 @@ impl Level {
                 let page = self.pages.at(false, x, y).filter(|_| k == 0 && own == 0 && !wet && f.tiles[i].open());
                 let base = if wet && k == 0 { f.bed(i) } else { page.map_or(lo, Cell::code) };
                 self.slabs.push(Slab { pos: [fx, fy, lo, base], size: [1., 1.], meta: [if wet && k == 0 { WATER } else { FLOOR | page.map_or(0, |_| PAGED) | if own == 0 && !wet { let b = f.built_at(i); chars((b, b)) } else { 0 } }, if wet { 3 } else { packed }, if wet { ROUND_US.iter().enumerate().fold(0u8, |m, (k, d)| m | ((!sea(x + d.0, y + d.1) && f.tiles[id(x + d.0, y + d.1)] != Tile::Water) as u8) << k) } else { low }, spare | (128 * (if wet { k == 0 } else { own != 0 }) as u8)], ..if sloped { Slab { lift: lifts(lo, hem), lean: if grown { facet(hem) } else { leans(f, x, y) }, ..Default::default() } } else { Default::default() } });
-                if hi < SKY && !bitten(x, y) {
+                if hi < SKY && f.over[i] > hi && !bitten(x, y) {
+                    let page = self.pages.at(true, x, y).filter(|_| own == Soil::Built as u8 && f.roof_was(i) == hi);
                     let lower = ROUND_US.iter().enumerate().fold(0u8, |m, (k, d)| m | (solid(f, x + d.0, y + d.1) as u8) << k);
                     let lift = if own == Soil::Rock as u8 { lifts(snap(hi), hung(x, y)) } else { Default::default() };
-                    self.slabs.push(Slab { lift, pos: [fx, fy, snap(hi), hi], size: [1., 1.], meta: [CEILING, if own == 0 { CEILINGS + biome } else { own | own << 3 | (own & 3) << 6 }, lower, if own == 0 { 0 } else { 128 | own | (own >> 2) << 3 | own << 4 }], ends: if own == 0 { [0; 4] } else { self.pages.face(Face { at: (x, y), side: 4, low: (hi * LUMPS as f32) as i32, high: LUMPS, soil: Soil::Rock }) }, ..Default::default() });
+                    self.slabs.push(Slab { lift, pos: [fx, fy, snap(hi), page.map_or(hi, Cell::code)], size: [1., 1.], meta: [CEILING | page.map_or(0, |_| PAGED), if own == 0 { CEILINGS + biome } else { own | own << 3 | (own & 3) << 6 }, lower, if own == 0 { 0 } else { 128 | own | (own >> 2) << 3 | own << 4 }], ends: if own == 0 { [0; 4] } else { self.pages.face(Face { at: (x, y), side: 4, low: (hi * LUMPS as f32) as i32, high: LUMPS, soil: Soil::Rock }) }, ..Default::default() });
                 }
                 for (s, (dx, dy)) in SIDES.into_iter().enumerate() {
                     let (a, b) = (x + dx, y + dy);

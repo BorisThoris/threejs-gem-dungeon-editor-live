@@ -374,7 +374,8 @@ fn every_roof_of_the_land_bears_the_most_there_can_be() {
     run(&mut w, 30.);
     let most = w.snow.roofs.all.iter().map(|r| { let (x, y) = ((r.tile as i32 % w.floor.w) as f32 + 0.5, (r.tile as i32 / w.floor.w) as f32 + 0.5); w.roof_shares(x, y).iter().fold(0f32, |a, b| a.max(b.1)) }).fold(0f32, f32::max);
     println!("the most that is asked of a bay: {most}");
-    assert!(most < 1. && w.building.fallen.is_empty());
+    let fallen: Vec<_> = w.building.fallen.iter().map(|&i| (i as i32 % w.floor.w, i as i32 / w.floor.w, w.floor.room_at[i])).collect();
+    assert!(most < 1. && fallen.is_empty(), "load {most}, fallen roofs at {fallen:?}");
     let built = w.snow.roofs.all.iter().filter(|r| w.floor.soil[r.tile as usize] == gem_core::land::Soil::Built);
     println!("{} built, {} of them steep", built.clone().count(), built.filter(|r| w.floor.pitch(r.tile as usize).0 >= gem_core::tuning::snow::STEEP).count());
 }

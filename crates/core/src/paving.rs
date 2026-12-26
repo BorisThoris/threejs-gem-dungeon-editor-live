@@ -90,8 +90,7 @@ impl<'a> Lay<'a> {
     fn of(f: &'a Floor, x: i32, y: i32, roof: bool) -> Option<Lay<'a>> {
         if x < 0 || y < 0 || x >= f.w || y >= f.h { return None; }
         let i = (y * f.w + x) as usize;
-        // Under the sky a yard is paved like any other floor. What roofs there are up there nobody has laid stone by stone yet.
-        if f.is_land() && (roof || f.soil.get(i) != Some(&crate::land::Soil::Built) || !f.tiles[i].open()) { return None; }
+        if f.is_land() && (f.soil.get(i) != Some(&crate::land::Soil::Built) || !f.tiles[i].open() || roof && f.roof_was(i) >= crate::land::SKY) { return None; }
         let Ok(room) = usize::try_from(f.room_at[i]) else {
             // Nobody's room: a passage, and its rows go along it.
             let look = f.near_at(i);
@@ -165,7 +164,10 @@ impl<'a> Lay<'a> {
         match self.room { Some(r) => if f.room_at[i] != r as i16 { return None; }, None => if f.goes_down(x, y) != Some(self.turned) { return None; } }
         if !f.tiles[i].open() || f.soil.get(i).is_some_and(|s| *s != crate::land::Soil::Built) || f.walls.at(x, y).is_some() { return None; }
         if self.room.is_none() && f.near_at(i) != self.look { return None; }
-        if self.roof { return Some((f.roof_was(i) * 96.).round() as i32); }
+        if self.roof {
+            let roof = f.roof_was(i);
+            return (!f.is_land() || roof < crate::land::SKY).then(|| (roof * 96.).round() as i32);
+        }
         // One that is held by nothing goes into no other's row, nor two of them into one.
         let apart = if self.loose(i).is_some() { (1 + ((x + y) & 1)) << 28 } else { 0 };
         (f.tiles[i] == Tile::Floor).then(|| (f.ground[i] * 96.).round() as i32 * 256 + f.steps_in(i).map_or(0, |s| s.byte() as i32) + apart)

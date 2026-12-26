@@ -81,14 +81,30 @@ impl Frame {
     /// The roof of a room as it was made: with everything there that is there now.
     pub(crate) fn of(f: &Floor, rests: &[Rest], fallen: &[usize], room: i16) -> Frame {
         let w = f.w as usize;
+        let country = f.is_country();
         let mut at = vec![NONE; f.tiles.len()];
         let mut bays: Vec<Bay> = vec![];
         for i in 0..f.tiles.len() {
             if f.room_at[i] != room || !f.tiles[i].open() || f.door_at[i] >= 0 || f.ceil[i] >= crate::land::SKY { continue; }
+            if country && f.walls.at((i % w) as i32, (i / w) as i32).is_some() { continue; }
             at[i] = bays.len() as u32;
             bays.push(Bay { tile: i, near: [NONE; 4], joins: [JOINT; 4], heft: BAY, laid: [0; Lies::KINDS], bends: 0, bears: BAY, shaken: 0., over: 0., gone: fallen.contains(&i) });
         }
-        for b in &mut bays { b.near = [b.tile - 1, b.tile + 1, b.tile - w, b.tile + w].map(|i| at[i]); }
+        for b in &mut bays {
+            let around = [b.tile - 1, b.tile + 1, b.tile - w, b.tile + w];
+            b.near = around.map(|i| at[i]);
+            if country && f.soil.get(b.tile) == Some(&crate::land::Soil::Built) {
+                // In the open, only another bay at this height or a wall can hold it.
+                let roof = f.roof_was(b.tile);
+                for (d, i) in around.into_iter().enumerate() {
+                    if (f.roof_was(i) - roof).abs() > GRAIN { b.near[d] = NONE; }
+                    if b.near[d] != NONE { continue; }
+                    let (x, y) = ((i % w) as i32, (i / w) as i32);
+                    let wall = f.tiles[i] == Tile::Wall && f.ceil[i] + GRAIN >= roof && !f.walls.bare(x, y);
+                    if !wall { b.joins[d] = 0; }
+                }
+            }
+        }
         let mut posts = vec![];
         for r in rests {
             // One that is gone and still in the list has gone just now: the roof was made with it.
@@ -102,7 +118,7 @@ impl Frame {
                 let mut k = bay;
                 while k != NONE {
                     let on = bays[k as usize].near[d];
-                    bays[k as usize].joins[d] = stiff(BEAM);
+                    if bays[k as usize].joins[d] > 0 { bays[k as usize].joins[d] = stiff(BEAM); }
                     if on != NONE { bays[on as usize].joins[back] = stiff(BEAM); }
                     k = on;
                 }
@@ -118,7 +134,8 @@ impl Frame {
         for k in 0..f_.posts.len() {
             let (thing, bay) = (f_.posts[k].thing, f_.posts[k].bay);
             f_.posts[k].built_for = f_.bays[bay].bends.max(1) as f32 * PILLAR;
-            if f.things[thing].kind != ThingKind::Post { continue; }
+            // The country's posts are part of the building, not repairs to a weak roof.
+            if country || f.things[thing].kind != ThingKind::Post { continue; }
             let (x, y) = ((f_.bays[bay].tile % w) as i32, (f_.bays[bay].tile / w) as i32);
             for (b, was) in f_.bays.iter_mut().zip(&mut shored) { if ((b.tile % w) as i32 - x).abs().larger(((b.tile / w) as i32 - y).abs()) <= 1 && !std::mem::replace(was, true) { b.bears = (b.bears as f32 * SHORED).larger(1.) as i32; } }
         }
