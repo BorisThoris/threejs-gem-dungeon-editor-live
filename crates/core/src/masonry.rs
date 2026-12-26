@@ -667,7 +667,14 @@ impl World {
         let depth = (over - (if t.side as usize == UP { b.to[2] } else { b.from[2] }) as f32).larger(0.);
         // Uncut rock is backed by the bed, which carries the roof. Only the exposed half-tile
         // can bear down on a joint before the load spreads into the rock behind it.
-        if !matches!(w.of, Stuff::Wood | Stuff::Stone | Stuff::Brick) {
+        // The inside of a corner can touch a cave only diagonally. It has no exposed face
+        // to sample a bed from, yet it is braced by rock like the two adjoining faces.
+        let buried = || {
+            let at = w.y * f.w + w.x;
+            let by = [1, -1, f.w, -f.w].map(|d| f.walls.plots.get((at + d) as usize).map(|p| p.is));
+            by.contains(&Some(Is::Rock)) && by.iter().all(|p| matches!(p, Some(Is::Rock | Is::Wall)))
+        };
+        if !matches!(w.of, Stuff::Wood | Stuff::Stone | Stuff::Brick) || buried() {
             return depth.smaller(DEEP as f32) * w.of.weighs() * t.area as f32;
         }
         (depth * w.of.weighs() + ROOF / FACE) * t.area as f32
