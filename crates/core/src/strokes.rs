@@ -160,7 +160,7 @@ impl World {
                     let cut = self.aimed_at(if point { face } else { a }, point, m.z);
                     // The wheel carries them out with the head even if the blow kills them.
                     // Give it the first step here and leave the rest to the fall.
-                    let step = if wheel && !guarded { (crate::tuning::tumble::BACKS * DT).smaller(force) } else { 0. };
+                    let step = if sweep && self.player.arms.beat == 3 && !guarded { (crate::tuning::tumble::BACKS * DT).smaller(force) } else { 0. };
                     if step > 0. { self.mob_slides(m, a.cosine() * step, a.sine() * step, 0.3, false); }
                     self.wound(m, damage, a, force - step, cut);
                     self.coat_lands(m, lit);

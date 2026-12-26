@@ -136,6 +136,8 @@ impl Bot {
 
     pub fn play(&mut self, w: &World) -> Input {
         let mut i = self.decide(w);
+        // Keep looking at the target while the foot or the blade is on its way.
+        if matches!(w.player.act, Act::Kick | Act::Attack) { i.aim = Some(w.player.face); }
         self.habits.reflex(w, &mut i);
         i
     }
@@ -258,9 +260,16 @@ impl Bot {
         for k in 0..16 {
             let a = k as f32 * std::f32::consts::TAU / 16.;
             let mut t = (p.x, p.y);
-            for s in 1..=6 { let q = (p.x + a.cosine() * s as f32 * 0.6, p.y + a.sine() * s as f32 * 0.6); if nav::bumps(&w.floor, q.0, q.1, PLAYER_R, &self.walk) { break; } t = q; }
+            // The way back must be clear too. Running past a plate still sets it off.
+            let mut danger = false;
+            for s in 1..=6 {
+                let q = (p.x + a.cosine() * s as f32 * 0.6, p.y + a.sine() * s as f32 * 0.6);
+                if nav::bumps(&w.floor, q.0, q.1, PLAYER_R, &self.walk) { break; }
+                danger |= self.soft.get(w.floor.idx(q.0, q.1)) == Some(&true);
+                t = q;
+            }
             let run = (t.0 - p.x).hypotenuse(t.1 - p.y);
-            let score = (t.0 - from.0).hypotenuse(t.1 - from.1) + run * 0.4 - if self.soft.get(w.floor.idx(t.0, t.1)) == Some(&true) { 2. } else { 0. };
+            let score = (t.0 - from.0).hypotenuse(t.1 - from.1) + run * 0.4 - if danger { 2. } else { 0. };
             if score > best.0 { best = (score, t); }
         }
         best.1
