@@ -274,7 +274,19 @@ impl Game {
         // The inspector writes to a world that has to stay what the others have.
         if self.lab || !self.untraced() { self.use_tools(); }
         let since = (self.tools.shown && self.tools.timed && self.may_look()).then(web_time::Instant::now);
-        self.step(dt.min(0.1), hands);
+        // The dungeon still runs while the hands sort the satchel. A click there cannot also be a blow.
+        let worn = self.world.as_ref().is_some_and(|w| w.player.wears_satchel());
+        let packing = self.ui.packing();
+        if packing {
+            let input = Input { bag: hands.input.bag || hands.press.inventory, ..Default::default() };
+            let press = Press { blow: false, power: false, heavy: false, ..hands.press };
+            self.step(dt.min(0.1), &Hands { input, press, look: (0., 0.), ..*hands });
+            if hands.input.mx != 0. || hands.input.my != 0. { self.ui.leave_pack(); }
+        } else { self.step(dt.min(0.1), hands); }
+        if packing && self.world.as_ref().is_some_and(|w| w.player.wears_satchel()) { self.ui.putting_on_pack(); }
+        if worn && self.bot.is_none() && hands.device != Device::Pad && let Some(i) = self.world.as_ref().and_then(World::open_pack) {
+            self.ui.open_pack(i);
+        }
         if self.waiting.is_some() && self.world.as_ref().is_none_or(|w| w.phase != Phase::Play) {
             self.visit_yard();
             return;
@@ -283,7 +295,7 @@ impl Game {
         let panel = self.panel();
         let speech = self.world.as_ref().and_then(|w| Some((w, self.ears.as_ref()?.now(w)?))).map(|(w, (l, at))| gem_ui::Speech { who: l.who.name(), text: &l.text, near: (at.0 - w.player.x).hypot(at.1 - w.player.y) < 8. });
         let ctx = Ctx {
-            w: hands.ui.0, h: hands.ui.1, time: self.time, dt, press: hands.press, device: hands.device, world: self.world.as_ref(), paused: self.paused, view: self.view, records: &self.records,
+            w: hands.ui.0, h: hands.ui.1, time: self.time, dt, press: Press { inventory: !packing && hands.press.inventory, ..hands.press }, device: hands.device, world: self.world.as_ref(), paused: self.paused, view: self.view, records: &self.records,
             can_resume: !self.saved.is_empty(), version: env!("GEM_VERSION"), key_name: hands.key_name, to_screen: hands.to_ui, can_exit: cfg!(not(target_arch = "wasm32")), panel: panel.as_ref(), tools: self.may_look(), speech,
         };
         let was = self.paused;
@@ -432,7 +444,7 @@ impl Game {
         #[cfg(not(target_arch = "wasm32"))]
         if self.party_acts(&a) { return; }
         // What is done from a menu happens between steps, and is as final.
-        self.due |= matches!(a, Action::UseItem(_) | Action::Swap(..) | Action::Equip(_) | Action::EquipIn(..) | Action::Guess(_) | Action::FaceCrown | Action::ClimbOut | Action::ContinueCycle);
+        self.due |= matches!(a, Action::UseItem(_) | Action::Pack(..) | Action::Swap(..) | Action::Equip(_) | Action::EquipIn(..) | Action::Guess(_) | Action::FaceCrown | Action::ClimbOut | Action::ContinueCycle);
         let does = self.tape.as_ref().and_then(|_| between(&a));
         match (a, &mut self.world) {
             (Action::Practice, _) => self.visit_yard(),
@@ -475,6 +487,11 @@ impl Game {
                 self.pending = Input { bench: n, ..Default::default() };
                 if matches!(n, 5 | 7 | 8 | 15 | 16) { self.paused = false; }
             }
+            (Action::WearPack, _) => self.pending.bag = true,
+            (Action::Pack(i, from, to, item), Some(w)) => {
+                if !w.move_in_pack(i, from, to, item) { self.ui.say("That place has changed."); }
+                self.events.append(&mut w.events);
+            }
             (Action::Toss(i), _) => (self.pending.slot, self.pending.toss) = (i as u8 + 1, true),
             (Action::Work(k), Some(w)) => { if let Err(e) = w.work_bench(k) { self.ui.say(&e); } self.events.append(&mut w.events); }
             (Action::Swap(a, b), Some(w)) => w.swap(a, b),
@@ -509,6 +526,7 @@ fn between(a: &Action) -> Option<Between> {
     Some(match a {
         Action::UseItem(i) => Between::UseItem(*i),
         Action::Swap(a, b) => Between::Swap(*a, *b),
+        Action::Pack(i, a, b, held) => Between::Pack(*i, *a, *b, *held),
         Action::Equip(k) => Between::Equip(*k),
         Action::EquipIn(hand, k) => Between::EquipIn(*hand, *k),
         Action::Guess(n) => Between::Guess(n.clone()),
@@ -522,7 +540,7 @@ fn between(a: &Action) -> Option<Between> {
         Action::Work(Work::Mould(s)) => Between::Mould(*s),
         Action::Work(Work::Heat) => Between::Heat,
         // It is one step's intent like any other, and on the tape as that.
-        Action::Toss(_) | Action::Bench(_) | Action::Practice => return None,
+        Action::WearPack | Action::Toss(_) | Action::Bench(_) | Action::Practice => return None,
         Action::Start { .. } | Action::Resume | Action::Pause(_) | Action::Quit | Action::Exit | Action::ClearRecords | Action::SettingsChanged | Action::Told(_) | Action::Sound(_) | Action::Which { .. } | Action::Today | Action::Visit(_) | Action::Party(_) => return None,
     })
 }
@@ -609,6 +627,48 @@ mod tests {
     }
 
     fn hands<'a>(input: Input, look: (f32, f32)) -> Hands<'a> { Hands { input, look, press: Press::default(), device: Device::Keyboard, ui: (640., 360.), to_ui: &|_, _, _| (0., 0.), key_name: &|_| String::new() } }
+    #[test]
+    fn drag_from_the_belt_into_the_ground_pack_and_take_it_back() {
+        let mut g = Game::new(&gem_art::Atlas::load(), Store::Nowhere);
+        let mut w = World::lab(5);
+        w.mobs.clear();
+        let p = &mut w.player;
+        (p.x, p.y, p.px, p.py) = (6.5, 7.5, 6.5, 7.5);
+        (p.items, p.gaps, p.slots) = (vec![Item::Healing, Item::Bomb], 0, 16);
+        g.world = Some(w);
+        g.view = View { yaw: 0., pitch: 0. };
+        let project = |x: f32, y: f32, _: f32| (320. + (y - 7.5) * 150., 160. - (x - 7.5) * 150.);
+        let frame = |g: &mut Game, input, press| {
+            g.frame(1. / 60., &Hands { press, to_ui: &project, ..hands(input, (0., 0.)) });
+        };
+        let bag = Input { bag: true, ..Default::default() };
+        frame(&mut g, Input::default(), Press::default());
+        frame(&mut g, bag, Press::default());
+        assert!(g.ui.packing() && !g.paused);
+        let w = g.world.as_ref().unwrap();
+        let i = w.open_pack().unwrap();
+        let (x, y) = w.satchel_spot(i, 9).unwrap();
+        let pocket = project(x, y, 0.);
+        let belt = g.out.anchors.belt[0];
+        let click = |g: &mut Game, q, down: bool| {
+            frame(g, Input { attack: down, ..Default::default() }, Press { pointer: Some(q), down_now: down, held: down, up_now: !down, blow: down, ..Default::default() });
+        };
+        click(&mut g, belt, true);
+        click(&mut g, pocket, false);
+        assert_eq!(g.world.as_ref().unwrap().player.at(0), Some(Item::Healing), "the hands are still lowering the satchel");
+        for _ in 0..(gem_ui::SET_DOWN * 60.).ceil() as usize + 1 { frame(&mut g, Input::default(), Press::default()); }
+        click(&mut g, belt, true);
+        click(&mut g, pocket, false);
+        let w = g.world.as_ref().unwrap();
+        assert_eq!(w.player.at(0), None);
+        assert_eq!(w.satchel_holds(i)[0].1, 9);
+        g.frame(1. / 60., &Hands { device: Device::Touch, to_ui: &project, ..hands(Input::default(), (0., 0.)) });
+        for q in [pocket, belt] { click(&mut g, q, true); click(&mut g, q, false); }
+        assert_eq!(g.world.as_ref().unwrap().player.at(0), Some(Item::Healing));
+        frame(&mut g, bag, Press::default());
+        assert!(!g.ui.packing() && !g.paused && g.world.as_ref().unwrap().player.wears_satchel());
+    }
+
     #[test]
     fn forward_is_where_you_look() {
         let mut g = Game::new(&gem_art::Atlas::load(), Store::Nowhere);

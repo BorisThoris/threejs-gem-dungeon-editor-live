@@ -64,6 +64,7 @@ use gem_ui::{Screen, Settings, Tex, UiFrame};
 use gpu::{Globals, Gpu, Late, Targets, UiQuad};
 use grains::Grains;
 use hands::Hands;
+mod pack_motion;
 use level::Level;
 use look::Grade;
 use pools::Pools;
@@ -91,7 +92,7 @@ pub struct Renderer {
     pub shown: Vec<gem_core::ether::Grain>,
     /// How many grains the trees in sight may come to; 0 is what is right for this card.
     pub wood: u32,
-    atlas: Atlas, level: Level, marks: marks::Marks, broke: broke::Broke, haze: haze::Haze, clouds: clouds::Sheet, crowns: crowns::Crowns, scene: Scene, grains: Grains, fx: Fx, pools: Pools, roofs: roofs::Roofs, ether: ether::Ether, hands: Hands, cam: Camera, grade: Grade, time: f32, drift: (f32, f32),
+    atlas: Atlas, level: Level, marks: marks::Marks, broke: broke::Broke, haze: haze::Haze, clouds: clouds::Sheet, crowns: crowns::Crowns, scene: Scene, grains: Grains, fx: Fx, pools: Pools, roofs: roofs::Roofs, ether: ether::Ether, hands: Hands, pack_motion: pack_motion::PackMotion, cam: Camera, grade: Grade, time: f32, drift: (f32, f32),
     title: Option<(Floor, Vec<(f32, f32)>)>, on_title: bool, bytes: Vec<u8>, /// How far the eyes have got used to lamplight.
     used: f32, map_version: Option<u32>, draws: u32, count: u32, cpu_ms: f32, /// Milliseconds a picture stood waiting for the window to take it: of the last one, and as it goes along. No work of ours.
     stood: f32, stood_ms: f32, /// What the inspector has bodies and pools coloured by.
@@ -175,7 +176,7 @@ impl Renderer {
         let mut r = Renderer {
             faults: frame::Faults::watch(&gpu.device),
             gpu, targets, surface, offscreen: None, format, w, h, scale, ui_scale: 1, hand: 0., atlas, level: Level::default(), marks: Default::default(), broke: Default::default(), haze: Default::default(), clouds: Default::default(), crowns: Default::default(), scene: Scene::default(), grains: Grains::default(), fx: Fx::default(), pools: Pools::default(), roofs: Default::default(),
-            ether, hands: Hands::default(), cam: Camera::default(), grade: look::under([look::DIM; 3]), time: 0., drift: (0., 0.), title: None, on_title: false,
+            ether, hands: Hands::default(), pack_motion: Default::default(), cam: Camera::default(), grade: look::under([look::DIM; 3]), time: 0., drift: (0., 0.), title: None, on_title: false,
             bytes: Vec::with_capacity(1 << 18), used: 1., map_version: None, draws: 0, count: 0, cpu_ms: 0., stood: 0., stood_ms: 0., lens: Default::default(), glide: Default::default(), shown: vec![], grass: Default::default(), streams: Default::default(),
             step: 0, dot: scale, ways: vec![], made_for: (9, 9, 9), kept: None, held: false, card: None, pace: Pace::new(0), work: 0., gap: 0., screen: 0., cap: 0., wood: 0, loading: false, idle: false, unseen: false, plain: false, yard: false, world: false, under_sky: false, outside: 0., dazzled: 0., bare: false, breath: 0., air: Default::default(), motes: 1., aired: 0.,
         };
@@ -391,6 +392,9 @@ impl Renderer {
         let (sw, sh) = self.targets.size;
         let (gw, gh) = self.targets.grid;
         self.cam.lens(settings.fov, gw, gh);
+        self.pack_motion.follow(world, ui.pack, new || settings.calm, dt);
+        if let (Some(w), Some((i, k))) = (world, ui.pack) { self.cam.pack(w, i, k); }
+        else { self.pack_motion.look(&mut self.cam); }
         self.cam.far = if floor.is_land() { sky::FAR_ABOVE } else { FAR };
         if settings.shake { self.cam.shake(self.fx.trauma * self.fx.trauma, self.time); }
 
@@ -415,9 +419,10 @@ impl Renderer {
         let mut day = up.unwrap_or_default();
         let omens = world.filter(|_| up.is_some()).map_or([0.; 4], |w| sky::omens(&w.sky));
         day.redden(omens[0]);
-        self.scene.build(&Shot { floor, world, level: &self.level, cam: &self.cam, pools: &self.pools, glide: &self.glide, day: up.is_some().then_some(&day), time, dt, alpha, even: !settings.flashes, still: settings.calm }, &self.gpu, &self.atlas, &mut self.fx, &mut self.grains);
+        self.scene.build(&Shot { pack: ui.pack.map(|p| p.0), pack_motion: &self.pack_motion, floor, world, level: &self.level, cam: &self.cam, pools: &self.pools, glide: &self.glide, day: up.is_some().then_some(&day), time, dt, alpha, even: !settings.flashes, still: settings.calm }, &self.gpu, &self.atlas, &mut self.fx, &mut self.grains);
         if let Some(w) = world { pools::wakes(w, &mut self.scene.marks); }
-        if let Some(w) = world { self.hands.hold(w, events, &self.cam, &mut self.grains, (sw as f32, sh as f32), time, dt, settings.bob); } else { self.hands.grips.clear(); }
+        if let Some(w) = world { self.pack_motion.draw(&self.cam, &self.level, w, &mut self.hands, &mut self.grains); }
+        if let Some(w) = world.filter(|_| ui.pack.is_none() && !self.pack_motion.carrying()) { self.hands.hold(w, events, &self.cam, &mut self.grains, (sw as f32, sh as f32), time, dt, settings.bob); } else { self.hands.grips.clear(); self.hands.flame = None; }
         self.grains.end(&self.gpu, &self.cam, |x, y| world.map_or(0., |w| w.snow_over(x, y)));
         self.fx.draw(&mut self.scene.marks, &self.cam);
         if let Some(w) = world { let s = &mut self.scene; billows::draw(w, &s.glows, &self.cam, alpha, &mut s.marks); }

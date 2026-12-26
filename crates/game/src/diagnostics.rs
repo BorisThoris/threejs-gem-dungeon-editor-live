@@ -27,7 +27,7 @@ impl Evidence {
         self.actions.push(match a {
             Start { .. } => "Start", Resume => "Resume", Pause(true) => "Pause", Pause(false) => "Unpause",
             Quit => "Quit", Exit => "Exit", Work(_) => "Work", Bench(_) => "Bench", Practice => "Practice",
-            UseItem(_) => "UseItem", Toss(_) => "Toss", Swap(..) => "Swap", Equip(_) => "Equip", Guess(_) => "Guess",
+            UseItem(_) => "UseItem", Toss(_) => "Toss", Swap(..) => "Swap", Pack(..) => "Pack", WearPack => "WearPack", Equip(_) => "Equip", Guess(_) => "Guess",
             FaceCrown => "FaceCrown", ContinueCycle => "ContinueCycle", ClimbOut => "ClimbOut",
             ClearRecords => "ClearRecords", SettingsChanged => "SettingsChanged", Told(_) => "Told",
             Sound(_) => "Sound", Which { .. } => "Which", Today => "Today", Visit(_) => "Visit", Party(_) => "Party",

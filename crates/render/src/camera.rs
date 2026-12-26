@@ -88,6 +88,23 @@ impl Camera {
         self.aim(self.yaw, self.pitch + self.kick + self.back * LEANS.3, lean);
     }
 
+    /// Lean over the mouth, leaving the view the player steers alone. Fit the leather even in portrait.
+    pub fn pack(&mut self, w: &World, i: usize, k: f32) {
+        let (Some(a), Some(b)) = (w.satchel_spot(i, 5), w.satchel_spot(i, 6)) else { return };
+        let (x, y) = ((a.0 + b.0) * 0.5, (a.1 + b.1) * 0.5);
+        self.over_pack((x, y), w.floor.things[i].face + std::f32::consts::PI, k);
+    }
+
+    pub(crate) fn over_pack(&mut self, (x, y): (f32, f32), yaw: f32, k: f32) {
+        let (s, c) = yaw.sin_cos();
+        self.eye[0] = mix(self.eye[0], x - c * 0.38, k);
+        self.eye[1] = mix(self.eye[1], y - s * 0.38, k);
+        self.aim(self.yaw + turn(self.yaw, yaw) * k, mix(self.pitch, -1.34, k), 0.);
+        let aspect = self.tan.0 / self.tan.1;
+        let t = mix(self.tan.1, 0.78f32.max(0.79 / aspect), k);
+        self.tan = (t * aspect, t);
+    }
+
     /// The title screen's slow walk.
     pub fn stroll(&mut self, f: &Floor, path: &[(f32, f32)], time: f32, dt: f32) {
         if path.len() < 2 { self.eye = [f.start.0, f.start.1, EYE_H]; self.aim(0., 0., 0.); return; }

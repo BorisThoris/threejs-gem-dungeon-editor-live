@@ -657,6 +657,11 @@ fn lab(s: &mut Studio, dir: &str, text: &str) {
                 cpu.sort_by(f32::total_cmp);
                 println!("cost: cpu median {:.3} ms, slowest tenth from {:.3} ms, slowest {:.3} ms, of {} frames", cpu[cpu.len() / 2], cpu[cpu.len() * 9 / 10], cpu[cpu.len() - 1], cpu.len());
             }
+            "pointer" => {
+                let p = Press { pointer: Some((n(2), n(3))), down_now: w[1] == "down", held: matches!(w[1], "down" | "move"), up_now: w[1] == "up", ..Default::default() };
+                s.play(1. / 60., p, input);
+                s.save(&format!("{dir}/{}.png", w[4]));
+            }
             "shot" => { s.play(1. / 60., Press::default(), input); s.save(&format!("{dir}/{}.png", w[1])); }
             _ => panic!("no such thing to do: {line:?}"),
         }

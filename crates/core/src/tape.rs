@@ -47,12 +47,13 @@ pub enum Between { UseItem(usize), Swap(usize, usize), Equip(Weapon), EquipIn(cr
     Wounds(Bites), /// What is done at a forge, an anvil or lit coals: `craft::Work`.
     Mend, Bind(Stuff), Glow, Snuff, Mould(Stuff), Heat, /// Places stay as they are left in this run: said once, before its first step.
     Stays, /// Another run at once, when this one is over, for all who are here.
-    Anew(u32) }
+    Anew(u32), Pack(usize, usize, usize, Item) }
 impl Between {
     pub fn on(&self, w: &mut World) {
         match self {
             Between::UseItem(i) => { w.use_item(*i); }
             Between::Swap(a, b) => w.swap(*a, *b),
+            Between::Pack(i, a, b, held) => { w.move_in_pack(*i, *a, *b, *held); }
             Between::Equip(k) => { w.equip(*k); }
             Between::EquipIn(hand, k) => { w.equip_in(*hand, *k); }
             Between::Guess(n) => { w.guess(n); }
@@ -73,6 +74,7 @@ impl Between {
     fn write(&self, o: &mut String) {
         let _ = match self {
             Between::UseItem(i) => write!(o, "do use {i}"),
+            Between::Pack(i, a, b, held) => write!(o, "do pack {i} {a} {b} {}", *held as usize),
             Between::Swap(a, b) => write!(o, "do swap {a} {b}"),
             Between::Equip(k) => write!(o, "do equip {}", *k as usize),
             Between::EquipIn(hand, k) => write!(o, "do grip {} {}", (*hand == crate::wield::Hand::Left) as u8, *k as usize),
@@ -96,6 +98,10 @@ impl Between {
         let item = |n: &str| Item::from_index(n.parse().ok()?);
         Some(match what {
             "use" => Between::UseItem(of.parse().ok()?),
+            "pack" => {
+                let mut fields = of.split(' ');
+                Between::Pack(fields.next()?.parse().ok()?, fields.next()?.parse().ok()?, fields.next()?.parse().ok()?, item(fields.next()?)?)
+            }
             "swap" => { let (a, b) = of.split_once(' ')?; Between::Swap(a.parse().ok()?, b.parse().ok()?) }
             "equip" => Between::Equip(Weapon::from_index(of.parse().ok()?)?),
             "grip" => {

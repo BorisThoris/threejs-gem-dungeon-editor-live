@@ -171,8 +171,15 @@ pub fn bar(pen: &mut Pen, at: R, k: f32, c: Color) {
 
 impl Ui {
     pub(crate) fn draw_hud(&mut self, ctx: &Ctx, w: &World, s: &mut Settings, pen: &mut Pen, map: &mut MapImage, acts: &mut Vec<Action>) {
-        if ctx.press.inventory || ctx.press.pause {
-            self.direct = ctx.press.inventory.then_some(Screen::Satchel);
+        if self.packing() { return self.ground_pack(ctx, w, s, pen, acts); }
+        if self.pack_exit > 0. && !ctx.press.pause && !ctx.press.inventory {
+            self.status(ctx, w, s, pen, ctx.device == Device::Touch);
+            return;
+        }
+        self.satchel.incoming = ctx.press.belt_drag.filter(|&i| w.player.at(i).is_some());
+        let inventory = ctx.press.inventory || self.satchel.incoming.is_some();
+        if inventory || ctx.press.pause {
+            self.direct = inventory.then_some(Screen::Satchel);
             acts.push(Action::Pause(true));
         } else if ctx.press.map {
             self.hud.map = match self.hud.map { LiveMap::Corner => LiveMap::Overlay, LiveMap::Overlay => LiveMap::Hidden, LiveMap::Hidden => LiveMap::Corner };

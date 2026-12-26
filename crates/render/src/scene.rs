@@ -49,7 +49,7 @@ struct Look { rgb: [f32; 3], show: f32, flash: f32, gloss: f32, /// Nothing abov
 const PLAINLY: Look = Look { rgb: [1.; 3], show: 1., flash: 0., gloss: 0., cut: 9., glow: 1. };
 
 /// What the picture is taken of this frame.
-pub struct Shot<'a> { pub floor: &'a Floor, pub world: Option<&'a World>, pub level: &'a Level, pub cam: &'a Camera, pub pools: &'a Pools, pub glide: &'a Glide, pub day: Option<&'a Day>, pub time: f32, pub dt: f32, pub alpha: f32, /// No light flickers or flashes; and nothing that only stirs stirs.
+pub struct Shot<'a> { pub pack: Option<usize>, pub(crate) pack_motion: &'a crate::pack_motion::PackMotion, pub floor: &'a Floor, pub world: Option<&'a World>, pub level: &'a Level, pub cam: &'a Camera, pub pools: &'a Pools, pub glide: &'a Glide, pub day: Option<&'a Day>, pub time: f32, pub dt: f32, pub alpha: f32, /// No light flickers or flashes; and nothing that only stirs stirs.
     pub even: bool, pub still: bool }
 impl Shot<'_> { /// How far up a door is drawn.
     fn lifts(&self, i: usize) -> f32 { self.glide.at(What::Door, i as u32, self.floor.doors[i].open) }
@@ -511,6 +511,7 @@ impl Scene {
                 out.put(Pose { dead: !w.wonder_shines(*p), ..still(Figure::Stars, [p.0, p.1, roof], k as f32 * 1.7) });
             }
         }
+        let pockets = s.pack.zip(s.world).map(|(i, w)| (i, w, w.satchel_holds(i)));
         for t in f.things.iter().filter(|t| !t.gone) {
             let far = (t.x - eye[0]).hypot(t.y - eye[1]);
             if far > s.cam.reach() || far > 3. && !s.cam.sees([t.x, t.y, 1.4], 2.) { continue; }
@@ -584,8 +585,16 @@ impl Scene {
                 Keepsake => if let Some(d) = gem_core::Deed::from_index(t.n as usize) { out.put(Pose { size: gem_core::house::SMALL, ..still(gem_core::house::keepsake(d), [x, y, g + f.keepsake_lies(t)], t.face) }); },
                 // It lies as it came to lie. On the move it is one of the lost.
                 Gem | Key | Drop | Charges | Slip | Satchel => {
+                    if s.pack_motion.covers(t.id) { continue; }
                     let Some((what, at, turn)) = s.world.and_then(|w| w.goods_lie(t.id)) else { continue };
-                    self.lies(s, t, what, at, turn, g, far, out);
+                    // Looking into the satchel, lay each find face up in its own pocket. A tall flask
+                    // must not hide the pocket behind it. Outside this view it stands as it was set down.
+                    if t.kind == Drop && let Some((i, w, all)) = &pockets
+                        && let Some(&(_, j)) = all.iter().find(|h| h.0 == t.id)
+                        && let Some((x, y)) = w.satchel_spot(*i, j) {
+                        let (at, turn) = s.pack_motion.pocket(t.id, V(x, y, gem_core::tuning::bags::BOTTOM + 0.09), f.things[*i].face, what);
+                        out.body(0, what, &Body::default(), g, 0., 0., |parts, _| lying::posed(what, at, turn, parts));
+                    } else { self.lies(s, t, what, at, turn, g, far, out); }
                 }
                 _ => {}
             }
