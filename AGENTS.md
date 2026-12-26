@@ -43,6 +43,10 @@ Use `scripts/ether-build exec cargo` for targeted native commands in place of ba
 Keep the shared queue, isolated targets and the incremental release profile. Exit 75 means replan.
 Run `npm run build:policy` after changing build tooling. Keep verification manual.
 
+## Generated Ether world
+
+Read the [Ether world master prompt](docs/ETHER-WORLD-MASTER-PROMPT.md) before changing world generation, terrain structure, or material interactions that cross systems.
+
 ## Skills
 
 What is done here again and again is written down step by step, with what goes wrong, in `.claude/skills/<name>/SKILL.md`. Claude and
