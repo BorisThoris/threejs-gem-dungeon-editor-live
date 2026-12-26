@@ -72,8 +72,9 @@ impl World {
     pub fn lab_on(f: Floor) -> World { World::new(f.seed, crate::data::Delver::ALL[0]).lab_on_from(f) }
     fn lab_on_from(mut self, f: Floor) -> World { self.depth = f.depth; self.sim.lab = true; self.open(f); self }
     /// As in lab_on for every generated depth, each opened independently from the same start.
-    pub fn lab_depths(seed: u32) -> impl Iterator<Item = World> {
-        let start = World::new(seed, crate::data::Delver::ALL[0]);
+    pub fn lab_depths(self) -> impl Iterator<Item = World> {
+        let seed = self.seed;
+        let start = self;
         (1..=crate::tuning::FLOORS).map(move |d| start.clone().lab_on_from(Floor::generate(seed, d, Options::default())))
     }
     /// A room made of something, off a floor the dungeon would really have, with nobody on it but who belongs there. Seeds are
