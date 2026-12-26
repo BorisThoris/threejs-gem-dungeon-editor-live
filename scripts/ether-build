@@ -181,6 +181,20 @@ def main(args):
             cmd.insert(2, '--release')
         if '--locked' not in opts:
             cmd.insert(2, '--locked')
+    elif args[:1] == ['preview'] and len(args) > 2 and re.fullmatch('gem_[a-z0-9_]+', args[1]):
+        # A single check for the editor's integration targets. Keep the queue
+        # identity stable when the same files arrive in a different order.
+        mode = 'preview'
+        cmd = ['cargo', 'check', '--locked', '--release', '-p', args[1]]
+        for name in sorted(set(args[2:])):
+            if name == '--capture':
+                if args[1] != 'gem_dungeon':
+                    cmd.extend(['-p', 'gem_dungeon'])
+                cmd.extend(['--example', 'capture', '--features', 'gem_dungeon/look'])
+            elif re.fullmatch('[a-zA-Z0-9_-]+', name) and not name.startswith('-'):
+                cmd.extend(['--test', name])
+            else:
+                raise ValueError('preview takes test names and optionally --capture')
     elif len(args) == 2 and args[0] in ('check', 'build', 'preview') and re.fullmatch('gem_[a-z0-9_]+', args[1]):
         mode, package = args
         cmd = ['cargo', 'check' if mode == 'preview' else mode, '--locked', '--release', '-p', package]

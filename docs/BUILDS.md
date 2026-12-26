@@ -6,6 +6,7 @@ Use Python 3.11+, Git, Cargo, Node 22 and npm. No install step or background ser
 | Task | Command |
 | --- | --- |
 | Check the latest edit while saving often | `npm run build:preview -- gem_core` |
+| Check selected tests and the capture example together, without linking | `npm run build:preview -- gem_core beds generation --capture` |
 | Check this particular revision | `npm run build:check -- gem_matter` |
 | Compile one package | `npm run build:package -- gem_render` |
 | Compile a named viewer | `scripts/ether-build exec cargo build -p gem_dungeon --example capture --features look` |

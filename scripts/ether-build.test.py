@@ -109,6 +109,14 @@ exit "${FAIL:-0}"
         self.assertIn('No completed', self.call('stats', '--lane', 'unknown'))
         self.call('stats', '--minutes', '0', code=2)
 
+    def test_preview_selected_targets(self):
+        self.call('preview', 'gem_core', 'generation', 'beds', '--capture', 'beds')
+        self.assertEqual((self.root / 'compiled').read_text().splitlines(), [
+            'check --locked --release -p gem_core -p gem_dungeon --example capture '
+            '--features gem_dungeon/look --test beds --test generation'])
+        for bad in ['--config', '--profile=debug', '../beds']:
+            self.call('preview', 'gem_core', bad, code=2)
+
     def test_isolation(self):
         for key in ['CARGO_TARGET_DIR', 'CARGO_BUILD_BUILD_DIR', 'RUSTFLAGS', 'GEM_DEBUG', 'CARGO_PROFILE_RELEASE_LTO']:
             self.call('build', 'gem_core', code=2, **{key: 'outside'})
