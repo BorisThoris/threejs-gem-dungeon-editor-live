@@ -17,6 +17,7 @@ mod forge;
 mod handbook;
 mod hud;
 mod ground_pack;
+mod locker;
 pub use ground_pack::{SET_DOWN, PUT_ON};
 mod icons;
 mod inspect;
@@ -94,7 +95,7 @@ pub struct Anchors {
 
 /// Reused every frame.
 #[derive(Default)]
-pub struct UiFrame { pub pack: Option<(usize, f32)>, pub quads: Vec<Quad>, pub map: MapImage,
+pub struct UiFrame { pub pack: Option<(usize, f32)>, pub casting: Option<(Item, u8)>, pub quads: Vec<Quad>, pub map: MapImage,
     pub screen: Screen, /// What was last chosen, or the middle of the screen when nothing was: where a pour should start from.
     pub focus: (f32, f32), pub anchors: Anchors }
 
@@ -118,9 +119,9 @@ pub enum Device { #[default] Keyboard, Pad, Touch }
 
 /// Actions that can be bound to a key, in the order the options list them.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub enum Bind { Up, Down, Left, Right, Sprint, Use, Attack, Kick, Lamp, Bar, Mark, DropKey, Inventory, Slot1, Slot2, Slot3, Slot4, NextWeapon, Power, Heavy, Quick }
+pub enum Bind { Up, Down, Left, Right, Sprint, Use, Attack, Kick, Lamp, Bar, Mark, DropKey, Inventory, Slot1, Slot2, Slot3, Slot4, NextWeapon, Power, Heavy, Quick, Throw }
 impl Bind {
-    pub const ALL: [Bind; 21] = [Bind::Up, Bind::Down, Bind::Left, Bind::Right, Bind::Sprint, Bind::Use, Bind::Attack, Bind::Kick, Bind::Lamp, Bind::Bar, Bind::Mark, Bind::DropKey, Bind::Inventory, Bind::Slot1, Bind::Slot2, Bind::Slot3, Bind::Slot4, Bind::NextWeapon, Bind::Power, Bind::Heavy, Bind::Quick];
+    pub const ALL: [Bind; 22] = [Bind::Up, Bind::Down, Bind::Left, Bind::Right, Bind::Sprint, Bind::Use, Bind::Attack, Bind::Kick, Bind::Lamp, Bind::Bar, Bind::Mark, Bind::DropKey, Bind::Inventory, Bind::Slot1, Bind::Slot2, Bind::Slot3, Bind::Slot4, Bind::NextWeapon, Bind::Power, Bind::Heavy, Bind::Quick, Bind::Throw];
 }
 
 /// Kept between sessions. The interface edits it in place; the shell saves it when `Ui::frame` says it changed.
@@ -130,7 +131,7 @@ pub struct Settings {
     /// 1 or 2: whole-pixel scales only.
     pub ui_scale: u32, pub fullscreen: bool, pub touch_controls: bool,
     /// One key code per `Bind`, as the shell numbers them.
-    pub keys: [u16; 21],
+    pub keys: [u16; Bind::ALL.len()],
     /// A chosen fitting or device. A confirmed gem can only be spent from the satchel.
     pub quick: u8, pub toggle_heavy: bool, pub assist: bool,
     /// Horizontal field of view at 16:9, in degrees, 70 to 110; how fast the view turns, 0.2 to 3, on mouse, stick and finger alike.
@@ -154,7 +155,7 @@ pub const PREFER: [&str; 3] = ["Both", "Smooth", "Sharp"];
 /// Pictures a second in a window of our own: as the screen shows them, at most so many, or as many as will go.
 pub const RATE: [&str; 6] = ["Screen", "60", "120", "144", "240", "Unlimited"];
 impl Default for Settings {
-    fn default() -> Self { Settings { volume: 0.8, music: 0.6, shake: true, flashes: true, toggle_sprint: false, captions: false, subtitles: true, high_contrast: false, ui_scale: 1, fullscreen: false, touch_controls: false, keys: [0; 21], quick: 5, toggle_heavy: false, assist: true, fov: 90., sensitivity: 1., invert_y: false, bob: true, calm: false, marks: true, wounds: Default::default(), quality: 0, sharp: 0, prefer: 0, rate: 0 } }
+    fn default() -> Self { Settings { volume: 0.8, music: 0.6, shake: true, flashes: true, toggle_sprint: false, captions: false, subtitles: true, high_contrast: false, ui_scale: 1, fullscreen: false, touch_controls: false, keys: [0; Bind::ALL.len()], quick: 5, toggle_heavy: false, assist: true, fov: 90., sensitivity: 1., invert_y: false, bob: true, calm: false, marks: true, wounds: Default::default(), quality: 0, sharp: 0, prefer: 0, rate: 0 } }
 }
 
 /// What the shell tells the interface each frame.
@@ -204,5 +205,5 @@ pub enum Action {
     Visit(usize), /// Of the page for playing with friends.
     Party(Party),
     /// From the belt into an open satchel on the floor, or back.
-    Pack(usize, usize, usize, Item), WearPack,
+    Pack(usize, usize, usize, Item), WearPack, ChooseFind(Weapon, u32), Share(gem_core::share::Share), Locker(gem_core::locker::Locker), ToLocker, Strap(Weapon),
 }

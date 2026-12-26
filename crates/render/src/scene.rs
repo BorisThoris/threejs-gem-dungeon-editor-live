@@ -594,7 +594,12 @@ impl Scene {
                         && let Some((x, y)) = w.satchel_spot(*i, j) {
                         let (at, turn) = s.pack_motion.pocket(t.id, V(x, y, gem_core::tuning::bags::BOTTOM + 0.09), f.things[*i].face, what);
                         out.body(0, what, &Body::default(), g, 0., 0., |parts, _| lying::posed(what, at, turn, parts));
-                    } else { self.lies(s, t, what, at, turn, g, far, out); }
+                    } else {
+                        self.lies(s, t, what, at, turn, g, far, out);
+                        if let Some(arm) = s.world.and_then(|w| w.satchel_arm(t.id)) {
+                            crate::pack_motion::mounted_arm(out, arm, at, turn, g);
+                        }
+                    }
                 }
                 _ => {}
             }

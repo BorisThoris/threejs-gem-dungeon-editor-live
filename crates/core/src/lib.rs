@@ -81,6 +81,8 @@ mod boughs;
 pub mod lost;
 pub mod folk;
 pub mod home;
+pub mod locker;
+pub mod share;
 pub mod asks;
 pub mod hooks;
 pub mod house;

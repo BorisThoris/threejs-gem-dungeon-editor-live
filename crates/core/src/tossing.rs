@@ -14,10 +14,19 @@ use crate::tuning::{DT, EYE_H, shards::FASTEST, tossing::*};
 use gem_matter::{Figure, GRAIN, R, Stuff, V, plan};
 
 impl World {
+    pub fn throw_slot(&self, preferred: usize) -> usize {
+        if self.player.at(preferred).is_some() { preferred }
+        else { (0..crate::tuning::bags::BELT).find(|&j| self.player.at(j).is_some()).unwrap_or(preferred) }
+    }
+
     /// What is in that place of the satchel leaves the hand. Says why not, if it does not.
     pub fn toss(&mut self, place: usize) -> String {
+        self.throw_item(place, 0)
+    }
+
+    pub fn throw_item(&mut self, place: usize, force: u8) -> String {
         if self.phase != Phase::Play { return String::new(); }
-        if let Some(said) = self.puts_in(place) { return said; }
+        if force == 0 && let Some(said) = self.puts_in(place) { return said; }
         let Some(item) = self.player.take_from(place) else { return "There is nothing there to throw.".into() };
         let (x, y, room) = (self.player.x, self.player.y, self.player.room.max(0) as usize);
         let i = self.set_down(ThingKind::Drop, x, y, room);
@@ -25,7 +34,7 @@ impl World {
         // The place in the list may have been that of one taken out of the air this very step.
         self.lost.retain(|l| l.goods() != Some(i));
         self.lying.retain(|l| l.thing != i);
-        self.leaves_hand(i);
+        self.leaves_hand(i, force);
         String::new()
     }
     /// How far off the floor is that the eyes are on. Nothing where they are not on the floor.
@@ -33,18 +42,22 @@ impl World {
     /// Whether what leaves the hand now is laid down, and not thrown.
     pub fn lays_it(&self) -> bool { self.looked_at().is_some_and(|d| d < ARM) }
     /// How something made to `f` would leave the hand now.
-    fn sends(&self, f: Figure) -> Sent {
+    fn sends(&self, f: Figure, force: u8) -> Sent {
         let (x, y) = (self.player.x, self.player.y);
         let (s, c) = self.player.face.sine_cosine();
         // No further than there is room for a hand.
         let open = |far: f32| (0..=8).rev().map(|k| far * k as f32 / 8.).find(|r| clear(&self.floor, x, y, x + c * r, y + s * r, false)).unwrap_or(0.);
         let to = self.looked_at();
-        let laid = self.lays_it();
+        let laid = force == 0 && self.lays_it();
         let out = open(if laid { to.unwrap_or(ARM).larger(FEET) } else { HAND });
         let at = (x + c * out, y + s * out);
         if laid { return Sent { at, h: LAID, v: V::default(), spin: V::default(), laid }; }
         let heft = heft_of(f);
-        let v = match to {
+        let v = if force > 0 {
+            let fast = THROWS * heft * CAST_SPEED[(force.min(3) - 1) as usize];
+            let (up, on) = (self.sim.pitch + LIFT).sine_cosine();
+            V(c * on * fast, s * on * fast, up * fast)
+        } else { match to {
             // It is up for as long as it takes to get there.
             Some(d) if d < FAR => {
                 let far = (d - out) * SHORT;
@@ -53,14 +66,14 @@ impl World {
                 V(c * far / t, s * far / t, G * t * 0.5 - HIGH / t)
             }
             _ => { let fast = THROWS * heft; let (up, on) = (self.sim.pitch + LIFT).sine_cosine(); V(c * on * fast, s * on * fast, up * fast) }
-        };
+        }};
         // It turns back on itself, and so stays about where it comes down.
         Sent { at, h: HIGH, v, spin: V(s, -c, 0.) * TURNS, laid }
     }
     /// From the player's hand to wherever they look.
-    fn leaves_hand(&mut self, i: usize) {
+    fn leaves_hand(&mut self, i: usize, force: u8) {
         let Some(f) = figure(&self.floor.things[i], &self.lore.tint) else { return };
-        let l = self.sends(f);
+        let l = self.sends(f, force);
         (self.floor.things[i].x, self.floor.things[i].y) = l.at;
         self.goods_sent(i, l.h, l.v, l.spin);
         if l.laid { return; }
@@ -70,14 +83,18 @@ impl World {
     /// The way that what is in that place of the satchel would take if it were thrown now, as grains of dust that hang in the air, and
     /// a ring of them where it first touches something. It goes by the same steps as the thing itself. Nothing is changed.
     pub fn toss_shown(&self, place: usize) -> Vec<Grain> {
+        self.throw_shown(place, 0)
+    }
+
+    pub fn throw_shown(&self, place: usize, force: u8) -> Vec<Grain> {
         let Some(item) = self.player.at(place) else { return vec![] };
         let f = look(item as usize, &self.lore.tint);
-        let (l, low, any) = (self.sends(f), side(f).h, reach(f));
+        let (l, low, any) = (self.sends(f, force), side(f).h, reach(f));
         let dust = |at: V| Grain::dust(at.0, at.1, at.2, (0., 0., 0.), Stuff::Ash, SHOWN);
         let ring = |at: V| (0..RING).map(move |k| { let (s, c) = (k as f32 * std::f32::consts::TAU / RING as f32).sine_cosine(); V(at.0 + c * ROUND, at.1 + s * ROUND, GRAIN * 0.5) });
         let mut at = V(l.at.0, l.at.1, l.h.larger(low));
         let mut all = vec![];
-        if let Some(to) = self.satchel_shown() { return to.map_or(vec![], |at| ring(V(at.0, at.1, 0.)).map(|p| dust(p + V(0., 0., crate::tuning::bags::BOTTOM))).collect()); }
+        if force == 0 && let Some(to) = self.satchel_shown() { return to.map_or(vec![], |at| ring(V(at.0, at.1, 0.)).map(|p| dust(p + V(0., 0., crate::tuning::bags::BOTTOM))).collect()); }
         if l.laid { return ring(at).map(dust).collect(); }
         let (mut v, mut g) = (l.v, self.floor.ground_at(at.0, at.1));
         for k in 1..=LONGEST {
@@ -106,3 +123,22 @@ fn reach(f: Figure) -> f32 {
 }
 /// How something leaves a hand: from where, how high over the ground, how fast and turning how.
 struct Sent { at: (f32, f32), h: f32, v: V, spin: V, laid: bool }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::{Item, tape::Given};
+
+    #[test]
+    fn charged_casts_leave_the_hand_progressively_faster() {
+        let w = World::lab(7);
+        let figure = look(Item::Bomb as usize, &w.lore.tint);
+        let casts = [1, 2, 3].map(|force| w.sends(figure, force));
+        assert!(casts.iter().all(|cast| !cast.laid));
+        assert!(casts[0].v.2.abs() < casts[1].v.2.abs() && casts[1].v.2.abs() < casts[2].v.2.abs());
+        for force in 0..=3 {
+            let i = Given::from(&Input { slot: 4, toss: true, toss_force: force, ..Default::default() }).input();
+            assert!(i.toss && i.slot == 4 && i.toss_force == force);
+        }
+    }
+}

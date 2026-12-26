@@ -258,11 +258,13 @@ fn the_stair_says_so_once_and_it_stands_by_the_next_one() {
     for seed in [3, 8, 21] {
         let mut w = World::new(seed, Delver::Vagrant);
         (w.player.items, w.player.gaps) = (ALL.to_vec(), 0);
+        w.player.weapons.push(Weapon::Caster);
         at_the_stair(&mut w);
         assert!(!w.prompt.as_ref().unwrap().text.contains("satchel"), "nothing to be said while it is worn");
         without_it(&mut w);
         let kept: Vec<Option<Item>> = places(&w)[..4].to_vec();
         let i = satchel(&w);
+        assert_eq!(w.satchel_arm(i), Some(Weapon::Caster));
         let stood: Vec<(Item, usize)> = w.satchel_holds(i).into_iter().map(|(t, k)| (Item::from_index(w.floor.things[t].n as usize).unwrap(), k)).collect();
         w.events.clear();
         let see = at_the_stair(&mut w);
@@ -275,6 +277,7 @@ fn the_stair_says_so_once_and_it_stands_by_the_next_one() {
         // A save, and the floor begun again, know of it too.
         for w in [World::resume(w.checkpoint()).expect("begun again"), World::save_unpack(&w.save_pack()).0.expect("a save"), w] {
             let i = satchel(&w);
+            assert_eq!(w.satchel_arm(i), Some(Weapon::Caster));
             let (t, s) = (&w.floor.things[i], w.floor.things.iter().find(|t| t.kind == ThingKind::Stairs && t.n < 8).unwrap());
             assert!((t.x - s.x).hypot(t.y - s.y) < 6., "seed {seed}: {} {} and the stair {} {}", t.x, t.y, s.x, s.y);
             let now: Vec<(Item, usize)> = w.satchel_holds(i).into_iter().map(|(t, k)| (Item::from_index(w.floor.things[t].n as usize).unwrap(), k)).collect();
@@ -334,4 +337,28 @@ fn the_hand_moves_real_things_between_the_belt_and_the_open_leather() {
     want.swap(0, 5);
     want.swap(2, 5);
     assert_eq!(w.player.items, want);
+}
+
+#[test]
+fn the_long_arm_stays_on_the_bag_until_it_is_worn_again() {
+    let mut w = lab(&ALL);
+    let (held, back, hip) = (Weapon::Spear, Weapon::Greatsword, Weapon::Pistol);
+    w.player.weapon = held;
+    w.player.weapons = vec![held, back, hip];
+    assert_eq!(held.sling(), None);
+    assert_eq!(w.player.slung_arms(), [Some(hip), Some(back)]);
+    let heavy = w.player.carried_kg(None);
+    bag(&mut w);
+    let i = satchel(&w);
+    assert_eq!(w.satchel_arm(i), Some(back));
+    assert!(heavy - w.player.carried_kg(w.arm_on_floor()) >= back.carry_kg());
+    assert_eq!(w.player.weapon, held);
+    assert!(!w.equip(back).is_empty());
+    step(&mut w, Input { next: true, ..Default::default() });
+    assert_eq!(w.player.weapon, hip);
+    let mut w = World::save_unpack(&w.save_pack()).0.expect("the grounded satchel saves");
+    assert_eq!(w.arm_on_floor(), Some(back));
+    bag(&mut w);
+    assert!(w.equip(back).is_empty());
+    assert_eq!(w.player.weapon, back);
 }

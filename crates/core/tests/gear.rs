@@ -327,3 +327,26 @@ fn it_says_whether_anothers_plates_patch_or_replace() {
     }
     assert!(said.contains(&true) && said.contains(&false), "{said:?}");
 }
+
+#[test]
+fn iron_plates_slow_a_delver_and_can_be_changed_while_whole() {
+    use gem_core::gear::ArmourWeight;
+    let mut light = World::lab(7);
+    light.mobs.clear();
+    light.lab_stand(6.5, 7.5);
+    let mut heavy = light.clone();
+    heavy.lab_gear(0., true, false);
+    assert_eq!(light.player.gear.armour_weight(), ArmourWeight::Light);
+    assert_eq!(heavy.player.gear.armour_weight(), ArmourWeight::Heavy);
+    let sprint = Input { mx: 1., aim: Some(0.), sprint: true, ..Default::default() };
+    for _ in 0..15 { light.step(&sprint); heavy.step(&sprint); }
+    assert!(heavy.player.x < light.player.x - 0.05);
+    heavy.lab_stand(6.5, 7.5);
+    let f = heavy.player.gear.plates.as_ref().unwrap().0;
+    assert!(heavy.lab_suit(f, 1., 7.25, 7.5));
+    for _ in 0..90 { heavy.step(&Input { aim: Some(0.), ..Default::default() }); }
+    assert!(heavy.prompt.as_ref().is_some_and(|p| p.text.starts_with("Change plates")), "{:?}", heavy.prompt);
+    heavy.step(&Input { aim: Some(0.), use_: true, ..Default::default() });
+    assert!(heavy.player.gear.plates.is_some());
+    assert!(heavy.lost.iter().any(|l| l.suit.is_some()));
+}

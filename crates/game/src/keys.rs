@@ -27,11 +27,14 @@ pub fn digit(k: KeyCode) -> Option<u8> {
 fn default_for(b: Bind) -> u16 {
     code(match b {
         Bind::Up => KeyW, Bind::Down => KeyS, Bind::Left => KeyA, Bind::Right => KeyD, Bind::Sprint => ShiftLeft, Bind::Use => KeyE, Bind::Attack => Space, Bind::Kick => KeyF,
-        Bind::Lamp => KeyQ, Bind::Bar => KeyB, Bind::Mark => KeyG, Bind::DropKey => KeyX, Bind::Inventory => KeyI, Bind::Slot1 => Digit1, Bind::Slot2 => Digit2, Bind::Slot3 => Digit3, Bind::Slot4 => Digit4, Bind::NextWeapon => KeyR, Bind::Power => KeyC, Bind::Heavy => KeyV, Bind::Quick => KeyZ,
+        Bind::Lamp => KeyQ, Bind::Bar => KeyB, Bind::Mark => KeyH, Bind::DropKey => KeyX, Bind::Inventory => KeyI, Bind::Slot1 => Digit1, Bind::Slot2 => Digit2, Bind::Slot3 => Digit3, Bind::Slot4 => Digit4, Bind::NextWeapon => KeyR, Bind::Power => KeyC, Bind::Heavy => KeyV, Bind::Quick => KeyZ, Bind::Throw => KeyG,
     }).unwrap_or(0)
 }
 /// A bind nobody has set (0) takes its default; or, if that key does something else by now, one that does nothing.
-pub fn fill(keys: &mut [u16; 21]) {
+pub fn fill(keys: &mut [u16; Bind::ALL.len()]) {
+    if keys[Bind::Throw as usize] == 0 && keys[Bind::Mark as usize] == default_for(Bind::Throw) {
+        keys[Bind::Mark as usize] = 0;
+    }
     for i in 0..keys.len() {
         if keys[i] != 0 && keys[i] as usize <= KEYS.len() { continue; }
         let own = default_for(Bind::ALL[i]);
@@ -41,7 +44,7 @@ pub fn fill(keys: &mut [u16; 21]) {
 
 /// Settings kept from when F was the lantern and Q pushed people away: the kick has F now, and the lantern Q. Only a key that
 /// nobody had chosen moves, and only where nothing else is.
-pub fn moved(keys: &mut [u16; 21]) {
+pub fn moved(keys: &mut [u16; Bind::ALL.len()]) {
     let (kick, lamp) = (Bind::Kick as usize, Bind::Lamp as usize);
     let (f, q) = (code(KeyF).unwrap_or(0), code(KeyQ).unwrap_or(0));
     if (keys[kick], keys[lamp]) == (q, f) { (keys[kick], keys[lamp]) = (f, q); }
@@ -57,21 +60,22 @@ pub fn tool(k: KeyCode, shift: bool) -> Option<Tool> {
 
 #[cfg(test)]
 mod tests {
+    use gem_ui::Bind;
     #[test]
     fn a_new_bind_does_not_double_a_key_that_is_taken() {
         use winit::keyboard::KeyCode::*;
-        let mut keys = [0; 21];
+        let mut keys = [0; Bind::ALL.len()];
         super::fill(&mut keys);
         // Saved before there was a last one, by somebody who kicks with what became its key.
         (keys[7], keys[18]) = (super::code(KeyC).unwrap(), 0);
         super::fill(&mut keys);
-        assert!((0..21).all(|i| keys[i] != 0 && !keys[..i].contains(&keys[i])), "{keys:?}");
+        assert!((0..Bind::ALL.len()).all(|i| keys[i] != 0 && !keys[..i].contains(&keys[i])), "{keys:?}");
     }
     #[test]
     fn the_kick_takes_over_the_key_of_the_shove() {
         use winit::keyboard::KeyCode::*;
         let c = |k| super::code(k).unwrap();
-        let mut new = [0; 21];
+        let mut new = [0; Bind::ALL.len()];
         super::fill(&mut new);
         assert_eq!((new[7], new[8]), (c(KeyF), c(KeyQ)));
         // As it was kept, what somebody had set for the two, and what they have now.
@@ -82,7 +86,7 @@ mod tests {
             super::moved(&mut keys);
             super::fill(&mut keys);
             assert_eq!((keys[7], keys[8]), (c(is.0), c(is.1)), "{was:?}");
-            assert!((0..21).all(|i| !keys[..i].contains(&keys[i])), "{keys:?}");
+            assert!((0..Bind::ALL.len()).all(|i| !keys[..i].contains(&keys[i])), "{keys:?}");
         }
         // F is something else by now.
         let mut keys = new;
@@ -100,12 +104,12 @@ mod tests {
     }
     #[test]
     fn every_default_is_a_different_key() {
-        let mut k = [0; 21];
+        let mut k = [0; Bind::ALL.len()];
         super::fill(&mut k);
         let mut s = k.to_vec();
         s.sort();
         s.dedup();
-        assert_eq!(s.len(), 21);
+        assert_eq!(s.len(), Bind::ALL.len());
         assert!(k.iter().all(|c| super::name(*c) != "-"));
     }
 }

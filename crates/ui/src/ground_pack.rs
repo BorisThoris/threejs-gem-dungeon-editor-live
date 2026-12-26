@@ -9,7 +9,7 @@ use gem_core::tuning::bags::{BELT, BOTTOM, DEEP, WIDE};
 
 #[derive(Default)]
 pub(crate) struct GroundPack {
-    pub(crate) bag: Option<usize>, pub(crate) age: f32, held: Option<(usize, Item)>, from: (f32, f32),
+    pub(crate) bag: Option<usize>, pub(crate) guest: bool, pub(crate) age: f32, held: Option<(usize, Item)>, from: (f32, f32),
     pressed: Option<usize>, moved: bool, selected: bool,
 }
 
@@ -22,10 +22,12 @@ const WEAR: usize = END;
 const LEAVE: usize = END + 1;
 
 impl Ui {
+    pub fn visiting_pack(&self) -> bool { self.ground.guest }
     pub fn packing(&self) -> bool { self.ground.bag.is_some() }
     pub fn leave_pack(&mut self) { self.ground = GroundPack::default(); }
     pub fn open_pack(&mut self, i: usize) { self.ground = GroundPack { bag: Some(i), ..Default::default() }; }
 
+    pub fn inspect_pack(&mut self, i: usize) { self.ground = GroundPack { bag: Some(i), guest: true, ..Default::default() }; }
     pub(crate) fn ground_pack(&mut self, ctx: &Ctx, w: &World, s: &Settings, pen: &mut Pen, acts: &mut Vec<Action>) {
         let Some(i) = self.ground.bag else { return };
         if ctx.press.back || ctx.press.pause {
@@ -34,6 +36,7 @@ impl Ui {
         }
         let touch = ctx.device == Device::Touch;
         self.status(ctx, w, s, pen, touch);
+        self.share_hint(ctx, w, s, pen);
         let hand = &mut self.ground;
         let p = ctx.press;
         let all = w.satchel_holds(i);
@@ -57,14 +60,21 @@ impl Ui {
             slots[BELT + j] = r(x - side * 0.5, y - side * 0.5, side, side);
         }
         let bh = if touch { 32. } else { 21. };
-        let wear = r(ctx.w - 88., 7., 81., bh);
-        let leave = wear.moved(0., bh + 4.);
+        let wear = if hand.guest { R::default() } else { r(ctx.w - 88., 7., 81., bh) };
+        let leave = r(ctx.w - 88., if hand.guest { 7. } else { bh + 11. }, 81., bh);
         let width = if ctx.w < 460. { 96. } else { 116. };
         let label = r(7., 7., width, 23.);
         pen.nine(Nine::Tag, label, WHITE);
         pen.icon_mid(Icon::Bag, r(label.x + 4., label.y, 13., label.h), WHITE);
         pen.line(label.pad(19., 0.), Al::Left, "Satchel", GOLD, On::Shade);
         pen.line(label.pad(6., 0.), Al::Right, &format!("{} / {}", all.len(), capacity), if full { ORANGE } else { TEXT }, On::Shade);
+
+        if let Some(arm) = w.satchel_arm(i) {
+            let name = arm.info().name;
+            let at = r(7., label.bottom() + 3., (pen.width(name) + 18.).max(width), 16.);
+            pen.nine(Nine::Tag, at, WHITE);
+            pen.line(at.pad(6., 0.), Al::Left, name, TEXT, On::Shade);
+        }
 
         let over = p.pointer.filter(|_| s.calm || hand.age >= SET_DOWN).and_then(|q| {
             if wear.has(q) { return Some(WEAR); }
@@ -78,7 +88,7 @@ impl Ui {
             hand.selected = hand.held.is_some();
             hand.from = p.pointer.unwrap_or_default();
             hand.moved = false;
-            if hand.held.is_none() { hand.held = at.and_then(|j| Some((j, items[j]?))); }
+            if !hand.guest && hand.held.is_none() { hand.held = at.and_then(|j| Some((j, items[j]?))); }
         }
         if let Some(q) = p.pointer && (q.0 - hand.from.0).hypot(q.1 - hand.from.1) > 4. { hand.moved = true; }
         let can = |from: usize, to: usize| !(from < BELT && to >= BELT && items[to].is_none() && full);
@@ -86,7 +96,10 @@ impl Ui {
         if p.up_now {
             if over == hand.pressed && over == Some(WEAR) { acts.push(Action::WearPack); }
             else if over == hand.pressed && over == Some(LEAVE) { self.leave_pack(); return; }
-            else if let Some((from, item)) = hand.held {
+            else if hand.guest && over == hand.pressed && let Some(j) = at.filter(|&j| j >= BELT) && let Some(item) = items[j] {
+                acts.push(Action::Share(gem_core::share::Share::Request(i, j - BELT, item)));
+                message = "Asked the owner".into();
+            } else if let Some((from, item)) = hand.held {
                 let quick = p.quick_move && at == Some(from);
                 let dest = if quick {
                     let mut other = if from < BELT { BELT..END } else { 0..BELT };
@@ -105,10 +118,11 @@ impl Ui {
         } else if !p.held && hand.pressed.is_some() { hand.held = None; hand.pressed = None; }
 
         for (n, button, word) in [(WEAR, wear, "Put on"), (LEAVE, leave, "Leave here")] {
+            if n == WEAR && hand.guest { continue; }
             pen.nine(if over == Some(n) { Nine::ButtonOn } else { Nine::Button }, button, WHITE);
             pen.line(button, Al::Mid, word, PALE, On::Shade);
         }
-        if !touch && bind_glyph(pen, ctx, s, Bind::Inventory, 0., 0., false) <= 17. {
+        if !hand.guest && !touch && bind_glyph(pen, ctx, s, Bind::Inventory, 0., 0., false) <= 17. {
             bind_glyph(pen, ctx, s, Bind::Inventory, wear.x + 4., wear.y + 4., true);
         }
         if hand.age < SET_DOWN && !s.calm { return; }
@@ -153,6 +167,8 @@ impl Ui {
                 pen.sprite_mid(self.art.item(item, &w.lore), ghost.moved(1., 2.), INK);
                 pen.sprite_mid(self.art.item(item, &w.lore), ghost, WHITE);
             }
+        } else if hand.guest && message.is_empty() {
+            message = at.filter(|&j| j >= BELT).and_then(|j| items[j]).map_or_else(|| "Choose a find to request".into(), |item| format!("Request {}", w.short_name(item)));
         } else if message.is_empty() {
             message = at.and_then(|j| items[j]).map(|item| crate::satchel::heading(&w.name_of(item)))
                 .unwrap_or_else(|| if touch { "Drag between satchel and belt" } else { "Drag to move or swap    Shift + click to transfer" }.into());

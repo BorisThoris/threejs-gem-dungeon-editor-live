@@ -15,7 +15,7 @@ const ROW: f32 = 17.;
 impl Bind {
     /// What the options call it.
     pub fn name(self) -> &'static str {
-        ["Walk up", "Walk down", "Walk left", "Walk right", "Run", "Use", "Attack", "Kick", "Raise or lower the lantern", "Bar a door", "Mark this room", "Drop a key, or your plates", "Satchel", "Belt, first", "Belt, second", "Belt, third", "Belt, fourth", "Next weapon", "Work ether: tap to use, hold to change", "Heavy move", "Quick action"][self as usize]
+        ["Walk up", "Walk down", "Walk left", "Walk right", "Run", "Use", "Attack", "Kick", "Raise or lower the lantern", "Bar a door", "Mark this room", "Drop a key, or your plates", "Satchel", "Belt, first", "Belt, second", "Belt, third", "Belt, fourth", "Next weapon", "Work ether: tap to use, hold to change", "Heavy move", "Quick action", "Throw: hold for force"][self as usize]
     }
 }
 
@@ -186,7 +186,7 @@ impl Ui {
                 Row::Reset => {
                     let b = r((at.x + (at.w - 150.) / 2.).round(), at.y + 6., 150., bh);
                     // The shell knows its own key codes: zeroes ask it for the layout it shipped with.
-                    if self.button(pen, RESET, b, "Put the keys back", true) { s.keys = [0; 21]; self.swapped = "Keys are as they came.".into(); }
+                    if self.button(pen, RESET, b, "Put the keys back", true) { s.keys = [0; Bind::ALL.len()]; self.swapped = "Keys are as they came.".into(); }
                 }
             }
         }

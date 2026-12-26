@@ -119,7 +119,7 @@ pub fn pad_button(b: Bind) -> PadButton {
     use PadButton::*;
     match b {
         Bind::Up | Bind::Down | Bind::Left | Bind::Right => LeftStick, Bind::Use => A, Bind::Attack => Rt, Bind::Kick => Lt, Bind::Lamp => X, Bind::Bar => B, Bind::Mark => RightHold, Bind::Power => Rb,
-        Bind::Sprint => Lb, Bind::DropKey => LeftClick, Bind::Inventory => Back, Bind::Slot1 => Up, Bind::Slot2 => Right, Bind::Slot3 => Down, Bind::Slot4 => Left, Bind::NextWeapon => Y, Bind::Heavy => YHold, Bind::Quick => BackHold,
+        Bind::Sprint => Lb, Bind::DropKey => LeftClick, Bind::Inventory => Back, Bind::Slot1 => Up, Bind::Slot2 => Right, Bind::Slot3 => Down, Bind::Slot4 => Left, Bind::NextWeapon => Y, Bind::Heavy => YHold, Bind::Quick | Bind::Throw => BackHold,
     }
 }
 
@@ -136,6 +136,7 @@ fn mouse(name: &str) -> Option<Icon> { match name { "Left mouse" => Some(Icon::M
 
 /// The button for an action on whatever the player is holding. Returns its width; `draw` false only measures.
 pub fn bind_glyph(pen: &mut Pen, ctx: &Ctx, s: &Settings, b: Bind, x: f32, y: f32, draw: bool) -> f32 {
+    if b == Bind::Throw && ctx.device != Device::Keyboard { return 0.; }
     match ctx.device {
         Device::Touch => 0.,
         Device::Pad => { let p = pad_button(b); if draw { pad_glyph(pen, x, y + 1., p) } else { pad_width(p) } }
@@ -170,6 +171,32 @@ pub fn bar(pen: &mut Pen, at: R, k: f32, c: Color) {
 }
 
 impl Ui {
+    pub(crate) fn share_hint(&self, ctx: &Ctx, w: &World, s: &Settings, pen: &mut Pen) {
+        let (words, reply) = if let Some(h) = w.share_waiting() {
+            let from = if h.bag.is_some() { h.receiver } else { h.giver };
+            let who = w.who(from).info().name;
+            let name = w.short_name(h.item);
+            (if h.bag.is_some() { format!("{who} asks for {name}") } else { format!("{who} offers {name}") }, true)
+        } else if let Some(item) = w.hand_out(w.seated()) {
+            (format!("Offering {}", w.short_name(item)), false)
+        } else if self.throw_force == 0 && self.raised.is_some() && let Some(to) = w.share_target() {
+            (format!("Release to offer to {}", w.who(to).info().name), false)
+        } else { return };
+        let width = (ctx.w - 24.).min(290.);
+        let h = pen.height(&words, width - 18.);
+        let top = if self.packing() { 45. } else { 77. };
+        let at = r((ctx.w - width) / 2., top, width, h + if reply { 27. } else { 10. });
+        pen.nine(Nine::Tag, at, WHITE);
+        pen.para(r(at.x + 9., at.y + 5., width - 18., h), Al::Mid, &words, GOLD, On::Shade);
+        if reply {
+            let y = at.y + h + 8.;
+            let use_w = bind_glyph(pen, ctx, s, Bind::Use, at.x + 13., y, true);
+            pen.line(r(at.x + use_w + 18., y, 80., 12.), Al::Left, "Accept", TEXT, On::Shade);
+            let back = if ctx.device == Device::Pad { "B  Decline" } else { "Esc  Decline" };
+            pen.line(r(at.x + width - 110., y, 97., 12.), Al::Right, back, TEXT, On::Shade);
+        }
+    }
+
     pub(crate) fn draw_hud(&mut self, ctx: &Ctx, w: &World, s: &mut Settings, pen: &mut Pen, map: &mut MapImage, acts: &mut Vec<Action>) {
         if self.packing() { return self.ground_pack(ctx, w, s, pen, acts); }
         if self.pack_exit > 0. && !ctx.press.pause && !ctx.press.inventory {
@@ -233,7 +260,7 @@ impl Ui {
             y += 17.;
         }
         if ctx.panel.is_none() {
-            let hint = if self.practice { format!("Practice. Pause to return.  {}", w.arms_hint()) } else if p.arms.beat == 0 && w.outfitter() { "Outfits in the satchel".to_owned() } else { w.arms_hint() };
+            let hint = if self.practice { format!("Practice. Pause to return.  {}", w.arms_hint()) } else if p.arms.beat == 0 && w.outfitter() { if w.depth == 0 { "Choose an outfit".to_owned() } else { "Hold for outfits".to_owned() } } else { w.arms_hint() };
             // The compass and notices own the middle. Below the compass a long name wraps beside the notice.
             let side = if tall { 98. } else { ((ctx.w - 320.) * 0.5).max(corner(ctx).w + if touch { 40. } else { 12. }) - 15. };
             let made = p.loot.get(p.weapon);
@@ -290,6 +317,16 @@ impl Ui {
         }
 
         // ---------------------------------------- top middle: which way, then whatever is trying to kill you by the clock
+        self.share_hint(ctx, w, s, pen);
+        if self.throw_force > 0 && let Some(slot) = self.raised {
+            let item = w.player.at(w.throw_slot(slot));
+            let words = item.map_or_else(|| "Belt empty".into(), |i| format!("Throw {}", w.short_name(i)));
+            let width = (pen.width(&words) + 26.).max(98.);
+            let at = r((ctx.w - width) / 2., ctx.h * 0.60, width, if item.is_some() { 26. } else { 18. });
+            pen.nine(Nine::Tag, at, WHITE);
+            pen.line(r(at.x, at.y, at.w, 15.), Al::Mid, &words, GOLD, On::Shade);
+            if item.is_some() { bar(pen, r(at.x + 8., at.bottom() - 9., at.w - 16., 5.), self.throw_force as f32 / 3., ORANGE); }
+        }
         self.compass(ctx, w, pen, r((ctx.w / 2.).round() - 66., 6., 132., 13.));
         let bw = if tall { ctx.w - 16. } else { (ctx.w - 330.).clamp(130., 240.) };
         let mut top = r(((ctx.w - bw) / 2.).round(), if tall { 118. } else { 29. }, bw, 30.);

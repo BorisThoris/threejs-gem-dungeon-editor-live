@@ -51,12 +51,17 @@ pub fn body(who: Delver, p: &Player, rev: u32) -> Body {
 }
 /// What is in their right hand, and how it is held there if it is something that was taken up.
 pub fn blade(p: &Player, rev: u32) -> (Figure, Body, Option<(V, R)>) {
-    if let (Weapon::Found, Some(k), Some((f, b))) = (p.weapon, &p.gear.piece, crate::takes::in_hand(&p.gear, rev)) { return (f, b, Some(k.grip)); }
-    let f = weapon(p.gear.like(p.weapon));
+    blade_for(p, p.weapon, rev)
+}
+
+/// The same weapon off the shoulder or hip, with exactly the wear it has in the hand.
+pub fn blade_for(p: &Player, weapon: Weapon, rev: u32) -> (Figure, Body, Option<(V, R)>) {
+    if let (Weapon::Found, Some(k), Some((f, b))) = (weapon, &p.gear.piece, crate::takes::in_hand(&p.gear, rev)) { return (f, b, Some(k.grip)); }
+    let f = p.gear.like(weapon).figure();
     // Plates and glass are no business of a blade's.
     let mut g = p.gear.clone();
     (g.plates, g.cracked) = (None, false);
-    (f, crate::gear::hand(f, (p.gear.info(p.weapon).balls == 0).then_some(p.weapon), &g, rev), None)
+    (f, crate::gear::hand(f, (p.gear.info(weapon).balls == 0).then_some(weapon), &g, rev), None)
 }
 
 /// What the arms are at, and how far through it, 0 to 1. `since`: seconds since the last blow or shot began, which goes on
