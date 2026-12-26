@@ -67,6 +67,43 @@ fn bile_eats_limestone_from_below_and_not_granite() {
     assert_eq!((eaten(Stuff::Limestone, Stuff::Bile), eaten(Stuff::Granite, Stuff::Bile), eaten(Stuff::Limestone, Stuff::Water)), (true, false, false));
 }
 
+#[test]
+fn bile_reaches_limestone_in_a_wall_of_other_rock() {
+    let mut w = World::lab_walls(5, Biome::Stone, 1);
+    w.lab_blocks_out(7, 8, 9., 10.);
+    let wall = w.floor.walls.of.iter_mut().find(|w| (w.x, w.y) == (7, 8)).unwrap();
+    let b = wall.blocks.iter_mut().find(|b| b.from[0] == 7 * gem_core::bond::TILE as i16 && b.span().0 < gem_core::tuning::masonry::LAPS).unwrap();
+    let key = b.key;
+    b.of = Stuff::Limestone;
+    assert!(!bank::eats(Stuff::Bile, wall.of));
+    (w.player.x, w.player.y) = (4.5, 4.5);
+    w.lab_pour(Stuff::Bile, 6.7, 8.5);
+    go(&mut w, &Input::default(), 2.);
+    let wall = w.floor.walls.at(7, 8).unwrap();
+    assert!(wall.blocks.iter().any(|b| b.key == key && b.sound() < 1.), "the pool touches limestone below a resistant bed");
+    assert!(wall.blocks.iter().filter(|b| b.of == Stuff::Stone).all(|b| b.sound() == 1.));
+}
+
+#[test]
+fn fire_reaches_coal_in_a_wall_of_other_rock() {
+    let mut f = World::lab_walls(1, Biome::Stone, 1).floor;
+    f.depth = 2;
+    f.soil = vec![land::Soil::Rock; f.tiles.len()];
+    let mut w = World::lab_on(f);
+    w.mobs.clear();
+    w.building.weak.clear();
+    (w.player.x, w.player.y) = (4.5, 4.5);
+    assert!(w.wall_gives(7, 8) && w.floor.walls.at(7, 8).is_none());
+    assert_eq!(w.floor.faced((8 * w.floor.w + 7) as usize), Stuff::Slate);
+    w.lab_pour(Stuff::Oil, 6.7, 8.5);
+    w.lab_light_only(6.7, 8.5);
+    assert!(w.fires.iter().any(|f| (f.x, f.y) == (6, 8)), "oil at the foot of the wall catches");
+    go(&mut w, &Input::default(), 2.);
+    let wall = w.floor.walls.at(7, 8).expect("coal is within the reach of the fire");
+    assert!(wall.blocks.iter().any(|b| b.of == Stuff::Coal && b.sound() < 1.), "the exposed coal burns");
+    assert!(wall.blocks.iter().filter(|b| b.of == Stuff::Slate).all(|b| b.sound() == 1.));
+}
+
 /// Lime is burnt in no fire but that of coal, and that goes on when oil is long out.
 #[test]
 fn coal_burns_long_and_hot() {

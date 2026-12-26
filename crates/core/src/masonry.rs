@@ -185,6 +185,11 @@ impl Into {
     /// How deep it reaches into a tile, at the least of the two ways.
     fn deep(&self, x: i32, y: i32) -> i32 { [x, y].iter().enumerate().map(|(k, t)| (self.to[k] as i32).smaller(t * TILE + TILE) - (self.from[k] as i32).larger(t * TILE)).min().unwrap_or(0) }
     fn span(&self) -> (f32, f32) { (self.from[2] as f32 * GRAIN, self.to[2] as f32 * GRAIN) }
+    /// Another block lies between this one and the exposed side.
+    fn behind(&self, other: &Into, k: usize, on: bool) -> bool {
+        (if on { other.from[k] >= self.to[k] } else { other.to[k] <= self.from[k] })
+            && [1 - k, 2].iter().all(|i| other.from[*i] < self.to[*i] && other.to[*i] > self.from[*i])
+    }
 }
 
 impl Wall {
@@ -904,33 +909,50 @@ impl World {
         let far = |a: usize, b: usize| { let (a, b) = (&self.floor.walls.of[a], &self.floor.walls.of[b]); ((a.x - b.x) as f32).hypotenuse((a.y - b.y) as f32) };
         all.iter().copied().filter(|&(n, s)| !all.iter().any(|&(m, t)| m != n && (t > s || t == s && m < n) && far(n, m) < TOGETHER)).collect()
     }
+    /// Keep a wall only if a block within reach could react. Asking about an inert wall does not touch it.
+    fn wall_reacts(&mut self, x: i32, y: i32, top: f32, reacts: impl Fn(Stuff) -> bool) -> Option<usize> {
+        if self.floor.walls.nth(x, y).is_some() { return Some(self.wall_laid(x, y)); }
+        let had = std::mem::take(&mut self.floor.walls.laid);
+        let f = &self.floor;
+        let mut yard = Yard::with(f, had);
+        let any = yard.reach(x, y).iter().filter(|s| s.from[2] as f32 * GRAIN < top).any(|s| {
+            match f.walls.at(s.x, s.y) {
+                Some(w) => w.block(s.key).is_some_and(|b| b.there && reacts(b.of)),
+                None => reacts(f.stone_stuff(s)),
+            }
+        });
+        self.floor.walls.laid = yard.laid;
+        any.then(|| self.wall_laid(x, y))
+    }
     /// Flames eat what burns of a wall beside them, the near side first, as high as they reach; what is eaten is ash.
     pub(crate) fn walls_burn(&mut self) {
         if !self.sim.beat.is_multiple_of(BURNS_EVERY) { return; }
         for (x, y) in self.fires.iter().map(|f| (f.x, f.y)).collect::<Vec<_>>() { for s in SIDES {
             let (bx, by) = (x + s.0, y + s.1);
             if !self.wall_gives(bx, by) || self.building.weak_at(bx, by).is_some() { continue; }
-            let of = self.floor.faced((by * self.floor.w + bx) as usize);
-            if of.row().tinder <= 0. { continue; }
-            let n = self.wall_laid(bx, by);
             let top = self.floor.ground_at(x as f32 + 0.5, y as f32 + 0.5) + FLAME;
-            let (mut ash, mut wears) = (vec![], 0);
+            let Some(n) = self.wall_reacts(bx, by, top, |of| of.row().tinder > 0.) else { continue };
+            let (mut ash, mut wears, mut hurt) = (vec![], 0, false);
             // Of those one behind the other the one the flame is at.
             let side = (SIDES.iter().position(|q| *q == s).unwrap_or(0) + 2) % 4;
             let ((k, on), all) = (axis(side), self.wall_into(n));
             for (m, j, b) in all.iter().filter(|b| b.2.span().0 < top) {
-                let before = |o: &Into| (if on { o.from[k] >= b.to[k] } else { o.to[k] <= b.from[k] }) && [1 - k, 2].iter().all(|i| o.from[*i] < b.to[*i] && o.to[*i] > b.from[*i]);
-                if all.iter().any(|o| before(&o.2)) { continue; }
+                let of = self.floor.walls.of[*m].blocks[*j].of;
+                let tinder = of.row().tinder;
+                if tinder <= 0. || all.iter().any(|o| b.behind(&o.2, k, on)) { continue; }
                 // What is wet has to dry before it burns, and what is charred through already keeps the flame from the rest.
                 let (along, z) = ((b.from[1 - k] as f32 + b.to[1 - k] as f32) / 2. * GRAIN - [bx, by][1 - k] as f32, (b.span().0 + b.span().1.smaller(top)) / 2.);
                 let burns = self.face_damp(of, (bx, by), side, along, z).burns(of) * (1. - crate::tuning::faces::SHIELDS * self.face_level(crate::traces::Trace::Char, (bx, by), side, along, z) as f32 / 255.);
+                if burns <= 0. { continue; }
                 let b = &mut self.floor.walls.of[*m].blocks[*j];
                 let was = b.worn();
-                b.sound -= b.of.row().tinder * burns * BURNS * BURNS_EVERY as f32 * DT;
+                b.sound -= tinder * burns * BURNS * BURNS_EVERY as f32 * DT;
+                hurt = true;
                 wears += (b.worn() != was) as u32;
                 if b.sound <= 0. { ash.push((*m, *j)); }
                 self.floor.walls.moves(*m);
             }
+            if !hurt { continue; }
             self.floor.walls.wears += wears;
             self.floor.walls.of[n].busy = true;
             self.wall_eaten(bx, by, ash);
@@ -957,30 +979,27 @@ impl World {
         for (x, y, s) in wet { for d in SIDES {
             let (bx, by) = (x + d.0, y + d.1);
             if self.pools.on(x, y, |o| o == s) < BITES || !self.wall_gives(bx, by) || self.building.weak_at(bx, by).is_some() { continue; }
-            let of = self.floor.faced((by * self.floor.w + bx) as usize);
-            if !gem_matter::bank::eats(s, of) { continue; }
-            let n = self.wall_laid(bx, by);
             let top = self.floor.ground_at(x as f32 + 0.5, y as f32 + 0.5) + LAPS;
-            let (mut gone, mut bitten) = (vec![], false);
+            let Some(n) = self.wall_reacts(bx, by, top, |of| gem_matter::bank::eats(s, of)) else { continue };
+            let (mut gone, mut bitten) = (vec![], [false; Stuff::ALL.len()]);
             let (k, on) = axis((SIDES.iter().position(|q| *q == d).unwrap_or(0) + 2) % 4);
             let all = self.wall_into(n);
             for (m, j, b) in all.iter().filter(|b| b.2.span().0 < top) {
-                let before = |o: &Into| (if on { o.from[k] >= b.to[k] } else { o.to[k] <= b.from[k] }) && [1 - k, 2].iter().all(|i| o.from[*i] < b.to[*i] && o.to[*i] > b.from[*i]);
-                if all.iter().any(|o| before(&o.2)) { continue; }
+                let of = self.floor.walls.of[*m].blocks[*j].of;
+                if !gem_matter::bank::eats(s, of) || all.iter().any(|o| b.behind(&o.2, k, on)) { continue; }
                 let b = &mut self.floor.walls.of[*m].blocks[*j];
-                if !gem_matter::bank::eats(s, b.of) { continue; }
                 b.sound -= DISSOLVES * BURNS_EVERY as f32 * DT;
-                bitten = true;
+                bitten[of as usize] = true;
                 if b.sound <= 0. { gone.push((*m, *j)); }
                 self.floor.walls.moves(*m);
             }
-            if !bitten { continue; }
+            if !bitten.contains(&true) { continue; }
             self.floor.walls.wears += 1;
             self.floor.walls.of[n].busy = true;
             self.pools.drain(x, y, BITES, |o| o == s);
             let (fx, fy) = (x as f32 + 0.5 + d.0 as f32 * 0.4, y as f32 + 0.5 + d.1 as f32 * 0.4);
             self.steam(fx, fy);
-            self.came(s, of, fx, fy);
+            for (of, hit) in Stuff::ALL.into_iter().zip(bitten) { if hit { self.came(s, of, fx, fy); } }
             self.wall_eaten(bx, by, gone);
         } }
     }
