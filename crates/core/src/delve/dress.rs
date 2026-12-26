@@ -615,7 +615,13 @@ impl Dresser<'_> {
                     let i = self.at(x, y);
                     self.p.f.tiles[i] == Tile::Water && !self.taken[i] && !self.solid(i) && self.door2(r, x, y) >= 9
                 }).max_by_key(|&(x, y)| self.door2(r, x, y));
-                if let Some((x, y)) = wet { self.mob(MobKind::Toad, r, x, y); left -= 1; }
+                // A pool may dry up. Moss and cistern rooms still shelter toads in their dampest corners.
+                let shelter = || {
+                    if !matches!(self.p.f.rooms[r].biome, Biome::Moss | Biome::Cistern) { return None; }
+                    self.floor(r).into_iter().filter(|&(x, y)| self.free(r, x, y) && !self.kept[self.at(x, y)] && self.door2(r, x, y) >= 9)
+                        .max_by_key(|&(x, y)| (self.p.f.nature.at(x as f32 + 0.5, y as f32 + 0.5, crate::nature::Bent::Wet) * 255.) as u8)
+                };
+                if let Some((x, y)) = wet.or_else(shelter) { self.mob(MobKind::Toad, r, x, y); left -= 1; }
             }
         }
 

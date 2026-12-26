@@ -276,11 +276,13 @@ fn there_is_as_much_of_everything_as_there_was() {
     ];
     // Ore is rare on the first floor. Retain all 2000 seeds for it and barrel contents.
     let (by, live) = population(400, 2000);
+    let mut drift = vec![];
     for (k, were, within) in WERE { for (d, was) in were.into_iter().enumerate() {
         let is = by[d].get(k).copied().unwrap_or(0.);
         println!("{k:14} depth {}: {is:.3}, and was {was:.3}", d + 1);
-        assert!((is / was - 1.).abs() < within, "{k} at depth {}: {is:.3}, and was {was}", d + 1);
+        if !((is / was - 1.).abs() < within) { drift.push(format!("{k} at depth {}: {is:.3}, and was {was}", d + 1)); }
     } }
+    assert!(drift.is_empty(), "{}", drift.join("\n"));
     // Over all three there are enough of them to be stricter.
     let made: f64 = by.iter().map(|b| b["made"]).sum();
     assert!((made / 3.762 - 1.).abs() < 0.04, "{made:.3} rooms made of something to a run, and there were 3.762");

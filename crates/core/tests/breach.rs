@@ -147,17 +147,22 @@ fn what_lies_on_it_falls_and_is_found() {
     let above = of(&mut w, 1).unwrap();
     let below = { let mut b = w.clone(); b.lab_goes(2); of(&mut b, 2).unwrap() };
     let mut high = 0f32;
+    // A gem can bounce off the lip and start falling after the player.
+    // Observe it for the entire settling interval, including those last three seconds.
+    let mut see = |w: &mut World| {
+        if let Some(h) = w.place_within(PlaceId::of(2, 0), |w| w.lost.iter().filter(|l| l.goods().is_some()).map(|l| l.at.2 + w.floor.ground_at(l.at.0, l.at.1) - w.floor.ground[w.floor.idx(l.at.0, l.at.1)]).fold(0., f32::max)) { high = high.max(h); }
+    };
     let had = w.floor.things.len();
     let mut after = 0;
     for _ in 0..60 * 40 {
         // Whoever fell goes on looking: it may come down after them.
         let fell = if after > 0 { w.events.clear(); w.step(&Input::default()); true } else { goes_at_it(&mut w).is_some() };
-        if let Some(h) = w.place_within(PlaceId::of(2, 0), |w| w.lost.iter().filter(|l| l.goods().is_some()).map(|l| l.at.2 + w.floor.ground_at(l.at.0, l.at.1) - w.floor.ground[w.floor.idx(l.at.0, l.at.1)]).fold(0., f32::max)) { high = high.max(h); }
+        see(&mut w);
         if fell { after += 1; }
         if after > 60 { break; }
     }
     assert_eq!(w.depth, 2, "somebody fell");
-    for _ in 0..60 * 3 { w.events.clear(); w.step(&Input::default()); }
+    for _ in 0..60 * 3 { w.events.clear(); w.step(&Input::default()); see(&mut w); }
     // From the floor it lay on, and that is over the roof of the room below, not under it.
     let roof = w.links().holes.iter().map(|h| { let l = w.links().lie(PlaceId::of(2, 0)); let q = l.under(h.x, h.y); let f = &w.floor; let i = (q.1 * f.w + q.0) as usize; [(-1, 0), (1, 0), (0, -1), (0, 1)].iter().map(|d| (i as i32 + d.0 + d.1 * f.w) as usize).filter(|j| f.tiles[*j].open()).map(|j| f.ceil[j] - f.ground[j]).fold(f32::INFINITY, f32::min) }).fold(f32::INFINITY, f32::min);
     assert!(high > roof, "it is seen falling: {high} over the floor, whatever is heaped there, under a roof {roof} high");
