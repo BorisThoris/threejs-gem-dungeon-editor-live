@@ -478,6 +478,15 @@ mod tests {
         }
     }
 
+    /// The smallest dusting has its own depth bit. A cleared print may have litter in the
+    /// packing bits, but no depth, even when wet and surrounded by a bank.
+    #[test]
+    fn snow_contact_keeps_the_last_flake_and_a_bare_print_apart() {
+        let leaves = Fallen { deep: 255, hue: 3 };
+        let row = [255, 1, 0, 255].map(|deep| on_open(Flakes { deep, wet: 128, packed: 64 }, leaves));
+        assert_eq!(row, [(0xf9, 0), (0x19, 0), (0x0b, 3), (0xf9, 0)]);
+    }
+
     /// Snow is there to be seen where nothing else lies, and gives way to what does.
     #[test]
     fn snow_is_on_the_card_and_a_pool_goes_over_it() {
