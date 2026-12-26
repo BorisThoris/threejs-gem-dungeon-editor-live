@@ -285,7 +285,8 @@ fn ready_shield(world: &mut gem_core::World, left: bool) {
 ///     cage SEED Iron|Wood|Ice (on a real floor from here on, before an alcove behind bars of that; says where they and the pan are)
 ///     joist SEED LEFT BURNT (on a real floor from here on, under a joist of which so much is left where it is thinnest, 0 to 1, and so much went up in flames; what is too little breaks)
 ///     thin SEED (on a real floor from here on, before its first thin ground)
-///     stain Brittle|Frost|Char|Rust|Eaten 0.8 (everybody, and furniture nearer than three tiles, as if that had been done to them) | thing Crate|Barrel|Table|Statue|Urn|Spikes X Y
+///     stain Brittle|Frost|Char|Rust|Eaten 0.8 (everybody, and furniture nearer than three tiles, as if that had been done to them)
+///     thing KIND X Y [FACE] (Crate, Barrel, Table, Brazier, Statue, Urn, Dart, Ward, Font, Sac, Bomb, Spikes or Banner. FACE is in radians, 0 east and π/2 south.)
 ///     soak Water|Oil|Blood|Bile X Y [H] (what stands there, up to that height) | dry X Y [H] | freeze X Y [H] | leaf X Y (a door that stands by itself)
 ///     secret SEED hollow|flame|Slip|ice|iron|crystal|gold|Statue|Pillar|Crate|Barrel|Charred|Bled|Disarmed|Eaten|Dug (on a real floor from here on, before the first of those) | odd SEED evening|mousehole|bakery|snore|cupboard|lake|kitchen|supper|queue|brittle|cloud|exchange|tabletop (the same with one of those, finished or not) | stand F S (F forward and S to the right of where one stands)
 ///     writing SEED DEPTH (before the first writing on that floor) | speak STUFF (before the smith, after that ended somebody); `use` for the words
@@ -446,7 +447,7 @@ fn lab(s: &mut Studio, dir: &str, text: &str) {
                 assert!(world.lab_damp(deed, n(k), n(k + 1), 0.7, high) > 0, "nothing stands there: {line:?}");
             }
             "leaf" => world.lab_leaf(n(1), n(2)),
-            "thing" => { use gem_core::map::ThingKind::*; let k = [Crate, Barrel, Table, Brazier, Statue, Urn, Dart, Ward, Font, Sac, Bomb, Spikes].into_iter().find(|k| format!("{k:?}") == w[1]).expect("a thing"); let t = world.floor.add_thing(k, n(2), n(3), 0); t.on = k == Brazier; let i = t.id; if k == Spikes { world.frame_for(i); } }
+            "thing" => { use gem_core::map::ThingKind::*; let k = [Crate, Barrel, Table, Brazier, Statue, Urn, Dart, Ward, Font, Sac, Bomb, Spikes, Banner].into_iter().find(|k| format!("{k:?}") == w[1]).expect("a thing"); let t = world.floor.add_thing(k, n(2), n(3), 0); t.on = k == Brazier; if w.len() > 4 { t.face = n(4); } let i = t.id; if k == Spikes { world.frame_for(i); } }
             "till" => { mode = Some(w[1].to_string()); secs = 20.; }
             "roll" if w.len() < 3 => { rolling = true; if reel.is_none() { reel = Some(Reel::new(s, &format!("{dir}/{}.mp4", w[1]), 60.)); } }
             "rest" => rolling = false,
