@@ -64,6 +64,7 @@ pub(crate) fn hue(is: Is, damp: f32, tone: f32) -> Rgb {
         Is::Stone => wet(pair(palette::ROCK), 0.4),
         Is::Earth => wet(pair(palette::PATH), 0.6),
         Is::Black => mix([0.012, 0.010, 0.010], [0.045, 0.040, 0.038], tone),
+        Is::Rock(bed, stuff) => rock_hue(bed, stuff, damp, tone),
     }
 }
 pub(crate) fn byte(v: f32) -> u8 { let v = v.clamp(0., 1.); ((if v <= 0.0031308 { v * 12.92 } else { 1.055 * v.powf(1. / 2.4) - 0.055 }) * 255.).round() as u8 }
@@ -270,8 +271,9 @@ fn write(sides: &mut [Vec<[u8; 4]>; 2], (u, v): (usize, usize), c: Rgb, high: i8
     sides[1][k] = [lean(across), lean(along), (high as i32 + 64).clamp(0, 255) as u8, lives];
 }
 /// The colour of a bed of the hill, by how damp it is and how light of its kind, 0 to 1.
-fn rock(chunk: Chunk) -> Rgb {
-    let (dark, pale) = match (chunk.stuff, chunk.of) {
+fn rock(chunk: Chunk) -> Rgb { rock_hue(chunk.of, chunk.stuff, chunk.damp as f32 / 15., chunk.tone as f32 / 7.) }
+fn rock_hue(bed: Bed, stuff: Stuff, damp: f32, tone: f32) -> Rgb {
+    let (dark, pale) = match (stuff, bed) {
         (Stuff::Iron, _) => ([48, 41, 38], [127, 108, 99]),
         (Stuff::Gold, _) => ([107, 73, 22], [210, 161, 67]),
         (Stuff::Gem, _) => ([40, 96, 101], [116, 196, 198]),
@@ -280,7 +282,7 @@ fn rock(chunk: Chunk) -> Rgb {
         (_, Bed::Slate) => ([32, 36, 46], [92, 99, 114]), (_, Bed::Coal) => ([10, 10, 13], [42, 42, 48]), (_, Bed::Granite) => ([62, 57, 60], [160, 149, 146]),
     };
     let light = |c: [u8; 3]| c.map(|v| { let v = v as f32 / 255.; if v <= 0.04045 { v / 12.92 } else { ((v + 0.055) / 1.055).powf(2.4) } });
-    mix(light(dark), light(pale), chunk.tone as f32 / 7.).map(|v| v * (1. - 0.5 * chunk.damp as f32 / 15.))
+    mix(light(dark), light(pale), tone).map(|v| v * (1. - 0.5 * damp))
 }
 /// How many rows of cells of the page that is, with one free between them and whatever comes after.
 pub(crate) fn rows(texels: usize) -> usize { if texels == 0 { 0 } else { texels.div_ceil(N) + 1 } }

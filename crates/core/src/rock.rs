@@ -32,13 +32,33 @@ pub struct Chunk { pub of: Bed, pub stuff: Stuff, pub high: i8, pub tone: u8, pu
 pub struct Breaks { pub sheets: f32, pub told: f32, pub joint: f32, pub gapes: f32, pub faces: f32, pub specks: f32 }
 
 /// The rock about one tile, with what has been asked of the beds.
-struct Mass<'a> { f: &'a Floor, layers: &'a Layers, seed: u32, columns: BTreeMap<(i32, i32), Vec<Run>>, /// From which cell to which it is asked.
+pub(crate) struct Mass<'a> { origin: [i32; 3], layers: &'a Layers, seed: u32, columns: BTreeMap<(i32, i32), Vec<Run>>, /// From which cell to which it is asked.
     from: i32, to: i32 }
-impl Mass<'_> {
+impl<'a> Mass<'a> {
+    pub(crate) fn new(f: &'a Floor, low: f32, high: f32) -> Self {
+        let scale = CELLS as f32;
+        Self { origin: f.rock_origin(), layers: f.layers.get_or_init(|| Layers::new(f.seed)), seed: f.seed ^ 0x40c, columns: BTreeMap::new(),
+            from: (low * scale).floor() as i32 - 2, to: (high * scale).ceil() as i32 + 2 }
+    }
+
+    pub(crate) fn ground(f: &'a Floor, corners: [f32; 4]) -> Self {
+        let (low, high) = corners.into_iter().fold((f32::MAX, f32::MIN), |(low, high), z| (low.smaller(z), high.larger(z)));
+        Self::new(f, low, high)
+    }
+
+    /// The exposed material of a horizontal lump, drawn at the same height as the ground.
+    pub(crate) fn exposed(&mut self, u: i32, v: i32, z: f32) -> Chunk {
+        let l = LUMPS as f32;
+        let p = [(u as f32 + 0.5) / l, (v as f32 + 0.5) / l, below(z)];
+        let is = self.lies(p);
+        self.chunk(u, v, z * l, is)
+    }
+
+
     /// Which bed is at a lump. A floor hangs with its way in under the gate, and about as deep as `DOWN` says.
     fn lies(&mut self, p: [f32; 3]) -> Lies {
         let [x, y, z] = rock_cells(p);
-        let [ax, ay, down] = self.f.rock_origin();
+        let [ax, ay, down] = self.origin;
         let (layers, from, to) = (&self.layers, self.from, self.to);
         let runs = self.columns.entry((x, y)).or_insert_with(|| layers.column(x + ax, y + ay, from + down, to + down));
         runs.iter().find(|r| (r.low..r.high).contains(&(z + down))).map_or(runs[0].is, |r| r.is)
@@ -118,8 +138,7 @@ impl Floor {
             .filter(|j| self.tiles[*j] == Tile::Water).map(|j| self.ground[j] - SUNK).reduce(Alike::larger);
         // What runs in the ground there sweats out of it.
         let sweats = (self.nature.at(x as f32 + 0.5, y as f32 + 0.5, Bent::Wet) - SWEATS).larger(0.) / (1. - SWEATS);
-        let (from, to) = if side < ROOF { (low, low + high) } else { lies.iter().fold((i32::MAX, i32::MIN), |(a, b), z| (a.smaller((z * l).floor() as i32), b.larger((z * l).ceil() as i32))) };
-        let mut mass = Mass { f: self, layers: self.layers.get_or_init(|| Layers::new(self.seed)), seed: self.seed ^ 0x40c, columns: BTreeMap::new(), from: from.div_euclid(LUMPS / 4) - 1, to: to.div_euclid(LUMPS / 4) + 2 };
+        let mut mass = if side < ROOF { Mass::new(self, low as f32 / l, (low + high) as f32 / l) } else { Mass::ground(self, lies) };
         (0..high * LUMPS).map(|k| {
             let (i, j) = (k % LUMPS, k / LUMPS);
             let up = (low + j) as f32 + 0.5;
@@ -129,14 +148,17 @@ impl Floor {
             let (a, b, z) = (u as f32 / l, v as f32 / l, w / l);
             let half = 0.5 / l;
             let inside = 0.5 / CELLS as f32;
-            let p = match side {
-                0 => [a + inside, b + half, z], 1 => [a + half, b + inside, z],
-                2 => [a - inside, b + half, z], 3 => [a + half, b - inside, z],
-                ROOF => [a + half, b + half, z + inside],
-                _ => [a + half, b + half, z - inside],
+            let mut b = if side == GROUND {
+                mass.exposed(u, v, z)
+            } else {
+                let p = match side {
+                    0 => [a + inside, b + half, z], 1 => [a + half, b + inside, z],
+                    2 => [a - inside, b + half, z], 3 => [a + half, b - inside, z],
+                    _ => [a + half, b + half, z + inside],
+                };
+                let is = mass.lies(p);
+                mass.chunk(u, v, w, is)
             };
-            let is = mass.lies(p);
-            let mut b = mass.chunk(u, v, w, is);
             let soaked = water.map_or(0., |z| (1. - (w / l - z) / CLIMBS).clamp(0., 1.));
             b.damp = b.damp.larger((sweats.larger(soaked).clamp(0., 1.) * 15.).round() as u8);
             b
@@ -162,3 +184,6 @@ impl Floor {
 }
 
 fn rock_cells(p: [f32; 3]) -> [i32; 3] { p.map(|x| (x * CELLS as f32).floor() as i32) }
+
+/// The middle of the geological cell immediately below the surface.
+fn below(z: f32) -> f32 { ((z * CELLS as f32).ceil() - 0.5) / CELLS as f32 }

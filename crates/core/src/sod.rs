@@ -9,6 +9,7 @@ use gem_matter::same::Alike;
 use crate::green::{Sort, Tuft};
 use crate::land::{SUNK, Soil, dice, lumps, rise};
 use crate::map::{Floor, Tile};
+use crate::rock::{Chunk, Mass};
 use crate::state::World;
 use crate::tuning::sod::*;
 use gem_matter::Stuff;
@@ -23,9 +24,10 @@ pub enum Is { #[default] Earth, Sand, Stone, /// Grass, down to its foot.
     Fern, /// And what grows in the wet.
     Rush, /// Leaves of other years.
     Litter, /// What a fire left of what stood there.
-    Black }
+    Black, /// A bed exposed at the surface and what occupies it.
+    Rock(crate::layers::Bed, Stuff) }
 impl Is {
-    pub fn stuff(self) -> Stuff { match self { Is::Earth => Stuff::Earth, Is::Sand => Stuff::Sand, Is::Stone => Stuff::Stone, Is::Grass | Is::Fern | Is::Rush | Is::Litter => Stuff::Leaf, Is::Black => Stuff::Ash } }
+    pub fn stuff(self) -> Stuff { match self { Is::Earth => Stuff::Earth, Is::Sand => Stuff::Sand, Is::Stone => Stuff::Stone, Is::Grass | Is::Fern | Is::Rush | Is::Litter => Stuff::Leaf, Is::Black => Stuff::Ash, Is::Rock(_, stuff) => stuff } }
     /// Whether it is alive.
     pub fn green(self) -> bool { matches!(self, Is::Grass | Is::Fern | Is::Rush) }
 }
@@ -33,6 +35,9 @@ impl Is {
 /// it was laid down, how old it is or how it lies. `damp`: 0 to 15.
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
 pub struct Lump { pub is: Is, pub high: i8, pub tone: u8, pub damp: u8 }
+impl From<Chunk> for Lump {
+    fn from(c: Chunk) -> Self { Self { is: Is::Rock(c.of, c.stuff), high: c.high, tone: c.tone, damp: c.damp } }
+}
 
 fn part(k: f32) -> f32 { k - k.floor() }
 /// A stone lying in the ground: its middle, half as long and half as broad as it is, which way it lies, how high it is, how light.
@@ -48,7 +53,7 @@ impl Lying {
 /// All that has to be known of a tile and those beside it before its lumps can be told.
 struct Here<'a> { f: &'a Floor, tufts: &'a [Tuft], x: i32, y: i32, i: usize, seed: u32, lies: [f32; 4], /// How damp it is at its corners, by what grows there.
     damp: [f32; 4], /// Where water stands near by, if any does.
-    water: Option<f32>, stones: Vec<Lying> }
+    water: Option<f32>, stones: Vec<Lying>, rock: Option<Mass<'a>> }
 
 impl Floor {
     /// Ground nobody laid, open or on top of rock: what `sod` is about.
@@ -67,7 +72,8 @@ impl Floor {
     /// The lumps in a face of a tile that is solid, or under one that is open: `high` rows of them, the lowest first, from `low` on, counted from
     /// the height of nought. `side`: 0 it looks west, 1 north, 2 east, 3 south, and 4 down, where rows go south.
     pub fn sod_face(&self, x: i32, y: i32, side: usize, low: i32, high: i32, soil: Soil) -> Vec<Lump> {
-        let h = Here { f: self, tufts: &[], x, y, i: (y * self.w + x) as usize, seed: self.seed ^ 0x50d, lies: [0.; 4], damp: [DAMP; 4], water: None, stones: vec![] };
+        if soil == Soil::Rock { return self.rock_face(x, y, side, low, high).into_iter().map(Lump::from).collect(); }
+        let h = Here { f: self, tufts: &[], x, y, i: (y * self.w + x) as usize, seed: self.seed ^ 0x50d, lies: [0.; 4], damp: [DAMP; 4], water: None, stones: vec![], rock: None };
         (0..high * LUMPS).map(|k| {
             let (i, j) = (k % LUMPS, k / LUMPS);
             let (u, v, z) = match side { 0 => (x * LUMPS, y * LUMPS + i, low + j), 1 => (x * LUMPS + i, y * LUMPS, low + j), 2 => ((x + 1) * LUMPS, y * LUMPS + i, low + j), 3 => (x * LUMPS + i, (y + 1) * LUMPS, low + j), _ => (x * LUMPS + i, y * LUMPS + j, low) };
@@ -88,7 +94,7 @@ impl Floor {
     /// the floor, if anything does.
     pub fn sod(&self, x: i32, y: i32, more: i32, tufts: &[Tuft]) -> Vec<Lump> {
         if x < 0 || y < 0 || x >= self.w || y >= self.h || !self.is_land() || !self.grown((y * self.w + x) as usize) && !self.turfed(x, y) && self.tiles[(y * self.w + x) as usize] != Tile::Water { return vec![]; }
-        let h = Here::of(self, tufts, x, y);
+        let mut h = Here::of(self, tufts, x, y);
         (-more..LUMPS + more).flat_map(|j| (-more..LUMPS + more).map(move |i| (i, j))).map(|(i, j)| h.lump(i, j)).collect()
     }
 }
@@ -102,7 +108,9 @@ impl<'a> Here<'a> {
         let damp = f.damp_round(tufts, x, y);
         let water = (-WET_FROM..=WET_FROM).flat_map(|b| (-WET_FROM..=WET_FROM).map(move |a| (x + a, y + b))).filter(|p| on(p.0, p.1)).map(|p| (p.1 * f.w + p.0) as usize)
             .filter(|j| f.tiles[*j] == Tile::Water).map(|j| f.ground[j] - SUNK).reduce(Alike::larger);
-        let mut h = Here { f, tufts, x, y, i, seed: f.seed ^ 0x50d, lies, damp, water, stones: vec![] };
+        let rock = (f.soil[i] == Soil::Rock && f.tiles[i] != Tile::Water).then(|| Mass::ground(f, lies));
+        let mut h = Here { f, tufts, x, y, i, seed: f.seed ^ 0x50d, lies, damp, water, stones: vec![], rock };
+        if h.rock.is_some() { return h; }
         // Those that reach in from beside it as well.
         for b in -1..=1 { for a in -1..=1 { if on(x + a, y + b) { h.lie(x + a, y + b); } } }
         h
@@ -131,10 +139,11 @@ impl<'a> Here<'a> {
         let j = (b * self.f.w + a) as usize;
         if self.f.grown(j) && self.f.tiles[j].open() { j } else { self.i }
     }
-    fn lump(&self, i: i32, j: i32) -> Lump {
+    fn lump(&mut self, i: i32, j: i32) -> Lump {
         let (u, v) = (self.x * LUMPS + i, self.y * LUMPS + j);
         let (a, b) = ((i as f32 + 0.5) / LUMPS as f32, (j as f32 + 0.5) / LUMPS as f32);
         let z = rise(self.lies, a, b);
+        if let Some(rock) = &mut self.rock { return rock.exposed(u, v, z).into(); }
         let at = self.soil(u, v);
         // On what somebody built and nobody mows there is turf.
         let soil = if self.f.soil[at] == Soil::Built { Soil::Meadow } else { self.f.soil[at] };
@@ -150,11 +159,8 @@ impl<'a> Here<'a> {
         if let Some((s, k)) = self.stones.iter().map(|s| (s, s.over(u as f32 + 0.5, v as f32 + 0.5) + (fine - 0.5) * 0.25)).filter(|s| s.1 > 0.).max_by(|a, b| (a.1 * a.0.high).against(&(b.1 * b.0.high))) {
             return tell(Is::Stone, s.high * k.smaller(1.).sqrt(), s.tone + 1.5 * k + 1.2 * (fine - 0.5), soaked);
         }
-        let bed = (soil == Soil::Rock).then(|| self.rock(u, v, z, fine));
-        if let Some(l) = bed.filter(|l| l.is == Is::Stone) { return l; }
         // What stands rooted here, over whatever it is rooted in.
-        if let Some((is, high, tone)) = self.grows(at, soil, u, v, bed.is_some()) { return tell(is, high, tone, damp); }
-        if let Some(l) = bed { return l; }
+        if let Some((is, high, tone)) = self.grows(at, soil, u, v) { return tell(is, high, tone, damp); }
         let crumb = lumps(self.seed ^ 2, u, v, 2.6);
         match soil {
             Soil::Shore => {
@@ -178,7 +184,7 @@ impl<'a> Here<'a> {
     }
     /// The plant that covers a lump: what it is, how high it is there and how light. Plants stand in tussocks, and what wears them
     /// down begins at the edge of each.
-    fn grows(&self, at: usize, soil: Soil, u: i32, v: i32, crack: bool) -> Option<(Is, f32, f32)> {
+    fn grows(&self, at: usize, soil: Soil, u: i32, v: i32) -> Option<(Is, f32, f32)> {
         let t = self.tufts.get(at).copied().unwrap_or_default();
         // How near it is to the middle of its tussock, and which that is.
         let (p, q) = (u.div_euclid(TUSSOCK), v.div_euclid(TUSSOCK));
@@ -192,7 +198,7 @@ impl<'a> Here<'a> {
         let out = near.sqrt() / TUSSOCK as f32;
         let fine = dice(self.seed ^ 5, u, v);
         let is = match t.sort { Sort::Fern => Is::Fern, Sort::Reed => Is::Rush, _ => Is::Grass };
-        let full = if !self.f.tiles[at].open() || crack { IN_CRACKS } else { COVERS[t.sort as usize] * if soil == Soil::Path { 0.2 } else { 1. } };
+        let full = if !self.f.tiles[at].open() { IN_CRACKS } else { COVERS[t.sort as usize] * if soil == Soil::Path { 0.2 } else { 1. } };
         // In the wood little grows on the ground itself, and what fell lies there; and little holds in sand.
         let full = full * match soil { Soil::Wood => 0.45, Soil::Shore => 0.25, _ => 1. };
         // The sixteenth of the tile it is in, whose blades are there or not.
@@ -213,40 +219,11 @@ impl<'a> Here<'a> {
     fn cut(&self, u: i32, v: i32, z: i32, soil: Soil) -> Lump {
         // A throw for each place in the ground, whichever way it was cut.
         let fine = dice(self.seed ^ 7 ^ (z as u32).wrapping_mul(0x9e37), u, v);
-        if soil == Soil::Rock {
-            return self.rock(u, v, (z as f32 + 0.5) / LUMPS as f32, fine);
-        }
         let along = u + v;
         let crumb = lumps(self.seed ^ 8, along, z, 3.);
         let stone = lumps(self.seed ^ 9, along, z, 4.) + 0.2 * (fine - 0.5);
         if stone > 0.8 { return Lump { is: Is::Stone, high: (30. * (stone - 0.8)) as i8 + 3, tone: (2. + 2. * fine) as u8, damp: 4 }; }
         Lump { is: if soil == Soil::Shore { Is::Sand } else { Is::Earth }, high: (6. * (crumb - 0.5)) as i8, tone: (1. + 3. * crumb + 1.5 * fine) as u8, damp: 6 }
-    }
-    /// Rock lies in beds that tilt and bend, one over the other, and each has broken across into blocks of its own. Where a slope cuts
-    /// them, every bed ends in a step. In what gapes between them lies earth.
-    fn rock(&self, u: i32, v: i32, z: f32, fine: f32) -> Lump {
-        let s = self.seed;
-        let bent = z * BEDS + BENT * (lumps(s ^ 40, u, v, 170.) + 0.35 * lumps(s ^ 41, u, v, 45.)) + 0.12 * lumps(s ^ 42, u, v, 7.);
-        let (bed, down) = (bent.floor() as i32, part(bent));
-        // Each bed has cracked its own two ways.
-        let turn = dice(s ^ 43, bed, 0) * std::f32::consts::PI;
-        let (c, n) = (turn.cosine(), turn.sine());
-        let wob = 5. * (lumps(s ^ 44, u, v, 12.) - 0.5);
-        let (a, b) = (u as f32 * c + v as f32 * n + wob, v as f32 * c - u as f32 * n + wob);
-        let (long, broad) = (BLOCK.0 + BLOCK.1 * dice(s ^ 45, bed, 1), BLOCK.0 + BLOCK.1 * dice(s ^ 45, bed, 2));
-        let row = (b / broad).floor() as i32;
-        let a = a + long * dice(s ^ 46, bed, row);
-        let nth = (a / long).floor() as i32;
-        let block = (nth.wrapping_mul(7919) ^ bed.wrapping_mul(104_729), row);
-        let own = dice(s ^ 47, block.0, block.1);
-        let side = |k: f32, size: f32| { let k = part(k / size) * size; k.smaller(size - k) };
-        let edge = side(a, long).smaller(side(b, broad));
-        // Not every crack gapes.
-        let gapes = 0.4 + 1.3 * dice(s ^ 48, row, bed) * own;
-        let tone = 1.6 + 3. * dice(s ^ 49, bed, 3) + 2. * (own - 0.5) + 1.6 * (lumps(s ^ 50, u, v, 5.) - 0.5) + 0.9 * (fine - 0.5);
-        if edge < gapes - 0.5 && own > 0.35 { return Lump { is: Is::Earth, high: -6, tone: (1. + 2. * fine) as u8, damp: 9 }; }
-        let high = 3. * (own - 0.5) + 7. * down - 2. * (1.5 - edge).larger(0.) + 1.5 * (fine - 0.5);
-        Lump { is: Is::Stone, high: high.round() as i8, tone: tone.round().clamp(0., 7.) as u8, damp: 0 }
     }
 }
 
@@ -264,6 +241,43 @@ impl World {
 mod tests {
     use super::*;
     use crate::map::ThingKind;
+
+    #[test]
+    fn exposed_surface_rock_matches_the_generated_bed() {
+        let mut w = World::above(crate::land::LAND, crate::Delver::ALL[0]);
+        let sites: Vec<_> = (0..w.floor.tiles.len()).filter(|&i| w.floor.slopes(i) && w.floor.soil[i] == Soil::Rock).step_by(7).collect();
+        let check = |w: &World, i: usize| {
+            let f = &w.floor;
+            let (x, y) = (i as i32 % f.w, i as i32 / f.w);
+            let sod = f.sod(x, y, 0, &[]);
+            let face = f.rock_face(x, y, crate::rock::GROUND, 0, LUMPS);
+            assert_eq!(sod.len(), (LUMPS * LUMPS) as usize);
+            for (k, (l, rock)) in sod.iter().zip(face).enumerate() {
+                let (u, v) = ((k as i32 % LUMPS) as f32 + 0.5, (k as i32 / LUMPS) as f32 + 0.5);
+                let (a, b) = (x as f32 + u / LUMPS as f32, y as f32 + v / LUMPS as f32);
+                let top = f.bare_at(a, b);
+                let scale = crate::tuning::lie::CELLS as f32;
+                let cell = ((top * scale).ceil() - 0.5) / scale;
+                assert_eq!(l.is.stuff(), f.rock_at(a, b, cell), "exposed rock at {a}, {b}");
+                assert_eq!(*l, Lump { damp: l.damp, ..rock.into() }, "the horizontal face at {a}, {b}");
+                assert_eq!(w.sod_at(a, b).unwrap().is.stuff(), rock.stuff, "point on the face at {a}, {b}");
+            }
+        };
+        for &i in &sites { check(&w, i); }
+
+        // Begin at the bottom of a quarry that has already gone even through the upper bed.
+        let i = sites[0];
+        let (x, y) = (i as i32 % w.floor.w, i as i32 / w.floor.w);
+        let at = (x as f32 + 0.5, y as f32 + 0.5);
+        let upper = w.sod_at(at.0, at.1).unwrap().is.stuff();
+        let mut low = w.floor.bed(i) - 2.;
+        while low > w.floor.bed(i) - 20. && w.floor.rock_at(at.0, at.1, low - 0.125) == upper { low -= 0.25; }
+        w.floor.sink(i, w.floor.bed(i) - low);
+        assert_ne!(w.sod_at(at.0, at.1).unwrap().is.stuff(), upper, "the quarry exposes a lower bed");
+        check(&w, i);
+        let resumed = World::resume(&w.save_exact()).expect("the quarry is saved");
+        check(&resumed, i);
+    }
 
     /// What a foot comes down on out of doors is what lies there, and where a pick has struck often enough the turf is off.
     #[test]

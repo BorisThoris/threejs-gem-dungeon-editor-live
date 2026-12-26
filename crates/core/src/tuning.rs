@@ -3162,10 +3162,6 @@ pub mod sod {
     pub const IN_CRACKS: f32 = 0.55;
     pub const LITTERS: f32 = 0.55;
     pub const BARE: f32 = 0.7;
-    /// Beds of bare rock to a tile of height, and how far they bend, in beds. A block of one is so long at the least, and how much more.
-    pub const BEDS: f32 = 2.4;
-    pub const BENT: f32 = 5.;
-    pub const BLOCK: (f32, f32) = (9., 15.);
     /// How many feet one blow of a pick is worth to what grows there.
     pub const UPROOTS: f32 = 6.;
 }
