@@ -283,6 +283,7 @@ impl Game {
             self.step(dt.min(0.1), &Hands { input, press, look: (0., 0.), ..*hands });
             if hands.input.mx != 0. || hands.input.my != 0. { self.ui.leave_pack(); }
         } else { self.step(dt.min(0.1), hands); }
+        if packing && self.world.as_ref().is_some_and(|w| w.player.wears_satchel()) { self.ui.putting_on_pack(); }
         if worn && self.bot.is_none() && hands.device != Device::Pad && let Some(i) = self.world.as_ref().and_then(World::open_pack) {
             self.ui.open_pack(i);
         }
@@ -642,7 +643,6 @@ mod tests {
         let bag = Input { bag: true, ..Default::default() };
         frame(&mut g, Input::default(), Press::default());
         frame(&mut g, bag, Press::default());
-        for _ in 0..15 { frame(&mut g, Input::default(), Press::default()); }
         assert!(g.ui.packing() && !g.paused);
         let w = g.world.as_ref().unwrap();
         let i = w.open_pack().unwrap();
@@ -652,6 +652,10 @@ mod tests {
         let click = |g: &mut Game, q, down: bool| {
             frame(g, Input { attack: down, ..Default::default() }, Press { pointer: Some(q), down_now: down, held: down, up_now: !down, blow: down, ..Default::default() });
         };
+        click(&mut g, belt, true);
+        click(&mut g, pocket, false);
+        assert_eq!(g.world.as_ref().unwrap().player.at(0), Some(Item::Healing), "the hands are still lowering the satchel");
+        for _ in 0..(gem_ui::SET_DOWN * 60.).ceil() as usize + 1 { frame(&mut g, Input::default(), Press::default()); }
         click(&mut g, belt, true);
         click(&mut g, pocket, false);
         let w = g.world.as_ref().unwrap();

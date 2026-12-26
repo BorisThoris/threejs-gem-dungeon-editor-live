@@ -82,6 +82,13 @@ fn forearm(m: &mut Model, wrist: V, elbow: V) {
     });
 }
 
+/// A glove around the rolled hem of the satchel. The origin is at the grip.
+pub(crate) fn satchel(m: &mut Model, side: f32) {
+    fist(m, side, 0.036, false);
+    let wrist = v(-0.105, (0.036 + 0.042) * side, -0.028);
+    forearm(m, wrist, wrist + v(-1., 0., 0.));
+}
+
 /// A fist holding something: `thing` is drawn in the grip's own frame.
 fn wield(m: &mut Model, h: &Hold, s: f32, r: f32, trigger: bool, thing: impl FnOnce(&mut Model)) {
     let g = aim(h.dir, h.edge);

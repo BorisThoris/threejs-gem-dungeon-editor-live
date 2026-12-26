@@ -13,6 +13,10 @@ pub(crate) struct GroundPack {
     pressed: Option<usize>, moved: bool, selected: bool,
 }
 
+/// Time from bringing the satchel into view to freeing both hands.
+pub const SET_DOWN: f32 = 0.56;
+/// Time from reaching for the bag to swinging it up to the shoulder.
+pub const PUT_ON: f32 = 0.53;
 const END: usize = BELT + WIDE * DEEP;
 const WEAR: usize = END;
 const LEAVE: usize = END + 1;
@@ -62,7 +66,7 @@ impl Ui {
         pen.line(label.pad(19., 0.), Al::Left, "Satchel", GOLD, On::Shade);
         pen.line(label.pad(6., 0.), Al::Right, &format!("{} / {}", all.len(), capacity), if full { ORANGE } else { TEXT }, On::Shade);
 
-        let over = p.pointer.filter(|_| s.calm || hand.age >= 0.16).and_then(|q| {
+        let over = p.pointer.filter(|_| s.calm || hand.age >= SET_DOWN).and_then(|q| {
             if wear.has(q) { return Some(WEAR); }
             if leave.has(q) { return Some(LEAVE); }
             slots.iter().position(|at| at.inset(-1.).has(q))
@@ -107,7 +111,7 @@ impl Ui {
         if !touch && bind_glyph(pen, ctx, s, Bind::Inventory, 0., 0., false) <= 17. {
             bind_glyph(pen, ctx, s, Bind::Inventory, wear.x + 4., wear.y + 4., true);
         }
-        if hand.age < 0.16 && !s.calm { return; }
+        if hand.age < SET_DOWN && !s.calm { return; }
         for (j, &slot) in slots.iter().enumerate() {
             let here = at == Some(j);
             let held = hand.held.is_some_and(|(k, _)| k == j);

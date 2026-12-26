@@ -17,6 +17,7 @@ mod forge;
 mod handbook;
 mod hud;
 mod ground_pack;
+pub use ground_pack::{SET_DOWN, PUT_ON};
 mod icons;
 mod inspect;
 mod knowhow;

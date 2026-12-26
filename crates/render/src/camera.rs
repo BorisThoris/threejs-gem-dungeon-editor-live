@@ -89,7 +89,10 @@ impl Camera {
     pub fn pack(&mut self, w: &World, i: usize, k: f32) {
         let (Some(a), Some(b)) = (w.satchel_spot(i, 5), w.satchel_spot(i, 6)) else { return };
         let (x, y) = ((a.0 + b.0) * 0.5, (a.1 + b.1) * 0.5);
-        let yaw = w.floor.things[i].face + std::f32::consts::PI;
+        self.over_pack((x, y), w.floor.things[i].face + std::f32::consts::PI, k);
+    }
+
+    pub(crate) fn over_pack(&mut self, (x, y): (f32, f32), yaw: f32, k: f32) {
         let (s, c) = yaw.sin_cos();
         self.eye[0] = mix(self.eye[0], x - c * 0.38, k);
         self.eye[1] = mix(self.eye[1], y - s * 0.38, k);

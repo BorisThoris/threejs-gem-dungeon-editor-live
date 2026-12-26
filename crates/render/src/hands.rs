@@ -162,7 +162,7 @@ impl Hands {
     pub fn forget(&mut self) { self.held = None; self.since = -99.; self.lever = 0.; self.up = 0.; }
 
     /// The body of an arm, made again when what it holds or has on has changed.
-    fn arm(&mut self, f: Figure, w: Option<Weapon>, p: &gem_core::Player, bled: u32) -> &Body {
+    pub(crate) fn arm(&mut self, f: Figure, w: Option<Weapon>, p: &gem_core::Player, bled: u32) -> &Body {
         let g = &p.gear;
         let made = w.and_then(|a| p.loot.get(a));
         let w = w.filter(|a| a.info().balls == 0);
