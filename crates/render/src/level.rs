@@ -178,8 +178,10 @@ pub(crate) fn bent(form: &Form, slabs: &mut Vec<Slab>, (x, y): (i32, i32), k: us
             let (t, u) = (lifts(to, [hi[0], hi[1], 0., 0.]), lifts(from, [lo[0], lo[1], 0., 0.]));
             // How far it is from there to the top and the foot of the whole.
             let tall = to - from;
-            let over = [far(high[0] - hi[0]), far(high[1] - hi[1]), far(high[0] - lo[0] - tall), far(high[1] - lo[1] - tall)];
-            let under = [far(hi[0] - low[0] - tall), far(hi[1] - low[1] - tall), far(lo[0] - low[0]), far(lo[1] - low[1])];
+            // Zero names the outside edge, even where the next band is thinner than one shade step.
+            let edge = |v: f32| far(v).max((v > 0.) as i8);
+            let over = [edge(high[0] - hi[0]), edge(high[1] - hi[1]), far(high[0] - lo[0] - tall), far(high[1] - lo[1] - tall)];
+            let under = [far(hi[0] - low[0] - tall), far(hi[1] - low[1] - tall), edge(lo[0] - low[0]), edge(lo[1] - low[1])];
             let mut s = Slab { pos: [at[0], at[1], from, base], size: [1., to - from], meta, lift: [t[0], t[1], u[0], u[1]], lean: [over, under], nudge: [put(0, hi[0]), put(1, hi[1]), put(0, lo[0]), put(1, lo[1])], ends: [turns[0], turns[1], turns[0], turns[1]] };
             if let (true, Some(own)) = (inside, bite) {
                 s.pos[along] += deep as f32 * into / UNIT;
@@ -1192,7 +1194,8 @@ mod tests {
     #[test]
     fn the_roof_reaches_every_wall() {
         let mut gone = 0;
-        for (seed, depth) in gem_asked::among(1..40).flat_map(|s| [2, 5].map(|d| (s, d))) {
+        let seeds = std::iter::once(33).chain(gem_asked::among(1..40).filter(|s| *s != 33));
+        for (seed, depth) in seeds.flat_map(|s| [2, 5].map(|d| (s, d))) {
             let mut l = Level::default();
             l.build(&Floor::generate(seed, depth, Default::default()));
             let mut roofs: BTreeMap<(i32, i32), Vec<[[f32; 3]; 4]>> = BTreeMap::new();
