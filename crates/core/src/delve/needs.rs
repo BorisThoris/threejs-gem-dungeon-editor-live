@@ -324,18 +324,23 @@ fn plates(rng: &mut Rng, kind: RoomKind, ask: Ask, n: usize, apart: i32) -> Opti
 /// Bare ground round one gem: all that stands, stands along the wall, so that there is nothing to hide behind and all the room to run.
 fn arena(rng: &mut Rng, ask: Ask) -> Option<Grid> {
     use Shape::*;
-    let mut g = bare_walls(rng, RoomKind::Arena, ask, &[Chamber, Chamber, Round, Round, Cell, Cross], (15, 12), (21, 17))?;
-    let o = heart(&g, 4)?;
+    // Floor::audit asks for a full disk around the plinth. Leave the outer wall intact even on the short side.
+    const R: i32 = 5;
+    let mut g = bare_walls(rng, RoomKind::Arena, ask, &[Chamber, Chamber, Round, Round, Cell, Cross], (15, 2 * R + 3), (21, 17))?;
+    let o = ((g.w - 1) / 2, (g.h - 1) / 2);
+    let outside = |(x, y): (i32, i32)| (x - o.0).pow(2) + (y - o.1).pow(2) > R * R;
+    for y in o.1 - R..=o.1 + R { for x in o.0 - R..=o.0 + R {
+        if !outside((x, y)) { g.put(x, y, b'.'); }
+    } }
     g.put(o.0, o.1, b'O');
-    let far = |p: (i32, i32)| (p.0 - o.0).abs().larger((p.1 - o.1).abs());
     let c = *rng.pick(match ask.biome { Biome::Ember => b"FFS", Biome::Bone | Biome::Stone => b"SSP", _ => b"PPS" });
-    let mut rim: Vec<(i32, i32)> = (1..g.h - 1).flat_map(|y| (1..=g.w / 2).map(move |x| (x, y))).filter(|&p| far(p) > 4 && far((g.w - 1 - p.0, p.1)) > 4 && by_a_wall(&g, p)).collect();
+    let mut rim: Vec<(i32, i32)> = (1..g.h - 1).flat_map(|y| (1..=g.w / 2).map(move |x| (x, y))).filter(|&p| outside(p) && outside((g.w - 1 - p.0, p.1)) && by_a_wall(&g, p)).collect();
     rng.shuffle(&mut rim);
     let n = rng.int(1, 3);
     let mut put = 0;
     for (x, y) in rim { if put < n { let q = g.w - 1 - x; if room_for(&g, (x, y), (1, 1), 0) && q != x && room_for(&g, (q, y), (1, 1), 0) { g.put(x, y, c); g.put(q, y, c); put += 1; } } }
     // Water in the corners, where it does not slow whoever keeps to the middle.
-    if ask.wet { for p in nooks(&g) { for q in p.1 - 1..=p.1 + 1 { for r in p.0 - 1..=p.0 + 1 { if g.at(r, q) == b'.' && far((r, q)) > 4 { g.put(r, q, b'~'); } } } } }
+    if ask.wet { for p in nooks(&g) { for q in p.1 - 1..=p.1 + 1 { for r in p.0 - 1..=p.0 + 1 { if g.at(r, q) == b'.' && outside((r, q)) { g.put(r, q, b'~'); } } } } }
     g.hang = vec![b'i', b'i', b'b', b'b'];
     Some(g.varied(rng))
 }
@@ -387,4 +392,20 @@ fn trap(rng: &mut Rng, ask: Ask) -> Option<Grid> {
     if !safe.whole() { return None; }
     g.hang = vec![b'i', b'i', b'?'];
     Some(g.varied(rng))
+}
+
+
+#[test]
+fn the_whole_arena_ring_stays_clear_after_furnishing() {
+    let mut rng = Rng::new(17);
+    for biome in Biome::ALL { for wet in [false, true] { for _ in 0..32 {
+        let ask = Ask { biome, wet, most: (rng.int(15, 21), rng.int(13, 17)), eye: false, big: false };
+        let Some(g) = build(&mut rng, RoomKind::Arena, ask, &[]) else { continue };
+        let i = g.c.iter().position(|c| *c == b'O').unwrap() as i32;
+        for dy in -5..=5 { for dx in -5..=5 {
+            if (1..=25).contains(&(dx * dx + dy * dy)) {
+                assert_eq!(g.at(i % g.w + dx, i / g.w + dy), b'.', "{:?}, {dx},{dy}", g.shape);
+            }
+        } }
+    } } }
 }
