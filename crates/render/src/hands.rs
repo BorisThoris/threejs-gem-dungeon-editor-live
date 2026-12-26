@@ -453,21 +453,24 @@ impl Hands {
         let returning = smooth(((t - wind - recover * 0.65) / (recover * 0.35).max(0.05)).clamp(0., 1.));
         let settled = 1. - leaving * (1. - returning);
         let turn = draw_turn + settled * (sway.0 * 0.003 + gait * step.sin() * 0.017) - side * jolt * 0.14;
-        let tilt = draw_tilt + settled * (sway.1 * 0.003 - breath * 0.018) - rest * 0.30 - 0.11 * jolt;
+        // Long barrels settle toward the firing side when the other hand brings up a light.
+        let (rest_low, rest_side, rest_tilt) = if gun && long_grip { (0.18, 0.19, 0.10) }
+            else if long_grip { (0.66, 0.12, 0.30) } else { (0.86, 0.12, 0.30) };
+        let tilt = draw_tilt + settled * (sway.1 * 0.003 - breath * 0.018) - rest * rest_tilt - 0.11 * jolt;
         let view = cam;
         let u = if matches!(act, Do::Attack | Do::Open | Do::Stir | Do::Dive | Do::Charge) && !gun && p.swing.bounces() && t > p.swing.met {
             // The same way back that it came, fast at first.
             let (met, k) = (if p.swing.met < wind { p.swing.met / wind * 3. / 7. } else { 3. / 7. + (p.swing.met - wind) / recover * 4. / 7. }, ((t - p.swing.met) / (whole - p.swing.met).max(0.1)).min(1.));
             met * (1. - k).powi(3)
         } else { u };
-        let low = kicked * 0.10 + rest * if long_grip { 0.66 } else { 0.86 };
+        let low = kicked * 0.10 + rest * rest_low;
         let lit = p.blade_lit_until > time && !gun;
         let (closer, lift) = if bow { (0.02, 0.07) }
             else if matches!(weapon, Weapon::Greatsword | Weapon::Maul) { (0.32, 0.36) }
             else if weapon.needs_both_hands() { (0.32, 0.22) }
             else if crate::weapon_mesh::grip::hold(f).is_some() { (0.24, 0.20) }
             else { (0.24, 0.12) };
-        let shift = V(-closer * settled - 0.15 * jolt, (bx + sway.0) * k + rest * 0.12,
+        let shift = V(-closer * settled - 0.15 * jolt, (bx + sway.0) * k + rest * rest_side,
             -(by + breath + sway.1 + sink) * k - low - sag + settled * lift) + draw_shift;
         let point = (weapon == p.weapon && matches!(act, Do::Attack | Do::Open | Do::Charge) && t < whole)
             .then(|| p.thrust_tip(u)).flatten();

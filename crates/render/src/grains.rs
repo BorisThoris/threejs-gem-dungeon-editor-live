@@ -972,6 +972,12 @@ mod tests {
         }
         let gun = g.items.iter().find(|i| i.f == Figure::ArmBlunderbuss).expect("gun hangs from the firing hand");
         assert!(gun.flags >> 24 > 0, "gun has solid geometry");
+        let visible = plan(gun.f).slots.iter().filter(|s| {
+            if s.part as u32 >= gun.flags >> 24 { return false; }
+            let V(x, y, z) = g.parts[(gun.parts.0 + u32::from(s.part)) as usize].put(s.at);
+            cam.project([x, y, z]).is_some_and(|(x, y)| (0.05..0.96).contains(&x) && (-0.94..-0.18).contains(&y))
+        }).count();
+        assert!(visible > 40, "only {visible} places on the gun are still in view");
         assert!(g.items.iter().any(|i| i.f == Figure::ArmLantern));
     }
 
