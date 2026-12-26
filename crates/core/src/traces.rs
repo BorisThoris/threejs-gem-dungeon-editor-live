@@ -164,7 +164,7 @@ impl World {
         }
     }
     /// Frost about something cold, ragged, and further out only once it is there nearer by.
-    fn rimes(&mut self, x: f32, y: f32, r: f32, secs: f32) {
+    pub(crate) fn rimes(&mut self, x: f32, y: f32, r: f32, secs: f32) {
         for (c, d, p) in round(&self.traces, x, y, r) {
             let to = 255. * (1.15 - d / r) * (0.55 + 0.6 * whim(c));
             if to <= self.traces.much[Trace::Rime as usize][c] as f32 || !self.floor.tile(p.0, p.1).open() || self.hot(p.0, p.1) || !clear(&self.floor, x, y, p.0, p.1, false) { continue; }

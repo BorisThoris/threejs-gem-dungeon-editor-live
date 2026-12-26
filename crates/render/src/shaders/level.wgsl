@@ -41,9 +41,9 @@ struct Surface { @location(0) color: vec4f, @location(1) shape: vec4f }
     let by = select(v.north, v.under, k > 1u);
     real += vec3f(select(by.xy, by.zw, (k & 1u) == 1u) * 0.5, 0.0);
     // Where rock ends nothing is square: a corner that is marked has slipped a little, for all who draw to it alike.
-    if ((v.lift[k] & 1) != 0) { let q = round(at.xy); real.x += (hash(q + 3.0) - 0.5) * 0.62; real.y += (hash(q + 71.0) - 0.5) * 0.62; }
+    if ((v.lift[k] & 1) != 0) { real += vec3f(slipped(round(at.xy)), 0.0); }
     real.z += f32(v.lift[k] >> 1u) / 256.0; at.z = real.z;
-    if (straight || v.meta_.w == 253u) { at = real; }
+    if (straight || v.meta_.w > 127u) { at = real; }
     var o: Mid;
     o.lean = vec2f(v.east[k], v.south[k]) * 1.5;
     o.clip = place(real); o.at = at; o.real = real; o.uv = c; o.meta_ = v.meta_; o.size = v.size; o.base = v.pos.w; o.ends = v.ends;

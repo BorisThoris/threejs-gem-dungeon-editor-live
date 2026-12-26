@@ -2146,8 +2146,21 @@ pub mod stream {
     pub const LEVEL: f32 = 0.04;
     /// How deep a hollow it fills, and how many tiles of one, before the ground drinks what comes. How long it may be.
     pub const DEEPEST: f32 = 1.3;
+    /// Of so many tiles of running water one at a time is looked at for ice.
+    pub const FREEZES_AT_ONCE: u32 = 24;
+    pub const DEEPEST_OF_A_RIVER: (f32, usize) = (2.2, 220);
     pub const POOL: usize = 90;
     pub const LONGEST: usize = 700;
+    /// How much higher or lower than its bed the ground beside it may lie, to be under it too.
+    pub const EASY: f32 = 0.4;
+    /// How fast water goes away from under a tall fall, in tiles a second, and how far out that is felt; and from what depth on nobody stands firm in it.
+    pub const BOILS: f32 = 2.6;
+    pub const BOILS_OUT: f32 = 4.;
+    pub const WAIST: f32 = 0.7;
+    /// From this weight on (tiles of water a second times how far it falls) a fall beats down whoever is under it.
+    pub const BEATS: f32 = 6.;
+    /// How far out from its edge it comes down at the most.
+    pub const FAR: f32 = 1.35;
     /// From this drop on it does not run down but falls; and from this one on it hides who is behind it.
     pub const FALLS: f32 = 0.55;
     pub const VEILS: f32 = 1.5;
@@ -4060,6 +4073,128 @@ pub mod party {
     pub const DRIFTS: f32 = 0.8;
 }
 
+/// Rock that falling water strikes: see `drench`.
+pub mod drench {
+    /// Cells to a tile of it across, and how many from the foot of a fall to its lip.
+    pub const COLS: usize = 2;
+    pub const ROWS: usize = 8;
+    /// How wet a tile of water makes a cell, what share of that runs down in a second, and in how many seconds all of it dries.
+    pub const DRINKS: f32 = 12.;
+    pub const RUNS: f32 = 0.8;
+    pub const DRIES: f32 = 25.;
+    /// What share of what goes over clings to the rock, and how wet that has made it all the way down in the end.
+    pub const CLINGS: f32 = 0.03;
+    pub const CLUNG: f32 = 0.8;
+    /// And of that, what gets half a tile further to the side.
+    pub const CREEPS: f32 = 0.35;
+    /// How often that is asked, in steps, and how many tiles of rock are kept.
+    pub const EVERY: u32 = 12;
+    pub const SIDES: usize = 160;
+}
+/// The surface of the water round a fall (`crate::swell`).
+pub mod swell {
+    /// So many tiles round where water comes down it is kept.
+    pub const AROUND: i32 = 8;
+    /// How hard a neighbour pulls, in cells and seconds: the root of it is how fast a wave runs. And how the whole of it settles, and dies.
+    pub const STIFF: f32 = 80.;
+    pub const LEVELS: f32 = 0.4;
+    pub const DIES: f32 = 0.5;
+    pub const HIGHEST: f32 = 0.3;
+    /// What comes down moves the surface so much for its weight and speed, never more than that at once.
+    pub const PRESSED: f32 = 0.3;
+    pub const MOST_V: f32 = 1.6;
+    /// Air that goes into it, for its weight and the square of its speed.
+    pub const AIRED: f32 = 0.02;
+    /// Whoever wades heaps it up before them in a step, for their speed, and leaves foam.
+    pub const WADES: f32 = 0.09;
+    pub const WADES_FOAM: f32 = 0.012;
+    /// Foam moves every so many steps, is gone in about so many seconds, and spreads to each side by so much of it in one.
+    pub const FOAM_EVERY: u32 = 2;
+    pub const BURSTS: f32 = 3.5;
+    pub const SPREADS: f32 = 0.25;
+    /// The same where there is nothing but foam.
+    pub const CROWDS: f32 = 4.;
+    /// From further off than that nobody sees it move.
+    pub const SEEN: f32 = 24.;
+    /// So often it is asked anew which way the water goes.
+    pub const LAID_EVERY: u32 = 120;
+}
+/// Falling water in lumps. See `spate`.
+pub mod spate {
+    /// Lumps that one tile's width of a fall lets go of in a second, side by side in so many strands; and the least there is in one, in tiles of water.
+    pub const RATE: f32 = 30.;
+    pub const STRANDS: u32 = 5;
+    pub const LEAST: f32 = 0.004;
+    /// How many there are at the most, and how many lips.
+    pub const MOST: usize = 2600;
+    pub const LIPS: usize = 96;
+    /// Tiles a second, more in each second.
+    pub const FALLS_BY: f32 = 14.;
+    /// Seconds in which it swells to what comes, and runs dry when nothing does. What gathers behind a dam, in seconds of what came; how long that takes to go, and how much more than usual comes then at the most.
+    pub const COMES: f32 = 0.5;
+    pub const EBBS: f32 = 2.2;
+    pub const HOLDS: f32 = 6.;
+    pub const SURGES: f32 = 2.5;
+    pub const SURGE: f32 = 1.2;
+    /// Steps it has been falling for when somebody first sees it.
+    pub const WARMS: u32 = 150;
+    /// How much of what is adrift at the lip shows in it.
+    pub const TINTS: f32 = 1.5;
+    /// So near to where it lands somebody is in its way. A thing that stands there is so high.
+    pub const MEETS: f32 = 2.2;
+    pub const THING: f32 = 0.9;
+    /// Slower than this it stays on whatever it falls on and runs off it, so much faster each second. Else it breaks, and is thrown out and up with these shares of its speed.
+    pub const CLINGS: f32 = 2.2;
+    pub const RUNS_OFF: f32 = 26.;
+    pub const BREAKS_OUT: f32 = 0.17;
+    pub const BREAKS_UP: f32 = 0.16;
+    /// From this speed on it throws up drops where it comes to water: such a share of it in so many drops, out and up with at most these shares of its speed.
+    pub const THROWS_FROM: f32 = 3.;
+    pub const THROWN: f32 = 0.24;
+    pub const THROWS: usize = 4;
+    pub const THROWN_OUT: f32 = 0.15;
+    pub const THROWN_UP: f32 = 0.42;
+    /// From so far over the ground of its tile it may touch water, or what rises from there.
+    pub const NEARS: f32 = 3.2;
+    /// The mark of the finest drops; how many of what lands gives some, and how much of it that is.
+    pub const FINE: u8 = 200;
+    pub const FINES: f32 = 0.08;
+    pub const FINE_MUCH: f32 = 0.02;
+    /// How soon they go as the wind goes, how fast they sink in tiles a second, and after about how many seconds they are gone.
+    pub const HANGS: f32 = 2.2;
+    pub const SINKS: f32 = 0.35;
+    /// Each asks for the wind at one step in so many.
+    pub const FEELS: u32 = 4;
+    pub const DRIES: f32 = 3.5;
+    /// How far round it a drop wets what it comes to; in frost it is rime, as much as grows elsewhere in so many seconds.
+    pub const WETS: f32 = 0.45;
+    pub const RIMES: f32 = 0.5;
+    /// A flame under that heat loses so many seconds of its fuel in a second to each of them.
+    pub const SMALL: f32 = 0.6;
+    pub const COOLS: f32 = 4.;
+    /// How far a tile of water that comes down at a tile a second shoves whoever is under it, and the fastest that goes. So many steps they are wet.
+    pub const SHOVES: f32 = 0.07;
+    pub const SHOVES_MOST: f32 = 1.8;
+    pub const STAYS_WET: u32 = 20;
+}
+
+/// Ice on falling water (`icefall.rs`): how fast it grows is the lake's.
+pub mod icefall {
+    /// Steps between two looks at one tile's width of a fall.
+    pub const TURN: u32 = 30;
+    /// So thick, in tiles, all of it is ice; and from this share on nobody gets through.
+    pub const WHOLE: f32 = 0.5;
+    pub const SHUTS: f32 = 0.6;
+    /// How many tiles from the shore each tile of water a second that comes down counts for.
+    pub const RUSHES: f32 = 18.;
+    /// One icicle comes off for so much ice that goes; how much a blow takes for each tile it reaches round it.
+    pub const SHEDS: f32 = 0.08;
+    pub const BLOW: f32 = 0.18;
+    /// How high over the foot of a fall they come from at the most, how far off somebody still sees them, and how many there are at once.
+    pub const FROM: f32 = 7.;
+    pub const SEEN: f32 = 26.;
+    pub const LIE: usize = 8;
+}
 /// Ice on still water. See `lake`.
 pub mod lake {
     /// Steps in which every tile of it has had its turn, and between two looks at who stands on it.

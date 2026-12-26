@@ -53,7 +53,6 @@ impl Default for Fx {
 struct Stuff { rgb: [u8; 3], glow: bool, gain: f32, size: f32, life: f32, fall: f32, drag: f32 }
 /// `size` is in art pixels.
 const EMBER: Stuff = Stuff { rgb: [255, 132, 40], glow: true, gain: 3., size: 1., life: 1.3, fall: -0.7, drag: 0.8 };
-const FROTH: Stuff = Stuff { rgb: [206, 226, 230], glow: false, gain: 1.2, size: 1., life: 0.45, fall: 11., drag: 0.5 };
 const MAGIC: Stuff = Stuff { rgb: [170, 150, 255], glow: true, gain: 2.5, size: 1., life: 1.2, fall: -1., drag: 1.6 };
 const HEAL: Stuff = Stuff { rgb: [130, 255, 170], glow: true, gain: 2., size: 1., life: 1.2, fall: -1.2, drag: 1.6 };
 
@@ -223,20 +222,6 @@ impl Fx {
             Ev::Bubble => { self.ring(x, y, 0.04, 0.3, 0.5, [206, 214, 120], 0.5); }
             _ => {}
         }
-    }
-
-    /// Where falling water comes down: drops that jump and mist that stands over them.
-    pub fn cascade(&mut self, (x, y, h): (f32, f32, f32), dir: (f32, f32), drop: f32, dt: f32) {
-        let mut due = |rate: f32| { let n = rate * drop.min(5.) * dt; n as usize + (self.unit() < n.fract()) as usize };
-        let (drops, mist) = (due(34.), due(3.));
-        self.base = 0.;
-        for _ in 0..drops {
-            let (a, b) = (self.span(-0.5, 0.5), self.span(-0.12, 0.2));
-            let (x, y) = (x + dir.1 * a + dir.0 * b, y - dir.0 * a + dir.1 * b);
-            self.spray(FROTH, 1, x, y, h + 0.03, dir.1.atan2(dir.0), 1.5, 1.5, 2.6);
-            if let Some(b) = self.bits.last_mut() { b.floor = h; }
-        }
-        for _ in 0..mist { let (a, up, s) = (self.span(-0.7, 0.7), self.span(0., 0.4), self.span(0.7, 1.3)); self.puff(x + dir.1 * a + dir.0 * 0.15, y - dir.0 * a + dir.1 * 0.15, h + up, 6. * s, 26. * s, 1.7 * s, 0.34, [186, 206, 212], 0.4); }
     }
 
     /// Fire breathes; so do the things carrying it.

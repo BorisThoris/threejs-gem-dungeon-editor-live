@@ -116,6 +116,7 @@ impl World {
         self.clouds_lay();
         self.snow_lay();
         self.lake_lay();
+        self.icefall_lay();
         self.leaves_lay();
         self.litter_lay();
     }

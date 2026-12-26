@@ -435,7 +435,7 @@ impl Renderer {
         else { self.fx.motes(world, floor, [eye[0], eye[1]], dt); }
         if let Some(w) = world { self.fx.glints(w, [eye[0], eye[1]], dt); self.fx.breath(w, eye, self.cam.fwd, dt); }
         self.fx.step(dt, floor, time);
-        self.streams.frame(&self.gpu, world, &mut self.fx, eye, dt);
+        self.streams.frame(&self.gpu, world, eye);
         self.pools.frame(&self.gpu, floor, world, self.lens, dt);
         self.faces.frame(&self.gpu, world, dt);
         std::mem::swap(&mut self.scene.shown, &mut self.shown);
@@ -507,7 +507,7 @@ impl Renderer {
             fine: [sw as f32, sh as f32, self.targets.div.0 as f32, self.targets.div.1 as f32],
             amb: [g.amb[0] * lift, g.amb[1] * lift, g.amb[2] * lift, 0.055 + 0.1 * (1. - self.used)], low: c3(g.low, g.sat), high: c3(g.high, 1.25 * (1. + dazzle)),
             post: [hurt, gloom, glare, if settings.flashes { self.fx.gain } else { 0. }],
-            hand_dir: self.scene.hand_dir, hand_color: self.scene.hand_color, movers: self.scene.movers,
+            hand_dir: { let [a, b] = self.scene.hand_dir; [a, [b[0], b[1], b[2], world.map_or(0., |w| w.under_water(eye[0], eye[1], eye[2]))]] }, hand_color: self.scene.hand_color, movers: self.scene.movers,
             wet: [(self.lens != Lens::Off) as u8 as f32, self.pools.since, settings.calm as u8 as f32, !settings.flashes as u8 as f32 + 2. * settings.high_contrast as u8 as f32],
             // Whoever wants things to stand out from each other gets less of what hides them.
             air: [if self.haze.any && self.lens == Lens::Off { if settings.high_contrast { 0.45 } else { 1. } } else { 0. }, if settings.calm { 0. } else { time }, self.outside, world.map_or(0., |w| w.hour()) / 24. * std::f32::consts::TAU],
@@ -786,7 +786,7 @@ enum Spare { One(Late), Air }
 fn spare(world: Option<bool>, yard: bool, lacks: impl Fn(Late) -> bool) -> Option<Spare> {
     if lacks(Late::Hand) { return Some(Spare::One(Late::Hand)); }
     // The yard's stream, short enough for any menu.
-    if yard && world.is_none() && let Some(k) = [Late::Stream, Late::Fall, Late::Soak].into_iter().find(|k| lacks(*k)) { return Some(Spare::One(k)); }
+    if yard && world.is_none() && let Some(k) = [Late::Stream, Late::Fall, Late::Soak, Late::Pour, Late::Heave].into_iter().find(|k| lacks(*k)) { return Some(Spare::One(k)); }
     match world {
         Some(shows) => shows.then_some(Spare::Air),
         None if yard && Late::ALL.into_iter().any(|k| k.on_title() && lacks(k)) => None,
@@ -893,10 +893,10 @@ mod tests {
     /// What is made late is found by its place at the end of the list.
     #[test]
     fn what_is_made_late_is_last_in_the_list() {
-        assert_eq!(Late::ALL.map(|k| gpu::SHADERS[k.place()].0), ["compose above", "light low", "fx low", "air low", "level", "hand", "level", "stream", "stream", "stream", "compose", "level", "level"]);
-        assert_eq!(Late::ALL.map(|k| k as usize), [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12]);
-        assert_eq!(Late::ALL.map(|k| k.wanted(true, true, false, false, false)), [true, false, false, false, true, true, false, false, false, false, false, false, false]);
-        assert_eq!(Late::ALL.map(Late::on_title), [true, false, false, false, true, false, false, false, false, false, false, false, false]);
+        assert_eq!(Late::ALL.map(|k| gpu::SHADERS[k.place()].0), ["compose above", "light low", "fx low", "air low", "level", "hand", "level", "stream", "stream", "stream", "stream", "stream", "compose", "level", "level"]);
+        assert_eq!(Late::ALL.map(|k| k as usize), [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14]);
+        assert_eq!(Late::ALL.map(|k| k.wanted(true, true, false, false, false)), [true, false, false, false, true, true, false, false, false, false, false, false, false, false, false]);
+        assert_eq!(Late::ALL.map(Late::on_title), [true, false, false, false, true, false, false, false, false, false, false, false, false, false, false]);
         assert_eq!(Late::ALL.map(Late::low), Late::ALL.map(|k| k.wanted(false, false, false, false, false) && !matches!(k, Late::Hand | Late::Compose | Late::Dug)));
     }
     /// What the title leaves out is there before a floor needs it, and nobody waits in the yard for what only a floor below shows.
@@ -906,7 +906,7 @@ mod tests {
         let but = |made: &'static [Late]| move |k: Late| !made.contains(&k);
         for (world, yard) in [(None, true), (None, false), (Some(false), true)] { assert_eq!(spare(world, yard, all), Some(Spare::One(Late::Hand))); }
         // The yard comes next: first what it shows, then the rest. In the yard by day, nothing.
-        let (short, long) = (&[Late::Hand, Late::Stream, Late::Fall, Late::Soak], &[Late::Hand, Late::Stream, Late::Fall, Late::Soak, Late::ComposeAbove, Late::Land]);
+        let (short, long) = (&[Late::Hand, Late::Stream, Late::Fall, Late::Soak, Late::Pour, Late::Heave], &[Late::Hand, Late::Stream, Late::Fall, Late::Soak, Late::Pour, Late::Heave, Late::ComposeAbove, Late::Land]);
         assert_eq!(spare(None, true, but(&[Late::Hand])), Some(Spare::One(Late::Stream)));
         assert_eq!((spare(None, true, but(short)), spare(None, true, but(long)), spare(None, true, |_| false)), (None, Some(Spare::One(Late::Compose)), Some(Spare::Air)));
         assert_eq!((spare(Some(false), true, but(&[Late::Hand])), spare(Some(true), true, but(&[Late::Hand]))), (None, Some(Spare::Air)));

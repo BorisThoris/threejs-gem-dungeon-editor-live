@@ -80,7 +80,7 @@ impl Lake {
         for s in self.sheets.iter().filter(|s| s.deep && (self.out || s.thick > SKIN)) { (walk[s.tile as usize], thru[s.tile as usize]) = (false, false); }
     }
     /// How thick it would be so far from the shore, after the weather there has been.
-    fn thick_by(sky: &Sky, farthest: u8) -> Vec<f32> {
+    pub(crate) fn thick_by(sky: &Sky, farthest: u8) -> Vec<f32> {
         let mut thick = vec![0f32; farthest as usize + 1];
         // Their first morning is in spring, and nobody knows of a winter before it.
         let begin = (sky.clock + sky.ahead - BACK * DAY).larger(0.);
@@ -131,7 +131,7 @@ impl World {
         self.sim.dirty = true;
     }
     /// For the lab: as thick as that all over, and whole.
-    pub fn lab_ice(&mut self, thick: f32) { for s in &mut self.lake.sheets { (s.thick, s.cracked) = (thick.smaller(MOST), 0.); } self.lake.rev += 1; self.deep_opens(); }
+    pub fn lab_ice(&mut self, thick: f32) { for l in &mut self.streams.falls { l.ice = thick.smaller(MOST); } self.sim.dirty = true; for s in &mut self.lake.sheets { (s.thick, s.cracked) = (thick.smaller(MOST), 0.); } self.lake.rev += 1; self.deep_opens(); }
 
     /// For tests: where nobody can walk.
     pub fn lab_ways(&self) -> Vec<bool> { self.sim.walk.iter().chain(&self.sim.thru).chain(&self.sim.shun).copied().collect() }

@@ -33,6 +33,8 @@ pub fn roof_damp(f: &Floor, i: usize) -> f32 {
         return [(1, 0), (-1, 0), (0, 1), (0, -1)].into_iter().filter(|d| inside(x + d.0, y + d.1)).map(|d| ((y + d.1) * f.w + x + d.0) as usize).filter(|j| f.tiles[*j].open()).map(|j| roof_damp(f, j)).fold(0., Alike::larger);
     }
     if f.is_land() && f.ceil[i] >= crate::land::SKY { return 0.; }
+    // A river goes over that one.
+    if f.is_land() && crate::country::on_shelf(x, y) { return 0.9; }
     let mut wet = 0.;
     for dy in -REACH..=REACH { for dx in -REACH..=REACH {
         let far = dx * dx + dy * dy;

@@ -59,7 +59,8 @@ fn thick(away: f32) -> f32 { return clamp(1.12 - away * 0.075, 0.1, 1.0) * (1.0 
         if (sort == 3u) { if (i < 6u) { k.x *= 0.45; } else { k.y *= 0.45; } }
         let open = select(1.0, mix(0.5, 1.0, g.soak.w), sort == 3u);
         // A head is as wide as it says, a quarter of a unit at most; from afar fewer of them stand for all, each a little bigger.
-        let s = max(v.how.w * 0.25 / pow(some, 0.3) * open, pixel * 1.05);
+        // Before one's nose it is no board.
+        let s = max(v.how.w * 0.25 / pow(some, 0.3) * open * clamp(dot(d0, g.fwd.xyz) * 0.55, 0.15, 1.0), pixel * 1.05);
         p += g.right.xyz * k.x * s - g.up.xyz * k.y * s * select(1.0, 3.2, sort == 4u);
         if (sort == 3u) { petal = vec3f(k * 2.0, s / pixel); }
     } else {

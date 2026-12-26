@@ -37,11 +37,13 @@ pub enum Hum {
     Wind, Rain, Small,
     /// What grows, in the wind, on the left and on the right. x: 0 needles .. 1 grass.
     Leaves, Leaves2,
+    /// Water that comes down (`open`). x: how much of it, from what runs off a step to a river over a cliff.
+    Torrent,
 }
-pub const HUMS: usize = 33;
+pub const HUMS: usize = 34;
 pub const ALL: [Hum; HUMS] = [Hum::Air, Hum::Air2, Hum::Fire, Hum::Water, Hum::Warden, Hum::Wisp, Hum::Sentry, Hum::Reaper, Hum::Heart, Hum::Fuse, Hum::Bats, Hum::Moth, Hum::Arena, Hum::Crown, Hum::Ward,
     Hum::Bones, Hum::Bones2, Hum::Bones3, Hum::Wings, Hum::Purse, Hum::Claws, Hum::Keeper, Hum::Blaze, Hum::Crawl, Hum::Crawl2, Hum::Crawl3, Hum::Husk, Hum::Settle,
-    Hum::Wind, Hum::Rain, Hum::Small, Hum::Leaves, Hum::Leaves2];
+    Hum::Wind, Hum::Rain, Hum::Small, Hum::Leaves, Hum::Leaves2, Hum::Torrent];
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Level { pub gain: f32, pub pan: f32, pub cut: f32, pub x: f32 }
@@ -130,7 +132,7 @@ fn voice(h: Hum, s: &mut State, b: &mut Buf, sr: f32, pool: &mut Pool, chord: &[
     let x = s.now.x;
     let hz = |m: f32| midi(m) / sr;
     match h {
-        Hum::Wind => open::wind(s, b, sr), Hum::Rain => open::rain(s, b, sr), Hum::Small => open::small(s, b, sr), Hum::Leaves | Hum::Leaves2 => open::leaves(s, b, sr),
+        Hum::Wind => open::wind(s, b, sr), Hum::Rain => open::rain(s, b, sr), Hum::Torrent => open::torrent(s, b, sr), Hum::Small => open::small(s, b, sr), Hum::Leaves | Hum::Leaves2 => open::leaves(s, b, sr),
         Hum::Air | Hum::Air2 => {
             let a = &AIR[(x + 0.5).clamp(0., 5.) as usize];
             let (u, v) = (s.sway(0, 0.071, sr), s.sway(1, 0.113, sr));

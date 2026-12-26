@@ -6,8 +6,13 @@ use gem_matter::same::Alike;
 use crate::ravine;
 use crate::land::{H, SLOPE, TOWER_H, W, YARD_H, dice, lumps, smooth};
 
-/// Where the stream rises, falls, and goes to the lake. Downhill all the way.
-pub const STREAM: [(f32, f32); 6] = [(77., 9.), (77., 14.5), (77., 18.5), (75., 23.5), (78., 29.5), (82., 38.)];
+/// Where the river comes over the mountain, falls, and goes to the lake. Downhill all the way.
+pub const STREAM: [(f32, f32); 6] = [(77., 4.), (77., 14.5), (77., 19.5), (75., 25.), (78., 30.5), (82., 38.)];
+/// How many tiles wide its bed is, and how deep it is over the middle of that.
+pub const RIVER: (i32, f32) = (6, 0.85);
+/// How much higher than its bed the rock stands at the edge it goes over, tile by tile from the west. One tooth stands out of the water
+/// and parts it: a strand on the one side, the great sheet on the other.
+pub const LIP: [f32; 12] = [0.05, 0., 2.9, 0.12, 0., 0.1, 0., 0.05, 0.4, 0.15, 1.6, 2.6];
 /// A runnel across the valley floor, with its spring on the shelf and its mouth in the lake.
 pub fn stream(seed: u32) -> [(f32, f32); 6] {
     let mut path = STREAM;
@@ -21,9 +26,15 @@ pub fn tower(seed: u32) -> (i32, i32) {
     (55 + i32::from(dice(seed, -81, 0) > 0.5), 16 + i32::from(dice(seed, -81, 1) > 0.5))
 }
 /// How high its bed is at each of them.
-const BED: [f32; 6] = [7.5, 7.3, 3.2, 2.5, 1.4, -0.5];
+const BED: [f32; 6] = [16.6, 16., 2.05, 2., 1., -0.5];
 /// The rock it springs on: x, y, width, depth. Over its south side it falls.
-pub const SHELF: (i32, i32, i32, i32) = (75, 8, 5, 7);
+pub const SHELF: (i32, i32, i32, i32) = (70, 3, 12, 12);
+/// The pool under it: half of how wide and how deep it is on the map.
+pub const POOL: (f32, f32) = (6.2, 4.6);
+/// How far from the middle of that, 1 at its shore.
+/// How high it stands in it.
+const STANDS: f32 = BED[3] + RIVER.1;
+pub fn pool(x: f32, y: f32) -> f32 { let x = x - STREAM[2].0; (x / if x < 0. { POOL.0 + 1.4 } else { POOL.0 }).hypotenuse((y - STREAM[2].1) / POOL.1) }
 /// Rises with a level top, for a tree that can be seen from far away; the last lies low, in the wood.
 pub const ELDERS: [(f32, f32); 4] = [(37., 60.), (66., 24.), (94., 59.), (27., 40.)];
 /// Ground kept free in the middle, by the mountains, the wood and the shore; and how far round something may be felt of what is there.
@@ -46,7 +57,7 @@ pub fn depth(lake: f32) -> f32 { 2.4 * smooth(1. - lake) + 0.2 }
 fn over(a: f32, b: f32, soft: f32) -> f32 { let h = (0.5 + 0.5 * (a - b) / soft).clamp(0., 1.); b + (a - b) * h + soft * h * (1. - h) }
 fn under(a: f32, b: f32, soft: f32) -> f32 { -over(-a, -b, soft) }
 /// Where nothing grows that would hide the stream, its fall, or the first look at the lake from the yard's east gap.
-pub(crate) fn bare(seed: u32, x: f32, y: f32) -> bool { along((x, y), &STREAM[..3]).0 < 5. || along((x, y), &stream(seed)[2..]).0 < 2.5 || (65. ..77.).contains(&x) && (49. ..56.).contains(&y) }
+pub(crate) fn bare(seed: u32, x: f32, y: f32) -> bool { along((x, y), &STREAM[..3]).0 < 7. || along((x, y), &stream(seed)[2..]).0 < 3.5 || (65. ..77.).contains(&x) && (49. ..56.).contains(&y) }
 /// How far a point is from a line through some others, and how far along: in pieces, and parts of one.
 pub(crate) fn along(at: (f32, f32), line: &[(f32, f32)]) -> (f32, f32) {
     let mut best = (f32::MAX, 0.);
@@ -60,14 +71,31 @@ pub(crate) fn along(at: (f32, f32), line: &[(f32, f32)]) -> (f32, f32) {
 }
 
 /// The hollow under that, and its floor: a hand over the water in the basin.
-pub fn behind(x: i32, y: i32) -> bool { (76..=79).contains(&x) && (13..=14).contains(&y) }
-pub const BEHIND_H: f32 = 3.45;
+pub fn behind(x: i32, y: i32) -> bool { (73..=80).contains(&x) && (13..=14).contains(&y) || y == 12 && [75, 76, 79].contains(&x) }
+pub const BEHIND_H: f32 = 3.25;
+/// Where the river runs over the ground: nothing but what it has not carried off.
+pub(crate) fn scoured(x: i32, y: i32) -> bool { let at = (x as f32 + 0.5, y as f32 + 0.5); y >= SHELF.1 + SHELF.3 && (pool(at.0, at.1) < 1.05 || along(at, &STREAM[2..]).0 < RIVER.0 as f32 * 0.5) }
+/// A channel water once ran in, from the back wall of it down to the pool: in which column, from where, and how high its bed is there.
+/// It is dry until somebody comes out there (`World::hollow_runs`), out of a hole so far over it.
+pub const RUN: (i32, i32, [f32; 3]) = (76, 12, [3.2, 3.14, 3.08]);
+const SPOUTS: f32 = 0.95;
+pub fn spout() -> crate::stream::Spring { crate::stream::Spring { x: RUN.0, y: RUN.1 - 1, wide: 1, high: Some(RUN.2[0] + SPOUTS), deep: crate::tuning::stream::STANDS } }
+/// The floor of it, which nobody has made even.
+pub(crate) fn hollow(seed: u32, x: i32, y: i32) -> f32 {
+    if x == RUN.0 && let Some(z) = usize::try_from(y - RUN.1).ok().and_then(|k| RUN.2.get(k)) { return *z; }
+    BEHIND_H + 0.24 * (lumps(seed ^ 20, x, y, 1.6) - 0.3)
+}
+/// The way in there beside the water: rock with a drop to the pool, that nothing has worn down.
+pub fn ledge(x: i32, y: i32) -> bool { behind(x, y) || (80..=82).contains(&x) && y == 15 || (82..=84).contains(&x) && (16..=24).contains(&y) }
+/// Whether the first of two tiles is that rock and the other the pool under it.
+pub fn worn(a: (i32, i32), b: (i32, i32)) -> bool { ledge(a.0, a.1) && !ledge(b.0, b.1) && pool(b.0 as f32 + 0.5, b.1 as f32 + 0.5) < 1.1 }
 pub fn on_shelf(x: i32, y: i32) -> bool { (SHELF.0..SHELF.0 + SHELF.2).contains(&x) && (SHELF.1..SHELF.1 + SHELF.3).contains(&y) }
 
 /// `lake` counts from its middle, 1 at the shore; `inland` is tiles from the sea.
 pub fn height(seed: u32, x: i32, y: i32, lake: f32, inland: f32) -> f32 {
     let at = (x as f32 + 0.5, y as f32 + 0.5);
-    if on_shelf(x, y) { return BED[1] + 0.1 * (14. - y as f32).larger(0.) + 0.25 * ((at.0 - 77.).abs() - 1.).larger(0.); }
+    if on_shelf(x, y) { return BED[1] + 0.05 * (14. - y as f32).larger(0.) + LIP[(x - SHELF.0) as usize] * if x > 79 { 1. } else { smooth((y as f32 - 7.) / 5.) }; }
+    if ledge(x, y) { return BEHIND_H - 0.11 * (y as f32 - 18.).larger(0.); }
     let far = |p: (f32, f32)| (at.0 - p.0).hypotenuse(at.1 - p.1);
     let roll = |salt: u32, size: f32| lumps(seed ^ salt, x, y, size) - 0.5;
     let mut h = 1.5 + 1.5 * roll(5, 11.) + 1.3 * roll(12, 19.) + 2.6 * smooth((34. - at.1) / 24.);
@@ -99,12 +127,19 @@ pub fn height(seed: u32, x: i32, y: i32, lake: f32, inland: f32) -> f32 {
     let (off, k) = along(at, &stream(seed)[2..]);
     let i = (k as usize).min(2);
     let bed = BED[i + 2] + (BED[i + 3] - BED[i + 2]) * (k - i as f32);
-    let basin = far(STREAM[2]);
-    h = under(h, bed + 0.3 + (SLOPE - 0.05) * (off - 1.8).larger(0.) + 0.3 * roll(14, 4.), 0.5);
-    if off < 1.05 { h = bed; }
+    let basin = pool(at.0, at.1);
+    let half = RIVER.0 as f32 * 0.5 - 0.6;
+    h = under(h, bed + RIVER.1 + 0.15 + (SLOPE - 0.05) * (off - half - 0.9).larger(0.) + 0.3 * roll(14, 4.).larger(0.), 0.3);
+    // It has thrown up its own banks, where the land lies lower than it.
+    if off < 9. { h = h.larger(bed + RIVER.1 + 0.12 - (SLOPE - 0.05) * (off - half - 2.).larger(0.)); }
+    // Deepest in the middle, where most of it runs.
+    let bed = bed + 0.5 * (off / half).raised(2);
+    if off < half { h = bed; }
     // Water lands in front of the hollow, and beside that one gets in with dry feet.
-    if basin < 3.6 && at.1 < 17. && at.0 > 76. { return if at.0 > 78. { BEHIND_H - 0.3 * (at.1 - 15.5) } else { BEHIND_H - 0.35 }; }
-    if basin < 3.6 { h = if basin < 2.6 { BED[2] - 0.35 } else { if at.1 > 20. && off < 1.05 { BED[2] } else { BED[2] + 0.3 } }; }
+    if basin < if at.0 < STREAM[2].0 { 1.15 } else { 1.45 } {
+        // What comes down has dug its hole right where it lands.
+        h = if basin < 1. && at.1 < 18. && (72. ..80.).contains(&at.0) { STANDS - 1.8 + 0.3 * roll(14, 3.) } else if basin < 1. { STANDS - 0.1 - 1.5 * smooth((1. - basin) * 1.6) } else if at.1 > STREAM[2].1 && off < half { bed.smaller(STANDS) } else { STANDS + 0.3 };
+    }
     // Down to the lake and the sea.
     if far((ISLE.0, ISLE.1)) < ISLE.2 { return 0.5 - 0.35 * far((ISLE.0, ISLE.1)); }
     h = under(h, -0.4 + (lake - 1.) * 4.2, 0.4);

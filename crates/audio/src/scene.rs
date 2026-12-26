@@ -286,6 +286,18 @@ pub fn listen(w: &World, view: View, ears: &mut Ears, dt: f32) -> Scene {
     for y in (ty - 6..=ty + 6).step_by(2) { for x in (tx - 6..=tx + 6).step_by(2) {
         if x >= 0 && y >= 0 && x < f.w && y < f.h && f.tiles[(y * f.w + x) as usize] == Tile::Water { put(Hum::Water, ears.level(f, x as f32 + 0.5, y as f32 + 0.5, 2.4, 0.12, 0.)); }
     } }
+    // Every tile's width of a fall by itself, as loud as what comes down there is heavy and falls far: all together they are one.
+    let weigh = |l: &gem_core::stream::Fall| l.weighs();
+    let all: f32 = w.streams.falls.iter().map(weigh).sum();
+    if all > 0.05 { for l in &w.streams.falls {
+        let loud = (0.085 * weigh(l).powf(0.7)).min(0.4);
+        let (x, y) = l.lands();
+        // It throws its sound up as high as it falls: that is over every wall in the open.
+        let to = ears.hear_at(f, x, y, l.drop(), 2.5 + 26. * loud);
+        // The air keeps the hiss of it: from far off it is a rumble.
+        let far = (x - p.x).hypot(y - p.y);
+        put(Hum::Torrent, Level { gain: to.gain * loud, pan: to.pan, cut: to.cut.min(14000. / (1. + far * far / 90.)), x: (loud * 2.4).min(1.) });
+    } }
     // And whatever is running out of a barrel, until it is empty.
     for q in w.props.iter().filter(|q| q.holds.is_some() && q.left > 0. && near(q.hole.0, q.hole.1)) { let l = ears.level(f, q.hole.0, q.hole.1, 2.6, 0.3, 0.); put(Hum::Water, Level { cut: if q.holds == Some(Stuff::Oil) { l.cut.min(700.) } else { l.cut }, ..l }); }
     for t in f.things.iter().filter(|t| t.kind == ThingKind::Bomb && t.on && !t.gone) { put(Hum::Fuse, ears.level(f, t.x, t.y, 5., 0.7, 1. - (t.t / BOMB_FUSE).clamp(0., 1.))); }
@@ -367,6 +379,9 @@ pub fn listen(w: &World, view: View, ears: &mut Ears, dt: f32) -> Scene {
     let quiet = (w.haven.holds || landing && w.landing_waits()) && ears.chase <= 0. && ears.fight <= 0.;
     let rage = w.boss.as_ref().is_some_and(|b| b.hp * 2 <= b.max);
     s.cue = Cue { piece: if w.boss.is_some() { Piece::Boss } else if w.sky.on && w.is_above() { Piece::Above(if sky.front.0 > 0.25 { 3 } else if sky.night() { 2 } else if (7.5..16.5).contains(&sky.hour) { 0 } else { 1 }) } else if quiet { Piece::Haven(1 + (w.haven.level * 2.99) as u8 + (landing && w.haven.level >= 1.) as u8, w.depth.min(4) as u8) } else { Piece::Floor(w.depth.min(4) as u8) }, tension: if quiet { 0. } else { (w.alarm / ALARM_MAX * 0.85).max(heat).clamp(0., 1.) }, chase: ears.chase > 0., fight: ears.fight > 0., rage };
+    // With the ears under water all that comes through the air is dull, and the water itself is near.
+    let deep = w.under_water(p.x, p.y, p.z + gem_core::tuning::EYE_H);
+    if deep > 0. { for (k, l) in s.held.iter_mut().enumerate() { l.cut = l.cut.min(if k == Hum::Torrent as usize { 420. } else { 260. }); l.pan *= 0.4; } }
     s
 }
 

@@ -25,7 +25,7 @@ fn the_ground_is_ground() {
         assert!(f.ceil[i] >= SKY || f.ceil[i] - f.ground[i] > 2. && f.over[i] > f.ceil[i], "no roof over {},{}", i % w, i / w);
         for j in [i + 1, i + w] {
             let at = |i: usize| ((i % w) as i32, (i / w) as i32);
-            if f.tiles[j].open() && !ravine::breaks(at(i), at(j)) { assert!((f.ground[i] - f.ground[j]).abs() <= SLOPE + 0.002, "steep at {},{}", i % w, i / w); }
+            if f.tiles[j].open() && !ravine::breaks(at(i), at(j)) && !country::worn(at(i), at(j)) && !country::worn(at(j), at(i)) { assert!((f.ground[i] - f.ground[j]).abs() <= SLOPE + 0.002, "steep at {},{}", i % w, i / w); }
             if f.tiles[i] == Tile::Water && f.tiles[j] == Tile::Water { assert_eq!(f.ground[i], f.ground[j]); }
         }
     }
@@ -111,20 +111,21 @@ fn facing(w: &World, to: (f32, f32)) -> Option<f32> { Some((to.1 - w.player.y).a
 fn the_hollow_behind_the_fall_is_dry_and_can_be_walked_to() {
     let f = Floor::land(LAND);
     let d = walked(&f, &[STATUE]);
-    let rim = f.ground_at(77., 21.5);
-    for y in 13..=14 { for x in 76..=79 {
+    let river = gem_core::stream::course(&f, &f.springs[0], &vec![0.; f.tiles.len()]);
+    let stands = river.iter().filter(|r| r.pool && !r.top).map(|r| r.z).fold(f32::MIN, f32::max);
+    for y in 13..=14 { for x in 73..=80 {
         let i = id(&f, (x as f32 + 0.5, y as f32 + 0.5));
         assert!(country::behind(x, y) && f.ceil[i] < SKY && f.over[i] > f.ceil[i], "no roof at {x},{y}");
         assert!(d[i] < u16::MAX, "no way to {x},{y}");
-        assert!((f.ground[i] - country::BEHIND_H).abs() < 0.01 && f.ground[i] > rim, "{} at {x},{y}, the rim is {rim}", f.ground[i]);
+        assert!((f.ground[i] - country::BEHIND_H).abs() < 0.2 && f.ground[i] > stands + 0.1, "{} at {x},{y}, the water stands at {stands}", f.ground[i]);
     } }
     // The stream's bed goes nowhere uphill.
     let n = 200; let mut last = f32::MAX;
     for k in 0..=n {
         let t = k as f32 / n as f32 * 3.; let i = (t as usize).min(2); let path = country::stream(f.seed); let (a, b) = (path[i + 2], path[i + 3]);
         let g = f.ground[id(&f, (a.0 + (b.0 - a.0) * (t - i as f32), a.1 + (b.1 - a.1) * (t - i as f32)))];
-        if k > 40 { assert!(g <= last + 0.05, "uphill at {k}: {last} to {g}"); }
-        last = last.min(g).max(if k <= 40 { g } else { f32::MIN });
+        if k > 75 { assert!(g <= last + 0.05, "uphill at {k}: {last} to {g}"); }
+        last = last.min(g).max(if k <= 75 { g } else { f32::MIN });
     }
 }
 

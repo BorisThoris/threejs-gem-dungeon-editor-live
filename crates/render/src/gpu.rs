@@ -56,20 +56,20 @@ const ABOVE: usize = SHADERS.len() - 5;
 /// What draws open country is one of them, and what draws caves, though their text is that of "level".
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Late { ComposeAbove, LightLow, FxLow, AirLow, Land, Hand, Cave, /// Running water, what of it falls, and what it has wetted.
-    Stream, Fall, Soak, /// Puts the picture together where there is no sky.
+    Stream, Fall, Soak, Pour, Heave, /// Puts the picture together where there is no sky.
     Compose, /// The ground over a room, and what falls out of it.
     Dug, /// Ribs and bosses of stone.
     Box }
 impl Late {
-    pub const ALL: [Late; 13] = [Late::ComposeAbove, Late::LightLow, Late::FxLow, Late::AirLow, Late::Land, Late::Hand, Late::Cave, Late::Stream, Late::Fall, Late::Soak, Late::Compose, Late::Dug, Late::Box];
+    pub const ALL: [Late; 15] = [Late::ComposeAbove, Late::LightLow, Late::FxLow, Late::AirLow, Late::Land, Late::Hand, Late::Cave, Late::Stream, Late::Fall, Late::Soak, Late::Pour, Late::Heave, Late::Compose, Late::Dug, Late::Box];
     /// `Dug` is asked for by whoever knows that there is ground over a room. Whether a floor with a sky over it, with great heights, with a cave, with a stream, or with ribs of stone, is drawn with this one once it is there.
-    pub fn wanted(self, sky: bool, high: bool, dug: bool, runs: bool, ribs: bool) -> bool { match self { Late::Box => ribs, Late::Hand => true, Late::Stream | Late::Fall | Late::Soak => runs, Late::ComposeAbove | Late::Land => sky, Late::Cave => dug, Late::Dug => false, Late::Compose => !sky, _ => !high } }
+    pub fn wanted(self, sky: bool, high: bool, dug: bool, runs: bool, ribs: bool) -> bool { match self { Late::Box => ribs, Late::Hand => true, Late::Stream | Late::Fall | Late::Soak | Late::Pour | Late::Heave => runs, Late::ComposeAbove | Late::Land => sky, Late::Cave => dug, Late::Dug => false, Late::Compose => !sky, _ => !high } }
     /// Whether it is made while the title stands, if the yard comes next: what is long enough to be worth standing still for there.
     pub fn on_title(self) -> bool { matches!(self, Late::ComposeAbove | Late::Land) }
     /// What walks to a lamp on floors without great heights only. Nobody waits for it: see `Gpu::low`.
     pub fn low(self) -> bool { matches!(self, Late::LightLow | Late::FxLow | Late::AirLow) }
     /// The place of its text in `SHADERS`.
-    pub fn place(self) -> usize { match self { Late::Land | Late::Cave | Late::Dug | Late::Box => 0, Late::Hand => HAND, Late::Compose => 3, Late::Stream | Late::Fall | Late::Soak => SHADERS.len() - 1, _ => ABOVE + self as usize } }
+    pub fn place(self) -> usize { match self { Late::Land | Late::Cave | Late::Dug | Late::Box => 0, Late::Hand => HAND, Late::Compose => 3, Late::Stream | Late::Fall | Late::Soak | Late::Pour | Late::Heave => SHADERS.len() - 1, _ => ABOVE + self as usize } }
 }
 
 /// Likewise one of those that pour ether, which look after themselves.
@@ -313,16 +313,32 @@ fn laying(d: &Device, layout: &PipelineLayout, m: &ShaderModule, entry: &str) ->
 /// Running water. What it has wetted is only made darker: both pictures take the same sum, which WebGL2 insists on, and the shape
 /// is multiplied by 1.
 fn running(d: &Device, layout: &PipelineLayout, m: &ShaderModule, entry: &str) -> RenderPipeline {
-    let solid = entry != "soak";
+    let (solid, heaves) = (entry != "soak", entry == "heaves");
+    let own = vertex_attr_array![0 => Float32x4, 1 => Float32x4, 2 => Float32x4, 3 => Snorm8x4, 4 => Snorm8x4, 5 => Unorm8x4, 6 => Uint8x4, 7 => Unorm8x4, 8 => Uint32];
+    let more = vertex_attr_array![9 => Uint32x4, 10 => Uint32x4, 11 => Uint32x4, 12 => Uint32x4, 13 => Uint32x4, 14 => Uint32x4, 15 => Uint32];
+    let both = [Some(VertexBufferLayout { array_stride: size_of::<Skin>() as u64, step_mode: VertexStepMode::Instance, attributes: &own }), Some(VertexBufferLayout { array_stride: size_of::<crate::streams::Heave>() as u64, step_mode: VertexStepMode::Instance, attributes: &more })];
     let darken = BlendComponent { src_factor: BlendFactor::Dst, dst_factor: BlendFactor::Zero, operation: BlendOperation::Add };
     let onto = |format| Some(ColorTargetState { format, blend: (!solid).then_some(BlendState { color: darken, alpha: darken }), write_mask: ColorWrites::ALL });
     d.create_render_pipeline(&RenderPipelineDescriptor {
         label: Some(entry), layout: Some(layout),
-        vertex: VertexState { module: m, entry_point: Some("vs"), compilation_options: Default::default(), buffers: &[Some(VertexBufferLayout { array_stride: size_of::<Skin>() as u64, step_mode: VertexStepMode::Instance,
-            attributes: &vertex_attr_array![0 => Float32x4, 1 => Float32x4, 2 => Float32x4, 3 => Snorm8x4, 4 => Snorm8x4, 5 => Unorm8x4, 6 => Uint8x4, 7 => Unorm8x4, 8 => Uint32] })] },
-        fragment: Some(FragmentState { module: m, entry_point: Some(entry), compilation_options: Default::default(), targets: &[onto(TextureFormat::Rgba8UnormSrgb), onto(TextureFormat::Rgba8Unorm)] }),
+        vertex: VertexState { module: m, entry_point: Some(if heaves { "vs_heaves" } else { "vs" }), compilation_options: Default::default(), buffers: if heaves { &both } else { &both[..1] } },
+        fragment: Some(FragmentState { module: m, entry_point: Some(if heaves { "fs" } else { entry }), compilation_options: Default::default(), targets: &[onto(TextureFormat::Rgba8UnormSrgb), onto(TextureFormat::Rgba8Unorm)] }),
         primitive: PrimitiveState::default(),
         depth_stencil: Some(DepthStencilState { format: DEPTH, depth_write_enabled: Some(solid), depth_compare: Some(CompareFunction::LessEqual), stencil: StencilState::default(), bias: DepthBiasState::default() }),
+        multisample: MultisampleState::default(), multiview_mask: None, cache: None,
+    })
+}
+
+/// Water in the air: `streams::Drops`, so many grains to each.
+fn pouring(d: &Device, layout: &PipelineLayout, m: &ShaderModule) -> RenderPipeline {
+    let onto = |format| Some(ColorTargetState { format, blend: None, write_mask: ColorWrites::ALL });
+    d.create_render_pipeline(&RenderPipelineDescriptor {
+        label: Some("pours"), layout: Some(layout),
+        vertex: VertexState { module: m, entry_point: Some("vs_pours"), compilation_options: Default::default(), buffers: &[Some(VertexBufferLayout { array_stride: size_of::<crate::streams::Drops>() as u64, step_mode: VertexStepMode::Instance,
+            attributes: &vertex_attr_array![0 => Float32x4, 1 => Float32x4, 2 => Unorm8x4, 3 => Uint32x2, 4 => Float32] })] },
+        fragment: Some(FragmentState { module: m, entry_point: Some("pours"), compilation_options: Default::default(), targets: &[onto(TextureFormat::Rgba8UnormSrgb), onto(TextureFormat::Rgba8Unorm)] }),
+        primitive: PrimitiveState::default(),
+        depth_stencil: Some(DepthStencilState { format: DEPTH, depth_write_enabled: Some(true), depth_compare: Some(CompareFunction::LessEqual), stencil: StencilState::default(), bias: DepthBiasState::default() }),
         multisample: MultisampleState::default(), multiview_mask: None, cache: None,
     })
 }
@@ -344,6 +360,8 @@ impl Gpu {
                 Late::Hand => holding(d, layout, m, self.hdr),
                 Late::Stream => running(d, layout, m, "fs"),
                 Late::Fall => running(d, layout, m, "falling"),
+                Late::Pour => pouring(d, layout, m),
+                Late::Heave => running(d, layout, m, "heaves"),
                 Late::Soak => running(d, layout, m, "soak"),
             }
         })

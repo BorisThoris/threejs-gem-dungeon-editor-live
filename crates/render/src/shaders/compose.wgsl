@@ -164,5 +164,11 @@ fn swell(p: vec3f, n: vec3f, to_eye: vec3f) -> vec4f {
     c = weathered(c, px, p, n, way, away);
     // Under the open sky the night has its own light.
     if (!bare && sky < 1.0) { c = mix(least(c, color.rgb, px, p, n, -way, away, dots), c, sky); }
+    if (g.hand_dir[1].w > 0.0) {
+        // Under water: it takes the red first, and what light there is in it comes from above.
+        let left = exp(-min(away, 60.0) * vec3f(0.75, 0.3, 0.34));
+        let from_above = (g.fill.rgb + g.sunlight.rgb * 0.35) * g.sun.w + vec3f(LEAST);
+        c = c * left + from_above * vec3f(0.05, 0.2, 0.2) * (1.0 - left) * (0.75 + 0.5 * max(way.z, 0.0)) * exp(-g.hand_dir[1].w * 0.3);
+    }
     return vec4f(c / g.out_.y, bleeds(away));
 }

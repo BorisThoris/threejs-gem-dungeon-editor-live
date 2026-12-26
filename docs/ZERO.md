@@ -162,7 +162,6 @@ are packed or told apart, the camera, the time a pose is at, and the noise itsel
 | land.wgsl lumps_at | 1 | 4 |
 | land.wgsl shore | 3 | 4 |
 | land.wgsl fs_land | 5 | 4 |
-| level.wgsl vs | 2 | 2 |
 | level.wgsl stratum | 1 | 0 |
 | level.wgsl ragged | 3 | 40 |
 | level.wgsl ripple | 2 | 42 |
@@ -180,9 +179,9 @@ are packed or told apart, the camera, the time a pose is at, and the noise itsel
 | sky.wgsl stars | 2 | 56 |
 | sky.wgsl heavens | 1 | 56 |
 | sky.wgsl beyond | 6 | 56 |
-| stream.wgsl fs | 26 | 43 |
-| stream.wgsl falling | 17 | 43 |
-| stream.wgsl soak | 2 | 43 |
+| stream.wgsl fs | 24 | 43 |
+| stream.wgsl falling | 12 | 43 |
+| stream.wgsl soak | 1 | 43 |
 | swarm_draw.wgsl draw | 1 | 64 |
 | swarm_step.wgsl curl | 5 | 64 |
 | swarm_step.wgsl advance | 1 | 64 |
@@ -199,7 +198,7 @@ are packed or told apart, the camera, the time a pose is at, and the noise itsel
 | crowns.rs | 3 | 44 |
 | glide.rs | 7 | 0 |
 | flung.rs | 1 | 64 |
-| fx.rs | 26 | 61, 64 |
+| fx.rs | 19 | 61, 64 |
 | fx/ground.rs | 11 | 52, 61 |
 | grains.rs | 2 | 0 |
 | grass.rs | 2 | 24 |

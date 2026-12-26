@@ -652,6 +652,8 @@ impl World {
     /// That piece was knocked out by a blow. It will not break into others any more: leant on or struck, it is dust. And it costs
     /// nobody a heart who struck it, until it has lain.
     pub(crate) fn shard_spent(&mut self, k: usize) { if let Some(s) = &mut self.lost[k].shard { (s.worn, s.yours) = (WEARS + 1, true); } }
+    /// It goes to dust where it strikes, and does not lie about in pieces. `yours`: as in `shard_spent`.
+    pub(crate) fn shard_brittle(&mut self, k: usize, yours: bool) { if let Some(s) = &mut self.lost[k].shard { (s.worn, s.yours) = (WEARS + 1, yours); } }
     /// It came down after what somebody knocked out, and costs them no heart either until it has lain.
     pub(crate) fn shard_theirs(&mut self, k: usize) { if let Some(s) = &mut self.lost[k].shard { s.yours = true; } }
     /// A bay of the roof over a tile, whose underside was at `top`: one slab of what that is built of, in time to be down when

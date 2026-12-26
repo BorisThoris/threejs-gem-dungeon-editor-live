@@ -287,7 +287,7 @@ impl World {
     /// over standing water is water. Says whether there was any.
     pub(crate) fn shatter(&mut self, x: f32, y: f32, r: f32) -> bool {
         let breaks = |s: Stuff| s.row().warmth.melts.is_some();
-        let lake = self.ice_struck(x, y, r);
+        let lake = self.ice_struck(x, y, r) | self.icefall_struck(x, y, r);
         if self.pools.cells.is_empty() { return lake; }
         let mut hit: Vec<u32> = self.pools.cells.iter().filter(|c| breaks(c.stuff)).filter(|c| { let p = self.pools.spot(c.at); (p.0 - x).hypotenuse(p.1 - y) < r }).map(|c| c.at).collect();
         if hit.is_empty() { return lake; }

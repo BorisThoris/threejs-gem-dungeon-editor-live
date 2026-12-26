@@ -526,6 +526,7 @@ impl World {
         } }
         crate::ground::holes(f, &mut s.walk, &mut s.thru);
         self.lake.ways(&mut s.walk, &mut s.thru);
+        self.streams.ways(f, &mut s.walk, &mut s.thru);
         for (i, _) in &s.iced { for (x, y) in f.doors[*i].tiles() { s.walk[(y * f.w + x) as usize] = true; } }
         s.shun.copy_from_slice(&s.walk);
         for room in s.wards.iter().map(|w| w.0).chain(self.party.havens(&self.haven, self.floor.place).filter(|h| h.holds).map(|h| h.room as usize)) { for i in 0..n { if f.room_at[i] == room as i16 { s.shun[i] = true; } } }

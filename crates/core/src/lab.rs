@@ -289,6 +289,10 @@ impl World {
     pub fn lab_blade(&mut self) { self.light_blade(1.); }
     /// The iron in hand so hot, in the steps of a grain, and as it was forged.
     pub fn lab_heat(&mut self, heat: f32) { let w = self.player.weapon as usize; (self.player.gear.irons.heat[w], self.player.gear.irons.temper[w]) = (heat, Default::default()); }
+    /// Whether feet may not go on a tile.
+    pub fn lab_shut(&self, i: usize) -> bool { self.sim.walk[i] }
+    /// Something strikes whatever ice there is, `r` round a point.
+    pub fn lab_strikes_ice(&mut self, x: f32, y: f32, r: f32) { self.shatter(x, y, r); }
     /// Sets fire to a tile.
     pub fn lab_light(&mut self, x: f32, y: f32) { self.ignite(x, y, 4.); }
     /// Holds a flame to a tile: it burns only if there is something there to burn.
@@ -321,7 +325,7 @@ impl World {
     /// From here on this is the lab, wherever it is: with the laws that are only tried there.
     pub fn lab_laws(&mut self) { self.sim.lab = true; }
     /// The land as one finds it who comes up now.
-    pub fn lab_land_again(&mut self) { self.sky_lay(); self.lake_lay(); self.stars_lay(); }
+    pub fn lab_land_again(&mut self) { self.sky_lay(); self.lake_lay(); self.icefall_lay(); self.stars_lay(); }
     /// A star comes down there, under whatever sky there is.
     pub fn lab_star(&mut self, x: f32, y: f32) { self.star_comes(x, y); }
     /// Somebody else's plates on the player, whole.

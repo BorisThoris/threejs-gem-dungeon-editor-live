@@ -56,7 +56,7 @@ fn a_hollow_without_a_way_out_is_filled_to_no_more_than_its_rim() {
     let mut f = World::lab(1).floor;
     f.ground.fill(0.);
     for (x, y) in [(8, 6), (9, 6), (8, 7), (9, 7), (10, 7)] { let i = (y * f.w + x) as usize; f.ground[i] = -0.5; }
-    let c = course(&f, &gem_core::stream::Spring { x: 8, y: 6, wide: 1, high: None }, &vec![0.; f.tiles.len()]);
+    let c = course(&f, &gem_core::stream::Spring { x: 8, y: 6, wide: 1, high: None, deep: gem_core::tuning::stream::STANDS }, &vec![0.; f.tiles.len()]);
     assert!(c.len() <= gem_core::tuning::stream::POOL && c.iter().all(|r| r.z <= gem_core::tuning::stream::STANDS + 1e-3));
     assert!(f.ceil.iter().all(|c| *c < SKY));
 }
@@ -112,12 +112,12 @@ fn the_stream_on_the_land_falls_and_gets_to_the_lake() {
     let mut w = World::above(7, gem_core::Delver::ALL[0]);
     let f = w.floor.clone();
     let far = w.streams.falls.iter().map(|l| l.drop()).fold(0., f32::max);
-    assert!(far > 3., "it falls {far}: {:?}", w.streams.falls);
+    assert!(far > 12., "it falls {far}: {:?}", w.streams.falls);
     assert!(w.streams.arrives(&f) > 0.1, "{} gets there", w.streams.arrives(&f));
     let ends: Vec<_> = w.streams.reaches.iter().filter(|r| r.to.is_none()).map(|r| tile(&f, r)).collect();
     println!("{} tiles, to {ends:?}; pool of {}", w.streams.reaches.len(), w.streams.reaches.iter().filter(|r| r.pool).count());
     // It is one stream, not a flood.
-    assert!((20..220).contains(&w.streams.reaches.len()), "{}", w.streams.reaches.len());
+    assert!((150..420).contains(&w.streams.reaches.len()), "{}", w.streams.reaches.len());
     let path: Vec<_> = w.streams.reaches.iter().filter(|r| !r.top && f.soil[r.at as usize] == gem_core::land::Soil::Path).map(|r| tile(&f, r)).collect();
     assert!(!path.is_empty(), "no path goes through it");
     for &(x, y) in &path {
@@ -128,6 +128,8 @@ fn the_stream_on_the_land_falls_and_gets_to_the_lake() {
     // Nothing that grew stands in it.
     for t in w.floor.things.iter().filter(|t| gem_core::green::is_wood(t.kind)) { assert!(w.stream_deep(t.x, t.y) == 0., "{:?} in the water at {},{}", t.kind, t.x, t.y); }
     // From the bank before it nobody sees who stands behind the fall.
+    let great = w.streams.falls.iter().filter(|l| l.drop() > 12.).count();
+    assert!(great >= 8, "it is {great} broad");
     for from in [(77., 20.), (77., 22.), (76.5, 24.5)] { assert!(w.veiled(77.5, 13.6, from.0, from.1), "seen from {from:?}"); }
     // Stones are no dam: it goes on as before, now and when it has been looked at again.
     wait(&mut w, 2.);

@@ -80,9 +80,17 @@ impl Camera {
         // Down on the bad leg, every other step.
         let limp = w.player.wounds.of(gem_core::wounds::Ail::Leg) * s.max(0.).powi(2) * if self.calm { 0. } else { rock };
         self.eye = [x, y, self.ground + mix(EYE_H, 0.3, self.fall) + (s * s - 0.5) * 0.055 * rock - limp * 0.06];
+        if let Some(r) = w.streams.at(&w.floor, x, y) { self.eye[2] = self.clear_of(self.eye[2], r.z); }
         let side = if bob { p.vy * self.yaw.cos() - p.vx * self.yaw.sin() } else { 0. };
         let lean = (self.stride * TAU / 2.).cos() * 0.0035 * rock + limp * 0.02 + self.knock * 0.09 + self.fall * 0.5 + side * 0.0012;
         self.aim(self.yaw, self.pitch + self.kick, lean);
+    }
+
+    /// An eye never lies right in the face of water: what is nearer than `NEAR` is not drawn, and it would be cut off in a straight line
+    /// with its bed showing below. It is over it or under it by as much as the farthest corner of that is away.
+    fn clear_of(&self, z: f32, water: f32) -> f32 {
+        let least = NEAR * (1. + self.tan.0 * self.tan.0 + self.tan.1 * self.tan.1).sqrt();
+        if (z - water).abs() >= least { z } else if z >= water { water + least } else { water - least }
     }
 
     /// The title screen's slow walk.
@@ -301,6 +309,22 @@ mod tests {
         (tilt, rocks, c.tan.0)
     }
 
+    /// Wherever they look, no corner of what is too near to be drawn is on the other side of the water.
+    #[test]
+    fn water_is_never_cut_off_before_the_eyes() {
+        let mut c = Camera::default();
+        for fov in [50., 90., 130.] { c.lens(fov, 1920, 1080); for k in -40..=40 {
+            let z = c.clear_of(1. + k as f32 * 0.01, 1.);
+            assert!((z - 1. - k as f32 * 0.01).abs() < 0.14 && (z >= 1.) == (k >= 0), "{z} from {k}");
+            for (pitch, roll) in (-15..=15).flat_map(|p| [-0.2, 0., 0.2].map(|r| (p as f32 * 0.1, r))) {
+                c.aim(0.4, pitch, roll);
+                for (a, b) in [(-1., -1.), (-1., 1.), (1., -1.), (1., 1.)] {
+                    let at = z + NEAR * (c.fwd[2] + c.right[2] * a * c.tan.0 + c.up[2] * b * c.tan.1);
+                    assert!((at - 1.) * (z - 1.) >= -1e-6, "fov {fov}, eye {z}, pitch {pitch}: a corner at {at}");
+                }
+            }
+        } }
+    }
     #[test]
     fn with_head_bob_off_nothing_moves_the_eyes_but_the_player() {
         let (tilt, rocks, wide) = sidestep(false);

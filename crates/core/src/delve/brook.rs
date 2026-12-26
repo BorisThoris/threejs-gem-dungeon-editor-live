@@ -63,7 +63,7 @@ fn ways(f: &Floor, r: usize) -> Vec<(usize, Vec<usize>)> {
 fn lay(f: &mut Floor, r: usize, wall: usize, bed: &[usize]) -> bool {
     let was = f.ground.clone();
     for &i in bed { f.ground[i] -= DEEP; }
-    let s = Spring { x: wall as i32 % f.w, y: wall as i32 / f.w, wide: 1, high: Some(f.ground[bed[0]] + HIGH) };
+    let s = Spring { x: wall as i32 % f.w, y: wall as i32 / f.w, wide: 1, high: Some(f.ground[bed[0]] + HIGH), deep: crate::tuning::stream::STANDS };
     let all = course(f, &s, &vec![0.; f.tiles.len()]);
     let home = all.last().is_some_and(|l| SIDES.iter().any(|(dx, dy)| f.tiles[(l.at as i32 + dx + dy * f.w) as usize] == Tile::Water));
     if home && all.len() <= bed.len() + 3 && all.iter().skip(1).all(|a| f.room_at[a.at as usize] == r as i16) { f.springs.push(s); return true; }

@@ -27,8 +27,21 @@ impl World {
     pub fn watery(&self, x: f32, y: f32) -> bool { self.floor.tile(x, y) == Tile::Water || self.stream_deep(x, y) > 0. }
     /// How fast what floats there goes, in tiles a second. Shallow water has less of a hold on things.
     pub fn current(&self, x: f32, y: f32) -> (f32, f32) {
-        self.streams.at(&self.floor, x, y).map_or((0., 0.), |r| { let v = r.speed * ((r.z - r.bed) / STANDS).smaller(1.); (r.dir.0 * v, r.dir.1 * v) })
+        let Some(r) = self.streams.at(&self.floor, x, y) else { return (0., 0.) };
+        let v = r.speed * ((r.z - r.bed) / STANDS).smaller(1.);
+        let mut v = (r.dir.0 * v, r.dir.1 * v);
+        // Where a fall comes down it goes away from there on both sides, and what is behind that back to the rock.
+        if r.pool { for l in self.streams.falls.iter().filter(|l| l.drop() > VEILS && (l.foot - r.z).abs() < LEVEL) {
+            let (dx, dy) = (x - l.x, y - l.y);
+            let out = dx * l.dir.0 + dy * l.dir.1 - l.throw;
+            if (dx * l.dir.1 - dy * l.dir.0).abs() > 0.5 || out.abs() > BOILS_OUT { continue; }
+            let k = BOILS * (1. - l.frozen()) * (1. - out.abs() / BOILS_OUT) * if out < 0. { -0.5 } else { 1. };
+            v = (v.0 + l.dir.0 * k, v.1 + l.dir.1 * k);
+        } }
+        v
     }
+    /// How much of a hold the ground gives whoever stands in it, up to the neck: 1 is none.
+    fn borne(&self, x: f32, y: f32) -> f32 { TUGS + (1. - TUGS) * ((self.stream_deep(x, y) - WAIST) / WAIST).clamp(0., 1.) * 0.7 }
     /// How long what is adrift on a tile would burn there.
     pub(crate) fn adrift_fuel(&self, x: f32, y: f32) -> f32 {
         if self.streams.adrift.is_empty() { return 0.; }
@@ -122,7 +135,13 @@ impl World {
         let hold = |weighs: f32| (CARRIES / weighs.larger(1.)).smaller(1.);
         self.each(|w| {
             let (x, y) = (w.player.x, w.player.y);
-            if w.wades(x, y) { let v = w.current(x, y); (w.player.x, w.player.y, _) = crate::nav::slide(&w.floor, x, y, v.0 * TUGS * DT, v.1 * TUGS * DT, crate::tuning::PLAYER_R, &w.sim.walk); }
+            if w.wades(x, y) {
+                let (v, z) = (w.current(x, y), w.player.z);
+                // Right under a heavy fall there is no standing: it beats whoever is there down into its hole and out of it.
+                let beaten = w.streams.falls.iter().any(|l| { let (dx, dy) = (x - l.x, y - l.y); l.weighs() > BEATS && z < l.lip - 1. && (dx * l.dir.0 + dy * l.dir.1 - l.throw).abs() < 0.45 && (dx * l.dir.1 - dy * l.dir.0).abs() < 0.5 });
+                if beaten { w.sim.reels_until = w.sim.reels_until.larger(w.time + 0.25); w.player.vz = 0.; w.player.blade_lit_until = 0.; }
+                let by = if beaten { 1. } else { w.borne(x, y) } * DT;
+                 (w.player.x, w.player.y, _) = crate::nav::slide(&w.floor, x, y, v.0 * by, v.1 * by, crate::tuning::PLAYER_R, &w.sim.walk); }
         });
         // Nobody is borne off either while a floor waits for its door to be opened.
         let waits = self.landing_waits();

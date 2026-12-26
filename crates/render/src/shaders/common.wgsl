@@ -16,7 +16,7 @@ struct Globals {
     low: vec4f,    // grade: tint of the shadows; a: saturation
     high: vec4f,   // grade: tint of the lights; a: exposure
     post: vec4f,   // hurt, gloom, white flash, gold flash
-    hand_dir: array<vec4f, 2>, // light on what the player holds, in the camera's own axes: the strongest, and the rest
+    hand_dir: array<vec4f, 2>, // light on what the player holds, in the camera's own axes: the strongest, and the rest; w of the second: how far under water the eye is
     hand_color: array<vec4f, 2>, // a: how strong the lantern's beam is; how much dust there is for it to show in
     movers: array<vec4f, 8>, // x, y, radius, height of bodies that throw shadows
     wet: vec4f,    // 1 while the inspector's lens is up; seconds since a charge ran through the pools;
@@ -132,6 +132,11 @@ fn bayer(p: vec2i) -> f32 {
 fn bayer3(t: vec3i) -> f32 { return bayer(vec2i(t.x + t.z, t.y + t.z)); }
 /// How squarely a way out from the eye lies along the lantern's beam.
 fn beam(dir: vec3f) -> f32 { let c = dot(dir, g.fwd.xyz); return smoothstep(0.86, 1.0, c); }
+/// How far a corner of the grid at the end of wild rock has slipped, for all who draw to it alike (`slips` in level.rs says which do).
+fn slipped(q: vec2f) -> vec2f {
+    // Stagger opposite courses. A shared corner must have the same offset on both sides of the lip.
+    return (vec2f(vec2i(q.yx) & vec2i(1)) - 0.5) * vec2f(0.32, 0.24);
+}
 fn hash(p: vec2f) -> f32 { var q = fract(vec3f(p.xyx) * 0.1031); q += dot(q, q.yzx + 33.33); return fract((q.x + q.y) * q.z); }
 fn noise(p: vec2f) -> f32 {
     let i = floor(p); let f = fract(p); let u = f * f * (3.0 - 2.0 * f);
