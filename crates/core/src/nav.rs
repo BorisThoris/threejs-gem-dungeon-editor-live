@@ -150,15 +150,16 @@ fn meets(f: &Floor, i: usize, a: Point, v: Point, from: f32, to: f32) -> Option<
 
 /// `sees` between two places on the ground, at the height of whoever stands there.
 pub fn clear(f: &Floor, ax: f32, ay: f32, bx: f32, by: f32, props: bool) -> bool {
-    let up = |x: f32, y: f32| if f.tall { f.ground_at(x, y) + WAIST } else { 0. };
+    let up = |x: f32, y: f32| f.ground_at(x, y) + WAIST;
     sees(f, (ax, ay, up(ax, ay)), (bx, by, up(bx, by)), props)
 }
 
 /// Whether light travels from a to b: the one question of whether a point can be seen or hit from another. A grid walk; round
-/// furniture blocks by its own width when `props`. Heights count only where there are levels.
+/// furniture blocks by its own width when `props`. A cut wall stops the line at what is left standing.
 pub fn sees(f: &Floor, a: Point, b: Point, props: bool) -> bool {
     let ((ax, ay, az), (bx, by, bz)) = (a, b);
     let (mut x, mut y) = (ax.floor() as i32, ay.floor() as i32);
+    let start = (x, y);
     let (ex, ey, dx, dy) = (bx.floor() as i32, by.floor() as i32, bx - ax, by - ay);
     let (sx, sy) = (if dx > 0. { 1 } else { -1 }, if dy > 0. { 1 } else { -1 });
     let ix = if dx != 0. { (1. / dx).abs() } else { 1e9 };
@@ -166,25 +167,33 @@ pub fn sees(f: &Floor, a: Point, b: Point, props: bool) -> bool {
     let mut tx = if dx == 0. { 1e9 } else { (if dx > 0. { x as f32 + 1. - ax } else { ax - x as f32 }) * ix };
     let mut ty = if dy == 0. { 1e9 } else { (if dy > 0. { y as f32 + 1. - ay } else { ay - y as f32 }) * iy };
     let len2 = (dx * dx + dy * dy).larger(1e-6);
+    let (a, v) = ([ax, ay, az], [dx, dy, bz - az]);
     let mut was = 0.;
     for _ in 0..128 {
-        if f.tall {
-            let to = tx.smaller(ty).smaller(1.);
-            if meets(f, (y * f.w + x) as usize, a, (dx, dy, bz - az), was, to).is_some() { return false; }
-            was = to;
-        }
-        if x == ex && y == ey { return true; }
-        if tx < ty { tx += ix; x += sx; } else { ty += iy; y += sy; }
-        if x == ex && y == ey { if f.tall { continue; } return true; }
         if x < 0 || y < 0 || x >= f.w || y >= f.h { return false; }
-        let g = f.flags[(y * f.w + x) as usize];
-        if g & OPAQUE != 0 { return false; }
-        if props && g & ROUND != 0 {
+        let i = (y * f.w + x) as usize;
+        let to = tx.smaller(ty).smaller(1.);
+        let end = x == ex && y == ey;
+        let edited = f.walls.at(x, y).filter(|w| f.walls.bitten(w));
+        if edited.is_some_and(|w| crate::masonry::stops_in(f, w, a, v, (was, to)).is_some()) { return false; }
+        let traverses = (x, y) != start && !end;
+        if traverses && f.flags[i] & OPAQUE != 0 {
+            // A slit in a wall can show the far side while the way is still closed to feet.
+            if f.door_at[i] >= 0 || edited.is_none_or(|w| {
+                let z = |t| az + v[2] * t;
+                z(was).smaller(z(to)) < w.lo || z(was).larger(z(to)) >= w.hi
+            }) { return false; }
+        }
+        if traverses && props && f.flags[i] & ROUND != 0 {
             let (cx, cy) = (x as f32 + 0.5 - ax, y as f32 + 0.5 - ay);
             let u = (cx * dx + cy * dy) / len2;
             let (px, py) = (cx - dx * u, cy - dy * u);
             if u > 0. && u < 1. && px * px + py * py < ROUND_R * ROUND_R { return false; }
         }
+        if f.tall && meets(f, i, (ax, ay, az), (dx, dy, bz - az), was, to).is_some() { return false; }
+        if end { return true; }
+        was = to;
+        if tx < ty { tx += ix; x += sx; } else { ty += iy; y += sy; }
     }
     false
 }

@@ -497,24 +497,69 @@ pub fn room_in(f: &Floor, x: f32, y: f32) -> Option<(f32, f32)> {
     f.walls.gaps(w, (gx, gy), (gx + 1, gy + 1)).first().map(|g| (g.0 as f32 * GRAIN, g.1 as f32 * GRAIN))
 }
 
-/// Where something that goes from (x, y) at height `h` in the world, `rise` a tile, meets a block standing in a hole it could
-/// otherwise go through, before `far`. Untouched wall has stopped it already.
-pub fn stops(f: &Floor, x: f32, y: f32, h: f32, rise: f32, angle: f32, far: f32) -> Option<(f32, usize, usize)> {
-    if f.walls.of.is_empty() { return None; }
-    let (dx, dy) = (angle.cosine(), angle.sine());
-    f.walls.of.iter().filter_map(|w| {
-        let (cx, cy) = (w.x as f32 + 0.5 - x, w.y as f32 + 0.5 - y);
-        let along = cx * dx + cy * dy;
-        if (cx * dy - cy * dx).abs() > 0.71 || along < -0.71 || along - 0.71 > far { return None; }
-        let from = (along - 0.71).larger(0.);
-        (0..48).map(|s| from + s as f32 * 0.03).take_while(|d| *d < far).find_map(|d| {
-            let p = [x + dx * d, y + dy * d, h + rise * d];
-            if p[0].floor() as i32 != w.x || p[1].floor() as i32 != w.y || p[2] < w.lo || p[2] >= w.hi && !f.is_land() { return None; }
-            let g = p.map(|v| (v / GRAIN).floor() as i32);
-            if f.walls.grain_out(g) { return None; }
-            w.into.iter().filter(|b| (0..3).all(|k| g[k] >= b.from[k] as i32 && g[k] < b.to[k] as i32)).find_map(|b| f.walls.whose(b)).filter(|(n, k)| f.walls.of[*n].blocks[*k].there).map(|(n, k)| (d, n, k))
-        })
+/// The part of a line inside a box of grains.
+fn within(a: [f32; 3], v: [f32; 3], (lo, hi): bond::Flat, (mut first, mut last): (f32, f32)) -> Option<(f32, f32)> {
+    for k in 0..3 {
+        let (lo, hi) = (lo[k] as f32 * GRAIN, hi[k] as f32 * GRAIN);
+        if v[k] == 0. {
+            if !(lo..hi).contains(&a[k]) { return None; }
+            continue;
+        }
+        let (inward, outward) = if v[k] > 0. { (lo, hi) } else { (hi, lo) };
+        first = first.larger((inward - a[k]) / v[k]);
+        last = last.smaller((outward - a[k]) / v[k]);
+        if first >= last { return None; }
+    }
+    (first < last).then_some((first, last))
+}
+
+/// Where a line first comes to standing material within a kept wall tile.
+pub(crate) fn stops_in(f: &Floor, w: &Wall, a: [f32; 3], v: [f32; 3], span: (f32, f32)) -> Option<(f32, usize, usize)> {
+    let (x, y) = (w.x * TILE, w.y * TILE);
+    let cuts = f.walls.removed_at(w.x, w.y);
+    f.walls.left(w).filter_map(|b| {
+        let (n, k) = f.walls.whose(b)?;
+        let ([x0, y0, z0], [x1, y1, z1]) = (b.from.map(i32::from), b.to.map(i32::from));
+        let lo = [x0.larger(x), y0.larger(y), z0];
+        let hi = [x1.smaller(x + TILE), y1.smaller(y + TILE), z1];
+        let (mut first, last) = within(a, v, (lo, hi), span)?;
+        if cuts.is_empty() { return Some((first, n, k)); }
+        let mut g = [0; 3];
+        let mut next = [f32::INFINITY; 3];
+        let step = v.map(|d| if d < 0. { -1 } else { 1 });
+        let crosses = |k: usize, g: i32| {
+            if v[k] == 0. { f32::INFINITY }
+            else { ((g + i32::from(step[k] > 0)) as f32 * GRAIN - a[k]) / v[k] }
+        };
+        for j in 0..3 {
+            let at = (a[j] + v[j] * first) / GRAIN;
+            g[j] = (if v[j] < 0. { at.ceil() as i32 - 1 } else { at.floor() as i32 }).clamp(lo[j], hi[j] - 1);
+            next[j] = crosses(j, g[j]);
+        }
+        // Cross exactly the grains in this line. Entire uncut boxes take no grain walk.
+        loop {
+            let after = next[0].smaller(next[1]).smaller(next[2]);
+            if after > first && cuts.binary_search(&g).is_err() { return Some((first, n, k)); }
+            if after >= last { return None; }
+            for j in 0..3 { if next[j] == after {
+                g[j] += step[j];
+                if !(lo[j]..hi[j]).contains(&g[j]) { return None; }
+                next[j] = crosses(j, g[j]);
+            } }
+            first = first.larger(after);
+        }
     }).min_by(|a, b| a.0.against(&b.0))
+}
+
+/// Where a line first comes to standing material in the kept walls it crosses.
+pub fn stops(f: &Floor, x: f32, y: f32, h: f32, rise: f32, angle: f32, far: f32) -> Option<(f32, usize, usize)> {
+    let (dy, dx) = angle.sine_cosine();
+    let (a, v) = ([x, y, h], [dx, dy, rise]);
+    let (end_x, end_y) = (x + dx * far, y + dy * far);
+    let (lo_x, hi_x) = (x.smaller(end_x).floor() as i32, x.larger(end_x).floor() as i32);
+    let (lo_y, hi_y) = (y.smaller(end_y).floor() as i32, y.larger(end_y).floor() as i32);
+    f.walls.of.iter().filter(|w| (lo_x..=hi_x).contains(&w.x) && (lo_y..=hi_y).contains(&w.y))
+        .filter_map(|w| stops_in(f, w, a, v, (0., far))).min_by(|a, b| a.0.against(&b.0))
 }
 
 /// The wall with a hole in it that a blade meets within `reach`. One reaches for what is left about the hole, not through it.
@@ -1534,6 +1579,38 @@ fn falling_areas((lo, hi): bond::Flat) -> impl Iterator<Item = bond::Flat> {
     let (mut end, mut start) = (hi, lo);
     if split { (end[axis], start[axis]) = (lo[axis] + len / 2, lo[axis] + len / 2); }
     [(lo, end), (start, hi)].into_iter().take(if split { 2 } else { 1 })
+}
+
+#[test]
+fn a_grain_wide_hole_lets_sight_through_but_keeps_the_wall() {
+    let mut w = World::lab_walls(5, Biome::Stone, 1);
+    let (x, y) = (7, 8);
+    w.wall_laid(x, y);
+    let row = y * TILE + TILE / 3;
+    let high = TILE + TILE / 3;
+    let middle = |g| (g as f32 + 0.5) * GRAIN;
+    let (a, b) = ((x as f32 - 0.5, middle(row), middle(high)), (x as f32 + 1.5, middle(row), middle(high)));
+    let sees = |w: &World| crate::nav::sees(&w.floor, a, b, false) && crate::nav::sees(&w.floor, b, a, false);
+    let near = |w: &World, from: (f32, f32, f32), face| stops(&w.floor, from.0, from.1, from.2, 0., face, 2.).map(|hit| hit.0);
+    assert!(!crate::nav::sees(&w.floor, a, b, false));
+    let middle_grain = x * TILE + TILE / 2;
+    let tile = (y * w.floor.w + x) as u32;
+    let cuts: Vec<_> = (x * TILE..(x + 1) * TILE).filter(|&g| g != middle_grain).map(|g| [g, row, high]).collect();
+    w.floor.walls.removed.insert(tile, cuts);
+    assert_eq!(near(&w, a, 0.), Some(middle_grain as f32 * GRAIN - a.0));
+    let tail = (middle_grain + 1) as f32 * GRAIN;
+    assert!((near(&w, b, std::f32::consts::PI).unwrap() - (b.0 - tail)).abs() < 1e-5);
+    assert!(!crate::nav::sees(&w.floor, a, b, false));
+    let cuts = w.floor.walls.removed.get_mut(&tile).unwrap();
+    cuts.insert(TILE as usize / 2, [middle_grain, row, high]);
+    let kept = World::save_unpack(&w.save_pack()).0.expect("the open grain row survives a save");
+    for w in [&w, &kept] {
+        assert!(sees(w), "both sides can see through the same slit");
+        assert!(near(w, a, 0.).is_none());
+        let beside = (a.1 + GRAIN, b.1 + GRAIN);
+        assert!(!crate::nav::sees(&w.floor, (a.0, beside.0, a.2), (b.0, beside.1, b.2), false));
+        assert!(!w.floor.tile(x as f32 + 0.5, y as f32 + 0.5).open(), "a slit is no way for feet");
+    }
 }
 
 #[test]

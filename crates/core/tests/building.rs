@@ -35,10 +35,15 @@ fn a_maul_takes_grains_out_of_a_sound_wall() {
     assert_eq!(w.floor.stands_at(beside).unwrap().0.id, holds, "the same stone stands beside the chip");
     let ahead = gem_core::masonry::stops(&w.floor, px, py, h, 0., angle, 1.).unwrap().0;
     assert!(ahead > 0.5 + GRAIN, "the ray goes into the hole before it hits stone, at {ahead}");
+    let ray_x = px + GRAIN * 0.25;
+    let depth = gem_core::masonry::stops(&w.floor, ray_x, py, h, 0., angle, 1.).unwrap().0;
+    let sees = |w: &World, d| gem_core::nav::sees(&w.floor, (ray_x, py, h), (ray_x, py - d, h), false);
+    assert!(depth > 0.5 + GRAIN && sees(&w, depth - GRAIN * 0.5) && !sees(&w, depth + GRAIN * 0.5), "sight and impacts agree on the bottom of the chip at {depth}");
     assert!(w.grains.iter().any(|g| g.stuff == of), "the struck material enters the room");
     let restored = World::save_unpack(&w.save_pack()).0.expect("a wall with a chip saves");
     assert!(restored.floor.stands_at(struck).is_none());
     assert_eq!(restored.floor.stands_at(beside).unwrap().0.id, holds);
+    assert!(sees(&restored, depth - GRAIN * 0.5) && !sees(&restored, depth + GRAIN * 0.5));
 }
 
 /// Everywhere that can be walked to from a place without going through any tile `not` says no to.
@@ -193,7 +198,7 @@ fn a_cracked_wall_comes_down_and_everybody_knows() {
         }
         let gone = progress(&w);
         assert!(gone > 1.9, "seed {n}: only {gone} of the way through");
-        assert!(gem_core::nav::clear(&w.floor, x, y, x + d.0 as f32 * 2., y + d.1 as f32 * 2., false), "and it can be seen through");
+        assert!(gem_core::nav::clear(&w.floor, x, y, x + d.0 as f32 * 2., y + d.1 as f32 * 2., false), "seed {n}: the opened wall can be seen through");
         w.audit().unwrap();
     }
     if !gem_asked::all("weak walls in thirty runs") { return; }
