@@ -71,7 +71,7 @@ impl Company {
             one.shows = Some(shows);
         }
         let far = (x - cam.eye[0]).hypot(y - cam.eye[1]);
-        let face = if own { cam.yaw } else { p.face };
+        let face = if own { cam.yaw } else { p.face + p.swing_view_heading(alpha) };
         let turn = |parts: &mut [Part]| {
             let r = gem_matter::yaw(face);
             for q in parts {

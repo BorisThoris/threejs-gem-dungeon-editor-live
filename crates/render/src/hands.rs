@@ -466,7 +466,7 @@ impl Hands {
             (by != V::default()).then(|| (root, by * (1. / (tip.0 - root).max(0.35))))
         });
         let lean = if point.is_some() { (0., 0.) } else { p.swing.lean };
-        let cam = &view.turned(lean.0 * goes + turn, lean.1 * goes + tilt);
+        let cam = &view.turned(lean.0 * goes + turn - view.swing_heading, lean.1 * goes + tilt);
         if dropped {
             let f = Figure::ArmSatchelRight;
             let grip = V(0.72, 0.25, -0.28) + draw_shift;

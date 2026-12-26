@@ -151,6 +151,7 @@ pub mod temper;
 pub mod tries;
 pub mod tumble;
 pub mod contact;
+mod swing_body;
 pub mod tuning;
 pub mod wares;
 pub mod ways;

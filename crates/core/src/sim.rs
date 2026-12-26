@@ -628,6 +628,7 @@ impl World {
             (x * share, y * share)
         } else { (0., 0.) };
         let p = &mut self.player;
+        let before = p.act_t;
         if p.swing.hold > 0. { p.swing.hold -= DT; } else { p.act_t += DT; }
         let len = input.mx.hypotenuse(input.my);
         let (mut mx, mut my) = if len > 1. { (input.mx / len, input.my / len) } else { (input.mx, input.my) };
@@ -663,6 +664,12 @@ impl World {
             let fraction = left / x.hypotenuse(y).larger(fast);
             (p.vx, p.vy) = (x * fraction, y * fraction);
         } else {
+            let footwork = if swimming { (0., 0.) } else { p.swing_step_between(before, p.act_t) };
+            let current = if footwork == (0., 0.) { current } else {
+                let (s, c) = input.aim.unwrap_or(p.face).sine_cosine();
+                let pace = handling * holds.smaller(1.) / DT;
+                ((footwork.0 * c - footwork.1 * s) * pace, (footwork.0 * s + footwork.1 * c) * pace)
+            };
             p.vx += (mx * speed + current.0 - p.vx) * grip;
             p.vy += (my * speed + current.1 - p.vy) * grip;
         }

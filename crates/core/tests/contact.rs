@@ -557,3 +557,51 @@ fn the_full_turn_can_meet_a_crate_behind_the_player() {
         assert!(w.prop(id).is_some() && w.player.swing.met > 0., "{weapon:?}: the turn meets the rear crate and recoils ({:?})", w.player.swing);
     }
 }
+
+#[test]
+fn the_spin_pivots_and_steps_through_a_mirrored_arc() {
+    use gem_core::wield::Hand;
+    use std::f32::consts::TAU;
+
+    for weapon in [Weapon::Greatsword, Weapon::Maul] {
+        let mut arcs = vec![];
+        for hand in Hand::ALL {
+            let mut w = before_link(weapon, 3, hand);
+            let (x, y) = (w.player.x, w.player.y);
+            let facing = w.player.face;
+            w.step(&Input { attack: hand == Hand::Right, offhand: hand == Hand::Left, aim: Some(facing), ..Input::default() });
+            assert_eq!(w.player.blow_motion(weapon), gem_matter::Act::Dive);
+            let mut turn: f32 = 0.;
+            let mut side: f32 = 0.;
+            let mut resumed: Option<World> = None;
+            let input = Input { aim: Some(facing), ..Input::default() };
+            w.events.clear();
+            for _ in 0..140 {
+                if w.player.act != Act::Attack { break; }
+                w.step(&input);
+                w.events.clear();
+                let heading = w.player.swing_heading(w.player.act_t);
+                if let Some(copy) = &mut resumed {
+                    copy.step(&input);
+                    copy.events.clear();
+                    assert_eq!(copy.player.swing_heading(copy.player.act_t), heading);
+                    assert_eq!((copy.player.x, copy.player.y), (w.player.x, w.player.y));
+                } else if heading.abs() > 1. {
+                    resumed = Some(World::save_unpack(&w.save_pack()).0.expect("the pivot survives an exact save"));
+                }
+                if heading.abs() > turn.abs() { turn = heading; }
+                let across = w.player.y - y;
+                if across.abs() > side.abs() { side = across; }
+            }
+            assert!(turn.abs() > TAU - 0.05, "{weapon:?} {hand:?} turns {turn}");
+            assert!(x - w.player.x > 0.1 && side.abs() > 0.07, "{weapon:?} {hand:?} did not step");
+            assert_eq!(w.player.swing_heading(w.player.act_t), 0.);
+            let mut copy = resumed.expect("the delver turned far enough to take a save");
+            w.events.clear();
+            copy.events.clear();
+            assert_eq!(w.save_differs(&copy), None);
+            arcs.push((turn, side));
+        }
+        assert!((arcs[0].0 + arcs[1].0).abs() < 0.05 && (arcs[0].1 + arcs[1].1).abs() < 0.02, "{weapon:?} {arcs:?}");
+    }
+}

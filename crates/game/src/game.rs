@@ -331,7 +331,7 @@ impl Game {
         let panel = self.panel();
         let speech = self.world.as_ref().and_then(|w| Some((w, self.ears.as_ref()?.now(w)?))).map(|(w, (l, at))| gem_ui::Speech { who: l.who.name(), text: &l.text, near: (at.0 - w.player.x).hypot(at.1 - w.player.y) < 8. });
         let ctx = Ctx {
-            w: hands.ui.0, h: hands.ui.1, time: self.time, dt, press: Press { inventory: !packing && hands.press.inventory, ..hands.press }, device: hands.device, world: self.world.as_ref(), paused: self.paused, view: self.view, records: &self.records,
+            w: hands.ui.0, h: hands.ui.1, time: self.time, dt, press: Press { inventory: !packing && hands.press.inventory, ..hands.press }, device: hands.device, world: self.world.as_ref(), paused: self.paused, view: self.shown_view(), records: &self.records,
             can_resume: !self.saved.is_empty(), version: env!("GEM_VERSION"), key_name: hands.key_name, to_screen: hands.to_ui, can_exit: cfg!(not(target_arch = "wasm32")), panel: panel.as_ref(), tools: self.may_look(), speech,
         };
         let was = self.paused;
@@ -352,6 +352,15 @@ impl Game {
         #[cfg(not(target_arch = "wasm32"))]
         if let Some(t) = &mut self.trace { t.game(self.held, self.owed, self.alpha, self.events.len()); }
         if let Some(t) = since { self.tools.work += (t.elapsed().as_secs_f32() * 1000. - self.tools.work) * 0.05; }
+    }
+
+    /// The heading seen by the compass and heard by the listener through a committed turn.
+    pub fn shown_view(&self) -> View {
+        let mut view = self.view;
+        if !self.settings.calm && let Some(w) = &self.world {
+            view.yaw += w.player.swing_view_heading(self.alpha);
+        }
+        view
     }
 
     fn step(&mut self, dt: f32, hands: &Hands) {

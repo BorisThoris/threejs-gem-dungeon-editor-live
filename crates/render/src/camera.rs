@@ -32,6 +32,7 @@ pub struct Camera {
     pub swing: (f32, f32), /// Nothing is added to the view that only moves it.
     pub calm: bool,
     bow_focus: f32,
+    pub(crate) swing_heading: f32,
 }
 
 impl Camera {
@@ -42,18 +43,20 @@ impl Camera {
 
     pub fn follow(&mut self, w: &World, heap: f32, view: View, alpha: f32, dt: f32, bob: bool) {
         let p = &w.player;
+        self.swing_heading = if self.calm { 0. } else { p.swing_view_heading(alpha) };
+        let yaw = view.yaw + self.swing_heading;
         let (x, y) = (mix(p.px, p.x, alpha), mix(p.py, p.y, alpha));
         let ground = if w.floor.tall || p.moves_vertically() { mix(p.pz, p.z, alpha) } else { w.floor.ground_at(x, y) } + heap;
-        if !self.placed || (x - self.eye[0]).hypot(y - self.eye[1]) > 4. { (self.placed, self.ground, self.yaw, self.pitch, self.fall) = (true, ground, view.yaw, view.pitch, 0.); }
+        if !self.placed || (x - self.eye[0]).hypot(y - self.eye[1]) > 4. { (self.placed, self.ground, self.yaw, self.pitch, self.fall) = (true, ground, yaw, view.pitch, 0.); }
         let k = |rate: f32| 1. - (-dt * rate).exp();
         // Steps are smoothed over; a fall is not.
         self.ground += (ground - self.ground) * k(if p.vz != 0. { 45. } else { 14. });
         if dt > 0. {
-            let to = (turn(self.yaw, view.yaw) / dt, (view.pitch - self.pitch) / dt);
+            let to = (turn(self.yaw, yaw) / dt, (view.pitch - self.pitch) / dt);
             self.swing.0 += (to.0.clamp(-9., 9.) - self.swing.0) * k(12.);
             self.swing.1 += (to.1.clamp(-6., 6.) - self.swing.1) * k(12.);
         }
-        (self.yaw, self.pitch) = (view.yaw, view.pitch.clamp(traversal::LOOK_DOWN, 1.4));
+        (self.yaw, self.pitch) = (yaw, view.pitch.clamp(traversal::LOOK_DOWN, 1.4));
         let speed = p.vx.hypot(p.vy);
         self.gait += ((speed / WALK).min(1.5) - self.gait) * k(9.);
         self.stride += speed * dt / 1.9;
