@@ -16,6 +16,73 @@ use crate::state::*;
 use crate::tuning::{DT, masonry::*};
 use crate::sum::{JOINT, NONE, Piece, UNIT, grains, rounds_with, units};
 use gem_matter::{GRAIN, Stuff, V};
+use crate::pack::{In, Out, Pack, Shape};
+
+/// A bit per tile and the exact heights of just the tiles that can be opened. Within each group of 64
+/// the number of earlier bits set gives the height's place. Digging only adds to the group it touches.
+#[derive(Clone, Debug, Default)]
+pub struct Openings { len: usize, groups: Vec<(u64, Vec<Option<f32>>)> }
+impl Openings {
+    fn new(len: usize) -> Self { Self { len, groups: vec![Default::default(); len.div_ceil(64)] } }
+    fn allow(&mut self, i: usize, ground: f32) {
+        let (mask, levels) = &mut self.groups[i / 64];
+        let bit = 1u64 << (i % 64);
+        debug_assert_eq!(*mask & bit, 0);
+        levels.insert((*mask & (bit - 1)).count_ones() as usize, Some(ground));
+        *mask |= bit;
+    }
+    pub fn len(&self) -> usize { self.len }
+    pub fn is_empty(&self) -> bool { self.len == 0 }
+    pub fn fill(&mut self, ground: Option<f32>) {
+        *self = Self::new(self.len);
+        if let Some(g) = ground { for i in 0..self.len { self.allow(i, g); } }
+    }
+    pub fn get(&self, i: usize) -> Option<&Option<f32>> { (i < self.len).then(|| &self[i]) }
+    pub fn iter(&self) -> impl Iterator<Item = &Option<f32>> { (0..self.len).map(|i| &self[i]) }
+    fn bytes(&self) -> usize {
+        std::mem::size_of_val(self.groups.as_slice()) + self.groups.iter().map(|(_, g)| g.capacity() * size_of::<Option<f32>>()).sum::<usize>()
+    }
+}
+impl std::ops::Index<usize> for Openings {
+    type Output = Option<f32>;
+    fn index(&self, i: usize) -> &Self::Output {
+        assert!(i < self.len);
+        let (mask, levels) = &self.groups[i / 64];
+        let bit = 1u64 << (i % 64);
+        if mask & bit == 0 { &None } else { &levels[(mask & (bit - 1)).count_ones() as usize] }
+    }
+}
+// Same list of optional heights on disk as before.
+impl Pack for Openings {
+    fn put(&self, o: &mut Out) { o.count(self.len as u64); crate::pack::column(self.iter(), o); }
+    fn get(i: &mut In) -> Option<Self> {
+        let all = Vec::<Option<f32>>::get(i)?;
+        let mut out = Self::new(all.len());
+        for (k, g) in all.into_iter().enumerate() { if let Some(g) = g { out.allow(k, g); } }
+        Some(out)
+    }
+    fn shape(s: &mut Shape) { Vec::<Option<f32>>::shape(s); }
+}
+
+#[test]
+fn the_same_openings_fit_an_older_save() {
+    for n in [0, 1, 63, 64, 65, 155] {
+        let mut may = Openings::new(n);
+        let mut old = vec![None; n];
+        for i in (0..n).rev().filter(|i| i % 3 != 1) {
+            let g = -(i as f32) / 17.;
+            may.allow(i, g);
+            old[i] = Some(g);
+        }
+        let (mut a, mut b) = (Out::default(), Out::default());
+        old.put(&mut a);
+        may.put(&mut b);
+        assert_eq!(a.0, b.0);
+        let back = <Openings as Pack>::get(&mut In::new(&a.0)).unwrap();
+        assert!(back.iter().eq(old.iter()));
+        assert_eq!(back.get(n), None);
+    }
+}
 
 /// Between which heights there may be blocks.
 pub const LOWEST: f32 = -1.;
@@ -50,7 +117,7 @@ impl Tie {
 pub struct Block { /// Its number in its tile; the lower lies lower.
     pub key: u16, pub from: [i16; 3], pub to: [i16; 3], pub of: Stuff, /// Whether it is still in the wall.
     pub there: bool, /// How much of it is whole, 0 to 1; which way it was knocked; how much more it carries than it was laid to, in `sum`'s units; for how long it has had nothing to hold it; and how much its joints have been torn at, 0 to 1.
-    sound: f32, shove: (f32, f32), bends: i32, hang: f32, torn: f32, pub ties: Vec<Tie> }
+    sound: f32, shove: (f32, f32), bends: i32, hang: f32, torn: f32, pub ties: Box<[Tie]> }
 /// A block that reaches into a tile, whosever it is, and where it lies.
 #[derive(Clone, Copy, Debug)]
 pub struct Into { x: i16, y: i16, key: u16, pub from: [i16; 3], pub to: [i16; 3] }
@@ -71,7 +138,7 @@ pub struct Walls {
     pub of: Vec<Wall>, /// Goes up whenever a block goes, for whoever draws them.
     pub rev: u32, /// Goes up whenever a block is seen to be more worn: see `Block::worn`. Nothing about how they lie has changed then.
     pub wears: u32, /// How high the ground would be in each tile of wall that may be opened, and what was built in every tile. They are asked once, of the floor as it was built.
-    pub may: Vec<Option<f32>>, pub plots: Vec<Plot>, /// Which of `of` a tile is, and one more; how wide the floor is.
+    pub may: Openings, pub plots: Vec<Plot>, /// Which of `of` a tile is, and one more; how wide the floor is.
     nth: Vec<u16>, wide: i32, /// Something is on its way out, or has just gone.
     loose: bool, /// For how long some joint has had too much.
     over: f32, /// Where one of them groaned last, and when.
@@ -156,7 +223,7 @@ impl Walls {
     pub fn weighs(&self) -> (usize, usize) {
         use std::mem::size_of;
         let one = |w: &Wall| size_of::<Wall>() + w.into.len() * size_of::<Into>() + w.blocks.iter().map(|b| size_of::<Block>() + b.ties.len() * size_of::<Tie>()).sum::<usize>();
-        (self.of.iter().map(one).sum::<usize>() + self.nth.len() * 2 + self.may.len() * 8 + self.plots.len() * size_of::<Plot>(), self.of.len())
+        (self.of.iter().map(one).sum::<usize>() + self.nth.len() * 2 + self.may.bytes() + self.plots.len() * size_of::<Plot>(), self.of.len())
     }
     /// Whether they can be those of a floor so wide and so high, for whoever reads them from a file: every list is as long as it has
     /// to be, every number finite, and each tile is found where it says it is.
@@ -276,15 +343,15 @@ impl Walls {
 /// Which tiles of wall may be opened, and how high the ground will be there: every one that has open floor about it which anyone
 /// can already walk to, and nothing else: no doorway, nothing at the rim of the map, and nothing beside a room that locks, hides
 /// or shuts somebody in. All of them at once let nobody past anything.
-pub fn may_open(f: &Floor) -> Vec<Option<f32>> {
-    let mut out = vec![None; f.tiles.len()];
+pub fn may_open(f: &Floor) -> Openings {
+    let mut out = Openings::new(f.tiles.len());
     let all: Vec<(i32, i32)> = (2..f.h - 2).flat_map(|y| (2..f.w - 2).map(move |x| (x, y))).collect();
     may_too(f, &mut out, &all);
     out
 }
 /// The same for some tiles, and for a floor somebody has dug in: what has opened since is ground like any other, so the rock
 /// behind it may open next, and a way goes on as far as the rock does.
-fn may_too(f: &Floor, out: &mut [Option<f32>], some: &[(i32, i32)]) {
+fn may_too(f: &Floor, out: &mut Openings, some: &[(i32, i32)]) {
     let (w, reach) = (f.w, f.reachable(false));
     // Houses in the open are not built of blocks yet: see `gem_render`, which draws them another way.
     if f.is_land() { return; }
@@ -307,7 +374,7 @@ fn may_too(f: &Floor, out: &mut [Option<f32>], some: &[(i32, i32)]) {
         let (mut low, mut high, mut way) = (f32::MIN, f32::MAX, false);
         for d in [1, -1, w, -w] { let j = (i as i32 + d) as usize; let g = if f.tiles[j].open() { Some(f.ground[j]) } else { out[j] }; way |= f.tiles[j].open() && f.flags[j] & (SOLID | OPAQUE) != SOLID; if let Some(g) = g { (low, high) = (low.larger(g - STEP), high.smaller(g + STEP)); } }
         if low > high || !way { continue; }
-        out[i] = Some(0f32.clamp(low, high));
+        out.allow(i, 0f32.clamp(low, high));
     }
 }
 /// Nothing opens onto the dark: the rock about a tile that is about to open is wall from now on.
@@ -455,7 +522,7 @@ impl World {
     fn wall_out(&mut self, n: usize, k: usize) {
         let b = &mut self.floor.walls.of[n].blocks[k];
         (b.there, b.hang) = (false, 0.);
-        b.ties = vec![];
+        b.ties = Box::default();
         let tiles: Vec<(i32, i32)> = b.tiles().collect();
         self.floor.walls.slips(n, k);
         self.floor.walls.moves(n);
@@ -597,7 +664,13 @@ impl World {
         let (f, w) = (&self.floor, &self.floor.walls.of[n]);
         let hi = |x: i32, y: i32| f.walls.plots.get((y * f.w + x) as usize).map_or(0, |p| p.hi) as f32;
         let over = hi(w.x, w.y).larger(if t.to == FIRM { 0. } else { hi(w.x + t.to.0 as i32, w.y + t.to.1 as i32) });
-        ((over - (if t.side as usize == UP { b.to[2] } else { b.from[2] }) as f32).larger(0.) * w.of.weighs() + ROOF / FACE) * t.area as f32
+        let depth = (over - (if t.side as usize == UP { b.to[2] } else { b.from[2] }) as f32).larger(0.);
+        // Uncut rock is backed by the bed, which carries the roof. Only the exposed half-tile
+        // can bear down on a joint before the load spreads into the rock behind it.
+        if !matches!(w.of, Stuff::Wood | Stuff::Stone | Stuff::Brick) {
+            return depth.smaller(DEEP as f32) * w.of.weighs() * t.area as f32;
+        }
+        (depth * w.of.weighs() + ROOF / FACE) * t.area as f32
     }
     /// What goes down through a joint of a block to what is under it, or out through one at its side, over what it bears.
     fn wall_asked(&self, n: usize, k: usize, t: &Tie) -> f32 {

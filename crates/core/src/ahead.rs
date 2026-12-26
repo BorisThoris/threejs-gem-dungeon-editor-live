@@ -31,7 +31,7 @@ impl Next {
 /// A floor as it was drawn, and what was found out about it as it will be opened.
 pub struct Ahead { pub floor: Floor, pub known: Known }
 /// What only the floor decides.
-pub struct Known { of: Vec<u8>, may: Vec<Option<f32>>, plots: Vec<Plot>, crumbs: Crumbs, off: Off }
+pub struct Known { of: Vec<u8>, may: crate::masonry::Openings, plots: Vec<Plot>, crumbs: Crumbs, off: Off }
 
 fn told(f: &Floor) -> Vec<u8> { let mut o = Out::default(); Pack::put(f, &mut o); o.0 }
 
