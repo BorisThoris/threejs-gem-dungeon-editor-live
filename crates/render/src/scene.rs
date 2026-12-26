@@ -346,7 +346,7 @@ impl Scene {
             let Some(rgb) = r.flow.map(|f| f.rgb).or(r.airs.map(|a| a.rgb)).filter(|_| shows > 0.04 && s.cam.sees([p.x, p.y, g], 0.4)) else { continue };
             // What can be seen through only darkens the stone.
             let clear = p.stuff.row().gloss > 13;
-            self.marks.push(mark(10, [p.x, p.y, g + 0.02], [p.long * 0.62; 2], [p.face, p.long * 0.5, 0., 0.], if clear { [10, 12, 14] } else { rgb }, 1., if clear { 0.5 } else { 0.85 } * shows, LIT));
+            self.marks.push(mark(10, [p.x, p.y, g + 0.02], [p.long * 0.62; 2], [p.face, p.long, p.sole[0] as f32, p.sole[1] as f32], if clear { [10, 12, 14] } else { rgb }, 1., if clear { 0.5 } else { 0.85 } * shows, LIT));
         }
     }
     /// Light out of whatever is there: bodies and loose grains that are hot, burn or glow.
