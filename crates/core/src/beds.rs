@@ -16,6 +16,7 @@ use gem_matter::same::Alike;
 use crate::layers;
 use crate::lie::{Lie, Stands, Whole};
 use crate::map::*;
+use crate::places::PlaceId;
 use crate::state::*;
 use crate::sum::{self, JOINT, NONE};
 use crate::support::{Load, On, Rest};
@@ -23,6 +24,7 @@ use crate::tuning::beds::*;
 use crate::tuning::heaps::HIGH;
 use crate::tuning::lie;
 use gem_matter::Stuff;
+use std::borrow::Cow;
 
 /// 64ths of a tile, and how many cells of a heap there are across one.
 pub const TILE: i32 = 64;
@@ -533,7 +535,7 @@ impl Floor {
         self.ground_known(&tiles, |_| Over { beds: col.clone(), top: z, water: water.map(|(a, b)| (a + lies, b + lies)), sky: true });
     }
     /// What lies over these tiles is known from now on. Whoever is known already stays as it is, with whatever has come of it.
-    pub fn ground_known(&mut self, tiles: &[usize], over: impl Fn(usize) -> Over) {
+    pub fn ground_known(&mut self, tiles: &[usize], mut over: impl FnMut(usize) -> Over) {
         let b = &mut self.beds;
         (b.w, b.rev) = (self.w, b.rev + 1);
         if b.none() { (b.place, b.out, b.given, b.still) = (vec![NONE; self.tiles.len()], vec![0; Ground::ALL.len()], vec![0; Ground::ALL.len()], true); }
@@ -573,9 +575,9 @@ fn truly(whole: &Whole, land: &Floor, (x, y): (i32, i32), low: i32) -> (Vec<laye
     (runs, false)
 }
 
-/// The land and the floors of a run down to one, as they were drawn, and where each lies: what somebody has dug since moves none.
-struct Country { land: Floor, all: Vec<Floor>, lies: Vec<Lie> }
-impl Country {
+/// The current geometry of the land and floors down to this roof, at their surveyed positions.
+struct Country<'a> { land: Cow<'a, Floor>, all: Vec<Cow<'a, Floor>>, lies: Vec<Lie> }
+impl Country<'_> {
     fn own(&self) -> &Floor { &self.all[self.all.len() - 1] }
     fn whole(&self, seed: u32) -> Whole<'_> {
         let mut whole = Whole::new(seed, &self.land);
@@ -593,10 +595,25 @@ impl Country {
 }
 
 impl World {
-    fn country(&mut self) -> Country {
-        let all: Vec<Floor> = (1..=self.depth).map(|d| Floor::generate(self.seed, d, Options::default())).collect();
-        let lies = all.iter().map(|f| self.lie_found(f)).collect();
-        Country { land: Floor::land(self.sky.seed), all, lies }
+    fn country(&mut self) -> Country<'_> {
+        let depths = 1..=self.depth;
+        // Survey from the original layouts if needed. Later edits change material, never these offsets.
+        for depth in depths.clone() {
+            let id = PlaceId::of(depth, self.cycle);
+            if !self.links().lies.iter().any(|&(place, _)| place == id) {
+                self.lie_found(&Floor::generate(self.seed, depth, Options::default()));
+            }
+        }
+        let floor = |depth| {
+            let id = PlaceId::of(depth, self.cycle);
+            if self.floor.place == id { return Some(&self.floor); }
+            self.links().awake.iter().map(|l| &l.floor).find(|f| f.place == id).or_else(|| self.asleep.floor(id))
+        };
+        let land = floor(0).map(Cow::Borrowed).unwrap_or_else(|| Cow::Owned(Floor::land(self.sky.seed)));
+        let all = depths.clone().map(|d| floor(d).map(Cow::Borrowed)
+            .unwrap_or_else(|| Cow::Owned(Floor::generate(self.seed, d, Options::default())))).collect();
+        let lies = depths.map(|d| self.links().lie(PlaceId::of(d, self.cycle))).collect();
+        Country { land, all, lies }
     }
     /// The first slab of a roof goes. What truly lies over that room and some way round it is asked of the country, once, and the floor knows it from then on.
     pub(crate) fn ground_learnt(&mut self, tile: usize) {
@@ -605,15 +622,19 @@ impl World {
         let (x, y) = (tile as i32 % f.w, tile as i32 / f.w);
         let (x0, y0, x1, y1) = f.rooms.get(f.room_at[tile].max(0) as usize).filter(|_| f.room_at[tile] >= 0).map_or((x, y, x + 1, y + 1), |r| (r.x, r.y, r.x + r.w, r.y + r.h));
         let (xs, ys) = ((x0 - BESIDE).larger(0)..(x1 + BESIDE).smaller(f.w), (y0 - BESIDE).larger(0)..(y1 + BESIDE).smaller(f.h));
-        let tiles: Vec<usize> = ys.flat_map(|b| xs.clone().map(move |a| (b * f.w + a) as usize)).collect();
+        let tiles: Vec<usize> = ys.flat_map(|b| xs.clone().map(move |a| (b * f.w + a) as usize)).filter(|&i| !f.beds.known(i)).collect();
         // A room set up by hand lies nowhere in the country, and stands in rock.
-        let country = (self.depth > 0 && !self.floor.plan.tiles.is_empty()).then(|| self.country()).filter(|c| (c.own().w, c.own().h) == (self.floor.w, self.floor.h));
-        let Some(country) = country else {
+        if self.depth == 0 || f.plan.tiles.is_empty() {
             let low = z_of(self.floor.ceil[tile]) + ROOF;
             return self.floor.ground_known(&tiles, |_| Over { beds: vec![Bed { of: Ground::Granite, lo: low, hi: low + BY_HAND }], top: low + BY_HAND, water: None, sky: false });
+        }
+        let seed = self.seed;
+        let mut cols = {
+            let country = self.country();
+            let whole = country.whole(seed);
+            tiles.iter().map(|&i| country.over(&whole, i, tile)).collect::<Vec<_>>().into_iter()
         };
-        let whole = country.whole(self.seed);
-        self.floor.ground_known(&tiles, |i| country.over(&whole, i, tile));
+        self.floor.ground_known(&tiles, |_| cols.next().expect("a survey for every new tile"));
     }
     pub(crate) fn beds_step(&mut self) {
         if self.floor.beds.none() { return; }
@@ -754,9 +775,9 @@ impl World {
     /// The observer stands three tiles south, looking north. Only open a world after finding a match.
     pub fn lab_beneath(seed: u32, of: Ground) -> World {
         for s in (0..400).map(|k| seed.wrapping_add(k)) {
-            let mut country = Country { land: Floor::land(s), all: vec![], lies: vec![] };
+            let mut country = Country { land: Cow::Owned(Floor::land(s)), all: vec![], lies: vec![] };
             for depth in 1..=2 {
-                country.all.push(Floor::generate(s, depth, Options::default()));
+                country.all.push(Cow::Owned(Floor::generate(s, depth, Options::default())));
                 let here = country.whole(s).hang(country.own());
                 country.lies.push(here);
                 let whole = country.whole(s);
@@ -802,5 +823,55 @@ impl World {
             self.bay_looses(&f, tile);
             self.building.falls.push(f);
         } }
+    }
+}
+
+#[test]
+fn a_dig_on_the_surface_lightens_the_roof_below_after_reload() {
+    let mut w = World::lab_land(crate::land::LAND);
+    w.set_stays(true);
+    w.lab_under();
+    assert_eq!(w.depth, 1);
+    let id = PlaceId::of(0, w.cycle);
+    let seed = w.seed;
+    assert!(w.asleep.floor(id).is_some(), "the surface was left asleep");
+    let (under, surface, original) = {
+        let country = w.country();
+        let whole = country.whole(seed);
+        let land = &country.land;
+        let f = country.own();
+        (0..f.tiles.len()).filter(|&i| f.tiles[i].open()).find_map(|i| {
+            let (x, y) = (i as i32 % f.w, i as i32 / f.w);
+            let (a, b) = country.lies[0].over(x, y);
+            if !land.inside(a, b) { return None; }
+            let j = (b * land.w + a) as usize;
+            if !land.slopes(j) || land.ceil[j] < crate::land::SKY || land.flags[j] & SOLID != 0
+                || land.deck_over(j).is_some() || land.things.iter().any(|t| !t.gone && land.idx(t.x, t.y) == j) { return None; }
+            let over = country.over(&whole, i, i);
+            (over.sky && over.beds.last().is_some_and(|bed| bed.hi - bed.lo >= TILE))
+                .then_some((i, j, over.top))
+        }).expect("a room under deep, open ground")
+    };
+    w.lab_up();
+    assert_eq!(w.depth, 0);
+    let before = w.floor.bed(surface);
+    for _ in 0..3 {
+        if before - w.floor.bed(surface) >= 0.25 { break; }
+        assert_eq!(w.soil_bitten(surface, 0.6), None);
+    }
+    let dug = w.floor.bed(surface);
+    assert!(dug <= before - 0.25, "surface moved from {before} to {dug}");
+    w.lab_under();
+    assert_eq!(w.depth, 1);
+    let (x, y) = (under as i32 % w.floor.w, under as i32 / w.floor.w);
+    let expected = ((dug * lie::CELLS as f32 - 0.5).ceil() as i32 - w.lie_here().unwrap().nought) * (TILE / lie::CELLS);
+    let restored = World::resume(&w.save_exact()).expect("the edited run is saved");
+    assert_eq!(restored.asleep.floor(id).expect("the surface was saved").bed(surface), dug);
+    let awake = w.asleep.wakes(id).expect("the edited surface can be woken");
+    w.sim.links.awakens(awake);
+    for mut world in [w, restored] {
+        world.ground_learnt(under);
+        assert_eq!(world.floor.beds.top(x, y), Some(expected), "original top {original}, surface lowered {before} to {dug}");
+        assert!(expected < original && world.floor.beds.sky(x, y));
     }
 }

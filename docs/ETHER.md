@@ -508,6 +508,8 @@ Where a stream is close to the delver, its current carries waves and foam. Water
 
 **What the ground is made of.** Twelve beds lie under the whole country, bent and tilted by the seed (`layers.rs`), and each is of a stuff of its own (`Bed::stuff`): among them flint, limestone, sandstone, slate, coal and granite, with weight, pull and pressure of their own in the bank. `crumbles` says what each comes down as: sandstone as sand, other rock as gravel. `Whole::lies_over` tells what truly lies over a tile of a floor, from its roof up to the first cavern, the first built floor or the sky. Nothing asks it yet.
 
+**A new survey above a damaged roof.** `beds.rs` reads each newly exposed column at its original world position. It takes the geometry from the current floor and any awake or sleeping floors available to the survey, including surface excavation retained in a save. It generates terrain for floors it has no copy of. Already surveyed columns keep their remaining material and collapse state.
+
 **What a moment on the land costs.** What lies on open ground is looked through once a second, and only the squares of the card that
 changed are sent. The light on the clouds is worked out again only where grains have changed, and for all of them when the sun has gone
 three degrees. The ear keeps what it has worked out for a sound while neither it, the sound, the tiles nor the doors have changed.
