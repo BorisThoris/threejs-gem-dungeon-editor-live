@@ -9,11 +9,16 @@ pub(super) struct LineOfFire {
     pub stop: f32, pub contact: (f32, f32),
 }
 impl World {
-    pub(super) fn ball_line(&self, x: f32, y: f32, a: f32, reach: f32, mobs: &[Mob]) -> LineOfFire {
+    /// The same collision query on every piece of a bent path, including heaps and masonry.
+    pub(crate) fn ball_stops(&self, x: f32, y: f32, a: f32, reach: f32, flown: f32, mobs: &[Mob]) -> bool {
+        let l = self.ball_line(x, y, a, reach, flown, mobs);
+        l.stop < reach || l.thing.is_some() || l.mob.is_some() || l.shard.is_some()
+    }
+    pub(super) fn ball_line(&self, x: f32, y: f32, a: f32, reach: f32, flown: f32, mobs: &[Mob]) -> LineOfFire {
         let (dx, dy) = (a.cosine(), a.sine());
         // On one level a ball finds what it is pointed at, high or low; to another level it has to be aimed.
         let (tall, tilt) = (self.floor.tall, self.sim.pitch.tangent());
-        let eye = if tall { self.player.z } else { self.floor.ground_at(x, y) } + EYE_H - 0.1 - self.mire.me();
+        let eye = if tall { self.player.z } else { self.floor.ground_at(x, y) } + EYE_H - 0.1 - self.mire.me() + tilt * flown;
         // Through a hole in a wall, or into what is left about it.
         let mut flat = nav::ray(&self.floor, x, y, a, reach);
         let block = crate::masonry::stops(&self.floor, x, y, eye, tilt, a, flat);
@@ -40,7 +45,7 @@ impl World {
             if let Some(d) = meet(t.x, t.y, 0.38).filter(|d| lined(if tall { self.floor.foot_of(t) } else { 0. }, *d - if t.kind == ThingKind::Torch && mob.is_none() { 0.2 } else { 0. }, far, mob.is_none() && thing.is_none()) && !behind(if is_hung(t.kind) { nav::WAIST } else { LOW_MIDDLE }, *d)) { (far, mob, thing) = (d, None, Some(i)); }
         }
         let mound = if tall || mob.is_some() || thing.is_some() { None } else { self.floor.mound_ahead((x, y, eye), a, tilt, far) };
-        let shard = self.shard_ahead(a, far);
+        let shard = self.shard_along(x, y, a, far, tilt * flown);
         let stop = far.smaller(mound.unwrap_or(far)).smaller(shard.map_or(far, |q| q.1));
         let d = if mob.is_none() && thing.is_none() {
             let at = if tilt < -0.02 { stop.smaller((EYE_H - 0.1) / -tilt) } else { stop };

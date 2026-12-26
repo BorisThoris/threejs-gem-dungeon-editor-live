@@ -201,7 +201,7 @@ impl World {
         };
         let mut w = World { party: Default::default(),
             seed, cycle: 0, delver, floor, depth: 1, phase: Phase::Play, phase_t: 0., time: 0., dwell: 0.,
-            player, grains: vec![], fires: vec![], pair: None, building: Default::default(), pools: Default::default(), caldera: Default::default(), icehouse: Default::default(), flesh: Default::default(), props: vec![], lost: vec![], lying: vec![], bowled: vec![], stores: vec![], met: 0, fallen: vec![], growth: Default::default(), roots: Default::default(), life: Default::default(), mobs: vec![], lights: vec![], secrets: Default::default(), hoard: vec![], wonder: None, odds: Default::default(), alarm: 0., heat: 0., warden_says: "", toll: 0, prompt: None, notice: String::new(), notice_at: -99.,
+            player, grains: vec![], fires: vec![], pair: None, building: Default::default(), pools: Default::default(), caldera: Default::default(), icehouse: Default::default(), flesh: Default::default(), drift: Default::default(), props: vec![], lost: vec![], lying: vec![], bowled: vec![], stores: vec![], met: 0, fallen: vec![], growth: Default::default(), roots: Default::default(), life: Default::default(), mobs: vec![], lights: vec![], secrets: Default::default(), hoard: vec![], wonder: None, odds: Default::default(), alarm: 0., heat: 0., warden_says: "", toll: 0, prompt: None, notice: String::new(), notice_at: -99.,
             codex: Default::default(),
             hems: Default::default(),
             streams: Default::default(),
@@ -344,6 +344,7 @@ impl World {
         self.flow_stills();
         crate::icehouse::lay(self);
         crate::gullet::lay(self);
+        crate::adrift::lay(self);
         crate::caldera::lay(self);
         self.ground_lay(&hollows);
         self.heaps_under(&fell);
@@ -698,6 +699,7 @@ impl World {
         let grip = (FOOTING * DT * if p.vz != 0. { crate::tuning::falls::STEERS } else { holds } * if one_leg { kick::ON_ONE_LEG } else { 1. }).smaller(1.);
         p.vx += (mx * speed - p.vx) * grip;
         p.vy += (my * speed - p.vy) * grip;
+        if p.moving && let Some(l) = crate::adrift::leans(&self.drift, &self.floor, p.x, p.y) { (p.vx, p.vy) = (p.vx + l.0 * speed * grip, p.vy + l.1 * speed * grip); }
         (mx, my) = (p.vx * DT, p.vy * DT);
         match input.aim { Some(a) => p.face = a, None if p.moving && !busy => p.face = input.my.arctangent2(input.mx), _ => {} }
         if p.act == Act::Hurt && p.act_t < 0.18 && !reels { (mx, my, p.vx, p.vy) = (0., 0., 0., 0.); }
@@ -982,28 +984,37 @@ impl World {
         let mut mobs = std::mem::take(&mut self.mobs);
         for pellet in 0..w.balls {
             let a = face + (self.rng().unit() - self.rng().unit()) * spread.to_radians();
+            let (x, y, a, reach) = self.adrift_bent(x, y, a, w.reach, &mobs);
             let (dx, dy) = (a.cosine(), a.sine());
             let (tall, tilt) = (self.floor.tall, self.sim.pitch.tangent());
-            let LineOfFire { eye, flat, block, line, far, mob, thing, mound, shard, stop, contact: at } = self.ball_line(x, y, a, w.reach, &mobs);
+            let LineOfFire { eye, flat, block, line, far, mob, thing, mound, shard, stop, contact: at } = self.ball_line(x, y, a, reach, w.reach - reach, &mobs);
+            let shot = |world: &World, ground| {
+                let mut cut = world.aimed_at(a, true, ground);
+                if reach < w.reach && let Cut::Ball { ref mut eye, .. } = cut {
+                    (eye.0, eye.1) = (x, y);
+                    eye.2 += tilt * (w.reach - reach);
+                }
+                cut
+            };
             if rune.is_some() && pellet == w.balls / 2 { contact = Some(at); }
             if let Some(d) = mound.filter(|d| *d <= stop) { self.flies_off(gem_matter::Stuff::Earth, crate::flakes::colour(gem_matter::Stuff::Earth), 26, (x + dx * d, y + dy * d, 0.02), Some(a + std::f32::consts::PI), 1.4, 1.6); self.events.push(Event { kind: Ev::Puff, x: x + dx * d, y: y + dy * d, n: 1., h: 0.02, ..Default::default() }); continue; }
             // Whoever is behind a piece has it in front of them.
-            if let Some((k, d)) = shard { let h = (EYE_H - 0.1 + self.sim.pitch.tangent() * d).clamp(0.05, 2.5); self.events.push(Event { kind: Ev::Puff, x: x + dx * d, y: y + dy * d, n: 1., h, ..Default::default() }); let cut = self.aimed(a, true); self.shard_cut(k, w.damage, a, cut); continue; }
-            if mob.is_none() && thing.is_none() && let Some((i, k, d)) = self.root_ahead(a, far + 0.15, 0.04) { let h = (EYE_H - 0.1 + self.sim.pitch.tangent() * d).clamp(0.05, 2.9); self.events.push(Event { kind: Ev::Puff, x: x + dx * d, y: y + dy * d, n: 1., h, ..Default::default() }); let cut = self.aimed(a, true); self.root_struck(i, k, w.damage, a, cut, false); continue; }
-            if mob.is_none() && thing.is_none() && let Some((i, _)) = self.rope_ahead(a, far / self.sim.pitch.cosine(), crate::tuning::ropes::BALL) { let cut = self.aimed(a, true); self.chip(i, w.damage, a, cut); continue; }
-            if mob.is_none() && thing.is_none() { self.trap_shot(w.damage, a, w.reach); self.ground_hewn(w.damage, w.reach); }
-            if mob.is_none() && thing.is_none() { if let Some((fx, fy)) = self.floor_ahead(w.reach) { self.shatter(fx, fy, crate::tuning::heat::BALL_CRACKS); self.goods_shot(fx, fy, a); } }
+            if let Some((k, d)) = shard { let h = (EYE_H - 0.1 + self.sim.pitch.tangent() * d).clamp(0.05, 2.5); self.events.push(Event { kind: Ev::Puff, x: x + dx * d, y: y + dy * d, n: 1., h, ..Default::default() }); let cut = shot(self, self.player.z); self.shard_cut(k, w.damage, a, cut); continue; }
+            if mob.is_none() && thing.is_none() && let Some((i, k, d)) = self.root_ahead(a, far + 0.15, 0.04) { let h = (EYE_H - 0.1 + self.sim.pitch.tangent() * d).clamp(0.05, 2.9); self.events.push(Event { kind: Ev::Puff, x: x + dx * d, y: y + dy * d, n: 1., h, ..Default::default() }); let cut = shot(self, self.player.z); self.root_struck(i, k, w.damage, a, cut, false); continue; }
+            if mob.is_none() && thing.is_none() && let Some((i, _)) = self.rope_ahead(a, far / self.sim.pitch.cosine(), crate::tuning::ropes::BALL) { let cut = shot(self, self.player.z); self.chip(i, w.damage, a, cut); continue; }
+            if mob.is_none() && thing.is_none() { self.trap_shot(w.damage, a, reach); self.ground_hewn(w.damage, reach); }
+            if mob.is_none() && thing.is_none() { if let Some((fx, fy)) = self.floor_ahead(reach) { self.shatter(fx, fy, crate::tuning::heat::BALL_CRACKS); self.goods_shot(fx, fy, a); } }
             if ether && mob.is_some_and(|i| self.prism_drinks(&mobs[i])) { continue; }
-            if let Some(i) = mob { let cut = self.aimed_at(a, true, mobs[i].z); self.wound(&mut mobs[i], w.damage, a, if w.balls > 1 { 0.14 } else { 0.4 }, cut); }
-            else if let Some(i) = thing { if takes_blows(self.floor.things[i].kind) && !is_alight(&self.floor.things[i]) { let cut = self.aimed_at(a, true, self.floor.foot_of(&self.floor.things[i])); self.lets_out(); self.chip(i, w.damage, a, cut); } else { self.spill(i, a); } }
+            if let Some(i) = mob { let cut = shot(self, mobs[i].z); self.wound(&mut mobs[i], w.damage, a, if w.balls > 1 { 0.14 } else { 0.4 }, cut); }
+            else if let Some(i) = thing { if takes_blows(self.floor.things[i].kind) && !is_alight(&self.floor.things[i]) { let cut = shot(self, self.floor.foot_of(&self.floor.things[i])); self.lets_out(); self.chip(i, w.damage, a, cut); } else { self.spill(i, a); } }
             // The ground, or the side of something higher: only what is marked on a wall is.
             else if tall && line < flat - 0.01 { let h = (eye + tilt * line - self.floor.ground_at(x + dx * (line - 0.02), y + dy * (line - 0.02))).larger(0.02); self.events.push(Event { kind: Ev::Puff, x: x + dx * (line - 0.02), y: y + dy * (line - 0.02), n: 1., h, ..Default::default() }); }
-            else if far < w.reach { if let Some((_, n, k)) = block.filter(|b| b.0 == far) { self.wall_harm(n, k, w.damage as f32, f32::MAX, (dx * 0.6, dy * 0.6)); } else if let Some(m) = crate::building::meets(&self.floor, x, y, a, w.reach) {
+            else if far < reach { if let Some((_, n, k)) = block.filter(|b| b.0 == far) { self.wall_harm(n, k, w.damage as f32, f32::MAX, (dx * 0.6, dy * 0.6)); } else if let Some(m) = crate::building::meets(&self.floor, x, y, a, reach) {
                 let (h, hx, hy) = ((EYE_H - 0.1 + self.sim.pitch.tangent() * far).clamp(0.05, 2.5), x + dx * (far - 0.05), y + dy * (far - 0.05));
                 let of = self.floor.shows_at(hx, hy, self.floor.ground_at(hx, hy) + h, crate::building::SIDES[m.side as usize]);
                 self.codex_saw(of, crate::codex::Trait::Ball, hx, hy);
                 self.mar(m, h, w.damage as f32);
-            } else if let Some(i) = self.meets_door(x, y, a, w.reach) { let cut = self.aimed(a, true); self.batter(i, w.damage, a, cut); } let n = 1. + self.rng().unit() * 0.7; let (hx, hy, h) = (x + dx * (far - 0.06), y + dy * (far - 0.06), (EYE_H - 0.1 + self.sim.pitch.tangent() * far).clamp(0.05, 2.5)); self.events.push(Event { kind: Ev::Puff, x: hx, y: hy, n, h, ..Default::default() }); }
+            } else if let Some(i) = self.meets_door(x, y, a, reach) { let cut = shot(self, self.player.z); self.batter(i, w.damage, a, cut); } let n = 1. + self.rng().unit() * 0.7; let (hx, hy, h) = (x + dx * (far - 0.06), y + dy * (far - 0.06), (EYE_H - 0.1 + self.sim.pitch.tangent() * far).clamp(0.05, 2.5)); self.events.push(Event { kind: Ev::Puff, x: hx, y: hy, n, h, ..Default::default() }); }
             if let Some(i) = mob { self.codex_struck(&mobs[i]); }
         }
         mobs.append(&mut self.mobs);
@@ -1014,7 +1025,8 @@ impl World {
     }
     /// One electrical discharge on the sight line even for a spread. The warning uses the same first surface.
     pub(crate) fn comes_down(&self, x: f32, y: f32, face: f32) -> (f32, f32) {
-        let l = self.ball_line(x, y, face, self.player.working_arm().reach, &self.mobs);
+        let (x, y, face, reach) = self.adrift_bent(x, y, face, self.player.working_arm().reach, &self.mobs);
+        let l = self.ball_line(x, y, face, reach, self.player.working_arm().reach - reach, &self.mobs);
         // Whom it meets it goes into, and not only as far as their skin: the ball has pushed them back before it is let out.
         l.mob.map_or(l.contact, |i| (self.mobs[i].x, self.mobs[i].y))
     }
@@ -1055,12 +1067,13 @@ impl World {
         self.events.push(Event { kind: Ev::Smash, x, y, n: 2. + stuff as usize as f32, cells: of as u64 + 1, ..Default::default() });
         self.noise(x, y, noise::SMASH, true);
         self.gives_out(i);
+        crate::adrift::broke(self, i);
     }
     /// Whatever there may be in one of its kind besides what runs, where it is.
     pub(crate) fn gives_out(&mut self, i: usize) {
         let (x, y, room, kind) = { let t = &self.floor.things[i]; (t.x, t.y, t.room, t.kind) };
         if kind == ThingKind::Coffer { self.coffer_bursts(i, false); }
-        if !matches!(kind, ThingKind::Barrel | ThingKind::Crate | ThingKind::Urn) { return; }
+        if !matches!(kind, ThingKind::Barrel | ThingKind::Crate | ThingKind::Urn) || crate::adrift::remade(&self.floor.things[i]) { return; }
         let r = self.rng().unit();
         let depth = self.depth;
         let from = self.floor.things.len();
@@ -1970,6 +1983,7 @@ impl World {
             if t.gone || !near(t.x, t.y) { continue; }
             let (h, radius, kind) = match t.kind {
                 ThingKind::Vent if t.state == 2 => (0.6, 3.6, LightKind::Fire),
+                ThingKind::Lode if t.on => (1.1, 5., LightKind::Ward),
                 ThingKind::Gland if t.on => (0.7, 3.8 + 0.9 * crate::gullet::pulse(t).map_or(0., |p| p.1), LightKind::Heart),
                 ThingKind::Icefast => (0.8, 2.2, LightKind::Wisp),
                 ThingKind::Bulge => (0.7, 2.6 + 0.7 * t.state as f32, LightKind::Brazier),

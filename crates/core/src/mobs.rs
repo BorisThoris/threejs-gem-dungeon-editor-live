@@ -117,6 +117,7 @@ impl World {
         if d < 0.05 { return false; }
         let step = (speed * m.pace() * self.gas_slows(m) * self.icehouse_pace(m.id) * if m.flies() { 1. } else { self.snow_drags(m.x, m.y) } * DT).smaller(d);
         let hit = self.mob_slides(m, dx / d * step, dy / d * step, r, true);
+        if !hit && let Some(l) = crate::adrift::leans(&self.drift, &self.floor, m.x, m.y) { self.mob_slides(m, l.0 * step, l.1 * step, r, true); }
         // Turn, rather than snap.
         let want = dy.arctangent2(dx);
         let gap = (want - m.face + PI).rem_euclid(PI * 2.) - PI;
@@ -703,7 +704,7 @@ impl World {
             k => if let Some(n) = crate::beings::nature(k).filter(|_| pushed || m.hp < had) { if damage > 0 { self.being_holed(m); } m.reel(n.flinch * if pushed { 1.2 } else { 0.4 }); },
         }
         // It is met where it stands, and goes from there.
-        m.steps_back(angle, push);
+        if let Some((a, n)) = self.adrift_throws(m.x, m.y, angle, push) { m.steps_back(a, n); } else { m.steps_back(angle, push); }
         if pushed || dealt { self.gives_way(m, angle, push, pushed, cut); }
     }
 

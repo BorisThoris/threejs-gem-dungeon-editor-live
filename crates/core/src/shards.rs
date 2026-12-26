@@ -866,6 +866,7 @@ impl World {
             for (k, l) in lost.iter_mut().enumerate().filter(|(_, l)| l.shard.is_some()) {
                 l.t += DT;
                 if l.rests { continue; }
+                if !l.shard.as_ref().is_some_and(|s| s.rooted) { self.adrift_pulls(l.at.0, l.at.1, &mut l.v.0, &mut l.v.1, &mut l.v.2); }
                 if let Some((at, speed)) = self.shard_moves(l, (&blocks, &edges), &mut woken) { hard.push((k, at, speed)); }
                 self.shard_strikes(l);
             }
@@ -1023,7 +1024,12 @@ impl World {
         }
         (weight < -load).then_some(over)
     }
-    fn shard_crumbles(&mut self, mut l: Lost) { let all: Vec<usize> = held(&l.body).collect(); let f = l.figure; self.crumbs(&mut l.body, plan(f), &l.parts, &all, V::default(), CRUMBS * 0.5); }
+    fn shard_crumbles(&mut self, l: Lost) { self.shard_crumbs(l, CRUMBS * 0.5); }
+    pub(crate) fn shard_crumbs(&mut self, mut l: Lost, share: f32) { let all: Vec<usize> = held(&l.body).collect(); let f = l.figure; self.crumbs(&mut l.body, plan(f), &l.parts, &all, V::default(), share); }
+    /// Pieces that lie in this room are not held up as they were: each finds its own way down again.
+    pub(crate) fn shards_wake(&mut self, room: i32) {
+        for l in &mut self.lost { if let Some(s) = &mut l.shard && !s.rooted && self.floor.room_of(l.at.0, l.at.1) == room { (l.rests, s.still, l.t) = (false, 0., 0.); } }
+    }
 
     /// One of them for one step. Says where it hit something hard, and how fast it was going there.
     fn shard_moves(&mut self, l: &mut Lost, (blocks, edges): (&[Block], &[Edge]), woken: &mut Vec<(u32, V, bool)>) -> Option<(V, f32)> {
@@ -1383,7 +1389,9 @@ impl World {
     // ------------------------------------------------------------ struck
     /// The piece a blow from the player along `angle` would meet first within `reach`, and how far off it is.
     pub(crate) fn shard_ahead(&self, angle: f32, reach: f32) -> Option<(usize, f32)> {
-        let (x, y) = (self.player.x, self.player.y);
+        self.shard_along(self.player.x, self.player.y, angle, reach, 0.)
+    }
+    pub(crate) fn shard_along(&self, x: f32, y: f32, angle: f32, reach: f32, rise: f32) -> Option<(usize, f32)> {
         let (d, tilt) = (V(angle.cosine(), angle.sine(), 0.), self.sim.pitch.tangent());
         let far = nav::ray(&self.floor, x, y, angle, reach);
         self.lost.iter().enumerate().filter_map(|(k, l)| {
@@ -1392,7 +1400,7 @@ impl World {
             let g = self.floor.ground_at(x, y) - self.floor.ground_at(l.at.0, l.at.1);
             // Along the line of sight, a hand to either side of it.
             (1..=(far / 0.06) as i32).map(|k| k as f32 * 0.06).find(|k| {
-                let p = V(x + d.0 * k, y + d.1 * k, crate::tuning::EYE_H - 0.1 + tilt * k + g);
+                let p = V(x + d.0 * k, y + d.1 * k, crate::tuning::EYE_H - 0.1 + tilt * k + g + rise);
                 let c = s.turn.back(p - l.at);
                 (c - each(each(c, s.lo, Alike::larger), s.hi, Alike::smaller)).len() < 0.12
             }).map(|far| (k, far))

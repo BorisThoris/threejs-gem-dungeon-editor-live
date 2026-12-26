@@ -177,7 +177,7 @@ pub struct World {
     /// Every grain nobody holds.
     pub grains: Vec<crate::ether::Grain>, pub fires: Vec<Fire>, /// Two who stand guard together, by id. See `pair`.
     pub pair: Option<[u32; 2]>, /// What has been spilt, furniture that has been hit, and what was struck out of somebody's hand.
-    pub building: crate::building::Building, pub pools: crate::wet::Pools, pub caldera: crate::caldera::Rock, pub icehouse: crate::icehouse::Ice, pub flesh: crate::gullet::Flesh, pub props: Vec<crate::props::Prop>, pub lost: Vec<crate::lost::Lost>, /// Loose things that have been moved, and how they lie.
+    pub building: crate::building::Building, pub pools: crate::wet::Pools, pub caldera: crate::caldera::Rock, pub icehouse: crate::icehouse::Ice, pub flesh: crate::gullet::Flesh, pub drift: crate::adrift::Drift, pub props: Vec<crate::props::Prop>, pub lost: Vec<crate::lost::Lost>, /// Loose things that have been moved, and how they lie.
     pub lying: Vec<crate::lying::Lies>, /// What a push has sent off whole, and what is still in it.
     pub bowled: Vec<crate::bowled::Bowled>, /// What is held back behind gates.
     pub stores: Vec<crate::store::Store>, /// Rows of `gem_matter::MEETINGS` that have come about where the player could see it, a bit each.
@@ -260,7 +260,7 @@ pub struct World {
 }
 // What happened is told once, and whoever was to hear it has.
 pack!(World {
-    seed, cycle, delver, floor, depth, phase, phase_t, time, dwell, grains, fires, pair, pools, caldera, icehouse, flesh, lost, lying, bowled, stores, met, codex, home, shown,
+    seed, cycle, delver, floor, depth, phase, phase_t, time, dwell, grains, fires, pair, pools, caldera, icehouse, flesh, drift, lost, lying, bowled, stores, met, codex, home, shown,
     growth, hems, secrets, tread, traces, mire, smoke, ways, fallen, roots, life, hoard, wonder, odds, fate, sky, clouds, stars, gathered, green, snow, lake, leaves, litter, haven, landing, slab, flies, streams,
     player, mobs, lights, alarm, heat, warden_says, toll, prompt, notice, notice_at, mapped, lore, arena, boss, memory, stats, ended_by, deeds, sim,
 } on floor { building, props } anew { events: vec![], asleep: Default::default(), party: Default::default() });
@@ -466,12 +466,12 @@ pub enum Ev {
     /// The kick starts. The impact, if any, is heard separately.
     KickWindup,
     Jet, Rumble, Breach,
-    IceGives, Thawed, Flinch, Throb, Slack,
+    IceGives, Thawed, Flinch, Throb, Slack, Tilt, Remade,
 }
 
 impl Ev {
     /// The number of event kinds, for tables indexed by the event.
-    pub const COUNT: usize = Self::Slack as usize + 1;
+    pub const COUNT: usize = Self::Remade as usize + 1;
 }
 
 /// One step's worth of intent, filled in by the shell. The booleans past `sprint` are true for one step per press.

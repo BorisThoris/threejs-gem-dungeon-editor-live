@@ -906,6 +906,7 @@ impl World {
         self.made_step();
         crate::icehouse::step(self);
         crate::gullet::step(self);
+        crate::adrift::step(self);
         crate::caldera::step(self);
         self.secrets_step();
         self.sits_back();
@@ -1007,6 +1008,7 @@ impl World {
             p.t += DT;
             p.broken |= p.t > 3.;
             p.v.2 -= 14. * DT;
+            self.adrift_pulls(p.at.0, p.at.1, &mut p.v.0, &mut p.v.1, &mut p.v.2);
             let was = p.at;
             p.at = p.at + p.v * DT;
             // Off its old middle, round, and onto the new one.
@@ -1021,6 +1023,7 @@ impl World {
         feet.clear();
         while k < self.grains.len() {
             let think = (beat as usize + k) % 8 == 0;
+            if think && self.adrift_stirs(k) { k += 1; continue; }
             // Most of them lie there or creep, most of the time, and that must cost next to nothing.
             if !think && matches!(self.grains[k].mind, Mind::Lie | Mind::Creep) {
                 self.crawl(k, time);
@@ -1064,6 +1067,7 @@ impl World {
                     }
                     g.host = 0;
                     let rises = g.stuff.rises();
+                    self.adrift_pulls(g.x, g.y, &mut g.vx, &mut g.vy, &mut g.vh);
                     g.vh -= if rises { -14. } else { 14. } * DT;
                     let (x, y) = (g.x + g.vx * DT, g.y + g.vy * DT);
                     // What comes down on furniture slips off it.
@@ -1100,6 +1104,7 @@ impl World {
                         if g.stuff.row().flow.is_some() && g.worth <= 0. { if !self.runs_off(&g) { self.pour(g.stuff, g.x, g.y, crate::tuning::wet::DROP); } self.grains.swap_remove(k); continue; }
                         if self.wades(g.x, g.y) { g.heat = 0.; if g.worth <= 0. { gone = true; } }
                         if g.vh < -1.8 { g.vh *= -0.22 - 0.2 * whim(k); g.vx *= 0.55; g.vy *= 0.55; }
+                        else if self.adrift_slides(&mut g) {}
                         else if g.vx.abs() + g.vy.abs() > 0.5 { g.vh = 0.; g.vx *= 0.8; g.vy *= 0.8; }
                         else {
                             // Down the side of the heap, if it is steep here.

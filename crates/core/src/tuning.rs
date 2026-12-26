@@ -4844,3 +4844,41 @@ pub mod gullet {
     /// Powder that somebody had on them.
     pub const HELD: i32 = 4;
 }
+
+pub mod adrift {
+    /// How far from the stone down is another way, in tiles: about all of its room, so that what falls gets to a wall.
+    pub const FAR: f32 = 9.;
+    /// Tiles a second more every second, aside; and how much is left of what pulls down.
+    pub const ASIDE: f32 = 11.;
+    pub const DOWN: f32 = 0.35;
+    /// What lies there goes on at so many tiles a second, and up a heap as steep as so many grains to an eighth of a tile.
+    pub const SLIDES: f32 = 2.2;
+    pub const STEEP: f32 = 2.;
+    /// How far from the wall the first of them stops, in tiles.
+    pub const SCATTERS: f32 = 0.7;
+    /// The share of their own speed that walkers are carried.
+    pub const LEAN: f32 = 0.22;
+    /// Of the push of a blow, how much goes with the pull; and how near to whoever struck it brings anybody.
+    pub const CARRIES: f32 = 0.6;
+    pub const ARM: f32 = 0.95;
+    /// Shots go in straight pieces so long, and turn so much on each for the pull there is.
+    pub const PIECE: f32 = 0.25;
+    pub const BENDS: f32 = 0.009;
+    /// Harm that breaks the stone: seven blows of a sword, if it has not come apart before.
+    pub const STANDS: u8 = 14;
+    /// Radians a second that the stone comes round.
+    pub const TURNS: f32 = 4.;
+    /// Dust out of the air: at first, and then one in so many steps.
+    pub const DUST_FIRST: u32 = 220;
+    pub const DUST_EVERY: u32 = 3;
+    pub const DUST: [[u8; 3]; 3] = [[196, 182, 160], [158, 146, 134], [226, 210, 184]];
+    /// Furniture: the grains a broken piece leaves, the fewest it comes back from, after how long, how fast they come, and how long
+    /// it waits for the last of them.
+    pub const SPLINTERS: usize = 64;
+    pub const FEWEST: usize = 16;
+    pub const MENDS_AFTER: f32 = 7.;
+    pub const COMES: f32 = 7.;
+    pub const GIVES_UP: f32 = 5.;
+    /// How far it is heard when the stone breaks and everything comes down.
+    pub const FALLS_LOUD: f32 = 16.;
+}

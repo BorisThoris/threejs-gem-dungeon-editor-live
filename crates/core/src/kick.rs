@@ -260,6 +260,7 @@ impl World {
         let t = &self.floor.things[i];
         let (tx, ty, d, solid) = (t.x, t.y, (t.x - x).hypotenuse(t.y - y), t.solid);
         let a = (ty - y).arctangent2(tx - x);
+        if t.kind == ThingKind::Lode { crate::adrift::shoved(self, i, a); return self.boot_speed(a); }
         if is_alight(t) { self.spill(i, a); return 0.; }
         self.heaves(REACH);
         if lit { self.ignite_by(tx, ty, 0., crate::blame::Spark::You); }
@@ -334,6 +335,7 @@ impl World {
                 self.gives_way(m, a, carries(speed), true, cut);
             }
         }
+        if crate::adrift::leans(&self.drift, &self.floor, m.x, m.y).is_some() { return; }
         m.slips = slips;
         m.flung = (m.flung.0 + a.cosine() * speed, m.flung.1 + a.sine() * speed);
     }
