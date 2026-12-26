@@ -87,11 +87,16 @@ fn it_is_water_to_whoever_steps_in() {
 #[test]
 fn some_floors_below_have_a_brook_that_gets_to_its_pool() {
     let (mut n, mut wet, mut long) = (0, 0, vec![]);
-    for seed in gem_asked::seeds(40) {
+    // This pool needs a channel shallower than the full cut to keep its bank walkable.
+    const SHALLOW_BANK: u32 = 4;
+    for seed in std::iter::once(SHALLOW_BANK).chain(gem_asked::seeds(40).filter(|&seed| seed != SHALLOW_BANK)) {
         let f = Floor::generate(seed, 1 + seed % 3, Options::default());
         f.audit().unwrap();
         wet += f.tiles.contains(&Tile::Water) as i32;
-        let Some(s) = f.springs.first() else { continue };
+        let Some(s) = f.springs.first() else {
+            assert_ne!(seed, SHALLOW_BANK, "the shallow bank can carry a brook");
+            continue;
+        };
         n += 1;
         let w = World::lab_on(f.clone());
         let (first, last) = (w.streams.reaches[0], w.streams.reaches.last().unwrap());
