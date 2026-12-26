@@ -1637,7 +1637,7 @@ impl World {
     pub(crate) fn draws(&mut self, w: Weapon) {
         self.clear_other_weapon(w);
         self.player.arms.clear_grip();
-        self.player.weapon = w;
+        self.player.draw_weapon(w);
         self.player.ready_at = self.player.ready_at.larger(self.time + arms::RECOVER);
         self.emit(Ev::Draw, self.player.x, self.player.y, self.player.gear.like(w) as usize as f32);
     }

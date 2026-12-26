@@ -98,6 +98,13 @@ fn wield(m: &mut Model, h: &Hold, s: f32, r: f32, trigger: bool, thing: impl FnO
     forearm(m, h.at + own.go(v(-0.105, (r + 0.042) * s, -0.028)), h.elbow);
 }
 
+/// The support glove keeps hold of the weapon as its weight travels.
+fn support_grip(m: &mut Model, at: V, grip: R, width: f32, elbow: V) {
+    m.on(Zone::ArmL).within(at, grip, |m| fist(m, -1., width, false));
+    forearm(m, at + grip.go(v(-0.105, -width - 0.042, -0.028)), elbow);
+    m.on(Zone::Heart);
+}
+
 // ------------------------------------------------------------------ blades
 fn sword(m: &mut Model) {
     m.limb(GRIP, v(0., 0., -0.15), v(0., 0., 0.14), 0.031, 0.034);
@@ -193,6 +200,11 @@ fn swing(keys: &[Hold; 7], act: Act, t: f32) -> Hold {
     hold(a.at.lerp(b.at, u), a.dir.lerp(b.dir, u), a.edge.lerp(b.edge, u), lerp(a.round, b.round, u), a.elbow.lerp(b.elbow, u))
 }
 
+/// A figure that uses the other hand to support the weapon or draw its bowstring.
+pub fn two_handed(f: Figure) -> bool {
+    matches!(f, Figure::ArmMaul | Figure::ArmGreatsword | Figure::ArmBow | Figure::ArmBlunderbuss | Figure::ArmSurveyor | Figure::ArmRam | Figure::ArmCaster)
+}
+
 /// How a figure is moved so that a hand keeps to its corner of the screen, there to be seen from two units off.
 pub fn place(f: Figure) -> V { v(0.70, match f { Figure::ArmLantern => -0.52, Figure::LegKick => 0.04, Figure::ArmShield => -0.40, Figure::ArmPistol | Figure::ArmBlunderbuss | Figure::ArmBailiff | Figure::ArmSurveyor | Figure::ArmRam | Figure::ArmCaster => 0.15, Figure::ArmBow => 0., _ => 0.52 }, -0.29) }
 
@@ -280,7 +292,15 @@ fn gun(m: &mut Model, f: Figure, act: Act, t: f32) {
         _ => (low, aim(v(0.2, 0.9, 0.1), v(0.7, 0.7, 0.))),
     };
     let next = (i + 1) % 7;
-    let (a, b) = (key(i), key(next));
+    let long = two_handed(f);
+    let stock = match f {
+        Figure::ArmSurveyor => v(0.035, -0.018, 0.66),
+        Figure::ArmCaster => v(-0.010, -0.065, 0.24),
+        _ => v(0.090, -0.012, 0.39),
+    };
+    let steady = (at + g.go(stock), g.then(yaw(-0.82)));
+    let hold = |n| if long && matches!(n, 0 | 6) { steady } else { key(n) };
+    let (a, b) = (hold(i), hold(next));
     let (p, own) = (a.0.lerp(b.0, u), a.1.blend(b.1, u));
     // What it brings lies out of sight the rest of the time.
     let with = |k: usize| if i == k { 1. - u } else if next == k { u } else { 0. };
@@ -288,8 +308,12 @@ fn gun(m: &mut Model, f: Figure, act: Act, t: f32) {
     m.on(Zone::Held).within(horn, aim(v(0.1, 0.80, -0.35), up), |m| { let horn = mat(BONE).up(-0.5).pat(worn); m.limb(horn.up(-0.6), v(0., 0., -0.20), v(0., 0., 0.02), 0.075, 0.062).join_limb(0.02, horn, v(0., 0., 0.02), v(-0.03, 0., 0.15), 0.062, 0.022).join(0., BRASS, Shape::Cyl(0.078, 0.014, 0.005), v(0., 0., -0.20)).join(0., BRASS, orb(0.026), v(-0.03, 0., 0.16)); });
     let (rod, way) = (low.lerp(p, (with(3) + with(4)).smaller(1.)), g.2);
     m.limb(mat(WOOD).up(0.9), rod - way * 0.36, rod + way * 0.16, 0.013, 0.013).join(0., BRASS, orb(0.022), rod + way * 0.17);
-    m.within(p, own, |m| fist(m, -1., 0.030, false));
-    forearm(m, p + own.go(v(-0.105, -0.07, -0.028)), v(1.05, -0.62, -0.85) + (p - v(1.2, -0.05, 0.)) * 0.4);
+    let elbow = v(1.05, -0.62, -0.85) + (p - v(1.2, -0.05, 0.)) * 0.4;
+    if long { support_grip(m, p, own, 0.030, elbow); }
+    else {
+        m.within(p, own, |m| fist(m, -1., 0.030, false));
+        forearm(m, p + own.go(v(-0.105, -0.07, -0.028)), elbow);
+    }
 }
 
 const LEATHERS: Mat = mat(LEATHER).up(-1.0).pat(worn);

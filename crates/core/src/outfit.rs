@@ -35,7 +35,7 @@ impl Player {
     pub(crate) fn outfit(&mut self, n: u8) {
         let Some(&(_, w, _)) = KITS.get(n.wrapping_sub(20) as usize) else { return };
         self.arms.clear_grip(); self.arms.kit = n;
-        self.weapon = w;
+        self.draw_weapon(w);
         self.weapons.retain(|v| *v != Pistol);
         if !self.weapons.contains(&w) { self.weapons.push(w); }
         if let Some(extra) = extra_arm(n) { self.weapons.push(extra); }

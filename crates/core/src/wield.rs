@@ -44,7 +44,7 @@ crate::pack::pack!(Wield { spare, active, spare_ready, spare_loads_until, suppor
 impl Weapon {
     /// Arms whose draw, swing or firing mechanism needs both hands.
     pub fn needs_both_hands(self) -> bool {
-        matches!(self, Self::Blunderbuss | Self::Maul | Self::Greatsword | Self::Bow | Self::Surveyor | Self::Ram | Self::Caster)
+        gem_matter::hands::two_handed(self.arm())
     }
 }
 
@@ -80,6 +80,23 @@ impl Player {
     }
 
     pub fn weapon_hand(&self) -> Hand { self.wield.active }
+
+    pub(crate) fn draw_weapon(&mut self, weapon: Weapon) {
+        self.weapon = weapon;
+        if weapon.needs_both_hands() { (self.lamp_up, self.raise) = (false, 0.); }
+    }
+
+    pub fn has_two_handed_weapon(&self) -> bool {
+        self.visible_weapon_in(self.weapon_hand()).is_some_and(Weapon::needs_both_hands)
+    }
+
+    /// The weapon is lowered to let its support hand carry a light or raise the shield.
+    pub fn rests_two_handed_weapon(&self) -> bool {
+        if !self.has_two_handed_weapon() || self.arms.draw > 0. || self.arms.load > 0. || matches!(self.act, Act::Attack | Act::Kick | Act::Hurt | Act::Dead) { return false; }
+        let support = self.weapon_hand().other();
+        self.torch_selected(support) || (support == self.lamp_hand() && self.lamp_up && self.lamp_hand_free())
+            || (self.gear.shield_in(support).is_some() && (self.shield_selected(support) && !self.shield_lowered(support) || support == Hand::Left && self.held_clear(support)))
+    }
 
     pub(crate) fn wield_sane(&self) -> bool {
         self.wield.spare.is_none_or(|w| w != self.weapon && self.weapons.contains(&w))

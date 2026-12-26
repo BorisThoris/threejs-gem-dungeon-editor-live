@@ -250,12 +250,15 @@ pub(super) const DROP: [Hold; 7] = [
     hold(v(1.25, 0.24, -0.42), v(0.77, -0.17, 0.46), v(0.3, -0.65, -0.65), -0.3, RIGHT),
 ];
 
+// Ready across the body so there is room on screen for the butt of the weapon and both wrists.
+const LONG_READY: Hold = hold(v(1.20, 0.05, -0.23), v(0.76, -0.57, 0.32), v(0.35, -0.07, -0.93), -0.32, RIGHT);
+
 pub(super) fn held(f: Figure, act: Act, t: f32) -> Hold {
     let long = matches!(f, ArmMaul | ArmGreatsword);
     if long && act == Act::Dive {
         // Haul the head round at waist height. The grip and both elbows travel with the turn.
         let k = smooth(0., 0.24, t) * (1. - smooth(0.73, 1., t));
-        let home = DROP[0];
+        let home = LONG_READY;
         let a = 1.12 - TAU * smooth(0.25, 0.87, t);
         let (s, c) = a.sine_cosine();
         let lift = if f == ArmMaul { -0.41 } else { -0.26 };
@@ -279,24 +282,26 @@ pub(super) fn held(f: Figure, act: Act, t: f32) -> Hold {
     };
     if long {
         // With the face of the hammer low in the stone, both hands stay round the haft.
-        if act == Act::Kneel { h = DROP[4]; }
-        if act == Act::Idle || act == Act::Walk { h = DROP[0]; }
+        if act == Act::Kneel { return DROP[4]; }
+        if matches!(act, Act::Idle | Act::Walk) { return LONG_READY; }
+        let k = if act == Act::Rise { 1. - smooth(0.40, 1., t) }
+            else { smooth(0., 0.22, t) * (1. - smooth(0.81, 1., t)) };
+        let r = LONG_READY;
+        h = hold(r.at.lerp(h.at, k), r.dir.lerp(h.dir, k), r.edge.lerp(h.edge, k),
+            lerp(r.round, h.round, k), r.elbow.lerp(h.elbow, k));
     }
     h
 }
 pub(super) fn blow(m: &mut Model, f: Figure, act: Act, t: f32) {
     let h = held(f, act, t);
     let long = matches!(f, ArmMaul | ArmGreatsword);
-    let heavy = act == Act::Open;
     let width = if f == ArmMaul { 0.045 } else { 0.034 };
     wield(m, &h, 1., width, false, |m| steel(m, f, act, t));
     if long {
-        let k = if heavy || matches!(act, Act::Stir | Act::Dive) { smooth(0., 0.21, t) * (1. - smooth(0.78, 1., t)) } else if act == Act::Kneel { 1. } else if act == Act::Rise { 1. - smooth(0.38, 0.73, t) } else { 0. };
         let g = aim(h.dir, h.edge);
-        let at = v(0.96, -0.90, -1.32).lerp(h.at - g.2 * 0.29, k);
-        let left = g.then(yaw(-0.56));
-        m.within(at, left, |m| fist(m, -1., width, false));
-        forearm(m, at + left.go(v(-0.105, -width - 0.042, -0.028)), v(0.44, -0.74, -0.93));
+        let at = h.at - g.2 * 0.29;
+        let elbow = v(0.44, -0.74, -0.93) + (at - DROP[0].at) * 0.28;
+        support_grip(m, at, g.then(yaw(-0.56)), width, elbow);
     }
 }
 
@@ -305,6 +310,18 @@ mod tests {
     use crate::same::Alike;
     use super::*;
     use crate::{plan, pose};
+
+    #[test]
+    fn the_second_glove_stays_on_the_long_handle() {
+        for f in [ArmGreatsword, ArmMaul] { for (act, t) in [(Act::Idle, 0.), (Act::Attack, 3. / 7.), (Act::Open, 3. / 7.)] {
+            let (at, turn) = super::super::grip(f, act, t);
+            let behind = at - turn.2 * 0.29;
+            let mut parts = vec![];
+            pose(f, act, t, &mut parts);
+            let grains = plan(f).slots.iter().filter(|s| s.zone == Zone::ArmL && (parts[s.part as usize].put(s.at) - behind).len() < 0.13).count();
+            assert!(grains >= 8, "{f:?} {act:?} has {grains} grains at the second grip");
+        } }
+    }
 
     #[test]
     fn the_string_follows_the_nock_and_the_bulbs_carry_their_fill() {

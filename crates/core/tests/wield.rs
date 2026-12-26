@@ -39,6 +39,27 @@ fn either_hand_attacks_with_the_weapon_assigned_to_it() {
 }
 
 #[test]
+fn a_long_weapon_lowers_the_lantern_and_takes_back_its_support_hand_for_a_blow() {
+    for hand in Hand::ALL {
+        let mut w = bare();
+        w.player.weapons.push(Weapon::Greatsword);
+        assert!(w.ready_support(hand.other(), gem_core::wield::Support::Lantern).is_empty());
+        w.player.lamp_up = true;
+        if hand == Hand::Left {
+            assert!(w.equip_in(hand, Weapon::Sword).is_empty());
+        }
+        assert!(w.equip_in(hand, Weapon::Greatsword).is_empty());
+        assert!(w.player.has_two_handed_weapon() && !w.player.lamp_up, "{hand:?}");
+        while w.time < w.player.ready_at { step(&mut w, Input::default()); }
+        step(&mut w, Input { lamp: true, ..Default::default() });
+        assert!(w.player.lamp_up && w.player.rests_two_handed_weapon(), "{hand:?}");
+        step(&mut w, Input { heavy: true, ..Default::default() });
+        assert_eq!(w.player.act, Act::Attack, "{hand:?}");
+        assert!(!w.player.rests_two_handed_weapon(), "{hand:?}");
+    }
+}
+
+#[test]
 fn moving_a_weapon_to_an_empty_hand_does_not_make_another_copy() {
     let mut w = bare();
     assert!(w.equip_in(Hand::Left, Weapon::Sword).is_empty());
