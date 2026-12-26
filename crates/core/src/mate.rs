@@ -62,10 +62,12 @@ impl Mate {
         }
         let waits = others().any(|(_, o)| o.stands() && (o.x - s.x).hypotenuse(o.y - s.y) < WAITS);
         if !self.door.1 || !waits && !self.owes { return i; }
-        if far(s.x, s.y) > if self.owes { 1.2 } else { 2. } { return self.goes(w, s.x, s.y, i); }
-        if !self.owes { return i; }
-        let beat = ((w.time * 60.) as u32).is_multiple_of(12) && w.prompt.as_ref().is_some_and(|q| q.ok);
-        Input { mx: 0., my: 0., aim: Some((s.y - p.y).arctangent2(s.x - p.x)), use_: beat, ..i }
+        // Stay with the party through the last steps, even when the toll is paid. Going
+        // back to the bot here sends two of them out after the same treasure again.
+        if far(s.x, s.y) > 1.2 { return self.goes(w, s.x, s.y, i); }
+        let offered = w.prompt.as_ref().is_some_and(|q| q.ok && (q.x - s.x).hypotenuse(q.y - s.y) < 0.1);
+        let beat = ((w.time * 60.) as u32).is_multiple_of(12);
+        Input { mx: 0., my: 0., aim: Some((s.y - p.y).arctangent2(s.x - p.x)), use_: beat && offered, ..i }
     }
     /// Along with the arms, at their own speed, and only gently towards the middle between two of them. What is pressed here counts a
     /// quarter of a second late over a line: whoever runs for the middle itself runs past it by as much, and in the end through the hub.
