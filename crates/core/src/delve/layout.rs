@@ -34,13 +34,17 @@ pub struct Plot {
 
 pub fn build(seed: u32, depth: u32, m: Mission, ground: &crate::nature::Ground, rng: &mut Rng) -> Option<Plot> {
     let grids = choose(depth, &m, ground, rng)?;
-    let spots = arrange(&m, &grids, rng);
-    let (w, h) = (0..grids.len()).fold((0, 0), |(w, h), i| (w.larger(spots[i].0 + grids[i].w), h.larger(spots[i].1 + grids[i].h)));
+    let mut spots = arrange(&m, &grids, rng);
+    let extent = |spots: &[(i32, i32)]| (0..grids.len()).fold((0, 0), |(w, h), i| (w.larger(spots[i].0 + grids[i].w), h.larger(spots[i].1 + grids[i].h)));
+    let (mut w, mut h) = extent(&spots);
+    if w + EDGE > halls::MOST || h + EDGE > halls::MOST {
+        compact(&m, &grids, &mut spots)?;
+        (w, h) = extent(&spots);
+    }
     let rooms = (0..grids.len()).map(|id| {
         let (n, g, s) = (&m.nodes[id], &grids[id], spots[id]);
         Room { id, kind: n.kind, cx: n.cx, cy: n.cy, x: s.0 + 1, y: s.1 + 1, w: g.w - 2, h: g.h - 2, dist: n.dist, biome: n.biome, links: vec![], name: g.name, visited: false, charted: false, marked: false, felt: false }
     }).collect();
-    if w + EDGE > halls::MOST || h + EDGE > halls::MOST { return None; }
     let mut f = blank(seed, depth, w + EDGE, h + EDGE, rooms);
     f.exit_room = m.exit;
     f.nature = ground.lay(f.w, f.h, &f.rooms);
@@ -79,6 +83,7 @@ const OPEN: f32 = 0.9;
 /// Letters in the drawing of a hall.
 const BIG: usize = 340;
 const EDGE: i32 = 8;
+const GAP: (i32, i32) = (3, 4);
 /// The most rock an open way goes through.
 const GATE: i32 = 11;
 
@@ -167,11 +172,33 @@ fn arrange(m: &Mission, grids: &[Grid], rng: &mut Rng) -> Vec<(i32, i32)> {
             for l in m.links.iter().filter(|l| l.a == i || l.b == i) { let o = &m.nodes[if l.a == i { l.b } else { l.a }]; east |= o.cx > c; west |= o.cx < c; }
             let at = if east != west && rng.chance(0.85) { if east { slack } else { 0 } } else { slack / 2 + rng.int(-3, 3) };
             spots[i] = (x + at.clamp(0, slack), y);
-            y += grids[i].h + rng.int(4, 7);
+            y += grids[i].h + rng.int(GAP.1, 7);
         }
-        x += wide + rng.int(3, 6);
+        x += wide + rng.int(GAP.0, 6);
     }
     spots
+}
+
+/// Only an overlong plan needs moving. Push back from the far edges, taking up
+/// spare gaps until it fits or the first room would run into the outer margin.
+fn compact(m: &Mission, grids: &[Grid], spots: &mut [(i32, i32)]) -> Option<()> {
+    let mut right = halls::MOST - EDGE;
+    for c in (0..5).rev() {
+        let mut here: Vec<_> = (0..grids.len()).filter(|&i| m.nodes[i].cx == c).collect();
+        let Some(last) = here.iter().map(|&i| spots[i].0 + grids[i].w).max() else { continue };
+        let shift = (last - right).larger(0);
+        here.sort_by_key(|&i| Reverse(m.nodes[i].cy));
+        let mut bottom = halls::MOST - EDGE;
+        for i in here {
+            let (x, y) = &mut spots[i];
+            *x -= shift;
+            *y = (*y).smaller(bottom - grids[i].h);
+            if *x < EDGE || *y < EDGE { return None; }
+            bottom = *y - GAP.1;
+            right = right.smaller(*x - GAP.0);
+        }
+    }
+    Some(())
 }
 
 impl Plot {
@@ -278,16 +305,22 @@ impl Plot {
             pairs.push(((dx + dy) as f32 * 0.7 + a.cost + b.cost + faces(ra, rb, a.side) + faces(rb, ra, b.side) + rng.unit() * 6., *a, *b));
         } }
         pairs.sort_by(|a, b| a.0.against(&b.0));
-        pairs.truncate(TRIES);
+        // Nearby doors often lead into the same obstruction. Before giving up a required link,
+        // try the best remaining pair on each combination of walls.
+        if l.spare { pairs.truncate(TRIES); }
         let mut dice = Rng::named(self.f.seed, &format!("hand{}:{}:{}", self.f.depth, l.a, l.b));
         let dug = super::breach::by_hand(&self.f, &l, &mut dice);
         // Whoever digs goes round what is hard, if there is room to; whoever builds goes straight.
         let hill = dug.then(|| dice.next());
         let tries = [hill, None];
-        for (_, a, b) in pairs { for hard in &tries[!dug as usize..] {
-            let Some(path) = self.route(&a, &b, l.a, l.b, *hard) else { continue };
-            if self.dig(l, &a, &b, &path, dug) { return true; }
-        } }
+        let mut walls = [false; 16];
+        for (i, (_, a, b)) in pairs.into_iter().enumerate() {
+            if i >= TRIES && std::mem::replace(&mut walls[4 * a.side + b.side], true) { continue; }
+            for hard in &tries[!dug as usize..] {
+                let Some(path) = self.route(&a, &b, l.a, l.b, *hard) else { continue };
+                if self.dig(l, &a, &b, &path, dug) { return true; }
+            }
+        }
         false
     }
 
