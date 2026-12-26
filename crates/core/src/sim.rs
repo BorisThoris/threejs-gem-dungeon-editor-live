@@ -2040,7 +2040,12 @@ impl World {
                 ThingKind::Font if !t.on => (0.8, 3.6, LightKind::Font),
                 ThingKind::Ward => (0.4, 5., LightKind::Ward),
                 ThingKind::Glim => { let Some(r) = self.glim_light(t) else { continue }; (1.6, r, LightKind::Glim) }
-                ThingKind::Bomb if t.on => (0.3, 2.4, LightKind::Bomb),
+                ThingKind::Bomb if t.on => {
+                    let h = if crate::tossing::thrown_bomb(t) {
+                        self.lost.iter().find(|l| l.goods() == Some(t.id)).map_or(0.3, |l| l.at.2 + 0.1)
+                    } else { 0.3 };
+                    (h, 2.4, LightKind::Bomb)
+                }
                 _ => continue,
             };
             // Torches hang on a wall face; their light starts just in front of it.

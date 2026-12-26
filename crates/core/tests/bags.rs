@@ -79,6 +79,30 @@ fn past_an_open_satchel_it_is_thrown() {
     let far = w.floor.things.iter().filter(|t| t.kind == ThingKind::Drop && !t.gone && t.n == Item::Bomb as i32).map(|t| t.x - w.player.x).fold(0., f32::max);
     assert!(w.player.items.len() == 3 && w.satchel_holds(i).len() == many && far > 2.5, "it came down {far} off");
 }
+/// A deliberate throw lights the fuse on the physical bomb and the fuse survives a save in flight.
+#[test]
+fn a_thrown_bomb_keeps_its_fuse_and_bursts_where_it_lands() {
+    let mut w = lab(&[Item::Bomb]);
+    let from = (w.player.x, w.player.y);
+    step(&mut w, Input { aim: Some(0.), slot: 1, toss: true, toss_force: 2, ..Default::default() });
+    let bomb = w.floor.things.iter().find(|t| t.kind == ThingKind::Bomb && t.on && !t.gone).unwrap().id;
+    assert!(w.player.at(0).is_none() && w.goes(bomb));
+    let fuse = w.floor.things[bomb].t;
+    let (back, _) = World::save_unpack(&w.save_pack());
+    let mut w = back.expect("a save with a bomb in flight");
+    assert!(w.goes(bomb) && w.floor.things[bomb].t == fuse);
+    stand(&mut w, 3.5, 10.5);
+    let mut boom = None;
+    for _ in 0..240 {
+        w.events.clear();
+        step(&mut w, Input::default());
+        if let Some(e) = w.events.iter().find(|e| e.kind == Ev::Boom) { boom = Some((e.x, e.y)); break; }
+    }
+    let at = boom.expect("the saved fuse burned to the end");
+    let t = &w.floor.things[bomb];
+    assert!(t.gone && at == (t.x, t.y) && at.0 - from.0 > 1., "released at {from:?}, burst at {at:?}");
+}
+
 /// With a full belt one press still takes it, wherever on it the eyes are: what hung last goes in where it stood.
 #[test]
 fn a_full_belt_gives_one_thing_for_the_other() {

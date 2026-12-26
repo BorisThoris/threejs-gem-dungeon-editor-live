@@ -563,6 +563,11 @@ impl Scene {
                     let k = if (0. ..12.).contains(&gone) { (gone * 2.1).sin() * (-gone * 0.35).exp() } else { 0. };
                     out.put(Pose { act: Act::Open, t: 0.5 + 0.5 * k, ..still(Figure::Bell, [x, y, g], t.face) });
                 }
+                Bomb if t.on && gem_core::tossing::thrown_bomb(t) => {
+                    if let Some((what, at, turn)) = s.world.and_then(|w| w.goods_lie(t.id)) {
+                        self.lies(s, t, what, at, turn, g, far, out);
+                    }
+                }
                 Bomb if t.on => {
                     // It blinks faster as the fuse runs down.
                     let blink = (t.t * (9. - t.t * 2.)).fract() < 0.3;

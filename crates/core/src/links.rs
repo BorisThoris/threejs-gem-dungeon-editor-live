@@ -474,6 +474,7 @@ impl World {
                 let Thing { goods, puzzle, v: look, face, on, state, .. } = *t;
                 let to = &mut self.floor.things[i];
                 (to.n, to.v, to.goods, to.puzzle, to.face, to.on, to.state) = (n, look, goods, puzzle, face, on, state);
+                if crate::tossing::thrown_bomb(to) { to.t = t.t; }
                 self.goods_sent(i, z - self.floor.ground_at(t.x, t.y), v, spin);
             }
             Through::Grain(_) if self.grains.len() >= GRAINS_MAX => return Some(what),

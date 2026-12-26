@@ -6,12 +6,15 @@ use gem_matter::same::Same;
 use gem_matter::same::Alike;
 use crate::ether::Grain;
 use crate::lying::{figure, heft_of, look, posed, side};
-use crate::map::{SOLID, ThingKind};
+use crate::map::{SOLID, Thing, ThingKind};
 use crate::nav::clear;
 use crate::shards::G;
 use crate::state::*;
-use crate::tuning::{DT, EYE_H, shards::FASTEST, tossing::*};
+use crate::tuning::{BOMB_FUSE, DT, EYE_H, shards::FASTEST, tossing::*};
 use gem_matter::{Figure, GRAIN, R, Stuff, V, plan};
+
+/// The bomb placed from the belt stands still. A deliberate throw gives it a loose body.
+pub fn thrown_bomb(t: &Thing) -> bool { t.kind == ThingKind::Bomb && t.state == 1 }
 
 impl World {
     pub fn throw_slot(&self, preferred: usize) -> usize {
@@ -29,8 +32,13 @@ impl World {
         if force == 0 && let Some(said) = self.puts_in(place) { return said; }
         let Some(item) = self.player.take_from(place) else { return "There is nothing there to throw.".into() };
         let (x, y, room) = (self.player.x, self.player.y, self.player.room.max(0) as usize);
-        let i = self.set_down(ThingKind::Drop, x, y, room);
-        self.floor.things[i].n = item as i32;
+        let armed = item == Item::Bomb && force != 0;
+        let i = self.set_down(if armed { ThingKind::Bomb } else { ThingKind::Drop }, x, y, room);
+        let t = &mut self.floor.things[i];
+        if armed {
+            (t.n, t.on, t.t) = (0, true, BOMB_FUSE);
+            self.emit(Ev::BombLit, x, y, 0.);
+        } else { t.n = item as i32; }
         // The place in the list may have been that of one taken out of the air this very step.
         self.lost.retain(|l| l.goods() != Some(i));
         self.lying.retain(|l| l.thing != i);
