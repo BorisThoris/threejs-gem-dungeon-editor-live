@@ -107,8 +107,8 @@ const IS_FIRM: (u16, u16) = (u16::MAX, 0);
 const IS_NONE: (u16, u16) = (u16::MAX, 1);
 const CUT: u16 = u16::MAX;
 impl Tie {
-    fn cut(&self) -> bool { self.open == CUT }
-    fn open(&self) -> f32 { self.open as f32 / CUT as f32 }
+    fn cut(&self) -> bool { self.area == 0 || self.open == CUT }
+    fn open(&self) -> f32 { if self.cut() { 1. } else { self.open as f32 / CUT as f32 } }
     /// As much of it as still carries, in grains.
     fn bears(&self) -> f32 { self.area as f32 * (1. - self.open()) }
 }
@@ -183,6 +183,15 @@ impl Block {
     fn lies_on(&self) -> f32 { (self.to[0] - self.from[0]) as f32 * (self.to[1] - self.from[1]) as f32 }
     /// How much of it is whole, 0 to 1.
     pub fn sound(&self) -> f32 { self.sound }
+    fn cut_faces(&self, g: [i32; 3]) -> u8 {
+        let mut faces = 0;
+        for side in 0..6 {
+            let (i, on) = axis(side);
+            let edge = if on { self.to[i] - 1 } else { self.from[i] };
+            if g[i] == edge as i32 { faces |= 1 << side; }
+        }
+        faces
+    }
     /// How far gone it is, for whoever draws it: 0 whole, 8 all but out.
     pub fn worn(&self) -> u8 { ((1. - self.sound) * 8.).ceil().clamp(0., 8.) as u8 }
     /// How far open it is towards what it is joined to on a side; None there is ground or rock. None: it is not joined to that.
@@ -361,6 +370,18 @@ impl Walls {
         cuts.sort_unstable();
         cuts
     }
+    /// A place on a joint only carries if there is material on both sides.
+    fn contact_area(&self, m: bond::Meet) -> u16 {
+        let ((k, on), mut from, mut upto) = (axis(m.side as usize), m.from, m.upto);
+        if on || m.to.is_some() { from[k] -= 1; }
+        if !on || m.to.is_some() { upto[k] += 1; }
+        let mut cuts = self.cuts_in((from, upto));
+        // A hole cut from both sides takes up one place on the joint.
+        for g in &mut cuts { g[k] = m.from[k]; }
+        cuts.sort_unstable();
+        cuts.dedup();
+        m.area().saturating_sub(cuts.len() as i32).clamp(0, u16::MAX as i32) as u16
+    }
     /// Occupied boxes after subtracting the recorded grains. The uncut case is one box.
     pub fn grain_sections(&self, area: bond::Flat) -> Vec<bond::Flat> {
         if (0..3).any(|k| area.1[k] <= area.0[k]) { return vec![]; }
@@ -528,27 +549,31 @@ impl Floor {
     }
 }
 
-/// A tile of wall as it stands before anything has bitten it. It goes by the floor as it was built alone.
+/// A wall has other stones beside it, rock where no room was laid, and ground under its foot.
+fn has_tie(f: &Floor, m: &bond::Meet) -> bool {
+    if m.to.is_some() || m.side as usize == DOWN { return true; }
+    if m.side as usize == UP { return false; }
+    let (k, on) = axis(m.side as usize);
+    let mut at = [m.from[0], m.from[1]];
+    if !on { at[k] -= 1; }
+    let (x, y) = (at[0].div_euclid(TILE), at[1].div_euclid(TILE));
+    f.walls.plots.get((y * f.w + x) as usize).is_none_or(|p| p.is == Is::Rock)
+}
+
+/// A tile of wall where it was laid, with the contact left at each joint.
 fn fresh(f: &Floor, yard: &mut Yard, x: i32, y: i32) -> Wall {
     let i = (y * f.w + x) as usize;
     let into: Vec<bond::Stone> = yard.reach(x, y).to_vec();
     let of = f.faced(i);
-    let plot = |x: i32, y: i32| f.walls.plots.get((y * f.w + x) as usize).copied().unwrap_or_default();
     let (lo, hi) = into.iter().filter(|s| !bond::is_cap(s.key)).fold((i32::MAX, i32::MIN), |a, s| (a.0.smaller(s.from[2]), a.1.larger(s.to[2])));
     let (lo, hi) = if lo < hi { (lo as f32 * GRAIN, hi as f32 * GRAIN) } else { (0., DOOR_H) };
     let own: Vec<bond::Stone> = into.iter().filter(|s| (s.x, s.y) == (x, y)).copied().collect();
     // How far open each of its joints is after all its years, or as its neighbour has it if that has been touched.
     let mut open = f.years(yard, &own).into_iter();
     let blocks = own.iter().map(|s| {
-        let ties = open.next().into_iter().flatten().filter_map(|(m, open)| {
-            // Beside it is rock if no room was there; under it the ground; and what is over it is the roof's.
-            if m.to.is_none() && (m.side as usize == UP || (m.side as usize) < UP && {
-                let (k, on) = axis(m.side as usize);
-                let mut at = [m.from[0], m.from[1]];
-                if !on { at[k] -= 1; }
-                plot(at[0].div_euclid(TILE), at[1].div_euclid(TILE)).is != Is::Rock
-            }) { return None; }
-            Some(Tie { side: m.side, to: m.to.map_or(FIRM, |o| ((o.0 - x) as i8, (o.1 - y) as i8, o.2)), area: m.area().smaller(u16::MAX as i32) as u16, open: (open * CUT as f32) as u16, done: false, dead: false, at: IS_NONE })
+        let ties = open.next().into_iter().flatten().filter(|(m, _)| has_tie(f, m)).map(|(m, open)| Tie {
+            side: m.side, to: m.to.map_or(FIRM, |o| ((o.0 - x) as i8, (o.1 - y) as i8, o.2)), area: f.walls.contact_area(m),
+            open: (open * CUT as f32) as u16, done: false, dead: false, at: IS_NONE,
         }).collect();
         Block { key: s.key, from: s.from.map(|v| v as i16), to: s.to.map(|v| v as i16), of: f.stone_stuff(s), there: true, sound: 1., shove: (0., 0.), bends: 0, hang: 0., torn: 0., ties }
     }).collect();
@@ -627,7 +652,7 @@ impl World {
         let Some(face) = (0..TILE).find(|&d| { at[k] = depth(d); Self::grain_of(&self.floor.walls, &parts, at).is_some() }) else { return out };
         at[k] = depth(face);
         let radius = (chip.r / GRAIN).ceil() as i32;
-        let mut per_stone = std::collections::BTreeMap::new();
+        let mut per_stone = std::collections::BTreeMap::<_, (u32, u8)>::new();
         let (start, end) = (at[along] - radius, at[along] + radius);
         let side = SIDES[chip.side as usize];
         for t in start.div_euclid(TILE)..=end.div_euclid(TILE) {
@@ -653,7 +678,9 @@ impl World {
                         let square = (d - face).pow(2) + (a - at[along]).pow(2) + (z - at[2]).pow(2);
                         if square as f32 * GRAIN * GRAIN <= chip.r * chip.r && let Some((of, n, k)) = Self::grain_of(walls, parts, g) {
                             out[of as usize] += 1;
-                            *per_stone.entry((n, k)).or_insert(0) += 1;
+                            let (lost, faces) = per_stone.entry((n, k)).or_default();
+                            *lost += 1;
+                            *faces |= walls.of[n].blocks[k].cut_faces(g);
                             removed.push(g);
                         }
                     }
@@ -669,14 +696,57 @@ impl World {
         if !per_stone.is_empty() {
             let walls = &mut self.floor.walls;
             walls.rev += 1;
-            for ((n, k), lost) in per_stone {
+            for ((n, k), (lost, faces)) in per_stone {
+                let walls = &mut self.floor.walls;
                 let b = &mut walls.of[n].blocks[k];
                 b.sound = (b.sound - lost as f32 / b.volume()).larger(0.);
                 walls.loose |= b.sound <= 0.;
                 walls.moves(n);
+                if faces != 0 { self.wall_cut_ties(n, k, faces); }
             }
         }
         out
+    }
+    /// Refresh the contacts on the sides a cut has actually reached, including the other stone at each contact.
+    fn wall_cut_ties(&mut self, n: usize, k: usize, faces: u8) {
+        let w = &self.floor.walls.of[n];
+        let (x, y) = (w.x, w.y);
+        let b = &w.blocks[k];
+        let s = bond::Stone { x, y, key: b.key, from: b.from.map(i32::from), to: b.to.map(i32::from), own: 0 };
+        let had = std::mem::take(&mut self.floor.walls.laid);
+        let mut yard = Yard::with(&self.floor, had);
+        let meets = yard.meets(&s);
+        self.floor.walls.laid = yard.laid;
+        let changes: Vec<_> = meets.into_iter().filter(|m| has_tie(&self.floor, m)).enumerate().filter_map(|(i, m)| {
+            if faces & (1 << m.side) == 0 { return None; }
+            let t = self.floor.walls.of[n].blocks[k].ties.get(i)?;
+            let to = m.to.map_or(FIRM, |to| ((to.0 - x) as i8, (to.1 - y) as i8, to.2));
+            if (t.side, t.to) != (m.side, to) { return None; }
+            let area = self.floor.walls.contact_area(m);
+            (t.area != area).then_some((i, m.to, area))
+        }).collect();
+        if changes.is_empty() { return; }
+        for (i, to, area) in changes {
+            if let Some((x, y, _)) = to { self.wall_kept(x, y); self.floor.walls.stir(x, y); }
+            self.wall_tie(n, k, i, |t| t.area = area);
+            self.floor.walls.loose |= area == 0;
+        }
+        self.floor.walls.stir(x, y);
+    }
+    /// Old saves knew which grains were gone. Their joints catch up with those cuts when the floor wakes.
+    pub(crate) fn wall_cuts_again(&mut self) {
+        let w = &self.floor.walls;
+        let mut faces = std::collections::BTreeMap::<_, u8>::new();
+        for (&tile, grains) in &w.removed {
+            let Some(n) = w.kept(tile as usize) else { continue };
+            let parts = self.wall_into(n);
+            for &g in grains {
+                if let Some(&(m, k, _)) = parts.iter().find(|(_, _, b)| (0..3).all(|i| (b.from[i] as i32..b.to[i] as i32).contains(&g[i]))) {
+                    *faces.entry((m, k)).or_default() |= w.of[m].blocks[k].cut_faces(g);
+                }
+            }
+        }
+        for ((n, k), f) in faces { if f != 0 { self.wall_cut_ties(n, k, f); } }
     }
     /// A block is no longer in its wall. Every tile it reached into has a hole now.
     fn wall_out(&mut self, n: usize, k: usize) {
@@ -1464,6 +1534,61 @@ fn falling_areas((lo, hi): bond::Flat) -> impl Iterator<Item = bond::Flat> {
     let (mut end, mut start) = (hi, lo);
     if split { (end[axis], start[axis]) = (lo[axis] + len / 2, lo[axis] + len / 2); }
     [(lo, end), (start, hi)].into_iter().take(if split { 2 } else { 1 })
+}
+
+#[test]
+fn a_chip_at_a_joint_takes_away_contact_from_both_stones() {
+    let mut w = World::lab_walls(5, Biome::Stone, 1);
+    let (x, y) = (7, 8);
+    let at = [x * TILE, y * TILE + TILE / 3, 0];
+    let page = w.wall_laid(x, y);
+    let all = w.wall_into(page);
+    let at_face = |b: &Into| (0..2).all(|i| (b.from[i] as i32..b.to[i] as i32).contains(&at[i]));
+    let (n, k, low) = *all.iter().find(|(_, _, b)| at_face(b) && b.from[2] == 0).unwrap();
+    let (m, j, high) = *all.iter().find(|(_, _, b)| at_face(b) && b.from[2] == low.to[2]).unwrap();
+    let at_tie = |w: &World, n: usize, k: usize, m: usize, j: usize, side: usize| {
+        let (a, b) = (&w.floor.walls.of[n], &w.floor.walls.of[m]);
+        a.blocks[k].ties.iter().position(|t| t.side as usize == side && t.to == ((b.x - a.x) as i8, (b.y - a.y) as i8, b.blocks[j].key)).unwrap()
+    };
+    let up = at_tie(&w, n, k, m, j, UP);
+    let down = at_tie(&w, m, j, n, k, DOWN);
+    let area = |w: &World| (w.floor.walls.of[n].blocks[k].ties[up].area, w.floor.walls.of[m].blocks[j].ties[down].area);
+    let old = area(&w);
+    let seam = low.to[2] as i32;
+    let chip = Chip { side: 2, along: 1. / 3., h: (seam as f32 + 0.5) * GRAIN, r: 0.18 };
+    w.wall_grains(x, y, chip);
+    let mut empty = 0;
+    let mut both = 0;
+    let across = low.from[0].larger(high.from[0]) as i32..low.to[0].smaller(high.to[0]) as i32;
+    let along = low.from[1].larger(high.from[1]) as i32..low.to[1].smaller(high.to[1]) as i32;
+    for x in across.clone() {
+        for y in along.clone() {
+            let a = w.floor.walls.grain_out([x, y, seam - 1]);
+            let b = w.floor.walls.grain_out([x, y, seam]);
+            empty += u16::from(a || b);
+            both += u16::from(a && b);
+        }
+    }
+    assert!(both > 0 && empty < old.0, "the chip takes grains from both stones and leaves support around it");
+    let remains = (old.0 - empty, old.1 - empty);
+    assert_eq!(area(&w), remains);
+    let restored = World::save_unpack(&w.save_pack()).0.expect("the exposed joint saves");
+    assert_eq!(area(&restored), remains);
+    // A save with the old contact area recovers it from the cuts too.
+    w.floor.walls.of[n].blocks[k].ties[up].area = old.0;
+    w.floor.walls.of[m].blocks[j].ties[down].area = old.1;
+    let mut restored = World::save_unpack(&w.save_pack()).0.expect("the earlier wall save still reads");
+    assert_eq!(area(&restored), remains);
+    for x in across { for y in along.clone() {
+        let tile = (y.div_euclid(TILE) * restored.floor.w + x.div_euclid(TILE)) as u32;
+        let cuts = restored.floor.walls.removed.entry(tile).or_default();
+        let grain = [x, y, seam - 1];
+        if let Err(at) = cuts.binary_search(&grain) { cuts.insert(at, grain); }
+    } }
+    restored.wall_cut_ties(n, k, 1 << UP);
+    assert_eq!(area(&restored), (0, 0), "the two stones share no contact after the last grain is cut");
+    assert!(matches!(restored.floor.walls.stood(&restored.floor.walls.of[n].blocks[k].ties[up], (m as u16, j as u16)), Next::Nothing));
+    assert!(restored.floor.walls.of[n].blocks[k].ties.iter().any(|t| t.side as usize == DOWN && !t.cut()), "the foot can still carry");
 }
 
 #[test]

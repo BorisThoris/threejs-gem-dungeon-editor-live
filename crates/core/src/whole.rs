@@ -249,6 +249,7 @@ impl World {
             self.floor.walls.plots = crate::bond::plots(&self.floor);
             self.floor.walls.may = crate::masonry::may_open(&self.floor);
         }
+        self.wall_cuts_again();
         self.pools.lie_again(&self.floor)?;
         self.growth.lie_again(&self.floor)?;
         crate::past::takes_over(self, [0; 15]);

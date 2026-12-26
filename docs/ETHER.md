@@ -573,6 +573,8 @@ In co-op, look at a friend's open satchel to request a pocket item, or hold a be
 
 A blow on a wall is felt by so much of it and not by so many stones. What a stone takes goes by its size and by how much its joints still hold, so a hole costs the same in rubble and in ashlar. Its weight finds its way by the one sum that roofs and decks use, however many stones it touches.
 
+When a cut reaches a joint, only the places with material on both sides still carry load. A gap through both stones counts once. Once a joint is severed, the weight has to find another path or the unsupported stone falls.
+
 How a floor lies is dealt by the run (`delve/mission/routes.rs`): eight ways, a ring, an eight, a gate, a wheel, a ladder, the long way round, three ways and a chain, and never the same on two floors of one run. A torn wall opens outwards only.
 
 How much a tile takes from a sound goes by how high its roof is. When a block falls out of the wall over a gap, the gap is higher, and the next sound through it goes by the new height.
