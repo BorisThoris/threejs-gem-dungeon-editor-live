@@ -53,6 +53,8 @@ pub fn gone(at: (f32, f32)) -> f32 { WORN.iter().map(|w| w.2 * smooth(1.25 - (at
 
 /// Stones to a tile, along and across.
 pub const STONES: usize = 4;
+/// The vertical interval occupied by each surviving coping block.
+pub type Coping = [[Option<(f32, f32)>; STONES]; STONES];
 
 /// Where the yard's wall has a second stone behind the first: outside in the north, the west and the east, inside along the south.
 /// The cracked length never had one, and cracked. It leaves room at the statue and at the store.
@@ -177,16 +179,61 @@ impl Floor {
     pub fn courses(&self, x: i32, y: i32) -> Option<f32> {
         if self.yard_wall(x, y) { Some(YARD_H) } else { (self.has_yard() && holds(x, y) && self.tiles[(y * self.w + x) as usize] == Tile::Wall).then_some(YARD_H - FOOTING) }
     }
-    /// What lies on that, over its `ceil`, by stones; rows from the north.
+    /// The original level at which the coping was laid, even after the wall opens beneath it.
+    pub fn cap_base(&self, x: i32, y: i32) -> Option<f32> {
+        if !self.has_yard() || !(yard_rim(x, y) || holds(x, y)) { return None; }
+        let i = (y * self.w + x) as usize;
+        match self.walls.plots.get(i) {
+            Some(p) => (p.is == crate::bond::Is::Wall).then_some(p.hi as f32 * gem_matter::GRAIN),
+            None => self.courses(x, y).map(|_| self.ceil[i]),
+        }
+    }
+
+    /// The thickness of each coping block as it was laid, in grains.
+    pub(crate) fn cap_grains(&self, x: i32, y: i32) -> Option<[[i32; STONES]; STONES]> {
+        self.cap_base(x, y)?;
+        let all = stones(self.seed, x, y, |a, b, out| {
+            let i = (b * self.w + a) as usize;
+            let open = self.walls.plots.get(i).is_none_or(|p| p.is == crate::bond::Is::Room);
+            !self.yard_wall_was(a, b) && (open && self.room_at[i] == crate::land::Spot::Yard as i16) != out
+        });
+        let low = low(&all);
+        Some(all.map(|r| r.map(|h| ((h - low) / gem_matter::GRAIN).round() as i32)))
+    }
+
+    /// The coping that is still in place, in rows from the north.
+    pub fn coping(&self, x: i32, y: i32) -> Option<Coping> {
+        let base = self.cap_base(x, y)?;
+        let grain = gem_matter::GRAIN;
+        if let Some(w) = self.walls.at(x, y) {
+            return Some(std::array::from_fn(|b| std::array::from_fn(|a| {
+                let s = w.block(crate::bond::cap_key(a, b)).filter(|s| s.there)?;
+                Some((s.from[2] as f32 * grain, s.to[2] as f32 * grain))
+            })));
+        }
+        if self.walls.plots.is_empty() {
+            return Some(self.cap_grains(x, y)?.map(|r| r.map(|h| (h > 0).then_some((base, base + h as f32 * grain)))));
+        }
+        let mut out = [[None; STONES]; STONES];
+        let wide = crate::bond::TILE / STONES as i32;
+        for s in crate::bond::stones(self, x, y).into_iter().filter(|s| crate::bond::is_cap(s.key)) {
+            let (a, b) = ((s.from[0] / wide) as usize % STONES, (s.from[1] / wide) as usize % STONES);
+            out[b][a] = Some((s.from[2] as f32 * grain, s.to[2] as f32 * grain));
+        }
+        Some(out)
+    }
+
+    /// The height of the surviving coping above its original course.
     pub fn rubble_top(&self, x: i32, y: i32) -> Option<[[f32; STONES]; STONES]> {
-        self.courses(x, y).map(|_| {
-            let all = stones(self.seed, x, y, |a, b, out| {
-                let yard = self.room_at[(b * self.w + a) as usize] == crate::land::Spot::Yard as i16;
-                !self.yard_wall_was(a, b) && yard != out
-            });
-            let low = low(&all);
-            all.map(|r| r.map(|h| h - low))
-        })
+        let base = self.cap_base(x, y)?;
+        Some(self.coping(x, y)?.map(|r| r.map(|s| s.map_or(0., |(_, top)| top - base))))
+    }
+
+    /// The intact coping interval above this point of a wall.
+    pub(crate) fn cap_at(&self, x: f32, y: f32) -> Option<(f32, f32)> {
+        let (a, b) = (x.floor(), y.floor());
+        let (u, v) = (((x - a) * STONES as f32) as usize, ((y - b) * STONES as f32) as usize);
+        self.coping(a as i32, b as i32)?[v][u]
     }
     /// Whether earth has come to lie on something built, and turf on that: on the wall's walk, and on the roof between the two towers.
     pub fn turfed(&self, x: i32, y: i32) -> bool { self.yard_wall(x, y) || self.has_yard() && (53..=58).contains(&x) && (38..=43).contains(&y) }

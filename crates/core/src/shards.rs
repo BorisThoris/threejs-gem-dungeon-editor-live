@@ -1082,7 +1082,12 @@ impl World {
                 let (i, open) = { let i = self.floor.idx(p.0, p.1); (i, self.floor.tiles[i].open() && self.floor.flags[i] & shut == 0) };
                 if open { let top = self.floor.ceil_at(p.0, p.1) - g; if p.2 > top { let (n, deep) = self.out_of_rim(p, l.at, i, g).filter(|r| r.1 < p.2 - top).unwrap_or((V(0., 0., -1.), p.2 - top)); meets(n, deep, V::default(), u32::MAX, RUBS); } let low = self.floor.ground_at(p.0, p.1) - g; let low = low - self.sucks(s.of, p.0, p.1, low - p.2); if low - p.2 < 0.45 { meets(V(0., 0., 1.), low + GRAIN * 0.5 - p.2, V::default(), u32::MAX, RUBS); } else if self.floor.tall && let Some((n, deep)) = self.out_of_ledge(p, l.at, i, g) { meets(n, deep, V::default(), u32::MAX, RUBS); } }
                 if open && self.floor.tall && let Some((n, deep)) = self.out_of_deck(p, l.at, i, g) { meets(n, deep, V::default(), u32::MAX, RUBS); }
-                if !open && let Some((n, deep)) = self.out_of_stone(p, l.at, i, shut) { meets(n, deep, V::default(), u32::MAX, RUBS); }
+                if self.floor.is_land() && self.floor.tiles[i] == Tile::Wall && p.2 + g >= self.floor.ceil[i]
+                    && self.floor.cap_base(p.0.floor() as i32, p.1.floor() as i32).is_some() {
+                    if let Some((low, top)) = self.floor.cap_at(p.0, p.1) && p.2 + g >= low {
+                        meets(V(0., 0., 1.), top - g - p.2, V::default(), u32::MAX, RUBS);
+                    }
+                } else if !open && let Some((n, deep)) = self.out_of_stone(p, l.at, i, shut) { meets(n, deep, V::default(), u32::MAX, RUBS); }
                 for (b, no_lift) in &blocks {
                     if let Some((deep, n)) = b.holds(p + V(0., 0., g - b.g)) { if deep < 0.3 && !(*no_lift && n.2 > 0.3) { meets(n, deep, b.v, b.id, b.rubs); } }
                 }

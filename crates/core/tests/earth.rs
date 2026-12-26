@@ -56,6 +56,38 @@ fn the_yards_wall_is_worn_and_still_a_wall() {
     for c in CRACKED { assert!(f.tiles[(c.1 * f.w + c.0 - 1) as usize].open() && f.tiles[(c.1 * f.w + c.0 + 1) as usize].open()); }
 }
 
+#[test]
+fn the_wall_top_is_stone_and_keeps_a_missing_block() {
+    let mut w = gem_core::World::lab_land(LAND);
+    let mut yard = gem_core::bond::Yard::whole(&w.floor);
+    for y in 40..60 { for x in 44..69 {
+        let all = yard.reach(x, y);
+        for cap in all.iter().filter(|s| gem_core::bond::is_cap(s.key)) {
+            assert!(!all.iter().filter(|s| !gem_core::bond::is_cap(s.key)).any(|s| (0..3).all(|k| cap.from[k] < s.to[k] && s.from[k] < cap.to[k])), "the coping overlaps the wall at {x},{y}");
+        }
+    } }
+    let (x, y) = (47, 48);
+    let top = w.floor.ceil_at(x as f32 + 0.5, y as f32 + 0.5);
+    let cap = w.floor.coping(x, y).unwrap();
+    let (a, b) = (0..4).flat_map(|b| (0..4).map(move |a| (a, b))).find(|&(a, b)| cap[b][a].is_some_and(|(lo, hi)| hi - lo >= 0.125)).unwrap();
+    let (lo, hi) = cap[b][a].unwrap();
+    let at = [x as f32 + (a as f32 + 0.5) / 4., y as f32 + (b as f32 + 0.5) / 4., (lo + hi) / 2.];
+    let slab = w.floor.stands_at(at).expect("a visible stone at the top of the wall").0;
+    assert_eq!(slab.of, gem_matter::Stuff::Stone);
+    assert!(!slab.id.ground());
+    let box_ = w.floor.stands_in(at.map(|v| v - 0.015), at.map(|v| v + 0.015), true);
+    assert_eq!(box_.at(at), Some(&slab));
+    assert_eq!(gem_core::bond::Yard::whole(&w.floor).reach(x, y), gem_core::bond::stones(&w.floor, x, y));
+    println!("coping over a wall at {top}: {at:?}");
+    w.lab_block_out(at);
+    for _ in 0..90 { w.step(&gem_core::Input::default()); }
+    assert!(w.floor.stands_at(at).is_none());
+    assert_eq!(w.floor.tile(at[0], at[1]), Tile::Wall);
+    assert!(w.lost.iter().any(|b| b.figure == gem_matter::Figure::Block));
+    let back = gem_core::World::save_unpack(&w.save_pack()).0.expect("the broken wall top is saved");
+    assert!(back.floor.stands_at(at).is_none());
+}
+
 /// Whoever comes out by the statue looks over the bank and its stones at the lake.
 #[test]
 fn the_lake_is_seen_from_the_statues_way() {

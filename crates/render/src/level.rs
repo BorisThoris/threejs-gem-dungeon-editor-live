@@ -93,7 +93,7 @@ pub(crate) fn slips(f: &Floor, x: i32, y: i32) -> bool {
 fn crown(f: &Floor, x: i32, y: i32) -> [f32; 4] {
     let i = (y * f.w + x) as usize;
     let grown = |i: usize| (f.soil[i] != Soil::Built).then(|| if !f.tiles[i].open() { f.ceil[i] } else if f.ceil[i] < SKY { f.over[i] } else { f32::MIN }).filter(|h| f.tiles[i] != Tile::Void || *h > 0.);
-    let Some(own) = grown(i) else { return [snap(if f.tiles[i].open() { f.over[i] } else { f.ceil[i] }); 4] };
+    let Some(own) = grown(i) else { return [snap(if f.tiles[i].open() { f.over[i] } else { f.cap_base(x, y).unwrap_or(f.ceil[i]) }); 4] };
     [(x, y), (x + 1, y), (x, y + 1), (x + 1, y + 1)].map(|(a, b)| {
         let (mut sum, mut n, mut low, mut lip) = (0., 0., f32::MAX, false);
         for (a, b) in [(a - 1, b - 1), (a, b - 1), (a - 1, b), (a, b)] {
@@ -312,7 +312,8 @@ pub struct Level {
     cracks: Vec<usize>,
     stairs: Vec<crate::stairs::Stair>,
     form: Option<Form>, square: Vec<(i32, i32)>, /// The highest the roof of a cave is drawn over each tile, for light; nothing where there is none.
-    lids: Vec<f32>, /// How much less crooked it is drawn than it is, 0 to 1. For looking at.
+    lids: Vec<f32>, /// The original coping of walls the player has yet to damage.
+    coping: std::collections::BTreeMap<(i32, i32), gem_core::earth::Coping>, /// How much less crooked it is drawn than it is, 0 to 1. For looking at.
     pub less: f32, drawn: f32,
     /// What is to be seen of the roof, by tile: `BROKEN` where it has come down, `SCAR` where it cracked and held,
     /// `CRACKS` and up to 3 more where it is on its way, or how much is asked of it, 1 to `MOST`.
@@ -456,6 +457,7 @@ impl Level {
             for (k, s) in gem_core::building::SIDES.into_iter().enumerate() { self.pages.wall(&mut self.slabs[first..], (w.x + s.0, w.y + s.1), k); }
         }
         if f.is_land() {
+            if new { self.coping.clear(); }
             self.build_land(f); self.lined_slabs(f); self.build_rubble_top(f); self.stone_decks(f); self.finish(f);
             return (new, true);
         }
@@ -714,7 +716,7 @@ impl Level {
         let air = |x: i32, y: i32| -> [(f32, f32); 2] {
             if sea(x, y) { return [(gem_core::land::SEA - 1., SKY), (0., 0.)]; }
             let i = id(x, y);
-            if solid(f, x, y) { [(f.ceil[i], SKY), (0., 0.)] } else if f.ceil[i] < SKY { [(foot(i), f.ceil[i]), (f.over[i], SKY)] } else { [(foot(i), SKY), (0., 0.)] }
+            if solid(f, x, y) { [(f.cap_base(x, y).unwrap_or(f.ceil[i]), SKY), (0., 0.)] } else if f.ceil[i] < SKY { [(foot(i), f.ceil[i]), (f.over[i], SKY)] } else { [(foot(i), SKY), (0., 0.)] }
         };
         // The roof of a hollow in rock hangs from corner to corner of the grid, at each as low as the lowest there and a little lower.
         let hung = |x: i32, y: i32| [(x, y), (x + 1, y), (x, y + 1), (x + 1, y + 1)].map(|(a, b)| {
@@ -824,24 +826,32 @@ impl Level {
     fn build_rubble_top(&mut self, f: &Floor) {
         const N: i32 = gem_core::earth::STONES as i32;
         const S: f32 = 1. / N as f32;
-        // How high it is at a stone's place, by stones counted from the corner of the land; beside the wall there is nothing.
-        let high = |i: i32, j: i32| { let (x, y) = (i.div_euclid(N), j.div_euclid(N)); f.rubble_top(x, y).map_or(f32::MIN, |r| f.ceil[(y * f.w + x) as usize] + r[j.rem_euclid(N) as usize][i.rem_euclid(N) as usize]) };
+        let mut caps = std::collections::BTreeMap::new();
         for y in 0..f.h { for x in 0..f.w {
-            let (Some(stones), Some(first)) = (f.rubble_top(x, y), f.courses(x, y)) else { continue };
-            let (c, biome) = (f.ceil[(y * f.w + x) as usize], self.biomes[(y * f.w + x) as usize]);
+            if f.cap_base(x, y).is_none() { continue; }
+            let stones = if f.walls.at(x, y).is_some() { f.coping(x, y) }
+                else { Some(*self.coping.entry((y, x)).or_insert_with(|| f.coping(x, y).unwrap_or_default())) };
+            if let Some(stones) = stones { caps.insert((y, x), stones); }
+        } }
+        let high = |i: i32, j: i32| caps.get(&(j.div_euclid(N), i.div_euclid(N)))
+            .and_then(|r| r[j.rem_euclid(N) as usize][i.rem_euclid(N) as usize]).map_or(f32::MIN, |(_, z)| z);
+        for (&(y, x), stones) in &caps {
+            let first = f.courses(x, y).unwrap_or_else(|| f.cap_base(x, y).unwrap_or(0.));
+            let biome = self.biomes[(y * f.w + x) as usize];
+            let broken = crate::masonry::bitten(f, x, y).is_some();
             for j in 0..N { for i in 0..N {
-                let h = stones[j as usize][i as usize];
-                if h <= 0. { continue; }
-                let (a, b, top) = (x * N + i, y * N + j, c + h);
+                let Some((c, top)) = stones[j as usize][i as usize] else { continue };
+                let (a, b) = (x * N + i, y * N + j);
                 let (fx, fy) = (a as f32 * S, b as f32 * S);
                 let over = [(-1, 0), (1, 0), (0, -1), (0, 1), (-1, -1), (1, -1), (-1, 1), (1, 1)].iter().enumerate().fold(0u8, |m, (k, d)| m | ((high(a + d.0, b + d.1) > top + 0.12) as u8) << k);
                 self.slabs.push(Slab { pos: [fx, fy, top, top], size: [S, S], meta: [FLOOR, biome, over, 0], ..Default::default() });
+                if broken { self.slabs.push(Slab { pos: [fx, fy, c, c], size: [S, S], meta: [CEILING, CEILINGS + biome, 0, 0], ..Default::default() }); }
                 for (k, (dx, dy)) in [(1, 0), (0, 1), (-1, 0), (0, -1)].into_iter().enumerate() {
                     let from = high(a + dx, b + dy).max(c);
                     if top > from + 0.005 { self.slabs.push(Slab { pos: [fx + (dx > 0) as u8 as f32 * S, fy + (dy > 0) as u8 as f32 * S, from, first], size: [S, top - from], meta: [WALL + k as u8, biome, 0, 0], ..Default::default() }); }
                 }
             } }
-        } }
+        }
     }
 
     /// Follows doors and furniture. Returns whether the texture has to be sent again.

@@ -182,6 +182,7 @@ impl Block {
     fn tiles(&self) -> impl Iterator<Item = (i32, i32)> + use<> { bond::Stone { x: 0, y: 0, key: 0, from: self.from.map(|v| v as i32), to: self.to.map(|v| v as i32), own: 0 }.tiles() }
 }
 impl Into {
+    pub fn is_coping(&self) -> bool { bond::is_cap(self.key) }
     /// How deep it reaches into a tile, at the least of the two ways.
     fn deep(&self, x: i32, y: i32) -> i32 { [x, y].iter().enumerate().map(|(k, t)| (self.to[k] as i32).smaller(t * TILE + TILE) - (self.from[k] as i32).larger(t * TILE)).min().unwrap_or(0) }
     fn span(&self) -> (f32, f32) { (self.from[2] as f32 * GRAIN, self.to[2] as f32 * GRAIN) }
@@ -414,7 +415,7 @@ pub fn stops(f: &Floor, x: f32, y: f32, h: f32, rise: f32, angle: f32, far: f32)
         let from = (along - 0.71).larger(0.);
         (0..48).map(|s| from + s as f32 * 0.03).take_while(|d| *d < far).find_map(|d| {
             let p = [x + dx * d, y + dy * d, h + rise * d];
-            if p[0].floor() as i32 != w.x || p[1].floor() as i32 != w.y || p[2] < w.lo || p[2] >= w.hi { return None; }
+            if p[0].floor() as i32 != w.x || p[1].floor() as i32 != w.y || p[2] < w.lo || p[2] >= w.hi && !f.is_land() { return None; }
             let g = p.map(|v| (v / GRAIN).floor() as i32);
             w.into.iter().filter(|b| (0..3).all(|k| g[k] >= b.from[k] as i32 && g[k] < b.to[k] as i32)).find_map(|b| f.walls.whose(b)).filter(|(n, k)| f.walls.of[*n].blocks[*k].there).map(|(n, k)| (d, n, k))
         })
@@ -459,7 +460,7 @@ fn fresh(f: &Floor, yard: &mut Yard, x: i32, y: i32) -> Wall {
     let into: Vec<bond::Stone> = yard.reach(x, y).to_vec();
     let of = f.faced(i);
     let plot = |x: i32, y: i32| f.walls.plots.get((y * f.w + x) as usize).copied().unwrap_or_default();
-    let (lo, hi) = into.iter().fold((i32::MAX, i32::MIN), |a, s| (a.0.smaller(s.from[2]), a.1.larger(s.to[2])));
+    let (lo, hi) = into.iter().filter(|s| !bond::is_cap(s.key)).fold((i32::MAX, i32::MIN), |a, s| (a.0.smaller(s.from[2]), a.1.larger(s.to[2])));
     let (lo, hi) = if lo < hi { (lo as f32 * GRAIN, hi as f32 * GRAIN) } else { (0., DOOR_H) };
     let own: Vec<bond::Stone> = into.iter().filter(|s| (s.x, s.y) == (x, y)).copied().collect();
     // How far open each of its joints is after all its years, or as its neighbour has it if that has been touched.
@@ -723,7 +724,7 @@ impl World {
         for (i, &(n, k)) in blocks.iter().enumerate() {
             let w = &self.floor.walls.of[n];
             let b = &w.blocks[k];
-            let mut much = if b.span().1 >= w.hi - 0.01 { grains(w.laden) * b.lies_on() / FACE } else { 0. };
+            let mut much = if !bond::is_cap(b.key) && b.span().1 >= w.hi - 0.01 { grains(w.laden) * b.lies_on() / FACE } else { 0. };
             let from = near.len() as u32;
             for t in &b.ties {
                 let next = self.floor.walls.next(t);
@@ -1083,7 +1084,7 @@ impl World {
     fn wall_bared(&mut self, n: usize) {
         let w = &self.floor.walls.of[n];
         let i = (w.y * self.floor.w + w.x) as usize;
-        if !self.floor.walls.left(w).any(|b| b.span().1 >= w.hi - 0.01) && !std::mem::replace(&mut self.floor.walls.of[n].bare, true) { self.frame_unwalled(i); }
+        if !self.floor.walls.left(w).any(|b| !bond::is_cap(b.key) && b.span().1 >= w.hi - 0.01) && !std::mem::replace(&mut self.floor.walls.of[n].bare, true) { self.frame_unwalled(i); }
     }
 
     /// Whether one can see through a tile of wall now, or walk. `was`: a line says so, and what hung there or came down is in that already.
@@ -1125,7 +1126,7 @@ impl World {
         let i = (w.y * self.floor.w + w.x) as usize;
         let g = self.floor.ground[i];
         // The lowest over the middle of it.
-        let left = self.floor.walls.left(w).filter(|b| b.deep(w.x, w.y) > TOOTH && !in_the_way(b.span(), g) && b.span().0 > g + 1.);
+        let left = self.floor.walls.left(w).filter(|b| !bond::is_cap(b.key) && b.deep(w.x, w.y) > TOOTH && !in_the_way(b.span(), g) && b.span().0 > g + 1.);
         let sky = self.floor.is_land();
         let (top, over) = left.map(|b| b.span()).fold((if sky { crate::land::SKY } else { w.hi }, 0.), |(lo, hi), b| (lo.smaller(b.0), hi.larger(b.1)));
         if sky { self.floor.over[i] = over; }

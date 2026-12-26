@@ -345,6 +345,29 @@ fn rows(m: &Mason, x: i32, y: i32, mut to: impl FnMut(usize, Line, i32, i32)) {
         } }
     }
 }
+const CAP_KEY: u16 = 0xff00;
+pub(crate) fn cap_key(a: usize, b: usize) -> u16 { CAP_KEY + (b * crate::earth::STONES + a) as u16 }
+pub fn is_cap(key: u16) -> bool { key >= CAP_KEY }
+
+/// The last course of the surface walls has its own small coping blocks.
+fn coping(f: &Floor, x: i32, y: i32, out: &mut Vec<Stone>) {
+    if !f.is_land() { return; }
+    let Some(all) = f.cap_grains(x, y) else { return };
+    let z = f.walls.plots[(y * f.w + x) as usize].hi as i32;
+    let wide = TILE / crate::earth::STONES as i32;
+    let first = out.len();
+    for (b, row) in all.into_iter().enumerate() { for (a, high) in row.into_iter().enumerate() {
+        if high <= 0 { continue; }
+        let (u, v) = (x * TILE + a as i32 * wide, y * TILE + b as i32 * wide);
+        // Long blocks can reach here from a higher part of the wall.
+        let low = out[..first].iter().filter(|s| s.from[0] < u + wide && s.to[0] > u && s.from[1] < v + wide && s.to[1] > v)
+            .map(|s| s.to[2]).fold(z, Alike::larger);
+        if low >= z + high { continue; }
+        let key = cap_key(a, b);
+        out.push(Stone { x, y, key, from: [u, v, low], to: [u + wide, v + wide, z + high], own: hash(x, y, key as i32, f.seed) });
+    } }
+}
+
 fn in_order(out: &mut Vec<Stone>) { out.sort_by_key(|s| (s.key, s.y, s.x)); out.dedup(); }
 /// Every stone that reaches into a tile, the lowest first, whosever it is.
 pub fn stones(f: &Floor, x: i32, y: i32) -> Vec<Stone> {
@@ -355,6 +378,7 @@ pub fn stones(f: &Floor, x: i32, y: i32) -> Vec<Stone> {
     if !matches!(p.is, Is::Wall | Is::Under) { return out; }
     let m = mason(f, p.way);
     rows(&m, x, y, |c, l, from, to| m.course(l, c, from, to, &mut out));
+    coping(f, x, y, &mut out);
     in_order(&mut out);
     out
 }
@@ -389,6 +413,11 @@ async fn whole(f: &Floor) -> Found<(i32, i32), Vec<Stone>> {
                 let first = row.partition_point(|s| s.to[l.a] <= from);
                 laid[(tile.1 * f.w + tile.0) as usize].extend(row[first..].iter().take_while(|s| s.from[l.a] < to));
             }
+        }
+    }
+    if f.is_land() {
+        for (i, _) in plots.iter().enumerate().filter(|(_, p)| p.is == Is::Wall) {
+            coping(f, i as i32 % f.w, i as i32 / f.w, &mut laid[i]);
         }
     }
     laid.into_iter().enumerate().filter(|l| !l.1.is_empty()).map(|(i, mut own)| { in_order(&mut own); ((i as i32 % f.w, i as i32 / f.w), own) }).collect()

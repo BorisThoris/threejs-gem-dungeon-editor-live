@@ -47,7 +47,7 @@ pub fn blocks(f: &Floor, w: &Wall, biome: u8, slabs: &mut Vec<Slab>) {
     // The part of each stone that is in this tile: the rest of it is drawn with the next.
     let tile = |x: i32, y: i32, lo: i32, hi: i32| ([x * TILE, y * TILE, lo], [x * TILE + TILE, y * TILE + TILE, hi]);
     let all = tile(w.x, w.y, grains(w.lo), grains(w.hi));
-    let within = |w: &Wall| -> Vec<Flat> { let t = tile(w.x, w.y, i32::MIN, i32::MAX); f.walls.left(w).map(|b: &Into| ([0, 1, 2].map(|k| (b.from[k] as i32).max(t.0[k])), [0, 1, 2].map(|k| (b.to[k] as i32).min(t.1[k])))).collect() };
+    let within = |w: &Wall| -> Vec<Flat> { let t = tile(w.x, w.y, i32::MIN, i32::MAX); f.walls.left(w).filter(|b| !b.is_coping()).map(|b: &Into| ([0, 1, 2].map(|k| (b.from[k] as i32).max(t.0[k])), [0, 1, 2].map(|k| (b.to[k] as i32).min(t.1[k])))).collect() };
     let own = within(w);
     let lies = |(a, b): Flat, up: bool, slabs: &mut Vec<Slab>| { let (kind, layer, z) = if up { (FLOOR, biome, g(a[2])) } else { (CEILING, CEILINGS + biome, g(a[2])) }; slabs.push(Slab { pos: [g(a[0]), g(a[1]), z, z], size: [g(b[0] - a[0]), g(b[1] - a[1])], meta: [kind, layer, 0, RAW], ..Default::default() }); };
     for b in &own {
@@ -115,6 +115,24 @@ mod tests {
         assert!(super::bitten(&w.floor, 47, 48).is_some());
         assert!(l.build(&w.floor).1);
         assert!(l.slabs.iter().filter(here).any(|s| s.meta[3] == super::RAW));
+    }
+
+    #[test]
+    fn the_wall_top_draws_only_the_coping_that_is_left() {
+        let mut w = World::lab_land(gem_core::land::LAND);
+        let mut l = Level::default();
+        let (x, y) = (47, 48);
+        let cap = w.floor.coping(x, y).unwrap();
+        let (a, b) = (0..4).flat_map(|b| (0..4).map(move |a| (a, b))).find(|&(a, b)| cap[b][a].is_some_and(|(lo, hi)| hi - lo >= 0.125)).unwrap();
+        let (lo, hi) = cap[b][a].unwrap();
+        let (x, y) = (x as f32 + a as f32 / 4., y as f32 + b as f32 / 4.);
+        let drawn = |l: &Level| l.slabs.iter().any(|s| s.meta[0] == crate::level::FLOOR && s.size == [0.25; 2] && s.pos[..3] == [x, y, hi]);
+        l.build(&w.floor);
+        assert!(drawn(&l));
+        w.lab_block_out([x + 0.125, y + 0.125, (lo + hi) / 2.]);
+        for _ in 0..90 { w.step(&Default::default()); }
+        assert!(l.build(&w.floor).1);
+        assert!(!drawn(&l));
     }
 
     #[test]

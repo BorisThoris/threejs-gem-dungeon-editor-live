@@ -43,7 +43,8 @@ fn a_bomb_breaks_the_yard_wall_into_its_stones() {
     assert!(w.building.weak_at(x, y).is_none());
     let piece = w.floor.stands_at([at.0, at.1, YARD_H + 1.]).unwrap().0;
     assert!(!piece.id.ground() && piece.of == gem_matter::Stuff::Stone, "the yard's wall is laid stone");
-    assert!(w.floor.stands_at([at.0, at.1, w.floor.ceil[i] + 0.25]).is_none());
+    let above = gem_core::bond::stones(&w.floor, x, y).iter().map(|s| s.to[2]).max().unwrap() as f32 * gem_matter::GRAIN + 0.04;
+    assert!(w.floor.stands_at([at.0, at.1, above]).is_none());
     assert!(w.wall_gives(x, y));
     let mut old = w.clone();
     old.floor.walls.plots.clear();
