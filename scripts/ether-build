@@ -51,6 +51,30 @@ def validate(args):
         raise ValueError('run at the Ether workspace root')
 
 
+def test_budget(cmd, env):
+    """Direct Cargo tests share one budget across libtest and seed loops."""
+    if cmd[:2] != ['cargo', 'test'] or '--no-run' in cmd:
+        return
+    limit = min(4, max(1, int(env.get('CARGO_BUILD_JOBS', '4'))))
+    args = cmd[cmd.index('--') + 1:] if '--' in cmd else []
+    threads = env.get('RUST_TEST_THREADS')
+    for i, opt in enumerate(args):
+        if opt == '--test-threads' and i + 1 < len(args):
+            threads = args[i + 1]
+        elif opt.startswith('--test-threads='):
+            threads = opt.split('=', 1)[1]
+    # The queue's per-binary runner serializes cases with their own seed pool.
+    # An explicit libtest flag wins over that setting, so divide before lending.
+    queued = (QUEUE / 'run-test').is_file() and (QUEUE / 'heavy').is_file()
+    if threads is None:
+        threads = str(min(2, limit)) if queued else '1'
+        env['RUST_TEST_THREADS'] = threads
+        if queued and not any(a.startswith('--test-threads') for a in args):
+            threads = '1'
+    workers = min(limit // max(1, int(threads)), int(env.get('GEM_TEST_WORKERS', '4')))
+    env['GEM_TEST_WORKERS'] = str(max(1, workers))
+
+
 def snapshot():
     # HEAD alone misses edits during admission. Hash only paths changed from HEAD.
     head = output('git', 'rev-parse', '--verify', 'HEAD').decode()
@@ -109,13 +133,17 @@ def current(value):
     return snapshot() == value
 
 
-def report(path):
+def report(path, since=0, lane=None):
     rows = {}
     for line in path.read_text().splitlines():
         fields = line.split()
-        if len(fields) != 6 or not all(i.isdigit() for i in fields[3:]):
+        if len(fields) != 6 or not fields[0].isdigit() or not all(i.isdigit() for i in fields[3:]):
+            continue
+        if int(fields[0]) < since or lane and fields[1] != lane:
             continue
         rows.setdefault(fields[2], []).append(tuple(map(int, fields[3:])))
+    if not rows:
+        print('No completed queue phases in this selection.')
     for kind, jobs in sorted(rows.items()):
         ok = [(w, r) for w, r, code in jobs if not code]
         print(f'{kind}  {len(ok)}/{len(jobs)} successful phases', end='')
@@ -135,8 +163,16 @@ def main(args):
             print('Ether inputs changed or preview superseded. Discard this result and replan.', file=sys.stderr)
             return 75
         return 0
-    if args == ['stats']:
-        report(QUEUE / '.tested/queue.tsv')
+    if args[:1] == ['stats']:
+        import argparse
+        parser = argparse.ArgumentParser(prog='ether-build stats')
+        parser.add_argument('--minutes', type=int, help='include only phases completed this recently')
+        parser.add_argument('--lane', help='match one lane exactly')
+        window = parser.parse_args(args[1:])
+        if window.minutes is not None and window.minutes <= 0:
+            parser.error('--minutes must be positive')
+        since = int(time.time()) - 60 * window.minutes if window.minutes else 0
+        report(QUEUE / '.tested/queue.tsv', since, window.lane)
         return 0
     if len(args) >= 3 and args[:2] == ['exec', 'cargo'] and args[2] in ('check', 'build', 'test', 'clippy'):
         mode, cmd = 'exec', args[1:]
@@ -145,6 +181,20 @@ def main(args):
             cmd.insert(2, '--release')
         if '--locked' not in opts:
             cmd.insert(2, '--locked')
+    elif args[:1] == ['preview'] and len(args) > 2 and re.fullmatch('gem_[a-z0-9_]+', args[1]):
+        # A single check for the editor's integration targets. Keep the queue
+        # identity stable when the same files arrive in a different order.
+        mode = 'preview'
+        cmd = ['cargo', 'check', '--locked', '--release', '-p', args[1]]
+        for name in sorted(set(args[2:])):
+            if name == '--capture':
+                if args[1] != 'gem_dungeon':
+                    cmd.extend(['-p', 'gem_dungeon'])
+                cmd.extend(['--example', 'capture', '--features', 'gem_dungeon/look'])
+            elif re.fullmatch('[a-zA-Z0-9_-]+', name) and not name.startswith('-'):
+                cmd.extend(['--test', name])
+            else:
+                raise ValueError('preview takes test names and optionally --capture')
     elif len(args) == 2 and args[0] in ('check', 'build', 'preview') and re.fullmatch('gem_[a-z0-9_]+', args[1]):
         mode, package = args
         cmd = ['cargo', 'check' if mode == 'preview' else mode, '--locked', '--release', '-p', package]
@@ -160,6 +210,7 @@ def main(args):
         print('Checkout moved since test selection', file=sys.stderr)
         return 75
     validate(cmd[1:])
+    test_budget(cmd, env)
     if mode == 'preview':
         if sys.platform != 'linux':
             raise ValueError('run previews in the Linux VM')

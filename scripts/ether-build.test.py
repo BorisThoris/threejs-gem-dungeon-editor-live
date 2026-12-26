@@ -43,6 +43,7 @@ if [ "$1" = metadata ]; then
   printf '{"workspace_root":"%s","target_directory":"%s","build_directory":"%s"}' "$PWD" "${CARGO_TARGET_DIR:-$PWD/target}" "${CARGO_BUILD_BUILD_DIR:-$PWD/target}"
   exit
 fi
+echo "$RUST_TEST_THREADS $GEM_TEST_WORKERS" > workers
 echo "$@" >> compiled
 if [ "$EDIT" ]; then echo edit >> crates/input; fi
 exit "${FAIL:-0}"
@@ -76,11 +77,45 @@ exit "${FAIL:-0}"
         (self.root / 'Cargo.toml').write_text('[profile.release]\nincremental = false\n')
         self.call('--ticket', 'check', code=2)
 
+    def test_seed_budget(self):
+        args = ['exec', 'cargo', 'test', '-p', 'gem_core', '--test', 'hill']
+        def check(want, *flags, **env):
+            self.call(*args, '--', *flags, **env)
+            self.assertEqual((self.root / 'workers').read_text().strip(), want)
+        check('1 4')
+        check('1 2', CARGO_BUILD_JOBS='2')
+        check('1 1', GEM_TEST_WORKERS='1')
+        check('2 2', RUST_TEST_THREADS='2')
+        check('1 1', '--test-threads=4', RUST_TEST_THREADS='1')
+        check('1 2', '--test-threads', '2', RUST_TEST_THREADS='1')
+        self.gate.with_name('run-test').touch()
+        check('2 4')
+        check('1 1', CARGO_BUILD_JOBS='1')
+        check('2 1', '--test-threads=3', RUST_TEST_THREADS='2')
+
     def test_queue_report(self):
         log = self.gate.parent / '.tested/queue.tsv'
         log.parent.mkdir()
         log.write_text('1 lane small 50 4 0\n2 lane small 0 2 0\n3 lane small 500 98 101\n4 incomplete')
         self.assertIn('2/3 successful phases  median wait 25s  run 3s  wait > run 1', self.call('stats'))
+
+    def test_recent_queue(self):
+        log = self.gate.parent / '.tested/queue.tsv'
+        log.parent.mkdir()
+        t = int(time.time())
+        log.write_text(f'{t-800} now light 930 4 0\n{t} next light 100 8 0\n{t} now light 2 5 0\n{t} now light 4 1 101\n')
+        line = self.call('stats', '--lane', 'now', '--minutes', '10')
+        self.assertIn('1/2 successful phases  median wait 2s  run 5s', line)
+        self.assertIn('No completed', self.call('stats', '--lane', 'unknown'))
+        self.call('stats', '--minutes', '0', code=2)
+
+    def test_preview_selected_targets(self):
+        self.call('preview', 'gem_core', 'generation', 'beds', '--capture', 'beds')
+        self.assertEqual((self.root / 'compiled').read_text().splitlines(), [
+            'check --locked --release -p gem_core -p gem_dungeon --example capture '
+            '--features gem_dungeon/look --test beds --test generation'])
+        for bad in ['--config', '--profile=debug', '../beds']:
+            self.call('preview', 'gem_core', bad, code=2)
 
     def test_isolation(self):
         for key in ['CARGO_TARGET_DIR', 'CARGO_BUILD_BUILD_DIR', 'RUSTFLAGS', 'GEM_DEBUG', 'CARGO_PROFILE_RELEASE_LTO']:
