@@ -90,7 +90,7 @@ const ROUND: usize = 5;
 const WILD: usize = 4;
 const NONE: i16 = i16::MIN;
 /// Rows that stay free between what was built and the faces of caves.
-const ROOM: usize = 6;
+const CAVE_MARGIN: usize = 6;
 /// And with fewer rows than this left under all that was built, those get the holes between the rooms as well.
 const CAVES: usize = 45;
 /// So many rows no room may have on a floor with a cave: the highest rock there is goes in, and a little.
@@ -222,7 +222,7 @@ impl Pages {
     pub(crate) fn face(&mut self, face: crate::fields::Face) -> [u8; 4] {
         if !self.fields.open() && self.fields.asks() && self.most() < self.rows + CAVES { let holes = self.holes(); self.fields.gets(holes); }
         // Below ground a room may still want more rows than it has.
-        let below = if self.fields.open() { self.rows } else { (self.rows + ROOM).min(self.most() - self.kept).max(self.rows) };
+        let below = if self.fields.open() { self.rows } else { (self.rows + CAVE_MARGIN).min(self.most() - self.kept).max(self.rows) };
         let ends = self.fields.face(face, below * N + SPARE, self.most() * N);
         let all = (self.fields.deep() + SPARE) * WIDE;
         for s in &mut self.sides { if s.len() < all { s.resize(all, [0; 4]); } }
