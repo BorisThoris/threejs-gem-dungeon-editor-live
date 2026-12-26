@@ -91,7 +91,7 @@ impl World {
         let (at, by) = (gem_matter::V(x, y, up), gem_matter::V(x - t.x, y - t.y, up));
         for p in &mut parts { p.at = p.at + by; }
         self.sim.next_id += 1;
-        self.lost.push(crate::lost::Lost { id, figure, body, parts, at, v: Default::default(), spin: Default::default(), rests: true, t: 0., owner: u32::MAX, suit: None, shard: None, wear: None });
+        self.lost.push(crate::lost::Lost { id, figure, body, parts, at, v: Default::default(), spin: Default::default(), rests: true, t: 0., owner: u32::MAX, suit: None, shard: None, wear: None, limp: None });
     }
     fn middle(&self, tile: usize) -> (f32, f32) { let w = self.floor.w as usize; ((tile % w) as f32 + 0.5, (tile / w) as f32 + 0.5) }
 }

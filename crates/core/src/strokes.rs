@@ -33,7 +33,7 @@ impl World {
         l.rests = false; l.t = 0.; s.wakes();
         self.shard_theirs(k);
         self.player.ready_at = self.time + LEVER;
-        self.player.shove_at = self.player.shove_at.larger(self.player.ready_at);
+        self.player.kick_at = self.player.kick_at.larger(self.player.ready_at);
         self.emit(Ev::Swing, x, y, w as usize as f32);
         self.noise(x, y, self.player.working_arm().noise, true);
     }
@@ -41,7 +41,7 @@ impl World {
         if self.purchase(id).is_none() { return false; }
         self.player.arms.wedged = true;
         self.player.arms.anchor = id;
-        self.say("The head holds. Attack to lever it. Shove to send it on.");
+        self.say("The head holds. Attack to lever it. Kick to send it on.");
         true
     }
     /// Where the leading face of a blow meets each surface, nearest first. A solid catches the rest of the blow.
@@ -158,7 +158,11 @@ impl World {
                     let force = if wheel { HAMMER_THROW } else if pull { -BRACE } else if receive || blunt && !close { BRACE } else { RECOVER };
                     if guarded && (pull || w == Maul && !heavy && !close) { self.shield_shoves(m, a); }
                     let cut = self.aimed_at(if point { face } else { a }, point, m.z);
-                    self.wound(m, damage, a, force, cut);
+                    // The wheel carries them out with the head even if the blow kills them.
+                    // Give it the first step here and leave the rest to the fall.
+                    let step = if wheel && !guarded { (crate::tuning::tumble::BACKS * DT).smaller(force) } else { 0. };
+                    if step > 0. { self.mob_slides(m, a.cosine() * step, a.sine() * step, 0.3, false); }
+                    self.wound(m, damage, a, force - step, cut);
                     self.coat_lands(m, lit);
                     if lit { self.kindle(m, 0.9); }
                     self.charge_climbs(m); self.codex_struck(m);

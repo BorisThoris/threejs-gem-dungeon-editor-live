@@ -114,7 +114,7 @@ pub enum PadButton { A, B, X, Y, Lb, Rb, Lt, Rt, Up, Right, Down, Left, Start, B
 pub fn pad_button(b: Bind) -> PadButton {
     use PadButton::*;
     match b {
-        Bind::Up | Bind::Down | Bind::Left | Bind::Right => LeftStick, Bind::Use => A, Bind::Attack => Rt, Bind::Shove => Lt, Bind::Lamp => X, Bind::Bar => B, Bind::Mark => RightHold, Bind::Power => Rb,
+        Bind::Up | Bind::Down | Bind::Left | Bind::Right => LeftStick, Bind::Use => A, Bind::Attack => Rt, Bind::Kick => Lt, Bind::Lamp => X, Bind::Bar => B, Bind::Mark => RightHold, Bind::Power => Rb,
         Bind::Sprint => Lb, Bind::DropKey => LeftClick, Bind::Inventory => Back, Bind::Slot1 => Up, Bind::Slot2 => Right, Bind::Slot3 => Down, Bind::Slot4 => Left, Bind::NextWeapon => Y, Bind::Heavy => YHold, Bind::Quick => BackHold,
     }
 }
@@ -143,10 +143,10 @@ pub fn bind_glyph(pen: &mut Pen, ctx: &Ctx, s: &Settings, b: Bind, x: f32, y: f3
     }
 }
 
-/// How much of a swing or a shove is still to recover, 1 to 0.
-pub fn recovering(w: &World, shove: bool) -> f32 {
+/// How much of a swing or a kick is still to recover, 1 to 0.
+pub fn recovering(w: &World, kick: bool) -> f32 {
     let p = &w.player;
-    let (left, full) = if shove { (p.shove_at - w.time, tuning::SHOVE_WINDUP + tuning::SHOVE_RECOVERY * p.wounds.soreness()) } else {
+    let (left, full) = if kick { (p.kick_at - w.time, tuning::kick::WINDUP + tuning::kick::RECOVERY * p.wounds.soreness()) } else {
         let delay = if p.arms.heavy || p.arms.quick { let (a, b) = p.swing_times(); a + b * p.wounds.slowness() } else { p.gear.bound.takes(p.weapon, &p.working_arm(), p.wounds.slowness()) };
         (p.ready_at - w.time, delay)
     };

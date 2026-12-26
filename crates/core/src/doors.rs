@@ -54,6 +54,12 @@ impl World {
         self.noise(x, y, DOOR_HEARD, true);
         if (l.body.left as f32) < all * DOOR_STANDS { self.fall_in(l, angle); } else { self.building.leaves.push(l); }
     }
+    /// How hard a push throws it in: by its stuff, whatever that is by now, by how much of it is left, and by the planks across it.
+    pub(crate) fn door_bears(&self, i: usize) -> f32 {
+        let f = figure(&self.floor, &self.floor.doors[i]);
+        let (of, left) = self.building.leaves.iter().find(|l| l.door == i).map_or_else(|| (crate::groan::mostly(f), 1.), |l| (l.body.mostly(f), l.body.left as f32 / l.body.skin.len() as f32));
+        of.holds(0, 0).1 * crate::tuning::bowled::DOOR_BEARS * left * if self.floor.doors[i].barred { crate::tuning::bowled::PLANKS_BEAR } else { 1. }
+    }
     /// All of it goes at once.
     pub(crate) fn burst(&mut self, i: usize, angle: f32) { if plain(&self.floor.doors[i]) { let l = self.leaf(i); self.fall_in(l, angle); } }
 

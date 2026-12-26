@@ -363,7 +363,7 @@ impl World {
     pub(crate) fn lay_suit(&mut self, figure: Figure, body: Body, at: (f32, f32), face: f32, t: f32) {
         let id = self.sim.next_id;
         self.sim.next_id += 1;
-        let mut l = crate::lost::Lost { id, figure, body, parts: vec![], at: V(at.0, at.1, 0.2), v: V::default(), spin: V::default(), rests: false, t, owner: u32::MAX, suit: Some(face), shard: None, wear: None };
+        let mut l = crate::lost::Lost { id, figure, body, parts: vec![], at: V(at.0, at.1, 0.2), v: V::default(), spin: V::default(), rests: false, t, owner: u32::MAX, suit: Some(face), shard: None, wear: None, limp: None };
         slump(&mut l);
         self.lost.push(l);
     }
@@ -393,6 +393,7 @@ impl World {
         if self.player.gear.plates.as_ref().is_some_and(|p| p.0 != self.lost[k].figure || self.player.arms.lining != coat) { self.lay_down(); }
         self.player.arms.lining = coat;
         let mut l = self.lost.swap_remove(k);
+        if l.limp.is_some() { self.sheds_body(&mut l); }
         let (p, x, y) = (plan(l.figure), self.player.x, self.player.y);
         let n = l.body.worn;
         match &mut self.player.gear.plates {
@@ -531,9 +532,9 @@ mod tests {
             let full = (g.loud(), g.stops());
             heard.push(full.0);
             stopped.push(full.1);
-            let sleeve = hand(Figure::ArmShove, None, g, 0);
+            let sleeve = hand(Figure::ArmSword, None, g, 0);
             assert!(sleeve.worn > 0);
-            assert!(sleeve.skin.iter().zip(&plan(Figure::ArmShove).slots).all(|(k, s)| !s.worn || !k.held || k.stuff == stuff));
+            assert!(sleeve.skin.iter().zip(&plan(Figure::ArmSword).slots).all(|(k, s)| !s.worn || !k.held || k.stuff == stuff));
             w.lay_down();
             assert_eq!(w.player.arms.lining, 0);
             let l = w.lost.last().unwrap();

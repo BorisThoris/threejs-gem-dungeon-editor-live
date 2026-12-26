@@ -165,10 +165,10 @@ fn it_does_the_same_to_whoever_else_walks_there() {
 fn nothing_moves_it() {
     let mut w = with();
     let still = |w: &World| assert_eq!((briar(w).x, briar(w).y), AT);
-    // Shoved and cut from close by, with a guard pressed against it.
+    // Kicked and cut from close by, with a guard pressed against it.
     w.lab_guard(AT.0 + 0.3, AT.1, false);
     w.equip(Weapon::Sword);
-    for k in 0..60 * 5 { put(&mut w, (AT.0, AT.1 + 1.1)); for m in &mut w.mobs { m.hp = 9; } step(&mut w, Input { aim: Some(-1.57), shove: k % 90 == 0, attack: k % 90 == 45, ..Default::default() }); still(&w); }
+    for k in 0..60 * 5 { put(&mut w, (AT.0, AT.1 + 1.1)); for m in &mut w.mobs { m.hp = 9; } step(&mut w, Input { aim: Some(-1.57), kick: k % 90 == 0, attack: k % 90 == 45, ..Default::default() }); still(&w); }
     // Alight, and water in sight.
     let mut w = with();
     for _ in 0..3 { w.lab_pour(Stuff::Water, AT.0 + 4., AT.1); }

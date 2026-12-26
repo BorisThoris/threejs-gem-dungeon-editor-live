@@ -8,7 +8,7 @@ use gem_core::party::PARTY_MAX;
 use gem_core::tape::sums;
 use gem_core::*;
 
-const REST: Input = Input { mx: 0., my: 0., sprint: false, aim: None, pitch: 0., attack: false, shove: false, use_: false, lamp: false, bar: false, drop_key: false, bag: false, mark: false, next: false, prev: false, slot: 0, toss: false, power: false, heavy: false, bench: 0 };
+const REST: Input = Input { mx: 0., my: 0., sprint: false, aim: None, pitch: 0., attack: false, kick: false, use_: false, lamp: false, bar: false, drop_key: false, bag: false, mark: false, next: false, prev: false, slot: 0, toss: false, power: false, heavy: false, bench: 0 };
 /// The lab, with nobody in it but so many players.
 fn lab(n: usize) -> World {
     let mut w = World::lab(7);
@@ -544,7 +544,7 @@ fn both_reach_for_the_same_thing_and_one_of_them_has_it() {
     }
 }
 #[test]
-fn two_who_shove_one_stone_from_both_sides_hold_it_and_from_one_side_send_it_further() {
+fn two_who_kick_one_stone_from_both_sides_hold_it_and_from_one_side_send_it_further() {
     let goes = |who: &[f32]| {
         let mut w = lab(2);
         for k in 0..2 { puts(&mut w, k, if who.get(k).is_some_and(|a| *a > 1.) { 9.3 } else { 7.7 }, if k == 0 { 7.4 } else { 7.6 }); }
@@ -552,7 +552,7 @@ fn two_who_shove_one_stone_from_both_sides_hold_it_and_from_one_side_send_it_fur
         for _ in 0..30 { w.step_party(&[REST; 2]); }
         let from = w.lost.iter().find(|l| l.id == id).expect("a stone").at;
         for k in 0..2 { puts(&mut w, k, if who.get(k).is_some_and(|a| *a > 1.) { from.0 + 0.8 } else { from.0 - 0.8 }, from.1); }
-        w.step_party(&[0, 1].map(|k| Input { aim: who.get(k).copied().or(Some(0.)), shove: k < who.len(), ..REST }));
+        w.step_party(&[0, 1].map(|k| Input { aim: who.get(k).copied().or(Some(0.)), kick: k < who.len(), ..REST }));
         // Where it is after a moment, before it has rolled into anything. A foot takes some steps to get there.
         for _ in 0..24 { w.step_party(&[0, 1].map(|k| Input { aim: who.get(k).copied().or(Some(0.)), ..REST })); w.audit().unwrap(); }
         w.lost.iter().find(|l| l.id == id).map(|l| l.at.0 - from.0).expect("the stone")
@@ -577,4 +577,56 @@ fn each_picks_a_kit_and_the_works_of_a_floor_are_hung_once() {
     assert_eq!(hung(&w), once);
     // Whoever goes along is seen with what they hold.
     for k in 0..2 { let p = w.seat(k); assert_eq!(gem_core::seen::blade(p, 0).0, p.weapon.figure()); }
+}
+
+/// Whoever goes along sees the leg come up, in the step in which it does, and whoever was in front of it go: there is one world.
+#[test]
+fn a_kick_by_the_one_is_seen_by_the_other_and_sends_the_same_guard() {
+    use gem_matter::moves::Does;
+    let mut w = lab(2);
+    puts(&mut w, 0, 5.5, 9.5);
+    puts(&mut w, 1, 8.3, 7.5);
+    w.lab_guard(9.5, 7.5, false);
+    let from = w.mobs[0].x;
+    let (mut seen, mut lands) = (vec![], false);
+    for n in 0..60 {
+        w.step_party(&[REST, Input { aim: Some(0.), kick: n == 0, ..REST }]);
+        let p = w.seat(1);
+        let (does, u) = gem_core::seen::does(p, 9.);
+        if does == Does::Kick { seen.push(u); }
+        lands |= w.mobs.first().is_some_and(|m| m.x > from + 0.5);
+        assert!(gem_core::seen::does(w.seat(0), 9.).0 != Does::Kick, "only one of them kicks");
+        w.audit().unwrap();
+    }
+    assert!(seen.len() > 20 && seen.windows(2).all(|s| s[1] >= s[0]) && seen.iter().any(|u| (0.45..0.6).contains(u)), "{seen:?}");
+    assert!(lands, "the guard is where he was");
+}
+
+#[test]
+fn a_friend_can_kick_you_off_the_gallery_but_the_fall_leaves_one_heart() {
+    use gem_core::heights::STOREY;
+    for lives in [1, 3] {
+        let mut w = World::lab_levels(7);
+        w.mobs.clear();
+        w.joins(Delver::ALL[1]).unwrap();
+        w.floor.ceil.fill(STOREY * 4.);
+        for y in 2..5 { for x in 14..19 {
+            let i = w.floor.idx(x as f32 + 0.5, y as f32 + 0.5);
+            w.floor.ground[i] = STOREY * 3.;
+        }}
+        w.lab_stand(16.5, 3.6);
+        w.by(1, |w| {
+            w.lab_stand(16.5, 4.95);
+            w.player.lives = lives;
+            w.player.safe_until = 0.;
+        });
+        for n in 0..120 {
+            w.step_party(&[Input { aim: Some(std::f32::consts::FRAC_PI_2), kick: n == 0, ..REST }, REST]);
+            if w.seat(1).z > 0. { assert_eq!(w.seat(1).lives, lives); }
+        }
+        let p = w.seat(1);
+        assert!(p.y > 5. && p.z == w.floor.ground_at(p.x, p.y) && p.z <= 0. && p.vz == 0., "still at {} on {}", p.y, p.z);
+        assert_eq!(p.lives, 1);
+        assert!(!p.sent_by_friend);
+    }
 }

@@ -13,12 +13,12 @@ WebAssembly for the browser (WebGPU, or WebGL 2 where there is none).
 | --- | --- | --- |
 | Move, dash | WASD, Shift | left stick, LB |
 | Look | mouse | right stick |
-| Attack, shove | left click or Space, right click or Q | RT, LT |
+| Attack, kick | left click or Space, right click or F | RT, LT |
 | Next weapon | R or the wheel | tap Y |
 | Heavy move or draw a bow | V | hold Y |
 | Quick action | Z | hold Back |
 | Use, take, read, pay | E | A |
-| Raise or lower the lantern | F | X |
+| Raise or lower the lantern | Q | X |
 | Bar a doorway | B | B |
 | Belt | 1 to 4 | d-pad |
 | Satchel, map, pause | I, Tab, Esc | tap Back, right stick click, Start |
@@ -41,10 +41,10 @@ What there is to know, and the game never says outright:
 - **Nothing is wasted.** What you cut or shoot off a creature is still there, pixel by pixel. Look at it from close by and it
   runs into your purse, where it loads an empty gun, feeds a dry lamp, and enough of it is another life. Leave it, and it
   crawls back to what it came off, or finds the others and stands up.
-- **Light holds loose pixels still, fire ends them.** Torches and braziers can be shoved over or shot down; wood, cloth and
+- **Light holds loose pixels still, fire ends them.** Torches and braziers can be kicked over or shot down; wood, cloth and
   bone carry the fire on. A blade through a flame stays lit a while.
 - **The Warden can reach into your purse.** Drive it off and you get back what it took.
-- **The floor's teeth bite anyone.** Lure or shove the Warden onto spikes twice and it runs. It learns after that.
+- **The floor's teeth bite anyone.** Lure or kick the Warden onto spikes twice and it runs. It learns after that.
 - **The floor loses patience.** Time and alarm are heat, and heat sends for a thief, something with wings, and at last
   something that does not use doors.
 - At the last stair the Keeper kneels only for a blast. Beyond it: climb out, face the Crown Warden, or go round again at
@@ -126,17 +126,17 @@ The camera stays on your aim. A solid object can shelter a foe on one side while
 on the other. Each blow uses the weapon’s own balance and can discharge one impact rune, even in a crowd.
 
 **Arms and armour.** Thrust with a greatsword in a doorway and use Heavy for a long cut in the open. When a maul
-catches a loose stone, Attack lifts it and Shove sends it away. Try a bill to pull a piece close, a seam knife at a gap
+catches a loose stone, Attack lifts it and Kick sends it away. Try a bill to pull a piece close, a seam knife at a gap
 in armour or a pick to open a hole. At the counter, lay down old plates before buying another suit for two gems.
 
 Take an intact weapon and iron to a counter for a fitting. The maul takes a ringing clapper for 36 iron or a broad
 shoe for 48. Pull the clapper out for a rattle. The knife takes shears for 24 to catch and cut a chain. A sliding
 weight for the greatsword costs 40. When it jams, a smith can reset it for 8. Removing a fitting returns half its iron.
 
-**Bows and powder.** Choose a head, hold Attack to draw and release to shoot. Shove cancels the draw. Cut three
+**Bows and powder.** Choose a head, hold Attack to draw and release to shoot. Kick cancels the draw. Cut three
 shafts from 40 wood or recover a whole shaft after it lands. Water, bile and balm each need a filled bulb. The Glass
 Clerk takes a bulb and powder. The Ram rolls a stone, made from 120 stone or picked back up. Load the Bailiff one
-chamber at a time for one charge each. Shove to interrupt. An empty flintlock or blunderbuss can spend 8 ether per
+chamber at a time for one charge each. Kick to interrupt. An empty flintlock or blunderbuss can spend 8 ether per
 shot. Choose **Keep ether** to save it. For a steady Surveyor shot, stand still behind a raised shield or face
 a nearby table, crate, anvil or barrel. Moving spoils the rest. A tow arrow uses one oil from a raised lamp. After
 the final bulb or the last usable oil, the bow switches back to a broadhead.

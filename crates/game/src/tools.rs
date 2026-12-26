@@ -123,7 +123,7 @@ impl Game {
         let again = k.bench.page == Page::Paint && (self.time - k.dabbed).abs() >= DABS;
         if down && (!k.down || again) { k.asked.push(Tool::Do); k.dabbed = self.time; }
         k.down = down;
-        if std::mem::take(&mut p.shove) { k.asked.push(Tool::Row); }
+        if std::mem::take(&mut p.kick) { k.asked.push(Tool::Row); }
         if std::mem::take(&mut p.next) { k.asked.push(Tool::More); }
         if std::mem::take(&mut p.prev) { k.asked.push(Tool::Less); }
     }

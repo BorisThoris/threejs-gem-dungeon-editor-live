@@ -9,6 +9,7 @@ pub mod anatomy;
 pub mod arms;
 pub mod bank;
 pub mod temper;
+pub mod bones;
 pub mod breaks;
 pub mod damp;
 pub mod bars;
@@ -179,7 +180,7 @@ pub const NONE: u16 = u16::MAX;
 pub struct Part { pub at: V, pub turn: R }
 impl Default for Part { fn default() -> Part { Part { at: V::default(), turn: R::ID } } }
 impl Part {
-    pub fn put(&self, p: V) -> V { self.at + self.turn.go(p) }
+    #[inline] pub fn put(&self, p: V) -> V { self.at + self.turn.go(p) }
     pub fn face(&self, n: V) -> V { self.turn.go(n).norm() }
 }
 
@@ -222,7 +223,7 @@ figures! {
     Frame
     /// The player's own hands, as their eyes see them: the eye is at the origin. Finer than the rest, see `Plan::grain`.
     /// Blades swing with `Attack`, guns kick with it and are loaded with `Open`, the lantern goes up with `Cast`.
-    ArmLantern ArmSword ArmSpear ArmAxe ArmPistol ArmBlunderbuss ArmShove
+    ArmLantern ArmSword ArmSpear ArmAxe ArmPistol ArmBlunderbuss LegKick
     /// What lives down there whether anybody comes or not.
     Louse Stoat
     /// A bag of spores on a stalk. It swells with `Open`.
@@ -323,7 +324,8 @@ pub enum Act { #[default] Idle, Walk, Attack, Stagger, Dead, /// A heap that has
     Dive, Down, /// Toad, in the water.
     Under, /// Bat.
     Stir, Fly, /// Chest, lid up; spikes, out of the floor.
-    Open }
+    Open, /// Whoever goes down, with a boot.
+    Kick }
 
 /// Puts a figure together as it is at one moment. The same shapes in the same order, whatever it is doing.
 pub fn figure(m: &mut sdf::Model, f: Figure, act: Act, t: f32) {
@@ -331,7 +333,7 @@ pub fn figure(m: &mut sdf::Model, f: Figure, act: Act, t: f32) {
     let f = sheet::like(f);
     let t = if span(f, act).1 { t.rem_euclid(1.) } else { t.clamp(0., 1.) };
     m.clear(match f {
-        Warden | Bonehand | Ironhand | Cutpurse | Harrier | Keeper | Reaper | Crown | Husk | Rat | Louse | Stoat | Toad | Moth | Bat | Wisp | Shopkeeper | Vagrant | Robber | Ratcatcher | Courier | Pilgrim | DartBolt | ArenaArm | ArmLantern | ArmSword | ArmSpear | ArmAxe | ArmPistol | ArmBlunderbuss | ArmShove => R::ID,
+        Warden | Bonehand | Ironhand | Cutpurse | Harrier | Keeper | Reaper | Crown | Husk | Rat | Louse | Stoat | Toad | Moth | Bat | Wisp | Shopkeeper | Vagrant | Robber | Ratcatcher | Courier | Pilgrim | DartBolt | ArenaArm | ArmLantern | ArmSword | ArmSpear | ArmAxe | ArmPistol | ArmBlunderbuss | LegKick => R::ID,
         Shield | ArmShield => R::ID,
         ArmMaul | ArmGreatsword | ArmBill | ArmKnife | ArmPick | ArmStaff | ArmFlail | ArmBow | ArmBailiff | ArmSurveyor | ArmRam | ArmCaster => R::ID,
         Arrow | Bodkin | Blunt | WaterArrow | TowArrow | RattleArrow | LineArrow | BileArrow | BalmArrow => R::ID,
@@ -375,7 +377,7 @@ pub fn figure(m: &mut sdf::Model, f: Figure, act: Act, t: f32) {
         Wisp => vermin::wisp(m, t),
         Vagrant | Robber | Ratcatcher | Courier | Pilgrim => delvers::build(m, f, act, t),
         DoorTimber | DoorStone | DoorMoss | DoorCistern | DoorEmber | DoorBone | DoorVault | Bars | Grate | Frame => doors::build(m, f),
-        ArmLantern | ArmSword | ArmSpear | ArmAxe | ArmPistol | ArmBlunderbuss | ArmShove => { m.within(hands::place(f), R::ID, |m| hands::build(m, f, act, t)); }
+        ArmLantern | ArmSword | ArmSpear | ArmAxe | ArmPistol | ArmBlunderbuss | LegKick => { m.within(hands::place(f), R::ID, |m| hands::build(m, f, act, t)); }
         ArmMaul | ArmGreatsword | ArmBill | ArmKnife | ArmPick | ArmStaff | ArmFlail | ArmBow | ArmBailiff | ArmSurveyor | ArmRam | ArmCaster => { m.within(hands::place(f), R::ID, |m| hands::build(m, f, act, t)); }
         WMaul | WGreatsword | WBill | WKnife | WStaff | WFlail | WBow | WBailiff | WSurveyor | WRam | WCaster => hands::loose(m, f),
         Arrow | Bodkin | Blunt | WaterArrow | TowArrow | RattleArrow | LineArrow | BileArrow | BalmArrow => hands::arrow(m, f),
@@ -501,6 +503,7 @@ pub fn span(f: Figure, act: Act) -> (f32, bool) {
         (Cast, ArmLantern) => (0.3, false),
         (Cast, ArmShield) => (0.3, false),
         (Attack, _) => (if matches!(f, Bonehand | Ironhand | Husk) { 0.6 } else { 0.5 }, false),
+        (Kick, _) => (0.55, false),
         (Rise | Open, _) => (if act == Rise { 0.5 } else { 0.25 }, false),
         (Dead, Warden) => (0.75, false),
         (Dead, Crown) => (1., false),

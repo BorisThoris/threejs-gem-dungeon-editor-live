@@ -190,7 +190,7 @@ impl World {
         yes(self.mobs.iter().enumerate().all(|(i, m)| self.mobs[..i].iter().all(|o| o.id != m.id)))?;
         // What waits on a floor below lies where it fell, and that floor may be wider than this.
         let below = self.fallen.iter().filter_map(|f| if let crate::ground::What::Piece(l) = &f.what { Some((&**l, (0. ..512.).contains(&l.at.0) && (0. ..512.).contains(&l.at.1))) } else { None });
-        yes(self.fallen.len() < 1000 && self.lost.len() < 1000 && self.lost.iter().map(|l| (l, on(l.at.0, l.at.1))).chain(below).all(|(l, on)| l.id < s.next_id && on && l.mark_sane() && l.parts.len() == gem_matter::plan(l.figure).parts && l.body.skin.len() == gem_matter::plan(l.figure).slots.len() && l.shard.as_ref().is_none_or(|s| s.sane(l))))?;
+        yes(self.fallen.len() < 1000 && self.lost.len() < 1000 && self.lost.iter().map(|l| (l, on(l.at.0, l.at.1))).chain(below).all(|(l, on)| l.id < s.next_id && on && l.mark_sane() && l.parts.len() == gem_matter::plan(l.figure).parts && l.body.skin.len() == gem_matter::plan(l.figure).slots.len() && l.shard.as_ref().is_none_or(|s| s.sane(l)) && l.limp.as_ref().is_none_or(|b| b.sane(l.figure))))?;
         yes(self.fires.iter().all(|f| tile(f.x, f.y)) && s.noises.iter().all(|n| on(n.x, n.y)) && s.glows.iter().all(|g| on(g.0, g.1)))?;
         yes(self.props.iter().all(|q| q.body.skin.len() == crate::props::stance(&f.things[q.thing]).map_or(0, |s| gem_matter::plan(s.0).slots.len())) && self.props.iter().enumerate().all(|(i, q)| self.props[..i].iter().all(|o| o.thing != q.thing)))?;
         let b = &self.building;
@@ -214,7 +214,7 @@ impl World {
         yes(self.odds.here.as_ref().is_none_or(|h| on(h.at.0, h.at.1) && h.rooms.iter().all(|r| *r < rooms)))?;
         yes([0, n].contains(&self.green.tufts.len()) && crate::blades::sane(&self.green.touched, self.green.tufts.len()) && self.sky.sane(n, n * (CELLS * CELLS) as usize) && self.clouds.sane())?;
         yes(s.rife.sane(rooms, doors) && s.felled.iter().all(|p| p.0 < things && on(p.1.0, p.1.1)) && s.gaps.iter().all(|k| cell(&(k.x, k.y)) && room(k.room as i32)) && s.iced.iter().all(|d| d.0 < doors))?;
-        yes(self.lying.iter().all(|l| l.sane(things)) && self.lost.iter().filter_map(|l| l.goods()).all(|t| t < things) && self.fallen.iter().all(|f| !matches!(&f.what, crate::ground::What::Piece(l) if l.goods().is_some())))?;
+        yes(self.lying.iter().all(|l| l.sane(things)) && self.bowled.iter().all(|b| b.sane(things)) && self.lost.iter().filter_map(|l| l.goods()).all(|t| t < things) && self.fallen.iter().all(|f| !matches!(&f.what, crate::ground::What::Piece(l) if l.goods().is_some())))?;
 
         yes(s.door_shut_at.len() == f.doors.len() && s.wards.iter().all(|r| r.0 < rooms) && s.plate_under.is_none_or(|t| t < things) && s.caps.iter().all(|t| *t < things))?;
         yes(self.arena.as_ref().is_none_or(|a| room(a.room) && on(a.x, a.y) && a.arms < 100))?;
@@ -270,7 +270,7 @@ mod tests {
         Wears { name: "a bad leg", sets: hurts::<4>, left: hurt::<4> },
         Wears { name: "being spared", sets: |w, k| w.player.safe_until = from_now(w, k), left: |w| until(w, w.player.safe_until) },
         Wears { name: "the next blow", sets: |w, k| w.player.ready_at = from_now(w, k), left: |w| until(w, w.player.ready_at) },
-        Wears { name: "the next shove", sets: |w, k| w.player.shove_at = from_now(w, k), left: |w| until(w, w.player.shove_at) },
+        Wears { name: "the next kick", sets: |w, k| w.player.kick_at = from_now(w, k), left: |w| until(w, w.player.kick_at) },
         Wears { name: "swiftness", sets: |w, k| w.player.swift_until = from_now(w, k), left: |w| until(w, w.player.swift_until) },
         Wears { name: "mire", sets: |w, k| w.player.mire_until = from_now(w, k), left: |w| until(w, w.player.mire_until) },
         Wears { name: "gloom", sets: |w, k| w.player.gloom_until = from_now(w, k), left: |w| until(w, w.player.gloom_until) },

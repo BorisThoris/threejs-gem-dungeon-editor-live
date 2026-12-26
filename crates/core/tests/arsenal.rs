@@ -31,7 +31,7 @@ fn the_bailiff_pays_when_the_chamber_closes() {
     wait(&mut w, 30);
     assert!(w.player.arms.load > 0.);
     let mut other = again(&w);
-    tick(&mut other, Input { shove: true, ..Default::default() });
+    tick(&mut other, Input { kick: true, ..Default::default() });
     wait(&mut other, 80);
     assert_eq!((other.player.charges, other.player.arms.loaded), (4, 0));
     wait(&mut w, 45);
@@ -49,7 +49,7 @@ fn let_down_or_release_one_shaft() {
     for _ in 0..42 { tick(&mut w, Input { attack: true, ..Default::default() }); }
     assert!(w.player.arms.draw > 0.8);
     let mut other = again(&w);
-    tick(&mut other, Input { shove: true, ..Default::default() });
+    tick(&mut other, Input { kick: true, ..Default::default() });
     wait(&mut other, 60);
     assert_eq!((other.player.arms.arrows, other.shafts().len()), (2, 0));
     for _ in 0..30 { wait(&mut w, 1); if !w.shafts().is_empty() { break; } }
@@ -71,7 +71,7 @@ fn a_head_that_took_hold_turns_the_same_piece() {
     assert_eq!(w.player.arms.anchor, id);
     let mut copy = again(&w);
     for (now, push) in [(&mut w, true), (&mut copy, false)] {
-        tick(now, Input { attack: !push, shove: push, ..Default::default() });
+        tick(now, Input { attack: !push, kick: push, ..Default::default() });
         assert!(!now.player.arms.wedged);
         let l = now.lost.iter().find(|l| l.id == id).unwrap();
         assert!(if push { l.v.1 < -0.1 } else { l.v.2 > 0.1 }, "{:?}", l.v);
@@ -172,11 +172,11 @@ fn the_early_backstep_never_leaves_a_paid_hit() {
     let mut w = bay(Greatsword);
     tick(&mut w, Input { heavy: true, ..Default::default() });
     wait(&mut w, 4);
-    tick(&mut w, Input { shove: true, ..Default::default() });
+    tick(&mut w, Input { kick: true, ..Default::default() });
     assert!(w.player.ready_at > w.time);
     for _ in 0..60 {
         wait(&mut w, 1);
-        assert!(w.events.iter().all(|e| !matches!(e.kind, Ev::Swing | Ev::Shove)));
+        assert!(w.events.iter().all(|e| !matches!(e.kind, Ev::Swing | Ev::Kick)));
     }
 }
 #[test]

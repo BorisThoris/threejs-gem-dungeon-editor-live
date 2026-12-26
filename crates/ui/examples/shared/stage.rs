@@ -169,11 +169,11 @@ pub fn scenes() -> Vec<Scene> {
     let t = w.time;
     w.player.gems = 6; w.player.lives = 1; w.player.oil = 9.; w.player.lamp_up = false; w.player.raise = 0.; w.player.exposure = 0.05;
     (w.player.swift_until, w.player.mire_until) = (t + 9., t + 5.);
-    (w.player.ready_at, w.player.shove_at) = (t + 0.3, t + 0.8);
+    (w.player.ready_at, w.player.kick_at) = (t + 0.3, t + 0.8);
     w.alarm = 6.; w.heat = 9.; w.warden_says = "The Warden has you";
     if let Some(m) = w.mobs.iter_mut().find(|m| m.kind == MobKind::Warden) { (m.mode, m.x, m.y) = (Mode::Chase, w.player.x - 4., w.player.y + 3.); }
     let (px, py) = (w.player.x, w.player.y);
-    w.prompt = Some(Prompt { text: "3 gems (leaves you short for the door): Drowned Man's Glove. Your shove is cold: it douses fire, freezes water, turns iron brittle.".into(), x: px + 1., y: py, ok: true });
+    w.prompt = Some(Prompt { text: "3 gems (leaves you short for the door): Drowned Man's Boot. Your kick is cold: it douses fire, freezes water, turns iron brittle.".into(), x: px + 1., y: py, ok: true });
     w.notice = "The Assayer's Chit makes a pair: The Full Count. Every chest also holds an edge of what you have least of.".into();
     w.notice_at = t;
     let mut c = s("hud_chased", Some(w), false, vec![]);
@@ -247,7 +247,7 @@ pub fn scenes() -> Vec<Scene> {
         // At a forge, with as much iron as an arm takes and an iron hand gone cold and half eaten: the longest the list gets.
         let mut w = at_work(ThingKind::Forge, &[(Iron, 400), (Bone, 412), (Wood, 200)]);
         w.player.ether = 60.;
-        w.lab_limb(gem_core::limbs::Place::Hands, Iron, 0.4);
+        w.lab_limb(gem_core::limbs::Place::Legs, Iron, 0.4);
         v.push(s("forge_arm", Some(w), true, vec![up(), up()]));
     }
     v.push(s("satchel_edge", Some(crafted()), true, { let mut k = vec![down(), ok()]; k.extend(vec![right(); 4]); k }));
@@ -396,7 +396,7 @@ pub fn scenes() -> Vec<Scene> {
     (w.player.swift_until, w.player.mire_until, w.player.gloom_until) = (t + 9., t + 5., t + 20.);
     w.notice = "The Assayer's Chit makes a pair: The Full Count. Every chest also holds an edge of what you have least of.".into();
     w.notice_at = t;
-    w.prompt = Some(Prompt { text: "3 gems (leaves you short for the door): Drowned Man's Glove. Your shove is cold: it douses fire, freezes water, turns iron brittle.".into(), x: 0., y: 0., ok: true });
+    w.prompt = Some(Prompt { text: "3 gems (leaves you short for the door): Drowned Man's Boot. Your kick is cold: it douses fire, freezes water, turns iron brittle.".into(), x: 0., y: 0., ok: true });
     v.push(Scene { panel: Some(Panel { look: None, inside: None, lens: Lens::Bonds, work: 0.42, bench: None }), ..s("inspect_run", Some(w), false, vec![]) });
     let _ = ThingKind::Gem;
     v

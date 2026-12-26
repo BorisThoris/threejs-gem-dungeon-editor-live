@@ -88,7 +88,7 @@ impl World {
             (13, if a.conserve { "Keep ether" } else { "Use ether" }.into(), "After the last charge a flintlock or blunderbuss can take 8 ether.".into()),
             (14, format!("Tool  {device}"), "Choose the next device.".into()),
             (15, format!("Use {device}"), ["Bar a door with a plank.", "Hold or free the nearest chain.", "Haul loose matter or pull a chain.", "Lay a stone or a found weapon.", "Raise or lower the shutter.", "Aim at a pool to fill. Select a filled head and aim at dry ground to pour.", "Listen to the direction of a sound.", "Steady a failing load with a plank."][a.device as usize].into()),
-            (16, format!("Load Bailiff  {}/2", a.loaded), "One powder. Shove to stop loading.".into()),
+            (16, format!("Load Bailiff  {}/2", a.loaded), "One powder. Kick to stop loading.".into()),
             (17, "Cut shafts".into(), format!("{} wood for three shafts.", SHAFT_COST)),
             (18, "Recover".into(), "Take up a loose shaft or a stone for the Ram.".into()),
             (19, "Make a stone".into(), format!("{} stone for one load.", WEIGHT_COST)),
@@ -112,7 +112,7 @@ impl World {
     }
     pub fn arms_hint(&self) -> String {
         let (p, a) = (&self.player, &self.player.arms);
-        if a.wedged { return "Attack lifts. Shove drives.".into(); }
+        if a.wedged { return "Attack lifts. Kick drives.".into(); }
         if a.beat > 0 && !a.rang && self.time <= p.ready_at + LINK {
             if let Some((name, ..)) = follow(p.weapon, a.beat + 1) {
                 return if a.taps > 0 { format!("{name} queued") } else { format!("Attack again for {name}") };
@@ -134,7 +134,7 @@ impl World {
         }
     }
     pub(super) fn work_arms(&mut self, n: u8) {
-        if matches!(self.player.act, Act::Attack | Act::Shove) { return; }
+        if matches!(self.player.act, Act::Attack | Act::Kick) { return; }
         match n {
             100..=107 => self.enchant_work(n),
             108..=115 => self.work_loot(n),

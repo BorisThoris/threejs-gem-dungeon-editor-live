@@ -101,7 +101,7 @@ pub(crate) async fn sculpted(f: Figure) -> Blueprint {
     figure(&mut m, f, act, t);
     m.seal();
     let k = scale(f);
-    let near_eye = matches!(f, Figure::ArmLantern | Figure::ArmSword | Figure::ArmSpear | Figure::ArmAxe | Figure::ArmPistol | Figure::ArmBlunderbuss | Figure::ArmShove | Figure::ArmShield) || (Figure::ArmMaul as u8..=Figure::ArmCaster as u8).contains(&(f as u8));
+    let near_eye = matches!(f, Figure::ArmLantern | Figure::ArmSword | Figure::ArmSpear | Figure::ArmAxe | Figure::ArmPistol | Figure::ArmBlunderbuss | Figure::LegKick | Figure::ArmShield) || (Figure::ArmMaul as u8..=Figure::ArmCaster as u8).contains(&(f as u8));
     // Whoever is talked to is looked in the face, and into a satchel one looks from as near: as fine as the marks painted on it.
     let faced = matches!(f, Figure::Smith | Figure::Lamplighter | Figure::Watcher) || crate::props::carried(f);
     // What lies open on the bench looks as loose as on the floor, where a grain is drawn no wider than it is.

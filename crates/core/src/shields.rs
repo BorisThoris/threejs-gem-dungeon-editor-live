@@ -6,7 +6,6 @@
 use gem_matter::same::Same;
 use gem_matter::same::Alike;
 use crate::ether::{Blow, Body, Cut};
-use crate::nav;
 use crate::sim::angle_gap;
 use crate::state::*;
 use crate::tuning::ether::{FETCHES, PICKS_UP};
@@ -19,6 +18,13 @@ use std::f32::consts::PI;
 use std::sync::OnceLock;
 
 use crate::pack::{In, Out, Pack, Shape};
+impl World {
+    pub(crate) fn shield_shoves(&mut self, m: &mut Mob, angle: f32) {
+        if !self.player.guards() || m.mode == Mode::Dead || m.kind == crate::map::MobKind::Keeper || m.rooted() { return; }
+        (m.x, m.y, _) = crate::nav::slide(&self.floor, m.x, m.y, angle.cosine() * SHOVES, angle.sine() * SHOVES, 0.3, &self.sim.walk);
+        if m.mode == Mode::Stagger { m.timer += SHOVES_FOR; }
+    }
+}
 const F: Figure = Figure::Shield;
 
 /// One in the hand of a creature.
@@ -166,7 +172,10 @@ impl World {
     /// The player, or something else, is about to hit `m` along `angle`. What gets past what it holds in front: None if nothing.
     pub(crate) fn fended(&mut self, m: &mut Mob, damage: i32, angle: f32, cut: Cut) -> Option<(i32, Cut)> {
         if !m.guards() { return Some((damage, cut)); }
-        let (eye, dir) = match cut {
+        // The shield is in front of the body. Test the incoming line of aim there,
+        // before the edge follows the grain it found on the far side.
+        let line = if self.sim.touch.is_some() { self.aimed_at(angle, false, m.z) } else { cut };
+        let (eye, dir) = match line {
             // Thrown aside, and whoever is behind it is thrown back as anybody is.
             Cut::None => { if damage == 0 && angle_gap(angle + PI, m.face) < FRONT { self.drives_aside(m, ASIDE); } return Some((damage, cut)); }
             Cut::Ball { eye, dir } => (eye, dir),
@@ -179,7 +188,7 @@ impl World {
         let mut to = std::mem::take(&mut self.sim.pose);
         m.stand_shield(1., &mut to, &mut self.sim.spare);
         self.sim.pose = to;
-        let met = self.meets_shield(&mut h.body, cut, (eye, dir, far), damage as f32, Some(m.kind));
+        let met = self.meets_shield(&mut h.body, line, (eye, dir, far), damage as f32, Some(m.kind));
         match met {
             None => Some((damage, cut)),
             Some(true) => { m.shield = None; None }
@@ -204,13 +213,6 @@ impl World {
             if n < 30 && s.held && s.heat <= 200 && s.stuff.row().tinder > 0. && near.iter().any(|j| h.body.skin.get(*j as usize).is_some_and(|o| !o.held)) { h.body.light(i); n += 1; }
         }
         true
-    }
-    /// A shove with one up is a harder one.
-    pub(crate) fn shield_shoves(&mut self, m: &mut Mob, angle: f32) {
-        if self.player.weapon == crate::Weapon::Greatsword && self.player.act == crate::state::Act::Shove { self.player.gear.crossguard(); }
-        if !self.player.guards() || m.mode == Mode::Dead || m.kind == crate::map::MobKind::Keeper || m.rooted() { return; }
-        (m.x, m.y, _) = nav::slide(&self.floor, m.x, m.y, angle.cosine() * SHOVES, angle.sine() * SHOVES, 0.3, &self.sim.walk);
-        if m.mode == Mode::Stagger { m.timer += SHOVES_FOR; }
     }
 
     // ------------------------------------------------------------ up and down, and burning
@@ -411,7 +413,7 @@ impl World {
         let body = self.player.gear.shield.take().unwrap();
         let id = self.sim.next_id;
         self.sim.next_id += 1;
-        self.lost.push(crate::lost::Lost { id, figure: F, body, parts, at: mid, v: V::default(), spin: V::default(), rests: true, t: 0., owner: u32::MAX, suit: None, shard: Some(Box::new(shard)), wear: None });
+        self.lost.push(crate::lost::Lost { id, figure: F, body, parts, at: mid, v: V::default(), spin: V::default(), rests: true, t: 0., owner: u32::MAX, suit: None, shard: Some(Box::new(shard)), wear: None, limp: None });
         self.noise(at.0, at.1, crate::tuning::noise::HIT, true);
     }
 }
