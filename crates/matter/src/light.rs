@@ -135,7 +135,9 @@ mod tests {
     fn whatever_takes_fire_has_a_flame() { for s in Stuff::ALL { assert_eq!(flame(s).is_some(), s.row().tinder > 0., "{s:?}"); } }
     #[test]
     fn whatever_runs_and_burns_burns_on_a_wick() {
-        for s in Stuff::ALL { assert_eq!(wick(s).is_some(), s.row().flow.is_some_and(|f| f.fuel > 0.), "{s:?}"); }
+        // The same cells hold heaps and liquids. A wick only draws up what runs.
+        for s in Stuff::ALL { assert_eq!(wick(s).is_some(), crate::bank::runs(s) > 0. && s.row().flow.is_some_and(|f| f.fuel > 0.), "{s:?}"); }
+        assert!(flame(Stuff::Coal).is_some() && wick(Stuff::Coal).is_none());
     }
     #[test]
     fn what_stands_alight_has_embers_to_stand_on() {

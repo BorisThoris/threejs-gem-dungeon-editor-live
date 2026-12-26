@@ -69,13 +69,15 @@ impl Stuff {
             let r = s.written();
             let of = |m: Meet| MEETINGS.iter().any(|k| k.0 == s && k.2 == m);
             let snaps = of(Meet::Temper);
+            // Coal and limestone keep a fracture face even when their fragments can heap in a cell.
+            let breaks = r.flow.is_none() || crate::bank::brittle(s);
             Looks {
                 inside: s.inside(), snaps,
                 // Warmth runs through a metal faster than it goes in.
                 rusts: snaps && r.warmth.passes >= 1.,
-                chars: r.tinder > 0. && r.flow.is_none(),
+                chars: r.tinder > 0. && breaks,
                 eaten: MEETINGS.iter().find(|k| k.1 == s && k.2 == Meet::Eat).and_then(|k| k.0.written().flow).map(|f| f.rgb),
-                breaks: r.flow.is_none(),
+                breaks,
             }
         }).collect())[self as usize]
     }
@@ -223,7 +225,9 @@ mod tests {
         let list = |f: fn(&Looks) -> bool| Stuff::ALL.into_iter().filter(|s| f(s.looks())).collect::<Vec<_>>();
         assert_eq!(list(|l| l.rusts), [Iron]);
         assert_eq!(list(|l| l.snaps), [Iron, Stone, Lightstone]);
-        assert_eq!(list(|l| l.eaten.is_some()), [Iron, Gold, Creeper, Fungus]);
+        assert_eq!(list(|l| l.eaten.is_some()), [Iron, Gold, Creeper, Fungus, Limestone]);
+        assert_eq!(Limestone.looks().eaten, Some(Bile.written().flow.unwrap().rgb));
+        assert!(Limestone.looks().breaks && Coal.looks().breaks);
         // Foul air burns and does not run, so by its row it chars as well; nothing is made of it.
         assert_eq!(list(|l| l.chars), [Bone, Flesh, Cloth, Wood, Creeper, Fungus, Leaf, Damp, Glimmer, Bark, Coal]);
         // And what cannot, does not show.
