@@ -2,7 +2,7 @@
 //! surface normals change. The world's reservoirs and the running water keep their own state.
 
 use crate::gpu::{CLOUDS, GAS, Gpu};
-use gem_core::{Ev, Event, World, map::{Floor, Tile}, swell::Swell, tuning::{DT, swell::SEEN, wet::CELLS}};
+use gem_core::{Ev, Event, World, swell::Swell, tuning::{DT, swell::SEEN, wet::CELLS}};
 
 const TILES: i32 = Swell::STILL;
 const SIDE: usize = (TILES * CELLS) as usize;
@@ -12,9 +12,9 @@ const HITS: usize = 8;
 const LASTS: u32 = 180;
 
 /// Use the point that was struck, before the camera moves its owner's effects forward.
-pub fn contact(e: &Event, f: &Floor) -> bool {
-    (matches!(e.kind, Ev::Splash | Ev::ToadPlop) || matches!(e.kind, Ev::Drip | Ev::Pour) && e.n as usize == gem_matter::Stuff::Water as usize)
-        && f.tile(e.x, e.y) == Tile::Water
+pub fn contact(e: &Event, w: &World) -> bool {
+    matches!(e.kind, Ev::Splash | Ev::Step | Ev::ToadPlop | Ev::Drip | Ev::Pour | Ev::Bubble)
+        && (w.watery(e.x, e.y) || w.standing_water(e.x, e.y))
 }
 
 #[derive(Default)]
@@ -47,13 +47,13 @@ impl Wakes {
         let mut hits = [(0., 0., 0.); HITS];
         let mut n = 0;
         let mut hit = |x: f32, y: f32, speed: f32| {
-            if n < HITS && speed > 0. && (x - eye.0).hypot(y - eye.1) <= SEEN && w.floor.tile(x, y) == Tile::Water && w.streams.at(&w.floor, x, y).is_none() && w.wades(x, y) {
+            if n < HITS && speed > 0. && (x - eye.0).hypot(y - eye.1) <= SEEN && w.standing_water(x, y) {
                 hits[n] = (x, y, speed);
                 n += 1;
             }
         };
-        for e in events.iter().filter(|e| contact(e, &w.floor)).take(HITS) {
-            hit(e.x, e.y, match e.kind { Ev::Drip => 0.35, Ev::ToadPlop => 1.5, _ => 0.75 + 0.4 * e.n.clamp(0., 1.) });
+        for e in events.iter().filter(|e| contact(e, w)).take(HITS) {
+            hit(e.x, e.y, match e.kind { Ev::Drip | Ev::Bubble => 0.35, Ev::ToadPlop => 1.5, _ => 0.75 + 0.4 * e.n.clamp(0., 1.) });
         }
         for m in w.mobs.iter().take(64).filter(|m| m.moving && !m.gone && m.h < 0.2) {
             let speed = (m.x - m.px).hypot(m.y - m.py) / DT;
@@ -98,6 +98,7 @@ impl Wakes {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use gem_core::map::Tile;
 
     fn basin(w: &mut World) {
         for y in 5..10 { for x in 7..14 {
@@ -160,6 +161,32 @@ mod tests {
         let was = river.streams.swell.clone();
         assert!(!wakes.update(Some(&river), &[Event { x, y, ..e }], true, false));
         assert_eq!(was, river.streams.swell);
+    }
+
+    #[test]
+    fn loose_water_takes_contacts_but_an_oil_film_does_not() {
+        use gem_matter::Stuff;
+        let (mut w, mut wakes) = (World::lab(5), Wakes::default());
+        w.mobs.clear();
+        let (x, y) = (9.5, 7.);
+        assert_ne!(w.floor.tile(x, y), Tile::Water);
+        w.lab_pour(Stuff::Water, x, y);
+        let before = w.pools.all_of(Stuff::Water);
+        for kind in [Ev::Drip, Ev::Pour, Ev::Bubble, Ev::Step, Ev::Splash, Ev::ToadPlop] {
+            let e = Event { kind, x, y, ..Default::default() };
+            assert!(contact(&e, &w));
+            assert!(wakes.update(Some(&w), &[e], true, false));
+            assert!(wakes.water.at(x, y).0 < 0.);
+        }
+        assert_eq!(w.pools.all_of(Stuff::Water), before);
+        assert!(include_str!("shaders/level.wgsl").contains(&format!("const POOL_WATER: f32 = {}.0;", Stuff::Water as u8 + 1)));
+        let tick = w.swell_tick();
+        w.step(&gem_core::Input::default());
+        assert_eq!(w.swell_tick(), tick.wrapping_add(1));
+        let mut oil = World::lab(5);
+        oil.lab_pour(Stuff::Oil, x, y);
+        assert!(!oil.standing_water(x, y));
+        assert!(!contact(&Event { kind: Ev::Pour, x, y, ..Default::default() }, &oil));
     }
 
     #[test]

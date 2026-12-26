@@ -135,7 +135,10 @@ fn waves(p: vec2f) -> vec4f {
 /// How near the nearest edge is that water laps at.
 fn lap(by: u32, e: vec4f) -> f32 { return min(min(select(9.0, e.x, (by & 1u) != 0u), select(9.0, e.y, (by & 2u) != 0u)), min(select(9.0, e.z, (by & 4u) != 0u), select(9.0, e.w, (by & 8u) != 0u))); }
 /// Foam where it laps at an edge.
-fn foam(color: vec3f, near: f32, q: vec2f) -> vec3f { return select(color, color * 2.0 + vec3f(0.03, 0.05, 0.05), near < 0.05 + 0.06 * noise(q * 2.0)); }
+fn foam(color: vec3f, near: f32, wave: vec4f) -> vec3f {
+    let crest = clamp((wave.w - 0.75) * 5.0 + length(wave.xy) * 3.0, 0.0, 1.0);
+    return mix(color, color * 2.0 + vec3f(0.03, 0.05, 0.05), crest * (1.0 - smoothstep(0.02, 0.18, near)));
+}
 
 /// Whether it was inside a wall until somebody broke that.
 fn raw(m: Mid) -> bool { return m.meta_.w == 126u; }
@@ -334,10 +337,9 @@ fn carved(from_: vec2f, deep: f32, look: vec3f, under: f32, scale: f32) -> vec3f
     if (kind == 1u) { color *= 0.8; }
     color *= ao;
     if (water) {
-        let q = floor(m.at.xy * PPU) / PPU * vec2f(2.1, 2.9);
         let v = waves(m.at.xy);
         n = v.xyz;
-        color = foam(color * vec3f(0.16, 0.3, 0.36) + vec3f(0.001, 0.005, 0.007), lap(by, e), q);
+        color = foam(color * vec3f(0.16, 0.3, 0.36) + vec3f(0.001, 0.005, 0.007), lap(by, e), v);
         gloss = 1.0; glow = 0.0;
     }
     var marked = false;
@@ -533,6 +535,7 @@ fn squeeze(dx: vec2f, dy: vec2f) -> Look {
 
 /// What lies on the floor here. `over`: how wholly it covers; where nothing lies, how damp the stone beside it is.
 struct Lying { is: bool, color: vec3f, n: vec3f, glow: f32, gloss: f32, over: f32, marked: bool, left: vec3f }
+const POOL_WATER: f32 = 12.0; // Stuff::Water plus one, as stored by pools::lies
 const GRAINS: f32 = 24.0; // to a tile
 fn pool(c: vec2i) -> vec4f { return textureLoad(ground, clamp(c, vec2i(0), vec2i(i32(CELLS) * MAP - 1)), 0) * vec4f(255.0, 1.0, 1.0, 1.0); }
 fn name_of(stuff: f32, k: i32) -> vec4f { return textureLoad(ground, vec2i(i32(stuff - 0.5) * 3 + k, i32(CELLS) * MAP), 0); }
@@ -602,18 +605,25 @@ fn lying(at: vec3f, lean: vec2f, water: bool, floor_: vec3f, ao: f32) -> Lying {
             let wave = q / GRAINS * vec2f(3.1, 4.3);
             // Water that stands in a heap to the top stirs as well.
             let drift = select(0.0, time * 0.5, thin || more.a > 0.0);
-            let h = ripple(wave, drift);
-            let stirs = h - vec2f(ripple(wave + vec2f(0.13, 0.0), drift), ripple(wave + vec2f(0.0, 0.13), drift));
-            o.n = normalize(vec3f(stirs, select(1.6, 5.0, thin)));
+            let puddle = best == POOL_WATER;
+            var h = 0.0; var stirs = vec2f(0.0);
+            if (puddle) {
+                let v = waves(at.xy);
+                o.n = v.xyz; h = v.w;
+            } else {
+                h = ripple(wave, drift);
+                stirs = h - vec2f(ripple(wave + vec2f(0.13, 0.0), drift), ripple(wave + vec2f(0.0, 0.13), drift));
+                o.n = normalize(vec3f(stirs, select(1.6, 5.0, thin)));
+            }
             // Noise is long written out, so each kind asks the same one, at places of its own.
             let mottle = noise(select(select(q * 0.17 + 3.0, q * vec2f(0.07, 0.19) + o.n.xy * 5.0, metal), q * 0.12 + 5.0, ice));
             o.color = mix(floor_ * 0.4, ink * ao * select(0.8, 0.62, thin) * (0.8 + 0.4 * mottle), o.over);
             // Where it heaves it catches what light there is, in short broken lines.
             let line = abs(fract(h * 2.6) - 0.5);
-            let short = thin && line < 0.07;
+            let short = thin && !puddle && line < 0.07;
             var glint = 0.0;
             if (ice || short) { glint = noise(select(q * 0.3 - drift, q * 0.09, ice)); }
-            if (short && glint > 0.56) { o.color = o.color * 1.6 + vec3f(0.03) * o.gloss; }
+            if ((short && glint > 0.56) || (puddle && h > 0.78 && length(o.n.xy) > 0.025)) { o.color = o.color * 1.6 + vec3f(0.03) * o.gloss; }
             if (ice) {
                 // Ice: level, still, clouded in patches, and cracked in long lines.
                 o.n = normalize(vec3f(glint - 0.5, noise(q * 0.09 + 31.0) - 0.5, 9.0));

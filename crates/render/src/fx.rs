@@ -112,7 +112,6 @@ impl Fx {
     fn happen(&mut self, e: &Event, x: f32, y: f32, n: f32, own: bool, cam: &mut Camera) {
         let tau = |k: usize, of: usize| k as f32 / of as f32 * TAU;
         match e.kind {
-            Ev::Splash => { self.ring(x, y, 0.1, 0.9, 0.7, [130, 190, 210], 0.35); }
             Ev::Swing => {
                 // The head goes with the arm.
                 let k = if n as usize == Weapon::Axe as usize { 1. } else { 0.5 };
@@ -169,7 +168,7 @@ impl Fx {
             Ev::Splits => if e.mob.is_none() { self.shake(0.3); },
             Ev::Snaps => if e.mob.is_none() { self.shake(0.3); }
             Ev::Crack => self.shake(0.12),
-            Ev::Pour if n as usize != Stuffs::Slag as usize => if e.cells > 4 { self.ring(x, y, 0.1, 1., 0.5, [120, 150, 160], 0.3); }
+            Ev::Pour if n as usize != Stuffs::Slag as usize && n as usize != Stuffs::Water as usize => if e.cells > 4 { self.ring(x, y, 0.1, 1., 0.5, [120, 150, 160], 0.3); }
             Ev::IceBreaks => self.shake(0.06),
             Ev::Arc => { self.flash(x, y, 0.4, (3. + n * 0.03).min(8.), [0.5, 3., 2.5], 0.3); self.shake(0.12); }
             Ev::PillarGives => self.shake(0.35),
@@ -215,9 +214,6 @@ impl Fx {
             Ev::Swell => self.ring(x, y, 0.2, SPORES, CAP_SWELLS, [240, 130, 90], 0.7),
             Ev::Burst => self.shake(0.08),
             Ev::HarrierDive => self.ring(x, y, 1.1, 0.3, 0.5, [255, 90, 60], 1.2),
-            Ev::ToadPlop => self.ring(x, y, 0.1, 1.2, 0.9, [130, 190, 210], 0.4),
-            // A drop out of the roof: a small ring where it went in.
-            Ev::Drip if e.n as usize == gem_matter::Stuff::Water as usize => self.ring(x, y, 0.04, 0.5, 0.8, [130, 190, 210], 0.3),
             Ev::SentrySees => self.ring(x, y, 0.3, 1.4, 0.35, [255, 190, 80], 1.4),
             Ev::SentryAlarm => { self.ring(x, y, 0.3, 7.5, 0.7, [255, 90, 40], 2.); self.flash(x, y, 1.7, 7., [2.4, 0.8, 0.25], 0.5); }
             Ev::WispCalls | Ev::Echo => self.ring(x, y, 0.2, 2.4, 0.8, [110, 220, 230], 0.8),

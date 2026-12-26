@@ -412,7 +412,7 @@ impl Renderer {
         self.scene.small = STEPS[self.step].small;
         self.grains.begin(dt, self.lens);
         for e in events {
-            if !wakes::contact(e, floor) { self.fx.event(e, floor, &mut self.cam); }
+            if !world.is_some_and(|w| wakes::contact(e, w)) { self.fx.event(e, floor, &mut self.cam); }
             let ground = self.level.ground_at(e.x, e.y);
             self.grains.blow(e, ground);
             if let (gem_core::Ev::Arc, Some(w)) = (e.kind, world) { self.pools.strike(w, e.x, e.y); }

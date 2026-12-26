@@ -94,7 +94,7 @@ impl Swell {
         for i in 0..self.w * self.h {
             let (a, b) = (self.x + i % self.w, self.y + i / self.w);
             let (x, y) = ((a as f32 + 0.5) / CELLS as f32, (b as f32 + 0.5) / CELLS as f32);
-            let wet = a >= 0 && b >= 0 && w.floor.inside(a / CELLS, b / CELLS) && w.floor.tile(x, y) == crate::map::Tile::Water && w.streams.at(&w.floor, x, y).is_none() && w.wades(x, y);
+            let wet = w.standing_water(x, y);
             let i = i as usize;
             if wet != self.way[i].is_some() {
                 changed = true;
@@ -165,6 +165,16 @@ impl Swell {
 impl World {
     /// The fixed simulation step. A renderer may draw it several times or miss a step.
     pub fn swell_tick(&self) -> u32 { self.sim.beat }
+
+    /// The exposed surface can be a whole basin or just a puddle in a single cell.
+    /// A film of another liquid, a lid of ice or a current has its own surface.
+    pub fn standing_water(&self, x: f32, y: f32) -> bool {
+        if !self.floor.inside(x.floor() as i32, y.floor() as i32) || self.streams.at(&self.floor, x, y).is_some() || self.frozen_over(x, y) { return false; }
+        match self.pools.at(x, y) {
+            Some((stuff, depth)) => stuff == gem_matter::Stuff::Water && depth > 0.,
+            None => self.floor.tile(x, y) == crate::map::Tile::Water,
+        }
+    }
 
     /// Lays out the piece round the falls, when the water has found another way.
     fn swell_lies(&mut self) {
