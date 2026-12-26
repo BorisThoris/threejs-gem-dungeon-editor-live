@@ -366,14 +366,25 @@ fn nothing_is_forgotten() {
     for k in 0..120 { w.player.lives = 90; w.step(&about(k)); }
     for z in [Zone::ArmL, Zone::Torso] { w.lab_unhang(z); for k in 0..60 { w.player.lives = 90; w.step(&about(k)); } }
     on("the Crown with plates off", w, &|w| w.boss.is_some() && w.mobs.iter().any(|m| m.kind == MobKind::Crown && !m.body.skin.is_empty() && m.body.worn < m.body.clad));
-    // Bats that have flown out over the edge, and are gone there.
+    // Save a flying bat as it turns off the rim and again after it leaves.
     let mut w = World::lab(5);
     w.mobs.clear();
+    // Give the bat a way to the inner face of the rim, keeping its outer wall intact.
+    for y in 3..=8 {
+        let i = (y * w.floor.w + 1) as usize;
+        w.floor.tiles[i] = Tile::Floor;
+        w.floor.flags[i] = 0;
+        w.floor.ceil[i] = 3.;
+    }
     let id = w.lab_beast(MobKind::Bats, 2.5, 5.5);
     w.step(&Input::default());
     if let Some(m) = w.mobs.iter_mut().find(|m| m.id == id) { (m.v, m.face, m.t) = (1., std::f32::consts::PI, 0.); m.mode = Mode::Flee; }
-    for _ in 0..30 { w.step(&Input::default()); }
-    on("bats at the rim", w.clone(), &|w| w.mobs.iter().any(|m| m.id == id && m.x < 1. && !m.gone));
+    let at_rim = |w: &World| w.mobs.iter().any(|m| m.id == id && (1. ..1.35).contains(&m.x) && m.face.cos() > 0. && !m.gone);
+    for _ in 0..60 {
+        w.step(&Input::default());
+        if at_rim(&w) { break; }
+    }
+    on("bats at the rim", w.clone(), &at_rim);
     for _ in 0..250 { w.step(&Input::default()); }
     on("bats that are gone", w, &|w| w.mobs.iter().all(|m| m.id != id || m.gone));
     let mut w = World::above(3, Delver::ALL[0]);
