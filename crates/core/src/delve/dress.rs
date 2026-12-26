@@ -126,9 +126,8 @@ impl Dresser<'_> {
         if is_solid(kind) || matches!(kind, Spikes | Dart | Flag) {
             let flags = self.p.f.flags[i];
             if is_solid(kind) { self.p.f.flags[i] |= SOLID } else { self.trap[i] = true }
-            // A drawn trap room has pockets of its own; elsewhere the careful must be able to go anywhere.
-            let careful = self.kind(r) != Trap;
-            let ok = !self.parts(r, x, y, careful) || self.whole(r, careful);
+            // Furniture must preserve the dry crossings between trap ranks too.
+            let ok = !self.parts(r, x, y, true) || self.whole(r, true);
             self.p.f.flags[i] = flags;
             self.trap[i] = false;
             if !ok || matches!(kind, Barrel | Crate | Brazier) && !self.roomy(x, y) { return false; }

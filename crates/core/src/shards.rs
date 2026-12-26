@@ -1443,7 +1443,11 @@ impl World {
         let tie = match *tie { [] => None, [a, b, c, x, y, z] if f as usize == Figure::Mooring as usize => Some(crate::aloft::Tie::from(V(a, b, c), V(x, y, z))), _ => return None };
         let f = *Figure::ALL.get(f as usize)?;
         let b_ = body(f)?;
-        let turn = square(R(V(a, b, c), V(d, e, g), V(h, i, j)));
+        // Lab text stores four decimals. Re-normalizing a rounded rotation can move the
+        // last digit on each load. Keep valid rounded frames, repair only larger drift.
+        let saved = R(V(a, b, c), V(d, e, g), V(h, i, j));
+        let fixed = square(saved);
+        let turn = if [(saved.0, fixed.0), (saved.1, fixed.1), (saved.2, fixed.2)].iter().all(|(v, u)| (*v - *u).len() < 0.0003) { saved } else { fixed };
         if [turn.0, turn.1, turn.2].iter().any(|v| (v.len() - 1.).abs() > 0.01) { return None; }
         let mut parts = vec![];
         gem_matter::pose(f, gem_matter::Act::Idle, 0., &mut parts);

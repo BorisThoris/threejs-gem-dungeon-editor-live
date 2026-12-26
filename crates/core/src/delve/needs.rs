@@ -346,9 +346,9 @@ fn by_a_wall(g: &Grid, p: (i32, i32)) -> bool { (-2..=2).any(|b| (-2..=2).any(|a
 /// The wet ground takes the weight of a flagstone, the dry ground holds a dart or teeth.
 fn trap(rng: &mut Rng, ask: Ask) -> Option<Grid> {
     use Shape::*;
-    let mut g = bare_walls(rng, RoomKind::Trap, ask, &[Chamber, Gallery, Round, Cell, Court], (13, 10), (22, 16))?;
-    let pitch = rng.int(3, 5);
-    let mut x = rng.int(3, 5);
+    let mut g = bare_walls(rng, RoomKind::Trap, ask, &[Chamber, Gallery, Round, Cell, Court], (15, 13), (22, 18))?;
+    let pitch = rng.int(2, 3);
+    let mut x = rng.int(2, 3);
     let mut low = rng.chance(0.5);
     let mut count = 0;
     while x < g.w - 2 {
@@ -360,7 +360,7 @@ fn trap(rng: &mut Rng, ask: Ask) -> Option<Grid> {
             for (i, &y) in span.iter().enumerate() {
                 // Keep the crossing open for someone walking between doors. Two adjacent darts can fire
                 // on the same foot while it is still recovering from the first wound.
-                if i.abs_diff(gap) <= 1 || (y - g.h / 2).abs() <= 1 || rng.chance(GONE) { continue; }
+                if i == gap || (y - g.h / 2).abs() <= 1 || rng.chance(GONE) { continue; }
                 if c == b'd' && g.at(x, y - 1) == c { continue; }
                 g.put(x, y, c);
                 count += 1;

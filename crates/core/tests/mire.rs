@@ -1,9 +1,7 @@
 //! Sand gone quick under somebody: how fast it takes them, how long they have, and that there is always a way out.
 
-use gem_core::map::MobKind;
 use gem_core::*;
-use gem_core::tries::{Aim, Put};
-use gem_matter::{Figure, Stuff, V};
+use gem_matter::{Figure, Stuff};
 
 /// A pit five tiles wide and two deep, full of sand up to near its rim, and water that wells up under all of it. The player beside it.
 fn pit() -> World {
@@ -66,11 +64,11 @@ fn some_steps_and_a_rest_lead_out_of_the_middle_of_it_without_harm() { leads_out
 #[test]
 fn it_holds_nobody_for_good_in_full_plates() {
     let iron = |f: Figure| gem_matter::plan(f).slots.iter().filter(|s| s.worn).map(|s| s.stuff.weighs()).sum::<f32>();
-    let suit = Figure::ALL.into_iter().max_by(|a, b| iron(*a).total_cmp(&iron(*b))).expect("somebody wears iron");
+    let suit = Figure::ALL.iter().copied().max_by(|a, b| iron(*a).total_cmp(&iron(*b))).expect("somebody wears iron");
     let mut w = pit();
     let bare = w.player.heft(w.delver);
-    w.lab_suit(suit);
-    w.player.weapons = Weapon::ALL.to_vec();
+    w.lab_wear_suit(suit);
+    w.player.weapons = Weapon::ALL.iter().copied().filter(|a| *a != Weapon::Found).collect();
     println!("{suit:?}: {:.0} instead of {bare:.0}", w.player.heft(w.delver));
     assert!(w.player.heft(w.delver) > 1.2 * bare);
     println!("out after {} s", leads_out(w));
