@@ -503,8 +503,9 @@ fn every_trap_on_a_real_floor_can_be_dealt_with_in_two_ways() {
             }).collect()
         };
         let bare = stood(&mut whole.clone());
-        // After the stone sets the bows off, every dart must have landed and every fuse burnt down.
-        let stone = { let mut w = whole.clone(); for t in &traps { heap(&mut w, Stuff::Stone, t.1, t.2, 60); } pin(&mut w, 2. + tuning::BOMB_FUSE, Ev::Kill); hangs_still(&mut w); stood(&mut w) };
+        // Stone fires the bows too. After the last fuse burns, falling counterweights and broken bows
+        // can still strike a guard on a different plate. Let them land as in the bomb trial.
+        let stone = { let mut w = whole.clone(); for t in &traps { heap(&mut w, Stuff::Stone, t.1, t.2, 60); } pin(&mut w, 2. + tuning::BOMB_FUSE, Ev::Kill); settle(&mut w); hangs_still(&mut w); stood(&mut w) };
         // A bomb fells pillars too: nobody is set down until those have landed.
         let bomb = { let mut w = whole.clone(); for t in &traps { w.lab_bomb(t.1 + 0.2, t.2); } pin(&mut w, 4.5, Ev::Boom); settle(&mut w); hangs_still(&mut w); let up = stood(&mut w); traps.iter().zip(up).map(|(t, up)| up && w.floor.things[t.0].state == DEAD).collect::<Vec<_>>() };
         for t in traps.iter().step_by(3) {
