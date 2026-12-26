@@ -26,6 +26,7 @@ pub mod burning;
 pub mod codex;
 pub mod cages;
 pub mod changes;
+mod courses;
 pub mod craft;
 pub mod crown;
 pub mod data;

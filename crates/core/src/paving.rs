@@ -9,6 +9,7 @@ use gem_matter::same::Alike;
 use crate::heights::Steps;
 use crate::map::{Biome, Floor, Room, RoomKind, ThingKind, Tile, holds_roof};
 use crate::place::{Purpose, Shape};
+use crate::courses::{course, no_wood, roofed};
 use crate::tuning::paving::*;
 use gem_matter::Stuff;
 use gem_matter::blocks::{self, One, PART, Sort};
@@ -40,14 +41,16 @@ pub struct Bed { pub from: [i32; 2], pub to: [i32; 2], pub up: i32, /// How much
     pub worn: i32, pub thick: i32, pub of: Stuff, pub beam: bool, pub cut: Cut, pub still: Still, /// Which side of the plan its length is along, if it is of wood.
     pub along: u8, /// Rain comes down on it, and has for as long as it has lain there.
     pub open: bool,
+    /// What it is off the shelf, if it is from there.
+    pub sort: Option<Sort>,
     /// It is this one, whichever tile was asked: no two on a floor have the same.
     pub id: u32 }
 impl Bed {
     pub fn holds(&self, u: i32, v: i32) -> bool { u >= self.from[0] && u < self.to[0] && v >= self.from[1] && v < self.to[1] }
-    /// Which one off the shelf lies in this bed, if it came from there.
+    /// Which one of its sort it is.
     pub fn one(&self) -> Option<One> {
         let (k, long) = (self.along as usize, |k: usize| (self.to[k] - self.from[k]) * PART);
-        (self.of == Stuff::Wood && !self.beam).then(|| Sort::Board.one(self.id, [self.from[0], self.from[1], 0], Some([long(k), long(1 - k), self.thick * PART])))
+        self.sort.map(|s| s.one(self.id, [self.from[0], self.from[1], 0], Some([long(k), long(1 - k), self.thick * PART])))
     }
 }
 /// What is seen of one grain: how high its face is in quarters, of what it is, and whose. None: a joint. Its colour is its stuff's; whatever
@@ -55,17 +58,17 @@ impl Bed {
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub struct Grain { pub high: i8, /// How light or dark the rock is there, in quarters of a step: see `rock`.
     pub tone: i8, pub of: Option<(u32, Stuff)> }
-const GAP: Grain = Grain { high: -JOINT as i8, tone: 0, of: None };
+pub(crate) const GAP: Grain = Grain { high: -JOINT as i8, tone: 0, of: None };
 /// Where a round stone is not, and one sees past it.
 const NOTHING: Grain = Grain { high: i8::MIN, tone: 0, of: None };
 
-fn hash(a: i32, b: i32, c: i32, salt: u32) -> u32 {
+pub(crate) fn hash(a: i32, b: i32, c: i32, salt: u32) -> u32 {
     let mut x = (a as u32).wrapping_mul(0x9e37_79b1) ^ (b as u32).wrapping_mul(0x85eb_ca77).rotate_left(9) ^ (c as u32).wrapping_mul(0xc2b2_ae3d).rotate_left(17) ^ salt.wrapping_mul(0x27d4_eb2f);
     x = (x ^ x >> 15).wrapping_mul(0x2c1b_3c6d);
     x = (x ^ x >> 12).wrapping_mul(0x297a_2d39);
     x ^ x >> 15
 }
-fn within(k: u32, n: i32) -> i32 { (((k >> 8) as u64 * n as u64) >> 24) as i32 }
+pub(crate) fn within(k: u32, n: i32) -> i32 { (((k >> 8) as u64 * n as u64) >> 24) as i32 }
 
 /// What was built where it stands, and is walked round.
 fn in_the_way(k: ThingKind) -> bool {
@@ -74,8 +77,8 @@ fn in_the_way(k: ThingKind) -> bool {
 }
 
 /// Whose floor it is, and which way it was laid: rows go along the longer side. Everything in here has the row's way first.
-pub struct Lay<'a> { f: &'a Floor, room: Option<usize>, turned: bool, salt: u32, roof: bool, way: Way, /// Whose way of building it is.
-    look: Biome, /// The ways from each doorway to every other, from corner to corner, in grains of the floor, for that is where feet go.
+pub struct Lay<'a> { f: &'a Floor, room: Option<usize>, turned: bool, pub(crate) salt: u32, roof: bool, way: Way, /// Whose way of building it is.
+    pub(crate) look: Biome, /// The ways from each doorway to every other, from corner to corner, in grains of the floor, for that is where feet go.
     ways: std::cell::OnceCell<Vec<Vec<[i32; 2]>>>, /// Where beams go from what holds the roof, by the middle of their tiles.
     posts: Vec<[i32; 2]>, /// What `level` said of each tile of the floor, for it is asked over and over: 0 not yet, 1 none, and else 2 with the level over it.
     known: Vec<std::cell::Cell<i64>>, /// The tiles whose stone is held by nothing, and whether it is cracked.
@@ -90,13 +93,13 @@ impl<'a> Lay<'a> {
         let Ok(room) = usize::try_from(f.room_at[i]) else {
             // Nobody's room: a passage, and its rows go along it.
             let look = f.near_at(i);
-            if !told(look) { return None; }
-            let fine = f.depth >= DEEP && look != Biome::Timber;
+            if !LAID.contains(&look) { return None; }
+            let fine = f.depth >= DEEP && look != Biome::Timber || no_wood(look);
             let lay = Lay { f, room: None, turned: f.goes_down(x, y)?, salt: f.seed ^ f.depth << 24 ^ 0xffff00 ^ roof as u32, roof, way: if fine { Way::Ribs } else { Way::Joists }, look, ways: Default::default(), loose: Default::default(), posts: vec![], known: vec![Default::default(); f.tiles.len()] };
             return lay.level(lay.turn([x, y])).is_some().then_some(lay);
         };
         let m = f.rooms.get(room)?;
-        if !told(m.biome) || f.site(room).shape == Shape::Cave { return None; }
+        if !LAID.contains(&m.biome) || f.site(room).shape == Shape::Cave { return None; }
         let mut lay = Lay { f, room: Some(room), turned: m.h > m.w, salt: f.seed ^ f.depth << 24 ^ (room as u32) << 8 ^ roof as u32, roof, way: Way::Joists, look: m.biome, ways: Default::default(), loose: Default::default(), posts: vec![], known: vec![Default::default(); f.tiles.len()] };
         if roof {
             lay.way = f.roof_way(room);
@@ -107,7 +110,7 @@ impl<'a> Lay<'a> {
     }
     /// The stones that reach over a tile, and what one sees of them. None for one of another room.
     pub fn beds(&self, x: i32, y: i32) -> Vec<Bed> { let t = self.turn([x, y]); if self.level(t).is_none() { vec![] } else if self.roof { self.overhead(t) } else { self.floor(t) } }
-    pub fn seen(&self, x: i32, y: i32) -> Vec<Grain> { page(&self.beds(x, y), x, y) }
+    pub fn seen(&self, x: i32, y: i32) -> Vec<Grain> { page(self, &self.beds(x, y), x, y) }
     /// Whose way of building it is.
     pub fn look(&self) -> Biome { self.look }
     /// Whether a tile was laid by whoever laid this.
@@ -130,15 +133,24 @@ impl<'a> Lay<'a> {
     fn turn(&self, p: [i32; 2]) -> [i32; 2] { if self.turned { [p[1], p[0]] } else { p } }
     /// How high the floor or the roof of a tile is, and which way steps go up in it, all in one number; if it is one of this room's and was laid. Stones lie on
     /// one level only.
-    fn level(&self, t: [i32; 2]) -> Option<i32> {
+    pub(crate) fn level(&self, t: [i32; 2]) -> Option<i32> {
         let ([x, y], f) = (self.turn(t), self.f);
         if x < 0 || y < 0 || x >= f.w || y >= f.h { return None; }
         let i = (y * f.w + x) as usize;
         match self.known[i].get() { 0 => {} 1 => return None, k => return Some((k >> 2) as i32) }
-        let l = self.level_at(x, y, i);
+        // A grate has its own frame, and whatever else is laid there ends at it.
+        let l = self.level_at(x, y, i).map(|l| l * 2 + (!self.roof && self.grated(t, |t| self.even(t))) as i32);
         self.known[i].set(l.map_or(1, |l| (l as i64) << 2 | 2));
         l
     }
+    fn even(&self, t: [i32; 2]) -> Option<i32> {
+        let ([x, y], f) = (self.turn(t), self.f);
+        if x < 0 || y < 0 || x >= f.w || y >= f.h { return None; }
+        let i = (y * f.w + x) as usize;
+        self.level_at(x, y, i).filter(|_| f.steps_in(i).is_none())
+    }
+    /// Whether a grate is let in there.
+    pub(crate) fn grate(&self, t: [i32; 2]) -> bool { self.level(t).is_some_and(|l| l & 1 == 1) }
     fn level_at(&self, x: i32, y: i32, i: usize) -> Option<i32> {
         let f = self.f;
         match self.room { Some(r) => if f.room_at[i] != r as i16 { return None; }, None => if f.goes_down(x, y) != Some(self.turned) { return None; } }
@@ -189,7 +201,7 @@ impl<'a> Lay<'a> {
         all.windows(2).filter(|p| p[1] > x * TILE && p[0] < (x + 1) * TILE).map(|p| (p[0], p[1])).collect()
     }
     /// What of a stone lies on this tile's level: all of it that is not cut off by a wall or a kerb. If that is not square, each row of tiles has its own piece.
-    fn cut(&self, from: [i32; 2], to: [i32; 2], t: [i32; 2]) -> Option<([i32; 2], [i32; 2])> {
+    pub(crate) fn cut(&self, from: [i32; 2], to: [i32; 2], t: [i32; 2]) -> Option<([i32; 2], [i32; 2])> {
         let own = self.level(t)?;
         let (x0, x1, y0, y1) = (from[0].div_euclid(TILE), (to[0] - 1).div_euclid(TILE), from[1].div_euclid(TILE), (to[1] - 1).div_euclid(TILE));
         let run = |y: i32| -> Option<(i32, i32)> {
@@ -205,7 +217,7 @@ impl<'a> Lay<'a> {
         while low < y1 && run(low + 1) == Some(mine) { low += 1; }
         Some(([from[0].larger(mine.0 * TILE), from[1].larger(top * TILE)], [to[0].smaller((mine.1 + 1) * TILE), to[1].smaller((low + 1) * TILE)]))
     }
-    fn bed(&self, (from, to): ([i32; 2], [i32; 2]), up: impl Fn(u32) -> i32, thick: i32, of: Stuff, cut: Cut) -> Bed {
+    pub(crate) fn bed(&self, (from, to): ([i32; 2], [i32; 2]), up: impl Fn(u32) -> i32, thick: i32, of: Stuff, cut: Cut) -> Bed {
         let beam = cut != Cut::Flat;
         let (a, b) = (self.turn(from), self.turn(to));
         let id = (beam as u32) << 31 | matches!(cut, Cut::Along(1)) as u32 * (1 << 30) | (a[1] as u32) << 15 | a[0] as u32;
@@ -218,8 +230,9 @@ impl<'a> Lay<'a> {
         let thin = !self.roof && !beam && thick == THICK.0;
         let soft = rock(within(hash(id as i32, 7, 0, 95), QUARRY));
         let wood = self.look == Biome::Timber && !self.roof && !beam;
+        let sort = (of == Stuff::Wood && !beam).then_some(Sort::Board);
         let still = if wood { rots(hash(id as i32, 8, 0, 95), worn, long) } else { match thin && (worn > 0 || long * 10 > short * SLENDER) { true if worn > 0 && soft <= CRUMBLES => Still::Gone, true if soft < 1 => Still::Cracked, _ => Still::Whole } };
-        Bed { from: a, to: b, up, worn, thick, of, beam, cut, still, open, along: self.turned as u8, id }
+        Bed { from: a, to: b, up, worn, thick, of, beam, cut, still, open, sort, along: self.turned as u8, id }
     }
 
     /// How far a flag was laid up or down. Most are nearly even.
@@ -269,12 +282,14 @@ impl<'a> Lay<'a> {
         if let Some(cracked) = self.loose((at[1] * self.f.w + at[0]) as usize) {
             let hangs = |up: i32| (up.smaller(0) - HANGS).larger(-LOW + DROPS);
             let still = if cracked { Still::Broken } else { Still::Loose };
-            // Of a wooden floor it is the ends of a few boards, and the bearers under them are gone.
+            // Of a wooden floor it is the ends of a few boards, and the bearers under them are gone; of one laid in courses, what lies there of them.
             if self.look == Biome::Timber { return self.boards(t).into_iter().filter(|b| !b.beam).map(|b| Bed { up: hangs(b.up), still, ..b }).collect(); }
+            if let Some(c) = course(self.look) { return self.coursed(t, c).into_iter().map(|b| Bed { up: hangs(b.up), still, ..b }).collect(); }
             let own = self.bed((t.map(|k| k * TILE), t.map(|k| (k + 1) * TILE)), |whim| hangs(Self::lies(whim)), THICK.0, Stuff::Stone, Cut::Flat);
             return vec![Bed { still, ..own }];
         }
         if self.look == Biome::Timber { return self.boards(t); }
+        if let Some(c) = course(self.look) { return self.coursed(t, c); }
         let lift = t[1].div_euclid(2);
         let mut all = vec![];
         for i in 0..self.row(lift, 0).2 {
@@ -409,13 +424,20 @@ impl<'a> Lay<'a> {
         let lines = [self.lines(0, t[0]), self.lines(1, t[1])];
         let mut all = vec![];
         for l in lines[0].windows(2).filter(|l| l[1] > t[0] * TILE && l[0] < (t[0] + 1) * TILE) {
-            let wood = self.look == Biome::Timber;
-            let all_rows = if wood { BOARDS } else { ROWS };
+            let (wood, tiles) = (self.look == Biome::Timber, self.look == Biome::Cistern);
+            let (all_rows, pitch) = if wood { (BOARDS, i32::MAX) } else if tiles { (&[TILES.rows][..], TILES.pitch) } else { (ROWS, i32::MAX) };
             let splits = all_rows[within(hash(lift, l[0], 1, self.salt ^ 0x52), all_rows.len() as i32) as usize];
             let mut v = lift * LIFT;
             for (k, broad) in splits.iter().enumerate() {
-                if v + broad > t[1] * TILE && v < (t[1] + 1) * TILE && let Some(cut) = self.cut([l[0], v], [l[1], v + broad], t) {
-                    all.push(self.bed(cut, |whim| within(whim, SAGS + 1), if wood { BOARD } else { THICK.0 + within(hash(l[0], lift, k as i32, self.salt), THICK.1 - THICK.0 + 1) }, if wood { Stuff::Wood } else { Stuff::Stone }, Cut::Flat));
+                let mut u = l[0];
+                while v + broad > t[1] * TILE && v < (t[1] + 1) * TILE && u < l[1] {
+                    let to = l[1].smaller(u.saturating_add(pitch));
+                    if to > t[0] * TILE && u < (t[0] + 1) * TILE && let Some(cut) = self.cut([u, v], [to, v + broad], t) {
+                        let mut b = self.bed(cut, |whim| within(whim, SAGS + 1), if wood || tiles { BOARD } else { THICK.0 + within(hash(l[0], lift, k as i32, self.salt), THICK.1 - THICK.0 + 1) }, roofed(self.look).0, Cut::Flat);
+                        if tiles { b.sort = Some(Sort::Tile); }
+                        all.push(b);
+                    }
+                    u = to;
                 }
                 v += broad;
             }
@@ -433,7 +455,7 @@ impl<'a> Lay<'a> {
                 while (b + 1) * TILE < q && same(b + 1) { b += 1; }
                 let (mut from, mut to) = ([at - broad / 2; 2], [at + broad / 2; 2]);
                 (from[run], to[run]) = (p.larger(a * TILE), q.smaller((b + 1) * TILE));
-                all.push(self.bed((from, to), |_| deep * 4, deep, if self.way == Way::Joists { Stuff::Wood } else { Stuff::Stone }, Cut::Along(run as u8)));
+                all.push(self.bed((from, to), |_| deep * 4, deep, if self.way == Way::Joists { Stuff::Wood } else { roofed(self.look).1 }, Cut::Along(run as u8)));
             };
             if self.way == Way::Joists { lay(i32::MIN / 2, i32::MAX / 2); continue; }
             // Of stone it is as many wedges as it takes from boss to boss.
@@ -450,7 +472,7 @@ impl<'a> Lay<'a> {
         if self.way != Way::Joists { for x in &lines[0] { for y in &lines[1] {
             let ([a, b], half) = ([x, y], BOSS / 2);
             if (0..2).any(|k| [*a, *b][k] + half <= t[k] * TILE || [*a, *b][k] - half >= (t[k] + 1) * TILE) { continue; }
-            if let Some(deep) = self.boss(*x, *y, own) { all.push(self.bed(([a - half, b - half], [a + half, b + half]), |_| deep * 4, deep, Stuff::Stone, Cut::Boss)); }
+            if let Some(deep) = self.boss(*x, *y, own) { all.push(self.bed(([a - half, b - half], [a + half, b + half]), |_| deep * 4, deep, roofed(self.look).1, Cut::Boss)); }
         } } }
         all
     }
@@ -472,8 +494,6 @@ fn rock(deep: i32) -> i32 {
     static ALL: std::sync::OnceLock<Vec<i8>> = std::sync::OnceLock::new();
     ALL.get_or_init(|| (0..QUARRY).map(|d| blocks::bedded(d, THIN.0, THIN.1, BEDS) as i8).collect())[deep.rem_euclid(QUARRY) as usize] as i32
 }
-/// The looks whose floors and roofs are told of here, piece by piece.
-fn told(b: Biome) -> bool { matches!(b, Biome::Stone | Biome::Timber) }
 /// How far up or down one lies, by how many of a thousand do.
 fn lay_out(of: &[(i32, i32)], whim: u32) -> i32 { let r = within(whim, 1000); of.iter().find(|o| r < o.0).map_or(0, |o| o.1) }
 /// A board splits along its grain, and most where feet go; and a short one that they went over may have been trodden through.
@@ -512,8 +532,9 @@ fn board(b: &Bed, one: &One, u: i32, v: i32) -> Grain {
 /// A grain of a face. How high it is comes of what was done to the stone: a joint all round, a rim worn round, corners off, a face
 /// dressed a little out of true with the strokes of the chisel in it, until feet have rubbed them off, and pits where the rock is soft.
 /// `dice`: what was thrown for the whole stone, once for all its grains.
-fn seen(b: &Bed, one: Option<&One>, dice: &[u32; DICE], u: i32, v: i32) -> Grain {
-    if let Some(o) = one { return board(b, o, u, v); }
+fn seen(lay: &Lay, b: &Bed, one: Option<&One>, dice: &[u32; DICE], u: i32, v: i32) -> Grain {
+    if let Some(o) = one { return if b.sort == Some(Sort::Board) { board(b, o, u, v) } else { crate::courses::small(lay.look, b, o, u, v) }; }
+    if b.of == Stuff::Iron && b.cut == Cut::Flat { return if lay.roof && !crate::courses::vent(b) { crate::courses::plate(b, u, v) } else { crate::courses::grate(lay.look, b, u, v) }; }
     let of = Some((b.id, b.of));
     if b.beam && b.of == Stuff::Wood { return Grain { high: b.up as i8, tone: 0, of }; }
     let die = |k: i32, n: i32| within(dice[k as usize], n);
@@ -622,7 +643,7 @@ impl Floor {
             (RoomKind::Treasure | RoomKind::Shop | RoomKind::Vault, _) | (_, Purpose::Armoury | Purpose::Archive | Purpose::Refectory | Purpose::Market) => 1,
             _ => 0,
         } + (self.depth >= DEEP) as i32;
-        match fine { 0 => Way::Joists, 1 => Way::Ribs, _ if m.w.smaller(m.h) > REACHES => Way::Ribs, _ => Way::Vault }
+        match fine.larger(no_wood(m.biome) as i32) { 0 => Way::Joists, 1 => Way::Ribs, _ if m.w.smaller(m.h) > REACHES => Way::Ribs, _ => Way::Vault }
     }
     /// Whether a passage goes down the plan at a tile rather than across it, by where it is longer. None where there is no passage.
     pub fn goes_down(&self, x: i32, y: i32) -> Option<bool> {
@@ -634,24 +655,26 @@ impl Floor {
     /// The same with whose way of building it is there. Only what goes one way and was built in one is one passage.
     pub fn passage(&self, x: i32, y: i32) -> Option<(bool, Biome)> { self.goes_down(x, y).map(|d| (d, self.near_at((y * self.w + x) as usize))) }
     /// The floor or the roof of the room a tile is in, for whoever wants more than one tile of it; or of the passage, and then it knows only those tiles
-    /// where that goes the same way. None where nobody laid any: caves, water, doorways, and all that is not built of stone or wood so far.
+    /// where that goes the same way. None where nobody laid any: caves, water and doorways.
     pub fn laid(&self, x: i32, y: i32, roof: bool) -> Option<Lay<'_>> { Lay::of(self, x, y, roof) }
     /// The flags that reach over a tile, each whole.
     pub fn flags(&self, x: i32, y: i32) -> Vec<Bed> { self.laid(x, y, false).map_or(vec![], |l| l.beds(x, y)) }
     /// The slabs and whatever bears them over a tile, each whole.
     pub fn overhead(&self, x: i32, y: i32) -> Vec<Bed> { self.laid(x, y, true).map_or(vec![], |l| l.beds(x, y)) }
     /// What one sees of a tile's floor, grain by grain, row by row; empty where it was not laid.
-    pub fn flags_seen(&self, x: i32, y: i32) -> Vec<Grain> { page(&self.flags(x, y), x, y) }
+    pub fn flags_seen(&self, x: i32, y: i32) -> Vec<Grain> { self.laid(x, y, false).map_or(vec![], |l| l.seen(x, y)) }
     /// And of the roof over it, from below: there a higher number is nearer to the eye too.
-    pub fn overhead_seen(&self, x: i32, y: i32) -> Vec<Grain> { page(&self.overhead(x, y), x, y) }
+    pub fn overhead_seen(&self, x: i32, y: i32) -> Vec<Grain> { self.laid(x, y, true).map_or(vec![], |l| l.seen(x, y)) }
 }
-fn page(all: &[Bed], x: i32, y: i32) -> Vec<Grain> {
+fn page(lay: &Lay, all: &[Bed], x: i32, y: i32) -> Vec<Grain> {
     if all.is_empty() { return vec![]; }
     let mut out = vec![NOTHING; (TILE * TILE) as usize];
     let (a, c) = ([x, y].map(|t| t * TILE), [x, y].map(|t| (t + 1) * TILE));
     for (b, one) in all.iter().map(|b| (b, b.one())) { let dice = std::array::from_fn(|k| hash(b.id as i32, k as i32, 0, 95)); for v in b.from[1].larger(a[1])..b.to[1].smaller(c[1]) { for u in b.from[0].larger(a[0])..b.to[0].smaller(c[0]) {
         // What hangs lowest hides what lies on it.
-        let (g, there) = (seen(b, one.as_ref(), &dice, u, v), &mut out[((v - a[1]) * TILE + u - a[0]) as usize]);
+        let g = seen(lay, b, one.as_ref(), &dice, u, v);
+        let g = if lay.look == Biome::Moss && b.of == Stuff::Stone && b.sort.is_none() && !matches!(b.still, Still::Loose | Still::Broken) { crate::courses::grown(b, g, u, v) } else { g };
+        let there = &mut out[((v - a[1]) * TILE + u - a[0]) as usize];
         if g.high > there.high { *there = g; }
     } } }
     for g in &mut out { if *g == NOTHING { *g = GAP; } }

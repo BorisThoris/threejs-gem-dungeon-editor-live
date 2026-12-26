@@ -2334,6 +2334,25 @@ pub mod paving {
     pub const SPLIT: (i32, i32) = (50, 40);
     pub const SPLITS: i32 = 6;
     pub const TRODDEN: i32 = 45;
+    /// The looks whose floors and roofs are laid piece by piece. One that is not in here has its old flat picture.
+    pub const LAID: &[crate::map::Biome] = { use crate::map::Biome::*; &[Timber, Stone, Moss, Cistern, Ember, Bone] };
+    /// Floors of many things of one sort (`courses.rs`): how broad the rows are in two tiles, how far apart joints are in a row, how far one may stray, how
+    /// far every other row is shifted, and how many of a thousand are gone.
+    pub struct Course { pub sort: gem_matter::blocks::Sort, pub rows: &'static [i32], pub pitch: i32, pub stray: i32, pub shift: i32, pub gone: i32 }
+    use gem_matter::blocks::Sort;
+    pub const COBBLES: Course = Course { sort: Sort::Cobble, rows: &[10, 9, 10, 9, 10], pitch: 11, stray: 2, shift: 5, gone: 12 };
+    pub const TILES: Course = Course { sort: Sort::Tile, rows: &[12, 12, 12, 12], pitch: 12, stray: 0, shift: 0, gone: 28 };
+    pub const BRICKS: Course = Course { sort: Sort::Brick, rows: &[12, 12, 12, 12], pitch: 24, stray: 0, shift: 12, gone: 8 };
+    pub const CHIPS: Course = Course { sort: Sort::Tile, rows: &[8, 8, 8, 8, 8, 8], pitch: 9, stray: 2, shift: 4, gone: 30 };
+    /// One tile in so many each way may have a grate; how broad its frame is, how far its bars are apart, and how broad each is.
+    pub const GRATED: i32 = 5;
+    /// Over the flues it is one in so many, and overhead one plate in so many is a grate.
+    pub const FLUES: i32 = 3;
+    pub const VENTS: i32 = 6;
+    pub const GRATE: (i32, i32, i32) = (3, 4, 2);
+    /// How damp it has to be for moss, of a hundred. How far in from the edge of a plate its rivets are, and how far apart.
+    pub const COURSE_MOSS: i32 = 52;
+    pub const RIVET: (i32, i32) = (2, 6);
     /// How much longer than broad a flag is as a rule, the shortest there is, how far a joint keeps from those of the next row, and how often that is tried.
     pub const LONGER: i32 = 7;
     pub const LEAST: i32 = 11;

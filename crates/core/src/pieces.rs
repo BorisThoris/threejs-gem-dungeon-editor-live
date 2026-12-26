@@ -321,8 +321,8 @@ impl Floor {
             let at = if on { me.to[k] } else { me.from[k] };
             (from[k], upto[k]) = (at, at);
             let mut left = vec![(from, upto)];
-            // Where it is let into something deeper it is that which meets the rest.
-            if side != DOWN { for o in near.iter().filter(|o| o.from[2] < me.from[2] && if on { o.from[k] < at && at <= o.to[k] } else { o.from[k] <= at && at < o.to[k] }) {
+            // Where it is let into something deeper it is that which meets the rest; of two as deep as each other the one `piece_at` finds.
+            if side != DOWN { for o in near.iter().filter(|o| (o.from[2], o.id) < (me.from[2], me.id) && if on { o.from[k] < at && at <= o.to[k] } else { o.from[k] <= at && at < o.to[k] }) {
                 let (mut a, mut b) = (o.from, o.to);
                 (a[k], b[k]) = (at, at);
                 left = left.into_iter().flat_map(|l| without(l, (a, b), k)).collect();

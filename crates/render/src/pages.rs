@@ -114,12 +114,15 @@ pub struct Pages { was: Vec<Was>, of: HashMap<(bool, i32, i32), u32>, /// Where 
     pub fresh: Vec<Part>, pub all: Vec<Part> }
 
 /// What a grain on the page may be, and how much lighter than its tone.
-const KINDS: [(Of, f32); 8] = [(Of::Stone, 0.), (Of::Wood, 0.), (Of::Iron, 0.), (Of::Earth, 0.), (Of::Slime, 0.), (Of::Dark, -0.6), (Of::Mortar, -0.6), (Of::Wood, -OVERHEAD)];
+const KINDS: [(Of, f32); 15] = [(Of::Stone, 0.), (Of::Wood, 0.), (Of::Iron, 0.), (Of::Earth, 0.), (Of::Slime, 0.), (Of::Dark, -0.6), (Of::Mortar, -0.6), (Of::Wood, -OVERHEAD),
+    (Of::Tile, 0.), (Of::Brick, 0.), (Of::Bone, 0.), (Of::Mortar, 0.), (Of::Soot, 0.), (Of::Glow, 0.), (Of::Pale, 0.)];
 /// One of those, and its tone and height in quarters.
 #[derive(Clone, Copy)]
 struct Dot { kind: u8, tone: i8, high: i8 }
-fn of(g: &Grain, roof: bool) -> Dot {
-    let kind = match g.of { Some((_, s)) => match s { Stuff::Wood => if roof { 7 } else { 1 }, Stuff::Iron => 2, Stuff::Earth => 3, Stuff::Creeper => 4, _ => 0 }, None => if g.tone as i32 <= -DARK { 5 } else { 6 } };
+fn of(g: &Grain, roof: bool, look: Biome) -> Dot {
+    let kind = match g.of { Some((_, s)) => match s { Stuff::Wood => if roof { 7 } else { 1 }, Stuff::Iron => 2, Stuff::Earth => 3, Stuff::Creeper => 4,
+        Stuff::Brick if look == Biome::Cistern => 8, Stuff::Brick => 9, Stuff::Bone => 10, Stuff::Lime => 11, Stuff::Ash => 12,
+        Stuff::Ember => 13, _ if matches!(look, Biome::Cistern | Biome::Bone) => 14, _ => 0 }, None => if g.tone as i32 <= -DARK { 5 } else { 6 } };
     Dot { kind, tone: g.tone, high: g.high }
 }
 /// How a lean is written, and how much a grain leans for so many quarters that one side of it is higher than the other, each no more than 12 from its own.
@@ -362,7 +365,7 @@ impl Pages {
         if !tiles.iter().any(|t| f.laid(t.0, t.1, roof).is_some()) { return None; }
         let (w, h) = (block.size.0 * N, block.size.1 * N);
         // Where nobody laid any it is as deep as a joint, for the smaller copies take in what is beside them.
-        let none = of(&Grain { high: -JOINT as i8, tone: 0, of: None }, roof);
+        let none = of(&Grain { high: -JOINT as i8, tone: 0, of: None }, roof, Biome::Stone);
         let mut left = vec![vec![]; block.size.1];
         for (x, y) in tiles {
             let (a, b) = (x - block.from.0, y - block.from.1);
@@ -399,7 +402,7 @@ impl Pages {
         let (a, b, w) = ((x - l.block.from.0) as usize, (y - l.block.from.1) as usize, l.block.size.0 * N);
         let Some(lay) = lays.get(&f.room_at[(y * f.w + x) as usize]) else { return };
         for (k, g) in lay.seen(x, y).iter().enumerate() {
-            let (u, v, g) = (a * N + k % N, b * N + k / N, of(g, l.roof));
+            let (u, v, g) = (a * N + k % N, b * N + k / N, of(g, l.roof, lay.look()));
             l.all[v * w + u] = g;
             l.high[(v + ROUND) * (w + 2 * ROUND) + u + ROUND] = g.high as i16;
         }
