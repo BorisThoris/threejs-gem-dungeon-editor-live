@@ -310,13 +310,13 @@ impl Hands {
             use gem_core::tuning::guard::*;
             let drawn = (act_t / p.charge_time()).min(1.);
             if drawn < 0.3 { (Do::Attack, (act_t / info.windup).min(DRAWN) * 3. / 7.) }
-            else { (Do::Open, smooth(drawn) * DRAWN * 3. / 7.) }
+            else { (Do::Charge, smooth(drawn) * DRAWN * 3. / 7.) }
         } else if weapon == Weapon::Bailiff && p.arms.load > 0. { (Do::Open, 1. - p.arms.load / arms::LOAD) }
         else if weapon == Weapon::Maul && p.arms.wedged { (Do::Kneel, 1.) }
         else if time < self.lever { (Do::Rise, 1. - (self.lever - time) / arms::LEVER) }
         else if weapon == Weapon::Greatsword && p.act == Act::Kick { (Do::Attack, (p.act_t / kick::WINDUP * 3. / 7.).min(1.)) }
         else if t >= whole { (Do::Idle, 0.) }
-        else if gun && !p.arms.heavy {
+        else if gun && !p.arms.heavy() {
             let shot = t - wind;
             let kick = span(f, Do::Attack).0;
             if shot < 0. && weapon == Weapon::Surveyor && p.arms.steadied { (Do::Carry, (t / wind).min(0.999)) }
@@ -341,7 +341,7 @@ impl Hands {
         let tilt = draw_tilt + settled * (sway.1 * 0.003 - breath * 0.018) - rest * 0.30;
         let view = cam;
         let cam = &view.turned(p.swing.lean.0 * goes + turn, p.swing.lean.1 * goes + tilt);
-        let u = if matches!(act, Do::Attack | Do::Open | Do::Stir | Do::Dive) && !gun && p.swing.bounces() && t > p.swing.met {
+        let u = if matches!(act, Do::Attack | Do::Open | Do::Stir | Do::Dive | Do::Charge) && !gun && p.swing.bounces() && t > p.swing.met {
             // The same way back that it came, fast at first.
             let (met, k) = (if p.swing.met < wind { p.swing.met / wind * 3. / 7. } else { 3. / 7. + (p.swing.met - wind) / recover * 4. / 7. }, ((t - p.swing.met) / (whole - p.swing.met).max(0.1)).min(1.));
             met * (1. - k).powi(3)

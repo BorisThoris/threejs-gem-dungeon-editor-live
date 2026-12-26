@@ -13,9 +13,17 @@ use gem_matter::{Figure, Stuff, V};
 #[derive(Clone, Debug, PartialEq)]
 pub struct Shaft { pub at: V, pub v: V, pub head: u8, pub(crate) left: f32, pub(crate) damage: i32, pub(crate) rune: Option<crate::powers::Rune> }
 crate::pack::pack!(Shaft { at, v, head, left, damage, rune });
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+enum Effort { #[default] Light, Special, Charged }
+impl crate::pack::Pack for Effort {
+    fn put(&self, out: &mut crate::pack::Out) { out.byte(*self as u8); }
+    fn get(input: &mut crate::pack::In) -> Option<Self> { [Self::Light, Self::Special, Self::Charged].get(input.byte()? as usize).copied() }
+    // Old light and heavy strikes already occupy byte values zero and one.
+    fn shape(s: &mut crate::pack::Shape) { <bool as crate::pack::Pack>::shape(s); }
+}
 #[derive(Clone, Default, Debug, PartialEq)]
 pub struct Arms {
-    pub steadied: bool, pub heavy: bool, pub wedged: bool, pub draw: f32, pub loaded: u8, pub casting: bool,
+    pub steadied: bool, heavy: Effort, pub wedged: bool, pub draw: f32, pub loaded: u8, pub casting: bool,
     pub kit: u8, pub head: u8, pub arrows: u8, pub stone: bool, pub conserve: bool,
     pub heard: Option<(f32, f32)>, pub clamp: Option<usize>, pub shutter: bool, pub braced: Option<usize>, pub device: u8, pub bulbs: [u8; 3], pub lining: u8, pub load: f32,
     pub shot: Vec<Shaft>, pub held: bool, pub pressed: bool, pub queued: bool,
@@ -31,7 +39,8 @@ impl Player {
     pub fn blow_motion(&self, weapon: Weapon) -> gem_matter::Act {
         use gem_matter::Act;
         if weapon.info().balls > 0 || self.arms.casting { Act::Cast }
-        else if self.arms.heavy { Act::Open }
+        else if self.arms.charged() { Act::Charge }
+        else if self.arms.special() { Act::Open }
         else if self.arms.beat == 2 { Act::Stir }
         else if self.arms.beat == 3 && matches!(weapon, Greatsword | Maul) { Act::Dive }
         else if self.arms.beat == 3 && weapon == Bill { Act::Open }
@@ -39,11 +48,16 @@ impl Player {
     }
     pub(crate) fn points_first(&self) -> bool {
         let w = self.weapon;
+        if self.arms.charged() { return charge(self.gear.like(w)).point; }
         if follow(w, self.arms.beat).is_some() { return self.arms.beat == 3 && matches!(w, Knife | Spear | Pick); }
-        matches!(w, Knife | Spear | Pick) || w == Sword && self.arms.heavy || w == Greatsword && (!self.arms.heavy || self.arms.quick)
+        matches!(w, Knife | Spear | Pick) || w == Sword && self.arms.special() || w == Greatsword && (!self.arms.special() || self.arms.quick)
     }
     pub(crate) fn stroke_span(&self) -> (f32, f32, i32) {
-        if self.arms.heavy {
+        if self.arms.charged() {
+            let w = self.working_arm();
+            let c = charge(self.gear.like(self.weapon));
+            (w.reach * CHARGE_REACH, c.arc * self.handling().arc, w.damage + c.harm)
+        } else if self.arms.special() {
             let (_, _, reach, arc, damage) = stroke(self.weapon);
             let shape = self.handling();
             (reach * shape.reach + self.gear.purchase_reach(self.weapon), arc * shape.arc, (damage + shape.damage).max(1))
@@ -54,7 +68,8 @@ impl Player {
     }
     pub fn swing_times(&self) -> (f32, f32) {
         let w = self.working_arm();
-        let (start, end) = if self.arms.heavy { let (a, b, ..) = stroke(self.weapon); (a * self.handling().windup, b * self.handling().recovery) }
+        let (start, end) = if self.arms.charged() { (w.windup * CHARGE_WIND + CHARGE_SET, w.recovery * CHARGE_RETURN) }
+        else if self.arms.special() { let (a, b, ..) = stroke(self.weapon); (a * self.handling().windup, b * self.handling().recovery) }
         else if self.arms.quick { (w.windup * 0.5, w.recovery) }
         else { (w.windup, w.recovery) };
         (start, end * self.gear.recovery(self.weapon))
@@ -71,9 +86,13 @@ impl Player {
     }
 }
 impl Arms {
+    pub fn heavy(&self) -> bool { self.heavy != Effort::Light }
+    pub fn charged(&self) -> bool { self.heavy == Effort::Charged }
+    pub(crate) fn special(&self) -> bool { self.heavy == Effort::Special }
+
     pub fn clear_grip(&mut self) {
         self.beat = 0; self.taps = 0; self.rang = false;
-        self.steadied = false; self.heavy = false; self.casting = false; self.wedged = false; self.draw = 0.; self.load = 0.; self.queued = false;
+        self.steadied = false; self.heavy = Effort::Light; self.casting = false; self.wedged = false; self.draw = 0.; self.load = 0.; self.queued = false;
         self.counter = 0.; self.pull = false; self.quick = false; self.primed = false;
     }
     /// A wall gives nothing back to go on from. Without this a chain is a cheaper way through every wall.
@@ -132,7 +151,7 @@ impl World {
         (p.arms.held, p.arms.pressed) = (i.heavy || i.combat && !i.attack, i.attack);
         if p.act == Act::Hurt || p.act == Act::Dead { p.arms.clear_grip(); return i; }
         // The hand can come back before the weight has passed the shoulder.
-        if i.kick && p.act == Act::Attack && p.arms.heavy && !self.sim.struck && p.act_t < p.swing_times().0 * BACK_OUT {
+        if i.kick && p.act == Act::Attack && p.arms.heavy() && !self.sim.struck && p.act_t < p.swing_times().0 * BACK_OUT {
             p.act = Act::Idle; p.arms.clear_grip();
             p.ready_at = self.time + RECOVER; p.kick_at = p.kick_at.larger(p.ready_at);
             p.gear.loads_until = p.ready_at;
@@ -180,7 +199,7 @@ impl World {
                 i.attack |= hard || p.arms.queued || next;
                 p.arms.primed = false;
                 p.arms.queued = false;
-                p.arms.heavy = hard;
+                p.arms.heavy = if hard && i.combat && input.attack { Effort::Charged } else if hard { Effort::Special } else { Effort::Light };
                 if i.attack {
                     p.arms.rang = false;
                     p.arms.beat = if next { p.arms.beat + 1 } else if chain && clicked && !hard { 1 } else { 0 };

@@ -17,6 +17,30 @@ pub fn stroke(w: Weapon) -> (f32, f32, f32, f32, i32) {
         _ => (0.23, 0.55, 1.35, 46., 1),
     }
 }
+/// A held primary attack carries the weapon through its ordinary line with more commitment.
+pub const CHARGE_REACH: f32 = 1.12;
+pub const CHARGE_WIND: f32 = 1.35;
+pub const CHARGE_SET: f32 = 0.09;
+pub const CHARGE_RETURN: f32 = 1.2;
+pub struct Charged {
+    pub arc: f32, pub harm: i32, pub room: usize, pub point: bool,
+}
+pub fn charge(w: Weapon) -> Charged {
+    let (arc, harm, room, point) = match w {
+        Sword => (72., 1, 2, false),
+        Axe => (76., 1, 2, false),
+        Greatsword => (15., 2, 1, true),
+        Maul => (65., 2, 2, false),
+        Spear => (14., 1, 1, true),
+        Bill => (52., 1, 2, false),
+        Knife => (12., 1, 1, true),
+        Pick => (38., 1, 1, false),
+        Staff => (47., 1, 2, false),
+        Flail => (64., 1, 2, false),
+        _ => (45., 1, 1, false),
+    };
+    Charged { arc, harm, room, point }
+}
 pub const LEVER: f32 = 0.45;
 /// From one click of a gun with no load in it to the next.
 pub const CLICK: f32 = 0.2;

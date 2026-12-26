@@ -49,10 +49,13 @@ impl World {
     /// What the weapon in the player's hand does now, worn as it is.
     pub fn wields(&self) -> Force {
         let (w, g) = (self.player.weapon, &self.player.gear);
-        if w.info().balls > 0 { return if self.player.arms.heavy { Force::BLUNT } else { Force::POINT }; }
-        let arc = if self.player.arms.heavy { crate::tuning::arms::stroke(w).3 } else { w.info().arc };
+        if w.info().balls > 0 { return if self.player.arms.heavy() { Force::BLUNT } else { Force::POINT }; }
+        let point = if self.player.arms.charged() { self.player.points_first() } else {
+            let arc = if self.player.arms.special() { crate::tuning::arms::stroke(w).3 } else { w.info().arc };
+            arc < THRUST
+        };
         let p = plan(arm(w));
-        let f = self.player.found().map(|k| k.force()).or_else(|| force(p, |i| (p.slots[i].zone == Zone::Held && g.there(w, i)).then(|| p.slots[i].stuff), arc < THRUST)).unwrap_or(Force::BLUNT);
+        let f = self.player.found().map(|k| k.force()).or_else(|| force(p, |i| (p.slots[i].zone == Zone::Held && g.there(w, i)).then(|| p.slots[i].stuff), point)).unwrap_or(Force::BLUNT);
         // What is bound over the edge is what lands, and stone is a hammer.
         let hone = g.bound.hone(w);
         Force { weight: f.weight * self.heft() * g.leverage(w), ..f.dulled(if hone.is_some_and(|h| h.blunt) { 0. } else { self.bites() }) }

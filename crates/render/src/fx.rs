@@ -122,6 +122,7 @@ impl Fx {
             Ev::Swing => {
                 // The head goes with the arm.
                 let k = if n as usize == Weapon::Axe as usize { 1. } else { 0.5 };
+                let k = if e.charged_swing() && !cam.calm { 1.3 * k } else { k };
                 cam.recoil(-0.5 * k); cam.knock -= 0.12 * k;
             }
             Ev::Shoot => {

@@ -171,7 +171,7 @@ fn stagger_breaks_both_returns_and_heavy_keeps_its_own_stroke() {
         assert_eq!((w.player.arms.beat,w.player.arms.taps),(0,0));
         wait(&mut w,80);
         tick(&mut w, Input { heavy:true, ..Default::default() });
-        assert!(w.player.arms.heavy);
+        assert!(w.player.arms.heavy());
         assert_eq!(w.player.arms.beat,0);
         let (start,end,..) = gem_core::tuning::arms::stroke(a);
         assert_eq!(w.player.swing_times(),(start,end));

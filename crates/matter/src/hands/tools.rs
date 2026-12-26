@@ -79,7 +79,7 @@ fn flail(m: &mut Model, act: Act, t: f32) {
     // The links furthest from the hand are the last to swing out and the last to return.
     for i in 0..7 {
         let u = (t - i as f32 * 0.016).clamp(0., 1.);
-        let pull = if matches!(act, Act::Attack | Act::Open) { smooth(0.15, 0.40, u) * (1. - smooth(0.50, 0.86, u)) } else { 0. };
+        let pull = if matches!(act, Act::Attack | Act::Open | Act::Charge) { smooth(0.15, 0.40, u) * (1. - smooth(0.50, 0.86, u)) } else { 0. };
         let a = 1.18 + i as f32 * 0.20 - 1.65 * pull;
         let d = v(a.sine(), 0., a.cosine());
         m.turn(STEEL.up(-0.8).thin(), Shape::Ring(0.031, 0.010), at + d * 0.024, pitch(a).then(yaw(i as f32 * FRAC_PI_2)).then(roll(FRAC_PI_2)));
@@ -279,6 +279,7 @@ pub(super) fn held(f: Figure, act: Act, t: f32) -> Hold {
         _ => &SPEAR,
     };
     let mut h = match act {
+        Act::Charge => charged(f, t),
         Act::Open => swing(keys, Act::Attack, t),
         Act::Cast if f == ArmStaff => swing(&SPEAR, Act::Attack, t),
         _ => swing(keys, act, t),

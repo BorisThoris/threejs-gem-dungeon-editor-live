@@ -286,13 +286,15 @@ impl Event {
         }
     }
 
+    pub fn charged_swing(self) -> bool { self.kind == Ev::Swing && self.cells == 1 }
+
     /// Whether a report and its sparks come from the left-hand muzzle.
     pub fn left_shot(self) -> bool { self.kind == Ev::Shoot && self.cells & 1 != 0 }
 }
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Hash, Default)]
 pub enum Ev {
     /// n: 0 walk, 1 run.
-    #[default] Step, Splash, /// n: weapon index.
+    #[default] Step, Splash, /// n: weapon index, cells: 1 for a charge.
     Swing, /// A gun goes off. n: weapon index.
     Shoot, /// A ball lands on wall or furniture, at height `h`.
     Puff, /// The trigger pulled on nothing.

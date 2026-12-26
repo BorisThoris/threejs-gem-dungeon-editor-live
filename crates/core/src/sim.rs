@@ -741,7 +741,7 @@ impl World {
         let free = !matches!(self.player.act, Act::Attack | Act::Kick | Act::Hurt);
         if free && (input.attack && time >= self.player.ready_at || input.kick && time >= self.player.kick_at) {
             let kick = !(input.attack && time >= self.player.ready_at);
-            if !kick && !self.player.arms.heavy && self.player.weapon.info().balls > 0 && !self.player.supplied() {
+            if !kick && !self.player.arms.heavy() && self.player.weapon.info().balls > 0 && !self.player.supplied() {
                 if self.player.charges > 0 { return self.wants_load(); }
                 self.player.ready_at = time + 0.45;
                 self.emit(Ev::DryFire, x, y, 0.);
@@ -761,18 +761,18 @@ impl World {
                     .min_by(|a, b| a.0.against(&b.0));
                 if let Some((_, a)) = near { self.player.face = a; }
             }
-            self.player.arms.steadied = !kick && !self.player.arms.heavy && self.surveyor_rest();
+            self.player.arms.steadied = !kick && !self.player.arms.heavy() && self.surveyor_rest();
             let p = &mut self.player;
             let drawn = if !kick && input.combat {
                 let ready = p.swing_times().0 * crate::tuning::guard::DRAWN;
-                if p.arms.heavy { ready } else { p.act_t.smaller(ready) }
+                if p.arms.heavy() { ready } else { p.act_t.smaller(ready) }
             } else { 0. };
             p.act_t = drawn;
             self.sim.struck = false;
             p.swing = Default::default();
             if kick { p.arms.beat = 0; p.arms.taps = 0; p.arms.rang = false; p.act = Act::Kick; p.kick_at = time + kick::WINDUP + kick::RECOVERY * sore; }
             else { p.act = Act::Attack; let (a, b) = p.swing_times();
-                let delay = if p.arms.heavy || p.arms.quick { a + b * slow } else { p.gear.bound.takes(p.weapon, &p.working_arm(), slow * p.gear.recovery(p.weapon)) };
+                let delay = if p.arms.heavy() || p.arms.quick { a + b * slow } else { p.gear.bound.takes(p.weapon, &p.working_arm(), slow * p.gear.recovery(p.weapon)) };
                 p.ready_at = time + delay - drawn; }
             if !kick { p.gear.loads_until = if p.weapon.info().balls > 0 { p.ready_at } else { 0. }; }
             if kick { self.emit(Ev::KickWindup, x, y, 0.); }
@@ -808,7 +808,7 @@ impl World {
 
     fn special_stroke(&self) -> bool {
         let p = &self.player;
-        p.weapon == Weapon::Bow || p.arms.casting || p.arms.beat >= 2 || p.arms.heavy || p.arms.quick || p.weapon as usize > Weapon::Found as usize && p.weapon.info().balls == 0 || p.weapon.info().balls == 0 && (self.rune_armed() || self.enchant_ready() || p.loot.get(p.weapon).is_some())
+        p.weapon == Weapon::Bow || p.arms.casting || p.arms.beat >= 2 || p.arms.heavy() || p.arms.quick || p.weapon as usize > Weapon::Found as usize && p.weapon.info().balls == 0 || p.weapon.info().balls == 0 && (self.rune_armed() || self.enchant_ready() || p.loot.get(p.weapon).is_some())
     }
     pub(crate) fn strike(&mut self) {
         let p = &self.player;

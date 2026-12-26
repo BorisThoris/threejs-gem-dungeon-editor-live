@@ -117,11 +117,13 @@ impl World {
 
     pub(crate) fn weapon_stroke(&mut self) {
         let p = &self.player;
-        let (w, heavy, x, y, face, quick, z) = (p.weapon, p.arms.heavy, p.x, p.y, p.face, p.arms.quick, p.z);
+        let (w, heavy, x, y, face, quick, z) = (p.weapon, p.arms.special(), p.x, p.y, p.face, p.arms.quick, p.z);
+        let charged = p.arms.charged();
+        let charge_room = if charged { charge(p.gear.like(w)).room } else { 1 };
         let (reach, arc, damage) = p.stroke_span();
         let (reach, mut left) = self.with_what_is_left(reach, damage + self.cuts());
         let high = heavy && matches!(w, Maul | Greatsword | Axe | Pick);
-        self.emit(Ev::Swing, x, y, w as usize as f32);
+        self.events.push(Event { kind: Ev::Swing, x, y, n: w as usize as f32, cells: u64::from(charged), ..Default::default() });
         self.noise(x, y, self.player.working_arm().noise, true);
         if self.shears_line(reach) { return; }
         if high && self.floor.roof_over(x, y, z) - z < LOFT {
@@ -130,9 +132,9 @@ impl World {
         }
         let linked = follow(w, self.player.arms.beat);
         let point = self.player.points_first();
-        let sweep = linked.is_some() && !point;
+        let sweep = (linked.is_some() || charge_room > 1) && !point;
         let wheel = w == Maul && self.player.arms.beat == 3;
-        let mut room = linked.map_or(1, |q| q.6);
+        let mut room = linked.map_or(charge_room, |q| q.6);
         let mut blocked: Vec<(f32, f32)> = Vec::new();
         self.sim.swing_tilt = if quick { NEAR } else if high { -BRACE } else { -NEAR };
         self.bare();
@@ -192,7 +194,7 @@ impl World {
                     let mut mobs = std::mem::take(&mut self.mobs);
                     let Some(m) = mobs.iter_mut().find(|m| m.id == id && m.fightable()) else { contact = before; self.mobs = mobs; continue };
                     let touch = exact.map_or_else(|| self.touch_of(m, reach), |t| Some(Some(t)));
-                    if matches!(touch, Some(None)) {
+                    if matches!(touch, Some(None)) || charged && !point && self.behind_cover(m, touch.as_ref().and_then(Option::as_ref)) {
                         contact = before;
                         self.mobs = mobs;
                         continue;
@@ -231,7 +233,8 @@ impl World {
                     mobs.append(&mut self.mobs); self.mobs = mobs;
                     if sweep {
                         room -= 1;
-                        if room == 0 { break; }
+                        if room == 0 || charged && (guarded || armour > 0.) { break; }
+                        if charged { left -= CLEAVE_COST; if left <= 0 { break; } }
                         // A body shields what is behind it, without cancelling the other side of a turn.
                         blocked.push((a, (WIDE / (d + WIDE)).arcsine()));
                         continue;

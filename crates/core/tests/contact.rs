@@ -225,7 +225,7 @@ fn the_button_releases_a_light_or_charged_blow() {
         assert!(w.events.iter().all(|e| e.kind != Ev::Swing));
         let who = w.player.weapon;
         w.step(&Input { aim, ..Input::default() });
-        assert_eq!((w.player.act, w.player.arms.heavy), (Act::Attack, heavy), "{who:?}");
+        assert_eq!((w.player.act, w.player.arms.heavy()), (Act::Attack, heavy), "{who:?}");
         for _ in 0..34 { w.step(&Input { aim, ..Input::default() }); }
         assert!(w.events.iter().any(|e| e.kind == Ev::Hit));
     }
@@ -281,10 +281,11 @@ fn the_drawn_blow_survives_an_exact_save() {
     assert_eq!(w.player.act, Act::Charge);
     w.events.clear();
     let mut copy = World::save_unpack(&w.save_pack()).0.expect("the charge is in the save");
-    for _ in 0..48 {
+    for n in 0..48 {
         let input = Input { aim, ..Input::default() };
         w.step(&input);
         copy.step(&input);
+        if n == 0 { assert!(w.player.arms.charged() && copy.player.arms.charged()); }
         w.events.clear();
         copy.events.clear();
     }
@@ -303,4 +304,76 @@ fn the_primary_button_can_still_lower_a_right_hand_shield() {
     w.step(&Input { aim, ..Input::default() });
     w.step(&Input { combat: true, aim, ..Input::default() });
     assert!(!w.player.shield_lowered(Hand::Right));
+}
+
+/// Holds the primary to full weight and releases it into the pose the renderer reads.
+fn charges(w: &mut World, pitch: f32) {
+    let aim = Some(w.player.face);
+    let ticks = (w.player.charge_time() / tuning::DT).ceil() as usize + 2;
+    for _ in 0..ticks { w.step(&Input { combat: true, attack: true, aim, pitch, ..Input::default() }); }
+    assert_eq!(w.player.act, Act::Charge);
+    w.step(&Input { aim, pitch, ..Input::default() });
+    assert!(w.player.arms.charged());
+}
+
+#[test]
+fn the_charged_pose_lands_for_each_stock_melee_weapon() {
+    use gem_matter::Act::Charge;
+    for (weapon, far, pitch) in [(Weapon::Sword, 1.4, -0.15), (Weapon::Axe, 1.4, -0.15), (Weapon::Maul, 1.35, -0.15),
+        (Weapon::Greatsword, 1.7, 0.), (Weapon::Spear, 2.4, 0.), (Weapon::Bill, 1.6, -0.15), (Weapon::Knife, 1.0, -0.2),
+        (Weapon::Pick, 1.25, -0.15), (Weapon::Staff, 1.5, -0.15), (Weapon::Flail, 1.5, -0.15)] {
+        let mut w = before(far, 0., guard(false));
+        w.player.weapon = weapon;
+        if !w.player.weapons.contains(&weapon) { w.player.weapons.push(weapon); }
+        let hp = w.mobs[0].hp;
+        let aim = Some(w.player.face);
+        charges(&mut w, pitch);
+        assert_eq!(w.player.blow_motion(weapon), Charge);
+        for _ in 0..60 {
+            if w.mobs[0].hp < hp { break; }
+            w.step(&Input { aim, pitch, ..Input::default() });
+        }
+        assert!(w.mobs[0].hp < hp, "{weapon:?} misses at {far} with pitch {pitch}");
+    }
+}
+
+#[test]
+fn the_swords_charge_cuts_across_what_its_special_cannot_reach() {
+    let mut cut = before(1.35, 0., |w| {
+        guard(false)(w);
+        let m = &mut w.mobs[0];
+        (m.y, m.py) = (6.70, 6.70);
+    });
+    let mut thrust = cut.clone();
+    let pitch = -0.15;
+    for (w, charged) in [(&mut cut, true), (&mut thrust, false)] {
+        let aim = Some(w.player.face);
+        let hp = w.mobs[0].hp;
+        if charged { charges(w, pitch); }
+        else { for _ in 0..23 { w.step(&Input { combat: true, aim, pitch, ..Input::default() }); } }
+        assert_eq!(w.player.blow_motion(Weapon::Sword), if charged { gem_matter::Act::Charge } else { gem_matter::Act::Open });
+        for _ in 0..55 {
+            if w.mobs[0].hp < hp { break; }
+            w.step(&Input { aim, pitch, ..Input::default() });
+        }
+        assert_eq!(w.mobs[0].hp < hp, charged);
+    }
+}
+
+#[test]
+fn the_maul_charge_passes_under_a_roof_that_stops_its_special() {
+    for charged in [false, true] {
+        let mut w = before(1.35, 0., guard(false));
+        w.player.weapon = Weapon::Maul;
+        if !w.player.weapons.contains(&Weapon::Maul) { w.player.weapons.push(Weapon::Maul); }
+        let under = w.floor.idx(w.player.x, w.player.y);
+        w.floor.ceil[under] = 1.9;
+        let (aim, pitch) = (Some(w.player.face), -0.15);
+        let hp = w.mobs[0].hp;
+        if charged { charges(&mut w, pitch); }
+        else { for _ in 0..23 { w.step(&Input { combat: true, aim, pitch, ..Input::default() }); } }
+        for _ in 0..64 { w.step(&Input { aim, pitch, ..Input::default() }); }
+        assert_eq!(w.mobs[0].hp < hp, charged);
+        assert_eq!(w.notice.contains("ceiling"), !charged);
+    }
 }

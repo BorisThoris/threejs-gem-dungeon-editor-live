@@ -378,7 +378,18 @@ use gem_matter::{arms::Force, damp::Damp};
 pack!(Force { edge, point, blunt, weight });
 pack!(Damp { wet, cold, of, with, share });
 pack_all!(Stuff Figure);
-pack_enum!(Act { Idle, Walk, Attack, Stagger, Dead, Sleep, Rise, Carry, Kneel, Cast, Dive, Down, Under, Stir, Fly, Open, Kick });
+impl Pack for Act {
+    fn put(&self, out: &mut Out) { out.byte(*self as u8); }
+    fn get(input: &mut In) -> Option<Self> {
+        use Act::*;
+        [Idle, Walk, Attack, Stagger, Dead, Sleep, Rise, Carry, Kneel, Cast, Dive, Down, Under, Stir, Fly, Open, Kick, Charge]
+            .get(input.byte()? as usize).copied()
+    }
+    // Charge uses a new discriminant; earlier pose bytes and their save identity still have the same meaning.
+    fn shape(s: &mut Shape) {
+        s.named(concat!(module_path!(), "::Act Idle Walk Attack Stagger Dead Sleep Rise Carry Kneel Cast Dive Down Under Stir Fly Open Kick"), |_| {});
+    }
+}
 
 #[cfg(test)]
 mod tests {

@@ -45,8 +45,9 @@ fn line((at, turn): (V, R), end: V, length: f32, width: f32) -> Line {
     }
 }
 fn path(f: Figure, act: Act) -> &'static Path {
-    static ALL: [[OnceLock<Path>; 2]; Figure::ALL.len()] = [const { [const { OnceLock::new() }; 2] }; Figure::ALL.len()];
-    ALL[f as usize][usize::from(act == Act::Open)].get_or_init(|| {
+    static ALL: [[OnceLock<Path>; 3]; Figure::ALL.len()] = [const { [const { OnceLock::new() }; 3] }; Figure::ALL.len()];
+    let stroke = match act { Act::Open => 1, Act::Charge => 2, _ => 0 };
+    ALL[f as usize][stroke].get_or_init(|| {
         let mut parts: Vec<Part> = vec![];
         // The end of it is the mean of what is furthest from the hand.
         pose(f, act, LANDS, &mut parts);
@@ -100,7 +101,7 @@ impl World {
     fn sweeps(&self) -> Option<(Figure, Act)> {
         let p = &self.player;
         let w = p.weapon;
-        if p.thrusts() || p.points_first() || w.info().balls > 0 || p.arms.casting || p.arms.beat >= 2 || w == Weapon::Bow { return None; }
+        if p.thrusts() && !p.arms.charged() || p.points_first() || w.info().balls > 0 || p.arms.casting || p.arms.beat >= 2 || w == Weapon::Bow { return None; }
         Some((p.gear.like(w).arm(), p.blow_motion(w)))
     }
     /// The point's aim comes from the same model, wrist and blade proportions as the drawn weapon.
@@ -109,8 +110,8 @@ impl World {
         if p.arms.casting || !p.points_first() || p.gear.blades[p.weapon as usize].broke != crate::snaps::Broke::No { return None; }
         let motion = p.blow_motion(p.weapon);
         match (p.weapon, motion) {
-            (Weapon::Spear, Act::Attack | Act::Open)
-            | (Weapon::Greatsword | Weapon::Knife, Act::Attack)
+            (Weapon::Spear, Act::Attack | Act::Open | Act::Charge)
+            | (Weapon::Greatsword | Weapon::Knife, Act::Attack | Act::Charge)
             | (Weapon::Sword, Act::Open) => {}
             _ => return None,
         }

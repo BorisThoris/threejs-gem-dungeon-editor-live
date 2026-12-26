@@ -175,6 +175,58 @@ const AXE: [Hold; 7] = [
     hold(v(1.28, 0.16, -0.48), v(0.62, -0.45, 0.40), v(0.3, -0.7, -0.5), -0.4, v(0.55, 0.50, -0.90)),
     hold(v(1.30, 0.37, -0.42), v(0.45, -0.32, 0.78), v(0.5, -0.8, 0.), -0.5, RIGHT),
 ];
+/// A low return cut that draws across the body and carries out past the right shoulder.
+const CHARGED_CUT: [Hold; 7] = [
+    SWORD[0],
+    hold(v(1.19, 0.13, -0.46), v(0.61, -0.77, 0.22), v(0.1, 0., -1.), 0.60, RIGHT),
+    hold(v(1.08, -0.42, -0.39), v(0.08, -0.99, 0.10), v(0., 0.1, -1.), 0.45, v(0.42, 0.28, -0.84)),
+    hold(v(1.57, -0.14, -0.23), v(0.95, 0.30, 0.08), v(0.05, 0.1, -1.), 0.42, v(0.82, 0.32, -0.69)),
+    hold(v(1.47, 0.41, -0.29), v(0.44, 0.89, -0.12), v(0., 0., -1.), 0.62, v(0.68, 0.75, -0.70)),
+    hold(v(1.28, 0.58, -0.38), v(0.30, 0.80, 0.52), v(0.2, 0.4, -0.8), 0.88, RIGHT),
+    SWORD[6],
+];
+/// A thrust led by the point, well back before the wrist follows it all the way out.
+const CHARGED_POINT: [Hold; 7] = [
+    THRUST[0],
+    hold(v(1.04, 0.43, -0.41), v(0.91, -0.30, 0.24), v(0.3, 0.9, 0.), 1.15, RIGHT),
+    hold(v(0.82, 0.47, -0.46), v(0.95, -0.29, 0.16), v(0.3, 0.9, 0.), 1.12, v(0.35, 0.66, -0.78)),
+    hold(v(1.89, -0.22, -0.26), v(0.97, -0.21, 0.13), v(0.3, 0.9, 0.), 1.15, v(0.75, 0.49, -0.62)),
+    hold(v(1.79, -0.17, -0.28), v(0.97, -0.20, 0.12), v(0.3, 0.9, 0.), 1.14, v(0.70, 0.53, -0.65)),
+    THRUST[5], THRUST[6],
+];
+fn charged(f: Figure, t: f32) -> Hold {
+    let point = matches!(f, Figure::ArmSpear | Figure::ArmGreatsword | Figure::ArmKnife);
+    let mut keys = if point { CHARGED_POINT } else { CHARGED_CUT };
+    keys[0] = match f {
+        Figure::ArmAxe | Figure::ArmMaul | Figure::ArmFlail => AXE[0],
+        Figure::ArmBill | Figure::ArmStaff => SPEAR[0],
+        Figure::ArmPick => tools::DROP[0],
+        _ => keys[0],
+    };
+    keys[6] = keys[0];
+    if f == Figure::ArmPick {
+        // The narrow head still drops through what it catches, from the opposite shoulder.
+        keys[2].at.2 += 0.44;
+        keys[2].dir.2 += 0.48;
+        keys[4].at.2 -= 0.20;
+        keys[4].dir.2 -= 0.32;
+    }
+    let mut h = swing(&keys, Act::Attack, t);
+    if f == Figure::ArmKnife { h.at.1 -= 0.22 * smooth(0.29, 0.43, t) * (1. - smooth(0.5, 0.79, t)); }
+    h
+}
+fn edge_swing(f: Figure, act: Act, t: f32) -> Hold {
+    if act == Act::Charge { return charged(f, t); }
+    let keys = match f {
+        Figure::ArmSpear => &THRUST,
+        Figure::ArmAxe if act == Act::Open => &tools::DROP,
+        Figure::ArmAxe => &AXE,
+        Figure::ArmSword if act == Act::Open => &THRUST,
+        _ => &SWORD,
+    };
+    swing(keys, act, t)
+}
+
 /// Between which of `last` + 1 key poses `t` is, and how far. The move into the one that `lands` comes late and fast.
 fn beat(t: f32, last: usize, lands: usize) -> (usize, f32) {
     let x = (t * last as f32 + 1e-4).clamp(0., last as f32);
@@ -225,9 +277,9 @@ pub fn place(f: Figure) -> V { v(0.70, match f { Figure::ArmLantern => -0.52, Fi
 pub fn build(m: &mut Model, f: Figure, act: Act, t: f32) {
     let step = if act == Act::Walk { let (s, c) = (t * TAU).sine_cosine(); v(0., 0.014 * s, 0.010 * c * c) } else { V::default() };
     m.within(step, R::ID, |m| match f {
-        Figure::ArmSword => wield(m, &swing(if act == Act::Open { &THRUST } else { &SWORD }, act, t), 1., 0.032, false, sword),
-        Figure::ArmSpear => wield(m, &swing(&THRUST, act, t), 1., 0.030, false, spear),
-        Figure::ArmAxe => wield(m, &swing(if act == Act::Open { &tools::DROP } else { &AXE }, act, t), 1., 0.036, false, axe),
+        Figure::ArmSword => wield(m, &edge_swing(f, act, t), 1., 0.032, false, sword),
+        Figure::ArmSpear => wield(m, &edge_swing(f, act, t), 1., 0.030, false, spear),
+        Figure::ArmAxe => wield(m, &edge_swing(f, act, t), 1., 0.036, false, axe),
         Figure::ArmPistol | Figure::ArmBlunderbuss | Figure::ArmBailiff | Figure::ArmSurveyor | Figure::ArmRam | Figure::ArmCaster => gun(m, f, act, t),
         Figure::ArmBow => tools::bow_in_hand(m, act, t),
         Figure::ArmMaul | Figure::ArmGreatsword | Figure::ArmBill | Figure::ArmKnife | Figure::ArmPick | Figure::ArmStaff | Figure::ArmFlail => tools::blow(m, f, act, t),
@@ -278,11 +330,9 @@ pub fn barrel(act: Act, t: f32) -> (V, R) {
 pub fn grip(f: Figure, act: Act, t: f32) -> (V, R) {
     let h = match f {
         Figure::ArmMaul | Figure::ArmGreatsword | Figure::ArmKnife | Figure::ArmStaff | Figure::ArmPick | Figure::ArmBill | Figure::ArmFlail => tools::held(f, act, t),
-        Figure::ArmSword if act == Act::Open => swing(&THRUST, act, t),
-        Figure::ArmAxe if act == Act::Open => swing(&tools::DROP, act, t),
         Figure::ArmPistol | Figure::ArmBlunderbuss | Figure::ArmBailiff | Figure::ArmSurveyor | Figure::ArmRam | Figure::ArmCaster => { let (at, turn) = barrel(act, t); return (place(f) + at, turn); }
         Figure::ArmBow => { let (at, turn) = tools::nocked(act, t); return (at, R(turn.2, -turn.1, turn.0)); }
-        _ => swing(match f { Figure::ArmSpear => &THRUST, Figure::ArmAxe => &AXE, _ => &SWORD }, act, t),
+        _ => edge_swing(f, act, t),
     };
     (place(f) + h.at, aim(h.dir, h.edge))
 }

@@ -110,7 +110,9 @@ The weapon recoils when hard material stops it. Stone pushes it back more sharpl
 
 **What a hand can do (`arsenal.rs`, `strokes.rs`).** The hand draws back before it strikes. A kick can check a heavy
 blow early. A low roof checks it later, after the time is spent. The edge meets what is in its sweep in order of distance.
-Tap the attack button to release a light hit. Hold it until the aiming bar fills for a charged hit with more commitment.
+Tap the attack button to release a light hit. Hold it until the aiming bar fills to draw the weapon further back.
+A charged sword or axe sweeps across the body and can carry through an exposed foe. A charged spear, Greatsword or knife drives its point into the first thing in the way.
+The maul's charge comes across at waist height. Its right-click special is the overhead blow that catches a low roof.
 With a melee weapon, tap right-click just before a frontal weapon strike to parry, then attack while the enemy reels for a fast riposte.
 Hold right-click past the parry to commit to the weapon's heavy move. A ready shield takes that button and comes up instead.
 The offhand key still works the item in the other hand.

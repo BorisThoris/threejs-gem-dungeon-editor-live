@@ -123,7 +123,7 @@ impl Player {
     pub fn shield_free(&self, hand: Hand) -> bool {
         (self.shield_selected(hand) && !self.shield_lowered(hand) || hand == Hand::Left && self.held_clear(hand))
             && (hand != self.lamp_hand() || !self.lamp_up) && self.arms.draw == 0.
-            && !(self.arms.heavy && self.act == crate::state::Act::Attack)
+            && !(self.arms.heavy() && self.act == crate::state::Act::Attack)
             && (!self.has_two_handed_weapon() || self.rests_two_handed_weapon())
     }
 
