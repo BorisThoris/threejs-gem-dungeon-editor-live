@@ -622,6 +622,8 @@ impl World {
         let (here, up) = (self.links().lie(from), p.vz);
         let eyes = here.world_of([p.x, p.y, p.z + EYE_H]);
         let Some(to) = self.links().holes.iter().find_map(|h| h.leads(from, eyes, up)) else { return };
+        let paid = self.depth > 0 && to == PlaceId::of(self.depth + 1, self.cycle)
+            && self.floor.things.iter().any(|t| t.kind == ThingKind::Stairs && t.n < crate::ways::UP && t.on);
         let first = take(&mut self.sim.links.first).filter(|_| self.links().awake().any(|p| p == to));
         if let Some(odds) = first.clone() { self.begins_below(*odds); }
         let (toll, (x, y)) = (self.toll, (self.player.x, self.player.y));
@@ -634,7 +636,10 @@ impl World {
         (p.z, p.pz) = (p.z + by[2], p.pz + by[2]);
         self.player.room = self.floor.room_of(self.player.x, self.player.y);
         if self.first_here() {
-            self.owes_below(toll);
+            if paid {
+                (self.player.keys, self.player.kits) = (0, crate::tuning::KITS);
+                self.player.arms.new_floor();
+            } else { self.owes_below(toll); }
             self.emit(Ev::FloorStart, self.player.x, self.player.y, self.depth as f32);
             self.write_checkpoint();
         }
@@ -823,6 +828,81 @@ impl World {
 }
 
 impl World {
+    /// Uncover the shaft opposite the stair and fit its stone ledges into the chamber below.
+    pub(crate) fn stair_shaft(&mut self, stair: usize) -> bool {
+        let from = self.floor.place;
+        let to = PlaceId::of(self.depth + 1, self.cycle);
+        let (x, y) = (self.floor.exit.0.floor() as i32, self.floor.exit.1.floor() as i32);
+        let i = self.floor.idx(self.floor.exit.0, self.floor.exit.1);
+        let (a, b) = (self.links().lie(from), self.links().lie(to));
+        if self.lie_here().is_none() || !self.links().lies.iter().any(|l| l.0 == to)
+            || self.floor.tiles[i] != Tile::Floor || self.floor.flags[i] & SOLID != 0 || self.floor.door_at[i] >= 0
+            || self.floor.steps_in(i).is_some() || self.floor.deck_over(i).is_some()
+            || self.links().hole_at(from, x as f32 + 0.5, y as f32 + 0.5)
+        { return false; }
+        let o = a.over(x, y);
+        let q = b.under(o.0, o.1);
+        let at = a.nought + ((self.floor.bed(i) - SLAB) * CELLS as f32).floor() as i32;
+        let high = (at - b.nought) as f32 / CELLS as f32;
+        if self.existing_floor(self.next_down(false)).is_some() && !self.links().firsts.iter().any(|f| f.0 == to) { return false; }
+        let Some(ledge) = self.below_fits(|w, f| w.stair_ledges(f, (a, b), q, high)) else { return false; };
+        self.sim.links.holes.push(Hole { over: from, under: to, x: o.0, y: o.1, w: 1, h: 1, at });
+        self.place_within(to, |w| {
+            for (j, z, ceil) in ledge {
+                w.floor.ground[j] = z;
+                w.floor.ceil[j] = ceil;
+                w.floor.opened.push(j);
+            }
+            w.floor.tall = true;
+            w.sim.links.bind_floor(&mut w.floor);
+            w.rebuild();
+        });
+        self.floor.ground[i] = (at - a.nought) as f32 / CELLS as f32 - WELL;
+        self.floor.opened.push(i);
+        self.floor.things[stair].on = true;
+        self.floor.tall = true;
+        self.sim.links.bind_floor(&mut self.floor);
+        self.sim.dirty = true;
+        true
+    }
+
+    fn stair_ledges(&self, f: &Floor, (a, b): (Lie, Lie), (x, y): (i32, i32), high: f32) -> Option<[(usize, f32, f32); 3]> {
+        let room = f.room_of(f.start.0, f.start.1);
+        let clear = |x, y| {
+            if !f.inside(x, y) { return None; }
+            let j = (y * f.w + x) as usize;
+            (room >= 0 && f.room_at[j] == room as i16 && f.tiles[j] == Tile::Floor && f.flags[j] & SOLID == 0
+                && f.door_at[j] < 0 && f.steps_in(j).is_none() && f.deck_over(j).is_none()
+                && !f.opened.contains(&j) && !f.things.iter().any(|t| !t.gone && f.idx(t.x, t.y) == j)).then_some(j)
+        };
+        let first = clear(x, y)?;
+        let dz = (a.nought - b.nought) as f32 / CELLS as f32;
+        let ceiling = |x, y| {
+            let o = b.over(x, y);
+            let (x, y) = a.under(o.0, o.1);
+            self.floor.inside(x, y).then(|| self.floor.bed((y * self.floor.w + x) as usize) + dz - SLAB)
+        };
+        let head = crate::heights::HEAD + gem_matter::GRAIN;
+        let top = high - LEDGES.0;
+        if f.bed(first) > top || top + head > high + OPEN { return None; }
+        const SIDES: [(i32, i32); 4] = [(0, 1), (1, 0), (0, -1), (-1, 0)];
+        SIDES.into_iter().find_map(|(dx, dy)| {
+            let (u, v) = (x + dx, y + dy);
+            let second = clear(u, v)?;
+            let middle = f.bed(second).larger(top - LEDGES.1);
+            let cap = f.ceil[second].larger(top + head);
+            if cap > ceiling(u, v)?.larger(f.ceil[second]) || middle > top { return None; }
+            SIDES.into_iter().find_map(|(dx, dy)| {
+                let (u, v) = (u + dx, v + dy);
+                let last = clear(u, v)?;
+                let end = f.ceil[last].larger(middle + head);
+                if last == first || f.bed(last) > middle || middle - f.bed(last) > LEDGES.1
+                    || end > ceiling(u, v)?.larger(f.ceil[last]) { return None; }
+                Some([(first, top, high + OPEN), (second, middle, cap), (last, f.ground[last], end)])
+            })
+        })
+    }
+
     /// For measuring: whatever sleeps is awake from now on, with no hole anywhere.
     pub fn lab_wakes(&mut self) {
         let mut all: Vec<Lifted> = take(&mut self.asleep.0).into_iter().map(std::sync::Arc::unwrap_or_clone).collect();
@@ -843,6 +923,96 @@ mod tests {
     use crate::data::Delver;
     use crate::ether::Body;
     use gem_matter::{Figure, Part, R, plan};
+
+    #[test]
+    fn a_paid_stair_opens_a_continuous_way_down() {
+        let mut w = World::new(0, Delver::ALL[0]).with_breaks();
+        let stair = w.floor.things.iter().position(|t| t.kind == ThingKind::Stairs).unwrap();
+        let t = &w.floor.things[stair];
+        let out = t.out();
+        let (x, y, face) = (t.x + out.0 * 0.7, t.y + out.1 * 0.7, (-out.1).arctangent2(-out.0));
+        w.sets_down(x, y);
+        w.mobs.clear();
+        for t in &mut w.floor.things {
+            if matches!(t.kind, ThingKind::Gem | ThingKind::Vein | ThingKind::Nest | ThingKind::Plinth | ThingKind::Lectern) { t.gone = true; }
+        }
+        w.player.gems = w.toll - 1;
+        w.player.keys = 2;
+        let (from, lives, height) = (w.floor.place, w.player.lives, w.player.z);
+        let opens = Input { aim: Some(face), use_: true, ..Default::default() };
+        w.step(&opens);
+        assert_eq!(w.floor.place, from, "paying should open the stair while leaving the player in place");
+        assert_eq!((w.player.x, w.player.y, w.player.z), (x, y, height));
+        assert_eq!((w.player.gems, w.player.owed), (0, 1));
+        let h = w.links().holes.iter().find(|h| h.over == from).copied().unwrap();
+        w.step(&opens);
+        assert_eq!(w.player.owed, 1);
+        let [hx, hy, lip] = w.links().lie(from).local_of([h.x as f32 + 0.5, h.y as f32 + 0.5, h.high()]);
+        let stone = gem_matter::Figure::Roundstone;
+        w.lab_piece(stone, hx, hy, lip - w.floor.ground_at(hx, hy) + 0.4);
+        let water = |w: &mut World| w.pools.all_of(Stuff::Water);
+        let wet = w.place_within(h.under, water).unwrap();
+        w.lab_pour(Stuff::Water, hx, hy);
+        let mut w = World::resume(&w.save_exact()).unwrap();
+        let mut bot = crate::bot::Bot::new(true);
+        let mut last = w.links().lie(from).world_of([x, y, height]);
+        let mut crossed = false;
+        for _ in 0..150 {
+            let input = if w.floor.place == from { bot.play(&w) } else { Input::default() };
+            w.step(&input);
+            let at = w.links().lie(w.floor.place).world_of([w.player.x, w.player.y, w.player.z]);
+            assert!((0..3).all(|k| (at[k] - last[k]).abs() < 0.4), "{last:?} to {at:?}");
+            if !crossed && w.floor.place == h.under {
+                assert!(h.has(at[0], at[1]) && at[2] + EYE_H < h.high(), "crossed outside the aperture at {at:?}");
+                assert!(w.player.vz < 0., "the fall is still in progress at the boundary");
+                crossed = true;
+            }
+            last = at;
+        }
+        assert!(crossed && w.floor.place == h.under);
+        assert_eq!(w.player.lives, lives);
+        assert_eq!(w.player.vz, 0.);
+        assert_eq!((w.player.owed, w.player.keys, w.toll), (1, 0, w.floor.toll + 1));
+        assert!(w.lost.iter().any(|l| l.figure == stone), "a loose stone goes down the same shaft");
+        assert_eq!(w.place_within(from, |w| w.lost.iter().filter(|l| l.figure == stone).count()), Some(0));
+        assert!(water(&mut w) > wet, "the aperture is also open to water");
+    }
+
+    #[test]
+    fn generated_stair_shafts_have_landings() {
+        let mut left = vec![];
+        for seed in gem_asked::seeds(64) {
+            let mut w = World::new(seed, Delver::ALL[0]).with_breaks();
+            for depth in 1..crate::tuning::FLOORS {
+                if depth > 1 { w.lab_goes(depth); }
+                let stair = w.floor.things.iter().position(|t| t.kind == ThingKind::Stairs).unwrap();
+                let from = w.floor.place;
+                let to = PlaceId::of(depth + 1, w.cycle);
+                let n = w.links().holes.len();
+                if w.stair_shaft(stair) {
+                    let h = w.links().holes[n];
+                    assert_eq!((h.over, h.under), (from, to), "seed {seed}, floor {depth}");
+                    let lip = w.links().lie(to).local_of([0., 0., h.high()])[2];
+                    w.place_within(to, |w| {
+                        let f = &w.floor;
+                        let [first, middle, last] = <[usize; 3]>::try_from(&f.opened[f.opened.len() - 3..]).unwrap();
+                        assert!((EYE_H..=LEDGES.0).contains(&(lip - f.bed(first))), "seed {seed}, floor {depth}: unsafe landing");
+                        for (i, j) in [(first, middle), (middle, last)] {
+                            let go = f.feet(i, j);
+                            assert!(matches!(go, crate::heights::Go::Walk) || matches!(go, crate::heights::Go::Drop(d) if d <= LEDGES.1),
+                                "seed {seed}, floor {depth}: ledge is {go:?}");
+                        }
+                    }).unwrap();
+                } else {
+                    left.push((seed, depth));
+                    assert_eq!(w.links().holes.len(), n, "seed {seed}, floor {depth}");
+                    assert!(!w.links().awake().any(|p| p == to), "seed {seed}, floor {depth}");
+                    assert!(!w.floor.things[stair].on, "seed {seed}, floor {depth}");
+                }
+            }
+        }
+        assert!(left.is_empty(), "seeds and floors with no shaft: {left:?}");
+    }
 
     #[test]
     fn a_saved_hole_cannot_run_off_the_floor() {

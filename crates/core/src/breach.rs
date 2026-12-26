@@ -167,10 +167,19 @@ impl World {
 
     /// The floor below as whoever takes the stair would find it, awake from now on. Says whether there is one.
     pub(crate) fn below_wakes(&mut self) -> bool {
-        if !self.breaks() || self.depth >= FLOORS { return false; }
+        self.below_fits(|_, _| Some(())).is_some()
+    }
+
+    /// Survey the actual floor before keeping it awake. A failed fit leaves the arrival to the stair.
+    pub(crate) fn below_fits<T>(&mut self, fit: impl FnOnce(&Self, &Floor) -> Option<T>) -> Option<T> {
+        if !self.breaks() || self.depth >= FLOORS { return None; }
         let to = PlaceId::of(self.depth + 1, self.cycle);
-        if self.links().awake().any(|p| p == to) { return true; }
-        if let Some(l) = self.asleep.wakes(to) { self.sim.links.awakens(l); return true; }
+        if let Some(l) = self.links().awake.iter().find(|l| l.floor.place == to) { return fit(self, &l.floor); }
+        if let Some(f) = self.asleep.floor(to) {
+            let fitted = fit(self, f)?;
+            if let Some(l) = self.asleep.wakes(to) { self.sim.links.awakens(l); }
+            return Some(fitted);
+        }
         // What is known of it already goes along to whoever makes it, and those who are awake stay here meanwhile.
         let (awake, below) = (take(&mut self.sim.links.awake), take(&mut self.sim.below));
         let mut b = self.clone();
@@ -180,12 +189,13 @@ impl World {
         b.player.owed = 0;
         if self.depth == 0 { b.ways.by = 0; }
         b.arrives(self.depth, self.depth + 1);
+        let fitted = fit(self, &b.floor)?;
         self.sim.links.lies.clone_from(&b.sim.links.lies);
         let first = b.odds.clone();
         self.sim.links.awakens(b.place_lifts());
         if self.depth == 0 && self.ways.dives == 0 { self.sim.links.first = Some(first.into()); }
         else { self.sim.links.firsts.push((to, first)); }
-        true
+        Some(fitted)
     }
 
     /// The top of a room's roof at the bottom of a surface excavation.

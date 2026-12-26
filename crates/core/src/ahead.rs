@@ -136,7 +136,7 @@ impl World {
         });
     }
     /// For a test: down the stair, from wherever one is.
-    pub fn lab_descends(&mut self) { self.descend(); }
+    pub fn lab_descends(&mut self) { self.descend(None); }
     /// For a test: down there at once.
     pub fn lab_goes(&mut self, depth: u32) { self.enter(depth); }
 }
