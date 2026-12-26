@@ -90,7 +90,9 @@ impl Floor {
     /// What grows on the land by what its ground is: the wood is a wood, and elsewhere a tree stands alone.
     pub(crate) fn plant_land(&mut self, seed: u32, cut: &crate::ravine::Cut) {
         let soil = self.soil.clone();
-        let (w, woods, bare) = (self.w, Floor::woods(seed), crate::stream::washed(self));
+        let (w, woods, mut bare) = (self.w, Floor::woods(seed), crate::stream::washed(self));
+        // A watch post or trading place can lie a few steps off the road.
+        for person in &crate::folk::PEOPLE { for stop in person.day { bare[self.idx(stop.at.0, stop.at.1)] = true; } }
         self.plant(seed, 1., |x, y| if bare[(y as i32 * w + x as i32) as usize] || cut.clear(x as i32, y as i32) || crate::country::bare(seed, x, y) || crate::garden::clear(seed, x as i32, y as i32) { 0. } else { match soil[(y as i32 * w + x as i32) as usize] { Soil::Wood => 0.35 + 0.65 * woods(x, y), Soil::Meadow => 0.3 * (woods(x, y) - 0.3).larger(0.02), Soil::Marsh => 0.15, Soil::Rock => 0.08, _ => 0. } });
     }
     /// How a wood lies over open ground, for whoever has no better idea: thick here and there, clear between.

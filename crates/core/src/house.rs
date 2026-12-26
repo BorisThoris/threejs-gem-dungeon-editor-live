@@ -83,9 +83,11 @@ impl Floor {
     /// Where one of the people lives. The light in the window is the fire's, so it is dark when that is out.
     pub(crate) fn raise_lodge(&mut self) {
         let floor = self.roofed(LODGE, LODGE_DOOR);
-        // The ground dips where the door is: its sill is as high as the room, or nobody gets out.
-        let room = self.ground[(LODGE_DOOR.1 * self.w + LODGE_DOOR.0 - 1) as usize];
-        self.plot(LODGE_DOOR.0, LODGE_DOOR.1, Spot::Village, room, floor + 2.5);
+        // Level the sill with the room where the street allows it. On a steep
+        // approach keep the intermediate step already graded by land::settle.
+        let door = (LODGE_DOOR.1 * self.w + LODGE_DOOR.0) as usize;
+        let (room, street) = (self.ground[door - 1], self.ground[door + 1]);
+        if (room - street).abs() <= crate::heights::CLIMB { self.ground[door] = room; }
         // The street may fall away from the hearth. Lower the sill with it, leaving the room dry.
         let street = self.ground[(WINDOW.1 * self.w + WINDOW.0 - 4) as usize];
         let sill = (0.8 - (room - street).larger(0.) * 0.5).clamp(0.25, 0.8);

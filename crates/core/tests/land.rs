@@ -384,7 +384,7 @@ fn returning_and_reloading_find_the_same_country() {
 #[test]
 fn the_stream_and_the_trade_route_reach_their_destinations() {
     let mut broken = vec![];
-    for seed in gem_asked::seeds(240).chain([0, 6, 7, LAND, 69, u32::MAX]) {
+    for seed in gem_asked::seeds(240).chain([0, 6, 7, 24, LAND, 69, 124, 140, u32::MAX]) {
         let w = World::above(seed, Delver::ALL[0]);
         let f = &w.floor;
         if w.streams.arrives(f) <= 0.1 {
