@@ -36,14 +36,31 @@ const UP_TO: i32 = 31;
 
 /// A place on the page: which cell, from which of its rows on, and whether it lies there turned, its length along the page.
 #[derive(Clone, Copy, PartialEq, Debug)]
-pub(crate) struct Cell { pub cell: u32, pub row: u32, pub turned: bool }
+pub(crate) struct Cell { pub cell: u32, pub row: u32, pub turned: bool, pub quarter: u32 }
 /// Whether a code says so of a box. A wall has a high row too, for that is where its top is, but lies turned.
 pub(crate) fn boxed(code: f32) -> bool { let c = code.max(0.) as u32; c & 1 == 0 && c / 2 & 31 >= BOX }
-impl Cell { pub fn code(self) -> f32 { (self.cell * 64 + self.row * 2 + self.turned as u32) as f32 } }
+/// Fourteen bits cover even the tall page. The next ones say which quarter of
+/// a cell this tile occupies, or zero when it takes the whole cell.
+const CELLS: u32 = 1 << 14;
+impl Cell {
+    pub fn code(self) -> f32 { ((self.cell + self.quarter * CELLS) * 64 + self.row * 2 + self.turned as u32) as f32 }
+    #[cfg(test)]
+    fn corner(self) -> (usize, usize) {
+        let q = self.quarter.saturating_sub(1) as usize;
+        (self.cell as usize % ACROSS * N + q % 2 * N / 2, self.cell as usize / ACROSS * N + q / 2 * N / 2)
+    }
+}
 
 /// A part of the page: its first cell, from which tile on, and how many each way.
 #[derive(Clone, Copy)]
-struct Block { cell: usize, from: (i32, i32), size: (usize, usize) }
+struct Block { cell: usize, from: (i32, i32), size: (usize, usize), scale: usize }
+impl Block {
+    fn address(&self, x: i32, y: i32) -> u32 {
+        let (u, v) = ((x - self.from.0) as usize, (y - self.from.1) as usize);
+        let quarter = if self.scale == 1 { 0 } else { 1 + u % 2 + 2 * (v % 2) };
+        (self.cell + v / self.scale * ACROSS + u / self.scale) as u32 + quarter as u32 * CELLS
+    }
+}
 /// What has to be sent of it: from which grain on, and how many each way. All of it can be halved three times.
 #[derive(Clone, Copy, PartialEq, Debug)]
 pub struct Part { pub at: (usize, usize), pub size: (usize, usize) }
@@ -116,7 +133,7 @@ pub struct Pages { was: Vec<Was>, of: HashMap<(bool, i32, i32), u32>, /// Where 
     taken: Vec<By>, /// No row before this one has room for a beam of so many cells: what is taken stays taken.
     past: Vec<usize>, rows: usize, /// So many of the last are for a cave, if there is one.
     kept: usize, /// How many there may be on this card, or 0 for `MOST`.
-    pub most: usize, full: bool, /// The beams somebody has touched, what one sees of those of each room in a number, and of all of them.
+    pub most: usize, full: bool, compact: u8, /// The beams somebody has touched, what one sees of those of each room in a number, and of all of them.
     beams: Vec<gem_core::beams::Beams>, looks: BTreeMap<usize, u32>, was_looks: BTreeMap<usize, u32>, pub(crate) beamed: u32,
     /// Ground that nobody laid, which comes before all else on the page.
     pub(crate) fields: crate::fields::Fields,
@@ -169,11 +186,11 @@ fn page_key(a: u32, tile: u32) -> u32 { (a ^ tile).wrapping_mul(0x0100_0193) }
 impl Pages {
     pub fn rows(&self) -> usize { self.rows.max(self.fields.deep().div_ceil(N)) }
     /// Where the floor of a tile is on the page, or the roof over it. None: nobody laid any there.
-    pub(crate) fn at(&self, roof: bool, x: i32, y: i32) -> Option<Cell> { self.of.get(&(roof, x, y)).map(|c| Cell { cell: *c, row: 0, turned: false }) }
+    pub(crate) fn at(&self, roof: bool, x: i32, y: i32) -> Option<Cell> { self.of.get(&(roof, x, y)).map(|c| Cell { cell: *c % CELLS, row: 0, turned: false, quarter: *c / CELLS }) }
 
     /// Whether what lies there is on the page by now, if anything does.
     #[cfg(test)]
-    pub(crate) fn laid(&self, roof: bool, x: i32, y: i32) -> bool { self.at(roof, x, y).is_none_or(|c| { let c = c.cell as usize; self.sides[0][c / ACROSS * N * WIDE + c % ACROSS * N][3] == 255 }) }
+    pub(crate) fn laid(&self, roof: bool, x: i32, y: i32) -> bool { self.at(roof, x, y).is_none_or(|c| { let (u, v) = c.corner(); self.sides[0][v * WIDE + u][3] == 255 }) }
     /// The faces of a wall that are on the page are drawn from there.
     pub(crate) fn wall(&self, slabs: &mut [Slab], (x, y): (i32, i32), k: usize) {
         let Some(c) = self.wall_face(x, y, k) else { return };
@@ -181,7 +198,7 @@ impl Pages {
     }
     /// Where the wall beside a tile is: the cell at its top, and in the place of a row how high that is in the world, counted from `UNDER`.
     pub(crate) fn wall_face(&self, x: i32, y: i32, k: usize) -> Option<Cell> {
-        self.faces.get(&(x, y, k)).map(|(cell, high)| Cell { cell: *cell, row: (high - UNDER) as u32, turned: true })
+        self.faces.get(&(x, y, k)).map(|(cell, high)| Cell { cell: *cell, row: (high - UNDER) as u32, turned: true, quarter: 0 })
     }
 
     /// Which walls are cracked through, and how far gone each is. Before `follow`.
@@ -213,7 +230,7 @@ impl Pages {
     /// The cells in which rooms and beams lie.
     #[cfg(test)]
     pub(crate) fn texels(&self) -> HashSet<(usize, usize)> {
-        let rooms = self.blocks.values().flat_map(|b| (0..b.size.0 * b.size.1).map(move |k| b.cell + k / b.size.0 * ACROSS + k % b.size.0));
+        let rooms = self.blocks.values().flat_map(|b| (0..b.size.0 * b.size.1).map(move |k| b.cell + k / b.size.0 / b.scale * ACROSS + k % b.size.0 / b.scale));
         let beams = self.hangs.iter().filter_map(|h| h.wood.map(|c| (c as usize, h))).flat_map(|(c, h)| (0..((h.to[h.way] - h.from[h.way]) as usize).div_ceil(N)).map(move |k| c + k));
         rooms.chain(beams).map(|c| (c % ACROSS, c / ACROSS)).collect()
     }
@@ -236,7 +253,7 @@ impl Pages {
             let mut from = None;
             for y in 0..=self.rows {
                 let free = y < self.rows && self.taken.get(y * ACROSS + x) == Some(&By::None);
-                if free { from = from.or(Some(y)); self.taken[y * ACROSS + x] = By::Room; } else if let Some(a) = from.take() { out.push((x * N, a * N, y * N)); }
+                if free { from = from.or(Some(y)); self.taken[y * ACROSS + x] = By::Room; } else if let Some(a) = from.take() { out.push(((x * N).next_multiple_of(gem_core::sod::LUMPS as usize), a * N, y * N)); }
             }
         }
         out
@@ -284,10 +301,11 @@ impl Pages {
         self.fields.begin(f);
     }
     /// Settles where every room and passage lies of which anything is not as it was. `new`: this is another floor.
-    pub fn follow(&mut self, f: &Floor, new: bool) {
+    pub fn follow(&mut self, f: &Floor, new: bool) { self.arrange(f, new, if new { 0 } else { self.compact }); }
+    fn arrange(&mut self, f: &Floor, new: bool, compact: u8) {
         let mut now: Vec<Was> = (0..f.tiles.len()).map(|i| Was { ground: f.ground[i], ceil: f.ceil[i], open: f.tiles[i].open(), wall: f.tiles[i].open() && f.walls.at(i as i32 % f.w, i as i32 / f.w).is_some(), tile: f.tiles[i] as u8, loose: None }).collect();
         for t in &f.things { if let Some(l) = gem_core::ground::loose(t) { now[f.idx(t.x, t.y)].loose = Some(l); } }
-        if new || now.len() != self.was.len() { *self = Pages { gives: std::mem::take(&mut self.gives), cracked: self.cracked, sides: std::mem::take(&mut self.sides), beams: std::mem::take(&mut self.beams), looks: std::mem::take(&mut self.looks), parted: std::mem::take(&mut self.parted), beamed: self.beamed, most: self.most, fields: std::mem::take(&mut self.fields), walks: self.walks, built: self.built, ..Default::default() }; self.opens(f); }
+        if new || now.len() != self.was.len() { *self = Pages { compact, gives: std::mem::take(&mut self.gives), cracked: self.cracked, sides: std::mem::take(&mut self.sides), beams: std::mem::take(&mut self.beams), looks: std::mem::take(&mut self.looks), parted: std::mem::take(&mut self.parted), beamed: self.beamed, most: self.most, fields: std::mem::take(&mut self.fields), walks: self.walks, built: self.built, ..Default::default() }; self.opens(f); }
         let other: Vec<Area> = self.looks.iter().map(|(r, l)| (*r, Some(l))).chain(self.was_looks.keys().map(|r| (*r, self.looks.get(r)))).filter(|(r, l)| self.was_looks.get(r) != *l).map(|(r, _)| (ROOM, r)).collect();
         self.was_looks.clone_from(&self.looks);
         let opened: Vec<(i32, i32)> = self.parted.iter().chain(&self.was_parted).filter(|(i, _)| self.parted.get(i) != self.was_parted.get(i)).map(|(i, _)| (*i as i32 % f.w, *i as i32 / f.w)).collect();
@@ -313,6 +331,11 @@ impl Pages {
         self.stood = None;
         self.of.retain(|k, _| !areas.iter().any(|a| a.0.0 < WALLS && a.1.contains(&(k.1, k.2))));
         for roof in [false, true] { for (a, t) in areas.iter().filter(|a| a.0.0 < WALLS) { self.place(f, roof, *a, t); } }
+        // On a small card some plans have more paving than cells. Keep the floor
+        // at full detail if we can. Each tile still gets its own grains and damage.
+        if self.full && new && !f.is_land() && self.most() == MOST && compact < 2 {
+            return self.arrange(f, true, compact + 1);
+        }
         for (a, t) in areas.iter().filter(|a| a.0.0 >= WALLS) { self.stand(f, *a, t); }
         let done: HashSet<Area> = areas.iter().map(|a| a.0).collect();
         for (a, t) in areas { if a.0 < WALLS { self.held(f, a, &t); } self.tiles.insert(a, t); }
@@ -339,9 +362,10 @@ impl Pages {
         let was = self.blocks.get(&(roof, area)).copied().filter(|b| least.0 >= b.from.0 && least.1 >= b.from.1 && most.0 <= b.from.0 + b.size.0 as i32 && most.1 <= b.from.1 + b.size.1 as i32);
         let size = ((most.0 - least.0) as usize, (most.1 - least.1) as usize);
         // Between two of them a cell stays free, that nobody sees out of one into the other.
-        let Some(block) = was.or_else(|| self.give(size.0 + 1, size.1 + 1, false).map(|cell| Block { cell: cell + ACROSS + 1, from: least, size })) else { return };
+        let scale = if self.compact > 1 || self.compact == 1 && roof { 2 } else { 1 };
+        let Some(block) = was.or_else(|| self.give(size.0.div_ceil(scale) + 1, size.1.div_ceil(scale) + 1, false).map(|cell| Block { cell: cell + ACROSS + 1, from: least, size, scale })) else { return };
         self.blocks.insert((roof, area), block);
-        for (x, y) in laid { self.of.insert((roof, x, y), (block.cell + (y - block.from.1) as usize * ACROSS + (x - block.from.0) as usize) as u32); }
+        for (x, y) in laid { self.of.insert((roof, x, y), block.address(x, y)); }
         self.todo.push((roof, area));
     }
     /// A wall: as long as it is straight, and as high as anything of it is, in whole tiles.
@@ -356,7 +380,7 @@ impl Pages {
         let along = |t: &(i32, i32)| if k % 2 == 0 { t.1 } else { t.0 };
         let (from, size) = ((along(&tiles[0]), high), (tiles.len(), (high - low).max(1) as usize));
         let was = self.blocks.get(&(false, area)).copied().filter(|b| b.from == from && b.size == size);
-        let Some(block) = was.or_else(|| self.give(size.0 + 2, size.1 + 1, false).map(|cell| Block { cell: cell + ACROSS + 1, from, size })) else { return };
+        let Some(block) = was.or_else(|| self.give(size.0 + 2, size.1 + 1, false).map(|cell| Block { cell: cell + ACROSS + 1, from, size, scale: 1 })) else { return };
         self.blocks.insert((false, area), block);
         for t in tiles { self.faces.insert((t.0, t.1, k), ((block.cell as i32 + along(t) - from.0) as u32, high)); }
         self.todo.push((false, area));
@@ -569,7 +593,13 @@ impl Pages {
         let wide = w + 2 * ROUND;
         let (left, top) = (l.block.cell % ACROSS * N, l.block.cell / ACROSS * N);
         let ink = ink();
-        for v in from..from + STRIP { for u in 0..w {
+        let scale = l.block.scale;
+        for v in (from..from + STRIP).step_by(scale) { for u in (0..w).step_by(scale) {
+            // Keep a narrow opening or a split even if it is only one grain wide.
+            let (du, dv) = if scale == 1 { (0, 0) } else {
+                [(0, 0), (0, 1), (1, 0), (1, 1)].into_iter().min_by_key(|&(a, b)| l.all[(v + b) * w + u + a].high).unwrap()
+            };
+            let (u, v) = (u + du, v + dv);
             let g = l.all[v * w + u];
             let (at, own) = ((v + ROUND) * wide + u + ROUND, g.high as i32);
             // How much higher another is. Up is north on a floor and on a roof. What is not there changes nothing.
@@ -578,7 +608,7 @@ impl Pages {
             let sunk: i32 = [west, east, south, north, off(at + 3 * wide - 3), off(at + 3 * wide + 3), off(at - 3 * wide - 3), off(at - 3 * wide + 3), off(at - 5 * wide)].iter().map(|d| (*d).clamp(-4, 24)).sum();
             let steep = |a: i32, b: i32| a.clamp(-STEEP, STEEP) - b.clamp(-STEEP, STEEP) + 2 * STEEP;
             let lean = ink.leans[(steep(south, north) * (4 * STEEP + 1) + steep(west, east)) as usize];
-            let (rgb, to) = (ink.shades.rgb(g.kind as usize, g.tone, g.high, sunk), (top + v) * WIDE + left + u);
+            let (rgb, to) = (ink.shades.rgb(g.kind as usize, g.tone, g.high, sunk), (top + v / scale) * WIDE + left + u / scale);
             // A joint in a wall loses light as mortar drops out, in proportion to its depth.
             let rgb = if l.area.0 >= WALLS && g.kind == 6 && own <= -(gem_core::tuning::facing::MORTAR + gem_core::tuning::facing::EMPTY) {
                 let less = (1. + own as f32 * 0.25 * 0.14).max(0.1);
@@ -590,10 +620,11 @@ impl Pages {
     }
     /// Past its edge a page goes on as it is there: at both ends of a row, and above the first and under the last.
     fn row_done(&mut self, l: &Look, r: usize) {
-        let (w, h) = (l.block.size.0 * N, l.block.size.1 * N);
+        let n = N / l.block.scale;
+        let (w, h) = (l.block.size.0 * n, l.block.size.1 * n);
         let (left, top) = (l.block.cell % ACROSS * N, l.block.cell / ACROSS * N);
         let past = if l.area.0 >= WALLS { N } else { SPARE };
-        let (mut from, mut to) = (top + r * N, top + (r + 1) * N);
+        let (mut from, mut to) = (top + r * n, top + (r + 1) * n);
         for s in &mut self.sides {
             for v in from..to { let row = v * WIDE + left; let (a, b) = (s[row], s[row + w - 1]); s[row - past..row].fill(a); s[row + w..row + w + past].fill(b); }
             for (at, edge) in [(r == 0, top), (r + 1 == l.block.size.1, top + h - 1)] { if at { for k in 0..SPARE {
@@ -603,7 +634,9 @@ impl Pages {
         }
         if r == 0 { from -= SPARE; }
         if r + 1 == l.block.size.1 { to += SPARE; }
-        self.sent(Part { at: (left - past, from), size: (w + 2 * past, to - from) });
+        // Even a half-cell row is sent on the boundary of the smallest mip.
+        from -= from % SPARE;
+        self.sent(Part { at: (left - past, from), size: (w.next_multiple_of(SPARE) + 2 * past, to.next_multiple_of(SPARE) - from) });
     }
     fn done(&mut self, l: &Look) {
         if l.roof { for h in self.hangs.clone().into_iter().filter(|h| h.area == l.area) { if let Some(first) = h.wood { self.timber(&h, first as usize); } } }
@@ -733,6 +766,55 @@ mod tests {
     /// A floor as a world sets it up, with the masons' plans in it.
     fn floor(seed: u32, depth: u32) -> Floor { let mut f = Floor::generate(seed, depth, Options::default()); f.walls.plots = gem_core::bond::plots(&f); f }
 
+    /// Each paving tile owns its part of the small page. Splitting one roof changes
+    /// its own grains, not those of any other room that fits in the same texture.
+    #[test]
+    fn small_pages_keep_their_own_roof_damage() {
+        let f = Floor::generate(1, 2, Options::default());
+        let mut small = Pages::default();
+        let mut tall = Pages { most: TALL, ..Default::default() };
+        for p in [&mut small, &mut tall] { p.follow(&f, true); }
+        assert!(small.compact > 0 && tall.compact == 0);
+        let mut occupied = HashSet::new();
+        for &(roof, x, y) in small.of.keys() {
+            let c = small.at(roof, x, y).unwrap();
+            let (u, v) = c.corner();
+            let side = if c.quarter == 0 { N } else { N / 2 };
+            assert!(u + side <= ACROSS * N && v + side <= MOST * N);
+            for b in (v..v + side).step_by(N / 2) { for a in (u..u + side).step_by(N / 2) {
+                assert!(occupied.insert((a, b)), "tile {x},{y} reuses {a},{b}");
+            } }
+        }
+        let (&area, tiles) = small.tiles.iter().filter(|(a, _)| a.0 == ROOM && small.blocks.contains_key(&(true, **a))).max_by_key(|(a, t)| (t.len(), **a)).unwrap();
+        let split: BTreeMap<_, _> = tiles.iter().map(|&(x, y)| ((y * f.w + x) as usize, 4)).collect();
+        let mut before = BTreeMap::new();
+        let mut changed = 0;
+        for after in [false, true] {
+            for p in [&mut small, &mut tall] {
+                if after { p.parts(split.clone()); p.follow(&f, false); }
+                assert!(p.fill(&f, [0.; 2], usize::MAX));
+                assert!(p.fresh.iter().all(|r| [r.at.0, r.at.1, r.size.0, r.size.1].iter().all(|n| n % SPARE == 0)));
+            }
+            for &(roof, x, y) in tall.of.keys().filter(|k| k.0) {
+                let (u, v) = small.at(roof, x, y).unwrap().corner();
+                let (a, b) = tall.at(roof, x, y).unwrap().corner();
+                let mut signature = 0;
+                for j in 0..N / 2 { for i in 0..N / 2 {
+                    let at = (v + j) * WIDE + u + i;
+                    let original = (b + j * 2) * WIDE + a + i * 2;
+                    let expected = [0, WIDE, 1, WIDE + 1].map(|d| tall.sides[1][original + d][2]).into_iter().min().unwrap();
+                    assert_eq!(small.sides[1][at][2], expected, "roof {x},{y} at {i},{j}");
+                    signature = page_key(signature, expected as u32);
+                } }
+                if after && before[&(x, y)] != signature {
+                    assert_eq!(f.room_at[(y * f.w + x) as usize], area.1 as i16);
+                    changed += 1;
+                }
+                before.insert((x, y), signature);
+            }
+        }
+        assert!(changed > 0, "no crack reached the page");
+    }
     #[test]
     fn the_shader_finds_a_cell_where_it_was_put() {
         let s = include_str!("shaders/level.wgsl");

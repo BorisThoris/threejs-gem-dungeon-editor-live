@@ -146,19 +146,26 @@ fn stratum(m: Mid, out_: vec3f) -> i32 {
 const ACROSS: u32 = 85u;
 const UNDER: f32 = -8.0;
 struct Mine { from_: vec2f, size: vec2f, at: vec2f, along: vec2f, turned: bool, open_: bool, /// Whether it is a wall, and nothing that hangs.
-    stands: bool }
+    stands: bool, scale: f32 }
+/// On a crowded small page four tiles fit a cell. Heights and the direction
+/// of a look are still in grains. Only the texture coordinates change.
+fn page_corner(address: u32) -> vec2f {
+    let cell = address & 16383u;
+    let q = max(address >> 14u, 1u) - 1u;
+    return (vec2f(f32(cell % ACROSS), f32(cell / ACROSS)) + vec2f(f32(q & 1u), f32(q >> 1u)) * 0.5) * GRAINS;
+}
 fn mine_of(m: Mid, along: vec2f) -> Mine {
     let code = u32(max(m.base, 0.0)); let cell = code / 64u; let kind = m.meta_.x & 15u;
     // The side of a beam never lies turned: what stands and is marked so is a wall.
     let laid_ = (code & 1u) == 1u && kind >= 2u; let turned = (code & 1u) == 1u && !laid_;
     let size = m.size * GRAINS; let at = m.uv * size;
-    let first = vec2f(f32(cell % ACROSS), f32(cell / ACROSS)) * GRAINS; let row = f32((code / 2u) & 31u);
+    let first = page_corner(cell); let row = f32((code / 2u) & 31u);
     if (laid_) {
         // By where it is in the world: its foot may follow the ground, and a step beside it takes in only a part of a tile. `row`: how high its top is.
         let p = dot(m.at.xy, abs(way_of(kind).side.xy));
-        return Mine(first, size, vec2f(p - floor(p - m.uv.x * m.size.x + 0.001), row + UNDER - m.at.z) * GRAINS, along, false, true, true);
+        return Mine(first, size, vec2f(p - floor(p - m.uv.x * m.size.x + 0.001), row + UNDER - m.at.z) * GRAINS, along, false, true, true, 1.0);
     }
-    return Mine(first + vec2f(0.0, row), select(size, size.yx, turned), select(at, at.yx, turned), select(along, along.yx, turned), turned, kind < 2u && (code & 63u) == 0u, false);
+    return Mine(first + vec2f(0.0, row), select(size, size.yx, turned), select(at, at.yx, turned), select(along, along.yx, turned), turned, kind < 2u && (code & 63u) == 0u, false, select(1.0, 0.5, cell >= 16384u));
 }
 /// How far along, in grains, one sees past the edge of a stone down into a joint, or past a high stone's onto a low one: the first grain whose
 /// height the look comes down to. And how far under its top it meets it: more than nothing is the side of a stone. What stands out furthest lies in the plane of the slab.
@@ -176,7 +183,7 @@ fn sunk_to(mine: Mine, look: vec3f, w: Way) -> vec3f {
     var deep = 0.0; var under = 0.0; var gapes = 0.0;
     // Steps of a quarter of a grain, as heights are, or a level top would be passed by a little and taken for the side of a stone. Longer ones behind a wall's face.
     for (var i = 0; i < select(17, 33, mine.stands); i++) {
-        let high = textureLoad(t1, vec2i(floor(mine.from_ + mine.at + slant * deep)), 0).b * 63.75 - 16.0;
+        let high = textureLoad(t1, vec2i(floor(mine.from_ + (mine.at + slant * deep) * mine.scale)), 0).b * 63.75 - 16.0;
         if (i == 0 && !mine.stands && high < -PARTED) { gapes = GAPES; }
         under = max(deep - top_ + high, 0.0);
         if (top_ - high <= deep) { break; }
@@ -198,14 +205,15 @@ const BOX: u32 = 24u;
     let code = u32(max(m.base, 0.0)); let cell = code / 64u; let deep = f32(((code / 2u) & 31u) - BOX);
     // It is on the page as it is on the roof: so far from the corner of the tile in which it begins.
     let corner_ = select(m.at.xy - m.uv * m.size, m.at.xy - abs(w.side.xy) * m.uv.x * m.size.x, wall) - w.out_.xy * 0.01;
-    let from_ = vec2f(f32(cell % ACROSS), f32(cell / ACROSS)) * GRAINS + (m.at.xy - floor(corner_ + 0.001)) * GRAINS - w.out_.xy * 0.02;
+    let scale = select(1.0, 0.5, cell >= 16384u);
+    let from_ = page_corner(cell) + ((m.at.xy - floor(corner_ + 0.001)) * GRAINS - w.out_.xy * 0.02) * scale;
     var into = vec3f(0.0);
-    if (s.fine < 1.2) { into = carved(from_, deep, m.at - g.eye.xyz, select(deep, m.uv.y * deep, wall)); if (into.z < 0.0) { discard; } }
+    if (s.fine < 1.2) { into = carved(from_, deep, m.at - g.eye.xyz, select(deep, m.uv.y * deep, wall), scale); if (into.z < 0.0) { discard; } }
     let page = vec2f(textureDimensions(t0)); let along = select(s.along, vec2f(0.0), wall);
     var color = vec3f(0.0); var aux = vec4f(0.0);
     for (var k = 0; k < s.looks; k++) {
-        let p = (from_ + into.xy + along * ((f32(k) + 0.5) / f32(s.looks) - 0.5)) / page;
-        let px = vec2f(s.fine / page.x, 0.0); let py = vec2f(0.0, s.fine / page.y);
+        let p = (from_ + (into.xy + along * ((f32(k) + 0.5) / f32(s.looks) - 0.5)) * scale) / page;
+        let px = vec2f(s.fine * scale / page.x, 0.0); let py = vec2f(0.0, s.fine * scale / page.y);
         color += textureSampleGrad(t0, chunky, p, px, py).rgb; aux += textureSampleGrad(t1, chunky, p, px, py);
     }
     color /= f32(s.looks); aux /= f32(s.looks);
@@ -219,11 +227,11 @@ const BOX: u32 = 24u;
     return o;
 }
 /// How far along the look meets what is carved out, and how far under its lowest there. Less than nothing: it goes past.
-fn carved(from_: vec2f, deep: f32, look: vec3f, under: f32) -> vec3f {
+fn carved(from_: vec2f, deep: f32, look: vec3f, under: f32, scale: f32) -> vec3f {
     let by = look / max(max(abs(look.x), abs(look.y)), max(abs(look.z), 0.001)) * 0.5;
     var on = vec3f(0.0, 0.0, under);
     for (var i = 0; i < 24; i++) {
-        let high = textureLoad(t1, vec2i(floor(from_ + on.xy)), 0).b * 63.75 - 16.0;
+        let high = textureLoad(t1, vec2i(floor(from_ + on.xy * scale)), 0).b * 63.75 - 16.0;
         if (high >= on.z - 0.01) { return vec3f(on.xy, high - on.z); }
         on += vec3f(by.xy, -by.z);
         if (on.z < 0.0 || on.z > deep + 0.1) { break; }
@@ -271,8 +279,8 @@ fn carved(from_: vec2f, deep: f32, look: vec3f, under: f32) -> vec3f {
             // Never over the edge of its cell, however small a copy it is taken from.
             let in_ = min(0.5 * max(s.fine, 1.0), 1.5); let page = vec2f(textureDimensions(t0));
             let on = mine.at + into.xy + mine.along * ((f32(k) + 0.5) / f32(s.looks) - 0.5);
-            let p = (mine.from_ + select(clamp(on, vec2f(in_), mine.size - in_), on, mine.open_)) / page;
-            let px = vec2f(s.fine / page.x, 0.0); let py = vec2f(0.0, s.fine / page.y);
+            let p = (mine.from_ + select(clamp(on, vec2f(in_), mine.size - in_), on, mine.open_) * mine.scale) / page;
+            let px = vec2f(s.fine * mine.scale / page.x, 0.0); let py = vec2f(0.0, s.fine * mine.scale / page.y);
             color += textureSampleGrad(t0, chunky, p, px, py).rgb; aux += textureSampleGrad(t1, chunky, p, px, py);
         }
         else if (shows) { let c = textureSampleGrad(wall_color, chunky, q, page_, gx, gy); color += c.rgb; high += c.a; aux += textureSampleGrad(wall_aux, chunky, q, page_, gx, gy); }

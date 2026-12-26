@@ -540,7 +540,7 @@ impl Level {
             let wood = h.wood.is_some();
             let of = if wood { gem_core::map::Biome::Timber } else { gem_core::map::Biome::Stone } as u8;
             let code = |row: i32, turned: bool, u: i32, v: i32| match h.wood {
-                Some(cell) => Some(Cell { cell, row: row as u32, turned }.code()),
+                Some(cell) => Some(Cell { cell, row: row as u32, turned, quarter: 0 }.code()),
                 None => self.pages.at(true, u.div_euclid(TILE), v.div_euclid(TILE)).map(|c| Cell { row: BOX + h.deep as u32, ..c }.code()),
             };
             if let Some(c) = code(h.deep, turned, h.from[0], h.from[1]) { self.slabs.push(Slab { pos: [x0, y0, low, c], size: [x1 - x0, y1 - y0], meta: [CEILING | PAGED, CEILINGS + of, 0, 0], ..Default::default() }); }
@@ -1048,7 +1048,7 @@ mod tests {
         // Ribs and bosses have the last, and it draws nothing else.
         assert!(below.iter().any(|f| f.iter().any(|s| s.0 == Program::Box)) && below.iter().flatten().all(|s| s.0 != Program::Box || s.1 & PAGED != 0));
         // However high a wall stands: what is on the page says so in the same place as a box.
-        for row in 0..32 { assert_eq!((crate::pages::boxed(Cell { cell: 7, row, turned: true }.code()), crate::pages::boxed(Cell { cell: 7, row, turned: false }.code())), (false, row >= BOX)); }
+        for row in 0..32 { assert_eq!((crate::pages::boxed(Cell { cell: 7, row, quarter: 0, turned: true }.code()), crate::pages::boxed(Cell { cell: 7, row, quarter: 0, turned: false }.code())), (false, row >= BOX)); }
         // Whoever digs a cave gets the third.
         let mut f = Floor::generate(1, 2, Default::default());
         f.soil = f.room_at.iter().map(|r| if *r == 2 { Soil::Rock } else { Soil::Built }).collect();

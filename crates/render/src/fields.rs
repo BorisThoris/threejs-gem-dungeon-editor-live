@@ -136,7 +136,11 @@ impl Fields {
         // Between rooms the smallest hole that is high enough. And where there is little, every other strip is for what is high.
         let (below, scarce, flat) = (self.shelf.0, end < self.shelf.0 + SCARCE * N, face.side >= gem_core::rock::ROOF);
         let fits = |n: &&mut (usize, usize, usize)| n.1 + high <= n.2 && !(scarce && flat && n.1 >= below && n.0 / l % 2 == 0);
-        let n = self.lanes.iter_mut().filter(fits).min_by_key(|n| if n.1 < below { (0, n.2 - n.1, n.1, n.0) } else { (1, 0, n.1, n.0) })?;
+        // Keep a few full-height strips for a late wall taller than anything laid
+        // so far. Sharing starts only after the other strips are occupied.
+        let reserve = |u: usize| scarce && u >= WIDE - 8 * l;
+        let n = self.lanes.iter_mut().filter(fits).min_by_key(|n| if n.1 < below { (0, n.2 - n.1, n.1, n.0) } else { (1 + reserve(n.0) as usize, 0, n.1, n.0) })?;
+        if n.1 >= below && reserve(n.0) && self.faces.keys().any(|f| (f.side >= gem_core::rock::ROOF) == flat && f.high >= face.high) { return None; }
         let at = (n.0, n.1);
         n.1 += high;
         self.shelf.2 = self.shelf.2.max(n.1.saturating_sub(self.shelf.0));
