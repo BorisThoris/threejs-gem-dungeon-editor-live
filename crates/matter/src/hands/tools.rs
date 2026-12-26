@@ -120,7 +120,8 @@ pub(super) fn bow_in_hand(m: &mut Model, act: Act, t: f32) {
 
 fn archery(act: Act, t: f32) -> (V, R, f32) {
     let draw = match act { Act::Cast => t, Act::Attack => 1. - smooth(0., 0.24, t), _ => 0. };
-    (v(1.20 + draw * 0.19, -0.22 + draw * 0.13, -0.12 + draw * 0.11), roll(0.28 - draw * 0.20).then(pitch(-0.10)), draw)
+    // Keep the stave below and to the side of the sightline. The arrow still follows the moving nock.
+    (v(1.26 + draw * 0.16, -0.62 + draw * 0.13, -0.30 + draw * 0.17), roll(0.31 - draw * 0.16).then(pitch(-0.10)), draw)
 }
 pub fn nocked(act: Act, t: f32) -> (V, R) {
     let (at, turn, draw) = archery(act, t);

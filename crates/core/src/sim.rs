@@ -1134,6 +1134,9 @@ impl World {
             let off = turn(l.at.0, l.at.1, d);
             if d > USE_REACH || off > 1.1 || !self.level_with(l.at.0, l.at.1) { continue; }
             if let Some(text) = self.offers_suit(l).or_else(|| self.offers_dart(l)) { offer(d + off * 1.4 - 0.3, Target::Suit(l.id), text.into(), l.at.0, l.at.1, true); }
+            if self.recoverable_arrow(l) && self.player.arms.arrows < u8::MAX && nav::clear(&self.floor, x, y, l.at.0, l.at.1, false) {
+                offer(d + off * 1.4 - 0.3, Target::Arrow(l.id), "Recover shaft".into(), l.at.0, l.at.1, true);
+            }
         }
         for (i, dr) in self.floor.doors.iter().enumerate() {
             let c = dr.center();
@@ -1302,7 +1305,7 @@ impl World {
 
     pub(crate) fn use_target(&mut self, what: Target) {
         use ThingKind::*;
-        let i = match what { Target::Door(i) => return self.use_door(i), Target::Suit(id) => return self.put_on(id), Target::Wound(t) => return self.treat(t), Target::Wall => return self.hangs_it(), Target::Piece(id) => return self.take_up(id), Target::Scoop => return self.scoop(), Target::Snow => return self.snow_pressed(), Target::Seat(k) => return self.aid_gives(k), Target::Folk(id) => return self.folk_asked(id), Target::Thing(i) => i };
+        let i = match what { Target::Door(i) => return self.use_door(i), Target::Suit(id) => return self.put_on(id), Target::Arrow(id) => return self.take_arrow(id), Target::Wound(t) => return self.treat(t), Target::Wall => return self.hangs_it(), Target::Piece(id) => return self.take_up(id), Target::Scoop => return self.scoop(), Target::Snow => return self.snow_pressed(), Target::Seat(k) => return self.aid_gives(k), Target::Folk(id) => return self.folk_asked(id), Target::Thing(i) => i };
         let t = self.floor.things[i].clone();
         let (x, y) = (t.x, t.y);
         match t.kind {
@@ -1914,7 +1917,7 @@ impl World {
 const BARE_BENCH: &str = "See what an edge could be made of here";
 #[derive(Clone, Copy)]
 pub(crate) enum Target { Thing(usize), Door(usize), /// By id, in `lost`.
-    Suit(u32),
+    Suit(u32), Arrow(u32),
     Wound(crate::wounds::Treatment), /// One of those above, by id.
     Folk(u32), /// By id, in `lost`.
     Piece(u32), /// Fills the lantern with what is underfoot.

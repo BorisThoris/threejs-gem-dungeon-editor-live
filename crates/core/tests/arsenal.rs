@@ -341,3 +341,67 @@ fn an_old_courtyard_gains_one_outfitter_and_keeps_its_people() {
     assert_eq!(w.mobs.iter().filter(|m| m.kind == MobKind::Outfitter).count(), 1);
     assert_eq!(w.floor.things.iter().filter(|t| (t.x, t.y) == FITTING).count(), 1);
 }
+
+#[test]
+fn a_full_draw_leaves_the_arrow_in_the_moving_body() {
+    let mut w = bay(Bow);
+    w.player.arms.arrows = 2;
+    let id = w.lab_guard(9.5, 5.2, false);
+    let freeze = |w: &mut World| {
+        let m = w.mobs.iter_mut().find(|m| m.id == id).unwrap();
+        m.set(Mode::Stagger);
+        (m.hp, m.max_hp, m.timer) = (40, 40, 4.);
+    };
+    let pitch = 0.;
+    for _ in 0..55 {
+        freeze(&mut w);
+        tick(&mut w, Input { attack: true, pitch, ..Default::default() });
+    }
+    assert!(w.player.arms.draw > 0.95);
+    // Keep the guard’s pose, using a soft target to test embedding and movement.
+    let m = w.mobs.iter_mut().find(|m| m.id == id).unwrap();
+    m.body = gem_core::ether::Body::whole(m.figure());
+    for s in &mut m.body.skin { s.stuff = gem_matter::Stuff::Flesh; }
+    for _ in 0..10 {
+        tick(&mut w, Input { pitch, ..Default::default() });
+        if w.shafts().first().is_some() { break; }
+    }
+    assert!(w.shafts()[0].v.len() >= 33.);
+    for _ in 0..14 { tick(&mut w, Input { pitch, ..Default::default() }); }
+    let arrow = |w: &World| {
+        let l = w.lost.iter().find(|l| l.figure == Figure::Arrow).expect("a shaft after the hit");
+        assert!(l.rests && l.at.2 > 0.45, "the shaft stays lodged: {:?}", l.at);
+        let m = w.mobs.iter().find(|m| m.id == id).unwrap();
+        let mut parts = vec![];
+        m.stand(1., &mut parts, &mut [vec![], vec![]]);
+        let tip = l.parts[0].put(gem_matter::V(0., 0., gem_matter::hands::SHAFT));
+        assert!(gem_matter::plan(m.figure()).slots.iter().zip(&m.body.skin).any(|(slot, s)| {
+            s.held && (parts[slot.part as usize].put(slot.at) - tip).len() < 0.18
+        }), "tip {tip:?} follows the moved pose");
+        l.at
+    };
+    let before = arrow(&w);
+    let mut resumed = again(&w);
+    for _ in 0..8 {
+        for w in [&mut w, &mut resumed] { tick(w, Input { pitch, ..Default::default() }); }
+    }
+    let after = arrow(&w);
+    assert!((after - before).len() > 0.05);
+    assert_eq!(after, arrow(&resumed));
+}
+
+#[test]
+fn a_point_stays_in_timber_and_is_recovered_once() {
+    let mut w = bay(Bow);
+    w.player.arms.arrows = 2;
+    let id = w.floor.add_thing(gem_core::map::ThingKind::Crate, 9.5, 6.5, 0).id;
+    for _ in 0..24 { tick(&mut w, Input { attack: true, pitch: -0.3, ..Default::default() }); }
+    for _ in 0..26 { tick(&mut w, Input { pitch: -0.3, ..Default::default() }); }
+    assert!(!w.floor.things[id].gone);
+    let arrow = w.lost.iter().find(|l| l.figure == Figure::Arrow).expect("a shaft in the wood");
+    assert!(arrow.rests && arrow.at.2 > 0.25, "{:?}", arrow.at);
+    (w.player.y, w.player.py) = (7.5, 7.5);
+    for _ in 0..2 { tick(&mut w, Input { use_: true, pitch: -0.3, ..Default::default() }); }
+    assert_eq!(w.player.arms.arrows, 2);
+    assert!(!w.lost.iter().any(|l| l.figure == Figure::Arrow));
+}

@@ -114,8 +114,10 @@ A guard stops it and a cut through flesh leaves less for the next body. When a h
 keeps its number. On the next stroke the piece must still be free and in reach. Its weight decides how far it goes.
 
 **What leaves the hand (`shafts.rs`, `ball_line.rs`).** A shaft carries its head, its speed and any stroke paid for when
-it left. It tests the short stretches between where it was and where it goes. The water goes into the spill at the point
-of contact. A whole arrow can be taken up again, the water only by filling another bulb. A chamber holds its powder once
+it left. The bow draws along the side of the sightline. A full draw sends the shaft farther before it drops.
+It tests the short stretches between where it was and where it goes. Points can lodge in timber or flesh. A hard shot can catch exposed bone, and a shaft in a creature follows the part it struck.
+Hard surfaces turn a shaft away and filled bulbs spill at contact. Use recovers a whole shaft within reach once it lies still.
+A chamber holds its powder once
 it closes. Loaded powder counts against what will fit in the bag. The sights and the discharge of a gun ask the same
 question of the wall, the loose pieces and anybody in the way.
 

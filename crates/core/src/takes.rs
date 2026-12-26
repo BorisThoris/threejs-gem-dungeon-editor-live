@@ -30,7 +30,7 @@ const FOUND: usize = Weapon::Found as usize;
 /// What use has done to a weapon that its grains do not show.
 #[derive(Clone, Copy, Default, PartialEq)]
 pub struct Wear { pub dull: f32, pub blade: Blade, pub temper: Temper, pub edge: Option<Edge>, pub coat: Option<Coat>, /// Whether it was laid there, and did not fall or break off.
-    pub laid: bool, pub made: Option<crate::make::Make>, pub(crate) arm: Option<(Weapon, Fitting)> }
+    pub laid: bool, pub made: Option<crate::make::Make>, pub(crate) arm: Option<(Weapon, Fitting)>, pub(crate) arrow: Option<crate::arsenal::shafts::Lodged> }
 
 // Tape checksums use the debug spelling of loose wear. Keep it for weapons from older runs.
 impl std::fmt::Debug for Wear {
@@ -39,6 +39,7 @@ impl std::fmt::Debug for Wear {
         wear.field("dull", &self.dull).field("blade", &self.blade).field("temper", &self.temper)
             .field("edge", &self.edge).field("coat", &self.coat).field("laid", &self.laid).field("made", &self.made);
         if let Some(arm) = self.arm { wear.field("arm", &arm); }
+        if let Some(arrow) = self.arrow { wear.field("arrow", &arrow); }
         wear.finish()
     }
 }
@@ -56,6 +57,9 @@ impl Pack for Wear {
             o.byte(2);
             arm.put(o);
             self.made.put(o);
+        } else if let Some(arrow) = self.arrow {
+            o.byte(3);
+            arrow.put(o);
         } else {
             self.made.put(o);
         }
@@ -63,13 +67,14 @@ impl Pack for Wear {
     fn get(i: &mut In) -> Option<Self> {
         let (dull, blade, temper, edge) = Pack::get(i)?;
         let (coat, laid) = Pack::get(i)?;
-        let (arm, made) = match i.byte()? {
-            0 => (None, None),
-            1 => (None, Some(Pack::get(i)?)),
-            2 => (Some(Pack::get(i)?), Pack::get(i)?),
+        let (arm, made, arrow) = match i.byte()? {
+            0 => (None, None, None),
+            1 => (None, Some(Pack::get(i)?), None),
+            2 => (Some(Pack::get(i)?), Pack::get(i)?, None),
+            3 => (None, None, Some(Pack::get(i)?)),
             _ => return None,
         };
-        Some(Self { dull, blade, temper, edge, coat, laid, arm, made })
+        Some(Self { dull, blade, temper, edge, coat, laid, arm, made, arrow })
     }
     fn shape(s: &mut Shape) {
         // Keep the previous save fingerprint. The old byte stream is also accepted by this reader.
@@ -284,7 +289,7 @@ impl World {
         g.irons.heat[k] = 0.;
         let wear = Wear { dull: std::mem::take(&mut g.dull[k]), blade: std::mem::take(&mut g.blades[k]),
             temper: std::mem::take(&mut g.irons.temper[k]), edge: g.bound.edges[k].take(),
-            coat: g.bound.coats[k].take(), made: p.loot.take(w), laid: true, arm: None };
+            coat: g.bound.coats[k].take(), made: p.loot.take(w), laid: true, ..Default::default() };
         Some((wear, std::mem::take(&mut g.fittings[k])))
     }
 
@@ -336,7 +341,7 @@ impl World {
     }
 
     /// Whether something on the floor would do for a weapon: it lies there by itself, cool enough to hold.
-    pub fn would_do(&self, l: &Lost) -> bool { l.suit.is_none() && l.shard.is_none() && l.limp.is_none() && l.body.hot == 0 && ((holdable(l.figure) || l.figure == Figure::Torch) && firm(&l.body) && apart(l.figure, &l.body) || full_of(&l.body).is_some()) }
+    pub fn would_do(&self, l: &Lost) -> bool { !crate::arsenal::shafts::arrow_figure(l.figure) && l.suit.is_none() && l.shard.is_none() && l.limp.is_none() && l.body.hot == 0 && ((holdable(l.figure) || l.figure == Figure::Torch) && firm(&l.body) && apart(l.figure, &l.body) || full_of(&l.body).is_some()) }
     /// Whether the player looks down at something on the floor.
     fn eyes_on(&self, l: &Lost) -> bool {
         let p = &self.player;
@@ -576,7 +581,8 @@ impl Lost {
     }
     pub(crate) fn mark_sane(&self) -> bool {
         self.wear.as_ref().is_none_or(|wear| {
-            wear.arm.is_none_or(|(w, fitting)| wear.laid && w != Weapon::Found && w.figure() == self.figure
+            wear.arrow.is_none_or(|_| crate::arsenal::shafts::arrow_figure(self.figure) && wear.laid && wear.arm.is_none() && wear.made.is_none())
+                && wear.arm.is_none_or(|(w, fitting)| wear.laid && w != Weapon::Found && w.figure() == self.figure
                 && fitting.sane(w, wear.blade.broke) && wear.made.is_none_or(|m| m.weapon() == w))
                 && wear.made.is_none_or(|m| m.weapon() != Weapon::Found && m.weapon().figure() == self.figure && m.sane(m.weapon()))
         })

@@ -7,7 +7,7 @@ use crate::tuning::{DT, arms::*, ether::ETHER_SHOT};
 use gem_matter::{Figure, Stuff, V};
 #[path = "outfit.rs"] pub(crate) mod outfit;
 #[path = "strokes.rs"] mod strokes;
-#[path = "shafts.rs"] mod shafts;
+#[path = "shafts.rs"] pub(crate) mod shafts;
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct Shaft { pub at: V, pub v: V, pub head: u8, pub(crate) left: f32, pub(crate) damage: i32, pub(crate) rune: Option<crate::powers::Rune> }

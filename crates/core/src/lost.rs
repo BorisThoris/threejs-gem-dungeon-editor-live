@@ -55,6 +55,7 @@ impl World {
         for i in 0..lost.len() {
             if lost[i].shard.is_some() { continue; }
             let l = &mut lost[i];
+            self.arrow_follows(l);
             // What has lain there since before anybody came waits to be seen first.
             if l.t < 0. && !self.floor.rooms.get(self.floor.room_of(l.at.0, l.at.1).max(0) as usize).is_some_and(|r| r.visited) { continue; }
             l.t += DT;

@@ -339,7 +339,8 @@ impl Hands {
         } else { u };
         let low = kicked * 0.10 + rest * 0.86;
         let lit = p.blade_lit_until > time && !gun;
-        let (closer, lift) = if matches!(weapon, Weapon::Greatsword | Weapon::Maul) { (0.32, 0.30) }
+        let (closer, lift) = if bow { (0.02, 0.07) }
+            else if matches!(weapon, Weapon::Greatsword | Weapon::Maul) { (0.32, 0.30) }
             else if weapon.needs_both_hands() { (0.32, 0.22) } else { (0.24, 0.12) };
         let shift = V(-closer * settled, (bx + sway.0) * k + rest * 0.12,
             -(by + breath + sway.1 + sink) * k - low - sag + settled * lift) + draw_shift;

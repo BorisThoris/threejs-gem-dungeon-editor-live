@@ -35,6 +35,12 @@ pub const LIFT: f32 = 4.;
 pub const FALL: f32 = 12.;
 pub const NEAR: f32 = 0.55;
 pub const SHOT: f32 = 18.;
+/// Tiles per second of a bow shaft from the shortest draw to a full one.
+pub const BOW_SPEED: (f32, f32) = (18., 34.);
+/// How much of a shaft sits in the material it struck.
+pub const EMBED: f32 = 0.07;
+/// An old shaft works loose, even if the material still holds it.
+pub const LODGED: f32 = 35.;
 pub const BULB: f32 = 3.;
 pub const BUSY: f32 = 0.2;
 pub const POCKET: f32 = 1.45;
