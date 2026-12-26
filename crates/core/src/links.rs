@@ -85,11 +85,23 @@ impl Links {
     pub fn on(&self) -> bool { !self.awake.is_empty() }
     /// The country is the origin even before a shaft opens. A floor surveyed later,
     /// or woken from a save, takes its position from the same survey as the holes.
-    pub(crate) fn bind_rock(&self, f: &mut Floor) {
+    pub(crate) fn bind_floor(&self, f: &mut Floor) {
         f.rock_lie = if f.is_country() { Some(Lie::LAND) } else { self.lies.iter().find(|l| l.0 == f.place).map(|l| l.1) };
+        let lie = self.lie(f.place);
+        let tile = |(x, y)| {
+            let (x, y) = lie.under(x, y);
+            f.inside(x, y).then_some((y * f.w + x) as usize)
+        };
+        let mut floor: Vec<_> = self.holes.iter().filter(|h| h.over == f.place).flat_map(Hole::tiles).filter_map(tile).collect();
+        let mut roof: Vec<_> = self.holes.iter().filter(|h| h.under == f.place).flat_map(Hole::tiles).filter_map(tile).collect();
+        floor.sort_unstable();
+        floor.dedup();
+        roof.sort_unstable();
+        roof.dedup();
+        (f.floor_holes, f.roof_holes) = (floor, roof);
     }
     pub(crate) fn awakens(&mut self, mut l: Lifted) {
-        self.bind_rock(&mut l.floor);
+        self.bind_floor(&mut l.floor);
         self.awake.push(l);
         self.awake.sort_by_key(|l| l.floor.place);
     }
@@ -310,6 +322,7 @@ impl World {
     }
     /// Whatever a hole leads to from the place that is here is awake from now on. A hole that leads nowhere any more has fallen in.
     pub(crate) fn links_wake(&mut self) {
+        if self.sim.links.holes.is_empty() { return; }
         let here = self.floor.place;
         for h in take(&mut self.sim.links.holes) {
             let to = if h.over == here { h.under } else if h.under == here { h.over } else { self.sim.links.holes.push(h); continue };
@@ -319,6 +332,9 @@ impl World {
             for (x, y) in h.tiles() { let (x, y) = lie.under(x, y); let i = (y * self.floor.w + x) as usize; if h.over == here { self.floor.ground[i] = h.high() + SLAB; } }
             self.sim.dirty = true;
         }
+        let links = self.sim.links.known();
+        links.bind_floor(&mut self.floor);
+        for l in &mut self.sim.links.awake { links.bind_floor(&mut l.floor); }
     }
     /// The place with this name, if it is awake, changes places with the one that is here; and says how far it is from the one's measure to the other's.
     fn changes_place(&mut self, to: PlaceId) -> Option<[f32; 3]> {
@@ -646,12 +662,7 @@ impl World {
         self.odds.here = None;
     }
     /// The tiles here whose roof has a hole through it to another place.
-    pub fn roof_holes(&self) -> Vec<usize> {
-        let (f, holes) = (&self.floor, &self.links().holes);
-        if holes.iter().all(|h| h.under != f.place) { return vec![]; }
-        let lie = self.links().lie(f.place);
-        holes.iter().filter(|h| h.under == f.place).flat_map(|h| h.tiles().into_iter().map(|(x, y)| { let (x, y) = lie.under(x, y); (y * f.w + x) as usize }).collect::<Vec<_>>()).collect()
-    }
+    pub fn roof_holes(&self) -> Vec<usize> { self.floor.roof_holes.clone() }
     /// What is to be seen through the holes of the place that is here: each place once, through all the holes that lead there.
     pub fn sights(&self) -> Vec<Sight> {
         let (from, links) = (self.floor.place, self.links());
@@ -701,7 +712,7 @@ impl World {
             holes: vec![Hole { over: a, under: b, x: hx, y: hy, w: hw, h: hh, at: -(SLAB * CELLS as f32) as i32 }],
             ..Default::default()
         };
-        w.sim.links.bind_rock(&mut w.floor);
+        w.sim.links.bind_floor(&mut w.floor);
         w.sim.links.awakens(below);
         // Something to go through it from the first step on.
         w.lab_beast(MobKind::Bonehand, hx as f32 + 1., hy as f32 + 1.);
@@ -767,6 +778,7 @@ impl World {
         let links = &mut self.sim.links;
         links.lies = vec![(a, Lie::LAND), (b, lie)];
         links.holes.push(Hole { over: a, under: b, x, y, w: wide, h: long, at });
+        links.bind_floor(&mut self.floor);
         links.awakens(below);
         links.first = Some(first.into());
         true
@@ -782,7 +794,10 @@ impl World {
         self.sim.links.awake = all;
     }
     /// And only the one the player is in, as if there were no other.
-    pub fn lab_alone(&mut self) { self.sim.links = Links::default(); }
+    pub fn lab_alone(&mut self) {
+        self.sim.links = Links::default();
+        self.sim.links.bind_floor(&mut self.floor);
+    }
 }
 
 #[cfg(test)]

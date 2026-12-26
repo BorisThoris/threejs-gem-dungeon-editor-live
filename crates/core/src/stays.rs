@@ -66,7 +66,7 @@ impl World {
     pub(crate) fn comes_back(&mut self, l: Lifted, from: u32) {
         let (sky, clouds, snow, stars) = (std::mem::take(&mut self.sky), std::mem::take(&mut self.clouds), std::mem::take(&mut self.snow), std::mem::take(&mut self.stars));
         self.place_lays(l);
-        self.sim.links.bind_rock(&mut self.floor);
+        self.sim.links.bind_floor(&mut self.floor);
         self.party_opens();
         self.fitting_lays();
         (self.sky, self.clouds, self.snow) = (sky, clouds, snow);

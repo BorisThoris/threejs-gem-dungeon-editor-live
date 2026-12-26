@@ -250,7 +250,7 @@ impl World {
         self.floor = self.cut_ways(floor);
         self.stands_locker();
         self.floor.place = crate::places::PlaceId::of(depth, self.cycle);
-        self.sim.links.bind_rock(&mut self.floor);
+        self.sim.links.bind_floor(&mut self.floor);
         self.landing_dig();
         if depth > 0 { crate::support::rig(&mut self.floor); }
         let (crumbs, mut off) = self.floor.finds_out(known);

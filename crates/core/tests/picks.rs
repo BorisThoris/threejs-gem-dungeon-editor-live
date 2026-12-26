@@ -273,6 +273,49 @@ fn the_pick_cuts_a_walkable_trench_and_moves_its_soil() {
     w.audit().unwrap();
 }
 
+#[test]
+fn a_pick_excavates_rock_on_the_deepest_floor() {
+    use gem_core::land::Soil;
+    use gem_matter::bank::crumbles;
+    let (mut w, x, y, tile, spoil) = (0..12).find_map(|seed| {
+        let w = World::lab_on(Floor::generate(seed, FLOORS, Options::default()));
+        let f = &w.floor;
+        (0..f.tiles.len()).find_map(|i| {
+            let (x, y) = ((i as i32 % f.w) as f32 + 0.5, (i as i32 / f.w) as f32 + 0.5);
+            if x < 2. || f.soil.get(i) != Some(&Soil::Rock) || f.rooms.get(f.room_at[i] as usize).is_some_and(|r| r.kind != RoomKind::Normal) { return None; }
+            let dry = |x| {
+                let i = f.idx(x, y);
+                f.tiles[i] == Tile::Floor && f.flags[i] & SOLID == 0 && f.door_at[i] < 0 && f.deck_over(i).is_none() && f.lining_at(i).is_none()
+                    && !w.watery(x, y) && w.pools.at(x, y).is_none() && !f.things.iter().any(|t| !t.gone && f.idx(t.x, t.y) == i)
+            };
+            if !dry(x) || !dry(x - 1.) || (f.ground_at(x, y) - f.ground_at(x - 1., y)).abs() > 0.1 { return None; }
+            let top = f.bed(i);
+            let of = f.rock_at(x, y, top - 0.005);
+            let spoil = crumbles(of)?;
+            (of == f.rock_at(x, y, top - gem_core::tuning::picks::AT_MOST)).then_some((x, y, i, spoil))
+        }).map(|(x, y, i, spoil)| (w, x, y, i, spoil))
+    }).expect("dry, diggable rock in a generated cave");
+    w.lab_stand(x - 1., y);
+    w.lab_pick();
+    let before = w.floor.bed(tile);
+    let loose = w.pools.all_of(spoil);
+    let pitch = (w.floor.ground_at(x, y) - w.player.z - EYE_H + 0.1).atan();
+    let aim = Input { aim: Some(0.), pitch, ..Default::default() };
+    w.mobs.clear();
+    w.step(&Input { attack: true, ..aim });
+    go(&mut w, &aim, 0.8);
+    let opened = before - w.floor.bed(tile);
+    assert!(opened > 0., "seed {}: {}", w.seed, w.notice);
+    let cells = gem_core::tuning::wet::CELLS.pow(2) as f32;
+    let high = gem_core::tuning::heaps::HIGH;
+    assert!((w.pools.all_of(spoil) - loose - opened * cells / high).abs() < 0.001);
+    assert!(w.links().holes.is_empty());
+    let back = World::save_unpack(&w.save_pack()).0.expect("the excavation can be loaded");
+    assert_eq!(back.floor.bed(tile), w.floor.bed(tile));
+    assert_eq!(back.pools.all_of(spoil), w.pools.all_of(spoil));
+    assert_eq!(back.audit(), Ok(()));
+}
+
 /// Somewhere on a real floor with level ground before it, and nothing on that.
 fn stands_on(n: u32, w: &World) -> Option<(f32, f32)> {
     let f = &w.floor;

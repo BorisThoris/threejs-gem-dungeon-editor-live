@@ -273,9 +273,9 @@ impl Floor {
         if let Some(k) = self.deck_over(i) { let (lo, hi) = self.deck_faces(k); if p[2] >= lo && p[2] < hi { return piece(Id::new(x, y, DECK, k as u32), Kind::Slab, self.decks[k].stuff, [x as f32, y as f32, lo], [x as f32 + 1., y as f32 + 1., hi]); } }
         if self.tiles[i].open() {
             let ground = self.bed(i);
-            if p[2] < ground { return cube(BELOW, f32::MIN, ground); }
+            if p[2] < ground { return if self.floor_holes.binary_search(&i).is_err() { cube(BELOW, f32::MIN, ground) } else { None }; }
             let (roof, top) = (self.ceil[i], if self.is_land() { self.over.get(i).copied().unwrap_or(0.) } else { f32::MAX });
-            return if p[2] >= roof && p[2] < top { cube(ABOVE, roof, top) } else { None };
+            return if p[2] >= roof && p[2] < top && self.roof_holes.binary_search(&i).is_err() { cube(ABOVE, roof, top) } else { None };
         }
         // As high as a wall in the open is, and no end to it down here.
         let top = if !self.is_land() { f32::MAX } else if self.tiles[i] == crate::map::Tile::Void && self.is_country() { self.bed(i) } else { self.ceil[i] };

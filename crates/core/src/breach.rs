@@ -51,7 +51,7 @@ impl World {
             else { self.sim.links.lies.push((at, whole.hang(g))); }
         }
         self.sim.links.lies.sort_by_key(|l| l.0);
-        self.sim.links.bind_rock(&mut self.floor);
+        self.sim.links.bind_floor(&mut self.floor);
         self.links().lie(id)
     }
     /// How far it is down to the roof of what lies under each tile of the place that is here, and to the ground there. Nothing: that is rock.
@@ -214,7 +214,11 @@ impl World {
             self.floor.soil[tile] = crate::land::Soil::Built;
         } else if let Some(k) = self.slab_falls(mid.0, mid.1, top - self.floor.ground[tile], tile) { self.lost[k].v.2 = 0.; }
         self.sim.links.holes.push(Hole { over: from, under: to, x: o.0, y: o.1, w: 1, h: 1, at });
-        self.place_within(to, |w| w.roof_breaks(q, high - b.nought as f32 / CELLS as f32 + OPEN));
+        self.sim.links.bind_floor(&mut self.floor);
+        self.place_within(to, |w| {
+            w.roof_breaks(q, high - b.nought as f32 / CELLS as f32 + OPEN);
+            w.sim.links.bind_floor(&mut w.floor);
+        });
         self.brink_goes(tile, top - self.floor.ground[tile]);
         true
     }
@@ -510,6 +514,35 @@ mod tests {
         assert!(hole.links().firsts.is_empty(), "it has been told");
         let told = |w: &World| { let mut o = crate::pack::Out::default(); crate::pack::Pack::put(&w.odds, &mut o); (o.0, w.player.keys, w.player.kits, w.player.ill.to_bits(), w.player.owed) };
         assert!(told(&by) == told(&hole), "the same beginning by the stair, hole or no hole");
+    }
+    #[test]
+    fn a_generated_shaft_has_no_floor_or_ceiling_across_it() {
+        let mut w = World::lab_breaks(0);
+        let (x, y) = w.floor.things.iter().find(|t| t.kind == ThingKind::Slab).map(|t| (t.x, t.y)).unwrap();
+        let i = w.floor.idx(x, y);
+        let before = w.floor.bed(i) - 0.05;
+        assert!(w.floor.stands_at([x, y, before]).is_some(), "there is a floor before it breaks");
+        assert_eq!(w.floor_opens(&[i], true), 1);
+        let hole = w.links().holes.iter().find(|h| h.over == w.floor.place).unwrap();
+        let below = hole.under;
+        let (a, b) = w.links().lie(below).under(hole.x, hole.y);
+        let above_is_open = |w: &World| {
+            let z = w.floor.bed(i) - 0.05;
+            assert!(w.floor.stands_at([x, y, z]).is_none(), "the shaft must not have a second floor at its transfer depth");
+            let all = w.floor.stands_in([x - 0.1, y - 0.1, z - 0.1], [x + 0.1, y + 0.1, before + 0.1], true);
+            assert!(all.pieces.is_empty(), "a volume survey must see the same opening");
+        };
+        let below_is_open = |w: &mut World| {
+            let (x, y) = (a as f32 + 0.5, b as f32 + 0.5);
+            let z = w.floor.ceil_at(x, y);
+            assert!(w.floor.stands_at([x, y, z + 0.05]).is_none(), "the shaft must not acquire a second ceiling");
+            assert!(w.floor.stands_in([x - 0.1, y - 0.1, z - 0.1], [x + 0.1, y + 0.1, z + 0.15], true).pieces.is_empty());
+        };
+        above_is_open(&w);
+        assert_eq!(w.place_within(below, below_is_open), Some(()));
+        let mut back = World::resume(&w.save_exact()).unwrap();
+        above_is_open(&back);
+        assert_eq!(back.place_within(below, below_is_open), Some(()));
     }
     /// Whoever opens a floor asks one function. Where a room lies under it, it is open after so many times as there is rock between, or at once if the way
     /// was dug before; where none does it is a pit and stays one. What lay there is below, once.

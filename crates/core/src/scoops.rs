@@ -14,8 +14,9 @@ impl World {
     /// What lies under cover, according to the soil and, where rock shows, its bed.
     pub(crate) fn soil_bed(&self, at: usize) -> Option<Stuff> {
         let f = &self.floor;
-        if !f.is_land() || !f.slopes(at) { return None; }
-        Some(match f.soil[at] {
+        let soil = *f.soil.get(at)?;
+        if !f.slopes(at) || !f.is_land() && (self.depth != crate::tuning::FLOORS || soil != Soil::Rock) { return None; }
+        Some(match soil {
             Soil::Rock => {
                 let (x, y) = (at as i32 % f.w, at as i32 / f.w);
                 f.rock_at(x as f32 + 0.5, y as f32 + 0.5, rock_step(f.bed(at)) + 0.5 / lie::CELLS as f32)

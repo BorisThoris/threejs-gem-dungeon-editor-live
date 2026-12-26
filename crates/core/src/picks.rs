@@ -121,6 +121,9 @@ impl World {
     pub(crate) fn floor_bitten(&mut self, at: usize, by: f32, nearby: crate::links::NearbyFloors<'_>) -> Option<&'static str> {
         if by <= 0. || self.links().hole_at(self.floor.place, (at as i32 % self.floor.w) as f32 + 0.5, (at as i32 / self.floor.w) as f32 + 0.5) { return None; }
         if self.floor.is_land() { return self.soil_bitten(at, by, nearby); }
+        if self.depth == FLOORS && self.floor.soil.get(at) == Some(&crate::land::Soil::Rock) && !self.built_to_stay(at) {
+            return self.soil_bitten(at, by, nearby);
+        }
         match self.heap_bitten(at, by) {
             Ok(true) => return None,
             Err(why) => return Some(why),
@@ -143,11 +146,12 @@ impl World {
     }
     /// Why nobody digs down there, if that is so.
     fn stays_shut(&self, at: usize) -> Option<&'static str> {
-        let f = &self.floor;
         if self.depth == 0 || self.depth >= FLOORS { return Some("There is nothing but rock under this."); }
-        let shut = shuts(f, at) || f.door_at[at] >= 0 || f.tiles[at] != Tile::Floor || f.deck_over(at).is_some();
-        if shut { return Some("This was laid to stay. The point skids off."); }
-        None
+        self.built_to_stay(at).then_some("This was laid to stay. The point skids off.")
+    }
+    fn built_to_stay(&self, at: usize) -> bool {
+        let f = &self.floor;
+        shuts(f, at) || f.door_at[at] >= 0 || f.tiles[at] != Tile::Floor || f.deck_over(at).is_some()
     }
     fn floor_begun(&mut self, at: usize) -> usize {
         // It takes a while to draw what is below, so that is begun with the first blow.
