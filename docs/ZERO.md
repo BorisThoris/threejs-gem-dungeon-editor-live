@@ -159,7 +159,7 @@ are packed or told apart, the camera, the time a pose is at, and the noise itsel
 | swarm_draw.wgsl draw | 1 | 64 |
 | swarm_step.wgsl curl | 5 | 64 |
 | swarm_step.wgsl advance | 1 | 64 |
-| weather.wgsl lies | 6 | 26 |
+| weather.wgsl lies | 5 | 26, 45 |
 | broke.rs | 1 | 0 |
 | camera.rs | 9 | 0 |
 | ether.rs | 52 | 64 |
