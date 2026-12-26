@@ -6,7 +6,7 @@ use super::halls::{self, Measure};
 use super::house;
 use super::mission::{Lane, Link, Mission, Node};
 use super::needs;
-use super::shapes::{Grid, Slot, is_wall, is_wet};
+use super::shapes::{Grid, Slot, is_wall, is_wet, may_open};
 use crate::map::{Door, DoorKind, Floor, Room, RoomKind, Tile, blank};
 use crate::place::{Plan, Purpose, Site};
 use crate::rng::Rng;
@@ -215,12 +215,17 @@ impl Plot {
             let ((x, y), m) = (tile(u, v), &self.f.rooms[r]);
             self.f.room_at[self.at(x, y)] == r as i16 && matches!(self.grids[r].at(x - m.x + 1, y - m.y + 1), b'.' | b':' | b',' | b'm' | b'x' | b'w' | b'R')
         };
+        // A broad arch has the same choice of wall as a narrow doorway, on both sides.
+        let cut = |r: usize, u: i32, v: i32| {
+            let ((x, y), m) = (tile(u, v), &self.f.rooms[r]);
+            may_open(self.grids[r].at(x - m.x + 1, y - m.y + 1))
+        };
         // Where the rock between them begins and ends, a row at a time, or nothing where something stands in the way.
         let row = |v: i32| -> Option<(i32, i32)> {
             let ea = (a0..a1).rev().find(|&u| { let (x, y) = tile(u, v); self.f.room_at[self.at(x, y)] == a as i16 })?;
             let eb = (b0..b1).find(|&u| { let (x, y) = tile(u, v); self.f.room_at[self.at(x, y)] == b as i16 })?;
             let rock = (ea + 1..eb).all(|u| { let (x, y) = tile(u, v); !self.is_open(x, y) });
-            (rock && (2..=GATE).contains(&(eb - ea - 1)) && bare(a, ea, v) && bare(a, ea - 1, v) && bare(b, eb, v) && bare(b, eb + 1, v)).then_some((ea + 1, eb - 1))
+            (rock && (2..=GATE).contains(&(eb - ea - 1)) && cut(a, ea + 1, v) && cut(b, eb - 1, v) && bare(a, ea, v) && bare(a, ea - 1, v) && bare(b, eb, v) && bare(b, eb + 1, v)).then_some((ea + 1, eb - 1))
         };
         let rows: Vec<Option<(i32, i32)>> = (v0..v1).map(row).collect();
         let want = rng.int(3, 7) as usize;

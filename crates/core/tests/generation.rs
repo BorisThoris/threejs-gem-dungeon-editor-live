@@ -549,3 +549,16 @@ fn the_crown_has_room_to_charge_in_many_different_vaults() {
     }
     assert!(plans.len() > 80, "only {} different vaults", plans.len());
 }
+
+/// A passage can move a torch along a wall. It must leave the stair and the stones that flank it alone.
+#[test]
+fn the_way_into_the_last_room_keeps_the_way_down() {
+    let (mut arches, mut missing) = (0, vec![]);
+    for k in 0..if gem_asked::full() { 600 } else { 60 } { for depth in 1..=FLOORS {
+        let Some(f) = attempt(seed(k), depth, options(k), 0) else { continue };
+        let arch = f.doors.iter().any(|d| d.room == f.exit_room && d.kind == DoorKind::Arch);
+        arches += usize::from(arch);
+        if f.things.iter().filter(|t| t.kind == ThingKind::Stairs).count() != 1 { missing.push((k, depth, arch)); }
+    } }
+    assert!(arches > 0 && missing.is_empty(), "{arches} exits with arches, missing stairs (seed, depth, arch): {missing:?}");
+}

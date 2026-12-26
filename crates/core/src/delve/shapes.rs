@@ -21,6 +21,8 @@ pub struct Grid { pub name: &'static str, pub w: i32, pub h: i32, pub c: Vec<u8>
 pub struct Slot { pub x: i32, pub y: i32, pub side: usize, pub cost: f32 }
 
 pub fn is_wall(c: u8) -> bool { matches!(c, b'#' | b'X' | b'i' | b'b' | b's' | b'?' | b'!' | b'@') }
+/// A doorway may move what hangs on a wall, but the stair and its jambs have to stay.
+pub(super) fn may_open(c: u8) -> bool { is_wall(c) && !matches!(c, b'X' | b'@') }
 pub fn is_hung(c: u8) -> bool { is_wall(c) && !matches!(c, b'#' | b'X') }
 pub fn is_wet(c: u8) -> bool { matches!(c, b'~' | b't' | b'Y') }
 pub fn stands(c: u8) -> bool { matches!(c, b'P' | b'Y' | b'B' | b'C' | b'U' | b'S' | b'T' | b'F' | b'H' | b'L' | b'O' | b'G' | b'&' | b'c') }
@@ -80,7 +82,7 @@ impl Grid {
                 let tile = |s: i32, d: i32| match side { 0 => (self.w - 1 - d, k + s), 1 => (k + s, self.h - 1 - d), 2 => (d, k + s), _ => (k + s, d) };
                 let get = |s, d| { let (x, y) = tile(s, d); self.at(x, y) };
                 let ok = |s, d| { let (x, y) = tile(s, d); clear(x, y) };
-                if (0..2).any(|s| !is_wall(get(s, 0)) || matches!(get(s, 0), b'X' | b'@')) || !ok(0, 1) || !ok(1, 1) || !(ok(0, 2) || ok(1, 2)) { continue; }
+                if (0..2).any(|s| !may_open(get(s, 0))) || !ok(0, 1) || !ok(1, 1) || !(ok(0, 2) || ok(1, 2)) { continue; }
                 let mut cost = ((2 * k + 2 - len) as f32).abs() * 0.15;
                 if !(ok(0, 2) && ok(1, 2)) { cost += 5.; }
                 for s in 0..2 {
