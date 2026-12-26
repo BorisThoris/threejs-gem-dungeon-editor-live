@@ -397,3 +397,47 @@ fn other_gear_leaves_it_on_the_floor() {
     assert!(w.player.gear.piece.is_none() && !w.player.weapons.contains(&Weapon::Found) && w.player.weapon != Weapon::Found);
     assert_eq!(w.lost.len(), lay + 1);
 }
+
+#[test]
+fn the_drop_control_sets_down_unstrappable_weapons_and_use_takes_them_back() {
+    for arm in [Weapon::Spear, Weapon::Staff, Weapon::Bill] {
+        let mut w = floor();
+        w.player.weapons = vec![Weapon::Sword, arm];
+        assert!(w.equip(arm).is_empty());
+        wait(&mut w, 0.6);
+        w.player.gear.dull[arm as usize] = 0.375;
+        lay(&mut w);
+        assert_eq!(w.player.weapon, Weapon::Sword, "{arm:?}");
+        assert!(!w.player.weapons.contains(&arm), "{arm:?}");
+        assert_eq!(w.lost.len(), 1, "{arm:?}");
+        wait(&mut w, 0.65);
+        assert!(says(&w).starts_with("Take up "), "{arm:?}: {}", says(&w));
+        take(&mut w);
+        assert_eq!(w.player.weapon, arm);
+        assert_eq!(w.player.gear.dull[arm as usize], 0.375);
+        assert!(w.lost.is_empty());
+    }
+}
+
+#[test]
+fn two_players_reaching_for_one_laid_spear_only_recover_one() {
+    let mut w = floor();
+    assert_eq!(w.joins(Delver::ALL[0]), Some(1));
+    for (seat, x) in [(0, 9.5), (1, 9.9)] {
+        w.by(seat, |w| {
+            place(w, x, 7.2);
+            w.player.weapons = if seat == 0 { vec![Weapon::Sword, Weapon::Spear] } else { vec![Weapon::Sword] };
+            assert!(w.equip(if seat == 0 { Weapon::Spear } else { Weapon::Sword }).is_empty());
+        });
+    }
+    let rest = Input { aim: Some(UP), ..Default::default() };
+    w.step_party(&[Input { drop_key: true, ..rest }, rest]);
+    assert_eq!(w.lost.len(), 1);
+    for _ in 0..60 { w.step_party(&[rest; 2]); }
+    w.step_party(&[Input { use_: true, ..rest }; 2]);
+    let arms = (0..2).flat_map(|seat| &w.seat(seat).weapons).filter(|&&arm| arm == Weapon::Spear).count();
+    assert_eq!(arms, 1);
+    assert!(w.lost.is_empty());
+    assert!((0..2).all(|seat| !w.seat(seat).weapons.contains(&Weapon::Found)));
+    w.audit().unwrap();
+}

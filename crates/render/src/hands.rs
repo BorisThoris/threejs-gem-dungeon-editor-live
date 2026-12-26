@@ -244,10 +244,15 @@ impl Hands {
         }
         self.cast = 0.;
         let hand = p.weapon_hand();
+        let staff_planted = w.planted_staff().is_some();
         let visible = p.visible_weapon_in(hand).is_some();
         let other = p.visible_weapon_in(hand.other());
         let dual = other.is_some_and(|off| !off.needs_both_hands() && !p.weapon.needs_both_hands());
-        let already_out = self.motion.observe(p, self.held);
+        let from_floor = events.iter().any(|e| e.mob.is_none()
+            && (e.kind == Ev::WeaponGet && e.n == p.weapon as usize as f32 || p.weapon == Weapon::Found && e.kind == Ev::Rearm));
+        let off = other.filter(|w| (dual || !visible && !w.needs_both_hands()) && p.act != Act::Dead
+            && !(*w == Weapon::Staff && staff_planted));
+        let already_out = self.motion.observe(p, self.held, from_floor, off, dt);
         if dual && already_out && self.held != Some(p.weapon) {
             // Both are already out. The stroke starts in the hand that took the input.
             (self.held, self.up, self.since) = (Some(p.weapon), 1., -99.);
@@ -288,7 +293,7 @@ impl Hands {
         let (wind, recover) = if weapon == p.weapon { p.swing_times() } else { (info.windup, info.recovery) };
         let whole = wind + recover;
         let f = like.arm();
-        let planted = weapon == Weapon::Staff && w.planted_staff().is_some();
+        let planted = weapon == Weapon::Staff && staff_planted;
         let bow = weapon == Weapon::Bow;
         if away || p.act == Act::Attack { self.lever = 0.; }
         else if p.arms.beat < 2 && events.iter().any(|e| e.kind == Ev::Swing && e.mob.is_none() && e.n as usize == weapon as usize)
@@ -325,7 +330,8 @@ impl Hands {
         let settled = 1. - leaving * (1. - returning);
         let turn = draw_turn + settled * (sway.0 * 0.003 + gait * step.sin() * 0.017);
         let tilt = draw_tilt + settled * (sway.1 * 0.003 - breath * 0.018) - rest * 0.30;
-        let cam = &cam.turned(p.swing.lean.0 * goes + turn, p.swing.lean.1 * goes + tilt);
+        let view = cam;
+        let cam = &view.turned(p.swing.lean.0 * goes + turn, p.swing.lean.1 * goes + tilt);
         let u = if matches!(act, Do::Attack | Do::Open | Do::Stir | Do::Dive) && !gun && p.swing.bounces() && t > p.swing.met {
             // The same way back that it came, fast at first.
             let (met, k) = (if p.swing.met < wind { p.swing.met / wind * 3. / 7. } else { 3. / 7. + (p.swing.met - wind) / recover * 4. / 7. }, ((t - p.swing.met) / (whole - p.swing.met).max(0.1)).min(1.));
@@ -382,10 +388,13 @@ impl Hands {
             out.held_as_on(f, arrow, self.arm(arrow, None, p, 0), &parts, shift, cam, 0., 0., left);
             out.spare[0] = parts;
         }
-        if let Some(other) = other.filter(|off| (dual || !visible && !off.needs_both_hands()) && p.act != Act::Dead) {
-            let off_left = hand.other() == Hand::Left;
+        if let Some(other) = off {
+            let off_hand = hand.other();
+            let off_left = off_hand == Hand::Left;
+            let (slide, turn, tilt) = self.motion.off_frame(off_hand);
+            let cam = &view.turned(turn, tilt);
             let f = p.gear.like(other).arm();
-            let shift = V(-0.02, (-bx * 0.5 + sway.0) * k, -(by + breath + sway.1 + sink) * k - 0.14 - sag);
+            let shift = V(-0.02, (-bx * 0.5 + sway.0) * k, -(by + breath + sway.1 + sink) * k - 0.14 - sag) + slide;
             let u = (self.still / span(f, Do::Idle).0.max(0.1)).fract();
             let made = p.loot.get(other);
             let b = self.arm(f, Some(other), p, bled);

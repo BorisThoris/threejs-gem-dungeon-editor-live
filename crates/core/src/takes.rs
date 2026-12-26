@@ -10,11 +10,12 @@ use gem_matter::same::Alike;
 use crate::craft::{Coat, Edge};
 use crate::data::{Weapon, WeaponInfo};
 use crate::ether::Body;
-use crate::gear::{Gear, turns};
+use crate::gear::{Gear, ironwork::Fitting, turns};
 use crate::glands::full_of;
 use crate::lost::Lost;
+use crate::pack::{In, Out, Pack, Shape};
 use crate::sim::angle_gap;
-use crate::snaps::Blade;
+use crate::snaps::{Blade, length};
 use crate::state::*;
 use crate::tuning::snaps::{FRAIL, STUMP};
 use crate::tuning::takes::*;
@@ -27,10 +28,63 @@ use gem_matter::{Act, Figure, Part, Plan, R, Stuff, V, Zone, plan, pose};
 const FOUND: usize = Weapon::Found as usize;
 
 /// What use has done to a weapon that its grains do not show.
-#[derive(Clone, Copy, Debug, Default, PartialEq)]
+#[derive(Clone, Copy, Default, PartialEq)]
 pub struct Wear { pub dull: f32, pub blade: Blade, pub temper: Temper, pub edge: Option<Edge>, pub coat: Option<Coat>, /// Whether it was laid there, and did not fall or break off.
-    pub laid: bool, pub made: Option<crate::make::Make> }
-crate::pack::pack!(Wear { dull, blade, temper, edge, coat, laid, made });
+    pub laid: bool, pub made: Option<crate::make::Make>, pub(crate) arm: Option<(Weapon, Fitting)> }
+
+// Tape checksums use the debug spelling of loose wear. Keep it for weapons from older runs.
+impl std::fmt::Debug for Wear {
+    fn fmt(&self, out: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        let mut wear = out.debug_struct("Wear");
+        wear.field("dull", &self.dull).field("blade", &self.blade).field("temper", &self.temper)
+            .field("edge", &self.edge).field("coat", &self.coat).field("laid", &self.laid).field("made", &self.made);
+        if let Some(arm) = self.arm { wear.field("arm", &arm); }
+        wear.finish()
+    }
+}
+
+impl Pack for Wear {
+    fn put(&self, o: &mut Out) {
+        self.dull.put(o);
+        self.blade.put(o);
+        self.temper.put(o);
+        self.edge.put(o);
+        self.coat.put(o);
+        self.laid.put(o);
+        // Tags 0 and 1 still encode the old optional forge mark.
+        if let Some(arm) = self.arm {
+            o.byte(2);
+            arm.put(o);
+            self.made.put(o);
+        } else {
+            self.made.put(o);
+        }
+    }
+    fn get(i: &mut In) -> Option<Self> {
+        let (dull, blade, temper, edge) = Pack::get(i)?;
+        let (coat, laid) = Pack::get(i)?;
+        let (arm, made) = match i.byte()? {
+            0 => (None, None),
+            1 => (None, Some(Pack::get(i)?)),
+            2 => (Some(Pack::get(i)?), Pack::get(i)?),
+            _ => return None,
+        };
+        Some(Self { dull, blade, temper, edge, coat, laid, arm, made })
+    }
+    fn shape(s: &mut Shape) {
+        // Keep the previous save fingerprint. The old byte stream is also accepted by this reader.
+        s.named(concat!(module_path!(), "::Wear dull blade temper edge coat laid made"), |s| {
+            s.field(|w: &Self| &w.dull);
+            s.field(|w: &Self| &w.blade);
+            s.field(|w: &Self| &w.temper);
+            s.field(|w: &Self| &w.edge);
+            s.field(|w: &Self| &w.coat);
+            s.field(|w: &Self| &w.laid);
+            s.field(|w: &Self| &w.made);
+        });
+    }
+}
+
 
 /// A thing in the hand, and what that makes of it.
 #[derive(Clone, Debug)]
@@ -196,7 +250,7 @@ impl Gear {
     pub fn info(&self, w: Weapon) -> &WeaponInfo { match &self.piece { Some(p) if w == Weapon::Found => &p.is, _ => w.info() } }
     /// The one of the five that a weapon is most like, to be shown and heard as.
     pub fn like(&self, w: Weapon) -> Weapon { match &self.piece { Some(p) if w == Weapon::Found => p.like, _ => if w == Weapon::Found { Weapon::Sword } else { w } } }
-    fn wear_of_found(&mut self) -> Wear { Wear { dull: std::mem::take(&mut self.dull[FOUND]), blade: std::mem::take(&mut self.blades[FOUND]), temper: std::mem::take(&mut self.irons.temper[FOUND]), edge: self.bound.edges[FOUND].take(), coat: self.bound.coats[FOUND].take(), laid: false, made: None } }
+    fn wear_of_found(&mut self) -> Wear { Wear { dull: std::mem::take(&mut self.dull[FOUND]), blade: std::mem::take(&mut self.blades[FOUND]), temper: std::mem::take(&mut self.irons.temper[FOUND]), edge: self.bound.edges[FOUND].take(), coat: self.bound.coats[FOUND].take(), ..Default::default() } }
     /// It is cold when it comes into the hand, whatever was there before.
     fn wear_on_found(&mut self, w: Wear) { self.irons.heat[FOUND] = 0.; self.irons.held = None; (self.dull[FOUND], self.blades[FOUND], self.irons.temper[FOUND], self.bound.edges[FOUND], self.bound.coats[FOUND]) = (w.dull, w.blade, w.temper, w.edge, w.coat); }
     /// Words for the checkpoint: none of them if there is nothing to tell.
@@ -210,6 +264,77 @@ impl Gear {
 }
 
 impl World {
+    pub(crate) fn spare_arm(&self, w: Weapon) -> Option<Weapon> {
+        let grounded = self.arm_on_floor();
+        self.player.weapons.iter().copied().find(|&a| a != w && Some(a) != grounded)
+    }
+
+    /// The condition and forge work belong to the weapon, whether on the floor or in a locker.
+    pub(crate) fn pack_arm(&mut self, w: Weapon) -> Option<(Wear, Fitting)> {
+        if w == Weapon::Found || !self.player.weapons.contains(&w) || self.arm_on_floor() == Some(w)
+            || w == Weapon::Staff && self.planted_staff().is_some() { return None; }
+        let next = self.spare_arm(w)?;
+        self.clear_other_weapon(w);
+        self.player.weapons.retain(|a| *a != w);
+        if self.player.weapon == w { self.draws(next); }
+        let p = &mut self.player;
+        let k = w as usize;
+        let g = &mut p.gear;
+        if g.irons.held.is_some_and(|(_, a)| a == w) { g.irons.held = None; }
+        g.irons.heat[k] = 0.;
+        let wear = Wear { dull: std::mem::take(&mut g.dull[k]), blade: std::mem::take(&mut g.blades[k]),
+            temper: std::mem::take(&mut g.irons.temper[k]), edge: g.bound.edges[k].take(),
+            coat: g.bound.coats[k].take(), made: p.loot.take(w), laid: true, arm: None };
+        Some((wear, std::mem::take(&mut g.fittings[k])))
+    }
+
+    pub(crate) fn unpack_arm(&mut self, w: Weapon, wear: Wear, fitting: Fitting) -> bool {
+        let p = &mut self.player;
+        if w == Weapon::Found || p.weapons.contains(&w) || !fitting.sane(w, wear.blade.broke)
+            || wear.made.is_some_and(|m| !m.sane(w)) { return false; }
+        p.weapons.push(w);
+        let k = w as usize;
+        let g = &mut p.gear;
+        (g.dull[k], g.blades[k], g.irons.temper[k], g.bound.edges[k], g.bound.coats[k], g.fittings[k])
+            = (wear.dull, wear.blade, wear.temper, wear.edge, wear.coat, fitting);
+        if let Some(m) = wear.made { crate::loot::Loot::put(&mut p.loot, w, m); }
+        true
+    }
+
+    /// Named long arms can be put on the floor from either hand. A planted staff has its own recovery action.
+    pub fn can_lay_arm(&self, w: Weapon) -> bool {
+        self.phase == Phase::Play && self.player.stands() && !matches!(self.player.act, crate::Act::Attack | crate::Act::Kick | crate::Act::Dead)
+            && w != Weapon::Found && w.sling() != Some(0) && self.arm_on_floor() != Some(w) && self.spare_arm(w).is_some()
+            && self.player.arm_assigned(w) && !(w == Weapon::Staff && self.planted_staff().is_some())
+    }
+
+    pub fn lay_arm(&mut self, w: Weapon) -> bool {
+        if !self.can_lay_arm(w) { return false; }
+        let f = w.figure();
+        let k = w as usize;
+        let body = arm_body(f, self.player.gear.blades[k], self.player.loot.get(w));
+        let Some(piece) = Piece::of(f, body) else { return false };
+        let Some((mut wear, fitting)) = self.pack_arm(w) else { return false };
+        wear.arm = Some((w, fitting));
+        let (x, y, a) = (self.player.x, self.player.y, self.player.face);
+        let h = self.player.z + LAYS_FROM;
+        let at = self.home(x + a.cosine() * LAYS, y + a.sine() * LAYS, h, (x, y));
+        self.lays_piece(piece, wear, at, h);
+        true
+    }
+
+    pub fn can_lay_hand_weapon(&self) -> bool {
+        let w = self.player.weapon;
+        w == Weapon::Found || w.sling().is_none() && self.player.visible_weapon_in(self.player.weapon_hand()) == Some(w)
+            && self.can_lay_arm(w)
+    }
+
+    pub(crate) fn lays_hand_weapon(&mut self) -> bool {
+        if !self.can_lay_hand_weapon() { return false; }
+        let w = self.player.weapon;
+        if w == Weapon::Found { self.lays_found(None) } else { self.lay_arm(w) }
+    }
+
     /// Whether something on the floor would do for a weapon: it lies there by itself, cool enough to hold.
     pub fn would_do(&self, l: &Lost) -> bool { l.suit.is_none() && l.shard.is_none() && l.limp.is_none() && l.body.hot == 0 && ((holdable(l.figure) || l.figure == Figure::Torch) && firm(&l.body) && apart(l.figure, &l.body) || full_of(&l.body).is_some()) }
     /// Whether the player looks down at something on the floor.
@@ -225,12 +350,18 @@ impl World {
     /// What of all that lies there Use would take up: how far off, whether it is looked at, which, and what it says.
     pub(crate) fn offers_piece(&self) -> Option<(f32, bool, u32, Prompt)> {
         let (x, y, face) = (self.player.x, self.player.y, self.player.face);
-        let (_, l, look, d) = self.lost.iter().filter(|l| l.rests && (if l.find().is_some() { crate::nav::clear(&self.floor, x, y, l.at.0, l.at.1, false) } else { self.would_do(l) })).filter_map(|l| {
+        let (_, l, look, d) = self.lost.iter().filter(|l| l.rests && l.body.hot == 0 && (if l.find().is_some() || l.placed_arm().is_some() { crate::nav::clear(&self.floor, x, y, l.at.0, l.at.1, false) } else { self.would_do(l) })).filter_map(|l| {
             let d = (l.at.0 - x).hypotenuse(l.at.1 - y);
             let off = if d < 0.55 { 0. } else { angle_gap((l.at.1 - y).arctangent2(l.at.0 - x), face) };
             let look = self.eyes_on(l);
             (d <= USE_REACH && off <= 1.1).then_some((!look, l, look, d + off * 1.4 - 0.3))
         }).min_by(|a, b| (a.0).cmp(&b.0).then(a.3.against(&b.3)).then(a.1.id.cmp(&b.1.id)))?;
+        if let Some((w, _)) = l.placed_arm() {
+            let ok = !self.player.weapons.contains(&w);
+            let name = l.wear.as_ref().and_then(|wear| wear.made).map_or_else(|| w.info().name.into(), |m| m.name(w));
+            let text = if ok { format!("Take up {name}") } else { format!("You already carry a {}.", small(w.info().name)) };
+            return Some((d, look, l.id, Prompt { text, x: l.at.0, y: l.at.1, ok }));
+        }
         if let Some(m) = l.find() {
             let ok = self.player.loot.count() < crate::tuning::loot::POCKETS;
             let name = m.name(m.weapon());
@@ -247,6 +378,15 @@ impl World {
         let Some(k) = self.lost.iter().position(|l| l.id == id) else { return };
         let l = &self.lost[k];
         if l.figure == Figure::Torch { return self.take_loose_torch(k); }
+        if let Some((w, fitting)) = l.placed_arm() {
+            if l.body.hot != 0 { return; }
+            let wear = **l.wear.as_ref().unwrap();
+            if !self.unpack_arm(w, wear, fitting) { return; }
+            let at = self.lost.swap_remove(k).at;
+            let _ = self.equip_in(self.player.weapon_hand(), w);
+            self.emit(Ev::WeaponGet, at.0, at.1, w as usize as f32);
+            return;
+        }
         if let Some(m) = l.find() {
             let w = m.weapon();
             if !self.player.loot.add((w, m)) { return self.say("No space for another find."); }
@@ -255,6 +395,10 @@ impl World {
             return self.say(format!("Packed {}. See Weapon finds in the satchel.", m.name(w)));
         }
         let (figure, mut body, at, mut wear) = (l.figure, l.body.clone(), (l.at.0, l.at.1), l.wear.as_ref().map_or(Wear::default(), |w| **w));
+        if wear.arm.is_some() {
+            // A damaged body can still be scavenged for the parts that are left.
+            wear = Wear { dull: wear.dull, temper: wear.temper, laid: wear.laid, ..Default::default() };
+        }
         // What cold water did to its grains is one temper for all of its iron from here on, and the hand warms it.
         let iron = body.skin.iter().filter(|s| s.held && turns(s.stuff)).fold((0, 0), |n, s| (n.0 + 1, n.1 + (s.frail > 0) as u32));
         if !wear.temper.any() && iron.0 > 0 && iron.1 as f32 >= iron.0 as f32 * FRAIL { wear.temper = quenched(Stuff::Iron, ALIGHT, Stuff::Water).unwrap_or_default(); }
@@ -298,10 +442,15 @@ impl World {
         let Some((p, wear)) = self.unhands() else { return false };
         let (x, y, a) = (self.player.x, self.player.y, self.player.face);
         let at = at.unwrap_or_else(|| self.within(x + a.cosine() * LAYS, y + a.sine() * LAYS));
+        self.lays_piece(p, wear, at, LAYS_FROM);
+        true
+    }
+
+    fn lays_piece(&mut self, p: Piece, wear: Wear, at: (f32, f32), h: f32) {
+        let a = self.player.face;
         // Flat, and across the way one looks.
         let lie = R(V(a.cosine(), a.sine(), 0.), V(0., 0., 1.), V(-a.sine(), a.cosine(), 0.));
-        self.falls(p.figure, p.body, &lying(p.figure, p.grip, lie), V(at.0, at.1, LAYS_FROM), Some(Wear { laid: true, ..wear }));
-        true
+        self.falls(p.figure, p.body, &lying(p.figure, p.grip, lie), V(at.0, at.1, h), Some(Wear { laid: true, ..wear }));
     }
     /// A body comes down from there, with nothing to throw it.
     pub(crate) fn falls(&mut self, f: Figure, body: Body, parts: &[Part], to: V, wear: Option<Wear>) {
@@ -352,17 +501,11 @@ impl World {
     /// A complete find lies on the same floor as any broken blade. Heat, a fall or a bite can still ruin it.
     pub(crate) fn drop_make(&mut self, m: crate::make::Make, x: f32, y: f32) {
         let f = m.weapon().figure();
-        let mut b = Body::of(f, true, 0);
+        let b = arm_body(f, Blade::default(), Some(m));
         let mut parts = vec![];
         pose(f, Act::Idle, 0., &mut parts);
         let lie = R(V(1., 0., 0.), V(0., 0., 1.), V(0., -1., 0.));
         for q in &mut parts { *q = Part { at: lie.go(q.at), turn: lie.then(q.turn) }; }
-        for (i, s) in b.skin.iter_mut().enumerate() {
-            if s.stuff == Stuff::Cloth { continue; }
-            if s.stuff == Stuff::Iron || i % 3 == 0 { s.stuff = m.material(); }
-            let c = if m.enchant() != 0 && i % 9 == 0 { m.inlay() } else { m.colour() };
-            s.rgb = [0,1,2].map(|j| ((s.rgb[j] as u16 + c[j] as u16 * 2) / 3) as u8);
-        }
         self.falls(f, b, &parts, V(x, y, LAYS_FROM), Some(Wear { made: Some(m), laid: true, ..Default::default() }));
     }
     /// For the lab: a whole weapon on the floor there, or as much of it as is left (`from`..`to` of its length).
@@ -401,11 +544,86 @@ pub fn in_hand(g: &Gear, rev: u32) -> Option<(Figure, Body)> {
     Some((k.figure, b))
 }
 
+fn arm_body(f: Figure, blade: Blade, made: Option<crate::make::Make>) -> Body {
+    let p = plan(f);
+    let mut b = Body::of(f, true, 0);
+    for (i, slot) in p.slots.iter().enumerate() {
+        if blade.broke != crate::snaps::Broke::No && !length(f).keeps(blade.broke, i) {
+            b.drop(slot, i);
+            continue;
+        }
+        let s = &mut b.skin[i];
+        if let Some(m) = made.filter(|_| s.stuff != Stuff::Cloth) {
+            if s.stuff == Stuff::Iron || i % 3 == 0 { s.stuff = m.material(); }
+            let c = if m.enchant() != 0 && i % 9 == 0 { m.inlay() } else { m.colour() };
+            s.rgb = [0,1,2].map(|j| ((s.rgb[j] as u16 + c[j] as u16 * 2) / 3) as u8);
+        }
+    }
+    b
+}
+
 impl Lost {
     pub fn find(&self) -> Option<crate::make::Make> {
-        self.wear.as_ref()?.made.filter(|_| self.body.hot == 0 && self.body.left as usize == self.body.skin.len())
+        let wear = self.wear.as_ref()?;
+        wear.made.filter(|_| wear.arm.is_none() && self.body.hot == 0 && self.body.left as usize == self.body.skin.len())
+    }
+    pub(crate) fn placed_arm(&self) -> Option<(Weapon, Fitting)> {
+        let wear = self.wear.as_ref()?;
+        let arm = wear.arm?;
+        let intact = if wear.blade.broke == crate::snaps::Broke::No { self.body.left as usize == self.body.skin.len() }
+            else { let span = length(self.figure); self.body.skin.iter().enumerate().all(|(i, s)| s.held == span.keeps(wear.blade.broke, i)) };
+        intact.then_some(arm)
     }
     pub(crate) fn mark_sane(&self) -> bool {
-        self.wear.as_ref().and_then(|w| w.made).is_none_or(|m| m.weapon() != Weapon::Found && m.weapon().figure() == self.figure && m.sane(m.weapon()))
+        self.wear.as_ref().is_none_or(|wear| {
+            wear.arm.is_none_or(|(w, fitting)| wear.laid && w != Weapon::Found && w.figure() == self.figure
+                && fitting.sane(w, wear.blade.broke) && wear.made.is_none_or(|m| m.weapon() == w))
+                && wear.made.is_none_or(|m| m.weapon() != Weapon::Found && m.weapon().figure() == self.figure && m.sane(m.weapon()))
+        })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::{make::Make, tape::Between, wield::Hand};
+
+    #[test]
+    fn a_laid_weapon_keeps_its_work_through_a_save_and_is_taken_once() {
+        let mut w = World::lab(7);
+        w.mobs.clear();
+        let arm = Weapon::Greatsword;
+        let k = arm as usize;
+        let made = Make::roll(230, 3, arm);
+        if !w.player.weapons.contains(&arm) { w.player.weapons.push(arm); }
+        crate::loot::Loot::put(&mut w.player.loot, arm, made);
+        w.player.gear.dull[k] = 0.25;
+        w.player.gear.fittings[k] = Fitting::Slid;
+        assert!(w.equip_in(Hand::Left, arm).is_empty());
+        assert_ne!(w.player.weapon, arm);
+        let action = Between::LayArm(arm);
+        Between::from_text(&action.text()).unwrap().on(&mut w);
+        assert!(!w.player.weapons.contains(&arm));
+        assert_eq!(w.player.weapon_in(Hand::Left), None);
+        let l = w.lost.last_mut().unwrap();
+        let id = l.id;
+        l.t = crate::tuning::gear::SUIT_LASTS + 1.;
+        for _ in 0..100 { w.step(&Input::default()); }
+        let mut w = World::save_unpack(&w.save_pack()).0.unwrap_or_else(|| panic!("{}", w.save_why_not()));
+        let l = w.lost.iter().find(|l| l.id == id).unwrap();
+        assert!(l.rests && l.find().is_none());
+        assert_eq!(l.placed_arm(), Some((arm, Fitting::Slid)));
+        w.player.weapons.push(arm);
+        w.take_up(id);
+        assert!(w.lost.iter().any(|l| l.id == id), "a second copy cannot be taken");
+        w.player.weapons.retain(|a| *a != arm);
+        w.take_up(id);
+        w.take_up(id);
+        assert!(!w.lost.iter().any(|l| l.id == id));
+        assert_eq!(w.player.weapons.iter().filter(|a| **a == arm).count(), 1);
+        assert_eq!(w.player.loot.get(arm), Some(made));
+        assert_eq!(w.player.gear.dull[k], 0.25);
+        assert_eq!(w.player.gear.fittings[k], Fitting::Slid);
+        w.audit().unwrap();
     }
 }

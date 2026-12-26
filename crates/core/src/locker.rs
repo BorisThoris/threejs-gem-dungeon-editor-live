@@ -153,20 +153,13 @@ impl World {
         match action {
             Locker::Supply(slot,i) if self.player.at(slot) == Some(i) => Some(Parcel::Supply(self.player.take_from(slot)?)),
             Locker::Find(w, mark) => self.player.loot.unpack_find(w, mark).map(|m| Parcel::Find(w,m)),
-            Locker::Arm(w) if self.player.weapons.contains(&w) && self.player.weapons.iter().any(|a| *a != w && Some(*a) != self.arm_on_floor()) && Some(w) != self.arm_on_floor() => {
-                if w == Weapon::Found { let (p, wear) = self.unhands()?; return Some(Parcel::Loose(p,wear)); }
-                if w == Weapon::Staff && self.planted_staff().is_some() { return None; }
-                self.clear_other_weapon(w);
-                let grounded = self.arm_on_floor();
-                self.player.weapons.retain(|a| *a != w);
-                if self.player.weapon == w && let Some(&next) = self.player.weapons.iter().find(|a| Some(**a) != grounded) { self.draws(next); }
-                let p = &mut self.player;
-                let k = w as usize;
-                let gear = &mut p.gear;
-                let wear = Wear { dull: std::mem::take(&mut gear.dull[k]), blade: std::mem::take(&mut gear.blades[k]),
-                    temper: std::mem::take(&mut gear.irons.temper[k]), edge: gear.bound.edges[k].take(),
-                    coat: gear.bound.coats[k].take(), made: p.loot.take(w), laid: true };
-                Some(Parcel::Arm(w, wear, std::mem::take(&mut gear.fittings[k])))
+            Locker::Arm(Weapon::Found) if self.spare_arm(Weapon::Found).is_some() => {
+                let (p, wear) = self.unhands()?;
+                Some(Parcel::Loose(p, wear))
+            }
+            Locker::Arm(w) => {
+                let (wear, fitting) = self.pack_arm(w)?;
+                Some(Parcel::Arm(w, wear, fitting))
             }
             Locker::Plates => {
                 let b = self.player.gear.plates.take()?;
@@ -182,14 +175,7 @@ impl World {
         match parcel {
             Parcel::Supply(i) if p.items.len() < p.slots => p.put_in(i),
             Parcel::Find(w,m) if m.sane(w) => return p.loot.add((w,m)),
-            Parcel::Arm(w, wear, fitting) if w != Weapon::Found && !p.weapons.contains(&w) => {
-                p.weapons.push(w);
-                let k = w as usize;
-                let g = &mut p.gear;
-                (g.dull[k], g.blades[k], g.irons.temper[k], g.bound.edges[k], g.bound.coats[k], g.fittings[k])
-                    = (wear.dull, wear.blade, wear.temper, wear.edge, wear.coat, fitting);
-                if let Some(m) = wear.made { crate::loot::Loot::put(&mut p.loot, w, m); }
-            }
+            Parcel::Arm(w, wear, fitting) => return self.unpack_arm(w, wear, fitting),
             Parcel::Loose(piece, wear) if p.gear.piece.is_none() => self.into_hand(piece,wear,None),
             Parcel::Plates(lining,b) if p.gear.plates.is_none() => { p.arms.lining = lining; p.gear.plates = Some(b); }
             Parcel::Shield(Some(b)) if p.gear.shield.is_none() => p.gear.shield = Some(b),

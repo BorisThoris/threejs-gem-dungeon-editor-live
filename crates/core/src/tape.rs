@@ -48,7 +48,7 @@ pub enum Between { UseItem(usize), Swap(usize, usize), Equip(Weapon), EquipIn(cr
     Wounds(Bites), /// What is done at a forge, an anvil or lit coals: `craft::Work`.
     Mend, Bind(Stuff), Glow, Snuff, Mould(Stuff), Heat, /// Places stay as they are left in this run: said once, before its first step.
     Stays, /// Another run at once, when this one is over, for all who are here.
-    Anew(u32), Pack(usize, usize, usize, Item), ChooseFind(Weapon, u32), Share(crate::share::Share), Locker(crate::locker::Locker), ToLocker, Strap(Weapon), ReadySupport(crate::wield::Hand, crate::wield::Support) }
+    Anew(u32), Pack(usize, usize, usize, Item), ChooseFind(Weapon, u32), Share(crate::share::Share), Locker(crate::locker::Locker), ToLocker, Strap(Weapon), ReadySupport(crate::wield::Hand, crate::wield::Support), LayArm(Weapon) }
 impl Between {
     pub fn on(&self, w: &mut World) {
         match self {
@@ -61,6 +61,7 @@ impl Between {
             Between::Locker(a) => { w.use_locker(*a); }
             Between::ToLocker => w.return_to_locker(),
             Between::Strap(who) => { w.player.strap(*who); }
+            Between::LayArm(who) => { w.lay_arm(*who); }
             Between::EquipIn(hand, k) => { w.equip_in(*hand, *k); }
             Between::ReadySupport(hand, of) => { w.ready_support(*hand, *of); }
             Between::Guess(n) => { w.guess(n); }
@@ -86,6 +87,7 @@ impl Between {
             Between::Locker(a) => write!(o, "do locker {}", a.text()),
             Between::ToLocker => write!(o, "do courtyard"),
             Between::Strap(w) => write!(o, "do strap {}", *w as usize),
+            Between::LayArm(w) => write!(o, "do lay {}", *w as usize),
             Between::Share(s) => match s {
                 crate::share::Share::Offer(to, slot, item) => write!(o, "do offer {to} {slot} {}", *item as usize),
                 crate::share::Share::Request(bag, place, item) => write!(o, "do ask {bag} {place} {}", *item as usize),
@@ -123,6 +125,7 @@ impl Between {
             "locker" => Between::Locker(crate::locker::Locker::read(of)?),
             "courtyard" => Between::ToLocker,
             "strap" => Between::Strap(Weapon::from_index(of.parse().ok()?)?),
+            "lay" => Between::LayArm(Weapon::from_index(of.parse().ok()?)?),
             "offer" | "ask" => {
                 let mut fields = of.split(' ');
                 let (to, place, item) = (fields.next()?.parse().ok()?, fields.next()?.parse().ok()?, item(fields.next()?)?);

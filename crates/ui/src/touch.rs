@@ -105,7 +105,7 @@ impl Ui {
         self.touch.regions.push(TouchRegion { what: Touch::Map, x: map.x, y: map.y, w: map.w, h: map.h, round: false });
         // The mark is beside the bag, for what the floor has noticed is said under the map.
         // Over the mark, what was taken up is laid down again; a key goes before it, from where the keys are counted.
-        let lays = (w.player.keys == 0 && w.player.found().is_some()).then_some((Touch::DropKey, Icon::ArrowD, 1., 0.));
+        let lays = (w.player.keys == 0 && w.can_lay_hand_weapon()).then_some((Touch::DropKey, Icon::ArrowD, 1., 0.));
         for (what, icon, i, k) in [(Touch::Pause, Icon::Bars, 0., 0.), (Touch::Bag, Icon::Bag, 0., 1.), (Touch::Mark, Icon::MMark, 1., 1.)].into_iter().chain(lays) {
             let b = r(map.x - 28. - i * 32., map.y + k * 30., 24., 24.);
             pen.nine(crate::sheet::Nine::Belt, b, if self.touch.held.contains(&what) { GOLD } else { WHITE });

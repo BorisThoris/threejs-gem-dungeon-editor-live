@@ -480,7 +480,7 @@ impl Game {
         #[cfg(not(target_arch = "wasm32"))]
         if self.party_acts(&a) { return; }
         // What is done from a menu happens between steps, and is as final.
-        self.due |= matches!(a, Action::UseItem(_) | Action::Pack(..) | Action::Locker(_) | Action::ToLocker | Action::Strap(_) | Action::Swap(..) | Action::Equip(_) | Action::EquipIn(..) | Action::ReadySupport(..) | Action::Guess(_) | Action::FaceCrown | Action::ClimbOut | Action::ContinueCycle);
+        self.due |= matches!(a, Action::UseItem(_) | Action::Pack(..) | Action::Locker(_) | Action::ToLocker | Action::Strap(_) | Action::LayArm(_) | Action::Swap(..) | Action::Equip(_) | Action::EquipIn(..) | Action::ReadySupport(..) | Action::Guess(_) | Action::FaceCrown | Action::ClimbOut | Action::ContinueCycle);
         let does = self.tape.as_ref().and_then(|_| between(&a));
         match (a, &mut self.world) {
             (Action::Practice, _) => self.visit_yard(),
@@ -559,6 +559,7 @@ impl Game {
             }
             (Action::ToLocker, Some(w)) => { w.return_to_locker(); self.view = View { yaw: w.player.face, pitch: 0. }; }
             (Action::Strap(who), Some(w)) => { if !w.player.strap(who) { self.ui.say("That will not fit a free strap."); } }
+            (Action::LayArm(who), Some(w)) => { if !w.lay_arm(who) { self.ui.say("That weapon cannot be laid down here."); } }
             (Action::Toss(i), _) => (self.pending.slot, self.pending.toss) = (i as u8 + 1, true),
             (Action::Work(k), Some(w)) => { if let Err(e) = w.work_bench(k) { self.ui.say(&e); } self.events.append(&mut w.events); }
             (Action::Swap(a, b), Some(w)) => w.swap(a, b),
@@ -599,6 +600,7 @@ fn between(a: &Action) -> Option<Between> {
         Action::Locker(a) => Between::Locker(*a),
         Action::ToLocker => Between::ToLocker,
         Action::Strap(w) => Between::Strap(*w),
+        Action::LayArm(w) => Between::LayArm(*w),
         Action::Share(s) => Between::Share(*s),
         Action::ChooseFind(w, mark) => Between::ChooseFind(*w, *mark),
         Action::EquipIn(hand, k) => Between::EquipIn(*hand, *k),

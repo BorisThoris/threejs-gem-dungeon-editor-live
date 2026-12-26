@@ -785,7 +785,7 @@ impl World {
         if input.bag { let e = self.satchel_moves(); if !e.is_empty() { self.say(e); self.emit(Ev::Deny, self.player.x, self.player.y, 0.); } }
         if input.mark && self.player.room >= 0 { let r = &mut self.floor.rooms[self.player.room as usize]; r.marked = !r.marked; }
         let onto = input.drop_key && self.slab_thrown();
-        if input.drop_key && !onto && self.player.keys == 0 && !(self.player.weapon == Weapon::Found && self.lays_found(None)) && !self.lays_torch() && !self.lay_shield() { self.lay_down(); }
+        if input.drop_key && !onto && self.player.keys == 0 && !self.lays_hand_weapon() && !self.lays_torch() && !self.lay_shield() { self.lay_down(); }
         if input.drop_key && !onto && self.player.keys > 0 {
             self.player.keys -= 1;
             let (dx, dy) = self.free_near(x, y);

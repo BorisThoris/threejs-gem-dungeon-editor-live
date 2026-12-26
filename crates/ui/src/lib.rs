@@ -206,5 +206,5 @@ pub enum Action {
     Visit(usize), /// Of the page for playing with friends.
     Party(Party),
     /// From the belt into an open satchel on the floor, or back.
-    Pack(usize, usize, usize, Item), WearPack, ChooseFind(Weapon, u32), Share(gem_core::share::Share), Locker(gem_core::locker::Locker), ToLocker, Strap(Weapon),
+    Pack(usize, usize, usize, Item), WearPack, ChooseFind(Weapon, u32), Share(gem_core::share::Share), Locker(gem_core::locker::Locker), ToLocker, Strap(Weapon), LayArm(Weapon),
 }

@@ -21,6 +21,7 @@ const APPLY: Id = 400;
 const PIN: Id = 401;
 const FIND: Id = 500;
 const LEFT_HAND: Id = 402;
+const LAY_ARM: Id = 403;
 
 #[derive(Default)]
 pub(crate) struct Choices {
@@ -126,7 +127,7 @@ impl Ui {
         }
         // The card is beside the list or below it. Moving onto it must not scroll the choice away.
         let focus = self.nav.focus;
-        if matches!(focus, APPLY | PIN) { self.nav.focus = self.selected; }
+        if matches!(focus, APPLY | PIN | LEFT_HAND | LAY_ARM) { self.nav.focus = self.selected; }
         let offset = self.scrolled(ctx, view, height);
         self.nav.focus = focus;
         pen.clip = Some(view.moved(0., pen.dy));
@@ -175,6 +176,15 @@ impl Ui {
                         (Some(1), false) if !p.wears_satchel() => "Back straps are on the satchel", (None, _) => "Too long or awkward for the straps",
                         _ => "Stowed" } };
                 pen.line(card.foot(14.), Al::Left, note, DIM, On::Shade);
+                if w.can_lay_arm(who) {
+                    card.foot(3.);
+                    let lay = card.foot(bh);
+                    if self.button(pen, LAY_ARM, lay, "Set down", true) {
+                        acts.push(Action::LayArm(who));
+                        choices.at = None;
+                        self.nav.focus = *id;
+                    }
+                }
                 if let Some(k) = mount && !p.arm_assigned(who) && (k == 0 || p.wears_satchel()) {
                     let strap = buttons.foot_right((buttons.w * 0.53).floor());
                     buttons.w -= 4.;

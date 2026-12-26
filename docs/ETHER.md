@@ -99,6 +99,9 @@ A late tap can wait for the other arm to finish its stroke. The satchel can pass
 Two shields keep their own holes, and a blow approaches the nearer one first. A torch brings its own light and spends its own fuel.
 A two-handed weapon has a hand on each grip. Drawing it lowers the lantern, and taking up a light or shield lowers the weapon until the next blow.
 A draw follows the place the weapon was carried, from the hip or from over the shoulder.
+Set down a long weapon from either hand in Arms and runes. With no keys to drop, X also sets down the active spear, staff or bill.
+An intact weapon on the floor stays there with its wear, forge work and fitting. Use takes it up again once it settles.
+Keep another usable weapon when setting one down. A planted staff has its own recovery action.
 The same choices go through the tape and the party. A forged slash or a heavy sweep follows the motion of the held weapon.
 Its length and shape come from the same pattern as the picture. The edge enters where it touches, and hard armour can throw it back.
 A block jolts the shield arm that caught it and opens a short counter with the weapon in the other hand.

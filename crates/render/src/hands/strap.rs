@@ -33,26 +33,42 @@ pub(super) struct Motion {
     old_hand: Hand,
     draw: Route,
     leave: Route,
+    other: (Route, f32),
 }
 
 impl Motion {
     /// Says whether this weapon was already visible in this hand on the last frame.
-    pub(super) fn observe(&mut self, p: &Player, held: Option<Weapon>) -> bool {
+    pub(super) fn observe(&mut self, p: &Player, held: Option<Weapon>, from_floor: bool, off: Option<Weapon>, dt: f32) -> bool {
         let hand = p.weapon_hand();
         let wanted = p.weapon;
         let mounts = p.slung_arms();
         let seen = self.shown[hand.index()] == Some(wanted);
-        self.shown = Hand::ALL.map(|h| p.visible_weapon_in(h));
+        let spare = hand.other().index();
+        if let Some(w) = off {
+            if self.shown[spare] != off {
+                self.other = (Route::from_mounts(w, self.mounts), 0.);
+            } else if self.chosen.is_some_and(|(h, _)| h.index() == spare) {
+                self.other.1 = 1.;
+            }
+            self.other.1 = (self.other.1 + dt / 0.29).min(1.);
+        }
+        self.shown[spare] = off;
+        self.shown[hand.index()] = p.visible_weapon_in(hand);
         if self.chosen != Some((hand, wanted)) || !seen && self.shown[hand.index()].is_some() {
             self.old_hand = self.chosen.map_or(hand, |(hand, _)| hand);
             self.chosen = Some((hand, wanted));
-            self.draw = Route::from_mounts(wanted, self.mounts);
+            self.draw = if from_floor { Route::Floor } else { Route::from_mounts(wanted, self.mounts) };
             self.leave = held.map_or(Route::Low, |w| {
                 if p.weapons.contains(&w) { Route::from_mounts(w, mounts) } else { Route::Floor }
             });
         }
         self.mounts = mounts;
         seen
+    }
+
+    pub(super) fn off_frame(&self, hand: Hand) -> (V, f32, f32) {
+        let (shift, turn, tilt) = self.other.0.pose(1. - super::smooth(self.other.1));
+        (shift, if hand == Hand::Left { -turn } else { turn }, tilt)
     }
 
     pub(super) fn frame(&self, away: bool, hand: Hand, down: f32) -> (Hand, V, f32, f32) {

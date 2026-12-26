@@ -19,6 +19,7 @@ const WORK: [Work; 4] = [
 impl Fitting {
     fn kind(self) -> Self { match self { Caught => Shears, Slid | Jammed => Tollman, _ => self } }
     fn work(self) -> Option<&'static Work> { WORK.iter().find(|r| r.fit == self.kind()) }
+    pub(crate) fn sane(self, w: Weapon, broke: Broke) -> bool { self.work().is_none_or(|r| r.on == w && broke == Broke::No) }
     pub(crate) fn read(w: Weapon, v: Option<&str>) -> Self {
         let fit = match v { Some("1") => Clapper, Some("2") => Shoe, Some("3") => Shears, Some("4") => Caught, Some("5") => Tollman, Some("6") => Slid, Some("7") => Jammed, _ => Bare };
         if fit.work().is_some_and(|r| r.on == w) { fit } else { Bare }
@@ -31,7 +32,7 @@ impl Gear {
         self.fittings.iter().filter_map(|fit| fit.work()).map(|r| r.cost as f32 * Stuff::Iron.weighs()).sum()
     }
     pub(crate) fn fittings_sane(&self) -> bool {
-        self.fittings.iter().zip(Weapon::ALL).all(|(fit, &w)| fit.work().is_none_or(|r| r.on == w && self.blades[w as usize].broke == Broke::No))
+        self.fittings.iter().zip(Weapon::ALL).all(|(fit, &w)| fit.sane(w, self.blades[w as usize].broke))
     }
     pub(crate) fn fittings_left(&mut self, text: &str) {
         for (&w, entry) in Weapon::ALL.iter().zip(text.split(',')) {
