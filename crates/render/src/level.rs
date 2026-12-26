@@ -20,7 +20,7 @@ use gem_core::places::Which;
 /// Who has which bits, so that no two mean different things by one. Ask team skin11 before you take a new one.
 /// * `meta[0]`: the kind in `& 15`; 16 its foot stands in water; 32 its layer chars, by the bank; 64 so does its second layer; 128 it is on the page of `pages`, and `pos[3]` says where.
 /// * `meta[1]`, wild slabs apart: the layer in `& 15`: 0..=5 the looks, and `CEILINGS` more for ceilings. In `>> 4` the layer it runs into at a border, to be looked at only where `ends` is not nought.
-/// * `meta[2]`: which neighbours stand higher.
+/// * `meta[2]`: which neighbours stand higher. On a torn wall only, bit 16 marks a rock strip in pos[3].
 /// * `meta[3]`: 0 for most. Of ceilings, 1..=96 how much is asked of the roof, for the lens, 100..=103 a crack that opens, 110 one that has closed, and 120 where it is broken. 126 a raw face, where a block is out of a wall (`masonry`), its former faces in the high bits of `meta[1]`, 127 on a wall or underfoot is earth that has come through a wall (`EARTH`). Over 127 it is drawn by `fs_land` (`program`). 253 rock of
 ///   a cave, drawn by `fs_cave`. 123 on a ceiling, a wall or a heap is ground of a room (`GROUND`), drawn by `fs_dug`, and its `ends` are no border. 128..=238 is wild ground, and `meta[1]` and the rest of
 ///   this byte say which soils meet there: there are 7, so it gets no higher. 239..=252 are free.
@@ -345,6 +345,22 @@ pub const BROKEN: u8 = 120;
 pub const MOST: u8 = 96;
 /// Earth, where it has come through a wall. It is drawn with what is built, and says nothing of the soil.
 pub(crate) const EARTH: u8 = 127;
+pub(crate) const STRIP: u8 = 16;
+
+/// Leave the ragged masonry rim and its border colours in place. The three address bytes of a
+/// cave face fit exactly in the unused base of this unpaged wall. A row beyond either end
+/// covers rounding of the corners, even where the foot lies below zero.
+fn behind(pages: &mut crate::pages::Pages, slab: &mut Slab, at: (i32, i32), side: usize) {
+    let l = gem_core::sod::LUMPS as f32;
+    let low = (slab.pos[2] * l).floor() as i32 - 1;
+    let high = ((slab.pos[2] + slab.size[1]) * l).ceil() as i32 + 1 - low;
+    let face = crate::fields::Face { at, side, low, high, soil: Soil::Rock };
+    let [x, y, z, _] = pages.face(face);
+    if pages.fields.owns(face) {
+        slab.pos[3] = u32::from_le_bytes([x, y, z, 0]) as f32;
+        slab.meta[2] |= STRIP;
+    }
+}
 /// Ground that nobody has moved, and what fell out of it: `ends` has its colour, and in the last which it is and how far it is cracked. See `beds`.
 pub(crate) const GROUND: u8 = 123;
 /// A crack that opens, in four steps, and one that has closed.
@@ -459,6 +475,7 @@ impl Level {
             for (k, s) in gem_core::building::SIDES.into_iter().enumerate() { self.pages.wall(&mut self.slabs[first..], (w.x + s.0, w.y + s.1), k); }
         }
         let form = self.form.as_ref().unwrap();
+        let mut torn = Vec::new();
         let caves = crate::caves::Caves::of(f, form, &self.shafts, &gone, &sags);
         if Self::dug(f) { self.lids.extend((0..f.tiles.len()).map(|i| { let (x, y) = (i as i32 % f.w, i as i32 / f.w); if caves.has(x, y) { caves.top(x, y) } else { f.ceil[i] } })); }
         for y in 0..f.h { for x in 0..f.w {
@@ -520,6 +537,11 @@ impl Level {
                     let (sx, sy) = (dy.abs(), dx.abs());
                     let by = solid(f, x - sx, y - sy) as u8 | (solid(f, x + sx, y + sy) as u8) << 1 | 4 | 8;
                     face(low, high, by);
+                    if !f.plan.tiles.is_empty() && a >= 0 && b >= 0 && a < f.w && b < f.h {
+                        for i in first..self.slabs.len() {
+                            if self.slabs[i].meta[3] == EARTH { torn.push((i, (a, b), (k + 2) % 4)); }
+                        }
+                    }
                     self.pages.wall(&mut self.slabs[first..], (x, y), k);
                 } else {
                     let next = lie(a, b);
@@ -531,6 +553,8 @@ impl Level {
                 }
             }
         } }
+        // Caves have first claim. On a full page a tear keeps its old bank of earth.
+        for (i, at, side) in torn { behind(&mut self.pages, &mut self.slabs[i], at, side); }
         self.pages.fields.turns();
         self.beams(f);
         self.stone_decks(f);
@@ -1117,6 +1141,21 @@ mod tests {
             let p = match kind(s) { 2 | 4 => [x, y + a * s.size[0], z + (1. - b) * s.size[1]], 3 | 5 => [x + a * s.size[0], y, z + (1. - b) * s.size[1]], _ => [x + a * s.size[0], y + b * s.size[1], z] };
             [p[0] + s.nudge[c][0] as f32 / UNIT, p[1] + s.nudge[c][1] as f32 / UNIT, p[2]]
         })
+    }
+
+    #[test]
+    fn a_full_page_keeps_the_earth_instead_of_another_walls_bed() {
+        let mut pages = crate::pages::Pages::default();
+        let mut wall = Slab { pos: [1., 2., -0.5, -1.], size: [1., 1.], meta: [WALL, 0, 12, EARTH], ..Default::default() };
+        behind(&mut pages, &mut wall, (0, 2), 2);
+        assert_ne!(wall.meta[2] & STRIP, 0);
+        // No other bank can take this place, even when it would fit the first strip.
+        let mut full = crate::pages::Pages::default();
+        full.most = 1;
+        wall.meta[2] = 12;
+        wall.pos[3] = -1.;
+        behind(&mut full, &mut wall, (0, 3), 2);
+        assert_eq!((wall.meta, wall.pos[3]), ([WALL, 0, 12, EARTH], -1.));
     }
 
     #[test]

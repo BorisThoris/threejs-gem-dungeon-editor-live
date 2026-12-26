@@ -308,7 +308,15 @@ fn carved(from_: vec2f, deep: f32, look: vec3f, under: f32, scale: f32) -> vec3f
         if (wall && lap(by, e) < 0.02 + 0.22 * smoothstep(0.04, 0.16, luma(color))) { earth = false; color *= 0.6; }
         else {
             // None is moist right through, but behind a wall it never dries.
-            let ink = to_linear(name_of(EARTH, 0).rgb);
+            var ink = to_linear(name_of(EARTH, 0).rgb);
+            if (wall && (by & 16u) != 0u) {
+                // Same strip as fs_cave. At a join the last texel belongs to this wall.
+                let address = u32(round(m.base));
+                let x = f32(address & 255u) * LUMPS + clamp(floor(m.uv.x * LUMPS), 0.0, LUMPS - 1.0);
+                let y = f32(address >> 8u) - 1024.0 + floor(m.at.z * LUMPS);
+                let bed = textureLoad(t0, vec2i(vec2f(x, y)), 0);
+                if (bed.a > 0.5) { ink = bed.rgb; }
+            }
             color = ink * (0.6 + 0.6 * hash3(floor(m.at * GRAINS) + 5.0)) * select(1.0, 0.7, wall);
             n = facet; glow = 0.0; gloss = 0.0;
         }
