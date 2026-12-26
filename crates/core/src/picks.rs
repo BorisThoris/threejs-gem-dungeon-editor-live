@@ -96,12 +96,17 @@ impl World {
         self.floor_struck(x, y, damage);
         true
     }
+    /// Loose matter, the lining, or a flag takes the blow before whatever lies below it.
+    pub(crate) fn floor_impact_stuff(&self, x: f32, y: f32, underfoot: Stuff) -> Stuff {
+        if self.pools.at(x, y).is_some_and(|(s, _)| gem_matter::bank::rests(s).is_some()) { return underfoot; }
+        let at = self.floor.idx(x, y);
+        self.floor.lining_at(at).or_else(|| self.soil_bed(at)).or_else(|| self.floor.flag_under(x, y)).unwrap_or(underfoot)
+    }
     fn floor_struck(&mut self, x: f32, y: f32, damage: i32) {
         let g = self.underfoot(x, y);
         if g.wet.is_some() || self.pools.at(x, y).is_some_and(|(s, deep)| deep > 0.05 && gem_matter::bank::rests(s).is_none()) { return self.say("The water takes the blow."); }
         let at = self.floor.idx(x, y);
-        let covered = self.pools.at(x, y).is_some_and(|(s, _)| gem_matter::bank::rests(s).is_some());
-        let of = if covered { g.stuff } else { self.floor.lining_at(at).or_else(|| self.soil_bed(at)).unwrap_or(g.stuff) };
+        let of = self.floor_impact_stuff(x, y, g.stuff);
         self.point_wears(of);
         self.struck_stuff(of, x, y, 0.03, damage);
         let by = (damage as f32 * self.digs_into(of) / (crate::masonry::stands(of) * DEEP)).smaller(AT_MOST);
@@ -109,7 +114,7 @@ impl World {
             if why == LINING { self.emit(Ev::Clang, x, y, 0.6); }
             return self.say(why);
         }
-        if !covered && self.floor.lining_at(at).is_some() && of.breaks() == Breaks::Rings { self.say("The point rings on the iron lining."); }
+        if of.breaks() == Breaks::Rings && self.floor.lining_at(at) == Some(of) && !self.floor.heaps.on(at) { self.say("The point rings on the iron lining."); }
         self.rain(x, y, 0.3, 0.3, CRUMBS / 2);
     }
     /// Moves a heap off the floor or takes a share of the floor's thickness. A lining limits how far the rock thins.
@@ -244,4 +249,32 @@ fn the_pick_and_a_breach_meet_the_same_room_below() {
         }
     }
     panic!("expected both kinds of offset between generated rooms, saw {seen:?}");
+}
+
+#[test]
+fn picks_and_blasts_take_the_material_of_the_generated_flag() {
+    use crate::tuning::shove::FLOOR_BITE;
+    let mut w = World::lab_on(Floor::generate(0, 1, Options::default()));
+    let (x, y, of) = (41.5, 13.125, Stuff::Wood);
+    let at = w.floor.idx(x, y);
+    let cut = |w: &World| w.floor.things.iter().find(|t| crate::ground::dug(t) && w.floor.idx(t.x, t.y) == at).unwrap().t;
+    assert_eq!(w.floor.stands_at([x, y, w.floor.ground[at] - gem_matter::GRAIN / 2.]).unwrap().0.of, of);
+
+    w.lab_stand(x, y);
+    w.lab_pick();
+    let mut bombed = w.clone();
+    let by = (w.digs_into(of) / (crate::masonry::stands(of) * DEEP)).smaller(AT_MOST);
+    assert_ne!(by, (w.digs_into(w.underfoot(x, y).stuff) / (crate::masonry::stands(w.underfoot(x, y).stuff) * DEEP)).smaller(AT_MOST));
+    assert!(w.floor_dug(x, y, 1));
+    assert_eq!(cut(&w), by, "the pick takes what its point met");
+    let restored = World::resume(&w.save_exact()).unwrap();
+    assert_eq!(cut(&restored), by, "the cut is retained");
+
+    let reach = 2.;
+    let height = bombed.floor.ground_at(x, y) + 1.;
+    let push = bombed.shove(x, y, reach);
+    let left = push.on(x, y).unwrap().hard - (bombed.floor.ground_at(x, y) - height).abs() / reach;
+    let by = (FLOOR_BITE * left * left * crate::masonry::stands(Stuff::Stone) / crate::masonry::blast_stands(of)).smaller(FLOOR_BITE);
+    bombed.blast_terrain(&push, height, Default::default());
+    assert_eq!(cut(&bombed), by, "the blast pushes against the same material");
 }

@@ -671,6 +671,12 @@ impl Floor {
     pub fn laid(&self, x: i32, y: i32, roof: bool) -> Option<Lay<'_>> { Lay::of(self, x, y, roof) }
     /// The flags that reach over a tile, each whole.
     pub fn flags(&self, x: i32, y: i32) -> Vec<Bed> { self.laid(x, y, false).map_or(vec![], |l| l.beds(x, y)) }
+    /// What was laid at the point where a blow meets the floor.
+    pub(crate) fn flag_under(&self, x: f32, y: f32) -> Option<Stuff> {
+        let (u, v) = ((x * TILE as f32).floor() as i32, (y * TILE as f32).floor() as i32);
+        self.flags(u.div_euclid(TILE), v.div_euclid(TILE)).into_iter()
+            .find(|b| !b.beam && b.still != Still::Gone && b.holds(u, v)).map(|b| b.of)
+    }
     /// The slabs and whatever bears them over a tile, each whole.
     pub fn overhead(&self, x: i32, y: i32) -> Vec<Bed> { self.laid(x, y, true).map_or(vec![], |l| l.beds(x, y)) }
     /// What one sees of a tile's floor, grain by grain, row by row; empty where it was not laid.

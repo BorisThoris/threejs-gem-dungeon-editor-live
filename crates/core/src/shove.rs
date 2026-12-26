@@ -33,11 +33,13 @@ impl World {
                 let slab = self.floor.things.iter().find(|t| t.kind == ThingKind::Slab && !t.gone && self.floor.idx(t.x, t.y) == i);
                 // The old thin stones already felt the full blast.
                 if slab.is_none_or(crate::ground::dug) {
-                    let of = self.floor.lining_at(i).or_else(|| self.soil_bed(i)).unwrap_or_else(|| self.underfoot(x, y).stuff);
                     let off = (self.floor.ground_at(x, y) - height).abs();
                     let left = (p.hard - off / push.reach()).larger(0.);
-                    let by = (FLOOR_BITE * left * left * stone / crate::masonry::blast_stands(of)).smaller(FLOOR_BITE);
-                    let _ = self.floor_bitten(i, by, nearby);
+                    if left > 0. {
+                        let of = self.floor_impact_stuff(x, y, self.underfoot(x, y).stuff);
+                        let by = (FLOOR_BITE * left * left * stone / crate::masonry::blast_stands(of)).smaller(FLOOR_BITE);
+                        let _ = self.floor_bitten(i, by, nearby);
+                    }
                 }
             }
             if self.floor.tiles[i].open() && !crate::picks::shuts(&self.floor, i) {

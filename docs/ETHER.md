@@ -512,6 +512,8 @@ Where a stream is close to the delver, its current carries waves and foam. Water
 
 **Digging through a cave-in.** Fallen ground can use up the headroom in a passage. A pick aimed at the heap moves its material and trapped water into adjoining space. If the spoil has somewhere to go, the delver can clear enough headroom to walk through again. A heap that supports the remaining roof can let more material down as it is cleared. Creatures update their routes when the new headroom opens or closes a step.
 
+**Striking a built floor.** Picks and blasts ask the generated paving for the board or flag at the point of impact. The material sets the resistance of the cut. Where loose matter or stair lining covers the point, that material takes the blow first. The cut is still tracked per tile.
+
 **Surface wall materials.** The layout that places each wall also chooses how it is built. The timber on a generated doorway stays timber on both sides and after a blow. A wall's saved masonry plot supplies the material for its blocks, collision, and exposed faces. The garden gate has a seed-chosen stone roof borne by its two stone jambs. Removing both jambs makes the lintel fall as stone and opens the gate to the sky.
 
 **The cave under the eastern crag.** The survey looks for a dry apron where the crag meets the lake approach. The road and the cave use the same mouth. Chambers are cut to the local rock crown with enough headroom to reach the stair and rock left over the roof. Where the survey finds no dry apron wide enough, it uses the usual approach and cuts the entrance there.
