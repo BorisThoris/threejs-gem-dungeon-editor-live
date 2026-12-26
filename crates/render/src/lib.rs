@@ -425,7 +425,7 @@ impl Renderer {
         let mut day = up.unwrap_or_default();
         let omens = world.filter(|_| up.is_some()).map_or([0.; 4], |w| sky::omens(&w.sky));
         day.redden(omens[0]);
-        self.scene.build(&Shot { pack: ui.pack.map(|p| p.0), pack_motion: &self.pack_motion, floor, world, level: &self.level, cam: &self.cam, pools: &self.pools, glide: &self.glide, day: up.is_some().then_some(&day), time, dt, alpha, even: !settings.flashes, still: settings.calm }, &self.gpu, &self.atlas, &mut self.fx, &mut self.grains);
+        self.scene.build(&Shot { pack: ui.pack.map(|p| p.0), pack_motion: &self.pack_motion, floor, world, events, level: &self.level, cam: &self.cam, pools: &self.pools, glide: &self.glide, day: up.is_some().then_some(&day), time, dt, alpha, even: !settings.flashes, still: settings.calm }, &self.gpu, &self.atlas, &mut self.fx, &mut self.grains);
         if let Some(w) = world {
             self.grains.wear_arms(w);
             pools::wakes(w, &mut self.scene.marks);

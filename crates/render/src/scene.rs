@@ -57,7 +57,7 @@ struct Look { rgb: [f32; 3], show: f32, flash: f32, gloss: f32, /// Nothing abov
 const PLAINLY: Look = Look { rgb: [1.; 3], show: 1., flash: 0., gloss: 0., cut: 9., glow: 1. };
 
 /// What the picture is taken of this frame.
-pub struct Shot<'a> { pub pack: Option<usize>, pub(crate) pack_motion: &'a crate::pack_motion::PackMotion, pub floor: &'a Floor, pub world: Option<&'a World>, pub level: &'a Level, pub cam: &'a Camera, pub pools: &'a Pools, pub glide: &'a Glide, pub day: Option<&'a Day>, pub time: f32, pub dt: f32, pub alpha: f32, /// No light flickers or flashes; and nothing that only stirs stirs.
+pub struct Shot<'a> { pub pack: Option<usize>, pub(crate) pack_motion: &'a crate::pack_motion::PackMotion, pub floor: &'a Floor, pub world: Option<&'a World>, pub(crate) events: &'a [gem_core::Event], pub level: &'a Level, pub cam: &'a Camera, pub pools: &'a Pools, pub glide: &'a Glide, pub day: Option<&'a Day>, pub time: f32, pub dt: f32, pub alpha: f32, /// No light flickers or flashes; and nothing that only stirs stirs.
     pub even: bool, pub still: bool }
 impl Shot<'_> { /// How far up a door is drawn.
     fn lifts(&self, i: usize) -> f32 { self.glide.at(What::Door, i as u32, self.floor.doors[i].open) }

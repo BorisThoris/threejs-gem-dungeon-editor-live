@@ -33,6 +33,8 @@ pub struct Moves {
     pub gun: bool, /// 0 to 1: how bad a leg is, and how far down the arm hangs that holds the weapon.
     pub limp: f32, pub arm: f32,
     pub left: bool, pub left_ready: bool, pub lamp_right: bool, pub guard: [f32; 2],
+    /// A hand reaching for something at this place in the body frame.
+    pub reach: [Option<Grip>; 2],
 }
 
 /// Where a hand holds something: the grip of it, and which way that stands.
@@ -153,18 +155,49 @@ impl Moves {
 }
 
 /// Whoever stoops lies flat all the same.
-fn of(who: Figure, now: &Moves) -> Pose { let mut p = now.pose(); p.lean.0 -= delvers::body(who).stoop * (p.fall / 1.5).abs(); p }
-/// Where every part of them is, and where their left and right hand hold what they hold.
-pub fn stand(who: Figure, now: &Moves, out: &mut Vec<Part>) -> [Grip; 2] {
-    let mut hands = [Grip { at: V::default(), turn: R::ID }; 2];
-    grain::pose_by(made(who), scale(who), |m| hands = delvers::wear_in(m, who, of(who, now), 0., now.lamp_right), out);
+fn of(who: Figure, now: &Moves) -> Pose {
+    let mut p = now.pose();
+    let b = delvers::body(who);
+    p.lean.0 -= b.stoop * (p.fall / 1.5).abs();
+    if now.reach.iter().any(Option::is_some) {
+        let j = b.joints(&p);
+        let (at, turn) = delvers::toppled(&p);
+        for (i, grip) in now.reach.iter().enumerate() {
+            if let Some(by) = grip {
+                let local = turn.back(by.at * (1. / scale(who)) - at);
+                p.hand[i] = j.spine.back(local - j.shoulder[i]) * (1. / b.size);
+            }
+        }
+    }
+    p
+}
+
+fn grips(who: Figure, now: &Moves, mut hands: [Grip; 2]) -> [Grip; 2] {
     for h in &mut hands { h.at = h.at * scale(who); }
     if now.left || now.left_ready {
         let mirror = |q: V| v(q.0, -q.1, q.2);
         let r = hands[1].turn;
         hands[0].turn = R(mirror(r.0), -mirror(r.1), mirror(r.2));
     }
+    for (h, by) in hands.iter_mut().zip(now.reach) {
+        if let Some(by) = by { h.turn = by.turn; }
+    }
     hands
+}
+
+/// Where the hands would be before they reach for a weapon.
+pub fn hand_grips(who: Figure, now: &Moves) -> [Grip; 2] {
+    let p = of(who, now);
+    let (at, turn) = delvers::toppled(&p);
+    let j = delvers::body(who).joints(&p);
+    grips(who, now, [Grip { at: at + turn.go(j.hand[0]), turn },
+        Grip { at: at + turn.go(j.hand[1]), turn: turn.then(j.grip) }])
+}
+/// Where every part of them is, and where their left and right hand hold what they hold.
+pub fn stand(who: Figure, now: &Moves, out: &mut Vec<Part>) -> [Grip; 2] {
+    let mut hands = [Grip { at: V::default(), turn: R::ID }; 2];
+    grain::pose_by(made(who), scale(who), |m| hands = delvers::wear_in(m, who, of(who, now), 0., now.lamp_right), out);
+    grips(who, now, hands)
 }
 thread_local! { static OWN: std::cell::Cell<Figure> = const { std::cell::Cell::new(Figure::Vagrant) }; }
 
