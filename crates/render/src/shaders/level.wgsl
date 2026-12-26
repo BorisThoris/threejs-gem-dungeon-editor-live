@@ -246,7 +246,7 @@ fn carved(from_: vec2f, deep: f32, look: vec3f, under: f32, scale: f32) -> vec3f
     var at = m.at;
     let water = kind == 6u;
     if (water) { at = at + vec3f(noise(at.xy * 2.0 + time * 0.4) - 0.5, noise(at.yx * 2.3 - time * 0.33) - 0.5, 0.0) * 0.2; }
-    let flat_uv = on_flat(at); let wall_uv = on_wall(at, out_, 0.0);
+    let flat_uv = on_flat(at); let wall_uv = on_wall(at, out_, LOWEST);
     let inside = raw(m); let shows = wall || inside;
     let size = select(vec2f(textureDimensions(flat_color)), vec2f(textureDimensions(wall_color)), shows);
     // Derivatives of both, whatever the kind: they must not depend on a branch.
@@ -262,8 +262,7 @@ fn carved(from_: vec2f, deep: f32, look: vec3f, under: f32, scale: f32) -> vec3f
         if (more > 0.0) { layer = i32(m.meta_.y >> 4u); here.meta_.x = kind | ((m.meta_.x >> 1u) & 32u); }
         if (abs(more) < 0.02) { seam = 0.62; }
     }
-    // Laid walls go by the height of the world, as their blocks do; pictures stand on the ground before them.
-    let uv = select(flat_uv, wall_uv + vec2f(0.0, select(m.base, LOWEST, laid(layer) || inside) / 8.0), wall);
+    let uv = select(flat_uv, wall_uv, wall);
     var page_ = layer; if (inside) { page_ = stratum(m, out_); }
     var color = vec3f(0.0); var aux = vec4f(0.0); var high = 0.0;
     let paged = (m.meta_.x & 128u) != 0u;
@@ -434,8 +433,7 @@ fn grown(q: Quad, on: vec2f, far: f32, high: f32, under: vec3f, ao: f32) -> Lyin
     return o;
 }
 
-/// Which walls are laid grain by grain, how high the lowest course is, and which of its layers is so many grains in: `lay.rs` has the same.
-fn laid(layer: i32) -> bool { return layer == 1; }
+/// How high the lowest course is, and which of its layers is so many grains in: `lay.rs` has the same.
 const LOWEST: f32 = -1.0;
 fn band_of(grains: f32) -> i32 { return select(select(select(0, 1, grains >= 1.0), 2, grains >= 6.0), 3, grains >= 18.0); }
 /// Where on its page a place is: on a wall that faces `out_` and whose lowest row is at `foot`, and on paving or a ceiling.

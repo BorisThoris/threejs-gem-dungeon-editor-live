@@ -360,11 +360,11 @@ impl World {
             let (a, d, h, out, k) = { let g = self.rng(); (g.between(-std::f32::consts::PI, std::f32::consts::PI), g.unit().sqrt() * r, g.unit(), g.between(0.2, 1.6), g.between(0.55, 1.1)) };
             let to = (x + a.cosine() * d, y + a.sine() * d);
             if !self.floor.tile(to.0, to.1).open() { continue; }
-            // Where it is shown as it was laid, it comes down of the stuff and in the colours that were seen there, or lay behind them; `k` is how much of the light it takes.
+            // It comes down of the stuff and in the colours that were seen there, or lay behind them; `k` is how much of the light it takes.
             let look = self.floor.look_at(lay::Side::Ceiling, to.0, to.1);
             let was = if roof { lay::flat(lay::Side::Ceiling, look, to.0, to.1, 0) } else { lay::page(look, lay::Deep::Core).at((to.0 / GRAIN) as i32, (h * top / GRAIN) as i32) };
-            let stuff = if lay::laid(look) { was.stuff() } else { self.floor.faced(self.floor.idx(to.0, to.1)) };
-            let rgb = if lay::laid(look) { was.rgb.map(|c| c as f32) } else { stuff.rgb().filter(|_| stuff != Stuff::Stone).map_or([118., 108., 100.], |c| c.map(|c| c as f32)) }.map(|c: f32| (c * k) as u8);
+            let stuff = was.stuff();
+            let rgb = was.rgb.map(|c| (c as f32 * k) as u8);
             self.free(crate::ether::Grain::dust(to.0, to.1, (h * top).larger(0.05), (a.cosine() * out, a.sine() * out, 0.), stuff, rgb));
         }
     }

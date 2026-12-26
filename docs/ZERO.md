@@ -14,7 +14,6 @@ that goes by the name of a thing or a place (21, 22, 57 to 59), and a noise that
 
 | Row | What one sees | Team |
 |---|---|---|
-| 1 | Faces of walls, floors and roofs in the five looks that are not Stone: one baked picture, eight tiles round | zero1 |
 | 2 | Corners of caves and the push of earth behind a wall, by dice; load put on later moves nothing | shape18 |
 | 4 | Ground of the land: meadow, bare patches, beds and cracks of rock, garden rows, shore | zero3 |
 | 5 | One stuff to a tile of wall, though its face shows several | zero1 |
@@ -72,14 +71,10 @@ Every use of one of them, by the file that uses it, and the files they are baked
 
 | Picture | Row |
 |---|---|
-| art/lib.rs atlas.bin | 1, 65 |
-| art/lib.rs color.png | 1, 65 |
-| art/lib.rs shape.png | 1, 65 |
+| art/lib.rs atlas.bin | 65 |
+| art/lib.rs color.png | 65 |
+| art/lib.rs shape.png | 65 |
 | game/lib.rs Sprite::Gem | 65 |
-| render/gpu.rs Sprite::ALL | 1 |
-| render/gpu.rs Sprite::CeilTimber | 1 |
-| render/gpu.rs Sprite::FloorTimber | 1 |
-| render/gpu.rs Sprite::WallTimber | 1 |
 | render/scene.rs Sprite::CrackFace | 33 |
 | render/scene.rs Sprite::Flag | 34 |
 | render/scene.rs Sprite::Flag, again | 34 |
@@ -167,7 +162,7 @@ are packed or told apart, the camera, the time a pose is at, and the noise itsel
 | level.wgsl ripple | 2 | 42 |
 | level.wgsl waves | 8 | 18 |
 | level.wgsl foam | 2 | 18 |
-| level.wgsl fs | 15 | 1, 14, 18, 23 |
+| level.wgsl fs | 15 | 14, 18, 23 |
 | level.wgsl covered | 1 | 26, 42 |
 | level.wgsl hash3 | 1 | 2, 26 |
 | level.wgsl broken | 7 | 14, 15 |

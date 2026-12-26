@@ -24,7 +24,7 @@ impl Floor {
     /// Of a wall, at a point on its face, `z` high in the world. `out` is the way it faces, one step along x or y. A wall goes by the ground
     /// before it, so the two sides of one need not be alike.
     pub fn look_of(&self, x: f32, y: f32, z: f32, out: (i32, i32)) -> usize { self.faced_at(x, y, z, out) as usize }
-    /// What a wall is of at that point of its face: of the very grain where it is shown as it was laid, and else what most of it is.
+    /// What a wall is of at that point of its face: the grain a blow would hit there.
     pub fn shows_at(&self, x: f32, y: f32, z: f32, out: (i32, i32)) -> Stuff {
         if let Some(s) = self.rock_behind(x, y, z, out) { return s; }
         let look = self.look_of(x, y, z, out);
@@ -33,7 +33,7 @@ impl Floor {
         let (tx, ty) = (sx.floor() as i32, sy.floor() as i32);
         let side = SIDES.iter().position(|s| *s == out).unwrap_or(0);
         if self.walls.at(tx, ty).is_some() && ((x.floor() as i32, y.floor() as i32) == (tx, ty) || self.dressed(tx, ty) >> side & 1 == 0) { return lay::wall(look, lay::along(out, x, y), z, self.grains_in(sx, sy).max(1)).stuff(); }
-        if lay::laid(look) { lay::wall(look, lay::along(out, x, y), z, 0).stuff() } else { crate::tread::faced(self.faced_at(x, y, z, out)) }
+        lay::wall(look, lay::along(out, x, y), z, 0).stuff()
     }
     /// What a wall that nobody laid is of there: the bed it is in.
     pub(crate) fn rock_behind(&self, x: f32, y: f32, z: f32, out: (i32, i32)) -> Option<Stuff> {
@@ -63,6 +63,22 @@ mod tests {
             for along in [0.02, 0.5, 0.98] { assert_eq!(f.look_of(at(x, out.0, along), at(y, out.1, along), 1., out), f.built_at(i(x + out.0, y + out.1)) as usize, "{x} {y} {out:?}"); }
         } } }
         assert!(n > 20);
+    }
+    #[test]
+    fn touching_each_finish_finds_the_grain_that_is_shown() {
+        let out = (-1, 0);
+        let mut seen = [false; lay::LOOKS];
+        for biome in crate::map::Biome::ALL {
+            let w = crate::World::lab_walls(5, biome, 1);
+            let f = &w.floor;
+            for k in 0..24 { for j in 0..48 {
+                let (x, y, z) = (6.95, 8. + (k as f32 + 0.5) * GRAIN, (j as f32 + 0.5) * GRAIN);
+                let look = f.look_of(x, y, z, out);
+                seen[look] = true;
+                assert_eq!(f.shows_at(x, y, z, out), lay::wall(look, lay::along(out, x, y), z, 0).stuff(), "{biome:?} {k} {j}");
+            } }
+        }
+        assert!(seen.into_iter().all(|s| s), "{seen:?}");
     }
     #[test]
     fn a_broken_wall_shows_what_lies_so_far_in() {

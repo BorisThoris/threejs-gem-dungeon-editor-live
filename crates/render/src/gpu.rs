@@ -14,7 +14,7 @@ use crate::scene::{Glow, Stamp};
 use crate::streams::Skin;
 use bytemuck::{Pod, Zeroable};
 use std::rc::Rc;
-use gem_art::{Atlas, Sprite};
+use gem_art::Atlas;
 use wgpu::*;
 
 #[derive(Clone, Copy, Pod, Zeroable)]
@@ -185,16 +185,6 @@ fn image(d: &Device, q: &Queue, label: &str, w: u32, h: u32, format: TextureForm
     t
 }
 
-/// Surfaces cut out of the atlas.
-fn cut_out(atlas: &Atlas, s: Sprite, size: (u32, u32), color: bool) -> Vec<[u8; 4]> {
-    let page = if color { &atlas.color } else { &atlas.aux };
-    let r = atlas.rect(s, 0, 0, 0);
-    (0..size.0 * size.1).map(|i| {
-        let (x, y) = ((i % size.0) * r.w as u32 / size.0, (i / size.0) * r.h as u32 / size.1);
-        let k = (((r.y as u32 + y) * atlas.w + r.x as u32 + x) * 4) as usize;
-        std::array::from_fn(|c| page[k + c])
-    }).collect()
-}
 /// Colours as amounts of light and back, looked up: a power for every texel of the atlas took a second on a tablet.
 struct Light { of: [f32; 256], /// The least light that is written as each code, and the code to begin looking from.
     least: [f32; 257], near: [u8; Light::STEPS + 1] }
@@ -453,13 +443,9 @@ impl Gpu {
             d.create_sampler(&SamplerDescriptor { mag_filter: FilterMode::Linear, min_filter: FilterMode::Linear, ..Default::default() }),
             d.create_sampler(&SamplerDescriptor { address_mode_u: AddressMode::Repeat, address_mode_v: AddressMode::Repeat, mag_filter: FilterMode::Nearest, min_filter: FilterMode::Linear, mipmap_filter: MipmapFilterMode::Linear, ..Default::default() }),
         ];
-        let many = |first: Sprite, n: usize| (0..n).map(move |k| Sprite::ALL[first as usize + k]);
-        let flats: Vec<Sprite> = many(Sprite::FloorTimber, 6).chain(many(Sprite::CeilTimber, 6)).collect();
-        let walls: Vec<Sprite> = many(Sprite::WallTimber, 6).collect();
         const N: u32 = gem_matter::lay::ROUND as u32;
-        let flat = |color| surface(d, &queue, crate::laid::flats(color, |k| cut_out(atlas, flats[k], (N, N), color)), (N, N), color);
-        // A wall that is not laid yet is its picture, twice over; and what is behind it is what is behind a laid one.
-        let wall = |color| surface(d, &queue, crate::laid::layers(color, |look| { let half = cut_out(atlas, walls[look], (N, N / 2), color); [&half[..], &half[..]].concat() }), (N, N), color);
+        let flat = |color| surface(d, &queue, crate::laid::flats(color), (N, N), color);
+        let wall = |color| surface(d, &queue, crate::laid::layers(color), (N, N), color);
         let surfaces = [flat(true), flat(false), wall(true), wall(false)];
         let globals = d.create_buffer(&BufferDescriptor { label: Some("globals"), size: size_of::<Globals>() as u64, usage: BufferUsages::UNIFORM | BufferUsages::COPY_DST, mapped_at_creation: false });
         let blank = view(&image(d, &queue, "blank", 1, 1, TextureFormat::Rgba8Unorm, &[0; 4]));
@@ -625,10 +611,10 @@ mod tests {
     /// What it was before it was looked up: every texel through the power and back, over the surfaces there are.
     #[test]
     fn looked_up_light_is_the_same_light() {
-        let atlas = Atlas::load();
-        for color in [true, false] { for (first, (w, h)) in [(Sprite::FloorTimber, (256u32, 256u32)), (Sprite::CeilBone, (256, 256)), (Sprite::WallEmber, (256, 128))] {
-            let (page, r) = (if color { &atlas.color } else { &atlas.aux }, atlas.rect(first, 0, 0, 0));
-            let texels: Vec<[u8; 4]> = (0..w * h).map(|i| { let k = (((r.y as u32 + i / w) * atlas.w + r.x as u32 + i % w) * 4) as usize; std::array::from_fn(|c| page[k + c]) }).collect();
+        use gem_matter::lay::{Deep, ROUND, Side, leaf};
+        let (w, h) = (ROUND as u32, ROUND as u32);
+        for color in [true, false] { for (side, look) in [(Side::Floor, 0), (Side::Ceiling, 5), (Side::Wall, 4)] {
+            let texels = crate::laid::texels(leaf(side, look, Deep::Face), color);
             let (into, out) = if color { (2.2, 1. / 2.2) } else { (1., 1.) };
             let mut want: Vec<Vec<u8>> = vec![];
             let (mut px, mut a, mut b): (Vec<[f32; 4]>, _, _) = (texels.iter().map(|t| t.map(|v| (v as f32 / 255.).powf(into))).collect(), w, h);
@@ -639,7 +625,7 @@ mod tests {
                 (a, b) = (a / 2, b / 2);
             }
             let (light, mut n) = (Light::new(), 0);
-            shrunk(texels, (w, h), 5, color.then_some(&light), |level, _, t| { n += 1; assert!(bytemuck::cast_slice::<_, u8>(t) == want[level as usize], "{first:?} colour {color} level {level}"); });
+            shrunk(texels, (w, h), 5, color.then_some(&light), |level, _, t| { n += 1; assert!(bytemuck::cast_slice::<_, u8>(t) == want[level as usize], "{side:?} {look} colour {color} level {level}"); });
             assert_eq!(n, 5);
         } }
     }
