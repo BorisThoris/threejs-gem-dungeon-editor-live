@@ -233,7 +233,9 @@ impl Fields {
         } }
     }
     fn cut(&self, f: &Floor, c: Face, to: (usize, usize), sides: &mut [Vec<[u8; 4]>; 2]) {
-        if !f.is_land() {
+        // The cliff and the cave are exposed faces of the same volume. Flat open ground
+        // still uses sod so its covering, vegetation and wear remain visible.
+        if !f.is_land() || c.soil == Soil::Rock {
             let all = f.rock_face(c.at.0, c.at.1, c.side, c.low, c.high);
             let at = |i: i32, j: i32| all[(j.clamp(0, c.high - 1) * LUMPS + i.clamp(0, LUMPS - 1)) as usize];
             for j in 0..c.high { for i in 0..LUMPS {
@@ -304,6 +306,23 @@ mod tests {
         p.fill(&w.floor, [x as f32, y as f32], usize::MAX);
         assert!(bare(&p, x, y) > was + 40, "{was} then {}", bare(&p, x, y));
     }
+    #[test]
+    fn a_surface_cliff_shows_the_material_beds() {
+        let w = gem_core::World::lab_land(25);
+        let x = gem_core::country::SHELF.0 + 1;
+        let y = gem_core::country::SHELF.1 + gem_core::country::SHELF.3 - 1;
+        let face = Face { at: (x, y), side: 3, low: 3 * LUMPS, high: 13 * LUMPS, soil: Soil::Rock };
+        let mut sides = std::array::from_fn(|_| vec![[0u8; 4]; WIDE * face.high as usize]);
+        Fields::default().cut(&w.floor, face, (0, 0), &mut sides);
+        let exposed = w.floor.rock_face(x, y, face.side, face.low, face.high);
+        for (i, sample) in exposed.iter().enumerate() {
+            let px = i % LUMPS as usize + i / LUMPS as usize * WIDE;
+            let col = rock(sample.of, sample.damp as f32 / 15., sample.tone as f32 / 7.);
+            assert_eq!(sides[0][px], [byte(col[0]), byte(col[1]), byte(col[2]), 255]);
+            assert_eq!(sides[1][px][2], (sample.high as i32 + 64).clamp(0, 255) as u8);
+        }
+    }
+
     /// However craggy a land is, every face of its rock has room, and nothing that was built lies on the same place.
     #[test]
     fn every_face_of_rock_has_its_place() {
