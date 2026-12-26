@@ -23,6 +23,7 @@ mod fx;
 mod glide;
 mod gpu;
 mod grains;
+mod falling;
 mod grass;
 mod flies;
 mod hands;

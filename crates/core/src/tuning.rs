@@ -2911,6 +2911,22 @@ pub mod mouth {
     pub const DULL: [u8; 3] = [150, 142, 128];
 }
 
+/// Precipitation in sight. The sky and the clouds govern what accumulates everywhere.
+pub mod drops {
+    /// Drops, or flakes, that are on their way to a tile at once where it comes down as hard as it can; how fast they fall, in tiles a second; how
+    /// long one lies before the next sets out; how much of the wind they go with; and how far they sway.
+    pub struct Kind { pub many: u32, pub speed: f32, pub lies: f32, pub blown: f32, pub sways: f32 }
+    pub const RAIN: Kind = Kind { many: 4, speed: 9., lies: 0.15, blown: 0.5, sways: 0. };
+    pub const FLAKES: Kind = Kind { many: 10, speed: 1.1, lies: 0.3, blown: 0.4, sways: 0.16 };
+    /// How high over the ground they come into sight, and how far round: less far in a browser, for each has to be asked after in every picture.
+    pub const HIGH: f32 = 6.;
+    pub const REACH: i32 = if cfg!(target_arch = "wasm32") { 6 } else { 8 };
+    // A square bounds the circle even at full cloud cover. At most 2,890
+    // candidate trajectories per view (1,690 in a browser), independent of map size.
+    pub const TILES: usize = ((2 * REACH + 1) * (2 * REACH + 1)) as usize;
+    const _: () = assert!(RAIN.many <= FLAKES.many && TILES * FLAKES.many as usize <= if cfg!(target_arch = "wasm32") { 1690 } else { 2890 });
+}
+
 /// How often a night is one of these. The rest are quiet; so is any after one that was not. See `nights.rs`.
 pub mod nights {
     pub const FALLING: f32 = 0.16;

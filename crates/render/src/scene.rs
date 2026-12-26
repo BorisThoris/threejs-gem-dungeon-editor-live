@@ -158,6 +158,7 @@ impl Scene {
         if let Some(w) = s.world {
             self.casts.pick(&self.near.seen, &self.glows, s.cam.eye, s.dt, &mut self.movers, &mut self.under);
             self.warnings(s, w, m);
+            crate::falling::draw(w, s.cam.eye, s.cam.fwd, (s.alpha - 1.) * gem_core::tuning::DT, s.still, &mut m.live);
         }
     }
 
