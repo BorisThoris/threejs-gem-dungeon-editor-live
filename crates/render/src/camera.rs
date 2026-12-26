@@ -31,6 +31,7 @@ pub struct Camera {
     /// How fast the view is turning, smoothed; the hands lag behind it.
     pub swing: (f32, f32), /// Nothing is added to the view that only moves it.
     pub calm: bool,
+    bow_focus: f32,
 }
 
 impl Camera {
@@ -152,9 +153,15 @@ impl Camera {
         self.up = std::array::from_fn(|i| u[i] * cr - r[i] * sr);
     }
 
+    /// Ease into the bow's sight and return as its tension leaves.
+    pub fn bow_focus(&mut self, held: bool, dt: f32) {
+        let target = if held { 1. } else { 0. };
+        self.bow_focus += (target - self.bow_focus) * (1. - (-dt * 13.).exp());
+    }
+
     /// `fov`: degrees across a 16:9 picture. Wider pictures see more to the sides, never less above and below.
     pub fn lens(&mut self, fov: f32, w: u32, h: u32) {
-        let t = ((fov.clamp(50., 130.) + self.dash * 5.).to_radians() * 0.5).tan() * 9. / 16.;
+        let t = ((fov.clamp(50., 130.) + self.dash * 5.).to_radians() * 0.5).tan() * 9. / 16. * (1. - self.bow_focus * 0.23);
         self.tan = (t * w as f32 / h as f32, t);
     }
 

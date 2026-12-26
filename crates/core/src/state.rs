@@ -296,6 +296,13 @@ impl Event {
 
     pub fn charged_swing(self) -> bool { self.kind == Ev::Swing && self.cells == 1 }
 
+    /// The seat and tension of a hand bow as its shaft leaves the string.
+    pub fn bow_release(self) -> Option<(usize, f32)> {
+        let seat = (self.cells >> 32) as usize;
+        (self.kind == Ev::BowDraws && self.n == 2. && seat > 0)
+            .then(|| (seat - 1, f32::from_bits(self.cells as u32)))
+    }
+
     /// The seat that fired this report.
     pub fn shooter(self) -> Option<usize> { (self.kind == Ev::Shoot).then_some((self.cells >> 1) as usize) }
 

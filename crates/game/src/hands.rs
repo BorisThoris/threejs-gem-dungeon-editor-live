@@ -35,7 +35,7 @@ pub struct Hands {
     pub fingers: Vec<Finger>, guard_tap: Option<(f32, f32)>, pub touch: Input, /// The inspector's buttons that were pressed, until the shell hands them on.
     pub tools: Vec<gem_ui::Tool>,
     pub device: Device, /// The make of the pad that was last pressed, and that it has gone while it was the one in hand.
-    pub pad_kind: PadKind, pub pad_lost: bool, running: bool, pub bow: bool,
+    pub pad_kind: PadKind, pub pad_lost: bool, running: bool, pub bow: bool, pub bow_left: bool, bow_focus: bool,
     pad: Option<Gilrs>, pad_stick: (f32, f32), pad_aim: (f32, f32), pad_run: bool, pad_power: bool, pad_repeat: f32, /// How long the right stick has been pressed in, until that has meant something.
     pad_map: Option<f32>, /// The button of the belt that is down, and for how long.
     belt: Option<(u8, f32)>, /// For how long the satchel's button has been down, until that has meant something.
@@ -51,7 +51,7 @@ impl Hands {
     #[allow(clippy::new_without_default)]
     pub fn new() -> Hands {
         Hands {
-            held: vec![], press: Press::default(), shot: Input::default(), look: (0., 0.), wheel: 0., mouse: None, mouse_held: [false; 2], fingers: vec![], guard_tap: None, touch: Input::default(), tools: vec![], device: Device::Keyboard, pad_kind: PadKind::Xbox, pad_lost: false, running: false, bow: false,
+            held: vec![], press: Press::default(), shot: Input::default(), look: (0., 0.), wheel: 0., mouse: None, mouse_held: [false; 2], fingers: vec![], guard_tap: None, touch: Input::default(), tools: vec![], device: Device::Keyboard, pad_kind: PadKind::Xbox, pad_lost: false, running: false, bow: false, bow_left: false, bow_focus: false,
             pad: Gilrs::new().ok(), pad_stick: (0., 0.), pad_aim: (0., 0.), pad_run: false, pad_power: false, pad_repeat: 0., pad_map: None, belt: None, pack: None, throwing: None, belt_choice: 1, playing: false, pad_l3: None, pad_attack: false, pad_offhand: false, pad_guard: false, offhand_cancelled: false, pad_y: None, pad_back: None, quick: false, heavy_down: false, prepared: false,
         }
     }
@@ -101,6 +101,8 @@ impl Hands {
         if is(Bind::Throw) && self.playing { self.belt = None; self.throwing = Some(0.); }
         if is(Bind::Sprint) { self.running = !self.running; }
     }
+
+    pub fn bow_focus(&self) -> bool { self.bow_focus }
 
     pub fn holds(&self, k: KeyCode) -> bool { self.held.contains(&k) }
     pub fn point(&mut self, x: f32, y: f32) { self.mouse = Some((x, y)); if self.device == Device::Pad { self.device = Device::Keyboard; } }
@@ -267,6 +269,7 @@ impl Hands {
         self.pad_power = false;
         self.quick = false;
         self.prepared = false;
+        self.bow_focus = false;
     }
     /// The satchel's button. With a mouse to point with, a tap has it off the back or on again, and holding opens its window; with
     /// fingers the window is quicker, and it is the other way round. A pad has the left stick for the first. In a menu it is the window's own.
@@ -389,14 +392,18 @@ impl Hands {
         let offhand = offhand_held && !self.offhand_cancelled;
         let guard = guard_held && !self.offhand_cancelled;
         self.offhand_cancelled &= offhand_held || guard_held;
-        let alternate = i.combat || guard;
+        // Guard by itself can still draw the bow. Once used to aim, that
+        // press stays separate until it is released, even after the shaft goes.
+        let drawing = i.heavy || if self.bow_left { i.offhand } else { i.attack };
+        self.bow_focus = self.bow && guard && (drawing || self.bow_focus);
+        let alternate = (i.combat || guard) && !self.bow_focus;
         if alternate { i.attack = false; }
         i.combat = alternate || i.attack;
         let p = Press { offhand, quick_move: self.holds(KeyCode::ShiftLeft) || self.holds(KeyCode::ShiftRight),
             blow: holds.0 && !alternate, combat: guard || holds.0 && !alternate, heavy: holds.1, power: holds.2, ..self.press };
         self.press = Press { held: p.held, ..Press::default() };
         let (x, y) = std::mem::take(&mut self.look);
-        let k = s.sensitivity;
+        let k = s.sensitivity * if self.bow_focus && drawing { 0.78 } else { 1. };
         (i, p, (x * k, if s.invert_y { -y * k } else { y * k }))
     }
 }
@@ -688,6 +695,47 @@ mod tests {
         h.read_fingers(&mut ui, (1., 1.));
         let (i, p, _) = h.take(1. / 60., &s);
         assert!(i.heavy && p.heavy && !i.combat);
+    }
+
+    #[test]
+    fn bow_focus_releases_on_the_draw_button_in_either_hand() {
+        let s = settings();
+        for pad in [false, true] {
+            for left in [false, true] {
+                let mut h = hands();
+                h.bow = true;
+                h.bow_left = left;
+                let guard = |h: &mut Hands, down| {
+                    if !pad { h.click(1, down); }
+                    else if down { h.pad_press(Button::RightTrigger); }
+                    else { h.pad_release(Button::RightTrigger); }
+                };
+                let draw = |h: &mut Hands, down| {
+                    if pad {
+                        let b = if left { Button::LeftTrigger2 } else { Button::RightTrigger2 };
+                        if down { h.pad_press(b); } else { h.pad_release(b); }
+                    } else if left {
+                        let key = keys::key(s.keys[Bind::Offhand as usize]).unwrap();
+                        h.key(key, down, false, &s, false);
+                    } else { h.click(0, down); }
+                };
+                draw(&mut h, true);
+                let (i, _, _) = h.take(1. / 60., &s);
+                assert_eq!((i.attack, i.offhand, h.bow_focus()), (!left, left, false));
+                guard(&mut h, true);
+                let (i, _, _) = h.take(1. / 60., &s);
+                assert_eq!((i.attack, i.offhand, h.bow_focus()), (!left, left, true));
+                draw(&mut h, false);
+                let (i, _, _) = h.take(1. / 60., &s);
+                assert!(!i.attack && !i.offhand && !i.combat && !i.heavy && h.bow_focus());
+                guard(&mut h, false);
+                h.take(1. / 60., &s);
+                assert!(!h.bow_focus());
+                guard(&mut h, true);
+                let (i, _, _) = h.take(1. / 60., &s);
+                assert!(i.combat && !i.attack && !h.bow_focus(), "Guard alone is still a draw");
+            }
+        }
     }
 
     /// Pressed and let go within one picture it is a blow and nothing is held; kept down it is both, whichever hand it is. So is the power.

@@ -130,7 +130,8 @@ A guard stops it and a cut through flesh leaves less for the next body. When a h
 keeps its number. On the next stroke the piece must still be free and in reach. Its weight decides how far it goes.
 
 **What leaves the hand (`shafts.rs`, `ball_line.rs`).** A shaft carries its head, its speed and any stroke paid for when
-it left. The bow draws along the side of the sightline. A full draw sends the shaft farther before it drops.
+it left. The bow rises beside the sightline as the string takes its weight. Hold Attack to draw and release it to shoot. Hold Guard during the draw to focus the view on keyboard or pad. Lifting Attack still looses the shaft while Guard is down. Kick lets the string down without spending a shaft.
+The string comes forward before the drawing hand and the hand returns below the bow. A full draw sends the shaft farther before it drops.
 It tests the short stretches between where it was and where it goes. Points can lodge in timber or flesh. A hard shot can catch exposed bone, and a shaft in a creature follows the part it struck.
 Hard surfaces turn a shaft away and filled bulbs spill at contact. Use recovers a whole shaft within reach once it lies still.
 The flintlock rises sharply, the blunderbuss puts its weight back against both arms, and the Ram drives low.

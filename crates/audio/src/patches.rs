@@ -774,6 +774,12 @@ pub fn play(ev: Ev, m: Moment, k: &mut Kit) {
             6 => { k.whoosh(140., 420., 0.5, 0.25 + 0.6 * (m.n - 6.).clamp(0., 1.)); k.creak(70., 55., 700., 0.5, 0.2, 0.); }
             // A small bell, that swings back and is struck again, softer.
             5 => { for (at, g) in [(0., 0.4), (0.24, 0.26), (0.5, 0.14)] { k.hit(Bell, midi(86.), 0.6, 1.5, g, at); k.hit(Bell, midi(93.), 0.6, 0.8, g * 0.5, at); } }
+            2 if m.n >= 2.5 => {
+                let draw = ((m.n - 2.5) / 0.4).clamp(0., 1.);
+                k.t(Tone { src: Pluck(0.89), f: 130. + 44. * draw, to: 108. + 24. * draw, d: 0.19 + 0.1 * draw, amp: 0.31 + 0.26 * draw, ..T });
+                k.hit(Wood, 460., 0.62, 0.06, 0.15 + 0.16 * draw, 0.);
+                k.whoosh(440. + 260. * draw, 900., 0.06 + 0.07 * draw, 0.13 + 0.15 * draw);
+            }
             2 => { k.t(Tone { src: Pluck(0.9), f: 150., d: 0.3, amp: 0.4, ..T }); k.hit(Wood, 380., 0.6, 0.05, 0.3, 0.); }
             _ => { for i in 0..5 { k.hit(Iron, 1000. + 90. * i as f32, 0.45, 0.04, 0.24, 0.09 * i as f32); } k.creak(120., 90., 1000., 0.4, 0.25, 0.); }
         },

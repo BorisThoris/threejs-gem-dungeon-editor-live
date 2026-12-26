@@ -662,6 +662,7 @@ fn lab(s: &mut Studio, dir: &str, text: &str) {
             }
             // Or the walls and the floor would not be looked at again.
             "pond" => { for y in 0..3 { for x in 0..3 { let i = world.floor.idx(n(1) + x as f32 - 1., n(2) + y as f32 - 1.); world.floor.tiles[i] = gem_core::map::Tile::Water; } } world.floor.made_anew(); }
+            "bow-focus" => s.gfx.bow_focus(w.get(1) != Some(&"off")),
             "panel" => s.game.inspect(w.get(1) != Some(&"off")),
             "lens" => { s.game.inspect(true); s.game.set_lens(*gem_core::inspect::Lens::ALL.iter().find(|l| format!("{l:?}") == w[1]).unwrap_or_else(|| panic!("no lens called {}", w[1]))); }
             "set" => { let (on, k) = (w.get(2) != Some(&"off"), &mut s.game.settings); *match w[1] { "calm" => &mut k.calm, "flashes" => &mut k.flashes, "contrast" => &mut k.high_contrast, "captions" => &mut k.captions, "marks" => &mut k.marks, "touch" => &mut k.touch_controls, o => panic!("no setting called {o}") } = on; }

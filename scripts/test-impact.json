@@ -31,6 +31,10 @@
     "paths": ["crates/core/src/billows.rs", "crates/core/tests/guns.rs"],
     "checks": ["guns/powder_keeps_its_cover_to_the_side_of_the_sight", "save/what_hangs_in_the_air_is_kept"]
   },
+  "bow-handling": {
+    "paths": ["crates/core/src/arsenal.rs", "crates/core/src/shafts.rs", "crates/core/tests/arsenal.rs", "crates/matter/src/hands/tools.rs", "crates/render/src/hands.rs", "crates/render/src/camera.rs", "crates/render/src/scene.rs", "crates/game/src/hands.rs", "crates/game/src/shell.rs"],
+    "checks": ["arsenal/let_down_or_release_one_shaft", "arsenal/the_bow_waits_for_a_new_press_after_letting_down"]
+  },
   "gun-handling": {
     "paths": ["crates/matter/src/guns.rs", "crates/matter/src/hands.rs", "crates/core/src/ball_line.rs", "crates/core/tests/wield.rs"],
     "checks": ["arsenal/every_gun_fires_when_it_is_loaded_and_says_why_when_it_is_not", "arsenal/the_bailiff_pays_when_the_chamber_closes", "wield/a_gun_reports_the_muzzle_of_either_hand"]

@@ -92,7 +92,7 @@ pub struct Renderer {
     pub shown: Vec<gem_core::ether::Grain>,
     /// How many grains the trees in sight may come to; 0 is what is right for this card.
     pub wood: u32,
-    atlas: Atlas, level: Level, marks: marks::Marks, broke: broke::Broke, haze: haze::Haze, clouds: clouds::Sheet, crowns: crowns::Crowns, scene: Scene, grains: Grains, fx: Fx, pools: Pools, roofs: roofs::Roofs, ether: ether::Ether, hands: Hands, pack_motion: pack_motion::PackMotion, cam: Camera, grade: Grade, time: f32, drift: (f32, f32),
+    atlas: Atlas, level: Level, marks: marks::Marks, broke: broke::Broke, haze: haze::Haze, clouds: clouds::Sheet, crowns: crowns::Crowns, scene: Scene, grains: Grains, fx: Fx, pools: Pools, roofs: roofs::Roofs, ether: ether::Ether, hands: Hands, pack_motion: pack_motion::PackMotion, cam: Camera, bow_focus: bool, grade: Grade, time: f32, drift: (f32, f32),
     title: Option<(Floor, Vec<(f32, f32)>)>, on_title: bool, bytes: Vec<u8>, /// How far the eyes have got used to lamplight.
     used: f32, map_version: Option<u32>, draws: u32, count: u32, cpu_ms: f32, /// Milliseconds a picture stood waiting for the window to take it: of the last one, and as it goes along. No work of ours.
     stood: f32, stood_ms: f32, /// What the inspector has bodies and pools coloured by.
@@ -176,7 +176,7 @@ impl Renderer {
         let mut r = Renderer {
             faults: frame::Faults::watch(&gpu.device),
             gpu, targets, surface, offscreen: None, format, w, h, scale, ui_scale: 1, hand: 0., atlas, level: Level::default(), marks: Default::default(), broke: Default::default(), haze: Default::default(), clouds: Default::default(), crowns: Default::default(), scene: Scene::default(), grains: Grains::default(), fx: Fx::default(), pools: Pools::default(), roofs: Default::default(),
-            ether, hands: Hands::default(), pack_motion: Default::default(), cam: Camera::default(), grade: look::under([look::DIM; 3]), time: 0., drift: (0., 0.), title: None, on_title: false,
+            ether, hands: Hands::default(), pack_motion: Default::default(), cam: Camera::default(), bow_focus: false, grade: look::under([look::DIM; 3]), time: 0., drift: (0., 0.), title: None, on_title: false,
             bytes: Vec::with_capacity(1 << 18), used: 1., map_version: None, draws: 0, count: 0, cpu_ms: 0., stood: 0., stood_ms: 0., lens: Default::default(), glide: Default::default(), shown: vec![], grass: Default::default(), streams: Default::default(),
             step: 0, dot: scale, ways: vec![], made_for: (9, 9, 9), kept: None, held: false, card: None, pace: Pace::new(0), work: 0., gap: 0., screen: 0., cap: 0., wood: 0, loading: false, idle: false, unseen: false, plain: false, yard: false, world: false, under_sky: false, outside: 0., dazzled: 0., bare: false, breath: 0., air: Default::default(), motes: 1., aired: 0.,
         };
@@ -215,6 +215,8 @@ impl Renderer {
     /// Begins with what was found the last time. Before the first frame.
     pub fn recall(&mut self, found: (u32, usize, f32)) { self.kept = Some(found); }
     /// How many pixels the scene has.
+    pub fn bow_focus(&mut self, held: bool) { self.bow_focus = held; }
+
     pub fn drawn(&self) -> (u32, u32) { self.targets.grid }
     /// Pixels of the picture to one of the game's, and to one of the interface's.
     fn fine(&self) -> (u32, f32) { let k = self.scale / self.targets.sizes.pixel; (k, (k * self.ui_scale) as f32) }
@@ -391,6 +393,8 @@ impl Renderer {
         }
         let (sw, sh) = self.targets.size;
         let (gw, gh) = self.targets.grid;
+        let bow_focus = self.bow_focus && world.is_some_and(|w| w.player.weapon == gem_core::Weapon::Bow && w.player.arms.draw > 0.);
+        self.cam.bow_focus(bow_focus, dt);
         self.cam.lens(settings.fov, gw, gh);
         self.pack_motion.follow(world, ui.pack, new || settings.calm, dt);
         if let (Some(w), Some((i, k))) = (world, ui.pack) { self.cam.pack(w, i, k); }

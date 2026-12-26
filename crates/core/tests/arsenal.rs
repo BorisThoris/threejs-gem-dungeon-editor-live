@@ -407,3 +407,28 @@ fn a_point_stays_in_timber_and_is_recovered_once() {
     assert_eq!(w.player.arms.arrows, 2);
     assert!(!w.lost.iter().any(|l| l.figure == Figure::Arrow));
 }
+
+#[test]
+fn the_bow_waits_for_a_new_press_after_letting_down() {
+    let mut w = bay(Bow);
+    w.player.arms.arrows = 2;
+    let pull = Input { attack: true, combat: true, ..Input::default() };
+    for _ in 0..42 { tick(&mut w, pull); }
+    assert!(w.player.arms.draw > 0.8);
+    tick(&mut w, Input { kick: true, ..pull });
+    w = again(&w);
+    for _ in 0..30 { tick(&mut w, pull); }
+    assert_eq!(w.player.arms.draw, 0., "the cancelled press is still down");
+    wait(&mut w, 24);
+    assert_eq!((w.player.arms.arrows, w.shafts().len()), (2, 0));
+    for _ in 0..42 { tick(&mut w, pull); }
+    let mut loose = None;
+    for _ in 0..11 {
+        tick(&mut w, Input::default());
+        loose = loose.or_else(|| w.events.iter().find_map(|e| e.bow_release()));
+    }
+    assert_eq!((w.player.arms.arrows, w.shafts().len()), (1, 1));
+    let (seat, draw) = loose.expect("the shot reports its draw");
+    assert_eq!(seat, 0);
+    assert!(draw > 0.8);
+}

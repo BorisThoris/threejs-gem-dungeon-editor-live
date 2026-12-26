@@ -95,7 +95,9 @@ impl Hud {
             let text = match e.kind {
                 // Somebody at work, and no fight.
                 Ev::Clang if w.mobs.iter().any(|m| m.kind == gem_core::map::MobKind::Smith && (m.x - e.x).hypot(m.y - e.y) < 1.5 && m.mode == gem_core::Mode::Kneel) => "a hammer on an anvil",
-                Ev::BowDraws if (e.x - w.player.x).hypot(e.y - w.player.y) < 0.1 => if e.n == 2. { "your bowstring snaps forward" } else { "the winch clicks" },
+                Ev::BowDraws if e.bow_release().is_some_and(|(seat, _)| seat == w.seated()) => "your bowstring snaps forward",
+                Ev::BowDraws if e.bow_release().is_some() => "a bowstring snaps forward",
+                Ev::BowDraws if (e.x - w.player.x).hypot(e.y - w.player.y) < 0.1 && e.n != 2. => "the winch clicks",
                 Ev::Toll if e.n < 0.5 => "a hum, low, in the stone",
                 Ev::Gulp if e.n < 0.5 => "the wall, spitting something out",
                 Ev::ComesApart => match gem_matter::Stuff::ALL.get(e.n as usize).map(|s| s.breaks()) { _ if e.n as usize == gem_matter::Stuff::Bone as usize => "bone breaking", Some(Breaks::Blocks) => "stone breaking", Some(Breaks::Splinters) => "wood breaking", Some(Breaks::Shatters) => "something shattering", _ => text },

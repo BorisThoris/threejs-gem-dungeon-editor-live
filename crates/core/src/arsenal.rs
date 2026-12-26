@@ -180,9 +180,20 @@ impl World {
         }
         if p.weapon == Bow {
             i.attack = false;
-            if i.kick || i.next || i.prev { if p.arms.draw > 0. { i.kick = false; } p.arms.draw = 0.; }
-            else if ready && (input.attack || input.heavy) { p.arms.draw = (p.arms.draw + DT / (DRAW * p.handling().windup)).smaller(1.); p.gear.loads_until = self.time + BUSY; }
-            else if ready && p.arms.draw > 0. { i.attack = true; }
+            let pulling = input.attack || input.heavy;
+            // Keep a let-down cancelled while the draw button is still held.
+            if !pulling { p.arms.queued = false; }
+            let cancel = i.kick || i.next || i.prev || i.use_ || i.bag || i.slot != 0 || i.drop_key;
+            if p.act != Act::Attack && p.arms.draw > 0. && cancel {
+                (p.arms.draw, p.arms.queued) = (0., pulling);
+                p.gear.loads_until = self.time;
+                i.kick = false;
+            } else if ready && !cancel && !p.arms.queued {
+                if pulling {
+                    p.arms.draw = (p.arms.draw + DT / (DRAW * p.handling().windup)).smaller(1.);
+                    p.gear.loads_until = self.time + BUSY;
+                } else if p.arms.draw > 0. { i.attack = true; }
+            }
         } else {
             if matches!(p.weapon, Bailiff | Ram | Caster | Surveyor | Pistol | Blunderbuss | Staff) { i.attack = fresh; }
             // Count press edges, never held frames. A quick triple click can pay for two returns.

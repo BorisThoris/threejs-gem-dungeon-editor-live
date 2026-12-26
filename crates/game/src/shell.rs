@@ -135,6 +135,7 @@ impl App {
         self.hands.playing = self.game.playing();
         if !self.hands.playing { self.hands.puts_back(); }
         self.hands.bow = self.game.playing() && self.game.world.as_ref().is_some_and(|w| w.player.weapon == gem_core::Weapon::Bow);
+        self.hands.bow_left = self.hands.bow && self.game.world.as_ref().is_some_and(|w| w.player.weapon_hand() == gem_core::wield::Hand::Left);
         self.game.ui.raised = self.hands.raised();
         self.game.ui.throw_force = self.hands.throw_force();
         #[cfg(not(target_arch = "wasm32"))]
@@ -156,6 +157,7 @@ impl App {
         if let Some(t) = &mut self.game.trace { t.begin(now, gap, input.attack, self.game.world.is_some() && self.hands.playing); }
         press.pointer = self.hands.mouse.map(|m| (m.0 * k.0, m.1 * k.1)).filter(|_| !self.grabbed);
         self.game.frame(dt, &crate::game::Hands { input, look, press, device: self.hands.device, ui, to_ui: &|x, y, h| gfx.to_ui(x, y, h), key_name: &keys::name });
+        gfx.bow_focus(self.game.playing() && self.hands.bow_focus());
 
         // The mouse belongs to the game only while there is something to look at with it.
         let want = self.focused && self.by_hand() && self.game.playing() && !self.game.ui.packing() && self.hands.device != Device::Touch;

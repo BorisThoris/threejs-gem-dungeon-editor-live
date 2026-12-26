@@ -27,7 +27,7 @@ pub struct Grip { pub at: [f32; 4], pub rect: [u16; 4], pub extra: [f32; 4] }
 
 pub struct Hands {
     pub grips: Vec<Grip>, held: Option<Weapon>, /// World time the last blow or shot began.
-    since: f32, draw: f32, lever: f32, /// 0 out of sight .. 1 raised.
+    since: f32, draw: f32, bow_loosed: Option<(f32, f32)>, lever: f32, /// 0 out of sight .. 1 raised.
     up: f32, rest: f32, motion: strap::Motion, lamp: f32, still: f32, cast: f32, /// The lantern's flame, in scene pixels, while it is up.
     pub flame: Option<(f32, f32)>, /// The arms as worn as they are, and what there was to go by when they were last made.
     arms: Vec<((Figure, bool), Worn, Body)>, revs: u32,
@@ -41,7 +41,7 @@ pub struct Hands {
     pub muzzle: Option<[f32; 3]>,
 }
 type Worn = (u32, u32, bool, (u32, u32), u32, u64, Option<Make>);
-impl Default for Hands { fn default() -> Self { Hands { grips: Vec::with_capacity(4), held: None, since: -99., draw: 0., lever: 0., up: 0., rest: 0., motion: strap::Motion::default(), lamp: 0., still: 0., cast: 0., flame: None, arms: vec![], revs: 0, found: None, shield: [0.; 2], jolt: [0.; 2], blaze: Flames::default(), bed: vec![], parried: None, fired: None, muzzle: None } } }
+impl Default for Hands { fn default() -> Self { Hands { grips: Vec::with_capacity(4), held: None, since: -99., draw: 0., bow_loosed: None, lever: 0., up: 0., rest: 0., motion: strap::Motion::default(), lamp: 0., still: 0., cast: 0., flame: None, arms: vec![], revs: 0, found: None, shield: [0.; 2], jolt: [0.; 2], blaze: Flames::default(), bed: vec![], parried: None, fired: None, muzzle: None } } }
 
 /// Dress only the weapon. Bands run round the actual grip axis, across the joins between parts.
 fn inlay(b: &mut Body, f: Figure, m: Make) {
@@ -208,7 +208,7 @@ fn mounted(f: Figure, act: Do, tail: V, turn: gem_matter::R, parts: &mut Vec<gem
 }
 
 impl Hands {
-    pub fn forget(&mut self) { self.held = None; self.since = -99.; self.lever = 0.; self.up = 0.; self.parried = None; self.fired = None; self.muzzle = None; }
+    pub fn forget(&mut self) { self.held = None; self.since = -99.; self.draw = 0.; self.bow_loosed = None; self.lever = 0.; self.up = 0.; self.parried = None; self.fired = None; self.muzzle = None; }
 
     /// The body of an arm, made again when what it holds or has on has changed.
     pub(crate) fn arm(&mut self, f: Figure, w: Option<Weapon>, p: &gem_core::Player, bled: u32) -> &Body {
@@ -269,6 +269,9 @@ impl Hands {
         self.flame = None;
         let p = &w.player;
         for e in events.iter().copied() {
+            if let Some((seat, draw)) = e.bow_release() && seat == w.seated() {
+                self.bow_loosed = Some((time, draw));
+            }
             if let Some((seat, hand, weapon)) = e.parry() && seat == w.seated() {
                 self.parried = Some((weapon, hand, time, e.n));
             }
@@ -367,6 +370,12 @@ impl Hands {
         let f = like.arm();
         let planted = weapon == Weapon::Staff && staff_planted;
         let bow = weapon == Weapon::Bow;
+        if !bow || away || p.act == Act::Hurt || p.arms.draw > 0. { self.bow_loosed = None; }
+        let release = self.bow_loosed.and_then(|(at, draw)| {
+            let age = (time - at) / 0.38;
+            (0. ..1.).contains(&age).then_some((draw, age))
+        });
+
         let deflected = self.parried.filter(|&(of, by, at, _)| {
             of == weapon && by == draw_hand && p.act == Act::Idle && !away && (0. ..0.23).contains(&(time - at))
         });
@@ -377,10 +386,12 @@ impl Hands {
         if away || p.act == Act::Attack { self.lever = 0.; }
         else if p.arms.beat < 2 && events.iter().any(|e| e.kind == Ev::Swing && e.mob.is_none() && e.n as usize == weapon as usize)
             && matches!(weapon, Weapon::Maul | Weapon::Bill | Weapon::Flail | Weapon::Pick | Weapon::Axe) { self.lever = time + arms::LEVER; }
-        // A draw stops at the fingers until release. A half-drawn string only springs half as far.
         let (act, u) = if bow {
-            if p.arms.draw > 0. || t >= whole { self.draw = p.arms.draw; }
-            (Do::Cast, if p.arms.draw > 0. { self.draw } else { self.draw * (1. - smooth((t - wind) / 0.09)) })
+            // With a shaft on the string, follow the pull. A let-down is slower than a loose.
+            if release.is_some() { self.draw = 0.; }
+            else if p.arms.draw > 0. && !away { self.draw = p.arms.draw; }
+            else { self.draw = (self.draw - dt * 5.).max(0.); }
+            (Do::Cast, self.draw)
         } else if p.act == Act::Parry && weapon == p.weapon {
             use gem_core::tuning::guard::*;
             let up = smooth(act_t / OPENS) * (1. - smooth((act_t - CLOSES) / (SPECIAL - CLOSES)));
@@ -460,9 +471,10 @@ impl Hands {
         let shaped = made.is_some() || matches!(weapon, Weapon::Greatsword | Weapon::Maul);
         if present && !planted && !stowed {
             let b = self.arm(f, Some(weapon), p, bled);
-            if shaped || bend.is_some() {
+            if shaped || bend.is_some() || release.is_some() {
                 let mut parts = std::mem::take(&mut out.spare[0]);
-                pose(f, act, u, &mut parts);
+                if let Some((draw, age)) = release { gem_matter::hands::bow_release(draw, age, &mut parts); }
+                else { pose(f, act, u, &mut parts); }
                 if shaped { shape(&mut parts, weapon, made, act, u, true); }
                 if let Some((root, lean)) = bend { bend_point(&mut parts, root, lean); }
                 out.held_as_on(f, f, b, &parts, shift, cam, glow, hot, left);
@@ -496,7 +508,7 @@ impl Hands {
             out.spare[0] = parts;
         }
         // The shaft shares the bow’s frame until it leaves the fingers.
-        if present && bow && !stowed && p.arms.arrows > 0 && (t < wind || t >= whole || p.arms.draw > 0.) {
+        if present && bow && !stowed && p.arms.arrows > 0 && release.is_none() {
             let arrow = Figure::Arrow.look(p.arms.head.min(8) as usize);
             let (tail, turn) = gem_matter::hands::nocked(act, u);
             let mut parts = std::mem::take(&mut out.spare[0]);

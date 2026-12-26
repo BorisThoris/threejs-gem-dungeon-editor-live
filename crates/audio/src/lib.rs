@@ -93,7 +93,7 @@ impl Listener {
             let size = if e.kind == Ev::Shed { 0.55 + 0.45 * (e.cells as f32 / 300.).min(1.) }
                 else if e.charged_swing() { 1.22 } else { 1. };
             let touch = world.and_then(|w| touch::heard(w, e));
-            let n = match e.kind { Ev::Pour => patches::much(e.n, e.cells as f32 / 30.), Ev::Clink => patches::much(e.n, e.cells as f32 / 100.), Ev::Kick => 0., _ => e.n };
+            let n = match e.kind { Ev::Pour => patches::much(e.n, e.cells as f32 / 30.), Ev::Clink => patches::much(e.n, e.cells as f32 / 100.), Ev::Kick => 0., Ev::BowDraws => e.bow_release().map_or(e.n, |(_, draw)| 2.5 + 0.4 * draw), _ => e.n };
             send(Cmd::Play { ev: e.kind, n: touch.unwrap_or(n), at: Place { gain: at.gain.min(1.) * size, ..at } });
         }
     }

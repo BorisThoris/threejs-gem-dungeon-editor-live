@@ -42,6 +42,14 @@ pub struct Glow { pub at: [f32; 4], pub color: [f32; 4], /// Where on the pictur
 
 const MAX_LIGHTS: usize = 48;
 
+/// The viewer needs room for a shaft to pass the eye without covering the view.
+fn shaft_is_clear(eye: V, tail: V, length: V) -> bool {
+    const CLEARANCE: f32 = 0.48;
+    let from = eye - tail;
+    let along = (from.dot(length) / length.dot(length)).clamp(0., 1.);
+    (from - length * along).len() > CLEARANCE
+}
+
 /// How a sprite is drawn, past which one and where.
 #[derive(Clone, Copy)]
 struct Look { rgb: [f32; 3], show: f32, flash: f32, gloss: f32, /// Nothing above this height in the world is drawn.
@@ -142,7 +150,10 @@ impl Scene {
                 }
                 for a in &p.arms.shot {
                     let turn = gem_matter::aim(a.v, V(0., 0., 1.));
-                    let tail = a.at + a.v * ((s.alpha - 1.) * DT) - turn.2 * gem_matter::hands::SHAFT;
+                    let length = turn.2 * gem_matter::hands::SHAFT;
+                    let tail = a.at + a.v * ((s.alpha - 1.) * DT) - length;
+                    let [x, y, z] = s.cam.eye;
+                    if !shaft_is_clear(V(x, y, z), tail, length) { continue; }
                     let f = Figure::Arrow.look(a.head.min(8) as usize);
                     m.body(0, f, &Body::default(), 0., 0., 0., |parts, _| crate::hands::shaft(f, tail, turn, parts));
                     if f == Figure::LineArrow && k == w.seated() {

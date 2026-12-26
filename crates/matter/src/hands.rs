@@ -9,7 +9,7 @@
 use crate::same::Same;
 use crate::same::Alike;
 mod tools;
-pub use tools::{SHAFT, STAFF_GRIP, arrow, fitting, loose, nocked};
+pub use tools::{SHAFT, STAFF_GRIP, arrow, bow_release, fitting, loose, nocked};
 pub(crate) use tools::in_hand;
 
 use crate::foes::{DULL, RIM, SHADE};

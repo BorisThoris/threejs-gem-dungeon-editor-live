@@ -61,7 +61,11 @@ impl World {
         let w = p.weapon;
         let damage = if bulb.is_some() { 1 } else { (1 + (draw * 2.).round() as i32 + stats.damage).max(1) };
         p.arms.shot.push(Shaft { at, v, head, damage, rune, left: w.info().reach * stats.reach });
-        if gun { self.gun_fired(w); } else { self.emit(Ev::BowDraws, x, y, 2.); }
+        if gun { self.gun_fired(w); }
+        else {
+            let cells = ((self.seated() as u64 + 1) << 32) | u64::from(draw.to_bits());
+            self.events.push(Event { kind: Ev::BowDraws, x, y, h: self.player.eyes() - 0.1, n: 2., cells, mob: None });
+        }
         self.noise(x, y, w.info().noise * stats.noise, true);
         if gun { self.player.kick(crate::tuning::loot::KICK); self.gas_muzzle(); }
     }

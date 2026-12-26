@@ -91,7 +91,7 @@ fn flail(m: &mut Model, act: Act, t: f32) {
 }
 
 /// What the two ends of the string meet, and where the hand nocks the shaft.
-fn nock(draw: f32) -> V { v(-0.24 - draw * 0.41, 0.054, 0.13) }
+fn nock(draw: f32) -> V { v(-0.24 - draw * 0.41, 0.054 + draw * 0.18, 0.13) }
 fn bow(m: &mut Model, draw: f32) {
     m.limb(OAK, v(0., 0., -0.18), v(0., 0., 0.18), 0.038, 0.038);
     for i in 0..7 { m.turn(GRIP.up(0.6), Shape::Ring(0.037, 0.008), v(0., 0., i as f32 * 0.036 - 0.112), pitch(-0.23)); }
@@ -108,25 +108,53 @@ fn bow(m: &mut Model, draw: f32) {
 }
 
 pub(super) fn bow_in_hand(m: &mut Model, act: Act, t: f32) {
-    let (at, turn, draw) = archery(act, t);
+    if act == Act::Attack { released(m, 1., t); }
+    else {
+        let draw = if act == Act::Cast { t } else { 0. };
+        bow_hands(m, draw, draw, 0.);
+    }
+}
+
+/// The string comes forward before the fingers, then the hand returns below the bow.
+fn released(m: &mut Model, draw: f32, t: f32) {
+    let tense = draw * (1. - smooth(0., 0.13, t));
+    let fingers = draw * (1. - smooth(0.20, 0.75, t));
+    let recoil = draw * smooth(0., 0.19, t) * (1. - smooth(0.30, 0.95, t));
+    bow_hands(m, fingers, tense, recoil);
+}
+
+/// The parts of the bow and both arms after the arrow has left the string.
+pub fn bow_release(draw: f32, t: f32, out: &mut Vec<crate::Part>) {
+    let f = ArmBow;
+    crate::grain::pose_by(crate::made(f), crate::scale(f), |m| {
+        m.within(place(f), R::ID, |m| released(m, draw, t));
+    }, out);
+}
+
+fn bow_hands(m: &mut Model, fingers: f32, draw: f32, recoil: f32) {
+    let (at, turn) = archery(fingers);
     m.on(Zone::Held).within(at, turn, |m| bow(m, draw));
     m.within(at, turn, |m| fist(m, -1., 0.038, false));
     forearm(m, at + turn.go(v(-0.105, -0.080, -0.028)), v(0.88, -0.66, -0.90));
-    let right = at + turn.go(nock(draw)) + v(-0.03, 0.04, -0.03);
-    let hold = aim(v(0.06, -0.35, 0.93), v(0.8, -0.15, 0.1));
+    let right = at + turn.go(nock(fingers)) + v(-0.03 - 0.09 * recoil, 0.04 + 0.26 * recoil, -0.03 + 0.07 * recoil);
+    let hold = aim(v(0.06, -0.35 + recoil * 0.2, 0.93), v(0.8, -0.15, 0.1));
     m.within(right, hold, |m| fist(m, 1., 0.01, false));
     forearm(m, right + hold.go(v(-0.105, 0.05, -0.028)), v(0.38, 0.55, -0.73));
 }
 
-fn archery(act: Act, t: f32) -> (V, R, f32) {
-    let draw = match act { Act::Cast => t, Act::Attack => 1. - smooth(0., 0.24, t), _ => 0. };
-    // Keep the stave below and to the side of the sightline. The arrow still follows the moving nock.
-    (v(1.26 + draw * 0.16, -0.62 + draw * 0.13, -0.30 + draw * 0.17), roll(0.31 - draw * 0.16).then(pitch(-0.10)), draw)
+fn archery(draw: f32) -> (V, R) {
+    // Lift to the edge of the sight and settle as the stave takes its weight.
+    let lift = smooth(0., 0.68, draw);
+    (v(1.23 + 0.16 * lift, -0.66 + 0.20 * lift, -0.43 + 0.28 * lift),
+        roll(0.52 - 0.37 * lift).then(pitch(-0.12 + 0.06 * lift)))
 }
+
 pub fn nocked(act: Act, t: f32) -> (V, R) {
-    let (at, turn, draw) = archery(act, t);
-    let to = aim(turn.0, turn.2);
-    (place(ArmBow) + at + turn.go(nock(draw)), to)
+    let draw = if act == Act::Cast { t } else { 0. };
+    let (at, turn) = archery(draw);
+    let tail = nock(draw);
+    let along = v(0.30, 0.078, 0.13) - tail;
+    (place(ArmBow) + at + turn.go(tail), aim(turn.go(along), turn.2))
 }
 
 pub(super) fn steel(m: &mut Model, f: Figure, act: Act, t: f32) {
@@ -339,6 +367,33 @@ mod tests {
             let grains = plan(f).slots.iter().filter(|s| s.zone == Zone::ArmL && (parts[s.part as usize].put(s.at) - behind).len() < 0.13).count();
             assert!(grains >= 8, "{f:?} {act:?} has {grains} grains at the second grip");
         } }
+    }
+
+    #[test]
+    fn the_string_leaves_the_fingers_and_the_hand_returns() {
+        let f = ArmBow;
+        let mut drawn = vec![];
+        let mut letting = vec![];
+        let mut ready = vec![];
+        pose(f, Act::Idle, 0., &mut ready);
+        for draw in [0.35, 1.] {
+            pose(f, Act::Cast, draw, &mut drawn);
+            bow_release(draw, 0., &mut letting);
+            assert_eq!(drawn, letting);
+            bow_release(draw, 0.19, &mut letting);
+            let across = |parts: &[crate::Part]| {
+                plan(f).slots.iter().filter(|s| s.zone == Zone::ArmR)
+                    .map(|s| parts[s.part as usize].put(s.at).1).sum::<f32>()
+            };
+            assert!(across(&letting) > across(&drawn), "the draw hand clears the string");
+            let string = |parts: &[crate::Part]| {
+                plan(f).slots.iter().filter(|s| s.zone == Zone::Held && s.stuff == Stuff::Cloth)
+                    .map(|s| parts[s.part as usize].put(s.at).0).sum::<f32>()
+            };
+            assert!(string(&letting) > string(&drawn), "the centre of the string goes forward");
+            bow_release(draw, 1., &mut letting);
+            assert_eq!(ready, letting);
+        }
     }
 
     #[test]
