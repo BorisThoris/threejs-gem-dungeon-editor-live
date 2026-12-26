@@ -562,12 +562,12 @@ fn found_from(t: &str) -> Option<(u32, usize, f32)> {
 }
 fn settings_text(s: &Settings) -> String {
     let b = |v: bool| v as u8;
-    format!("set1 volume={} music={} shake={} flashes={} toggle_sprint={} captions={} subtitles={} contrast={} scale={} fullscreen={} touch={} fov={} turn={} invert={} bob={} calm={} marks={} wounds={} quality={} sharp={} prefer={} rate={} heavy={} quick={} assist={} kick=1 keys={}", s.volume, s.music, b(s.shake), b(s.flashes), b(s.toggle_sprint), b(s.captions), b(s.subtitles), b(s.high_contrast), s.ui_scale, b(s.fullscreen), b(s.touch_controls), s.fov, s.sensitivity, b(s.invert_y), b(s.bob), b(s.calm), b(s.marks), s.wounds.word().to_lowercase(), s.quality, s.sharp, s.prefer, s.rate, b(s.toggle_heavy), s.quick, b(s.assist),
+    format!("set1 volume={} music={} shake={} flashes={} toggle_sprint={} captions={} subtitles={} contrast={} scale={} fullscreen={} touch={} fov={} turn={} invert={} bob={} calm={} marks={} wounds={} quality={} sharp={} prefer={} rate={} heavy={} quick={} assist={} kick=2 keys={}", s.volume, s.music, b(s.shake), b(s.flashes), b(s.toggle_sprint), b(s.captions), b(s.subtitles), b(s.high_contrast), s.ui_scale, b(s.fullscreen), b(s.touch_controls), s.fov, s.sensitivity, b(s.invert_y), b(s.bob), b(s.calm), b(s.marks), s.wounds.word().to_lowercase(), s.quality, s.sharp, s.prefer, s.rate, b(s.toggle_heavy), s.quick, b(s.assist),
         s.keys.map(|k| k.to_string()).join(","))
 }
 pub(crate) fn settings_from(t: &str) -> Settings {
     let mut s = Settings::default();
-    let (mut sharp, mut kicks) = (None, false);
+    let (mut sharp, mut kicks) = (None, 0);
     for (k, v) in t.split(' ').filter_map(|p| p.trim().split_once('=')) {
         let (n, on) = (v.parse::<f32>().ok().filter(|n| n.is_finite()), v == "1");
         match k {
@@ -578,8 +578,7 @@ pub(crate) fn settings_from(t: &str) -> Settings {
             "wounds" => s.wounds = gem_core::wounds::Bites::ALL.into_iter().find(|b| b.word().eq_ignore_ascii_case(v)).unwrap_or_default(),
             "quality" => s.quality = n.unwrap_or(0.).clamp(0., (gem_ui::QUALITY.len() - 1) as f32) as u32,
             "sharp" => sharp = Some(n.unwrap_or(0.).clamp(0., (gem_ui::SHARP.len() - 1) as f32) as u32),
-            // Written since the kick has the key it has.
-            "kick" => kicks = on,
+            "kick" => kicks = v.parse().unwrap_or(0),
             "prefer" => s.prefer = n.unwrap_or(0.).clamp(0., (gem_ui::PREFER.len() - 1) as f32) as u32, "rate" => s.rate = n.unwrap_or(0.).clamp(0., (gem_ui::RATE.len() - 1) as f32) as u32,
             "heavy" => s.toggle_heavy = on, "assist" => s.assist = on,
             "quick" => s.quick = v.parse().ok().filter(|k| matches!(k, 1..=6 | 8..=19)).unwrap_or(5),
@@ -587,7 +586,7 @@ pub(crate) fn settings_from(t: &str) -> Settings {
             _ => {}
         }
     }
-    if !kicks { crate::keys::moved(&mut s.keys); }
+    crate::keys::moved(&mut s.keys, kicks);
     // Whoever chose to have less drawn before there was a choice of this keeps the picture that was chosen.
     s.sharp = sharp.unwrap_or(if s.quality > 1 { 4 } else { 0 });
     s
