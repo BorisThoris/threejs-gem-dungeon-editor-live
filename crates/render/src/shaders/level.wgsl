@@ -121,15 +121,21 @@ fn quad(m: Mid, wall: bool, w: Way) -> Quad {
     return o;
 }
 /// Standing water: which way its waves lean at a place, and how high they are there.
-fn waves(q: vec2f) -> vec4f {
-    let e = 0.15; let time = g.eye.w;
-    let h0 = ripple(q, time);
-    return vec4f(normalize(vec3f((h0 - ripple(q + vec2f(e, 0.0), time)) * 0.9, (h0 - ripple(q + vec2f(0.0, e), time)) * 0.9, 1.0)), h0);
+const WAKE: vec2i = vec2i(384, 769);
+fn waves(p: vec2f) -> vec4f {
+    let region = vec3i(round(textureLoad(ground, WAKE, 0).xyz * 255.0));
+    let cell = vec2i(floor(p * CELLS)) - region.xy * i32(CELLS);
+    let still = vec4f(0.0, 0.0, 1.0, 0.75);
+    if (any(cell < vec2i(0)) || any(cell >= vec2i(region.z))) { return still; }
+    let here = textureLoad(ground, WAKE + vec2i(0, 1) + cell, 0);
+    if (here.a < 0.5) { return still; }
+    let wave = (here.rgb * 255.0 - 128.0) / 127.0;
+    return vec4f(normalize(vec3f(wave.xy, 1.0)), 0.75 + wave.z);
 }
 /// How near the nearest edge is that water laps at.
 fn lap(by: u32, e: vec4f) -> f32 { return min(min(select(9.0, e.x, (by & 1u) != 0u), select(9.0, e.y, (by & 2u) != 0u)), min(select(9.0, e.z, (by & 4u) != 0u), select(9.0, e.w, (by & 8u) != 0u))); }
 /// Foam where it laps at an edge.
-fn foam(color: vec3f, near: f32, q: vec2f) -> vec3f { return select(color, color * 2.0 + vec3f(0.03, 0.05, 0.05), near < 0.05 + 0.06 * noise(q * 2.0 + g.eye.w * 0.5)); }
+fn foam(color: vec3f, near: f32, q: vec2f) -> vec3f { return select(color, color * 2.0 + vec3f(0.03, 0.05, 0.05), near < 0.05 + 0.06 * noise(q * 2.0)); }
 
 /// Whether it was inside a wall until somebody broke that.
 fn raw(m: Mid) -> bool { return m.meta_.w == 126u; }
@@ -240,12 +246,11 @@ fn carved(from_: vec2f, deep: f32, look: vec3f, under: f32, scale: f32) -> vec3f
 }
 
 @fragment fn fs(m: Mid) -> Surface {
-    let kind = m.meta_.x & 15u; let by = m.meta_.z; let time = g.eye.w;
+    let kind = m.meta_.x & 15u; let by = m.meta_.z;
     let wall = kind >= 2u && kind <= 5u;
     let w = way_of(kind); let out_ = w.out_; let side = w.side; let top = w.top;
-    var at = m.at;
+    let at = m.at;
     let water = kind == 6u;
-    if (water) { at = at + vec3f(noise(at.xy * 2.0 + time * 0.4) - 0.5, noise(at.yx * 2.3 - time * 0.33) - 0.5, 0.0) * 0.2; }
     let flat_uv = on_flat(at); let wall_uv = on_wall(at, out_, LOWEST);
     let inside = raw(m); let shows = wall || inside;
     let size = select(vec2f(textureDimensions(flat_color)), vec2f(textureDimensions(wall_color)), shows);
@@ -330,7 +335,7 @@ fn carved(from_: vec2f, deep: f32, look: vec3f, under: f32, scale: f32) -> vec3f
     color *= ao;
     if (water) {
         let q = floor(m.at.xy * PPU) / PPU * vec2f(2.1, 2.9);
-        let v = waves(q);
+        let v = waves(m.at.xy);
         n = v.xyz;
         color = foam(color * vec3f(0.16, 0.3, 0.36) + vec3f(0.001, 0.005, 0.007), lap(by, e), q);
         gloss = 1.0; glow = 0.0;

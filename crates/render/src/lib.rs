@@ -60,6 +60,7 @@ mod cracks;
 mod sky;
 mod state;
 mod streams;
+mod wakes;
 mod thrown;
 
 use camera::{Camera, FAR, NEAR};
@@ -100,7 +101,7 @@ pub struct Renderer {
     pub shown: Vec<gem_core::ether::Grain>,
     /// How many grains the trees in sight may come to; 0 is what is right for this card.
     pub wood: u32,
-    level: Level, marks: marks::Marks, broke: broke::Broke, beds: beds::Beds, haze: haze::Haze, clouds: clouds::Sheet, heavens: heavens::Card, crowns: crowns::Crowns, scene: Scene, grains: Grains, fx: Fx, pools: Pools, faces: faces::Faces, roofs: roofs::Roofs, ether: ether::Ether, hands: Hands, pack_motion: pack_motion::PackMotion, cam: Camera, grade: Grade, time: f32, drift: (f32, f32),
+    level: Level, marks: marks::Marks, broke: broke::Broke, beds: beds::Beds, haze: haze::Haze, clouds: clouds::Sheet, heavens: heavens::Card, crowns: crowns::Crowns, scene: Scene, grains: Grains, fx: Fx, wakes: wakes::Wakes, pools: Pools, faces: faces::Faces, roofs: roofs::Roofs, ether: ether::Ether, hands: Hands, pack_motion: pack_motion::PackMotion, cam: Camera, grade: Grade, time: f32, drift: (f32, f32),
     title: Option<(Floor, Vec<(f32, f32)>)>, on_title: bool, bytes: Vec<u8>, /// How far the eyes have got used to lamplight.
     used: f32, map_version: Option<u32>, draws: u32, count: u32, cpu_ms: f32, /// Milliseconds a picture stood waiting for the window to take it: of the last one, and as it goes along. No work of ours.
     stood: f32, stood_ms: f32, /// What the inspector has bodies and pools coloured by.
@@ -189,7 +190,7 @@ impl Renderer {
         let ether = ether::Ether::new(&gpu);
         let mut r = Renderer {
             faults: frame::Faults::watch(&gpu.device),
-            gpu, targets, surface, offscreen: None, format, w, h, scale, ui_scale: 1, hand: 0., level: Level::default(), marks: Default::default(), broke: Default::default(), beds: Default::default(), haze: Default::default(), clouds: Default::default(), heavens: Default::default(), crowns: Default::default(), scene: Scene::default(), grains: Grains::default(), fx: Fx::default(), pools: Pools::default(), faces: Default::default(), roofs: Default::default(),
+            gpu, targets, surface, offscreen: None, format, w, h, scale, ui_scale: 1, hand: 0., level: Level::default(), marks: Default::default(), broke: Default::default(), beds: Default::default(), haze: Default::default(), clouds: Default::default(), heavens: Default::default(), crowns: Default::default(), scene: Scene::default(), grains: Grains::default(), fx: Fx::default(), wakes: Default::default(), pools: Pools::default(), faces: Default::default(), roofs: Default::default(),
             ether, hands: Hands::default(), pack_motion: Default::default(), cam: Camera::default(), grade: look::under([look::DIM; 3]), time: 0., drift: (0., 0.), title: None, on_title: false,
             bytes: Vec::with_capacity(1 << 18), used: 1., map_version: None, draws: 0, count: 0, cpu_ms: 0., stood: 0., stood_ms: 0., lens: Default::default(), glide: Default::default(), shown: vec![], grass: Default::default(), streams: Default::default(),
             step: 0, dot: scale, ways: vec![], made_for: (9, 9, 9), kept: None, held: false, card: None, pace: Pace::new(0), work: 0., gap: 0., screen: 0., cap: 0., wood: 0, loading: false, idle: false, unseen: false, plain: false, yard: false, world: false, under_sky: false, outside: 0., dazzled: 0., bare: false, beyond: None, hole: None, hole_at: 0, region: beyond::ALL, guest: None, breath: 0., air: Default::default(), motes: 1., aired: 0.,
@@ -411,7 +412,7 @@ impl Renderer {
         self.scene.small = STEPS[self.step].small;
         self.grains.begin(dt, self.lens);
         for e in events {
-            self.fx.event(e, floor, &mut self.cam);
+            if !wakes::contact(e, floor) { self.fx.event(e, floor, &mut self.cam); }
             let ground = self.level.ground_at(e.x, e.y);
             self.grains.blow(e, ground);
             if let (gem_core::Ev::Arc, Some(w)) = (e.kind, world) { self.pools.strike(w, e.x, e.y); }
@@ -456,7 +457,7 @@ impl Renderer {
         day.redden(omens[0]);
         self.scene.build(&Shot { pack: ui.pack.map(|p| p.0), pack_motion: &self.pack_motion, floor, world, level: &self.level, cam: &self.cam, pools: &self.pools, glide: &self.glide, day: up.is_some().then_some(&day), time, dt, alpha, even: !settings.flashes, still: settings.calm, lamp: self.guest.as_ref().and_then(|g| g.lamp) }, &self.gpu, &mut self.fx, &mut self.grains);
         if let Some((at, r, c)) = world.and_then(|w| self.daylight(w)) { if let Some(cover) = self.cam.cover(at, r) { self.scene.glows.push(scene::Glow { at: [at[0], at[1], at[2], r], color: [c[0], c[1], c[2], 0.], cover, ends: r * 2., gain: 1. }); } }
-        if let Some(w) = world { pools::wakes(w, &mut self.scene.marks); }
+        self.wakes.frame(&self.gpu, world, events, new, settings.calm);
         if let Some(w) = world { self.pack_motion.draw(&self.cam, &self.level, w, &mut self.hands, &mut self.grains); }
         if let Some(w) = world.filter(|_| self.guest.is_none() && ui.pack.is_none() && !self.pack_motion.carrying()) { self.hands.hold(w, events, &self.cam, &mut self.grains, (sw as f32, sh as f32), time, dt, settings.bob); } else { self.hands.grips.clear(); self.hands.flame = None; }
         self.grains.end(&self.gpu, &self.cam, |x, y| world.map_or(0., |w| w.snow_over(x, y)));

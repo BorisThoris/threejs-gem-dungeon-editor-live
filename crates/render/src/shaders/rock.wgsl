@@ -26,7 +26,7 @@
         let dry = clamp(1.0 + on.high * 0.09 - near * 3.0, 0.0, 1.0);
         if (dry > 0.0) { s.gloss = 0.7 * (1.0 - dry); }
         else {
-            s.n = waves(floor(m.at.xy * PPU) / PPU * vec2f(2.1, 2.9)).xyz;
+            s.n = waves(m.at.xy).xyz;
             s.color = s.color * vec3f(0.16, 0.3, 0.36) + vec3f(0.001, 0.005, 0.007); s.gloss = 1.0;
         }
     }

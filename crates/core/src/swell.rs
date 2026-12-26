@@ -19,6 +19,8 @@ pub struct Swell { pub x: i32, pub y: i32, pub w: i32, pub h: i32, /// Which way
     wet: Vec<(u32, [bool; 4])> }
 
 impl Swell {
+    /// One wake, in tiles across. Unlike a river this never grows to match the body of water.
+    pub const STILL: i32 = 9;
     fn cell(&self, x: f32, y: f32) -> Option<usize> {
         let (a, b) = ((x * CELLS as f32).floor() as i32 - self.x, (y * CELLS as f32).floor() as i32 - self.y);
         if a < 0 || b < 0 || a >= self.w || b >= self.h { return None; }
@@ -76,7 +78,53 @@ impl Swell {
         self.wet = (0..w * h).filter(|i| wet(i % w, i / w)).map(|i| { let (a, b) = (i % w, i / w); (i as u32, [wet(a - 1, b), wet(a + 1, b), wet(a, b - 1), wet(a, b + 1)]) }).collect();
         self
     }
-    fn step(&mut self) {
+    /// One local patch of standing water. Use the same cells and reflecting shores as a fall,
+    /// but leave the stream's current, foam and its own patch alone.
+    pub fn standing(w: &World, x: i32, y: i32) -> Self {
+        let side = Self::STILL * CELLS;
+        let n = (side * side) as usize;
+        let mut s = Self { x: x * CELLS, y: y * CELLS, w: side, h: side, up: vec![0.; n], v: vec![0.; n], foam: vec![0.; n], way: vec![None; n], ..Self::default() };
+        s.refresh(w);
+        s
+    }
+    /// Recheck shores when the water freezes or drains. A change elsewhere must
+    /// neither reset a wave nor rebuild its neighbour list.
+    pub fn refresh(&mut self, w: &World) {
+        let mut changed = false;
+        for i in 0..self.w * self.h {
+            let (a, b) = (self.x + i % self.w, self.y + i / self.w);
+            let (x, y) = ((a as f32 + 0.5) / CELLS as f32, (b as f32 + 0.5) / CELLS as f32);
+            let wet = a >= 0 && b >= 0 && w.floor.inside(a / CELLS, b / CELLS) && w.floor.tile(x, y) == crate::map::Tile::Water && w.streams.at(&w.floor, x, y).is_none() && w.wades(x, y);
+            let i = i as usize;
+            if wet != self.way[i].is_some() {
+                changed = true;
+                self.way[i] = wet.then_some((0., 0.));
+                (self.up[i], self.v[i], self.foam[i]) = (0., 0., 0.);
+            }
+        }
+        if changed { *self = std::mem::take(self).sorted(); }
+    }
+    /// Push down at the point of contact and up immediately beside it. Both sides
+    /// receive the same impulse, including at a bank. Never jump a dry cell.
+    pub fn disturb(&mut self, x: f32, y: f32, speed: f32) {
+        let Some(i) = self.cell(x, y) else { return };
+        let (a, b) = (i as i32 % self.w, i as i32 / self.w);
+        let mut next = [0; 4];
+        let mut n = 0;
+        for (u, v) in [(a - 1, b), (a + 1, b), (a, b - 1), (a, b + 1)] {
+            if u < 0 || v < 0 || u >= self.w || v >= self.h { continue; }
+            let j = (v * self.w + u) as usize;
+            if self.way[j].is_some() { next[n] = j; n += 1; }
+        }
+        if n == 0 { return; }
+        let mut push = speed.smaller(MOST_V + self.v[i]);
+        for &j in &next[..n] { push = push.smaller((MOST_V - self.v[j]) * n as f32); }
+        if push <= 0. { return; }
+        self.v[i] -= push;
+        for &j in &next[..n] { self.v[j] += push / n as f32; }
+    }
+    /// Advance the wet cells by one fixed simulation step.
+    pub fn step(&mut self) {
         let w = self.w as usize;
         // A shore, a stone, the edge of the piece: there the next cell stands as high as this one, and it turns back.
         for (i, by) in &self.wet {

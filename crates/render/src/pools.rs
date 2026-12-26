@@ -2,7 +2,6 @@
 //! floor's own shader (`level.wgsl`) reads and gives its ragged edge. Under the cells is one row that says what each stuff
 //! looks like, straight from the bank. What the card has in blue is what has been left on the floor there: char, frost, damp. A frame sends only the corner of it that has changed, and mostly nothing has.
 
-use crate::fx::{Mark, ground};
 use crate::gpu::Gpu;
 use crate::level::{MAP, solid};
 use crate::lens;
@@ -349,21 +348,6 @@ fn grower(s: Stuff) -> u8 {
 }
 /// What grows in a cell, in one number: four thicknesses to a stuff, and 0 for nothing.
 pub(crate) fn growing(s: Stuff, deep: f32) -> u8 { grower(s) * 4 + (deep * 4.).ceil().clamp(1., 4.) as u8 - 1 }
-/// Rings go out from whatever wades through water, for as long as it moves: each from where it was when the ring began, as
-/// high as its feet are, and no further than the water goes. The player's come with each step (`fx.rs`).
-pub fn wakes(w: &World, to: &mut Vec<Mark>) {
-    const LASTS: f32 = 1.1;
-    let bare = |x: f32, y: f32| w.wades(x, y);
-    for m in w.mobs.iter().filter(|m| m.moving && !m.gone && m.h < 0.2 && bare(m.x, m.y)) {
-        for k in 0..2 {
-            let u = (w.time / LASTS + m.id as f32 * 0.37 + k as f32 * 0.5).fract();
-            let (r, ago) = (0.25 + 0.6 * (1. - (1. - u) * (1. - u)), u * LASTS / gem_core::tuning::DT);
-            let (x, y) = (m.x - (m.x - m.px) * ago, m.y - (m.y - m.py) * ago);
-            if ![(r, 0.), (-r, 0.), (0., r), (0., -r)].iter().all(|o| bare(x + o.0, y + o.1)) { continue; }
-            to.push(ground(9, x, y, w.floor.ground_at(m.x, m.y) + w.stream_deep(m.x, m.y) + 0.02, r + 0.1, [r, 0.02 + 0.03 * (1. - u), 1., 0.], [130, 190, 210], 0.3, (u * 6.).min(1. - u)));
-        }
-    }
-}
 /// The pattern a stuff goes by where colour is not enough, as `weave` in the shader numbers them. The bank says which.
 fn weave(s: Stuff) -> u8 {
     let eats = MEETINGS.iter().any(|m| m.0 == s && m.2 == Meet::Eat);
@@ -483,27 +467,6 @@ mod tests {
         p.crumbs(&Floor::generate(5, 1, Default::default()));
         p.follow(None, 1.);
         assert!(damp.iter().all(|(i, _)| p.card[*i as usize][2] == 0));
-    }
-
-    #[test]
-    fn whatever_wades_leaves_rings() {
-        let (mut w, mut to) = (World::lab(5), vec![]);
-        w.mobs.clear();
-        w.lab_guard(9.5, 7., false);
-        w.mobs[0].moving = true;
-        wakes(&w, &mut to);
-        assert!(to.is_empty(), "on dry stone");
-        for (x, y) in (8..11).flat_map(|x| (5..9).map(move |y| (x, y))) { let i = w.floor.idx(x as f32, y as f32); w.floor.tiles[i] = gem_core::map::Tile::Water; }
-        w.mobs[0].py = w.mobs[0].y - 0.01;
-        wakes(&w, &mut to);
-        assert_eq!(to.len(), 2);
-        assert!(to.iter().all(|r| r.pos[1] <= w.mobs[0].y) && to.iter().any(|r| r.pos[1] < w.mobs[0].y - 0.1), "they stay where they began");
-        w.mobs[0].moving = false;
-        wakes(&w, &mut to);
-        assert_eq!(to.len(), 2, "it stands still");
-        (w.mobs[0].moving, w.mobs[0].x) = (true, 8.1);
-        wakes(&w, &mut to);
-        assert_eq!(to.len(), 2, "none goes over the edge");
     }
 
     /// By colour alone some would look alike, so whatever lies on a floor has a pattern too, and what does different things has another.

@@ -42,12 +42,12 @@ fn face_at(m: Mid, wall: bool, s: Look, sort: u32) -> Ground {
 /// Water out of doors.
 fn shore(m: Mid, by: u32, e: vec4f, ao: f32, bed: Ground) -> Seen {
     let q = floor(m.at.xy * PPU) / PPU * vec2f(2.1, 2.9);
-    let v = waves(q); let laps = lap(by, e);
+    let v = waves(m.at.xy); let laps = lap(by, e);
     let color = foam(tint(WATER, blight_at(m.at.xy)).rgb * (0.7 + 0.6 * v.w * 0.66), laps, q);
     // It has no kerb: the sand of its bed comes out at its edge, further where it lies in a bank, and is dark where it is wet.
     let cut = vec4f(length(e.xz), length(e.yz), length(e.xw), length(e.yw));
     let near = min(laps, min(min(select(9.0, cut.x, (by & 16u) != 0u), select(9.0, cut.y, (by & 32u) != 0u)), min(select(9.0, cut.z, (by & 64u) != 0u), select(9.0, cut.w, (by & 128u) != 0u))));
-    let reach = clamp(0.4 + bed.high * 0.03, 0.05, 0.95) + 0.03 * sin(g.eye.w * 0.8);
+    let reach = clamp(0.4 + bed.high * 0.03, 0.05, 0.95) + 0.1 * (v.w - 0.75);
     if (near >= reach) { return Seen(color, v.xyz, 1.0, 0.0, false, 0.5); }
     let dry = floor(clamp((reach - near) * 3.0, 0.0, 1.0) * 4.0) / 4.0;
     return Seen(bed.color * mix(1.0, 2.1, dry) * ao, normalize(vec3f(bed.lean, 1.0)), 0.3 * (1.0 - dry), 0.0, false, 0.5);

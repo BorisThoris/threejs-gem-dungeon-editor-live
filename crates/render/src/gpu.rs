@@ -166,7 +166,7 @@ const TILES: usize = crate::pools::WIDE + 1;
 /// And the one where the heights do: see `highs` in common.wgsl.
 const HIGHS: usize = TILES + MAP;
 /// And where the clouds do.
-const CLOUDS: usize = HIGHS + MAP;
+pub(crate) const CLOUDS: usize = HIGHS + MAP;
 /// And, under those, where whatever else than smoke hangs in the air does.
 pub(crate) const GAS: usize = CLOUDS + gem_core::clouds::ACROSS;
 /// And, under that, the pages of what lies on walls and ceilings; the list of them is beside the gas: see `faces`.
