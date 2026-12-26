@@ -118,7 +118,8 @@ fn tile(w: &World, level: &Level, eye: [f32; 2], (tx, ty): (i32, i32), blooms: b
         let h = dice(tx, ty, k as u32);
         let part = |s: u32| (h >> s & 255) as f32 / 255.;
         let (x, y) = (tx as f32 + part(0), ty as f32 + part(8));
-        let g = level.ground_at(x, y);
+        // The roots stay in the ground when loose soil piles up above them.
+        let g = level.floor_at(x, y);
         // Trodden ground shows between what is left.
         if is.gone >> k & 1 == 1 { continue; }
         let black = is.black >> k & 1 == 1;
@@ -147,7 +148,7 @@ fn tile(w: &World, level: &Level, eye: [f32; 2], (tx, ty): (i32, i32), blooms: b
         let h = dice(tx, ty, BLADES + k);
         let part = |s: u32| (h >> s & 255) as f32 / 255.;
         let (x, y) = (tx as f32 + part(0), ty as f32 + part(8));
-        let (g, high) = (level.ground_at(x, y), (t.high * 0.72 * (0.75 + 0.4 * part(20)) + 0.05) * if is.flat >> (BLADES + k) & 1 == 1 { LIES } else { 1. });
+        let (g, high) = (level.floor_at(x, y), (t.high * 0.72 * (0.75 + 0.4 * part(20)) + 0.05) * if is.flat >> (BLADES + k) & 1 == 1 { LIES } else { 1. });
         let how = [(h >> 4) as u8, (h >> 13) as u8, (rank * 255.) as u8, wide];
         if away < 9. { blades.push(Blade { at: [x, y, g, high], look: [110, 40, (t.damp * 255.) as u8, 0], how: [how[0], how[1], how[2], 24] }); }
         // No two of a kind are quite the same colour.
@@ -207,6 +208,28 @@ mod tests {
             println!("{was} flowers, mown {}", heads(&w));
             assert!(was > 0 && heads(&w) == 0);
         }
+    }
+    #[test]
+    fn loose_earth_does_not_lift_roots() {
+        let fair = Weather { hour: 12., warm: 14., ..Default::default() };
+        let mut w = World::lab_glade(3, fair);
+        let mut level = Level::default();
+        level.build(&w.floor);
+        let eye = [22.5, 32.5, 1.5];
+        let before = afresh(&w, &level, eye);
+        for _ in 0..6 { w.lab_pour(gem_matter::Stuff::Earth, eye[0], eye[1]); }
+        for _ in 0..240 { w.step(&Default::default()); }
+        assert!(level.loose(Some(&w), &w.floor, 1.).is_some());
+        let buried: Vec<_> = before.iter().filter(|b| {
+            let [x, y, z, _] = b.at;
+            level.ground_at(x, y) - z > gem_matter::GRAIN
+        }).collect();
+        assert!(!buried.is_empty(), "the spoil must lie over some roots");
+        let after = afresh(&w, &level, eye);
+        assert!(after.iter().all(|b| {
+            let [x, y, z, _] = b.at;
+            z == level.floor_at(x, y)
+        }), "loose soil moved the roots");
     }
     /// All of them as they would be laid now, tile by tile, without the blank ones.
     fn afresh(w: &World, l: &Level, eye: [f32; 3]) -> Vec<Blade> { let mut g = Grass::default(); g.frame(Some(w), l, eye, 1.); g.blades }
