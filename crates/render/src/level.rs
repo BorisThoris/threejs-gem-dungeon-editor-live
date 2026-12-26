@@ -709,7 +709,9 @@ impl Level {
         let on = |x: i32, y: i32| x >= 0 && y >= 0 && x < f.w && y < f.h;
         let sea = |x: i32, y: i32| !on(x, y) || f.tiles[id(x, y)] == Tile::Void;
         let bitten = |x: i32, y: i32| crate::masonry::bitten(f, x, y).is_some();
-        let foot = |i: usize| snap(f.ground[i] - if f.tiles[i] == Tile::Water { SUNK } else { 0. });
+        let foot = |i: usize| snap(if f.steps_in(i).is_some() {
+            f.ground[i] + RISER * 0.5
+        } else { f.ground[i] - if f.tiles[i] == Tile::Water { SUNK } else { 0. } });
         // The corners of the ground of a tile, as it is drawn.
         let lie = |x: i32, y: i32| { let i = id(x, y); if solid(f, x, y) { crown(f, x, y) } else if f.slopes(i) { self.corners[i] } else { [foot(i); 4] } };
         // The air over a tile, from where to where; under a roof there is some below it too.
@@ -761,7 +763,12 @@ impl Level {
                 // Whoever laid it laid it flag by flag.
                 let page = self.pages.at(false, x, y).filter(|_| k == 0 && own == 0 && !wet && f.tiles[i].open());
                 let base = if wet && k == 0 { f.bed(i) } else { page.map_or(lo, Cell::code) };
-                self.slabs.push(Slab { pos: [fx, fy, lo, base], size: [1., 1.], meta: [if wet && k == 0 { WATER } else { FLOOR | page.map_or(0, |_| PAGED) | if own == 0 && !wet { let b = f.built_at(i); chars((b, b)) } else { 0 } }, if wet { 3 } else { packed }, if wet { ROUND_US.iter().enumerate().fold(0u8, |m, (k, d)| m | ((!sea(x + d.0, y + d.1) && f.tiles[id(x + d.0, y + d.1)] != Tile::Water) as u8) << k) } else { low }, spare | (128 * (if wet { k == 0 } else { own != 0 }) as u8)], ..if sloped { Slab { lift: lifts(lo, hem), lean: if grown { facet(hem) } else { leans(f, x, y) }, ..Default::default() } } else { Default::default() } });
+                if let Some(steps) = f.steps_in(i).filter(|_| k == 0) {
+                    let (two, mix) = f.border(i);
+                    Self::flight(&mut self.slabs, steps, (fx, fy), f.ground[i], two, mix);
+                } else {
+                    self.slabs.push(Slab { pos: [fx, fy, lo, base], size: [1., 1.], meta: [if wet && k == 0 { WATER } else { FLOOR | page.map_or(0, |_| PAGED) | if own == 0 && !wet { let b = f.built_at(i); chars((b, b)) } else { 0 } }, if wet { 3 } else { packed }, if wet { ROUND_US.iter().enumerate().fold(0u8, |m, (k, d)| m | ((!sea(x + d.0, y + d.1) && f.tiles[id(x + d.0, y + d.1)] != Tile::Water) as u8) << k) } else { low }, spare | (128 * (if wet { k == 0 } else { own != 0 }) as u8)], ..if sloped { Slab { lift: lifts(lo, hem), lean: if grown { facet(hem) } else { leans(f, x, y) }, ..Default::default() } } else { Default::default() } });
+                }
                 if hi < SKY && f.over[i] > hi && !bitten(x, y) {
                     let page = self.pages.at(true, x, y).filter(|_| own == Soil::Built as u8 && f.roof_was(i) == hi);
                     let lower = ROUND_US.iter().enumerate().fold(0u8, |m, (k, d)| m | (solid(f, x + d.0, y + d.1) as u8) << k);

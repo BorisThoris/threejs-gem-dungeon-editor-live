@@ -192,6 +192,16 @@ impl World {
         }
         p
     }
+    /// Walking onto the sill at the foot of the gatehouse flight takes the same way as using its stair.
+    pub(crate) fn walks_down_gate(&mut self) {
+        let p = &self.player;
+        if self.depth != 0 || !self.ways.above || p.y >= p.py || p.vz != 0. { return; }
+        let i = self.floor.idx(p.x, p.y);
+        if self.floor.room_at[i] != Spot::Gate as i16 || self.floor.steps_in(i).is_none() { return; }
+        if self.floor.things.iter().any(|t| t.kind == ThingKind::Stairs && t.n == 0 && !t.gone
+            && (t.x - p.x).abs() <= 0.6 && (0. ..=0.46).contains(&(p.y - t.y))) { self.go_under(0); }
+    }
+
     /// Down from above. The first time it is the run that was begun; after that, another one, from the beginning, unless what was
     /// left down there stays: then it is the same run, with all one has.
     pub(crate) fn go_under(&mut self, by: usize) {

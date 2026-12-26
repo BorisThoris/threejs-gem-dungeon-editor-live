@@ -173,6 +173,32 @@ fn the_gatehouse_has_an_uneven_roof_of_stone() {
 }
 
 #[test]
+fn walking_down_the_gate_treads_enters_the_dungeon() {
+    for seed in [0, 5, LAND] {
+        let mut w = World::above(seed, Delver::ALL[0]);
+        let x = START.0;
+        w.lab_stand(x, YARD.1 as f32 + 0.5);
+        let mut low = w.player.z;
+        let mut found_steps = false;
+        for _ in 0..240 {
+            w.step(&Input { my: -1., ..Default::default() });
+            if w.depth != 0 { break; }
+            low = low.min(w.player.z);
+            let f = &w.floor;
+            let (x, y) = (w.player.x, w.player.y);
+            if f.steps_in(f.idx(x, y)).is_some() {
+                found_steps = true;
+                let top = f.bare_at(x, y);
+                assert_eq!(f.stands_at([x, y, top - 0.04]).unwrap().0.of, gem_matter::Stuff::Stone);
+            }
+        }
+        assert!(found_steps && low <= YARD_H - 0.5, "seed {seed}: the approach has physical treads");
+        assert_eq!(w.depth, 1, "seed {seed}: walking reaches the first floor");
+        assert_eq!(w.ways.dives, 1);
+    }
+}
+
+#[test]
 fn the_seed_lays_out_the_fitting_arcade() {
     let survey = |seed| {
         let w = World::lab_land(seed);

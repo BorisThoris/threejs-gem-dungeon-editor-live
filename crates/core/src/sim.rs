@@ -606,6 +606,8 @@ impl World {
             if !self.party_turn(k, input) { continue; }
             self.move_player(input);
             self.player_falls();
+            self.walks_down_gate();
+            if self.phase != Phase::Play { return; }
             if k == 0 || self.sim.below.0.is_none() { self.look_below(); }
             self.fate_acts(true);
             self.sim.pitch = input.pitch.clamp(-1.3, 1.3);

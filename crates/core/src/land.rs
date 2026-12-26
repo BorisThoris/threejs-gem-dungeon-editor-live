@@ -291,6 +291,12 @@ impl Floor {
         f.roads(&cut, mouth);
         f.wash_and_wear();
         f.settle(&cut);
+        // The gate's open chamber is a descending approach to the stair cut into its rear wall.
+        for i in 0..f.room_at.len() {
+            if f.room_at[i] != Spot::Gate as i16 || f.ceil[i] >= SKY { continue; }
+            let row = YARD.1 - i as i32 / f.w;
+            f.lay_steps(i, crate::heights::Steps { up: 2, n: 1 }, YARD_H - row as f32 * crate::heights::RISER);
+        }
         let (x, y) = country::stream(seed)[0];
         f.springs.push(crate::stream::Spring { x: x as i32, y: y as i32, wide: country::SHELF.2, high: None, deep: country::RIVER.1 });
         f.furnish();

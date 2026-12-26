@@ -110,8 +110,9 @@ impl<'a> Paver<'a> {
         if !f.inside(x, y) || !f.tiles[(y * f.w + x) as usize].open() { return vec![]; }
         let i = (y * f.w + x) as usize;
         if roof && f.is_land() && (f.ceil[i] >= crate::land::SKY || f.ceil[i] != f.roof_was(i)) { return vec![]; }
-        // A flight has no one level, and is ground until it has pieces of its own.
-        if !roof && f.steps_in(i).is_some() { return vec![]; }
+        // The surface flight is laid stone by stone at each tread's physical height.
+        let steps = if roof { None } else { f.steps_in(i) };
+        if steps.is_some() && !f.is_land() { return vec![]; }
         let room = f.room_at[i];
         let beds = if let Some(l) = self.rooms.get(&(room, roof)) { l.beds(x, y) } else {
             let Some(l) = f.laid(x, y, roof) else { return vec![] };
@@ -126,6 +127,11 @@ impl<'a> Paver<'a> {
             // Boards lie on their bearers.
             let (lo, hi) = if !roof && b.beam { (-BOARD - b.thick, -BOARD) } else if !roof || b.cut != Cut::Flat { (-b.thick, 0) } else { (0, b.thick) };
             let hi = if roof && f.is_land() && b.cut == Cut::Flat { ((f.over[i] - level) / GRAIN).ceil() as i32 } else { hi };
+            let level = if steps.is_some() {
+                let u = (b.from[0] + b.to[0] - 2 * x * TILE) as f32 * GRAIN / 2.;
+                let v = (b.from[1] + b.to[1] - 2 * y * TILE) as f32 * GRAIN / 2.;
+                f.bare_in(i, u, v)
+            } else { level };
             Paved { from: [b.from[0], b.from[1], lo], to: [b.to[0], b.to[1], hi], level, up: if b.cut == Cut::Flat { b.up } else { 0 }, of: b.of, id: Id((b.id as u64) << 24 | (if roof { OVER } else { FLAG } as u64) << 20) }
         }).collect()
     }
@@ -276,7 +282,7 @@ impl Floor {
         let Some(i) = i else { return if self.is_land() { None } else { cube(OUTSIDE, f32::MIN, f32::MAX) } };
         if let Some(k) = self.deck_over(i) { let (lo, hi) = self.deck_faces(k); if p[2] >= lo && p[2] < hi { return piece(Id::new(x, y, DECK, k as u32), Kind::Slab, self.decks[k].stuff, [x as f32, y as f32, lo], [x as f32 + 1., y as f32 + 1., hi]); } }
         if self.tiles[i].open() {
-            let ground = self.bed(i);
+            let ground = if self.steps_in(i).is_some() { self.bare_at(p[0], p[1]) } else { self.bed(i) };
             if p[2] < ground { return if self.floor_holes.binary_search(&i).is_err() { cube(BELOW, f32::MIN, ground) } else { None }; }
             let (roof, top) = (self.ceil[i], if self.is_land() { self.over.get(i).copied().unwrap_or(0.) } else { f32::MAX });
             return if p[2] >= roof && p[2] < top && self.roof_holes.binary_search(&i).is_err() { cube(ABOVE, roof, top) } else { None };
