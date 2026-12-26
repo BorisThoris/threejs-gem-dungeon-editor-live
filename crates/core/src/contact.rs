@@ -27,6 +27,10 @@ impl Swing {
 pub struct Touch { pub at: V, pub way: V, pub far: f32, pub stopped: f32, /// How far through the swing that was.
     pub when: f32 }
 
+/// What stopped the ordinary cut, before anything is wounded or broken.
+pub(crate) enum EdgeStrike { Legacy, Clear, Body(u32, Touch), Prop(usize, Touch) }
+
+
 /// The line a weapon covers at one moment of its swing: from the hand and to its end, so far to the right and up at one tile ahead.
 #[derive(Clone, Copy)]
 struct Line { hand: (f32, f32), tip: (f32, f32) }
@@ -216,7 +220,15 @@ impl World {
         ASTRAY.iter().map(|up| (lean.0, lean.1 + up)).find(|l| self.touches(m, reach, *l, (FROM, TO)).is_some()).unwrap_or(lean)
     }
     /// Where the blow meets `m`, between two moments of it: the first place it goes over that it is long enough for.
-    pub(crate) fn touches(&mut self, m: &Mob, reach: f32, lean: (f32, f32), (from, to): (f32, f32)) -> Option<Touch> {
+    pub(crate) fn touches(&mut self, m: &Mob, reach: f32, lean: (f32, f32), span: (f32, f32)) -> Option<Touch> {
+        let mut spots = std::mem::take(&mut self.sim.spots);
+        self.bones_of(m, &mut spots);
+        let met = self.swept_spots(&spots, self.eye_on(m.z, lean), reach, span);
+        self.sim.spots = spots;
+        met
+    }
+
+    fn swept_spots(&self, spots: &[(V, bool)], mut e: Eye, reach: f32, (from, to): (f32, f32)) -> Option<Touch> {
         let (figure, motion) = self.sweeps()?;
         let path = path(figure, motion);
         let w = self.player.weapon;
@@ -226,50 +238,99 @@ impl World {
             shaped = path.grips.map(|grip| line(grip, path.end, length, width));
             &shaped
         };
-        let mut spots = std::mem::take(&mut self.sim.spots);
-        self.bones_of(m, &mut spots);
-        let mut e = self.eye_on(m.z, lean);
         if self.player.weapon_hand() == crate::wield::Hand::Left { e.right = e.right * -1.; }
         let k = |u: f32| ((u - FROM) / (TO - FROM) * STEPS as f32).clamp(0., STEPS as f32);
         let (a, b) = (k(from).floor() as usize, k(to).ceil() as usize);
         let long = |v: f32| ARM + (reach + GIVES - ARM) * v.clamp(0., 1.);
         let seen = |v: &V| { let d = *v - e.at; let x = d.dot(e.ahead); (x > 0.1).then(|| ((d.dot(e.right) / x, d.dot(e.up) / x), d.len())) };
         // An arm in its way does not take a blow that is meant for the rest: it goes through that as well.
-        let met = [false, true].into_iter().find_map(|limbs| (a..b).find_map(|k| {
+        let between = |a: (f32, f32), b: (f32, f32), u: f32| (a.0 + (b.0 - a.0) * u, a.1 + (b.1 - a.1) * u);
+        [false, true].into_iter().find_map(|limbs| (a..b).find_map(|k| {
             let (l, n) = (&line[k], &line[k + 1]);
-            let mut first: Option<(V, f32)> = None;
-            for (v, _) in spots.iter().filter(|v| v.1 == limbs) {
-                let Some((p, d)) = seen(v) else { continue };
-                if off(l, p) * off(n, p) > 0. { continue; }
-                let on = along(n, p);
+            let mut first: Option<(Touch, f32)> = None;
+            for (at, _) in spots.iter().filter(|v| v.1 == limbs) {
+                let Some((p, d)) = seen(at) else { continue };
+                let (was, is) = (off(l, p), off(n, p));
+                if was * is > 0. { continue; }
+                let part = if was != is { was / (was - is) } else { 1. };
+                let when = FROM + (TO - FROM) * (k as f32 + part) / STEPS as f32;
+                if !(from..=to).contains(&when) { continue; }
+                let crossing = Line { hand: between(l.hand, n.hand, part), tip: between(l.tip, n.tip, part) };
+                let on = along(&crossing, p);
                 if !(0. ..=1.).contains(&on) || d > long(on) { continue; }
-                // Of what it goes over in that moment, the nearest is met: one place, for between a helmet and a shoulder there is only the throat.
-                if first.is_none_or(|f| d < f.1) { first = Some((*v, d)); }
+                if first.is_some_and(|(t, far)| when > t.when || when == t.when && d >= far) { continue; }
+                let (p, q) = (between(l.hand, l.tip, on), between(n.hand, n.tip, on));
+                let way = e.right * (q.0 - p.0) + e.up * (q.1 - p.1);
+                // The arm goes forward as well as across.
+                let way = (way * (1. / way.len().larger(1e-4)) + e.ahead * INTO).norm();
+                first = Some((Touch { at: *at, way, far: long(1.), stopped: 0., when }, d));
             }
-            let at = first?.0;
-            let on = along(n, seen(&at)?.0).clamp(0., 1.);
-            // When it is over that place, and not the middle of that moment: it is at its fastest there.
-            let (was, is) = (off(l, seen(&at)?.0), off(n, seen(&at)?.0));
-            let part = if was * is < 0. { was / (was - is) } else { 1. };
-            let place = |l: &Line| (l.hand.0 + (l.tip.0 - l.hand.0) * on, l.hand.1 + (l.tip.1 - l.hand.1) * on);
-            let (p, q) = (place(l), place(n));
-            let way = e.right * (q.0 - p.0) + e.up * (q.1 - p.1);
-            // It goes into it as well as across: the arm is thrown forward.
-            let way = (way * (1. / way.len().larger(1e-4)) + e.ahead * INTO).norm();
-            Some(Touch { at, way, far: long(1.), stopped: 0., when: FROM + (TO - FROM) * (k as f32 + part) / STEPS as f32 })
-        }));
-        self.sim.spots = spots;
-        met
+            first.map(|(t, _)| t)
+        }))
     }
+
+    /// The solid furniture whose standing grains take the same sweep as a body does.
+    pub(crate) fn edge_prop(&self, t: &crate::map::Thing) -> bool {
+        use crate::map::{ThingKind, in_stone, is_alight, takes_blows};
+        // Bars have their own rules for breaking and opening.
+        t.kind != ThingKind::Bars && t.solid && !t.gone && takes_blows(t.kind) && !in_stone(t.kind) && !is_alight(t)
+            && !crate::elder::is_elder(t.kind) && crate::props::stance(t).is_some() && self.level_with_thing(t)
+    }
+
+    /// Find a single place for the pause. The grain nearest the hand wins if two are met together.
+    fn first_edge(&mut self, mobs: &[Mob], there: &[usize], (reach, arc): (f32, f32), lean: (f32, f32), (from, now): (f32, f32)) -> (Option<(f32, EdgeStrike)>, bool) {
+        let mut first: Option<(f32, EdgeStrike, f32)> = None;
+        let mut found = false;
+        let eye = self.eye_on(0., lean);
+        let mut take = |t: Touch, ground: f32, hit: EdgeStrike| {
+            let far = (t.at + V(0., 0., ground) - eye.at).len();
+            if first.as_ref().is_none_or(|(when, _, d)| t.when < *when || t.when == *when && far < *d) {
+                first = Some((t.when, hit, far));
+            }
+        };
+        for &i in there {
+            let m = &mobs[i];
+            if !Self::met_by_grain(m) { continue; }
+            if let Some(t) = self.touches(m, reach, lean, (from, now))
+                && !self.behind_cover(m, Some(&t)) {
+                take(t, if self.floor.tall { m.z } else { 0. }, EdgeStrike::Body(m.id, t));
+            }
+        }
+        let mut pose = std::mem::take(&mut self.sim.pose);
+        let mut spots = std::mem::take(&mut self.sim.spots);
+        for t in self.floor.things.iter().filter(|t| self.edge_prop(t)) {
+            let (dx, dy) = (t.x - self.player.x, t.y - self.player.y);
+            if dx.hypotenuse(dy) > reach + COVER_WIDTH
+                || crate::sim::angle_gap(dy.arctangent2(dx), self.player.face) >= arc
+                || !crate::nav::clear(&self.floor, self.player.x, self.player.y, t.x, t.y, false) { continue; }
+            let prop = self.prop(t.id);
+            let Some(f) = crate::props::stand(t, prop.map_or(0., |p| p.sunk), &mut pose) else { continue; };
+            spots.clear();
+            spots.extend(plan(f).slots.iter().enumerate().filter(|(i, _)| prop.is_none_or(|p| p.body.skin[*i].held))
+                .map(|(_, s)| (pose[s.part as usize].put(s.at), false)));
+            let ground = self.floor.foot_of(t);
+            if let Some(hit) = self.swept_spots(&spots, self.eye_on(ground, lean), reach, (from, TO)) {
+                found = true;
+                if hit.when <= now { take(hit, if self.floor.tall { ground } else { 0. }, EdgeStrike::Prop(t.id, hit)); }
+            }
+        }
+        self.sim.pose = pose;
+        self.sim.spots = spots;
+        (first.map(|(t, hit, _)| (t, hit)), found)
+    }
+
     /// The cut that goes on from there: through the eye, the place, and along the way of the blade.
     pub(crate) fn cuts_from(&self, m: &Mob, t: &Touch) -> Cut {
-        let eye = self.eye_on(m.z, (0., 0.)).at;
+        self.edge_cut(m.z, t)
+    }
+    pub(crate) fn edge_cut(&self, ground: f32, t: &Touch) -> Cut {
+        let eye = self.eye_on(ground, (0., 0.)).at;
         let n = t.way.cross(t.at - eye);
         Cut::Blade { eye, normal: if n.len() > 1e-4 { n.norm() } else { V(0., 0., 1.) } }
     }
     /// How far through its swing the weapon is, as it is drawn.
-    fn swung(&self) -> f32 {
-        let ((wind, back), t) = (self.player.swing_times(), self.player.act_t);
+    fn swung(&self, t: f32) -> f32 {
+        let (wind, back) = self.player.swing_times();
         (if t < wind { t / wind * LANDS } else { LANDS + (t - wind) / back.larger(0.1) * (1. - LANDS) }).smaller(TO)
     }
     /// Whether the weapon comes down already, before the moment it lands in if there is nobody in its way.
@@ -284,28 +345,38 @@ impl World {
     }
     /// A step of a blow that has begun: the arm goes to whoever it is meant for. Says whether it is time: when it touches somebody, when it is
     /// through, or when there is nobody to touch.
-    pub(crate) fn swing_step(&mut self, landing: bool) -> bool {
-        if self.sweeps().is_none() { self.player.swing.lean = (0., 0.); return landing; }
+    pub(crate) fn swing_step(&mut self, landing: bool) -> Option<EdgeStrike> {
+        if self.sweeps().is_none() { self.player.swing.lean = (0., 0.); return landing.then_some(EdgeStrike::Legacy); }
+        let light = matches!(self.player.weapon, Weapon::Sword | Weapon::Axe) && !self.special_stroke();
         let (reach, arc, damage) = self.player.stroke_span();
         let (reach, _) = self.with_what_is_left(reach, damage + self.cuts());
         let mobs = std::mem::take(&mut self.mobs);
         let there: Vec<usize> = (0..mobs.len()).filter(|i| self.in_reach(&mobs[*i], reach, arc)).collect();
         let (x, y, face) = (self.player.x, self.player.y, self.player.face);
         let meant = there.iter().copied().min_by(|a, b| { let v = |i: &usize| crate::sim::angle_gap((mobs[*i].y - y).arctangent2(mobs[*i].x - x), face); v(a).against(&v(b)) });
-        let now = self.swung();
+        let now = self.swung(self.player.act_t);
         // Once it lands it goes where it goes.
         if now <= FROM + 0.02 || !landing { self.player.swing.lean = meant.map_or((0., 0.), |i| if gem_matter::bulky(mobs[i].figure()) { (0., 0.) } else { self.arm_finds(&mobs[i], reach) }); }
         let lean = self.player.swing.lean;
         let (wind, back) = self.player.swing_times();
         let landed = self.player.act_t >= wind;
-        let first = if landing { there.iter().filter_map(|i| if Self::met_by_grain(&mobs[*i]) { self.touches(&mobs[*i], reach, lean, (FROM, now)).map(|t| t.when) } else { landed.then_some(now) }).reduce(Alike::smaller) } else { None };
+        let (first, hit, prop) = if landing && light {
+            let from = self.swung((self.player.act_t - crate::tuning::DT).larger(0.)).larger(FROM);
+            let (met, prop) = self.first_edge(&mobs, &there, (reach, arc.to_radians()), lean, (from, now));
+            let whole = landed && there.iter().any(|i| !Self::met_by_grain(&mobs[*i]));
+            let (when, hit) = met.map_or((whole.then_some(now), EdgeStrike::Clear), |(when, hit)| (Some(when), hit));
+            (when, hit, prop)
+        } else {
+            let when = if landing { there.iter().filter_map(|i| if Self::met_by_grain(&mobs[*i]) { self.touches(&mobs[*i], reach, lean, (FROM, now)).map(|t| t.when) } else { landed.then_some(now) }).reduce(Alike::smaller) } else { None };
+            (when, EdgeStrike::Legacy, false)
+        };
         // It is there where it touched, and not wherever this step would have brought it.
         if let Some(when) = first.filter(|w| *w < now) {
             self.player.act_t = if when < LANDS { when / LANDS * wind } else { wind + (when - LANDS) / (1. - LANDS) * back };
         }
-        let due = first.is_some() || landed && (there.is_empty() || now >= TO - 1e-3);
+        let due = first.is_some() || landed && (there.is_empty() && !prop || now >= TO);
         self.mobs = mobs;
-        due
+        due.then_some(hit)
     }
     /// Whether it has grains an edge can be asked about. What does not come apart, and what no blow goes through, is struck as a whole.
     pub(crate) fn met_by_grain(m: &Mob) -> bool { crate::ether::parts(m.kind) && !gem_matter::bulky(m.figure()) && !gem_matter::anatomy(m.figure()).sets }

@@ -35,6 +35,10 @@
     "paths": ["crates/matter/src/guns.rs", "crates/matter/src/hands.rs", "crates/core/src/ball_line.rs", "crates/core/tests/wield.rs"],
     "checks": ["arsenal/every_gun_fires_when_it_is_loaded_and_says_why_when_it_is_not", "arsenal/the_bailiff_pays_when_the_chamber_closes", "wield/a_gun_reports_the_muzzle_of_either_hand"]
   },
+  "melee-contact": {
+    "paths": ["crates/core/src/contact.rs", "crates/core/src/strokes.rs", "crates/core/tests/contact.rs"],
+    "checks": ["contact/the_light_blade_stops_at_its_first_body", "contact/the_light_blade_only_chips_a_crate_it_reaches", "contact/the_edge_is_where_the_wound_is", "contact/a_crate_stops_a_blow_aimed_at_a_rat_behind_it", "cages/wood_gives_to_an_axe_and_sooner_than_to_a_sword", "same/a_kept_tape_comes_out_as_it_is_written"]
+  },
   "guard": {
     "paths": ["crates/core/src/guard.rs", "crates/game/src/hands.rs", "crates/game/src/keys.rs", "crates/ui/src/touch.rs"],
     "checks": ["contact/the_guard_deflects_only_a_timed_attack_in_front", "contact/holding_the_other_button_commits_once_unless_a_shield_is_ready", "contact/the_button_releases_a_light_or_charged_blow", "wield/the_offhand_can_tap_or_draw_without_spending_the_right_hands_recovery"]

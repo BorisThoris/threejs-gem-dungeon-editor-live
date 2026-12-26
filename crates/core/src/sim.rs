@@ -1,6 +1,7 @@
 //! The run itself, one fixed step at a time: the delver, what they touch, and what the floor does about it.
 //! What lives down there is in `mobs.rs`.
 
+use crate::contact::EdgeStrike;
 use gem_matter::same::Same;
 use gem_matter::same::Alike;
 use crate::ahead::{Ahead, Known, Next};
@@ -819,8 +820,11 @@ impl World {
         }
         let p = &self.player;
         let due = match p.act { Act::Attack => p.act_t >= p.swing_times().0, Act::Kick => p.act_t >= p.kick_windup(), _ => false };
-        let due = if p.act == Act::Attack && !self.sim.struck { let comes = due || self.blade_comes(); self.swing_step(comes) } else { due };
-        if due && !self.sim.struck { self.sim.struck = true; if self.player.act == Act::Kick { self.kicks(); } else { self.strike(); } }
+        if !self.sim.struck {
+            if p.act == Act::Attack {
+                if let Some(hit) = self.swing_step(due || self.blade_comes()) { self.sim.struck = true; self.strike(hit); }
+            } else if due { self.sim.struck = true; self.kicks(); }
+        }
 
         if free && (input.next || input.prev) && self.player.weapons.len() > 1 {
             let (ws, n) = (&self.player.weapons, self.player.weapons.len());
@@ -846,11 +850,11 @@ impl World {
         if input.use_ { if let Some((what, prompt)) = self.target() { if prompt.ok { self.use_target(what); } else { self.emit(Ev::Deny, x, y, 0.); } } }
     }
 
-    fn special_stroke(&self) -> bool {
+    pub(crate) fn special_stroke(&self) -> bool {
         let p = &self.player;
         p.weapon == Weapon::Bow || p.arms.casting || p.arms.beat >= 2 || p.arms.heavy() || p.arms.quick || p.weapon as usize > Weapon::Found as usize && p.weapon.info().balls == 0 || p.weapon.info().balls == 0 && (self.rune_armed() || self.enchant_ready() || p.loot.get(p.weapon).is_some())
     }
-    pub(crate) fn strike(&mut self) {
+    pub(crate) fn strike(&mut self, edge: EdgeStrike) {
         let p = &self.player;
         if p.weapon == Weapon::Bow { return self.loose_shaft(false); }
         if p.arms.casting { self.cast_spell(); return; }
@@ -875,16 +879,26 @@ impl World {
             let (dx, dy) = (m.x - x, m.y - y);
             let d = dx.hypotenuse(dy) - m.girth();
             if d > reach || d > 0.3 && angle_gap(dy.arctangent2(dx), face) > arc.to_radians() + m.girth() - 0.35 || !clear(&self.floor, x, y, m.x, m.y, false) { continue; }
-            let touch = self.touch_of(m, reach);
-            // It went past them.
-            if matches!(touch, Some(None)) || self.behind_cover(m, touch.as_ref().and_then(Option::as_ref)) { continue; }
+            let touch = match edge {
+                EdgeStrike::Body(id, t) if id == m.id => Some(t),
+                EdgeStrike::Clear if !Self::met_by_grain(m) => {
+                    if self.behind_cover(m, None) { continue; }
+                    None
+                }
+                EdgeStrike::Legacy => {
+                    let touch = self.touch_of(m, reach);
+                    if matches!(touch, Some(None)) || self.behind_cover(m, touch.as_ref().and_then(Option::as_ref)) { continue; }
+                    touch.flatten()
+                }
+                _ => continue,
+            };
             any = true;
             // Something so big is struck where one looks, and not in the middle.
             let a = if gem_matter::bulky(m.figure()) { face } else { dy.arctangent2(dx) };
             // An edge sweeps across all of it; a point goes where it is pointed.
             let cut = self.aimed_at(if thrust { face } else { a }, thrust, m.z);
-            let cut = if let Some(Some(t)) = &touch { self.cuts_from(m, t) } else { cut };
-            self.sim.touch = touch.flatten();
+            let cut = if let Some(t) = &touch { self.cuts_from(m, t) } else { cut };
+            self.sim.touch = touch;
             let force = self.met(m, damage, &cut).force;
             let first = self.events.len();
             self.wound(m, damage, a, 0.35 * self.heft(), cut);
@@ -904,14 +918,21 @@ impl World {
         let (mut stopped, mut body) = (any, any);
         let digs = self.digs_down(reach);
         for i in 0..self.floor.things.len() {
+            let exact = match edge {
+                EdgeStrike::Body(..) => break,
+                EdgeStrike::Prop(id, t) if id == i => Some(t),
+                EdgeStrike::Prop(..) => continue,
+                EdgeStrike::Clear if self.edge_prop(&self.floor.things[i]) => continue,
+                _ => None,
+            };
             if crate::elder::is_elder(self.floor.things[i].kind) { if self.elder_struck(i, face, reach.smaller(2.), damage, thrust, lit) { (any, stopped, body) = (true, true, true); } continue; }
             let t = &self.floor.things[i];
             let flame = is_alight(t);
             let (tx, ty, hangs) = (t.x, t.y, !is_breakable(t.kind) && !crate::perches::is_perch(t.kind));
             if t.gone || !(flame || takes_blows(t.kind) && !in_stone(t.kind) || lit && ether::flammable(t.kind)) || !self.level_with_thing(t) { continue; }
             let (dx, dy) = (t.x - x, t.y - y);
-            let a = dy.arctangent2(dx);
-            if dx.hypotenuse(dy) - 0.3 >= reach.smaller(2.) || angle_gap(a, face) >= arc.to_radians() || digs.is_some_and(|far| self.beside_the_pit(far, dx, dy)) { continue; }
+            let a = exact.map_or_else(|| dy.arctangent2(dx), |t| (t.at.1 - y).arctangent2(t.at.0 - x));
+            if exact.is_none() && (dx.hypotenuse(dy) - 0.3 >= reach.smaller(2.) || angle_gap(a, face) >= arc.to_radians() || digs.is_some_and(|far| self.beside_the_pit(far, dx, dy))) { continue; }
             any = true;
             // Aimed at what bears a flame, it cuts that. A blow that goes by at any other height goes through the fire.
             let bears = flame && self.below_flame(i, dx.hypotenuse(dy));
@@ -920,7 +941,8 @@ impl World {
             else if !flame && lit && (self.ignite_by(tx, ty, 0., crate::blame::Spark::You) || hangs) {}
             // What does not take fire is struck like anything else.
             else {
-                let cut = self.aimed_at(a, thrust, self.floor.foot_of(&self.floor.things[i]));
+                let z = self.floor.foot_of(&self.floor.things[i]);
+                let cut = exact.as_ref().map_or_else(|| self.aimed_at(a, thrust, z), |t| self.edge_cut(z, t));
                 self.lets_out();
                 self.chip(i, damage, a, cut);
                 self.checks_prop(i);

@@ -385,3 +385,51 @@ fn the_maul_charge_passes_under_a_roof_that_stops_its_special() {
         assert_eq!(w.notice.contains("ceiling"), !charged);
     }
 }
+
+#[test]
+fn the_light_blade_stops_at_its_first_body() {
+    use gem_core::wield::Hand;
+    for weapon in [Weapon::Sword, Weapon::Axe] {
+        for hand in Hand::ALL {
+            for reverse in [false, true] {
+                let mut w = before(1.3, 0., |w| {
+                    let side = if hand == Hand::Right { -1. } else { 1. };
+                    let ys = [6. + side * 0.4, 6. - side * 0.4];
+                    for j in 0..2 {
+                        w.lab_guard(9.5, ys[if reverse { 1 - j } else { j }], false);
+                        let m = w.mobs.last_mut().unwrap();
+                        m.set(Mode::Stagger);
+                        m.timer = 9.;
+                        m.face = 0.;
+                    }
+                });
+                if !w.player.weapons.contains(&weapon) { w.player.weapons.push(weapon); }
+                assert!(w.equip_in(hand, weapon).is_empty());
+                for _ in 0..45 { w.step(&Input::default()); }
+                let hp = [w.mobs[0].hp, w.mobs[1].hp];
+                let aim = Some(w.player.face);
+                w.events.clear();
+                for n in 0..85 {
+                    w.step(&Input { combat: hand == Hand::Right && n < 3, attack: hand == Hand::Right && n < 3, offhand: hand == Hand::Left && n < 3,
+                        offhand_draw: hand == Hand::Left && n < 3, aim, pitch: -0.15, ..Input::default() });
+                    if w.events.iter().any(|e| e.kind == Ev::Swing) { break; }
+                }
+                assert_eq!(w.player.weapon, weapon);
+                assert!(!w.player.arms.heavy() && w.player.weapon_hand() == hand, "{weapon:?} {hand:?}: {:?}", w.player.arms);
+                let hit = [w.mobs[0].hp < hp[0], w.mobs[1].hp < hp[1]];
+                assert_eq!(hit, [!reverse, reverse], "{weapon:?} {hand:?} reverse {reverse}, held {:?}, forge {}, impact {:?}", w.player.holds().name, w.player.loot.get(weapon).is_some(), w.events.iter().filter(|e| matches!(e.kind, Ev::Swing | Ev::Hit)).map(|e| (e.kind, e.y, e.n)).collect::<Vec<_>>());
+            }
+        }
+    }
+}
+
+#[test]
+fn the_light_blade_only_chips_a_crate_it_reaches() {
+    use gem_core::map::ThingKind;
+    for lowered in [false, true] {
+        let mut w = before(1.5, 0., |_| {});
+        let id = w.floor.add_thing(ThingKind::Crate, 9.5, 6., 0).id;
+        strikes(&mut w, if lowered { -0.7 } else { 0.18 }, |_| false);
+        assert_eq!(w.prop(id).is_some() || w.floor.things[id].gone, lowered, "lowered {lowered}");
+    }
+}
