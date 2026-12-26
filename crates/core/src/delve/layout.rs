@@ -95,7 +95,7 @@ fn choose(depth: u32, m: &Mission, ground: &crate::nature::Ground, rng: &mut Rng
     // One room built for watching, sometimes two; any other sentry is posted in a room that was built for something else.
     let mut eyes = if depth < 2 { 0 } else { 1 + rng.chance(0.3) as usize };
     // A house stands on something, and where it leaves a plain room big enough it has broken through to it.
-    let mut cave = true;
+    let mut caves = 1 + ground.hill.lean().caves;
     for i in order {
         let n = &m.nodes[i];
         let mut sides = [0; 4];
@@ -117,8 +117,8 @@ fn choose(depth: u32, m: &Mission, ground: &crate::nature::Ground, rng: &mut Rng
                 continue;
             }
         }
-        if cave && n.kind == RoomKind::Normal && !watched && let Some(g) = (0..4).find_map(|_| halls::hollow(rng, n.biome, most, &used).filter(&fits)) {
-            cave = false;
+        if caves > 0 && n.kind == RoomKind::Normal && !watched && let Some(g) = (0..4).find_map(|_| halls::hollow(rng, n.biome, most, &used).filter(&fits)) {
+            caves -= 1;
             used.push(g.name);
             out[i] = Some(g);
             continue;

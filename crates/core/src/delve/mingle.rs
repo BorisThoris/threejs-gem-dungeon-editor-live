@@ -8,19 +8,20 @@
 
 use gem_matter::same::Alike;
 use super::layout::Plot;
-use crate::map::{Biome, DoorKind, FLOORS_OF, Floor, Tile};
+use crate::hill::Hill;
+use crate::map::{Biome, DoorKind, Floor, Tile};
 use crate::nature::biome_wants;
 use crate::place::Blend;
 use crate::rng::hash;
 use crate::tuning::{FLOORS, mingle::*};
 
 /// What a floor's rooms are built like.
-pub fn palette(depth: u32) -> [Biome; 3] { FLOORS_OF[depth.clamp(1, FLOORS) as usize - 1] }
+pub fn palette(seed: u32, depth: u32) -> [Biome; 3] { Hill::of(seed).palette(depth) }
 /// What of the floor beyond a stair there is none of on this one, and which of it this stair goes to.
 pub fn beyond(seed: u32, depth: u32, other: u32) -> Option<Biome> {
     if other == 0 || other > FLOORS || other == depth { return None; }
-    let here = palette(depth);
-    let new: Vec<Biome> = palette(other).into_iter().filter(|b| !here.contains(b)).collect();
+    let here = palette(seed, depth);
+    let new: Vec<Biome> = palette(seed, other).into_iter().filter(|b| !here.contains(b)).collect();
     // The same stair from both of its ends.
     let which = seed ^ hash("stair").wrapping_add(depth.smaller(other));
     (!new.is_empty()).then(|| new[(which.wrapping_mul(0x9e37_79b1) >> 16) as usize % new.len()])

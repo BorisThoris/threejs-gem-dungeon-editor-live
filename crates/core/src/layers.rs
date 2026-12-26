@@ -69,14 +69,21 @@ fn wave(salt: u32, x: i32, y: i32, size: i32) -> i32 {
 }
 
 #[derive(Clone, Debug)]
-pub struct Layers { salt: u32, tilt: [i32; 2], faults: Vec<Sheet>, seams: Vec<Sheet> }
+pub struct Layers { salt: u32, width: i32, stream: i32, tilt: [i32; 2], faults: Vec<Sheet>, seams: Vec<Sheet> }
 impl Layers {
     pub fn new(seed: u32) -> Layers {
         let mut rng = Rng::named(seed, "layers");
         let tilt = [rng.int(-TILT, TILT), rng.int(-TILT, TILT)];
         let faults = (0..rng.int(FAULTS.0, FAULTS.1)).map(|_| Sheet::new(&mut rng, FAULT_LEANS, DROPS)).collect();
-        let seams = (0..SEAMS).map(|_| Sheet::new(&mut rng, SEAM_LEANS, SEAM_THICK)).collect();
-        Layers { salt: rng.next(), tilt, faults, seams }
+        // Keep the beds and faults in place when a vein runs out or another comes through.
+        let hill = crate::hill::Hill::of(seed);
+        let lean = hill.lean();
+        let width = CAVES.1 + crate::tuning::hill::WIDER * lean.caves as i32;
+        let stream = (STREAM as f32 * lean.run) as i32;
+        let mut seams: Vec<_> = (0..SEAMS).map(|_| Sheet::new(&mut rng, SEAM_LEANS, SEAM_THICK)).collect();
+        let salt = rng.next();
+        seams.resize_with(hill.lodes(SEAMS), || Sheet::new(&mut rng, SEAM_LEANS, SEAM_THICK));
+        Layers { salt, width, stream, tilt, faults, seams }
     }
     /// What the ground is made of there, as if it reached up for ever.
     pub fn ground_of(&self, x: i32, y: i32, z: i32) -> Lies { self.over(x, y).at(z) }
@@ -144,11 +151,11 @@ impl Over<'_> {
     /// here so low that one crawls and there as wide as a hall. Under one seed most of them hang together, under another a third.
     fn cave(&self, down: i32, thick: i32) -> Option<bool> {
         let off = wave(self.of.salt ^ 48, self.x, self.y, CAVES.0).abs();
-        let wide = CAVES.1 + wave(self.of.salt ^ 49, self.x, self.y, CAVES.0 / 2) * CAVES.2 / ONE;
+        let wide = self.of.width + wave(self.of.salt ^ 49, self.x, self.y, CAVES.0 / 2) * CAVES.2 / ONE;
         if off >= wide { return None; }
         let high = thick * CAVE_HIGH / 100 * (wide * wide - off * off) / (wide * wide);
         let under = down - thick / 2;
-        (under.abs() < high).then_some(under > thick * CAVE_HIGH / 100 - STREAM)
+        (under.abs() < high).then_some(under > thick * CAVE_HIGH / 100 - self.of.stream)
     }
     pub(crate) fn under(&self, z: i32, top: i32, soil: Soil) -> Option<Lies> {
         let deep = top - mid(z);

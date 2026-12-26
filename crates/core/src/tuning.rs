@@ -3931,3 +3931,25 @@ pub mod loot {
     pub const KICK: f32 = 0.7;
     pub const FLETCH: f32 = 0.018;
 }
+
+/// What kind of hill a run goes down into: see `crate::hill`.
+pub mod hill {
+    use crate::hill::Lean;
+    /// How often it has some of everything and not much of anything.
+    pub const PLAIN: f32 = 0.3;
+    /// In the order of `Hill::ALL`. A wet one is not hot, and the other way about.
+    pub const LEAN: [Lean; 6] = [
+        Lean { pond: 1., run: 1., hearth: 1., lodes: 0, wells: 0, caves: 0, dug: 0.2 },
+        Lean { pond: 1.5, run: 1.6, hearth: 0.6, lodes: 0, wells: 0, caves: 0, dug: 0.2 },
+        Lean { pond: 0.6, run: 0.6, hearth: 1.5, lodes: 0, wells: 0, caves: 0, dug: 0.2 },
+        Lean { pond: 0.8, run: 0.9, hearth: 1., lodes: 2, wells: 0, caves: 0, dug: 0.2 },
+        Lean { pond: 1., run: 1., hearth: 0.8, lodes: 0, wells: 0, caves: 2, dug: 0.65 },
+        Lean { pond: 1., run: 1., hearth: 1., lodes: 0, wells: 2, caves: 0, dug: 0.2 },
+    ];
+    /// How much wider the limestone passages are per extra cave, and how rich the upper rock has to be to show iron.
+    pub const WIDER: i32 = 30;
+    pub const IRON: f32 = 0.9;
+    /// Where what came out of it lies in the yard, beside the way to the gate, and how much of it, in full cells.
+    pub const HEAP: (f32, f32) = (53.2, 48.5);
+    pub const HEAPED: f32 = 9.;
+}

@@ -125,5 +125,30 @@ fn the_ground_of_a_seed_is_always_the_same() {
         let g = l.ground_of(x, y, z);
         for v in [g.bed as u8, g.sound, g.wet, g.ore as u8, g.hollow as u8] { sum = (sum ^ v as u64).wrapping_mul(0x100_0000_01b3); }
     } } }
-    assert_eq!(sum, 0xe55dc7e1e975f558, "{sum:#x}");
+    // Includes the hill’s seams and the width and water line of its caves.
+    assert_eq!(sum, 0x55293eb7ddb5eb01, "{sum:#x}");
+}
+
+/// Far from any room the same hill carries through to the stone, the holes and the water in them.
+#[test]
+fn the_rock_between_the_floors_belongs_to_the_hill() {
+    use gem_core::hill::Hill;
+    let count = |hill| {
+        let (mut veins, mut air, mut water) = (0, 0, 0);
+        for s in (0..).map(seed).filter(|s| Hill::of(*s) == hill).take(16) {
+            let l = Layers::new(s);
+            for (x, y) in about() { for r in l.column(x, y, LOW, HIGH) {
+                let n = r.high - r.low;
+                if r.is.ore { veins += n; }
+                if r.is.hollow { air += n; if r.is.wet > 0 { water += n; } }
+            } }
+        }
+        println!("{hill:?}: ore {veins}, cavern {air}, stream {water}");
+        (veins, air, water)
+    };
+    let plain = count(Hill::Plain);
+    let wet = count(Hill::Wet);
+    assert!(count(Hill::Rich).0 > plain.0 && plain.0 > wet.0);
+    assert!(count(Hill::Hollow).1 > plain.1);
+    assert!(wet.2 > count(Hill::Hot).2);
 }

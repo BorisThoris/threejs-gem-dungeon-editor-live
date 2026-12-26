@@ -13,9 +13,6 @@ use crate::rng::Rng;
 use crate::tuning::{secrets::BY_WATER, shapes::*};
 use Purpose::*;
 
-/// How many floors are only dug, and nobody's house.
-const DUG: f32 = 0.2;
-
 /// The great room's purpose, and what the wings may be.
 fn of(h: House) -> (Purpose, &'static [Purpose]) {
     match h {
@@ -42,8 +39,9 @@ fn beside(p: Purpose) -> [Purpose; 3] {
 }
 
 /// Says which house this is and which rooms are its heart and its wings.
-pub fn raise(m: &mut Mission, rng: &mut Rng) {
-    if rng.chance(DUG) { return; }
+/// `dug`: how likely it is that this is only dug, and nobody's house.
+pub fn raise(m: &mut Mission, dug: f32, rng: &mut Rng) {
+    if rng.chance(dug) { return; }
     m.house = *rng.pick(&[House::Fortress, House::Fortress, House::Temple, House::Palace, House::Prison, House::College]);
     let (great, choice) = of(m.house);
     let plain = |m: &Mission, i: usize| m.nodes[i].kind == RoomKind::Normal && m.nodes[i].site.purpose == Any;

@@ -92,7 +92,7 @@ impl Mission {
         m.cast(depth, opts, said.tenor, rng)?;
         m.measure();
         m.settle(depth, ground, rng);
-        super::house::raise(&mut m, rng);
+        super::house::raise(&mut m, ground.hill.lean().dug, rng);
         super::trades::appoint(&mut m, depth, rng);
         super::house::undermine(&mut m, rng);
         Some(m)
@@ -234,7 +234,7 @@ impl Mission {
             };
         }
         // Biomes spread through the doors from three rooms, so each is one neighbourhood.
-        let mut palette = super::palette(depth);
+        let mut palette = ground.hill.palette(depth);
         let mut links: Vec<Vec<usize>> = self.nodes.iter().map(|n| n.links.clone()).collect();
         for l in self.links.iter().filter(|l| l.hidden) { links[l.a].push(l.b); links[l.b].push(l.a); }
         if depth == 1 { let i = rng.int(1, 2) as usize; palette.swap(1, i); } else { rng.shuffle(&mut palette); }
