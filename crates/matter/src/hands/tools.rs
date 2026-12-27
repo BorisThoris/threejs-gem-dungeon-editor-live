@@ -1,6 +1,7 @@
 //! The same tools on the floor and in a hand. Everything stands along z from the grip. A bow bends from the grip
 //! to either tip, and a flail swings from one link to the next.
 
+use crate::same::Alike;
 use crate::same::Same;
 use super::*;
 use crate::{Figure::*, Stuff};
@@ -348,8 +349,8 @@ fn wrist_roll(grip: R, at: V, elbow: V, radius: f32, side: f32, home: f32) -> f3
     let toward = grip.back(elbow - at);
     let seam = yaw(home).go(v(-0.105, (radius + 0.042) * side, 0.));
     let cross = seam.0 * toward.1 - seam.1 * toward.0;
-    let length = seam.len() * toward.0.hypot(toward.1);
-    home + 0.72 * cross / length.max(0.012)
+    let length = seam.len() * toward.0.hypotenuse(toward.1);
+    home + 0.72 * cross / length.larger(0.012)
 }
 
 pub(super) fn blow(m: &mut Model, f: Figure, act: Act, t: f32) {
