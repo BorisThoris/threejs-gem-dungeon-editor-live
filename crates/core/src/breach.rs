@@ -957,7 +957,14 @@ mod tests {
         assert!((absolute - hand).abs() < 1e-4, "the release jumped from hand height {hand} to {absolute}");
 
         let mut w = World::resume(&w.save_exact()).expect("the flight and opening are saved");
-        let before = w.place_within(to, |w| w.floor.ground.clone()).unwrap();
+        let removed = |w: &mut World| w.place_within(to, |w| {
+            let width = w.floor.w;
+            w.floor.paving_cuts().filter(|(i, roof, _)| {
+                let (x, y) = (*i as i32 % width, *i as i32 / width);
+                !roof && (x - a).abs() <= 2 && (y - b).abs() <= 2
+            }).flat_map(|(_, _, cuts)| cuts.iter()).map(|g| g[2]).sum::<i32>()
+        }).unwrap();
+        let before = removed(&mut w);
         let mut arrived = false;
         let mut burst = false;
         for _ in 0..240 {
@@ -969,11 +976,10 @@ mod tests {
             if burst { break; }
         }
         assert!(arrived && burst, "the armed bomb must cross and detonate in the generated room");
-        let changed = w.place_within(to, |w| {
-            (b - 2..=b + 2).flat_map(|y| (a - 2..=a + 2).map(move |x| (x, y))).filter(|&(x, y)| w.floor.inside(x, y))
-                .any(|(x, y)| { let i = (y * w.floor.w + x) as usize; w.floor.ground[i] < before[i] })
-        }).unwrap();
-        assert!(changed, "the detonation excavates the generated ground below");
+        let after = removed(&mut w);
+        assert!(after > before, "the detonation removes generated paving grains near the shaft landing");
+        let mut resumed = World::resume(&w.save_exact()).expect("the blast cuts are saved");
+        assert_eq!(removed(&mut resumed), after);
     }
 
     #[test]
