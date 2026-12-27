@@ -20,6 +20,27 @@ const STEP: i32 = 8;
 /// The corners of a tile.
 const AT: [(i32, i32); 4] = [(0, 0), (1, 0), (0, 1), (1, 1)];
 
+/// The horizontal rock exposed by a bore uses the same survey as the next cut.
+pub(crate) fn bore_floor(at: (i32, i32), bed: f32, slabs: &mut Vec<Slab>, pages: &mut Pages) {
+    let ends = pages.face(Face { at, side: GROUND, low: 0, high: LUMPS, soil: Soil::Rock });
+    slabs.push(Slab { pos: [at.0 as f32, at.1 as f32, bed, bed], size: [1., 1.],
+        meta: [FLOOR, 0, 0, CAVE], ends, ..Default::default() });
+}
+
+/// The rock in the neighbouring column, as seen from the lower side of the cut.
+/// Use the actual boundary of the excavation for geometry and sample inside the surviving column for the material.
+pub(crate) fn bore_side(at: (i32, i32), rock: (i32, i32), side: usize, low: f32, high: [f32; 2], slabs: &mut Vec<Slab>, pages: &mut Pages) {
+    let high = high.map(|z| z.max(low));
+    let top = high[0].max(high[1]);
+    if top <= low { return; }
+    let lo = (low * LUMPS as f32 / STEP as f32).floor() as i32 * STEP;
+    let hi = (top * LUMPS as f32 / STEP as f32).ceil() as i32 * STEP;
+    let ends = pages.face(Face { at: rock, side: (side + 2) % 4, low: lo, high: hi - lo, soil: Soil::Rock });
+    slabs.push(Slab { pos: [(at.0 + (side == 2) as i32) as f32, (at.1 + (side == 3) as i32) as f32, low, low],
+        size: [1., top - low], meta: [WALL + side as u8, 0, CUT, CAVE],
+        lift: lifts(top, [high[0], high[1], top, top]), ends, ..Default::default() });
+}
+
 pub struct Caves<'a> { f: &'a Floor, form: &'a Form, any: bool, /// Where the roof has come down.
     gone: &'a dyn Fn(i32, i32) -> bool }
 impl<'a> Caves<'a> {
@@ -91,8 +112,12 @@ impl<'a> Caves<'a> {
                 } else { face(low, high, by); }
             } else {
                 let (up, hangs) = (lie(a, b), over(a, b));
-                face(low, EDGES[k].1.map(|c| up[c]), 0);
+                let above = EDGES[k].1.map(|c| up[c]);
+                if !f.excavated(i) { face(low, above, 0); }
                 face([0, 1].map(|n| hangs[EDGES[k].1[n]].min(high[n])), high, 4);
+                if f.excavated(i) && !f.floor_hole((b * f.w + a) as usize) {
+                    bore_side((x, y), (a, b), k, f.bed(i), above, slabs, pages);
+                }
             }
         }
     }
@@ -104,6 +129,43 @@ mod tests {
     use crate::{level::Level, masonry::RAW};
     use gem_core::{World, bond::TILE};
     use gem_matter::{GRAIN, Stuff};
+
+    #[test]
+    fn a_bore_shows_the_exposed_bed_after_reload() {
+        let (i, ready) = (0..8).find_map(|seed| {
+            let mut w = World::new(seed, gem_core::Delver::ALL[0]).with_breaks();
+            let i = w.lab_bore_site()?;
+            Some((i, w))
+        }).expect("a paved tile above a deeper chamber");
+        let mut w = ready.clone();
+        assert!(!w.lab_open_ground(i) && w.floor.bed(i) < ready.floor.bed(i));
+        let at = (i as i32 % w.floor.w, i as i32 / w.floor.w);
+        let (x, y) = (at.0 as f32, at.1 as f32);
+        eprintln!("seed {}, bore at {x},{y}", w.seed);
+        let mut l = Level::default();
+        l.build(&ready.floor);
+        let floor = |s: &Slab| s.meta[0] & 15 == FLOOR && s.pos[..2] == [x, y];
+        assert!(l.slabs.iter().filter(|s| floor(s)).any(|s| s.program() != crate::level::Program::Cave));
+        let saved = World::resume(&w.save_exact()).expect("the cut saves");
+        for w in [w, saved] {
+            let f = &w.floor;
+            assert!(f.excavated(i));
+            let bed = f.bed(i);
+            let solid = f.stands_at([x + 0.5, y + 0.5, bed - 0.001]).unwrap().0.of;
+            let rock = f.rock_face(at.0, at.1, GROUND, 0, LUMPS);
+            assert_eq!(rock[(LUMPS / 2 * (LUMPS + 1)) as usize].stuff, solid);
+            l.build(f);
+            let top = l.slabs.iter().filter(|s| floor(s)).collect::<Vec<_>>();
+            assert_eq!(top.len(), 1);
+            assert_eq!(top[0].pos[2], bed);
+            assert_eq!(top[0].program(), crate::level::Program::Cave);
+            let face = Face { at, side: GROUND, low: 0, high: LUMPS, soil: Soil::Rock };
+            assert!(l.pages.fields.owns(face), "the exposed bed has its own rock texels");
+            assert!(l.slabs.iter().any(|s| (WALL..WALL + 4).contains(&(s.meta[0] & 15)) && s.meta[3] == CAVE
+                && s.meta[2] == CUT && (x..=x + 1.).contains(&s.pos[0]) && (y..=y + 1.).contains(&s.pos[1]) && s.pos[2] == bed),
+                "the bore's wall comes down to the physical bed");
+        }
+    }
 
     #[test]
     fn a_cut_in_a_generated_cave_shows_the_first_stone_left_behind_it() {

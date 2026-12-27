@@ -440,7 +440,7 @@ impl World {
         let top = self.floor.ground[tile];
         let country = self.floor.is_country();
         let laid = (paving && !country).then(|| self.floor.paving_in_tile(x, y));
-        self.floor.walls.paving_forget(tile, false);
+        if !self.floor.excavated(tile) { self.floor.walls.paving_forget(tile, false); }
         self.floor.tall = true;
         self.floor.ground[tile] = low;
         self.floor.opened.push(tile);
@@ -602,6 +602,7 @@ mod tests {
         assert_eq!(unchanged(&w), before);
         assert!(w.floor.floor_hole(source));
         let mut w = World::resume(&w.save_exact()).expect("the linked shaft saves");
+        assert!(w.floor.excavated(source) && w.floor.paving_in_tile(p.0, p.1).is_empty());
         let views = w.sights();
         assert_eq!(views.len(), 1);
         assert_eq!((views[0].to, views[0].down), (to, true));

@@ -111,6 +111,9 @@ impl Floor {
         let lake = if self.is_country() { lie.lake(x, y) } else { 1. };
         top - if lake < 1. { country::depth(lake) } else { SHALLOW - SUNK }
     }
+    /// Whether excavation has removed the laid surface and exposed the rock beneath it.
+    pub fn excavated(&self, tile: usize) -> bool { self.walls.paving_gone(tile) }
+
     /// Open ground that nobody has levelled: it runs from corner to corner. All else is as flat as its tile. Whoever wants a slope
     /// below ground says what the ground there is, as up here: a floor without `soil` has none.
     pub fn slopes(&self, i: usize) -> bool {

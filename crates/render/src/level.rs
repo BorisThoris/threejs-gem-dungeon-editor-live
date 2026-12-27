@@ -369,7 +369,9 @@ const _: () = assert!(MOST < BROKEN && BROKEN < 128);
 
 impl Level {
     /// Whether there is anything on a floor that nobody built, and so a slab for `fs_cave`.
-    pub fn dug(f: &Floor) -> bool { !f.is_land() && f.soil.iter().any(|s| *s != Soil::Built) }
+    pub fn dug(f: &Floor) -> bool {
+        !f.is_land() && (f.soil.iter().any(|s| *s != Soil::Built) || f.opened.iter().any(|&i| f.excavated(i)))
+    }
     /// Whether anything on this one is carved out of a box.
     pub fn has_boxes(&self) -> bool { self.slabs.last().is_some_and(|s| s.program() == Program::Box) }
     pub fn has_cave(&self) -> bool { !self.lids.is_empty() }
@@ -496,7 +498,10 @@ impl Level {
             let roof = [snap(c); 4];
             let steps = f.steps_in(id(x, y));
             let deep = f.bottomless(id(x, y));
-            if deep || f.floor_hole(id(x, y)) {} else if let Some(s) = steps { Self::flight(&mut self.slabs, s, (fx, fy), g, two, mix); }
+            let excavated = f.excavated(id(x, y));
+            if deep || f.floor_hole(id(x, y)) {} else if excavated {
+                crate::caves::bore_floor((x, y), f.bed(id(x, y)), &mut self.slabs, &mut self.pages);
+            } else if let Some(s) = steps { Self::flight(&mut self.slabs, s, (fx, fy), g, two, mix); }
             else if wet {
                 let bed = f.bed(id(x, y));
                 let stuff = f.rock_at(fx + 0.5, fy + 0.5, bed) as u8 + 1;
@@ -556,20 +561,34 @@ impl Level {
                     // Along the wall: are the next tiles over walls that turn a corner here?
                     let (sx, sy) = (dy.abs(), dx.abs());
                     let by = solid(f, x - sx, y - sy) as u8 | (solid(f, x + sx, y + sy) as u8) << 1 | 4 | 8;
-                    face(low, high, by);
-                    if !f.plan.tiles.is_empty() && a >= 0 && b >= 0 && a < f.w && b < f.h {
+                    // A wall starts at its foundation. Excavation under it exposes the country rock,
+                    // so extending the masonry finish down to the excavated bed would invent masonry.
+                    let rock_top = (excavated && f.inside(a, b)).then(|| {
+                        let foundation = f.built_in(a, b).map_or(f.ground[id(a, b)], |(bottom, _)| bottom);
+                        high.map(|top| top.min(foundation))
+                    });
+                    let foot = rock_top.map_or(low, |rock| std::array::from_fn(|n| low[n].max(rock[n])));
+                    face(foot, high, by);
+                    if !f.plan.tiles.is_empty() && f.inside(a, b) {
                         for i in first..self.slabs.len() {
                             if self.slabs[i].meta[3] == EARTH { torn.push((i, (a, b), (k + 2) % 4)); }
                         }
                     }
                     self.pages.wall(&mut self.slabs[first..], (x, y), k);
+                    if let Some(top) = rock_top {
+                        crate::caves::bore_side((x, y), (a, b), k, f.bed(id(x, y)), top, &mut self.slabs, &mut self.pages);
+                    }
                 } else {
                     let next = lie(a, b);
                     let up = EDGES[k].1.map(|c| next[c]);
                     // Where there is nothing below, one sees how thick the floor was, and then the dark.
-                    face(if deep { [0, 1].map(|n| low[n].max(up[n] - RIM)) } else { low }, [0, 1].map(|n| up[n].min(high[n])), 8);
+                    let up = [0, 1].map(|n| up[n].min(high[n]));
+                    if !excavated { face(if deep { [0, 1].map(|n| low[n].max(up[n] - RIM)) } else { low }, up, 8); }
                     if !laid_edge { face(low.map(|l| snap(ceil(a, b)).max(l)), high, 4); }
                     if f.walls.plots.get(id(a, b)).is_some_and(|p| p.is == gem_core::bond::Is::Under) { self.pages.wall(&mut self.slabs[first..], (x, y), k); }
+                    if excavated && !f.floor_hole(id(a, b)) {
+                        crate::caves::bore_side((x, y), (a, b), k, f.bed(id(x, y)), up, &mut self.slabs, &mut self.pages);
+                    }
                 }
             }
         } }
