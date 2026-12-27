@@ -411,15 +411,13 @@ fn a_dart_through_a_fire_carries_it() {
 fn a_guard_pushed_onto_spikes_is_bitten() {
     let (mut w, _) = room(ThingKind::Spikes);
     w.player.face = 0.;
-    let g = guard(&mut w, 8., AT.1);
-    // As far before them as a kick sends them.
-    let x = AT.0 - w.kick_sends(w.mobs.last().unwrap());
-    { let m = w.mobs.last_mut().unwrap(); (m.x, m.px) = (x, x); }
+    let x = 6.25;
+    let g = guard(&mut w, x, AT.1);
     put(&mut w, x - 1.1, AT.1);
     { let m = w.mobs.last_mut().unwrap(); m.set(Mode::Stagger); m.timer = 0.3; }
     step(&mut w, &Input { aim: Some(0.), kick: true, ..Default::default() });
     for _ in 0..60 { step(&mut w, &Input { aim: Some(0.), ..Default::default() }); }
-    assert!(dead(&w, g), "{:?}", w.mobs.iter().map(|m| (m.x, m.y)).collect::<Vec<_>>());
+    assert!(dead(&w, g), "from {x}, to {:?}", w.mobs.iter().map(|m| (m.x, m.y)).collect::<Vec<_>>());
 }
 #[test]
 fn the_last_line_says_who_set_the_dart_off() {

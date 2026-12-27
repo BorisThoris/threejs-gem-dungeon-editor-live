@@ -22,6 +22,8 @@ use crate::blow::{Met, energy};
 
 #[path = "kick_pose.rs"]
 mod kick_pose;
+#[path = "kick_footing.rs"]
+mod kick_footing;
 use kick_pose::KickContact;
 
 /// How far through the pose the kick is. Halfway is contact, for both the kicker and anyone watching.
@@ -53,31 +55,13 @@ pub(crate) fn unmoved(m: &Mob) -> f32 { if m.rooted() || matches!(m.kind, MobKin
 #[derive(Clone, Copy, PartialEq, Debug)]
 pub enum Meets { Mob(usize), Thing(usize), Friend(usize), Rest }
 
-/// How much of a push it takes up standing, tiles a second: as much as lifts its middle over the edge of its own feet. A boulder of a
-/// thing hardly shifts, what stands on two thin legs goes, and what is next to no height is over at once.
-fn braced(f: gem_matter::Figure) -> f32 {
-    use gem_matter::{Act, Figure, GRAIN};
-    static ALL: [std::sync::OnceLock<f32>; Figure::ALL.len()] = [const { std::sync::OnceLock::new() }; Figure::ALL.len()];
-    *ALL[f as usize].get_or_init(|| {
-        let mut parts = vec![];
-        gem_matter::pose(f, Act::Idle, 0., &mut parts);
-        let at: Vec<V> = gem_matter::plan(f).slots.iter().map(|s| parts[s.part as usize].put(s.at)).collect();
-        let low = at.iter().map(|q| q.2).fold(f32::MAX, Alike::smaller);
-        let mid = at.iter().map(|q| q.2 - low).sum::<f32>() / at.len().max(1) as f32;
-        let foot = |of: fn(&V) -> f32| { let r = at.iter().filter(|q| q.2 < low + GRAIN * 3.).map(of); r.clone().fold(f32::MIN, Alike::larger) - r.fold(f32::MAX, Alike::smaller) };
-        // Across and along: a push comes from anywhere.
-        if at.is_empty() { return 0.; }
-        let out = (foot(|q| q.0) + foot(|q| q.1)) * 0.25;
-        HOLDS_OUT * (2. * crate::shards::G * (mid.hypotenuse(out) - mid)).sqrt()
-    })
-}
-
 impl World {
-    /// How a kick at that speed is shared with somebody who stands there on their feet.
-    fn shared(&self, speed: f32, mine: f32, m: &Mob) -> (f32, f32) {
-        let its = shares(speed, mine, unmoved(m)).0;
-        let its = if m.vz == 0. { (its - braced(m.figure()) * self.grips(m.x, m.y)).larger(0.) } else { its };
-        (its, speed - its)
+    /// Each body can spend its own share against the surface that supports it.
+    fn shared(&self, speed: f32, mine: f32, m: &Mob, angle: f32) -> (f32, f32, f32) {
+        let (s, c) = angle.sine_cosine();
+        let (its, own) = shares(speed, mine, unmoved(m));
+        let footing = self.kick_footing(m, V(c, s, 0.));
+        ((its - footing.brace).larger(0.), own, footing.hold)
     }
     /// What is behind the boot, in grains of stone: all of the kicker, and a shield held in front.
     fn weight_behind(&self) -> f32 {
@@ -95,7 +79,10 @@ impl World {
         p.limbs.of(crate::limbs::Place::Legs).filter(|l| l.share() > 0.35).map_or(Stuff::Cloth, |l| l.stuff)
     }
     /// How far a kick would take it over plain ground, from where nobody runs.
-    pub fn kick_sends(&self, m: &Mob) -> f32 { carries(self.shared(LEG, self.weight_behind(), m).0) }
+    pub fn kick_sends(&self, m: &Mob) -> f32 {
+        let angle = (m.y - self.player.y).arctangent2(m.x - self.player.x);
+        carries(self.shared(LEG, self.weight_behind(), m, angle).0)
+    }
     /// How high over its feet it meets somebody so far off, going by where the kicker looks.
     fn boot_high(&self, d: f32) -> f32 { (self.player.eyes() + self.sim.pitch.tangent() * d - DROPS).clamp(LOWEST, HIGHEST) }
 
@@ -163,6 +150,7 @@ impl World {
         };
         self.noise(x, y, noise::SWING, true);
         self.sim.fist = harm > 0;
+        let brace = self.kick_brace();
         let (mut back, mut recoil) = (0., face);
         let mut any = false;
         let (meets, contact) = self.kick_target();
@@ -195,7 +183,7 @@ impl World {
             let a = contact.map_or_else(|| if gem_matter::bulky(m.figure()) { face } else { (m.y - y).arctangent2(m.x - x) }, |h| h.angle);
             let heavy = unmoved(m);
             let speed = self.boot_speed(a);
-            let (its, own) = self.shared(speed, mine, m);
+            let (its, own, holds) = self.shared(speed, mine, m, a);
             (back, recoil) = (own, a);
             let z = m.pose_root(&self.floor, 1.).2;
             let shield = contact.and_then(|h| h.shield);
@@ -215,7 +203,7 @@ impl World {
             let local = contact.map(|_| push_at - V(0., 0., z));
             let (first, slips) = (self.events.len(), m.slips);
             self.wound_boot(m, body_harm, a, carries(its).larger(0.05), body_cut, (met, local));
-            self.flung_after_wound(m, a, its, body_cut, slips, local);
+            self.flung_after_wound(m, a, its, body_cut, slips, local, holds);
             if body_harm == 0 && let Some(hit) = self.events[first..].iter_mut().find(|e| e.kind == Ev::Hit) {
                 hit.cells |= Met::HEARD_AS_KICK;
             }
@@ -263,7 +251,7 @@ impl World {
             any = true;
         }
         // The leg takes up part of the return before it reaches the kicker's head.
-        landed.n = ((back - self.kick_brace()) / LEG).clamp(0., 1.);
+        landed.n = ((back - brace) / LEG).clamp(0., 1.);
         self.events.push(landed);
         if any { self.noise(x, y, noise::HIT, true); }
         // And whatever lies about loose there flies.
@@ -271,7 +259,7 @@ impl World {
         if self.floor.tile(to.0, to.1).open() { self.heaps_flung(to.0, to.1, SCUFFS.0, SCUFFS.1, SCUFFS.2, Some(face)); self.snow_flung(to.0, to.1, SCUFFS.0, SCUFFS.1, SCUFFS.2); }
         self.sim.fist = false;
         self.stamp_wears(any, REACH);
-        self.thrown_back(recoil, back);
+        self.player_sent(recoil + std::f32::consts::PI, back - brace);
     }
     /// What stands nearest, a flame or anything else.
     fn kick_stands(&self) -> Option<usize> {
@@ -332,8 +320,7 @@ impl World {
         self.body_pushed(who, at, V(face.cosine(), face.sine(), 0.25) * (mass * its)).then_some((at, of, mass))
     }
     /// The kicker takes the rest of it, on one leg.
-    fn kick_brace(&self) -> f32 { if self.player.vz == 0. { BRACE * self.grips(self.player.x, self.player.y) } else { 0. } }
-    fn thrown_back(&mut self, a: f32, own: f32) { self.player_sent(a + std::f32::consts::PI, own - self.kick_brace()); }
+    fn kick_brace(&self) -> f32 { if self.player_has_footing() { BRACE * self.grips(self.player.x, self.player.y) } else { 0. } }
     /// The player is sent that way at that speed, and has to find their feet if it is much.
     pub(crate) fn player_sent(&mut self, a: f32, speed: f32) {
         if speed <= 0. { return; }
@@ -351,17 +338,21 @@ impl World {
     /// Somebody is sent that way at that speed. What feet can catch they step back; anything faster takes them off their feet.
     pub(crate) fn sends_off(&mut self, m: &mut Mob, harm: i32, a: f32, speed: f32, cut: Cut) {
         if self.floor.courtyard_ward(m.x, m.y) { return; }
+        let holds = if self.mob_rests_on_room(m) && m.grounded() && m.mode != Mode::Down {
+            m.ground_support() * self.grips(m.x, m.y)
+        } else { 0. };
         let slips = m.slips;
         self.wound(m, harm, a, carries(speed).larger(0.05), cut);
-        self.flung_after_wound(m, a, speed, cut, slips, None);
+        self.flung_after_wound(m, a, speed, cut, slips, None, holds);
     }
 
-    fn flung_after_wound(&mut self, m: &mut Mob, a: f32, speed: f32, cut: Cut, slips: (f32, f32), at: Option<V>) {
+    fn flung_after_wound(&mut self, m: &mut Mob, a: f32, speed: f32, cut: Cut, slips: (f32, f32), at: Option<V>, holds: f32) {
         if self.floor.courtyard_ward(m.x, m.y) { return; }
-        if m.mode == Mode::Dead || speed <= crate::tuning::tumble::BACKS && m.flung == (0., 0.) { return; }
+        let catch = crate::tuning::tumble::BACKS * holds;
+        if m.mode == Mode::Dead || speed <= 0. || speed <= catch && m.flung == (0., 0.) { return; }
         // Someone off their feet cannot finish the blow they were winding up.
-        if speed > crate::tuning::tumble::BACKS && m.grounded() && !m.rooted() {
-            let feet = ((speed - crate::tuning::tumble::BACKS) * FINDS_FEET).clamp(FINDS_FEET_MIN, FINDS_FEET_MAX);
+        if speed > catch && m.grounded() && !m.rooted() {
+            let feet = ((speed - catch) * FINDS_FEET).clamp(FINDS_FEET_MIN, FINDS_FEET_MAX);
             if m.mode == Mode::Stagger { m.timer = m.timer.larger(feet); }
             else {
                 m.reel(feet);

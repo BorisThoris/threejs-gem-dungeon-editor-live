@@ -108,6 +108,12 @@ impl World {
         m.grounded() && (!self.floor.tall || (m.z - self.floor.ground_at(m.x, m.y)).abs() <= SETTLES && (m.z - self.floor.ground_at(x, y)).abs() < 0.3)
     }
 
+    /// A floor or fixed room surface underneath a creature can take its horizontal reaction.
+    pub(crate) fn mob_rests_on_room(&self, m: &Mob) -> bool {
+        !m.gone && !m.flies() && !m.falling() && m.h <= SETTLES
+            && (!self.floor.tall || m.z <= self.floor.bears(m.x, m.y, m.z) + SETTLES || self.room_bears_body(m, SETTLES, BEARS_UP))
+    }
+
     /// Check what is still underneath before choosing a step or starting a blow.
     pub(crate) fn mobs_unborne(&self, mobs: &[Mob]) -> Vec<bool> {
         let above = |m: &Mob| !m.gone && !m.flies() && !m.falling() && m.mode != Mode::Dead
@@ -119,7 +125,7 @@ impl World {
             if above(&mobs[i]) {
                 unborne[i] = self.crowd_support(mobs, i, SETTLES, SETTLES, &unborne).is_none()
                     && self.delver_bearing(&mobs[i], SETTLES, SETTLES).is_none()
-                    && !self.room_bears_body(&mobs[i], SETTLES, BEARS_UP);
+                    && !self.mob_rests_on_room(&mobs[i]);
             }
         }
         unborne

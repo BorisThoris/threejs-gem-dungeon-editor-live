@@ -153,7 +153,7 @@ impl World {
         if time <= 0. { return; }
         for &i in fliers {
             let m = &mut mobs[i];
-            if m.vz != 0. { continue; }
+            if !self.mob_rests_on_room(m) { continue; }
             let v = velocity(m);
             let fast = v.len();
             let k = 1. - SLOWS * self.grips(m.x, m.y) * time / fast;

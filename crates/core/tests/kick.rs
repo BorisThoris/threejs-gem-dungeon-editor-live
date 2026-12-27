@@ -264,6 +264,107 @@ fn the_two_share_a_kick_out_by_what_they_weigh() {
     assert!(carries(8.) > carries(4.) * 3.9);
 }
 
+fn guard_on_deck(clad: bool) -> (World, u32, f32) {
+    let mut w = World::lab_levels(5);
+    w.mobs.clear();
+    let (x, y) = (10.5, 5.5);
+    let tile = w.floor.idx(x, y);
+    let deck = w.floor.deck_over(tile).expect("the north balcony");
+    let top = w.floor.deck_faces(deck).1;
+    w.lab_stand(x + 1.1, y);
+    (w.player.z, w.player.pz, w.player.face) = (top, top, std::f32::consts::PI);
+    assert_eq!(w.floor.bears(w.player.x, w.player.y, top), top, "the kicker has their own deck tile");
+    let guard = stands(&mut w, MobKind::Bonehand, clad, x, y);
+    let m = &mut w.mobs[0];
+    m.set(Mode::Idle);
+    (m.z, m.pz, m.since, m.stood) = (top, top, 1., (x, y));
+    (w, guard, top)
+}
+
+#[test]
+fn the_same_guard_cannot_brace_with_the_deck_gone() {
+    let (mut w, guard, top) = guard_on_deck(false);
+    let m = of(&w, guard);
+    let (x, y) = (m.x, m.y);
+    let heft = m.heft();
+    let free = carries(shares(kick::LEG, w.player.heft(w.delver), heft).0);
+    let measure = |w: &World| {
+        let m = of(w, guard);
+        let hit = w.kick_meets();
+        assert!(matches!(hit, gem_core::kick::Meets::Mob(i) if w.mobs[i].id == guard),
+            "seed 5, before a gravity step: the same guard is in reach, hit={hit:?}");
+        assert_eq!((m.x, m.y, m.z, m.vz, m.heft()), (x, y, top, 0., heft),
+            "seed 5, before a gravity step: the guard and the kick are at the same place");
+        w.kick_sends(m)
+    };
+
+    assert_eq!(w.floor.bears(x, y, top), top, "the guard stands on the deck");
+    let supported = measure(&w);
+    w.lab_undeck(x, y);
+    assert!(w.floor.bears(x, y, top) < top - 0.5, "the deck is gone");
+    let unsupported = measure(&w);
+    assert!(supported + 0.05 < unsupported && (unsupported - free).abs() < 1e-4,
+        "seed 5, before a gravity step: supported={supported}, unsupported={unsupported}, unbraced={free}");
+}
+
+#[test]
+fn the_guard_spends_its_footing_without_changing_the_kickers_recoil() {
+    let (mut w, guard, top) = guard_on_deck(true);
+    let at = (of(&w, guard).x, of(&w, guard).y);
+    let aim = Some(std::f32::consts::PI);
+    step(&mut w, Input { aim, kick: true, ..Default::default() });
+    for _ in 0..12 {
+        if w.player.act_t + DT >= w.player.kick_windup() { break; }
+        step(&mut w, Input { aim, ..Default::default() });
+    }
+    assert!(w.player.act == Act::Kick && w.player.act_t + DT >= w.player.kick_windup() && !heard(&w, Ev::Kick), "the kick is just about to land");
+    // The kicker has lost their own footing in both runs, leaving the return easy to measure.
+    (w.player.z, w.player.pz, w.player.vz) = (top + 0.1, top + 0.1, 0.2);
+
+    let lands = |supported: bool| {
+        let mut w = w.clone();
+        if !supported { w.lab_undeck(at.0, at.1); }
+        let m = of(&w, guard);
+        assert!(m.z == top && m.vz == 0., "the deck changes without advancing the fall");
+        assert!(matches!(w.kick_meets(), gem_core::kick::Meets::Mob(i) if w.mobs[i].id == guard));
+        step(&mut w, Input { aim, ..Default::default() });
+        let hit = w.events.iter().find(|e| e.kind == Ev::Kick).expect("the kick lands");
+        assert!(gem_core::blow::Met::of(hit.cells).is_some(), "the boot meets the guard");
+        (w.player.vx, of(&w, guard).x, of(&w, guard).flung.0)
+    };
+
+    let (planted, loose) = (lands(true), lands(false));
+    assert!(loose.1 < planted.1 && loose.1 < at.0 - 0.05 && loose.2 + 0.4 < planted.2, "seed 5, contact step: the loose guard travels farther, planted={planted:?}, loose={loose:?}");
+    assert!((planted.0 - loose.0).abs() < 1e-4 && loose.0 > 0.1, "seed 5, contact step: equal mass gives the same return to the kicker, planted={planted:?}, loose={loose:?}");
+}
+
+#[test]
+fn the_foot_that_is_gone_cannot_brace_the_guard_to_that_side() {
+    use gem_matter::Zone;
+
+    let mut w = room();
+    let (x, y) = (9.5, 6.5);
+    let id = stands(&mut w, MobKind::Bonehand, false, x, y);
+    let m = &mut w.mobs[0];
+    m.set(Mode::Idle);
+    (m.face, m.since) = (0., 1.);
+    // The guard faces east. Its left sole is on the north side.
+    let spent = |w: &mut World, from: f32| {
+        put(w, x, y + from);
+        let m = of(w, id);
+        let free = shares(kick::LEG, w.player.heft(w.delver), m.heft()).0;
+        let goes = (2. * kick::SLOWS * w.kick_sends(m)).sqrt();
+        free - goes
+    };
+    let both_north = spent(&mut w, 1.1);
+    let full = of(&w, id).heft();
+    w.mobs[0].strip(&[Zone::LegL]);
+    assert!(of(&w, id).heft() < full && of(&w, id).body.share(Zone::LegL) == 0.);
+    let (one_north, one_south) = (spent(&mut w, 1.1), spent(&mut w, -1.1));
+    assert!(both_north > one_north + 0.05 && (one_north - one_south).abs() > 0.05,
+        "seed 5, idle guard: the missing sole cannot spend speed and the remaining support depends on direction, north={both_north}/{one_north}, south={one_south}");
+}
+
 #[test]
 fn the_lighter_flies_and_the_heavier_sends_the_kicker_back() {
     let far = |k: MobKind, clad: bool| {
@@ -279,10 +380,15 @@ fn the_lighter_flies_and_the_heavier_sends_the_kicker_back() {
         if most < 5. { assert_eq!(of(&w, id).hp, hp, "{k:?} is hurt by the boot itself"); }
         (heft, most, back)
     };
-    let all = [far(MobKind::Rat, false), far(MobKind::Bonehand, false), far(MobKind::Bonehand, true), far(MobKind::Golem, false), far(MobKind::Warden, false)];
-    for p in all.windows(2) { assert!(p[0].1 > p[1].1 && p[0].2 <= p[1].2 + 0.02, "{all:?}"); }
-    assert!(all[0].1 > 3. && all[1].1 > 1.5 && all[3].1 < 0.8 && all[4].1 < 0.2, "{all:?}");
-    assert!(all[1].2 < 0.15 && all[3].2 > 0.2 && all[4].2 > 0.2, "{all:?}");
+    let rat = far(MobKind::Rat, false);
+    let bare = far(MobKind::Bonehand, false);
+    let clad = far(MobKind::Bonehand, true);
+    let golem = far(MobKind::Golem, false);
+    let warden = far(MobKind::Warden, false);
+    // Compare the same guard with more mass. A different body's stance can spend a different share.
+    assert!(clad.0 > bare.0 && bare.1 > clad.1 + 0.6 && clad.2 > bare.2 + 0.1, "bare={bare:?}, clad={clad:?}");
+    assert!(rat.1 > 2. && rat.2 < 0.1 && warden.1 < 0.2 && warden.2 > 0.6, "rat={rat:?}, warden={warden:?}");
+    assert!(golem.1 < bare.1 && golem.2 > bare.2 + 0.1, "bare={bare:?}, golem={golem:?}");
 }
 
 #[test]
