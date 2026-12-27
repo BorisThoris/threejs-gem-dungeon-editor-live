@@ -18,6 +18,22 @@ use crate::tuning::{FLOORS, building::ROOF_HEARD, ground::WHOLE, lie::CELLS, lin
 use std::mem::take;
 
 impl Floor {
+    /// What stops a shaft reaching this room before it can enter the air below.
+    pub(crate) fn shaft_lined(&self, tile: usize) -> bool {
+        self.lining_at(tile).is_some() || crate::picks::shuts(self, tile)
+            && self.rooms[self.room_at[tile] as usize].kind != RoomKind::Secret
+    }
+
+    /// A hidden room still has a physical ceiling. Reach it over clear space inside the room.
+    fn shaft_landing(&self, tile: usize) -> bool {
+        if !self.tiles[tile].open() || self.shaft_lined(tile) { return false; }
+        if self.room_at[tile] < 0 || self.rooms[self.room_at[tile] as usize].kind != RoomKind::Secret { return true; }
+        let clear = |i| self.tiles[i] == Tile::Floor && self.flags[i] & SOLID == 0 && self.door_at[i] < 0
+            && self.deck_over(i).is_none() && self.steps_in(i).is_none() && !self.bottomless(i);
+        clear(tile) && self.beside(tile).any(|i| self.room_at[i] == self.room_at[tile] && clear(i)
+            && self.feet(tile, i) == crate::heights::Go::Walk)
+    }
+
     /// A floor that a cave can reach, and the underside where its paving begins.
     fn shaft_lip(&self, x: i32, y: i32) -> Option<(usize, f32)> {
         if !self.inside(x, y) { return None; }
@@ -318,8 +334,7 @@ impl World {
             let f = &w.floor;
             if !f.inside(q.0, q.1) { return None; }
             let j = (q.1 * f.w + q.0) as usize;
-            let lands = if f.depth == FLOORS + 1 { crown_landing(f, j) }
-                else { f.tiles[j].open() && !crate::picks::shuts(f, j) };
+            let lands = if f.depth == FLOORS + 1 { crown_landing(f, j) } else { f.shaft_landing(j) };
             lands.then(|| f.ceil[j])
         }).flatten();
         let Some(roof) = roof.map(|r| r + b.nought as f32 / CELLS as f32).filter(|r| hollow || ground - r <= WHOLE + 0.15) else { return false };
@@ -415,6 +430,73 @@ impl World {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_pick_reaches_the_hidden_room_through_its_ceiling() {
+        let mut w = World::new(6, crate::Delver::ALL[0]).with_breaks();
+        w.lab_goes(2);
+        let (from, to) = (w.floor.place, PlaceId::of(3, w.cycle));
+        let (x, y) = (11.5, 49.5);
+        let tile = w.floor.idx(x, y);
+        let landing = (23, 83);
+        let face = std::f32::consts::FRAC_PI_2;
+        assert_eq!(w.ground_column(tile).1, landing);
+        assert!(w.floor.reachable(false)[tile]);
+        assert!(w.below_wakes());
+        let lower = w.shaft_floor(to).unwrap();
+        let mouth = (landing.1 * lower.w + landing.0) as usize;
+        let room = usize::try_from(lower.room_at[mouth]).expect("the shaft meets a room");
+        assert_eq!(lower.rooms[room].kind, RoomKind::Secret);
+        assert!(lower.shaft_landing(mouth) && !lower.reachable(false)[mouth]);
+        let door = lower.doors.iter().position(|d| d.kind == DoorKind::Crack && (d.room == room || d.other == room)).unwrap();
+        let hidden = |f: &Floor| !f.rooms[room].visited && !f.rooms[room].charted;
+        let intact = |f: &Floor| f.doors[door].kind == DoorKind::Crack && !f.doors[door].broken && f.doors[door].open == 0.;
+        assert!(hidden(lower) && intact(lower));
+
+        w.mobs.clear();
+        w.player.safe_until = f32::MAX;
+        w.sets_down(x, y - 0.65);
+        w.lab_pick();
+        for n in 0..120 {
+            if w.links().hole_at(from, x, y) { break; }
+            if n > 0 && n % 32 == 0 { w.lab_pick(); }
+            let drop = w.player.z + crate::tuning::EYE_H - 0.1 - w.floor.ground_at(x, y);
+            let aim = Input { aim: Some(face), pitch: -(drop / (x - w.player.x).hypotenuse(y - w.player.y)).arctangent(), ..Default::default() };
+            w.player.ready_at = 0.;
+            w.step(&Input { attack: true, ..aim });
+            for _ in 0..48 { w.step(&aim); }
+        }
+        let column = w.ground_column(tile).0;
+        let h = *w.links().holes.iter().find(|h| (h.over, h.under, h.x, h.y) == (from, to, column.0, column.1))
+            .unwrap_or_else(|| panic!("no shaft to the hidden room at ({x},{y}): {}", w.notice));
+        assert_eq!(w.floor.place, from);
+        assert!(w.floor.floor_hole(tile));
+        assert!(w.sights().iter().any(|s| s.to == to && s.down));
+        let mut w = World::resume(&w.save_exact()).expect("exact save before exploring the room");
+        let lower = w.shaft_floor(to).unwrap();
+        assert!(w.floor.floor_hole(tile) && lower.roof_hole(mouth));
+        assert!(hidden(lower) && intact(lower));
+
+        let mut entered = 0;
+        for _ in 0..120 {
+            if w.floor.place == to { break; }
+            let my = if w.player.y < y - 0.12 { 0.65 } else { 0. };
+            w.step(&Input { aim: Some(face), my, ..Default::default() });
+            if w.floor.place == to {
+                entered = w.events.iter().filter(|e| e.kind == Ev::EnterRoom && e.n == room as f32).count();
+            }
+        }
+        assert_eq!(w.floor.place, to, "walking over the lip must cross {h:?}");
+        assert!(w.player.vz < 0. && w.floor.rooms[room].visited);
+        assert_eq!((w.player.x.floor() as i32, w.player.y.floor() as i32), landing);
+        assert_eq!(entered, 1);
+        assert!(w.deeds.contains(&crate::data::Deed::ThroughWall) && intact(&w.floor));
+        let saved = World::resume(&w.save_exact()).expect("exact save inside the hidden room");
+        assert_eq!(saved.floor.place, to);
+        assert!(saved.floor.rooms[room].visited && intact(&saved.floor));
+        assert!(saved.floor.roof_hole(mouth) && saved.shaft_floor(from).unwrap().floor_hole(tile));
+        assert!(saved.links().holes.contains(&h));
+    }
 
     #[test]
     fn a_pick_opens_a_saved_way_to_the_crown() {

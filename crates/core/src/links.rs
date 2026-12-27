@@ -715,7 +715,12 @@ impl World {
         for (x, y) in [(&mut p.x, &mut p.y), (&mut p.px, &mut p.py), (&mut p.stood.0, &mut p.stood.1)] { *x += by[0]; *y += by[1]; }
         (p.z, p.pz) = (p.z + by[2], p.pz + by[2]);
         self.player.room = self.floor.room_of(self.player.x, self.player.y);
-        if self.first_here() {
+        let arrived = self.first_here();
+        let room = self.player.room as usize;
+        if self.up(self.seated()) && self.floor.rooms.get(room).is_some_and(|r| r.kind == RoomKind::Secret && !r.visited) {
+            self.enter_room(room);
+        }
+        if arrived {
             if paid {
                 (self.player.keys, self.player.kits) = (0, crate::tuning::KITS);
                 self.player.arms.new_floor();

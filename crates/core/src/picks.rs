@@ -23,7 +23,7 @@ impl Piece {
     /// Whether it is a pick, to look at and to work with.
     pub fn digs(&self) -> bool { !self.thrusts() && goes_in(self.force()) > 0. }
 }
-/// A room nobody gets into but by its own door.
+/// Rooms whose route is reserved in the original floor plan.
 pub(crate) fn shuts(f: &Floor, i: usize) -> bool { f.room_at[i] >= 0 && matches!(f.rooms[f.room_at[i] as usize].kind, RoomKind::Vault | RoomKind::Secret | RoomKind::Arena | RoomKind::Trap | RoomKind::Boss) }
 
 impl World {
@@ -229,10 +229,15 @@ impl World {
         self.sim.dirty = true;
         self.floor.things.iter().position(|t| t.id == id).expect("it was put there")
     }
-    /// Whether what lies under a tile is a room that locks, hides or shuts somebody in.
+    /// Whether a cut in this column reaches a lining on the way to the room below.
     fn shut_below(&mut self, at: usize) -> bool {
         let (_, (x, y)) = self.ground_column(at);
-        self.below().is_some_and(|f| f.inside(x, y) && shuts(f, (y * f.w + x) as usize))
+        let linked = self.breaks();
+        self.below().is_some_and(|f| {
+            if !f.inside(x, y) { return false; }
+            let i = (y * f.w + x) as usize;
+            if linked { f.shaft_lined(i) } else { shuts(f, i) }
+        })
     }
     /// The hole goes down a hand's breadth, where that leaves no step nobody can take.
     fn pit_sinks(&mut self, at: usize, by: f32) {
@@ -303,7 +308,7 @@ fn the_pick_and_a_breach_meet_the_same_room_below() {
             let (x, y) = (i as i32 % w.floor.w, i as i32 / w.floor.w);
             let world = a.over(x, y);
             let q = b.under(world.0, world.1);
-            let blocked = |x, y| f.inside(x, y) && shuts(&f, (y * f.w + x) as usize);
+            let blocked = |x, y| f.inside(x, y) && f.shaft_lined((y * f.w + x) as usize);
             let expected = blocked(q.0, q.1);
             if !f.inside(q.0, q.1) {
                 assert!(!w.shut_below(i));

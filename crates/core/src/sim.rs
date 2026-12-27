@@ -785,20 +785,21 @@ impl World {
         else { self.player.lamp_up = true; self.player.raise = 0.; self.player.oil -= RAISE_OIL; self.emit(Ev::LampUp, x, y, 0.); }
     }
 
-    fn enter_room(&mut self, id: usize) {
+    pub(crate) fn enter_room(&mut self, id: usize) {
         let first = !self.floor.rooms[id].visited;
         self.floor.rooms[id].visited = true;
         if self.player.lamp_up && self.dwell > 0.5 && self.depth > 0 { let takes = if first { OIL_NEW_ROOM } else { OIL_KNOWN_ROOM }; self.player.oil = (self.player.oil - takes / self.lamp_wick().lasts).larger(0.); }
         for l in self.floor.rooms[id].links.clone() { if self.floor.rooms[l].kind != RoomKind::Secret { self.floor.rooms[l].charted = true; } }
         if first && self.depth > 0 { self.stats.rooms += 1; }
         self.emit(Ev::EnterRoom, self.player.x, self.player.y, id as f32);
+        if first && self.depth > 0 && self.floor.rooms[id].kind == RoomKind::Secret { self.deed(Deed::ThroughWall); }
         if first && self.dwell > 1. && self.depth > 0 { match self.floor.rooms[id].kind {
             RoomKind::Shop => self.say(match self.wanted() { Some(c) => format!("A man with a counter, this far down. He is short of {}.", c.stuff.row().name), None => "A man with a counter, this far down. He does not ask.".into() }),
             RoomKind::Arena => self.say("A plinth, and two gems on it. The floor around it is scored in circles."),
             RoomKind::Exit if self.depth == FLOORS => self.say("The last stair, and its Keeper. A bomb brings it to one knee."),
             RoomKind::Exit => self.say(format!("The way down. The door asks {} gems.", self.toll)),
             RoomKind::Vault => self.say("Nobody has been in here for a long time."),
-            RoomKind::Secret => { self.deed(Deed::ThroughWall); self.say("The map does not show this room."); }
+            RoomKind::Secret => self.say("The map does not show this room."),
             _ => {
                 // The first of its kind on the floor says what it was; after that one knows the look of it.
                 let p = self.floor.site(id).purpose;
