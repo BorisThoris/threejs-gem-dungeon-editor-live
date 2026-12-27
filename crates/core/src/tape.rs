@@ -501,7 +501,7 @@ fn sums_one(w: &World) -> Vec<(&'static str, u64)> {
             for id in pair.iter().flatten() { h.n(*id as u64); }
             // Only when there is something, so that a tape from before anybody lived above still holds.
             if *home != Home::default() { h.t(home); }
-            for c in &w.lore.charge { h.n(*c as u64); }
+            for c in w.lore.written_charge() { h.n(*c as u64); }
             for d in &w.deeds { h.n(*d as u64); }
             // What has been tried is not paid for again. How lives went is only told.
             if fate.tried != 0 { h.set(fate.tried); }
@@ -525,7 +525,9 @@ fn sums_one(w: &World) -> Vec<(&'static str, u64)> {
             if let Some(k) = &p.gear.piece { h.n(k.figure as u64); h.f(&p.gear.dull[Weapon::MADE.len()..=Weapon::Found as usize]); h.body(&k.body); }
             let extra = Weapon::Found as usize + 1;
             for (i, f) in p.gear.fittings.iter().enumerate() { if *f != Default::default() { h.i(&[i as i32, *f as i32]); } }
-            if p.gear.dull[extra..].iter().any(|d| *d != 0.) { h.f(&p.gear.dull[extra..]); }
+            let slots = if p.gear.dull[Weapon::Crossbow as usize] == 0. { crate::arms_slots::LEGACY } else { Weapon::ALL.len() };
+            let dull = &p.gear.dull[extra..slots];
+            if dull.iter().any(|d| *d != 0.) { h.f(dull); }
             if p.wield != Default::default() {
                 use crate::pack::Pack;
                 let mut out = crate::pack::Out::default();
@@ -533,9 +535,8 @@ fn sums_one(w: &World) -> Vec<(&'static str, u64)> {
                 for byte in out.0 { h.n(byte as u64); }
             }
             if p.loot != Default::default() {
-                use crate::pack::Pack;
                 let mut out = crate::pack::Out::default();
-                p.loot.put(&mut out);
+                p.loot.put_for_tape(&mut out);
                 for byte in out.0 { h.n(byte as u64); }
             }
             if p.arms != Default::default() || p.craft.working.active() || p.craft.spell != Default::default() {

@@ -155,6 +155,13 @@ pub struct Lore { /// What an unknown kind looks like, by `Item as usize`.
     pub unknown: Vec<String>, /// Which potion colour (0 cloudy, 1 amber, 2 inky, 3 green).
     pub tint: Vec<u8>, pub charge: Vec<Charge> }
 pack!(Lore { unknown, tint, charge });
+impl Lore {
+    /// The star defaults to plain. Keep the original lore list in checkpoints and replay marks.
+    pub(crate) fn written_charge(&self) -> &[Charge] {
+        let star = Item::ThrowingStar as usize;
+        if self.charge.get(star) == Some(&Charge::Plain) { &self.charge[..star] } else { &self.charge }
+    }
+}
 
 /// A light the simulation knows about, so what you see and what sees you agree.
 #[derive(Clone, Copy, Debug)]

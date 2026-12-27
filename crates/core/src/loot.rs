@@ -18,6 +18,17 @@ impl Default for Loot {
 }
 crate::pack::pack!(Loot { fitted, offer, waiting, auto, forged, stock });
 impl Loot {
+    pub(crate) fn put_for_tape(&self, out: &mut crate::pack::Out) {
+        use crate::pack::Pack;
+        if self.get(Weapon::Crossbow).is_some() { return self.put(out); }
+        for item in &self.fitted[..crate::arms_slots::LEGACY] { item.put(out); }
+        self.offer.put(out);
+        self.waiting.put(out);
+        self.auto.put(out);
+        self.forged.put(out);
+        self.stock.put(out);
+    }
+
     pub fn get(&self, w: Weapon) -> Option<Make> { self.fitted[w as usize] }
     pub fn get_mut(&mut self, w: Weapon) -> Option<&mut Make> { self.fitted[w as usize].as_mut() }
     pub fn put(&mut self, w: Weapon, m: Make) { self.fitted[w as usize] = Some(m); }
