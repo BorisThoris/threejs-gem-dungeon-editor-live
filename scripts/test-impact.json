@@ -73,7 +73,7 @@
   },
   "east-survey": {
     "paths": ["crates/core/src/east.rs", "crates/core/src/towline.rs", "crates/core/src/land/cave_exit.rs", "crates/core/src/lake.rs", "crates/core/tests/east.rs"],
-    "checks": ["east/ilse_repairs_the_glass_and_marks_the_generated_shore_and_pass", "east/the_lake_post_reads_winter_ice_and_leaves_thin_ice_to_the_shore", "east/a_coat_can_make_the_same_lake_crossing_too_heavy", "east/the_east_posts_follow_the_cave_between_seeds", "east/the_towline_gives_a_wet_way_to_the_cave_bank_and_leaves_the_dry_trail", "east/the_towline_finds_sound_landings_below_the_seeded_cave", "east/the_second_cave_exit_keeps_the_native_roof_and_dry_grounds", "east/the_side_exit_can_be_walked_both_ways_and_keeps_its_shape", "lake/there_is_a_way_to_the_island_only_over_ice"]
+    "checks": ["east/ilse_repairs_the_glass_and_marks_the_generated_shore_and_pass", "east/the_lake_post_reads_winter_ice_and_leaves_thin_ice_to_the_shore", "east/a_coat_can_make_the_same_lake_crossing_too_heavy", "east/the_east_posts_follow_the_cave_between_seeds", "east/the_towline_gives_a_wet_way_to_the_cave_bank_and_leaves_the_dry_trail", "east/the_towline_finds_sound_landings_below_the_seeded_cave", "east/the_second_cave_exit_keeps_the_native_roof_and_dry_grounds", "east/the_side_exit_can_be_walked_both_ways_and_keeps_its_shape", "east/the_live_towline_can_be_read_and_a_severed_one_explains_the_dry_detour", "east/the_side_passage_marks_can_be_read_from_each_approach", "east/tight_adit_marks_leave_the_new_corridor_clear", "lake/there_is_a_way_to_the_island_only_over_ice"]
   },
   "creatures": {
     "paths": ["crates/matter/sheets/*.txt", "crates/core/src/beings*.rs", "crates/core/src/bench/*.rs"],
@@ -128,7 +128,7 @@
     "checks": ["flow/it_runs_to_the_bottom_and_settles", "flow/on_the_level_it_lies_as_it_was_poured", "flow/oil_lies_on_water_and_burns_there", "links/water_runs_over_the_brink_and_lies_below"]
   },
   "village-bell": {
-    "paths": ["crates/core/src/festival.rs", "crates/core/src/nights.rs", "crates/core/src/stars.rs", "crates/ui/src/chart.rs"],
+    "paths": ["crates/core/src/festival.rs", "crates/core/src/procession.rs", "crates/core/src/nights.rs", "crates/core/src/stars.rs", "crates/ui/src/chart.rs"],
     "checks": ["stars/it_lies_there_hot_and_the_ground_is_black", "stars/one_that_fell_while_nobody_looked_lies_there_cold"]
   },
   "bot": {
