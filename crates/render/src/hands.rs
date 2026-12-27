@@ -24,6 +24,7 @@ mod support;
 mod floor;
 pub(crate) mod crossbow;
 mod place;
+mod returning;
 pub(crate) mod parry;
 pub(crate) mod item;
 
@@ -50,12 +51,13 @@ pub struct Hands {
     pub(crate) parry_contact: Option<V>,
     fired: Option<(Weapon, Hand, f32)>,
     pickup: Option<floor::Pickup>,
+    returning: [Option<returning::Stroke>; 2],
     placement: Option<place::Placement>, last_held: [Option<place::Seen>; 2],
     pub muzzle: Option<[f32; 3]>,
     pub(crate) ready_shaft: Option<crate::scene::ReadyShaft>,
 }
 type Worn = (u32, u32, bool, (u32, u32), u32, u64, Option<Make>);
-impl Default for Hands { fn default() -> Self { Hands { grips: Vec::with_capacity(4), held: None, since: -99., draw: 0., bow_loosed: None, lever: 0., up: 0., rest: 0., tight: [0.; 2], motion: strap::Motion::default(), lamp: 0., still: 0., cast: 0., flame: None, arms: vec![], revs: 0, who: Delver::ALL[0], leg: None, found: None, shield: [0.; 2], jolt: [0.; 2], torch: [0.; 2], support_pass: None, torch_key: support::TORCH_KEYS, blaze: Flames::default(), bed: vec![], parried: None, parry_contact: None, fired: None, pickup: None, placement: None, last_held: [None; 2], muzzle: None, ready_shaft: None } } }
+impl Default for Hands { fn default() -> Self { Hands { grips: Vec::with_capacity(4), held: None, since: -99., draw: 0., bow_loosed: None, lever: 0., up: 0., rest: 0., tight: [0.; 2], motion: strap::Motion::default(), lamp: 0., still: 0., cast: 0., flame: None, arms: vec![], revs: 0, who: Delver::ALL[0], leg: None, found: None, shield: [0.; 2], jolt: [0.; 2], torch: [0.; 2], support_pass: None, torch_key: support::TORCH_KEYS, blaze: Flames::default(), bed: vec![], parried: None, parry_contact: None, fired: None, pickup: None, returning: [None; 2], placement: None, last_held: [None; 2], muzzle: None, ready_shaft: None } } }
 
 /// Dress only the weapon. Bands run round the actual grip axis, across the joins between parts.
 fn inlay(b: &mut Body, f: Figure, m: Make) {
@@ -362,6 +364,7 @@ impl Hands {
             }
         }
         if p.climbing() || p.motion.swim {
+            self.returning = [None; 2];
             self.pickup = None;
             let bled = (p.wounds.of(Ail::Bleed) * 8.).ceil() as u32;
             let phase = if p.climbing() { p.z * 5. } else { cam.stride * TAU };
@@ -374,6 +377,7 @@ impl Hands {
             return;
         }
         if let Some(work) = p.using {
+            self.returning = [None; 2];
             self.pickup = None;
             self.use_item(w, work, cam, out);
             self.up = 1.;
@@ -381,6 +385,7 @@ impl Hands {
             return;
         }
         if let Some((item, force)) = casting.or_else(|| w.hand_out(w.seated()).map(|i| (i, 0))) {
+            self.returning = [None; 2];
             self.pickup = None;
             let draw = force.saturating_sub(1) as f32 * 0.5;
             self.cast = (self.cast + dt * 10.).min(1.);
@@ -417,12 +422,14 @@ impl Hands {
             && !(*w == Weapon::Staff && staff_planted));
         if let Some((draw, u)) = self.motion.pass(p, dt, !placing_hand.contains(&true) && !staff_planted) {
             (self.held, self.up, self.since) = (Some(p.weapon), 1., -99.);
+            self.returning = [None; 2];
             self.pickup = None;
             self.still += dt;
             if draw.weapon.needs_both_hands() { self.pass_long_weapon(draw, u, p, cam, out); }
             else { self.pass_weapons(draw, u, p, cam, out); }
             return;
         }
+        if !dual { self.returning = [None; 2]; }
         let already_out = self.motion.observe(p, self.held, from_floor, off, dt);
         if dual && already_out && self.held != Some(p.weapon) {
             // Both are already out. The stroke starts in the hand that took the input.
@@ -493,6 +500,10 @@ impl Hands {
         let shaken = p.wounds.of(Ail::Arm);
         let sag = shaken * (0.10 + if bob && !cam.calm { (self.still * 21.).sin() * (self.still * 13.).sin() * 0.004 } else { 0. });
         let bled = (p.wounds.of(Ail::Bleed) * 8.).ceil() as u32;
+        // A drawn weapon rests in the same place before and after its hand takes the lead.
+        let drift = V(0., (bx + sway.0) * k, -(by + breath + sway.1 + sink) * k - sag);
+        let ready_turn = sway.0 * 0.003 + gait * step.sin() * 0.017;
+        let ready_tilt = sway.1 * 0.003 - breath * 0.018;
 
         let (info, like) = (p.gear.info(weapon), p.gear.like(weapon));
         let t = time - self.since;
@@ -558,24 +569,19 @@ impl Hands {
         let plant = p.kick_windup();
         let kicked = if kicking { smooth(act_t / plant) * (1. - smooth((act_t - plant) / (kick::LASTS - plant))) } else { 0. };
         // The arm goes out of its way to what the blow is meant for, as the rules have it, and comes back; what stops it throws it back.
-        let goes = if gun || crossbow || t >= whole { 0. } else if t < wind { smooth(t / wind) } else { 1. - smooth(((t - wind) / recover * 7. / 4. - 1.).clamp(0., 1.)) };
-        let away_from_ready = |age: f32| {
-            let leaving = smooth((age / (wind * 0.67).max(0.05)).clamp(0., 1.));
-            let returning = smooth(((age - wind - recover * 0.65) / (recover * 0.35).max(0.05)).clamp(0., 1.));
-            leaving * (1. - returning)
-        };
-        let mut settled = 1. - away_from_ready(t);
+        let goes = if gun || crossbow { 0. } else { returning::reach(t, wind, recover) };
+        let mut settled = 1. - returning::away_from_ready(t, wind, recover);
         if p.act == Act::Attack && weapon == p.weapon && matches!(weapon, Weapon::Greatsword | Weapon::Maul)
             && let Some(left) = p.swing.rebound_left(t, wind, recover)
         {
             // The grip comes back to the shoulder as soon as the edge recoils.
-            settled = 1. - away_from_ready(p.swing.met) * left.powi(2);
+            settled = 1. - returning::away_from_ready(p.swing.met, wind, recover) * left.powi(2);
         }
-        let turn = draw_turn + settled * (sway.0 * 0.003 + gait * step.sin() * 0.017) - side * jolt * 0.14;
+        let turn = draw_turn + settled * ready_turn - side * jolt * 0.14;
         // Long barrels settle toward the firing side when the other hand brings up a light.
         let (rest_low, rest_side, rest_tilt) = if gun && long_grip { (0.18, 0.19, 0.10) }
             else if long_grip { (0.66, 0.12, 0.30) } else { (0.86, 0.12, 0.30) };
-        let tilt = draw_tilt + settled * (sway.1 * 0.003 - breath * 0.018) - rest * rest_tilt - 0.11 * jolt;
+        let tilt = draw_tilt + settled * ready_tilt - rest * rest_tilt - 0.11 * jolt;
         let view = cam;
         let u = if matches!(act, Do::Attack | Do::Open | Do::Stir | Do::Dive | Do::Charge) && !gun && !crossbow {
             p.swing.rebound(t, wind, recover, BLOW_LANDS).unwrap_or(u)
@@ -583,8 +589,7 @@ impl Hands {
         let low = kicked * 0.10 + rest * rest_low;
         let lit = p.blade_lit_until > time && !gun;
         let (closer, lift) = ready_weapon_offset(weapon, f);
-        let shift = V(-closer * settled - 0.15 * jolt, (bx + sway.0) * k + rest * rest_side,
-            -(by + breath + sway.1 + sink) * k - low - sag + settled * lift) + draw_shift + pull(main_tight);
+        let shift = drift + V(-closer * settled - 0.15 * jolt, rest * rest_side, settled * lift - low) + draw_shift + pull(main_tight);
         let point = (weapon == p.weapon && matches!(act, Do::Attack | Do::Open | Do::Charge) && t < whole)
             .then(|| p.thrust_tip(u)).flatten();
         let bend = point.and_then(|tip| {
@@ -595,6 +600,9 @@ impl Hands {
             (by != V::default()).then(|| (root, by * (1. / (tip.0 - root).max(0.35))))
         });
         let lean = if point.is_some() { (0., 0.) } else { p.swing.lean };
+        self.returning[draw_hand.index()] = (dual && present && !away && !gun && t < whole
+            && matches!(act, Do::Attack | Do::Open | Do::Charge | Do::Stir | Do::Dive) && p.act != Act::Charge)
+            .then_some(returning::Stroke { weapon, motion: act, began: self.since, timing: (wind, recover), contact: p.swing, lean });
         let cam = &view.turned(lean.0 * goes + turn - view.swing_heading, lean.1 * goes + tilt);
         if dropped && !placing {
             let f = Figure::ArmSatchelRight;
@@ -679,32 +687,35 @@ impl Hands {
             .and_then(|weapon| self.motion.off_frame(off_hand, weapon))
         {
             let off_left = off_hand == Hand::Left;
-            let cam = &view.turned(turn, tilt);
             let f = p.gear.like(other).arm();
             let busy = if gun && act == Do::Open { smooth(u * 8.) * (1. - smooth((u - 0.76) / 0.24)) } else { 0. };
-            let low = if crate::weapon_mesh::grip::hold(f).is_some() { 0. } else { 0.14 };
-            let shift = V(-0.02, (-bx * 0.5 + sway.0) * k, -(by + breath + sway.1 + sink) * k - low - sag - 1.15 * busy) + slide + pull(self.tight[off_hand.index()]);
-            let u = idle_phase(self.still, f);
-            let drawn = floor::HandPose { f, act: Do::Idle, u, shift, left: off_left };
+            let (closer, lift) = ready_weapon_offset(other, f);
+            let returning = self.returning[off_hand.index()].filter(|stroke| stroke.weapon == other && slide == V::default())
+                .and_then(|stroke| stroke.frame(time));
+            let returning::Frame { motion, u, settled, lean } = returning.unwrap_or_default();
+            let heading = returning.map_or(0., |_| view.swing_heading);
+            let cam = &view.turned(turn + ready_turn * settled + lean.0 - heading, tilt + ready_tilt * settled + lean.1);
+            let shift = drift + V(-closer * settled, 0., lift * settled - 1.15 * busy - kicked * 0.10) + slide + pull(self.tight[off_hand.index()]);
+            let drawn = floor::HandPose { f, act: motion, u, shift, left: off_left };
             let made = p.loot.get(other);
             self.last_held[off_hand.index()] = Some(place::Seen::new(w.seated(), other, drawn, cam, made));
             let b = self.arm(f, Some(other), p, bled);
             if made.is_some() {
                 let mut parts = std::mem::take(&mut out.spare[0]);
                 if p.gear.info(other).balls > 0 {
-                    gem_matter::hands::shaped_gun(f, Do::Idle, u, gem_core::make::proportions(other, made), &mut parts);
-                } else { pose(f, Do::Idle, u, &mut parts); }
-                shape(&mut parts, other, made, Do::Idle, u, true);
+                    gem_matter::hands::shaped_gun(f, motion, u, gem_core::make::proportions(other, made), &mut parts);
+                } else { pose(f, motion, u, &mut parts); }
+                shape(&mut parts, other, made, motion, u, true);
                 out.held_as_on(f, f, b, &parts, shift, cam, 0., 0., off_left);
                 out.spare[0] = parts;
-            } else { out.held_on(f, b, Do::Idle, u, shift, cam, 0., 0., off_left); }
+            } else { out.held_on(f, b, motion, u, shift, cam, 0., 0., off_left); }
             if let (Weapon::Found, Some(k)) = (other, &p.gear.piece) {
-                let (at, to) = gem_matter::hands::grip(f, Do::Idle, u);
+                let (at, to) = gem_matter::hands::grip(f, motion, u);
                 let parts = in_grip(k.figure, k.grip, at, to, NEARER);
                 if let Some((of, b)) = self.piece(&p.gear) { out.held_as_on(f, of, b, &parts, shift, cam, 0., 0., off_left); }
             }
             let mut parts = std::mem::take(&mut out.spare[0]);
-            if let Some(head) = fitting_parts(p, other, Do::Idle, u, &mut parts) {
+            if let Some(head) = fitting_parts(p, other, motion, u, &mut parts) {
                 out.held_as_on(f, head, self.arm(head, None, p, 0), &parts, shift, cam, 0., 0., off_left);
             }
             out.spare[0] = parts;
