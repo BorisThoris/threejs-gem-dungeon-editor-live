@@ -4,7 +4,7 @@
 
 Build Gem Dungeon as an original 2.5D roguelike in a fully generated, editable world. Generate the yard, buildings, dungeon, caves, shafts, fixtures, and deposits from the seed. Every playable surface and object has a material, occupies a place, and participates in the systems that apply to that material. The player can dig through the ground and walls, open routes between levels, throw bombs, flood and drain spaces, and bring down whole rooms. Careful work should pay off in recovered materials, safer routes, and clues to further discoveries. Reckless work can bury a route, trap the player, and end a run.
 
-Start with `ARCHITECTURE.md`, `docs/ETHER.md`, `docs/ZERO.md`, `docs/TESTING.md`, and `docs/BUILDS.md`. Read the repository's handovers on world continuity, geology, masonry, water, and procedural construction. Recheck their branch tips and test results against the current worktree. Finish a complete interaction from generation through play and reload in each change.
+Start with `ARCHITECTURE.md`, `docs/ETHER.md`, `docs/ZERO.md`, `docs/TESTING.md`, and `docs/BUILDS.md`. Read the repository's handovers on world continuity, geology, masonry, water, and procedural construction. Recheck their branch tips and test results against the current worktree. Finish a complete interaction from generation through play and reload in each change. The [physical world research](ETHER-WORLD-RESEARCH.md) adds competitor evidence, design tradeoffs, and a prioritized test matrix.
 
 ## What the competition teaches us
 
