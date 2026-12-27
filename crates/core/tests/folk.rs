@@ -756,6 +756,103 @@ fn only_the_one_who_paid_for_the_road_loses_wood() {
 }
 
 #[test]
+fn orra_forges_and_extends_one_watch_coat_from_two_iron_worksites() {
+    use gem_core::locker::Locker;
+    use gem_core::secrets::Ore;
+    use gem_core::sky::Weather;
+    use gem_core::tuning::gear::WATCH_PLATES;
+    use gem_core::village_jobs::FORGE_WATCH;
+
+    let home = Home { road: true, ..Default::default() };
+    let mut w = World::above_as(7, Delver::Vagrant, 7, home, Default::default());
+    w.sky.fix(Some(Weather { hour: 10.5, warm: 14., ..Default::default() }));
+    let iron = |w: &World| w.player.craft.store.of(Stuff::Iron);
+    let offer = |w: &World| w.bench_choices().into_iter().find(|r| r.0 == FORGE_WATCH).unwrap();
+    let forge = |w: &mut World| { w.step(&Input { aim: Some(w.player.face), bench: FORGE_WATCH, ..Default::default() }); };
+    let coat = |w: &World| w.player.gear.plates.as_ref().unwrap().1.clone();
+    assert!(!offer(&w).4, "the work goes to Orra's anvil");
+
+    let (x, y) = w.worksite_at().expect("the cellar cart");
+    w.lab_stand(x, y + 1.);
+    w.player.face = -std::f32::consts::FRAC_PI_2;
+    ask(&mut w);
+    assert!(ask(&mut w).contains("iron is loose"), "{}", w.notice);
+    idle(&mut w, 180);
+    let cart = iron(&w);
+    assert_eq!(cart, 22);
+    before(&mut w, MobKind::Smith);
+    w.lab_stand(w.player.x, w.player.y);
+    assert!(ask(&mut w).contains("Orra"));
+    assert!(!offer(&w).4 && offer(&w).3.contains(&format!("{cart}/{WATCH_PLATES}")));
+    forge(&mut w);
+    assert!(w.player.gear.plates.is_none());
+    assert_eq!(iron(&w), cart);
+
+    let ore = w.floor.things.iter().find(|t| t.kind == ThingKind::Ore && t.room == land::Spot::Foothills as usize && t.n == Ore::Iron as i32).unwrap();
+    let (id, (dx, dy)) = (ore.id, ore.out());
+    w.lab_stand(ore.x + dx * 0.75, ore.y + dy * 0.75);
+    w.lab_pick();
+    w.player.face = (-dy).atan2(-dx);
+    let aim = Some(w.player.face);
+    idle(&mut w, 65);
+    for _ in 0..6 {
+        if w.floor.things[id].gone { break; }
+        w.step(&Input { aim, attack: true, ..Default::default() });
+        idle(&mut w, 65);
+    }
+    idle(&mut w, 150);
+    assert!(w.floor.things[id].gone);
+    let total = iron(&w);
+    assert_eq!(total, 37);
+
+    before(&mut w, MobKind::Smith);
+    w.lab_stand(w.player.x, w.player.y);
+    assert!(offer(&w).4, "{:?}", offer(&w));
+    forge(&mut w);
+    assert_eq!(iron(&w), total - WATCH_PLATES);
+    let first = coat(&w);
+    assert_eq!((first.worn, first.plated), (u32::from(WATCH_PLATES), u32::from(WATCH_PLATES)));
+    assert!(first.skin.iter().filter(|s| s.held).all(|s| s.stuff == Stuff::Iron && s.worth == 0.));
+    assert!(w.player.gear.armour() > 0. && w.player.gear.armour() < 0.2);
+    forge(&mut w);
+    assert_eq!(iron(&w), total - WATCH_PLATES);
+    assert_eq!(coat(&w).skin, first.skin);
+
+    w.step(&Input { low: true, aim: Some(w.player.face), ..Default::default() });
+    idle(&mut w, 24);
+    assert!(ask(&mut w).contains("patches the Watch coat"), "{}", w.notice);
+    assert_eq!(iron(&w), 0);
+    let patched = coat(&w);
+    assert_eq!(patched.worn, u32::from(total));
+    assert!(first.skin.iter().zip(&patched.skin).all(|(was, is)| !was.held || was == is));
+
+    w.finish_ahead();
+    for text in [w.checkpoint_now(), w.save_exact()] {
+        let mut back = World::resume(&text).expect("the plate positions and the payment are saved together");
+        assert_eq!(iron(&back), 0);
+        assert_eq!(coat(&back).skin, patched.skin);
+        back.lab_under();
+        let seed = back.floor.seed;
+        assert_eq!(coat(&back).skin, patched.skin);
+        back.lab_up();
+        back.lab_under();
+        assert_ne!(back.floor.seed, seed);
+        assert_eq!(coat(&back).skin, patched.skin);
+        back.audit().unwrap();
+        back.finish_ahead();
+    }
+    w.lab_stand(land::START.0, land::START.1);
+    assert!(w.locker_choices().iter().any(|(a, s)| *a == Locker::Plates && s == "Watch coat"));
+    assert!(w.use_locker(Locker::Plates));
+    let (seal, name) = w.locker_contents().into_iter().next().unwrap();
+    assert_eq!(name, "Watch coat");
+    assert!(w.use_locker(seal));
+    assert_eq!(coat(&w).skin, patched.skin);
+    println!("The cart gave {cart} iron and the prospect {}. Orra fitted {WATCH_PLATES} and patched in {} more.", total - cart, total - WATCH_PLATES);
+    w.finish_ahead();
+}
+
+#[test]
 fn orra_fits_one_quiet_watch_coat_with_salvaged_iron() {
     use gem_core::locker::Locker;
     use gem_core::tuning::gear::WATCH_IRON;

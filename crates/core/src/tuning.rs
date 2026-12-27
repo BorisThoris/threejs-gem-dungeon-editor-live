@@ -314,6 +314,8 @@ pub mod gear {
     pub const IRON_SUIT_KG: f32 = 23.;
     /// Loose grains of iron for the smaller fastenings in Orra's cut.
     pub const WATCH_IRON: u16 = 12;
+    /// Iron grains in the first chest plates Orra fits from loose stock.
+    pub const WATCH_PLATES: u16 = 32;
     /// Lamp oil spent on one bath for the held iron of a fitted coat.
     pub const WATCH_BATH_OIL: f32 = 15.;
     pub const WATCH_BATH: gem_matter::Stuff = gem_matter::Stuff::Oil;

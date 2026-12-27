@@ -130,7 +130,7 @@ impl Gear {
         Ok(())
     }
 
-    /// A line for the checkpoint, and back. A plain suit records the number of grains. A reed or worked coat records its places.
+    /// A line for the checkpoint, and back. A plain suit records the number of grains. A fitted or worked coat may record the places.
     /// The padding is not in the old number: a suit from before there was any is as whole as it was.
     pub(crate) fn to_text(&self) -> String {
         let plates = self.plates.as_ref().map_or("none".into(), |(f, b)| crate::coat_finish::checkpoint(*f, b));
@@ -285,7 +285,7 @@ pub(crate) fn coat_grain(slot: &gem_matter::Slot, was: Skin, stuff: Stuff) -> Sk
 /// Only at the counter or on rebuilding a coat from a checkpoint. No ether comes with it.
 pub(crate) fn clothe(b: &mut Body, stuff: Stuff) {
     if b.finish.matches(stuff) { return; }
-    if stuff == Stuff::Leaf && b.skin.iter().filter(|s| s.held).all(|s| s.stuff == stuff && s.worth == 0.) { return; }
+    if b.skin.iter().filter(|s| s.held).all(|s| s.stuff == stuff && s.worth == 0.) { return; }
     b.finish = Default::default();
     for i in 0..b.skin.len() {
         if !b.skin[i].held { continue; }

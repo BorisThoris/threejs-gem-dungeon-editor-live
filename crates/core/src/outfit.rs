@@ -24,11 +24,12 @@ fn extra_arm(n: u8) -> Option<Weapon> {
     match n { 21 | 29 => Some(Knife), 23 => Some(Bill), _ => None }
 }
 pub(crate) const WATCH: u8 = 2;
+pub(crate) const WATCH_NAME: &str = "Watch coat";
 pub(crate) const REED: u8 = 3;
 pub(crate) const REED_NAME: &str = "Reed mantle";
 pub(crate) const QUIET_WATCH: u8 = SUITS.len() as u8 + 1;
 pub(crate) const QUIET_NAME: &str = "Quiet Watch coat";
-pub(crate) const SUITS: [(&str, Stuff); 5] = [("Quilted jack", Stuff::Cloth), ("Watch coat", Stuff::Iron), (REED_NAME, Stuff::Leaf), ("Kiln apron", Stuff::Stone), ("Mirror harness", Stuff::Lightstone)];
+pub(crate) const SUITS: [(&str, Stuff); 5] = [("Quilted jack", Stuff::Cloth), (WATCH_NAME, Stuff::Iron), (REED_NAME, Stuff::Leaf), ("Kiln apron", Stuff::Stone), ("Mirror harness", Stuff::Lightstone)];
 impl Player {
     pub(crate) fn receive_arm(&mut self, w: Weapon) {
         self.weapons.push(w);
@@ -171,7 +172,7 @@ impl World {
         match n {
             100..=107 => self.enchant_work(n),
             108..=115 => self.work_loot(n),
-            crate::village_jobs::RESERVE..=crate::village_jobs::LAST => self.work_village_job(n),
+            crate::village_jobs::RESERVE..=crate::village_jobs::LAST | crate::village_jobs::FORGE_WATCH => self.work_village_job(n),
             31 => self.stand_guard(),
             65..=71 => self.work_fitting(n, self.trades_arms()),
             1..=11 | 72..=78 | 80..=95 => self.spell_command(n),

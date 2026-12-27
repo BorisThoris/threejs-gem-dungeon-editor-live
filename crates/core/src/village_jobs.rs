@@ -1,5 +1,8 @@
 //! A specialist keeps one paid order while this yard belongs to the run.
 
+mod forge;
+pub use forge::FORGE_WATCH;
+
 use crate::folk::{Does, PEOPLE, Turn};
 use crate::east::orders::Circuit;
 use crate::map::ThingKind;
@@ -162,9 +165,11 @@ impl World {
             };
             rows.push((n + who as u8, "Specialist work", name, note, can));
         }
+        rows.push(self.watch_forge_choice());
     }
 
     pub(crate) fn work_village_job(&mut self, n: u8) {
+        if n == FORGE_WATCH { return self.forge_watch(); }
         let (who, collect) = if n < COLLECT { ((n - RESERVE) as usize, false) } else { ((n - COLLECT) as usize, true) };
         let can = if collect { self.collect_village_job(who) } else { self.reserve_village_job(who) };
         if let Err(why) = can { return self.say(why); }

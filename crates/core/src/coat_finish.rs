@@ -1,6 +1,6 @@
 //! Orra works the grains still in a fitted coat. A patch brings its own work. Her mark belongs to the coat itself.
 
-use crate::arsenal::outfit::{QUIET_WATCH, REED, SUITS};
+use crate::arsenal::outfit::{QUIET_WATCH, REED, SUITS, WATCH};
 use crate::ether::Body;
 use crate::pack::{In, Out};
 use crate::state::{Ev, Player, World};
@@ -246,8 +246,14 @@ pub(crate) fn face(b: &Body) -> f32 {
     MIRROR_FACE * share * (temper.bites() - 1.)
 }
 
-/// A reed layer grows as it is patched. It keeps its paid places, like a worked plate keeps its treatment.
-fn exact_coat(f: Figure, b: &Body) -> bool { b.finish.any() || f == Figure::Ironhand && crate::gear::lining(f, b) == REED }
+/// A coat that grows as it is patched keeps its paid places, like a worked plate keeps its treatment.
+fn exact_coat(f: Figure, b: &Body) -> bool {
+    b.finish.any() || f == Figure::Ironhand && match crate::gear::lining(f, b) {
+        REED => true,
+        WATCH | QUIET_WATCH => b.worn < b.clad,
+        _ => false,
+    }
+}
 
 /// The short floor record used to count armour grains. Some coats also name their exact places.
 pub(crate) fn checkpoint(f: Figure, b: &Body) -> String {
