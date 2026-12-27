@@ -38,6 +38,8 @@ When you start a fresh run after paying for the signs, check the north side of t
 
 After paying for the signs, head into the western meadow. Crouch and face an adjacent square when the meadow plot prompt appears. Lay boards on dry ground that can carry them. Each square costs 138 loose wood, the same as a repair on the ravine bridge. From a board, look level to extend a landing, up to build one step higher, or down to follow the ground. Each raised square needs supported boards or ground beneath it. Face a board from the side to lift it and salvage the remaining wood. Boards that depended on it can come down too. Installed boards and their damage follow the saved yard.
 
+Strike high ground in the meadow plot with a pick to lower it by up to one step from its original grade. The cut stops where going lower would spoil a walkable edge. The removed earth falls into nearby heaps. Clear a square before cutting it.
+
 **Road orders** under **Village work** lists a builder’s errand, a route to explore and a shipment to get out, according to what is still available in the current yard. The road journal counts actual returns from below. Falling through lake ice opens an invitation to practise crossing it in a separate yard. Come back from practice and your expedition is waiting for you.
 
 After the Crown, a bell hangs outside the village lodge. Ring it to bring up the evening lanterns. During the day the prompt tells you it will wait until dusk. When a star falls, the bell marks the real landing site on the map. A star you miss stays subject to the normal nights and weather. You can ring again on a later visit.
