@@ -61,8 +61,12 @@ impl Ui {
         } else { let (refresh, back) = columns(footer); (refresh, None, back) };
         if self.button(pen, 93, refresh, "Read the board again", m.available && !m.busy) { acts.push(Action::Market(MarketAction::Refresh)); }
         if let Some(check) = check && self.button(pen, 95, check, "Check last request", m.available && !m.busy) { acts.push(Action::Market(MarketAction::Retry)); }
-        if self.button(pen, 94, back, "Back to the stone", true) || ctx.press.back {
-            if self.book.read.take().is_none() { self.close(); }
+        let in_plane = self.channel.shown && self.channel.plane.as_ref().is_some_and(|p| p.panel == Some(crate::channel::PlanePanel::Market));
+        let back_to = if in_plane && m.retrying { "Back" } else if in_plane { "Back to the Ether" } else { "Back to the stone" };
+        if self.button(pen, 94, back, back_to, true) || ctx.press.back || in_plane && ctx.press.pause {
+            let reading = self.book.read.take().is_some();
+            if in_plane { self.plane_panel(None); return self.end_window(pen); }
+            if !reading { self.close(); }
         }
         let status = room.foot(23.);
         let tabs = room.top(bh + 5.);
@@ -76,6 +80,7 @@ impl Ui {
         }
         if m.busy { pen.para(status, Al::Mid, "Waiting for the keeper…", TEXT, On::Shade); }
         else if !m.note.is_empty() { pen.para(status, Al::Mid, &m.note, PALE, On::Shade); }
+        else if !m.available { pen.para(status, Al::Mid, "The tally board is unavailable.", TEXT, On::Shade); }
         match self.book.page {
             Page::Offers => self.market_offers(pen, room, bh, &m, acts),
             Page::Write => self.market_write(pen, room, bh, &m, acts),
@@ -99,7 +104,7 @@ impl Ui {
             return;
         }
         if m.orders.is_empty() {
-            pen.line(room.top(25.), Al::Mid, "The board has no offers yet.", TEXT, On::Shade);
+            if m.available { pen.line(room.top(25.), Al::Mid, "The board has no offers yet.", TEXT, On::Shade); }
             return;
         }
         self.book.offset = self.book.offset.min((m.orders.len() - 1) / ROWS * ROWS);

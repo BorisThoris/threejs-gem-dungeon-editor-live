@@ -160,7 +160,7 @@ impl Game {
     /// In the place of `step`.
     pub(super) fn step_party(&mut self, dt: f32, hands: &Hands) {
         let Some(mut p) = self.party.take() else { return };
-        let playing = self.playing();
+        let playing = !self.in_channel() && self.playing();
         if let Some(w) = &self.world {
             if playing && self.bot.is_none() && w.player.act != Act::Dead { turn(&mut self.view, hands.look); }
             if playing && self.bot.is_none() && hands.input.use_ && w.bench_asks().is_some() { self.pending = Input::default(); self.paused = true; self.ui.open_forge(); }
@@ -203,7 +203,7 @@ impl Game {
             if crossed {
                 self.ui.channel.crossing = false;
                 self.ui.channel.waiting = false;
-                self.ui.shut_channel();
+                self.close_channel();
                 if let Some(name) = p.host_label.take() {
                     let note = if name.is_empty() { "The keeper remembers your last crossing.".into() } else { format!("Last visit · {name}'s courtyard") };
                     self.store.put("courtyard-memento", &note);

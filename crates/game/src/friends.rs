@@ -76,7 +76,7 @@ impl Friends {
                     g.ui.channel.crossing = false;
                     g.ui.channel.waiting = false;
                 }
-                g.ui.shut_channel();
+                g.close_channel();
             }
         } } }
         for t in told { match t {
@@ -99,7 +99,7 @@ impl Friends {
                 } else {
                     g.ui.channel.crossing = false;
                     g.ui.channel.waiting = false;
-                    g.ui.shut_channel();
+                    g.close_channel();
                     self.joins(desk, g, Some(to));
                 }
             }
@@ -107,7 +107,7 @@ impl Friends {
             Told::NotEntered(why) if self.target.is_some() => {
                 if !self.from_sign && matches!(why, Why::Gone) && !Self::can_cross(g) {
                     g.goes_to_title();
-                    g.ui.shut_channel();
+                    g.close_channel();
                     g.ui.show_friends();
                 }
                 self.failed(desk, g, &says(why));
@@ -170,7 +170,7 @@ impl Friends {
             self.latest_knock = Some(last.id);
             notice = Some(format!("{} is knocking at the courtyard socket.", last.name));
         }
-        if (c.public && c.shown || !c.watch.is_empty()) && !c.crossing && g.time >= self.next_courts {
+        if (c.shown && (c.public || c.plane.is_some()) || !c.watch.is_empty()) && !c.crossing && g.time >= self.next_courts {
             desk.find_courtyards();
             self.next_courts = g.time + 6.;
         }
@@ -255,7 +255,7 @@ impl Friends {
         g.ui.channel.crossing = true;
         g.ui.channel.waiting = false;
         g.ui.channel.note.clear();
-        g.ui.show_channel();
+        g.open_channel(!from_sign && g.world.as_ref().is_some_and(gem_core::World::on_courtyard));
         desk.place.enter(lobby);
     }
 

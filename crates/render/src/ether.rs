@@ -490,10 +490,18 @@ impl Ether {
         let size = match &self.vats { Some(v) if v.size != targets.size => Size::Other, Some(v) if v.div == targets.div => Size::Same, _ => Size::Anew };
         if size != Size::Same { self.vats = Some(self.vats(gpu, targets)); }
 
+        let departing = now.ui.plane.as_ref().is_some_and(|p| p.departure.is_some());
+        let in_plane = now.ui.plane.is_some() && !departing;
         let shown = Shown { screen: now.ui.screen, floor: now.world.map(|w| (w.seed, w.floor.place)) };
         if shown.floor != self.curtain.was.floor { self.world.clear(); self.glass.clear(); }
         let was = self.curtain.was;
-        let (how, begun) = self.curtain.on(shown, (now.level.pages.built, now.level.pages.bare), size, now.calm, now.dt);
+        // The delver's own crossing is already drawn in the courtyard. The plane builds none of the floor's usual stones.
+        if departing && !now.calm {
+            self.curtain.was = shown;
+            self.curtain.pour = None;
+            self.curtain.left = 0.;
+        }
+        let (how, begun) = self.curtain.on(shown, (now.level.pages.built, now.level.pages.bare && !in_plane && !departing), size, now.calm || in_plane, now.dt);
         // A fade is heard as what it stands in for.
         if let Some(how) = how { self.begun = Some((manner(was, shown, false).unwrap_or(how).kind(), how.long())); }
         if begun { self.begin(targets.size, now); }

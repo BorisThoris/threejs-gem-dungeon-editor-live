@@ -1184,3 +1184,57 @@ fn the_tally_board_confirms_the_terms_that_were_read() {
     ui.nav.focus = 87;
     assert!(ui.frame(&Ctx { press: accept, ..c }, &mut settings, &mut out).contains(&Action::Market(MarketAction::Claim { id: "one".into(), terms })));
 }
+
+#[test]
+fn the_ether_plane_takes_pointer_only_for_panels_and_crossing() {
+    use crate::channel::{PlaneHud, PlaneKind, PlaneMark, PlanePanel, PlanePicture};
+    let (atlas, _) = stage::atlas();
+    let mut ui = Ui::new(&atlas);
+    let sc = scene("hud");
+    let mut settings = sc.settings.clone();
+    let mut out = UiFrame::default();
+    let c = ctx(&sc, 640., 360.);
+    let back = Press { back: true, pause: true, ..Default::default() };
+    let picture = PlanePicture {
+        departure: None,
+        marks: vec![PlaneMark { x: 2., y: 1., kind: PlaneKind::Home, lit: true, selected: true, seed: 1 }],
+    };
+    ui.frame(&c, &mut settings, &mut out);
+    let underneath = ui.base;
+    let c = Ctx { world: None, ..c };
+    ui.channel.plane = Some(PlaneHud { picture: picture.clone(), focus: "Return to your courtyard".into(), ready: true, panel: None });
+    ui.show_channel();
+    assert!(!ui.wants_pointer());
+    ui.frame(&Ctx { device: Device::Touch, ..c }, &mut settings, &mut out);
+    assert_eq!(ui.base, underneath);
+    assert_eq!(out.plane.as_ref(), Some(&picture));
+    assert_eq!(out.screen, Screen::Channel);
+    assert!(out.pack.is_none() && out.casting.is_none());
+    for input in [Touch::Stick, Touch::Look, Touch::Use, Touch::Pause, Touch::Map] {
+        assert!(ui.touch_regions().iter().any(|r| r.what == input));
+    }
+    for panel in [PlanePanel::Directory, PlanePanel::Keeper, PlanePanel::Market] {
+        ui.plane_panel(Some(panel));
+        assert!(ui.wants_pointer());
+        ui.frame(&c, &mut settings, &mut out);
+        if panel == PlanePanel::Market {
+            assert!(ui.log.lines.iter().any(|entry| entry.2 == "The tally board is unavailable."));
+        }
+        let actions = ui.frame(&Ctx { press: back, ..c }, &mut settings, &mut out);
+        assert!(actions.iter().all(|a| !matches!(a, Action::Party(Party::ShutChannel))));
+        assert_eq!(ui.channel.plane.as_ref().and_then(|p| p.panel), None);
+        assert!(!ui.wants_pointer());
+        assert_eq!(out.plane.as_ref(), Some(&picture));
+    }
+    ui.channel.plane.as_mut().unwrap().picture.departure = Some(0.5);
+    assert!(ui.wants_pointer());
+    ui.frame(&c, &mut settings, &mut out);
+    assert_eq!(out.screen, Screen::Play);
+    ui.channel.plane.as_mut().unwrap().picture.departure = None;
+    for crossing in [false, true] {
+        ui.channel.crossing = crossing;
+        assert_eq!(ui.wants_pointer(), crossing);
+        let acts = ui.frame(&Ctx { press: back, ..c }, &mut settings, &mut out);
+        assert_eq!(acts.iter().filter(|a| **a == Action::Party(Party::ShutChannel)).count(), 1);
+    }
+}

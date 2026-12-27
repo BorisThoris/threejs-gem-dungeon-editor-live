@@ -94,7 +94,13 @@ impl Ui {
     pub fn open_locker(&mut self) { self.direct = Some(Screen::Locker); self.locker_taking = false; }
     pub fn open_outfits(&mut self) { self.direct = Some(Screen::Armory); self.selected = 20; }
     pub fn putting_on_pack(&mut self) { self.pack_exit = crate::PUT_ON; }
-    pub fn wants_pointer(&self) -> bool { !matches!(self.top(), Screen::Hud | Screen::Floor) }
+    pub fn wants_pointer(&self) -> bool {
+        match self.top() {
+            Screen::Hud | Screen::Floor => false,
+            Screen::Channel => self.channel.crossing || self.channel.plane.as_ref().is_none_or(|p| p.picture.departure.is_some() || p.panel.is_some()),
+            _ => true,
+        }
+    }
     /// A line of the shell's own, shown for a few seconds: a deed earned, a pad unplugged.
     pub fn say(&mut self, text: &str) {
         if self.toasts.iter().any(|t| t.0 == text) { return; }
@@ -135,13 +141,18 @@ impl Ui {
         let mut acts = vec![];
         out.quads.clear();
         out.socket_lit = self.channel.open;
+        if let Some(plane) = &self.channel.plane { out.plane.get_or_insert_with(Default::default).clone_from(&plane.picture); }
+        else { out.plane = None; }
+        let in_plane = self.channel.shown && out.plane.is_some();
         self.touch.clear();
-        let base = match ctx.world {
-            None => Screen::Title,
-            Some(w) => match w.phase {
-                Phase::Descend => Screen::Floor, Phase::Crossroads => Screen::Cross, Phase::Won | Phase::Lost => Screen::End,
-                Phase::Play => if ctx.paused { Screen::Pause } else { Screen::Hud },
-            },
+        let base = if in_plane { self.base } else {
+            match ctx.world {
+                None => Screen::Title,
+                Some(w) => match w.phase {
+                    Phase::Descend => Screen::Floor, Phase::Crossroads => Screen::Cross, Phase::Won | Phase::Lost => Screen::End,
+                    Phase::Play => if ctx.paused { Screen::Pause } else { Screen::Hud },
+                },
+            }
         };
         self.calm = settings.calm;
         self.pack_exit = if base == Screen::Hud && !self.calm { (self.pack_exit - ctx.dt).max(0.) } else { 0. };
@@ -149,8 +160,8 @@ impl Ui {
             if base != Screen::Hud || ctx.world.is_none_or(|w| if self.ground.guest { !w.visiting_pack(i) } else { w.open_pack() != Some(i) }) || ctx.device == Device::Pad { self.leave_pack(); }
             else { self.ground.age += ctx.dt; }
         }
-        out.pack = self.ground.bag.map(|i| (i, if self.calm { 1. } else { ease(self.ground.age / 0.43) }));
-        out.casting = ctx.world.filter(|_| base == Screen::Hud && out.pack.is_none() && self.throw_force > 0)
+        out.pack = self.ground.bag.filter(|_| !in_plane).map(|i| (i, if self.calm { 1. } else { ease(self.ground.age / 0.43) }));
+        out.casting = ctx.world.filter(|_| !in_plane && base == Screen::Hud && out.pack.is_none() && self.throw_force > 0)
             .and_then(|w| Some((w.player.at(w.throw_slot(self.raised?))?, self.throw_force)));
         if base != self.base {
             // The satchel opens from the strip; the game's own turns come from the middle.
@@ -167,7 +178,7 @@ impl Ui {
             self.arrive();
         }
         // Asked for from outside, and only now is it sure which menu it lies on. In the dungeon itself no page is opened over the player.
-        if std::mem::take(&mut self.friends.show) && self.base != Screen::Hud && self.top() != Screen::Friends { self.stack.clear(); self.open(Screen::Friends); }
+        if !in_plane && std::mem::take(&mut self.friends.show) && self.base != Screen::Hud && self.top() != Screen::Friends { self.stack.clear(); self.open(Screen::Friends); }
         if self.two.is_some() && !self.later && self.top() == Screen::Title { self.open(Screen::Which); }
         self.t += ctx.dt;
         self.black = (self.black - ctx.dt * 1.6).max(0.);
@@ -187,10 +198,11 @@ impl Ui {
             #[cfg(feature = "diagnostics")] self.nav.observe_input();
         }
 
-        if let Some(w) = ctx.world && self.base == Screen::Hud { self.draw_hud(ctx, w, settings, &mut pen, &mut out.map, &mut acts); }
+        if let Some(w) = ctx.world && self.base == Screen::Hud && !in_plane { self.draw_hud(ctx, w, settings, &mut pen, &mut out.map, &mut acts); }
         pen.layer();
         match self.top() {
             Screen::Hud => { self.channel_hint(ctx, &mut pen); if !self.channel.near { self.barter_hint(ctx, &mut pen); } }
+            Screen::Channel if in_plane => self.plane_page(ctx, settings, &mut pen, &mut acts),
             Screen::Channel => self.channel_page(ctx, &mut pen, &mut acts),
             Screen::Title => self.title(ctx, &mut pen, &mut acts),
             Screen::Choose => self.choose(ctx, &mut pen, &mut acts),
@@ -218,21 +230,22 @@ impl Ui {
             Screen::Friends if SHOP => self.friends_page(ctx, &mut pen, &mut acts),
             Screen::Guests | Screen::Today | Screen::Which | Screen::Address | Screen::Friends => {}
         }
-        if SHOP { self.friends_wait(ctx, &mut pen); }
-        if self.black > 0. { pen.rect(r(0., 0., ctx.w, ctx.h), fade(INK, smooth(self.black))); }
+        if SHOP && !in_plane { self.friends_wait(ctx, &mut pen); }
+        if self.black > 0. && !in_plane { pen.rect(r(0., 0., ctx.w, ctx.h), fade(INK, smooth(self.black))); }
         pen.layer();
         self.draw_toasts(ctx, &mut pen);
         #[cfg(any(test, feature = "diagnostics"))] { self.log = std::mem::take(&mut pen.log); }
         if let Some(at) = self.nav.pressed { self.chosen = Some(at); }
         out.focus = self.chosen.unwrap_or((ctx.w / 2., ctx.h / 2.));
         out.screen = match self.top() {
+            Screen::Channel if out.plane.as_ref().is_some_and(|p| p.departure.is_some()) => crate::Screen::Play,
             Screen::Channel => crate::Screen::Channel,
             Screen::Title | Screen::Which => crate::Screen::Title, Screen::Choose | Screen::Today | Screen::Guests | Screen::Friends | Screen::Address => crate::Screen::Choose, Screen::Deeds | Screen::Handbook => crate::Screen::Deeds, Screen::Records => crate::Screen::Records, Screen::Options => crate::Screen::Options,
             Screen::Hud => crate::Screen::Play, Screen::Satchel | Screen::Naming | Screen::Armory | Screen::Forge | Screen::Locker | Screen::Barter | Screen::Market => crate::Screen::Satchel, Screen::Chart => crate::Screen::Map, Screen::Pause | Screen::Abandon => crate::Screen::Pause,
             Screen::Floor => crate::Screen::Floor, Screen::Cross => crate::Screen::Crossroads,
             Screen::End => if ctx.world.is_some_and(|w| w.phase == Phase::Won) { crate::Screen::Won } else { crate::Screen::Lost },
         };
-        if let (Some(w), true) = (ctx.world, self.base == Screen::Hud) { out.anchors = crate::strip::anchors(ctx, w); }
+        if let (Some(w), true) = (ctx.world, self.base == Screen::Hud && !in_plane) { out.anchors = crate::strip::anchors(ctx, w); }
         acts.extend(self.nav.sounds.drain(..).map(Action::Sound));
         acts
     }

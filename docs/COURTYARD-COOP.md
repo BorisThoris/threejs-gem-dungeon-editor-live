@@ -4,6 +4,12 @@ The player seats a reusable crystal in the courtyard, finds an open friend's gol
 
 Status is tied to acceptance evidence. A task stays open if it works only with a stand-in and requires real Steam, or if a readable effect still needs a capture on the target renderer.
 
+## Walkable Ether Plane
+
+The socket leads to a local 3D plane whether or not Steam is running. On entry the camera pulls back and the delver dissolves into rising grains. Reduced motion uses a short transition. Inside, move and look as usual. Look upward or downward while moving forward to change height. Stone causeways connect the Keeper’s Stone, the Tally Board, the friends’ gallery, the open calls gallery and the home arch. Signs use the same Steam admission rules as the directory, and Back returns from a panel to the plane. Back in free exploration or the home arch ends the visit to the plane.
+
+The plane holds a local camera and a temporary scene. The solo courtyard stays at the same place and time. A hosted party continues with the keeper idle in the courtyard. Aim at a sign and press Use or click to select it. Pressing a sign or a panel action sends the request. An accepted visit reforms you at the other courtyard’s arrival stone. Canceling a crossing leaves you free to return to the courtyard you came from.
+
 ## Live crossing
 
 - [ ] **COURT-01 — Promote the live courtyard.** Move the owner's existing world into the deterministic party table on a simulation boundary. Preserve the seed, position, gear and changes already made that day. Treat the world owner, Steam lobby owner and simulation leader as distinct roles. When the party ends at home, write an owner-only save, then open it again and compare important state. Exercise orderly leave, process shutdown and host transfer. A guest's profile and inventory must never be saved as the owner's. Preserve unwritten progress through recoverable failures.
@@ -15,9 +21,11 @@ Status is tied to acceptance evidence. A task stays open if it works only with a
 
 ## Art, input and welcome
 
-- [ ] **ETHER-01 — Rune directory.** Build a short, stable set of golden signs with the friend's name, availability, intent and seats. Support mouse, keyboard and pad plus a compact list. A selection must keep its identity as results change. Show a clear empty state, distinguish full from below, and offer an on-return signal. Keep a readable route to a first Steam friend with default controls.
-- [ ] **ETHER-02 — Show the crossing from both sides.** Carry the guest into the Channel through the existing picture pour, hold a gentle strand while connecting, and run a two-sided arrival on the committed world event. Assemble the grain body and held gear from the paving, with the lamp, shadow and first footfall following the reveal. Reconnect and resync play only fresh effects. Test failed crossing, cancel, skips, calm, high contrast, lowest quality, and real GPU capture. Keep shaders in the current WebGL-compatible budget.
+- [ ] **ETHER-01 — Rune directory.** Build a short, stable set of walk-up golden signs and a directory with the friend's name, availability, intent and seats. Support mouse, keyboard and pad plus a compact list. A selection must keep its identity as results change. Show a clear empty state, distinguish full from below, and offer an on-return signal. Keep a readable route to a first Steam friend with default controls.
+- [ ] **ETHER-02 — Show the crossing from both sides.** Dissolve the delver into grains at the socket, cross into the plane, and run a two-sided arrival on the committed courtyard event. Assemble the grain body and held gear from the paving, with the lamp, shadow and first footfall following the reveal. Reconnect and resync play only fresh effects. Test failed crossing, cancel, skips, calm, high contrast, lowest quality, and real GPU capture. Keep shaders in the current WebGL-compatible budget.
 - [ ] **ETHER-03 — Public invitations.** Add separate friends, invite-only and opt-in stranger policies. Represent a stranger request as a knock with accept and decline, rate limits and mute/block support. A list or lobby advertisement cannot authorize admission. Keep invite and expedition intent attached to the correct person and session.
+
+- [x] **ETHER-04 — Walk the plane.** Enter from the courtyard, walk the galleries, gain and lose height, and use the physical rune targets. Keep settings, notes and the original yard while the player explores. Return from the keeper, directory or market panel to the same place in the plane.
 
 ## Warded inn and market
 
@@ -51,3 +59,5 @@ The first visit publishes through Steam with one regular lobby. Public knocking 
 The inn upgrade keeps existing prop indices, player position and accumulated snow. Reopening the upgraded yard does not place its furnishings again. The ledger passed simultaneous settlement, immutable terms and refunds, full-pouch collection, recovery after a lost response and database reopen, and HTTP ownership with a stand-in Steam verifier. For closed-test provisioning, see [Tally Board setup](../market/README.md#closed-test-setup).
 
 The combined Steam-feature build passed the native party, platform, session, packet and linked party targets. The focused UI cases verify both stacks in a local trade and the exact terms read before a market claim. The native market client verifies the HTTPS origin, retries after a board refresh, and clears account-specific data when the Steam account changes. Staged arrival, Channel and inn captures ran at 1920 × 1080 on the RTX 3090.
+
+The local plane test starts at the physical socket, walks the friend gallery, clicks an available rune and changes height. The original seed, position and simulation time stay intact. The UI test exercises the free view, pointer controls, market availability and panel cancellation. The native in-game capture showed the dissolve, the paths and the focused rune on an RTX 3090. On Chrome with WebGL 2 and the RTX 3090, the game resumed at the physical socket, crossed into the plane, moved, opened the directory, and returned to the same courtyard position.

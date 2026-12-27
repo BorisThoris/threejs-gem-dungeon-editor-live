@@ -206,8 +206,9 @@ impl App {
             if self.desk.covered && !covered && g.world.is_some() && by_hand { g.paused = true; self.hands.let_go(); g.lost_focus(); }
         }
         if g.settings.fullscreen != self.full { self.full = g.settings.fullscreen; window.set_fullscreen(self.full.then_some(Fullscreen::Borderless(None))); }
-        self.sound.speech(g.speech());
-        self.sound.frame(g.world.as_ref(), g.shown_view(), &g.events, g.paused, if by_hand { g.settings.volume } else { 0. }, g.settings.music, dt);
+        let (world, view, _, events) = g.picture();
+        self.sound.speech(if g.in_channel() { None } else { g.speech() });
+        self.sound.frame(world, if g.in_channel() { view } else { g.shown_view() }, events, g.paused, if by_hand { g.settings.volume } else { 0. }, g.settings.music, dt);
         (gfx.lens, gfx.shown) = (g.lens(), g.shown());
         #[cfg(target_arch = "wasm32")]
         { gfx.idle = self.still > STILL; }
@@ -219,7 +220,8 @@ impl App {
         let (render, injected) = (Instant::now(), self.recorder.injected());
         #[cfg(not(feature = "diagnostics"))]
         let injected: Option<gem_render::Frame> = None;
-        let result = injected.map_or_else(|| gfx.frame(g.world.as_ref(), g.view, g.alpha, dt, &g.events, &g.out, &g.settings), Ok);
+        let (world, view, alpha, events) = g.picture();
+        let result = injected.map_or_else(|| gfx.frame(world, view, alpha, dt, events, &g.out, &g.settings), Ok);
         #[cfg(target_arch = "wasm32")]
         if let Some(c) = &mut self.clock { c.end(); }
         let outcome = match result { Ok(f) => f, Err(e) => { fail(&e); el.exit(); return; } };
