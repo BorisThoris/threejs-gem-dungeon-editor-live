@@ -220,6 +220,7 @@ fn door_tick(r: &mut Renderer, out: &std::path::Path, seed: u32) {
     let to = w.floor.doors[0].open;
     assert!((w.time - time - DT).abs() < 1e-6, "the fixture advances one simulation tick");
     assert!((0. ..from).contains(&to), "the Timber leaf closes during the tick: {from} -> {to}");
+    assert_eq!(w.door_open_before_step(0), Some(from), "the picture uses the accepted tick");
     assert!(w.mobs[0].guards(), "the guard still holds the shield raised");
 
     std::fs::create_dir_all(out).expect("the capture directory");

@@ -19,17 +19,26 @@ fn a_leaf_at_half_a_step_fits_the_arm_and_the_shield_at_the_drawn_angle() {
     w.mobs.clear();
     w.lab_leaf(9., 7.);
     w.floor.doors[0].barred = false;
+    let was = 0.421875 - gem_core::tuning::building::DOOR_OPEN_SPEED * DT * 0.5;
+    w.floor.doors[0].open = was;
+    let mut w = World::lab_on(w.floor);
+    w.props.clear();
+    w.mobs.clear();
+    let (x, y) = w.floor.doors[0].center();
+    let x = x + 0.95;
+    (w.player.x, w.player.y, w.player.px, w.player.py) = (x, y, x, y);
+
+    let ahead = 0.5;
+    let mut glide = Glide::default();
+    glide.follow(Some(&w), 1.);
+    w.step(&Default::default());
+    let now = w.floor.doors[0].open;
+    assert!(now > was, "the hinge moved in the tick");
+    let drawn = now - (now - was) * (1. - ahead);
+    glide.follow(Some(&w), ahead);
     let id = w.lab_guard(8., 7., false);
     w.mobs[0].mode = Mode::Idle;
     w.lab_shield(Some(id));
-
-    let (was, now, ahead) = (0.375, 0.46875, 0.5);
-    let drawn = was + (now - was) * ahead;
-    let mut glide = Glide::default();
-    w.floor.doors[0].open = was;
-    glide.follow(Some(&w), 1.);
-    (w.time, w.floor.doors[0].open) = (w.time + DT, now);
-    glide.follow(Some(&w), ahead);
     let mut reference = w.clone();
     reference.floor.doors[0].open = drawn;
     let before = w.save_pack();
@@ -55,8 +64,8 @@ fn a_leaf_at_half_a_step_fits_the_arm_and_the_shield_at_the_drawn_angle() {
     'places: for along in [-0.8, -0.5, 0.] {
         for side in [-1., 1.] {
             for facing in [FRAC_PI_2, -FRAC_PI_2, 0., PI] {
-                for n in 0..10 {
-                    let at = panel + yaw(angle).go(V(side * (0.22 + n as f32 * 0.075), along, 0.));
+                for n in 0..21 {
+                    let at = panel + yaw(angle).go(V(side * (0.22 + n as f32 * 0.0375), along, 0.));
                     (m.x, m.y, m.px, m.py, m.face) = (at.0, at.1, at.0, at.1, angle + facing);
                     m.stand_in(&w, ahead, &mut endpoint, &mut spare);
                     m.stand_in(&reference, ahead, &mut expected, &mut spare);

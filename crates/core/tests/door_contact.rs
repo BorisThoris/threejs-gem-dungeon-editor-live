@@ -110,3 +110,38 @@ fn a_moth_above_the_lintel_leaves_a_lifting_leaf_clear() {
     assert_eq!(w.floor.doors[0].open, 0., "the raised part above the lintel cannot stop the leaf");
     assert_eq!((w.mobs[0].x, w.mobs[0].y, w.mobs[0].h), (x, y, DOOR_H + 0.5), "the moth stayed above the gate");
 }
+
+#[test]
+fn the_door_bracket_is_only_for_the_latest_step_here() {
+    let mut w = open_leaf(Biome::Timber);
+    assert_eq!(w.door_open_before_step(0), None);
+    step(&mut w, 1);
+    let at = w.floor.doors[0].open;
+    assert!(at < 1.);
+    assert_eq!(w.door_open_before_step(0), Some(1.));
+    step(&mut w, 1);
+    assert_eq!(w.door_open_before_step(0), Some(at));
+
+    let mut restored = World::save_unpack(&w.save_pack()).0.expect("the packed room resumes");
+    let at = w.floor.doors[0].open;
+    assert_eq!(restored.floor.doors[0].open, at);
+    assert_eq!(restored.door_open_before_step(0), None);
+    step(&mut restored, 1);
+    assert_eq!(restored.door_open_before_step(0), Some(at));
+
+    let mut edited = w.clone();
+    edited.floor.doors[0].open = 0.3;
+    assert_eq!(edited.door_open_before_step(0), None);
+
+    let mut held = w.clone();
+    held.phase = gem_core::Phase::Descend;
+    held.phase_t = 3.4;
+    let time = held.time;
+    step(&mut held, 1);
+    assert!(held.phase == gem_core::Phase::Play && held.time == time);
+    assert_eq!(held.door_open_before_step(0), None);
+
+    w.lab_lifts();
+    assert_eq!(w.floor.doors[0].open, at);
+    assert_eq!(w.door_open_before_step(0), None);
+}

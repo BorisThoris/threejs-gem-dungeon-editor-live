@@ -72,7 +72,7 @@ impl Shot<'_> {
         let (x, y) = d.center();
         let down = d.grate_until > self.world.map_or(self.time, |w| w.time);
         DoorPose {
-            open: self.glide.at(What::Door, i as u32, d.open).clamp(0., 1.),
+            open: self.world.map_or(d.open, |w| self.glide.door(w, i)).clamp(0., 1.),
             ground: self.level.ground_at(x, y),
             grate: self.glide.grate(i, down).clamp(0., 1.),
         }

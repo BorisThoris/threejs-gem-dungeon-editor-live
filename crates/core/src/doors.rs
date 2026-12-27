@@ -22,6 +22,36 @@ fn hung(f: &Floor, door: &usize) -> Option<Figure> { f.doors.get(*door).filter(|
 #[derive(Clone, Copy)]
 pub struct DoorPose { pub open: f32, pub ground: f32, pub grate: f32 }
 
+/// The accepted leaf travel in the last completed simulation step. Used only for drawing.
+#[derive(Clone, Default)]
+pub(crate) struct DoorMotion {
+    step: Option<(crate::places::Which, f32)>,
+    moved: Vec<(usize, f32, Door)>,
+}
+
+impl DoorMotion {
+    pub(crate) fn clear(&mut self) { self.step = None; self.moved.clear(); }
+
+    pub(crate) fn records(&mut self, i: usize, before: f32, door: &Door) {
+        if before != door.open { self.moved.push((i, before, door.clone())); }
+    }
+
+    pub(crate) fn ends(&mut self, which: crate::places::Which, time: f32) { self.step = Some((which, time)); }
+}
+
+impl World {
+    /// Where this leaf actually began its last accepted movement. A newly placed, repaired
+    /// or detached leaf without such a movement belongs at its current opening.
+    pub fn door_open_before_step(&self, i: usize) -> Option<f32> {
+        let motion = &self.sim.door_motion;
+        if self.phase != Phase::Play || motion.step != Some((self.floor.which(), self.time)) { return None; }
+        let (_, before, after) = &motion.moved[motion.moved.binary_search_by_key(&i, |entry| entry.0).ok()?];
+        let now = self.floor.doors.get(i)?;
+        (now.open == after.open && now.center() == after.center() && now.across == after.across
+            && now.room == after.room && now.kind == after.kind && now.broken == after.broken).then_some(*before)
+    }
+}
+
 /// What fills this doorway.
 pub fn figure(f: &Floor, d: &Door) -> Figure { if d.kind == DoorKind::Vault { Figure::DoorVault } else { Figure::DoorTimber.look(f.rooms[d.room].biome as usize) } }
 #[derive(Clone, Copy, PartialEq, Eq)]
