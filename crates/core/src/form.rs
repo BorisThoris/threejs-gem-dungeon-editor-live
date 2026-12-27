@@ -81,7 +81,7 @@ impl Form {
         let mut pin = |x: i32, y: i32| for (a, b) in [(0, 0), (1, 0), (0, 1), (1, 1)] { fixed[corner(x + a, y + b)] = true; };
         for d in f.doors.iter().filter(|d| d.kind != DoorKind::Crack) { for (x, y) in d.tiles() { pin(x, y); } }
         for t in &f.things {
-            if holds_roof(t.kind) || is_hung(t.kind) || matches!(t.kind, ThingKind::Web | ThingKind::Bars | ThingKind::Sac) { pin(t.x.floor() as i32, t.y.floor() as i32); }
+            if holds_roof(t.kind) || is_hung(t.kind) || matches!(t.kind, ThingKind::Web | ThingKind::Bars | ThingKind::Cage | ThingKind::Sac) { pin(t.x.floor() as i32, t.y.floor() as i32); }
         }
         // Steps are cut to the walls beside them.
         for i in 0..f.treads.len() { if f.treads[i] > 0 { pin(i as i32 % w, i as i32 / w); } }

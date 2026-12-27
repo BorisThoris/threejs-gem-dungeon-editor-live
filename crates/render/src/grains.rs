@@ -13,6 +13,7 @@ use crate::lens;
 use crate::state;
 use gem_core::ether::{Body, Grain, Mind};
 use gem_core::inspect::Lens;
+use gem_core::season::{leaf_life, leaf_step};
 use gem_core::{Ev, Event, tuning::DT};
 use gem_matter::{Act, Figure, GRAIN, Part, R, Slot, Stuff, V, bank, plan, pose, yaw};
 
@@ -22,7 +23,7 @@ use gem_matter::{Act, Figure, GRAIN, Part, R, Slot, Stuff, V, bank, plan, pose, 
 pub struct Dot { at: [u16; 4], rgb: [u8; 4], face: [u8; 4] }
 
 /// What a frame may hold of moving ones.
-const LIVE: usize = if cfg!(target_arch = "wasm32") { 30_000 } else { 60_000 };
+pub(crate) const LIVE: usize = if cfg!(target_arch = "wasm32") { 30_000 } else { 60_000 };
 const RIPPLE: f32 = 0.22;
 /// Nearer than this a grain in the air is drawn smaller, so that it is no bigger on the screen than it was here.
 const NEAR_EYE: f32 = 1.4;
@@ -89,7 +90,9 @@ const WAKES: u32 = 16;
 const SLIM: u32 = 20;
 /// And how its leaves are: 0 says nothing of them, and they are green; else a 127th for each step from the bud on, and one.
 const LEAF: u32 = 24;
-fn leafy(k: f32) -> u32 { if k == 1. { 0 } else { (1 + (k.clamp(0., 2.) * 127.).round() as u32) << LEAF } }
+/// How many grains across one is that has come off.
+const LEAF_FLIES: f32 = 2.2;
+fn leafy(k: f32) -> u32 { let age = leaf_step(k); if age == 127 { 0 } else { (1 + age as u32) << LEAF } }
 
 /// What lives on the card.
 struct Card { slots: Texture, rows: u32, bones: Texture, heads: Texture, skins: Texture, group: BindGroup }
@@ -143,12 +146,13 @@ const MOTE_GLOWS: u8 = 110;
 fn is_stem(s: &Slot) -> bool { s.part == 0 && !s.thin && !s.core }
 /// Of loose grains, 0 is kept however far it is, 1 up to the middle distance, 2 and 3 only near. For bodies see `gem_matter::thin`.
 fn rank(i: usize) -> u32 { (i as u32).wrapping_mul(0x9e37_79b1) >> 30 }
+fn is_petal(s: &Slot) -> bool { s.thin && s.stuff == Stuff::Petal }
 fn gloss(s: Stuff) -> u8 { s.row().gloss }
 /// Over the four bits of gloss: whether its light answers whoever is near, and how much bigger than the rest it is, in quarters.
 /// The top bit of a slot's second number, over the number of its part: a leaf or a twig, seen from both sides.
 const THIN: u32 = 1 << 31;
-/// Its last three bits: how much wider it is, in quarters; the last of them all is a needle.
-fn shape(s: &Slot) -> u32 { ((s.stuff.row().stirs > 0.) as u32) << 4 | if s.thin && s.big < 1. && s.stuff == Stuff::Leaf { 7 } else { (((s.big - 1.) * 4.).round() as u32).min(6) } << 5 }
+/// Its last three bits: how much wider it is, in quarters; the last of them all is a needle, or, without the gloss of a leaf, a petal.
+fn shape(s: &Slot) -> u32 { ((s.stuff.row().stirs > 0.) as u32) << 4 | if s.thin && s.big < 1. && s.stuff == Stuff::Leaf || is_petal(s) { 7 } else { (((s.big - 1.) * 4.).round() as u32).min(6) } << 5 }
 /// The half of a doorway's stones that stands inside the passage, a tile from its middle, lies in the plane of the walls
 /// there or a hair behind it, and would show through them in broken lines. The half towards the room stays.
 fn buried(f: Figure, s: &Slot) -> bool { f == Figure::Frame && (0.96..1.09).contains(&s.at.0.abs()) && s.at.1 < 0.02 }
@@ -436,11 +440,16 @@ impl Grains {
             let (at, room) = old.unwrap_or((self.slots.len() as u32, slots.len() as u32));
             if old.is_some() { self.sent = self.sent.min(at as usize); } else { self.slots.resize((at + room) as usize, [0; 4]); }
             let mut to = vec![0; slots.len()];
+            // Leaves and petals give off no light. That byte says when they are out.
+            let petals = gem_matter::tree::petals(f);
             for (j, &i) in order.iter().enumerate() {
                 let s = &slots[i as usize];
                 to[i as usize] = j as u32;
                 let n = s.normal;
-                self.slots[at as usize + j] = [q(s.at.0) | q(s.at.1) << 16, q(s.at.2) | (s.part as u32) << 16 | if s.thin { THIN } else { 0 }, byte(n.0) | byte(n.1) << 8 | byte(n.2) << 16 | (gloss(s.stuff) as u32 | shape(s)) << 24, s.rgb[0] as u32 | (s.rgb[1] as u32) << 8 | (s.rgb[2] as u32) << 16 | (s.glow as u32) << 24];
+                let top = if s.thin && s.stuff == Stuff::Leaf { leaf_life(s) }
+                    else if petals.contains(&(i as usize)) { gem_core::petals::lets_go(i as usize - petals.start, petals.len()) }
+                    else { s.glow };
+                self.slots[at as usize + j] = [q(s.at.0) | q(s.at.1) << 16, q(s.at.2) | (s.part as u32) << 16 | if s.thin { THIN } else { 0 }, byte(n.0) | byte(n.1) << 8 | byte(n.2) << 16 | (gloss(s.stuff) as u32 | shape(s)) << 24, s.rgb[0] as u32 | (s.rgb[1] as u32) << 8 | (s.rgb[2] as u32) << 16 | (top as u32) << 24];
             }
             let shell = slots.iter().filter(|s| !s.core).count() as u32;
             let trunk = slots.iter().filter(|s| is_stem(s)).count() as u32;
@@ -563,6 +572,8 @@ impl Grains {
             let burning = g.heat > 0.8;
             let (side, glow) = match g.mind {
                 Mind::Reel => (1., 130), Mind::Creep => (1., 26),
+                // A leaf is no crumb: it is as wide as those that still hang there.
+                _ if g.stuff == gem_matter::Stuff::Leaf && !g.pinned => (LEAF_FLIES, g.stuff.row().gleam(g.t)),
                 _ => (1., if g.pinned { 90 } else { g.stuff.row().gleam(g.t) }),
             };
             let still = g.pinned || matches!(g.mind, Mind::Lie | Mind::Reel);
@@ -787,6 +798,37 @@ fn put_box(q: &wgpu::Queue, t: &Texture, (x, y): (u32, u32), (w, h): (u32, u32),
 #[cfg(test)]
 mod tests {
     use super::*;
+    /// The picture has a petal on the bush as long as the rules have.
+    #[test]
+    fn the_shader_and_the_rules_let_petals_go_at_once() {
+        assert!(include_str!("shaders/grain.wgsl").contains(&format!("const PETAL_LASTS: i32 = {};", gem_core::tuning::season::LASTS)));
+        let mut draw = Grains::default();
+        let f = Figure::Bush;
+        draw.fig(f);
+        let fig = draw.figs[f as usize].as_ref().unwrap();
+        let range = gem_matter::tree::petals(f);
+        for (k, i) in range.clone().enumerate() {
+            let code = draw.slots[(fig.at + fig.to[i]) as usize];
+            assert_eq!(code[2] >> 29, 7);
+            assert_ne!((code[2] >> 24) & 15, 1);
+            assert_eq!(code[3] >> 24, gem_core::petals::lets_go(k, range.len()) as u32);
+        }
+    }
+    #[test]
+    fn a_leaf_keeps_its_life_when_its_slot_moves_on_the_card() {
+        let mut draw = Grains::default();
+        let f = Figure::Oak;
+        draw.fig(f);
+        let fig = draw.figs[f as usize].as_ref().unwrap();
+        let mut moved = false;
+        for (i, s) in plan(f).slots.iter().enumerate().filter(|(_, s)| s.thin && s.stuff == Stuff::Leaf) {
+            let j = fig.to[i];
+            moved |= i != j as usize;
+            let code = draw.slots[(fig.at + j) as usize];
+            assert_eq!(code[3] >> 24, leaf_life(s) as u32, "{i} moved to {j}");
+        }
+        assert!(moved);
+    }
     use gem_matter::sheet;
     /// Two surfaces in one plane fight over every pixel of it.
     #[test]
@@ -969,6 +1011,30 @@ mod tests {
         let bears = |f, stands| sways_and_bears(&Item { stands, ..item(&still(f, [3., 4., 0.], 0.), (0, 0)) }, &snow);
         assert_eq!([bears(Figure::Barrel, true), bears(Figure::Barrel, false)], [60., 0.]);
         for f in Figure::ALL.iter().copied() { let v = gem_matter::green::sways(f); assert!((0. ..0.5).contains(&v) && (bears(f, true).fract() - v).abs() < 1e-5, "{f:?}"); }
+    }
+
+    /// Damage changes the cap even if the pose stays the same. A loose piece takes only
+    /// what travelled with it, even over ground still covered in snow.
+    #[test]
+    fn snow_on_a_struck_or_moving_piece_follows_its_own_load() {
+        use gem_core::{World, glade::DELL, map::ThingKind};
+        let mut w = World::lab_glade(3, gem_core::sky::Weather { warm: -5., hour: 12., ..Default::default() });
+        let (x, y) = (DELL.0 - 5., DELL.1 - 3.);
+        let i = w.floor.add_thing(ThingKind::Crate, x, y, 0).id;
+        w.lab_snow(0., 0.6, 0.6);
+        let mut g = Grains::default();
+        g.items.push(Item { stands: true, ..item(&still(Figure::Crate, [x, y, 0.], 0.), (0, 0)) });
+        let cap = |g: &Grains, w: &World| sways_and_bears(&g.items[0], &|x, y| w.snow_over(x, y)).floor();
+        assert_eq!(cap(&g, &w), 60.);
+        w.lab_chip(i);
+        assert!(cap(&g, &w) < 60.);
+        g.items[0].stands = false;
+        g.items[0].mid.0 += 2.;
+        assert!(w.snow_over(x + 2., y) > 0.);
+        g.bears(0.42);
+        assert_eq!(cap(&g, &w), 42.);
+        g.bears(0.);
+        assert_eq!(cap(&g, &w), 0.);
     }
 
     #[test]

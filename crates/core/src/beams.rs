@@ -22,18 +22,51 @@ pub struct Spar { /// Of which side of the plan it goes along, over which line, 
     pub along: usize, pub at: i32, pub from: i32, pub to: i32, pub of: Stuff, pub thick: i32,
     /// How much of its thinnest place is left, 0 to 1, and how hot it is, as a body keeps it for a grain.
     pub left: f32, pub heat: u8, pub gone: bool, /// Where that place is, in grains from its beginning, and how much of what it lacks went up in flames.
-    pub cut: i32, pub burnt: f32,
+    pub cut: i32, pub burnt: f32, /// Whether the wall is gone that its first end lay on, and its last.
+    pub free: [bool; 2],
     /// What it lies on between its ends, by number, and where; and the tiles whose slabs lie on it.
-    on: Vec<(usize, i32)>, pub bears: Vec<usize> }
+    pub on: Vec<(usize, i32)>, pub bears: Vec<usize> }
 
 #[derive(Clone, PartialEq, Default, Debug)]
 pub struct Beams { pub room: usize, pub spars: Vec<Spar>, /// Tiles whose slabs are down.
     down: Vec<usize> }
 
-crate::pack::pack!(Spar { along, at, from, to, of, thick, left, heat, gone, cut, burnt, on, bears });
+crate::pack::pack!(Spar { along, at, from, to, of, thick, left, heat, gone, cut, burnt, free, on, bears });
 crate::pack::pack!(Beams { room, spars, down });
 
+/// Wood still attached to a bearing wall after the spar breaks. Dimensions in grains.
+/// Each two-grain strip has its own tip. The loose grains and the standing ends use the same section.
+#[derive(Clone, Copy, Debug)]
+pub struct Split { pub stub: i32, broad: i32, deep: i32, pull: i32 }
+impl Split {
+    /// Across the spar, how much further each pair of fibres reaches, and how deep it is.
+    /// The outside has fewer neighbouring fibres tying it in than the heart.
+    pub fn fibres(self) -> impl Iterator<Item = (i32, i32, i32)> {
+        (0..self.broad).step_by(2).map(move |u| {
+            let edge = (u + 1).smaller(self.broad - u - 1);
+            let held = |n: i32| (2 * edge * n + self.broad - 1) / self.broad;
+            (u, held(self.pull), held(self.deep))
+        })
+    }
+}
+
 impl Spar {
+    /// One end can stand out half as far as a span on two bearings. Solve the bending
+    /// limit in share_under for the surviving section, stopping short of the cut.
+    pub fn split(&self, end: usize) -> Option<Split> {
+        if self.of != Stuff::Wood || !self.gone || self.free[end] { return None; }
+        let wall = [self.from, self.to][end];
+        let room = (self.from + self.cut - wall).abs();
+        let span = self.on.iter().map(|(_, u)| (u - wall).abs()).filter(|n| *n > 0).min().unwrap_or(self.to - self.from);
+        let (pressed, pulled) = self.of.holds(self.heat, 0);
+        let strength = self.left * (MARGIN * pulled / self.of.holds(0, 0).1).sqrt();
+        let reach = ((span as f32 * strength * 0.5) as i32).smaller(room - 1);
+        let deep = (self.thick as f32 * self.left).round() as i32;
+        // A fibre that resists tension tears further along the timber before it breaks off.
+        let pull = (self.thick as f32 * (pulled / pressed).sqrt()).ceil() as i32;
+        let stub = reach - pull;
+        (stub > 0 && deep > 0).then_some(Split { stub, broad: self.broad(), deep, pull })
+    }
     /// How broad it is, in grains: all that are so deep are cut alike.
     pub fn broad(&self) -> i32 {
         let all = if self.of == Stuff::Wood { [JOIST, BEAM] } else { [RIB, GREAT] };
@@ -54,7 +87,7 @@ impl Beams {
         for b in stones.values() {
             let Cut::Along(k) = b.cut else { continue };
             let k = k as usize;
-            spars.push(Spar { along: k, at: (b.from[1 - k] + b.to[1 - k]) / 2, from: b.from[k], to: b.to[k], of: b.of, thick: b.thick, left: 1., heat: 0, gone: false, cut: 0, burnt: 0., on: vec![], bears: vec![] });
+            spars.push(Spar { along: k, at: (b.from[1 - k] + b.to[1 - k]) / 2, from: b.from[k], to: b.to[k], of: b.of, thick: b.thick, left: 1., heat: 0, gone: false, cut: 0, burnt: 0., free: [false; 2], on: vec![], bears: vec![] });
         }
         // How high the roof is over the grain of a line.
         let high = |along: usize, at: i32, u: i32| { let mut p = [0; 2]; (p[along], p[1 - along]) = (u.div_euclid(TILE), at.div_euclid(TILE)); f.ceil[(p[1] * f.w + p[0]) as usize] };
@@ -83,10 +116,15 @@ impl Beams {
         self.spars.iter().enumerate().filter(|(_, s)| !s.gone && p[s.along] >= s.from && p[s.along] < s.to && (p[1 - s.along] - s.at).abs() <= BEAM.0 / 2).max_by_key(|(_, s)| s.thick).map(|(k, s)| (k, p[s.along] - s.from))
     }
     /// How far it has to reach at the most from one thing it lies on to the next: as built, or now.
-    fn reach(&self, s: &Spar, now: bool) -> i32 {
-        let mut ends: Vec<i32> = s.on.iter().filter(|o| !now || !self.spars[o.0].gone).map(|o| o.1).chain([s.from, s.to]).collect();
-        ends.sort_unstable();
-        ends.windows(2).map(|w| w[1] - w[0]).max().unwrap_or(0)
+    /// An end that lies on nothing bends as one twice as long that lies on something at both. None: nothing holds it at all.
+    fn reach(&self, s: &Spar, now: bool) -> Option<i32> {
+        let free = if now { s.free } else { [false; 2] };
+        let mut on: Vec<i32> = s.on.iter().filter(|o| !now || !self.spars[o.0].gone).map(|o| o.1).chain((!free[0]).then_some(s.from)).chain((!free[1]).then_some(s.to)).collect();
+        on.sort_unstable();
+        let (first, last) = (*on.first()?, *on.last()?);
+        // It cannot stand out from one place alone, unless a wall has hold of it.
+        if first == last && first != s.from && first != s.to { return None; }
+        on.windows(2).map(|w| w[1] - w[0]).chain([2 * (first - s.from), 2 * (s.to - last)]).max()
     }
     /// How much of what it bears is asked of it. Over 1 it goes. What bends does so by the square of how far it reaches, and bears by the square of how
     /// thick it is.
@@ -102,8 +140,10 @@ impl Beams {
         let more = if n == 0 { 1. } else { sum / n as f32 };
         let (hot, cold) = (s.of.holds(s.heat, 0), s.of.holds(0, 0));
         // Wedges are only pressed. Whoever takes one away has left nothing of the rib.
+        if s.of != Stuff::Wood && s.free != [false; 2] { return f32::INFINITY; }
         if s.of != Stuff::Wood { return more * cold.0 / hot.0.larger(1e-3) / s.left / MARGIN; }
-        let further = self.reach(s, true) as f32 / self.reach(s, false).max(1) as f32;
+        let Some(now) = self.reach(s, true) else { return f32::INFINITY };
+        let further = now as f32 / self.reach(s, false).unwrap_or(1).max(1) as f32;
         more * further * further / (s.left * s.left) * cold.1 / hot.1.larger(1e-3) / MARGIN
     }
     /// What is asked too much goes, and then whatever that was too much for. Says which tiles have lost what their slabs lay on, each once.
@@ -163,6 +203,24 @@ impl World {
         let b = &mut self.building;
         b.beams[k].bared(tile, &b.fallen);
     }
+    /// The wall on that side of a tile is out: whatever lay on it with one end there has that end free. One that
+    /// lies on the line between two tiles still has the wall of the other.
+    pub(crate) fn beams_unwalled(&mut self, tile: usize, side: usize) {
+        let Some(k) = self.beams_at(tile) else { return };
+        let (f, b) = (&self.floor, &mut self.building.beams[k]);
+        // They go west, east, north, south.
+        let (at, along, end) = ([tile as i32 % f.w, tile as i32 / f.w], side / 2, side % 2);
+        let mut any = false;
+        for s in b.spars.iter_mut().filter(|s| s.along == along && !s.free[end]) {
+            if [s.from, s.to][end] != (at[along] + end as i32) * TILE { continue; }
+            let past = at[along] + [-1, 1][end];
+            let rows = [(s.at - 1).div_euclid(TILE), s.at.div_euclid(TILE)];
+            if !rows.contains(&at[1 - along]) { continue; }
+            let bare = |row: i32| { let mut p = [0; 2]; (p[along], p[1 - along]) = (past, row); f.walls.bare(p[0], p[1]) };
+            if rows.into_iter().all(bare) { s.free[end] = true; any |= !s.gone; }
+        }
+        if any { self.beams_settle(k); }
+    }
     /// What is too much for one takes it, and its slabs are the frame's from then on.
     fn beams_settle(&mut self, k: usize) {
         let room = self.building.beams[k].room as i16;
@@ -179,10 +237,34 @@ impl World {
             if self.floor.tiles[i] == Tile::Wall { continue; }
             let h = self.floor.ceil[i] - self.floor.ground[i];
             self.events.push(crate::state::Event { kind: crate::state::Ev::Groan, x: p[0], y: p[1], h, n: s.of as usize as f32 + 0.95, cells: 400, mob: None });
-            self.rain(p[0], p[1], 0.3, h, 10);
+            if s.of == Stuff::Wood { self.splinters(&s); }
+            else { self.rain(p[0], p[1], 0.3, h, 10); }
         }
         for t in falls { self.bay_unheld(t); }
     }
+    /// One grain off each torn strip, on the loose side of the break, with no salvage
+    /// value. A joist has six strips over both ends and the heavier beam eight.
+    fn splinters(&mut self, s: &Spar) {
+        use gem_matter::{GRAIN, lay};
+        for end in 0..2 {
+            let Some(split) = s.split(end) else { continue };
+            let sign = if end == 0 { 1. } else { -1. };
+            for (u, more, deep) in split.fibres() {
+                let mut at = [0.; 2];
+                at[s.along] = ([s.from, s.to][end] as f32 + sign * ((split.stub + more) as f32 + 0.5)) * GRAIN;
+                at[1 - s.along] = (s.at - s.broad() / 2 + u + 1) as f32 * GRAIN;
+                let [x, y] = at;
+                if !self.floor.tile(x, y).open() { continue; }
+                let h = self.floor.ceil_at(x, y) - self.floor.ground_at(x, y) - (deep as f32 - 0.5) * GRAIN;
+                if h <= 0. { continue; }
+                let mut v = [0.; 2];
+                v[s.along] = sign * more as f32 * GRAIN;
+                let face = lay::seen(lay::Lies { of: lay::Of::Split, high: 0., tone: 0. }, |_, _| 0.);
+                self.free(crate::ether::Grain::dust(x, y, h, (v[0], v[1], 0.), s.of, face.rgb));
+            }
+        }
+    }
+
     /// Flames that reach the beams over them eat those, the thin ones first, as they eat a wall beside them.
     pub(crate) fn beams_burn(&mut self) {
         if !self.sim.beat.is_multiple_of(BURNS_EVERY) { return; }

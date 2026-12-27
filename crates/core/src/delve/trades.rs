@@ -105,7 +105,8 @@ pub fn lay(rng: &mut Rng, p: Purpose, g: &mut Grid) -> bool {
             for y in 1..h - 1 { for x in 1..w - 1 { g.put(x, y, b':'); } }
             let (x, y) = (w / 2, h / 2);
             g.put(x, y, b'F');
-            for (dx, dy, c) in [(-3, -1, b'T'), (3, 1, b'T'), (3, -1, b'B')] { g.put(x + dx, y + dy, c); }
+            let reach = if g.shape == crate::place::Shape::Cell { 2 } else { 3 };
+            for (dx, dy, c) in [(-reach, -1, b'T'), (reach, 1, b'T'), (reach, -1, b'B')] { g.put(x + dx, y + dy, c); }
             g.put(x - 1, y + 2, b'$');
             for (x, y, c) in [(1, 1, b'C'), (w - 2, 1, b'B'), (1, h - 2, b'U')] { g.put(x, y, c); }
             g.hang = vec![b'i', b'i', b'i', b'?'];

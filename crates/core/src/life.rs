@@ -12,6 +12,7 @@ pub mod clime;
 pub mod drives;
 pub mod herd;
 pub mod kinds;
+mod roost;
 pub mod senses;
 
 use crate::state::*;

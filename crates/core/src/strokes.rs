@@ -163,6 +163,7 @@ impl World {
         }
         let linked = follow(w, self.player.arms.beat);
         let point = self.player.points_first();
+        if !point && self.catches_swing(arc) { return; }
         let sweep = (linked.is_some() || charge_room > 1) && !point;
         let cleaves = heavy && matches!(w, Greatsword | Axe);
         let wheel = w == Maul && self.player.arms.beat == 3;

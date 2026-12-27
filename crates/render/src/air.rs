@@ -63,11 +63,12 @@ impl Wants {
 
 /// The picture of the air, so much of it as `share` says, from the same lamps the light pass has had. `through`: what draws them, by how
 /// the floor's heights are written. Returns how many draws it took.
-pub fn gather(e: &mut CommandEncoder, g: &Gpu, t: &Targets, [veil, through]: [&RenderPipeline; 2], share: f32, lamps: BufferSlice, n: u32, wants: Wants) -> u32 {
+pub fn gather(e: &mut CommandEncoder, g: &Gpu, t: &Targets, [veil, through]: [&RenderPipeline; 2], share: f32, lamps: BufferSlice, n: u32, wants: Wants, only: impl Fn(&mut RenderPass)) -> u32 {
     let into = RenderPassColorAttachment { view: &t.air, depth_slice: None, resolve_target: None, ops: Operations { load: LoadOp::Clear(Color::TRANSPARENT), store: StoreOp::Store } };
     let mut p = e.begin_render_pass(&RenderPassDescriptor { label: Some("air"), color_attachments: &[Some(into)], ..Default::default() });
     p.set_bind_group(0, &g.common, &[]);
     p.set_bind_group(1, &t.to_light, &[]);
+    only(&mut p);
     let s = share as f64;
     p.set_blend_constant(Color { r: s, g: s, b: s, a: s });
     if wants.veil { p.set_pipeline(veil); p.draw(0..6, 0..1); }
@@ -121,7 +122,7 @@ mod tests {
     /// Light in the air goes with the morning and comes with the evening, a little at a time, and by day it costs nothing.
     #[test]
     fn by_day_a_lamp_is_not_seen_in_the_air_and_it_fades_before_it_is_left_out() {
-        let left = |m: u32, cloud: f32| { let d = crate::sky::day((m % 1440) as f32 / 60., cloud); glimmers(d.fill, d.light) };
+        let left = |m: u32, cloud: f32| { let d = crate::sky::day((m % 1440) as f32 / 60., cloud, 0.5); glimmers(d.fill, d.light) };
         for cloud in [0., 0.5, 1.] {
             println!("cloud {cloud}: {:?}", (0..24).map(|h| (left(h * 60, cloud) * 100.) as u32).collect::<Vec<_>>());
             assert!(left(0, cloud) > 0.8 && left(720, cloud) == 0., "under clouds of {cloud}");

@@ -45,6 +45,19 @@ fn no_ether_is_made_or_lost_whatever_is_in_the_purse() {
         assert_eq!(w.stands(1), lives > 1 || had as f32 + gems as f32 * GEM_WORTH >= ETHER_MAX - 0.01, "{had} {lives} {gems}");
     } }
 }
+/// They come down side by side under a hole, or before a wall that somebody has written on.
+#[test]
+fn whoever_lies_there_goes_before_all_else_there_is_to_do() {
+    for kind in [map::ThingKind::Writing, map::ThingKind::Stairs, map::ThingKind::Chest] {
+        let mut w = two(3, 0, 0.);
+        w.floor.add_thing(kind, 8.9, 7.5, 0);
+        w.step_party(&[Input::default(), Input::default()]);
+        let said = w.prompt.clone().expect("something to do");
+        assert!(said.ok && said.text.contains("lives"), "{kind:?}: {}", said.text);
+        uses(&mut w);
+        assert!(w.stands(1), "{kind:?}");
+    }
+}
 #[test]
 fn whoever_is_out_of_reach_or_behind_one_gets_nothing() {
     for (x, face) in [(9.5, std::f32::consts::PI), (12.5, 0.)] {

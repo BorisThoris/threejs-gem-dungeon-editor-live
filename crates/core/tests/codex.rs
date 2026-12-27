@@ -66,6 +66,10 @@ fn show(w: &mut World, l: &mut Learnt, s: Stuff, t: Trait) {
             // No fire on the floor is hot enough for it, but slag is that lies against it.
             for _ in 0..180 { if l.knows(s, t) { break; } w.lab_pour(Stuff::Slag, 9.5, 6.5); wait(w, l, 1.); }
         }
+        (Trait::Bakes, Stuff::Limestone) => {
+            // A kiln needs sustained heat. Keep slag against the stone until it calcines.
+            for _ in 0..180 { if l.knows(s, t) { break; } w.lab_pour(Stuff::Slag, 9.5, 6.5); wait(w, l, 1.); }
+        }
         (Trait::Bakes, _) => for _ in 0..40 { if l.knows(s, t) { break; } w.lab_pour(Stuff::Oil, 9.5, 5.3); w.lab_light(9.5, 5.5); wait(w, l, 2.); },
         (Trait::Melts, _) => { w.lab_light(9.5, 5.5); wait(w, l, 15.); }
         // Something it does not grow on, or it would be gone before it had lain.
@@ -120,6 +124,13 @@ fn show(w: &mut World, l: &mut Learnt, s: Stuff, t: Trait) {
                     let (y, pitch) = on(k);
                     (w.player.x, w.player.y, w.player.ready_at, w.player.charges) = (6.3, y, 0., 9);
                     play(w, l, 0.7, Input { attack: true, aim: Some(0.), pitch, ..still });
+                    return;
+                }
+                // The rock of a cave, high and low, until a blow meets the bed that was asked for.
+                Stuff::Flint | Stuff::Limestone | Stuff::Sandstone | Stuff::Slate | Stuff::Coal | Stuff::Granite => {
+                    let x = { let (rock, x, _) = World::lab_rock(s).unwrap_or_else(|| panic!("no cave has a wall of {s:?}")); *w = rock; x };
+                    if ball { w.equip(Weapon::Pistol); w.player.x = x as f32 - 1.5; }
+                    for k in 0..30 { if l.knows(s, t) { break; } (w.player.ready_at, w.player.charges) = (0., 9); play(w, l, 0.8, Input { attack: true, aim: Some(0.), pitch: if k == 0 { if ball { -0.16 } else { -0.395 } } else { 0.3 - (k % 10) as f32 * 0.1 }, ..still }); }
                     return;
                 }
                 Stuff::Iron | Stuff::Bone => { dummy(w, 9.5, 6.5, s == Stuff::Iron); (w.player.x, w.player.y) = (9.5, 6.5 + far); }
@@ -476,7 +487,7 @@ fn everybody_and_everything_there_is_has_a_page() {
         assert!(ether::parts(k) || a.organs.is_empty() && a.bleeds.is_none() && !a.hard, "{k:?} is missing from `parts`");
         for o in a.organs { assert!(all.lost.contains(&(k, o.can)), "{k:?} {:?}", o.can); }
     }
-    for s in all!(Stuff: Bone Iron Flesh Cloth Wood Stone Gold Gem Ember Ether Ash Water Blood Oil Tallow Slag Bile Ice Creeper Fungus Clinker Leaf Venom Balm Damp Wilful Lode Void Glimmer Lightstone Bark Sap Sand Gravel Earth Clay Brick Lime Quicklime Quicksilver) {
+    for s in all!(Stuff: Bone Iron Flesh Cloth Wood Stone Gold Gem Ember Ether Ash Water Blood Oil Tallow Slag Bile Ice Creeper Fungus Clinker Leaf Venom Balm Damp Wilful Lode Void Glimmer Lightstone Bark Sap Sand Gravel Earth Clay Brick Lime Quicklime Quicksilver Flint Limestone Sandstone Slate Coal Granite Fireglass Petal) {
         assert!(all.stuffs.contains(&s), "{s:?}");
         // A row of the bank that nothing is made of yet.
         if !codex::there(s) { println!("no page yet: {s:?}"); continue; }

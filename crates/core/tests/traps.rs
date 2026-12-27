@@ -291,9 +291,12 @@ fn a_heap_of_iron_or_a_suit_of_it_jams_it_and_crumbs_do_not() {
 #[test]
 fn a_false_flag_that_is_filled_in_is_floor() {
     let (mut w, i) = room(ThingKind::Flag);
+    let covered = w.floor.bare_at(AT.0, AT.1);
     before(&mut w, Weapon::Sword);
     blow(&mut w, DOWN);
     assert_eq!(w.floor.things[i].state, 2, "a blow brings its cover down");
+    let pit = w.floor.bare_at(AT.0, AT.1);
+    assert!((covered - pit - gem_core::traps::FLAG_DEPTH).abs() < 0.001);
     put(&mut w, 3.5, 10.5);
     heap(&mut w, Stuff::Stone, AT.0, AT.1, 60);
     pin(&mut w, 1., Ev::Kill);
@@ -301,6 +304,27 @@ fn a_false_flag_that_is_filled_in_is_floor() {
     assert_eq!(pin(&mut w, 5., Ev::TrapJams), 1);
     assert!(!dead(&w, g));
 }
+#[test]
+fn the_recess_left_by_a_flag_survives_an_exact_save() {
+    let mut w = World::new(5, gem_core::data::Delver::ALL[0]);
+    w.mobs.clear();
+    let (x, y) = (w.player.x.floor() + 0.5, w.player.y.floor() + 0.5);
+    w.lab_stand(x, y);
+    let at = w.floor.bare_at(x, y);
+    let room = w.floor.room_of(x, y) as usize;
+    let id = w.floor.add_thing(ThingKind::Flag, x, y, room).id;
+    w.player.safe_until = w.time + 20.;
+    for _ in 0..180 {
+        w.step(&Input::default());
+        if w.floor.things[id].state >= 2 { break; }
+    }
+    let lower = w.floor.bare_at(x, y);
+    assert!((at - lower - gem_core::traps::FLAG_DEPTH).abs() < 0.001);
+    let restored = World::resume(&w.save_exact()).expect("the same broken cover");
+    assert_eq!(restored.floor.bare_at(x, y), lower);
+    assert_eq!(restored.floor.things[id].state, 2);
+}
+
 #[test]
 fn ice_holds_it_and_a_thaw_lets_it_go() {
     for kind in [ThingKind::Spikes, ThingKind::Dart] {
@@ -506,8 +530,8 @@ fn every_trap_on_a_real_floor_can_be_dealt_with_in_two_ways() {
             }).collect()
         };
         let bare = stood(&mut whole.clone());
-        // A bow can fire powder. As with the bombs below, let the broken bow and the roof land
-        // before putting anyone there to find out whether the plate still fires.
+        // Stone fires the bows too. After the last fuse burns, falling counterweights and broken bows
+        // can still strike a guard on a different plate. Let them land as in the bomb trial.
         let stone = { let mut w = whole.clone(); for t in &traps { heap(&mut w, Stuff::Stone, t.1, t.2, 60); } pin(&mut w, 2. + tuning::BOMB_FUSE, Ev::Kill); settle(&mut w); hangs_still(&mut w); stood(&mut w) };
         // A bomb fells pillars too: nobody is set down until those have landed.
         let bomb = { let mut w = whole.clone(); for t in &traps { w.lab_bomb(t.1 + 0.2, t.2); } pin(&mut w, 4.5, Ev::Boom); settle(&mut w); hangs_still(&mut w); let up = stood(&mut w); traps.iter().zip(up).map(|(t, up)| up && w.floor.things[t.0].state == DEAD).collect::<Vec<_>>() };

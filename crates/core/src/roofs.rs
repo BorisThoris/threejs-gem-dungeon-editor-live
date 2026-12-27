@@ -62,7 +62,7 @@ impl Roofs {
 impl Floor {
     fn mid(&self, tile: usize) -> (f32, f32) { ((tile as i32 % self.w) as f32 + 0.5, (tile as i32 / self.w) as f32 + 0.5) }
     /// How high the outside of what is over a tile is, if there is anything.
-    fn outside(&self, i: usize) -> Option<f32> { if !self.tiles[i].open() { Some(self.ceil[i]) } else if self.ceil[i] < crate::land::SKY { Some(self.over[i]) } else { None } }
+    pub(crate) fn outside(&self, i: usize) -> Option<f32> { if !self.tiles[i].open() { Some(self.ceil[i]) } else if self.ceil[i] < crate::land::SKY { Some(self.over[i]) } else { None } }
     /// How steep the top over a tile is, in tiles down for one along, and which way down. What stands level beside a drop is level.
     pub fn pitch(&self, i: usize) -> (f32, (i32, i32)) {
         let w = self.w as usize;
@@ -184,6 +184,7 @@ impl World {
         if !self.sky.on || self.sky.over(tile) || self.floor.soil.get(tile) != Some(&crate::land::Soil::Built) { return; }
         let from = self.floor.outside(tile).unwrap_or(0.);
         self.floor.ceil[tile] = crate::land::SKY;
+        self.floor.over[tile] = 0.;
         self.floor.opened.push(tile);
         self.sky.opens(tile);
         self.snow.opens(tile, self.floor.w);

@@ -31,6 +31,7 @@ pub mod thin;
 pub mod palette;
 pub mod parcel;
 pub mod props;
+pub mod plates;
 pub mod rig;
 pub mod ring;
 pub mod same;
@@ -51,9 +52,14 @@ pub mod elder;
 pub mod garden;
 mod holds;
 pub mod machines;
+mod caldera;
+mod icehouse;
+mod gullet;
+mod adrift;
 pub mod roots;
 pub mod joint;
 pub mod lay;
+pub mod mat;
 pub mod light;
 mod cases;
 mod wonders;
@@ -120,6 +126,21 @@ pub enum Stuff { Bone, Iron, Flesh, Cloth, Wood, Stone, Gold, Gem, Ember, Ether,
     Lime,
     Quicklime,
     Quicksilver,
+    /// What the ground is, under the soil: see `layers` in the core. Hard knots in the chalk, that fly apart when they are struck.
+    Flint,
+    /// Water eats caverns out of it, and a long fire burns it to quicklime.
+    Limestone,
+    /// Sand that holds together until it is struck.
+    Sandstone,
+    /// It splits in sheets.
+    Slate,
+    /// It takes fire, where any of it is left whole.
+    Coal,
+    /// The hardest and the deepest.
+    Granite,
+    Fireglass,
+    /// A grain of hawthorn blossom.
+    Petal,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Hash)]
@@ -188,7 +209,7 @@ impl Part {
 macro_rules! figures {
     ($($(#[$m:meta])* $v:ident)+) => {
         #[derive(Clone, Copy, PartialEq, Eq, Debug, Hash)]
-        #[repr(u8)]
+        #[repr(u16)]
         pub enum Figure { $($(#[$m])* $v),+ }
         impl Figure {
             pub const ALL: &'static [Figure] = &[$(Figure::$v),+];
@@ -313,7 +334,23 @@ figures! {
     OwnLimbs
     ThrowingStar
     ArmCrossbow WCrossbow CrossbowBolt
+    Hatch
+    /// `Open`: how far round its wheels are.
+    Cart
+    /// A stone arch round the way in to a stair.
+    StairArch
+    /// The moving pan and its iron face. The face's Open pose selects one of ten cuts.
+    PuzzlePlate PlateFace
+    Vent Bulge Shard
+    Icefast Sunk
+    Gland Rind DoorFlesh
+    Lode
+    /// An addressable volume for grains detached from a laid roof.
+    RoofTile
 }
+/// The dimensions fix the saved address layout of detached roof grains.
+pub const ROOF_TILE_SIDE: usize = 24;
+pub const ROOF_TILE_LAYERS: usize = 12;
 impl Figure {
     /// A piece that can be lifted by itself, even when it has lost its head.
     pub fn is_tool(self) -> bool { use Figure::*; matches!(self, WSword | WSpear | WAxe | WPick | WMaul | WGreatsword | WBill | WKnife | WStaff | WFlail | WBow | WCrossbow) }
@@ -385,6 +422,11 @@ pub fn figure(m: &mut sdf::Model, f: Figure, act: Act, t: f32) {
         Wisp => vermin::wisp(m, t),
         Vagrant | Robber | Ratcatcher | Courier | Pilgrim => delvers::build(m, f, act, t),
         OwnLimbs => delvers::build(m, moves::own_class(), act, t),
+        Lode => adrift::build(m, f, act, t),
+        Gland | Rind | DoorFlesh => gullet::build(m, f, act, t),
+        Icefast | Sunk => icehouse::build(m, f, act, t),
+        Vent | Bulge | Shard => caldera::build(m, f, act, t),
+        StairArch => doors::arch(m),
         DoorTimber | DoorStone | DoorMoss | DoorCistern | DoorEmber | DoorBone | DoorVault | Bars | Grate | Frame => doors::build(m, f),
         ArmLantern | ArmSword | ArmSpear | ArmAxe | ArmPistol | ArmBlunderbuss | LegKick => { m.within(hands::place(f), R::ID, |m| hands::build(m, f, act, t)); }
         ArmMaul | ArmGreatsword | ArmBill | ArmKnife | ArmPick | ArmStaff | ArmFlail | ArmBow | ArmBailiff | ArmSurveyor | ArmRam | ArmCaster => { m.within(hands::place(f), R::ID, |m| hands::build(m, f, act, t)); }
@@ -405,10 +447,11 @@ pub fn figure(m: &mut sdf::Model, f: Figure, act: Act, t: f32) {
         Snowball => { m.put(palette::mt(palette::SNOW, 0.6).of(Stuff::Ice), sdf::orb(0.085), V(0., 0., 0.085)); }
         OreIron | OreGold | OreCrystal | Glim => ores::build(m, f),
         Block => holds::stones(m),
+        RoofTile => {},
         Smith | Lamplighter | Watcher | Outfitter => folk::build(m, f, act, t),
         RootGreat | Root | Rootlet | Vine => roots::build(m, f),
         Sluice | Post | Lamp | Cleat | Boards | Slab | Lamppost | Hook | HookLamp | Rope | RopeUp | RopeShort | CleatBare => holds::build(m, f, act, t),
-        Wallbow | Sinker | Line | LineBend | Lever | LineTee | Chime | Pipe | Roundstone => machines::build(m, f, act, t),
+        Wallbow | Sinker | Line | LineBend | Lever | LineTee | Chime | Pipe | Roundstone | Hatch | Cart => machines::build(m, f, act, t),
         Pendulum => pendulum::build(m, f, act, t),
         CageIron | CageWood | CageIce | Pan | Chain => bars::build(m, f, act, t),
         Coffer | Strongbox | Tomb => cases::build(m, f, act, t),
@@ -454,7 +497,7 @@ pub fn all_made() -> bool { Figure::ALL.iter().copied().all(is_made) }
 
 /// What the title shows, and what every run needs in its first moments: these are built before the rest.
 pub const FIRST: &[Figure] = { use Figure::*; &[
-    ArmLantern, ArmSword, Warden, DoorTimber, DoorMoss, DoorStone, DoorBone, Banner, Barrel, Crate, Torch, Shelf, Table, Web, Urn, Brazier, Chest, Spikes, Plate, Pillar, Lectern, Statue, Plinth, Frame, Sac,
+    ArmLantern, ArmSword, StairArch, Warden, DoorTimber, DoorMoss, DoorStone, DoorBone, Banner, Barrel, Crate, Torch, Shelf, Table, Web, Urn, Brazier, Chest, Spikes, Plate, Pillar, Lectern, Statue, Plinth, Frame, Sac,
     Rubble0, Rubble1, Rubble2, Rubble3, Bones0, Bones1, Bones2, Bones3, Mushroom0, Mushroom1, Mushroom2, Mushroom3, Gem, Bonehand, Rat, Moth, Bat, Louse, Stoat,
 ] };
 /// Every figure once, in the order they are wanted.

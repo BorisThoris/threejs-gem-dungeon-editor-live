@@ -14,7 +14,8 @@ fn a_roof_nobody_touched_stays_up() {
     for way in [Way::Joists, Way::Ribs, Way::Vault] {
         let all = rooms(way);
         println!("{way:?}: {} rooms, {} lengths", all.len(), all.iter().map(|b| b.1.spars.len()).sum::<usize>());
-        if gem_asked::all("how many there are of all the seeds") { assert!(all.len() > 10); }
+        assert!(!all.is_empty());
+        if gem_asked::all("how many rooms there are of all the seeds") { assert!(all.len() > 10); }
         for (_, mut b) in all { assert_eq!(b.settles(), Vec::<usize>::new()); }
     }
 }
@@ -60,20 +61,30 @@ fn without_the_beam_under_them_joists_reach_too_far() {
         more += (c.spars.iter().filter(|s| s.gone).count() > 1) as i32;
     } }
     println!("{more} beams took joists along");
+    assert!(more > 0);
     if gem_asked::all("how many there are of all the seeds") { assert!(more > 3); }
 }
 #[test]
 fn a_rib_without_a_wedge_is_none() {
-    let (_, b) = rooms(Way::Vault).swap_remove(0);
-    let k = b.spars.iter().position(|s| !s.bears.is_empty()).unwrap();
-    assert_eq!(b.spars[k].of, Stuff::Stone);
+    // Vault ribs can also be bone. Exercise the stone wedge specifically.
+    let (b, k, p) = rooms(Way::Vault).into_iter().find_map(|(_, b)| {
+        let (k, p) = b.spars.iter().enumerate().find_map(|(k, s)| {
+            if s.of != Stuff::Stone || s.bears.is_empty() { return None; }
+            let mut p = [0; 2];
+            (p[s.along], p[1 - s.along]) = (s.from + 1, s.at);
+            // The first wedge must be uncovered by a crossing rib or kerb.
+            let clear = b.spars.iter().enumerate().all(|(i, other)| i == k ||
+                !(other.from..other.to).contains(&p[other.along]) ||
+                (p[1 - other.along] - other.at).abs() > other.broad() / 2);
+            clear.then_some((k, p))
+        })?;
+        Some((b, k, p))
+    }).expect("an exposed load-bearing stone rib");
+    assert_eq!(b.over(p[0], p[1]), Some((k, 1)));
     let mut c = b.clone();
     c.spars[k].left = 0.;
     assert_eq!(c.settles(), b.spars[k].bears);
-    let s = &b.spars[k];
-    let mut p = [0; 2];
-    (p[s.along], p[1 - s.along]) = (s.from + 1, s.at);
-    assert_eq!(b.over(p[0], p[1]), Some((k, 1)));
+    assert_eq!(c.over(p[0], p[1]), None);
 }
 
 /// A real room with a roof of that kind, and one of the lengths over it that has slabs on it and nothing across.
@@ -178,4 +189,71 @@ fn a_joist_breaks_where_it_was_hewn_and_one_without_slabs_is_down_with_them() {
     // The others are as long as they were built, though some of the roof is not there any more.
     let whole = Beams::of(&under(Way::Joists).0.floor, r);
     assert_eq!(w.building.beams[0].spars.iter().map(|s| (s.from, s.to)).collect::<Vec<_>>(), whole.spars.iter().map(|s| (s.from, s.to)).collect::<Vec<_>>());
+}
+
+/// A joist whose wall is gone stands out from the next thing it lies on, and if that is far it is too much for it. A rib leans on both or falls.
+#[test]
+fn a_joist_with_one_end_free_bears_less() {
+    let (mut n, mut falls) = (0, 0);
+    for way in [Way::Joists, Way::Ribs] { for (_, b) in rooms(way) { for k in 0..b.spars.len() {
+        let mut c = b.clone();
+        c.spars[k].free[0] = true;
+        assert!(c.share(k) > b.share(k) * 1.5 || !b.spars[k].on.is_empty(), "{:?}", b.spars[k]);
+        assert!(c.share(k) >= b.share(k));
+        if b.spars[k].of != Stuff::Wood { assert!(c.share(k) > 1.); }
+        c.spars[k].free = [true; 2];
+        if b.spars[k].on.len() < 2 { assert!(c.share(k) > 1., "it hangs in the air"); }
+        (n, falls) = (n + 1, falls + (c.share(k) > 1.) as i32);
+    } } }
+    println!("{n} lengths, {falls} come down with both ends free");
+    assert!(n > 100);
+}
+
+/// The wall is taken out stone by stone, and what lay on it knows: a joist on the line between two tiles when both are out, and no other.
+#[test]
+fn whatever_lay_on_a_wall_that_is_out_has_a_free_end() {
+    use gem_core::map::Biome;
+    let free = |tiles: &[i32]| {
+        let mut w = World::lab_walls(5, Biome::Stone, 1);
+        for x in tiles { w.lab_blocks_out(*x, 1, -1., 9.); }
+        for _ in 0..360 { w.player.lives = 9; w.step(&Input::default()); }
+        w.audit().unwrap();
+        w.building.beams.iter().flat_map(|b| &b.spars).filter(|s| s.free != [false; 2]).map(|s| (s.along, s.at, s.from, s.free)).collect::<Vec<_>>()
+    };
+    let (one, two) = (free(&[3]), free(&[3, 4]));
+    println!("free ends with one tile out: {one:?}, with both: {two:?}");
+    assert!(one.is_empty(), "{one:?}");
+    assert_eq!(two, [(1, 4 * TILE, 2 * TILE, [true, false])]);
+}
+
+/// A wood fracture emits a grain from the loose side of each torn strip. It cannot
+/// produce masonry or salvage, or leave fibres joined to a missing bearing.
+#[test]
+fn the_splinters_come_from_the_ends_of_the_broken_joist() {
+    let (mut w, room, k) = under(Way::Joists);
+    let s = Beams::of(&w.floor, room).spars[k].clone();
+    let (x, y) = mid(&s);
+    let before = w.grains.len();
+    assert!(w.beam_worn(x, y, 1.4));
+    let broken = &w.building.beams[0].spars[k];
+    assert!(broken.gone);
+    let chips = &w.grains[before..];
+    let mut count = 0;
+    for end in 0..2 {
+        let split = broken.split(end).unwrap();
+        for (u, more, _) in split.fibres() {
+            let at = if end == 0 { s.from + split.stub + more } else { s.to - split.stub - more - 1 };
+            assert!(chips.iter().any(|g| {
+                let p = [g.x, g.y].map(|v| (v * TILE as f32).round() as i32);
+                g.stuff == Stuff::Wood && g.worth == 0. && g.h > 0. &&
+                    ([g.x, g.y][s.along] * TILE as f32 - at as f32 - 0.5).abs() < 0.001 &&
+                    p[1 - s.along] == s.at - s.broad() / 2 + u + 1
+            }), "no chip at {end}/{at} across {u} of {broken:?}");
+            count += 1;
+        }
+    }
+    assert!((1..=8).contains(&count));
+    let mut unseated = broken.clone();
+    unseated.free[0] = true;
+    assert!(unseated.split(0).is_none() && unseated.split(1).is_some());
 }

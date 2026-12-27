@@ -203,7 +203,8 @@ impl App {
         }
         if g.settings.fullscreen != self.full { self.full = g.settings.fullscreen; window.set_fullscreen(self.full.then_some(Fullscreen::Borderless(None))); }
         self.sound.speech(g.speech());
-        self.sound.frame(g.world.as_ref(), g.shown_view(), &g.events, g.paused, if by_hand { g.settings.volume } else { 0. }, g.settings.music, dt);
+        if !g.far.is_empty() { g.far.extend_from_slice(&g.events); }
+        self.sound.frame(g.world.as_ref(), g.shown_view(), if g.far.is_empty() { &g.events } else { &g.far }, g.paused, if by_hand { g.settings.volume } else { 0. }, g.settings.music, dt);
         (gfx.lens, gfx.shown) = (g.lens(), g.shown());
         #[cfg(target_arch = "wasm32")]
         { gfx.idle = self.still > STILL; }
@@ -215,7 +216,7 @@ impl App {
         let (render, injected) = (Instant::now(), self.recorder.injected());
         #[cfg(not(feature = "diagnostics"))]
         let injected: Option<gem_render::Frame> = None;
-        let result = injected.map_or_else(|| gfx.frame(g.world.as_ref(), g.view, g.alpha, dt, &g.events, &g.out, &g.settings), Ok);
+        let result = injected.map_or_else(|| gfx.frame_all(g.world.as_mut(), g.view, g.alpha, dt, &g.events, &g.out, &g.settings), Ok);
         #[cfg(target_arch = "wasm32")]
         if let Some(c) = &mut self.clock { c.end(); }
         let outcome = match result { Ok(f) => f, Err(e) => { fail(&e); el.exit(); return; } };
@@ -550,6 +551,9 @@ pub fn run() {
     if flag("inspect").is_some() { game.inspect(true); }
     // Runs begin in the yard above. `--dungeon`: on the first floor, as a run that plays by itself does unless `--yard` is asked for.
     game.hub = if auto.is_some() { flag("yard").is_some() || flag("in").as_deref() == Some("yard") } else { flag("dungeon").is_none() };
+    // Native yard runs have a linked dungeon. Web and mobile stay opt-in pending frame timings.
+    // Keep the unlinked dungeon for comparisons and let an explicit opt-out win on every platform.
+    game.breaks = (game.hub && gem_core::tuning::links::BREAKS || flag("breaks").is_some()) && flag("no-breaks").is_none();
     #[cfg(target_arch = "wasm32")]
     { game.signs = 2; }
     let room = flag("lab-room").and_then(|s| gem_core::scene::Place::named(&s));

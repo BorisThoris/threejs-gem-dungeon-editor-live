@@ -49,6 +49,7 @@ fn of(k: LightKind) -> Of {
         LightKind::Moth => Of::Grains(Figure::Moth, 2.),
         LightKind::Font => Of::Grains(Figure::Font, 4.),
         LightKind::Sac => Of::Cold(Stuff::Bile, 3.4),
+        LightKind::Heart => Of::Cold(Stuff::Blood, 3.6),
         LightKind::Glim => Of::Grains(Figure::Glim, 4.2),
         LightKind::Glow => Of::Cold(Stuff::Fungus, 2.6),
         LightKind::Day => Of::Sky,

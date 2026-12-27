@@ -2,9 +2,11 @@
 //! Straight on it is as strong as it was ever said to be, round a corner it comes from the corner and has lost some there, and behind a
 //! wall there is nothing. What it moves or breaks asks this; what comes of it follows from the weight and the strength of each.
 
-use gem_matter::same::Same;
+use gem_matter::same::{Alike, Same};
+use crate::map::{SOLID, ThingKind, Tile};
 use crate::state::*;
-use crate::tuning::shove::{CORNER, NEAR};
+use crate::tuning::shove::{CORNER, FLOOR_BITE, NEAR, ROOF_BITE, ROOF_REACH};
+use gem_matter::Stuff;
 
 /// One tile it gets to: the last corner on the way there, how far that is and what is left of it from there on.
 #[derive(Clone, Copy, Debug)]
@@ -18,6 +20,112 @@ pub struct Shove { /// Where it went off.
 pub struct Push { pub hard: f32, pub way: (f32, f32) }
 
 impl World {
+    /// Break what is close enough to the pressure at the floor or roof, through the same cuts a pick makes.
+    pub(crate) fn blast_terrain(&mut self, push: &Shove, height: f32, nearby: crate::links::NearbyFloors<'_>) {
+        let middle = self.floor.idx(push.at.0, push.at.1);
+        let width = self.floor.w as usize;
+        let stone = crate::masonry::stands(Stuff::Stone);
+        for q in &push.felt {
+            let i = q.tile as usize;
+            if q.ends { continue; }
+            let (x, y) = if i == middle { push.at } else { ((i % width) as f32 + 0.5, (i / width) as f32 + 0.5) };
+            let pressure = push.pressure(q, x, y);
+            if pressure <= 0. { continue; }
+            let floor = self.floor.ground_at(x, y);
+            let roof = self.floor.ceil_at(x, y);
+            if self.floor.tiles[i] == Tile::Floor && !self.floor.is_land() && (self.floor.walls.paving_gone(i) || self.soil_bed(i).is_none())
+                && !self.floor.deck_shields(i, height, floor) {
+                let slab = self.floor.things.iter().find(|t| t.kind == ThingKind::Slab && !t.gone && self.floor.idx(t.x, t.y) == i);
+                // The old thin stones already felt the full blast.
+                if slab.is_none_or(crate::ground::dug) {
+                    let left = (pressure - (floor - height).abs() / push.reach()).larger(0.);
+                    if left > 0. {
+                        let of = self.floor_impact_stuff(x, y, self.underfoot(x, y).stuff);
+                        let by = (FLOOR_BITE * left * left * stone / crate::masonry::blast_stands(of)).smaller(FLOOR_BITE);
+                        let _ = self.floor_bitten(i, by, nearby);
+                    }
+                }
+            }
+            if self.floor.tiles[i].open() && (self.breaks() || !crate::picks::shuts(&self.floor, i)) {
+                let left = (pressure - (roof - height).abs() / ROOF_REACH).larger(0.);
+                if left <= 0. || self.floor.deck_shields(i, height, roof) { continue; }
+                let beam = self.beam_over(x, y).map(|b| b.0);
+                let laid = beam.or_else(|| self.floor.paving_stuff(x, y, true));
+                let cave = if laid.is_none() { self.cave_roof_stuff(i, nearby) } else { None };
+                let of = laid.or(cave).unwrap_or_else(|| self.floor.faced(i));
+                let by = (ROOF_BITE * left * stone / crate::masonry::blast_stands(of)).smaller(ROOF_BITE);
+                if beam.is_some() { self.beam_worn(x, y, by); }
+                else if cave.is_some() { self.cave_roof_bitten(i, by); }
+                else { self.bay_worn(i, by); }
+            }
+        }
+        self.blast_paving(push, height, stone);
+        self.blast_soil(push, height, stone, nearby);
+    }
+
+    /// Cut exposed ground along the pressure path and throw the spoil to its rim.
+    fn blast_soil(&mut self, push: &Shove, height: f32, stone: f32, nearby: crate::links::NearbyFloors<'_>) {
+        if !self.floor.is_land() && self.depth != crate::tuning::FLOORS { return; }
+        let width = self.floor.w;
+        let middle = self.floor.idx(push.at.0, push.at.1);
+        let mut cuts = Vec::new();
+        let mut rim = Vec::new();
+        for q in &push.felt {
+            let at = q.tile as usize;
+            if q.ends || self.floor.tiles[at] != Tile::Floor || self.floor.flags[at] & SOLID != 0 { continue; }
+            let tile = (q.tile % width, q.tile / width);
+            let (x, y) = if at == middle { push.at } else { (tile.0 as f32 + 0.5, tile.1 as f32 + 0.5) };
+            if let Some(bed) = self.soil_exposed(at) {
+                let pressure = (1. - q.far / push.reach) * q.left;
+                let work = (pressure - (self.floor.ground_at(x, y) - height).abs() / push.reach).larger(0.);
+                let of = self.floor_impact_stuff(x, y, bed);
+                let cut = (FLOOR_BITE * work * work * stone / crate::masonry::blast_stands(of)).smaller(FLOOR_BITE * work);
+                if cut >= gem_matter::GRAIN / 4. { cuts.push((at, cut)); continue; }
+            }
+            if self.floor.door_at[at] < 0 && self.floor.deck_over(at).is_none() {
+                rim.extend(self.pools.tile(tile.0, tile.1));
+            }
+        }
+        if cuts.is_empty() || rim.is_empty() { return; }
+        for (at, cut) in cuts {
+            if self.links().hole_at(self.floor.place, (at as i32 % width) as f32 + 0.5, (at as i32 / width) as f32 + 0.5) { continue; }
+            let _ = self.soil_bitten_into(at, cut, nearby, &rim);
+        }
+        self.mounds_lie();
+    }
+
+    /// Sample the blast in the grains it can reach, including diagonal tiles and the far side of the nearest step.
+    fn blast_paving(&mut self, push: &Shove, height: f32, stone: f32) {
+        let mut splinters = self.splinter_room();
+        let mut spoils = Vec::new();
+        let roof_reach = ROOF_REACH * (push.reach / crate::tuning::BOMB_RADIUS).clamp(0.75, 2.);
+        for q in &push.felt {
+            let i = q.tile as usize;
+            if q.ends || self.floor.tiles[i] != Tile::Floor { continue; }
+            let (x, y) = (q.tile % self.floor.w, q.tile / self.floor.w);
+            let px = q.from.0.clamp(x as f32 + 0.001, x as f32 + 0.999);
+            let py = q.from.1.clamp(y as f32 + 0.001, y as f32 + 0.999);
+            let strongest = push.pressure(q, px, py);
+            let (cx, cy) = (x as f32 + 0.5, y as f32 + 0.5);
+            let angle = (cy - q.from.1).arctangent2(cx - q.from.0);
+            for roof in [false, true] {
+                let surface = if roof { self.floor.ceil[i] } else { self.floor.ground[i] };
+                let off = (surface - height).abs() / if roof { roof_reach } else { push.reach };
+                if strongest - off < 0.12 || self.floor.deck_shields(i, height, surface) { continue; }
+                let work = |u: i32, v: i32, of: Stuff| {
+                    let [a, b] = [u, v].map(|n| (n as f32 + 0.5) * gem_matter::GRAIN);
+                    let pressure = (push.pressure(q, a, b) - off).larger(0.);
+                    let work = pressure * pressure * stone / crate::masonry::blast_stands(of);
+                    if work >= 0.52 { 3 } else if work >= 0.25 { 2 } else if work >= 0.045 { 1 } else { 0 }
+                };
+                let removed = self.cut_paving((x, y), roof, work, &mut splinters);
+                for (of, n) in Stuff::ALL.into_iter().zip(removed).filter(|(_, n)| *n > 0) { spoils.push((cx, cy, roof, of, n, angle)); }
+            }
+        }
+        // The same shock cannot be shielded by the spoil it produces in a neighbouring tile.
+        for (x, y, roof, of, n, way) in spoils { self.paving_spoil(x, y, roof, of, n, way); }
+    }
+
     /// What goes off at a point pushes `reach` far where nothing is in its way.
     pub fn shove(&self, x: f32, y: f32, reach: f32) -> Shove {
         let f = &self.floor;
@@ -60,6 +168,9 @@ impl World {
 }
 impl Shove {
     pub fn reach(&self) -> f32 { self.reach }
+    fn pressure(&self, q: &Felt, x: f32, y: f32) -> f32 {
+        (1. - (q.before + (x - q.from.0).hypotenuse(y - q.from.1)) / self.reach) * q.left
+    }
     pub fn on(&self, x: f32, y: f32) -> Option<Push> {
         let tile = x.floor() as i32 + y.floor() as i32 * self.w;
         let q = self.felt.iter().find(|q| q.tile == tile)?;
@@ -73,8 +184,109 @@ impl Shove {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::map::{OPAQUE, SOLID, ThingKind, Tile};
+    use crate::map::{Floor, OPAQUE, Options, ThingKind, Tile};
     use crate::tuning::BOMB_RADIUS;
+
+    #[test]
+    fn a_wider_blast_reaches_diagonal_paving_and_more_grains() {
+        let before = World::lab_on(Floor::generate(0, 1, Options::default()));
+        let (x, y) = (21.5, 14.5);
+        let blast = |reach| {
+            let mut w = before.clone();
+            let shove = w.shove(x, y, reach);
+            let h = w.floor.ground_at(x, y) + 0.3;
+            w.blast_terrain(&shove, h, Default::default());
+            let footprint = w.floor.paving_cuts().filter(|(i, roof, _)| {
+                !roof && (*i as i32 % w.floor.w != x as i32 && *i as i32 / w.floor.w != y as i32)
+            }).count();
+            (w.floor.paving_cuts().filter(|(_, roof, _)| !roof).map(|(_, _, g)| g.len()).sum::<usize>(), footprint)
+        };
+        let (small, small_diagonal) = blast(1.05);
+        let (large, large_diagonal) = blast(BOMB_RADIUS);
+        assert!(small > 0 && large > small * 2 && large_diagonal > small_diagonal, "small {small}/{small_diagonal}, large {large}/{large_diagonal}");
+    }
+
+    #[test]
+    fn a_deck_shields_only_the_paving_on_its_far_side() {
+        let mut before = World::lab_on(Floor::generate(0, 1, Options::default()));
+        let f = &before.floor;
+        let (i, x, y) = (0..f.tiles.len()).find_map(|i| {
+            if f.tiles[i] != Tile::Floor || f.flags[i] & SOLID != 0 || f.steps_in(i).is_some()
+                || f.deck_over(i).is_some() || f.lining_at(i).is_some() || f.heaps.on(i)
+                || crate::picks::shuts(f, i) || !(1.6..=2.8).contains(&(f.ceil[i] - f.ground[i]))
+            { return None; }
+            let (x, y) = (i as i32 % f.w, i as i32 / f.w);
+            let gives = |b: &crate::paving::Bed| !b.beam && b.thick > 1 && b.cut == crate::paving::Cut::Flat
+                && (crate::crumbs::settles_as(b.of).is_some() || gem_matter::bank::fibrous(b.of));
+            (f.flags(x, y).iter().any(gives) && f.overhead(x, y).iter().any(gives))
+                .then_some((i, x as f32 + 0.5, y as f32 + 0.5))
+        }).expect("a generated bay with a laid floor and roof");
+        let top = (f.ceil[i] + f.ground[i]) * 0.5;
+        let deck = before.floor.lay_deck(i, top, Stuff::Wood, 1);
+        let under = before.floor.deck_faces(deck).0;
+        for (height, roof) in [(under - 0.05, false), (top + 0.05, true)] {
+            let mut w = before.clone();
+            let push = w.shove(x, y, BOMB_RADIUS);
+            w.blast_terrain(&push, height, Default::default());
+            assert!(w.floor.walls.paving_cut(i, !roof).is_empty(), "the deck shields the other surface");
+            assert!(!w.floor.walls.paving_cut(i, roof).is_empty(), "the exposed surface sheds grains");
+            let back = World::resume(&w.save_exact()).expect("the blast and the deck save");
+            assert_eq!(back.floor.walls.paving_cut(i, roof), w.floor.walls.paving_cut(i, roof));
+            assert!(back.floor.walls.paving_cut(i, !roof).is_empty());
+        }
+    }
+
+    #[test]
+    fn a_bomb_leaves_a_crater_across_diagonal_ground() {
+        let mut w = World::above(crate::land::LAND, crate::Delver::ALL[0]);
+        let f = &w.floor;
+        let (x, y) = (4..f.h - 4).flat_map(|y| (4..f.w - 4).map(move |x| (x, y))).find(|&(x, y)| {
+            (-1..=1).all(|dy| (-1..=1).all(|dx| {
+                let (a, b) = (x + dx, y + dy);
+                let i = (b * f.w + a) as usize;
+                f.soil[i] == crate::land::Soil::Meadow && f.flags[i] & SOLID == 0 && f.deck_over(i).is_none()
+                    && (f.ground[i] - f.ground[(y * f.w + x) as usize]).abs() < 0.1
+                    && !f.things.iter().any(|t| !t.gone && f.idx(t.x, t.y) == i)
+                    && w.pools.tile(a, b).all(|c| w.pools.place(c).is_none())
+            }))
+        }).expect("open generated meadow");
+        let tile = |a, b| ((y + b) * w.floor.w + x + a) as usize;
+        let [middle, diagonal] = [tile(0, 0), tile(1, 1)];
+        let before = [w.floor.bed(middle), w.floor.bed(diagonal)];
+        let (x, y) = (x as f32 + 0.5, y as f32 + 0.5);
+        let push = w.shove(x, y, BOMB_RADIUS);
+        let height = w.floor.ground_at(x, y) + 0.2;
+        w.blast_terrain(&push, height, Default::default());
+        let after = [w.floor.bed(middle), w.floor.bed(diagonal)];
+        let [deep, rim] = std::array::from_fn(|i| before[i] - after[i]);
+        assert!(deep > rim && rim > 0., "the crater at {x},{y} is {deep} deep and {rim} on its diagonal");
+        assert!(w.pools.tile(x as i32 + 1, y as i32 + 1).all(|c| w.pools.place(c).is_none()), "spoil should be thrown beyond the cut");
+        assert!(w.pools.cells.iter().any(|c| c.stuff == Stuff::Earth), "the crater leaves soil");
+        let resumed = World::resume(&w.save_exact()).expect("the crater is saved");
+        assert_eq!([resumed.floor.bed(middle), resumed.floor.bed(diagonal)], after);
+        for world in [&w, &resumed] {
+            let f = &world.floor;
+            let mut varied = false;
+            for (a, b) in [(0., 0.), (1., 1.)] {
+                for (u, v) in [(-0.4, -0.4), (-0.4, 0.4), (0.4, -0.4), (0.4, 0.4)] {
+                    let (u, v) = (x + a + u, y + b + v);
+                    let top = f.bare_at(u, v);
+                    varied |= (top - f.bed(f.idx(u, v))).abs() > 0.02;
+                    let check = |z: f32, solid| {
+                        let p = [u, v, z];
+                        let point = f.stands_at(p).map(|p| p.0);
+                        let scan = f.stands_in(p.map(|a| a - 0.001), p.map(|a| a + 0.001), true);
+                        assert_eq!(point.is_some(), solid, "the crater surface at {p:?} is {top}");
+                        assert_eq!(scan.at(p), point.as_ref(), "point and box at {p:?}");
+                        assert_eq!(scan.pieces.is_empty(), !solid, "the narrow box at {p:?}");
+                    };
+                    check(top - 0.01, true);
+                    check(top + 0.01, false);
+                }
+            }
+            assert!(varied, "the crater test covers sloped ground");
+        }
+    }
 
     /// The lab's hall with a wall across it at y = 6 from the west up to where it says.
     fn walled(to: i32) -> World {
@@ -105,6 +317,20 @@ mod tests {
         let straight = 1. - 2. / BOMB_RADIUS;
         assert!(p.hard < straight * 0.6 && p.way.0 < -0.5, "{p:?}, straight on it would be {straight}");
     }
+    #[test]
+    fn a_blast_opens_a_cut_in_real_ground() {
+        let mut w = World::lab_glade(3, crate::sky::Weather { hour: 12., warm: 14., ..Default::default() });
+        let (x, y) = (23.5, 32.5);
+        let i = w.floor.idx(x, y);
+        let old = w.floor.ground[i];
+        let far = w.floor.idx(x + 4., y);
+        let quiet = w.floor.ground[far];
+        w.boom(x, y);
+        assert!(w.floor.ground[i] < old - 0.1);
+        assert_eq!(w.floor.ground[far], quiet);
+        w.audit().unwrap();
+    }
+
     #[test]
     fn a_crate_behind_a_wall_stands_and_one_before_it_does_not() {
         for (to, stands) in [(20, true), (0, false)] {

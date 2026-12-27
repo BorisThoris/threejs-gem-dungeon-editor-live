@@ -8,6 +8,8 @@ use crate::{Act, Figure, Zone};
 
 /// Radius of a stone turned to roll down a row, in tiles.
 pub const RADIUS: f32 = 0.46;
+/// Of a cart's wheel.
+pub const WHEEL: f32 = 0.16;
 
 /// How long an arm of the bow is, and the string from its tip to the middle. Neither ever gets longer: the arms bend as far as the
 /// string asks them to.
@@ -99,6 +101,27 @@ pub fn build(m: &mut Model, f: Figure, act: Act, t: f32) {
             });
         }
         // A pipe of brass out of the wall, bent down, a wheel on its valve, and the rod that lifts its flap.
+        // A tile of the lid: planks on two battens, iron round them, and a ring to pull at.
+        Figure::Hatch => {
+            for y in [-0.30, 0.30] { m.put(PLATE.up(-0.5), block(0.495, 0.045, 0.034, 0.), v(0., y, 0.035)); }
+            for i in 0..4 { m.put(mat(WOOD).up([-0.5, 0.2, -0.2, 0.4][i]), block(0.117, 0.495, 0.024, 0.006), v(-0.372 + 0.248 * i as f32, 0., 0.030)); }
+            m.put(STEEL, Shape::Ring(0.09, 0.02), v(0., 0.08, 0.07));
+        }
+        // It runs along y, with its load of rock in it.
+        Figure::Cart => {
+            let round = t * std::f32::consts::TAU;
+            for (x, y) in [(-0.33, -0.24), (0.33, -0.24), (-0.33, 0.24), (0.33, 0.24)] {
+                m.within(v(x, y, WHEEL), pitch(if act == Act::Open { -round } else { 0. }), |m| {
+                    m.turn(PLATE.up(-0.2), Shape::Cyl(WHEEL - 0.005, 0.03, 0.005), v(0., 0., 0.), roll(std::f32::consts::FRAC_PI_2));
+                    m.put(STEEL.up(0.6), block(0.045, 0.02, WHEEL - 0.03, 0.), v(0., 0., 0.)).put(STEEL.up(0.6), block(0.045, WHEEL - 0.03, 0.02, 0.), v(0., 0., 0.));
+                });
+            }
+            m.put(mt(WOOD, -1.), block(0.27, 0.42, 0.035, 0.01), v(0., 0., 0.23));
+            for x in [-0.27, 0.27] { m.put(mt(WOOD, -0.2), block(0.025, 0.42, 0.17, 0.01), v(x, 0., 0.42)); }
+            for y in [-0.41, 0.41] { m.put(mt(WOOD, 0.1), block(0.29, 0.025, 0.17, 0.01), v(0., y, 0.42)); }
+            for y in [-0.25, 0.25] { for x in [-0.30, 0.30] { m.put(PLATE.up(0.2), block(0.015, 0.035, 0.18, 0.), v(x, y, 0.42)); } }
+            for (x, y, r) in [(-0.10, -0.20, 0.15), (0.11, -0.05, 0.16), (-0.08, 0.14, 0.17), (0.12, 0.25, 0.12)] { m.put(PLATE.of(crate::Stuff::Stone), ball(r, r, r * 0.8), v(x, y, 0.47)); }
+        }
         Figure::Pipe => {
             const UP: f32 = 1.25;
             m.turn(PLATE.up(-0.2), Shape::Cyl(0.12, 0.025, 0.01), v(0., 0.02, UP), roll(0.)).put(PLATE.up(-0.2), block(0.12, 0.022, 0.12, 0.02), v(0., 0.02, UP));

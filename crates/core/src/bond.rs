@@ -13,7 +13,7 @@ use crate::map::{Biome, Floor, Tile};
 use crate::tuning::bond::*;
 use gem_matter::Stuff;
 use gem_matter::slow::{self, breath};
-use std::cell::RefCell;
+use std::cell::{Ref, RefCell};
 use gem_matter::same::Found;
 
 /// Grains in a tile, and in what is one stone deep.
@@ -21,6 +21,7 @@ pub const TILE: i32 = 24;
 pub const DEEP: i32 = 12;
 /// The lowest tile's height there may be wall in, and the first one above all walls.
 const LIFTS: (i32, i32) = (-1, 7);
+const LAND_LIFTS: (i32, i32) = (-2, 24);
 /// How far past what somebody asks about a course is laid out, that under it, and what is settled before either: enough that
 /// nobody is told of another joint for having asked elsewhere.
 const PAST: i32 = 72;
@@ -37,6 +38,22 @@ pub struct Plot { pub is: Is, pub way: u8, pub lo: i16, pub hi: i16 }
 crate::pack::pack_enum!(Is { Rock, Room, Wall, Under });
 crate::pack::pack!(Plot { is, way, lo, hi });
 
+impl Plot {
+    pub(crate) fn land_wall(ground: f32, top: f32, material: Biome) -> Self {
+        let grains = |h: f32| (h * TILE as f32).round() as i16;
+        Self { is: Is::Wall, way: way(crate::tread::faced(material), false, material), lo: grains(ground), hi: grains(top) }
+    }
+
+    /// The material implied by the bond of a constructed wall above ground.
+    pub(crate) fn land_biome(&self) -> Option<Biome> {
+        matches!(self.is, Is::Wall | Is::Under).then_some(match self.way {
+            4 => Biome::Timber,
+            3 => Biome::Cistern,
+            _ => Biome::Stone,
+        })
+    }
+}
+
 /// One stone: whose tile its middle is in, its number there, and where it lies in the world, in grains.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub struct Stone { pub x: i32, pub y: i32, pub key: u16, pub from: [i32; 3], pub to: [i32; 3], /// A number of its own for whatever is its own.
@@ -52,13 +69,13 @@ impl Stone {
 /// The lower of the two that lie one on the other is the lower number.
 pub fn course(key: u16) -> u16 { key >> 9 }
 
-fn hash(a: i32, b: i32, c: i32, salt: u32) -> u32 {
+pub(crate) fn hash(a: i32, b: i32, c: i32, salt: u32) -> u32 {
     let mut x = (a as u32).wrapping_mul(0x9e37_79b1) ^ (b as u32).wrapping_mul(0x85eb_ca77).rotate_left(9) ^ (c as u32).wrapping_mul(0xc2b2_ae3d).rotate_left(17) ^ salt.wrapping_mul(0x27d4_eb2f);
     x = (x ^ x >> 15).wrapping_mul(0x2c1b_3c6d);
     x = (x ^ x >> 12).wrapping_mul(0x297a_2d39);
     x ^ x >> 15
 }
-fn within(k: u32, n: i32) -> i32 { (((k >> 8) as u64 * n.max(0) as u64) >> 24) as i32 }
+pub(crate) fn within(k: u32, n: i32) -> i32 { (((k >> 8) as u64 * n.max(0) as u64) >> 24) as i32 }
 /// A number for something of a stone's own, from 0 to under `n`.
 pub fn dice(own: u32, what: i32, n: i32) -> i32 { within(hash(own as i32, what, 0, 77), n) }
 /// How far a side of it stands out, in quarters of a grain, or sits back.
@@ -72,20 +89,36 @@ pub fn stands_out(way: &Way, own: u32, side: usize) -> i32 {
 
 /// The first of the two ways in which rock lies that was dug into.
 pub const ROCK: u8 = 5;
+fn way(of: Stuff, bare: bool, biome: Biome) -> u8 {
+    match biome {
+        _ if of == Stuff::Wood => 4,
+        _ if bare => 2,
+        _ if of == Stuff::Brick => 3,
+        Biome::Moss | Biome::Bone => 2,
+        _ => 1,
+    }
+}
+
 /// What stands in every tile, for `Walls` to keep from the day the floor is made.
 pub fn plots(f: &Floor) -> Vec<Plot> {
-    if f.is_land() { return vec![]; }
     let grains = |h: f32| (h * TILE as f32).round() as i32;
     let near = |i: usize, all: bool| (-1..=1).flat_map(move |b| (-1..=1).map(move |a| (a, b))).filter(move |d| (d.0 != 0 || d.1 != 0) && (all || d.0 == 0 || d.1 == 0))
         .map(move |d| (i as i32 % f.w + d.0, i as i32 / f.w + d.1)).filter(|p| p.0 >= 0 && p.1 >= 0 && p.0 < f.w && p.1 < f.h).map(|p| (p.1 * f.w + p.0) as usize);
-    let way = |i: usize| match f.near_at(i) { _ if f.faced(i) == Stuff::Wood => 4, _ if f.bare(i) => 2, _ if f.faced(i) == Stuff::Brick => 3, Biome::Moss | Biome::Bone => 2, _ => 1 };
     let mut all: Vec<Plot> = (0..f.tiles.len()).map(|i| {
         if f.tiles[i].open() { return Plot { is: Is::Room, ..Plot::default() }; }
         if f.tiles[i] != Tile::Wall { return Plot::default(); }
+        if f.is_land() {
+            if f.soil.get(i) != Some(&crate::land::Soil::Built) { return Plot::default(); }
+            let mut plot = Plot::land_wall(f.ground[i], f.ceil[i], f.near_at(i));
+            if f.walls.plots.get(i).is_some_and(|p| p.way == MEGALITHIC)
+                || f.walls.plots.is_empty() && crate::earth::yard_masonry(f, i)
+            { plot.way = MEGALITHIC; }
+            return plot;
+        }
         let (mut lo, mut hi) = (i32::MAX, i32::MIN);
         for j in near(i, true).filter(|j| f.tiles[*j].open()) { (lo, hi) = (lo.smaller(grains(f.ground[j])), hi.larger(grains(f.ceil[j]))); }
         if lo >= hi { return Plot::default(); }
-        Plot { is: Is::Wall, way: way(i), lo: lo.larger(LIFTS.0 * TILE) as i16, hi: hi.smaller(LIFTS.1 * TILE) as i16 }
+        Plot { is: Is::Wall, way: way(f.faced(i), f.bare(i), f.near_at(i)), lo: lo.larger(LIFTS.0 * TILE) as i16, hi: hi.smaller(LIFTS.1 * TILE) as i16 }
     }).collect();
     // Over a door the wall goes on.
     for i in 0..all.len() { if all[i].is == Is::Room && f.door_at[i] >= 0 {
@@ -107,6 +140,14 @@ struct Mason<'a> { plots: &'a [Plot], wide: i32, seed: u32, n: u8, way: &'static
 struct Had { /// How far each row goes that anybody will ask about: it is worked out all along at the first question.
     rows: Found<(usize, i32), (i32, i32)>, ends: Found<(usize, i32, usize), Known<(i32, i32)>>, joints: Found<(usize, i32, usize), Known<i32>> }
 type Known<T> = (i32, i32, Vec<T>);
+
+/// A single tile draws just its own joints. A whole floor keeps the row, so a course can read its share in place.
+enum Joints<'a> { Own(Vec<i32>), Row(Ref<'a, [i32]>) }
+impl Joints<'_> {
+    fn slice(&self) -> &[i32] { match self { Self::Own(v) => v, Self::Row(r) => r } }
+    // Only the list that has to be sorted together with another course needs a copy.
+    fn own(self) -> Vec<i32> { match self { Self::Own(v) => v, Self::Row(r) => r.to_vec() } }
+}
 /// Which way courses run in a quarter of a tile.
 #[derive(Clone, Copy, PartialEq)]
 enum Lies { /// No wall of ours.
@@ -118,10 +159,10 @@ enum Lies { /// No wall of ours.
 struct Line { a: usize, row: i32, seed: u32 }
 
 impl Mason<'_> {
-    fn of(plots: &[Plot], wide: i32, seed: u32, n: u8) -> Mason<'_> {
+    fn of(plots: &[Plot], wide: i32, seed: u32, n: u8, lifts: (i32, i32)) -> Mason<'_> {
         let way = &WAYS[n as usize];
         let (mut beds, mut odd) = (vec![], false);
-        for lift in LIFTS.0 - 1..=LIFTS.1 {
+        for lift in lifts.0 - 1..=lifts.1 {
             let of = if lift == HEAD.0 { way.head } else { way.splits };
             let s = of[within(hash(lift, 0, 0, seed ^ way.seed ^ 0x51), of.len() as i32) as usize];
             let mut from = lift * TILE;
@@ -239,8 +280,8 @@ impl Mason<'_> {
         all
     }
     /// Where the stones of a course end, one after the other, at least from `from` to `to`.
-    fn joints(&self, l: Line, c: usize, from: i32, to: i32) -> Vec<i32> {
-        if self.known.is_empty() { return self.joins(l, c, from, to); }
+    fn joints(&self, l: Line, c: usize, from: i32, to: i32) -> Joints<'_> {
+        if self.known.is_empty() { return Joints::Own(self.joins(l, c, from, to)); }
         let key = (l.a, l.row, c);
         if self.had.borrow().joints.get(&key).is_none_or(|h| h.0 > from || h.1 < to) {
             // Whoever lays the courses over it asks further along, one after the other.
@@ -248,9 +289,10 @@ impl Mason<'_> {
             let own = (from, to, self.joins(l, c, from, to));
             self.had.borrow_mut().joints.insert(key, own);
         }
-        let had = self.had.borrow();
-        let all = &had.joints[&key].2;
-        all[all.partition_point(|x| *x < from - PAST)..all.partition_point(|x| *x <= to + PAST)].to_vec()
+        Joints::Row(Ref::map(self.had.borrow(), |had| {
+            let all = &had.joints[&key].2;
+            &all[all.partition_point(|x| *x < from - PAST)..all.partition_point(|x| *x <= to + PAST)]
+        }))
     }
     fn joins(&self, l: Line, c: usize, from: i32, to: i32) -> Vec<i32> {
         let (w, b) = (self.way, self.beds[c]);
@@ -261,13 +303,15 @@ impl Mason<'_> {
         let mut near = vec![];
         if !bonded {
             let ends = |near: &mut Vec<i32>, c: usize| for (a, b) in self.settled(l, c, from - NEAR, to + NEAR) { near.push(a); near.push(b); };
-            if b.nth > 0 { near = self.joints(l, c - 1, from - NEAR, to + NEAR); } else if c > 0 { ends(&mut near, c - 1); }
-            if b.nth + 1 < b.of { ends(&mut near, c + 1); } else if b.nth > 0 && c + 1 < self.beds.len() { near.extend(self.joints(l, c + 1, from - NEAR, to + NEAR)); }
+            if b.nth > 0 { near = self.joints(l, c - 1, from - NEAR, to + NEAR).own(); } else if c > 0 { ends(&mut near, c - 1); }
+            if b.nth + 1 < b.of { ends(&mut near, c + 1); } else if b.nth > 0 && c + 1 < self.beds.len() { near.extend_from_slice(self.joints(l, c + 1, from - NEAR, to + NEAR).slice()); }
         }
         near.sort_unstable();
         let half = pitch * w.stray / 200;
-        let mut plain: Vec<i32> = vec![];
-        for k in (from - PAST).div_euclid(pitch)..=(to + PAST).div_euclid(pitch) {
+        let range = (from - PAST).div_euclid(pitch)..=(to + PAST).div_euclid(pitch);
+        let mut all = Vec::with_capacity(range.size_hint().0 + 2 * set.len());
+        let mut previous = None;
+        for k in range {
             let mut best = (-1, 0);
             for t in 0..9 {
                 let x = k * pitch + if bonded { b.odd as i32 * pitch / 2 } else { pitch / 2 } + within(hash(k, b.lift, t, l.seed ^ (b.nth as u32 + 1) << 8), 2 * half + 1) - half;
@@ -276,10 +320,9 @@ impl Mason<'_> {
                 if far == w.lap { break; }
             }
             let x = best.1;
-            if set.iter().all(|(a, b)| x <= a - w.least || x >= b + w.least) { plain.push(x); }
+            // The right of two close joints goes, even when the left was itself discarded.
+            if set.iter().all(|(a, b)| x <= a - w.least || x >= b + w.least) && previous.replace(x).is_none_or(|left| x - left >= w.least) { all.push(x); }
         }
-        // Of two too near each other the right one goes, whatever became of the left: so nobody has to know where the row began.
-        let mut all: Vec<i32> = (0..plain.len()).filter(|k| *k == 0 || plain[*k] - plain[k - 1] >= w.least).map(|k| plain[k]).collect();
         all.extend(set.iter().flat_map(|s| [s.0, s.1]));
         all.sort();
         all.dedup();
@@ -289,7 +332,7 @@ impl Mason<'_> {
     fn course(&self, l: Line, c: usize, from: i32, to: i32, out: &mut Vec<Stone>) {
         let b = self.beds[c];
         let jump: Vec<(i32, i32, usize)> = self.jumpers(l, c, from - 48, to + 48).collect();
-        for p in self.joints(l, c, from, to).windows(2).filter(|p| p[1] > from && p[0] < to) {
+        for p in self.joints(l, c, from, to).slice().windows(2).filter(|p| p[1] > from && p[0] < to) {
             let (s, e) = (p[0], p[1]);
             if !self.on(l, (s + e).div_euclid(2 * DEEP), &b) { continue; }
             let (first, (mut lo, mut hi)) = match jump.iter().find(|j| j.0 == s) { Some(j) => (j.2, (self.beds[j.2].from, self.beds[j.2 + 1].from + self.beds[j.2 + 1].tall)), None => (c, (b.from, b.from + b.tall)) };
@@ -314,7 +357,7 @@ impl Mason<'_> {
 }
 
 /// The builder of each kind of wall there is on a floor. None: nobody has said yet what stands where.
-fn mason(f: &Floor, way: u8) -> Mason<'_> { Mason::of(&f.walls.plots, f.w, f.seed ^ f.depth.wrapping_mul(0xc2b2_ae35), way) }
+fn mason(f: &Floor, way: u8) -> Mason<'_> { Mason::of(&f.walls.plots, f.w, f.seed ^ f.depth.wrapping_mul(0xc2b2_ae35), way, if f.is_land() { LAND_LIFTS } else { LIFTS }) }
 /// Which rows of which courses have stones in a tile, and from where to where each goes there.
 fn rows(m: &Mason, x: i32, y: i32, mut to: impl FnMut(usize, Line, i32, i32)) {
     let p = m.plot(x, y);
@@ -331,6 +374,29 @@ fn rows(m: &Mason, x: i32, y: i32, mut to: impl FnMut(usize, Line, i32, i32)) {
         } }
     }
 }
+const CAP_KEY: u16 = 0xff00;
+pub(crate) fn cap_key(a: usize, b: usize) -> u16 { CAP_KEY + (b * crate::earth::STONES + a) as u16 }
+pub fn is_cap(key: u16) -> bool { key >= CAP_KEY }
+
+/// The last course of the surface walls has its own small coping blocks.
+fn coping(f: &Floor, x: i32, y: i32, out: &mut Vec<Stone>) {
+    if !f.is_land() { return; }
+    let Some(all) = f.cap_grains(x, y) else { return };
+    let z = f.walls.plots[(y * f.w + x) as usize].hi as i32;
+    let wide = TILE / crate::earth::STONES as i32;
+    let first = out.len();
+    for (b, row) in all.into_iter().enumerate() { for (a, high) in row.into_iter().enumerate() {
+        if high <= 0 { continue; }
+        let (u, v) = (x * TILE + a as i32 * wide, y * TILE + b as i32 * wide);
+        // Long blocks can reach here from a higher part of the wall.
+        let low = out[..first].iter().filter(|s| s.from[0] < u + wide && s.to[0] > u && s.from[1] < v + wide && s.to[1] > v)
+            .map(|s| s.to[2]).fold(z, Alike::larger);
+        if low >= z + high { continue; }
+        let key = cap_key(a, b);
+        out.push(Stone { x, y, key, from: [u, v, low], to: [u + wide, v + wide, z + high], own: hash(x, y, key as i32, f.seed) });
+    } }
+}
+
 fn in_order(out: &mut Vec<Stone>) { out.sort_by_key(|s| (s.key, s.y, s.x)); out.dedup(); }
 /// Every stone that reaches into a tile, the lowest first, whosever it is.
 pub fn stones(f: &Floor, x: i32, y: i32) -> Vec<Stone> {
@@ -341,6 +407,7 @@ pub fn stones(f: &Floor, x: i32, y: i32) -> Vec<Stone> {
     if !matches!(p.is, Is::Wall | Is::Under) { return out; }
     let m = mason(f, p.way);
     rows(&m, x, y, |c, l, from, to| m.course(l, c, from, to, &mut out));
+    coping(f, x, y, &mut out);
     in_order(&mut out);
     out
 }
@@ -375,6 +442,11 @@ async fn whole(f: &Floor) -> Found<(i32, i32), Vec<Stone>> {
                 let first = row.partition_point(|s| s.to[l.a] <= from);
                 laid[(tile.1 * f.w + tile.0) as usize].extend(row[first..].iter().take_while(|s| s.from[l.a] < to));
             }
+        }
+    }
+    if f.is_land() {
+        for (i, _) in plots.iter().enumerate().filter(|(_, p)| p.is == Is::Wall) {
+            coping(f, i as i32 % f.w, i as i32 / f.w, &mut laid[i]);
         }
     }
     laid.into_iter().enumerate().filter(|l| !l.1.is_empty()).map(|(i, mut own)| { in_order(&mut own); ((i as i32 % f.w, i as i32 / f.w), own) }).collect()
@@ -432,6 +504,29 @@ impl<'a> Yard<'a> {
 }
 /// A box as thin as nothing one way, from here to there.
 pub type Flat = ([i32; 3], [i32; 3]);
+/// Subtracts a solid box from a set of disjoint boxes, keeping all the remaining volume.
+pub(crate) fn cut_box(boxes: &mut Vec<Flat>, (lo, hi): Flat) {
+    let mut k = 0;
+    while k < boxes.len() {
+        let (mut a, mut b) = boxes[k];
+        if (0..3).any(|j| b[j] <= lo[j] || a[j] >= hi[j]) { k += 1; continue; }
+        boxes.swap_remove(k);
+        for j in 0..3 {
+            if a[j] < lo[j] {
+                let mut end = b;
+                end[j] = lo[j];
+                boxes.push((a, end));
+                a[j] = lo[j];
+            }
+            if b[j] > hi[j] {
+                let mut start = a;
+                start[j] = hi[j];
+                boxes.push((start, b));
+                b[j] = hi[j];
+            }
+        }
+    }
+}
 /// What is left of one, which is thin along `k`, when another is taken out of it.
 pub fn without((mut from, mut upto): Flat, (a, b): Flat, k: usize) -> Vec<Flat> {
     if (0..3).any(|i| i != k && (a[i] >= upto[i] || b[i] <= from[i])) { return vec![(from, upto)]; }

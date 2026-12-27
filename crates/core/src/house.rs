@@ -76,17 +76,22 @@ impl Floor {
         for y in y0..y0 + h { for x in x0..x0 + w {
             let g = self.ground[(y * self.w + x) as usize];
             let side = x == x0 || x == x0 + w - 1 || y == y0 || y == y0 + h - 1;
-            if side && (x, y) != door { self.wall(x, y, g.smaller(floor) - 0.25, floor + 2.8); } else { self.plot(x, y, Spot::Village, g, floor + 2.5); }
+            if side && (x, y) != door { self.wall(x, y, g.smaller(floor) - 0.25, floor + 2.8, Biome::Timber); } else { self.plot(x, y, Spot::Village, g, floor + 2.5); }
         } }
         floor
     }
     /// Where one of the people lives. The light in the window is the fire's, so it is dark when that is out.
     pub(crate) fn raise_lodge(&mut self) {
         let floor = self.roofed(LODGE, LODGE_DOOR);
-        // The ground dips where the door is: its sill is as high as the room, or nobody gets out.
-        let room = self.ground[(LODGE_DOOR.1 * self.w + LODGE_DOOR.0 - 1) as usize];
-        self.plot(LODGE_DOOR.0, LODGE_DOOR.1, Spot::Village, room, floor + 2.5);
-        self.plot(WINDOW.0, WINDOW.1, Spot::Village, floor + 0.9, floor + 2.);
+        // Level the sill with the room where the street allows it. On a steep
+        // approach keep the intermediate step already graded by land::settle.
+        let door = (LODGE_DOOR.1 * self.w + LODGE_DOOR.0) as usize;
+        let (room, street) = (self.ground[door - 1], self.ground[door + 1]);
+        if (room - street).abs() <= crate::heights::CLIMB { self.ground[door] = room; }
+        // The street may fall away from the hearth. Lower the sill with it, leaving the room dry.
+        let street = self.ground[(WINDOW.1 * self.w + WINDOW.0 - 4) as usize];
+        let sill = (0.8 - (room - street).larger(0.) * 0.5).clamp(0.25, 0.8);
+        self.plot(WINDOW.0, WINDOW.1, Spot::Village, room + sill, floor + 2.);
         // Light goes through it, and nobody.
         self.flags[(WINDOW.1 * self.w + WINDOW.0) as usize] = SOLID;
         // He keeps what grows from standing in the light.
@@ -109,7 +114,7 @@ impl Floor {
                 let holds = |x: i32, y: i32| x == x0 && y <= y0 + 2;
                 for y in y0..y0 + h { for x in x0..x0 + w {
                     let side = x == x0 || x == x0 + w - 1 || y == y0 || y == y0 + h - 1;
-                    if side && (x, y) != DOOR { self.wall(x, y, self.ground[at(x, y)].smaller(floor) - 0.25, floor + if holds(x, y) { 2.8 } else { [0., 1.4, 2.8][stage] }); }
+                    if side && (x, y) != DOOR { self.wall(x, y, self.ground[at(x, y)].smaller(floor) - 0.25, floor + if holds(x, y) { 2.8 } else { [0., 1.4, 2.8][stage] }, Biome::Timber); }
                 } }
             }
             let room = Spot::Village as usize;

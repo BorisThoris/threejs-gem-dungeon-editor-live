@@ -39,6 +39,7 @@ impl World {
         self.muster(&mobs);
         self.each(|w| w.scent_step());
         for m in &mut mobs {
+            if m.gone && self.icehouse_held(m.id) { continue; }
             self.turns_to_quarry(m);
             (m.px, m.py) = (m.x, m.y);
             self.living_injuries(m);
@@ -50,7 +51,7 @@ impl World {
             m.t += DT;
             m.since += DT;
             m.wits.wore = m.wits.wore.larger(m.armour());
-            if m.laid_low() || self.quenches(m) || self.steps_out(m) || self.airs_out(m) || self.poison_rules(m) {
+            if m.laid_low() || self.quenches(m) || self.steps_out(m) || self.airs_out(m) || self.poison_rules(m) || self.sim.nobody && self.goes_after(m) {
             } else if m.mode != Mode::Dead {
                 match m.kind {
                     MobKind::Warden => { self.warden(m); self.knock_step(m); }
@@ -116,8 +117,9 @@ impl World {
         let (dx, dy) = (to.0 - m.x, to.1 - m.y);
         let d = dx.hypotenuse(dy);
         if d < 0.05 { return false; }
-        let step = (speed * m.pace() * self.gas_slows(m) * if m.flies() { 1. } else { self.snow_drags(m.x, m.y) } * DT).smaller(d);
+        let step = (speed * m.pace() * self.gas_slows(m) * self.icehouse_pace(m.id) * if m.flies() { 1. } else { self.snow_drags(m.x, m.y) } * DT).smaller(d);
         let hit = self.mob_slides(m, dx / d * step, dy / d * step, r, true);
+        if !hit && let Some(l) = crate::adrift::leans(&self.drift, &self.floor, m.x, m.y) { self.mob_slides(m, l.0 * step, l.1 * step, r, true); }
         // Turn, rather than snap.
         let want = dy.arctangent2(dx);
         let gap = (want - m.face + PI).rem_euclid(PI * 2.) - PI;
@@ -137,8 +139,9 @@ impl World {
         match self.next(m, way, r) { Some(p) => { self.go(m, p, speed, r); true } None => false }
     }
 
-    pub(crate) fn to_player(&self, m: &Mob) -> (f32, f32) { let (dx, dy) = (self.player.x - m.x, self.player.y - m.y); (dx.hypotenuse(dy).hypotenuse((self.mob_above(m).abs() - 1.).larger(0.)), dy.arctangent2(dx)) }
+    pub(crate) fn to_player(&self, m: &Mob) -> (f32, f32) { if self.sim.nobody { return (nav::FAR as f32, m.face); } let (dx, dy) = (self.player.x - m.x, self.player.y - m.y); (dx.hypotenuse(dy).hypotenuse((self.mob_above(m).abs() - 1.).larger(0.)), dy.arctangent2(dx)) }
     pub(crate) fn sees_player(&self, m: &Mob, props: bool) -> bool {
+        if self.sim.nobody { return false; }
         let p = &self.player;
         // Their eyes, and the player's face: over an edge that is what shows.
         let (eyes, face) = ((m.x, m.y, m.z + m.h + 1.2), (p.x, p.y, p.z + p.eyes() - 0.1));
@@ -175,6 +178,7 @@ impl World {
                 if w.sim.ear.at(x, y) as f32 <= n.r && let Some((a, b)) = w.sim.ear.step(x, y, false) { w.player.arms.heard = Some((w.time, (b - y).arctangent2(a - x))); }
             }); }
             for m in mobs.iter_mut().filter(|m| m.mode != Mode::Dead && (!n.alarm || m.kind == MobKind::Warden)) {
+                if m.gone && self.icehouse_held(m.id) { continue; }
                 let d = self.sim.ear.at(m.x, m.y);
                 if d == FAR { continue; }
                 let d = d as f32;
@@ -187,7 +191,7 @@ impl World {
                     }
                     MobKind::Bonehand if m.mode == Mode::Sleep && d <= n.r * 0.75 => { m.set(Mode::Rise); self.emit(Ev::BoneRise, m.x, m.y, 0.); }
                     MobKind::Bonehand if m.mode == Mode::Idle && self.paired(m) && d <= n.r * 0.75 => self.pair_wakes(m),
-                    MobKind::Bats if m.v == 0. && n.r >= 7. && d <= n.r * 0.7 => { m.v = 0.01; self.emit(Ev::BatsStir, m.x, m.y, 0.); }
+                    MobKind::Bats if m.v == 0. && n.r >= 7. && d <= n.r * 0.7 => self.bat_stirs(m),
                     MobKind::Rat if n.r >= 5. && d <= n.r * 0.7 && !matches!(m.mode, Mode::Flee | Mode::Stagger) => { m.set(Mode::Flee); self.emit(Ev::RatSqueak, m.x, m.y, 0.); }
                     MobKind::Toad if m.v == 0. && n.r >= 5. && d <= n.r * 0.5 => self.plop(m),
                     _ => self.being_hears(m, n, d),
@@ -461,26 +465,6 @@ impl World {
         } else { m.flag = false; }
     }
 
-    fn bats(&mut self, m: &mut Mob) {
-        m.h = 2.2;
-        if m.v == 0. { let (d, _) = self.to_player(m); if d < 2.2 && self.player.lamp_up { m.v = 0.01; self.emit(Ev::BatsStir, m.x, m.y, 0.); } return; }
-        if m.v < 1. {
-            m.v = (m.v + DT / 1.2).smaller(1.);
-            if m.v >= 1. { m.set(Mode::Flee); self.emit(Ev::BatsBurst, m.x, m.y, 0.); self.noise(m.x, m.y, noise::BATS, false); m.face = self.rng().between(-PI, PI); }
-            return;
-        }
-        m.x += m.face.cosine() * 6. * DT;
-        m.y += m.face.sine() * 6. * DT;
-        // Walls do not stop them, but there is nothing past the rim: there they turn back, as light does off a mirror.
-        let (w, h) = (self.floor.w as f32 - 0.5, self.floor.h as f32 - 0.5);
-        if m.x < 0.5 && m.face.cosine() < 0. || m.x > w && m.face.cosine() > 0. { m.face = PI - m.face; }
-        if m.y < 0.5 && m.face.sine() < 0. || m.y > h && m.face.sine() > 0. { m.face = -m.face; }
-        (m.x, m.y) = (m.x.clamp(0.5, w), m.y.clamp(0.5, h));
-        m.face += (self.time * 7.).sine() * 0.06;
-        m.h += DT * 0.8;
-        if m.t > 3.5 { (m.gone, m.mode) = (true, Mode::Dead); }
-    }
-
     fn plop(&mut self, m: &mut Mob) {
         m.v = 1.;
         m.timer = 8.;
@@ -751,7 +735,7 @@ impl World {
         self.ground_tips(m, angle, push);
         // Keep the ordinary sleep vulnerability, then add a single opening-strike bonus.
         let bonus = if damage > 0 && !matches!(cut, Cut::None) { bonus } else { 0 };
-        let damage = (if m.mode == Mode::Sleep { damage * 3 } else { damage }) + bonus;
+        let damage = (if m.mode == Mode::Sleep || self.icehouse_brittle(m.id) { damage * 3 } else { damage }) + bonus;
         let had = m.hp.max(1);
         // A foot that does harm pushes all the same.
         let pushed = damage == 0 || self.sim.fist;
@@ -789,7 +773,7 @@ impl World {
             k => if let Some(n) = crate::beings::nature(k).filter(|_| pushed || m.hp < had) { if damage > 0 { self.being_holed(m); } m.reel(n.flinch * if pushed { 1.2 } else { 0.4 }); },
         }
         // It is met where it stands, and goes from there.
-        m.steps_back(angle, push);
+        if let Some((a, n)) = self.adrift_throws(m.x, m.y, angle, push) { m.steps_back(a, n); } else { m.steps_back(angle, push); }
         if pushed || dealt { self.gives_way(m, angle, push, pushed, cut); }
     }
 

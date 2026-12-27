@@ -1,0 +1,1418 @@
+//! Several places awake at once, and the holes between them. The world holds the one the player is in, as ever; the others that are awake
+//! lie here, and in every step each is laid, stepped and taken out again, in the order of their names, whichever the player is in. So
+//! it is the same run wherever somebody stands.
+//!
+//! Where nobody is, a place goes on by the same rules with nobody in it: `You` changes places with one who is nowhere, and what became
+//! of that one is forgotten. What such a place says is kept in `beyond`, in its own measure, for whoever listens through a hole.
+//!
+//! A hole is so many tiles of the country's, and a height at which one place ends and the other begins. Whatever has fallen past it, or
+//! risen, is handed over at the end of the step, in the order of place, hole and its own place in the list: it leaves the one list and comes
+//! into the other, where it is in the world to the grain and as fast as it was. What finds no room goes back where it came from.
+//!
+//! Bodies, loose pieces and grains go through. What runs comes to the brink, falls as drops and lies where they land; what hangs in the air
+//! goes to where there is less of it, up or down as it is light or heavy; a noise is heard on the other side as far as it still reaches.
+//!
+//! When everyone is far from every hole on one floor, loose bodies on empty floors finish falling. Their clocks, sound and air wait.
+
+use gem_matter::same::Same;
+use gem_matter::same::Alike;
+use crate::ether::{Grain, Mind};
+use crate::land::Soil;
+use crate::lie::Lie;
+use crate::lost::Lost;
+use crate::map::*;
+use crate::pack::{Out, Pack};
+use crate::places::{Lifted, PlaceId, You};
+use crate::sim::Noise;
+use crate::state::*;
+use crate::tuning::{DT, EYE_H, ether::GRAINS_MAX, lie::CELLS, links::*, wet::DROP};
+use gem_matter::{Stuff, V, bank::runs};
+use std::mem::take;
+
+/// The chamber tile beside the last ledge of the gate shaft.
+pub(crate) const GATE_EGRESS: (i32, i32) = (-1, 1);
+
+/// A way through from one place down into another: tiles of the country, and the height between them, in cells.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub struct Hole { pub over: PlaceId, pub under: PlaceId, pub x: i32, pub y: i32, pub w: i32, pub h: i32, pub at: i32 }
+impl Hole {
+    pub fn tiles(&self) -> impl Iterator<Item = (i32, i32)> + use<> { let Hole { x, y, w, h, .. } = *self; (y..y + h).flat_map(move |b| (x..x + w).map(move |a| (a, b))) }
+    fn has(&self, x: f32, y: f32) -> bool { (self.x..self.x + self.w).contains(&(x.floor() as i32)) && (self.y..self.y + self.h).contains(&(y.floor() as i32)) }
+    fn high(&self) -> f32 { self.at as f32 / CELLS as f32 }
+    fn middle(&self) -> (f32, f32) { (self.x as f32 + self.w as f32 * 0.5, self.y as f32 + self.h as f32 * 0.5) }
+    /// Which place somebody comes into who is there, goes so fast upwards, and is in `from` now. None: they stay.
+    pub(crate) fn leads(&self, from: PlaceId, at: [f32; 3], up: f32) -> Option<PlaceId> {
+        if !self.has(at[0], at[1]) { None } else if from == self.over && at[2] < self.high() { Some(self.under) } else if from == self.under && at[2] >= self.high() && up > 0. { Some(self.over) } else { None }
+    }
+}
+
+/// What a floor made of whoever came to it first, for the first who falls into it.
+type First = Option<Box<crate::odd::Odds>>;
+
+#[derive(Clone, Default)]
+pub struct Links {
+    /// How each place that is awake lies, and the one the player is in: in the order of their names.
+    pub lies: Vec<(PlaceId, Lie)>,
+    pub holes: Vec<Hole>,
+    /// The places that are awake with nobody in them, in the order of their names.
+    pub(crate) awake: Vec<Lifted>,
+    /// What was heard in them in this step.
+    pub beyond: Vec<(PlaceId, Event)>,
+    /// Nobody has been under the yard yet. Whoever comes there through the hole begins there what the stair would have begun.
+    pub(crate) first: First,
+    /// The same of floors further down that nobody has been on.
+    pub(crate) firsts: Vec<(PlaceId, crate::odd::Odds)>,
+    /// Whether ground that gives way opens onto what is under it: see `breach`.
+    pub breaks: bool,
+    /// Where the player went out of a place through a hole, last: who was after them there goes the same way.
+    went: Vec<(PlaceId, f32, f32)>,
+    /// The one place where the player is is being stepped now.
+    pub(crate) here: bool, turn: u32, /// The others stood still in the last step.
+    pub(crate) still: bool,
+}
+crate::pack::pack!(Hole { over, under, x, y, w, h, at });
+crate::pack::pack!(Links { lies, holes, first, firsts, breaks, went, turn, still } anew { awake: vec![], beyond: vec![], here: false });
+impl Floor {
+    /// Whether this tile opens to the floor below.
+    pub fn floor_hole(&self, tile: usize) -> bool { self.floor_holes.binary_search(&tile).is_ok() }
+    /// Whether this tile opens to the floor above.
+    pub fn roof_hole(&self, tile: usize) -> bool { self.roof_holes.binary_search(&tile).is_ok() }
+}
+impl Links {
+    /// Before restoring a sleeping floor or walking a hole, check both corners in that floor's measure.
+    pub(crate) fn fits(&self, id: PlaceId, floor: &Floor) -> bool {
+        if !self.lies.iter().all(|(_, l)| l.bounded()) { return false; }
+        let lie = self.lie(id);
+        self.holes.iter().all(|h| {
+            if h.over == h.under || !(1..=512).contains(&h.w) || !(1..=512).contains(&h.h)
+                || [h.x, h.y, h.at].into_iter().any(|n| n.unsigned_abs() > 1 << 20) { return false; }
+            if h.over != id && h.under != id { return true; }
+            let (x, y) = lie.under(h.x, h.y);
+            floor.inside(x, y) && floor.inside(x + h.w - 1, y + h.h - 1)
+        })
+    }
+    pub fn on(&self) -> bool { !self.awake.is_empty() }
+    /// The country is the origin even before a shaft opens. A floor surveyed later,
+    /// or woken from a save, takes its position from the same survey as the holes.
+    pub(crate) fn bind_floor(&self, f: &mut Floor) {
+        f.rock_lie = if f.is_country() { Some(Lie::LAND) } else { self.lies.iter().find(|l| l.0 == f.place).map(|l| l.1) };
+        let lie = self.lie(f.place);
+        let tile = |(x, y)| {
+            let (x, y) = lie.under(x, y);
+            f.inside(x, y).then_some((y * f.w + x) as usize)
+        };
+        let mut floor: Vec<_> = self.holes.iter().filter(|h| h.over == f.place).flat_map(Hole::tiles).filter_map(tile).collect();
+        let mut roof: Vec<_> = self.holes.iter().filter(|h| h.under == f.place).flat_map(Hole::tiles).filter_map(tile).collect();
+        floor.sort_unstable();
+        floor.dedup();
+        roof.sort_unstable();
+        roof.dedup();
+        (f.floor_holes, f.roof_holes) = (floor, roof);
+    }
+    pub(crate) fn awakens(&mut self, mut l: Lifted) {
+        self.bind_floor(&mut l.floor);
+        self.awake.push(l);
+        self.awake.sort_by_key(|l| l.floor.place);
+    }
+    /// As much of it as a place where nobody is has to know, for what is asked there about holes.
+    pub(crate) fn known(&self) -> Links { Links { lies: self.lies.clone(), holes: self.holes.clone(), went: self.went.clone(), breaks: self.breaks, ..Default::default() } }
+    /// Whether there are others to be stepped, and it is not one of all of them that is.
+    pub(crate) fn others(&self) -> bool { self.on() && !self.here }
+    /// The middle of a hole of that place, in its own measure: the last that opened.
+    pub(crate) fn hole_in(&self, place: PlaceId) -> Option<(f32, f32)> {
+        let h = self.holes.iter().rev().find(|h| h.over == place || h.under == place)?;
+        let c = self.lie(place).local_of([h.x as f32 + h.w as f32 * 0.5, h.y as f32 + h.h as f32 * 0.5, h.high()]);
+        Some((c[0], c[1]))
+    }
+    /// Whether the floor of a place is open there already.
+    pub(crate) fn hole_at(&self, id: PlaceId, x: f32, y: f32) -> bool {
+        let at = self.lie(id).world_of([x, y, 0.]);
+        self.holes.iter().any(|h| h.over == id && (h.x as f32..(h.x + h.w) as f32).contains(&at[0]) && (h.y as f32..(h.y + h.h) as f32).contains(&at[1]))
+    }
+    /// Whether a point of a place lies right under a hole: what comes down there is no drip.
+    pub(crate) fn over(&self, id: PlaceId, x: f32, y: f32) -> bool {
+        if self.holes.is_empty() { return false; }
+        let at = self.lie(id).world_of([x, y, 0.]);
+        // It spreads a little on the way.
+        self.holes.iter().any(|h| h.under == id && (h.x as f32 - 1.0..(h.x + h.w) as f32 + 1.).contains(&at[0]) && (h.y as f32 - 1.0..(h.y + h.h) as f32 + 1.).contains(&at[1]))
+    }
+    /// Whether somebody stands near enough to a hole to notice what is behind it. Where there is none, it is asked for the places' own sake.
+    pub(crate) fn near(&self, from: PlaceId, x: f32, y: f32) -> bool {
+        let at = self.lie(from).world_of([x, y, 0.]);
+        self.holes.is_empty() || self.holes.iter().any(|h| (h.over == from || h.under == from) && { let c = h.middle(); (at[0] - c.0).hypotenuse(at[1] - c.1) < NEAR })
+    }
+    /// Whether a hole leads from the one to the other: whoever comes that way has seen where they are going.
+    pub fn joins(&self, a: PlaceId, b: PlaceId) -> bool { self.holes.iter().any(|h| (h.over, h.under) == (a, b) || (h.under, h.over) == (a, b)) }
+    pub fn awake(&self) -> impl Iterator<Item = PlaceId> + '_ { self.awake.iter().map(|l| l.floor.place) }
+    pub fn lie(&self, of: PlaceId) -> Lie { self.lies.iter().find(|l| l.0 == of).map_or(Lie::LAND, |l| l.1) }
+    /// All there is of the places that are awake, for whoever compares two runs.
+    pub(crate) fn told(&self, mut n: impl FnMut(u64)) {
+        for l in &self.awake { let mut o = Out::default(); l.put(&mut o); for b in o.0.chunks(8) { n(b.iter().fold(b.len() as u64, |n, b| n << 8 | *b as u64)); } }
+    }
+}
+
+/// Another place as it is seen through a hole in this one: which, how far it is from a point's measure here to its measure there, where the
+/// holes are here (each its corner and its sides, and how high), and whether one looks down into it.
+#[derive(Clone, PartialEq, Debug)]
+pub struct Sight { pub to: PlaceId, pub by: [f32; 3], pub open: Vec<([f32; 4], f32)>, pub down: bool }
+
+/// What goes through a hole, where it is in the world.
+pub(crate) enum Through { Body(Box<Mob>), Piece(Box<Lost>), Grain(Grain), /// A thing somebody may pick up: how high it is, how fast it goes and how it turns.
+    Goods(Box<Thing>, f32, V, V), /// Dry granular material offered from specific source cells.
+    Heaps(Vec<(u32, Stuff)>) }
+/// From where, to where, and what.
+pub(crate) struct Goes { from: PlaceId, to: PlaceId, what: Through }
+
+impl Through {
+    pub(crate) fn goes_by(mut self, by: [f32; 3]) -> Through {
+        match &mut self { Through::Body(m) => m.goes_elsewhere(by), Through::Piece(l) => l.goes_by(V(by[0], by[1], by[2])), Through::Grain(g) => *g = g.elsewhere(by), Through::Goods(t, z, ..) => (t.x, t.y, *z) = (t.x + by[0], t.y + by[1], *z + by[2]), Through::Heaps(_) => {} }
+        self
+    }
+}
+impl Mob {
+    /// To where another place has other measures, by so much. What it had on its mind was of the place it has left.
+    fn goes_elsewhere(&mut self, by: [f32; 3]) {
+        for (x, y) in [(&mut self.x, &mut self.y), (&mut self.px, &mut self.py), (&mut self.stood.0, &mut self.stood.1)] { *x += by[0]; *y += by[1]; }
+        self.z += by[2];
+        self.pz += by[2];
+        (self.tx, self.ty, self.timer) = (self.x, self.y, 0.);
+        self.wits.forgets_where();
+        (self.soul.mark, self.soul.home, self.soul.with, self.soul.aim) = (None, None, None, Default::default());
+        for g in &mut self.maw { *g = g.elsewhere(by); }
+    }
+}
+impl Lost {
+    fn goes_by(&mut self, by: V) { self.at = self.at + by; for p in &mut self.parts { p.at = p.at + by; } }
+    /// Whether nothing holds it where it is: no root, no chain, nothing it lies under.
+    fn goes_free(&self) -> bool { self.shard.as_ref().is_none_or(|s| s.goes_free()) }
+}
+
+/// So far from one place's measure to another's.
+pub(crate) fn off(a: &Lie, b: &Lie) -> [f32; 3] { b.local_of(a.world_of([0.; 3])) }
+
+/// Read-only geometry available while an unoccupied floor is stepped in isolation.
+#[derive(Clone, Copy, Default)]
+pub(crate) struct NearbyFloors<'a> {
+    player: Option<&'a Floor>,
+    before: &'a [Lifted],
+    after: &'a [Lifted],
+}
+impl<'a> NearbyFloors<'a> {
+    pub(crate) fn floor(self, id: PlaceId) -> Option<&'a Floor> {
+        self.player.into_iter().chain(self.before.iter().chain(self.after).map(|l| &l.floor)).find(|f| f.place == id)
+    }
+}
+
+impl World {
+    pub fn links(&self) -> &Links { &self.sim.links }
+
+    /// The blast reached these roofs while the lower floors were detached.
+    /// Put both sides of any new shaft in the same transaction, without moving the player.
+    pub(crate) fn finish_surface_openings(&mut self) {
+        let tiles = take(&mut self.sim.surface_openings);
+        let open = |w: &mut Self| for tile in tiles { w.open_surface_shaft(tile); };
+        let surface = PlaceId::of(0, self.cycle);
+        let from = self.floor.place;
+        if from == surface { return open(self); }
+        let Some(k) = self.links().awake.iter().position(|l| l.floor.place == surface) else { return };
+        let swap = |w: &mut Self, k| {
+            let mut l = w.sim.links.awake.remove(k);
+            l.text.take();
+            w.party_turns(l.floor.place);
+            w.trades(&mut l);
+            w.sim.links.awakens(l);
+        };
+        let mut you = You::nobody();
+        swap(self, k);
+        self.you_trades(&mut you);
+        open(self);
+        self.you_trades(&mut you);
+        let k = self.links().awake.iter().position(|l| l.floor.place == from).expect("the player's floor is still awake");
+        swap(self, k);
+        self.sim.links.beyond.extend(you.events.into_iter().map(|e| (surface, e)));
+    }
+
+    /// Does something in the place with this name, which is awake, as if the world were there: with nobody in it, if the player is not.
+    pub fn place_within<T>(&mut self, id: PlaceId, f: impl FnOnce(&mut World) -> T) -> Option<T> {
+        if id == self.floor.place { return Some(f(self)); }
+        let mut links = take(&mut self.sim.links);
+        self.sim.links = links.known();
+        let k = links.awake.iter().position(|l| l.floor.place == id);
+        let mut said = vec![];
+        let done = k.map(|k| { let (done, all) = self.goes_into(&mut links.awake[k], |w, _| f(w)); said = all; done });
+        // Somebody may be there who hears it.
+        if !self.party.alone() { links.beyond.extend(said.into_iter().map(|e| (id, e))); }
+        self.sim.links = links;
+        self.send_surface_cuts();
+        done
+    }
+    /// The same, with a read-only view of the floor the player is in and the events heard offscreen.
+    pub(crate) fn goes_into<T>(&mut self, l: &mut Lifted, f: impl FnOnce(&mut World, &Floor) -> T) -> (T, Vec<Event>) {
+        let mut you = You::nobody();
+        // It is not as it was written down last.
+        l.text = Default::default();
+        self.party_turns(l.floor.place);
+        self.trades(l);
+        self.you_trades(&mut you);
+        let done = f(self, &l.floor);
+        self.you_trades(&mut you);
+        self.party_turns(l.floor.place);
+        self.trades(l);
+        (done, you.events)
+    }
+
+    pub(crate) fn steps_offscreen(&mut self, id: PlaceId, awake: &mut [Lifted], links: &Links, goes: &mut Vec<Goes>, cries: &mut Vec<(PlaceId, Noise)>) -> Vec<Event> {
+        let Some(k) = awake.iter().position(|l| l.floor.place == id) else { return vec![] };
+        let (before, rest) = awake.split_at_mut(k);
+        let (l, after) = rest.split_first_mut().expect("the selected floor is awake");
+        let dwell = l.dwell;
+        // The hour has gone on while that place stood still.
+        if links.still { l.sky.follows(&self.sky); }
+        let ((), events) = self.goes_into(l, |w, player| {
+            let given = w.party_given(&[Input::default()]);
+            w.steps(&given, NearbyFloors { player: Some(player), before, after });
+            w.sit(0);
+            w.goes_through(links, goes);
+            cries.extend(take(&mut w.sim.cries).into_iter().map(|n| (id, n)));
+        });
+        // Nobody was there to attract the hunters.
+        l.dwell = dwell;
+        events
+    }
+
+    /// A step of every place that is awake.
+    pub(crate) fn steps_all(&mut self, given: &crate::party::Given) {
+        let (time, mine) = (self.time, self.floor.place);
+        self.sim.links.beyond.clear();
+        // Where the player stands still, in a menu or on a stair, so does everything.
+        let on = self.phase == Phase::Play;
+        let near = on && self.links().near(mine, self.player.x, self.player.y);
+        let mut all: Vec<PlaceId> = self.links().awake().chain([mine]).collect();
+        all.sort_unstable();
+        let (mut goes, mut cries) = (vec![], vec![]);
+        for id in all {
+            self.time = time;
+            if id == mine {
+                self.sim.links.here = true;
+                self.steps(given, NearbyFloors::default());
+                self.sim.links.here = false;
+                if on && self.floor.place == mine {
+                    self.lets_through(&mut goes);
+                    if near { cries.extend(take(&mut self.sim.cries).into_iter().map(|n| (id, n))); }
+                }
+                continue;
+            }
+            if !near { if on { self.settle_empty(id, &mut goes); } continue; }
+            // The player may have come there by a stair in this very step.
+            let mut awake = take(&mut self.sim.links.awake);
+            let links = take(&mut self.sim.links);
+            self.sim.links = links.known();
+            let said = self.steps_offscreen(id, &mut awake, &links, &mut goes, &mut cries);
+            self.sim.links = links;
+            self.sim.links.awake = awake;
+            self.send_surface_cuts();
+            self.sim.links.beyond.extend(said.into_iter().map(|e| (id, e)));
+        }
+        if on { (self.time, self.sim.links.still) = (time + DT, !near); }
+        for g in goes { self.gives_over(g); }
+        self.cries_through(cries);
+        if near { self.air_goes_through(); }
+        if on && self.floor.place == mine { self.player_goes_through(); }
+    }
+    /// Every place but the one that is here, for whoever writes them down.
+    pub(crate) fn others_all(&self) -> Vec<std::sync::Arc<Lifted>> { self.asleep.0.iter().cloned().chain(self.links().awake.iter().map(|l| l.clone().into())).collect() }
+    /// What is awake goes to sleep, and is found so when somebody comes back. Where nothing stays there is no way back, and no hole either.
+    pub(crate) fn links_sleep(&mut self) {
+        self.party_gathers();
+        let mut links = take(&mut self.sim.links);
+        if !self.ways.stays { return; }
+        self.asleep.0.extend(take(&mut links.awake).into_iter().map(Into::into));
+        links.beyond.clear();
+        self.sim.links = links;
+    }
+    /// Whatever a hole leads to from the place that is here is awake from now on. A hole that leads nowhere any more has fallen in.
+    pub(crate) fn links_wake(&mut self) {
+        if self.sim.links.holes.is_empty() { return; }
+        let here = self.floor.place;
+        for h in take(&mut self.sim.links.holes) {
+            let to = if h.over == here { h.under } else if h.under == here { h.over } else { self.sim.links.holes.push(h); continue };
+            if self.links().awake().any(|p| p == to) { self.sim.links.holes.push(h); continue; }
+            if let Some(l) = self.asleep.wakes(to) { self.sim.links.awakens(l); self.sim.links.holes.push(h); continue; }
+            let lie = self.links().lie(here);
+            for (x, y) in h.tiles() { let (x, y) = lie.under(x, y); let i = (y * self.floor.w + x) as usize; if h.over == here { self.floor.ground[i] = h.high() + SLAB; } }
+            self.sim.dirty = true;
+        }
+        let links = self.sim.links.known();
+        links.bind_floor(&mut self.floor);
+        for l in &mut self.sim.links.awake { links.bind_floor(&mut l.floor); }
+    }
+    /// The place with this name, if it is awake, changes places with the one that is here; and says how far it is from the one's measure to the other's.
+    fn changes_place(&mut self, to: PlaceId) -> Option<[f32; 3]> {
+        let from = self.floor.place;
+        let by = off(&self.links().lie(from), &self.links().lie(to));
+        let mut awake = take(&mut self.sim.links.awake);
+        let k = awake.iter().position(|l| l.floor.place == to);
+        if let Some(k) = k {
+            // What is on its way to them arrives.
+            self.purse_fills();
+            self.grains.retain(|g| g.mind != Mind::Reel);
+            awake[k].text = Default::default();
+            awake[k].sky.follows(&self.sky);
+            self.trades(&mut awake[k]);
+            awake.sort_by_key(|l| l.floor.place);
+            // Whoever looks for them has to ask again where they are.
+            self.sim.player_key = (usize::MAX, 0);
+            self.prompt = None;
+        }
+        self.sim.links.awake = awake;
+        k.map(|_| by)
+    }
+    /// By a stair into a place that is awake: it goes on as it is, and so does the one that is left. Says whether there was one.
+    pub(crate) fn walks_over(&mut self, depth: u32) -> bool {
+        let from = self.depth;
+        if self.changes_place(PlaceId::of(depth, self.cycle)).is_none() { return false; }
+        self.sim.links.first = None;
+        let (x, y, face) = self.comes_in(from);
+        self.sets_down(x, y);
+        self.player.face = face;
+        if self.first_here() { (self.player.keys, self.player.kits) = (0, crate::tuning::KITS); }
+        self.emit(Ev::FloorStart, x, y, depth as f32);
+        self.rebuild();
+        self.light_up();
+        self.write_checkpoint();
+        true
+    }
+    /// What has been heard in the one place is heard in the other, as far as it carries once it has come to the hole and through it.
+    pub(crate) fn cries_through(&mut self, cries: Vec<(PlaceId, Noise)>) {
+        for (from, n) in cries {
+            if n.alarm { continue; }
+            for h in self.links().holes.clone() {
+                let to = if h.over == from { h.under } else if h.under == from { h.over } else { continue };
+                let (at, c) = (self.links().lie(from).world_of([n.x, n.y, 0.]), h.middle());
+                let r = n.r - (at[0] - c.0).hypotenuse(at[1] - c.1) - THROUGH;
+                if r < 1. { continue; }
+                let p = self.links().lie(to).local_of([c.0, c.1, 0.]);
+                self.place_within(to, |w| w.sim.noises.push(Noise { x: p[0], y: p[1], r, ..n }));
+            }
+        }
+    }
+    /// What was heard behind the holes in this step, as it comes out of them: for whoever listens here.
+    pub fn heard_through(&self) -> impl Iterator<Item = Event> + '_ {
+        let (from, links) = (self.floor.place, self.links());
+        links.holes.iter().filter(move |h| h.over == from || h.under == from).flat_map(move |h| {
+            let (to, c) = (if h.over == from { h.under } else { h.over }, h.middle());
+            let (there, here) = (links.lie(to).local_of([c.0, c.1, 0.]), links.lie(from).local_of([c.0, c.1, h.high()]));
+            let high = here[2] - self.floor.ground_at(here[0], here[1]);
+            links.beyond.iter().filter(move |e| e.0 == to && e.1.kind != Ev::Notice && (e.1.x - there[0]).hypotenuse(e.1.y - there[1]) < HEARD).map(move |e| Event { x: here[0], y: here[1], h: high, ..e.1 })
+        })
+    }
+    /// Once every so many steps, as it does from tile to tile.
+    pub(crate) fn air_goes_through(&mut self) {
+        self.sim.links.turn += 1;
+        if self.sim.links.turn < crate::tuning::senses::SMOKE_EVERY { return; }
+        self.sim.links.turn = 0;
+        for h in self.links().holes.clone() {
+            let (a, b, me) = (self.links().lie(h.over), self.links().lie(h.under), self.floor.w);
+            let wide = |id: PlaceId| if id == self.floor.place { me } else { self.links().awake.iter().find(|l| l.floor.place == id).map_or(0, |l| l.floor.w) };
+            let (wa, wb) = (wide(h.over), wide(h.under));
+            let Some(mut up) = self.place_within(h.over, |w| take(&mut w.smoke)) else { continue };
+            self.place_within(h.under, |w| for (x, y) in h.tiles() { let ((x, y), (u, v)) = (a.under(x, y), b.under(x, y)); up.goes_down((y * wa + x) as usize, &mut w.smoke, (v * wb + u) as usize); });
+            self.place_within(h.over, |w| w.smoke = up);
+        }
+    }
+    /// A loose body may have crossed on the last step, or a watcher may have walked away mid-fall.
+    /// The motion itself is the work list, including after a save. Do not trade in a floor at rest.
+    pub(crate) fn settle_empty(&mut self, id: PlaceId, goes: &mut Vec<Goes>) {
+        let moving = |l: &Lifted| l.lost.iter().any(|b| !b.rests && b.t >= 0. && (b.goes_free() || b.goods().is_some()));
+        let Some(k) = self.links().awake.iter().position(|l| l.floor.place == id) else { return };
+        let floor = &self.links().awake[k];
+        let loose = moving(floor);
+        if !loose && !floor.floor.beds.falling() { return; }
+        let mut awake = take(&mut self.sim.links.awake);
+        let (party, cries) = (take(&mut self.party), take(&mut self.sim.cries));
+        // Use the ordinary gravity, contacts and rest tests. Leave the floor clock and all its other systems asleep.
+        self.goes_into(&mut awake[k], |w, _| {
+            w.beds_fall_only();
+            if loose {
+                w.lost_step();
+                let links = take(&mut w.sim.links);
+                for h in links.holes.iter().filter(|h| h.over == id || h.under == id) { w.pieces_through(&links, h, goes); }
+                w.sim.links = links;
+            }
+        });
+        (self.party, self.sim.cries, self.sim.links.awake) = (party, cries, awake);
+        self.send_surface_cuts();
+    }
+    /// Matter leaves a floor whenever it steps. Distance only governs the empty floor, sound and air.
+    pub(crate) fn lets_through(&mut self, goes: &mut Vec<Goes>) {
+        let links = take(&mut self.sim.links);
+        self.goes_through(&links, goes);
+        self.sim.links = links;
+    }
+    /// Takes out of the place that is here whatever has gone through a hole of it.
+    pub(crate) fn goes_through(&mut self, links: &Links, goes: &mut Vec<Goes>) {
+        let from = self.floor.place;
+        let lie = links.lie(from);
+        for hole in links.holes.iter().filter(|h| h.over == from || h.under == from) {
+            let to = |x: f32, y: f32, z: f32, up: f32| hole.leads(from, lie.world_of([x, y, z]), up);
+            let by = |to: PlaceId| off(&lie, &links.lie(to));
+            if hole.over == from {
+                self.runs_over(hole, &lie);
+                self.heaps_over(hole, &lie, goes);
+            }
+            let mut k = 0;
+            while k < self.mobs.len() {
+                let m = &self.mobs[k];
+                // What flies goes over it. The Crown is too wide for a delver's shaft.
+                let Some(to) = to(m.x, m.y, m.z, m.vz).filter(|_| !m.gone && !m.flies() && !m.rooted() && m.kind != MobKind::Crown) else { k += 1; continue };
+                let mut m = self.mobs.remove(k);
+                m.goes_elsewhere(by(to));
+                goes.push(Goes { from, to, what: Through::Body(m.into()) });
+            }
+            self.pieces_through(links, hole, goes);
+            let mut k = 0;
+            while k < self.grains.len() {
+                let g = self.grains[k];
+                let ground = self.floor.ground_at(g.x, g.y);
+                // What is on its way to the player finds them wherever it is.
+                let Some(to) = (if g.mind == Mind::Reel { None } else { to(g.x, g.y, ground + g.h, g.vh) }) else { k += 1; continue };
+                self.grain_out(k);
+                let by = by(to);
+                goes.push(Goes { from, to, what: Through::Grain(g.elsewhere([by[0], by[1], by[2] + ground])) });
+            }
+        }
+    }
+    /// A piece can meet a second opening before it comes to rest.
+    fn pieces_through(&mut self, links: &Links, hole: &Hole, goes: &mut Vec<Goes>) {
+        let from = self.floor.place;
+        let lie = links.lie(from);
+        let to = |x: f32, y: f32, z: f32, up: f32| hole.leads(from, lie.world_of([x, y, z]), up);
+        let by = |to: PlaceId| off(&lie, &links.lie(to));
+        let mut k = 0;
+        while k < self.lost.len() {
+            let l = &self.lost[k];
+            // Its height counts from the ground it is over, and so does a grain's.
+            let ground = self.floor.ground_at(l.at.0, l.at.1);
+            let Some(to) = to(l.at.0, l.at.1, ground + l.at.2, l.v.2).filter(|_| l.goes_free()) else { k += 1; continue };
+            let mut l = self.lost.remove(k);
+            let by = by(to);
+            l.goes_by(V(by[0], by[1], by[2] + ground));
+            goes.push(Goes { from, to, what: Through::Piece(l.into()) });
+        }
+        // A thing on the move is a piece that says which.
+        let mut k = 0;
+        while k < self.lost.len() {
+            let l = &self.lost[k];
+            let ground = self.floor.ground_at(l.at.0, l.at.1);
+            let Some((i, to)) = l.goods().zip(to(l.at.0, l.at.1, ground + l.at.2, l.v.2)) else { k += 1; continue };
+            let l = self.lost.remove(k);
+            let mut t = self.floor.things[i].clone();
+            self.floor.things[i].gone = true;
+            (t.x, t.y) = (l.at.0, l.at.1);
+            goes.push(Goes { from, to, what: Through::Goods(t.into(), ground + l.at.2, l.v, l.spin).goes_by(by(to)) });
+        }
+    }
+    /// What runs has come over the brink: it falls as drops, and each is again what it was where it lands. A film stays on the stone.
+    fn runs_over(&mut self, hole: &Hole, lie: &Lie) {
+        if self.pools.cells.is_empty() && self.streams.reaches.is_empty() { return; }
+        let lip = lie.local_of([0., 0., hole.high()])[2];
+        for (x, y) in hole.tiles() {
+            let (x, y) = lie.under(x, y);
+            self.stream_over(x, y, lip);
+            for at in self.pools.tile(x, y) {
+                let Some(c) = self.pools.place(at).map(|i| self.pools.cells[i]).filter(|c| runs(c.stuff) > 0. && c.stuff.row().flow.is_some()) else { continue };
+                let (sx, sy) = self.pools.spot(at);
+                let from = lip - self.floor.ground_at(sx, sy) - 0.02;
+                for k in 0..(c.deep / DROP) as usize {
+                    if self.grains.len() >= GRAINS_MAX { return; }
+                    self.pools.lift(at, DROP);
+                    let (px, py) = self.pools.spot(at);
+                    let (u, v) = (self.pools.whim(px + k as f32, py) - 0.5, self.pools.whim(px, py + k as f32) - 0.5);
+                    self.grains.push(Grain::dust(px + u * 0.2, py + v * 0.2, from, (u * 0.3, v * 0.3, 0.), c.stuff, c.stuff.row().flow.map_or([200; 3], |f| f.rgb)));
+                }
+            }
+        }
+    }
+
+    /// Heaps have no support where their cell lies in the shaft. Offer the exposed layer to the floor below.
+    fn heaps_over(&self, hole: &Hole, lie: &Lie, goes: &mut Vec<Goes>) {
+        if self.pools.runs == self.pools.cells.len() { return; }
+        let lip = lie.local_of([0., 0., hole.high()])[2];
+        let cells: Vec<_> = hole.tiles().flat_map(|(x, y)| {
+            let (x, y) = lie.under(x, y);
+            self.pools.tile(x, y)
+        }).filter_map(|at| {
+            let c = self.pools.cells[self.pools.place(at)?];
+            if !matches!(c.stuff, Stuff::Sand | Stuff::Gravel | Stuff::Earth) || c.wet > 0. { return None; }
+            let tile = self.pools.tile_of(at);
+            let (x, y) = self.pools.spot(at);
+            (self.floor.tiles[tile] == Tile::Floor && self.floor.flags[tile] & SOLID == 0
+                && self.floor.deck_over(tile).is_none() && self.floor.bare_at(x, y) < lip)
+                .then_some((at, c.stuff))
+        }).collect();
+        if !cells.is_empty() {
+            goes.push(Goes { from: hole.over, to: hole.under, what: Through::Heaps(cells) });
+        }
+    }
+
+    /// The lower floor takes only what can actually land. Whatever it cannot take is still in the source cell.
+    fn gives_heaps(&mut self, from: PlaceId, to: PlaceId, cells: Vec<(u32, Stuff)>) {
+        let [dx, dy, _] = off(&self.links().lie(from), &self.links().lie(to));
+        let Some(cells) = self.place_within(from, |w| cells.into_iter().filter_map(|(at, stuff)| {
+            let c = w.pools.cells[w.pools.place(at)?];
+            if c.stuff != stuff || c.wet > 0. { return None; }
+            let (x, y) = w.pools.spot(at);
+            Some((at, stuff, c.deep.smaller(1.), x + dx, y + dy))
+        }).collect::<Vec<_>>()) else { return };
+        if cells.is_empty() { return; }
+        let Some(taken) = self.place_within(to, |w| {
+            let mut taken = Vec::new();
+            for (at, stuff, much, x, y) in cells {
+                if !w.floor.inside(x.floor() as i32, y.floor() as i32) { continue; }
+                let tile = w.floor.idx(x, y);
+                if w.floor.tiles[tile] != Tile::Floor || w.floor.flags[tile] & SOLID != 0 { continue; }
+                let cell = w.pools.cell(x, y);
+                if w.pools.place(cell).is_some_and(|i| {
+                    let c = w.pools.cells[i];
+                    c.wet > 0. || c.under.is_some() || !matches!(c.stuff, Stuff::Sand | Stuff::Gravel | Stuff::Earth)
+                }) { continue; }
+                let got = w.flow_enter(cell, stuff, much);
+                if got > 0. {
+                    w.pools.run.came(stuff, got);
+                    taken.push((at, got));
+                }
+            }
+            taken
+        }) else { return };
+        if taken.is_empty() { return; }
+        self.place_within(from, |w| for (at, got) in taken {
+            w.pools.lift(at, got);
+            for side in 0..4 {
+                if let Some(n) = w.pools.beside(at, side) && w.pools.of_heap(n) { w.pools.wake(n); }
+            }
+        }).expect("the shaft source stays awake while the destination is filled");
+    }
+
+    fn stream_over(&mut self, x: i32, y: i32, lip: f32) {
+        let Some(on) = self.streams.place(&self.floor, x as f32 + 0.5, y as f32 + 0.5) else { return };
+        let r = self.streams.reaches[on as usize];
+        if r.to.is_some() { return; }
+        use crate::tuning::wet::CELLS;
+        // The course stores flux in tiles cubed per second. A drop represents part of a wet cell.
+        // The saved stream clock distributes fractional drops without storing another counter.
+        const PHASE: u32 = 256;
+        let rate = ((r.z - r.bed) * r.speed * (CELLS * CELLS) as f32 * DT / DROP * PHASE as f32).round() as u32;
+        let beat = self.streams.beat();
+        let carry = beat.wrapping_sub(1).wrapping_mul(rate) % PHASE;
+        let capacity = GRAINS_MAX.saturating_sub(self.grains.len());
+        let water = (rate.saturating_add(carry) / PHASE) as usize;
+        let water = water.smaller(capacity);
+        let floor = &self.floor;
+        let drop = |k: usize, stuff: Stuff, lit: bool| {
+            let cell = beat.wrapping_mul(5).wrapping_add(k as u32) % (CELLS * CELLS) as u32;
+            let (px, py) = (x as f32 + ((cell % CELLS as u32) as f32 + 0.5) / CELLS as f32,
+                y as f32 + ((cell / CELLS as u32) as f32 + 0.5) / CELLS as f32);
+            let h = lip - floor.ground_at(px, py) - 0.02;
+            let mut drop = Grain::dust(px, py, h, (0., 0., -0.08), stuff, stuff.row().flow.map_or([200; 3], |f| f.rgb));
+            if lit { drop.heat = 1.; }
+            drop
+        };
+        for k in 0..water { self.grains.push(drop(k, Stuff::Water, false)); }
+
+        // Floating matter crosses only as fast as the current can carry it. Debit each drop once.
+        let limit = water.smaller(capacity - water);
+        let mut sent = 0;
+        for a in self.streams.adrift.iter_mut().filter(|a| a.on == on && a.floats()) {
+            if sent == limit { break; }
+            let count = (limit - sent).smaller((a.much / DROP) as usize);
+            for k in sent..sent + count { self.grains.push(drop(water + k, a.stuff, a.lit)); }
+            a.much -= count as f32 * DROP;
+            sent += count;
+        }
+    }
+
+    /// And puts it where it comes out.
+    pub(crate) fn gives_over(&mut self, g: Goes) {
+        let Goes { from, to, what } = g;
+        let what = match what {
+            Through::Heaps(cells) => return self.gives_heaps(from, to, cells),
+            other => other,
+        };
+        // In that very step the player may have gone away, and the place with them.
+        let there = to == self.floor.place || self.links().awake().any(|p| p == to);
+        let back = if there { self.place_within(to, |w| w.comes_through(what)).flatten() } else { Some(what) };
+        if let Some(what) = back {
+            let by = off(&self.links().lie(to), &self.links().lie(from));
+            self.place_within(from, |w| w.comes_through(what.goes_by(by)));
+        }
+    }
+    /// What there is no room for is given back.
+    pub(crate) fn comes_through(&mut self, what: Through) -> Option<Through> {
+        match what {
+            Through::Body(mut m) => {
+                m.id = self.id_new();
+                m.room = self.floor.room_of(m.x, m.y);
+                self.mobs.push(*m);
+            }
+            Through::Piece(mut l) => {
+                // Whose it was is not here.
+                (l.id, l.owner) = (self.id_new(), if l.owner == u32::MAX { u32::MAX } else { 0 });
+                l.goes_by(V(0., 0., -self.floor.ground_at(l.at.0, l.at.1)));
+                self.lost.push(*l);
+            }
+            Through::Goods(t, z, v, spin) => {
+                let i = self.floor.things.len();
+                let room = self.floor.room_of(t.x, t.y).max(0) as usize;
+                // What is written on a slip is about the floor it was on.
+                let n = if t.kind == ThingKind::Slip { crate::secrets::FROM_ABOVE } else { t.n };
+                self.floor.add_thing(t.kind, t.x, t.y, room);
+                let Thing { goods, puzzle, v: look, face, on, state, .. } = *t;
+                let to = &mut self.floor.things[i];
+                (to.n, to.v, to.goods, to.puzzle, to.face, to.on, to.state) = (n, look, goods, puzzle, face, on, state);
+                if crate::tossing::thrown_bomb(to) { to.t = t.t; }
+                self.goods_sent(i, z - self.floor.ground_at(t.x, t.y), v, spin);
+            }
+            Through::Heaps(_) => return Some(what),
+            Through::Grain(_) if self.grains.len() >= GRAINS_MAX => return Some(what),
+            Through::Grain(mut g) => { g.h -= self.floor.ground_at(g.x, g.y); self.grains.push(g); }
+        }
+        None
+    }
+    /// Somebody who is after the player where the player is not any more: if they see where that one went, they go there and jump. Whether they do.
+    /// Both Wardens keep their floors.
+    pub(crate) fn goes_after(&self, m: &mut Mob) -> bool {
+        if m.mode != Mode::Chase || matches!(m.kind, MobKind::Warden | MobKind::Crown) { return false; }
+        let Some(&(_, x, y)) = self.links().went.iter().find(|w| w.0 == self.floor.place) else { return false };
+        let (dx, dy, eye) = (x - m.x, y - m.y, m.z + 1.2);
+        let d = dx.hypotenuse(dy);
+        if d > AFTER || !crate::nav::sees(&self.floor, (m.x, m.y, eye), (x, y, eye), false) { return false; }
+        m.timer -= DT;
+        if m.timer < 0. { m.set(Mode::Idle); return true; }
+        let speed = crate::tuning::BONE_SPEED * m.legs();
+        if d > JUMPS { self.go(m, (x, y), speed, 0.3); return true; }
+        // Over an edge nobody goes who minds it.
+        let step = (speed * m.pace() * DT).smaller(d) / d.larger(1e-3);
+        self.mob_slides(m, dx * step, dy * step, 0.3, false);
+        true
+    }
+    /// Whoever's eyes have gone through a hole is in the other place from now on, and this one goes on without them. It is seen from there
+    /// as it was from here, so nobody notices but by looking up.
+    pub(crate) fn player_goes_through(&mut self) {
+        let (p, from) = (&self.player, self.floor.place);
+        let (here, up) = (self.links().lie(from), p.vz);
+        let eyes = here.world_of([p.x, p.y, p.z + EYE_H]);
+        let Some(to) = self.links().holes.iter().find_map(|h| h.leads(from, eyes, up)) else { return };
+        let paid = self.depth > 0 && to == PlaceId::of(self.depth + 1, self.cycle)
+            && self.floor.things.iter().any(|t| t.kind == ThingKind::Stairs && t.n < crate::ways::UP && t.on);
+        let first = take(&mut self.sim.links.first).filter(|_| self.links().awake().any(|p| p == to));
+        if let Some(odds) = first.clone() { self.begins_below(*odds); }
+        let (toll, (x, y)) = (self.toll, (self.player.x, self.player.y));
+        let new = self.sim.links.firsts.iter().any(|f| f.0 == to);
+        self.sim.links.went.retain(|w| w.0 != from && w.0 != to);
+        self.sim.links.went.push((from, x.floor() + 0.5, y.floor() + 0.5));
+        let Some(by) = (if self.party.alone() { self.changes_place(to) } else { self.party_moves(to) }) else { return };
+        let p = &mut self.player;
+        for (x, y) in [(&mut p.x, &mut p.y), (&mut p.px, &mut p.py), (&mut p.stood.0, &mut p.stood.1)] { *x += by[0]; *y += by[1]; }
+        (p.z, p.pz) = (p.z + by[2], p.pz + by[2]);
+        self.player.room = self.floor.room_of(self.player.x, self.player.y);
+        let arrived = self.first_here();
+        let room = self.player.room as usize;
+        if self.up(self.seated()) && self.floor.rooms.get(room).is_some_and(|r| r.kind == RoomKind::Secret && !r.visited) {
+            self.enter_room(room);
+        }
+        if arrived {
+            if paid {
+                (self.player.keys, self.player.kits) = (0, crate::tuning::KITS);
+                self.player.arms.new_floor();
+            } else { self.owes_below(toll); }
+            self.emit(Ev::FloorStart, self.player.x, self.player.y, self.depth as f32);
+            self.write_checkpoint();
+        }
+        if first.is_some() { self.emit(Ev::FloorStart, self.player.x, self.player.y, self.depth as f32); self.write_checkpoint(); }
+        // The lamp came along: this picture is lit by it already.
+        self.party_lights();
+        self.party_fell(from, new);
+    }
+    /// Whether this is the first time anybody is on a floor that was awake before that, for the ground over it had given way: said once, whichever way
+    /// they came. What is odd on it came with the floor.
+    pub(crate) fn first_here(&mut self) -> bool {
+        let Some(k) = self.sim.links.firsts.iter().position(|f| f.0 == self.floor.place) else { return false };
+        let here = self.odds.here.take();
+        self.odds = self.sim.links.firsts.remove(k).1;
+        self.odds.here = here;
+        (self.player.ill, self.player.mends) = (0., 0.);
+        true
+    }
+    /// The first time, in mid air: what `go_under` does for whoever takes the stair.
+    fn begins_below(&mut self, odds: crate::odd::Odds) {
+        self.note_open();
+        let (new, p) = (self.carried(), take(&mut self.player));
+        self.player = Player { x: p.x, y: p.y, px: p.px, py: p.py, z: p.z, pz: p.pz, vx: p.vx, vy: p.vy, vz: p.vz, stood: p.stood, face: p.face, room: p.room, raise: p.raise, lamp_up: p.lamp_up, sees: p.sees,
+            weapon: if new.weapons.contains(&p.weapon) { p.weapon } else { new.weapon }, ..new };
+        self.home_left();
+        (self.ways.by, self.ways.dives) = (0, self.ways.dives + 1);
+        self.odds = odds;
+        self.odds.here = None;
+    }
+    /// The tiles here whose roof has a hole through it to another place.
+    pub fn roof_holes(&self) -> Vec<usize> { self.floor.roof_holes.clone() }
+    /// What is to be seen through the holes of the place that is here: each place once, through all the holes that lead there.
+    pub fn sights(&self) -> Vec<Sight> {
+        let (from, links) = (self.floor.place, self.links());
+        let mut all: Vec<Sight> = vec![];
+        if !links.on() { return all; }
+        let lie = links.lie(from);
+        for h in links.holes.iter().filter(|h| h.over == from || h.under == from) {
+            let (down, c) = (h.over == from, lie.local_of([h.x as f32, h.y as f32, h.high()]));
+            let (to, open) = (if down { h.under } else { h.over }, ([c[0], c[1], h.w as f32, h.h as f32], c[2]));
+            match all.iter_mut().find(|s| s.to == to) { Some(s) => s.open.push(open), None => all.push(Sight { to, by: off(&lie, &links.lie(to)), open: vec![open], down }) }
+        }
+        all
+    }
+    fn id_new(&mut self) -> u32 { self.sim.next_id += 1; self.sim.next_id - 1 }
+}
+
+/// The lab's room over another that is like it, with a hole in its floor.
+impl World {
+    pub fn lab_two(seed: u32) -> World {
+        let (hx, hy, hw, hh) = HOLE;
+        let room = |depth: u32| {
+            let mut f = Floor::lab(seed);
+            // Off the way of the hole.
+            f.things.retain(|t| (t.x - 10.).hypotenuse(t.y - 7.) > 2.);
+            for (i, t) in f.things.iter_mut().enumerate() { t.id = i; }
+            (f.depth, f.tall) = (depth, true);
+            f
+        };
+        let (mut over, mut under) = (room(1), room(2));
+        let high = over.ceil[(hy * over.w + hx) as usize];
+        // The lower one's ceiling is the stone's underside.
+        let nought = -((high + SLAB) * CELLS as f32) as i32;
+        for (x, y) in (hy..hy + hh).flat_map(|y| (hx..hx + hw).map(move |x| (x, y))) {
+            let i = (y * over.w + x) as usize;
+            over.ground[i] = -SLAB - WELL;
+            under.ceil[i] = high + SLAB + OPEN;
+        }
+        let (mut w, below) = (World::lab_on(over), World::lab_on(under).place_lifts());
+        w.player.lives = 9;
+        w.player.max_lives = 9;
+        w.sim.checkpoint.clear();
+        let (a, b) = (w.floor.place, below.floor.place);
+        let mut lie = Lie::LAND;
+        lie.nought = nought;
+        w.sim.links = Links {
+            lies: vec![(a, Lie::LAND), (b, lie)],
+            holes: vec![Hole { over: a, under: b, x: hx, y: hy, w: hw, h: hh, at: -(SLAB * CELLS as f32) as i32 }],
+            ..Default::default()
+        };
+        w.sim.links.bind_floor(&mut w.floor);
+        w.sim.links.awakens(below);
+        // Something to go through it from the first step on.
+        w.lab_beast(MobKind::Bonehand, hx as f32 + 1., hy as f32 + 1.);
+        if let Some(m) = w.mobs.last_mut() { (m.z, m.pz) = (0., 0.); }
+        for k in 0..240 { w.lab_spilt(Stuff::Bone, hx as f32 + (k % 15) as f32 / 15. * hw as f32, hy as f32 + (k % 16) as f32 / 16. * hh as f32, 0.); }
+        w
+    }
+}
+
+/// The yard over the first floor, as the country lies (`lie::Whole`), and a hole in it.
+impl World {
+    /// For the lab: the first floor is there already, as the stair would find it, and the ground over a room of it has fallen in. The next yard's
+    /// where there is no such room under this one.
+    pub fn lab_shaft(seed: u32) -> World {
+        let mut w = (seed..seed + 64).find_map(World::with_shaft).expect("one yard in so many has a room under it");
+        let h = w.links().holes[0];
+        w.sets_down(h.x as f32 - 0.6, h.y as f32 + 0.5);
+        w.player.face = 0.;
+        w
+    }
+    pub fn with_shaft(seed: u32) -> Option<World> {
+        let mut w = World::above(seed, crate::data::Delver::ALL[0]);
+        (w.links().on() || w.shaft(false)).then_some(w)
+    }
+    /// Cut both ends of a gate shaft together, after checking the starting chamber's landing.
+    fn gate_shaft(&mut self, below: &mut Lifted, lie: Lie) -> Option<Hole> {
+        let (x, y) = self.floor.gate_mouth()?;
+        let (a, b) = lie.under(x, y);
+        if !crate::lie::gate_landing(&below.floor, a, b, None) { return None; }
+        let ledges = [(1, 1, 0), (1, 0, 0), (0, 0, 1), (0, 1, 2)];
+        let sill = self.floor.bare_at(x as f32 + 0.5, y as f32 + 2.5);
+        let at = ((sill - SLAB) * CELLS as f32).floor() as i32;
+        let high = (at - lie.nought) as f32 / CELLS as f32;
+        let bed = below.floor.ground[(b * below.floor.w + a) as usize];
+        if high - bed > LEDGES.0 + 3. * LEDGES.1 || high + OPEN - bed < crate::heights::HEAD { return None; }
+        for (dx, dy, n) in ledges {
+            let up = ((y + dy) * self.floor.w + x + dx) as usize;
+            self.floor.ground[up] = at as f32 / CELLS as f32 - WELL;
+            self.floor.treads[up] = 0;
+            self.floor.opened.push(up);
+            let down = ((b + dy) * below.floor.w + a + dx) as usize;
+            below.floor.ceil[down] = high + OPEN;
+            below.floor.ground[down] = bed.larger(high - LEDGES.0 - n as f32 * LEDGES.1);
+            below.floor.opened.push(down);
+        }
+        // The last ledge can be higher than the chamber's original headroom.
+        let exit = ((b + GATE_EGRESS.1) * below.floor.w + a + GATE_EGRESS.0) as usize;
+        let last = below.floor.ground[((b + 1) * below.floor.w + a) as usize];
+        below.floor.ceil[exit] = below.floor.ceil[exit].larger(last + crate::heights::HEAD + gem_matter::GRAIN);
+        below.floor.opened.push(exit);
+        Some(Hole { over: self.floor.place, under: below.floor.place, x, y, w: 2, h: 2, at })
+    }
+
+    pub(crate) fn shaft(&mut self, gate: bool) -> bool {
+        let mut b = self.clone();
+        b.go_under(0);
+        let first = b.odds.clone();
+        let known = b.lie_here();
+        let mut below = b.place_lifts();
+        let lie = known.unwrap_or_else(|| crate::lie::Whole::new(self.seed, &self.floor).hang(&below.floor));
+        let hole = if gate { self.gate_shaft(&mut below, lie) } else { None };
+        let Some(hole) = hole.or_else(|| self.yard_shaft(&mut below, lie)) else { return false };
+        (self.floor.tall, below.floor.tall) = (true, true);
+        (self.sim.dirty, below.sim.dirty) = (true, true);
+        below.sky.follows(&self.sky);
+        let links = &mut self.sim.links;
+        links.lies = vec![(hole.over, Lie::LAND), (hole.under, lie)];
+        links.holes.push(hole);
+        links.bind_floor(&mut self.floor);
+        links.awakens(below);
+        links.first = Some(first.into());
+        true
+    }
+
+    fn yard_shaft(&mut self, below: &mut Lifted, lie: Lie) -> Option<Hole> {
+        let (wide, long) = SHAFT;
+        let (yx, yy, yw, yh) = crate::land::YARD;
+        // Dry and level ground up there with nothing on it nor beside it, and the same in a room under it that one gets out of.
+        let ways = below.floor.reachable(false);
+        let bare = |f: &Floor, x: i32, y: i32| (y - 1..y + long + 1).all(|b| (x - 1..x + wide + 1).all(|a| {
+            f.inside(a, b) && { let i = (b * f.w + a) as usize; f.tiles[i] == Tile::Floor && f.flags[i] & SOLID == 0 && f.door_at[i] < 0 && f.ground[i] == f.ground[(y * f.w + x) as usize] } }))
+            && !f.things.iter().any(|t| !t.gone && (x as f32 - 0.6..(x + wide) as f32 + 0.6).contains(&t.x) && (y as f32 - 0.6..(y + long) as f32 + 0.6).contains(&t.y));
+        let room = |x: i32, y: i32| { let f = &below.floor; bare(f, x, y) && { let i = (y * f.w + x) as usize; ways[i] && f.room_at[i] >= 0 && matches!(f.rooms[f.room_at[i] as usize].kind, RoomKind::Start | RoomKind::Normal) }
+            && !below.mobs.iter().any(|m| (m.x - x as f32 - 1.).hypotenuse(m.y - y as f32 - 1.) < 2.) && !below.pools.cells.iter().any(|c| { let p = below.pools.spot(c.at); (p.0 - x as f32 - 1.).abs() < 1. && (p.1 - y as f32 - 1.).abs() < 1. }) };
+        let far = |x: i32, y: i32| (2 * x + wide - 2 * yx - yw).pow(2) + (2 * y + long - 2 * yy - yh).pow(2);
+        let mut all: Vec<(i32, i32)> = (yy + 1..yy + yh - long).flat_map(|y| (yx + 1..yx + yw - wide).map(move |x| (x, y))).collect();
+        all.sort_by_key(|&(x, y)| (far(x, y), y, x));
+        let start = self.floor.start;
+        let (x, y) = all.into_iter().find(|&(x, y)| { let q = lie.under(x, y); (x as f32 + 1. - start.0).hypotenuse(y as f32 + 1. - start.1) > 3. && bare(&self.floor, x, y) && room(q.0, q.1) })?;
+        let i = |f: &Floor, x: i32, y: i32| (y * f.w + x) as usize;
+        let at = ((self.floor.ground[i(&self.floor, x, y)] - SLAB) * CELLS as f32).floor() as i32;
+        // From one ledge down to the next, and round: a fall that costs nothing each time.
+        let q = lie.under(x, y);
+        let round = [(0, 0), (1, 0), (1, 1), (0, 1)];
+        let high = (at - lie.nought) as f32 / CELLS as f32;
+        for (k, (a, b)) in round.into_iter().enumerate() {
+            let (up, down) = (i(&self.floor, x + a, y + b), i(&below.floor, q.0 + a, q.1 + b));
+            self.floor.ground[up] = at as f32 / CELLS as f32 - WELL;
+            self.floor.soil[up] = Soil::Built;
+            below.floor.ceil[down] = high + OPEN;
+            below.floor.ground[down] = below.floor.ground[down].larger(high - LEDGES.0 - k as f32 * LEDGES.1);
+        }
+        Some(Hole { over: self.floor.place, under: below.floor.place, x, y, w: wide, h: long, at })
+    }
+}
+
+impl World {
+    /// Uncover the shaft opposite the stair and fit its stone ledges into the chamber below.
+    pub(crate) fn stair_shaft(&mut self, stair: usize) -> bool {
+        let from = self.floor.place;
+        let to = PlaceId::of(self.depth + 1, self.cycle);
+        let (x, y) = (self.floor.exit.0.floor() as i32, self.floor.exit.1.floor() as i32);
+        let i = self.floor.idx(self.floor.exit.0, self.floor.exit.1);
+        let (a, b) = (self.links().lie(from), self.links().lie(to));
+        if self.lie_here().is_none() || !self.links().lies.iter().any(|l| l.0 == to)
+            || self.floor.tiles[i] != Tile::Floor || self.floor.flags[i] & SOLID != 0 || self.floor.door_at[i] >= 0
+            || self.floor.steps_in(i).is_some() || self.floor.deck_over(i).is_some()
+            || self.links().hole_at(from, x as f32 + 0.5, y as f32 + 0.5)
+        { return false; }
+        let o = a.over(x, y);
+        let q = b.under(o.0, o.1);
+        let at = a.nought + ((self.floor.bed(i) - SLAB) * CELLS as f32).floor() as i32;
+        let high = (at - b.nought) as f32 / CELLS as f32;
+        if self.existing_floor(self.next_down(false)).is_some() && !self.links().firsts.iter().any(|f| f.0 == to) { return false; }
+        let Some(ledge) = self.below_fits(|w, f| w.stair_ledges(f, (a, b), q, high)) else { return false; };
+        self.sim.links.holes.push(Hole { over: from, under: to, x: o.0, y: o.1, w: 1, h: 1, at });
+        self.place_within(to, |w| {
+            for (j, z, ceil) in ledge {
+                w.floor.ground[j] = z;
+                w.floor.ceil[j] = ceil;
+                w.floor.opened.push(j);
+            }
+            w.floor.tall = true;
+            w.sim.links.bind_floor(&mut w.floor);
+            w.rebuild();
+        });
+        self.floor.ground[i] = (at - a.nought) as f32 / CELLS as f32 - WELL;
+        self.floor.opened.push(i);
+        self.floor.things[stair].on = true;
+        self.floor.tall = true;
+        self.sim.links.bind_floor(&mut self.floor);
+        self.sim.dirty = true;
+        true
+    }
+
+    fn stair_ledges(&self, f: &Floor, (a, b): (Lie, Lie), (x, y): (i32, i32), high: f32) -> Option<[(usize, f32, f32); 3]> {
+        let room = f.room_of(f.start.0, f.start.1);
+        let clear = |x, y| {
+            if !f.inside(x, y) { return None; }
+            let j = (y * f.w + x) as usize;
+            (room >= 0 && f.room_at[j] == room as i16 && f.tiles[j] == Tile::Floor && f.flags[j] & SOLID == 0
+                && f.door_at[j] < 0 && f.steps_in(j).is_none() && f.deck_over(j).is_none()
+                && !f.opened.contains(&j) && !f.things.iter().any(|t| !t.gone && f.idx(t.x, t.y) == j)).then_some(j)
+        };
+        let first = clear(x, y)?;
+        let dz = (a.nought - b.nought) as f32 / CELLS as f32;
+        let ceiling = |x, y| {
+            let o = b.over(x, y);
+            let (x, y) = a.under(o.0, o.1);
+            self.floor.inside(x, y).then(|| self.floor.bed((y * self.floor.w + x) as usize) + dz - SLAB)
+        };
+        let head = crate::heights::HEAD + gem_matter::GRAIN;
+        let top = high - LEDGES.0;
+        if f.bed(first) > top || top + head > high + OPEN { return None; }
+        const SIDES: [(i32, i32); 4] = [(0, 1), (1, 0), (0, -1), (-1, 0)];
+        SIDES.into_iter().find_map(|(dx, dy)| {
+            let (u, v) = (x + dx, y + dy);
+            let second = clear(u, v)?;
+            let middle = f.bed(second).larger(top - LEDGES.1);
+            let cap = f.ceil[second].larger(top + head);
+            if cap > ceiling(u, v)?.larger(f.ceil[second]) || middle > top { return None; }
+            SIDES.into_iter().find_map(|(dx, dy)| {
+                let (u, v) = (u + dx, v + dy);
+                let last = clear(u, v)?;
+                let end = f.ceil[last].larger(middle + head);
+                if last == first || f.bed(last) > middle || middle - f.bed(last) > LEDGES.1
+                    || end > ceiling(u, v)?.larger(f.ceil[last]) { return None; }
+                Some([(first, top, high + OPEN), (second, middle, cap), (last, f.ground[last], end)])
+            })
+        })
+    }
+
+    /// For measuring: whatever sleeps is awake from now on, with no hole anywhere.
+    pub fn lab_wakes(&mut self) {
+        let mut all: Vec<Lifted> = take(&mut self.asleep.0).into_iter().map(std::sync::Arc::unwrap_or_clone).collect();
+        all.sort_by_key(|l| l.floor.place);
+        for l in &mut all { l.grains.reserve(GRAINS_MAX.saturating_sub(l.grains.len())); }
+        self.sim.links.awake = all;
+    }
+    /// And only the one the player is in, as if there were no other.
+    pub fn lab_alone(&mut self) {
+        self.sim.links = Links::default();
+        self.sim.links.bind_floor(&mut self.floor);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::data::Delver;
+    use crate::ether::Body;
+    use gem_matter::{Figure, Part, R, plan};
+
+    #[test]
+    fn a_paid_stair_opens_a_continuous_way_down() {
+        let mut w = World::new(0, Delver::ALL[0]).with_breaks();
+        let stair = w.floor.things.iter().position(|t| t.kind == ThingKind::Stairs).unwrap();
+        let t = &w.floor.things[stair];
+        let out = t.out();
+        let (x, y, face) = (t.x + out.0 * 0.7, t.y + out.1 * 0.7, (-out.1).arctangent2(-out.0));
+        w.sets_down(x, y);
+        w.mobs.clear();
+        for t in &mut w.floor.things {
+            if matches!(t.kind, ThingKind::Gem | ThingKind::Vein | ThingKind::Nest | ThingKind::Plinth | ThingKind::Lectern) { t.gone = true; }
+        }
+        w.player.gems = w.toll - 1;
+        w.player.keys = 2;
+        let (from, lives, height) = (w.floor.place, w.player.lives, w.player.z);
+        let opens = Input { aim: Some(face), use_: true, ..Default::default() };
+        w.step(&opens);
+        assert_eq!(w.floor.place, from, "paying should open the stair while leaving the player in place");
+        assert_eq!((w.player.x, w.player.y, w.player.z), (x, y, height));
+        assert_eq!((w.player.gems, w.player.owed), (0, 1));
+        let h = w.links().holes.iter().find(|h| h.over == from).copied().unwrap();
+        w.step(&opens);
+        assert_eq!(w.player.owed, 1);
+        let [hx, hy, lip] = w.links().lie(from).local_of([h.x as f32 + 0.5, h.y as f32 + 0.5, h.high()]);
+        let stone = gem_matter::Figure::Roundstone;
+        w.lab_piece(stone, hx, hy, lip - w.floor.ground_at(hx, hy) + 0.4);
+        let water = |w: &mut World| w.pools.all_of(Stuff::Water);
+        let wet = w.place_within(h.under, water).unwrap();
+        w.lab_pour(Stuff::Water, hx, hy);
+        let mut w = World::resume(&w.save_exact()).unwrap();
+        let mut bot = crate::bot::Bot::new(true);
+        let mut last = w.links().lie(from).world_of([x, y, height]);
+        let mut crossed = false;
+        for _ in 0..150 {
+            let input = if w.floor.place == from { bot.play(&w) } else { Input::default() };
+            w.step(&input);
+            let at = w.links().lie(w.floor.place).world_of([w.player.x, w.player.y, w.player.z]);
+            assert!((0..3).all(|k| (at[k] - last[k]).abs() < 0.4), "{last:?} to {at:?}");
+            if !crossed && w.floor.place == h.under {
+                assert!(h.has(at[0], at[1]) && at[2] + EYE_H < h.high(), "crossed outside the aperture at {at:?}");
+                assert!(w.player.vz < 0., "the fall is still in progress at the boundary");
+                crossed = true;
+            }
+            last = at;
+        }
+        assert!(crossed && w.floor.place == h.under);
+        assert_eq!(w.player.lives, lives);
+        assert_eq!(w.player.vz, 0.);
+        assert_eq!((w.player.owed, w.player.keys, w.toll), (1, 0, w.floor.toll + 1));
+        assert!(w.lost.iter().any(|l| l.figure == stone), "a loose stone goes down the same shaft");
+        assert_eq!(w.place_within(from, |w| w.lost.iter().filter(|l| l.figure == stone).count()), Some(0));
+        assert!(water(&mut w) > wet, "the aperture is also open to water");
+    }
+
+    #[test]
+    fn generated_stair_shafts_have_landings() {
+        let mut left = vec![];
+        for seed in gem_asked::seeds(64) {
+            let mut w = World::new(seed, Delver::ALL[0]).with_breaks();
+            for depth in 1..crate::tuning::FLOORS {
+                if depth > 1 { w.lab_goes(depth); }
+                let stair = w.floor.things.iter().position(|t| t.kind == ThingKind::Stairs).unwrap();
+                let from = w.floor.place;
+                let to = PlaceId::of(depth + 1, w.cycle);
+                let n = w.links().holes.len();
+                if w.stair_shaft(stair) {
+                    let h = w.links().holes[n];
+                    assert_eq!((h.over, h.under), (from, to), "seed {seed}, floor {depth}");
+                    let lip = w.links().lie(to).local_of([0., 0., h.high()])[2];
+                    w.place_within(to, |w| {
+                        let f = &w.floor;
+                        let [first, middle, last] = <[usize; 3]>::try_from(&f.opened[f.opened.len() - 3..]).unwrap();
+                        assert!((EYE_H..=LEDGES.0).contains(&(lip - f.bed(first))), "seed {seed}, floor {depth}: unsafe landing");
+                        for (i, j) in [(first, middle), (middle, last)] {
+                            let go = f.feet(i, j);
+                            assert!(matches!(go, crate::heights::Go::Walk) || matches!(go, crate::heights::Go::Drop(d) if d <= LEDGES.1),
+                                "seed {seed}, floor {depth}: ledge is {go:?}");
+                        }
+                    }).unwrap();
+                } else {
+                    left.push((seed, depth));
+                    assert_eq!(w.links().holes.len(), n, "seed {seed}, floor {depth}");
+                    assert!(!w.links().awake().any(|p| p == to), "seed {seed}, floor {depth}");
+                    assert!(!w.floor.things[stair].on, "seed {seed}, floor {depth}");
+                }
+            }
+        }
+        assert!(left.is_empty(), "seeds and floors with no shaft: {left:?}");
+    }
+
+    #[test]
+    fn a_saved_hole_cannot_run_off_the_floor() {
+        let mut w = World::lab_shaft(3);
+        assert!(World::resume(&w.save_exact()).is_some());
+        w.sim.links.holes[0].w = i32::MAX;
+        assert!(World::resume(&w.save_exact()).is_none());
+    }
+
+    /// All there is of the world but the places beside it, as bytes.
+    fn told(w: &World) -> Vec<u8> { let mut o = Out::default(); w.put(&mut o); o.0 }
+
+    /// Whoever is in the world does not notice that another place has gone on.
+    #[test]
+    fn a_place_with_nobody_in_it_changes_nothing_for_the_player() {
+        let mut w = World::above(3, Delver::ALL[0]);
+        w.set_stays(true);
+        w.go_under(0);
+        w.phase = Phase::Play;
+        for _ in 0..60 { w.step(&Input { mx: 1., ..Default::default() }); }
+        w.lab_wakes();
+        let mut links = take(&mut w.sim.links);
+        assert!(links.awake[0].floor.is_land());
+        let (was, time) = (told(&w), w.time);
+        let land = { let mut o = Out::default(); links.awake[0].put(&mut o); o.0 };
+        for _ in 0..600 { w.time = time; w.goes_into(&mut links.awake[0], |w, _| w.step(&Input::default())); }
+        w.time = time;
+        // The dungeon is packed bit for bit as before; what of the weather is the land's went with the land.
+        assert!(told(&w) == was, "{:?}", { let b = { let mut i = crate::pack::In::new(&was); World::get(&mut i).unwrap() }; w.save_differs(&b) });
+        let now = { let mut o = Out::default(); links.awake[0].put(&mut o); o.0 };
+        assert!(now != land, "and the land has gone on");
+    }
+
+    #[test]
+    fn a_crown_killed_offscreen_rewards_the_first_actual_arrival() {
+        use crate::data::Deed;
+        use crate::tuning::{BOSS_REWARD, FLOORS};
+
+        let mut w = World::new(0, Delver::ALL[0]).with_breaks();
+        let mut chamber = World::lab_crown(w.seed, w.cycle);
+        let id = chamber.floor.place;
+        w.sim.links.awakens(chamber.place_lifts());
+        let before = (w.player.gems, w.stats.taken, w.stats.kills);
+        w.place_within(id, |w| {
+            assert!(w.sim.nobody);
+            for _ in 0..600 { w.boss(); }
+            let b = w.boss.as_ref().unwrap();
+            assert!(!b.warning && b.beat == 0, "the fight waits for somebody to arrive");
+
+            let (x, y) = (b.x, b.y);
+            w.crown_blasted(x - 1., y);
+            assert!(w.events.iter().any(|e| e.kind == crate::Ev::Hit), "remote physical damage reaches the Crown");
+            let at = w.mobs.iter().position(|m| m.kind == MobKind::Crown).unwrap();
+            let mut m = w.mobs.remove(at);
+            if m.mode != Mode::Dead { w.die(&mut m); }
+            w.mobs.push(m);
+            assert!(w.events.iter().any(|e| e.kind == crate::Ev::BossDead));
+            assert!(w.arena.is_none());
+            for _ in 0..600 { w.boss(); }
+            assert_eq!(w.boss.as_ref().unwrap().hp, 0);
+            assert_eq!(w.player.gems, 0);
+            assert!(!w.deeds.contains(&Deed::Crowned));
+            assert_ne!(w.phase, Phase::Won);
+        }).unwrap();
+        assert_eq!((w.player.gems, w.stats.taken, w.stats.kills), before);
+
+        let mut w = World::resume(&w.save_exact()).expect("the empty chamber and its dead Crown are saved");
+        let chamber = w.asleep.wakes(id).expect("the chamber is still there");
+        w.sim.links.awakens(chamber);
+        assert!(w.walks_over(FLOORS + 1));
+        w.boss();
+        let paid = (before.0 + BOSS_REWARD, before.1 + BOSS_REWARD, before.2 + 1);
+        assert_eq!((w.player.gems, w.stats.taken, w.stats.kills), paid);
+        assert!(w.deeds.contains(&Deed::Crowned));
+        let mut w = World::resume(&w.save_exact()).expect("the reward is saved");
+        for _ in 0..30 { w.boss(); }
+        assert_eq!((w.player.gems, w.stats.taken, w.stats.kills), paid);
+    }
+
+    #[test]
+    fn dry_heaps_feed_a_shaft_once_and_keep_what_cannot_land() {
+        let mut w = World::lab_shaft(3);
+        let hole = w.links().holes[0];
+        let upper = w.links().lie(hole.over);
+        let lower = w.links().lie(hole.under);
+        let [dx, dy, lip] = upper.local_of([0., 0., hole.high()]);
+        let [ox, oy, _] = off(&upper, &lower);
+        let mut cells = hole.tiles().flat_map(|(x, y)| {
+            let (x, y) = upper.under(x, y);
+            w.pools.tile(x, y)
+        }).filter_map(|at| {
+            let (x, y) = w.pools.spot(at);
+            let tile = w.pools.tile_of(at);
+            (w.pools.place(at).is_none() && w.floor.tiles[tile] == Tile::Floor && w.floor.flags[tile] & SOLID == 0
+                && w.floor.deck_over(tile).is_none() && w.floor.bare_at(x, y) < lip)
+                .then_some([x, y])
+        }).collect::<Vec<_>>();
+        let mut places = w.place_within(hole.under, |w| {
+            cells.retain(|&[x, y]| {
+                let (x, y) = (x + ox, y + oy);
+                assert!(w.floor.inside(x.floor() as i32, y.floor() as i32));
+                let at = w.pools.cell(x, y);
+                w.pools.place(at).is_none() && w.heap_room(at) >= 0.5
+            });
+            cells.into_iter()
+        }).unwrap();
+        let sand = places.next().expect("a dry fall with room at the foot");
+        let gravel = places.next().expect("a second dry fall with room at the foot");
+        let rim = [hole.x as f32 + dx - 0.125, hole.y as f32 + dy + 0.125];
+        let s = Stuff::Sand;
+        let g = Stuff::Gravel;
+        // Less than a fluid drop, but an exact number of heap units.
+        let small = 1. / 32.;
+        let totals = |w: &World| [s, g].map(|stuff| w.pools.all_of(stuff));
+        let broken = |w: &World| [s, g].map(|stuff| w.pools.gone(stuff, crate::flow::Why::Broken));
+        let before = totals(&w);
+        let sent = broken(&w);
+        for ([x, y], stuff, deep) in [(sand, s, small), (gravel, g, 0.5), (rim, s, 0.25)] {
+            let at = w.pools.cell(x, y);
+            assert!(w.pools.place(at).is_none());
+            w.pools.lay(at, stuff, deep, 14.);
+        }
+        let [sx, sy] = sand;
+        let [gx, gy] = gravel;
+        let [rx, ry] = rim;
+        // The aligned destination cannot accept gravel yet.
+        let below = w.place_within(hole.under, |w| {
+            let at = w.pools.cell(gx + ox, gy + oy);
+            w.pools.lay(at, Stuff::Water, 1., 14.);
+            totals(w)
+        }).unwrap();
+        let pass = |w: &mut World| {
+            let mut goes = vec![];
+            w.lets_through(&mut goes);
+            for g in goes { w.gives_over(g); }
+        };
+        for _ in 0..3 { pass(&mut w); }
+        assert_eq!(w.pools.at(sx, sy), None, "dry sand leaves the shaft before saving");
+        let mut w = World::resume(&w.save_exact()).expect("both sides of the transfer were saved");
+        assert_eq!(w.pools.at(sx, sy), None);
+        assert_eq!(w.pools.at(gx, gy), Some((g, 0.5)));
+        assert_eq!(w.pools.at(rx, ry), Some((s, 0.25)));
+        w.place_within(hole.under, |w| {
+            assert_eq!(w.pools.at(sx + ox, sy + oy), Some((s, small)));
+            assert_eq!(w.pools.all_of(g), below[1]);
+            let at = w.pools.cell(gx + ox, gy + oy);
+            let (_, deep) = w.pools.at(gx + ox, gy + oy).expect("water still blocks gravel");
+            w.pools.lift(at, deep);
+        }).unwrap();
+        for _ in 0..3 { pass(&mut w); }
+        assert_eq!(totals(&w), [before[0] + 0.25, before[1]]);
+        assert_eq!(broken(&w), [sent[0] + small, sent[1] + 0.5]);
+        for stuff in [s, g] { assert!((w.pools.all_of(stuff) - w.pools.owed(stuff)).abs() < 0.001); }
+        w.place_within(hole.under, |w| {
+            assert_eq!(totals(w), [below[0] + small, below[1] + 0.5]);
+            for stuff in [s, g] { assert!((w.pools.all_of(stuff) - w.pools.owed(stuff)).abs() < 0.001); }
+        }).unwrap();
+    }
+
+    /// A piece that is struck off over a hole is found below: whole, once, and no longer above.
+    #[test]
+    fn a_loose_piece_goes_through_once_and_whole() {
+        let mut w = World::lab_two(5);
+        w.mobs.clear();
+        let hole = w.links().holes[0];
+        let at = V(hole.x as f32 + 0.5, hole.y as f32 + 0.5, WELL + 0.6);
+        let (figure, left) = drop_piece(&mut w, at);
+        let count = |w: &mut World| [hole.over, hole.under].map(|p| w.place_within(p, |w| w.lost.iter().filter(|l| l.figure == figure).map(|l| l.body.left).sum::<u32>()).unwrap());
+        let mut last = [left, 0];
+        for n in 0..180 {
+            w.step(&Input::default());
+            let now = count(&mut w);
+            assert_eq!(now[0] + now[1], left, "step {n}: {now:?}");
+            assert!(now == last || now == [0, left], "step {n}: from {last:?} to {now:?}");
+            last = now;
+        }
+        assert_eq!(last, [0, left]);
+    }
+
+    #[test]
+    fn an_armed_bomb_keeps_its_fuse_through_a_live_opening() {
+        let mut w = World::lab_two(5);
+        w.mobs.clear();
+        let hole = w.links().holes[0];
+        let (x, y) = (hole.x as f32 + 0.5, hole.y as f32 + 0.5);
+        let id = w.set_down(ThingKind::Bomb, x, y, 0);
+        let fuse = 2.45;
+        (w.floor.things[id].on, w.floor.things[id].t) = (true, fuse);
+        w.goods_sent(id, WELL + 0.6, V(0., 0., -0.1), V::default());
+        let mut arrived = None;
+        for _ in 0..100 {
+            w.step(&Input::default());
+            arrived = w.place_within(hole.under, |w| {
+                w.floor.things.iter().find(|t| crate::tossing::thrown_bomb(t) && t.on && !t.gone).map(|t| t.t)
+            }).flatten();
+            if arrived.is_some() { break; }
+        }
+        let left = arrived.expect("an armed bomb on the lower floor");
+        assert!(left > 0.5 && left < fuse);
+        assert!(w.floor.things[id].gone);
+    }
+
+    fn drop_piece(w: &mut World, at: V) -> (Figure, u32) {
+        let figure = Figure::Bonehand;
+        let parts = plan(figure).slots.iter().map(|s| s.part as usize + 1).max().unwrap_or(0);
+        let body = Body::of(figure, true, 0);
+        let left = body.left;
+        w.lost.push(Lost { id: 900, figure, body, parts: vec![Part { at, turn: R::ID }; parts], at, v: V(0., 0., 0.), spin: V(0., 0., 0.), rests: false, t: 0., owner: 7, suit: None, shard: None, wear: None, limp: None });
+        (figure, left)
+    }
+
+    /// The upper floor keeps playing even where nobody is watching. Only the empty floor below may stand still.
+    fn distant_drop(seats: usize) {
+        let mut w = World::lab_shaft(3);
+        let h = w.links().holes[0];
+        let (x, y) = h.middle();
+        for k in 1..seats { assert_eq!(w.joins(Delver::ALL[k]), Some(k)); }
+        let far: Vec<_> = (0..w.floor.tiles.len()).filter(|&i| w.floor.tiles[i] == Tile::Floor && w.floor.flags[i] & SOLID == 0)
+            .map(|i| ((i as i32 % w.floor.w) as f32 + 0.5, (i as i32 / w.floor.w) as f32 + 0.5))
+            .filter(|&(a, b)| (NEAR + 3. ..NEAR + 7.).contains(&(a - x).hypotenuse(b - y))).step_by(3).take(seats).collect();
+        assert_eq!(far.len(), seats);
+        for (k, (a, b)) in far.into_iter().enumerate() { w.by(k, |w| w.sets_down(a, b)); }
+        // The generated floor can already contain loose pieces of a Bonehand.
+        for place in [h.over, h.under] { w.place_within(place, |w| w.lost.retain(|l| l.figure != Figure::Bonehand)).unwrap(); }
+        let (figure, left) = drop_piece(&mut w, V(x, y, WELL + 0.6));
+        let lower = |w: &World| w.links().awake.iter().position(|l| l.floor.place == h.under).unwrap();
+        let packed = |w: &World| { let mut out = Out::default(); w.links().awake[lower(w)].put(&mut out); out.0 };
+        let (beat, air) = (w.links().awake[lower(&w)].sim.beat, w.links().turn);
+        let mut below = None;
+        let mut settled = false;
+        for n in 0..360 {
+            assert_eq!(w.everybody().count(), seats);
+            for (k, p) in w.everybody() { assert!(p.stands() && w.at(k) == h.over && !w.links().near(h.over, p.x, p.y), "seat {k}, step {n}"); }
+            w.step_party(&[Input::default(); 2][..seats]);
+            let floor = &w.links().awake[lower(&w)];
+            assert_eq!(floor.sim.beat, beat, "the whole empty floor ticked at {n}");
+            assert!(w.links().beyond.is_empty() && w.links().turn == air);
+            let count = |pieces: &[Lost]| pieces.iter().filter(|l| l.figure == figure).map(|l| l.body.left).sum::<u32>();
+            let now = [count(&w.lost), count(&floor.lost)];
+            assert!(now == [left, 0] && below.is_none() || now == [0, left], "step {n}: {now:?}");
+            if now[1] == left {
+                let piece = floor.lost.iter().find(|l| l.figure == figure).unwrap();
+                let start = *below.get_or_insert(piece.at.2);
+                if piece.rests { assert!(piece.at.2 < start, "no descent from {start}"); settled = true; break; }
+            }
+        }
+        assert!(below.is_some(), "seed {}: the piece stayed upstairs with {seats} distant players", w.seed);
+        assert!(settled, "seed {}: the piece hung below the shaft with {seats} distant players", w.seed);
+        let still = packed(&w);
+        for _ in 0..60 { w.step_party(&[Input::default(); 2][..seats]); }
+        assert!(packed(&w) == still, "the empty floor kept working after landing");
+    }
+
+    #[test]
+    fn falling_beds_settle_after_the_delver_leaves_a_shaft() {
+        let mut w = World::lab_shaft(3);
+        let hole = w.links().holes[0];
+        let (x, y) = hole.middle();
+        let lower = |w: &World| w.links().awake.iter().position(|l| l.floor.place == hole.under).unwrap();
+        let packed = |w: &World| {
+            let mut out = Out::default();
+            w.links().awake[lower(w)].put(&mut out);
+            out.0
+        };
+        let (of, before) = w.place_within(hole.under, |w| {
+            let roof = (0..w.floor.tiles.len()).find(|&i| {
+                let (x, y) = (i as i32 % w.floor.w, i as i32 / w.floor.w);
+                w.floor.tiles[i] == Tile::Floor && w.floor.flags[i] & SOLID == 0
+                    && w.floor.room_at[i] >= 0 && !w.floor.roof_hole(i) && w.floor.door_at[i] < 0
+                    && w.floor.deck_over(i).is_none() && w.floor.lining_at(i).is_none()
+                    && w.pools.at(x as f32 + 0.5, y as f32 + 0.5).is_none()
+            }).expect("a dry intact roof in the generated floor below");
+            w.lost.clear();
+            w.ground_learnt(roof, NearbyFloors::default());
+            let (x, y) = (roof as i32 % w.floor.w, roof as i32 / w.floor.w);
+            let of = w.floor.beds.over(x, y).first().expect("the generated roof has a bed").of;
+            let before = w.pools.all_of(of.row().heaps);
+            w.cave_roof_bitten(roof, 0.125);
+            (of, before)
+        }).unwrap();
+        let (a, b) = (0..w.floor.tiles.len()).filter(|&i| w.floor.tiles[i] == Tile::Floor && w.floor.flags[i] & SOLID == 0)
+            .map(|i| ((i as i32 % w.floor.w) as f32 + 0.5, (i as i32 / w.floor.w) as f32 + 0.5))
+            .find(|&(a, b)| (NEAR + 3. ..NEAR + 7.).contains(&(a - x).hypotenuse(b - y))).expect("a place away from the shaft");
+        w.sets_down(a, b);
+        assert!(!w.links().near(hole.over, a, b));
+
+        let mut w = World::resume(&w.save_exact()).expect("the distant fallout is saved while it is still in the air");
+        let fallen = &w.links().awake[lower(&w)];
+        let (mut air, emitted, clocks) = (fallen.floor.beds.lumps.clone(), fallen.floor.beds.books(of).0,
+            (fallen.sim.beat, fallen.pools.run.beat, fallen.dwell, w.links().turn));
+        assert!(!air.is_empty() && emitted > 0);
+        for n in 0..180 {
+            w.step(&Input::default());
+            let lower = &w.links().awake[lower(&w)];
+            assert_eq!((lower.sim.beat, lower.pools.run.beat, lower.dwell, w.links().turn), clocks, "step {n}: an empty floor clock advanced");
+            assert!(w.links().beyond.is_empty());
+            assert_eq!(lower.floor.beds.books(of), (emitted, emitted));
+            air = lower.floor.beds.lumps.clone();
+            if air.is_empty() { break; }
+        }
+        assert!(air.is_empty(), "the material hung over the lower room");
+        let lower_floor = &w.links().awake[lower(&w)];
+        assert_eq!(lower_floor.floor.beds.given(of), emitted);
+        let material = of.row().heaps;
+        let got = lower_floor.pools.all_of(material) - before;
+        assert!((got - emitted as f32 / (crate::beds::TILE as f32 * crate::tuning::heaps::HIGH)).abs() < 0.001,
+            "the heap received {got} of {emitted} falling units");
+        assert_eq!(lower_floor.pools.over(material), 0.);
+        let still = packed(&w);
+        for _ in 0..60 { w.step(&Input::default()); }
+        assert!(packed(&w) == still, "the empty floor kept working after landing");
+    }
+
+    #[test]
+    fn a_piece_crosses_a_distant_shaft_in_solo_play() { distant_drop(1); }
+    #[test]
+    fn a_piece_crosses_a_distant_shaft_in_party_play() { distant_drop(2); }
+}

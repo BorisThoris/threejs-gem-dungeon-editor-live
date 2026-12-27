@@ -33,7 +33,7 @@ pub struct Grip { pub at: [f32; 4], pub rect: [u16; 4], pub extra: [f32; 4] }
 pub struct Hands {
     pub grips: Vec<Grip>, held: Option<Weapon>, /// World time the last blow or shot began.
     since: f32, draw: f32, bow_loosed: Option<(f32, f32)>, lever: f32, /// 0 out of sight .. 1 raised.
-    up: f32, rest: f32, motion: strap::Motion, lamp: f32, still: f32, cast: f32, /// The lantern's flame, in scene pixels, while it is up.
+    up: f32, rest: f32, tight: [f32; 2], motion: strap::Motion, lamp: f32, still: f32, cast: f32, /// The lantern's flame, in scene pixels, while it is up.
     pub flame: Option<(f32, f32)>, /// The arms as worn as they are, and what there was to go by when they were last made.
     arms: Vec<((Figure, bool), Worn, Body)>, revs: u32,
     who: Delver,
@@ -52,7 +52,7 @@ pub struct Hands {
     pub(crate) ready_shaft: Option<crate::scene::ReadyShaft>,
 }
 type Worn = (u32, u32, bool, (u32, u32), u32, u64, Option<Make>);
-impl Default for Hands { fn default() -> Self { Hands { grips: Vec::with_capacity(4), held: None, since: -99., draw: 0., bow_loosed: None, lever: 0., up: 0., rest: 0., motion: strap::Motion::default(), lamp: 0., still: 0., cast: 0., flame: None, arms: vec![], revs: 0, who: Delver::ALL[0], leg: None, found: None, shield: [0.; 2], jolt: [0.; 2], torch: [0.; 2], blaze: Flames::default(), bed: vec![], parried: None, parry_contact: None, fired: None, pickup: None, placement: None, last_held: [None; 2], muzzle: None, ready_shaft: None } } }
+impl Default for Hands { fn default() -> Self { Hands { grips: Vec::with_capacity(4), held: None, since: -99., draw: 0., bow_loosed: None, lever: 0., up: 0., rest: 0., tight: [0.; 2], motion: strap::Motion::default(), lamp: 0., still: 0., cast: 0., flame: None, arms: vec![], revs: 0, who: Delver::ALL[0], leg: None, found: None, shield: [0.; 2], jolt: [0.; 2], torch: [0.; 2], blaze: Flames::default(), bed: vec![], parried: None, parry_contact: None, fired: None, pickup: None, placement: None, last_held: [None; 2], muzzle: None, ready_shaft: None } } }
 
 /// Dress only the weapon. Bands run round the actual grip axis, across the joins between parts.
 fn inlay(b: &mut Body, f: Figure, m: Make) {
@@ -105,6 +105,7 @@ fn shape(parts: &mut [gem_matter::Part], w: Weapon, m: Option<Make>, act: Do, t:
     }
 }
 
+fn idle_phase(still: f32, f: Figure) -> f32 { (still / span(f, Do::Idle).0.max(0.1)).fract() }
 fn smooth(k: f32) -> f32 { let k = k.clamp(0., 1.); k * k * (3. - 2. * k) }
 
 /// Scene pixels at one unit ahead, for each unit across, as the arms were framed.
@@ -249,7 +250,7 @@ fn fitting_parts(p: &gem_core::Player, w: Weapon, act: Do, t: f32, parts: &mut V
 
 
 impl Hands {
-    pub fn forget(&mut self) { self.held = None; self.since = -99.; self.draw = 0.; self.bow_loosed = None; self.lever = 0.; self.up = 0.; self.parried = None; self.parry_contact = None; self.fired = None; self.muzzle = None; self.ready_shaft = None; self.pickup = None; self.prepare_placement(None, &[], 0.); }
+    pub fn forget(&mut self) { self.held = None; self.since = -99.; self.draw = 0.; self.bow_loosed = None; self.lever = 0.; self.up = 0.; self.tight = [0.; 2]; self.parried = None; self.parry_contact = None; self.fired = None; self.muzzle = None; self.ready_shaft = None; self.pickup = None; self.prepare_placement(None, &[], 0.); }
 
     /// The body of an arm, made again when what it holds or has on has changed.
     pub(crate) fn arm(&mut self, f: Figure, w: Option<Weapon>, p: &gem_core::Player, bled: u32) -> &Body {
@@ -301,6 +302,7 @@ impl Hands {
         self.held = None;
         self.up = 0.;
         self.rest = 0.;
+        self.tight = [0.; 2];
         self.motion = strap::Motion::default();
         self.pickup = None;
     }
@@ -411,6 +413,14 @@ impl Hands {
         let dropped = away && !p.weapons.contains(&weapon);
         let long_grip = weapon != Weapon::Bow && weapon.needs_both_hands();
         let present = visible && !placing && (!reaching || away) && !dropped && (long_grip || self.rest < 0.99);
+        let held = Hand::ALL.map(|side| present && (side == draw_hand || weapon.needs_both_hands()) || off.is_some() && side == hand.other());
+        for (tight, far) in self.tight.iter_mut().zip(w.weapon_clearance(held)) {
+            let tucked = 1. - (far - contact::HAND_NEAR) / (contact::HAND_ROOM - contact::HAND_NEAR);
+            *tight = tucked.clamp(0., 1.).max(*tight - dt * 8.);
+        }
+        let pull = |tight| { let n = smooth(tight); V(-0.50 * n, 0., -0.14 * n) };
+        let main_tight = self.tight[draw_hand.index()];
+        let main_tight = if weapon.needs_both_hands() { main_tight.max(self.tight[draw_hand.other().index()]) } else { main_tight };
         let act_t = goes(p, time - w.time);
         if p.act == Act::Attack && weapon == p.weapon { self.since = time - act_t.min(time); }
 
@@ -516,7 +526,7 @@ impl Hands {
             else if crate::weapon_mesh::grip::hold(f).is_some() { (0.24, 0.20) }
             else { (0.24, 0.12) };
         let shift = V(-closer * settled - 0.15 * jolt, (bx + sway.0) * k + rest * rest_side,
-            -(by + breath + sway.1 + sink) * k - low - sag + settled * lift) + draw_shift;
+            -(by + breath + sway.1 + sink) * k - low - sag + settled * lift) + draw_shift + pull(main_tight);
         let point = (weapon == p.weapon && matches!(act, Do::Attack | Do::Open | Do::Charge) && t < whole)
             .then(|| p.thrust_tip(u)).flatten();
         let bend = point.and_then(|tip| {
@@ -619,8 +629,8 @@ impl Hands {
             let f = p.gear.like(other).arm();
             let busy = if gun && act == Do::Open { smooth(u * 8.) * (1. - smooth((u - 0.76) / 0.24)) } else { 0. };
             let low = if crate::weapon_mesh::grip::hold(f).is_some() { 0. } else { 0.14 };
-            let shift = V(-0.02, (-bx * 0.5 + sway.0) * k, -(by + breath + sway.1 + sink) * k - low - sag - 1.15 * busy) + slide;
-            let u = (self.still / span(f, Do::Idle).0.max(0.1)).fract();
+            let shift = V(-0.02, (-bx * 0.5 + sway.0) * k, -(by + breath + sway.1 + sink) * k - low - sag - 1.15 * busy) + slide + pull(self.tight[off_hand.index()]);
+            let u = idle_phase(self.still, f);
             let drawn = floor::HandPose { f, act: Do::Idle, u, shift, left: off_left };
             let made = p.loot.get(other);
             self.last_held[off_hand.index()] = Some(place::Seen::new(w.seated(), other, drawn, cam, made));
@@ -652,7 +662,7 @@ impl Hands {
         self.lamp += ((if p.lamp_hand_free() && p.lamp_up && !busy && p.act != Act::Dead { p.raise.clamp(0.12, 1.) } else { 0. }) - self.lamp).clamp(-dt * 6., dt * 6.);
         if placing_hand[p.lamp_hand().index()] { self.lamp = 0.; }
         if self.lamp > 0. {
-            let (act, u) = if self.lamp < 1. { (Do::Cast, smooth(self.lamp)) } else { (Do::Idle, (self.still / span(Figure::ArmLantern, Do::Idle).0.max(0.1)).fract()) };
+            let (act, u) = if self.lamp < 1. { (Do::Cast, smooth(self.lamp)) } else { (Do::Idle, idle_phase(self.still, Figure::ArmLantern)) };
             let shift = V(0., (-bx * 0.7 + sway.0 * 1.25) * k, -(-by * 0.6 + breath * 0.7 + sway.1 * 1.2 + sink) * k);
             if let Some(at) = out.held_on(Figure::ArmLantern, self.arm(Figure::ArmLantern, None, p, bled), act, u, shift, cam, 0., 0., p.lamp_hand() == Hand::Right) {
                 // Where its fire is on the screen, for the light it throws and the glass it shines through.

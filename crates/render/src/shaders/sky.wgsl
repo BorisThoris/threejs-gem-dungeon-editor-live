@@ -19,15 +19,15 @@ const CONE: f32 = 0.5;
 const PLANE: f32 = 4.0;
 const LOWEST: f32 = 0.2;
 const UNDER: f32 = 1.7;
-const SHADES: i32 = 1025;
+const SHADES: i32 = 1777;
 /// Whether a leaf hangs between a point and the light: one bit for each lump of the level. What is within a crown has its own shade
 /// already (`tree.rs`).
 fn crowns(p: vec3f, to: vec3f) -> f32 {
     if (p.z > high(vec2i(floor(p.xy)), 0).x + UNDER) { return 1.0; }
     // As high as so many eighths: from one picture to the next a height is not known more finely than that.
     let at = p.xy + to.xy * ((PLANE - round(p.z * 8.0) / 8.0) / max(to.z, LOWEST));
-    // Leaves give with the wind.
-    let l = vec2i(floor((at + g.wind.xy * sin(dot(at, vec2f(0.3, 0.2)) - g.wind.w) * 0.02) * 16.0));
+    // Sample behind the drift of a crown in the same gust that bends its boughs.
+    let l = vec2i(floor((at - blows_at(at) * 0.02) * 16.0));
     if (any(l < vec2i(0)) || any(l >= vec2i(g.out_.zw) * 16)) { return 1.0; }
     let four = vec4u(round(textureLoad(ground, vec2i(l.x >> 2u, SHADES + (l.y >> 3u)), 0) * 255.0));
     let bit = u32((l.y & 1) * 4 + (l.x & 3));
@@ -115,21 +115,28 @@ fn opened(at: vec3f) -> f32 {
 
 // --- what is over and beyond the land: stars, sun, moon, clouds, far mountains, the sea, and what is only there now and then.
 // Its colours are palette.txt's.
-/// 0 to 1, up and down without ever quite repeating.
-fn sway(x: f32, t: f32) -> f32 { return 0.5 + 0.28 * sin(x + t) + 0.22 * sin(x * 2.3 - t * 1.7 + 1.3); }
-/// Lights in the north: curtains with a hard hem that wanders, green below and violet above, in rays.
+/// What stands over the land by night is no more than read here: heavens.rs says what lies where on its card.
+const HALF_TURN: f32 = TAU * 0.5;
+const HEAVENS: vec2i = vec2i(128, 897);
+const STARS_AT: i32 = 128;
+const RINGS: f32 = 120.0;
+const MOON_FACE: f32 = 48.0;
+fn up_there(x: i32, y: i32) -> vec4f { return textureLoad(ground, HEAVENS + vec2i(x, y), 0); }
+/// Charge in the north, in two belts, one behind the other: over each place as much light as there is of it, green below where the air is
+/// thick and violet above.
 fn curtains(way: vec3f, dots: f32) -> vec3f {
-    let r = atan2(way.x, -way.y); let t = g.horizon.w;
+    let along = atan2(way.x, -way.y) / 3.4 + 0.5;
     var c = vec3f(0.0);
     for (var k = 0; k < 2; k++) {
         let f = f32(k);
-        let hem = 0.14 + 0.15 * f + 0.2 * sway(r * 2.7 + f * 4.0, t * 0.05) + 0.012 * sin(r * 17.0 + t * 0.3);
-        let h = (way.z - hem) * (2.6 + f);
-        if (h <= 0.0) { continue; }
-        let rays = 0.25 + 0.75 * sway(r * 29.0 + 4.0 * sin(r * 6.0 + t * 0.07), t * 0.3 + f);
-        let there = smoothstep(1.7, 0.7, abs(r)) * smoothstep(0.2, 0.6, sway(r * 2.1 + 2.0 + 3.0 * f, t * 0.03));
-        let much = stepped(exp(-h * 2.6) * smoothstep(0.0, 0.05, h) * rays * there, 7.0, dots);
-        c += mix(vec3f(0.10, 0.85, 0.42), vec3f(0.42, 0.16, 0.85), stepped(clamp(h * 1.5, 0.0, 1.0), 4.0, dots)) * much * (1.0 - 0.4 * f);
+        // The one behind is further off: it hangs lower, and more of it goes into the same piece of sky.
+        let at = (along - 0.5) * (1.0 + 0.5 * f) + 0.5;
+        if (at <= 0.0 || at >= 1.0) { continue; }
+        let q = up_there(STARS_AT + clamp(i32(at * 256.0 + dots - 0.5), 0, 255), 120 + k);
+        let h = (way.z - (0.08 + (0.34 - 0.16 * f) * q.g)) * (2.4 + 1.2 * f);
+        if (h <= 0.0 || q.r <= 0.0) { continue; }
+        let much = stepped(min(q.r * 1.7, 1.0) * exp(-h * (4.6 - 2.8 * q.r)) * smoothstep(0.0, 0.05, h), 7.0, dots) * min(at * 12.0, 1.0) * min((1.0 - at) * 12.0, 1.0);
+        c += mix(vec3f(0.10, 0.85, 0.42), vec3f(0.42, 0.16, 0.85), stepped(clamp(h * 1.5, 0.0, 1.0), 4.0, dots)) * much * (1.0 - 0.35 * f);
     }
     return c;
 }
@@ -164,47 +171,61 @@ fn bow(under: vec3f, way: vec3f, dots: f32) -> vec3f {
     let hue = clamp(vec3f(max(1.0 - abs(h - 1.0) * 2.2, 0.0) + 0.5 * max(1.0 - h * 4.0, 0.0), 1.0 - abs(h - 0.55) * 2.2, 1.0 - h * 1.9), vec3f(0.0), vec3f(1.0));
     return mix(c, hue * hue * 1.1 + under * 0.25, 0.55 * g.omens.w);
 }
-/// The stars, on a sphere of their own that goes round once a day about a point over the mountains in the north. Between them a
-/// band of milk, broken by dark lanes.
+/// How many places a ring has.
+fn ring_of(row: f32) -> f32 { return max(floor(cos(((row + 0.5) / RINGS - 0.5) * HALF_TURN) * 240.0), 1.0); }
+/// The stars, on a sphere of their own that goes round once a day about a point over the mountains in the north: at most one in a place,
+/// and where many stand that are too faint to be seen by themselves, their light.
 fn stars(way: vec3f, dots: f32) -> vec3f {
     let pole = vec3f(0.0, -0.743, 0.669); let side = vec3f(0.0, 0.669, 0.743);
-    let high = dot(way, pole);
-    // Right about the pole none is to be seen: something hangs there (`World::empty_sky`).
-    if (high > 0.99719) { return vec3f(0.0); }
+    let high = clamp(dot(way, pole), -1.0, 1.0);
     // They come up in the east, as the sun does.
-    let round = atan2(dot(way, side), way.x) - g.air.w;
-    let ring = sqrt(max(1.0 - high * high, 0.0));
-    let on = vec3f(ring * cos(round), ring * sin(round), high);
-    // Rings of cells about the pole, each with as many as fit it: none is stretched.
-    let row = floor(asin(clamp(high, -1.0, 1.0)) * 90.0);
-    let many = max(floor(cos((row + 0.5) / 90.0) * 565.0), 1.0);
-    let along = fract(round / TAU) * many;
-    let cell = vec2f(floor(along), row);
-    let one = hash(cell + 3.0);
-    let across = dot(on, vec3f(0.42, 0.56, 0.714));
-    let milk = clamp(1.0 - abs(across + 0.12 * (sway(on.x * 6.0 + on.y * 4.0, 9.0) - 0.5)) * 4.6, 0.0, 1.0);
-    let lane = smoothstep(0.42, 0.62, noise(on.xy * 7.0 + on.z * 5.0) * 0.6 + noise(on.yz * 17.0 + 40.0) * 0.4);
-    let glow = stepped(milk * milk * (0.35 + 0.65 * lane), 5.0, dots);
-    var c = mix(vec3f(0.07, 0.10, 0.30), vec3f(0.34, 0.26, 0.42), glow) * glow * 0.75;
-    let least = 0.962 - 0.07 * milk * lane;
-    if (one > least) {
-        let bright = (one - least) / (1.0 - least);
+    let round = fract((atan2(dot(way, side), way.x) - g.air.w) / TAU);
+    let at = (asin(high) / HALF_TURN + 0.5) * RINGS;
+    // Between two places the grain of the picture says whose light it is.
+    let by = clamp(floor(at + dots - 0.5), 0.0, RINGS - 1.0);
+    let near = i32(round * ring_of(by) + fract(dots * 5.0) - 0.5);
+    let glow = f32(u32(up_there(STARS_AT + max(near, 0), i32(by)).a * 255.0 + 0.5) & 15u) / 15.0;
+    var c = mix(vec3f(0.07, 0.10, 0.30), vec3f(0.34, 0.26, 0.42), glow) * glow * 0.6;
+    let row = clamp(floor(at), 0.0, RINGS - 1.0); let many = ring_of(row);
+    let nth = floor(round * many);
+    let is = up_there(STARS_AT + i32(nth), i32(row));
+    if (is.b > 0.0) {
+        let bright = is.b;
         // They come out one after another, the bright ones first.
         let out_ = smoothstep(0.0, 0.1, g.fill.w * 1.1 - 1.0 + bright);
         // Where it stands, down to the drawn pixel: most fill one, a few four.
-        let lat = (row + 0.3 + 0.4 * hash(cell + 23.0)) / 90.0;
-        let lon = (cell.x + 0.3 + 0.4 * hash(cell + 11.0)) / many * TAU + g.air.w;
+        let lat = ((row + is.g) / RINGS - 0.5) * HALF_TURN;
+        let lon = (nth + is.r) / many * TAU + g.air.w;
         let star = vec3f(cos(lat) * cos(lon), 0.0, 0.0) + side * cos(lat) * sin(lon) + pole * sin(lat);
         let there = place(g.eye.xyz + star); let here = place(g.eye.xyz + way);
         let apart = floor((there.xy / there.w * vec2f(0.5, -0.5) + 0.5) * g.size.xy) - floor((here.xy / here.w * vec2f(0.5, -0.5) + 0.5) * g.size.xy);
         let size = select(0.0, 1.0, bright > 0.965);
         if (out_ > 0.0 && apart.x >= 0.0 && apart.y >= 0.0 && max(apart.x, apart.y) < (size + 1.0) * speck_wide()) {
-            let hue = hash(cell + 5.0);
-            let ink = select(select(vec3f(0.55, 0.74, 1.0), vec3f(1.0, 0.95, 0.85), hue > 0.45), vec3f(1.0, 0.62, 0.38), hue > 0.85);
+            let ink = up_there(STARS_AT + i32(is.a * 255.0 + 0.5) / 16, 122).rgb;
             c += ink * out_ * (0.10 + 0.28 * bright + 1.0 * pow(bright, 7.0));
         }
     }
     return c;
+}
+/// The moon: a ball of stone, lit from where the sun is. `under`: the sky there without stars, for it stands before them.
+fn moon(under: vec3f, way: vec3f) -> vec3f {
+    let to = g.moon.xyz;
+    let right = normalize(cross(to, vec3f(0.0, 0.0, 1.0))); let up = cross(right, to);
+    // How far off its middle, in halves of it.
+    let p = vec2f(dot(way, right), dot(way, up)) / 0.0447;
+    let off = dot(p, p);
+    if (off >= 1.0) { return under; }
+    let t = up_there(clamp(i32((p.x * 0.5 + 0.5) * MOON_FACE), 0, 47), clamp(i32((0.5 - p.y * 0.5) * MOON_FACE), 0, 47));
+    let lean = (t.rg - 0.5) * vec2f(1.6, -1.6);
+    let n = normalize(right * (p.x + lean.x) + up * (p.y + lean.y) - to * sqrt(1.0 - off));
+    // The sun is so much further that it is only a way: behind it when it is new, behind us when it is full.
+    let age = up_there(STARS_AT + 32, 122).r * 2.0 - 1.0;
+    let aside = g.disc.xyz - to * dot(g.disc.xyz, to);
+    let sun = to * age + aside / max(length(aside), 0.001) * sqrt(max(1.0 - age * age, 0.0));
+    let lit = smoothstep(0.0, 0.35, dot(n, sun));
+    let stone = mix(vec3f(0.86, 0.93, 1.05), vec3f(1.1, 0.24, 0.12), g.omens.x) * (0.35 + 1.15 * t.b);
+    // What is dark of it has a little light from the land.
+    return under + stone * (lit * (0.35 + 0.65 * step(0.1, g.fill.w)) + 0.02);
 }
 /// Falling stars: a bright head and a tail that thins out behind it.
 fn streaks(way: vec3f, dots: f32) -> vec3f {
@@ -233,14 +254,15 @@ fn heavens(way: vec3f, dots: f32) -> vec3f {
     let h = stepped(clamp(sqrt(up) * 1.12 - 0.04, 0.0, 1.0), 13.0, dots);
     var c = mix(mix(low, mid, clamp(h * 2.3, 0.0, 1.0)), top, clamp(h * 1.75 - 0.72, 0.0, 1.0));
     let s = dot(way, g.disc.xyz); let m = dot(way, g.moon.xyz);
-    if (g.fill.w > 0.01 && way.z > 0.0) { c += stars(way, dots) * g.fill.w * smoothstep(0.02, 0.2, way.z) + streaks(way, dots); }
+    if (m > 0.9990) { c = moon(c, way); }
+    else if (g.fill.w > 0.01 && way.z > 0.0) { c += stars(way, dots) * g.fill.w * smoothstep(0.02, 0.2, way.z); }
+    if (g.fill.w > 0.01 && way.z > 0.0) { c += streaks(way, dots); }
     if (g.omens.y > 0.01 && to.y < 0.3) { c += curtains(way, dots) * g.omens.y; }
     // Round the sun, and along the edge of the world on its side of it.
     let glow = tint(GLOW, b);
     let halo = max(pow(max(s, 0.0), 18.0), pow(sunward, 4.0) * exp(-up * 7.0) * 0.8) * clamp(glow.a, 0.0, 1.0);
     c = mix(c, glow.rgb, stepped(halo, 7.0, dots) * 0.85);
     if (s > 0.9988) { c = vec3f(5.0, 4.2, 2.9); }
-    if (m > 0.9990) { let k = noise(way.xy * 90.0 + 4.0); c = mix(c, mix(vec3f(0.86, 0.93, 1.05), vec3f(1.1, 0.24, 0.12), g.omens.x) * (0.8 + 0.5 * step(0.45, k)), 0.3 + 0.7 * step(0.1, g.fill.w)); }
     c = showers(way, clouded(way, c, b, dots), b, dots);
     if (g.omens.w > 0.01) { c = bow(c, way, dots); }
     return c;

@@ -366,14 +366,25 @@ fn nothing_is_forgotten() {
     for k in 0..120 { w.player.lives = 90; w.step(&about(k)); }
     for z in [Zone::ArmL, Zone::Torso] { w.lab_unhang(z); for k in 0..60 { w.player.lives = 90; w.step(&about(k)); } }
     on("the Crown with plates off", w, &|w| w.boss.is_some() && w.mobs.iter().any(|m| m.kind == MobKind::Crown && !m.body.skin.is_empty() && m.body.worn < m.body.clad));
-    // Bats that have flown out over the edge, and are gone there.
+    // Save a flying bat as it turns off the rim and again after it leaves.
     let mut w = World::lab(5);
     w.mobs.clear();
+    // Give the bat a way to the inner face of the rim, keeping its outer wall intact.
+    for y in 3..=8 {
+        let i = (y * w.floor.w + 1) as usize;
+        w.floor.tiles[i] = Tile::Floor;
+        w.floor.flags[i] = 0;
+        w.floor.ceil[i] = 3.;
+    }
     let id = w.lab_beast(MobKind::Bats, 2.5, 5.5);
     w.step(&Input::default());
     if let Some(m) = w.mobs.iter_mut().find(|m| m.id == id) { (m.v, m.face, m.t) = (1., std::f32::consts::PI, 0.); m.mode = Mode::Flee; }
-    for _ in 0..30 { w.step(&Input::default()); }
-    on("bats at the rim", w.clone(), &|w| w.mobs.iter().any(|m| m.id == id && m.x < 1. && !m.gone));
+    let at_rim = |w: &World| w.mobs.iter().any(|m| m.id == id && (1. ..1.35).contains(&m.x) && m.face.cos() > 0. && !m.gone);
+    for _ in 0..60 {
+        w.step(&Input::default());
+        if at_rim(&w) { break; }
+    }
+    on("bats at the rim", w.clone(), &at_rim);
     for _ in 0..250 { w.step(&Input::default()); }
     on("bats that are gone", w, &|w| w.mobs.iter().all(|m| m.id != id || m.gone));
     let mut w = World::above(3, Delver::ALL[0]);
@@ -856,6 +867,17 @@ fn nothing_is_forgotten() {
     for use_ in [false, true, false] { w.step(&Input { aim: Some((-f.sin()).atan2(-f.cos())), use_, ..Default::default() }); }
     for _ in 0..60 { w.step(&Input::default()); }
     on("a landing with its coal burnt", w, &|w| w.floor.things.iter().any(|t| t.kind == ThingKind::Scuttle && t.n == 0) && w.haven.level > 0.);
+    // Up to the knees in quicksand that wells up under them, with gravel sunk into it.
+    let mut w = World::lab(5);
+    w.mobs.clear();
+    w.lab_pit(8, 5, 3, 3, 2.);
+    for _ in 0..12 { for k in 0..9 { w.lab_pour(Stuff::Sand, 8.5 + (k % 3) as f32, 5.5 + (k / 3) as f32); } for _ in 0..30 { w.step(&Input::default()); } }
+    w.lab_pour(Stuff::Gravel, 8.5, 5.5);
+    for k in 0..36 { w.lab_spring(8.25 + (k % 6) as f32 * 0.5, 5.25 + (k / 6) as f32 * 0.5, 0.3); }
+    for _ in 0..90 * 60 { if w.quick(9.5, 6.5) > 0.6 { break; } w.step(&Input::default()); }
+    (w.player.x, w.player.y, w.player.px, w.player.py) = (9.5, 6.5, 9.5, 6.5);
+    for _ in 0..180 { w.step(&Input::default()); }
+    on("somebody in quicksand", w, &|w| w.mire.me() > 0.2);
     println!("{done} set-ups");
     assert!(never.is_empty(), "a fall without these: {never:?}");
     assert!(wrong.is_empty(), "these do not stand as they say, or are not kept: {wrong:#?}");
@@ -876,7 +898,12 @@ fn running_water_is_kept_as_it_runs() {
     for lie in [|w: &mut World| w.streams.reaches[0].at = u32::MAX, |w: &mut World| w.streams.reaches[0].to = Some(9999), |w: &mut World| w.floor.springs[0].x = -4] { let mut w = w.clone(); lie(&mut w); assert!(World::save_unpack(&w.save_pack()).0.is_none()); }
     let mut w = World::lab_land(7);
     (w.player.x, w.player.y) = (82.5, 32.8);
-    plays_on(w, 10., "the stream on the land", |_, k| about(k));
+    let mut w = plays_on(w, 10., "the stream on the land", |_, k| about(k));
+    w.lab_ice(0.65);
+    let (x, y) = w.streams.falls.iter().find(|f| f.drop() > 10.).expect("the great fall").lands();
+    for _ in 0..4 { w.lab_strikes_ice(x, y, 0.5); }
+    let w = plays_on(w, 3., "a waterfall with ice broken away from it", |_, k| about(k));
+    assert!(w.streams.falls.iter().any(|f| f.ice > 0.));
 }
 
 /// What the place above remembers is kept beside the run and is newer than it: whoever has cleared it does not get it back from a save.

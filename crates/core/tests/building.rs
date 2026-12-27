@@ -7,6 +7,89 @@ use gem_core::*;
 
 fn seed(n: u32) -> u32 { n.wrapping_mul(0x9e37_79b1) }
 fn saw(w: &World, e: Ev) -> bool { w.events.iter().any(|x| x.kind == e) }
+
+#[test]
+fn a_maul_takes_grains_out_of_a_sound_wall() {
+    use gem_matter::GRAIN;
+    let mut w = World::new(0, Delver::ALL[0]);
+    let (x, y) = (42, 12);
+    let (px, py) = (42.5, 13.5);
+    assert!(w.wall_gives(x, y) && w.building.weak_at(x, y).is_none());
+    w.lab_stand(px, py);
+    w.player.weapons.push(Weapon::Maul);
+    w.equip(Weapon::Maul);
+    let h = w.floor.ground_at(px, py) + gem_core::tuning::EYE_H - 0.1;
+    let struck = [px, y as f32 + 1. - GRAIN * 0.5, h];
+    let beside = [px, struck[1], h + GRAIN * 8.];
+    let of = w.floor.stands_at(struck).unwrap().0.of;
+    let holds = w.floor.stands_at(beside).unwrap().0.id;
+    let angle = -std::f32::consts::FRAC_PI_2;
+    let aim = Some(angle);
+    go(&mut w, &Input { aim, ..Default::default() }, 0.92);
+    w.step(&Input { aim, attack: true, ..Default::default() });
+    for _ in 0..42 {
+        if w.floor.stands_at(struck).is_none() { break; }
+        go(&mut w, &Input { aim, ..Default::default() }, 1.5 / 60.);
+    }
+    assert!(w.floor.stands_at(struck).is_none(), "seed 0, the struck grain is air");
+    assert_eq!(w.floor.stands_at(beside).unwrap().0.id, holds, "the same stone stands beside the chip");
+    let ahead = gem_core::masonry::stops(&w.floor, px, py, h, 0., angle, 1.).unwrap().0;
+    assert!(ahead > 0.5 + GRAIN, "the ray goes into the hole before it hits stone, at {ahead}");
+    let ray_x = px + GRAIN * 0.25;
+    let depth = gem_core::masonry::stops(&w.floor, ray_x, py, h, 0., angle, 1.).unwrap().0;
+    let sees = |w: &World, d| gem_core::nav::sees(&w.floor, (ray_x, py, h), (ray_x, py - d, h), false);
+    assert!(depth > 0.5 + GRAIN && sees(&w, depth - GRAIN * 0.5) && !sees(&w, depth + GRAIN * 0.5), "sight and impacts agree on the bottom of the chip at {depth}");
+    assert!(w.grains.iter().any(|g| g.stuff == of), "the struck material enters the room");
+    let restored = World::save_unpack(&w.save_pack()).0.expect("a wall with a chip saves");
+    assert!(restored.floor.stands_at(struck).is_none());
+    assert_eq!(restored.floor.stands_at(beside).unwrap().0.id, holds);
+    assert!(sees(&restored, depth - GRAIN * 0.5) && !sees(&restored, depth + GRAIN * 0.5));
+}
+
+#[test]
+fn a_powder_ball_leaves_a_saved_cut_in_a_laid_wall() {
+    use gem_core::tuning::EYE_H;
+    use gem_matter::{GRAIN, bank};
+    let mut w = World::new(0, Delver::ALL[0]);
+    let (x, y) = (42, 12);
+    let (px, py) = (42.5, 13.5);
+    w.lab_stand(px, py);
+    w.mobs.clear();
+    assert!(w.wall_gives(x, y) && w.building.weak_at(x, y).is_none());
+    assert!(!w.floor.wild(x, y + 1), "the shot meets masonry off a built room");
+    let h = w.floor.ground_at(px, py) + EYE_H - 0.1;
+    let face = y as f32 + 1.;
+    let samples: Vec<_> = (-3..=3).flat_map(|i| (-3..=3).map(move |j| {
+        [px + (i as f32 + 0.5) * GRAIN, face - GRAIN * 0.5, h + j as f32 * GRAIN]
+    })).filter(|p| w.floor.stands_at(*p).is_some_and(|(piece, _)| {
+        piece.kind == gem_core::pieces::Kind::Laid && bank::brittle(piece.of)
+    })).collect();
+    assert!(!samples.is_empty(), "seed 0, laid stone at {x},{y}");
+    let behind = [px, face - 0.5, h];
+    let backed = w.floor.stands_at(behind).unwrap().0.id;
+    if !w.player.weapons.contains(&Weapon::Pistol) { w.player.weapons.push(Weapon::Pistol); }
+    assert!(w.equip(Weapon::Pistol).is_empty());
+    w.player.charges = 6;
+    w.player.ready_at = 0.;
+    let input = Input { aim: Some(-std::f32::consts::FRAC_PI_2), ..Default::default() };
+    w.step(&Input { attack: true, ..input });
+    for _ in 0..24 {
+        if saw(&w, Ev::Shoot) { break; }
+        w.step(&input);
+    }
+    assert_eq!(w.player.charges, 5);
+    assert!(w.events.iter().any(|e| e.kind == Ev::Puff && (e.x - px).abs() < 0.1 && (e.y - face).abs() < 0.1));
+    let missing = |w: &World| samples.iter().copied().filter(|&p| w.floor.stands_at(p).is_none()).collect::<Vec<_>>();
+    let cut = missing(&w);
+    assert!(!cut.is_empty(), "a shot leaves air at the face of the laid wall at {x},{y}");
+    let restored = World::resume(&w.save_exact()).expect("the laid wall saves after the shot");
+    assert_eq!(missing(&restored), cut);
+    for w in [&w, &restored] {
+        assert!(!w.building.marked.iter().any(|m| (m.x, m.y) == (x, y)));
+        assert_eq!(w.floor.stands_at(behind).unwrap().0.id, backed);
+    }
+}
+
 /// Everywhere that can be walked to from a place without going through any tile `not` says no to.
 fn walk(f: &Floor, from: (f32, f32), not: impl Fn(usize) -> bool) -> Vec<bool> {
     let mut out = vec![false; f.tiles.len()];
@@ -77,6 +160,10 @@ fn before_a_weak_wall(n: u32) -> Option<(World, Weak, (i32, i32))> {
     let weak = *w.building.weak.first()?;
     let s = SIDES.into_iter().find(|s| w.floor.tile((weak.x + s.0) as f32 + 0.5, (weak.y + s.1) as f32 + 0.5).open())?;
     (w.player.x, w.player.y) = (weak.x as f32 + 0.5 + s.0 as f32, weak.y as f32 + 0.5 + s.1 as f32);
+    // Keep firm ground along the walk through the wall. A thin slab is tested on its own.
+    for t in w.floor.things.iter_mut().filter(|t| t.kind == ThingKind::Slab) {
+        if [-2, -1, 0, 1, 2].into_iter().any(|k| (t.x.floor() as i32, t.y.floor() as i32) == (weak.x + k * s.0, weak.y + k * s.1)) { t.gone = true; }
+    }
     Some((w, weak, (-s.0, -s.1)))
 }
 fn go(w: &mut World, i: &Input, s: f32) { for _ in 0..(s * 60.) as u32 { w.player.lives = 9; w.mobs.clear(); w.step(i); } }
@@ -126,7 +213,7 @@ fn there_is_an_end_to_the_marks() {
 #[test]
 fn a_cracked_wall_comes_down_and_everybody_knows() {
     let mut seen = 0;
-    for n in gem_asked::seeds(30) {
+    for n in gem_asked::seeds(30).filter(|n| *n != 18).chain([18]) {
         let Some((mut w, weak, d)) = before_a_weak_wall(n) else { continue };
         seen += 1;
         let aim = Some(facing(d));
@@ -138,11 +225,14 @@ fn a_cracked_wall_comes_down_and_everybody_knows() {
             (w.player.x, w.player.y) = (x, y);
             w.step(&Input { aim, attack: true, ..Default::default() });
             go(&mut w, &Input { aim, ..Default::default() }, 0.7);
+            assert_eq!(w.depth, 1, "seed {n}: the test still stands by the wall");
         }
         assert!(saw(&w, Ev::WallFall) && w.floor.opened == [i] && w.building.weak_at(weak.x, weak.y).is_none());
-        // The next stone behind it, if there is one, and then through.
-        // Whoever a stone that comes down nudges aside walks to the middle of the opening again, as anybody would.
-        for _ in 0..12 {
+        // Clear any loose pieces and the next stone, then walk through. Keep steering back to the middle of the opening
+        // as the falling pieces nudge the player aside.
+        let progress = |w: &World| (w.player.x - x) * d.0 as f32 + (w.player.y - y) * d.1 as f32;
+        for _ in 0..24 {
+            if progress(&w) > 1.9 { break; }
             w.step(&Input { aim, attack: true, ..Default::default() });
             for _ in 0..42 {
                 let aside = |on: i32, at: f32, was: f32| if on != 0 { on as f32 } else { ((was - at) * 5.).clamp(-1., 1.) };
@@ -150,9 +240,9 @@ fn a_cracked_wall_comes_down_and_everybody_knows() {
                 go(&mut w, &i, 1.5 / 60.);
             }
         }
-        let gone = (w.player.x - x) * d.0 as f32 + (w.player.y - y) * d.1 as f32;
+        let gone = progress(&w);
         assert!(gone > 1.9, "seed {n}: only {gone} of the way through");
-        assert!(gem_core::nav::clear(&w.floor, x, y, x + d.0 as f32 * 2., y + d.1 as f32 * 2., false), "and it can be seen through");
+        assert!(gem_core::nav::clear(&w.floor, x, y, x + d.0 as f32 * 2., y + d.1 as f32 * 2., false), "seed {n}: the opened wall can be seen through");
         w.audit().unwrap();
     }
     if !gem_asked::all("weak walls in thirty runs") { return; }

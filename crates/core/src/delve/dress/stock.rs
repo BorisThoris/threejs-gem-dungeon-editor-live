@@ -4,6 +4,12 @@
 mod plan;
 mod still;
 mod sump;
+mod caldera;
+mod icehouse;
+mod cellar;
+mod machine;
+mod gullet;
+mod adrift;
 mod reliquary;
 
 use gem_matter::same::Same;
@@ -39,13 +45,13 @@ impl Dresser<'_> {
             if self.p.f.made.len() >= own::MOST[self.depth.clamp(1, 3) as usize - 1] { break; }
             let biome = self.p.f.rooms[r].biome;
             let mut order: Vec<(f32, Made)> = vec![];
-            for m in crate::plans::may() { if self.p.f.made.iter().all(|o| o.what != m) { let die = if crate::plans::of(m).is_some() { self.own_die(r, m) } else { self.rng.unit() }; order.push((die + if m.suits(biome) { 0.45 } else { 0. } + m.rare(), m)); } }
+            for m in crate::plans::may() { if self.p.f.made.iter().all(|o| o.what != m) { let die = if matches!(m, Made::Caldera | Made::Icehouse | Made::Gullet | Made::Adrift | Made::Cellar | Made::Machine) || crate::plans::of(m).is_some() { self.own_die(r, m) } else { self.rng.unit() }; order.push((die + if m.suits(biome) { 0.45 } else { 0. } + m.rare(), m)); } }
             for o in &mut order { o.0 += self.p.f.nature_suits(r, crate::nature::made_wants(o.1)) * crate::tuning::nature::FILLS; }
             order.sort_by(|a, b| b.0.against(&a.0));
             for (_, what) in order {
                 let dice = self.rng.clone();
                 if let Some((lies, smith)) = self.attempt(|s| s.fill(r, what).filter(|_| s.served(r))) { self.p.f.made.push(Making { what, room: r, lies, smith }); break; }
-                if crate::plans::of(what).is_some() { self.rng = dice; }
+                if matches!(what, Made::Caldera | Made::Icehouse | Made::Gullet | Made::Adrift | Made::Cellar | Made::Machine) || crate::plans::of(what).is_some() { self.rng = dice; }
             }
         }
         // Slag stays one; water that was none is none again.
@@ -124,7 +130,12 @@ impl Dresser<'_> {
         match what { Made::Cistern => self.cistern(r), Made::Oilstore => self.oilstore(r), Made::Smithy => self.smithy(r), Made::Nest => self.nest(r), Made::Kitchen => self.kitchen(r), Made::Overgrown => self.overgrown(r), Made::Rot => self.rot(r),
             Made::Sluice => self.gated(r, Stuff::Water, Cask), Made::Slagvault => self.gated(r, Stuff::Slag, Tub),
             Made::Still => self.still(r),
-            Made::Sump => self.sump(r),
+            Made::Sump => self.sump(r), Made::Caldera => self.caldera(r),
+            Made::Adrift => self.adrift(r),
+            Made::Gullet => self.gullet(r),
+            Made::Cellar => self.cellar(r),
+            Made::Machine => self.machine(r),
+            Made::Icehouse => self.icehouse(r),
             Made::Reliquary => self.reliquary(r),
             m => crate::plans::of(m).and_then(|p| self.planned(r, p)),
         }

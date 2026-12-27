@@ -55,25 +55,31 @@ fn check_room_routes(f: &Floor) {
     let at = format!("seed {} depth {} {:?}", f.seed, f.depth, f.made.iter().map(|m| (m.what, m.room)).collect::<Vec<_>>());
     // The one it was meant for wears it, whoever else does.
     for m in &f.made { if let Some(i) = m.smith { assert!(w.mobs[i].kind == MobKind::Bonehand && w.mobs[i].clad && f.room_of(w.mobs[i].x, w.mobs[i].y) == m.room as i32, "{at}"); } }
-    let own = w.pools.cells.iter().filter(|c| !matches!(c.stuff, Stuff::Earth | Stuff::Gravel) && { let (x, y) = w.pools.spot(c.at); usize::try_from(f.room_of(x, y)).is_ok_and(|r| f.made_of(r).is_some()) }).count();
+    // Use the original plan. Secret rooms can move the holes after their grains have settled.
+    let torn = f.torn_heaps();
+    let debris = |c: &gem_core::wet::Cell| {
+        let (x, y) = w.pools.spot(c.at);
+        matches!(c.stuff, Stuff::Earth | Stuff::Gravel) || (torn.iter().any(|p| p.stuff == c.stuff && (p.x - x).hypot(p.y - y) < 1.5) && !f.made.iter().any(|m| m.lies.iter().any(|l| l.stuff == c.stuff)))
+    };
+    let own = w.pools.cells.iter().filter(|c| !debris(c) && { let (x, y) = w.pools.spot(c.at); usize::try_from(f.room_of(x, y)).is_ok_and(|r| f.made_of(r).is_some()) }).count();
     assert!(own < 400, "{own} cells; {at}");
     let mut bad = vec![false; f.tiles.len()];
     for c in &w.pools.cells {
         let (x, y) = w.pools.spot(c.at);
         let r = f.room_of(x, y);
         // What came through a torn wall lies in any room, with what had come off that wall, and on no doorstep either.
-        if matches!(c.stuff, Stuff::Earth | Stuff::Gravel) { for d in &f.doors { let (a, b) = d.center(); assert!((a - x).hypot(b - y) > 1., "earth on the doorstep; {at}"); } continue; }
+        if debris(c) { for d in &f.doors { let (a, b) = d.center(); assert!((a - x).hypot(b - y) > 1., "earth on the doorstep; {at}"); } continue; }
         // Blood that tells of something is not theirs, nor is old ice.
         if w.secrets.frozen.iter().any(|z| z.room as i32 == r) && c.stuff == Stuff::Ice { continue; }
         if w.secrets.scenes.iter().any(|s| s.room as i32 == r) && f.made_of(r as usize).is_none() { continue; }
         // Where two kinds of place meet something comes up out of the ground by itself, and never in one of these rooms.
         if (r < 0 || f.made_of(r as usize).is_none()) && w.hems.seeps.iter().any(|s| ((s.0 as i32 % f.w) as f32 + 0.5 - x).hypot((s.0 as i32 / f.w) as f32 + 0.5 - y) < 1.5) { continue; }
-        assert!(r >= 0 && f.made_of(r as usize).is_some(), "it ran out of the room; {at}");
+        assert!(r >= 0 && f.made_of(r as usize).is_some(), "it ran out of the room; {at} {:?} at {x},{y}, torn {torn:?}", c.stuff);
         let i = f.idx(x, y);
         for d in &f.doors { let (a, b) = d.center(); assert!((a - x).hypot(b - y) > 1.5, "{:?} on the doorstep; {at}", c.stuff); }
         if bank::sears(c.stuff) { bad[i] = true; }
     }
-    for m in f.made.iter().filter(|m| m.what == Made::Cistern) { for i in 0..f.tiles.len() { if f.room_at[i] == m.room as i16 && f.tiles[i] == Tile::Water { bad[i] = true; } } }
+    for m in f.made.iter().filter(|m| matches!(m.what, Made::Cistern | Made::Icehouse)) { for i in 0..f.tiles.len() { if f.room_at[i] == m.room as i16 && f.tiles[i] == Tile::Water { bad[i] = true; } } }
     // With every one of those a wall, from every door of the room to every other, and to what is worth having.
     let (mut seen, mut q) = (vec![false; f.tiles.len()], Vec::new());
     for m in &f.made {
@@ -333,10 +339,11 @@ fn harm(seed: u32, what: Made, deed: impl Fn(&mut World) -> bool) -> Option<(usi
     }
     Some((had.len(), hurt.iter().filter(|h| **h).count()))
 }
-fn asleep_near(w: &World, p: (f32, f32)) -> (f32, f32) { w.mobs.iter().map(|m| (m.x, m.y)).min_by(|a, b| (a.0 - p.0).hypot(a.1 - p.1).total_cmp(&(b.0 - p.0).hypot(b.1 - p.1))).unwrap() }
+/// Nobody, where those who would sleep there are of a kind that does not.
+fn asleep_near(w: &World, p: (f32, f32)) -> Option<(f32, f32)> { w.mobs.iter().map(|m| (m.x, m.y)).min_by(|a, b| (a.0 - p.0).hypot(a.1 - p.1).total_cmp(&(b.0 - p.0).hypot(b.1 - p.1))) }
 #[test]
 fn one_push_in_the_kitchen_or_the_oil_store_reaches_who_sleeps_there() {
-    let kitchen: Vec<_> = gem_asked::seeds(60).filter_map(|s| harm(s * 100, Made::Kitchen, |w| { let i = thing(w, ThingKind::Cauldron); let to = asleep_near(w, at(w, i)); push(w, i, to) })).collect();
+    let kitchen: Vec<_> = gem_asked::seeds(60).filter_map(|s| harm(s * 100, Made::Kitchen, |w| { let i = thing(w, ThingKind::Cauldron); let Some(to) = asleep_near(w, at(w, i)) else { return false }; push(w, i, to) })).collect();
     let store: Vec<_> = gem_asked::seeds(60).filter_map(|s| harm(s * 100, Made::Oilstore, |w| {
         let l = w.floor.made.iter().find(|m| m.what == Made::Oilstore).unwrap().lies.clone();
         let near = |w: &World, i: usize| { let p = at(w, i); (p.0 - l[0].x).hypot(p.1 - l[0].y) };

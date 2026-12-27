@@ -8,6 +8,7 @@
 //!
 //! The hooks into the other files are put there by `scripts/party.mjs`.
 
+mod apart;
 mod whole;
 
 use gem_matter::same::Same;
@@ -22,6 +23,7 @@ use crate::home::Home;
 use crate::house::Shown;
 use crate::map::*;
 use crate::nav::{self, Field, clear};
+use crate::places::PlaceId;
 use crate::sim::Hidden;
 use crate::state::*;
 use crate::tuning::ether::{BEAM_REACH, UNRAVEL_REACH};
@@ -53,7 +55,8 @@ impl Default for Air { fn default() -> Air { Air { me: Default::default(), warne
 
 /// Somebody who is not seated. The place of whoever is holds nothing of use.
 #[derive(Clone, Default)]
-struct Seat { player: Player, delver: Delver, prompt: Option<Prompt>, notice: String, notice_at: f32, fate: Fate, haven: Haven, under: usize, air: Air, own: Own, /// Whose body has left the game. Their number is kept.
+struct Seat { player: Player, delver: Delver, prompt: Option<Prompt>, notice: String, notice_at: f32, fate: Fate, haven: Haven, under: usize, air: Air, own: Own, /// Where they are: see `apart`.
+    place: PlaceId, /// Whose body has left the game. Their number is kept.
     gone: bool }
 
 /// Whom a creature is after: its id, their seat, and until when it is not to be talked out of that.
@@ -66,8 +69,10 @@ type Got = (f32, (f32, f32, f32), f32);
 pub struct Party {
     /// None for a party of one; otherwise as many as there are, the seated one's place among them.
     out: Vec<Box<Seat>>, seated: u8, gone: bool, /// In order of `mob`.
-    after: Vec<After>, /// From which event on they are whose.
-    said: Vec<(usize, u8)>, /// Which of the lights are lamps in somebody's hand.
+    after: Vec<After>, /// The same of the other places somebody is in, and the lamps there.
+    aside: Vec<apart::Aside>, /// Whoever pressed Use at a stair that a friend is at the foot of already: from where.
+    stair: Option<PlaceId>, /// From which event on they are whose, and where.
+    said: Vec<(usize, u8, PlaceId)>, /// Which of the lights are lamps in somebody's hand.
     lamps: Vec<(usize, u8)>, got: [Got; PARTY_MAX], /// Somebody is having their turn.
     turn: bool, /// Who has ever been here, a bit each.
     came: u8,
@@ -76,7 +81,7 @@ pub struct Party {
 }
 impl Party {
     /// Of all of them, the seated one's being `mine`.
-    pub(crate) fn havens<'a>(&'a self, mine: &'a Haven) -> impl Iterator<Item = &'a Haven> { std::iter::once(mine).chain(self.out.iter().enumerate().filter(|(k, s)| *k != self.seated as usize && !s.gone).map(|(_, s)| &s.haven)) }
+    pub(crate) fn havens<'a>(&'a self, mine: &'a Haven, here: PlaceId) -> impl Iterator<Item = &'a Haven> { std::iter::once(mine).chain(self.out.iter().enumerate().filter(move |(k, s)| *k != self.seated as usize && !s.gone && s.place == here).map(|(_, s)| &s.haven)) }
     #[inline(always)]
     pub(crate) fn alone(&self) -> bool { !SEVERAL || self.out.is_empty() }
     /// What a grain on its way to the seated one says of whose it is: see `Grain::host`.
@@ -115,9 +120,10 @@ impl World {
     /// whoever asks for it a moment after somebody else has asked does not take the new one away again.
     pub fn party_anew(&mut self, seed: u32) {
         if !matches!(self.phase, Phase::Won | Phase::Lost) { return; }
-        let who: Vec<Option<Delver>> = (0..self.seats()).map(|k| (!self.left(k)).then(|| self.who(k))).collect();
+        let who: Vec<Option<Delver>> = (0..self.seats()).map(|k| (!self.quit(k)).then(|| self.who(k))).collect();
         let delver = who[0].unwrap_or(self.who(0));
         let mut w = if self.ways.above { World::above(seed, delver) } else { World::new(seed, delver) };
+        w.set_breaks(self.breaks());
         w.home.lockers = std::mem::take(&mut self.home.lockers);
         for (k, d) in who.iter().enumerate().skip(1) { if let Some(d) = d { w.joins_at(k, *d); } }
         if who[0].is_none() { w.quits(0); }
@@ -137,12 +143,17 @@ impl World {
     #[inline(always)]
     pub fn sit(&mut self, k: usize) { if !self.party.alone() && k != self.party.seated as usize && k < self.party.out.len() { self.sits(k); } }
     fn sits(&mut self, k: usize) {
-        let n = self.events.len();
-        if self.party.said.last().is_none_or(|s| s.0 > n) { self.party.said.clear(); self.party.said.push((0, self.party.seated)); }
-        match self.party.said.last_mut() { Some(s) if s.0 == n => s.1 = k as u8, _ => self.party.said.push((n, k as u8)) }
+        if self.party.out[k].place != self.floor.place { return self.sits_there(k); }
+        self.party_says(k, self.floor.place);
         self.changes(k);
         let was = std::mem::replace(&mut self.party.seated, k as u8) as usize;
         self.party.out.swap(was, k);
+    }
+    /// Whatever is told from now on is told of them, and there.
+    fn party_says(&mut self, k: usize, at: PlaceId) {
+        let n = self.events.len();
+        if self.party.said.last().is_none_or(|s| s.0 > n) { self.party.said.clear(); self.party.said.push((0, self.party.seated, self.floor.place)); }
+        match self.party.said.last_mut() { Some(s) if s.0 == n => (s.1, s.2) = (k as u8, at), _ => self.party.said.push((n, k as u8, at)) }
     }
     /// What is here changes places with what lies at `k`.
     fn changes(&mut self, k: usize) {
@@ -180,6 +191,8 @@ impl World {
     }
     /// Somebody as they are, without sitting them down. The gems that count are the seated one's.
     pub fn seat(&self, k: usize) -> &Player { if self.party.alone() || k == self.seated() { &self.player } else { &self.party.out[k].player } }
+    /// How far up or down somebody looks.
+    pub fn nods(&self, k: usize) -> f32 { if self.party.alone() || k == self.seated() { self.sim.pitch } else { self.party.out[k].own.pitch } }
     pub fn who(&self, k: usize) -> Delver { if self.party.alone() || k == self.seated() { self.delver } else { self.party.out[k].delver } }
     /// Two of them at once. They have to be two. The first is seated by it and stays so: the gems that count are theirs.
     pub fn pair_of(&mut self, a: usize, b: usize) -> Option<(&mut Player, &mut Player)> {
@@ -191,9 +204,11 @@ impl World {
         let (l, h) = if a.smaller(b) == at { (&mut self.player, h) } else if a.larger(b) == at { (l, &mut self.player) } else { (l, h) };
         Some(if a < b { (l, h) } else { (h, l) })
     }
-    /// Has left the game: nobody waits for them, and nothing is after them.
-    pub fn left(&self, k: usize) -> bool { if self.party.alone() || k == self.seated() { self.party.gone } else { self.party.out[k].gone } }
-    /// Everybody who is in the game, with the number of their seat; also whoever lies there.
+    /// Is not here, whether they are in another place or have left the game: nobody here waits for them, and nothing is after them.
+    pub fn left(&self, k: usize) -> bool { self.quit(k) || self.at(k) != self.floor.place }
+    /// Has left the game.
+    pub fn quit(&self, k: usize) -> bool { if self.party.alone() || k == self.seated() { self.party.gone } else { self.party.out[k].gone } }
+    /// Everybody who is here, with the number of their seat; also whoever lies there.
     pub fn everybody(&self) -> impl Iterator<Item = (usize, &Player)> { (0..self.seats()).filter(|k| !self.left(*k)).map(|k| (k, self.seat(k))) }
     pub fn stands(&self, k: usize) -> bool { k < self.seats() && !self.left(k) && self.seat(k).stands() }
     pub(crate) fn anybody(&self, is: impl Fn(&Player) -> bool) -> bool { self.everybody().any(|p| is(p.1)) }
@@ -201,19 +216,30 @@ impl World {
     #[inline(always)]
     pub fn lies_down(&self) -> bool { !self.party.alone() && (self.player.lives <= 0 || self.party.gone) }
     /// Whose `events[i]` is: it happened to them, by them or near them. Good until the events are drained.
-    pub fn whose(&self, i: usize) -> usize { self.party.said.iter().rev().find(|s| s.0 <= i).map_or(0, |s| s.1 as usize) }
+    pub fn whose(&self, i: usize) -> usize { self.told_by(i).0 }
+    fn told_by(&self, i: usize) -> (usize, PlaceId) { self.party.said.iter().rev().find(|s| s.0 <= i).map_or((0, self.floor.place), |s| (s.1 as usize, s.2)) }
     /// The same for all of them.
     pub fn owners(&self) -> Vec<u8> { (0..self.events.len()).map(|i| self.whose(i) as u8).collect() }
     /// Leaves in `events` what somebody hears of them: all that is their own, and of the others' what goes past their own hands and purse.
+    /// What is told in another place is for whoever listens at a hole: see `World::heard_through`.
     pub fn hears(&mut self, seat: usize) {
         if self.party.alone() { return; }
-        let whose = self.owners();
-        let mut i = 0;
+        let here = self.at(seat);
+        let whose: Vec<(usize, PlaceId)> = (0..self.events.len()).map(|i| self.told_by(i)).collect();
+        let (mut i, mut far) = (0, vec![]);
         self.events.retain(|e| {
+            let (who, at) = whose[i];
             i += 1;
-            whose[i - 1] as usize == seat || crate::seen::heard(e.kind) || e.floor_pickup().is_some()
+            let all = crate::seen::heard(e.kind);
+            if who != seat && at != here && all { far.push((at, *e)); }
+            who == seat || at == here && (all || e.floor_pickup().is_some())
         });
-        self.party.said = vec![(0, seat as u8)];
+        // Whoever lies where nobody stands hears what goes on there all the same.
+        let (mine, others): (Vec<_>, Vec<_>) = take(&mut self.sim.links.beyond).into_iter().partition(|b| b.0 == here);
+        self.events.extend(mine.into_iter().map(|b| b.1));
+        self.sim.links.beyond = others;
+        self.sim.links.beyond.append(&mut far);
+        self.party.said = vec![(0, seat as u8, here)];
     }
     /// Whether what sweeps through a room can meet the seated one. Whoever is alone is in there, or it would not turn; one of several
     /// may stand behind the wall.
@@ -226,19 +252,20 @@ impl World {
 
     // ------------------------------------------------------------ coming and going
     /// Somebody new, beside those who stand. None when the party is full.
-    pub fn joins(&mut self, delver: Delver) -> Option<usize> { let k = (0..self.seats()).find(|k| self.left(*k)).unwrap_or(self.seats()); self.joins_at(k, delver).then_some(k) }
+    pub fn joins(&mut self, delver: Delver) -> Option<usize> { let k = (0..self.seats()).find(|k| self.quit(*k)).unwrap_or(self.seats()); self.joins_at(k, delver).then_some(k) }
     /// The same in a place of one's choosing, if nobody has it. Those between it and the last are empty then, as if somebody
     /// had left them.
     pub fn joins_at(&mut self, k: usize, delver: Delver) -> bool {
-        if !SEVERAL || k >= PARTY_MAX || k < self.seats() && !self.left(k) { return false; }
+        if !SEVERAL || k >= PARTY_MAX || k < self.seats() && !self.quit(k) { return false; }
         if self.party.alone() { self.party.out.push(Default::default()); self.party.came = 1; }
         while self.party.out.len() <= k { let s = Seat { gone: true, ..self.new_seat(delver) }; self.party.out.push(Box::new(s)); }
+        let was = self.seated();
+        // Whoever comes, comes to somebody who stands.
+        self.sit((0..self.seats()).find(|o| *o != k && self.up(*o)).unwrap_or((k == 0) as usize));
         let s = self.new_seat(delver);
         // Nobody brings their gems twice.
         let brings = if self.party.came >> k & 1 == 0 { s.player.gems } else { 0 };
         self.party.came |= 1 << k;
-        let was = self.seated();
-        self.sit(if k == 0 { 1 } else { 0 });
         *self.party.out[k] = s;
         self.player.gems += brings;
         self.sit(was);
@@ -246,14 +273,15 @@ impl World {
         self.party_lights();
         true
     }
-    fn new_seat(&self, delver: Delver) -> Seat { Seat { player: World::arriving(self.seed, delver, blank(0, 0, 1, 1, vec![])).player, delver, own: self.new_own(), under: usize::MAX, ..Default::default() } }
+    fn new_seat(&self, delver: Delver) -> Seat { Seat { player: World::arriving(self.seed, delver, blank(0, 0, 1, 1, vec![])).player, delver, own: self.new_own(), under: usize::MAX, place: self.floor.place, ..Default::default() } }
     /// Gone for good, and the number with them, until somebody else takes it.
     pub fn quits(&mut self, k: usize) {
         if self.party.alone() || k >= self.seats() { return; }
+        self.party_drawn_in(k);
         self.by(k, |w| { w.party.gone = true; w.player.lamp_up = false; w.prompt = None; });
         self.party.after.retain(|a| a.seat as usize != k);
         self.home_drawn_in();
-        if self.phase == Phase::Play && !(0..self.seats()).any(|k| self.stands(k)) { self.ended_by = "nobody was left"; (self.phase, self.phase_t) = (Phase::Lost, 0.); self.home_hears(crate::home::Fate::Lost, None); }
+        if self.phase == Phase::Play && !(0..self.seats()).any(|k| self.up(k)) { self.ended_by = "nobody was left"; (self.phase, self.phase_t) = (Phase::Lost, 0.); self.home_hears(crate::home::Fate::Lost, None); }
     }
     /// Up again, with so many lives.
     pub fn raise(&mut self, k: usize, lives: i32) { if k < self.seats() { self.by(k, |w| { w.player.lives = lives.clamp(1, w.player.max_lives.max(1)); w.party_rises(); }); } }
@@ -261,11 +289,12 @@ impl World {
     /// Somebody has no life left. Whether the others go on without them.
     pub(crate) fn party_falls(&mut self) -> bool {
         let me = self.seated();
-        if !(0..self.seats()).any(|k| k != me && self.stands(k)) { return false; }
+        if !(0..self.seats()).any(|k| k != me && self.up(k)) { return false; }
         (self.player.moving, self.player.sprinting, self.player.vx, self.player.vy, self.player.ill, self.prompt) = (false, false, 0., 0., 0., None);
         self.party.after.retain(|a| a.seat as usize != me);
         let who = self.delver.info().name;
         for k in 0..self.seats() { if k != me && self.stands(k) { self.by(k, |w| w.say(format!("The {who} is down. A gem in the wound, or a life of yours, brings them back."))); } }
+        self.tells_apart(|_| format!("The {who} is down, and only whoever is there can help."));
         true
     }
     /// Whether the party may take the stair: whoever stands has to be at it.
@@ -273,24 +302,32 @@ impl World {
         if self.party.alone() { return true; }
         let at = (self.player.x, self.player.y);
         let here = self.everybody().filter(|p| p.1.stands()).all(|p| (p.1.x - at.0).hypotenuse(p.1.y - at.1) < WAITS);
-        if !here { self.say("Not without the others."); }
-        here
+        if !here { self.not_alone(); return false; }
+        self.all_here()
     }
 
     fn new_own(&self) -> Own { Own { to_player: Field::new(&self.floor), player_key: (usize::MAX, 0), view: vec![0; self.floor.tiles.len()], ..Default::default() } }
     /// On another floor nothing is left of what was kept about the others on the last one.
     pub(crate) fn party_opens(&mut self) {
         if self.party.alone() { return; }
+        let here = self.floor.place;
+        for s in &mut self.party.out { s.place = here; }
+        self.party.aside.clear();
         self.aid_wakes();
         self.party.hands.clear();
         self.party.after.clear();
         for k in 0..self.party.out.len() { if k != self.seated() { let own = self.new_own(); let s = &mut self.party.out[k]; (s.own, s.haven, s.under, s.air, s.prompt) = (own, Haven::default(), usize::MAX, Air::default(), None); } }
     }
+    pub(crate) fn not_alone(&mut self) { self.say("Not without the others."); }
     /// Everybody but the first beside the first, each on a tile of their own.
     pub(crate) fn party_lands(&mut self) { for k in 1..self.seats() { self.lands_beside(k); } }
     fn lands_beside(&mut self, k: usize) {
         let by = (0..self.seats()).find(|o| *o != k && self.stands(*o)).unwrap_or(0);
         let (at, face) = { let p = self.seat(by); ((p.x, p.y), p.face) };
+        self.lands_by(k, at, face);
+    }
+    /// As near that point as there is room for them.
+    fn lands_by(&mut self, k: usize, at: (f32, f32), face: f32) {
         let f = &self.floor;
         let free = |x: f32, y: f32| {
             let i = f.idx(x, y);
@@ -331,7 +368,7 @@ impl World {
     pub(crate) fn each_of(&mut self, of: u8, mut go: impl FnMut(&mut World)) { for k in 0..self.seats() { if of >> k & 1 == 1 { self.by(k, &mut go); } } }
     /// Nobody in particular: the first who stands.
     #[inline(always)]
-    pub(crate) fn sits_back(&mut self) { if !self.party.alone() { let k = (0..self.seats()).find(|k| self.stands(*k)).unwrap_or(0); self.sit(k); } }
+    pub(crate) fn sits_back(&mut self) { if !self.party.alone() { let k = (0..self.seats()).find(|k| self.stands(*k)).or_else(|| (0..self.seats()).find(|k| !self.left(*k))).unwrap_or(0); self.sit(k); } }
     /// Of those who stand the one for whom that is least, or whoever is seated.
     pub(crate) fn party_least(&self, of: impl Fn(&Player) -> Option<f32>) -> usize {
         if self.party.alone() { return 0; }
@@ -360,7 +397,7 @@ impl World {
     /// Who has something in them that a charge goes for, a bit each.
     pub(crate) fn party_draws(&mut self) -> u8 { let mut all = 0; self.each(|w| if w.draws_charge() { all |= 1 << w.seated(); }); all }
     /// The room each of them is in, as a haven.
-    pub(crate) fn havens(&self) -> impl Iterator<Item = &Haven> { self.party.havens(&self.haven) }
+    pub(crate) fn havens(&self) -> impl Iterator<Item = &Haven> { self.party.havens(&self.haven, self.floor.place) }
     /// Seats the nearest who stands.
     #[inline(always)]
     pub(crate) fn turns_to(&mut self, x: f32, y: f32) { if !self.party.alone() { let k = self.party_least(|p| Some((p.x - x).hypotenuse(p.y - y))); self.sit(k); } }
@@ -390,10 +427,10 @@ impl World {
         }
         self.sit(was);
         let Some((_, k)) = best else { return was };
-        self.goes_after(m.id, k, 0.);
+        self.is_after(m.id, k, 0.);
         k
     }
-    fn goes_after(&mut self, mob: u32, k: usize, till: f32) {
+    fn is_after(&mut self, mob: u32, k: usize, till: f32) {
         let a = After { mob, seat: k as u8, till };
         match self.party.after.binary_search_by_key(&mob, |a| a.mob) { Ok(i) => self.party.after[i] = a, Err(i) => self.party.after.insert(i, a) }
     }
@@ -406,7 +443,7 @@ impl World {
     }
     /// A blow has landed on it. Whoever struck it in their turn has its mind for a while.
     #[inline(always)]
-    pub(crate) fn party_struck(&mut self, m: &Mob) { if self.party.turn { let (k, till) = (self.seated(), self.time + GRUDGE); self.goes_after(m.id, k, till); } }
+    pub(crate) fn party_struck(&mut self, m: &Mob) { if self.party.turn { let (k, till) = (self.seated(), self.time + GRUDGE); self.is_after(m.id, k, till); } }
 
     // ------------------------------------------------------------ a step
     pub(crate) fn party_given(&mut self, inputs: &[Input]) -> Given {
@@ -417,7 +454,7 @@ impl World {
         g.any.use_ = inputs.iter().any(|i| i.use_);
         g.any.attack = inputs.iter().any(|i| i.attack);
         let n = self.events.len();
-        if n == 0 || self.party.said.last().is_none_or(|s| s.0 > n) { self.party.said.clear(); self.party.said.push((0, self.party.seated)); }
+        if n == 0 || self.party.said.last().is_none_or(|s| s.0 > n) { self.party.said.clear(); self.party.said.push((0, self.party.seated, self.floor.place)); }
         self.sits_back();
         g
     }
@@ -425,6 +462,7 @@ impl World {
     #[inline(always)]
     pub(crate) fn party_turn(&mut self, k: usize, i: &Input) -> bool {
         if self.party.alone() { return true; }
+        if self.at(k) != self.floor.place { return false; }
         self.sit(k);
         self.party.turn = !self.lies_down();
         // What has left their hand flies on.
@@ -542,13 +580,22 @@ impl World {
     pub(crate) fn party_writes(&mut self, one: fn(&mut World)) {
         if self.party.alone() { return one(self); }
         let mut all: Vec<(usize, bool, String)> = vec![];
-        let fell = take(&mut self.sim.fell);
-        for k in 0..self.seats() { self.by(k, |w| { w.sim.fell = crate::ground::told_by(&fell, k); one(w); all.push((k, w.party.gone, take(&mut w.sim.checkpoint))); }); }
+        let (here, fell) = (self.floor.place, take(&mut self.sim.fell));
+        for k in 0..self.seats() { self.by(k, |w| {
+            // What fell is told of the place it fell in.
+            let theirs = (w.floor.place != here).then(|| w.sim.fell.clone());
+            w.sim.fell = crate::ground::told_by(theirs.as_ref().unwrap_or(&fell), k);
+            one(w);
+            all.push((k, w.party.gone, take(&mut w.sim.checkpoint)));
+            if let Some(f) = theirs { w.sim.fell = f; }
+        }); }
         self.sim.fell = fell;
         let came = self.party.came;
         let left = |k: usize| format!(" left={}", 2 - (came >> k & 1));
         let mut text = String::new();
         for (k, gone, t) in all { if k == 0 { text += &t; if gone { text += &left(k); } } else { text += &format!(" seat{k}={}{}", t.replace(' ', "~"), if gone { left(k).replace(' ', "~") } else { String::new() }); } }
+        // It is asked wherever the first one is.
+        for k in 0..self.seats() { if self.at(k) != here { self.by(k, |w| w.sim.checkpoint.clone_from(&text)); } }
         self.sim.checkpoint = text;
     }
 }
@@ -578,7 +625,7 @@ pub(crate) fn resumes(text: &str, home: Home, shown: Shown, one: fn(&str, Home, 
     let (mut w, gone) = all.next()?;
     w.party.gone = gone;
     let mut out: Vec<Box<Seat>> = vec![Default::default()];
-    for (o, gone) in all { out.push(Box::new(Seat { own: w.new_own(), under: usize::MAX, player: o.player, delver: o.delver, fate: o.fate, gone, ..Default::default() })); }
+    for (o, gone) in all { out.push(Box::new(Seat { own: w.new_own(), under: usize::MAX, player: o.player, delver: o.delver, fate: o.fate, gone, place: w.floor.place, ..Default::default() })); }
     (w.party.out, w.party.came) = (out, came);
     w.party_lands();
     w.party_lights();
@@ -598,7 +645,7 @@ pub(crate) fn sums(w: &World, one: fn(&World) -> Vec<(&'static str, u64)>) -> Ve
         for (to, of) in all.iter_mut().zip(one(&c)) { if matches!(to.0, "player" | "air" | "the haven" | "the rest") { mix(&mut to.1, of.1); } }
     }
     for to in all.iter_mut().filter(|a| a.0 == "creatures") { for a in &w.party.after { mix(&mut to.1, (a.mob as u64) << 8 | a.seat as u64); mix(&mut to.1, a.till.to_bits() as u64); } }
-    for to in all.iter_mut().filter(|a| a.0 == "player") { for k in 0..w.seats() { mix(&mut to.1, (w.who(k) as u64) << 1 | w.left(k) as u64); } }
+    for to in all.iter_mut().filter(|a| a.0 == "player") { for k in 0..w.seats() { mix(&mut to.1, (w.who(k) as u64) << 1 | w.quit(k) as u64); if w.at(k) != w.at(0) { mix(&mut to.1, w.at(k).0 as u64); } } }
     if !w.party.hands.is_empty() || w.party.share_mark != 0 {
         let mut o = crate::pack::Out(vec![], None);
         crate::pack::Pack::put(&w.party.hands, &mut o);

@@ -97,7 +97,7 @@ impl Fires {
         for t in f.things.iter().filter(|t| !t.gone && flammable(t.kind)) { self.heap[f.idx(t.x, t.y)] = UNTOLD; }
         self.teeth.clear();
         self.teeth.resize(f.tiles.len(), false);
-        for t in f.things.iter().filter(|t| !t.gone && (is_trap(t.kind) || t.kind == ThingKind::Plate && !t.on)) { self.teeth[f.idx(t.x, t.y)] = true; }
+        for t in f.things.iter().filter(|t| !t.gone && (hurts_feet(t.kind) || t.kind == ThingKind::Plate && !t.on)) { self.teeth[f.idx(t.x, t.y)] = true; }
         for d in f.doors.iter().filter(|d| d.kind == DoorKind::Door && !d.locked && !d.broken && d.open < 0.5) { for t in d.tiles() { self.heap[(t.1 * f.w + t.0) as usize] = UNTOLD; } }
         let (mut n, mut edge) = (0, vec![]);
         for i in 0..self.heap.len() {

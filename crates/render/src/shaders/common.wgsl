@@ -16,7 +16,7 @@ struct Globals {
     low: vec4f,    // grade: tint of the shadows; a: saturation
     high: vec4f,   // grade: tint of the lights; a: exposure
     post: vec4f,   // hurt, gloom, white flash, gold flash
-    hand_dir: array<vec4f, 2>, // light on what the player holds, in the camera's own axes: the strongest, and the rest
+    hand_dir: array<vec4f, 2>, // light on what the player holds, in the camera's own axes: the strongest, and the rest; w of the second: how far under water the eye is
     hand_color: array<vec4f, 2>, // a: how strong the lantern's beam is; how much dust there is for it to show in
     movers: array<vec4f, 8>, // x, y, radius, height of bodies that throw shadows
     wet: vec4f,    // 1 while the inspector's lens is up; seconds since a charge ran through the pools;
@@ -47,6 +47,9 @@ struct Globals {
     omens: vec4f,
     // Four falling stars: where from, and how bright, below 0 if it comes down to the ground; where to, and how far on it is.
     falls: array<vec4f, 8>,
+    // Of a place seen through a hole (beyond.rs): how high the hole is, and 1 if it is seen from over it, -1 from under it, 0 if it is no such place.
+    // Of a place with a hole in it that is looked through: how high that is, and 1.
+    gate: vec4f,
 }
 @group(0) @binding(0) var<uniform> g: Globals;
 @group(0) @binding(1) var atlas_color: texture_2d<f32>;
@@ -129,6 +132,11 @@ fn bayer(p: vec2i) -> f32 {
 fn bayer3(t: vec3i) -> f32 { return bayer(vec2i(t.x + t.z, t.y + t.z)); }
 /// How squarely a way out from the eye lies along the lantern's beam.
 fn beam(dir: vec3f) -> f32 { let c = dot(dir, g.fwd.xyz); return smoothstep(0.86, 1.0, c); }
+/// How far a corner of the grid at the end of wild rock has slipped, for all who draw to it alike (`slips` in level.rs says which do).
+fn slipped(q: vec2f) -> vec2f {
+    // Stagger opposite courses. A shared corner must have the same offset on both sides of the lip.
+    return (vec2f(vec2i(q.yx) & vec2i(1)) - 0.5) * vec2f(0.32, 0.24);
+}
 fn hash(p: vec2f) -> f32 { var q = fract(vec3f(p.xyx) * 0.1031); q += dot(q, q.yzx + 33.33); return fract((q.x + q.y) * q.z); }
 fn noise(p: vec2f) -> f32 {
     let i = floor(p); let f = fract(p); let u = f * f * (3.0 - 2.0 * f);
@@ -185,18 +193,28 @@ fn band(l: vec3f, dots: f32) -> vec3f {
 /// ice above 0.8. It is in the picture of the pools, where no pool lies: `gem_core::snow::shown`. For fragments only.
 const ICE: i32 = 17; // its place in `Stuff`
 const EARTH: f32 = 35.0; // its name in the pools, one more than its place
-fn flakes(c: vec2i) -> vec3f {
+/// The fourth component carries the surface traces in blue, still packed as in pools.rs.
+fn flakes(c: vec2i) -> vec4f {
     let v = textureLoad(ground, clamp(c, vec2i(0), vec2i(i32(CELLS) * MAP - 1)), 0);
-    if (v.r > 0.0) { return vec3f(0.0, 0.0, 0.0); }
+    if (v.r > 0.0) { return vec4f(0.0); }
     let k = u32(v.g * 255.0 + 0.5);
-    return vec3f(f32(k >> 4u) / 15.0, f32((k >> 2u) & 3u) / 3.0, select(0.0, f32(k & 3u) / 3.0, k > 15u));
+    return vec4f(f32(k >> 4u) / 15.0, f32((k >> 2u) & 3u) / 3.0, select(0.0, f32(k & 3u) / 3.0, k > 15u), v.b);
 }
-fn snow_in(at: vec2f) -> vec3f {
+/// Sample the four depths once. At the surface a bare cell stays bare even between deep banks.
+/// Grass takes the surrounding depth as before. Wetness can still spread across the edge.
+fn snow_at(at: vec2f, contact: bool) -> vec4f {
     let c = at * CELLS - 0.5; let i = vec2i(floor(c)); let f = c - floor(c);
-    var s = vec3f(0.0);
-    for (var k = 0; k < 4; k++) { let to = vec2i(k & 1, k >> 1u); let near = select(1.0 - f, f, to == vec2i(1)); s += flakes(i + to) * near.x * near.y; }
-    return s;
+    let here = vec2i(floor(at * CELLS)) - i;
+    var s = vec3f(0.0); var bare = false; var traces = 0.0;
+    for (var k = 0; k < 4; k++) {
+        let to = vec2i(k & 1, k >> 1u); let near = select(1.0 - f, f, to == vec2i(1));
+        let part = flakes(i + to);
+        if (contact && all(to == here)) { bare = part.x == 0.0; traces = part.w; }
+        s += part.xyz * near.x * near.y;
+    }
+    return vec4f(select(s, vec3f(0.0, s.y, 0.0), bare), traces);
 }
+fn snow_in(at: vec2f) -> vec3f { return snow_at(at, false).xyz; }
 fn tile_at(t: vec2i) -> vec4f { return textureLoad(ground, clamp(t, vec2i(0), vec2i(g.out_.zw) - 1) + vec2i(0, i32(CELLS) * MAP + 1), 0); }
 
 /// Two heights out of a picture of a floor with slopes or levels: 0 ground and ceiling, 1 the top of what is solid or roofed, and the corner
@@ -306,20 +324,6 @@ fn water(k: f32) -> vec3f {
     if (k < 2.5) { return vec3f(0.056, 0.150, 0.172); }
     if (k < 3.5) { return vec3f(0.190, 0.325, 0.360); }
     return vec3f(0.60, 0.70, 0.735);
-}
-/// What drifts on it: specks drawn out along the way it runs. Two of them take turns, so that neither is ever torn.
-fn drift(q: vec2f, v: vec2f, t: f32) -> f32 {
-    let speed = length(v);
-    let way = v / max(speed, 0.01);
-    var sum = 0.0;
-    for (var k = 0; k < 2; k++) {
-        let turn = t * 0.8 + f32(k) * 0.5;
-        let off = q - v * (fract(turn) - 0.5) * 1.25 + f32(k) * 17.3 + floor(turn) * vec2f(3.7, 1.9);
-        var n = 0.0;
-        for (var i = -2; i < 3; i++) { n += noise((off + way * f32(i) * 0.075 * min(speed, 2.0)) * vec2f(7.0, 7.0)); }
-        sum += n * 0.2 * (1.0 - abs(2.0 * fract(turn) - 1.0));
-    }
-    return sum;
 }
 // --- the colours of the land, by their names in palette.txt
 const SKY_TOP: i32 = 0;

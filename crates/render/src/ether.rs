@@ -485,6 +485,10 @@ impl Ether {
 
         let shown = Shown { screen: now.ui.screen, floor: now.world.map(|w| (w.seed, w.floor.place)) };
         if shown.floor != self.curtain.was.floor { self.world.clear(); self.glass.clear(); }
+        // Through a hole one goes with open eyes.
+        if let (Some(w), Some((seed, from))) = (now.world, self.curtain.was.floor) {
+            if seed == w.seed && w.links().joins(from, w.floor.place) { self.curtain.was.floor = shown.floor; }
+        }
         let was = self.curtain.was;
         let (how, begun) = self.curtain.on(shown, (now.level.pages.built, now.level.pages.bare), size, now.calm, now.dt);
         // A fade is heard as what it stands in for.

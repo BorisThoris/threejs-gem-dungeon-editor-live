@@ -45,6 +45,22 @@ pub(super) fn rain(s: &mut State, b: &mut Buf, sr: f32) -> f32 {
     }
     0.08
 }
+/// `x`: how much comes down, 0 to 1. A little of it splashes; a river is a roar that shakes, with a hiss over it that far off is gone.
+pub(super) fn torrent(s: &mut State, b: &mut Buf, sr: f32) -> f32 {
+    let x = s.now.x;
+    let (u, v, w) = (s.sway(0, 0.31, sr), s.sway(1, 0.77, sr), s.sway(2, 2.9, sr));
+    s.f[0].set(300. - 215. * x + 40. * u, 0.8, sr);
+    s.f[1].set(760. - 300. * x + 120. * v, 0.8, sr);
+    s.f[2].set(2600. + 700. * u, 0.7, sr);
+    let odds = ((40. + 260. * x) / sr * 4294967296.) as u32;
+    let (low, mid, hiss) = (0.3 + 1.1 * x * (0.8 + 0.2 * w), 0.22 + 0.16 * v, 0.06 + 0.1 * x);
+    for y in b.iter_mut() {
+        let n = s.dice.bi();
+        let c = if s.dice.next() < odds { s.dice.bi() * 2. } else { 0. };
+        *y = s.f[0].low(n) * low + s.f[1].band(n + c) * mid + s.f[2].band(n) * hiss;
+    }
+    0.1
+}
 /// `x`: how many times a second they chirp, which is how warm it is. Two of them, a little apart in pitch and in time.
 pub(super) fn small(s: &mut State, b: &mut Buf, sr: f32) -> f32 {
     let x = s.now.x;

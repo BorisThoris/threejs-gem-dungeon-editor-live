@@ -101,9 +101,14 @@ impl World {
         let packed = miniz_oxide::inflate::decompress_to_vec_with_limit(&bytes(all)?, MOST).ok()?;
         let mut i = In::new(&packed);
         i.before_ranged_arms = legacy;
-        let mut l = Lifted::get(&mut i).filter(|_| i.left.is_empty() && !i.other)?;
+        let l = Lifted::get(&mut i).filter(|_| i.left.is_empty() && !i.other)?;
+        self.place_sane(l).filter(|l| l.floor.place == id)
+    }
+    /// It, if everything in it is something there is.
+    pub(crate) fn place_sane(&self, mut l: Lifted) -> Option<Lifted> {
+        let id = PlaceId::of(l.depth, self.cycle);
         l.floor.count_things();
-        if PlaceId::of(l.depth, self.cycle) != id || id == self.floor.place || self.asleep.places().any(|p| p == id) { return None; }
+        if id == self.floor.place || self.asleep.places().any(|p| p == id) { return None; }
         let mut w = self.clone();
         w.place_lays(l);
         (w.fate, w.phase) = (Default::default(), Phase::Play);
@@ -131,7 +136,8 @@ impl World {
         let (of, sum, all, asleep, start) = (words.next()?, words.next()?, words.next()?, if sleeps { words.next()? } else { "" }, words.next()?);
         if sum != format!("{:016x}", crate::writing::sum(&[of, all, asleep, start])) { return None; }
         let mut w = World::save_opens(of, all, start, above)?;
-        if w.ways.stays { for l in asleep.split(',').filter(|l| !l.is_empty()) { if let Some(l) = w.place_reads(l) { w.asleep.0.push(l.into()); } } }
+        if w.ways.stays || !w.links().holes.is_empty() { for l in asleep.split(',').filter(|l| !l.is_empty()) { if let Some(l) = w.place_reads(l) { w.asleep.0.push(l.into()); } } }
+        w.links_wake();
         Some(w)
     }
     fn save_opens(of: &str, all: &str, start: &str, above: Option<(crate::home::Home, crate::house::Shown)>) -> Option<World> {
@@ -210,6 +216,7 @@ impl World {
         yes([0, n].contains(&f.plan.tiles.len()) && self.hems.sane(n, on))?;
 
         yes((0..=FLOORS + 1).contains(&self.depth) && self.ways.sane() && self.depth == f.depth && s.rng.is_some() && self.cycle <= 9999)?;
+        yes(s.links.fits(crate::places::PlaceId::of(self.depth, self.cycle), f))?;
         yes(on(p.x, p.y) && on(p.px, p.py) && f.tile(p.x, p.y).open() && room(p.room) && p.vx.abs().larger(p.vy.abs()) < HIGH)?;
         yes((1..100).contains(&p.lives) && (1..100).contains(&p.max_lives) && p.slots <= 16 && p.items.len() <= p.slots && p.weapons.contains(&p.weapon) && self.audit_piece().is_ok() && (0..=CHARGES_MAX).contains(&p.charges))?;
         yes(p.motion.sane(things, on))?;
@@ -217,7 +224,7 @@ impl World {
         yes({ let mut q = Player { items: p.items.clone(), gaps: p.gaps, slots: p.slots, ..Default::default() }; q.tidy_gaps(); q.gaps == p.gaps && q.places() <= q.slots })?;
         yes(self.mobs.iter().map(|m| (m.z, m.pz, m.vz)).chain([(p.z, p.pz, p.vz)]).all(|z| z.0.abs().larger(z.1.abs()).larger(z.2.abs()) < HIGH) && [0, n].contains(&f.treads.len()) && s.drips.sane(n))?;
         yes(f.decks.iter().all(|d| (d.tile as usize) < n && d.raft as usize <= f.rafts.len()) && [0, n].contains(&f.deck_at.len()) && f.deck_at.iter().all(|d| *d as usize <= f.decks.len()) && (f.decks.is_empty() || f.deck_at.len() == n))?;
-        yes(self.stars.sane(on) && f.heaps.sane(n) && f.crumbs.sane(n) && self.gathered.sane(on))?;
+        yes(self.stars.sane(on) && f.heaps.sane(n) && f.crumbs.sane(n) && f.beds.sane(w, h, f.things.len()) && self.gathered.sane(on))?;
         yes(self.flies.sane(on) && f.walls.sane(w, h) && self.haven.leak.is_none_or(|l| on(l.0, l.1)))?;
         yes(self.snow.sane(w * CELLS, h * CELLS, things) && self.lake.sane((w * h) as usize) && self.litter.sane(w * CELLS, h * CELLS) && self.leaves.sane(things) && self.slab.thing.is_none_or(|t| t < things) && (-1..rooms as i32).contains(&self.haven.room) && p.gear.irons.sane(things))?;
         yes({ let l = &self.landing; !l.on || l.room < rooms && l.above < f.doors.len() && l.below < f.doors.len() && l.sane(on) })?;
@@ -227,7 +234,7 @@ impl World {
 
         yes(self.grains.len() <= GRAINS_MAX && s.sink < GRAINS_MAX && s.pieces.len() <= crate::tuning::ether::PIECES)?;
         yes(self.grains.iter().chain(self.mobs.iter().flat_map(|m| &m.maw)).all(|g| on(g.x, g.y) && g.h.abs() < HIGH && g.vx.abs().larger(g.vy.abs()).larger(g.vh.abs()) < HIGH))?;
-        // Bats go through walls, and out over the edge, for as long as they are seen; and are kept there when they are gone.
+        // Older saves can have bats beyond the rim, including ones already gone.
         let near = |x: f32, y: f32| x > -FLOWN && y > -FLOWN && x < w as f32 + FLOWN && y < h as f32 + FLOWN;
         yes(self.mobs.iter().all(|m| near(m.x, m.y) && near(m.px, m.py) && on(m.tx, m.ty)))?;
         yes(self.mobs.iter().all(|m| room(m.room) && m.id < s.next_id && (m.gone || m.mode == Mode::Dead || m.maw.len() < GRAINS_MAX)))?;
@@ -253,16 +260,20 @@ impl World {
         yes(hid.hollows.iter().all(|h| cell(&h.seam) && h.out.0.abs() + h.out.1.abs() == 1 && h.room < rooms && !h.cells.is_empty() && h.cells.iter().all(cell)))?;
         yes(hid.stowed.iter().all(|s| s.thing < things) && hid.seams.iter().all(|s| s.thing < things) && hid.frozen.iter().all(|z| on(z.at.0, z.at.1) && z.room < rooms))?;
         yes(hid.scenes.iter().all(|s| s.room < rooms && on(s.at.0, s.at.1) && on(s.from.0, s.from.1) && s.char.iter().all(cell)))?;
-        yes(self.stores.iter().all(|t| t.gate < things) && self.tread.prints.iter().all(|t| on(t.x, t.y)))?;
-        yes(self.roots.sane(on))?;
+        yes(self.stores.iter().all(|t| t.gate < things) && self.tread.prints.iter().all(|t| on(t.x, t.y) && t.sane()))?;
+        yes(self.roots.sane(on) && self.mire.sane())?;
         yes((self.traces.w, self.traces.h) == (w * CELLS, h * CELLS))?;
         yes(self.streams.sane(w, h) && f.springs.iter().all(|s| s.x > 0 && s.y > 0 && s.x < w - 1 && s.y < h - 1 && (1..=16).contains(&s.wide)))?;
         let doors = f.doors.len();
+        yes(self.icehouse.sane(f))?;
+        yes(self.drift.sane(&self.floor))?;
+        yes(self.flesh.sane(rooms, |i| f.things.get(i).map(|t| t.kind)))?;
+        yes(self.caldera.sane(f))?;
         yes(self.hoard.iter().all(|c| c.thing < things && f.things[c.thing].kind == crate::map::ThingKind::Coffer) && s.sprung.iter().all(|t| *t < things) && s.darts.iter().all(|d| d.sane(f.w as f32, f.h as f32)) && self.fate.sane(doors))?;
         yes(self.wonder.as_ref().is_none_or(|m| m.room < rooms && on(m.at.0, m.at.1) && m.lights.iter().all(|l| on(l.0, l.1))))?;
         yes(self.codex.sane() && s.rounds.len() <= crate::folk::PEOPLE.len() && s.rounds.iter().all(|r| r.0.0 < n || r.0.0 == usize::MAX))?;
         yes(self.odds.here.as_ref().is_none_or(|h| on(h.at.0, h.at.1) && h.rooms.iter().all(|r| *r < rooms)))?;
-        yes([0, n].contains(&self.green.tufts.len()) && crate::blades::sane(&self.green.touched, self.green.tufts.len()) && self.sky.sane(n, n * (CELLS * CELLS) as usize) && self.clouds.sane())?;
+        yes([0, n].contains(&self.green.tufts.len()) && crate::blades::sane(&self.green.touched, self.green.tufts.len()) && self.sky.sane(n, n * (CELLS * CELLS) as usize, things) && self.clouds.sane())?;
         yes(s.rife.sane(rooms, doors) && s.felled.iter().all(|p| p.0 < things && on(p.1.0, p.1.1)) && s.gaps.iter().all(|k| cell(&(k.x, k.y)) && room(k.room as i32)) && s.iced.iter().all(|d| d.0 < doors))?;
         yes(self.lying.iter().all(|l| l.sane(things)) && self.bowled.iter().all(|b| b.sane(things)) && self.lost.iter().filter_map(|l| l.goods()).all(|t| t < things) && self.fallen.iter().all(|f| !matches!(&f.what, crate::ground::What::Piece(l) if l.goods().is_some())))?;
 
@@ -275,9 +286,15 @@ impl World {
     /// What a save leaves out, out of what is in it.
     pub(crate) fn save_again(&mut self) -> Option<()> {
         self.floor.place = crate::places::PlaceId::of(self.depth, self.cycle);
+        self.sim.links.bind_floor(&mut self.floor);
+        if self.floor.is_land() && self.floor.walls.plots.is_empty() {
+            self.floor.walls.plots = crate::bond::plots(&self.floor);
+            self.floor.walls.may = crate::masonry::may_open(&self.floor);
+        }
+        self.wall_cuts_again();
         self.pools.lie_again(&self.floor)?;
         self.growth.lie_again(&self.floor)?;
-        crate::past::takes_over(self, [0; 14]);
+        crate::past::takes_over(self, [0; 15]);
         self.smoke.lie_again(self.floor.tiles.len(), self.floor.w as usize)?;
         self.stars.again();
         let (f, s) = (&self.floor, &mut self.sim);

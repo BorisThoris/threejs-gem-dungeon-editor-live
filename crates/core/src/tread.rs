@@ -8,18 +8,27 @@ use crate::land::Soil;
 use crate::map::*;
 use crate::state::*;
 use crate::tuning::{DT, senses::*, snow::{KICKS, PRESSES, WADED}};
-use gem_matter::{Act, Can, Figure, Stuff, Zone, anatomy, bank::stands_up, plan, pose};
+use gem_matter::{Act, Can, Figure, Stuff, V, Zone, anatomy, bank::stands_up, plan, pose};
 use std::collections::VecDeque;
 use std::sync::OnceLock;
 
 /// The mark of one foot.
 #[derive(Clone, Copy, Debug, PartialEq)]
-pub struct Print { pub x: f32, pub y: f32, pub face: f32, /// Half as wide as it is long.
+pub struct Print { pub x: f32, pub y: f32, pub face: f32, /// Length of the print.
     pub long: f32, pub stuff: Stuff, /// How much of it there was on the sole, 0 to 1.
     pub much: f32, /// World time when it was made.
-    pub at: f32 }
-crate::pack::pack!(Print { x, y, face, long, stuff, much, at });
+    pub at: f32, /// Sole cells from heel to toe, three rows per word, matching case 10 of fx.wgsl.
+    pub sole: [u32; 2] }
+crate::pack::pack!(Print { x, y, face, long, stuff, much, at, sole });
+/// Three rows of eight cells fit exactly into each of the two flat f32 shader inputs.
+const SOLE: (i32, i32) = (8, 6);
+const HALF: u32 = 24;
+const _: () = assert!(SOLE.0 * SOLE.1 == 2 * HALF as i32);
 impl Print {
+    pub(crate) fn sane(&self) -> bool {
+        self.sole != [0; 2] && self.sole.iter().all(|n| *n < 1 << HALF)
+            && self.long.is_finite() && self.long > 0. && self.face.is_finite() && self.at.is_finite() && (0. ..=1.).contains(&self.much)
+    }
     /// How plainly it can still be seen, 0 to 1.
     pub fn shows(&self, time: f32) -> f32 { let lasts = self.stuff.row().flow.map_or(PRINT_LASTS, |f| f.lasts.smaller(PRINT_LASTS)); self.much * (1. - (time - self.at) / lasts).clamp(0., 1.) }
 }
@@ -49,17 +58,44 @@ pub struct Ground { pub stuff: Stuff, /// There is nothing under it: boards.
     pub cracked: bool, /// What stands on it and gives way to a foot.
     pub wet: Option<Stuff> }
 
-/// The slots at the very bottom of each leg.
-fn feet(f: Figure) -> &'static [Vec<u16>; 2] {
-    static ALL: [OnceLock<[Vec<u16>; 2]>; Figure::ALL.len()] = [const { OnceLock::new() }; Figure::ALL.len()];
+/// Keep the same frame even when the toes or heel are gone. Several grains may land in one cell.
+struct Foot { cells: Vec<(u32, u8)>, whole: [u32; 2] }
+impl Foot {
+    fn new(grains: &[(u32, V)]) -> Self {
+        let span = |by: fn(&V) -> f32| grains.iter().map(|g| by(&g.1)).fold((f32::MAX, f32::MIN), |m, v| (m.0.smaller(v), m.1.larger(v)));
+        let (long, wide) = (span(|v| v.0), span(|v| v.1));
+        let cell = ((long.1 - long.0) / SOLE.0 as f32).larger((wide.1 - wide.0) / SOLE.1 as f32).larger(1e-4);
+        let index = |at: f32, (a, b): (f32, f32), n: i32| (((at - (a + b) * 0.5) / cell + n as f32 * 0.5) as i32).clamp(0, n - 1);
+        let mut whole = [0; 2];
+        let cells = grains.iter().map(|&(i, at)| {
+            let bit = (index(at.1, wide, SOLE.1) * SOLE.0 + index(at.0, long, SOLE.0)) as u8;
+            Self::press(&mut whole, bit);
+            (i, bit)
+        }).collect();
+        Self { cells, whole }
+    }
+    fn press(on: &mut [u32; 2], bit: u8) { on[(bit as u32 / HALF) as usize] |= 1 << (bit as u32 % HALF); }
+    fn sole(&self, body: &crate::ether::Body) -> [u32; 2] {
+        // A body with no skin allocated yet is still whole.
+        if body.skin.is_empty() { return self.whole; }
+        let mut on = [0; 2];
+        for &(i, bit) in &self.cells {
+            if body.skin[i as usize].held { Self::press(&mut on, bit); }
+        }
+        on
+    }
+}
+/// Project each leg's lowest grains once per blueprint, in the same pose for material and imprint.
+fn feet(f: Figure) -> &'static [Foot; 2] {
+    static ALL: [OnceLock<[Foot; 2]>; Figure::ALL.len()] = [const { OnceLock::new() }; Figure::ALL.len()];
     let make = || {
         let (p, mut parts) = (plan(f), vec![]);
         pose(f, Act::Idle, 0., &mut parts);
-        let high = |i: &u16| { let s = &p.slots[*i as usize]; parts[s.part as usize].put(s.at).2 };
         [Zone::LegL, Zone::LegR].map(|z| {
-            let all: Vec<u16> = (0..p.slots.len() as u16).filter(|i| p.slots[*i as usize].zone == z).collect();
-            let low = all.iter().map(high).fold(f32::MAX, Alike::smaller);
-            all.into_iter().filter(|i| high(i) < low + 0.12).collect()
+            let mut grains: Vec<_> = p.slots.iter().enumerate().filter(|(_, s)| s.zone == z).map(|(i, s)| (i as u32, parts[s.part as usize].put(s.at))).collect();
+            let low = grains.iter().map(|g| g.1.2).fold(f32::MAX, Alike::smaller);
+            grains.retain(|g| g.1.2 < low + 0.12);
+            Foot::new(&grains)
         })
     };
     match gem_matter::sheet::of(f) { Some(s) => s.keep(6, make), None => ALL[f as usize].get_or_init(make) }
@@ -71,8 +107,8 @@ impl Mob {
     pub fn foot(&self, left: bool) -> Stuff {
         let f = self.figure();
         let mut n = [0u16; Stuff::ALL.len()];
-        for i in &feet(f)[!left as usize] {
-            let i = *i as usize;
+        for &(i, _) in &feet(f)[!left as usize].cells {
+            let i = i as usize;
             match self.body.skin.get(i) { Some(s) if s.held => n[s.stuff as usize] += 1, Some(_) => {} None => n[plan(f).slots[i].stuff as usize] += 1 }
         }
         Stuff::ALL.into_iter().rev().max_by_key(|s| n[*s as usize]).filter(|s| n[*s as usize] > 0).unwrap_or(Stuff::Bone)
@@ -84,6 +120,8 @@ pub fn laid(b: Biome) -> (Stuff, bool) {
     match b { Biome::Timber => (Stuff::Wood, true), Biome::Moss => (Stuff::Cloth, false), Biome::Ember => (Stuff::Ash, false), Biome::Bone => (Stuff::Bone, false), Biome::Stone | Biome::Cistern => (Stuff::Stone, false) }
 }
 
+/// How high over the ground a wall of rock is asked what it is of.
+const HAND: f32 = 1.;
 /// What the walls of a biome are faced with.
 pub(crate) fn faced(b: Biome) -> Stuff { match b { Biome::Timber => Stuff::Wood, Biome::Cistern | Biome::Ember => Stuff::Brick, Biome::Stone | Biome::Moss | Biome::Bone => Stuff::Stone } }
 impl Floor {
@@ -97,17 +135,24 @@ impl Floor {
         round.peek().is_some() && round.all(rock)
     }
     /// What the walls and the roof at a tile show.
-    pub fn faced(&self, i: usize) -> Stuff { if self.bare(i) { Stuff::Stone } else { faced(self.built_at(i)) } }
+    pub fn faced(&self, i: usize) -> Stuff { if let Some(of) = self.lining_at(i) { of } else if self.bare(i) { self.rocks(i) } else { faced(self.built_at(i)) } }
+    /// The rock of a tile, as high up as a hand reaches: of a wall over whatever ground it stands by.
+    fn rocks(&self, i: usize) -> Stuff {
+        let (x, y) = (i as i32 % self.w, i as i32 / self.w);
+        let by = |i: usize| self.tiles[i].open().then(|| self.ground[i]);
+        let g = by(i).or_else(|| [(1, 0), (0, 1), (-1, 0), (0, -1)].into_iter().map(|d| (x + d.0, y + d.1)).filter(|p| p.0 >= 0 && p.1 >= 0 && p.0 < self.w && p.1 < self.h).find_map(|p| by((p.1 * self.w + p.0) as usize)));
+        self.rock_at(x as f32 + 0.5, y as f32 + 0.5, g.unwrap_or(0.) + HAND)
+    }
 }
 
 impl World {
     /// What is underfoot at a point.
     pub fn underfoot(&self, x: f32, y: f32) -> Ground {
-        let (stuff, hollow) = if let Some(l) = self.sod_at(x, y) { (l.is.stuff(), false) } else if self.floor.bare(self.floor.idx(x, y)) { (Stuff::Stone, false) } else { laid(self.floor.laid_at(x, y)) };
+        let (stuff, hollow) = if let Some(of) = self.floor.lining_at(self.floor.idx(x, y)) { (of, false) } else if let Some(l) = self.sod_at(x, y) { (l.is.stuff(), false) } else if self.floor.bare(self.floor.idx(x, y)) { (self.floor.rock_at(x, y, self.floor.bare_at(x, y) - 0.05), false) } else { laid(self.floor.laid_at(x, y)) };
         let on = |t: &&Thing| !t.gone && t.kind == ThingKind::Flag && t.state == 1 && (t.x - x).abs() < 0.5 && (t.y - y).abs() < 0.5;
         let cracked = self.floor.things.iter().find(on).is_some();
         let dry = Ground { stuff, hollow, cracked, wet: None };
-        match self.pools.at(x, y) {
+        match self.pool_touch(x, y) {
             // Hard enough to stand on is ground of its own.
             Some((s, _)) if s.row().warmth.melts.is_some() || stands_up(s) => Ground { stuff: s, hollow: self.watery(x, y), ..dry },
             Some((s, deep)) if deep > 0.03 => Ground { wet: Some(s), ..dry },
@@ -123,16 +168,17 @@ impl World {
     pub(crate) fn tread_mine(&mut self) {
         let (x, y, dx, dy) = (self.player.x, self.player.y, self.player.x - self.player.px, self.player.y - self.player.py);
         let who = self.party.feet();
-        self.press(who, x, y, dy.arctangent2(dx), 0.26);
+        let delver = self.delver;
+        self.press(who, x, y, dy.arctangent2(dx), 0.26, |left| feet(crate::seen::figure(delver))[!left as usize].whole);
     }
     /// Whoever goes through something has it on their soles, wherever between two steps it lay. Whether there is any.
     fn soaks_sole(&mut self, who: u32, x: f32, y: f32) -> bool {
-        let on = match self.pools.at(x, y) { Some((s, deep)) => (deep > 0.03 && s.row().flow.is_some() && s.row().warmth.melts.is_none() && !gem_matter::bank::sears(s)).then_some(s), None => self.wades(x, y).then_some(Stuff::Water) };
+        let on = match self.pool_touch(x, y) { Some((s, deep)) => (deep > 0.03 && s.row().flow.is_some() && s.row().warmth.melts.is_none() && !gem_matter::bank::sears(s)).then_some(s), None => self.wades(x, y).then_some(Stuff::Water) };
         if let Some(s) = on { self.tread.walker(who).sole = Some((s, 1.)); }
         on.is_some()
     }
     /// A sole meets the floor and leaves some of what it has, unless it is standing in it.
-    fn press(&mut self, who: u32, x: f32, y: f32, face: f32, long: f32) {
+    fn press(&mut self, who: u32, x: f32, y: f32, face: f32, long: f32, sole: impl FnOnce(bool) -> [u32; 2]) {
         let (wet, time) = (self.soaks_sole(who, x, y), self.time);
         let w = self.tread.walker(who);
         w.left = !w.left;
@@ -142,12 +188,18 @@ impl World {
         self.litter_trod(who, x, y, face);
         self.blades_pressed(x, y);
         if wet { return; }
+        let black = self.traces.trod(x, y);
         let w = self.tread.walker(who);
+        // Soot sticks to a sole that has nothing else on it, and comes off again further on.
+        if black && w.sole.is_none_or(|s| s.0 == Stuff::Ash) { w.sole = Some((Stuff::Ash, SOOTY)); return; }
         let Some((stuff, much)) = w.sole else { return };
         w.sole = Some((stuff, much - 1. / SOLE_LASTS)).filter(|s| s.1 > 0.05);
+        // Where there is no foot any more nothing is pressed on the floor.
+        let sole = sole(w.left);
+        if sole == [0; 2] { return; }
         let side = if w.left { -0.09 } else { 0.09 } * long / 0.26;
         if self.tread.prints.len() >= PRINTS_MAX { self.tread.prints.pop_front(); }
-        self.tread.prints.push_back(Print { x: x - face.sine() * side, y: y + face.cosine() * side, face, long, stuff, much, at: time });
+        self.tread.prints.push_back(Print { x: x - face.sine() * side, y: y + face.cosine() * side, face, long, stuff, much, at: time, sole });
     }
 
     pub(crate) fn tread_step(&mut self) {
@@ -171,7 +223,7 @@ impl World {
             if w.gone < stride { continue; }
             w.gone = 0.;
             let (x, y) = (m.x, m.y);
-            self.press(m.id + 1, x, y, (y - m.py).arctangent2(x - m.px), size * 0.19);
+            self.press(m.id + 1, x, y, (y - m.py).arctangent2(x - m.px), size * 0.19, |left| feet(m.figure())[!left as usize].sole(&m.body));
             let (kind, n) = if size >= HEAVY { (Ev::WardenStep, if drags { -1. } else { (m.mode == Mode::Chase) as u8 as f32 }) } else { (Ev::Tread, if drags { -1. } else { next }) };
             self.events.push(Event { kind, x, y, n, h: 0., cells: m.id as u64, mob: Some(m.kind) });
         }
@@ -192,7 +244,7 @@ impl World {
         w.drip += DT * w.wet;
         if w.drip < DRIPS_EVERY { return; }
         w.drip = 0.;
-        // Bats go through walls, and what falls off them there is seen by nobody.
+        // There may be room to fly through a gap without room to drip onto the ground.
         if self.shut(m.x, m.y, 0.5) { return; }
         let a = (self.sim.beat.wrapping_mul(0x9e37_79b1) >> 20) as f32;
         let (x, y) = self.home(m.x + a.cosine() * 0.15, m.y + a.sine() * 0.15, 0.5, (m.x, m.y));
@@ -248,6 +300,52 @@ mod tests {
         w.time += PRINT_LASTS * 2.;
         w.tread_step();
         assert!(w.tread.prints.is_empty(), "they fade");
+    }
+
+    #[test]
+    fn a_print_is_of_what_is_left_of_the_foot() {
+        let (mut w, id) = alone();
+        let f = w.mobs[0].figure();
+        let foot = &feet(f)[0];
+        let whole = foot.whole;
+        assert_eq!(foot.sole(&w.mobs[0].body), whole);
+        assert!(whole[0].count_ones() + whole[1].count_ones() >= 8);
+        let mut parts = vec![];
+        pose(f, Act::Idle, 0., &mut parts);
+        let p = plan(f);
+        let ahead = |i: u32| { let s = &p.slots[i as usize]; parts[s.part as usize].put(s.at).0 };
+        let mid = foot.cells.iter().map(|&(i, _)| ahead(i)).sum::<f32>() / foot.cells.len() as f32;
+        let mut body = crate::ether::Body::of(f, true, 0);
+        for &(i, _) in &foot.cells { if ahead(i) > mid { body.drop(&p.slots[i as usize], i as usize); } }
+        let half = foot.sole(&body);
+        assert!(half != [0; 2] && half != whole && half[0] & !whole[0] == 0 && half[1] & !whole[1] == 0, "{whole:?} {half:?}");
+        w.mobs[0].body = body;
+        w.lab_pour(Stuff::Blood, 4.5, 7.);
+        walk(&mut w, id, 6.);
+        assert!(w.tread.prints.iter().any(|p| p.sole == half));
+        let saved = World::save_unpack(&w.save_pack()).0.expect("a wet print can be saved");
+        assert_eq!(saved.tread.prints, w.tread.prints);
+        w.mobs[0].strip(&[Zone::LegL, Zone::LegR]);
+        assert_eq!(foot.sole(&w.mobs[0].body), [0; 2]);
+        w.tread.prints.clear();
+        w.lab_pour(Stuff::Blood, 10.5, 7.);
+        walk(&mut w, id, 5.);
+        assert!(w.tread.prints.is_empty());
+    }
+
+    #[test]
+    fn each_half_of_a_print_survives_as_a_shader_number() {
+        let (mut w, id) = alone();
+        w.lab_pour(Stuff::Blood, 5., 7.);
+        walk(&mut w, id, 5.);
+        let full = [(1 << 24) - 1; 2];
+        w.tread.prints[0].sole = full;
+        let saved = World::save_unpack(&w.save_pack()).0.unwrap();
+        assert_eq!(saved.tread.prints[0].sole.map(|n| n as f32 as u32), full);
+        for invalid in [[0; 2], [1 << 24, 1], [1, 1 << 24]] {
+            w.tread.prints[0].sole = invalid;
+            assert!(World::save_unpack(&w.save_pack()).0.is_none());
+        }
     }
 
     #[test]

@@ -40,7 +40,7 @@ pub fn look(n: usize, tint: &[u8]) -> Figure {
 }
 /// What a thing is made to, if it lies about loose for anybody to take.
 pub fn figure(t: &Thing, tint: &[u8]) -> Option<Figure> {
-    Some(match t.kind { ThingKind::Gem => Figure::Gem, ThingKind::Key => Figure::Key, ThingKind::Drop => look(t.n as usize, tint), ThingKind::Charges => Figure::Charges, ThingKind::Slip => Figure::Scroll, ThingKind::Satchel => Figure::Satchel, _ => return None })
+    Some(match t.kind { ThingKind::Gem => Figure::Gem, ThingKind::Key => Figure::Key, ThingKind::Drop => look(t.n as usize, tint), ThingKind::Charges => Figure::Charges, ThingKind::Slip => Figure::Scroll, ThingKind::Satchel => Figure::Satchel, ThingKind::Bomb if crate::tossing::thrown_bomb(t) => Figure::Bomb, _ => return None })
 }
 
 /// The side a figure comes to rest on: its middle as it was made, the turn that has that side down, and how high its middle

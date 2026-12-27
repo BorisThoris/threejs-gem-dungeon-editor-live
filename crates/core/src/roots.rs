@@ -3,6 +3,7 @@
 //! shrinks, grows brittle, lets go of the wall and comes down; what has plenty swells, hardly burns and heals. Poison goes
 //! the same way as water does. A run nobody has touched has no body, and one in which nothing is going on is not looked at.
 
+mod earth;
 mod lay;
 
 use gem_matter::same::Same;
@@ -71,8 +72,9 @@ impl Run {
 #[derive(Clone, Debug, Default)]
 pub struct Roots { pub runs: Vec<Run>, /// How many tiles had been opened when the walls behind them were last looked at.
     opened: usize, /// Which of them are not at rest.
-    awake: Vec<u32> }
-crate::pack::pack!(Roots { runs, opened, awake });
+    awake: Vec<u32>, /// The cells of the floor about them where they hold what is heaped, in order, and how high that has to lie to reach them.
+    held: std::sync::OnceLock<Vec<earth::Contact>> }
+crate::pack::pack!(Roots { runs, opened, awake } anew { held: Default::default() });
 impl Roots {
     /// For what a save says: whether each hangs on one there is, and lies where `on` says there is a floor.
     pub(crate) fn sane(&self, on: impl Fn(f32, f32) -> bool) -> bool {
@@ -120,7 +122,7 @@ impl World {
     /// lies along a wall, which stands out of that by no more than its own thickness, nor what only hangs and gives way.
     pub fn root_over(&self, x: f32, y: f32, r: f32) -> Option<f32> {
         const BESIDE: f32 = 0.5;
-        let here = self.floor.ground.get(self.floor.idx(x, y)).copied().unwrap_or(0.);
+        let here = self.floor.ground_at(x, y);
         let mut low: Option<f32> = None;
         for (i, q) in self.roots.runs.iter().enumerate().filter(|(_, q)| !q.gone && !q.hangs()) {
             let m = q.mid();
@@ -144,11 +146,14 @@ impl World {
     // ------------------------------------------------------------ blows
     /// The run that a line from the eye comes nearest to within `reach`, which of its lengths, and how far off that is.
     pub(crate) fn root_ahead(&self, angle: f32, reach: f32, near: f32) -> Option<(usize, usize, f32)> {
+        self.root_along(V(self.player.x, self.player.y, self.player.z + EYE_H - 0.1), angle, reach, near)
+    }
+    pub(crate) fn root_along(&self, from: V, angle: f32, reach: f32, near: f32) -> Option<(usize, usize, f32)> {
         let (up, flat) = self.sim.pitch.sine_cosine();
-        let (eye, dir) = (V(self.player.x, self.player.y, EYE_H - 0.1), V(angle.cosine() * flat, angle.sine() * flat, up));
+        let dir = V(angle.cosine() * flat, angle.sine() * flat, up);
         let mut best: Option<(f32, usize, usize, f32)> = None;
         for (i, r) in self.roots.runs.iter().enumerate().filter(|(_, r)| !r.gone) {
-            let m = r.mid();
+            let (m, eye) = (r.mid(), from - V(0., 0., r.ground));
             if (m.0 - eye.0).hypotenuse(m.1 - eye.1) > reach + 1. { continue; }
             for k in 0..LENGTHS {
                 if self.root_lost(i, k) { continue; }
@@ -232,6 +237,8 @@ impl World {
         r.body = b;
         r.joined = joined;
         r.gone = gone;
+        self.root_releases(i);
+        let r = &self.roots.runs[i];
         if gone || had != r.body.left { for c in 0..self.roots.runs.len() { if self.roots.runs[c].up.is_some_and(|u| u.0 == i as u32) { self.roots.wake(c); } } }
     }
     /// Whether its foot still has something to stand in: earth, or the run it grew out of.
@@ -252,10 +259,11 @@ impl World {
     pub(crate) fn root_blown(&mut self, x: f32, y: f32, radius: f32) {
         for i in 0..self.roots.runs.len() {
             if self.roots.runs[i].gone { continue; }
-            let near = (0..LENGTHS).map(|k| { let p = self.roots.runs[i].way[k].at; ((p.0 - x).hypotenuse(p.1 - y).hypotenuse(p.2 - 0.3), k) }).min_by(|a, b| a.0.against(&b.0));
+            let up = self.floor.ground_at(x, y) - self.roots.runs[i].ground + 0.3;
+            let near = (0..LENGTHS).map(|k| { let p = self.roots.runs[i].way[k].at; ((p.0 - x).hypotenuse(p.1 - y).hypotenuse(p.2 - up), k) }).min_by(|a, b| a.0.against(&b.0));
             let Some((d, k)) = near.filter(|n| n.0 < radius) else { continue };
             let p = self.roots.runs[i].way[k].at;
-            let eye = V(x, y, 0.3);
+            let eye = V(x, y, up);
             self.root_struck(i, k, ((1. - d / radius) * 9.).ceil() as i32, (p.1 - y).arctangent2(p.0 - x), Cut::Ball { eye, dir: (p - eye).norm() }, false);
         }
     }
@@ -283,8 +291,15 @@ impl World {
         // What is at their feet, or beside them, now and then.
         if beat.is_multiple_of(LOOKS) {
             for f in 0..self.fires.len() {
-                let (x, y, heat) = { let f = &self.fires[f]; (f.x as f32 + 0.5, f.y as f32 + 0.5, f.heat) };
-                if heat > 0.35 { for i in 0..self.roots.runs.len() { if self.roots.runs[i].way.iter().any(|b| by_fire(b.at, x, y)) { self.roots.wake(i); } } }
+                let (x, y, heat) = { let f = &self.fires[f]; (f.x, f.y, f.heat) };
+                if heat > 0.35 {
+                    let (x, y) = (x as f32 + 0.5, y as f32 + 0.5);
+                    let ground = self.floor.bare_at(x, y);
+                    for i in 0..self.roots.runs.len() {
+                        let r = &self.roots.runs[i];
+                        if !r.gone && r.way.iter().any(|b| by_fire(b.at, x, y, ground - r.ground)) { self.roots.wake(i); }
+                    }
+                }
             }
         }
         if beat.is_multiple_of(LOOKS * 4) { for i in 0..self.roots.runs.len() { if !self.roots.runs[i].awake && self.root_stood(i) != self.roots.runs[i].stood { self.roots.wake(i); } } }
@@ -311,7 +326,8 @@ impl World {
         let r = &self.roots.runs[i];
         if r.gone { return None; }
         let b = &r.way[k];
-        if b.at.2 > 0.4 { return None; }
+        // The ground is not as high everywhere as at its foot.
+        if b.at.2 + r.ground - self.floor.bare_at(b.at.0 + b.out.0 * 0.12, b.at.1 + b.out.1 * 0.12) > 0.4 { return None; }
         let drinks = |s: &(Stuff, f32, f32)| s.0 == Stuff::Water || meet(s.0, Stuff::Water) == Some((Meet::Foul, true));
         // Its own sap may lie between it and the water.
         [0.12, 0.35].into_iter().map(|d| (b.at.0 + b.out.0 * d, b.at.1 + b.out.1 * d)).find_map(|(x, y)| self.pools.at(x, y).map(|p| (p.0, x, y)).or((self.floor.tile(x, y) == Tile::Water).then_some((Stuff::Water, x, y))).filter(drinks))
@@ -343,7 +359,7 @@ impl World {
             wets[k] = Some(Damp { wet: FULL, bad: if foul { 1. } else { 0. }, cold: 0. });
             if self.roots.runs[i].sap[k] < 0.97 || foul {
                 // A pool with a bottom of its own never runs out.
-                if self.pools.at(x, y).is_some() { let c = self.pools.cell(x, y); self.pools.lift(c, DRINKS); }
+                if secs < YEARS && self.pools.at(x, y).is_some() { let c = self.pools.cell(x, y); self.pools.lift(c, DRINKS); }
             }
         }
         if let Some(w) = wets[0].filter(|_| self.roots.runs[i].up.is_none()) { (wants, brings) = (w.wet, w.bad); }
@@ -380,7 +396,7 @@ impl World {
         // What has dried right out lets go, a length at a time, and not all of them at once.
         let r = &self.roots.runs[i];
         let mut grips = r.grips;
-        for k in 0..LENGTHS { if !r.damp(k).holds(r.stuff(), ((i * 7 + k * 3) % 5) as f32 / 4.) { grips &= !(1 << k); } }
+        for k in 0..LENGTHS { if !r.damp(k).holds(r.stuff(), ((i * 7 + k * 3) % 5) as f32 / 4.) || grips >> k & 1 == 1 && !self.face_holds(r.way[k].at, r.ground, r.way[k].out) { grips &= !(1 << k); } }
         let falls = grips != r.grips || self.root_foot(i) != foot || !foot && r.grips == 0;
         self.roots.runs[i].grips = grips;
         if falls { self.root_parts(i, V::default()); }
@@ -397,18 +413,20 @@ impl World {
         let heals = !r.body.skin.is_empty() && (r.body.left as usize) < r.body.skin.len() && (0..LENGTHS).any(|k| r.damp(k).heals(r.stuff()));
         !r.gone && (changed || r.alight() || heals || r.sway != (0., 0.) || self.root_by_fire(i))
     }
-    fn root_by_fire(&self, i: usize) -> bool { self.fires.iter().filter(|f| f.heat > 0.35).any(|f| self.roots.runs[i].way.iter().any(|b| by_fire(b.at, f.x as f32 + 0.5, f.y as f32 + 0.5))) }
+    fn root_by_fire(&self, i: usize) -> bool { self.fires.iter().filter(|f| f.heat > 0.35).any(|f| { let up = self.root_rise(i, f.x, f.y); self.roots.runs[i].way.iter().any(|b| by_fire(b.at, f.x as f32 + 0.5, f.y as f32 + 0.5, up)) }) }
+    /// How much higher the ground of a tile is than that at the foot of a run.
+    fn root_rise(&self, i: usize, x: i32, y: i32) -> f32 { self.floor.bare_at(x as f32 + 0.5, y as f32 + 0.5) - self.roots.runs[i].ground }
 
     /// Fire beside it, or on it: first the water goes out of a length, and then it takes.
     fn root_burns(&mut self, i: usize, secs: f32) {
-        let fires: Vec<(f32, f32)> = self.fires.iter().filter(|f| f.heat > 0.35).map(|f| (f.x as f32 + 0.5, f.y as f32 + 0.5)).collect();
+        let fires: Vec<(f32, f32, f32)> = self.fires.iter().filter(|f| f.heat > 0.35).map(|f| (f.x as f32 + 0.5, f.y as f32 + 0.5, self.root_rise(i, f.x, f.y))).collect();
         // It goes from a run to what grows out of it, and back.
         let kin = |w: &World, k: usize| -> bool {
             let r = &w.roots.runs[i];
             k == 0 && r.up.is_some_and(|(u, at)| burning(&w.roots.runs[u as usize], at as usize))
                 || w.roots.awake.iter().any(|c| { let c = &w.roots.runs[*c as usize]; c.up == Some((i as u32, k as u8)) && burning(c, 0) })
         };
-        let by: [bool; LENGTHS] = std::array::from_fn(|k| fires.iter().any(|f| by_fire(self.roots.runs[i].way[k].at, f.0, f.1)) || kin(self, k));
+        let by: [bool; LENGTHS] = std::array::from_fn(|k| fires.iter().any(|f| by_fire(self.roots.runs[i].way[k].at, f.0, f.1, f.2)) || kin(self, k));
         if !self.roots.runs[i].alight() && !by.contains(&true) { return; }
         self.root_body(i);
         let mut b = std::mem::take(&mut self.roots.runs[i].body);
@@ -493,7 +511,7 @@ impl World {
     }
 }
 fn r_out(r: &Run, k: usize) -> V { r.way[k].out }
-fn by_fire(p: V, x: f32, y: f32) -> bool { p.2 < FIRE_H && (p.0 - x).hypotenuse(p.1 - y) < FIRE_R }
+fn by_fire(p: V, x: f32, y: f32, rise: f32) -> bool { p.2 - rise < FIRE_H && (p.0 - x).hypotenuse(p.1 - y) < FIRE_R }
 /// How much of one of its lengths is left.
 fn share(r: &Run, k: usize) -> f32 {
     let (p, of) = (plan(r.f), lengths(r.f));

@@ -117,10 +117,13 @@ impl World {
     fn elder_holds(&self, i: usize, k: usize) -> bool { self.prop(i).is_none_or(|p| p.body.skin[k].held) }
     /// The first of an elder that a line from the eye meets, and how far off that is.
     pub(crate) fn elder_met(&self, i: usize, angle: f32, reach: f32, wide: f32) -> Option<(usize, f32)> {
+        self.elder_along(i, V(self.player.x, self.player.y, crate::tuning::EYE_H - 0.1), angle, reach, wide)
+    }
+    pub(crate) fn elder_along(&self, i: usize, eye: V, angle: f32, reach: f32, wide: f32) -> Option<(usize, f32)> {
         let t = &self.floor.things[i];
-        let (p, (s, c), (up, flat)) = (&self.player, angle.sine_cosine(), self.sim.pitch.sine_cosine());
-        if (t.x - p.x).hypotenuse(t.y - p.y) > plan(figure(t)).size.0 * 0.5 + reach { return None; }
-        let (eye, dir) = (V(p.x, p.y, crate::tuning::EYE_H - 0.1), V(c * flat, s * flat, up));
+        let ((s, c), (up, flat)) = (angle.sine_cosine(), self.sim.pitch.sine_cosine());
+        if (t.x - eye.0).hypotenuse(t.y - eye.1) > plan(figure(t)).size.0 * 0.5 + reach { return None; }
+        let dir = V(c * flat, s * flat, up);
         let mut best: Option<(usize, f32)> = None;
         elder_spots(t, |k, q| {
             let d = q - eye;

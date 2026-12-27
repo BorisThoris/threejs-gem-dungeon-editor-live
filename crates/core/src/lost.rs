@@ -59,10 +59,11 @@ impl World {
             // What has lain there since before anybody came waits to be seen first.
             if l.t < 0. && !self.floor.rooms.get(self.floor.room_of(l.at.0, l.at.1).max(0) as usize).is_some_and(|r| r.visited) { continue; }
             l.t += DT;
-            if l.rests { continue; }
+            if l.rests { if l.limp.is_none() { self.adrift_slips(l); } continue; }
             if l.limp.is_some() { self.limp_step(&mut lost, i); continue; }
             if l.suit.is_some() { self.suit_falls(l); continue; }
             l.v.2 -= 14. * DT;
+            self.adrift_pulls(l.at.0, l.at.1, &mut l.v.0, &mut l.v.1, &mut l.v.2);
             if self.gland_met(l) { burst.push(l.id); continue; }
             let turn = crate::ether::turned(l.spin);
             let was = l.at;

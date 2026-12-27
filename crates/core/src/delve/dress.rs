@@ -1,4 +1,4 @@
-//! What stands where, and who waits there. The drawings say what a place could hold; this decides what it does, with the
+//! What stands where, and who waits there. The layout says what a place could hold; this decides what it does, with the
 //! whole floor's economy, light and pressure in view.
 
 pub mod goal;
@@ -14,9 +14,11 @@ use crate::data::WRITINGS;
 use crate::land::Soil;
 use crate::map::{is_hung as on_wall, Biome, DoorKind, Goods, MobKind, Options, Puzzle, RoomKind, Spawn, Thing, ThingKind, Tile, SOLID, is_solid};
 use crate::nav::clear;
+use crate::place::Purpose;
 use crate::rng::Rng;
 use crate::tuning::{FLOORS, SPARE_GEMS};
 use crate::tuning::nature::RUNS;
+use crate::tuning::shapes::CORNERS;
 use RoomKind::*;
 use ThingKind::*;
 use std::f32::consts::{FRAC_PI_2, PI};
@@ -124,9 +126,8 @@ impl Dresser<'_> {
         if is_solid(kind) || matches!(kind, Spikes | Dart | Flag) {
             let flags = self.p.f.flags[i];
             if is_solid(kind) { self.p.f.flags[i] |= SOLID } else { self.trap[i] = true }
-            // A drawn trap room has pockets of its own; elsewhere the careful must be able to go anywhere.
-            let careful = self.kind(r) != Trap;
-            let ok = !self.parts(r, x, y, careful) || self.whole(r, careful);
+            // Furniture must preserve the dry crossings between trap ranks too.
+            let ok = !self.parts(r, x, y, true) || self.whole(r, true);
             self.p.f.flags[i] = flags;
             self.trap[i] = false;
             if !ok || matches!(kind, Barrel | Crate | Brazier) && !self.roomy(x, y) { return false; }
@@ -171,7 +172,8 @@ impl Dresser<'_> {
             // Nobody puts up cloth or a shelf where nobody put up the wall.
             if matches!(kind, Banner | Shelf) && self.rock(x + DIRS[s].0, y + DIRS[s].1) { continue; }
             // Whatever is for reading or prising out has to be got at.
-            if !matches!(kind, Vein | Writing) || !self.solid(self.at(x + DIRS[s].0, y + DIRS[s].1)) { best = Some((c, (x, y, s))); }
+            let floor = self.at(x + DIRS[s].0, y + DIRS[s].1);
+            if !matches!(kind, Vein | Writing) || !self.solid(floor) && !self.trap[floor] { best = Some((c, (x, y, s))); }
         } } } }
         let (_, (x, y, s)) = best?;
         Some(self.hang(r, kind, x, y, s))
@@ -375,14 +377,16 @@ impl Dresser<'_> {
         if self.pools[r] && self.floor(r).iter().all(|&(x, y)| self.p.f.tiles[self.at(x, y)] != Tile::Water) { self.pool(r); }
         // Corners: webs where nobody goes, stacks where somebody works.
         let corners: Vec<(i32, i32)> = self.floor(r).into_iter().filter(|&(x, y)| self.free(r, x, y) && self.walls_by(x, y) == 2 && self.wall(x + 1, y) != self.wall(x - 1, y)).collect();
+        // Who used a room had so much to put away, however many corners it was built with.
+        let few = if self.p.f.site(r).purpose == Purpose::Any { 1. } else { (CORNERS / corners.len().max(1) as f32).smaller(1.) };
         for (x, y) in corners {
             let biome = self.p.f.built_at(self.at(x, y));
             let worked = matches!(biome, Biome::Timber | Biome::Stone | Biome::Cistern) && plain;
-            if self.rng.chance(if worked { 0.3 } else { 0.08 }) {
-                let kinds = if self.rng.chance(0.5) { [Barrel, Barrel, Crate] } else { [Crate, Crate, Barrel] };
+            if self.rng.chance(few * if worked { 0.3 } else { 0.08 }) {
+                let kinds = if self.rng.chance(0.5 + 0.09 * self.depth as f32) { [Barrel, Barrel, Crate] } else { [Crate, Crate, Barrel] };
                 let (dx, dy) = (if self.wall(x - 1, y) { 1 } else { -1 }, if self.wall(x, y - 1) { 1 } else { -1 });
                 for ((x, y), k) in [(x, y), (x + dx, y), (x, y + dy)].into_iter().zip(kinds) { if !self.try_put(r, k, x, y) { break; } }
-            } else if self.rng.chance(match biome { Biome::Stone | Biome::Bone => 0.4, Biome::Timber | Biome::Moss => 0.25, _ => 0.1 }) { self.try_put(r, Web, x, y); }
+            } else if self.rng.chance(few * match biome { Biome::Stone | Biome::Bone => 0.4, Biome::Timber | Biome::Moss => 0.25, _ => 0.1 }) { self.try_put(r, Web, x, y); }
         }
         // Rubble lies against the wall it came out of.
         if self.rng.chance(match biome { Biome::Stone | Biome::Ember => 0.5, Biome::Bone | Biome::Moss => 0.35, _ => 0.15 }) { let n = self.rng.int(2, 4); self.heap(r, Rubble, n, |s, x, y| if s.walls_by(x, y) > 0 { 6. } else { 0. }); }
@@ -516,10 +520,18 @@ impl Dresser<'_> {
         // The Warden begins at the far end of the walk, and never at the stair itself.
         let walk = self.p.f.steps(self.p.f.start);
         let centre = |s: &Self, r: usize| { let m = &s.p.f.rooms[r]; (m.x + m.w / 2, m.y + m.h / 2) };
-        let lair = (0..rooms).filter(|&r| self.p.nodes[r].dist > 1 && matches!(self.kind(r), Normal | Treasure | Memory | Ledger))
-            .max_by_key(|&r| self.floor(r).iter().map(|&(x, y)| walk[self.at(x, y)]).filter(|&d| d < u16::MAX).max().unwrap_or(0) as i32 - if self.marks_in(r, b'E').is_empty() { 0 } else { 60 })?;
-        let (cx, cy) = centre(self, lair);
-        let (x, y) = self.spot(lair, 9, |_, x, y| -((x - cx).abs() + (y - cy).abs()) as f32)?;
+        let mut lairs: Vec<_> = (0..rooms).filter(|&r| self.p.nodes[r].dist > 1 && matches!(self.kind(r), Normal | Treasure | Memory | Ledger))
+            .map(|r| (self.floor(r).iter().map(|&(x, y)| walk[self.at(x, y)]).filter(|&d| d < u16::MAX).max().unwrap_or(0) as i32 - if self.marks_in(r, b'E').is_empty() { 0 } else { 60 }, r)).collect();
+        // Keep the farthest suitable room. If it is full, try the next before abandoning the floor.
+        lairs.sort_unstable();
+        let (lair, (x, y)) = lairs.into_iter().rev().find_map(|(_, r)| {
+            let (cx, cy) = centre(self, r);
+            let (x, y) = self.spot(r, 9, |_, x, y| -((x - cx).abs() + (y - cy).abs()) as f32)?;
+            // A long route may fold back beside the entrance.
+            let (dx, dy) = (x as f32 + 0.5 - self.p.f.start.0, y as f32 + 0.5 - self.p.f.start.1);
+            let far = crate::tuning::WARDEN_FROM_START;
+            (dx * dx + dy * dy >= far * far).then_some((r, (x, y)))
+        })?;
         self.mob(MobKind::Warden, lair, x, y);
 
         // Watchers stand where they were drawn, and one more is posted on the short way if nobody drew enough.
@@ -592,6 +604,26 @@ impl Dresser<'_> {
         dim.sort_by_key(|&r| (self.glow(r) * 10.) as i32);
         for k in 0..deep { let r = dim[k % dim.len()]; if let Some((x, y)) = self.spot(r, 12, |s, x, y| -(s.walls_by(x, y) as f32)) { self.mob(MobKind::Bats, r, x, y); } }
         for (r, _, x, y) in self.marks.clone().into_iter().filter(|m| m.1 == b't') { if self.p.nodes[r].dist > 0 && !self.solid(self.at(x, y)) { self.mob(MobKind::Toad, r, x, y); } }
+
+        // Still water in the upper galleries breeds toads, even in a room built for another purpose.
+        // Leave the deepest pools to the creatures that live below.
+        if deep < FLOORS as usize {
+            let mut left = deep;
+            for &r in &dens {
+                if left == 0 { break; }
+                let wet = self.floor(r).into_iter().filter(|&(x, y)| {
+                    let i = self.at(x, y);
+                    self.p.f.tiles[i] == Tile::Water && !self.taken[i] && !self.solid(i) && self.door2(r, x, y) >= 9
+                }).max_by_key(|&(x, y)| self.door2(r, x, y));
+                // A pool may dry up. Moss and cistern rooms still shelter toads in their dampest corners.
+                let shelter = || {
+                    if !matches!(self.p.f.rooms[r].biome, Biome::Moss | Biome::Cistern) { return None; }
+                    self.floor(r).into_iter().filter(|&(x, y)| self.free(r, x, y) && !self.kept[self.at(x, y)] && self.door2(r, x, y) >= 9)
+                        .max_by_key(|&(x, y)| (self.p.f.nature.at(x as f32 + 0.5, y as f32 + 0.5, crate::nature::Bent::Wet) * 255.) as u8)
+                };
+                if let Some((x, y)) = wet.or_else(shelter) { self.mob(MobKind::Toad, r, x, y); left -= 1; }
+            }
+        }
 
         // The thief keeps its nest off the beaten track.
         if deep > 1 {

@@ -14,47 +14,23 @@ that goes by the name of a thing or a place (21, 22, 57 to 59), and a noise that
 
 | Row | What one sees | Team |
 |---|---|---|
-| 1 | Faces of walls, floors and roofs in the five looks that are not Stone: one baked picture, eight tiles round | zero1 |
 | 2 | Corners of caves and the push of earth behind a wall, by dice; load put on later moves nothing | shape18 |
-| 3 | Rock of caves: its face, veins, lime, dripstone, roots, moss and glowing slag, all noise | zero3 |
 | 4 | Ground of the land: meadow, bare patches, beds and cracks of rock, garden rows, shore | zero3 |
 | 5 | One stuff to a tile of wall, though its face shows several | zero1 |
-| 6 | The face of a wall of Stone: one page for all, whose joints are not those of its blocks | shape18 |
-| 7 | Soot, rime and wet on walls and roofs climb by noise from the floor at their foot | biome6 |
-| 9 | Patches of wear on the open land | biome6 |
-| 11 | Knocked edges and shifted courses, each by a roll; a fallen cornice | shape18 |
-| 12 | Marks between sunk stretches of roofs that are not laid stone by stone | shape18 |
-| 13 | The cracks of a roof on its way down, and the scar of one that held | cavein |
-| 14 | The web of cracks on a weak wall | walls7 |
-| 15 | Chips and holes from blows: round, with a depth and a light that are pretended | walls7 |
+| 11 | Knocked edges and shifted courses outside laid stone walls, and a fallen cornice | shape18 |
+| 12 | Generic edges where no laid pieces cross a roof opening, including intact outdoor eaves outside the courtyard arcade | shape18 |
+| 14 | Cracks on unpaged walls and intact rock faces | walls7 |
+| 15 | Chips and holes from blows on remaining nonphysical or legacy-marked faces | walls7 |
 | 16 | A wall that lost its first block stands up straight at once; until then its hurt blocks look whole | shape18 |
-| 17 | Raw broken faces: the face itself made grey | walls7 |
-| 18 | Water in basins and channels: a tinted floor with waves by the clock | water8 |
-| 19 | The pattern of char, wet and frost on a floor | biome6 |
 | 20 | The light and beat of flames nobody sees, of what shines without one, and the licking of a grain that burns | flame21 |
 | 21 | How large and how restless a light is, by its name | flame21 |
 | 22 | The tint of shadow, light and air by the name of the place | flame21 |
 | 23 | The glow in the walls of Ember | zero1 |
 | 24 | Grass and flowers: all blades of a tile follow one tuft | zero3 |
-| 25 | Moss, creeper and fungus: their leaves, and all of it that is up a wall | biome6 |
-| 26 | The torn edge of snow, and which grains of a thing it lies on | season19 |
-| 32 | The stairs down: a picture hung on the wall | zero2 |
-| 33 | The cracked wall of a secret: a picture, with a glint by the clock | zero2 |
-| 34 | The flag over a pit where the floor is not laid stone by stone, and the pit it leaves | zero2 |
-| 35 | The plates of the puzzle rooms | zero2 |
-| 36 | Writing on walls | zero2 |
-| 37 | Decks and piers of stone: the look of the place, whatever they are of | zero2 |
-| 38 | Unfinished, toothed ends of walls | shape18 |
-| 39 | Stubs of beams at a broken roof where its beams are not known, and what is behind the hole | cavein |
 | 40 | Earth behind a torn wall | soil18 |
-| 41 | Rain and snow in the air: sheets round the eye | season19 |
 | 42 | Ripples, cracks of ice, crust, charge and the edge of what lies in pools | water8 |
-| 43 | Streams and falls: froth, bed, wet rock, mist | water8 |
-| 44 | The shade under trees | zero3 |
 | 45 | Leaves off trees, pollen, and what flies over flowers | zero3 |
 | 49 | Wet and poisoned bodies | stuffs |
-| 50 | Banners and the shopkeeper move by the clock | season19 |
-| 51 | Bats: six on sines for one in the rules | beings |
 | 52 | A ward, a wisp and the glint of a vein | myth |
 | 53 | The dust in the Sentry's fan of light | beings |
 | 54 | The shadow under things: one circle a kind | speed4 |
@@ -63,10 +39,8 @@ that goes by the name of a thing or a place (21, 22, 57 to 59), and a noise that
 | 57 | Rings and bars on the ground that warn | beings |
 | 58 | The light of relics, scrolls, draughts, wards and deeds | myth |
 | 59 | Flashes of light by event | flame21 |
-| 60 | Rings on water | water8 |
 | 61 | Rolls and motes in smoke, steam and clean air | blast21 |
 | 62 | How single grains glance on wet and polished ground | flame21 |
-| 63 | The edge of a footprint | biome6 |
 | 64 | Sparks, splashes, chips and the ether on its way to the purse: a swarm only the picture knows; how one picture pours into the next | flame21, combat |
 | 65 | Things, weapons, relics, the Crown and the delvers in the menus: pictures baked beforehand | zero2 |
 | 66 | The face on the strip: five heads drawn by hand | zero2 |
@@ -81,20 +55,10 @@ Every use of one of them, by the file that uses it, and the files they are baked
 
 | Picture | Row |
 |---|---|
-| art/lib.rs atlas.bin | 1, 65 |
-| art/lib.rs color.png | 1, 65 |
-| art/lib.rs shape.png | 1, 65 |
+| art/lib.rs atlas.bin | 65 |
+| art/lib.rs color.png | 65 |
+| art/lib.rs shape.png | 65 |
 | game/lib.rs Sprite::Gem | 65 |
-| render/gpu.rs Sprite::ALL | 1 |
-| render/gpu.rs Sprite::CeilTimber | 1 |
-| render/gpu.rs Sprite::FloorTimber | 1 |
-| render/gpu.rs Sprite::WallTimber | 1 |
-| render/scene.rs Sprite::CrackFace | 33 |
-| render/scene.rs Sprite::Flag | 34 |
-| render/scene.rs Sprite::Flag, again | 34 |
-| render/scene.rs Sprite::Glyph | 35 |
-| render/scene.rs Sprite::Stairs | 32 |
-| render/scene.rs Sprite::Writing | 36 |
 | ui/art.rs Sprite::Bomb | 65 |
 | ui/art.rs Sprite::Courier | 65 |
 | ui/art.rs Sprite::Crown | 65 |
@@ -128,13 +92,12 @@ are packed or told apart, the camera, the time a pose is at, and the noise itsel
 |---|---|---|
 | above.wgsl daylight | 1 | 56 |
 | above.wgsl open_air | 1 | 56 |
-| above.wgsl weathered | 1 | 41 |
 | air.wgsl air_at | 7 | 61 |
 | air.wgsl veil | 1 | 61 |
 | air.wgsl lamp | 1 | 61 |
 | air.wgsl vs_speck | 6 | 61 |
 | air.wgsl speck | 2 | 61 |
-| clouds.wgsl showers | 2 | 41, 56 |
+| clouds.wgsl showers | 2 | 56 |
 | clouds.wgsl clouded | 3 | 56 |
 | clouds.wgsl cloud_shade | 2 | 56 |
 | common.wgsl pack_shape | 1 | 0 |
@@ -142,14 +105,12 @@ are packed or told apart, the camera, the time a pose is at, and the noise itsel
 | common.wgsl noise | 3 | 0 |
 | common.wgsl sound | 1 | 0 |
 | common.wgsl band | 1 | 0 |
-| common.wgsl roof_snow | 1 | 26 |
+| common.wgsl roof_snow | 1 | 0 |
 | common.wgsl free_of | 2 | 0 |
-| common.wgsl drift | 3 | 42 |
 | common.wgsl stepped | 1 | 0 |
 | compose.wgsl shown | 1 | 42 |
-| compose.wgsl swell | 5 | 42 |
-| compose.wgsl fs | 4 | 42 |
-| ether_mote.wgsl vs | 5 | 64 |
+| compose.wgsl fs | 2 | 42 |
+| ether_mote.wgsl vs | 4 | 64 |
 | ether_mote.wgsl dust | 14 | 64 |
 | ether_pour.wgsl rnd | 1 | 64 |
 | ether_pour.wgsl flow | 4 | 64 |
@@ -163,70 +124,50 @@ are packed or told apart, the camera, the time a pose is at, and the noise itsel
 | ether_pour.wgsl dark | 3 | 64 |
 | fx.wgsl vs | 1 | 0 |
 | fx.wgsl gap | 1 | 0 |
-| fx.wgsl fs | 14 | 52, 57, 61 |
+| fx.wgsl fs | 13 | 52, 57, 61 |
 | grain.wgsl square | 4 | 20 |
 | grain.wgsl vs | 3 | 0 |
-| grain.wgsl vs_body | 17 | 20, 26, 49, 52 |
+| grain.wgsl vs_body | 15 | 20, 49, 52 |
 | grass.wgsl vs | 1 | 24 |
 | land.wgsl lumps_at | 1 | 4 |
-| land.wgsl shore | 3 | 4 |
-| land.wgsl fs_land | 6 | 4 |
-| level.wgsl vs | 2 | 2 |
+| land.wgsl fs_land | 4 | 4 |
+| level.wgsl stratum | 1 | 0 |
 | level.wgsl ragged | 3 | 40 |
 | level.wgsl ripple | 2 | 42 |
-| level.wgsl sooted | 3 | 7 |
-| level.wgsl waves | 8 | 18 |
-| level.wgsl foam | 2 | 18 |
-| level.wgsl fs | 30 | 1, 3, 13, 14, 18, 23 |
-| level.wgsl fs_box | 1 | 1, 3 |
-| level.wgsl covered | 11 | 25 |
-| level.wgsl grown | 9 | 25 |
+| level.wgsl fs | 6 | 14, 23 |
+| level.wgsl covered | 1 | 42, 69 |
+| level.wgsl hash3 | 1 | 40, 69 |
 | level.wgsl broken | 7 | 14, 15 |
 | level.wgsl solid | 2 | 42 |
-| level.wgsl lying | 28 | 19, 26, 42 |
+| level.wgsl lying | 28 | 42, 69 |
 | light.wgsl fs | 9 | 62 |
-| rock.wgsl hash3 | 1 | 3 |
-| rock.wgsl lumps | 1 | 3 |
-| rock.wgsl block | 3 | 3 |
-| rock.wgsl thrown | 3 | 3 |
-| rock.wgsl rock | 19 | 3 |
-| rock.wgsl notch | 3 | 3 |
-| rock.wgsl fs_cave | 16 | 3 |
-| sky.wgsl curtains | 1 | 56 |
+| rock.wgsl fs_cave | 3 | 14, 15 |
 | sky.wgsl lanterns | 7 | 55 |
-| sky.wgsl stars | 7 | 56 |
-| sky.wgsl heavens | 3 | 56 |
+| sky.wgsl stars | 2 | 56 |
+| sky.wgsl heavens | 1 | 56 |
 | sky.wgsl beyond | 6 | 56 |
-| stream.wgsl fs | 26 | 43 |
-| stream.wgsl falling | 17 | 43 |
-| stream.wgsl soak | 2 | 43 |
 | swarm_draw.wgsl draw | 1 | 64 |
 | swarm_step.wgsl curl | 5 | 64 |
 | swarm_step.wgsl advance | 1 | 64 |
-| weather.wgsl weather | 17 | 41 |
-| weather.wgsl heaped | 2 | 26 |
-| weather.wgsl lies_built | 1 | 26 |
-| weather.wgsl lies | 8 | 26 |
+| weather.wgsl lies | 4 | 45 |
 | broke.rs | 1 | 0 |
 | camera.rs | 9 | 0 |
 | ether.rs | 52 | 64 |
 | flame.rs | 2 | 20 |
 | flies.rs | 13 | 45 |
 | company.rs | 2 | 0 |
-| crowns.rs | 3 | 44 |
 | glide.rs | 7 | 0 |
 | flung.rs | 1 | 64 |
-| fx.rs | 26 | 61, 64 |
+| fx.rs | 19 | 61, 64 |
 | fx/ground.rs | 11 | 52, 61 |
 | grains.rs | 2 | 0 |
 | grass.rs | 2 | 24 |
 | hands.rs | 13 | 0, 75 |
 | heaps.rs | 3 | 69 |
-| joists.rs | 7 | 39 |
-| level.rs | 17 | 13, 38, 39 |
-| lib.rs | 21 | 0 |
+| level.rs | 9 | 0 |
+| lib.rs | 20 | 0 |
+| pack_motion.rs | 3 | 0 |
 | pages.rs | 1 | 0 |
-| pools.rs | 2 | 42 |
-| scene.rs | 29 | 21, 33, 50, 51, 52, 57, 59 |
+| scene.rs | 23 | 21, 52, 57, 59 |
 | streams.rs | 10 | 0 |
 | swarm.rs | 7 | 0 |

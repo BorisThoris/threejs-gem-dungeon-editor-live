@@ -160,7 +160,7 @@ mod tests {
     fn by_day_a_fire_in_the_open_is_seen_less_far_than_under_the_gate_and_by_night_all_of_it_is() {
         let f = World::above(5, Delver::ALL[0]).floor;
         let (out, open) = glade();
-        let at = |f: &Floor, g: &Glow, hour: f32| seen(f, Some(&sky::day(hour, 0.1)), 0., &[*g], 0);
+        let at = |f: &Floor, g: &Glow, hour: f32| seen(f, Some(&sky::day(hour, 0.1, 0.5)), 0., &[*g], 0);
         let (noon, shade, night) = (at(&out, &open, 12.), at(&f, &flame(54.3, 41.5, 4.5, 6.), 12.), at(&out, &open, 0.));
         assert!(noon < 0.8 && shade > noon + 0.1, "noon {noon}, in the gate {shade}");
         assert_eq!(night, ALL, "by night nothing is taken away");
@@ -172,7 +172,7 @@ mod tests {
     #[test]
     fn a_flame_that_wavers_ends_where_it_does_and_one_that_burns_down_is_looked_at_at_once() {
         let (f, fire) = glade();
-        let noon = sky::day(12., 0.1);
+        let noon = sky::day(12., 0.1, 0.5);
         let by = |gain: f32| Glow { color: [5.5 * gain, 2.6 * gain, 0.9 * gain, 0.2], gain, ..fire };
         let end = |g: Glow| seen(&f, Some(&noon), 0., &[g], 0);
         for gain in [0.6, 0.8, 1.3] { assert!((end(by(gain)) - end(fire)).abs() < 1e-3, "at {gain} times: {} and {}", end(by(gain)), end(fire)); }
@@ -186,7 +186,7 @@ mod tests {
     fn where_the_lantern_ends_goes_with_the_feet_and_leaps_only_where_a_corner_opens() {
         let f = World::above(5, Delver::ALL[0]).floor;
         for hour in [12., 16., 17.7] {
-            let day = sky::day(hour, 0.1);
+            let day = sky::day(hour, 0.1, 0.5);
             // Out through the gate, down the middle.
             let ends: Vec<f32> = (0..140).map(|k| seen(&f, Some(&day), 0., &[lantern(56., 40. + k as f32 * 0.1)], 0)).collect();
             let leaps: Vec<(f32, f32, f32)> = ends.windows(2).enumerate().filter(|(_, w)| (w[1] - w[0]).abs() > w[0] / 5.).map(|(k, w)| (40. + k as f32 * 0.1, w[0], w[1])).collect();
@@ -202,7 +202,7 @@ mod tests {
         let torch = flame(9.5, 4.5, 1.5, 6.);
         assert_eq!(seen(&w.floor, None, 0., &[torch, lantern(9.5, 5.5)], 0), ALL);
         let (f, fire) = glade();
-        let own = |all: &[Glow]| seen(&f, Some(&sky::day(12., 0.1)), 0., all, 0);
+        let own = |all: &[Glow]| seen(&f, Some(&sky::day(12., 0.1, 0.5)), 0., all, 0);
         assert_eq!(own(&[fire, fire]), own(&[fire]), "of two alike neither gives way");
         assert!(own(&[fire, lantern(fire.at[0] + 1., fire.at[1])]) < own(&[fire]));
     }
@@ -211,7 +211,7 @@ mod tests {
     fn a_light_in_sight_goes_and_comes_softly_and_one_that_comes_into_sight_is_as_it_is() {
         let (f, fire) = glade();
         let (mut b, cam) = (Beside::default(), Camera::default());
-        let mut at = |hour: f32| { b.trim(&f, Some(&sky::day(hour, 0.1)), 0., &cam, &mut vec![fire], 1. / 60.); b.known[0].now };
+        let mut at = |hour: f32| { b.trim(&f, Some(&sky::day(hour, 0.1, 0.5)), 0., &cam, &mut vec![fire], 1. / 60.); b.known[0].now };
         let first = at(12.);
         assert!(first < 1., "{first}");
         assert_eq!(at(12.), first, "nothing draws in");

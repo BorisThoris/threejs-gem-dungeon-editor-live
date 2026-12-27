@@ -35,7 +35,9 @@ fn out(t: &Thing) -> f32 {
     match (t.kind, t.state) { (ThingKind::Flag, _) => 1., (ThingKind::Dart, 0) => 0., (ThingKind::Dart, _) => 1., (_, 0) => 0., (_, 1) => 0.16, (_, 2) => (t.t / 0.09).smaller(1.), _ => t.t.clamp(0., 1.) }
 }
 /// Poses it as it is now; says how far below the floor it lies. A false flag's teeth are at the bottom of a hole.
-pub(crate) fn stand(t: &Thing, f: Figure, sunk: f32, parts: &mut Vec<Part>) -> f32 { pose(f, Act::Open, out(t), parts); sunk + if t.kind == ThingKind::Flag { 0.12 } else { 0. } }
+/// The thickness of the cover over a false flag.
+pub const FLAG_DEPTH: f32 = 3. * gem_matter::GRAIN;
+pub(crate) fn stand(t: &Thing, f: Figure, sunk: f32, parts: &mut Vec<Part>) -> f32 { pose(f, Act::Open, out(t), parts); sunk }
 /// Whether what is left of it is enough to go off with.
 pub fn works(f: Figure, b: &Body) -> bool {
     if b.skin.is_empty() { return true; }
@@ -128,6 +130,11 @@ impl World {
         self.emit(Ev::FlagFall, x, y, 0.);
         self.noise(x, y, noise::DART, false);
         self.trap_bites(i);
+        // Where the cover was, the pit now takes feet, liquid and debris.
+        let tile = self.floor.idx(x, y);
+        self.floor.ground[tile] -= FLAG_DEPTH;
+        self.sim.dirty = true;
+        self.flow_turns();
     }
     /// Whether what lies on a tile is too much for a spring: rubble, ice, a suit of plates, or enough loose grains. What came off
     /// a creature and is still worth something to it does not count, for it does not lie still; nor does anybody alive.
@@ -180,7 +187,7 @@ impl World {
         let (x, y, face) = (self.player.x, self.player.y, self.player.face);
         let up = |t: &Thing| t.kind == ThingKind::Spikes && t.state == 2 && (t.x - x).hypotenuse(t.y - y) - 0.3 < reach.smaller(2.) && angle_gap((t.y - y).arctangent2(t.x - x), face) < arc && clear(&self.floor, x, y, t.x, t.y, false);
         let near = |t: &&Thing| (t.x - x).hypotenuse(t.y - y);
-        let low = self.trap_below(reach);
+        let low = self.floor_ahead(reach).and_then(|(x, y)| self.trap_at(x, y));
         let Some(i) = low.or_else(|| self.floor.things.iter().filter(|t| !t.gone && up(t)).min_by(|a, b| near(a).against(&near(b))).map(|t| t.id)) else { return false };
         let t = &self.floor.things[i];
         let a = if near(&t) < 0.3 { face } else { (t.y - y).arctangent2(t.x - x) };
@@ -188,11 +195,8 @@ impl World {
         self.chip(i, damage, a, cut);
         true
     }
-    /// A ball that has met nobody goes where it was aimed.
-    pub(crate) fn trap_shot(&mut self, damage: i32, a: f32, reach: f32) { if let Some(i) = self.trap_below(reach) { let cut = self.aimed(a, true); self.chip(i, damage, a, cut); } }
-    /// The trap on the floor where the player looks down, if there is anything left of it and no ice over it.
-    fn trap_below(&self, reach: f32) -> Option<usize> {
-        let (fx, fy) = self.floor_ahead(reach)?;
+    /// The trap at a floor contact, if anything remains uncovered by ice.
+    pub(crate) fn trap_at(&self, fx: f32, fy: f32) -> Option<usize> {
         if self.pools.at(fx, fy).is_some_and(|(s, _)| s.row().warmth.melts.is_some()) { return None; }
         self.floor.things.iter().find(|t| !t.gone && in_floor(t.kind) && (t.x - fx).abs() < 0.5 && (t.y - fy).abs() < 0.5).map(|t| t.id).filter(|i| self.prop(*i).is_none_or(|p| p.body.left > 0))
     }

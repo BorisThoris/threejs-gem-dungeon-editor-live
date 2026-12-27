@@ -42,7 +42,7 @@ pub(crate) fn inside(f: Figure, t: &Thing, p: &crate::props::Prop) -> f32 {
 /// It has roots, or is let into the floor or a wall, and is no more to be pushed than they are.
 fn planted(k: ThingKind) -> bool {
     in_floor(k) || is_set(k) || crate::elder::is_elder(k) || crate::green::is_wood(k) && k != ThingKind::Log || crate::garden::is_garden(k)
-        || matches!(k, ThingKind::Sluice | ThingKind::Boards | ThingKind::Bars | ThingKind::Cleat | ThingKind::Bench | ThingKind::Coffer)
+        || matches!(k, ThingKind::Lode | ThingKind::Sluice | ThingKind::Boards | ThingKind::Bars | ThingKind::Cleat | ThingKind::Bench | ThingKind::Coffer)
 }
 
 impl World {

@@ -139,6 +139,7 @@ impl World {
         };
         // What is held up to one side does not come down but swings, and that can be seen for long enough.
         if self.floor.things[thing].kind == ThingKind::Pendulum { self.building.rests.retain(|q| *q != r); self.blade_goes(thing); return self.rope_falls(thing); } // kind: a blade swings on when its rope goes, and does not drop where it hung
+        if self.floor.things[thing].kind == ThingKind::Grate { self.building.rests.retain(|q| *q != r); self.grate_goes(thing); return self.rope_falls(thing); }
         let (warns, say) = match r.load { Load::Roof | Load::Bay(_) => return, Load::Hangs(_) => (DROPS_IN, ""), Load::Boards(_) => (BOARDS_IN, "The boards are going.") };
         if self.propped(x, y) || self.mason_braces(x, y) { return; }
         self.building.falls.push(Fall { thing, x, y, at: self.time + warns, load: r.load, loose: false });

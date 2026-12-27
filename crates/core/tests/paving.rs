@@ -52,7 +52,7 @@ fn whichever_tile_is_asked_a_stone_is_the_same() {
 #[test]
 fn flags_are_of_unlike_sizes_and_none_is_a_sliver() {
     let (mut sizes, mut n, mut across) = (BTreeMap::new(), 0, 0);
-    each(false, |f, x, y, all| for b in all.into_iter().filter(|b| !b.beam) {
+    each(false, |f, x, y, all| for b in all.into_iter().filter(|b| !b.beam && (b.sort.is_none() || b.of == Stuff::Wood)) {
         // Each once, by the tile it begins in.
         if (b.from[0].div_euclid(TILE), b.from[1].div_euclid(TILE)) != (x, y) { continue; }
         let (w, h) = (b.to[0] - b.from[0], b.to[1] - b.from[1]);
@@ -86,7 +86,7 @@ fn a_floor_is_worn_where_ways_lead_and_never_by_much() {
 fn thin_flags_crack_and_a_few_are_gone() {
     let (mut n, mut cracked, mut gone) = (0, 0, 0);
     each(false, |_, x, y, all| for b in all {
-        if b.of == Stuff::Wood { continue; }
+        if b.sort.is_some() || b.of != Stuff::Stone { continue; }
         if (b.from[0].div_euclid(TILE), b.from[1].div_euclid(TILE)) != (x, y) { continue; }
         n += 1;
         match b.still { Still::Whole => {} Still::Cracked => cracked += 1, Still::Gone => gone += 1, Still::Loose | Still::Broken => continue }
@@ -187,6 +187,40 @@ fn feet_go_round_what_stands_there() {
     println!("{n} ways, {bends} go round something");
     if gem_asked::all("how many there are of all the seeds") { assert!(n > 200 && bends > 20); }
 }
+/// What comes down parts along its joints, further and further, and what hangs elsewhere does not stir.
+#[test]
+fn a_roof_on_its_way_down_parts_along_its_joints() {
+    let (mut n, mut wider) = (0, 0);
+    for seed in [7, 26, 40] {
+        let f = Floor::generate(seed, 3, Options::default());
+        for y in 0..f.h { for x in 0..f.w {
+            let Some(lay) = f.laid(x, y, true).filter(|_| (x * 5 + y * 3) % 11 == 0) else { continue };
+            let open = |g: &[Grain]| g.iter().filter(|g| **g == OPEN).count();
+            let shut = lay.seen(x, y);
+            assert!(open(&shut) == 0 && lay.seen_parted(x, y, &|_, _| 0) == shut);
+            let mut last = 0;
+            let mut first = 0;
+            for wide in 1..=PARTS as i32 {
+                let now = lay.seen_parted(x, y, &|a, b| if (a, b) == (x, y) { wide } else { 0 });
+                assert!(open(&now) >= last, "seed {seed} at {x} {y}: less at {wide}");
+                last = open(&now);
+                if wide == 1 { first = last; }
+                // Only a joint opens, or a crack that ran through a slab before, and never a stone in its middle.
+                for (k, _) in now.iter().enumerate().filter(|(k, g)| **g == OPEN && shut[*k].of.is_some()) {
+                    let (u, v) = (x * TILE + k as i32 % TILE, y * TILE + k as i32 / TILE);
+                    assert!(lay.beds(x, y).iter().filter(|b| b.cut == Cut::Flat && b.holds(u, v)).all(|b| (u - b.from[0]).min(b.to[0] - 1 - u).min(v - b.from[1]).min(b.to[1] - 1 - v) <= wide), "seed {seed} at {x} {y}");
+                }
+            }
+            // Four tiles on no slab of this one reaches.
+            assert!(lay.seen_parted(x, y, &|a, b| if (a - x).abs().max((b - y).abs()) > 4 { PARTS as i32 } else { 0 }) == shut);
+            // One great slab may hide its joints behind a beam, or have them all over the next tile.
+            wider += (last > first) as i32;
+            n += 1;
+        } }
+    }
+    println!("{n} tiles, over {wider} it goes on opening");
+    assert!(n > 100 && wider * 10 > n * 9, "{n} {wider}");
+}
 #[test]
 fn passages_are_laid_too() {
     let mut n = (0, 0);
@@ -279,12 +313,75 @@ fn boards_held_by_nothing_are_boards_and_tell() {
     }
     assert!(asked > 0);
 }
+fn flagged(f: &Floor, x: i32, y: i32) -> bool { f.laid(x, y, false).is_some_and(|l| l.look() == Biome::Stone && !l.beds(x, y).is_empty()) }
+/// Every people laid its floors of its own: cobbles that moss has grown between, tiles in lime, bricks in ash, and chips of slate and bone.
+#[test]
+fn every_look_is_of_its_own_stuffs() {
+    let mut seen: BTreeMap<u8, BTreeMap<u8, i32>> = BTreeMap::new();
+    each(false, |f, x, y, all| {
+        let look = f.laid(x, y, false).unwrap().look();
+        if !all.is_empty() { for g in f.flags_seen(x, y) { if let Some((_, s)) = g.of { *seen.entry(look as u8).or_default().entry(s as u8).or_insert(0) += 1; } } }
+    });
+    println!("{seen:?}");
+    use Stuff::*;
+    for (look, own) in [(Biome::Timber, &[Wood, Stuff::Iron][..]), (Biome::Stone, &[Stuff::Stone, Earth]), (Biome::Moss, &[Stuff::Stone, Creeper, Earth]), (Biome::Cistern, &[Brick, Stuff::Stone, Lime]), (Biome::Ember, &[Brick, Ash]), (Biome::Bone, &[Stuff::Stone, Stuff::Bone, Lime])] {
+        let Some(there) = seen.get(&(look as u8)) else { assert!(!LAID.contains(&look) || !gem_asked::all("whether every look was met")); continue };
+        let n: i32 = there.values().sum();
+        for s in own { assert!(there.get(&(*s as u8)).is_some_and(|k| k * 200 > n), "{look:?} has hardly any {s:?}: {there:?}"); }
+    }
+}
+/// Where nothing holds a floor it is of what the rest of it is, and darker, whoever laid it; and in every tile one sees down into the dark.
+#[test]
+fn thin_ground_is_of_its_own_floor() {
+    let mut asked = BTreeMap::new();
+    for seed in 0..8 {
+        let mut f = Floor::generate(seed, seed % 3 + 1, Options::default());
+        f.things.retain(|t| gem_core::ground::loose(t).is_none());
+        for look in [Biome::Moss, Biome::Cistern, Biome::Ember, Biome::Bone] {
+            if asked.contains_key(&(look as u8)) { continue; }
+            let sort = |f: &Floor, x: i32, y: i32| f.laid(x, y, false).filter(|l| l.look() == look).map(|l| l.beds(x, y)).is_some_and(|b| b.iter().any(|b| b.sort.is_some())) && f.steps_in((y * f.w + x) as usize).is_none();
+            // A joint may be entirely covered in moss. Compare exposed faces on both sides of the break.
+            let exposed = |x, y| f.flags_seen(x, y).iter().any(|g| g.of.is_some_and(|o| matches!(o.1, Stuff::Stone | Stuff::Brick | Stuff::Bone)));
+            let Some((x, y)) = (0..f.h).flat_map(|y| (0..f.w).map(move |x| (x, y))).find(|p|
+                (-1..=1).all(|b| (-1..=1).all(|a| sort(&f, p.0 + a, p.1 + b))) && exposed(p.0 - 1, p.1) && exposed(p.0 + 1, p.1)) else { continue };
+            let own = f.flags(x, y)[0].sort;
+            f.add_thing(ThingKind::Slab, x as f32 + 0.5, y as f32 + 0.5, f.room_at[(y * f.w + x) as usize].max(0) as usize);
+            let mut dark = vec![];
+            for state in [0, 1] {
+                for t in f.things.iter_mut().filter(|t| t.kind == ThingKind::Slab) { t.state = state; }
+                assert!(f.flags(x, y).iter().all(|b| b.sort == own && b.still == if state == 0 { Still::Loose } else { Still::Broken }), "{look:?}");
+                dark.push(f.flags_seen(x, y).iter().filter(|g| g.of.is_none()).count());
+            }
+            let mean = |x, y| { let t: Vec<i32> = f.flags_seen(x, y).iter().filter(|g| g.of.is_some_and(|o| matches!(o.1, Stuff::Stone | Stuff::Brick | Stuff::Bone))).map(|g| g.tone as i32).collect(); t.iter().sum::<i32>() as f32 / t.len() as f32 };
+            assert!(mean(x, y) < mean(x + 1, y) - 4. && mean(x, y) < mean(x - 1, y) - 4., "{look:?} seed {seed} at {x},{y}, tones {:?}, dark {dark:?}", [mean(x - 1, y), mean(x, y), mean(x + 1, y)]);
+            assert!(dark[0] > 40 && dark[1] > dark[0], "{look:?}: {dark:?} grains of dark");
+            asked.insert(look as u8, dark);
+        }
+    }
+    println!("{asked:?}");
+    assert!(asked.len() > 1);
+}
+
+/// A roof is as it was built, whatever has come down out of it: no beam is there that was not there before, and no slab lies otherwise.
+#[test]
+fn a_hole_in_a_roof_changes_nothing_of_the_rest() {
+    use gem_core::{Input, World};
+    let mut w = World::lab(5);
+    w.mobs.clear();
+    let all = |w: &World| (0..w.floor.w * w.floor.h).map(|i| w.floor.overhead(i % w.floor.w, i / w.floor.w)).collect::<Vec<_>>();
+    let was = all(&w);
+    w.lab_unroof(7, 6, 8, 7);
+    for _ in 0..60 { w.player.lives = 9; w.step(&Input::default()); }
+    let i = (6 * w.floor.w + 7) as usize;
+    assert!(w.building.fallen == [i] && w.floor.ceil[i] > w.floor.roof_was(i));
+    assert!(was[i].len() > 1 && all(&w) == was);
+}
 /// Thin ground and flags over teeth are a warning: each is a stone by itself, and no two of them have broken alike.
 #[test]
 fn what_is_held_by_nothing_is_a_stone_of_its_own_and_cracked_like_no_other() {
     let mut f = Floor::generate(26, 3, Options::default());
     f.things.retain(|t| gem_core::ground::loose(t).is_none());
-    let inner = |f: &Floor, x: i32, y: i32| (-1..=3).all(|b| (-1..=3).all(|a| f.flags(x + a, y + b).len() > 0 && f.steps_in(((y + b) * f.w + x + a) as usize).is_none()));
+    let inner = |f: &Floor, x: i32, y: i32| (-1..=3).all(|b| (-1..=3).all(|a| flagged(f, x + a, y + b) && f.steps_in(((y + b) * f.w + x + a) as usize).is_none()));
     let (x, y) = (0..f.h).flat_map(|y| (0..f.w).map(move |x| (x, y))).find(|p| inner(&f, p.0, p.1)).unwrap();
     let room = f.room_at[(y * f.w + x) as usize] as usize;
     let tiles: Vec<(i32, i32)> = (0..9).map(|k| (x + k % 3, y + k / 3)).collect();
@@ -306,7 +403,7 @@ fn what_is_held_by_nothing_is_a_stone_of_its_own_and_cracked_like_no_other() {
     // And by its colour from further off: no sound stone is as dark as the palest of them.
     let tones = |f: &Floor, x: i32, y: i32| -> Vec<i32> { f.flags_seen(x, y).iter().filter(|g| g.of.is_some_and(|o| o.1 == gem_matter::Stuff::Stone)).map(|g| g.tone as i32).collect() };
     let palest = tiles.iter().flat_map(|t| tones(&f, t.0, t.1)).max().unwrap();
-    let darkest = (0..f.w * f.h).map(|i| (i % f.w, i / f.w)).filter(|t| !tiles.contains(t) && f.tiles[(t.1 * f.w + t.0) as usize] == Tile::Floor && !f.flags(t.0, t.1).is_empty()).flat_map(|t| tones(&f, t.0, t.1)).min().unwrap();
+    let darkest = (0..f.w * f.h).map(|i| (i % f.w, i / f.w)).filter(|t| !tiles.contains(t) && f.tiles[(t.1 * f.w + t.0) as usize] == Tile::Floor && flagged(&f, t.0, t.1)).flat_map(|t| tones(&f, t.0, t.1)).min().unwrap();
     println!("sound ones down to {darkest}, these up to {palest}");
     assert!(palest < darkest, "{palest} {darkest}");
     // Somebody who looks sees it before he treads there: a wide joint all round it, and a crack right across.

@@ -17,6 +17,9 @@ use crate::wet::{Cell, Pools, kin};
 use gem_matter::{Meet, Stuff, bank::{carries, rests, rides, runs}, meet};
 use std::collections::VecDeque;
 
+mod cuts;
+mod paving;
+
 /// Where what is gone went.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Why { Dried, /// Spent on a fire or by one, or gone up as steam.
@@ -42,9 +45,10 @@ pub struct Run {
     swept: Vec<(u32, u32)>, seen: Vec<u32>, stamp: u32,
     /// How much of every stuff there has been, and what became of it.
     came: Vec<f64>, went: Vec<[f64; 7]>,
+    cuts: cuts::Cuts,
 }
 // `seen` and `stamp` are of one pouring; `swept` of one turn; and who is `up` is who is `awake`, says `lie_again`.
-crate::pack::pack!(Run { key, to, shut, still, awake, slides, beat, turn, came, went } anew { up: vec![], swept: vec![], seen: vec![], stamp: 0 });
+crate::pack::pack!(Run { key, to, shut, still, awake, slides, beat, turn, came, went } anew { up: vec![], swept: vec![], seen: vec![], stamp: 0, cuts: cuts::Cuts::default() });
 const LIES: u8 = 4;
 use crate::building::SIDES;
 
@@ -78,7 +82,7 @@ impl Cell {
 impl Pools {
     /// Everything of a stuff there is, whatever lies on it.
     pub fn all_of(&self, s: Stuff) -> f32 { self.all(s) as f32 }
-    fn all(&self, s: Stuff) -> f64 { self.cells.iter().map(|c| if c.stuff == s { c.deep as f64 } else { 0. } + if s == Stuff::Water { c.wet as f64 } else { 0. } + c.under.map_or(0., |u| if u.0 == s { u.1 as f64 } else { 0. })).sum() }
+    fn all(&self, s: Stuff) -> f64 { self.cells.iter().map(|c| if c.stuff == s { c.deep as f64 } else { 0. } + if s == Stuff::Water { c.wet as f64 } else { 0. } + c.under.map_or(0., |u| if u.0 == s { u.1 as f64 } else { 0. })).sum::<f64>() + self.buried(s) }
     /// How much more of it there is than the books say. Of what heaps this is nothing, to the last unit.
     pub fn over(&self, s: Stuff) -> f64 { self.all(s) - self.run.came.get(s as usize).unwrap_or(&0.) + self.run.went.get(s as usize).map_or(0., |w| w.iter().sum()) }
     /// What the books say there should be of it.
@@ -135,7 +139,7 @@ fn falls(f: &Floor, shut: &[bool], still: &[usize], drinks: &[usize]) -> Vec<u8>
 }
 
 /// Doorways that keep in what runs: a wall nobody has broken and a vault nobody has opened are walls.
-fn shuts(d: &Door) -> bool { d.kind != DoorKind::Door && d.open == 0. }
+pub(crate) fn shuts(d: &Door) -> bool { d.kind != DoorKind::Door && d.open == 0. }
 fn closed(f: &Floor) -> Vec<bool> {
     let mut on = vec![false; f.tiles.len()];
     for (x, y) in f.doors.iter().filter(|d| shuts(d)).flat_map(|d| d.tiles()) { on[(y * f.w + x) as usize] = true; }
@@ -231,7 +235,9 @@ impl World {
             self.pools.run.went(o, n, Why::Used);
             return n;
         }
-        if c.stuff == s { let n = (stands - c.deep).smaller(much).larger(0.); if n > 0. { self.pools.cells[i].deep += n; self.pools.wake(at); } return n; }
+        if c.stuff == s { let n = (stands - c.on - c.deep).smaller(much).larger(0.); if n > 0. { self.pools.cells[i].deep += n; self.pools.wake(at); } return n; }
+        // What heaps lies on whatever else is heaped there.
+        if rests(s).is_some() && rests(c.stuff).is_some() { let n = (stands - c.on - c.deep).smaller(much).larger(0.); if n > 0. { self.pools.covers(i, s, n); } return n; }
         if hard(c.stuff) || hard(s) { return 0.; }
         match c.under {
             Some((u, deep)) if u == s => { let n = (flow.stands - deep).smaller(much).larger(0.); if n > 0. { self.pools.cells[i].under = Some((u, deep + n)); self.pools.wake(at); } return n; }
@@ -296,11 +302,19 @@ impl World {
     fn flow_one(&mut self, at: u32, full: &mut bool) -> bool {
         let Some(i) = self.pools.place(at) else { return false };
         let c = self.pools.cells[i];
-        if hard(c.stuff) && rests(c.stuff).is_none() { return false; }
+        let repose = rests(c.stuff);
+        if hard(c.stuff) && repose.is_none() { return false; }
         let (x, y) = self.pools.spot(at);
-        if (!self.floor.made.is_empty() || !self.secrets.scenes.is_empty()) && self.kept(x, y) { return false; }
-        if let Some(steep) = rests(c.stuff) { let slid = self.heap_slides(at, steep); return self.sand_seeps(at) || slid; }
-        let mut more = false;
+        let kept = (!self.floor.made.is_empty() || !self.secrets.scenes.is_empty()) && self.kept(x, y);
+        if let Some(steep) = repose {
+            // What fell in can slide as far as the collapse reaches, even where nobody has been.
+            if kept && !self.floor.collapse_reaches(self.pools.tile_of(at)) { return false; }
+            let slid = self.heap_slides(at, steep);
+            return (!kept && self.sand_seeps(at)) || slid;
+        }
+        if kept { return false; }
+        let mut more = self.flow_cuts(at, c);
+        if self.floor.walls.has_paving_cuts() { more |= self.flow_paving(at); }
         // It spreads over what it lies on, and over that of its neighbours, until it is thin.
         for d in 0..4 {
             let Some(j) = self.pools.beside(at, d).and_then(|n| self.pools.place(n)) else { continue };
@@ -402,4 +416,64 @@ impl World {
         swept.clear();
         self.pools.run.swept = swept;
     }
+}
+
+#[test]
+fn native_sand_fallout_slides_while_the_room_stays_kept() {
+    use crate::beds::Ground;
+    use crate::made::{Made, Making};
+
+    let mut w = World::lab_beneath(133, Ground::Sand);
+    let (x, y) = (w.player.x, w.player.y - 3.);
+    let tile = w.floor.idx(x, y);
+    let room = w.floor.room_at[tile] as usize;
+    w.floor.rooms[room].visited = false;
+    w.floor.made.push(Making { what: Made::Cistern, room, lies: vec![], smith: None });
+    w.sim.nobody = true;
+    assert!(w.kept(x, y) && !w.floor.collapse_reaches(tile));
+
+    w.cave_roof_bitten(tile, 0.75);
+    assert!(w.floor.beds.open(x.floor() as i32, y.floor() as i32));
+    assert!(w.floor.collapse_reaches(tile) && w.kept(x, y));
+    let steep = rests(Stuff::Sand).unwrap();
+    let at = (0..180).find_map(|_| {
+        w.beds_step();
+        if w.floor.beds.given(Ground::Sand) == 0 { return None; }
+        w.flow_look();
+        let mut bare = w.clone();
+        w.pools.tile(x.floor() as i32, y.floor() as i32).find(|&at| {
+            w.pools.stuff_in(at) == Some(Stuff::Sand) && bare.heap_slides(at, steep)
+        })
+    }).expect("a native sand bed has left a steep heap below it");
+    let (sx, sy) = w.pools.spot(at);
+    let old = w.pools.at(sx, sy).unwrap().1;
+    let sand = w.pools.all_of(Stuff::Sand);
+    assert!(w.building.fallen.is_empty() && w.kept(sx, sy), "no laid bay or visit released the room");
+    assert!(w.flow_one(at, &mut false), "sand must slide after its own roof was cut");
+    assert!(w.pools.at(sx, sy).map_or(0., |c| c.1) < old);
+    assert_eq!(w.pools.all_of(Stuff::Sand), sand);
+
+    let water = w.pools.tile(x.floor() as i32, y.floor() as i32)
+        .find(|&at| w.pools.place(at).is_none())
+        .or_else(|| w.floor.beside(tile).filter(|&i| w.floor.room_at[i] == room as i16 && w.floor.tiles[i] == Tile::Floor)
+            .flat_map(|i| w.pools.tile(i as i32 % w.floor.w, i as i32 / w.floor.w))
+            .find(|&at| w.pools.place(at).is_none()))
+        .expect("a dry cell for the still-protected water");
+    let (wx, wy) = w.pools.spot(water);
+    assert!(w.floor.collapse_reaches(w.pools.tile_of(water)) && w.kept(wx, wy));
+    w.pools.lay(water, Stuff::Water, 0.25, 14.);
+    assert!(!w.flow_one(water, &mut false));
+    assert_eq!(w.pools.at(wx, wy), Some((Stuff::Water, 0.25)));
+
+    let untouched = (0..w.floor.tiles.len()).find(|&i| w.floor.room_at[i] == room as i16 && w.floor.tiles[i] == Tile::Floor
+        && w.floor.flags[i] & SOLID == 0 && !w.floor.collapse_reaches(i)
+        && w.pools.tile(i as i32 % w.floor.w, i as i32 / w.floor.w).any(|at| w.pools.place(at).is_none()))
+        .expect("an untouched tile in the same room");
+    let at = w.pools.tile(untouched as i32 % w.floor.w, untouched as i32 / w.floor.w)
+        .find(|&at| w.pools.place(at).is_none()).unwrap();
+    let (ux, uy) = w.pools.spot(at);
+    w.pools.lay(at, Stuff::Sand, 0.75, 14.);
+    assert!(w.kept(ux, uy) && !w.flow_one(at, &mut false));
+    assert_eq!(w.pools.at(ux, uy), Some((Stuff::Sand, 0.75)));
+    assert!(!w.floor.rooms[room].visited);
 }

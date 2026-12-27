@@ -4,7 +4,7 @@
 
 use gem_matter::same::Same;
 use gem_matter::same::Alike;
-use crate::{Weapon, ether::Cut};
+use crate::{Weapon, ether::Cut, wield::Hand};
 use crate::state::{Mob, World};
 use crate::tuning::contact::*;
 use gem_matter::{Act, Figure, Part, R, V, Zone, plan, pose};
@@ -137,6 +137,8 @@ impl Point {
 
     pub(crate) fn cut(self, ground: f32) -> Cut { Cut::Ball { eye: self.on(ground).eye, dir: self.dir } }
 }
+fn hand_side(hand: Hand) -> f32 { if hand == Hand::Left { -1. } else { 1. } }
+
 
 fn off(l: &Line, p: (f32, f32)) -> f32 { (l.tip.0 - l.hand.0) * (p.1 - l.hand.1) - (l.tip.1 - l.hand.1) * (p.0 - l.hand.0) }
 fn along(l: &Line, p: (f32, f32)) -> f32 {
@@ -173,6 +175,62 @@ impl crate::Player {
 }
 
 impl World {
+    /// What stops the weapon at the height of its grip.
+    fn arm_space(&self, face: f32, reach: f32) -> f32 {
+        let p = &self.player;
+        let h = p.z + p.eyes() - HAND_DROP;
+        let rise = self.sim.pitch.tangent();
+        let f = &self.floor;
+        let (s, c) = face.sine_cosine();
+        let mut far = crate::nav::shot(f, (p.x, p.y, h), (c, s, rise), reach).line();
+        for t in f.things.iter().filter(|t| t.solid && !t.gone) {
+            let (dx, dy) = (t.x - p.x, t.y - p.y);
+            let (along, aside) = (dx * c + dy * s, dx * s - dy * c);
+            if along < 0. || along - HAND_OBSTACLE > far || aside.abs() > HAND_OBSTACLE { continue; }
+            let Some((figure, _)) = crate::props::stance(t) else { continue };
+            let (width, height) = plan(figure).size;
+            let r = (width * 0.5).smaller(HAND_OBSTACLE);
+            let square = r * r - aside * aside;
+            if square < 0. { continue; }
+            let at = (along - square.sqrt()).larger(0.);
+            let z = h + rise * at;
+            let foot = f.foot_of(t) - self.prop(t.id).map_or(0., |p| p.sunk);
+            if (foot..=foot + height).contains(&z) { far = far.smaller(at); }
+        }
+        self.shard_along(p.x, p.y, face, far, h - f.ground_at(p.x, p.y) - (crate::tuning::EYE_H - 0.1)).map_or(far, |(_, at)| at.smaller(far))
+    }
+
+    /// How far each weapon can be held out before the hands have to pull it in.
+    pub fn weapon_clearance(&self, held: [bool; 2]) -> [f32; 2] {
+        if !held.iter().any(|&out| out) { return [HAND_ROOM; 2]; }
+        let face = self.player.face;
+        let ahead = self.arm_space(face, HAND_ROOM);
+        Hand::ALL.map(|hand| if held[hand.index()] && ahead > HAND_NEAR {
+            self.arm_space(face + hand_side(hand) * HAND_SWEEP.to_radians(), ahead)
+        } else if held[hand.index()] { ahead } else { HAND_ROOM })
+    }
+
+    /// A wide stroke needs room on the side it starts on. A blow straight into the wall can still strike it.
+    pub(crate) fn catches_swing(&mut self, arc: f32) -> bool {
+        if arc < ROOM_ARC || self.digs() > 0. { return false; }
+        let (x, y, face, hand) = (self.player.x, self.player.y, self.player.face, self.player.weapon_hand());
+        let sweep = hand_side(hand) * arc.smaller(ROOM_SWEEP).to_radians();
+        let front = self.arm_space(face, SWING_ROOM);
+        let caught = (1..=ROOM_TRACES).rev().find_map(|k| {
+            let angle = face + sweep * k as f32 / ROOM_TRACES as f32;
+            let far = self.arm_space(angle, front);
+            (far < front).then_some((angle, far))
+        });
+        let Some((angle, far)) = caught else { return false; };
+        let (x, y) = (x + (far + 0.01) * angle.cosine(), y + (far + 0.01) * angle.sine());
+        self.checks_hand(SURFACE_HOLD.1, GUARD_REBUFF);
+        self.player.arms.rings();
+        self.emit(crate::Ev::Clang, x, y, GUARD_REBUFF);
+        self.noise(x, y, crate::tuning::noise::HIT, true);
+        self.say("There is no room for that swing.");
+        true
+    }
+
     /// The arm that is drawn, if it sweeps an edge.
     pub(crate) fn sweeps(&self) -> Option<(Figure, Act)> {
         let p = &self.player;
@@ -565,6 +623,43 @@ fn turned_spots(spots: &[(V, bool)], e: Eye, (reach, length, width): (f32, f32, 
             first.map(|(t, _)| t)
         })
     })
+}
+
+#[test]
+fn a_wall_catches_a_wide_swing_from_the_side() {
+    let mut w = World::lab_walls(5, crate::map::Biome::Stone, 1);
+    w.lab_stand(6.70, 8.5);
+    w.equip(Weapon::Maul);
+    w.player.face = 0.;
+    assert!(w.weapon_clearance([true, false])[0] < HAND_ROOM * 0.5, "a weapon held toward the wall needs to pull in");
+    let aim = Some(-std::f32::consts::FRAC_PI_2);
+    let swing = |w: &mut World| {
+        w.player.ready_at = 0.;
+        w.step(&crate::Input { aim, attack: true, ..Default::default() });
+        for _ in 0..65 {
+            if w.events.iter().any(|e| e.kind == crate::Ev::Clang) { break; }
+            w.step(&crate::Input { aim, ..Default::default() });
+        }
+    };
+    let mut wide = w.clone();
+    wide.lab_stand(5.5, 8.5);
+    swing(&mut w);
+    swing(&mut wide);
+    assert!(w.events.iter().any(|e| e.kind == crate::Ev::Clang), "the shaft catches in the cramped stance");
+    assert!(wide.events.iter().any(|e| e.kind == crate::Ev::Swing));
+    assert!(wide.events.iter().all(|e| e.kind != crate::Ev::Clang), "a step away leaves room for the same swing");
+}
+
+#[test]
+fn the_hand_next_to_the_wall_tucks_first() {
+    let mut w = World::lab_walls(5, crate::map::Biome::Stone, 1);
+    w.lab_stand(6.7, 8.5);
+    w.player.face = -std::f32::consts::FRAC_PI_2;
+    let [right, left] = w.weapon_clearance([true; 2]);
+    assert!(right < left && left == HAND_ROOM, "right {right}, left {left}");
+    w.player.face = std::f32::consts::FRAC_PI_2;
+    let [right, left] = w.weapon_clearance([true; 2]);
+    assert!(left < right && right == HAND_ROOM, "right {right}, left {left}");
 }
 
 /// How far from where the edge met a body a place in it counts as being: a gash is long the way the blade goes, shallow, and thin, and no deeper

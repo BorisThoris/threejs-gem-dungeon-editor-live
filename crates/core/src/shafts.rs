@@ -115,7 +115,7 @@ impl World {
         self.player.arms.shot = all;
     }
     fn shaft_step(&mut self, q: &mut Shaft) -> bool {
-        let a = q.v.1.arctangent2(q.v.0);
+        let mut a = q.v.1.arctangent2(q.v.0);
         let count = ((q.v.len() * DT / STEP).ceil() as usize).clamp(1, 16);
         let dt = DT / count as f32;
         let mut parts = vec![];
@@ -123,7 +123,8 @@ impl World {
         for _ in 0..count {
             let from = q.at;
             let to = from + q.v * dt;
-            q.v.2 -= FALL * dt;
+            let gravity = crate::adrift::weight_at(self, from.0, from.1);
+            q.v.2 -= FALL * gravity.down * dt;
             let span = (to - from).len();
             q.left -= span;
             let V(x, y, z) = to;
@@ -179,6 +180,11 @@ impl World {
                 q.at = from + (to - from) * hit.along;
                 self.struck_by_shaft(q, hit, a, direction);
                 return false;
+            }
+            if gravity != crate::adrift::Weight::PLAIN {
+                q.v.0 += gravity.x * dt;
+                q.v.1 += gravity.y * dt;
+                a = q.v.1.arctangent2(q.v.0);
             }
             q.at = to;
         }

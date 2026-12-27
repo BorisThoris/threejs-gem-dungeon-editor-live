@@ -1,6 +1,6 @@
 //! The land in deep winter: the lake is ice, the ways are glaze, and whoever is out in it still gets where they want.
 
-use gem_core::land::WAYS;
+use gem_core::land::ways;
 use gem_core::map::Tile;
 use gem_core::sky::Weather;
 use gem_core::tuning::DT;
@@ -61,7 +61,7 @@ fn nobody_is_held_by_the_ice_or_by_the_glaze() {
             let lives = w.player.lives;
             let there = walks(&mut w, ISLE, 0.8, 60.).unwrap_or_else(|| panic!("seed {seed}: never on the island, at {},{}", w.player.x, w.player.y));
             w.lab_ice(back);
-            let down = walks(&mut w, WAYS[1], 1.5, 180.).unwrap_or_else(|| panic!("seed {seed}, ice {back}: never off it, at {},{}", w.player.x, w.player.y));
+            let down = walks(&mut w, ways(seed)[1], 1.5, 180.).unwrap_or_else(|| panic!("seed {seed}, ice {back}: never off it, at {},{}", w.player.x, w.player.y));
             println!("seed {seed}, ice {out} and then {back}: {there:.0} s out, {down:.0} s to the way down");
             assert_eq!(w.player.lives, lives);
         }

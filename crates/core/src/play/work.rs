@@ -355,7 +355,7 @@ fn draw(h: &Habits, w: &World) -> Option<Want> {
         if !use_ || !(1.3..POWER_REACH - 0.2).contains(&d) || !ok(t.id as u32) || !clear(&w.floor, p.x, p.y, t.x, t.y, true) { continue; }
         // Lifting it shuts whoever is in there in; from out here it does not.
         let trap = t.kind == ThingKind::Gem && w.floor.rooms[t.room].kind == RoomKind::Trap && !w.floor.rooms[t.room].felt && p.room != t.room as i32;
-        let hot = hot.get_or_insert_with(|| { let mut v = bad(w, POWER_REACH + 1.); v.extend(w.floor.things.iter().filter(|t| !t.gone && (is_trap(t.kind) || t.kind == ThingKind::Plate && t.puzzle == Puzzle::Memory)).map(|t| (t.x, t.y))); v });
+        let hot = hot.get_or_insert_with(|| { let mut v = bad(w, POWER_REACH + 1.); v.extend(w.floor.things.iter().filter(|t| !t.gone && (hurts_feet(t.kind) || t.kind == ThingKind::Plate && t.puzzle == Puzzle::Memory)).map(|t| (t.x, t.y))); v });
         let a = toward(w, t.x, t.y);
         let across = hot.iter().any(|q| along(w, a, q.0, q.1, 0.6).is_some_and(|k| k < d + 0.6))
             || w.mobs.iter().any(|m| m.kind == MobKind::Keeper && m.mode != Mode::Kneel && !m.gone && (m.x - t.x).hypotenuse(m.y - t.y) < 3. && far(w, m.x, m.y) > 3.);

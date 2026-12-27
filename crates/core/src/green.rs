@@ -25,8 +25,9 @@ crate::pack::pack_enum!(Sort { Bare, Grass, Flowers, Fern, Reed });
 /// What grows on one tile: how high it stands, 0 to 1, how high it would, how trodden the ground is, and how black.
 #[derive(Clone, Copy, PartialEq, Debug, Default)]
 pub struct Tuft { pub sort: Sort, pub high: f32, pub full: f32, pub worn: f32, pub burnt: f32, /// How damp its ground is: low, or by water.
-    pub damp: f32 }
-crate::pack::pack!(Tuft { sort, high, full, worn, burnt, damp });
+    pub damp: f32, /// Which sixteenths of its ground have lost their blades to feet or a pick, and which to fire: `blades` says so.
+    pub bare: u16, pub black: u16 }
+crate::pack::pack!(Tuft { sort, high, full, worn, burnt, damp, bare, black });
 #[derive(Clone, Default)]
 pub struct Green { /// One for each tile of the floor, or none at all where nothing of the kind grows.
     pub tufts: Vec<Tuft>, /// Goes up whenever any of it looks otherwise.
@@ -87,10 +88,12 @@ impl Floor {
         }
     }
     /// What grows on the land by what its ground is: the wood is a wood, and elsewhere a tree stands alone.
-    pub(crate) fn plant_land(&mut self, seed: u32) {
+    pub(crate) fn plant_land(&mut self, seed: u32, cut: &crate::ravine::Cut) {
         let soil = self.soil.clone();
-        let (w, woods, bare) = (self.w, Floor::woods(seed), crate::stream::washed(self));
-        self.plant(seed, 1., |x, y| if bare[(y as i32 * w + x as i32) as usize] || crate::country::bare(x, y) || crate::garden::clear(seed, x as i32, y as i32) { 0. } else { match soil[(y as i32 * w + x as i32) as usize] { Soil::Wood => 0.35 + 0.65 * woods(x, y), Soil::Meadow => 0.3 * (woods(x, y) - 0.3).larger(0.02), Soil::Marsh => 0.15, Soil::Rock => 0.08, _ => 0. } });
+        let (w, woods, mut bare) = (self.w, Floor::woods(seed), crate::stream::washed(self));
+        // A watch post or trading place can lie a few steps off the road.
+        for person in &crate::folk::PEOPLE { for stop in person.day { bare[self.idx(stop.at.0, stop.at.1)] = true; } }
+        self.plant(seed, 1., |x, y| if bare[(y as i32 * w + x as i32) as usize] || cut.clear(x as i32, y as i32) || crate::country::bare(seed, x, y) || crate::garden::clear(seed, x as i32, y as i32) { 0. } else { match soil[(y as i32 * w + x as i32) as usize] { Soil::Wood => 0.35 + 0.65 * woods(x, y), Soil::Meadow => 0.3 * (woods(x, y) - 0.3).larger(0.02), Soil::Marsh => 0.15, Soil::Rock => 0.08, _ => 0. } });
     }
     /// How a wood lies over open ground, for whoever has no better idea: thick here and there, clear between.
     pub fn woods(seed: u32) -> impl Fn(f32, f32) -> f32 { move |x, y| ((lumps(seed ^ 0x51, x / 9., y / 9.) - 0.42) * 3.2).clamp(0., 1.).larger(0.06) }
@@ -120,7 +123,7 @@ impl World {
             let hollow = if many > 0. { sum / many } else { 0. };
             let damp = (0.35 + 0.4 * (n - 0.5) + hollow * HOLLOWS + if near(1) { 0.5 } else if near(3) { 0.3 } else { 0. } + if shade { 0.15 } else { 0. }).clamp(0., 1.);
             let full = match sort { Sort::Bare => 0., Sort::Grass => (0.1 + 0.35 * n * (0.7 + 0.3 * k) + 0.55 * damp).smaller(1.), Sort::Flowers if drift.is_some() => 0.6 + 0.25 * k, Sort::Flowers => 0.35 + 0.2 * k, Sort::Fern => 0.6 + 0.2 * k, Sort::Reed => 0.8 + 0.2 * k };
-            all[i] = Tuft { sort, high: full, full, worn: 0., burnt: 0., damp };
+            all[i] = Tuft { sort, high: full, full, worn: 0., burnt: 0., damp, bare: 0, black: 0 };
         }
         self.green.tufts = all;
     }
@@ -129,7 +132,7 @@ impl World {
         if self.green.tufts.is_empty() { return Tuft::default(); }
         let i = self.floor.idx(x, y);
         let t = self.green.tufts.get(i).copied().unwrap_or_default();
-        if self.green.touched.is_empty() { t } else { Tuft { high: self.blades_mean(i, &t), ..t } }
+        if self.green.touched.is_empty() && t.worn <= 0. { t } else { Tuft { high: self.blades_mean(i, &t), ..t } }
     }
     fn bush_at(&self, x: f32, y: f32) -> bool { !self.green.tufts.is_empty() && self.floor.things.iter().any(|t| t.kind == ThingKind::Bush && !t.gone && (t.x - x).hypotenuse(t.y - y) < 0.6) }
     /// How much of whoever keeps low and still here cannot be seen, 0 to 1.
@@ -162,19 +165,17 @@ impl World {
         self.litter_burnt(tx, ty);
         if self.green.tufts.is_empty() { return; }
         let i = self.floor.idx(tx as f32 + 0.5, ty as f32 + 0.5);
-        let t = &mut self.green.tufts[i];
-        if t.sort != Sort::Bare && t.high > 0. { (t.high, t.burnt) = (0., 1.); self.green.rev += 1; self.blades_gone(i); }
+        let t = self.green.tufts[i];
+        if t.sort != Sort::Bare && t.high > 0. { self.blades_burnt(i); self.green.tufts[i].high = 0.; self.green.rev += 1; }
     }
-    /// Somebody bites it off. Says how much there was.
+    /// Somebody bites it off, next to its mouth. Says how much there was.
     pub fn green_graze(&mut self, x: f32, y: f32, by: f32) -> f32 {
         if self.green.tufts.is_empty() { return 0.; }
         let (i, snow) = (self.floor.idx(x, y), self.snow_at(x, y));
-        let t = &mut self.green.tufts[i];
+        let high = self.green.tufts[i].high;
+        if high <= STUBBLE { return 0.; }
         // Under snow there is little to be had.
-        let had = t.high.smaller(by * (1. - 0.8 * snow));
-        t.high -= had;
-        if had > 0. { self.green.rev += 1; }
-        had
+        self.blades_bitten(i, x, y, by * (1. - 0.8 * snow) / high) * (high - STUBBLE)
     }
     /// A foot has come down here: a little less grows where many do.
     pub(crate) fn green_trod(&mut self, x: f32, y: f32, heavy: f32) {
@@ -183,8 +184,9 @@ impl World {
         let t = &mut self.green.tufts[i];
         if t.sort == Sort::Bare { return; }
         t.worn = (t.worn + TREADS * heavy).smaller(0.85);
-        t.high = t.high.smaller(t.full * (1. - t.worn));
         self.green.rev += 1;
+        // Feet say themselves where they come down: `blades_pressed`. A pick has it all out at once.
+        if heavy > 1. { self.blades_worn(i, x, y); }
     }
     /// A blade goes through it.
     pub(crate) fn green_cut(&mut self, reach: f32, arc: f32) {
@@ -225,7 +227,7 @@ impl World {
             let was = (t.high * 16.) as i32;
             t.worn = (t.worn - secs / WORN_LASTS).larger(0.);
             t.burnt = (t.burnt - much / BURNT_LASTS).larger(0.);
-            t.high = (t.high + much / GROWS * (1. - 0.6 * t.burnt) * fresh).smaller(t.full * (1. - t.worn) * (0.55 + 0.45 * fresh)).larger(0.);
+            t.high = (t.high + much / GROWS * (1. - 0.6 * t.burnt) * fresh).smaller(t.full * (0.55 + 0.45 * fresh)).larger(0.);
             if (t.high * 16.) as i32 != was { self.green.rev += 1; }
         }
         self.trees_burn();

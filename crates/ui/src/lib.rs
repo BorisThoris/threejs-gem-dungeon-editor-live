@@ -54,6 +54,7 @@ pub use hud::{PadButton, pad_button};
 /// there never is, and what is only for it is left out of what the page loads.
 pub const SHOP: bool = cfg!(not(target_arch = "wasm32"));
 pub use glyphs::PadKind;
+pub use sheet::strokes;
 pub use friends::{ADDRESS, Friends, Is, Mate, Party};
 pub use guests::{Guest, Taken};
 pub use today::{Proof, Row, Today};

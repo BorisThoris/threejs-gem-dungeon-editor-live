@@ -24,12 +24,11 @@ impl Fx {
             let turn = yaw(0.65 + if calm { 0. } else { 0.34 * f.age });
             let middle = V(f.x, f.y, 0.78);
             let present = |out: &mut Grains| { if reveal < 1. || fade < 1. { out.trim(height); } };
-            let glow = if calm { 0.12 } else { 0.16 + 0.85 * (1. - reveal * fade) };
             for (i, arm) in w.outfit_weapons(f.kit).enumerate() {
                 let position = middle + V(0., 0.31 + i as f32 * 0.29, 0.51);
                 let grip = Grip { at: position, turn: aim(V(0.39, -0.32, 0.86), V(1., 0., 0.)) };
                 let figure = seen::weapon(arm);
-                out.body(0, figure, &Body::default(), g, 0., glow, |parts, _| {
+                out.body(0, figure, &Body::default(), g, 0., 0., |parts, _| {
                     moves::hold(figure, &grip, parts);
                     for q in parts {
                         q.at = position + (q.at - position) * 0.75;
@@ -41,27 +40,18 @@ impl Fx {
             if let Some((figure, body)) = &p.gear.plates {
                 let at = middle + V(0., -0.10, -0.08);
                 let size = 0.67;
-                out.body(0, *figure, body, g, 0., glow, |parts, _| {
+                out.body(0, *figure, body, g, 0., 0., |parts, _| {
                     gem_matter::pose(*figure, Act::Idle, 0., parts);
                     arranged(parts, at, turn, size);
                 });
                 present(out);
             }
             if let Some(shield) = p.gear.shield_in(Hand::Left).or_else(|| p.gear.shield_in(Hand::Right)) {
-                out.body(0, Figure::Shield, shield, g, 0., glow, |parts, _| {
+                out.body(0, Figure::Shield, shield, g, 0., 0., |parts, _| {
                     gem_matter::pose(Figure::Shield, Act::Idle, 0., parts);
                     arranged(parts, middle + V(0., -0.48, 0.37), turn, 0.8);
                 });
                 present(out);
-            }
-            if !calm {
-                for k in 0..44 {
-                    let t = k as f32 * 2.399 + f.age * 6.;
-                    let r = 0.34 + 0.34 * fade + 0.025 * (k % 4) as f32;
-                    let h = height + 0.16 * (t * 0.8).sin() - (k % 6) as f32 * 0.047;
-                    let at = V(f.x + t.cos() * r, f.y + t.sin() * r, h);
-                    out.live.push(crate::grains::dot(at, 0.021 * fade, 0, [113, 237, 211], 2, V(0., 0., 1.), 0, 0));
-                }
             }
         }
     }

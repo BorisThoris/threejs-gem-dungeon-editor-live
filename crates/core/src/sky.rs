@@ -50,18 +50,20 @@ pub struct Sky {
     pub fixed: Option<Weather>, pub night_fixed: Option<crate::nights::Night>,
     /// Places whose ground is warm from below, and how far round: no snow lies there and no rime. See `sky_warms`.
     pub hearths: Vec<(f32, f32, f32)>,
+    /// What stands over it by night.
+    pub heavens: crate::heavens::Heavens,
     /// Tiles with nothing over them; cells rain stands in, lowest first; and cells of standing water by a shore.
     open: Vec<bool>, hollows: Vec<u32>, turn: usize,
 }
-crate::pack::pack!(Sky { on, seed, clock, ahead, out, late, lanterns, hour, cloud, rain, snow, mist, front, wind, blows, drift, warm, soaked, lying, flash, fixed, night_fixed, open, hollows, hearths, turn });
+crate::pack::pack!(Sky { on, seed, clock, ahead, out, late, lanterns, hour, cloud, rain, snow, mist, front, wind, blows, drift, warm, soaked, lying, flash, fixed, night_fixed, open, hollows, hearths, heavens, turn });
 impl Sky {
     /// For a floor of so many tiles, with so many cells for what is wet.
-    pub(crate) fn sane(&self, tiles: usize, cells: usize) -> bool { self.clock >= 0. && (self.open.len() == tiles || self.open.is_empty() && !self.on) && self.hollows.iter().all(|c| (*c as usize) < cells) }
+    pub(crate) fn sane(&self, tiles: usize, cells: usize, things: usize) -> bool { self.heavens.sane(things) && self.clock >= 0. && (self.open.len() == tiles || self.open.is_empty() && !self.on) && self.hollows.iter().all(|c| (*c as usize) < cells) }
 }
 
 pub(crate) fn dice(seed: u32, a: u32, b: u32) -> f32 { let h = (seed ^ a.wrapping_mul(0x85eb_ca6b) ^ b.wrapping_mul(0xc2b2_ae35)).wrapping_mul(0x9e37_79b1); let h = (h ^ h >> 15).wrapping_mul(0x2c1b_3c6d); ((h ^ h >> 13) >> 8) as f32 / 16777216. }
 /// Goes from one throw to the next in `every` seconds, without a corner.
-fn slow(seed: u32, what: u32, clock: f64, every: f64) -> f32 {
+pub(crate) fn slow(seed: u32, what: u32, clock: f64, every: f64) -> f32 {
     let t = clock / every;
     let (i, f) = (t.floor(), t.fract() as f32);
     let (a, b) = (dice(seed, what, i as u32), dice(seed, what, (i as u32).wrapping_add(1)));
@@ -85,7 +87,6 @@ fn secs_to(hour: f32) -> f64 {
 }
 /// Which way the sun is at an hour. It comes up in the east, and at noon it stands in the south.
 pub fn sun_way(hour: f32) -> (f32, f32, f32) { let a = (hour - 6.) / 12. * PI; norm((a.cosine(), 0.45, a.sine())) }
-pub fn moon_way(hour: f32) -> (f32, f32, f32) { let a = (hour - 18.) / 12. * PI; norm((a.cosine(), 0.6, a.sine())) }
 
 /// What the weather is at a time, for somebody who was there from the first.
 pub fn weather(seed: u32, clock: f64, year: f32) -> Weather { weather_at(seed, clock, hour_at(clock), clock as f32, year) }
@@ -147,10 +148,12 @@ impl Sky {
     }
     /// Somebody goes down for a while, and it takes a while longer than it seemed to.
     pub(crate) fn goes_on(&mut self) { self.ahead += DIVE * DAY; self.read(); }
+    /// It is as late here as there.
+    pub(crate) fn follows(&mut self, o: &Sky) { (self.clock, self.ahead) = (o.clock, o.ahead); self.read(); }
     /// From here on it is like this, or like itself again.
     pub fn fix(&mut self, w: Option<Weather>) { self.fixed = w; self.read(); }
     /// 0 in the dead of night to 1 at noon under a clear sky: what there is to see by.
-    pub fn light(&self) -> f32 { let up = self.up(); (over(-0.12, 0.35, up) * (1. - 0.45 * self.cloud)).larger(NIGHT + MOONLIT * over(-0.05, 0.3, -up) * (1. - self.cloud)) }
+    pub fn light(&self) -> f32 { let up = self.up(); (over(-0.12, 0.35, up) * (1. - 0.45 * self.cloud)).larger(NIGHT + MOONLIT * self.moonlight() * (1. - self.cloud)) }
     /// What falls now falls as snow.
     pub fn snows(&self) -> bool { self.front.1 > self.front.0 || self.front == (0., 0.) && self.warm < 1. }
     pub fn night(&self) -> bool { self.up() < -0.02 }
@@ -164,8 +167,8 @@ impl Sky {
     }
     /// The other way about, and never more than a share of that.
     pub fn moon(&self) -> Shine {
-        let a = (self.hour - 18.) / 12. * PI;
-        Shine { to: moon_way(self.hour), much: 0.22 * over(0., 0.2, a.sine()) * (1. - 0.85 * self.cloud), rgb: [0.62, 0.72, 1.] }
+        let to = crate::heavens::moon_way(self.hour, self.moon_age());
+        Shine { to: (to.0, to.1, to.2), much: 0.22 * self.moonlight() * (1. - 0.85 * self.cloud), rgb: [0.62, 0.72, 1.] }
     }
     /// How strong the wind is at a point against what it is all over: gusts, going the way it blows. `weather.wgsl` says the same.
     pub fn gust(&self, x: f32, y: f32) -> f32 {
@@ -206,7 +209,7 @@ impl World {
         s.open = (0..f.tiles.len()).map(|i| f.is_land() && f.tiles[i].open() && f.ceil[i] >= crate::land::SKY).collect();
         s.on = s.open.iter().any(|o| *o);
         (s.turn, s.flash) = (0, 0.);
-        (s.hollows, s.hearths) = (vec![], vec![]);
+        (s.hollows, s.hearths, s.heavens.laden) = (vec![], vec![], vec![]);
         if s.on { s.comes_out(); } else { s.read(); }
         if !s.on { return; }
         let lies = |x: i32, y: i32| { let i = (y.clamp(0, f.h - 1) * f.w + x.clamp(0, f.w - 1)) as usize; f.tiles[i].open().then(|| f.ground[i]) };
@@ -334,13 +337,14 @@ impl World {
         self.floor.things.iter().filter(|t| !t.gone && self.sky.over(self.floor.idx(t.x, t.y)) && self.party_near(t.x, t.y) > SPARED && self.clouds.charge_at(t.x, t.y) >= SPARKS)
             .filter_map(|t| {
                 let p = gem_matter::plan(crate::props::stance(t)?.0);
-                let iron = p.slots.iter().filter(|s| s.stuff == Stuff::Iron).count() as f32 / p.slots.len().max(1) as f32;
+                let iron = p.slots.iter().filter(|s| gem_matter::bank::draws(s.stuff)).count() as f32 / p.slots.len().max(1) as f32;
                 Some((self.floor.ground[self.floor.idx(t.x, t.y)] + p.size.1 + iron * IRON_DRAWS, (t.x, t.y)))
             }).filter(|(high, _)| *high > 0.).max_by(|a, b| a.0.against(&b.0)).map(|b| b.1)
     }
     /// It comes down there: what stands there burns, and it runs on through whatever is wet.
     pub(crate) fn sky_bolt(&mut self, x: f32, y: f32) {
         self.sky.flash = 1.;
+        self.heavens_struck(x);
         self.emit(Ev::Thunder, x, y, 1.);
         self.noise(x, y, 40., false);
         self.ignite_by(x, y, BOLT_BURNS, crate::blame::Spark::Stray);

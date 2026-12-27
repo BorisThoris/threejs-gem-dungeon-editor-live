@@ -11,7 +11,7 @@ use crate::shove::Shove;
 use crate::state::*;
 use crate::tuning::{EYE_H, building::*, frame::LOOSENS};
 use crate::support::{Load, On, Rest, rests};
-use gem_matter::Stuff;
+use gem_matter::{Stuff, V};
 
 /// The four faces of a wall, by the way they look out: east, south, west, north.
 pub const SIDES: [(i32, i32); 4] = [(1, 0), (0, 1), (-1, 0), (0, -1)];
@@ -20,6 +20,14 @@ pub const SIDES: [(i32, i32); 4] = [(1, 0), (0, 1), (-1, 0), (0, -1)];
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Chip { pub side: u8, pub along: f32, pub h: f32, pub r: f32 }
 crate::pack::pack!(Chip { side, along, h, r });
+impl Chip {
+    pub(crate) fn at(&self, x: i32, y: i32) -> (f32, f32, f32) {
+        let (x, y) = (x as f32, y as f32);
+        let s = SIDES[self.side as usize];
+        if s.0 != 0 { (x + 0.5 + s.0 as f32 * 0.5, y + self.along, self.h) }
+        else { (x + self.along, y + 0.5 + s.1 as f32 * 0.5, self.h) }
+    }
+}
 /// How much of a cube as wide as its half a hole is.
 const HALF_BALL: f32 = std::f32::consts::PI * 2. / 3.;
 /// One tile of wall with marks on it.
@@ -30,12 +38,12 @@ impl Marked {
     /// Whether something is out of the wall at a point in it, from any side.
     pub(crate) fn bitten(&self, (x, y, h): (f32, f32, f32)) -> bool {
         self.chips.iter().any(|c| {
-            let s = SIDES[c.side as usize];
-            let at = if s.0 != 0 { (self.x as f32 + 0.5 + s.0 as f32 * 0.5, self.y as f32 + c.along) } else { (self.x as f32 + c.along, self.y as f32 + 0.5 + s.1 as f32 * 0.5) };
-            (at.0 - x).hypotenuse(at.1 - y).hypotenuse(c.h - h) < c.r
+            let at = c.at(self.x, self.y);
+            (at.0 - x).hypotenuse(at.1 - y).hypotenuse(at.2 - h) < c.r
         })
     }
 }
+
 /// A tile of wall that will not last. `left` of `WALL_STANDS` is what it can still take; `room` whose ground it will be, or
 /// -1, and `ground` how high that lies.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -64,6 +72,14 @@ pub struct Building {
 // Both are for whoever draws them, and begin again, as the `rev` of every body does.
 crate::pack::pack_on!(Building on floor { marked, weak, falls, next, rests, frames, beams, spans, fallen, held, eased, crashed } with { leaves } anew { rev: 0, leaf_rev: 0 });
 impl Building {
+    /// How far the joints between the slabs stand open over each tile whose roof is on its way down, in grains: the further, the sooner it goes.
+    /// Where it held after all the mortar is out of them.
+    pub fn parted(&self, now: f32) -> std::collections::BTreeMap<usize, u8> {
+        let mut all: std::collections::BTreeMap<usize, u8> = self.held.iter().map(|i| (*i, 1)).collect();
+        for f in &self.falls { if let Load::Bay(i) = f.load { all.insert(i, 1 + ((1. - (f.at - now) / crate::tuning::building::ROOF_WARNS).clamp(0., 0.99) * crate::tuning::paving::PARTS as f32) as u8); } }
+        for i in &self.fallen { all.remove(i); }
+        all
+    }
     pub(crate) fn of(f: &Floor, rev: u32) -> Building { Building { marked: vec![], weak: if f.is_land() { f.cracked() } else { weak_spots(f) }, falls: vec![], leaves: vec![], rev: rev + 1, next: 0, leaf_rev: 0, rests: rests(f), frames: vec![], beams: vec![], spans: vec![], fallen: vec![], held: vec![], eased: -9., crashed: 0. } }
     pub(crate) fn sane(&self) -> bool { self.next < MARKED_MAX }
     pub fn weak_at(&self, x: i32, y: i32) -> Option<&Weak> { self.weak.iter().find(|w| (w.x, w.y) == (x, y)) }
@@ -98,6 +114,9 @@ pub struct Meets { pub x: i32, pub y: i32, pub side: u8, pub along: f32, pub far
 pub fn meets(f: &Floor, x: f32, y: f32, angle: f32, reach: f32) -> Option<Meets> {
     let far = nav::ray(f, x, y, angle, reach);
     if far >= reach { return None; }
+    meets_at(f, x, y, angle, far)
+}
+pub(crate) fn meets_at(f: &Floor, x: f32, y: f32, angle: f32, far: f32) -> Option<Meets> {
     let (dx, dy) = (angle.cosine(), angle.sine());
     let (px, py) = (x + dx * far, y + dy * far);
     // It is on the line between two tiles, one way or the other: whichever it is nearer to.
@@ -184,18 +203,70 @@ impl Floor {
 impl World {
     /// Something hard meets a wall `h` above the ground in front of it.
     pub(crate) fn mar(&mut self, m: Meets, h: f32, force: f32) {
+        self.wall_impact(m, h, force, false);
+    }
+
+    fn wall_impact(&mut self, m: Meets, h: f32, force: f32, cuts_grains: bool) {
         let s = SIDES[m.side as usize];
         let g = self.floor.ground_at((m.x + s.0) as f32 + 0.5, (m.y + s.1) as f32 + 0.5);
         let r = (CHIP * force.cube_root()).smaller(CHIP_MOST);
-        let out = self.building.mark(m.x, m.y, Chip { side: m.side, along: m.along, h: g + h, r });
-        // Half a ball of it is out of there, back towards whoever struck.
         let at = if s.0 != 0 { (m.x as f32 + 0.5 + s.0 as f32 * 0.53, m.y as f32 + m.along) } else { (m.x as f32 + m.along, m.y as f32 + 0.5 + s.1 as f32 * 0.53) };
         let ((of, rgb), way) = (self.wall_of(at.0, at.1, h, s), (s.1 as f32).arctangent2(s.0 as f32));
-        let real = self.wall_yields((of, rgb), out, (at.0, at.1, h), way, 1. + 0.3 * force);
-        self.flies_off(of, rgb, ((2.1 * (r / gem_matter::GRAIN).raised(3)) as u32).saturating_sub(real), (at.0, at.1, h), Some(way), 1. + 0.3 * force, 0.9);
+        let place = (at.0, at.1, h);
+        let speed = 1. + 0.3 * force;
+        let weak = self.building.weak_at(m.x, m.y).is_some();
+        let yard = self.yard_grain_wall(m.x, m.y);
+        let stone = self.grain_wall(m.x, m.y);
+        let cave = self.floor.cave_rock_face(m.x, m.y, s);
+        let abrasion = (stone || cave) && !cuts_grains && gem_matter::bank::brittle(of);
+        let scar = if abrasion {
+            let stands = crate::masonry::stands;
+            WALL_SCAR * (stands(Stuff::Stone) / stands(of)).sqrt().smaller(1.)
+        } else { 1. };
+        let r = r * scar;
+        let chip = Chip { side: m.side, along: m.along, h: g + h, r };
+        if (cuts_grains || abrasion && r >= gem_matter::GRAIN) && stone && crate::crumbs::settles_as(of).is_some() {
+            self.loosen_wall_grains(m.x, m.y, chip, (of, rgb), place, way, speed);
+        } else if !(cave || stone) {
+            let out = self.building.mark(m.x, m.y, chip);
+            let real = self.wall_yields((of, rgb), out, place, way, speed);
+            self.flies_off(of, rgb, ((2.1 * (r / gem_matter::GRAIN).raised(3)) as u32).saturating_sub(real), place, Some(way), speed, 0.9);
+        }
         self.strikes_fire(of, (at.0, at.1, h), Some(way), (0.05 * force).larger(crate::tuning::flakes::DULL_RING));
-        self.strain(m.x, m.y, (-s.0, -s.1), force);
-        if self.building.weak_at(m.x, m.y).is_none() && self.wall_gives(m.x, m.y) { self.wall_struck(m.x, m.y, m.side as usize, m.along, g + h, force); }
+        self.strain(m.x, m.y, (-s.0, -s.1), V(at.0, at.1, chip.h), force);
+        // A shallow scrape spends the same reduced share of work on cracking the stone.
+        if !weak && !yard && !(stone && of == Stuff::Gem && cuts_grains) && self.wall_gives(m.x, m.y) { self.wall_struck(m.x, m.y, m.side as usize, m.along, g + h, force * scar.raised(3)); }
+    }
+
+    fn yard_grain_wall(&self, x: i32, y: i32) -> bool {
+        self.floor.walls.plots.get((y * self.floor.w + x) as usize).is_some_and(|p| p.way == crate::tuning::bond::MEGALITHIC)
+            && self.wall_gives(x, y)
+    }
+
+    pub(crate) fn grain_wall(&self, x: i32, y: i32) -> bool {
+        self.floor.inside(x, y) && (self.building.weak_at(x, y).is_some() && !self.floor.is_land()
+            || self.floor.built_in(x, y).is_some() && self.wall_gives(x, y)
+            || self.floor.foothill_face(x, y).is_some_and(|(out, ..)| {
+                let (a, b) = (x as f32 + 0.5 + out.0 as f32, y as f32 + 0.5 + out.1 as f32);
+                !self.watery(a, b) && self.pools.at(a, b).is_none_or(|(of, _)| gem_matter::bank::rests(of).is_some())
+            }))
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn loosen_wall_grains(&mut self, x: i32, y: i32, chip: Chip, (face, rgb): (gem_matter::Stuff, [u8; 3]), at: (f32, f32, f32), way: f32, speed: f32) {
+        if chip.r <= 0. { return; }
+        let mut counts = self.wall_grains(x, y, chip);
+        let gems = std::mem::take(&mut counts[Stuff::Gem as usize]);
+        if gems > 0 {
+            let colour = if face == Stuff::Gem { rgb } else { crate::flakes::colour(Stuff::Gem) };
+            let (x, y) = self.within(at.0, at.1);
+            // The cut admitted these grains before any other spoil could take their places.
+            self.wall_chips((Stuff::Gem, colour), gems, (x, y, at.2), way, speed, true);
+        }
+        for (of, n) in gem_matter::Stuff::ALL.into_iter().zip(counts).filter(|(_, n)| *n > 0) {
+            let colour = if of == face { rgb } else { of.rgb().unwrap_or(rgb) };
+            self.wall_yields((of, colour), n as f32 * gem_matter::GRAIN.raised(3), at, way, speed);
+        }
     }
 
     /// So much has come out of a wall, in cubic tiles, and no more or less than that is there now: a few chips fly, and whoever is quick
@@ -208,13 +279,18 @@ impl World {
         let at = { let to = self.within(at.0, at.1); (to.0, to.1, at.2) };
         let n = if self.grains.len() < crate::tuning::ether::GRAINS_MAX / 2 { all.smaller(CHIPS_FLY) } else { 0 };
         self.pour(into, at.0, at.1, (all - n) as f32 * crate::crumbs::BIT);
+        self.wall_chips((of, rgb), n, at, way, speed, false);
+        n
+    }
+
+    fn wall_chips(&mut self, (of, rgb): (Stuff, [u8; 3]), n: u32, at: (f32, f32, f32), way: f32, speed: f32, keeps: bool) {
         // Dice of its own, by when and where: nothing else falls out differently for it, nor after a save.
         let mut d = Rng::named(self.seed ^ self.time.to_bits().wrapping_mul(0x9e37_79b1) ^ at.0.to_bits().rotate_left(8) ^ at.1.to_bits().rotate_left(16) ^ at.2.to_bits(), "chips");
         for _ in 0..n {
             let (a, v) = (way + d.between(-0.9, 0.9), speed * d.between(0.4, 1.));
-            self.free(crate::ether::Grain::chip(at, crate::ether::Mind::Fly, (a.cosine() * v, a.sine() * v, d.between(0.3, 1.4)), of, rgb));
+            let g = crate::ether::Grain::chip(at, crate::ether::Mind::Fly, (a.cosine() * v, a.sine() * v, d.between(0.3, 1.4)), of, rgb);
+            self.free(if keeps { g.splinter() } else { g });
         }
-        n
     }
 
     /// A blade that found nobody finds the building: a pillar in front of it, or the wall.
@@ -230,7 +306,7 @@ impl World {
         }
         // Who looks down strikes the floor, if that comes before the wall or the door.
         let hole = crate::masonry::ahead(&self.floor, x, y, face, reach);
-        if let Some((tx, ty)) = self.floor_ahead(reach) && hole.is_none_or(|m| (tx - x).hypotenuse(ty - y) < m.far) { return self.floor_dug(tx, ty, damage); }
+        if let Some((tx, ty)) = self.floor_ahead(reach) && hole.is_none_or(|m| (tx - x).hypotenuse(ty - y) < m.far) { return self.floor_hewn(tx, ty, damage); }
         if self.roof_hewn(damage, reach) { return true; }
         if let Some(i) = self.meets_door(x, y, face, reach) {
             if self.player.blade_lit_until > self.time { let far = nav::ray(&self.floor, x, y, face, reach) + 0.1; self.ignite_by(x + face.cosine() * far, y + face.sine() * far, 0., crate::blame::Spark::You); }
@@ -242,11 +318,28 @@ impl World {
         let h = (EYE_H - 0.1 + self.sim.pitch.tangent() * m.far).clamp(0.1, 2.4);
         let (hx, hy) = (x + face.cosine() * (m.far - 0.05), y + face.sine() * (m.far - 0.05));
         // How deep it goes is for what the wall is made of; what the blow itself meets is the grain there, and that may be mortar.
-        let of = self.floor.walls.at(m.x, m.y).map_or_else(|| self.floor.faced((m.y * self.floor.w + m.x) as usize), |w| w.of);
         let met = self.floor.shows_at(hx, hy, self.floor.ground_at(hx, hy) + h, SIDES[m.side as usize]);
-        // What is cracked already asks for no point.
-        let goes = if self.building.weak_at(m.x, m.y).is_some() { self.digs_into(of).larger(1.) } else { self.digs_into(of) };
-        self.mar(m, h, damage as f32 * goes);
+        let i = (m.y * self.floor.w + m.x) as usize;
+        let of = if self.floor.rock_wall(i) || self.floor.foothill_face(m.x, m.y).is_some() { met }
+            else { self.floor.walls.at(m.x, m.y).map_or_else(|| self.floor.faced(i), |w| w.of) };
+        let mut goes = self.digs_into(of);
+        let cracked = self.building.weak_at(m.x, m.y).is_some() || self.yard_grain_wall(m.x, m.y);
+        if cracked { goes = goes.larger(1.); }
+        let mut cuts_grains = false;
+        if !self.sim.fist && self.grain_wall(m.x, m.y) {
+            use gem_matter::breaks::Breaks;
+            let force = self.sim.force.unwrap_or_else(|| self.wields());
+            let how = if cracked { of } else { met }.breaks();
+            let brittle = matches!(how, Breaks::Blocks | Breaks::Shatters);
+            let crushes = brittle && force.blunt >= force.edge + force.point;
+            cuts_grains = crushes || brittle && self.digs() > 0. || how == Breaks::Splinters && force.edge > force.blunt || how == Breaks::Gives;
+            if cracked && crushes {
+                let (dx, dy) = SIDES[m.side as usize];
+                let into = (dx as f32 * face.cosine() + dy as f32 * face.sine()).abs();
+                goes += (CRACK_CRUSH * force.heft().sqrt() * into).smaller(1.);
+            }
+        }
+        self.wall_impact(m, h, damage as f32 * goes, cuts_grains);
         self.codex_saw(met, crate::codex::Trait::Blade, hx, hy);
         // Stone all the way: nothing is harder on an edge.
         if let Some(e) = &mut self.sim.edge { e.1 = 1.; }
@@ -257,8 +350,9 @@ impl World {
     }
 
     /// A blast takes a bite out of every wall that it can see.
-    pub(crate) fn blast(&mut self, push: &Shove) {
+    pub(crate) fn blast(&mut self, push: &Shove, height: f32) {
         let ((x, y), radius) = (push.at, push.reach());
+        let at = V(x, y, height);
         let (tx, ty, r) = (x.floor() as i32, y.floor() as i32, radius.ceil() as i32);
         let mut hit = vec![];
         for by in ty - r..=ty + r { for bx in tx - r..=tx + r { if is_wall(&self.floor, bx, by) { for (k, s) in SIDES.iter().enumerate() {
@@ -272,21 +366,29 @@ impl World {
                 let (along, up, k) = { let r = self.rng(); (r.between(0.05, 0.95), r.between(0.05, 0.5 + 1.3 * near), r.between(0.5, 1.)) };
                 let s = SIDES[side as usize];
                 let g = self.floor.ground_at((bx + s.0) as f32 + 0.5, (by + s.1) as f32 + 0.5);
-                let out = self.building.mark(bx, by, Chip { side, along, h: g + up, r: (CHIP * (BLAST * near * k).cube_root()).smaller(CHIP_MOST) });
+                let chip = Chip { side, along, h: g + up, r: (CHIP * (BLAST * near * k).cube_root()).smaller(CHIP_MOST) };
                 let at = if s.0 != 0 { (bx as f32 + 0.5 + s.0 as f32 * 0.53, by as f32 + along) } else { (bx as f32 + along, by as f32 + 0.5 + s.1 as f32 * 0.53) };
                 let of = self.wall_of(at.0, at.1, up, s);
-                self.wall_yields(of, out, (at.0, at.1, up), (s.1 as f32).arctangent2(s.0 as f32), 2.);
+                let way = (s.1 as f32).arctangent2(s.0 as f32);
+                let at = (at.0, at.1, up);
+                if self.grain_wall(bx, by) {
+                    if crate::crumbs::settles_as(of.0).is_some() { self.loosen_wall_grains(bx, by, chip, of, at, way, 2.); }
+                } else if !self.floor.cave_rock_face(bx, by, s) {
+                    let out = self.building.mark(bx, by, chip);
+                    self.wall_yields(of, out, at, way, 2.);
+                }
             }
             let s = SIDES[side as usize];
-            self.strain(bx, by, (-s.0, -s.1), BLAST * near);
+            self.strain(bx, by, (-s.0, -s.1), at, BLAST * near);
         }
         let mut blown = vec![];
-        for (bx, by, ..) in all { if !blown.contains(&(bx, by)) && self.building.weak_at(bx, by).is_none() && self.wall_gives(bx, by) { blown.push((bx, by)); self.wall_blown(bx, by, x, y, radius); } }
+        let mut struck = gem_matter::same::Seen::new();
+        for (bx, by, ..) in all { if !blown.contains(&(bx, by)) && self.building.weak_at(bx, by).is_none() && self.wall_gives(bx, by) { blown.push((bx, by)); self.wall_blown(bx, by, x, y, radius, &mut struck); } }
     }
 
     /// A wall that is cracked through takes harm, and comes down when it has had enough; what is over goes `on` into the
     /// next. Sound stone does not care.
-    pub(crate) fn strain(&mut self, x: i32, y: i32, on: (i32, i32), force: f32) {
+    pub(crate) fn strain(&mut self, x: i32, y: i32, on: (i32, i32), at: V, force: f32) {
         self.raps(x, y);
         self.support_shaken((y * self.floor.w + x) as usize, force);
         let Some(k) = self.building.weak.iter().position(|w| (w.x, w.y) == (x, y)) else { return };
@@ -303,9 +405,9 @@ impl World {
         self.emit(Ev::WallFall, cx, cy, 0.);
         self.noise(cx, cy, FALL_HEARD, true);
         self.rain(cx, cy, 0.45, w.ground + DOOR_H, WALL_CRUMBS / 3);
-        if self.floor.is_land() { self.floor.add_thing(ThingKind::Rubble, cx, cy, w.room.max(0) as usize); } else { self.wall_bursts(x, y, on); }
+        if self.floor.is_land() { self.floor.add_thing(ThingKind::Rubble, cx, cy, w.room.max(0) as usize); } else { self.wall_bursts(x, y, on, at, force); }
         self.hollow_opens(x, y);
-        if w.left < 0. { self.strain(x + on.0, y + on.1, on, -w.left); }
+        if w.left < 0. { self.strain(x + on.0, y + on.1, on, at, -w.left); }
     }
 
     /// Something that held up roof does not any more. The stone on its head comes down with it, and the rest of the roof has
@@ -324,7 +426,7 @@ impl World {
     }
 
     /// What is on its way down trickles first, and then is there.
-    pub(crate) fn building_step(&mut self) {
+    pub(crate) fn building_step(&mut self, nearby: crate::links::NearbyFloors<'_>) {
         if self.building.falls.is_empty() { return; }
         let mut room = 2;
         for mut f in std::mem::take(&mut self.building.falls) {
@@ -339,7 +441,7 @@ impl World {
                 // The rest may have come to bear it after all.
                 if !self.bay_goes(tile) { self.bay_holds(&f, tile); continue; }
                 // So many a step, however many were to come down in it.
-                if room > 0 { room -= 1; self.bay_looses(&f, tile); (f.loose, f.at) = (true, self.time + LOOSENS); }
+                if room > 0 { room -= 1; self.bay_looses(tile, nearby); (f.loose, f.at) = (true, self.time + LOOSENS); }
             } else if !f.loose && (self.sim.beat + tile as u32).is_multiple_of(5) { self.rain(f.x, f.y, 0.5, self.floor.ceil[tile], 1); }
             self.building.falls.push(f);
         }
@@ -354,12 +456,160 @@ impl World {
             let (a, d, h, out, k) = { let g = self.rng(); (g.between(-std::f32::consts::PI, std::f32::consts::PI), g.unit().sqrt() * r, g.unit(), g.between(0.2, 1.6), g.between(0.55, 1.1)) };
             let to = (x + a.cosine() * d, y + a.sine() * d);
             if !self.floor.tile(to.0, to.1).open() { continue; }
-            // Where it is shown as it was laid, it comes down of the stuff and in the colours that were seen there, or lay behind them; `k` is how much of the light it takes.
+            // It comes down of the stuff and in the colours that were seen there, or lay behind them; `k` is how much of the light it takes.
             let look = self.floor.look_at(lay::Side::Ceiling, to.0, to.1);
             let was = if roof { lay::flat(lay::Side::Ceiling, look, to.0, to.1, 0) } else { lay::page(look, lay::Deep::Core).at((to.0 / GRAIN) as i32, (h * top / GRAIN) as i32) };
-            let stuff = if lay::laid(look) { was.stuff() } else { self.floor.faced(self.floor.idx(to.0, to.1)) };
-            let rgb = if lay::laid(look) { was.rgb.map(|c| c as f32) } else { stuff.rgb().filter(|_| stuff != Stuff::Stone).map_or([118., 108., 100.], |c| c.map(|c| c as f32)) }.map(|c: f32| (c * k) as u8);
+            let stuff = was.stuff();
+            let rgb = was.rgb.map(|c| (c as f32 * k) as u8);
             self.free(crate::ether::Grain::dust(to.0, to.1, (h * top).larger(0.05), (a.cosine() * out, a.sine() * out, 0.), stuff, rgb));
         }
     }
+}
+
+#[test]
+fn a_heavy_head_damages_the_real_blocks_of_a_cracked_wall() {
+    use crate::data::Weapon;
+    use gem_matter::breaks::Breaks;
+    let (mut w, weak, side) = (0..12).find_map(|seed| {
+        let w = World::lab_weak(seed);
+        let f = &w.floor;
+        let k = *w.building.weak.first()?;
+        let i = (k.y * f.w + k.x) as usize;
+        let side = SIDES.into_iter().find(|&(dx, dy)| {
+            let j = ((k.y + dy) * f.w + k.x + dx) as usize;
+            f.tiles[j].open() && f.flags[j] & SOLID == 0
+        })?;
+        matches!(f.faced(i).breaks(), Breaks::Blocks | Breaks::Shatters).then_some((w, k, side))
+    }).expect("a generated brittle wall with a crack");
+    w.lab_stand(weak.x as f32 + 0.5 + side.0 as f32, weak.y as f32 + 0.5 + side.1 as f32);
+    w.player.face = (-side.1 as f32).arctangent2(-side.0 as f32);
+    let hit = |mut w: World, weapon| {
+        if !w.player.weapons.contains(&weapon) { w.player.weapons.push(weapon); }
+        w.equip(weapon);
+        assert!(w.hew(1, 1.5, false));
+        w
+    };
+    let blade = hit(w.clone(), Weapon::Sword);
+    let hammer = hit(w, Weapon::Maul);
+    let left = |w: &World| w.building.weak_at(weak.x, weak.y).unwrap().left;
+    assert!(left(&hammer) < left(&blade), "the heavier contact transfers more of the same swing into the crack");
+    let sound = |w: &World| w.floor.walls.of.iter().flat_map(|wall| wall.blocks.iter()).map(|b| b.sound()).collect::<Vec<_>>();
+    let struck = sound(&hammer);
+    assert!(struck.iter().any(|&s| s < 1.), "the force reaches actual masonry");
+    let back = World::save_unpack(&hammer.save_pack()).0.expect("the cracked wall saves");
+    assert_eq!(sound(&back), struck);
+}
+
+#[test]
+fn a_cracked_wall_loses_grains_before_it_loses_a_block() {
+    use crate::data::Weapon;
+    use gem_matter::{GRAIN, breaks::Breaks};
+    let (mut w, at, m) = (0..20).find_map(|seed| {
+        let w = World::lab_weak(seed);
+        let k = *w.building.weak.first()?;
+        let f = &w.floor;
+        if !matches!(f.faced((k.y * f.w + k.x) as usize).breaks(), Breaks::Blocks | Breaks::Shatters) { return None; }
+        SIDES.into_iter().enumerate().find_map(|(side, (dx, dy))| {
+            let (x, y) = (k.x as f32 + 0.5 + dx as f32, k.y as f32 + 0.5 + dy as f32);
+            if !f.tile(x, y).open() || f.flags[f.idx(x, y)] & SOLID != 0 { return None; }
+            let at = [k.x as f32 + 0.5 + dx as f32 * (0.5 - GRAIN / 2.), k.y as f32 + 0.5 + dy as f32 * (0.5 - GRAIN / 2.), f.ground_at(x, y) + EYE_H - 0.1];
+            f.stands_at(at)?;
+            Some((at, Meets { x: k.x, y: k.y, side: side as u8, along: 0.5, far: 0.5 }))
+        }).map(|(at, m)| (w, at, m))
+    }).expect("a generated brittle crack");
+    let (dx, dy) = SIDES[m.side as usize];
+    w.lab_stand(m.x as f32 + 0.5 + dx as f32, m.y as f32 + 0.5 + dy as f32);
+    w.player.face = (-dy as f32).arctangent2(-dx as f32);
+    w.player.weapons.push(Weapon::Maul);
+    w.equip(Weapon::Maul);
+    let (piece, _) = w.floor.stands_at(at).unwrap();
+    let near = [at[0], at[1], at[2] + GRAIN * 5.];
+    let neighbour = w.floor.stands_at(near).expect("stone beside the cut").0;
+    assert!(w.hew(1, 1.5, false));
+    assert!(w.building.weak_at(m.x, m.y).is_some(), "the wall still stands");
+    assert!(w.floor.stands_at(at).is_none(), "the struck grain is now empty");
+    assert_eq!(w.floor.stands_at(near).unwrap().0.id, neighbour.id, "nearby grains stay put");
+    let cut = w.floor.stands_in(at.map(|p| p - GRAIN / 4.), at.map(|p| p + GRAIN / 4.), false);
+    assert!(cut.at(at).is_none(), "the volume survey sees the same empty grain");
+    assert!(w.grains.iter().any(|g| g.stuff == piece.of), "the missing material came out of the wall");
+    let back = World::save_unpack(&w.save_pack()).0.expect("the edited grains save");
+    assert!(back.floor.stands_at(at).is_none());
+    assert_eq!(back.floor.stands_at(near).unwrap().0.id, neighbour.id);
+}
+
+#[test]
+fn a_pick_chips_a_generated_foothill_cave_and_keeps_the_cliff_cap() {
+    use gem_matter::{GRAIN, breaks::Breaks};
+    let (mut w, x, y, out, stair) = [crate::land::LAND, 5, 13, 34, 89].into_iter().find_map(|seed| {
+        let w = World::above_with(seed, crate::Delver::ALL[0], 7);
+        let f = &w.floor;
+        let stair = f.things.iter().find(|t| t.kind == ThingKind::Stairs && t.n == 1)?;
+        let approach = f.steps(f.start);
+        let from_stair = f.steps((stair.x, stair.y));
+        let stair = f.idx(stair.x, stair.y);
+        let found = (1..f.h - 1).find_map(|y| (1..f.w - 1).find_map(|x| {
+            let (out, _, _) = f.foothill_face(x, y)?;
+            let front = ((y + out.1) * f.w + x + out.0) as usize;
+            if approach[front] == u16::MAX || from_stair[front] == u16::MAX || !w.grain_wall(x, y) { return None; }
+            let at = (x as f32 + 0.5 + out.0 as f32, y as f32 + 0.5 + out.1 as f32);
+            let z = f.ground_at(at.0, at.1) + EYE_H - 0.1;
+            let of = f.rock_at(x as f32 + 0.5 + out.0 as f32 * 0.45, y as f32 + 0.5 + out.1 as f32 * 0.45, z);
+            matches!(of.breaks(), Breaks::Blocks | Breaks::Shatters).then_some((x, y, out))
+        }))?;
+        Some((w, found.0, found.1, found.2, stair))
+    }).expect("a dry, reachable gallery cut into brittle rock");
+    let (a, b) = (x as f32 + 0.5, y as f32 + 0.5);
+    let at = (a + out.0 as f32, b + out.1 as f32);
+    let tile = w.floor.idx(a, b);
+    let front = w.floor.idx(at.0, at.1);
+    let original = w.floor.clone();
+    assert!(original.built_in(x, y).is_none());
+    w.sets_down(at.0, at.1);
+    w.lab_pick();
+    let input = crate::Input { aim: Some((-out.1 as f32).arctangent2(-out.0 as f32)), ..Default::default() };
+    let cut = |w: &World| w.floor.walls.removed_grains().find(|g| g[0].div_euclid(crate::bond::TILE) == x
+        && g[1].div_euclid(crate::bond::TILE) == y).map(|g| g.map(|v| (v as f32 + 0.5) * GRAIN));
+    for _ in 0..8 {
+        if cut(&w).is_some() { break; }
+        w.step(&crate::Input { attack: true, ..input });
+        for _ in 0..60 { w.step(&input); }
+    }
+
+    let missing = cut(&w).expect("a swing of the pick removed a physical grain");
+    assert!(original.stands_at(missing).is_some());
+    let backing = [a, b, missing[2]];
+    let cover = [a, b, original.ceil[front] + 0.5];
+    let check = |w: &World| {
+        assert!(w.floor.stands_at(missing).is_none());
+        assert!(w.floor.stands_at(backing).is_some());
+        assert!(w.floor.stands_at(cover).is_some());
+        assert_eq!((w.floor.ceil[tile], w.floor.ceil[front], w.floor.over[front]),
+            (original.ceil[tile], original.ceil[front], original.over[front]));
+        assert_eq!(w.floor.tiles[tile], Tile::Wall);
+        assert!(w.floor.steps(at)[stair] < u16::MAX);
+    };
+    check(&w);
+    let back = World::resume(&w.save_exact()).expect("exact save keeps a foothill cave cut");
+    check(&back);
+}
+
+#[test]
+fn the_courtyard_masonry_chips_locally() {
+    use crate::data::Weapon;
+    use gem_matter::GRAIN;
+    let mut w = World::lab_land(crate::land::LAND);
+    let (x, y) = (47, 48);
+    assert!(w.yard_grain_wall(x, y));
+    w.lab_stand(48.5, 48.5);
+    w.player.face = std::f32::consts::PI;
+    w.player.weapons.push(Weapon::Maul);
+    w.equip(Weapon::Maul);
+    let h = w.floor.ground_at(48.5, 48.5) + EYE_H - 0.1;
+    let hit = [48. - GRAIN * 0.5, 48.5, h];
+    let deep = [48. - GRAIN * 6.5, 48.5, h];
+    let before = w.floor.stands_at(deep).unwrap().0.id;
+    assert!(w.floor.stands_at(hit).is_some());
+    assert!(w.hew(1, 1.5, false));
+    assert!(w.floor.stands_at(hit).is_none());
+    assert_eq!(w.floor.stands_at(deep).unwrap().0.id, before);
 }

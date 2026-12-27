@@ -19,13 +19,14 @@ crate::pack::pack_on!(Leaf on floor { door, lit } body { body: hung(floor, door)
 fn hung(f: &Floor, door: &usize) -> Option<Figure> { f.doors.get(*door).filter(|d| d.room < f.rooms.len()).map(|d| figure(f, d)) }
 
 /// What fills this doorway.
-pub fn figure(f: &Floor, d: &Door) -> Figure { if d.kind == DoorKind::Vault { Figure::DoorVault } else { Figure::DoorTimber.look(f.rooms[d.room].biome as usize) } }
+pub fn figure(f: &Floor, d: &Door) -> Figure { if crate::gullet::living(f, d) { return Figure::DoorFlesh; } if d.kind == DoorKind::Vault { Figure::DoorVault } else { Figure::DoorTimber.look(f.rooms[d.room].biome as usize) } }
 #[derive(Clone, Copy, PartialEq, Eq)]
-enum Motion { Swing, Slide, Lift }
+enum Motion { Swing, Slide, Lift, DrawAside }
 
 fn motion(f: Figure) -> Motion {
     match f {
         Figure::DoorTimber | Figure::DoorMoss | Figure::DoorStone => Motion::Swing,
+        Figure::DoorFlesh => Motion::DrawAside,
         Figure::DoorCistern => Motion::Lift,
         _ => Motion::Slide,
     }
@@ -49,6 +50,7 @@ pub fn placement(f: &Floor, d: &Door, open: f32) -> (V, f32) {
         }
         Motion::Slide => (at + side * (open * DOOR_SLIDES), face),
         Motion::Lift => (at + V(0., 0., open * DOOR_LIFTS), face),
+        Motion::DrawAside => (at, face),
     }
 }
 
@@ -59,7 +61,8 @@ pub fn hang_at(f: &Floor, d: &Door, open: f32, parts: &mut Vec<Part>) -> Figure 
     let of = figure(f, d);
     let (at, face) = placement(f, d, open);
     let turn = yaw(face);
-    pose(of, Act::Idle, 0., parts);
+    let aside = if of == Figure::DoorFlesh { open } else { 0. };
+    pose(of, if aside > 0. { Act::Open } else { Act::Idle }, aside, parts);
     for q in parts { *q = Part { at: turn.go(q.at) + at, turn: turn.then(q.turn) }; }
     of
 }
@@ -72,6 +75,9 @@ impl World {
     pub(crate) fn meets_door(&self, x: f32, y: f32, angle: f32, reach: f32) -> Option<usize> {
         let far = nav::ray(&self.floor, x, y, angle, reach);
         if far >= reach { return None; }
+        self.door_at_hit(x, y, angle, far)
+    }
+    pub(crate) fn door_at_hit(&self, x: f32, y: f32, angle: f32, far: f32) -> Option<usize> {
         let k = self.floor.door_at[self.floor.idx(x + angle.cosine() * (far + 0.01), y + angle.sine() * (far + 0.01))];
         (k >= 0 && plain(&self.floor.doors[k as usize])).then_some(k as usize)
     }

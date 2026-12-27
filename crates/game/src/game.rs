@@ -45,7 +45,8 @@ pub struct Game {
     #[cfg(not(target_arch = "wasm32"))] pub(crate) trace: Option<Box<crate::trace::Trace>>,
     pub world: Option<World>, pub ui: Ui, pub out: UiFrame, pub settings: Settings, pub records: Records, pub paused: bool,
     /// Everything that happened in this frame's steps.
-    pub events: Vec<Event>, pub asks: Vec<Ask>, /// How far between the last two steps this frame falls.
+    pub events: Vec<Event>, /// What is only heard, out of a hole.
+    pub far: Vec<Event>, pub asks: Vec<Ask>, /// How far between the last two steps this frame falls.
     pub alpha: f32, pub view: View, /// Plays by itself when set.
     pub bot: Option<Bot>, /// What the others of a party do, from the second seat on. It is done again in every step until it is changed, a press once.
     pub others: Vec<Input>,
@@ -56,7 +57,8 @@ pub struct Game {
     due: bool, since: f32, no_room: bool, /// The run being written down, a little in every picture.
     writes: Option<Writing>, /// Only tests: the run is kept as it stands, whatever `tuning::save::EXACT` says.
     exact: bool, /// A run begins in the yard above and not on the first floor. The shell sets it.
-    pub hub: bool, home: gem_core::home::Home, dives: u32, /// Gems of this run, as of the last frame.
+    pub hub: bool, /// Floors break open onto what lies under them, in runs begun from now on.
+    pub breaks: bool, home: gem_core::home::Home, dives: u32, /// Gems of this run, as of the last frame.
     taken: i32, pub(crate) lab: bool, /// The inspector, and everything of the lab's.
     pub tools: Tools,
     /// Who listens to those who have words, for the player; and how many lines of theirs are in the records.
@@ -94,10 +96,10 @@ impl Game {
         Game {
             #[cfg(feature = "diagnostics")] evidence: Default::default(),
             #[cfg(not(target_arch = "wasm32"))] party: None, #[cfg(not(target_arch = "wasm32"))] parting: None,
-            world: None, ui, out: UiFrame::default(), settings, records: Records::from_text(&store.get("records")), paused: false, events: vec![], asks: vec![], alpha: 1., view: View::default(), bot: None,
+            world: None, ui, out: UiFrame::default(), settings, records: Records::from_text(&store.get("records")), paused: false, events: vec![], far: vec![], asks: vec![], alpha: 1., view: View::default(), bot: None,
             #[cfg(not(target_arch = "wasm32"))]
             trace: None,
-            home: gem_core::home::Home::from_text(&store.get("above")), store, saved, time: 0., owed: 0., held: 0., pending: Input::default(), over: false, due: false, since: 0., no_room: false, writes: None, exact: false, hub: false, signs: 0, begins: None, dives: 0, taken: 0, lab: false, tools: Tools::default(),
+            home: gem_core::home::Home::from_text(&store.get("above")), store, saved, time: 0., owed: 0., held: 0., pending: Input::default(), over: false, due: false, since: 0., no_room: false, writes: None, exact: false, hub: false, breaks: false, signs: 0, begins: None, dives: 0, taken: 0, lab: false, tools: Tools::default(),
             waiting: None, taping: false, tape: None, day: None, ears: None, spoken: 0, yard_voice: Default::default(), step, below, others: vec![],
         }
     }
@@ -115,6 +117,7 @@ impl Game {
         let start = if !typed { Start::Knowing { seed, delver, open: self.hub.then_some(self.records.open), known: self.records.odd.clone() } } else if self.hub { Start::Above { seed, delver, open: self.records.open } } else { Start::New { seed, delver } };
         let mut w = start.world_as(self.home.clone(), Shown::of(&self.records)).expect("a run that is begun has nothing to misread");
         w.set_stays(gem_core::tuning::places::STAY);
+        w.set_breaks(self.breaks);
         self.enter(w);
         self.roll(start);
     }
@@ -178,7 +181,8 @@ impl Game {
     }
     /// A lab with something in it that a stranger has made.
     pub fn visit(&mut self, w: World) { self.lab_with(w); }
-    pub(crate) fn lab_with(&mut self, w: World) {
+    /// Goes on in that world as in the lab, whatever it is.
+    pub fn lab_with(&mut self, w: World) {
         self.lab = true;
         self.enter(w);
     }
@@ -270,6 +274,7 @@ impl Game {
         #[cfg(feature = "diagnostics")] self.evidence.begin();
         self.time += dt;
         self.events.clear();
+        self.far.clear();
         self.asks.clear();
         #[cfg(not(target_arch = "wasm32"))]
         self.party_lingers(dt);
@@ -435,8 +440,8 @@ impl Game {
             if fitting && (w.phase != Phase::Play || p.bench == 6 && !w.bite_pending()) { self.paused = false; }
             if let Some(e) = &mut self.ears { e.step(w); }
             self.since += DT;
-            // A new floor starts looking where its first room opens.
-            if floor != w.floor.place { *view = View { yaw: w.player.face, pitch: 0. }; }
+            // A new floor starts looking where its first room opens; through a hole one goes with one's eyes where they were.
+            if floor != w.floor.place && !w.links().joins(floor, w.floor.place) { *view = View { yaw: w.player.face, pitch: 0. }; }
             if self.bot.is_some() {
                 *view = follow(*view, w.player.face);
             }
@@ -446,6 +451,7 @@ impl Game {
             for e in &w.events {
                 self.held = self.held.max(match e.kind { Ev::Kill | Ev::Hurt => 0.07, Ev::Hit if e.n > 0. => 0.035, Ev::Boom | Ev::BossDead => 0.09, _ => 0. });
             }
+            self.far.extend(w.heard_through());
             self.events.append(&mut w.events);
             if let Some(e) = &self.ears { self.events.extend(voiced(e)); }
         }
@@ -541,7 +547,7 @@ impl Game {
                 let fitting = (20..=30).contains(&n) && w.depth == 0 && w.outfitter();
                 if matches!(n, 5 | 7 | 8 | 15 | 16) || fitting { self.paused = false; }
                 if fitting && !self.settings.calm {
-                    let (x, y) = gem_core::land::FITTING;
+                    let (x, y) = w.floor.fitting_counter();
                     let (dx, dy) = (x - w.player.x, y - w.player.y);
                     self.view = View { yaw: dy.atan2(dx), pitch: (-0.12f32).atan2(dx.hypot(dy)) };
                 }
@@ -757,7 +763,8 @@ mod tests {
     fn the_courtyard_inventory_key_opens_the_outfitter() {
         let mut g = Game::new(&gem_art::Atlas::load(), Store::Nowhere);
         let mut w = World::above(5, Delver::ALL[0]);
-        w.lab_stand(54.1, 53.1);
+        let (x, y) = w.floor.fitting_stand();
+        w.lab_stand(x + 1.6, y);
         assert!(w.outfitter());
         g.world = Some(w);
         let inventory = Input { bag: true, ..Default::default() };
@@ -826,8 +833,9 @@ mod tests {
     fn speaking_to_marek_opens_his_offers_and_accepting_reveals_gear() {
         let mut g = Game::new(&gem_art::Atlas::load(), Store::Nowhere);
         let mut w = World::above(5, Delver::Vagrant);
-        w.lab_stand(54.1, 53.1);
-        let (x, y) = gem_core::land::FITTER;
+        let (x, y) = w.floor.fitting_stand();
+        let counter = w.floor.fitting_counter();
+        w.lab_stand(x + 1.6, y);
         g.view = View { yaw: (y - w.player.y).atan2(x - w.player.x), pitch: 0. };
         w.step(&Input { aim: Some(g.view.yaw), ..Default::default() });
         g.world = Some(w);
@@ -841,7 +849,7 @@ mod tests {
         g.act(Action::Bench(25));
         g.frame(1. / 60., &hands(Input::default(), (0., 0.)));
         assert_eq!(g.world.as_ref().unwrap().player.weapon, Weapon::Spear);
-        assert!(g.events.iter().any(|e| e.kind == Ev::Outfit && (e.x, e.y) == gem_core::land::FITTING));
+        assert!(g.events.iter().any(|e| e.kind == Ev::Outfit && (e.x, e.y) == counter));
         assert!(!g.paused);
         assert_eq!(g.yard_voice.subtitle(g.world.as_ref().unwrap(), f64::from(g.time)).unwrap().text, gem_core::folk::voice::FITTED);
     }
@@ -1581,6 +1589,89 @@ mod tests {
             let held: u32 = tape.entries.iter().map(|e| match e { gem_core::tape::Entry::Steps { n, given, .. } if given.input().attack => *n, _ => 0 }).sum();
             assert_eq!((tape.steps(), held), (60, 24), "{hz} fps");
         }
+    }
+    /// Through a hole from one place into the next at any rate: the same step, the same save and the same tape, and in no picture are the eyes
+    /// anywhere but on the way down. `struck`: a blow lands in every step on the way through, so that the world is held in the very step.
+    #[test]
+    fn one_falls_through_a_hole_alike_at_any_rate() {
+        use gem_core::map::ThingKind;
+        let atlas = gem_art::Atlas::load();
+        // The first run says what is steered in each of its steps, and so how many there are; every other one steers the same in the same step.
+        let run = |hz: usize, struck: bool, steered: Option<&[Input]>| {
+            let mut g = Game::new(&atlas, Store::Nowhere);
+            let mut said: Vec<Input> = vec![];
+            g.record(true);
+            g.start(Delver::ALL[0], Some(TAPED));
+            assert_eq!(steps(&mut g, 0., Input::default()), 0);
+            // Off the edge of a step, so that rounding does not say how many steps a picture has.
+            assert_eq!(steps(&mut g, 0.4 * DT, Input::default()), 0);
+            // A real first floor, two steps in front of its thin ground.
+            let w = World::lab_breaks(0);
+            let (up, look) = (w.floor.place, View { yaw: w.player.face, pitch: -0.3 });
+            (g.world, g.view) = (Some(w), look);
+            let pose = |g: &Game| {
+                let (w, a) = (g.world.as_ref().unwrap(), g.alpha);
+                let p = &w.player;
+                w.links().lie(w.floor.place).world_of([p.px + (p.x - p.px) * a, p.py + (p.y - p.py) * a, p.pz + (p.z - p.pz) * a])
+            };
+            let (mut tick, mut most, mut crossed, mut last, mut held, mut input, mut fast) = (0, 0, None, None::<[f32; 3]>, 0, Input::default(), 0f32);
+            loop {
+                let w = g.world.as_mut().unwrap();
+                // To where the floor is thin, thought over eight times a second.
+                if let Some(all) = steered { input = all[tick as usize]; } else if tick % 8 == 0 {
+                    let p = &w.player;
+                    let to = w.floor.things.iter().filter(|t| t.kind == ThingKind::Slab && !t.gone).map(|t| (t.x - p.x, t.y - p.y)).min_by(|a, b| a.0.hypot(a.1).total_cmp(&b.0.hypot(b.1)));
+                    let to = if w.floor.place != up { None } else { w.links().holes.first().map(|h| { let q = w.links().lie(up).under(h.x, h.y); (q.0 as f32 + 0.5 - p.x, q.1 as f32 + 0.5 - p.y) }).or(to) };
+                    let ((s, c), (x, y)) = (g.view.yaw.sin_cos(), to.filter(|t| t.0.hypot(t.1) > 0.15).map_or((0., 0.), |t| { let far = t.0.hypot(t.1); (t.0 / far * 0.3, t.1 / far * 0.3) }));
+                    input = Input { mx: -s * x + c * y, my: -c * x - s * y, ..Input::default() };
+                }
+                // A picture of two steps cannot steer two ways, nor end between them: that one is as short as a step.
+                let next = steered.map(|all| all.get(tick as usize + 1).is_some_and(|n| (n.mx, n.my) == (input.mx, input.my)));
+                let dt = if next == Some(false) { DT.min(1. / hz as f32) } else { 1. / hz as f32 };
+                if struck && crossed.is_none() && w.player.vz < -1. { w.events.push(Event { kind: Ev::Hurt, ..Event::default() }); }
+                let n = steps(&mut g, dt, input);
+                let before = tick;
+                tick += n;
+                most = most.max(n);
+                said.resize(tick as usize, input);
+                let w = g.world.as_ref().unwrap();
+                assert_eq!(w.phase, Phase::Play, "no card");
+                if crossed.is_none() && w.floor.place != up {
+                    crossed = Some(before + 1..=tick);
+                    assert_eq!((g.view.yaw, g.view.pitch), (look.yaw, look.pitch), "one looks where one looked");
+                    if struck { assert!(g.held > 0. && g.alpha == 1., "{hz}: the world is held where it was struck"); }
+                }
+                if n == 0 && g.held > 0. { held += 1; }
+                let (at, v) = (pose(&g), &g.world.as_ref().unwrap().player);
+                // As fast as now or in the picture before: where one lands one stands still at once.
+                let now = v.vx.hypot(v.vy) + v.vz.abs().max(6.);
+                if let Some(l) = last {
+                    // No faster than one falls, and a step of what is not yet drawn.
+                    let (went, may) = ((0..3).map(|k| (at[k] - l[k]).powi(2)).sum::<f32>().sqrt(), now.max(fast) * (1. / hz as f32 + DT));
+                    assert!(went <= may + 0.02, "{hz} a second, step {tick}: {went} of {may}, from {l:?} to {at:?}");
+                }
+                (last, fast) = (Some(at), now);
+                // A second after it.
+                if steered.map_or(crossed.as_ref().is_some_and(|c| tick >= c.end() + 60), |all| tick as usize >= all.len()) { break; }
+                assert!(tick < 60 * 40, "{hz}: nobody fell");
+            }
+            assert!(!struck || held > 0, "{hz}: nothing held it");
+            assert_eq!(most, if hz == 30 { 2 } else { 1 }, "steps in a picture");
+            let save = g.world.as_ref().unwrap().save_exact();
+            (crossed.unwrap(), gem_core::tape::sums(g.world.as_ref().unwrap()), save, g.tape().unwrap().to_text(), said)
+        };
+        let is = run(60, false, None);
+        let step = *is.0.end();
+        println!("through in step {step}, a save of {} letters", is.2.chars().count());
+        assert!(!is.2.is_empty(), "there is something to go back to");
+        for hz in [30, 60, 144, 240] {
+            let o = run(hz, false, Some(&is.4));
+            assert!(o.0.contains(&step) && (hz == 30 || o.0.count() == 1), "through in step {step} at 60, and not at {hz}");
+            assert_eq!(o.1, is.1, "{hz}");
+            assert!(o.2 == is.2 && o.3 == is.3, "{hz}: another save or tape");
+        }
+        // A blow is not part of the rules: the run is the same with it.
+        for hz in [60, 144, 240] { let o = run(hz, true, Some(&is.4)); assert!((&o.0, &o.1, &o.3) == (&is.0, &is.1, &is.3), "struck at {hz}"); }
     }
     /// The same fight takes as long at fifteen frames a second as at sixty, blows and all.
     #[test]

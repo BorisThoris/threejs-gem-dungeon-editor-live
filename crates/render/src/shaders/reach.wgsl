@@ -40,7 +40,7 @@ fn foot_here(t: vec2i) -> f32 { if (HEIGHTS) { return high(t, 0).x; } return til
 /// furniture. `most`: see `past`. Returns how much of it gets by, and what the air on its way took: a power of e. `light_goes` in
 /// lightway.rs is the same walk, along upright walls. Written out and not by `cell_at`: most of what a frame costs is spent here.
 /// `&` and `|` where both sides are cheap: `&&` and `||` are a branch each once Direct3D has them.
-fn passes(a: vec3f, b: vec3f, most: f32) -> vec2f {
+fn walks(a: vec3f, b: vec3f, most: f32) -> vec2f {
     let d = b - a;
     let len = max(length(d.xy), 1e-3); let whole = length(d);
     let airy = g.air.x > 0.0; let misty = g.fall.z > 0.0;
@@ -111,6 +111,23 @@ fn passes(a: vec3f, b: vec3f, most: f32) -> vec2f {
 }
 /// What is left of a light so far off, if it is seen no further than to its end beside what light is there already: beside.rs.
 fn running_out(far: f32, ends: f32) -> f32 { return 1.0 - smoothstep(0.65 * ends, ends, far); }
+/// The same for a lamp that may be in another place, seen from here through a hole.
+fn passes(a: vec3f, lamp: vec3f, most: f32) -> vec2f {
+    var b = lamp;
+    // A lamp on the other side of a hole shines through the hole and nowhere else. What is in its way over there, this map does not know.
+    if (g.gate.y != 0.0 && (lamp.z - g.gate.x) * g.gate.y > 0.0 && (g.gate.x - a.z) * g.gate.y > 0.0) {
+        b = mix(a, lamp, (g.gate.x - a.z) / (lamp.z - a.z));
+        // The sides of a shaft through rock are crooked, and stand out a little past its tile.
+        b = vec3f(b.xy + clamp(lamp.xy - b.xy, vec2f(-0.15), vec2f(0.15)), b.z);
+        // Whether it is open there: rock is not, nor is ground or a roof that lies between the hole and here.
+        let t = vec2i(floor(b.xy)); let o = tile_at(t);
+        var h = vec2f(o.a * 8.0 - 2.0, o.b * 8.0);
+        if (HEIGHTS) { h = high(t, 0); }
+        if ((o.r > 0.5) | (select(g.gate.x - h.x, h.y - g.gate.x, g.gate.y > 0.0) < -0.02)) { return vec2f(0.0); }
+    }
+    return walks(a, b, most);
+}
 /// For `past`: the lamp in the hand, which is told by the sign of its color.a, and every other.
 fn most_of(a: f32) -> f32 { return select(9.0, 0.14, a < 0.0); }
-fn reach(a: vec3f, b: vec3f, most: f32) -> f32 { return passes(a, b, most).x; }
+/// For what shines in the place it stands in and nowhere else, as a sentry does along its cone: no hole is between them.
+fn reach(a: vec3f, b: vec3f, most: f32) -> f32 { return walks(a, b, most).x; }

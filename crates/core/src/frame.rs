@@ -81,14 +81,30 @@ impl Frame {
     /// The roof of a room as it was made: with everything there that is there now.
     pub(crate) fn of(f: &Floor, rests: &[Rest], fallen: &[usize], room: i16) -> Frame {
         let w = f.w as usize;
+        let country = f.is_country();
         let mut at = vec![NONE; f.tiles.len()];
         let mut bays: Vec<Bay> = vec![];
         for i in 0..f.tiles.len() {
             if f.room_at[i] != room || !f.tiles[i].open() || f.door_at[i] >= 0 || f.ceil[i] >= crate::land::SKY { continue; }
+            if country && f.walls.at((i % w) as i32, (i / w) as i32).is_some() { continue; }
             at[i] = bays.len() as u32;
             bays.push(Bay { tile: i, near: [NONE; 4], joins: [JOINT; 4], heft: BAY, laid: [0; Lies::KINDS], bends: 0, bears: BAY, shaken: 0., over: 0., gone: fallen.contains(&i) });
         }
-        for b in &mut bays { b.near = [b.tile - 1, b.tile + 1, b.tile - w, b.tile + w].map(|i| at[i]); }
+        for b in &mut bays {
+            let around = [b.tile - 1, b.tile + 1, b.tile - w, b.tile + w];
+            b.near = around.map(|i| at[i]);
+            if country && f.soil.get(b.tile) == Some(&crate::land::Soil::Built) {
+                // In the open, only another bay at this height or a wall can hold it.
+                let roof = f.roof_was(b.tile);
+                for (d, i) in around.into_iter().enumerate() {
+                    if (f.roof_was(i) - roof).abs() > GRAIN { b.near[d] = NONE; }
+                    if b.near[d] != NONE { continue; }
+                    let (x, y) = ((i % w) as i32, (i / w) as i32);
+                    let wall = f.tiles[i] == Tile::Wall && f.ceil[i] + GRAIN >= roof && !f.walls.bare(x, y);
+                    if !wall { b.joins[d] = 0; }
+                }
+            }
+        }
         let mut posts = vec![];
         for r in rests {
             // One that is gone and still in the list has gone just now: the roof was made with it.
@@ -102,7 +118,7 @@ impl Frame {
                 let mut k = bay;
                 while k != NONE {
                     let on = bays[k as usize].near[d];
-                    bays[k as usize].joins[d] = stiff(BEAM);
+                    if bays[k as usize].joins[d] > 0 { bays[k as usize].joins[d] = stiff(BEAM); }
                     if on != NONE { bays[on as usize].joins[back] = stiff(BEAM); }
                     k = on;
                 }
@@ -118,7 +134,8 @@ impl Frame {
         for k in 0..f_.posts.len() {
             let (thing, bay) = (f_.posts[k].thing, f_.posts[k].bay);
             f_.posts[k].built_for = f_.bays[bay].bends.max(1) as f32 * PILLAR;
-            if f.things[thing].kind != ThingKind::Post { continue; }
+            // The country's posts are part of the building, not repairs to a weak roof.
+            if country || f.things[thing].kind != ThingKind::Post { continue; }
             let (x, y) = ((f_.bays[bay].tile % w) as i32, (f_.bays[bay].tile / w) as i32);
             for (b, was) in f_.bays.iter_mut().zip(&mut shored) { if ((b.tile % w) as i32 - x).abs().larger(((b.tile / w) as i32 - y).abs()) <= 1 && !std::mem::replace(was, true) { b.bears = (b.bears as f32 * SHORED).larger(1.) as i32; } }
         }
@@ -246,6 +263,7 @@ impl World {
             let Some(k) = self.frame_at(beside) else { continue };
             let f = &mut self.building.frames[k];
             if let Some(b) = f.bays.iter_mut().find(|b| b.tile == beside && b.near[d] == NONE) { b.joins[d] = 0; f.still = false; }
+            self.beams_unwalled(beside, d);
         }
     }
     /// What the bays beside each tile of wall that is kept put on it, in `sum`'s units. Of a roof nobody has touched only that it
@@ -380,15 +398,23 @@ impl World {
         let of = self.floor.faced(tile);
         self.events.push(Event { kind: Ev::Holds, x: f.x, y: f.y, h: top, n: of as usize as f32, ..Default::default() });
     }
-    /// It lets go: there is a hole where it was, and it is on its way.
-    pub(crate) fn bay_looses(&mut self, f: &Fall, tile: usize) {
+    /// The roof over a tile bears nothing any more and lies on nothing, whoever took it out: from below, or through the floor over it.
+    pub(crate) fn bay_out(&mut self, tile: usize) {
+        if self.building.fallen.contains(&tile) { return; }
         for b in self.building.frames.iter_mut().flat_map(|q| { q.still = false; &mut q.bays }).filter(|b| b.tile == tile) { b.gone = true; b.bends = 0; }
-        let top = self.floor.ceil[tile];
         self.beams_before(tile);
         self.building.fallen.push(tile);
         self.beams_bared(tile);
+        self.floor.bares(tile);
+    }
+    /// It lets go: there is a hole where it was, and it is on its way.
+    pub(crate) fn bay_looses(&mut self, tile: usize, nearby: crate::links::NearbyFloors<'_>) {
+        let slab = self.slab_falls(tile);
+        self.bay_out(tile);
+        self.ground_learnt(tile, nearby);
         self.floor.unroof(tile);
-        if let Some(k) = self.slab_falls(f.x, f.y, top, tile) { self.roof_rides(tile, k); }
+        self.sim.dirty = true;
+        if let Some(k) = slab { self.roof_rides(tile, k); }
         // What hung from it comes too.
         for r in self.building.rests.clone() {
             if let Load::Hangs(i) = r.load && matches!(r.on, On::Thing(_)) && { let t = &self.floor.things[i]; !t.gone && self.floor.idx(t.x, t.y) == tile } && !self.building.falls.iter().any(|q| q.load == r.load) { self.support_gives(r); }
@@ -407,12 +433,8 @@ impl World {
         for i in 0..self.floor.things.len() { let t = &self.floor.things[i]; if !t.gone && is_breakable(t.kind) && !is_hung(t.kind) && self.floor.idx(t.x, t.y) == tile { self.smash(i); } }
         self.traps_crushed(x, y, BAY_R);
         let push = self.shove(x, y, BAY_R);
-        self.ground_blown(&push);
+        self.ground_blown(&push, false);
         self.rain(x, y, 0.6, self.floor.ground[tile] + 1.5, BAY_CRUMBS);
-        if self.floor.tiles[tile] == Tile::Floor && self.floor.flags[tile] & SOLID == 0 && !self.floor.things.iter().any(|t| !t.gone && t.kind != ThingKind::Scale && self.floor.idx(t.x, t.y) == tile) {
-            let room = self.floor.room_at[tile].max(0) as usize;
-            self.floor.add_thing(ThingKind::Rubble, x, y, room);
-        }
     }
 }
 /// How far up the hole goes over a tile.
@@ -420,16 +442,89 @@ fn hole(i: usize) -> f32 { HOLE.0 + (HOLE.1 - HOLE.0) * ((i as u32).wrapping_mul
 impl Floor {
     /// A tile has lost its ceiling, and there is broken stone and the dark over it. Whoever has a picture of the floor is told.
     pub(crate) fn unroof(&mut self, i: usize) {
+        self.tall = true;
+        self.bares(i);
+        self.walls.paving_forget(i, true);
+        // Where it is known what lies over it, that is what one sees.
+        if let Some(h) = self.beds_open(i) { self.ceil[i] = h; self.opened.push(i); return; }
         self.ceil[i] += hole(i);
         self.opened.push(i);
     }
+    /// How high its roof was is kept: what is left beside it lies as it was built.
+    fn bares(&mut self, i: usize) { if !self.bare.iter().any(|b| b.0 == i) { self.bare.push((i, self.ceil[i])); } }
     /// How high the roof was over a tile that has lost it.
-    pub fn roof_was(&self, i: usize) -> f32 { self.ceil[i] - hole(i) }
+    pub fn roof_was(&self, i: usize) -> f32 { self.bare.iter().find(|b| b.0 == i).map_or(self.ceil[i], |b| b.1) }
+    /// The built cap has come away from this tile.
+    pub(crate) fn roof_bare(&self, i: usize) -> bool { self.bare.iter().any(|b| b.0 == i) }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn fallen_roofs_keep_their_own_grains_and_cuts() {
+        use crate::paving::TILE;
+        use gem_matter::{Figure, GRAIN, plan};
+
+        let depth = 2;
+        let tile_xy = |f: &Floor, i| (i as i32 % f.w, i as i32 / f.w);
+        let dungeon = (0..8).find_map(|seed| {
+            let f = Floor::generate(seed, depth, Options::default());
+            let tile = (0..f.tiles.len()).find(|&i| {
+                if f.tiles[i] != Tile::Floor || f.room_at[i] < 0 || f.lining_at(i).is_some() || f.ground[i].abs() < 0.1
+                    || f.rooms[f.room_at[i] as usize].biome != Biome::Cistern { return false; }
+                let (x, y) = tile_xy(&f, i);
+                f.roof_grains(x, y).is_some_and(|g| g.iter().filter(|s| **s == Some(Stuff::Brick)).count() > 200)
+            })?;
+            Some((World::lab_on(f), tile))
+        }).expect("generated brick roofing over a raised cistern floor");
+        let land = World::above(crate::land::LAND, crate::Delver::ALL[0]);
+        let ridge = (0..land.floor.tiles.len()).find(|&i| {
+            let f = &land.floor;
+            f.tiles[i] == Tile::Floor && f.room_at[i] == crate::land::Spot::Yard as i16
+                && f.over[i] - f.ceil[i] > gem_matter::ROOF_TILE_LAYERS as f32 * GRAIN
+                && f.roof_grains(tile_xy(f, i).0, tile_xy(f, i).1).is_some_and(|g| !g.is_empty())
+        }).expect("the thick generated courtyard ridge");
+
+        for (mut w, tile) in [dungeon, (land, ridge)] {
+            let (x, y) = tile_xy(&w.floor, tile);
+            let top = w.floor.ceil[tile];
+            let mut splinters = w.splinter_room();
+            let removed = w.cut_paving((x, y), true, |u, v, _| {
+                let (a, b) = (u - x * TILE, v - y * TILE);
+                i32::from((6..18).contains(&a) && (6..18).contains(&b))
+            }, &mut splinters).iter().sum::<i32>();
+            assert!(removed > 0, "the fixture has saved cuts in its roof");
+            let laid = w.floor.roof_pieces(x, y);
+            let high = laid.iter().map(|p| p.to[2]).fold(top, Alike::larger);
+            let layers = ((high - top) / GRAIN).round() as usize;
+            let slots = plan(Figure::RoofTile).slots.len();
+            let depth = gem_matter::ROOF_TILE_LAYERS;
+            let stacks = layers.div_ceil(depth);
+            let expected: Vec<_> = (0..stacks).flat_map(|k| {
+                let laid = &laid;
+                plan(Figure::RoofTile).slots.iter().map(move |s| {
+                    let at = s.at + gem_matter::V(x as f32 + 0.5, y as f32 + 0.5, top + (k * depth) as f32 * GRAIN);
+                    laid.iter().find(|p| p.holds([at.0, at.1, at.2])).map(|p| p.of)
+                })
+            }).collect();
+            let before = w.lost.len();
+            w.bay_looses(tile, Default::default());
+            let bodies: Vec<_> = w.lost[before..].iter().filter(|l| l.figure == Figure::RoofTile).collect();
+            assert_eq!(bodies.len(), stacks);
+            let back = World::resume(&w.save_exact()).expect("the falling roof grains can be saved");
+            for (k, slab) in bodies.into_iter().enumerate() {
+                let grew = slab.parts[0].at.2 + w.floor.ground_at(x as f32 + 0.5, y as f32 + 0.5);
+                assert!((grew - top - (k * depth) as f32 * GRAIN).abs() < 1e-5);
+                let actual = |b: &crate::lost::Lost| b.body.skin.iter().map(|s| s.held.then_some(s.stuff)).collect::<Vec<_>>();
+                assert!(actual(slab) == expected[k * slots..(k + 1) * slots], "roof tile {tile}, stack {k} changed its material or cut");
+                let kept = back.lost.iter().find(|l| l.id == slab.id).expect("the same body after reload");
+                assert_eq!(actual(kept), actual(slab));
+                assert_eq!(kept.parts, slab.parts);
+            }
+        }
+    }
     const W: usize = 40;
     fn bridge(n: usize, stuff: Stuff, f: impl Fn(usize) -> f32) -> Vec<Board> { (0..n).map(|k| Board { tile: 5 * W + 5 + k, stuff, thick: 0.25, left: 1., heat: 0, frail: 0, rests: [k == 0, k == n - 1, false, false], lies: false, load: f(k) }).collect() }
     fn most(b: &[Board]) -> f32 { Frame::over(W, b).bays.iter().map(Bay::share).fold(0., Alike::larger) }

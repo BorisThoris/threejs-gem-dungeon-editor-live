@@ -56,7 +56,7 @@ fn a_border_is_crossed_and_not_stepped_over() {
 fn a_stair_is_like_both_its_ends() {
     for k in gem_asked::seeds(N) { for d in 1..FLOORS {
         let b = beyond(seed(k), d, d + 1).expect("there is something new on every floor");
-        assert!(palette(d + 1).contains(&b) && !palette(d).contains(&b));
+        assert!(palette(seed(k), d + 1).contains(&b) && !palette(seed(k), d).contains(&b));
         let (up, down) = (Floor::generate(seed(k), d, Options::default()), Floor::generate(seed(k), d + 1, Options::default()));
         let foot = |f: &Floor, at: (f32, f32)| f.mix_at(f.idx(at.0, at.1));
         assert!(foot(&up, up.exit).share(b) > 0.3, "{k}: {b:?} does not show at the stair down from {d}: {:?}", foot(&up, up.exit));
@@ -135,7 +135,8 @@ fn borders_have_a_life_of_their_own_and_keep_it_to_themselves() {
     assert!(matches!(comes_of(Biome::Cistern, Biome::Ember), Some((Meet::Set(_), Stuff::Slag, Stuff::Water))));
     assert!(Biome::ALL.iter().all(|b| !sheds(*b).is_empty() && comes_of(*b, *b).is_none_or(|m| m.0 != Meet::Light)));
     let (mut with, mut floors, mut most) = (0, 0, 0);
-    for k in gem_asked::seeds(20) { for d in 1..=FLOORS {
+    // The second floor of the sixth seed once fed a whole room from a single border.
+    for k in std::iter::once(6).chain(gem_asked::seeds(20).filter(|k| *k != 6)) { for d in 1..=FLOORS {
         let new = || { let w = World::new(seed(k), Delver::ALL[0]); if d == 1 { w } else { World::resume(&w.checkpoint().replace(" depth=1 ", &format!(" depth={d} "))).unwrap() } };
         let mut w = new();
         floors += 1;

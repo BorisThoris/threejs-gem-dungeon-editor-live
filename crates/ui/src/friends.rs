@@ -18,7 +18,8 @@ pub enum Is { /// They have been asked in, and are on their way.
     #[default] Coming, Here, /// Not heard from: everybody else goes on.
     Away }
 #[derive(Clone, PartialEq, Eq, Debug, Default)]
-pub struct Mate { pub name: String, pub delver: Delver, pub is: Is, pub leads: bool, pub me: bool }
+pub struct Mate { pub name: String, pub delver: Delver, pub is: Is, pub leads: bool, pub me: bool, /// Which body in the dungeon is theirs.
+    pub seat: usize }
 /// What the shell knows about it.
 #[derive(Clone, PartialEq, Eq, Debug, Default)]
 pub struct Friends { /// There is a way to them. Without one there is no way to this page either.
@@ -51,7 +52,8 @@ impl Ui {
         for m in &f.mates {
             let mut at = room.top(14.);
             let c = match m.is { Is::Here if m.me => PALE, Is::Here => TEXT, _ => DIM };
-            let say = match m.is { Is::Coming => "on the way", Is::Away => "not heard", Is::Here => m.delver.info().name };
+            let floor = ctx.world.filter(|w| m.is == Is::Here && m.seat < w.seats() && w.at(m.seat) != w.floor.place).map(|w| if w.at(m.seat) < w.floor.place { "a floor above" } else { "a floor below" });
+            let say = match m.is { Is::Coming => "on the way", Is::Away => "not heard", Is::Here => floor.unwrap_or(m.delver.info().name) };
             let w = pen.width(say);
             let end = at.foot_right(w + 2.);
             pen.line(end, Al::Right, say, if m.is == Is::Here { DIM } else { FAINT }, On::Shade);

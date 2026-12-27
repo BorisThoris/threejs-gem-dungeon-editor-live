@@ -136,6 +136,11 @@ fn the_warden_walks_past() {
             assert!(w.haven.holds, "seed {}: {:?}", w.seed, w.haven);
             let m = w.mobs.iter().find(|m| m.kind == MobKind::Warden).unwrap();
             assert!(!w.in_haven(m.x, m.y), "seed {}", w.seed);
+            if w.alarm != ALARM_MAX {
+                let r = w.floor.room_of(m.x, m.y);
+                let near: Vec<_> = w.floor.things.iter().filter(|t| (t.x - m.x).hypot(t.y - m.y) < 1.6).map(|t| t.kind).collect();
+                panic!("seed {} at {}: {:?} at {},{} in {:?}, near {near:?}", w.seed, w.time, m.mode, m.x, m.y, w.floor.rooms.get(r as usize).map(|r| (r.kind, r.name)));
+            }
             gone_by |= m.mode == Mode::Wander;
         }
         assert!(gone_by, "seed {}: he stands at the door", w.seed);

@@ -88,6 +88,8 @@ impl Company {
             }
             one.shows = Some(shows);
         }
+        // Sooner than anything else about them: it is how one friend shows another where to look.
+        near(&mut one.now.pitch, if p.act == Act::Dead { 0. } else { w.nods(seat as usize) }, s.dt * 6.);
         let far = (x - cam.eye[0]).hypot(y - cam.eye[1]);
         let face = if own { cam.yaw } else { p.face + p.swing_view_heading(alpha) };
         let turn = |parts: &mut [Part]| {

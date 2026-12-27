@@ -1,6 +1,6 @@
 //! What fire, water and cold leave on the floor, in the cells the pools lie in. Char stays for as long as the floor does; damp
-//! dries, and frost goes when what it came from has. They are there to be seen, and whoever draws the walls and the ceiling reads
-//! the cell in front of them or under them; and a wall is as damp as the cells at its foot (`seeps.rs`).
+//! dries, and frost goes when what it came from has; and feet rub off what is loose of it (`tread.rs`). Walls and ceilings
+//! have theirs (`faces.rs`), and a wall is as damp as the cells at its foot (`seeps.rs`).
 
 use gem_matter::same::Same;
 use gem_matter::same::Alike;
@@ -8,7 +8,7 @@ use crate::map::*;
 use crate::nav::clear;
 use crate::pack::Pack;
 use crate::state::*;
-use crate::tuning::{DT, seeps::{BLACK, RIMED}, senses::*, wet::CELLS};
+use crate::tuning::{DT, senses::*, wet::CELLS};
 use gem_matter::chills;
 
 /// The kinds of trace, as `Traces::level` takes them.
@@ -24,30 +24,28 @@ pub struct Traces {
     much: [Vec<u8>; 3], of: Vec<u32>, turn: usize,
     /// How much frost a cell had when this round first came to it, and which round that was: many edges reach one cell, and it
     /// grows no faster for that.
-    had: Vec<(u8, u8)>,
-    /// Cells that were damp and have rime on them since somebody last asked.
-    pub(crate) froze: Vec<u32>, /// And those a fire has blackened since then.
-    pub(crate) seared: Vec<u32>,
+    had: Vec<(u8, u8)>, /// The same on walls and ceilings.
+    pub faces: crate::faces::Faces,
 }
 /// What is written of them: the cells with anything on them and how much of each kind, and those that had frost lately. All
 /// others are clean.
-struct Marks { w: i32, h: i32, turn: usize, cells: Vec<u32>, levels: Vec<[u8; 3]>, frost: Vec<(u32, (u8, u8))>, froze: Vec<u32>, seared: Vec<u32> }
-crate::pack::pack!(Marks { w, h, turn, cells, levels, frost, froze, seared });
+struct Marks { w: i32, h: i32, turn: usize, cells: Vec<u32>, levels: Vec<[u8; 3]>, frost: Vec<(u32, (u8, u8))>, faces: crate::faces::Faces }
+crate::pack::pack!(Marks { w, h, turn, cells, levels, frost, faces });
 impl Pack for Traces {
     fn put(&self, o: &mut crate::pack::Out) {
         // `of` says where each is in `cells`, and `rev` is for whoever draws them.
-        let Traces { w, h, rev: _, cells, much, of: _, turn, had, froze, seared } = self;
+        let Traces { w, h, rev: _, cells, much, of: _, turn, had, faces } = self;
         Marks {
             w: *w, h: *h, turn: *turn, cells: cells.clone(), levels: cells.iter().map(|c| much.each_ref().map(|m| m[*c as usize])).collect(),
-            froze: froze.clone(), seared: seared.clone(), frost: had.iter().enumerate().filter(|h| *h.1 != (0, 0)).map(|(i, h)| (i as u32, *h)).collect(),
+            faces: faces.clone(), frost: had.iter().enumerate().filter(|h| *h.1 != (0, 0)).map(|(i, h)| (i as u32, *h)).collect(),
         }.put(o);
     }
     fn get(i: &mut crate::pack::In) -> Option<Traces> {
-        let Marks { w, h, turn, cells, levels, frost, froze, seared } = Marks::get(i)?;
+        let Marks { w, h, turn, cells, levels, frost, faces } = Marks::get(i)?;
         if !(0..=512 * CELLS).contains(&w) || !(0..=512 * CELLS).contains(&h) || levels.len() != cells.len() { return None; }
         let n = (w * h) as usize;
-        if froze.iter().chain(&seared).any(|c| *c as usize >= n) { return None; }
-        let mut t = Traces { w, h, rev: 0, much: std::array::from_fn(|_| vec![0; n]), of: vec![0; n], turn, had: vec![(0, 0); n], cells, froze, seared };
+        if !faces.sane(n / (CELLS * CELLS) as usize) { return None; }
+        let mut t = Traces { w, h, rev: 0, much: std::array::from_fn(|_| vec![0; n]), of: vec![0; n], turn, had: vec![(0, 0); n], cells, faces };
         for (k, c) in t.cells.iter().enumerate() {
             let to = t.of.get_mut(*c as usize).filter(|o| **o == 0)?;
             *to = k as u32 + 1;
@@ -61,7 +59,7 @@ impl Pack for Traces {
 /// Steps of a trace that can be told apart.
 const SHADES: u8 = 32;
 impl Traces {
-    fn of(f: &Floor, rev: u32) -> Traces { let (w, h) = (f.w * CELLS, f.h * CELLS); let n = (w * h) as usize; Traces { w, h, rev: rev + 1, cells: vec![], much: std::array::from_fn(|_| vec![0; n]), of: vec![0; n], turn: 0, had: vec![(0, 0); n], froze: vec![], seared: vec![] } }
+    fn of(f: &Floor, rev: u32) -> Traces { let (w, h) = (f.w * CELLS, f.h * CELLS); let n = (w * h) as usize; Traces { w, h, rev: rev + 1, cells: vec![], much: std::array::from_fn(|_| vec![0; n]), of: vec![0; n], turn: 0, had: vec![(0, 0); n], faces: Default::default() } }
     fn cell(&self, x: f32, y: f32) -> Option<usize> { let c = |v: f32| (v * CELLS as f32).floor() as i32; let (x, y) = (c(x), c(y)); (x >= 0 && y >= 0 && x < self.w && y < self.h).then_some((y * self.w + x) as usize) }
     /// How much of a trace there is in a cell, 0 to 255.
     pub fn level(&self, k: Trace, cell: u32) -> u8 { self.much[k as usize].get(cell as usize).copied().unwrap_or(0) }
@@ -69,7 +67,7 @@ impl Traces {
     /// All that a wall is told by it, as numbers for the tape: how much of each lies where, and what is still to be looked at.
     pub(crate) fn told(&self, mut to: impl FnMut(u64)) {
         for c in &self.cells { to(self.much.iter().fold(*c as u64, |n, m| n << 8 | m[*c as usize] as u64)); }
-        for of in [&self.froze, &self.seared] { to(of.len() as u64); for c in of { to(*c as u64); } }
+        self.faces.told(&mut to);
     }
     fn set(&mut self, k: Trace, c: usize, to: u8) {
         let m = &mut self.much[k as usize][c];
@@ -79,6 +77,14 @@ impl Traces {
     }
     /// Towards `to` by no more than `by`, and never less than there is.
     fn grow(&mut self, k: Trace, c: usize, to: f32, by: f32) { let was = self.much[k as usize][c]; let to = to.clamp(0., 255.).smaller(was as f32 + by.larger(0.)) as u8; if to > was { self.set(k, c, to); } }
+    /// A foot comes down there: rime is crushed under it, and it takes soot along until only what is burnt in is left. Whether it took any.
+    pub(crate) fn trod(&mut self, x: f32, y: f32) -> bool {
+        let Some(c) = self.cell(x, y) else { return false };
+        self.fade(Trace::Rime, c, CRUSHES);
+        let was = self.much[Trace::Char as usize][c];
+        if was > BURNT_IN { self.set(Trace::Char, c, BURNT_IN + ((was - BURNT_IN) as f32 * (1. - RUBS)) as u8); }
+        was > BURNT_IN
+    }
     fn fade(&mut self, k: Trace, c: usize, by: f32) { let was = self.much[k as usize][c]; if was > 0 { self.set(k, c, was.saturating_sub(by.larger(1.) as u8)); } }
 }
 
@@ -98,22 +104,22 @@ impl World {
         self.tread = Default::default();
         self.smoke = crate::smoke::Smoke::of(&self.floor, self.smoke.rev);
     }
-    pub(crate) fn senses_step(&mut self) { self.tread_step(); self.traces_step(); self.smoke_step(); self.groan_step(); self.drips_step(); self.song_step(); }
+    pub(crate) fn senses_step(&mut self) { self.tread_step(); self.traces_step(); self.smoke_step(); self.groan_step(); self.cracks_step(); self.drips_step(); self.song_step(); }
 
     /// Something as hot as fire has been at the floor about a point.
     pub(crate) fn chars(&mut self, x: f32, y: f32, r: f32, by: f32) {
+        self.faces_char(x, y, r, by);
         for (c, d, p) in round(&self.traces, x, y, r) {
             let to = 300. * (1. - d / r) + 90. * (whim(c) - 0.5);
             if to > self.traces.much[Trace::Char as usize][c] as f32 && self.floor.tile(p.0, p.1).open() && clear(&self.floor, x, y, p.0, p.1, false) {
-                let was = self.traces.much[Trace::Char as usize][c];
                 self.traces.grow(Trace::Char, c, to, by);
-                if was < BLACK && self.traces.much[Trace::Char as usize][c] >= BLACK { self.traces.seared.push(c as u32); }
                 self.traces.much[Trace::Damp as usize][c] = 0; }
         }
     }
 
     /// Water comes down on the floor about a point, or stands in the air there.
     pub(crate) fn damps(&mut self, x: f32, y: f32, r: f32) {
+        self.faces_spray(x, y, r);
         for (c, d, p) in round(&self.traces, x, y, r) { if self.floor.tile(p.0, p.1).open() { let to = 330. * (1. - d / r) + 60. * (whim(c) - 0.5); self.traces.grow(Trace::Damp, c, to, 60.); } }
     }
 
@@ -134,12 +140,13 @@ impl World {
             let r = if m.gone || m.mode == Mode::Dead { 0. } else { chills(crate::ether::figure(m.kind)) };
             if r > 0. { let (x, y) = (m.x, m.y); self.rimes(x, y, r, secs); }
         }
+        self.faces_step(k);
         // It is cold behind a wall that hides a way, and that comes out at the joint: frost lies along its foot, where no lamp warms it.
-        if self.sees_cracks() { for i in (k..self.floor.doors.len()).step_by(SLICES) {
+        if self.anybody(|p| self.band_of(p) >= 4) { for i in (k..self.floor.doors.len()).step_by(SLICES) {
             let d = &self.floor.doors[i];
             if d.kind != DoorKind::Crack || d.open > 0. || self.door_overgrown(d) { continue; }
             let (c, across) = (d.center(), d.across);
-            if (c.0 - self.player.x).hypotenuse(c.1 - self.player.y) > SEAM_FAR { continue; }
+            if !self.anybody(|p| self.band_of(p) >= 4 && (c.0 - p.x).hypotenuse(c.1 - p.y) <= SEAM_FAR) { continue; }
             for side in [-0.56, 0.56] { for along in [-0.4, 0., 0.4] { let (x, y) = if across { (c.0 + side, c.1 + along) } else { (c.0 + along, c.1 + side) }; self.rimes(x, y, SEAM_REACH, secs * SEAM_COLD); } }
         } }
         let t = &mut self.traces;
@@ -157,7 +164,7 @@ impl World {
         }
     }
     /// Frost about something cold, ragged, and further out only once it is there nearer by.
-    fn rimes(&mut self, x: f32, y: f32, r: f32, secs: f32) {
+    pub(crate) fn rimes(&mut self, x: f32, y: f32, r: f32, secs: f32) {
         for (c, d, p) in round(&self.traces, x, y, r) {
             let to = 255. * (1.15 - d / r) * (0.55 + 0.6 * whim(c));
             if to <= self.traces.much[Trace::Rime as usize][c] as f32 || !self.floor.tile(p.0, p.1).open() || self.hot(p.0, p.1) || !clear(&self.floor, x, y, p.0, p.1, false) { continue; }
@@ -168,7 +175,6 @@ impl World {
             if t.had[c].1 != round { t.had[c] = (was, round); }
             let most = t.had[c].0 as f32 + 255. * secs * (1. / RIME_TAKES + 1. / RIME_LASTS);
             t.grow(Trace::Rime, c, to, most - was as f32);
-            if was < RIMED && t.much[Trace::Rime as usize][c] >= RIMED && t.much[Trace::Damp as usize][c] >= crate::tuning::seeps::DAMP_IS { t.froze.push(c as u32); }
         }
     }
 }

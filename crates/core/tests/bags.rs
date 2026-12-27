@@ -79,6 +79,30 @@ fn past_an_open_satchel_it_is_thrown() {
     let far = w.floor.things.iter().filter(|t| t.kind == ThingKind::Drop && !t.gone && t.n == Item::Bomb as i32).map(|t| t.x - w.player.x).fold(0., f32::max);
     assert!(w.player.items.len() == 3 && w.satchel_holds(i).len() == many && far > 2.5, "it came down {far} off");
 }
+/// A deliberate throw lights the fuse on the physical bomb and the fuse survives a save in flight.
+#[test]
+fn a_thrown_bomb_keeps_its_fuse_and_bursts_where_it_lands() {
+    let mut w = lab(&[Item::Bomb]);
+    let from = (w.player.x, w.player.y);
+    step(&mut w, Input { aim: Some(0.), slot: 1, toss: true, toss_force: 2, ..Default::default() });
+    let bomb = w.floor.things.iter().find(|t| t.kind == ThingKind::Bomb && t.on && !t.gone).unwrap().id;
+    assert!(w.player.at(0).is_none() && w.goes(bomb));
+    let fuse = w.floor.things[bomb].t;
+    let (back, _) = World::save_unpack(&w.save_pack());
+    let mut w = back.expect("a save with a bomb in flight");
+    assert!(w.goes(bomb) && w.floor.things[bomb].t == fuse);
+    stand(&mut w, 3.5, 10.5);
+    let mut boom = None;
+    for _ in 0..240 {
+        w.events.clear();
+        step(&mut w, Input::default());
+        if let Some(e) = w.events.iter().find(|e| e.kind == Ev::Boom) { boom = Some((e.x, e.y)); break; }
+    }
+    let at = boom.expect("the saved fuse burned to the end");
+    let t = &w.floor.things[bomb];
+    assert!(t.gone && at == (t.x, t.y) && at.0 - from.0 > 1., "released at {from:?}, burst at {at:?}");
+}
+
 /// With a full belt one press still takes it, wherever on it the eyes are: what hung last goes in where it stood.
 #[test]
 fn a_full_belt_gives_one_thing_for_the_other() {
@@ -238,13 +262,28 @@ fn a_blow_spares_it_and_a_blast_does_not_lose_anything() {
 /// Before the stair down, looking at it, with gems for the door.
 fn at_the_stair(w: &mut World) -> Input {
     let s = w.floor.things.iter().find(|t| t.kind == ThingKind::Stairs && t.n < 8 && !t.gone).expect("a stair").clone();
-    let (x, y) = [(1., 0.), (-1., 0.), (0., 1.), (0., -1.)].iter().map(|d| (s.x + d.0, s.y + d.1)).find(|p| { let i = w.floor.idx(p.0, p.1); w.floor.tiles[i] == Tile::Floor && w.floor.flags[i] & SOLID == 0 }).expect("room before it");
     w.mobs.clear();
-    (w.player.gems, w.player.room) = (w.toll, w.floor.room_of(x, y));
-    stand(w, x, y);
-    let i = Input { aim: Some((s.y - y).atan2(s.x - x)), pitch: -0.4, ..Default::default() };
-    step(w, i);
-    i
+    w.player.gems = w.toll;
+    let (dx, dy) = s.out();
+    // Approach the cut from its front. A nearby cleat can own the prompt
+    // when the first open tile is beside the stair instead of in front of it.
+    for fore in [0.85, 1.15, 1.45] {
+        for side in [0., -0.3, 0.3] {
+            let at = (s.x + fore * dx - side * dy, s.y + fore * dy + side * dx);
+            let tile = w.floor.idx(at.0, at.1);
+            if w.floor.tiles[tile] != Tile::Floor || w.floor.flags[tile] & SOLID != 0 { continue; }
+            w.player.room = w.floor.room_of(at.0, at.1);
+            w.lab_stand(at.0, at.1);
+            for pitch in [-0.4, -0.2, 0.] {
+                let input = Input { aim: Some((s.y - at.1).atan2(s.x - at.0)), pitch, ..Default::default() };
+                step(w, input);
+                if w.prompt.as_ref().is_some_and(|p| p.ok && p.text.to_ascii_lowercase().contains("go down")) {
+                    return input;
+                }
+            }
+        }
+    }
+    panic!("cannot look at the stair on seed {} at {},{}: {:?}", w.seed, s.x, s.y, w.prompt);
 }
 /// Off, before the stair, wherever there is room.
 fn without_it(w: &mut World) {

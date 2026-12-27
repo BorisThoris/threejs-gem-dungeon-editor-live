@@ -48,7 +48,11 @@ thread_local! { static SCENE: RefCell<Model> = RefCell::default(); }
 
 /// The same of an elder's foot, which is put together before the crown is grown on it.
 pub(crate) fn foot_at_rest(b: &Blueprint, f: Figure) -> Vec<Part> { let (mut out, (act, t)) = (vec![], rest(f)); SCENE.with_borrow_mut(|m| posed(m, &b.rest, f, act, t, &mut out)); out }
-pub fn pose(b: &Blueprint, f: Figure, act: Act, t: f32, out: &mut Vec<Part>) { if crate::tree::is(f) || crate::elder::is(f) { return crate::tree::pose(&b.rest, out); } SCENE.with_borrow_mut(|m| posed(m, &b.rest, f, act, t, out)); }
+pub fn pose(b: &Blueprint, f: Figure, act: Act, t: f32, out: &mut Vec<Part>) {
+    if f == Figure::RoofTile { out.clear(); out.push(Part::default()); return; }
+    if crate::tree::is(f) || crate::elder::is(f) { return crate::tree::pose(&b.rest, out); }
+    SCENE.with_borrow_mut(|m| posed(m, &b.rest, f, act, t, out));
+}
 fn posed(m: &mut Model, rest: &[V], f: Figure, act: Act, t: f32, out: &mut Vec<Part>) {
     figure(m, f, act, t);
     laid(m, rest, scale(f), out);
@@ -94,10 +98,34 @@ const AT_ONCE: usize = 32;
 pub async fn blueprint(f: Figure) -> Blueprint { blueprint_at(f, false).await }
 
 pub(crate) async fn blueprint_at(f: Figure, limbs: bool) -> Blueprint {
+    if f == Figure::RoofTile { return roof_tile(); }
     if limbs { return sculpted_at(f, true).await; }
     if let Some(s) = crate::sheet::file(f) { return s.build().await.unwrap_or_else(|e| panic!("the sheet of {f:?}, {e}")); }
     if let Some(b) = crate::tree::blueprint(f).await { b } else if crate::elder::is(f) { crate::elder::blueprint(f).await } else { sculpted(f).await }
 }
+/// A fixed lattice so detached roof grains keep their addresses in a packed body.
+fn roof_tile() -> Blueprint {
+    let (side, layers) = (ROOF_TILE_SIDE, ROOF_TILE_LAYERS);
+    let size = side * side * layers;
+    let mut slots = Vec::with_capacity(size);
+    let mut near = Vec::with_capacity(size);
+    let rgb = Stuff::Stone.rgb().unwrap();
+    let directions = [(-1, 0, 0), (1, 0, 0), (0, -1, 0), (0, 1, 0), (0, 0, -1), (0, 0, 1)];
+    for z in 0..layers { for y in 0..side { for x in 0..side {
+        let mid = |p: usize| (p as f32 + 0.5) * GRAIN;
+        let at = V(mid(x) - 0.5, mid(y) - 0.5, mid(z));
+        near.push(directions.map(|(dx, dy, dz)| {
+            let (a, b, c) = (x.wrapping_add_signed(dx), y.wrapping_add_signed(dy), z.wrapping_add_signed(dz));
+            if a < side && b < side && c < layers { ((c * side + b) * side + a) as u16 } else { NONE }
+        }));
+        slots.push(Slot { part: 0, at, normal: V::default(), rgb, stuff: Stuff::Stone, glow: 0,
+            zone: Zone::Torso, worn: false, over: Zone::Torso, core: false, big: 1., thin: false });
+    } } }
+    let thin = crate::thin::mixed(&vec![Some(0); size]);
+    Blueprint { plan: Plan { slots, parts: 1, size: (1., layers as f32 * GRAIN), grain: GRAIN,
+        flame: None, near, of: vec![], sections: vec![], thin }, rest: vec![] }
+}
+
 pub(crate) async fn sculpted(f: Figure) -> Blueprint { sculpted_at(f, false).await }
 
 async fn sculpted_at(f: Figure, limbs: bool) -> Blueprint {
@@ -106,11 +134,11 @@ async fn sculpted_at(f: Figure, limbs: bool) -> Blueprint {
     if limbs { crate::moves::limb_model(&mut m, f); } else { figure(&mut m, f, act, t); }
     m.seal();
     let k = scale(f);
-    let near_eye = matches!(f, Figure::ArmLantern | Figure::ArmSword | Figure::ArmSpear | Figure::ArmAxe | Figure::ArmPistol | Figure::ArmBlunderbuss | Figure::LegKick | Figure::ArmShield | Figure::ArmCrossbow) || (Figure::ArmMaul as u8..=Figure::ArmCaster as u8).contains(&(f as u8));
+    let near_eye = matches!(f, Figure::ArmLantern | Figure::ArmSword | Figure::ArmSpear | Figure::ArmAxe | Figure::ArmPistol | Figure::ArmBlunderbuss | Figure::LegKick | Figure::ArmShield | Figure::ArmCrossbow) || (Figure::ArmMaul as u16..=Figure::ArmCaster as u16).contains(&(f as u16));
     // Whoever is talked to is looked in the face, and into a satchel one looks from as near: as fine as the marks painted on it.
     let faced = matches!(f, Figure::Smith | Figure::Lamplighter | Figure::Watcher | Figure::Outfitter) || crate::props::carried(f) || f == Figure::ThrowingStar;
     // What lies open on the bench looks as loose as on the floor, where a grain is drawn no wider than it is.
-    let grain = if limbs { GRAIN * 0.52 } else if near_eye { GRAIN * 0.3 } else if f == Figure::Bench { GRAIN / crate::COVER } else if faced { GRAIN * 0.6 } else if crate::roots::is_run(f) { GRAIN * crate::roots::FINE } else { GRAIN * crate::green::coarse(f) };
+    let grain = if limbs { GRAIN * 0.52 } else if near_eye { GRAIN * 0.3 } else if f == Figure::Bench { GRAIN / crate::COVER } else if faced { GRAIN * 0.6 } else if matches!(f, Figure::PuzzlePlate | Figure::PlateFace) { GRAIN * 0.5 } else if crate::roots::is_run(f) { GRAIN * crate::roots::FINE } else { GRAIN * crate::green::coarse(f) };
     let gap = grain * SPACING / k;
     let zone = |g: u16| m.prims[m.groups[g as usize].from].zone;
     let all: Vec<u16> = (0..m.groups.len() as u16)
@@ -200,7 +228,7 @@ async fn sculpted_at(f: Figure, limbs: bool) -> Blueprint {
 }
 
 /// The same all the way through: broken, it shows more of itself and not that it was a shell.
-pub fn solid(f: Figure) -> bool { matches!(f, Figure::Pillar | Figure::Statue | Figure::Post | Figure::Slab | Figure::Oak | Figure::Oak1 | Figure::Oak2 | Figure::Pine | Figure::Pine1 | Figure::Birch | Figure::Birch1 | Figure::Stump | Figure::Log | Figure::Block | Figure::Boulder | Figure::Fallen | Figure::Roundstone) || crate::roots::is_run(f) }
+pub fn solid(f: Figure) -> bool { matches!(f, Figure::Pillar | Figure::Statue | Figure::Post | Figure::Slab | Figure::Oak | Figure::Oak1 | Figure::Oak2 | Figure::Pine | Figure::Pine1 | Figure::Birch | Figure::Birch1 | Figure::Stump | Figure::Log | Figure::Block | Figure::Boulder | Figure::Fallen | Figure::Lode | Figure::Gland | Figure::Roundstone) || crate::roots::is_run(f) }
 /// How much further apart the grains inside are than those on the face: near enough to be neighbours.
 const CORE: f32 = 1.68;
 /// Grains inside what is solid, in even rows shifted by half, coloured as stone is where nobody has touched it.

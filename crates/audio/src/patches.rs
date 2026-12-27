@@ -50,6 +50,11 @@ pub fn manner(ev: Ev) -> Manner {
         Tempered => (8, 0., 0.3),
         Toll => (9, 60., 0.6),
         Hum => (3, 6., 0.2),
+        Tilt | Remade | Flinch | Slack => (5, 7., 0.),
+        Throb => (3, 5., 0.),
+        IceGives | Thawed => (5, 7., 0.),
+        Jet => (5, 7., 0.),
+        Rumble | Breach => (6, 9., 0.2),
         Gulp => (5, 9., 0.1),
         Flood => (7, 9., 0.35),
         Creak => (5, 6., 0.1),
@@ -95,6 +100,7 @@ pub fn manner(ev: Ev) -> Manner {
         RatSqueak | ToadCroak | ToadPlop | BatsStir | WispCalls | Splash => (4, 5., 0.),
         EnterRoom | Notice | MothSettles | Draft | Off => (1, 4., 0.),
         Drip => (1, 5., 0.),
+        IronHums => (5, 9., 0.),
         Sings => (1, 11., 0.),
         _ => (5, 5.5, 0.),
     };
@@ -937,6 +943,16 @@ pub fn play(ev: Ev, m: Moment, k: &mut Kit) {
         // A chip out of an edge: thin, high, and the wrong note for a blade.
         Nick => { k.hit(Iron, 3350., 0.8, 0.07, 0.3, 0.); k.grit(90., 5200., 0.02, 0.09, 0.3, 0.01); }
         // Something rubbed into an edge until it stays there.
+        Tilt => { k.t(Tone { src: Fm(2., 0.6, 0.4), f: midi(45.), to: midi(52.), slide: 0.5, a: 0.05, d: 1., amp: 0.25, ..T }); k.thump(60., 34., 0.3, 0.4); }
+        Remade => { k.grit(70., 1800., 0.05, 0.35, 0.3, 0.); k.hit(Wood, 260., 0.7, 0.1, 0.4, 0.3); }
+        Flinch => { k.hiss(Low, 700., 180., 0.9, 0.005, 0.2, 0.5); k.t(Tone { f: 130., to: 84., slide: 0.2, a: 0.01, d: 0.3, amp: 0.25, ..T }); }
+        Throb => { k.thump(66., 40., 0.16, 0.45); k.thump(58., 36., 0.2, 0.3); }
+        Slack => { k.t(Tone { f: 120., to: 40., slide: 1.2, a: 0.04, d: 1.5, amp: 0.4, ..T }); k.hiss(Low, 600., 90., 0.9, 0.02, 1.2, 0.4); }
+        IceGives => { k.creak(700., 1500., 2600., 0.16, 0.4, 0.); if m.n > 0. { k.hit(Stone, 1900., 0.9, 0.12, 0.5, 0.05); k.hiss(Low, 900., 200., 0.8, 0.01, 0.5, 0.5); } }
+        Thawed => { for i in 0..4 { let f = 1500. + 900. * k.roll(); k.hit(Stone, f, 0.9, 0.12, 0.35, i as f32 * 0.05); } k.grit(110., 3200., 0.2, 0.4, 0.4, 0.02); }
+        Jet => { k.hiss(Band, 700., 2600., 0.7, 0.03, 0.9, 0.7); k.thump(90., 40., 0.3, 0.5); }
+        Rumble => { k.thump(52., 34., 0.9, 0.6); k.grit(30., 300., 0.6, 0.7, 0.3, 0.); }
+        Breach => { k.thump(110., 28., 0.8, 0.9); k.hit(Stone, 240., 0.8, 0.3, 0.6, 0.); k.grit(70., 1200., 0.8, 0.8, 0.6, 0.04); }
         Bound => { k.grit(120., 1900., 0.05, 0.3, 0.4, 0.); k.hit(Iron, 1240., 0.6, 0.5, 0.25, 0.28); }
         // It goes all at once, like a dropped cup.
         EdgeGoes => { k.hit(Crystal, 2100., 0.6, 0.35, 0.4, 0.); k.grit(140., 3600., 0.02, 0.25, 0.45, 0.02); k.hit(Iron, 520., 0.5, 0.12, 0.3, 0.); }
@@ -986,6 +1002,12 @@ pub fn play(ev: Ev, m: Moment, k: &mut Kit) {
             let (near, at) = if m.n > 0.5 { (1., 0.) } else { (0.45, 1.6) };
             if near > 0.9 { k.hiss(High, 2400., 900., 0.7, 0.001, 0.12, 0.6); k.thump(120., 30., 0.5, 1.); }
             for i in 0..4 { let w = 0.35 * i as f32 + 0.2 * k.roll(); k.t(Tone { src: Noise, pass: Some(Low), c: 260. * near + 90., cto: 60., ct: 1.6, q: 0.8, a: 0.05 + 0.1 * i as f32, h: 0.3, d: 1.5, amp: near * (0.9 - 0.18 * i as f32), at: at + w, ..T }); }
+        }
+        // Iron with more on it than it can hold: two tones so close that they beat, higher and faster the more there is, and a crackle over them.
+        IronHums => {
+            let x = m.n.clamp(0., 1.);
+            for (i, f) in [118., 118. + 3. + 9. * x].into_iter().enumerate() { k.t(Tone { src: Choir(0.1), f: f * (1. + 0.5 * x), a: 0.15, h: 0.5, d: 0.7, amp: 0.1 + 0.16 * x, pan: i as f32 * 0.5 - 0.25, ..T }); }
+            k.grit(30. + 130. * x, 5200., 0.01, 0.4 + 0.5 * x, 0.08 + 0.3 * x * x, 0.2);
         }
         // What breaks says so itself; this is only what flies.
         Off => {}

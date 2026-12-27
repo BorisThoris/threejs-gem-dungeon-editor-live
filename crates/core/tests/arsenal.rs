@@ -327,8 +327,9 @@ fn the_courtyard_fitting_requires_marek_and_survives_a_save() {
     let mut w = World::above(5, Delver::Vagrant);
     bench(&mut w, 25);
     assert_eq!(w.player.arms.kit, 0);
-    w.lab_stand(54.1, 53.1);
-    let at = gem_core::land::FITTER;
+    let at = w.floor.fitting_stand();
+    let counter = w.floor.fitting_counter();
+    w.lab_stand(at.0 + 1.6, at.1);
     let yaw = (at.1 - w.player.y).atan2(at.0 - w.player.x);
     w.step(&Input { aim: Some(yaw), use_: true, ..Default::default() });
     w.audit().unwrap();
@@ -338,7 +339,7 @@ fn the_courtyard_fitting_requires_marek_and_survives_a_save() {
     bench(&mut w, 25);
     assert_eq!(w.player.weapon, Spear);
     assert!(w.player.gear.shield.is_some());
-    assert!(w.events.iter().any(|e| e.kind == Ev::Outfit && (e.x, e.y) == gem_core::land::FITTING));
+    assert!(w.events.iter().any(|e| e.kind == Ev::Outfit && (e.x, e.y) == counter));
     let mut w = again(&w);
     assert!(w.mobs.iter().any(|m| m.kind == MobKind::Outfitter));
     wait(&mut w, 125);
@@ -351,7 +352,8 @@ fn the_courtyard_fitting_requires_marek_and_survives_a_save() {
 #[test]
 fn receiving_the_bellbreaker_outfit_puts_both_hands_on_the_greatsword() {
     let mut w = World::above(5, Delver::Vagrant);
-    w.lab_stand(54.1, 53.1);
+    let (x, y) = w.floor.fitting_stand();
+    w.lab_stand(x + 1.6, y);
     w.player.lamp_up = true;
     bench(&mut w, 22);
     assert_eq!(w.player.weapon, Greatsword);
@@ -361,28 +363,37 @@ fn receiving_the_bellbreaker_outfit_puts_both_hands_on_the_greatsword() {
 #[test]
 fn an_old_courtyard_gains_one_outfitter_and_keeps_its_people() {
     let mut w = World::above(5, Delver::Vagrant);
-    use gem_core::land::FITTING;
+    let counter = w.floor.fitting_counter();
     w.mobs.retain(|m| m.kind != MobKind::Outfitter);
     let residents: Vec<_> = w.mobs.iter().map(|m| (m.id, m.kind)).collect();
-    let last = w.floor.things.iter().position(|t| (t.x, t.y) == FITTING).unwrap();
+    let last = w.floor.things.iter().position(|t| (t.x, t.y) == counter).unwrap();
+    for t in &w.floor.things[last..] {
+        let i = w.floor.idx(t.x, t.y);
+        w.floor.flags[i] &= !(gem_core::map::SOLID | gem_core::map::ROUND);
+    }
     w.floor.things.truncate(last);
+    // The old layout has no indices cached from the newer courtyard.
     w.snow = Default::default();
     w.leaves = Default::default();
     w.building = Default::default();
-    let open = w.floor.idx(54.5, 52.5);
-    for x in 50..=53 { for y in 51..=54 {
-        let i = w.floor.idx(x as f32 + 0.5, y as f32 + 0.5);
-        w.floor.ceil[i] = w.floor.ceil[open];
-        w.floor.over[i] = w.floor.over[open];
-    } }
+    w.icehouse = Default::default();
+    w.drift = Default::default();
+    let roof = w.floor.ceil_at(counter.0, counter.1);
+    for i in 0..w.floor.tiles.len() {
+        if w.floor.room_at[i] == gem_core::land::Spot::Yard as i16 && w.floor.ceil[i] == roof {
+            w.floor.ceil[i] = gem_core::land::SKY;
+            w.floor.over[i] = 0.;
+        }
+    }
     let w = again(&w);
     assert!(residents.iter().all(|&(id, kind)| w.mobs.iter().any(|m| (m.id, m.kind) == (id, kind))));
     assert_eq!(w.mobs.iter().filter(|m| m.kind == MobKind::Outfitter).count(), 1);
-    assert!(w.floor.ceil_at(FITTING.0, FITTING.1) < w.floor.ceil[open]);
+    assert_eq!(w.floor.fitting_counter(), counter);
+    assert!(!w.floor.under_sky(counter.0, counter.1));
     assert_eq!(w.building.rests.iter().filter(|r| matches!(r.on, gem_core::support::On::Thing(i) if i >= last)).count(), 4);
     let w = again(&w);
     assert_eq!(w.mobs.iter().filter(|m| m.kind == MobKind::Outfitter).count(), 1);
-    assert_eq!(w.floor.things.iter().filter(|t| (t.x, t.y) == FITTING).count(), 1);
+    assert_eq!(w.floor.things.iter().filter(|t| (t.x, t.y) == counter).count(), 1);
 }
 
 #[test]

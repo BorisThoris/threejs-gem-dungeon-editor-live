@@ -56,9 +56,29 @@ fn a_hollow_without_a_way_out_is_filled_to_no_more_than_its_rim() {
     let mut f = World::lab(1).floor;
     f.ground.fill(0.);
     for (x, y) in [(8, 6), (9, 6), (8, 7), (9, 7), (10, 7)] { let i = (y * f.w + x) as usize; f.ground[i] = -0.5; }
-    let c = course(&f, &gem_core::stream::Spring { x: 8, y: 6, wide: 1, high: None }, &vec![0.; f.tiles.len()]);
+    let c = course(&f, &gem_core::stream::Spring { x: 8, y: 6, wide: 1, high: None, deep: gem_core::tuning::stream::STANDS }, &vec![0.; f.tiles.len()]);
     assert!(c.len() <= gem_core::tuning::stream::POOL && c.iter().all(|r| r.z <= gem_core::tuning::stream::STANDS + 1e-3));
     assert!(f.ceil.iter().all(|c| *c < SKY));
+}
+
+#[test]
+fn a_course_at_its_search_limit_ends_on_a_reach_that_exists() {
+    use gem_core::stream::Spring;
+    use gem_core::tuning::stream::{LONGEST, STANDS};
+
+    let mut f = Floor::lab(1);
+    (f.w, f.h) = (LONGEST as i32 + 4, 3);
+    let w = f.w as usize;
+    f.tiles = vec![Tile::Wall; 3 * w];
+    f.tiles[w + 1..2 * w - 1].fill(Tile::Floor);
+    f.ground = (0..3 * w).map(|i| -(i as i32 % f.w) as f32 * 0.25).collect();
+    let reaches = course(&f, &Spring { x: 1, y: 1, wide: 1, high: None, deep: STANDS }, &vec![0.; f.tiles.len()]);
+    assert_eq!(reaches.len(), LONGEST);
+    for (i, r) in reaches.iter().enumerate() {
+        assert_eq!(r.at as usize, w + i + 1);
+        assert_eq!(r.to, (i + 1 < reaches.len()).then_some(i as u32 + 1));
+    }
+    assert_eq!(reaches.last().unwrap().dir, (0., 0.));
 }
 
 #[test]
@@ -87,11 +107,16 @@ fn it_is_water_to_whoever_steps_in() {
 #[test]
 fn some_floors_below_have_a_brook_that_gets_to_its_pool() {
     let (mut n, mut wet, mut long) = (0, 0, vec![]);
-    for seed in gem_asked::seeds(40) {
+    // This pool needs a channel shallower than the full cut to keep its bank walkable.
+    const SHALLOW_BANK: u32 = 4;
+    for seed in std::iter::once(SHALLOW_BANK).chain(gem_asked::seeds(40).filter(|&seed| seed != SHALLOW_BANK)) {
         let f = Floor::generate(seed, 1 + seed % 3, Options::default());
         f.audit().unwrap();
         wet += f.tiles.contains(&Tile::Water) as i32;
-        let Some(s) = f.springs.first() else { continue };
+        let Some(s) = f.springs.first() else {
+            assert_ne!(seed, SHALLOW_BANK, "the shallow bank can carry a brook");
+            continue;
+        };
         n += 1;
         let w = World::lab_on(f.clone());
         let (first, last) = (w.streams.reaches[0], w.streams.reaches.last().unwrap());
@@ -112,12 +137,12 @@ fn the_stream_on_the_land_falls_and_gets_to_the_lake() {
     let mut w = World::above(7, gem_core::Delver::ALL[0]);
     let f = w.floor.clone();
     let far = w.streams.falls.iter().map(|l| l.drop()).fold(0., f32::max);
-    assert!(far > 3., "it falls {far}: {:?}", w.streams.falls);
+    assert!(far > 12., "it falls {far}: {:?}", w.streams.falls);
     assert!(w.streams.arrives(&f) > 0.1, "{} gets there", w.streams.arrives(&f));
     let ends: Vec<_> = w.streams.reaches.iter().filter(|r| r.to.is_none()).map(|r| tile(&f, r)).collect();
     println!("{} tiles, to {ends:?}; pool of {}", w.streams.reaches.len(), w.streams.reaches.iter().filter(|r| r.pool).count());
     // It is one stream, not a flood.
-    assert!((20..220).contains(&w.streams.reaches.len()), "{}", w.streams.reaches.len());
+    assert!((150..420).contains(&w.streams.reaches.len()), "{}", w.streams.reaches.len());
     let path: Vec<_> = w.streams.reaches.iter().filter(|r| !r.top && f.soil[r.at as usize] == gem_core::land::Soil::Path).map(|r| tile(&f, r)).collect();
     assert!(!path.is_empty(), "no path goes through it");
     for &(x, y) in &path {
@@ -128,6 +153,8 @@ fn the_stream_on_the_land_falls_and_gets_to_the_lake() {
     // Nothing that grew stands in it.
     for t in w.floor.things.iter().filter(|t| gem_core::green::is_wood(t.kind)) { assert!(w.stream_deep(t.x, t.y) == 0., "{:?} in the water at {},{}", t.kind, t.x, t.y); }
     // From the bank before it nobody sees who stands behind the fall.
+    let great = w.streams.falls.iter().filter(|l| l.drop() > 12.).count();
+    assert!(great >= 8, "it is {great} broad");
     for from in [(77., 20.), (77., 22.), (76.5, 24.5)] { assert!(w.veiled(77.5, 13.6, from.0, from.1), "seen from {from:?}"); }
     // Stones are no dam: it goes on as before, now and when it has been looked at again.
     wait(&mut w, 2.);

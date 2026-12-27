@@ -75,7 +75,7 @@ fn bones(f: Figure) -> &'static Skeleton {
 /// How thick the trunk is where the crown grows out of it.
 const TOP: f32 = 0.84;
 const BARK: Bark = Bark { ramp: WOOD, twig: WOOD, ridges: 8., deep: 0.16, birch: false, flare: 0., high: 0., big: 1.5 };
-const LEAVES: Leaves = Leaves { ramp: CROWN, apart: 0.56, wide: (0.45, 0.85), flat: 0.6, tufts: 9, each: 9, tuft: 0.25, hang: -0.14, big: 2., on: 6 };
+const LEAVES: Leaves = Leaves { ramp: CROWN, apart: 0.56, wide: (0.45, 0.85), flat: 0.6, tufts: 9, each: 9, tuft: 0.25, hang: -0.14, big: 2., on: 6, flowers: 0 };
 /// Boughs that are parts of their own, at most.
 const PARTS: usize = 24;
 

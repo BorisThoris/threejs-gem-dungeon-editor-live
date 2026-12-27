@@ -84,7 +84,7 @@ impl World {
         // A sill sets the basin's height and spills into a drain below the dry course.
         let (sill, drain) = (f.idx(14.5, 10.5), f.idx(15.5, 10.5));
         (f.ground[sill], f.ground[drain], f.tiles[drain]) = (-0.44, -0.55, Tile::Water);
-        f.springs.push(crate::stream::Spring { x: 13, y: 9, wide: 1, high: None });
+        f.springs.push(crate::stream::Spring { x: 13, y: 9, wide: 1, high: None, deep: crate::tuning::stream::STANDS });
         for h in [1.12, 2.08, 3.04] {
             let rope = f.add_thing(ThingKind::Rope, 5.5, 4.5, 0);
             (rope.v, rope.t) = (1, h);
@@ -294,6 +294,28 @@ impl World {
         self.sim.rng = dice;
         is
     }
+    /// Somebody with a pick, a step to the west of a cave's wall of that, on dry and level ground; and which tile that wall is.
+    pub fn lab_rock(of: gem_matter::Stuff) -> Option<(World, i32, i32)> {
+        (1..=crate::tuning::FLOORS).flat_map(|depth| (0..60).map(move |seed| (depth, seed))).find_map(|(depth, seed)| {
+            let mut f = Floor::cavern(seed);
+            f.depth = depth;
+            let at = |x: i32, y: i32| (y * f.w + x) as usize;
+            let free = |i: usize| f.tiles[i] == Tile::Floor && f.flags[i] & SOLID == 0;
+            let spots: Vec<(i32, i32)> = (2..f.h - 2).flat_map(|y| (4..f.w - 2).map(move |x| (x, y))).filter(|&(x, y)| f.tiles[at(x, y)] == Tile::Wall && f.faced(at(x, y)) == of
+                // A seam may be only a quarter of a tile deep. Aim at the exposed face as well as asking what bears it.
+                && f.shows_at(x as f32 - 0.05, y as f32 + 0.5, f.ground_at(x as f32 - 0.05, y as f32 + 0.5) + 1., (-1, 0)) == of
+                && (1..3).all(|k| free(at(x - k, y))) && (f.ground[at(x - 1, y)] - f.ground[at(x - 2, y)]).abs() < 0.2).collect();
+            if spots.is_empty() { return None; }
+            let mut w = World::lab_on(f);
+            w.mobs.clear();
+            let (x, y) = spots.into_iter().find(|&(x, y)| w.wall_gives(x, y) && !w.floor.things.iter().any(|t| (t.x - x as f32).hypotenuse(t.y - y as f32) < 2.))?;
+            w.lab_pick();
+            let z = w.floor.ground_at(x as f32 - 0.6, y as f32 + 0.5);
+            let p = &mut w.player;
+            (p.x, p.y, p.px, p.py, p.z, p.face, p.safe_until) = (x as f32 - 0.6, y as f32 + 0.5, x as f32 - 0.6, y as f32 + 0.5, z, 0., f32::MAX);
+            Some((w, x, y))
+        })
+    }
     /// Pours something out where the inspector points.
     pub fn lab_pour(&mut self, stuff: gem_matter::Stuff, x: f32, y: f32) {
         if stuff.row().grows.is_some() { self.growth_sow(stuff, x, y, 14.); }
@@ -311,6 +333,10 @@ impl World {
     pub fn lab_blade(&mut self) { self.light_blade(1.); }
     /// The iron in hand so hot, in the steps of a grain, and as it was forged.
     pub fn lab_heat(&mut self, heat: f32) { let w = self.player.weapon as usize; (self.player.gear.irons.heat[w], self.player.gear.irons.temper[w]) = (heat, Default::default()); }
+    /// Whether feet may not go on a tile.
+    pub fn lab_shut(&self, i: usize) -> bool { self.sim.walk[i] }
+    /// Something strikes whatever ice there is, `r` round a point.
+    pub fn lab_strikes_ice(&mut self, x: f32, y: f32, r: f32) { self.shatter(x, y, r); }
     /// Sets fire to a tile.
     pub fn lab_light(&mut self, x: f32, y: f32) { self.ignite(x, y, 4.); }
     /// Holds a flame to a tile: it burns only if there is something there to burn.
@@ -343,9 +369,11 @@ impl World {
     /// From here on this is the lab, wherever it is: with the laws that are only tried there.
     pub fn lab_laws(&mut self) { self.sim.lab = true; }
     /// The land as one finds it who comes up now.
-    pub fn lab_land_again(&mut self) { self.sky_lay(); self.lake_lay(); self.stars_lay(); }
+    pub fn lab_land_again(&mut self) { self.sky_lay(); self.lake_lay(); self.icefall_lay(); self.stars_lay(); }
     /// A star comes down there, under whatever sky there is.
     pub fn lab_star(&mut self, x: f32, y: f32) { self.star_comes(x, y); }
+    /// Somebody else's plates on the player, whole.
+    pub fn lab_wear_suit(&mut self, f: gem_matter::Figure) { self.player.gear.plates = Some((f, crate::gear::suit(f))); }
     /// What a whole figure weighs, in grains of stone.
     pub fn lab_weighs(f: gem_matter::Figure) -> f32 { crate::shards::weight(f, &crate::ether::Body::of(f, true, 0)) }
     /// How much of what they bear lies on the chains there are.
@@ -366,6 +394,25 @@ impl World {
         self.floor.doors.push(made);
         self.floor.made_anew();
         self.sim.dirty = true;
+    }
+    /// A real floor with nobody on it, a few steps from the first thing of this kind there, and which that is (seeds without one are passed over).
+    pub fn lab_with(seed: u32, kind: ThingKind) -> (World, usize) {
+        let (mut w, i) = (seed..seed + 60).flat_map(|s| (1..=crate::tuning::FLOORS).map(move |k| (s, k))).find_map(|(s, depth)| {
+            let mut w = World::new(s, crate::data::Delver::ALL[0]);
+            if depth > 1 { w.enter(depth); }
+            let i = w.floor.things.iter().find(|t| t.kind == kind && !t.gone)?.id;
+            Some((w, i))
+        }).expect("some floor has one");
+        w.mobs.clear();
+        let (x, y) = { let t = &w.floor.things[i]; (t.x, t.y) };
+        let f = &w.floor;
+        // A few steps off, where one sees it from.
+        let free = |k: usize| { let p = ((k as i32 % f.w) as f32 + 0.5, (k as i32 / f.w) as f32 + 0.5); let far = (p.0 - x).hypotenuse(p.1 - y); (f.tiles[k] == Tile::Floor && f.flags[k] & SOLID == 0 && f.door_at[k] < 0 && !f.things.iter().any(|t| !t.gone && !is_hung(t.kind) && f.idx(t.x, t.y) == k) && far > 2. && crate::nav::clear(f, p.0, p.1, x, y, false)).then_some((far, p)) };
+        let (_, p) = (0..f.tiles.len()).filter_map(free).min_by(|a, b| (a.0 - 3.).abs().against(&(b.0 - 3.).abs())).expect("somewhere to stand");
+        let q = &mut w.player;
+        (q.x, q.y, q.px, q.py, q.face, q.lives, q.max_lives) = (p.0, p.1, p.0, p.1, (y - p.1).arctangent2(x - p.0), 9, 9);
+        w.sim.checkpoint.clear();
+        (w, i)
     }
     /// A real floor with nobody on it, two steps in front of a door of this biome (seeds without one are passed over).
     pub fn lab_door(seed: u32, biome: Biome) -> World {

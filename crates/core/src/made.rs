@@ -27,25 +27,37 @@ pub enum Made { /// Sleepers lying in black water, and a dry way round them.
     Reliquary, /// A gate with water behind it, over a hollow where they sleep, and a cask of oil to go on top.
     Sluice, /// The same with slag behind it, and a tub to make a way over that.
     Slagvault,
-    /// From here on they are sheets, and the first is the lab's: see `crate::plans`.
+    /// Sheets, beginning with the lab's draft: see `crate::plans`.
     Draft,
     Washhouse,
     Limepit,
+    /// A seam of slag relieved by vents through the floor.
+    Caldera,
+    /// A frozen tarn beside sleepers sealed in ice.
+    Icehouse,
+    /// A living door held by a beating heart.
+    Gullet,
+    /// A standing stone under which weight goes sideways.
+    Adrift,
+    /// A broken iron strip under crystal ice leads to an extra gem.
+    Cellar,
+    /// A hand generator and a finite water valve at the missing joint.
+    Machine,
 }
-crate::pack::pack_enum!(Made { Cistern, Oilstore, Smithy, Nest, Kitchen, Overgrown, Rot, Still, Sump, Reliquary, Sluice, Slagvault, Draft, Washhouse, Limepit });
+crate::pack::pack_enum!(Made { Cistern, Oilstore, Smithy, Nest, Kitchen, Overgrown, Rot, Still, Sump, Reliquary, Sluice, Slagvault, Draft, Washhouse, Limepit, Caldera, Icehouse, Gullet, Adrift, Cellar, Machine });
 impl Made {
-    pub const ALL: [Made; 13] = [Made::Cistern, Made::Oilstore, Made::Smithy, Made::Nest, Made::Kitchen, Made::Overgrown, Made::Rot,
+    pub const ALL: [Made; 19] = [Made::Cistern, Made::Oilstore, Made::Smithy, Made::Nest, Made::Kitchen, Made::Overgrown, Made::Rot,
         Made::Sluice, Made::Slagvault,
         Made::Still,
-        Made::Sump,
+        Made::Sump, Made::Caldera, Made::Icehouse,
         // `Reliquary` is not built yet: whoever builds it puts it here, and in `Place::ALL`.
         Made::Washhouse,
-        Made::Limepit,
+        Made::Limepit, Made::Gullet, Made::Adrift, Made::Cellar, Made::Machine,
     ];
     pub fn name(self) -> &'static str { match self { Made::Cistern => "cistern", Made::Oilstore => "oilstore", Made::Smithy => "smithy", Made::Nest => "nest", Made::Kitchen => "kitchen", Made::Overgrown => "overgrown", Made::Rot => "rot",
         Made::Sluice => "sluice", Made::Slagvault => "slagvault",
         Made::Still => "still",
-        Made::Sump => "sump",
+        Made::Sump => "sump", Made::Caldera => "caldera", Made::Icehouse => "icehouse", Made::Gullet => "gullet", Made::Adrift => "adrift", Made::Cellar => "cellar", Made::Machine => "machine",
         Made::Reliquary => "reliquary",
         m => crate::plans::name(m).expect("whatever is not named here is a sheet"),
     } }
@@ -61,6 +73,12 @@ impl Made {
             Made::Overgrown => "Creeper, wall to wall. It swallows your steps, and it is dry as tinder.",
             Made::Rot => "Something died in here, and everything that eats has come. Mind the red caps.",
             Made::Still => "Jars on every side, violet and rose. One kind was made to put the other right.",
+            Made::Adrift => "The dust in here is falling sideways.",
+            Made::Machine => "An old engine. Open the valve to bridge the iron, then pull the lever.",
+            Made::Cellar => "Ice cuts the iron in two. Thaw it, then tread on the crystal plate.",
+            Made::Gullet => "The walls are wet, and warm, and they moved when you did.",
+            Made::Icehouse => "Your breath smokes. They are standing in the ice, and the floor you are on is water.",
+            Made::Caldera => "The rock over there is swelling, and the floor breathes for it.",
             Made::Sump => "The air lies thick down here, and it smells of eggs. Keep fire out of it.",
             Made::Reliquary => "Dust and nails are creeping over the floor to that stone. And something here is stoppered very tight.",
             Made::Sluice => "A gate in the wall, and it weeps. Whatever is behind it would find them where they lie.",
@@ -74,13 +92,17 @@ impl Made {
         match self { Made::Cistern => matches!(b, Cistern | Moss), Made::Oilstore => matches!(b, Timber | Stone), Made::Smithy => matches!(b, Ember | Stone), Made::Nest => matches!(b, Moss | Bone), Made::Kitchen => matches!(b, Bone | Timber | Ember), Made::Overgrown => matches!(b, Moss | Timber), Made::Rot => matches!(b, Moss | Cistern | Bone),
             Made::Sluice => matches!(b, Cistern | Moss | Stone), Made::Slagvault => matches!(b, Ember | Bone),
             Made::Still => matches!(b, Timber | Bone),
-            Made::Sump => matches!(b, Cistern | Stone),
+            Made::Caldera => matches!(b, Ember | Stone),
+            Made::Adrift => matches!(b, Stone | Bone | Timber),
+            Made::Cellar | Made::Machine => b == Stone,
+            Made::Gullet => matches!(b, Bone | Moss),
+            Made::Sump | Made::Icehouse => matches!(b, Cistern | Stone),
             Made::Reliquary => matches!(b, Stone | Ember),
             m => crate::plans::of(m).is_some_and(|p| p.suits.contains(&b)),
         }
     }
     /// Some need more of a room than others, and are asked for sooner.
-    pub(crate) fn rare(self) -> f32 { match self { Made::Smithy => 0.6, Made::Cistern => 0.3, m => crate::plans::of(m).map_or(0., |p| p.rare) } }
+    pub(crate) fn rare(self) -> f32 { match self { Made::Smithy => 0.6, Made::Cistern | Made::Machine => 0.3, m => crate::plans::of(m).map_or(0., |p| p.rare) } }
     /// Whether the floor goes down round the first thing that lies in it, wherever that is, and is level everywhere else.
     pub fn hollows(self) -> bool { matches!(self, Made::Sump) }
     /// How many steps down that is, so far from there.
@@ -102,13 +124,52 @@ crate::pack::pack!(Making { what, room, lies, smith });
 
 impl Floor {
     pub fn made_of(&self, room: usize) -> Option<Made> { self.made.iter().find(|m| m.room == room).map(|m| m.what) }
+
+    /// Stockpiles go by the work that uses them. Reserve the middle of the yard for traffic,
+    /// and keep the piles away from furniture, walls and each other.
+    pub fn yard_heaps(&self) -> Vec<Lie> {
+        use crate::land::{H, Spot, W, YARD, dice};
+        if !self.is_land() || (self.w, self.h) != (W, H) { return vec![]; }
+        let Some(anvil) = self.things.iter().find(|t| t.kind == ThingKind::Anvil && self.room_of(t.x, t.y) == Spot::Yard as i32) else {
+            return vec![];
+        };
+        let (left, top, wide, high) = YARD;
+        let sources = [
+            (Stuff::Sand, (anvil.x, anvil.y), 14.),
+            (Stuff::Gravel, (left as f32, top as f32 + high as f32 * 0.4), 11.),
+            (Stuff::Earth, (left as f32 + wide as f32 * 0.25, (top + high) as f32), 16.),
+        ];
+        let center = left as f32 + wide as f32 * 0.5;
+        let mut heaps: Vec<Lie> = Vec::with_capacity(sources.len());
+        for (n, (stuff, (ax, ay), typical)) in sources.into_iter().enumerate() {
+            let mut best = None::<(f32, f32, f32)>;
+            for y in top + 1..top + high {
+                for x in left + 1..left + wide {
+                    let (px, py) = (x as f32 + 0.5, y as f32 + 0.5);
+                    let distance = (px - ax).hypotenuse(py - ay);
+                    if distance > 4. || (px - center).abs() < 2. || self.room_of(px, py) != Spot::Yard as i32 || !self.under_sky(px, py) { continue; }
+                    if self.things.iter().any(|t| !t.gone && (px - t.x).hypotenuse(py - t.y) < 1.15)
+                        || heaps.iter().any(|pile| (px - pile.x).hypotenuse(py - pile.y) < 2.5) { continue; }
+                    let score = distance + 2.4 * dice(self.seed ^ (n as u32 + 101), x, y);
+                    if best.is_none_or(|(last, _, _)| score < last) { best = Some((score, px, py)); }
+                }
+            }
+            if let Some((_, x, y)) = best {
+                let much = typical * (0.85 + 0.30 * dice(self.seed, -104, n as i32));
+                heaps.push(Lie { stuff, x, y, much, from: None });
+            }
+        }
+        heaps
+    }
 }
 
 impl World {
     /// Before anybody has set foot on the floor.
     pub(crate) fn lay_out(&mut self, crumbs: crate::crumbs::Crumbs) {
         self.crumbs_lie(crumbs);
-        if self.floor.is_land() { for (s, x, y, much) in crate::land::HEAPS { self.pour(s, x, y, much); } self.mounds_lie(); }
+        if self.floor.is_land() { for pile in self.floor.yard_heaps() { self.pour(pile.stuff, pile.x, pile.y, pile.much); }
+            if let Some(s) = crate::hill::Hill::of(self.seed).shows() { let (x, y) = crate::tuning::hill::HEAP; self.pour(s, x, y, crate::tuning::hill::HEAPED); }
+            self.mounds_lie(); }
         else { self.earth_came(); }
         for m in self.floor.made.clone() {
             for l in &m.lies { if crate::smoke::only_air(l.stuff) { self.gas_pour(l.stuff, l.x, l.y, l.much, crate::tuning::gas::SUMP_EACH); } else { self.pour(l.stuff, l.x, l.y, l.much); } }
@@ -117,8 +178,11 @@ impl World {
         // What one tile adds may lie on the next.
         for _ in 0..8 { self.crumbs_covered(true); }
     }
-    /// Nothing dries where nobody has been: it is as it was left until somebody sees it.
-    pub(crate) fn kept(&self, x: f32, y: f32) -> bool { let r = self.floor.room_of(x, y); r >= 0 && !self.floor.rooms[r as usize].visited && self.floor.made_of(r as usize).is_some() || self.untold(x, y) }
+    /// Nothing dries where nobody has been: it is as it was left until somebody sees it, or until its roof comes in.
+    pub(crate) fn kept(&self, x: f32, y: f32) -> bool {
+        let r = self.floor.room_of(x, y);
+        (r >= 0 && !self.floor.rooms[r as usize].visited && self.floor.made_of(r as usize).is_some() || self.untold(x, y)) && !self.building.fallen.iter().any(|i| self.floor.room_at[*i] as i32 == r)
+    }
 
     pub(crate) fn made_step(&mut self) {
         if self.floor.made.is_empty() { return; }

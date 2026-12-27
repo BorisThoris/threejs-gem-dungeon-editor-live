@@ -211,3 +211,76 @@ fn they_are_where_water_is() {
     // Three times as much wall is far from it as is near.
     if gem_asked::all("how many there are of all the seeds") { assert!(near > far, "{near} by the water, {far} away from it"); }
 }
+
+/// Natural runs have to clear the final walking surface, including its heaps and shelves.
+#[test]
+fn wet_banks_grow_bounded_roots_and_keep_a_way_under_them() {
+    use gem_core::tuning::roots::{FLOOR_MAX, ROOM_MAX};
+    let mut counts = vec![];
+    let mut banks = vec![];
+    for seed in gem_asked::among(1..13) { for depth in 1..4 {
+        let w = World::lab_on(gem_core::map::Floor::generate(seed, depth, Default::default()));
+        let mut rooms = vec![0; w.floor.rooms.len()];
+        let who = format!("{seed}/{depth}");
+        counts.push(w.roots.runs.len());
+        assert!(w.roots.runs.len() <= FLOOR_MAX && w.roots.busy() == 0, "{who}");
+        for r in &w.roots.runs {
+            rooms[r.room as usize] += 1;
+            assert!(rooms[r.room as usize] <= ROOM_MAX && w.floor.made_of(r.room as usize).is_none());
+            assert!(!r.gone && r.damp(0).bad == 0., "{who}");
+            if r.up.is_none() {
+                let b = r.way[0];
+                assert!(w.floor.nature.at(b.at.0 + b.out.0 * 0.4, b.at.1 + b.out.1 * 0.4, gem_core::nature::Bent::Wet) >= gem_core::tuning::nature::DAMP, "{who}");
+            }
+            for b in r.way.iter().filter(|b| b.out.2.abs() > 0.5 || r.f == Figure::Vine) {
+                let h = b.at.2 + r.ground - w.floor.ground_at(b.at.0, b.at.1);
+                assert!(h >= 1.75 && w.root_over(b.at.0, b.at.1, 0.2).is_none_or(|z| z >= 1.7), "{who}: {h}");
+            }
+        }
+        if w.roots.runs.iter().any(|r| r.way[..LENGTHS].iter().enumerate().any(|(k, b)| {
+            let (x, y) = (b.at.0 + b.out.0 * 0.12, b.at.1 + b.out.1 * 0.12);
+            r.grips >> k & 1 == 1 && w.heaped(x, y) > 0. && w.floor.ground_at(x, y) >= r.ground + b.at.2
+        })) { banks.push((seed, depth)); }
+        w.audit().unwrap();
+        for s in w.pools.cells.iter().map(|c| c.stuff).collect::<std::collections::HashSet<_>>() {
+            let (is, owed) = (w.pools.all_of(s), w.pools.owed(s));
+            assert!((is - owed).abs() < 0.02 + owed * 0.001, "{who} {s:?}: {is} present, {owed} owed");
+        }
+    } }
+    println!("Runs by floor {counts:?}, banks {banks:?}");
+    if gem_asked::all("roots embedded in real torn banks") { assert!(!banks.is_empty()); }
+    assert!(counts.iter().any(|n| *n > 0));
+}
+
+#[test]
+fn a_bound_bank_slides_after_a_cut_or_fire_without_losing_soil() {
+    let bank = |bare: bool| {
+        let mut w = room();
+        let mut r = w.roots.runs[rooted(&w)].clone();
+        r.sap = [0.2; LENGTHS];
+        let b = r.way[0];
+        let at = (b.at.0 + b.out.0 * 0.2, b.at.1 + b.out.1 * 0.2);
+        w.roots = Default::default();
+        if !bare { w.roots.runs.push(r); }
+        for _ in 0..6 { w.lab_strew(Stuff::Earth, at.0, at.1, 4.); }
+        wait(&mut w, 10.);
+        (w, at)
+    };
+    let ((held, at), (loose, _)) = (bank(false), bank(true));
+    let height = |w: &World| w.heaped(at.0, at.1);
+    let (a, b) = (height(&held), height(&loose));
+    assert!(a > b * 1.1, "held {a} bare {b}");
+    let all = held.pools.all_of(Stuff::Earth);
+    for fire in [false, true] {
+        let mut w = World::save_unpack(&held.save_pack()).0.expect("restored bank");
+        assert_eq!(held.save_differs(&w), None);
+        if fire { w.lab_root_light(0, 0); }
+        else { for _ in 0..12 { if w.lab_root_share(0, 0) > 0. { w.lab_root_cut(0, 0); } } }
+        wait(&mut w, 15.);
+        let c = height(&w);
+        println!("held {a:.2}, bare {b:.2}, fire {fire}: {c:.2}");
+        assert!(c < a * 0.95);
+        assert!((w.pools.all_of(Stuff::Earth) - all).abs() < 0.02 + all * 0.001);
+        w.audit().unwrap();
+    }
+}

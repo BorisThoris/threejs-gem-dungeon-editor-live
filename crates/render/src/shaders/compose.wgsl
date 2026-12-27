@@ -99,16 +99,6 @@ fn glance(p: vec3f, way: vec3f, dots: f32, standing: bool) -> Glance {
     }
     return met;
 }
-/// How standing water lies: calm, with long slow swells and a little of the ripples in its normal. a: 0 where a swell turns over
-/// and the picture in it breaks. Those streaks lie on the water, so they are flat to the eye, and the thinner the further off.
-fn swell(p: vec3f, n: vec3f, to_eye: vec3f) -> vec4f {
-    let time = select(g.eye.w, 0.0, g.wet.z > 0.5);
-    var s = 0.15 * (n.x + n.y) - 0.7;
-    // The long ones, then shorter ones that go the other way.
-    var q = vec3f(p.xy * vec2f(1.1, 1.3) + time * 0.12, 1.0);
-    for (var k = 0; k < 2; k++) { s += noise(q.xy) * q.z; q = vec3f(p.yx * 2.7 - time * 0.17, 0.4); }
-    return vec4f(normalize(vec3f(normalize(to_eye.xy + 1e-4) * s * 0.07 + n.xy * 0.06, 1.0)), s);
-}
 // `sky.wgsl` says why nothing long is called from two places here: each call is another copy for some compilers to chew on.
 @fragment fn fs(@builtin(position) at: vec4f) -> @location(0) vec4f {
     let px = vec2i(at.xy);
@@ -139,7 +129,8 @@ fn swell(p: vec3f, n: vec3f, to_eye: vec3f) -> vec4f {
         wet = !lens && n.z > 0.7 && gloss > 0.25 && gloss < 0.97;
         pool = wet && n.z > 0.9 && gloss >= 0.45;
         water = !lens && n.z > 0.6 && gloss > 0.97;
-        if (water) { lie = swell(p, n, to_eye); }
+        // The surface already knows its slope, from either a stream or a local wake.
+        if (water) { lie = vec4f(n, length(n.xy) - 0.16); }
         out_way = reflect(-to_eye, select(n, lie.xyz, water));
         up = select(out_way, vec3f(out_way.xy, abs(out_way.z)), water);
         // First what is here, then what it mirrors.
@@ -177,5 +168,11 @@ fn swell(p: vec3f, n: vec3f, to_eye: vec3f) -> vec4f {
     c = weathered(c, px, p, n, way, away);
     // Under the open sky the night has its own light.
     if (!bare && sky < 1.0) { c = mix(least(c, color.rgb, px, p, n, -way, away, dots), c, sky); }
+    if (g.hand_dir[1].w > 0.0) {
+        // Under water: it takes the red first, and what light there is in it comes from above.
+        let left = exp(-min(away, 60.0) * vec3f(0.75, 0.3, 0.34));
+        let from_above = (g.fill.rgb + g.sunlight.rgb * 0.35) * g.sun.w + vec3f(LEAST);
+        c = c * left + from_above * vec3f(0.05, 0.2, 0.2) * (1.0 - left) * (0.75 + 0.5 * max(way.z, 0.0)) * exp(-g.hand_dir[1].w * 0.3);
+    }
     return vec4f(c / g.out_.y, bleeds(away));
 }

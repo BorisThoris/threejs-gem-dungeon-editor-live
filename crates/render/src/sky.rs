@@ -44,7 +44,7 @@ pub fn falls(w: &gem_core::World, star: Option<(f32, f32, f32, f32)>, eye: V3, g
 pub fn omens(s: &gem_core::sky::Sky) -> [f32; 4] {
     use gem_core::nights::Night;
     let (deep, is) = (s.deep(), |n| (s.night_is() == n) as u8 as f32);
-    [is(Night::Red) * deep, is(Night::Lights) * deep, is(Night::Lanterns) * deep, s.bow()]
+    [is(Night::Red) * deep, s.heavens.most(), is(Night::Lanterns) * deep, s.bow()]
 }
 impl Day {
     /// By a red moon the night has another colour, and is no darker for it.
@@ -63,15 +63,23 @@ impl Day {
     }
 }
 
-/// The sky at an hour, 0 to 24. The sun is up from six to six, and stands in the south at noon.
-pub fn day(hour: f32, cloud: f32) -> Day {
-    let (sun, moon): (V3, V3) = (gem_core::sky::sun_way(hour).into(), gem_core::sky::moon_way(hour).into());
-    let tints = palette::at(palette::Place::Fair, hour, cloud);
+/// The sky at an hour, 0 to 24, with the moon so far on in its round. The sun is up from six to six, and stands in the south at noon.
+pub fn day(hour: f32, cloud: f32, age: f32) -> Day {
+    let (sun, moon): (V3, V3) = (gem_core::sky::sun_way(hour).into(), { let m = gem_core::heavens::moon_way(hour, age); [m.0, m.1, m.2] });
+    let lit = gem_core::heavens::moon_lit(age);
+    let mut tints = palette::at(palette::Place::Fair, hour, cloud);
+    // How much the stars have to do alone: nothing by day, and all of it in a night without a moon.
+    let none = (1. - gem_core::heavens::moon_lit(age) * ramp(0., 0.3, moon[2])) * (1. - ramp(-0.35, -0.02, sun[2]));
+    for k in [palette::SHADE, palette::BOUNCE] { for c in 0..3 { tints[k][c] *= 1. + gem_core::tuning::heavens::STARLIGHT * none; } }
+    // Clouds have no light but what falls on them.
+    for k in [palette::CLOUD_LIT, palette::CLOUD_SHADE] { for c in 0..3 { tints[k][c] *= 1. - 0.6 * none; } }
     let own = |k: usize| -> V3 { [tints[k][0], tints[k][1], tints[k][2]] };
     // Whichever is up lights, and neither does when they hand over.
     let shines = ramp(0.02, 0.16, sun[2]);
-    let (to, light, much) = if sun[2] > 0.02 { (sun, own(palette::SUN), shines) } else { (moon, own(palette::MOONLIGHT), ramp(0., 0.3, moon[2]) * (1. - ramp(-0.2, 0.02, sun[2]))) };
-    let mut day = Day { to, light: light.map(|c| c * much), fill: own(palette::SHADE), top: own(palette::SKY_TOP), low: own(palette::SKY_LOW), sun, moon, stars: (1. - ramp(-0.35, -0.02, sun[2])) * (1. - cloud), cloud, tints };
+    // Beside a full moon the faint stars are not to be seen.
+    let drowned = 1. - 0.3 * lit * ramp(0., 0.3, moon[2]);
+    let (to, light, much) = if sun[2] > 0.02 { (sun, own(palette::SUN), shines) } else { (moon, own(palette::MOONLIGHT), lit * ramp(0., 0.3, moon[2]) * (1. - ramp(-0.2, 0.02, sun[2]))) };
+    let mut day = Day { to, light: light.map(|c| c * much), fill: own(palette::SHADE), top: own(palette::SKY_TOP), low: own(palette::SKY_LOW), sun, moon, stars: (1. - ramp(-0.35, -0.02, sun[2])) * (1. - cloud) * drowned, cloud, tints };
     // How much of its light the sun has just now, for a place that has another sun.
     day.tints[palette::SUN][3] = if sun[2] > 0.02 { shines } else { 0. };
     day
@@ -86,30 +94,38 @@ mod tests {
     use super::*;
     #[test]
     fn a_red_moon_is_red_and_no_darker() {
-        let (was, mut now) = (day(0., 0.), day(0., 0.));
+        let (was, mut now) = (day(0., 0., 0.5), day(0., 0., 0.5));
         now.redden(1.);
         assert!(was.light[2] > was.light[0] && now.light[0] > 2. * now.light[2]);
         for (a, b) in [(was.light, now.light), (was.fill, now.fill), (was.low, now.low)] { assert!(((a[0] + a[1] + a[2]) - (b[0] + b[1] + b[2])).abs() < 1e-3); }
-        let mut noon = day(12., 0.);
+        let mut noon = day(12., 0., 0.5);
         noon.redden(0.);
-        assert_eq!(noon.light, day(12., 0.).light);
+        assert_eq!(noon.light, day(12., 0., 0.5).light);
     }
     /// Earth comes through walls down there, and a place without a sky still has to say what colour it is.
     #[test]
     fn earth_has_a_colour_under_the_ground() {
-        let (below, noon) = (Day::default().tints, day(12., 0.).tints);
+        let (below, noon) = (Day::default().tints, day(12., 0., 0.5).tints);
         for name in ["path_dark", "path_light"] { let k = palette::NAMES.iter().position(|n| n.0 == name).unwrap(); assert!(below[k] == noon[k] && below[k][0] > 0.05, "{name}: {:?}", below[k]); }
         assert_eq!((below[palette::SUN], below[palette::SKY_TOP]), ([0.; 4], [0.; 4]));
+    }
+    /// Without a moon a night is darker, and still nobody is blind in it.
+    #[test]
+    fn a_night_without_a_moon_is_dark_and_not_black() {
+        let sum = |v: V3| v[0] + v[1] + v[2];
+        let (full, new) = (day(0., 0., 0.5), day(0., 0., 0.));
+        assert!(sum(new.light) == 0. && sum(full.light) > 0. && sum(new.fill) > 1.3 * sum(full.fill) && sum(new.fill) < sum(full.fill) + sum(full.light));
+        assert_eq!(day(12., 0., 0.).fill, day(12., 0., 0.5).fill);
     }
     /// Night is dark, noon is bright, and nothing jumps when the sun hands over to the moon.
     #[test]
     fn the_light_goes_round() {
         let sum = |v: V3| v[0] + v[1] + v[2];
-        assert!(sum(day(12., 0.).light) > 8. * sum(day(0., 0.).light) && sum(day(12., 0.).fill) > 4. * sum(day(0., 0.).fill));
+        assert!(sum(day(12., 0., 0.5).light) > 8. * sum(day(0., 0., 0.5).light) && sum(day(12., 0., 0.5).fill) > 4. * sum(day(0., 0., 0.5).fill));
         // In ten seconds of the clock nothing changes by as much as a fiftieth of noon, though the light's direction does all at once.
-        let noon = sum(day(12., 0.).light);
+        let noon = sum(day(12., 0., 0.5).light);
         for m in 0..24 * 360 {
-            let (a, b) = (day(m as f32 / 360., 0.), day((m + 1) as f32 / 360. % 24., 0.));
+            let (a, b) = (day(m as f32 / 360., 0., 0.5), day((m + 1) as f32 / 360. % 24., 0., 0.5));
             for (x, y) in [(a.light, b.light), (a.fill, b.fill), (a.top, b.top), (a.low, b.low)] { assert!((sum(x) - sum(y)).abs() < noon / 50., "a jump at {:.2}", m as f32 / 360.); }
             let turned = a.to[0] * b.to[0] + a.to[1] * b.to[1] + a.to[2] * b.to[2] < 0.99;
             assert!(!turned || sum(a.light).max(sum(b.light)) < 0.05, "the shadows turn round in full light at {:.2}", m as f32 / 360.);

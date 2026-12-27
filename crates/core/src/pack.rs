@@ -346,6 +346,16 @@ impl Pack for std::collections::BTreeSet<u32> {
     fn get(i: &mut In) -> Option<Self> { Some(Vec::get(i)?.into_iter().collect()) }
     fn shape(s: &mut Shape) { Vec::<u32>::shape(s); }
 }
+impl<T: Pack + Clone> Pack for std::collections::BTreeMap<u32, T> {
+    fn put(&self, o: &mut Out) { self.iter().map(|(k, t)| (*k, t.clone())).collect::<Vec<_>>().put(o); }
+    fn get(i: &mut In) -> Option<Self> { Some(Vec::<(u32, T)>::get(i)?.into_iter().collect()) }
+    fn shape(s: &mut Shape) { Vec::<(u32, T)>::shape(s); }
+}
+impl<T: Pack> Pack for Box<[T]> {
+    fn put(&self, o: &mut Out) { o.count(self.len() as u64); T::put_all(self, o); }
+    fn get(i: &mut In) -> Option<Self> { Vec::<T>::get(i).map(Vec::into_boxed_slice) }
+    fn shape(s: &mut Shape) { Vec::<T>::shape(s); }
+}
 impl<T: Pack> Pack for Box<T> {
     fn put(&self, o: &mut Out) { T::put(self, o); }
     fn get(i: &mut In) -> Option<Self> { T::get(i).map(Box::new) }

@@ -42,6 +42,8 @@ pub fn wakes_below(p: &mut Player) -> i32 {
     owes
 }
 
+/// So much nearer than it is somebody counts who lies there and can be helped.
+const FIRST: f32 = 9.;
 impl World {
     /// Gems if there are enough of them for a life, or else a life, or else what gems there are; and how many gems it takes.
     fn gift(&self, to: &Player) -> Option<(Gift, i32)> {
@@ -64,7 +66,8 @@ impl World {
             Some((Gift::Heart, _)) => ("Give one of your own lives".into(), true),
             None => ("No gem, and one life. They will wake below".into(), false),
         };
-        Some((d, Target::Seat(k), Prompt { text, x: to.x, y: to.y, ok }))
+        // Whoever can be helped goes before all else there is to do here: before a writing on the wall, a shelf, or the stair.
+        Some((if ok { d - FIRST } else { d }, Target::Seat(k), Prompt { text, x: to.x, y: to.y, ok }))
     }
     /// Use, on somebody who lies there.
     pub(crate) fn aid_gives(&mut self, k: usize) {
@@ -80,10 +83,13 @@ impl World {
     pub(crate) fn aid_wakes(&mut self) {
         for k in 0..self.seats() {
             if self.left(k) || self.seat(k).stands() { continue; }
-            self.by(k, |w| {
-                let owes = wakes_below(&mut w.player);
-                w.say(match owes { 0 => "You wake below. What was in your purse was enough.".into(), 1 => "You wake below, and the party owes a gem for it.".into(), n => format!("You wake below, and the party owes {n} gems for it.") });
-            });
+            self.aid_wakes_one(k);
         }
+    }
+    pub(crate) fn aid_wakes_one(&mut self, k: usize) {
+        self.by(k, |w| {
+            let owes = wakes_below(&mut w.player);
+            w.say(match owes { 0 => "You wake below. What was in your purse was enough.".into(), 1 => "You wake below, and the party owes a gem for it.".into(), n => format!("You wake below, and the party owes {n} gems for it.") });
+        });
     }
 }

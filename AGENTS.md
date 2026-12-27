@@ -11,7 +11,7 @@ renderer, sound and interface read the `World`; only the simulation writes it.
   its own, or every floor and run comes out differently.
 - And the same on every machine, or two who play together part. In `matter` and `core`: no `sin`, `atan2`, `hypot` or `powi` of the machine's own, no `max`
   or `min` of two fractions, no unstable sort where two may be equal, no `HashMap` that somebody goes through. `python3 scripts/same.py` puts what `gem_matter::same` has in their place.
-- A run can always be won: nothing may shut the player in, or take away what a floor needs.
+- Every intact generated floor must have a way through. Deliberate destruction can seal a route or strand the player.
 - Nothing ornamental: a stuff, creature or room is there because it does something. Finish a small thing rather than sketch a large one.
 - Never run `cargo fmt`; the code is set by hand.
 - Each checkout builds in its own `target/`. Two that share a `CARGO_TARGET_DIR` run each other's rules without a word.
@@ -42,6 +42,10 @@ editor checks or `npm run build:package -- gem_core` to compile. Substitute the 
 Use `scripts/ether-build exec cargo` for targeted native commands in place of bare Cargo builds.
 Keep the shared queue, isolated targets and the incremental release profile. Exit 75 means replan.
 Run `npm run build:policy` after changing build tooling. Keep verification manual.
+
+## Generated Ether world
+
+Read the [Ether world master prompt](docs/ETHER-WORLD-MASTER-PROMPT.md) before changing world generation, terrain structure, or material interactions that cross systems.
 
 ## Skills
 

@@ -294,10 +294,10 @@ pub fn cutpurse(m: &mut Model, act: Act, t: f32) {
     });
 }
 
-pub fn shopkeeper(m: &mut Model, t: f32) {
+pub fn shopkeeper(m: &mut Model, attention: f32) {
     let b = Body { size: 1.05, stoop: 0.22, shoulders: 0.28, ..DELVER };
-    let s = (t * TAU).sine();
-    let p = Pose { hand: [v(0.30, 0.06, -0.16 + 0.02 * s), v(0.30, -0.06, -0.16)], head: (0.05, 0.12 * s, 0.), ..still(t) };
+    let s = attention.clamp(0., 1.);
+    let p = Pose { hand: [v(0.30 + 0.04 * s, 0.06, -0.16 + 0.02 * s), v(0.30, -0.06, -0.16)], head: (0.05 + 0.08 * s, 0., 0.), ..still(0.) };
     let j = b.joints(&p);
     let robe = mt(VIOLET, -0.4);
     m.turn(robe, Shape::Cloth(Cloth { h: 0.88, top: 0.22, hem: 0.46, flat: 0.9, folds: 7., deep: 0.03, rag: 0., sway: p.sway, phase: 0.5 }), j.chest + v(0., 0., 0.13), j.spine);

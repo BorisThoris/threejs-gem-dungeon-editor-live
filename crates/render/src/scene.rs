@@ -15,7 +15,6 @@ use crate::lit::{Lamp, Lit};
 use bytemuck::{Pod, Zeroable};
 use crate::gpu::Gpu;
 use crate::grains::{Grains, Pose, still};
-use gem_art::{Atlas, Rect, Sprite};
 use gem_core::map::{Door, DoorKind, Floor, Goods, DOOR_H, MobKind, OPAQUE, Puzzle, Thing, ThingKind, is_hung};
 use gem_core::nav::clear;
 use gem_core::places::Which;
@@ -27,12 +26,9 @@ use gem_core::lying;
 use gem_core::shards::rubble::Patch;
 use gem_core::shine::{Rest, Shine, share, strength};
 use gem_core::tuning::wet::BARREL_HOLDS;
-use gem_matter::{Act, Figure, Part, V, span, light, yaw};
+use gem_matter::{Act, Figure, Part, V, light, yaw};
 use std::f32::consts::{FRAC_PI_2, PI, TAU};
 
-#[derive(Clone, Copy, Pod, Zeroable)]
-#[repr(C)]
-pub struct Stamp { pos: [f32; 3], turn: [f32; 2], rect: [u16; 4], anchor: [i16; 2], tint: [u8; 4], extra: [u8; 4] }
 #[derive(Clone, Copy, Pod, Zeroable)]
 #[repr(C)]
 pub struct Glow { pub at: [f32; 4], pub color: [f32; 4], /// Where on the picture it can fall.
@@ -54,15 +50,10 @@ fn shaft_is_clear(eye: V, tail: V, length: V) -> bool {
     (from - length * along).len() > CLEARANCE
 }
 
-/// How a sprite is drawn, past which one and where.
-#[derive(Clone, Copy)]
-struct Look { rgb: [f32; 3], show: f32, flash: f32, gloss: f32, /// Nothing above this height in the world is drawn.
-    cut: f32, glow: f32 }
-const PLAINLY: Look = Look { rgb: [1.; 3], show: 1., flash: 0., gloss: 0., cut: 9., glow: 1. };
-
 /// What the picture is taken of this frame.
 pub struct Shot<'a> { pub(crate) ready_shaft: Option<ReadyShaft>, pub(crate) placing: Option<u32>, pub pack: Option<usize>, pub(crate) pack_motion: &'a crate::pack_motion::PackMotion, pub floor: &'a Floor, pub world: Option<&'a World>, pub(crate) events: &'a [gem_core::Event], pub level: &'a Level, pub cam: &'a Camera, pub pools: &'a Pools, pub glide: &'a Glide, pub day: Option<&'a Day>, pub time: f32, pub dt: f32, pub alpha: f32, /// No light flickers or flashes; and nothing that only stirs stirs.
-    pub even: bool, pub still: bool }
+    pub even: bool, pub still: bool, /// Where the lamp hangs when the hand is still in another place.
+    pub lamp: Option<(V3, f32)> }
 impl Shot<'_> { /// How far open a door is drawn.
     fn opens(&self, i: usize) -> f32 { self.glide.at(What::Door, i as u32, self.floor.doors[i].open) }
     fn drops(&self, i: usize) -> f32 {
@@ -74,7 +65,9 @@ impl Shot<'_> { /// How far open a door is drawn.
 
 fn leaf_pose(f: &Floor, d: &Door, ground: f32, open: f32) -> Pose {
     let (at, face) = placement(f, d, open);
-    Pose { cut: ground + DOOR_H, ..still(figure(f, d), [at.0, at.1, ground + at.2], face) }
+    let figure = figure(f, d);
+    let pose = Pose { cut: ground + DOOR_H, ..still(figure, [at.0, at.1, ground + at.2], face) };
+    if figure == Figure::DoorFlesh && open > 0. { Pose { act: Act::Open, t: open, ..pose } } else { pose }
 }
 
 fn grate_pose(d: &Door, ground: f32, drop: f32) -> Pose {
@@ -86,7 +79,8 @@ fn grate_pose(d: &Door, ground: f32, drop: f32) -> Pose {
 
 #[derive(Default)]
 pub struct Scene {
-    pub stamps: Vec<Stamp>, pub glows: Vec<Glow>, pub marks: Vec<Mark>,
+    writing: crate::lime::Writing,
+    pub glows: Vec<Glow>, pub marks: Vec<Mark>,
     /// x, y, radius, height of bodies that throw shadows.
     pub movers: [[f32; 4]; 8], /// The height each begins at and how dark its shadow is, by twos.
     pub under: [[f32; 4]; 4], casts: Casts, near: Near, lit: Lit, beside: Beside, flames: Flames, /// Whole furniture that glows.
@@ -134,25 +128,11 @@ const LOOSE: u64 = 1 << 41;
 const IN_HAND: f32 = 0.085;
 
 impl Scene {
-    pub fn forget(&mut self) { self.unseen.clear(); self.casts.forget(); self.near.forget(); self.lit.forget(); self.beside.forget(); self.flames.forget(); self.nights = Default::default(); self.company.forget(); self.shaft_flight.fill(None); }
-    fn put(&mut self, r: Rect, pos: V3, turn: f32, size: f32, l: Look) {
-        if l.show <= 0. || r.w == 0 { return; }
-        let b = |v: f32| (v * 255.).clamp(0., 255.) as u8;
-        self.stamps.push(Stamp {
-            pos, turn: [turn, size], rect: [r.x, r.y, r.w, r.h], anchor: [r.ax, r.ay], tint: [b(l.rgb[0]), b(l.rgb[1]), b(l.rgb[2]), b(l.show)],
-            extra: [b(l.flash), b(l.gloss), b((l.cut + 1.) / 10.), b(l.glow * 0.5)],
-        });
-    }
-    /// Flat on a wall that faces `face`, or on any upright plane.
-    fn hang(&mut self, r: Rect, x: f32, y: f32, h: f32, face: f32, l: Look) { self.put(r, [x + face.cos() * 0.015, y + face.sin() * 0.015, h], face, 1., l); }
-    /// Lying on the ground, north up.
-    fn lay(&mut self, r: Rect, x: f32, y: f32, h: f32, l: Look) { self.put(r, [x, y, h + 0.012], 100., 1., l); }
-    /// The same, but turned another way than those beside it.
-    fn lay_turned(&mut self, r: Rect, x: f32, y: f32, h: f32) { let k = (x as i32 + 2 * y as i32).rem_euclid(4); self.put(r, [x, y, h + 0.012], 100. + k as f32 * std::f32::consts::FRAC_PI_2, 1., PLAINLY); }
+    pub fn forget(&mut self) { self.writing = Default::default(); self.unseen.clear(); self.casts.forget(); self.near.forget(); self.lit.forget(); self.beside.forget(); self.flames.forget(); self.nights = Default::default(); self.company.forget(); self.shaft_flight.fill(None); }
     fn shade(&mut self, x: f32, y: f32, h: f32, r: f32, a: f32) { self.marks.push(ground(1, x, y, h + 0.02, r, [r, r, 0., 0.], [0, 0, 0], 0., a)); }
 
-    pub fn build(&mut self, s: &Shot, _gpu: &Gpu, atlas: &Atlas, fx: &mut Fx, m: &mut Grains) {
-        self.stamps.clear(); self.glows.clear(); self.marks.clear();
+    pub fn build(&mut self, s: &Shot, _gpu: &Gpu, fx: &mut Fx, m: &mut Grains) {
+        self.glows.clear(); self.marks.clear();
         (self.movers, self.under) = ([[0.; 4]; 8], [[0.; 4]; 4]);
         self.near.begin();
         self.fires(s);
@@ -219,9 +199,9 @@ impl Scene {
             m.shown(&self.shown, s.cam.eye, s.cam.fwd, |x, y| s.level.ground_at(x, y));
         }
         m.free(&s.level.heaps.bits, s.alpha, s.cam.eye, s.cam.fwd, |x, y| s.level.ground_at(x, y));
-        self.furniture(s, atlas, m);
+        self.furniture(s, m);
         self.standing(s, m);
-        self.doors(s, atlas, m);
+        self.doors(s, m);
         if let Some(w) = s.world { for d in w.darts() { let (x, y, face) = d.stands(s.alpha); m.put(still(d.figure(), [x, y, s.level.ground_at(x, y) + gem_core::tuning::traps::DART_H], face)); } }
         self.burning(s, fx);
         if let Some(w) = s.world {
@@ -233,6 +213,7 @@ impl Scene {
         if let Some(w) = s.world {
             self.casts.pick(&self.near.seen, &self.glows, s.cam.eye, s.dt, &mut self.movers, &mut self.under);
             self.warnings(s, w, m);
+            crate::falling::draw(w, s.cam.eye, s.cam.fwd, (s.alpha - 1.) * gem_core::tuning::DT, s.still, &mut m.live);
         }
     }
 
@@ -266,9 +247,10 @@ impl Scene {
         w.shown();
         for m in &w.mobs {
             // Hidden entirely while it is waiting somewhere else.
+            if m.gone && w.icehouse_held(m.id) && s.cam.sees([m.x, m.y, 1.], 1.6) { out.body(m.id, m.figure(), &m.body, s.level.ground_at(m.x, m.y), 0., 0., |parts, _| m.icehouse_stands(parts)); }
             if m.gone || m.mode == Mode::Away && matches!(m.kind, MobKind::Harrier | MobKind::Cutpurse) { continue; }
             let (x, y) = (m.px + (m.x - m.px) * s.alpha, m.py + (m.y - m.py) * s.alpha);
-            let g = if w.floor.tall { m.pz + (m.z - m.pz) * s.alpha + s.level.drifted(&w.floor, x, y) } else { s.level.ground_at(x, y) };
+            let g = if w.floor.tall { m.pz + (m.z - m.pz) * s.alpha + s.level.drifted(&w.floor, x, y) } else { s.level.ground_at(x, y) } - w.mire.mob(m);
             let far = (x - s.cam.eye[0]).hypot(y - s.cam.eye[1]);
             if m.kind == MobKind::Sentry && far < 26. {
                 let hot = m.mode != Mode::Idle;
@@ -286,7 +268,7 @@ impl Scene {
         for p in &w.props {
             let t = &w.floor.things[p.thing];
             let Some((f, _)) = stance(t).filter(|_| !t.gone && s.cam.sees([t.x, t.y, 0.6], if gem_core::elder::is_elder(t.kind) { 11. } else if gem_core::green::is_tree(t.kind) { 8.5 } else { 1.6 })) else { continue };
-            let (id, g) = (PROPS | p.thing as u32, foot(t, s.level));
+            let (id, g) = (PROPS | p.thing as u32, foot(t, s.floor, s.level));
             out.load = Some(w.roof_on(p.thing));
             out.body(id, f, &p.body, g, 0., 0., |parts, _| { stand(t, p.sunk, parts); self.near.note(id, f, &p.body, parts, g, false); });
             if gem_core::elder::is_elder(t.kind) { out.wakes(self.nights.awake(p.thing)); }
@@ -309,7 +291,7 @@ impl Scene {
         if out.looks_at_load() { for (i, t) in w.floor.things.iter().enumerate().filter(|(i, t)| bears_roof(w, *i, t) && s.cam.sees([t.x, t.y, 0.6], 1.6)) {
             let Some((f, _)) = stance(t) else { continue };
             out.load = Some(w.roof_on(i));
-            out.body(PROPS | i as u32, f, &Body::whole(f), foot(t, s.level), 0., 0., |parts, _| { stand(t, 0., parts); });
+            out.body(PROPS | i as u32, f, &Body::whole(f), foot(t, s.floor, s.level), 0., 0., |parts, _| { stand(t, 0., parts); });
             out.load = None;
         } }
         // Half out of the ice.
@@ -323,13 +305,13 @@ impl Scene {
             if t.gone || !s.cam.sees([t.x, t.y, 0.6], 1.6) { continue; }
             let Some(what) = put_by(s, k.what) else { continue };
             let h = match t.kind { ThingKind::Statue => 0.62, ThingKind::Pillar => 0.9, _ => 0.16 };
-            out.put(still(what, [t.x, t.y, foot(t, s.level) + h], t.id as f32));
+            out.put(still(what, [t.x, t.y, foot(t, s.floor, s.level) + h], t.id as f32));
         }
         // And in one that is open, whatever lies on top.
         for c in &w.hoard {
             let t = &w.floor.things[c.thing];
             if t.gone || !t.on || !s.cam.sees([t.x, t.y, 0.6], 1.6) { continue; }
-            if let Some(f) = c.holds.iter().find_map(|h| put_by(s, *h)) { out.put(still(f, [t.x, t.y, foot(t, s.level) + 0.12], t.face + std::f32::consts::PI)); }
+            if let Some(f) = c.holds.iter().find_map(|h| put_by(s, *h)) { out.put(still(f, [t.x, t.y, foot(t, s.floor, s.level) + 0.12], t.face + std::f32::consts::PI)); }
         }
         for l in &w.building.leaves {
             let d = &w.floor.doors[l.door];
@@ -345,7 +327,7 @@ impl Scene {
         for l in &w.lost {
             if s.placing == Some(l.id) || self.company.placed.contains(&l.id) { continue; }
             let (id, g) = (LOST | l.id, s.level.ground_at(l.at.0, l.at.1));
-            if let Some(p) = w.lost_patch(l, s.alpha) { self.under_piece(s, &p, g); }
+            if l.at.2 > 0. && let Some(p) = w.lost_patch(l, s.alpha) { self.under_piece(s, &p, g); }
             let (close, seen) = ((l.at.0 - s.cam.eye[0]).hypot(l.at.1 - s.cam.eye[1]) < FAR, s.cam.sees([l.at.0, l.at.1, l.at.2 + g], if gem_matter::green::coarse(l.figure) > 1. { 2.6 } else { 1.2 }));
             if !close && !seen { continue; }
             w.lost_parts(l, s.alpha, &mut self.parts);
@@ -381,11 +363,11 @@ impl Scene {
             Warden | Keeper => 0.6, Bonehand | Husk => 0.4, Cutpurse => 0.34, Harrier => 0.6, Golem => 0.7, Clockwork => 0.45, Slime => 0.65, Gob => 0.36,
             Smith | Lamplighter | Watcher | Outfitter => 0.4,
             Cinder | Prism | Mimic => 0.5, Briar => 0.6,
-            Reaper => 0.5, Crown => 1., Sentry => 0.36, Rat | Toad | Louse | Stoat => 0.24, Olm => 0.4, Chiton => 0.32, Moth | Wisp => 0.18, Bats => 0.42,
+            Reaper => 0.5, Crown => 1., Sentry => 0.36, Rat | Toad | Louse | Stoat => 0.24, Olm => 0.4, Chiton => 0.32, Moth | Wisp => 0.18, Bats => 0.14,
             k => gem_core::kept::kept(k).map_or(0.45, |b| b.wide),
         };
-        // Six bats are not one body, and there is nobody in a Reaper's cloak.
-        let (close, casts) = (far < FAR && m.kind != Bats, m.kind != Reaper);
+        // There is nobody in a Reaper's cloak.
+        let (close, casts) = (far < FAR, m.kind != Reaper);
         // As high as it is drawn. Its body knows only how high it is at the end of the step, so the ground is moved by the rest.
         let h = s.glide.at(What::Height, m.id, m.h);
         let at = g + (h - m.h);
@@ -398,16 +380,7 @@ impl Scene {
         let flash = if s.time < m.hurt_until { 0.7 } else { 0. };
         // A blow about to land glimmers, so it can be read in the dark.
         let warn = if m.mode == Mode::Windup && m.kind != Sentry { 0.16 * (0.5 + 0.5 * (m.t * 30.).sin()) } else { 0. };
-        if m.kind == Bats {
-            // One roost, six bats.
-            let (a, spread) = if m.v == 0. { (Act::Idle, 0.35) } else if m.v < 1. { (Act::Stir, 0.45) } else { (Act::Fly, 0.45 + (m.t * 1.6).min(1.6)) };
-            for k in 0..6 {
-                let c = k as f32 * 1.047 + m.id as f32;
-                let wob = if m.v >= 1. { s.time * (3. + k as f32 * 0.4) } else { 0. };
-                let at = [x + (c * 2.3 + wob).cos() * spread, y + (c * 1.7 + wob * 1.2).sin() * spread * 0.7, g + h + (c * 5. + wob).sin() * 0.25];
-                out.put(Pose { act: a, t: (s.time + k as f32 * 0.13) / span(Figure::Bat, a).0, ..still(Figure::Bat, at, c + wob) });
-            }
-        } else if m.kind == Sentry {
+        if m.kind == Sentry {
             out.put(Pose { glow: if m.mode == Mode::Idle { 0. } else { 0.1 }, ..still(Figure::Sentry, [x, y, g], s.glide.at(What::Beam, m.id, m.v)) });
             if close { m.stand(s.alpha, &mut self.parts, &mut out.spare); self.near.note(m.id, m.figure(), &m.body, &self.parts, at, casts); }
         } else if m.body.skin.is_empty() || m.body.left > 0 {
@@ -430,10 +403,12 @@ impl Scene {
     fn prints(&mut self, s: &Shot, w: &World) {
         for p in &w.tread.prints {
             let (g, shows) = (s.level.ground_at(p.x, p.y), p.shows(w.time));
-            let Some(f) = p.stuff.row().flow.filter(|_| shows > 0.04 && s.cam.sees([p.x, p.y, g], 0.4)) else { continue };
+            // Soot is black off a sole as it is in the air.
+            let r = p.stuff.row();
+            let Some(rgb) = r.flow.map(|f| f.rgb).or(r.airs.map(|a| a.rgb)).filter(|_| shows > 0.04 && s.cam.sees([p.x, p.y, g], 0.4)) else { continue };
             // What can be seen through only darkens the stone.
             let clear = p.stuff.row().gloss > 13;
-            self.marks.push(mark(10, [p.x, p.y, g + 0.02], [p.long * 0.62; 2], [p.face, p.long * 0.5, 0., 0.], if clear { [10, 12, 14] } else { f.rgb }, 1., if clear { 0.5 } else { 0.85 } * shows, LIT));
+            self.marks.push(mark(10, [p.x, p.y, g + 0.02], [p.long * 0.62; 2], [p.face, p.long, p.sole[0] as f32, p.sole[1] as f32], if clear { [10, 12, 14] } else { rgb }, 1., if clear { 0.5 } else { 0.85 } * shows, LIT));
         }
     }
     /// Light out of whatever is there: bodies and loose grains that are hot, burn or glow.
@@ -484,12 +459,24 @@ impl Scene {
         self.keys.clear();
         self.keys.resize(f.rooms.len(), 0xcbf2_9ce4_8422_2325);
         let mix = |k: &mut u64, v: u64| *k = (*k ^ v).wrapping_mul(0x100_0000_01b3);
-        for t in &f.things { mix(&mut self.keys[t.room], t.gone as u64 | (t.on as u64) << 1 | (t.state.min(3) as u64) << 2 | (t.n as u64 & 255) << 4 | ((veins && t.kind == ThingKind::Vein) as u64) << 12 | (t.id as u64) << 16); }
+        for t in &f.things {
+            mix(&mut self.keys[t.room], t.gone as u64 | (t.on as u64) << 1 | (t.state.min(3) as u64) << 2 | (t.n as u64 & 255) << 4 | ((veins && t.kind == ThingKind::Vein) as u64) << 12 | (t.id as u64) << 16);
+            // A board on a deck stands where the simulation puts it, even after the span is relaid.
+            if t.kind == ThingKind::Boards && !t.gone && let Some(k) = f.deck_over(f.idx(t.x, t.y)) {
+                let d = f.decks[k];
+                mix(&mut self.keys[t.room], (d.tile as u64) << 40 | (d.stuff as u64) << 32 | f.deck_faces(k).1.to_bits() as u64);
+            }
+        }
+        // Both halves of a plate stand with the room. Only its pressure or the sign being shown changes them.
+        if let Some(m) = s.world.and_then(|w| w.memory.as_ref()).filter(|m| m.show >= 0)
+            && let Some(key) = self.keys.get_mut(m.room as usize) { mix(key, 0x100 + m.show as u64); }
         // Parts of machines move a little at a time, and are seen to.
         for t in f.things.iter().filter(|t| matches!(t.kind, ThingKind::Wallbow | ThingKind::Sinker | ThingKind::Lever | ThingKind::Sluice | ThingKind::Chime)) { mix(&mut self.keys[t.room], (t.t.clamp(0., 1.) * 40.) as u64 | (t.v as u64) << 8 | (t.id as u64) << 16); }
+        for t in f.things.iter().filter(|t| t.kind == ThingKind::Cart) { mix(&mut self.keys[t.room], (gem_core::carts::turned(t) * 4000.) as u64 | (t.id as u64) << 16); }
+        for t in f.things.iter().filter(|t| t.kind == ThingKind::Grate) { mix(&mut self.keys[t.room], (gem_core::grates::foot(t) * 4000.) as u64 | (t.id as u64) << 16); }
         for t in f.things.iter().filter(|t| t.kind == ThingKind::Pendulum) { mix(&mut self.keys[t.room], (gem_core::pendulums::share(t) * 4000.) as u64 | (t.id as u64) << 16); }
         // A leaf's year goes on slowly, and is looked at again now and then.
-        if let Some(w) = s.world { for (i, leaf) in w.leaves.all() { if let Some(t) = f.things.get(i) { mix(&mut self.keys[t.room], (leaf * 16.) as u64); } } }
+        if let Some(w) = s.world { for (i, leaf) in w.leaves.all() { if let Some(t) = f.things.get(i) { mix(&mut self.keys[t.room], gem_core::season::leaf_step(leaf) as u64); } } }
         if let Some(w) = s.world { for p in &w.props { mix(&mut self.keys[f.things[p.thing].room], 91 + p.thing as u64); } }
         // The lens draws some of them by themselves.
         let load = out.looks_at_load();
@@ -502,7 +489,7 @@ impl Scene {
             let round = (r.w as f32).hypot(r.h as f32) * 0.5;
             if (mid[0] - ex).hypot(mid[1] - ey) - round > s.cam.reach() { continue; }
             out.room(i, self.keys[i], unseen[i] < 0.6, |to| {
-                for (_, t) in f.things.iter().enumerate().filter(|(k, t)| t.room == i && s.world.is_none_or(|w| w.prop(*k).is_none() && !(load && bears_roof(w, *k, t)))) { dress(t, s.level, veins, s.world.map_or(1., |w| w.leaves.of(t.id)), to); }
+                for (_, t) in f.things.iter().enumerate().filter(|(k, t)| t.room == i && s.world.is_none_or(|w| w.prop(*k).is_none() && !(load && bears_roof(w, *k, t)))) { dress(t, f, s.level, veins, plate_lit(s.world, t), s.world.map_or(1., |w| w.leaves.of(t.id)), to); }
             });
         }
         // A doorway shows from both its sides, so it stands by itself.
@@ -565,7 +552,7 @@ impl Scene {
     }
 
     /// What lies flat, what moves, and the shadows and gleams of all of it.
-    fn furniture(&mut self, s: &Shot, atlas: &Atlas, out: &mut Grains) {
+    fn furniture(&mut self, s: &Shot, out: &mut Grains) {
         use ThingKind::*;
         let f = s.floor;
         let eye = s.cam.eye;
@@ -578,11 +565,11 @@ impl Scene {
             }
         }
         let pockets = s.pack.zip(s.world).map(|(i, w)| (i, w, w.satchel_holds(i)));
-        for t in f.things.iter().filter(|t| !t.gone) {
+        for (i, t) in f.things.iter().enumerate().filter(|(_, t)| !t.gone) {
             let far = (t.x - eye[0]).hypot(t.y - eye[1]);
             if far > s.cam.reach() || far > 3. && !s.cam.sees([t.x, t.y, 1.4], 2.) { continue; }
             let (x, y) = (t.x, t.y);
-            let g = foot(t, s.level);
+            let g = foot(t, s.floor, s.level);
             if t.kind == Wallbow {
                 // One lies before the string, and the rest over it.
                 let o = t.out();
@@ -596,7 +583,8 @@ impl Scene {
                 Rubble => 0.4, Mushroom | Bomb => 0.3, Chest => 0.55, Forge => 0.75, Anvil | Tub | Cauldron => 0.55, Cask | Sac => 0.6, Sporecap => 0.35,
                 Jar => 0.3, Lodestone => 0.5, Scuttle => 0.45,
                 Brazier => 0.45, Font => 0.6, Shopkeeper => 0.5, Gem | Key | Drop => 0.22, Post | Lamppost => 0.3, Lamp => 0.45,
-                Coffer => 0.55, Wonder => 0.7, Oak | Pine | Birch => 0.5, Bush => 0.6, Satchel => 0.6, Stump => 0.4, Cabbage | Herbs => 0.24, Sunflower => 0.18, Beans => 0.5, Trellis => 0.3, Well => 0.62, _ => 0.,
+                Icefast => 0.62, Gland => 0.6, Lode => 0.5,
+                Coffer => 0.55, Wonder | Bulge => 0.7, Oak | Pine | Birch => 0.5, Bush => 0.6, Satchel => 0.6, Stump => 0.4, Cabbage | Herbs => 0.24, Sunflower => 0.18, Beans => 0.5, Trellis => 0.3, Well => 0.62, _ => 0.,
             };
             if r > 0. { self.shade(x, y, g, r, 0.55); }
             // Whole ones have no body to ask.
@@ -606,22 +594,23 @@ impl Scene {
             }
             match t.kind {
                 // Pictures on the ground and on the walls.
-                Stairs => self.hang(atlas.rect(Sprite::Stairs, 0, 0, 0), x, y, g, t.face, PLAINLY),
-                Writing => self.hang(atlas.rect(Sprite::Writing, 0, 0, 0), x, y, g, t.face, PLAINLY),
-                Slab if gem_core::ground::dug(t) => {}
-                // Where the floor was laid stone by stone it is one of those.
-                Slab | Flag if t.state < if t.kind == Slab { gem_core::ground::HOLE } else { 2 } && s.level.pages.at(false, x as i32, y as i32).is_some() => {}
-                Slab if t.state < gem_core::ground::HOLE => self.lay_turned(atlas.rect(Sprite::Flag, (t.state > 0) as usize, 0, 0), x, y, g),
-                Flag => self.lay_turned(atlas.rect(Sprite::Flag, t.state.min(2) as usize, 0, 0), x, y, g),
-                Plate => self.plate(s, t, g, atlas),
+                Stairs => out.put(still(Figure::StairArch, [x, y, g], t.face)),
+                Writing => self.writing.show(f, s.world, i, g, eye, &mut out.live),
+                // The cover and what remains after its fall use the same material as the floor.
+                Slab => {}
+                // The ether in the cut lights the room like a small lamp, in the colour of a glim's.
+                Plate if plate_lit(s.world, t) => self.glow(s, [x, y, g + RUNE_UP], RUNE_FAR, light::shown(Figure::Glim).map(|c| c * RUNE), 0.1),
                 // They go up into the wall over them, and that hides them.
-                Bars if s.world.is_none_or(|w| w.prop(t.id).is_none()) => out.put(still(gem_core::cages::made(t), [x, y, g + gem_core::cages::lift(t)], t.face)),
-                Banner => out.put(Pose { t: s.time * 0.35 + x, ..still(Figure::Banner, [x, y, g], t.face) }),
-                Shopkeeper => out.put(Pose { t: s.time * 0.6, ..still(Figure::Shopkeeper, [x, y, g], t.face) }),
+                Bars | Cage if s.world.is_none_or(|w| w.prop(t.id).is_none()) => out.put(still(gem_core::cages::made(t), [x, y, g + gem_core::cages::lift(t)], t.face)),
+                Banner => out.put(banner(s.world, t, g)),
+                Shopkeeper => out.put(shopkeeper(s.world, t, g, s.alpha)),
                 _ if self.flames.has(t.id as u64) => self.flames.draw(t.id as u64, s.cam.eye, 1., &mut out.live),
                 Vein if veins => { let o = t.out(); self.glint(s, x + o.0 * 0.2, y + o.1 * 0.2, g + 1.25, t.id, 0.55, 6., [130, 235, 255], 1.); }
                 // One that has been struck has a body, and is drawn with those.
-                Spikes if t.state >= 2 && s.world.is_none_or(|w| w.prop(t.id).is_none()) => out.put(Pose { act: Act::Open, t: (t.t / 0.09).min(1.), ..still(Figure::Spikes, [x, y, g], 0.) }),
+                Spikes | Flag if t.state >= 2 && s.world.is_none_or(|w| w.prop(t.id).is_none()) => {
+                    let rise = if t.kind == Flag { 1. } else { (t.t / 0.09).min(1.) };
+                    out.put(Pose { act: Act::Open, t: rise, ..still(Figure::Spikes, [x, y, g], 0.) });
+                }
                 Stand => self.goods(s, t, g, far, out),
                 Plinth if !t.on => for k in 0..t.n.clamp(0, 4) as usize {
                     let (at, turn) = lying::set_on(Figure::Plinth, Figure::Gem, k, t.n as usize, t.face);
@@ -637,6 +626,11 @@ impl Scene {
                     let k = if (0. ..12.).contains(&gone) { (gone * 2.1).sin() * (-gone * 0.35).exp() } else { 0. };
                     out.put(Pose { act: Act::Open, t: 0.5 + 0.5 * k, ..still(Figure::Bell, [x, y, g], t.face) });
                 }
+                Bomb if t.on && gem_core::tossing::thrown_bomb(t) => {
+                    if let Some((what, at, turn)) = s.world.and_then(|w| w.goods_lie(t.id)) {
+                        self.lies(s, t, what, at, turn, g, far, out);
+                    }
+                }
                 Bomb if t.on => {
                     // It blinks faster as the fuse runs down.
                     let blink = (t.t * (9. - t.t * 2.)).fract() < 0.3;
@@ -647,6 +641,7 @@ impl Scene {
                 }
                 // Taut, and shaking a little.
                 Sporecap if t.state == 1 && s.world.is_none_or(|w| w.prop(t.id).is_none()) => { let k = (t.t / CAP_SWELLS).min(1.); out.put(Pose { act: Act::Open, t: k, glow: 0.15 * k, ..still(Figure::Sporecap, [x + if s.even { 0. } else { (s.time * 60.).sin() * 0.012 * k }, y, g], askew(t)) }); }
+                Gland | Rind if s.world.is_none_or(|w| w.prop(t.id).is_none()) => { let (act, k) = gem_core::gullet::pulse(t).unwrap_or((Act::Idle, 0.)); out.put(Pose { act, t: k, ..still(if t.kind == Gland { Figure::Gland } else { Figure::Rind }, [x, y, g], if t.kind == Gland { askew(t) } else { t.face }) }); }
                 Drop | Charges if s.world.is_some_and(|w| w.overgrown(x, y)) => {}
                 Keepsake => if let Some(d) = gem_core::Deed::from_index(t.n as usize) { out.put(Pose { size: gem_core::house::SMALL, ..still(gem_core::house::keepsake(d), [x, y, g + f.keepsake_lies(t)], t.face) }); },
                 // It lies as it came to lie. On the move it is one of the lost.
@@ -729,20 +724,8 @@ impl Scene {
         self.lies(s, t, what, V(t.x, t.y, 0.) + at, turn, g, far, out);
     }
 
-    fn plate(&mut self, s: &Shot, t: &Thing, g: f32, atlas: &Atlas) {
-        let lit = s.world.and_then(|w| w.memory.as_ref()).is_some_and(|m| m.room == t.room as i32 && m.show == t.n);
-        let (a, glow) = match t.puzzle {
-            Puzzle::Memory => (t.n.clamp(0, 3) as usize, if lit { 4. } else if t.on { 1.2 } else { 0.12 }),
-            Puzzle::Ledger => (3 + t.n.clamp(1, 6) as usize, if t.on { 1.4 } else { 0.35 }),
-            Puzzle::None => return,
-        };
-        self.lay(atlas.rect(Sprite::Glyph, a, 0, 0), t.x, t.y, g + if t.on { 0. } else { 0.05 }, Look { glow, ..PLAINLY });
-        // The ether in it lights the room like a small lamp, in the colour of a glim's.
-        if lit { self.glow(s, [t.x, t.y, g + RUNE_UP], RUNE_FAR, light::shown(Figure::Glim).map(|c| c * RUNE), 0.1); }
-    }
-
-    /// Doors on the move and cracked walls. A leaf or grate at rest stands with its room.
-    fn doors(&mut self, s: &Shot, atlas: &Atlas, out: &mut Grains) {
+    /// Doors on their way up or down. A door that rests stands with its room.
+    fn doors(&mut self, s: &Shot, out: &mut Grains) {
         let f = s.floor;
         for (i, d) in f.doors.iter().enumerate() {
             let (x, y) = d.center();
@@ -754,37 +737,7 @@ impl Scene {
                 if !d.broken && open > 0. && open < 1. && s.world.is_none_or(|w| w.building.leaves.iter().all(|l| l.door != i)) { out.put(leaf_pose(f, d, g, open)); }
                 let drop = s.drops(i);
                 if drop > 0. && drop < 1. { out.put(grate_pose(d, g, drop)); }
-                continue;
             }
-            // The side of the wall the eye is on, and the way that side faces.
-            let side = if (if d.across { dx } else { dy }) < 0. { -1. } else { 1. };
-            let face: f32 = if d.across { if side > 0. { 0. } else { PI } } else { FRAC_PI_2 * side };
-            let at = if d.across { (x + side * 0.5, y) } else { (x, y + side * 0.5) };
-            if let (Some(w), true) = (s.world, d.open == 0.) { self.crack(s, w, i, at, g, face, atlas); }
-        }
-    }
-
-    /// A wall like any other, unless it has been found, or the lamp is low enough for the cold behind it to show.
-    #[allow(clippy::too_many_arguments)]
-    fn crack(&mut self, s: &Shot, w: &World, i: usize, (x, y): (f32, f32), g: f32, face: f32, atlas: &Atlas) {
-        let d = &s.floor.doors[i];
-        let near = (1. - ((x - s.cam.eye[0]).hypot(y - s.cam.eye[1]) - 2.) / 8.).clamp(0., 1.);
-        let shows = w.sees_cracks();
-        if near <= 0. || !shows && !d.seen || w.door_overgrown(d) { return; }
-        // Flat, before a wall that may not be: it stands where the wall comes out furthest.
-        let far = |p: &[f32; 2]| (p[0] - x) * face.cos() + (p[1] - y) * face.sin();
-        let [x, y] = [0.1, 1., 2.4].map(|z| s.level.moved([x, y, g + z])).into_iter().max_by(|a, b| far(a).total_cmp(&far(b))).unwrap();
-        self.hang(atlas.rect(Sprite::CrackFace, 0, 0, 0), x, y, g, face, Look { show: 0.3 + 0.7 * near, ..PLAINLY });
-        if !shows { return; }
-        let beat = s.time * 0.5 + i as f32 * 0.31;
-        let k = beat.fract();
-        if k < 0.45 {
-            let r = (k / 0.45 * PI).sin();
-            let n = beat.floor();
-            let (off, h) = ((n * 2.4).sin() * 0.5, g + 1.2 + (n * 1.7).cos() * 0.6);
-            let at = [x + face.cos() * 0.08 - face.sin() * off, y + face.sin() * 0.08 + face.cos() * off, h];
-            self.marks.push(mark(7, at, [9. / 32.; 2], [r * 7., 0., 0., 0.], [150, 200, 255], 2.4, near, 0));
-            self.marks.push(mark(6, [at[0], at[1], g + 1.2], [1.3, 1.3], [1.3, 1.3, 0., 0.], [90, 140, 220], 0.6, near * r, 0));
         }
     }
 
@@ -796,7 +749,7 @@ impl Scene {
             let Some(mut fuel) = burning::fuel(t) else { continue };
             let far = (t.x - eye[0]).hypot(t.y - eye[1]);
             if far > 26. { continue; }
-            let at = [t.x, t.y, foot(t, s.level)];
+            let at = [t.x, t.y, foot(t, s.floor, s.level)];
             let (bed, turn) = (fuel.on.map_or(&[][..], light::bed), yaw(t.face));
             // What has been struck out of the bed burns no more.
             if let Some(p) = s.world.and_then(|w| w.prop(t.id)).filter(|_| !bed.is_empty()) { fuel.much *= bed.iter().filter(|b| p.body.skin.get(b.0).is_some_and(|s| s.held)).count() as f32 / bed.len() as f32; }
@@ -856,7 +809,7 @@ impl Scene {
         lights.clear();
         if let Some(w) = s.world {
             // What the others carry shines from their hands: see `lanterns`.
-            lights.extend(w.lights.iter().enumerate().filter(|(i, l)| l.kind != LightKind::Lamp || w.lamp_of(*i).is_none_or(|k| k == w.seated())).map(|(_, l)| *l));
+            lights.extend(w.lights.iter().enumerate().filter(|(i, l)| l.kind != LightKind::Lamp || w.lamp_of(*i).is_none_or(|k| k == w.seated())).map(|(_, l)| *l)); if let Some((at, radius)) = s.lamp { lights.push(Light { x: at[0], y: at[1], h: 0.9, radius, kind: LightKind::Lamp }); }
         } else {
             // Nobody is home: the fires on the title screen are the renderer's own, and so is the lamp going round.
             lights.push(Light { x: 0., y: 0., h: 0.9, radius: 8., kind: LightKind::Lamp });
@@ -936,7 +889,7 @@ impl Scene {
         }
     }
 
-    fn lamp_at(&self, s: &Shot) -> V3 { let c = s.cam; let (x, y) = hangs(s.floor, c.eye[0], c.eye[1], c.yaw); [x, y, c.eye[2] - 0.3] }
+    fn lamp_at(&self, s: &Shot) -> V3 { if let Some(l) = s.lamp { return l.0; } let c = s.cam; let (x, y) = hangs(s.floor, c.eye, c.yaw); [x, y, c.eye[2] - 0.3] }
 
     pub(crate) fn glow(&mut self, s: &Shot, at: V3, r: f32, c: V3, size: f32) { self.wavering(s, at, r, c, size, 1.); }
     fn wavering(&mut self, s: &Shot, at: V3, r: f32, c: V3, size: f32, gain: f32) {
@@ -1018,8 +971,8 @@ impl Scene {
 
 
 /// Where the ground is for a thing: in front of it, if it hangs.
-fn foot(t: &Thing, level: &Level) -> f32 {
-    if t.kind == ThingKind::Boards && let Some(d) = level.decks.iter().find(|d| d.0 as i32 == t.y as i32 * level.w + t.x as i32) { return d.1 - gem_core::decks::PLANKS; }
+fn foot(t: &Thing, floor: &Floor, level: &Level) -> f32 {
+    if t.kind == ThingKind::Boards { return floor.foot_of(t); }
     if is_hung(t.kind) { let o = t.out(); level.ground_at(t.x + o.0 * 0.5, t.y + o.1 * 0.5) } else { level.ground_at(t.x, t.y) } }
 
 
@@ -1057,8 +1010,9 @@ fn put_by(s: &Shot, what: gem_core::secrets::What) -> Option<Figure> {
 }
 /// Where the lamp hangs: ahead and to the left of the eye, and drawn back as a hand would be from a wall or a shut door. `clear` says
 /// whether light gets to a tile and not whether there is room in it.
-fn hangs(f: &Floor, x: f32, y: f32, yaw: f32) -> (f32, f32) {
-    let free = |p: &(f32, f32)| f.flags[f.idx(p.0, p.1)] & OPAQUE == 0;
+pub(crate) fn hangs(f: &Floor, [x, y, z]: V3, yaw: f32) -> (f32, f32) {
+    // Nor in the side of a shaft that he falls down.
+    let free = |p: &(f32, f32)| { let i = f.idx(p.0, p.1); f.flags[i] & OPAQUE == 0 && f.ground[i] < z && f.ceil[i] > z - 0.3 };
     // A door that came down on him: the nearest side of it.
     if !free(&(x, y)) {
         return (1..=40).map(|k| (((k + 7) / 8) as f32 * 0.12, k as f32 * TAU / 8.)).map(|(r, a)| (x + a.cos() * r, y + a.sin() * r)).find(free).unwrap_or((x, y));
@@ -1067,6 +1021,45 @@ fn hangs(f: &Floor, x: f32, y: f32, yaw: f32) -> (f32, f32) {
     let at = |k: f32| (x + (c * 0.3 + s * 0.32) * k, y + (s * 0.3 - c * 0.32) * k);
     (1..=8).rev().map(|k| at(k as f32 / 8.)).find(|p| free(p) && clear(f, x, y, p.0, p.1, false)).unwrap_or((x, y))
 }
+/// The trader attends to the closest visitor they can see across the counter.
+fn shopkeeper(world: Option<&World>, t: &Thing, ground: f32, alpha: f32) -> Pose {
+    let mut pose = still(Figure::Shopkeeper, [t.x, t.y, ground], t.face);
+    let Some(w) = world else { return pose };
+    const ACROSS: f32 = 2. * USE_REACH;
+    let (a, b) = t.out();
+    let visitor = w.everybody().filter(|(_, p)| p.stands()).filter_map(|(_, p)| {
+        let x = p.px + (p.x - p.px) * alpha;
+        let y = p.py + (p.y - p.py) * alpha;
+        let (dx, dy) = (x - t.x, y - t.y);
+        let forward = dx * a + dy * b;
+        let distance = dx * dx + dy * dy;
+        (forward > 0. && distance < ACROSS * ACROSS && clear(&w.floor, x, y, t.x, t.y, false))
+            .then(|| (distance, (dy * a - dx * b).atan2(forward)))
+    }).min_by(|a, b| a.0.total_cmp(&b.0));
+    if let Some((distance, turn)) = visitor {
+        pose.t = 1. - distance.sqrt() / ACROSS;
+        pose.face += turn.clamp(-0.65, 0.65) * pose.t;
+    }
+    pose
+}
+
+/// The gust travels with the sky. Under a roof the cloth follows the pull of a crack or leak;
+/// in still air it shares the cached resting pose.
+fn banner(world: Option<&World>, t: &Thing, ground: f32) -> Pose {
+    let mut p = still(Figure::Banner, [t.x, t.y, ground], t.face);
+    let Some(w) = world else { return p };
+    let wind = w.wind_at(t.x, t.y);
+    let (dx, dy) = if wind == (0., 0.) { w.draught(t.x, t.y) } else {
+        p.t = w.sky.drift / PI;
+        wind
+    };
+    // A crosswind tugs less than air blowing straight out from the wall.
+    let (nx, ny) = t.out();
+    let pull = dx * nx + dy * ny + (dy * nx - dx * ny) * 0.5;
+    p.t += 0.25 * pull / (1. + pull.abs());
+    p
+}
+
 /// Which way a flame is drawn: see `World::draught`.
 fn drawn(s: &Shot, x: f32, y: f32) -> (f32, f32) { s.world.map_or((0., 0.), |w| w.draught(x, y)) }
 
@@ -1078,10 +1071,15 @@ fn item(s: &Shot, n: usize) -> Figure { gem_core::lying::look(n, s.world.map_or(
 /// How a thing looks while it does nothing, or nothing yet.
 /// Whole, and with a roof on it.
 fn bears_roof(w: &World, i: usize, t: &Thing) -> bool { !t.gone && gem_core::map::holds_roof(t.kind) && w.prop(i).is_none() && w.roof_on(i) > 0. }
+fn plate_lit(w: Option<&World>, t: &Thing) -> bool {
+    t.puzzle == Puzzle::Memory && w.and_then(|w| w.memory.as_ref()).is_some_and(|m| m.room == t.room as i32 && m.show == t.n)
+}
+
 /// `leaf`: how far what grows there is through its year, see `Pose::leaf`.
-fn dress(t: &Thing, level: &Level, veins: bool, leaf: f32, to: &mut Vec<Pose>) {
+fn dress(t: &Thing, floor: &Floor, level: &Level, veins: bool, lit: bool, leaf: f32, to: &mut Vec<Pose>) {
     use ThingKind::*;
-    let at = [t.x, t.y, foot(t, level)];
+    if t.kind == Boards && floor.deck_over(floor.idx(t.x, t.y)).is_some_and(|k| floor.decks[k].stuff != gem_matter::Stuff::Wood) { return; }
+    let at = [t.x, t.y, foot(t, floor, level)];
     if t.gone { return; }
     let v = t.v as usize;
     let askew = askew(t);
@@ -1096,12 +1094,21 @@ fn dress(t: &Thing, level: &Level, veins: bool, leaf: f32, to: &mut Vec<Pose>) {
         Spikes if t.state < 2 => open(Figure::Spikes, if t.state == 1 { 0.16 } else { 0. }),
         // What was under the slab.
         Flag if t.state == 2 => Pose { at: [at[0], at[1], at[2] - 0.12], ..open(Figure::Spikes, 1.) },
-        Dart => open(Figure::DartPlate, (t.state > 0) as u8 as f32), Plate => open(Figure::Plate, t.on as u8 as f32), Chest => open(Figure::Chest, t.on as u8 as f32),
+        Dart => open(Figure::DartPlate, (t.state > 0) as u8 as f32), Chest => open(Figure::Chest, t.on as u8 as f32),
+        Plate if t.puzzle == Puzzle::None && floor.made_of(t.room) != Some(gem_core::made::Made::Cellar) => open(Figure::Plate, t.on as u8 as f32),
+        Plate => {
+            let sign = if t.puzzle == Puzzle::Memory { t.n.clamp(0, 3) as usize } else { 3 + t.n.clamp(1, 6) as usize };
+            let down = t.on as u8 as f32;
+            let glow = if lit { 0.5 } else if t.on { 0.25 } else { 0. };
+            let z = at[2] + gem_matter::plates::face_at(down);
+            to.push(Pose { act: Act::Open, t: down, glow, ..still(Figure::PuzzlePlate, at, FRAC_PI_2) });
+            Pose { act: Act::Open, t: gem_matter::plates::position(sign), ..still(Figure::PlateFace, [t.x, t.y, z], FRAC_PI_2) }
+        }
         Brazier if gem_core::house::no_coals(t) => still(Figure::Basket, at, t.face),
         Brazier => Pose { dead: !t.on, ..still(Figure::Brazier, at, t.face) }, Font => Pose { dead: t.on, ..still(Figure::Font, at, t.face) },
         Torch => still(Figure::Torch, at, t.face),
         Wallbow => open(Figure::Wallbow, gem_core::machines::drawn(t)),
-        Sinker => open(Figure::Sinker, t.t), Lever => open(Figure::Lever, t.t), Chime => open(Figure::Chime, t.t), Pipe => still(Figure::Pipe, at, t.face), Pendulum => Pose { act: Act::Open, t: gem_core::pendulums::share(t), ..still(Figure::Pendulum, at, t.face) }, Line => still(gem_core::machines::made(t), at, t.face),
+        Sinker => open(Figure::Sinker, t.t), Lever => open(Figure::Lever, t.t), Chime => open(Figure::Chime, t.t), Pipe => still(Figure::Pipe, at, t.face), Hatch => still(Figure::Hatch, at, 0.), Cart => Pose { act: Act::Open, t: gem_core::carts::turned(t), ..still(Figure::Cart, at, t.face - FRAC_PI_2) }, Grate => still(Figure::Grate, [at[0], at[1], at[2] + gem_core::grates::foot(t)], t.face), Pendulum => Pose { act: Act::Open, t: gem_core::pendulums::share(t), ..still(Figure::Pendulum, at, t.face) }, Line => still(gem_core::machines::made(t), at, t.face),
         Scale => open(Figure::Pan, t.state.min(3) as f32 / 3.),
         // They are drawn as they go up. What lifts them stays.
         Bars => still(Figure::Chain, at, t.face),
@@ -1111,6 +1118,13 @@ fn dress(t: &Thing, level: &Level, veins: bool, leaf: f32, to: &mut Vec<Pose>) {
         Ledge => still(Figure::Ledge, at, t.face), Bed => still(Figure::Bed, at, t.face), Scuttle => Pose { dead: t.n == 0, ..still(Figure::Scuttle, at, askew) },
         Sluice => Pose { dead: !gem_core::store::behind(t).is_some_and(gem_matter::bank::sears), ..open(Figure::Sluice, t.t) },
         Wonder if t.n > 0 => still(gem_core::wonders::part(t), at, t.face),
+        Lode => Pose { dead: !t.on, ..still(Figure::Lode, at, t.face) },
+        Gland | Rind | Cage => return,
+        Icefast => still(Figure::Icefast, at, askew),
+        Sunk => still(Figure::Sunk, at, askew),
+        Vent => Pose { dead: t.state == 3 || !t.on, ..open(Figure::Vent, (t.state % 3) as f32 / 2.) },
+        Bulge => Pose { glow: 0.08 * t.state as f32, ..open(Figure::Bulge, t.state as f32 / 3.) },
+        Shard => still(Figure::Shard, at, askew),
         Coffer => open(gem_core::hoard::Case::of(t).figure(), t.on as u8 as f32),
         Post => still(Figure::Post, at, askew), Cleat => still(if t.on { Figure::CleatBare } else { Figure::Cleat }, at, t.face), Rope => still(gem_core::ropes::figure(t), [at[0], at[1], at[2] + t.t], t.face), Boards => still(Figure::Boards, at, t.face), Bench => still(Figure::Bench, at, t.face),
         Lamp => Pose { dead: !t.on, ..still(Figure::Lamp, [t.x, t.y, t.t - 1.15], t.face) },
@@ -1134,6 +1148,132 @@ mod tests {
     use gem_core::map::SOLID;
     use gem_core::nav;
 
+    #[test]
+    fn the_shopkeeper_turns_to_a_visible_customer_and_rests_without_one() {
+        let mut w = World::lab_glade(1, Default::default());
+        let mut t = w.floor.add_thing(ThingKind::Shopkeeper, 18.5, 17.5, 0).clone();
+        t.face = 0.;
+        let place = |w: &mut World, x, y| { (w.player.x, w.player.y, w.player.px, w.player.py) = (x, y, x, y); };
+        let draw = |w: Option<&World>| shopkeeper(w, &t, 0., 1.);
+        let rest = draw(None);
+        assert_eq!((rest.face, rest.t), (0., 0.));
+
+        place(&mut w, 20.5, 18.25);
+        let first = draw(Some(&w));
+        assert!(first.face > 0. && first.t > 0.);
+        let bones = |p: Pose| { let mut out = vec![]; gem_matter::pose(p.f, p.act, p.t, &mut out); out };
+        assert_ne!(bones(first), bones(rest));
+
+        let other = w.joins(gem_core::data::Delver::ALL[0]).unwrap();
+        w.by(other, |w| place(w, 19.9, 16.9));
+        let closer = draw(Some(&w));
+        assert!(closer.face < 0. && closer.t > first.t);
+        w.by(other, |w| w.player.lives = 0);
+        assert_eq!(draw(Some(&w)).face, first.face);
+
+        let between = w.floor.idx(19.5, 17.5);
+        w.floor.flags[between] |= OPAQUE;
+        let hidden = draw(Some(&w));
+        assert_eq!((hidden.face, hidden.t), (rest.face, rest.t));
+    }
+
+    #[test]
+    fn only_air_moves_the_banner_and_its_rod_stays_fixed() {
+        let mut w = World::lab_glade(1, gem_core::sky::Weather { wind: 2., ..Default::default() });
+        let cloth = |p: Pose| { let mut parts = vec![]; gem_matter::pose(p.f, p.act, p.t, &mut parts); parts };
+        let outside = w.floor.add_thing(ThingKind::Banner, 14.02, 10.5, 0).clone();
+        let inside = w.floor.add_thing(ThingKind::Banner, 7.02, 10.5, 0).clone();
+        let still = banner(None, &inside, 1.);
+        assert_eq!(still.at, [inside.x, inside.y, 1.]);
+        assert_eq!(banner(Some(&w), &inside, 1.).t, 0.);
+        let first = cloth(banner(Some(&w), &outside, 0.));
+        w.sky.drift += PI / 3.;
+        let next = cloth(banner(Some(&w), &outside, 0.));
+        assert_eq!(first[..3], next[..3]);
+        assert_ne!(first[3..], next[3..]);
+        assert_eq!(cloth(banner(Some(&w), &inside, 1.)), cloth(still));
+        w.sky.wind = 0.;
+        assert_eq!(banner(Some(&w), &outside, 0.).t, 0.);
+        w.haven.room = w.floor.room_of(inside.x, inside.y);
+        w.haven.holds = true;
+        w.haven.leak = Some((inside.x + 1., inside.y));
+        let pulled = banner(Some(&w), &inside, 1.);
+        assert_ne!(cloth(pulled), cloth(still));
+        w.haven.leak = Some((inside.x - 1., inside.y));
+        assert_eq!(banner(Some(&w), &inside, 1.).t, -pulled.t);
+        w.haven.leak = None;
+        assert_eq!(banner(Some(&w), &inside, 1.).t, 0.);
+    }
+
+    #[test]
+    fn the_ravine_bridge_stands_on_its_actual_boards() {
+        use gem_core::{land::LAND, ravine::Cut};
+        let cut = Cut::new(LAND);
+        let mut w = World::lab_on(Floor::land(LAND));
+        let level = Level::default();
+        let mut crossed = 0;
+        let mut where_at = None;
+        for d in &w.floor.decks {
+            let (x, y) = (d.tile as i32 % w.floor.w, d.tile as i32 / w.floor.w);
+            if cut.floor(x, y).is_none() { continue; }
+            let t = w.floor.things.iter().find(|t| t.kind == ThingKind::Boards && w.floor.idx(t.x, t.y) == d.tile as usize).unwrap();
+            let mut to = vec![];
+            dress(t, &w.floor, &level, false, false, 1., &mut to);
+            assert_eq!(to.len(), 1);
+            assert_eq!(to[0].f, Figure::Boards);
+            assert_eq!(gem_core::groan::mostly(to[0].f), d.stuff);
+            assert_eq!(to[0].at, [t.x, t.y, d.top - gem_core::decks::PLANKS]);
+            assert_eq!(d.top, cut.high);
+            where_at = Some((t.id, t.x, t.y));
+            crossed += 1;
+        }
+        assert!(crossed > 1);
+        let (id, x, y) = where_at.unwrap();
+        w.lab_undeck(x, y);
+        let t = w.floor.things.iter().find(|t| t.id == id).unwrap();
+        let mut to = vec![];
+        dress(t, &w.floor, &level, false, false, 1., &mut to);
+        assert!(to.is_empty() && w.floor.deck_over(w.floor.idx(x, y)).is_none());
+    }
+
+    #[test]
+    fn the_cellar_switch_has_a_physical_ether_face_and_iron_bars() {
+        let w = World::lab_room(7, gem_core::made::Made::Cellar);
+        let b = w.floor.things.iter().find(|t| t.kind == ThingKind::Cage).unwrap();
+        assert_eq!(gem_core::props::stance(b).unwrap().0, Figure::CageIron);
+        let t = w.floor.things.iter().find(|t| t.room == b.room && t.kind == ThingKind::Plate).unwrap();
+        let mut level = Level::default();
+        level.build(&w.floor);
+        let mut to = vec![];
+        dress(t, &w.floor, &level, false, false, 1., &mut to);
+        let [pan, face] = to[..] else { panic!("expected exactly two pieces"); };
+        assert_eq!((pan.f, face.f, pan.glow), (Figure::PuzzlePlate, Figure::PlateFace, 0.));
+    }
+
+    #[test]
+    fn each_puzzle_plate_has_one_pan_and_its_own_moving_face() {
+        let w = World::lab_kind(2, gem_core::map::RoomKind::Memory);
+        let mut t = w.floor.things.iter().find(|t| t.kind == ThingKind::Plate).unwrap().clone();
+        let mut level = Level::default();
+        level.build(&w.floor);
+        for sign in 0..10 {
+            (t.puzzle, t.n) = if sign < 4 { (Puzzle::Memory, sign) } else { (Puzzle::Ledger, sign - 3) };
+            for (on, lit, glow) in [(false, false, 0.), (true, false, 0.25), (false, true, 0.5)] {
+                t.on = on;
+                let mut to = vec![];
+                dress(&t, &w.floor, &level, false, lit, 1., &mut to);
+                let [pan, face] = to[..] else { panic!("expected exactly two pieces"); };
+                assert_eq!((pan.f, pan.t, pan.glow), (Figure::PuzzlePlate, on as u8 as f32, glow));
+                assert_eq!((face.f, face.t), (Figure::PlateFace, gem_matter::plates::position(sign as usize)));
+                assert_eq!(face.at[2], pan.at[2] + gem_matter::plates::face_at(pan.t));
+            }
+        }
+        t.puzzle = Puzzle::None;
+        let mut to = vec![];
+        dress(&t, &w.floor, &level, false, false, 1., &mut to);
+        assert!(to.len() == 1 && to[0].f == Figure::Plate);
+    }
+
     /// The light of the lamp in the hand on the wall before one, as `light.wgsl` adds it up and with its numbers, from three steps off to
     /// as near as a body gets, looked at straight and aslant. A tenth less is no more than one step of the paint.
     #[test]
@@ -1148,7 +1288,7 @@ mod tests {
         // The wall's face is at 11, and he looks at it along -x, turned by so much.
         let light = |away: f32, turn: f32, r: f32| {
             let (x, y) = (11. + away, 8.5);
-            let at = hangs(&f, x, y, std::f32::consts::PI + turn);
+            let at = hangs(&f, [x, y, f.ground_at(x, y) + gem_core::tuning::EYE_H], std::f32::consts::PI + turn);
             let to = [at.0 - 11., at.1 - (y - away * turn.tan()), -0.3];
             let d = dot(to, to).sqrt();
             let ramp = |a: f32, b: f32| { let s = ((d - a) / (b - a)).clamp(0., 1.); s * s * (3. - 2. * s) };
@@ -1184,7 +1324,7 @@ mod tests {
                     let (x, y, hit) = nav::slide(&f, sx, sy, (cx - sx) * 0.9, (cy - sy) * 0.9, PLAYER_R, &shut);
                     assert!(hit);
                     for turn in 0..16 {
-                        let (lx, ly) = hangs(&f, x, y, turn as f32 * TAU / 16.);
+                        let (lx, ly) = hangs(&f, [x, y, f.ground_at(x, y) + gem_core::tuning::EYE_H], turn as f32 * TAU / 16.);
                         assert!(f.flags[f.idx(lx, ly)] & OPAQUE == 0 && clear(&f, x, y, lx, ly, false), "seed {seed}: {lx} {ly} from {x} {y}");
                         // From its face, half a tile in, there is nothing in the way; from the other side there is the door.
                         let (face, back) = (to(0.1), to(-0.9));
@@ -1192,7 +1332,7 @@ mod tests {
                     }
                     // And when it came down on him, a little to this side of its middle.
                     let (x, y) = to(0.1);
-                    let (lx, ly) = hangs(&f, x, y, 1.);
+                    let (lx, ly) = hangs(&f, [x, y, f.ground_at(x, y) + gem_core::tuning::EYE_H], 1.);
                     assert!(f.flags[f.idx(lx, ly)] & OPAQUE == 0 && (lx - x).hypot(ly - y) < 0.61);
                     *sides.entry((d.across, side > 0.)).or_insert(0) += 1;
                 } }

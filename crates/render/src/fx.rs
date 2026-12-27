@@ -55,7 +55,6 @@ struct Stuff { rgb: [u8; 3], glow: bool, gain: f32, size: f32, life: f32, fall: 
 /// `size` is in art pixels.
 const EMBER: Stuff = Stuff { rgb: [255, 132, 40], glow: true, gain: 3., size: 1., life: 1.3, fall: -0.7, drag: 0.8 };
 const PARRY_SPARK: Stuff = Stuff { rgb: [255, 215, 136], glow: true, gain: 1.8, size: 0.85, life: 0.17, fall: 6., drag: 2. };
-const FROTH: Stuff = Stuff { rgb: [206, 226, 230], glow: false, gain: 1.2, size: 1., life: 0.45, fall: 11., drag: 0.5 };
 const MAGIC: Stuff = Stuff { rgb: [170, 150, 255], glow: true, gain: 2.5, size: 1., life: 1.2, fall: -1., drag: 1.6 };
 const HEAL: Stuff = Stuff { rgb: [130, 255, 170], glow: true, gain: 2., size: 1., life: 1.2, fall: -1.2, drag: 1.6 };
 
@@ -65,6 +64,10 @@ impl Fx {
         (self.seed >> 8) as f32 / 16_777_216.
     }
     fn span(&mut self, a: f32, b: f32) -> f32 { a + (b - a) * self.unit() }
+    /// What the eyes themselves still feel stays with them when they go from one place to another; the sparks stay where they are.
+    pub fn feels_as(&mut self, o: &mut Fx) {
+        for (a, b) in [(&mut self.trauma, &mut o.trauma), (&mut self.glare, &mut o.glare), (&mut self.hurt, &mut o.hurt), (&mut self.gain, &mut o.gain), (&mut self.breathes, &mut o.breathes)] { std::mem::swap(a, b); }
+    }
     pub fn clear(&mut self) { self.bits.clear(); self.rings.clear(); self.flashes.clear(); self.fittings.clear(); }
 
     fn put(&mut self, mut b: Bit) { if self.bits.len() < POOL { b.h += self.base; b.floor += self.base; self.bits.push(b); } }
@@ -123,12 +126,7 @@ impl Fx {
             Ev::Outfit => {
                 self.fittings.retain(|f| f.seat != e.cells as usize);
                 self.fittings.push(fitting::Fitting { seat: e.cells as usize, kit: e.n as u8, x: e.x, y: e.y, age: 0. });
-                if !cam.calm {
-                    self.burst(MAGIC, 36, e.x, e.y, 0.8, 0.55, 1.15);
-                    self.ring(e.x, e.y, 0.35, 1.6, 1.35, [100, 222, 201], 0.65);
-                }
             }
-            Ev::Splash => { self.ring(x, y, 0.1, 0.9, 0.7, [130, 190, 210], 0.35); }
             Ev::Swing => {
                 // The head goes with the arm.
                 let k = if n as usize == Weapon::Axe as usize { 1. } else { 0.5 };
@@ -194,7 +192,7 @@ impl Fx {
             Ev::Splits => if e.mob.is_none() { self.shake(0.3); },
             Ev::Snaps => if e.mob.is_none() { self.shake(0.3); }
             Ev::Crack => self.shake(0.12),
-            Ev::Pour if n as usize != Stuffs::Slag as usize => if e.cells > 4 { self.ring(x, y, 0.1, 1., 0.5, [120, 150, 160], 0.3); }
+            Ev::Pour if n as usize != Stuffs::Slag as usize && n as usize != Stuffs::Water as usize => if e.cells > 4 { self.ring(x, y, 0.1, 1., 0.5, [120, 150, 160], 0.3); }
             Ev::IceBreaks => self.shake(0.06),
             Ev::Arc => { self.flash(x, y, 0.4, (3. + n * 0.03).min(8.), [0.5, 3., 2.5], 0.3); self.shake(0.12); }
             Ev::PillarGives => self.shake(0.35),
@@ -237,12 +235,9 @@ impl Fx {
                 } else { self.shake(if own { 0.3 } else { 0.1 }); }
             }
             Ev::Seethe if e.n == gem_core::beings::OWN => self.shake(0.12),
-            Ev::Swell => self.ring(x, y, 0.2, SPORES, CAP_SWELLS, [240, 130, 90], 0.7),
+            Ev::Swell if e.n == 0. => self.ring(x, y, 0.2, SPORES, CAP_SWELLS, [240, 130, 90], 0.7),
             Ev::Burst => self.shake(0.08),
             Ev::HarrierDive => self.ring(x, y, 1.1, 0.3, 0.5, [255, 90, 60], 1.2),
-            Ev::ToadPlop => self.ring(x, y, 0.1, 1.2, 0.9, [130, 190, 210], 0.4),
-            // A drop out of the roof: a small ring where it went in.
-            Ev::Drip if e.n as usize == gem_matter::Stuff::Water as usize => self.ring(x, y, 0.04, 0.5, 0.8, [130, 190, 210], 0.3),
             Ev::SentrySees => self.ring(x, y, 0.3, 1.4, 0.35, [255, 190, 80], 1.4),
             Ev::SentryAlarm => { self.ring(x, y, 0.3, 7.5, 0.7, [255, 90, 40], 2.); self.flash(x, y, 1.7, 7., [2.4, 0.8, 0.25], 0.5); }
             Ev::WispCalls | Ev::Echo => self.ring(x, y, 0.2, 2.4, 0.8, [110, 220, 230], 0.8),
@@ -257,20 +252,6 @@ impl Fx {
             Ev::Bubble => { self.ring(x, y, 0.04, 0.3, 0.5, [206, 214, 120], 0.5); }
             _ => {}
         }
-    }
-
-    /// Where falling water comes down: drops that jump and mist that stands over them.
-    pub fn cascade(&mut self, (x, y, h): (f32, f32, f32), dir: (f32, f32), drop: f32, dt: f32) {
-        let mut due = |rate: f32| { let n = rate * drop.min(5.) * dt; n as usize + (self.unit() < n.fract()) as usize };
-        let (drops, mist) = (due(34.), due(3.));
-        self.base = 0.;
-        for _ in 0..drops {
-            let (a, b) = (self.span(-0.5, 0.5), self.span(-0.12, 0.2));
-            let (x, y) = (x + dir.1 * a + dir.0 * b, y - dir.0 * a + dir.1 * b);
-            self.spray(FROTH, 1, x, y, h + 0.03, dir.1.atan2(dir.0), 1.5, 1.5, 2.6);
-            if let Some(b) = self.bits.last_mut() { b.floor = h; }
-        }
-        for _ in 0..mist { let (a, up, s) = (self.span(-0.7, 0.7), self.span(0., 0.4), self.span(0.7, 1.3)); self.puff(x + dir.1 * a + dir.0 * 0.15, y - dir.0 * a + dir.1 * 0.15, h + up, 6. * s, 26. * s, 1.7 * s, 0.34, [186, 206, 212], 0.4); }
     }
 
     /// Fire breathes; so do the things carrying it.

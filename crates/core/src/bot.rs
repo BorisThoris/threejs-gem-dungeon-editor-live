@@ -45,7 +45,7 @@ impl Bot {
         for t in f.things.iter().filter(|t| !t.gone) {
             let i = f.idx(t.x, t.y);
             if crate::ground::open(t) { self.walk[i] = true; }
-            if crate::traps::live(t) || t.kind == ThingKind::Slab || t.kind == ThingKind::Plate && t.puzzle == Puzzle::Memory { self.soft[i] = true; }
+            if crate::traps::live(t) || t.kind == ThingKind::Vent && t.on || t.kind == ThingKind::Slab || t.kind == ThingKind::Plate && t.puzzle == Puzzle::Memory { self.soft[i] = true; }
         }
         for t in &w.fires { self.soft[(t.y * f.w + t.x) as usize] = true; }
         for c in w.pools.cells.iter().filter(|c| gem_matter::bank::sears(c.stuff)) { let (x, y) = w.pools.spot(c.at); self.soft[f.idx(x, y)] = true; }
@@ -66,6 +66,10 @@ impl Bot {
     fn choose(&mut self, w: &World) -> Option<Goal> {
         let (p, time) = (&w.player, w.time);
         self.given_up.retain(|g| g.1 > time);
+        if w.floor.things.iter().any(|t| t.kind == ThingKind::Stairs && t.n < crate::ways::UP && t.on) {
+            let (x, y) = (w.floor.exit.0.floor() + 0.5, w.floor.exit.1.floor() + 0.5);
+            return Some(Goal { what: What::Wait, x, y, near: 0.2 });
+        }
         if self.falls && p.lives > 1 {
             let thin: Vec<(usize, f32, f32, bool)> = w.floor.things.iter().filter(|t| t.kind == ThingKind::Slab && !t.gone).map(|t| (t.id, t.x, t.y, crate::ground::open(t))).collect();
             let near = thin.into_iter().map(|t| (self.route(w, t.1, t.2), t)).filter(|t| t.0 != FAR).min_by_key(|t| t.0);

@@ -42,7 +42,7 @@ pub fn hangs(f: Figure) -> bool { OF.iter().any(|o| o.1 == f) }
 /// Everything bars are made of.
 pub(crate) fn kinds() -> impl Iterator<Item = Stuff> { OF.iter().map(|o| o.0) }
 /// How far off the ground a thing is held: only bars and ropes are.
-pub fn lift(t: &Thing) -> f32 { match t.kind { ThingKind::Bars => t.t * HIGH, ThingKind::Rope => t.t, _ => 0. } }
+pub fn lift(t: &Thing) -> f32 { match t.kind { ThingKind::Bars | ThingKind::Cage => t.t * HIGH, ThingKind::Rope => t.t, _ => 0. } }
 /// Whether fire takes to a thing. Of most it is enough to know what they are.
 pub fn burns(t: &Thing) -> bool { flammable(t.kind) || t.kind == ThingKind::Bars && stuff(t).row().tinder > 0. }
 /// Where a point is from bars: how far out in front of them, and how far to the side.
@@ -81,7 +81,7 @@ fn safely(f: &Floor) -> Vec<bool> {
 impl World {
     // ------------------------------------------------------------ where they are
     /// Cuts the alcoves into a floor that is drawn, with dice of their own.
-    pub(crate) fn cages_lay(&mut self) {
+    pub(crate) fn cages_lay(&mut self, shed: &mut crate::crumbs::Off) {
         if self.floor.depth == 0 || self.floor.depth > crate::tuning::FLOORS { return; }
         let mut rng = Rng::named(self.floor.seed, &format!("cage{}", self.floor.depth));
         let asks = self.floor_asks();
@@ -97,6 +97,7 @@ impl World {
         let n = if rng.chance(SUITS) { suits } else { rng.int(0, 2) };
         // Ice is not kept beside a flame.
         let flame = self.floor.things.iter().any(|t| (is_alight(t) || matches!(t.kind, ThingKind::Brazier | ThingKind::Forge)) && (t.x - x).hypotenuse(t.y - y) < THAWS + 1.5);
+        shed.forget(&self.floor.rooms[self.floor.room_of(x, y) as usize]);
         if let Some(Ask::Bars(s)) = wants { return self.cage_build(p, OF.iter().position(|o| o.0 == s).unwrap_or(0) as i32); }
         self.cage_build(p, if n == 2 && flame { 0 } else { n });
     }
@@ -206,7 +207,7 @@ impl World {
             match self.floor.things[i].kind {
                 ThingKind::Scale if beat.is_multiple_of(WEIGHS) => self.by(self.seated(), |w| w.cage_weigh(i)),
                 ThingKind::Plate if beat.is_multiple_of(WEIGHS) => self.plate_feels(i),
-                ThingKind::Bars => {
+                ThingKind::Bars | ThingKind::Cage => {
                     if !self.floor.things[i].gone && beat.is_multiple_of(EVERY) { self.cage_weathers(i); }
                     if !self.floor.things[i].gone && beat.is_multiple_of(WEIGHS) { self.cage_pulled(i); }
                     self.cage_moves(i);
@@ -218,6 +219,7 @@ impl World {
 
     /// What pulls at bars: whatever pan has a whole chain to them, and somebody who hauls and has not walked off.
     fn cage_pulled(&mut self, i: usize) {
+        if self.floor.things[i].kind == ThingKind::Cage { return; }
         let all = &self.floor.things;
         let pans = all.iter().filter(|t| t.kind == ThingKind::Scale && !t.gone && t.state > 0 && self.pull_ends(t.id) == Some(i)).map(|t| t.state).max().unwrap_or(0);
         let mut v = all[i].v;
@@ -249,6 +251,7 @@ impl World {
             self.sim.dirty = true;
         }
         (self.floor.things[i].on, self.floor.things[i].solid) = (on, !on);
+        if on && !was && self.floor.things[i].kind == ThingKind::Cage { self.cellar_prize(i); }
         if on != was { self.emit(if on { Ev::GrateLift } else { Ev::GrateDrop }, x, y, 0.); self.noise(x, y, HEARD, false); }
     }
     fn cage_under(&self, t: &Thing) -> bool {

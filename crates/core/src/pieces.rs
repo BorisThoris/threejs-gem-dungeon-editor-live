@@ -12,6 +12,7 @@ use crate::bond::{self, Is, Meet, Stone, TILE, Yard, by_tile, dice, stands_out, 
 use crate::map::{Floor, is_hung};
 use crate::paving::{Cut, Lay, Still};
 use crate::tuning::bond::{WAYS, Way};
+use crate::tuning::lie::CELLS;
 use crate::tuning::paving::BOARD;
 use gem_matter::{GRAIN, Stuff};
 
@@ -47,10 +48,33 @@ pub struct Piece { pub id: Id, pub kind: Kind, pub of: Stuff, /// Its bed: the r
     pub edge: f32, pub chips: [f32; 8], pub turn: f32, /// How far a flag lies over the level of its floor, and what is overhead hangs under its own; less than nothing being the other way.
     pub rise: f32, /// How much of it is whole, 0 to 1.
     pub sound: f32, /// Nothing gets it out, and it bears whatever is asked: rock and earth, until they are asked about, and walls that may not be opened.
-    pub firm: bool }
+    pub firm: bool,
+    /// The two triangles of natural ground that clip the top of this geological cell.
+    slope: Option<[f32; 4]> }
 impl Piece {
-    pub fn holds(&self, p: [f32; 3]) -> bool { (0..3).all(|k| p[k] >= self.from[k] && p[k] < self.to[k]) }
+    pub fn holds(&self, p: [f32; 3]) -> bool {
+        (0..3).all(|k| p[k] >= self.from[k] && p[k] < self.to[k])
+            && self.slope.is_none_or(|c| p[2] < crate::land::rise(c, p[0] - p[0].floor(), p[1] - p[1].floor()))
+    }
+    fn reaches(&self, from: [f32; 3], to: [f32; 3]) -> bool {
+        let low = [0, 1, 2].map(|k| self.from[k].larger(from[k]));
+        let high = [0, 1, 2].map(|k| self.to[k].smaller(to[k]));
+        if (0..3).any(|k| low[k] >= high[k]) { return false; }
+        self.slope.is_none_or(|c| {
+            let [x, y] = [self.from[0].floor(), self.from[1].floor()];
+            low[2] < crest(c, [low[0] - x, low[1] - y], [high[0] - x, high[1] - y])
+        })
+    }
+    /// The midpoint of the bounds, used for ordering and inspecting pieces.
     pub fn mid(&self) -> [f32; 3] { [0, 1, 2].map(|k| (self.from[k] + self.to[k]) / 2.) }
+}
+
+/// The highest point of the two triangles within a rectangle is a corner or a crossing with their shared edge.
+fn crest(c: [f32; 4], [a, b]: [f32; 2], [u, v]: [f32; 2]) -> f32 {
+    let high = [[a, b], [a, v], [u, b], [u, v]].into_iter().map(|[x, y]| crate::land::rise(c, x, y)).reduce(Alike::larger).unwrap();
+    let (left, right) = (a.larger(1. - v), u.smaller(1. - b));
+    if left > right { return high; }
+    high.larger(crate::land::rise(c, left, 1. - left)).larger(crate::land::rise(c, right, 1. - right))
 }
 
 /// Where a laid piece meets one thing on one side: a flat box in the middle of what is between them.
@@ -78,7 +102,7 @@ impl Stands {
     pub fn round(&self, id: Id) -> impl Iterator<Item = &Joint> { self.joints.iter().filter(move |j| j.of == id) }
 }
 
-/// What a piece belongs to that is no wall's: rock and earth are told of by the cube, below a floor, over a roof, inside a hill.
+/// What a piece belongs to that is no wall's: rock and earth are told of by geological cell.
 const BELOW: u32 = 1;
 const ABOVE: u32 = 2;
 const DECK: u32 = 3;
@@ -89,17 +113,31 @@ const FLAG: u32 = 6;
 const OVER: u32 = 7;
 /// Further than this from its level nothing is laid of either.
 const NEAR: f32 = 0.5;
-/// Heights are counted from here, so that none is less than nothing.
-const DEEP: i32 = -512;
 
 /// A flag, slab, joist or rib in grains, its height counted from the level it was laid to.
 #[derive(Clone, Copy)]
-struct Paved { from: [i32; 3], to: [i32; 3], level: f32, up: i32, of: Stuff, id: Id }
+struct Paved { from: [i32; 3], to: [i32; 3], level: f32, up: i32, of: Stuff, id: Id, chips: bool }
 impl Paved {
     fn high(&self, z: i32) -> f32 { self.level + z as f32 * GRAIN }
     fn place(&self, p: [i32; 3]) -> [f32; 3] { [p[0] as f32 * GRAIN, p[1] as f32 * GRAIN, self.high(p[2])] }
     fn over(&self, p: [f32; 3]) -> bool { (0..2).all(|k| p[k] >= self.from[k] as f32 * GRAIN && p[k] < self.to[k] as f32 * GRAIN) }
-    fn piece(&self) -> Piece { Piece { id: self.id, kind: Kind::Laid, of: self.of, from: self.place(self.from), to: self.place(self.to), out: [0.; 4], edge: 0., chips: [0.; 8], turn: 0., rise: self.up as f32 * GRAIN / 4., sound: 1., firm: true } }
+    fn piece(&self) -> Piece { Piece { id: self.id, kind: Kind::Laid, of: self.of, from: self.place(self.from), to: self.place(self.to), out: [0.; 4], edge: 0., chips: [0.; 8], turn: 0., rise: self.up as f32 * GRAIN / 4., sound: 1., firm: true, slope: None } }
+    fn pieces(&self, f: &Floor) -> Vec<Piece> {
+        let q = self.piece();
+        if !self.chips || !f.walls.has_paving_cuts() { return vec![q]; }
+        let roof = self.id.layer() == OVER;
+        let mut boxes = vec![(self.from, self.to)];
+        for y in self.from[1].div_euclid(TILE)..=(self.to[1] - 1).div_euclid(TILE) {
+            for x in self.from[0].div_euclid(TILE)..=(self.to[0] - 1).div_euclid(TILE) {
+                if !f.inside(x, y) { continue; }
+                for &[u, v, deep] in f.walls.paving_cut((y * f.w + x) as usize, roof) {
+                    let (lo, hi) = if roof { (self.from[2], self.from[2] + deep) } else { (self.to[2] - deep, self.to[2]) };
+                    bond::cut_box(&mut boxes, ([u, v, lo], [u + 1, v + 1, hi]));
+                }
+            }
+        }
+        boxes.into_iter().map(|(a, b)| Piece { from: self.place(a), to: self.place(b), ..q }).collect()
+    }
 }
 /// What is laid on floors and overhead, for whoever asks about many tiles: every room is looked at once.
 struct Paver<'a> { f: &'a Floor, rooms: gem_matter::same::Found<(i16, bool), Lay<'a>> }
@@ -110,8 +148,10 @@ impl<'a> Paver<'a> {
         let f = self.f;
         if !f.inside(x, y) || !f.tiles[(y * f.w + x) as usize].open() { return vec![]; }
         let i = (y * f.w + x) as usize;
-        // A flight has no one level, and is ground until it has pieces of its own.
-        if !roof && f.steps_in(i).is_some() { return vec![]; }
+        if roof && (f.roof_bare(i) || f.is_land() && f.ceil[i] >= crate::land::SKY) { return vec![]; }
+        // The surface flight is laid stone by stone at each tread's physical height.
+        let steps = if roof { None } else { f.steps_in(i) };
+        if steps.is_some() && !f.is_land() { return vec![]; }
         let room = f.room_at[i];
         let beds = if let Some(l) = self.rooms.get(&(room, roof)) { l.beds(x, y) } else {
             let Some(l) = f.laid(x, y, roof) else { return vec![] };
@@ -125,7 +165,17 @@ impl<'a> Paver<'a> {
             // What bears hangs under the slabs, and they lie on it.
             // Boards lie on their bearers.
             let (lo, hi) = if !roof && b.beam { (-BOARD - b.thick, -BOARD) } else if !roof || b.cut != Cut::Flat { (-b.thick, 0) } else { (0, b.thick) };
-            Paved { from: [b.from[0], b.from[1], lo], to: [b.to[0], b.to[1], hi], level, up: if b.cut == Cut::Flat { b.up } else { 0 }, of: b.of, id: Id((b.id as u64) << 24 | (if roof { OVER } else { FLAG } as u64) << 20) }
+            let hi = if roof && f.is_land() && b.cut == Cut::Flat {
+                let grains = (f.over[i] - level) / GRAIN;
+                if f.is_country() && room == crate::land::Spot::Yard as i16 { grains.round() as i32 } else { grains.ceil() as i32 }
+            } else { hi };
+            let level = if steps.is_some() {
+                let u = (b.from[0] + b.to[0] - 2 * x * TILE) as f32 * GRAIN / 2.;
+                let v = (b.from[1] + b.to[1] - 2 * y * TILE) as f32 * GRAIN / 2.;
+                f.bare_in(i, u, v)
+            } else { level };
+            Paved { from: [b.from[0], b.from[1], lo], to: [b.to[0], b.to[1], hi], level, up: if b.cut == Cut::Flat { b.up } else { 0 }, of: b.of,
+                id: Id((b.id as u64) << 24 | (if roof { OVER } else { FLAG } as u64) << 20), chips: b.cut == Cut::Flat && !b.beam }
         }).collect()
     }
     /// What is laid over or under a point near one of the two levels of its tile.
@@ -135,7 +185,11 @@ impl<'a> Paver<'a> {
         let i = (y * self.f.w + x) as usize;
         let mut all = vec![];
         if (p[2] - self.f.ground[i]).abs() < NEAR { all = self.tile(x, y, false); }
-        if (p[2] - self.f.ceil[i]).abs() < NEAR { all.extend(self.tile(x, y, true)); }
+        let roof = self.f.ceil[i];
+        let roof_near = (p[2] - roof).abs() < NEAR;
+        let over = self.f.is_land() && self.f.soil.get(i) == Some(&crate::land::Soil::Built) && p[2] >= roof;
+        let near = if over { p[2] < self.f.over[i] } else { roof_near };
+        if near { all.extend(self.tile(x, y, true)); }
         all.retain(|b| b.over(p));
         all
     }
@@ -152,8 +206,45 @@ fn chip(s: &Stone, way: &Way, c: usize) -> f32 {
 pub(crate) fn built_of(p: &bond::Plot) -> Option<(f32, f32)> { matches!(p.is, Is::Wall | Is::Under).then(|| (p.lo as f32 * GRAIN, p.hi as f32 * GRAIN)) }
 impl Floor {
     pub fn inside(&self, x: i32, y: i32) -> bool { x >= 0 && y >= 0 && x < self.w && y < self.h }
+    /// Laid pieces that support the floor over this tile, before it falls.
+    pub(crate) fn paving_in_tile(&self, x: i32, y: i32) -> Vec<Piece> {
+        Paver::new(self).tile(x, y, false).iter().flat_map(|b| b.pieces(self)).collect()
+    }
+    /// The surviving laid pieces over a tile, with their saved cuts.
+    pub fn roof_pieces(&self, x: i32, y: i32) -> Vec<Piece> {
+        Paver::new(self).tile(x, y, true).iter().flat_map(|b| b.pieces(self)).collect()
+    }
+    /// What can detach from the flat roof above this tile. The spars underneath have their own supports.
+    pub(crate) fn roof_grains(&self, x: i32, y: i32) -> Option<Vec<Option<Stuff>>> {
+        const _: () = assert!(TILE as usize == gem_matter::ROOF_TILE_SIDE);
+        let all = Paver::new(self).tile(x, y, true);
+        let caps = || all.iter().filter(|b| b.chips && b.to[2] > 0);
+        let Some(layers) = caps().map(|b| b.to[2]).max() else { return self.laid(x, y, true).map(|_| vec![]) };
+        let (a, b) = (x * TILE, y * TILE);
+        let cuts = self.walls.paving_cut((y * self.w + x) as usize, true);
+        let mut grains = vec![None; (layers * TILE * TILE) as usize];
+        for cap in caps() {
+            for v in b.larger(cap.from[1])..(b + TILE).smaller(cap.to[1]) {
+                for u in a.larger(cap.from[0])..(a + TILE).smaller(cap.to[0]) {
+                    let start = cap.from[2] + Self::paving_depth(cuts, u, v);
+                    for z in start..cap.to[2] {
+                        grains[((z * TILE + v - b) * TILE + u - a) as usize].get_or_insert(cap.of);
+                    }
+                }
+            }
+        }
+        Some(grains)
+    }
+    /// Blocks left in a cave or exposed by digging take their material from the bed they stand in.
+    pub(crate) fn stone_stuff(&self, s: &Stone) -> Stuff {
+        let i = (s.y * self.w + s.x) as usize;
+        if self.rock_wall(i) {
+            let [x, y, z] = [0, 1, 2].map(|k| (s.from[k] + s.to[k]) as f32 * (GRAIN / 2.));
+            self.rock_at(x, y, z)
+        } else { self.faced(i) }
+    }
     /// A stone as whoever cut it cut that one, and as it is now. None: it is out.
-    fn cut(&self, s: &Stone, hung: &[(i32, i32)]) -> Option<Piece> {
+    pub(crate) fn cut(&self, s: &Stone, hung: &[(i32, i32)]) -> Option<Piece> {
         let i = (s.y * self.w + s.x) as usize;
         let block = match self.walls.at(s.x, s.y) { Some(w) => Some(w.block(s.key).filter(|b| b.there)?), None => None };
         let way = &WAYS[self.walls.plots[i].way as usize];
@@ -163,8 +254,8 @@ impl Floor {
         let out = [0, 1, 2, 3].map(|d| { let v = stands_out(way, s.own, d); (if even { v.clamp(-1, 0) } else { v }) as f32 * part });
         let (edge, chips) = (worn(s, way), [0, 1, 2, 3, 4, 5, 6, 7].map(|c| chip(s, way, c)));
         let firm = !s.tiles().any(|t| self.walls.may.get((t.1 * self.w + t.0) as usize).is_some_and(|g| g.is_some()));
-        let kind = if self.bare(i) { Kind::Rock } else { Kind::Laid };
-        Some(Piece { id: Id::new(s.x, s.y, 0, s.key as u32), kind, of: block.map_or_else(|| self.faced(i), |b| b.of), from: s.from.map(|v| v as f32 * GRAIN), to: s.to.map(|v| v as f32 * GRAIN), out, edge, chips, turn: 0., rise: 0., sound: block.map_or(1., |b| b.sound()), firm })
+        let kind = if self.rock_wall(i) { Kind::Rock } else { Kind::Laid };
+        Some(Piece { id: Id::new(s.x, s.y, 0, s.key as u32), kind, of: block.map_or_else(|| self.stone_stuff(s), |b| b.of), from: s.from.map(|v| v as f32 * GRAIN), to: s.to.map(|v| v as f32 * GRAIN), out, edge, chips, turn: 0., rise: 0., sound: block.map_or(1., |b| b.sound()), firm, slope: None })
     }
     /// What is off a wall on one of its four `SIDES`, for a tile of it, in cubic tiles, and of what: worn edges, corners and whole
     /// stones. Behind planks is earth, and that is what comes through where they do not meet.
@@ -174,7 +265,7 @@ impl Floor {
         let i = (y * self.w + x) as usize;
         let (own, joint) = (yard.reach(x, y), WAYS[self.walls.plots[i].way as usize].joint as f32 * GRAIN);
         let edges = [x * TILE, y * TILE];
-        // A stone is of what its own tile is faced with, and most of them are of this one.
+        // Old weathering is told of for the face as a whole.
         let faced = self.faced(i);
         let (k, on) = along(side);
         let (mut of, mut much) = (None, 0.);
@@ -201,7 +292,7 @@ impl Floor {
         of.map(|s| (s, much))
     }
     /// The tiles of wall that something hangs on.
-    fn hung(&self) -> Vec<(i32, i32)> { self.things.iter().filter(|t| is_hung(t.kind)).map(|t| { let o = t.out(); ((t.x - o.0 * 0.5).floor() as i32, (t.y - o.1 * 0.5).floor() as i32) }).collect() }
+    pub(crate) fn hung(&self) -> Vec<(i32, i32)> { self.things.iter().filter(|t| is_hung(t.kind)).map(|t| { let o = t.out(); ((t.x - o.0 * 0.5).floor() as i32, (t.y - o.1 * 0.5).floor() as i32) }).collect() }
     /// What a stone is joined to, and where it can be seen.
     fn joined(&self, meets: &[Meet], s: &Stone, to: &mut Vec<Joint>) {
         let (id, own) = (Id::new(s.x, s.y, 0, s.key as u32), WAYS[self.walls.plots[(s.y * self.w + s.x) as usize].way as usize].joint);
@@ -222,7 +313,7 @@ impl Floor {
             let (k, on) = along(d);
             let mut m = [0, 1, 2].map(|i| (from[i] + upto[i]) / 2.);
             m[k] += if on { 0.01 } else { -0.01 };
-            let there = if next.is_some() { None } else { self.mass(m).map(|q| q.id) };
+            let there = if next.is_some() { None } else { self.mass_at(m).map(|q| q.id) };
             // Beside its foot is the floor's edge, and beside its top the roof's.
             let there = there.map(|id| if matches!(id.layer(), BELOW | ABOVE) { paver.get_or_insert_with(|| Paver::new(self)).near(m).iter().map(|b| b.piece()).find(|b| b.holds(m)).map_or(id, |b| b.id) } else { id });
             to.push(Joint { of: id, side, to: there, from, upto, wide: if there.is_some() { own as f32 * GRAIN } else { 0. }, open: if there.is_some() { open.map_or(0., |o| o.0) } else { 0. }, kept: open.is_some(), dead: open.is_some_and(|o| o.1) });
@@ -243,27 +334,81 @@ impl Floor {
         let mut open = self.aged_in(yard, &all).into_iter().zip(&all.joints).map(|(a, j)| a.map_or(j.open, |a| a.open));
         of.into_iter().map(|m| m.into_iter().zip(open.by_ref()).collect()).collect()
     }
-    /// What is at a point that nobody has laid piece by piece: a deck, the ground, what is over a roof, and the inside of a hill.
-    fn mass(&self, p: [f32; 3]) -> Option<Piece> {
+    /// The same ground planes the delver walks on.
+    fn ground_slope(&self, x: i32, y: i32) -> Option<[f32; 4]> {
+        (self.inside(x, y) && self.slopes((y * self.w + x) as usize)).then(|| self.corners(x, y))
+    }
+
+    fn mass_at(&self, p: [f32; 3]) -> Option<Piece> {
         let (x, y) = (p[0].floor() as i32, p[1].floor() as i32);
-        let i = if self.inside(x, y) { Some((y * self.w + x) as usize) } else { None };
-        let piece = |kind: Kind, of: Stuff, layer: u32, n: u32, lo: f32, hi: f32| Some(Piece { id: Id::new(x, y, layer, n), kind, of, from: [x as f32, y as f32, lo], to: [x as f32 + 1., y as f32 + 1., hi], out: [0.; 4], edge: 0., chips: [0.; 8], turn: 0., rise: 0., sound: 1., firm: true });
-        let cube = |layer: u32, lo: f32, hi: f32| {
-            let z = p[2].floor();
-            let kind = if self.is_land() && i.is_some_and(|i| self.soil.get(i).is_some_and(|s| !matches!(s, crate::land::Soil::Rock | crate::land::Soil::Built))) { Kind::Earth } else { Kind::Rock };
-            piece(kind, Stuff::Stone, layer, (z as i32 - DEEP).max(0) as u32, z.larger(lo), (z + 1.).smaller(hi))
+        self.deck_piece(x, y).filter(|q| q.holds(p))
+            .or_else(|| self.mass(p, self.ground_slope(x, y)).filter(|q| q.holds(p)))
+    }
+
+    /// The deck of this tile shares its occupied bounds with movement and sight.
+    fn deck_piece(&self, x: i32, y: i32) -> Option<Piece> {
+        if self.decks.is_empty() || !self.inside(x, y) { return None; }
+        let k = self.deck_over((y * self.w + x) as usize)?;
+        let (lo, hi) = self.deck_faces(k);
+        Some(Piece { id: Id::new(x, y, DECK, 0), kind: Kind::Slab, of: self.decks[k].stuff,
+            from: [x as f32, y as f32, lo], to: [x as f32 + 1., y as f32 + 1., hi], out: [0.; 4],
+            edge: 0., chips: [0.; 8], turn: 0., rise: 0., sound: 1., firm: true, slope: None })
+    }
+
+    /// The material cell at a height. The ground can fill just part of its upper cells.
+    fn mass(&self, p: [f32; 3], slope: Option<[f32; 4]>) -> Option<Piece> {
+        let (x, y) = (p[0].floor() as i32, p[1].floor() as i32);
+        let i = self.inside(x, y).then(|| (y * self.w + x) as usize);
+        let piece = |id, kind, of, from, to| Piece { id, kind, of, from, to, out: [0.; 4], edge: 0., chips: [0.; 8], turn: 0., rise: 0., sound: 1., firm: true, slope: None };
+        let [a, b, c] = p.map(|v| (v * CELLS as f32).floor() as i32);
+        let from = [a, b, c].map(|v| v as f32 / CELLS as f32);
+        let to = [a, b, c].map(|v| (v + 1) as f32 / CELLS as f32);
+        let cube = |layer: u32, lo: f32, hi: f32, exposed: Option<Stuff>| {
+            let backing = layer == BELOW && i.is_some_and(|i| self.yard_backing(i));
+            let of = if let Some(of) = exposed { of }
+            else if backing { self.yard_material(p[0], p[1], p[2]) }
+            else if let Some((i, soil)) = i.and_then(|i| self.soil.get(i).map(|&s| (i, s)))
+                .filter(|&(_, soil)| layer == BELOW && self.is_country() && !matches!(soil, crate::land::Soil::Rock | crate::land::Soil::Built))
+            {
+                let top = crate::lie::cell(crate::lie::column_ground(self, i, (a.rem_euclid(CELLS), b.rem_euclid(CELLS))));
+                let layers = self.layers.get_or_init(|| crate::layers::Layers::new(self.seed));
+                layers.under(a, b, c.smaller(top - 1), top * (64 / CELLS), soil).map_or(Stuff::Earth, |l| l.stuff())
+            } else { self.rock_at(p[0], p[1], p[2]) };
+            let earth = matches!(of, Stuff::Earth | Stuff::Sand | Stuff::Clay | Stuff::Gravel);
+            let kind = if earth { Kind::Earth } else { Kind::Rock };
+            let bottom = from[2].larger(lo);
+            // More than one bed can fit inside a survey cell.
+            let id = if exposed.is_some() { (bottom * crate::beds::TILE as f32).round() as i32 } else { c };
+            Some(piece(Id::new(a, b, layer, id as u32 & 0xf_ffff), kind, of, [from[0], from[1], bottom], [to[0], to[1], to[2].smaller(hi)]))
         };
-        let Some(i) = i else { return if self.is_land() { None } else { cube(OUTSIDE, f32::MIN, f32::MAX) } };
-        if let Some(k) = self.deck_over(i) { let (lo, hi) = self.deck_faces(k); if p[2] >= lo && p[2] < hi { return piece(Kind::Slab, self.decks[k].stuff, DECK, k as u32, lo, hi); } }
+        let Some(i) = i else { return if self.is_land() { None } else { cube(OUTSIDE, f32::MIN, f32::MAX, None) } };
         if self.tiles[i].open() {
-            let ground = self.ground[i];
-            if p[2] < ground { return cube(BELOW, f32::MIN, ground); }
+            let ground = if let Some(c) = slope {
+                crest(c, [from[0] - x as f32, from[1] - y as f32], [to[0] - x as f32, to[1] - y as f32])
+            } else if self.steps_in(i).is_some() { self.bare_at(p[0], p[1]) } else { self.bed(i) };
+            if p[2] < ground {
+                return if self.floor_holes.binary_search(&i).is_err() {
+                    cube(BELOW, f32::MIN, ground, None).map(|p| Piece { slope, ..p })
+                } else { None };
+            }
             let (roof, top) = (self.ceil[i], if self.is_land() { self.over.get(i).copied().unwrap_or(0.) } else { f32::MAX });
-            return if p[2] >= roof && p[2] < top { cube(ABOVE, roof, top) } else { None };
+            if p[2] < roof || p[2] >= top || self.roof_hole(i) { return None; }
+            if self.beds.open(x, y) {
+                let high = |z| z as f32 / crate::beds::TILE as f32;
+                let beds = self.beds.over(x, y);
+                if let Some(bed) = beds.iter().find(|b| p[2] >= high(b.lo) && p[2] < high(b.hi)) {
+                    return cube(ABOVE, high(bed.lo), high(bed.hi), Some(bed.of.row().stuff));
+                }
+                // Exhausting the surveyed bed does not prove a linked opening.
+                let backing = beds.last().map_or(roof, |b| high(b.hi));
+                if p[2] >= backing { return cube(ABOVE, backing, top, Some(self.rock_at(p[0], p[1], p[2]))); }
+                return None;
+            }
+            return cube(ABOVE, roof, top, None);
         }
         // As high as a wall in the open is, and no end to it down here.
-        let top = if self.is_land() { self.ceil[i] } else { f32::MAX };
-        if p[2] < top { cube(INSIDE, f32::MIN, top) } else { None }
+        let top = if !self.is_land() { f32::MAX } else if self.tiles[i] == crate::map::Tile::Void && self.is_country() { self.bed(i) } else { self.ceil[i] };
+        if p[2] < top { cube(INSIDE, f32::MIN, top, None) } else { None }
     }
     /// From how high to how high a tile is built of pieces, whether they are there or not.
     pub fn built_in(&self, x: i32, y: i32) -> Option<(f32, f32)> {
@@ -286,13 +431,19 @@ impl Floor {
         let (x, y) = (p[0].floor() as i32, p[1].floor() as i32);
         if let Some((lo, hi)) = self.built_in(x, y) {
             let g = p.map(|v| (v / GRAIN).floor() as i32);
+            if self.walls.grain_out(g) { return None; }
             if let Some(s) = yard.reach(x, y).iter().find(|s| (0..3).all(|k| g[k] >= s.from[k] && g[k] < s.to[k])).copied() { return Some((self.cut(&s, hung)?, Some(s))); }
             if p[2] >= lo && p[2] < hi { return None; }
+        }
+        if self.walls.has_paving_cuts() && self.inside(x, y) {
+            let i = (y * self.w + x) as usize;
+            if p[2] < self.ground[i] && p[2] >= self.ground[i] - self.paving_recess(i, p[0], p[1], false)
+                || p[2] >= self.ceil[i] && p[2] < self.ceil_at(p[0], p[1]) { return None; }
         }
         let near = Paver::new(self).near(p);
         // A joist is let into the beam it crosses: there it is the beam.
         if let Some(b) = near.iter().map(|b| b.piece()).filter(|b| b.holds(p)).min_by(|a, b| a.from[2].against(&b.from[2]).then(a.id.cmp(&b.id))) { return Some((b, None)); }
-        let mut q = self.mass(p)?;
+        let mut q = self.mass_at(p)?;
         // The ground begins under the flag, and the rock over the slab.
         for b in near.iter().map(|b| b.piece()) { if b.from[2] > p[2] { q.to[2] = q.to[2].smaller(b.from[2]); } else { q.from[2] = q.from[2].larger(b.to[2]); } }
         Some((q, None))
@@ -311,7 +462,7 @@ impl Floor {
             for s in yard.reach(x, y) {
                 let id = Id::new(s.x, s.y, 0, s.key as u32);
                 if near.iter().any(|n| n.id == id) || self.walls.at(s.x, s.y).is_some_and(|w| w.block(s.key).is_none_or(|b| !b.there)) { continue; }
-                near.push(Paved { from: [s.from[0], s.from[1], s.from[2] - level], to: [s.to[0], s.to[1], s.to[2] - level], level: me.level, up: 0, of: Stuff::Stone, id });
+                near.push(Paved { from: [s.from[0], s.from[1], s.from[2] - level], to: [s.to[0], s.to[1], s.to[2] - level], level: me.level, up: 0, of: Stuff::Stone, id, chips: false });
             }
         } }
         // Where a joist crosses a beam it is the beam that whatever lies there lies on.
@@ -321,8 +472,8 @@ impl Floor {
             let at = if on { me.to[k] } else { me.from[k] };
             (from[k], upto[k]) = (at, at);
             let mut left = vec![(from, upto)];
-            // Where it is let into something deeper it is that which meets the rest.
-            if side != DOWN { for o in near.iter().filter(|o| o.from[2] < me.from[2] && if on { o.from[k] < at && at <= o.to[k] } else { o.from[k] <= at && at < o.to[k] }) {
+            // Where it is let into something deeper it is that which meets the rest; of two as deep as each other the one `piece_at` finds.
+            if side != DOWN { for o in near.iter().filter(|o| (o.from[2], o.id) < (me.from[2], me.id) && if on { o.from[k] < at && at <= o.to[k] } else { o.from[k] <= at && at < o.to[k] }) {
                 let (mut a, mut b) = (o.from, o.to);
                 (a[k], b[k]) = (at, at);
                 left = left.into_iter().flat_map(|l| without(l, (a, b), k)).collect();
@@ -354,10 +505,14 @@ impl Floor {
         let mut had = gem_matter::same::Seen::new();
         let (mut paver, mut laid) = (Paver::new(self), gem_matter::same::Seen::new());
         for &(x, y) in &tiles {
+            if let Some(q) = self.deck_piece(x, y).filter(|q| into(q.from, q.to)) { all.pieces.push(q); }
             for s in yard.reach(x, y).to_vec() {
                 if !into(s.from.map(|v| v as f32 * GRAIN), s.to.map(|v| v as f32 * GRAIN)) || !had.insert((s.x, s.y, s.key)) { continue; }
                 let Some(q) = self.cut(&s, &hung) else { continue };
-                all.pieces.push(q);
+                all.pieces.extend(self.walls.grain_sections((s.from, s.to)).into_iter().filter_map(|(lo, hi)| {
+                    let (from, to) = (lo.map(|v| v as f32 * GRAIN), hi.map(|v| v as f32 * GRAIN));
+                    into(from, to).then_some(Piece { from, to, ..q })
+                }));
                 self.joined(&yard.meets(&s), &s, &mut all.joints);
             }
             let mut own = vec![];
@@ -365,23 +520,35 @@ impl Floor {
                 for b in paver.tile(x, y, roof) {
                     let q = b.piece();
                     own.push(q);
-                    if into(q.from, q.to) && laid.insert(q.id) { all.pieces.push(q); self.bedded(&mut yard, &mut paver, &b, roof, &mut all.joints); }
+                    if into(q.from, q.to) && laid.insert(q.id) {
+                        if self.walls.has_paving_cuts() { all.pieces.extend(b.pieces(self).into_iter().filter(|p| into(p.from, p.to))); }
+                        else { all.pieces.push(q); }
+                        self.bedded(&mut yard, &mut paver, &b, roof, &mut all.joints);
+                    }
                 }
             }
             if !mass { continue; }
             // Rock and earth are told of from under the thickest flag and over the thickest slab of the tile.
             let (under, over) = own.iter().fold((f32::MAX, f32::MIN), |a, q| if q.id.layer() == FLAG { (a.0.smaller(q.from[2]), a.1) } else { (a.0, a.1.larger(q.to[2])) });
             let built = self.built_in(x, y);
-            let mut z = from[2];
-            while z < to[2] {
-                if let Some((lo, hi)) = built && z >= lo && z < hi { z = hi; continue; }
-                match self.mass([x as f32 + 0.5, y as f32 + 0.5, z]) {
-                    Some(mut q) => { if let Some((lo, hi)) = built { if q.from[2] < lo { q.to[2] = q.to[2].smaller(lo); } else { q.from[2] = q.from[2].larger(hi); } } z = q.to[2].larger(z + 0.01);
-                        match q.id.layer() { BELOW => q.to[2] = q.to[2].smaller(under), ABOVE => q.from[2] = q.from[2].larger(over), _ => {} }
-                        if q.from[2] < q.to[2] { all.pieces.push(q); } }
-                    None => z += 0.125,
+            let slope = self.ground_slope(x, y);
+            let bed_roof = self.beds.open(x, y).then(|| self.ceil[(y * self.w + x) as usize]);
+            let cells = |k: usize, t: i32| (t * CELLS).larger((from[k] * CELLS as f32).floor() as i32)..((t + 1) * CELLS).smaller((to[k] * CELLS as f32).ceil() as i32);
+            for b in cells(1, y) { for a in cells(0, x) {
+                let mut z = from[2];
+                while z < to[2] {
+                    if let Some((lo, hi)) = built && z >= lo && z < hi { z = hi; continue; }
+                    match self.mass([(a as f32 + 0.5) / CELLS as f32, (b as f32 + 0.5) / CELLS as f32, z], slope) {
+                        Some(mut q) => {
+                            if let Some((lo, hi)) = built { if q.from[2] < lo { q.to[2] = q.to[2].smaller(lo); } else { q.from[2] = q.from[2].larger(hi); } }
+                            z = if q.to[2] > z { q.to[2] } else { z + 0.01 };
+                            match q.id.layer() { BELOW => q.to[2] = q.to[2].smaller(under), ABOVE => q.from[2] = q.from[2].larger(over), _ => {} }
+                            if q.reaches(from, to) && laid.insert(q.id) { all.pieces.push(q); }
+                        }
+                        None => z = bed_roof.filter(|&h| h > z && h < z + 0.125).unwrap_or(z + 0.125),
+                    }
                 }
-            }
+            } }
         }
         all
     }

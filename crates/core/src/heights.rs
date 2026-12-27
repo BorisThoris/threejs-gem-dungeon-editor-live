@@ -66,7 +66,8 @@ impl Floor {
     /// What is over the head of a body whose feet are at `z`: the roof, or the deck it is under.
     pub fn roof_over(&self, x: f32, y: f32, z: f32) -> f32 {
         let i = self.idx(x, y);
-        match self.deck_over(i) { Some(k) => { let (under, top) = self.deck_faces(k); if top <= z + CLIMB + 1e-3 { self.ceil[i] } else { under.smaller(self.ceil[i]) } } None => self.ceil[i] }
+        let roof = self.ceil_at(x, y);
+        match self.deck_over(i) { Some(k) => { let (under, top) = self.deck_faces(k); if top <= z + CLIMB + 1e-3 { roof } else { under.smaller(roof) } } None => roof }
     }
     /// What feet can do between two neighbouring places: tiles, or the decks over them (see `decks`). Doors and furniture are not
     /// asked about, and `HEAD` has to be free.
@@ -77,13 +78,15 @@ impl Floor {
         let Some(d) = WAYS.iter().position(|d| i as i32 + d.0 + d.1 * w == j as i32) else { return Go::Shut };
         let decked = |p: usize| p.checked_sub(self.tiles.len());
         // On both sides of the border between them, in its middle.
-        let rim = |p: usize, d: usize| match decked(p) { Some(k) => self.deck_faces(k).1, None => { let (a, b) = WAYS[d]; self.ground_in(p, 0.5 + a as f32 * 0.499, 0.5 + b as f32 * 0.499) } };
+        let rim = |p: usize, d: usize| match decked(p) { Some(k) => self.deck_faces(k).1, None => { let (a, b) = WAYS[d]; self.bare_in(p, 0.5 + a as f32 * 0.499, 0.5 + b as f32 * 0.499) } };
+        // What is heaped there gives way to feet, and is in the way of heads: see `walls_off`.
+        let heap = |p: usize, d: usize| if decked(p).is_some() { 0. } else { let (a, b) = WAYS[d]; self.heaps.over(p, 0.5 + a as f32 * 0.499, 0.5 + b as f32 * 0.499) };
         let mid = |p: usize| decked(p).map_or_else(|| self.ground[p], |k| self.deck_faces(k).1);
         let roof = |p: usize| match self.deck_over(self.tile_of(p)) { Some(k) if p < self.tiles.len() => self.deck_faces(k).0.smaller(self.ceil[p]), _ => self.ceil[self.tile_of(p)] };
         let (a, b) = (rim(from, d), rim(to, d ^ 1));
         let built = from < self.tiles.len() && self.steps_in(from).is_some() || to < self.tiles.len() && self.steps_in(to).is_some();
         let by = if built { b - a } else { let m = mid(to) - mid(from); if m.abs() > (b - a).abs() { m } else { b - a } };
-        if roof(to).smaller(roof(from)) - a.larger(b) < HEAD { Go::Shut } else if by > CLIMB + 1e-3 { Go::Rise(by) } else if by < -CLIMB - 1e-3 { Go::Drop(-by) } else { Go::Walk }
+        if roof(to).smaller(roof(from)) - (a + heap(from, d)).larger(b + heap(to, d ^ 1)) < HEAD { Go::Shut } else if by > CLIMB + 1e-3 { Go::Rise(by) } else if by < -CLIMB - 1e-3 { Go::Drop(-by) } else { Go::Walk }
     }
     /// Whether a body with its feet at `z`, that needs `head` over them, is kept out of a point by how high or how low it is there.
     /// What is heaped gives way to feet, however steep its side is: only the ground under it can be too high.
@@ -109,19 +112,34 @@ impl Feet {
         (to != NOWHERE).then_some(to as usize)
     }
     pub fn tile_of(&self, place: usize) -> usize { let n = self.ways.len() - self.decks.len(); if place < n { place } else { self.decks[place - n] as usize } }
+    fn across(f: &Floor, p: usize, (a, b): (i32, i32)) -> u32 {
+        let n = f.tiles.len();
+        let i = f.tile_of(p);
+        let (x, y) = (i as i32 % f.w + a, i as i32 / f.w + b);
+        if !f.inside(x, y) { return NOWHERE; }
+        let j = (y * f.w + x) as usize;
+        // A door that is stone or shut now may open: the walls are for `blocked` to say.
+        if p < n && (!f.tiles[i].open() || !f.tiles[j].open()) { return j as u32; }
+        // Over there one may stand on the ground or on a deck, never both by the same step.
+        [Some(j), f.deck_over(j).map(|k| n + k)].into_iter().flatten().find(|&q| f.feet(p, q) == Go::Walk).map_or(NOWHERE, |q| q as u32)
+    }
+    /// Any step into or out of this tile changed, including a step between ground and a deck.
+    pub(crate) fn changed_at(&self, f: &Floor, tile: usize) -> bool {
+        let n = f.tiles.len();
+        if self.ways.len() != n + f.decks.len() { return true; }
+        let changed = |i, d: usize| {
+            [Some(i), f.deck_over(i).map(|k| n + k)].into_iter().flatten()
+                .any(|p| self.ways[p][d] != Self::across(f, p, WAYS[d]))
+        };
+        WAYS.iter().enumerate().any(|(d, &(dx, dy))| {
+            let (x, y) = (tile as i32 % f.w + dx, tile as i32 / f.w + dy);
+            f.inside(x, y) && (changed(tile, d) || changed((y * f.w + x) as usize, d ^ 1))
+        })
+    }
     pub fn of(f: &Floor) -> Option<std::sync::Arc<Feet>> {
         if !f.tall { return None; }
         let n = f.tiles.len();
-        let ways = (0..n + f.decks.len()).map(|p| WAYS.map(|(a, b)| {
-            let i = f.tile_of(p);
-            let (x, y) = (i as i32 % f.w + a, i as i32 / f.w + b);
-            if x < 0 || y < 0 || x >= f.w || y >= f.h { return NOWHERE; }
-            let j = (y * f.w + x) as usize;
-            // A door that is stone or shut now may open: the walls are for `blocked` to say.
-            if p < n && (!f.tiles[i].open() || !f.tiles[j].open()) { return j as u32; }
-            // Over there one may stand on the ground or on a deck, never both by the same step.
-            [Some(j), f.deck_over(j).map(|k| n + k)].into_iter().flatten().find(|&q| f.feet(p, q) == Go::Walk).map_or(NOWHERE, |q| q as u32)
-        })).collect();
+        let ways = (0..n + f.decks.len()).map(|p| WAYS.map(|d| Self::across(f, p, d))).collect();
         Some(std::sync::Arc::new(Feet { ways, decks: f.decks.iter().map(|d| d.tile).collect() }))
     }
 }

@@ -1,6 +1,5 @@
-//! What people grew, up in the land: drawn by hand like the rest of it (`land.rs`), a tile to a letter, and laid on whatever ground
-//! there is. Walls follow the lie of it, beds are earth somebody has turned, and what grows in them is a thing like any other:
-//! it is cut, it burns, it falls (`gem_matter::garden`). Flowers of the open are no things but grass (`green`), in drifts.
+//! People lay beds on either side of the way to water. The crop rotates with the seed.
+//! Each plant stands on its own and can be cut, burnt or knocked over.
 
 use gem_matter::same::Same;
 use gem_matter::same::Alike;
@@ -10,23 +9,8 @@ use crate::map::*;
 use crate::tuning::{building::WALL_STANDS, garden::*};
 use std::f32::consts::FRAC_PI_2;
 
-/// The walled garden by the village. North is up. `#` wall, `x` the same but cracked through, `A` the way in under a beam, `P` what the beam lies on, `.` path,
-/// `=` a bed with nothing in it now, `'` grass; the rest is `planted`.
-const KITCHEN: [&str; 9] = [
-    "#############",
-    "#t=t=sss=t=t#",
-    "#...........#",
-    "#.cccc.hhhh.#",
-    "#.ccc=.hhhh.#",
-    "#.....w.....x",
-    "#.b=b=.c=cc.#",
-    "#.=b=b.ssss.#",
-    "#####PAP#####",
-];
 /// Where its north-west corner is.
 pub const KITCHEN_AT: (i32, i32) = (73, 59);
-/// All of them, and whose ground each is on.
-const PLOTS: [((i32, i32), &[&str], Spot); 1] = [(KITCHEN_AT, &KITCHEN, Spot::Village)];
 /// The middle of the well, which everybody comes to, and of the way in.
 pub const WELL: (f32, f32) = (KITCHEN_AT.0 as f32 + 6.5, KITCHEN_AT.1 as f32 + 5.5);
 pub const GATE: (f32, f32) = (KITCHEN_AT.0 as f32 + 6.5, KITCHEN_AT.1 as f32 + 8.5);
@@ -53,7 +37,37 @@ pub fn is_garden(k: ThingKind) -> bool { use ThingKind::*; matches!(k, Cabbage |
 /// Whether one can walk through it.
 pub fn is_low(k: ThingKind) -> bool { use ThingKind::*; matches!(k, Cabbage | Herbs | Sunflower | Beans | Trellis | Wicket) }
 
-fn tiles() -> impl Iterator<Item = (i32, i32, u8, Spot)> { PLOTS.into_iter().flat_map(|(at, rows, spot)| rows.iter().enumerate().flat_map(move |(y, row)| row.bytes().enumerate().map(move |(x, c)| (at.0 + x as i32, at.1 + y as i32, c, spot)))) }
+/// Keep the tall crops to the north and leave room for a barrow between beds.
+/// Each plot carries one crop. A few plants fail on a different patch each year.
+fn tiles(seed: u32) -> impl Iterator<Item = (i32, i32, u8, Spot)> {
+    let mut rng = crate::rng::Rng::named(seed, "crop rotation");
+    let mut crops = *b"chbs";
+    rng.shuffle(&mut crops);
+    let mut beds = [[b'.'; 13]; 9];
+    let (a, b) = KITCHEN_AT;
+    let (gate, well) = (GATE.0 as usize - a as usize, WELL.1 as usize - b as usize);
+    let roof = beds.len() - 1;
+    let end = beds[0].len() - 1;
+    for (y, row) in beds.iter_mut().enumerate() {
+        if y == 0 || y == roof { row.fill(b'#'); } else { row[0] = b'#'; row[end] = b'#'; }
+    }
+    beds[well][end] = b'x';
+    beds[well][gate] = b'w';
+    beds[roof][gate] = b'A';
+    for side in [gate - 1, gate + 1] { beds[roof][side] = b'P'; }
+    for (i, crop) in crops.into_iter().enumerate() {
+        let x = if i % 2 == 0 { 2 } else { gate + 1 };
+        let y = if i < 2 { well - 2 } else { well + 1 };
+        let mut places: Vec<_> = (y..y + 2).flat_map(|j| (x..x + 4).map(move |k| (k, j))).collect();
+        rng.shuffle(&mut places);
+        let full = match crop { b'b' => rng.int(4, 6), b's' => rng.int(5, 7), _ => 8 };
+        for (k, (x, y)) in places.into_iter().enumerate() { beds[y][x] = if k < full as usize { crop } else { b'=' }; }
+    }
+    let mut poles: Vec<_> = (1..end).filter(|x| *x != gate).collect();
+    rng.shuffle(&mut poles);
+    for (i, x) in poles.into_iter().enumerate() { beds[1][x] = if i < 4 { b't' } else if i < 7 { b'c' } else { b'=' }; }
+    beds.into_iter().enumerate().flat_map(move |(y, row)| row.into_iter().enumerate().map(move |(x, c)| (a + x as i32, b + y as i32, c, Spot::Village)))
+}
 /// Whether what stands there is a garden's wall, which is of stone wherever it is.
 pub(crate) fn walled(x: i32, y: i32) -> bool { let (a, b) = (x - KITCHEN_AT.0, y - KITCHEN_AT.1); (0..13).contains(&a) && (0..9).contains(&b) }
 
@@ -72,7 +86,7 @@ fn drift(seed: u32, x: i32, y: i32) -> Option<(u8, f32)> {
     // Long lumps, a little aslant.
     let (a, b) = (y + x / 2, x * 2 - y / 2);
     let mut best = (0, 0.);
-    for k in 0..DRIFTS { let v = lumps(seed ^ 0x2cd4 ^ k as u32, a, b, 10.); if v > best.1 { best = (k, v); } }
+    for k in 0..DRIFTS { let v = lumps(seed ^ 0x2cd4 ^ k as u32, a, b, 6.); if v > best.1 { best = (k, v); } }
     let thick = ((best.1 - 0.5) * 4.).smaller(edge * 3.).clamp(0., 1.);
     (thick > 0.1).then_some((best.0, thick))
 }
@@ -87,8 +101,11 @@ impl Floor {
     pub fn drift(&self, x: i32, y: i32) -> Option<(u8, f32)> { if self.has_gardens() { drift(self.seed, x, y) } else { None } }
     /// Walls, paths and beds, before the ground settles.
     pub(crate) fn lay_gardens(&mut self) {
-        let mut rng = dice_for("garden");
-        for (x, y, c, spot) in tiles() {
+        let mut rng = dice_for(self.seed, "garden");
+        let arch_rise = ARCH_H + dice_for(self.seed, "garden arch").int(0, 2) as f32 * 0.125;
+        let roof = self.ground[self.idx(GATE.0, GATE.1)] + arch_rise;
+        let crown = roof + 0.5;
+        for (x, y, c, spot) in tiles(self.seed) {
             let i = (y * self.w + x) as usize;
             // Whoever built it took away what rock there was.
             if self.tiles[i] == Tile::Wall && self.soil[i] == Soil::Rock { (self.tiles[i], self.flags[i], self.ceil[i], self.room_at[i]) = (Tile::Floor, 0, SKY, spot as i16); }
@@ -96,9 +113,9 @@ impl Floor {
             let g = self.ground[i];
             match c {
                 // A course is gone here and there.
-                b'#' | b'x' => { let top = (g + WALL_H - if c == b'x' { 0.5 } else if rng.chance(0.2) { 0.25 } else { 0. }).smaller(HIGHEST); self.wall(x, y, g - 0.5, top); }
-                b'P' => self.wall(x, y, g - 0.5, self.ground[self.idx(GATE.0, GATE.1)] + ARCH_H + 0.5),
-                b'A' => { let room = self.room_at[i]; self.plot(x, y, spot, g, g + ARCH_H); (self.over[i], self.room_at[i]) = (g + ARCH_H + 0.5, room); }
+                b'#' | b'x' => { let top = (g + WALL_H - if c == b'x' { 0.5 } else if rng.chance(0.2) { 0.25 } else { 0. }).smaller(HIGHEST); self.wall(x, y, g - 0.5, top, crate::map::Biome::Stone); }
+                b'P' => self.wall(x, y, g - 0.5, crown, crate::map::Biome::Stone),
+                b'A' => { self.plot(x, y, Spot::GardenGate, g, roof); self.over[i] = crown; }
                 b'.' | b'w' => self.soil[i] = Soil::Path,
                 _ => self.soil[i] = Soil::Bed,
             }
@@ -114,8 +131,8 @@ impl Floor {
     }
     /// What grows in them, before anything grows wild.
     pub(crate) fn plant_gardens(&mut self) {
-        let mut rng = dice_for("beds");
-        for (x, y, c, _) in tiles() {
+        let mut rng = dice_for(self.seed, "beds");
+        for (x, y, c, _) in tiles(self.seed) {
             let Some((kind, face)) = planted(c) else { continue };
             if kind == ThingKind::Well && !WELL_DUG { continue; }
             let i = (y * self.w + x) as usize;
@@ -130,7 +147,7 @@ impl Floor {
     }
     /// Where a garden's wall will not last.
     pub(crate) fn garden_cracked(&self) -> impl Iterator<Item = Weak> + '_ {
-        tiles().filter(|t| t.2 == b'x' && self.has_gardens()).map(|(x, y, _, _)| { let i = (y * self.w + x) as usize; Weak { x, y, room: self.room_at[i - 1], ground: self.ground[i - 1], left: WALL_STANDS } })
+        tiles(self.seed).filter(|t| t.2 == b'x' && self.has_gardens()).map(|(x, y, _, _)| { let i = (y * self.w + x) as usize; Weak { x, y, room: self.room_at[i - 1], ground: self.ground[i - 1], left: WALL_STANDS } })
     }
 }
 

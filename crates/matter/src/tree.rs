@@ -28,7 +28,8 @@ pub struct Leaves { pub ramp: Ramp, /// How far from each other the sprays are, 
     pub apart: f32, pub wide: (f32, f32), pub flat: f32, /// Tufts in a spray and leaves in a tuft, and how wide a tuft is.
     pub tufts: usize, pub each: usize, pub tuft: f32, /// How they hang: down is less than 0.
     pub hang: f32, pub big: f32, /// Twigs that carry so many or fewer have leaves.
-    pub on: u32 }
+    pub on: u32, /// Bunches of flowers among them.
+    pub flowers: usize }
 #[derive(Clone, Copy)]
 pub struct Bark { pub ramp: Ramp, pub twig: Ramp, pub ridges: f32, pub deep: f32, /// White, with dark marks across.
     pub birch: bool, /// How thick its foot is against its trunk, and how high that goes.
@@ -266,13 +267,36 @@ fn leaf(seed: u32, nodes: &[Node], l: &mut Laying, rings: &[std::ops::Range<usiz
     let lit = |p: V| ways.iter().map(|(w, much)| { let in_way: f32 = (1..9).filter_map(|k| cell(p + *w * (k as f32 * CELL))).map(|c| thick[c]).sum(); much / (1. + in_way / most) }).sum::<f32>();
     // The wood in among them stands in the same shade, or it shines out of the crown in scraps.
     for g in l.laid[..first].iter_mut().filter(|g| !g.core) { let k = 0.38 + 0.62 * lit(g.at).smaller(1.); g.rgb = g.rgb.map(|c| (c as f32 * k) as u8); }
-    for j in first..l.laid.len() {
+    let last = l.laid.len();
+    for j in first..last {
         let light = lit(l.laid[j].at);
         let (high, tone) = own[j - first];
         let k = 0.04 + 0.78 * light + 0.16 * high.clamp(-1., 1.) + 0.07 * tone + 0.05 * (hash(seed ^ j as u32) - 0.5);
         l.laid[j].rgb = shade(q.ramp, 0.46 + (k - 0.5) * 1.35);
     }
+    if q.flowers == 0 { return; }
+    // Flowers, in bunches, on leaves that have light, apart from each other. Every petal hangs on a leaf and none on another petal, so that
+    // each can go by itself; and they are laid one of every bunch after the other, for in that turn they let go: see `petals`.
+    let mut on: Vec<V> = vec![];
+    for _ in 0..q.flowers * 60 {
+        let g = l.laid[first + ((dice.roll() * (last - first) as f32) as usize).smaller(last - first - 1)];
+        if on.len() < q.flowers && lit(g.at) > 0.3 && on.iter().all(|o| (*o - g.at).len() > BUNCH * 1.6) { on.push(g.at + (g.normal + v(0., 0., 0.6)).norm() * (BUNCH * 0.7)); }
+    }
+    for _ in 0..PETALS { for mid in &on {
+        let o = dice.ball();
+        let (at, normal) = (*mid + v(o.0, o.1, o.2 * 0.6) * BUNCH, (o * 0.9 + v(0., 0., 0.6)).norm());
+        let rgb = shade(PETAL, 0.55 + 0.35 * o.2 + 0.25 * lit(at) + dice.off(0.12));
+        let node = (first..last).map(|j| { let d = l.laid[j].at - at; (d.dot(d), l.laid[j].node) }).min_by(|a, b| a.0.against(&b.0)).map_or(0, |a| a.1);
+        let j = l.put(Laid { at, normal, node, rgb, stuff: Stuff::Petal, big: 1., thin: true, zone: Zone::Loose, core: false });
+        l.hang(j, first..last, 0);
+    } }
 }
+/// How wide a bunch of flowers is to either side, and the petals in one.
+const BUNCH: f32 = 0.06;
+const PETALS: usize = 9;
+const PETAL: Ramp = &[0xb58c9a, 0xdcb6c2, 0xf0d8dc, 0xf8f0ea];
+/// Which of its grains are petals: the last, and of those the last let go first.
+pub fn petals(f: Figure) -> std::ops::Range<usize> { let s = &crate::plan(f).slots; s.partition_point(|s| s.stuff != Stuff::Petal)..s.len() }
 
 // ------------------------------------------------------------ kinds
 const OAK_BARK: Ramp = &[0x1e1a20, 0x352c2c, 0x51433b, 0x72614f, 0x958268, 0xb9a888];
@@ -289,7 +313,7 @@ const SHRUB: Bark = Bark { ramp: OAK_BARK, twig: OAK_BARK, ridges: 5., deep: 0.0
 const BUSH_LEAF: Ramp = &[0x0f2216, 0x17381b, 0x24501f, 0x3a6a24, 0x5f8a2c, 0x8ba046];
 const PINE: Bark = Bark { ramp: PINE_BARK, twig: PINE_TWIG, ridges: 9., deep: 0.12, birch: false, flare: 0.6, high: 0.7, big: 1. };
 const BIRCH: Bark = Bark { ramp: BIRCH_BARK, twig: BIRCH_TWIG, ridges: 7., deep: 0.05, birch: true, flare: 0.6, high: 0.6, big: 1. };
-const BROAD: Leaves = Leaves { ramp: OAK_LEAF, apart: 0.46, wide: (0.28, 0.54), flat: 0.65, tufts: 8, each: 11, tuft: 0.15, hang: -0.12, big: 1.25, on: 4 };
+const BROAD: Leaves = Leaves { ramp: OAK_LEAF, apart: 0.46, wide: (0.28, 0.54), flat: 0.65, tufts: 8, each: 11, tuft: 0.15, hang: -0.12, big: 1.25, on: 4, flowers: 0 };
 
 /// Room for a crown: masses round about, thicker towards their outsides, with nothing between them.
 pub(crate) fn masses(dice: &mut Dice, of: &[(V, V)], many: usize) -> Vec<V> {
@@ -336,14 +360,14 @@ fn pine(seed: u32) -> Tree {
     let mut s = habit(seed, 7.4, 0.17, v(0.04, 0., 0.), |u| (1. - u) * 0.95 + 0.06, &o);
     s.thicken(0.0115);
     // Tiers: what hangs on a bough lies as flat as it does, and there is air down to the next.
-    let q = Leaves { ramp: PINE_LEAF, apart: 0.24, wide: (0.18, 0.28), flat: 0.22, tufts: 5, each: 9, tuft: 0.12, hang: -0.45, big: NEEDLE, on: 7 };
+    let q = Leaves { ramp: PINE_LEAF, apart: 0.24, wide: (0.18, 0.28), flat: 0.22, tufts: 5, each: 9, tuft: 0.12, hang: -0.45, big: NEEDLE, on: 7, flowers: 0 };
     lay(seed, s, PINE, Some(q))
 }
 fn birch(seed: u32) -> Tree {
     let o = [Order { many: 26, long: (0.31, 0.07), down: (0.12, 0.05, 0.03), round: (0.38, 0.05), bends: (-0.09, 0.07), from: 0.32, ring: 1, flat: 0. }, Order { many: 8, long: (0.75, 0.2), down: (0.2, 0.2, 0.03), round: (0.38, 0.05), bends: (-1.5, 0.05), from: 0.25, ring: 1, flat: 0. }];
     let mut s = habit(seed, 6.8, 0.15, v(0.12, 0.06, 0.), |u| 0.5 + 0.6 * (4. * u * (1. - u)).larger(0.) - 0.3 * u, &o);
     s.thicken(0.0105);
-    let q = Leaves { ramp: BIRCH_LEAF, apart: 0.2, wide: (0.1, 0.17), flat: 1.5, tufts: 3, each: 7, tuft: 0.1, hang: -0.6, big: 1., on: 5 };
+    let q = Leaves { ramp: BIRCH_LEAF, apart: 0.2, wide: (0.1, 0.17), flat: 1.5, tufts: 3, each: 7, tuft: 0.1, hang: -0.6, big: 1., on: 5, flowers: 0 };
     lay(seed, s, BIRCH, Some(q))
 }
 
@@ -360,7 +384,7 @@ fn bush(seed: u32) -> Tree {
     let room = masses(&mut d, &m, 40);
     colonize(&mut s, &room, Colonize { step: 0.07, kills: 0.12, feels: 4., up: v(0., 0., 0.05), keeps: 0.3, from: 0, most: 500 });
     s.thicken(0.011).relocate().smooth(1);
-    let q = Leaves { ramp: BUSH_LEAF, apart: 0.13, wide: (0.11, 0.19), flat: 0.9, tufts: 6, each: 9, tuft: 0.09, hang: -0.3, big: 1., on: 4 };
+    let q = Leaves { ramp: BUSH_LEAF, apart: 0.13, wide: (0.11, 0.19), flat: 0.9, tufts: 6, each: 9, tuft: 0.09, hang: -0.3, big: 1., on: 4, flowers: 44 };
     lay(seed, s, SHRUB, Some(q))
 }
 
@@ -430,6 +454,15 @@ mod tests {
             while let Some(i) = todo.pop() { for j in p.near[i].iter().filter(|j| **j != NOBODY) { if !std::mem::replace(&mut seen[*j as usize], true) { todo.push(*j as usize); } } }
             assert_eq!(seen.iter().filter(|s| **s).count(), n, "{f:?}");
         }
+    }
+    /// They come last, each hangs on a leaf and on nothing else, and there are enough for a bush in flower.
+    #[test]
+    fn petals_hang_on_leaves_one_by_one() {
+        let (p, own) = (plan(Figure::Bush), petals(Figure::Bush));
+        println!("{} petals on {} other grains", own.len(), own.start);
+        assert!(own.len() > 250 && p.slots[..own.start].iter().all(|s| s.stuff != Stuff::Petal));
+        for i in own { let near: Vec<usize> = p.near[i].iter().filter(|j| **j != NOBODY).map(|j| *j as usize).collect(); assert!(near.len() == 1 && p.slots[near[0]].stuff == Stuff::Leaf, "{i}: {near:?}"); }
+        assert!(petals(Figure::Oak).is_empty());
     }
     /// A trunk is wood all through: what is inside is in it, held by it and seldom on its own.
     #[test]

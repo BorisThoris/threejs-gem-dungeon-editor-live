@@ -233,10 +233,12 @@ pub fn build(m: &mut Model, f: Figure, act: Act, t: f32) {
             m.put(SLAB.up(-0.8), block(0.44, 0.42, 0.10, 0.01), v(0., 0., -0.09)).cut(SHADE, block(0.32, 0.30, 0.1, 0.), v(0., 0., 0.02));
             m.put(SLAB.up(0.5).pat(pitted), block(0.29, 0.27, 0.08, 0.02), v(0., 0., z - 0.08)).cut(SLAB.up(-1.2), Shape::Cyl(0.085, 0.02, 0.), v(0., 0., z)).cut(SLAB.up(-1.2), block(0.17, 0.018, 0.02, 0.), v(0., 0., z)).cut(SLAB.up(-1.2), block(0.018, 0.15, 0.02, 0.), v(0., 0., z));
         }
-        Plate => {
-            let z = 0.05 - 0.085 * open;
+        PlateFace => crate::plates::face(m, (act == Act::Open).then_some(t)),
+        Plate | PuzzlePlate => {
+            let z = if f == Plate { 0.05 - 0.085 * open } else { crate::plates::height(open) };
             m.put(SLAB.up(-0.9), block(0.47, 0.46, 0.10, 0.02), v(0., 0., -0.09)).cut(SHADE, block(0.41, 0.40, 0.12, 0.02), v(0., 0., 0.05));
             m.put(mt(IRON, -1.4).pat(|p| if p.0.abs() > 0.29 || p.1.abs() > 0.28 { 0.8 } else { 0. }), block(0.38, 0.37, 0.10, 0.03), v(0., 0., z - 0.1));
+            if f == PuzzlePlate { crate::plates::groove(m, z); }
         }
         Web => {
             let silk = mt(LINEN, -0.4).flat(0.3).thin();

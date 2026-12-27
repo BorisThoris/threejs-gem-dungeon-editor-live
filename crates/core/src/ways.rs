@@ -71,12 +71,25 @@ impl Floor {
             best.map(|b| b.1)
         })
     }
+    fn front_foot(&self) -> Option<Foot> {
+        usize::try_from(self.room_of(self.start.0, self.start.1)).ok().and_then(|r| self.bare_wall(r, false))
+    }
+
+    /// The return stair is added during world setup, after the landing survey.
+    pub(crate) fn front_stair_tile(&self) -> Option<(i32, i32)> {
+        let placed = self.things.iter().find(|t| t.kind == ThingKind::Stairs && t.n == UP && !t.gone);
+        let (x, y) = if let Some(t) = placed { (t.x, t.y) } else { let f = self.front_foot()?; (f.x, f.y) };
+        Some((x.floor() as i32, y.floor() as i32))
+    }
+
     /// Lets the stair of a way out of a wall, and says where one stands at its foot and which way one looks there.
     fn cut_foot(&mut self, by: usize) -> Option<(f32, f32, f32)> {
-        let Foot { x, y, out, room } = if by == 0 { usize::try_from(self.room_of(self.start.0, self.start.1)).ok().and_then(|r| self.bare_wall(r, false)) } else { self.back_room() }?;
+        let Foot { x, y, out, room } = if by == 0 { self.front_foot() } else { self.back_room() }?;
         let t = self.add_thing(ThingKind::Stairs, x, y, room);
         (t.n, t.face) = (UP + by as i32, out.1.arctangent2(out.0));
-        Some((x + out.0 * 1.48, y + out.1 * 1.48, t.face))
+        let face = t.face;
+        self.lay_stair_lining();
+        Some((x + out.0 * 1.48, y + out.1 * 1.48, face))
     }
     /// The same of the stair that is there. A way nobody has come by yet is let out of the wall now.
     pub(crate) fn foot_of_way(&mut self, by: usize) -> Option<(f32, f32, f32)> {
@@ -119,7 +132,7 @@ impl World {
     pub fn above_as(seed: u32, delver: Delver, open: u8, home: crate::home::Home, shown: crate::house::Shown) -> World { World::raised(seed, delver, open, None, home, shown) }
     /// All of these.
     pub(crate) fn raised(seed: u32, delver: Delver, open: u8, known: Option<crate::odd::Known>, home: crate::home::Home, shown: crate::house::Shown) -> World {
-        let mut w = World::arriving(seed, delver, Floor::land(land::LAND));
+        let mut w = World::arriving(seed, delver, Floor::land(seed));
         w.odds = crate::odd::Odds::begun(seed, known);
         w.depth = 0;
         w.ways = Ways { above: true, open: open & 7, ..Default::default() };
@@ -143,7 +156,7 @@ impl World {
             f.raise_lodge();
             f.raise_house(&self.shown);
             f.hang_hooks(&self.home.gone);
-            f.start = if dives == 0 { START } else { WAYS[by] };
+            f.start = if dives == 0 { START } else { land::ways(f.seed)[by] };
             return f;
         }
         self.ways.comes_out(self.depth, &mut f);
@@ -167,7 +180,7 @@ impl World {
     }
     /// Whoever goes down, with what they take along: the first time and every other, what they always began with (`docs/ETHER.md` §9).
     /// It is the same lantern and the same blades, so what was done to those up here stays done. Nobody goes down with worse than new.
-    fn carried(&self) -> Player {
+    pub(crate) fn carried(&self) -> Player {
         let mut p = World::arriving(self.seed, self.delver, blank(0, 0, 1, 1, vec![])).player;
         let had = &self.player;
         if self.ways.dives == 0 { p.outfit(had.arms.kit); p.loot = had.loot.clone(); p.weapons.clone_from(&had.weapons); p.weapons.retain(|w| *w != crate::data::Weapon::Found); p.craft.spell = had.craft.spell; p.arms.conserve = had.arms.conserve; p.arms.head = had.arms.head; }
@@ -190,20 +203,32 @@ impl World {
         }
         p
     }
+    /// Walking onto the sill at the foot of the gatehouse flight takes the same way as using its stair.
+    pub(crate) fn walks_down_gate(&mut self) {
+        let p = &self.player;
+        if self.depth != 0 || !self.ways.above || p.y >= p.py || p.vz != 0. { return; }
+        let i = self.floor.idx(p.x, p.y);
+        if self.floor.room_at[i] != Spot::Gate as i16 || self.floor.steps_in(i).is_none() { return; }
+        if self.floor.things.iter().any(|t| t.kind == ThingKind::Stairs && t.n == 0 && !t.gone
+            && (t.x - p.x).abs() <= 0.6 && (0. ..=0.46).contains(&(p.y - t.y))) { self.go_under(0); }
+    }
+
     /// Down from above. The first time it is the run that was begun; after that, another one, from the beginning, unless what was
     /// left down there stays: then it is the same run, with all one has.
     pub(crate) fn go_under(&mut self, by: usize) {
         if !self.party_leaves() { return; }
         self.note_open();
         let by = by.smaller(WAYS.len() - 1);
-        let (again, seed) = (self.ways.dives > 0, self.seed_under());
-        if again && !self.ways.stays {
+        // What is awake under the yard is the same run, as is what stays.
+        let stays = self.ways.stays || self.links().awake().any(|p| p == crate::places::PlaceId::of(DEEP[by], self.cycle));
+        let (again, seed) = (self.ways.dives > 0, if stays { self.seed } else { self.seed_under() });
+        if again && !stays {
             let fresh = World::arriving(seed, self.delver, blank(0, 0, 1, 1, vec![]));
             (self.seed, self.cycle, self.stats, self.lore) = (seed, 0, fresh.stats, fresh.lore);
             self.sim.lore_seed = seed;
             self.odds.again(seed);
         }
-        if !again || !self.ways.stays { let mut gems = 0;
+        if !again || !stays { let mut gems = 0;
         self.each(|w| { w.player = w.carried(); gems += w.player.gems; });
         self.player.gems = gems; }
         self.home_left();
@@ -217,6 +242,8 @@ impl World {
     pub(crate) fn seed_under(&self) -> u32 { if self.ways.dives > 0 && !self.ways.stays { self.seed.wrapping_mul(1664525).wrapping_add(1013904223 + self.ways.dives) } else { self.seed } }
     /// Down through the gate, from wherever one is.
     pub fn lab_under(&mut self) { self.go_under(0); }
+    /// The same by any of the ways.
+    pub fn lab_under_by(&mut self, by: usize) { self.go_under(by); }
     /// Up by the way one came, from wherever one is.
     pub fn lab_up(&mut self) { self.go_up(UP + self.ways.by as i32); }
     /// Up into the open, by the stair with this number.

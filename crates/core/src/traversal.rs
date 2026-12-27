@@ -169,6 +169,10 @@ impl World {
         let len = input.mx.hypotenuse(input.my);
         if len <= AXIS { return false; }
         let (dx, dy) = (input.mx / len, input.my / len);
+        // Steering through an opening is a descent. An explicit jump can still
+        // reach for the opposite lip.
+        if !input.jump && f.floor_hole(f.idx(p.x, p.y))
+            && f.floor_hole(f.idx(p.x + dx * PLAYER_R, p.y + dy * PLAYER_R)) { return false; }
         let (x, y) = (p.x + dx * HAUL_REACH, p.y + dy * HAUL_REACH);
         let ground = f.bare_at(x, y);
         let z = f.deck_over(f.idx(x, y)).map(|k| f.deck_faces(k).1)

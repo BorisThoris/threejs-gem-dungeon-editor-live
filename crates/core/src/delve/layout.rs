@@ -1,12 +1,12 @@
-//! Where everything is: picks a drawing for each room, stands them on the map and digs the passages.
+//! Where everything is: finds a plan for each room, stands them on the map and digs the passages.
 
 use gem_matter::same::Same;
 use gem_matter::same::Alike;
 use super::halls::{self, Measure};
 use super::house;
 use super::mission::{Lane, Link, Mission, Node};
-use super::prefabs::PREFABS;
-use super::shapes::{Grid, Slot, is_wall, is_wet, rules};
+use super::needs;
+use super::shapes::{Grid, Slot, is_wall, is_wet, may_open};
 use crate::map::{Door, DoorKind, Floor, Room, RoomKind, Tile, blank};
 use crate::place::{Plan, Purpose, Site};
 use crate::rng::Rng;
@@ -34,13 +34,17 @@ pub struct Plot {
 
 pub fn build(seed: u32, depth: u32, m: Mission, ground: &crate::nature::Ground, rng: &mut Rng) -> Option<Plot> {
     let grids = choose(depth, &m, ground, rng)?;
-    let spots = arrange(&m, &grids, rng);
-    let (w, h) = (0..grids.len()).fold((0, 0), |(w, h), i| (w.larger(spots[i].0 + grids[i].w), h.larger(spots[i].1 + grids[i].h)));
+    let mut spots = arrange(&m, &grids, rng);
+    let extent = |spots: &[(i32, i32)]| (0..grids.len()).fold((0, 0), |(w, h), i| (w.larger(spots[i].0 + grids[i].w), h.larger(spots[i].1 + grids[i].h)));
+    let (mut w, mut h) = extent(&spots);
+    if w + EDGE > halls::MOST || h + EDGE > halls::MOST {
+        compact(&m, &grids, &mut spots)?;
+        (w, h) = extent(&spots);
+    }
     let rooms = (0..grids.len()).map(|id| {
         let (n, g, s) = (&m.nodes[id], &grids[id], spots[id]);
         Room { id, kind: n.kind, cx: n.cx, cy: n.cy, x: s.0 + 1, y: s.1 + 1, w: g.w - 2, h: g.h - 2, dist: n.dist, biome: n.biome, links: vec![], name: g.name, visited: false, charted: false, marked: false, felt: false }
     }).collect();
-    if w + EDGE > halls::MOST || h + EDGE > halls::MOST { return None; }
     let mut f = blank(seed, depth, w + EDGE, h + EDGE, rooms);
     f.exit_room = m.exit;
     f.nature = ground.lay(f.w, f.h, &f.rooms);
@@ -74,13 +78,12 @@ pub fn build(seed: u32, depth: u32, m: Mission, ground: &crate::nature::Ground, 
 
 /// Pairs of doorways worth trying to join before giving up on two rooms.
 const TRIES: usize = 14;
-/// How many of the plain rooms are cut to measure rather than taken from the library.
-const CUT: f32 = 0.62;
 /// How often two rooms that face each other stand open to each other.
 const OPEN: f32 = 0.9;
 /// Letters in the drawing of a hall.
 const BIG: usize = 340;
 const EDGE: i32 = 8;
+const GAP: (i32, i32) = (3, 4);
 /// The most rock an open way goes through.
 const GATE: i32 = 11;
 
@@ -97,7 +100,7 @@ fn choose(depth: u32, m: &Mission, ground: &crate::nature::Ground, rng: &mut Rng
     // One room built for watching, sometimes two; any other sentry is posted in a room that was built for something else.
     let mut eyes = if depth < 2 { 0 } else { 1 + rng.chance(0.3) as usize };
     // A house stands on something, and where it leaves a plain room big enough it has broken through to it.
-    let mut cave = true;
+    let mut caves = 1 + ground.hill.lean().caves;
     for i in order {
         let n = &m.nodes[i];
         let mut sides = [0; 4];
@@ -119,35 +122,25 @@ fn choose(depth: u32, m: &Mission, ground: &crate::nature::Ground, rng: &mut Rng
                 continue;
             }
         }
-        if cave && n.kind == RoomKind::Normal && !watched && let Some(g) = (0..4).find_map(|_| halls::hollow(rng, n.biome, most, &used).filter(&fits)) {
-            cave = false;
+        if caves > 0 && n.kind == RoomKind::Normal && !watched && let Some(g) = (0..4).find_map(|_| halls::hollow(rng, n.biome, most, &used).filter(&fits)) {
+            caves -= 1;
             used.push(g.name);
             out[i] = Some(g);
             continue;
         }
-        // Most other plain rooms are cut to the room there is for them.
-        if n.kind == RoomKind::Normal && rng.chance(CUT) {
-            if let Some(g) = (0..4).find_map(|_| halls::cut(rng, n.biome, most, watched, &used).filter(&fits)) {
-                halls -= (hall && g.w * g.h > BIG as i32) as usize;
-                eyes = eyes.saturating_sub(g.count(b'E'));
-                used.push(g.name);
-                out[i] = Some(g);
-                continue;
-            }
+        // Nobody dug a basin where it would not fill.
+        let wet = ground.cell(n.cx, n.cy)[0] > crate::tuning::nature::BASINS[depth.clamp(1, 3) as usize - 1];
+        if n.kind == RoomKind::Normal {
+            let ask = halls::Ask { biome: n.biome, most, wet, eye: watched, big: hall };
+            let g = (0..crate::tuning::works::TRIES).find_map(|_| halls::cut(rng, ask, &used).filter(&fits)).unwrap_or_else(|| halls::plain(rng, ask));
+            halls -= (hall && g.w * g.h > BIG as i32) as usize;
+            eyes = eyes.saturating_sub(g.count(b'E'));
+            used.push(g.name);
+            out[i] = Some(g);
+            continue;
         }
-        if n.kind == RoomKind::Normal && !watched && !hall && rng.chance(0.22) {
-            let g = rng.pick(rules(n.biome))(rng);
-            if !used.contains(&g.name) && fits(&g) && g.whole() { used.push(g.name); out[i] = Some(g); continue; }
-        }
-        let mut deck: Vec<_> = PREFABS.iter().filter(|p| p.kind == n.kind && p.depth <= depth && !used.contains(&p.name)).collect();
-        rng.shuffle(&mut deck);
-        let rank = |p: &super::prefabs::Prefab| { let (w, h) = p.size(); let over = n.kind == RoomKind::Normal && (w > most.0 + 2 || h > most.1 + 2); let eye = p.art.contains('E'); over as i32 * 12 + (p.biomes & 1 << n.biome as u8 == 0) as i32 * 4 + if eye != watched { if eye { 19 } else { 3 } } else { 0 } + if (p.art.len() > BIG) != hall { 9 } else { 0 } };
-        // Nobody dug a basin where it would not fill, or kept their feet dry where they could not. Of what is as good otherwise, that is.
-        let wet = ground.cell(n.cx, n.cy)[0];
-        deck.sort_by_cached_key(|p| (rank(p) * 2) + (p.art.contains('~') != (wet > crate::tuning::nature::BASINS[depth.clamp(1, 3) as usize - 1])) as i32);
-        let g = deck.into_iter().find_map(|p| { let g = Grid::read(p).varied(rng); fits(&g).then_some(g) })?;
-        halls -= (hall && g.c.len() > BIG - 20) as usize;
-        eyes = eyes.saturating_sub(g.count(b'E'));
+        let ask = halls::Ask { biome: n.biome, most, wet, eye: false, big: false };
+        let g = (0..crate::tuning::needs::TRIES).find_map(|_| needs::build(rng, n.kind, ask, &used).filter(&fits))?;
         used.push(g.name);
         out[i] = Some(g);
     }
@@ -179,11 +172,33 @@ fn arrange(m: &Mission, grids: &[Grid], rng: &mut Rng) -> Vec<(i32, i32)> {
             for l in m.links.iter().filter(|l| l.a == i || l.b == i) { let o = &m.nodes[if l.a == i { l.b } else { l.a }]; east |= o.cx > c; west |= o.cx < c; }
             let at = if east != west && rng.chance(0.85) { if east { slack } else { 0 } } else { slack / 2 + rng.int(-3, 3) };
             spots[i] = (x + at.clamp(0, slack), y);
-            y += grids[i].h + rng.int(4, 7);
+            y += grids[i].h + rng.int(GAP.1, 7);
         }
-        x += wide + rng.int(3, 6);
+        x += wide + rng.int(GAP.0, 6);
     }
     spots
+}
+
+/// Only an overlong plan needs moving. Push back from the far edges, taking up
+/// spare gaps until it fits or the first room would run into the outer margin.
+fn compact(m: &Mission, grids: &[Grid], spots: &mut [(i32, i32)]) -> Option<()> {
+    let mut right = halls::MOST - EDGE;
+    for c in (0..5).rev() {
+        let mut here: Vec<_> = (0..grids.len()).filter(|&i| m.nodes[i].cx == c).collect();
+        let Some(last) = here.iter().map(|&i| spots[i].0 + grids[i].w).max() else { continue };
+        let shift = (last - right).larger(0);
+        here.sort_by_key(|&i| Reverse(m.nodes[i].cy));
+        let mut bottom = halls::MOST - EDGE;
+        for i in here {
+            let (x, y) = &mut spots[i];
+            *x -= shift;
+            *y = (*y).smaller(bottom - grids[i].h);
+            if *x < EDGE || *y < EDGE { return None; }
+            bottom = *y - GAP.1;
+            right = right.smaller(*x - GAP.0);
+        }
+    }
+    Some(())
 }
 
 impl Plot {
@@ -227,12 +242,17 @@ impl Plot {
             let ((x, y), m) = (tile(u, v), &self.f.rooms[r]);
             self.f.room_at[self.at(x, y)] == r as i16 && matches!(self.grids[r].at(x - m.x + 1, y - m.y + 1), b'.' | b':' | b',' | b'm' | b'x' | b'w' | b'R')
         };
+        // A broad arch has the same choice of wall as a narrow doorway, on both sides.
+        let cut = |r: usize, u: i32, v: i32| {
+            let ((x, y), m) = (tile(u, v), &self.f.rooms[r]);
+            may_open(self.grids[r].at(x - m.x + 1, y - m.y + 1))
+        };
         // Where the rock between them begins and ends, a row at a time, or nothing where something stands in the way.
         let row = |v: i32| -> Option<(i32, i32)> {
             let ea = (a0..a1).rev().find(|&u| { let (x, y) = tile(u, v); self.f.room_at[self.at(x, y)] == a as i16 })?;
             let eb = (b0..b1).find(|&u| { let (x, y) = tile(u, v); self.f.room_at[self.at(x, y)] == b as i16 })?;
             let rock = (ea + 1..eb).all(|u| { let (x, y) = tile(u, v); !self.is_open(x, y) });
-            (rock && (2..=GATE).contains(&(eb - ea - 1)) && bare(a, ea, v) && bare(a, ea - 1, v) && bare(b, eb, v) && bare(b, eb + 1, v)).then_some((ea + 1, eb - 1))
+            (rock && (2..=GATE).contains(&(eb - ea - 1)) && cut(a, ea + 1, v) && cut(b, eb - 1, v) && bare(a, ea, v) && bare(a, ea - 1, v) && bare(b, eb, v) && bare(b, eb + 1, v)).then_some((ea + 1, eb - 1))
         };
         let rows: Vec<Option<(i32, i32)>> = (v0..v1).map(row).collect();
         let want = rng.int(3, 7) as usize;
@@ -285,16 +305,22 @@ impl Plot {
             pairs.push(((dx + dy) as f32 * 0.7 + a.cost + b.cost + faces(ra, rb, a.side) + faces(rb, ra, b.side) + rng.unit() * 6., *a, *b));
         } }
         pairs.sort_by(|a, b| a.0.against(&b.0));
-        pairs.truncate(TRIES);
+        // Nearby doors often lead into the same obstruction. Before giving up a required link,
+        // try the best remaining pair on each combination of walls.
+        if l.spare { pairs.truncate(TRIES); }
         let mut dice = Rng::named(self.f.seed, &format!("hand{}:{}:{}", self.f.depth, l.a, l.b));
         let dug = super::breach::by_hand(&self.f, &l, &mut dice);
         // Whoever digs goes round what is hard, if there is room to; whoever builds goes straight.
         let hill = dug.then(|| dice.next());
         let tries = [hill, None];
-        for (_, a, b) in pairs { for hard in &tries[!dug as usize..] {
-            let Some(path) = self.route(&a, &b, l.a, l.b, *hard) else { continue };
-            if self.dig(l, &a, &b, &path, dug) { return true; }
-        } }
+        let mut walls = [false; 16];
+        for (i, (_, a, b)) in pairs.into_iter().enumerate() {
+            if i >= TRIES && std::mem::replace(&mut walls[4 * a.side + b.side], true) { continue; }
+            for hard in &tries[!dug as usize..] {
+                let Some(path) = self.route(&a, &b, l.a, l.b, *hard) else { continue };
+                if self.dig(l, &a, &b, &path, dug) { return true; }
+            }
+        }
         false
     }
 

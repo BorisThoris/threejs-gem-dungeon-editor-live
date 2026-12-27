@@ -24,6 +24,8 @@ pub struct Together { pub session: Session<Table>, line: Box<dyn Line>, table: O
 impl Together {
     /// The last sum of the whole dungeon, and after which step.
     pub fn sum(&self) -> Option<(u32, u64)> { self.table.as_ref()?.marks.last().copied() }
+    /// For whoever holds two machines against each other. Without its world while that is shown.
+    pub fn table(&mut self) -> Option<&mut Table> { self.table.as_mut() }
 }
 
 impl Game {
@@ -50,7 +52,10 @@ impl Game {
         let Some(p) = &mut self.party else { return };
         if !p.session.reigns() || p.table.is_some() { return; }
         let me = p.session.who(p.session.seat()).map_or(Delver::default(), |w| w.1);
-        p.table = Some(if self.hub { Table::in_courtyard(seed, me) } else { Table::new(seed, me) });
+        let mut table = if self.hub { Table::in_courtyard(seed, me) } else { Table::new(seed, me) };
+        // Whoever comes later is given the dungeon as it is, and that with it.
+        if self.breaks { gem_link::Party::does(&mut table, 0, &Between::Breaks); }
+        p.table = Some(table);
     }
     pub fn go_as(&mut self, delver: Delver) { if let Some(p) = &mut self.party { p.session.ready(delver, true); } self.records.last_delver = Some(delver); }
     /// Goodbye. The others go on.
@@ -62,6 +67,8 @@ impl Game {
         self.ui.friends.mates.clear();
         self.ui.friends.waits.clear();
     }
+    /// The breath of a blow, of so many seconds, as if one had just landed: for trying what it does.
+    pub fn holds(&mut self, seconds: f32) { self.held = seconds; }
     /// Lets go of the line of the last party at once: there can only be one.
     pub fn hangs_up(&mut self) { self.parting = None; }
 
@@ -107,6 +114,7 @@ impl Game {
             given = true;
             p.mends += went.anew as u32;
             still = went.steps == 0;
+            if let Some(w) = self.world.as_ref().filter(|_| !still) { self.far.extend(w.heard_through()); }
             moved |= !still;
             let Some(w) = &mut self.world else { continue };
             // Time goes back only with another run, or for whoever was mended; and that is the same run, which was not over.
@@ -117,7 +125,7 @@ impl Game {
             if went.anew || anew { for _ in 0..p.mends { w.floor.made_anew(); } }
             let there = w.floor.place;
             if was.is_none() || anew { self.arrives(); }
-            else if was.is_some_and(|w| w.0.place != there) { self.view = View { yaw: w.player.face, pitch: 0. }; }
+            else if was.is_some_and(|b| b.0.place != there && !(w.links().joins(b.0.place, there) && w.player.vz != 0.)) { self.view = View { yaw: w.player.face, pitch: 0. }; }
             else if self.bot.is_some() && !still { self.view = follow(self.view, w.player.face); }
         }
         // What is kept down is asked for again with the next picture, and may have been let go of by then.
@@ -168,7 +176,7 @@ impl Game {
             Told::Parted { from, to, parts, .. } => self.asks.push(Ask::Print(format!("party: not the same between steps {from} and {to}: {parts:?}"))),
             _ => {}
         } }
-        self.ui.friends.mates = (0..SEATS).filter_map(|k| s.who(k).map(|w| Mate { name: w.0.into(), delver: w.1, is: match w.2 { State::Plays => Is::Here, State::Coming if p.table.is_none() => Is::Here, State::Coming => Is::Coming, State::Away => Is::Away }, leads: k == s.host_seat(), me: k == s.seat() })).collect();
+        self.ui.friends.mates = (0..SEATS).filter_map(|k| s.who(k).map(|w| Mate { name: w.0.into(), delver: w.1, is: match w.2 { State::Plays => Is::Here, State::Coming if p.table.is_none() => Is::Here, State::Coming => Is::Coming, State::Away => Is::Away }, leads: k == s.host_seat(), me: k == s.seat(), seat: k })).collect();
         self.ui.friends.waits = s.waits().filter(|w| w.1 > TELLS).map(|w| (0..SEATS).filter(|k| w.0 >> k & 1 == 1 && *k != s.seat()).map(name).collect::<Vec<_>>().join(" and ")).unwrap_or_default();
         out
     }

@@ -12,12 +12,13 @@ pub mod house;
 mod layout;
 mod mingle;
 mod mission;
-pub mod prefabs;
 mod relief;
 mod brook;
 mod score;
 pub mod shapes;
 pub mod trades;
+pub mod needs;
+pub mod works;
 
 use gem_matter::same::Same;
 use crate::map::{Floor, Options};
@@ -35,6 +36,7 @@ const CANDIDATES: usize = 3;
 pub fn floor(seed: u32, depth: u32, opts: Options) -> Floor { slow::now(draw(seed, depth, opts)) }
 /// The same floor, for whoever has to stop part-way.
 pub async fn draw(seed: u32, depth: u32, opts: Options) -> Floor {
+    if depth == crate::tuning::FLOORS + 1 { return Floor::crown_chamber(seed); }
     let mut n = 0;
     loop {
         let mut made = vec![];

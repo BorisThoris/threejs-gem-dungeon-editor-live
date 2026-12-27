@@ -47,7 +47,14 @@ fn tally(w: &World) -> BTreeMap<String, f64> {
     let (f, mut n) = (&w.floor, BTreeMap::new());
     let mut add = |k: String, v: f64| *n.entry(k).or_insert(0.) += v;
     for m in &f.made { add("made".into(), 1.); add(format!("made {}", m.what.name()), 1.); }
-    for m in &w.mobs { add("mobs".into(), 1.); add(format!("mob {:?}", m.kind), 1.); }
+    for m in &w.mobs {
+        add("mobs".into(), 1.);
+        add(format!("mob {:?}", m.kind), 1.);
+        // The historical placement census counted one spawn per roost. Each roost now
+        // has six bodies while the other spawns are still placed at the same rate.
+        if m.kind == MobKind::Bats && !m.flag { add("bat roosts".into(), 1.); }
+        if m.kind != MobKind::Bats || !m.flag { add("mob placements".into(), 1.); }
+    }
     for t in f.things.iter().filter(|t| !t.gone) {
         add(format!("thing {:?}", t.kind), 1.);
         if t.kind == ThingKind::Barrel { add(format!("barrel {}", props::holds(t).map_or("empty", |s| s.row().name)), 1.); }
@@ -271,7 +278,7 @@ fn the_combined_census_matches_independent_starts() {
 fn there_is_as_much_of_everything_as_there_was() {
     if !gem_asked::all("means over 2000 floors") { return; }
     const WERE: [(&str, [f64; 3], f64); 9] = [
-        ("made", [0.502, 1.322, 1.938], 0.12), ("mobs", [14.98, 26.96, 28.39], 0.04), ("mob Bonehand", [4.98, 7.96, 10.68], 0.01), ("thing Vein", [2., 3., 4.], 0.01), ("thing Ore", [0.473, 2.341, 3.556], 0.15),
+        ("made", [0.502, 1.322, 1.938], 0.12), ("mob placements", [14.98, 26.96, 28.39], 0.04), ("mob Bonehand", [4.98, 7.96, 10.68], 0.01), ("thing Vein", [2., 3., 4.], 0.01), ("thing Ore", [0.473, 2.341, 3.556], 0.15),
         ("mob Rat", [3.05, 4.46, 5.32], 0.08), ("mob Louse", [1.93, 3.13, 1.15], 0.25), ("thing Gem", [8.95, 11.04, 13.00], 0.03), ("thing Barrel", [14.44, 17.44, 18.48], 0.08),
     ];
     // Ore is rare on the first floor. Retain all 2000 seeds for it and barrel contents.
@@ -283,6 +290,12 @@ fn there_is_as_much_of_everything_as_there_was() {
         if !((is / was - 1.).abs() < within) { drift.push(format!("{k} at depth {}: {is:.3}, and was {was}", d + 1)); }
     } }
     assert!(drift.is_empty(), "{}", drift.join("\n"));
+    for (depth, floor) in by.iter().enumerate() {
+        let n = |k| floor.get(k).copied().unwrap_or_default();
+        let (bats, roosts, mobs) = (n("mob Bats"), n("bat roosts"), n("mobs"));
+        println!("bodies at depth {}: {mobs:.3}, including {bats:.3} bats in {roosts:.3} roosts", depth + 1);
+        assert!(roosts > 0. && (bats - roosts * gem_core::tuning::roost::IN_ONE as f64).abs() < 1e-8);
+    }
     // Over all three there are enough of them to be stricter.
     let made: f64 = by.iter().map(|b| b["made"]).sum();
     assert!((made / 3.762 - 1.).abs() < 0.04, "{made:.3} rooms made of something to a run, and there were 3.762");

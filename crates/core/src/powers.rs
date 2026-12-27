@@ -466,4 +466,4 @@ fn lies_on(t: &Thing, x: i32, y: i32) -> bool { !t.gone && t.x.floor() as i32 ==
 enum Broken { Prop(usize), Door(usize), Gap(usize), Mob(u32), /// What the player carries.
     Lamp, Plates, Blade }
 /// A place on a body as it was made.
-fn fresh(s: &gem_matter::Slot, worth: f32) -> Skin { Skin { rgb: s.rgb, stuff: s.stuff, held: true, heat: 0, glow: s.glow, frail: 0, worth } }
+pub(crate) fn fresh(s: &gem_matter::Slot, worth: f32) -> Skin { Skin { rgb: s.rgb, stuff: s.stuff, held: true, heat: 0, glow: s.glow, frail: 0, worth } }

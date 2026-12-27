@@ -176,6 +176,9 @@ pub fn hide(f: &Floor, weak: &[Weak], busy: &[usize]) -> (Vec<Hollow>, Vec<Stowe
     // Ore has reasons to be where it is.
     let deepest = f.rooms.iter().map(|r| r.dist).max().unwrap_or(1).max(1) as f32;
     let mut lodes: Vec<Thing> = vec![];
+    // In a flooded hill only the remaining veins can reach a dry face.
+    let hill = crate::hill::Hill::of(f.seed);
+    let exposed = if hill == crate::hill::Hill::Wet { hill.lodes(crate::tuning::nature::LODES[d]) } else { SEAMS[d] };
     let turn = rng.int(0, 2) as usize;
     let spot = |a: &Face| (a.wall.0 as f32 + 0.5, a.wall.1 as f32 + 0.5);
     let bare = |lodes: &[Thing], a: &Face| {
@@ -192,7 +195,7 @@ pub fn hide(f: &Floor, weak: &[Weak], busy: &[usize]) -> (Vec<Hollow>, Vec<Stowe
         lodes.push(Thing { id: 0, kind: ThingKind::Ore, x: x + dx * 0.52, y: y + dy * 0.52, room: a.room, solid: false, on: false, state: 0, t: 0., n: ore as i32, v: 0, goods: Goods::None, puzzle: Puzzle::None, gone: false, face: dy.arctangent2(dx) });
     };
     for k in 0..SEAMS[d] * 3 {
-        if lodes.len() >= SEAMS[d] { break; }
+        if lodes.len() >= exposed { break; }
         // The three that every floor has. The fourth is laid nowhere yet.
         let ore = Ore::RAW[(k + turn) % 3];
         let there: Vec<&Face> = all.iter().filter(|a| { let (x, y) = spot(a); bare(&lodes, a) && in_ground(f, ore, x, y, a.room, deepest) }).collect();
@@ -201,7 +204,7 @@ pub fn hide(f: &Floor, weak: &[Weak], busy: &[usize]) -> (Vec<Hollow>, Vec<Stowe
         lay(&mut lodes, ore, if dug.is_empty() { there } else { dug });
     }
     // Where the ground has none for them, they had come upon some all the same. Not gold: that is nowhere near the way in.
-    if lodes.len() < SEAMS[d] && !lodes.iter().any(|t| f.site(t.room).purpose == Purpose::Mine) { let dug = mine(&lodes); lay(&mut lodes, Ore::ALL[turn % 2], dug); }
+    if lodes.len() < exposed && !lodes.iter().any(|t| f.site(t.room).purpose == Purpose::Mine) { let dug = mine(&lodes); lay(&mut lodes, Ore::ALL[turn % 2], dug); }
     (hollows, stowed, lodes)
 }
 /// The stone behind a face, with nothing open about it but what is in front of the face.
@@ -213,7 +216,9 @@ fn solid_but(f: &Floor, c: (i32, i32), a: &Face) -> bool {
 pub fn belongs(f: &Floor, ore: Ore, x: f32, y: f32, room: usize, deepest: f32) -> bool { f.site(room).purpose == Purpose::Mine || in_ground(f, ore, x, y, room, deepest) }
 fn in_ground(f: &Floor, ore: Ore, x: f32, y: f32, room: usize, deepest: f32) -> bool {
     match ore {
-        Ore::Iron => f.rooms[room].biome == Biome::Ember || f.things.iter().any(|t| t.kind == ThingKind::Forge && (t.x - x).hypotenuse(t.y - y) < BY_HEAT),
+        // Only the heart of a vein reaches the upper rock. A forge still marks a find.
+        Ore::Iron => f.rooms[room].biome == Biome::Ember && (f.depth > 1 || f.nature.at(x, y, crate::nature::Bent::Ore) >= crate::tuning::hill::IRON)
+            || f.things.iter().any(|t| t.kind == ThingKind::Forge && (t.x - x).hypotenuse(t.y - y) < BY_HEAT),
         Ore::Crystal => { let r = BY_WATER as i32; (-r..=r).any(|b| (-r..=r).any(|a| (a as f32).hypotenuse(b as f32) < BY_WATER && x + (a as f32) > 0. && y + (b as f32) > 0. && f.tile(x + a as f32, y + b as f32) == Tile::Water)) }
         Ore::Gold => f.depth > 1 && f.rooms[room].dist as f32 >= deepest * FAR_IN,
         Ore::Glim => true,
@@ -313,7 +318,7 @@ impl World {
             let (x, y, room) = ((i as i32 % f.w) as f32 + 0.5, (i as i32 / f.w) as f32 + 0.5, f.room_at[i] as usize);
             let warm = f.things.iter().any(|t| !t.gone && matches!(t.kind, ThingKind::Torch | ThingKind::Brazier | ThingKind::Cauldron | ThingKind::Forge) && (t.x - x).hypotenuse(t.y - y) < THAWS + 1.);
             let held = f.things.iter().any(|t| !t.gone && f.idx(t.x, t.y) == i) || self.mobs.iter().any(|m| m.walks() && (m.x - x).hypotenuse(m.y - y) < ICE_R + 0.5);
-            (!warm && !held && !self.secrets.keeps(room as i32)).then_some((x, y, room))
+            (!warm && !held && f.made_of(room) != Some(crate::made::Made::Icehouse) && !self.secrets.keeps(room as i32)).then_some((x, y, room))
         }).collect();
         if wet.is_empty() || !rng.chance(ICED) { return; }
         rng.shuffle(&mut wet);
@@ -422,7 +427,8 @@ impl World {
                 // It has found its own way in.
                 let (seam, out, first) = (h.seam, h.out, h.cells[0]);
                 let by = self.lit_by(seam.0 + out.0, seam.1 + out.1);
-                self.strain(seam.0, seam.1, (-out.0, -out.1), THIN);
+                let at = gem_matter::V(c.0, c.1, self.floor.ground_at(c.0, c.1));
+                self.strain(seam.0, seam.1, (-out.0, -out.1), at, THIN);
                 self.ignite_by(first.0 as f32 + 0.5, first.1 as f32 + 0.5, 0., by);
                 continue;
             }

@@ -1,39 +1,38 @@
 //! How a place looks that nobody built. The rules go by tiles, and so does what is drawn; but the corners of the tiles are moved
 //! about as `Form` says, so that no wall runs straight and none stands plumb, and the roof hangs as the ground lies. Its surface is
-//! `rock.wgsl`.
+//! on the page of `pages`, a strip to a face, as `rock` in core tells it, and `rock.wgsl` reads it there.
 
-use crate::level::{CEILING, CEILINGS, EDGES, FLOOR, SKIN, SUNK, Slab, toothed, WALL, WATER, bent, leans, lifts, snap, solid};
+use crate::level::{CEILING, CEILINGS, EDGES, FLOOR, SUNK, Slab, WALL, WATER, bent, leans, lifts, snap, solid};
 use gem_core::form::Form;
+use crate::fields::Face;
+use crate::pages::Pages;
 use gem_core::land::Soil;
 use gem_core::map::{Floor, Tile};
+use gem_core::rock::{GROUND, ROOF};
+use gem_core::sod::LUMPS;
 
 /// What a slab says in `meta[3]` when nobody made what it shows.
 pub(crate) const CAVE: u8 = 253;
+/// A cave wall whose damage is drawn by the surviving geometry. See rock.wgsl.
+const CUT: u8 = 64;
+/// Rows of lumps a strip has more of at a time, so that a hand's breadth dug out of the ground does not ask for another.
+const STEP: i32 = 8;
 /// The corners of a tile.
 const AT: [(i32, i32); 4] = [(0, 0), (1, 0), (0, 1), (1, 1)];
 
-pub struct Caves<'a> { f: &'a Floor, form: &'a Form, any: bool }
+pub struct Caves<'a> { f: &'a Floor, form: &'a Form, any: bool, /// Where the roof has come down.
+    gone: &'a dyn Fn(i32, i32) -> bool }
 impl<'a> Caves<'a> {
-    pub fn of(f: &'a Floor, form: &'a Form) -> Caves<'a> { Caves { f, form, any: !f.is_land() && !f.soil.is_empty() } }
+    pub fn of(f: &'a Floor, form: &'a Form, gone: &'a dyn Fn(i32, i32) -> bool) -> Caves<'a> { Caves { f, form, any: !f.is_land() && !f.soil.is_empty(), gone } }
+    fn shaft(&self, x: i32, y: i32) -> bool { self.f.roof_hole((y * self.f.w + x) as usize) || (self.gone)(x, y) }
     /// Is this open ground that nobody made?
-    pub fn has(&self, x: i32, y: i32) -> bool { self.any && !solid(self.f, x, y) && self.f.soil[(y * self.f.w + x) as usize] != Soil::Built }
-
-    /// Do the stones of a wall that nobody finished stand before one end of this rock, `(a, b)`, seen from the open tile `(x, y)`? `s`:
-    /// that end, along the face.
-    fn behind(&self, (x, y): (i32, i32), (a, b): (i32, i32), s: i32) -> bool {
-        // The room is beside the rock there, and sees it on this side.
-        let (dx, dy) = (a - x, b - y);
-        let (p, q) = (a + dy.abs() * s, b + dx.abs() * s);
-        if solid(self.f, p, q) || self.has(p, q) { return false; }
-        let k = [(-1, 0), (0, -1), (1, 0), (0, 1)].iter().position(|d| (p + d.0, q + d.1) == (a, b)).unwrap();
-        toothed(self.form, self.f, p, q, k)[(dx + dy < 0) as usize]
-    }
+    pub fn has(&self, x: i32, y: i32) -> bool { self.any && self.f.wild(x, y) }
 
     /// How high the roof is at a corner. What is built there has the say, and the lowest of it.
     fn roof(&self, x: i32, y: i32) -> f32 {
         let (mut sum, mut n, mut level) = (0., 0., f32::MAX);
         for (a, b) in [(x - 1, y - 1), (x, y - 1), (x - 1, y), (x, y)] {
-            if solid(self.f, a, b) { continue; }
+            if solid(self.f, a, b) || self.shaft(a, b) { continue; }
             let c = self.f.ceil[(b * self.f.w + a) as usize];
             if self.has(a, b) { (sum, n) = (sum + c, n + 1.); } else { level = level.min(c); }
         }
@@ -41,39 +40,119 @@ impl<'a> Caves<'a> {
     }
 
     /// The highest the roof comes over a tile. By the middle of it alone its own slope would throw a shadow on itself.
-    pub fn top(&self, x: i32, y: i32) -> f32 { AT.iter().map(|(p, q)| self.roof(x + p, y + q)).fold(f32::MIN, f32::max) + 0.06 }
+    pub fn top(&self, x: i32, y: i32) -> f32 { if self.shaft(x, y) { return self.f.ceil[(y * self.f.w + x) as usize]; } AT.iter().map(|(p, q)| self.roof(x + p, y + q)).fold(f32::MIN, f32::max) + 0.06 }
 
     /// Everything seen from one tile. `lie`: the corners of the ground.
-    pub fn build(&self, x: i32, y: i32, biome: u8, lie: &dyn Fn(i32, i32) -> [f32; 4], slabs: &mut Vec<Slab>) {
+    pub fn build(&self, x: i32, y: i32, biome: u8, stairs: &[crate::stairs::Stair], cracks: &[usize], lie: &dyn Fn(i32, i32) -> [f32; 4], ceil: &dyn Fn(i32, i32) -> f32, slabs: &mut Vec<Slab>, pages: &mut Pages) {
         const ROUND_US: [(i32, i32); 8] = [(-1, 0), (1, 0), (0, -1), (0, 1), (-1, -1), (1, -1), (-1, 1), (1, 1)];
         let f = self.f;
         let i = (y * f.w + x) as usize;
         let wet = f.tiles[i] == Tile::Water;
-        let (fx, fy, g, c) = (x as f32, y as f32, snap(f.ground[i] - if wet { SUNK } else { 0. }), snap(f.ceil[i]));
+        let (fx, fy, g, c) = (x as f32, y as f32, snap(f.ground[i] - if wet { SUNK } else { 0. }), snap(ceil(x, y)));
         let own = lie(x, y);
-        let over = |a: i32, b: i32| if self.has(a, b) { AT.map(|(p, q)| self.roof(a + p, b + q)) } else { [snap(f.ceil[(b * f.w + a) as usize]); 4] };
+        let over = |a: i32, b: i32| if self.has(a, b) && !self.shaft(a, b) { AT.map(|(p, q)| self.roof(a + p, b + q)) } else { [snap(ceil(a, b)); 4] };
         let roof = over(x, y);
         let round = AT.map(|(p, q)| self.form.corner(x + p, y + q));
         let mask = |hit: &dyn Fn(i32, i32) -> bool| ROUND_US.iter().enumerate().fold(0u8, |m, (k, d)| m | (hit(x + d.0, y + d.1) as u8) << k);
         // Water laps at whatever is not water; ground is only dark where rock stands on it.
         let edge = if wet { mask(&|a, b| solid(f, a, b) || f.tiles[(b * f.w + a) as usize] != Tile::Water) } else { mask(&|a, b| solid(f, a, b)) };
-        slabs.push(Slab { pos: [fx, fy, g, g], size: [1., 1.], meta: [if wet { WATER } else { FLOOR }, biome, edge, CAVE], lift: lifts(g, own), lean: if wet { Default::default() } else { leans(f, x, y) }, nudge: round.map(|c| c.foot), ..Default::default() });
-        slabs.push(Slab { pos: [fx, fy, c, c], size: [1., 1.], meta: [CEILING, CEILINGS + biome, mask(&|a, b| solid(f, a, b)), CAVE], lift: lifts(c, roof), nudge: round.map(|c| c.head), ..Default::default() });
+        let mut flat = |side: usize| pages.face(Face { at: (x, y), side, low: 0, high: LUMPS, soil: Soil::Rock });
+        if !f.floor_hole(i) {
+            let base = if wet { f.bed(i) } else { g };
+            slabs.push(Slab { pos: [fx, fy, g, base], size: [1., 1.], meta: [if wet { WATER } else { FLOOR }, biome, edge, CAVE], lift: lifts(g, own), lean: if wet { Default::default() } else { leans(f, x, y) }, nudge: round.map(|c| c.foot), ends: flat(GROUND), ..Default::default() });
+        }
+        // Over a roof that is gone the ground draws itself.
+        if !self.shaft(x, y) { slabs.push(Slab { pos: [fx, fy, c, c], size: [1., 1.], meta: [CEILING, CEILINGS + biome, mask(&|a, b| solid(f, a, b)), CAVE], lift: lifts(c, roof), nudge: round.map(|c| c.head), ends: flat(ROOF), ..Default::default() }); }
         for (k, (dx, dy)) in [(-1, 0), (0, -1), (1, 0), (0, 1)].into_iter().enumerate() {
             let (a, b) = (x + dx, y + dy);
             let ends = EDGES[k].0;
             let (low, high) = (ends.map(|c| own[c]), ends.map(|c| roof[c]));
-            let mut face = |low: [f32; 2], high: [f32; 2], by: u8, less: [f32; 2]| bent(self.form, slabs, (x, y), k, low, high, f.ground[i], [WALL + k as u8, biome, by, CAVE], [0; 2], less);
-            if solid(f, a, b) {
+            let mut face = |low: [f32; 2], high: [f32; 2], by: u8| {
+                let from = slabs.len();
+                bent(self.form, slabs, (x, y), k, low, high, f.ground[i], [WALL + k as u8, biome, by, CAVE], [0; 2]);
+                if slabs.len() == from { return; }
+                let (lo, hi) = ((low[0].min(low[1]) * LUMPS as f32 / STEP as f32).floor() as i32 * STEP, (high[0].max(high[1]) * LUMPS as f32 / STEP as f32).ceil() as i32 * STEP);
+                let ends = pages.face(Face { at: (a, b), side: (k + 2) % 4, low: lo, high: hi - lo, soil: Soil::Rock });
+                for s in slabs[from..].iter_mut().filter(|s| s.meta[3] == CAVE) { s.ends = ends; }
+            };
+            if crate::cracks::covers(f, cracks, a, b, k) { continue; }
+            if stairs.iter().any(|s| s.tile == (a, b) && s.kind == k) {
+                face([g + crate::stairs::HIGH; 2], high, 4);
+            } else if solid(f, a, b) {
                 let (sx, sy) = (dy.abs(), dx.abs());
                 // 16 and 32: the rock ends there, and has an edge.
                 let ends = |s: i32| !solid(f, x + sx * s, y + sy * s) && !solid(f, a + sx * s, b + sy * s);
-                face(low, high, solid(f, x - sx, y - sy) as u8 | (solid(f, x + sx, y + sy) as u8) << 1 | 4 | 8 | (ends(-1) as u8) << 4 | (ends(1) as u8) << 5, [-1, 1].map(|s| if self.behind((x, y), (a, b), s) { SKIN } else { 0. }));
+                let by = solid(f, x - sx, y - sy) as u8 | (solid(f, x + sx, y + sy) as u8) << 1 | 4 | 8 | (ends(-1) as u8) << 4 | (ends(1) as u8) << 5;
+                if let Some(wall) = crate::masonry::bitten(f, a, b) {
+                    // The surviving pieces supply the face between the foot and top of the wall.
+                    // The cave still supplies any ledge or overhang beyond those pieces.
+                    face(low, high.map(|z| z.min(wall.lo)), by | CUT);
+                    face(low.map(|z| z.max(wall.hi)), high, by | CUT);
+                } else { face(low, high, by); }
             } else {
                 let (up, hangs) = (lie(a, b), over(a, b));
-                face(low, EDGES[k].1.map(|c| up[c]), 0, [0.; 2]);
-                face([0, 1].map(|n| hangs[EDGES[k].1[n]].min(high[n])), high, 4, [0.; 2]);
+                face(low, EDGES[k].1.map(|c| up[c]), 0);
+                face([0, 1].map(|n| hangs[EDGES[k].1[n]].min(high[n])), high, 4);
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::{level::Level, masonry::RAW};
+    use gem_core::{World, bond::TILE};
+    use gem_matter::{GRAIN, Stuff};
+
+    #[test]
+    fn a_cut_in_a_generated_cave_shows_the_first_stone_left_behind_it() {
+        let (mut w, x, y) = World::lab_rock(Stuff::Sandstone).expect("a generated cave with an exposed sandstone face");
+        let plane = x as f32;
+        assert!(w.floor.wild(x - 1, y));
+        let f = &w.floor;
+        let view = ((y * f.w) + x - 1) as usize;
+        let (lo, hi) = ((f.ground[view] + 0.6) / GRAIN, (f.ceil[view] - 0.4) / GRAIN);
+        let at = (lo.ceil() as i32..hi.floor() as i32).find_map(|z| {
+            (2..TILE - 2).find_map(|u| {
+                let xy = [y as f32 + (u as f32 + 0.5) * GRAIN, (z as f32 + 0.5) * GRAIN];
+                let p = [plane + 0.5 * GRAIN, xy[0], xy[1]];
+                let front = f.stands_at(p)?.0;
+                let back = f.stands_at([front.to[0] + GRAIN * 0.5, xy[0], xy[1]])?.0;
+                (!front.id.ground() && front.id != back.id && front.to[0] < plane + 1. - GRAIN).then_some(p)
+            })
+        }).expect("there is a facing block with another behind it");
+        let covers = |s: &Slab, at_x: f32, material: u8| {
+            s.meta[0] & 15 == WALL + 2 && s.meta[3] == material && (s.pos[0] - at_x).abs() < 1e-4
+                && (s.pos[1]..s.pos[1] + s.size[0]).contains(&at[1])
+                && (s.pos[2]..s.pos[2] + s.size[1]).contains(&at[2])
+        };
+        let mut l = Level::default();
+        l.build(f);
+        assert!(l.slabs.iter().any(|s| covers(s, plane, CAVE) && s.meta[2] & CUT == 0),
+            "the intact cave front covers the chosen stone at {at:?}");
+
+        w.lab_block_out(at);
+        for _ in 0..30 {
+            w.step(&Default::default());
+            if w.floor.stands_at(at).is_none() { break; }
+        }
+        let f = &w.floor;
+        assert!(f.stands_at(at).is_none() && !f.tile(plane + 0.5, at[1]).open(), "only part of the cave face comes out");
+        let depth = (1..TILE).find(|&d| f.stands_at([plane + (d as f32 + 0.5) * GRAIN, at[1], at[2]]).is_some()).expect("material remains behind the cut");
+        assert!(l.build(f).1);
+        assert!(!l.slabs.iter().any(|s| covers(s, plane, CAVE)), "the intact cave front covers the cut at {at:?}");
+        assert!(l.slabs.iter().any(|s| covers(s, plane + depth as f32 * GRAIN, RAW)), "the first solid stone behind {at:?} is visible");
+
+        // Leave a ledge below the cut so the cave and surviving grains share one face.
+        let wall = crate::masonry::bitten(f, x, y).unwrap();
+        let form = Form::of(f).upright(&[(x, y)]).laid(f, |a, b, side| f.walled(a, b, side));
+        let cave = Caves::of(f, &form, &|_, _| false);
+        let mut slabs = vec![];
+        cave.build(x - 1, y, 0, &[], &[], &|_, _| [wall.lo - 0.25; 4],
+            &|a, b| f.ceil[(b * f.w + a) as usize], &mut slabs, &mut l.pages);
+        let lip = slabs.iter().find(|s| s.meta[3] == CAVE && s.meta[0] & 15 == WALL + 2 && s.pos[0] == plane
+            && s.pos[2] < wall.lo).expect("a cave ledge remains below the cut");
+        assert_ne!(lip.meta[2] & CUT, 0, "the ledge must not carry a second, painted cut");
     }
 }

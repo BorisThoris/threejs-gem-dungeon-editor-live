@@ -38,52 +38,53 @@ pub(crate) fn whole(f: Figure, b: &Body) -> bool {
 }
 
 /// What a rope can hold, and still does.
-fn held(t: &Thing) -> bool { !t.gone && (t.kind == ThingKind::Lamp || t.kind == ThingKind::Pendulum && t.state == crate::pendulums::UP) }
+fn held(t: &Thing) -> bool { !t.gone && (t.kind == ThingKind::Lamp || t.kind == ThingKind::Pendulum && t.state == crate::pendulums::UP || t.kind == ThingKind::Grate && t.state == 0) }
 
 impl World {
     /// The rope of every lamp that hangs without one.
-    pub(crate) fn ropes_lay(&mut self) {
-        for c in 0..self.floor.things.len() {
-            let t = &self.floor.things[c];
-            if t.kind != ThingKind::Cleat || t.gone || t.on { continue; }
-            let (lamp, foot, face) = (t.n as usize, (t.x, t.y), t.face);
-            let f = &self.floor;
-            let Some(l) = f.things.get(lamp).filter(|l| held(l)) else { continue };
-            if f.things.iter().any(|r| r.kind == ThingKind::Rope && r.n == lamp as i32) { continue; }
-            // A blade is held by its end, and that is lower than a lamp's ring.
-            let blade = l.kind == ThingKind::Pendulum;
-            let (from, room, roof) = (if blade { let e = crate::pendulums::edge(l); (e.0, e.1) } else { (l.x, l.y) }, l.room, if blade { f.ceil_at(l.x, l.y) } else { l.t });
-            // It comes down the wall as far out as the cleat has it.
-            let to = (foot.0 + face.cosine() * OUT, foot.1 + face.sine() * OUT);
-            // Over the middle of the tile before it, or it would go through the corner of a wall beside it.
-            let knee = (foot.0.floor() + 0.5, foot.1.floor() + 0.5);
-            let (dx, dy) = (knee.0 - from.0, knee.1 - from.1);
-            let far = dx.hypotenuse(dy);
-            let n = far.ceil().larger(1.);
-            let at = |k: f32| (from.0 + dx * k, from.1 + dy * k);
-            // Straight, and so as high as the lowest roof on its way lets it be.
-            let floor = f.ground_at(to.0, to.1);
-            let high = (0..=(n as i32 * 4)).map(|k| at(k as f32 / (n * 4.))).map(|p| f.ceil_at(p.0, p.1)).fold(roof, Alike::smaller) - UNDER_ROOF;
-            let high = high.larger(floor + CLEAT_TOP);
-            for k in 0..n as i32 {
-                let p = at((k as f32 + 0.5) / n);
-                let ground = self.floor.ground_at(p.0, p.1);
-                let t = self.floor.add_thing(ThingKind::Rope, p.0, p.1, room);
-                (t.n, t.t, t.face, t.v) = (lamp as i32, high - ground, dy.arctangent2(dx), 0);
-            }
-            let last = ((knee.0 + to.0) * 0.5, (knee.1 + to.1) * 0.5);
-            let ground = self.floor.ground_at(last.0, last.1);
-            let t = self.floor.add_thing(ThingKind::Rope, last.0, last.1, room);
-            (t.n, t.t, t.face, t.v) = (lamp as i32, high - ground, face, 2);
-            if blade { let ground = self.floor.ground_at(from.0, from.1); let t = self.floor.add_thing(ThingKind::Rope, from.0, from.1, room); (t.n, t.t, t.face, t.v) = (lamp as i32, high - ground - 0.5, 0., 1); }
-            // From where the cleat's own rope ends, if the roof is higher than that.
-            let up = high - floor - CLEAT_TOP;
-            for k in 0..up.ceil() as i32 {
-                let t = self.floor.add_thing(ThingKind::Rope, to.0, to.1, room);
-                (t.n, t.t, t.face, t.v) = (lamp as i32, high - floor - 0.5 - k as f32 * ((up - 1.).larger(0.) / (up.ceil() - 1.).larger(1.)), face, 1);
-            }
-            for r in self.floor.things.iter().filter(|r| r.kind == ThingKind::Rope && r.n == lamp as i32) { self.building.rests.push(Rest { load: Load::Hangs(lamp), on: On::Thing(r.id) }); }
+    pub(crate) fn ropes_lay(&mut self) { for c in 0..self.floor.things.len() { self.rope_lay(c, None); } }
+    /// The rope from a cleat to a place high up in a wall, where it goes in to what it holds.
+    pub(crate) fn rope_from(&mut self, cleat: usize, over: (f32, f32)) { self.rope_lay(cleat, Some(over)); }
+    fn rope_lay(&mut self, c: usize, over: Option<(f32, f32)>) {
+        let t = &self.floor.things[c];
+        if t.kind != ThingKind::Cleat || t.gone || t.on { return; }
+        let (lamp, foot, face) = (t.n as usize, (t.x, t.y), t.face);
+        let f = &self.floor;
+        let Some(l) = f.things.get(lamp).filter(|l| held(l)) else { return };
+        if f.things.iter().any(|r| r.kind == ThingKind::Rope && r.n == lamp as i32) { return; }
+        // A blade is held by its end, and that is lower than a lamp's ring.
+        let blade = l.kind == ThingKind::Pendulum;
+        let (from, room, roof) = (if let Some(p) = over { p } else if blade { let e = crate::pendulums::edge(l); (e.0, e.1) } else { (l.x, l.y) }, l.room, if over.is_some() { f.ceil_at(foot.0, foot.1) } else if blade { f.ceil_at(l.x, l.y) } else { l.t });
+        // It comes down the wall as far out as the cleat has it.
+        let to = (foot.0 + face.cosine() * OUT, foot.1 + face.sine() * OUT);
+        // Over the middle of the tile before it, or it would go through the corner of a wall beside it.
+        let knee = (foot.0.floor() + 0.5, foot.1.floor() + 0.5);
+        let (dx, dy) = (knee.0 - from.0, knee.1 - from.1);
+        let far = dx.hypotenuse(dy);
+        let n = far.ceil().larger(1.);
+        let at = |k: f32| (from.0 + dx * k, from.1 + dy * k);
+        // Straight, and so as high as the lowest roof on its way lets it be.
+        let floor = f.ground_at(to.0, to.1);
+        let high = (0..=(n as i32 * 4)).map(|k| at(k as f32 / (n * 4.))).map(|p| f.ceil_at(p.0, p.1)).fold(roof, Alike::smaller) - UNDER_ROOF;
+        let high = high.larger(floor + CLEAT_TOP);
+        for k in 0..n as i32 {
+            let p = at((k as f32 + 0.5) / n);
+            let ground = self.floor.ground_at(p.0, p.1);
+            let t = self.floor.add_thing(ThingKind::Rope, p.0, p.1, room);
+            (t.n, t.t, t.face, t.v) = (lamp as i32, high - ground, dy.arctangent2(dx), 0);
         }
+        let last = ((knee.0 + to.0) * 0.5, (knee.1 + to.1) * 0.5);
+        let ground = self.floor.ground_at(last.0, last.1);
+        let t = self.floor.add_thing(ThingKind::Rope, last.0, last.1, room);
+        (t.n, t.t, t.face, t.v) = (lamp as i32, high - ground, face, 2);
+        if blade { let ground = self.floor.ground_at(from.0, from.1); let t = self.floor.add_thing(ThingKind::Rope, from.0, from.1, room); (t.n, t.t, t.face, t.v) = (lamp as i32, high - ground - 0.5, 0., 1); }
+        // From where the cleat's own rope ends, if the roof is higher than that.
+        let up = high - floor - CLEAT_TOP;
+        for k in 0..up.ceil() as i32 {
+            let t = self.floor.add_thing(ThingKind::Rope, to.0, to.1, room);
+            (t.n, t.t, t.face, t.v) = (lamp as i32, high - floor - 0.5 - k as f32 * ((up - 1.).larger(0.) / (up.ceil() - 1.).larger(1.)), face, 1);
+        }
+        for r in self.floor.things.iter().filter(|r| r.kind == ThingKind::Rope && r.n == lamp as i32) { self.building.rests.push(Rest { load: Load::Hangs(lamp), on: On::Thing(r.id) }); }
     }
     /// What is left of it, once the lamp is down.
     pub(crate) fn rope_falls(&mut self, lamp: usize) {
@@ -114,8 +115,12 @@ impl World {
     /// The length of rope that somebody looks at along `face`, and how far off it is. It hangs over everybody's head: whoever does not look up
     /// never touches it.
     pub(crate) fn rope_ahead(&self, face: f32, reach: f32, near: f32) -> Option<(usize, f32)> {
+        let (x, y) = (self.player.x, self.player.y);
+        self.rope_along(V(x, y, self.player.z + self.player.eyes() - 0.1), face, reach, near)
+    }
+    pub(crate) fn rope_along(&self, eye: V, face: f32, reach: f32, near: f32) -> Option<(usize, f32)> {
         let ((s, c), (up, flat)) = (face.sine_cosine(), self.sim.pitch.sine_cosine());
-        let (eye, dir) = (V(self.player.x, self.player.y, self.player.z + self.player.eyes() - 0.1), V(c * flat, s * flat, up));
+        let dir = V(c * flat, s * flat, up);
         self.floor.things.iter().filter(|t| t.kind == ThingKind::Rope && !t.gone).filter_map(|t| {
             let mid = V(t.x, t.y, self.floor.ground_at(t.x, t.y) + t.t);
             let way = if t.v == 1 { V(0., 0., 1.) } else { V(t.face.cosine(), t.face.sine(), 0.) };

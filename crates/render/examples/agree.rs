@@ -33,9 +33,8 @@ fn points() -> Vec<Point> {
     let middle = |v: f32| ((v / gem_matter::GRAIN).floor() + 0.5) * gem_matter::GRAIN;
     (0..WIDE * TALL).map(|i| {
         let side = [Side::Wall, Side::Wall, Side::Floor, Side::Ceiling][i as usize % 4];
-        let looks: Vec<usize> = (0..LOOKS).filter(|l| lay::laid(*l)).collect();
         let grains = if side == Side::Wall { [0, 0, 1, 5, 6, 17, 18, 30][(unit() * 8.) as usize] } else { 0 };
-        let look = looks[(unit() * looks.len() as f32) as usize];
+        let look = (unit() * LOOKS as f32) as usize;
         let out = [(1, 0), (0, 1), (-1, 0), (0, -1)][(unit() * 4.) as usize];
         Point { side, look, at: [middle(unit() * 64.), middle(unit() * 64.), middle(unit() * 9. - 1.)], out, grains }
     }).collect()
@@ -55,13 +54,12 @@ fn main() {
     let texture = |size: (u32, u32), layers: u32, format: TextureFormat, extra: TextureUsages| d.create_texture(&TextureDescriptor { label: None, size: Extent3d { width: size.0, height: size.1, depth_or_array_layers: layers }, mip_level_count: 1, sample_count: 1, dimension: TextureDimension::D2, format, usage: TextureUsages::TEXTURE_BINDING | TextureUsages::COPY_DST | extra, view_formats: &[], texture_binding_view_dimension: None });
     let fill = |t: &Texture, layer: u32, bytes: &[u8], row: u32| q.write_texture(TexelCopyTextureInfo { texture: t, mip_level: 0, origin: Origin3d { x: 0, y: 0, z: layer }, aspect: TextureAspect::All }, bytes, TexelCopyBufferLayout { offset: 0, bytes_per_row: Some(row), rows_per_image: None }, Extent3d { width: t.width(), height: t.height(), depth_or_array_layers: 1 });
     let n = ROUND as u32;
-    let blank = |_: usize| vec![[0u8; 4]; (ROUND * ROUND) as usize];
     let array = |layers: Vec<Vec<[u8; 4]>>| {
         let t = texture((n, n), layers.len() as u32, TextureFormat::Rgba8Unorm, TextureUsages::empty());
         for (k, l) in layers.iter().enumerate() { fill(&t, k as u32, l.as_flattened(), n * 4); }
         t.create_view(&TextureViewDescriptor { dimension: Some(TextureViewDimension::D2Array), ..Default::default() })
     };
-    let (walls, flats) = (array(gem_render::laid::layers(true, blank)), array(gem_render::laid::flats(true, blank)));
+    let (walls, flats) = (array(gem_render::laid::layers(true)), array(gem_render::laid::flats(true)));
 
     let points = points();
     let (at, how) = (texture((WIDE, TALL), 1, TextureFormat::Rgba32Float, TextureUsages::empty()), texture((WIDE, TALL), 1, TextureFormat::Rgba32Float, TextureUsages::empty()));
@@ -69,7 +67,7 @@ fn main() {
     fill(&at, 0, &bytes(&|p| [p.at[0], p.at[1], p.at[2], p.grains as f32]), WIDE * 16);
     fill(&how, 0, &bytes(&|p| [p.out.0 as f32, p.out.1 as f32, p.look as f32, p.side as u8 as f32]), WIDE * 16);
 
-    let source = ["fn laid(", "const LOWEST", "fn band_of(", "fn on_wall(", "fn on_flat(", "fn inner("].map(cut).join("\n") + "
+    let source = ["const LOWEST", "fn band_of(", "fn on_wall(", "fn on_flat(", "fn inner("].map(cut).join("\n") + "
 @group(0) @binding(0) var chunky: sampler;
 @group(0) @binding(1) var wall_color: texture_2d_array<f32>;
 @group(0) @binding(2) var flat_color: texture_2d_array<f32>;

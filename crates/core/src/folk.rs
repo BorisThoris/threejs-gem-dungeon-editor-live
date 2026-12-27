@@ -129,15 +129,15 @@ impl World {
         if self.depth != 0 || !self.floor.is_land() || self.floor.w != crate::land::W || self.floor.h != crate::land::H
             || self.mobs.iter().any(|m| m.kind == OUTFITTER.kind) { return; }
         let before = self.floor.things.len();
-        self.floor.fitting_bay();
+        if !self.floor.fitting_bay() { return; }
         if self.floor.things.len() > before {
             self.building.rests.extend(crate::support::rests(&self.floor).into_iter()
                 .filter(|r| matches!(r.on, crate::support::On::Thing(i) if i >= before)));
             self.building.frames.clear();
         }
         let dice = self.sim.rng.clone();
-        let t = OUTFITTER.at(self.hour());
-        self.folk_place(OUTFITTER.kind, t.at, t.faces);
+        let (x, y) = self.floor.fitting_stand();
+        self.folk_place(OUTFITTER.kind, (x, y), (x + 1., y));
         self.sim.rng = dice;
         self.sim.dirty = true;
     }

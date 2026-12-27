@@ -197,13 +197,13 @@ impl World {
     }
     /// A blade goes through it. What was behind it can be seen.
     pub(crate) fn growth_cut(&mut self, reach: f32, arc: f32) -> usize {
-        if self.growth.cells.is_empty() { return 0; }
+        let mut cut = self.climbs_cut(reach, arc);
+        if self.growth.cells.is_empty() && cut == 0 { return 0; }
         let (x, y, face) = (self.player.x, self.player.y, self.player.face);
         let hid: Vec<usize> = (0..self.floor.doors.len()).filter(|i| self.door_overgrown(&self.floor.doors[*i])).collect();
         let r = reach.smaller(CUTS);
         let k = CELLS as f32;
         let n = (r * k).ceil() as i32;
-        let mut cut = 0;
         for j in -n..=n { for i in -n..=n {
             let (dx, dy) = (i as f32 / k, j as f32 / k);
             let (cx, cy, d) = (x + dx, y + dy, dx.hypotenuse(dy));

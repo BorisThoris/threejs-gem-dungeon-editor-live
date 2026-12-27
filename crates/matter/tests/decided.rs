@@ -62,6 +62,8 @@ fn nothing(s: Stuff) -> &'static str {
         Stuff::Lode => "fire water charge edge eating growth pouring breath",
         Stuff::Void => "fire heat cold water charge load blow edge eating growth pouring breath light",
         Stuff::Glimmer => "heat cold water charge load blow edge eating growth pouring breath",
+        Stuff::Petal => "heat charge load blow edge eating pouring breath light",
+        Stuff::Fireglass => "fire water charge eating growth pouring breath",
         Stuff::Lightstone => "fire charge eating growth pouring breath",
         Stuff::Bark => "heat charge edge eating pouring breath light",
         Stuff::Sap => "heat cold water charge load blow edge eating growth breath light",
@@ -73,6 +75,12 @@ fn nothing(s: Stuff) -> &'static str {
         Stuff::Lime => "fire charge edge eating growth pouring breath light",
         Stuff::Quicklime => "cold charge load edge eating growth breath light",
         Stuff::Quicksilver => "fire heat cold load blow edge growth breath light",
+        Stuff::Flint => "fire charge edge eating growth pouring breath light",
+        Stuff::Limestone => "fire charge edge growth breath light",
+        Stuff::Sandstone => "fire charge edge eating growth pouring breath light",
+        Stuff::Slate => "fire charge edge eating growth pouring breath light",
+        Stuff::Coal => "heat charge edge eating growth breath light",
+        Stuff::Granite => "fire charge edge eating growth pouring breath light",
     }
 }
 

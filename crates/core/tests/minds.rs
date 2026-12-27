@@ -442,13 +442,16 @@ fn it_goes_round_slag_and_in_iron_round_bile() {
 
 #[test]
 fn bats_turn_back_at_the_rim() {
-    // Woken against each wall in turn: they go through it, and nothing is past it.
+    // Open the walls in this room so the bats can reach the outer rim.
     let f = World::lab(5).floor;
     let (w, h) = (f.w as f32, f.h as f32);
     let mut near = 0;
     for seed in gem_asked::seeds(12) { for (x, y) in [(2.5, h / 2.), (w - 2.5, h / 2.), (w / 2., 2.5), (w / 2., h - 2.5)] {
         let mut lab = World::lab(seed);
         lab.mobs.clear();
+        for (i, t) in lab.floor.tiles.iter_mut().enumerate() {
+            if !t.open() { *t = Tile::Floor; lab.floor.flags[i] = 0; lab.floor.ceil[i] = 3.; }
+        }
         (lab.player.x, lab.player.y) = (w / 2., h / 2.);
         let id = lab.lab_beast(MobKind::Bats, x, y);
         lab.mobs[0].v = 0.99;

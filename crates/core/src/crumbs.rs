@@ -63,7 +63,7 @@ impl Share {
         let warm = self.of.row().warmth.comes;
         much.iter().map(|m| crate::sands::whole(*m)).enumerate().filter(|(_, m)| *m >= LEAST).map(|(k, deep)| {
             let (x, y) = (tx * CELLS + k as i32 % CELLS, ty * CELLS + k as i32 / CELLS);
-            Cell { at: (y * f.w * CELLS + x) as u32, stuff: self.of, deep, warm, under: None, wet: 0. }
+            Cell { at: (y * f.w * CELLS + x) as u32, stuff: self.of, deep, warm, under: None, wet: 0., on: 0. }
         }).collect()
     }
     /// The larger bits on it: chips of stone, brick and bone, and splinters, each out of a place in the face of the wall above.
@@ -104,10 +104,9 @@ impl Crumbs {
     pub(crate) fn sane(&self, n: usize) -> bool { self.lie.iter().all(|s| (s.tile as usize) < n && rests(s.of).is_some() && s.side <= NONE) && self.lie.windows(2).all(|l| l[0].tile < l[1].tile) }
 }
 
+pub use gem_matter::bank::crumbles;
 /// What a chip of a stuff is once it has lain there for long. None: it melts, or it is a splinter, and both are gone some day.
 pub(crate) fn settles_as(s: Stuff) -> Option<Stuff> { crumbles(s).filter(|_| s.row().warmth.melts.is_none()) }
-/// What becomes of a stuff that comes down in crumbs. None: that does not lie in heaps.
-pub fn crumbles(s: Stuff) -> Option<Stuff> { if rests(s).is_some() { Some(s) } else { gem_matter::bank::brittle(s).then_some(Stuff::Gravel) } }
 
 /// How high so much lies against a wall, all along it: a wedge.
 fn wedge(area: f32, steep: f32) -> f32 { (2. * steep * area).sqrt() }
@@ -143,7 +142,17 @@ impl Lies {
 /// What has come off the walls of a floor, by the tile of wall and the side of it. To know that every stone has to be laid, so it is
 /// asked once, however often things are moved about on the floor before it opens.
 #[derive(Default)]
-pub struct Off(gem_matter::same::Found<(i32, i32, usize), Option<(Stuff, f32)>>);
+pub struct Off(gem_matter::same::Found<(i32, i32, usize), Option<(Stuff, f32)>>, bool);
+impl Off {
+    /// The walls about a room are not what they were: they are asked once more, and what lies there is laid once more.
+    pub(crate) fn forget(&mut self, r: &crate::map::Room) {
+        for y in r.y - ABOUT..r.y + r.h + ABOUT { for x in r.x - ABOUT..r.x + r.w + ABOUT { for side in 0..4 { self.0.remove(&(x, y, side)); } } }
+        self.1 = true;
+    }
+    pub(crate) fn forgot(&self) -> bool { self.1 }
+}
+/// How far off, in tiles, a wall still has stones in common with one that has changed.
+const ABOUT: i32 = 5;
 
 impl Crumbs {
     /// All that lies on a floor as it begins.
@@ -154,7 +163,7 @@ impl Crumbs {
         let solid = |x: i32, y: i32| x < 0 || y < 0 || x >= f.w || y >= f.h || !f.tiles[id(x, y)].open();
         // Doorways, steps, water and whatever has to be seen in the floor stay clear.
         let mut clear: Vec<bool> = (0..f.tiles.len()).map(|i| f.tiles[i] != Tile::Floor || f.door_at[i] >= 0 || f.steps_in(i).is_some() || f.slopes(i) && !f.is_land() || f.ground[i] >= f.ceil[i]).collect();
-        for t in &f.things { if in_floor(t.kind) || matches!(t.kind, ThingKind::Slab | ThingKind::Snare | ThingKind::Plate | ThingKind::Scale | ThingKind::Stairs | ThingKind::Boards | ThingKind::Sluice | ThingKind::Lever) { clear[f.idx(t.x, t.y)] = true; } }
+        for t in &f.things { if in_floor(t.kind) || matches!(t.kind, ThingKind::Slab | ThingKind::Hatch | ThingKind::Snare | ThingKind::Plate | ThingKind::Scale | ThingKind::Stairs | ThingKind::Boards | ThingKind::Sluice | ThingKind::Lever) { clear[f.idx(t.x, t.y)] = true; } }
         let open = |x: i32, y: i32| x >= 0 && y >= 0 && x < f.w * CELLS && y < f.h * CELLS && !clear[id(x / CELLS, y / CELLS)];
         let steep = rests(Stuff::Gravel).expect("it lies in heaps") * DRAWN;
         let (mut lies, mut keep) = (Lies::new(f.w, f.h, steep), Lies::new(f.w, f.h, 1.));
@@ -220,19 +229,21 @@ impl World {
         self.floor.crumbs = if self.floor.swept() { Default::default() } else { all };
         self.floor.crumbs.rev = rev;
     }
-    /// Something was laid in the floor since, and they lie beside it. What is real by now stays so, and does not come a second time.
+    /// Something was laid in the floor since, and they lie beside it. What is real by now stays so, and does not come a second
+    /// time. Under a pool nothing may be left of it, for it moved aside: there it is the pool that tells.
     pub(crate) fn crumbs_part(&mut self, off: &mut Off) {
-        let real: gem_matter::same::Seen<u32> = self.pools.cells.iter().filter(|c| stands_up(c.stuff)).map(|c| { let (x, y) = self.pools.spot(c.at); self.floor.idx(x, y) as u32 }).collect();
+        let real: gem_matter::same::Seen<u32> = self.pools.cells.iter().map(|c| { let (x, y) = self.pools.spot(c.at); self.floor.idx(x, y) as u32 }).collect();
         let all = slow::now(Crumbs::lay(&self.floor, off));
         self.crumbs_lie(all);
         self.floor.crumbs.lie.retain(|s| !real.contains(&s.tile));
     }
     /// Where something that stands up from the floor has come to lie on crumbs they are touched, and one heap with it. `buried`: so much came down there
-    /// that no chip of them is to be seen.
+    /// that no chip of them is to be seen. That is before anybody has come, and then what runs counts as well: it leaves them no room in its cell,
+    /// and nobody is to see them move aside for it later.
     pub(crate) fn crumbs_covered(&mut self, buried: bool) {
         if self.floor.crumbs.lie.is_empty() || self.floor.crumbs.seen == Some(self.pools.rev) { return; }
         let (across, wide) = (self.floor.w * CELLS, self.floor.w);
-        let mut under: Vec<usize> = self.pools.cells.iter().filter(|c| stands_up(c.stuff)).map(|c| (c.at as i32 / across / CELLS * wide + c.at as i32 % across / CELLS) as usize).filter(|t| self.floor.crumbs.on(*t).is_some()).collect();
+        let mut under: Vec<usize> = self.pools.cells.iter().filter(|c| buried || stands_up(c.stuff)).map(|c| (c.at as i32 / across / CELLS * wide + c.at as i32 % across / CELLS) as usize).filter(|t| self.floor.crumbs.on(*t).is_some()).collect();
         under.sort_unstable();
         under.dedup();
         // What that adds may lie on the next tile's: the step after this one finds it.
@@ -327,5 +338,27 @@ impl World {
                 self.free(Grain::dust(px, py, g + 0.05, (way.cosine() * v, way.sine() * v, 1. + v * 0.5 * a), of, rgb));
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    /// Laid again beside what was put in the floor since, nothing comes out of the walls a second time: not under a heap, and not under a pool,
+    /// where what was poured out has moved aside and left none of itself.
+    #[test]
+    fn what_is_laid_again_is_not_poured_again() {
+        let mut pools = 0;
+        for (seed, depth) in gem_asked::among(0..12).flat_map(|s| (1..4).map(move |d| (s, d))) {
+            let mut w = World::lab_on(Floor::generate(seed, depth, Default::default()));
+            if w.floor.crumbs.lie.is_empty() { continue; }
+            let lies = |w: &World| -> Vec<(u32, Stuff, u32)> { w.pools.cells.iter().map(|c| (c.at, c.stuff, (c.on + c.deep).to_bits())).collect() };
+            let was = lies(&w);
+            pools += w.pools.cells.iter().filter(|c| !stands_up(c.stuff)).count();
+            w.crumbs_part(&mut Off::default());
+            w.crumbs_covered(true);
+            assert!(was == lies(&w), "seed {seed} depth {depth}: {} cells have something in them, and laid again it is {}", was.len(), w.pools.cells.len());
+        }
+        assert!(pools > 0);
     }
 }

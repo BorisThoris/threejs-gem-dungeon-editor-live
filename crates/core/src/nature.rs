@@ -13,6 +13,7 @@
 
 use gem_matter::same::Same;
 use gem_matter::same::Alike;
+use crate::hill::{Hill, Lean};
 use crate::made::Made;
 use crate::map::{Biome, Floor, MobKind, Room, RoomKind, ThingKind, Tile};
 use crate::place::Blend;
@@ -55,7 +56,8 @@ fn beside(p: At, line: &Line) -> (f32, f32) {
 fn fades(d: f32, r: f32) -> f32 { let t = d / r; 1. / (1. + t * t * t * t) }
 
 pub struct Ground { nth: usize, /// From where the water gathers to where it goes through the floor.
-    run: Line, hearth: At, lodes: Vec<Line>, wells: Vec<At> }
+    lean: Lean, /// What kind of hill it is under.
+    pub hill: Hill, run: Line, hearth: At, lodes: Vec<Line>, wells: Vec<At> }
 impl Ground {
     pub fn of(seed: u32, depth: u32) -> Ground {
         // In shares of the floor, for they do not all have as many rooms across.
@@ -80,21 +82,23 @@ impl Ground {
         };
         let run = bent(&mut rng, spring, drain, 0.25);
         let nth = depth.clamp(1, FLOORS) as usize - 1;
+        let hill = Hill::of(seed);
+        let lean = hill.lean();
         // From one side to the one over against it.
-        let lodes = (0..LODES[nth]).map(|k| {
+        let lodes = (0..hill.lodes(LODES[nth])).map(|k| {
             let (a, b) = (rng.between(0.05, 0.95), rng.between(0.05, 0.95));
             if k % 2 == 0 { bent(&mut rng, (0., a), (1., b), 0.18) } else { bent(&mut rng, (a, 0.), (b, 1.), 0.18) }
         }).collect();
         let mut wells: Vec<At> = vec![];
-        for _ in 0..WELLS[nth] { let p = furthest(&mut rng, &wells); wells.push(p); }
-        Ground { nth, run, hearth: cell(hearth), lodes, wells: wells.into_iter().map(cell).collect() }
+        for _ in 0..WELLS[nth] + lean.wells { let p = furthest(&mut rng, &wells); wells.push(p); }
+        Ground { nth, lean, hill, run, hearth: cell(hearth), lodes, wells: wells.into_iter().map(cell).collect() }
     }
     /// What there is at a point, in cells: 0 to 1 of each, in the order of `Bent`.
     pub fn at(&self, p: At) -> [f32; 4] {
         let (d, down) = beside(p, &self.run);
         // The further it has run the less there is of it.
-        let wet = fades(apart(p, (self.run[0][0], self.run[0][1])), POND[self.nth]).larger(fades(d, RUN[self.nth]) * (0.95 - 0.25 * down));
-        let hot = fades(apart(p, self.hearth), HEARTH[self.nth]);
+        let wet = fades(apart(p, (self.run[0][0], self.run[0][1])), POND[self.nth] * self.lean.pond).larger(fades(d, RUN[self.nth] * self.lean.run) * (0.95 - 0.25 * down));
+        let hot = fades(apart(p, self.hearth), HEARTH[self.nth] * self.lean.hearth);
         let (wet, hot) = (wet * (1. - SHUTS * hot * hot), hot * (1. - SHUTS * wet * wet));
         let ore = self.lodes.iter().map(|l| fades(beside(p, l).0, LODE)).fold(0., Alike::larger);
         let ether = self.wells.iter().map(|w| fades(apart(p, *w), WELL[self.nth])).fold(0., Alike::larger);
@@ -278,7 +282,12 @@ pub fn made_of(m: Made) -> Vec<Stuff> {
         Made::Kitchen => &[Stuff::Tallow, Stuff::Ember],
         Made::Overgrown => &[Stuff::Creeper],
         Made::Rot => &[Stuff::Blood, Stuff::Fungus],
-        Made::Slagvault => &[Stuff::Slag],
+        Made::Adrift => &[Stuff::Stone],
+        Made::Machine => &[Stuff::Water, Stuff::Iron],
+        Made::Cellar => &[Stuff::Ice, Stuff::Iron],
+        Made::Gullet => &[Stuff::Bile, Stuff::Blood],
+        Made::Icehouse => &[Stuff::Ice, Stuff::Water],
+        Made::Slagvault | Made::Caldera => &[Stuff::Slag],
         Made::Still => &[Stuff::Venom, Stuff::Balm],
         Made::Sump => &[Stuff::Damp],
         Made::Reliquary => &[Stuff::Lode],
@@ -295,10 +304,15 @@ impl World {
     /// It comes along the walls of the ways between rooms before it comes to where the water is, and there is more of it the nearer
     /// that is. So the way there can be read.
     pub(crate) fn nature_creeps(&mut self) {
+        self.creeps(CREPT, |f, i| f.room_at[i] < 0);
+        // A damp cave is overgrown the same way, for nobody ever swept one.
+        self.creeps(CREPT_CAVES, |f, i| f.room_at[i] >= 0 && f.wild(i as i32 % f.w, i as i32 / f.w));
+    }
+    fn creeps(&mut self, most: usize, here: impl Fn(&Floor, usize) -> bool) {
         let (w, was) = (self.floor.w, self.growth.cells.len());
         for i in 0..self.floor.tiles.len() {
-            if self.growth.cells.len() > was + CREPT { break; }
-            if self.floor.tiles[i] != Tile::Floor || self.floor.room_at[i] >= 0 { continue; }
+            if self.growth.cells.len() > was + most { break; }
+            if self.floor.tiles[i] != Tile::Floor || !here(&self.floor, i) { continue; }
             let (x, y) = ((i as i32 % w) as f32 + 0.5, (i as i32 / w) as f32 + 0.5);
             let wet = self.floor.nature.at(x, y, Bent::Wet);
             let Some(d) = [(1., 0.), (-1., 0.), (0., 1.), (0., -1.)].into_iter().find(|d| !self.floor.tile(x + d.0, y + d.1).open()) else { continue };

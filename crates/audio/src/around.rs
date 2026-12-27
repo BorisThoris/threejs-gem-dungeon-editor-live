@@ -131,15 +131,22 @@ mod tests {
         // A real floor, walked about on, and its doors.
         let mut w = World::new(7, Delver::ALL[0]);
         assert!(h.same(&w, "a floor") && !h.same(&w, "the same floor"));
-        let d = (0..w.floor.doors.len()).find(|d| { let (x, y) = w.floor.doors[*d].tiles().next().unwrap(); w.floor.flags[w.floor.idx(x as f32 + 0.5, y as f32 + 0.5)] & OPAQUE != 0 }).expect("a shut door");
-        let i = { let (x, y) = w.floor.doors[d].tiles().next().unwrap(); w.floor.idx(x as f32 + 0.5, y as f32 + 0.5) };
-        let beside = [1, -1, w.floor.w, -w.floor.w].into_iter().map(|k| (i as i32 + k) as usize).find(|j| w.floor.tiles[*j].open()).unwrap();
-        (w.player.x, w.player.y) = ((beside as i32 % w.floor.w) as f32 + 0.5, (beside as i32 / w.floor.w) as f32 + 0.5);
-        h.same(&w, "before a door");
-        let shut = h.last;
-        for (x, y) in w.floor.doors[d].tiles() { let i = w.floor.idx(x as f32 + 0.5, y as f32 + 0.5); w.floor.flags[i] &= !OPAQUE; }
-        assert!(!h.same(&w, "the door open"), "a door changes no room");
-        assert!(h.last != shut, "but one hears the next room through it");
+        // A generated passage can have a shut door at each end. Open every shut leaf
+        // in turn and check the cache on each change, including the first one that admits another room.
+        let mut heard = false;
+        for door in &w.floor.doors {
+            let at = (door.y * w.floor.w + door.x) as usize;
+            if w.floor.flags[at] & OPAQUE == 0 { continue; }
+            let step = if door.across { 1 } else { w.floor.w };
+            let Some(beside) = [step, -step].into_iter().map(|k| (at as i32 + k) as usize).find(|j| w.floor.tiles[*j].open() && w.floor.flags[*j] & OPAQUE == 0) else { continue };
+            (w.player.x, w.player.y) = ((beside as i32 % w.floor.w) as f32 + 0.5, (beside as i32 / w.floor.w) as f32 + 0.5);
+            h.same(&w, "before a door");
+            let shut = h.last;
+            for (x, y) in door.tiles() { w.floor.flags[(y * w.floor.w + x) as usize] &= !OPAQUE; }
+            assert!(!h.same(&w, "the door open"), "a door changes no room");
+            heard |= h.last != shut;
+        }
+        assert!(heard, "one hears the next room through an open door");
         // The land, and back below.
         let land = World::above(7, Delver::ALL[0]);
         assert!(h.same(&land, "the land") && h.same(&w, "below again"));

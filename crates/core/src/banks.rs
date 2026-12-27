@@ -17,7 +17,7 @@ impl Floor {
     }
     pub(crate) fn wash_and_wear(&mut self) {
         let was = self.ground.clone();
-        let built = |i: usize| self.tiles[i] == Tile::Wall && self.soil[i] == Soil::Built && self.ceil[i] < SKY && !crate::earth::walled(i as i32 % self.w, i as i32 / self.w);
+        let built = |i: usize| self.tiles[i] == Tile::Wall && self.soil[i] == Soil::Built && self.ceil[i] < SKY && !self.yard_wall(i as i32 % self.w, i as i32 / self.w);
         // Where people go in and out, and where water is, all stays as it lies.
         let kept = |i: usize| self.tiles[i] == Tile::Water || self.tiles[i].open() && self.soil[i] == Soil::Built;
         let mut by = vec![0f32; was.len()];

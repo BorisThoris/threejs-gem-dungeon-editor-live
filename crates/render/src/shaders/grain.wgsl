@@ -20,6 +20,8 @@ fn head(b: u32, k: u32) -> vec4u { return textureLoad(heads, texel(b * 4u + k), 
 
 /// How wide a leaf may be, in pixels of a picture 640 wide.
 const LEAF_WIDE: f32 = 4.0;
+/// `LASTS` in `tuning::season`.
+const PETAL_LASTS: i32 = 57;
 // The square for a grain at p facing n, `side` across in the world when seen square on, at most `most` pixels of the scene. `seed` picks its flicker when it burns.
 fn square(i: u32, p: vec3f, n: vec3f, side: f32, rgb: vec3f, glow_in: f32, burn: u32, gloss: u32, seed: f32, most: f32, leaf: u32) -> Mid {
     var o: Mid;
@@ -131,9 +133,11 @@ fn shines(rgb: vec3f, heat: f32) -> Hot {
     }
     let s = textureLoad(slots, texel(h0.y + j), 0);
     var rgb = vec3f(f32(s.w & 255u), f32((s.w >> 8u) & 255u), f32((s.w >> 16u) & 255u)) / 255.0;
-    var glow = f32(s.w >> 24u) / 255.0;
     var heat = 0u;
     var gloss = (s.z >> 24u) & 15u;
+    let thin = (s.y >> 31u) != 0u;
+    let blade = thin && gloss == 1u;
+    var glow = select(f32(s.w >> 24u) / 255.0, 0.0, blade);
     var holds = false;
     if (h0.w != 0xffffffffu) {
         let q = both.x;
@@ -150,7 +154,6 @@ fn shines(rgb: vec3f, heat: f32) -> Hot {
     let local = vec3f(f32(s.x & 65535u), f32(s.x >> 16u), f32(s.y & 65535u)) / 4096.0 - 8.0;
     let normal = (vec3f(f32(s.z & 255u), f32((s.z >> 8u) & 255u), f32((s.z >> 16u) & 255u)) - 127.0) / 127.0;
     let b = (h0.z + ((s.y >> 16u) & 0x7fffu)) * 3u;
-    let thin = (s.y >> 31u) != 0u;
     let r0 = textureLoad(bones, texel(b), 0);
     let r1 = textureLoad(bones, texel(b + 1u), 0);
     let r2 = textureLoad(bones, texel(b + 2u), 0);
@@ -172,18 +175,24 @@ fn shines(rgb: vec3f, heat: f32) -> Hot {
     if ((flags & 4u) != 0u && ((s.y >> 16u) & 0x7fffu) < (flags >> 24u)) { return o; }
     // What it does in the wind, and how deep snow lies on it: `sways_and_bears`.
     let sways = fract(bitcast<f32>(h3.z)); let snow = floor(bitcast<f32>(h3.z)) / 100.0;
-    // A leaf: thin, and it has the gloss of one, which a twig has not.
-    let blade = thin && ((s.z >> 24u) & 15u) == 1u;
     let needle = blade && (s.z >> 29u) == 7u;
+    let petal = thin && !blade && (s.z >> 29u) == 7u;
+    if (petal) {
+        // It is out for so many steps of an opening leaf, and its slot says at which it lets go.
+        let stays = i32(s.w >> 24u) + 1 - i32(flags >> 24u);
+        if ((flags >> 24u) == 0u || stays <= 0 || stays > PETAL_LASTS) { return o; }
+        glow = 0.0;
+    }
     var grown = 1.0;
     if (blade && (flags & 4u) == 0u && (flags >> 24u) != 0u) {
-        // Where its tree is in the year: each leaf comes, turns and lets go in its own time.
-        let year = f32((flags >> 24u) - 1u) / 127.0;
-        let whim = hash(vec2f(f32(j), 23.0));
-        if (year <= whim * 0.8 || year >= 1.3 + whim * 0.7) { return o; }
-        grown = clamp((year - whim * 0.8) * 5.0, 0.3, 1.0);
+        // The same lifetime that lets this leaf into the crown's shadow.
+        let age = (flags >> 24u) - 1u;
+        let opens = ((s.w >> 24u) & 15u) * 8u;
+        let falls = 128u + (s.w >> 28u) * 8u;
+        if (age <= opens || age >= falls) { return o; }
+        grown = clamp(f32(age - opens) * (5.0 / 127.0), 0.3, 1.0);
         // The green goes, and what was under it shows: gold where the leaf was pale, rust where it was dark.
-        let turned = clamp((year - 1.0 - whim * 0.6) * 6.0, 0.0, 1.0);
+        let turned = clamp(((f32(age) - 127.0) / f32(falls - 127u) - 0.25) * 2.0, 0.0, 1.0);
         rgb = mix(rgb, mix(vec3f(0.24, 0.10, 0.05), vec3f(0.90, 0.66, 0.18), smoothstep(0.1, 0.7, max(rgb.r, rgb.g))), floor(turned * 4.0) / 4.0);
     }
     if (sways > 0.0) {
@@ -195,7 +204,7 @@ fn shines(rgb: vec3f, heat: f32) -> Hot {
         rgb *= 1.0 - 0.2 * g.soak.x;
     }
     // It stays on what is level enough, more of it the more level, and a bough holds it better than a plank. It goes with the grain it lies on.
-    if (snow > 0.0 && !core && n.z > select(0.6, 0.3, sways > 0.0) && snow * n.z > 0.05 + 0.5 * hash(vec2f(f32(j), 7.0))) { rgb = vec3f(0.92, 0.94, 0.965); p.z += 0.06 * snow; }
+    if (snow > 0.0 && !core && n.z > select(0.6, 0.3, sways > 0.0) && snow * n.z > 0.3) { rgb = vec3f(0.92, 0.94, 0.965); p.z += 0.06 * snow; }
     if ((flags & 8u) != 0u) { rgb *= 0.2; }
     if (p.z > bitcast<f32>(h2.z)) { return o; }
     // It is turned to whoever looks, lamp in hand, so it would outshine the face.
@@ -257,7 +266,7 @@ fn shines(rgb: vec3f, heat: f32) -> Hot {
     let lean = min(1.18 / max(abs(dot(n, normalize(p - g.eye.xyz))), 0.5), 1.7);
     // From afar a trunk keeps more of its grains than its leaves do, and each is less wide. So are those of the boughs and twigs, though they
     // are no more: wood as wide as leaves are from there is a flat square among them.
-    let stem = select(1.0, 1.0 - f32((flags >> 20u) & 15u) / 30.0, !blade && !core);
+    let stem = select(1.0, 1.0 - f32((flags >> 20u) & 15u) / 30.0, !blade && !petal && !core);
     // A leaf or a twig that hangs before the eye does not fill it: it dwindles as it comes near, and one looks past it.
     if (thin && (flags & 4u) == 0u) {
         let near = smoothstep(0.4, 1.8, distance(p, g.eye.xyz));
@@ -267,7 +276,7 @@ fn shines(rgb: vec3f, heat: f32) -> Hot {
     let own_side = select(1.0, 1.18 / lean, thin) * grown * stem;
     // However few of them there are, one is no wider than this on the screen, but near.
     let most = select(1e4, LEAF_WIDE * g.size.x / 640.0 * max(1.0, 5.0 / distance(p, g.eye.xyz)), thin && (flags & 4u) == 0u);
-    var o2 = square(i, p, n, own_side * bitcast<f32>(h3.x) * select(1.0, 1.65, core) * select(1.0 + 0.25 * f32(s.z >> 29u), 1.0, needle), rgb, glow, burn, gloss, f32(j), most, select(select(0u, 1u, blade), 2u, needle));
+    var o2 = square(i, p, n, own_side * bitcast<f32>(h3.x) * select(1.0, 1.65, core) * select(1.0 + 0.25 * f32(s.z >> 29u), 1.0, needle || petal), rgb, glow, burn, gloss, f32(j), most, select(select(0u, 1u, blade), 2u, needle));
     // Under a lens a skin is what the lens says and nothing else.
     if (g.wet.x > 0.5 && h0.w != 0xffffffffu && (flags & 4u) == 0u) { o2.color.a = pack_marked(1.0, 0.0); }
     // What the player holds is in front of everything, walls too, but lit where it really is.

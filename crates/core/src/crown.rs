@@ -38,7 +38,7 @@ pub struct Crown {
     home: (f32, f32), went: Option<f32>, met: bool, spills: f32,
     /// The plates it is known to have lost.
     lost: [bool; Zone::COUNT],
-    /// For how long it has been dead.
+    /// For how long it has been dead. A negative value means nobody was here to receive the reward.
     down: f32,
 }
 crate::pack::pack!(Crown { by, to, fed, runs, dam, home, went, met, spills, lost, down });
@@ -122,9 +122,17 @@ impl World {
     /// It is down, and that was the last of them.
     pub(crate) fn crown_falls(&mut self, x: f32, y: f32) {
         self.arena = None;
+        self.emit(Ev::BossDead, x, y, 0.);
+        if self.sim.nobody {
+            if let Some(b) = &mut self.boss { (b.hp, b.warning, b.progress, b.crown.down) = (0, false, 0., -DT); }
+        } else {
+            self.crown_reward();
+        }
+    }
+
+    fn crown_reward(&mut self) {
         // Nothing takes back what has been won while it comes down.
         self.each(|w| { w.player.safe_until = w.player.safe_until.larger(w.time + FALLS + GAPES + 1.); });
-        self.emit(Ev::BossDead, x, y, 0.);
         self.player.gems += BOSS_REWARD;
         self.stats.taken += BOSS_REWARD;
         self.deed(Deed::Crowned);
@@ -182,6 +190,13 @@ impl World {
         // Drawn at every step, boss or none: the rest of a run is dealt from the same stream.
         let even = self.rng().chance(0.5);
         let Some(mut b) = self.boss.take() else { return };
+        if self.sim.nobody {
+            if let Some(m) = self.mobs.iter().find(|m| m.kind == MobKind::Crown) {
+                (b.hp, b.max, b.x, b.y) = (m.hp, m.max_hp, m.x, m.y);
+            }
+            self.boss = Some(b);
+            return;
+        }
         let mut mobs = std::mem::take(&mut self.mobs);
         if let Some(m) = mobs.iter_mut().find(|m| m.kind == MobKind::Crown && m.mode != Mode::Dead) {
             self.turns_to_quarry(m);
@@ -208,6 +223,11 @@ impl World {
                 }
             });
         } else {
+            if b.crown.down < 0. {
+                if !self.sim.wild { self.stats.kills += 1; }
+                self.crown_reward();
+                b.crown.down = 0.;
+            }
             // It comes down, and that is seen, and then it is won.
             (b.hp, b.warning, b.crown.down) = (0, false, b.crown.down + DT);
         }

@@ -8,6 +8,8 @@
 //!     capture lab   <folder> --do "at 9.5 8; to 9.5 4.5; hold; hit; shot armour"      (or --script FILE; every word it knows: `lab` below)
 //!                       [--lab-room cistern|oilstore|smithy|nest|kitchen|overgrown|rot|sluice|slagvault|vault|boss|..]   (one of the dungeon's own rooms, see `scene::Place`; says where everything in it is)
 //!
+//!                       [--two | --shaft | --breaks]      (a real first floor in front of its thin ground, which opens onto the second; two rooms with a hole between them, or the yard with one down to the first floor: `gem_core::links`)
+//!
 //!     capture list            (every room, biome, creature and thing there is a name for)
 //!     capture check --from CHECKOUT      (are its shaders right? no graphics card)
 //!     ... --from CHECKOUT     (its shaders and pictures instead of the ones built in: needs `--features look`)
@@ -33,6 +35,8 @@ use std::io::Write;
 mod look;
 #[path = "capture/scenes.rs"]
 mod scenes;
+#[path = "capture/room.rs"]
+mod room;
 
 struct Args(Vec<String>);
 impl Args {
@@ -63,9 +67,17 @@ fn opened(a: &Args) -> Game {
     if a.0.first().is_some_and(|c| c == "lab") {
         let seed = a.num("--seed", 5.) as u32;
         match a.get("--lab-room") {
+            // All of a floor as a run would have it, to stand anywhere in.
+            Some("floor") => { game.lab(seed); game.world = Some(gem_core::World::lab_on(gem_core::map::Floor::generate(seed, a.num("--depth", 1.) as u32, Default::default()))); told(game.world.as_ref().unwrap()); }
             Some(name) => { game.lab_place(seed, gem_core::scene::Place::named(name).unwrap_or_else(|| panic!("no room called {name}"))); told(game.world.as_ref().unwrap()); }
             None => game.lab(seed),
         }
+        // One place over another, with a hole between them.
+        if a.has("--two") { game.lab_with(World::lab_two(seed)); }
+        if a.has("--breaks") { game.lab_with(World::lab_breaks(seed)); }
+        if a.has("--shaft") { game.lab_with(World::lab_shaft(seed)); told(game.world.as_ref().unwrap()); }
+        // As if the place lay as deep as that floor: another bed of the hill.
+        if let Some(d) = a.get("--depth") { game.world.as_mut().unwrap().floor.depth = d.parse().unwrap(); }
         if let Some(class) = a.get("--delver").and_then(|n| n.parse::<usize>().ok()) {
             game.world.as_mut().unwrap().delver = Delver::ALL[class % Delver::ALL.len()];
         }
@@ -140,12 +152,16 @@ impl Studio {
         let ui = self.gfx.ui_size(self.game.settings.ui_scale);
         self.game.ui.drawn = self.gfx.drawn();
         let g = &self.gfx;
+        let was = self.game.world.as_ref().map(|w| w.floor.place);
         self.game.frame(dt, &Hands { input, look: (0., 0.), press, device: self.device, ui, to_ui: &|x, y, h| g.to_ui(x, y, h), key_name: &keys::name });
         if !self.hud { self.game.out.quads.clear(); }
         let game = start.elapsed().as_secs_f32() * 1000.;
         (self.gfx.lens, self.gfx.shown) = (self.game.lens(), self.game.shown());
-        self.gfx.frame(self.game.world.as_ref(), self.game.view, self.game.alpha, dt, &self.game.events, &self.game.out, &self.game.settings).expect("a frame");
-        (start.elapsed().as_secs_f32() * 1000., game)
+        self.gfx.frame_all(self.game.world.as_mut(), self.game.view, self.game.alpha, dt, &self.game.events, &self.game.out, &self.game.settings).expect("a frame");
+        let all = start.elapsed().as_secs_f32() * 1000.;
+        // The first picture of another place is the longest there is.
+        if let Some(w) = self.game.world.as_ref().filter(|w| was.is_some_and(|p| p != w.floor.place)) { println!("floor {} in {all:.1} ms, {game:.1} of them the game's", w.depth); }
+        (all, game)
     }
 }
 
@@ -264,7 +280,7 @@ fn ready_shield(world: &mut gem_core::World, left: bool) {
 
 /// Does what a line of words says in the lab, and takes pictures of it.
 ///
-///     at X Y | to X Y (look there) | pitch P | wait S | hit | strike (and no longer than the blow itself) | charge S | guard-for S | draw (the pistol) | shoot | jump | low | jumpkick | kick | offhand | offhand-draw S | use | hold [awake] (the guards stand still from here on; awake, with what they hold up) | free
+///     at X Y | to X Y (look there) | pitch P | bridge west|below | wait S | hit | strike (and no longer than the blow itself) | charge S | guard-for S | draw (the pistol) | shoot | jump | low | jumpkick | kick | offhand | offhand-draw S | use | hold [awake] (the guards stand still from here on; awake, with what they hold up) | free
 ///     gear DULL [plates] [crack] (0 to 1 of every edge gone, a suit on, the glass gone) | wield Sword|Spear|Axe|Bow|Staff|.. | roll SEED DEPTH (reforge the weapon in hand) | heavy S | bench N (one armory action) | counterweight
 ///     shield [guards] (up, in the player's left hand and the lantern down; or in every guard's) | snap (the blade in hand is notched from end to end, and goes at the next knock on iron)
 ///     found WSword FROM TO X Y (a weapon on the floor there, or that much of its length, 0 to 1; `use` takes it up; Wallbow and Sinker too) | uses N (what hangs in that place of the belt) | lay (what is held, or worn, is laid down) | lay WEAPON (set the named weapon down) | strap WEAPON (bring it to its mount)
@@ -279,7 +295,7 @@ fn ready_shield(world: &mut gem_core::World, left: bool) {
 ///     quality N (0: it chooses for itself; 1 the finest .. 3 the coarsest step)
 ///     sharp N (0: it chooses for itself; 1 every pixel of the picture, 2 half as many each way, 3 a third, 4 as coarse as the art)
 ///     gas Damp X Y MUCH [EACH] (tilefuls let out into the air, so much to a tile)
-///     guard X Y [clad] [strike-at X Y] | beast Warden X Y (any kind) | till Kneel (until one of them does that, for 20 s at most) | asleep (all of them) | rubble X Y | clear (nobody) | strip LegL,ArmR,.. | pour Water X Y | spring X Y MUCH (water wells up there from now on, so many full cells a second) | sink X Y W H DEEP (that much of the floor lies so much lower) | jar Venom X Y (Balm, Void) | made SEED still (on a real floor from here on, in the first such room) | coat (poison on the blade) | ill N [me] (so much poison in everybody who can have it, 0 to 1, or in you) | light X Y | wisp X Y (cold: what is wet under it freezes) | blade (fire on it) | pond X Y (standing water, three tiles across) | ether (no powder, a full purse)
+///     guard X Y [clad] [strike-at X Y] | beast Warden X Y (any kind) | till Kneel (until one of them does that, for 20 s at most) | asleep (all of them) | rubble X Y | clear (nobody) | strip LegL,ArmR,.. | pour Water X Y [MUCH] | spring X Y MUCH (water wells up there from now on, so many full cells a second) | sink X Y W H DEEP (that much of the floor lies so much lower) | jar Venom X Y (Balm, Void) | made SEED still (on a real floor from here on, in the first such room) | coat (poison on the blade) | ill N [me] (so much poison in everybody who can have it, 0 to 1, or in you) | light X Y | wisp X Y (cold: what is wet under it freezes) | blade (fire on it) | pond X Y (standing water, three tiles across) | ether (no powder, a full purse)
 ///     known (every room is on the map) | door SEED Timber (on a real floor from here on, before a door of that biome) | bomb X Y | pillar X Y | give X Y (that pillar goes) | gives N (so many ahead, the nearest first) | cap X Y (full of spores) | weak SEED (on a real floor from here on, with nobody in it, before its first cracked wall) | hall SEED Library|Court|.. (a real floor from here on, just inside its first room of that purpose or shape)
 ///     walls Stone 1 (the lab's room from here on, with a wall of that biome so many tiles thick across it, at x 7) | blocks X Y FROM TO (out of that tile of it, between two heights)
 ///     cage SEED Iron|Wood|Ice (on a real floor from here on, before an alcove behind bars of that; says where they and the pan are)
@@ -293,9 +309,11 @@ fn ready_shield(world: &mut gem_core::World, left: bool) {
 ///     house N (the place above from here on, and the house there with N stuffs known)
 ///     crown SEED (the Crown Chamber from here on) | last (one more blow is the end of anybody) | unhang Heart,ArmL,.. (what the Crown wears over that is shot off)
 ///     open (the nearest gate, in a room that has one) | hollow X Y R (the floor goes down there) | lamp X Y WX WY (and the cleat on a wall that holds it) | post X Y | boards X Y | plate X Y [bell|blade|pipe] (with a bow, or a lamp over it, or a bell, or a blade on a beam)
+///     loads Bomb|Bile|Stone (what every wall bow has in it)
+///     works SEED Grate|Hatch|Cart (on a real floor from here on, a few steps from the first of those) | lets (the nearest of them goes, as by hand)
 ///     roll NAME (films from here on) | rest (stops filming, for setting up; `roll` goes on with the same film)
 ///     hem SEED DEPTH Moss Bone (on a real floor from here on, before the broadest border of those two that it has)
-///     move X Y to X Y P S (walks and turns there in S seconds, P the pitch) | panel [off] | lens Stuff|Zone|Heat|Bonds|Worn|Hangs|Carries|Wet|Owner|Load|Off | shot NAME
+///     move X Y to X Y P S (walks and turns there in S seconds, P the pitch) | panel [off] | lens Stuff|Zone|Heat|Bonds|Worn|Hangs|Carries|Wet|Owner|Load|Off | shot NAME | plan NAME (the live room as SVG)
 ///     cost N [1] (what a picture from here costs the card and the processor, over N readings; with 1, all of them one by one)
 ///     page Paint|SetDown|Harm|Why|Bank|Scene|Cost [ROW TO] (the workbench, and one row of it turned to this; an underscore is a space) | do (what the page does, where you look) | back | stop | go (the lab's clock) | bring (the scene last kept, out of its line of text)
 ///     slow (the clock runs 4 times slower, then 16, then as in life)
@@ -304,7 +322,7 @@ fn ready_shield(world: &mut gem_core::World, left: bool) {
 ///     ground Moss N (from here on in the Nth plain room of that biome, off real floors) | chunk SEED DEPTH ROOM, or X0 Y0 X1 Y1 (that much of a real floor and nothing else; tiles, the last one in) | landing SEED DEPTH (the landing over that floor)
 ///     show Warden|Table|.. (alone in the Assay Room, before you; an underscore is a space) | bank Iron edge 9 (that number of the bank, in this lab only)
 ///     gems N (that many in the purse: a Warden on its rounds knocks once for each, 2.2 s later)
-///     glade|grove|above SEED [DIVES] (a clearing, the same with trees, the whole land; after so many times below, when the light blinds for a moment) | wood SEED N (the clearing with N trees in rows, every look of every kind) | trees N (how many grains all trees in sight may come to; 0 as always) | sky HOUR CLOUD RAIN SNOW MIST WIND WARM (from here on) | night Quiet|Falling|Red|Lights|Lanterns | lies SOAKED SNOW | thaw SOAKED SNOW ONCE (so deep now, and so deep it was) | year Y (0 the middle of spring, 1 summer, 2 autumn, 3 winter) | warms X Y R (ground that is warm from below) | bolt X Y | chip X Y (a blow on the thing nearest to there) | fell X Y A (the tree nearest to there, that way)
+///     glade|grove|above SEED [DIVES] [breaks] (a clearing, the same with trees, the whole land; after so many times below, when the light blinds for a moment) | wood SEED N (the clearing with N trees in rows, every look of every kind) | trees N (how many grains all trees in sight may come to; 0 as always) | sky HOUR CLOUD RAIN SNOW MIST WIND WARM (from here on) | night Quiet|Falling|Red|Lights|Lanterns | lies SOAKED SNOW | thaw SOAKED SNOW ONCE (so deep now, and so deep it was) | year Y (0 the middle of spring, 1 summer, 2 autumn, 3 winter) | warms X Y R (ground that is warm from below) | bolt X Y | chip X Y (a blow on the thing nearest to there) | fell X Y A (the tree nearest to there, that way)
 ///     dark (every light there is goes out, the lantern too)
 ///     pair SEED (on a real first floor from here on, beside the two who talk) | line N (until somebody is in the middle of the Nth line from now, for 90 s at most)
 ///     goods gem|key|charges|NUMBER X Y H (a loose thing let go that high over the floor; a number is that item)
@@ -336,6 +354,20 @@ fn lab(s: &mut Studio, dir: &str, text: &str) {
             "at" => world.lab_stand(n(1), n(2)),
             "to" => s.game.view.yaw = (n(2) - world.player.y).atan2(n(1) - world.player.x),
             "pitch" => s.game.view.pitch = n(1),
+            "bridge" => {
+                assert!(world.floor.is_land(), "a bridge view needs the land");
+                let cut = gem_core::ravine::Cut::new(world.seed);
+                let (x, y) = cut.run[2];
+                let (px, py) = match w.get(1).copied() {
+                    Some("west") => (x - 2.6, y - 0.4),
+                    Some("below") => cut.run[3],
+                    _ => panic!("bridge west or bridge below"),
+                };
+                world.lab_stand(px, py);
+                s.game.view.yaw = (y - py).atan2(x - px);
+                s.game.view.pitch = (cut.high - world.player.z - gem_core::tuning::EYE_H).atan2((x - px).hypot(y - py));
+                println!("bridge at {x},{y}, west/below view at {px},{py}");
+            }
             "wait" => secs = n(1),
             "stride" => {
                 (input.mx, input.my, secs) = (n(1), n(2), n(3));
@@ -501,6 +533,7 @@ fn lab(s: &mut Studio, dir: &str, text: &str) {
             "found" => { let f = *gem_matter::Figure::ALL.iter().find(|f| format!("{f:?}") == w[1]).expect("a figure"); world.lab_found(f, (n(2), n(3)), n(4), n(5)); }
             "gland" => { let f = *gem_matter::Figure::ALL.iter().find(|f| format!("{f:?}") == w[1]).expect("a figure"); assert!(world.lab_gland(f, n(2), n(3)) > 0, "{f:?} has none"); }
             "strip" => { let of: Vec<_> = gem_matter::Zone::ALL.into_iter().filter(|z| w[1].split(',').any(|n| n == format!("{z:?}"))).collect(); for m in &mut world.mobs { m.strip(&of); } }
+            "pour" if w.len() > 4 => world.lab_strew(stuff(1), n(2), n(3), n(4)),
             "pour" => world.lab_pour(stuff(1), n(2), n(3)),
             "spring" => world.lab_spring(n(1), n(2), n(3)),
             "sink" => world.lab_pit(n(1) as i32, n(2) as i32, n(3) as i32, n(4) as i32, n(5)),
@@ -540,6 +573,17 @@ fn lab(s: &mut Studio, dir: &str, text: &str) {
             "post" => { world.lab_rest(gem_core::map::ThingKind::Post, n(1), n(2)); }
             "boards" => { world.lab_rest(gem_core::map::ThingKind::Boards, n(1), n(2)); }
             "plate" => { let i = world.floor.add_thing(gem_core::map::ThingKind::Dart, n(1), n(2), 0).id; assert!(match w.get(3) { Some(&"bell") => world.chime_for(i), Some(&"blade") => world.blade_for(i), Some(&"pipe") => world.pipe_for(i, gem_matter::Stuff::Oil), _ => world.machine_for(i) }, "no wall for that"); }
+            "loads" => { let v = match w[1] { "Bomb" => gem_core::casts::POWDER, "Bile" => gem_core::casts::BILE, _ => gem_core::casts::STONE }; for t in world.floor.things.iter_mut().filter(|t| t.kind == gem_core::map::ThingKind::Wallbow) { t.v = v; } }
+            "works" => { let kind = match w[2] { "Grate" => gem_core::map::ThingKind::Grate, "Hatch" => gem_core::map::ThingKind::Hatch, _ => gem_core::map::ThingKind::Cart }; *world = gem_core::World::lab_with(n(1) as u32, kind).0; s.game.view.yaw = world.player.face; }
+            "lets" => {
+                use gem_core::map::ThingKind::*;
+                let (x, y) = (world.player.x, world.player.y);
+                let far = |t: &gem_core::map::Thing| (t.x - x).hypot(t.y - y);
+                let f = &world.floor.things;
+                let by = |t: &&gem_core::map::Thing| !t.gone && (t.kind == Cart || t.kind == Cleat && world.grate_at(t.id).is_some() || t.kind == Lever && world.pull_ends(t.id).is_some_and(|e| f[e].kind == Hatch));
+                let i = f.iter().filter(by).min_by(|a, b| far(a).total_cmp(&far(b))).expect("something to let go").id;
+                world.lab_use(i);
+            }
             "door" => { let b = [gem_core::map::Biome::Timber, gem_core::map::Biome::Stone, gem_core::map::Biome::Moss, gem_core::map::Biome::Cistern, gem_core::map::Biome::Ember, gem_core::map::Biome::Bone]; *world = gem_core::World::lab_door(n(1) as u32, *b.iter().find(|b| format!("{b:?}") == w[2]).expect("a biome")); s.game.view.yaw = world.player.face; }
             // An old hand, who has found out all there is.
             "learnt" => s.game.records.learnt = gem_core::learn::Learnt::everything(),
@@ -645,7 +689,11 @@ fn lab(s: &mut Studio, dir: &str, text: &str) {
             "glade" | "grove" | "above" => {
                 *world = match w[0] { "glade" => gem_core::World::lab_glade(n(1) as u32, Default::default()), "grove" => gem_core::World::lab_grove(n(1) as u32, Default::default()), _ => gem_core::World::lab_land(n(1) as u32) };
                 s.game.view.yaw = world.player.face;
-                if w.len() > 2 { world.ways.dives = n(2) as u32; }
+                if w.len() > 2 && w[2] != "breaks" { world.ways.dives = n(2) as u32; }
+                if w[0] == "above" && w.contains(&"breaks") {
+                    world.set_breaks(true);
+                    println!("Openings: {:?}", world.links().holes);
+                }
                 println!("{} things, begins at {:?}", world.floor.things.len(), world.floor.start);
             }
             "wood" => {
@@ -656,6 +704,7 @@ fn lab(s: &mut Studio, dir: &str, text: &str) {
             "sky" => world.sky.fix(Some(gem_core::sky::Weather { hour: n(1), cloud: n(2), rain: n(3), snow: n(4), mist: n(5), wind: n(6), warm: n(7) })),
             "warms" => world.sky_warms(n(1), n(2), n(3)),
             "hour" => world.sky.wait_till(n(1)),
+            "moon" => world.lab_moon(n(1)),
             "night" => world.sky.night_fixed = Some(*gem_core::nights::Night::ALL.iter().find(|k| format!("{k:?}") == w[1]).expect("Quiet, Falling, Red, Lights or Lanterns")),
             "lies" => world.lab_snow(n(1), n(2), n(2)),
             "ice" => world.lab_ice(n(1)),
@@ -737,6 +786,7 @@ fn lab(s: &mut Studio, dir: &str, text: &str) {
                 cpu.sort_by(f32::total_cmp);
                 println!("cost: cpu median {:.3} ms, slowest tenth from {:.3} ms, slowest {:.3} ms, of {} frames", cpu[cpu.len() / 2], cpu[cpu.len() * 9 / 10], cpu[cpu.len() - 1], cpu.len());
             }
+            "plan" => room::save(world, &format!("{dir}/{}.svg", w[1])).unwrap(),
             "pointer" => {
                 let p = Press { pointer: Some((n(2), n(3))), down_now: w[1] == "down", held: matches!(w[1], "down" | "move"), up_now: w[1] == "up", ..Default::default() };
                 s.play(1. / 60., p, input);

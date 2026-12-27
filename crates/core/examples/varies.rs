@@ -16,7 +16,25 @@ fn together(a: &[f32], b: &[f32]) -> f32 {
     for (x, y) in a.iter().zip(b) { let (x, y) = (x - ma, y - mb); ab += x * y; aa += x * x; bb += y * y; }
     ab / (aa * bb).sqrt().max(1e-9)
 }
-struct Seen { has: BTreeSet<String>, names: Vec<&'static str>, n: BTreeMap<&'static str, f32>, way: String }
+struct Seen { has: BTreeSet<String>, names: Vec<&'static str>, n: BTreeMap<&'static str, f32>, way: String, /// Of every plain room, what one would tell of it.
+    told: Vec<String> }
+
+/// What somebody would say of a room who has been in it: its shape, what much of it is full of, and whether there is water, or rock standing in
+/// the middle. Two rooms of which one says the same are the same room, however the tiles lie.
+fn told(f: &Floor, r: &Room) -> String {
+    let mut n: BTreeMap<String, u32> = BTreeMap::new();
+    for t in f.things.iter().filter(|t| t.room == r.id && !matches!(t.kind, ThingKind::Torch | ThingKind::Banner | ThingKind::Web | ThingKind::Rubble | ThingKind::Vein)) { *n.entry(format!("{:?}", t.kind)).or_default() += 1; }
+    let wet = (0..f.tiles.len()).filter(|&i| f.room_at[i] == r.id as i16 && f.tiles[i] == Tile::Water).count();
+    // Rock that nobody gets to from outside the room.
+    let shut = |x: i32, y: i32| !f.tiles[(y * f.w + x) as usize].open();
+    let mut seen: BTreeSet<(i32, i32)> = BTreeSet::new();
+    let edge = |x: i32, y: i32| x <= r.x || y <= r.y || x >= r.x + r.w - 1 || y >= r.y + r.h - 1;
+    let mut q: Vec<(i32, i32)> = (r.y - 1..=r.y + r.h).flat_map(|y| (r.x - 1..=r.x + r.w).map(move |x| (x, y))).filter(|&(x, y)| edge(x, y) && shut(x, y)).collect();
+    seen.extend(&q);
+    while let Some((x, y)) = q.pop() { for (a, b) in [(x + 1, y), (x - 1, y), (x, y + 1), (x, y - 1)] { if !edge(a, b) && shut(a, b) && seen.insert((a, b)) { q.push((a, b)); } } }
+    let core = (r.y..r.y + r.h).flat_map(|y| (r.x..r.x + r.w).map(move |x| (x, y))).filter(|&(x, y)| shut(x, y) && !seen.contains(&(x, y))).count();
+    format!("{:?}{}{} {}", f.site(r.id).shape, if wet > 8 { " wet" } else { "" }, if core > 3 { " rock" } else { "" }, n.iter().filter(|k| *k.1 > 3).map(|k| k.0.as_str()).collect::<Vec<_>>().join(" "))
+}
 
 fn look(f: &Floor) -> Seen {
     let m = measure(f);
@@ -64,7 +82,7 @@ fn look(f: &Floor) -> Seen {
         ("highest roof", open.iter().map(|&i| f.ceil[i] - f.ground[i]).fold(0., f32::max)), ("lowest ground", open.iter().map(|&i| f.ground[i]).fold(0., f32::min)),
         ("beings", f.spawns.len() as f32), ("kinds of beings", f.spawns.iter().map(|s| s.kind as u8).collect::<BTreeSet<_>>().len() as f32),
         ("things", f.things.len() as f32), ("made rooms", f.made.len() as f32)] { n.insert(k, v); }
-    Seen { has, names: f.rooms.iter().map(|r| r.name).collect(), n, way: way.join(" ") }
+    Seen { has, names: f.rooms.iter().map(|r| r.name).collect(), n, way: way.join(" "), told: f.rooms.iter().filter(|r| r.kind == RoomKind::Normal).map(|r| told(f, r)).collect() }
 }
 
 fn main() {
@@ -97,6 +115,13 @@ fn main() {
         let of = |r: &[(u32, [Seen; 3])]| r.iter().map(|r| r.1[d].way.as_str()).collect::<BTreeSet<_>>().len();
         let tens: Vec<usize> = runs.chunks_exact(10).map(of).collect();
         println!("depth {}: {:.1} of 10, {} of {many}", d + 1, tens.iter().sum::<usize>() as f32 / tens.len().max(1) as f32, of(&runs));
+    }
+    println!("\n== plain rooms of which one would say something else, in ten runs, on the average, and in all of them");
+    for d in 0..3 {
+        let of = |r: &[(u32, [Seen; 3])]| r.iter().flat_map(|r| &r.1[d].told).collect::<BTreeSet<_>>().len();
+        let tens: Vec<usize> = runs.chunks_exact(10).map(of).collect();
+        let all = runs.iter().map(|r| r.1[d].told.len()).sum::<usize>();
+        println!("depth {}: {:.1} of {:.1}, {} of {all}", d + 1, tens.iter().sum::<usize>() as f32 / tens.len().max(1) as f32, all as f32 * 10. / many as f32, of(&runs));
     }
     // Everybody plays the runs in another order, so any stretch of them will do.
     println!("\n== how many of a hundred rooms, and of all that is there, are new in the nth run");

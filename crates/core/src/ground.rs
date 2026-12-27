@@ -72,11 +72,12 @@ pub(crate) fn holes(f: &Floor, walk: &mut [bool], thru: &mut [bool]) {
     for t in f.things.iter().filter(|t| open(t)) { let i = f.idx(t.x, t.y); (walk[i], thru[i]) = (true, true); }
 }
 /// What can be picked up, and so is worth finding again.
-fn portable(k: ThingKind) -> bool { matches!(k, ThingKind::Gem | ThingKind::Drop | ThingKind::Charges | ThingKind::Key | ThingKind::Slip | ThingKind::Satchel) }
+pub(crate) fn portable(k: ThingKind) -> bool { matches!(k, ThingKind::Gem | ThingKind::Drop | ThingKind::Charges | ThingKind::Key | ThingKind::Slip | ThingKind::Satchel) }
 
 /// Puts thin ground on a floor that is drawn: small patches out of the way, one after another, each only where everything can
 /// still be walked to with all of it gone, and none where something `lies` already: it would go under that with nobody there.
-fn patches(f: &Floor, lies: impl Iterator<Item = usize>, rng: &mut Rng) -> Vec<Vec<usize>> {
+/// `under`: if there are any, only where all of it is over one, and where the fall is lowest.
+fn patches(f: &Floor, lies: impl Iterator<Item = usize>, under: Option<&[Option<(f32, f32)>]>, rng: &mut Rng) -> Vec<Vec<usize>> {
     let id = |x: i32, y: i32| (y * f.w + x) as usize;
     let mut taken = vec![false; f.tiles.len()];
     for t in f.things.iter().filter(|t| !t.gone) { taken[f.idx(t.x, t.y)] = true; }
@@ -89,6 +90,10 @@ fn patches(f: &Floor, lies: impl Iterator<Item = usize>, rng: &mut Rng) -> Vec<V
             && (f.start.0 - *x as f32).hypotenuse(f.start.1 - *y as f32) > FROM_START
     }).collect();
     rng.shuffle(&mut at);
+    if let Some(u) = under {
+        at.retain(|p| u[id(p.0, p.1)].is_some());
+        at.sort_by(|a, b| { let far = |p: &(i32, i32)| u[id(p.0, p.1)].map_or(0., |u| u.1); far(a).against(&far(b)) });
+    }
     let walked = |gone: &[Vec<usize>]| {
         let mut g = f.clone();
         for i in gone.iter().flatten() { g.flags[*i] |= SOLID; }
@@ -104,7 +109,8 @@ fn patches(f: &Floor, lies: impl Iterator<Item = usize>, rng: &mut Rng) -> Vec<V
         let all: Vec<(i32, i32)> = (0..h).flat_map(|b| (0..w).map(move |a| (x + a, y + b))).collect();
         // Level, with nothing on it, and not on a threshold.
         let ground = f.ground[id(x, y)];
-        if !all.iter().all(|p| plain(p.0, p.1, room) && !taken[id(p.0, p.1)] && f.ground[id(p.0, p.1)] == ground) { continue; }
+        if under.is_some_and(|u| all.iter().any(|p| !plain(p.0, p.1, room) || u[id(p.0, p.1)].is_none())) { continue; }
+        if !all.iter().all(|p| plain(p.0, p.1, room) && f.lining_at(id(p.0, p.1)).is_none() && !taken[id(p.0, p.1)] && f.ground[id(p.0, p.1)] == ground) { continue; }
         if (-2..h + 2).any(|b| (-2..w + 2).any(|a| { let (p, q) = (x + a, y + b); p >= 0 && q >= 0 && p < f.w && q < f.h && f.door_at[id(p, q)] >= 0 })) { continue; }
         tries += 1;
         out.push(all.iter().map(|p| id(p.0, p.1)).collect());
@@ -117,10 +123,10 @@ fn patches(f: &Floor, lies: impl Iterator<Item = usize>, rng: &mut Rng) -> Vec<V
 }
 
 impl World {
-    pub(crate) fn ground_lay(&mut self) {
+    pub(crate) fn ground_lay(&mut self, hollows: &[Option<(f32, f32)>]) {
         if self.depth == 0 || self.depth >= FLOORS || self.floor.depth != self.depth || self.sim.lab { return; }
         let mut rng = Rng::named(self.seed, &format!("ground{}", self.depth));
-        for (n, p) in patches(&self.floor, self.pools.cells.iter().map(|c| self.pools.tile_of(c.at)).chain(self.lost.iter().map(|l| self.floor.idx(l.at.0, l.at.1))), &mut rng).into_iter().enumerate() {
+        for (n, p) in patches(&self.floor, self.pools.cells.iter().map(|c| self.pools.tile_of(c.at)).chain(self.lost.iter().map(|l| self.floor.idx(l.at.0, l.at.1))), (!hollows.is_empty()).then_some(hollows), &mut rng).into_iter().enumerate() {
             let w = self.floor.w;
             let mid = |i: usize| ((i as i32 % w) as f32 + 0.5, (i as i32 / w) as f32 + 0.5);
             let room = self.floor.room_at[p[0]] as usize;
@@ -140,9 +146,11 @@ impl World {
             let turn = self.sim.beat.wrapping_add(t.id as u32);
             match t.state {
                 HOLE => if turn % 4 == 0 && self.ground_takes(i) { return; }
+                // Nobody is here, and what opens needs somebody to look at it: it hangs on until then.
+                GOING if self.breaks() && self.sim.nobody => {}
                 GOING => {
                     self.floor.things[i].t += DT;
-                    if self.floor.things[i].t >= 1. + WARNS { self.ground_gives(i); if self.ground_takes(i) { return; } }
+                    if self.floor.things[i].t >= 1. + WARNS { self.ground_gives(i); if !self.breaks() && self.ground_takes(i) { return; } }
                 }
                 _ => if turn % EVERY == 0 {
                     let (tx, ty) = (t.x.floor() as i32, t.y.floor() as i32);
@@ -164,11 +172,13 @@ impl World {
         let now = if far >= 1. { GOING } else if far >= cracks { CRACKED } else { 0 };
         if now == t.state { return; }
         t.state = now;
+        // Whoever is below hears it coming.
+        if now == GOING { self.below_wakes(); }
         self.sim.dirty = true;
         self.emit(Ev::GroundCracks, x, y, far);
         self.noise(x, y, noise::HIT, true);
         self.draws_below(false);
-        self.each(|w| { if (w.player.x - x).hypotenuse(w.player.y - y) < 1.2 { w.say(if now == GOING { "The floor is going." } else { "The floor cracks under you. There is nothing below it." }); } });
+        self.each(|w| { if (w.player.x - x).hypotenuse(w.player.y - y) < 1.2 { w.say(if now == GOING { "The floor is going." } else if w.breaks() { "The floor cracks under you. There is a room under it." } else { "The floor cracks under you. There is nothing below it." }); } });
     }
     /// Something struck the floor here, as hard as `force`: 1 breaks a slab that nothing has touched.
     pub(crate) fn ground_struck(&mut self, x: f32, y: f32, force: f32) {
@@ -178,15 +188,17 @@ impl World {
     /// Something of so much weight came down on it, as fast as that.
     pub(crate) fn ground_landed(&mut self, x: f32, y: f32, weight: f32, speed: f32) { self.ground_struck(x, y, weight * (1. + speed) / bears(THICK, false) / AT_ONCE); }
     /// The same all round a place, and less further off.
-    pub(crate) fn ground_blown(&mut self, push: &crate::shove::Shove) {
+    pub(crate) fn ground_blown(&mut self, push: &crate::shove::Shove, only_thin: bool) {
         for i in 0..self.floor.things.len() {
             let t = &self.floor.things[i];
-            if t.kind == ThingKind::Slab && !t.gone && let Some(p) = push.on(t.x, t.y) { self.ground_worn(i, BLAST * p.hard); }
+            if t.kind == ThingKind::Slab && !t.gone && (!only_thin || !dug(t)) && let Some(p) = push.on(t.x, t.y) { self.ground_worn(i, BLAST * p.hard); }
         }
     }
     /// A blow aimed at the floor. Says whether it met thin ground.
     pub(crate) fn ground_hewn(&mut self, damage: i32, reach: f32) -> bool {
-        let Some((x, y)) = self.floor_ahead(reach) else { return false };
+        self.floor_ahead(reach).is_some_and(|(x, y)| self.ground_hewn_at(x, y, damage))
+    }
+    pub(crate) fn ground_hewn_at(&mut self, x: f32, y: f32, damage: i32) -> bool {
         let at = self.floor.idx(x, y);
         if !self.floor.things.iter().any(|t| t.kind == ThingKind::Slab && t.state < HOLE && !dug(t) && self.floor.idx(t.x, t.y) == at) { return false; }
         self.ground_struck(x, y, damage as f32 * BLOW);
@@ -197,11 +209,19 @@ impl World {
         (t.state, t.t) = (HOLE, 0.);
         let (x, y, patch) = (t.x, t.y, t.n);
         let at = self.floor.idx(x, y);
-        let deep = if self.over_the_gap() { crate::tuning::crown::GAP_DEEP } else { DEEP };
-        self.floor.sink(at, deep);
-        self.sim.dirty = true;
-        self.emit(Ev::GroundGives, x, y, 0.);
-        self.noise(x, y, ROOF_HEARD, true);
+        if self.breaks() && !self.over_the_gap() {
+            // From here on it is no thing any more, but a tile that is open, or lower.
+            let hollow = !dug(&self.floor.things[i]);
+            (self.floor.things[i].gone, self.floor.things[i].state) = (true, 0);
+            self.floor_opens(&[at], hollow);
+        } else {
+            let deep = if self.over_the_gap() { crate::tuning::crown::GAP_DEEP } else { DEEP };
+            self.floor.walls.paving_forget(at, false);
+            self.floor.sink(at, deep);
+            self.sim.dirty = true;
+            self.emit(Ev::GroundGives, x, y, 0.);
+            self.noise(x, y, ROOF_HEARD, true);
+        }
         // What it was joined to feels it.
         for k in 0..self.floor.things.len() {
             let t = &self.floor.things[k];

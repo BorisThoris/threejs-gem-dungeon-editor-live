@@ -2,17 +2,16 @@
 //! over the mission without moving any of it. The rooms of a wing hang together, are furnished for one life, and are cut to
 //! the measure that life needs; and somewhere two far parts of the house share a wall that is not as sound as it looks.
 
+use gem_matter::same::Same;
 use gem_matter::same::Alike;
-use super::halls::wants;
+use super::halls::{plan, wants};
 use super::mission::{Link, Mission, distances};
-use super::shapes::{Grid, stands};
+use super::shapes::{Grid, is_wall, is_wet, stands};
 use crate::map::{Biome, RoomKind};
 use crate::place::{House, Purpose, Shape, Wing};
 use crate::rng::Rng;
+use crate::tuning::{secrets::BY_WATER, shapes::*};
 use Purpose::*;
-
-/// How many floors are only dug, and nobody's house.
-const DUG: f32 = 0.2;
 
 /// The great room's purpose, and what the wings may be.
 fn of(h: House) -> (Purpose, &'static [Purpose]) {
@@ -40,8 +39,9 @@ fn beside(p: Purpose) -> [Purpose; 3] {
 }
 
 /// Says which house this is and which rooms are its heart and its wings.
-pub fn raise(m: &mut Mission, rng: &mut Rng) {
-    if rng.chance(DUG) { return; }
+/// `dug`: how likely it is that this is only dug, and nobody's house.
+pub fn raise(m: &mut Mission, dug: f32, rng: &mut Rng) {
+    if rng.chance(dug) { return; }
     m.house = *rng.pick(&[House::Fortress, House::Fortress, House::Temple, House::Palace, House::Prison, House::College]);
     let (great, choice) = of(m.house);
     let plain = |m: &Mission, i: usize| m.nodes[i].kind == RoomKind::Normal && m.nodes[i].site.purpose == Any;
@@ -122,6 +122,45 @@ pub fn porch(rng: &mut Rng, h: House, most: (i32, i32)) -> Option<Grid> {
     g.whole().then_some(g)
 }
 
+/// The walls such a room may have beside four straight ones, the likelier the oftener it is named.
+fn walls(p: Purpose) -> &'static [Shape] {
+    use Shape::*;
+    match p {
+        Barracks => &[Ell, Ell, Chamber, Cross],
+        Armoury => &[Nested, Ell, Chamber, Round],
+        Refectory => &[Cross, Ell, Chamber, Chamber],
+        Library => &[Round, Nested, Ell, Cross],
+        Chapel => &[Cross, Cross, Round, Round, Chamber],
+        Throne => &[Chamber, Cross, Round],
+        Garden => &[Round, Chamber, Ell],
+        Stores => &[Ell, Nested, Cross, Chamber],
+        _ => &[],
+    }
+}
+/// A furnished room with the walls of another plan put round what is in it. What stood where there is rock now is gone, but the bunks along a
+/// wall go with the wall. Nothing if it would lose what it is for: its altar or seat, or too much of the rest.
+fn walled(rng: &mut Rng, g: &Grid, biome: Biome) -> Option<Grid> {
+    let shape = *rng.pick(walls(g.purpose));
+    let to = plan(rng, Grid::solid(g.name, shape, g.w, g.h), shape, biome)?;
+    let mut out = g.clone();
+    out.shape = shape;
+    for y in 1..g.h - 1 { for x in 1..g.w - 1 {
+        if !is_wall(to.at(x, y)) { continue; }
+        // Rock beside standing water is where crystal grows: a pond keeps its distance, or every garden would be a mine.
+        let r = BY_WATER as i32;
+        if (-r..=r).any(|b| (-r..=r).any(|a| (a as f32).hypotenuse(b as f32) < BY_WATER && is_wet(g.at(x + a, y + b)))) { return None; }
+        let c = g.at(x, y);
+        out.put(x, y, b'#');
+        if c != b'T' || g.purpose != Barracks { continue; }
+        let down = if y < g.h / 2 { 1 } else { -1 };
+        let foot = (1..g.h / 2).map(|k| y + k * down).find(|&y| !is_wall(to.at(x, y)));
+        if let Some(y) = foot.filter(|&y| out.at(x, y) == b'.') { out.put(x, y, c); }
+    } }
+    let held = |g: &Grid| g.c.iter().filter(|c| stands(**c)).count() as f32;
+    let seat = |g: &Grid| if matches!(g.purpose, Chapel | Throne) { g.count(b'S') } else { 0 };
+    (out.whole() && out.slots().len() >= SLOTS && seat(&out) == seat(g) && held(&out) >= held(g) * LEFT).then_some(out)
+}
+
 /// A room furnished for its purpose, or nothing if there is no room for that here. `eye`: somebody will be posted in the middle.
 pub fn fit(rng: &mut Rng, p: Purpose, biome: Biome, most: (i32, i32), eye: bool, used: &[&'static str]) -> Option<Grid> {
     let names: Vec<&'static str> = names(p).iter().copied().filter(|n| !used.contains(n)).collect();
@@ -130,11 +169,13 @@ pub fn fit(rng: &mut Rng, p: Purpose, biome: Biome, most: (i32, i32), eye: bool,
     // Worked out lying down: `w` is the long way.
     let (long, wide) = (most.0.larger(most.1), most.0.smaller(most.1));
     let (w, h) = ((long as f32 * rng.between(if big { 0.85 } else { 0.7 }, 1.)) as i32, (wide as f32 * rng.between(if big { 0.9 } else { 0.75 }, 1.)) as i32);
-    // Where a few people sleep need not be large.
-    let (w, h) = match p { Purpose::Haven => (w.clamp(10, 16), h.clamp(8, 11)), Purpose::Prison => (w.max(13), h.max(11)), _ => (w.max(13), h.max(10)) };
+    // A shelter on a narrow site wraps the bunks around one hearth. Leave
+    // an aisle behind each bunk instead of stretching it into a dormitory.
+    let shelter = p == Haven && h < 10;
+    let (w, h) = match p { Haven if shelter => (9, h.max(8)), Haven => (w.clamp(10, 16), h.clamp(8, 11)), Purpose::Prison => (w.max(13), h.max(11)), _ => (w.max(13), h.max(10)) };
     if w > long || h > wide { return None; }
     let name = *rng.pick(&names);
-    let shape = match p { _ if super::trades::dug(p) => Shape::Cave, Garden => Shape::Court, Throne => Shape::Hall, _ if w >= h * 2 => Shape::Gallery, _ if w * h > 340 => Shape::Hall, _ => Shape::Chamber };
+    let shape = match p { Haven if shelter => Shape::Cell, _ if super::trades::dug(p) => Shape::Cave, Garden => Shape::Court, Throne => Shape::Hall, _ if w >= h * 2 => Shape::Gallery, _ if w * h > 340 => Shape::Hall, _ => Shape::Chamber };
     let mut g = Grid::solid(name, shape, w, h);
     g.purpose = p;
     g.dig((1, 1, w - 2, h - 2));
@@ -219,6 +260,7 @@ pub fn fit(rng: &mut Rng, p: Purpose, biome: Biome, most: (i32, i32), eye: bool,
         Purpose::Haven if eye => return None,
         _ => if !super::trades::lay(rng, p, &mut g) { return None; },
     }
+    if !walls(p).is_empty() && rng.chance(WALLED) { if let Some(o) = (0..TRIES).find_map(|_| walled(rng, &g, biome)) { g = o; } }
     if eye {
         let at = (1..g.h - 1).flat_map(|y| (1..g.w - 1).map(move |x| (x, y))).filter(|&(x, y)| g.at(x, y) == b'.').min_by_key(|&(x, y)| (2 * x + 1 - g.w).abs() + (2 * y + 1 - g.h).abs())?;
         g.put(at.0, at.1, b'E');

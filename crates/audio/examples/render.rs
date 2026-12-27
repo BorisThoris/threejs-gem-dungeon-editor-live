@@ -118,6 +118,7 @@ fn main() {
         for on in [Stuff::Wood, Stuff::Iron, Stuff::Stone] { variants.push((format!("lid_{on:?}"), Ev::Chest, Touch { on, by: Stuff::Iron, size: 0.5, force: 0.5, ..Touch::default() }.pack(), 1, 1.)); }
         for (on, by) in [(Stuff::Stone, Stuff::Stone), (Stuff::Stone, Stuff::Wood), (Stuff::Iron, Stuff::Stone), (Stuff::Wood, Stuff::Wood)] { variants.push((format!("drag_{by:?}_on_{on:?}"), Ev::PieceDown, Touch { on, by, state: State::Dragged, size: 0.7, force: 0.3, ..Touch::default() }.pack(), 1, 1.)); }
         for (w, ev) in [("golem", Ev::Grind), ("clockwork", Ev::Ratchet), ("slime", Ev::Slosh), ("cinder", Ev::Seethe)] { for n in 0..5 { variants.push((format!("{w}_{n}"), ev, n as f32, 1, 1.)); } }
+        for n in [0.2, 0.6, 1.] { variants.push((format!("iron_hums_{n}"), Ev::IronHums, n, 1, 1.)); }
         for n in [5., 40., 300.] { variants.push((format!("arc_{n}"), Ev::Arc, n, 1, 1.)); }
         for i in 0..=6 { variants.push((format!("gem_alarm{i}"), Ev::Gem, 1., 1, i as f32)); }
         for (name, ev, n, biome, alarm) in variants {

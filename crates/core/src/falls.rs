@@ -62,6 +62,8 @@ impl World {
     /// Moves a creature along the grid from the height it is at. `careful`: not over an edge. What stands on roots stays where it is, whoever pushes.
     pub(crate) fn mob_slides(&self, m: &mut Mob, dx: f32, dy: f32, r: f32, careful: bool) -> bool {
         if m.rooted() { return false; }
+        let k = self.mire_slows(m);
+        let (dx, dy) = (dx * k, dy * k);
         let hit;
         (m.x, m.y, hit) = nav::slide_at(&self.floor, m.feet_at(), dx, dy, r, HEAD, &self.sim.walk, careful && !m.flies());
         hit
@@ -167,6 +169,12 @@ impl World {
     pub(crate) fn mob_falls(&mut self, m: &mut Mob) {
         m.pz = m.z;
         let ground = self.floor.bears(m.x, m.y, m.z);
+        // A bat already chose its altitude against the stone. A change of ground must not carry it through the roof.
+        if m.kind == MobKind::Bats && m.v >= 1. && !m.gone {
+            m.h += m.z - ground;
+            (m.z, m.vz, m.stood) = (ground, 0., (m.x, m.y));
+            return;
+        }
         if !self.floor.tall || (m.x - m.stood.0).hypotenuse(m.y - m.stood.1) > SET_DOWN { (m.z, m.vz, m.stood) = (ground, 0., (m.x, m.y)); return; }
         m.stood = (m.x, m.y);
         if m.gone { (m.z, m.vz) = (ground, 0.); return; }
