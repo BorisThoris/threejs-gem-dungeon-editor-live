@@ -21,7 +21,7 @@ impl World {
     pub(crate) fn stands_village_bell(&mut self) {
         if !self.has_village_festival() || self.floor.things.iter().any(is_bell) { return; }
         let f = &self.floor;
-        let Some(stair) = f.things.iter().find(|t| t.kind == ThingKind::Stairs && t.n == 2 && !t.gone) else { return };
+        let stair = f.things.iter().find(|t| t.kind == ThingKind::Stairs && t.n == 2);
         let (sx, sy) = crate::house::LODGE_DOOR;
         let room = crate::land::Spot::Village as usize;
         let reached = f.steps((sx as f32 + 0.5, sy as f32 + 0.5));
@@ -38,7 +38,7 @@ impl World {
                         || f.tiles[front] != Tile::Floor || f.flags[front] & SOLID != 0 || reached[front] == u16::MAX
                     { continue; }
                     let (px, py) = (cx - dx as f32 * BELL_REST, cy - dy as f32 * BELL_REST);
-                    if (px - stair.x).abs().larger((py - stair.y).abs()) < BELL_STAIR_CLEAR
+                    if stair.is_some_and(|t| (px - t.x).abs().larger((py - t.y).abs()) < BELL_STAIR_CLEAR)
                         || f.things.iter().any(|t| !t.gone && (t.x - px).hypotenuse(t.y - py) < BELL_CLEAR)
                     { continue; }
                     let score = (reached[here], y, x, dir);
@@ -49,6 +49,15 @@ impl World {
         let Some(((_, _, _, dir), x, y)) = best else { return };
         let bell = self.floor.add_thing(ThingKind::Chime, x, y, room);
         (bell.n, bell.face) = (BELL, dir as f32 * std::f32::consts::FRAC_PI_2);
+    }
+
+    /// The yard may have been left before the deed. Add the bell to its existing wall without rebuilding the yard.
+    pub(crate) fn wakes_village_bell(&mut self) {
+        let next = self.floor.things.len();
+        self.stands_village_bell();
+        if let Some(t) = self.floor.things.get(next) {
+            self.building.rests.push(crate::support::wall_load(&self.floor, t));
+        }
     }
 
     pub fn village_bell_at(&self) -> Option<(f32, f32)> {
@@ -105,14 +114,19 @@ mod tests {
     }
 
     fn ring(w: &mut World) {
-        let t = w.floor.things.iter().find(|t| is_bell(t) && !t.gone).expect("a bell for the village");
+        let bell = w.floor.things.iter().find(|t| is_bell(t) && !t.gone).expect("a bell for the village").id;
+        use_from(w, bell);
+    }
+
+    fn use_from(w: &mut World, id: usize) {
+        let t = &w.floor.things[id];
         let (dx, dy) = t.out();
-        let p = &mut w.player;
-        (p.x, p.y) = (t.x + dx * 1.05, t.y + dy * 1.05);
-        (p.px, p.py, p.vz, p.stood) = (p.x, p.y, 0., (p.x, p.y));
-        (p.z, p.pz) = (w.floor.ground_at(p.x, p.y), w.floor.ground_at(p.x, p.y));
+        let (x, y, kind) = (t.x + dx * 1.05, t.y + dy * 1.05, t.kind);
         let face = (-dy).arctangent2(-dx);
-        p.face = face;
+        w.lab_stand(x, y);
+        w.player.face = face;
+        assert!(w.target().is_some_and(|(t, p)| matches!(t, crate::sim::Target::Thing(i) if i == id) && p.ok),
+            "{kind:?} at {x},{y}: {:?}", w.target().map(|(_, p)| p));
         w.step(&Input { aim: Some(face), use_: true, ..Default::default() });
     }
 
@@ -129,10 +143,6 @@ mod tests {
             assert_eq!(f.tile(bell.x - dx * 0.15, bell.y - dy * 0.15), Tile::Wall);
             let stair = f.things.iter().find(|t| t.kind == ThingKind::Stairs && t.n == 2).unwrap();
             assert!((bell.x - stair.x).abs().larger((bell.y - stair.y).abs()) >= BELL_STAIR_CLEAR);
-            if seed == 5 {
-                println!("House scene bell: {:0.2} {:0.2}; stand {:0.2} {:0.2}",
-                    bell.x, bell.y, bell.x + dx * 1.05, bell.y + dy * 1.05);
-            }
             let paths = f.steps(f.start);
             assert!(paths[f.idx(bell.x + dx * 1.05, bell.y + dy * 1.05)] < u16::MAX, "seed {seed}: the bell cannot be reached");
         }
@@ -141,6 +151,49 @@ mod tests {
         live.deed(Deed::Crowned);
         live.lab_up();
         assert!(live.village_bell_at().is_some(), "the village heard the deed on a return");
+    }
+
+    #[test]
+    fn the_first_crown_return_keeps_the_funded_yard_and_hangs_the_bell() {
+        use crate::support::{Load, On};
+        use crate::tuning::garden_work::WOOD;
+        use gem_matter::Stuff;
+        let mut w = World::above_as(7, Delver::ALL[0], 7, crate::home::Home { road: true, ..Default::default() }, Default::default());
+        let index = |w: &World, kind| w.floor.things.iter().find(|t| t.kind == kind && !t.gone).unwrap().id;
+        let (bed, donor) = (index(&w, ThingKind::Trellis), index(&w, ThingKind::Herbs));
+        let cart_at = w.worksite_at().expect("a cart on the funded road");
+        let cart = w.floor.things.iter().find(|t| (t.x, t.y) == cart_at).unwrap().id;
+        let planted = (w.floor.things[donor].x, w.floor.things[donor].y);
+        w.player.craft.store.add(Stuff::Wood, WOOD);
+        w.use_garden_work(bed);
+        let work = (w.floor.things[bed].state, w.floor.things[bed].t);
+        assert!(work.1 > 0., "the planted bed has work in progress");
+        w.lab_break(cart);
+
+        w.lab_under();
+        assert!(!w.ways.stays && w.asleep.places().any(|id| id == crate::places::PlaceId::of(0, 0)));
+        w.phase = Phase::Play;
+        w.deed(Deed::Crowned);
+        let stair = w.floor.things.iter().find(|t| t.kind == ThingKind::Stairs && t.n == crate::ways::UP).unwrap().id;
+        use_from(&mut w, stair);
+        assert_eq!(w.depth, 0);
+        let bell = w.floor.things.iter().find(|t| is_bell(t) && !t.gone).expect("the ordinary return adds a bell").id;
+        assert_eq!((w.floor.things[bed].state, w.floor.things[bed].t), work);
+        assert!(!w.floor.things[donor].gone);
+        assert_eq!((w.floor.things[donor].x, w.floor.things[donor].y), planted);
+        assert!(w.floor.things[cart].gone, "the spent cart stays spent");
+        assert!(w.building.rests.iter().any(|r| r.load == Load::Hangs(bell) && matches!(r.on, On::Wall(..))));
+        w.audit().unwrap();
+
+        w.lab_break(bell);
+        assert!(w.floor.things[bell].gone);
+        w.lab_under();
+        w.finish_ahead();
+        let mut w = World::resume(&w.save_exact()).unwrap();
+        w.lab_up();
+        assert!(w.village_bell_at().is_none(), "a broken bell stays broken through another visit");
+        assert_eq!(w.floor.things.iter().filter(|t| is_bell(t)).count(), 1);
+        w.finish_ahead();
     }
 
     #[test]

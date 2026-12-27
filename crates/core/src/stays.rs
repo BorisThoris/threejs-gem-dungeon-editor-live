@@ -74,6 +74,7 @@ impl World {
         self.fitting_lays();
         self.stands_hoist();
         self.stands_worksite();
+        self.wakes_village_bell();
         (self.sky, self.clouds, self.snow) = (sky, clouds, snow);
         let fell = self.fallen.iter().any(|f| f.depth == self.depth && matches!(f.what, What::You));
         let (x, y, face) = self.comes_in(from);
