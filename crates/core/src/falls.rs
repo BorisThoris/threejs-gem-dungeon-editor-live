@@ -13,7 +13,7 @@ use crate::nav::{self, Point};
 use crate::state::*;
 use crate::tuning::falls::*;
 use crate::tuning::*;
-use crate::wall_pose::delver_vertical;
+use crate::wall_pose::{BodyContact, delver_vertical};
 use gem_matter::V;
 
 /// What a blow at this speed does to a body, by the weight of a body: seconds of stagger, and hearts. Both grow without steps.
@@ -118,7 +118,8 @@ impl World {
         for i in lower_first(mobs) {
             if above(&mobs[i]) {
                 unborne[i] = self.crowd_support(mobs, i, SETTLES, SETTLES, &unborne).is_none()
-                    && self.delver_bearing(&mobs[i], SETTLES, SETTLES).is_none();
+                    && self.delver_bearing(&mobs[i], SETTLES, SETTLES).is_none()
+                    && !self.room_bears_body(&mobs[i], SETTLES, BEARS_UP);
             }
         }
         unborne
@@ -253,10 +254,17 @@ impl World {
         if !self.floor.tall || (m.x - m.stood.0).hypotenuse(m.y - m.stood.1) > SET_DOWN { (m.z, m.vz, m.stood) = (ground, 0., (m.x, m.y)); return; }
         m.stood = (m.x, m.y);
         if m.gone { (m.z, m.vz) = (ground, 0.); return; }
-        if m.flies() { m.z += (ground - m.z) * (SOARS * DT).smaller(1.); m.vz = 0.; return; }
+        if m.flies() {
+            let wants = m.z + (ground - m.z) * (SOARS * DT).smaller(1.);
+            let fit = self.fit_body_height(m, wants);
+            self.set_body_height(m, fit.z);
+            m.vz = 0.;
+            return;
+        }
         if m.z < ground { (m.z, m.vz) = (ground, 0.); return; }
         let (mut z, mut vz) = (m.z, m.vz);
         let v = drops(&mut z, &mut vz, ground);
+        let fit = self.fit_body_height(m, z);
         let down = m.z - z;
         let lift = if m.vz == 0. { SETTLES } else { 0. };
         // A body at rest can settle as the pose beneath it rises or lowers a little.
@@ -268,23 +276,59 @@ impl World {
             if let Some((bearing, met)) = first {
                 let m = &mut mobs[i];
                 let held = m.z + lift - (reach + lift) * met.time;
-                if held > ground {
-                    let speed = if m.vz < 0. { -(m.vz - FALLS * DT) } else { 0. };
-                    (m.z, m.vz) = (held, 0.);
-                    if speed > FEELS_IT { self.mob_lands_on(mobs, i, bearing, met, speed); }
-                    return;
+                if held > fit.z {
+                    let rests = self.fit_body_height(m, held);
+                    if rests.z == held {
+                        let speed = (FALLS * DT - m.vz).larger(0.);
+                        self.set_body_height(m, held);
+                        m.vz = 0.;
+                        if speed > FEELS_IT { self.mob_lands_on(mobs, i, bearing, met, speed); }
+                        return;
+                    }
                 }
             }
         }
         let m = &mut mobs[i];
-        (m.z, m.vz) = (z, vz);
-        if m.vz != 0. && !m.rooted() { (m.x, m.y) = off_the_edge(&self.floor, (m.x, m.y, m.z), 0.3, &self.sim.walk); m.stood = (m.x, m.y); }
+        let speed = (FALLS * DT - m.vz).larger(0.);
+        self.set_body_height(m, fit.z);
+        if z != fit.z {
+            // An underside cancels ascent, while only an upward face can bear a body.
+            let bearing = fit.hit.filter(|h| h.normal.2 >= BEARS_UP);
+            m.vz = if down < 0. || bearing.is_some() { 0. } else { -speed };
+            if let Some(h) = bearing.filter(|_| down > 0. && speed > FALLS * DT) {
+                let speed = speed * h.normal.2;
+                if let Some(deck) = h.deck { self.deck_struck(self.floor.tiles.len() + deck, m.heft(), speed); }
+                if speed > FEELS_IT { self.mob_meets_ground(m, h.at.0, h.at.1, speed, Some(h)); }
+            }
+            return;
+        }
+        m.vz = vz;
+        if m.vz != 0. && !m.rooted() {
+            let (x, y) = off_the_edge(&self.floor, (m.x, m.y, m.z), 0.3, &self.sim.walk);
+            if (x, y) != (m.x, m.y) {
+                let before = self.records_vertical().then(|| m.clone());
+                self.slide_mob_body(m, x - m.x, y - m.y, 0.3, false);
+                if let Some(before) = before.filter(|b| (b.x, b.y) != (m.x, m.y)) { self.notes_vertical_move(&before, m); }
+            }
+            m.stood = (m.x, m.y);
+        }
         let Some(v) = v else { return };
         self.deck_struck(self.mob_place(m), m.heft(), v);
         let felt = self.lands_at(m.x, m.y, v);
-        self.emit(Ev::Land, m.x, m.y, felt);
-        self.noise(m.x, m.y, (felt * LOUD).smaller(noise::SMASH), false);
-        if m.mode != Mode::Dead { self.mob_struck_down(m, felt, None); }
+        self.mob_meets_ground(m, m.x, m.y, felt, None);
+    }
+
+    fn set_body_height(&mut self, m: &mut Mob, z: f32) {
+        if m.z == z { return; }
+        let before = self.records_vertical().then(|| m.clone());
+        m.z = z;
+        if let Some(before) = before { self.notes_vertical_move(&before, m); }
+    }
+
+    fn mob_meets_ground(&mut self, m: &mut Mob, x: f32, y: f32, felt: f32, hit: Option<BodyContact>) {
+        self.emit(Ev::Land, x, y, felt);
+        self.noise(x, y, (felt * LOUD).smaller(noise::SMASH), false);
+        if m.mode != Mode::Dead { self.mob_struck_down(m, felt, hit.map(|h| (h.at, h.normal))); }
     }
 
     /// The body stops the fall above the stones. It takes the blow where it was met.

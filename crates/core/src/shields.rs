@@ -589,14 +589,14 @@ mod tests {
                     (m.x, m.y, m.px, m.py) = (x, y, x, y);
                     let base = V(0., 0., w.floor.ground_at(x, y));
                     m.stand_in(&w, 1., &mut body, &mut spare);
-                    if room.pushed_body(m.figure(), &m.body, &body, base, by) < 1. { continue; }
+                    if room.pushed_body(m.figure(), &m.body, &body, base, by).0 < 1. { continue; }
                     m.stand_shield(&w, 1., &mut shield, &mut spare);
-                    let clear = room.pushed_body(F, &m.shield.as_ref().unwrap().body, &shield, base, by);
+                    let clear = room.pushed_body(F, &m.shield.as_ref().unwrap().body, &shield, base, by).0;
                     if !(0.03..0.9).contains(&clear) { continue; }
                     let mut bare = m.clone();
                     bare.shield = None;
                     bare.stand_in(&w, 1., &mut body, &mut spare);
-                    if room.pushed_body(bare.figure(), &bare.body, &body, base, by) == 1. { contact = Some(clear); break 'poses; }
+                    if room.pushed_body(bare.figure(), &bare.body, &body, base, by).0 == 1. { contact = Some(clear); break 'poses; }
                 }
             }
         }

@@ -55,7 +55,8 @@ impl Bounds {
         let found = |at: f32| {
             let p = from.lerp(to, at);
             let normal = (p - self.nearest(p)).norm();
-            Crossing { at, normal: if normal.dot(normal) > 0. { normal } else { -d.norm() } }
+            let normal = if normal.dot(normal) > 0. { normal } else { self.push(p, r, from).map_or_else(|| -d.norm(), |by| by.norm()) };
+            Crossing { at, normal, deck: None }
         };
         let axes = [(from.0, d.0, self.low.0, self.high.0), (from.1, d.1, self.low.1, self.high.1), (from.2, d.2, self.low.2, self.high.2)];
         let mut cuts = [0.; 8];
@@ -106,7 +107,7 @@ impl Bounds {
 }
 
 #[derive(Clone, Copy)]
-struct Crossing { at: f32, normal: V }
+struct Crossing { at: f32, normal: V, deck: Option<usize> }
 
 struct Shape { bounds: Vec<Bounds>, slots: Vec<Vec<usize>>, bins: OnceLock<Vec<Bin>>, clusters: OnceLock<Vec<Vec<Cluster>>> }
 
@@ -241,12 +242,19 @@ impl Placed<'_> {
 
 #[derive(Clone, Copy)]
 struct Hit { at: V, by: V }
+/// The room-facing side and point on the grain that stopped a translation.
+#[derive(Clone, Copy)]
+pub(crate) struct BodyContact { pub at: V, pub normal: V, pub deck: Option<usize> }
+
 pub(crate) struct Room<'a> { f: &'a Floor, placed: Vec<Placed<'a>>, shaped: Vec<usize>, tile_boxes: Option<TileBoxes> }
+
+#[derive(Clone, Copy)]
+struct Slab { bounds: Bounds, deck: Option<usize> }
 
 /// The static slabs cut out of each tile. A body can ask the same tile hundreds of times while its joints find room.
 struct TileBoxes {
     x: i32, y: i32, w: i32, h: i32,
-    boxes: std::cell::OnceCell<(Vec<usize>, Vec<Bounds>)>,
+    boxes: std::cell::OnceCell<(Vec<usize>, Vec<Slab>)>,
 }
 
 impl TileBoxes {
@@ -257,7 +265,7 @@ impl TileBoxes {
         Some(Self { x, y, w, h, boxes: std::cell::OnceCell::new() })
     }
 
-    fn at(&self, x: i32, y: i32, room: &Room<'_>) -> Option<&[Bounds]> {
+    fn at(&self, x: i32, y: i32, room: &Room<'_>) -> Option<&[Slab]> {
         let (u, v) = (x - self.x, y - self.y);
         if u < 0 || u >= self.w || v < 0 || v >= self.h { return None; }
         let (starts, boxes) = self.boxes.get_or_init(|| {
@@ -406,7 +414,7 @@ impl<'a> Room<'a> {
         (y0..=y1).flat_map(move |y| (x0..=x1).map(move |x| (x, y, self.tile(x, y))))
     }
 
-    fn boxes(&self, x: i32, y: i32, i: Option<usize>, add: impl FnMut(Bounds)) {
+    fn boxes(&self, x: i32, y: i32, i: Option<usize>, add: impl FnMut(Slab)) {
         if let Some(boxes) = self.tile_boxes.as_ref().and_then(|cache| cache.at(x, y, self)) {
             boxes.iter().copied().for_each(add);
         } else {
@@ -423,25 +431,25 @@ impl<'a> Room<'a> {
         f.over.get(i).copied().filter(|&top| top > f.ceil[i])
     }
 
-    fn tile_solids(&self, x: i32, y: i32, i: Option<usize>, mut add: impl FnMut(Bounds)) {
+    fn tile_solids(&self, x: i32, y: i32, i: Option<usize>, mut add: impl FnMut(Slab)) {
         let f = self.f;
         let tile = Bounds { low: V(x as f32, y as f32, -f32::MAX), high: V((x + 1) as f32, (y + 1) as f32, f32::MAX) };
-        let Some(i) = i else { add(tile); return; };
+        let Some(i) = i else { add(Slab { bounds: tile, deck: None }); return; };
         if f.walls.kept(i).is_none() && Self::closed(f, i) {
-            add(Bounds { high: V(tile.high.0, tile.high.1, Self::wall_top(f, i)), ..tile });
+            add(Slab { bounds: Bounds { high: V(tile.high.0, tile.high.1, Self::wall_top(f, i)), ..tile }, deck: None });
             return;
         }
         for block in crate::masonry::remaining(f, x, y) {
             let [lx, ly, lz] = block.from.map(|v| v as f32 * GRAIN);
             let [hx, hy, hz] = block.to.map(|v| v as f32 * GRAIN);
-            add(Bounds { low: V(lx, ly, lz), high: V(hx, hy, hz) });
+            add(Slab { bounds: Bounds { low: V(lx, ly, lz), high: V(hx, hy, hz) }, deck: None });
         }
         if let Some(top) = Self::roof_top(f, i) {
-            add(Bounds { low: V(tile.low.0, tile.low.1, f.ceil[i]), high: V(tile.high.0, tile.high.1, top) });
+            add(Slab { bounds: Bounds { low: V(tile.low.0, tile.low.1, f.ceil[i]), high: V(tile.high.0, tile.high.1, top) }, deck: None });
         }
         if let Some(k) = f.deck_over(i) {
             let (under, top) = f.deck_faces(k);
-            add(Bounds { low: V(tile.low.0, tile.low.1, under), high: V(tile.high.0, tile.high.1, top) });
+            add(Slab { bounds: Bounds { low: V(tile.low.0, tile.low.1, under), high: V(tile.high.0, tile.high.1, top) }, deck: Some(k) });
         }
     }
 
@@ -463,7 +471,7 @@ impl<'a> Room<'a> {
         let mut by = V::default();
         let probe = Bounds::around(p, r);
         for (x, y, i) in self.tiles(probe) {
-            self.boxes(x, y, i, |b| { if (r == 0. || b.overlaps(probe)) && let Some(d) = b.push(p, r, from) && d.dot(d) > by.dot(by) { by = d; } });
+            self.boxes(x, y, i, |Slab { bounds: b, .. }| { if (r == 0. || b.overlaps(probe)) && let Some(d) = b.push(p, r, from) && d.dot(d) > by.dot(by) { by = d; } });
             let Some(i) = i.filter(|&i| f.tiles[i].open() && (bed || self.plain(i))) else { continue; };
             let (u, v) = ((p.0 - x as f32).clamp(0., 1.), (p.1 - y as f32).clamp(0., 1.));
             let g = f.ground_in(i, u, v);
@@ -487,19 +495,19 @@ impl<'a> Room<'a> {
 
     /// How much of a body's slide is clear for all its attached grains.
     pub(crate) fn translation_room(&self, f: Figure, body: &Body, parts: &[Part], base: V, by: V) -> f32 {
-        self.body_travel::<false>(f, body, parts, base, by)
+        self.body_travel::<false>(f, body, parts, base, by).0
     }
 
     /// Sweep a pushed body, including a separating move from an existing contact.
-    pub(crate) fn pushed_body(&self, f: Figure, body: &Body, parts: &[Part], base: V, by: V) -> f32 {
+    pub(crate) fn pushed_body(&self, f: Figure, body: &Body, parts: &[Part], base: V, by: V) -> (f32, Option<BodyContact>) {
         self.body_travel::<true>(f, body, parts, base, by)
     }
 
-    fn body_travel<const DEPARTS: bool>(&self, f: Figure, body: &Body, parts: &[Part], base: V, by: V) -> f32 {
+    fn body_travel<const DEPARTS: bool>(&self, f: Figure, body: &Body, parts: &[Part], base: V, by: V) -> (f32, Option<BodyContact>) {
         let squared = by.dot(by);
-        if squared == 0. { return 1.; }
+        if squared == 0. { return (1., None); }
         let p = plan(f);
-        let mut clear = 1.;
+        let (mut clear, mut met) = (1., None);
         for (part, cells) in parts.iter().zip(clusters(f)) {
             let scale = breadth(part);
             // A blended turn can have non-orthogonal columns. Bound the Gram matrix's largest eigenvalue.
@@ -513,14 +521,16 @@ impl<'a> Room<'a> {
                     if body.skin.get(i).is_some_and(|g| !g.held) { continue; }
                     let s = &p.slots[i];
                     let from = part.put(s.at) + base;
-                    if let Some((at, _)) = self.sweep_probe::<DEPARTS>(from, from + by * clear, p.grain * s.big * scale * SKIN, false) {
+                    let radius = p.grain * s.big * scale * SKIN;
+                    if let Some((at, normal, deck)) = self.sweep_probe::<DEPARTS>(from, from + by * clear, radius, false) {
                         clear = ((at - from).dot(by) / squared).clamp(0., clear);
-                        if clear == 0. { return 0.; }
+                        met = Some(BodyContact { at: at - normal * radius, normal, deck });
+                        if clear == 0. { return (0., met); }
                     }
                 }
             }
         }
-        clear
+        (clear, met)
     }
 
     /// Certify the world-space path of attached grains after the pose is fitted at its new root.
@@ -587,31 +597,31 @@ impl<'a> Room<'a> {
 
     /// The side a probe met, and where it was still free just before touching.
     pub(crate) fn sweep_hit(&self, from: V, to: V, radius: f32) -> Option<(V, V)> {
-        self.sweep_probe::<false>(from, to, radius, false)
+        self.sweep_probe::<false>(from, to, radius, false).map(|(at, n, _)| (at, n))
     }
 
     /// The hull in flight can meet the ground beneath it as well as a wall or a roof.
     pub(crate) fn sweep_with_floor(&self, from: V, to: V, radius: f32) -> Option<(V, V)> {
-        self.sweep_probe::<false>(from, to, radius, true)
+        self.sweep_probe::<false>(from, to, radius, true).map(|(at, n, _)| (at, n))
     }
 
     pub(crate) fn free_from_floor(&self, at: V, radius: f32) -> Option<V> {
         self.hit(at, radius, at, true).map(|h| h.by)
     }
 
-    fn sweep_probe<const DEPARTS: bool>(&self, from: V, to: V, radius: f32, bed: bool) -> Option<(V, V)> {
+    fn sweep_probe<const DEPARTS: bool>(&self, from: V, to: V, radius: f32, bed: bool) -> Option<(V, V, Option<usize>)> {
         if from == to { return None; }
         let bounds = Bounds::along(from, to, radius);
         let shut = |p| self.hit(p, radius, p, bed).is_some();
         if !self.near(bounds, bed) || !DEPARTS && shut(from) { return None; }
-        let mut until = Crossing { at: 1., normal: V::default() };
+        let mut until = Crossing { at: 1., normal: V::default(), deck: None };
         let mut round = bed;
         for (x, y, i) in self.tiles(bounds) {
             if i.is_some_and(|i| self.plain(i)) { round = true; }
-            self.boxes(x, y, i, |b| {
+            self.boxes(x, y, i, |Slab { bounds: b, deck }| {
                 if (!DEPARTS || !b.departing(from, to, radius))
                     && let Some(hit) = b.crosses(from, to, radius, until.at)
-                { until = hit; }
+                { until = Crossing { deck, ..hit }; }
             });
         }
         for d in &self.placed { until = d.crosses::<DEPARTS>(from, to, radius, until); }
@@ -628,12 +638,12 @@ impl<'a> Room<'a> {
                         if shut(q) { p = q; } else { clear = q; }
                     }
                     let n = self.hit(p, radius, clear, bed).map_or_else(|| (from - to).norm(), |h| h.by.norm());
-                    return Some((clear, n));
+                    return Some((clear, n, None));
                 }
                 clear = p;
             }
         }
-        (until.at < 1.).then(|| (from.lerp(to, safe), until.normal))
+        (until.at < 1.).then(|| (from.lerp(to, safe), until.normal, until.deck))
     }
 }
 

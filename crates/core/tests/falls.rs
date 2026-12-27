@@ -1,6 +1,6 @@
 //! What a falling creature can land on, and what happens when it leaves.
 
-use gem_core::map::{MobKind, ThingKind};
+use gem_core::map::{Biome, MobKind, ThingKind, DOOR_H};
 use gem_core::state::{Ev, Input, Mob, Mode};
 use gem_core::World;
 
@@ -152,6 +152,127 @@ fn put_delver(w: &mut World, seat: usize, x: f32, y: f32, z: f32) {
         let p = &mut w.player;
         (p.x, p.y, p.z, p.px, p.py, p.pz, p.vx, p.vy, p.vz, p.stood) = (x, y, z, x, y, z, 0., 0., 0., (x, y));
     });
+}
+
+#[test]
+fn a_falling_guard_lands_on_a_raised_leaf_until_it_is_removed() {
+    let mut setup = room();
+    setup.floor.rooms[0].biome = Biome::Cistern;
+    setup.floor.ground.fill(0.);
+    setup.floor.ceil.fill(5.);
+    setup.lab_leaf(9., 7.);
+    let mut w = World::lab_on(setup.floor);
+    w.mobs.clear();
+    put_delver(&mut w, 0, 7.5, 5.5, 0.);
+    let door = &mut w.floor.doors[0];
+    let (x, y) = door.center();
+    (door.barred, door.locked, door.open) = (false, true, 0.7);
+
+    let start = DOOR_H + 0.45;
+    let guard = stands(&mut w, MobKind::Bonehand, x, start);
+    let m = w.mobs.iter_mut().find(|m| m.id == guard).unwrap();
+    (m.y, m.py, m.stood, m.vz) = (y, y, (x, y), -2.);
+    (m.face, m.since, m.stuck) = (0., 1., 9.);
+
+    let mut draws_landing = false;
+    for _ in 0..24 {
+        let m = of(&w, guard);
+        let (from, falling) = (m.z, m.vz < 0.);
+        w.step(&Input::default());
+        let m = of(&w, guard);
+        if falling && m.vz.abs() < 1e-4 && (DOOR_H - 0.15..from - 1e-4).contains(&m.z) {
+            let [start, before, during, after, end] = [0., 0.125, 0.5, 0.875, 1.]
+                .map(|alpha| w.drawn_mob_at(m, alpha).at.2);
+            assert!((start - from).abs() < 1e-4 && (before - from).abs() < 1e-4,
+                "the descent starts from {from}, drawn at {start} and {before}");
+            assert!(during > m.z && during < from,
+                "the descent is drawn between {from} and {}, at {during}", m.z);
+            assert!((after - m.z).abs() < 1e-4 && (end - m.z).abs() < 1e-4,
+                "the descent ends at {}, drawn at {after} and {end}", m.z);
+            draws_landing = true;
+        }
+    }
+    let m = of(&w, guard);
+    let held = m.z;
+    assert!((DOOR_H - 0.15..start - 0.12).contains(&held) && m.vz.abs() < 1e-4,
+        "the leaf bears the guard at {held}, going {}", m.vz);
+    assert!(draws_landing, "the tick that meets the leaf has fitted interior frames");
+    for _ in 0..8 { w.step(&Input::default()); }
+    let m = of(&w, guard);
+    assert!((m.z - held).abs() < 0.035 && m.vz.abs() < 1e-4,
+        "the guard stays on the leaf at {}, going {}", m.z, m.vz);
+
+    w.floor.doors[0].locked = false;
+    w.lab_off_hinges(0);
+    w.step(&Input::default());
+    assert!(of(&w, guard).vz < 0., "the guard falls when the leaf is gone");
+    for _ in 0..45 { w.step(&Input::default()); }
+    let m = of(&w, guard);
+    assert!(m.z.abs() < 1e-4 && m.vz.abs() < 1e-4, "the guard lands on the floor at {}, going {}", m.z, m.vz);
+    w.audit().unwrap();
+}
+
+#[test]
+fn a_falling_rat_can_clear_a_cut_through_a_crate() {
+    let mut w = room();
+    put_delver(&mut w, 0, 7.5, 5.5, 0.);
+    let (x, y) = (9.5, 5.5);
+    let crate_id = w.lab_rest(ThingKind::Crate, x, y);
+    let rat = stands(&mut w, MobKind::Rat, x, 1.2);
+    let m = w.mobs.iter_mut().find(|m| m.id == rat).unwrap();
+    (m.face, m.since, m.stuck) = (0., 1., 9.);
+    let mut cut = w.clone();
+    let mut parts = Vec::new();
+    let figure = gem_core::props::stand(&cut.floor.things[crate_id], 0., &mut parts).unwrap();
+    let plan = gem_matter::plan(figure);
+    cut.lab_lacks(crate_id, |i| {
+        let slot = &plan.slots[i];
+        (parts[slot.part as usize].put(slot.at).1 - y).abs() < 0.24
+    });
+    let body = &cut.prop(crate_id).unwrap().body;
+    assert!(body.left > 0 && (body.left as usize) < plan.slots.len());
+
+    for _ in 0..45 {
+        w.step(&Input::default());
+        cut.step(&Input::default());
+    }
+    let whole = of(&w, rat);
+    let lower = of(&cut, rat);
+    assert!((0.55..0.95).contains(&whole.z) && whole.vz.abs() < 1e-4,
+        "the whole crate bears the rat at {}, going {}", whole.z, whole.vz);
+    assert!(lower.z.abs() < 1e-4 && lower.vz.abs() < 1e-4,
+        "the rat reaches the floor through the cut at {}, going {}", lower.z, lower.vz);
+    assert!(cut.floor.things[crate_id].solid && !cut.floor.things[crate_id].gone);
+    w.audit().unwrap();
+    cut.audit().unwrap();
+}
+
+#[test]
+fn a_rising_rat_meets_the_ceiling_with_its_head() {
+    let mut w = room();
+    put_delver(&mut w, 0, 7.5, 5.5, 0.);
+    let (x, y, start, ceiling) = (9.5, 5.5, 0.8, 1.25);
+    let rat = stands(&mut w, MobKind::Rat, x, start);
+    let m = w.mobs.iter_mut().find(|m| m.id == rat).unwrap();
+    (m.vz, m.since, m.stuck) = (5., 1., 9.);
+    let mut clear = w.clone();
+    let tile = w.floor.idx(x, y);
+    w.floor.ceil[tile] = ceiling;
+
+    let (mut met, mut peak, mut free) = (None, start, start);
+    for _ in 0..30 {
+        let rising = of(&w, rat).vz > 0.;
+        w.step(&Input::default());
+        clear.step(&Input::default());
+        let m = of(&w, rat);
+        if rising && m.vz.abs() < 1e-4 { met = Some(m.z); }
+        peak = peak.max(m.z);
+        free = free.max(of(&clear, rat).z);
+    }
+    let held = met.expect("the ceiling arrests the rising rat");
+    assert!((0.9..ceiling - 0.05).contains(&held) && (peak - held).abs() < 1e-4,
+        "the rat reaches {held} at the ceiling {ceiling}, with a peak of {peak}");
+    assert!(free > ceiling + 0.25, "without a ceiling the same rise reaches {free}");
 }
 
 #[test]

@@ -201,6 +201,7 @@ pub(crate) struct MobMotion {
     forced_valid: bool,
     flight_seen: bool,
     recoil_slots: u32,
+    vertical_slots: u32,
     forced_room_started: bool,
 }
 
@@ -277,6 +278,18 @@ impl World {
 
     pub(crate) fn notes_recoil_change(&mut self, m: &Mob, at: f32) { self.notes_forced_move(m, m, at, at); }
 
+    pub(crate) fn records_vertical(&self) -> bool { self.sim.mob_motion.recording }
+
+    /// The room and fitted parts agree on each accepted rise or descent.
+    pub(crate) fn notes_vertical_move(&mut self, before: &Mob, after: &Mob) {
+        self.starts_forced_room();
+        self.forced_room_changed();
+        let clock = &mut self.sim.mob_motion;
+        let start = 1. + (clock.recoil_slots + clock.vertical_slots) as f32;
+        clock.vertical_slots += 1;
+        self.notes_forced_move(before, after, start, start + 1.);
+    }
+
     fn notes_forced_move(&mut self, before: &Mob, after: &Mob, start: f32, end: f32) {
         let from = Pose::of(self, before);
         let to = if start == end { from.clone() } else { Pose::of(self, after) };
@@ -331,7 +344,7 @@ impl World {
         if self.has_forced_motion() { (before / FLIGHT_START).clamp(0., 1.) } else { before }
     }
 
-    /// Flight and slow recoil were fitted against the committed room, including its grates.
+    /// Forced paths are fitted against the committed room, including its grates.
     pub fn draws_solved_flight_room(&self, alpha: f32) -> bool {
         self.has_forced_motion() && self.before_current_alpha(alpha) >= FLIGHT_START
     }
@@ -361,16 +374,18 @@ impl World {
             }
             if previous < FLIGHT_END {
                 let t = (previous - FLIGHT_START) / (FLIGHT_END - FLIGHT_START);
-                let slots = motion.recoil_slots as f32;
-                let clock = match (motion.flight_seen, motion.recoil_slots > 0) {
-                    (true, true) if t < 0.5 => t * 2.,
-                    (true, true) => 1. + (t * 2. - 1.) * slots,
-                    (true, false) => t,
-                    (false, _) => 1. + t * slots,
-                };
+                let phases = [(0., u32::from(motion.flight_seen)), (1., motion.recoil_slots),
+                    (1. + motion.recoil_slots as f32, motion.vertical_slots)];
+                let phases = || phases.into_iter().filter(|&(_, slots)| slots > 0);
+                let mut phase = t * phases().count() as f32;
+                for (start, slots) in phases() {
+                    if phase < 1. { return sample(&track.legs, start + phase * slots as f32); }
+                    phase -= 1.;
+                }
+                let clock = 1. + (motion.recoil_slots + motion.vertical_slots) as f32;
                 return sample(&track.legs, clock);
             }
-            // The rig can settle or fall after these translations. Do not invent a swept path for it.
+            // A pose change after these translations appears at its committed fit.
             return current_ok.map_or_else(|| fallback(1.), |legs| legs[0].sample(0.));
         }
         if let Some(legs) = current_ok {
