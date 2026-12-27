@@ -17,7 +17,7 @@ use crate::*;
 use gem_core::Phase;
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub enum Screen { Title, Choose, Deeds, Handbook, Records, Options, Hud, Pause, Satchel, Forge, Armory, Naming, Chart, Abandon, Floor, Cross, End, Which, Today, Guests, Friends, Address, Locker, Village, RoadOrders }
+pub enum Screen { Title, Choose, Deeds, Handbook, Records, Options, Hud, Pause, Satchel, Forge, Armory, Naming, Chart, Abandon, Floor, Cross, End, Which, Today, Guests, Friends, Address, Locker, Village, RoadOrders, Projects }
 
 pub struct Ui {
     pub(crate) ground: crate::ground_pack::GroundPack,
@@ -41,6 +41,7 @@ pub struct Ui {
     pub(crate) chart: Chart, pub(crate) choose: Choose, pub(crate) satchel: Satchel, pub(crate) touch: Overlay,
     pub(crate) practice: bool,
     pub(crate) selected: u32, pub(crate) choices: crate::armory::Choices,
+    pub(crate) project_mark: Option<crate::road_orders::ProjectMark>,
     pub(crate) forge: crate::forge::Forge, pub(crate) power: crate::power::Foresight,
     /// Which binding is waiting for a key; and a line about the last one bound.
     pub(crate) listen: Option<usize>, pub(crate) swapped: String,
@@ -82,6 +83,7 @@ impl Ui {
             knowhow: Default::default(), codex: Default::default(),
             chart: Chart::default(), choose: Choose::default(), satchel: Satchel::default(), touch: Overlay::default(), raised: None, throw_force: 0,
             selected: 0, choices: Default::default(), forge: Default::default(), power: Default::default(),
+            project_mark: None,
             listen: None, swapped: String::new(), kept: String::new(), taken: false, before: Records::default(), two: None, later: false, today: Default::default(), boards: false, guests: vec![], friends: Default::default(), pad: Default::default(), sure: false, drag: None, chosen: None, calm: false, finger: 40., drawn: (0, 0), #[cfg(any(test, feature = "diagnostics"))] log: Default::default(),
         }
     }
@@ -157,7 +159,7 @@ impl Ui {
             // A new floor or a new run is looked at afresh: what differs from last time did not just happen.
             if base == Screen::Hud && self.base != Screen::Pause { self.matter = Matter::default(); self.hud.met = false; }
             // What was said is in the records; whatever was not may come up again.
-            if base == Screen::Title { self.hints = Hints::default(); }
+            if base == Screen::Title { self.hints = Hints::default(); self.project_mark = None; }
             self.base = base;
             self.stack.clear();
             if base == Screen::Pause { if let Some(s) = self.direct { self.stack.push(s); } } else { self.direct = None; }
@@ -197,6 +199,7 @@ impl Ui {
             Screen::Pause => self.pause(ctx, &mut pen, &mut acts),
             Screen::Village => self.village(ctx, &mut pen),
             Screen::RoadOrders => self.road_orders(ctx, &mut pen, &mut acts),
+            Screen::Projects => self.projects(ctx, &mut pen),
             Screen::Abandon => self.abandon(ctx, &mut pen, &mut acts),
             Screen::Satchel => self.satchel(ctx, settings, &mut pen, &mut acts),
             Screen::Armory => self.armory(ctx, settings, &mut pen, &mut acts),
@@ -223,7 +226,7 @@ impl Ui {
         out.focus = self.chosen.unwrap_or((ctx.w / 2., ctx.h / 2.));
         out.screen = match self.top() {
             Screen::Title | Screen::Which => crate::Screen::Title, Screen::Choose | Screen::Today | Screen::Guests | Screen::Friends | Screen::Address => crate::Screen::Choose, Screen::Deeds | Screen::Handbook => crate::Screen::Deeds, Screen::Records => crate::Screen::Records, Screen::Options => crate::Screen::Options,
-            Screen::Hud => crate::Screen::Play, Screen::Satchel | Screen::Naming | Screen::Armory | Screen::Forge | Screen::Locker => crate::Screen::Satchel, Screen::Chart => crate::Screen::Map, Screen::Pause | Screen::Abandon | Screen::Village | Screen::RoadOrders => crate::Screen::Pause,
+            Screen::Hud => crate::Screen::Play, Screen::Satchel | Screen::Naming | Screen::Armory | Screen::Forge | Screen::Locker => crate::Screen::Satchel, Screen::Chart => crate::Screen::Map, Screen::Pause | Screen::Abandon | Screen::Village | Screen::RoadOrders | Screen::Projects => crate::Screen::Pause,
             Screen::Floor => crate::Screen::Floor, Screen::Cross => crate::Screen::Crossroads,
             Screen::End => if ctx.world.is_some_and(|w| w.phase == Phase::Won) { crate::Screen::Won } else { crate::Screen::Lost },
         };

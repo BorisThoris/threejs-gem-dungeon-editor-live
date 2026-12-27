@@ -145,6 +145,20 @@ impl World {
         })
     }
 
+    /// Once the bank has a stake, it is the sight to follow. Before then, point to dry reeds near the garden road.
+    pub(crate) fn reed_nursery_mark(&self) -> Option<(f32, f32)> {
+        if let Some(t) = self.nursery_at() { return Some((t.x, t.y)); }
+        let (gx, gy) = crate::garden::GATE;
+        self.green.tufts.iter().enumerate().filter(|&(i, tuft)| {
+            if self.shore_reed_heads(i, tuft.sort) == 0 || self.floor.flags[i] & SOLID != 0 { return false; }
+            let (x, y) = self.plot_middle(i);
+            !self.watery(x, y) && !self.doused_at(x, y)
+        }).map(|(i, _)| self.plot_middle(i)).min_by(|a, b| {
+            let away = |p: &(f32, f32)| (p.0 - gx).hypotenuse(p.1 - gy);
+            away(a).against(&away(b))
+        })
+    }
+
     pub(super) fn reed_nursery_step(&mut self) {
         let Some(t) = self.nursery_at().filter(|t| t.t > 0.) else { return };
         let Some(row) = self.marked_reed_row(t) else { return };

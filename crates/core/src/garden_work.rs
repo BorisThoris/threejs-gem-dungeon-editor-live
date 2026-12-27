@@ -31,7 +31,7 @@ impl World {
         self.ways.above && self.home.road && self.floor.is_country() && self.seats() == 1
     }
 
-    fn working_bed(&self) -> Option<&Thing> {
+    pub(crate) fn working_bed(&self) -> Option<&Thing> {
         self.garden_work_here().then(|| self.floor.things.iter().find(|t| t.kind == ThingKind::Trellis && !nursery::is_marker(t)))?
     }
 

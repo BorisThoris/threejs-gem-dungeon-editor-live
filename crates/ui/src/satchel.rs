@@ -641,7 +641,7 @@ impl Ui {
 
         // Only what is on the map is explained.
         let mut keys: Vec<chart::Sign> = vec![];
-        chart::signs(w, |g| if !keys.iter().any(|k| k.icon == g.icon) { keys.push(g); });
+        self.map_signs(w, |g| if !keys.iter().any(|k| k.icon == g.icon) { keys.push(g); });
         let looks = |l| w.floor.doors.iter().any(|d| chart::look(w, d) == l && chart::known(w, d.room) > 0);
         let doors = [(chart::DoorLook::Locked, "Locked"), (chart::DoorLook::Barred, "Barred"), (chart::DoorLook::Grate, "Grate down")].into_iter().filter(|d| !chart::dark(w) && looks(d.0)).map(|d| d.1).collect::<Vec<_>>();
         let cols = if tall { 2 } else { 1 };
@@ -663,7 +663,7 @@ impl Ui {
                     &label
                 }
                 Icon::MShore => "Lake survey", Icon::MFootpath => "Foothill pass",
-                Icon::MBell => "Village bell", Icon::Star => "Fallen star",
+                Icon::MBell => "Village bell", Icon::Star => "Fallen star", Icon::Hammer => "Project mark",
                 Icon::MStairs => "The way down", Icon::MShop => "The counter", Icon::MShrine => "A font", Icon::MVault => "A vault", Icon::MArena => "The scored floor", Icon::MRune => "Plates", Icon::MChest => "A paying room",
                 Icon::MNest => "Stolen gems", Icon::MMark => "Your mark", Icon::MDraft => "You felt a draft", Icon::MSkull => "The end of it", _ => "Where you came in",
             };

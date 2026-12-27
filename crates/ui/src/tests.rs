@@ -1260,3 +1260,61 @@ fn road_orders_fit_and_offer_ice_practice_after_the_break() {
         }
     }
 }
+
+#[test]
+fn projects_fit_and_mark_one_site_in_the_current_yard() {
+    use crate::{icons::Icon, ui::Screen as Page};
+    use gem_core::road_orders::Project;
+
+    let (atlas, _) = stage::atlas();
+    let mut scene = scene("pause");
+    let home = home::Home { road: true, ..Default::default() };
+    scene.world = Some(World::above_as(7, Delver::ALL[0], 7, home.clone(), Default::default()));
+    let other = World::above_as(8, Delver::ALL[0], 7, home, Default::default());
+    let mut settings = scene.settings.clone();
+    let signs = |ui: &Ui, world: &World| {
+        let mut found = vec![];
+        ui.map_signs(world, |s| if s.icon == Icon::Hammer { found.push((s.x, s.y)); });
+        found
+    };
+    let world = scene.world.as_ref().unwrap();
+    let known: Vec<_> = world.floor.rooms.iter().map(|r| (r.visited, r.charted)).collect();
+
+    for (w, h) in SIZES.into_iter().chain([(360., 270.)]) {
+        scene.device = Device::Touch;
+        let mut ui = Ui::new(&atlas);
+        ui.finger = finger(h);
+        let mut out = UiFrame::default();
+        let frame = |ui: &mut Ui, settings: &mut Settings, out: &mut UiFrame, scene: &stage::Scene, press| {
+            ui.frame(&Ctx { press, ..ctx(scene, w, h) }, settings, out);
+        };
+        for _ in 0..3 { frame(&mut ui, &mut settings, &mut out, &scene, Press::default()); }
+        ui.open(Page::RoadOrders);
+        frame(&mut ui, &mut settings, &mut out, &scene, Press::default());
+        let at = ui.nav.at(2).expect("Projects in Road orders").mid();
+        tap_village_button(&mut ui, &mut settings, &mut out, &scene, at, frame);
+        assert_eq!(ui.top(), Page::Projects);
+        assert!(signs(&ui, scene.world.as_ref().unwrap()).is_empty());
+
+        for (i, project) in Project::ALL.into_iter().enumerate() {
+            frame(&mut ui, &mut settings, &mut out, &scene, Press::default());
+            let at = ui.nav.at(i as u32 + 1).unwrap().mid();
+            tap_village_button(&mut ui, &mut settings, &mut out, &scene, at, frame);
+            ui.log = Log::default();
+            frame(&mut ui, &mut settings, &mut out, &scene, Press::default());
+            let bad = faults("projects", w, h, &ui.log, &out);
+            assert!(bad.is_empty(), "{bad:?}");
+            let at = ui.nav.at(5).expect("Mark on map").mid();
+            tap_village_button(&mut ui, &mut settings, &mut out, &scene, at, frame);
+            let world = scene.world.as_ref().unwrap();
+            assert_eq!(ui.project_mark.unwrap().project, project);
+            assert_eq!(signs(&ui, world), vec![world.project_brief(project).unwrap().at.unwrap()]);
+            assert!(signs(&ui, &other).is_empty());
+            assert!(world.floor.rooms.iter().map(|r| (r.visited, r.charted)).eq(known.iter().copied()));
+        }
+        frame(&mut ui, &mut settings, &mut out, &scene, Press::default());
+        let at = ui.nav.at(5).expect("Clear mark").mid();
+        tap_village_button(&mut ui, &mut settings, &mut out, &scene, at, frame);
+        assert!(signs(&ui, scene.world.as_ref().unwrap()).is_empty());
+    }
+}

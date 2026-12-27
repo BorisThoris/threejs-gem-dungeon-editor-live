@@ -58,6 +58,19 @@ impl Floor {
 }
 
 impl World {
+    pub(crate) fn meadow_shelter_brief(&self) -> (Option<(f32, f32)>, String) {
+        let f = &self.floor;
+        if let Some(t) = f.things.iter().find(|t| t.kind == ThingKind::Brazier && !t.gone && plot_contains(t.x, t.y)) {
+            let words = if t.on { "The brazier is lit for warmth and blade work." } else { "Light the brazier for warmth and blade work." };
+            return (Some((t.x, t.y)), words.into());
+        }
+        if let Some(d) = f.decks.iter().find(|d| roof_span(d.span) && self.shelter_middle(d.tile as usize)) {
+            let words = "Shelter raised. Look down at the ground beside it to move the courtyard brazier.";
+            return (Some(self.plot_middle(d.tile as usize)), words.into());
+        }
+        (Some((MEADOW.0, MEADOW.1)), format!("Bring {} wood to the western meadow. Crouch and look up to raise a shelter.", wood()))
+    }
+
     pub(super) fn shelter_middle(&self, tile: usize) -> bool {
         let (x, y) = self.plot_middle(tile);
         let f = &self.floor;
