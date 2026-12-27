@@ -77,7 +77,7 @@ impl Ui {
 
         // Attack under the thumb; the rest in an arc around it, in the order they are needed.
         let at = |dx: f32, dy: f32| (cw - dx, floor - dy);
-        let guard = if w.player.weapon == gem_core::Weapon::Bow || w.player.weapon.info().balls > 0 { Touch::Heavy } else { Touch::Guard };
+        let guard = if w.player.weapon.uses_shafts() || w.player.weapon.info().balls > 0 { Touch::Heavy } else { Touch::Guard };
         let can_use = w.prompt.as_ref().is_some_and(|p| p.ok);
         for (what, (x, y), icon, live) in [
             (Touch::Attack, at(70., 66.), Icon::Sword, true), (Touch::Use, at(26., 90.), Icon::Hand, can_use),

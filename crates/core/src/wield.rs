@@ -385,7 +385,7 @@ impl World {
             return Input { attack: true, ..input };
         }
         let Some(next) = p.wield.spare else { return Input { attack: false, ..input } };
-        if matches!(p.act, Act::Attack | Act::Kick | Act::Hurt) || p.arms.draw > 0. || self.time < p.wield.spare_ready {
+        if matches!(p.act, Act::Attack | Act::Kick | Act::Hurt) || p.weapon == Weapon::Bow && p.arms.draw > 0. || self.time < p.wield.spare_ready {
             let buffer = crate::tuning::arms::BUFFER;
             let left = match p.act {
                 Act::Attack => p.attack_pose_time() - p.act_t,
@@ -393,7 +393,7 @@ impl World {
                 _ => 0.,
             };
             if let Some(press) = queued.filter(|(h, _)| *h == hand) { p.wield.waiting = Some(press); }
-            else if !input.kick && p.arms.draw == 0. && left <= buffer && p.wield.spare_ready <= self.time + buffer {
+            else if !input.kick && (p.weapon != Weapon::Bow || p.arms.draw == 0.) && left <= buffer && p.wield.spare_ready <= self.time + buffer {
                 p.wield.waiting = Some((hand, self.time + buffer));
             }
             return Input { attack: false, ..input };

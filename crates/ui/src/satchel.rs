@@ -15,18 +15,18 @@ use gem_core::{Charge, Family, Pair, Relic};
 #[derive(Default)]
 pub struct Satchel {
     /// Kinds the player has carried this run, so only things they have seen can be named.
-    met: [bool; 13], seed: u32,
+    met: [bool; Item::ALL.len()], seed: u32,
     /// The slot whose choices are open, and the slot being carried somewhere else.
     pick: Option<usize>, moving: Option<usize>, dragged: bool,
     down: Option<usize>, pub(crate) incoming: Option<usize>,
-    guess: [Option<Item>; 13],
+    guess: [Option<Item>; Item::ALL.len()],
 }
 impl Satchel {
     pub fn watch(&mut self, w: &World) {
         if self.seed != w.seed && w.cycle == 0 { *self = Satchel { seed: w.seed, ..Satchel::default() }; }
         for &i in &w.player.items { self.met[i as usize] = true; }
     }
-    pub fn rest(&mut self) { (self.pick, self.moving, self.dragged) = (None, None, false); self.down = None; self.guess = [None; 13]; }
+    pub fn rest(&mut self) { (self.pick, self.moving, self.dragged) = (None, None, false); self.down = None; self.guess = [None; Item::ALL.len()]; }
 }
 
 const ARMS: Id = 30;
@@ -461,7 +461,7 @@ impl Ui {
                 let row = b.w >= 146.;
                 let bw = if row { (b.w - 8.) / 3. } else { (b.w - 4.) / 2. }.floor();
                 let over = if row { r(b.x + (bw + 4.) * 2., b.y, bw, bh) } else { let u = mid.foot(bh + 3.); r(u.x, u.y, u.w, bh) };
-                let verb = match info.family { Family::Potion => "Drink", Family::Scroll => "Read", Family::Bomb => "Light", _ => "Set down" };
+                let verb = match info.family { Family::Potion => "Drink", Family::Scroll => "Read", Family::Bomb => "Light", Family::Throw => "Cast", _ => "Set down" };
                 if self.button(pen, DO, r(b.x, b.y, bw, bh), verb, true) { acts.push(Action::UseItem(i)); acts.push(Action::Pause(false)); self.satchel.rest(); }
                 else if self.button(pen, DO + 1, r(b.x + bw + 4., b.y, bw, bh), "Move", true) { self.satchel.moving = Some(i); self.satchel.pick = None; self.nav.focus = i as Id; }
                 else if self.button(pen, DO + 2, over, if w.goes_in() { "Put in" } else if w.lays_it() { "Lay down" } else { "Throw" }, true) { acts.push(Action::Toss(i)); acts.push(Action::Pause(false)); self.satchel.rest(); }
@@ -702,6 +702,9 @@ fn stats(w: &World, a: Weapon) -> String {
     let (dull, takes, harm) = (g.dull[a as usize], g.bound.takes(a, k, 1.), k.damage + g.bound.hone(a).map_or(0, |h| h.cuts));
     let pace = match takes { t if t < 0.7 => "quick", t if t < 1. => "steady", _ => "slow" };
     let heard = format!("Heard {:.0} paces away", k.noise);
+    if a == Weapon::Crossbow {
+        return format!("{} shafts\nCarries {:.0} paces\nPress attack to load\nPress again to fire\nKick to stop loading\n{heard}", w.player.arms.arrows, k.reach);
+    }
     if a == Weapon::Bow {
         return format!("{} shafts\nCarries {:.0} paces\nHold to draw, let go to shoot\nKick to lower\n{heard}", w.player.arms.arrows, k.reach);
     }

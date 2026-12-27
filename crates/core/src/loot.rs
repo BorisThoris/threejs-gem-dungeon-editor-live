@@ -1,5 +1,6 @@
 //! Each weapon has a frame. Its wear, temper, binding and fittings stay on that frame when its working parts are changed.
 //! The parts have their own mark. A smith can reproduce the offer without drawing from the floor's dice.
+use crate::arms_slots::WeaponSlots;
 use gem_matter::same::Same;
 use gem_matter::same::Alike;
 use crate::{data::{Weapon, WeaponInfo}, make::{Make, Stats, STOCK}, rng::Rng, state::*, tuning::{loot::*, make::{FINING, HEAT}}};
@@ -8,12 +9,12 @@ use gem_matter::Stuff;
 type Find = (Weapon, Make);
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Loot {
-    fitted: [Option<Make>; Weapon::ALL.len()],
+    fitted: WeaponSlots<Option<Make>>,
     pub offer: Option<Find>, waiting: Vec<Find>,
     pub auto: bool, forged: u32, stock: u8,
 }
 impl Default for Loot {
-    fn default() -> Self { Self { fitted: [None; Weapon::ALL.len()], offer: None, waiting: Vec::new(), auto: true, forged: 0, stock: 0 } }
+    fn default() -> Self { Self { fitted: Default::default(), offer: None, waiting: Vec::new(), auto: true, forged: 0, stock: 0 } }
 }
 crate::pack::pack!(Loot { fitted, offer, waiting, auto, forged, stock });
 impl Loot {
@@ -87,7 +88,7 @@ impl Player {
         if self.loot.get(self.weapon).is_none() { return i; }
         let s = self.handling();
         i.windup *= s.windup; i.recovery *= s.recovery; i.reach *= s.reach;
-        i.arc *= if i.balls > 0 { s.spread } else { s.arc };
+        i.arc *= if i.balls > 0 || self.weapon.uses_shafts() { s.spread } else { s.arc };
         if swing.is_some_and(|q| q.4 == 180.) { i.arc = 180.; }
         i.noise *= s.noise;
         if i.balls <= 1 { i.damage = (i.damage + s.damage).max(1); }
@@ -113,7 +114,10 @@ impl World {
     fn roll_arm(&self, seed: u32, preferred: Option<Weapon>, boss: bool) -> Find {
         let mut dice = Rng::named(seed, "family");
         let w = preferred.unwrap_or_else(|| {
-            let mut k = dice.int(0, Weapon::ALL.len() as i32 - 2) as usize;
+            // Add a new drop without rerolling the old order of families.
+            let mut crossbow = Rng::named(seed, "crossbow family");
+            if self.depth >= 2 && crossbow.int(0, 17) == 0 { return Weapon::Crossbow; }
+            let mut k = dice.int(0, Weapon::Caster as i32 - 1) as usize;
             if k >= Weapon::Found as usize { k += 1; }
             Weapon::ALL[k]
         });
@@ -163,7 +167,7 @@ impl World {
         let was = self.player.loot.get(w).map_or_else(Stats::default, |a| a.stats(w));
         let s = m.stats(w);
         let change = |a:f32,b:f32| ((a / b - 1.) * 100.).round() as i32;
-        let (what, delta) = if w.info().balls > 0 || w == Weapon::Bow { ("spread", change(s.spread,was.spread)) } else { ("arc",change(s.arc,was.arc)) };
+        let (what, delta) = if w.info().balls > 0 || w.uses_shafts() { ("spread", change(s.spread,was.spread)) } else { ("arc",change(s.arc,was.arc)) };
         format!("{} · T{} Q{}\nWind {:+}%  Rest {:+}%\nReach {:+}%  {what} {delta:+}%", m.name(w), m.tier(), m.quality(), change(s.windup,was.windup), change(s.recovery,was.recovery), change(s.reach,was.reach))
     }
     pub(crate) fn loot_choices(&self) -> Vec<(u8, &'static str, String, String, bool)> {

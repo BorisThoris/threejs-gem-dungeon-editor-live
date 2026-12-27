@@ -404,6 +404,7 @@ impl Hands {
         let f = like.arm();
         let planted = weapon == Weapon::Staff && staff_planted;
         let bow = weapon == Weapon::Bow;
+        let crossbow = weapon == Weapon::Crossbow;
         if !bow || away || p.act == Act::Hurt || p.arms.draw > 0. { self.bow_loosed = None; }
         let release = self.bow_loosed.and_then(|(at, draw)| {
             let age = (time - at) / 0.38;
@@ -426,6 +427,12 @@ impl Hands {
             else if p.arms.draw > 0. && !away { self.draw = p.arms.draw; }
             else { self.draw = (self.draw - dt * 5.).max(0.); }
             (Do::Cast, self.draw)
+        } else if crossbow {
+            let since_shot = t - wind;
+            if !away && p.arms.load > 0. { (Do::Open, p.crossbow_load_progress()) }
+            else if !away && p.crossbow_loaded() { (Do::Carry, 0.) }
+            else if (0. ..span(f, Do::Attack).0).contains(&since_shot) { (Do::Attack, since_shot / span(f, Do::Attack).0) }
+            else { (Do::Idle, 0.) }
         } else if p.act == Act::Parry && weapon == p.weapon {
             (Do::Carry, p.parry_raise_at(act_t))
         } else if guard > 0. { (Do::Carry, guard) }
@@ -463,7 +470,7 @@ impl Hands {
         let plant = p.kick_windup();
         let kicked = if kicking { smooth(act_t / plant) * (1. - smooth((act_t - plant) / (kick::LASTS - plant))) } else { 0. };
         // The arm goes out of its way to what the blow is meant for, as the rules have it, and comes back; what stops it throws it back.
-        let goes = if gun || t >= whole { 0. } else if t < wind { smooth(t / wind) } else { 1. - smooth(((t - wind) / recover * 7. / 4. - 1.).clamp(0., 1.)) };
+        let goes = if gun || crossbow || t >= whole { 0. } else if t < wind { smooth(t / wind) } else { 1. - smooth(((t - wind) / recover * 7. / 4. - 1.).clamp(0., 1.)) };
         let leaving = smooth((t / (wind * 0.67).max(0.05)).clamp(0., 1.));
         let returning = smooth(((t - wind - recover * 0.65) / (recover * 0.35).max(0.05)).clamp(0., 1.));
         let settled = 1. - leaving * (1. - returning);
@@ -473,12 +480,12 @@ impl Hands {
             else if long_grip { (0.66, 0.12, 0.30) } else { (0.86, 0.12, 0.30) };
         let tilt = draw_tilt + settled * (sway.1 * 0.003 - breath * 0.018) - rest * rest_tilt - 0.11 * jolt;
         let view = cam;
-        let u = if matches!(act, Do::Attack | Do::Open | Do::Stir | Do::Dive | Do::Charge) && !gun {
+        let u = if matches!(act, Do::Attack | Do::Open | Do::Stir | Do::Dive | Do::Charge) && !gun && !crossbow {
             p.swing.rebound(t, wind, recover, 3. / 7.).unwrap_or(u)
         } else { u };
         let low = kicked * 0.10 + rest * rest_low;
         let lit = p.blade_lit_until > time && !gun;
-        let (closer, lift) = if bow { (0.02, 0.07) }
+        let (closer, lift) = if bow || crossbow { (0.02, 0.07) }
             else if matches!(weapon, Weapon::Greatsword | Weapon::Maul) { (0.32, 0.36) }
             else if weapon.needs_both_hands() { (0.32, 0.22) }
             else if crate::weapon_mesh::grip::hold(f).is_some() { (0.24, 0.20) }
@@ -560,6 +567,15 @@ impl Hands {
             let mut parts = std::mem::take(&mut out.spare[0]);
             shaft(arrow, string.unwrap_or(tail), turn, &mut parts);
             out.held_as_on(f, arrow, self.arm(arrow, None, p, 0), &parts, shift, cam, 0., 0., left);
+            out.spare[0] = parts;
+        }
+        if crossbow && present && p.arms.arrows > 0
+            && let Some((tail, turn)) = gem_matter::hands::bolt_in_rail(act, u)
+        {
+            let bolt = Figure::CrossbowBolt;
+            let mut parts = std::mem::take(&mut out.spare[0]);
+            shaft(bolt, tail, turn, &mut parts);
+            out.held_as_on(f, bolt, self.arm(bolt, None, p, 0), &parts, shift, cam, 0., 0., left);
             out.spare[0] = parts;
         }
         if let Some(other) = off {

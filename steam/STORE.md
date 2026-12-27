@@ -108,6 +108,7 @@ run.
 - A Crown Warden for anyone who does not take the stairs, and another
   round at double the danger for anyone who does
 - Thirteen items whose names are hidden and whose blessings are not
+- A recoverable throwing star in the Courier’s starting kit
 - Five delvers, all available from the first run
 - Twenty-two deeds, and a seed on every run so you can walk the same dungeon again
 - Full gamepad support, key rebinding, captions, and high-contrast marks

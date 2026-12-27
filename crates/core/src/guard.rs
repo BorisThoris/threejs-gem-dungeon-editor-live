@@ -14,7 +14,7 @@ impl Player {
 
     pub fn can_parry(&self) -> bool {
         self.visible_weapon_in(self.weapon_hand()).is_some() && self.weapon.info().balls == 0
-            && self.weapon != Bow && !self.arms.wedged && self.using.is_none()
+            && !self.weapon.uses_shafts() && !self.arms.wedged && self.using.is_none()
     }
 }
 
@@ -69,7 +69,7 @@ impl World {
                 if p.can_parry() && self.time >= p.ready_at && !p.arms.held {
                     (p.act, p.act_t) = (Act::Parry, 0.);
                     (p.arms.queued, p.arms.primed, p.arms.taps) = (false, false, 0);
-                } else if p.weapon == Bow || p.weapon.info().balls > 0 { input.heavy = true; }
+                } else if p.weapon.uses_shafts() || p.weapon.info().balls > 0 { input.heavy = true; }
             }
         } else if input.attack && !input.heavy && !cancel && free
             && if self.player.weapon_hand() == crate::wield::Hand::Left { offhand } else { primary && !input.offhand } {

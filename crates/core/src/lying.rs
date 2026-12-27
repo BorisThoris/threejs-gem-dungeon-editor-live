@@ -34,6 +34,7 @@ pub fn look(n: usize, tint: &[u8]) -> Figure {
     match Item::from_index(n) {
         Some(Item::Healing | Item::Swiftness | Item::Dread | Item::Mire) => Figure::Potion0.look((tint.get(n).copied().unwrap_or(0) as usize).min(3)),
         Some(Item::Snare) => Figure::Snare, Some(Item::Rattle) => Figure::Rattle, Some(Item::Wardstone) => Figure::Ward, Some(Item::Bomb) => Figure::Bomb,
+        Some(Item::ThrowingStar) => Figure::ThrowingStar,
         _ => Figure::Scroll,
     }
 }

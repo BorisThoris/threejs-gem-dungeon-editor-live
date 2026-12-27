@@ -35,6 +35,7 @@ impl Weapon {
             Self::Surveyor => (ArmSurveyor, WSurveyor),
             Self::Ram => (ArmRam, WRam),
             Self::Caster => (ArmCaster, WCaster),
+            Self::Crossbow => (ArmCrossbow, WCrossbow),
             Self::Found => (ArmSword, WSword),
         }
     }

@@ -52,6 +52,12 @@ impl Hands {
             Family::Scroll => (0.82, 0.19 - 0.05 * turn, -0.28 + 0.03 * turn, -0.24, 0.75, 1.),
             Family::Device => (0.74 + 0.15 * turn, 0.24, -0.27 - 0.12 * turn, 0.30 * turn, 0.48, 0.),
             Family::Bomb => (0.82 + 0.09 * turn, 0.24, -0.30 - 0.09 * turn, -0.13 * turn, 0.52, 1. - smooth((progress - 0.75) / 0.25)),
+            Family::Throw => {
+                let ready = smooth((progress - 0.32) / 0.43);
+                let send = smooth((progress - 0.78) / 0.22) * (1. - lower);
+                (0.89 + (0.24 * send - 0.09 * ready) * local, 0.23 + 0.08 * ready - 0.13 * send,
+                    -0.3 + 0.18 * ready + 0.09 * send, -0.66 * ready + 0.53 * send, 0.7, 0.)
+            }
         };
         let arm = Figure::ArmSatchelRight;
         let at = reach.wrist(V(x, y, z), progress, lower);
@@ -76,12 +82,14 @@ impl Hands {
             let r = match f {
                 Figure::RCant => yaw(-0.15).then(pitch(0.62)).then(roll(0.14 - 0.2 * turn)),
                 Figure::Scroll => yaw(1.38).then(roll(-0.12)),
+                Figure::ThrowingStar => roll(0.20 - turn * 0.5).then(pitch(1.12 + tilt * 0.36)),
                 _ => yaw(0.16).then(pitch(tilt)),
             };
             let mid = gem_core::lying::side(f).mid;
             pose(f, Do::Idle, 0., &mut parts);
             let neck = if family == Family::Potion { smooth((progress - 0.30) / 0.20) } else { 0. };
-            let center = V(0.105, if family == Family::Scroll { -0.14 * turn } else { -0.01 }, 0.09);
+            let center = if family == Family::Throw { V(0.06, -0.035, 0.205) }
+                else { V(0.105, if family == Family::Scroll { -0.14 * turn } else { -0.01 }, 0.09) };
             for q in &mut parts {
                 let cork = if neck > 0. && q.at.2 > 0.445 {
                     V(-0.04, -0.17, 0.065 - 0.42 * smooth((progress - 0.51) / 0.28)) * neck

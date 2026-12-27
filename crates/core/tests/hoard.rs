@@ -218,5 +218,5 @@ fn a_bomb_breaks_any_of_them_and_powder_answers() {
 
 #[test]
 fn what_can_be_lost_is_what_breaks_or_burns() {
-    for i in Item::ALL.iter().copied() { assert_eq!(kind(is(i)), match i.info().family { Family::Potion => Kind::Glass, Family::Scroll => Kind::Paper, Family::Bomb => Kind::Powder, Family::Device => Kind::Hard }); }
+    for i in Item::ALL.iter().copied() { assert_eq!(kind(is(i)), match i.info().family { Family::Potion => Kind::Glass, Family::Scroll => Kind::Paper, Family::Bomb => Kind::Powder, Family::Device | Family::Throw => Kind::Hard }); }
 }

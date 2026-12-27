@@ -17,12 +17,22 @@ pub(crate) enum Lodged {
 }
 crate::pack::pack_enum!(Lodged { Wall(back), Thing(id, grain), Mob(id, part, at, along) });
 
-pub(crate) fn arrow_figure(f: Figure) -> bool { (Figure::Arrow as usize..=Figure::BalmArrow as usize).contains(&(f as usize)) }
+pub(crate) const BOLT: u8 = 9;
+
+impl Shaft {
+    pub fn figure(&self) -> Figure {
+        if self.head == BOLT { Figure::CrossbowBolt } else { Figure::Arrow.look(self.head.min(8) as usize) }
+    }
+}
+
+pub(crate) fn arrow_figure(f: Figure) -> bool {
+    f == Figure::CrossbowBolt || (Figure::Arrow as usize..=Figure::BalmArrow as usize).contains(&(f as usize))
+}
 fn penetrable(s: Stuff) -> bool { matches!(s, Stuff::Flesh | Stuff::Cloth) || gem_matter::bank::fibrous(s) }
 
 fn arrow_pose(f: Figure, tip: V, direction: V, parts: &mut Vec<Part>) {
     let turn = aim(direction, V(0., 0., 1.));
-    let tail = tip - turn.2 * gem_matter::hands::SHAFT;
+    let tail = tip - turn.2 * gem_matter::hands::shaft_length(f);
     pose(f, gem_matter::Act::Idle, 0., parts);
     for p in parts { *p = Part { at: tail + turn.go(p.at), turn: turn.then(p.turn) }; }
 }
@@ -58,16 +68,19 @@ fn first_surface(figure: Figure, parts: &[Part], line: Point, base: f32, body: O
 impl World {
     pub(crate) fn loose_shaft(&mut self, gun: bool) {
         let p = &mut self.player;
-        let (draw, head) = (std::mem::take(&mut p.arms.draw), p.arms.head);
+        let crossbow = p.weapon == Crossbow;
+        let head = if crossbow { BOLT } else { p.arms.head };
+        let draw = if crossbow { p.arms.draw } else { std::mem::take(&mut p.arms.draw) };
         if p.arms.shot.len() >= SHAFTS { return self.say("Too many shafts in the air."); }
         if !gun && p.arms.arrows == 0 { return self.say("No shafts. Cut more or take one up."); }
         if head == 4 && (!p.lamp_up || p.oil < TOW) { return self.say("Raise a burning lamp to light the tow."); }
-        let bulb = p.arms.bulb();
+        let bulb = if crossbow { None } else { p.arms.bulb() };
         if (gun || matches!(head, 3 | 7 | 8)) && bulb.is_none() { return self.say("Fill that bulb first."); }
         let rune = match self.arm_shot() { Ok(r) => r, Err(e) => return self.say(e) };
         let p = &mut self.player;
         if head == 4 { p.oil -= TOW; }
         if gun { p.charges -= 1; } else { p.arms.arrows -= 1; }
+        if crossbow { p.arms.draw = 0.; }
         if let Some(i) = bulb {
             p.arms.bulbs[i] -= 1;
             if !gun && p.arms.bulbs[i] == 0 { p.arms.head = 0; }
@@ -79,14 +92,15 @@ impl World {
             let drift = crate::rng::Rng::named(m.seed() ^ self.sim.beat, "fletching").between(-1., 1.);
             a + drift * crate::tuning::loot::FLETCH * stats.spread * (1. - 0.6 * draw)
         } else { a };
-        let speed = if gun { SHOT } else { BOW_SPEED.0 + (BOW_SPEED.1 - BOW_SPEED.0) * draw };
+        let speed = if gun { SHOT } else if crossbow { BOLT_SPEED } else { BOW_SPEED.0 + (BOW_SPEED.1 - BOW_SPEED.0) * draw };
         let speed = speed * stats.speed * if bulb.is_some() { 0.85 } else { 1. };
         let v = V(a.cosine() * up.cosine(), a.sine() * up.cosine(), up.sine()) * speed;
         let at = V(x, y, p.z + p.eyes() - 0.1);
         let w = p.weapon;
-        let damage = if bulb.is_some() { 1 } else { (1 + (draw * 2.).round() as i32 + stats.damage).max(1) };
+        let damage = if crossbow { (w.info().damage + stats.damage).clamp(1, 4) } else if bulb.is_some() { 1 } else { (1 + (draw * 2.).round() as i32 + stats.damage).max(1) };
         p.arms.shot.push(Shaft { at, v, head, damage, rune, left: w.info().reach * stats.reach });
         if gun { self.gun_fired(w); }
+        else if crossbow { self.emit(Ev::BowDraws, x, y, 2.); }
         else {
             let cells = ((self.seated() as u64 + 1) << 32) | u64::from(draw.to_bits());
             self.events.push(Event { kind: Ev::BowDraws, x, y, h: self.player.eyes() - 0.1, n: 2., cells, mob: None });
@@ -176,7 +190,7 @@ impl World {
         let cut = cut_at(self.floor.ground_at(x, y));
         let mut lodged = None;
         let mut tip = q.at;
-        let points = matches!(q.head, 0 | 1 | 4 | 6);
+        let points = matches!(q.head, 0 | 1 | 4 | 6 | BOLT);
         let back = q.at + dir * EMBED;
         let prev = self.sim.force.replace(if q.head == 2 { Force::BLUNT } else if q.head == 0 { Force::EDGE } else { Force::POINT });
         match hit.stop {
@@ -243,7 +257,7 @@ impl World {
         }
         if let Some(r) = q.rune { self.shot_rune(r, x, y); }
         self.noise(x, y, if q.head == 5 { SHOT } else { crate::tuning::noise::HIT }, true);
-        let f = Figure::Arrow.look(q.head as usize);
+        let f = q.figure();
         if !matches!(q.head, 3 | 7 | 8) {
             let v = if hit.stop == Stop::Spent { q.v * 0.35 } else { dir * -NEAR + V(0., 0., 0.25) };
             self.put_arrow(f, tip, dir, v, lodged);
@@ -266,7 +280,7 @@ impl World {
     }
 
     fn put_arrow(&mut self, f: Figure, tip: V, dir: V, recoil: V, anchor: Option<Lodged>) {
-        let middle = tip - dir * (gem_matter::hands::SHAFT * 0.5 - EMBED);
+        let middle = tip - dir * (gem_matter::hands::shaft_length(f) * 0.5 - EMBED);
         let above = V(0., 0., self.floor.ground_at(middle.0, middle.1));
         let at = middle - above;
         let mut parts = vec![];
@@ -293,7 +307,7 @@ impl World {
                 let Some(p) = parts.get(part) else { return false };
                 let dir = p.turn.go(local);
                 let tip = p.put(at) + V(0., 0., m.z);
-                let middle = tip - dir * (gem_matter::hands::SHAFT * 0.5 - EMBED);
+                let middle = tip - dir * (gem_matter::hands::shaft_length(arrow.figure) * 0.5 - EMBED);
                 let above = V(0., 0., self.floor.ground_at(middle.0, middle.1));
                 arrow.at = middle - above;
                 arrow_pose(arrow.figure, tip + dir * EMBED - above, dir, &mut arrow.parts);
@@ -318,7 +332,7 @@ impl World {
         let Some(part) = parts.get(slot.part as usize) else { return false };
         let tip = part.put(slot.at) + V(0., 0., self.floor.foot_of(t));
         // Older saves already carry the projectile's world alignment in its parts.
-        let middle = tip - shaft.turn.2 * (gem_matter::hands::SHAFT * 0.5 - EMBED);
+        let middle = tip - shaft.turn.2 * (gem_matter::hands::shaft_length(arrow.figure) * 0.5 - EMBED);
         let at = middle - V(0., 0., self.floor.ground_at(middle.0, middle.1));
         let shift = at - arrow.at;
         if shift.len() > 0.00001 {

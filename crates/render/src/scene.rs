@@ -166,11 +166,11 @@ impl Scene {
                 }
                 for a in &p.arms.shot {
                     let turn = gem_matter::aim(a.v, V(0., 0., 1.));
-                    let length = turn.2 * gem_matter::hands::SHAFT;
+                    let f = a.figure();
+                    let length = turn.2 * gem_matter::hands::shaft_length(f);
                     let tail = a.at + a.v * ((s.alpha - 1.) * DT) - length;
                     let [x, y, z] = s.cam.eye;
                     if !shaft_is_clear(V(x, y, z), tail, length) { continue; }
-                    let f = Figure::Arrow.look(a.head.min(8) as usize);
                     m.body(0, f, &Body::default(), 0., 0., 0., |parts, _| crate::hands::shaft(f, tail, turn, parts));
                     if f == Figure::LineArrow && k == w.seated() {
                         let hand = |i: usize| s.cam.eye[i] + s.cam.fwd[i] * 0.55 + s.cam.right[i] * 0.17 - s.cam.up[i] * 0.19;

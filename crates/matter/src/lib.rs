@@ -57,6 +57,7 @@ pub mod lay;
 pub mod light;
 mod cases;
 mod wonders;
+mod throwing_star;
 pub mod moves;
 pub mod works;
 pub mod goes;
@@ -310,10 +311,12 @@ figures! {
     ArmSatchelLeft ArmSatchelRight WornSatchel Outfitter
     /// A delver’s closely drawn limbs. The current view chooses whose model supplies them.
     OwnLimbs
+    ThrowingStar
+    ArmCrossbow WCrossbow CrossbowBolt
 }
 impl Figure {
     /// A piece that can be lifted by itself, even when it has lost its head.
-    pub fn is_tool(self) -> bool { use Figure::*; matches!(self, WSword | WSpear | WAxe | WPick | WMaul | WGreatsword | WBill | WKnife | WStaff | WFlail | WBow) }
+    pub fn is_tool(self) -> bool { use Figure::*; matches!(self, WSword | WSpear | WAxe | WPick | WMaul | WGreatsword | WBill | WKnife | WStaff | WFlail | WBow | WCrossbow) }
     /// The `n`th look after this one: `Figure::Bones0.look(2)`, `Figure::DoorTimber.look(biome)`.
     pub fn look(self, n: usize) -> Figure { Figure::ALL[self as usize + n] }
 }
@@ -340,6 +343,7 @@ pub fn figure(m: &mut sdf::Model, f: Figure, act: Act, t: f32) {
         Warden | Bonehand | Ironhand | Cutpurse | Harrier | Keeper | Reaper | Crown | Husk | Rat | Louse | Stoat | Toad | Moth | Bat | Wisp | Shopkeeper | Vagrant | Robber | Ratcatcher | Courier | Pilgrim | DartBolt | ArenaArm | ArmLantern | ArmSword | ArmSpear | ArmAxe | ArmPistol | ArmBlunderbuss | LegKick => R::ID,
         Shield | ArmShield | ArmSatchelLeft | ArmSatchelRight | WornSatchel | OwnLimbs => R::ID,
         ArmMaul | ArmGreatsword | ArmBill | ArmKnife | ArmPick | ArmStaff | ArmFlail | ArmBow | ArmBailiff | ArmSurveyor | ArmRam | ArmCaster => R::ID,
+        ArmCrossbow | WCrossbow | CrossbowBolt => R::ID,
         Arrow | Bodkin | Blunt | WaterArrow | TowArrow | RattleArrow | LineArrow | BileArrow | BalmArrow => R::ID,
         Clapper | IronShoe | Shears | Rail | HollowShoe | CrystalSight | BellFoot | CoalCup | RuleBrace | EmptyCup => R::ID,
         Golem | Clockwork | Slime | Gob => R::ID,
@@ -385,6 +389,9 @@ pub fn figure(m: &mut sdf::Model, f: Figure, act: Act, t: f32) {
         ArmLantern | ArmSword | ArmSpear | ArmAxe | ArmPistol | ArmBlunderbuss | LegKick => { m.within(hands::place(f), R::ID, |m| hands::build(m, f, act, t)); }
         ArmMaul | ArmGreatsword | ArmBill | ArmKnife | ArmPick | ArmStaff | ArmFlail | ArmBow | ArmBailiff | ArmSurveyor | ArmRam | ArmCaster => { m.within(hands::place(f), R::ID, |m| hands::build(m, f, act, t)); }
         WMaul | WGreatsword | WBill | WKnife | WStaff | WFlail | WBow | WBailiff | WSurveyor | WRam | WCaster => hands::loose(m, f),
+        ArmCrossbow => { m.within(hands::place(f), R::ID, |m| hands::build(m, f, act, t)); }
+        WCrossbow => hands::loose(m, f),
+        CrossbowBolt => hands::bolt(m),
         Arrow | Bodkin | Blunt | WaterArrow | TowArrow | RattleArrow | LineArrow | BileArrow | BalmArrow => hands::arrow(m, f),
         Clapper | IronShoe | Shears | Rail | HollowShoe | CrystalSight | BellFoot | CoalCup | RuleBrace | EmptyCup => hands::fitting(m, f, act),
         WornSatchel => props::worn_satchel(m),
@@ -406,6 +413,7 @@ pub fn figure(m: &mut sdf::Model, f: Figure, act: Act, t: f32) {
         CageIron | CageWood | CageIce | Pan | Chain => bars::build(m, f, act, t),
         Coffer | Strongbox | Tomb => cases::build(m, f, act, t),
         Bell | Skull | Rib | Stars => wonders::build(m, f, act, t),
+        ThrowingStar => throwing_star::build(m),
         Stump | Log => green::build(m, f),
         // Grown, and not put together: `tree::blueprint`.
         Oak | Pine | Birch | Oak1 | Oak2 | Pine1 | Birch1 | Bush => {}
@@ -513,6 +521,8 @@ pub fn span(f: Figure, act: Act) -> (f32, bool) {
         (Attack | Kneel, ArmSurveyor) => (0.33, false),
         (Attack, ArmRam) => (0.47, false),
         (Attack, ArmCaster) => (0.23, false),
+        (Attack, ArmCrossbow) => (0.22, false),
+        (Open, ArmCrossbow) => (1.28, false),
         (Open, ArmPistol | ArmBlunderbuss | ArmBailiff | ArmSurveyor | ArmRam | ArmCaster) => (1.2, false),
         (Cast, ArmMaul | ArmGreatsword | ArmBill | ArmKnife | ArmPick | ArmStaff | ArmFlail | ArmBow | ArmBailiff | ArmSurveyor | ArmRam | ArmCaster) => (0.75, false),
         (Cast, ArmLantern) => (0.3, false),

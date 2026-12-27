@@ -425,7 +425,7 @@ impl World {
     pub fn band(&self) -> usize { if self.time < self.player.gloom_until { 4 } else { band_for(self.player.oil, self.player.lamp_up && self.player.raise >= 1.) } }
     pub fn sees_veins(&self) -> bool { self.band() >= 3 }
     pub fn sees_cracks(&self) -> bool { self.band() >= 4 }
-    pub fn knows(&self, i: Item) -> bool { self.player.known.contains(&i) }
+    pub fn knows(&self, i: Item) -> bool { i == Item::ThrowingStar || self.player.known.contains(&i) }
     pub(crate) fn know(&mut self, i: Item) {
         if self.knows(i) { return; }
         self.player.known.push(i);
@@ -859,11 +859,12 @@ impl World {
 
     pub(crate) fn special_stroke(&self) -> bool {
         let p = &self.player;
-        p.weapon == Weapon::Bow || p.arms.casting || p.arms.beat >= 2 || p.arms.heavy() || p.arms.quick || p.weapon as usize > Weapon::Found as usize && p.weapon.info().balls == 0 || p.weapon.info().balls == 0 && (self.rune_armed() || self.enchant_ready() || p.loot.get(p.weapon).is_some())
+        p.weapon.uses_shafts() || p.arms.casting || p.arms.beat >= 2 || p.arms.heavy() || p.arms.quick || p.weapon as usize > Weapon::Found as usize && p.weapon.info().balls == 0 || p.weapon.info().balls == 0 && (self.rune_armed() || self.enchant_ready() || p.loot.get(p.weapon).is_some())
     }
     pub(crate) fn strike(&mut self, edge: EdgeStrike) {
         let p = &self.player;
-        if p.weapon == Weapon::Bow { return self.loose_shaft(false); }
+        if p.weapon == Weapon::Crossbow && !p.crossbow_loaded() { return; }
+        if p.weapon.uses_shafts() { return self.loose_shaft(false); }
         if p.arms.casting { self.cast_spell(); return; }
         if self.special_stroke() || p.weapon == Weapon::Spear && p.gear.blades[p.weapon as usize].broke == crate::snaps::Broke::No { return self.weapon_stroke(); }
         if p.weapon.info().balls > 0 { return self.shoot(); }

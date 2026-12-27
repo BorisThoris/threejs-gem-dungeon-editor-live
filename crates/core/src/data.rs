@@ -8,22 +8,23 @@ use gem_matter::Stuff;
 
 /// Declares a fieldless enum with `ALL` and `from_index`, so tables and saves can use plain numbers.
 macro_rules! ids {
-    ($(#[$m:meta])* $name:ident { $($(#[$vm:meta])* $v:ident),+ $(,)? }) => {
+    ($old:expr; $(#[$m:meta])* $name:ident { $($(#[$vm:meta])* $v:ident),+ $(,)? }) => {
         $(#[$m])* #[derive(Clone, Copy, PartialEq, Eq, Debug, Hash)]
         pub enum $name { $($(#[$vm])* $v),+ }
         impl $name {
             pub const ALL: &'static [$name] = &[$($name::$v),+];
             pub fn from_index(i: usize) -> Option<$name> { Self::ALL.get(i).copied() }
         }
-        crate::pack::pack_all!($name);
+        crate::pack::pack_all!($name, $old);
     };
+    ($($all:tt)*) => { ids!(usize::MAX; $($all)*); };
 }
 
 // ---------------------------------------------------------------- weapons
-ids!(#[derive(Default)] Weapon { #[default] Sword, Spear, Axe, Pistol, Blunderbuss,
+ids!(Weapon::Caster as usize + 1; #[derive(Default)] Weapon { #[default] Sword, Spear, Axe, Pistol, Blunderbuss,
     /// Whatever was taken up off the floor. What it is good for comes out of its grains: see `crate::takes`.
     Found,
-    Maul, Greatsword, Bill, Knife, Pick, Staff, Flail, Bow, Bailiff, Surveyor, Ram, Caster });
+    Maul, Greatsword, Bill, Knife, Pick, Staff, Flail, Bow, Bailiff, Surveyor, Ram, Caster, Crossbow });
 #[derive(Clone, Copy, Debug)]
 pub struct WeaponInfo { pub name: &'static str, pub damage: i32, pub reach: f32, /// Half-angle in degrees.
     pub arc: f32, pub windup: f32, pub recovery: f32, pub price: i32, pub blurb: &'static str,
@@ -33,6 +34,8 @@ pub struct WeaponInfo { pub name: &'static str, pub damage: i32, pub reach: f32,
 impl Weapon {
     /// The ordinary stock of the old shops, in the order the floors draw it.
     pub const MADE: &'static [Weapon] = &[Weapon::Sword, Weapon::Spear, Weapon::Axe, Weapon::Pistol, Weapon::Blunderbuss];
+    /// Ranged arms that draw from the recoverable shaft pouch, rather than powder.
+    pub fn uses_shafts(self) -> bool { matches!(self, Self::Bow | Self::Crossbow) }
     pub fn info(self) -> &'static WeaponInfo {
         const T: [WeaponInfo; Weapon::ALL.len()] = [
             WeaponInfo { name: "Iron sword", damage: 2, reach: 1.9, arc: 60., windup: 0.14, recovery: 0.5, price: 3, blurb: "A balanced blade.", balls: 0, noise: 5. },
@@ -53,21 +56,22 @@ impl Weapon {
             WeaponInfo { name: "The Surveyor", damage: 5, reach: 20.0, arc: 0.25, windup: 0.65, recovery: 1.65, price: 5, blurb: "Set the long gun against a rest.", balls: 1, noise: 32.0 },
             WeaponInfo { name: "The Ram", damage: 1, reach: 10.0, arc: 2.0, windup: 0.25, recovery: 1.75, price: 4, blurb: "Send a stone rolling along the floor.", balls: 1, noise: 30.0 },
             WeaponInfo { name: "Glass Clerk", damage: 1, reach: 10.0, arc: 1.0, windup: 0.12, recovery: 1.45, price: 3, blurb: "Break a filled bulb where it strikes.", balls: 1, noise: 21.0 },
+            WeaponInfo { name: "Guard crossbow", damage: 4, reach: 15., arc: 0.45, windup: 0.04, recovery: 0.29, price: 4, blurb: "Two hands. Press attack to load a bolt. Press again to fire.", balls: 0, noise: 5.0 },
         ];
         &T[self as usize]
     }
 }
 
 // ------------------------------------------------------------------ items
-ids!(Item { Healing, Swiftness, Dread, Mire, Mapping, Banish, Avarice, Gloom, Echoes, Snare, Rattle, Wardstone, Bomb });
+ids!(Item::Bomb as usize + 1; Item { Healing, Swiftness, Dread, Mire, Mapping, Banish, Avarice, Gloom, Echoes, Snare, Rattle, Wardstone, Bomb, ThrowingStar });
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub enum Family { Potion, Scroll, Device, Bomb }
+pub enum Family { Potion, Scroll, Device, Bomb, Throw }
 pub struct ItemInfo { pub name: &'static str, pub family: Family, pub cruel: bool, pub blurb: &'static str }
 impl Item {
     pub fn info(self) -> &'static ItemInfo {
         use Family::*;
         const fn i(name: &'static str, family: Family, cruel: bool, blurb: &'static str) -> ItemInfo { ItemInfo { name, family, cruel, blurb } }
-        const T: [ItemInfo; 13] = [
+        const T: [ItemInfo; Item::ALL.len()] = [
             i("Potion of Healing", Potion, false, "Restores life."),
             i("Potion of Swiftness", Potion, false, "Half again as fast, for a while."),
             i("Potion of Dread", Potion, true, "The floor stirs, but the Warden walks off after something else."),
@@ -81,6 +85,7 @@ impl Item {
             i("Knot of Loose Iron", Device, true, "Lands loudly, and tells the floor exactly where it is."),
             i("Ward Stone", Device, false, "Keeps the Warden out of a room for half a minute."),
             i("Black Powder Bomb", Bomb, false, "Three seconds. It opens cracked walls and vaults, and brings a Keeper to one knee."),
+            i("Throwing Star", Throw, false, "Flick it toward the point you aim at. Pick it up where it lands."),
         ];
         &T[self as usize]
     }
@@ -112,11 +117,17 @@ pub fn lore_for(seed: u32) -> Lore {
             Family::Scroll => { s += 1; (format!("a scroll marked {}", scrolls[s - 1]), 0) }
             Family::Device => { d += 1; (devices[d - 1].to_string(), 0) }
             Family::Bomb => ("a bomb".to_string(), 0),
+            Family::Throw => ("a throwing star".to_string(), 0),
         };
         lore.unknown.push(look);
         lore.tint.push(tint);
-        let r = rng.unit();
-        lore.charge.push(if r < 0.2 { Charge::Blessed } else if r < 0.4 { Charge::Cursed } else { Charge::Plain });
+        let charge = if item.info().family == Family::Throw {
+            Charge::Plain
+        } else {
+            let r = rng.unit();
+            if r < 0.2 { Charge::Blessed } else if r < 0.4 { Charge::Cursed } else { Charge::Plain }
+        };
+        lore.charge.push(charge);
     }
     lore
 }
@@ -182,7 +193,7 @@ impl Delver {
             DelverInfo { name: "Vagrant", blurb: "An iron sword and room to carry what you find.", brings: "Three lives, sixteen slots, no debts", costs: "Nothing, and nothing extra", lives: 3, gems: 0, relics: &[], items: &[], slots: 16, alarm: 0., gem_alarm: 1., kit: PLAIN },
             DelverInfo { name: "Tomb Robber", blurb: "You have been down here before, and it remembers you.", brings: "A gemstone edge, and splinters for another", costs: "A cracked lantern, and floors already stirring", lives: 3, gems: 0, relics: &[], items: &[], slots: 16, alarm: 1., gem_alarm: 1., kit: Kit { edge: Some(Stuff::Gem), store: &[(Stuff::Gem, 200)], cracked: true, ..PLAIN } },
             DelverInfo { name: "Ratcatcher", blurb: "You know what the wire is for. You have never been good at being hit.", brings: "A snare, a ward stone, every device known", costs: "Two lives instead of three", lives: 2, gems: 0, relics: &[], items: &[Item::Snare, Item::Wardstone], slots: 16, alarm: 0., gem_alarm: 1., kit: PLAIN },
-            DelverInfo { name: "Courier", blurb: "Fast hands, small satchel.", brings: "The Cutter's Cant", costs: "Twelve slots instead of sixteen", lives: 3, gems: 0, relics: &[Relic::Cant], items: &[], slots: 12, alarm: 0., gem_alarm: 1., kit: PLAIN },
+            DelverInfo { name: "Courier", blurb: "Fast hands, small satchel.", brings: "The Cutter’s Cant and a throwing star", costs: "Twelve slots instead of sixteen", lives: 3, gems: 0, relics: &[Relic::Cant], items: &[Item::ThrowingStar], slots: 12, alarm: 0., gem_alarm: 1., kit: PLAIN },
             DelverInfo { name: "Pilgrim", blurb: "You are owed one mistake more than most, and the doors know it.", brings: "Four lives, and Mend: iron and ether for two", costs: "Every gem rouses the floor twice over", lives: 4, gems: 0, relics: &[], items: &[], slots: 16, alarm: 0., gem_alarm: 2., kit: Kit { power: Power::Mend, store: &[(Stuff::Iron, 400)], ether: 40., ..PLAIN } },
         ];
         &T[self as usize]

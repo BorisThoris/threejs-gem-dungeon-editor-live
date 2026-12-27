@@ -22,7 +22,12 @@ impl World {
         let (p, s) = (&self.player, &self.stats);
         let mut o = String::from("gem1");
         let _ = write!(o, " seed={} cycle={} depth={} delver={} lives={} max={} gems={} oil={} lamp={} slots={} weapon={}", self.seed, self.cycle, self.depth, self.delver as usize, p.lives, p.max_lives, p.gems, p.oil, p.lamp_up as u8, p.slots, p.weapon as usize);
-        let _ = write!(o, " weapons={} items={} known={} relics={} charge={} deeds={}", list(&p.weapons, |w| w as usize), list(&p.items, |w| w as usize), list(&p.known, |w| w as usize), list(&p.relics, |w| w as usize), list(&self.lore.charge, |w| w as usize), list(&self.deeds, |w| w as usize));
+        // Keep the original lore list in plain checkpoints when the new item has its default charge.
+        let mut charge = self.lore.charge.as_slice();
+        if charge.get(Item::ThrowingStar as usize) == Some(&Charge::Plain) {
+            charge = &charge[..Item::ThrowingStar as usize];
+        }
+        let _ = write!(o, " weapons={} items={} known={} relics={} charge={} deeds={}", list(&p.weapons, |w| w as usize), list(&p.items, |w| w as usize), list(&p.known, |w| w as usize), list(&p.relics, |w| w as usize), list(charge, |w| w as usize), list(&self.deeds, |w| w as usize));
         let _ = write!(o, " taken={} spent={} lost={} kills={} rooms={} seconds={} lore={} books={} charges={} ether={} stolen={}", s.taken, s.spent, s.lives_lost, s.kills, s.rooms, s.seconds, self.sim.lore_seed, self.sim.books_used as u8, self.player.charges, self.player.ether, self.sim.stolen);
         if p.gaps != 0 { let _ = write!(o, " gaps={}", p.gaps); }
         let _ = write!(o, " {}", self.player.gear.to_text());
@@ -148,7 +153,9 @@ impl World {
         if let Some(t) = get(s, "left_blades") { p.gear.fittings_left(t); }
         p.weapons_with(get(s, "piece"))?;
         let charge = ids(s, "charge", |n| [Charge::Blessed, Charge::Plain, Charge::Cursed].into_iter().find(|c| *c as usize == n));
-        if charge.len() == w.lore.charge.len() { w.lore.charge = charge; }
+        if [Item::Bomb as usize + 1, Item::ALL.len()].contains(&charge.len()) {
+            w.lore.charge[..charge.len()].copy_from_slice(&charge);
+        }
         w.deeds = ids(s, "deeds", Deed::from_index);
         once(&mut p.weapons); once(&mut p.known); once(&mut p.relics); once(&mut w.deeds);
         w.stats = Stats { taken: num(s, "taken")?, spent: num(s, "spent")?, lives_lost: num(s, "lost")?, kills: num(s, "kills")?, rooms: num(s, "rooms")?, seconds: num(s, "seconds")?, floor_lamp: false };

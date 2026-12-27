@@ -28,7 +28,7 @@ impl Player {
     pub(crate) fn receive_arm(&mut self, w: Weapon) {
         self.weapons.push(w);
         let a = &mut self.arms;
-        if w == Bow { a.arrows = a.arrows.saturating_add(ARROWS); }
+        if w.uses_shafts() { a.arrows = a.arrows.saturating_add(ARROWS); }
         if w == Ram { a.stone = true; }
         if w == Caster { a.bulbs[0] = a.bulbs[0].saturating_add(1); a.head = 3; }
     }
@@ -144,6 +144,9 @@ impl World {
             Bailiff => format!("{} / 2   {} powder", a.loaded, p.charges),
             Surveyor => if self.surveyor_rest() { "Steady on the rest" } else { "Wide shot. Stand by a rest." }.into(),
             Caster => format!("{}  {} filled", HEADS[a.head as usize], a.bulb().map_or(0, |i| a.bulbs[i])),
+            Crossbow if p.crossbow_loaded() => format!("Bolt seated. {} shafts.", a.arrows),
+            Crossbow if a.load > 0. => "Loading. Kick to cancel.".into(),
+            Crossbow => format!("Press attack to load. {} shafts.", a.arrows),
             Bow => format!("{}  {} shafts", HEADS[a.head as usize], a.arrows),
             Ram => if a.stone { "Stone seated" } else { "Needs a stone" }.into(),
             Staff => format!("{} ETH  Heavy to jab", p.craft.spell.cost()),
@@ -189,7 +192,7 @@ impl World {
                     self.say(format!("Marek: The {name} is yours. May it see you home."));
                 } else { self.say(name); }
             }
-            40..=57 => {
+            40..=58 => {
                 let Some(w) = Weapon::from_index((n - 40) as usize).filter(|w| *w != Found) else { return };
                 if !self.player.weapons.contains(&w) {
                     if !self.trades_arms() || self.player.gems < w.info().price { return self.say("Take the price to the counter."); }

@@ -8,6 +8,7 @@ use gem_matter::same::Alike;
 use crate::answers::{Lacks, alone};
 use crate::poison::sickens;
 use crate::data::Weapon;
+use crate::arms_slots::WeaponSlots;
 use crate::ether::{Body, Grain};
 use crate::map::MobKind;
 use crate::powers::{Power, Spell, Working};
@@ -65,7 +66,7 @@ pub struct Coat { pub stuff: Stuff, pub left: u8 }
 crate::pack::pack!(Coat { stuff, left });
 /// Both, for each weapon in the order of `Weapon`.
 #[derive(Clone, Debug, Default, PartialEq)]
-pub struct Bound { pub edges: [Option<Edge>; Weapon::ALL.len()], pub coats: [Option<Coat>; Weapon::ALL.len()] }
+pub struct Bound { pub edges: WeaponSlots<Option<Edge>>, pub coats: WeaponSlots<Option<Coat>> }
 crate::pack::pack!(Bound { edges, coats });
 
 /// How much of it a blade takes up, in full cells.

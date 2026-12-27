@@ -13,7 +13,7 @@ use crate::map::*;
 use crate::nav;
 use crate::rng::Rng;
 use crate::state::*;
-use crate::tuning::{DT, ether::CRUMBS, shards::*, snow::LANDS};
+use crate::tuning::{DT, ether::CRUMBS, shards::*, snow::LANDS, tossing::{STAR_FLIGHT, STAR_HARM, STAR_HIT_MIN}};
 use crate::wounds::Strike;
 use gem_matter::arms::Force;
 use gem_matter::breaks::Breaks;
@@ -1235,7 +1235,9 @@ impl World {
     /// Whoever is under it as it comes down.
     fn shard_strikes(&mut self, l: &mut Lost) {
         let Some(s) = &l.shard else { return };
-        if s.struck || s.mass < HURTS { return; }
+        let star = l.figure == Figure::ThrowingStar;
+        let dangerous = if star { s.yours && l.t <= STAR_FLIGHT && l.v.len() >= STAR_HIT_MIN } else { s.mass >= HURTS };
+        if s.struck || !dangerous { return; }
         // Its height counts from the ground it is over, theirs from the world's.
         let g = self.floor.ground_at(l.at.0, l.at.1);
         let on = |x: f32, y: f32, z: f32, r: f32, tall: f32| {
@@ -1250,7 +1252,7 @@ impl World {
         };
         let (x, y) = (l.at.0, l.at.1);
         let harm = |v: f32| ((s.mass / WHOLE).sqrt() * v * 1.6).round().clamp(1., 8.) as i32;
-        let f = if s.of.breaks() == Breaks::Shatters { Force::EDGE } else { Force { weight: (s.mass / HURTS).clamp(1., 3.), ..Force::BLUNT } };
+        let f = if star { Force::POINT } else if s.of.breaks() == Breaks::Shatters { Force::EDGE } else { Force { weight: (s.mass / HURTS).clamp(1., 3.), ..Force::BLUNT } };
         let mut struck = false;
         let under = if s.yours { 0 } else { self.those(|p| on(p.x, p.y, p.z, 0.2, 1.6).is_some_and(|v| s.mass * v > HURTS_YOU)) };
         if under != 0 {
@@ -1262,6 +1264,14 @@ impl World {
             let Some(v) = on(m.x, m.y, m.z, m.girth().larger(0.15), 1.5) else { continue };
             struck = true;
             self.sim.force = Some(f);
+            if star {
+                let dir = l.v.norm();
+                let eye = V(x, y, l.at.2 + g - m.z) - dir * 0.75;
+                self.wound(m, STAR_HARM, dir.1.arctangent2(dir.0), 0.10, Cut::Ball { eye, dir });
+                l.v = l.v * 0.26;
+                l.spin = l.spin * 0.3;
+                break;
+            }
             self.wound(m, harm(v), (m.y - y).arctangent2(m.x - x), 0.4, Cut::Ball { eye: V(m.x, m.y, 2.5), dir: V(0., 0., -1.) });
         }
         self.sim.force = None;
