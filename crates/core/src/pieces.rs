@@ -297,6 +297,10 @@ impl Floor {
 
     /// The present grains assigned to this span, with their heights relative to its ceiling.
     pub(crate) fn spar_grains(&self, x: i32, y: i32, s: &crate::beams::Spar) -> Vec<[i32; 3]> {
+        self.spar_grains_in(x, y, s, s.from..s.to)
+    }
+
+    pub(crate) fn spar_grains_in(&self, x: i32, y: i32, s: &crate::beams::Spar, run: std::ops::Range<i32>) -> Vec<[i32; 3]> {
         use crate::masonry::SUPPORT_DEPTH;
         let mut paver = Paver::new(self);
         paver.bearers = true;
@@ -308,7 +312,7 @@ impl Floor {
         let gone = self.walls.support_cut(tile);
         let mut released = vec![];
         let mut bounds = [s.across(), s.across()];
-        bounds[s.along] = s.from..s.to;
+        bounds[s.along] = run;
         let xs = bounds[0].start.larger(x * TILE)..bounds[0].end.smaller((x + 1) * TILE);
         let ys = bounds[1].start.larger(y * TILE)..bounds[1].end.smaller((y + 1) * TILE);
         for u in xs { for v in ys.clone() {

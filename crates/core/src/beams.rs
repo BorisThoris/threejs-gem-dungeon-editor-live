@@ -82,6 +82,14 @@ impl Spar {
         let half = self.broad() / 2;
         self.at - half..self.at - half + self.broad()
     }
+    fn end(&self, end: usize) -> i32 { [self.from, self.to - 1][end] }
+    fn seated(&self, f: &Floor, end: usize, mut p: [i32; 3]) -> bool {
+        if p[self.along] != self.end(end) { return false; }
+        let tile = (p[1].div_euclid(TILE) * f.w + p[0].div_euclid(TILE)) as usize;
+        p[self.along] += [-1, 1][end];
+        p[2] += (f.roof_was(tile) / gem_matter::GRAIN).round() as i32;
+        f.bearing_grain(p)
+    }
     fn tiles(&self, along: std::ops::Range<i32>) -> impl Iterator<Item = (i32, i32)> {
         let east = self.along == 0;
         let cross = self.across();
@@ -316,29 +324,36 @@ impl World {
         b.beams[k].bared(tile, &b.fallen);
         self.release_spars(k, standing, false);
     }
-    /// The wall on that side of a tile is out: whatever lay on it with one end there has that end free. One that
-    /// lies on the line between two tiles still has the wall of the other.
-    pub(crate) fn beams_unwalled(&mut self, tile: usize, side: usize) {
-        let Some(k) = self.beams_at(tile) else { return };
-        let (f, b) = (&self.floor, &mut self.building.beams[k]);
-        // They go west, east, north, south.
-        let (at, along, end) = ([tile as i32 % f.w, tile as i32 / f.w], side / 2, side % 2);
-        let mut any = false;
-        let mut loose_ends = vec![];
-        for s in b.spars.iter_mut().filter(|s| s.along == along && !s.free[end]) {
-            if [s.from, s.to][end] != (at[along] + end as i32) * TILE { continue; }
-            let past = at[along] + [-1, 1][end];
-            let rows = [(s.at - 1).div_euclid(TILE), s.at.div_euclid(TILE)];
-            if !rows.contains(&at[1 - along]) { continue; }
-            let bare = |row: i32| { let mut p = [0; 2]; (p[along], p[1 - along]) = (past, row); f.walls.bare(p[0], p[1]) };
-            if rows.into_iter().all(bare) {
-                s.free[end] = true;
-                if s.gone { loose_ends.push(s.clone()); }
-                else { any = true; }
+    /// A cut into a wall can clear the seat before the wall falls.
+    pub(crate) fn beams_unseated(&mut self, wall: usize) {
+        let rooms: Vec<_> = self.floor.beside(wall).filter(|&t| self.floor.tiles[t].open() && self.floor.room_at[t] >= 0).collect();
+        let rooms: BTreeSet<_> = rooms.into_iter().filter_map(|t| self.beams_at(t)).collect();
+        let at = [wall as i32 % self.floor.w, wall as i32 / self.floor.w];
+        for k in rooms {
+            let f = &self.floor;
+            let mut freed = false;
+            let mut stubs = Vec::new();
+            for s in &mut self.building.beams[k].spars {
+                let along = s.along;
+                let across = s.across();
+                let row = at[1 - along] * TILE;
+                if across.start >= row + TILE || across.end <= row { continue; }
+                for end in 0..2 {
+                    if s.free[end] || s.gone && s.split(end).is_none() { continue; }
+                    let u = s.end(end);
+                    let past = u + [-1, 1][end];
+                    if u.div_euclid(TILE) == at[along] || past.div_euclid(TILE) != at[along] { continue; }
+                    let holds = s.tiles(u..u + 1).filter(|&(x, y)| f.inside(x, y))
+                        .flat_map(|(x, y)| f.spar_grains_in(x, y, s, u..u + 1))
+                        .any(|p| (!s.gone || s.stub_holds(p, [s.split(0), s.split(1)])) && s.seated(f, end, p));
+                    if s.gone { stubs.push(s.clone()); }
+                    // The old split is needed to find every grain of a detached end.
+                    if !holds { s.free[end] = true; freed |= !s.gone; }
+                }
             }
+            for s in stubs { self.release_free_stubs(&s); }
+            if freed { self.beams_settle(k); }
         }
-        for spar in loose_ends { self.release_spar(&spar); }
-        if any { self.beams_settle(k); }
     }
     /// What is too much for one takes it, and its slabs are the frame's from then on.
     fn beams_settle(&mut self, k: usize) {
@@ -415,7 +430,6 @@ impl World {
     /// After a stub is cut, only fibres still joined to its bearing stay fixed.
     fn release_free_stubs(&mut self, s: &Spar) {
         let stubs = [s.split(0), s.split(1)];
-        let along = s.along;
         let tiles: BTreeSet<_> = stubs.into_iter().enumerate().filter_map(|(end, stub)| {
             let stub = stub?;
             let reach = stub.stub + stub.pull;
@@ -424,7 +438,7 @@ impl World {
         let mut loose: BTreeSet<_> = tiles.into_iter().filter(|&(x, y)| self.floor.inside(x, y))
             .flat_map(|(x, y)| self.floor.spar_grains(x, y, s)).filter(|&p| s.stub_holds(p, stubs)).collect();
         let mut held: Vec<_> = loose.iter().copied().filter(|p| {
-            stubs[0].is_some() && p[along] == s.from || stubs[1].is_some() && p[along] == s.to - 1
+            (0..2).any(|end| stubs[end].is_some() && s.seated(&self.floor, end, *p))
         }).collect();
         for p in &held { loose.remove(p); }
         let mut next = 0;
@@ -536,6 +550,50 @@ mod tests {
 
     fn removed(f: &Floor) -> usize {
         f.support_cuts().flat_map(|(_, cuts)| cuts).map(|p| p[2].count_ones() as usize).sum()
+    }
+
+    #[test]
+    fn cutting_the_wall_seat_releases_the_timber_while_the_wall_still_stands() {
+        let mut w = World::lab_walls(5, crate::map::Biome::Stone, 1);
+        let beams = Beams::of(&w.floor, 0);
+        let s = beams.spars.iter().find(|s| s.along == 1 && s.at == 4 * TILE && s.from == 2 * TILE).unwrap().clone();
+        let root = [s.at, s.from, -2];
+        let other = [s.at, s.to - 1, -2];
+        assert!(w.beam_worn(4., 7., 1.4));
+        assert!(w.floor.stands_at(stub_point(&w.floor, root)).is_some());
+        let other = stub_point(&w.floor, other);
+        let at = stub_point(&w.floor, root);
+        let mut wall = [0; 2];
+        wall[s.along] = (s.from - 1).div_euclid(TILE);
+        wall[1 - s.along] = s.at.div_euclid(TILE);
+        let wall_id = (wall[1] * w.floor.w + wall[0]) as usize;
+        let mut below = wall.map(|a| a as f32 + 0.5);
+        below[s.along] = (s.from as f32 - 0.5) * GRAIN;
+        let high = w.floor.roof_was(w.floor.idx(at[0], at[1]));
+        let cut = |w: &mut World, x, along, h, r| {
+            let chip = crate::building::Chip { side: 1, along, h, r };
+            w.wall_grains(x, wall[1], chip).into_iter().sum::<u32>()
+        };
+        assert!(cut(&mut w, wall[0], 0., high - 0.8, 0.08) > 0);
+        assert!(w.floor.stands_at(at).is_some(), "a cut below the seat leaves the timber held");
+        let seat = high - s.thick as f32 * GRAIN * 0.5;
+        assert!(cut(&mut w, wall[0], 0., seat, GRAIN) > 0);
+        assert!(w.floor.stands_at(at).is_some(), "the rest of the seat still holds the timber");
+
+        let before = removed(&w.floor);
+        let bodies = w.lost.len();
+        let radius = (s.broad() + 1) as f32 * GRAIN;
+        assert!(cut(&mut w, wall[0], 2.5 * GRAIN, seat, radius) > 0);
+        cut(&mut w, wall[0] - 1, 1. - 1.5 * GRAIN, seat, radius);
+        let seated = s.across().flat_map(|x| (-s.thick..0).map(move |z| [x, s.from, z]))
+            .filter(|&p| s.seated(&w.floor, 0, p)).collect::<Vec<_>>();
+        assert!(seated.is_empty(), "wall grains still touch the end at {seated:?}");
+        assert_eq!(w.floor.tiles[wall_id], Tile::Wall);
+        assert!(w.floor.stands_at([below[0], below[1], high - 0.55]).is_some(), "the wall still has solid material below the seat");
+        assert!(w.floor.stands_at(at).is_none());
+        assert!(w.floor.stands_at(other).is_some());
+        assert!(removed(&w.floor) > before);
+        assert!(w.lost[bodies..].iter().any(|b| b.body.skin.iter().any(|p| p.held && p.stuff == Stuff::Wood)));
     }
 
     #[test]

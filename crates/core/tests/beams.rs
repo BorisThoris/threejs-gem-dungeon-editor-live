@@ -209,21 +209,23 @@ fn a_joist_with_one_end_free_bears_less() {
     assert!(n > 100);
 }
 
-/// The wall is taken out stone by stone, and what lay on it knows: a joist on the line between two tiles when both are out, and no other.
+/// A stone can carry both sides of a joist where it crosses between two tiles.
 #[test]
-fn whatever_lay_on_a_wall_that_is_out_has_a_free_end() {
+fn taking_out_the_stone_that_spans_both_halves_of_a_seat_frees_the_joist() {
     use gem_core::map::Biome;
-    let free = |tiles: &[i32]| {
-        let mut w = World::lab_walls(5, Biome::Stone, 1);
-        for x in tiles { w.lab_blocks_out(*x, 1, -1., 9.); }
-        for _ in 0..360 { w.player.lives = 9; w.step(&Input::default()); }
-        w.audit().unwrap();
-        w.building.beams.iter().flat_map(|b| &b.spars).filter(|s| s.free != [false; 2]).map(|s| (s.along, s.at, s.from, s.free)).collect::<Vec<_>>()
-    };
-    let (one, two) = (free(&[3]), free(&[3, 4]));
-    println!("free ends with one tile out: {one:?}, with both: {two:?}");
-    assert!(one.is_empty(), "{one:?}");
-    assert_eq!(two, [(1, 4 * TILE, 2 * TILE, [true, false])]);
+    use gem_matter::GRAIN;
+    let mut w = World::lab_walls(5, Biome::Stone, 1);
+    let [a, b] = [4. - GRAIN * 0.5, 4. + GRAIN * 0.5].map(|x| [x, 2. - GRAIN * 0.5, 3. - GRAIN * 1.5]);
+    let id = |w: &World, p| w.floor.stands_at(p).map(|p| p.0.id);
+    assert_eq!(id(&w, a).unwrap(), id(&w, b).unwrap());
+    w.lab_blocks_out(3, 1, -1., 9.);
+    for _ in 0..360 { w.player.lives = 9; w.step(&Input::default()); }
+    w.audit().unwrap();
+    assert!(id(&w, a).is_none());
+    assert!(id(&w, b).is_none());
+    let free: Vec<_> = w.building.beams.iter().flat_map(|b| &b.spars).filter(|s| s.free != [false; 2])
+        .map(|s| (s.along, s.at, s.from, s.free)).collect();
+    assert_eq!(free, [(1, 4 * TILE, 2 * TILE, [true, false])]);
 }
 
 /// A wood fracture emits a grain from the loose side of each torn strip. It cannot

@@ -593,6 +593,23 @@ impl Walls {
     pub fn hole(&self, w: &Wall) -> Option<(f32, f32)> { self.through(w).into_iter().reduce(|a, b| if b.1 - b.0 > a.1 - a.0 { b } else { a }) }
 }
 
+impl Floor {
+    /// What a timber end or a wedge actually touches on the other side of its seat.
+    pub(crate) fn bearing_grain(&self, g: [i32; 3]) -> bool {
+        let [x, y, z] = g;
+        let (x, y) = (x.div_euclid(TILE), y.div_euclid(TILE));
+        if !self.inside(x, y) || self.walls.grain_out(g) { return false; }
+        if let Some(w) = self.walls.at(x, y) {
+            return self.walls.left(w).any(|b| (0..3).all(|k| (b.from[k] as i32..b.to[k] as i32).contains(&g[k])));
+        }
+        let i = (y * self.w + x) as usize;
+        match self.walls.plots.get(i) {
+            Some(p) if matches!(p.is, Is::Wall | Is::Under) => (p.lo as i32..p.hi as i32).contains(&z),
+            _ => self.tiles[i] == Tile::Wall,
+        }
+    }
+}
+
 /// Which tiles of wall may be opened, and how high the ground will be there: every one that has open floor about it which anyone
 /// can already walk to, and nothing else: no doorway, nothing at the rim of the map, and nothing beside a room that locks, hides
 /// or shuts somebody in. All of them at once let nobody past anything.
@@ -861,6 +878,8 @@ impl World {
     fn wall_cut_space(&mut self, n: usize) {
         let w = &self.floor.walls.of[n];
         let i = (w.y * self.floor.w + w.x) as usize;
+        self.beams_unseated(i);
+        let w = &self.floor.walls.of[n];
         if self.floor.tiles[i].open() || self.floor.walls.may.get(i).copied().flatten().is_some_and(|g| !self.floor.walls.foot_blocked(w, g)) {
             self.wall_opens(n, false);
         }
@@ -1127,6 +1146,7 @@ impl World {
         let ground = self.floor.ground[i];
         let all: Vec<(usize, usize, Into)> = self.wall_into(n).into_iter().filter(|b| b.2.deep(x, y) > TOOTH && in_the_way(b.2.span(), ground)).collect();
         let mut spoil = [0; Stuff::ALL.len()];
+        let mut seats = std::collections::BTreeSet::new();
         for (n, k, b) in &all {
             let block = &mut self.floor.walls.of[*n].blocks[*k];
             let into = crate::crumbs::settles_as(block.of).filter(|_| block.crushes(at, force));
@@ -1135,6 +1155,7 @@ impl World {
             self.floor.walls.moves(*n);
             // The chips already struck out are on the ground.
             if let Some(of) = into {
+                seats.extend(self.floor.walls.of[*n].blocks[*k].tiles());
                 let missing = self.floor.walls.cuts_in((b.from.map(i32::from), b.to.map(i32::from))).len();
                 spoil[of as usize] += count.saturating_sub(missing);
                 self.wall_out(*n, *k);
@@ -1142,6 +1163,7 @@ impl World {
         }
         self.floor.walls.of[n].busy = true;
         self.floor.walls.loose = true;
+        for (x, y) in seats { self.beams_unseated((y * self.floor.w + x) as usize); }
         self.wall_roofs(n);
         for (of, count) in Stuff::ALL.into_iter().zip(spoil).filter(|(_, count)| *count > 0) {
             self.pour(of, x as f32 + 0.5, y as f32 + 0.5, count as f32 * crate::crumbs::BIT);
@@ -1541,7 +1563,12 @@ impl World {
 
     /// Every tile a block reached into that is out of it now may be open, or without a top.
     fn wall_after(&mut self, n: usize, k: usize) {
-        for (x, y) in self.floor.walls.of[n].blocks[k].tiles().collect::<Vec<_>>() { let n = self.wall_laid(x, y); self.wall_opens(n, false); self.wall_bared(n); }
+        for (x, y) in self.floor.walls.of[n].blocks[k].tiles().collect::<Vec<_>>() {
+            let n = self.wall_laid(x, y);
+            self.beams_unseated((y * self.floor.w + x) as usize);
+            self.wall_opens(n, false);
+            self.wall_bared(n);
+        }
     }
     /// A block is out of the wall and a piece by itself, as large as it was.
     fn wall_sheds(&mut self, n: usize, k: usize) {

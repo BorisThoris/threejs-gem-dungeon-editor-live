@@ -263,7 +263,6 @@ impl World {
             let Some(k) = self.frame_at(beside) else { continue };
             let f = &mut self.building.frames[k];
             if let Some(b) = f.bays.iter_mut().find(|b| b.tile == beside && b.near[d] == NONE) { b.joins[d] = 0; f.still = false; }
-            self.beams_unwalled(beside, d);
         }
     }
     /// What the bays beside each tile of wall that is kept put on it, in `sum`'s units. Of a roof nobody has touched only that it
