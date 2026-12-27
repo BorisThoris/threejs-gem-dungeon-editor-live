@@ -10,6 +10,7 @@ use crate::nav;
 use crate::state::*;
 use crate::tuning::building::*;
 use gem_matter::{Act, Figure, Part, V, pose, yaw};
+use gem_matter::doors::DOOR_W;
 
 /// A door that something has happened to: its place in `floor.doors`.
 #[derive(Clone)]
@@ -19,11 +20,47 @@ fn hung(f: &Floor, door: &usize) -> Option<Figure> { f.doors.get(*door).filter(|
 
 /// What fills this doorway.
 pub fn figure(f: &Floor, d: &Door) -> Figure { if d.kind == DoorKind::Vault { Figure::DoorVault } else { Figure::DoorTimber.look(f.rooms[d.room].biome as usize) } }
-/// Poses it where it hangs, as far up as it is.
-pub fn hang(f: &Floor, d: &Door, parts: &mut Vec<Part>) -> Figure {
-    let (of, turn, (x, y)) = (figure(f, d), yaw(if d.across { 0. } else { std::f32::consts::FRAC_PI_2 }), d.center());
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Motion { Swing, Slide, Lift }
+
+fn motion(f: Figure) -> Motion {
+    match f {
+        Figure::DoorTimber | Figure::DoorMoss | Figure::DoorStone => Motion::Swing,
+        Figure::DoorCistern => Motion::Lift,
+        _ => Motion::Slide,
+    }
+}
+
+/// The leaf's origin and facing at this point in its travel.
+pub fn placement(f: &Floor, d: &Door, open: f32) -> (V, f32) {
+    use std::f32::consts::FRAC_PI_2;
+    let (x, y) = d.center();
+    let at = V(x, y, 0.);
+    let face = if d.across { 0. } else { FRAC_PI_2 };
+    if open == 0. { return (at, face); }
+    let side = if d.across { V(0., 1., 0.) } else { V(-1., 0., 0.) };
+    match motion(figure(f, d)) {
+        Motion::Swing => {
+            let r = &f.rooms[d.room];
+            let inward = if d.across { r.cx as f32 - x } else { r.cy as f32 - y };
+            let swung = face + FRAC_PI_2 * open * if inward < 0. { -1. } else { 1. };
+            let pin = V(0., DOOR_W / 2., 0.);
+            (at + side * pin.1 - yaw(swung).go(pin), swung)
+        }
+        Motion::Slide => (at + side * (open * DOOR_SLIDES), face),
+        Motion::Lift => (at + V(0., 0., open * DOOR_LIFTS), face),
+    }
+}
+
+/// Poses the leaf at the same place for grain damage and for drawing.
+pub fn hang(f: &Floor, d: &Door, parts: &mut Vec<Part>) -> Figure { hang_at(f, d, d.open, parts) }
+
+pub fn hang_at(f: &Floor, d: &Door, open: f32, parts: &mut Vec<Part>) -> Figure {
+    let of = figure(f, d);
+    let (at, face) = placement(f, d, open);
+    let turn = yaw(face);
     pose(of, Act::Idle, 0., parts);
-    for q in parts { *q = Part { at: turn.go(q.at) + V(x, y, d.open * DOOR_LIFTS), turn: turn.then(q.turn) }; }
+    for q in parts { *q = Part { at: turn.go(q.at) + at, turn: turn.then(q.turn) }; }
     of
 }
 /// Can be broken: nothing but wood, iron or bone between here and there.
@@ -60,27 +97,58 @@ impl World {
         let (of, left) = self.building.leaves.iter().find(|l| l.door == i).map_or_else(|| (crate::groan::mostly(f), 1.), |l| (l.body.mostly(f), l.body.left as f32 / l.body.skin.len() as f32));
         of.holds(0, 0).1 * crate::tuning::bowled::DOOR_BEARS * left * if self.floor.doors[i].barred { crate::tuning::bowled::PLANKS_BEAR } else { 1. }
     }
-    /// All of it goes at once.
-    pub(crate) fn burst(&mut self, i: usize, angle: f32) { if plain(&self.floor.doors[i]) { let l = self.leaf(i); self.fall_in(l, angle); } }
+    /// The latch tears out and the leaf swings open on its hinge.
+    pub(crate) fn kick_open(&mut self, i: usize, angle: f32, height: f32) -> bool {
+        let d = &self.floor.doors[i];
+        if motion(figure(&self.floor, d)) != Motion::Swing { return false; }
+        let (at, face) = placement(&self.floor, d, d.open);
+        let hit = at + yaw(face).go(V(0., -DOOR_W / 2., height));
+        let dir = V(angle.cosine(), angle.sine(), 0.);
+        let mut l = self.leaf(i);
+        let f = hang(&self.floor, &self.floor.doors[i], &mut self.sim.pose);
+        self.carve(f, &mut l.body, &Blow { share: DOOR_LATCH_BITE, cut: Cut::Ball { eye: hit, dir }, push: (dir.0, dir.1), at: hit, iron: false, built: true, apart: false, weight: 0, who: None }, |_| false);
+        self.building.leaves.push(l);
+        let d = &mut self.floor.doors[i];
+        d.broken = true;
+        d.barred = false;
+        let (x, y) = d.center();
+        self.sim.dirty = true;
+        self.noise(x, y, DOOR_FALLS_HEARD, true);
+        true
+    }
+
+    /// A blast can take the whole leaf, even where the latch has already given way.
+    pub(crate) fn burst(&mut self, i: usize, angle: f32) {
+        if plain(&self.floor.doors[i]) || self.building.leaves.iter().any(|l| l.door == i) {
+            let l = self.leaf(i);
+            self.fall_in(l, angle);
+        }
+    }
 
     /// What is left of it goes the way it was pushed, a plank at a time, and there is no door here any more.
     fn fall_in(&mut self, mut l: Leaf, angle: f32) {
         let i = l.door;
         let f = hang(&self.floor, &self.floor.doors[i], &mut self.sim.pose);
+        let d = &self.floor.doors[i];
+        let (at, face) = placement(&self.floor, d, d.open);
+        let side = if d.open == 0. {
+            if d.across { V(0., 1., 0.) } else { V(1., 0., 0.) }
+        } else {
+            yaw(face).1 * if d.across { 1. } else { -1. }
+        };
         let d = &mut self.floor.doors[i];
         d.broken = true;
         d.open = 1.;
-        let ((x, y), across) = (d.center(), d.across);
+        let (x, y) = d.center();
         for (x, y) in self.floor.doors[i].tiles() { let k = (y * self.floor.w + x) as usize; self.floor.flags[k] &= !OPAQUE; }
         // No ice holds a door that is not there.
         self.sim.iced.retain(|d| d.0 != i);
         self.sim.dirty = true;
-        let side = if across { V(0., 1., 0.) } else { V(1., 0., 0.) };
         for k in 0..DOOR_PLANKS {
             if l.body.left == 0 { break; }
-            let at = V(x, y, 1.3) + side * ((k as f32 + 0.5) / DOOR_PLANKS as f32 * 2. - 1.);
+            let eye = at + V(0., 0., DOOR_H / 2.) + side * ((k as f32 + 0.5) / DOOR_PLANKS as f32 * 2. - 1.);
             let share = 1. / (DOOR_PLANKS - k) as f32;
-            self.carve(f, &mut l.body, &Blow { share, cut: Cut::Blade { eye: at, normal: side }, push: (angle.cosine(), angle.sine()), at: V(x, y, 0.8), iron: false, built: true, apart: false, weight: 0, who: None }, |_| false);
+            self.carve(f, &mut l.body, &Blow { share, cut: Cut::Blade { eye, normal: side }, push: (angle.cosine(), angle.sine()), at: V(x, y, 0.8), iron: false, built: true, apart: false, weight: 0, who: None }, |_| false);
         }
         self.building.leaf_rev = self.building.leaf_rev.larger(l.body.rev);
         self.emit(Ev::DoorFall, x, y, burns(f) as u8 as f32);

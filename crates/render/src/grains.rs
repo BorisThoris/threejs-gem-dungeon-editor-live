@@ -13,7 +13,6 @@ use crate::lens;
 use crate::state;
 use gem_core::ether::{Body, Grain, Mind};
 use gem_core::inspect::Lens;
-use gem_core::map::DOOR_H;
 use gem_core::{Ev, Event, tuning::DT};
 use gem_matter::{Act, Figure, GRAIN, Part, R, Slot, Stuff, V, bank, plan, pose, yaw};
 
@@ -742,9 +741,6 @@ fn put_box(q: &wgpu::Queue, t: &Texture, (x, y): (u32, u32), (w, h): (u32, u32),
     if w == 0 || h == 0 { return; }
     q.write_texture(wgpu::TexelCopyTextureInfo { texture: t, mip_level: 0, origin: wgpu::Origin3d { x, y, z: 0 }, aspect: wgpu::TextureAspect::All }, bytes, wgpu::TexelCopyBufferLayout { offset: 0, bytes_per_row: Some(w * texel), rows_per_image: None }, wgpu::Extent3d { width: w, height: h, depth_or_array_layers: 1 });
 }
-
-/// What a closed door shows, `open` of the way up.
-pub fn lifted(f: Figure, at: V3, face: f32, open: f32) -> Pose { Pose { at: [at[0], at[1], at[2] + open * gem_core::tuning::building::DOOR_LIFTS], cut: at[2] + DOOR_H, ..still(f, at, face) } }
 
 #[cfg(test)]
 mod tests {

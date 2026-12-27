@@ -17,7 +17,7 @@
   },
   "passage": {
     "paths": ["crates/core/src/passage*.rs", "crates/core/src/nav.rs", "crates/core/src/doors.rs", "crates/core/src/ways.rs", "crates/core/src/heights.rs"],
-    "checks": ["passage/a_stair_walled_off_is_not_a_way_on", "fuzz/a_floor_that_cannot_be_left_is_noticed"]
+    "checks": ["passage/a_stair_walled_off_is_not_a_way_on", "fuzz/a_floor_that_cannot_be_left_is_noticed", "building/the_leaf_moves_about_its_hinge_or_along_its_track", "building/a_door_with_a_hole_in_it_is_still_a_door", "building/a_broken_door_can_still_be_barred_and_grated"]
   },
   "floors": {
     "paths": ["crates/core/src/delve/*.rs", "crates/core/src/delve.rs", "crates/core/src/map.rs", "crates/core/src/nature.rs", "crates/core/src/secrets*.rs", "crates/core/src/made.rs", "crates/core/src/rng.rs"],

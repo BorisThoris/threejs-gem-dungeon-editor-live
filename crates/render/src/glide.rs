@@ -1,4 +1,4 @@
-//! What the rules move a step at a time and keep no last place of: how far a door is up, how high somebody flies, where a star is on its way
+//! What the rules move a step at a time and keep no last place of: how far a door is open, how high somebody flies, where a star is on its way
 //! down. All of it is written down here once for every step, and whoever draws it asks how far it is between the last step and this one.
 //!
 //! The rules go at sixty steps a second and the screen at whatever it likes. Where bodies are they know themselves: `Mob::stand`.
@@ -9,12 +9,13 @@ use gem_core::tuning::DT;
 use gem_core::World;
 
 #[derive(Clone, Copy, PartialEq, Debug)]
-pub enum What { /// How far up it is, by its place among the floor's doors.
+pub enum What { /// How far open it is, by its place among the floor's doors.
     Door, /// Of somebody over the ground, by number, like the next two.
     Height, /// How near a dive is.
     Dive, /// Which way a sentry's light points.
     Beam, /// The star on its way down: x, y, height, and how far it is.
-    Star }
+    Star, /// How far a portcullis has dropped.
+    Grate }
 
 #[derive(Default)]
 pub struct Glide { was: Vec<(u64, f32)>, now: Vec<(u64, f32)>, time: f32, place: Option<gem_core::places::PlaceId>, /// Steps from the one to the other: more than one where pictures are slower than the rules.
@@ -37,7 +38,16 @@ impl Glide {
         if self.place != Some(w.floor.place) || !(1. ..=FAR).contains(&self.steps) { self.was.clear(); }
         (self.time, self.place) = (w.time, Some(w.floor.place));
         self.now.clear();
-        self.now.extend(w.floor.doors.iter().enumerate().map(|(i, d)| (key(What::Door, i as u32), d.open)));
+        for (i, d) in w.floor.doors.iter().enumerate() {
+            self.now.push((key(What::Door, i as u32), d.open));
+            let k = key(What::Grate, i as u32);
+            let goal = (d.grate_until > w.time) as u8 as f32;
+            let prev = self.was.binary_search_by_key(&k, |n| n.0).map_or(goal, |i| self.was[i].1);
+            // Seconds of travel. Gravity drops the grate faster than its counterweight lifts it.
+            let dt = self.steps.max(0.) * DT;
+            let drop = prev + (goal - prev).clamp(-dt / 0.30, dt / 0.18);
+            self.now.push((k, drop));
+        }
         for m in w.mobs.iter().filter(|m| !m.gone) {
             self.now.push((key(What::Height, m.id), m.h));
             if m.kind == MobKind::Sentry { self.now.push((key(What::Beam, m.id), m.v)); }
@@ -53,6 +63,12 @@ impl Glide {
         let mut by = now - self.was[i].1;
         if what == What::Beam { by = by.sin().atan2(by.cos()); }
         now - by / self.steps * (1. - self.ahead)
+    }
+    pub fn grate(&self, i: usize, down: bool) -> f32 {
+        let k = key(What::Grate, i as u32);
+        let now = self.now.binary_search_by_key(&k, |n| n.0).map_or(down as u8 as f32, |i| self.now[i].1);
+        let drop = self.at(What::Grate, i as u32, now);
+        drop * drop
     }
     pub fn star(&self, w: &World) -> Option<(f32, f32, f32, f32)> {
         let (x, y, h, t) = w.star_at()?;
@@ -80,9 +96,9 @@ mod tests {
         }
         (drawn, stepped)
     }
-    /// A door that opens before the player goes up as evenly as the screen allows, fast or slow, and ends where the rules have it.
+    /// A door that opens before the player moves as evenly as the screen allows, fast or slow, and ends where the rules have it.
     #[test]
-    fn a_door_goes_up_at_the_pace_of_the_screen() {
+    fn a_door_moves_at_the_pace_of_the_screen() {
         for rate in [60f32, 144., 240., 40.] {
             let mut w = World::new(7, gem_core::Delver::ALL[0]);
             let i = w.floor.doors.iter().position(|d| d.kind == gem_core::map::DoorKind::Door && !d.barred && !d.locked && !d.broken).expect("a door");
@@ -93,7 +109,32 @@ mod tests {
             assert!(drawn < stepped * 60. / rate * 1.05, "at {rate} a second it leapt {drawn}, where {stepped} is a step");
         }
     }
-    /// A hit holds the world still: the last step is shown whole, and `ahead` stays at 1 until the next step comes. A door that is on its way up then
+    #[test]
+    fn the_grate_drops_and_lifts_over_several_steps() {
+        let mut w = World::lab_door(1, gem_core::map::Biome::Timber);
+        let mut g = Glide::default();
+        g.follow(Some(&w), 1.);
+        assert_eq!(g.grate(0, false), 0.);
+        w.lab_bar(0, false, 1.);
+        for step in 1..=12 {
+            w.step(&Default::default());
+            g.follow(Some(&w), 1.);
+            let k = g.grate(0, true);
+            if step == 1 { assert!(k > 0. && k < 0.1, "the grate dropped {k} in a step"); }
+        }
+        assert_eq!(g.grate(0, true), 1.);
+        w.lab_bar(0, false, 0.);
+        w.step(&Default::default());
+        g.follow(Some(&w), 1.);
+        assert!((0.5..1.).contains(&g.grate(0, false)));
+        for _ in 0..18 {
+            w.step(&Default::default());
+            g.follow(Some(&w), 1.);
+        }
+        assert_eq!(g.grate(0, false), 0.);
+    }
+
+    /// A hit holds the world still: the last step is shown whole, and `ahead` stays at 1 until the next step comes. A door that is opening then
     /// neither goes on nor falls back, and sets off again no faster than it ever goes.
     #[test]
     fn a_hit_that_holds_the_world_holds_the_door() {

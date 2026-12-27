@@ -129,8 +129,18 @@ fn a_door_is_burst_by_kicks_and_the_kicker_is_thrown_back_by_one_that_holds() {
         let (a, i) = (w.player.face, before(&w));
         assert!(!w.floor.doors[i].broken);
         (w.player.x, w.player.y) = (w.player.x + a.cos() * step, w.player.y + a.sin() * step);
-        for n in 0..60 { w.step(&Input { aim: Some(a), kick: n == 0, ..Default::default() }); }
-        assert!(w.floor.doors[i].broken, "it still hangs, from {step} nearer");
+        for n in 0..60 {
+            w.step(&Input { aim: Some(a), kick: n == 0, ..Default::default() });
+            if w.floor.doors[i].broken { break; }
+        }
+        let leaf = w.building.leaves.iter().find(|l| l.door == i).expect("the kicked door is still on its hinges");
+        let all = leaf.body.skin.len() as u32;
+        assert!(leaf.body.left < all && leaf.body.left > all * 9 / 10, "the kick took {} of {all} grains", all - leaf.body.left);
+        assert!(w.floor.doors[i].broken && w.floor.doors[i].open < 1., "the door is swinging open");
+        let mut kept = World::save_unpack(&w.save_pack()).0.unwrap_or_else(|| panic!("save while swinging: {}", w.save_why_not()));
+        assert!(w.save_differs(&kept).is_none());
+        for _ in 0..90 { kept.step(&Input::default()); }
+        assert_eq!(kept.floor.doors[i].open, 1., "the broken latch does not shut again");
     }
     let mut w = World::lab_door(1, Biome::Timber);
     let a = w.player.face;

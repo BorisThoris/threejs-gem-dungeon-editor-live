@@ -403,6 +403,12 @@ pub mod building {
     pub const DOOR_FALLS_HEARD: f32 = 18.;
     /// How far up a door goes when it is open.
     pub const DOOR_LIFTS: f32 = crate::map::DOOR_H - 0.12;
+    /// How far a sliding leaf goes into its jamb, in tiles.
+    pub const DOOR_SLIDES: f32 = gem_matter::doors::DOOR_W + 0.12;
+    /// The share of a leaf a kick can take off at the latch.
+    pub const DOOR_LATCH_BITE: f32 = 0.05;
+    /// How much of a swing a kicked leaf covers each second.
+    pub const DOOR_KICK_SWING: f32 = 9.;
 }
 
 /// Pieces of what has been broken, falling and lying. See `crate::shards`. What they weigh is in grains of stone.
