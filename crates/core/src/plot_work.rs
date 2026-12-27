@@ -2,6 +2,7 @@
 
 pub(crate) mod shelter;
 mod brazier;
+pub(crate) mod footbridge;
 
 use crate::decks::{PLANKS, THICK};
 use crate::garden::MEADOW;
@@ -143,6 +144,7 @@ impl World {
     pub(crate) fn plot_offer(&self) -> Option<(Target, Prompt)> {
         if !self.plot_open() { return None; }
         if let Some((tile, prompt)) = self.reed_nursery_offer() { return Some((Target::Plot(tile), prompt)); }
+        if let Some(bridge) = self.footbridge_offer() { return Some(bridge); }
         let tile = self.plot_tile()?;
         if let Some(prompt) = self.shelter_offer(tile) { return Some((Target::Plot(tile), prompt)); }
         if let Some(prompt) = self.meadow_brazier_offer(tile) { return Some((Target::Plot(tile), prompt)); }
@@ -163,6 +165,7 @@ impl World {
     pub(crate) fn plot_work(&mut self, tile: usize) {
         if !self.plot_open() { return; }
         if self.mark_reed_nursery(tile) { return; }
+        if self.footbridge_work(tile) { return; }
         if self.plot_tile() != Some(tile) { return; }
         if self.shelter_work(tile) { return; }
         if self.set_meadow_brazier(tile) { return; }

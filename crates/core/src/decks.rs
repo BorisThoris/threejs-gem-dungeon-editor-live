@@ -95,6 +95,13 @@ impl Floor {
         let (d, (under, top)) = (&self.decks[k], self.deck_faces(k));
         let i = d.tile as usize;
         if crate::plot_work::shelter::roof_span(d.span) { return ([false; 4], self.shelter_bears(i, d.span, top)); }
+        if d.span == crate::plot_work::footbridge::SPAN {
+            let sides = [(-1, 0), (1, 0), (0, -1), (0, 1)].map(|(a, b)| {
+                let j = (i as i32 + a + b * self.w) as usize;
+                self.tiles[j] == Tile::Floor && (self.ground[j] - top).abs() <= CLIMB
+            });
+            return (sides, self.bed(i) >= under - 0.05);
+        }
         let sides = [(-1, 0), (1, 0), (0, -1), (0, 1)].map(|(a, b)| { let j = (i as i32 + a + b * self.w) as usize; !self.tiles[j].open() || (self.ground[j] - top).abs() <= CLIMB });
         (sides, self.ground[i] >= under - 0.05 || self.things.iter().any(|t| !t.gone && holds_roof(t.kind) && self.idx(t.x, t.y) == i))
     }

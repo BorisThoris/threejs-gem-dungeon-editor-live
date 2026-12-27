@@ -163,17 +163,20 @@ impl World {
         let l = &self.lake;
         let open = |i: usize| l.on(i).is_some_and(|k| { let s = &l.sheets[k]; s.deep && s.thick <= SKIN });
         // Where a step ends that would lead in: along the edge, or where it began.
-        let ends = |f: &Floor, was: (f32, f32), is: (f32, f32)| {
+        let ends = |f: &Floor, was: (f32, f32), is: (f32, f32), z: f32| {
             let from = f.idx(was.0, was.1);
-            let fits = |p: (f32, f32)| { let to = f.idx(p.0, p.1); to == from || !open(to) };
+            let fits = |p: (f32, f32)| {
+                let to = f.idx(p.0, p.1);
+                to == from || !open(to) || f.place(p.0, p.1, z) != to
+            };
             if l.cut[from] || l.on(from).is_some_and(|k| l.sheets[k].deep) || fits(is) { return None; }
             Some([(is.0, was.1), (was.0, is.1)].into_iter().find(|p| fits(*p)).unwrap_or(was))
         };
         let back: Vec<(usize, (f32, f32))> = self.everybody().filter_map(|(k, p)| {
-            let to = ends(&self.floor, (p.px, p.py), (p.x, p.y))?;
+            let to = ends(&self.floor, (p.px, p.py), (p.x, p.y), p.z)?;
             (!self.jumps_to_towline(p)).then_some((k, to))
         }).collect();
-        for m in self.mobs.iter_mut().filter(|m| !m.flies()) { if let Some(to) = ends(&self.floor, (m.px, m.py), (m.x, m.y)) { (m.x, m.y) = to; } }
+        for m in self.mobs.iter_mut().filter(|m| !m.flies()) { if let Some(to) = ends(&self.floor, (m.px, m.py), (m.x, m.y), m.z) { (m.x, m.y) = to; } }
         for (k, to) in back { self.by(k, |w| { let p = &mut w.player; if to.0 != p.x { p.vx = 0.; } if to.1 != p.y { p.vy = 0.; } (p.x, p.y) = to; }); }
     }
     pub(crate) fn lake_step(&mut self) {
@@ -218,7 +221,12 @@ impl World {
     }
     /// Whoever stands on it is a load on it.
     fn ice_bears(&mut self) {
-        let mut on: Vec<usize> = self.mobs.iter().filter(|m| !m.gone && m.h < 0.3).map(|m| (m.x, m.y)).chain(self.everybody().map(|(_, p)| (p.x, p.y))).filter_map(|p| self.lake.on(self.floor.idx(p.0, p.1))).filter(|k| self.lake.sheets[*k].thick > 0.).collect();
+        let mut on: Vec<usize> = self.mobs.iter().filter(|m| !m.gone && m.h < 0.3).map(|m| (m.x, m.y, m.z))
+            .chain(self.everybody().map(|(_, p)| (p.x, p.y, p.z)))
+            .filter_map(|(x, y, z)| {
+                let tile = self.floor.idx(x, y);
+                if self.floor.place(x, y, z) == tile { self.lake.on(tile) } else { None }
+            }).filter(|k| self.lake.sheets[*k].thick > 0.).collect();
         on.sort_unstable();
         on.dedup();
         for k in on {

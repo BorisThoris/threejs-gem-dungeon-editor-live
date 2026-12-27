@@ -559,7 +559,8 @@ impl World {
     /// Recomputes where bodies and sound may go when something changes their routes.
     pub(crate) fn rebuild(&mut self) {
         let (f, s) = (&self.floor, &mut self.sim);
-        s.spans_ask |= f.decks.iter().any(|d| d.span == crate::plot_work::SPAN || crate::plot_work::shelter::roof_span(d.span));
+        s.spans_ask |= f.decks.iter().any(|d| matches!(d.span, crate::plot_work::SPAN | crate::plot_work::footbridge::SPAN)
+            || crate::plot_work::shelter::roof_span(d.span));
         s.dirty = false;
         s.rev += 1;
         let n = f.tiles.len();
@@ -712,7 +713,7 @@ impl World {
         let held = self.root_drags(self.player.x, self.player.y);
         let holds = self.grips(self.player.x, self.player.y);
         let wades = self.mire_slows_me();
-        let wet = self.wades(self.player.x, self.player.y);
+        let wet = self.player_place() < self.floor.tiles.len() && self.wades(self.player.x, self.player.y);
         let snow = self.snow_drags(self.player.x, self.player.y);
         use crate::tuning::traversal::*;
         let load = self.player.carry_class(self.arm_on_floor());

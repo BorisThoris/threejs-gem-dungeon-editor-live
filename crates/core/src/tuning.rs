@@ -3730,6 +3730,16 @@ pub mod aloft {
     pub const HOLDS_ON: f32 = 0.12;
 }
 
+pub mod footbridge {
+    /// Height above the usual footing in a lake tile, in tiles.
+    pub const CLEAR: f32 = 0.08;
+    /// The span is too exposed if the lake bed is farther below its top, in tiles.
+    pub const DEPTH: f32 = 1.3;
+    pub const LOOK_DOWN: f32 = -0.18;
+    /// Longest crossing the road book will mark from the north bank, in sections.
+    pub const SURVEY_REACH: i32 = 7;
+}
+
 pub mod stars {
     /// Lights that fall in a night: at least so many, and so many more at the most.
     pub const FEW: u32 = 14;
