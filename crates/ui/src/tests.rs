@@ -70,6 +70,27 @@ fn the_road_legend_fits_before_and_after_the_signs_go_up() {
     }
 }
 
+#[test]
+fn the_east_posts_fit_the_chart_legend() {
+    let (atlas, _) = stage::atlas();
+    let mut sc = scene("map_before");
+    let mut home = gem_core::home::Home { road: true, ..Default::default() };
+    let ilse = gem_core::folk::PEOPLE.iter().position(|p| p.kind == gem_core::map::MobKind::Watcher).unwrap();
+    home.folk[ilse].dealt = true;
+    sc.world = Some(World::above_as(7, Delver::ALL[0], 7, home, Default::default()));
+    for (w, h) in SIZES {
+        let (mut ui, mut out) = (Ui::new(&atlas), UiFrame::default());
+        stage::play(&mut ui, &mut sc, w, h, &mut out, |_, _| {});
+        ui.log = Log::default();
+        ui.frame(&ctx(&sc, w, h), &mut sc.settings.clone(), &mut out);
+        let bad = faults("east posts", w, h, &ui.log, &out);
+        assert!(bad.is_empty(), "{bad:?}");
+        for name in ["Lake survey", "Foothill pass", "Cave to floor 1", "Cellar to floor 2"] {
+            assert!(ui.log.lines.iter().any(|l| l.2 == name), "{w}x{h}: {name}");
+        }
+    }
+}
+
 /// Forty of the page's own pixels, on the screens that come out at this height.
 fn finger(h: f32) -> f32 { if h < 300. { 30. } else { 40. } }
 

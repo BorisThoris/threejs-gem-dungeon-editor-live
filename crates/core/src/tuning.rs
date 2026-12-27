@@ -4573,6 +4573,20 @@ pub mod spate {
     pub const STAYS_WET: u32 = 20;
 }
 
+/// The lake survey starts on the south-west shore, and passes high ground by the cave.
+pub mod east {
+    /// Tiles free around a survey post.
+    pub const CLEAR: f32 = 1.;
+    /// Where the bank is sought, relative to the island in the lake.
+    pub const BANK_WEST: f32 = 10.;
+    pub const BANK_SOUTH: f32 = 6.;
+    /// Closest and furthest useful dry trail distances to the cave mouth.
+    pub const PASS_GAP: u16 = 3;
+    pub const PASS_RANGE: u16 = 30;
+    /// Half opened cracks are left out of the surveyed route.
+    pub const ICE_CRACK: f32 = 0.5;
+}
+
 /// Ice on falling water (`icefall.rs`): how fast it grows is the lake's.
 pub mod icefall {
     /// Steps between two looks at one tile's width of a fall.

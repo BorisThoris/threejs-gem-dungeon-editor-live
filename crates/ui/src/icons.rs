@@ -868,4 +868,20 @@ MLamp "
 .gyyyd.
 .ggggd.
 ...d..."
+MShore "
+...v...
+..vlv..
+.vlulv.
+vlululv
+.vlulv.
+..vlv..
+...v..."
+MFootpath "
+..5....
+.544...
+5544.5.
+54..544
+...5544
+..55444
+.554443"
 }

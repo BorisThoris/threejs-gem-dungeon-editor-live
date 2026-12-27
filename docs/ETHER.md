@@ -860,6 +860,9 @@ This is today's rule, and no part of it changes until the choices below are made
   handle to fit new pins. At the lower handle, spend four wood to send a parcel of 12 loose iron or wood. The bell rings where
   you pull it and follows the ordinary paths for sound. One parcel waits above, even if its sender is lost, and taking it clears
   the basket. Both ends take one keeper at a time.
+- Once Bram’s signs are up and Ilse has ground a new lantern glass, she marks a survey post by the lake and a pass in the foothills. Use either post
+  with sound glass to read the routes between the shore and the cave mouth. A shorter way over the lake is reported only
+  while every sheet along it bears the player, their armour and the weight already there. The dry trail uses the marked pass.
 - *What has been read on a wall is not read again before all of it has been* (`Home::read`, `scrawl.rs`). A wall speaks of its room as long as
   there is a row of `MEETINGS` true of it that was read nowhere yet, and after that says the next of the old lines, those of its floor first.
 - *There is a hook for everybody who went down* (`hooks.rs`), up to nine of them on the wall by the gate, and then the oldest comes down. Whoever

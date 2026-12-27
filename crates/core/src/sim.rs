@@ -944,8 +944,16 @@ impl World {
             self.emit(Ev::Key, x, y, 0.);
         }
         if input.bar { self.bar(); }
-        if input.use_ { if let Some((what, prompt)) = self.target() { if prompt.ok { self.use_target(what); } else { self.emit(Ev::Deny, x, y, 0.); } } }
-        if input.use_ && self.is_above() && self.home.road { self.stands_hoist(); }
+        if input.use_ {
+            let had_signs = self.home.road;
+            if let Some((what, prompt)) = self.target() {
+                if prompt.ok { self.use_target(what); } else { self.emit(Ev::Deny, x, y, 0.); }
+            }
+            if self.is_above() && self.home.road {
+                self.stands_hoist();
+                if !had_signs { self.east_lays(); }
+            }
+        }
     }
 
     pub(crate) fn special_stroke(&self) -> bool {
@@ -1375,6 +1383,7 @@ impl World {
         let full = p.items.len() >= p.slots;
         if let Some(says) = self.house_says(t) { return Some((says.into(), false)); }
         if crate::hoist::is_handle(t) { return self.hoist_line(t); }
+        if crate::east::post(t).is_some() { return self.east_line(t); }
         Some(match t.kind {
             Gem => ("Take the gem".into(), true),
             Vein if self.sees_veins() => ("Pry the gem out of the rock".into(), true),
@@ -1516,6 +1525,7 @@ impl World {
         let i = match what { Target::Door(i) => return self.use_door(i), Target::Suit(id) => return self.put_on(id), Target::Arrow(id) => return self.take_arrow(id), Target::Wound(t) => return self.treat(t), Target::Wall => return self.hangs_it(), Target::Piece(id) => return self.take_up(id), Target::Scoop => return self.scoop(), Target::Snow => return self.snow_pressed(), Target::Seat(k) => return self.aid_gives(k), Target::Folk(id) => return self.folk_asked(id), Target::Thing(i) => i };
         let t = self.floor.things[i].clone();
         if crate::hoist::is_handle(&t) { return self.use_hoist(&t); }
+        if crate::east::post(&t).is_some() { return self.east_used(&t); }
         let (x, y) = (t.x, t.y);
         match t.kind {
             Sluice => self.wheel_used(i),
