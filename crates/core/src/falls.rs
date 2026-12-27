@@ -13,6 +13,7 @@ use crate::nav::{self, Point};
 use crate::state::*;
 use crate::tuning::falls::*;
 use crate::tuning::*;
+use crate::wall_pose::delver_vertical;
 use gem_matter::V;
 
 /// What a blow at this speed does to a body, by the weight of a body: seconds of stagger, and hearts. Both grow without steps.
@@ -135,7 +136,8 @@ impl World {
         let p = &self.player;
         if p.vz != 0. || p.motion.swim || p.climbing() { return false; }
         if p.z <= self.floor.bears(p.x, p.y, p.z) + crate::tuning::traversal::STEP_EPSILON { return true; }
-        self.player_bearing([V(p.x, p.y, p.z + SETTLES), V(p.x, p.y, p.z - SETTLES)]).is_some()
+        delver_vertical(&self.floor, &self.building.leaves, V(p.x, p.y, p.z), p.z - SETTLES, p.headroom()).is_some()
+            || self.player_bearing([V(p.x, p.y, p.z + SETTLES), V(p.x, p.y, p.z - SETTLES)]).is_some()
     }
 
     /// After the player has been moved, by themselves or by anything else.
@@ -157,13 +159,23 @@ impl World {
             let r = PLAYER_R;
             let roof = [(0., 0.), (r, 0.), (-r, 0.), (0., r), (0., -r)].into_iter()
                 .map(|(dx, dy)| self.floor.roof_over(x + dx, y + dy, z)).fold(f32::INFINITY, |a, b| a.smaller(b));
-            if z + p.vz * DT + p.headroom() > roof {
-                p.z = (roof - p.headroom()).larger(z);
+            let head = p.headroom();
+            let up = z + (p.vz - FALLS * DT) * DT;
+            let leaf = (up > z).then(|| delver_vertical(&self.floor, &self.building.leaves, V(x, y, z), up, head)).flatten();
+            let cap = leaf.map(|at| at.smaller(roof - head)).or_else(|| (z + p.vz * DT + head > roof).then_some(roof - head));
+            if let Some(cap) = cap {
+                p.z = cap.larger(z);
                 p.vz = -FALLS * DT;
             }
         }
         let (mut z, mut vz) = (p.z, p.vz);
-        let v = drops(&mut z, &mut vz, ground);
+        let mut v = drops(&mut z, &mut vz, ground);
+        let leaf = (z < p.z).then(|| delver_vertical(&self.floor, &self.building.leaves, V(p.x, p.y, p.z), z, p.headroom())).flatten();
+        if let Some(held) = leaf {
+            v = (p.vz < 0. || p.z - held > SETTLES).then_some((FALLS * DT - p.vz).larger(0.));
+            (z, vz) = (held, 0.);
+        }
+        let ground = leaf.unwrap_or(ground);
         let down = p.z - z;
         let lift = if p.vz == 0. { SETTLES } else { 0. };
         let reach = (down + lift).smaller(p.z - ground);
@@ -195,7 +207,7 @@ impl World {
             if p.vz == 0. && self.time >= self.sim.reels_until { p.sent_by_friend = false; }
             return;
         };
-        self.deck_struck(self.player_place(), self.player.heft(self.delver), v);
+        if leaf.is_none() { self.deck_struck(self.player_place(), self.player.heft(self.delver), v); }
         self.player_lands(self.lands_at(self.player.x, self.player.y, v));
     }
 

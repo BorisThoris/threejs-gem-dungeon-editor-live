@@ -547,7 +547,11 @@ impl World {
             let input = &given.all[k];
             if !self.party_turn(k, input) { continue; }
             self.move_player(input);
-            if !self.player.motion.swim && !self.player.climbing() { self.player_falls(); }
+            if !self.player.motion.swim && !self.player.climbing() {
+                let from = (self.player.x, self.player.y, self.player.z);
+                self.player_falls();
+                self.fell_delver(from);
+            }
             self.look_below();
             self.fate_acts(true);
             self.sim.pitch = input.pitch.clamp(-1.3, 1.3);
@@ -629,7 +633,6 @@ impl World {
     }
 
     fn move_player(&mut self, input: &Input) {
-        let seat = self.seated();
         let (time, band) = (self.time, self.band());
         let held = self.root_drags(self.player.x, self.player.y);
         let holds = self.grips(self.player.x, self.player.y);
@@ -702,7 +705,8 @@ impl World {
             p.z.larger((h - SWIM_BANK).smaller(roof - p.headroom()))
         });
         (mx, my) = crate::wall_pose::wait_for_swing(&self.floor, &self.building.leaves, &self.sim.door_shut_at, time, p, mx, my);
-        (p.x, p.y, _) = crate::wall_pose::slide_delver(&self.floor, &self.building.leaves, (p.x, p.y, z), mx, my, p.headroom(), &self.sim.walk, false, &mut self.sim.delver_motion.tracks[seat]);
+        self.slide_player(z, mx, my, false);
+        let p = &mut self.player;
         let gone = (p.x - p.px).hypotenuse(p.y - p.py);
         // Speed is what the walls allowed.
         (p.vx, p.vy) = ((p.x - p.px) / DT, (p.y - p.py) / DT);

@@ -5,7 +5,7 @@ use crate::minds::Move;
 use crate::sim::angle_gap;
 use crate::state::{Mob, Mode, World};
 use crate::tuning::{DT, PLAYER_R, crowd::*};
-use crate::wall_pose::{Room, breadth, clusters, slide_delver};
+use crate::wall_pose::{Room, breadth, clusters};
 use gem_matter::same::{Alike, Same};
 use gem_matter::{V, Zone, plan};
 
@@ -67,10 +67,9 @@ impl World {
 
     fn delver_slides(&mut self, n: V, far: f32) -> f32 {
         if far <= SEAM { return 0.; }
-        let seat = self.seated();
+        let (x, y) = (self.player.x, self.player.y);
+        self.slide_player(self.player.z, n.0 * far, n.1 * far, false);
         let p = &mut self.player;
-        let (x, y) = (p.x, p.y);
-        (p.x, p.y, _) = slide_delver(&self.floor, &self.building.leaves, (x, y, p.z), n.0 * far, n.1 * far, p.headroom(), &self.sim.walk, false, &mut self.sim.delver_motion.tracks[seat]);
         if (p.x, p.y) != (x, y) { p.room = self.floor.room_of(p.x, p.y); }
         (far - ((p.x - x) * n.0 + (p.y - y) * n.1)).larger(0.)
     }

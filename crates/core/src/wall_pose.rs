@@ -16,7 +16,7 @@ mod door_sweep;
 mod delver_leaf;
 #[path = "delver_tilt.rs"]
 mod delver_tilt;
-pub(crate) use delver_leaf::{delver_fits, slide_delver};
+pub(crate) use delver_leaf::{delver_fits, delver_vertical};
 pub(crate) use door_sweep::wait_for_swing;
 
 #[derive(Clone, Copy)]

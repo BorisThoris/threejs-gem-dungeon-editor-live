@@ -122,7 +122,10 @@ impl World {
         let hold = |weighs: f32| (CARRIES / weighs.larger(1.)).smaller(1.);
         self.each(|w| {
             let (x, y) = (w.player.x, w.player.y);
-            if !w.player.motion.swim && !w.player.climbing() && w.player.vz == 0. && w.wades(x, y) { let v = w.current(x, y); (w.player.x, w.player.y, _) = crate::nav::slide(&w.floor, x, y, v.0 * TUGS * DT, v.1 * TUGS * DT, crate::tuning::PLAYER_R, &w.sim.walk); }
+            if !w.player.motion.swim && !w.player.climbing() && w.player.vz == 0. && w.wades(x, y) {
+                let (dx, dy) = w.current(x, y);
+                w.slide_player(w.player.z, dx * TUGS * DT, dy * TUGS * DT, false);
+            }
         });
         // Nobody is borne off either while a floor waits for its door to be opened.
         let waits = self.landing_waits();
@@ -157,7 +160,44 @@ const _: () = assert!(CELLS == 4);
 
 #[cfg(test)]
 mod tests {
+    use super::*;
     use crate::{Input, World};
+
+    #[test]
+    fn a_current_cannot_carry_a_delver_through_an_open_leaf() {
+        use crate::doors::placement;
+        use crate::stream::Spring;
+
+        let mut setup = World::lab(5);
+        setup.floor.rooms[0].biome = Biome::Timber;
+        setup.lab_leaf(9., 7.);
+        let door = &mut setup.floor.doors[0];
+        (door.open, door.barred, door.locked) = (1., false, true);
+        let (panel, _) = placement(&setup.floor, &setup.floor.doors[0], 1.);
+        let (x, y) = (panel.0, panel.1 + 0.58);
+        setup.floor.springs.push(Spring { x: x.floor() as i32, y: y.floor() as i32, wide: 1, high: None });
+        let mut w = World::lab_on(setup.floor);
+        w.mobs.clear();
+        let at = w.floor.idx(x, y);
+        assert!(w.floor.door_at[at] < 0, "seed 5, step 0: the current is outside the doorway grid");
+        let reach = w.streams.reaches.iter_mut().find(|r| r.at == at as u32 && !r.top).expect("the test spring has its first reach");
+        (reach.dir, reach.speed, reach.z) = ((0., -1.), 3., reach.bed + STANDS);
+        // Keep the staged shallow northward reach while the world runs normally.
+        w.floor.springs.clear();
+        assert!(w.wades(x, y), "seed 5, step 0: the delver wades in the current");
+        w.sets_down(x, y);
+
+        let mut clear = w.clone();
+        clear.floor.doors[0].open = 0.;
+        for world in [&mut w, &mut clear] {
+            world.step(&Input::default());
+            assert!(world.player.y < y, "seed 5, step 1: the current moved the delver");
+            assert_eq!(world.drawn_delver_xy(0, 0.), (x, y), "seed 5, step 1: the push records its starting place");
+            for _ in 1..25 { world.step(&Input::default()); }
+        }
+        assert!(clear.player.y < panel.1 + 0.28, "seed 5, step 25: the current carries the delver along the clear lane");
+        assert!(w.player.y > panel.1 + 0.28 && w.player.y < y - 0.08, "seed 5, step 25: the current carries the delver up to the leaf at {}", w.player.y);
+    }
 
     #[test]
     fn whoever_stands_in_it_leaves_no_scent() {

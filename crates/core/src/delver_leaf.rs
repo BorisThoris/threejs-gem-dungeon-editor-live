@@ -4,6 +4,7 @@ use super::{Bounds, GAP, Placed, Room};
 use crate::doors::{Leaf, placement};
 use crate::map::{Door, Floor};
 use crate::nav::{self, Point};
+use crate::state::World;
 use crate::tuning::{PLAYER_R, crowd::SEAM};
 use gem_matter::same::Alike;
 use gem_matter::{V, yaw};
@@ -84,7 +85,44 @@ pub(crate) fn delver_fits(f: &Floor, leaves: &[Leaf], at: V, head: f32) -> bool 
     !doors(f, leaves, lane(at, at, head, RADIUS), |_, _| {}).placed.iter().any(|leaf| leaf.stops_delver(at, head, RADIUS))
 }
 
-pub(crate) fn slide_delver(f: &Floor, leaves: &[Leaf], at: Point, dx: f32, dy: f32, head: f32, blocked: &[bool], careful: bool, path: &mut crate::delver_path::Track) -> (f32, f32, bool) {
+/// Sweep the leading face of a vertically moving delver through the attached door grains.
+pub(crate) fn delver_vertical(f: &Floor, leaves: &[Leaf], at: V, to: f32, head: f32) -> Option<f32> {
+    if f.doors.is_empty() || at.2 == to { return None; }
+    let rising = to > at.2;
+    let span = |z: f32| if rising { (at.2 + head, z - at.2) } else { (z, at.2 - z) };
+    let (bottom, height) = span(to);
+    let bottom = V(at.0, at.1, bottom);
+    let room = doors(f, leaves, lane(bottom, bottom, height, RADIUS), |_, _| {});
+    let meets = |z: f32| {
+        let (bottom, height) = span(z);
+        height > 0. && room.placed.iter().any(|leaf| leaf.stops_delver(V(at.0, at.1, bottom), height, RADIUS))
+    };
+    if !meets(to) { return None; }
+    // Each probe grows from the same starting plane, retaining thin surfaces that
+    // a test of the final cylinder alone could skip.
+    let (mut clear, mut blocked) = (at.2, to);
+    while (blocked - clear).abs() > GAP * 0.25 {
+        let mid = clear + (blocked - clear) * 0.5;
+        if mid == clear || mid == blocked { break; }
+        if meets(mid) { blocked = mid; } else { clear = mid; }
+    }
+    Some(clear)
+}
+
+impl World {
+    /// Horizontal motion of the seated delver, including externally applied pushes.
+    pub(crate) fn slide_player(&mut self, z: f32, dx: f32, dy: f32, careful: bool) -> bool {
+        let seat = self.seated();
+        let p = &mut self.player;
+        let (x, y, hit) = slide_delver(&self.floor, &self.building.leaves, (p.x, p.y, p.z), z, dx, dy, p.headroom(), &self.sim.walk, careful, &mut self.sim.delver_motion.tracks[seat]);
+        (p.x, p.y) = (x, y);
+        hit
+    }
+}
+
+fn slide_delver(f: &Floor, leaves: &[Leaf], at: Point, probe: f32, dx: f32, dy: f32, head: f32, blocked: &[bool], careful: bool, path: &mut crate::delver_path::Track) -> (f32, f32, bool) {
+    let (x, y, z) = at;
+    let at = (x, y, probe);
     if dx == 0. && dy == 0. {
         return nav::slide_at(f, at, dx, dy, PLAYER_R, head, blocked, careful);
     }
@@ -109,7 +147,7 @@ pub(crate) fn slide_delver(f: &Floor, leaves: &[Leaf], at: Point, dx: f32, dy: f
             let at = from.lerp(to, (stop - GAP / (to - from).len()).larger(0.));
             (at.0, at.1, at.2)
         };
-        path.leg(a, accepted);
+        path.leg((a.0, a.1, z), (accepted.0, accepted.1, z));
         accepted
     })
 }

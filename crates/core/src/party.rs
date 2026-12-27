@@ -487,10 +487,7 @@ impl World {
             // In the very same place either way is as good: slantwise, since a wall may be on one side.
             let (ux, uy) = if d > 1e-3 { (dx / d, dy / d) } else { (0.8, 0.6) };
             let by = ((APART - d) * 0.5).smaller(DRIFTS * DT);
-            for (k, by) in [(a, -by), (b, by)] { self.by(k, |w| {
-                let p = &w.player;
-                (w.player.x, w.player.y, _) = crate::wall_pose::slide_delver(&w.floor, &w.building.leaves, (p.x, p.y, p.z), ux * by, uy * by, p.headroom(), &w.sim.walk, true, &mut w.sim.delver_motion.tracks[k]);
-            }); }
+            for (k, by) in [(a, -by), (b, by)] { self.by(k, |w| { w.slide_player(w.player.z, ux * by, uy * by, true); }); }
         } }
     }
     /// Whoever lies there can still look about.
