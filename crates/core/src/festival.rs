@@ -108,7 +108,7 @@ impl World {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::procession::{LOOKOUT, STEPS, Walk, bell_approach};
+    use crate::procession::{STEPS, Walk, bell_approach, choose_lookout, lookout_at};
     use crate::map::MobKind;
     use crate::state::{LightKind, Mob, Mode};
     use crate::{Delver, Input, Phase, Records};
@@ -119,6 +119,11 @@ mod tests {
         World::above_as(seed, Delver::ALL[0], 7, Default::default(), crate::house::Shown::of(&records))
     }
 
+    fn funded_visit(seed: u32) -> World {
+        World::above_as(seed, Delver::ALL[0], 7, crate::home::Home { road: true, ..Default::default() },
+            crate::house::Shown { deeds: vec![Deed::Crowned], ..Default::default() })
+    }
+
     fn ring(w: &mut World) {
         let bell = w.floor.things.iter().find(|t| is_bell(t) && !t.gone).expect("a bell for the village").id;
         use_from(w, bell);
@@ -126,7 +131,7 @@ mod tests {
 
     fn bram(w: &World) -> &Mob { w.mobs.iter().find(|m| m.kind == MobKind::Lamplighter).unwrap() }
     fn bell(w: &World) -> &Thing { w.floor.things.iter().find(|t| is_bell(t)).unwrap() }
-    fn stage(w: &World) -> u8 { bell(w).v }
+    fn stage(w: &World) -> Walk { Walk::at(bell(w)).expect("a called walk") }
 
     fn bram_starts_at(w: &mut World, at: (f32, f32)) {
         let id = bram(w).id;
@@ -139,7 +144,7 @@ mod tests {
             if done(w) { return; }
             w.step(&Input::default());
         }
-        assert!(done(w), "stage {} at ({:.1}, {:.1}) at hour {:.1}, {:?}", stage(w), bram(w).x, bram(w).y, w.hour(), bram(w).mode);
+        assert!(done(w), "stage {:?} at ({:.1}, {:.1}) at hour {:.1}, {:?}", stage(w), bram(w).x, bram(w).y, w.hour(), bram(w).mode);
     }
 
     fn use_from(w: &mut World, id: usize) {
@@ -159,8 +164,7 @@ mod tests {
         let early = visit(7, false);
         assert!(early.village_bell_at().is_none() && early.floor.things.iter().all(|t| !is_bell(t)));
         for seed in gem_asked::seeds(24).chain([7, u32::MAX]) {
-            let w = World::above_as(seed, Delver::ALL[0], 7, crate::home::Home { road: true, ..Default::default() },
-                crate::house::Shown { deeds: vec![Deed::Crowned], ..Default::default() });
+            let w = funded_visit(seed);
             let f = &w.floor;
             let bell = f.things.iter().find(|t| is_bell(t)).unwrap_or_else(|| panic!("no bell at seed {seed}"));
             let (dx, dy) = bell.out();
@@ -170,10 +174,8 @@ mod tests {
             let paths = f.steps(f.start);
             assert!(paths[f.idx(bell.x + dx * 1.05, bell.y + dy * 1.05)] < u16::MAX, "seed {seed}: the bell cannot be reached");
             let walked = f.steps(bell_approach(bell));
-            for at in [STEPS, LOOKOUT] {
-                assert!(f.under_sky(at.0, at.1) && f.tile(at.0, at.1) == Tile::Floor, "seed {seed}: indoor or blocked stop {at:?}");
-                assert!(walked[f.idx(at.0, at.1)] < u16::MAX, "seed {seed}: no walk from the bell to {at:?}");
-            }
+            assert!(walked[f.idx(STEPS.0, STEPS.1)] < u16::MAX, "seed {seed}: no walk from the bell to the steps");
+            assert!(choose_lookout(f).is_some(), "seed {seed}: no open lookout from the steps");
         }
         let mut live = World::above_with(7, Delver::ALL[0], 7);
         live.lab_under();
@@ -266,11 +268,11 @@ mod tests {
         bram_starts_at(&mut w, post);
         ring(&mut w);
         wait_for(&mut w, 3, |w| w.floor.things[road].on);
-        assert_eq!(stage(&w), Walk::Bell as u8);
+        assert_eq!(stage(&w), Walk::Bell);
         assert!((bram(&w).x - post.0).abs() < 0.3 && (bram(&w).y - post.1).abs() < 0.3, "Bram lit his road in person");
 
         // The player can watch from the same spot where they rang the bell.
-        wait_for(&mut w, 90, |w| stage(w) == Walk::Steps as u8);
+        wait_for(&mut w, 90, |w| stage(w) == Walk::Steps);
         assert!((bram(&w).x - gather.0).hypotenuse(bram(&w).y - gather.1) <= crate::tuning::nights::BELL_MEETING + 0.05);
         let carried = |w: &World| {
             let b = bram(w);
@@ -280,13 +282,37 @@ mod tests {
         let past = (bram(&w).x, bram(&w).y);
         w.finish_ahead();
         let mut w = World::resume(&w.save_exact()).unwrap_or_else(|| panic!("keep the walking guide and his current stop: {}", w.save_why_not()));
-        assert_eq!(stage(&w), Walk::Steps as u8);
+        assert_eq!(stage(&w), Walk::Steps);
         assert_eq!((bram(&w).x, bram(&w).y), past);
-        wait_for(&mut w, 30, |w| stage(w) == Walk::Lookout as u8);
+        wait_for(&mut w, 30, |w| stage(w) == Walk::Lookout);
         assert!((bram(&w).x - STEPS.0).hypotenuse(bram(&w).y - STEPS.1) < 0.3);
-        wait_for(&mut w, 15, |w| stage(w) == Walk::Arrived as u8);
-        assert!((bram(&w).x - LOOKOUT.0).hypotenuse(bram(&w).y - LOOKOUT.1) < 0.3 && carried(&w));
+        wait_for(&mut w, 15, |w| stage(w) == Walk::Arrived);
+        let at = lookout_at(bell(&w)).unwrap();
+        assert!((bram(&w).x - at.0).hypotenuse(bram(&w).y - at.1) < 0.3 && carried(&w));
         assert!(w.village_bell_line(bell(&w)).unwrap().0.contains("terrace lookout"));
+        w.finish_ahead();
+    }
+
+    #[test]
+    fn bram_walks_to_the_other_lookout_when_the_funded_yard_has_taken_one() {
+        let mut w = funded_visit(1);
+        let preferred = (STEPS.0 + 1., STEPS.1 + 4.);
+        assert!(w.floor.flags[w.floor.idx(preferred.0, preferred.1)] & SOLID != 0);
+        bram_starts_at(&mut w, STEPS);
+        for t in &mut w.floor.things { if t.kind == ThingKind::Lamppost { t.on = true; } }
+        ring(&mut w);
+        wait_for(&mut w, 25, |w| stage(w) == Walk::Steps);
+        let gather = bell_approach(bell(&w));
+        assert!((bram(&w).x - gather.0).hypotenuse(bram(&w).y - gather.1) < crate::tuning::nights::BELL_MEETING + 0.05);
+        wait_for(&mut w, 25, |w| stage(w) == Walk::Lookout);
+        let chosen = lookout_at(bell(&w)).unwrap();
+        assert_eq!(chosen, (STEPS.0, STEPS.1 + 4.));
+        w.finish_ahead();
+        let mut w = World::resume(&w.save_exact()).unwrap_or_else(|| panic!("keep the chosen lookout: {}", w.save_why_not()));
+        assert_eq!((stage(&w), lookout_at(bell(&w))), (Walk::Lookout, Some(chosen)));
+        wait_for(&mut w, 15, |w| stage(w) == Walk::Arrived);
+        assert_eq!(lookout_at(bell(&w)), Some(chosen));
+        assert!((bram(&w).x - chosen.0).hypotenuse(bram(&w).y - chosen.1) < 0.3);
         w.finish_ahead();
     }
 
@@ -301,7 +327,7 @@ mod tests {
         for t in &mut w.floor.things { if t.kind == ThingKind::Lamppost { t.on = true; } }
         ring(&mut w);
         for _ in 0..30 { w.step(&Input::default()); }
-        assert_eq!(stage(&w), Walk::Bell as u8);
+        assert_eq!(stage(&w), Walk::Bell);
         assert!((bram(&w).x - beside.0).hypotenuse(bram(&w).y - beside.1) < 0.3);
         assert!(w.procession_light(bram(&w)).is_none());
         assert!(w.village_bell_line(bell(&w)).unwrap().0.contains("cannot lead"));
@@ -318,17 +344,27 @@ mod tests {
         w.sky.read();
         bram_starts_at(&mut w, beside);
         ring(&mut w);
-        wait_for(&mut w, 5, |w| stage(w) == Walk::Steps as u8);
+        wait_for(&mut w, 5, |w| stage(w) == Walk::Steps);
         let stop = w.floor.idx(STEPS.0, STEPS.1);
+        let open = w.floor.flags[stop];
         w.floor.tiles[stop] = Tile::Wall;
         w.floor.flags[stop] |= SOLID | crate::map::OPAQUE;
         w.sim.dirty = true;
         for _ in 0..5 * 60 { w.step(&Input::default()); }
-        assert_eq!(stage(&w), Walk::Steps as u8, "Bram cannot reach a step that is now a wall");
+        assert_eq!(stage(&w), Walk::Steps, "Bram cannot reach a step that is now a wall");
         assert!(w.floor.idx(bram(&w).x, bram(&w).y) != stop);
         w.mobs.iter_mut().find(|m| m.id == bram_id).unwrap().strip(&[Zone::Held]);
         w.step(&Input::default());
         assert!(w.procession_light(bram(&w)).is_none(), "his lantern is gone");
+
+        w.sky.wait_till(12.);
+        w.sky.read();
+        w.floor.tiles[stop] = Tile::Floor;
+        w.floor.flags[stop] = open;
+        w.sim.dirty = true;
+        bram_starts_at(&mut w, beside);
+        ring(&mut w);
+        wait_for(&mut w, 30, |w| stage(w) == Walk::Arrived);
         w.finish_ahead();
     }
 
