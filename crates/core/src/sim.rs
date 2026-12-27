@@ -248,7 +248,7 @@ impl World {
             match self.sim.below.0.take() { Some((n, made)) if (n.seed, n.depth, n.cycle) == (self.seed, depth, self.cycle) => made.done(), _ => None }.map_or_else(|| Floor::generate(self.seed, depth, Options::default()), |a| { known = Some(a.known); a.floor })
         };
         self.opens(floor, known);
-        self.wake_flying_shafts();
+        self.wake_working_floors();
     }
     /// Sets the world up on a floor that is drawn.
     pub(crate) fn open(&mut self, floor: Floor) { self.opens(floor, None); }

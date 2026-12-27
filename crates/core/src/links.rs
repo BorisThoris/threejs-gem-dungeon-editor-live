@@ -12,7 +12,8 @@
 //! Bodies, loose pieces and grains go through. What runs comes to the brink, falls as drops and lies where they land; what hangs in the air
 //! goes to where there is less of it, up or down as it is light or heavy; a noise is heard on the other side as far as it still reaches.
 //!
-//! When everyone is far from every hole on one floor, loose bodies on empty floors finish falling. Their clocks, sound and air wait.
+//! Far from a delver, an empty floor with a running fuse or a roof giving way still takes ordinary steps.
+//! Loose bodies finish falling even when the floor clock waits. Air exchange waits for a nearby delver.
 
 use gem_matter::same::Same;
 use gem_matter::same::Alike;
@@ -299,6 +300,17 @@ impl Mob {
         for g in &mut self.maw { *g = g.elsewhere(by); }
     }
 }
+impl Lifted {
+    fn loose_is_falling(&self) -> bool { self.lost.iter().any(|b| !b.rests && b.t >= 0. && (b.goes_free() || b.goods().is_some())) }
+    /// Fuses and giving supports need their usual steps even when no one is there.
+    fn runs_empty(&self) -> bool { self.supports_giving() || self.fuse_lit() }
+    fn fuse_lit(&self) -> bool { self.floor.things.iter().any(crate::tossing::armed_bomb) }
+    fn supports_giving(&self) -> bool {
+        !self.building.falls.is_empty() || !self.sim.felled.is_empty()
+            || self.building.frames.iter().any(|f| !f.still)
+            || self.building.spans.iter().any(|f| !f.still || f.bays.iter().any(|b| b.share() > 1.))
+    }
+}
 impl Lost {
     fn goes_by(&mut self, by: V) { self.at = self.at + by; for p in &mut self.parts { p.at = p.at + by; } }
     /// Whether nothing holds it where it is: no root, no chain, nothing it lies under.
@@ -427,7 +439,8 @@ impl World {
                 }
                 continue;
             }
-            if !near { if on { self.settle_empty(id, &mut goes); } continue; }
+            if !on { continue; }
+            if !near && !self.runs_empty(id) { self.settle_empty(id, &mut goes); continue; }
             // The player may have come there by a stair in this very step.
             let mut awake = take(&mut self.sim.links.awake);
             let links = take(&mut self.sim.links);
@@ -461,15 +474,18 @@ impl World {
         links.beyond.clear();
         self.sim.links = links;
     }
-    pub(crate) fn wake_flying_shafts(&mut self) {
-        let flying: Vec<_> = self.asleep.0.iter().filter(|l| !l.sim.flying_shafts.is_empty()).map(|l| l.floor.place).collect();
-        for id in flying {
+    /// Pending work survives a stair transition or a reload, even beyond the next shaft.
+    pub(crate) fn wake_working_floors(&mut self) {
+        let working: Vec<_> = self.asleep.0.iter().filter(|l|
+            !l.sim.flying_shafts.is_empty() || l.fuse_lit() || (self.ways.stays && l.supports_giving())
+        ).map(|l| l.floor.place).collect();
+        for id in working {
             if let Some(l) = self.asleep.wakes(id) { self.sim.links.awakens(l); }
         }
     }
     /// Whatever a hole leads to from the place that is here is awake from now on. A hole that leads nowhere any more has fallen in.
     pub(crate) fn links_wake(&mut self) {
-        self.wake_flying_shafts();
+        self.wake_working_floors();
         if self.sim.links.holes.is_empty() { return; }
         let here = self.floor.place;
         for h in take(&mut self.sim.links.holes) {
@@ -566,13 +582,15 @@ impl World {
             self.place_within(h.over, |w| w.smoke = up);
         }
     }
+    pub(crate) fn runs_empty(&self, id: PlaceId) -> bool {
+        self.links().awake.iter().find(|l| l.floor.place == id).is_some_and(Lifted::runs_empty)
+    }
     /// A loose body may have crossed on the last step, or a watcher may have walked away mid-fall.
     /// The motion itself is the work list, including after a save. Do not trade in a floor at rest.
     pub(crate) fn settle_empty(&mut self, id: PlaceId, goes: &mut Vec<Goes>) {
-        let moving = |l: &Lifted| l.lost.iter().any(|b| !b.rests && b.t >= 0. && (b.goes_free() || b.goods().is_some()));
         let Some(k) = self.links().awake.iter().position(|l| l.floor.place == id) else { return };
         let floor = &self.links().awake[k];
-        let loose = moving(floor);
+        let loose = floor.loose_is_falling();
         if !loose && !floor.floor.beds.falling() { return; }
         let mut awake = take(&mut self.sim.links.awake);
         let (party, cries) = (take(&mut self.party), take(&mut self.sim.cries));
@@ -846,7 +864,12 @@ impl World {
             other => other,
         };
         // In that very step the player may have gone away, and the place with them.
-        let there = to == self.floor.place || self.links().awake().any(|p| p == to);
+        let mut there = to == self.floor.place || self.links().awake().any(|p| p == to);
+        if !there && matches!(&what, Through::Goods(t, ..) if crate::tossing::armed_bomb(t))
+            && let Some(l) = self.asleep.wakes(to) {
+            self.sim.links.awakens(l);
+            there = true;
+        }
         let back = if there { self.place_within(to, |w| w.comes_through(what)).flatten() } else { Some(what) };
         if let Some(what) = back {
             let by = off(&self.links().lie(to), &self.links().lie(from));
@@ -1683,6 +1706,28 @@ mod tests {
         let still = packed(&w);
         for _ in 0..60 { w.step_party(&[Input::default(); 2][..seats]); }
         assert!(packed(&w) == still, "the empty floor kept working after landing");
+    }
+
+    #[test]
+    fn a_bomb_bursts_on_an_empty_floor_far_from_both_delvers() {
+        let mut w = World::lab_shaft(3);
+        let hole = w.links().holes[0];
+        let (x, y) = hole.middle();
+        let far: Vec<_> = (0..w.floor.tiles.len()).filter(|&i| w.floor.tiles[i] == Tile::Floor && w.floor.flags[i] & SOLID == 0)
+            .map(|i| ((i as i32 % w.floor.w) as f32 + 0.5, (i as i32 / w.floor.w) as f32 + 0.5))
+            .filter(|&(a, b)| (NEAR + 3. ..NEAR + 7.).contains(&(a - x).hypotenuse(b - y)) && !w.watery(a, b))
+            .step_by(3).take(2).collect();
+        assert_eq!(far.len(), 2);
+        assert_eq!(w.joins(Delver::ALL[1]), Some(1));
+        for (k, (x, y)) in far.into_iter().enumerate() { w.by(k, |w| w.sets_down(x, y)); }
+        w.place_within(hole.under, |w| { let (x, y) = w.floor.start; w.lab_bomb(x, y); }).unwrap();
+        let mut blasts = 0;
+        for _ in 0..30 {
+            for (k, p) in w.everybody() { assert!(p.stands() && w.at(k) == hole.over && !w.links().near(hole.over, p.x, p.y)); }
+            w.step_party(&[Input::default(); 2]);
+            blasts += w.links().beyond.iter().filter(|(id, e)| *id == hole.under && e.kind == Ev::Boom).count();
+        }
+        assert_eq!(blasts, 1, "the bomb bursts once on the floor that owns it");
     }
 
     #[test]

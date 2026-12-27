@@ -18,6 +18,8 @@ use std::sync::OnceLock;
 /// The bomb placed from the belt stands still. A deliberate throw gives it a loose body.
 pub fn thrown_bomb(t: &Thing) -> bool { t.kind == ThingKind::Bomb && t.state == 1 }
 
+pub(crate) fn armed_bomb(t: &Thing) -> bool { t.kind == ThingKind::Bomb && t.on && !t.gone }
+
 impl World {
     /// The fuse travels with the airborne body. A planted or settled bomb is near the ground.
     pub(crate) fn bomb_height(&self, i: usize) -> f32 {

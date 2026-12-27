@@ -2827,25 +2827,35 @@ mod tests {
         let slot = w.player.find(item).unwrap();
         assert!(w.throw_item(slot, 1).is_empty());
 
-        let mut armed = false;
+        let fuse = |w: &mut World| w.place_within(to, |w| {
+            w.floor.things.iter().find(|t| crate::tossing::armed_bomb(t)).map(|t| t.t)
+        }).flatten();
+        let armed = (0..120).find_map(|_| { w.step(&Input::default()); fuse(&mut w) })
+            .expect("the lit bomb reaches the lower room");
+        let (x, y) = (0..w.floor.tiles.len()).filter(|&i| w.floor.tiles[i] == Tile::Floor && w.floor.flags[i] & SOLID == 0)
+            .map(|i| ((i as i32 % w.floor.w) as f32 + 0.5, (i as i32 / w.floor.w) as f32 + 0.5))
+            .find(|&(x, y)| !w.links().near(from, x, y) && !w.watery(x, y)).expect("an open place beyond the shaft");
+        w.sets_down(x, y);
+        let mut w = World::resume(&w.save_exact()).expect("the fuse is saved while the delver is away");
+        assert_eq!(fuse(&mut w), Some(armed));
+
         let mut boom = None;
         let mut flying = false;
         for _ in 0..240 {
             w.step(&Input::default());
             assert_eq!(w.floor.place, from, "the delver remains above the unvisited room");
             if let Some((_, e)) = w.links().beyond.iter().find(|(id, e)| *id == to && e.kind == Ev::Boom) { boom = Some((e.x, e.y)); }
-            let (live, in_air, visited) = w.place_within(to, |w| {
-                let live = w.floor.things.iter().any(|t| crate::tossing::thrown_bomb(t) && t.on && !t.gone);
+            assert!(!w.links().near(from, w.player.x, w.player.y));
+            let (in_air, visited) = w.place_within(to, |w| {
                 let in_air = w.floor.beds.lumps.iter().any(|l| l.of == of && l.much > 0 && w.floor.beds.at(l.col) == roof_at);
-                (live, in_air, w.floor.rooms[room].visited)
+                (in_air, w.floor.rooms[room].visited)
             }).unwrap();
             assert!(!visited, "the room has had only the bomb as a visitor");
-            armed |= live;
             flying |= in_air;
             if boom.is_some() && flying { break; }
         }
-        assert!(armed && boom.is_some() && flying,
-            "seed {} from floor {}: roof {roof_at:?} ({of:?}), armed arrival {armed}, detonation {boom:?}, airborne roof material {flying}", w.seed, w.depth);
+        assert!(boom.is_some() && flying,
+            "seed {} from floor {}: roof {roof_at:?} ({of:?}), detonation {boom:?}, airborne roof material {flying}", w.seed, w.depth);
 
         let snapshot = |w: &mut World| w.place_within(to, |w| {
             let beds = &w.floor.beds;

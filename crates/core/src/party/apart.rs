@@ -130,7 +130,7 @@ impl World {
                 if self.phase != Phase::Play { break; }
                 self.lets_through(&mut goes);
                 if near { cries.extend(take(&mut self.sim.cries).into_iter().map(|n| (id, n))); }
-            } else if near { self.steps_empty(id, given, &mut goes, &mut cries); }
+            } else if near || self.runs_empty(id) { self.steps_empty(id, given, &mut goes, &mut cries); }
             else { self.settle_empty(id, &mut goes); }
         }
         goes.append(&mut self.sim.shaft_exits);
