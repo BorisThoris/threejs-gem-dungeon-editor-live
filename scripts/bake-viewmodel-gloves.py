@@ -3,6 +3,7 @@
 Run in background Blender with the pinned hand_r.gltf as the first argument
 after --, followed by the output binary path. The renderer mirrors the mesh.
 """
+import re
 import struct
 import sys
 from pathlib import Path
@@ -28,12 +29,71 @@ def station(name):
     return rest[name + "_R"]
 
 
-def pose(radius, closed, thumb_tip=None, compress=.030):
+DIGITS = ("Index", "Middle", "Ring", "Little", "Thumb")
+hands_source = (Path(__file__).resolve().parents[1] / "crates/matter/src/hands.rs").read_text()
+
+
+def contact(name):
+    match = re.search(rf"pub const {name}: V = v\(([^)]+)\);", hands_source)
+    return tuple(map(float, match[1].split(",")))
+
+
+STRING = contact("STRING_HOOK")
+BOLT = contact("BOLT_PINCH")
+
+
+def finger_bend(gesture, digit, knuckles):
+    proximal = knuckles[0]
+    z = proximal.z
+    if gesture == "Bow":
+        loose = (0., .008, .016, .027)[digit]
+        guide = [(.068, .059, z + .004), (.064, .013 + loose, z - .004),
+                 (.049 + loose + (.014 if digit == 3 else 0.), -.019 + loose, z - .014)]
+    elif gesture in ("Nock", "Release", "Hook"):
+        if digit == 3:
+            guide = [(.051, .041, z), (.045, .016, z), (.027, .011, z + .004)]
+        else:
+            x, y, z = STRING
+            z += (.027, -.023, -.071)[digit]
+            if gesture == "Release":
+                guide = [(x + .038, y + .043, z), (x + .072, y + .031, z),
+                         (x + .094, y + .024 + digit * .005, z)]
+            else:
+                guide = [(x + .032, y + .028, z), (x + .021, y - .021, z),
+                         (x - .015, y - .019, z)]
+    elif gesture == "Trigger" and digit == 0:
+        guide = [(.077, .061, z + .005), (.109, .022, z + .011),
+                 (.136, -.009, z + .014)]
+    elif gesture == "Pinch" and digit == 0:
+        x, y, z = BOLT
+        guide = [(x + .044, y + .047, z + .019), (x + .028, y - .003, z + .006),
+                 (x + .005, y - .017, z + .001)]
+    else:
+        return knuckles
+    return [proximal, *map(Vector, guide)]
+
+
+def thumb_bend(gesture, radius, curve):
+    if gesture == "Bow":
+        guide = [(-.066, .046, .051), (-.056, .005, .075), (-.034, -.037, .087)]
+    elif gesture in ("Nock", "Release", "Hook"):
+        guide = [(-.068, radius + .027, .091), (-.056, radius + .015, .116),
+                 (-.021, radius + .018, .117)]
+    elif gesture == "Pinch":
+        x, y, z = BOLT
+        guide = [(-.088, .057, .043), (x - .052, y + .035, z - .003),
+                 (x - .007, y + .015, z - .005)]
+    else:
+        return curve
+    return [curve[0], *map(Vector, guide)]
+
+
+def pose(radius, closed, thumb_tip=None, compress=.030, gesture=None):
     offset = Vector((-.105, radius + .044, .011))
     targets = {name: point.copy() for name, point in rest.items()}
     ends = {}
     if closed:
-        for i, digit in enumerate(("Index", "Middle", "Ring", "Little")):
+        for i, digit in enumerate(DIGITS[:4]):
             prefix = digit + "_"
             proximal = basis @ station(prefix + "Proximal") + offset
             reach = (1., 1.02, .94, .78)[i]
@@ -45,7 +105,7 @@ def pose(radius, closed, thumb_tip=None, compress=.030):
                 Vector((-radius * (.21 + .10 * reach), -radius - .010, z + .004)),
             ]
             names = [prefix + j + "_R" for j in ("Proximal", "Intermediate", "Distal", "Tip")]
-            for name, point in zip(names, knuckles):
+            for name, point in zip(names, finger_bend(gesture, i, knuckles)):
                 targets[name] = unfit @ (point - offset)
             ends.update(zip(names, names[1:]))
         names = ["Thumb_" + p + "_R" for p in ("Metacarpal", "Proximal", "Distal", "Tip")]
@@ -56,7 +116,7 @@ def pose(radius, closed, thumb_tip=None, compress=.030):
             Vector((-radius * .67, -radius - .007, .084)),
             Vector((tip_x, -radius + tip_y, tip_z)),
         ]
-        for name, point in zip(names, curve):
+        for name, point in zip(names, thumb_bend(gesture, radius, curve)):
             targets[name] = unfit @ (point - offset)
         ends.update(zip(names, names[1:]))
 
@@ -126,6 +186,13 @@ poses = [
     ("Shield", .024, True, (.012, -.012, .054), .033),
     ("Lantern", .015, True, (.006, -.008, .053), .032),
     ("Torch", .034, True, (.015, -.013, .059), .028),
+    ("Bow", .038, True, None, .024, "Bow"),
+    ("Nock", .010, True, None, .021, "Nock"),
+    ("NockRelease", .010, True, None, .021, "Release"),
+    ("CrossbowTrigger", .043, True, (.012, -.012, .073), .028, "Trigger"),
+    ("CrossbowBrace", .038, True, (.010, -.014, .060), .030),
+    ("CrossbowHook", .038, True, None, .026, "Hook"),
+    ("CrossbowPinch", .038, True, None, .025, "Pinch"),
 ]
 meshes = [pose(*settings) for _, *settings in poses]
 reference, triangles = meshes[0]
@@ -136,5 +203,12 @@ with output.open("wb") as file:
         assert indices == triangles and len(vertices) == len(reference)
         for at, normal in vertices:
             file.write(pack_vertex(at, normal))
+    # Keep the dominant finger per vertex for the grip contact checks.
+    group_digits = [next((i for i, name in enumerate(DIGITS, 1)
+                         if group.name.startswith(name + "_")), 0)
+                    + (8 if group.name.endswith(("_Distal_R", "_Tip_R")) else 0)
+                    for group in hand.vertex_groups]
+    file.write(bytes(group_digits[max(vertex.groups, key=lambda group: group.weight).group]
+                     if vertex.groups else 0 for vertex in hand.data.vertices))
     file.write(struct.pack(f"<{len(triangles)}H", *triangles))
 print(f"{len(reference)} vertices, {len(triangles) // 3} triangles, {len(poses)} poses")

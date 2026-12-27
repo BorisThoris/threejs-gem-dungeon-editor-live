@@ -13,7 +13,8 @@ fn word(at: usize) -> [u8; 2] {
 
 // Closed pose indices in the baked asset. Pose zero is the common open hand.
 #[derive(Clone, Copy)]
-pub(super) enum Shape { Maul = 1, Greatsword, Sword, Axe, Knife, Spear, Bill, Pick, Staff, Flail, Shield, Lantern, Torch }
+pub(super) enum Shape { Maul = 1, Greatsword, Sword, Axe, Knife, Spear, Bill, Pick, Staff, Flail, Shield, Lantern, Torch,
+    Bow, Nock, NockRelease, CrossbowTrigger, CrossbowBrace, CrossbowHook, CrossbowPinch }
 
 impl Shape {
     pub(super) fn along(self) -> f32 {
@@ -24,11 +25,15 @@ impl Shape {
 pub(super) fn vertices(shape: Shape, side: usize, open: bool, radius: f32) -> Vec<Vertex> {
     let count = u16::from_le_bytes(word(0)) as usize;
     let index_count = u16::from_le_bytes(word(2)) as usize;
-    let pose = if open { 0 } else { shape as usize };
+    let pose = match (shape, open) {
+        (Shape::Nock, true) => Shape::NockRelease as usize,
+        (_, true) => 0,
+        (_, false) => shape as usize,
+    };
     let sign = if side == 0 { -1. } else { 1. };
     let start = 4 + pose * count * VERTEX_BYTES;
     let indices = MESH.len() - index_count * 2;
-    let open_adjust = if open { radius - 0.046 } else { 0. };
+    let open_adjust = if pose == 0 { radius - 0.046 } else { 0. };
     let along = shape.along();
     let points: Vec<_> = (0..count).map(|i| {
         let at = start + i * VERTEX_BYTES;
@@ -48,4 +53,18 @@ pub(super) fn vertices(shape: Shape, side: usize, open: bool, radius: f32) -> Ve
         let index = if side == 0 { i / 3 * 3 + 2 - i % 3 } else { i };
         points[u16::from_le_bytes(word(indices + index * 2)) as usize]
     }).collect()
+}
+
+/// The semantic digit and distal marker for each indexed vertex in the baked mesh.
+#[cfg(test)]
+pub(super) fn digits(side: usize) -> impl Iterator<Item = (u8, bool)> {
+    let count = u16::from_le_bytes(word(0)) as usize;
+    let index_count = u16::from_le_bytes(word(2)) as usize;
+    let indices = MESH.len() - index_count * 2;
+    (0..index_count).map(move |i| {
+        let i = if side == 0 { i / 3 * 3 + 2 - i % 3 } else { i };
+        let vertex = u16::from_le_bytes(word(indices + i * 2)) as usize;
+        let digit = MESH[indices - count + vertex];
+        (digit & 7, digit & 8 != 0)
+    })
 }
