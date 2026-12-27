@@ -34,6 +34,23 @@ pub struct Arms {
 }
 crate::pack::pack!(Arms { steadied, heavy, wedged, draw, loaded, casting, kit, head, arrows, stone, conserve, heard, clamp, shutter, braced, device, bulbs, lining, load, shot, held, pressed, queued, beat, taps, rang, anchor, counter, pull, primed, quick });
 
+impl Weapon {
+    /// Bonus harm and the maximum offset in degrees from directly behind an unaware enemy.
+    pub(crate) fn sneak_profile(self) -> Option<(i32, f32)> {
+        let profile = match self {
+            Knife => (3, 70.0),
+            Sword => (2, 55.0),
+            Spear => (2, 45.0),
+            Bill | Pick => (1, 50.0),
+            Staff => (1, 60.0),
+            Axe | Greatsword | Maul | Flail => (1, 40.0),
+            // Held pieces inherit the profile of their working shape. Ranged weapons get no melee bonus.
+            _ => return None,
+        };
+        Some(profile)
+    }
+}
+
 impl Player {
     /// The motion shared by the blow and the hands that show it.
     pub fn blow_motion(&self, weapon: Weapon) -> gem_matter::Act {

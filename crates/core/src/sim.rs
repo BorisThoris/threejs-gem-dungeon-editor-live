@@ -908,7 +908,7 @@ impl World {
             self.sim.touch = touch;
             let force = self.met(m, damage, &cut).force;
             let first = self.events.len();
-            self.wound(m, damage, a, 0.35 * self.heft(), cut);
+            self.wound_melee(m, damage, a, 0.35 * self.heft(), cut);
             let stopped = self.sim.touch.take().map_or(0., |t| t.stopped);
             let stopped = if self.events[first..].iter().any(|e| e.kind == Ev::Blocked) { stopped.larger(crate::tuning::contact::GUARD_REBUFF) } else { stopped };
             self.sticks(m, force, stopped);

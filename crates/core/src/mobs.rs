@@ -708,8 +708,36 @@ impl World {
         if let Some(p) = crate::folk::person(m.kind) { self.say(format!("{} is down.", p.name)); }
     }
 
+    fn sneak_bonus(&self, m: &Mob) -> i32 {
+        let p = &self.player;
+        if !p.motion.low || p.motion.bend < 0.65 || p.motion.slide || p.motion.swim || p.vz != 0. || p.climbing()
+            || p.arms.heavy() || p.arms.beat > 1 || p.arms.quick || p.arms.casting
+            || m.hurt_until > self.time || m.guards() || crate::folk::is(m.kind)
+            || matches!(m.kind, MobKind::Warden | MobKind::Keeper | MobKind::Crown)
+        { return 0; }
+        let Some((bonus, rear)) = p.gear.like(p.weapon).sneak_profile() else { return 0 };
+        match m.mode {
+            Mode::Sleep => bonus,
+            Mode::Idle | Mode::Wander if m.wits.heard.is_none() => {
+                let (_, toward) = self.to_player(m);
+                if angle_gap(m.face + PI, toward) <= rear.to_radians() { bonus } else { 0 }
+            }
+            _ => 0,
+        }
+    }
+
+    /// The weapon has reached a body. The defender can still stop the blow.
+    pub(crate) fn wound_melee(&mut self, m: &mut Mob, damage: i32, angle: f32, push: f32, cut: Cut) {
+        let bonus = self.sneak_bonus(m);
+        self.wound_with(m, damage, angle, push, cut, bonus);
+    }
+
     /// A blow (`damage` above 0) or a push (0) from the direction `angle`, `push` tiles back.
     pub(crate) fn wound(&mut self, m: &mut Mob, damage: i32, angle: f32, push: f32, cut: Cut) {
+        self.wound_with(m, damage, angle, push, cut, 0);
+    }
+
+    fn wound_with(&mut self, m: &mut Mob, damage: i32, angle: f32, push: f32, cut: Cut, bonus: i32) {
         if m.mode == Mode::Dead { return; }
         self.party_struck(m);
         let met = self.met(m, damage, &cut).pack();
@@ -720,8 +748,9 @@ impl World {
         m.hurt_until = self.time + 0.14;
         let push = if m.kind == MobKind::Crown { 0. } else { push };
         self.ground_tips(m, angle, push);
-        // Something asleep takes it badly.
-        let damage = if m.mode == Mode::Sleep { damage * 3 } else { damage };
+        // Keep the ordinary sleep vulnerability, then add a single opening-strike bonus.
+        let bonus = if damage > 0 && !matches!(cut, Cut::None) { bonus } else { 0 };
+        let damage = (if m.mode == Mode::Sleep { damage * 3 } else { damage }) + bonus;
         let had = m.hp.max(1);
         // A foot that does harm pushes all the same.
         let pushed = damage == 0 || self.sim.fist;
@@ -730,6 +759,7 @@ impl World {
         let frozen = self.being_struck(m, damage, &cut);
         let dealt = damage > 0 && !matches!(cut, Cut::None);
         let done = self.cleave(m, damage as f32 / had as f32 * CUT_SHARE, damage, cut, throw, m.kind == MobKind::Cutpurse || frozen);
+        if bonus > 0 && m.hp < had { self.say("Sneak strike."); }
         let folk = crate::folk::is(m.kind);
         if damage > 0 && folk && !self.sim.wild { self.folk_minds(m); }
         // A blunt knock can put somebody down with the body still whole.
@@ -811,5 +841,72 @@ impl World {
             }
             _ => self.being_says(m, crate::beings::FALLS),
         }
+    }
+}
+
+#[cfg(test)]
+mod sneak_tests {
+    use super::*;
+
+    fn setup() -> (World, Mob) {
+        let mut world = World::lab(5);
+        world.player.x = 10.5;
+        world.player.y = 6.0;
+        world.player.vz = 0.0;
+        world.player.weapon = Weapon::Knife;
+        world.player.motion.low = true;
+        world.player.motion.bend = 1.0;
+        world.lab_guard(9.5, 6.0, false);
+        let mut mob = world.mobs.pop().unwrap();
+        mob.set(Mode::Idle);
+        mob.face = PI;
+        (world, mob)
+    }
+
+    #[test]
+    fn melee_sneak_profiles_respect_facing_and_awareness() {
+        let (mut world, mut mob) = setup();
+        for (weapon, expected) in [
+            (Weapon::Knife, 3), (Weapon::Sword, 2), (Weapon::Spear, 2), (Weapon::Axe, 1),
+            (Weapon::Bill, 1), (Weapon::Pick, 1), (Weapon::Staff, 1), (Weapon::Flail, 1),
+            (Weapon::Greatsword, 1), (Weapon::Maul, 1), (Weapon::Found, 2),
+            (Weapon::Pistol, 0), (Weapon::Blunderbuss, 0), (Weapon::Bow, 0),
+            (Weapon::Bailiff, 0), (Weapon::Surveyor, 0), (Weapon::Ram, 0), (Weapon::Caster, 0),
+        ] {
+            world.player.weapon = weapon;
+            assert_eq!(world.sneak_bonus(&mob), expected, "{weapon:?}");
+        }
+        mob.face = PI + 60_f32.to_radians();
+        world.player.weapon = Weapon::Knife;
+        assert_eq!(world.sneak_bonus(&mob), 3);
+        world.player.weapon = Weapon::Sword;
+        assert_eq!(world.sneak_bonus(&mob), 0);
+        mob.face = PI;
+        for mode in [Mode::Seek, Mode::Chase, Mode::Windup, Mode::Attack, Mode::Stagger, Mode::Rise] {
+            mob.set(mode);
+            assert_eq!(world.sneak_bonus(&mob), 0);
+        }
+        mob.set(Mode::Sleep);
+        assert_eq!(world.sneak_bonus(&mob), 2);
+        world.player.motion.low = false;
+        assert_eq!(world.sneak_bonus(&mob), 0);
+    }
+
+    #[test]
+    fn melee_sneak_bonus_requires_body_harm_and_cannot_repeat_while_reeling() {
+        let (mut world, mut mob) = setup();
+        let base_health = mob.hp;
+        world.wound_melee(&mut mob, 0, PI, 0.0, Cut::None);
+        assert_eq!(mob.hp, base_health);
+        assert!(!world.events.iter().any(|e| e.kind == Ev::Notice));
+
+        let (mut world, mut mob) = setup();
+        let cut = Cut::Ball { eye: V(10.5, 6.0, 0.8), dir: V(-1.0, 0.0, 0.0) };
+        let (mut ordinary, mut unaware) = setup();
+        ordinary.wound(&mut unaware, 1, PI, 0.0, cut);
+        world.wound_melee(&mut mob, 1, PI, 0.0, cut);
+        assert!(mob.hp < unaware.hp);
+        assert!(world.events.iter().any(|e| e.kind == Ev::Notice));
+        assert_eq!(world.sneak_bonus(&mob), 0);
     }
 }
