@@ -313,7 +313,7 @@ impl World {
         if m.body.skin.is_empty() { m.body = Body::of(m.figure(), true, m.body.rev); }
         let p = plan(m.figure());
         let mut pose = std::mem::take(&mut self.sim.pose);
-        m.stand(1., &mut pose, &mut self.sim.spare);
+        m.stand_on(&self.floor, 1., &mut pose, &mut self.sim.spare);
         let high = |i: usize| pose[p.slots[i].part as usize].put(p.slots[i].at).2;
         let n = (p.slots.len() as f32 * STEEPS) as usize;
         if let Some(ice) = ice { steep(&mut m.body, p, high, n, ice, |s| s == mine); }

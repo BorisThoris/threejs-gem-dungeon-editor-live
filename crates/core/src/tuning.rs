@@ -1443,6 +1443,8 @@ pub mod torches {
 
 /// What is held in front. See `crate::shields`.
 pub mod shields {
+    /// How far a shield turns about the hand if the boards catch on the room.
+    pub const SHIELD_GIVES: [f32; 4] = [0.26, 0.52, 0.82, 1.17];
     pub const SHOVES: f32 = 0.9;
     pub const SHOVES_FOR: f32 = 0.6;
     /// One in so many of those in armour has one.
@@ -3848,6 +3850,8 @@ pub mod contact {
     pub const ASIDE: f32 = 0.6;
 }
 pub mod tumble {
+    /// How far a recovering contact probe goes between samples.
+    pub const SWEEP: f32 = 0.09;
     /// How fast anybody on their feet turns about, radians a second.
     pub const HEELS: f32 = 18.;
     /// How fast they fall, tiles a second squared: as everything that lies about does. A step is taken in so many parts.
@@ -4245,4 +4249,45 @@ pub mod footing {
     pub const LANDED: f32 = 1.6;
     /// Air resistance on a falling Harrier's horizontal movement, per second.
     pub const AIR_DRAG: f32 = 4.5;
+}
+
+/// What creatures on foot can do to one another when there is too little room.
+pub mod crowd {
+    /// Root clearance, in tiles, with extra reach along a body that is down.
+    pub const RADIUS: (f32, f32) = (0.13, 0.72);
+    pub const LENGTH: f32 = 0.27;
+    /// A body that is down loses this share of its upright height.
+    pub const LOWERS: f32 = 0.72;
+    /// Airborne bodies go through the flight rules once they are this far up, in tiles.
+    pub const LEAVES: f32 = 0.4;
+    /// How far a body gives way per step, in tiles, and the added share of the distance a step came into it.
+    pub const SEPARATE: f32 = 0.035;
+    pub const YIELDS: f32 = 0.9;
+    pub const SEAM: f32 = 1e-4;
+    /// How much more a body holds its place when it has its feet under it.
+    pub const BRACES: f32 = 1.5;
+    /// Speed received that can take its balance, tiles a second, how long it reels, and the share used to drive a joint reaction.
+    pub const REELS_AT: f32 = 2.7;
+    pub const REELS_FOR: f32 = 0.25;
+    pub const REELS_PUSH: f32 = 0.21;
+}
+
+/// How much room the actual grains of a creature need when it moves by a wall.
+pub mod wall_pose {
+    /// The share of a grain's width on one side of its center.
+    pub const SKIN: f32 = 0.5;
+    /// How far feet can settle into the floor without moving the whole pose.
+    pub const SOLE: f32 = 0.05;
+    /// Height and radius of the ordinary solid furniture proxy, in tiles.
+    pub const FURNITURE: f32 = 0.8;
+    pub const FURNITURE_W: f32 = 0.46;
+    /// How far to look from the leaf for its doorway, and the leaf's own rim and depth.
+    pub const DOOR_REACH: f32 = 3.4;
+    pub const DOOR_RIM: f32 = 0.05;
+    pub const DOOR_SIDE: f32 = 0.14;
+    /// Room kept in view around a pose while it gives, and room left after giving.
+    pub const FIT_MARGIN: f32 = 1.;
+    pub const GAP: f32 = 0.001;
+    pub const FITS: usize = 4;
+    pub const BENDS: [f32; 5] = [0.12, 0.25, 0.5, 0.85, 1.25];
 }

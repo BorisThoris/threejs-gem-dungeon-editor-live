@@ -122,7 +122,7 @@ impl World {
     fn prism_sheds(&mut self, m: &mut Mob, plate: &[usize]) {
         let p = plan(m.figure());
         let mut pose = std::mem::take(&mut self.sim.pose);
-        m.stand(1., &mut pose, &mut self.sim.spare);
+        m.stand_on(&self.floor, 1., &mut pose, &mut self.sim.spare);
         let to = self.within(m.x, m.y);
         for &i in plate {
             if !m.body.skin[i].held { continue; }

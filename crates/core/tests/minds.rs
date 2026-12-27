@@ -460,15 +460,16 @@ fn whoever_has_no_room_for_them_does_not_keep_them_from_each_other() {
 fn the_warden_gets_his_cleaver_back() {
     let mut w = meet(MobKind::Warden, false, 6.);
     (w.mobs[0].hp, w.mobs[0].max_hp) = (12, 12);
-    // Struck off, all of it: it is his, and comes home.
+    // Stand to the side and aim at the cleaver in his right hand as he reels.
     let mut n = 0;
     while !w.mobs[0].disarmed() && n < 8 {
         n += 1;
-        place(&mut w, 9.5, 6.6);
+        place(&mut w, 9., 6.6);
         w.player.ready_at = 0.;
-        for k in 0..50 { w.player.lives = 9; let m = &mut w.mobs[0]; m.hp = 12; m.set(Mode::Stagger); (m.timer, m.x, m.y, m.face) = (9., 9.5, 5., -UP); w.step(&Input { aim: Some(UP), pitch: 0., attack: k == 0, ..Default::default() }); }
+        for k in 0..50 { w.player.lives = 9; let m = &mut w.mobs[0]; m.hp = 12; m.set(Mode::Stagger); (m.timer, m.x, m.y, m.face) = (9., 9.5, 5., -UP); w.step(&Input { aim: Some(UP - 0.3), pitch: 0., attack: k == 0, ..Default::default() }); }
     }
     assert!(w.mobs[0].disarmed(), "it can be taken from him");
+    assert_eq!(w.mobs[0].body.share(Zone::Held), 0., "the cleaver itself came off");
     place(&mut w, 15.5, 10.5);
     let t = until(&mut w, 60., |w| { let m = &w.mobs[0]; !m.disarmed() }).expect("but not for good");
     println!("disarmed for {t:.1}");

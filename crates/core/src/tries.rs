@@ -193,7 +193,7 @@ impl World {
                 let f = m.figure();
                 if m.body.skin.is_empty() { m.body = Body::of(f, true, m.body.rev); }
                 let (mut pose, mut spare) = (vec![], Default::default());
-                m.stand(1., &mut pose, &mut spare);
+                m.stand_on(&self.floor, 1., &mut pose, &mut spare);
                 let p = plan(f);
                 let spots: Vec<V> = p.slots.iter().map(|s| pose[s.part as usize].put(s.at)).collect();
                 go(self, p, &mut m.body, &spots);
@@ -345,7 +345,7 @@ impl World {
         if let (Some(z), Some(What::Mob(id))) = (part, what) {
             let m = self.mobs.iter().find(|m| m.id == id).expect("just seen");
             let (mut pose, mut spare) = (vec![], Default::default());
-            m.stand(1., &mut pose, &mut spare);
+            m.stand_on(&self.floor, 1., &mut pose, &mut spare);
             let held = plan(m.figure()).slots.iter().enumerate().filter(|(i, s)| s.zone == z && m.body.skin.get(*i).is_none_or(|k| k.held));
             let (sum, n) = held.fold((V(0., 0., 0.), 0.), |a, (_, s)| (a.0 + pose[s.part as usize].put(s.at), a.1 + 1.));
             if n == 0. { return Err("It has none of that"); }

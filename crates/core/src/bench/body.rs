@@ -104,7 +104,7 @@ impl Body {
         let What::Mob(id) = l.what else { return Err("Look at the creature") };
         let m = w.mobs.iter().find(|m| m.id == id).filter(|m| m.kind == MobKind::Draft).ok_or("That is no draft: set one down")?;
         let (mut pose, mut spare) = (vec![], Default::default());
-        m.stand(1., &mut pose, &mut spare);
+        m.stand_on(&w.floor, 1., &mut pose, &mut spare);
         let p = gem_matter::plan(Figure::Draft);
         let i = (0..p.slots.len()).filter(|i| m.body.skin.get(*i).is_none_or(|s| s.held)).min_by(|a, b| { let far = |i: usize| (pose[p.slots[i].part as usize].put(p.slots[i].at) - l.at).len(); far(*a).against(&far(*b)) }).ok_or("There is nothing left of it")?;
         Ok((p.slots[i].zone, sheet::of(Figure::Draft).expect("it is a sheet").spots()[i]))

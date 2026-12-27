@@ -315,6 +315,11 @@ pub fn walled_about(f: &mut Floor, x: i32, y: i32) {
 /// Hangs on a wall, and comes down with it.
 pub fn falls_off(k: ThingKind) -> bool { matches!(k, ThingKind::Torch | ThingKind::Banner | ThingKind::Shelf) }
 
+/// Stones still in a tile even when enough have gone for someone to walk through.
+pub(crate) fn remaining(f: &Floor, x: i32, y: i32) -> impl Iterator<Item = &Into> {
+    f.walls.at(x, y).into_iter().flat_map(|w| &w.into).filter(|b| f.walls.whose(b).is_some_and(|(n, k)| f.walls.of[n].blocks[k].there))
+}
+
 /// From how high to how high it is free at a point of a wall that something has bitten, the lowest gap there is; None where
 /// there is none, and in walls that may not be opened.
 pub fn room_in(f: &Floor, x: f32, y: f32) -> Option<(f32, f32)> {

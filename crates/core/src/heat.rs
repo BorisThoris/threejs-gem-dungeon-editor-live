@@ -80,7 +80,7 @@ impl World {
             let f = m.figure();
             if m.body.skin.is_empty() { m.body = Body::of(f, true, m.body.rev); }
             let mut pose = std::mem::take(&mut self.sim.pose);
-            m.stand(1., &mut pose, &mut self.sim.spare);
+            m.stand_on(&self.floor, 1., &mut pose, &mut self.sim.spare);
             let s = self.soak(f, &mut m.body, &pose, by, burnable(m.kind), EVERY as f32 * DT);
             self.sim.pose = pose;
             if low && s.low { self.touch_off(m.x, m.y, Spark::Stray); }

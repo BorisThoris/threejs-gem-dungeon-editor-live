@@ -76,6 +76,11 @@ the windup. A sword, shaft, shot or boot aimed at a changed body looks for grain
 is drawn. The ground and cover can come between. A powder shot still has some help along the sight against an intact,
 upright foe.
 
+The room stops the parts that reach it, including a hand or weapon on its way out. A joint gives before the trunk does,
+and a blocked striking part cannot finish its blow. The same contact pose serves the eye and the tools that hit it.
+Creatures meeting on foot make room according to their breadth, weight and the footing they have left. A hard meeting
+takes balance and begins a recoil. The room and the edge of the ground decide where that shove can go.
+
 **A meeting** is one row in `MEETINGS`: two stuffs and one of quench, light, set, eat. A new stuff needs an entry in `props::holds` before a barrel can hold it. One with a `flow` and a row
 there works in barrels, wounds, pools and fire at once, and that is the test of any further rule: it goes in the bank or
 it says why not.
