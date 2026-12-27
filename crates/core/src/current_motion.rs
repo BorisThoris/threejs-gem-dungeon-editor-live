@@ -1,4 +1,4 @@
-//! Share a quiet force's remaining travel with the first body it meets.
+//! Sweep the parts of a creature driven by a current, a rune or an impact.
 
 use crate::crowd::{CurrentHit, CurrentPeers, CurrentPose};
 use crate::state::{Mob, World};
@@ -21,6 +21,8 @@ fn fraction(hit: CurrentHit, by: V) -> f32 {
 }
 
 struct Push { driver: Mob, peer: Option<(usize, Mob)> }
+
+pub(crate) enum FlightStop { Free, Room, Peer { at: usize, faces: [V; 2] }, Fit }
 
 impl World {
     /// Resolve the water's quiet displacement after the ordinary movement and impact pass.
@@ -54,12 +56,36 @@ impl World {
         true
     }
 
+    /// Keep a launched body at the first fitting pose before anything else receives its speed.
+    pub(crate) fn flung_path(&self, mobs: &[Mob], k: usize, by: V, radius: f32) -> (Mob, FlightStop) {
+        let source = &mobs[k];
+        let mut trial = source.clone();
+        let walled = self.slide_mob_body(&mut trial, by.0, by.1, radius, false);
+        let stop = if walled { FlightStop::Room } else { FlightStop::Free };
+        let advance = self.push_change(source, &trial);
+        if advance.len() <= SEAM { return (trial, stop); }
+        let peers = self.push_peers(mobs, k, advance);
+        if peers.is_empty() { return (trial, stop); }
+        let before = CurrentPose::at(self, source);
+        let hit = peers.first_hit(&before, advance);
+        if hit.is_none() && peers.permits(&before, &CurrentPose::at(self, &trial), None) { return (trial, stop); }
+        let stopped = self.push_limited(source, &before, &peers, advance, radius, false, hit).unwrap_or_else(|| source.clone());
+        if let Some(hit) = hit {
+            let reached = self.push_change(source, &stopped).dot(hit.n);
+            if reached + 2. * SEAM >= advance.dot(hit.n) * hit.time {
+                return (stopped, FlightStop::Peer { at: hit.k, faces: hit.faces });
+            }
+        }
+        // A part can fail to fit as it turns even when the straight slide found no face to strike.
+        (stopped, FlightStop::Fit)
+    }
+
     fn body_push(&self, mobs: &[Mob], k: usize, by: V, radius: f32) -> Option<Push> {
         let source = &mobs[k];
         let driver = self.push_trial(source, by, radius, false);
         let advance = self.push_change(source, &driver);
         if advance.len() <= SEAM { return None; }
-        let peers = CurrentPeers::new(self, mobs.iter().enumerate().filter(|(i, m)| *i != k && close(source, m, advance.len() * 2.)));
+        let peers = self.push_peers(mobs, k, advance);
         if peers.is_empty() { return Some(Push { driver, peer: None }); }
         let before = CurrentPose::at(self, source);
         let hit = peers.first_hit(&before, advance);
@@ -70,6 +96,11 @@ impl World {
         }
         let driver = self.push_limited(source, &before, &peers, advance, radius, false, hit)?;
         Some(Push { driver, peer: None })
+    }
+
+    fn push_peers(&self, mobs: &[Mob], k: usize, advance: V) -> CurrentPeers {
+        let travel = advance.len() * 2.;
+        CurrentPeers::new(self, mobs.iter().enumerate().filter(|(i, m)| *i != k && close(&mobs[k], m, travel)))
     }
 
     fn push_trial(&self, m: &Mob, by: V, radius: f32, careful: bool) -> Mob {

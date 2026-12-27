@@ -5,7 +5,7 @@ use gem_core::map::*;
 use gem_core::state::*;
 use gem_core::tuning::{DT, kick};
 use gem_core::{World, tape};
-use gem_matter::Stuff;
+use gem_matter::{Stuff, plan};
 
 const UP: f32 = -std::f32::consts::FRAC_PI_2;
 
@@ -32,6 +32,63 @@ fn stands(w: &mut World, k: MobKind, clad: bool, x: f32, y: f32) -> u32 {
 fn of(w: &World, id: u32) -> &Mob { w.mobs.iter().find(|m| m.id == id).expect("still there") }
 fn kicked(w: &mut World) { step(w, Input { kick: true, ..Default::default() }); }
 fn heard(w: &World, e: Ev) -> bool { w.events.iter().any(|x| x.kind == e) }
+
+const THROW_LANE: f32 = 7.5;
+
+fn throwing_room(wall: bool) -> World {
+    let mut floor = Floor::lab(5);
+    floor.spawns.clear();
+    floor.things.clear();
+    if wall {
+        let tile = floor.idx(7.5, THROW_LANE);
+        (floor.tiles[tile], floor.flags[tile]) = (Tile::Wall, OPAQUE | SOLID);
+        floor.walls.plots = gem_core::bond::plots(&floor);
+    }
+    let mut w = World::lab_on(floor);
+    put(&mut w, 11.5, 9.5);
+    w
+}
+
+#[test]
+fn a_thrown_stoat_meets_the_wall_at_its_nose() {
+    let mut w = throwing_room(true);
+    let (from, travel) = (8.75, 0.36);
+    let stoat = stands(&mut w, MobKind::Stoat, false, from, THROW_LANE);
+    (w.mobs[0].face, w.mobs[0].flung) = (std::f32::consts::PI, (-travel / DT, 0.));
+    let m = of(&w, stoat);
+    let mut parts = vec![];
+    m.stand_in(&w, 1., &mut parts, &mut Default::default());
+    let nose = plan(m.figure()).slots.iter().filter(|s| !s.thin).map(|s| parts[s.part as usize].put(s.at).0)
+        .fold(f32::INFINITY, f32::min);
+    assert!(nose > 8. && nose - travel < 7.98 && from - travel > 8.3,
+        "seed 5, step 1: the body crosses the wall along a clear root path, nose={nose}, root={}", from - travel);
+    step(&mut w, Input::default());
+    let x = of(&w, stoat).x;
+    assert!(x < from - 0.05 && nose + x - from >= 7.999,
+        "seed 5, step 1: the stoat travels to the wall with its nose still clear, x={x}, initial nose={nose}");
+}
+
+#[test]
+fn a_thrown_rat_hits_the_rat_in_front_of_the_wall_first() {
+    let (from, other, travel) = (9.25, 8.53, 1.);
+    let hit = |wall| {
+        let mut w = throwing_room(wall);
+        let receiver = stands(&mut w, MobKind::Rat, false, other, THROW_LANE);
+        let driver = stands(&mut w, MobKind::Rat, false, from, THROW_LANE);
+        for m in &mut w.mobs { (m.hp, m.max_hp) = (240, 240); }
+        let m = w.mobs.iter_mut().find(|m| m.id == driver).unwrap();
+        (m.face, m.flung) = (std::f32::consts::PI, (-travel / DT, 0.));
+        w.mobs[0].face = 0.;
+        step(&mut w, Input::default());
+        let (a, b) = (of(&w, driver), of(&w, receiver));
+        assert!(a.x < from - 0.03 && a.x > b.x + 0.3 && b.flung.0 < -4.,
+            "seed 5, step 1: the rat meets its peer and passes it speed, wall={wall}, x={}/{}, speed={:?}", a.x, b.x, b.flung);
+        (a.x, a.hp, b.flung.0, b.hp)
+    };
+    let (open, against) = (hit(false), hit(true));
+    assert!((open.0 - against.0).abs() < 0.01 && (open.2 - against.2).abs() < 0.01 && (open.1, open.3) == (against.1, against.3),
+        "seed 5, step 1: the wall behind the recipient cannot take speed before it is reached, open={open:?}, wall={against:?}");
+}
 
 #[test]
 fn a_rushing_guard_pushes_the_rat_it_catches_up_to() {

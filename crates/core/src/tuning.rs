@@ -80,6 +80,8 @@ pub mod kick {
     /// How much of its speed a body loses on plain ground, a second; slower than this it lies still.
     pub const SLOWS: f32 = 9.;
     pub const STOPS: f32 = 1.;
+    /// The share of the inward impulse that two bodies can spend on rubbing along their contact.
+    pub const BODY_GRIP: f32 = 0.45;
     /// Being stopped by a wall or by somebody: what is not felt, and seconds of stagger for each unit over it. It is met with the
     /// back and the head, not with the feet, so it takes less than a fall does: the square of the speed that costs nothing yet, and
     /// how much more of it costs a heart.

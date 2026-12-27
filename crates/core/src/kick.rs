@@ -378,27 +378,39 @@ impl World {
     }
     /// One step of all who have been sent flying.
     pub(crate) fn flung_step(&mut self, mobs: &mut [Mob]) {
+        use crate::current_motion::FlightStop;
         for i in 0..mobs.len() {
-            let v = mobs[i].flung;
-            if v == (0., 0.) { continue; }
+            let (vx, vy) = mobs[i].flung;
+            if (vx, vy) == (0., 0.) { continue; }
             let m = &mut mobs[i];
             if m.mode == Mode::Dead || m.gone || m.rooted() { m.flung = (0., 0.); continue; }
             let was = (m.x, m.y);
-            let (fast, a) = (v.0.hypotenuse(v.1), v.1.arctangent2(v.0));
-            if self.mob_slides(m, v.0 * DT, v.1 * DT, 0.3, false) {
-                m.flung = ((m.x - was.0) / DT, (m.y - was.1) / DT);
-                let lost = (v.0 - m.flung.0).hypotenuse(v.1 - m.flung.1);
-                self.bumps(m, a, lost);
-                self.stopped_by(m, a, lost);
-                if m.mode == Mode::Dead { continue; }
+            let v = V(vx, vy, 0.);
+            let (pose, stop) = self.flung_path(mobs, i, v * DT, 0.3);
+            mobs[i] = pose;
+            match stop {
+                FlightStop::Free => {}
+                FlightStop::Room => {
+                    let m = &mut mobs[i];
+                    let stopped = v - V((m.x - was.0) / DT, (m.y - was.1) / DT, 0.);
+                    let n = stopped.norm();
+                    let lost = v.dot(n).larger(0.);
+                    let after = v - n * lost;
+                    m.flung = (after.0, after.1);
+                    let a = n.1.arctangent2(n.0);
+                    self.bumps(m, a, lost);
+                    self.stopped_by(m, a, lost);
+                }
+                FlightStop::Peer { at, faces } => self.hits_flung_peer(mobs, i, at, faces, v),
+                FlightStop::Fit => mobs[i].flung = ((mobs[i].x - was.0) / DT, (mobs[i].y - was.1) / DT),
             }
+            let m = &mut mobs[i];
             // Nothing slows it in the air.
-            if m.vz == 0. {
+            if m.mode != Mode::Dead && m.vz == 0. {
+                let fast = vx.hypotenuse(vy);
                 let k = 1. - SLOWS * self.grips(m.x, m.y) * DT / fast;
                 m.flung = if fast * k < STOPS { (0., 0.) } else { (m.flung.0 * k, m.flung.1 * k) };
             }
-            let step = V(m.x - was.0, m.y - was.1, 0.);
-            self.runs_into(mobs, i, step);
         }
     }
     /// What it was that stopped it has the push of it.
@@ -412,20 +424,35 @@ impl World {
         let (mine, its) = (m.heft(), self.thing_weighs(i));
         self.push_thing(i, a, lost * mine * its / (mine + its), HIGHEST);
     }
-    /// Whoever stands in the way of it takes over what is theirs of its speed, and each feels what changed for them.
-    fn runs_into(&mut self, mobs: &mut [Mob], i: usize, step: V) {
-        let Some((j, met)) = self.crowd_impact(mobs, i, step) else { return };
+    /// Whoever meets it takes over what is theirs of its speed, and each feels what changed for them.
+    fn hits_flung_peer(&mut self, mobs: &mut [Mob], i: usize, j: usize, [left, right]: [V; 2], v: V) {
         let (source, target) = (&mobs[i], &mobs[j]);
-        let v = V(source.flung.0, source.flung.1, 0.);
-        let closing = (v - V(target.flung.0, target.flung.1, 0.)).dot(met.n);
-        let (its, own) = shares(closing, source.heft(), unmoved(target));
-        let a = met.n.1.arctangent2(met.n.0);
-        // Only the part of its step along the contact normal was stopped.
-        let back = met.n * (step.dot(met.n).larger(0.) * (met.time - 1.));
-        self.mob_slides(&mut mobs[i], back.0, back.1, 0.3, false);
+        let relative = v - V(target.flung.0, target.flung.1, 0.);
+        // A slide along one face is available only if it does not enter the other.
+        let mut stopped = relative;
+        for (face, other) in [(left, right), (right, left)] {
+            let normal = V(face.0, face.1, 0.).norm();
+            let blocked = normal * relative.dot(normal).larger(0.);
+            if (relative - blocked).dot(other) <= crate::tuning::crowd::SEAM && blocked.len() < stopped.len() {
+                stopped = blocked;
+            }
+        }
+        let closing = stopped.len();
+        if closing < STOPS {
+            let after = v - stopped;
+            mobs[i].flung = (after.0, after.1);
+            return;
+        }
+        // A grazing contact can take shear as well. Its grip is limited by the inward load.
+        let along = relative - stopped;
+        let blocked = stopped + along.norm() * along.len().smaller(closing * BODY_GRIP);
+        let n = blocked.norm();
+        let (its, own) = shares(blocked.len(), source.heft(), unmoved(target));
+        let a = n.1.arctangent2(n.0);
         self.sends_off(&mut mobs[j], 0, a, its, Cut::None);
         self.stopped_by(&mut mobs[j], a + std::f32::consts::PI, its);
-        mobs[i].flung = (v.0 - met.n.0 * own, v.1 - met.n.1 * own);
+        let after = v - n * own;
+        mobs[i].flung = (after.0, after.1);
         self.stopped_by(&mut mobs[i], a, own);
     }
 }

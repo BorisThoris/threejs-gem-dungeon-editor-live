@@ -365,27 +365,6 @@ impl World {
         }
     }
 
-    /// Whoever a thrown body first meets along the step it could make.
-    pub(crate) fn crowd_impact(&self, mobs: &[Mob], i: usize, motion: V) -> Option<(usize, Meeting)> {
-        let a = &mobs[i];
-        let sa = Step::of(i, a);
-        let mut posed = None;
-        let mut pose = vec![];
-        let mut spare = [vec![], vec![]];
-        let speed = V(a.flung.0, a.flung.1, 0.);
-        let mut first = None::<(usize, Meeting)>;
-        for (j, b) in mobs.iter().enumerate() {
-            if i == j || !b.fightable() || !sa.close(&Step::of(j, b), a, b, motion) { continue; }
-            let sa = posed.get_or_insert_with(|| Standing::of(self, a, &mut pose, &mut spare));
-            let sb = Standing::of(self, b, &mut pose, &mut spare);
-            let Some(met) = sa.meets(&sb, a, b, motion, true, self.floor.tall) else { continue };
-            let closing = (speed - V(b.flung.0, b.flung.1, 0.)).dot(met.n);
-            if closing < crate::tuning::kick::STOPS || !self.crowd_clear(a, b, met.at.2) { continue; }
-            if first.is_none_or(|(k, was)| met.time < was.time || met.time == was.time && b.id < mobs[k].id) { first = Some((j, met)); }
-        }
-        first
-    }
-
     fn crowd_clear(&self, a: &Mob, b: &Mob, z: f32) -> bool { crate::nav::sees(&self.floor, (a.x, a.y, z), (b.x, b.y, z), false) }
 
     fn crowd_pair(&mut self, a: &mut Mob, b: &mut Mob, ar: f32, br: f32, closing: f32, met: Meeting) -> bool {

@@ -43,7 +43,7 @@ impl CurrentPose {
 }
 
 #[derive(Clone, Copy)]
-pub(crate) struct CurrentHit { pub(crate) k: usize, pub(crate) time: f32, pub(crate) n: V }
+pub(crate) struct CurrentHit { pub(crate) k: usize, pub(crate) time: f32, pub(crate) n: V, pub(crate) faces: [V; 2] }
 
 /// These snapshots last only as long as the supplied peers stay in place.
 pub(crate) struct CurrentPeers(Vec<(usize, CurrentPose)>);
@@ -65,9 +65,14 @@ impl CurrentPeers {
             let edge = |g: f32, d: f32| g - g.clamp(0f32.smaller(d), 0f32.larger(d));
             if !from.stand.neighbors(&fixed.stand, V(edge(gap.0, by.0), edge(gap.1, by.1), 0.)) { continue; }
             for a in from.stand.parts.iter().flatten() { for b in fixed.stand.parts.iter().flatten() {
-                let Some(met) = swept_face(a, b, by) else { continue };
-                if first.is_none_or(|(hit, old)| met.time.against(&hit.time).then_with(|| fixed.id.cmp(&old)).is_lt()) {
-                    first = Some((CurrentHit { k: *k, time: met.time, n: met.n }, fixed.id));
+                let Some((met, face)) = swept_face(a, b, by) else { continue };
+                if first.is_none_or(|(hit, id)| met.time.against(&hit.time).then_with(|| fixed.id.cmp(&id)).is_lt()) {
+                    first = Some((CurrentHit { k: *k, time: met.time, n: met.n, faces: [face; 2] }, fixed.id));
+                } else if let Some((hit, id)) = &mut first && *id == fixed.id && hit.time == met.time {
+                    // The two outer faces bound the ways left between simultaneous contacts.
+                    let side = by.cross(face).2;
+                    if side < by.cross(hit.faces[0]).2 { hit.faces[0] = face; }
+                    if side > by.cross(hit.faces[1]).2 { hit.faces[1] = face; }
                 }
             } }
         }
@@ -86,7 +91,7 @@ impl CurrentPeers {
     }
 }
 
-fn swept_face(a: &Volume, b: &Volume, by: V) -> Option<Meeting> {
+fn swept_face(a: &Volume, b: &Volume, by: V) -> Option<(Meeting, V)> {
     let gap = b.at - a.at;
     let extent = a.extent + b.extent;
     if !crosses_bound(gap.0, gap.0 - by.0, extent.0) || !crosses_bound(gap.1, gap.1 - by.1, extent.1)
@@ -94,10 +99,14 @@ fn swept_face(a: &Volume, b: &Volume, by: V) -> Option<Meeting> {
     let way = if gap.len() > SEAM { gap } else { by };
     if let Some(before) = turn_overlap(a, b, way, 0.) {
         // A load already resting here can leave or move along its face.
-        return (by.dot(before.n) > SEAM).then_some(before);
+        if by.dot(before.n) <= SEAM { return None; }
+        // Where the fitted shapes start crossed, find the surface on the incoming side of the overlap.
+        let face = a.meets(b, V::default(), V::default(), by, way, false)
+            .filter(|met| met.time > 0. && by.dot(met.n) > SEAM).map_or(before.n, |met| met.n);
+        return Some((before, face));
     }
     let met = a.meets(b, by, V::default(), by, way, false)?;
-    (by.dot(met.n) > SEAM).then_some(met)
+    (by.dot(met.n) > SEAM).then_some((met, met.n))
 }
 
 fn clear_pair(from: &Standing, to: &Standing, fixed: &Standing, moved: &Standing) -> bool {
