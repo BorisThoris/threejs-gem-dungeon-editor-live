@@ -263,6 +263,13 @@ fn whole_shaft(f: Figure, body: &Body) -> bool {
         g.heat > 0 || s.stuff != g.stuff || s.glow != g.glow || s.rgb != g.rgb)
 }
 
+pub(crate) fn draw_world_torch(out: &mut Vec<Vertex>, body: &Body, parts: &[Part]) -> u32 {
+    let from = out.len();
+    let covered = torch::draw(out, body, parts, 0.);
+    place_mesh(&mut out[from..], 0., 1.);
+    covered
+}
+
 fn place_mesh(mesh: &mut [Vertex], ground: f32, depth: f32) {
     for v in mesh {
         v.at[2] += ground;

@@ -51,6 +51,12 @@ pub(super) fn mount(slot: usize, bob: f32) -> Grip {
 
 fn smooth(t: f32) -> f32 { t * t * (3. - 2. * t) }
 
+pub(super) fn carry(from: Grip, to: Grip, u: f32, rise: f32) -> Grip {
+    let t = smooth(u);
+    Grip { at: from.at.lerp(to.at, t) + V(0.26, 0., rise) * (4. * t * (1. - t)),
+        turn: from.turn.blend(to.turn, t) }
+}
+
 impl Reach {
     pub fn grip(self, hand: Hand, ready: [Grip; 2], bob: f32, floor: Option<Grip>) -> Grip {
         let own = ready[hand.other().index()];
@@ -83,12 +89,7 @@ impl Reach {
             }
             Self::Pass { from, to, u, high } => {
                 let (start, end) = (ready[from.other().index()], ready[to.other().index()]);
-                let t = smooth(u);
-                let rise = if high { 0.11 } else { -0.07 };
-                return Grip {
-                    at: start.at.lerp(end.at, t) + V(0.26, 0., rise) * (4. * t * (1. - t)),
-                    turn: start.turn.blend(end.turn, t),
-                };
+                return carry(start, end, u, if high { 0.11 } else { -0.07 });
             }
         };
         Grip { at: own.at.lerp(goal.at, t) + arc * (4. * t * (1. - t)), turn: own.turn.blend(goal.turn, t) }

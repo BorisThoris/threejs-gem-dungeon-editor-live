@@ -294,6 +294,14 @@ impl Grains {
         self.lens == Lens::Off && crate::weapon_mesh::draw_loose(&mut self.weapon_mesh, f, body, parts, ground, depth)
     }
 
+    pub(crate) fn torch_surface(&mut self, body: &Body) {
+        let Some(item) = self.items.last_mut().filter(|item| item.f == Figure::Torch) else { return };
+        if self.lens == Lens::Off {
+            let from = item.parts.0 as usize;
+            item.covered = crate::weapon_mesh::draw_world_torch(&mut self.weapon_mesh, body, &self.parts[from..]);
+        }
+    }
+
     pub(crate) fn loose_shaft(&mut self, f: Figure, body: &Body, parts: &[Part], ground: f32) -> bool {
         self.lens == Lens::Off && crate::weapon_mesh::draw_world_shaft(&mut self.weapon_mesh, f, body, parts, ground)
     }
