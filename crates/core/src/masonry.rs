@@ -779,6 +779,8 @@ impl World {
         let parts = self.wall_into(n);
         let depth = |d| if on { edge - d } else { edge + d };
         let mut out = [0; Stuff::ALL.len()];
+        // Recoverable chips must fit before their standing grains are removed.
+        let gems = self.splinter_room() as u32;
         // A surface dent leaves a continuous band of native rock behind it.
         let depth_limit = if foothill.is_some() { TILE / 3 } else { TILE };
         let Some((face, facing)) = (0..depth_limit).find_map(|d| {
@@ -815,6 +817,7 @@ impl World {
                         (g[k], g[along], g[2]) = (depth(d), a, z);
                         let square = (d - face).pow(2) + (a - at[along]).pow(2) + (z - at[2]).pow(2);
                         if square as f32 * GRAIN * GRAIN <= chip.r * chip.r && let Some((of, n, k)) = Self::grain_of(walls, parts, g) {
+                            if of == Stuff::Gem && out[of as usize] >= gems { continue; }
                             // A saved surface mark already released spoil from this part of the wall.
                             if !marked.is_some_and(|m| {
                                 let [x, y, z] = g.map(|i| (i as f32 + 0.5) * GRAIN);
@@ -1998,4 +2001,69 @@ fn a_stone_broken_by_impact_leaves_smaller_moving_pieces() {
     assert!(w.lost.len() >= 2, "the impact should release several pieces");
     assert!(w.lost.iter().all(|l| l.body.left < fell.lost[0].body.left && !l.rests));
     assert!(w.lost.windows(2).any(|p| p[0].v != p[1].v), "pieces fly apart");
+}
+
+#[test]
+fn a_pick_recovers_the_actual_gem_grains_cut_from_a_cave() {
+    let mut w = World::lab_on(Floor::generate(23, 2, Options::default()));
+    let at = [96. + GRAIN * 0.5, 76. + 8.5 * GRAIN, 30.5 * GRAIN];
+    let (wall, row) = (96, 76);
+    assert!(w.floor.wild(wall - 1, row) && w.wall_gives(wall, row));
+    assert_eq!(w.floor.stands_at(at).unwrap().0.of, Stuff::Gem);
+    assert_eq!(w.floor.shows_at(95.95, at[1], at[2], (-1, 0)), Stuff::Gem);
+    assert!(w.floor.things.iter().all(|t| t.kind != ThingKind::Ore || (t.x - at[0]).hypotenuse(t.y - at[1]) > 2.));
+    let [x, y, z] = at;
+    let (stand, edge) = (x.floor() - 0.6, x.floor());
+    w.mobs.clear();
+    w.lab_stand(stand, y);
+    w.lab_pick();
+    w.player.ready_at = 0.;
+    let before = w.floor.clone();
+    let mut full = w.clone();
+    let dust = crate::ether::Grain::dust(stand, y, 0.1, (0., 0., 0.), Stuff::Stone, [100; 3]);
+    full.grains.resize(crate::tuning::ether::GRAINS_MAX / 2, dust);
+    let chip = Chip { side: 2, along: y - y.floor(), h: z, r: 0.18 };
+    assert_eq!(full.wall_grains(x.floor() as i32, y.floor() as i32, chip)[Stuff::Gem as usize], 0);
+    assert_eq!(full.floor.stands_at(at).unwrap().0.of, Stuff::Gem, "a full grain budget leaves the seam in the rock");
+    let stock = |w: &World| w.player.craft.store.of(Stuff::Gem) as usize;
+    let loose = |w: &World| w.grains.iter().filter(|g| g.stuff == Stuff::Gem && g.stays()).count();
+    let (initial, on_floor) = (stock(&w), loose(&w));
+    let aim = Input { aim: Some(0.), pitch: (z - w.player.z - crate::tuning::EYE_H + 0.1).arctangent2(edge - stand), ..Default::default() };
+    w.step(&Input { attack: true, ..aim });
+    for _ in 0..60 {
+        if !w.floor.walls.removed.is_empty() { break; }
+        w.step(&aim);
+    }
+    let cut = w.floor.walls.removed.values().flat_map(|cuts| cuts.iter()).filter(|g| {
+        before.stands_at(g.map(|v| (v as f32 + 0.5) * GRAIN)).is_some_and(|(p, _)| p.of == Stuff::Gem)
+    }).count();
+    assert!(cut > crate::tuning::building::CHIPS_FLY as usize, "seed {}, depth {}, at {at:?}: cut {cut} gems", w.seed, w.depth);
+    assert!(w.floor.stands_at(at).is_none());
+    assert_eq!(loose(&w), on_floor + cut);
+    let mut back = World::resume(&w.save_exact()).unwrap_or_else(|| panic!("{}", w.save_why_not()));
+    assert_eq!(loose(&back), loose(&w));
+    let want = initial + cut + on_floor;
+    let counts = |world: &World| world.grains.iter().filter(|g| g.stuff == Stuff::Gem).count();
+    let remaining = |world: &World| world.grains.iter().filter(|g| g.stuff == Stuff::Gem).copied().collect::<Vec<_>>();
+    for world in [&mut w, &mut back] {
+        for k in 0..420 {
+            let face = if k >= 150 {
+                world.grains.iter().filter(|g| g.stuff == Stuff::Gem && g.stays())
+                    .min_by(|a, b| {
+                        let d = |g: &crate::ether::Grain| (g.x - world.player.x).hypotenuse(g.y - world.player.y);
+                        d(a).against(&d(b))
+                    }).map_or(0., |g| (g.y - world.player.y).arctangent2(g.x - world.player.x))
+            } else { 0. };
+            world.step(&Input { aim: Some(face), ..aim });
+            assert_eq!(stock(world) + counts(world), want, "step {k}, seed {}: gemstone escaped the cut ledger", world.seed);
+            if stock(world) == want { break; }
+        }
+        assert_eq!(stock(world), want, "seed {}, depth {}, cut {cut}: grains still on the floor or in flight: {:?}", world.seed, world.depth, remaining(world));
+        assert!(world.floor.stands_at(at).is_none());
+    }
+    assert_eq!(back.floor.walls.removed, w.floor.walls.removed);
+    let recovered = World::resume(&back.save_exact()).expect("the collected material is saved in the pack");
+    assert_eq!(stock(&recovered), want);
+    assert_eq!(counts(&recovered), 0);
+    println!("seed {}, depth {}, at {at:?}: kept and collected all {cut} gemstone grains", w.seed, w.depth);
 }

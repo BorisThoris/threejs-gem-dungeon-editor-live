@@ -235,7 +235,7 @@ impl World {
         self.strikes_fire(of, (at.0, at.1, h), Some(way), (0.05 * force).larger(crate::tuning::flakes::DULL_RING));
         self.strain(m.x, m.y, (-s.0, -s.1), V(at.0, at.1, chip.h), force);
         // A shallow scrape spends the same reduced share of work on cracking the stone.
-        if !weak && !yard && self.wall_gives(m.x, m.y) { self.wall_struck(m.x, m.y, m.side as usize, m.along, g + h, force * scar.raised(3)); }
+        if !weak && !yard && !(stone && of == Stuff::Gem && cuts_grains) && self.wall_gives(m.x, m.y) { self.wall_struck(m.x, m.y, m.side as usize, m.along, g + h, force * scar.raised(3)); }
     }
 
     fn yard_grain_wall(&self, x: i32, y: i32) -> bool {
@@ -255,7 +255,14 @@ impl World {
     #[allow(clippy::too_many_arguments)]
     fn loosen_wall_grains(&mut self, x: i32, y: i32, chip: Chip, (face, rgb): (gem_matter::Stuff, [u8; 3]), at: (f32, f32, f32), way: f32, speed: f32) {
         if chip.r <= 0. { return; }
-        let counts = self.wall_grains(x, y, chip);
+        let mut counts = self.wall_grains(x, y, chip);
+        let gems = std::mem::take(&mut counts[Stuff::Gem as usize]);
+        if gems > 0 {
+            let colour = if face == Stuff::Gem { rgb } else { crate::flakes::colour(Stuff::Gem) };
+            let (x, y) = self.within(at.0, at.1);
+            // The cut admitted these grains before any other spoil could take their places.
+            self.wall_chips((Stuff::Gem, colour), gems, (x, y, at.2), way, speed, true);
+        }
         for (of, n) in gem_matter::Stuff::ALL.into_iter().zip(counts).filter(|(_, n)| *n > 0) {
             let colour = if of == face { rgb } else { of.rgb().unwrap_or(rgb) };
             self.wall_yields((of, colour), n as f32 * gem_matter::GRAIN.raised(3), at, way, speed);
@@ -272,13 +279,18 @@ impl World {
         let at = { let to = self.within(at.0, at.1); (to.0, to.1, at.2) };
         let n = if self.grains.len() < crate::tuning::ether::GRAINS_MAX / 2 { all.smaller(CHIPS_FLY) } else { 0 };
         self.pour(into, at.0, at.1, (all - n) as f32 * crate::crumbs::BIT);
+        self.wall_chips((of, rgb), n, at, way, speed, false);
+        n
+    }
+
+    fn wall_chips(&mut self, (of, rgb): (Stuff, [u8; 3]), n: u32, at: (f32, f32, f32), way: f32, speed: f32, keeps: bool) {
         // Dice of its own, by when and where: nothing else falls out differently for it, nor after a save.
         let mut d = Rng::named(self.seed ^ self.time.to_bits().wrapping_mul(0x9e37_79b1) ^ at.0.to_bits().rotate_left(8) ^ at.1.to_bits().rotate_left(16) ^ at.2.to_bits(), "chips");
         for _ in 0..n {
             let (a, v) = (way + d.between(-0.9, 0.9), speed * d.between(0.4, 1.));
-            self.free(crate::ether::Grain::chip(at, crate::ether::Mind::Fly, (a.cosine() * v, a.sine() * v, d.between(0.3, 1.4)), of, rgb));
+            let g = crate::ether::Grain::chip(at, crate::ether::Mind::Fly, (a.cosine() * v, a.sine() * v, d.between(0.3, 1.4)), of, rgb);
+            self.free(if keeps { g.splinter() } else { g });
         }
-        n
     }
 
     /// A blade that found nobody finds the building: a pillar in front of it, or the wall.
