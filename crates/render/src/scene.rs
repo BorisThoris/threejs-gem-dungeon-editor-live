@@ -250,7 +250,7 @@ impl Scene {
                 let mid = [x + v.cos() * SENTRY_RANGE * 0.5, y + v.sin() * SENTRY_RANGE * 0.5, g + 1.7];
                 if s.cam.sees(mid, SENTRY_RANGE * 0.56) { self.marks.push(mark(3, mid, [SENTRY_RANGE * 0.56; 2], [v, SENTRY_HALF, SENTRY_RANGE, 0.], rgb, gain, 1., 0)); }
             }
-            self.creature(m, x, y, g, s, fx, far, out);
+            self.creature(w, m, x, y, g, s, fx, far, out);
         }
     }
 
@@ -339,7 +339,7 @@ impl Scene {
         if far < 3. || s.cam.sees([p.x, p.y, g], long) { self.marks.push(ground(12, p.x, p.y, g + 0.02, long.max(wide), [p.face, long, wide, 0.], [0, 0, 0], 0., 0.8 * near)); }
     }
 
-    fn creature(&mut self, m: &Mob, x: f32, y: f32, g: f32, s: &Shot, fx: &mut Fx, far: f32, out: &mut Grains) {
+    fn creature(&mut self, w: &World, m: &Mob, x: f32, y: f32, g: f32, s: &Shot, fx: &mut Fx, far: f32, out: &mut Grains) {
         use MobKind::*;
         // Its footprint.
         let r = match m.kind {
@@ -356,7 +356,7 @@ impl Scene {
         let at = if s.floor.tall { m.pz + (m.z - m.pz) * s.alpha } else { s.floor.ground_at(x, y) };
         if !s.cam.sees([x, y, g + h + 1.3], 2.6) && far > 3. {
             // Its shadow and its light can be in the picture when it is not.
-            if close { m.stand_on(s.floor, s.alpha, &mut self.parts, &mut out.spare); self.near.note(m.id, m.figure(), &m.body, &self.parts, at, casts); }
+            if close { m.stand_in(w, s.alpha, &mut self.parts, &mut out.spare); self.near.note(m.id, m.figure(), &m.body, &self.parts, at, casts); }
             return;
         }
         let dead = m.mode == Mode::Dead;
@@ -374,12 +374,12 @@ impl Scene {
             }
         } else if m.kind == Sentry {
             out.put(Pose { glow: if m.mode == Mode::Idle { 0. } else { 0.1 }, ..still(Figure::Sentry, [x, y, g], s.glide.at(What::Beam, m.id, m.v)) });
-            if close { m.stand_on(s.floor, s.alpha, &mut self.parts, &mut out.spare); self.near.note(m.id, m.figure(), &m.body, &self.parts, at, casts); }
+            if close { m.stand_in(w, s.alpha, &mut self.parts, &mut out.spare); self.near.note(m.id, m.figure(), &m.body, &self.parts, at, casts); }
         } else if m.body.skin.is_empty() || m.body.left > 0 {
             if let Some(w) = s.world { out.wet = if m.body.damped() { 0. } else { w.tread.wet(m.id) }; }
             out.sick = m.body.ill;
-            out.body(m.id, m.figure(), &m.body, at, flash, warn, |parts, spare| { m.stand_on(s.floor, s.alpha, parts, spare); if close { self.near.note(m.id, m.figure(), &m.body, parts, at, casts); } }); }
-        if let Some(l) = &m.shield { out.body(SHIELDS | m.id, Figure::Shield, &l.body, at, 0., 0., |parts, spare| { m.stand_shield(s.floor, s.alpha, parts, spare); }); }
+            out.body(m.id, m.figure(), &m.body, at, flash, warn, |parts, spare| { m.stand_in(w, s.alpha, parts, spare); if close { self.near.note(m.id, m.figure(), &m.body, parts, at, casts); } }); }
+        if let Some(l) = &m.shield { out.body(SHIELDS | m.id, Figure::Shield, &l.body, at, 0., 0., |parts, spare| { m.stand_shield(w, s.alpha, parts, spare); }); }
         let up = (1. - h * 0.2).max(0.3) * if m.body.skin.is_empty() { 1. } else { (m.body.left as f32 / m.body.skin.len() as f32).sqrt() };
         if up > 0.05 { self.shade(x, y, g, r * up * 1.2, 0.6 * up); }
         if dead { return; }

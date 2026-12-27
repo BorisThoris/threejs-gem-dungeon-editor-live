@@ -485,6 +485,12 @@ impl Mob {
     /// Where every part of it is in the world, `ahead` of a step from its last place to this one. What it was doing before
     /// runs into what it does now.
     pub fn stand(&self, ahead: f32, out: &mut Vec<Part>, spare: &mut [Vec<Part>; 2]) {
+        self.wants_pose(ahead, out, spare);
+        self.sways(ahead, out);
+    }
+
+    /// The parts its muscles would bring into place if the room gave them room.
+    pub(crate) fn wants_pose(&self, ahead: f32, out: &mut Vec<Part>, spare: &mut [Vec<Part>; 2]) {
         let f = self.figure();
         let (act, t) = self.act();
         // But a blow falls when it falls.
@@ -509,7 +515,6 @@ impl Mob {
         let (x, y) = (self.px + (self.x - self.px) * ahead, self.py + (self.y - self.py) * ahead);
         let root = V(x, y, self.h + (1. - low) * up) + shift;
         for p in out.iter_mut() { *p = Part { at: turn.go(p.at) + root, turn: turn.then(p.turn) }; }
-        self.sways(ahead, out);
     }
 
     pub fn whole(&self) -> bool { self.body.skin.is_empty() || self.body.left as usize == self.body.skin.len() }
@@ -571,7 +576,7 @@ impl World {
     pub(crate) fn cleave(&mut self, m: &mut Mob, share: f32, damage: i32, cut: Cut, push: (f32, f32), finish: bool) -> bool {
         if !parts(m.kind) || matches!(cut, Cut::None) { m.hp -= damage; return finish || m.hp <= 0; }
         if m.body.skin.is_empty() { m.body = Body::of(m.figure(), true, m.body.rev); }
-        m.stand_on(&self.floor, 1., &mut self.sim.pose, &mut self.sim.spare);
+        m.stand_with(&self.floor, &self.props, &self.building.leaves, self.time, 1., &mut self.sim.pose, &mut self.sim.spare);
         let blow = Blow { share, cut, push, at: V(m.x, m.y, m.h + 0.8), iron: m.kind == MobKind::Warden, built: false, apart: false, weight: damage, who: Some((m.kind, m.id)) };
         let (mut hp, f, footing, left) = (m.hp, m.figure(), m.leg_support(), m.body.left);
         let done = self.carve(f, &mut m.body, &blow, |stopped| { hp -= (damage as f32 * crate::minds::harm(f, stopped)).round() as i32; finish || hp <= 0 });
@@ -1301,7 +1306,7 @@ impl World {
         let mut pose = std::mem::take(&mut self.sim.pose);
         for i in changing {
             let m = &mut mobs[i];
-            m.stand_on(&self.floor, 1., &mut pose, &mut self.sim.spare);
+            m.stand_with(&self.floor, &self.props, &self.building.leaves, self.time, 1., &mut pose, &mut self.sim.spare);
             m.refit_limp(&pose, m.leg_support());
         }
         self.sim.pose = pose;
@@ -1435,7 +1440,7 @@ impl World {
         if m.body.skin.is_empty() { m.body = Body::of(m.figure(), true, m.body.rev); }
         let p = plan(m.figure());
         let mut pose = std::mem::take(&mut self.sim.pose);
-        m.stand_on(&self.floor, 1., &mut pose, &mut self.sim.spare);
+        m.stand_with(&self.floor, &self.props, &self.building.leaves, self.time, 1., &mut pose, &mut self.sim.spare);
         let mut lit = 0;
         for (i, s) in p.slots.iter().enumerate() {
             let k = m.body.skin[i];
@@ -1493,7 +1498,7 @@ impl World {
             self.ignite(x, y, 0.);
             let p = plan(m.figure());
             let mut pose = std::mem::take(&mut self.sim.pose);
-            m.stand_on(&self.floor, 1., &mut pose, &mut self.sim.spare);
+            m.stand_with(&self.floor, &self.props, &self.building.leaves, self.time, 1., &mut pose, &mut self.sim.spare);
             let (footing, left) = (m.leg_support(), m.body.left);
             self.catch(p, &mut m.body);
             // What it was holding up comes down.
@@ -1528,7 +1533,7 @@ impl World {
             let p = plan(f);
             let n = p.slots.len();
             let mut pose = std::mem::take(&mut self.sim.pose);
-            m.stand_on(&self.floor, 1., &mut pose, &mut self.sim.spare);
+            m.stand_with(&self.floor, &self.props, &self.building.leaves, self.time, 1., &mut pose, &mut self.sim.spare);
             let (footing, left) = (m.leg_support(), m.body.left);
             let place = |i: usize| pose[p.slots[i].part as usize].put(p.slots[i].at);
             let within = self.within(m.x, m.y);

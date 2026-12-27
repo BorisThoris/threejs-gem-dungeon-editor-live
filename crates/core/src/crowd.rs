@@ -1,93 +1,216 @@
-//! How creatures on foot meet one another after choosing where to step.
+//! How two creatures meet at the parts they put in one another's way.
 
-use crate::ether::Cut;
+use std::sync::OnceLock;
+use crate::ether::Body;
 use crate::state::{Mob, Mode, World};
 use crate::tuning::{DT, crowd::*};
 use gem_matter::same::{Alike, Same};
-use gem_matter::{V, plan};
+use gem_matter::{Figure, Part, V, Zone, plan};
 
-struct Body {
-    k: usize,
-    from: V,
-    step: V,
-    radius: f32,
-    along: V,
-    broad: f32,
-    height: f32,
+/// Of the places on each part, the ones farthest out in each direction come first.
+fn edges(f: Figure) -> &'static [[Vec<(f32, usize)>; 6]] {
+    type Edges = Vec<[Vec<(f32, usize)>; 6]>;
+    static ALL: [OnceLock<Edges>; Figure::ALL.len()] = [const { OnceLock::new() }; Figure::ALL.len()];
+    let make = || {
+        let p = plan(f);
+        let mut edges = vec![[const { Vec::new() }; 6]; p.parts];
+        for (i, s) in p.slots.iter().enumerate() {
+            if s.thin || s.zone == Zone::Held || s.zone == Zone::Loose && !s.plate() { continue; }
+            let r = p.grain * s.big * 0.5;
+            for (k, x) in [s.at.0, s.at.1, s.at.2].into_iter().enumerate() {
+                edges[s.part as usize][k].push((x - r, i));
+                edges[s.part as usize][3 + k].push((x + r, i));
+            }
+        }
+        for part in &mut edges {
+            for (k, side) in part.iter_mut().enumerate() {
+                side.sort_by(|a, b| if k < 3 { a.0.against(&b.0) } else { b.0.against(&a.0) });
+            }
+        }
+        edges
+    };
+    match gem_matter::sheet::of(f) { Some(s) => s.keep(13, make), None => ALL[f as usize].get_or_init(make) }
 }
 
-impl Body {
-    fn of(k: usize, m: &Mob) -> Self {
-        let (wide, tall) = plan(m.figure()).size;
-        let low = if matches!(m.mode, Mode::Down | Mode::Sleep) { 1. } else { m.crawl_low() };
-        let (sin, cos) = m.face.sine_cosine();
-        let radius = (wide * 0.5).clamp(RADIUS.0, RADIUS.1);
-        let length = (tall * low * LENGTH).smaller(RADIUS.1);
-        Self {
-            k,
-            from: V(m.px, m.py, 0.),
-            step: V(m.x - m.px, m.y - m.py, 0.),
-            radius,
-            along: V(cos, sin, 0.) * length,
-            broad: radius + length,
-            height: tall * (1. - low * LOWERS),
-        }
+/// The box carried by a part, with the half edges in the same frame the grains are in.
+struct Volume { at: V, edges: [V; 3], faces: [V; 3], reach: f32 }
+
+#[derive(Clone, Copy)]
+pub(crate) struct Meeting { pub at: V, pub n: V, pub time: f32, pub deep: f32 }
+
+impl Volume {
+    fn of(part: Part, base: V, body: &Body, sides: &[Vec<(f32, usize)>; 6]) -> Option<Self> {
+        let end = |k: usize| sides[k].iter().find(|(_, i)| body.skin.get(*i).is_none_or(|s| s.held)).map(|(x, _)| *x);
+        let lo = V(end(0)?, end(1)?, end(2)?);
+        let hi = V(end(3)?, end(4)?, end(5)?);
+        let half = (hi - lo) * 0.5;
+        let [a, b, c] = [part.turn.0, part.turn.1, part.turn.2];
+        let edges = [a * half.0, b * half.1, c * half.2];
+        let faces = [b.cross(c), c.cross(a), a.cross(b)];
+        let reach = edges.iter().map(|a| a.len()).sum();
+        Some(Self { at: part.put((lo + hi) * 0.5) + base, edges, faces, reach })
     }
 
-    fn reach(&self, n: V) -> f32 { self.radius + self.along.dot(n).abs() }
+    fn width(&self, n: V) -> f32 { self.edges.iter().map(|a| a.dot(n).abs()).sum() }
+
+    /// The separating planes of two boxes also say when the parts first touched over a step.
+    fn meets(&self, b: &Self, a_shift: V, b_shift: V, travel: V, way: V) -> Option<Meeting> {
+        let (a_at, b_at) = (self.at + a_shift, b.at + b_shift);
+        let delta = b_at - a_at;
+        let reach = self.reach + b.reach + travel.len();
+        if delta.dot(delta) > reach * reach { return None; }
+        let start = delta + travel;
+        let mut enters = -f32::MAX;
+        let mut leaves = 1.;
+        let mut first = V::default();
+        let mut nearest = V::default();
+        let mut depth = f32::MAX;
+        let mut overlaps = true;
+        let cross = self.edges.into_iter().flat_map(|x| b.edges.map(|y| x.cross(y)));
+        for axis in self.faces.into_iter().chain(b.faces).chain(cross) {
+            let span = axis.len();
+            if span <= SEAM { continue; }
+            let axis = axis * (1. / span);
+            let wide = self.width(axis) + b.width(axis);
+            let now = delta.dot(axis);
+            let was = start.dot(axis);
+            let by = travel.dot(axis);
+            let left = wide - now.abs();
+            overlaps &= left > 0.;
+            let flat = V(axis.0, axis.1, 0.);
+            let flatness = flat.len();
+            if flatness > SEAM && left / flatness < depth {
+                let sense = if now.abs() > SEAM { now } else { way.dot(flat) };
+                nearest = flat * (sense.signum() / flatness);
+                depth = left / flatness;
+            }
+            if by.abs() < SEAM {
+                if was.abs() >= wide { return None; }
+                continue;
+            }
+            let a = (was - wide) / by;
+            let b = (was + wide) / by;
+            let enter = a.smaller(b);
+            if enter > enters {
+                enters = enter;
+                first = flat.norm() * by.signum();
+            }
+            leaves = leaves.smaller(a.larger(b));
+            if enters > leaves || leaves < 0. { return None; }
+        }
+        let (n, time, deep) = if enters >= 0. && first.len() > SEAM {
+            (first, enters, travel.dot(first).larger(0.) * (1. - enters))
+        } else if overlaps && nearest.len() > SEAM {
+            (nearest, 0., depth)
+        } else { return None };
+        let at = (a_at + b_at + n * (self.width(n) - b.width(n))) * 0.5;
+        Some(Meeting { at, n, time, deep })
+    }
+}
+
+/// The collision volumes follow the fitted pose and the attached grains. A body can be flat or missing a part.
+struct Standing { parts: Vec<Volume>, center: V }
+impl Standing {
+    fn of(floor: &crate::map::Floor, m: &Mob, pose: &mut Vec<Part>, spare: &mut [Vec<Part>; 2]) -> Self {
+        m.stand_on(floor, 1., pose, spare);
+        let base = V(0., 0., if floor.tall { m.z } else { floor.ground_at(m.x, m.y) });
+        let parts = pose.iter().zip(edges(m.figure())).filter_map(|(&p, sides)| Volume::of(p, base, &m.body, sides)).collect();
+        Self { parts, center: V(m.x, m.y, base.2) }
+    }
+    fn meets(&self, b: &Self, a: &Mob, other: &Mob, motion: V, flying: bool) -> Option<Meeting> {
+        let a_shift = V(a.x - self.center.0, a.y - self.center.1, 0.);
+        let b_shift = V(other.x - b.center.0, other.y - b.center.1, 0.);
+        let gap = b.center + b_shift - self.center - a_shift;
+        let way = if gap.len() > SEAM { gap } else if motion.len() > SEAM { motion } else { V(if a.id < other.id { 1. } else { -1. }, 0., 0.) };
+        self.parts.iter().flat_map(|x| b.parts.iter().filter_map(move |y| x.meets(y, a_shift, b_shift, motion, way)))
+            .filter(|m| !flying || motion.dot(m.n) > SEAM)
+            .min_by(|a, b| if flying { a.time.against(&b.time).then_with(|| b.deep.against(&a.deep)) } else { b.deep.against(&a.deep) })
+    }
+}
+
+struct Step { k: usize, by: V, broad: f32, radius: f32, body: Option<Standing> }
+impl Step {
+    fn of(k: usize, m: &Mob) -> Self {
+        let (wide, tall) = plan(m.figure()).size;
+        Self { k, by: V(m.x - m.px, m.y - m.py, 0.), broad: wide + tall, radius: (wide * 0.5).clamp(RADIUS.0, RADIUS.1), body: None }
+    }
+    fn close(&self, b: &Self, a: &Mob, other: &Mob, motion: V) -> bool {
+        let d = V(other.x - a.x, other.y - a.y, 0.);
+        let reach = self.broad + b.broad + motion.len();
+        d.dot(d) < reach * reach
+    }
 }
 
 impl World {
     pub(crate) fn crowd_step(&mut self, mobs: &mut [Mob]) {
-        // A body already thrown goes through the impact path in flung_step.
-        let people: Vec<_> = mobs.iter().enumerate().filter(|(_, m)| m.fightable() && !m.flies() && m.flung == (0., 0.) && m.h <= LEAVES).map(|(k, m)| Body::of(k, m)).collect();
-        for (i, a) in people.iter().enumerate() {
-            for b in &people[i + 1..] {
+        // The throw already carries motion through the same contact test in flung_step.
+        let mut people: Vec<_> = mobs.iter().enumerate().filter(|(_, m)| m.fightable() && m.flung == (0., 0.)).map(|(i, m)| Step::of(i, m)).collect();
+        let mut pose = std::mem::take(&mut self.sim.pose);
+        let mut spare = std::mem::take(&mut self.sim.spare);
+        for i in 0..people.len() {
+            let (left, right) = people.split_at_mut(i + 1);
+            let a = &mut left[i];
+            for b in right {
                 let (left, right) = mobs.split_at_mut(b.k);
-                self.crowd_pair(&mut left[a.k], &mut right[0], a, b);
+                let (one, other) = (&mut left[a.k], &mut right[0]);
+                let motion = a.by - b.by;
+                if !a.close(b, one, other, motion) { continue; }
+                let sa = a.body.get_or_insert_with(|| Standing::of(&self.floor, one, &mut pose, &mut spare));
+                let sb = b.body.get_or_insert_with(|| Standing::of(&self.floor, other, &mut pose, &mut spare));
+                let Some(met) = sa.meets(sb, one, other, motion, false) else { continue };
+                self.crowd_pair(one, other, a.radius, b.radius, motion, met);
             }
         }
+        (self.sim.pose, self.sim.spare) = (pose, spare);
         for b in people {
             let m = &mut mobs[b.k];
-            if V(m.x - m.px, m.y - m.py, 0.) == b.step { continue; }
+            if V(m.x - m.px, m.y - m.py, 0.) == b.by { continue; }
             self.stops_at_the_shop(m);
             m.room = self.floor.room_of(m.x, m.y);
         }
     }
 
-    fn crowd_pair(&mut self, a: &mut Mob, b: &mut Mob, sa: &Body, sb: &Body) {
-        let gap = V(b.x - a.x, b.y - a.y, 0.);
-        let broad = sa.broad + sb.broad;
-        if gap.dot(gap) >= broad * broad { return; }
-        let (az, bz) = (a.z + a.h, b.z + b.h);
-        let top = (az + sa.height).smaller(bz + sb.height);
-        let floor = az.larger(bz);
-        if top <= floor { return; }
+    /// Whoever a thrown body first meets along the step it could make.
+    pub(crate) fn crowd_impact(&self, mobs: &[Mob], i: usize, motion: V) -> Option<(usize, Meeting)> {
+        let a = &mobs[i];
+        let sa = Step::of(i, a);
+        let mut posed = None;
+        let mut pose = vec![];
+        let mut spare = [vec![], vec![]];
+        let speed = V(a.flung.0, a.flung.1, 0.);
+        let mut first = None::<(usize, Meeting)>;
+        for (j, b) in mobs.iter().enumerate() {
+            if i == j || !b.fightable() || !sa.close(&Step::of(j, b), a, b, motion) { continue; }
+            let sa = posed.get_or_insert_with(|| Standing::of(&self.floor, a, &mut pose, &mut spare));
+            let sb = Standing::of(&self.floor, b, &mut pose, &mut spare);
+            let Some(met) = sa.meets(&sb, a, b, motion, true) else { continue };
+            let closing = (speed - V(b.flung.0, b.flung.1, 0.)).dot(met.n);
+            if closing < crate::tuning::kick::STOPS || !self.crowd_clear(a, b, met.at.2) { continue; }
+            if first.is_none_or(|(k, was)| met.time < was.time || met.time == was.time && b.id < mobs[k].id) { first = Some((j, met)); }
+        }
+        first
+    }
 
-        let distance = gap.len();
-        let motion = sa.step - sb.step;
-        let n = if distance > SEAM { gap * (1. / distance) } else if motion.len() > SEAM { motion.norm() } else { V(if a.id < b.id { 1. } else { -1. }, 0., 0.) };
-        let want = sa.reach(n) + sb.reach(n);
-        if want <= distance { return; }
-        let z = (floor + top) * 0.5;
-        if !crate::nav::sees(&self.floor, (a.x, a.y, z), (b.x, b.y, z), false) { return; }
+    fn crowd_clear(&self, a: &Mob, b: &Mob, z: f32) -> bool { crate::nav::sees(&self.floor, (a.x, a.y, z), (b.x, b.y, z), false) }
 
+    fn crowd_pair(&mut self, a: &mut Mob, b: &mut Mob, ar: f32, br: f32, motion: V, met: Meeting) {
+        let Meeting { at, n, time, deep } = met;
+        if !self.crowd_clear(a, b, at.2) { return; }
         let (wa, wb) = (self.crowd_weight(a), self.crowd_weight(b));
         if wa + wb == 0. { return; }
         let a_takes = wa / (wa + wb);
         let b_takes = 1. - a_takes;
         let closing = motion.dot(n).larger(0.);
-        let room = (want - distance).smaller(SEPARATE + closing * YIELDS);
-        let left = self.crowd_slide(a, -n, sa.radius, room * a_takes);
-        let right = if b_takes > 0. { self.crowd_slide(b, n, sb.radius, room * b_takes + left) } else { left };
-        if a_takes > 0. { self.crowd_slide(a, -n, sa.radius, right); }
+        let room = deep.smaller(SEPARATE + closing * YIELDS);
+        let left = self.crowd_slide(a, -n, ar, room * a_takes);
+        let right = if b_takes > 0. { self.crowd_slide(b, n, br, room * b_takes + left) } else { left };
+        if a_takes > 0. { self.crowd_slide(a, -n, ar, right); }
 
-        // Only a new, hard contact takes someone's balance. A queue pressing against a wall
-        // cannot make the same impact on every step.
-        if (sb.from - sa.from).dot(n) + SEAM >= want {
+        // A queue pressing against a wall cannot make the same impact on every step.
+        if time > 0. {
             let speed = closing / DT;
-            self.crowd_reel(a, -n, speed * a_takes);
-            self.crowd_reel(b, n, speed * b_takes);
+            self.crowd_reel(a, at, -n, speed * a_takes);
+            self.crowd_reel(b, at, n, speed * b_takes);
         }
     }
 
@@ -107,9 +230,14 @@ impl World {
         (far - ((m.x - x) * n.0 + (m.y - y) * n.1)).larger(0.)
     }
 
-    fn crowd_reel(&mut self, m: &mut Mob, n: V, speed: f32) {
-        if speed < REELS_AT || matches!(m.mode, Mode::Down | Mode::Sleep | Mode::Stagger) { return; }
-        m.reel(REELS_FOR);
-        self.gives_way(m, n.1.arctangent2(n.0), speed * REELS_PUSH, false, Cut::None);
+    fn crowd_reel(&mut self, m: &mut Mob, at: V, n: V, speed: f32) {
+        if speed < REELS_AT { return; }
+        if let Some(l) = &mut m.limp {
+            let base = if self.floor.tall { m.z } else { self.floor.ground_at(m.x, m.y) };
+            l.struck(at - V(0., 0., base), n * (l.mass() * speed * REELS_PUSH));
+        } else if !matches!(m.mode, Mode::Down | Mode::Sleep | Mode::Stagger) {
+            m.reel(REELS_FOR);
+            self.gives_way_at(m, n.1.arctangent2(n.0), speed * REELS_PUSH, at);
+        }
     }
 }

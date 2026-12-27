@@ -514,3 +514,25 @@ fn bats_turn_back_at_the_rim() {
     } }
     if gem_asked::all("how many there are of all the seeds") { assert!(near > 0, "none of them ever got to the rim"); }
 }
+
+#[test]
+fn the_guard_can_only_wound_where_its_pick_goes() {
+    let blows = |side: f32, above: f32| {
+        let mut w = meet(MobKind::Bonehand, false, 1.08);
+        let x = w.player.x + side;
+        let y = w.player.y - side * 0.3;
+        place(&mut w, x, y);
+        let mut blows = 0;
+        for i in 0..15 {
+            if i == 0 { let m = &mut w.mobs[0]; m.set(Mode::Windup); m.t = 9.; m.since = 9.; }
+            if above > 0. { (w.player.z, w.player.pz, w.player.vz) = (above, above, -0.01); }
+            w.events.clear();
+            step(&mut w);
+            blows += w.events.iter().filter(|e| e.kind == Ev::Hurt).count();
+        }
+        blows
+    };
+    assert_eq!(blows(0., 0.), 1, "the pick makes one contact in front");
+    assert_eq!(blows(1.02, 0.), 0, "the pick never reaches the player off the weapon's side");
+    assert_eq!(blows(0., 3.2), 0, "the pick goes underneath an airborne player");
+}

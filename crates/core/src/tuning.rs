@@ -77,10 +77,9 @@ pub mod kick {
     pub const CHIPS: u32 = 60;
     /// Nearer than this a wall is kicked, and kicks back.
     pub const AT_A_WALL: f32 = 0.9;
-    /// How much of its speed a body loses on plain ground, a second; slower than this it lies still. How near two of them meet.
+    /// How much of its speed a body loses on plain ground, a second; slower than this it lies still.
     pub const SLOWS: f32 = 9.;
     pub const STOPS: f32 = 1.;
-    pub const MEETS: f32 = 0.6;
     /// Being stopped by a wall or by somebody: what is not felt, and seconds of stagger for each unit over it. It is met with the
     /// back and the head, not with the feet, so it takes less than a fall does: the square of the speed that costs nothing yet, and
     /// how much more of it costs a heart.
@@ -144,7 +143,6 @@ pub const WARDEN_HUNT: f32 = 30.;
 pub const WARDEN_TURNS: f32 = 25.;
 pub const HARRIER_HP: i32 = 6;
 pub const HARRIER_SPEED: f32 = 7.;
-pub const HARRIER_TOUCH: f32 = 0.8;
 pub const BONE_HP: i32 = 4;
 pub const BONE_SPEED: f32 = 3.6;
 pub const BONE_REACH: f32 = 1.15;
@@ -910,9 +908,17 @@ pub mod minds {
     pub const LUNGE_TELL: f32 = 0.65;
     pub const LUNGE_NEAR: f32 = 1.3;
     pub const LUNGE_GOES: f32 = 0.9;
-    /// Those that carry it along: for how long, how near is a hit, and how long it lies open after.
+    /// The part of a swing that can wound, in seconds from when it starts to fall.
+    pub const SWING_TOUCH: f32 = 0.15;
+    /// How long a Harrier waits before it falls, and seconds of the fall.
+    pub const DIVE_TELL: f32 = 1.5;
+    pub const DIVE_TOUCH: f32 = 0.32;
+    /// How many tiles a striking grain has to move in one step to hit.
+    pub const MIN_SWING_STEP: f32 = 0.001;
+    /// How long the Keeper takes to raise its weapon, in seconds.
+    pub const KEEPER_TELL: f32 = 0.65;
+    /// Those that carry it along: for how long, and how long it lies open after.
     pub const DASH_S: f32 = 0.22;
-    pub const DASH_TOUCH: f32 = 0.6;
     pub const DASH_SPENT: f32 = 1.2;
     /// With one arm a blow is so much slower to raise, and leaves it open so long.
     pub const ONE_ARM_SLOWER: f32 = 1.2;
@@ -3850,8 +3856,11 @@ pub mod contact {
     pub const ASIDE: f32 = 0.6;
 }
 pub mod tumble {
-    /// How far a recovering contact probe goes between samples.
-    pub const SWEEP: f32 = 0.09;
+    /// How many times a joint and the room share out a contact, and the space that remains outside a surface.
+    pub const WALL_PASSES: usize = 6;
+    pub const WALL_GAP: f32 = 0.002;
+    /// Grounded limbs take up their weight onto the surrounding floor within this many tiles of their usual stance.
+    pub const CONTACT_MARGIN: f32 = 0.35;
     /// How fast anybody on their feet turns about, radians a second.
     pub const HEELS: f32 = 18.;
     /// How fast they fall, tiles a second squared: as everything that lies about does. A step is taken in so many parts.
@@ -4247,13 +4256,8 @@ pub mod footing {
 
 /// What creatures on foot can do to one another when there is too little room.
 pub mod crowd {
-    /// Root clearance, in tiles, with extra reach along a body that is down.
+    /// Clearance around the center when a body gives way, in tiles.
     pub const RADIUS: (f32, f32) = (0.13, 0.72);
-    pub const LENGTH: f32 = 0.27;
-    /// A body that is down loses this share of its upright height.
-    pub const LOWERS: f32 = 0.72;
-    /// Airborne bodies go through the flight rules once they are this far up, in tiles.
-    pub const LEAVES: f32 = 0.4;
     /// How far a body gives way per step, in tiles, and the added share of the distance a step came into it.
     pub const SEPARATE: f32 = 0.035;
     pub const YIELDS: f32 = 0.9;
@@ -4275,10 +4279,15 @@ pub mod wall_pose {
     /// Height and radius of the ordinary solid furniture proxy, in tiles.
     pub const FURNITURE: f32 = 0.8;
     pub const FURNITURE_W: f32 = 0.46;
-    /// How far to look from the leaf for its doorway, and the leaf's own rim and depth.
+    /// How far to look from the leaf for its doorway, in tiles.
     pub const DOOR_REACH: f32 = 3.4;
-    pub const DOOR_RIM: f32 = 0.05;
-    pub const DOOR_SIDE: f32 = 0.14;
+    /// How far an ordinary solid fixture can stretch out from its place, in tiles.
+    pub const PROP_REACH: f32 = 2.5;
+    /// The distance of a bar or grate from the doorway's middle, in tiles.
+    pub const BAR_FACE: f32 = 0.2;
+    /// The greatest distance between probes along a moving grain's path, in tiles.
+    pub const SWEEP_STEP: f32 = gem_matter::GRAIN / 4.;
+    pub const SWEEP_SPLIT: usize = 5;
     /// Room kept in view around a pose while it gives, and room left after giving.
     pub const FIT_MARGIN: f32 = 1.;
     pub const GAP: f32 = 0.001;

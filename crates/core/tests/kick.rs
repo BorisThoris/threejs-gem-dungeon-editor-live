@@ -137,6 +137,22 @@ fn one_is_kicked_and_takes_another_along() {
 }
 
 #[test]
+fn a_thrown_rat_can_pass_under_a_guard() {
+    let passing = |height| {
+        let mut w = room();
+        let rat = stands(&mut w, MobKind::Rat, false, 9.5, 9.4);
+        let guard = stands(&mut w, MobKind::Bonehand, false, 9.5, 8.65);
+        for m in &mut w.mobs { m.timer = 3.; if m.id == guard { m.h = height; } else { m.flung = (0., -9.); } }
+        go(&mut w, 0.24);
+        (of(&w, rat).y, of(&w, guard).y)
+    };
+    let floor = passing(0.);
+    let above = passing(0.6);
+    assert!(floor.1 < 8.6, "on the ground the guard receives the collision: {floor:?}");
+    assert!(above.0 < 8.1 && (above.1 - 8.65).abs() < 0.01, "above it the guard stays clear: {above:?}");
+}
+
+#[test]
 fn on_ice_they_go_further_and_so_does_the_kicker() {
     let far = |ice: bool| {
         let mut w = room();

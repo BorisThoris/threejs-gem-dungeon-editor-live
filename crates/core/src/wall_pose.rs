@@ -2,10 +2,10 @@
 
 use std::sync::OnceLock;
 use gem_matter::same::{Alike, Same};
-use gem_matter::{Figure, GRAIN, Part, R, V, Zone, bones::frame, plan, yaw};
+use gem_matter::{Act, Figure, GRAIN, Part, R, V, Zone, bones::frame, plan, pose, yaw};
 use crate::ether::Body;
 use crate::map::{DOOR_H, DoorKind, Floor, OPAQUE, ROUND, ROUND_R, SOLID};
-use crate::state::Mob;
+use crate::state::{Mob, World};
 use crate::tuning::wall_pose::*;
 
 #[derive(Clone, Copy)]
@@ -18,18 +18,96 @@ impl Bounds {
         self.high = V(self.high.0.larger(p.0), self.high.1.larger(p.1), self.high.2.larger(p.2));
     }
     fn around(p: V, r: f32) -> Self { let by = V(r, r, r); Self { low: p - by, high: p + by } }
+    fn along(a: V, b: V, r: f32) -> Self { let mut out = Self::around(a, r); let b = Self::around(b, r); out.add(b.low); out.add(b.high); out }
+    /// Where a round body is against a rectangular solid, from the side its motion came in on.
+    fn push(self, at: V, r: f32, from: V) -> Option<V> {
+        let near = V(at.0.clamp(self.low.0, self.high.0), at.1.clamp(self.low.1, self.high.1), at.2.clamp(self.low.2, self.high.2));
+        let by = at - near;
+        let far = by.len();
+        if far > 0. { return (far < r).then(|| by * ((r - far) / far)); }
+        let sides = [
+            (V(self.low.0 - at.0 - r, 0., 0.), from.0 < self.low.0), (V(self.high.0 - at.0 + r, 0., 0.), from.0 > self.high.0),
+            (V(0., self.low.1 - at.1 - r, 0.), from.1 < self.low.1), (V(0., self.high.1 - at.1 + r, 0.), from.1 > self.high.1),
+            (V(0., 0., self.low.2 - at.2 - r), from.2 < self.low.2), (V(0., 0., self.high.2 - at.2 + r), from.2 > self.high.2),
+        ];
+        let from_here = sides.iter().any(|&(_, entered)| entered);
+        sides.into_iter().filter(|&(_, entered)| entered || !from_here).min_by(|a, b| a.0.dot(a.0).against(&b.0.dot(b.0))).map(|(by, _)| by)
+    }
+    /// The first point where a swept sphere crosses a face, an edge or a corner of this box.
+    fn crosses(self, from: V, to: V, r: f32, until: f32) -> Option<f32> {
+        if until <= 0. || !self.overlaps(Self::along(from, to, r)) { return None; }
+        let d = to - from;
+        let axes = [(from.0, d.0, self.low.0, self.high.0), (from.1, d.1, self.low.1, self.high.1), (from.2, d.2, self.low.2, self.high.2)];
+        let mut cuts = [0.; 8];
+        cuts[1] = until;
+        let mut n = 2;
+        for (x, v, lo, hi) in axes {
+            if v == 0. { continue; }
+            for edge in [lo, hi] {
+                let t = (edge - x) / v;
+                if 0. < t && t < until { cuts[n] = t; n += 1; }
+            }
+        }
+        cuts[..n].sort_by(Same::against);
+        let wide = r * r;
+        for w in cuts[..n].windows(2) {
+            let (start, end) = (w[0], w[1]);
+            if start == end { continue; }
+            let mid = (start + end) * 0.5;
+            // Each coordinate is on one side of the nearest box face until the next cut.
+            let (mut aa, mut ab, mut bb) = (0., 0., 0.);
+            for (p, v, lo, hi) in axes {
+                let at = p + v * mid;
+                if lo <= at && at <= hi { continue; }
+                let near = if at < lo { lo } else { hi };
+                let k = p + v * start - near;
+                (aa, ab, bb) = (aa + v * v, ab + k * v, bb + k * k);
+            }
+            if bb < wide { return Some(start); }
+            if aa == 0. { continue; }
+            let t = (-ab / aa).clamp(0., end - start);
+            if (aa * t + 2. * ab) * t + bb >= wide { continue; }
+            let root = ((-ab - (ab * ab - aa * (bb - wide)).larger(0.).sqrt()) / aa).larger(0.);
+            return Some((start + root).smaller(end));
+        }
+        None
+    }
     fn overlaps(self, q: Self) -> bool { self.low.0 < q.high.0 && self.high.0 > q.low.0 && self.low.1 < q.high.1 && self.high.1 > q.low.1 && self.low.2 < q.high.2 && self.high.2 > q.low.2 }
     fn corners(self) -> [V; 8] { std::array::from_fn(|k| V(if k & 1 == 0 { self.low.0 } else { self.high.0 }, if k & 2 == 0 { self.low.1 } else { self.high.1 }, if k & 4 == 0 { self.low.2 } else { self.high.2 })) }
     fn posed(self, p: Part) -> Self { let mut b = Self::empty(); for q in self.corners() { b.add(p.put(q)); } b }
 }
 
-struct Shape { bounds: Vec<Bounds>, slots: Vec<Vec<usize>> }
+struct Shape { bounds: Vec<Bounds>, slots: Vec<Vec<usize>>, bins: OnceLock<Vec<Bin>> }
+
+/// The grains nearest a probe, kept in squares two grains wide so places in a far corner are never read.
+#[derive(Default)]
+struct Bin { cells: Vec<([i32; 3], usize)>, widest: f32 }
+fn cell(p: V) -> [i32; 3] { [p.2, p.1, p.0].map(|v| (v / (2. * GRAIN)).floor() as i32) }
+
+impl Bin {
+    fn new(f: Figure, of: &[usize]) -> Self {
+        let p = plan(f);
+        let widest = of.iter().map(|&i| p.slots[i].big * p.grain * SKIN).fold(0., Alike::larger);
+        let mut cells: Vec<_> = of.iter().map(|&i| (cell(p.slots[i].at), i)).collect();
+        cells.sort_unstable();
+        Self { cells, widest }
+    }
+
+    fn near(&self, b: Bounds) -> impl Iterator<Item = usize> + '_ {
+        let fringe = V(self.widest, self.widest, self.widest);
+        let (low, high) = (cell(b.low - fringe), cell(b.high + fringe));
+        (low[0]..=high[0]).flat_map(move |z| (low[1]..=high[1]).flat_map(move |y| {
+            let from = self.cells.partition_point(|(k, _)| *k < [z, y, low[2]]);
+            self.cells[from..].iter().take_while(move |(k, _)| *k <= [z, y, high[2]]).map(|&(_, i)| i)
+        }))
+    }
+}
 
 fn shape(f: Figure) -> &'static Shape {
     static ALL: [OnceLock<Shape>; Figure::ALL.len()] = [const { OnceLock::new() }; Figure::ALL.len()];
     let make = || {
         let p = plan(f);
-        let mut a = Shape { bounds: vec![Bounds::empty(); p.parts], slots: vec![vec![]; p.parts] };
+        let mut a = Shape { bounds: vec![Bounds::empty(); p.parts], slots: vec![vec![]; p.parts], bins: OnceLock::new() };
         for (i, s) in p.slots.iter().enumerate() {
             let k = s.part as usize;
             let r = p.grain * s.big * SKIN;
@@ -43,16 +121,58 @@ fn shape(f: Figure) -> &'static Shape {
     match gem_matter::sheet::of(f) { Some(s) => s.keep(12, make), None => ALL[f as usize].get_or_init(make) }
 }
 
-#[derive(Clone, Copy)]
-struct Door { at: V, turn: R, bounds: Bounds }
+struct Placed<'a> {
+    figure: Figure,
+    part: Part,
+    bounds: Bounds,
+    grains: &'static Bin,
+    skin: Option<&'a Body>,
+    roof: f32,
+}
+
+impl Placed<'_> {
+    fn grain(&self, i: usize) -> Option<Bounds> {
+        if self.skin.and_then(|b| b.skin.get(i)).is_some_and(|s| !s.held) { return None; }
+        let p = plan(self.figure);
+        let s = &p.slots[i];
+        let h = p.grain * s.big * SKIN;
+        let mut b = Bounds::around(s.at, h);
+        if self.roof != f32::MAX { b.high.2 = b.high.2.smaller(self.roof - self.part.at.2); }
+        (b.low.2 < b.high.2).then_some(b)
+    }
+
+    fn push(&self, at: V, r: f32, from: V) -> Option<V> {
+        if at.2 - r >= self.roof || !self.bounds.overlaps(Bounds::around(at, r)) { return None; }
+        let here = self.part.turn.back(at - self.part.at);
+        let was = self.part.turn.back(from - self.part.at);
+        self.grains.near(Bounds::around(here, r)).filter_map(|i| self.grain(i)?.push(here, r, was))
+            .max_by(|a, b| a.dot(*a).against(&b.dot(*b))).map(|by| self.part.turn.go(by))
+    }
+
+    fn crosses(&self, from: V, to: V, r: f32, until: f32) -> f32 {
+        if !self.bounds.overlaps(Bounds::along(from, from.lerp(to, until), r)) { return until; }
+        let a = self.part.turn.back(from - self.part.at);
+        let b = self.part.turn.back(to - self.part.at);
+        self.grains.near(Bounds::along(a, a.lerp(b, until), r)).fold(until, |until, i| {
+            self.grain(i).and_then(|bnd| bnd.crosses(a, b, r, until)).unwrap_or(until)
+        })
+    }
+}
+
 #[derive(Clone, Copy)]
 struct Hit { at: V, by: V }
-pub(crate) struct Room<'a> { f: &'a Floor, doors: Vec<Door> }
+pub(crate) struct Room<'a> { f: &'a Floor, placed: Vec<Placed<'a>>, shaped: Vec<usize> }
 
 impl<'a> Room<'a> {
-    pub(crate) fn around(f: &'a Floor, at: V, reach: f32) -> Self { Self::of(f, Bounds::around(at, reach)) }
-    fn of(f: &'a Floor, b: Bounds) -> Self {
-        let mut doors = vec![];
+    pub(crate) fn around(f: &'a Floor, at: V, reach: f32) -> Self { Self::of(f, &[], &[], None, Bounds::around(at, reach)) }
+    pub(crate) fn around_world(w: &'a World, at: V, reach: f32) -> Self { Self::around_with(&w.floor, &w.props, &w.building.leaves, w.time, at, reach) }
+    pub(crate) fn around_with(f: &'a Floor, props: &'a [crate::props::Prop], leaves: &'a [crate::doors::Leaf], time: f32, at: V, reach: f32) -> Self {
+        Self::of(f, props, leaves, Some(time), Bounds::around(at, reach))
+    }
+
+    fn of(f: &'a Floor, props: &'a [crate::props::Prop], leaves: &'a [crate::doors::Leaf], time: Option<f32>, b: Bounds) -> Self {
+        let mut room = Self { f, placed: vec![], shaped: vec![] };
+        let mut parts = vec![];
         if !f.doors.is_empty() {
             let mut ids = vec![];
             let (x0, x1) = ((b.low.0 - DOOR_REACH).floor() as i32, (b.high.0 + DOOR_REACH).floor() as i32);
@@ -62,23 +182,62 @@ impl<'a> Room<'a> {
                 if k < 0 || ids.contains(&k) { continue; }
                 ids.push(k);
                 let d = &f.doors[k as usize];
-                if matches!(d.kind, DoorKind::Arch | DoorKind::Crack) || d.broken && d.open >= 1. { continue; }
-                let (at, face) = crate::doors::placement(f, d, d.open);
-                let turn = yaw(face);
-                let half = gem_matter::doors::DOOR_W / 2. + DOOR_RIM;
-                let local = Bounds { low: V(-DOOR_SIDE, -half, -DOOR_RIM), high: V(DOOR_SIDE, half, DOOR_H + DOOR_RIM) };
-                let bounds = local.posed(Part { at, turn });
-                if bounds.overlaps(b) { doors.push(Door { at, turn, bounds }); }
+                if matches!(d.kind, DoorKind::Arch | DoorKind::Crack) { continue; }
+                let (x, y) = d.center();
+                let ground = f.ground_at(x, y);
+                let root = V(x, y, ground);
+                let front = if d.across { 0. } else { std::f32::consts::FRAC_PI_2 };
+                let forward = yaw(front).0;
+                let top = ground + DOOR_H;
+                let skin = leaves.iter().find(|l| l.door == k as usize).map(|l| &l.body);
+                if !d.broken || skin.is_some() {
+                    let figure = crate::doors::hang(f, d, &mut parts);
+                    room.place(figure, &parts, ground, skin, top, b);
+                }
+                if d.barred {
+                    pose(Figure::Bars, Act::Idle, 0., &mut parts);
+                    for p in &mut parts { *p = turn(*p, V::default(), yaw(front)); p.at = p.at + root + forward * crate::tuning::wall_pose::BAR_FACE; }
+                    room.place(Figure::Bars, &parts, 0., None, top, b);
+                }
+                if time.is_some_and(|t| d.grate_until > t) {
+                    pose(Figure::Grate, Act::Idle, 0., &mut parts);
+                    for p in &mut parts { *p = turn(*p, V::default(), yaw(front)); p.at = p.at + root - forward * crate::tuning::wall_pose::BAR_FACE; }
+                    room.place(Figure::Grate, &parts, 0., None, top, b);
+                }
             } }
         }
-        Self { f, doors }
+        let (x0, x1) = ((b.low.0 - PROP_REACH).floor() as i32, (b.high.0 + PROP_REACH).floor() as i32);
+        let (y0, y1) = ((b.low.1 - PROP_REACH).floor() as i32, (b.high.1 + PROP_REACH).floor() as i32);
+        if (y0.max(0)..=y1.smaller(f.h - 1)).any(|y| (x0.max(0)..=x1.smaller(f.w - 1)).any(|x| {
+            let i = (y * f.w + x) as usize;
+            f.tiles[i].open() && f.flags[i] & SOLID != 0
+        })) {
+            for (i, t) in f.things.iter().enumerate().filter(|(_, t)| t.solid && !t.gone) {
+                if t.x < b.low.0 - PROP_REACH || t.x > b.high.0 + PROP_REACH || t.y < b.low.1 - PROP_REACH || t.y > b.high.1 + PROP_REACH { continue; }
+                let prop = props.iter().find(|p| p.thing == i);
+                let Some(figure) = crate::props::stand(t, prop.map_or(0., |p| p.sunk), &mut parts) else { continue; };
+                room.shaped.push(f.idx(t.x, t.y));
+                room.place(figure, &parts, f.foot_of(t), prop.map(|p| &p.body), f32::MAX, b);
+            }
+        }
+        room
+    }
+
+    fn place(&mut self, figure: Figure, parts: &[Part], ground: f32, skin: Option<&'a Body>, roof: f32, b: Bounds) {
+        let s = shape(figure);
+        let bins = s.bins.get_or_init(|| s.slots.iter().map(|of| Bin::new(figure, of)).collect());
+        for (i, &part) in parts.iter().enumerate().filter(|(i, _)| !s.slots[*i].is_empty()) {
+            let part = Part { at: part.at + V(0., 0., ground), ..part };
+            let bounds = s.bounds[i].posed(part);
+            if bounds.overlaps(b) { self.placed.push(Placed { figure, part, bounds, grains: &bins[i], skin, roof }); }
+        }
     }
 
     fn tile(&self, x: i32, y: i32) -> Option<usize> { (x >= 0 && y >= 0 && x < self.f.w && y < self.f.h).then_some((y * self.f.w + x) as usize) }
 
     /// The cheap test against a posed grain box before any of its grains are read.
-    fn near(&self, b: Bounds) -> bool {
-        if self.doors.iter().any(|d| d.bounds.overlaps(b)) { return true; }
+    fn near(&self, b: Bounds, bed: bool) -> bool {
+        if self.placed.iter().any(|d| d.bounds.overlaps(b)) { return true; }
         let (x0, x1) = (b.low.0.floor() as i32, b.high.0.floor() as i32);
         let (y0, y1) = (b.low.1.floor() as i32, b.high.1.floor() as i32);
         for y in y0..=y1 { for x in x0..=x1 {
@@ -88,79 +247,105 @@ impl<'a> Room<'a> {
             if f.walls.kept(i).is_some() { return true; }
             let g = f.ground[i];
             if b.high.2 > f.ceil[i] || f.deck_over(i).is_some_and(|k| { let (under, top) = f.deck_faces(k); b.high.2 > under && b.low.2 < top }) { return true; }
-            if f.lies_level(i) {
-                if b.low.2 < g - SOLE || f.flags[i] & SOLID != 0 && b.low.2 < g + FURNITURE { return true; }
-            } else { return true; }
+            if f.flags[i] & SOLID != 0 && !self.shaped.contains(&i) && b.low.2 < g + FURNITURE { return true; }
+            if bed && (!f.lies_level(i) || b.low.2 < g - SOLE) { return true; }
         } }
         false
     }
 
+    /// Which tiles can meet this probe, including the wall past the edge of the floor.
+    fn tiles(&self, b: Bounds) -> impl Iterator<Item = (i32, i32, Option<usize>)> + '_ {
+        let (x0, x1) = (b.low.0.floor() as i32, b.high.0.floor() as i32);
+        let (y0, y1) = (b.low.1.floor() as i32, b.high.1.floor() as i32);
+        (y0..=y1).flat_map(move |y| (x0..=x1).map(move |x| (x, y, self.tile(x, y))))
+    }
+
+    fn boxes(&self, x: i32, y: i32, i: Option<usize>, mut add: impl FnMut(Bounds)) {
+        let f = self.f;
+        let tile = Bounds { low: V(x as f32, y as f32, -f32::MAX), high: V((x + 1) as f32, (y + 1) as f32, f32::MAX) };
+        if i.is_none_or(|i| f.walls.kept(i).is_none() && (!f.tiles[i].open() || f.flags[i] & OPAQUE != 0 && f.door_at[i] < 0)) { add(tile); return; }
+        for block in crate::masonry::remaining(f, x, y) {
+            let [lx, ly, lz] = block.from.map(|v| v as f32 * GRAIN);
+            let [hx, hy, hz] = block.to.map(|v| v as f32 * GRAIN);
+            add(Bounds { low: V(lx, ly, lz), high: V(hx, hy, hz) });
+        }
+        let i = i.unwrap();
+        add(Bounds { low: V(tile.low.0, tile.low.1, f.ceil[i]), high: tile.high });
+        if let Some(k) = f.deck_over(i) {
+            let (under, top) = f.deck_faces(k);
+            add(Bounds { low: V(tile.low.0, tile.low.1, under), high: V(tile.high.0, tile.high.1, top) });
+        }
+    }
+
+    fn plain(&self, i: usize) -> bool { self.f.flags[i] & SOLID != 0 && self.f.tiles[i].open() && !self.shaped.contains(&i) }
+    fn round_push(&self, p: V, r: f32, from: V, x: i32, y: i32, i: usize, g: f32) -> Option<V> {
+        if p.2 - r >= g + FURNITURE || p.2 + r <= g { return None; }
+        let center = V(x as f32 + 0.5, y as f32 + 0.5, p.2);
+        let to = p - center;
+        let radius = if self.f.flags[i] & ROUND != 0 { ROUND_R } else { FURNITURE_W };
+        let deep = radius + r - to.len();
+        if deep <= 0. { return None; }
+        let up = g + FURNITURE + r - p.2;
+        let dir = if to.len() > 0. { to.norm() } else { (V(from.0, from.1, p.2) - center).norm() };
+        Some(if up < deep { V(0., 0., up) } else if dir.len() > 0. { dir * deep } else { V(deep, 0., 0.) })
+    }
+
     fn hit(&self, p: V, r: f32, from: V, bed: bool) -> Option<Hit> {
         let f = self.f;
-        let x0 = (p.0 - r).floor() as i32;
-        let x1 = (p.0 + r).floor() as i32;
-        let y0 = (p.1 - r).floor() as i32;
-        let y1 = (p.1 + r).floor() as i32;
         let mut by = V::default();
-        for y in y0..=y1 { for x in x0..=x1 {
-            let i = self.tile(x, y);
-            let (u, v) = (p.0.clamp(x as f32, (x + 1) as f32), p.1.clamp(y as f32, (y + 1) as f32));
-            let closed = i.is_none_or(|i| !f.tiles[i].open() || f.flags[i] & OPAQUE != 0 && f.door_at[i] < 0);
-            if closed {
-                if i.is_some() && crate::masonry::room_in(f, u, v).is_some_and(|(lo, hi)| p.2 - r >= lo && p.2 + r <= hi) { continue; }
-                let exits = [(V(x as f32 - r - p.0, 0., 0.), from.0 <= x as f32), (V((x + 1) as f32 + r - p.0, 0., 0.), from.0 >= (x + 1) as f32), (V(0., y as f32 - r - p.1, 0.), from.1 <= y as f32), (V(0., (y + 1) as f32 + r - p.1, 0.), from.1 >= (y + 1) as f32)];
-                let d = exits.iter().filter(|(_, facing)| *facing || !exits.iter().any(|(_, yes)| *yes)).min_by(|a, b| a.0.dot(a.0).against(&b.0.dot(b.0))).unwrap().0;
-                if d.len() > by.len() { by = d; }
-                continue;
-            }
-            for block in crate::masonry::remaining(f, x, y) {
-                let [lx, ly, lz] = block.from.map(|v| v as f32 * GRAIN - r);
-                let [hx, hy, hz] = block.to.map(|v| v as f32 * GRAIN + r);
-                if p.0 <= lx || p.0 >= hx || p.1 <= ly || p.1 >= hy || p.2 <= lz || p.2 >= hz { continue; }
-                let faces = [V(lx - p.0, 0., 0.), V(hx - p.0, 0., 0.), V(0., ly - p.1, 0.), V(0., hy - p.1, 0.), V(0., 0., lz - p.2), V(0., 0., hz - p.2)];
-                let d = faces.into_iter().min_by(|a, b| a.dot(*a).against(&b.dot(*b))).unwrap();
-                if d.len() > by.len() { by = d; }
-            }
-            let i = i.unwrap();
-            let g = f.ground_in(i, u - x as f32, v - y as f32);
-            let down = p.2 + r - f.ceil[i];
+        for (x, y, i) in self.tiles(Bounds::around(p, r)) {
+            self.boxes(x, y, i, |b| { if let Some(d) = b.push(p, r, from) && d.dot(d) > by.dot(by) { by = d; } });
+            let Some(i) = i.filter(|&i| f.tiles[i].open() && (bed || self.plain(i))) else { continue; };
+            let (u, v) = ((p.0 - x as f32).clamp(0., 1.), (p.1 - y as f32).clamp(0., 1.));
+            let g = f.ground_in(i, u, v);
             let up = g - SOLE + r - p.2;
-            if down > by.len() { by = V(0., 0., -down); }
             if bed && up > by.len() { by = V(0., 0., up); }
-            if let Some(k) = f.deck_over(i) {
-                let (under, top) = f.deck_faces(k);
-                if p.2 + r > under && p.2 - r < top {
-                    let rise = if from.2 > (under + top) * 0.5 { top + r - p.2 } else { under - r - p.2 };
-                    if rise.abs() > by.len() { by = V(0., 0., rise); }
-                }
-            }
-            if f.flags[i] & SOLID != 0 && p.2 - r < g + FURNITURE && p.2 + r > g {
-                let center = V(x as f32 + 0.5, y as f32 + 0.5, p.2);
-                let to = p - center;
-                let radius = if f.flags[i] & ROUND != 0 { ROUND_R } else { FURNITURE_W };
-                let deep = radius + r - to.len();
-                if deep > 0. {
-                    let up = g + FURNITURE + r - p.2;
-                    let dir = if to.len() > 0. { to.norm() } else { (V(from.0, from.1, p.2) - center).norm() };
-                    let push = if up < deep { V(0., 0., up) } else if dir.len() > 0. { dir * deep } else { V(deep, 0., 0.) };
-                    if push.len() > by.len() { by = push; }
-                }
-            }
-        } }
-        for d in &self.doors {
-            let q = d.turn.back(p - d.at);
-            let half = gem_matter::doors::DOOR_W / 2. + DOOR_RIM + r;
-            if q.0.abs() >= DOOR_SIDE + r || q.1.abs() >= half || q.2 <= -DOOR_RIM - r || q.2 >= DOOR_H + DOOR_RIM + r { continue; }
-            let was = d.turn.back(from - d.at);
-            let x = if was.0 < 0. { -DOOR_SIDE - r - q.0 } else { DOOR_SIDE + r - q.0 };
-            if x.abs() > by.len() { by = d.turn.0 * x; }
+            if self.plain(i) && let Some(d) = self.round_push(p, r, from, x, y, i, g) && d.dot(d) > by.dot(by) { by = d; }
+        }
+        for d in &self.placed {
+            if let Some(push) = d.push(p, r, from) && push.dot(push) > by.dot(by) { by = push; }
         }
         (by.len() > 0.).then_some(Hit { at: p, by })
     }
 
-    pub(crate) fn near_ball(&self, at: V, radius: f32) -> bool { self.near(Bounds::around(at, radius)) }
-    pub(crate) fn shut(&self, at: V, radius: f32) -> bool { self.hit(at, radius, at, false).is_some() }
+    pub(crate) fn near_ball(&self, at: V, radius: f32) -> bool { self.near(Bounds::around(at, radius), true) }
+    pub(crate) fn near_obstacle(&self, at: V, radius: f32) -> bool { self.near(Bounds::around(at, radius), false) }
+    pub(crate) fn shut(&self, at: V, radius: f32) -> bool { self.contact(at, radius, at).is_some() }
     pub(crate) fn shut_with_floor(&self, at: V, radius: f32) -> bool { self.hit(at, radius, at, true).is_some() }
+
+    /// The displacement that puts a probe outside the solid it meets. Ground support is asked by the caller.
+    pub(crate) fn contact(&self, at: V, radius: f32, from: V) -> Option<V> { self.hit(at, radius, from, false).map(|h| h.by) }
+
+    /// Last unblocked position before a crossing. A body already in a solid uses contact to get out.
+    pub(crate) fn sweep(&self, from: V, to: V, radius: f32) -> Option<V> {
+        let bounds = Bounds::along(from, to, radius);
+        if !self.near(bounds, false) || self.shut(from, radius) { return None; }
+        let mut until = 1.;
+        let mut round = false;
+        for (x, y, i) in self.tiles(bounds) {
+            if i.is_some_and(|i| self.plain(i)) { round = true; }
+            self.boxes(x, y, i, |b| { if let Some(t) = b.crosses(from, to, radius, until) { until = t; } });
+        }
+        for d in &self.placed { until = d.crosses(from, to, radius, until); }
+        let length = (to - from).len();
+        let safe = if until == 1. { 1. } else { (until - GAP / length.larger(GAP)).larger(0.) };
+        if round {
+            let n = (length * safe / SWEEP_STEP).ceil() as usize;
+            let mut clear = from;
+            for k in 1..=n {
+                let mut p = from.lerp(to, k as f32 * safe / n as f32);
+                if self.shut(p, radius) {
+                    for _ in 0..SWEEP_SPLIT {
+                        let q = clear.lerp(p, 0.5);
+                        if self.shut(q, radius) { p = q; } else { clear = q; }
+                    }
+                    return Some(clear);
+                }
+                clear = p;
+            }
+        }
+        (until < 1.).then(|| from.lerp(to, safe))
+    }
 }
 
 impl Floor {
@@ -182,7 +367,7 @@ impl Fitting<'_> {
     fn part(&self, i: usize, p: Part, joint: V) -> Option<(Hit, u16)> {
         let mut b = self.shape.bounds[i].posed(p);
         b.add(joint);
-        if !self.room.near(b) { return None; }
+        if !self.room.near(b, true) { return None; }
         let plan = plan(self.figure);
         let stretch = p.turn.0.len().larger(p.turn.1.len()).larger(p.turn.2.len());
         let mut hit = None;
@@ -199,16 +384,8 @@ impl Fitting<'_> {
         }
         if let Some(h) = hit { return Some((h, zones)); }
         if held_zones == 0 { return None; }
-        // The middle of a far part can have passed right through a thin leaf.
-        let d = p.at - joint;
-        let n = (d.len() / (DOOR_SIDE * 0.75)).ceil() as usize;
-        for k in 1..n {
-            let at = joint + d * (k as f32 / n as f32);
-            if let Some(h) = self.room.hit(at, GRAIN * SKIN, self.root, true) {
-                return Some((h, held_zones));
-            }
-        }
-        None
+        // A far part can be on the other side of a thin leaf even when it touches no grain there.
+        self.room.sweep(joint, p.at, GRAIN * SKIN).map(|safe| (Hit { at: p.at, by: safe - p.at }, held_zones))
     }
 
     fn bone(&self, i: usize, poses: &[Part], joint: V, how: R) -> Option<(Hit, u16)> {
@@ -229,6 +406,19 @@ impl Fitting<'_> {
 impl Mob {
     /// The pose shared by grains, hurtboxes and muscle targets. Returns the zones stopped by the room.
     pub fn stand_on(&self, floor: &Floor, ahead: f32, out: &mut Vec<Part>, spare: &mut [Vec<Part>; 2]) -> u16 {
+        self.fit(floor, &[], &[], None, ahead, out, spare)
+    }
+
+    /// The contact pose in a room with furniture and doors in the state they are in now.
+    pub fn stand_in(&self, world: &World, ahead: f32, out: &mut Vec<Part>, spare: &mut [Vec<Part>; 2]) -> u16 {
+        self.stand_with(&world.floor, &world.props, &world.building.leaves, world.time, ahead, out, spare)
+    }
+
+    pub(crate) fn stand_with(&self, floor: &Floor, props: &[crate::props::Prop], leaves: &[crate::doors::Leaf], time: f32, ahead: f32, out: &mut Vec<Part>, spare: &mut [Vec<Part>; 2]) -> u16 {
+        self.fit(floor, props, leaves, Some(time), ahead, out, spare)
+    }
+
+    fn fit(&self, floor: &Floor, props: &[crate::props::Prop], leaves: &[crate::doors::Leaf], time: Option<f32>, ahead: f32, out: &mut Vec<Part>, spare: &mut [Vec<Part>; 2]) -> u16 {
         self.stand(ahead, out, spare);
         let x = self.px + (self.x - self.px) * ahead;
         let y = self.py + (self.y - self.py) * ahead;
@@ -243,8 +433,8 @@ impl Mob {
             b.add(bounds.low + rise);
             b.add(bounds.high + rise);
         }
-        let room = Room::of(floor, Bounds { low: b.low - V(FIT_MARGIN, FIT_MARGIN, FIT_MARGIN), high: b.high + V(FIT_MARGIN, FIT_MARGIN, FIT_MARGIN) });
-        if !room.near(b) { return 0; }
+        let room = Room::of(floor, props, leaves, time, Bounds { low: b.low - V(FIT_MARGIN, FIT_MARGIN, FIT_MARGIN), high: b.high + V(FIT_MARGIN, FIT_MARGIN, FIT_MARGIN) });
+        if !room.near(b, true) { return 0; }
 
         let fit = Fitting { room, figure: f, shape, body: &self.body, root: V(x, y, z + self.h) };
         for p in out.iter_mut() { p.at = p.at + rise; }
@@ -295,5 +485,50 @@ impl Mob {
         }
         for p in out.iter_mut() { p.at = p.at - rise; }
         stopped & ((1 << Zone::COUNT) - 1)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::map::ThingKind;
+
+    #[test]
+    fn a_probe_cannot_skip_a_leaf_on_high_ground() {
+        let mut w = World::lab(5);
+        w.lab_leaf(9., 7.);
+        w.floor.ground.fill(2.);
+        let door = w.floor.doors.last().unwrap();
+        let (x, y) = door.center();
+        let a = V(x - 0.6, y, 3.);
+        let b = V(x + 0.6, y, 3.);
+        let room = Room::around_world(&w, a.lerp(b, 0.5), 1.5);
+        assert!(!room.shut(a, 0.03) && !room.shut(b, 0.03));
+        let p = room.sweep(a, b, 0.03).expect("a leaf stops it between the two poses");
+        assert!(p.0 < x && !room.shut(p, 0.03), "it stops at {p:?} before the leaf");
+    }
+
+    #[test]
+    fn a_hole_in_furniture_leaves_room_for_a_limb() {
+        let mut w = World::lab(5);
+        let point = V(9.5, 6.5, 0.4);
+        let i = w.lab_rest(ThingKind::Crate, point.0, point.1);
+        let room = Room::around_world(&w, point, 1.);
+        assert!(room.shut(point, 0.4), "the crate is solid");
+        w.lab_lacks(i, |_| true);
+        let room = Room::around_world(&w, point, 1.);
+        assert!(!room.shut(point, 0.4), "the lost wood no longer stops a limb");
+    }
+
+    #[test]
+    fn a_probe_catches_a_decks_edge_without_passing_over_it() {
+        let mut w = World::lab(5);
+        let i = w.floor.idx(10.5, 6.5);
+        w.floor.lay_deck(i, 2., gem_matter::Stuff::Wood, 1);
+        let a = V(9.8, 6.5, 1.9);
+        let b = V(11.2, 6.5, 1.9);
+        let room = Room::around_world(&w, a.lerp(b, 0.5), 1.5);
+        let p = room.sweep(a, b, 0.03).expect("the side of the deck stops it");
+        assert!(p.0 < 10. && !room.shut(p, 0.03), "it stops at {p:?} before the deck");
     }
 }

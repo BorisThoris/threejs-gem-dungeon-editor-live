@@ -102,7 +102,7 @@ impl World {
                 held_by: (near.iter().filter(|n| **n).count() as u32, near.len() as u32), ..blank(what, k, b.skin.get(i).map_or(s.stuff, |s| s.stuff))
             });
         };
-        for m in self.mobs.iter().filter(|m| !m.gone && near(m.x, m.y, 1.6)) { m.stand_on(&self.floor, 1., &mut parts, &mut spare); body(What::Mob(m.id), m.figure(), &m.body, &parts, &mut most); }
+        for m in self.mobs.iter().filter(|m| !m.gone && near(m.x, m.y, 1.6)) { m.stand_with(&self.floor, &self.props, &self.building.leaves, self.time, 1., &mut parts, &mut spare); body(What::Mob(m.id), m.figure(), &m.body, &parts, &mut most); }
         let whole = crate::ether::Body::default();
         for (i, t) in self.floor.things.iter().enumerate().filter(|(_, t)| !t.gone && near(t.x, t.y, 1.2)) {
             let Some(f) = stand(t, self.prop(i).map_or(0., |p| p.sunk), &mut parts) else { continue };

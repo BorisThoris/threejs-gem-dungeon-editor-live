@@ -66,6 +66,8 @@ impl World {
         let mut mobs = std::mem::take(&mut self.mobs);
         self.muster(&mobs);
         self.each(|w| w.scent_step());
+        let mut blows = std::mem::take(&mut self.sim.blows);
+        blows.clear();
         for m in &mut mobs {
             self.turns_to_quarry(m);
             self.living_injuries(m);
@@ -78,6 +80,7 @@ impl World {
                 continue;
             }
             let (did, mode) = (m.act(), m.mode);
+            self.before_foe_blow(m, &mut blows);
             m.t += DT;
             m.since += DT;
             m.wits.wore = m.wits.wore.larger(m.armour());
@@ -129,7 +132,14 @@ impl World {
         // Of more than so many the rest are quick to find their feet.
         for m in mobs.iter_mut().filter(|m| m.limp.is_some()).skip(crate::tuning::tumble::AT_ONCE) { if let Some(l) = &mut m.limp { (l.dazed, l.rises) = (0., 8.); } }
         self.flung_step(&mut mobs);
-        for m in &mut mobs { self.each(|w| if !w.lies_down() { w.keeps_apart(m); }); self.sway_step(m); self.mob_falls(m); }
+        for m in &mut mobs {
+            self.each(|w| if !w.lies_down() { w.keeps_apart(m); });
+            self.sway_step(m);
+            self.mob_falls(m);
+            self.after_foe_blow(m, &blows);
+        }
+        blows.clear();
+        self.sim.blows = blows;
         mobs.append(&mut self.mobs);
         self.mobs = mobs;
     }
@@ -277,7 +287,7 @@ impl World {
     /// It has no reason yet to leave its own room.
     fn warden_keeps(&self) -> bool { self.first_steps() && self.dwell < WARDEN_KEEPS && self.stats.taken == 0 }
     /// It has struck home. Somebody new to it gets the chance to do better.
-    fn warden_struck(&mut self) {
+    pub(crate) fn warden_struck(&mut self) {
         let w = &mut self.sim.warden;
         w.struck = if self.time - w.struck_at < WARDEN_HUNT { w.struck + 1 } else { 1 };
         w.struck_at = self.time;
@@ -349,14 +359,13 @@ impl World {
                 m.set(Mode::Attack);
                 self.emit(Ev::WardenSwing, m.x, m.y, 0.);
                 self.noise(m.x, m.y, noise::SWING, false);
-                if m.wits.by.reach().dash > 0. { self.lands(m, "the Warden"); }
-                else if d < reach + 0.25 && angle_gap(dir, m.face) < 1.1 && self.sees_player(m, false) && self.strike_has_room(m) { let had = self.player.lives; self.struck("the Warden", m.x, m.y, m.strikes()); if self.player.lives < had { self.warden_struck(); } }
+                self.drives_blow(m);
             } return; }
             Mode::Attack => {
                 let dash = m.wits.by.reach().dash > 0.;
                 if m.t > if dash { m.spent() } else { 0.9 } {
                     if away { let (x, y) = self.far_room(); self.send_warden(m, x, y); } else { m.set(Mode::Chase); }
-                } else if dash { self.lands(m, "the Warden"); }
+                } else if dash { self.drives_blow(m); }
                 return;
             }
             Mode::Stagger => { if m.t > m.timer {
@@ -479,7 +488,6 @@ impl World {
         // What it can still do says how near it has to come.
         let by = m.best();
         let reach = m.reaches(by).near;
-        let who = match m.kind { k if crate::beings::made(k) => crate::beings::nature(k).map_or("", |n| n.who), MobKind::Husk => "the pieces you left", MobKind::Harrier => "the Harrier", _ => "a Bonehand" };
         if self.being_acts(m, d, dir, speed) { return; }
         match m.mode {
             Mode::Idle if husk => if m.t > 1.5 && d < 14. { m.set(Mode::Chase); m.timer = 6.; },
@@ -514,9 +522,9 @@ impl World {
             Mode::Windup => if m.t > m.tell() {
                 m.set(Mode::Attack);
                 if crate::beings::made(m.kind) { self.being_says(m, crate::beings::STRIKES); } else { self.emit(Ev::BoneSwing, m.x, m.y, 0.); }
-                self.lands(m, who);
+                self.drives_blow(m);
             },
-            Mode::Attack => if m.t > m.spent() { m.set(Mode::Chase); } else if m.wits.by.reach().dash > 0. { self.lands(m, who); },
+            Mode::Attack => if m.t > m.spent() { m.set(Mode::Chase); } else { self.drives_blow(m); },
             Mode::Stagger => if m.t > m.timer { m.set(Mode::Chase); m.timer = 6.; },
             _ => m.set(Mode::Chase),
         }
@@ -651,16 +659,15 @@ impl World {
                 m.x += (px - m.x) * track;
                 m.y += (py - m.y) * track;
                 if m.t > 1.1 && m.t - DT <= 1.1 { (m.tx, m.ty) = (px, py); }
-                if m.t > 1.5 { m.set(Mode::Attack); self.emit(Ev::HarrierDive, m.tx, m.ty, 0.); }
+                if m.t > crate::tuning::minds::DIVE_TELL { m.wits.landed = false; m.set(Mode::Attack); self.emit(Ev::HarrierDive, m.tx, m.ty, 0.); }
             }
             Mode::Attack => {
-                let u = (m.t / 0.32).smaller(1.);
+                let u = (m.t / crate::tuning::minds::DIVE_TOUCH).smaller(1.);
                 m.h = 3. * (1. - u * u);
                 m.x += (m.tx - m.x) * 0.25;
                 m.y += (m.ty - m.y) * 0.25;
                 if u >= 1. {
                     m.h = 0.;
-                    if d < HARRIER_TOUCH { self.struck("the Harrier", m.x, m.y, m.strikes()); }
                     self.noise(m.x, m.y, noise::HIT, false);
                     m.set(Mode::Down);
                     m.timer = LANDED;
@@ -763,9 +770,9 @@ impl World {
         let (d, dir) = self.to_player(m);
         match m.mode {
             Mode::Kneel => if m.t > KEEPER_KNEEL { m.set(Mode::Idle); self.emit(Ev::KeeperRises, m.x, m.y, 0.); if self.news(m.x, m.y) { self.say("The Keeper stands."); } },
-            Mode::Windup => if m.t > 0.65 { m.set(Mode::Attack); self.emit(Ev::KeeperSwing, m.x, m.y, 0.); if d < KEEPER_REACH + 0.15 && angle_gap(dir, m.face) < 1.5 && self.sees_player(m, false) && self.strike_has_room(m) { self.struck("the Keeper", m.x, m.y, crate::wounds::Strike::HALBERD); } },
+            Mode::Windup => if m.t > crate::tuning::minds::KEEPER_TELL { m.set(Mode::Attack); self.emit(Ev::KeeperSwing, m.x, m.y, 0.); },
             Mode::Attack => if m.t > 1. { m.set(Mode::Idle); },
-            _ => { if d < 6. { m.face = dir; } if d < KEEPER_REACH && self.sees_player(m, false) { m.set(Mode::Windup); } }
+            _ => { if d < 6. { m.face = dir; } if d < KEEPER_REACH && self.sees_player(m, false) { m.wits.landed = false; m.set(Mode::Windup); } }
         }
     }
 

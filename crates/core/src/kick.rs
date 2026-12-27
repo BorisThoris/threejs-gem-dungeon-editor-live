@@ -395,7 +395,8 @@ impl World {
                 let k = 1. - SLOWS * self.grips(m.x, m.y) * DT / fast;
                 m.flung = if fast * k < STOPS { (0., 0.) } else { (m.flung.0 * k, m.flung.1 * k) };
             }
-            self.runs_into(mobs, i);
+            let step = V(m.x - was.0, m.y - was.1, 0.);
+            self.runs_into(mobs, i, step);
         }
     }
     /// What it was that stopped it has the push of it.
@@ -410,23 +411,19 @@ impl World {
         self.push_thing(i, a, lost * mine * its / (mine + its), HIGHEST);
     }
     /// Whoever stands in the way of it takes over what is theirs of its speed, and each feels what changed for them.
-    fn runs_into(&mut self, mobs: &mut [Mob], i: usize) {
-        let (x, y, z, v, mine) = { let m = &mobs[i]; (m.x, m.y, m.z, m.flung, m.heft()) };
-        for j in 0..mobs.len() {
-            let o = &mobs[j];
-            let (dx, dy) = (o.x - x, o.y - y);
-            let d = dx.hypotenuse(dy);
-            if i == j || !o.fightable() || o.h > 0.6 || (o.z - z).abs() > 1. || d > MEETS + o.girth() - 0.35 || d < 1e-4 { continue; }
-            let closing = ((v.0 - o.flung.0) * dx + (v.1 - o.flung.1) * dy) / d;
-            if closing < STOPS { continue; }
-            // Nobody has set their feet against that.
-            let (its, own) = shares(closing, mine, unmoved(o));
-            let a = dy.arctangent2(dx);
-            self.sends_off(&mut mobs[j], 0, a, its, Cut::None);
-            self.stopped_by(&mut mobs[j], a + std::f32::consts::PI, its);
-            mobs[i].flung = (v.0 - a.cosine() * own, v.1 - a.sine() * own);
-            self.stopped_by(&mut mobs[i], a, own);
-            return;
-        }
+    fn runs_into(&mut self, mobs: &mut [Mob], i: usize, step: V) {
+        let Some((j, met)) = self.crowd_impact(mobs, i, step) else { return };
+        let (source, target) = (&mobs[i], &mobs[j]);
+        let v = V(source.flung.0, source.flung.1, 0.);
+        let closing = (v - V(target.flung.0, target.flung.1, 0.)).dot(met.n);
+        let (its, own) = shares(closing, source.heft(), unmoved(target));
+        let a = met.n.1.arctangent2(met.n.0);
+        // Give back the part of its step beyond the point of contact.
+        let back = step * (met.time - 1.);
+        self.mob_slides(&mut mobs[i], back.0, back.1, 0.3, false);
+        self.sends_off(&mut mobs[j], 0, a, its, Cut::None);
+        self.stopped_by(&mut mobs[j], a + std::f32::consts::PI, its);
+        mobs[i].flung = (v.0 - met.n.0 * own, v.1 - met.n.1 * own);
+        self.stopped_by(&mut mobs[i], a, own);
     }
 }

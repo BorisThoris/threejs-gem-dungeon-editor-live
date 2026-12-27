@@ -167,7 +167,7 @@ impl World {
     /// What is left of what the Crown wears over a zone, as near its middle as there is any.
     pub fn lab_plate(&self, m: &Mob, z: gem_matter::Zone) -> gem_matter::V {
         let (mut pose, mut spare) = (vec![], Default::default());
-        m.stand_on(&self.floor, 1., &mut pose, &mut spare);
+        m.stand_with(&self.floor, &self.props, &self.building.leaves, self.time, 1., &mut pose, &mut spare);
         let on = gem_matter::plan(m.figure()).slots.iter().enumerate().filter(|(i, s)| s.worn && s.over == z && m.body.skin.get(*i).is_none_or(|k| k.held)).map(|(_, s)| pose[s.part as usize].put(s.at));
         let on: Vec<_> = on.collect();
         let mid = on.iter().fold(gem_matter::V::default(), |a, v| a + *v) * (1. / Alike::larger(on.len() as f32, 1.));

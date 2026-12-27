@@ -2,6 +2,9 @@
 //! meets iron that is worn: an edge pays for every grain of it (`World::carve`), a point looks for the way round it, and weight
 //! goes through it into whatever is underneath. Only a blow that says what it is (`sim.force`) is asked.
 
+mod melee;
+pub(crate) use melee::Swings;
+
 use gem_matter::same::Same;
 use gem_matter::same::Alike;
 use crate::data::Weapon;

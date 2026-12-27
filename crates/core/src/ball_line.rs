@@ -44,7 +44,7 @@ impl World {
                 let (ux, uy) = (m.x - x, m.y - y);
                 let along = ux * dx + uy * dy;
                 if along < -r || along > far + r || (ux * dy - uy * dx).abs() > r { continue; }
-                m.stand_on(&self.floor, 1., &mut parts, &mut spare);
+                m.stand_with(&self.floor, &self.props, &self.building.leaves, self.time, 1., &mut parts, &mut spare);
                 let near = plan(m.figure()).grain * COVER_GRAIN;
                 let local = ray.on(m.z);
                 let hit = m.contact_slots().filter_map(|s| local.enters(parts[s.part as usize].put(s.at), near * s.big.larger(0.65))).reduce(Alike::smaller);

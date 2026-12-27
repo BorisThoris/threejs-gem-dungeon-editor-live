@@ -92,16 +92,17 @@ impl Mob {
     /// Whether its left arm would hold one.
     pub fn bears(&self) -> bool { !arm(self.figure()).2.is_empty() && (self.body.skin.is_empty() || self.body.share(Zone::ArmL) > HOLDS) }
     /// Where its shield is, in the world, as `stand` says where it is itself.
-    pub fn stand_shield(&self, floor: &crate::map::Floor, ahead: f32, out: &mut Vec<Part>, spare: &mut [Vec<Part>; 2]) {
+    pub fn stand_shield(&self, world: &World, ahead: f32, out: &mut Vec<Part>, spare: &mut [Vec<Part>; 2]) {
         let Some(h) = &self.shield else { return out.clear() };
-        self.stand_on(floor, ahead, out, spare);
+        self.stand_in(world, ahead, out, spare);
+        let floor = &world.floor;
         let hand = out[arm(self.figure()).1 as usize].at;
         let face = self.face - SIDE_TURN * (1. - h.up);
         let (x, y) = (self.px + (self.x - self.px) * ahead, self.py + (self.y - self.py) * ahead);
         let z = if floor.tall { self.pz + (self.z - self.pz) * ahead } else { floor.ground_at(x, y) };
         let grip = hand + V(0., 0., z);
         let radius = gem_matter::shields::RADIUS;
-        let room = crate::wall_pose::Room::around(floor, grip, radius + 0.16);
+        let room = crate::wall_pose::Room::around_world(world, grip, radius + 0.16);
         let center = |turn: gem_matter::R| turn.go(V(0.09, 0., 0.));
         let turn = if !room.near_ball(grip, radius + 0.16) { (face, 0.) } else {
             // Turn on the grip. The boards stay in the hand even when the rim gives.
@@ -254,7 +255,9 @@ impl World {
         let mut h = m.shield.take()?;
         m.shield = Some(h.clone());
         let mut to = std::mem::take(&mut self.sim.pose);
-        m.stand_shield(&self.floor, 1., &mut to, &mut self.sim.spare);
+        let mut spare = std::mem::take(&mut self.sim.spare);
+        m.stand_shield(self, 1., &mut to, &mut spare);
+        self.sim.spare = spare;
         self.sim.pose = to;
         let met = self.meets_shield(&mut h.body, line, (eye, dir, far), damage as f32, Some(m.kind));
         match met {
@@ -313,7 +316,9 @@ impl World {
             m.shield = Some(h);
             if !burns { continue; }
             let mut at = std::mem::take(&mut self.sim.pose);
-            m.stand_shield(&self.floor, 1., &mut at, &mut self.sim.spare);
+            let mut spare = std::mem::take(&mut self.sim.spare);
+            m.stand_shield(self, 1., &mut at, &mut spare);
+            self.sim.spare = spare;
             if let Some(mut h) = m.shield.take() && self.burns_shield(&mut h.body, &at, (m.x, m.y)) { m.shield = Some(h); }
             self.sim.pose = at;
         }

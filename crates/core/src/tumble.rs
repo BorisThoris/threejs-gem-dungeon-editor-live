@@ -15,6 +15,7 @@ use crate::map::*;
 use crate::state::*;
 use crate::tuning::DT;
 use crate::tuning::tumble::*;
+use crate::wall_pose::Room;
 use gem_matter::bones::{Bone, Frame, angle, between, corners, frame, square, within};
 use gem_matter::{Can, Figure, GRAIN, Part, R, V, plan, v};
 
@@ -78,7 +79,10 @@ impl Limp {
     pub fn of(f: Figure, body: &Body, parts: &[Part], going: V) -> Option<Limp> {
         let (p, b) = (plan(f), frame(f));
         let mut sum = vec![(V::default(), 0f32); b.bones.len()];
-        let held = || body.skin.iter().zip(&p.slots).filter(|(s, _)| s.held).map(|(s, k)| (b.of[k.part as usize] as usize, parts[k.part as usize].put(k.at), s.stuff.weighs()));
+        let held = || p.slots.iter().enumerate().filter_map(|(i, s)| {
+            let stuff = match body.skin.get(i) { Some(g) if g.held => g.stuff, None if body.skin.is_empty() => s.stuff, _ => return None };
+            Some((b.of[s.part as usize] as usize, parts[s.part as usize].put(s.at), stuff.weighs()))
+        });
         for (k, at, w) in held() { sum[k] = (sum[k].0 + at * w, sum[k].1 + w); }
         let mid: Vec<V> = sum.iter().map(|s| s.0 * (1. / s.1.larger(1e-6))).collect();
         let mut round = vec![0f32; mid.len()];
@@ -124,35 +128,9 @@ impl Limp {
         let all: f32 = self.limbs.iter().map(|l| l.mass * (l.at.2 - low).larger(0.)).sum();
         for l in &mut self.limbs { l.v = l.v + push * ((1. - takes) * (l.at.2 - low).larger(0.) / all.larger(1e-6)); }
     }
-    /// One step. `ground` says how high it is there, and `shut` whether nothing can be there. True when it lies still: when no bone went
-    /// faster than `still`.
-    pub fn step(&mut self, f: Figure, ground: impl Fn(f32, f32) -> f32, shut: impl Fn(V) -> bool, bed: &[(V, f32)], pull: Option<&Pull>, still: f32) -> bool {
+    /// One step. The floor bears weight and the room stops bone corners as they move. True when it lies still.
+    fn step(&mut self, f: Figure, ground: impl Fn(f32, f32) -> f32, walls: Option<(&Room<'_>, V)>, bed: &[(V, f32)], pull: Option<&Pull>, still: f32) -> (bool, bool) {
         let b: &Frame = frame(f);
-        // Nearly up again: its strength is back, and what is still wrong with how it stands goes over into that.
-        if let Some(pull) = pull && self.firm > 1. {
-            let k = (self.firm - 1.).smaller(1.);
-            let mut wants = self.limbs.clone();
-            for (l, (at, turn)) in wants.iter_mut().zip(&pull.to).filter(|(l, _)| l.mass > 0.) {
-                let (far, n) = angle(turn.then(back(l.turn)));
-                (l.v, l.spin) = ((*at - l.at) * (k / DT), n * (far * k / DT));
-                (l.at, l.turn) = (l.at + l.v * DT, square(by(l.spin * DT).then(l.turn)));
-            }
-            let mut from = 0;
-            let clear = self.ends.iter().zip(wants.iter().zip(&self.limbs)).all(|(&end, (l, was))| {
-                let hull = &self.hull[from..end as usize];
-                from = end as usize;
-                l.mass <= 0. || hull.iter().all(|&q| {
-                    let before = was.put(q);
-                    let at = l.put(q);
-                    let n = ((at - before).len() / SWEEP).ceil() as usize;
-                    (1..=n).all(|i| {
-                        let p = before.lerp(at, i as f32 / n as f32);
-                        !shut(p) && p.2 >= ground(p.0, p.1) - crate::tuning::wall_pose::SOLE
-                    })
-                })
-            });
-            if clear { self.limbs = wants; return false; }
-        }
         // Who hardly moves any more is as well off with half the sums.
         let parts = if self.limbs.iter().filter(|l| l.mass > 0.).all(|l| l.v.len() + l.spin.len() * l.round.sqrt() < SLOW) { PARTS / 2 } else { PARTS };
         let h = DT / parts as f32;
@@ -165,6 +143,7 @@ impl Limp {
         let mut from = 0;
         let reach: Vec<f32> = self.ends.iter().map(|e| { let r = self.hull[from..*e as usize].iter().map(|q| q.len()).fold(0., Alike::larger); from = *e as usize; r }).collect();
         let began = self.limbs.clone();
+        let mut met = false;
         for _ in 0..parts {
             let was: Vec<Limb> = self.limbs.clone();
             if let Some(pull) = pull { self.pulls(pull, h, b); }
@@ -182,13 +161,7 @@ impl Limp {
                 for i in hull {
                     let q = &self.hull[i];
                     let l = &mut self.limbs[k];
-                    let mut p = l.put(*q);
-                    if shut(p) {
-                        let before = was.put(*q);
-                        let (d, arm) = (before - p, p - l.at);
-                        let far = d.len();
-                        if far > 1e-6 && !shut(before) { let n = d * (1. / far); let g = l.gives(arm, n); l.shift(arm, n * (far / g)); p = l.put(*q); }
-                    }
+                    let p = l.put(*q);
                     // The ground, and whoever lies on it.
                     let g = &mut asked[i];
                     if (p.0 - g.0).abs().larger((p.1 - g.1).abs()) > GRAIN { *g = (p.0, p.1, ground(p.0, p.1)); }
@@ -214,6 +187,7 @@ impl Limp {
                 (l.v, l.spin) = (cap((l.at - was.at) * (1. / h), FASTEST), cap(n * (a / h), WHIRLS));
                 (l.at, l.turn) = (was.at + l.v * h, square(by(l.spin * h).then(was.turn)));
             }
+            if let Some((room, base)) = walls { met |= self.meets_room(room, base, b, &was, h); }
             // A joint is stiff: two bones do not swing against each other for long.
             for k in 0..self.limbs.len() {
                 let Some(j) = self.limbs[k].on.map(|j| j as usize) else { continue };
@@ -228,8 +202,60 @@ impl Limp {
         // By how far it got: what weight pulls down and the floor sends back is not moving.
         let fast = self.limbs.iter().zip(&began).filter(|(l, _)| l.mass > 0.).map(|(l, b)| (l.at - b.at).len() + angle(within(b.turn, l.turn)).0 * l.round.sqrt()).fold(0f32, Alike::larger) / DT;
         self.still = if fast < still { self.still + DT } else { 0. };
-        self.still > LIES
+        (self.still > LIES, met)
     }
+    /// Project contacts and joints together. Keep the last clear arrangement if there is no way to satisfy both this step.
+    fn meets_room(&mut self, room: &Room<'_>, base: V, b: &Frame, was: &[Limb], h: f32) -> bool {
+        let hit = |at: V, from: V| {
+            room.sweep(from + base, at + base, GRAIN * 0.5).map(|p| p - (at + base))
+                .or_else(|| room.contact(at + base, GRAIN * 0.5, from + base))
+                .filter(|d| d.dot(*d) > 1e-10)
+        };
+        let mut met = false;
+        for pass in 0..=WALL_PASSES {
+            let mut start = 0;
+            let mut found = false;
+            for (k, last) in was.iter().enumerate() {
+                let end = self.ends[k] as usize;
+                let hull = &self.hull[start..end];
+                start = end;
+                let l = &mut self.limbs[k];
+                if l.mass <= 0. { continue; }
+                let stop = hull.iter().filter_map(|&q| { let at = l.put(q); hit(at, last.put(q)).map(|d| (at, d)) })
+                    .max_by(|a, b| a.1.dot(a.1).against(&b.1.dot(b.1)));
+                let Some((at, by)) = stop else { continue };
+                found = true;
+                if pass == WALL_PASSES { continue; }
+                let n = by.norm();
+                let arm = at - l.at;
+                l.shift(arm, n * ((by.len() + WALL_GAP) / l.gives(arm, n)));
+                l.turn = square(l.turn);
+            }
+            if !found { break; }
+            met = true;
+            if pass == WALL_PASSES {
+                let mut start = 0;
+                let clear = was.iter().zip(&self.ends).all(|(l, &end)| {
+                    let hull = &self.hull[start..end as usize];
+                    start = end as usize;
+                    l.mass <= 0. || hull.iter().all(|&q| { let p = l.put(q) + base; room.contact(p, GRAIN * 0.5, p).is_none() })
+                });
+                if clear {
+                    for (l, old) in self.limbs.iter_mut().zip(was) { (l.at, l.turn) = (old.at, old.turn); }
+                }
+                break;
+            }
+            for k in 0..self.limbs.len() { self.joins(k, b, was, h); }
+        }
+        if !met { return false; }
+        let cap = |w: V, most: f32| w * (most / w.len().larger(1e-6)).smaller(1.);
+        for (l, old) in self.limbs.iter_mut().zip(was).filter(|(l, _)| l.mass > 0.) {
+            let (a, n) = angle(l.turn.then(back(old.turn)));
+            (l.v, l.spin) = (cap((l.at - old.at) * (1. / h), FASTEST), cap(n * (a / h), WHIRLS));
+        }
+        true
+    }
+
     /// Muscles: every bone goes to where it wants to be as fast as there is strength for it, and does not swing past it. The whole
     /// of it keeps over its feet, strength or none.
     fn pulls(&mut self, pull: &Pull, h: f32, b: &Frame) {
@@ -345,11 +371,28 @@ impl World {
     /// A blow that does not end it, from the direction `angle`: it is pushed where it was met, and its strength leaves it for as
     /// long as it reels. `push` as in `wound`.
     pub(crate) fn gives_way(&mut self, m: &mut Mob, angle: f32, push: f32, shoved: bool, cut: crate::ether::Cut) {
+        self.reels_from(m, angle, push, shoved, cut, None);
+    }
+
+    /// A creature gives where another creature met it, at that point in the room.
+    pub(crate) fn gives_way_at(&mut self, m: &mut Mob, angle: f32, push: f32, at: V) {
+        let base = if self.floor.tall { m.z } else { self.floor.ground_at(m.x, m.y) };
+        let at = at - V(0., 0., base);
+        if let Some(l) = &mut m.limp {
+            let going = V(angle.cosine(), angle.sine(), 0.) * (l.mass() * push * KNOCKS);
+            l.struck(at, going);
+            if m.mode == Mode::Stagger { l.firm = l.firm.smaller(1. - BITES); l.holds = l.holds.smaller(1. - BITES * KNEES); }
+        } else {
+            self.reels_from(m, angle, push, false, crate::ether::Cut::None, Some(at));
+        }
+    }
+
+    fn reels_from(&mut self, m: &mut Mob, angle: f32, push: f32, shoved: bool, cut: crate::ether::Cut, contact: Option<V>) {
         if m.mode != Mode::Stagger || !parts(m.kind) || m.rooted() || m.flies() || m.kind == MobKind::Crown || push <= 0. { return; }
         let f = m.figure();
         if m.body.skin.is_empty() { m.body = Body::of(f, true, m.body.rev); }
         let mut at = std::mem::take(&mut self.sim.pose);
-        m.stand_on(&self.floor, 1., &mut at, &mut self.sim.spare);
+        m.stand_with(&self.floor, &self.props, &self.building.leaves, self.time, 1., &mut at, &mut self.sim.spare);
         let was = m.limp.take();
         if let Some(mut limp) = Limp::of(f, &m.body, &at, V::default()) {
             if let Some(was) = was { for (l, w) in limp.limbs.iter_mut().zip(&was.limbs) { (l.v, l.spin) = (w.v, w.spin); } }
@@ -357,7 +400,7 @@ impl World {
             let light = (A_MAN / m.heft().larger(1.)).clamp(0.4, 1.6);
             let gives = light.smaller(1.);
             let falls = push * light / m.can(Can::Walk).larger(0.3) > CATCHES;
-            let (at, way) = self.pushed_from(&cut, limp.middle(), angle);
+            let (at, way) = contact.map_or_else(|| self.pushed_from(&cut, limp.middle(), angle), |at| (at, V(angle.cosine(), angle.sine(), 0.)));
             limp.struck(at, way * (limp.mass() * KNOCKS * gives));
             let slack = if shoved { gives } else { gives * BITES };
             (limp.firm, limp.holds) = if falls { (0., 0.) } else { (1. - slack, 1. - slack * KNEES) };
@@ -394,25 +437,47 @@ impl World {
             // Its last step back runs into how it stands there.
             if m.mode == Mode::Stagger && far > STEPS && m.slips.0.hypotenuse(m.slips.1) <= STEPS { m.leave(did); }
         }
-        let Some(mut limp) = m.limp.take() else { return };
         let f = m.figure();
-        if m.mode == Mode::Dead || m.gone || limp.limbs.len() != frame(f).bones.len() { return; }
-        let mut at = std::mem::take(&mut self.sim.pose);
-        m.stand_on(&self.floor, 1., &mut at, &mut self.sim.spare);
-        let (vx, vy) = ((m.x - m.px) / DT, (m.y - m.py) / DT);
-        let pull = limp.wants(f, &at, V(vx, vy, 0.));
-        self.sim.pose = at;
-        if limp.dazed > 0. { limp.dazed -= DT; } else { limp.firm += if limp.firm < 1. { limp.rises } else { COMES_TO } * DT; limp.holds = (limp.holds + limp.rises * DT).smaller(1.); }
+        if m.mode == Mode::Dead || m.gone || !parts(m.kind) { m.limp = None; return; }
         let floor = &self.floor;
         let z = if floor.tall { m.z } else { floor.ground_at(m.x, m.y) };
         let rise = V(0., 0., z);
-        let reach = limp.limbs.iter().filter(|l| l.mass > 0.).map(|l| (l.at - V(m.x, m.y, 0.)).len()).fold(0., Alike::larger) + 1.;
-        let room = crate::wall_pose::Room::around(floor, V(m.x, m.y, z), reach);
-        let shut = |p: V| room.shut(p + rise, GRAIN * 0.5);
-        limp.step(f, |x, y| floor.bears(x, y, z) - z, shut, &[], Some(&pull), STILL);
-        if limp.firm > 1. && limp.astray(&pull) < GRAIN * 0.5 { return; }
-        limp.firm = limp.firm.smaller(2.);
-        m.limp = Some(limp);
+        let (wide, high) = plan(f).size;
+        let middle = V(m.x, m.y, m.h + high * 0.5);
+        let reach = (wide.larger(high) * 0.5 + CONTACT_MARGIN).larger(m.limp.iter().flat_map(|l| &l.limbs).filter(|l| l.mass > 0.).map(|l| (l.at - middle).len() + l.round.sqrt() * 2.).fold(0., Alike::larger));
+        let near = Room::around(floor, middle + rise, reach).near_obstacle(middle + rise, reach);
+        if m.limp.is_none() && !near { return; }
+        let going = V((m.x - m.px) / DT, (m.y - m.py) / DT, m.vz);
+        let mut at = std::mem::take(&mut self.sim.pose);
+        let mut limp = m.limp.take().filter(|l| l.limbs.len() == frame(f).bones.len()).or_else(|| {
+            // The first meeting starts where the limbs can stand. The motors keep pulling from there over subsequent steps.
+            if m.stand_with(floor, &self.props, &self.building.leaves, self.time, 1., &mut at, &mut self.sim.spare) == 0 { return None; }
+            let mut l = Limp::of(f, &m.body, &at, going)?;
+            (l.firm, l.holds, l.rises) = (1., 1., COMES_TO);
+            Some(Box::new(l))
+        });
+        if let Some(l) = &mut limp {
+            m.wants_pose(1., &mut at, &mut self.sim.spare);
+            let pull = l.wants(f, &at, going);
+            if l.dazed > 0. { l.dazed -= DT; } else { l.firm = (l.firm + if l.firm < 1. { l.rises } else { COMES_TO } * DT).smaller(2.); l.holds = (l.holds + l.rises * DT).smaller(1.); }
+            let room = near.then(|| Room::around_world(self, middle + rise, reach));
+            let walls = room.as_ref().map(|r| (r, rise));
+            let (_, met) = l.step(f, |x, y| floor.bears(x, y, z) - z, walls, &[], Some(&pull), STILL);
+            if met && let Some((body, (target, _))) = l.limbs.first().zip(pull.to.first()).filter(|(l, _)| l.mass > 0.) {
+                // A step can run out of room at the trunk. Do not let the mind go on ahead of the body.
+                let travel = V(m.x - m.px, m.y - m.py, 0.);
+                let direction = travel.norm();
+                let took = (*target - body.at).dot(direction).clamp(0., travel.len());
+                if took > WALL_GAP {
+                    self.mob_slides(m, -direction.0 * took, -direction.1 * took, 0.3, true);
+                    m.moving = (m.x - m.px).hypotenuse(m.y - m.py) > WALL_GAP;
+                    m.room = floor.room_of(m.x, m.y);
+                }
+            }
+            if l.firm > 1. && l.astray(&pull) < GRAIN * 0.5 && !near { limp = None; }
+        }
+        m.limp = limp;
+        self.sim.pose = at;
     }
     /// Whether whoever this blow ends lies there as a body: a creature that comes apart, unless what it is made of runs, or so
     /// many are on their way down already.
@@ -475,8 +540,11 @@ impl World {
         let was = limp.limbs.clone();
         let fell = limp.limbs.iter().map(|l| l.v.2).fold(0f32, Alike::smaller);
         let floor = &self.floor;
-        let shut = |p: V| { let i = floor.idx(p.0, p.1); !floor.tiles[i].open() || floor.flags[i] & OPAQUE != 0 || floor.flags[i] & SOLID != 0 && p.2 - floor.ground_at(p.0, p.1) < 0.8 };
-        let lies = limp.step(l.figure, |x, y| floor.ground_at(x, y) + GRAIN * 0.5, shut, &bed, None, STILL * (1. + l.t));
+        let mid = limp.middle();
+        let reach = limp.limbs.iter().filter(|l| l.mass > 0.).map(|l| (l.at - mid).len() + l.round.sqrt() * 2.).fold(0., Alike::larger) + CONTACT_MARGIN;
+        let room = Room::around(floor, mid, reach).near_obstacle(mid, reach).then(|| Room::around_world(self, mid, reach));
+        let walls = room.as_ref().map(|r| (r, V::default()));
+        let (lies, _) = limp.step(l.figure, |x, y| floor.bears(x, y, mid.2) + GRAIN * 0.5, walls, &bed, None, STILL * (1. + l.t));
         limp.carry(&was, l.figure, &mut l.parts);
         // Somebody tall has further to go.
         let tall = (plan(l.figure).size.1 / A_HEAD).larger(1.).sqrt();

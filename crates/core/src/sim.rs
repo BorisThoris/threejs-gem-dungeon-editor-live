@@ -74,6 +74,8 @@ pub struct Hidden {
     pub doused: Vec<(i32, i32)>, pub sparks: Vec<((i32, i32), crate::blame::Spark)>, pub hiss_at: f32, /// The same for the creak of ice.
     pub frost_at: f32, /// The floor below, being drawn, and what it is drawn from.
     pub below: Below, pub beat: u32, pub sink: usize, pub pose: Vec<gem_matter::Part>, pub spare: [Vec<gem_matter::Part>; 2], pub cut: ether::Cutting,
+    /// The poses of striking parts before this step.
+    pub(crate) blows: crate::blows::Swings,
     /// Pillars a blast has taken the foot from, and where it was: they go over one a step.
     pub felled: Vec<(usize, (f32, f32))>, /// Until when what lies on the Crown is still what struck it.
     pub buried: f32, /// The shape of what is left of things that were cut into, and how much that was.
@@ -131,7 +133,7 @@ crate::pack::pack!(Hidden {
     // `ether::minds` empties these and fills them in every step, before anybody reads them; `mobs_step` does so with `folk`.
     crowd: vec![], spot: vec![], view: vec![], feet: vec![], folk: vec![],
     // Scratch: whoever reads one of these has just written it.
-    pose: vec![], spare: [vec![], vec![]], cut: Default::default(), touch: None, spots: vec![],
+    pose: vec![], spare: [vec![], vec![]], blows: Default::default(), cut: Default::default(), touch: None, spots: vec![],
     // The floor below is its seed and nothing else, and is drawn again when it is wanted.
     below: Below(None),
     // The lab's, and the lab is not saved.

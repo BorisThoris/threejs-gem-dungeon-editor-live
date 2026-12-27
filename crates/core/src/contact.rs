@@ -268,7 +268,7 @@ impl World {
     }
     /// Which places of it are to be met, in the world, and whether that is one of its limbs.
     fn bones_of(&mut self, m: &Mob, to: &mut Vec<(V, bool)>) {
-        m.stand_on(&self.floor, 1., &mut self.sim.pose, &mut self.sim.spare);
+        m.stand_with(&self.floor, &self.props, &self.building.leaves, self.time, 1., &mut self.sim.pose, &mut self.sim.spare);
         to.clear();
         to.extend(m.contact_slots().map(|s| (self.sim.pose[s.part as usize].put(s.at), matches!(s.zone, Zone::ArmL | Zone::ArmR | Zone::LegL | Zone::LegR))));
     }

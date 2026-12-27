@@ -287,3 +287,38 @@ fn the_room_stops_a_limb_at_the_door_leaf_as_it_swings() {
     assert!(!w.floor.body_shut(closed, 0.02));
     assert!(w.floor.body_shut(open, 0.02));
 }
+
+#[test]
+fn the_room_holds_back_the_bones_of_a_living_guard() {
+    use gem_core::map::{OPAQUE, SOLID, Tile};
+    use gem_matter::Zone;
+
+    let mut w = World::lab(5);
+    w.mobs.clear();
+    w.lab_guard(9.55, 6.5, false);
+    (w.player.x, w.player.y) = (4., 4.);
+    for y in 4..9 {
+        let i = w.floor.idx(10.5, y as f32 + 0.5);
+        (w.floor.tiles[i], w.floor.flags[i]) = (Tile::Wall, OPAQUE | SOLID);
+    }
+    let m = &mut w.mobs[0];
+    m.face = 0.;
+    m.set(Mode::Attack);
+    m.since = 1.;
+    let p = plan(m.figure());
+    for step in 0..8 {
+        w.step(&Input::default());
+        let m = &w.mobs[0];
+        let l = m.limp.as_ref().expect("the bones keep working against the wall");
+        let at = stands(&w);
+        for s in p.slots.iter().filter(|s| matches!(s.zone, Zone::ArmR | Zone::Held)) {
+            let at = at[s.part as usize].put(s.at);
+            assert!(at.0 < 10.02, "unfitted bone is inside the wall at {at:?} in step {step}");
+        }
+        for joint in l.limbs.iter().filter(|b| b.mass > 0.) {
+            let Some(parent) = joint.on.map(|j| &l.limbs[j as usize]) else { continue };
+            let gap = (joint.at + joint.turn.go(joint.here) - parent.at - parent.turn.go(joint.there)).len();
+            assert!(gap < 0.09, "joint opens by {gap} in step {step}");
+        }
+    }
+}
