@@ -174,12 +174,61 @@ pub fn signs(w: &World, mut each: impl FnMut(Sign)) {
             each(Sign { icon: MDraft, x: c.0, y: c.1, n: 0, faint: false });
         }
     }
-    for t in w.floor.things.iter().filter(|t| t.kind == ThingKind::Nest && !t.gone && t.n > 0 && known(w, t.room) == 2) { each(Sign { icon: MNest, x: t.x, y: t.y, n: t.n, faint: false }); }
+    // A lamp has to be found. Once paid for, the signs point to the stairs themselves without filling in the country between.
+    let above = w.ways.above && w.floor.is_country();
+    for t in w.floor.things.iter().filter(|t| !t.gone) {
+        let (icon, n) = match t.kind {
+            ThingKind::Nest if t.n > 0 && known(w, t.room) == 2 => (MNest, t.n),
+            ThingKind::Lamppost if above && !w.home.road && known(w, t.room) == 2 => (MLamp, 0),
+            ThingKind::Stairs if above && w.home.road => {
+                let icon = match t.n { 1 => MCave, 2 => MCellar, _ => continue };
+                (icon, gem_core::ways::DEEP[t.n as usize] as i32)
+            }
+            _ => continue,
+        };
+        each(Sign { icon, x: t.x, y: t.y, n, faint: false });
+    }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn road_signs_give_away_the_back_stairs_but_not_the_ground() {
+        use crate::icons::Icon::{MCave, MCellar, MLamp};
+        let road = |w: &World| {
+            let mut marks = vec![];
+            signs(w, |g| if matches!(g.icon, MCave | MCellar | MLamp) { marks.push(g); });
+            marks
+        };
+        let ground = |w: &World| {
+            let mut out = MapImage::default();
+            Chart::default().update(w, Style::Sheet, 2, false, &mut out);
+            out.rgba
+        };
+        let mut w = World::above(7, gem_core::Delver::ALL[0]);
+        for r in &mut w.floor.rooms { (r.visited, r.charted) = (false, true); }
+        assert!(road(&w).is_empty());
+        for r in &mut w.floor.rooms { r.charted = false; }
+        for t in w.floor.things.iter().filter(|t| t.kind == ThingKind::Lamppost) { w.floor.rooms[t.room].visited = true; }
+        let lamps = road(&w);
+        assert!(lamps.len() == 2 && lamps.iter().all(|g| g.icon == MLamp));
+        let before = ground(&w);
+        w.home.road = true;
+        let marks = road(&w);
+        assert_eq!(marks.len(), 2);
+        for (n, icon) in [(1, MCave), (2, MCellar)] {
+            let stair = w.floor.things.iter().find(|t| t.kind == ThingKind::Stairs && t.n == n).unwrap();
+            assert!(marks.contains(&Sign { icon, x: stair.x, y: stair.y, n, faint: false }));
+        }
+        assert!(before == ground(&w));
+        w.ways.above = false;
+        assert!(road(&w).is_empty());
+        w.ways.above = true;
+        w.player.gloom_until = w.time + 1.;
+        assert!(road(&w).is_empty());
+    }
 
     /// The ground is drawn where somebody has been and nowhere else, and each kind can be told by its shape alone.
     #[test]

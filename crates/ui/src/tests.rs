@@ -46,6 +46,30 @@ fn every_screen_fits() {
     bad.dedup();
     assert!(bad.is_empty(), "{} faults:\n{}", bad.len(), bad.join("\n"));
 }
+
+#[test]
+fn the_road_legend_fits_before_and_after_the_signs_go_up() {
+    let (atlas, _) = stage::atlas();
+    let mut sc = scene("map_before");
+    let mut world = World::above(7, Delver::ALL[0]);
+    for r in &mut world.floor.rooms { r.visited = true; }
+    sc.world = Some(world);
+    for (w, h) in SIZES {
+        let (mut ui, mut out) = (Ui::new(&atlas), UiFrame::default());
+        stage::play(&mut ui, &mut sc, w, h, &mut out, |_, _| {});
+        for paid in [false, true] {
+            sc.world.as_mut().unwrap().home.road = paid;
+            ui.log = Log::default();
+            ui.frame(&ctx(&sc, w, h), &mut sc.settings.clone(), &mut out);
+            let bad = faults("road", w, h, &ui.log, &out);
+            assert!(bad.is_empty(), "{bad:?}");
+            let has = |s: &str| ui.log.lines.iter().any(|l| l.2 == s);
+            assert_eq!(has(&format!("Road signs {} wood", tuning::road::WOOD)), !paid);
+            for s in ["1", "2", "Cave to floor 1", "Cellar to floor 2"] { assert_eq!(has(s), paid, "{w}x{h}: {s}"); }
+        }
+    }
+}
+
 /// Forty of the page's own pixels, on the screens that come out at this height.
 fn finger(h: f32) -> f32 { if h < 300. { 30. } else { 40. } }
 

@@ -844,4 +844,28 @@ MiniPick "
 ..q.....
 .q......
 q......."
+MCave "
+..555..
+.55444.
+55kkk44
+54kkk43
+54kkk43
+54kkk43
+4.....3"
+MCellar "
+gg...gg
+gghhhgd
+g.....d
+ghhhhgd
+g.....d
+ghhhhgd
+d.....d"
+MLamp "
+..ggg..
+.g...d.
+.ggggd.
+.gywyd.
+.gyyyd.
+.ggggd.
+...d..."
 }

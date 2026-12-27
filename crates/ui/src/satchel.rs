@@ -638,12 +638,8 @@ impl Ui {
         else { let o = b.center(mw, mh); self.plot(ctx, w, pen, map, r(o.x, o.y, mw, mh), o.x, o.y, k); }
 
         // Only what is on the map is explained.
-        let mut keys: Vec<(Icon, &str)> = vec![];
-        let mut add = |i: Icon, n: &'static str| if !keys.iter().any(|k| k.0 == i) { keys.push((i, n)); };
-        chart::signs(w, |g| add(g.icon, match g.icon {
-            Icon::MStairs => "The way down", Icon::MShop => "The counter", Icon::MShrine => "A font", Icon::MVault => "A vault", Icon::MArena => "The scored floor", Icon::MRune => "Plates", Icon::MChest => "A paying room",
-            Icon::MNest => "Stolen gems", Icon::MMark => "Your mark", Icon::MDraft => "You felt a draft", Icon::MSkull => "The end of it", _ => "Where you came in",
-        }));
+        let mut keys: Vec<chart::Sign> = vec![];
+        chart::signs(w, |g| if !keys.iter().any(|k| k.icon == g.icon) { keys.push(g); });
         let looks = |l| w.floor.doors.iter().any(|d| chart::look(w, d) == l && chart::known(w, d.room) > 0);
         let doors = [(chart::DoorLook::Locked, "Locked"), (chart::DoorLook::Barred, "Barred"), (chart::DoorLook::Grate, "Grate down")].into_iter().filter(|d| !chart::dark(w) && looks(d.0)).map(|d| d.1).collect::<Vec<_>>();
         let cols = if tall { 2 } else { 1 };
@@ -654,7 +650,24 @@ impl Ui {
         let pitch = ((legend.h - 14.) / ((keys.len() + doors.len() + grounds.len()).div_ceil(cols).max(2) - 1) as f32).floor().clamp(10., 13.);
         let cell = |n: usize| r(legend.x + 6. + (n % cols) as f32 * cw, legend.y + 3. + (n / cols) as f32 * pitch, cw - 8., 11.);
         let fits = |n: usize| cell(n).bottom() <= legend.bottom() + 1.;
-        for (i, name) in keys { if !fits(n) { break; } let c = cell(n); pen.icon(i, c.x, c.y + 1.); pen.line(r(c.x + 13., c.y, c.w - 13., 9.), Al::Left, name, BROWN, On::Bare); n += 1; }
+        for g in keys {
+            if !fits(n) { break; }
+            let label;
+            let name: &str = match g.icon {
+                Icon::MLamp => { label = format!("Road signs {} wood", gem_core::tuning::road::WOOD); &label }
+                Icon::MCave | Icon::MCellar => {
+                    let place = if g.icon == Icon::MCave { "Cave" } else { "Cellar" };
+                    label = format!("{place} to floor {}", g.n);
+                    &label
+                }
+                Icon::MStairs => "The way down", Icon::MShop => "The counter", Icon::MShrine => "A font", Icon::MVault => "A vault", Icon::MArena => "The scored floor", Icon::MRune => "Plates", Icon::MChest => "A paying room",
+                Icon::MNest => "Stolen gems", Icon::MMark => "Your mark", Icon::MDraft => "You felt a draft", Icon::MSkull => "The end of it", _ => "Where you came in",
+            };
+            let c = cell(n);
+            pen.icon(g.icon, c.x, c.y + 1.);
+            pen.line(r(c.x + 13., c.y, c.w - 13., 9.), Al::Left, name, BROWN, On::Bare);
+            n += 1;
+        }
         for name in doors {
             if !fits(n) { break; }
             let c = cell(n);
