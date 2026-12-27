@@ -100,11 +100,11 @@ impl Company {
         let offered = w.hand_out(seat as usize);
         let active = p.weapon_hand();
         let mut pose = one.now;
-        const CATCH: f32 = 0.23;
+        const CATCH: f32 = crate::hands::parry::RECOVER;
         if s.events.iter().any(|e| e.parry() == Some((seat as usize, active, p.weapon))) { one.caught = CATCH; }
         else { one.caught = (one.caught - s.dt).max(0.); }
         if !own && one.caught > 0. && pose.does == moves::Does::Nothing {
-            (pose.does, pose.u, pose.left) = (moves::Does::Guard, gem_matter::smooth(0., CATCH, one.caught), active == Hand::Left);
+            (pose.does, pose.u, pose.left) = (moves::Does::Guard, crate::hands::parry::catch(CATCH - one.caught).0, active == Hand::Left);
         }
         if let Some(work) = p.using {
             use gem_core::data::Family;

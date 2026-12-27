@@ -111,6 +111,12 @@ impl Fx {
         self.base = 0.;
     }
 
+    pub(crate) fn parry_sparks(&mut self, at: gem_matter::V, ground: f32, calm: bool) {
+        let base = std::mem::replace(&mut self.base, ground);
+        self.burst(PARRY_SPARK, if calm { 3 } else { 8 }, at.0, at.1, at.2 - ground, 2.2, 1.25);
+        self.base = base;
+    }
+
     fn happen(&mut self, e: &Event, x: f32, y: f32, n: f32, own: bool, cam: &mut Camera) {
         let tau = |k: usize, of: usize| k as f32 / of as f32 * TAU;
         match e.kind {
@@ -174,7 +180,7 @@ impl Fx {
             // What flies off alight lights the place, as much of it as there is.
             Ev::Off => if let Some((r, c, life)) = Flakes::of(e.cells).and_then(|f| flung::light(&f)) { self.flash(e.x, e.y, e.h, r, c, life); }
             Ev::Parried => {
-                self.burst(PARRY_SPARK, if cam.calm { 3 } else { 8 }, x, y, e.h, 2.2, 1.25);
+                if !own { self.burst(PARRY_SPARK, if cam.calm { 3 } else { 8 }, x, y, e.h, 2.2, 1.25); }
                 if own && !cam.calm { self.shake(0.17); cam.recoil(-0.35); cam.knock += n * 0.14; }
             }
             Ev::Clang => if n > 0.35 { self.shake(0.1 * n.min(1.)); }
@@ -333,6 +339,23 @@ impl Fx {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn only_a_local_parry_waits_for_the_drawn_blade_before_sparking() {
+        let w = gem_core::World::lab(5);
+        let event = Event { kind: Ev::Parried, cells: (2 << 9) | gem_core::Weapon::Sword as u64, ..Default::default() };
+        let mut own = Fx::default();
+        own.event(&event, &w.floor, Some(2), &mut Camera::default());
+        assert!(own.bits.is_empty());
+        own.parry_sparks(gem_matter::V(2., 3., 1.6), 0.6, false);
+        assert_eq!(own.bits.len(), 8);
+        assert!(own.bits.iter().all(|b| b.x == 2. && b.y == 3. && b.h == 1.6 && b.floor == 0.6));
+
+        let mut observer = Fx::default();
+        observer.event(&event, &w.floor, Some(0), &mut Camera::default());
+        assert_eq!(observer.bits.len(), 8);
+        assert!(observer.bits.iter().all(|b| b.x == event.x && b.y == event.y));
+    }
 
     #[test]
     fn only_the_shield_receiver_gets_camera_shake() {

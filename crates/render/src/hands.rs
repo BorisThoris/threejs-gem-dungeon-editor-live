@@ -21,6 +21,7 @@ use std::sync::OnceLock;
 mod strap;
 mod floor;
 mod place;
+pub(crate) mod parry;
 mod item;
 
 /// One picture for `hand.wgsl`: x, y, w, h in scene pixels; its place on the atlas; nothing, flash, glow gain / 2.
@@ -42,6 +43,7 @@ pub struct Hands {
     shield: [f32; 2], jolt: [f32; 2], torch: [f32; 2], /// The fire on the blade, and where it stands.
     blaze: Flames, bed: Vec<V>,
     parried: Option<(Weapon, Hand, f32, f32)>,
+    pub(crate) parry_contact: Option<V>,
     fired: Option<(Weapon, Hand, f32)>,
     pickup: Option<floor::Pickup>,
     placement: Option<place::Placement>, last_held: [Option<place::Seen>; 2],
@@ -49,7 +51,7 @@ pub struct Hands {
     pub(crate) ready_shaft: Option<crate::scene::ReadyShaft>,
 }
 type Worn = (u32, u32, bool, (u32, u32), u32, u64, Option<Make>);
-impl Default for Hands { fn default() -> Self { Hands { grips: Vec::with_capacity(4), held: None, since: -99., draw: 0., bow_loosed: None, lever: 0., up: 0., rest: 0., motion: strap::Motion::default(), lamp: 0., still: 0., cast: 0., flame: None, arms: vec![], revs: 0, who: Delver::ALL[0], leg: None, found: None, shield: [0.; 2], jolt: [0.; 2], torch: [0.; 2], blaze: Flames::default(), bed: vec![], parried: None, fired: None, pickup: None, placement: None, last_held: [None; 2], muzzle: None, ready_shaft: None } } }
+impl Default for Hands { fn default() -> Self { Hands { grips: Vec::with_capacity(4), held: None, since: -99., draw: 0., bow_loosed: None, lever: 0., up: 0., rest: 0., motion: strap::Motion::default(), lamp: 0., still: 0., cast: 0., flame: None, arms: vec![], revs: 0, who: Delver::ALL[0], leg: None, found: None, shield: [0.; 2], jolt: [0.; 2], torch: [0.; 2], blaze: Flames::default(), bed: vec![], parried: None, parry_contact: None, fired: None, pickup: None, placement: None, last_held: [None; 2], muzzle: None, ready_shaft: None } } }
 
 /// Dress only the weapon. Bands run round the actual grip axis, across the joins between parts.
 fn inlay(b: &mut Body, f: Figure, m: Make) {
@@ -103,6 +105,7 @@ fn shape(parts: &mut [gem_matter::Part], w: Weapon, m: Option<Make>, act: Do, t:
 }
 
 fn smooth(k: f32) -> f32 { let k = k.clamp(0., 1.); k * k * (3. - 2. * k) }
+
 /// Scene pixels at one unit ahead, for each unit across, as the arms were framed.
 const LENS: f32 = 430.;
 /// Half of the view they were framed in, in those pixels.
@@ -245,7 +248,7 @@ fn fitting_parts(p: &gem_core::Player, w: Weapon, act: Do, t: f32, parts: &mut V
 
 
 impl Hands {
-    pub fn forget(&mut self) { self.held = None; self.since = -99.; self.draw = 0.; self.bow_loosed = None; self.lever = 0.; self.up = 0.; self.parried = None; self.fired = None; self.muzzle = None; self.ready_shaft = None; self.pickup = None; self.prepare_placement(None, &[], 0.); }
+    pub fn forget(&mut self) { self.held = None; self.since = -99.; self.draw = 0.; self.bow_loosed = None; self.lever = 0.; self.up = 0.; self.parried = None; self.parry_contact = None; self.fired = None; self.muzzle = None; self.ready_shaft = None; self.pickup = None; self.prepare_placement(None, &[], 0.); }
 
     /// The body of an arm, made again when what it holds or has on has changed.
     pub(crate) fn arm(&mut self, f: Figure, w: Option<Weapon>, p: &gem_core::Player, bled: u32) -> &Body {
@@ -397,7 +400,11 @@ impl Hands {
         let (draw_hand, draw_shift, draw_turn, draw_tilt) = self.motion.frame(away, hand, 1. - smooth(self.up));
         let left = draw_hand == Hand::Left;
         let Some(weapon) = self.held else { return };
-        let resting = !away && p.rests_two_handed_weapon();
+        let deflected = self.parried.filter(|&(of, by, at, _)| {
+            of == weapon && by == draw_hand && matches!(p.act, Act::Idle | Act::Walk | Act::Run)
+                && !away && (0. ..parry::RECOVER).contains(&(time - at))
+        });
+        let resting = deflected.is_none() && !away && p.rests_two_handed_weapon();
         self.rest = (self.rest + if resting { dt * 6. } else { -dt * 11. }).clamp(0., 1.);
         let rest = smooth(self.rest);
         let dropped = away && !p.weapons.contains(&weapon);
@@ -435,12 +442,9 @@ impl Hands {
             (0. ..1.).contains(&age).then_some((draw, age))
         });
 
-        let deflected = self.parried.filter(|&(of, by, at, _)| {
-            of == weapon && by == draw_hand && p.act == Act::Idle && !away && (0. ..0.23).contains(&(time - at))
-        });
         let (guard, jolt, side) = deflected.map_or((0., 0., 0.), |(_, _, at, side)| {
-            let age = time - at;
-            (1. - smooth((age - 0.035) / 0.195), (1. - age / 0.12).max(0.).powi(2), side)
+            let (guard, jolt) = parry::catch(time - at);
+            (guard, jolt, side)
         });
         if away || p.act == Act::Attack { self.lever = 0.; }
         else if p.arms.beat < 2 && events.iter().any(|e| e.kind == Ev::Swing && e.mob.is_none() && e.n as usize == weapon as usize)
@@ -542,6 +546,9 @@ impl Hands {
         let shaped = made.is_some() || matches!(weapon, Weapon::Greatsword | Weapon::Maul);
         let mut string = None;
         if present && !planted && !stowed {
+            if guard > 0. && events.iter().any(|e| e.parry() == Some((w.seated(), draw_hand, weapon))) {
+                self.parry_contact = parry::contact(f, weapon, u, shift, cam, left, side, made);
+            }
             let drawn = floor::HandPose { f, act, u, shift, left };
             self.last_held[draw_hand.index()] = Some(place::Seen::new(w.seated(), weapon, drawn, cam, made));
             let open = if long_grip { self.motion.support_open(away, self.up, rest) } else { 0. };

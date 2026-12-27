@@ -439,10 +439,18 @@ impl Renderer {
         }
         if let Some(w) = world { self.pack_motion.draw(&self.cam, &self.level, w, &mut self.hands, &mut self.grains); }
         self.hands.muzzle = None;
+        self.hands.parry_contact = None;
         self.hands.note_weapon_draws(world, events);
         if world.is_some_and(|w| !settings.calm && self.fx.fitting_hands(w.seated())) {
             self.hands.lower_for_fitting();
         } else if let Some(w) = world.filter(|_| ui.pack.is_none() && !self.pack_motion.carrying()) { self.hands.hold(w, events, &self.cam, &mut self.grains, (sw as f32, sh as f32), time, dt, settings.bob, settings.flashes, ui.casting); } else { self.hands.grips.clear(); self.hands.flame = None; }
+        if let Some(w) = world {
+            let mut contact = self.hands.parry_contact.take();
+            for e in events.iter().rev().filter(|e| e.parry().is_some_and(|(seat, ..)| seat == w.seated())) {
+                let at = contact.take().unwrap_or_else(|| gem_matter::V(e.x, e.y, e.h + floor.ground_at(e.x, e.y)));
+                self.fx.parry_sparks(at, self.level.ground_at(at.0, at.1), settings.calm);
+            }
+        }
         self.grains.end(&self.gpu, &self.cam, |x, y| world.map_or(0., |w| w.snow_over(x, y)));
         self.fx.draw(&mut self.scene.marks, &self.cam);
         if let Some(w) = world { let s = &mut self.scene; billows::draw(w, &s.glows, &self.cam, alpha, &mut s.marks); }

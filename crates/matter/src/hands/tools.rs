@@ -364,7 +364,7 @@ mod tests {
 
     #[test]
     fn the_second_glove_stays_on_the_long_handle() {
-        for f in [ArmGreatsword, ArmMaul] { for (act, t) in [(Act::Idle, 0.), (Act::Attack, 3. / 7.), (Act::Open, 3. / 7.)] {
+        for f in [ArmGreatsword, ArmMaul] { for (act, t) in [(Act::Idle, 0.), (Act::Attack, 3. / 7.), (Act::Open, 3. / 7.), (Act::Carry, 1.)] {
             let (at, turn) = super::super::grip(f, act, t);
             let behind = at - turn.2 * 0.29;
             let mut parts = vec![];

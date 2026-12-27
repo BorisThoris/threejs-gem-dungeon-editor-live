@@ -534,6 +534,8 @@ pub fn span(f: Figure, act: Act) -> (f32, bool) {
         (Dead, Warden) => (0.75, false),
         (Dead, Crown) => (1., false),
         (Dead, _) => (0.5, false),
+        // A melee guard interpolates from ready to fully raised, which must stay raised at 1.
+        (Carry, ArmSword | ArmSpear | ArmAxe | ArmMaul | ArmGreatsword | ArmBill | ArmKnife | ArmPick | ArmStaff | ArmFlail) => (0.38, false),
         (Walk, Cutpurse) | (Carry, _) => (0.38, true),
         (Walk, Warden) => (0.86, true),
         (Walk, Rat | Louse) | (Dive | Stir, _) => (0.25, true),

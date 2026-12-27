@@ -264,6 +264,50 @@ mod tests {
     use gem_matter::{Act, hands, pose};
 
     #[test]
+    fn a_parry_keeps_the_blade_across_the_sight_while_the_grip_yields() {
+        use crate::{camera::Camera, grains::Grains, hands::parry};
+        let f = Figure::ArmSword;
+        let body = Body::whole(f);
+        let (anchor, centre, _, mesh) = handheld::model(f).expect("a sword mesh");
+        let length = mesh.iter().map(|v| v.local[2]).max_by(f32::total_cmp).unwrap();
+        let heel = V(0., 0., 0.175) - centre;
+        let tip = V(0., 0., length) - centre;
+        for tan in [(1., 9. / 16.), (1.45, 0.56), (0.72, 0.58)] {
+            let mut view = Camera::default();
+            (view.fwd, view.right, view.up, view.tan) = ([1., 0., 0.], [0., 1., 0.], [0., 0., 1.], tan);
+            let mut guard_base = [V::default(); 2];
+            for (i, age) in [0., 0.035].into_iter().enumerate() {
+                let (cross, jolt) = parry::catch(age);
+                let mut right = [(0., 0.); 2];
+                for left in [false, true] {
+                    let mut out = Grains::default();
+                    let cam = view.turned(0., -0.11 * jolt);
+                    out.held_on(f, &body, Act::Carry, cross, V(-0.24 - 0.15 * jolt, 0., 0.20), &cam, 0., 0., left);
+                    let project = |at| {
+                        let V(ahead, across, up) = out.in_hand(anchor as u16, at);
+                        assert!(ahead > 0.5);
+                        (across / (ahead * tan.0), up / (ahead * tan.1))
+                    };
+                    let [base, end] = [project(heel), project(tip)];
+                    if !left {
+                        guard_base[i] = out.in_hand(anchor as u16, heel);
+                        assert!(base.0 > 0.04 && end.0 < -0.28, "{tan:?} at {age}: {base:?} {end:?}");
+                        let crossing = base.1 + (end.1 - base.1) * base.0 / (base.0 - end.0);
+                        assert!((-0.74..-0.025).contains(&crossing), "{tan:?} at {age}: {crossing}");
+                        right = [base, end];
+                    } else {
+                        for (a, b) in [base, end].into_iter().zip(right) {
+                            assert!((a.0 + b.0).abs() < 1e-5 && (a.1 - b.1).abs() < 1e-5);
+                        }
+                    }
+                }
+            }
+            assert!(guard_base[0].0 - guard_base[1].0 > 0.10, "the caught grip should yield backwards");
+        }
+        assert_eq!(parry::catch(parry::RECOVER), (0., 0.));
+    }
+
+    #[test]
     fn solid_weapons_use_the_grip_and_keep_the_arms_separate() {
         for (f, anchor, centre, hidden, mesh) in [
             (Figure::ArmGreatsword, BLADE_PART, BLADE_CENTRE, GREATSWORD_PARTS, greatsword()),

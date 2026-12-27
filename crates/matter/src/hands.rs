@@ -272,8 +272,9 @@ fn beat(t: f32, last: usize, lands: usize) -> (usize, f32) {
     (i, if i + 1 == lands { u.raised(4) } else if i == lands { 1. - (1. - u) * (1. - u) } else { smooth(0., 1., u) })
 }
 fn guarding(home: Hold, t: f32, long: bool) -> Hold {
-    let cross = hold(v(1.13, if long { 0.02 } else { 0.18 }, -0.22),
-        v(0.10, -0.93, 0.38), v(0.2, 0.4, -0.9), 0.5, v(0.65, 0.76, -0.66));
+    // Keep the glove on its own side while the edge cuts visibly across the view.
+    let cross = hold(v(1.04, if long { -0.02 } else { -0.10 }, -0.16),
+        v(0.19, -0.97, 0.16), v(0.28, 0.32, -0.90), 0.5, v(0.65, 0.76, -0.66));
     hold(home.at.lerp(cross.at, t), home.dir.lerp(cross.dir, t), home.edge.lerp(cross.edge, t),
         lerp(home.round, cross.round, t), home.elbow.lerp(cross.elbow, t))
 }
