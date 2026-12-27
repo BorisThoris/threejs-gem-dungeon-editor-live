@@ -178,8 +178,9 @@ impl World {
             // In the yard the flag takes the blow. There is no exposed soil at this height.
             if self.paving_hewn(x, y, false, of, force, self.player.face) { self.sim.dirty = true; }
         } else {
-            let why = if !loose && self.floor.excavated(at) && self.digs() > 0. && !self.sim.nobody {
-                self.bore_point_bitten(at, x, y, by)
+            let why = if !loose && self.floor.excavated(at) && !self.sim.nobody {
+                let radius = BORE_RADIUS * (force / AT_MOST).smaller(2.).sqrt();
+                self.bore_impact(at, x, y, by, radius)
             } else { self.floor_bitten(at, by, Default::default()) };
             // The exposed flag and the material below it both take the blow.
             let chipped = laid && self.paving_hewn(x, y, false, of, force, self.player.face);

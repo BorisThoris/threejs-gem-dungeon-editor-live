@@ -3963,6 +3963,8 @@ pub mod picks {
     pub const ASIDE: f32 = 0.6;
     /// However soft it is, no blow takes more of a floor than this.
     pub const AT_MOST: f32 = 0.17;
+    /// Footprint radius at the force that reaches the maximum depth of a single blow.
+    pub const BORE_RADIUS: f32 = 0.3;
     pub const NOTCHES: [(f32, f32); 2] = [(0.25, 0.1), (0.6, 0.1)];
     /// Tiles from a stair.
     pub const FROM_STAIRS: f32 = 2.5;

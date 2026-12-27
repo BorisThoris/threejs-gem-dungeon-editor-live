@@ -413,18 +413,70 @@ impl World {
         self.cut_bore(tile, by, mouth).err()
     }
 
-    /// The point can get one surveyed step ahead of the surrounding bed. A deeper stroke
-    /// then clears the apron it would otherwise be blocked by.
+    /// Cut one point in the lab so comparisons can reproduce the same geometry.
     pub(crate) fn bore_point_bitten(&mut self, tile: usize, x: f32, y: f32, by: f32) -> Option<&'static str> {
+        self.bore_impact(tile, x, y, by, 0.)
+    }
+
+    /// The center can get one survey step ahead of its apron. Keep widening the cut
+    /// inside the strike before another broad excavation moves the whole bed.
+    pub(crate) fn bore_impact(&mut self, tile: usize, x: f32, y: f32, by: f32, radius: f32) -> Option<&'static str> {
+        use crate::land::BORE_GRID;
         if by <= 0. || self.floor.floor_hole(tile) { return None; }
         let Some(mouth) = self.shaft_below(tile) else { return Some("The rock holds against the blow."); };
         let (_, sill) = self.bore_cap(mouth);
         let bed = self.floor.bed(tile);
-        let from = self.floor.bore_bed_in(tile, x, y).unwrap_or(bed);
+        // Keep the strongest part on the column hit, even at its edge.
+        let hit = |p: f32| ((p * BORE_GRID as f32).floor() + 0.5) / BORE_GRID as f32;
+        let (x, y) = (hit(x), hit(y));
+        let mut cut = match self.bore_face_cut(tile, (x, y), by, radius, sill) {
+            Ok(cut) => cut,
+            Err(why) => return Some(why),
+        };
+        for b in (y - radius).floor() as i32..=(y + radius).floor() as i32 {
+            for a in (x - radius).floor() as i32..=(x + radius).floor() as i32 {
+                if !self.floor.inside(a, b) { continue; }
+                let i = (b * self.floor.w + a) as usize;
+                if i == tile || !self.floor.excavated(i) || self.floor.floor_hole(i) || self.floor.heaps.on(i)
+                    || self.floor.deck_over(i).is_some() || (self.floor.bed(i) - bed).abs() >= radius
+                { continue; }
+                // A diagonal cannot be worked through the corners of two solid walls.
+                if a != x.floor() as i32 && b != y.floor() as i32
+                    && !self.floor.tile(a as f32 + 0.5, y).open() && !self.floor.tile(x, b as f32 + 0.5).open()
+                { continue; }
+                let Some(other) = self.shaft_below(i) else { continue; };
+                let (_, sill) = self.bore_cap(other);
+                if let Ok(other_cut) = self.bore_face_cut(i, (x, y), by, radius, sill) { cut |= other_cut; }
+            }
+        }
+        if cut {
+            self.mounds_lie();
+            None
+        } else { self.cut_bore(tile, by, mouth).err() }
+    }
+
+    fn bore_face_cut(&mut self, tile: usize, (x, y): (f32, f32), by: f32, radius: f32, sill: f32) -> Result<bool, &'static str> {
+        use crate::land::BORE_GRID;
+        let grid = BORE_GRID as f32;
+        let bed = self.floor.bed(tile);
         let limit = (bed - 1. / CELLS as f32).larger(sill);
-        let target = ((from - by).larger(limit) * BORE_STEPS).ceil() / BORE_STEPS;
-        if target >= from { return self.cut_bore(tile, by, mouth).err(); }
-        self.bore_column(tile, x, y, target).err()
+        let (a, b) = ((tile % self.floor.w as usize) as i32, (tile / self.floor.w as usize) as i32);
+        let cells = |p: f32, at: i32| {
+            let from = ((p - radius) * grid).floor() as i32 - at * BORE_GRID;
+            let to = ((p + radius) * grid).floor() as i32 - at * BORE_GRID;
+            from.max(0)..=to.smaller(BORE_GRID - 1)
+        };
+        let mut targets = Vec::new();
+        for v in cells(y, b) { for u in cells(x, a) {
+            let (cx, cy) = (a as f32 + (u as f32 + 0.5) / grid, b as f32 + (v as f32 + 0.5) / grid);
+            let d2 = (cx - x) * (cx - x) + (cy - y) * (cy - y);
+            let pressure = if d2 == 0. { 1. } else { (1. - d2 / (radius * radius)).larger(0.) };
+            let from = self.floor.bore_bed_in(tile, cx, cy).unwrap_or(bed);
+            let target = ((from - by * pressure * pressure).larger(limit) * BORE_STEPS).ceil();
+            if target < from * BORE_STEPS { targets.push([u, v, target as i32]); }
+        } }
+        if targets.is_empty() { return Ok(false); }
+        self.bore_pockets_cut(tile, &targets)
     }
 
     fn bore_cap(&self, mouth: Mouth) -> (f32, f32) {
@@ -542,7 +594,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn a_pick_cuts_one_rock_column_and_later_excavation_counts_its_spoil_once() {
+    fn a_narrow_cut_and_later_excavation_count_spoil_once() {
         let mut w = World::new(0, crate::Delver::ALL[0]).with_breaks();
         let tile = w.lab_bore_site().expect("a paved tile above a deeper chamber");
         assert!(!w.lab_open_ground(tile) && w.floor.excavated(tile));
@@ -551,16 +603,15 @@ mod tests {
         let stock = |w: &World| Stuff::ALL.iter().filter(|&&of| gem_matter::bank::rests(of).is_some())
             .map(|&of| w.pools.owed(of) as f64).sum::<f64>();
         let before = stock(&w);
-        w.lab_stand(x + 0.6, y);
-        w.lab_pick();
-        w.sim.pitch = -1.;
-        assert!(w.floor_hewn(x, y, 4));
+        assert_eq!(w.lab_bore_point(x, y, 0.17), None);
         let local = w.floor.bore_bed(x, y).expect("the point has cut the bed");
         assert!(local < top);
         assert_eq!(w.floor.bed(tile), top);
         assert_eq!(w.floor.bare_at(x + 0.0625, y), top);
         let at = [x, y, (local + top) * 0.5];
         assert!(w.floor.stands_at(at).is_none());
+        let reach = crate::nav::flight(&w.floor, (at[0], at[1], at[2]), 0., 0., 0.2);
+        assert!((reach - 0.03125).abs() < 1e-5, "the ray crosses the pocket and stops on its far wall: {reach}");
         let adjacent = w.floor.stands_at([x + 0.0625, y, at[2]]).unwrap().0;
         assert!(!adjacent.holds(at), "the neighboring rock ends at the edge of the cut");
         let crossing = w.floor.stands_in([x, y - 0.02, at[2]], [x + 0.07, y + 0.02, at[2] + 0.01], true);
@@ -576,6 +627,77 @@ mod tests {
         assert_eq!(saved.floor.bed(tile), local);
         let area = crate::tuning::wet::CELLS.pow(2) as f64 / crate::tuning::heaps::HIGH as f64;
         assert!((stock(&saved) - before - area * (top - local) as f64).abs() <= 1e-4);
+    }
+
+    #[test]
+    fn a_stronger_pick_blow_cuts_a_wider_and_deeper_footprint() {
+        let mut w = World::new(0, crate::Delver::ALL[0]).with_breaks();
+        let tile = w.lab_bore_site().unwrap();
+        assert!(!w.lab_open_ground(tile));
+        let (x, y) = ((tile % w.floor.w as usize) as f32 + 0.53125, (tile / w.floor.w as usize) as f32 + 0.53125);
+        let top = w.floor.bed(tile);
+        w.lab_stand(x + 0.6, y);
+        w.lab_pick();
+        w.sim.pitch = -1.;
+        let mut mild = w.clone();
+        mild.sim.pitch = -0.15;
+        let stock = |w: &World| Stuff::ALL.iter().filter(|&&of| gem_matter::bank::rests(of).is_some())
+            .map(|&of| w.pools.owed(of) as f64).sum::<f64>();
+        let before = stock(&w);
+        assert!(mild.floor_hewn(x, y, 1));
+        assert!(w.floor_hewn(x, y, 8));
+        let mild_cut = mild.floor.bore_bed(x, y).unwrap();
+        let center = w.floor.bore_bed(x, y).unwrap();
+        let edge = w.floor.bore_bed(x + 0.125, y).unwrap();
+        assert!(center < mild_cut && center < edge && edge < top, "center {center}, mild {mild_cut}, edge {edge}, ground {top}");
+        assert_eq!(w.floor.bore_bed(x + 0.4375, y), None);
+        let columns = w.floor.walls.bore_pockets(tile);
+        assert!(columns.len() > mild.floor.walls.bore_pockets(tile).len());
+        let volume: f64 = columns.iter().map(|p| (top - p[2] as f32 / BORE_STEPS) as f64).sum();
+        assert!((stock(&w) - before - volume * crate::scoops::BORE_AREA as f64).abs() <= 1e-6);
+        let z = (edge + center) * 0.5;
+        let saved = World::resume(&w.save_exact()).unwrap();
+        assert!(saved.floor.stands_at([x, y, z]).is_none());
+        assert!(saved.floor.stands_at([x + 0.125, y, z]).is_some());
+        assert_eq!(saved.floor.walls.bore_pockets(tile), columns);
+    }
+
+    #[test]
+    fn a_maul_crushes_a_local_patch_of_exposed_shaft_rock() {
+        let mut w = World::new(0, crate::Delver::ALL[0]).with_breaks();
+        let tile = w.lab_bore_site().unwrap();
+        assert!(!w.lab_open_ground(tile));
+        let (x, y) = ((tile % w.floor.w as usize) as f32 + 0.53125, (tile / w.floor.w as usize) as f32 + 0.53125);
+        let top = w.floor.bed(tile);
+        w.lab_stand(x + 0.6, y);
+        w.player.weapons.push(crate::Weapon::Maul);
+        w.equip(crate::Weapon::Maul);
+        w.sim.pitch = -1.;
+        assert_eq!(w.digs(), 0.);
+        assert!(w.floor_hewn(x, y, 4));
+        assert_eq!(w.floor.bed(tile), top, "the whole tile stays up");
+        assert!(w.floor.walls.bore_pockets(tile).len() > 1);
+    }
+
+    #[test]
+    fn a_pick_footprint_continues_across_two_exposed_rock_tiles() {
+        let mut w = World::new(0, crate::Delver::ALL[0]).with_breaks();
+        let (first, second) = (0..w.floor.tiles.len()).find_map(|i| {
+            let at = (i as i32 % w.floor.w, i as i32 / w.floor.w);
+            let j = i + 1;
+            if w.floor.shaft_lip(at.0, at.1).is_none() || w.floor.shaft_lip(at.0 + 1, at.1).is_none()
+                || w.floor.flags[i] & SOLID != 0 || w.floor.flags[j] & SOLID != 0
+                || (w.floor.bed(i) - w.floor.bed(j)).abs() > 0.05 { return None; }
+            (w.has_deep_shaft_target(i) && w.has_deep_shaft_target(j)).then_some((i, j))
+        }).expect("two adjacent generated flagstones with a deep destination");
+        assert!(!w.lab_open_ground(first) && !w.lab_open_ground(second));
+        assert!(w.floor.excavated(first) && w.floor.excavated(second));
+        let edge = (second % w.floor.w as usize) as f32;
+        let y = (second / w.floor.w as usize) as f32 + 0.53125;
+        assert_eq!(w.bore_impact(first, edge - 0.03125, y, 0.12, 0.24), None);
+        assert!(w.floor.bore_bed(edge - 0.03125, y).is_some());
+        assert!(w.floor.bore_bed(edge + 0.03125, y).is_some());
+        assert_eq!(w.floor.bore_bed(edge + 0.4, y), None);
     }
 
     #[test]

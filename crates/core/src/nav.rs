@@ -192,9 +192,19 @@ fn meets(f: &Floor, i: usize, a: Point, v: Point, from: f32, to: f32) -> Surface
         if bad(at) { Some(at) } else if bad(to) { Some((h - a.2) / v.2) } else { None }
     };
     let chipped = f.walls.paving_cut_at(i);
-    let roof = if chipped { None } else { first(from, f.ceil[i], true, to) };
+    let pockets = f.bore_has_pockets(i);
+    // Twice the paving lattice includes the boundaries of both the 24- and 16-column surfaces.
+    const SHARED_GRID: i32 = 2 * crate::paving::TILE;
+    const _: () = assert!(SHARED_GRID % crate::land::BORE_GRID == 0);
+    let grid = match (chipped, pockets) {
+        (true, true) => SHARED_GRID,
+        (true, false) => crate::paving::TILE,
+        (false, true) => crate::land::BORE_GRID,
+        (false, false) => 0,
+    };
+    let roof = if grid > 0 { None } else { first(from, f.ceil[i], true, to) };
     let mut slope = None;
-    let ground = if chipped { cut_planes(f, i, a, v, from, to, first) }
+    let ground = if grid > 0 { cut_planes(f, i, a, v, from..to, grid, first) }
     else if f.lies_level(i) { first(from, f.ground[i], false, to) }
     else if f.slopes(i) && !f.heaps.on(i) && f.steps_in(i).is_none() {
         let (x, y) = (i as i32 % f.w, i as i32 / f.w);
@@ -236,33 +246,32 @@ fn slope_contact(corners: [f32; 4], a: Point, v: Point, from: f32, to: f32) -> O
     } else { first(from, low, to, high) }
 }
 
-/// Walks the exact horizontal grain columns under a ray, only within a tile that has chipped paving.
-fn cut_planes(f: &Floor, i: usize, a: Point, v: Point, mut from: f32, to: f32, first: impl Fn(f32, f32, bool, f32) -> Option<f32>) -> Option<f32> {
-    use crate::paving::TILE;
-    let g = gem_matter::GRAIN;
+/// Walk the exact horizontal columns only in tiles that have cut paving or exposed rock.
+fn cut_planes(f: &Floor, i: usize, a: Point, v: Point, span: std::ops::Range<f32>, grid: i32, first: impl Fn(f32, f32, bool, f32) -> Option<f32>) -> Option<f32> {
+    let (mut from, to) = (span.start, span.end);
+    let width = 1. / grid as f32;
     let (a, v) = ([a.0, a.1], [v.0, v.1]);
-    let tile = [(i as i32 % f.w) * TILE, (i as i32 / f.w) * TILE];
+    let tile = [i as i32 % f.w, i as i32 / f.w];
+    let start = tile.map(|v| v * grid);
     let step = v.map(|d| if d < 0. { -1 } else { 1 });
     let mut cell = [0, 1].map(|k| {
-        let p = (a[k] + v[k] * from) * TILE as f32;
-        (if v[k] < 0. { p.ceil() as i32 - 1 } else { p.floor() as i32 }).clamp(tile[k], tile[k] + TILE - 1)
+        let p = (a[k] + v[k] * from) * grid as f32;
+        (if v[k] < 0. { p.ceil() as i32 - 1 } else { p.floor() as i32 }).clamp(start[k], start[k] + grid - 1)
     });
-    let cross = |k: usize, cell: i32| if v[k] == 0. { f32::INFINITY } else { ((cell + i32::from(step[k] > 0)) as f32 * g - a[k]) / v[k] };
-    let beds = [false, true].map(|roof| f.walls.paving_cut(i, roof));
+    let cross = |k: usize, cell: i32| if v[k] == 0. { f32::INFINITY } else { ((cell + i32::from(step[k] > 0)) as f32 * width - a[k]) / v[k] };
     loop {
         let next = [0, 1].map(|k| cross(k, cell[k]));
         let exit = next[0].smaller(next[1]);
         let end = to.smaller(exit);
         if end > from {
-            let [down, up] = beds.map(|cut| Floor::paving_depth(cut, cell[0], cell[1]) as f32 * g);
-            let [u, w] = [0, 1].map(|k| (a[k] + v[k] * ((from + end) / 2.) - (tile[k] as f32 * g)).clamp(0., 0.999));
-            let hit = [first(from, f.ground_in(i, u, w) - down, false, end), first(from, f.ceil[i] + up, true, end)].into_iter().flatten().reduce(Alike::smaller);
+            let [x, y] = [0, 1].map(|k| (a[k] + v[k] * ((from + end) / 2.)).clamp(tile[k] as f32, tile[k] as f32 + 0.999));
+            let hit = [first(from, f.ground_at(x, y), false, end), first(from, f.ceil_at(x, y), true, end)].into_iter().flatten().reduce(Alike::smaller);
             if hit.is_some() { return hit; }
         }
         if exit >= to { return None; }
         for k in 0..2 { if next[k] == exit {
             cell[k] += step[k];
-            if !(tile[k]..tile[k] + TILE).contains(&cell[k]) { return None; }
+            if !(start[k]..start[k] + grid).contains(&cell[k]) { return None; }
         } }
         from = from.larger(exit);
     }

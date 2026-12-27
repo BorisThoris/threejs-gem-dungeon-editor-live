@@ -263,46 +263,50 @@ impl World {
         Ok(())
     }
 
-    /// Deepen just the fine column hit by the point, up to the open room's roof.
-    pub(crate) fn bore_column(&mut self, tile: usize, x: f32, y: f32, target: f32) -> Result<(), &'static str> {
-        let cell = |p: f32| ((p - p.floor()) * BORE_GRID as f32).floor() as i32;
-        let (u, v) = (cell(x), cell(y));
-        let before = self.floor.bore_bed(x, y).unwrap_or_else(|| self.floor.bed(tile));
-        let spare = self.spoil_cells(tile);
-        let mut top = before;
-        while top > target {
-            let step = rock_step(top);
-            let bottom = step.larger(target);
-            let of = self.floor.rock_at(x, y, step + 0.5 / lie::CELLS as f32);
-            let deposit = spoil_of(of).and_then(|spoil| {
-                let mut wanted = [0; Stuff::ALL.len()];
-                wanted[spoil as usize] = ((top - bottom) * BORE_AREA * UNITS / HIGH).floor() as usize;
-                self.deposit_bore_spoil(wanted, &spare)
-            });
-            match deposit {
-                Ok(_) => top = bottom,
-                Err(why) if top == before => return Err(why),
-                Err(_) => break,
+    /// Cut a footprint in the exposed rock. Reserve spoil space once before changing its geometry.
+    pub(crate) fn bore_pockets_cut(&mut self, tile: usize, targets: &[[i32; 3]]) -> Result<bool, &'static str> {
+        let (x, y) = ((tile % self.floor.w as usize) as f32, (tile / self.floor.w as usize) as f32);
+        let bed = self.floor.bed(tile);
+        let mut wanted = [0; Stuff::ALL.len()];
+        let mut blocked = None;
+        let mut changed = Vec::new();
+        for &[u, v, target] in targets {
+            let (x, y) = (x + (u as f32 + 0.5) / BORE_GRID as f32, y + (v as f32 + 0.5) / BORE_GRID as f32);
+            let before = self.floor.bore_bed_in(tile, x, y).unwrap_or(bed);
+            let target = target as f32 / BORE_STEPS;
+            let mut top = before;
+            while top > target {
+                let step = rock_step(top);
+                let of = self.floor.rock_at(x, y, step + 0.5 / lie::CELLS as f32);
+                let spoil = match spoil_of(of) {
+                    Ok(spoil) => spoil,
+                    Err(why) => { blocked = Some(why); break; }
+                };
+                let bottom = step.larger(target);
+                wanted[spoil as usize] += ((top - bottom) * BORE_AREA * UNITS / HIGH).floor() as usize;
+                top = bottom;
             }
+            if top < before { changed.push([u + BORE_GRID, v, (top * BORE_STEPS).round() as i32]); }
         }
-        if top < before {
-            let cut = [u + BORE_GRID, v, (top * BORE_STEPS).round() as i32];
-            let raw = self.floor.walls.bore_pockets(tile);
-            let mut cuts = if raw.first().is_none_or(|p| p[0] >= BORE_GRID) { raw.to_vec() } else {
-                let mut fine: Vec<_> = self.floor.walls.bore_columns(tile).map(|[u, v, z]| [u + BORE_GRID, v, z]).collect();
-                fine.sort_unstable();
-                fine
-            };
-            match cuts.binary_search_by_key(&(cut[0], v), |p| (p[0], p[1])) {
+        if changed.is_empty() { return blocked.map_or(Ok(false), Err); }
+        let spare = self.spoil_cells(tile);
+        self.deposit_bore_spoil(wanted, &spare)?;
+        let raw = self.floor.walls.bore_pockets(tile);
+        let mut cuts = if raw.first().is_none_or(|p| p[0] >= BORE_GRID) { raw.to_vec() } else {
+            let mut fine: Vec<_> = self.floor.walls.bore_columns(tile).map(|[u, v, z]| [u + BORE_GRID, v, z]).collect();
+            fine.sort_unstable();
+            fine
+        };
+        for cut in changed {
+            match cuts.binary_search_by_key(&(cut[0], cut[1]), |p| (p[0], p[1])) {
                 Ok(i) => cuts[i] = cut,
                 Err(i) => cuts.insert(i, cut),
             }
-            self.floor.walls.bore_keeps(tile, cuts);
-            self.flow_wake_paving(tile as i32 % self.floor.w, tile as i32 / self.floor.w);
-            self.sim.dirty = true;
-            self.mounds_lie();
         }
-        Ok(())
+        self.floor.walls.bore_keeps(tile, cuts);
+        self.flow_wake_paving(x as i32, y as i32);
+        self.sim.dirty = true;
+        Ok(true)
     }
 
     /// Puts material in adjoining dry cells, preserving the water it held when it moves from another heap.
