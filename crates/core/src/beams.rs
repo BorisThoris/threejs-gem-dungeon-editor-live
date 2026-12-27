@@ -90,7 +90,7 @@ impl Spar {
         p[2] += (f.roof_was(tile) / gem_matter::GRAIN).round() as i32;
         f.bearing_grain(p)
     }
-    fn tiles(&self, along: std::ops::Range<i32>) -> impl Iterator<Item = (i32, i32)> {
+    fn tiles(&self, along: std::ops::Range<i32>) -> impl Iterator<Item = (i32, i32)> + use<> {
         let east = self.along == 0;
         let cross = self.across();
         let other = cross.start.div_euclid(TILE)..=(cross.end - 1).div_euclid(TILE);
@@ -149,16 +149,12 @@ impl Beams {
             && p[s.along] >= s.from && p[s.along] < s.to && (p[1 - s.along] - s.at).abs() <= BEAM.0 / 2)
             .max_by_key(|(_, s)| s.thick).map(|(k, s)| (k, p[s.along] - s.from))
     }
-    fn section_thick(depth: i32, top: i32, missing: i32) -> i32 {
-        let bits = (1 << depth) - 1;
-        let upper = (1 << -top.clamp(-depth, 0)) - 1;
-        (bits & !(upper | missing)).count_ones() as i32
-    }
     /// How far it has to reach at the most from one thing it lies on to the next: as built, or now.
     /// An end that lies on nothing bends as one twice as long that lies on something at both. None: nothing holds it at all.
-    fn reach(&self, s: &Spar, now: bool) -> Option<i32> {
+    fn reach(&self, k: usize, now: bool, joins: &impl Fn(usize, usize) -> bool) -> Option<i32> {
+        let s = &self.spars[k];
         let free = if now { s.free } else { [false; 2] };
-        let mut on: Vec<i32> = s.on.iter().filter(|o| !now || !self.spars[o.0].gone).map(|o| o.1).chain((!free[0]).then_some(s.from)).chain((!free[1]).then_some(s.to)).collect();
+        let mut on: Vec<i32> = s.on.iter().filter(|o| !now || !self.spars[o.0].gone && joins(k, o.0)).map(|o| o.1).chain((!free[0]).then_some(s.from)).chain((!free[1]).then_some(s.to)).collect();
         on.sort_unstable();
         let (first, last) = (*on.first()?, *on.last()?);
         // It cannot stand out from one place alone, unless a wall has hold of it.
@@ -170,26 +166,34 @@ impl Beams {
     pub fn share(&self, k: usize) -> f32 { self.share_under(k, &|_| 1.) }
     /// The same where more lies on the roof than its own slabs: `load` says of a tile how many times as much it weighs there as it was built with.
     pub fn share_under(&self, k: usize, load: &dyn Fn(usize) -> f32) -> f32 {
+        self.share_at(k, load, &|_, _| true)
+    }
+
+    fn share_at(&self, k: usize, load: &dyn Fn(usize) -> f32, joins: &impl Fn(usize, usize) -> bool) -> f32 {
         let s = &self.spars[k];
         if s.gone { return 0.; }
         if s.left <= 0. { return f32::INFINITY; }
         // On a beam lies what lies on the joists across it.
-        let on = self.spars.iter().filter(|o| !o.gone && o.on.iter().any(|b| b.0 == k)).flat_map(|o| &o.bears);
+        let on = self.spars.iter().enumerate().filter(|(i, o)| !o.gone && o.on.iter().any(|b| b.0 == k && joins(*i, k))).flat_map(|(_, o)| &o.bears);
         let (sum, n) = s.bears.iter().chain(on).fold((0., 0), |a, t| (a.0 + load(*t), a.1 + 1));
         let more = if n == 0 { 1. } else { sum / n as f32 };
         let (hot, cold) = (s.of.holds(s.heat, 0), s.of.holds(0, 0));
         // Wedges are only pressed. Whoever takes one away has left nothing of the rib.
         if s.of != Stuff::Wood && s.free != [false; 2] { return f32::INFINITY; }
         if s.of != Stuff::Wood { return more * cold.0 / hot.0.larger(1e-3) / s.left / MARGIN; }
-        let Some(now) = self.reach(s, true) else { return f32::INFINITY };
-        let further = now as f32 / self.reach(s, false).unwrap_or(1).max(1) as f32;
+        let Some(now) = self.reach(k, true, joins) else { return f32::INFINITY };
+        let further = now as f32 / self.reach(k, false, joins).unwrap_or(1).max(1) as f32;
         more * further * further / (s.left * s.left) * cold.1 / hot.1.larger(1e-3) / MARGIN
     }
     /// What is asked too much goes, and then whatever that was too much for. Says which tiles have lost what their slabs lay on, each once.
     pub fn settles(&mut self) -> Vec<usize> { self.settles_under(&|_| 1.) }
     pub fn settles_under(&mut self, load: &dyn Fn(usize) -> f32) -> Vec<usize> {
+        self.settles_at(load, &|_, _| true)
+    }
+
+    fn settles_at(&mut self, load: &dyn Fn(usize) -> f32, joins: &impl Fn(usize, usize) -> bool) -> Vec<usize> {
         let mut falls = vec![];
-        while let Some(k) = (0..self.spars.len()).find(|k| self.share_under(*k, load) > 1.) {
+        while let Some(k) = (0..self.spars.len()).find(|k| self.share_at(*k, load, joins) > 1.) {
             self.spars[k].gone = true;
             for t in &self.spars[k].bears { if !self.down.contains(t) { self.down.push(*t); falls.push(*t); } }
         }
@@ -206,6 +210,51 @@ impl Beams {
             if self.spars[k].bears.is_empty() && on.peek().is_some() && on.all(|o| o.gone) { self.spars[k].gone = true; }
         }
     }
+}
+
+/// At a lap the deeper spar owns the overlap. Its sides carry the wood that
+/// meets them, until a cut leaves air between the surviving grains.
+fn crossing_cut(f: &Floor, s: &Spar, beam: &Spar) -> bool {
+    let rim = |s: &Spar, other: &Spar| {
+        let across = other.across();
+        (across.start - 1).larger(s.from)..(across.end + 1).smaller(s.to)
+    };
+    let tiles = |s: &Spar, run| s.tiles(run).filter(|&(x, y)| f.inside(x, y));
+    let tile = |x, y| (y * f.w + x) as usize;
+    let changed = |(x, y)| {
+        let i = tile(x, y);
+        !f.walls.support_cut(i).is_empty() || !f.walls.roof_top_cut(i).is_empty()
+    };
+    let a = rim(s, beam);
+    let b = rim(beam, s);
+    if !tiles(s, a.clone()).chain(tiles(beam, b.clone())).any(changed) { return false; }
+
+    let columns = |s: &Spar, run: std::ops::Range<i32>| {
+        let mut all = BTreeMap::new();
+        for (x, y) in tiles(s, run.clone()) {
+            let high = (f.roof_was(tile(x, y)) * TILE as f32 * 4.).round() as i32;
+            f.spar_columns(x, y, s, run.clone(), |p, was, left| { all.insert(p, (high, was, left)); });
+        }
+        all
+    };
+    let meets = |a: u32, b: u32, rise: i32| {
+        let aligned = |shift: i32| if shift < 0 { b >> -shift } else { b << shift };
+        let low = rise.div_euclid(4);
+        let hi = low + i32::from(rise.rem_euclid(4) != 0);
+        let near = |shift| (-31..32).contains(&shift) && a & aligned(shift) != 0;
+        near(low) || near(hi)
+    };
+    let a = columns(s, a);
+    let b = columns(beam, b);
+    let mut seated = false;
+    for ([x, y], (high, was, left)) in a {
+        for q in [[x - 1, y], [x + 1, y], [x, y - 1], [x, y + 1]] {
+            let Some(&(top, before, remains)) = b.get(&q) else { continue; };
+            if meets(left, remains, high - top) { return false; }
+            seated |= meets(was, before, high - top);
+        }
+    }
+    seated
 }
 
 impl World {
@@ -285,31 +334,33 @@ impl World {
         let Some(k) = self.beams_at(tile) else { return; };
         let f = &self.floor;
         let base = [tile as i32 % f.w, tile as i32 / f.w].map(|p| p * TILE);
-        let mut weakened = false;
         for s in self.building.beams[k].spars.iter_mut().filter(|s| !s.gone) {
             let from = s.from.larger(base[s.along]);
             let to = s.to.smaller(base[s.along] + TILE);
             let broad = s.broad();
             let cross = s.at - broad / 2;
             if from >= to || cross >= base[1 - s.along] + TILE || cross + broad <= base[1 - s.along] { continue; }
-            let section = |u| (cross..cross + broad).map(|v| {
-                let [x, y] = if s.along == 0 { [u, v] } else { [v, u] };
-                let (a, b) = (x.div_euclid(TILE), y.div_euclid(TILE));
-                if !f.inside(a, b) { return s.thick; }
-                let i = (b * f.w + a) as usize;
-                let top = Floor::roof_top_limit(f.walls.roof_top_cut(i), x, y);
-                let missing = Floor::paving_depth(f.walls.support_cut(i), x, y);
-                Beams::section_thick(s.thick, top, missing)
-            }).sum::<i32>();
+            let mut sections = vec![(0, 0); (to - from) as usize];
+            for (x, y) in s.tiles(from..to).filter(|&(x, y)| f.inside(x, y)) {
+                f.spar_columns(x, y, s, from..to, |p, was, left| {
+                    let section = &mut sections[(p[s.along] - from) as usize];
+                    section.0 += was.count_ones();
+                    section.1 += left.count_ones();
+                });
+            }
             let hit = s.from + s.cut;
-            let (at, left) = (from..to).map(|u| (u, section(u))).min_by_key(|&(u, left)| (left, (u - hit).abs())).unwrap();
-            let left = left as f32 / (broad * s.thick) as f32;
-            if left < s.left {
-                (s.left, s.cut) = (left, at - s.from);
-                weakened = true;
+            let weakest = (from..to).zip(sections).filter(|&(_, (was, _))| was != 0)
+                .min_by(|&(u, (was, left)), &(v, (had, remains))| {
+                    (left * had).cmp(&(remains * was)).then_with(|| (u - hit).abs().cmp(&(v - hit).abs()))
+                });
+            if let Some((u, (was, left))) = weakest {
+                let part = left as f32 / was as f32;
+                if part < s.left {
+                    (s.left, s.cut) = (part, u - s.from);
+                }
             }
         }
-        if weakened { self.beams_settle(k); }
+        self.beams_settle(k);
     }
 
     /// More lies on the roof over a tile than before.
@@ -360,8 +411,15 @@ impl World {
         let room = self.building.beams[k].room as i16;
         let laden: BTreeMap<usize, f32> = self.building.frames.iter().filter(|f| f.room == room).flat_map(|f| &f.bays).map(|b| (b.tile, b.laden())).collect();
         let b = &mut self.building.beams[k];
+        let mut gaps = BTreeSet::new();
+        for (i, s) in b.spars.iter().enumerate().filter(|(_, s)| !s.gone) {
+            for &(j, _) in &s.on {
+                let beam = &b.spars[j];
+                if !beam.gone && crossing_cut(&self.floor, s, beam) { gaps.insert((i, j)); }
+            }
+        }
         let standing: Vec<bool> = b.spars.iter().map(|s| !s.gone).collect();
-        let falls = b.settles_under(&|t| laden.get(&t).copied().unwrap_or(1.));
+        let falls = b.settles_at(&|t| laden.get(&t).copied().unwrap_or(1.), &|i, j| !gaps.contains(&(i, j)));
         self.release_spars(k, standing, true);
         for t in falls { self.bay_unheld(t); }
     }
@@ -520,6 +578,59 @@ mod tests {
     use crate::masonry::SUPPORT_DEPTH;
     use crate::tuning::EYE_H;
     use gem_matter::{GRAIN, same::Same};
+
+    #[test]
+    fn a_joist_can_lose_its_crossing_while_the_beam_still_stands() {
+        let (mut w, b, j, k) = (0..60).find_map(|seed| {
+            let f = Floor::generate(seed, seed % 3 + 1, Default::default());
+            for room in (0..f.rooms.len()).filter(|&r| f.roof_way(r) == crate::paving::Way::Joists) {
+                let b = Beams::of(&f, room);
+                for (j, s) in b.spars.iter().enumerate().filter(|(_, s)| !s.bears.is_empty()) {
+                    for &(k, _) in &s.on {
+                        if b.share_at(j, &|_| 1., &|i, q| (i, q) != (j, k)) > 1. {
+                            let mut w = World::lab_on(f);
+                            w.mobs.clear();
+                            return Some((w, b, j, k));
+                        }
+                    }
+                }
+            }
+            None
+        }).expect("a generated joist that needs one crossing");
+        let (s, beam) = (&b.spars[j], &b.spars[k]);
+        let across = beam.across();
+        let run = s.across();
+        let lab = (w.floor.seed, w.floor.depth, b.room);
+        let edge = |w: &World| {
+            beam.tiles(run.clone()).filter(|&(x, y)| w.floor.inside(x, y)).map(|(x, y)| {
+                let grains: Vec<_> = w.floor.spar_grains_in(x, y, beam, run.clone()).into_iter()
+                    .filter(|p| [across.start, across.end - 1].contains(&p[s.along])).collect();
+                ((y * w.floor.w + x) as usize, grains)
+            }).filter(|(_, grains)| !grains.is_empty()).collect::<Vec<_>>()
+        };
+        let cut = |w: &mut World, here: Vec<(usize, Vec<[i32; 3]>)>| {
+            for (i, grains) in &here {
+                w.floor.walls.support_remove(*i, grains);
+                w.bearer_falls(*i, beam.of, grains);
+            }
+            assert!(!here.is_empty(), "no beam edge at {lab:?}");
+            for (i, _) in here { w.beams_notched(i); }
+        };
+        let (i, grains) = edge(&w).into_iter().next().expect("a seat with material");
+        cut(&mut w, vec![(i, vec![grains[0]])]);
+        assert!(!crossing_cut(&w.floor, s, beam), "the rest of the seat carries the joist at {lab:?}");
+        assert!(!w.building.beams[0].spars[j].gone);
+        let mut reloaded = World::resume(&w.save_exact()).expect("generated crossing resumes");
+        for w in [&mut w, &mut reloaded] {
+            cut(w, edge(w));
+            let spans = &w.building.beams[0].spars;
+            assert!(crossing_cut(&w.floor, s, beam), "both sides cut at {lab:?}");
+            assert!(spans[j].gone, "the intact joist lost its seat at {lab:?}");
+            assert!(!spans[k].gone, "the supporting beam still holds its own weight at {lab:?}");
+            assert_eq!(spans[j].left, 1., "the removed wood belonged to the carrier");
+        }
+        assert_eq!(w.building.beams, reloaded.building.beams);
+    }
 
     fn stub_point(f: &Floor, p: [i32; 3]) -> [f32; 3] {
         let [x, y, z] = p.map(|a| (a as f32 + 0.5) * GRAIN);

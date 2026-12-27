@@ -301,32 +301,42 @@ impl Floor {
     }
 
     pub(crate) fn spar_grains_in(&self, x: i32, y: i32, s: &crate::beams::Spar, run: std::ops::Range<i32>) -> Vec<[i32; 3]> {
+        let mut released = vec![];
+        self.spar_columns(x, y, s, run, |[u, v], _, left| {
+            for z in (-s.thick).larger(-crate::masonry::SUPPORT_DEPTH)..0 {
+                if left & (1 << (-z - 1)) != 0 { released.push([u, v, z]); }
+            }
+        });
+        released
+    }
+
+    /// What each column owned when laid and what is left there now.
+    pub(crate) fn spar_columns(&self, x: i32, y: i32, s: &crate::beams::Spar, run: std::ops::Range<i32>, mut column: impl FnMut([i32; 2], u32, u32)) {
         use crate::masonry::SUPPORT_DEPTH;
         let mut paver = Paver::new(self);
         paver.bearers = true;
         let mut pieces = paver.tile(x, y, true);
-        if !pieces.iter().any(|p| p.belongs_to(s)) { return vec![]; }
+        if !pieces.iter().any(|p| p.belongs_to(s)) { return; }
         pieces.sort_by_key(|p| (p.from[2], p.id));
         let tile = (y * self.w + x) as usize;
         let top = self.walls.roof_top_cut(tile);
         let gone = self.walls.support_cut(tile);
-        let mut released = vec![];
         let mut bounds = [s.across(), s.across()];
         bounds[s.along] = run;
         let xs = bounds[0].start.larger(x * TILE)..bounds[0].end.smaller((x + 1) * TILE);
         let ys = bounds[1].start.larger(y * TILE)..bounds[1].end.smaller((y + 1) * TILE);
         for u in xs { for v in ys.clone() {
             let from = (-s.thick).larger(-SUPPORT_DEPTH);
-            let to = Self::roof_top_limit(top, u, v).smaller(0);
-            let mask = Self::paving_depth(gone, u, v);
-            for z in from..to {
-                let p = [u, v, z];
-                if mask & (1 << (-z - 1)) == 0
-                    && pieces.iter().find(|b| b.holds_grain(p)).is_some_and(|b| b.belongs_to(s))
-                { released.push(p); }
+            let upper = Self::roof_top_limit(top, u, v).clamp(from, 0);
+            let mask = Self::paving_depth(gone, u, v) as u32 | ((1 << -upper) - 1);
+            let mut original = 0;
+            for z in from..0 {
+                if pieces.iter().find(|b| b.holds_grain([u, v, z])).is_some_and(|b| b.belongs_to(s)) {
+                    original |= 1 << (-z - 1);
+                }
             }
+            if original != 0 { column([u, v], original, original & !mask); }
         } }
-        released
     }
 
     /// What can detach from the flat roof above this tile. The spars underneath have their own supports.
