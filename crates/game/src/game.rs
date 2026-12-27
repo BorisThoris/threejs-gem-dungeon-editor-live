@@ -29,6 +29,7 @@ pub enum Ask { Exit, Settings, Sound(u8), Deed(Deed), /// Of the runs of two mac
     Score { day: u32, gems: i32, tape: String }, /// Go down into it: only the shell knows what day it is.
     Today, /// Into the lab with something a stranger made.
     Visit(usize), /// Of the party, for whoever knows the way to friends.
+    Market(gem_ui::market::MarketAction),
     Party(gem_ui::Party), /// Something for whoever is at the keyboard to copy.
     Print(String) }
 
@@ -76,6 +77,7 @@ pub struct Game {
 impl Game {
     pub fn new(atlas: &gem_art::Atlas, store: Store) -> Game { Self::from_ui(Ui::new(atlas), store) }
     fn from_ui(mut ui: Ui, store: Store) -> Game {
+        ui.channel.memento = store.get("courtyard-memento").trim().chars().take(78).collect();
         let saved = store.get("settings");
         let mut settings = settings_from(&saved);
         // Somebody who has asked their machine to hold still has asked us too.
@@ -555,6 +557,7 @@ impl Game {
             (Action::Told(line), _) => if !self.lab { self.records.learnt.told.push(line); self.store.put("records", &self.records.to_text()); },
             (Action::Sound(n), _) => self.asks.push(Ask::Sound(n)),
             (Action::Party(p), _) => self.asks.push(Ask::Party(p)),
+            (Action::Market(a), _) => self.asks.push(Ask::Market(a)),
             (Action::Today, _) => self.asks.push(Ask::Today),
             (Action::Visit(n), _) => self.asks.push(Ask::Visit(n)),
             (Action::Which { here }, _) => self.asks.push(Ask::Which { here }),
@@ -662,7 +665,7 @@ fn between(a: &Action) -> Option<Between> {
         Action::Work(Work::Heat) => Between::Heat,
         // It is one step's intent like any other, and on the tape as that.
         Action::WearPack | Action::Toss(_) | Action::Bench(_) | Action::Practice => return None,
-        Action::Start { .. } | Action::Resume | Action::Pause(_) | Action::Quit | Action::Exit | Action::ClearRecords | Action::SettingsChanged | Action::Told(_) | Action::Sound(_) | Action::Which { .. } | Action::Today | Action::Visit(_) | Action::Party(_) => return None,
+        Action::Start { .. } | Action::Resume | Action::Pause(_) | Action::Quit | Action::Exit | Action::ClearRecords | Action::SettingsChanged | Action::Told(_) | Action::Sound(_) | Action::Which { .. } | Action::Today | Action::Visit(_) | Action::Party(_) | Action::Market(_) => return None,
     })
 }
 

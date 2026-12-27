@@ -15,6 +15,8 @@ use std::sync::mpsc::{Receiver, Sender, channel};
 use steamworks as s;
 use steamworks::CallbackResult as Heard;
 
+mod market;
+
 pub struct Steam {
     client: s::Client, me: Who, lobby: Option<s::LobbyId>, /// Answers to what was asked, which come in the middle of `turn`.
     send: Sender<(u32, Answer)>, answers: Receiver<(u32, Answer)>, /// Goes up with every wish for a lobby, or for none: an answer to an older one is not wanted any more.
@@ -24,6 +26,7 @@ pub struct Steam {
     refused: Option<Why>, /// Tapes on their way, and since when.
     coming: Vec<(TapeId, std::time::Instant)>,
     courts: Vec<gem_ui::Rune>, finds_courts: bool,
+    market: market::Client,
 }
 enum Answer { Opened(Result<s::LobbyId, s::SteamError>), Entered(Result<s::LobbyId, ()>), Courts(Vec<s::LobbyId>),
     /// A board was found, for writing on it or for reading.
@@ -45,7 +48,7 @@ impl Steam {
         client.input().init(true);
         let (send, answers) = channel();
         let me = who(client.user().steam_id());
-        Some(Steam { client, me, lobby: None, send, answers, wish: 0, owed: asked.map(|j| Told::Asked(j, None)).into_iter().collect(), host: me, doing: None, deeds: vec![], counts: vec![], writing: false, refused: None, coming: vec![], courts: vec![], finds_courts: false })
+        Some(Steam { client, me, lobby: None, send, answers, wish: 0, owed: asked.map(|j| Told::Asked(j, None)).into_iter().collect(), host: me, doing: None, deeds: vec![], counts: vec![], writing: false, refused: None, coming: vec![], courts: vec![], finds_courts: false, market: market::Client::new() })
     }
     /// For the line between the players, which has calls of its own. `turn` is what runs them: nobody else may.
     pub fn client(&self) -> s::Client { self.client.clone() }
@@ -120,6 +123,9 @@ impl Steam {
 }
 
 impl Platform for Steam {
+    fn market_do(&mut self, action: gem_ui::market::MarketAction) { self.market.start(&self.client, action); }
+    fn market_view(&self) -> Option<&gem_ui::market::Market> { Some(self.market.view()) }
+
     fn turn(&mut self) -> Vec<Told> {
         let mut told = std::mem::take(&mut self.owed);
         self.client.input().run_frame();
@@ -134,6 +140,7 @@ impl Platform for Steam {
         }; } }
         while let Ok((wish, a)) = self.answers.try_recv() { self.answer(wish, a, &mut told); }
         for c in heard { match c {
+            Heard::TicketForWebApiResponse(ticket) => self.market.ticket(&self.client, ticket),
             Heard::GameLobbyJoinRequested(j) => told.push(Told::Asked(Join::Lobby(LobbyId(j.lobby_steam_id.raw())), Some(who(j.friend_steam_id)))),
             Heard::GameRichPresenceJoinRequested(s::GameRichPresenceJoinRequested { friend_steam_id: by, connect }) => if let Some(j) = join_in(&connect.split(' ').map(String::from).collect::<Vec<_>>()) { told.push(Told::Asked(j, Some(who(by)).filter(|w| w.0 != 0))); },
             Heard::LobbyChatUpdate(u) if Some(u.lobby) == self.lobby && who(u.user_changed) != self.me => {
@@ -144,6 +151,7 @@ impl Platform for Steam {
             Heard::GamepadTextInputDismissed(d) if self.writing => { self.writing = false; told.push(Told::Typed(self.client.utils().get_entered_gamepad_text_input(&d))); }
             _ => {}
         } }
+        self.market.turn(&self.client);
         if let Some(l) = self.lobby {
             let host = who(self.client.matchmaking().lobby_owner(l));
             if host != self.host && host.0 != 0 { self.host = host; told.push(Told::Host(host)); }
@@ -293,5 +301,9 @@ impl Platform for Steam {
         self.writing = self.client.utils().show_gamepad_text_input(s::GamepadTextInputMode::Normal, s::GamepadTextInputLineMode::SingleLine, &clean(what), most, Some(&clean(now)), |_| {});
         self.writing
     }
+}
+
+impl Drop for Steam {
+    fn drop(&mut self) { self.market.cancel_ticket(&self.client); }
 }
 impl Drop for Steam { fn drop(&mut self) { self.leave(); self.client.friends().clear_rich_presence(); } }

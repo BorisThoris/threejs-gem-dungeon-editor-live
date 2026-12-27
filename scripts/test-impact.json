@@ -1,4 +1,8 @@
 {
+  "courtyard-inn": {
+    "paths": ["crates/core/src/courtyard_ward.rs", "crates/core/src/frame.rs", "crates/core/src/support.rs", "crates/core/src/picks.rs", "crates/core/src/whole.rs", "crates/core/src/sky.rs", "crates/core/src/snow.rs", "crates/core/src/roofs.rs"],
+    "checks": ["yard/the_inn_shelters_the_tally_and_keeps_the_crossing_clear", "yard/an_old_courtyard_gains_the_inn_after_its_own_things"]
+  },
   "courtyard-barter": {
     "paths": ["crates/core/src/barter.rs", "crates/core/src/share.rs", "crates/core/src/party/whole.rs"],
     "checks": ["yard/the_two_handfuls_move_once_in_the_trade_the_recipient_reads", "yard/a_full_pouch_a_closed_visit_or_a_late_answer_leaves_both_handfuls_where_they_were"]

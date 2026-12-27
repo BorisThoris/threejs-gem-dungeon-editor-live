@@ -19,6 +19,7 @@ mod hud;
 mod ground_pack;
 mod locker;
 mod barter;
+pub mod market;
 pub use ground_pack::{SET_DOWN, PUT_ON};
 mod icons;
 mod inspect;
@@ -208,6 +209,7 @@ pub enum Action {
     Today, /// Into the lab, to see that one of what others have made.
     Visit(usize), /// Of the page for playing with friends.
     Party(Party),
+    Market(market::MarketAction),
     /// From the belt into an open satchel on the floor, or back.
     Pack(usize, usize, usize, Item), WearPack, ChooseFind(Weapon, u32), Share(gem_core::share::Share), Locker(gem_core::locker::Locker), ToLocker, Strap(Weapon), LayArm(Weapon),
 }

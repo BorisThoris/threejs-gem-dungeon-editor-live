@@ -57,6 +57,74 @@ fn the_courtyard_ward_keeps_out_kicks_fire_spills_and_fumes() {
     assert!(LANDING_PADS.into_iter().all(|(x, y)| w.floor.courtyard_ward(x, y) && w.floor.tile(x, y).open()));
 }
 
+#[test]
+fn the_inn_shelters_the_tally_and_keeps_the_crossing_clear() {
+    use gem_core::barter::BARTER_COUNTER;
+    use gem_core::courtyard_ward::{COURTYARD_SOCKET, INN_HEARTH, LANDING_PADS};
+    let mut w = World::above(7, Delver::Courier);
+    let at = |w: &World, p: (f32, f32)| w.floor.idx(p.0, p.1);
+    let clear = |w: &World, p: (f32, f32)| w.floor.flags[at(w, p)] & SOLID == 0;
+    let path = w.floor.steps(w.floor.start);
+    assert!(w.floor.courtyard_ward(BARTER_COUNTER.0, BARTER_COUNTER.1) && !w.floor.under_sky(BARTER_COUNTER.0, BARTER_COUNTER.1));
+    assert_ne!(path[at(&w, BARTER_COUNTER)], u16::MAX, "the way to the tally stone is open");
+    for p in std::iter::once(COURTYARD_SOCKET).chain(LANDING_PADS) {
+        assert!(clear(&w, p) && w.floor.under_sky(p.0, p.1));
+        assert_ne!(path[at(&w, p)], u16::MAX);
+    }
+    assert!(w.floor.things.iter().filter(|t| t.kind == ThingKind::Bench && w.floor.courtyard_ward(t.x, t.y)).count() == 2);
+    assert!(w.joins_courtyard(1, Delver::Courier));
+    w.lab_stand(61.5, 50.3);
+    w.by(1, |w| w.lab_stand(60.5, 50.5));
+    let north = Some(-std::f32::consts::FRAC_PI_2);
+    w.step_party(&[Input { aim: north, use_: true, ..Default::default() }, Input::default()]);
+    assert!(w.notice.contains("One delver is under this roof with you."), "the lit hearth tells the company where to settle: {}", w.notice);
+    assert!(w.lights.iter().any(|l| (l.x, l.y) == INN_HEARTH && l.kind == LightKind::Brazier));
+    let roof = w.floor.ceil[at(&w, BARTER_COUNTER)];
+    let outside = (57.5, 50.5);
+    w.lab_bomb(outside.0, outside.1);
+    for _ in 0..50 { w.step_party(&[Input::default(); 2]); }
+    assert!(w.events.iter().any(|e| e.kind == Ev::Boom), "a blast goes off beyond the ward");
+    assert_eq!(w.floor.ceil[at(&w, BARTER_COUNTER)], roof);
+    assert!(w.floor.things.iter().any(|t| t.kind == ThingKind::Brazier && (t.x, t.y) == INN_HEARTH && t.on && !t.gone));
+    w.audit().expect("the inn keeps its matter");
+}
+
+#[test]
+fn an_old_courtyard_gains_the_inn_after_its_own_things() {
+    use gem_core::courtyard_ward::{INN_BOUNDS, INN_HEARTH};
+    let mut w = World::above(7, Delver::Courier);
+    assert!(w.joins_courtyard(1, Delver::Courier));
+    let first = w.floor.things.iter().position(|t| t.kind == ThingKind::Brazier && (t.x, t.y) == INN_HEARTH).expect("a new courtyard has its inn");
+    let last = w.floor.things.len();
+    assert_eq!(last - first, 9, "the inn is the last thing added to a fresh courtyard");
+    w.floor.things.truncate(first);
+    let ((west, north), (east, south)) = INN_BOUNDS;
+    for y in north..south { for x in west..east {
+        let at = w.floor.idx(x as f32, y as f32);
+        w.floor.ceil[at] = SKY;
+        w.floor.over[at] = 0.;
+    } }
+    // The snow and leaves in the old save have only seen the things that stood there at the time.
+    w.lab_land_again();
+    w.lab_year(0.);
+    w.lab_snow(0., 0.15, 0.15);
+    let snowfall = w.snow.all;
+    // A previous save could have had a player standing where a table has since been put.
+    w.lab_stand(61.5, 50.5);
+    let old = w.floor.things.iter().map(|t| (t.id, t.kind, t.x, t.y)).collect::<Vec<_>>();
+    let mut w = World::party_unpack(&w.party_pack()).unwrap_or_else(|| panic!("the old courtyard must still open: {}", w.save_why_not()));
+    for (t, id) in w.floor.things.iter().zip(old) { assert_eq!((t.id, t.kind, t.x, t.y), id); }
+    assert_eq!(w.floor.things.len(), last);
+    assert_eq!((w.player.x, w.player.y), (61.5, 50.5));
+    let feet = w.floor.idx(w.player.x, w.player.y);
+    assert_eq!(w.floor.flags[feet] & SOLID, 0);
+    assert!(!w.floor.under_sky(61.5, 50.5) && !w.sky.over(feet));
+    assert_eq!(w.snow.all, snowfall, "putting up a roof keeps the snow already on the ground");
+    w.step_party(&[Input::default(); 2]);
+    let again = World::party_unpack(&w.party_pack()).expect("read it a second time");
+    assert_eq!(again.floor.things.len(), last, "the inn is only put up once");
+}
+
 /// Two delvers with different handfuls, on the stones within the ward.
 fn at_barter() -> World {
     let mut w = World::above(7, Delver::Courier);

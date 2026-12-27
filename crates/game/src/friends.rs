@@ -92,7 +92,8 @@ impl Friends {
                     let Some(line) = desk.place.line(desk.guests.clone()) else { self.failed(desk, g, NO_LINE); continue; };
                     let who = me(desk.place.name(desk.place.me()).as_str(), key(g));
                     self.led = Some(to);
-                    g.crosses(who, line, relay::peer(to), courtyard.as_deref() == Some("knock"));
+                    let name = desk.place.name(crate::platform::Who(to));
+                    g.crosses(who, line, relay::peer(to), courtyard.as_deref() == Some("knock"), name);
                 } else if self.from_sign {
                     self.failed(desk, g, "They started a party at the title screen.");
                 } else {

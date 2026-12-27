@@ -25,7 +25,7 @@ pub(super) struct LeftCourtyard {
 
 pub struct Together { pub session: Session<Table>, line: Box<dyn Line>, table: Option<Table>, now: f64, owed: f32, /// How often the world has been another all of a sudden.
     mends: u32, /// The others know how much of a wound this player wants to feel.
-    bites: bool, courtyard_owner: bool, crossed_at: [u32; SEATS], /// Who plays here when nobody does: one that waits for the others.
+    bites: bool, courtyard_owner: bool, crossed_at: [u32; SEATS], host_label: Option<String>, /// Who plays here when nobody does: one that waits for the others.
     bot: Option<Fellow> }
 impl Together {
     /// The last sum of the whole dungeon, and after which step.
@@ -40,7 +40,7 @@ impl Game {
         who.delver = self.records.last_delver.unwrap_or_default();
         let mut session = match host { None => Session::host(who), Some(to) => Session::guest(who, to) };
         session.opens = Opens::Always;
-        self.party = Some(Box::new(Together { session, line, table: None, now: 0., owed: 0., mends: 0, bites: false, courtyard_owner: false, crossed_at: [0; SEATS], bot: None }));
+        self.party = Some(Box::new(Together { session, line, table: None, now: 0., owed: 0., mends: 0, bites: false, courtyard_owner: false, crossed_at: [0; SEATS], host_label: None, bot: None }));
         self.ui.friends.note.clear();
     }
     pub fn opens_courtyard(&mut self, mut who: Me, line: Box<dyn Line>, policy: Opens) -> bool {
@@ -50,12 +50,12 @@ impl Game {
         who.delver = world.delver;
         let mut session = Session::host(who);
         session.opens = policy;
-        self.party = Some(Box::new(Together { session, line, table: Some(Table::from_courtyard(world)), now: 0., owed: 0., mends: 0, bites: false, courtyard_owner: true, crossed_at: [0; SEATS], bot: None }));
+        self.party = Some(Box::new(Together { session, line, table: Some(Table::from_courtyard(world)), now: 0., owed: 0., mends: 0, bites: false, courtyard_owner: true, crossed_at: [0; SEATS], host_label: None, bot: None }));
         self.pending = Input::default();
         true
     }
 
-    pub fn crosses(&mut self, mut who: Me, line: Box<dyn Line>, host: Peer, knock: bool) {
+    pub fn crosses(&mut self, mut who: Me, line: Box<dyn Line>, host: Peer, knock: bool, host_label: String) {
         self.leave();
         self.crossing_home = self.world.take().map(|world| LeftCourtyard {
             world, view: self.view, paused: self.paused, over: self.over, day: self.day, dives: self.dives, taken: self.taken,
@@ -64,7 +64,7 @@ impl Game {
         who.delver = self.records.last_delver.unwrap_or_default();
         let mut session = if knock { Session::courtyard_guest(who, host) } else { Session::guest(who, host) };
         session.opens = Opens::Never;
-        self.party = Some(Box::new(Together { session, line, table: None, now: 0., owed: 0., mends: 0, bites: false, courtyard_owner: false, crossed_at: [0; SEATS], bot: None }));
+        self.party = Some(Box::new(Together { session, line, table: None, now: 0., owed: 0., mends: 0, bites: false, courtyard_owner: false, crossed_at: [0; SEATS], host_label: Some(host_label), bot: None }));
         self.pending = Input::default();
     }
 
@@ -168,10 +168,11 @@ impl Game {
         }
         p.now += dt as f64 * 1000.;
         p.owed = (p.owed + dt * p.session.pace()).min(BEHIND.max(dt));
-        let (mut moved, mut still, mut given) = (false, true, false);
+        let (mut moved, mut still, mut given, mut returned) = (false, true, false, false);
         while p.owed >= DT {
             p.owed -= DT;
             let was = self.world.as_ref().map(|w| (w.floor.which(), w.time, matches!(w.phase, Phase::Won | Phase::Lost)));
+            let was_below = self.world.as_ref().is_some_and(|w| !w.is_above());
             if let Some(w) = &self.world {
                 if self.bot.is_some() { self.pending = p.bot.get_or_insert_with(|| Fellow::new(true)).play(w); }
                 let bites = self.settings.wounds;
@@ -197,11 +198,17 @@ impl Game {
             // It is another floor to whoever has drawn the last one, however alike they are.
             if went.anew || anew { for _ in 0..p.mends { w.floor.made_anew(); } }
             let there = w.floor.place;
+            returned |= p.courtyard_owner && was_below && w.on_courtyard();
             let crossed = self.ui.channel.crossing && p.session.plays() && !w.left(p.session.seat());
             if crossed {
                 self.ui.channel.crossing = false;
                 self.ui.channel.waiting = false;
                 self.ui.shut_channel();
+                if let Some(name) = p.host_label.take() {
+                    let note = if name.is_empty() { "The keeper remembers your last crossing.".into() } else { format!("Last visit · {name}'s courtyard") };
+                    self.store.put("courtyard-memento", &note);
+                    self.ui.channel.memento = note;
+                }
                 self.arrives();
             } else if (was.is_none() && !p.courtyard_owner && !self.ui.channel.crossing) || anew { self.arrives(); }
             else if was.is_some_and(|w| w.0.place != there) { self.view = View { yaw: w.player.face, pitch: 0. }; }
@@ -224,6 +231,7 @@ impl Game {
         }
         let out = self.party_tells(&mut p);
         self.party = Some(p);
+        if returned { self.write_courtyard(); }
         if moved && let Some(w) = &self.world {
             if let Some(e) = &mut self.ears { e.step(w); self.events.extend(voiced(e)); }
             if self.records.learnt.watch(w) | self.records.odd.watch(w) { self.store.put("records", &self.records.to_text()); }

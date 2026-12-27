@@ -47,6 +47,10 @@ crate::pack::pack!(Roofs { all, tiles } anew { rev: 0 });
 impl Roofs {
     pub(crate) fn none(rev: u32) -> Roofs { Roofs { rev, ..Default::default() } }
     pub(crate) fn sane(&self, tiles: usize) -> bool { self.all.iter().all(|r| (r.tile as usize) < tiles) && self.all.is_sorted_by(|a, b| a.tile < b.tile) && self.tiles.iter().all(|t| (*t as usize) < tiles) }
+    pub(crate) fn shelters(&mut self, tile: usize) {
+        let tile = tile as u32;
+        if let Err(k) = self.tiles.binary_search(&tile) { self.tiles.insert(k, tile); }
+    }
     pub fn at(&self, tile: usize) -> Option<&Roof> { self.all.binary_search_by_key(&(tile as u32), |r| r.tile).ok().map(|k| &self.all[k]) }
     fn put(&mut self, r: Roof) {
         match (self.all.binary_search_by_key(&r.tile, |r| r.tile), r.bare()) {

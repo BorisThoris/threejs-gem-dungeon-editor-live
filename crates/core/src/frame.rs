@@ -84,7 +84,7 @@ impl Frame {
         let mut at = vec![NONE; f.tiles.len()];
         let mut bays: Vec<Bay> = vec![];
         for i in 0..f.tiles.len() {
-            if f.room_at[i] != room || !f.tiles[i].open() || f.door_at[i] >= 0 || f.ceil[i] >= crate::land::SKY { continue; }
+            if f.room_at[i] != room || !f.tiles[i].open() || f.door_at[i] >= 0 || f.ceil[i] >= crate::land::SKY || f.courtyard_ward_tile(i) { continue; }
             at[i] = bays.len() as u32;
             bays.push(Bay { tile: i, near: [NONE; 4], joins: [JOINT; 4], heft: BAY, laid: [0; Lies::KINDS], bends: 0, bears: BAY, shaken: 0., over: 0., gone: fallen.contains(&i) });
         }

@@ -1150,3 +1150,31 @@ fn the_belt_can_be_emptied_into_an_open_satchel_on_the_ground() {
     acts.retain(|a| !matches!(a, Action::Sound(_)));
     assert_eq!(acts, vec![Action::Toss(0), Action::Pause(false)]);
 }
+
+#[test]
+fn the_tally_board_confirms_the_terms_that_were_read() {
+    use crate::{market::{Lot, MarketAction, Order, Terms}, ui::Screen};
+    let (atlas, _) = stage::atlas();
+    let mut ui = Ui::new(&atlas);
+    let sc = scene("pause");
+    let mut settings = sc.settings.clone();
+    let mut out = UiFrame::default();
+    let c = ctx(&sc, 640., 360.);
+    let terms = Terms {
+        version: 1, kind: "wanted".into(),
+        give: Lot { material: "wood".into(), grains: 15 },
+        want: Lot { material: "iron".into(), grains: 12 },
+    };
+    ui.market.available = true;
+    ui.market.orders.push(Order { id: "one".into(), mine: false, terms: terms.clone() });
+    ui.frame(&c, &mut settings, &mut out);
+    ui.open(Screen::Market);
+    ui.frame(&c, &mut settings, &mut out);
+    ui.nav.focus = 70;
+    let c = Ctx { press: Press { accept: true, ..Default::default() }, ..c };
+    assert!(ui.frame(&c, &mut settings, &mut out).iter().all(|a| !matches!(a, Action::Market(_))));
+    ui.market.orders[0].terms.version = 2;
+    ui.market.orders[0].terms.want.grains = 20;
+    ui.nav.focus = 87;
+    assert!(ui.frame(&c, &mut settings, &mut out).contains(&Action::Market(MarketAction::Claim { id: "one".into(), terms })));
+}

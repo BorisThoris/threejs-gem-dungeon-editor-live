@@ -33,6 +33,7 @@ pub struct Channel {
     pub watch: Vec<u64>,
     pub runes: Vec<Rune>,
     pub note: String,
+    pub memento: String,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -86,8 +87,10 @@ impl Ui {
             let cell = ((span - 12.) / 2.).floor();
             let left = (ctx.w - span) / 2.;
             let top = ctx.h * 0.20;
-            let bh = self.thumb(ctx, 19.);
-            let signs: Vec<_> = c.runes.iter().filter(|r| r.knock == c.public).take(if c.knocks.is_empty() { 6 } else { 4 }).collect();
+            let (rows, height) = if c.knocks.is_empty() { (6, 0.48) } else { (4, 0.31) };
+            let limit = if c.list { (ctx.h * height / rows as f32).floor() - 2. } else { 34. };
+            let bh = self.thumb(ctx, 19.).min(limit);
+            let signs: Vec<_> = c.runes.iter().filter(|r| r.knock == c.public).take(rows).collect();
             for (i, rune) in signs.iter().enumerate() {
                 let x = if c.list { left } else { left + (i % 2) as f32 * (cell + 12.) };
                 let y = top + if c.list { i as f32 * (bh + 2.) } else { (i / 2) as f32 * (bh + 15.) };
@@ -125,8 +128,9 @@ impl Ui {
                 if c.can_dismiss && self.button(pen, 9, r(left + cell + 12., y + bh + 3., cell, bh), "Send guests home", true) { acts.push(Action::Party(Party::SendVisitorsHome)); }
             }
         }
-        if !c.note.is_empty() {
-            pen.para(r(18., ctx.h * 0.84, ctx.w - 36., 26.), Al::Mid, &c.note, PALE, On::Shade);
+        let note = if c.note.is_empty() && c.can_visit { &c.memento } else { &c.note };
+        if !note.is_empty() {
+            pen.para(r(18., ctx.h * 0.87, ctx.w - 36., 26.), Al::Mid, note, PALE, On::Shade);
         }
         if self.footer(ctx, pen, "Choose", if c.crossing { "Cancel" } else { "Back" }) {
             acts.push(Action::Party(Party::ShutChannel));
@@ -162,9 +166,9 @@ fn undercroft(pen: &mut Pen, full: R, age: f32) {
     for i in 0..28 {
         let q = i as f32 / 28.;
         let y = shore * q;
-        let edge = (0.25 - 0.20 * q.sqrt()) * full.w;
+        let edge = ((0.25 - 0.20 * q.sqrt()) * full.w).round();
         let stone = if i % 4 == 0 { [14, 25, 32, 255] } else { [17, 26, 34, 255] };
-        let h = shore / 28. + 1.;
+        let h = (shore / 28.).ceil() + 1.;
         pen.rect(r(0., y, edge, h), stone);
         pen.rect(r(full.w - edge, y, edge, h), stone);
         pen.rect(r(edge - 2., y, 2., h), [34, 52, 50, 255]);
@@ -173,11 +177,11 @@ fn undercroft(pen: &mut Pen, full: R, age: f32) {
     for i in 0..16 {
         let at = i as f32 / 16.;
         let y = shore + (full.h - shore) * at * at;
-        let width = full.w * (0.12 + at * 0.88);
+        let width = (full.w * (0.12 + at * 0.88)).round();
         let x = (full.w - width) / 2.;
         pen.rect(r(x, y, width, 1.), [28, 54, 60, 255]);
         let glow = (age * 0.7 + i as f32).sin() * 0.15 + 0.25;
-        pen.rect(r(x + width * 0.31, y, width * 0.38, 1.), fade(TEAL, glow * (1. - at)));
+        pen.rect(r(x + width * 0.31, y, (width * 0.38).round(), 1.), fade(TEAL, glow * (1. - at)));
     }
 }
 

@@ -73,6 +73,7 @@ impl World {
         let (top, open) = (self.floor.ceil[i], self.floor.ceil[i] >= crate::land::SKY || self.building.fallen.contains(&i));
         if open { return false; }
         if top - eye > OVERHEAD || (top - eye).hypotenuse(far) > reach + OVERHEAD / 2. { if up > 1.5 { self.say("The roof is out of reach."); } return false; }
+        if self.floor.courtyard_ward(tx, ty) { self.say("The ward holds the roof."); return true; }
         // What hangs under the slabs is met first.
         let beam = self.beam_over(tx, ty).map(|b| b.0);
         let of = beam.unwrap_or(self.floor.faced(i));

@@ -36,6 +36,15 @@ impl Ui {
         } else {
             self.barter_draft(w, pen, room, height, acts);
         }
+        let close = if self.market.available {
+            let (ledger, close) = columns(close);
+            if self.button(pen, 91, ledger, "Tally Board", true) {
+                self.book = Default::default();
+                self.open(Screen::Market);
+                acts.push(Action::Market(crate::market::MarketAction::Refresh));
+            }
+            close
+        } else { close };
         if self.button(pen, 90, close, "Leave the stone", true) || ctx.press.back || ctx.press.inventory { self.leave(acts); }
         self.end_window(pen);
     }
@@ -94,7 +103,7 @@ impl Ui {
         self.barter = draft;
     }
 
-    fn barter_stack(&mut self, pen: &mut Pen, mut room: R, height: f32, id: u32, title: &str, stocks: &[(Stuff, u16)], chosen: &mut Option<Stack>) {
+    pub(crate) fn barter_stack(&mut self, pen: &mut Pen, mut room: R, height: f32, id: u32, title: &str, stocks: &[(Stuff, u16)], chosen: &mut Option<Stack>) {
         pen.line(room.top(13.), Al::Mid, title, GOLD, On::Shade);
         let mut at = chosen.and_then(|s| stocks.iter().position(|o| o.0 == s.stuff)).unwrap_or(0);
         let Some(&(stuff, limit)) = stocks.get(at) else {
@@ -123,7 +132,7 @@ fn stocks(giver: &Store, receiver: &Store, except: Option<Stuff>) -> Vec<(Stuff,
 }
 fn delver(w: &World, k: usize) -> String { format!("{} · {}", w.who(k).info().name, k + 1) }
 fn count(acts: &mut Vec<Action>, a: Barter) { acts.push(Action::Share(Share::Barter(a))); }
-fn columns(row: R) -> (R, R) {
+pub(crate) fn columns(row: R) -> (R, R) {
     let wide = ((row.w - 8.) / 2.).floor();
     (r(row.x, row.y, wide, row.h), r(row.x + wide + 8., row.y, wide, row.h))
 }

@@ -186,7 +186,7 @@ impl App {
             Ask::Settings => {}
             Ask::Print(t) => log(t),
             // The desk reads the records, where what was done without anybody listening stands as well.
-            Ask::Deed(_) | Ask::Which { .. } | Ask::Score { .. } | Ask::Today | Ask::Visit(_) | Ask::Party(_) => {}
+            Ask::Deed(_) | Ask::Which { .. } | Ask::Score { .. } | Ask::Today | Ask::Visit(_) | Ask::Party(_) | Ask::Market(_) => {}
         } }
         #[cfg(not(target_arch = "wasm32"))]
         {
@@ -196,6 +196,10 @@ impl App {
             let told = self.desk.frame(dt, g);
             let n = g.asks.len();
             self.friends.frame(&told, &mut self.desk, g);
+            for a in &g.asks {
+                if let Ask::Market(action) = a { self.desk.place.market_do(action.clone()); }
+            }
+            if let Some(market) = self.desk.place.market_view().filter(|m| **m != g.ui.market) { g.ui.market.clone_from(market); }
             // What has been said by now is written down; this is what they have to say.
             for a in &g.asks[n..] { if let Ask::Print(t) = a { log(t); } }
             // Nor to a window of the shop's own that comes up over the game.

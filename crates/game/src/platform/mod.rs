@@ -79,6 +79,9 @@ pub trait Platform {
     fn can_invite(&self) -> bool;
     fn invite(&mut self);
 
+    fn market_do(&mut self, _action: gem_ui::market::MarketAction) {}
+    fn market_view(&self) -> Option<&gem_ui::market::Market> { None }
+
     fn open_courtyard(&mut self, places: u8, _access: gem_ui::CourtyardAccess) { self.open(places); }
     fn find_courtyards(&mut self, _rules: &str) {}
     fn courtyard_signs(&self) -> Vec<gem_ui::Rune> { vec![] }

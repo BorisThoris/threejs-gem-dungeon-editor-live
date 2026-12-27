@@ -17,13 +17,14 @@ use crate::*;
 use gem_core::Phase;
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub enum Screen { Title, Choose, Deeds, Handbook, Records, Options, Hud, Pause, Satchel, Forge, Armory, Naming, Chart, Abandon, Floor, Cross, End, Which, Today, Guests, Friends, Address, Locker, Channel, Barter }
+pub enum Screen { Title, Choose, Deeds, Handbook, Records, Options, Hud, Pause, Satchel, Forge, Armory, Naming, Chart, Abandon, Floor, Cross, End, Which, Today, Guests, Friends, Address, Locker, Channel, Barter, Market }
 
 pub struct Ui {
     pub(crate) ground: crate::ground_pack::GroundPack,
     pub(crate) pack_exit: f32,
     pub(crate) locker_taking: bool,
     pub(crate) barter: crate::barter::Draft,
+    pub(crate) book: crate::market::Book, pub market: crate::market::Market,
     pub(crate) art: Art, pub(crate) nav: Nav,
     /// What the game itself calls for, and what the player has opened on top of it.
     pub(crate) base: Screen, pub(crate) stack: Vec<Screen>,
@@ -78,7 +79,7 @@ impl Ui {
     pub fn for_practice(&self) -> Ui { Ui { practice: true, finger: self.finger, drawn: self.drawn, ..Self::from_art(self.art.clone()) } }
     fn from_art(art: Art) -> Ui {
         Ui {
-            ground: Default::default(), pack_exit: 0., locker_taking: false, barter: Default::default(), art, practice: false, nav: Nav::default(), base: Screen::Title, stack: vec![], direct: None, t: 0., scroll: 0., scroll_to: 0., toasts: vec![], black: 0.,
+            ground: Default::default(), pack_exit: 0., locker_taking: false, barter: Default::default(), book: Default::default(), market: Default::default(), art, practice: false, nav: Nav::default(), base: Screen::Title, stack: vec![], direct: None, t: 0., scroll: 0., scroll_to: 0., toasts: vec![], black: 0.,
             hud: Hud::default(), matter: Matter::default(), hints: Hints::default(), marks: Marks::default(),
             knowhow: Default::default(), codex: Default::default(),
             chart: Chart::default(), choose: Choose::default(), satchel: Satchel::default(), touch: Overlay::default(), raised: None, throw_force: 0,
@@ -203,6 +204,7 @@ impl Ui {
             Screen::Armory => self.armory(ctx, settings, &mut pen, &mut acts),
             Screen::Locker => self.locker(ctx, &mut pen, &mut acts),
             Screen::Barter => self.barter_page(ctx, &mut pen, &mut acts),
+            Screen::Market => self.market_page(ctx, &mut pen, &mut acts),
             Screen::Forge => self.forge(ctx, &mut pen, &mut acts),
             Screen::Naming => self.naming(ctx, &mut pen, &mut acts),
             Screen::Chart => self.chart(ctx, settings, &mut pen, &mut out.map, &mut acts),
@@ -226,7 +228,7 @@ impl Ui {
         out.screen = match self.top() {
             Screen::Channel => crate::Screen::Channel,
             Screen::Title | Screen::Which => crate::Screen::Title, Screen::Choose | Screen::Today | Screen::Guests | Screen::Friends | Screen::Address => crate::Screen::Choose, Screen::Deeds | Screen::Handbook => crate::Screen::Deeds, Screen::Records => crate::Screen::Records, Screen::Options => crate::Screen::Options,
-            Screen::Hud => crate::Screen::Play, Screen::Satchel | Screen::Naming | Screen::Armory | Screen::Forge | Screen::Locker | Screen::Barter => crate::Screen::Satchel, Screen::Chart => crate::Screen::Map, Screen::Pause | Screen::Abandon => crate::Screen::Pause,
+            Screen::Hud => crate::Screen::Play, Screen::Satchel | Screen::Naming | Screen::Armory | Screen::Forge | Screen::Locker | Screen::Barter | Screen::Market => crate::Screen::Satchel, Screen::Chart => crate::Screen::Map, Screen::Pause | Screen::Abandon => crate::Screen::Pause,
             Screen::Floor => crate::Screen::Floor, Screen::Cross => crate::Screen::Crossroads,
             Screen::End => if ctx.world.is_some_and(|w| w.phase == Phase::Won) { crate::Screen::Won } else { crate::Screen::Lost },
         };

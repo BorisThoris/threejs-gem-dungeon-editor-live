@@ -249,6 +249,10 @@ impl World {
     }
     /// What a save leaves out, out of what is in it.
     pub(crate) fn save_again(&mut self) -> Option<()> {
+        for tile in self.floor.lays_inn() {
+            self.sky.shelters(tile, self.floor.w);
+            self.snow.shelters(tile, self.floor.w);
+        }
         self.floor.place = crate::places::PlaceId::of(self.depth, self.cycle);
         self.pools.lie_again(&self.floor)?;
         self.growth.lie_again(&self.floor)?;
