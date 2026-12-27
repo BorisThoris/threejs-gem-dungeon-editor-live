@@ -26,11 +26,11 @@ const MAUL_PARTS: u32 = 18;
 #[derive(Clone, Copy, Pod, Zeroable)]
 #[repr(C)]
 pub(crate) struct Vertex {
-    at: [f32; 3],
+    pub(super) at: [f32; 3],
     normal: [f32; 3],
     local: [f32; 3],
     color: [f32; 4],
-    depth: f32,
+    pub(super) depth: f32,
 }
 
 fn array(v: V) -> [f32; 3] { [v.0, v.1, v.2] }
@@ -205,7 +205,7 @@ pub(crate) fn draw(out: &mut Vec<Vertex>, figure: Figure, skin: &Body, parts: &[
     }
     if figure == Figure::CrossbowBolt { return crossbow::bolt(out, parts); }
     if figure == Figure::ArmBow { return if share == 1. { bow::draw(out, parts) } else { 0 }; }
-    if (Figure::Arrow as usize..=Figure::BalmArrow as usize).contains(&(figure as usize)) {
+    if is_arrow(figure) {
         return if share == 1. { bow::arrow(out, figure, parts) } else { 0 };
     }
     if matches!(figure, Figure::ArmBill | Figure::ArmPick | Figure::ArmStaff | Figure::ArmFlail) {
@@ -240,11 +240,31 @@ pub(crate) fn draw_loose(out: &mut Vec<Vertex>, f: Figure, body: &Body, parts: &
     }
     let from = out.len();
     if draw(out, f, body, parts, 0., 0.) == 0 { return false; }
-    for v in &mut out[from..] {
+    place_mesh(&mut out[from..], ground, depth);
+    true
+}
+
+pub(crate) fn is_arrow(f: Figure) -> bool {
+    (Figure::Arrow as usize..=Figure::BalmArrow as usize).contains(&(f as usize))
+}
+
+/// A whole shaft can keep its surface after it leaves the hand. Its own grains show damage and heat.
+pub(crate) fn draw_world_arrow(out: &mut Vec<Vertex>, f: Figure, body: &Body, parts: &[Part], ground: f32) -> u32 {
+    if !is_arrow(f) || body.left as usize != body.skin.len() || parts.len() != plan(f).parts { return 0; }
+    if plan(f).slots.iter().zip(&body.skin).any(|(s, g)|
+        g.heat > 0 || s.stuff != g.stuff || s.glow != g.glow || s.rgb != g.rgb)
+    { return 0; }
+    let from = out.len();
+    let covered = bow::arrow(out, f, parts);
+    place_mesh(&mut out[from..], ground, 1.);
+    covered
+}
+
+fn place_mesh(mesh: &mut [Vertex], ground: f32, depth: f32) {
+    for v in mesh {
         v.at[2] += ground;
         v.depth = depth;
     }
-    true
 }
 
 fn shows_plain_steel(f: Figure, skin: &Body, share: f32) -> bool {

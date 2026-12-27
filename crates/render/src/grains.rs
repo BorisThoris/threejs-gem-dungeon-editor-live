@@ -51,7 +51,8 @@ struct Fig { /// Whose slots these are: the lab's draft has others as soon as it
     to: Vec<u32> }
 /// A thing to draw this frame, if it is in sight.
 #[derive(Clone, Copy)]
-struct Item { f: Figure, parts: (u32, u32), mid: V, r: f32, skin: u32, flash: f32, glow: f32, cut: f32, flags: u32, /// How hot the iron in the player's hand is, in the bank's steps.
+struct Item { f: Figure, parts: (u32, u32), mid: V, r: f32, skin: u32, flash: f32, glow: f32, cut: f32, flags: u32, /// How many parts have a solid surface in place of their grains.
+    covered: u32, /// How hot the iron in the player's hand is, in the bank's steps.
     hot: f32, /// The floor it stands on.
     ground: f32, /// Of a small piece of something grown, how many grains it has, those that show and those of the trunk. Its skin names each: see `PIECE`.
     own: Option<(u32, u32, u32)>, /// It stays where it is, so that snow comes to lie on it.
@@ -69,6 +70,12 @@ struct Row { id: u32, at: u32, len: u32, rev: u32, used: u64, /// What was on it
 const PIECE: u32 = 1 << 30;
 const PLACE: u32 = 13;
 const WIDE: u32 = 2048;
+/// The bones fit in one card. The first part shares its high byte with the parts drawn as a mesh.
+fn part_start(first: u32, covered: u32) -> u32 {
+    debug_assert!(first < (1 << 24) && covered < (1 << 8));
+    first | (covered << 24)
+}
+
 const BONE_ROWS: u32 = 32;
 const HEAD_ROWS: u32 = 4;
 const SKIN_ROWS: u32 = 256;
@@ -242,7 +249,7 @@ fn sways_and_bears(it: &Item, snow: &impl Fn(f32, f32) -> f32) -> f32 {
     gem_matter::green::sways(it.f) + ((if it.stands { snow(it.mid.0, it.mid.1) } else { it.snow }) * 100.).round()
 }
 fn item(p: &Pose, parts: (u32, u32)) -> Item {
-    Item { f: p.f, parts, mid: V(p.at[0], p.at[1], p.at[2] + 0.5), r: plan(p.f).size.1.max(0.8), skin: u32::MAX, hot: 0., ground: p.at[2], own: None, stands: false, snow: 0., flash: p.flash, glow: p.glow, cut: p.cut, flags: (if !p.dead { 0 } else if p.f == Figure::Stump { CHAR } else { DEAD }) | leafy(p.leaf) }
+    Item { f: p.f, parts, mid: V(p.at[0], p.at[1], p.at[2] + 0.5), r: plan(p.f).size.1.max(0.8), covered: 0, skin: u32::MAX, hot: 0., ground: p.at[2], own: None, stands: false, snow: 0., flash: p.flash, glow: p.glow, cut: p.cut, flags: (if !p.dead { 0 } else if p.f == Figure::Stump { CHAR } else { DEAD }) | leafy(p.leaf) }
 }
 
 impl Grains {
@@ -281,22 +288,34 @@ impl Grains {
             let Some((at, n)) = self.piece(id, f, body) else { self.parts.truncate(from as usize); (self.wet, self.sick, self.hot) = (0., 0., 0.); return; };
             (skin, own) = (at | PIECE, Some(n));
         } else if !body.skin.is_empty() { skin = self.skin(id, f, body); }
-        self.items.push(Item { f, parts: (from, self.parts.len() as u32), mid, r: plan(f).size.1.max(1.), skin, hot: std::mem::take(&mut self.hot) * bank::ALIGHT as f32, ground, own, stands: self.load.is_some(), snow: 0., flash, glow, cut: 99., flags: if holes { HOLES } else { 0 } | ((std::mem::take(&mut self.wet).clamp(0., 1.) * 255.) as u32) << WET | ((std::mem::take(&mut self.sick).clamp(0., 1.) * 15.).ceil() as u32) << SICK });
+        self.items.push(Item { f, parts: (from, self.parts.len() as u32), mid, r: plan(f).size.1.max(1.), covered: 0, skin, hot: std::mem::take(&mut self.hot) * bank::ALIGHT as f32, ground, own, stands: self.load.is_some(), snow: 0., flash, glow, cut: 99., flags: if holes { HOLES } else { 0 } | ((std::mem::take(&mut self.wet).clamp(0., 1.) * 255.) as u32) << WET | ((std::mem::take(&mut self.sick).clamp(0., 1.) * 15.).ceil() as u32) << SICK });
     }
     pub(crate) fn loose_weapon(&mut self, f: Figure, body: &Body, parts: &[Part], ground: f32, depth: f32) -> bool {
         self.lens == Lens::Off && crate::weapon_mesh::draw_loose(&mut self.weapon_mesh, f, body, parts, ground, depth)
     }
 
+    /// Draw the shared surface and keep any special head in the world's grain pass.
+    pub(crate) fn loose_arrow(&mut self, id: u32, f: Figure, body: &Body, parts: &[Part], ground: f32) -> bool {
+        if self.lens != Lens::Off { return false; }
+        let covered = crate::weapon_mesh::draw_world_arrow(&mut self.weapon_mesh, f, body, parts, ground);
+        if covered == 0 { return false; }
+        if (covered as usize) < parts.len() {
+            self.body(id, f, body, ground, 0., 0., |out, _| out.extend_from_slice(parts));
+            self.items.last_mut().unwrap().covered = covered;
+        }
+        true
+    }
+
     pub(crate) fn world_shaft(&mut self, figure: Figure, pose: Part) {
         let body = Body::default();
-        if figure == Figure::CrossbowBolt && self.lens == Lens::Off {
-            crate::hands::shaft(figure, pose.at, pose.turn, &mut self.one);
-            if crate::weapon_mesh::draw_loose(
-                &mut self.weapon_mesh, figure, &body, &self.one, 0., 1.,
-            ) { return; }
+        let mut parts = std::mem::take(&mut self.one);
+        crate::hands::shaft(figure, pose.at, pose.turn, &mut parts);
+        if !self.loose_arrow(0, figure, &body, &parts, 0.) &&
+            !self.loose_weapon(figure, &body, &parts, 0., 1.)
+        {
+            self.body(0, figure, &body, 0., 0., 0., |out, _| out.extend_from_slice(&parts));
         }
-        self.body(0, figure, &body, 0., 0., 0., |parts, _|
-            crate::hands::shaft(figure, pose.at, pose.turn, parts));
+        self.one = parts;
     }
 
     pub(crate) fn leaving_hand(&mut self, figure: Figure, pose: Part) {
@@ -308,7 +327,8 @@ impl Grains {
             let hidden = if self.lens == Lens::Off {
                 crate::weapon_mesh::draw(&mut self.weapon_mesh, figure, &body, &self.parts[from..], 0., 0.)
             } else { 0 };
-            item.flags |= HAND | (hidden << 24);
+            item.flags |= HAND;
+            item.covered = hidden;
         }
     }
 
@@ -406,9 +426,9 @@ impl Grains {
             crate::weapon_mesh::draw(&mut self.weapon_mesh, f, body, &self.parts[from as usize..], glow, hot)
         } else { 0 };
         let snuffed = f == Figure::Torch && glow == 0.;
-        let flags = HAND | (hidden << 24) | if snuffed { DEAD } else { 0 };
+        let flags = HAND | if snuffed { DEAD } else { 0 };
         let skin = self.skin(HELD | (left as u32) << 26 | skin_key | f as u32, f, body);
-        self.items.push(Item { f, parts: (from, self.parts.len() as u32), mid: e, r: 9., skin, hot: hot * bank::ALIGHT as f32, ground: 0., own: None, stands: false, snow: 0., flash: 0., glow, cut: 99., flags });
+        self.items.push(Item { f, parts: (from, self.parts.len() as u32), mid: e, r: 9., covered: hidden, skin, hot: hot * bank::ALIGHT as f32, ground: 0., own: None, stands: false, snow: 0., flash: 0., glow, cut: 99., flags });
         fire
     }
 
@@ -694,7 +714,7 @@ impl Grains {
             let side = plan(f).grain * gem_matter::COVER * wide;
             let b = |v: f32| v.to_bits();
             self.heads.extend([
-                [total, at, it.parts.0, it.skin],
+                [total, at, part_start(it.parts.0, it.covered), it.skin],
                 [b(blow.0.0), b(blow.0.1), b(blow.0.2), b(blow.1)],
                 [b(it.flash), b(it.glow), b(it.cut), flags],
                 // Only what is held needs to know how hot it is, and only what is not how tall.
@@ -798,6 +818,63 @@ fn put_box(q: &wgpu::Queue, t: &Texture, (x, y): (u32, u32), (w, h): (u32, u32),
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn arrows_keep_the_same_mesh_when_they_leave_the_hand() {
+        let pose = Part { at: V(6., 4., 1.4), turn: gem_matter::aim(V(0.7, -0.5, 0.1), V(0., 0., 1.)) };
+        for look in 0..9 {
+            let f = Figure::Arrow.look(look);
+            let mut hand = Grains::default();
+            let mut air = Grains::default();
+            hand.leaving_hand(f, pose);
+            air.world_shaft(f, pose);
+            assert!(!air.weapon_mesh.is_empty(), "{f:?} in flight fell back to grains");
+            assert!(hand.weapon_mesh.iter().map(|v| v.at).eq(air.weapon_mesh.iter().map(|v| v.at)), "{f:?} changed shape");
+            assert_eq!(air.items.len(), usize::from(look != 0), "{f:?}");
+        }
+    }
+
+    #[test]
+    fn lodged_arrows_keep_their_points_and_show_their_damage() {
+        let pose = Part { at: V(6., 4., 1.4), turn: gem_matter::aim(V(0.7, -0.5, 0.1), V(0., 0., 1.)) };
+        let ground = 0.7;
+        for look in 0..9 {
+            let f = Figure::Arrow.look(look);
+            let mut parts = vec![];
+            crate::hands::shaft(f, pose.at, pose.turn, &mut parts);
+            let mut body = Body::whole(f);
+            let mut lodged = Grains::default();
+            let mut flight = Grains::default();
+            flight.world_shaft(f, pose);
+            assert!(lodged.loose_arrow(7, f, &body, &parts, ground), "{f:?}");
+            let mesh = &lodged.weapon_mesh;
+            assert_eq!(mesh.len(), flight.weapon_mesh.len(), "{f:?}");
+            for (here, air) in mesh.iter().zip(&flight.weapon_mesh) {
+                assert_eq!(here.at, [air.at[0], air.at[1], air.at[2] + ground]);
+                assert_eq!(here.depth, 1.);
+            }
+            if look != 0 {
+                let item = &lodged.items[0];
+                assert_eq!(item.flags & HAND, 0, "{f:?} is lit in the world");
+                assert!(plan(f).slots.iter().any(|s| u32::from(s.part) >= item.covered), "{f:?} head is missing");
+                assert_eq!(item.covered, flight.items[0].covered);
+                assert_eq!(part_start(17, item.covered) & 0x00ff_ffff, 17);
+                assert_eq!(part_start(17, item.covered) >> 24, item.covered);
+            }
+
+            lodged.begin(0., Lens::Stuff);
+            assert!(!lodged.loose_arrow(7, f, &body, &parts, ground), "{f:?} must show its materials");
+            lodged.begin(0., Lens::Off);
+            body.skin[0].heat = 50;
+            assert!(!lodged.loose_arrow(7, f, &body, &parts, ground), "{f:?} must show its heat");
+            body.skin[0].heat = 0;
+            body.skin[0].held = false;
+            body.left -= 1;
+            assert!(!lodged.loose_arrow(7, f, &body, &parts, ground), "{f:?} must show its missing grain");
+            assert!(lodged.weapon_mesh.is_empty());
+        }
+    }
+
     /// The picture has a petal on the bush as long as the rules have.
     #[test]
     fn the_shader_and_the_rules_let_petals_go_at_once() {
@@ -882,7 +959,7 @@ mod tests {
         let [lit, out] = g.items.as_slice() else { panic!("both torches must be drawn"); };
         assert_eq!(lit.flags & DEAD, 0);
         assert_eq!(out.flags & DEAD, DEAD);
-        assert_eq!(lit.flags >> 24, out.flags >> 24, "both solid cases leave the same fuel grains");
+        assert_eq!(lit.covered, out.covered, "both solid cases leave the same fuel grains");
         assert_ne!(lit.skin, out.skin, "the torches have separate render state");
     }
 
@@ -1092,9 +1169,9 @@ mod tests {
             hands.hold(&w, &[], &cam, &mut g, (640., 360.), w.time, 1. / 60., false, false, None);
         }
         let gun = g.items.iter().find(|i| i.f == Figure::ArmBlunderbuss).expect("gun hangs from the firing hand");
-        assert!(gun.flags >> 24 > 0, "gun has solid geometry");
+        assert!(gun.covered > 0, "gun has solid geometry");
         let visible = plan(gun.f).slots.iter().filter(|s| {
-            if s.part as u32 >= gun.flags >> 24 { return false; }
+            if s.part as u32 >= gun.covered { return false; }
             let V(x, y, z) = g.parts[(gun.parts.0 + u32::from(s.part)) as usize].put(s.at);
             cam.project([x, y, z]).is_some_and(|(x, y)| (0.05..0.96).contains(&x) && (-0.94..-0.18).contains(&y))
         }).count();

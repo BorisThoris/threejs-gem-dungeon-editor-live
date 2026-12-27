@@ -215,7 +215,7 @@ pub(crate) fn shaft(f: Figure, tail: V, turn: gem_matter::R, parts: &mut Vec<gem
 
 /// Narrow the rendered parts across the shaft. Its tip and nock still match the simulated line.
 pub(crate) fn slim_arrow(f: Figure, parts: &mut [gem_matter::Part]) {
-    if !(Figure::Arrow as usize..=Figure::BalmArrow as usize).contains(&(f as usize)) { return; }
+    if !crate::weapon_mesh::is_arrow(f) { return; }
     let Some(shaft) = parts.first().copied() else { return; };
     let axis = shaft.turn.2.norm();
     let slim = |v: V| {

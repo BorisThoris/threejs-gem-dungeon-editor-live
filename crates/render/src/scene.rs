@@ -336,7 +336,9 @@ impl Scene {
             if close { self.near.note(id, l.figure, &l.body, &self.parts, g, true); }
             if seen {
                 let snow = w.snow_loose(l.id);
-                if snow > 0. || !out.loose_weapon(l.figure, &l.body, &self.parts, g, 1.) {
+                if snow > 0. || (!out.loose_arrow(id, l.figure, &l.body, &self.parts, g)
+                    && !out.loose_weapon(l.figure, &l.body, &self.parts, g, 1.))
+                {
                     out.body(id, l.figure, &l.body, g, 0., 0., |parts, _| parts.clone_from(&self.parts));
                     out.bears(snow);
                     if gem_matter::tree::is(l.figure) { out.leafs(w.leaf_by(l.figure, l.at.0, l.at.1)); }
