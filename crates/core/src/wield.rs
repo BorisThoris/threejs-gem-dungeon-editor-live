@@ -1,6 +1,7 @@
 //! Which hand holds each weapon. The active hand lends its weapon and recovery clock to the stroke rules.
 
 use crate::{Act, Ev, Event, Input, Player, Weapon, World};
+use gem_matter::{V, aim, moves::Grip};
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum Hand {
@@ -59,6 +60,46 @@ impl Event {
             weapon: weapon_at(6)?,
             from: place_at(2)?,
             stowed: stowed.zip(place_at(18)),
+        })
+    }
+}
+
+/// A named weapon's grip just before it left the floor, in world coordinates.
+#[derive(Clone, Copy, Debug)]
+pub struct FloorPickup {
+    pub seat: usize,
+    pub hand: Hand,
+    pub weapon: Weapon,
+    pub grip: Grip,
+}
+
+const PICKUP_AXES: u32 = 10;
+const _: () = assert!(crate::party::PARTY_MAX <= 256);
+
+impl FloorPickup {
+    pub(crate) fn event(self) -> Event {
+        let turn = self.grip.turn;
+        let axes = [turn.0.0, turn.0.1, turn.0.2, turn.2.0, turn.2.1, turn.2.2];
+        let cells = axes.into_iter().enumerate().fold(
+            1 | (self.hand as u64) << 1 | (self.seat as u64) << 2,
+            |cells, (i, v)| cells | (u64::from((v.clamp(-1., 1.) * 127.).round() as i8 as u8) << (PICKUP_AXES + i as u32 * 8)),
+        );
+        let V(x, y, h) = self.grip.at;
+        Event { kind: Ev::WeaponGet, x, y, h, n: self.weapon as usize as f32, cells, ..Default::default() }
+    }
+}
+
+impl Event {
+    /// Pickups that draw a physical weapon carry the last floor pose with the usual collection cue.
+    pub fn floor_pickup(self) -> Option<FloorPickup> {
+        if self.kind != Ev::WeaponGet || self.cells & 1 == 0 { return None; }
+        let axis = |shift| (self.cells >> shift) as u8 as i8 as f32 / 127.;
+        let vector = |shift| V(axis(shift), axis(shift + 8), axis(shift + 16));
+        Some(FloorPickup {
+            seat: (self.cells >> 2 & 255) as usize,
+            hand: Hand::ALL[(self.cells >> 1 & 1) as usize],
+            weapon: Weapon::from_index(self.n as usize)?,
+            grip: Grip { at: V(self.x, self.y, self.h), turn: aim(vector(PICKUP_AXES + 24), vector(PICKUP_AXES)) },
         })
     }
 }

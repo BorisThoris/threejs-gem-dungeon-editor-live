@@ -311,7 +311,7 @@ fn ready_shield(world: &mut gem_core::World, left: bool) {
 ///     belt ITEM... (put these items in the belt) | slot N (use the numbered belt slot through play) | hearts N
 ///     raise X Y H (that tile of ground is so high: to look down from) | rots X Y SHARE (the roof there bears that share of what it did) | leans X Y BY (it falls to the east, so much a tile)
 ///     moor X Y A (a boulder that falls upwards, on two chains) | unchain N | piece Boulder X Y H (any figure, as a piece let go of there) | seam X Y N A (an ore, by its number) | star X Y (one comes down there) | hour H (so late, and it goes on)
-///     friend Robber X Y TOX TOY [Axe] (somebody else who goes down, there and looking there, with that in hand) | bid N walk X Y S | bid N run X Y S | bid N look X Y | bid N charge|guard SECONDS | bid N hit|kick|lamp|still|falls|rises|plates|drink|shield-left|shield-right (what the Nth of them does; the first is 1)
+///     friend Robber X Y TOX TOY [Axe] (somebody else who goes down, there and looking there, with that in hand) | bid N walk X Y S | bid N run X Y S | bid N look X Y | bid N lay WEAPON | bid N charge|guard SECONDS | bid N hit|kick|lamp|still|falls|rises|plates|drink|use|shield-left|shield-right (what the Nth of them does; the first is 1)
 ///     set calm|flashes|contrast|captions|marks|touch [off]
 fn lab(s: &mut Studio, dir: &str, text: &str) {
     use gem_core::Mode;
@@ -414,6 +414,12 @@ fn lab(s: &mut Studio, dir: &str, text: &str) {
                         (o.slot, secs) = (1, 0.02);
                     }
                     "hit" => o.attack = true,
+                    "use" => (o.use_, secs) = (true, gem_core::tuning::DT),
+                    "lay" => {
+                        let weapon = weapon(3);
+                        assert!(world.by(k, |w| w.lay_arm(weapon)), "the companion could not put that weapon down");
+                        secs = 0.3;
+                    }
                     "charge" | "guard" => { combat_bid = Some((k - 1, w[2] == "charge")); secs = n(3); }
                     "kick" => o.kick = true,
                     "jump" => o.jump = true,

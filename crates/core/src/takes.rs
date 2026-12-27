@@ -387,9 +387,15 @@ impl World {
             if l.body.hot != 0 { return; }
             let wear = **l.wear.as_ref().unwrap();
             if !self.unpack_arm(w, wear, fitting) { return; }
-            let at = self.lost.swap_remove(k).at;
-            let _ = self.equip_from(self.player.weapon_hand(), w, Some(crate::wield::DrawFrom::Floor));
-            self.emit(Ev::WeaponGet, at.0, at.1, w as usize as f32);
+            let lost = self.lost.swap_remove(k);
+            let hand = self.player.weapon_hand();
+            let equipped = self.equip_from(hand, w, Some(crate::wield::DrawFrom::Floor)).is_empty();
+            if equipped && let Some(grip) = floor_grip(&lost, self.floor.ground_at(lost.at.0, lost.at.1)) {
+                let pickup = crate::wield::FloorPickup { seat: self.seated(), hand, weapon: w, grip };
+                self.events.push(pickup.event());
+            } else {
+                self.emit(Ev::WeaponGet, lost.at.0, lost.at.1, w as usize as f32);
+            }
             return;
         }
         if let Some(m) = l.find() {
@@ -526,6 +532,20 @@ impl World {
         self.lost.last().map_or(0, |l| l.id)
     }
 }
+/// Recover the hand's frame by matching the first authored part with the same part on the floor.
+fn floor_grip(lost: &Lost, ground: f32) -> Option<gem_matter::moves::Grip> {
+    use gem_matter::moves::{Grip, hold};
+    let there = lost.parts.first()?;
+    let mut parts = Vec::new();
+    hold(lost.figure, &Grip { at: V::default(), turn: R::ID }, &mut parts);
+    let held = parts.first()?;
+    let from = gem_matter::aim(held.turn.2, held.turn.0);
+    let to = gem_matter::aim(there.turn.2, there.turn.0);
+    let turn = R(to.go(from.back(R::ID.0)), to.go(from.back(R::ID.1)), to.go(from.back(R::ID.2)));
+    let at = there.at - turn.go(held.at) + V(0., 0., ground);
+    Some(Grip { at, turn })
+}
+
 /// The parts of a figure turned so that what is held goes the way `to` says.
 fn lying(f: Figure, grip: (V, R), to: R) -> Vec<Part> { in_grip(f, grip, V::default(), to, 1.) }
 /// The parts of a figure with its grip at `at`, turned as `to` says and `k` times as large.

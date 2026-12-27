@@ -106,8 +106,7 @@ impl Company {
         let moving = if own { [None; 2] } else {
             let can_reach = !s.still && !busy && offered.is_none() && p.using.is_none() && !p.climbing()
                 && !p.motion.swim && matches!(pose.does, moves::Does::Nothing);
-            let events = s.events.iter().filter_map(|e| e.weapon_draw()).filter(|d| d.seat == seat as usize);
-            one.draws.step(visible, events, s.dt, can_reach);
+            one.draws.step(visible, s.events, seat as usize, s.dt, can_reach);
             Hand::ALL.map(|h| one.draws.moving(h))
         };
         let bob = (pose.foot * std::f32::consts::TAU * 2.).cos() * pose.pace * 0.017;
@@ -121,8 +120,9 @@ impl Company {
             let ready = moves::hand_grips(f, &pose);
             for h in Hand::ALL {
                 if let Some(m) = moving[h.index()] {
-                    pose.reach[h.other().index()] = Some(m.reach.grip(h, ready, bob));
-                    fixed[h.index()] = m.fixed.map(|place| draw::Reach::Place(place, 1.).grip(h, ready, bob));
+                    let floor = m.floor.map(|grip| draw::in_body(grip, V(x, y, g), face));
+                    pose.reach[h.other().index()] = Some(m.reach.grip(h, ready, bob, floor));
+                    fixed[h.index()] = m.fixed.map(|place| draw::Reach::Place(place, 1.).grip(h, ready, bob, floor));
                 }
             }
         }
