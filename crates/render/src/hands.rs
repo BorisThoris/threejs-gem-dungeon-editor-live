@@ -924,6 +924,28 @@ mod tests {
     }
 
     #[test]
+    fn forged_sidearm_grips_read_the_width_of_the_drawn_weapon() {
+        for weapon in [Weapon::Sword, Weapon::Axe, Weapon::Knife] {
+            let f = weapon.arm();
+            let make = (0..256).map(|seed| Make::roll(seed, 6, weapon))
+                .find(|&make| (gem_core::make::proportions(weapon, Some(make)).1 - 1.).abs() > 0.04).unwrap();
+            let (palm, cuff) = gem_matter::hands::limb_anchors(f)[1].unwrap();
+            for (act, phase) in [(Do::Idle, 0.), (Do::Attack, 3. / 7.), (Do::Open, 4. / 7.)] {
+                let mut parts = vec![];
+                pose(f, act, phase, &mut parts);
+                let before = (parts[palm], parts[cuff]);
+                assert!((crate::weapon_mesh::grip_width(f, &parts) - 1.).abs() < 0.001);
+                shape(&mut parts, weapon, Some(make), act, phase, true);
+                let width = gem_core::make::proportions(weapon, Some(make)).1;
+                assert!((crate::weapon_mesh::grip_width(f, &parts) - width).abs() < 0.001,
+                    "{weapon:?} {act:?} needs to fit the resized handle");
+                assert_eq!((parts[palm].at, parts[palm].turn), (before.0.at, before.0.turn));
+                assert_eq!((parts[cuff].at, parts[cuff].turn), (before.1.at, before.1.turn));
+            }
+        }
+    }
+
+    #[test]
     fn both_hands_keep_their_grip_through_the_turn() {
         for (w, sockets, radius) in [(Weapon::Maul, [-0.36, 0.10], 0.045), (Weapon::Greatsword, [-0.245, 0.], 0.034)] {
             let f = w.arm();

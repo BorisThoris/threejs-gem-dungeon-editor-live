@@ -13,11 +13,12 @@ type Finish = [f32; 4];
 type Row = (V, f32, f32);
 
 #[derive(Clone, Copy)]
-pub(crate) enum Hold { Light, Sword, Axe, Greatsword, Maul, Bow, Nock, Trigger, GunSupport, CrossbowTrigger, CrossbowBrace, Shield, Lantern, CrossbowHook, CrossbowPinch }
+pub(crate) enum Hold { Light, Sword, Axe, Knife, Greatsword, Maul, Bow, Nock, Trigger, GunSupport, CrossbowTrigger, CrossbowBrace, Shield, Lantern, CrossbowHook, CrossbowPinch }
 
 pub(crate) fn hold(f: Figure) -> Option<Hold> {
     Some(match f {
-        Figure::ArmSpear | Figure::ArmBill | Figure::ArmKnife | Figure::ArmPick | Figure::ArmStaff | Figure::ArmFlail => Hold::Light,
+        Figure::ArmSpear | Figure::ArmBill | Figure::ArmPick | Figure::ArmStaff | Figure::ArmFlail => Hold::Light,
+        Figure::ArmKnife => Hold::Knife,
         Figure::ArmSword => Hold::Sword,
         Figure::ArmAxe => Hold::Axe,
         Figure::ArmGreatsword => Hold::Greatsword,
@@ -46,7 +47,8 @@ impl Hold {
         match self {
             Self::Light => (0.034, 0.035),
             Self::Sword => (0.032, 0.034),
-            Self::Axe => (0.036, 0.036),
+            Self::Axe => (0.036, 0.038),
+            Self::Knife => (0.034, 0.032),
             Self::Greatsword => (0.034, 0.036),
             Self::Maul => (0.045, 0.046),
             Self::Bow => (0.038, 0.038),
@@ -67,9 +69,21 @@ impl Hold {
             .get_or_init(|| self.mesh(side, open))
     }
 
+    fn glove(self) -> Option<super::glove::Shape> {
+        use super::glove::Shape;
+        Some(match self {
+            Self::Maul => Shape::Maul,
+            Self::Greatsword => Shape::Greatsword,
+            Self::Sword => Shape::Sword,
+            Self::Axe => Shape::Axe,
+            Self::Knife => Shape::Knife,
+            _ => return None,
+        })
+    }
+
     fn mesh(self, side: usize, open: bool) -> Vec<Vertex> {
-        if matches!(self, Self::Maul | Self::Greatsword) {
-            return super::glove::vertices(matches!(self, Self::Maul), side, open);
+        if let Some(shape) = self.glove() {
+            return super::glove::vertices(shape, side, open, self.radii().1);
         }
         hand(self, if side == 0 { -1. } else { 1. }, open)
     }
@@ -312,12 +326,14 @@ impl Sleeve {
         }
 
         let heavy = matches!(hold, Hold::Maul | Hold::Greatsword);
-        let hem_at = if heavy { V(-0.138, (radius + 0.044) * palm_side, 0.011) }
+        let glove = hold.glove();
+        let hem_at = if let Some(shape) = glove { V(-0.138, (radius + 0.044) * palm_side, 0.011 * shape.along()) }
             else { V(-0.124, (radius + 0.041) * palm_side, -0.031) };
         let hem = root + palm.turn.go(refit(hem_at));
         // Seat the wrist binding on the actual glove hem. The posed cuff is an arm hint and can
-        // sit to one side of the visible glove when the weapon rolls over in a heavy swing.
-        let cuff_at = if heavy { hem + (elbow - hem).norm() * 0.055 } else { hem.lerp(wrist, 0.55) };
+        // sit to one side of the visible glove when the weapon rolls in a swing.
+        let fitted = glove.is_some();
+        let cuff_at = if fitted { hem + (elbow - hem).norm() * 0.055 } else { hem.lerp(wrist, 0.55) };
         let r = self.radius * 0.86;
         let edge = V(0., 0., 1.);
         scratch.clear();
@@ -334,7 +350,8 @@ impl Sleeve {
             (elbow.lerp(cuff_at, 0.87), r * 0.79, r * 0.80),
             (elbow.lerp(cuff_at, 0.93), r * 0.81, r * 0.80),
             (cuff_at, r * 0.78, r * 0.77),
-            (if heavy { hem } else { hem.lerp(root, 0.10) }, if heavy { 0.047 } else { r * 0.66 }, if heavy { 0.039 } else { r * 0.63 }),
+            (if fitted { hem } else { hem.lerp(root, 0.10) },
+                glove.map_or(r * 0.66, |shape| 0.047 * shape.along()), if fitted { 0.039 } else { r * 0.63 }),
         ];
         // During a hand transfer the bent arm can bring its shoulder into view.
         // Tuck the sleeve cap back toward the torso while retaining the posed elbow.
@@ -370,15 +387,16 @@ mod tests {
     use gem_matter::{Act, hands, moves, pose};
 
     #[test]
-    fn both_heavy_gloves_close_on_and_release_the_hilt() {
-        for hold in [Hold::Maul, Hold::Greatsword] {
+    fn each_rigged_glove_closes_on_and_releases_the_hilt() {
+        for hold in [Hold::Maul, Hold::Greatsword, Hold::Sword, Hold::Axe, Hold::Knife] {
             let radius = hold.radii().1;
+            let along = hold.glove().unwrap().along();
             for side in 0..2 {
                 let sign = if side == 0 { -1. } else { 1. };
                 let closed = hold.hand(side, false);
                 let open = hold.hand(side, true);
                 assert_eq!(closed.len(), open.len());
-                for z in [0.049, 0.015, -0.019, -0.050] {
+                for z in [0.049, 0.015, -0.019, -0.050].map(|z| z * along) {
                     let contact = |v: &&Vertex| {
                         let V(x, y, axial) = vector(v.at);
                         (axial - z).abs() < 0.017 && y * sign < -radius * 0.72

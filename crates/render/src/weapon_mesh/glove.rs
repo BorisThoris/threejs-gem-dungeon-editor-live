@@ -1,4 +1,4 @@
-//! First-person heavy gloves baked from a weighted hand mesh. Coordinates are in the grip frame.
+//! First-person gloves baked from a weighted hand mesh. Coordinates are in the grip frame.
 
 use super::{Vertex, array};
 use gem_matter::V;
@@ -11,19 +11,28 @@ fn word(at: usize) -> [u8; 2] {
     [MESH[at], MESH[at + 1]]
 }
 
-pub(super) fn vertices(maul: bool, side: usize, open: bool) -> Vec<Vertex> {
+// Closed pose indices in the baked asset. Pose zero is the common open hand.
+#[derive(Clone, Copy)]
+pub(super) enum Shape { Maul = 1, Greatsword, Sword, Axe, Knife }
+
+impl Shape {
+    pub(super) fn along(self) -> f32 { if matches!(self, Self::Knife) { 0.84 } else { 1. } }
+}
+
+pub(super) fn vertices(shape: Shape, side: usize, open: bool, radius: f32) -> Vec<Vertex> {
     let count = u16::from_le_bytes(word(0)) as usize;
     let index_count = u16::from_le_bytes(word(2)) as usize;
-    let pose = if open { 0 } else if maul { 1 } else { 2 };
+    let pose = if open { 0 } else { shape as usize };
     let sign = if side == 0 { -1. } else { 1. };
     let start = 4 + pose * count * VERTEX_BYTES;
-    let indices = 4 + 3 * count * VERTEX_BYTES;
-    let open_adjust = if open && !maul { -0.010 } else { 0. };
+    let indices = MESH.len() - index_count * 2;
+    let open_adjust = if open { radius - 0.046 } else { 0. };
+    let along = shape.along();
     let points: Vec<_> = (0..count).map(|i| {
         let at = start + i * VERTEX_BYTES;
         let s = |i: usize| f32::from(i16::from_le_bytes(word(at + i * 2)));
-        let position = V(s(0) * 0.00001, (s(1) * 0.00001 + open_adjust) * sign, s(2) * 0.00001);
-        let normal = V(s(3), s(4) * sign, s(5)).norm();
+        let position = V(s(0) * 0.00001, (s(1) * 0.00001 + open_adjust) * sign, s(2) * 0.00001 * along);
+        let normal = V(s(3), s(4) * sign, s(5) / along).norm();
         // Rest coordinates keep the leather grain and dark wrist binding on the same
         // texels while the fingers open and close.
         let rest = 4 + i * VERTEX_BYTES;

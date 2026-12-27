@@ -275,8 +275,8 @@ pub struct Sight { pub to: PlaceId, pub by: [f32; 3], pub open: Vec<([f32; 4], f
 
 /// What goes through a hole, where it is in the world.
 #[derive(Clone)]
-pub(crate) enum Through { Body(Box<Mob>), Piece(Box<Lost>), Grain(Grain), /// A thing somebody may pick up: how high it is, how fast it goes and how it turns.
-    Goods(Box<Thing>, f32, V, V), /// Dry granular material offered from specific source cells.
+pub(crate) enum Through { Body(Box<Mob>), Piece(Box<Lost>), Grain(Grain), /// A thing somebody may pick up and the same body it had before crossing.
+    Goods(Box<(Thing, Lost)>), /// Dry granular material offered from specific source cells.
     Heaps(Vec<(u32, Stuff)>), Shaft(crate::arsenal::FlyingShaft, f32) }
 /// From where, to where, and what.
 #[derive(Clone)]
@@ -284,7 +284,7 @@ pub(crate) struct Goes { from: PlaceId, to: PlaceId, what: Through }
 
 impl Through {
     pub(crate) fn goes_by(mut self, by: [f32; 3]) -> Through {
-        match &mut self { Through::Body(m) => m.goes_elsewhere(by), Through::Piece(l) => l.goes_by(V(by[0], by[1], by[2])), Through::Grain(g) => *g = g.elsewhere(by), Through::Goods(t, z, ..) => (t.x, t.y, *z) = (t.x + by[0], t.y + by[1], *z + by[2]), Through::Heaps(_) => {}, Through::Shaft(s, _) => { let by = V(by[0], by[1], by[2]); s.shot.at = s.shot.at + by; s.before = s.before + by; } }
+        match &mut self { Through::Body(m) => m.goes_elsewhere(by), Through::Piece(l) => l.goes_by(V(by[0], by[1], by[2])), Through::Grain(g) => *g = g.elsewhere(by), Through::Goods(g) => g.1.goes_by(V(by[0], by[1], by[2])), Through::Heaps(_) => {}, Through::Shaft(s, _) => { let by = V(by[0], by[1], by[2]); s.shot.at = s.shot.at + by; s.before = s.before + by; } }
         self
     }
 }
@@ -671,14 +671,14 @@ impl World {
         while k < self.lost.len() {
             let l = &self.lost[k];
             let ground = self.floor.ground_at(l.at.0, l.at.1);
-            let [x, y, _] = lie.world_of([l.at.0, l.at.1, 0.]);
-            let passes = hole.fits_body(x, y, crate::tuning::PLAYER_R);
-            let Some((i, to)) = l.goods().filter(|_| passes).zip(to(l.at.0, l.at.1, ground + l.at.2, l.v.2)) else { k += 1; continue };
-            let l = self.lost.remove(k);
-            let mut t = self.floor.things[i].clone();
+            let Some((i, to)) = l.goods().zip(to(l.at.0, l.at.1, ground + l.at.2, l.v.2))
+                .filter(|&(i, _)| self.floor.things.get(i).is_some_and(|t| !t.gone) && hole.fits_piece(&lie, l)) else { k += 1; continue };
+            let mut l = self.lost.remove(k);
+            let t = self.floor.things[i].clone();
             self.floor.things[i].gone = true;
-            (t.x, t.y) = (l.at.0, l.at.1);
-            goes.push(Goes { from, to, what: Through::Goods(t.into(), ground + l.at.2, l.v, l.spin).goes_by(by(to)) });
+            let [x, y, z] = by(to);
+            l.goes_by(V(x, y, z + ground));
+            goes.push(Goes { from, to, what: Through::Goods(Box::new((t, l))) });
         }
     }
     /// What runs has come over the brink: it falls as drops, and each is again what it was where it lands. A film stays on the stone.
@@ -865,7 +865,7 @@ impl World {
         };
         // In that very step the player may have gone away, and the place with them.
         let mut there = to == self.floor.place || self.links().awake().any(|p| p == to);
-        if !there && matches!(&what, Through::Goods(t, ..) if crate::tossing::armed_bomb(t))
+        if !there && matches!(&what, Through::Goods(_))
             && let Some(l) = self.asleep.wakes(to) {
             self.sim.links.awakens(l);
             there = true;
@@ -890,17 +890,18 @@ impl World {
                 l.goes_by(V(0., 0., -self.floor.ground_at(l.at.0, l.at.1)));
                 self.lost.push(*l);
             }
-            Through::Goods(t, z, v, spin) => {
-                let i = self.floor.things.len();
-                let room = self.floor.room_of(t.x, t.y).max(0) as usize;
+            Through::Goods(g) => {
+                let (t, mut l) = *g;
+                let (x, y) = (l.at.0, l.at.1);
+                let room = self.floor.room_of(x, y).max(0) as usize;
                 // What is written on a slip is about the floor it was on.
                 let n = if t.kind == ThingKind::Slip { crate::secrets::FROM_ABOVE } else { t.n };
-                self.floor.add_thing(t.kind, t.x, t.y, room);
-                let Thing { goods, puzzle, v: look, face, on, state, .. } = *t;
-                let to = &mut self.floor.things[i];
-                (to.n, to.v, to.goods, to.puzzle, to.face, to.on, to.state) = (n, look, goods, puzzle, face, on, state);
-                if crate::tossing::thrown_bomb(to) { to.t = t.t; }
-                self.goods_sent(i, z - self.floor.ground_at(t.x, t.y), v, spin);
+                let to = self.floor.add_thing(t.kind, x, y, room);
+                *to = Thing { id: to.id, room, x, y, solid: to.solid, n, ..t };
+                l.shard.as_mut().expect("a loose thing has a shard").goods = Some(to.id);
+                l.id = self.id_new();
+                l.goes_by(V(0., 0., -self.floor.ground_at(x, y)));
+                self.lost.push(l);
             }
             Through::Heaps(_) | Through::Shaft(..) => return Some(what),
             Through::Grain(_) if self.grains.len() >= GRAINS_MAX => return Some(what),
@@ -1654,6 +1655,87 @@ mod tests {
         }
         let left = arrived.expect("an armed bomb on the lower floor");
         assert!(left > 0.5 && left < fuse);
+        assert!(w.floor.things[id].gone);
+    }
+
+    #[test]
+    fn a_star_keeps_its_grains_and_thrower_through_a_generated_shaft() {
+        let mut w = World::lab_shaft(3);
+        assert_eq!(w.joins(Delver::ALL[1]), Some(1));
+        let hole = w.links().holes[0];
+        let (x, y) = (hole.x as f32 + 0.5, hole.y as f32 + 0.5);
+        let id = w.set_down(ThingKind::Drop, x, y, 0);
+        w.floor.things[id].n = crate::Item::ThrowingStar as i32;
+        let here = w.links().lie(hole.over);
+        let there = w.links().lie(hole.under);
+        let height = here.local_of([0., 0., hole.high() - 0.2])[2] - w.floor.ground_at(x, y);
+        let (v, spin) = (V(0.1, 0., -0.5), V(1., 0.2, 0.3));
+        w.goods_sent(id, height, v, spin);
+        let thrower = w.by(1, |w| w.party.feet());
+        let k = w.lost.iter().position(|l| l.goods() == Some(id)).unwrap();
+        let body = &mut w.lost[k];
+        body.owner = thrower;
+        let shard = body.shard.as_mut().unwrap();
+        shard.sent_by_you();
+        let i = crate::shards::held(&body.body).last().unwrap();
+        body.body.drop(&plan(body.figure).slots[i], i);
+        let left = body.body.left;
+        let ground = w.floor.ground_at(x, y);
+        let at = here.world_of([body.at.0, body.at.1, ground + body.at.2]);
+        let turn = body.parts[0].turn;
+
+        let mut goes = vec![];
+        let k = w.links().awake.iter().position(|l| l.floor.place == hole.under).unwrap();
+        let lower = w.sim.links.awake.remove(k);
+        w.asleep.0.push(lower.into());
+        let links = w.links().known();
+        w.pieces_through(&links, &hole, &mut goes);
+        assert_eq!(goes.len(), 1);
+        assert!(w.floor.things[id].gone && !w.goes(id));
+        w.gives_over(goes.pop().unwrap());
+
+        let check = |w: &mut World| {
+            w.place_within(hole.under, |w| {
+                let mut stars = w.lost.iter().filter(|l| l.figure == Figure::ThrowingStar && l.goods().is_some());
+                let star = stars.next().expect("the star has a body below");
+                assert!(stars.next().is_none());
+                let t = &w.floor.things[star.goods().unwrap()];
+                assert!(!t.gone && t.n == crate::Item::ThrowingStar as i32);
+                assert_eq!((star.owner, star.body.left), (thrower, left));
+                assert!(!star.body.skin[i].held);
+                assert_eq!((star.v, star.spin, star.parts[0].turn), (v, spin, turn));
+                let at_now = there.world_of([star.at.0, star.at.1, star.at.2 + w.floor.ground_at(star.at.0, star.at.1)]);
+                assert!(at_now.into_iter().zip(at).all(|(a, b)| (a - b).abs() < 1e-5), "{at_now:?} and {at:?}");
+            }).expect("the star wakes its receiving floor");
+        };
+        check(&mut w);
+        check(&mut World::resume(&w.save_exact()).expect("the star in flight and its thrower are saved"));
+    }
+
+    #[test]
+    fn a_loose_star_clears_a_shaft_at_its_own_width() {
+        let mut w = World::lab_shaft(3);
+        let whole = w.links().holes[0];
+        let fine = Hole::fine(whole.over, whole.under, (whole.x, whole.y), whole.at, [4, 4, 12, 12]);
+        let (x, y) = fine.middle();
+        let lie = w.links().lie(fine.over);
+        let [a, b, low] = lie.local_of([x, y, fine.high() - 0.2]);
+        let id = w.set_down(ThingKind::Drop, a, b, 0);
+        w.floor.things[id].n = crate::Item::ThrowingStar as i32;
+        w.goods_sent(id, low - w.floor.ground_at(a, b), V(0., 0., -1.), V::default());
+        let k = w.lost.iter().position(|l| l.goods() == Some(id)).unwrap();
+        assert!(fine.fits_piece(&lie, &w.lost[k]));
+        assert!(!fine.fits_body(x, y, crate::tuning::PLAYER_R));
+
+        let links = w.links().known();
+        let mut goes = vec![];
+        w.lost[k].goes_by(V(0.19, 0., 0.));
+        assert!(!fine.fits_piece(&lie, &w.lost[k]));
+        w.pieces_through(&links, &fine, &mut goes);
+        assert!(goes.is_empty(), "the blade over the rim holds the star back");
+        w.lost[k].goes_by(V(-0.19, 0., 0.));
+        w.pieces_through(&links, &fine, &mut goes);
+        assert_eq!(goes.len(), 1, "the star fits through the center");
         assert!(w.floor.things[id].gone);
     }
 

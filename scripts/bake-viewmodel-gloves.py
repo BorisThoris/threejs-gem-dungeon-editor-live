@@ -28,7 +28,7 @@ def station(name):
     return rest[name + "_R"]
 
 
-def pose(radius, closed):
+def pose(radius, closed, thumb_tip=None, compress=.030):
     offset = Vector((-.105, radius + .044, .011))
     targets = {name: point.copy() for name, point in rest.items()}
     ends = {}
@@ -49,11 +49,12 @@ def pose(radius, closed):
                 targets[name] = unfit @ (point - offset)
             ends.update(zip(names, names[1:]))
         names = ["Thumb_" + p + "_R" for p in ("Metacarpal", "Proximal", "Distal", "Tip")]
+        tip_x, tip_y, tip_z = thumb_tip or (.010 if radius > .04 else .003, -.012, .066)
         curve = [
             basis @ rest[names[0]] + offset,
             Vector((-radius - .020, radius * .37 + .006, .073)),
             Vector((-radius * .67, -radius - .007, .084)),
-            Vector((.010 if radius > .04 else .003, -radius - .012, .066)),
+            Vector((tip_x, -radius + tip_y, tip_z)),
         ]
         for name, point in zip(names, curve):
             targets[name] = unfit @ (point - offset)
@@ -93,7 +94,6 @@ def pose(radius, closed):
             # The derivative keeps the normals perpendicular to the compressed leather.
             overlap = min(1., max(0., (point.x + .125) / .094))
             load = min(1., max(0., (point.y - .010) / .080))
-            compress = .030
             point.y -= compress * overlap * load
             dx = -compress * load / .094 if 0. < overlap < 1. else 0.
             dy = 1. - compress * overlap / .080 if 0. < load < 1. else 1.
@@ -109,20 +109,24 @@ def pack_vertex(at, normal):
     return struct.pack("<6h", *(round(c * 100000) for c in at), *(round(c * 32767) for c in normal))
 
 
-# Open geometry has identical topology and is translated to each grip's radius in Rust.
-open_mesh, triangles = pose(.046, False)
-maul, maul_triangles = pose(.046, True)
-greatsword, greatsword_triangles = pose(.036, True)
-assert triangles == maul_triangles == greatsword_triangles
-assert len(open_mesh) == len(maul) == len(greatsword)
-assert max(triangles) < len(maul)
+# The renderer translates the open pose to each grip's radius and takes the
+# knife's shorter handle into account on both ends of the release blend.
+poses = [
+    ("Open", .046, False),
+    ("Maul", .046, True),
+    ("Greatsword", .036, True),
+    ("Sword", .034, True, (.011, -.011, .075)),
+    ("Axe", .038, True, (.018, -.015, .058), .027),
+    ("Knife", .032, True, (-.003, -.010, .064), .034),
+]
+meshes = [pose(*settings) for _, *settings in poses]
+reference, triangles = meshes[0]
+assert max(triangles) < len(reference)
 with output.open("wb") as file:
-    file.write(struct.pack("<HH", len(maul), len(triangles)))
-    for vertices in (open_mesh, maul, greatsword):
+    file.write(struct.pack("<HH", len(reference), len(triangles)))
+    for vertices, indices in meshes:
+        assert indices == triangles and len(vertices) == len(reference)
         for at, normal in vertices:
             file.write(pack_vertex(at, normal))
     file.write(struct.pack(f"<{len(triangles)}H", *triangles))
-print(f"{len(maul)} vertices, {len(triangles) // 3} triangles, three poses")
-for name, vertices in (("Maul", maul), ("Greatsword", greatsword)):
-    point = [at for at, _ in vertices]
-    print(name, [(round(min(v[i] for v in point), 5), round(max(v[i] for v in point), 5)) for i in range(3)])
+print(f"{len(reference)} vertices, {len(triangles) // 3} triangles, {len(poses)} poses")
