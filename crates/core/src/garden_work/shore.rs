@@ -244,6 +244,131 @@ mod tests {
         w.phase = Phase::Play;
     }
 
+    fn place_for_nursery(w: &mut World) -> Option<((f32, f32), (f32, f32))> {
+        let dry = w.floor.steps(GATE);
+        for i in sites(w) {
+            let next: Vec<_> = w.floor.beside(i).filter(|&j| dry[j] < u16::MAX && w.floor.tiles[j] == Tile::Floor
+                && w.floor.feet(j, i) == crate::heights::Go::Walk).collect();
+            let to = middle(w, i);
+            for j in next {
+                let from = middle(w, j);
+                w.lab_stand(from.0, from.1);
+                w.player.face = aim(w, to);
+                w.player.motion.bend = 1.;
+                w.sim.pitch = -0.75;
+                if w.reed_nursery_offer().is_some_and(|(tile, p)| tile == i && p.text.starts_with("Mark a reed nursery")) {
+                    return Some((from, to));
+                }
+            }
+        }
+        None
+    }
+
+    #[test]
+    fn each_sampled_shore_has_a_walkable_place_to_mark_a_reed_nursery() {
+        use super::super::nursery::{STAKE, wood};
+        assert!(gem_matter::plan(STAKE).slots.iter().all(|s| s.stuff == Stuff::Wood));
+        assert!(wood() <= crate::tuning::craft::STORE_HOLDS);
+        for seed in [0, 1, 7, 19, 25, 61, 93, u32::MAX] {
+            let mut w = yard(seed);
+            assert!(place_for_nursery(&mut w).is_some(), "seed {seed}: no dry reed row with a walking approach");
+            w.finish_ahead();
+        }
+    }
+
+    #[test]
+    fn a_marked_reed_bed_pays_for_cuttings_again_after_the_yard_wakes() {
+        use super::super::nursery::{is_marker, wood};
+        use crate::tuning::reed_nursery::{CUTTINGS, CUT_HEADS, ROOTS};
+        let mut w = yard(7);
+        let (from, to) = place_for_nursery(&mut w).expect("a reachable reed row");
+        let face_from = |w: &mut World, from: (f32, f32), to| {
+            w.lab_stand(from.0, from.1);
+            let face = aim(w, to);
+            tick(w, Input { aim: Some(face), pitch: -0.75, low: true, ..Default::default() });
+            for _ in 0..24 { tick(w, Input { aim: Some(face), pitch: -0.75, ..Default::default() }); }
+            face
+        };
+        let use_from = |w: &mut World, from, to| {
+            let face = face_from(w, from, to);
+            tick(w, Input { aim: Some(face), pitch: -0.75, use_: true, ..Default::default() });
+        };
+        use_from(&mut w, from, to);
+        assert!(w.floor.things.iter().all(|t| !is_marker(t)), "a marker costs real wood");
+        w.lab_store(Stuff::Wood, wood());
+        use_from(&mut w, from, to);
+        let marker = w.floor.things.iter().find(|t| is_marker(t)).expect("Use should place one stake").id;
+        assert_eq!(w.player.craft.store.of(Stuff::Wood), 0);
+        assert!(!w.floor.things[marker].solid);
+        let stake = (w.floor.things[marker].x, w.floor.things[marker].y);
+        let replant = |w: &mut World, price| {
+            let face = face_from(w, from, stake);
+            let mut stood = w.clone();
+            let input = Input { aim: Some(face), pitch: -0.75, ..Default::default() };
+            tick(&mut stood, input);
+            tick(w, Input { use_: true, ..input });
+            // The same frame may finish picking up grains as well as paying for cuttings.
+            assert_eq!(leaf(w) + price, leaf(&stood));
+            stood.finish_ahead();
+        };
+        println!("Seed 7: mark {to:?} from {from:?}, stake on the bank at {stake:?}.");
+        let row = w.marked_reed_row(&w.floor.things[marker]).unwrap();
+        let cut_row = |w: &mut World| {
+            let dry = w.floor.steps(GATE);
+            for tile in row {
+                let j = approach(w, tile, &dry).unwrap_or(tile);
+                let from = middle(w, j);
+                w.lab_stand(from.0, from.1);
+                cut(w, tile);
+                walk(w, middle(w, tile));
+                wait(w, 45);
+            }
+        };
+        let heads = |w: &World, i| w.touched(i).gone & w.shore_reed_heads(i, Sort::Reed);
+        let spent = |w: &World| row.into_iter().map(|i| heads(w, i).count_ones()).sum::<u32>();
+        let leaf_before = leaf(&w);
+        cut_row(&mut w);
+        let cut = spent(&w);
+        let all_cut = harvested(&w);
+        let gathered = leaf(&w) - leaf_before;
+        assert!(cut >= CUT_HEADS && gathered >= usize::from(CUTTINGS), "{cut} marked heads cut and {gathered} leaf picked up");
+
+        assert!(!w.floor.things[marker].gone, "harvesting the row should leave the bank stake standing");
+        replant(&mut w, usize::from(CUTTINGS));
+        let start = w.floor.things[marker].t;
+        assert!(start > ROOTS - 1. && start <= ROOTS, "{:?}", w.prompt);
+        replant(&mut w, 0);
+
+        w.sky.fix(Some(Weather { warm: -1., ..FAIR }));
+        let cold = w.floor.things[marker].t;
+        wait(&mut w, 120);
+        assert_eq!(w.floor.things[marker].t, cold);
+        let mut flooded = w.clone();
+        flooded.sky.fix(Some(FAIR));
+        flooded.lab_pour(Stuff::Water, to.0, to.1);
+        assert!(flooded.doused_at(to.0, to.1));
+        tick(&mut flooded, Input::default());
+        assert_eq!(flooded.floor.things[marker].t, cold);
+        flooded.finish_ahead();
+        bring_above(&mut w);
+        assert_eq!((w.floor.things[marker].t, spent(&w)), (cold, cut));
+        w.sky.fix(Some(FAIR));
+        wait(&mut w, (ROOTS * 60.) as usize + 8);
+        assert_eq!(spent(&w), 0);
+        assert!(harvested(&w) >= all_cut - cut as usize, "untended roots are still spent");
+
+        let before = leaf(&w);
+        cut_row(&mut w);
+        let gathered_again = leaf(&w) - before;
+        assert!(gathered_again > usize::from(CUTTINGS), "replanting yielded {gathered_again} physical cuttings");
+        assert!(spent(&w) >= CUT_HEADS);
+        replant(&mut w, usize::from(CUTTINGS));
+        assert!(w.floor.things[marker].t > 0.);
+        println!("{cut} heads cut, {gathered} leaf picked up and {gathered_again} picked up on the next crop.");
+        w.audit().unwrap();
+        w.finish_ahead();
+    }
+
     #[test]
     fn a_retained_yard_carries_reed_mulch_from_the_shore_to_one_cold_crop() {
         use super::super::{PICKED, REED_MULCH, planted};

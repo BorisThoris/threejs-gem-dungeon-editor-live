@@ -60,6 +60,13 @@ pub fn all(t: &Tuft, drift: Option<(u8, f32)>) -> u64 {
 
 impl World {
     pub fn touched(&self, tile: usize) -> Touched { self.green.touched.binary_search_by_key(&(tile as u32), |t| t.tile).map_or(Touched { tile: tile as u32, ..Default::default() }, |k| self.green.touched[k]) }
+    /// Roots replanted in a marked bed bear heads again. Fire and the rest of the ground keep their marks.
+    pub(crate) fn grow_reed_heads(&mut self, tile: usize, heads: u64) {
+        let was = self.touched(tile);
+        let ripe = heads & self.blades_on(tile) & was.gone & !was.black;
+        if ripe != 0 { self.touch(Touched { gone: was.gone & !ripe, ..was }); }
+    }
+
     fn touch(&mut self, to: Touched) {
         let i = to.tile as usize;
         let (x, y, there) = (i as i32 % self.floor.w, i as i32 / self.floor.w, self.blades_on(i));

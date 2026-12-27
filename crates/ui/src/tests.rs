@@ -1254,6 +1254,9 @@ fn road_orders_fit_and_offer_ice_practice_after_the_break() {
         for s in ["Builder", "Explorer", "Heist", "Cave kept", "Practice ice"] {
             assert!(words.contains(s), "{w}x{h}: {words}");
         }
-        if commission { assert!(words.contains("Crouch at the upper handle") && words.contains("2 iron"), "{w}x{h}: {words}"); }
+        if commission {
+            assert!(words.contains("Crouch at the upper handle") && words.contains("2 iron"), "{w}x{h}: {words}");
+            assert!(words.contains("reed nursery"), "{w}x{h}: {words}");
+        }
     }
 }

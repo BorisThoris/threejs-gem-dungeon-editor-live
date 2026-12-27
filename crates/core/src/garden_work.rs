@@ -1,6 +1,7 @@
 //! One bed at the kitchen garden. The trellis keeps the work while the yard is here.
 
 pub(crate) mod shore;
+pub(crate) mod nursery;
 mod sunflower;
 
 use crate::land::Soil;
@@ -31,7 +32,7 @@ impl World {
     }
 
     fn working_bed(&self) -> Option<&Thing> {
-        self.garden_work_here().then(|| self.floor.things.iter().find(|t| t.kind == ThingKind::Trellis))?
+        self.garden_work_here().then(|| self.floor.things.iter().find(|t| t.kind == ThingKind::Trellis && !nursery::is_marker(t)))?
     }
 
     fn work_crop(&self, bed: &Thing) -> Option<&Thing> {
@@ -63,6 +64,7 @@ impl World {
     }
 
     pub(crate) fn garden_work_line(&self, t: &Thing) -> Option<(String, bool)> {
+        if nursery::is_marker(t) { return self.reed_nursery_line(t); }
         let bed = self.working_bed().filter(|b| !b.gone)?;
         if t.id != bed.id && !is_herb(t) { return None; }
         let stock = self.player.craft.store.of(Stuff::Wood);
@@ -106,6 +108,7 @@ Ready in {} s", bed.t.ceil() as u32), false),
 
     pub(crate) fn use_garden_work(&mut self, i: usize) {
         let t = &self.floor.things[i];
+        if nursery::is_marker(t) { return self.replant_reeds(i); }
         if !self.garden_work_line(t).is_some_and(|(_, ok)| ok) { return; }
         let work = self.working_bed().expect("offered a bed");
         let (bed, (x, y)) = (work.id, planted(work));
@@ -157,6 +160,7 @@ Ready in {} s", bed.t.ceil() as u32), false),
     }
 
     pub(crate) fn garden_work_step(&mut self) {
+        self.reed_nursery_step();
         let Some(t) = self.working_bed().filter(|t| !t.gone) else { return };
         let (id, state, (x, y)) = (t.id, t.state, planted(t));
         if state == RIPE && self.work_crop(t).is_none() {

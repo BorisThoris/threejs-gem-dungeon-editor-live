@@ -3528,6 +3528,16 @@ pub mod garden_work {
     pub const PLANTED_AT: f32 = 0.39;
 }
 
+/// Cuttings and warmth for one sowing across a marked row of reeds.
+pub mod reed_nursery {
+    pub const CUTTINGS: u16 = 6;
+    pub const CUT_HEADS: u32 = 12;
+    pub const ROOTS: f32 = 24.;
+    pub const WARM: f32 = 4.;
+    /// How far down a crouching delver must look to mark the bed.
+    pub const AIM: f32 = -0.55;
+}
+
 /// How sound goes from tile to tile. See `crate::soundway`.
 pub mod soundway {
     /// Specks a noise sends out, and how often each is thrown back.
