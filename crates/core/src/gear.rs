@@ -9,6 +9,7 @@ use ironwork::Fitting;
 use crate::data::Weapon;
 use crate::arms_slots::WeaponSlots;
 use crate::arsenal::outfit::{QUIET_NAME, QUIET_WATCH, SUITS};
+use crate::coat_finish::{self, Work};
 use crate::ether::{Blow, Body, Grain, Skin};
 use crate::sim::angle_gap;
 use crate::state::*;
@@ -87,11 +88,15 @@ impl Gear {
     /// How far gone an edge is, in steps too small to see: for whoever would rather not draw it again.
     pub fn nicked(&self, w: Weapon) -> u32 { (self.dull[w as usize] * 64.).ceil() as u32 | self.bound.look(w) << 7 | (self.temper(w).word() as u32) << 25 }
     /// How much further the player's steps are heard.
-    pub fn loud(&self) -> f32 { 1. + PLATES_LOUD * self.cover(|s| s.stuff.heft() / Stuff::Iron.heft()) }
+    pub fn loud(&self) -> f32 { 1. + PLATES_LOUD * self.cover(|s| s.stuff.heft() / Stuff::Iron.heft()) * self.reed_hush() }
     /// How much mail is heard with each step, in hundredths of an iron suit.
     pub(crate) fn clink(&self, coat: u8) -> u64 {
         let mail = if coat == QUIET_WATCH { self.plate_mass() / IRON_SUIT_KG } else { self.armour() };
-        (mail * 100.) as u64
+        (mail * 100. * self.reed_hush()) as u64
+    }
+    fn reed_hush(&self) -> f32 { 1. - REED_HUSH * self.worked(Work::Reed) }
+    pub(crate) fn worked(&self, work: Work) -> f32 {
+        self.plates.as_ref().map_or(0., |(_, b)| coat_finish::coverage(b, work))
     }
     pub fn armour_name(&self) -> Option<&'static str> {
         let (f, body) = self.plates.as_ref()?;
@@ -104,10 +109,11 @@ impl Gear {
     }
     /// A blow compresses a coat. Cloth also cushions it, even where it bears little weight.
     fn stops(&self) -> f32 {
+        let face = self.plates.as_ref().map_or(0., |(_, b)| coat_finish::face(b));
         self.cover(|s| {
             let pressing = s.stuff.holds(s.heat, s.frail).0 / Stuff::Iron.bears().pressed;
             pressing.sqrt().sqrt() + 0.25 * gem_matter::bank::soaks(s.stuff)
-        })
+        }) + face
     }
     /// Ether's worth of what is worn, and of what was taken up.
     pub fn worth(&self) -> f32 { self.plates.iter().map(|(_, b)| b).chain(self.piece.iter().map(|p| &p.body)).chain(self.torches.iter().flatten().map(|t| &t.piece.body)).flat_map(|b| &b.skin).filter(|s| s.held).map(|s| s.worth).sum() }
@@ -120,7 +126,7 @@ impl Gear {
         if (all, worn) != (b.worn, b.worn) || worn == 0 { return Err(format!("wears {worn} plates' grains of {all}, says {}", b.worn)); }
         let plated = b.skin.iter().zip(&plan(*f).slots).filter(|(s, k)| s.held && k.plate()).count() as u32;
         if plated != b.plated { return Err(format!("{plated} grains of armour on, says {}", b.plated)); }
-        if !b.finish.fits(*f, b) { return Err("tempered plates missing from their coat".into()); }
+        if !b.finish.fits(*f, b) { return Err("a coat names work it cannot hold".into()); }
         Ok(())
     }
 
@@ -234,7 +240,7 @@ fn quiet_materials() -> &'static [Stuff] {
 }
 
 /// A made coat has a cut to it. A suit taken off a creature can have valuable grains.
-fn lining(f: Figure, b: &Body) -> u8 {
+pub(crate) fn lining(f: Figure, b: &Body) -> u8 {
     // Even a lost flake leaves its place in the coat. Read those places as well so
     // a worn shoulder or an empty breast does not change what can be patched into it.
     if f == Figure::Ironhand && b.worn > 0 && b.skin.iter().zip(&plan(f).slots).zip(quiet_materials()).all(|((k, s), &stuff)| {
@@ -246,8 +252,7 @@ fn lining(f: Figure, b: &Body) -> u8 {
     SUITS.iter().position(|q| q.1 == first.stuff).map_or(0, |i| i as u8 + 1)
 }
 fn coat_name(f: Figure, b: &Body) -> Option<&'static str> {
-    if b.finish.any() { Some(crate::coat_finish::NAME) }
-    else { (lining(f, b) == QUIET_WATCH).then_some(QUIET_NAME) }
+    b.finish.name().or_else(|| (lining(f, b) == QUIET_WATCH).then_some(QUIET_NAME))
 }
 
 fn weave(k: &mut Skin, s: Stuff) {
@@ -258,7 +263,8 @@ fn weave(k: &mut Skin, s: Stuff) {
 }
 /// Only at the counter or on rebuilding a coat from a checkpoint. No ether comes with it.
 pub(crate) fn clothe(b: &mut Body, stuff: Stuff) {
-    if stuff != Stuff::Iron { b.finish = Default::default(); }
+    if b.finish.matches(stuff) { return; }
+    b.finish = Default::default();
     for i in 0..b.skin.len() {
         if !b.skin[i].held { continue; }
         weave(&mut b.skin[i], stuff);
@@ -271,7 +277,7 @@ pub(crate) fn quiet_cut(f: Figure, b: &mut Body) {
     if f != Figure::Ironhand { return; }
     for (i, _) in plan(f).slots.iter().enumerate().filter(|(_, s)| s.worn) {
         let stuff = quiet_materials()[i];
-        if b.skin[i].stuff != stuff { b.finish.take(i); weave(&mut b.skin[i], stuff); b.touch(i); }
+        if b.skin[i].stuff != stuff { b.finish = Default::default(); weave(&mut b.skin[i], stuff); b.touch(i); }
         b.skin[i].worth = 0.;
     }
 }
@@ -503,11 +509,11 @@ impl World {
         if l.figure == Figure::Shield { return self.offers_shield(l); }
         if l.suit.is_none() || !l.rests { return None; }
         Some(match &self.player.gear.plates {
-            None if l.body.finish.any() => "Put on the oil-tempered coat",
+            None if l.body.finish.any() => "Put on the worked coat",
             None if lining(l.figure, &l.body) == QUIET_WATCH => "Put on the Quiet Watch coat",
             None => "Put on these plates",
             Some(_) if self.patches_with(l) => "Patch your plates with these",
-            _ if l.body.finish.any() => "Wear the oil-tempered coat and leave yours here",
+            _ if l.body.finish.any() => "Wear the worked coat and leave yours here",
             _ if lining(l.figure, &l.body) == QUIET_WATCH => "Wear the Quiet Watch coat and leave yours here",
             _ => "Change plates and leave yours here",
         })
@@ -541,7 +547,7 @@ impl World {
         }
         self.events.push(Event { kind: Ev::Rearm, x, y, h: 1., n: 1., cells: n as u64, mob: None });
         self.noise(x, y, crate::tuning::noise::HIT, true);
-        if self.player.gear.armour_name() == Some(crate::coat_finish::NAME) { self.say("Oil-tempered Quiet Watch. The treated plates lose fewer chips when they turn a blow."); }
+        if let Some(name) = self.player.gear.plates.as_ref().and_then(|(_, b)| b.finish.name()) { self.say(name); }
         else if coat == QUIET_WATCH { self.say("Quiet Watch coat. The iron still turns blows. Your steps carry less far."); }
         else { self.say(format!("{} armour. Plates turn blows, and everything hears you coming.", self.player.gear.armour_weight().name())); }
     }

@@ -863,9 +863,12 @@ This is today's rule, and no part of it changes until the choices below are made
 - Once Bram’s signs are up and Ilse has ground a new lantern glass, she marks a survey post by the lake and a pass in the foothills. Use either post
   with sound glass to read the routes between the shore and the cave mouth. A shorter way over the lake is reported only
   while every sheet along it bears the player, their armour and the weight already there. The dry trail uses the marked pass.
-- Once the signs are up, Orra takes 15 measures of lamp oil to temper the iron still worn in a fitted Quiet Watch coat.
-  Tempered iron chips more slowly on blows the coat turns. Lost plates take their temper with them. A patch brings whatever
-  temper it had, and newly made iron needs a bath of its own. The locker takes the coat as it is.
+- Once the signs are up, Orra works on the fitted coat you wear. The Quiet Watch coat takes 15 lamp oil to toughen its iron.
+  The Quilted jack takes eight wood for toggles that slow chill, the Reed mantle takes six bone for quieter bindings, and
+  the Kiln apron takes ten stone to bed the tiles so burns build more slowly. Hardening the Mirror harness takes six light
+  stone. Its face turns harder blows and chips faster. A patch brings the work of the grains it gives. Orra signs a fully
+  treated coat for four gems and works its later replacements for two fewer measures or grains. Her mark follows the same
+  coat through the locker. Exact saves keep its damage and the work that remains.
 - *What has been read on a wall is not read again before all of it has been* (`Home::read`, `scrawl.rs`). A wall speaks of its room as long as
   there is a row of `MEETINGS` true of it that was read nowhere yet, and after that says the next of the old lines, those of its floor first.
 - *There is a hook for everybody who went down* (`hooks.rs`), up to nine of them on the wall by the gate, and then the oldest comes down. Whoever

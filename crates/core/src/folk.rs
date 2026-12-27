@@ -17,7 +17,7 @@ use crate::nav::{FAR, Field, clear};
 use crate::sim::angle_gap;
 use crate::state::*;
 use crate::tuning::folk::*;
-use crate::tuning::{DT, OIL_MAX, OIL_MEASURE, gear::{MENDS_AT, WATCH_BATH, WATCH_BATH_OIL, WATCH_IRON}};
+use crate::tuning::{DT, OIL_MAX, OIL_MEASURE, gear::{MENDS_AT, WATCH_IRON}};
 use gem_matter::Stuff;
 
 pub mod voice;
@@ -332,28 +332,12 @@ impl World {
             && self.level_with(m.x, m.y) && clear(&self.floor, p.x, p.y, m.x, m.y, false)
     }
 
-    fn offers_watch_bath(&self, m: &Mob, smith: &Person) -> bool {
+    fn coat_job(&self, m: &Mob, smith: &Person) -> Option<crate::coat_finish::Job> {
         let p = &self.player;
-        self.ways.above && self.depth == 0 && self.home.road && self.seats() == 1 && smith.trade == Trade::Edge
-            && p.arms.lining == QUIET_WATCH && p.gear.plates.as_ref().is_some_and(|(f, b)| crate::coat_finish::unfinished(*f, b))
-            && !self.folk_deal(smith).is_some_and(|(_, _, paid)| paid)
-            && self.level_with(m.x, m.y) && clear(&self.floor, p.x, p.y, m.x, m.y, false)
-    }
-
-    fn watch_oil(&self) -> f32 {
-        if self.player.gear.fuel == WATCH_BATH { self.player.oil } else { 0. }
-    }
-
-    fn temper_watch(&mut self) {
-        if self.watch_oil() < WATCH_BATH_OIL { return; }
-        let Some((f, body)) = &mut self.player.gear.plates else { return };
-        let worked = crate::coat_finish::treat(*f, body);
-        if worked == 0 { return; }
-        self.player.oil -= WATCH_BATH_OIL;
-        // The bath and the oil are written in the same floor record.
-        self.write_checkpoint();
-        self.emit(Ev::Buy, self.player.x, self.player.y, 0.);
-        self.say("Orra oil-tempers the iron already on the coat. It sheds fewer chips when it turns blows.");
+        if !self.ways.above || self.depth != 0 || !self.home.road || self.seats() != 1 || smith.trade != Trade::Edge
+            || self.folk_deal(smith).is_some_and(|(_, _, paid)| paid)
+            || !self.level_with(m.x, m.y) || !clear(&self.floor, p.x, p.y, m.x, m.y, false) { return None; }
+        crate::coat_finish::Job::offer(p)
     }
 
     fn fit_quiet_watch(&mut self, smith: usize) {
@@ -392,17 +376,16 @@ impl World {
                 let iron = self.player.craft.store.of(Stuff::Iron);
                 (format!("Fit a Quiet Watch coat\n{iron}/{WATCH_IRON} iron. Lighter, quieter and less protection."), true)
             }
-            _ if r.met && self.offers_watch_bath(m, p) => {
-                let oil = self.watch_oil();
-                (format!("Oil-temper the Quiet Watch coat\n{:.0}/{WATCH_BATH_OIL} lamp oil. Plates last longer.", oil.floor()), oil >= WATCH_BATH_OIL)
+            _ => {
+                if r.met && let Some(job) = self.coat_job(m, p) { return Some(job.words(&self.player)); }
+                match self.folk_deal(p).filter(|_| r.met) {
+                    Some((what, n, true)) => (format!("Have {name} {what} ({n} grains of {})", p.word), true),
+                    // What it takes is said before anybody asks for it.
+                    Some((what, n, false)) => (format!("Speak to {name}, who could {what} for {n} grains of {}. You have {}", p.word, p.has(&self.player)), true),
+                    None if r.met => (format!("Speak to {name}, who {}", p.trade.does()), true),
+                    None => (format!("Speak to {name}"), true),
+                }
             }
-            _ => match self.folk_deal(p).filter(|_| r.met) {
-                Some((what, n, true)) => (format!("Have {name} {what} ({n} grains of {})", p.word), true),
-                // What it takes is said before anybody asks for it.
-                Some((what, n, false)) => (format!("Speak to {name}, who could {what} for {n} grains of {}. You have {}", p.word, p.has(&self.player)), true),
-                None if r.met => (format!("Speak to {name}, who {}", p.trade.does()), true),
-                None => (format!("Speak to {name}"), true),
-            },
         })
     }
     /// Use, with them in front of you.
@@ -420,7 +403,7 @@ impl World {
             return self.folk_says(id, p.hello, p.hello);
         }
         if self.offers_quiet_watch(m, p) { return self.fit_quiet_watch(who); }
-        if self.offers_watch_bath(m, p) { return self.temper_watch(); }
+        if let Some(job) = self.coat_job(m, p) { return job.do_work(self); }
         match self.folk_deal(p) {
             Some((_, n, true)) => {
                 p.pay(&mut self.player, n);
