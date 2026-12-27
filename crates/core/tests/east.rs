@@ -203,3 +203,125 @@ fn the_towline_finds_sound_landings_below_the_seeded_cave() {
         w.finish_ahead();
     }
 }
+
+fn without_lens(seed: u32) -> World {
+    let home = gem_core::home::Home { road: true, ..Default::default() };
+    World::above_as(seed, Delver::ALL[0], 7, home, Default::default())
+}
+
+/// A route may use the two original ends and the cut cells between them.
+fn adit_path(base: &World, worked: &World) -> Vec<usize> {
+    use gem_core::heights::Go;
+    use gem_core::land::{SKY, Spot, cave_mouth};
+    use gem_core::map::{SOLID, Tile};
+    use std::collections::VecDeque;
+    let f = &worked.floor;
+    let old = &base.floor;
+    let cut = |i| old.tiles[i] == Tile::Wall && f.tiles[i] == Tile::Floor && f.room_at[i] == Spot::Cave as i16;
+    let near = |i| [i - 1, i + 1, i - f.w as usize, i + f.w as usize];
+    let (mx, my) = cave_mouth(f.seed);
+    let far = |i| {
+        let (x, y) = (i as i32 % f.w, i as i32 / f.w);
+        (x - mx as i32).abs() + (y - my as i32).abs() >= gem_core::tuning::east_exit::MOUTH_CLEAR
+    };
+    let outs = (0..f.tiles.len()).filter(|&i| cut(i)).flat_map(near).filter(|&i| old.tiles[i] == Tile::Floor
+        && old.flags[i] & SOLID == 0 && old.ceil[i] >= SKY && far(i));
+    for out in outs {
+        let mut prev = vec![usize::MAX; f.tiles.len()];
+        let mut walk = VecDeque::from([out]);
+        prev[out] = out;
+        while let Some(i) = walk.pop_front() {
+            for j in near(i) {
+                if prev[j] != usize::MAX || f.feet(i, j) != Go::Walk || f.feet(j, i) != Go::Walk { continue; }
+                if cut(j) {
+                    prev[j] = i;
+                    walk.push_back(j);
+                } else if i != out && old.tiles[j] == Tile::Floor && old.flags[j] & SOLID == 0
+                    && old.room_at[j] == Spot::Cave as i16 && old.ceil[j] < SKY
+                {
+                    let mut path = vec![j, i];
+                    while *path.last().unwrap() != out { path.push(prev[*path.last().unwrap()]); }
+                    path.reverse();
+                    return path;
+                }
+            }
+        }
+    }
+    panic!("no walk through the adit in seed {}", f.seed);
+}
+
+#[test]
+fn the_second_cave_exit_keeps_the_native_roof_and_dry_grounds() {
+    use gem_core::land::{SKY, Soil, cave_mouth};
+    use gem_core::map::{ThingKind, Tile};
+    for seed in gem_asked::seeds(24).chain([7, 19, 61, 93, u32::MAX]) {
+        let mut old = without_lens(seed);
+        let mut w = paid_yard(seed);
+        let path = adit_path(&old, &w);
+        let f = &w.floor;
+        let mid = |i| ((i as i32 % f.w) as f32 + 0.5, (i as i32 / f.w) as f32 + 0.5);
+        let stair = f.things.iter().find(|t| t.kind == ThingKind::Stairs && t.n == 1).unwrap();
+        let original = cave_mouth(seed);
+        let i = f.idx(original.0, original.1);
+        assert_eq!((f.tiles[i], f.ground[i], f.ceil[i]), (old.floor.tiles[i], old.floor.ground[i], old.floor.ceil[i]), "seed {seed}: old mouth moved");
+        let from_mouth = f.steps(original);
+        assert!(from_mouth[f.idx(stair.x, stair.y)] < u16::MAX, "seed {seed}: the old stair is reachable");
+        let outside = path[0];
+        let inside = *path.last().unwrap();
+        assert!(f.steps(mid(outside))[f.idx(stair.x, stair.y)] < u16::MAX, "seed {seed}: both mouths lead to the same stair");
+        assert!(f.steps(f.start)[outside] < u16::MAX, "seed {seed}: the adit leads out to the foothills");
+        assert!(f.steps(mid(inside))[i] < u16::MAX, "seed {seed}: the old entrance still connects");
+        for j in 0..f.tiles.len() {
+            if old.floor.tiles[j] == Tile::Wall && f.tiles[j] == Tile::Floor {
+                assert_eq!(f.over[j], old.floor.ceil[j], "seed {seed}: the native rock top is unchanged");
+                assert!(f.soil[j] == Soil::Rock && f.ceil[j] < SKY);
+            }
+            if old.floor.tiles[j] == Tile::Water {
+                assert_eq!((f.tiles[j], f.ground[j], f.ceil[j], f.flags[j]),
+                    (old.floor.tiles[j], old.floor.ground[j], old.floor.ceil[j], old.floor.flags[j]), "seed {seed}: water moved");
+            }
+        }
+        old.finish_ahead();
+        w.finish_ahead();
+    }
+}
+
+#[test]
+fn the_side_exit_can_be_walked_both_ways_and_keeps_its_shape() {
+    let mut old = without_lens(7);
+    let mut w = paid_yard(7);
+    let path = adit_path(&old, &w);
+    old.finish_ahead();
+    let wide = w.floor.w;
+    let mid = |i| ((i as i32 % wide) as f32 + 0.5, (i as i32 / wide) as f32 + 0.5);
+    let outside = mid(path[0]);
+    let inside = mid(*path.last().unwrap());
+    w.lab_stand(outside.0, outside.1);
+    let walk_to = |w: &mut World, (x, y): (f32, f32)| {
+        for _ in 0..160 {
+            let (dx, dy) = (x - w.player.x, y - w.player.y);
+            let d = dx.hypotenuse(dy);
+            if d < 0.09 { return; }
+            let pace = (d * 4.).min(1.) / d;
+            w.step(&Input { mx: dx * pace, my: dy * pace, aim: Some(dy.arctangent2(dx)), ..Default::default() });
+        }
+        panic!("walking to ({x},{y}) stopped at ({},{},{})", w.player.x, w.player.y, w.player.z);
+    };
+    for &tile in path.iter().skip(1) { walk_to(&mut w, mid(tile)); }
+    assert_eq!(w.floor.room_of(w.player.x, w.player.y), gem_core::land::Spot::Cave as i32);
+    assert!((w.player.x - inside.0).hypotenuse(w.player.y - inside.1) < 0.1);
+    for &tile in path.iter().rev().skip(1) { walk_to(&mut w, mid(tile)); }
+    assert!(w.floor.under_sky(w.player.x, w.player.y));
+    assert!((w.player.x - outside.0).hypotenuse(w.player.y - outside.1) < 0.1);
+    w.finish_ahead();
+
+    let mut w = World::resume(&w.save_exact()).unwrap();
+    assert_eq!(adit_path(&old, &w), path);
+    w.lab_under_by(1);
+    w.finish_ahead();
+    let mut w = World::resume(&w.save_exact()).unwrap();
+    w.lab_up();
+    assert_eq!(adit_path(&old, &w), path, "the surveyed yard kept its adit while below");
+    w.audit().unwrap();
+    w.finish_ahead();
+}

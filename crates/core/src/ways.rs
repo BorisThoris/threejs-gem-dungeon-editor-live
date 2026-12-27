@@ -160,6 +160,7 @@ impl World {
                 crate::worksite::lay(&mut f);
                 crate::west::lay(&mut f);
             }
+            if f.is_country() && self.east_surveyed() { f.lay_cave_return(); }
             f.start = if dives == 0 { START } else { land::ways(f.seed)[by] };
             return f;
         }
