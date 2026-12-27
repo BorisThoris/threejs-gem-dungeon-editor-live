@@ -179,11 +179,11 @@ impl World {
             let spoil = spoil_of(bed)?;
             wanted[spoil as usize] += units / BORE_COLUMNS + (i < units % BORE_COLUMNS) as usize;
         }
-        self.deposit_bore_spoil(wanted, spare)?;
+        self.deposit_spoil(wanted, spare)?;
         Ok(cut)
     }
 
-    fn deposit_bore_spoil(&mut self, wanted: [usize; Stuff::ALL.len()], spare: &[u32]) -> Result<(), &'static str> {
+    pub(crate) fn deposit_spoil(&mut self, wanted: [usize; Stuff::ALL.len()], spare: &[u32]) -> Result<(), &'static str> {
         const BLOCKED: &str = "There is nowhere for the mixed spoil to go.";
         let mut room: Vec<_> = spare.iter().filter_map(|&at| {
             let cell = self.pools.place(at).map(|i| self.pools.cells[i]);
@@ -271,7 +271,7 @@ impl World {
             if removed == cells { continue; }
             wanted[spoil_of(bed)? as usize] += (cells - removed) as f32 * depth / cells as f32;
         }
-        self.deposit_bore_spoil(wanted.map(|amount| (amount * UNITS / HIGH).floor() as usize), spare)?;
+        self.deposit_spoil(wanted.map(|amount| (amount * UNITS / HIGH).floor() as usize), spare)?;
         Ok(depth)
     }
 
@@ -324,7 +324,7 @@ impl World {
         }
         if changed.is_empty() { return blocked.map_or(Ok(false), Err); }
         let spare = self.spoil_cells(tile);
-        self.deposit_bore_spoil(wanted, &spare)?;
+        self.deposit_spoil(wanted, &spare)?;
         self.bore_pockets_remember(tile, changed);
         self.flow_wake_paving(x as i32, y as i32);
         Ok(true)

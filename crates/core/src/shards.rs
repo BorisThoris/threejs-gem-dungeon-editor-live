@@ -27,6 +27,7 @@ pub enum Push { Stands, Over(f32), Under, Goes(f32) }
 
 mod cover;
 pub mod rubble;
+mod settle;
 
 /// Where a star first knocks into something hard, before it bounces off.
 #[derive(Clone, Copy)]
@@ -999,8 +1000,12 @@ impl World {
             // Up there it is out of sight.
             if s.falls < 0. && !lost[k].rests && lost[k].at.2 > crate::tuning::aloft::GONE { lost.swap_remove(k); continue; }
             if lost[k].t < lasts || !self.sim.beat.is_multiple_of(30) || crate::remains::charred(&lost[k].body) { k += 1; continue; }
-            let l = lost.swap_remove(k);
-            self.shard_crumbles(l);
+            if lost[k].figure == Figure::RoofTile {
+                if self.settle_roof(&lost[k]) { lost.swap_remove(k); } else { k += 1; }
+            } else {
+                let l = lost.swap_remove(k);
+                self.shard_crumbles(l);
+            }
         }
     }
     /// All that others can lie on, and the outermost points of each in the same order: of two that are in each other it is asked
@@ -1045,15 +1050,32 @@ impl World {
             if tried.v.len() > FALLS_AT * pull.clamp(0.1, 1.) { l.rests = false; if let Some(s) = &mut l.shard { s.woken(); } }
         }
     }
-    /// Never more than there is room for: whatever is smallest of those that lie there is crumbs, or else of all.
+    /// Small pieces give way to the budget first. Laid grains keep their body until they have somewhere to settle.
     pub(crate) fn shards_trim(&mut self) {
+        let settling = self.sim.beat.is_multiple_of(30);
+        let mut blocked = Vec::new();
         loop {
-            let all = self.lost.iter().enumerate().filter_map(|(k, l)| l.shard.as_ref().map(|s| (k, l.rests, s)));
-            let moving = all.clone().filter(|a| !a.1).count() > MOVING;
-            if all.clone().filter(|a| !a.2.keeps()).count() <= MOST && !moving { return; }
-            let Some((k, ..)) = all.filter(|a| !a.2.keeps() && (!moving || !a.1)).min_by(|a, b| (a.2.rooted || a.2.moored > 0 || a.2.tie.is_some(), !a.1).cmp(&(b.2.rooted || b.2.moored > 0 || b.2.tie.is_some(), !b.1)).then(a.2.mass.against(&b.2.mass)).then(self.lost[a.0].id.cmp(&self.lost[b.0].id))) else { return };
-            let l = self.lost.swap_remove(k);
-            self.shard_crumbles(l);
+            let all = self.lost.iter().enumerate().filter_map(|(k, l)| l.shard.as_ref().map(|s| (k, l, s)));
+            let moving = all.clone().filter(|a| !a.1.rests).count() > MOVING;
+            let crowded = all.clone().filter(|a| !a.2.keeps()).count() > MOST;
+            if !moving && !crowded { return; }
+            let candidate = all.filter(|(_, l, s)| {
+                if s.keeps() { return false; }
+                if l.figure == Figure::RoofTile { crowded && l.rests && settling && !blocked.contains(&l.id) }
+                else { !moving || !l.rests }
+            }).min_by(|a, b| {
+                let order = |l: &Lost, s: &Shard| (s.rooted || s.moored > 0 || s.tie.is_some(), !l.rests);
+                order(a.1, a.2).cmp(&order(b.1, b.2)).then(a.2.mass.against(&b.2.mass)).then(a.1.id.cmp(&b.1.id))
+            }).map(|(k, l, _)| (k, l.figure == Figure::RoofTile));
+            let Some((k, roof)) = candidate else { return };
+            if roof {
+                let mut pieces = std::mem::take(&mut self.lost);
+                if self.settle_roof(&pieces[k]) { pieces.swap_remove(k); } else { blocked.push(pieces[k].id); }
+                self.lost = pieces;
+            } else {
+                let l = self.lost.swap_remove(k);
+                self.shard_crumbles(l);
+            }
         }
     }
     /// It has given at these places, by itself: what is left of it are pieces of their own.
