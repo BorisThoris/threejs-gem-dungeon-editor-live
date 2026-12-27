@@ -32,7 +32,7 @@ fn behind(s: &Slab) -> [f32; 3] {
     at
 }
 
-fn rock_color(of: Stuff) -> [u8; 4] {
+pub(crate) fn rock_color(of: Stuff) -> [u8; 4] {
     use gem_core::{layers::Bed, sod::Is};
     let bed = Bed::ALL.into_iter().find(|bed| bed.stuff() == of).unwrap_or(Bed::Granite);
     let [r, g, b] = crate::fields::hue(Is::Rock(bed, of), 0., 0.5).map(crate::fields::byte);

@@ -21,10 +21,38 @@ const STEP: i32 = 8;
 const AT: [(i32, i32); 4] = [(0, 0), (1, 0), (0, 1), (1, 1)];
 
 /// The horizontal rock exposed by a bore uses the same survey as the next cut.
-pub(crate) fn bore_floor(at: (i32, i32), bed: f32, slabs: &mut Vec<Slab>, pages: &mut Pages) {
+pub(crate) fn bore_floor(f: &Floor, at: (i32, i32), bed: f32, slabs: &mut Vec<Slab>, pages: &mut Pages) {
+    use gem_core::tuning::lie::CELLS;
     let ends = pages.face(Face { at, side: GROUND, low: 0, high: LUMPS, soil: Soil::Rock });
-    slabs.push(Slab { pos: [at.0 as f32, at.1 as f32, bed, bed], size: [1., 1.],
+    let put = |x, y, z, width, slabs: &mut Vec<Slab>| slabs.push(Slab { pos: [x, y, z, z], size: [width; 2],
         meta: [FLOOR, 0, 0, CAVE], ends, ..Default::default() });
+    let (x, y) = (at.0 as f32, at.1 as f32);
+    let tile = (at.1 * f.w + at.0) as usize;
+    if !f.bore_has_pockets(tile) { return put(x, y, bed, 1., slabs); }
+    let width = 1. / CELLS as f32;
+    for v in 0..CELLS { for u in 0..CELLS {
+        let (x, y) = (x + width * u as f32, y + width * v as f32);
+        let (cx, cy) = (x + width * 0.5, y + width * 0.5);
+        let cut = f.bore_bed(cx, cy).unwrap_or(bed);
+        put(x, y, cut, width, slabs);
+        if cut >= bed { continue; }
+        for (side, (dx, dy)) in [(-1, 0), (0, -1), (1, 0), (0, 1)].into_iter().enumerate() {
+            let (px, py) = (cx + dx as f32 * width, cy + dy as f32 * width);
+            let high = if (0..CELLS).contains(&(u + dx)) && (0..CELLS).contains(&(v + dy)) {
+                f.bore_bed(px, py).unwrap_or(bed)
+            } else if f.inside(px.floor() as i32, py.floor() as i32) && f.floor_hole(f.idx(px, py)) { cut }
+            else { f.bare_at(px, py).min(bed) };
+            let mut low = cut;
+            while low < high {
+                let top = (((low / width).floor() + 1.) * width).min(high);
+                let of = f.rock_at(px, py, (low + top) * 0.5);
+                let ends = crate::masonry::rock_color(of);
+                slabs.push(Slab { pos: [x + (dx > 0) as u8 as f32 * width, y + (dy > 0) as u8 as f32 * width, low, low],
+                    size: [width, top - low], meta: [WALL + side as u8, 0, 0, crate::level::GROUND], ends, ..Default::default() });
+                low = top;
+            }
+        }
+    } }
 }
 
 /// The rock in the neighbouring column, as seen from the lower side of the cut.
@@ -77,13 +105,15 @@ impl<'a> Caves<'a> {
         let mask = |hit: &dyn Fn(i32, i32) -> bool| ROUND_US.iter().enumerate().fold(0u8, |m, (k, d)| m | (hit(x + d.0, y + d.1) as u8) << k);
         // Water laps at whatever is not water; ground is only dark where rock stands on it.
         let edge = if wet { mask(&|a, b| solid(f, a, b) || f.tiles[(b * f.w + a) as usize] != Tile::Water) } else { mask(&|a, b| solid(f, a, b)) };
-        let mut flat = |side: usize| pages.face(Face { at: (x, y), side, low: 0, high: LUMPS, soil: Soil::Rock });
-        if !f.floor_hole(i) {
+        let flat = |pages: &mut Pages, side| pages.face(Face { at: (x, y), side, low: 0, high: LUMPS, soil: Soil::Rock });
+        if !f.floor_hole(i) && f.bore_has_pockets(i) {
+            bore_floor(f, (x, y), f.bed(i), slabs, pages);
+        } else if !f.floor_hole(i) {
             let base = if wet { f.bed(i) } else { g };
-            slabs.push(Slab { pos: [fx, fy, g, base], size: [1., 1.], meta: [if wet { WATER } else { FLOOR }, biome, edge, CAVE], lift: lifts(g, own), lean: if wet { Default::default() } else { leans(f, x, y) }, nudge: round.map(|c| c.foot), ends: flat(GROUND), ..Default::default() });
+            slabs.push(Slab { pos: [fx, fy, g, base], size: [1., 1.], meta: [if wet { WATER } else { FLOOR }, biome, edge, CAVE], lift: lifts(g, own), lean: if wet { Default::default() } else { leans(f, x, y) }, nudge: round.map(|c| c.foot), ends: flat(pages, GROUND), ..Default::default() });
         }
         // Over a roof that is gone the ground draws itself.
-        if !self.shaft(x, y) { slabs.push(Slab { pos: [fx, fy, c, c], size: [1., 1.], meta: [CEILING, CEILINGS + biome, mask(&|a, b| solid(f, a, b)), CAVE], lift: lifts(c, roof), nudge: round.map(|c| c.head), ends: flat(ROOF), ..Default::default() }); }
+        if !self.shaft(x, y) { slabs.push(Slab { pos: [fx, fy, c, c], size: [1., 1.], meta: [CEILING, CEILINGS + biome, mask(&|a, b| solid(f, a, b)), CAVE], lift: lifts(c, roof), nudge: round.map(|c| c.head), ends: flat(pages, ROOF), ..Default::default() }); }
         for (k, (dx, dy)) in [(-1, 0), (0, -1), (1, 0), (0, 1)].into_iter().enumerate() {
             let (a, b) = (x + dx, y + dy);
             let ends = EDGES[k].0;
@@ -165,6 +195,27 @@ mod tests {
                 && s.meta[2] == CUT && (x..=x + 1.).contains(&s.pos[0]) && (y..=y + 1.).contains(&s.pos[1]) && s.pos[2] == bed),
                 "the bore's wall comes down to the physical bed");
         }
+    }
+
+    #[test]
+    fn a_rock_pocket_replaces_its_floor_column_and_draws_the_exposed_sides() {
+        let mut w = World::new(0, gem_core::Delver::ALL[0]).with_breaks();
+        let tile = w.lab_bore_site().expect("a generated room below this flagstone");
+        assert!(!w.lab_open_ground(tile));
+        let (x, y) = ((tile % w.floor.w as usize) as f32, (tile / w.floor.w as usize) as f32);
+        let (px, py) = (x + 0.375, y + 0.375);
+        let top = w.floor.bed(tile);
+        assert_eq!(w.lab_bore_point(px, py, 0.12), None);
+        let saved = World::resume(&w.save_exact()).unwrap();
+        let low = saved.floor.bore_bed(px, py).expect("the cut survives reloading");
+        let mut level = Level::default();
+        level.build(&saved.floor);
+        let ends = |s: &Slab, ax, ay| s.meta[0] & 15 == FLOOR && (s.pos[0]..s.pos[0] + s.size[0]).contains(&ax)
+            && (s.pos[1]..s.pos[1] + s.size[1]).contains(&ay);
+        assert_eq!(level.slabs.iter().filter(|s| ends(s, px, py)).map(|s| s.pos[2]).collect::<Vec<_>>(), vec![low]);
+        assert!(level.slabs.iter().any(|s| ends(s, px + 0.25, py) && s.pos[2] == top));
+        assert!(level.slabs.iter().any(|s| s.meta[3] == crate::level::GROUND && (WALL..WALL + 4).contains(&(s.meta[0] & 15))
+            && (x + 0.25..=x + 0.5).contains(&s.pos[0]) && (y + 0.25..=y + 0.5).contains(&s.pos[1]) && s.pos[2] == low));
     }
 
     #[test]

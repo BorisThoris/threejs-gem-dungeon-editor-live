@@ -114,6 +114,21 @@ impl Floor {
     /// Whether excavation has removed the laid surface and exposed the rock beneath it.
     pub fn excavated(&self, tile: usize) -> bool { self.walls.paving_gone(tile) }
 
+    /// The saved height of a pocket in the rock, within one survey column.
+    pub fn bore_bed(&self, x: f32, y: f32) -> Option<f32> {
+        self.bore_bed_in(self.idx(x, y), x, y)
+    }
+
+    pub(crate) fn bore_bed_in(&self, tile: usize, x: f32, y: f32) -> Option<f32> {
+        let cuts = self.walls.bore_pockets(tile);
+        if cuts.is_empty() { return None; }
+        let cell = |p: f32| (p.fract() * crate::tuning::lie::CELLS as f32).floor() as i32;
+        let k = cuts.binary_search_by_key(&(cell(x), cell(y)), |p| (p[0], p[1])).ok()?;
+        Some(cuts[k][2] as f32 / crate::scoops::BORE_STEPS)
+    }
+
+    pub fn bore_has_pockets(&self, tile: usize) -> bool { !self.walls.bore_pockets(tile).is_empty() }
+
     /// Open ground that nobody has levelled: it runs from corner to corner. All else is as flat as its tile. Whoever wants a slope
     /// below ground says what the ground there is, as up here: a floor without `soil` has none.
     pub fn slopes(&self, i: usize) -> bool {

@@ -352,7 +352,6 @@ impl World {
         self.sim.glows.clear();
         (self.player.lamp_up, self.player.raise) = (false, 0.);
     }
-    /// Lays a bomb that is about to go off.
     /// Find a paved, reachable bore over a room beyond the next floor, using the run's actual survey.
     pub fn lab_bore_site(&mut self) -> Option<usize> {
         self.floor.reachable(false).into_iter().enumerate().find_map(|(i, reachable)| {
@@ -367,6 +366,14 @@ impl World {
     /// Expose the next depth of a generated shaft using the normal collapse rules.
     pub fn lab_open_ground(&mut self, tile: usize) -> bool { self.floor_opens(&[tile], false) != 0 }
 
+    /// Cut the exposed rock at this point of a generated bore.
+    pub fn lab_bore_point(&mut self, x: f32, y: f32, by: f32) -> Option<&'static str> {
+        let tile = self.floor.idx(x, y);
+        assert!(self.floor.excavated(tile));
+        self.bore_point_bitten(tile, x, y, by)
+    }
+
+    /// Lays a bomb that is about to go off.
     pub fn lab_bomb(&mut self, x: f32, y: f32) { let t = self.floor.add_thing(ThingKind::Bomb, x, y, 0); (t.on, t.t) = (true, 0.3); }
     /// A noise, heard so far off.
     pub fn lab_noise(&mut self, x: f32, y: f32, r: f32) { self.noise(x, y, r, false); }

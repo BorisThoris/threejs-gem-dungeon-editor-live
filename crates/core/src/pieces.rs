@@ -385,7 +385,8 @@ impl Floor {
         if self.tiles[i].open() {
             let ground = if let Some(c) = slope {
                 crest(c, [from[0] - x as f32, from[1] - y as f32], [to[0] - x as f32, to[1] - y as f32])
-            } else if self.steps_in(i).is_some() || self.yard_cut_through(p[0], p[1], i) { self.bare_at(p[0], p[1]) } else { self.bed(i) };
+            } else if self.steps_in(i).is_some() || self.yard_cut_through(p[0], p[1], i) { self.bare_at(p[0], p[1]) }
+            else { self.bore_bed_in(i, p[0], p[1]).unwrap_or_else(|| self.bed(i)) };
             if p[2] < ground {
                 return if self.floor_holes.binary_search(&i).is_err() {
                     cube(BELOW, f32::MIN, ground, None).map(|p| Piece { slope, ..p })

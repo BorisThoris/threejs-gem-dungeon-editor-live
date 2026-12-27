@@ -157,6 +157,7 @@ pub struct Walls {
 }
 const PAVING_FLOOR: u32 = 1 << 30;
 const PAVING_ROOF: u32 = 2 << 30;
+const BORE_POCKET: u32 = 3 << 30;
 const CUT_TILE: u32 = PAVING_FLOOR - 1;
 // Where the other one is they find out for themselves.
 crate::pack::pack!(Tie { side, open, done, dead, to, area } anew { at: IS_NONE });
@@ -264,8 +265,15 @@ impl Walls {
             && self.of.iter().enumerate().all(|(k, o)| on(o.x, o.y) && self.nth[(o.y * w + o.x) as usize] as usize == k + 1 && o.sane())
             && self.removed.iter().all(|(&key, cells)| {
                 let i = (key & CUT_TILE) as usize;
+                if key >= BORE_POCKET {
+                    let cells_per_tile = crate::tuning::lie::CELLS;
+                    return i < n && self.paving_gone(i) && !cells.is_empty()
+                        && cells.windows(2).all(|p| p[0][..2] < p[1][..2])
+                        && cells.iter().all(|&[u, v, z]| (0..cells_per_tile).contains(&u) && (0..cells_per_tile).contains(&v)
+                            && (-1_048_576..=1_048_576).contains(&z));
+                }
                 let paving = key >= PAVING_FLOOR;
-                (key >> 30) <= 2 && i < n && (paving || self.kept(i).is_some()) && (!cells.is_empty() || key >> 30 == 1)
+                i < n && (paving || self.kept(i).is_some()) && (!cells.is_empty() || key >> 30 == 1)
                     && cells.windows(2).all(|p| if paving { p[0][..2] < p[1][..2] } else { p[0] < p[1] })
                     && cells.iter().all(|&[x, y, z]| x.div_euclid(TILE) == i as i32 % w && y.div_euclid(TILE) == i as i32 / w
                         && if paving {
@@ -390,8 +398,31 @@ impl Walls {
         self.removed.get(&Self::paving_key(tile, roof)).map_or(&[], Vec::as_slice)
     }
     pub(crate) fn paving_cuts(&self) -> impl Iterator<Item = (usize, bool, &[[i32; 3]])> {
-        self.removed.range(PAVING_FLOOR..).filter(|(_, c)| !c.is_empty()).map(|(&k, c)| ((k & CUT_TILE) as usize, k >= PAVING_ROOF, c.as_slice()))
+        self.removed.range(PAVING_FLOOR..BORE_POCKET).filter(|(_, c)| !c.is_empty()).map(|(&k, c)| ((k & CUT_TILE) as usize, k >= PAVING_ROOF, c.as_slice()))
     }
+    pub(crate) fn bore_pockets(&self, tile: usize) -> &[[i32; 3]] {
+        if self.removed.last_key_value().is_none_or(|(&k, _)| k < BORE_POCKET) { return &[]; }
+        self.removed.get(&(tile as u32 | BORE_POCKET)).map_or(&[], Vec::as_slice)
+    }
+
+    pub(crate) fn bore_pockets_fit(&self, ground: &[f32]) -> bool {
+        let step = 1. / crate::tuning::lie::CELLS as f32;
+        self.removed.range(BORE_POCKET..).all(|(&key, cuts)| ground.get((key & CUT_TILE) as usize).is_some_and(|&top| {
+            cuts.iter().all(|p| {
+                let bed = p[2] as f32 / crate::scoops::BORE_STEPS;
+                bed < top && bed >= top - step
+            })
+        }))
+    }
+
+    pub(crate) fn bore_keeps(&mut self, tile: usize, cuts: Vec<[i32; 3]>) {
+        let key = tile as u32 | BORE_POCKET;
+        if cuts.is_empty() {
+            if self.removed.remove(&key).is_none() { return; }
+        } else { self.removed.insert(key, cuts); }
+        self.rev = self.rev.wrapping_add(1);
+    }
+
     /// A floor cut with no remaining flag surface. Roof cuts always name individual grains.
     pub(crate) fn paving_gone(&self, tile: usize) -> bool {
         self.removed.get(&Self::paving_key(tile, false)).is_some_and(Vec::is_empty)

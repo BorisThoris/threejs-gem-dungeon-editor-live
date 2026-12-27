@@ -374,12 +374,12 @@ impl Floor {
     pub fn ground_at(&self, x: f32, y: f32) -> f32 {
         let i = self.idx(x, y);
         let base = if self.treads.is_empty() && self.soil.is_empty() && self.heaps.none() { self.ground[i] } else { self.ground_in(i, x - x.floor(), y - y.floor()) };
-        base - self.paving_recess(i, x, y, false)
+        base - self.paving_recess(i, x, y, false) - self.bore_bed_in(i, x, y).map_or(0., |z| self.ground[i] - z)
     }
     /// The ground itself.
     pub fn bare_at(&self, x: f32, y: f32) -> f32 {
         let i = self.idx(x, y);
-        self.bare_in(i, x - x.floor(), y - y.floor()) - self.paving_recess(i, x, y, false)
+        self.bore_bed_in(i, x, y).unwrap_or_else(|| self.bare_in(i, x - x.floor(), y - y.floor()) - self.paving_recess(i, x, y, false))
     }
 
     /// The best of several layouts, every one of which passes its own audit. See `delve`.

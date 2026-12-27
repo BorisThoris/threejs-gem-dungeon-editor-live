@@ -136,11 +136,12 @@ impl World {
 
     /// Reserve room for every material in a mixed slice before removing it. The cut is still
     /// level, so leaving one of its columns in place would invent air there.
-    fn mixed_bore_spoil(&mut self, beds: [Stuff; BORE_COLUMNS], cut: f32, spare: &[u32]) -> Result<f32, &'static str> {
+    fn mixed_bore_spoil(&mut self, beds: [Option<Stuff>; BORE_COLUMNS], cut: f32, spare: &[u32]) -> Result<f32, &'static str> {
         const BLOCKED: &str = "There is nowhere for the mixed spoil to go.";
         let units = (cut * BORE_COLUMNS as f32 * UNITS / HIGH).floor() as usize;
         let mut wanted = [0; Stuff::ALL.len()];
         for (i, bed) in beds.into_iter().enumerate() {
+            let Some(bed) = bed else { continue };
             let spoil = spoil_of(bed)?;
             wanted[spoil as usize] += units / BORE_COLUMNS + (i < units % BORE_COLUMNS) as usize;
         }
@@ -184,10 +185,13 @@ impl World {
     fn rock_spoil(&mut self, at: (i32, i32), before: f32, target: f32, spare: &[u32], spread: bool) -> Result<f32, &'static str> {
         let mut top = before;
         let (x, y) = (at.0 as f32 + 0.5, at.1 as f32 + 0.5);
-        let yard = self.floor.yard_backing(self.floor.idx(x, y));
+        let tile = self.floor.idx(x, y);
+        let yard = self.floor.yard_backing(tile);
+        let mut pockets = [f32::INFINITY; BORE_COLUMNS];
+        for &[u, v, z] in self.floor.walls.bore_pockets(tile) { pockets[(v * lie::CELLS + u) as usize] = z as f32 / BORE_STEPS; }
         while top > target {
             let step = rock_step(top);
-            let bottom = step.larger(target);
+            let bottom = pockets.iter().copied().filter(|&z| z < top).fold(step.larger(target), Alike::larger);
             let z = step + 0.5 / lie::CELLS as f32;
             let depth = top - bottom;
             let cut = if spread {
@@ -195,8 +199,12 @@ impl World {
                 self.cut_spoil(bed, depth, spare, true)
             } else {
                 let beds = bore_beds(&self.floor, at, z);
-                if beds.iter().all(|&bed| bed == beds[0]) { self.cut_spoil(beds[0], depth, spare, false) }
-                else { self.mixed_bore_spoil(beds, depth, spare) }
+                if pockets.iter().all(|&z| z >= top) && beds.iter().all(|&bed| bed == beds[0]) {
+                    self.cut_spoil(beds[0], depth, spare, false)
+                } else {
+                    let solid = std::array::from_fn(|i| (pockets[i] >= top).then_some(beds[i]));
+                    self.mixed_bore_spoil(solid, depth, spare)
+                }
             };
             match cut {
                 Ok(dug) if dug == depth => top = bottom,
@@ -219,7 +227,45 @@ impl World {
         let after = self.rock_spoil(at, before, target, &spare, false)?;
         if after < before {
             self.floor.sink(tile, before - after);
+            if !self.floor.walls.bore_pockets(tile).is_empty() {
+                let remaining = self.floor.walls.bore_pockets(tile).iter().copied().filter(|p| (p[2] as f32 / BORE_STEPS) < after).collect();
+                self.floor.walls.bore_keeps(tile, remaining);
+            }
             self.floor.tall = true;
+            self.sim.dirty = true;
+            self.mounds_lie();
+        }
+        Ok(())
+    }
+
+    /// Deepen just the surveyed column hit by the point, up to the open room's roof.
+    pub(crate) fn bore_column(&mut self, tile: usize, x: f32, y: f32, target: f32) -> Result<(), &'static str> {
+        let cell = |p: f32| (p.fract() * lie::CELLS as f32).floor() as i32;
+        let (u, v) = (cell(x), cell(y));
+        let k = (v * lie::CELLS + u) as usize;
+        let before = self.floor.bore_bed(x, y).unwrap_or_else(|| self.floor.bed(tile));
+        let spare = self.spoil_cells(tile);
+        let mut top = before;
+        while top > target {
+            let step = rock_step(top);
+            let bottom = step.larger(target);
+            let mut beds = [None; BORE_COLUMNS];
+            beds[k] = Some(self.floor.rock_at(x, y, step + 0.5 / lie::CELLS as f32));
+            match self.mixed_bore_spoil(beds, top - bottom, &spare) {
+                Ok(_) => top = bottom,
+                Err(why) if top == before => return Err(why),
+                Err(_) => break,
+            }
+        }
+        if top < before {
+            let cut = [u, v, (top * BORE_STEPS).round() as i32];
+            let mut cuts = self.floor.walls.bore_pockets(tile).to_vec();
+            match cuts.binary_search_by_key(&(u, v), |p| (p[0], p[1])) {
+                Ok(i) => cuts[i] = cut,
+                Err(i) => cuts.insert(i, cut),
+            }
+            self.floor.walls.bore_keeps(tile, cuts);
+            self.flow_wake_paving(tile as i32 % self.floor.w, tile as i32 / self.floor.w);
             self.sim.dirty = true;
             self.mounds_lie();
         }
