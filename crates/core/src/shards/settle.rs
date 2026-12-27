@@ -7,10 +7,84 @@ use crate::lost::Lost;
 use crate::map::{OPAQUE, SOLID, Tile};
 use crate::state::World;
 use crate::tuning::heaps::UNITS;
+use crate::tuning::shards::{MOST, MOVING};
 use gem_matter::same::{Alike, Same};
 use gem_matter::{Figure, GRAIN, Part, Plan, Stuff, V, plan};
 
+struct TrimPick {
+    original: usize,
+    anchored: bool,
+    moving: bool,
+    mass: f32,
+    id: u32,
+}
+
+impl TrimPick {
+    fn priority(&self, other: &Self) -> std::cmp::Ordering {
+        (self.anchored, self.moving).cmp(&(other.anchored, other.moving))
+            .then(self.mass.against(&other.mass)).then(self.id.cmp(&other.id))
+    }
+}
+
 impl World {
+    /// Small pieces give way to the budget first. Laid grains keep their body until they have somewhere to settle.
+    pub(crate) fn shards_trim(&mut self) {
+        let (mut moving, mut total) = (0, 0);
+        for l in &self.lost {
+            if let Some(s) = &l.shard {
+                moving += usize::from(!l.rests);
+                total += usize::from(!s.keeps());
+            }
+        }
+        if moving <= MOVING && total <= MOST { return; }
+
+        let settling = total > MOST && self.sim.beat.is_multiple_of(30);
+        let (mut roofs, mut moving_pieces, mut resting_pieces) = (Vec::new(), Vec::new(), Vec::new());
+        for (original, l) in self.lost.iter().enumerate() {
+            let Some(s) = l.shard.as_ref().filter(|s| !s.keeps()) else { continue };
+            let queue = if l.figure == Figure::RoofTile {
+                if !settling || !l.rests { continue; }
+                &mut roofs
+            } else if l.rests {
+                &mut resting_pieces
+            } else {
+                &mut moving_pieces
+            };
+            queue.push(TrimPick { original, anchored: s.rooted || s.moored > 0 || s.tie.is_some(),
+                moving: !l.rests, mass: s.mass, id: l.id });
+        }
+        // Resting roof pieces need a crowded floor. Other resting pieces wait until movement fits the budget.
+        let mut queues = [roofs, moving_pieces, resting_pieces];
+        if queues.iter().all(Vec::is_empty) { return; }
+        for q in &mut queues { q.sort_by(|a, b| b.priority(a)); }
+
+        // Keep the swap-remove order of the survivors while candidates keep their original indices.
+        let mut pieces = std::mem::take(&mut self.lost);
+        let mut positions: Vec<_> = (0..pieces.len()).collect();
+        let mut originals = positions.clone();
+        while moving > MOVING || total > MOST {
+            let eligible = [total > MOST, true, moving <= MOVING];
+            let Some(queue) = queues.iter().enumerate().filter(|(i, _)| eligible[*i])
+                .filter_map(|(i, q)| q.last().map(|p| (i, p)))
+                .min_by(|(_, a), (_, b)| a.priority(b)).map(|(i, _)| i) else { break };
+            let pick = queues[queue].pop().expect("an eligible piece");
+            let index = positions[pick.original];
+            let roof = pieces[index].figure == Figure::RoofTile;
+            // A refused transfer only loses its place in this pass.
+            if roof && !self.settle_roof(&pieces[index]) { continue; }
+            let piece = pieces.swap_remove(index);
+            let last = originals.pop().expect("a piece to remove");
+            if index < originals.len() {
+                originals[index] = last;
+                positions[last] = index;
+            }
+            total -= 1;
+            moving -= usize::from(pick.moving);
+            if !roof { self.shard_crumbles(piece); }
+        }
+        self.lost = pieces;
+    }
+
     /// Launches every loose grain after the fracture has reserved its places.
     pub(super) fn roof_chips(&mut self, b: &mut Body, p: &Plan, parts: &[Part], of: &[usize], v: V) {
         let Some(&first) = of.first() else { return };
@@ -177,8 +251,10 @@ mod tests {
                 world.pools.run.went(filler, n, Why::Used);
             }
         }
+        let last = crowded.lost.last().unwrap().id;
         crowded.shards_trim();
         assert_eq!(crowded.lost.len(), MOST);
+        assert_eq!(crowded.lost[0].id, last, "the oldest tied piece settles first and the last body fills its slot");
         assert_eq!(crowded.pools.all_of(into) - stock, expected);
 
         expire(&mut w);
@@ -457,9 +533,9 @@ mod tests {
             w.sim.beat += 1;
             w.lost_step();
             impacts += w.events.iter().filter(|e| e.kind == crate::Ev::PieceDown).count();
-            peak = peak.max(w.lost.len());
-            moving = moving.max(w.lost.iter().filter(|l| !l.rests).count());
-            chips = chips.max(w.grains.len());
+            peak = peak.larger(w.lost.len());
+            moving = moving.larger(w.lost.iter().filter(|l| !l.rests).count());
+            chips = chips.larger(w.grains.len());
             if beat == RELEASES * 3 || beat == 299 {
                 check(&w, &expected);
                 w.audit().unwrap();
