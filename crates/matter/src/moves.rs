@@ -229,16 +229,43 @@ pub(crate) fn own_blueprint() -> &'static grain::Blueprint {
 }
 
 /// The class's own arm meets a grip already posed by the weapon.
-pub fn arm_in_view(side: usize, palm: V, cuff: Part, out: &mut Vec<Part>) {
+pub fn arm_in_view(f: Figure, side: usize, palm: V, cuff: Part, out: &mut Vec<Part>) {
     let who = own_class();
-    let k = 1. / scale(who);
-    let toward_shoulder = cuff.turn.2.norm();
-    let shoulder = palm + toward_shoulder * (2. * delvers::body(who).arm * scale(who) * 0.94);
-    grain::pose_by(own_blueprint(), scale(who), |m| {
+    let size = scale(who);
+    let k = 1. / size;
+    let reach = 2. * delvers::body(who).arm * size * 0.94;
+    let shoulder = view_shoulder(f, side, palm, cuff, reach);
+    grain::pose_by(own_blueprint(), size, |m| {
         delvers::wear_at(m, who, Pose::default(), 0., false, |j| {
             (j.hand[side], j.shoulder[side]) = (palm * k, shoulder * k);
         });
     }, out);
+}
+
+fn view_shoulder(f: Figure, side: usize, palm: V, cuff: Part, reach: f32) -> V {
+    use std::sync::OnceLock;
+    type Rest = [(V, V); 2];
+    static MAUL: OnceLock<Rest> = OnceLock::new();
+    static GREATSWORD: OnceLock<Rest> = OnceLock::new();
+    let drawn = palm + cuff.turn.2.norm() * reach;
+    let rest = match f {
+        Figure::ArmMaul => &MAUL,
+        Figure::ArmGreatsword => &GREATSWORD,
+        _ => return drawn,
+    }.get_or_init(|| {
+        let mut parts = vec![];
+        crate::pose(f, crate::Act::Idle, 0., &mut parts);
+        crate::hands::limb_anchors(f).map(|anchors| {
+            let (palm, cuff) = anchors.expect("a heavy weapon has two grips");
+            (parts[palm].at, parts[cuff].turn.2.norm())
+        })
+    });
+    let (hand, direction) = rest[side];
+    // The shoulder stays with the delver through the turn and follows the hand as it reaches.
+    let easy = (hand + direction * reach).lerp(drawn, 0.18);
+    let flex = smooth(reach * 0.18, reach * 0.40, (easy - palm).len());
+    let by = drawn.lerp(easy, flex) - palm;
+    palm + by * (reach / by.len().larger(reach))
 }
 
 fn striking_leg(who: Figure, u: f32) -> KickingLeg {
