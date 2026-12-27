@@ -30,7 +30,7 @@ After buying the signs, open **Village work** from the pause menu to see the two
 
 Orra refits a Watch coat you are already wearing. The finished coat weighs less and carries less noise, with less iron over the arms and legs. The coat is gear. Leave it in the keeper’s locker before risking it. At the hoist, new iron pins hold a basket. From the lower handle, send 12 iron or wood up for a fee of four wood. The bell can wake a nearby guard. The village keeps one parcel for you until it is collected, even if you die.
 
-After paying for the signs, head into the western meadow. Crouch and face an adjacent square when the meadow plot prompt appears. Lay boards on dry ground that can carry them. Each square costs 138 loose wood, the same as a repair on the ravine bridge. Build a landing one square at a time. Face a board from the side to lift it and salvage the remaining wood. Installed boards and their damage follow the saved yard.
+After paying for the signs, head into the western meadow. Crouch and face an adjacent square when the meadow plot prompt appears. Lay boards on dry ground that can carry them. Each square costs 138 loose wood, the same as a repair on the ravine bridge. From a board, look level to extend a landing, up to build one step higher, or down to follow the ground. Each raised square needs supported boards or ground beneath it. Face a board from the side to lift it and salvage the remaining wood. Boards that depended on it can come down too. Installed boards and their damage follow the saved yard.
 
 ### How to tell if this earns another trip
 
