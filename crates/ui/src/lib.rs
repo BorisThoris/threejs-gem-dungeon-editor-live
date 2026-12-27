@@ -18,6 +18,7 @@ mod handbook;
 mod hud;
 mod ground_pack;
 mod locker;
+mod village;
 pub use ground_pack::{SET_DOWN, PUT_ON};
 mod icons;
 mod inspect;
