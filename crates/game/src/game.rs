@@ -129,7 +129,11 @@ impl Game {
         self.records.last_delver = Some(delver);
         self.store.put("records", &self.records.to_text());
         let start = if !typed { Start::Knowing { seed, delver, open: self.hub.then_some(self.records.open), known: self.records.odd.clone() } } else if self.hub { Start::Above { seed, delver, open: self.records.open } } else { Start::New { seed, delver } };
-        let mut w = start.world_as(self.home.clone(), Shown::of(&self.records)).expect("a run that is begun has nothing to misread");
+        let mut w = {
+            #[cfg(all(feature = "diagnostics", target_arch = "wasm32"))]
+            let _world = gem_matter::startup::span("world-start");
+            start.world_as(self.home.clone(), Shown::of(&self.records)).expect("a run that is begun has nothing to misread")
+        };
         w.set_stays(gem_core::tuning::places::STAY);
         w.set_breaks(self.breaks);
         self.enter(w);

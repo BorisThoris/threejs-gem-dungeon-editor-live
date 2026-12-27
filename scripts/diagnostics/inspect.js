@@ -1,7 +1,8 @@
 // Only the diagnostics bundle loads this script. F8 freezes the inspector, not the game.
 (() => {
   const ring = [], history = [], query = new URLSearchParams(location.search);
-  let bytes = 0, frozen, index, panel, last;
+  const timing = query.has('startup-timing');
+  let bytes = 0, frozen, index, panel, last, firstWindow, firstHud;
   const title = ['Continue','Descend','Deeds','Handbook','Records','Options','Quit','Friends'];
   function path(screen, id) {
     return screen + '/' + ((screen === 'Title' && title[id]) || (screen === 'Choose' && id === 21 && 'Go down') || id);
@@ -40,6 +41,13 @@
   }, true);
   window.__etherFrame = raw => {
     const f = JSON.parse(raw);
+    if (timing && f.windows && f.outcome === 'Window') {
+      if (!firstWindow) { firstWindow = true; performance.mark('ether:first-window'); }
+      if (!firstHud && f.screen === 'Hud' && !f.preparing && f.fade < .05) {
+        firstHud = true;
+        performance.mark('ether:first-clear-hud');
+      }
+    }
     f.from = last?.screen ?? f.screen;
     f.size = raw.length;
     ring.push(f); bytes += f.size;

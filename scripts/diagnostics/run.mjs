@@ -7,7 +7,7 @@ import { chromium } from '../browser-safety.mjs';
 import { freePort } from '../free-port.mjs';
 import { newerThanDist } from '../fresh-dist.mjs';
 import { decode, region } from './pixels.mjs';
-import { incident, scenario, compare } from './evidence.mjs';
+import { incident, scenario, compare, startupReport } from './evidence.mjs';
 import { preflight } from './adapter.mjs';
 
 const args=process.argv.slice(2);
@@ -24,10 +24,12 @@ if (replay && (replay.schema!==1 || !replay.scenario)) throw Error('unknown repl
 const s=scenario(replay?.scenario??{name:arg('case'),backend:arg('backend'),device:arg('device'),seed:Number(arg('seed',7)),fault:arg('fault'),fixture:arg('fixture')});
 const revision=execFileSync('git',['rev-parse','HEAD'],{encoding:'utf8'}).trim();
 if (arg('native') && replay) throw Error('native evidence cannot run a browser replay');
+const startup=args.includes('--startup') || replay?.startupTiming===true;
+if (startup && (arg('native') || s.name!=='title-to-play' || s.fault!=='none')) throw Error('startup timing uses a fresh title-to-play browser run');
 const dir=path.resolve(arg('out','target/incident-'+Date.now()));
-const {event,fail,finish,file,manifest}=incident(dir,{revision,scenario:s,mode:arg('native')?'native evidence':'browser'});
+const {event,fail,finish,file,manifest}=incident(dir,{revision,scenario:s,mode:arg('native')?'native evidence':'browser',...(startup?{startupTiming:true}:{})});
 let server,browser,context,page,crashed=false,closing=false,tracing=false,expected='fresh diagnostics build',owner='build',latest;
-if (!arg('native')) manifest.reproduce='npm run diagnose -- --case '+s.name+' --backend '+s.backend+' --device '+s.device+' --seed '+s.seed+' --fault '+s.fault;
+if (!arg('native')) manifest.reproduce='npm run diagnose -- --case '+s.name+' --backend '+s.backend+' --device '+s.device+' --seed '+s.seed+' --fault '+s.fault+(startup?' --startup':'');
 const deadline=setTimeout(()=>{fail('external deadline',expected,owner); browser?.close().catch(()=>{}); server?.kill();},120000);
 const check=(ok,message)=>{if (!ok) throw Error(message);};
 function native() {
@@ -86,9 +88,9 @@ async function run() {
   });
   page.on('requestfailed',r=>{if (r.url().startsWith(origin) && ['script','fetch'].includes(r.resourceType())) fail('request failed '+r.resourceType(),expected,'loader');});
   await page.exposeFunction('etherObserved',f=>{latest=f;event('frame',f);});
-  await page.exposeFunction('etherMark',stage=>event('boot',{stage}));
+  await page.exposeFunction('etherMark',(stage,browserMs)=>event('boot',{stage,browserMs}));
   await page.addInitScript(fault=>{
-    new PerformanceObserver(list=>{for(const e of list.getEntries()) if(e.name.startsWith('ether:')) window.etherMark(e.name);}).observe({type:'mark',buffered:true});
+    new PerformanceObserver(list=>{for(const e of list.getEntries()) if(e.name.startsWith('ether:')) window.etherMark(e.name,e.startTime);}).observe({type:'mark',buffered:true});
     if (fault==='helper') window.Worker=class extends Worker {postMessage(){}};
     if (fault==='stall') document.addEventListener('DOMContentLoaded',()=>{const t=performance.now()+3500;while(performance.now()<t){}});
   },s.fault);
@@ -98,6 +100,7 @@ async function run() {
   owner='loader'; expected='first window and enabled title';
   const query=new URLSearchParams({'diagnostic-fault':s.fault});
   if (s.backend!=='auto') query.set(s.backend,'');
+  if (startup) { query.set('startup-timing',''); query.set('quality','1'); }
   await page.goto(origin+'/?'+query,{waitUntil:'commit'});
   if (s.fault==='no-js') { await page.waitForSelector('noscript',{state:'attached'}); throw Error('JavaScript disabled'); }
   if (s.fault==='stall') {
@@ -142,7 +145,7 @@ async function run() {
   async function click(f,id) {
     const [x,y,w,h]=f.controls.find(n=>n.id===id).seen,[a,b]=f.ui;
     const rect=[x/a,y/b,w/a,h/b];
-    await picture(f.screen+'/'+id,rect);
+    if (!startup) await picture(f.screen+'/'+id,rect);
     const box=await page.locator('#game').boundingBox();
     if (phone) {
       const px=await page.locator('#game').evaluate(c=>[c.width,c.height]);
@@ -190,7 +193,7 @@ async function run() {
     play=await wait('Hud');
   }
   const area=[.15,.22,.7,.54];
-  let before=await picture('floor',area);
+  let before=startup?undefined:await picture('floor',area);
   if (s.name==='satchel-resize') {
     await page.keyboard.down('i');
     try { await wait('Satchel'); } finally { await page.keyboard.up('i'); }
@@ -205,9 +208,35 @@ async function run() {
   }
   play=await wait('Hud');
   owner='simulation';expected='movement after W';
+  if (startup) await page.evaluate(()=>{
+    const pressed = e => {
+      if (e.code!=='KeyW') return;
+      performance.mark('ether:movement-input');
+      removeEventListener('keydown',pressed,true);
+    };
+    addEventListener('keydown',pressed,true);
+  });
   await page.keyboard.down('w');
-  try { await page.waitForFunction(f=>{const n=window.etherInspect.current;return n.tick>f.tick+10 && n.position && Math.hypot(n.position[0]-f.position[0],n.position[1]-f.position[1])>.03;},play,{timeout:5000}); }
+  try { await page.waitForFunction(({frame,timing})=>{
+    const n=window.etherInspect.current;
+    const moved=n.tick>frame.tick+10 && n.position && Math.hypot(n.position[0]-frame.position[0],n.position[1]-frame.position[1])>.03;
+    if (moved && timing) performance.mark('ether:movement-confirmed');
+    return moved;
+  },{frame:play,timing:startup},{timeout:5000}); }
   finally { await page.keyboard.up('w'); }
+  if (startup) {
+    owner='recorder'; expected='complete startup timing through movement';
+    const timing=await page.evaluate(async name=>{
+      const {take_startup_timing:take}=await import('/'+name);
+      if (!take) throw Error('startup timing is missing from this build');
+      return {marks:performance.getEntriesByType('mark').filter(e=>e.name.startsWith('ether:')).map(e=>({name:e.name,startTime:e.startTime})),
+        trace:JSON.parse(take())};
+    },build.jsName);
+    const summary=startupReport(timing.trace,timing.marks);
+    fs.writeFileSync(file('startup.json'),JSON.stringify({...timing,summary},null,2));
+    manifest.startup=summary;
+    event('verified',{stage:'startup timing through movement',attempt:latest.attempt});
+  }
   if (s.fault==='freeze') await page.evaluate(async src=>{const img=new Image();img.src=src;await img.decode();img.style.cssText='position:fixed;inset:0;width:100%;height:100%;z-index:999;pointer-events:none';document.body.append(img);},'data:image/png;base64,'+fs.readFileSync(file('before.png')).toString('base64'));
   await wait('Hud');
   await picture('moved floor',area,before);

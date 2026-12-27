@@ -120,6 +120,8 @@ impl App {
         let slept = asleep(gap, wall.duration_since(std::mem::replace(&mut self.wall, wall)).map_or(0., |d| d.as_secs_f32()));
         #[cfg(target_arch = "wasm32")]
         help::listened(dt);
+        #[cfg(all(feature = "diagnostics", target_arch = "wasm32"))]
+        crate::diagnostics::first_startup_figures();
         let mut slot = self.gfx.borrow_mut();
         // The game stands still until there is a card to show it on again.
         #[cfg(target_arch = "wasm32")]
@@ -139,6 +141,8 @@ impl App {
         // What the first picture shows is on its way: better the loading page than half a second of nothing for each figure.
         #[cfg(target_arch = "wasm32")]
         if self.shown == 0 && self.game.world.is_some() && help::coming() && let Some(f) = gem_matter::FIRST.iter().rev().find(|f| !gem_matter::is_made(**f)) {
+            #[cfg(feature = "diagnostics")]
+            let _early = gem_matter::startup::span("early-prepare");
             // Meanwhile what could wait is made, and then figures from the other end of the list.
             if !gfx.prepare() { gem_matter::plan(*f); }
             return;
@@ -260,7 +264,11 @@ impl App {
         let (render, injected) = (Instant::now(), self.recorder.injected());
         #[cfg(not(feature = "diagnostics"))]
         let injected: Option<gem_render::Frame> = None;
-        let result = injected.map_or_else(|| gfx.frame_all(g.world.as_mut(), g.view, g.alpha, dt, &g.events, &g.out, &g.settings), Ok);
+        let result = {
+            #[cfg(all(feature = "diagnostics", target_arch = "wasm32"))]
+            let _frame = gem_matter::startup::span("render-frame");
+            injected.map_or_else(|| gfx.frame_all(g.world.as_mut(), g.view, g.alpha, dt, &g.events, &g.out, &g.settings), Ok)
+        };
         #[cfg(target_arch = "wasm32")]
         if let Some(c) = &mut self.clock { c.end(); }
         let outcome = match result { Ok(f) => f, Err(e) => { fail(&e); el.exit(); return; } };
@@ -279,14 +287,23 @@ impl App {
             gfx.work = now.elapsed().as_secs_f32();
             if handoff == Ok(true) { uncover(); }
             // What could wait, one a frame. Then the figures, if nobody else is building them: a little of one in every frame.
-            let more = self.shown < 2 || !g.ui.taken && gfx.prepare();
+            let more = {
+                #[cfg(feature = "diagnostics")]
+                let _prepare = gem_matter::startup::span("after-submit-prepare");
+                self.shown < 2 || !g.ui.taken && gfx.prepare()
+            };
             self.stood += dt.min(0.1);
             // The land's longest programs are made while somebody only looks at the title, for each keeps the page a while: never while
             // something is chosen, and none for who goes on below.
             if more || gfx.unseen || !g.yard_next() || !self.hands.fingers.is_empty() { self.still = 0.; } else { self.still += dt.min(0.05); }
             // What the page makes itself is a little of every frame and lasts a minute on a slow machine: that is no excuse.
             gfx.loading = more || help::coming() && !gem_matter::all_made();
-            if self.shown < 2 || !more { if !help::coming() { let from = Instant::now(); gem_matter::warm_while(|| from.elapsed() < Duration::from_millis(4)); } }
+            if (self.shown < 2 || !more) && !help::coming() {
+                #[cfg(feature = "diagnostics")]
+                let _figures = gem_matter::startup::span("figure-sliced");
+                let from = Instant::now();
+                gem_matter::warm_while(|| from.elapsed() < Duration::from_millis(4));
+            }
         }
         #[cfg(not(target_arch = "wasm32"))]
         { gfx.loading = !gem_matter::all_made(); }
@@ -363,6 +380,8 @@ impl ApplicationHandler for App {
         let found = self.game.kept_step();
         let atlas = self.atlas.take().unwrap_or_else(gem_art::Atlas::load);
         let make = async move {
+            #[cfg(all(feature = "diagnostics", target_arch = "wasm32"))]
+            let _open = gem_matter::startup::span("renderer-open");
             #[cfg(target_arch = "wasm32")]
             let (instance, surface) = crate::card::open(&window, flag("webgl").is_some(), flag("webgpu").is_some()).await;
             #[cfg(not(target_arch = "wasm32"))]
@@ -548,7 +567,15 @@ mod help {
     pub fn figure(n: usize) -> Option<Vec<u8>> { gem_matter::in_order().nth(n).map(gem_matter::parcel::pack) }
     /// In the page: one has come.
     #[wasm_bindgen]
-    pub fn figure_made(bytes: &[u8]) { if gem_matter::parcel::unpack(bytes).is_some() && SILENT.get().is_some() { helped(true); } }
+    pub fn figure_made(bytes: &[u8]) {
+        {
+            #[cfg(feature = "diagnostics")]
+            let _parcel = gem_matter::startup::span("figure-helper-unpack");
+            if gem_matter::parcel::unpack(bytes).is_some() && SILENT.get().is_some() { helped(true); }
+        }
+        #[cfg(feature = "diagnostics")]
+        crate::diagnostics::first_startup_figures();
+    }
 }
 
 /// The one failure a player can meet: no graphics device good enough.
@@ -571,12 +598,20 @@ pub fn run() {
     // A helper of the page's is only asked for figures.
     #[cfg(target_arch = "wasm32")]
     if web_sys::window().is_none() { return; }
+    #[cfg(all(feature = "diagnostics", target_arch = "wasm32"))]
+    if flag("startup-timing").is_some() && let Some(clock) = web_sys::window().and_then(|w| w.performance()) {
+        crate::diagnostics::start_startup_timing(clock);
+    }
     #[cfg(not(target_arch = "wasm32"))]
     if crate::aside::asked(&arguments()) { return; }
     let el = EventLoop::new().expect("an event loop");
     #[cfg(not(target_arch = "wasm32"))]
     for _ in 0..3 { std::thread::spawn(|| gem_matter::warm(Duration::MAX)); }
-    let atlas = gem_art::Atlas::load();
+    let atlas = {
+        #[cfg(all(feature = "diagnostics", target_arch = "wasm32"))]
+        let _atlas = gem_matter::startup::span("atlas");
+        gem_art::Atlas::load()
+    };
     #[cfg(not(target_arch = "wasm32"))]
     let measured = flag("measure");
     #[cfg(target_arch = "wasm32")]

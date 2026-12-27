@@ -8,5 +8,8 @@ publish.workspace = true
 # No tests in comments: looking for them costs a pass over every crate.
 doctest = false
 
+[features]
+startup-diagnostics = []
+
 [lints]
 workspace = true

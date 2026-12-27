@@ -24,6 +24,27 @@ export function compare(a,b) {
   return {result:common?'pass':'inconclusive',common};
 }
 
+export function startupReport(trace, marks) {
+  if (!trace || trace.truncated || !Array.isArray(trace.spans) || !trace.spans.length) throw Error('missing or truncated startup spans');
+  const times = Object.fromEntries(['rust-start', 'first-window', 'first-clear-hud', 'movement-input', 'movement-confirmed']
+    .map(name => [name, marks.find(m => m.name === 'ether:' + name)?.startTime]));
+  const ordered = Object.values(times);
+  if (ordered.some((ms, i) => !Number.isFinite(ms) || ms < 0 || (i && ms < ordered[i - 1]))) throw Error('incomplete or unordered startup marks');
+
+  const work = Object.create(null);
+  for (const {work: name, at, ms} of trace.spans) {
+    if (!Number.isFinite(at) || !Number.isFinite(ms) || at < 0 || ms < 0) throw Error('invalid startup span');
+    const beforeHud = Math.min(ms, times['first-clear-hud'] - at);
+    if (beforeHud <= 0) continue;
+    const row = work[name] ??= {count: 0, totalMs: 0, worstMs: 0};
+    row.count++;
+    row.totalMs += beforeHud;
+    row.worstMs = Math.max(row.worstMs, beforeHud);
+  }
+  if (!work['render-frame'] || !work['terrain-pages']) throw Error('startup had no recorded yard rendering');
+  return {times, firstFiguresMs:trace.firstFiguresMs, work};
+}
+
 export function incident(dir, fields) {
   fs.mkdirSync(dir);
   const file=name=>path.join(dir,name);

@@ -476,6 +476,8 @@ pub fn figure(m: &mut sdf::Model, f: Figure, act: Act, t: f32) {
 pub fn scale(f: Figure) -> f32 { match sheet::like(f) { Figure::Warden => 1.19, Figure::Keeper => 1.16, Figure::Crown => 1.28, Figure::Reaper => 1.36, Figure::Cutpurse => 1.44, Figure::Bonehand | Figure::Ironhand => 1.06, Figure::Husk => 1.16, Figure::Harrier => 1.3, /* Their eyes are where the rules have them. */ Figure::Vagrant | Figure::Robber | Figure::Ratcatcher | Figure::Courier | Figure::Pilgrim | Figure::OwnLimbs => 1.2, _ => 1. } }
 
 static PLANS: [OnceLock<grain::Blueprint>; Figure::ALL.len()] = [const { OnceLock::new() }; Figure::ALL.len()];
+#[cfg(all(feature = "startup-diagnostics", target_arch = "wasm32"))]
+pub mod startup;
 /// The one that `warm_while` has put down half made. Whoever needs it first makes the rest of it.
 static BEGUN: Mutex<Option<(Figure, slow::Slow<grain::Blueprint>)>> = Mutex::new(None);
 fn begun() -> MutexGuard<'static, Option<(Figure, slow::Slow<grain::Blueprint>)>> { BEGUN.lock().unwrap_or_else(|e| e.into_inner()) }
@@ -489,6 +491,8 @@ pub(crate) fn made(f: Figure) -> &'static grain::Blueprint {
 /// Any but that one, from the shelf.
 fn kept(f: Figure) -> &'static grain::Blueprint {
     PLANS[f as usize].get_or_init(|| {
+        #[cfg(all(feature = "startup-diagnostics", target_arch = "wasm32"))]
+        let _figure = startup::span("figure-on-main");
         let half = begun().take_if(|b| b.0 == f);
         half.map_or_else(|| slow::now(grain::blueprint(f)), |b| b.1.finish())
     })

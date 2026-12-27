@@ -341,6 +341,8 @@ impl Gpu {
     /// Whoever calls it first waits for it: on Windows up to most of a second in the browser. So `Renderer::ahead` calls it first.
     pub fn late(&self, which: Late) -> &RenderPipeline {
         self.late[which as usize].get_or_init(|| {
+            #[cfg(all(feature = "startup-diagnostics", target_arch = "wasm32"))]
+            let _pipe = gem_matter::startup::span("lazy-pipeline");
             let (d, layout, m) = (&self.device, &self.layout, read(&self.texts, &self.device, which.place()));
             match which {
                 Late::Land => laying(d, layout, m, "fs_land"),
