@@ -11,15 +11,22 @@ use crate::tuning::{USE_REACH, noise};
 use gem_matter::same::Same;
 use gem_matter::{Figure, Stuff, plan};
 
+mod saw;
+pub use saw::bench_figure;
+pub(crate) use saw::is_saw;
+
 const SPAN: u16 = 1;
 const REPAIR: u8 = 1;
 const WINDFALL: u8 = 1;
+const PENDING: i32 = 1;
+const WITHDRAWN: i32 = -1;
 
 pub fn boards_figure(t: &Thing) -> Figure {
     if t.v == REPAIR { Figure::RepairBoards } else { Figure::Boards }
 }
 
-pub(crate) fn is_windfall(t: &Thing) -> bool { t.kind == ThingKind::Log && t.v == WINDFALL }
+fn was_windfall(t: &Thing) -> bool { t.kind == ThingKind::Log && t.v == WINDFALL }
+pub(crate) fn is_windfall(t: &Thing) -> bool { was_windfall(t) && t.n != WITHDRAWN }
 
 /// Every held grain on the replacement has been paid for. Nothing is owed against another piece of furniture.
 pub fn bridge_wood() -> u16 { plan(Figure::RepairBoards).slots.iter().filter(|s| s.stuff == Stuff::Wood).count() as u16 }
@@ -46,6 +53,11 @@ pub(crate) fn lay(f: &mut Floor) {
     {
         f.things[i].gone = true;
     }
+    let _ = lay_windfall(f);
+}
+
+fn lay_windfall(f: &mut Floor) -> Option<usize> {
+    if f.things.iter().any(is_windfall) { return None; }
     let (x, y) = crate::land::STACKED[0];
     let stood = (x - 3., y + 4.);
     let paths = f.steps(stood);
@@ -62,14 +74,37 @@ pub(crate) fn lay(f: &mut Floor) {
     let shoulder = (1..=10).flat_map(|b| (4..=13).map(move |a| (a, b)))
         .filter(|&(a, b)| fit(x - a as f32, y + b as f32))
         .min_by_key(|&(a, b)| (a - 3) * (a - 3) + (b - 3) * (b - 3));
-    if let Some((a, b)) = shoulder {
-        let (x, y) = (x - a as f32, y + b as f32);
-        let room = f.room_of(x, y).max(0) as usize;
-        f.add_thing(ThingKind::Log, x, y, room).v = WINDFALL;
+    let (a, b) = shoulder?;
+    let (x, y) = (x - a as f32, y + b as f32);
+    let room = f.room_of(x, y).max(0) as usize;
+    let withdrawn = f.things.iter().position(|t| was_windfall(t) && t.n == WITHDRAWN);
+    let new = f.add_thing(ThingKind::Log, x, y, room);
+    new.v = WINDFALL;
+    let at = new.id;
+    if let Some(i) = withdrawn {
+        let mut log = f.things.pop().expect("a new windfall");
+        log.id = i;
+        f.things[i] = log;
+        return Some(i);
     }
+    Some(at)
 }
 
 impl World {
+    pub(crate) fn stands_windfall(&mut self) {
+        if !self.home.road || !self.floor.is_country() || self.seats() != 1 { return; }
+        for t in self.floor.things.iter_mut().filter(|t| is_windfall(t) && t.n == PENDING) { t.n = 0; }
+        if let Some(i) = lay_windfall(&mut self.floor) { self.floor.things[i].n = PENDING; }
+    }
+
+    /// Only the storm timber drawn by the attempted sale is taken back when the receipt cannot be saved.
+    pub(crate) fn withdraw_windfall(&mut self) {
+        let Some(i) = self.floor.things.iter().position(|t| is_windfall(t) && t.n == PENDING && !t.gone) else { return };
+        if self.prop(i).is_some() { return; }
+        if i + 1 == self.floor.things.len() { self.floor.things.pop(); }
+        else { (self.floor.things[i].gone, self.floor.things[i].n) = (true, WITHDRAWN); }
+    }
+
     /// A repair must have a way to ground through one of its joints.
     fn bears_bridge(&self, t: &Thing, top: f32) -> bool {
         let f = &self.floor;
@@ -171,6 +206,173 @@ mod tests {
             assert!(w.player.z >= high - CLIMB, "fell off the dry way at {:.2},{:.2}, z {:.2}", w.player.x, w.player.y, w.player.z);
         }
         panic!("no crossing to {to:?} from reachable approach: {},{}", w.player.x, w.player.y);
+    }
+
+    fn middle(f: &Floor, i: usize) -> (f32, f32) {
+        let w = f.w as usize;
+        ((i % w) as f32 + 0.5, (i / w) as f32 + 0.5)
+    }
+
+    fn route(w: &mut World, to: (f32, f32), z: f32) {
+        let mut path = crate::nav::Field::new(&w.floor);
+        path.flood_from(w.floor.place(to.0, to.1, z), &w.sim.walk, crate::nav::FAR - 1);
+        assert_ne!(path.at_place(w.player_place()), crate::nav::FAR, "no route from ({:.2}, {:.2}) to {to:?}", w.player.x, w.player.y);
+        for _ in 0..(60. / DT) as usize {
+            let p = &w.player;
+            if (to.0 - p.x).hypotenuse(to.1 - p.y) < 0.2 && (z - p.z).abs() <= CLIMB { return; }
+            let aim = path.step_from(w.player_place(), false).map_or(to, |n| n.0);
+            let a = (aim.1 - p.y).arctangent2(aim.0 - p.x);
+            w.step(&Input { mx: a.cosine(), my: a.sine(), aim: Some(a), ..Default::default() });
+            w.events.clear();
+        }
+        panic!("blocked walking to {to:?} at {}, {}", w.player.x, w.player.y);
+    }
+
+    fn approach(w: &mut World, at: (f32, f32), but: Option<usize>) {
+        let f = &w.floor;
+        let paths = f.steps((w.player.x, w.player.y));
+        let tile = f.idx(at.0, at.1);
+        let i = f.beside(tile).filter(|i| Some(*i) != but && paths[*i] < u16::MAX)
+            .min_by_key(|i| paths[*i]).expect("a reachable approach");
+        let (x, y) = middle(f, i);
+        let z = f.ground_at(x, y);
+        route(w, (x, y), z);
+    }
+
+    fn use_facing(w: &mut World, (x, y): (f32, f32)) {
+        let aim = Some((y - w.player.y).arctangent2(x - w.player.x));
+        w.step(&Input { aim, use_: true, ..Default::default() });
+    }
+
+    fn pay_at_a_lamp(w: &mut World) {
+        let cost = crate::tuning::road::WOOD;
+        w.player.craft.store.add(Stuff::Wood, cost.saturating_sub(stock(w)));
+        let lamp = w.floor.things.iter().find(|t| t.kind == ThingKind::Lamppost).unwrap();
+        let (dx, dy) = lamp.out();
+        let (from, to) = ((lamp.x + dx, lamp.y + dy), (lamp.x, lamp.y));
+        w.lab_stand(from.0, from.1);
+        use_facing(w, to);
+        assert!(w.home.road);
+    }
+
+    #[test]
+    fn a_first_road_payment_places_a_single_windfall_without_cutting_the_bridge() {
+        let mut w = World::above_as(7, Delver::ALL[0], 7, Default::default(), Default::default());
+        let decks = w.floor.decks.clone();
+        assert!(w.floor.things.iter().all(|t| !is_windfall(t)));
+        pay_at_a_lamp(&mut w);
+        assert_eq!(w.floor.decks, decks);
+        assert_eq!(w.floor.things.iter().filter(|t| is_windfall(t) && !t.gone).count(), 1);
+        w.refund_road();
+        assert_eq!(stock(&w), crate::tuning::road::WOOD);
+        assert!(w.floor.things.iter().all(|t| !is_windfall(t)));
+        pay_at_a_lamp(&mut w);
+        assert_eq!(w.floor.decks, decks);
+        let logs: Vec<_> = w.floor.things.iter().filter(|t| was_windfall(t)).collect();
+        assert_eq!(logs.len(), 1);
+        assert!(is_windfall(logs[0]) && !logs[0].gone);
+        assert_eq!(stock(&w), 0);
+        let at = (logs[0].x, logs[0].y);
+        let [wood, iron] = saw::saw_cost();
+        w.player.craft.store.add(Stuff::Wood, wood);
+        w.player.craft.store.add(Stuff::Iron, iron);
+        approach(&mut w, at, None);
+        use_facing(&mut w, at);
+        assert_eq!(w.floor.things.iter().filter(|t| is_saw(t)).count(), 1);
+        assert_eq!((stock(&w), w.player.craft.store.of(Stuff::Iron)), (0, 0));
+        assert_eq!(w.floor.decks, decks);
+    }
+
+    #[test]
+    fn a_refused_road_payment_preserves_earlier_windfall_damage_and_bridge_work() {
+        let mut w = paid_yard(7);
+        let cut = Cut::new(w.floor.seed);
+        let t = gap(&w);
+        let socket = (t.x, t.y);
+        let repair = w.floor.idx(t.x, t.y);
+        at(&mut w, (socket.0, socket.1 + 1.), socket, cut.high);
+        w.player.craft.store.add(Stuff::Wood, bridge_wood());
+        use_facing(&mut w, socket);
+        assert!(w.floor.deck_over(repair).is_some());
+        let decks = w.floor.decks.clone();
+        let log = w.floor.things.iter().find(|t| is_windfall(t)).unwrap().id;
+        w.lab_wear(log, 0.6);
+        let left = w.prop(log).unwrap().body.left;
+        w.set_road(false);
+        pay_at_a_lamp(&mut w);
+        w.refund_road();
+        assert!(!w.floor.things[log].gone);
+        assert_eq!(w.prop(log).unwrap().body.left, left);
+        assert_eq!(w.floor.decks, decks);
+
+        w.smash(log);
+        pay_at_a_lamp(&mut w);
+        w.refund_road();
+        assert!(w.floor.things[log].gone);
+        assert_eq!(w.floor.things.iter().filter(|t| was_windfall(t)).count(), 1);
+        assert_eq!(w.floor.decks, decks);
+    }
+
+    #[test]
+    fn the_saw_turns_the_windfall_on_the_meadow_route_into_a_crossing() {
+        let mut w = paid_yard(7);
+        let [wood, iron] = saw::saw_cost();
+        assert!((8..=bridge_wood()).contains(&wood) && (4..=22).contains(&iron), "saw costs {wood} wood and {iron} iron");
+        assert_eq!((wood + iron) as usize, plan(Figure::TimberSaw).slots.len());
+        let t = w.floor.things.iter().find(|t| is_windfall(t)).unwrap();
+        let (log, windfall) = (t.id, (t.x, t.y));
+        let meadow = crate::garden::MEADOW;
+        w.lab_stand(meadow.0, meadow.1);
+        approach(&mut w, windfall, None);
+        w.player.craft.store.add(Stuff::Wood, wood);
+        w.player.craft.store.add(Stuff::Iron, iron - 1);
+        use_facing(&mut w, windfall);
+        assert!(w.floor.things.iter().all(|t| !is_saw(t)));
+        assert_eq!((stock(&w), w.player.craft.store.of(Stuff::Iron)), (wood, iron - 1));
+        w.player.craft.store.add(Stuff::Iron, 1);
+        use_facing(&mut w, windfall);
+        let t = w.floor.things.iter().find(|t| is_saw(t)).expect("the windfall has a paid saw");
+        let (saw, table) = (t.id, (t.x, t.y));
+        assert_eq!((bench_figure(t), stock(&w), w.player.craft.store.of(Stuff::Iron)), (Figure::TimberSaw, 0, 0));
+        w.lab_wear(log, 0.75);
+        let left = w.prop(log).unwrap().body.left as usize;
+        assert!(left < plan(Figure::Log).slots.len() && left >= bridge_wood() as usize);
+        w.finish_ahead();
+        let mut w = World::resume(&w.save_exact()).unwrap();
+        let log_tile = w.floor.idx(windfall.0, windfall.1);
+        approach(&mut w, table, Some(log_tile));
+        let total = |w: &World| stock(w) as usize + w.grains.iter().filter(|g| g.stuff == Stuff::Wood).count();
+        let before = total(&w);
+        use_facing(&mut w, table);
+        assert!(w.floor.things[log].gone && !w.floor.things[saw].gone);
+        assert_eq!(total(&w) - before, left);
+        use_facing(&mut w, table);
+        assert_eq!(total(&w) - before, left);
+
+        let z = w.floor.ground_at(windfall.0, windfall.1);
+        route(&mut w, windfall, z);
+        for _ in 0..360 {
+            if stock(&w) >= bridge_wood() { break; }
+            w.step(&Input::default());
+        }
+        assert!(stock(&w) >= bridge_wood(), "collected {} wood", stock(&w));
+
+        let cut = Cut::new(w.floor.seed);
+        let (socket, high) = ({ let t = gap(&w); (t.x, t.y) }, cut.high);
+        route(&mut w, (socket.0, socket.1 + 1.), high);
+        let before = stock(&w);
+        use_facing(&mut w, socket);
+        assert_eq!(stock(&w), before - bridge_wood());
+        assert!(w.floor.deck_over(w.floor.idx(socket.0, socket.1)).is_some());
+        let (cx, _) = cut.run[2];
+        walk(&mut w, (cx - 2., socket.1), high);
+        walk(&mut w, (cx + 2., socket.1), high);
+        w.finish_ahead();
+        let saved = World::resume(&w.save_exact()).unwrap();
+        assert!(saved.floor.things[log].gone && is_saw(&saved.floor.things[saw]));
+        assert!(!saved.saw_line(&saved.floor.things[saw]).1);
+        saved.audit().unwrap();
+        println!("seed 7: {wood} wood and {iron} iron for the saw, {left} grains in the damaged windfall, {before} wood carried to the bridge");
     }
 
     #[test]

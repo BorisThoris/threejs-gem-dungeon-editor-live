@@ -1397,7 +1397,8 @@ impl World {
             let (text, ok) = self.towline_label(t);
             return Some((text.into(), ok));
         }
-        if crate::west::is_windfall(t) { return Some(("Windfall by the lean-to. Split it for wood".into(), false)); }
+        if crate::west::is_windfall(t) { return Some(self.windfall_line(t)); }
+        if crate::west::is_saw(t) { return Some(self.saw_line(t)); }
         Some(match t.kind {
             Gem => ("Take the gem".into(), true),
             Vein if self.sees_veins() => ("Pry the gem out of the rock".into(), true),
@@ -1539,6 +1540,8 @@ impl World {
         use ThingKind::*;
         let i = match what { Target::Door(i) => return self.use_door(i), Target::Suit(id) => return self.put_on(id), Target::Arrow(id) => return self.take_arrow(id), Target::Wound(t) => return self.treat(t), Target::Wall => return self.hangs_it(), Target::Piece(id) => return self.take_up(id), Target::Scoop => return self.scoop(), Target::Bridge(i) => return self.west_build(i), Target::Plot(i) => return self.plot_work(i), Target::Snow => return self.snow_pressed(), Target::Seat(k) => return self.aid_gives(k), Target::Folk(id) => return self.folk_asked(id), Target::Thing(i) => i };
         let t = self.floor.things[i].clone();
+        if crate::west::is_windfall(&t) { return self.fit_timber_saw(i); }
+        if crate::west::is_saw(&t) { return self.use_timber_saw(i); }
         if crate::hoist::is_handle(&t) { return self.use_hoist(&t); }
         if crate::east::post(&t).is_some() { return self.east_used(&t); }
         if crate::festival::is_bell(&t) { return self.ring_village_bell(&t); }

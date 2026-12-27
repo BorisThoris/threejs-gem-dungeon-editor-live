@@ -350,6 +350,7 @@ figures! {
     RoofTile
     CartWorn CartBraced
     RepairBoards
+    TimberSaw
 }
 /// The dimensions fix the saved address layout of detached roof grains.
 pub const ROOF_TILE_SIDE: usize = 24;
@@ -444,7 +445,7 @@ pub fn figure(m: &mut sdf::Model, f: Figure, act: Act, t: f32) {
         ArmSatchelRight => hands::satchel(m, 1.),
         Shield => shields::build(m, act, t),
         ArmShield => { m.within(hands::place(f), R::ID, |m| hands::shield(m, act, t)); }
-        Forge | Anvil | Tub | OilTub | Cask | Cauldron | Sac | Scuttle | Bench => works::build(m, f, act, t),
+        Forge | Anvil | Tub | OilTub | Cask | Cauldron | Sac | Scuttle | Bench | TimberSaw => works::build(m, f, act, t),
         JarVenom | JarBalm | JarVoid | JarQuicksilver => works::jar(m, f),
         Lodestone => works::lodestone(m),
         Snowball => { m.put(palette::mt(palette::SNOW, 0.6).of(Stuff::Ice), sdf::orb(0.085), V(0., 0., 0.085)); }

@@ -35,19 +35,19 @@ pub(crate) fn shape() -> u64 { static SHAPE: OnceLock<u64> = OnceLock::new(); *S
 pub(crate) fn shape_asleep() -> u64 { static SHAPE: OnceLock<u64> = OnceLock::new(); *SHAPE.get_or_init(shape_of::<Lifted>) }
 fn shape_of<T: Pack>() -> u64 { shape_sum(Shape::of::<T>()) }
 // These models were appended. The previous encodings have the same slots for every figure they could carry.
-fn earlier_figure_shapes<T: Pack>() -> [u64; 2] {
-    [gem_matter::Figure::RoofTile, gem_matter::Figure::CartBraced]
+fn earlier_figure_shapes<T: Pack>() -> [u64; 3] {
+    [gem_matter::Figure::RoofTile, gem_matter::Figure::CartBraced, gem_matter::Figure::RepairBoards]
         .map(|last| shape_sum(Shape::version_with_figures::<T>(false, false, false, last as usize + 1)))
 }
-fn previous_figure_world_shapes() -> &'static [u64; 2] {
-    static SHAPES: OnceLock<[u64; 2]> = OnceLock::new();
+fn previous_figure_world_shapes() -> &'static [u64; 3] {
+    static SHAPES: OnceLock<[u64; 3]> = OnceLock::new();
     SHAPES.get_or_init(earlier_figure_shapes::<World>)
 }
-fn previous_figure_place_shapes() -> &'static [u64; 2] {
-    static SHAPES: OnceLock<[u64; 2]> = OnceLock::new();
+fn previous_figure_place_shapes() -> &'static [u64; 3] {
+    static SHAPES: OnceLock<[u64; 3]> = OnceLock::new();
     SHAPES.get_or_init(earlier_figure_shapes::<Lifted>)
 }
-fn figure_shape_matches(text: &str, old: &[u64; 2]) -> bool {
+fn figure_shape_matches(text: &str, old: &[u64]) -> bool {
     old.iter().any(|&v| text == format!("{v:016x}"))
 }
 fn shape_sum(shape: u64) -> u64 { sum(&[&format!("{shape:x} {CELLS} {HEAPS} {:?} {:?}", gem_matter::bank::MEETINGS, crate::appetite::APPETITES)]) }
