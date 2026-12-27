@@ -1,14 +1,11 @@
 //! The near bow bends on its posed limb sections. Its two lengths of string meet at the nock.
 
-use super::{Vertex, face, grip, round};
-use gem_matter::{Figure, Part, V, hands::SHAFT};
-use std::f32::consts::TAU;
-use std::sync::OnceLock;
+use super::{Vertex, face};
+use gem_matter::{Part, V};
 
 const FIRST_LIMB: usize = 8;
 const SECTIONS: usize = 5;
 pub(super) const PARTS: u32 = 20;
-const ARROW_SHAFT_PARTS: u32 = 5;
 
 type Finish = [f32; 4];
 type Ring = [V; 8];
@@ -105,67 +102,10 @@ pub(super) fn draw(out: &mut Vec<Vertex>, parts: &[Part]) -> u32 {
     PARTS
 }
 
-/// The same shaft, collar, and three feather vanes fit every head. The special tips
-/// keep their own material and shape data.
-pub(super) fn arrow(out: &mut Vec<Vertex>, f: Figure, parts: &[Part]) -> u32 {
-    let Some(shaft) = parts.first().copied() else { return 0; };
-    let broad = f == Figure::Arrow;
-    let (mesh, count) = arrow_mesh(broad);
-    let tail = shaft.at - shaft.turn.2 * 0.015;
-    out.extend(mesh.iter().map(|v| grip::set(*v, tail, shaft.turn, [1.; 4])));
-    count
-}
-
-fn arrow_mesh(broad: bool) -> (&'static [Vertex], u32) {
-    static ARROWS: [OnceLock<Vec<Vertex>>; 2] = [const { OnceLock::new() }; 2];
-    let geometry = ARROWS[usize::from(broad)].get_or_init(|| {
-        let mut out = vec![];
-        let row = |z, x, y| (V(0., 0., z), x, y);
-        let wood = [0.53, 0.34, 0.17, 0.28];
-        let sinew = [0.32, 0.25, 0.17, 0.20];
-        let steel = [0.59, 0.61, 0.62, 0.84];
-        round(&mut out, &[row(0., 0.010, 0.011), row(0.022, 0.014, 0.014),
-            row(0.11, 0.014, 0.014), row(0.65, 0.015, 0.015), row(SHAFT - 0.051, 0.016, 0.016)],
-            &[sinew, wood, wood, wood]);
-        round(&mut out, &[row(SHAFT - 0.142, 0.015, 0.015), row(SHAFT - 0.120, 0.021, 0.021),
-            row(SHAFT - 0.062, 0.021, 0.021), row(SHAFT - 0.050, 0.017, 0.017)], &[sinew, wood, sinew]);
-        for i in 0..3 {
-            let (s, c) = (TAU * i as f32 / 3.).sin_cos();
-            let at = |r, z| V(c * r, s * r, z);
-            let surface = if i == 0 { [0.59, 0.24, 0.14, 0.14] } else { [0.71, 0.61, 0.43, 0.14] };
-            let outline = [at(0.012, 0.030), at(0.036, 0.060), at(0.032, 0.114), at(0.012, 0.164)];
-            face(&mut out, outline, surface);
-            for j in 0..5 {
-                let t = j as f32 * 0.16 + 0.10;
-                let top = outline[1].lerp(outline[2], t);
-                let root = outline[0].lerp(outline[3], t + 0.12);
-                let rise = V(-s * 0.002, c * 0.002, 0.);
-                face(&mut out, [root + rise, top + rise, top + V(0., 0., 0.005) + rise,
-                    root + V(0., 0., 0.006) + rise], surface.map(|v| v * 0.75));
-            }
-        }
-        if broad {
-            let base = SHAFT - 0.109;
-            for k in [-1., 1.] {
-                let lead = V(0., 0., SHAFT);
-                let barb = V(k * 0.041, 0., base);
-                let heel = V(0., 0., base + 0.019);
-                for s in [-1., 1.] {
-                    let ridge = V(0., s * 0.010, base + 0.063);
-                    face(&mut out, [lead, barb, ridge, lead], steel);
-                    face(&mut out, [barb, heel, ridge, barb], steel.map(|v| v * 0.81));
-                }
-            }
-        }
-        out
-    });
-    (geometry, ARROW_SHAFT_PARTS + u32::from(broad))
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
-    use gem_matter::{Act, Zone, hands, plan, pose};
+    use gem_matter::{Act, Figure, Zone, hands, plan, pose};
 
     #[test]
     fn both_string_halves_follow_the_arrow_nock_through_the_bow_pose() {
@@ -190,20 +130,6 @@ mod tests {
                 assert_eq!(draw(&mut mesh, &parts), PARTS);
                 assert!(mesh.iter().all(|v| v.at.iter().all(|a| a.is_finite())));
             }
-        }
-    }
-
-    #[test]
-    fn an_arrow_mesh_keeps_the_shaft_and_preserves_special_heads() {
-        let mut parts = vec![];
-        for i in 0..9 {
-            let f = Figure::Arrow.look(i);
-            pose(f, Act::Idle, 0., &mut parts);
-            let mut mesh = vec![];
-            let count = arrow(&mut mesh, f, &parts);
-            assert_eq!(count, ARROW_SHAFT_PARTS + u32::from(i == 0));
-            assert_eq!(parts.len() == count as usize, i == 0);
-            assert!(mesh.iter().any(|v| v.at[2] < 0.005));
         }
     }
 }

@@ -294,25 +294,15 @@ impl Grains {
         self.lens == Lens::Off && crate::weapon_mesh::draw_loose(&mut self.weapon_mesh, f, body, parts, ground, depth)
     }
 
-    /// Draw the shared surface and keep any special head in the world's grain pass.
-    pub(crate) fn loose_arrow(&mut self, id: u32, f: Figure, body: &Body, parts: &[Part], ground: f32) -> bool {
-        if self.lens != Lens::Off { return false; }
-        let covered = crate::weapon_mesh::draw_world_arrow(&mut self.weapon_mesh, f, body, parts, ground);
-        if covered == 0 { return false; }
-        if (covered as usize) < parts.len() {
-            self.body(id, f, body, ground, 0., 0., |out, _| out.extend_from_slice(parts));
-            self.items.last_mut().unwrap().covered = covered;
-        }
-        true
+    pub(crate) fn loose_shaft(&mut self, f: Figure, body: &Body, parts: &[Part], ground: f32) -> bool {
+        self.lens == Lens::Off && crate::weapon_mesh::draw_world_shaft(&mut self.weapon_mesh, f, body, parts, ground)
     }
 
     pub(crate) fn world_shaft(&mut self, figure: Figure, pose: Part) {
         let body = Body::default();
         let mut parts = std::mem::take(&mut self.one);
         crate::hands::shaft(figure, pose.at, pose.turn, &mut parts);
-        if !self.loose_arrow(0, figure, &body, &parts, 0.) &&
-            !self.loose_weapon(figure, &body, &parts, 0., 1.)
-        {
+        if !self.loose_shaft(figure, &body, &parts, 0.) {
             self.body(0, figure, &body, 0., 0., 0., |out, _| out.extend_from_slice(&parts));
         }
         self.one = parts;
@@ -828,57 +818,48 @@ mod tests {
     use super::*;
 
     #[test]
-    fn arrows_keep_the_same_mesh_when_they_leave_the_hand() {
+    fn shafts_keep_the_same_mesh_when_they_leave_the_hand() {
         let pose = Part { at: V(6., 4., 1.4), turn: gem_matter::aim(V(0.7, -0.5, 0.1), V(0., 0., 1.)) };
-        for look in 0..9 {
-            let f = Figure::Arrow.look(look);
+        for f in (0..9).map(|look| Figure::Arrow.look(look)).chain(std::iter::once(Figure::CrossbowBolt)) {
             let mut hand = Grains::default();
             let mut air = Grains::default();
             hand.leaving_hand(f, pose);
             air.world_shaft(f, pose);
             assert!(!air.weapon_mesh.is_empty(), "{f:?} in flight fell back to grains");
             assert!(hand.weapon_mesh.iter().map(|v| v.at).eq(air.weapon_mesh.iter().map(|v| v.at)), "{f:?} changed shape");
-            assert_eq!(air.items.len(), usize::from(look != 0), "{f:?}");
+            assert!(air.items.is_empty(), "{f:?} still draws grain over the surface");
         }
     }
 
     #[test]
-    fn lodged_arrows_keep_their_points_and_show_their_damage() {
+    fn lodged_shafts_keep_their_points_and_show_their_damage() {
         let pose = Part { at: V(6., 4., 1.4), turn: gem_matter::aim(V(0.7, -0.5, 0.1), V(0., 0., 1.)) };
         let ground = 0.7;
-        for look in 0..9 {
-            let f = Figure::Arrow.look(look);
+        for f in (0..9).map(|look| Figure::Arrow.look(look)).chain(std::iter::once(Figure::CrossbowBolt)) {
             let mut parts = vec![];
             crate::hands::shaft(f, pose.at, pose.turn, &mut parts);
             let mut body = Body::whole(f);
             let mut lodged = Grains::default();
             let mut flight = Grains::default();
             flight.world_shaft(f, pose);
-            assert!(lodged.loose_arrow(7, f, &body, &parts, ground), "{f:?}");
+            assert!(lodged.loose_shaft(f, &body, &parts, ground), "{f:?}");
             let mesh = &lodged.weapon_mesh;
             assert_eq!(mesh.len(), flight.weapon_mesh.len(), "{f:?}");
             for (here, air) in mesh.iter().zip(&flight.weapon_mesh) {
                 assert_eq!(here.at, [air.at[0], air.at[1], air.at[2] + ground]);
                 assert_eq!(here.depth, 1.);
             }
-            if look != 0 {
-                let item = &lodged.items[0];
-                assert_eq!(item.flags & HAND, 0, "{f:?} is lit in the world");
-                assert!(plan(f).slots.iter().any(|s| u32::from(s.part) >= item.covered), "{f:?} head is missing");
-                assert_eq!(item.covered, flight.items[0].covered);
-                assert_eq!(part_start(17, item.covered) & 0x00ff_ffff, 17);
-                assert_eq!(part_start(17, item.covered) >> 24, item.covered);
-            }
+            assert!(lodged.items.is_empty(), "{f:?} still draws grain over the surface");
 
             lodged.begin(0., Lens::Stuff);
-            assert!(!lodged.loose_arrow(7, f, &body, &parts, ground), "{f:?} must show its materials");
+            assert!(!lodged.loose_shaft(f, &body, &parts, ground), "{f:?} must show its materials");
             lodged.begin(0., Lens::Off);
             body.skin[0].heat = 50;
-            assert!(!lodged.loose_arrow(7, f, &body, &parts, ground), "{f:?} must show its heat");
+            assert!(!lodged.loose_shaft(f, &body, &parts, ground), "{f:?} must show its heat");
             body.skin[0].heat = 0;
             body.skin[0].held = false;
             body.left -= 1;
-            assert!(!lodged.loose_arrow(7, f, &body, &parts, ground), "{f:?} must show its missing grain");
+            assert!(!lodged.loose_shaft(f, &body, &parts, ground), "{f:?} must show its missing grain");
             assert!(lodged.weapon_mesh.is_empty());
         }
     }

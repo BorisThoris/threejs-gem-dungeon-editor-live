@@ -5,6 +5,7 @@ mod crossbow;
 mod firearms;
 mod hafted;
 mod handheld;
+mod shaft;
 mod shield;
 mod torch;
 pub(crate) mod grip;
@@ -203,10 +204,9 @@ pub(crate) fn draw(out: &mut Vec<Vertex>, figure: Figure, skin: &Body, parts: &[
     if matches!(figure, Figure::ArmCrossbow | Figure::WCrossbow) {
         return if share == 1. { crossbow::draw(out, parts) } else { 0 };
     }
-    if figure == Figure::CrossbowBolt { return crossbow::bolt(out, parts); }
     if figure == Figure::ArmBow { return if share == 1. { bow::draw(out, parts) } else { 0 }; }
-    if is_arrow(figure) {
-        return if share == 1. { bow::arrow(out, figure, parts) } else { 0 };
+    if shaft::draws(figure) {
+        return if whole_shaft(figure, skin) { shaft::draw(out, figure, parts) } else { 0 };
     }
     if matches!(figure, Figure::ArmBill | Figure::ArmPick | Figure::ArmStaff | Figure::ArmFlail) {
         return if shows_plain_steel(figure, skin, share) { hafted::draw(out, figure, skin, parts, share) } else { 0 };
@@ -235,7 +235,7 @@ pub(crate) fn draw(out: &mut Vec<Vertex>, figure: Figure, skin: &Body, parts: &[
 
 /// Complete weapons with shared surface models use them in the world and in a hand.
 pub(crate) fn draw_loose(out: &mut Vec<Vertex>, f: Figure, body: &Body, parts: &[Part], ground: f32, depth: f32) -> bool {
-    if !matches!(f, Figure::WGreatsword | Figure::WMaul | Figure::WCrossbow | Figure::CrossbowBolt) || body.left as usize != body.skin.len() {
+    if !matches!(f, Figure::WGreatsword | Figure::WMaul | Figure::WCrossbow) || body.left as usize != body.skin.len() {
         return false;
     }
     let from = out.len();
@@ -248,16 +248,19 @@ pub(crate) fn is_arrow(f: Figure) -> bool {
     (Figure::Arrow as usize..=Figure::BalmArrow as usize).contains(&(f as usize))
 }
 
-/// A whole shaft can keep its surface after it leaves the hand. Its own grains show damage and heat.
-pub(crate) fn draw_world_arrow(out: &mut Vec<Vertex>, f: Figure, body: &Body, parts: &[Part], ground: f32) -> u32 {
-    if !is_arrow(f) || body.left as usize != body.skin.len() || parts.len() != plan(f).parts { return 0; }
-    if plan(f).slots.iter().zip(&body.skin).any(|(s, g)|
-        g.heat > 0 || s.stuff != g.stuff || s.glow != g.glow || s.rgb != g.rgb)
-    { return 0; }
+/// A complete shaft keeps the same surface after it leaves the hand.
+pub(crate) fn draw_world_shaft(out: &mut Vec<Vertex>, f: Figure, body: &Body, parts: &[Part], ground: f32) -> bool {
+    if !shaft::draws(f) || !whole_shaft(f, body) { return false; }
     let from = out.len();
-    let covered = bow::arrow(out, f, parts);
+    let covered = shaft::draw(out, f, parts);
     place_mesh(&mut out[from..], ground, 1.);
-    covered
+    covered != 0
+}
+
+fn whole_shaft(f: Figure, body: &Body) -> bool {
+    // The grain model shows the changes that a complete surface cannot.
+    body.left as usize == body.skin.len() && !plan(f).slots.iter().zip(&body.skin).any(|(s, g)|
+        g.heat > 0 || s.stuff != g.stuff || s.glow != g.glow || s.rgb != g.rgb)
 }
 
 fn place_mesh(mesh: &mut [Vertex], ground: f32, depth: f32) {
