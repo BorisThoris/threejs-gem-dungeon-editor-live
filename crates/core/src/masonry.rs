@@ -1879,7 +1879,7 @@ fn a_ball_and_an_arrow_can_cross_a_slit_in_stone() {
     }
     w.floor.walls.removed.insert(tile, cuts);
     let kept = World::save_unpack(&w.save_pack()).0.expect("a slit in stone saves");
-    for weapon in [crate::Weapon::Pistol, crate::Weapon::Bow] {
+    for weapon in [crate::Weapon::Pistol, crate::Weapon::Bow, crate::Weapon::Crossbow] {
         for (mut w, open) in [(w.clone(), false), (kept.clone(), true)] {
             let y = (row as f32 + if open { 0.5 } else { 8.5 }) * GRAIN;
             w.lab_stand(6.5, y);
@@ -1889,15 +1889,17 @@ fn a_ball_and_an_arrow_can_cross_a_slit_in_stone() {
             w.player.weapons.push(weapon);
             w.equip(weapon);
             w.player.arms.arrows = 2;
+            // The bolt starts seated so this comparison measures the shot, not the loading stroke.
+            if weapon == crate::Weapon::Crossbow { w.player.arms.draw = 1.; }
             let ray = crate::nav::shot(&w.floor, (6.5, y, crate::tuning::EYE_H - 0.1), (1., 0., 0.), 2.);
             assert_eq!(ray.wall == 2., open, "stone contact at {} on the lane for {weapon:?}", ray.wall);
             for step in 0..100 {
                 w.step(&crate::Input { attack: step == 30 || weapon == crate::Weapon::Bow && (30..72).contains(&step), aim: Some(0.), ..Default::default() });
-                let done = if weapon == crate::Weapon::Bow { w.player.arms.arrows < 2 && w.shafts().is_empty() }
+                let done = if weapon != crate::Weapon::Pistol { w.player.arms.arrows < 2 && w.shafts().is_empty() }
                     else { w.events.iter().any(|e| e.kind == crate::Ev::Shoot) };
                 if done { break; }
             }
-            let fired = if weapon == crate::Weapon::Bow { w.player.arms.arrows < 2 && w.shafts().is_empty() }
+            let fired = if weapon != crate::Weapon::Pistol { w.player.arms.arrows < 2 && w.shafts().is_empty() }
                 else { w.events.iter().any(|e| e.kind == crate::Ev::Shoot) };
             assert!(fired, "{weapon:?} flies and stops");
             let hits: Vec<_> = w.events.iter().filter(|e| e.kind == crate::Ev::Hit).map(|e| e.n).collect();

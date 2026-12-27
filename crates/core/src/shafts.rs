@@ -125,15 +125,15 @@ impl World {
             let to = from + q.v * dt;
             let gravity = crate::adrift::weight_at(self, from.0, from.1);
             q.v.2 -= FALL * gravity.down * dt;
-            let span = (to - from).len();
+            let way = to - from;
+            let span = way.len();
             q.left -= span;
             let V(x, y, z) = to;
-            let d = (x - from.0).hypotenuse(y - from.1);
-            let slope = (z - from.2) / d.larger(0.001);
             let ground = self.floor.ground_at(x, y);
             let ceiling = self.floor.ceil_at(x, y);
-            let wall = nav::flight(&self.floor, (from.0, from.1, from.2), a, slope, d);
-            let wall = crate::masonry::stops(&self.floor, from.0, from.1, from.2, slope, a, wall).map_or(wall, |m| m.0);
+            // The point can pass through missing stone inside a tile that still stops feet.
+            let crossing = nav::shot(&self.floor, (from.0, from.1, from.2), (way.0, way.1, way.2), 1.);
+            let wall = crossing.line();
             let mut first: Option<Impact> = None;
             let mut consider = |stop, along, surface| {
                 if first.is_none_or(|hit| along < hit.along || along == hit.along && stop < hit.stop) {
@@ -141,7 +141,10 @@ impl World {
                 }
             };
             let open = self.floor.tile(x, y).open();
-            if wall < d || !open { consider(Stop::Wall, (wall / d.larger(0.001)).clamp(0., 1.), None); }
+            if wall < 1. || crossing.stone.is_some() {
+                let stop = if wall < crossing.wall { Stop::Ground } else { Stop::Wall };
+                consider(stop, wall.clamp(0., 1.), None);
+            }
             if open && (z < ground || z > ceiling) {
                 let level = if z < ground { ground } else { ceiling };
                 let rise = z - from.2;
@@ -168,7 +171,7 @@ impl World {
                     consider(Stop::Thing(t.id), 1., None);
                 }
             }
-            let direction = (to - from).norm();
+            let direction = way.norm();
             for m in &self.mobs {
                 if !m.fightable() || (m.x - x).hypotenuse(m.y - y) > m.girth() + WIDE { continue; }
                 m.stand(1., &mut parts, &mut spare);
@@ -177,7 +180,7 @@ impl World {
                 }
             }
             if let Some(hit) = first {
-                q.at = from + (to - from) * hit.along;
+                q.at = from + way * hit.along;
                 self.struck_by_shaft(q, hit, a, direction);
                 return false;
             }
@@ -286,11 +289,12 @@ impl World {
     }
 
     fn put_arrow(&mut self, f: Figure, tip: V, dir: V, recoil: V, anchor: Option<Lodged>) {
-        let middle = tip - dir * (gem_matter::hands::shaft_length(f) * 0.5 - EMBED);
+        let into = if anchor.is_some() { EMBED } else { 0. };
+        let middle = tip - dir * (gem_matter::hands::shaft_length(f) * 0.5 - into);
         let above = V(0., 0., self.floor.ground_at(middle.0, middle.1));
         let at = middle - above;
         let mut parts = vec![];
-        arrow_pose(f, tip + dir * EMBED - above, dir, &mut parts);
+        arrow_pose(f, tip + dir * into - above, dir, &mut parts);
         let id = self.sim.next_id;
         self.sim.next_id += 1;
         let wear = anchor.map(|arrow| Box::new(Wear { laid: true, arrow: Some(arrow), ..Default::default() }));
@@ -411,6 +415,19 @@ fn closest_grain(f: Figure, parts: &[Part], tip: V, holds: impl Fn(usize) -> boo
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_rebounding_shaft_stays_on_the_near_side_of_the_surface() {
+        let mut w = World::lab(7);
+        let contact = V(9.5, 2., 1.2);
+        let dir = V(0., -1., 0.);
+        for fig in [Figure::Arrow, Figure::CrossbowBolt] {
+            w.put_arrow(fig, contact, dir, dir * -NEAR, None);
+            let shaft = w.lost.pop().unwrap();
+            let point = shaft.at + dir * (gem_matter::hands::shaft_length(fig) * 0.5);
+            assert!(!shaft.rests && (point.1 - contact.1).abs() < 0.0001, "{fig:?} point {point:?}, contact {contact:?}");
+        }
+    }
 
     #[test]
     fn an_embedded_shaft_moves_with_its_prop_until_the_anchor_breaks() {
