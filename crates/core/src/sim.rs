@@ -1846,7 +1846,7 @@ impl World {
             if m.gone || m.mode == Mode::Dead || !hits(self, m.x, m.y) { continue; }
             match m.kind {
                 MobKind::Warden => { self.deed(Deed::Bombed); self.rout(m); }
-                MobKind::Harrier => { m.set(Mode::Down); m.h = 0.; self.emit(Ev::HarrierDown, m.x, m.y, 0.); }
+                MobKind::Harrier => self.harrier_loses_lift(m),
                 MobKind::Crown => {}
                 _ if m.fightable() || m.kind == MobKind::Rat => { let hp = m.hp; self.wound(m, hp, (m.y - y).arctangent2(m.x - x), 1.5, Cut::Ball { eye: gem_matter::V(x, y, 0.3), dir: gem_matter::V(1., 0., 0.) }); }
                 _ => {}
@@ -2051,5 +2051,5 @@ impl Mob {
     /// Opens doors and blocks doorways.
     pub fn walks(&self) -> bool { crate::beings::made(self.kind) || crate::folk::is(self.kind) || matches!(self.kind, MobKind::Warden | MobKind::Bonehand | MobKind::Cutpurse | MobKind::Rat | MobKind::Husk | MobKind::Louse | MobKind::Stoat | MobKind::Olm | MobKind::Chiton) }
     /// Has feet on the ground now, for things that bite feet.
-    pub fn grounded(&self) -> bool { !self.gone && !matches!(self.mode, Mode::Dead | Mode::Sleep) && (self.walks() || self.kind == MobKind::Harrier && (self.mode == Mode::Down || self.flag)) }
+    pub fn grounded(&self) -> bool { !self.gone && !matches!(self.mode, Mode::Dead | Mode::Sleep) && (self.walks() || self.kind == MobKind::Harrier && self.h == 0. && (self.mode == Mode::Down || self.flag)) }
 }

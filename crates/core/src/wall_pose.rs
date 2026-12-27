@@ -63,6 +63,10 @@ impl Bounds {
             let (start, end) = (w[0], w[1]);
             if start == end { continue; }
             let mid = (start + end) * 0.5;
+            if r == 0. {
+                if axes.into_iter().all(|(p, v, lo, hi)| { let at = p + v * mid; lo < at && at < hi }) { return Some(found(start)); }
+                continue;
+            }
             // Each coordinate is on one side of the nearest box face until the next cut.
             let (mut aa, mut ab, mut bb) = (0., 0., 0.);
             for (p, v, lo, hi) in axes {
@@ -465,11 +469,25 @@ impl<'a> Room<'a> {
 
     /// The side a probe met, and where it was still free just before touching.
     pub(crate) fn sweep_hit(&self, from: V, to: V, radius: f32) -> Option<(V, V)> {
+        self.sweep_probe(from, to, radius, false)
+    }
+
+    /// The hull in flight can meet the ground beneath it as well as a wall or a roof.
+    pub(crate) fn sweep_with_floor(&self, from: V, to: V, radius: f32) -> Option<(V, V)> {
+        self.sweep_probe(from, to, radius, true)
+    }
+
+    pub(crate) fn free_from_floor(&self, at: V, radius: f32) -> Option<V> {
+        self.hit(at, radius, at, true).map(|h| h.by)
+    }
+
+    fn sweep_probe(&self, from: V, to: V, radius: f32, bed: bool) -> Option<(V, V)> {
         if from == to { return None; }
         let bounds = Bounds::along(from, to, radius);
-        if !self.near(bounds, false) || self.shut(from, radius) { return None; }
+        let shut = |p| self.hit(p, radius, p, bed).is_some();
+        if !self.near(bounds, bed) || shut(from) { return None; }
         let mut until = Crossing { at: 1., normal: V::default() };
-        let mut round = false;
+        let mut round = bed;
         for (x, y, i) in self.tiles(bounds) {
             if i.is_some_and(|i| self.plain(i)) { round = true; }
             self.boxes(x, y, i, |b| { if let Some(hit) = b.crosses(from, to, radius, until.at) { until = hit; } });
@@ -482,12 +500,12 @@ impl<'a> Room<'a> {
             let mut clear = from;
             for k in 1..=n {
                 let mut p = from.lerp(to, k as f32 * safe / n as f32);
-                if self.shut(p, radius) {
+                if shut(p) {
                     for _ in 0..SWEEP_SPLIT {
                         let q = clear.lerp(p, 0.5);
-                        if self.shut(q, radius) { p = q; } else { clear = q; }
+                        if shut(q) { p = q; } else { clear = q; }
                     }
-                    let n = self.contact(p, radius, clear).map_or_else(|| (from - to).norm(), V::norm);
+                    let n = self.hit(p, radius, clear, bed).map_or_else(|| (from - to).norm(), |h| h.by.norm());
                     return Some((clear, n));
                 }
                 clear = p;
@@ -641,6 +659,15 @@ impl Mob {
 mod tests {
     use super::*;
     use crate::map::ThingKind;
+
+    #[test]
+    fn a_zero_width_sweep_crosses_the_inside_of_a_thin_solid() {
+        let face = Bounds { low: V(1., 0., 0.), high: V(1.05, 2., 2.) };
+        let hit = face.crosses(V(0., 1., 1.), V(2., 1., 1.), 0., 1.).expect("stone is in the line");
+        assert_eq!(hit.at, 0.5);
+        assert!(face.crosses(V(0., 0., 1.), V(2., 0., 1.), 0., 1.).is_none(), "grazes an edge");
+        assert!(face.crosses(V(0., 1., 1.), V(2., 1., 1.), 0., 0.25).is_none(), "a nearer contact limits the ray");
+    }
 
     #[test]
     fn the_sky_is_clear_above_the_wall_and_roof() {

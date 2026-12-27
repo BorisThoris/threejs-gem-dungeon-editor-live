@@ -143,6 +143,10 @@ pub const WARDEN_HUNT: f32 = 30.;
 pub const WARDEN_TURNS: f32 = 25.;
 pub const HARRIER_HP: i32 = 6;
 pub const HARRIER_SPEED: f32 = 7.;
+/// Flight clearance of the Harrier's torso. Its wings and talons keep their own articulated clearance.
+pub const HARRIER_CORE: (f32, f32) = (0.18, 0.35);
+/// How far away it enters and leaves the space of the fight.
+pub const HARRIER_REACH: f32 = 7.;
 pub const BONE_HP: i32 = 4;
 pub const BONE_SPEED: f32 = 3.6;
 pub const BONE_REACH: f32 = 1.15;

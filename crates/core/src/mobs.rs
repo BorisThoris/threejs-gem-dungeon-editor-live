@@ -17,6 +17,8 @@ use crate::tuning::*;
 use crate::tuning::footing::*;
 use std::f32::consts::PI;
 
+#[path = "flight.rs"] mod flight;
+
 /// Whether a body of radius `r` can walk the straight line.
 pub(crate) fn open_line(f: &Floor, a: nav::Point, b: (f32, f32), r: f32, blocked: &[bool]) -> bool { line_ends(f, a, b, r, blocked).is_some() }
 /// How high whoever walks that line from `a` is at its end.
@@ -612,15 +614,21 @@ impl World {
     }
 
     // ------------------------------------------------------------ what heat buys
+    pub(crate) fn harrier_loses_lift(&mut self, m: &mut Mob) {
+        m.set(Mode::Down);
+        (m.v, m.timer) = (0., LANDED);
+        if m.h == 0. { self.emit(Ev::HarrierDown, m.x, m.y, 0.); }
+    }
+
     fn harrier(&mut self, m: &mut Mob) {
         // A lift lost in the air is a fall, even if it had already started a dive.
         if !m.gone && !m.flag && (m.downed() || m.mode == Mode::Down && m.h > 0.) {
-            if m.mode != Mode::Down { m.set(Mode::Down); (m.v, m.timer) = (0., LANDED); }
+            if m.mode != Mode::Down { self.harrier_loses_lift(m); }
             if m.h > 0. {
                 let k = 1. - AIR_DRAG * DT;
-                (m.x, m.y) = self.floor.within(m.x + (m.x - m.px) * k, m.y + (m.y - m.py) * k);
                 m.v -= crate::tuning::falls::FALLS * DT;
-                m.h = (m.h + m.v * DT).larger(0.);
+                let to = V(m.x + (m.x - m.px) * k, m.y + (m.y - m.py) * k, (m.h + m.v * DT).larger(0.));
+                if self.harrier_flight(m, to).is_some_and(|n| n.2 > 0.5) { m.v = 0.; }
                 m.t = 0.;
                 if m.h == 0. { m.v = 0.; self.emit(Ev::HarrierDown, m.x, m.y, 0.); }
                 return;
@@ -638,9 +646,9 @@ impl World {
                 m.timer -= DT;
                 if m.timer < 0. && !self.haven.holds {
                     let a = self.rng().between(-PI, PI);
-                    (m.gone, m.h) = (false, 4.);
-                    (m.x, m.y) = self.floor.within(px + a.cosine() * 7., py + a.sine() * 7.);
-                    (m.px, m.py) = (m.x, m.y);
+                    let Some((V(x, y, z), h)) = self.harrier_entrance(px, py, a) else { m.timer = 1.; return };
+                    (m.gone, m.x, m.y, m.z, m.h) = (false, x, y, z, h);
+                    (m.px, m.py, m.pz, m.stood) = (m.x, m.y, m.z, (m.x, m.y));
                     m.set(Mode::Seek);
                     self.emit(Ev::HarrierCome, m.x, m.y, 0.);
                 }
@@ -649,34 +657,41 @@ impl World {
             Mode::Seek if self.haven.holds => m.set(Mode::Flee),
             Mode::Seek => {
                 let k = (HARRIER_SPEED * m.can(Can::Fly) * DT / d.larger(0.01)).smaller(1.);
-                m.x += (px - m.x) * k;
-                m.y += (py - m.y) * k;
+                let to = V(m.x + (px - m.x) * k, m.y + (py - m.y) * k, m.h + (3. - m.h) * 0.05);
+                self.harrier_flight(m, to);
                 m.face = (py - m.y).arctangent2(px - m.x);
-                m.h += (3. - m.h) * 0.05;
                 if (px - m.x).hypotenuse(py - m.y) < 0.6 { m.set(Mode::Windup); }
             }
             // Its shadow sits on you for a second and a half. Then it does.
             Mode::Windup => {
                 let track = 0.06 * m.can(Can::Fly);
-                m.x += (px - m.x) * track;
-                m.y += (py - m.y) * track;
+                let to = V(m.x + (px - m.x) * track, m.y + (py - m.y) * track, m.h);
+                self.harrier_flight(m, to);
                 if m.t > 1.1 && m.t - DT <= 1.1 { (m.tx, m.ty) = (px, py); }
                 if m.t > crate::tuning::minds::DIVE_TELL { m.wits.landed = false; m.set(Mode::Attack); self.emit(Ev::HarrierDive, m.tx, m.ty, 0.); }
             }
             Mode::Attack => {
-                let u = (m.t / crate::tuning::minds::DIVE_TOUCH).smaller(1.);
-                m.h = 3. * (1. - u * u);
-                m.x += (m.tx - m.x) * 0.25;
-                m.y += (m.ty - m.y) * 0.25;
-                if u >= 1. {
-                    m.h = 0.;
+                let dive = crate::tuning::minds::DIVE_TOUCH;
+                let u = (m.t / dive).smaller(1.);
+                let before = ((m.t - DT) / dive).clamp(0., 1.);
+                let h = m.h * (1. - u * u) / (1. - before * before).larger(1e-4);
+                let to = V(m.x + (m.tx - m.x) * 0.25, m.y + (m.ty - m.y) * 0.25, h);
+                let met = self.harrier_flight(m, to);
+                if m.h > 0. && met.is_some() {
+                    m.reel(INTERRUPTED);
+                } else if u >= 1. || m.h == 0. {
                     self.noise(m.x, m.y, noise::HIT, false);
                     m.set(Mode::Down);
                     m.timer = LANDED;
                 }
             }
             Mode::Down | Mode::Stagger => if m.t > m.timer.larger(LANDED) { if m.downed() { (m.flag, m.h, m.timer) = (true, 0., 6.); m.set(Mode::Chase); } else { m.set(Mode::Flee); } },
-            _ => { m.h += DT * 4. * m.can(Can::Fly); if m.h > 5. { m.gone = true; m.set(Mode::Away); m.timer = 7.; } }
+            _ => {
+                let step = HARRIER_SPEED * DT * m.can(Can::Fly) / d.larger(0.01);
+                let to = V(m.x + (m.x - px) * step, m.y + (m.y - py) * step, m.h + DT * 4. * m.can(Can::Fly));
+                self.harrier_flight(m, to);
+                if m.h > 5. || d > HARRIER_REACH { m.gone = true; m.set(Mode::Away); m.timer = 7.; }
+            }
         }
     }
 
