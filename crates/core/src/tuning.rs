@@ -3742,6 +3742,11 @@ pub mod stars {
     pub const AT_ONCE: usize = 4;
     /// One night in so many it comes down, and never on the first.
     pub const ONE_IN: f32 = 3.;
+    /// How far ahead the terrace chart can look, in nights, and the lamp oil a watch takes.
+    pub const WATCH_NIGHTS: u32 = 6;
+    pub const WATCH_OIL: f32 = 15.;
+    /// Leave room between the chart stand and the next fixture, in tiles.
+    pub const CHART_CLEAR: f32 = 0.9;
     /// How long that is on its way, how far off sideways it begins, and how high: all of it under the clouds.
     pub const COMES: f32 = 2.6;
     pub const FROM: (f32, f32) = (46., 42.);

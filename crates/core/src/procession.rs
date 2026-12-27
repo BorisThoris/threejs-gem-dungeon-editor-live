@@ -65,7 +65,10 @@ impl World {
 
     pub(crate) fn procession_words(&self) -> Option<&'static str> {
         let (_, walk) = self.procession()?;
-        if walk == Walk::Arrived { return Some("Bram finished the walk at the terrace lookout. Call the lanterns again after dawn."); }
+        if walk == Walk::Arrived {
+            return Some(if self.village_watch_at().is_some() { "Bram finished the walk at the terrace lookout. Its chart can guide a star watch." }
+                else { "Bram finished the walk at the terrace lookout. Call the lanterns again after dawn." });
+        }
         if walk == Walk::Blocked { return Some("The way down from the terrace steps is blocked. Call the lanterns again after dawn."); }
         if !self.mobs.iter().any(|m| m.kind == MobKind::Lamplighter && self.carries_lantern(m)) {
             return Some("Bram cannot lead just now. Call the lanterns again after dawn.");
@@ -97,7 +100,12 @@ impl World {
                     Some("Bram: The way down from the steps is blocked.")
                 }
             }
-            Walk::Lookout if near(lookout) => { walk = Walk::Arrived; Some("Bram: Here we can watch the lanterns rise.") }
+            Walk::Lookout if near(lookout) => {
+                self.stands_star_chart(lookout);
+                walk = Walk::Arrived;
+                Some(if self.village_watch_at().is_some() { "Bram: Here we can watch the lanterns rise. Bring a measure of oil to keep a star watch." }
+                    else { "Bram: Here we can watch the lanterns rise." })
+            }
             _ => None,
         };
         self.floor.things[id].v = (walk as u8) | (chosen << LOOKOUT_SHIFT);

@@ -1423,6 +1423,7 @@ impl World {
         if crate::hoist::is_handle(t) { return self.hoist_line(t); }
         if crate::east::is_survey_mark(t) { return self.east_line(t); }
         if crate::festival::is_bell(t) { return self.village_bell_line(t); }
+        if crate::festival::watch::is_star_chart(t) { return self.star_chart_line(t); }
         if crate::towline::is_anchor(t) {
             let (text, ok) = self.towline_label(t);
             return Some((text.into(), ok));
@@ -1578,6 +1579,7 @@ impl World {
         if crate::hoist::is_handle(&t) { return self.use_hoist(&t); }
         if crate::east::is_survey_mark(&t) { return self.east_used(&t); }
         if crate::festival::is_bell(&t) { return self.ring_village_bell(&t); }
+        if crate::festival::watch::is_star_chart(&t) { return self.use_star_chart(&t); }
         if crate::towline::is_anchor(&t) { return self.read_towline(&t); }
         if t.kind == Post && self.meadow_sew(&t) { return; }
         let (x, y) = (t.x, t.y);

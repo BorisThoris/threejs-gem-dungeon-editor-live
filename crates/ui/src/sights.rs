@@ -173,7 +173,7 @@ impl Ui {
             let follows = match g.icon {
                 Icon::MLamp => lamp == Some((g.x, g.y)),
                 Icon::MShore => tow == Some((g.x, g.y)),
-                Icon::MStairs | Icon::MCave | Icon::MCellar | Icon::MMark | Icon::MBell | Icon::Star | Icon::Hammer => true,
+                Icon::MStairs | Icon::MCave | Icon::MCellar | Icon::MMark | Icon::MBell | Icon::MLookout | Icon::Star | Icon::Hammer => true,
                 _ => false,
             };
             if !follows || (g.x - w.player.x).hypot(g.y - w.player.y) < 1.5 { return; }

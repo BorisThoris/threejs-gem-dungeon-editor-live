@@ -252,6 +252,7 @@ impl World {
         if self.home.lockers.has_packed_stock() { self.each(World::load_packed_stock); }
         self.home_left();
         (self.ways.by, self.ways.dives) = (by as u8, self.ways.dives + 1);
+        if self.is_above() && self.keeps_place(0) { self.star_cools_when_left(); }
         self.sky.goes_on();
         self.emit(Ev::Descend, self.player.x, self.player.y, 0.);
         self.enter(DEEP[by]);

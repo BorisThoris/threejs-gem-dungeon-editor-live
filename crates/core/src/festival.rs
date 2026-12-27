@@ -1,5 +1,7 @@
 //! The bell raised outside the village lodge after the Crown. A night missed can be called for again.
 
+pub(crate) mod watch;
+
 use crate::building::SIDES;
 use crate::map::{SOLID, Thing, ThingKind, Tile};
 use crate::nights::Night;
@@ -67,7 +69,8 @@ impl World {
 
     /// The bell points out the existing fall. Ringing never adds to what falls or to what is left in it.
     pub fn village_star_at(&self) -> Option<(f32, f32)> {
-        if !self.has_village_festival() || !self.floor.things.iter().any(|t| is_bell(t) && !t.gone && t.on) { return None; }
+        if !self.has_village_festival() || self.village_watch_at().is_none()
+            && !self.floor.things.iter().any(|t| is_bell(t) && !t.gone && t.on) { return None; }
         let (id, _) = self.stars.lies?;
         self.lost.iter().find(|l| l.id == id && l.figure == gem_matter::Figure::Fallen).map(|l| (l.at.0, l.at.1))
     }
@@ -313,6 +316,8 @@ mod tests {
         wait_for(&mut w, 15, |w| stage(w) == Walk::Arrived);
         assert_eq!(lookout_at(bell(&w)), Some(chosen));
         assert!((bram(&w).x - chosen.0).hypotenuse(bram(&w).y - chosen.1) < 0.3);
+        let chart = w.village_watch_at().expect("Bram leaves the chart at the alternate lookout");
+        assert!((chart.0 - chosen.0).hypotenuse(chart.1 - chosen.1) <= 1.01 && chart != preferred);
         w.finish_ahead();
     }
 
@@ -365,6 +370,117 @@ mod tests {
         bram_starts_at(&mut w, beside);
         ring(&mut w);
         wait_for(&mut w, 30, |w| stage(w) == Walk::Arrived);
+        w.finish_ahead();
+    }
+
+    #[test]
+    fn brams_terrace_chart_spends_oil_on_one_natural_fall() {
+        use super::watch::is_star_chart;
+        use crate::tuning::{DT, stars::WATCH_OIL};
+        use gem_matter::{Figure, Stuff};
+
+        let mut w = funded_visit(7);
+        let gather = bell_approach(bell(&w));
+        bram_starts_at(&mut w, (gather.0 + 1.5, gather.1));
+        for t in &mut w.floor.things { if t.kind == ThingKind::Lamppost { t.on = true; } }
+        assert!(w.village_watch_at().is_none());
+        ring(&mut w);
+        assert!(w.village_watch_at().is_none(), "ringing cannot put a chart at an unvisited lookout");
+        wait_for(&mut w, 30, |w| stage(w) == Walk::Arrived);
+        let chart = w.floor.things.iter().find(|t| is_star_chart(t) && !t.gone).expect("Bram leaves a physical chart").clone();
+        assert_eq!(w.village_watch_at(), Some((chart.x, chart.y)));
+        let (dx, dy) = chart.out();
+        w.lab_stand(chart.x + dx * 1.05, chart.y + dy * 1.05);
+        let aim = Input { aim: Some((-dy).arctangent2(-dx)), ..Default::default() };
+        let watch = |w: &mut World| {
+            w.step(&aim);
+            w.step(&Input { use_: true, ..aim });
+        };
+        w.player.lamp_up = false;
+        w.player.oil = WATCH_OIL - 1.;
+        let before = w.sky.night_no();
+        watch(&mut w);
+        assert!(w.star_at().is_none() && w.sky.night_no() == before && w.player.oil == WATCH_OIL - 1.);
+        assert!(w.prompt.as_ref().is_some_and(|p| !p.ok && p.text.contains("Bring") && p.text.contains("lamp oil")), "{:?}", w.prompt);
+        w.player.oil = WATCH_OIL + 7.;
+        w.player.gear.fuel = Stuff::Tallow;
+        watch(&mut w);
+        assert!(w.star_at().is_none() && w.player.oil == WATCH_OIL + 7., "another fuel cannot pay for the watch");
+
+        w.player.gear.fuel = Stuff::Oil;
+        let reachable = w.floor.steps((w.player.x, w.player.y));
+        let (night, expected) = w.watch_nights().find_map(|night| {
+            let (x, y) = w.star_spot(night)?;
+            (reachable[w.floor.idx(x, y)] != u16::MAX).then_some((night, (x, y)))
+        }).expect("a forecast with a dry trail on seed 7");
+        let before_time = w.time;
+        watch(&mut w);
+        assert_eq!(w.sky.night_no(), night, "{}", w.notice);
+        assert!(crate::stars::comes_down(w.sky.seed, night));
+        assert!(w.star_at().is_some());
+        assert_eq!(w.player.oil, 7.);
+        assert!((w.time - before_time - 2. * DT).abs() < 1e-4);
+        watch(&mut w);
+        assert_eq!(w.player.oil, 7., "a second use cannot pay while the same star is coming down");
+
+        let mut missed = w.clone();
+        missed.lab_under();
+        missed.phase = Phase::Play;
+        let yard = missed.asleep.0.iter().find(|l| l.depth == 0).expect("the funded yard sleeps");
+        let (cold_id, cold_night) = yard.stars.lies.expect("the charted fall settles when the delver leaves");
+        assert_eq!(cold_night, night);
+        let cold = yard.lost.iter().find(|l| l.id == cold_id).expect("the sleeping yard already contains the fall");
+        assert!((cold.at.0 - expected.0).hypotenuse(cold.at.1 - expected.1) < 0.3);
+        assert!(cold.body.skin.iter().filter(|g| g.held).all(|g| g.heat < 120));
+        missed.finish_ahead();
+        missed = World::resume(&missed.save_exact()).expect("keep the watch with the yard asleep");
+        missed.lab_up();
+        assert_eq!(missed.stars.lies, Some((cold_id, night)));
+        assert_eq!(missed.lost.iter().filter(|l| l.figure == Figure::Fallen).count(), 1);
+        missed.finish_ahead();
+
+        w.finish_ahead();
+        w = World::resume(&w.save_exact()).expect("keep the moving star and the real oil payment");
+        assert!(w.star_at().is_some());
+        wait_for(&mut w, 4, |w| w.stars.lies.is_some());
+        let (id, fell) = w.stars.lies.unwrap();
+        let at = w.village_star_at().unwrap();
+        assert!((at.0 - expected.0).hypotenuse(at.1 - expected.1) < 0.3);
+        assert_eq!(fell, night);
+        assert_eq!(w.lost.iter().filter(|l| l.figure == Figure::Fallen).count(), 1);
+        assert!(w.lost.iter().find(|l| l.id == id).unwrap().body.skin.iter().any(|g| g.held && g.stuff == Stuff::Iron && g.heat > 120));
+        watch(&mut w);
+        assert_eq!(w.player.oil, 7., "the chart marks an existing fall before taking another payment");
+
+        w.lab_under();
+        w.phase = Phase::Play;
+        w.finish_ahead();
+        w = World::resume(&w.save_exact()).expect("keep the watch and the fall across a descent");
+        w.lab_up();
+        w.phase = Phase::Play;
+        assert_eq!(w.village_star_at(), Some(at));
+        assert_eq!(w.stars.lies, Some((id, night)));
+        assert_eq!(w.floor.things.iter().filter(|t| is_star_chart(t)).count(), 1);
+        w.audit().unwrap();
+
+        let iron = |w: &World| w.player.craft.store.of(Stuff::Iron);
+        let held = iron(&w);
+        let from = (at.0 + 1.1, at.1);
+        w.lab_stand(from.0, from.1);
+        w.lab_pick();
+        let mining = Input { aim: Some(std::f32::consts::PI), pitch: -0.75, ..Default::default() };
+        let mut blows = 0;
+        for _ in 0..18 {
+            if iron(&w) > held && w.village_star_at().is_none() { break; }
+            w.step(&Input { attack: true, ..mining });
+            blows += 1;
+            for _ in 0..65 { w.step(&mining); }
+        }
+        let gathered = iron(&w) - held;
+        assert!(gathered > 0, "the star yielded no iron after {blows} pick blows");
+        assert!(w.village_star_at().is_none(), "the chart clears its mark once the fall has been worked");
+        assert_eq!(w.stars.had, night);
+        println!("Seed 7: the chart caught the natural fall on night {night} at ({:.1}, {:.1}) for {WATCH_OIL} lamp oil. {blows} blows yielded {gathered} iron.", at.0, at.1);
         w.finish_ahead();
     }
 
