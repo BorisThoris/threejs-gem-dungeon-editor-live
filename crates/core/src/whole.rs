@@ -152,9 +152,10 @@ impl World {
         let mut w = w.filter(|w| !start.is_empty() && w.checkpoint_now() == start)?;
         if let Some(a) = above {
             let packed = std::mem::take(&mut w.home.lockers);
-            let clocks = w.home.return_at;
+            let (clocks, road) = (w.home.return_at, w.home.road);
             (w.home, w.shown) = a;
             w.home.return_at = clocks;
+            w.set_road(road || w.home.road);
             if packed.written() { w.home.lockers = packed; }
         }
         Some(w)
@@ -285,6 +286,7 @@ impl World {
     }
     /// What a save leaves out, out of what is in it.
     pub(crate) fn save_again(&mut self) -> Option<()> {
+        self.home.road = self.ways.above && crate::save::get(&self.sim.checkpoint, "road") == Some("1");
         self.floor.place = crate::places::PlaceId::of(self.depth, self.cycle);
         self.sim.links.bind_floor(&mut self.floor);
         if self.floor.is_land() && self.floor.walls.plots.is_empty() {

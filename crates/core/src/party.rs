@@ -122,7 +122,7 @@ impl World {
         if !matches!(self.phase, Phase::Won | Phase::Lost) { return; }
         let who: Vec<Option<Delver>> = (0..self.seats()).map(|k| (!self.quit(k)).then(|| self.who(k))).collect();
         let delver = who[0].unwrap_or(self.who(0));
-        let mut w = if self.ways.above { World::above(seed, delver) } else { World::new(seed, delver) };
+        let mut w = if self.ways.above { World::above_as(seed, delver, 0, Home { road: self.home.road, ..Default::default() }, Default::default()) } else { World::new(seed, delver) };
         w.set_breaks(self.breaks());
         w.home.lockers = std::mem::take(&mut self.home.lockers);
         for (k, d) in who.iter().enumerate().skip(1) { if let Some(d) = d { w.joins_at(k, *d); } }
@@ -594,7 +594,11 @@ impl World {
         let left = |k: usize| format!(" left={}", 2 - (came >> k & 1));
         let mut text = String::new();
         for (k, gone, t) in all { if k == 0 { text += &t; if gone { text += &left(k); } } else { text += &format!(" seat{k}={}{}", t.replace(' ', "~"), if gone { left(k).replace(' ', "~") } else { String::new() }); } }
-        // It is asked wherever the first one is.
+        self.party_checkpoint(text);
+    }
+    /// It is asked wherever the first one is.
+    pub(crate) fn party_checkpoint(&mut self, text: String) {
+        let here = self.floor.place;
         for k in 0..self.seats() { if self.at(k) != here { self.by(k, |w| w.sim.checkpoint.clone_from(&text)); } }
         self.sim.checkpoint = text;
     }

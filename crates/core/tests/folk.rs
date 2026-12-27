@@ -535,3 +535,65 @@ fn they_say_more_to_whoever_has_been_down_oftener() {
         }
     }
 }
+
+#[test]
+fn the_road_signs_stay_up_but_the_wood_is_gone() {
+    let mut w = above();
+    w.lab_store(Stuff::Wood, 36);
+    w.lab_checkpoint();
+    let before = w.checkpoint().to_owned();
+    let old = w.save_exact();
+    let gems = w.player.gems;
+    w.player.gems += 2;
+    w.player.craft.store = Default::default();
+    w.set_road(true);
+    let paid = w.checkpoint().to_owned();
+    w.set_road(true);
+    assert_eq!(w.checkpoint(), paid);
+    for text in [paid, w.checkpoint_now(), w.save_exact()] {
+        let saved = World::resume_as(&text, Home::default(), Default::default()).unwrap();
+        assert!(saved.home.road);
+        assert_eq!(saved.player.craft.store.of(Stuff::Wood), 0);
+        assert_eq!(saved.player.gems, if text.starts_with("gem1 ") { gems } else { gems + 2 });
+    }
+    let newer = World::resume_as(&old, w.home.clone(), Default::default()).unwrap();
+    assert!(World::save_unpack(&newer.save_pack()).0.unwrap().home.road);
+    w.set_road(false);
+    assert!(!w.home.road);
+    assert_eq!(w.checkpoint(), before);
+}
+
+#[test]
+fn the_road_is_remembered_on_either_machine_and_on_tape() {
+    let old = Home::from_text("above1");
+    assert_eq!(old.to_text(), "above1");
+    assert!(!Home::from_text("above1 road=bad").road);
+    let paid = Home { road: true, ..Default::default() };
+    assert_eq!(Home::from_text(&paid.to_text()), paid);
+    assert!(merge::home(&old, &paid).road && merge::home(&paid, &old).road);
+    let start = tape::Start::Above { seed: 7, delver: Delver::ALL[0], open: 0 };
+    let w = start.world_as(paid, Default::default()).unwrap();
+    let rec = tape::Recorder::new(start, &w).unwrap();
+    let tape = tape::Tape::from_text(&rec.tape().to_text()).unwrap();
+    let (again, player) = tape::Player::new(&tape).unwrap();
+    assert!(again.home.road && player.parted().is_none());
+}
+
+#[test]
+fn only_the_one_who_paid_for_the_road_loses_wood() {
+    let mut w = above();
+    assert_eq!(w.joins(Delver::ALL[1]), Some(1));
+    w.lab_store(Stuff::Wood, 42);
+    w.by(1, |w| w.lab_store(Stuff::Wood, 36));
+    w.lab_checkpoint();
+    let first = w.player.craft.store.of(Stuff::Wood);
+    w.by(1, |w| { w.player.craft.store = Default::default(); w.set_road(true); });
+    let r = World::resume(w.checkpoint()).unwrap();
+    assert!(r.home.road);
+    assert_eq!((r.seat(0).craft.store.of(Stuff::Wood), r.seat(1).craft.store.of(Stuff::Wood)), (first, 0));
+    let mut again = World::party_unpack(&w.party_pack()).unwrap();
+    assert!(again.home.road);
+    again.phase = Phase::Lost;
+    again.party_anew(8);
+    assert!(again.home.road);
+}

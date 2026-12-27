@@ -51,7 +51,28 @@ impl World {
         if let Some(clocks) = self.home.courtyard_text(self.time) { let _ = write!(o, " courtyard={clocks}"); }
         if self.home.lockers.written() { let _ = write!(o, " locker={}", self.home.lockers.text()); }
         if let Some(hands) = p.wield_checkpoint() { let _ = write!(o, " wield={hands}"); }
+        if self.home.road && self.seated() == 0 { o += " road=1"; }
         self.sim.checkpoint = o;
+    }
+    /// After the wood has been paid, keep the signs even on a restart of this floor. Only the payer's wood
+    /// is capped. The rest of the start, including anything found since, must not be written anew.
+    pub fn set_road(&mut self, paid: bool) {
+        self.home.road = paid && self.ways.above;
+        let (payer, wood) = (self.seated(), self.player.craft.store.of(Stuff::Wood));
+        if self.sim.checkpoint.is_empty() || self.home.road == (get(&self.sim.checkpoint, "road") == Some("1")) { return; }
+        let mut text = std::mem::take(&mut self.sim.checkpoint);
+        if self.home.road {
+            text += " road=1";
+            if payer == 0 { let _ = write!(text, " road_wood={wood}"); }
+            else if let Some(seat) = get(&text, &format!("seat{payer}")) {
+                let key = format!(" seat{payer}={seat}");
+                text = text.replacen(&key, &format!("{key}~road_wood={wood}"), 1);
+            }
+        } else {
+            text = text.split(' ').filter(|w| *w != "road=1" && !w.starts_with("road_wood="))
+                .map(|w| w.split_once("~road_wood=").map_or(w, |(seat, _)| seat)).collect::<Vec<_>>().join(" ");
+        }
+        self.party_checkpoint(text);
     }
     /// The run as it stood when this floor began. Empty once the run is over: a finished run cannot be resumed.
     pub fn checkpoint(&self) -> &str { if matches!(self.phase, Phase::Won | Phase::Lost) { "" } else { &self.sim.checkpoint } }
@@ -90,6 +111,9 @@ impl World {
         let now = crate::gear::Gear::from_text(get(s, "left_dull"), None, get(s, "left_cracked"));
         for (d, n) in p.gear.dull.iter_mut().zip(now.dull) { *d = d.larger(n); }
         p.gear.cracked |= now.cracked;
+        if let Some(n) = num(s, "road_wood") {
+            p.craft.store.spend(Stuff::Wood, p.craft.store.of(Stuff::Wood).saturating_sub(n));
+        }
         if get(s, "left_store").is_some() {
             let now = crate::craft::Craft::from_text(get(s, "left_store"), None).store;
             for (stuff, n) in p.craft.store.clone().all() { p.craft.store.spend(stuff, n.saturating_sub(now.of(stuff))); }
@@ -165,6 +189,7 @@ impl World {
         w.ways = crate::ways::Ways::from_text(get(s, "ways"), get(s, "stays") == Some("1"));
         w.ways.above |= depth == 0;
         (w.home, w.shown) = above.unwrap_or_default();
+        w.home.road = w.ways.above && (w.home.road || get(s, "road") == Some("1"));
         if let Some(clocks) = get(s, "courtyard") { w.home.read_courtyard(clocks, Some(w.time)); }
         if let Some(locker) = get(s, "locker") { w.home.lockers = crate::locker::Lockers::read(locker)?; }
         w.odds = crate::odd::Odds::from_text(get(s, "odd"), get(s, "knew"));
