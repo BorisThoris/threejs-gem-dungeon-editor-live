@@ -69,6 +69,68 @@ fn a_thrown_stoat_meets_the_wall_at_its_nose() {
 }
 
 #[test]
+fn a_thrown_stoat_keeps_sliding_along_the_wall_it_grazes() {
+    let (from, across, along) = (8.75, 0.36, 0.16);
+    let throw = |wall| {
+        let mut w = throwing_room(wall);
+        let id = stands(&mut w, MobKind::Stoat, false, from, THROW_LANE);
+        let m = &mut w.mobs[0];
+        (m.face, m.flung) = (std::f32::consts::PI, (-across / DT, along / DT));
+        (m.hp, m.max_hp) = (240, 240);
+        let before = w.events.len();
+        step(&mut w, Input::default());
+        let m = of(&w, id);
+        let impact = w.events[before..].iter().find(|e| e.kind == Ev::Land).map(|e| e.n);
+        if wall {
+            let at = w.drawn_mob_at(m, 0.63).at;
+            let later = w.drawn_mob_at(m, 0.70).at;
+            assert!((at.0 - m.x).abs() < 0.001 && (later.0 - m.x).abs() < 0.001 && later.1 > at.1 + 0.01,
+                "during the grazing tick both samples stay off the wall and advance along it: {at:?} -> {later:?}");
+        }
+        (m.x, m.y, m.flung, impact)
+    };
+    let (free, wall) = (throw(false), throw(true));
+    assert!(free.3.is_none() && wall.3.is_some() && wall.0 > free.0 + 0.05 && wall.0 < from - 0.05,
+        "seed 5, step 1: the stoat strikes the wall before its root gets there, open={free:?}, wall={wall:?}");
+    assert!(wall.2.0.abs() < 0.1 && (wall.2.1 - free.2.1).abs() < 0.25 && (wall.1 - free.1).abs() < 0.01,
+        "seed 5, step 1: the wall stops inward speed and leaves tangential travel, open={free:?}, wall={wall:?}");
+}
+
+#[test]
+fn a_stoat_hitting_stone_does_not_push_the_barrel_beside_it() {
+    let (from, travel) = (8.75, 0.36);
+    let beside = (8.36, 8.03);
+    let throw = |wall, at: (f32, f32), direct| {
+        let mut w = throwing_room(wall);
+        let barrel = w.lab_rest(ThingKind::Barrel, at.0, at.1);
+        w.floor.things[barrel].n = 3;
+        let stoat = stands(&mut w, MobKind::Stoat, false, from, THROW_LANE);
+        let speed = if direct {
+            // Give the direct strike enough momentum to move the barrel at nose height.
+            let (mine, its) = (w.mobs[0].heft(), w.lab_thing_weighs(barrel));
+            (gem_core::tuning::bowled::GOES + 1.) * (mine + its) / mine
+        } else { travel / DT };
+        let m = &mut w.mobs[0];
+        (m.face, m.flung) = (std::f32::consts::PI, (-speed, 0.));
+        (m.hp, m.max_hp) = (10_000, 10_000);
+        let before = w.events.len();
+        step(&mut w, Input::default());
+        let land = w.events[before..].iter().find(|e| e.kind == Ev::Land).map(|e| e.n);
+        let barrel = &w.floor.things[barrel];
+        let untouched = !barrel.gone && (barrel.x, barrel.y) == at && w.prop(barrel.id).is_none();
+        (of(&w, stoat).x, land, untouched, barrel.gone)
+    };
+    let (free, wall) = (throw(false, beside, false), throw(true, beside, false));
+    assert!((free.0 - (from - travel)).abs() < 0.005 && free.1.is_none() && free.2,
+        "seed 5, step 1: the barrel is outside the unblocked path, open={free:?}");
+    assert!(wall.0 > free.0 + 0.05 && wall.1.is_some_and(|speed| speed > 10.) && wall.2,
+        "seed 5, step 1: the stone alone takes the impact, wall={wall:?}");
+    let barrel = throw(false, (7.72, THROW_LANE), true);
+    assert!(barrel.0 > free.0 + 0.05 && barrel.1.is_some() && barrel.3,
+        "seed 5, step 1: a direct hit with sufficient momentum moves the barrel, barrel={barrel:?}");
+}
+
+#[test]
 fn a_thrown_rat_hits_the_rat_in_front_of_the_wall_first() {
     let (from, other, travel) = (9.42, 8.7, 1.2);
     let hit = |wall| {

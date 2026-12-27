@@ -56,7 +56,7 @@ impl Bounds {
             let p = from.lerp(to, at);
             let normal = (p - self.nearest(p)).norm();
             let normal = if normal.dot(normal) > 0. { normal } else { self.push(p, r, from).map_or_else(|| -d.norm(), |by| by.norm()) };
-            Crossing { at, normal, deck: None }
+            Crossing { at, normal, surface: Surface::Fixed }
         };
         let axes = [(from.0, d.0, self.low.0, self.high.0), (from.1, d.1, self.low.1, self.high.1), (from.2, d.2, self.low.2, self.high.2)];
         let mut cuts = [0.; 8];
@@ -107,7 +107,7 @@ impl Bounds {
 }
 
 #[derive(Clone, Copy)]
-struct Crossing { at: f32, normal: V, deck: Option<usize> }
+struct Crossing { at: f32, normal: V, surface: Surface }
 
 struct Shape { bounds: Vec<Bounds>, slots: Vec<Vec<usize>>, bins: OnceLock<Vec<Bin>>, clusters: OnceLock<Vec<Vec<Cluster>>> }
 
@@ -203,6 +203,7 @@ struct Placed<'a> {
     grains: &'static Bin,
     skin: Option<&'a Body>,
     roof: f32,
+    surface: Surface,
 }
 
 impl Placed<'_> {
@@ -233,7 +234,7 @@ impl Placed<'_> {
             if let Some(grain) = self.grain(i) && (!DEPARTS || !grain.departing(a, b, r))
                 && let Some(crossing) = grain.crosses(a, b, r, met.at)
             {
-                met = Crossing { normal: self.part.turn.go(crossing.normal), ..crossing };
+                met = Crossing { normal: self.part.turn.go(crossing.normal), surface: self.surface, ..crossing };
             }
         }
         met
@@ -241,15 +242,19 @@ impl Placed<'_> {
 }
 
 #[derive(Clone, Copy)]
-struct Hit { at: V, by: V }
+struct Hit { at: V, by: V, surface: Surface }
+
+#[derive(Clone, Copy)]
+pub(crate) enum Surface { Fixed, Deck(usize), Thing(usize) }
+
 /// The room-facing side and point on the grain that stopped a translation.
 #[derive(Clone, Copy)]
-pub(crate) struct BodyContact { pub at: V, pub normal: V, pub deck: Option<usize> }
+pub(crate) struct BodyContact { pub at: V, pub normal: V, pub surface: Surface }
 
 pub(crate) struct Room<'a> { f: &'a Floor, placed: Vec<Placed<'a>>, shaped: Vec<usize>, tile_boxes: Option<TileBoxes> }
 
 #[derive(Clone, Copy)]
-struct Slab { bounds: Bounds, deck: Option<usize> }
+struct Slab { bounds: Bounds, surface: Surface }
 
 /// The static slabs cut out of each tile. A body can ask the same tile hundreds of times while its joints find room.
 struct TileBoxes {
@@ -323,7 +328,9 @@ impl<'a> Room<'a> {
                 let prop = props.iter().find(|p| p.thing == i);
                 let Some(figure) = crate::props::stand(t, prop.map_or(0., |p| p.sunk), &mut parts) else { continue; };
                 room.shaped.push(f.idx(t.x, t.y));
+                let first = room.placed.len();
                 room.place(figure, &parts, f.foot_of(t), prop.map(|p| &p.body), f32::MAX, b);
+                for part in &mut room.placed[first..] { part.surface = Surface::Thing(i); }
             }
         }
         room
@@ -379,7 +386,7 @@ impl<'a> Room<'a> {
         for (i, &part) in parts.iter().enumerate().filter(|(i, _)| !s.slots[*i].is_empty()) {
             let part = Part { at: part.at + V(0., 0., ground), ..part };
             let bounds = s.bounds[i].posed(part);
-            if bounds.overlaps(b) { self.placed.push(Placed { figure, part, bounds, grains: &bins[i], skin, roof }); }
+            if bounds.overlaps(b) { self.placed.push(Placed { figure, part, bounds, grains: &bins[i], skin, roof, surface: Surface::Fixed }); }
         }
     }
 
@@ -434,22 +441,22 @@ impl<'a> Room<'a> {
     fn tile_solids(&self, x: i32, y: i32, i: Option<usize>, mut add: impl FnMut(Slab)) {
         let f = self.f;
         let tile = Bounds { low: V(x as f32, y as f32, -f32::MAX), high: V((x + 1) as f32, (y + 1) as f32, f32::MAX) };
-        let Some(i) = i else { add(Slab { bounds: tile, deck: None }); return; };
+        let Some(i) = i else { add(Slab { bounds: tile, surface: Surface::Fixed }); return; };
         if f.walls.kept(i).is_none() && Self::closed(f, i) {
-            add(Slab { bounds: Bounds { high: V(tile.high.0, tile.high.1, Self::wall_top(f, i)), ..tile }, deck: None });
+            add(Slab { bounds: Bounds { high: V(tile.high.0, tile.high.1, Self::wall_top(f, i)), ..tile }, surface: Surface::Fixed });
             return;
         }
         for block in crate::masonry::remaining(f, x, y) {
             let [lx, ly, lz] = block.from.map(|v| v as f32 * GRAIN);
             let [hx, hy, hz] = block.to.map(|v| v as f32 * GRAIN);
-            add(Slab { bounds: Bounds { low: V(lx, ly, lz), high: V(hx, hy, hz) }, deck: None });
+            add(Slab { bounds: Bounds { low: V(lx, ly, lz), high: V(hx, hy, hz) }, surface: Surface::Fixed });
         }
         if let Some(top) = Self::roof_top(f, i) {
-            add(Slab { bounds: Bounds { low: V(tile.low.0, tile.low.1, f.ceil[i]), high: V(tile.high.0, tile.high.1, top) }, deck: None });
+            add(Slab { bounds: Bounds { low: V(tile.low.0, tile.low.1, f.ceil[i]), high: V(tile.high.0, tile.high.1, top) }, surface: Surface::Fixed });
         }
         if let Some(k) = f.deck_over(i) {
             let (under, top) = f.deck_faces(k);
-            add(Slab { bounds: Bounds { low: V(tile.low.0, tile.low.1, under), high: V(tile.high.0, tile.high.1, top) }, deck: Some(k) });
+            add(Slab { bounds: Bounds { low: V(tile.low.0, tile.low.1, under), high: V(tile.high.0, tile.high.1, top) }, surface: Surface::Deck(k) });
         }
     }
 
@@ -468,21 +475,26 @@ impl<'a> Room<'a> {
 
     fn hit(&self, p: V, r: f32, from: V, bed: bool) -> Option<Hit> {
         let f = self.f;
-        let mut by = V::default();
+        let (mut by, mut surface) = (V::default(), Surface::Fixed);
         let probe = Bounds::around(p, r);
         for (x, y, i) in self.tiles(probe) {
-            self.boxes(x, y, i, |Slab { bounds: b, .. }| { if (r == 0. || b.overlaps(probe)) && let Some(d) = b.push(p, r, from) && d.dot(d) > by.dot(by) { by = d; } });
+            self.boxes(x, y, i, |Slab { bounds: b, surface: solid }| {
+                if (r == 0. || b.overlaps(probe)) && let Some(d) = b.push(p, r, from) && d.dot(d) > by.dot(by) { (by, surface) = (d, solid); }
+            });
             let Some(i) = i.filter(|&i| f.tiles[i].open() && (bed || self.plain(i))) else { continue; };
             let (u, v) = ((p.0 - x as f32).clamp(0., 1.), (p.1 - y as f32).clamp(0., 1.));
             let g = f.ground_in(i, u, v);
             let up = g - SOLE + r - p.2;
-            if bed && up > by.len() { by = V(0., 0., up); }
-            if self.plain(i) && let Some(d) = self.round_push(p, r, from, x, y, i, g) && d.dot(d) > by.dot(by) { by = d; }
+            if bed && up > by.len() { (by, surface) = (V(0., 0., up), Surface::Fixed); }
+            if self.plain(i) && let Some(d) = self.round_push(p, r, from, x, y, i, g) && d.dot(d) > by.dot(by) {
+                by = d;
+                surface = f.things.iter().position(|t| t.solid && !t.gone && f.idx(t.x, t.y) == i).map_or(Surface::Fixed, Surface::Thing);
+            }
         }
         for d in &self.placed {
-            if let Some(push) = d.push(p, r, from) && push.dot(push) > by.dot(by) { by = push; }
+            if let Some(push) = d.push(p, r, from) && push.dot(push) > by.dot(by) { (by, surface) = (push, d.surface); }
         }
-        (by.len() > 0.).then_some(Hit { at: p, by })
+        (by.len() > 0.).then_some(Hit { at: p, by, surface })
     }
 
     pub(crate) fn stops_pose(&self, f: Figure, body: &Body, parts: &[Part], base: V, origin: V) -> bool {
@@ -522,9 +534,9 @@ impl<'a> Room<'a> {
                     let s = &p.slots[i];
                     let from = part.put(s.at) + base;
                     let radius = p.grain * s.big * scale * SKIN;
-                    if let Some((at, normal, deck)) = self.sweep_probe::<DEPARTS>(from, from + by * clear, radius, false) {
+                    if let Some((at, normal, surface)) = self.sweep_probe::<DEPARTS>(from, from + by * clear, radius, false) {
                         clear = ((at - from).dot(by) / squared).clamp(0., clear);
-                        met = Some(BodyContact { at: at - normal * radius, normal, deck });
+                        met = Some(BodyContact { at: at - normal * radius, normal, surface });
                         if clear == 0. { return (0., met); }
                     }
                 }
@@ -609,19 +621,19 @@ impl<'a> Room<'a> {
         self.hit(at, radius, at, true).map(|h| h.by)
     }
 
-    fn sweep_probe<const DEPARTS: bool>(&self, from: V, to: V, radius: f32, bed: bool) -> Option<(V, V, Option<usize>)> {
+    fn sweep_probe<const DEPARTS: bool>(&self, from: V, to: V, radius: f32, bed: bool) -> Option<(V, V, Surface)> {
         if from == to { return None; }
         let bounds = Bounds::along(from, to, radius);
         let shut = |p| self.hit(p, radius, p, bed).is_some();
         if !self.near(bounds, bed) || !DEPARTS && shut(from) { return None; }
-        let mut until = Crossing { at: 1., normal: V::default(), deck: None };
+        let mut until = Crossing { at: 1., normal: V::default(), surface: Surface::Fixed };
         let mut round = bed;
         for (x, y, i) in self.tiles(bounds) {
             if i.is_some_and(|i| self.plain(i)) { round = true; }
-            self.boxes(x, y, i, |Slab { bounds: b, deck }| {
+            self.boxes(x, y, i, |Slab { bounds: b, surface }| {
                 if (!DEPARTS || !b.departing(from, to, radius))
                     && let Some(hit) = b.crosses(from, to, radius, until.at)
-                { until = Crossing { deck, ..hit }; }
+                { until = Crossing { surface, ..hit }; }
             });
         }
         for d in &self.placed { until = d.crosses::<DEPARTS>(from, to, radius, until); }
@@ -637,13 +649,14 @@ impl<'a> Room<'a> {
                         let q = clear.lerp(p, 0.5);
                         if shut(q) { p = q; } else { clear = q; }
                     }
-                    let n = self.hit(p, radius, clear, bed).map_or_else(|| (from - to).norm(), |h| h.by.norm());
-                    return Some((clear, n, None));
+                    let (n, surface) = self.hit(p, radius, clear, bed)
+                        .map_or_else(|| ((from - to).norm(), Surface::Fixed), |h| (h.by.norm(), h.surface));
+                    return Some((clear, n, surface));
                 }
                 clear = p;
             }
         }
-        (until.at < 1.).then(|| (from.lerp(to, safe), until.normal, until.deck))
+        (until.at < 1.).then(|| (from.lerp(to, safe), until.normal, until.surface))
     }
 }
 
@@ -684,7 +697,7 @@ impl Fitting<'_> {
         if let Some(h) = hit { return Some((h, zones)); }
         if held_zones == 0 { return None; }
         // A far part can be on the other side of a thin leaf even when it touches no grain there.
-        self.room.sweep(joint, p.at, GRAIN * SKIN).map(|safe| (Hit { at: p.at, by: safe - p.at }, held_zones))
+        self.room.sweep(joint, p.at, GRAIN * SKIN).map(|safe| (Hit { at: p.at, by: safe - p.at, surface: Surface::Fixed }, held_zones))
     }
 
     fn bone(&self, i: usize, poses: &[Part], joint: V, how: R) -> Option<(Hit, u16)> {

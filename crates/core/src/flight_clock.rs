@@ -4,9 +4,10 @@ use crate::crowd::{CurrentPose, CurrentSweep};
 use crate::state::{Mob, Mode, World};
 use crate::tuning::{DT, crowd::SEAM, kick::{FLIGHT_EVENTS, FLIGHT_SPLIT, FORCED_RADIUS, SLOWS, STOPS}};
 use gem_matter::same::{Alike, Same};
+use crate::wall_pose::BodyContact;
 use gem_matter::V;
 
-struct RoomStop { who: usize, time: f32, face: V }
+struct RoomStop { who: usize, time: f32, face: V, met: Option<BodyContact> }
 struct Pair { who: [usize; 2], before: [usize; 2] }
 struct PeerStop { who: [usize; 2], hit: CurrentSweep, time: f32, safe: f32 }
 
@@ -52,7 +53,7 @@ impl World {
                 for k in [i, j] { self.notes_flight_move(&mobs[k], &mobs[k], at, at); }
             } else if let Some(hit) = wall {
                 self.holds_flight_pose(&mobs[hit.who], at);
-                self.flung_wall(&mut mobs[hit.who], hit.face);
+                self.flung_wall(&mut mobs[hit.who], hit.face, hit.met);
                 self.notes_flight_move(&mobs[hit.who], &mobs[hit.who], at, at);
             } else {
                 break;
@@ -73,16 +74,22 @@ impl World {
         let v = velocity(m);
         let mut to = m.clone();
         let along = v * left;
-        if !self.slide_mob_body(&mut to, along.0, along.1, FORCED_RADIUS, false) { return None; }
+        let (blocked, mut met) = self.slide_mob_contact(&mut to, along.0, along.1, FORCED_RADIUS, false);
+        if !blocked { return None; }
         let face = (along - V(to.x - m.x, to.y - m.y, 0.)).norm();
         let (mut lo, mut hi) = (0., left);
         for _ in 0..FLIGHT_SPLIT {
             let half = (lo + hi) * 0.5;
             let by = v * half;
             let mut probe = m.clone();
-            if self.slide_mob_body(&mut probe, by.0, by.1, FORCED_RADIUS, false) { hi = half; } else { lo = half; }
+            let (blocked, first) = self.slide_mob_contact(&mut probe, by.0, by.1, FORCED_RADIUS, false);
+            if blocked { (hi, met) = (half, first); } else { lo = half; }
         }
-        Some(RoomStop { who: i, time: lo, face: if face.len() > SEAM { face } else { v.norm() } })
+        // The rejected part of a diagonal move also contains travel along the wall.
+        let normal = |h: BodyContact| -V(h.normal.0, h.normal.1, 0.).norm();
+        let met = met.filter(|&h| v.dot(normal(h)) > SEAM);
+        let face = met.map_or_else(|| if face.len() > SEAM { face } else { v.norm() }, normal);
+        Some(RoomStop { who: i, time: lo, face, met })
     }
 
     fn flung_pairs(&self, mobs: &[Mob], order: &[usize], motion: &[V]) -> (Vec<Pair>, Vec<CurrentPose>) {

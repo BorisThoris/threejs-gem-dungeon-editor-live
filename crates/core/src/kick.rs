@@ -7,6 +7,7 @@
 //! Whoever is sent faster than feet go backwards is off them, and is moved by `flung_step` until the ground has stopped them, a wall
 //! has, or somebody who stood there. What they fall down, into or onto is seen to where that is seen to for everybody.
 
+use crate::wall_pose::{BodyContact, Surface};
 use gem_matter::same::Same;
 use gem_matter::same::Alike;
 use crate::ether::{Cut, parts};
@@ -366,35 +367,39 @@ impl World {
         m.flung = (m.flung.0 + a.cosine() * speed, m.flung.1 + a.sine() * speed);
     }
     /// It has been stopped short, from the side `a` points to.
-    fn stopped_by(&mut self, m: &mut Mob, a: f32, speed: f32) {
+    fn stopped_by(&mut self, m: &mut Mob, a: f32, speed: f32, contact: Option<V>) {
         let (stagger, hearts) = stopped(speed);
         if stagger <= 0. { return; }
-        self.emit(Ev::Land, m.x, m.y, speed);
-        self.noise(m.x, m.y, noise::HIT, false);
+        let (x, y) = contact.map_or((m.x, m.y), |at| (at.0, at.1));
+        self.emit(Ev::Land, x, y, speed);
+        self.noise(x, y, noise::HIT, false);
         let (harm, left) = (crate::falls::harm_done(hearts), m.timer);
         let (c, s) = (a.cosine(), a.sine());
-        if harm > 0 { self.wound(m, harm, a, 0., Cut::Ball { eye: V(m.x + c * 0.6, m.y + s * 0.6, 1.), dir: V(-c, -s, 0.) }); }
+        if harm > 0 {
+            let z = if self.floor.tall { m.z } else { self.floor.ground_at(m.x, m.y) };
+            let eye = contact.map_or_else(|| V(m.x + c * 0.6, m.y + s * 0.6, 1.), |at| at - V(0., 0., z));
+            self.wound(m, harm, a, 0., Cut::Ball { eye, dir: V(-c, -s, 0.) });
+        }
         if m.mode == Mode::Stagger { m.timer = m.timer.larger(left) + stagger; }
     }
-    pub(crate) fn flung_wall(&mut self, m: &mut Mob, n: V) {
+    pub(crate) fn flung_wall(&mut self, m: &mut Mob, n: V, met: Option<BodyContact>) {
         let v = V(m.flung.0, m.flung.1, 0.);
         let lost = v.dot(n).larger(0.);
         let after = v - n * lost;
         m.flung = (after.0, after.1);
         let a = n.1.arctangent2(n.0);
-        self.bumps(m, a, lost);
-        self.stopped_by(m, a, lost);
+        self.bumps(m, a, lost, met);
+        self.stopped_by(m, a, lost, met.map(|h| h.at));
     }
-    /// What it was that stopped it has the push of it.
-    fn bumps(&mut self, m: &Mob, a: f32, lost: f32) {
+    /// Furniture gets an impulse at the height where an attached part touched it.
+    fn bumps(&mut self, m: &Mob, a: f32, lost: f32, met: Option<BodyContact>) {
         if lost < FEELS_IT { return; }
-        let to = (m.x + a.cosine() * 0.6, m.y + a.sine() * 0.6);
-        let near = |t: &Thing| (t.x - to.0).hypotenuse(t.y - to.1);
-        let Some(i) = self.floor.things.iter().filter(|t| !t.gone && t.solid && near(t) < 0.7).min_by(|p, q| near(p).against(&near(q))).map(|t| t.id) else { return };
+        let Some(BodyContact { at, surface: Surface::Thing(i), .. }) = met else { return; };
+        let high = (at.2 - self.floor.foot_of(&self.floor.things[i])).larger(0.);
         if is_alight(&self.floor.things[i]) { return self.spill(i, a); }
         if crate::props::stance(&self.floor.things[i]).is_none() { return; }
         let (mine, its) = (m.heft(), self.thing_weighs(i));
-        self.push_thing(i, a, lost * mine * its / (mine + its), HIGHEST);
+        self.push_thing(i, a, lost * mine * its / (mine + its), high);
     }
     /// Whoever meets it takes over what is theirs of its speed, and each feels what changed for them.
     pub(crate) fn hits_flung_peer(&mut self, mobs: &mut [Mob], i: usize, j: usize, [left, right]: [V; 2], v: V) {
@@ -429,10 +434,10 @@ impl World {
         let a = n.1.arctangent2(n.0);
         let target_speed = mobs[j].flung;
         self.sends_off(&mut mobs[j], 0, a, its, Cut::None);
-        self.stopped_by(&mut mobs[j], a + std::f32::consts::PI, its);
+        self.stopped_by(&mut mobs[j], a + std::f32::consts::PI, its, None);
         // Someone who catches the shove on planted feet does not fly for the rest of this interval.
         let after = v - n * if mobs[j].flung == target_speed { blocked.len() } else { own };
         mobs[i].flung = (after.0, after.1);
-        self.stopped_by(&mut mobs[i], a, own);
+        self.stopped_by(&mut mobs[i], a, own, None);
     }
 }

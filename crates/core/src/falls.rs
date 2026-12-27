@@ -13,7 +13,7 @@ use crate::nav::{self, Point};
 use crate::state::*;
 use crate::tuning::falls::*;
 use crate::tuning::*;
-use crate::wall_pose::{BodyContact, delver_vertical};
+use crate::wall_pose::{BodyContact, Surface, delver_vertical};
 use gem_matter::V;
 
 /// What a blow at this speed does to a body, by the weight of a body: seconds of stagger, and hearts. Both grow without steps.
@@ -297,7 +297,7 @@ impl World {
             m.vz = if down < 0. || bearing.is_some() { 0. } else { -speed };
             if let Some(h) = bearing.filter(|_| down > 0. && speed > FALLS * DT) {
                 let speed = speed * h.normal.2;
-                if let Some(deck) = h.deck { self.deck_struck(self.floor.tiles.len() + deck, m.heft(), speed); }
+                if let Surface::Deck(deck) = h.surface { self.deck_struck(self.floor.tiles.len() + deck, m.heft(), speed); }
                 if speed > FEELS_IT { self.mob_meets_ground(m, h.at.0, h.at.1, speed, Some(h)); }
             }
             return;

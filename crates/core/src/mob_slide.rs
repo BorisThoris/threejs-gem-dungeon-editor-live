@@ -103,10 +103,15 @@ impl World {
 
     /// A force can push a creature only along a path cleared by its current body and shield.
     pub(crate) fn slide_mob_body(&self, m: &mut Mob, dx: f32, dy: f32, radius: f32, careful: bool) -> bool {
-        if m.rooted() || (dx, dy) == (0., 0.) { return false; }
+        self.slide_mob_contact(m, dx, dy, radius, careful).0
+    }
+
+    /// The fitted grain and surface that stopped the move, when they could be identified.
+    pub(crate) fn slide_mob_contact(&self, m: &mut Mob, dx: f32, dy: f32, radius: f32, careful: bool) -> (bool, Option<BodyContact>) {
+        if m.rooted() || (dx, dy) == (0., 0.) { return (false, None); }
         let (x, y) = (m.x, m.y);
         let (nx, ny, hit) = crate::nav::slide_at(&self.floor, m.feet_at(), dx, dy, radius, crate::heights::HEAD, &self.sim.walk, careful && !m.flies());
-        if (nx, ny) == (x, y) { return hit; }
+        if (nx, ny) == (x, y) { return (hit, None); }
         let z = m.z;
         let ground = |x, y| if self.floor.tall { z } else { self.floor.ground_at(x, y) };
         let base = V(0., 0., ground(x, y));
@@ -117,14 +122,14 @@ impl World {
         if !Room::may_meet(&self.floor, middle, reach) {
             place(m, nx, ny);
             m.room = self.floor.room_of(m.x, m.y);
-            return hit;
+            return (hit, None);
         }
         let room = Room::around_world(self, middle, reach);
         let mut spare = Default::default();
         let (mut from, mut to) = (BodyPose::default(), BodyPose::default());
         from.read(self, m, &mut spare);
         let rig = m.limp.as_ref().map(|l| l.limbs.iter().map(|l| l.at).collect::<Vec<_>>());
-        let mut fraction = from.meets(m, &room, base, by).0;
+        let (mut fraction, mut met) = from.meets(m, &room, base, by);
         for _ in 0..=FITS {
             if fraction * length <= SEAM { break; }
             // Retry from the same muscles and joints each time, so a failed fit spends nothing.
@@ -138,19 +143,21 @@ impl World {
             // On a slope the shorter move can put the feet at a different height.
             if next_base.2 != base.2 + by.2 * fraction && from.meets(m, &room, base, change).0 < 1. {
                 fraction *= 0.5;
+                met = None;
                 continue;
             }
             to.read(self, m, &mut spare);
             if from.refits(&to, m, &room, base, next_base, change) {
                 m.room = self.floor.room_of(m.x, m.y);
-                return hit || fraction < 1.;
+                return (hit || fraction < 1., met);
             }
             fraction *= 0.5;
+            met = None;
         }
         (m.x, m.y) = (x, y);
         if let (Some(limp), Some(rig)) = (&mut m.limp, rig) {
             for (limb, at) in limp.limbs.iter_mut().zip(rig) { limb.at = at; }
         }
-        true
+        (true, met)
     }
 }

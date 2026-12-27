@@ -57,7 +57,7 @@
   },
   "creature-knockback": {
     "paths": ["crates/core/src/kick.rs", "crates/core/src/flight_clock.rs", "crates/core/src/current_motion.rs", "crates/core/src/crowd_current.rs", "crates/core/src/mob_slide.rs", "crates/core/tests/kick.rs"],
-    "checks": ["kick/a_thrown_stoat_meets_the_wall_at_its_nose", "kick/a_thrown_rat_hits_the_rat_in_front_of_the_wall_first", "kick/a_wall_hurts_whoever_is_kicked_against_it", "kick/a_thrown_rat_can_pass_under_a_guard", "kick/a_rat_struck_midstep_moves_only_for_the_time_left", "kick/two_thrown_rats_meet_between_their_starting_places"]
+    "checks": ["kick/a_thrown_stoat_meets_the_wall_at_its_nose", "kick/a_thrown_stoat_keeps_sliding_along_the_wall_it_grazes", "kick/a_stoat_hitting_stone_does_not_push_the_barrel_beside_it", "kick/a_thrown_rat_hits_the_rat_in_front_of_the_wall_first", "kick/a_wall_hurts_whoever_is_kicked_against_it", "kick/a_thrown_rat_can_pass_under_a_guard", "kick/a_rat_struck_midstep_moves_only_for_the_time_left", "kick/two_thrown_rats_meet_between_their_starting_places"]
   },
   "creature-recoil": {
     "paths": ["crates/core/src/mob_path.rs", "crates/core/src/current_motion.rs", "crates/core/src/tumble.rs", "crates/core/tests/tumble.rs"],
