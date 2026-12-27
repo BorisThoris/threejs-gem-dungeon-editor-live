@@ -18,6 +18,26 @@ The integration branch is `agent-gdroad-00`, based on `4d09286ff`. Each leaf bel
 | GDROAD-05 | 01, 04 | Save the payment before publishing the reward. Exercise stale saves, full storage, recovery, reset and the clean daily. |
 | GDROAD-06 | 02, 04, 05 | Verify the integrated trip, quiet yard, direct gate, map and return. Check on a small display as well as a desktop. |
 
+### What you can play on this branch
+
+Start a solo game in the yard. Break a wooden crate and pick up the loose wood. Get out of the yard and follow the road to either of Bram’s lamps. Look at the post. It tells you what you have and what you need. Use it with 20 wood to mark the cave and the old cellar. Both marks appear on the map and compass. The cave starts on the first floor, the cellar on the second. Walk to either entrance yourself. The price buys directions for future visits, including a new seed. The ground between you and the stairs stays blank until you see it.
+
+The front stair remains free. Bram still tends the lights. The purchase adds directions, with a physical change to the lamp reserved for 07. The daily starts clean and a party cannot buy a project yet. Clearing the records clears the signs.
+
+The first check struck a crate with the starting hand on seed 7. At the first step with enough wood the store held 23 grains in the shut yard and 24 beside an already opened gap. These are counts at the threshold on one seed. They say little about the time it takes a newcomer to spot a crate, reach the road or find a lamp. The automated checks place the traveller beside each object and use ordinary attacks, Use and stair travel.
+
+### How to tell if this earns another trip
+
+Give five new players the same invitation to get something out of the dungeon. Leave the lamps and the map out of the instructions. Let them stop whenever they like. Keep a note of each of these moments, in order, and what the player said they were trying to do.
+
+1. They spot a way out of the yard and choose whether to take it. Record the free stair as a valid choice.
+2. They notice loose wood and can name something worth spending it on. Record which clue did the work.
+3. They spend it, understand the two depths and set out unaided. Did they reach the entrance they wanted? Where did they lose the route?
+4. They return, then start a second excursion of their own accord. Did they use the marks again, choose a different way in, or go straight back to the gate?
+5. When they stop, ask what they would do on a fresh visit. A specific plan involving a place, a person and a tool is stronger evidence than a request for more rewards.
+
+If nobody finds a lamp, put a clue where wood first lands. If everyone finds one and walks away, try a visible change to the road before adding a second currency. If they buy the marks but never follow them, walk the route behind them and fix the first unreadable turn. If they use them once and have no reason to return, give the two entrances different salvage and a choice between Orra’s coat and the hoist. Repeat with new players. Five observations can expose a problem. Estimating retention needs larger cohorts and a later check on actual return.
+
 ## Second investment and the heist
 
 | Key | Needs | Work and proof |

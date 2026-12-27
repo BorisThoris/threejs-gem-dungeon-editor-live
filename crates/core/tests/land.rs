@@ -885,6 +885,8 @@ fn the_crates_pay_for_the_road_even_after_the_gap_is_open() {
         let up = stair(&trip, gem_core::ways::UP + way);
         take(&mut trip, up);
         assert!(trip.is_above() && trip.home.road);
+        trip.finish_ahead();
+        w.finish_ahead();
         w.audit().unwrap();
     }
 }
@@ -922,6 +924,8 @@ fn either_lamp_marks_the_road_once_and_only_for_wood() {
         press(&mut w);
         assert_eq!(w.player.craft.store.of(Stuff::Wood), cost);
         assert_eq!(w.player.gems, gems);
+        // The road is close enough to the stair to start a floor. Join that work before the test exits.
+        w.finish_ahead();
         w.audit().unwrap();
     }
 }

@@ -850,6 +850,9 @@ This is today's rule, and no part of it changes until the choices below are made
   down is open whatever they think.
 - The road is lit by somebody: Bram walks from lantern to lantern at dusk and puts them out by day, and lights his own fire when
   he comes home, which is the light in his window. Hurt, he lights nothing, and the road stays dark (`folk_lamp`, `folk_hearth`).
+- In a solo visit, **Use** at either roadside lamp spends 20 loose wood once for both signs (`tuning::road::WOOD`).
+  The map and compass point to the cave and cellar of the current country. The ground between stays unknown. The village
+  remembers the work (`Home::road`). The front stair asks for none of it. See [the roads out of the yard](OVERWORLD.md).
 - *The house is not kept, it follows.* It stands as high as there are meetings of two stuffs somebody has seen (`STANDS` in `house.rs`), and has one
   thing on its wall for each deed. Both are in the records already, so there is nothing about it to save, to lose or to have twice. What it still
   wants is a thing in it that is empty: a fire basket without coals, then a shelf with one thing for each meeting (`World::house_wants`).

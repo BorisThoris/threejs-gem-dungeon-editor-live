@@ -1,4 +1,8 @@
 {
+  "road-signs": {
+    "paths": ["crates/core/src/road.rs", "crates/core/src/home.rs", "crates/game/src/game/road.rs"],
+    "checks": ["land/the_crates_pay_for_the_road_even_after_the_gap_is_open", "land/either_lamp_marks_the_road_once_and_only_for_wood", "folk/the_road_signs_stay_up_but_the_wood_is_gone", "folk/the_road_is_remembered_on_either_machine_and_on_tape", "folk/only_the_one_who_paid_for_the_road_loses_wood"]
+  },
   "saves": {
     "paths": ["crates/core/src/save*.rs", "crates/core/src/pack*.rs", "crates/core/src/pack/*.rs", "crates/core/src/stays.rs", "crates/core/src/ways.rs"],
     "checks": ["save/what_hangs_in_the_air_is_kept", "fuzz/a_save_makes_nobody_who_could_not_be", "playthrough/a_checkpoint_brings_back_the_same_floor"]
