@@ -944,7 +944,20 @@ impl World {
         let i = (w.y * self.floor.w + w.x) as usize;
         self.beams_unseated(i);
         let w = &self.floor.walls.of[n];
-        if self.floor.tiles[i].open() || self.floor.walls.may.get(i).copied().flatten().is_some_and(|g| !self.floor.walls.foot_blocked(w, g)) {
+        if self.floor.tiles[i].open() { return self.wall_opens(n, false); }
+        let (x, y) = (w.x, w.y);
+        let planned = self.floor.walls.may.get(i).copied().flatten();
+        let ground = planned.or_else(|| {
+            let f = &self.floor;
+            if !self.breaks() || x < 1 || y < 1 || x >= f.w - 1 || y >= f.h - 1
+                || f.tiles[i] != Tile::Wall || f.door_at[i] >= 0
+                || f.walls.plots[i].is != Is::Wall
+                || self.secrets.hollows.iter().any(|h| !h.open && h.beside(x, y)) { return None; }
+            f.beside(i).filter(|&j| f.tiles[j].open() && f.flags[j] & SOLID == 0)
+                .map(|j| f.ground[j]).min_by(|a, b| (a - w.lo).abs().against(&(b - w.lo).abs()))
+        });
+        if let Some(g) = ground.filter(|&g| !self.floor.walls.foot_blocked(w, g)) {
+            if planned.is_none() { self.floor.walls.may.allow(i, g); }
             self.wall_opens(n, false);
         }
     }
@@ -2135,6 +2148,47 @@ fn two_beds_of_a_generated_backing_keep_their_own_grains() {
     }
     let back = World::resume(&w.save_exact()).unwrap();
     assert!(cuts.into_iter().all(|at| back.floor.stands_at(at).is_none()));
+}
+
+#[test]
+fn connected_masonry_can_open_without_a_room_permission() {
+    let mut w = World::new(0, crate::data::Delver::ALL[0]).with_breaks();
+    let f = &w.floor;
+    let faces: Vec<_> = (2..f.h - 2).flat_map(|y| (2..f.w - 2).map(move |x| (x, y)))
+        .filter_map(|(x, y)| {
+            let i = (y * f.w + x) as usize;
+            if f.tiles[i] != Tile::Wall || f.door_at[i] >= 0 || f.lining_at(i).is_some()
+                || f.walls.plots[i].is != Is::Wall || f.walls.may[i].is_some()
+                || w.secrets.hollows.iter().any(|h| !h.open && h.beside(x, y)) { return None; }
+            let mut sides = SIDES.iter().enumerate().filter_map(|(side, (dx, dy))| {
+                let j = ((y + dy) * f.w + x + dx) as usize;
+                (f.tiles[j].open() && f.flags[j] & SOLID == 0).then_some((side as u8, f.ground[j]))
+            });
+            let (side, ground) = sides.next()?;
+            sides.next().is_none().then_some((x, y, side, ground))
+        }).collect();
+    let (x, y, ground) = faces.into_iter().find_map(|(x, y, side, ground)| {
+        assert!(w.grain_wall(x, y));
+        let bite = w.wall_grains(x, y, Chip { side, along: 0.5, h: ground + 1., r: 4. * GRAIN });
+        (bite.iter().sum::<u32>() > 0).then_some((x, y, ground))
+    }).expect("a chip in a generated wall outside the room allowlist");
+    let i = (y * w.floor.w + x) as usize;
+    assert!(!w.floor.tiles[i].open());
+    let n = w.wall_laid(x, y);
+    let low = ((ground + STEP + 0.05) / GRAIN).floor() as i32;
+    let high = ((ground + HEAD) / GRAIN).ceil() as i32;
+    let cuts: Vec<_> = (x * TILE..(x + 1) * TILE).flat_map(|a| {
+        (y * TILE..(y + 1) * TILE).flat_map(move |b| (low..high).map(move |z| [a, b, z]))
+    }).collect();
+    let removed = w.floor.walls.removed.entry(i as u32).or_default();
+    removed.extend(cuts);
+    removed.sort_unstable();
+    removed.dedup();
+    w.wall_cut_space(n);
+    assert!(w.floor.tiles[i].open());
+    let back = World::resume(&w.save_exact()).unwrap();
+    assert!(back.floor.tiles[i].open());
+    assert_eq!(back.floor.walls.removed_at(x, y), w.floor.walls.removed_at(x, y));
 }
 
 #[test]

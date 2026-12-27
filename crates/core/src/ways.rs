@@ -224,11 +224,21 @@ impl World {
     /// Walking onto the sill at the foot of the gatehouse flight takes the same way as using its stair.
     pub(crate) fn walks_down_gate(&mut self) {
         let p = &self.player;
-        if self.depth != 0 || !self.ways.above || p.y >= p.py || p.vz != 0. { return; }
+        if self.depth != 0 || self.breaks() || !self.ways.above || p.y >= p.py || p.vz != 0. { return; }
         let i = self.floor.idx(p.x, p.y);
         if self.floor.room_at[i] != Spot::Gate as i16 || self.floor.steps_in(i).is_none() { return; }
         if self.floor.things.iter().any(|t| t.kind == ThingKind::Stairs && t.n == 0 && !t.gone
             && (t.x - p.x).abs() <= 0.6 && (0. ..=0.46).contains(&(p.y - t.y))) { self.go_under(0); }
+    }
+
+    /// The main gate of a connected run is crossed on foot.
+    pub(crate) fn yard_stair(&mut self, by: usize) {
+        if self.breaks() && by == 0 {
+            let from = self.floor.place;
+            let to = crate::places::PlaceId::of(1, self.cycle);
+            if self.links().joins(from, to) { self.say("Walk down into the shaft."); }
+            else { self.say("The stair has no opening below."); }
+        } else { self.go_under(by); }
     }
 
     /// Down from above. The first time it is the run that was begun; after that, another one, from the beginning, unless what was

@@ -1689,7 +1689,7 @@ impl World {
             Slab => self.falls_through(),
             Bars if crate::cages::behind(&t, self.player.x, self.player.y) => self.cage_heave(i),
             Bars => self.opens_vein(i),
-            Stairs if self.depth == 0 => self.go_under(t.n as usize),
+            Stairs if self.depth == 0 => self.yard_stair(t.n as usize),
             Stairs if t.n >= crate::ways::UP => self.go_up(t.n),
             Stairs => self.descend(Some(i)),
             Stand => self.buy(i),
@@ -1781,18 +1781,21 @@ impl World {
     // ------------------------------------------------------------ going down, and out
     pub(crate) fn descend(&mut self, stair: Option<usize>) {
         if stair.is_some_and(|i| self.floor.things[i].on) { return; }
-        if self.party_waits_below() || !self.party_leaves() { return; }
+        let linked = stair.filter(|_| self.breaks() && self.depth <= FLOORS);
+        if let Some(i) = linked {
+            if !self.stair_shaft(i) { return self.say("There is no clear way down at this stair."); }
+        } else if self.party_waits_below() || !self.party_leaves() { return; }
         let (x, y) = (self.player.x, self.player.y);
         if self.depth == FLOORS { self.deed(Deed::Slipped); }
         if heat_band(self.heat) == 4 { self.deed(Deed::LastBreath); }
         if !self.stats.floor_lamp && self.depth > 0 { self.deed(Deed::DarkRunner); }
-        let opened = self.breaks() && self.depth < FLOORS && stair.is_some_and(|i| self.stair_shaft(i));
         self.door_takes();
         self.emit(Ev::Descend, x, y, self.depth as f32);
-        if opened {
+        if linked.is_some() {
             let (to, owed) = (crate::places::PlaceId::of(self.depth + 1, self.cycle), self.player.owed);
             self.place_within(to, |w| w.slate_hears(owed));
-            self.say("The stair is open. Step down into the shaft.");
+            if self.depth == FLOORS { (self.phase, self.phase_t) = (Phase::Crossroads, 0.); }
+            else { self.say("The stair is open. Step down into the shaft."); }
             return;
         }
         self.phase_t = 0.;
@@ -1810,6 +1813,11 @@ impl World {
     /// At the crossroads: into the last chamber.
     pub fn face_crown(&mut self) {
         if self.phase != Phase::Crossroads { return; }
+        if self.breaks() && self.depth == FLOORS {
+            (self.phase, self.phase_t) = (Phase::Play, 0.);
+            self.say("Step down into the Crown Chamber.");
+            return;
+        }
         self.enter(FLOORS + 1);
         (self.phase, self.phase_t) = (Phase::Descend, 0.);
     }

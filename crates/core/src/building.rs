@@ -247,7 +247,7 @@ impl World {
 
     pub(crate) fn grain_wall(&self, x: i32, y: i32) -> bool {
         self.floor.inside(x, y) && (self.building.weak_at(x, y).is_some() && !self.floor.is_land()
-            || self.floor.built_in(x, y).is_some() && self.wall_gives(x, y)
+            || self.floor.built_in(x, y).is_some() && (self.breaks() || self.wall_gives(x, y))
             || self.floor.foothill_face(x, y).is_some_and(|(out, ..)| {
                 let (a, b) = (x as f32 + 0.5 + out.0 as f32, y as f32 + 0.5 + out.1 as f32);
                 !self.watery(a, b) && self.pools.at(a, b).is_none_or(|(of, _)| gem_matter::bank::rests(of).is_some())

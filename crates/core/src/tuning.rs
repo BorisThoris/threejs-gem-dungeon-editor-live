@@ -4987,8 +4987,6 @@ pub mod links {
     /// The one from the yard down: so many tiles, and how far under it the first ledge is, and each of the others under the one before. A fall
     /// of three tiles and a half costs nothing.
     pub const SHAFT: (i32, i32) = (2, 2);
-    /// Whether ground that gives way in a run opens onto what is under it: see `crate::breach`.
-    pub const BREAKS: bool = cfg!(any(target_os = "linux", target_os = "windows", target_os = "macos"));
     /// What fell out of a hollow lies under it: so many tiles full at the most, and nowhere deeper than so many when it is laid.
     pub const SPILT: f32 = 8.;
     /// Whoever is after somebody jumps after them from as far as this.

@@ -946,9 +946,10 @@ impl World {
         let (p, from) = (&self.player, self.floor.place);
         let (here, up) = (self.links().lie(from), p.vz);
         let eyes = here.world_of([p.x, p.y, p.z + EYE_H]);
-        let Some(to) = self.links().holes.iter().filter(|h| h.fits_body(eyes[0], eyes[1], crate::tuning::PLAYER_R))
-            .find_map(|h| h.leads(from, eyes, up)) else { return };
-        let paid = self.depth > 0 && to == PlaceId::of(self.depth + 1, self.cycle)
+        let Some((hole, to)) = self.links().holes.iter().filter(|h| h.fits_body(eyes[0], eyes[1], crate::tuning::PLAYER_R))
+            .find_map(|h| h.leads(from, eyes, up).map(|to| (*h, to))) else { return };
+        let [x, y, _] = here.world_of([self.floor.exit.0, self.floor.exit.1, 0.]);
+        let paid = self.depth > 0 && to == PlaceId::of(self.depth + 1, self.cycle) && hole.has(x, y)
             && self.floor.things.iter().any(|t| t.kind == ThingKind::Stairs && t.n < crate::ways::UP && t.on);
         let first = take(&mut self.sim.links.first).filter(|_| self.links().awake().any(|p| p == to));
         if let Some(odds) = first.clone() { self.begins_below(*odds); }
@@ -1167,17 +1168,25 @@ impl World {
         let to = PlaceId::of(self.depth + 1, self.cycle);
         let (x, y) = (self.floor.exit.0.floor() as i32, self.floor.exit.1.floor() as i32);
         let i = self.floor.idx(self.floor.exit.0, self.floor.exit.1);
+        if self.depth == crate::tuning::FLOORS && !self.links().lies.iter().any(|l| l.0 == to) {
+            self.lie_found(&Floor::crown_chamber(self.seed));
+        }
         let (a, b) = (self.links().lie(from), self.links().lie(to));
         if self.lie_here().is_none() || !self.links().lies.iter().any(|l| l.0 == to)
             || self.floor.tiles[i] != Tile::Floor || self.floor.flags[i] & SOLID != 0 || self.floor.door_at[i] >= 0
             || self.floor.steps_in(i).is_some() || self.floor.deck_over(i).is_some()
-            || self.links().hole_at(from, x as f32 + 0.5, y as f32 + 0.5)
         { return false; }
+        let [wx, wy, _] = a.world_of([self.floor.exit.0, self.floor.exit.1, 0.]);
+        if let Some(h) = self.links().holes.iter().find(|h| h.over == from && h.has(wx, wy)) {
+            let clear = h.under == to && h.fits_body(wx, wy, crate::tuning::PLAYER_R);
+            if clear { self.floor.things[stair].on = true; }
+            return clear;
+        }
         let o = a.over(x, y);
+        if self.links().holes.iter().any(|h| h.over == from && h.tiles().any(|p| p == o)) { return false; }
         let q = b.under(o.0, o.1);
         let at = a.nought + ((self.floor.bed(i) - SLAB) * CELLS as f32).floor() as i32;
         let high = (at - b.nought) as f32 / CELLS as f32;
-        if self.existing_floor(self.next_down(false)).is_some() && !self.links().firsts.iter().any(|f| f.0 == to) { return false; }
         let Some(ledge) = self.below_fits(|w, f| w.stair_ledges(f, (a, b), q, high)) else { return false; };
         self.sim.links.holes.push(Hole { over: from, under: to, x: o.0, y: o.1, w: 1, h: 1, at });
         self.place_within(to, |w| {
@@ -1460,11 +1469,34 @@ mod tests {
     }
 
     #[test]
+    fn a_paid_stair_uses_saved_geometry_or_stays_shut() {
+        let mut w = World::new(0, Delver::ALL[0]).with_breaks();
+        let stair = w.floor.things.iter().position(|t| t.kind == ThingKind::Stairs).unwrap();
+        let (from, to) = (w.floor.place, PlaceId::of(2, w.cycle));
+        assert!(w.below_wakes());
+        w.sim.links.firsts.retain(|f| f.0 != to);
+        let i = w.floor.idx(w.floor.exit.0, w.floor.exit.1);
+        let flags = w.floor.flags[i];
+        w.floor.flags[i] |= SOLID;
+        w.player.gems = w.toll;
+        w.descend(Some(stair));
+        assert_eq!((w.phase, w.floor.place, w.player.gems, w.player.owed), (Phase::Play, from, w.toll, 0));
+        assert!(!w.links().joins(from, to));
+        w.floor.flags[i] = flags;
+        w.descend(Some(stair));
+        assert_eq!((w.phase, w.floor.place, w.player.gems, w.player.owed), (Phase::Play, from, 0, 0));
+        assert!(w.links().joins(from, to));
+        let n = w.links().holes.len();
+        assert!(w.stair_shaft(stair));
+        assert_eq!(w.links().holes.len(), n);
+    }
+
+    #[test]
     fn generated_stair_shafts_have_landings() {
         let mut left = vec![];
         for seed in gem_asked::seeds(64) {
             let mut w = World::new(seed, Delver::ALL[0]).with_breaks();
-            for depth in 1..crate::tuning::FLOORS {
+            for depth in 1..=crate::tuning::FLOORS {
                 if depth > 1 { w.lab_goes(depth); }
                 let stair = w.floor.things.iter().position(|t| t.kind == ThingKind::Stairs).unwrap();
                 let from = w.floor.place;

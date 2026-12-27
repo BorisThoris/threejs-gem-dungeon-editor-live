@@ -2066,7 +2066,17 @@ mod tests {
         assert_eq!(stair.phase, Phase::Crossroads);
         assert_eq!(stair.floor.place, from);
         stair.face_crown();
-        assert_eq!(stair.floor.place, to);
+        assert_eq!((stair.phase, stair.floor.place), (Phase::Play, from));
+        let h = stair.links().holes.iter().find(|h| (h.over, h.under) == (from, to)).copied().unwrap();
+        let [sx, sy, sz] = stair.links().lie(from).local_of([h.x as f32 + 0.5, h.y as f32 + 0.5, h.at as f32 / CELLS as f32]);
+        stair.sets_down(sx, sy);
+        (stair.player.z, stair.player.pz) = (sz + 0.5, sz + 0.5);
+        for _ in 0..120 {
+            if stair.floor.place == to { break; }
+            stair.step(&Input::default());
+        }
+        assert_eq!((stair.phase, stair.floor.place), (Phase::Play, to));
+        assert!(stair.player.vz < 0.);
         assert!(stair.boss.is_some());
 
         assert!(!w.links().joins(from, to));
