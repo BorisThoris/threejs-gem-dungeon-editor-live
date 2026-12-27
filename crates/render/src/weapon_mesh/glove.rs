@@ -1,0 +1,40 @@
+//! First-person heavy gloves baked from a weighted hand mesh. Coordinates are in the grip frame.
+
+use super::{Vertex, array};
+use gem_matter::V;
+
+// Pinned source and regeneration instructions are in docs/VIEWMODEL-GLOVES.md.
+const MESH: &[u8] = include_bytes!("glove.bin");
+const VERTEX_BYTES: usize = 12;
+
+fn word(at: usize) -> [u8; 2] {
+    [MESH[at], MESH[at + 1]]
+}
+
+pub(super) fn vertices(maul: bool, side: usize, open: bool) -> Vec<Vertex> {
+    let count = u16::from_le_bytes(word(0)) as usize;
+    let index_count = u16::from_le_bytes(word(2)) as usize;
+    let pose = if open { 0 } else if maul { 1 } else { 2 };
+    let sign = if side == 0 { -1. } else { 1. };
+    let start = 4 + pose * count * VERTEX_BYTES;
+    let indices = 4 + 3 * count * VERTEX_BYTES;
+    let open_adjust = if open && !maul { -0.010 } else { 0. };
+    let points: Vec<_> = (0..count).map(|i| {
+        let at = start + i * VERTEX_BYTES;
+        let s = |i: usize| f32::from(i16::from_le_bytes(word(at + i * 2)));
+        let position = V(s(0) * 0.00001, (s(1) * 0.00001 + open_adjust) * sign, s(2) * 0.00001);
+        let normal = V(s(3), s(4) * sign, s(5)).norm();
+        // Rest coordinates keep the leather grain and dark wrist binding on the same
+        // texels while the fingers open and close.
+        let rest = 4 + i * VERTEX_BYTES;
+        let local = |axis: usize| f32::from(i16::from_le_bytes(word(rest + axis * 2))) * 0.00001;
+        let wrist = ((local(0) + 0.146) / 0.042).clamp(0., 1.);
+        let light = 0.76 + 0.24 * wrist;
+        Vertex { at: array(position), normal: array(normal), local: [local(0) * 5., local(1) * 5., local(2) * 5.],
+            color: [0.76 * light, 0.66 * light, 0.56 * light, 0.23], depth: 0.02 }
+    }).collect();
+    (0..index_count).map(|i| {
+        let index = if side == 0 { i / 3 * 3 + 2 - i % 3 } else { i };
+        points[u16::from_le_bytes(word(indices + index * 2)) as usize]
+    }).collect()
+}

@@ -1,0 +1,18 @@
+# Heavy weapon gloves
+
+The first-person Maul and Greatsword use a weighted, connected hand mesh. Each has a separate closed pose. The two weapons share an open pose used through equipment transfers. The game blends between those poses and fits their contact surfaces to the weapon’s forged width. Each hand still uses its own authored grip section, wrist, elbow and class sleeve. The renderer mirrors the mesh for left-hand poses.
+
+## Source and regeneration
+
+The source hand is by DigitalN8m4r3 (Miodrag Sejic), released under CC0 1.0 as part of Godot XR Tools. The code and data below use the hand mesh and joint weights. See the [source revision](https://github.com/GodotVR/godot-xr-tools/tree/6fc5361db295c12b5e51ee5b9fee09751a4458e7/addons/godot-xr-tools/hands) and [asset license](https://github.com/GodotVR/godot-xr-tools/blob/6fc5361db295c12b5e51ee5b9fee09751a4458e7/addons/godot-xr-tools/hands/License.md).
+
+From the repository root, using Blender 4.0.2:
+
+```sh
+glove_source="$(mktemp -d)"
+curl -fLsS 'https://raw.githubusercontent.com/GodotVR/godot-xr-tools/6fc5361db295c12b5e51ee5b9fee09751a4458e7/addons/godot-xr-tools/hands/model/hand_r.gltf' -o "$glove_source/hand_r.gltf"
+blender --background --threads 2 --python-exit-code 1 --python scripts/bake-viewmodel-gloves.py -- \
+    "$glove_source/hand_r.gltf" crates/render/src/weapon_mesh/glove.bin
+```
+
+The asset stores the open, Maul and Greatsword poses in that order. Each vertex consists of three little-endian 16-bit coordinates at 100,000 units per meter and three signed 16-bit normal components at 32,767 units. Two unsigned 16-bit counts precede the vertex blocks. The shared triangle indices follow them.

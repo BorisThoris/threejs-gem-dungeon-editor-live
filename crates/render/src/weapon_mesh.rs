@@ -3,6 +3,7 @@
 mod bow;
 mod crossbow;
 mod firearms;
+mod glove;
 mod hafted;
 mod handheld;
 mod shaft;

@@ -87,7 +87,9 @@ fn visible_body(who: Delver, p: &Player, rev: u32, shows: impl Fn(Zone) -> bool)
 pub fn clear_grip_limbs(f: Figure, b: &mut Body) {
     let arms = gem_matter::hands::limb_anchors(f);
     for (i, slot) in plan(f).slots.iter().enumerate() {
-        let side = match slot.zone { Zone::ArmL => 0, Zone::ArmR => 1, _ => continue };
+        // Pieces of the same glove can belong to the figure's heart for damage.
+        // Their authored limb still tells the view which surface it is replacing.
+        let side = match slot.over { Zone::ArmL => 0, Zone::ArmR => 1, _ => continue };
         if !slot.worn && arms[side].is_some() { b.drop(slot, i); }
     }
 }
