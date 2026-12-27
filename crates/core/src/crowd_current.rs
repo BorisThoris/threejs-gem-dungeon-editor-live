@@ -31,6 +31,31 @@ impl CurrentPose {
         Self::read(w, m, &mut body, &mut shield, &mut spare)
     }
 
+    /// Sweep with both bodies in the starting frame and their relative displacement.
+    pub(crate) fn sweep(&self, other: &Self, by: V) -> Option<CurrentSweep> {
+        if self.id == other.id { return None; }
+        let gap = other.stand.center - self.stand.center;
+        let edge = |g: f32, d: f32| g - g.clamp(0f32.smaller(d), 0f32.larger(d));
+        if !self.stand.neighbors(&other.stand, V(edge(gap.0, by.0), edge(gap.1, by.1), 0.)) { return None; }
+        let mut first: Option<CurrentSweep> = None;
+        for a in self.stand.parts.iter().flatten() { for b in other.stand.parts.iter().flatten() {
+            let Some((met, face)) = swept_face(a, b, by) else { continue };
+            if first.is_none_or(|hit| met.time < hit.time) {
+                first = Some(CurrentSweep { time: met.time, n: met.n, faces: [face; 2] });
+            } else if let Some(hit) = &mut first && hit.time == met.time {
+                // The two outer faces bound the ways left between simultaneous contacts.
+                let side = by.cross(face).2;
+                if side < by.cross(hit.faces[0]).2 { hit.faces[0] = face; }
+                if side > by.cross(hit.faces[1]).2 { hit.faces[1] = face; }
+            }
+        } }
+        first
+    }
+
+    pub(crate) fn permits(&self, to: &Self, other: &Self, other_to: &Self) -> bool {
+        clear_pair(&self.stand, &to.stand, &other.stand, &other_to.stand)
+    }
+
     fn read(w: &World, m: &Mob, body: &mut Vec<Part>, shield: &mut Vec<Part>, spare: &mut [Vec<Part>; 2]) -> Self {
         m.stand_in(w, 1., body, spare);
         if m.shield.is_some() {
@@ -43,7 +68,10 @@ impl CurrentPose {
 }
 
 #[derive(Clone, Copy)]
-pub(crate) struct CurrentHit { pub(crate) k: usize, pub(crate) time: f32, pub(crate) n: V, pub(crate) faces: [V; 2] }
+pub(crate) struct CurrentHit { pub(crate) k: usize, pub(crate) time: f32, pub(crate) n: V }
+
+#[derive(Clone, Copy)]
+pub(crate) struct CurrentSweep { pub(crate) time: f32, pub(crate) n: V, pub(crate) faces: [V; 2] }
 
 /// These snapshots last only as long as the supplied peers stay in place.
 pub(crate) struct CurrentPeers(Vec<(usize, CurrentPose)>);
@@ -58,25 +86,9 @@ impl CurrentPeers {
     pub(crate) fn is_empty(&self) -> bool { self.0.is_empty() }
 
     pub(crate) fn first_hit(&self, from: &CurrentPose, by: V) -> Option<CurrentHit> {
-        let mut first: Option<(CurrentHit, u32)> = None;
-        for (k, fixed) in &self.0 {
-            if fixed.id == from.id { continue; }
-            let gap = fixed.stand.center - from.stand.center;
-            let edge = |g: f32, d: f32| g - g.clamp(0f32.smaller(d), 0f32.larger(d));
-            if !from.stand.neighbors(&fixed.stand, V(edge(gap.0, by.0), edge(gap.1, by.1), 0.)) { continue; }
-            for a in from.stand.parts.iter().flatten() { for b in fixed.stand.parts.iter().flatten() {
-                let Some((met, face)) = swept_face(a, b, by) else { continue };
-                if first.is_none_or(|(hit, id)| met.time.against(&hit.time).then_with(|| fixed.id.cmp(&id)).is_lt()) {
-                    first = Some((CurrentHit { k: *k, time: met.time, n: met.n, faces: [face; 2] }, fixed.id));
-                } else if let Some((hit, id)) = &mut first && *id == fixed.id && hit.time == met.time {
-                    // The two outer faces bound the ways left between simultaneous contacts.
-                    let side = by.cross(face).2;
-                    if side < by.cross(hit.faces[0]).2 { hit.faces[0] = face; }
-                    if side > by.cross(hit.faces[1]).2 { hit.faces[1] = face; }
-                }
-            } }
-        }
-        first.map(|(hit, _)| hit)
+        self.0.iter().filter_map(|(k, fixed)| from.sweep(fixed, by).map(|hit| (*k, fixed.id, hit)))
+            .min_by(|a, b| a.2.time.against(&b.2.time).then_with(|| a.1.cmp(&b.1)))
+            .map(|(k, _, hit)| CurrentHit { k, time: hit.time, n: hit.n })
     }
 
     pub(crate) fn permits(&self, from: &CurrentPose, to: &CurrentPose, skip: Option<usize>) -> bool {

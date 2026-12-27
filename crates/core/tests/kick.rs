@@ -70,24 +70,81 @@ fn a_thrown_stoat_meets_the_wall_at_its_nose() {
 
 #[test]
 fn a_thrown_rat_hits_the_rat_in_front_of_the_wall_first() {
-    let (from, other, travel) = (9.25, 8.53, 1.);
+    let (from, other, travel) = (9.42, 8.7, 1.2);
     let hit = |wall| {
         let mut w = throwing_room(wall);
         let receiver = stands(&mut w, MobKind::Rat, false, other, THROW_LANE);
         let driver = stands(&mut w, MobKind::Rat, false, from, THROW_LANE);
-        for m in &mut w.mobs { (m.hp, m.max_hp) = (240, 240); }
+        for m in &mut w.mobs { (m.hp, m.max_hp) = (480, 480); }
         let m = w.mobs.iter_mut().find(|m| m.id == driver).unwrap();
         (m.face, m.flung) = (std::f32::consts::PI, (-travel / DT, 0.));
         w.mobs[0].face = 0.;
+        let before = w.events.len();
         step(&mut w, Input::default());
         let (a, b) = (of(&w, driver), of(&w, receiver));
-        assert!(a.x < from - 0.03 && a.x > b.x + 0.3 && b.flung.0 < -4.,
-            "seed 5, step 1: the rat meets its peer and passes it speed, wall={wall}, x={}/{}, speed={:?}", a.x, b.x, b.flung);
-        (a.x, a.hp, b.flung.0, b.hp)
+        assert!(a.x < from - 0.03 && a.x > b.x + 0.3,
+            "seed 5, step 1: the rat meets its peer without passing through, wall={wall}, x={}/{}", a.x, b.x);
+        let lands: Vec<_> = w.events[before..].iter().filter(|e| e.kind == Ev::Land).map(|e| (e.x, e.y, e.n)).collect();
+        assert!(lands.len() >= 2 && (lands[0].0 - other).abs() < 0.01 && lands[1].0 > other + 0.3 && lands[0].2 > 4.,
+            "seed 5, step 1: the recipient feels the first hit where it stood, wall={wall}, impacts={lands:?}");
+        lands
     };
     let (open, against) = (hit(false), hit(true));
-    assert!((open.0 - against.0).abs() < 0.01 && (open.2 - against.2).abs() < 0.01 && (open.1, open.3) == (against.1, against.3),
-        "seed 5, step 1: the wall behind the recipient cannot take speed before it is reached, open={open:?}, wall={against:?}");
+    for (a, b) in open[..2].iter().zip(&against[..2]) {
+        assert!((a.0 - b.0).abs() < 0.001 && (a.1 - b.1).abs() < 0.001 && (a.2 - b.2).abs() < 0.001,
+            "seed 5, step 1: the wall does not change the first contact or impulse, open={open:?}, wall={against:?}");
+    }
+    assert_eq!(open.len(), 2, "seed 5, step 1: the free lane has only the collision between the rats, impacts={open:?}");
+    assert!(against.get(2).is_some_and(|e| e.0 < other - 0.05 && e.0 > 8. && e.2 > 4.),
+        "seed 5, step 1: the recipient hits the wall afterward, impacts={against:?}");
+}
+
+#[test]
+fn a_rat_struck_midstep_moves_only_for_the_time_left() {
+    let receiver_at = 8.53;
+    let struck = |from, reverse| {
+        let mut w = throwing_room(false);
+        let driver = stands(&mut w, MobKind::Rat, false, from, THROW_LANE);
+        let receiver = stands(&mut w, MobKind::Rat, false, receiver_at, THROW_LANE);
+        for m in &mut w.mobs { (m.hp, m.max_hp) = (240, 240); }
+        (w.mobs[0].face, w.mobs[0].flung) = (std::f32::consts::PI, (-1. / DT, 0.));
+        w.mobs[1].face = 0.;
+        if reverse { w.mobs.reverse(); }
+        step(&mut w, Input::default());
+        let (a, b) = (of(&w, driver), of(&w, receiver));
+        assert!(a.x > b.x + 0.3 && b.flung.0 < -4.,
+            "seed 5, step 1: the rats remain in order and the recipient takes speed, x={}/{}, speed={:?}", a.x, b.x, b.flung);
+        (a.x, b.x, b.flung.0, a.hp, b.hp)
+    };
+    let (early, late) = (struck(9.55, false), struck(9.85, false));
+    assert_eq!(early, struck(9.55, true), "seed 5, step 1: swapping the rats in storage changes no motion or harm");
+    assert_eq!(late, struck(9.85, true), "seed 5, step 1: swapping the rats in storage changes no motion or harm");
+    assert!(early.1 < late.1 - 0.07 && receiver_at - late.1 > 0.08 && receiver_at - early.1 < 0.45,
+        "seed 5, step 1: the earlier hit leaves more of the step to move, without spending a whole step, early={early:?}, late={late:?}");
+}
+
+#[test]
+fn two_thrown_rats_meet_between_their_starting_places() {
+    let (west, east, travel) = (8.75, 9.95, 0.36);
+    let meet = |reverse| {
+        let mut w = throwing_room(false);
+        let left = stands(&mut w, MobKind::Rat, false, west, THROW_LANE);
+        let right = stands(&mut w, MobKind::Rat, false, east, THROW_LANE);
+        for m in &mut w.mobs { (m.hp, m.max_hp) = (240, 240); }
+        (w.mobs[0].face, w.mobs[0].flung) = (0., (travel / DT, 0.));
+        (w.mobs[1].face, w.mobs[1].flung) = (std::f32::consts::PI, (-travel / DT, 0.));
+        if reverse { w.mobs.reverse(); }
+        step(&mut w, Input::default());
+        let (a, b) = (of(&w, left), of(&w, right));
+        (a.x, b.x, a.flung.0, b.flung.0, a.hp, b.hp)
+    };
+    let at = meet(false);
+    assert_eq!(at, meet(true), "seed 5, step 1: reversing storage does not change head-on contact");
+    let (a, b, va, vb, a_hp, b_hp) = at;
+    assert!(a > west + 0.15 && b < east - 0.15 && b - a > 0.3 && ((a + b) - (west + east)).abs() < 0.01,
+        "seed 5, step 1: both rats reach the same contact time from opposite sides, x={a}/{b}");
+    assert!(va.abs() < 1. && vb.abs() < 1. && a_hp < 240 && a_hp == b_hp,
+        "seed 5, step 1: equal rats share the closing speed and hurt equally, speed={va}/{vb}, hp={a_hp}/{b_hp}");
 }
 
 #[test]

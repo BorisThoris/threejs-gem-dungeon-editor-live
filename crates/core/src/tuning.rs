@@ -82,6 +82,12 @@ pub mod kick {
     pub const STOPS: f32 = 1.;
     /// The share of the inward impulse that two bodies can spend on rubbing along their contact.
     pub const BODY_GRIP: f32 = 0.45;
+    /// A launched body's grid clearance. Attached parts also sweep through the room.
+    pub const FLUNG_RADIUS: f32 = 0.3;
+    /// Maximum contact intervals taken in the shared launch pass of one step.
+    pub const FLIGHT_EVENTS: usize = 16;
+    /// Bisections to bracket a room stop within the time left in this step.
+    pub const FLIGHT_SPLIT: usize = 12;
     /// Being stopped by a wall or by somebody: what is not felt, and seconds of stagger for each unit over it. It is met with the
     /// back and the head, not with the feet, so it takes less than a fall does: the square of the speed that costs nothing yet, and
     /// how much more of it costs a heart.

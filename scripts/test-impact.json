@@ -56,8 +56,8 @@
     "checks": ["runes/a_planted_thrust_pushes_a_peer_until_the_wall_takes_its_weight", "runes/a_planted_thrust_stops_at_the_stoats_nose"]
   },
   "creature-knockback": {
-    "paths": ["crates/core/src/kick.rs", "crates/core/src/current_motion.rs", "crates/core/src/crowd_current.rs", "crates/core/src/mob_slide.rs", "crates/core/tests/kick.rs"],
-    "checks": ["kick/a_thrown_stoat_meets_the_wall_at_its_nose", "kick/a_thrown_rat_hits_the_rat_in_front_of_the_wall_first", "kick/a_wall_hurts_whoever_is_kicked_against_it", "kick/a_thrown_rat_can_pass_under_a_guard"]
+    "paths": ["crates/core/src/kick.rs", "crates/core/src/flight_clock.rs", "crates/core/src/current_motion.rs", "crates/core/src/crowd_current.rs", "crates/core/src/mob_slide.rs", "crates/core/tests/kick.rs"],
+    "checks": ["kick/a_thrown_stoat_meets_the_wall_at_its_nose", "kick/a_thrown_rat_hits_the_rat_in_front_of_the_wall_first", "kick/a_wall_hurts_whoever_is_kicked_against_it", "kick/a_thrown_rat_can_pass_under_a_guard", "kick/a_rat_struck_midstep_moves_only_for_the_time_left", "kick/two_thrown_rats_meet_between_their_starting_places"]
   },
   "creature-contact": {
     "paths": ["crates/core/src/crowd.rs", "crates/core/src/crowd_turns.rs", "crates/core/src/crowd_mixed.rs", "crates/core/src/crowd_support.rs", "crates/core/src/delver_contact.rs", "crates/core/src/falls.rs", "crates/core/tests/falls.rs", "crates/core/src/masonry.rs", "crates/core/src/wall_pose.rs", "crates/core/src/blows/melee.rs", "crates/core/src/shields.rs", "crates/render/src/scene.rs", "crates/core/tests/kick.rs", "crates/core/tests/tumble.rs"],

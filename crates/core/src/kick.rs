@@ -15,7 +15,7 @@ use crate::nav::{self, clear};
 use crate::sim::angle_gap;
 use crate::state::*;
 use crate::tuning::kick::*;
-use crate::tuning::{DT, building::WALL_REACH, noise};
+use crate::tuning::{building::WALL_REACH, noise};
 use gem_matter::{Figure, Stuff, V};
 use crate::blow::{Met, energy};
 
@@ -352,9 +352,9 @@ impl World {
         if self.floor.courtyard_ward(m.x, m.y) { return; }
         let slips = m.slips;
         self.wound(m, harm, a, carries(speed).larger(0.05), cut);
-        if m.mode == Mode::Dead || speed <= crate::tuning::tumble::BACKS { return; }
+        if m.mode == Mode::Dead || speed <= crate::tuning::tumble::BACKS && m.flung == (0., 0.) { return; }
         // Someone off their feet cannot finish the blow they were winding up.
-        if m.grounded() && !m.rooted() {
+        if speed > crate::tuning::tumble::BACKS && m.grounded() && !m.rooted() {
             let feet = ((speed - crate::tuning::tumble::BACKS) * FINDS_FEET).clamp(FINDS_FEET_MIN, FINDS_FEET_MAX);
             if m.mode == Mode::Stagger { m.timer = m.timer.larger(feet); }
             else {
@@ -376,42 +376,14 @@ impl World {
         if harm > 0 { self.wound(m, harm, a, 0., Cut::Ball { eye: V(m.x + c * 0.6, m.y + s * 0.6, 1.), dir: V(-c, -s, 0.) }); }
         if m.mode == Mode::Stagger { m.timer = m.timer.larger(left) + stagger; }
     }
-    /// One step of all who have been sent flying.
-    pub(crate) fn flung_step(&mut self, mobs: &mut [Mob]) {
-        use crate::current_motion::FlightStop;
-        for i in 0..mobs.len() {
-            let (vx, vy) = mobs[i].flung;
-            if (vx, vy) == (0., 0.) { continue; }
-            let m = &mut mobs[i];
-            if m.mode == Mode::Dead || m.gone || m.rooted() { m.flung = (0., 0.); continue; }
-            let was = (m.x, m.y);
-            let v = V(vx, vy, 0.);
-            let (pose, stop) = self.flung_path(mobs, i, v * DT, 0.3);
-            mobs[i] = pose;
-            match stop {
-                FlightStop::Free => {}
-                FlightStop::Room => {
-                    let m = &mut mobs[i];
-                    let stopped = v - V((m.x - was.0) / DT, (m.y - was.1) / DT, 0.);
-                    let n = stopped.norm();
-                    let lost = v.dot(n).larger(0.);
-                    let after = v - n * lost;
-                    m.flung = (after.0, after.1);
-                    let a = n.1.arctangent2(n.0);
-                    self.bumps(m, a, lost);
-                    self.stopped_by(m, a, lost);
-                }
-                FlightStop::Peer { at, faces } => self.hits_flung_peer(mobs, i, at, faces, v),
-                FlightStop::Fit => mobs[i].flung = ((mobs[i].x - was.0) / DT, (mobs[i].y - was.1) / DT),
-            }
-            let m = &mut mobs[i];
-            // Nothing slows it in the air.
-            if m.mode != Mode::Dead && m.vz == 0. {
-                let fast = vx.hypotenuse(vy);
-                let k = 1. - SLOWS * self.grips(m.x, m.y) * DT / fast;
-                m.flung = if fast * k < STOPS { (0., 0.) } else { (m.flung.0 * k, m.flung.1 * k) };
-            }
-        }
+    pub(crate) fn flung_wall(&mut self, m: &mut Mob, n: V) {
+        let v = V(m.flung.0, m.flung.1, 0.);
+        let lost = v.dot(n).larger(0.);
+        let after = v - n * lost;
+        m.flung = (after.0, after.1);
+        let a = n.1.arctangent2(n.0);
+        self.bumps(m, a, lost);
+        self.stopped_by(m, a, lost);
     }
     /// What it was that stopped it has the push of it.
     fn bumps(&mut self, m: &Mob, a: f32, lost: f32) {
@@ -425,7 +397,7 @@ impl World {
         self.push_thing(i, a, lost * mine * its / (mine + its), HIGHEST);
     }
     /// Whoever meets it takes over what is theirs of its speed, and each feels what changed for them.
-    fn hits_flung_peer(&mut self, mobs: &mut [Mob], i: usize, j: usize, [left, right]: [V; 2], v: V) {
+    pub(crate) fn hits_flung_peer(&mut self, mobs: &mut [Mob], i: usize, j: usize, [left, right]: [V; 2], v: V) {
         let (source, target) = (&mobs[i], &mobs[j]);
         let relative = v - V(target.flung.0, target.flung.1, 0.);
         // A slide along one face is available only if it does not enter the other.
@@ -439,7 +411,13 @@ impl World {
         }
         let closing = stopped.len();
         if closing < STOPS {
-            let after = v - stopped;
+            let after = if target.flung == (0., 0.) { v - stopped } else {
+                let (its, own) = shares(closing, source.heft(), unmoved(target));
+                let n = stopped.norm();
+                let received = V(target.flung.0, target.flung.1, 0.) + n * its;
+                mobs[j].flung = (received.0, received.1);
+                v - n * own
+            };
             mobs[i].flung = (after.0, after.1);
             return;
         }
@@ -449,9 +427,11 @@ impl World {
         let n = blocked.norm();
         let (its, own) = shares(blocked.len(), source.heft(), unmoved(target));
         let a = n.1.arctangent2(n.0);
+        let target_speed = mobs[j].flung;
         self.sends_off(&mut mobs[j], 0, a, its, Cut::None);
         self.stopped_by(&mut mobs[j], a + std::f32::consts::PI, its);
-        let after = v - n * own;
+        // Someone who catches the shove on planted feet does not fly for the rest of this interval.
+        let after = v - n * if mobs[j].flung == target_speed { blocked.len() } else { own };
         mobs[i].flung = (after.0, after.1);
         self.stopped_by(&mut mobs[i], a, own);
     }

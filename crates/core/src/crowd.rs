@@ -12,7 +12,7 @@ use gem_matter::{Figure, Part, V, Zone, plan};
 pub(crate) use support::Bearing;
 #[path = "crowd_turns.rs"] mod turns;
 pub(crate) use turns::CrowdBefore;
-pub(crate) use turns::current::{CurrentHit, CurrentPeers, CurrentPose};
+pub(crate) use turns::current::{CurrentHit, CurrentPeers, CurrentPose, CurrentSweep};
 
 type Edges = [Vec<u16>; 6];
 

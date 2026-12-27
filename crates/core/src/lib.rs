@@ -162,6 +162,7 @@ pub mod tumble;
 mod wall_pose;
 mod mob_slide;
 mod current_motion;
+mod flight_clock;
 mod mob_path;
 pub use mob_path::DrawnMob;
 pub mod contact;
