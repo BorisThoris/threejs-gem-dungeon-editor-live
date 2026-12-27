@@ -114,6 +114,11 @@ impl World {
                     let Some(t) = through_delver(u, v, head, r) else { continue };
                     let at = u.lerp(v, t);
                     let d = if t <= SEAM && u.0 * v.0 + u.1 * v.1 >= 0. { v } else { at };
+                    // A grain along the top or bottom belongs to the vertical pass if the round part is still outside the side.
+                    let cap = (d.2 - head).larger(-d.2);
+                    let across = d.0.hypotenuse(d.1);
+                    let rim = (across - PLAYER_R).larger(0.);
+                    if cap >= r * crate::tuning::falls::BEARS_UP && (cap.hypotenuse(rim) >= r - SEAM || r - cap < PLAYER_R + r - across) { continue; }
                     let mut n = V(d.0, d.1, 0.);
                     if n.dot(n) < SEAM * SEAM { n = V(m.x - p.x, m.y - p.y, 0.); }
                     if n.dot(n) < SEAM * SEAM { n = V(u.0 - v.0, u.1 - v.1, 0.); }

@@ -46,7 +46,7 @@ fn edges(f: Figure) -> &'static [Edges] {
 }
 
 /// The box carried by a part, with the half edges in the same frame the grains are in.
-struct Volume { part: Part, local: V, half: V, at: V, edges: [V; 3], faces: [V; 3], reach: f32 }
+struct Volume { part: Part, local: V, half: V, at: V, edges: [V; 3], faces: [V; 3], extent: V, reach: f32 }
 
 #[derive(Clone, Copy)]
 pub(crate) struct Meeting { pub at: V, pub n: V, pub time: f32, pub deep: f32 }
@@ -66,19 +66,48 @@ impl Volume {
         let [a, b, c] = [part.turn.0, part.turn.1, part.turn.2];
         let edges = [a * half.0, b * half.1, c * half.2];
         let faces = [b.cross(c), c.cross(a), a.cross(b)];
+        let extent = edges.into_iter().fold(V::default(), |size, e| size + V(e.0.abs(), e.1.abs(), e.2.abs()));
         let reach = edges.iter().map(|a| a.len()).sum();
-        Self { part, local, half, at: part.put(local), edges, faces, reach }
+        Self { part, local, half, at: part.put(local), edges, faces, extent, reach }
     }
 
     fn width(&self, n: V) -> f32 { self.edges.iter().map(|a| a.dot(n).abs()).sum() }
+
+    /// Bounds for the whole turn about the moving part origin, including its off-centre grains.
+    fn turn_extent(&self, next: &Self) -> V {
+        let basis = |p: &Part| [p.turn.0, p.turn.1, p.turn.2];
+        let axes = basis(&self.part).into_iter().zip(basis(&next.part));
+        let along_chords = axes.clone().all(|(a, b)| a.dot(b) > 0.);
+        let edge = |from: f32, to: f32, half: f32, other: f32| (from.abs() + half).larger(to.abs() + other);
+        let local = [edge(self.local.0, next.local.0, self.half.0, next.half.0),
+            edge(self.local.1, next.local.1, self.half.1, next.half.1),
+            edge(self.local.2, next.local.2, self.half.2, next.half.2)];
+        axes.zip(local).fold(V::default(), |sum, ((a, b), local)| {
+            if along_chords && a == b { return sum + V(a.0.abs(), a.1.abs(), a.2.abs()) * local; }
+            let (na, nb) = (a.len(), b.len());
+            let length = na.larger(nb);
+            let mut extent = V(1., 1., 1.);
+            if along_chords && na > SEAM && nb > SEAM {
+                let (a, b) = (a * (1. / na), b * (1. / nb));
+                // Unit endpoints make a chord whose closest point to the origin is its midpoint.
+                let stretch = 1. / ((1. + a.dot(b).clamp(0., 1.)) * 0.5).sqrt();
+                let wide = |x: f32, y: f32| (x.abs().larger(y.abs()) * stretch).smaller(1.);
+                extent = V(wide(a.0, b.0), wide(a.1, b.1), wide(a.2, b.2));
+            }
+            sum + extent * (length * local)
+        })
+    }
 
     /// The separating planes of two boxes also say when the parts first touched over a step.
     fn meets(&self, b: &Self, a_shift: V, b_shift: V, travel: V, way: V, levels: bool) -> Option<Meeting> {
         let (a_at, b_at) = (self.at + a_shift, b.at + b_shift);
         let delta = b_at - a_at;
+        let start = delta + travel;
+        let extent = self.extent + b.extent;
+        if !crosses_bound(start.0, delta.0, extent.0) || !crosses_bound(start.1, delta.1, extent.1)
+            || !crosses_bound(start.2, delta.2, extent.2) { return None; }
         let reach = self.reach + b.reach + travel.len();
         if delta.dot(delta) > reach * reach { return None; }
-        let start = delta + travel;
         let mut enters = -f32::MAX;
         let mut leaves = 1.;
         let mut first = V::default();
@@ -130,6 +159,11 @@ impl Volume {
     }
 }
 
+/// A translating box cannot touch if its projected span stays clear for the whole step.
+fn crosses_bound(from: f32, to: f32, extent: f32) -> bool {
+    from.smaller(to) <= extent + SEAM && from.larger(to) >= -extent - SEAM
+}
+
 /// The collision volumes follow the fitted pose and the attached grains. A body can be flat or missing a part.
 struct Standing { parts: Vec<Option<Volume>>, center: V, reach: (f32, f32) }
 impl Standing {
@@ -143,8 +177,7 @@ impl Standing {
         let parts: Vec<_> = pose.iter().zip(edges(f)).map(|(&part, sides)| Volume::of(part, base, &m.body, p, sides)).collect();
         let reach = parts.iter().flatten().fold((0f32, 0f32), |(x, y), v| {
             let at = v.at - center;
-            let (dx, dy) = v.edges.iter().fold((0., 0.), |(x, y), e| (x + e.0.abs(), y + e.1.abs()));
-            (x.larger(at.0.abs() + dx), y.larger(at.1.abs() + dy))
+            (x.larger(at.0.abs() + v.extent.0), y.larger(at.1.abs() + v.extent.1))
         });
         Self { parts, center, reach }
     }
@@ -157,11 +190,13 @@ impl Standing {
         let a_shift = V(a.x - self.center.0, a.y - self.center.1, 0.);
         let b_shift = V(other.x - b.center.0, other.y - b.center.1, 0.);
         let gap = b.center + b_shift - self.center - a_shift;
-        let may_cross = |at: f32, step: f32, reach: f32| at.smaller(at + step) <= reach + SEAM && at.larger(at + step) >= -reach - SEAM;
-        if !may_cross(gap.0, motion.0, self.reach.0 + b.reach.0) || !may_cross(gap.1, motion.1, self.reach.1 + b.reach.1) { return None; }
+        if !crosses_bound(gap.0, gap.0 + motion.0, self.reach.0 + b.reach.0)
+            || !crosses_bound(gap.1, gap.1 + motion.1, self.reach.1 + b.reach.1) { return None; }
         let way = if gap.len() > SEAM { gap } else if motion.len() > SEAM { motion } else { V(if a.id < other.id { 1. } else { -1. }, 0., 0.) };
-        self.parts.iter().enumerate().filter(|(i, _)| flying || !a.striking_part(*i)).filter_map(|(_, v)| v.as_ref())
-            .flat_map(|x| b.parts.iter().enumerate().filter(move |(j, _)| flying || !other.striking_part(*j))
+        let a_strikes = a.striking_parts();
+        let b_strikes = &other.striking_parts();
+        self.parts.iter().enumerate().filter(|(i, _)| flying || !a_strikes(*i)).filter_map(|(_, v)| v.as_ref())
+            .flat_map(|x| b.parts.iter().enumerate().filter(move |(j, _)| flying || !b_strikes(*j))
                 .filter_map(move |(_, y)| x.meets(y.as_ref()?, a_shift, b_shift, motion, way, tall && !flying && (self.center.2 - b.center.2).abs() > SEAM)))
             .filter(|m| !flying || motion.dot(m.n) > SEAM)
             .min_by(|a, b| if flying { a.time.against(&b.time).then_with(|| b.deep.against(&a.deep)) } else { b.deep.against(&a.deep) })
@@ -349,6 +384,35 @@ impl World {
 mod tests {
     use super::*;
     use crate::map::MobKind;
+
+    #[test]
+    fn a_thin_part_can_cross_the_gap_but_passes_clear_above() {
+        let flat = V::default();
+        let forearm = Volume::new(Part { at: V(0.35, 0., 0.6), turn: gem_matter::yaw(0.25) }, flat, V(0.04, 0.12, 0.035));
+        let shoulder = Volume::new(Part { at: V(0., 0., 0.6), turn: gem_matter::R::ID }, flat, V(0.06, 0.08, 0.06));
+        let step = V(0.7, 0., 0.);
+        let hit = forearm.meets(&shoulder, flat, flat, step, step, true).unwrap();
+        assert!(hit.time > 0.25 && hit.time < 0.75 && hit.n.0 > 0.8, "the contact was at {} with {:?}", hit.time, hit.n);
+        assert!(forearm.meets(&shoulder, V(0., 0., 0.12), flat, step, step, true).is_none());
+    }
+
+    #[test]
+    fn the_whole_limb_stays_inside_its_turn_bounds() {
+        let still = V::default();
+        let make = |turn, local, half| Volume::new(Part { at: still, turn }, local, half);
+        let first = make(gem_matter::pitch(-0.2), V(0.18, 0.1, -0.02), V(0.23, 0.1, 0.06));
+        for angle in [0.35, 1.8, 3.1] {
+            let last = make(gem_matter::yaw(angle).then(gem_matter::pitch(0.4)), V(-0.09, 0.1, 0.), V(0.13, 0.1, 0.08));
+            let bounds = first.turn_extent(&last);
+            for step in 0..=32 {
+                let t = step as f32 / 32.;
+                let at = make(first.part.turn.blend(last.part.turn, t), first.local.lerp(last.local, t), first.half.lerp(last.half, t));
+                let seen = V(at.at.0.abs(), at.at.1.abs(), at.at.2.abs()) + at.extent;
+                assert!(seen.0 <= bounds.0 + SEAM && seen.1 <= bounds.1 + SEAM && seen.2 <= bounds.2 + SEAM,
+                    "turn {angle} at {t} needs {seen:?} inside {bounds:?}");
+            }
+        }
+    }
 
     #[test]
     fn a_later_push_reaches_an_earlier_neighbor_in_the_same_step() {

@@ -206,11 +206,11 @@ impl World {
 
     /// The jump edge is held briefly for landings and for the moment after stepping off a lip.
     pub(crate) fn starts_move(&mut self, input: &Input, handling: f32, grip: f32) -> bool {
+        let grounded = self.player_has_footing();
         let p = &mut self.player;
         (p.px, p.py) = (p.x, p.y);
         if input.low { p.motion.low = !p.motion.low; }
         let can_rise = p.motion.bend == 0. || !nav::bumps_at(&self.floor, (p.x, p.y, p.z), PLAYER_R, HEAD, &self.sim.walk);
-        let grounded = p.vz == 0. && p.z <= self.floor.bears(p.x, p.y, p.z) + STEP_EPSILON && !p.motion.swim && !p.climbing();
         let fast = p.vx.hypotenuse(p.vy);
         let had_slide = p.motion.slide;
         if input.low && p.motion.low && grounded && p.sprinting && fast > SLIDE_FROM * handling && p.act != Act::Hurt {

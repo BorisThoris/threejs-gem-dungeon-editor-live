@@ -115,7 +115,10 @@ impl World {
         if !self.floor.tall || !mobs.iter().any(above) { return Vec::new(); }
         let mut unborne = vec![false; mobs.len()];
         for i in lower_first(mobs) {
-            if above(&mobs[i]) { unborne[i] = self.crowd_support(mobs, i, SETTLES, SETTLES, &unborne).is_none(); }
+            if above(&mobs[i]) {
+                unborne[i] = self.crowd_support(mobs, i, SETTLES, SETTLES, &unborne).is_none()
+                    && self.delver_bearing(&mobs[i], SETTLES, SETTLES).is_none();
+            }
         }
         unborne
     }
@@ -127,15 +130,24 @@ impl World {
     }
     fn lands_at(&self, x: f32, y: f32, speed: f32) -> f32 { (speed * speed - 2. * FALLS * self.soft_at(x, y)).larger(0.).sqrt() }
 
+    /// A step or a leap needs a surface in reach of the delver's feet.
+    pub(crate) fn player_has_footing(&self) -> bool {
+        let p = &self.player;
+        if p.vz != 0. || p.motion.swim || p.climbing() { return false; }
+        if p.z <= self.floor.bears(p.x, p.y, p.z) + crate::tuning::traversal::STEP_EPSILON { return true; }
+        self.player_bearing([V(p.x, p.y, p.z + SETTLES), V(p.x, p.y, p.z - SETTLES)]).is_some()
+    }
+
     /// After the player has been moved, by themselves or by anything else.
     pub(crate) fn player_falls(&mut self) {
         let p = &mut self.player;
         p.pz = p.z;
-        let ground = self.floor.bears(p.x, p.y, p.z);
+        let feet = if p.vz < 0. { p.z - CLIMB } else { p.z };
+        let ground = self.floor.bears(p.x, p.y, feet);
         // A step under a rising foot lifts the point of takeoff without spending the jump.
         if p.vz > 0. && p.z < ground && ground - p.z <= CLIMB + 1e-3 { p.z = ground; }
         // Set down somewhere else is not fallen there.
-        if (!self.floor.tall && p.vz == 0.) || (p.x - p.stood.0).hypotenuse(p.y - p.stood.1) > SET_DOWN || p.z < ground {
+        if (!self.floor.tall && p.vz == 0. && p.z <= ground) || (p.x - p.stood.0).hypotenuse(p.y - p.stood.1) > SET_DOWN || p.z < ground {
             p.sent_by_friend = false;
             (p.z, p.vz, p.stood) = (ground, 0., (p.x, p.y));
             return;
@@ -150,25 +162,47 @@ impl World {
                 p.vz = -FALLS * DT;
             }
         }
-        let v = drops(&mut p.z, &mut p.vz, ground);
+        let (mut z, mut vz) = (p.z, p.vz);
+        let v = drops(&mut z, &mut vz, ground);
+        let down = p.z - z;
+        let lift = if p.vz == 0. { SETTLES } else { 0. };
+        let reach = (down + lift).smaller(p.z - ground);
+        let (x, y) = if lift > 0. { (p.x, p.y) } else { (p.px, p.py) };
+        let cap = [V(x, y, p.z + lift), V(p.x, p.y, p.z - reach)];
+        if down > 0. && p.z > ground && let Some((i, met)) = self.player_bearing(cap) {
+            let held = cap[0].lerp(cap[1], met.time).2;
+            if held > ground {
+                let p = &mut self.player;
+                let speed = if p.vz < 0. { -(p.vz - FALLS * DT) } else { 0. };
+                (p.z, p.vz, p.stood) = (held, 0., (p.x, p.y));
+                let felt = cushioned_by_body(speed);
+                if felt == 0. && self.time >= self.sim.reels_until { p.sent_by_friend = false; }
+                if speed > FEELS_IT {
+                    let weight = p.heft(self.delver);
+                    let mut m = self.mobs.remove(i);
+                    self.mob_takes_descent(&mut m, met, speed, weight);
+                    self.mobs.insert(i, m);
+                }
+                if felt > 0. { self.player_lands(felt); }
+                return;
+            }
+        }
+        let p = &mut self.player;
+        (p.z, p.vz) = (z, vz);
         if p.vz != 0. && self.floor.tall { (p.x, p.y) = off_the_edge(&self.floor, (p.x, p.y, p.z), PLAYER_R, &self.sim.walk); }
         p.stood = (p.x, p.y);
-        let (x, y) = p.stood;
         let Some(v) = v else {
             if p.vz == 0. && self.time >= self.sim.reels_until { p.sent_by_friend = false; }
             return;
         };
-        let friend = std::mem::take(&mut p.sent_by_friend);
         self.deck_struck(self.player_place(), self.player.heft(self.delver), v);
-        // Whoever is underneath takes as much, and is something to land on.
-        let under = self.mobs.iter().position(|m| m.fightable() && m.h < 0.4 && (m.x - x).hypotenuse(m.y - y) < 0.3 + m.girth() && (m.z - ground).abs() < CLIMB);
-        let mut felt = self.lands_at(x, y, v);
-        if let Some(k) = under {
-            felt = (felt * felt - 2. * FALLS * BODY_TAKES).larger(0.).sqrt();
-            let mut m = self.mobs.swap_remove(k);
-            self.mob_struck_down(&mut m, v, None);
-            self.mobs.push(m);
-        }
+        self.player_lands(self.lands_at(self.player.x, self.player.y, v));
+    }
+
+    fn player_lands(&mut self, felt: f32) {
+        let p = &mut self.player;
+        let friend = std::mem::take(&mut p.sent_by_friend);
+        let (x, y) = p.stood;
         self.emit(Ev::Land, x, y, felt);
         self.noise(x, y, (felt * LOUD).smaller(noise::SMASH), true);
         let (stagger, hearts) = blow_of_fall(felt);
@@ -215,16 +249,19 @@ impl World {
         let lift = if m.vz == 0. { SETTLES } else { 0. };
         // A body at rest can settle as the pose beneath it rises or lowers a little.
         let reach = (down + lift).smaller(m.z - ground);
-        if m.fightable() && m.z > ground && down > 0.
-            && let Some((bearing, met)) = self.crowd_support(mobs, i, lift, reach, &[])
-        {
-            let m = &mut mobs[i];
-            let held = m.z + lift - (reach + lift) * met.time;
-            if held > ground {
-                let speed = if m.vz < 0. { -(m.vz - FALLS * DT) } else { 0. };
-                (m.z, m.vz) = (held, 0.);
-                if speed > 0. { self.mob_lands_on(mobs, i, bearing, met, speed); }
-                return;
+        if m.fightable() && m.z > ground && down > 0. {
+            let body = self.crowd_support(mobs, i, lift, reach, &[]);
+            let delver = self.delver_bearing(&mobs[i], lift, reach).map(|(seat, met)| (Bearing::Delver(seat), met));
+            let first = body.into_iter().chain(delver).min_by(|(_, a), (_, b)| a.time.against(&b.time));
+            if let Some((bearing, met)) = first {
+                let m = &mut mobs[i];
+                let held = m.z + lift - (reach + lift) * met.time;
+                if held > ground {
+                    let speed = if m.vz < 0. { -(m.vz - FALLS * DT) } else { 0. };
+                    (m.z, m.vz) = (held, 0.);
+                    if speed > FEELS_IT { self.mob_lands_on(mobs, i, bearing, met, speed); }
+                    return;
+                }
             }
         }
         let m = &mut mobs[i];
@@ -235,7 +272,6 @@ impl World {
         let felt = self.lands_at(m.x, m.y, v);
         self.emit(Ev::Land, m.x, m.y, felt);
         self.noise(m.x, m.y, (felt * LOUD).smaller(noise::SMASH), false);
-        self.each(|w| { if (w.player.x - m.x).hypotenuse(w.player.y - m.y) < PLAYER_R + m.girth() && (w.player.z - ground).abs() < CLIMB && blow_of_fall(v).1 > 0. { w.hurt("something that fell on you", m.x, m.y); } });
         if m.mode != Mode::Dead { self.mob_struck_down(m, felt, None); }
     }
 
@@ -244,14 +280,13 @@ impl World {
         let across = speed * -met.n.2;
         let weigh = mobs[i].heft();
         match bearing {
-            Bearing::Alive(j) => {
-                let m = &mut mobs[j];
-                let (takes, _) = crate::kick::shares(across, weigh, crate::kick::unmoved(m));
-                self.mob_struck_down(m, takes, Some((met.at, met.n)));
-                if takes > FEELS_IT && let Some(l) = &mut m.limp {
-                    l.struck(met.at - V(0., 0., m.z), met.n * (l.mass() * takes));
-                }
-            }
+            Bearing::Alive(j) => self.mob_takes_descent(&mut mobs[j], met, speed, weigh),
+            Bearing::Delver(seat) => self.by(seat, |w| {
+                let takes = crate::kick::shares(across, weigh, w.player.heft(w.delver)).0;
+                let (stagger, hearts) = blow_of_fall(takes);
+                if stagger > 0. { w.sim.reels_until = w.sim.reels_until.larger(w.time + stagger); }
+                if hearts > 0. { w.hurt("something that fell on you", met.at.0, met.at.1); }
+            }),
             Bearing::Rest(j) => {
                 let body = &mut self.lost[j];
                 let Some(l) = &mut body.limp else { return };
@@ -264,9 +299,21 @@ impl World {
             }
         }
         let m = &mut mobs[i];
-        let felt = (speed * speed - 2. * FALLS * BODY_TAKES).larger(0.).sqrt();
+        let felt = cushioned_by_body(speed);
+        if felt == 0. { return; }
         self.emit(Ev::Land, m.x, m.y, felt);
         self.noise(m.x, m.y, (felt * LOUD).smaller(noise::SMASH), false);
         self.mob_struck_down(m, felt, Some((met.at, met.n * -1.)));
     }
+
+    fn mob_takes_descent(&mut self, m: &mut Mob, met: Meeting, speed: f32, weight: f32) {
+        let takes = crate::kick::shares(speed * -met.n.2, weight, crate::kick::unmoved(m)).0;
+        self.mob_struck_down(m, takes, Some((met.at, met.n)));
+        if takes > FEELS_IT && let Some(l) = &mut m.limp {
+            l.struck(met.at - V(0., 0., m.z), met.n * (l.mass() * takes));
+        }
+    }
 }
+
+/// The weight that lands on a yielding body reaches a stop over some distance.
+fn cushioned_by_body(speed: f32) -> f32 { (speed * speed - 2. * FALLS * BODY_TAKES).larger(0.).sqrt() }

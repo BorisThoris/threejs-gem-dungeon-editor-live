@@ -6,22 +6,30 @@ use crate::ether::{Body, Cut};
 use crate::map::MobKind;
 use crate::minds::Move;
 use crate::state::{Mob, Mode, World};
-use crate::tumble::LimbStop;
+use crate::tumble::{LimbStop, PalmLoad};
 use crate::tuning::{DT, PLAYER_R, arms::RECOVER, minds::*, tumble::{PARTS, WALL_GAP}};
 use crate::wall_pose::{Room, breadth, clusters};
 use crate::wounds::Strike;
 use gem_matter::same::{Alike, Same};
-use gem_matter::{Can, Figure, Part, Stuff, V, Zone, anatomy, plan};
+use gem_matter::{Can, Figure, GRAIN, Part, Stuff, V, Zone, anatomy, plan};
 
 /// Parts posed at the start of this step, in world space.
 #[derive(Clone, Debug, Default)]
 pub(crate) struct Swings {
     parts: Vec<Part>,
     by: Vec<(u32, std::ops::Range<usize>)>,
+    palms: Vec<(u32, PalmLoad)>,
 }
 
 impl Swings {
-    pub(crate) fn clear(&mut self) { self.parts.clear(); self.by.clear(); }
+    pub(crate) fn clear(&mut self) { self.parts.clear(); self.by.clear(); self.palms.clear(); }
+    pub(crate) fn palm(&mut self, id: u32, at: PalmLoad) { self.palms.push((id, at)); }
+    pub(crate) fn occupied(&self, m: &Mob, floor: &crate::map::Floor, pose: &[Part], foot: f32) -> Option<(Zone, usize)> {
+        let load = self.palms.iter().find(|(id, _)| *id == m.id)?.1;
+        load.still_planted(m, floor, pose, foot)?;
+        let slot = &plan(load.figure).slots[load.slot];
+        Some((slot.zone, slot.part as usize))
+    }
     fn of(&self, id: u32) -> Option<&[Part]> {
         let (_, range) = self.by.iter().find(|(who, _)| *who == id)?;
         Some(&self.parts[range.clone()])
@@ -57,14 +65,20 @@ impl Mob {
     }
 
     /// The striking grains have their own narrower contact pass. The rest of the pose still meets the crowd normally.
-    pub(crate) fn striking_part(&self, part: usize) -> bool {
-        if !self.active_foe_blow() { return false; }
-        let (f, zones) = (self.figure(), self.striking_zones(self.wits.by));
-        if zones == 0 { return false; }
-        let p = plan(f);
-        clusters(f).get(part).into_iter().flatten().flat_map(|group| &group.slots).any(|&i| {
-            zones & (1 << p.slots[i].zone as u8) != 0 && self.body.skin.get(i).is_none_or(|g| g.held)
-        })
+    pub(crate) fn striking_part(&self, part: usize) -> bool { self.striking_parts()(part) }
+
+    pub(crate) fn striking_parts(&self) -> impl Fn(usize) -> bool + '_ { self.striking_parts_for(None) }
+
+    pub(crate) fn striking_parts_for(&self, occupied: Option<(Zone, usize)>) -> impl Fn(usize) -> bool + '_ {
+        let zones = if self.active_foe_blow() { self.release_zones(self.wits.by, occupied.map(|p| p.0)) } else { 0 };
+        move |part| {
+            if zones == 0 || occupied.is_some_and(|p| part == p.1) { return false; }
+            let f = self.figure();
+            let p = plan(f);
+            clusters(f).get(part).into_iter().flatten().flat_map(|group| &group.slots).any(|&i| {
+                zones & (1 << p.slots[i].zone as u8) != 0 && self.body.skin.get(i).is_none_or(|g| g.held)
+            })
+        }
     }
 
     pub(crate) fn striking_zones(&self, by: Move) -> u16 {
@@ -79,6 +93,16 @@ impl Mob {
             Move::Ram => bit(Zone::Head) | bit(Zone::Torso),
             Move::Lunge => bit(Zone::Head) | bit(Zone::Torso) | arms,
         }
+    }
+
+    /// A planted arm cannot also swing. The same arm can still be what gives a lunge its purchase.
+    fn release_zones(&self, by: Move, palm: Option<Zone>) -> u16 {
+        let z = self.striking_zones(by);
+        let Some(arm) = palm else { return z };
+        let owns_held = anatomy(self.figure()).organs.iter().find(|o| o.can == Can::Grip)
+            .map_or(arm == Zone::ArmR, |o| o.of.contains(&arm));
+        let busy = (1 << arm as u8) | if owns_held { 1 << Zone::Held as u8 } else { 0 };
+        z & !busy
     }
 
     fn blow_name(&self) -> &'static str {
@@ -148,6 +172,18 @@ impl Impact {
 
 }
 
+impl PalmLoad {
+    /// A later fall, joint correction, or removed grain can take the hand off what it had borne against.
+    fn still_planted(self, m: &Mob, floor: &crate::map::Floor, pose: &[Part], foot: f32) -> Option<Zone> {
+        if self.figure != m.figure() || m.body.skin.get(self.slot).is_some_and(|g| !g.held) { return None; }
+        let s = plan(self.figure).slots.get(self.slot)?;
+        let at = pose.get(s.part as usize)?.put(s.at) + V(0., 0., foot);
+        let ground = floor.bears(at.0, at.1, self.floor);
+        ((ground - self.floor).abs() <= WALL_GAP && (at.2 - self.radius - ground).abs() <= GRAIN * 0.5
+            && (at.0 - self.at.0).hypotenuse(at.1 - self.at.1) <= GRAIN).then_some(s.zone)
+    }
+}
+
 enum Target { Delver { seat: usize, h: f32, stuff: Stuff }, Peer { index: usize, impact: Impact, shield: bool } }
 
 fn at_foot(floor: &crate::map::Floor, m: &Mob, ahead: f32) -> f32 {
@@ -188,8 +224,10 @@ impl World {
             let reach = p.size.0 + p.size.1 + PLAYER_R;
             m.stand_with(&self.floor, &self.props, &self.building.leaves, self.time, 1., &mut self.sim.pose, &mut self.sim.spare);
             let room = Room::around_with(&self.floor, &self.props, &self.building.leaves, self.time, V(m.x, m.y, foot + m.h), reach);
+            let palm = all.occupied(m, &self.floor, &self.sim.pose, foot).map(|p| p.0);
+            let zones = m.release_zones(m.wits.by, palm);
             let peers = left.iter().chain(right.iter());
-            let Some(target) = self.first_foe_contact(m, before, peers, &room, foot, reach) else { continue };
+            let Some(target) = self.first_foe_contact(m, before, peers, &room, foot, reach, zones) else { continue };
             m.wits.landed = true;
             match target {
                 Target::Delver { seat, h, stuff } => self.delver_blow(m, seat, h, stuff),
@@ -202,8 +240,8 @@ impl World {
         }
     }
 
-    fn first_foe_contact<'a>(&self, m: &Mob, before: &[Part], peers: impl Iterator<Item = &'a Mob>, room: &Room, foot: f32, reach: f32) -> Option<Target> {
-        let (p, zones) = (plan(m.figure()), m.striking_zones(m.wits.by));
+    fn first_foe_contact<'a>(&self, m: &Mob, before: &[Part], peers: impl Iterator<Item = &'a Mob>, room: &Room, foot: f32, reach: f32, zones: u16) -> Option<Target> {
+        let p = plan(m.figure());
         if zones == 0 { return None; }
         let lift = V(0., 0., foot);
         let sweeps: Vec<_> = p.slots.iter().enumerate().filter_map(|(i, slot)| {
@@ -399,6 +437,38 @@ mod tests {
         (harrier.gone, harrier.flag, harrier.h, harrier.vz) = (false, false, 1.5, -1.);
         harrier.set(Mode::Attack);
         assert!(harrier.active_foe_blow());
+    }
+
+    #[test]
+    fn a_loaded_palm_leaves_the_other_hand_free_until_it_is_lifted() {
+        let mut world = World::lab(5);
+        let id = world.lab_beast(MobKind::Bonehand, 9.5, 5.);
+        let index = world.mobs.iter().position(|m| m.id == id).unwrap();
+        let m = world.mobs.remove(index);
+        let f = m.figure();
+        let slot = crate::stance::palms(f, Zone::ArmR)[0];
+        let (mut pose, mut spare) = (Vec::new(), Default::default());
+        m.stand(1., &mut pose, &mut spare);
+        let p = plan(f);
+        let s = &p.slots[slot];
+        let part = &mut pose[s.part as usize];
+        let radius = p.grain * s.big * 0.5;
+        let at = part.put(s.at);
+        let floor = world.floor.ground_at(at.0, at.1);
+        part.at.2 += floor + radius - at.2;
+        let load = PalmLoad { figure: f, slot, at: part.put(s.at), floor, radius };
+        let bit = |z: Zone| 1u16 << z as u8;
+        let palm = load.still_planted(&m, &world.floor, &pose, 0.);
+        assert_eq!(palm, Some(Zone::ArmR));
+        assert_eq!(m.release_zones(Move::Blow, palm) & bit(Zone::Held), 0);
+        assert_eq!(m.release_zones(Move::Rake, palm), bit(Zone::ArmL));
+        assert_eq!(m.release_zones(Move::Lunge, palm), bit(Zone::Head) | bit(Zone::Torso) | bit(Zone::ArmL));
+
+        pose[s.part as usize].at.2 += 2. * GRAIN;
+        let palm = load.still_planted(&m, &world.floor, &pose, 0.);
+        assert_eq!(palm, None);
+        assert_eq!(m.release_zones(Move::Blow, palm) & bit(Zone::Held), bit(Zone::Held));
+        assert_eq!(m.release_zones(Move::Rake, palm), bit(Zone::ArmL) | bit(Zone::ArmR));
     }
 
     #[test]

@@ -139,9 +139,9 @@ impl World {
         self.flung_step(&mut mobs);
         for m in &mut mobs {
             self.each(|w| if !w.lies_down() { w.keeps_apart(m); });
-            self.sway_step(m);
+            if let Some(p) = self.sway_step(m) { blows.palm(m.id, p); }
         }
-        self.crowd_turns(&mut mobs, &crowd_before);
+        self.crowd_turns(&mut mobs, &crowd_before, &blows);
         self.mob_falls_all(&mut mobs);
         self.foe_blows(&mut mobs, &blows);
         blows.clear();

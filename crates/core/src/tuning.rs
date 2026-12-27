@@ -4285,6 +4285,10 @@ pub mod crowd {
     pub const TURN_STEP: f32 = gem_matter::GRAIN / 4.;
     pub const TURN_PROBES: usize = 12;
     pub const TURN_REFINE: usize = 4;
+    /// Persistent pressure keeps distinct contact planes and shares a bounded correction over a few passes.
+    pub const PRESS_FACES: usize = 3;
+    pub const PRESS_PASSES: usize = 3;
+    pub const SAME_FACE: f32 = 0.875;
     /// How much more a body holds its place when it has its feet under it.
     pub const BRACES: f32 = 1.5;
     /// Speed received that can take its balance, tiles a second, how long it reels, and the share used to drive a joint reaction.

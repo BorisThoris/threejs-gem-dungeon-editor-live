@@ -17,7 +17,7 @@ use crate::tuning::DT;
 use crate::tuning::tumble::*;
 use crate::wall_pose::Room;
 use gem_matter::bones::{Bone, Frame, angle, between, corners, frame, square, within};
-use gem_matter::{Can, Figure, GRAIN, Part, R, V, plan, v};
+use gem_matter::{Can, Figure, GRAIN, Part, R, V, Zone, plan, v};
 
 /// One bone on its way down: its middle and how it is turned, and how both change.
 #[derive(Clone, Copy, Debug)]
@@ -39,6 +39,57 @@ pub struct Limp { pub limbs: Vec<Limb>, pub hull: Vec<V>, pub ends: Vec<u32>, pu
 crate::pack::pack!(Limp { limbs, hull, ends, still, firm, holds, dazed, rises, waits, tips, met });
 /// Where whoever is alive wants its bones: how each is and is turned, how fast all of that goes along, and where its middle is.
 pub struct Pull { to: Vec<(V, R)>, going: V }
+
+/// The floor accepted this grain under a planted hand during this step.
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct PalmLoad { pub figure: Figure, pub slot: usize, pub at: V, pub floor: f32, pub radius: f32 }
+
+struct PalmProbe { bone: usize, site: V, load: PalmLoad, held: Option<PalmLoad> }
+
+impl PalmProbe {
+    fn slot(m: &Mob, arm: Zone, pose: &[Part]) -> Option<usize> {
+        let p = plan(m.figure());
+        let ground = |i: usize| { let s = &p.slots[i]; pose[s.part as usize].put(s.at).2 - p.grain * s.big * 0.5 };
+        crate::stance::palms(m.figure(), arm).iter().copied().filter(|&i| m.body.skin.get(i).is_none_or(|s| s.held))
+            .min_by(|&a, &b| ground(a).against(&ground(b)))
+    }
+
+    fn of(m: &Mob, arm: Zone, pose: &[Part], pull: &Pull) -> Option<Self> {
+        let f = m.figure();
+        let slot = Self::slot(m, arm, pose)?;
+        let p = plan(f);
+        let s = &p.slots[slot];
+        let part = pose[s.part as usize];
+        let bone = frame(f).of[s.part as usize] as usize;
+        let (at, turn) = pull.to[bone];
+        let site = turn.back(part.put(s.at) - at);
+        let radius = p.grain * s.big * 0.5 * crate::wall_pose::breadth(&part);
+        Some(Self { bone, site, load: PalmLoad { figure: f, slot, floor: 0., at: V::default(), radius }, held: None })
+    }
+
+    /// The planted palm pushes only when it moves into the floor, without borrowing a lateral wall's normal.
+    fn bears(&mut self, l: &mut Limb, was: Limb, ground: &impl Fn(f32, f32) -> f32, h: f32) {
+        if l.mass <= 0. { return; }
+        let (p, before) = (l.put(self.site), was.put(self.site));
+        let floor = ground(p.0, p.1);
+        let deep = floor - (p.2 - self.load.radius);
+        let going = before.2 - p.2;
+        if deep <= 0. || going <= 1e-6 { return; }
+        let n = V(0., 0., 1.);
+        let arm = p - l.at;
+        let press = deep.smaller(going + EASES * h) / l.gives(arm, n);
+        l.shift(arm, n * press);
+        let p = l.put(self.site);
+        let along = V(p.0 - before.0, p.1 - before.1, 0.);
+        let far = along.len();
+        if far > 1e-6 {
+            let n = -along * (1. / far);
+            let arm = p - l.at;
+            l.shift(arm, n * (far / l.gives(arm, n)).smaller(press * GRIPS));
+        }
+        self.held = Some(PalmLoad { at: l.put(self.site), floor, ..self.load });
+    }
+}
 
 /// Contact volumes over clusters of surviving grains, in the bones they go with.
 struct WallProbes { by: Vec<Vec<(V, f32)>> }
@@ -193,10 +244,10 @@ impl Limp {
         for l in &mut self.limbs { l.v = l.v + push * ((1. - takes) * (l.at.2 - low).larger(0.) / all.larger(1e-6)); }
     }
     /// One step. The floor bears weight and the room stops bone corners as they move. True when it lies still.
-    fn step(&mut self, f: Figure, ground: impl Fn(f32, f32) -> f32, walls: Option<(&Room<'_>, V, &WallProbes)>, bed: &[(V, f32)], pull: Option<&Pull>, still: f32) -> (bool, bool) {
+    fn step(&mut self, f: Figure, ground: impl Fn(f32, f32) -> f32, walls: Option<(&Room<'_>, V, &WallProbes)>, bed: &[(V, f32)], pull: Option<&Pull>, mut palm: Option<&mut PalmProbe>, still: f32) -> (bool, bool) {
         let b: &Frame = frame(f);
         // As the muscles regain control, a small step towards their goal is possible when the whole way is clear.
-        if let Some(pull) = pull && self.firm > 1. {
+        if let Some(pull) = pull && self.firm > 1. && palm.is_none() {
             let k = (self.firm - 1.).smaller(1.);
             let mut wants = self.limbs.clone();
             for (l, (at, turn)) in wants.iter_mut().zip(&pull.to).filter(|(l, _)| l.mass > 0.) {
@@ -246,6 +297,7 @@ impl Limp {
                 l.turn = by(l.spin * h).then(l.turn);
             }
             for k in 0..self.limbs.len() { self.joins(k, b, &was, h); }
+            if let Some(p) = palm.as_deref_mut() { p.bears(&mut self.limbs[p.bone], was[p.bone], &ground, h); }
             for (k, was) in was.iter().enumerate().filter(|(_, l)| l.mass > 0.) {
                 let hull = if k == 0 { 0 } else { self.ends[k - 1] as usize }..self.ends[k] as usize;
                 // Only who lies within its reach.
@@ -582,8 +634,8 @@ impl World {
         true
     }
     /// A step of whoever is still reeling, once it has gone where it goes.
-    pub(crate) fn sway_step(&mut self, m: &mut Mob) {
-        if m.stuck > 0. { m.stuck -= DT; return; }
+    pub(crate) fn sway_step(&mut self, m: &mut Mob) -> Option<PalmLoad> {
+        if m.stuck > 0. { m.stuck -= DT; return None; }
         // What it was pushed is gone over no faster than a body goes.
         if m.slips != (0., 0.) {
             let far = m.slips.0.hypotenuse(m.slips.1);
@@ -596,8 +648,8 @@ impl World {
             if m.mode == Mode::Stagger && far > STEPS && m.slips.0.hypotenuse(m.slips.1) <= STEPS { m.leave(did); }
         }
         let f = m.figure();
-        if m.mode == Mode::Dead || m.gone { m.limp = None; return; }
-        if m.limp.is_none() && !parts(m.kind) { return; }
+        if m.mode == Mode::Dead || m.gone { m.limp = None; return None; }
+        if m.limp.is_none() && !parts(m.kind) { return None; }
         let floor = &self.floor;
         let z = if floor.tall { m.z } else { floor.ground_at(m.x, m.y) };
         let rise = V(0., 0., z);
@@ -605,27 +657,37 @@ impl World {
         let middle = V(m.x, m.y, m.h + high * 0.5);
         let reach = (wide.larger(high) * 0.5 + CONTACT_MARGIN).larger(m.limp.iter().flat_map(|l| &l.limbs).filter(|l| l.mass > 0.).map(|l| (l.at - middle).len() + l.round.sqrt() * 2.).fold(0., Alike::larger));
         let near = Room::may_meet(floor, middle + rise, reach);
-        if m.limp.is_none() && !near { return; }
+        let arm = m.wants_palm();
+        if m.limp.is_none() && !near && arm.is_none() { return None; }
         let room = near.then(|| Room::around_with(floor, &self.props, &self.building.leaves, self.time, middle + rise, reach));
         let going = V((m.x - m.px) / DT, (m.y - m.py) / DT, m.vz);
         let mut at = std::mem::take(&mut self.sim.pose);
         let mut limp = m.limp.take().filter(|l| l.limbs.len() == frame(f).bones.len()).or_else(|| {
-            let room = room.as_ref()?;
             m.wants_pose(1., &mut at, &mut self.sim.spare);
-            if !room.stops_pose(f, &m.body, &at, rise, middle + rise) { return None; }
+            let bracing = arm.and_then(|z| PalmProbe::slot(m, z, &at)).is_some_and(|i| {
+                let p = plan(f);
+                let s = &p.slots[i];
+                let p_at = at[s.part as usize].put(s.at) + rise;
+                p_at.2 - p.grain * s.big * 0.5 <= floor.bears(p_at.0, p_at.1, p_at.2) + GRAIN
+            });
+            if !bracing && !room.as_ref().is_some_and(|r| r.stops_pose(f, &m.body, &at, rise, middle + rise)) { return None; }
             // The first meeting starts where the limbs can stand. The motors keep pulling from there over subsequent steps.
             m.stand_with(floor, &self.props, &self.building.leaves, self.time, 1., &mut at, &mut self.sim.spare);
             let mut l = Limp::of(f, &m.body, &at, going)?;
             (l.firm, l.holds, l.rises) = (1., 1., COMES_TO);
             Some(Box::new(l))
         });
+        let mut loaded = None;
         if let Some(l) = &mut limp {
             m.wants_pose(1., &mut at, &mut self.sim.spare);
             let pull = l.wants(f, &at, going);
             if l.dazed > 0. { l.dazed -= DT; } else { l.firm = (l.firm + if l.firm < 1. { l.rises } else { COMES_TO } * DT).smaller(2.); l.holds = (l.holds + l.rises * DT).smaller(1.); }
             let probes = room.as_ref().map(|_| WallProbes::of(f, &m.body, &at, pull.to.iter().copied()));
             let walls = room.as_ref().zip(probes.as_ref()).map(|(r, p)| (r, rise, p));
-            let (_, met) = l.step(f, |x, y| floor.bears(x, y, z) - z, walls, &[], Some(&pull), STILL);
+            let mut palm = arm.and_then(|z| PalmProbe::of(m, z, &at, &pull));
+            if palm.is_some() { l.holds = l.holds.smaller(1. - m.crawl_low()); }
+            let (_, met) = l.step(f, |x, y| floor.bears(x, y, z) - z, walls, &[], Some(&pull), palm.as_mut(), STILL);
+            loaded = palm.and_then(|p| p.held).map(|p| PalmLoad { at: p.at + rise, floor: p.floor + z, ..p });
             if met && let Some((body, (target, _))) = l.limbs.first().zip(pull.to.first()).filter(|(l, _)| l.mass > 0.) {
                 // A step can run out of room at the trunk. Do not let the mind go on ahead of the body.
                 let travel = V(m.x - m.px, m.y - m.py, 0.);
@@ -637,10 +699,11 @@ impl World {
                     m.room = floor.room_of(m.x, m.y);
                 }
             }
-            if l.firm > 1. && l.astray(&pull) < GRAIN * 0.5 && !met { limp = None; }
+            if l.firm > 1. && l.astray(&pull) < GRAIN * 0.5 && !met && loaded.is_none() { limp = None; }
         }
         m.limp = limp;
         self.sim.pose = at;
+        loaded
     }
     /// Whether whoever this blow ends lies there as a body: a creature that comes apart, unless what it is made of runs, or so
     /// many are on their way down already.
@@ -708,7 +771,7 @@ impl World {
         let room = Room::may_meet(floor, mid, reach).then(|| Room::around_world(self, mid, reach));
         let probes = room.as_ref().map(|_| WallProbes::of(l.figure, &l.body, &l.parts, was.iter().map(|b| (b.at, b.turn))));
         let walls = room.as_ref().zip(probes.as_ref()).map(|(r, p)| (r, V::default(), p));
-        let (lies, _) = limp.step(l.figure, |x, y| floor.bears(x, y, mid.2) + GRAIN * 0.5, walls, &bed, None, STILL * (1. + l.t));
+        let (lies, _) = limp.step(l.figure, |x, y| floor.bears(x, y, mid.2) + GRAIN * 0.5, walls, &bed, None, None, STILL * (1. + l.t));
         limp.carry(&was, l.figure, &mut l.parts);
         // Somebody tall has further to go.
         let tall = (plan(l.figure).size.1 / A_HEAD).larger(1.).sqrt();
@@ -742,5 +805,34 @@ impl World {
         if slowed > THUDS && l.body.plated > 0 { self.events.push(Event { kind: Ev::Clang, x: l.at.0, y: l.at.1, h: 0.05, n: 0.3, ..Default::default() }); }
         if l.rests { l.v = V::default(); for q in &mut limp.limbs { (q.v, q.spin) = (V::default(), V::default()); } }
         l.limp = Some(limp);
+    }
+}
+
+#[cfg(test)]
+mod palm_tests {
+    use super::*;
+
+    #[test]
+    fn the_floor_bears_a_descending_palm_and_ignores_a_scrape() {
+        let mut world = World::lab(5);
+        let id = world.lab_beast(MobKind::Bonehand, 9.5, 5.);
+        let m = world.mobs.iter().find(|m| m.id == id).unwrap();
+        let (mut pose, mut spare) = (Vec::new(), Default::default());
+        m.stand(1., &mut pose, &mut spare);
+        let going = V::default();
+        let limp = Limp::of(m.figure(), &m.body, &pose, going).unwrap();
+        let pull = limp.wants(m.figure(), &pose, going);
+        let mut palm = PalmProbe::of(m, Zone::ArmR, &pose, &pull).unwrap();
+        let mut before = limp.limbs[palm.bone];
+        before.at.2 += palm.load.radius - before.put(palm.site).2;
+        let ground = |_, _| 0.;
+        let mut limb = before;
+        limb.at.0 += GRAIN;
+        palm.bears(&mut limb, before, &ground, DT);
+        assert!(palm.held.is_none(), "a scrape has no inward support motion");
+        limb.at.2 -= GRAIN;
+        palm.bears(&mut limb, before, &ground, DT);
+        let held = palm.held.expect("the solver accepted a positive upward contact on the palm");
+        assert!(held.at.2 > palm.load.radius - GRAIN && held.floor == 0.);
     }
 }

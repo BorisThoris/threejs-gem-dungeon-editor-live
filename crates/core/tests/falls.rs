@@ -146,3 +146,86 @@ fn a_falling_rat_cannot_step_up_through_a_deck() {
     assert!((m.z - w.floor.ground_at(x, y)).abs() < 1e-4 && m.grounded(), "it lands on the floor at {}, going {}", m.z, m.vz);
     w.audit().unwrap();
 }
+
+fn put_delver(w: &mut World, seat: usize, x: f32, y: f32, z: f32) {
+    w.by(seat, |w| {
+        let p = &mut w.player;
+        (p.x, p.y, p.z, p.px, p.py, p.pz, p.vx, p.vy, p.vz, p.stood) = (x, y, z, x, y, z, 0., 0., 0., (x, y));
+    });
+}
+
+#[test]
+fn a_delver_can_land_on_a_guard_then_leap_from_its_pose() {
+    for (x, height, landings) in [(9.5, 2.4, 0), (9.5, 3.1, 1), (11., 2.4, 1)] {
+        let mut w = room();
+        let guard = stands(&mut w, MobKind::Bonehand, 9.5, 0.);
+        put_delver(&mut w, 0, x, 5.5, height);
+        let mut heard = Vec::new();
+        for _ in 0..50 {
+            w.events.clear();
+            w.step(&Input::default());
+            heard.extend(w.events.iter().filter(|e| e.kind == Ev::Land).map(|e| e.n));
+        }
+        assert_eq!(heard.len(), landings, "landing sounds from {height} at {x}: {heard:?}");
+        assert!(heard.iter().all(|&felt| felt > 0.), "a cushioned catch is silent: {heard:?}");
+        if x > 10. {
+            assert!(w.player.z.abs() < 1e-4 && w.player.vz == 0., "the missed guard leaves the delver at {}", w.player.z);
+            continue;
+        }
+        assert!(w.player.z > 0.7 && w.player.vz == 0., "the delver lands on the guard at {}, going {}", w.player.z, w.player.vz);
+        if landings == 1 { continue; }
+        let mut saved = World::save_unpack(&w.save_pack()).0.expect("a delver perched on a guard can be saved");
+        saved.step(&Input::default());
+        let from = saved.player.z;
+        assert!(from > 0.7 && saved.player.vz == 0., "the support is found after the game is read");
+        saved.step(&Input { jump: true, ..Default::default() });
+        assert!(saved.player.z > from && saved.player.vz > 0., "the delver can push off the creature, at {} going {}", saved.player.z, saved.player.vz);
+
+        let m = w.mobs.iter_mut().find(|m| m.id == guard).unwrap();
+        let by = 7. - m.x;
+        if let Some(l) = &mut m.limp { for bone in &mut l.limbs { bone.at.0 += by; } }
+        (m.x, m.px, m.stood) = (7., 7., (7., m.y));
+        w.step(&Input::default());
+        assert!(w.player.vz < 0., "the delver loses support when the guard leaves");
+        for _ in 0..45 { w.step(&Input::default()); }
+        assert!(w.player.z.abs() < 1e-4 && w.player.vz == 0., "the delver now lands on the floor");
+        w.audit().unwrap();
+        saved.audit().unwrap();
+    }
+}
+
+#[test]
+fn a_rat_can_land_on_the_delver_beneath_it_in_a_party() {
+    let mut w = room();
+    assert_eq!(w.joins(gem_core::Delver::ALL[1]), Some(1));
+    put_delver(&mut w, 0, 7.5, 8.5, 0.);
+    put_delver(&mut w, 1, 9.5, 5.5, 0.);
+    let rat = stands(&mut w, MobKind::Rat, 9.5, 2.4);
+    for _ in 0..50 { w.step_party(&[Input::default(); 2]); }
+    let m = of(&w, rat);
+    assert!((m.z - w.seat(1).headroom()).abs() < 0.12 && m.vz == 0., "the rat lands at {}, going {}", m.z, m.vz);
+    assert!(w.seat(0).z == 0. && w.seat(1).z == 0. && w.seated() == 0);
+    put_delver(&mut w, 1, 12.5, 5.5, 0.);
+    w.step_party(&[Input::default(); 2]);
+    assert!(of(&w, rat).vz < 0., "only the delver beneath the rat had supported it");
+    for _ in 0..40 { w.step_party(&[Input::default(); 2]); }
+    assert!(of(&w, rat).z.abs() < 1e-4 && of(&w, rat).vz == 0.);
+    w.audit().unwrap();
+}
+
+#[test]
+fn a_deck_stops_a_delver_above_a_creature() {
+    let mut w = World::lab_levels(5);
+    let x = 10.5;
+    let y = 5.5;
+    let tile = w.floor.idx(x, y);
+    let deck = w.floor.deck_over(tile).expect("the north balcony");
+    let top = w.floor.deck_faces(deck).1;
+    let ground = w.floor.ground_at(x, y);
+    let rat = stands(&mut w, MobKind::Rat, x, ground);
+    put_delver(&mut w, 0, x, y, top + 0.9);
+    for _ in 0..45 { w.step(&Input::default()); }
+    assert!((w.player.z - top).abs() < 1e-4 && w.player.vz == 0., "the delver lands on the deck at {}, going {}", w.player.z, w.player.vz);
+    assert!((of(&w, rat).z - w.floor.ground_at(x, y)).abs() < 1e-4 && of(&w, rat).vz == 0.);
+    w.audit().unwrap();
+}
