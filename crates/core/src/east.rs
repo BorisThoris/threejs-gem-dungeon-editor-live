@@ -27,7 +27,7 @@ pub struct Reading {
     pub ice: Option<u16>,
 }
 
-fn tile(f: &Floor, i: usize) -> (f32, f32) { ((i as i32 % f.w) as f32 + 0.5, (i as i32 / f.w) as f32 + 0.5) }
+pub(crate) fn tile(f: &Floor, i: usize) -> (f32, f32) { ((i as i32 % f.w) as f32 + 0.5, (i as i32 / f.w) as f32 + 0.5) }
 fn dry(f: &Floor, i: usize) -> bool { f.tiles[i].open() && f.tiles[i] != Tile::Water && f.flags[i] & SOLID == 0 }
 fn lake(f: &Floor, i: usize) -> bool { f.tiles[i] == Tile::Water && f.room_at[i] == Spot::Lake as i16 }
 
@@ -54,10 +54,17 @@ impl World {
     }
 
     pub(crate) fn east_lays(&mut self) {
-        if !self.east_here() || self.floor.things.iter().any(|t| post(t).is_some()) { return; }
+        if !self.east_here() || self.floor.things.iter().any(crate::towline::is_anchor) { return; }
         let f = &self.floor;
         let mouth = cave_mouth(f.seed);
         let back = land(f, mouth);
+        if let Some(t) = f.things.iter().find(|t| post(t) == Some(Post::Shore)) {
+            if !t.gone {
+                let from = land(f, (t.x, t.y));
+                self.towline_lays(&from, &back);
+            }
+            return;
+        }
         let isle = crate::country::ISLE;
         let fits = |i| {
             let at = tile(f, i);
@@ -83,6 +90,7 @@ impl World {
             let sign = self.floor.add_thing(ThingKind::Lever, x, y, room);
             (sign.n, sign.face) = (label.number(), face);
         }
+        self.towline_lays(&from, &back);
     }
 
     pub fn east_marks(&self) -> impl Iterator<Item = (Post, f32, f32)> + '_ {
@@ -135,6 +143,7 @@ impl World {
             (None, Some(i)) => format!("The old footpath is cut. Ilse’s glass finds a crossing of {i} steps over the ice for your load."),
             (None, None) => "The footpath is cut and the lake offers no sound crossing for your load.".into(),
         };
-        self.say(line);
+        let tow = if self.shore_towline().is_some() { "\nA towline reaches the bank below the cave." } else { "" };
+        self.say(line + tow);
     }
 }

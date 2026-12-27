@@ -2,8 +2,8 @@
 //! goes when it is not, and near a fire. What it carries is asked of the bank, as for any slab: ice that is given more than
 //! that cracks, says so, and breaks. Whoever goes through is in the water, with their light out.
 //!
-//! The middle of a lake is too deep to wade, so nobody can go there but over ice. Whoever is out there when the ice goes, in the
-//! water or on an island, swims: the deep is open for as long as they are. So the ice can shut nobody out from the shore.
+//! The middle of a lake is too deep to wade. Somebody goes over ice, or jumps in beside an intact towline. Whoever is already
+//! out when the ice goes, in the water or on an island, swims: the deep is open for as long as they are.
 
 use gem_matter::same::Same;
 use gem_matter::same::Alike;
@@ -149,6 +149,13 @@ impl World {
             (x - cx).hypotenuse(y - cy) <= r + 0.4 && self.lake.on(self.floor.idx(cx, cy)).is_some_and(|k| { let s = &self.lake.sheets[k]; s.deep && s.thick <= SKIN })
         }))
     }
+    /// A jump from shallow open water takes the swimmer's hands to the cord. Unguided wading keeps its usual limit.
+    fn jumps_to_towline(&self, p: &Player) -> bool {
+        p.vz > 0. && self.lake.on(self.floor.idx(p.px, p.py)).is_some_and(|k| {
+            let wet = self.lake.sheets[k];
+            !wet.deep && wet.thick <= SKIN
+        }) && self.reaches_towline(p)
+    }
     /// The deep is open to whoever is out there, and nobody goes out there because of that: from ground or from where one can wade
     /// no step leads into it.
     fn wade_ends(&mut self) {
@@ -162,14 +169,18 @@ impl World {
             if l.cut[from] || l.on(from).is_some_and(|k| l.sheets[k].deep) || fits(is) { return None; }
             Some([(is.0, was.1), (was.0, is.1)].into_iter().find(|p| fits(*p)).unwrap_or(was))
         };
-        let back: Vec<(usize, (f32, f32))> = self.everybody().filter_map(|(k, p)| Some((k, ends(&self.floor, (p.px, p.py), (p.x, p.y))?))).collect();
+        let back: Vec<(usize, (f32, f32))> = self.everybody().filter_map(|(k, p)| {
+            let to = ends(&self.floor, (p.px, p.py), (p.x, p.y))?;
+            (!self.jumps_to_towline(p)).then_some((k, to))
+        }).collect();
         for m in self.mobs.iter_mut().filter(|m| !m.flies()) { if let Some(to) = ends(&self.floor, (m.px, m.py), (m.x, m.y)) { (m.x, m.y) = to; } }
         for (k, to) in back { self.by(k, |w| { let p = &mut w.player; if to.0 != p.x { p.vx = 0.; } if to.1 != p.y { p.vy = 0.; } (p.x, p.y) = to; }); }
     }
     pub(crate) fn lake_step(&mut self) {
         if self.lake.sheets.is_empty() { return; }
         self.wade_ends();
-        let out = self.anybody(|p| self.is_out(p.x, p.y, PLAYER_R)) || self.mobs.iter().any(|m| !m.gone && m.mode != Mode::Dead && !m.flies() && self.is_out(m.x, m.y, m.girth()));
+        let out = self.anybody(|p| self.is_out(p.x, p.y, PLAYER_R) || self.jumps_to_towline(p))
+            || self.mobs.iter().any(|m| !m.gone && m.mode != Mode::Dead && !m.flies() && self.is_out(m.x, m.y, m.girth()));
         if out != self.lake.out { self.lake.out = out; self.deep_opens(); }
         let secs = SHARE as f32 * DT;
         let (mut k, mut opens) = (self.lake.turn % SHARE, false);
