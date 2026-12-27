@@ -242,6 +242,7 @@ impl World {
         if !again || !stays { let mut gems = 0;
         self.each(|w| { w.player = w.carried(); gems += w.player.gems; });
         self.player.gems = gems; }
+        if self.home.lockers.has_packed_stock() { self.each(World::load_packed_stock); }
         self.home_left();
         (self.ways.by, self.ways.dives) = (by as u8, self.ways.dives + 1);
         self.sky.goes_on();
