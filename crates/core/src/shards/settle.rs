@@ -307,4 +307,97 @@ mod tests {
         }
     }
 
+    #[test]
+    fn a_pick_strikes_the_grains_of_a_fallen_roof() {
+        use crate::ether::{Grain, Mind};
+        use crate::state::{Input, Phase};
+        use crate::tuning::ether::GRAINS_MAX;
+        use gem_matter::{ROOF_TILE_LAYERS, ROOF_TILE_SIDE};
+
+        let (w, tile) = cistern();
+        let mut w = rests(w, tile);
+        w.mobs.clear();
+        w.phase = Phase::Play;
+        w.lost[0].t = 0.;
+        let piece = &w.lost[0];
+        let id = piece.id;
+        let shape = plan(piece.figure);
+        let skin = piece.body.skin.clone();
+        let origin = piece.parts[0];
+        let ground = w.floor.ground_at(piece.at.0, piece.at.1);
+        let (x, y) = (piece.at.0, piece.at.1);
+        let slot = held(&piece.body).min_by(|&a, &b| shape.slots[a].at.len().against(&shape.slots[b].at.len())).unwrap();
+        let target = origin.put(shape.slots[slot].at) + V(0., 0., ground);
+
+        let side = ROOF_TILE_SIDE;
+        let column = slot % (side * side);
+        let mut cut_out = w.clone();
+        let ray = |part: &Lost| {
+            let at = origin.put(V(shape.slots[column].at.0, shape.slots[column].at.1, 1.));
+            (at, part.roof_ray(at, origin.turn.go(V(0., 0., -1.)), 2.))
+        };
+        let (at, full) = ray(&cut_out.lost[0]);
+        assert!(full.is_some());
+        for layer in 0..ROOF_TILE_LAYERS {
+            let i = column + layer * side * side;
+            if cut_out.lost[0].body.skin[i].held { cut_out.lost[0].body.drop(&shape.slots[i], i); }
+        }
+        let world_at = at + V(0., 0., ground);
+        let end = world_at + origin.turn.go(V(0., 0., -2.));
+        assert!(w.piece_between(world_at, end, 0.).is_some());
+        assert!(ray(&cut_out.lost[0]).1.is_none());
+        assert!(cut_out.piece_between(world_at, end, 0.).is_none());
+
+        let mut aim = None;
+        for (u, v) in [(1., 0.), (0., 1.), (-1., 0.), (0., -1.)] {
+            let (px, py) = (x + u, y + v);
+            let tile = w.floor.idx(px, py);
+            if w.floor.tiles[tile] != Tile::Floor || w.floor.flags[tile] & (SOLID | OPAQUE) != 0 { continue; }
+            w.lab_stand(px, py);
+            let dx = target.0 - px;
+            let dy = target.1 - py;
+            let face = dy.arctangent2(dx);
+            let pitch = (target.2 - w.player.z - w.player.eyes() + 0.1).arctangent2(dx.hypotenuse(dy));
+            w.sim.pitch = pitch;
+            if w.shard_ahead(face, 2.).is_some_and(|(k, _)| w.lost[k].id == id) { aim = Some((face, pitch)); break; }
+        }
+        let (face, pitch) = aim.expect("a clear approach to the generated roof fragment");
+        w.lab_pick();
+        assert!(!w.grains.iter().any(Grain::is_rubble));
+        let mut blocked = w.clone();
+        blocked.grains.resize(GRAINS_MAX / 2, Grain::new(x, y, 0.1, (0., 0., 0.), [160; 3], Stuff::Wood, Mind::Fly));
+        let cut = blocked.aimed(face, false);
+        blocked.shard_cut(0, 100, face, cut);
+        assert_eq!(blocked.lost[0].id, id);
+        assert_eq!(blocked.lost[0].body.skin, skin);
+        assert_eq!(blocked.grains.len(), GRAINS_MAX / 2);
+
+        for step in 0..60 {
+            w.step(&Input { aim: Some(face), pitch, attack: step == 0, ..Default::default() });
+            if w.events.iter().any(|e| e.kind == crate::Ev::Chip && e.n == Figure::RoofTile as usize as f32) { break; }
+        }
+        assert!(w.events.iter().any(|e| e.kind == crate::Ev::Chip && e.n == Figure::RoofTile as usize as f32), "a live pick stroke should reach the slab");
+        let account = |w: &World| {
+            let mut original = [0; Stuff::ALL.len()];
+            let mut held = [0; Stuff::ALL.len()];
+            let mut loose = [0; Stuff::ALL.len()];
+            for s in skin.iter().filter(|s| s.held) { original[s.stuff as usize] += 1; }
+            let mut used = vec![false; skin.len()];
+            for l in w.lost.iter().filter(|l| l.figure == Figure::RoofTile) {
+                for (i, s) in l.body.skin.iter().enumerate().filter(|(_, s)| s.held) {
+                    assert!(skin[i].held && skin[i].stuff == s.stuff && !used[i]);
+                    used[i] = true;
+                    held[s.stuff as usize] += 1;
+                }
+            }
+            for g in w.grains.iter().filter(|g| g.is_rubble()) { loose[g.stuff as usize] += 1; }
+            assert!(held.iter().sum::<usize>() > 0 && loose.iter().sum::<usize>() > 0);
+            assert_eq!(std::array::from_fn(|i| held[i] + loose[i]), original);
+            (held, loose)
+        };
+        let counts = account(&w);
+        let back = World::resume(&w.save_exact()).expect("the pick cut and its loose grains are saved");
+        assert_eq!(account(&back), counts);
+    }
+
 }

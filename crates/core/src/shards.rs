@@ -26,6 +26,7 @@ use gem_matter::{Figure, GRAIN, NONE, Part, Plan, R, Stuff, V, plan, yaw};
 pub enum Push { Stands, Over(f32), Under, Goes(f32) }
 
 mod cover;
+mod roof_ray;
 pub mod rubble;
 mod settle;
 
@@ -438,7 +439,13 @@ impl World {
     #[allow(clippy::too_many_arguments)]
     pub(crate) fn cast(&mut self, f: Figure, b: &mut Body, parts: &[Part], frame: R, of: &[usize], v: V, spin: V, worn: u8) -> Option<usize> {
         let p = plan(f);
-        if of.len() < LEAST { self.crumbs(b, p, parts, of, v, 1.); return None; }
+        if of.len() < LEAST {
+            if f != Figure::RoofTile { self.crumbs(b, p, parts, of, v, 1.); return None; }
+            if of.len() <= self.splinter_room() as usize && of.iter().all(|&i| b.skin[i].worth == 0.) {
+                self.roof_chips(b, p, parts, of, v);
+                return None;
+            }
+        }
         let mut body = Body::of(f, false, 0);
         for &i in of { let s = b.drop(&p.slots[i], i); body.put(p, i, s); body.inherits(b, i); if s.heat > gem_matter::bank::ALIGHT { body.light(i); } }
         self.cast_body(f, body, parts.to_vec(), frame, of, v, spin, worn)
@@ -1600,15 +1607,24 @@ impl World {
     // ------------------------------------------------------------ struck
     /// The piece a blow from the player along `angle` would meet first within `reach`, and how far off it is.
     pub(crate) fn shard_ahead(&self, angle: f32, reach: f32) -> Option<(usize, f32)> {
-        self.shard_along(self.player.x, self.player.y, angle, reach, 0.)
+        let p = &self.player;
+        let base = if self.floor.tall || p.moves_vertically() { p.z - self.floor.ground_at(p.x, p.y) } else { 0. };
+        self.shard_along(p.x, p.y, angle, reach, p.eyes() - crate::tuning::EYE_H + base)
     }
     pub(crate) fn shard_along(&self, x: f32, y: f32, angle: f32, reach: f32, rise: f32) -> Option<(usize, f32)> {
         let (d, tilt) = (V(angle.cosine(), angle.sine(), 0.), self.sim.pitch.tangent());
         let far = nav::ray(&self.floor, x, y, angle, reach);
+        let ground = self.floor.ground_at(x, y);
+        let mut roof_far = None;
         self.lost.iter().enumerate().filter_map(|(k, l)| {
             let s = l.shard.as_ref()?;
             if s.keeps() || (l.at.0 - x).hypotenuse(l.at.1 - y) > reach + s.reach { return None; }
-            let g = self.floor.ground_at(x, y) - self.floor.ground_at(l.at.0, l.at.1);
+            let g = ground - self.floor.ground_at(l.at.0, l.at.1);
+            if l.figure == Figure::RoofTile {
+                let eye = crate::tuning::EYE_H - 0.1 + rise;
+                let limit = *roof_far.get_or_insert_with(|| nav::shot(&self.floor, (x, y, eye + ground), (d.0, d.1, tilt), reach).line());
+                return l.roof_ray(V(x, y, eye + g), V(d.0, d.1, tilt), limit).map(|(d, _)| (k, d));
+            }
             // Along the line of sight, a hand to either side of it.
             (1..=(far / 0.06) as i32).map(|k| k as f32 * 0.06).find(|k| {
                 let p = V(x + d.0 * k, y + d.1 * k, crate::tuning::EYE_H - 0.1 + tilt * k + g + rise);
@@ -1626,15 +1642,42 @@ impl World {
             self.emit(Ev::Toll, l.at.0, l.at.1, 1.);
             self.noise(l.at.0, l.at.1, crate::tuning::noise::BOMB, true);
         }
+        let mut cut = cut;
+        let mut contact = None;
+        let mut material = s.of;
+        if f == Figure::RoofTile && let Cut::Blade { eye, normal } = cut {
+            let g = self.floor.ground_at(eye.0, eye.1) - self.floor.ground_at(l.at.0, l.at.1);
+            let eye = eye + V(0., 0., g);
+            let way = V(angle.cosine(), angle.sine(), self.sim.pitch.tangent());
+            let Some((far, slot)) = l.roof_ray(eye, way, (l.at.0 - eye.0).hypotenuse(l.at.1 - eye.1) + s.reach + GRAIN) else {
+                l.shard = Some(s);
+                self.lost.push(l);
+                return;
+            };
+            let at = spot(plan(f), &l.parts, slot);
+            material = l.body.skin[slot].stuff;
+            cut = Cut::Blade { eye, normal };
+            contact = Some(crate::contact::Touch { at, way, far, stopped: 0., when: crate::contact::LANDS });
+        }
         // A pick that finds the stone still drives into it after the stone comes loose.
         let picked = matches!(cut, Cut::Blade { .. }) && !s.rooted && s.moored == 0 && s.tie.is_none()
-            && gem_matter::bank::brittle(s.of) && self.digs() > 0.;
-        let bite = if picked { self.digs_into(s.of) } else { 1. };
+            && gem_matter::bank::brittle(material) && self.digs() > 0.;
+        let bite = if picked { self.digs_into(material) } else { 1. };
         let share = (bite * damage as f32 * bites(l.figure, l.body.skin.len() as f32) / l.body.left.max(1) as f32).smaller(1.);
         self.sim.pose.clone_from(&l.parts);
         let push = V(angle.cosine(), angle.sine(), 0.);
         let edge = self.sim.edge.filter(|_| picked);
+        let before = l.body.left;
+        let touch = self.sim.touch;
+        if contact.is_some() { self.sim.touch = contact; }
         self.carve(f, &mut l.body, &Blow { share, cut, push: (push.0, push.1), at: l.at, iron: false, built: true, apart: true, weight: 0, who: None }, |_| false);
+        if contact.is_some() { self.sim.touch = touch; }
+        if f == Figure::RoofTile && l.body.left == before {
+            self.noise(l.at.0, l.at.1, crate::tuning::noise::HIT, true);
+            l.shard = Some(s);
+            self.lost.push(l);
+            return;
+        }
         if let (Some((_, was)), Some((_, met))) = (edge, &mut self.sim.edge) { *met = was.larger(*met * crate::tuning::picks::LOOSE_WEAR); }
         self.noise(l.at.0, l.at.1, crate::tuning::noise::HIT, true);
         l.shard = Some(s);

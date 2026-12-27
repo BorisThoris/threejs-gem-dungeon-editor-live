@@ -710,6 +710,34 @@ pub(crate) fn box_span(a: [f32; 3], v: [f32; 3], (lo, hi): ([f32; 3], [f32; 3]),
     (first < last).then_some((first, last))
 }
 
+/// The first occupied grain along an already clipped line through a lattice.
+pub(crate) fn grain_ray(a: [f32; 3], v: [f32; 3], lo: [i32; 3], hi: [i32; 3], (mut first, last): (f32, f32), holds: impl Fn([i32; 3]) -> bool) -> Option<(f32, [i32; 3])> {
+    let mut g = [0; 3];
+    let mut next = [f32::INFINITY; 3];
+    let step = v.map(|d| if d < 0. { -1 } else { 1 });
+    let crosses = |k: usize, g: i32| {
+        if v[k] == 0. { f32::INFINITY }
+        else { ((g + i32::from(step[k] > 0)) as f32 * GRAIN - a[k]) / v[k] }
+    };
+    for j in 0..3 {
+        let at = (a[j] + v[j] * first) / GRAIN;
+        g[j] = (if v[j] < 0. { at.ceil() as i32 - 1 } else { at.floor() as i32 }).clamp(lo[j], hi[j] - 1);
+        next[j] = crosses(j, g[j]);
+    }
+    // Cross exactly the grains in this line. Entire uncut boxes take no grain walk.
+    loop {
+        let after = next[0].smaller(next[1]).smaller(next[2]);
+        if after > first && holds(g) { return Some((first, g)); }
+        if after >= last { return None; }
+        for j in 0..3 { if next[j] == after {
+            g[j] += step[j];
+            if !(lo[j]..hi[j]).contains(&g[j]) { return None; }
+            next[j] = crosses(j, g[j]);
+        } }
+        first = first.larger(after);
+    }
+}
+
 /// Where a line first comes to standing material within a kept wall tile.
 pub(crate) fn stops_in(f: &Floor, w: &Wall, a: [f32; 3], v: [f32; 3], span: (f32, f32)) -> Option<(f32, usize, usize)> {
     let (x, y) = (w.x * TILE, w.y * TILE);
@@ -720,32 +748,9 @@ pub(crate) fn stops_in(f: &Floor, w: &Wall, a: [f32; 3], v: [f32; 3], span: (f32
         let lo = [x0.larger(x), y0.larger(y), z0];
         let hi = [x1.smaller(x + TILE), y1.smaller(y + TILE), z1];
         let world = |p: [i32; 3]| p.map(|x| x as f32 * GRAIN);
-        let (mut first, last) = box_span(a, v, (world(lo), world(hi)), span)?;
+        let (first, last) = box_span(a, v, (world(lo), world(hi)), span)?;
         if cuts.is_empty() { return Some((first, n, k)); }
-        let mut g = [0; 3];
-        let mut next = [f32::INFINITY; 3];
-        let step = v.map(|d| if d < 0. { -1 } else { 1 });
-        let crosses = |k: usize, g: i32| {
-            if v[k] == 0. { f32::INFINITY }
-            else { ((g + i32::from(step[k] > 0)) as f32 * GRAIN - a[k]) / v[k] }
-        };
-        for j in 0..3 {
-            let at = (a[j] + v[j] * first) / GRAIN;
-            g[j] = (if v[j] < 0. { at.ceil() as i32 - 1 } else { at.floor() as i32 }).clamp(lo[j], hi[j] - 1);
-            next[j] = crosses(j, g[j]);
-        }
-        // Cross exactly the grains in this line. Entire uncut boxes take no grain walk.
-        loop {
-            let after = next[0].smaller(next[1]).smaller(next[2]);
-            if after > first && cuts.binary_search(&g).is_err() { return Some((first, n, k)); }
-            if after >= last { return None; }
-            for j in 0..3 { if next[j] == after {
-                g[j] += step[j];
-                if !(lo[j]..hi[j]).contains(&g[j]) { return None; }
-                next[j] = crosses(j, g[j]);
-            } }
-            first = first.larger(after);
-        }
+        grain_ray(a, v, lo, hi, (first, last), |g| cuts.binary_search(&g).is_err()).map(|(d, _)| (d, n, k))
     }).min_by(|a, b| a.0.against(&b.0))
 }
 

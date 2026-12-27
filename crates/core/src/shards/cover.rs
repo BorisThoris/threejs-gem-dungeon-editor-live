@@ -6,7 +6,7 @@ use gem_matter::same::Alike;
 use crate::map::Floor;
 use crate::state::World;
 use crate::tuning::{EYE_H, rubble::*};
-use gem_matter::V;
+use gem_matter::{Figure, V};
 use super::part;
 
 impl World {
@@ -17,9 +17,13 @@ impl World {
         let len2 = way.dot(way).larger(1e-6);
         self.lost.iter().enumerate().filter_map(|(k, l)| {
             let s = l.shard.as_ref().filter(|s| s.mass >= heavy)?;
-            let mid = V(l.at.0, l.at.1, l.at.2 + self.floor.ground_at(l.at.0, l.at.1));
+            let ground = self.floor.ground_at(l.at.0, l.at.1);
+            let mid = V(l.at.0, l.at.1, l.at.2 + ground);
             let off = mid - a - way * ((mid - a).dot(way) / len2).clamp(0., 1.);
             if off.dot(off) > s.reach * s.reach { return None; }
+            if l.figure == Figure::RoofTile {
+                return l.roof_ray(a - V(0., 0., ground), way, 1.).map(|(d, _)| (k, d));
+            }
             let (from, dir) = (s.turn.back(a - mid), s.turn.back(way));
             s.cuts.of.iter().filter(|c| c.0.0 <= c.1.0).filter_map(|c| {
                 let (mut near, mut far) = (0f32, 1f32);
