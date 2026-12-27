@@ -67,7 +67,7 @@ impl World {
                 let by = (ROOF_BITE * left * stone / crate::masonry::blast_stands(of)).smaller(ROOF_BITE);
                 if beam.is_some() { self.beam_worn(x, y, by); }
                 else if cave.is_some() { self.cave_roof_bitten(i, by); }
-                else { self.bay_worn(i, by); }
+                else if laid.is_none() { self.bay_worn(i, by); }
             }
         }
         self.blast_paving(push, height, stone, nearby);

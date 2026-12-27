@@ -145,7 +145,7 @@ impl World {
         if cave.is_some() { self.cave_roof_bitten(i, (by / crate::masonry::stands(of)).smaller(AT_MOST)); }
         else {
             let cut = laid.is_some() && self.paving_hewn(tx, ty, true, of, by, face);
-            if !self.bay_worn(i, by) && !cut { self.say("Rock, as far up as it goes. A crumb of it comes down."); }
+            if !cut && laid.is_none() && !self.bay_worn(i, by) { self.say("Rock, as far up as it goes. A crumb of it comes down."); }
         }
         if self.digs() > 0. { self.point_wears(of); }
         self.struck_stuff(of, tx, ty, h - 0.05, damage);

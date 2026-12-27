@@ -776,6 +776,24 @@ impl Floor {
         self.yard_cut_through(x, y, tile).then(|| self.yard_material(x, y, self.bare_at(x, y) - gem_matter::GRAIN / 2.))
     }
 
+    /// A plate can span across either axis. The weakest cross-section limits each span.
+    fn cap_section(&self, x: i32, y: i32) -> u32 {
+        const SIDE: usize = TILE as usize;
+        let Some(grains) = self.roof_grains(x, y) else { return 0 };
+        let mut thickness = [0u32; SIDE * SIDE];
+        for layer in grains.chunks_exact(thickness.len()) {
+            for (thick, held) in thickness.iter_mut().zip(layer) { *thick += held.is_some() as u32; }
+        }
+        let mut widths = [[0u32; SIDE]; 2];
+        for (i, high) in thickness.into_iter().enumerate() {
+            // At a given width and material, bending capacity scales with thickness squared.
+            let section = high * high;
+            widths[0][i % SIDE] += section;
+            widths[1][i / SIDE] += section;
+        }
+        widths.map(|axis| axis.into_iter().min().unwrap_or_default()).into_iter().max().unwrap_or_default()
+    }
+
     /// The slabs and whatever bears them over a tile, each whole.
     pub fn overhead(&self, x: i32, y: i32) -> Vec<Bed> { self.laid(x, y, true).map_or(vec![], |l| l.beds(x, y)) }
     /// What one sees of a tile's floor, grain by grain, row by row; empty where it was not laid.
@@ -803,13 +821,16 @@ impl crate::World {
         }
         let settles = crate::crumbs::settles_as(hit.of).is_some();
         if !settles && !gem_matter::bank::fibrous(hit.of) || self.splinter_room() == 0 { return false; }
+        if self.floor.walls.roof_grain_cut(hit.tile).binary_search(&hit.grain).is_ok() { return false; }
+        let tile = (hit.tile as i32 % self.floor.w, hit.tile as i32 / self.floor.w);
+        let before = self.floor.cap_section(tile.0, tile.1);
         if !self.floor.walls.roof_grain_remove(hit.tile, hit.grain) { return false; }
         let (u, v) = self.home(x, y, z - self.floor.ground_at(x, y), self.within(x, y));
         let launch = z - self.floor.ground_at(u, v);
         let chip = Grain::chip((u, v, launch.larger(GRAIN * 0.5)), Mind::Fly, (way.0, way.1, way.2),
             hit.of, hit.of.rgb().unwrap_or([112, 99, 83]));
         self.free(if settles { chip.rubble() } else { chip.splinter() });
-        self.bay_worn(hit.tile, GRAIN * GRAIN);
+        self.cap_weakened(hit.tile, before, self.floor.cap_section(tile.0, tile.1));
         self.sim.dirty = true;
         true
     }
@@ -885,7 +906,9 @@ impl crate::World {
             }
         } }
         if removed.iter().all(|&n| n == 0) { return false; }
+        let before = self.floor.cap_section(x, y);
         self.floor.walls.roof_top_keeps(tile, cuts);
+        self.cap_weakened(tile, before, self.floor.cap_section(x, y));
         self.sim.dirty = true;
         for (of, count) in Stuff::ALL.into_iter().zip(removed).filter(|(_, n)| *n > 0) {
             self.paving_spoil(x as f32 + 0.5, y as f32 + 0.5, true, of, count, way);
@@ -959,7 +982,9 @@ impl crate::World {
                 self.sim.dirty = true;
                 for (n, spare) in removed.iter_mut().zip(left) { *n += spare; }
             } else {
+                let before = if roof { self.floor.cap_section(x, y) } else { 0 };
                 self.floor.walls.paving_keeps(i, roof, cuts);
+                if before > 0 { self.cap_weakened(i, before, self.floor.cap_section(x, y)); }
             }
             if !roof { self.flow_wake_paving(x, y); }
         }

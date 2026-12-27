@@ -326,6 +326,17 @@ impl World {
         if let Some(b) = f.bays.iter_mut().find(|b| b.tile == tile && !b.gone) { b.shaken = (b.shaken + by).smaller(SHAKEN_MOST); f.still = false; }
     }
 
+    /// The remaining laid cap determines how much the existing bay can carry.
+    pub(crate) fn cap_weakened(&mut self, tile: usize, before: u32, after: u32) {
+        if after >= before { return; }
+        let Some(k) = self.frame_at(tile) else { return };
+        let f = &mut self.building.frames[k];
+        if let Some(b) = f.bays.iter_mut().find(|b| b.tile == tile && !b.gone) {
+            b.bears = ((i64::from(b.bears) * i64::from(after)) / i64::from(before)).max(1) as i32;
+            f.still = false;
+        }
+    }
+
     /// So much has been picked out of the bay over a tile: it bears less from now on. Says whether there is one that could give.
     pub(crate) fn bay_worn(&mut self, tile: usize, by: f32) -> bool {
         if !self.building.rests.iter().any(|q| q.load == Load::Roof) { return false; }
@@ -469,6 +480,82 @@ impl Floor {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn grain_cuts_weaken_the_laid_dungeon_roof_above_them() {
+        use crate::paving::TILE;
+
+        let mut w = World::lab_on(Floor::generate(0, 1, Options::default()));
+        let (x, y) = (66, 11);
+        let tile = (y * w.floor.w + x) as usize;
+        assert!(w.floor.room_at[tile] >= 0 && !w.floor.overhead(x, y).is_empty());
+        let roof = w.floor.ceil[tile];
+        let frame = w.frame_at(tile).expect("a room under its generated roof");
+        let bears = |w: &World| w.building.frames[frame].bays.iter().find(|b| b.tile == tile).unwrap().bears;
+        let intact = bears(&w);
+
+        let mut splinters = w.splinter_room();
+        let removed = w.cut_paving((x, y), true, |u, v, _| {
+            if u == x * TILE + TILE / 2 || v == y * TILE + TILE / 2 { 3 } else { 0 }
+        }, &mut splinters).into_iter().sum::<i32>();
+        assert!(removed > TILE, "the cut removes a strip in both directions");
+        assert!(bears(&w) < intact, "the frame reads the cross-section removed from its cap");
+        assert_eq!(w.floor.ceil[tile], roof, "the damaged bay is still there until it settles");
+        assert!(!w.building.frames[frame].still);
+        let back = World::resume(&w.save_exact()).expect("the weakened roof saves");
+        assert_eq!(bears(&back), bears(&w));
+        assert_eq!(back.floor.roof_grains(x, y), w.floor.roof_grains(x, y));
+    }
+
+    #[test]
+    fn a_thrown_bomb_weakens_a_generated_cap_and_the_roof_keeps_falling_after_reload() {
+        use crate::Item;
+
+        let mut w = World::lab_on(Floor::generate(0, 1, Options::default()));
+        let tile = w.floor.idx(66.5, 11.5);
+        let roof = w.floor.ceil[tile];
+        let frame = w.frame_at(tile).expect("a laid dungeon roof");
+        let bears = |w: &World| w.building.frames[frame].bays.iter().find(|b| b.tile == tile).unwrap().bears;
+        let intact = bears(&w);
+
+        w.mobs.clear();
+        w.player.safe_until = f32::MAX;
+        w.lab_stand(66.5, 12.);
+        w.player.put_in(Item::Bomb);
+        let slot = w.player.find(Item::Bomb).unwrap() as u8 + 1;
+        w.step(&Input { aim: Some(-std::f32::consts::FRAC_PI_2), pitch: -1.2, slot, toss: true, toss_force: 1, ..Input::default() });
+        let bomb = w.floor.things.iter().find(|t| crate::tossing::thrown_bomb(t) && t.on && !t.gone).expect("a real armed bomb");
+        assert!(w.goes(bomb.id) && w.player.find(Item::Bomb).is_none());
+        w.lab_stand(66.5, 14.5);
+        let mut burst = false;
+        for _ in 0..200 {
+            w.events.clear();
+            w.step(&Input::default());
+            if w.events.iter().any(|e| e.kind == Ev::Boom && w.floor.idx(e.x, e.y) == tile) { burst = true; break; }
+        }
+        assert!(burst, "the live fuse must go off under the chosen cap");
+        assert!(!w.floor.walls.paving_cut(tile, true).is_empty());
+        assert!(bears(&w) < intact);
+        assert_eq!(w.floor.ceil[tile], roof);
+        let mut back = World::resume(&w.save_exact()).expect("the blast-weakened frame saves");
+        assert_eq!(bears(&back), bears(&w));
+
+        let room = w.floor.room_at[tile];
+        let outcome = |w: &mut World| {
+            let mut heard = false;
+            for _ in 0..480 {
+                w.events.clear();
+                w.step(&Input::default());
+                heard |= w.events.iter().any(|e| e.kind == Ev::RoofFall);
+            }
+            assert!(heard, "the thrown bomb made part of the room collapse");
+            w.audit().unwrap();
+            w.building.fallen.iter().copied().filter(|&i| w.floor.room_at[i] == room).collect::<Vec<_>>()
+        };
+        let fallen = outcome(&mut w);
+        assert!(!fallen.is_empty());
+        assert_eq!(fallen, outcome(&mut back));
+    }
 
     #[test]
     fn fallen_roofs_keep_their_own_grains_and_cuts() {
