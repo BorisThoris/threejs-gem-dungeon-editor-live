@@ -454,6 +454,8 @@ impl Floor {
     fn bares(&mut self, i: usize) { if !self.bare.iter().any(|b| b.0 == i) { self.bare.push((i, self.ceil[i])); } }
     /// How high the roof was over a tile that has lost it.
     pub fn roof_was(&self, i: usize) -> f32 { self.bare.iter().find(|b| b.0 == i).map_or(self.ceil[i], |b| b.1) }
+    /// The built cap has come away from this tile.
+    pub(crate) fn roof_bare(&self, i: usize) -> bool { self.bare.iter().any(|b| b.0 == i) }
 }
 
 #[cfg(test)]

@@ -98,8 +98,7 @@ impl World {
         let Some(f) = self.shaft_floor(under) else { return };
         if !(2..=FLOORS).contains(&f.depth) || tile >= f.tiles.len() { return; }
         let q = (tile as i32 % f.w, tile as i32 / f.w);
-        if !f.wild(q.0, q.1) || !f.beds.open(q.0, q.1) || !f.beds.over(q.0, q.1).is_empty()
-            || f.roof_holes.binary_search(&tile).is_ok() { return; }
+        if !f.bed_roof(tile) || !f.beds.open(q.0, q.1) || !f.beds.over(q.0, q.1).is_empty() { return; }
         let over = PlaceId::of(f.depth - 1, self.cycle);
         let (a, b) = (self.links().lie(over), self.links().lie(under));
         let o = b.over(q.0, q.1);

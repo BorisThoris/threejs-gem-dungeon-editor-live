@@ -31,11 +31,11 @@ fn up(z: i32) -> f32 { z as f32 / TILE as f32 }
 
 #[derive(Default)]
 pub struct Beds { pub slabs: Vec<Slab>, /// What lies loose on the floor, which goes to the card with it, and all of that together.
-    loose: Vec<Slab>, all: Vec<Slab>, key: (Option<Which>, u32), moved: bool }
+    loose: Vec<Slab>, all: Vec<Slab>, key: (Option<Which>, u32, usize), moved: bool }
 impl Beds {
     /// Whether they are other slabs than before.
     pub fn follow(&mut self, f: &Floor, biomes: &[u8]) -> bool {
-        let (b, key) = (&f.beds, (Some(f.which()), f.beds.rev));
+        let (b, key) = (&f.beds, (Some(f.which()), f.beds.rev, f.opened.len()));
         let moves = !b.lumps.is_empty();
         if key == self.key && !moves && !self.moved { return false; }
         (self.key, self.moved) = (key, moves);
@@ -48,7 +48,7 @@ impl Beds {
             // Under another place's floor, or a cave: that is stone, and nothing of it is loose.
             if !b.sky(x, y) { dress(&mut s, Ground::Granite); }
             if let Some(o) = over.first() { dress(&mut s, o.of); }
-            self.slabs.push(s);
+            if !f.roof_hole(i) { self.slabs.push(s); }
             for (k, (dx, dy)) in [(-1, 0), (0, -1), (1, 0), (0, 1)].into_iter().enumerate() {
                 let (a, c) = (x + dx, y + dy);
                 let mut face = |from: i32, to: i32, of: Option<Ground>| {
@@ -95,6 +95,24 @@ impl Beds {
 mod tests {
     use super::*;
     use gem_core::World;
+
+    #[test]
+    fn a_shaft_has_no_ceiling_card_over_the_lower_mouth() {
+        let mut w = World::lab_two(5);
+        let hole = w.links().holes[0];
+        let (x, y) = w.links().lie(hole.under).under(hole.x, hole.y);
+        w.place_within(hole.under, |w| {
+            let mut b = Beds::default();
+            let above = (x, y - 1);
+            w.floor.ground_over((x, above.1, x + 1, y + 1), &[(Ground::Slate, TILE)], None);
+            w.lab_unroof(x, above.1, x + 1, y + 1);
+            assert!(w.floor.roof_hole(w.floor.idx(x as f32 + 0.5, y as f32 + 0.5)));
+            assert!(w.floor.beds.open(x, y) && w.floor.beds.open(above.0, above.1));
+            assert!(b.follow(&w.floor, &[]));
+            let ceilings = b.slabs.iter().filter(|s| s.meta[0] == CEILING).map(|s| (s.pos[0] as i32, s.pos[1] as i32)).collect::<Vec<_>>();
+            assert_eq!(ceilings, vec![above]);
+        }).expect("the room below is awake");
+    }
 
     #[test]
     fn the_edge_of_a_hole_shows_the_layers_over_the_room() {

@@ -639,6 +639,15 @@ impl Country<'_> {
     }
 }
 
+impl Floor {
+    /// The ceiling is exposed geology, either originally or after its built cap fell.
+    pub(crate) fn bed_roof(&self, tile: usize) -> bool {
+        let (x, y) = (tile as i32 % self.w, tile as i32 / self.w);
+        !self.is_land() && !self.shut(x, y) && !self.roof_hole(tile) && !self.shaft_lined(tile)
+            && (self.wild(x, y) || self.roof_bare(tile) && self.beds.open(x, y))
+    }
+}
+
 impl World {
     pub(crate) fn surface_lowered(&mut self, tile: (i32, i32), before: f32, after: f32) {
         let top = crate::lie::cell(after);
@@ -713,8 +722,7 @@ impl World {
     /// The first bed taking an overhead strike in a cave.
     pub(crate) fn cave_roof_stuff(&mut self, tile: usize, nearby: NearbyFloors<'_>) -> Option<Stuff> {
         let (x, y) = (tile as i32 % self.floor.w, tile as i32 / self.floor.w);
-        if !self.floor.wild(x, y) || self.floor.ceil[tile] >= crate::land::SKY
-            || self.floor.roof_holes.binary_search(&tile).is_ok() || self.floor.shaft_lined(tile)
+        if !self.floor.bed_roof(tile) || self.floor.ceil[tile] >= crate::land::SKY
             || !self.breaks() && crate::picks::shuts(&self.floor, tile)
         { return None; }
         self.ground_learnt(tile, nearby);
@@ -983,6 +991,64 @@ impl World {
             self.building.falls.push(f);
         } }
     }
+}
+
+#[test]
+fn a_pick_and_a_blast_cut_the_rock_after_a_generated_cap_falls() {
+    let mut w = World::lab_beneath(133, Ground::Sand);
+    let (x, y) = (w.player.x, w.player.y - 3.);
+    let tile = w.floor.idx(x, y);
+    let cap = w.floor.ceil[tile];
+    assert!(w.floor.paving_stuff(x, y, true).is_some());
+    w.lab_unroof(x as i32, y as i32, x as i32 + 1, y as i32 + 1);
+    let under = w.floor.ceil[tile];
+    assert!(under > cap && w.floor.paving_stuff(x, y, true).is_none());
+    assert!(w.floor.stands_at([x, y, (cap + under) / 2.]).is_none());
+    let (x, y) = [0.35, 0.5, 0.65, 0.8].into_iter().flat_map(|u| {
+        [0.25, 0.5, 0.75].into_iter().map(move |v| (x.floor() + u, y.floor() + v))
+    }).find(|&(x, y)| w.beam_over(x, y).is_none()).expect("exposed sand between the remaining beams");
+    let point = [x, y, under + gem_matter::GRAIN / 4.];
+    assert_eq!(w.floor.stands_at(point).unwrap().0.of, Ground::Sand.row().stuff);
+    let stays = w.floor.beds.stays(Ground::Sand);
+    w.lab_stand(x - 0.15, y);
+    w.lab_pick();
+    // Swing from close beneath the raised underside, as when jumping up to it.
+    w.player.z = under - crate::tuning::EYE_H + 0.1 - 0.8;
+    w.player.pz = w.player.z;
+    w.player.face = 0.;
+    w.sim.pitch = ((under - w.player.z - crate::tuning::EYE_H + 0.1) / 0.125).arctangent();
+    assert!(w.roof_hewn(12, 2.), "the pick reaches the exposed roof");
+    assert!(w.floor.ceil[tile] > under && w.floor.beds.stays(Ground::Sand) < stays,
+        "the pick cuts sand at ({x}, {y}), ceiling {under} → {}: {}", w.floor.ceil[tile], w.notice);
+    assert!(w.floor.stands_at(point).is_none());
+    assert!(!w.floor.roof_hole(tile));
+
+    let mut w = World::resume(&w.save_exact()).unwrap();
+    let under = w.floor.ceil[tile];
+    let push = w.shove(x, y, crate::tuning::BOMB_RADIUS);
+    w.blast_terrain(&push, under - 0.1, Default::default());
+    assert!(w.floor.ceil[tile] > under, "the blast also reaches the exposed bed");
+    let (out, accounted) = w.floor.beds.books(Ground::Sand);
+    assert!(out > 0);
+    assert_eq!(out, accounted);
+}
+
+#[test]
+fn a_volume_query_keeps_two_thin_roof_beds_in_one_survey_cell() {
+    let mut w = World::lab_beds(5, &[(Ground::Slate, 1), (Ground::Clay, 1)], None);
+    let (x, y) = (9.5, 6.5);
+    let tile = w.floor.idx(x, y);
+    w.lab_unroof(9, 6, 10, 7);
+    let under = w.floor.ceil[tile];
+    let grain = 1. / TILE as f32;
+    let volumes = w.floor.stands_in([x, y, under - 3. * grain], [x + 0.1, y + 0.1, under + 2. * grain], true);
+    for (depth, of) in [(0., Ground::Slate), (1., Ground::Clay)] {
+        let stuff = of.row().stuff;
+        let at = [x, y, under + (depth + 0.5) * grain];
+        assert_eq!(w.floor.stands_at(at).unwrap().0.of, stuff);
+        assert!(volumes.pieces.iter().any(|b| b.of == stuff && b.holds(at) && b.to[2] - b.from[2] == grain));
+    }
+    assert!(w.floor.stands_at([x, y, under + 2.5 * grain]).is_some(), "unlinked backing remains occupied");
 }
 
 #[test]

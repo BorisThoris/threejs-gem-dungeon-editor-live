@@ -737,6 +737,7 @@ impl Floor {
     pub(crate) fn paving_stuff(&self, x: f32, y: f32, roof: bool) -> Option<Stuff> {
         let (u, v) = ((x * TILE as f32).floor() as i32, (y * TILE as f32).floor() as i32);
         let (i, j) = (u.div_euclid(TILE), v.div_euclid(TILE));
+        if roof && self.inside(i, j) && self.roof_bare((j * self.w + i) as usize) { return None; }
         self.laid(i, j, roof)?.beds(i, j).into_iter()
             .find(|b| !b.beam && b.still != Still::Gone && b.holds(u, v)).map(|b| b.of)
     }

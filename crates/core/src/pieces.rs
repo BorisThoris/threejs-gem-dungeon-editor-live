@@ -148,7 +148,7 @@ impl<'a> Paver<'a> {
         let f = self.f;
         if !f.inside(x, y) || !f.tiles[(y * f.w + x) as usize].open() { return vec![]; }
         let i = (y * f.w + x) as usize;
-        if roof && f.is_land() && (f.ceil[i] >= crate::land::SKY || f.ceil[i] != f.roof_was(i)) { return vec![]; }
+        if roof && (f.roof_bare(i) || f.is_land() && f.ceil[i] >= crate::land::SKY) { return vec![]; }
         // The surface flight is laid stone by stone at each tread's physical height.
         let steps = if roof { None } else { f.steps_in(i) };
         if steps.is_some() && !f.is_land() { return vec![]; }
@@ -363,9 +363,10 @@ impl Floor {
         let [a, b, c] = p.map(|v| (v * CELLS as f32).floor() as i32);
         let from = [a, b, c].map(|v| v as f32 / CELLS as f32);
         let to = [a, b, c].map(|v| (v + 1) as f32 / CELLS as f32);
-        let cube = |layer: u32, lo: f32, hi: f32| {
+        let cube = |layer: u32, lo: f32, hi: f32, exposed: Option<Stuff>| {
             let backing = layer == BELOW && i.is_some_and(|i| self.yard_backing(i));
-            let of = if backing { self.yard_material(p[0], p[1], p[2]) }
+            let of = if let Some(of) = exposed { of }
+            else if backing { self.yard_material(p[0], p[1], p[2]) }
             else if let Some((i, soil)) = i.and_then(|i| self.soil.get(i).map(|&s| (i, s)))
                 .filter(|&(_, soil)| layer == BELOW && self.is_country() && !matches!(soil, crate::land::Soil::Rock | crate::land::Soil::Built))
             {
@@ -375,24 +376,39 @@ impl Floor {
             } else { self.rock_at(p[0], p[1], p[2]) };
             let earth = matches!(of, Stuff::Earth | Stuff::Sand | Stuff::Clay | Stuff::Gravel);
             let kind = if earth { Kind::Earth } else { Kind::Rock };
-            Some(piece(Id::new(a, b, layer, c as u32 & 0xf_ffff), kind, of, [from[0], from[1], from[2].larger(lo)], [to[0], to[1], to[2].smaller(hi)]))
+            let bottom = from[2].larger(lo);
+            // More than one bed can fit inside a survey cell.
+            let id = if exposed.is_some() { (bottom * crate::beds::TILE as f32).round() as i32 } else { c };
+            Some(piece(Id::new(a, b, layer, id as u32 & 0xf_ffff), kind, of, [from[0], from[1], bottom], [to[0], to[1], to[2].smaller(hi)]))
         };
-        let Some(i) = i else { return if self.is_land() { None } else { cube(OUTSIDE, f32::MIN, f32::MAX) } };
+        let Some(i) = i else { return if self.is_land() { None } else { cube(OUTSIDE, f32::MIN, f32::MAX, None) } };
         if self.tiles[i].open() {
             let ground = if let Some(c) = slope {
                 crest(c, [from[0] - x as f32, from[1] - y as f32], [to[0] - x as f32, to[1] - y as f32])
             } else if self.steps_in(i).is_some() { self.bare_at(p[0], p[1]) } else { self.bed(i) };
             if p[2] < ground {
                 return if self.floor_holes.binary_search(&i).is_err() {
-                    cube(BELOW, f32::MIN, ground).map(|p| Piece { slope, ..p })
+                    cube(BELOW, f32::MIN, ground, None).map(|p| Piece { slope, ..p })
                 } else { None };
             }
             let (roof, top) = (self.ceil[i], if self.is_land() { self.over.get(i).copied().unwrap_or(0.) } else { f32::MAX });
-            return if p[2] >= roof && p[2] < top && self.roof_holes.binary_search(&i).is_err() { cube(ABOVE, roof, top) } else { None };
+            if p[2] < roof || p[2] >= top || self.roof_hole(i) { return None; }
+            if self.beds.open(x, y) {
+                let high = |z| z as f32 / crate::beds::TILE as f32;
+                let beds = self.beds.over(x, y);
+                if let Some(bed) = beds.iter().find(|b| p[2] >= high(b.lo) && p[2] < high(b.hi)) {
+                    return cube(ABOVE, high(bed.lo), high(bed.hi), Some(bed.of.row().stuff));
+                }
+                // Exhausting the surveyed bed does not prove a linked opening.
+                let backing = beds.last().map_or(roof, |b| high(b.hi));
+                if p[2] >= backing { return cube(ABOVE, backing, top, Some(self.rock_at(p[0], p[1], p[2]))); }
+                return None;
+            }
+            return cube(ABOVE, roof, top, None);
         }
         // As high as a wall in the open is, and no end to it down here.
         let top = if !self.is_land() { f32::MAX } else if self.tiles[i] == crate::map::Tile::Void && self.is_country() { self.bed(i) } else { self.ceil[i] };
-        if p[2] < top { cube(INSIDE, f32::MIN, top) } else { None }
+        if p[2] < top { cube(INSIDE, f32::MIN, top, None) } else { None }
     }
     /// From how high to how high a tile is built of pieces, whether they are there or not.
     pub fn built_in(&self, x: i32, y: i32) -> Option<(f32, f32)> {
@@ -516,6 +532,7 @@ impl Floor {
             let (under, over) = own.iter().fold((f32::MAX, f32::MIN), |a, q| if q.id.layer() == FLAG { (a.0.smaller(q.from[2]), a.1) } else { (a.0, a.1.larger(q.to[2])) });
             let built = self.built_in(x, y);
             let slope = self.ground_slope(x, y);
+            let bed_roof = self.beds.open(x, y).then(|| self.ceil[(y * self.w + x) as usize]);
             let cells = |k: usize, t: i32| (t * CELLS).larger((from[k] * CELLS as f32).floor() as i32)..((t + 1) * CELLS).smaller((to[k] * CELLS as f32).ceil() as i32);
             for b in cells(1, y) { for a in cells(0, x) {
                 let mut z = from[2];
@@ -524,11 +541,11 @@ impl Floor {
                     match self.mass([(a as f32 + 0.5) / CELLS as f32, (b as f32 + 0.5) / CELLS as f32, z], slope) {
                         Some(mut q) => {
                             if let Some((lo, hi)) = built { if q.from[2] < lo { q.to[2] = q.to[2].smaller(lo); } else { q.from[2] = q.from[2].larger(hi); } }
-                            z = q.to[2].larger(z + 0.01);
+                            z = if q.to[2] > z { q.to[2] } else { z + 0.01 };
                             match q.id.layer() { BELOW => q.to[2] = q.to[2].smaller(under), ABOVE => q.from[2] = q.from[2].larger(over), _ => {} }
                             if q.reaches(from, to) && laid.insert(q.id) { all.pieces.push(q); }
                         }
-                        None => z += 0.125,
+                        None => z = bed_roof.filter(|&h| h > z && h < z + 0.125).unwrap_or(z + 0.125),
                     }
                 }
             } }

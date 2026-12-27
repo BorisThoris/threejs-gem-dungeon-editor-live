@@ -119,16 +119,16 @@ impl World {
         // Along the line until it is over the ceiling there, or in a wall.
         let Some((far, tx, ty)) = (0..).map(|k| k as f32 * 0.05).take_while(|d| *d < reach).map(|d| (d, x + face.cosine() * d, y + face.sine() * d)).take_while(|p| self.floor.tile(p.1, p.2).open()).find(|p| eye + up * p.0 >= self.floor.ceil_at(p.1, p.2)) else { return false };
         let i = self.floor.idx(tx, ty);
-        let (top, open) = (self.floor.ceil_at(tx, ty), self.floor.ceil[i] >= crate::land::SKY || self.building.fallen.contains(&i));
+        let (top, open) = (self.floor.ceil_at(tx, ty), self.floor.ceil[i] >= crate::land::SKY || self.floor.roof_hole(i)
+            || self.floor.roof_bare(i) && !self.floor.bed_roof(i));
         if open { return false; }
         if top - eye > OVERHEAD || (top - eye).hypotenuse(far) > reach + OVERHEAD / 2. { if up > 1.5 { self.say("The roof is out of reach."); } return false; }
         // What hangs under the slabs is met first.
         let beam = self.beam_over(tx, ty).map(|b| b.0);
         let laid = beam.or_else(|| self.floor.paving_stuff(tx, ty, true));
-        let surface = laid.unwrap_or_else(|| self.floor.rock_at(tx, ty, top + gem_matter::GRAIN / 2.));
-        if self.surface_bite(surface) <= 0. { return false; }
         let cave = if laid.is_none() { self.cave_roof_stuff(i, Default::default()) } else { None };
-        let of = cave.unwrap_or(surface);
+        if cave.is_none() && self.floor.roof_bare(i) && laid.is_none() { return false; }
+        let of = laid.or(cave).unwrap_or_else(|| self.floor.rock_at(tx, ty, top + gem_matter::GRAIN / 2.));
         let by = damage as f32 * self.surface_bite(of) * ROOF;
         if by <= 0. { return false; }
         let h = top - self.floor.ground[i];
