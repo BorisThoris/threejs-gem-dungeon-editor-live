@@ -377,6 +377,7 @@ impl World {
         let who = which(m.kind)?;
         let (p, r) = (&PEOPLE[who], self.home.folk[who]);
         let name = if r.met { p.name } else { p.looks };
+        let supplies = r.met && self.bram_takes_supplies(m);
         let patches = r.met && r.sore == 0 && !matches!(m.mode, Mode::Down | Mode::Sleep | Mode::Flee | Mode::Stagger)
             && self.patches_coats_here(m, p);
         if patches && self.player.motion.bend >= 0.5 && let Some(patch) = crate::coat_repair::Patch::offer(&self.player) {
@@ -393,6 +394,7 @@ impl World {
             }
             _ => {
                 if r.met && let Some(survey) = self.ilse_survey_offer(m) { return Some(survey); }
+                if supplies && self.player.motion.bend >= 0.5 { return Some(self.bram_supplies_offer()); }
                 if patches && let Some(weave) = self.reed_weave_line() { return Some(weave); }
                 if r.met && let Some(job) = self.coat_job(m, p) {
                     job.words(&self.player)
@@ -410,6 +412,7 @@ impl World {
         if patches && self.player.motion.bend < 0.5 && crate::coat_repair::Patch::damaged(&self.player) {
             offer.0.push_str("\nCrouch to ask about patches.");
         }
+        if supplies && offer.1 { offer.0.push_str("\nCrouch to ask about road supplies."); }
         Some(offer)
     }
     /// Use, with them in front of you.
@@ -427,6 +430,7 @@ impl World {
             return self.folk_says(id, p.hello, p.hello);
         }
         if self.ilse_survey_offer(m).is_some() { return self.orders_from_ilse(who); }
+        if self.player.motion.bend >= 0.5 && self.bram_takes_supplies(m) { return self.trade_road_supplies(); }
         if self.patches_coats_here(m, p) && self.reed_weave_line().is_some() { return self.weave_reed_mantle(who); }
         if self.player.motion.bend >= 0.5 && self.patches_coats_here(m, p)
             && let Some(patch) = crate::coat_repair::Patch::offer(&self.player) {

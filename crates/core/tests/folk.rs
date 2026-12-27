@@ -447,12 +447,21 @@ fn bram_pays_once_for_each_gathered_delivery_and_switches_materials() {
     w.sky.fix(Some(fair));
     let stock = |w: &World, stuff| w.player.craft.store.of(stuff);
     let at_bram = |w: &mut World| { before(w, MobKind::Lamplighter); w.lab_stand(w.player.x, w.player.y); };
+    let crouch = |w: &mut World| {
+        w.step(&Input { aim: Some(w.player.face), low: true, ..Default::default() });
+        idle(w, 24);
+    };
     let command = |w: &mut World, id| { w.step(&Input { aim: Some(w.player.face), bench: id, ..Default::default() }); };
     let row = |w: &World, id| w.bench_choices().into_iter().find(|r| r.0 == id).unwrap();
     let leave_bram = |w: &mut World| { w.lab_stand(land::START.0, land::START.1); w.player.face = 0.; };
     let seconds = |w: &World| w.road_supplies_note(false).unwrap().split(" s of work left").next().unwrap().to_string();
 
     at_bram(&mut w);
+    assert!(ask(&mut w).contains("Bram"), "{}", w.notice);
+    assert!(w.prompt.as_ref().is_some_and(|p| p.text.contains("Crouch to ask about road supplies")), "{:?}", w.prompt);
+    crouch(&mut w);
+    assert!(w.prompt.as_ref().is_some_and(|p| !p.ok && p.text.contains("Bring 48 more wood")), "{:?}", w.prompt);
+    ask(&mut w);
     assert!(!row(&w, DELIVER_SUPPLIES).4);
     command(&mut w, DELIVER_SUPPLIES);
     assert_eq!(stock(&w, Stuff::Wood), 0);
@@ -472,8 +481,15 @@ fn bram_pays_once_for_each_gathered_delivery_and_switches_materials() {
     command(&mut rattle, DELIVER_SUPPLIES);
     assert_eq!(stock(&rattle, Stuff::Wood), wood - RATTLE_WOOD);
     assert!(!row(&rattle, DELIVER_SUPPLIES).4 && rattle.road_supplies_note(false).is_none());
+    crouch(&mut rattle);
+    assert!(rattle.prompt.as_ref().is_some_and(|p| !p.text.contains("Deliver wood for the road")), "{:?}", rattle.prompt);
     rattle.finish_ahead();
-    command(&mut w, DELIVER_SUPPLIES);
+    ask(&mut w);
+    assert_eq!(stock(&w, Stuff::Wood), wood, "standing Use is still ordinary conversation");
+    crouch(&mut w);
+    assert!(w.prompt.as_ref().is_some_and(|p| p.ok && p.text.contains("Deliver wood for the road")), "{:?}", w.prompt);
+    assert!(ask(&mut w).contains("Bram takes 48 wood"), "{}", w.notice);
+    assert!(w.prompt.as_ref().is_some_and(|p| !p.ok && p.text.contains("Bram is sorting your payment")), "{:?}", w.prompt);
     command(&mut w, DELIVER_SUPPLIES);
     command(&mut w, RESERVE + 1);
     command(&mut w, COLLECT + 1);
@@ -506,6 +522,9 @@ fn bram_pays_once_for_each_gathered_delivery_and_switches_materials() {
     assert!(row(&w, COLLECT_SUPPLIES).4, "{:?}", row(&w, COLLECT_SUPPLIES));
     let mut full = w.clone();
     full.lab_store(Stuff::Iron, STORE_HOLDS);
+    crouch(&mut full);
+    assert!(full.prompt.as_ref().is_some_and(|p| !p.ok && p.text.contains("Make room for 6 iron")), "{:?}", full.prompt);
+    ask(&mut full);
     command(&mut full, COLLECT_SUPPLIES);
     assert_eq!(stock(&full, Stuff::Iron), STORE_HOLDS);
     assert!(full.road_supplies_note(false).unwrap().contains("Make room"));
@@ -545,6 +564,9 @@ fn bram_pays_once_for_each_gathered_delivery_and_switches_materials() {
     leave_bram(&mut w);
     idle(&mut w, WORK_TICKS as usize + 8);
     at_bram(&mut w);
+    crouch(&mut w);
+    assert!(w.prompt.as_ref().is_some_and(|p| p.ok && p.text.contains("Collect 6 iron from Bram")), "{:?}", w.prompt);
+    assert!(ask(&mut w).contains("Bram gives you 6 iron"), "{}", w.notice);
     command(&mut w, COLLECT_SUPPLIES);
     assert_eq!(stock(&w, Stuff::Iron), 2 * SUPPLY_IRON);
     assert!(w.road_supplies_note(true).unwrap().contains(&format!("{SUPPLY_WOOD} wood")));

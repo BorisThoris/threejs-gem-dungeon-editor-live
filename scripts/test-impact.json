@@ -60,7 +60,7 @@
     "checks": ["folk/the_ether_plane_returns_the_dead_then_their_anger_wears_off", "folk/a_trip_underground_cannot_skip_the_courtyards_wait"]
   },
   "specialist-orders": {
-    "paths": ["crates/core/src/village_jobs.rs", "crates/core/src/village_jobs/supplies.rs", "crates/ui/src/village.rs"],
+    "paths": ["crates/core/src/folk.rs", "crates/core/src/village_jobs.rs", "crates/core/src/village_jobs/supplies.rs", "crates/ui/src/village.rs"],
     "checks": ["folk/specialists_keep_paid_work_and_hand_out_one_item_per_order", "folk/bram_pays_once_for_each_gathered_delivery_and_switches_materials", "folk/old_saves_and_strange_ones_load"]
   },
   "kitchen-garden": {

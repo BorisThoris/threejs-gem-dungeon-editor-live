@@ -1,7 +1,7 @@
 //! Bram turns supplies for the road into spare iron fittings. His work station holds one order at a time.
 
 use crate::tuning::village_jobs::{SUPPLY_IRON, SUPPLY_LEAF, SUPPLY_WOOD, WORK_TICKS};
-use crate::{Ev, World};
+use crate::{Ev, Mob, World, folk::PEOPLE};
 use gem_matter::Stuff;
 
 pub const DELIVER_SUPPLIES: u8 = 123;
@@ -64,6 +64,21 @@ impl World {
         (id, "Specialist work", name, note, ok)
     }
 
+    pub(crate) fn bram_takes_supplies(&self, m: &Mob) -> bool {
+        m.kind == PEOPLE[BRAM].kind
+            && (self.jobs.supplies.active() || self.jobs.orders[BRAM].left.is_none())
+            && self.at_village_job(BRAM).is_ok()
+    }
+
+    pub(crate) fn bram_supplies_offer(&self) -> (String, bool) {
+        let (_, _, title, note, ok) = self.supply_choice();
+        (format!("{title}\n{note}"), ok)
+    }
+
+    pub(crate) fn trade_road_supplies(&mut self) {
+        self.work_supplies(self.jobs.supplies.active());
+    }
+
     pub fn road_supplies_note(&self, show_offer: bool) -> Option<String> {
         if !self.village_jobs_here() || !show_offer && !self.jobs.supplies.active() { return None; }
         let (stuff, price) = self.jobs.supplies.quote();
@@ -72,9 +87,9 @@ impl World {
         Some(match order.left {
             Some(_) if !self.jobs.supplies.active() => "Clear Bram’s Rattle order to deliver supplies for the road.".into(),
             Some(0) if self.player.craft.store.room(Stuff::Iron) < SUPPLY_IRON => format!("Builder payment ready. Make room for {SUPPLY_IRON} iron."),
-            Some(0) => format!("Collect {SUPPLY_IRON} iron at Bram’s station through Specialists."),
+            Some(0) => format!("Crouch and Use at Bram’s station to collect {SUPPLY_IRON} iron."),
             Some(left) => self.village_wait(BRAM, left),
-            None => format!("Bring Bram {price} {name} for {SUPPLY_IRON} iron. Deliver it at his station through Specialists."),
+            None => format!("Bring Bram {price} {name} for {SUPPLY_IRON} iron. Crouch and Use at his station."),
         })
     }
 
