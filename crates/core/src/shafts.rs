@@ -41,7 +41,7 @@ fn first_surface(figure: Figure, parts: &[Part], line: Point, base: f32, body: O
     let shape = plan(figure);
     let near = shape.grain * crate::tuning::contact::COVER_GRAIN;
     shape.slots.iter().enumerate().filter_map(|(grain, slot)| {
-        if mob.is_some() && matches!(slot.zone, Zone::Held | Zone::Loose) { return None; }
+        if mob.is_some() && (slot.zone == Zone::Held || slot.zone == Zone::Loose && !slot.worn) { return None; }
         let stuff = match body.filter(|b| !b.skin.is_empty()) {
             Some(b) => b.skin.get(grain).filter(|s| s.held)?.stuff,
             None => slot.stuff,
@@ -155,7 +155,7 @@ impl World {
             }
             let direction = (to - from).norm();
             for m in &self.mobs {
-                if !m.fightable() || (m.x - x).hypotenuse(m.y - y) > m.girth() + WIDE { continue; }
+                if !m.fightable() || (m.x - x).hypotenuse(m.y - y) > m.contact_radius() + WIDE + d { continue; }
                 m.stand(1., &mut parts, &mut spare);
                 if let Some((u, surface)) = first_surface(m.figure(), &parts, line, m.z, Some(&m.body), Some((m.id, direction))) {
                     consider(Stop::Body(m.id), u, Some(surface));

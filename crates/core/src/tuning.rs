@@ -59,6 +59,8 @@ pub mod kick {
     /// How far under the line of sight it lands, and no higher than this over the ground.
     pub const DROPS: f32 = 0.3;
     pub const HIGHEST: f32 = 1.3;
+    /// Half the height covered by the boot as it comes through, in tiles.
+    pub const SOLE: f32 = 0.18;
     /// How much of what it sends somebody with bends them where it landed.
     pub const BENDS: f32 = 0.35;
     /// How far to the side something that stands there may be, in radians; and what lies loose: how far about a place so far ahead, how
@@ -265,10 +267,26 @@ pub mod ether {
     pub const FETCHES: f32 = 9.;
     pub const PICKS_UP: f32 = 0.55;
     pub const STOOPS: f32 = 0.45;
-    /// Whoever has lost a leg: how far it leans, how far it pitches forward with neither, and how far down it comes.
-    pub const LIMP_LEANS: f32 = 0.26;
-    pub const CRAWL_LEANS: f32 = 0.9;
-    pub const LEG_SINKS: f32 = 0.42;
+    /// Radians of lean over the sound leg, and forward at full loss of support.
+    pub const LIMP_LEANS: f32 = 0.33;
+    pub const CRAWL_LEANS: f32 = 1.38;
+    /// A share of the figure's height by which its centre comes back as it goes down.
+    pub const CRAWL_CENTRE: f32 = 0.44;
+    /// A share of maximum crawl effort, in tiles a step, and the length of one pull in seconds.
+    pub const CRAWL_STEP: f32 = 0.018;
+    pub const CRAWL_CYCLE: f32 = 0.72;
+    /// Radians through which a sound arm reaches for a hold.
+    pub const CRAWL_REACH: f32 = 0.48;
+    /// Radians a crawling creature raises its face if it still sees.
+    pub const CRAWL_LOOK: f32 = 1.08;
+    /// How much the chest follows the reach as it lies low, and how much pull continues between arm strokes.
+    pub const CRAWL_TIPS: f32 = 0.3;
+    pub const CRAWL_TRACTION: f32 = 0.58;
+    /// A loss of this share of a leg in one cut takes its weight off it.
+    pub const LOSES_FOOTING: f32 = 0.22;
+    /// Seconds before a fallen body tries to catch itself, and strength it regains per second.
+    pub const CRAWL_DAZED: f32 = 0.1;
+    pub const CRAWL_RECOVERS: f32 = 3.4;
     /// Drops for every grain cut away, the most that can be waiting to come out, and how fast they do: so many, every so many steps.
     pub const DRIPS: f32 = 0.12;
     pub const LEAK_MAX: f32 = 160.;
@@ -4169,4 +4187,34 @@ pub mod traversal {
     pub const AIR_KICK_SPEED: f32 = 7.3;
     pub const AIR_KICK_RISE: f32 = 3.2;
     pub const AIR_KICK_REACH: f32 = 1.62;
+}
+
+/// How much purchase a creature needs to turn, go, or commit its weight to a blow.
+pub mod footing {
+    /// A body that has fallen must have this much strength back before it can act.
+    pub const CONTROL: f32 = 0.55;
+    /// Below this share of an appendage, the ordinary outline can no longer be used to find the body.
+    pub const OUTLINE: f32 = 0.8;
+    /// Seconds to recover after losing the ground in the middle of a blow.
+    pub const INTERRUPTED: f32 = 0.4;
+    /// The least usable contact, as a share of a sound limb or head.
+    pub const PURCHASE: f32 = 0.15;
+    /// Maximum turn in radians a second, on the ground or on sound feet.
+    pub const CRAWL_TURN: f32 = 2.4;
+    pub const FOOT_TURN: f32 = 11.;
+    /// The weakest a hold on the surface may be when steering or driving.
+    pub const LEAST_GRIP: f32 = 0.16;
+    /// A crawler's greatest speed in tiles a second, with both supports.
+    pub const CRAWL_SPEED: f32 = 1.2;
+    /// Acceleration in tiles a second squared, from a drag to a sound step.
+    pub const DRAG_ACCEL: f32 = 3.5;
+    pub const FOOT_ACCEL: f32 = 18.;
+    /// A blow starts within this many radians of its intended direction.
+    pub const FACES: f32 = 0.28;
+    /// A low lunge takes this many seconds to cover its reach.
+    pub const LOW_DASH: f32 = 0.55;
+    /// Seconds to find footing after a Harrier hits the floor.
+    pub const LANDED: f32 = 1.6;
+    /// Air resistance on a falling Harrier's horizontal movement, per second.
+    pub const AIR_DRAG: f32 = 4.5;
 }

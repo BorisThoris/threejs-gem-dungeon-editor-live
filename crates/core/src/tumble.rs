@@ -301,6 +301,26 @@ impl Mob {
     }
     /// What a blow has done to how it holds itself, at the end of `stand`.
     pub(crate) fn sways(&self, ahead: f32, out: &mut [Part]) { if let Some(l) = &self.limp { l.bends(self.figure(), (1. - ahead) * DT, out); } }
+    /// When a leg gives way, the remaining bones are still where the cut met them, with the speed they had.
+    pub(crate) fn refit_limp(&mut self, parts: &[Part], footing: [f32; 2]) {
+        let slips = footing.into_iter().zip(self.leg_support()).any(|(had, left)| had - left >= crate::tuning::ether::LOSES_FOOTING);
+        if !slips && self.limp.is_none() { return; }
+        if matches!(self.mode, Mode::Dead | Mode::Sleep) || self.flies() || self.rooted() { return; }
+        let going = V((self.x - self.px) / DT, (self.y - self.py) / DT, self.vz);
+        let Some(mut limp) = Limp::of(self.figure(), &self.body, parts, going) else { self.limp = None; return };
+        if let Some(was) = &self.limp {
+            for (l, w) in limp.limbs.iter_mut().zip(&was.limbs).filter(|(_, w)| w.mass > 0.) { (l.v, l.spin) = (w.v, w.spin); }
+            (limp.firm, limp.holds, limp.dazed, limp.rises, limp.met) = (was.firm, was.holds, was.dazed, was.rises, was.met);
+        }
+        if slips {
+            let support = self.leg_support().into_iter().sum::<f32>().smaller(1.);
+            limp.firm = limp.firm.smaller(support * 0.5);
+            limp.holds = support;
+            limp.dazed = limp.dazed.larger(crate::tuning::ether::CRAWL_DAZED * (1. - support));
+            limp.rises = crate::tuning::ether::CRAWL_RECOVERS;
+        }
+        self.limp = Some(Box::new(limp));
+    }
 }
 
 impl World {

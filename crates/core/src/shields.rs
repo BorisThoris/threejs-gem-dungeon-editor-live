@@ -323,18 +323,21 @@ impl World {
     }
     /// It has a left hand and nothing in it, and there is a shield. Says whether it is about that.
     pub(crate) fn shield_errand(&mut self, m: &mut Mob, d: f32, speed: f32) -> bool {
-        if m.shield.is_some() || d <= BONE_CLAWS + 0.3 || m.blind() || self.lost.iter().all(|l| l.figure != F) { return false; }
+        if m.shield.is_some() || m.ground_support() < crate::tuning::minds::CRAWLS || d <= BONE_CLAWS + 0.3 || m.blind() || self.lost.iter().all(|l| l.figure != F) { return false; }
         if !gem_matter::anatomy(m.figure()).organs.iter().any(|o| o.can == Can::Strike) || !m.bears() { return false; }
         let Some((i, far)) = self.shield_near(m.x, m.y) else { return false };
         let to = (self.lost[i].at.0, self.lost[i].at.1);
-        if far < PICKS_UP { m.face = (to.1 - m.y).arctangent2(to.0 - m.x); m.wits.wants = None; m.set(Mode::Kneel); return true; }
+        if far < PICKS_UP {
+            if self.turn_toward(m, (to.1 - m.y).arctangent2(to.0 - m.x)) { m.wits.wants = None; m.set(Mode::Kneel); }
+            return true;
+        }
         if !crate::mobs::open_line(&self.floor, m.feet_at(), to, 0.3, &self.sim.walk) { return false; }
         self.go(m, to, speed, 0.3);
         true
     }
     /// Down on its knees by one, with nothing else it came for. Says whether it has it.
     pub(crate) fn takes_shield(&mut self, m: &mut Mob) -> bool {
-        if m.shield.is_some() || m.wits.wants.is_some() || !m.bears() || m.disarmed() && self.mislaid(m).is_some_and(|(_, far)| far < PICKS_UP + 0.3) { return false; }
+        if m.shield.is_some() || m.ground_support() < crate::tuning::minds::CRAWLS || m.wits.wants.is_some() || !m.bears() || m.disarmed() && self.mislaid(m).is_some_and(|(_, far)| far < PICKS_UP + 0.3) { return false; }
         let Some((i, _)) = self.shield_near(m.x, m.y).filter(|(_, far)| *far < PICKS_UP + 0.3) else { return false };
         let l = self.lost.swap_remove(i);
         self.events.push(Event { kind: Ev::Rearm, x: m.x, y: m.y, h: m.h + 0.8, n: 1., cells: l.body.left as u64, mob: Some(m.kind) });

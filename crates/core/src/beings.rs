@@ -109,7 +109,7 @@ impl World {
     /// Says whether it has seen to itself, and the common mind may rest.
     pub(crate) fn being_acts(&mut self, m: &mut Mob, d: f32, dir: f32, speed: f32) -> bool {
         let Some(n) = nature(m.kind) else { return false };
-        if m.mode == Mode::Chase { m.v += (m.x - m.px).hypotenuse(m.y - m.py).larger(if m.moving { speed * DT } else { 0. }); if m.v > n.stride { m.v = 0.; self.being_says(m, TREADS); } }
+        if m.mode == Mode::Chase && m.moving { m.v += speed * DT; if m.v > n.stride { m.v = 0.; self.being_says(m, TREADS); } }
         if let Some(did) = self.change_acts(m, d, dir, speed) { return did; }
         match m.mode {
             // Awake and at its post, it sees what is in front of it.
@@ -141,7 +141,11 @@ impl World {
         let far = |t: &Thing| (t.x - m.x).hypotenuse(t.y - m.y);
         let heap = self.floor.things.iter().enumerate().filter(|(_, t)| !t.gone && far(t) < HEAP_SEEN && heap_of(t.kind) == Some(stuff) && clear(&self.floor, m.x, m.y, t.x, t.y, false)).min_by(|a, b| far(a.1).against(&far(b.1))).map(|(i, t)| (i, (t.x, t.y), far(t)));
         let Some((i, to, far)) = heap else { return false };
-        if far < HEAP_REACH { m.wits.wants = Some(i); m.face = (to.1 - m.y).arctangent2(to.0 - m.x); m.set(Mode::Kneel); self.being_says(m, OWN); return true; }
+        if far < HEAP_REACH {
+            let dir = (to.1 - m.y).arctangent2(to.0 - m.x);
+            if m.ground_support() < crate::tuning::minds::CRAWLS || self.turn_toward(m, dir) { m.wits.wants = Some(i); m.set(Mode::Kneel); self.being_says(m, OWN); }
+            return true;
+        }
         self.errand(m, to, speed)
     }
     /// What lies about goes into the gap, grain by grain, and what that leaves open is made up out of the heap. Then the heap

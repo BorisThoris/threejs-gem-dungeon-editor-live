@@ -34,6 +34,7 @@ pub mod delve;
 pub mod doors;
 mod drift;
 pub mod ether;
+mod stance;
 mod fair;
 mod first;
 pub mod fate;

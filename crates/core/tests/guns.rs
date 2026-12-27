@@ -45,6 +45,36 @@ fn a_ball_goes_where_it_is_pointed() {
 }
 
 #[test]
+fn powder_passes_over_the_heap_but_hits_what_is_in_it() {
+    use gem_matter::{V, Zone, plan};
+    let mut scene = World::lab(5);
+    let (x, y) = (scene.mobs[0].x, scene.mobs[0].y);
+    scene.lab_stand(x, y + 1.6);
+    assert!(scene.equip(Weapon::Pistol).is_empty());
+    scene.mobs[0].since = 1.;
+    let eye = scene.player.eyes() - 0.1;
+    let m = &scene.mobs[0];
+    let (mut parts, mut spare) = (vec![], [vec![], vec![]]);
+    m.stand(1., &mut parts, &mut spare);
+    let (sum, n) = plan(m.figure()).slots.iter().filter(|s| s.zone == Zone::Heart)
+        .fold((V::default(), 0), |(sum, n), s| (sum + parts[s.part as usize].put(s.at), n + 1));
+    assert!(n > 0);
+    let chest = sum * (1. / n as f32);
+    assert!(chest.2 < eye - 0.25, "heap chest at {}, eye at {eye}", chest.2);
+    let from = (scene.player.x, scene.player.y);
+    let at = (chest.0, chest.1);
+    let pitch = (chest.2 - eye).atan2((at.0 - from.0).hypot(at.1 - from.1));
+
+    let mut above = scene.clone();
+    above.lab_strikes(from, (x, y), 0., false);
+    assert!(above.events.iter().any(|e| e.kind == Ev::Shoot));
+    assert!(!above.events.iter().any(|e| e.kind == Ev::Hit), "a level shot passed over the heap");
+    scene.lab_strikes(from, at, pitch, false);
+    assert!(scene.events.iter().any(|e| e.kind == Ev::Shoot));
+    assert!(scene.events.iter().any(|e| e.kind == Ev::Hit), "aimed at {chest:?} from {from:?} at pitch {pitch}");
+}
+
+#[test]
 fn an_empty_gun_clicks_and_gives_way_to_the_sword() {
     let mut w = range(4.);
     w.player.charges = 0;

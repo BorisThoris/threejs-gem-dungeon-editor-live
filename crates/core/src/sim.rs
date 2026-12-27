@@ -880,19 +880,15 @@ impl World {
         let mut mobs = std::mem::take(&mut self.mobs);
         let mut any = false;
         self.bare();
-        let near = crate::tuning::falls::STRIKES;
-        for m in mobs.iter_mut().filter(|m| m.fightable() && m.h <= 1.2) {
-            if !(near.0..=near.1).contains(&(self.mob_above(m) + if self.floor.tall { m.h } else { 0. })) { continue; }
+        for m in mobs.iter_mut().filter(|m| m.fightable()) {
             let (dx, dy) = (m.x - x, m.y - y);
-            let d = dx.hypotenuse(dy) - m.girth();
-            if d > reach || d > 0.3 && angle_gap(dy.arctangent2(dx), face) > arc.to_radians() + m.girth() - 0.35 || !clear(&self.floor, x, y, m.x, m.y, false) { continue; }
             let touch = match edge {
                 EdgeStrike::Body(id, t) if id == m.id => Some(t),
-                EdgeStrike::Clear if !Self::met_by_grain(m) => {
+                EdgeStrike::Clear if !Self::met_by_grain(m) && self.in_reach(m, reach, arc) => {
                     if self.behind_cover(m, None) { continue; }
                     None
                 }
-                EdgeStrike::Legacy => {
+                EdgeStrike::Legacy if self.in_reach(m, reach, arc) => {
                     let touch = self.touch_of(m, reach);
                     if matches!(touch, Some(None)) || self.behind_cover(m, touch.as_ref().and_then(Option::as_ref)) { continue; }
                     touch.flatten()
@@ -1010,7 +1006,7 @@ impl World {
             let a = face + (self.rng().unit() - self.rng().unit()) * spread.to_radians();
             let (dx, dy) = (a.cosine(), a.sine());
             let (tall, tilt) = (self.floor.tall, self.sim.pitch.tangent());
-            let LineOfFire { eye, flat, block, line, far, mob, thing, mound, shard, stop, contact: at } = self.ball_line(x, y, a, w.reach, &mobs);
+            let LineOfFire { eye, flat, block, line, far, mob, mob_cut, thing, mound, shard, stop, contact: at } = self.ball_line(x, y, a, w.reach, &mobs);
             if rune.is_some() && pellet == w.balls / 2 { contact = Some(at); }
             if let Some(d) = mound.filter(|d| *d <= stop) { self.flies_off(gem_matter::Stuff::Earth, crate::flakes::colour(gem_matter::Stuff::Earth), 26, (x + dx * d, y + dy * d, 0.02), Some(a + std::f32::consts::PI), 1.4, 1.6); self.events.push(Event { kind: Ev::Puff, x: x + dx * d, y: y + dy * d, n: 1., h: 0.02, ..Default::default() }); continue; }
             // Whoever is behind a piece has it in front of them.
@@ -1020,7 +1016,7 @@ impl World {
             if mob.is_none() && thing.is_none() { self.trap_shot(w.damage, a, w.reach); self.ground_hewn(w.damage, w.reach); }
             if mob.is_none() && thing.is_none() { if let Some((fx, fy)) = self.floor_ahead(w.reach) { self.shatter(fx, fy, crate::tuning::heat::BALL_CRACKS); self.goods_shot(fx, fy, a); } }
             if ether && mob.is_some_and(|i| self.prism_drinks(&mobs[i])) { continue; }
-            if let Some(i) = mob { let cut = self.aimed_at(a, true, mobs[i].z); self.wound(&mut mobs[i], w.damage, a, if w.balls > 1 { 0.14 } else { 0.4 }, cut); }
+            if let Some(i) = mob { let cut = mob_cut.unwrap_or_else(|| self.aimed_at(a, true, mobs[i].z)); self.wound(&mut mobs[i], w.damage, a, if w.balls > 1 { 0.14 } else { 0.4 }, cut); }
             else if let Some(i) = thing { if takes_blows(self.floor.things[i].kind) && !is_alight(&self.floor.things[i]) { let cut = self.aimed_at(a, true, self.floor.foot_of(&self.floor.things[i])); self.lets_out(); self.chip(i, w.damage, a, cut); } else { self.spill(i, a); } }
             // The ground, or the side of something higher: only what is marked on a wall is.
             else if tall && line < flat - 0.01 { let h = (eye + tilt * line - self.floor.ground_at(x + dx * (line - 0.02), y + dy * (line - 0.02))).larger(0.02); self.events.push(Event { kind: Ev::Puff, x: x + dx * (line - 0.02), y: y + dy * (line - 0.02), n: 1., h, ..Default::default() }); }
