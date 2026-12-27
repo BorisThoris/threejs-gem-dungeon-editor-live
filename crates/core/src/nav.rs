@@ -192,7 +192,7 @@ fn meets(f: &Floor, i: usize, a: Point, v: Point, from: f32, to: f32) -> Surface
         if bad(at) { Some(at) } else if bad(to) { Some((h - a.2) / v.2) } else { None }
     };
     let chipped = f.walls.paving_cut_at(i);
-    let pockets = f.bore_has_pockets(i);
+    let pockets = f.bore_has_pockets(i) || f.shaft_port(i, false).is_some() || f.shaft_port(i, true).is_some();
     // Twice the paving lattice includes the boundaries of both the 24- and 16-column surfaces.
     const SHARED_GRID: i32 = 2 * crate::paving::TILE;
     const _: () = assert!(SHARED_GRID % crate::land::BORE_GRID == 0);

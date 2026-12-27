@@ -66,10 +66,11 @@ pub(crate) fn column_ground(f: &Floor, i: usize, (a, b): (i32, i32)) -> f32 {
     let middle = |u: i32| (u as f32 + 0.5) / CELLS as f32;
     if f.slopes(i) || f.steps_in(i).is_some() {
         f.bare_in(i, middle(a), middle(b))
-    } else if f.bore_has_pockets(i) {
+    } else if f.bore_has_pockets(i) || f.shaft_port(i, false).is_some() {
         let x = (i as i32 % f.w) as f32 + middle(a);
         let y = (i as i32 / f.w) as f32 + middle(b);
-        f.bore_bed_in(i, x, y).unwrap_or_else(|| f.bed(i))
+        f.shaft_port(i, false).filter(|p| p.contains(x, y)).map(|p| p.surface)
+            .or_else(|| f.bore_bed_in(i, x, y)).unwrap_or_else(|| f.bed(i))
     } else { f.bed(i) }
 }
 /// Decks occupy space inside the air of a floor, at their current height.
@@ -228,7 +229,11 @@ impl<'a> Whole<'a> {
             let struck = f.walls.at(q.0, q.1).and(built_of(&walls[i])).map(|(lo, hi)| up(l, (cell(lo), cell(hi))));
             let built = work(f, &walls[i], q, (x.rem_euclid(CELLS), y.rem_euclid(CELLS))).into_iter()
                 .chain(deck(f, i)).map(|r| up(l, r)).collect();
-            let air = f.tiles[i].open().then(|| up(l, (cell(column_ground(f, i, sub)), cell(f.ceil[i]))));
+            let air = f.tiles[i].open().then(|| {
+                let (x, y) = (q.0 as f32 + (sub.0 as f32 + 0.5) / CELLS as f32, q.1 as f32 + (sub.1 as f32 + 0.5) / CELLS as f32);
+                let ceil = f.shaft_port(i, true).filter(|p| p.contains(x, y)).map_or(f.ceil[i], |p| p.surface);
+                up(l, (cell(column_ground(f, i, sub)), cell(ceil)))
+            });
             Some(Cut { place: f.place, built, air: [air, struck] })
         }).collect();
         let land = self.places[0].1;

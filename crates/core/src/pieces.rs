@@ -29,7 +29,7 @@ impl Id {
     fn new(x: i32, y: i32, layer: u32, n: u32) -> Id { Id((y as u64 & 0xf_ffff) << 44 | (x as u64 & 0xf_ffff) << 24 | (layer as u64) << 20 | n as u64) }
     fn layer(self) -> u32 { (self.0 >> 20 & 15) as u32 }
     /// Nobody laid it: it is what the floor was dug into, below it, over it, beside it and off its map.
-    pub fn ground(self) -> bool { matches!(self.layer(), BELOW | BORE | ABOVE | INSIDE | OUTSIDE) }
+    pub fn ground(self) -> bool { matches!(self.layer(), BELOW | BORE | ABOVE | PORT_ROOF | INSIDE | OUTSIDE) }
     /// Whose stone it is, and its number there. None: it is no stone of a wall.
     pub(crate) fn stone(self) -> Option<(i32, i32, u16)> { (self.layer() == 0).then_some(((self.0 >> 24 & 0xf_ffff) as i32, (self.0 >> 44 & 0xf_ffff) as i32, self.0 as u16)) }
 }
@@ -112,6 +112,7 @@ const OUTSIDE: u32 = 5;
 const FLAG: u32 = 6;
 const OVER: u32 = 7;
 const BORE: u32 = 8;
+const PORT_ROOF: u32 = 9;
 /// Further than this from its level nothing is laid of either.
 const NEAR: f32 = 0.5;
 
@@ -316,7 +317,7 @@ impl Floor {
             m[k] += if on { 0.01 } else { -0.01 };
             let there = if next.is_some() { None } else { self.mass_at(m).map(|q| q.id) };
             // Beside its foot is the floor's edge, and beside its top the roof's.
-            let there = there.map(|id| if matches!(id.layer(), BELOW | BORE | ABOVE) { paver.get_or_insert_with(|| Paver::new(self)).near(m).iter().map(|b| b.piece()).find(|b| b.holds(m)).map_or(id, |b| b.id) } else { id });
+            let there = there.map(|id| if matches!(id.layer(), BELOW | BORE | ABOVE | PORT_ROOF) { paver.get_or_insert_with(|| Paver::new(self)).near(m).iter().map(|b| b.piece()).find(|b| b.holds(m)).map_or(id, |b| b.id) } else { id });
             to.push(Joint { of: id, side, to: there, from, upto, wide: if there.is_some() { own as f32 * GRAIN } else { 0. }, open: if there.is_some() { open.map_or(0., |o| o.0) } else { 0. }, kept: open.is_some(), dead: open.is_some_and(|o| o.1) });
         }
     }
@@ -381,14 +382,16 @@ impl Floor {
             // More than one bed can fit inside a survey cell.
             let id = if exposed.is_some() { (bottom * crate::beds::TILE as f32).round() as i32 } else { c };
             let (mut low, mut high) = (from, to);
-            let (a, b, layer) = if layer == BELOW && i.is_some_and(|i| self.bore_has_pockets(i)) {
+            let fine_bed = layer == BELOW && i.is_some_and(|i| self.bore_has_pockets(i) || self.shaft_port(i, false).is_some());
+            let fine_roof = layer == ABOVE && i.is_some_and(|i| self.shaft_port(i, true).is_some());
+            let (a, b, layer) = if fine_bed || fine_roof {
                 let grid = crate::land::BORE_GRID as f32;
                 let [u, v, _] = p.map(|v| (v * grid).floor() as i32);
                 for (k, cell) in [u, v].into_iter().enumerate() {
                     low[k] = cell as f32 / grid;
                     high[k] = (cell + 1) as f32 / grid;
                 }
-                (u, v, BORE)
+                (u, v, if fine_bed { BORE } else { PORT_ROOF })
             } else { (a, b, layer) };
             Some(piece(Id::new(a, b, layer, id as u32 & 0xf_ffff), kind, of, [low[0], low[1], bottom], [high[0], high[1], high[2].smaller(hi)]))
         };
@@ -399,12 +402,13 @@ impl Floor {
             } else if self.steps_in(i).is_some() || self.yard_cut_through(p[0], p[1], i) { self.bare_at(p[0], p[1]) }
             else { self.bore_bed_in(i, p[0], p[1]).unwrap_or_else(|| self.bed(i)) };
             if p[2] < ground {
-                return if self.floor_holes.binary_search(&i).is_err() {
+                return if !self.floor_hole(i) && !self.shaft_port(i, false).is_some_and(|port| port.contains(p[0], p[1])) {
                     cube(BELOW, f32::MIN, ground, None).map(|p| Piece { slope, ..p })
                 } else { None };
             }
             let (roof, top) = (self.ceil[i], if self.is_land() { self.over.get(i).copied().unwrap_or(0.) } else { f32::MAX });
-            if p[2] < roof || p[2] >= top || self.roof_hole(i) { return None; }
+            if p[2] < roof || p[2] >= top || self.roof_hole(i)
+                || self.shaft_port(i, true).is_some_and(|port| port.contains(p[0], p[1])) { return None; }
             if self.beds.open(x, y) {
                 let high = |z| z as f32 / crate::beds::TILE as f32;
                 let beds = self.beds.over(x, y);
@@ -545,8 +549,12 @@ impl Floor {
             let built = self.built_in(x, y);
             let slope = self.ground_slope(x, y);
             let bed_roof = self.beds.open(x, y).then(|| self.ceil[(y * self.w + x) as usize]);
-            let grid = if self.inside(x, y) && from[2] < self.bed((y * self.w + x) as usize)
-                && self.bore_has_pockets((y * self.w + x) as usize) { crate::land::BORE_GRID } else { CELLS };
+            let fine = self.inside(x, y) && {
+                let i = (y * self.w + x) as usize;
+                (from[2] < self.bed(i) && (self.bore_has_pockets(i) || self.shaft_port(i, false).is_some()))
+                    || (to[2] > self.ceil[i] && self.shaft_port(i, true).is_some())
+            };
+            let grid = if fine { crate::land::BORE_GRID } else { CELLS };
             let cells = |k: usize, t: i32| (t * grid).larger((from[k] * grid as f32).floor() as i32)..((t + 1) * grid).smaller((to[k] * grid as f32).ceil() as i32);
             for b in cells(1, y) { for a in cells(0, x) {
                 let mut z = from[2];
@@ -556,7 +564,7 @@ impl Floor {
                         Some(mut q) => {
                             if let Some((lo, hi)) = built { if q.from[2] < lo { q.to[2] = q.to[2].smaller(lo); } else { q.from[2] = q.from[2].larger(hi); } }
                             z = if q.to[2] > z { q.to[2] } else { z + 0.01 };
-                            match q.id.layer() { BELOW | BORE => q.to[2] = q.to[2].smaller(under), ABOVE => q.from[2] = q.from[2].larger(over), _ => {} }
+                            match q.id.layer() { BELOW | BORE => q.to[2] = q.to[2].smaller(under), ABOVE | PORT_ROOF => q.from[2] = q.from[2].larger(over), _ => {} }
                             if q.reaches(from, to) && laid.insert(q.id) { all.pieces.push(q); }
                         }
                         None => z = bed_roof.filter(|&h| h > z && h < z + 0.125).unwrap_or(z + 0.125),

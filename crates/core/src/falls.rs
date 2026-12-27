@@ -168,7 +168,7 @@ impl World {
     /// The same for a creature. It is out of the list while this is asked.
     pub(crate) fn mob_falls(&mut self, m: &mut Mob) {
         m.pz = m.z;
-        let ground = self.floor.bears(m.x, m.y, m.z);
+        let ground = self.floor.bears_with(m.x, m.y, m.z, m.girth());
         // A bat already chose its altitude against the stone. A change of ground must not carry it through the roof.
         if m.kind == MobKind::Bats && m.v >= 1. && !m.gone {
             m.h += m.z - ground;

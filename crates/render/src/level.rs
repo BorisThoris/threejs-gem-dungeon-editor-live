@@ -307,6 +307,8 @@ pub struct Level {
     pub deep: bool, tall: bool, /// How high anything on such a floor stands.
     pub top: f32,
     pub biomes: Vec<u8>, pub ground: Vec<f32>, treads: Vec<u8>,
+    /// Fine openings, for anything drawn with a height measured from the ground.
+    shafts: Vec<(usize, gem_core::links::ShaftPort)>,
     pub w: i32, pub h: i32, /// The corners of tiles that slope, if any do.
     corners: Vec<[f32; 4]>, /// Worked out once for a floor, and again when a wall comes to lie in blocks: those walls are `square`.
     cracks: Vec<usize>,
@@ -443,6 +445,7 @@ impl Level {
         self.texels.resize(MAP * MAP, [255, 0, 0, 0]);
         self.ground.clone_from(&f.ground);
         self.treads.clone_from(&f.treads);
+        self.shafts.clear();
         self.corners.clear();
         if !f.soil.is_empty() { self.corners.extend((0..f.tiles.len() as i32).map(|i| if f.slopes(i as usize) { f.corners(i % f.w, i / f.w).map(snap) } else { [f.ground[i as usize]; 4] })); }
         // Eight bits have room for so much, and most floors need no more.
@@ -485,9 +488,15 @@ impl Level {
         let form = self.form.as_ref().unwrap();
         let mut torn = Vec::new();
         let caves = crate::caves::Caves::of(f, form, &gone);
-        if Self::dug(f) { self.lids.extend((0..f.tiles.len()).map(|i| { let (x, y) = (i as i32 % f.w, i as i32 / f.w); if caves.has(x, y) { caves.top(x, y) } else { f.ceil[i] } })); }
+        if Self::dug(f) { self.lids.extend((0..f.tiles.len()).map(|i| {
+            let (x, y) = (i as i32 % f.w, i as i32 / f.w);
+            if caves.has(x, y) { caves.top(x, y) }
+            else { f.ceil[i] }
+        })); }
         for y in 0..f.h { for x in 0..f.w {
             if solid(f, x, y) { continue; }
+            let port = f.shaft_port(id(x, y), false);
+            if let Some(port) = port { self.shafts.push((id(x, y), port)); }
             if caves.has(x, y) { caves.build(x, y, self.biomes[id(x, y)], &self.stairs, &self.cracks, &lie, &ceil, &mut self.slabs, &mut self.pages); continue; }
             let (fx, fy, g, c) = (x as f32, y as f32, ground(x, y), ceil(x, y));
             let (two, mix) = f.border(id(x, y));
@@ -499,7 +508,7 @@ impl Level {
             let steps = f.steps_in(id(x, y));
             let deep = f.bottomless(id(x, y));
             let excavated = f.excavated(id(x, y));
-            if deep || f.floor_hole(id(x, y)) {} else if excavated {
+            if deep || f.floor_hole(id(x, y)) {} else if excavated || port.is_some() {
                 crate::caves::bore_floor(f, (x, y), f.bed(id(x, y)), &mut self.slabs, &mut self.pages);
             } else if let Some(s) = steps { Self::flight(&mut self.slabs, s, (fx, fy), g, two, mix); }
             else if wet {
@@ -511,7 +520,9 @@ impl Level {
                 let page = self.pages.at(false, x, y);
                 self.slabs.push(Slab { pos: [fx, fy, g, page.map_or(g, Cell::code)], size: [1., 1.], meta: [FLOOR | chars(two) | if page.is_some() { PAGED } else { 0 }, both(two, 0), low, 0], ends: mix, nudge: round.map(|c| c.foot), ..if f.slopes(id(x, y)) { Slab { lift: lifts(g, lie(x, y)), lean: leans(f, x, y), ..Default::default() } } else { Default::default() } });
             }
-            if !bitten(x, y) && !gone(x, y) && !f.roof_hole(id(x, y)) { let page = self.pages.at(true, x, y).filter(|_| over(x, y) != BROKEN); self.slabs.push(Slab { pos: [fx, fy, snap(c), page.map_or(0., Cell::code)], size: [1., 1.], meta: [CEILING | if page.is_some() { PAGED } else { 0 }, both(two, CEILINGS), mask(&|a, b| solid(f, a, b) || ceil(a, b) < c - 0.01), over(x, y)], ends: mix, nudge: [0, 1, 2, 3].map(|c| { let (a, b) = spot(x, y, c); form.offset(a, b, roof[c]) }), ..Default::default() }); }
+            if let Some(port) = f.shaft_port(id(x, y), true) {
+                crate::caves::bore_roof(f, (x, y), snap(c), port, &mut self.slabs, &mut self.pages);
+            } else if !bitten(x, y) && !gone(x, y) && !f.roof_hole(id(x, y)) { let page = self.pages.at(true, x, y).filter(|_| over(x, y) != BROKEN); self.slabs.push(Slab { pos: [fx, fy, snap(c), page.map_or(0., Cell::code)], size: [1., 1.], meta: [CEILING | if page.is_some() { PAGED } else { 0 }, both(two, CEILINGS), mask(&|a, b| solid(f, a, b) || ceil(a, b) < c - 0.01), over(x, y)], ends: mix, nudge: [0, 1, 2, 3].map(|c| { let (a, b) = spot(x, y, c); form.offset(a, b, roof[c]) }), ..Default::default() }); }
             // Where it is known which beams there were, those are drawn as they are.
             // The faces of whatever stands around, seen from here: whole walls, risers, and the drop of a lower ceiling.
             for (k, (dx, dy)) in [(-1, 0), (0, -1), (1, 0), (0, 1)].into_iter().enumerate() {
@@ -1048,6 +1059,10 @@ impl Level {
         let (x, y) = (x.floor() as i32, y.floor() as i32);
         if x < 0 || y < 0 || x >= self.w || y >= self.h { return 0. }
         let i = (y * self.w + x) as usize;
+        if let Ok(k) = self.shafts.binary_search_by_key(&i, |&(tile, _)| tile) {
+            let port = self.shafts[k].1;
+            if port.contains(x as f32 + u, y as f32 + v) { return port.surface; }
+        }
         if let Some(c) = self.corners.get(i) { return gem_core::land::rise(*c, u, v); }
         gem_core::heights::rises(self.ground[i], self.treads.get(i).and_then(|b| Steps::read(*b)), u, v)
     }

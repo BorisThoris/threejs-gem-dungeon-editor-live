@@ -113,9 +113,9 @@ impl Smoke {
         self.lost[k] += gone as f64;
     }
     /// Between a tile and the one right under it in another place. What came to the one has now come to the other, and none is lost.
-    pub(crate) fn goes_down(&mut self, i: usize, under: &mut Smoke, j: usize) {
+    pub(crate) fn goes_down(&mut self, i: usize, under: &mut Smoke, j: usize, area: f32) {
         if !self.any && !under.any || i >= self.n() || j >= under.n() { return; }
-        let secs = SMOKE_EVERY as f32 * DT;
+        let secs = SMOKE_EVERY as f32 * DT * area;
         for k in 0..KINDS {
             let (a, b) = (self.of_kind(k, i), under.of_kind(k, j));
             // What is light goes up by the same that what is heavy goes down.

@@ -60,13 +60,25 @@ impl Floor {
     /// What bears a body whose feet are at `z`: the highest thing there that it can stand on without climbing.
     #[inline]
     pub fn bears(&self, x: f32, y: f32, z: f32) -> f32 {
-        let ground = self.ground_at(x, y);
-        match self.deck_over(self.idx(x, y)) { Some(k) => { let top = self.deck_faces(k).1; if top <= z + CLIMB + 1e-3 { top.larger(ground) } else { ground } } None => ground }
+        self.bears_with(x, y, z, crate::tuning::PLAYER_R)
+    }
+    pub(crate) fn bears_with(&self, x: f32, y: f32, z: f32, radius: f32) -> f32 {
+        let i = self.idx(x, y);
+        let mut ground = self.ground_at(x, y);
+        if let Some(port) = self.shaft_port(i, false).filter(|p| p.contains(x, y) && !p.fits_body(x, y, radius)) {
+            let [u, v, a, b] = port.bounds;
+            for (p, q) in [(u - 0.001, y), (a, y), (x, v - 0.001), (x, b)] {
+                if (p - x).abs() + (q - y).abs() <= radius { ground = ground.larger(self.ground_at(p, q)); }
+            }
+        }
+        match self.deck_over(i) { Some(k) => { let top = self.deck_faces(k).1; if top <= z + CLIMB + 1e-3 { top.larger(ground) } else { ground } } None => ground }
     }
     /// What is over the head of a body whose feet are at `z`: the roof, or the deck it is under.
     pub fn roof_over(&self, x: f32, y: f32, z: f32) -> f32 {
         let i = self.idx(x, y);
-        let roof = self.ceil_at(x, y);
+        let roof = if self.shaft_port(i, true).is_some_and(|p| p.contains(x, y) && !p.fits_body(x, y, crate::tuning::PLAYER_R)) {
+            self.ceil[i]
+        } else { self.ceil_at(x, y) };
         match self.deck_over(i) { Some(k) => { let (under, top) = self.deck_faces(k); if top <= z + CLIMB + 1e-3 { roof } else { under.smaller(roof) } } None => roof }
     }
     /// What feet can do between two neighbouring places: tiles, or the decks over them (see `decks`). Doors and furniture are not

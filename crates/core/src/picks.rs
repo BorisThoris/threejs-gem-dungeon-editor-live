@@ -196,7 +196,7 @@ impl World {
     }
     /// Moves a heap off the floor or takes a share of the floor's thickness. A lining limits how far the rock thins.
     pub(crate) fn floor_bitten(&mut self, at: usize, by: f32, nearby: crate::links::NearbyFloors<'_>) -> Option<&'static str> {
-        if by <= 0. || self.links().hole_at(self.floor.place, (at as i32 % self.floor.w) as f32 + 0.5, (at as i32 / self.floor.w) as f32 + 0.5) { return None; }
+        if by <= 0. || self.floor.floor_hole(at) { return None; }
         if self.floor.is_land() { return self.soil_bitten(at, by, nearby); }
         let crown = self.crown_roof(at);
         if self.depth == FLOORS && !crown && self.floor.soil.get(at) == Some(&crate::land::Soil::Rock) && !self.built_to_stay(at) {

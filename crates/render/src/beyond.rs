@@ -4,7 +4,7 @@
 
 use crate::camera::Camera;
 use crate::gpu::DEPTH;
-use crate::level::{CEILING, FLOOR, Slab, WATER};
+use crate::level::{CEILING, FLOOR, GROUND, Slab, WALL, WATER};
 use crate::{Renderer, sky};
 use gem_core::links::Sight;
 use gem_core::{Event, View, World};
@@ -31,13 +31,27 @@ impl Guest {
             let [a, b, z, _] = s.pos;
             let kind = s.meta[0] & 7;
             let flat = kind == FLOOR || kind == CEILING || kind == WATER;
-            // A wall stands on the edge of its tile, a floor begins in the corner of it.
-            let rim = if flat { -0.9 } else { 0.1 };
-            if a < x - 0.1 || b < y - 0.1 || a > x + w + rim || b > y + h + rim { return true; }
-            if flat { return (z < high) == down; }
+            let partial = *w < 1. || *h < 1.;
+            if partial {
+                // Both mouths already have the exact cut in their meshes. Only the
+                // rock faces along this opening must stop at the transfer plane.
+                let on_wall = match kind {
+                    WALL => a == x && y <= b && b + s.size[0] <= y + h,
+                    3 => b == y && x <= a && a + s.size[0] <= x + w,
+                    4 => a == x + w && y <= b && b + s.size[0] <= y + h,
+                    5 => b == y + h && x <= a && a + s.size[0] <= x + w,
+                    _ => false,
+                };
+                if !on_wall || s.meta[3] != GROUND { return true; }
+            } else {
+                // A wall stands on the edge of its tile, a floor begins in the corner of it.
+                let rim = if flat { -0.9 } else { 0.1 };
+                if a < x - 0.1 || b < y - 0.1 || a > x + w + rim || b > y + h + rim { return true; }
+                if flat { return (z < high) == down; }
+            }
             let (from, to) = if down { (z, (z + s.size[1]).min(high)) } else { (z.max(high), z + s.size[1]) };
             (s.pos[2], s.size[1]) = (from, to - from);
-            to > from + 0.005
+            to > from + if partial { 0. } else { 0.005 }
         }));
     }
 }

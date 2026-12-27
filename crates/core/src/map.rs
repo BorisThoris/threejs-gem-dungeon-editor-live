@@ -247,6 +247,7 @@ pub struct Floor {
     pub(crate) rock_lie: Option<crate::lie::Lie>, pub(crate) layers: std::sync::OnceLock<crate::layers::Layers>,
     /// The two kinds of shaft mouth, rebuilt from the links rather than saved again with the floor.
     pub(crate) floor_holes: Vec<usize>, pub(crate) roof_holes: Vec<usize>,
+    pub(crate) shaft_ports: Vec<crate::links::ShaftPort>,
     /// Physical stair lining, rebuilt from the stair anchors.
     pub(crate) lining: Vec<u32>,
     /// Only where there is a sky, empty below: the top of what is over a roofed tile, and what the ground is. See `crate::land`.
@@ -278,7 +279,7 @@ pack!(Floor {
     made,
     nature, plan, over, soil, tall, treads, walls, decks, deck_at, rafts, springs, heaps, crumbs,
     beds, bare,
-} anew { place: Default::default(), anew: 0, rock_lie: None, layers: Default::default(), floor_holes: vec![], roof_holes: vec![], lining: vec![] });
+} anew { place: Default::default(), anew: 0, rock_lie: None, layers: Default::default(), floor_holes: vec![], roof_holes: vec![], shaft_ports: vec![], lining: vec![] });
 
 pub fn is_solid(k: ThingKind) -> bool {
     use ThingKind::*;
@@ -368,18 +369,21 @@ impl Floor {
 
     pub fn ceil_at(&self, x: f32, y: f32) -> f32 {
         let i = self.idx(x, y);
+        if let Some(port) = self.shaft_port(i, true).filter(|p| p.contains(x, y)) { return port.surface; }
         self.ceil[i] + self.paving_recess(i, x, y, true)
     }
     /// How high whatever stands there stands: on the ground, or on what is heaped on it.
     pub fn ground_at(&self, x: f32, y: f32) -> f32 {
         let i = self.idx(x, y);
         let base = if self.treads.is_empty() && self.soil.is_empty() && self.heaps.none() { self.ground[i] } else { self.ground_in(i, x - x.floor(), y - y.floor()) };
-        base - self.paving_recess(i, x, y, false) - self.bore_bed_in(i, x, y).map_or(0., |z| self.ground[i] - z)
+        let bed = self.shaft_port(i, false).filter(|p| p.contains(x, y)).map(|p| p.surface).or_else(|| self.bore_bed_in(i, x, y));
+        base - self.paving_recess(i, x, y, false) - bed.map_or(0., |z| self.ground[i] - z)
     }
     /// The ground itself.
     pub fn bare_at(&self, x: f32, y: f32) -> f32 {
         let i = self.idx(x, y);
-        self.bore_bed_in(i, x, y).unwrap_or_else(|| self.bare_in(i, x - x.floor(), y - y.floor()) - self.paving_recess(i, x, y, false))
+        self.shaft_port(i, false).filter(|p| p.contains(x, y)).map(|p| p.surface)
+            .or_else(|| self.bore_bed_in(i, x, y)).unwrap_or_else(|| self.bare_in(i, x - x.floor(), y - y.floor()) - self.paving_recess(i, x, y, false))
     }
 
     /// The best of several layouts, every one of which passes its own audit. See `delve`.
@@ -605,7 +609,7 @@ pub(crate) fn blank(seed: u32, depth: u32, w: i32, h: i32, rooms: Vec<Room>) -> 
     Floor {
         seed, depth, w, h, tiles: vec![Tile::Void; n], flags: vec![0; n], room_at: vec![-1; n], door_at: vec![-1; n], ceil: vec![3.; n], ground: vec![0.; n], rooms, doors: vec![], things: vec![],
         spawns: vec![], opened: vec![], start: (0., 0.), exit: (0., 0.), exit_room: 0, toll: toll_for(depth), free_gems: 0, made: vec![],
-        nature: Default::default(), rock_lie: None, layers: Default::default(), floor_holes: vec![], roof_holes: vec![], lining: vec![], over: vec![], soil: vec![],
+        nature: Default::default(), rock_lie: None, layers: Default::default(), floor_holes: vec![], roof_holes: vec![], shaft_ports: vec![], lining: vec![], over: vec![], soil: vec![],
         plan: Default::default(),
         walls: Default::default(),
         springs: vec![],
