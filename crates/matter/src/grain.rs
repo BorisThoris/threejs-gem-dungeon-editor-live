@@ -48,7 +48,11 @@ thread_local! { static SCENE: RefCell<Model> = RefCell::default(); }
 
 /// The same of an elder's foot, which is put together before the crown is grown on it.
 pub(crate) fn foot_at_rest(b: &Blueprint, f: Figure) -> Vec<Part> { let (mut out, (act, t)) = (vec![], rest(f)); SCENE.with_borrow_mut(|m| posed(m, &b.rest, f, act, t, &mut out)); out }
-pub fn pose(b: &Blueprint, f: Figure, act: Act, t: f32, out: &mut Vec<Part>) { if crate::tree::is(f) || crate::elder::is(f) { return crate::tree::pose(&b.rest, out); } SCENE.with_borrow_mut(|m| posed(m, &b.rest, f, act, t, out)); }
+pub fn pose(b: &Blueprint, f: Figure, act: Act, t: f32, out: &mut Vec<Part>) {
+    if f == Figure::RoofTile { out.clear(); out.push(Part::default()); return; }
+    if crate::tree::is(f) || crate::elder::is(f) { return crate::tree::pose(&b.rest, out); }
+    SCENE.with_borrow_mut(|m| posed(m, &b.rest, f, act, t, out));
+}
 fn posed(m: &mut Model, rest: &[V], f: Figure, act: Act, t: f32, out: &mut Vec<Part>) {
     figure(m, f, act, t);
     laid(m, rest, scale(f), out);
@@ -92,8 +96,32 @@ const AT_ONCE: usize = 32;
 
 /// The same whether it is done in one go or a breath at a time.
 pub async fn blueprint(f: Figure) -> Blueprint {
+    if f == Figure::RoofTile { return roof_tile(); }
     if let Some(s) = crate::sheet::file(f) { return s.build().await.unwrap_or_else(|e| panic!("the sheet of {f:?}, {e}")); }
     if let Some(b) = crate::tree::blueprint(f).await { b } else if crate::elder::is(f) { crate::elder::blueprint(f).await } else { sculpted(f).await }
+}
+
+/// A fixed lattice so detached roof grains keep their addresses in a packed body.
+fn roof_tile() -> Blueprint {
+    let (side, layers) = (ROOF_TILE_SIDE, ROOF_TILE_LAYERS);
+    let size = side * side * layers;
+    let mut slots = Vec::with_capacity(size);
+    let mut near = Vec::with_capacity(size);
+    let rgb = Stuff::Stone.rgb().unwrap();
+    let directions = [(-1, 0, 0), (1, 0, 0), (0, -1, 0), (0, 1, 0), (0, 0, -1), (0, 0, 1)];
+    for z in 0..layers { for y in 0..side { for x in 0..side {
+        let mid = |p: usize| (p as f32 + 0.5) * GRAIN;
+        let at = V(mid(x) - 0.5, mid(y) - 0.5, mid(z));
+        near.push(directions.map(|(dx, dy, dz)| {
+            let (a, b, c) = (x.wrapping_add_signed(dx), y.wrapping_add_signed(dy), z.wrapping_add_signed(dz));
+            if a < side && b < side && c < layers { ((c * side + b) * side + a) as u16 } else { NONE }
+        }));
+        slots.push(Slot { part: 0, at, normal: V::default(), rgb, stuff: Stuff::Stone, glow: 0,
+            zone: Zone::Torso, worn: false, over: Zone::Torso, core: false, big: 1., thin: false });
+    } } }
+    let thin = crate::thin::mixed(&vec![Some(0); size]);
+    Blueprint { plan: Plan { slots, parts: 1, size: (1., layers as f32 * GRAIN), grain: GRAIN,
+        flame: None, near, of: vec![], sections: vec![], thin }, rest: vec![] }
 }
 pub(crate) async fn sculpted(f: Figure) -> Blueprint {
     let mut m = Model::default();

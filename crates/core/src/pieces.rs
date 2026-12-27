@@ -214,6 +214,27 @@ impl Floor {
     pub fn roof_pieces(&self, x: i32, y: i32) -> Vec<Piece> {
         Paver::new(self).tile(x, y, true).iter().flat_map(|b| b.pieces(self)).collect()
     }
+    /// What can detach from the flat roof above this tile. The spars underneath have their own supports.
+    pub(crate) fn roof_grains(&self, x: i32, y: i32) -> Option<Vec<Option<Stuff>>> {
+        const _: () = assert!(TILE as usize == gem_matter::ROOF_TILE_SIDE);
+        let all = Paver::new(self).tile(x, y, true);
+        let caps = || all.iter().filter(|b| b.chips && b.to[2] > 0);
+        let Some(layers) = caps().map(|b| b.to[2]).max() else { return self.laid(x, y, true).map(|_| vec![]) };
+        let (a, b) = (x * TILE, y * TILE);
+        let cuts = self.walls.paving_cut((y * self.w + x) as usize, true);
+        let mut grains = vec![None; (layers * TILE * TILE) as usize];
+        for cap in caps() {
+            for v in b.max(cap.from[1])..(b + TILE).min(cap.to[1]) {
+                for u in a.max(cap.from[0])..(a + TILE).min(cap.to[0]) {
+                    let start = cap.from[2] + Self::paving_depth(cuts, u, v);
+                    for z in start..cap.to[2] {
+                        grains[((z * TILE + v - b) * TILE + u - a) as usize].get_or_insert(cap.of);
+                    }
+                }
+            }
+        }
+        Some(grains)
+    }
     /// Blocks left in a cave or exposed by digging take their material from the bed they stand in.
     pub(crate) fn stone_stuff(&self, s: &Stone) -> Stuff {
         let i = (s.y * self.w + s.x) as usize;

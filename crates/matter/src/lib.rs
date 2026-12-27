@@ -340,7 +340,12 @@ figures! {
     Icefast Sunk
     Gland Rind DoorFlesh
     Lode
+    /// An addressable volume for grains detached from a laid roof.
+    RoofTile
 }
+/// The dimensions fix the saved address layout of detached roof grains.
+pub const ROOF_TILE_SIDE: usize = 24;
+pub const ROOF_TILE_LAYERS: usize = 12;
 impl Figure {
     /// A piece that can be lifted by itself, even when it has lost its head.
     pub fn is_tool(self) -> bool { use Figure::*; matches!(self, WSword | WSpear | WAxe | WPick | WMaul | WGreatsword | WBill | WKnife | WStaff | WFlail | WBow) }
@@ -431,6 +436,7 @@ pub fn figure(m: &mut sdf::Model, f: Figure, act: Act, t: f32) {
         Snowball => { m.put(palette::mt(palette::SNOW, 0.6).of(Stuff::Ice), sdf::orb(0.085), V(0., 0., 0.085)); }
         OreIron | OreGold | OreCrystal | Glim => ores::build(m, f),
         Block => holds::stones(m),
+        RoofTile => {},
         Smith | Lamplighter | Watcher | Outfitter => folk::build(m, f, act, t),
         RootGreat | Root | Rootlet | Vine => roots::build(m, f),
         Sluice | Post | Lamp | Cleat | Boards | Slab | Lamppost | Hook | HookLamp | Rope | RopeUp | RopeShort | CleatBare => holds::build(m, f, act, t),

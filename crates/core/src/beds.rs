@@ -978,7 +978,7 @@ impl World {
             // With all it had when it was built.
             self.frame_at(tile);
             let f = crate::building::Fall { thing: usize::MAX, x: x as f32 + 0.5, y: y as f32 + 0.5, at: self.time + crate::tuning::frame::LOOSENS, load: Load::Bay(tile), loose: true };
-            self.bay_looses(&f, tile, NearbyFloors::default());
+            self.bay_looses(tile, NearbyFloors::default());
             self.building.falls.push(f);
         } }
     }

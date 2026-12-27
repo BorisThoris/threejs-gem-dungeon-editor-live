@@ -394,10 +394,10 @@ impl World {
     /// And so it looks from below: stone comes down, and there is a shaft where it was.
     fn roof_breaks(&mut self, (x, y): (i32, i32), high: f32, slab: bool) {
         let tile = (y * self.floor.w + x) as usize;
-        let (mx, my, top) = (x as f32 + 0.5, y as f32 + 0.5, self.floor.ceil[tile]);
+        let (mx, my) = (x as f32 + 0.5, y as f32 + 0.5);
         self.floor.tall = true;
         // A piece counts its height from the ground it is over.
-        if slab && !self.building.fallen.contains(&tile) { self.slab_falls(mx, my, top - self.floor.ground[tile], tile); }
+        if slab && !self.building.fallen.contains(&tile) { self.slab_falls(tile); }
         self.floor.walls.paving_forget(tile, true);
         self.bay_out(tile);
         self.floor.ceil[tile] = high;
@@ -1149,7 +1149,8 @@ mod tests {
         assert!(w.links().hole_at(from, center.0, center.1), "seed {} floor {}: no opening over {roof_at:?}", w.seed, w.depth);
         w.sets_down(stand.0, stand.1);
         w.player.face = (dy as f32).arctangent2(dx as f32);
-        w.sim.pitch = -1.3;
+        // This line through the shaft clears the fallen roof debris on the lower floor.
+        w.sim.pitch = -1.12;
         let item = crate::data::Item::Bomb;
         w.player.put_in(item);
         let slot = w.player.find(item).unwrap();

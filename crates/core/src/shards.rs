@@ -435,13 +435,18 @@ impl World {
         if of.len() < LEAST { self.crumbs(b, p, parts, of, v, 1.); return None; }
         let mut body = Body::of(f, false, 0);
         for &i in of { let s = b.drop(&p.slots[i], i); body.put(p, i, s); body.inherits(b, i); if s.heat > gem_matter::bank::ALIGHT { body.light(i); } }
-        let (mut s, mid) = Shard::of(f, &body, of, parts, frame)?;
+        self.cast_body(f, body, parts.to_vec(), frame, of, v, spin, worn)
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn cast_body(&mut self, f: Figure, body: Body, parts: Vec<Part>, frame: R, of: &[usize], v: V, spin: V, worn: u8) -> Option<usize> {
+        let (mut s, mid) = Shard::of(f, &body, of, &parts, frame)?;
         s.worn = worn;
         let id = self.sim.next_id;
         self.sim.next_id += 1;
         // What is a big thing hardly minds a blow that sends a small one flying.
         let k = (LIGHT / s.mass).clamp(0.12, 1.);
-        self.lost.push(Lost { id, figure: f, body, parts: parts.to_vec(), at: mid, v: V(v.0 * k, v.1 * k, v.2 * k), spin: spin * k, rests: false, t: 0., owner: u32::MAX, suit: None, shard: Some(Box::new(s)), wear: None, limp: None });
+        self.lost.push(Lost { id, figure: f, body, parts, at: mid, v: V(v.0 * k, v.1 * k, v.2 * k), spin: spin * k, rests: false, t: 0., owner: u32::MAX, suit: None, shard: Some(Box::new(s)), wear: None, limp: None });
         Some(self.lost.len() - 1)
     }
 
@@ -738,23 +743,43 @@ impl World {
     pub(crate) fn shard_brittle(&mut self, k: usize, yours: bool) { if let Some(s) = &mut self.lost[k].shard { (s.worn, s.yours) = (WEARS + 1, yours); } }
     /// It came down after what somebody knocked out, and costs them no heart either until it has lain.
     pub(crate) fn shard_theirs(&mut self, k: usize) { if let Some(s) = &mut self.lost[k].shard { s.yours = true; } }
-    /// A bay of the roof over a tile, whose underside was at `top`: one slab of what that is built of, in time to be down when
-    /// whoever is under it is struck.
-    pub(crate) fn slab_falls(&mut self, x: f32, y: f32, top: f32, tile: usize) -> Option<usize> {
+    /// Detach the cap before clearing its source. Return the uppermost body for what it carried.
+    pub(crate) fn slab_falls(&mut self, tile: usize) -> Option<usize> {
+        let (tx, ty) = (tile as i32 % self.floor.w, tile as i32 / self.floor.w);
+        let (x, y) = (tx as f32 + 0.5, ty as f32 + 0.5);
+        let top = self.floor.ceil[tile] - self.floor.ground_at(x, y);
         let mut d = self.dice(tile as u32 ^ 0x51ab);
         let spin = V(d.between(-1.4, 1.4), d.between(-1.4, 1.4), d.between(-0.5, 0.5));
-        let fall = (top - self.floor.ground[tile] - 0.3) / crate::tuning::frame::LOOSENS;
+        let fall = (top - 0.3) / crate::tuning::frame::LOOSENS;
         let v = V(d.between(-0.3, 0.3), d.between(-0.3, 0.3), -(fall - 2.).clamp(0., FASTEST * 0.7));
-        let stuff = self.floor.faced(tile);
-        let cuts = self.floor.walls.paving_cut(tile, true).to_vec();
-        let keep = |q: V| {
-            let (u, w) = (((x + q.0) / GRAIN).floor() as i32, ((y + q.1) / GRAIN).floor() as i32);
-            let deep = crate::map::Floor::paving_depth(&cuts, u, w);
-            deep == 0 || q.2 >= deep as f32 * GRAIN
+        let Some(grains) = self.floor.roof_grains(tx, ty) else {
+            // Some old or hand-set roofs have a height and facing alone.
+            let k = self.block_falls(Figure::Slab, V(x, y, top), 0., self.floor.faced(tile), |_| true, v, spin)?;
+            if let Some(s) = &mut self.lost[k].shard { s.struck = true; }
+            return Some(k);
         };
-        let k = self.block_falls(Figure::Slab, V(x, y, top), 0., stuff, keep, v, spin)?;
-        if let Some(s) = &mut self.lost[k].shard { s.struck = true; }
-        Some(k)
+        let (f, height) = (Figure::RoofTile, gem_matter::ROOF_TILE_LAYERS);
+        let p = plan(f);
+        let mut upper = None;
+        for (stack, layer) in grains.chunks(p.slots.len()).enumerate() {
+            let mut occupied = layer.iter().enumerate().filter_map(|(i, of)| of.map(|s| (i, s))).peekable();
+            if occupied.peek().is_none() { continue; }
+            let parts = vec![Part { at: V(x, y, top + (stack * height) as f32 * GRAIN), turn: R::ID }];
+            let mut body = Body::of(f, false, 0);
+            let mut held = Vec::with_capacity(layer.len());
+            for (i, stuff) in occupied {
+                let rgb = stuff.rgb().unwrap_or(p.slots[i].rgb);
+                body.put(p, i, crate::ether::Skin { stuff, rgb, held: true, heat: 0, glow: 0, frail: 0, worth: 0. });
+                held.push(i);
+            }
+            if held.len() < LEAST {
+                self.crumbs(&mut body, p, &parts, &held, v, 1.);
+            } else if let Some(k) = self.cast_body(f, body, parts, R::ID, &held, v, spin, 0) {
+                if let Some(s) = &mut self.lost[k].shard { s.struck = true; }
+                upper = Some(k);
+            }
+        }
+        upper
     }
     /// The stone between the roof and what held it comes down in blocks, with nothing under it any more. Whoever is there the
     /// roof itself has struck already.
