@@ -366,20 +366,23 @@ fn the_generated_arcade_passes_load_before_the_shared_span_falls() {
 #[test]
 fn the_village_and_tower_have_their_built_material() {
     for seed in [LAND, 7] {
-        let w = World::lab_land(seed);
-        let f = &w.floor;
-        let mut village = 0;
-        let mut tower = 0;
-        for i in (0..f.tiles.len()).filter(|i| f.tiles[*i] == Tile::Wall && f.soil[*i] == Soil::Built) {
-            let (x, y) = (i as i32 % f.w, i as i32 / f.w);
-            let high = f.ceil[i] - 0.25;
-            let p = f.stands_at([x as f32 + 0.5, y as f32 + 0.5, high]).expect("solid wall near the crown").0;
-            let s = gem_core::bond::stones(f, x, y).into_iter().find(|s| s.from.map(|v| v as f32 * gem_matter::GRAIN) == p.from && s.to.map(|v| v as f32 * gem_matter::GRAIN) == p.to).expect("wall is a laid block");
-            assert!(!p.id.ground() && p.of == f.faced((s.y * f.w + s.x) as usize), "wall {x} {y} of seed {seed} at {high}: {p:?}");
-            village += (p.of == gem_matter::Stuff::Wood && y > 60) as usize;
-            tower += (high > 10.) as usize;
+        let w = World::above(seed, Delver::ALL[0]);
+        let again = World::resume(&w.save_exact()).expect("the built yard can be saved");
+        for (f, stage) in [(&w.floor, "fresh"), (&again.floor, "reloaded")] {
+            let mut village = 0;
+            let mut tower = 0;
+            for i in (0..f.tiles.len()).filter(|i| f.tiles[*i] == Tile::Wall && f.soil[*i] == Soil::Built) {
+                let (x, y) = (i as i32 % f.w, i as i32 / f.w);
+                let high = f.ceil[i] - 0.25;
+                let p = f.stands_at([x as f32 + 0.5, y as f32 + 0.5, high]).expect("solid wall near the crown").0;
+                let s = gem_core::bond::stones(f, x, y).into_iter().find(|s| s.from.map(|v| v as f32 * gem_matter::GRAIN) == p.from && s.to.map(|v| v as f32 * gem_matter::GRAIN) == p.to).expect("wall is a laid block");
+                let of = f.faced((s.y * f.w + s.x) as usize);
+                assert!(!p.id.ground() && p.of == of, "{stage} wall {x} {y} of seed {seed} at {high} should be {of:?}: {p:?}");
+                village += (p.of == gem_matter::Stuff::Wood && y > 60) as usize;
+                tower += (high > 10.) as usize;
+            }
+            assert!(village > 10 && tower > 10, "{stage} seed {seed}: {village} timber walls and {tower} tall walls");
         }
-        assert!(village > 10 && tower > 10, "seed {seed}: {village} timber walls and {tower} tall walls");
     }
 }
 

@@ -356,6 +356,8 @@ impl Floor {
         (f.exit, f.exit_room) = (WAYS[0], Spot::Gate as usize);
         f.measure();
         f.walls.plots = crate::bond::plots(&f);
+        // Weathered blocks keep the material that was laid, including the stair lining.
+        f.lay_stair_lining();
         f.weather_masonry();
         f
     }
