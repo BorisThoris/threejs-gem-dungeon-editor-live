@@ -34,6 +34,7 @@ pub enum Ask { Exit, Settings, Sound(u8), Deed(Deed), /// Of the runs of two mac
 
 #[cfg(not(target_arch = "wasm32"))]
 mod party;
+mod road;
 #[cfg(not(target_arch = "wasm32"))]
 pub use party::Together;
 
@@ -84,6 +85,12 @@ impl Game {
         let saved = store.get("run");
         let kept = World::resume(&saved);
         if let Some(w) = &kept { ui.kept = format!("{}, {} {}", w.place().0, w.player.lives, if w.player.lives == 1 { "life" } else { "lives" }); }
+        let mut home = home::Home::from_text(&store.get("above"));
+        // A crash between writing the debit and the village record must not lose the signs.
+        if !home.road && kept.as_ref().is_some_and(|w| w.home.road) {
+            home.road = true;
+            if !store.put("above", &home.to_text()) { ui.say("The signs are still saved only with this run."); }
+        }
         let below = kept.as_ref().is_some_and(|w| !w.is_above());
         // What cannot be read is put aside, the last one only, for whoever may find out why. If it cannot be, it stays where it is
         // until there is another run.
@@ -99,7 +106,7 @@ impl Game {
             world: None, ui, out: UiFrame::default(), settings, records: Records::from_text(&store.get("records")), paused: false, events: vec![], far: vec![], asks: vec![], alpha: 1., view: View::default(), bot: None,
             #[cfg(not(target_arch = "wasm32"))]
             trace: None,
-            home: gem_core::home::Home::from_text(&store.get("above")), store, saved, time: 0., owed: 0., held: 0., pending: Input::default(), over: false, due: false, since: 0., no_room: false, writes: None, exact: false, hub: false, breaks: false, signs: 0, begins: None, dives: 0, taken: 0, lab: false, tools: Tools::default(),
+            home, store, saved, time: 0., owed: 0., held: 0., pending: Input::default(), over: false, due: false, since: 0., no_room: false, writes: None, exact: false, hub: false, breaks: false, signs: 0, begins: None, dives: 0, taken: 0, lab: false, tools: Tools::default(),
             waiting: None, taping: false, tape: None, day: None, ears: None, spoken: 0, yard_voice: Default::default(), step, below, others: vec![],
         }
     }
@@ -483,7 +490,7 @@ impl Game {
             self.store.put("records", &self.records.to_text());
         }
         self.taken = w.stats.taken;
-        if !self.lab && w.ways.above && w.home != self.home { self.home = w.home.clone(); self.store.put("above", &self.home.to_text()); }
+        self.keep_home();
         self.ends();
     }
     /// Once, when a run is over: what was done in it is counted.
@@ -532,7 +539,7 @@ impl Game {
             }
             (Action::Exit, _) => self.asks.push(Ask::Exit),
             (Action::SettingsChanged, _) => { crate::keys::fill(&mut self.settings.keys); self.store.put("settings", &settings_text(&self.settings)); self.asks.push(Ask::Settings); }
-            (Action::ClearRecords, _) => { self.records = Records::default(); self.store.put("records", ""); self.home = Default::default(); self.store.put("above", ""); if let Some(w) = &mut self.world { w.home = Default::default(); } }
+            (Action::ClearRecords, _) => self.clear_records(),
             // The lab leaves no trace, not even of having been told.
             (Action::Told(line), _) => if !self.lab { self.records.learnt.told.push(line); self.store.put("records", &self.records.to_text()); },
             (Action::Sound(n), _) => self.asks.push(Ask::Sound(n)),
@@ -1303,6 +1310,71 @@ mod tests {
             had(&open());
         }
     }
+    fn pay_at_the_road(g: &mut Game) {
+        use gem_core::map::ThingKind;
+        use gem_matter::Stuff;
+        g.hub = true;
+        g.start(Delver::ALL[0], Some(7));
+        assert_eq!(steps(g, 0., Input::default()), 0);
+        assert!(g.playing());
+        let w = g.world.as_mut().unwrap();
+        w.lab_store(Stuff::Wood, tuning::road::WOOD + 3);
+        let t = w.floor.things.iter().find(|t| t.kind == ThingKind::Lamppost).unwrap();
+        let (dx, dy) = t.out();
+        let p = &mut w.player;
+        (p.x, p.y, p.face) = (t.x + dx, t.y + dy, (-dy).atan2(-dx));
+        (p.px, p.py, g.view.yaw) = (p.x, p.y, p.face);
+        g.writes = w.save_begins();
+        assert!(g.writes.is_some());
+        g.step(DT, &hands(Input { use_: true, ..Default::default() }, (0., 0.)));
+        assert!(g.writes.is_none());
+    }
+
+    #[test]
+    fn the_road_receipt_outlives_the_old_picture_and_is_cleared_with_the_village() {
+        let all = std::rc::Rc::new(std::cell::RefCell::new(std::collections::BTreeMap::new()));
+        let open = || Game::new(&gem_art::Atlas::load(), Store::Small(all.clone(), usize::MAX));
+        let mut g = open();
+        pay_at_the_road(&mut g);
+        assert!(home::Home::from_text(&g.store.get("above")).road);
+        let paid = World::resume(&g.store.get("run")).unwrap();
+        assert!(paid.home.road);
+        assert_eq!(paid.player.craft.store.of(gem_matter::Stuff::Wood), 3);
+        // Power cut after the run was saved but before the village ledger was written.
+        g.store.put("above", "above1");
+        let mut back = open();
+        assert!(back.home.road && home::Home::from_text(&back.store.get("above")).road);
+        back.act(Action::Resume);
+        assert!(back.world.as_ref().unwrap().home.road);
+        assert_eq!(back.world.as_ref().unwrap().player.craft.store.of(gem_matter::Stuff::Wood), 3);
+        let mut title = open();
+        title.act(Action::ClearRecords);
+        let mut again = open();
+        assert!(!again.home.road);
+        again.act(Action::Resume);
+        let w = again.world.as_ref().unwrap();
+        assert!(!w.home.road);
+        assert_eq!(w.player.craft.store.of(gem_matter::Stuff::Wood), 3);
+    }
+
+    #[test]
+    fn no_room_for_the_road_leaves_the_wood_and_the_daily_stays_clean() {
+        let all = std::rc::Rc::new(std::cell::RefCell::new(std::collections::BTreeMap::new()));
+        let mut g = Game::new(&gem_art::Atlas::load(), Store::Small(all.clone(), 1));
+        pay_at_the_road(&mut g);
+        let w = g.world.as_ref().unwrap();
+        assert!(!w.home.road && !g.home.road && g.store.get("above").is_empty());
+        assert_eq!(w.player.craft.store.of(gem_matter::Stuff::Wood), tuning::road::WOOD + 3);
+        assert!(w.notice.contains("keep the wood"), "{}", w.notice);
+        g.store = Store::Small(all, usize::MAX);
+        pay_at_the_road(&mut g);
+        g.today(12);
+        assert!(g.home.road && !g.world.as_ref().unwrap().home.road);
+        g.hub = true;
+        g.start(Delver::ALL[0], Some(23));
+        assert!(g.world.as_ref().unwrap().home.road);
+    }
+
     /// While the exact save is switched off a run is kept as it always was: whoever comes back begins the floor again, with what they
     /// had there, and nothing is written in the middle of it.
     #[test]
