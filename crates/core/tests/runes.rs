@@ -1,9 +1,10 @@
 //! What one gem buys and what happens between the two strokes of a staff.
 
+use gem_core::map::{Floor, MobKind, OPAQUE, SOLID, Tile};
 use gem_core::powers::{Carrier, Facet, Spell, Verb};
 use gem_core::tuning::runes::{BITE, CHEW};
 use gem_core::*;
-use gem_matter::Stuff;
+use gem_matter::{Stuff, plan};
 
 const UP: f32 = -std::f32::consts::FRAC_PI_2;
 fn bay() -> World {
@@ -229,6 +230,88 @@ fn a_planted_staff_keeps_its_direction_and_waits_to_be_lifted() {
     assert!(w.planted_staff().is_none());
     assert_eq!(w.player.ether, 36.);
 }
+
+const THRUST_Y: f32 = 7.5;
+
+fn planted_thrust(x: f32, blocked: bool) -> World {
+    let mut floor = Floor::lab(5);
+    floor.spawns.clear();
+    floor.things.clear();
+    if blocked {
+        let wall = floor.idx(7.5, THRUST_Y);
+        (floor.tiles[wall], floor.flags[wall]) = (Tile::Wall, OPAQUE | SOLID);
+        floor.walls.plots = gem_core::bond::plots(&floor);
+    }
+    let mut w = World::lab_on(floor);
+    if !w.player.weapons.contains(&Weapon::Staff) { w.player.weapons.push(Weapon::Staff); }
+    (w.player.weapon, w.player.ether, w.player.lamp_up) = (Weapon::Staff, 50., false);
+    let west = std::f32::consts::PI;
+    (w.player.x, w.player.y, w.player.px, w.player.py, w.player.stood) = (x, THRUST_Y, x, THRUST_Y, (x, THRUST_Y));
+    w.player.face = west;
+    w.player.craft.spell = Spell { carrier: Carrier::Foot, first: Verb::Thrust, then: None, facet: Facet::Narrow };
+    assert!(w.cast_spell());
+    assert_eq!(w.planted_staff(), Some((x, THRUST_Y, west)));
+    (w.player.x, w.player.y, w.player.px, w.player.py, w.player.stood) = (11.5, 9.5, 11.5, 9.5, (11.5, 9.5));
+    w.step(&Input::default());
+    w.events.clear();
+    w
+}
+
+fn waits_for_thrust(w: &mut World, kind: MobKind, x: f32, face: f32) {
+    w.lab_beast(kind, x, THRUST_Y);
+    let m = w.mobs.last_mut().unwrap();
+    m.reel(40.);
+    m.face = face;
+}
+
+#[test]
+fn a_planted_thrust_pushes_a_peer_until_the_wall_takes_its_weight() {
+    let (struck, peer) = (9.45, 8.53);
+    let [(open_driver, open_peer), (pinned_driver, pinned_peer)] = [false, true].map(|wall| {
+        let mut w = planted_thrust(struck, wall);
+        waits_for_thrust(&mut w, MobKind::Rat, struck, std::f32::consts::PI);
+        waits_for_thrust(&mut w, MobKind::Rat, peer, 0.);
+        let mut still = w.clone();
+        (still.mobs[0].y, still.mobs[0].py) = (THRUST_Y + 1., THRUST_Y + 1.);
+        still.step(&Input::default());
+        assert_eq!(still.mobs[1].x, peer, "seed 5, untriggered staff: the follower is still");
+        assert!(!still.events.iter().any(|e| e.kind == Ev::Worked));
+        w.step(&Input::default());
+        assert!(w.events.iter().any(|e| e.kind == Ev::Worked), "seed 5, trigger tick: the staff works with wall={wall}");
+        let (driver, receiver) = (&w.mobs[0], &w.mobs[1]);
+        assert!(driver.x < struck - 0.02 && driver.x > receiver.x + 0.3,
+            "seed 5, trigger tick: they reach contact without crossing, wall={wall}, x={}/{}", driver.x, receiver.x);
+        assert!((receiver.y - THRUST_Y).abs() < 0.01, "seed 5, trigger tick: the receiver moves along the lane");
+        assert_eq!((driver.hp, receiver.hp), (still.mobs[0].hp, still.mobs[1].hp));
+        (driver.x, receiver.x)
+    });
+    assert!(open_peer < peer - 0.1, "seed 5, trigger tick: the off-target rat receives pressure, x={open_peer}");
+    assert!(pinned_peer >= peer - 0.075, "seed 5, trigger tick: the wall holds the follower, x={pinned_peer}");
+    assert!(pinned_driver > open_driver + 0.07, "seed 5, trigger tick: the loaded wall also limits the driver, x={pinned_driver}/{open_driver}");
+}
+
+#[test]
+fn a_planted_thrust_stops_at_the_stoats_nose() {
+    let start = 9.;
+    let mut w = planted_thrust(start, true);
+    waits_for_thrust(&mut w, MobKind::Stoat, start, std::f32::consts::PI);
+    let stoat = &w.mobs[0];
+    let shape = plan(stoat.figure());
+    let mut parts = vec![];
+    stoat.stand_in(&w, 1., &mut parts, &mut Default::default());
+    let nose = shape.slots.iter().filter(|s| !s.thin).map(|s| parts[s.part as usize].put(s.at).0)
+        .fold(f32::INFINITY, f32::min);
+    let blocked: Vec<_> = w.floor.tiles.iter().map(|t| !t.open()).collect();
+    let old = gem_core::nav::slide(&w.floor, start, THRUST_Y, -gem_core::tuning::runes::SWEEP, 0., stoat.girth(), &blocked).0;
+    assert!(nose + old - start < 7.99, "seed 5, trigger tick: the old grid route crosses the wall, nose={nose}, old={old}");
+    w.step(&Input::default());
+    assert!(w.events.iter().any(|e| e.kind == Ev::Worked));
+    let stop = w.mobs[0].x;
+    assert!(stop > old + 0.01 && stop < start - 0.05,
+        "seed 5, trigger tick: the stoat slides and its nose meets the wall before its root would, x={stop}/{old}");
+    assert!(nose + stop - start >= 7.999, "seed 5, trigger tick: the wall limits the body at x={stop}, initial nose={nose}");
+}
+
 #[test]
 fn a_spark_needs_both_a_source_and_something_that_burns() {
     let mut w = bay();

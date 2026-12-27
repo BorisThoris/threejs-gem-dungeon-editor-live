@@ -1,4 +1,4 @@
-//! Share a quiet current's remaining travel with the first body it meets.
+//! Share a quiet force's remaining travel with the first body it meets.
 
 use crate::crowd::{CurrentHit, CurrentPeers, CurrentPose};
 use crate::state::{Mob, World};
@@ -20,6 +20,8 @@ fn fraction(hit: CurrentHit, by: V) -> f32 {
     (hit.time - SEAM / by.dot(hit.n).larger(SEAM)).clamp(0., 1.)
 }
 
+struct Push { driver: Mob, peer: Option<(usize, Mob)> }
+
 impl World {
     /// Resolve the water's quiet displacement after the ordinary movement and impact pass.
     pub(crate) fn current_moves(&mut self, mobs: &mut [Mob], wants: &mut [V]) {
@@ -30,56 +32,63 @@ impl World {
         for k in order {
             let by = std::mem::take(&mut wants[k]);
             if by.len() <= SEAM { continue; }
-            let source = &mobs[k];
-            let trial = self.current_trial(source, by, 0.25, false);
-            let advance = self.current_change(source, &trial);
-            if advance.len() <= SEAM { continue; }
-            let peers = CurrentPeers::new(self, mobs.iter().enumerate().filter(|(i, m)| *i != k && close(source, m, advance.len() * 2.)));
-            if peers.is_empty() { self.notes_current_move(source, &trial, None); mobs[k] = trial; continue; }
-            let before = CurrentPose::at(self, source);
-            let hit = peers.first_hit(&before, advance);
-            if let Some(hit) = hit {
-                let other = &mobs[hit.k];
-                if let Some((driver, receiver)) = self.current_gives(source, other, &before, advance, hit, &peers, mobs) {
-                    let gave = self.current_change(other, &receiver);
-                    // A body carried part of its own intended distance has only the rest left to travel.
-                    let left = wants[hit.k];
-                    let dir = left.norm();
-                    wants[hit.k] = left - dir * gave.dot(dir).clamp(0., left.len());
-                    self.notes_current_move(source, &driver, Some((other, &receiver)));
-                    mobs[k] = driver;
-                    mobs[hit.k] = receiver;
-                    continue;
-                }
-            } else if peers.permits(&before, &CurrentPose::at(self, &trial), None) {
-                self.notes_current_move(source, &trial, None);
-                mobs[k] = trial;
-                continue;
-            }
-            if let Some(limited) = self.current_limited(source, &before, &peers, advance, 0.25, false, hit) {
-                self.notes_current_move(source, &limited, None);
-                mobs[k] = limited;
+            let Some(Push { driver, peer }) = self.body_push(mobs, k, by, 0.25) else { continue; };
+            self.notes_current_move(&mobs[k], &driver, peer.as_ref().map(|(i, to)| (&mobs[*i], to)));
+            mobs[k] = driver;
+            if let Some((i, receiver)) = peer {
+                let gave = self.push_change(&mobs[i], &receiver);
+                // A body carried part of its own intended distance has only the rest left to travel.
+                let left = wants[i];
+                let dir = left.norm();
+                wants[i] = left - dir * gave.dot(dir).clamp(0., left.len());
+                mobs[i] = receiver;
             }
         }
     }
 
-    fn current_trial(&self, m: &Mob, by: V, radius: f32, careful: bool) -> Mob {
+    /// Move the struck creature and, if it makes contact, the peer that gives way.
+    pub(crate) fn push_creature(&self, mobs: &mut [Mob], k: usize, by: V, radius: f32) -> bool {
+        let Some(Push { driver, peer }) = self.body_push(mobs, k, by, radius) else { return false; };
+        mobs[k] = driver;
+        if let Some((i, receiver)) = peer { mobs[i] = receiver; }
+        true
+    }
+
+    fn body_push(&self, mobs: &[Mob], k: usize, by: V, radius: f32) -> Option<Push> {
+        let source = &mobs[k];
+        let driver = self.push_trial(source, by, radius, false);
+        let advance = self.push_change(source, &driver);
+        if advance.len() <= SEAM { return None; }
+        let peers = CurrentPeers::new(self, mobs.iter().enumerate().filter(|(i, m)| *i != k && close(source, m, advance.len() * 2.)));
+        if peers.is_empty() { return Some(Push { driver, peer: None }); }
+        let before = CurrentPose::at(self, source);
+        let hit = peers.first_hit(&before, advance);
+        if let Some(hit) = hit {
+            if let Some(push) = self.push_gives(source, &before, advance, radius, hit, &peers, mobs) { return Some(push); }
+        } else if peers.permits(&before, &CurrentPose::at(self, &driver), None) {
+            return Some(Push { driver, peer: None });
+        }
+        let driver = self.push_limited(source, &before, &peers, advance, radius, false, hit)?;
+        Some(Push { driver, peer: None })
+    }
+
+    fn push_trial(&self, m: &Mob, by: V, radius: f32, careful: bool) -> Mob {
         let mut trial = m.clone();
         self.slide_mob_body(&mut trial, by.0, by.1, radius, careful);
         trial
     }
 
-    fn current_change(&self, from: &Mob, to: &Mob) -> V {
+    fn push_change(&self, from: &Mob, to: &Mob) -> V {
         let z = if self.floor.tall { to.z - from.z } else { self.floor.ground_at(to.x, to.y) - self.floor.ground_at(from.x, from.y) };
         V(to.x - from.x, to.y - from.y, z)
     }
 
-    fn current_limited(&self, m: &Mob, from: &CurrentPose, peers: &CurrentPeers, by: V, radius: f32, careful: bool, hit: Option<CurrentHit>) -> Option<Mob> {
+    fn push_limited(&self, m: &Mob, from: &CurrentPose, peers: &CurrentPeers, by: V, radius: f32, careful: bool, hit: Option<CurrentHit>) -> Option<Mob> {
         let mut by = by * hit.map_or(1., |h| fraction(h, by));
         for _ in 0..=FITS {
             if by.len() <= SEAM { return None; }
-            let trial = self.current_trial(m, by, radius, careful);
-            let moved = self.current_change(m, &trial);
+            let trial = self.push_trial(m, by, radius, careful);
+            let moved = self.push_change(m, &trial);
             if moved.len() <= SEAM { return None; }
             if peers.first_hit(from, moved).is_none() && peers.permits(from, &CurrentPose::at(self, &trial), None) { return Some(trial); }
             by = by * 0.5;
@@ -87,7 +96,8 @@ impl World {
         None
     }
 
-    fn current_gives(&self, source: &Mob, other: &Mob, from: &CurrentPose, by: V, hit: CurrentHit, peers: &CurrentPeers, mobs: &[Mob]) -> Option<(Mob, Mob)> {
+    fn push_gives(&self, source: &Mob, from: &CurrentPose, by: V, radius: f32, hit: CurrentHit, peers: &CurrentPeers, mobs: &[Mob]) -> Option<Push> {
+        let other = &mobs[hit.k];
         let mobility = self.crowd_weight(other);
         if mobility <= 0. { return None; }
         let n = V(hit.n.0, hit.n.1, 0.).norm();
@@ -96,22 +106,22 @@ impl World {
         let into = closing * (1. - hit.time);
         let weight = self.crowd_weight(source);
         let push = n * (into * mobility / (weight + mobility));
-        let radius = (plan(other.figure()).size.0 * 0.5).clamp(RADIUS.0, RADIUS.1);
+        let peer_radius = (plan(other.figure()).size.0 * 0.5).clamp(RADIUS.0, RADIUS.1);
         let peer_from = CurrentPose::at(self, other);
         // The receiving body can reach someone outside the driver's contact bounds.
         let others = CurrentPeers::new(self, mobs.iter().enumerate().filter(|(_, m)| m.id != source.id && m.id != other.id && close(other, m, push.len())));
-        let receiver = self.current_limited(other, &peer_from, &others, push, radius, true, others.first_hit(&peer_from, push))?;
-        let gave = self.current_change(other, &receiver).dot(n);
+        let receiver = self.push_limited(other, &peer_from, &others, push, peer_radius, true, others.first_hit(&peer_from, push))?;
+        let gave = self.push_change(other, &receiver).dot(n);
         if gave <= SEAM { return None; }
         let reach = (hit.time + (gave - SEAM) / closing).clamp(0., 1.);
-        let driver = self.current_trial(source, by * reach, 0.25, false);
+        let driver = self.push_trial(source, by * reach, radius, false);
         let end = CurrentPose::at(self, &driver);
         // The driver must reach the face it is asking the receiver to move.
-        let reached = self.current_change(source, &driver).dot(n);
+        let reached = self.push_change(source, &driver).dot(n);
         if reached + 2. * SEAM < closing * hit.time + gave
             || !peers.permits(from, &end, Some(hit.k))
             || !peers.pair_permits(from, &end, hit.k, &CurrentPose::at(self, &receiver))
         { return None; }
-        Some((driver, receiver))
+        Some(Push { driver, peer: Some((hit.k, receiver)) })
     }
 }
