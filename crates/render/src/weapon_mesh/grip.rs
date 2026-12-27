@@ -147,7 +147,18 @@ fn hand(hold: Hold, side: f32, open: bool) -> Vec<Vertex> {
             (finger(-0.016 * size, -r - 0.018 + close, -0.018), 0.013 * size, 0.012 * size),
             (finger(-0.024 * size, -r - 0.016 + close, -0.021), 0.004, 0.005),
         ];
-        if hook && !open && i < 3 {
+        if matches!(hold, Hold::Bow) && !open {
+            // Let the stave bear on the thumb pad. The middle and little fingers stay loose,
+            // with their tips ahead of the grip instead of curling into a fist behind it.
+            let loose = [0., 0.006, 0.017, 0.029][i];
+            let spread = -(i as f32) * 0.005;
+            let curve = [(0.029, 0.081, 0.004), (0.070, 0.067, 0.002),
+                (0.075, 0.040, -0.003), (0.067, 0.016, -0.006),
+                (0.055 + loose, 0.002 + loose, -0.013 + spread),
+                (0.052 + loose, -0.013 + loose, -0.021 + spread),
+                (0.051 + loose, -0.019 + loose, -0.026 + spread)];
+            for (row, (x, y, z)) in rows.iter_mut().zip(curve) { row.0 = finger(x, y, z); }
+        } else if hook && !open && i < 3 {
             // The string sits between the first two fingers and bears on three curled pads.
             let V(x, y, z) = gem_matter::hands::STRING_HOOK;
             let z = z + [0.026, -0.024, -0.074][i];
@@ -184,7 +195,13 @@ fn hand(hold: Hold, side: f32, open: bool) -> Vec<Vertex> {
         (p(0.017, -r - 0.023, 0.073), 0.015, 0.015),
         (p(0.023, -r - 0.019 + close, 0.067), 0.006, 0.007),
     ];
-    if matches!(hold, Hold::Maul | Hold::Greatsword) {
+    if matches!(hold, Hold::Bow) {
+        // The pad meets the back of the stave. The tip follows its side below the arrow shelf.
+        let curve = [(-0.049, 0.082, 0.057), (-0.065, 0.045, 0.045),
+            (-0.063, 0.008, 0.056), (-0.056, -0.018, 0.078),
+            (-0.037, -0.039, 0.089), (-0.016, -0.052, 0.098), (0.002, -0.055, 0.101)];
+        for (row, (x, y, z)) in thumb.iter_mut().zip(curve) { row.0 = p(x, y, z); }
+    } else if matches!(hold, Hold::Maul | Hold::Greatsword) {
         // Oppose the index finger across the handle. The Maul tucks the thumb further round its haft.
         let tuck = if matches!(hold, Hold::Maul) { 0.015 } else { 0.005 };
         let curve = [(-0.049, r + 0.044, 0.059), (-0.065, r + 0.022, 0.065),
@@ -352,6 +369,21 @@ pub(super) fn set(mut v: Vertex, at: V, turn: R, finish: Finish) -> Vertex {
 mod tests {
     use super::*;
     use gem_matter::{Act, hands, moves, pose};
+
+    #[test]
+    fn the_bow_hand_supports_the_stave_with_the_thumb_pad_and_relaxed_fingers() {
+        let hand = Hold::Bow.hand(0, false);
+        let each = hand.len() / 6;
+        let points = |digit| hand[digit * each..(digit + 1) * each].iter().map(|v| vector(v.at));
+        assert!(points(5).any(|V(x, y, z)| (-0.042..=-0.031).contains(&x) && y.abs() < 0.017
+            && (0.032..0.084).contains(&z)), "the thumb pad misses the back of the riser");
+        for digit in [3, 4] {
+            assert!(points(digit).all(|V(x, _, _)| x > 0.006), "a relaxed finger curls back around the handle");
+        }
+        let ring = points(3).map(|p| p.0).fold(f32::NEG_INFINITY, f32::max);
+        let little = points(4).map(|p| p.0).fold(f32::NEG_INFINITY, f32::max);
+        assert!(little > ring, "the fingers should release the stave in a staggered shape");
+    }
 
     #[test]
     fn the_bow_draw_fingers_hold_the_nock_and_clear_it_on_release() {
