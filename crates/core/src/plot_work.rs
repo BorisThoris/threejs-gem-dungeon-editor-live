@@ -2,7 +2,7 @@
 
 use crate::decks::{PLANKS, THICK};
 use crate::garden::MEADOW;
-use crate::heights::{CLIMB, HEAD, RISER, WAYS};
+use crate::heights::{CLIMB, Go, HEAD, RISER, WAYS};
 use crate::land::Soil;
 use crate::map::{SOLID, Tile};
 use crate::sim::{Target, angle_gap};
@@ -36,9 +36,23 @@ impl Lay {
 }
 
 impl World {
+    fn plot_active(&self) -> bool { self.home.road && self.ways.above && self.floor.is_country() }
+
     fn plot_open(&self) -> bool {
-        self.home.road && self.ways.above && self.floor.is_country() && self.seats() == 1
-            && self.player.vz == 0.
+        self.plot_active() && self.seats() == 1 && self.player.vz == 0.
+    }
+
+    /// What a pick can reach in the plot while leaving a way back onto the grass.
+    pub(crate) fn plot_grade_limit(&self, tile: usize) -> Option<f32> {
+        let f = &self.floor;
+        if !self.plot_active() || f.soil.get(tile) != Some(&Soil::Meadow) { return None; }
+        let (x, y) = self.plot_middle(tile);
+        if !plot_contains(x, y) { return None; }
+        let bottom = f.natural_grade(tile) - RISER;
+        Some(f.beside(tile)
+            .filter(|&j| f.flags[j] & SOLID == 0 && f.deck_over(j).is_none() && f.feet(tile, j) == Go::Walk)
+            .map(|j| f.ground[j] - CLIMB)
+            .fold(bottom, Alike::larger))
     }
 
     fn plot_tile(&self) -> Option<usize> {
@@ -95,7 +109,7 @@ impl World {
             if top - base > 3. * RISER { return Work::Wait("That is too high above the ground"); }
             (top, lay)
         } else {
-            if low - THICK > base { return Work::Wait("Boards need firm, level ground"); }
+            if low - THICK > base { return Work::Wait("Strike high ground with a pick to level it"); }
             (low, Lay::Ground)
         };
         if (top - rim).abs() > CLIMB || (top - from_top).abs() > CLIMB || (top - p.z).abs() > CLIMB
@@ -158,7 +172,6 @@ impl World {
 mod tests {
     use super::*;
     use crate::{Delver, Input};
-    use crate::heights::Go;
     use crate::map::ThingKind;
     use gem_matter::Figure;
 
@@ -387,5 +400,51 @@ mod tests {
         for _ in 0..120 { w.step(&Input::default()); }
         assert!(w.floor.deck_over(high).is_none() && w.floor.deck_over(end).is_none());
         w.audit().unwrap();
+    }
+
+    #[test]
+    fn a_pick_shapes_the_meadow_without_taking_more_than_the_plot_allows() {
+        let mut w = yard(7);
+        w.set_breaks(true);
+        let (from, to) = ((39.5, 48.5), (39.5, 49.5));
+        let i = w.floor.idx(to.0, to.1);
+        let start = w.floor.ground[i];
+        let origin = w.floor.idx(from.0, from.1);
+        let limit = w.plot_grade_limit(i).expect("a meadow square");
+        assert!(start - limit > 0.1 && start - limit <= RISER + 1e-3, "there is room to grade from {start} to {limit}");
+        assert!(w.plot_grade_limit(w.floor.idx(43.5, 49.5)).is_none());
+        w.home.road = false;
+        assert!(w.plot_grade_limit(i).is_none());
+        w.home.road = true;
+        face(&mut w, from, to);
+        w.lab_pick();
+        let earth = |w: &World| w.pools.all_of(Stuff::Earth);
+        let before = earth(&w);
+        let grade = w.floor.ground.clone();
+        let blow = |w: &mut World| {
+            let drop = w.player.z + w.player.eyes() - 0.1 - w.floor.ground_at(to.0, to.1);
+            let pitch = -(drop / (to.0 - w.player.x).hypotenuse(to.1 - w.player.y)).arctangent();
+            let aim = Input { aim: Some(w.player.face), pitch, ..Default::default() };
+            w.step(&Input { attack: true, ..aim });
+            for _ in 0..48 { w.step(&aim); }
+        };
+        for _ in 0..12 { blow(&mut w); }
+        let cut = w.floor.ground[i];
+        assert!((cut - limit).abs() < 1e-3 && w.digs() > 0., "the pick reached {cut} with cutoff {limit} and the tool still works");
+        assert!(!w.floor.floor_hole(i));
+        assert_eq!((w.floor.feet(origin, i), w.floor.feet(i, origin)), (Go::Walk, Go::Walk));
+        let other: Vec<_> = grade.iter().zip(&w.floor.ground).enumerate()
+            .filter_map(|(j, (a, b))| (j != i && a != b).then_some((w.plot_middle(j), a - b))).collect();
+        assert!(other.is_empty(), "the pick also lowered {other:?}");
+        let cells = crate::tuning::wet::CELLS.pow(2) as f32;
+        let want = (start - cut) * cells / crate::tuning::heaps::HIGH;
+        assert!((earth(&w) - before - want).abs() < 0.02, "soil moved {}, expected {want}", earth(&w) - before);
+        assert!(w.pools.over(Stuff::Earth).abs() < 1e-3);
+        w.finish_ahead();
+        let mut saved = World::resume(&w.save_exact()).unwrap();
+        assert_eq!((saved.floor.ground[i], earth(&saved)), (cut, earth(&w)));
+        blow(&mut saved);
+        assert_eq!(saved.floor.ground[i], cut);
+        assert!(!saved.floor.floor_hole(i));
     }
 }
