@@ -9,6 +9,7 @@ use gem_matter::{Act, Figure, Stuff, Zone, plan, pose, sdf::V};
 
 const SEARCH: i32 = 18;
 const PATH_SIGHT: i32 = 8;
+const CROWN: f32 = 1.8;
 const PROSPECT: u8 = 1;
 const IRON: usize = 30;
 
@@ -20,10 +21,26 @@ fn trailhead() -> (f32, f32) {
     middle(x - 2, y)
 }
 
+fn crowns(f: &Floor) -> Vec<(f32, f32)> {
+    f.things.iter().filter(|t| !t.gone && crate::green::is_tree(t.kind)).map(|t| (t.x, t.y)).collect()
+}
+
+fn clear_crowns(trees: &[(f32, f32)], from: (f32, f32), to: (f32, f32)) -> bool {
+    let (dx, dy) = (to.0 - from.0, to.1 - from.1);
+    let len = dx * dx + dy * dy;
+    trees.iter().all(|&(x, y)| {
+        let (x, y) = (x - from.0, y - from.1);
+        let along = ((x * dx + y * dy) / len).clamp(0., 1.);
+        let (x, y) = (x - dx * along, y - dy * along);
+        x * x + y * y >= CROWN * CROWN
+    })
+}
+
 /// Give the ore a native rock face, a standing room in front and a view from the trail.
 pub(crate) fn lay(f: &mut Floor) {
     if !f.is_country() { return; }
     let walked = f.steps(trailhead());
+    let trees = crowns(f);
     let (near_x, near_y) = crate::country::CRACK;
     let (near_x, near_y) = (near_x as i32, near_y as i32);
     let dry = |i: usize| f.tiles[i] == Tile::Floor && f.ceil[i] >= SKY && f.flags[i] & SOLID == 0;
@@ -43,18 +60,22 @@ pub(crate) fn lay(f: &mut Floor) {
                 let at = (cx + dx as f32 * 0.52, cy + dy as f32 * 0.52);
                 if f.things.iter().any(|t| !t.gone && (t.x - at.0).hypotenuse(t.y - at.1) < 1.4) { continue; }
                 let mut sight = i32::MAX;
+                let mut clear = false;
                 for sy in b - PATH_SIGHT..=b + PATH_SIGHT {
                     for sx in a - PATH_SIGHT..=a + PATH_SIGHT {
                         if !f.inside(sx, sy) { continue; }
                         let d = (sx - a).abs() + (sy - b).abs();
                         let i = (sy * f.w + sx) as usize;
-                        if d > PATH_SIGHT || d >= sight || !dry(i) || walked[i] == u16::MAX || f.soil[i] != Soil::Path { continue; }
-                        let (px, py) = middle(sx, sy);
-                        if crate::nav::clear(f, px, py, at.0, at.1, true) { sight = d; }
+                        if d > PATH_SIGHT || d >= sight && clear || !dry(i) || walked[i] == u16::MAX || f.soil[i] != Soil::Path { continue; }
+                        let point = middle(sx, sy);
+                        if crate::nav::clear(f, point.0, point.1, at.0, at.1, true) {
+                            sight = sight.min(d);
+                            clear |= clear_crowns(&trees, point, at);
+                        }
                     }
                 }
                 if sight == i32::MAX { continue; }
-                let score = ((x - near_x).abs() + (y - near_y).abs(), sight, y, x);
+                let score = (!clear, (x - near_x).abs() + (y - near_y).abs(), sight, y, x);
                 if best.is_none_or(|(was, _, _)| score < was) {
                     best = Some((score, at, (dy as f32).arctangent2(dx as f32)));
                 }
@@ -191,6 +212,16 @@ mod tests {
                 assert_eq!(f.tile(t.x - dx * 0.2, t.y - dy * 0.2), Tile::Wall);
                 let from = if open == 7 { START } else { trailhead() };
                 assert!(dry_path(&w, from, stand).len() > 2);
+                let trees = crowns(f);
+                let at = (t.x, t.y);
+                let (x, y) = (at.0.floor() as i32, at.1.floor() as i32);
+                assert!(f.soil.iter().enumerate().any(|(i, s)| {
+                    if *s != Soil::Path { return false; }
+                    let (a, b) = (i as i32 % f.w, i as i32 / f.w);
+                    let point = middle(a, b);
+                    (a - x).abs() + (b - y).abs() <= PATH_SIGHT
+                        && clear_crowns(&trees, point, at) && crate::nav::clear(f, point.0, point.1, at.0, at.1, true)
+                }), "seed {seed} with gates {open} hides the outcrop behind foliage");
                 assert!(!t.solid);
                 assert!(!w.east_surveyed());
                 w.finish_ahead();
