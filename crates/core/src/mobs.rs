@@ -41,6 +41,7 @@ impl World {
         for m in &mut mobs {
             self.turns_to_quarry(m);
             (m.px, m.py) = (m.x, m.y);
+            self.living_injuries(m);
             if m.mode != Mode::Dead && (m.falling() || self.being_held(m)) { continue; }
             // What sticks in it holds it where it is.
             if m.stuck > 0. { continue; }
@@ -48,7 +49,7 @@ impl World {
             m.t += DT;
             m.since += DT;
             m.wits.wore = m.wits.wore.larger(m.armour());
-            if self.quenches(m) || self.steps_out(m) || self.airs_out(m) || self.poison_rules(m) {
+            if m.laid_low() || self.quenches(m) || self.steps_out(m) || self.airs_out(m) || self.poison_rules(m) {
             } else if m.mode != Mode::Dead {
                 match m.kind {
                     MobKind::Warden => { self.warden(m); self.knock_step(m); }
@@ -86,7 +87,7 @@ impl World {
         self.sits_back();
         self.appetite_ends(&mut mobs);
         // Of what comes apart there is nothing left but its pieces, once they lie. The Warden and the Crown are not done yet.
-        mobs.retain(|m| m.mode != Mode::Dead || m.t < DEAD_LEAVE || !crate::ether::parts(m.kind) || m.body.skin.is_empty() || m.body.left > 0 || matches!(m.kind, MobKind::Warden | MobKind::Crown));
+        mobs.retain(|m| m.mode != Mode::Dead || m.t < DEAD_LEAVE || !crate::ether::parts(m.kind) || m.body.skin.is_empty() || m.body.left > 0 || matches!(m.kind, MobKind::Warden | MobKind::Crown) || crate::folk::is(m.kind));
         // Bodies do not stack.
         let stands = |m: &Mob| (crate::beings::made(m.kind) || matches!(m.kind, MobKind::Warden | MobKind::Bonehand | MobKind::Husk)) && !matches!(m.mode, Mode::Dead | Mode::Sleep);
         let up: Vec<usize> = (0..mobs.len()).filter(|i| stands(&mobs[*i])).collect();
@@ -601,11 +602,11 @@ impl World {
             Mode::Seek => {
                 // It only comes on while you are not looking, and only takes from someone standing still.
                 let watched = d < 5. && angle_gap(dir + PI, self.player.face) < 0.7 && self.player.exposure > 0.3 && self.sees_player(m, true);
-                if watched && self.sim.still < 0.8 { m.face = dir; if d < 2.5 { self.follow(m, Way::FromPlayer, 5., 0.25); } return; }
-                if d < 0.95 && self.sim.still > 0.7 && self.player.gems > 0 {
+                if watched && self.sim.still < 0.8 { m.face = dir; if d < 2.5 { self.follow(m, Way::FromPlayer, 5. * legs, 0.25); } return; }
+                if d < 0.95 && !m.blind() && self.sim.still > 0.7 && self.player.gems > 0 {
                     self.player.gems -= 1;
                     m.set(Mode::Carry);
-                    // Its fist stays shut, whatever happens to the rest of it.
+                    // Its fist stays shut until it is shaken or it loses its grip.
                     m.flag = true;
                     self.emit(Ev::ThiefTakes, m.x, m.y, 0.);
                     self.say("The Cutpurse has one of your gems. Run it down!");
@@ -635,7 +636,14 @@ impl World {
         }
     }
     /// A thief that is shaken lets go of what it took.
-    pub(crate) fn lets_go(&mut self, m: &mut Mob) { if m.kind == MobKind::Cutpurse && m.lets_go() { let room = self.floor.room_of(m.x, m.y).max(0) as usize; let i = self.floor.add_thing(ThingKind::Gem, m.x, m.y, room).id; self.goods_fall(i, crate::tuning::lying::FROM_BOX, gem_matter::V::default()); } }
+    pub(crate) fn lets_go(&mut self, m: &mut Mob) {
+        if m.kind != MobKind::Cutpurse || !m.lets_go() { return; }
+        let room = self.floor.room_of(m.x, m.y).max(0) as usize;
+        let i = self.floor.add_thing(ThingKind::Gem, m.x, m.y, room).id;
+        self.goods_fall(i, crate::tuning::lying::FROM_BOX, V::default());
+        // A dropped gem falls at their feet without striking them.
+        if let Some(s) = self.lost.last_mut().filter(|l| l.goods() == Some(i)).and_then(|l| l.shard.as_mut()) { s.spares(); }
+    }
 
     fn sentry(&mut self, m: &mut Mob) {
         m.v = (m.v + SENTRY_SPIN * DT).rem_euclid(PI * 2.);
@@ -678,9 +686,31 @@ impl World {
     }
 
     // ------------------------------------------------------------ being hurt
+    /// Wounds that can take a living figure out of its day or its fight.
+    pub(crate) fn living_injuries(&mut self, m: &mut Mob) {
+        if m.gone || m.mode == Mode::Dead || m.body.skin.is_empty() || gem_matter::anatomy(m.figure()).vitals.is_empty() { return; }
+        if !m.enough() {
+            self.why_ends(m, false);
+            self.die(m);
+        } else if m.body.spent >= crate::tuning::able::LIVING_BLOOD {
+            self.because(|| format!("{:?} ends: too much blood lost", m.kind));
+            self.die(m);
+        } else if m.mode != Mode::Down && m.can(Can::Walk) < crate::tuning::able::SUPPORT {
+            self.lays_low(m);
+        }
+    }
+
+    fn lays_low(&mut self, m: &mut Mob) {
+        self.lets_go(m);
+        m.set(Mode::Down);
+        m.limp = None;
+        m.moving = false;
+        if let Some(p) = crate::folk::person(m.kind) { self.say(format!("{} is down.", p.name)); }
+    }
+
     /// A blow (`damage` above 0) or a push (0) from the direction `angle`, `push` tiles back.
     pub(crate) fn wound(&mut self, m: &mut Mob, damage: i32, angle: f32, push: f32, cut: Cut) {
-        if m.mode == Mode::Dead || m.mode == Mode::Down && crate::folk::is(m.kind) { return; }
+        if m.mode == Mode::Dead { return; }
         self.party_struck(m);
         let met = self.met(m, damage, &cut).pack();
         self.events.push(Event { kind: Ev::Hit, x: m.x, y: m.y, n: damage as f32, cells: met, ..Default::default() });
@@ -700,9 +730,17 @@ impl World {
         let frozen = self.being_struck(m, damage, &cut);
         let dealt = damage > 0 && !matches!(cut, Cut::None);
         let done = self.cleave(m, damage as f32 / had as f32 * CUT_SHARE, damage, cut, throw, m.kind == MobKind::Cutpurse || frozen);
-        if dealt && crate::folk::is(m.kind) { self.folk_minds(m); }
+        let folk = crate::folk::is(m.kind);
+        if damage > 0 && folk && !self.sim.wild { self.folk_minds(m); }
+        // A blunt knock can put somebody down with the body still whole.
+        if folk && done && matches!(cut, Cut::None) && !self.sim.wild && m.mode != Mode::Down && m.enough() {
+            m.hp = 1;
+            return self.lays_low(m);
+        }
         // A body with next to nothing left is not one.
         if done || !m.stands_up() { self.why_ends(m, done); self.die(m); return self.fells(m, angle, push, cut); }
+        self.living_injuries(m);
+        if m.mode == Mode::Dead || m.laid_low() { return; }
         if self.being_splits(m, damage, &cut, throw) { return m.steps_back(angle, push); }
         match m.kind {
             MobKind::Warden => {
@@ -750,7 +788,7 @@ impl World {
     }
 
     pub(crate) fn die(&mut self, m: &mut Mob) {
-        if crate::folk::is(m.kind) { return self.folk_falls(m); }
+        if m.mode == Mode::Dead { return; }
         let carrying = m.kind == MobKind::Cutpurse && m.lets_go();
         self.fate_down(m);
         self.fall(m);
@@ -758,7 +796,8 @@ impl World {
         self.poison_ends(m);
         m.set(Mode::Dead);
         m.hp = 0;
-        if !self.sim.wild { self.stats.kills += 1; self.spoils(m); self.emit(Ev::Kill, m.x, m.y, 0.); }
+        if let Some(p) = crate::folk::person(m.kind) { self.say(format!("{} has died.", p.name)); }
+        else if !self.sim.wild { self.stats.kills += 1; self.spoils(m); self.emit(Ev::Kill, m.x, m.y, 0.); }
         // The bones went down armed, some of them.
         if m.kind == MobKind::Bonehand && self.rng().chance(0.55) { let room = self.floor.room_of(m.x, m.y).max(0) as usize; let n = self.rng().int(1, 3); let t = self.floor.add_thing(ThingKind::Charges, m.x, m.y, room); t.n = n; let i = t.id; self.goods_fall(i, crate::tuning::lying::FROM_BOX, gem_matter::V::default()); }
         match m.kind {

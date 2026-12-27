@@ -37,15 +37,19 @@ pub struct Anatomy { pub organs: &'static [Organ], /// What runs out of it where
     /// It stands where it stands. This grows out from it, and it feels and holds whoever is in that.
     pub roots: Option<Stuff>,
     /// Asleep, it is one of these to look at.
-    pub shams: Option<Figure> }
+    pub shams: Option<Figure>,
+    /// Zones a creature must keep to live, besides the heart that holds its grains together.
+    pub vitals: &'static [Zone] }
 /// Nothing out of the ordinary.
-const PLAIN: Anatomy = Anatomy { organs: &[], bleeds: None, straps: 0., hard: false, mends: None, runs_on: 0., shorts: 0., drinks: false, sets: false, plates: false, roots: None, shams: None };
+const PLAIN: Anatomy = Anatomy { organs: &[], bleeds: None, straps: 0., hard: false, mends: None, runs_on: 0., shorts: 0., drinks: false, sets: false, plates: false, roots: None, shams: None, vitals: &[] };
 
 const fn organ(can: Can, of: &'static [Zone], none: f32, full: f32) -> Organ { Organ { can, of, none, full } }
+const LIVING: &[Zone] = &[Zone::Head, Zone::Torso];
 const EYES: Organ = organ(Can::See, &[Zone::Head], 0.25, 0.7);
 const JAW: Organ = organ(Can::Talk, &[Zone::Head], 0.4, 0.7);
 const LEGS: Organ = organ(Can::Walk, &[Zone::LegL, Zone::LegR], 0., 0.8);
 const HAND: Organ = organ(Can::Grip, &[Zone::ArmR], 0.3, 0.8);
+const LEFT_HAND: Organ = organ(Can::Grip, &[Zone::ArmL], HAND.none, HAND.full);
 const ARMS: Organ = organ(Can::Claw, &[Zone::ArmL, Zone::ArmR], 0.3, 0.8);
 const TOOL: Organ = organ(Can::Strike, &[Zone::Held], 0.25, 0.7);
 const FISTS: Organ = organ(Can::Strike, &[Zone::ArmL, Zone::ArmR], 0.3, 0.8);
@@ -60,7 +64,7 @@ pub fn anatomy(f: Figure) -> &'static Anatomy {
         Bonehand | Ironhand => const { &Anatomy { organs: &[EYES, LEGS, HAND, TOOL, ARMS, JAW], bleeds: Some(Stuff::Tallow), straps: 0., ..PLAIN } },
         Warden => const { &Anatomy { organs: &[EYES, LEGS, HAND, TOOL], bleeds: Some(Stuff::Slag), straps: 0.25, ..PLAIN } },
         Husk => const { &Anatomy { organs: &[EYES, LEGS, HAND, TOOL, ARMS], bleeds: None, straps: 0., ..PLAIN } },
-        Cutpurse => const { &Anatomy { organs: &[EYES, LEGS, HAND], bleeds: Some(Stuff::Blood), straps: 0., ..PLAIN } },
+        Cutpurse => const { &Anatomy { organs: &[EYES, LEGS, HAND], bleeds: Some(Stuff::Blood), vitals: LIVING, ..PLAIN } },
         Harrier => const { &Anatomy { organs: &[EYES, organ(Can::Fly, &[Zone::ArmL, Zone::ArmR], 0.2, 0.7)], bleeds: Some(Stuff::Bile), straps: 0., ..PLAIN } },
         Rat | Stoat => const { &Anatomy { organs: &[], bleeds: Some(Stuff::Blood), straps: 0., ..PLAIN } },
         Louse => const { &Anatomy { bleeds: Some(Stuff::Venom), ..PLAIN } },
@@ -70,7 +74,8 @@ pub fn anatomy(f: Figure) -> &'static Anatomy {
         Clockwork => const { &Anatomy { organs: &[EYES, LEGS, HAND, TOOL, ARMS], bleeds: Some(Stuff::Oil), runs_on: 220., shorts: 3.5, ..PLAIN } },
         Slime => const { &Anatomy { organs: &[EYES], bleeds: Some(Stuff::Water), drinks: true, ..PLAIN } },
         Gob => const { &Anatomy { organs: &[], bleeds: Some(Stuff::Water), drinks: true, ..PLAIN } },
-        Smith | Lamplighter | Watcher | Outfitter => const { &Anatomy { organs: &[EYES, LEGS], bleeds: Some(Stuff::Blood), ..PLAIN } },
+        Lamplighter => const { &Anatomy { organs: &[EYES, LEGS, LEFT_HAND, JAW], bleeds: Some(Stuff::Blood), vitals: LIVING, ..PLAIN } },
+        Smith | Watcher | Outfitter => const { &Anatomy { organs: &[EYES, LEGS, HAND, JAW], bleeds: Some(Stuff::Blood), vitals: LIVING, ..PLAIN } },
         Cinder => const { &Anatomy { organs: &[EYES, LEGS, FISTS], bleeds: Some(Stuff::Slag), sets: true, ..PLAIN } },
         Prism => const { &Anatomy { organs: &[EYES, LEGS, FISTS], plates: true, ..PLAIN } },
         Briar => const { &Anatomy { organs: &[EYES, FISTS], roots: Some(Stuff::Creeper), ..PLAIN } },
@@ -123,6 +128,9 @@ mod tests {
                 assert!(o.none < o.full);
                 assert_eq!(able(f, o.can, |_| 1.), 1.);
                 assert_eq!(able(f, o.can, |_| 0.), 0.);
+            }
+            for z in anatomy(f).vitals {
+                assert!(plan(f).slots.iter().any(|s| s.zone == *z && !s.worn), "{f:?} has no body under its {z:?}");
             }
             if let Some(s) = anatomy(f).bleeds { assert!(s.row().flow.is_some(), "{f:?} bleeds {s:?}, which does not run"); }
         }
