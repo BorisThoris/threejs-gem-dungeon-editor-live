@@ -4,6 +4,7 @@
 use crate::level::{CEILING, CEILINGS, FLOOR, Slab, WALL, both, solid};
 use gem_core::bond::{Flat, TILE, axis, without};
 use gem_core::building::SIDES;
+use gem_core::looks::built_of;
 use gem_core::map::Floor;
 use gem_core::masonry::{Into, Wall};
 use gem_matter::{GRAIN, Stuff};
@@ -71,7 +72,7 @@ fn bare(face: Flat, by: &[Flat], d: usize) -> Vec<Flat> {
 pub(crate) fn roof_cap(f: &Floor, (x, y): (i32, i32), cap: Option<&[[i32; 3]]>, detached: Option<&[[i32; 3]]>, slabs: &mut Vec<Slab>) {
     let i = (y * f.w + x) as usize;
     let roof = f.roof_was(i);
-    let shaped = f.gate_cap_shaped(i);
+    let shaped = f.cap_shaped(i);
     let cuts = cap.unwrap_or(&[]);
     let bearers = shaped || detached.is_some() || cuts.iter().any(|p| p[2] < 0);
     // A paged cap still covers the old top of its bearers. With no cap, the tops of the stubs are exposed.
@@ -82,7 +83,8 @@ pub(crate) fn roof_cap(f: &Floor, (x, y): (i32, i32), cap: Option<&[[i32; 3]]>, 
     let mut pieces = f.roof_pieces(x, y);
     if bearers { pieces.sort_by(|a, b| a.from[2].total_cmp(&b.from[2]).then(a.id.cmp(&b.id))); }
     let (whole, materials): (Vec<Flat>, Vec<_>) = pieces.into_iter().map(|p| {
-        ((to_grains(p.from), to_grains(p.to)), gem_matter::lay::look_for(p.of) as u8)
+        let look = if p.of == Stuff::Iron { gem_matter::lay::IRON } else { built_of(p.of) as usize };
+        ((to_grains(p.from), to_grains(p.to)), look as u8)
     }).unzip();
     let within = |&(a, b): &Flat| {
         let a = [0, 1, 2].map(|k| a[k].max(lo[k]));

@@ -2587,6 +2587,11 @@ pub mod paving {
     pub const GATE_CAP_WEAR: f32 = 8.;
     /// The spacing of weathered patches in quarter tiles.
     pub const GATE_WEAR_SPAN: f32 = 2.4;
+    /// Weathered boards in the lean-to vary in thickness along and across their grain.
+    pub const BOARD_CAP_WEAR: f32 = 6.;
+    /// Fall from the garden lintel's crown to either shoulder, in grains.
+    pub const ARCH_CAP_SHOULDER: f32 = 3.;
+    pub const ARCH_CAP_WEAR: f32 = 2.;
     /// How far a flag hangs lower that nothing holds, and at the most a piece of it once it is broken, in quarters.
     pub const HANGS: i32 = 2;
     pub const DROPS: i32 = 3;

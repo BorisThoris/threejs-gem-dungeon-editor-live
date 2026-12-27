@@ -603,6 +603,45 @@ fn a_hook_by_the_gate_remembers_what_ended_whoever_went_down() {
     for s in Stuff::ALL { let g = gem_core::home::Gone { end: Last { fate: Fate::Lost, depth: 2, who: Delver::ALL[4] }, by: Some(s) }; let h = Home { gone: vec![g], ..Default::default() }; assert_eq!(Home::from_text(&h.to_text()), h); }
 }
 
+#[test]
+fn memorial_hooks_use_the_generated_stone_and_drop_with_it() {
+    use gem_core::home::Gone;
+    use gem_core::hooks::HOOKS;
+    use gem_matter::{GRAIN, MEMORIAL_HOOK_HEIGHT};
+    let gone = Gone { end: Last { fate: Fate::Back, depth: 1, who: Delver::ALL[0] }, by: None };
+    let home = Home { gone: vec![gone; HOOKS], ..Default::default() };
+    for seed in [0, 5, 7, 9] {
+        let w = World::above_as(seed, Delver::ALL[0], 0, home.clone(), Default::default());
+        let hooks: Vec<_> = w.floor.things.iter().filter(|t| t.kind == ThingKind::Hook).collect();
+        assert_eq!(hooks.len(), HOOKS, "seed {seed} has room for the whole row");
+        for t in hooks {
+            let back = t.y - 2. * GRAIN;
+            let z = w.floor.ground_at(t.x, t.y) + MEMORIAL_HOOK_HEIGHT;
+            let stone = w.floor.stands_at([t.x, back, z]).expect("the board has stone behind it").0;
+            assert_eq!(stone.of, Stuff::Stone, "seed {seed}, hook {}", t.n);
+        }
+    }
+
+    let mut w = World::above_as(5, Delver::ALL[0], 0, home, Default::default());
+    let hook = w.floor.things.iter().find(|t| t.kind == ThingKind::Hook).unwrap();
+    let id = hook.id;
+    let backing = [hook.x, hook.y - 2. * GRAIN, w.floor.ground_at(hook.x, hook.y) + MEMORIAL_HOOK_HEIGHT];
+    let wall = w.floor.idx(backing[0], backing[1]);
+    let load = gem_core::support::Load::Hangs(id);
+    assert!(w.building.rests.iter().any(|r| r.load == load && matches!(r.on, gem_core::support::On::Wall(i, _) if i == wall)),
+        "the board registers its mounting wall");
+    w.lab_block_out(backing);
+    for _ in 0..360 {
+        w.step(&Input::default());
+        if w.floor.things[id].gone { break; }
+    }
+    assert!(w.floor.stands_at(backing).is_none(), "the mounting stone is gone");
+    assert_eq!(w.floor.tile(backing[0], backing[1]), Tile::Wall, "the wall still stands");
+    assert!(w.floor.things[id].gone, "the board drops when its mounting stone comes down");
+    let restored = World::resume(&w.save_exact()).expect("the wall cut and fallen board can be saved");
+    assert!(restored.floor.things[id].gone);
+}
+
 /// Whoever was lost lies on that floor the next time, once: as the stuff that ended them leaves somebody, with nothing to be had, and not
 /// where they are in the way.
 #[test]

@@ -887,7 +887,7 @@ impl crate::World {
             let settles = crate::crumbs::settles_as(of).is_some();
             let cut = if settles { cut } else if gem_matter::bank::fibrous(of) { cut.smaller(*splinters) } else { 0 };
             if cut == 0 { continue; }
-            let thick = if roof && f.gate_cap_shaped(i) { f.gate_cap_height(i, a, b).smaller(bed.thick) } else { bed.thick };
+            let thick = if roof && f.cap_shaped(i) { f.cap_height(i, a, b).smaller(bed.thick) } else { bed.thick };
             let top = if roof { Floor::roof_top_limit(f.walls.roof_top_cut(i), a, b).smaller(thick) } else { thick };
             let most = if yard { top } else { CHIP_DEPTH.smaller(top - 1) };
             if most <= 0 { continue; }

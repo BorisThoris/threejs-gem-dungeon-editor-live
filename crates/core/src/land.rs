@@ -30,7 +30,7 @@ const EASY: f32 = 0.38;
 /// Horizontal excavation resolution. The geological survey remains coarser.
 pub const BORE_GRID: i32 = 16;
 /// A cap face is laid in parts a survey cell across, with heights in material grains.
-pub(crate) const GATE_CAP_SIDE: i32 = crate::paving::TILE / CELLS;
+pub(crate) const CAP_SIDE: i32 = crate::paving::TILE / CELLS;
 const _: () = assert!(crate::paving::TILE % CELLS == 0);
 /// The highest and lowest anything of the land can be: to that height the sun is followed.
 pub const LOWEST: f32 = -1.75;
@@ -102,19 +102,32 @@ pub fn rise(c: [f32; 4], u: f32, v: f32) -> f32 {
     if u + v <= 1. { c[0] + (c[1] - c[0]) * u + (c[2] - c[0]) * v } else { c[3] + (c[2] - c[3]) * (1. - u) + (c[1] - c[3]) * (1. - v) }
 }
 impl Floor {
-    /// The gatehouse cap has its own occupied bounds within each tile.
-    pub fn gate_cap_shaped(&self, i: usize) -> bool {
-        self.is_country() && self.room_at[i] == Spot::Gate as i16 && self.tiles[i].open()
+    /// Laid outdoor caps with occupied bounds within each tile.
+    pub fn cap_shaped(&self, i: usize) -> bool {
+        self.is_country() && [Spot::Gate, Spot::Store, Spot::GardenGate].iter().any(|&spot| self.room_at[i] == spot as i16)
+            && self.tiles[i].open()
             && self.soil[i] == Soil::Built && self.over[i] > self.roof_was(i)
     }
 
     /// The top course at this address, in grains counted from the soffit.
-    pub(crate) fn gate_cap_height(&self, i: usize, u: i32, v: i32) -> i32 {
+    pub(crate) fn cap_height(&self, i: usize, u: i32, v: i32) -> i32 {
         let grain = gem_matter::GRAIN;
         let top = ((self.over[i] - self.roof_was(i)) / grain).round() as i32;
-        use crate::tuning::paving::{GATE_CAP_WEAR, GATE_WEAR_SPAN};
-        let worn = lumps(self.seed ^ 0x7087, u.div_euclid(GATE_CAP_SIDE), v.div_euclid(GATE_CAP_SIDE), GATE_WEAR_SPAN);
-        (top - (GATE_CAP_WEAR * worn).round() as i32).larger(1)
+        use crate::tuning::paving::{GATE_CAP_WEAR, GATE_WEAR_SPAN, BOARD_CAP_WEAR, ARCH_CAP_SHOULDER, ARCH_CAP_WEAR};
+        let (u, v) = (u.div_euclid(CAP_SIDE), v.div_euclid(CAP_SIDE));
+        let wear = match self.room_at[i] as usize {
+            room if room == Spot::Store as usize => {
+                let (along, across) = if self.rooms[room].h > self.rooms[room].w { (v, u) } else { (u, v) };
+                BOARD_CAP_WEAR * lumps(self.seed ^ 0x2d98, along, across * 3, 5.)
+            }
+            room if room == Spot::GardenGate as usize => {
+                let shoulder = u.rem_euclid(CELLS);
+                let slope = if shoulder == 0 || shoulder == CELLS - 1 { ARCH_CAP_SHOULDER } else { 0. };
+                slope + ARCH_CAP_WEAR * lumps(self.seed ^ 0xe9a1, u, v, GATE_WEAR_SPAN)
+            }
+            _ => GATE_CAP_WEAR * lumps(self.seed ^ 0x7087, u, v, GATE_WEAR_SPAN),
+        };
+        (top - wear.round() as i32).larger(1)
     }
     /// Whether it is the country with its lake and its sea, and not a glade cut out for the lab.
     pub fn is_country(&self) -> bool { self.is_land() && (self.w, self.h) == (W, H) }

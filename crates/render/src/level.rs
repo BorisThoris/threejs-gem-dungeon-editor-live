@@ -849,7 +849,7 @@ impl Level {
             if sea(x, y) || solid(f, x, y) && bitten(x, y) && !f.foothill_cut(x, y) { continue; }
             let (i, fx, fy, biome) = (id(x, y), x as f32, y as f32, self.biomes[id(x, y)]);
             let cut_cap = roof_top_cuts.get(&i).copied().filter(|_| f.ceil[i] < SKY && !solid(f, x, y))
-                .or_else(|| f.gate_cap_shaped(i).then_some(&[][..]));
+                .or_else(|| f.cap_shaped(i).then_some(&[][..]));
             let missing = detached.get(&i).copied();
             if cut_cap.is_some() || missing.is_some() {
                 crate::masonry::roof_cap(f, (x, y), cut_cap, missing, &mut self.slabs);
@@ -912,7 +912,7 @@ impl Level {
                             (from, to, lift)
                         } else {
                             // Exposed laid roofs show each slab that reaches the edge.
-                            if f.gate_cap_shaped(id(a, b)) { continue; }
+                            if f.cap_shaped(id(a, b)) { continue; }
                             let foot = from.max(lo);
                             let head = hi.min(there[1].0);
                             if head > foot && rock == Soil::Built as u8 {
@@ -1439,29 +1439,35 @@ mod tests {
     }
 
     #[test]
-    fn the_gatehouse_draws_the_weathered_top_of_each_stone() {
+    fn shaped_outdoor_roofs_draw_the_top_of_their_laid_material() {
+        use gem_core::land::Spot;
         let f = Floor::land(gem_core::land::LAND);
         let mut level = Level::default();
         level.build(&f);
-        let (mut sampled, mut relief) = (0, false);
-        for i in (0..f.tiles.len()).filter(|&i| f.gate_cap_shaped(i)) {
+        let mut sampled = [0; 3];
+        let mut relief = [false; 3];
+        for i in (0..f.tiles.len()).filter(|&i| f.cap_shaped(i)) {
+            let (kind, material) = if f.room_at[i] == Spot::Gate as i16 { (0, Stuff::Stone) }
+                else if f.room_at[i] == Spot::Store as i16 { (1, Stuff::Wood) } else { (2, Stuff::Stone) };
             let (x, y) = (i as i32 % f.w, i as i32 / f.w);
             let pieces = f.roof_pieces(x, y);
             let (mut low, mut high) = (f32::MAX, f32::MIN);
             for b in 0..4 { for a in 0..4 {
                 let [u, v] = [x as f32 + (a as f32 + 0.5) / 4., y as f32 + (b as f32 + 0.5) / 4.];
                 let p = pieces.iter().find(|p| p.from[2] == f.ceil[i] && p.holds([u, v, f.ceil[i]])).unwrap();
+                assert_eq!(p.of, material);
                 let heights: Vec<_> = level.slabs.iter().filter(|s| s.meta[0] & 15 == FLOOR
                     && s.pos[0] <= u && u < s.pos[0] + s.size[0]
                     && s.pos[1] <= v && v < s.pos[1] + s.size[1] && s.pos[2] > f.ceil[i]).map(|s| s.pos[2]).collect();
                 assert_eq!(heights, [p.to[2]], "one physical top at {u},{v}");
                 low = low.min(p.to[2]);
                 high = high.max(p.to[2]);
-                sampled += 1;
+                sampled[kind] += 1;
             } }
-            relief |= high - low > 2. * GRAIN;
+            relief[kind] |= high - low > 1.5 * GRAIN;
         }
-        assert!(sampled > 100 && relief);
+        assert!(sampled[0] > 100 && sampled[1] > 100 && sampled[2] >= 16);
+        assert_eq!(relief, [true; 3]);
     }
 
     use std::collections::BTreeMap;

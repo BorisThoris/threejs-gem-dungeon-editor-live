@@ -153,28 +153,28 @@ fn the_seed_builds_the_gatehouse_and_lean_to_around_their_routes() {
 }
 
 #[test]
-fn the_gatehouse_has_an_uneven_roof_of_stone() {
+fn outdoor_caps_use_their_laid_material_and_height() {
     use gem_core::lie::{Stands, Whole};
     use gem_core::tuning::lie::CELLS;
     use gem_matter::{GRAIN, Stuff};
 
-    for seed in [0, 5, LAND] {
+    for (seed, spot, stuff) in [0, 5, LAND].into_iter().flat_map(|seed| [
+        (seed, Spot::Gate, Stuff::Stone), (seed, Spot::Store, Stuff::Wood), (seed, Spot::GardenGate, Stuff::Stone),
+    ]) {
         let f = Floor::land(seed);
         let world = Whole::new(seed, &f);
-        let y = YARD.1 - 1;
-        let row: Vec<_> = (51..=60).filter_map(|x| {
-            let i = (y * f.w + x) as usize;
-            (f.room_at[i] == Spot::Gate as i16).then_some((x, i))
-        }).collect();
+        let caps = (0..f.tiles.len()).filter(|&i| f.cap_shaped(i) && f.room_at[i] == spot as i16
+            && (spot != Spot::Gate || i as i32 / f.w == YARD.1 - 1));
         let (mut low, mut high, mut within_tile) = (f32::MAX, f32::MIN, 0);
-        for (x, i) in row {
+        for i in caps {
+            let (x, y) = (i as i32 % f.w, i as i32 / f.w);
             let pieces = f.roof_pieces(x, y);
             let (mut here_low, mut here_high) = (f32::MAX, f32::MIN);
             for b in 0..CELLS { for a in 0..CELLS {
                 let [u, v] = [(x * CELLS + a) as f32, (y * CELLS + b) as f32].map(|p| (p + 0.5) / CELLS as f32);
-                let cap = pieces.iter().find(|p| p.from[2] == f.ceil[i] && p.holds([u, v, f.ceil[i]])).expect("stone laid over the level soffit");
+                let cap = pieces.iter().find(|p| p.from[2] == f.ceil[i] && p.holds([u, v, f.ceil[i]])).expect("material laid over the level soffit");
                 let z = cap.to[2];
-                assert_eq!(f.stands_at([u, v, z - GRAIN * 0.5]).unwrap().0.of, Stuff::Stone);
+                assert_eq!(f.stands_at([u, v, z - GRAIN * 0.5]).unwrap().0.of, stuff);
                 assert!(f.stands_at([u, v, z + GRAIN * 0.5]).is_none(), "seed {seed}: air at the weathered top");
                 assert!(gem_core::nav::sees(&f, (u, v, z + GRAIN), (u, v, z + GRAIN * 2.), false));
                 assert!(!gem_core::nav::sees(&f, (u, v, z + GRAIN), (u, v, z - GRAIN), false));
@@ -191,10 +191,11 @@ fn the_gatehouse_has_an_uneven_roof_of_stone() {
             assert_eq!(volume.pieces.iter().map(|p| p.to[2]).fold(here_low, f32::max), here_high);
             low = low.min(here_low);
             high = high.max(here_high);
-            within_tile += usize::from(here_high - here_low > 2. * GRAIN);
+            let relief = if spot == Spot::Gate { 2. } else { 1.5 };
+            within_tile += usize::from(here_high - here_low > relief * GRAIN);
         }
-        assert!(high - low >= 0.5, "seed {seed}: the roof has a ridge");
-        assert!(within_tile > 0, "seed {seed}: stone has relief within a tile");
+        if spot == Spot::Gate { assert!(high - low >= 0.5, "seed {seed}: the roof has a ridge"); }
+        assert!(within_tile > 0, "seed {seed} {spot:?}: the roof has relief within a tile");
     }
 }
 

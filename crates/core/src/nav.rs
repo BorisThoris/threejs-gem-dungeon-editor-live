@@ -202,7 +202,7 @@ fn meets(f: &Floor, i: usize, a: Point, v: Point, from: f32, to: f32) -> Surface
         (false, true) => crate::land::BORE_GRID,
         (false, false) => 0,
     };
-    let shaped = f.gate_cap_shaped(i);
+    let shaped = f.cap_shaped(i);
     let roof = if shaped {
         let (near, far) = (z(from), z(to));
         if near.larger(far) <= f.ceil[i] + RAY_CLEARANCE || near.smaller(far) >= f.over[i] { None }

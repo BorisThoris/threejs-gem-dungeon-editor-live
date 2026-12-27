@@ -4,23 +4,48 @@
 
 use gem_matter::same::Alike;
 use crate::home::{Fate, Gone};
-use crate::land::Spot;
+use crate::bond::Yard;
+use crate::land::{Spot, YARD};
 use crate::map::*;
 use crate::state::*;
-use gem_matter::Stuff;
+use gem_matter::{GRAIN, MEMORIAL_HOOK_HEIGHT, Stuff};
 use std::f32::consts::FRAC_PI_2;
 
 /// So many are hung up side by side, and then the oldest comes down.
 pub const HOOKS: usize = 9;
-/// The first of them, on the wall right of the gate over the coals; and how far apart they are.
-const FIRST: (f32, f32) = (58.32, 44.02);
+/// Start looking here for a row of stone to the right of the gate, above the coals.
+const FIRST: f32 = 58.32;
 const APART: f32 = 0.31;
 
+fn backing(yard: &mut Yard<'_>, x: f32, y: f32) -> bool {
+    let f = yard.f;
+    let z = f.ground_at(x, y) + MEMORIAL_HOOK_HEIGHT;
+    f.piece_at(yard, [x, y - 2. * GRAIN, z], &[]).is_some_and(|(piece, stone)| stone.is_some() && piece.of == Stuff::Stone)
+}
+
 impl Floor {
+    pub(crate) fn hook_bears(&self, wall: usize, t: &Thing) -> bool {
+        let (x, y) = (wall as i32 % self.w, wall as i32 / self.w);
+        // Ask for the precise mounting grain after a cut or fracture, only on walls with damage.
+        self.walls.at(x, y).is_none_or(|w| !self.walls.bitten(w) || backing(&mut Yard::new(self), t.x, t.y))
+    }
+
     pub(crate) fn hang_hooks(&mut self, gone: &[Gone]) {
+        if gone.is_empty() { return; }
+        let y = YARD.1 as f32 + 0.02;
+        // Fit all the boards before putting any up so the existing ones stay put as more names are added.
+        let end = (YARD.0 + YARD.2) as f32 - APART * (HOOKS - 1) as f32;
+        let mut yard = Yard::new(self);
+        let first = (0..=((end - FIRST) / GRAIN).floor() as i32).map(|k| FIRST + k as f32 * GRAIN).find(|&start| {
+            (0..HOOKS).all(|k| {
+                let x = start + APART * k as f32;
+                self.tile(x, y).open() && self.tile(x, y - 0.5) == Tile::Wall && backing(&mut yard, x, y)
+            })
+        });
+        let Some(first) = first else { return };
         let newest = gone.iter().rposition(|g| g.end.fate != Fate::Lost);
         for (k, g) in gone.iter().enumerate().take(HOOKS) {
-            let t = self.add_thing(ThingKind::Hook, FIRST.0 + APART * k as f32, FIRST.1, Spot::Yard as usize);
+            let t = self.add_thing(ThingKind::Hook, first + APART * k as f32, y, Spot::Yard as usize);
             (t.n, t.on, t.face) = (k as i32, g.end.fate != Fate::Lost, FRAC_PI_2);
             // One of them lights the wall for all.
             t.v = (newest == Some(k)) as u8;

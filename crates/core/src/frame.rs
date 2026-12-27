@@ -485,14 +485,17 @@ mod tests {
                 && f.over[i] - f.ceil[i] > gem_matter::ROOF_TILE_LAYERS as f32 * GRAIN
                 && f.roof_grains(tile_xy(f, i).0, tile_xy(f, i).1).is_some_and(|g| !g.is_empty())
         }).expect("the thick generated courtyard ridge");
-        let gate = (0..land.floor.tiles.len()).find(|&i| land.floor.gate_cap_shaped(i)).expect("the gatehouse roof");
-        let gate_world = land.clone();
+        let cap = |spot: crate::land::Spot| (0..land.floor.tiles.len())
+            .find(|&i| land.floor.room_at[i] == spot as i16 && land.floor.cap_shaped(i))
+            .expect("a generated roof with a physical profile");
+        use crate::land::Spot;
+        let (gate, store, arch) = (cap(Spot::Gate), cap(Spot::Store), cap(Spot::GardenGate));
 
-        for (mut w, tile) in [dungeon, (land, ridge), (gate_world, gate)] {
+        for (mut w, tile) in [dungeon, (land.clone(), ridge), (land.clone(), gate), (land.clone(), store), (land, arch)] {
             let (x, y) = tile_xy(&w.floor, tile);
             let top = w.floor.ceil[tile];
             let mut splinters = w.splinter_room();
-            let cut = if w.floor.gate_cap_shaped(tile) {
+            let cut = if w.floor.cap_shaped(tile) {
                 w.cut_roof_top((x, y), |a, b, _, _| i32::from((0.25..0.75).contains(&(a - x as f32))
                     && (0.25..0.75).contains(&(b - y as f32))), 0.)
             } else {

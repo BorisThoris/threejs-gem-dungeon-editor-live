@@ -247,10 +247,10 @@ impl<'a> Whole<'a> {
                     t if !t.open() && t != Tile::Void => (cell(land.ceil[i]), soil, None, built),
                     // Under a roof there is air, and over it again the hill, or whatever somebody laid there.
                     t if t.open() && land.ceil[i] < land.over[i] => {
-                        let high = if land.gate_cap_shaped(i) {
-                            let side = crate::land::GATE_CAP_SIDE;
+                        let high = if land.cap_shaped(i) {
+                            let side = crate::land::CAP_SIDE;
                             let (u, v) = (a * TILE + sub.0 * side + side / 2, b * TILE + sub.1 * side + side / 2);
-                            let z = land.gate_cap_height(i, u, v).smaller(Floor::roof_top_limit(land.walls.roof_top_cut(i), u, v));
+                            let z = land.cap_height(i, u, v).smaller(Floor::roof_top_limit(land.walls.roof_top_cut(i), u, v));
                             land.roof_was(i) + z.larger(0) as f32 * gem_matter::GRAIN
                         } else { land.over[i] };
                         (cell(high), soil, Some((ground, cell(land.ceil[i]), ground)), built)
