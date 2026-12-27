@@ -453,8 +453,8 @@ impl World {
             let mut k = 0;
             while k < self.mobs.len() {
                 let m = &self.mobs[k];
-                // What flies goes over it.
-                let Some(to) = to(m.x, m.y, m.z, m.vz).filter(|_| !m.gone && !m.flies() && !m.rooted()) else { k += 1; continue };
+                // What flies goes over it. The Crown is too wide for a delver's shaft.
+                let Some(to) = to(m.x, m.y, m.z, m.vz).filter(|_| !m.gone && !m.flies() && !m.rooted() && m.kind != MobKind::Crown) else { k += 1; continue };
                 let mut m = self.mobs.remove(k);
                 m.goes_elsewhere(by(to));
                 goes.push(Goes { from, to, what: Through::Body(m.into()) });
@@ -605,9 +605,9 @@ impl World {
         None
     }
     /// Somebody who is after the player where the player is not any more: if they see where that one went, they go there and jump. Whether they do.
-    /// The Warden does not: it keeps its floor.
+    /// Both Wardens keep their floors.
     pub(crate) fn goes_after(&self, m: &mut Mob) -> bool {
-        if m.mode != Mode::Chase || m.kind == MobKind::Warden { return false; }
+        if m.mode != Mode::Chase || matches!(m.kind, MobKind::Warden | MobKind::Crown) { return false; }
         let Some(&(_, x, y)) = self.links().went.iter().find(|w| w.0 == self.floor.place) else { return false };
         let (dx, dy, eye) = (x - m.x, y - m.y, m.z + 1.2);
         let d = dx.hypotenuse(dy);
@@ -1050,6 +1050,52 @@ mod tests {
         assert!(told(&w) == was, "{:?}", { let b = { let mut i = crate::pack::In::new(&was); World::get(&mut i).unwrap() }; w.save_differs(&b) });
         let now = { let mut o = Out::default(); links.awake[0].put(&mut o); o.0 };
         assert!(now != land, "and the land has gone on");
+    }
+
+    #[test]
+    fn a_crown_killed_offscreen_rewards_the_first_actual_arrival() {
+        use crate::data::Deed;
+        use crate::tuning::{BOSS_REWARD, FLOORS};
+
+        let mut w = World::new(0, Delver::ALL[0]).with_breaks();
+        let mut chamber = World::lab_crown(w.seed, w.cycle);
+        let id = chamber.floor.place;
+        w.sim.links.awakens(chamber.place_lifts());
+        let before = (w.player.gems, w.stats.taken, w.stats.kills);
+        w.place_within(id, |w| {
+            assert!(w.sim.nobody);
+            for _ in 0..600 { w.boss(); }
+            let b = w.boss.as_ref().unwrap();
+            assert!(!b.warning && b.beat == 0, "the fight waits for somebody to arrive");
+
+            let (x, y) = (b.x, b.y);
+            w.crown_blasted(x - 1., y);
+            assert!(w.events.iter().any(|e| e.kind == crate::Ev::Hit), "remote physical damage reaches the Crown");
+            let at = w.mobs.iter().position(|m| m.kind == MobKind::Crown).unwrap();
+            let mut m = w.mobs.remove(at);
+            if m.mode != Mode::Dead { w.die(&mut m); }
+            w.mobs.push(m);
+            assert!(w.events.iter().any(|e| e.kind == crate::Ev::BossDead));
+            assert!(w.arena.is_none());
+            for _ in 0..600 { w.boss(); }
+            assert_eq!(w.boss.as_ref().unwrap().hp, 0);
+            assert_eq!(w.player.gems, 0);
+            assert!(!w.deeds.contains(&Deed::Crowned));
+            assert_ne!(w.phase, Phase::Won);
+        }).unwrap();
+        assert_eq!((w.player.gems, w.stats.taken, w.stats.kills), before);
+
+        let mut w = World::resume(&w.save_exact()).expect("the empty chamber and its dead Crown are saved");
+        let chamber = w.asleep.wakes(id).expect("the chamber is still there");
+        w.sim.links.awakens(chamber);
+        assert!(w.walks_over(FLOORS + 1));
+        w.boss();
+        let paid = (before.0 + BOSS_REWARD, before.1 + BOSS_REWARD, before.2 + 1);
+        assert_eq!((w.player.gems, w.stats.taken, w.stats.kills), paid);
+        assert!(w.deeds.contains(&Deed::Crowned));
+        let mut w = World::resume(&w.save_exact()).expect("the reward is saved");
+        for _ in 0..30 { w.boss(); }
+        assert_eq!((w.player.gems, w.stats.taken, w.stats.kills), paid);
     }
 
     /// A piece that is struck off over a hole is found below: whole, once, and no longer above.

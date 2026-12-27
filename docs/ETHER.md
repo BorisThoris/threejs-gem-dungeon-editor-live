@@ -536,7 +536,7 @@ Fire burns exposed timber and coal a grain at a time. Dampness and char slow the
 
 **Chipping intact masonry.** A suitable tool or blast takes individual grains out of breakable laid stone. The saved cut determines the visible surface and which part of the stone a ray can still hit. The materials that come out enter the room as flying chips or spoil. Freely moving rubble gives with the blow and wears the point of a pick less. A hard blow also loads the stone and its joints, so repeated damage can loosen what the cut leaves behind.
 
-**Excavating the deepest floor.** Where a cave exposes rock on the last floor, picks and blasts cut the bed itself and move its spoil into nearby space. The bed stays lower after a save. Where a cut opens a shaft between floors, the saved link describes the opening for both floors. Paving and rock queries leave that passage clear.
+**Excavating the deepest dungeon floor.** A cut over a clear landing in the Crown chamber can open a shaft into that chamber. The fall uses the same world coordinates on both sides, and the opening and arena survive a save. A collapse or a falling object can damage the Crown before a delver arrives. If it dies in the empty chamber, the first delver to reach it receives the reward. Where no shaft can open and a cave exposes rock, picks and blasts cut the bed itself and move its spoil into nearby space. The bed stays lower after a save.
 
 **Excavating cave ceilings.** A pick or blast can remove rock from the lowest exposed bed above a cave. The cut increases the headroom at that tile. The excavated rock falls into the room as rubble, and the remaining beds carry the new load. The cut and the debris persist across saves.
 

@@ -647,6 +647,22 @@ fn broken(b: &Bed, u: i32, v: i32) -> Option<i32> {
 }
 
 impl Floor {
+    /// Exposed flagstone in the courtyard, away from things that stand on it.
+    pub(crate) fn yard_paving(&self, tile: usize) -> bool {
+        self.is_country()
+            && self.room_at[tile] == crate::land::Spot::Yard as i16
+            && self.soil[tile] == crate::land::Soil::Built
+            && self.tiles[tile] == Tile::Floor
+            && self.ceil[tile] >= crate::land::SKY
+            && self.flags[tile] & crate::map::SOLID == 0
+            && self.door_at[tile] < 0
+            && self.steps_in(tile).is_none()
+            && self.deck_over(tile).is_none()
+            && self.lining_at(tile).is_none()
+            && !self.floor_holes.contains(&tile)
+            && !self.things.iter().any(|t| !t.gone && self.idx(t.x, t.y) == tile)
+    }
+
     /// Damaged tiles and faces, with their columns in grain coordinates and depths in grains.
     pub fn paving_cuts(&self) -> impl Iterator<Item = (usize, bool, &[[i32; 3]])> { self.walls.paving_cuts() }
 
@@ -716,10 +732,12 @@ impl crate::World {
         let radius = (3. + power.sqrt() * 7.).clamp(3., 11.) as i32;
         let salt = self.seed ^ self.time.to_bits();
         let (cx, cy) = (u.div_euclid(TILE), v.div_euclid(TILE));
+        let yard = !roof && self.floor.yard_paving(self.floor.idx(x, y));
         let mut removed = 0;
         let mut splinters = self.splinter_room();
         for ty in (v - radius).div_euclid(TILE)..=(v + radius).div_euclid(TILE) {
             for tx in (u - radius).div_euclid(TILE)..=(u + radius).div_euclid(TILE) {
+                if yard && (!self.floor.inside(tx, ty) || !self.floor.yard_paving((ty * self.floor.w + tx) as usize)) { continue; }
                 if tx != cx && ty != cy && !self.floor.tile(tx as f32 + 0.5, cy as f32 + 0.5).open()
                     && !self.floor.tile(cx as f32 + 0.5, ty as f32 + 0.5).open() { continue; }
                 let work = |a: i32, b: i32, stuff| {

@@ -30,7 +30,38 @@ impl Floor {
     }
 }
 
+/// A clear place to land in the Crown after cutting its roof.
+fn crown_landing(floor: &Floor, at: usize) -> bool {
+    floor.tiles[at] == Tile::Floor && floor.flags[at] & SOLID == 0
+        && floor.room_at[at] >= 0 && floor.door_at[at] < 0
+        && floor.deck_over(at).is_none() && floor.lining_at(at).is_none()
+        && !floor.bottomless(at)
+        && !floor.things.iter().any(|t| !t.gone && floor.idx(t.x, t.y) == at)
+        && floor.reachable(false)[at]
+}
+
 impl World {
+    /// Whether this last-floor column meets a walkable part of the Crown's roof.
+    pub(crate) fn crown_roof(&mut self, tile: usize) -> bool {
+        if self.depth != FLOORS || !self.breaks() || self.sim.nobody { return false; }
+        let (x, y) = (tile as i32 % self.floor.w, tile as i32 / self.floor.w);
+        if self.floor.flags[tile] & SOLID != 0 || self.floor.shaft_lip(x, y).is_none() { return false; }
+
+        let to = self.next_down(false);
+        let id = PlaceId::of(to.depth, to.cycle);
+        let mut drawn = None;
+        if !self.links().lies.iter().any(|l| l.0 == id) {
+            let crown = drawn.insert(Floor::crown_chamber(self.seed));
+            self.lie_found(crown);
+        }
+        let (_, (x, y)) = self.ground_column(tile);
+        let fits = |crown: &Floor| crown.inside(x, y) && crown_landing(crown, (y * crown.w + x) as usize);
+        match self.existing_floor(to).or(drawn.as_ref()) {
+            Some(crown) => fits(crown),
+            None => fits(&Floor::crown_chamber(self.seed)),
+        }
+    }
+
     /// Where an edited floor is, whether or not its simulation is awake.
     fn shaft_floor(&self, id: PlaceId) -> Option<&Floor> {
         if self.floor.place == id { return Some(&self.floor); }
@@ -172,7 +203,7 @@ impl World {
 
     /// Survey the actual floor before keeping it awake. A failed fit leaves the arrival to the stair.
     pub(crate) fn below_fits<T>(&mut self, fit: impl FnOnce(&Self, &Floor) -> Option<T>) -> Option<T> {
-        if !self.breaks() || self.depth >= FLOORS { return None; }
+        if !self.breaks() || self.depth > FLOORS || (self.depth == FLOORS && self.sim.nobody) { return None; }
         let to = PlaceId::of(self.depth + 1, self.cycle);
         if let Some(l) = self.links().awake.iter().find(|l| l.floor.place == to) { return fit(self, &l.floor); }
         if let Some(f) = self.asleep.floor(to) {
@@ -181,7 +212,9 @@ impl World {
             return Some(fitted);
         }
         // What is known of it already goes along to whoever makes it, and those who are awake stay here meanwhile.
-        let (awake, below) = (take(&mut self.sim.links.awake), take(&mut self.sim.below));
+        let awake = take(&mut self.sim.links.awake);
+        // The Crown is drawn directly. Keep the final stair's next-cycle preparation.
+        let below = if self.depth < FLOORS { take(&mut self.sim.below) } else { Default::default() };
         let mut b = self.clone();
         self.sim.links.awake = awake;
         b.sim.below = below;
@@ -281,7 +314,14 @@ impl World {
         let (a, b) = (self.links().lie(from), self.links().lie(to));
         let (o, q) = self.ground_column(tile);
         let ground = self.floor.ground[tile] + a.nought as f32 / CELLS as f32;
-        let roof = self.place_within(to, |w| w.floor.inside(q.0, q.1).then(|| (q.1 * w.floor.w + q.0) as usize).filter(|j| w.floor.tiles[*j].open() && !crate::picks::shuts(&w.floor, *j)).map(|j| w.floor.ceil[j])).flatten();
+        let roof = self.place_within(to, |w| {
+            let f = &w.floor;
+            if !f.inside(q.0, q.1) { return None; }
+            let j = (q.1 * f.w + q.0) as usize;
+            let lands = if f.depth == FLOORS + 1 { crown_landing(f, j) }
+                else { f.tiles[j].open() && !crate::picks::shuts(f, j) };
+            lands.then(|| f.ceil[j])
+        }).flatten();
         let Some(roof) = roof.map(|r| r + b.nought as f32 / CELLS as f32).filter(|r| hollow || ground - r <= WHOLE + 0.15) else { return false };
         // One is through half way between the two.
         let at = ((ground + roof) * 0.5 * CELLS as f32).floor() as i32;
@@ -375,6 +415,86 @@ impl World {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_pick_opens_a_saved_way_to_the_crown() {
+        let (mut w, tile, landing) = [0, 5, 13, 34, 89].into_iter().find_map(|seed| {
+            let mut w = World::new(seed, crate::Delver::ALL[0]).with_breaks();
+            w.lab_goes(FLOORS);
+            let f = Floor::crown_chamber(w.seed);
+            let b = w.lie_found(&f);
+            let a = w.lie_here().unwrap();
+            let reachable = w.floor.reachable(false);
+            let fit = |tile: usize| {
+                let (x, y) = (tile as i32 % w.floor.w, tile as i32 / w.floor.w);
+                let world = a.over(x, y);
+                let landing = b.under(world.0, world.1);
+                if x <= 1 || !reachable[tile] || !reachable[tile - 1]
+                    || !f.inside(landing.0, landing.1) { return None; }
+                let j = (landing.1 * f.w + landing.0) as usize;
+                if !crown_landing(&f, j) || w.floor.shaft_lip(x, y).is_none()
+                    || w.floor.shaft_lip(x - 1, y).is_none()
+                    || (w.floor.bed(tile) - w.floor.bed(tile - 1)).abs() > 0.05
+                    || [tile, tile - 1].into_iter().any(|i| w.floor.things.iter()
+                        .any(|t| !t.gone && w.floor.idx(t.x, t.y) == i)) { return None; }
+                let down = w.floor.bed(tile) - f.ceil[j] + (a.nought - b.nought) as f32 / CELLS as f32;
+                (down <= 3.2).then_some((tile, landing, down))
+            };
+            let (tile, landing, _) = (0..w.floor.tiles.len()).filter_map(fit).min_by(|a, b| a.2.against(&b.2))?;
+            Some((w, tile, landing))
+        }).expect("a clear Crown gallery under an accessible column");
+        let from = w.floor.place;
+        let to = PlaceId::of(FLOORS + 1, w.cycle);
+        let x = (tile as i32 % w.floor.w) as f32;
+        let y = (tile as i32 / w.floor.w) as f32 + 0.5;
+        w.mobs.clear();
+        w.player.max_lives = 9;
+        w.player.lives = 9;
+
+        let mut stair = w.clone();
+        let exit = stair.floor.things.iter().position(|t| t.kind == ThingKind::Stairs && t.n < crate::ways::UP).unwrap();
+        stair.player.gems = stair.toll;
+        stair.descend(Some(exit));
+        assert_eq!(stair.phase, Phase::Crossroads);
+        assert_eq!(stair.floor.place, from);
+        stair.face_crown();
+        assert_eq!(stair.floor.place, to);
+        assert!(stair.boss.is_some());
+
+        assert!(!w.links().joins(from, to));
+        w.sets_down(x - 0.15, y);
+        w.lab_pick();
+        for n in 0..120 {
+            if w.links().joins(from, to) { break; }
+            if n > 0 && n % 32 == 0 { w.lab_pick(); }
+            let drop = w.player.z + crate::tuning::EYE_H - 0.1 - w.floor.ground_at(x + 0.45, y);
+            let input = Input { aim: Some(0.), pitch: -(drop / (x + 0.45 - w.player.x)).arctangent(), ..Default::default() };
+            w.player.ready_at = 0.;
+            w.step(&Input { attack: true, ..input });
+            for _ in 0..48 { w.step(&input); }
+        }
+        assert!(w.links().joins(from, to), "no Crown shaft at {tile}: {}", w.notice);
+        assert_eq!(w.floor.place, from);
+        let mut w = World::resume(&w.save_exact()).expect("exact save with the open shaft");
+        let h = *w.links().holes.iter().find(|h| (h.over, h.under) == (from, to)).expect("the linked chamber is restored");
+        assert!(w.links().awake().any(|id| id == to));
+        for _ in 0..120 {
+            if w.floor.place == to { break; }
+            let mx = if w.player.x < x + 0.35 { 0.65 } else { 0. };
+            w.step(&Input { aim: Some(0.), mx, ..Default::default() });
+        }
+        let at = w.links().lie(w.floor.place).world_of([w.player.x, w.player.y, w.player.z + crate::tuning::EYE_H]);
+        assert_eq!(w.floor.place, to, "the delver at {at:?} should fall through {h:?}, vertical speed {}", w.player.vz);
+        assert_eq!(w.phase, Phase::Play);
+        assert!(w.player.vz < 0., "the delver keeps falling through the opening");
+        assert_eq!((w.player.x.floor() as i32, w.player.y.floor() as i32), landing);
+        let boss = w.boss.as_ref().expect("the Crown encounter began");
+        assert!(w.mobs.iter().any(|m| m.kind == MobKind::Crown && m.max_hp == boss.max));
+        let saved = World::resume(&w.save_exact()).expect("exact save inside the Crown");
+        assert_eq!(saved.floor.place, to);
+        assert!(saved.links().joins(from, to));
+        assert_eq!(saved.boss.as_ref().unwrap().hp, boss.hp);
+    }
 
     #[test]
     fn a_cave_dug_upward_opens_the_generated_room_above() {

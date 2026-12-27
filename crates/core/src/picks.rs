@@ -142,12 +142,17 @@ impl World {
         let force = damage as f32 * work / (crate::masonry::stands(of) * DEEP);
         let by = force.smaller(AT_MOST);
         let laid = !self.floor.heaps.on(at) && self.floor.flag_under(x, y) == Some(of);
-        if let Some(why) = self.floor_bitten(at, by, Default::default()) {
-            if why == LINING { self.emit(Ev::Clang, x, y, 0.6); }
-            self.say(why);
-            return true;
+        if laid && self.floor.yard_paving(at) {
+            // In the yard the flag takes the blow. There is no exposed soil at this height.
+            if self.paving_hewn(x, y, false, of, force, self.player.face) { self.sim.dirty = true; }
+        } else {
+            if let Some(why) = self.floor_bitten(at, by, Default::default()) {
+                if why == LINING { self.emit(Ev::Clang, x, y, 0.6); }
+                self.say(why);
+                return true;
+            }
+            if laid { self.paving_hewn(x, y, false, of, force, self.player.face); }
         }
-        if laid { self.paving_hewn(x, y, false, of, force, self.player.face); }
         if of.breaks() == Breaks::Rings && self.floor.lining_at(at) == Some(of) && !self.floor.heaps.on(at) { self.say("The point rings on the iron lining."); }
         self.rain(x, y, 0.3, 0.3, CRUMBS / 2);
         true
@@ -156,7 +161,8 @@ impl World {
     pub(crate) fn floor_bitten(&mut self, at: usize, by: f32, nearby: crate::links::NearbyFloors<'_>) -> Option<&'static str> {
         if by <= 0. || self.links().hole_at(self.floor.place, (at as i32 % self.floor.w) as f32 + 0.5, (at as i32 / self.floor.w) as f32 + 0.5) { return None; }
         if self.floor.is_land() { return self.soil_bitten(at, by, nearby); }
-        if self.depth == FLOORS && self.floor.soil.get(at) == Some(&crate::land::Soil::Rock) && !self.built_to_stay(at) {
+        let crown = self.crown_roof(at);
+        if self.depth == FLOORS && !crown && self.floor.soil.get(at) == Some(&crate::land::Soil::Rock) && !self.built_to_stay(at) {
             return self.soil_bitten(at, by, nearby);
         }
         match self.heap_bitten(at, by) {
@@ -167,11 +173,11 @@ impl World {
         let slab = self.floor.things.iter().position(|t| t.kind == ThingKind::Slab && !t.gone && self.floor.idx(t.x, t.y) == at);
         let slab = match slab {
             Some(i) => i,
-            None => { if let Some(why) = self.stays_shut(at) { return Some(why); } self.floor_begun(at) }
+            None => { if let Some(why) = self.stays_shut(at, crown) { return Some(why); } self.floor_begun(at) }
         };
         let was = self.floor.things[slab].t;
         let half = was + by >= HALF_WAY;
-        let lined = half && self.shut_below(at);
+        let lined = half && !crown && (self.depth == FLOORS || self.shut_below(at));
         if lined && was >= HALF_WAY { return Some(LINING); }
         self.ground_dug(slab, if lined { HALF_WAY - was } else { by });
         let now = self.floor.things[slab].t;
@@ -180,8 +186,8 @@ impl World {
         None
     }
     /// Why nobody digs down there, if that is so.
-    fn stays_shut(&self, at: usize) -> Option<&'static str> {
-        if self.depth == 0 || self.depth >= FLOORS { return Some("There is nothing but rock under this."); }
+    fn stays_shut(&self, at: usize, crown: bool) -> Option<&'static str> {
+        if self.depth == 0 || self.depth > FLOORS || (self.depth == FLOORS && !crown) { return Some("There is nothing but rock under this."); }
         self.built_to_stay(at).then_some("This was laid to stay. The point skids off.")
     }
     pub(crate) fn built_to_stay(&self, at: usize) -> bool {
@@ -288,6 +294,63 @@ fn the_pick_and_a_breach_meet_the_same_room_below() {
         }
     }
     panic!("expected both kinds of offset between generated rooms, saw {seen:?}");
+}
+
+#[test]
+fn a_pick_chips_the_generated_courtyard_flags() {
+    use gem_matter::GRAIN;
+
+    let mut w = World::above(7, crate::Delver::ALL[0]);
+    w.sky.fix(Some(crate::sky::Weather { hour: 12., warm: 12., ..Default::default() }));
+    w.mobs.clear();
+    // Start with clean flags so old gravel becoming active cannot enter this strike's tally.
+    w.floor.crumbs.lie.clear();
+    let f = &w.floor;
+    let (left, top, wide, high) = crate::land::YARD;
+    let (x, y, tile, of, spoil) = (top + 1..top + high - 1).flat_map(|y| (left + 2..left + wide - 1).map(move |x| (x, y))).find_map(|(x, y)| {
+        let (x, y) = (x as f32 + 0.5, y as f32 + 0.5);
+        let tile = f.idx(x, y);
+        if !f.yard_paving(tile) || !f.yard_paving(f.idx(x - 0.8, y)) || w.pools.at(x, y).is_some() { return None; }
+        let of = f.flag_under(x, y)?;
+        let spoil = crate::crumbs::settles_as(of)?;
+        let piece = f.stands_at([x, y, f.bed(tile) - GRAIN * 0.5])?.0;
+        (piece.kind == crate::pieces::Kind::Laid && piece.of == of).then_some((x, y, tile, of, spoil))
+    }).expect("an exposed flag in the generated courtyard");
+    let before = w.floor.bed(tile);
+    let point = [x, y, before - GRAIN * 0.5];
+    let loose = w.pools.all_of(spoil);
+    let chips = |w: &World| w.grains.iter().filter(|g| g.stuff == of && g.stays()).count() as i32;
+    let flying = chips(&w);
+    let holes = w.links().holes.len();
+    let from = (x - 0.8, y);
+    w.lab_stand(from.0, from.1);
+    w.lab_pick();
+    w.phase = Phase::Play;
+    let pitch = ((before - w.player.z - EYE_H + 0.1) / (x - from.0)).arctangent();
+    let input = Input { aim: Some(0.), pitch, ..Default::default() };
+    w.step(&Input { attack: true, ..input });
+    for _ in 0..60 {
+        if !w.floor.walls.paving_cut(tile, false).is_empty() { break; }
+        w.step(&input);
+    }
+
+    let cuts = w.floor.walls.paving_cut(tile, false);
+    assert!(!cuts.is_empty(), "the swing should cut the flag: {}", w.notice);
+    assert_eq!(w.floor.bed(tile), before);
+    assert_eq!(w.floor.soil[tile], crate::land::Soil::Built);
+    assert_eq!(w.links().holes.len(), holes);
+    assert!(w.floor.stands_at(point).is_none(), "the missing flag grain leaves air");
+    assert!(w.floor.stands_at([x, y, before - (crate::paving::CHIP_DEPTH as f32 + 0.5) * GRAIN]).is_some(),
+        "the first blow does not cut through the flag");
+    let removed: i32 = w.floor.paving_cuts().filter(|&(_, roof, _)| !roof).flat_map(|(_, _, g)| g.iter()).map(|g| g[2]).sum();
+    let thrown = chips(&w) - flying;
+    assert!((1..=removed).contains(&thrown), "the blow throws real flag grains");
+    let expected = crate::sands::whole((removed - thrown) as f32 * crate::crumbs::BIT);
+    let deposited = w.pools.all_of(spoil) - loose;
+    assert!((deposited - expected).abs() < 0.0001, "{removed} grains cut, {thrown} flying, {deposited} spoil instead of {expected}");
+    let saved = World::resume(&w.save_exact()).expect("the chipped yard saves");
+    assert_eq!(saved.floor.walls.paving_cut(tile, false), cuts);
+    assert!(saved.floor.stands_at(point).is_none());
 }
 
 #[test]
