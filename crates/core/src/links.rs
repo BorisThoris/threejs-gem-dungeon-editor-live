@@ -210,11 +210,17 @@ impl World {
     /// Put both sides of any new shaft in the same transaction, without moving the player.
     pub(crate) fn finish_surface_openings(&mut self) {
         let tiles = take(&mut self.sim.surface_openings);
-        let open = |w: &mut Self| for tile in tiles { w.open_surface_shaft(tile); };
-        let surface = PlaceId::of(0, self.cycle);
+        self.edits_linked_floor(PlaceId::of(0, self.cycle), |w| {
+            for tile in tiles { w.open_surface_shaft(tile); }
+        });
+    }
+
+    /// Edit both mouths of a shaft while the other floors remain available. The remote floor
+    /// has no player, but it can survey and commit against the same graph as the occupied floor.
+    pub(crate) fn edits_linked_floor(&mut self, place: PlaceId, edit: impl FnOnce(&mut Self)) {
         let from = self.floor.place;
-        if from == surface { return open(self); }
-        let Some(k) = self.links().awake.iter().position(|l| l.floor.place == surface) else { return };
+        if from == place { return edit(self); }
+        let Some(k) = self.links().awake.iter().position(|l| l.floor.place == place) else { return };
         let swap = |w: &mut Self, k| {
             let mut l = w.sim.links.awake.remove(k);
             l.text.take();
@@ -225,11 +231,11 @@ impl World {
         let mut you = You::nobody();
         swap(self, k);
         self.you_trades(&mut you);
-        open(self);
+        edit(self);
         self.you_trades(&mut you);
         let k = self.links().awake.iter().position(|l| l.floor.place == from).expect("the player's floor is still awake");
         swap(self, k);
-        self.sim.links.beyond.extend(you.events.into_iter().map(|e| (surface, e)));
+        self.sim.links.beyond.extend(you.events.into_iter().map(|e| (place, e)));
     }
 
     /// Does something in the place with this name, which is awake, as if the world were there: with nobody in it, if the player is not.

@@ -227,7 +227,7 @@ impl World {
     }
 
     fn level_fits<T>(&mut self, depth: u32, fit: impl FnOnce(&Self, &Floor, Lie) -> Option<T>) -> Option<T> {
-        if !self.breaks() || depth <= self.depth || depth > FLOORS + 1 || (depth > FLOORS && self.sim.nobody) { return None; }
+        if !self.breaks() || depth <= self.depth || depth > FLOORS + 1 { return None; }
         let to = PlaceId::of(depth, self.cycle);
         if let Some(l) = self.links().awake.iter().find(|l| l.floor.place == to) { return fit(self, &l.floor, self.links().lie(to)); }
         if let Some(f) = self.asleep.floor(to) {
@@ -235,6 +235,7 @@ impl World {
             if let Some(l) = self.asleep.wakes(to) { self.sim.links.awakens(l); }
             return Some(fitted);
         }
+        if depth > FLOORS && self.sim.nobody { return None; }
         // What is known of it already goes along to whoever makes it, and those who are awake stay here meanwhile.
         let awake = take(&mut self.sim.links.awake);
         // The Crown is drawn directly. Keep the final stair's next-cycle preparation.
@@ -399,8 +400,15 @@ impl World {
     }
 
     pub(crate) fn bore_bitten(&mut self, tile: usize, by: f32) -> Option<&'static str> {
-        // A remote step has no awake destination in its temporary graph.
-        if self.sim.nobody { return None; }
+        if self.sim.nobody {
+            self.sim.bore_cuts.push((self.floor.place, tile, by));
+            return None;
+        }
+        self.cut_exposed_bore(tile, by)
+    }
+
+    pub(crate) fn cut_exposed_bore(&mut self, tile: usize, by: f32) -> Option<&'static str> {
+        if self.floor.floor_hole(tile) || !self.floor.excavated(tile) { return None; }
         let Some(mouth) = self.shaft_below(tile) else { return Some("The rock holds against the blow."); };
         self.cut_bore(tile, by, mouth).err()
     }
@@ -1454,6 +1462,61 @@ mod tests {
         assert_eq!(after.4, 0., "the sand balances in the heap ledger");
         assert_eq!(after.5, during.5, "settling did not discard sand");
         assert!(!after.7, "the lower room remains unvisited after settlement");
+    }
+
+    #[test]
+    fn an_offscreen_bomb_opens_the_rest_of_a_deep_bore() {
+        let mut w = World::new(0, crate::Delver::ALL[0]).with_breaks();
+        let tile = w.lab_bore_site().expect("a paved tile above a deeper chamber");
+        let source = w.floor.place;
+        let mouth = w.shaft_below(tile).unwrap();
+        assert_eq!(mouth.place, PlaceId::of(3, w.cycle));
+        assert!(!w.lab_open_ground(tile) && w.floor.excavated(tile));
+        let from = w.links().lie(source);
+        let to = w.links().lie(mouth.place);
+        let p = (tile as i32 % w.floor.w, tile as i32 / w.floor.w);
+        let column = from.over(p.0, p.1);
+        let lower = w.shaft_floor(mouth.place).unwrap();
+        let cap = lower.roof_pieces(mouth.at.0, mouth.at.1).iter().fold(mouth.roof, |z, piece| z.larger(piece.to[2]));
+        let sill = cap + (to.nought - from.nought) as f32 / CELLS as f32;
+        // Prepare the last fraction of the cut with room on the apron for its spoil.
+        let bed = ((sill + 0.06) * BORE_STEPS).ceil() / BORE_STEPS;
+        w.floor.sink(tile, w.floor.bed(tile) - bed);
+        for (x, y) in (p.1 - 3..=p.1 + 3).flat_map(|y| (p.0 - 3..=p.0 + 3).map(move |x| (x, y))) {
+            w.pools.drain(x, y, f32::MAX, |s| gem_matter::bank::rests(s).is_some());
+        }
+        w.mounds_lie();
+        let spot = (p.0 as f32 + 0.5, p.1 as f32 + 0.5);
+        w.lab_bomb(spot.0, spot.1);
+        w.floor.things.last_mut().unwrap().t = crate::tuning::DT * 0.5;
+        let stair = w.floor.things.iter().position(|t| t.kind == ThingKind::Stairs).unwrap();
+        assert!(w.stair_shaft(stair), "the generated stair keeps the two floors connected");
+        let stair_hole = w.links().holes[0];
+        assert!(w.walks_over(2));
+        let player = w.floor.place;
+        w.phase = Phase::Play;
+        w.player.safe_until = f32::MAX;
+        let mut w = World::resume(&w.save_exact()).expect("the bomb and nearly finished bore save");
+        assert!(w.links().awake().any(|floor| floor == source));
+        assert!(w.links().near(player, w.player.x, w.player.y));
+        assert!(!w.links().hole_at(source, spot.0, spot.1));
+        for _ in 0..60 {
+            w.step(&Input::default());
+            if w.links().hole_at(source, spot.0, spot.1) { break; }
+        }
+        assert_eq!(w.floor.place, player);
+        let source_floor = w.shaft_floor(source).expect("the bore's floor stays awake");
+        assert!(source_floor.things.iter().any(|t| t.kind == ThingKind::Bomb && (t.x, t.y) == spot && t.gone));
+        let [_, hole] = w.links().holes.as_slice() else { panic!("the bomb should link one additional shaft, bore {bed} to {}", source_floor.bed(tile)); };
+        let hole = *hole;
+        assert_eq!((hole.over, hole.under, hole.x, hole.y), (source, mouth.place, column.0, column.1));
+        assert!(source_floor.floor_hole(tile));
+        let lower = w.shaft_floor(mouth.place).unwrap();
+        assert!(lower.roof_hole((mouth.at.1 * lower.w + mouth.at.0) as usize));
+        assert!(w.sim.bore_cuts.is_empty());
+        let saved = World::resume(&w.save_exact()).expect("the offscreen breach saves");
+        assert_eq!(saved.links().holes, vec![stair_hole, hole]);
+        assert_eq!(saved.floor.place, player);
     }
 
     #[test]
