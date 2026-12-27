@@ -710,11 +710,14 @@ impl World {
         if self.starts_move(input, handling, holds) { return; }
         let surface = self.swim_floats(input, handling);
         let swimming = surface.is_some();
+        let in_lake = swimming && self.floor.tile(self.player.x, self.player.y) == Tile::Water
+            && self.deep_water(self.floor.idx(self.player.x, self.player.y));
         let current = if swimming {
             let (x, y) = self.current(self.player.x, self.player.y);
             let scale = SWIM_SPEED * handling * CURRENT_SHARE;
             let share = scale / x.hypotenuse(y).larger(scale);
-            (x * share, y * share)
+            let (tow_x, tow_y) = self.towline_pull(input, handling);
+            (x * share + tow_x, y * share + tow_y)
         } else { (0., 0.) };
         let p = &mut self.player;
         let before = p.act_t;
@@ -767,10 +770,12 @@ impl World {
         (mx, my) = (p.vx * DT, p.vy * DT);
         match input.aim { Some(a) if !p.motion.air_kick => p.face = a, None if p.moving && !busy => p.face = input.my.arctangent2(input.mx), _ => {} }
         if p.act == Act::Hurt && p.act_t < 0.18 && !reels { (mx, my, p.vx, p.vy) = (0., 0., 0., 0.); }
-        // The body's width still meets the bank while its legs are below the water line.
+        // The body's width still meets the bank. In a deep lake tile the floor grid holds
+        // the water's rim height, so the horizontal collision test goes at that height.
         let z = surface.map_or(p.z, |h| {
             let roof = self.floor.roof_over(p.x, p.y, p.z);
-            p.z.larger((h - SWIM_BANK).smaller(roof - p.headroom()))
+            let bank = if in_lake { h + crate::land::SUNK } else { h - SWIM_BANK };
+            p.z.larger(bank.smaller(roof - p.headroom()))
         });
         (p.x, p.y, _) = nav::slide_at(&self.floor, (p.x, p.y, z), mx, my, PLAYER_R, p.headroom(), &self.sim.walk, false);
         let gone = (p.x - p.px).hypotenuse(p.y - p.py);
@@ -1386,6 +1391,10 @@ impl World {
         if let Some(says) = self.house_says(t) { return Some((says.into(), false)); }
         if crate::hoist::is_handle(t) { return self.hoist_line(t); }
         if crate::east::post(t).is_some() { return self.east_line(t); }
+        if crate::towline::is_anchor(t) {
+            let (text, ok) = self.towline_label(t);
+            return Some((text.into(), ok));
+        }
         if crate::west::is_windfall(t) { return Some(("Windfall by the lean-to. Split it for wood".into(), false)); }
         Some(match t.kind {
             Gem => ("Take the gem".into(), true),
@@ -1530,6 +1539,7 @@ impl World {
         let t = self.floor.things[i].clone();
         if crate::hoist::is_handle(&t) { return self.use_hoist(&t); }
         if crate::east::post(&t).is_some() { return self.east_used(&t); }
+        if crate::towline::is_anchor(&t) { return; }
         let (x, y) = (t.x, t.y);
         match t.kind {
             Sluice => self.wheel_used(i),

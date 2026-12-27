@@ -40,6 +40,7 @@ fn ilse_repairs_the_glass_and_marks_the_generated_shore_and_pass() {
         let mut w = World::above_with(7, Delver::ALL[0], 7);
         if signs_first { sign_the_road(&mut w); }
         assert_eq!(w.east_marks().count(), 0);
+        assert!(w.shore_towline().is_none());
         w.player.gear.cracked = true;
         w.lab_store(Stuff::Gem, GLASS_TAKES);
         let at = w.mobs.iter().find(|m| m.kind == MobKind::Watcher).map(|m| (m.x, m.y)).unwrap();
@@ -53,10 +54,12 @@ fn ilse_repairs_the_glass_and_marks_the_generated_shore_and_pass() {
         assert_eq!(w.player.craft.store.of(Stuff::Gem), 0);
         if !signs_first {
             assert_eq!(w.east_marks().count(), 0, "glass alone creates no posts in an old yard");
+            assert!(w.shore_towline().is_none());
             sign_the_road(&mut w);
         }
         let marks = w.east_marks().collect::<Vec<_>>();
         assert_eq!(marks.len(), 2);
+        assert!(w.shore_towline().is_some());
         assert!(w.east_reading().dry.is_some());
         let saved = World::resume(&w.save_exact()).unwrap();
         assert_eq!(marks, saved.east_marks().collect::<Vec<_>>());
@@ -129,4 +132,74 @@ fn the_east_posts_follow_the_cave_between_seeds() {
         places.insert((at(0), at(1)));
     }
     assert!(places.len() > 1, "the posts must follow the generated country");
+}
+
+#[test]
+fn the_towline_gives_a_wet_way_to_the_cave_bank_and_leaves_the_dry_trail() {
+    use gem_core::map::{ThingKind, Tile};
+    let mut w = paid_yard(7);
+    let ends = w.shore_towline().expect("a handline between the old shore and the cave bank");
+    let dry = w.east_reading().dry.expect("the long trail goes there by land");
+    println!("seed 7 towline from {:?} to {:?}, dry survey {dry}", ends[0], ends[1]);
+    let travel = |w: &mut World, [from, to]: [(f32, f32); 2], jump_in: bool, cut: Option<usize>| {
+        w.lab_stand(from.0, from.1);
+        let full = (to.0 - from.0).hypotenuse(to.1 - from.1);
+        let (mx, my) = ((to.0 - from.0) / full, (to.1 - from.1) / full);
+        let mut wet = 0;
+        for n in 1..=60 * 18 {
+            let remaining = (to.0 - w.player.x).hypotenuse(to.1 - w.player.y);
+            let jump = n % 23 == 0 && (jump_in && wet == 0 || remaining < 3.);
+            w.step(&Input { mx, my, jump, aim: Some(my.arctangent2(mx)), ..Default::default() });
+            if w.player.motion.swim {
+                if wet == 0 && let Some(i) = cut { w.lab_break(i); }
+                wet += 1;
+            }
+            let (x, y) = (w.player.x, w.player.y);
+            if w.floor.tile(x, y) == Tile::Floor && (to.0 - x).hypotenuse(to.1 - y) < 0.6 {
+                return Some((n, wet));
+            }
+        }
+        assert_eq!(wet, 0, "a swimmer from {from:?} to {to:?} got stranded at ({}, {})", w.player.x, w.player.y);
+        None
+    };
+    assert!(travel(&mut w, ends, false, None).is_none(), "ordinary wading stops at the drop");
+    let (aided, wet) = travel(&mut w, ends, true, None).expect("a jump beside the intact line reaches the far bank");
+    assert!(wet > 30, "the route includes real swimming");
+    let (back, wet) = travel(&mut w, [ends[1], ends[0]], true, None).expect("the same line leads back to the old shore");
+    assert!(wet > 30, "the return includes real swimming");
+    println!("line travel both ways in {aided} and {back} steps");
+
+    w.finish_ahead();
+    let mut w = World::resume(&w.save_exact()).unwrap();
+    assert_eq!(w.shore_towline(), Some(ends));
+    let rope = w.floor.things.iter().find(|t| t.kind == ThingKind::Rope && t.on && !t.gone).expect("a physical length of towline").id;
+    let (unaided, _) = travel(&mut w, ends, true, Some(rope)).expect("cutting the line while swimming leaves a way to the bank");
+    assert!(w.floor.things[rope].gone && w.shore_towline().is_none());
+    assert_eq!(w.east_reading().dry, Some(dry));
+    assert!(travel(&mut w, ends, true, None).is_none(), "jumping without the line leaves the ordinary limit in force");
+    assert!(unaided > aided + 20, "severing the line ends its help; aided {aided}, cut {unaided}");
+    println!("without the line a swimmer reached the foothill shore in {unaided} steps");
+    w.audit().unwrap();
+    w.lab_under();
+    w.finish_ahead();
+    let mut w = World::resume(&w.save_exact()).unwrap();
+    w.lab_up();
+    assert!(w.floor.things[rope].gone && w.shore_towline().is_none(), "the paid yard remembers the cut");
+    assert_eq!(w.east_reading().dry, Some(dry));
+    w.finish_ahead();
+}
+
+#[test]
+fn the_towline_finds_sound_landings_below_the_seeded_cave() {
+    use gem_core::map::Tile;
+    for seed in gem_asked::seeds(24).chain([7, 61, 93, u32::MAX]) {
+        let mut w = paid_yard(seed);
+        let [a, b] = w.shore_towline().unwrap_or_else(|| panic!("no handline laid for seed {seed}"));
+        let f = &w.floor;
+        assert_eq!((f.tile(a.0, a.1), f.tile(b.0, b.1)), (Tile::Floor, Tile::Floor), "seed {seed}");
+        assert!(w.east_reading().dry.is_some(), "seed {seed} lost the dry route");
+        let mouth = gem_core::land::cave_mouth(seed);
+        assert!(f.steps(b)[f.idx(mouth.0, mouth.1)] < u16::MAX, "seed {seed} has no route from the second bank to the cave");
+        w.finish_ahead();
+    }
 }

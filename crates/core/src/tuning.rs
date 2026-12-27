@@ -4605,6 +4605,20 @@ pub mod east {
     pub const PASS_RANGE: u16 = 30;
     /// Half opened cracks are left out of the surveyed route.
     pub const ICE_CRACK: f32 = 0.5;
+    /// Walking distance from the survey post to the first bank and from the far bank to the cave mouth.
+    pub const BANK_TO_POST: u16 = 23;
+    pub const BANK_TO_CAVE: u16 = 22;
+    /// The shortest and longest line the villagers run over a stretch of lake, in tiles.
+    pub const TOW_MIN: u16 = 5;
+    pub const TOW_MAX: u16 = 28;
+    /// A handline crosses a continuous deep stretch, with shallows to land in at either end.
+    pub const TOW_DEEP: u16 = 5;
+    /// Height above the lower anchor, and the reach of a swimmer's hand.
+    pub const TOW_HIGH: f32 = 0.63;
+    pub const TOW_GRAB: f32 = 0.67;
+    /// Added swimming pace along the cord, and how fast a stroke draws the body back toward it.
+    pub const TOW_GAIN: f32 = 1.05;
+    pub const TOW_STEER: f32 = 1.9;
 }
 
 /// Ice on falling water (`icefall.rs`): how fast it grows is the lake's.
