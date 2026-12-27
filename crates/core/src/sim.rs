@@ -126,7 +126,7 @@ pub struct Hidden {
     /// Cave ceilings awaiting the floor above once the peers return.
     pub(crate) cave_openings: Vec<(crate::places::PlaceId, usize)>,
     /// Impacts on exposed bores awaiting the linked floors at the end of the step.
-    pub(crate) bore_cuts: Vec<(crate::places::PlaceId, usize, f32)>,
+    pub(crate) bore_cuts: Vec<(crate::places::PlaceId, usize, crate::breach::BoreCut)>,
 }
 crate::pack::pack!(Hidden {
     rng, walk, thru, shun, deaf, dirty, rev, to_player, to_target, to_lure, to_nest, player_key, target_key, noises, stride, loud_at, struck, still, lamp_for,

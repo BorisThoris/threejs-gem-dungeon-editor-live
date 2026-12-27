@@ -18,6 +18,16 @@ use gem_matter::same::Alike;
 use crate::tuning::{FLOORS, building::ROOF_HEARD, ground::WHOLE, lie::CELLS, links::*};
 use std::mem::take;
 
+pub(crate) const BORE_COLUMNS: usize = crate::land::BORE_GRID.pow(2) as usize;
+
+/// Work aimed at exposed shaft rock. Offscreen shocks keep the pressure
+/// sampled during the impact until the destination floor is available again.
+#[derive(Clone, Debug)]
+pub(crate) enum BoreCut {
+    Broad(f32),
+    Shock(Box<[u16; BORE_COLUMNS]>),
+}
+
 /// What a digger finds where this column crosses a floor's level.
 enum Shaft {
     Rock,
@@ -400,17 +410,49 @@ impl World {
     }
 
     pub(crate) fn bore_bitten(&mut self, tile: usize, by: f32) -> Option<&'static str> {
-        if self.sim.nobody {
-            self.sim.bore_cuts.push((self.floor.place, tile, by));
-            return None;
-        }
-        self.cut_exposed_bore(tile, by)
+        self.bore_works(tile, BoreCut::Broad(by))
     }
 
-    pub(crate) fn cut_exposed_bore(&mut self, tile: usize, by: f32) -> Option<&'static str> {
+    pub(crate) fn bore_works(&mut self, tile: usize, cut: BoreCut) -> Option<&'static str> {
+        if self.sim.nobody {
+            self.sim.bore_cuts.push((self.floor.place, tile, cut));
+            return None;
+        }
+        self.cut_exposed_bore(tile, cut)
+    }
+
+    pub(crate) fn cut_exposed_bore(&mut self, tile: usize, cut: BoreCut) -> Option<&'static str> {
         if self.floor.floor_hole(tile) || !self.floor.excavated(tile) { return None; }
         let Some(mouth) = self.shaft_below(tile) else { return Some("The rock holds against the blow."); };
-        self.cut_bore(tile, by, mouth).err()
+        match cut {
+            BoreCut::Broad(by) => self.cut_bore(tile, by, mouth).err(),
+            BoreCut::Shock(bites) => self.bore_shock(tile, &bites, mouth).err(),
+        }
+    }
+
+    /// Take out a level slice only as far as the weakest part of the footprint permits,
+    /// then take the remaining pressure out of individual columns.
+    fn bore_shock(&mut self, tile: usize, bites: &[u16; BORE_COLUMNS], mouth: Mouth) -> Result<(), &'static str> {
+        use crate::land::BORE_GRID;
+        let (cap, sill) = self.bore_cap(mouth);
+        let grid = BORE_GRID as f32;
+        let (x, y) = ((tile % self.floor.w as usize) as f32, (tile / self.floor.w as usize) as f32);
+        let bed = self.floor.bed(tile);
+        let mut targets = Vec::with_capacity(BORE_COLUMNS);
+        let mut high = sill;
+        for (i, &bite) in bites.iter().enumerate() {
+            let (u, v) = (i as i32 % BORE_GRID, i as i32 / BORE_GRID);
+            let from = self.floor.bore_bed_in(tile, x + (u as f32 + 0.5) / grid, y + (v as f32 + 0.5) / grid).unwrap_or(bed);
+            let target = (from - bite as f32 / BORE_STEPS).larger(sill);
+            high = high.larger(target);
+            if bite > 0 { targets.push([u, v, (target * BORE_STEPS).ceil() as i32]); }
+        }
+        self.bore_rock(tile, (high * BORE_STEPS).ceil() / BORE_STEPS)?;
+        if self.finish_bore(tile, mouth, cap, sill) { return Ok(()); }
+        let limit = ((self.floor.bed(tile) - 1. / CELLS as f32).larger(sill) * BORE_STEPS).ceil() as i32;
+        for target in &mut targets { target[2] = target[2].larger(limit); }
+        if self.bore_pockets_cut(tile, &targets)? { self.mounds_lie(); }
+        Ok(())
     }
 
     /// Cut one point in the lab so comparisons can reproduce the same geometry.
@@ -493,10 +535,14 @@ impl World {
         let (cap, sill) = self.bore_cap(mouth);
         let target = ((self.floor.bed(tile) - by) * BORE_STEPS).ceil() / BORE_STEPS;
         self.bore_rock(tile, target.larger(sill))?;
-        if self.floor.bed(tile) > sill { return Ok(false); }
+        Ok(self.finish_bore(tile, mouth, cap, sill))
+    }
+
+    fn finish_bore(&mut self, tile: usize, mouth: Mouth, cap: f32, sill: f32) -> bool {
+        if self.floor.bed(tile) > sill { return false; }
         let at = (cap * CELLS as f32).floor() as i32 + self.links().lie(mouth.place).nought;
         self.link_shaft(tile, mouth, at, false, cap > mouth.roof);
-        Ok(true)
+        true
     }
 
     fn link_shaft(&mut self, tile: usize, mouth: Mouth, at: i32, drop_floor: bool, drop_roof: bool) {

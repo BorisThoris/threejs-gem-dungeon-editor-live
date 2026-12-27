@@ -676,10 +676,14 @@ impl World {
         }
         if !self.sim.surface_openings.is_empty() { self.finish_surface_openings(); }
         for (under, tile) in std::mem::take(&mut self.sim.cave_openings) { self.open_cave_shaft(under, tile); }
-        let bores = std::mem::take(&mut self.sim.bore_cuts);
-        for cuts in bores.chunk_by(|a, b| a.0 == b.0) {
-            self.edits_linked_floor(cuts[0].0, |w| {
-                for &(_, tile, by) in cuts { w.cut_exposed_bore(tile, by); }
+        let mut bores = std::mem::take(&mut self.sim.bore_cuts).into_iter().peekable();
+        while let Some((place, tile, cut)) = bores.next() {
+            self.edits_linked_floor(place, |w| {
+                w.cut_exposed_bore(tile, cut);
+                while bores.peek().is_some_and(|(next, _, _)| *next == place) {
+                    let (_, tile, cut) = bores.next().expect("another cut on this floor");
+                    w.cut_exposed_bore(tile, cut);
+                }
             });
         }
     }

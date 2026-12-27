@@ -3,7 +3,10 @@
 //! wall there is nothing. What it moves or breaks asks this; what comes of it follows from the weight and the strength of each.
 
 use gem_matter::same::{Alike, Same};
+use crate::breach::{BORE_COLUMNS, BoreCut};
+use crate::land::BORE_GRID;
 use crate::map::{SOLID, ThingKind, Tile};
+use crate::scoops::BORE_STEPS;
 use crate::state::*;
 use crate::tuning::shove::{CORNER, FLOOR_BITE, NEAR, ROOF_BITE, ROOF_REACH};
 use gem_matter::Stuff;
@@ -25,6 +28,12 @@ impl World {
         let middle = self.floor.idx(push.at.0, push.at.1);
         let width = self.floor.w as usize;
         let stone = crate::masonry::stands(Stuff::Stone);
+        // Gather these before any work moves spoil or knocks a shield out of the way.
+        let bores: Vec<_> = push.felt.iter().filter_map(|q| {
+            let i = q.tile as usize;
+            (!q.ends && self.floor.tiles[i] == Tile::Floor && !self.floor.is_land() && self.floor.excavated(i)
+                && !self.floor.floor_hole(i) && !self.floor.heaps.on(i)).then(|| (i, self.bore_pressure(i, q, push, height, stone)))
+        }).collect();
         for q in &push.felt {
             let i = q.tile as usize;
             if q.ends { continue; }
@@ -34,7 +43,7 @@ impl World {
             let floor = self.floor.ground_at(x, y);
             let roof = self.floor.ceil_at(x, y);
             if self.floor.tiles[i] == Tile::Floor && !self.floor.is_land() && (self.floor.walls.paving_gone(i) || self.soil_bed(i).is_none())
-                && !self.floor.deck_shields(i, height, floor) {
+                && !bores.iter().any(|(tile, _)| *tile == i) && !self.floor.deck_shields(i, height, floor) {
                 let slab = self.floor.things.iter().find(|t| t.kind == ThingKind::Slab && !t.gone && self.floor.idx(t.x, t.y) == i);
                 // The old thin stones already felt the full blast.
                 if slab.is_none_or(crate::ground::dug) {
@@ -61,6 +70,24 @@ impl World {
         }
         self.blast_paving(push, height, stone, nearby);
         self.blast_soil(push, height, stone, nearby);
+        for (tile, bites) in bores {
+            if bites.iter().any(|&v| v > 0) { self.bore_works(tile, BoreCut::Shock(bites)); }
+        }
+    }
+
+    fn bore_pressure(&self, tile: usize, q: &Felt, push: &Shove, height: f32, stone: f32) -> Box<[u16; BORE_COLUMNS]> {
+        let grid = BORE_GRID as f32;
+        let (x, y) = (q.tile % self.floor.w, q.tile / self.floor.w);
+        Box::new(std::array::from_fn(|i| {
+            let at = |origin: i32, cell: i32| origin as f32 + (cell as f32 + 0.5) / grid;
+            let (x, y) = (at(x, i as i32 % BORE_GRID), at(y, i as i32 / BORE_GRID));
+            let surface = self.floor.bare_at(x, y);
+            let work = push.pressure(q, x, y) - (surface - height).abs() / push.reach();
+            if work <= 0. || self.floor.deck_shields(tile, height, surface) { return 0; }
+            let of = self.floor_impact_stuff(x, y, Stuff::Stone);
+            let bite = (FLOOR_BITE * work * work * stone / crate::masonry::blast_stands(of)).smaller(FLOOR_BITE);
+            (bite * BORE_STEPS).floor() as u16
+        }))
     }
 
     /// Cut exposed ground along the pressure path and throw the spoil to its rim.
@@ -198,6 +225,33 @@ mod tests {
     use super::*;
     use crate::map::{Floor, OPAQUE, Options, ThingKind, Tile};
     use crate::tuning::BOMB_RADIUS;
+
+    #[test]
+    fn pressure_cuts_the_exposed_bore_deeper_near_the_blast() {
+        let mut w = World::new(0, crate::Delver::ALL[0]).with_breaks();
+        let tile = w.lab_bore_site().expect("a drill site over a generated room");
+        assert!(!w.lab_open_ground(tile));
+        let (x, y) = ((tile % w.floor.w as usize) as f32 + 0.34375, (tile / w.floor.w as usize) as f32 + 0.53125);
+        let top = w.floor.bed(tile);
+        let blast = |mut world: World, radius| {
+            let push = world.shove(x, y, radius);
+            world.blast_terrain(&push, top + 0.04, Default::default());
+            world
+        };
+        let narrow = blast(w.clone(), 0.46);
+        let wide = blast(w, 0.86);
+        let near = narrow.floor.bare_at(x, y);
+        let middle = narrow.floor.bare_at(x + 0.25, y);
+        assert!(near < middle && middle < top, "bore surface {top}: near {near}, middle {middle}");
+        assert_eq!(narrow.floor.bare_at(x + 0.5625, y), top);
+        assert!(wide.floor.bare_at(x + 0.5625, y) < top);
+        let point = [x, y, (near + middle) * 0.5];
+        let saved = World::resume(&narrow.save_exact()).expect("the blast geometry survives an exact save");
+        assert!(saved.floor.stands_at(point).is_none());
+        assert!(saved.floor.stands_at([x + 0.25, y, point[2]]).is_some());
+        assert_eq!(saved.floor.walls.bore_pockets(tile), narrow.floor.walls.bore_pockets(tile));
+        assert!(saved.links().holes.is_empty());
+    }
 
     #[test]
     fn a_wider_blast_reaches_diagonal_paving_and_more_grains() {
