@@ -137,8 +137,8 @@ fn bow_hands(m: &mut Model, fingers: f32, draw: f32, recoil: f32) {
     m.on(Zone::Held).within(at, turn, |m| bow(m, draw));
     m.within(at, turn, |m| fist(m, -1., 0.038, false));
     forearm(m, at + turn.go(v(-0.105, -0.080, -0.028)), v(0.88, -0.66, -0.90));
-    let right = at + turn.go(nock(fingers)) + v(-0.03 - 0.09 * recoil, 0.04 + 0.26 * recoil, -0.03 + 0.07 * recoil);
     let hold = aim(v(0.06, -0.35 + recoil * 0.2, 0.93), v(0.8, -0.15, 0.1));
+    let right = at + turn.go(nock(fingers)) - hold.go(STRING_HOOK) + v(-0.09, 0.26, 0.07) * recoil;
     m.within(right, hold, |m| fist(m, 1., 0.01, false));
     forearm(m, right + hold.go(v(-0.105, 0.05, -0.028)), v(0.38, 0.55, -0.73));
 }

@@ -394,7 +394,20 @@ impl Grains {
         self.held_grip_limbs_open(f, one, shift, cam, left, [open, 0.]);
     }
 
+    pub(crate) fn held_crossbow_on(&mut self, body: &Body, one: &[Part], shift: V, cam: &crate::camera::Camera, left: bool,
+        open: f32, (act, phase): (Act, f32), (glow, hot): (f32, f32))
+    {
+        let f = Figure::ArmCrossbow;
+        let fingers = gem_matter::hands::crossbow_fingers(act, phase);
+        self.held_hand_meshes(f, one, shift, cam, left, [open, 0.], fingers);
+        self.held_mesh(f, f, body, one, shift, cam, glow, hot, left, 0);
+    }
+
     pub(crate) fn held_grip_limbs_open(&mut self, f: Figure, one: &[Part], shift: V, cam: &crate::camera::Camera, left: bool, open: [f32; 2]) {
+        self.held_hand_meshes(f, one, shift, cam, left, open, (0., 0.));
+    }
+
+    fn held_hand_meshes(&mut self, f: Figure, one: &[Part], shift: V, cam: &crate::camera::Camera, left: bool, open: [f32; 2], fingers: (f32, f32)) {
         if let Some(mut eyes) = self.eyes.take() {
             if eyes.frame == self.frame {
                 let grip = if self.lens == Lens::Off { grip::hold(f) } else { None };
@@ -407,7 +420,7 @@ impl Grains {
                     gem_matter::moves::arm_in_view(side, palm.at, *cuff, &mut eyes.parts);
                     let mesh = grip.zip(eyes.sleeves[side].as_ref()).is_some_and(|(hold, sleeve)| {
                         sleeve.draw(&mut self.weapon_mesh, &mut eyes.mesh, hold.for_side(side), side,
-                            *palm, *cuff, &eyes.parts, &go, eye, shift, string, (open[side], width))
+                            *palm, *cuff, &eyes.parts, &go, eye, shift, string, (open[side], width, if side == 0 { fingers } else { (0., 0.) }))
                     });
                     if !mesh { self.held_limb(f, Figure::OwnLimbs, &eyes.arms[side], &eyes.parts, shift, cam, left, side as u32); }
                 }

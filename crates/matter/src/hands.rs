@@ -11,7 +11,7 @@ use crate::same::Alike;
 mod tools;
 mod crossbow;
 pub(crate) use crossbow::bolt;
-pub use crossbow::{bolt_in_rail, crossbow_frame, crossbow_grips, shaft_length};
+pub use crossbow::{bolt_in_rail, crossbow_fingers, crossbow_frame, crossbow_grips, shaft_length};
 pub use tools::{SHAFT, STAFF_GRIP, arrow, bow_release, fitting, loose, nocked};
 pub(crate) use tools::in_hand;
 
@@ -31,6 +31,10 @@ fn cell(p: V, k: f32, s: u32) -> f32 { hash2((p.0 * k).floor() as i32 + (p.1 * k
 fn worn(p: V) -> f32 { let h = cell(p, 60., 3); if h > 0.93 { 0.6 } else if h < 0.06 { -0.6 } else { 0. } }
 fn weave(p: V) -> f32 { let h = cell(p, 46., 4); (if h > 0.86 { 0.45 } else if h < 0.12 { -0.45 } else { 0. }) + 0.35 * (p.2 * 26. + (p.1.arctangent2(p.0) * 2.).sine() * 1.6).sine() }
 fn nicked(p: V) -> f32 { let h = hash2((p.0 * 70.).floor() as i32, (p.2 * 26.).floor() as i32, 12); if h > 0.94 { -0.9 } else if h < 0.05 { 0.6 } else { 0. } }
+
+/// Where the cord lies across the fingers, and where a bolt sits between the thumb and forefinger.
+pub const STRING_HOOK: V = v(0.037, -0.021, 0.052);
+pub const BOLT_PINCH: V = v(0.047, -0.021, 0.053);
 
 /// Where a fist is, which way what it holds points and which way that faces, how far round the grip the hand sits, and
 /// where the elbow is.

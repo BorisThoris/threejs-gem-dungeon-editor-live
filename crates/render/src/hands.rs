@@ -645,7 +645,8 @@ impl Hands {
                 if bow { string = crate::weapon_mesh::bow_nock(&parts); }
                 if let Some((root, lean)) = bend { bend_point(&mut parts, root, lean); }
                 if long_grip { strap::release_grip(f, &mut parts, open, draw_shift); }
-                out.held_gripping_on(f, f, b, &parts, shift, cam, glow, hot, left, open);
+                if crossbow { out.held_crossbow_on(b, &parts, shift, cam, left, open, (act, u), (glow, hot)); }
+                else { out.held_gripping_on(f, f, b, &parts, shift, cam, glow, hot, left, open); }
                 out.spare[0] = parts;
             } else { out.held_on(f, b, act, u, shift, cam, glow, hot, left); }
             if gun && let Some((of, by, at)) = self.fired && (of, by) == (weapon, draw_hand)

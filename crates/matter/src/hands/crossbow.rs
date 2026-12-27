@@ -9,6 +9,10 @@ const CORD: Mat = mat(LINEN).of(Stuff::Cloth).up(-0.15);
 const BOLT_LENGTH: f32 = 0.48;
 const RAIL: V = v(-0.091, 0., -0.02);
 const FOREGRIP: V = v(0.048, 0., 0.30);
+const CATCH: f32 = 0.19;
+const LATCH: f32 = 0.54;
+const POCKETED: f32 = 0.68;
+const SEATED: f32 = 0.87;
 
 pub fn shaft_length(figure: Figure) -> f32 {
     if figure == Figure::CrossbowBolt { BOLT_LENGTH } else { super::SHAFT }
@@ -53,7 +57,7 @@ pub(super) fn stock(m: &mut Model, pull: f32) {
 
 pub(super) fn hands_pull(act: Act, t: f32) -> f32 {
     match act {
-        Act::Open => smooth(0.19, 0.54, t),
+        Act::Open => smooth(CATCH, LATCH, t),
         Act::Carry => 1.,
         Act::Attack => 1. - smooth(0., 0.22, t),
         _ => 0.,
@@ -68,11 +72,20 @@ pub(super) fn frame(act: Act, t: f32) -> (V, R) {
 }
 
 const POUCH: V = v(0.25, -0.40, -0.40);
-const FINGERS: V = v(0.037, -0.08, 0.06);
-const STRING_GRIP: V = v(-0.014, -0.09, -0.009);
+/// The fingers close on the round shaft just forward of the vanes.
+const FINGERS: V = v(0., 0., 0.145);
+
+fn left(V(x, y, z): V) -> V { v(x, -y, z) }
+
+/// How much the support hand is hooked on the cord or holding the bolt.
+pub fn crossbow_fingers(act: Act, t: f32) -> (f32, f32) {
+    if act != Act::Open { return (0., 0.); }
+    let trade = smooth(LATCH, POCKETED, t);
+    (smooth(0., CATCH, t) * (1. - trade), trade * (1. - smooth(SEATED, 1., t)))
+}
 
 fn feed(t: f32) -> Grip {
-    let up = smooth(0.68, 0.87, t);
+    let up = smooth(POCKETED, SEATED, t);
     let at = POUCH.lerp(RAIL, up) + v(-0.27, 0., -0.08) * (4. * up * (1. - up));
     Grip { at, turn: yaw(0.32 * (1. - up)).then(pitch(-0.38 * (1. - up))) }
 }
@@ -81,16 +94,19 @@ fn feed(t: f32) -> Grip {
 pub fn crossbow_grips(act: Act, t: f32) -> (Grip, Grip, Option<Grip>) {
     let trigger = Grip { at: v(0.085, 0., -0.10), turn: aim(v(-0.61, 0., 0.79), v(0.80, 0., 0.51)) };
     let brace = Grip { at: FOREGRIP, turn: yaw(-0.70) };
-    let string = |pull| Grip { at: center(pull) + STRING_GRIP, turn: brace.turn };
-    let pocket = |bolt: Grip| Grip { at: bolt.at + bolt.turn.go(FINGERS), turn: bolt.turn.then(brace.turn) };
+    let string = |pull| Grip { at: center(pull) - brace.turn.go(left(STRING_HOOK)), turn: brace.turn };
+    let pocket = |bolt: Grip| {
+        let turn = bolt.turn.then(brace.turn);
+        Grip { at: bolt.at + bolt.turn.go(FINGERS) - turn.go(left(BOLT_PINCH)), turn }
+    };
     let toward = |from: Grip, to: Grip, u| Grip { at: from.at.lerp(to.at, u), turn: from.turn.blend(to.turn, u) };
     let (support, bolt) = match act {
         Act::Carry => (brace, Some(Grip { at: RAIL, turn: R::ID })),
-        Act::Open if t < 0.54 => (toward(brace, string(hands_pull(act, t)), smooth(0., 0.19, t)), None),
-        Act::Open if t < 0.68 => (toward(string(1.), pocket(feed(0.68)), smooth(0.54, 0.68, t)), None),
+        Act::Open if t < LATCH => (toward(brace, string(hands_pull(act, t)), smooth(0., CATCH, t)), None),
+        Act::Open if t < POCKETED => (toward(string(1.), pocket(feed(POCKETED)), smooth(LATCH, POCKETED, t)), None),
         Act::Open => {
             let bolt = feed(t);
-            (toward(pocket(bolt), brace, smooth(0.87, 1., t)), Some(bolt))
+            (toward(pocket(bolt), brace, smooth(SEATED, 1., t)), Some(bolt))
         }
         _ => (brace, None),
     };
@@ -133,7 +149,7 @@ mod tests {
         for t in [0.68, 0.74, 0.82, 0.87] {
             let (_, hand, bolt) = crossbow_grips(Act::Open, t);
             let bolt = bolt.unwrap();
-            assert!((hand.at - (bolt.at + bolt.turn.go(FINGERS))).len() < 0.0001);
+            assert!((hand.at + hand.turn.go(left(BOLT_PINCH)) - (bolt.at + bolt.turn.go(FINGERS))).len() < 0.0001);
         }
         let (_, hand, bolt) = crossbow_grips(Act::Open, 1.);
         assert!((bolt.unwrap().at - RAIL).len() < 0.0001);
