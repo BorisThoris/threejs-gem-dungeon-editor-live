@@ -152,12 +152,14 @@ impl World {
         let mut w = w.filter(|w| !start.is_empty() && w.checkpoint_now() == start)?;
         if let Some(a) = above {
             let packed = std::mem::take(&mut w.home.lockers);
-            let (clocks, road) = (w.home.return_at, w.home.road);
+            let (clocks, road, hoist) = (w.home.return_at, w.home.road, w.home.hoist);
             (w.home, w.shown) = a;
             w.home.return_at = clocks;
             w.set_road(road || w.home.road);
+            w.mark_hoist(hoist.newer(w.home.hoist));
             if packed.written() { w.home.lockers = packed; }
         }
+        w.stands_hoist();
         Some(w)
     }
     /// The world out of `save_pack`, and whether it holds a body of a blueprint that this build does not have.
@@ -287,6 +289,9 @@ impl World {
     /// What a save leaves out, out of what is in it.
     pub(crate) fn save_again(&mut self) -> Option<()> {
         self.home.road = self.ways.above && crate::save::get(&self.sim.checkpoint, "road") == Some("1");
+        if self.ways.above && let Some(s) = crate::save::get(&self.sim.checkpoint, "hoist") {
+            self.home.hoist = crate::hoist::Hoist::read(s)?;
+        }
         self.floor.place = crate::places::PlaceId::of(self.depth, self.cycle);
         self.sim.links.bind_floor(&mut self.floor);
         if self.floor.is_land() && self.floor.walls.plots.is_empty() {

@@ -52,6 +52,7 @@ impl World {
         if self.home.lockers.written() { let _ = write!(o, " locker={}", self.home.lockers.text()); }
         if let Some(hands) = p.wield_checkpoint() { let _ = write!(o, " wield={hands}"); }
         if self.home.road && self.seated() == 0 { o += " road=1"; }
+        if self.ways.above && self.seated() == 0 { o += &self.home.hoist.words(); }
         self.sim.checkpoint = o;
     }
     /// After the wood has been paid, keep the signs even on a restart of this floor. Only the payer's wood
@@ -114,6 +115,7 @@ impl World {
         if let Some(n) = num(s, "road_wood") {
             p.craft.store.spend(Stuff::Wood, p.craft.store.of(Stuff::Wood).saturating_sub(n));
         }
+        crate::hoist::restore_stock(&mut p.craft.store, s);
         if get(s, "left_store").is_some() {
             let now = crate::craft::Craft::from_text(get(s, "left_store"), None).store;
             for (stuff, n) in p.craft.store.clone().all() { p.craft.store.spend(stuff, n.saturating_sub(now.of(stuff))); }
@@ -190,6 +192,8 @@ impl World {
         w.ways.above |= depth == 0;
         (w.home, w.shown) = above.unwrap_or_default();
         w.home.road = w.ways.above && (w.home.road || get(s, "road") == Some("1"));
+        w.home.hoist = if w.ways.above { w.home.hoist.newer(get(s, "hoist").and_then(crate::hoist::Hoist::read).unwrap_or_default()) }
+            else { Default::default() };
         if let Some(clocks) = get(s, "courtyard") { w.home.read_courtyard(clocks, Some(w.time)); }
         if let Some(locker) = get(s, "locker") { w.home.lockers = crate::locker::Lockers::read(locker)?; }
         w.odds = crate::odd::Odds::from_text(get(s, "odd"), get(s, "knew"));
