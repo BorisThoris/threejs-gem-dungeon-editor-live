@@ -87,7 +87,7 @@ pub struct Body { pub skin: Vec<Skin>, pub left: u32, /// Grains held and places
     room: (u128, u32), /// What stays on it after it was done.
     pub(crate) stains: crate::stain::Stains, /// How damp it is, where it is not as it was made.
     pub(crate) damps: crate::soaking::Damps,
-    /// The held grains of a coat that have been through Orra’s bath.
+    /// What Orra worked while the coat was on the counter.
     pub(crate) finish: crate::coat_finish::Finish }
 /// Places are watched for change so many at a time.
 const BLOCK: usize = 64;
@@ -116,7 +116,7 @@ impl Body {
     #[inline]
     pub(crate) fn drop(&mut self, p: &gem_matter::Slot, i: usize) -> Skin {
         let mut s = self.skin[i];
-        if s.held { self.finish.take(i); s.rgb = self.sees_off(p, i); self.skin[i].rgb = s.rgb; self.touch(i); self.skin[i].held = false; (self.skin[i].heat, self.skin[i].frail) = (0, 0); self.left -= 1; self.zones[p.zone as usize] -= 1; self.worn -= p.worn as u32; self.plated -= p.plate() as u32; self.over[p.over as usize] -= p.worn as u32; if s.heat > 200 { self.hot -= 1; } }
+        if s.held { self.finish.clear(i); s.rgb = self.sees_off(p, i); self.skin[i].rgb = s.rgb; self.touch(i); self.skin[i].held = false; (self.skin[i].heat, self.skin[i].frail) = (0, 0); self.left -= 1; self.zones[p.zone as usize] -= 1; self.worn -= p.worn as u32; self.plated -= p.plate() as u32; self.over[p.over as usize] -= p.worn as u32; if s.heat > 200 { self.hot -= 1; } }
         s
     }
     fn take(&mut self, p: &Plan, i: usize, g: &Grain) {
@@ -126,7 +126,7 @@ impl Body {
     /// A place that was empty is not.
     pub(crate) fn put(&mut self, p: &Plan, i: usize, s: Skin) {
         // Warm it may be; what burns goes out.
-        self.finish.take(i);
+        self.finish.clear(i);
         self.skin[i] = Skin { held: true, heat: kept(s.stuff, s.heat), ..s };
         self.unstain(i);
         self.warm += (self.skin[i].heat > 0 || s.frail > 0) as u32;
@@ -141,10 +141,10 @@ impl Body {
     pub(crate) fn regain(&mut self, p: &Plan, of: &mut Body) -> usize {
         let gaps: Vec<usize> = (0..self.skin.len()).filter(|i| of.skin[*i].held && !self.skin[*i].held).collect();
         for &i in &gaps {
-            let tempered = of.finish.has(i);
+            let work = of.finish.at(i);
             let s = of.drop(&p.slots[i], i);
             self.put(p, i, s);
-            if tempered { self.finish.set(i); }
+            if let Some(work) = work { self.finish.set(i, work); }
             self.inherits(of, i);
         }
         gaps.len()
@@ -259,8 +259,8 @@ impl Body {
     pub(crate) fn odd(&self, f: Figure) -> impl Iterator<Item = (usize, &Skin, &'static Skin)> { self.skin.iter().zip(&lean(f).skin).enumerate().filter(|(_, (s, n))| s != n).map(|(i, (s, n))| (i, s, n)) }
     pub(crate) fn save_put(&self, f: Figure, o: &mut Out) {
         let skin = &self.skin;
-        // Old bodies keep their 0 and 1 presence bytes. A treated coat has a third presence byte and a mask of the plates.
-        if self.finish.any() { o.byte(2); self.finish.write(o); }
+        // Plain bodies use 0 and 1, an unsigned oil-tempered coat uses 2. A work and seal are written under 3.
+        if self.finish.any() { o.byte(if self.finish.legacy() { 2 } else { 3 }); self.finish.write(o); }
         else { skin.is_empty().put(o); }
         self.plain_put(o);
         if skin.is_empty() { return; }
@@ -279,10 +279,10 @@ impl Body {
     }
     pub(crate) fn save_get(f: Figure, i: &mut In) -> Option<Body> {
         let present = i.byte()?;
-        if present > 2 { return None; }
+        if present > 3 { return None; }
         let none = present == 1;
         let mut b = if none { Body::default() } else { Body { zones: [0; Zone::COUNT], over: [0; Zone::COUNT], left: 0, worn: 0, plated: 0, ..Body::of(f, true, 0) } };
-        if present == 2 { b.finish = crate::coat_finish::Finish::read(i, b.skin.len())?; }
+        if present >= 2 { b.finish = crate::coat_finish::Finish::read(i, b.skin.len(), present == 2)?; }
         b.plain_get(i)?;
         if !b.stains.fits(b.skin.len()) || !b.damps.fits(b.skin.len()) { return None; }
         if none { return (b.hot == 0).then_some(b); }

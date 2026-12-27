@@ -319,6 +319,18 @@ pub mod gear {
     pub const WATCH_BATH: gem_matter::Stuff = gem_matter::Stuff::Oil;
     /// Heat of Orra’s forge, in the game’s grain heat scale.
     pub const WATCH_BATH_HEAT: u8 = 60;
+    /// What Orra takes to work the held grains of each fit and to put her mark on a worked coat.
+    pub const QUILT_TOGGLES: u16 = 8;
+    pub const REED_SPLINTS: u16 = 6;
+    pub const KILN_TILES: u16 = 10;
+    pub const MIRROR_SPARES: u16 = 6;
+    pub const COAT_SIGNING: i32 = 4;
+    pub const SIGNED_REWORK: u16 = 2;
+    /// Shares of chill, noise and scald the worked parts keep off. A hard face gives up a share of its bite advantage as cushioning.
+    pub const QUILT_WARMTH: f32 = 0.40;
+    pub const REED_HUSH: f32 = 0.45;
+    pub const KILN_SHADE: f32 = 0.45;
+    pub const MIRROR_FACE: f32 = 0.6;
     /// Bounds for the compressed text and unpacked plate record, in bytes.
     pub const WATCH_RECORD_MOST: usize = 1 << 18;
     /// The chest band that keeps iron, in tiles on the coat at rest.

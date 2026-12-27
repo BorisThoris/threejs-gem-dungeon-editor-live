@@ -841,3 +841,71 @@ fn orra_takes_real_oil_once_for_the_existing_fitted_coat() {
     back.audit().unwrap();
     back.finish_ahead();
 }
+
+#[test]
+fn orra_treats_the_other_fits_and_signs_the_same_coat() {
+    use gem_core::locker::Locker;
+    use gem_core::tuning::gear::{COAT_SIGNING, KILN_TILES, MIRROR_SPARES, QUILT_TOGGLES, REED_SPLINTS};
+    for (row, stuff, takes, worked, signed) in [
+        (60, Stuff::Wood, QUILT_TOGGLES, "Buttoned Quilted jack", "Signed Quilted jack"),
+        (62, Stuff::Bone, REED_SPLINTS, "Lashed Reed mantle", "Signed Reed mantle"),
+        (63, Stuff::Stone, KILN_TILES, "Seated Kiln apron", "Signed Kiln apron"),
+        (64, Stuff::Lightstone, MIRROR_SPARES, "Water-tempered Mirror harness", "Signed Mirror harness"),
+    ] {
+        let mut w = World::above_as(7, Delver::ALL[0], 7, Home { road: true, ..Default::default() }, Default::default());
+        w.lab_store(stuff, takes - 1);
+        let anvil = w.floor.things.iter().find(|t| t.kind == ThingKind::Anvil).unwrap();
+        let (x, y) = (anvil.x, anvil.y);
+        assert!((0..8).any(|i| {
+            let a = i as f32 * std::f32::consts::FRAC_PI_4;
+            let (px, py) = (x + a.cos() * 1.15, y + a.sin() * 1.15);
+            let k = w.floor.idx(px, py);
+            if !w.floor.tiles[k].open() || w.floor.flags[k] & SOLID != 0 { return false; }
+            w.lab_stand(px, py);
+            w.player.face = (y - py).atan2(x - px);
+            w.bench().is_some()
+        }), "there is a place to use the yard anvil");
+        w.player.gems = 2 + COAT_SIGNING - 1;
+        w.step(&Input { aim: Some(w.player.face), bench: row, ..Default::default() });
+        assert!(w.player.gear.plates.is_some(), "the {worked} starts as a coat bought at the anvil");
+        let (mass, coverage) = (w.player.gear.plate_mass(), w.player.gear.armour());
+        assert_eq!(w.player.gems, COAT_SIGNING - 1);
+        before(&mut w, MobKind::Smith);
+        ask(&mut w);
+        ask(&mut w);
+        assert_eq!(w.player.craft.store.of(stuff), takes - 1);
+        assert_eq!(w.player.gear.armour_name(), None);
+        w.lab_store(stuff, 2);
+        assert!(ask(&mut w).contains(worked), "{}", w.notice);
+        assert_eq!(w.player.craft.store.of(stuff), 1);
+        assert_eq!(w.player.gear.armour_name(), Some(worked));
+        ask(&mut w);
+        assert_eq!(w.player.gear.armour_name(), Some(worked));
+        assert_eq!(w.player.gems, COAT_SIGNING - 1);
+        w.player.gems += 1;
+        assert!(ask(&mut w).contains(signed), "{}", w.notice);
+        ask(&mut w);
+        assert_eq!(w.player.gems, 0);
+        assert_eq!(w.player.craft.store.of(stuff), 1);
+        assert_eq!((w.player.gear.plate_mass(), w.player.gear.armour()), (mass, coverage));
+
+        w.finish_ahead();
+        for save in [w.checkpoint_now(), w.save_exact()] {
+            let back = World::resume(&save).expect("the seal and its payment are in the same record");
+            assert_eq!(back.player.gear.armour_name(), Some(signed));
+            assert_eq!((back.player.gear.plate_mass(), back.player.gear.armour(), back.player.gems), (mass, coverage, 0));
+            assert_eq!(back.player.craft.store.of(stuff), 1);
+        }
+        w.phase = Phase::Won;
+        w.return_to_locker();
+        w.phase = Phase::Play;
+        assert!(w.use_locker(Locker::Plates));
+        let (seal, name) = w.locker_contents().into_iter().next().unwrap();
+        assert_eq!(name, signed);
+        let mut back = World::resume(&w.save_exact()).unwrap();
+        assert!(back.use_locker(seal) && !back.use_locker(seal));
+        assert_eq!(back.player.gear.armour_name(), Some(signed));
+        back.audit().unwrap();
+        back.finish_ahead();
+    }
+}

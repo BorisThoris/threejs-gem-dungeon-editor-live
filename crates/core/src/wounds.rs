@@ -4,10 +4,11 @@
 
 use gem_matter::same::Same;
 use gem_matter::same::Alike;
+use crate::coat_finish::Work;
 use crate::map::{Biome, ThingKind};
 use crate::state::*;
 use crate::tuning::wounds::*;
-use crate::tuning::{DT, USE_REACH};
+use crate::tuning::{DT, USE_REACH, gear::{KILN_SHADE, QUILT_WARMTH}};
 use gem_matter::arms::Force;
 use gem_matter::{Stuff, chills};
 
@@ -124,8 +125,14 @@ impl World {
         if k == 0. || self.phase != Phase::Play || much.is_nan() || much <= 0. { return; }
         let had = self.player.wounds.of(a);
         let worse = if a == Ail::Burn && had > 0. { TENDER } else { 1. };
+        let gear = &self.player.gear;
+        let through = match a {
+            Ail::Chill => 1. - QUILT_WARMTH * gear.worked(Work::Quilt),
+            Ail::Burn => 1. - KILN_SHADE * gear.worked(Work::Kiln),
+            _ => 1.,
+        };
         self.player.wounds.fresh[a as usize] = true;
-        self.wound_is(a, had + much * k * worse);
+        self.wound_is(a, had + much * k * worse * through);
         if self.sim.closes { self.wound_is(a, 0.); }
     }
     /// And less so. Says whether there was anything to ease.
