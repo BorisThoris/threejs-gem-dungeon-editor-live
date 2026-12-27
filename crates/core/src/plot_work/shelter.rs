@@ -252,11 +252,10 @@ mod tests {
         assert!(w.floor.unborne().is_empty());
 
         let frame: Vec<_> = w.floor.things.iter().filter(|t| !t.gone && span_of(t) == Some(site.span)).map(|t| t.id).collect();
-        let damaged = frame[0];
-        let shape = figure(&w.floor.things[damaged]).unwrap();
-        w.lab_wear(damaged, 0.8);
+        let damaged = w.floor.things.iter().find(|t| !t.gone && t.kind == ThingKind::Boards && w.floor.idx(t.x, t.y) == tile).unwrap().id;
+        w.lab_chip(damaged);
         let left = w.prop(damaged).unwrap().body.left as usize;
-        let missing = plan(shape).slots.len() - left;
+        let missing = bridge_wood() as usize - left;
         assert!(left > 0 && missing > 0);
         w.finish_ahead();
         let mut w = World::resume(&w.save_exact()).unwrap();
@@ -280,12 +279,12 @@ mod tests {
         assert!(site.tiles.iter().all(|&i| !used.floor.shelter_roof(i)));
         assert!(frame.iter().all(|&i| used.floor.things[i].gone));
 
-        let loose = |w: &World| w.grains.iter().filter(|g| g.stuff == Stuff::Wood).count();
+        let loose = |w: &World| w.grains.iter().filter(|g| g.stuff == Stuff::Wood).count()
+            + w.lost.iter().filter(|l| matches!(l.figure, Figure::ShelterScreen | Figure::ShelterPost | Figure::RepairBoards))
+                .flat_map(|l| &l.body.skin).filter(|s| s.held && s.stuff == Stuff::Wood).count();
         let old = loose(&w);
         w.use_target(target);
-        let broken = w.lost.iter().filter(|l| matches!(l.figure, Figure::ShelterScreen | Figure::ShelterPost | Figure::RepairBoards))
-            .flat_map(|l| &l.body.skin).filter(|s| s.held && s.stuff == Stuff::Wood).count();
-        assert_eq!(broken + loose(&w) - old, wood() as usize - missing);
+        assert_eq!(loose(&w) - old, wood() as usize - missing);
         w.audit().unwrap();
         w.finish_ahead();
         let w = World::resume(&w.save_exact()).unwrap();
@@ -293,11 +292,12 @@ mod tests {
         assert!(frame.iter().all(|&i| w.floor.things[i].gone));
 
         // The dismantled wood can be gathered into the same pack that paid for the shelter.
+        let pack = used.player.craft.store.of(Stuff::Wood) as usize;
         let to = used.plot_middle(tile);
         walk(&mut used, to);
         for _ in 0..120 { used.step(&Input::default()); }
-        let gathered = used.player.craft.store.of(Stuff::Wood) as usize;
-        assert!(gathered > 0 && gathered <= wood() as usize - missing, "{gathered} wood gathered");
+        let gathered = used.player.craft.store.of(Stuff::Wood) as usize - pack;
+        assert!(gathered > missing && gathered <= wood() as usize, "{gathered} wood gathered");
     }
 
     #[test]
@@ -309,9 +309,11 @@ mod tests {
         let (a, b) = (shore(&w, screen), shore(&w, post));
         // A whole roof is borne at the ends. Lost shores transfer their actual timber bodies to the world.
         assert_eq!([mid, screen, post].map(|i| w.floor.deck_rests(w.floor.deck_over(i).unwrap()).1), [false, true, true]);
-        w.give_way(a);
+        w.lab_chip(a);
+        assert!(w.floor.things[a].gone);
         assert!(w.floor.unborne().is_empty());
-        w.give_way(b);
+        w.lab_chip(b);
+        assert!(w.floor.things[b].gone);
         assert_eq!(w.floor.unborne().len(), 3);
         let loose = |w: &World| w.player.craft.store.of(Stuff::Wood) as usize
             + w.grains.iter().filter(|g| g.stuff == Stuff::Wood).count()

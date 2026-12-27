@@ -54,17 +54,15 @@ pub fn build(m: &mut Model, f: Figure, act: Act, t: f32) {
             for i in 0..5u32 { m.put(mt(STONE, -0.4), Shape::Rock(v(0.10, 0.09, 0.05), i), v(-0.44 + 0.22 * i as f32, 0.05 * (i % 2) as f32, 2.985)); }
         }
         ShelterPost | ShelterScreen => {
-            let wood = mt(WOOD, 0.4).big(if f == ShelterPost { 4.5 } else { 7.6 }).pat(boards);
+            let wood = mt(WOOD, 0.4).big(4.5).pat(boards);
             if f == ShelterPost {
                 m.put(wood, block(0.095, 0.095, SHELTER_CAP * 0.5, 0.01), v(0., 0., SHELTER_CAP * 0.5));
                 for y in [-0.30, 0.30] { m.limb(wood.up(0.3), v(0., 0., SHELTER_CAP - 0.52), v(0., y, SHELTER_CAP - 0.08), 0.045, 0.045); }
                 m.put(wood.up(-0.4), block(0.105, 0.36, 0.055, 0.008), v(0., 0., SHELTER_CAP - 0.055));
             } else {
-                for (i, x) in [-0.31, 0., 0.31].into_iter().enumerate() {
-                    m.put(wood.up(0.2 * i as f32 - 0.4), block(0.098, 0.056, 1.15, 0.006), v(x, 0., 1.17));
-                }
-                for h in [0.23, SHELTER_CAP - 0.07] { m.put(wood.up(-0.45), block(0.455, 0.10, 0.07, 0.008), v(0., 0., h)); }
-                m.limb(wood.up(0.25), v(-0.34, 0.065, 0.36), v(0.34, 0.065, SHELTER_CAP - 0.16), 0.043, 0.043);
+                m.put(wood.big(5.8), block(0.29, 0.017, 1.19, 0.005), v(0., 0., 1.19));
+                for h in [0.22, SHELTER_CAP - 0.055] { m.put(wood.up(-0.5).big(5.6), block(0.34, 0.065, 0.055, 0.005), v(0., 0., h)); }
+                m.limb(wood.up(0.35).big(5.4), v(-0.24, 0.068, 0.27), v(0.24, 0.068, SHELTER_CAP - 0.14), 0.04, 0.04);
             }
         }
         // An iron hoop on three chains and a rope, with pots of oil alight on it. The hoop hangs at 0.
