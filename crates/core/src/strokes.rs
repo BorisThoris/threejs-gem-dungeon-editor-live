@@ -36,7 +36,7 @@ impl World {
         self.shard_theirs(k);
         self.player.ready_at = self.time + LEVER;
         self.player.kick_at = self.player.kick_at.larger(self.player.ready_at);
-        self.emit(Ev::Swing, x, y, w as usize as f32);
+        self.events.push(Event::swing(self.seated(), x, y, w, false, true));
         self.noise(x, y, self.player.working_arm().noise, true);
     }
     fn head_holds(&mut self, id: u32) -> bool {
@@ -154,7 +154,7 @@ impl World {
         let (reach, arc, damage) = p.stroke_span();
         let (reach, mut left) = self.with_what_is_left(reach, damage + self.cuts());
         let high = heavy && matches!(w, Maul | Greatsword | Axe | Pick);
-        self.events.push(Event { kind: Ev::Swing, x, y, n: w as usize as f32, cells: u64::from(charged), ..Default::default() });
+        self.events.push(Event::swing(self.seated(), x, y, w, charged, false));
         self.noise(x, y, self.player.working_arm().noise, true);
         if self.shears_line(reach) { return; }
         if high && self.floor.roof_over(x, y, z) - z < LOFT {

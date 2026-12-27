@@ -536,8 +536,9 @@ impl Hands {
             (guard, jolt, side)
         });
         if away || p.act == Act::Attack { self.lever = 0.; }
-        else if p.arms.beat < 2 && events.iter().any(|e| e.kind == Ev::Swing && e.mob.is_none() && e.n as usize == weapon as usize)
-            && matches!(weapon, Weapon::Maul | Weapon::Bill | Weapon::Flail | Weapon::Pick | Weapon::Axe) { self.lever = time + arms::LEVER; }
+        else if p.arms.beat < 2 && matches!(weapon, Weapon::Maul | Weapon::Bill | Weapon::Flail | Weapon::Pick | Weapon::Axe)
+            && events.iter().any(|e| e.levered_piece() && e.swinging_seat() == Some(w.seated()) && e.n as usize == weapon as usize)
+        { self.lever = time + arms::LEVER; }
         let (act, u) = if bow {
             // With a shaft on the string, follow the pull. A let-down is slower than a loose.
             if release.is_some() { self.draw = 0.; }
@@ -834,6 +835,24 @@ mod tests {
                     assert!((actual - V(x * 0.62, y * 0.62, z)).len() < 0.00001);
                 }
             }
+        }
+    }
+
+    #[test]
+    fn only_the_local_person_levering_a_piece_moves_the_held_maul() {
+        let mut w = World::lab(5);
+        w.mobs.clear();
+        w.player.weapons.push(Weapon::Maul);
+        assert!(w.equip_in(Hand::Right, Weapon::Maul).is_empty());
+        for _ in 0..60 { w.step(&gem_core::Input::default()); }
+        let mut cam = Camera::default();
+        cam.tan = (1., 9. / 16.);
+        let time = w.time;
+        for (cells, moves) in [(1 << 2, false), ((2 << 2) | 2, false), ((1 << 2) | 2, true)] {
+            let mut hands = Hands::default();
+            let swing = Event { kind: Ev::Swing, n: Weapon::Maul as usize as f32, cells, ..Default::default() };
+            hands.hold(&w, &[swing], &cam, &mut Grains::default(), (640., 360.), time, DT, false, false, None);
+            assert_eq!(hands.lever > time, moves);
         }
     }
 

@@ -58,6 +58,31 @@ fn each_goes_where_their_own_input_says() {
 }
 
 #[test]
+fn swings_keep_their_owner_after_the_party_hears_them() {
+    let mut w = lab(2);
+    puts(&mut w, 0, 9.0, 8.5);
+    puts(&mut w, 1, 10.0, 8.5);
+    for seat in 0..2 {
+        w.by(seat, |w| {
+            if !w.player.weapons.contains(&Weapon::Sword) { w.player.weapons.push(Weapon::Sword); }
+            assert!(w.equip_in(wield::Hand::Right, Weapon::Sword).is_empty());
+        });
+    }
+    for _ in 0..60 { w.step_party(&[REST; 2]); }
+    w.events.clear();
+    let swing = Input { attack: true, aim: Some(-std::f32::consts::FRAC_PI_2), ..REST };
+    w.step_party(&[swing; 2]);
+    for _ in 0..30 { w.step_party(&[REST; 2]); }
+    w.hears(0);
+    let mut heard: Vec<_> = w.events.iter().filter(|e| e.kind == Ev::Swing).map(|e| {
+        assert!(!e.charged_swing() && !e.levered_piece());
+        e.swinging_seat().unwrap()
+    }).collect();
+    heard.sort_unstable();
+    assert_eq!(heard, [0, 1]);
+}
+
+#[test]
 fn a_blast_and_a_fire_hurt_everybody_in_them_and_nobody_else() {
     let mut w = lab(3);
     for (k, x) in [(0, 6.5), (1, 7.5), (2, 15.5)] { puts(&mut w, k, x, 7.5); }

@@ -107,8 +107,9 @@ impl Fx {
         self.base = f.ground_at(x, y);
         let owner = e.shooter().or_else(|| e.parry().map(|(who, ..)| who))
             .or_else(|| e.weapon_draw().map(|d| d.seat)).or_else(|| e.shield_block().map(|(who, _)| who))
-            .or_else(|| e.floor_pickup().map(|p| p.seat));
-        let own = owner.map_or_else(|| (x - cam.eye[0]).hypot(y - cam.eye[1]) < 0.6, |who| Some(who) == seat);
+            .or_else(|| e.floor_pickup().map(|p| p.seat)).or_else(|| e.swinging_seat());
+        let own = owner.map_or_else(|| e.kind != Ev::Swing && (x - cam.eye[0]).hypot(y - cam.eye[1]) < 0.6,
+            |who| Some(who) == seat);
         if own && e.kind != Ev::Parried { (x, y) = (x + cam.fwd[0] * 0.9, y + cam.fwd[1] * 0.9); }
         self.happen(e, x, y, n, own, cam);
         self.base = 0.;
@@ -127,10 +128,16 @@ impl Fx {
                 self.fittings.retain(|f| f.seat != e.cells as usize);
                 self.fittings.push(fitting::Fitting { seat: e.cells as usize, kit: e.n as u8, x: e.x, y: e.y, age: 0. });
             }
-            Ev::Swing => {
-                // The head goes with the arm.
-                let k = if n as usize == Weapon::Axe as usize { 1. } else { 0.5 };
-                let k = if e.charged_swing() && !cam.calm { 1.3 * k } else { k };
+            Ev::Swing if own => {
+                // Let the view follow the weight of the weapon only for the player moving it.
+                let k: f32 = match Weapon::from_index(n as usize) {
+                    Some(Weapon::Maul) => 1.1,
+                    Some(Weapon::Axe) => 1.,
+                    Some(Weapon::Greatsword) => 0.85,
+                    Some(Weapon::Knife) => 0.3,
+                    _ => 0.5,
+                };
+                let k = if cam.calm { k.min(0.5) } else if e.charged_swing() { 1.3 * k } else { k };
                 cam.recoil(-0.5 * k); cam.knock -= 0.12 * k;
             }
             Ev::Shoot if own => {
@@ -347,6 +354,37 @@ mod tests {
             fx.event(&event, &w.floor, seat, &mut Camera::default());
             assert_eq!(fx.trauma > 0., seat == Some(2));
         }
+    }
+
+    #[test]
+    fn only_the_swinger_feels_their_own_weapon_move() {
+        let w = gem_core::World::lab(5);
+        let (x, y) = (w.player.x, w.player.y);
+        let event = Event { kind: Ev::Swing, x, y, n: Weapon::Maul as usize as f32, cells: 3 << 2, ..Event::default() };
+        for seat in [None, Some(0), Some(2)] {
+            let mut cam = Camera::default();
+            cam.eye = [x, y, 1.5];
+            let mut fx = Fx::default();
+            fx.event(&event, &w.floor, seat, &mut cam);
+            assert_eq!(cam.knock < 0., seat == Some(2), "seat {seat:?} felt someone else's swing");
+        }
+    }
+
+    #[test]
+    fn heavy_swings_have_more_weight_and_calm_view_limits_it() {
+        let w = gem_core::World::lab(5);
+        let turn = |weapon: Weapon, charged, calm| {
+            let mut cam = Camera::default();
+            cam.calm = calm;
+            let event = Event { kind: Ev::Swing, n: weapon as usize as f32, cells: (1 << 2) | u64::from(charged), ..Event::default() };
+            Fx::default().event(&event, &w.floor, Some(0), &mut cam);
+            -cam.knock
+        };
+        let light = turn(Weapon::Knife, false, false);
+        let heavy = turn(Weapon::Maul, false, false);
+        assert!(light > 0. && heavy > light);
+        assert!(turn(Weapon::Maul, true, false) > heavy);
+        assert!(turn(Weapon::Maul, true, true) < heavy);
     }
 
     #[test]

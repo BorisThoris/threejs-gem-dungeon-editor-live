@@ -113,8 +113,12 @@ fn a_head_that_took_hold_turns_the_same_piece() {
     assert_eq!(w.player.arms.anchor, id);
     let mut copy = again(&w);
     for (now, push) in [(&mut w, true), (&mut copy, false)] {
+        now.events.clear();
         tick(now, Input { attack: !push, kick: push, ..Default::default() });
         assert!(!now.player.arms.wedged);
+        let lever = now.events.iter().find(|e| e.levered_piece()).expect("the tool levered its piece");
+        assert_eq!(lever.swinging_seat(), Some(0));
+        assert!(!lever.charged_swing());
         let l = now.lost.iter().find(|l| l.id == id).unwrap();
         assert!(if push { l.v.1 < -0.1 } else { l.v.2 > 0.1 }, "{:?}", l.v);
     }

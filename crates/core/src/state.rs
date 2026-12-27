@@ -309,7 +309,25 @@ impl Event {
         Some(((self.cells >> 9) as usize, crate::wield::Hand::ALL[(self.cells >> 8 & 1) as usize], weapon))
     }
 
-    pub fn charged_swing(self) -> bool { self.kind == Ev::Swing && self.cells == 1 }
+    const SWING_CHARGED: u64 = 1;
+    const SWING_LEVER: u64 = 2;
+
+    pub(crate) fn swing(seat: usize, x: f32, y: f32, weapon: Weapon, charged: bool, lever: bool) -> Self {
+        let cells = ((seat as u64 + 1) << 2)
+            | if charged { Self::SWING_CHARGED } else { 0 }
+            | if lever { Self::SWING_LEVER } else { 0 };
+        Self { kind: Ev::Swing, x, y, n: weapon as usize as f32, cells, ..Default::default() }
+    }
+
+    /// The player whose weapon moved. This stays with the event when another seat hears it.
+    pub fn swinging_seat(self) -> Option<usize> {
+        (self.kind == Ev::Swing && self.mob.is_none()).then_some(self.cells >> 2)
+            .and_then(|seat| seat.checked_sub(1)).map(|seat| seat as usize)
+    }
+
+    pub fn charged_swing(self) -> bool { self.kind == Ev::Swing && self.cells & Self::SWING_CHARGED != 0 }
+
+    pub fn levered_piece(self) -> bool { self.kind == Ev::Swing && self.cells & Self::SWING_LEVER != 0 }
 
     pub(crate) const BOLT_RELEASE: u32 = u32::MAX;
 

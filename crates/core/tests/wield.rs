@@ -67,6 +67,7 @@ fn the_offhand_can_tap_or_draw_without_spending_the_right_hands_recovery() {
         assert_eq!(swings.len(), 1);
         assert_eq!(swings[0].n as usize, Weapon::Knife as usize);
         assert_eq!(swings[0].charged_swing(), charged);
+        assert_eq!(swings[0].swinging_seat(), Some(0));
         assert_eq!(w.player.weapon_in(Hand::Right), Some(Weapon::Sword));
         step(&mut w, Input { attack: true, ..Default::default() });
         assert_eq!(w.player.weapon_hand(), Hand::Left, "the right hand is still recovering");

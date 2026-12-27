@@ -986,7 +986,8 @@ impl World {
         let (x, y, face, w) = (p.x, p.y, p.face, p.working_arm());
         let arc = w.arc;
         let (reach, damage) = self.with_what_is_left(w.reach, w.damage + self.cuts());
-        self.emit(Ev::Swing, x, y, self.player.gear.like(self.player.weapon) as usize as f32);
+        let weapon = self.player.gear.like(self.player.weapon);
+        self.events.push(Event::swing(self.seated(), x, y, weapon, false, false));
         self.noise(x, y, noise::SWING, true);
         // Right to left and down, never twice the same.
         self.sim.swing_tilt = -0.5 + self.rng().between(-0.4, 0.4);
