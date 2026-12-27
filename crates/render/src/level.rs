@@ -438,7 +438,7 @@ impl Level {
         self.pages.built += new as u32;
         self.slabs.clear();
         self.lids.clear();
-        let roof_top_cuts: std::collections::BTreeMap<_, _> = f.roof_top_cuts().collect();
+        let roof_top_cuts: std::collections::BTreeMap<_, _> = f.roof_grain_cuts().map(|(i, _)| (i, &[][..])).chain(f.roof_top_cuts()).collect();
         let detached: std::collections::BTreeMap<_, _> = f.support_cuts().collect();
         // A bitten wall is drawn from the remaining blocks on both sides of the world.
         for w in f.walls.of.iter().filter(|w| crate::masonry::bitten(f, w.x, w.y).is_some()) {

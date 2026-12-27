@@ -38,7 +38,7 @@ fn arrow_pose(f: Figure, tip: V, direction: V, parts: &mut Vec<Part>) {
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
-enum Stop { Wall, Loose(usize, Option<usize>), Thing(usize), Body(u32), Ground, Spent }
+enum Stop { Wall, Roof, Loose(usize, Option<usize>), Thing(usize), Body(u32), Ground, Spent }
 
 #[derive(Clone, Copy)]
 struct Surface { grain: usize, at: V, stuff: Stuff, anchor: Option<Lodged> }
@@ -130,7 +130,6 @@ impl World {
             q.left -= span;
             let V(x, y, z) = to;
             let ground = self.floor.ground_at(x, y);
-            let ceiling = self.floor.ceil_at(x, y);
             // The point can pass through missing stone inside a tile that still stops feet.
             let crossing = nav::shot(&self.floor, (from.0, from.1, from.2), (way.0, way.1, way.2), 1.);
             let wall = crossing.line();
@@ -142,13 +141,13 @@ impl World {
             };
             let open = self.floor.tile(x, y).open();
             if wall < 1. || crossing.stone.is_some() {
-                let stop = if wall < crossing.wall { Stop::Ground } else { Stop::Wall };
+                let stop = if crossing.roof.is_some_and(|r| r.along == wall) { Stop::Roof }
+                    else if wall < crossing.wall { Stop::Ground } else { Stop::Wall };
                 consider(stop, wall.clamp(0., 1.), None);
             }
-            if open && (z < ground || z > ceiling) {
-                let level = if z < ground { ground } else { ceiling };
+            if open && z < ground {
                 let rise = z - from.2;
-                consider(Stop::Ground, if rise.abs() > 0.001 { ((level - from.2) / rise).clamp(0., 1.) } else { 1. }, None);
+                consider(Stop::Ground, if rise.abs() > 0.001 { ((ground - from.2) / rise).clamp(0., 1.) } else { 1. }, None);
             }
             if let Some(hit) = self.piece_between(from, to, 0.) { consider(Stop::Loose(hit.piece, hit.grain), hit.along, None); }
             if q.left <= 0. { consider(Stop::Spent, (1. + q.left / span.larger(1e-6)).clamp(0., 1.), None); }
@@ -181,7 +180,7 @@ impl World {
             }
             if let Some(hit) = first {
                 q.at = from + way * hit.along;
-                self.struck_by_shaft(q, hit, a, direction);
+                self.struck_by_shaft(q, hit, a, direction, crossing.roof);
                 return false;
             }
             if gravity != crate::adrift::Weight::PLAIN {
@@ -193,7 +192,7 @@ impl World {
         }
         true
     }
-    fn struck_by_shaft(&mut self, q: &Shaft, hit: Impact, face: f32, dir: V) {
+    fn struck_by_shaft(&mut self, q: &Shaft, hit: Impact, face: f32, dir: V, roof: Option<crate::pieces::RoofHit>) {
         let V(x, y, z) = q.at;
         let cut_at = |base| Cut::Ball { eye: V(x, y, z - base) - dir * WIDE, dir };
         let cut = cut_at(self.floor.ground_at(x, y));
@@ -203,6 +202,9 @@ impl World {
         let back = q.at + dir * EMBED;
         let prev = self.sim.force.replace(if q.head == 2 { Force::BLUNT } else if q.head == 0 { Force::EDGE } else { Force::POINT });
         match hit.stop {
+            Stop::Roof if matches!(q.head, 0 | 1 | 2 | 4 | BOLT) => {
+                if let Some(hit) = roof { self.roof_shot(hit, dir, q.damage); }
+            }
             Stop::Loose(k, _) if q.head == 6 => {
                 let l = &mut self.lost[k];
                 if let Some(s) = &mut l.shard && !s.rooted && s.tie.is_none() && s.hinge_free() && s.moored == 0 {

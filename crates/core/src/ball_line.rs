@@ -9,6 +9,7 @@ use crate::tuning::adrift::{PIECE, BENDS};
 pub(super) struct LineOfFire {
     pub eye: f32, pub flat: f32, pub block: Option<(f32, usize, usize)>, pub line: f32, pub far: f32,
     pub mob: Option<usize>, pub thing: Option<usize>, pub mound: Option<f32>, pub shard: Option<crate::shards::ShardHit>,
+    pub roof: Option<crate::pieces::RoofHit>,
     pub stop: f32, pub contact: (f32, f32),
     pub root: Option<(usize, usize, f32)>, pub rope: Option<usize>, pub floor: Option<(f32, f32)>,
 }
@@ -105,7 +106,8 @@ impl World {
             d = self.root_ahead(a, at, 0.04).map_or(at, |(_, _, d)| d);
         }
         let d = if d == flat { (d - 0.05).larger(0.) } else { d };
-        LineOfFire { eye, flat, block, line, far, mob, thing, mound, shard, stop, contact: (x + dx * d, y + dy * d), root, rope, floor }
+        let roof = through.roof.filter(|r| r.along <= d);
+        LineOfFire { eye, flat, block, line, far, mob, thing, mound, shard, roof, stop, contact: (x + dx * d, y + dy * d), root, rope, floor }
     }
 }
 

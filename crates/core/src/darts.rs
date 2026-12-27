@@ -40,7 +40,7 @@ impl Dart {
 }
 
 /// What it comes to.
-enum Ends { Me, Mob(usize), Piece(usize, Option<(usize, V)>), Thing((f32, f32)), Wall }
+enum Ends { Me, Mob(usize), Piece(usize, Option<(usize, V)>), Thing((f32, f32)), Roof(crate::pieces::RoofHit, V), Wall }
 
 impl World {
     /// Those in the air now.
@@ -89,7 +89,12 @@ impl World {
         if off.abs() < 0.5 && on > behind && on < to { (to, ends) = (on.larger(was), Some(Ends::Me)); }
         // A piece of something that lies in the row takes it for whoever is behind.
         let high = |far: f32| { let (x, y) = q.at(far); V(x, y, self.floor.ground_at(x, y) + DART_H) };
-        let (from, tip) = (high(was), high(to));
+        let from = high(was);
+        let mut tip = high(to);
+        let ray = tip - from;
+        if let Some(hit) = crate::nav::shot(&self.floor, (from.0, from.1, from.2), (ray.0, ray.1, ray.2), 1.).roof {
+            (tip, to, ends) = (from + ray * hit.along, was + (to - was) * hit.along, Some(Ends::Roof(hit, ray.norm())));
+        }
         if let Some(hit) = self.piece_between(from, tip, 0.) {
             (to, ends) = (was + (to - was) * hit.along, Some(Ends::Piece(hit.piece, hit.grain.map(|i| (i, (tip - from).norm())))));
         }
@@ -130,6 +135,7 @@ impl World {
             }
             Ends::Piece(k, Some((grain, dir))) => self.shard_cut(k, DART_CHIPS, face, Cut::Ball { eye: V(x, y, DART_H), dir }, Some(grain)),
             Ends::Piece(k, None) => self.shard_cut(k, DART_CHIPS, face, cut, None),
+            Ends::Roof(hit, dir) => self.roof_shot(hit, dir, DART_CHIPS),
             Ends::Thing(at) => {
                 lights = at;
                 let there = self.floor.things.iter().position(|t| !t.gone && takes_blows(t.kind) && self.floor.idx(t.x, t.y) == self.floor.idx(at.0, at.1));

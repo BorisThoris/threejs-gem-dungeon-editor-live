@@ -1133,7 +1133,7 @@ impl World {
             let (ball_line::Ball { x, y, a, reach, flown, bent }, hit) = self.ball_line(x, y, a, w.reach, &mobs);
             let (dx, dy) = (a.cosine(), a.sine());
             let (tall, tilt) = (self.floor.tall, self.sim.pitch.tangent());
-            let LineOfFire { eye, flat, block, line, far, mob, thing, mound, shard, stop, contact: at, root, rope, floor } = hit;
+            let LineOfFire { eye, flat, block, line, far, mob, thing, mound, shard, roof, stop, contact: at, root, rope, floor } = hit;
             let shot = |world: &World, ground| {
                 let mut cut = world.aimed_at(a, true, ground);
                 if bent && let Cut::Ball { ref mut eye, .. } = cut {
@@ -1161,6 +1161,13 @@ impl World {
             if let Some((i, k, d)) = root { let h = (self.player.eyes() - 0.1 + tilt * (flown + d)).clamp(0.05, 2.9); self.events.push(Event { kind: Ev::Puff, x: x + dx * d, y: y + dy * d, n: 1., h, ..Default::default() }); let cut = shot(self, self.player.z); self.root_struck(i, k, w.damage, a, cut, false); continue; }
             let rope = if !bent && clear { self.rope_ahead(a, far / self.sim.pitch.cosine(), crate::tuning::ropes::BALL).map(|r| r.0) } else { rope };
             if let Some(i) = rope { let cut = shot(self, self.player.z); self.chip(i, w.damage, a, cut); continue; }
+            if let Some(hit) = roof {
+                self.roof_shot(hit, V(dx, dy, tilt).norm(), w.damage);
+                let (u, v) = (x + dx * hit.along, y + dy * hit.along);
+                let h = eye + tilt * hit.along - self.floor.ground_at(u, v);
+                self.events.push(Event { kind: Ev::Puff, x: u, y: v, n: 1., h: h.larger(0.02), ..Default::default() });
+                continue;
+            }
             if clear {
                 // A trap or slab can give way under a straight shot. Keep the usual
                 // checks against the changed floor. A bent shot ends at its contact.

@@ -116,6 +116,11 @@ const PORT_ROOF: u32 = 9;
 /// Further than this from its level nothing is laid of either.
 const NEAR: f32 = 0.5;
 
+/// Shot contact with the material of a roof. Height is measured from that tile's soffit.
+#[derive(Clone, Copy)]
+pub(crate) struct RoofHit { pub along: f32, pub tile: usize, pub grain: [i32; 3], pub of: Stuff }
+pub(crate) struct RoofRay { pub hit: Option<RoofHit>, pub top: Option<f32> }
+
 /// A flag, slab, joist or rib in grains, its height counted from the level it was laid to.
 #[derive(Clone, Copy)]
 struct Paved { from: [i32; 3], to: [i32; 3], level: f32, up: i32, of: Stuff, id: Id, chips: bool, along: Option<usize> }
@@ -147,6 +152,9 @@ impl Paved {
                     }
                 }
                 if roof {
+                    for &g in f.walls.roof_grain_cut(tile) {
+                        bond::cut_box(&mut boxes, (g, g.map(|n| n + 1)));
+                    }
                     if self.from[2] < 0 {
                         for &[u, v, mask] in f.walls.support_cut(tile) {
                             for bit in 0..crate::masonry::SUPPORT_DEPTH {
@@ -259,6 +267,40 @@ impl Floor {
     /// The surviving laid pieces over a tile, with their saved cuts.
     pub fn roof_pieces(&self, x: i32, y: i32) -> Vec<Piece> {
         Paver::new(self).tile(x, y, true).iter().flat_map(|b| b.pieces(self)).collect()
+    }
+
+    /// What a shot sees within this tile of a laid roof. The uncut slab marks where backing begins.
+    pub(crate) fn laid_roof_ray(&self, tile: usize, a: [f32; 3], v: [f32; 3], span: (f32, f32)) -> Option<RoofRay> {
+        use crate::masonry::{SUPPORT_DEPTH, box_span, grain_ray};
+        let roof = self.roof_was(tile);
+        let height = |t| a[2] + v[2] * t;
+        if height(span.0).larger(height(span.1)) <= roof - SUPPORT_DEPTH as f32 * GRAIN { return None; }
+        let (x, y) = (tile as i32 % self.w, tile as i32 / self.w);
+        let mut laid = Paver::new(self).tile(x, y, true);
+        if laid.is_empty() { return None; }
+        let top = laid.iter().filter(|p| p.chips && p.to[2] > 0).map(|p| p.high(p.to[2])).reduce(Alike::larger);
+        laid.sort_by_key(|p| (p.from[2], p.id));
+        let mut nearest = span.1;
+        let mut hit = None;
+        let tile_lo = [x * TILE, y * TILE];
+        for p in laid {
+            let local = [a[0], a[1], a[2] - p.level];
+            for q in p.pieces(self) {
+                let mut lo = [q.from[0], q.from[1], q.from[2] - p.level].map(|n| (n / GRAIN).round() as i32);
+                let mut hi = [q.to[0], q.to[1], q.to[2] - p.level].map(|n| (n / GRAIN).round() as i32);
+                for k in 0..2 {
+                    lo[k] = lo[k].larger(tile_lo[k]);
+                    hi[k] = hi[k].smaller(tile_lo[k] + TILE);
+                }
+                if (0..3).any(|k| lo[k] >= hi[k]) { continue; }
+                let bounds = (lo.map(|n| n as f32 * GRAIN), hi.map(|n| n as f32 * GRAIN));
+                let Some(span) = box_span(local, v, bounds, (span.0, nearest)) else { continue };
+                let Some((along, grain)) = grain_ray(local, v, lo, hi, span, |_| true) else { continue };
+                nearest = along;
+                hit = Some(RoofHit { along, tile, grain, of: q.of });
+            }
+        }
+        Some(RoofRay { hit, top })
     }
     /// First standing bearer on a line already clipped against walls, the floor, and decks.
     pub(crate) fn support_ahead(&self, a: [f32; 3], v: [f32; 3], reach: f32) -> Option<(f32, [f32; 3], Stuff)> {
@@ -376,6 +418,7 @@ impl Floor {
         let cuts = self.walls.paving_cut(tile, true);
         let top = self.walls.roof_top_cut(tile);
         let gone = self.walls.support_cut(tile);
+        let pierced = self.walls.roof_grain_cut(tile);
         let mut grains = vec![None; ((high - low) * TILE * TILE) as usize];
         for p in pieces {
             for v in b.larger(p.from[1])..(b + TILE).smaller(p.to[1]) {
@@ -384,7 +427,7 @@ impl Floor {
                     let end = Self::roof_top_limit(top, u, v).smaller(p.to[2]);
                     let detached = Self::paving_depth(gone, u, v);
                     for z in start..end {
-                        if z < 0 && detached & (1 << (-z - 1)) != 0 { continue; }
+                        if z < 0 && detached & (1 << (-z - 1)) != 0 || pierced.binary_search(&[u, v, z]).is_ok() { continue; }
                         grains[(((z - low) * TILE + v - b) * TILE + u - a) as usize].get_or_insert(p.of);
                     }
                 }
@@ -630,10 +673,12 @@ impl Floor {
             }
             q
         };
-        let detached = self.inside(x, y) && self.walls.has_support_record((y * self.w + x) as usize);
+        let tile = self.inside(x, y).then_some((y * self.w + x) as usize);
+        let detached = tile.is_some_and(|i| self.walls.has_support_record(i));
+        let perforated = tile.is_some_and(|i| !self.walls.roof_grain_cut(i).is_empty());
         let mut laid = None;
         for b in &near {
-            let q = if detached && b.id.layer() == OVER && b.from[2] < 0 {
+            let q = if b.id.layer() == OVER && (perforated || detached && b.from[2] < 0) {
                 b.pieces(self).into_iter().find(|q| q.holds(p))
             } else {
                 let q = clipped(b);
@@ -642,6 +687,8 @@ impl Floor {
             if let Some(q) = q && laid.as_ref().is_none_or(|a: &Piece| (q.from[2], q.id) < (a.from[2], a.id)) { laid = Some(q); }
         }
         if let Some(b) = laid { return Some((b, None)); }
+        if perforated && near.iter().any(|b| b.id.layer() == OVER && b.piece().holds(p)
+            && self.walls.roof_grain_cut(tile.unwrap()).binary_search(&[u, v, ((p[2] - b.level) / GRAIN).floor() as i32]).is_ok()) { return None; }
         if near.iter().any(|b| b.id.layer() == OVER && limit < b.to[2] && b.piece().holds(p)) { return None; }
         let mut q = self.mass_at(p)?;
         // The ground begins under the flag, and the rock over the slab.
