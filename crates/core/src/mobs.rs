@@ -149,6 +149,18 @@ impl World {
             && (!props || self.seen_over(V(eyes.0, eyes.1, eyes.2)))
     }
 
+    /// A guard on watch sees ahead, and senses whoever comes too close from the side or rear.
+    pub(crate) fn watches_player(&self, m: &Mob, d: f32, dir: f32, far: f32) -> bool {
+        use crate::tuning::minds::{GUARD_AWARE, GUARD_FEELS, GUARD_VIEW};
+        let close = if self.crouched_for_sneak() { GUARD_FEELS } else { GUARD_AWARE };
+        d < far && (d < close || angle_gap(dir, m.face) < GUARD_VIEW) && self.sees_player(m, true)
+    }
+
+    fn crouched_for_sneak(&self) -> bool {
+        let p = &self.player;
+        p.motion.low && p.motion.bend >= crate::tuning::minds::SNEAK_BEND && !p.motion.slide && !p.motion.swim && p.vz == 0. && !p.climbing()
+    }
+
     pub(crate) fn amble(&mut self, m: &mut Mob, speed: f32, r: f32) {
         m.timer -= DT;
         if (m.tx - m.x).hypotenuse(m.ty - m.y) < 0.3 || m.timer < 0. {
@@ -695,7 +707,7 @@ impl World {
 
     fn sneak_bonus(&self, m: &Mob) -> i32 {
         let p = &self.player;
-        if !p.motion.low || p.motion.bend < 0.65 || p.motion.slide || p.motion.swim || p.vz != 0. || p.climbing()
+        if !self.crouched_for_sneak()
             || p.arms.heavy() || p.arms.beat > 1 || p.arms.quick || p.arms.casting
             || m.hurt_until > self.time || m.guards() || crate::folk::is(m.kind)
             || matches!(m.kind, MobKind::Warden | MobKind::Keeper | MobKind::Crown)

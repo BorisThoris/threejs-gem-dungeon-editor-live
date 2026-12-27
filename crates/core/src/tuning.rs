@@ -937,6 +937,13 @@ pub mod minds {
     pub const ONE_ARM_SPENT: f32 = 1.05;
     /// How near a blind one must be to know by itself that you are there.
     pub const FEELS: f32 = 0.9;
+    /// Tiles a guard can sense around its back, with a standing or crouching delver respectively.
+    pub const GUARD_AWARE: f32 = 1.6;
+    pub const GUARD_FEELS: f32 = 0.6;
+    /// How far a guard can see to one side in radians.
+    pub const GUARD_VIEW: f32 = 1.3;
+    /// How much of the crouch must be settled to sneak, from 0 to 1.
+    pub const SNEAK_BEND: f32 = 0.65;
     /// What it feels about it while it searches, beyond its own girth; for how long it does that, and how fast, as a share of how
     /// fast it goes; and how long it pushes at what is in its way.
     pub const FEELS_ROUND: f32 = 0.6;

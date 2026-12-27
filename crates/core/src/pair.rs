@@ -7,7 +7,6 @@ use gem_matter::same::Alike;
 use crate::map::{MobKind, RoomKind, SOLID};
 use crate::nav::{FAR, Field, bumps, clear};
 use crate::rng::Rng;
-use crate::sim::angle_gap;
 use crate::state::*;
 use crate::tuning::pair::*;
 
@@ -87,7 +86,7 @@ impl World {
 
     /// One of them, up and after nobody: it looks where it looks, and goes for whoever comes into that.
     pub(crate) fn pair_watches(&mut self, m: &mut Mob, d: f32, dir: f32) {
-        if d < WATCHES && (d < 1.6 || angle_gap(dir, m.face) < 1.3) && self.sees_player(m, true) { self.pair_wakes(m); }
+        if self.watches_player(m, d, dir, WATCHES) { self.pair_wakes(m); }
     }
     pub(crate) fn pair_wakes(&mut self, m: &mut Mob) { m.set(Mode::Chase); m.timer = 6.; self.emit(Ev::BoneRise, m.x, m.y, 0.); }
 }
