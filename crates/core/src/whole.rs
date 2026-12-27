@@ -415,7 +415,7 @@ mod item_save_tests {
         let using = at("Player.using");
         assert_eq!(out.0[using], 0);
         edits.push(using..using + 1);
-        edits.sort_unstable_by_key(|r| std::cmp::Reverse(r.start));
+        edits.sort_by_key(|r| std::cmp::Reverse(r.start));
         for r in edits { out.0.drain(r); }
         let packed = crate::writing::letters(&miniz_oxide::deflate::compress_to_vec(&out.0, 3));
         let of = format!("{:016x}", before_item_use());

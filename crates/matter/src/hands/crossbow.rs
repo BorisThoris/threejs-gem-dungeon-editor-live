@@ -1,4 +1,5 @@
 //! Chassis, latched string and both hands share the same frame.
+use crate::same::Same;
 use crate::Stuff;
 use super::*;
 
