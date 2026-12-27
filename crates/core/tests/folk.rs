@@ -786,3 +786,58 @@ fn the_funded_yard_stays_through_fresh_dungeon_visits() {
     assert!(w.floor.things[i].gone, "there is no new cart to farm");
     w.finish_ahead();
 }
+
+#[test]
+fn orra_takes_real_oil_once_for_the_existing_fitted_coat() {
+    use gem_core::locker::Locker;
+    use gem_core::tuning::gear::{WATCH_BATH_OIL, WATCH_IRON};
+    let mut w = World::above_as(7, Delver::ALL[0], 7, Home { road: true, ..Default::default() }, Default::default());
+    let (x, y) = w.floor.fitting_stand();
+    w.lab_stand(x + 1.6, y);
+    w.step(&Input { bench: 25, ..Default::default() });
+    assert!(w.player.gear.plates.is_some(), "Marek offers the Bearer's Watch coat");
+    before(&mut w, MobKind::Smith);
+    ask(&mut w);
+    let oil = w.player.oil;
+    ask(&mut w);
+    assert_eq!(w.player.oil, oil, "Orra will not temper a field coat");
+    w.lab_store(Stuff::Iron, WATCH_IRON);
+    assert!(ask(&mut w).contains("fits the Quiet Watch"), "{}", w.notice);
+    w.player.oil = WATCH_BATH_OIL - 1.;
+    ask(&mut w);
+    assert_eq!(w.player.oil, WATCH_BATH_OIL - 1.);
+    assert_eq!(w.player.gear.armour_name(), Some("Quiet Watch coat"));
+    w.player.oil = WATCH_BATH_OIL * 2.;
+    w.player.gear.fuel = Stuff::Tallow;
+    ask(&mut w);
+    assert_eq!(w.player.oil, WATCH_BATH_OIL * 2., "the bath takes lamp oil");
+    w.player.gear.fuel = Stuff::Oil;
+    let (mass, noise, coverage, gems) = (w.player.gear.plate_mass(), w.player.gear.loud(), w.player.gear.armour(), w.player.gems);
+    assert!(ask(&mut w).contains("oil-tempers the iron"), "{}", w.notice);
+    let label = Some("Oil-tempered Quiet Watch");
+    assert_eq!(w.player.gear.armour_name(), label);
+    assert_eq!((w.player.gear.plate_mass(), w.player.gear.loud(), w.player.gear.armour(), w.player.gems), (mass, noise, coverage, gems));
+    assert_eq!(w.player.oil, WATCH_BATH_OIL);
+    ask(&mut w);
+    assert_eq!(w.player.oil, WATCH_BATH_OIL, "the same plates cannot be treated twice");
+
+    w.finish_ahead();
+    for save in [w.checkpoint_now(), w.save_exact()] {
+        let back = World::resume(&save).expect("the bath and oil are in the same record");
+        assert_eq!(back.player.gear.armour_name(), label);
+        assert_eq!((back.player.gear.plate_mass(), back.player.gear.loud(), back.player.gear.armour(), back.player.oil), (mass, noise, coverage, WATCH_BATH_OIL));
+    }
+    w.phase = Phase::Won;
+    w.return_to_locker();
+    w.phase = Phase::Play;
+    assert!(w.use_locker(Locker::Plates));
+    let (seal, name) = w.locker_contents().into_iter().next().unwrap();
+    assert_eq!(Some(name.as_str()), label);
+    assert!(w.player.gear.plates.is_none());
+    let mut back = World::resume(&w.save_exact()).unwrap();
+    assert!(back.use_locker(seal) && !back.use_locker(seal));
+    assert_eq!(back.player.gear.armour_name(), label);
+    assert_eq!((back.player.gear.plate_mass(), back.player.gear.loud(), back.player.gear.armour()), (mass, noise, coverage));
+    back.audit().unwrap();
+    back.finish_ahead();
+}

@@ -8,8 +8,8 @@
     "checks": ["folk/the_road_cart_funds_either_village_project_but_not_both"]
   },
   "quiet-coat": {
-    "paths": ["crates/core/src/outfit.rs", "crates/core/src/gear.rs"],
-    "checks": ["folk/orra_fits_one_quiet_watch_coat_with_salvaged_iron", "folk/the_road_cart_funds_either_village_project_but_not_both"]
+    "paths": ["crates/core/src/outfit.rs", "crates/core/src/gear.rs", "crates/core/src/coat_finish.rs", "crates/core/src/locker.rs"],
+    "checks": ["folk/orra_fits_one_quiet_watch_coat_with_salvaged_iron", "folk/orra_takes_real_oil_once_for_the_existing_fitted_coat", "folk/the_road_cart_funds_either_village_project_but_not_both"]
   },
   "road-signs": {
     "paths": ["crates/core/src/road.rs", "crates/core/src/home.rs", "crates/game/src/game/road.rs"],

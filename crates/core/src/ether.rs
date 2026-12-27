@@ -86,7 +86,9 @@ pub struct Body { pub skin: Vec<Skin>, pub left: u32, /// Grains held and places
     stamps: Vec<u32>, /// The stuffs it has places for, one bit each, and the `rev` at which that was so.
     room: (u128, u32), /// What stays on it after it was done.
     pub(crate) stains: crate::stain::Stains, /// How damp it is, where it is not as it was made.
-    pub(crate) damps: crate::soaking::Damps }
+    pub(crate) damps: crate::soaking::Damps,
+    /// The held grains of a coat that have been through Orra’s bath.
+    pub(crate) finish: crate::coat_finish::Finish }
 /// Places are watched for change so many at a time.
 const BLOCK: usize = 64;
 impl Body {
@@ -114,7 +116,7 @@ impl Body {
     #[inline]
     pub(crate) fn drop(&mut self, p: &gem_matter::Slot, i: usize) -> Skin {
         let mut s = self.skin[i];
-        if s.held { s.rgb = self.sees_off(p, i); self.skin[i].rgb = s.rgb; self.touch(i); self.skin[i].held = false; (self.skin[i].heat, self.skin[i].frail) = (0, 0); self.left -= 1; self.zones[p.zone as usize] -= 1; self.worn -= p.worn as u32; self.plated -= p.plate() as u32; self.over[p.over as usize] -= p.worn as u32; if s.heat > 200 { self.hot -= 1; } }
+        if s.held { self.finish.take(i); s.rgb = self.sees_off(p, i); self.skin[i].rgb = s.rgb; self.touch(i); self.skin[i].held = false; (self.skin[i].heat, self.skin[i].frail) = (0, 0); self.left -= 1; self.zones[p.zone as usize] -= 1; self.worn -= p.worn as u32; self.plated -= p.plate() as u32; self.over[p.over as usize] -= p.worn as u32; if s.heat > 200 { self.hot -= 1; } }
         s
     }
     fn take(&mut self, p: &Plan, i: usize, g: &Grain) {
@@ -124,6 +126,7 @@ impl Body {
     /// A place that was empty is not.
     pub(crate) fn put(&mut self, p: &Plan, i: usize, s: Skin) {
         // Warm it may be; what burns goes out.
+        self.finish.take(i);
         self.skin[i] = Skin { held: true, heat: kept(s.stuff, s.heat), ..s };
         self.unstain(i);
         self.warm += (self.skin[i].heat > 0 || s.frail > 0) as u32;
@@ -137,7 +140,13 @@ impl Body {
     /// Takes back what another holds of the same blueprint, where it has room; the rest stays with the other. Says how many.
     pub(crate) fn regain(&mut self, p: &Plan, of: &mut Body) -> usize {
         let gaps: Vec<usize> = (0..self.skin.len()).filter(|i| of.skin[*i].held && !self.skin[*i].held).collect();
-        for &i in &gaps { let s = of.drop(&p.slots[i], i); self.put(p, i, s); self.inherits(of, i); }
+        for &i in &gaps {
+            let tempered = of.finish.has(i);
+            let s = of.drop(&p.slots[i], i);
+            self.put(p, i, s);
+            if tempered { self.finish.set(i); }
+            self.inherits(of, i);
+        }
         gaps.len()
     }
     /// Grains of something else take the empty places of a zone, from what it hangs on outwards, stuff to its own stuff if there
@@ -229,7 +238,7 @@ macro_rules! plainly { ($($f:ident)+; not $($g:ident)+) => { impl Body {
 } } }
 // The skin is written by what is different in it. `zones`, `left`, `worn`, `plated` and `over` are counted out of it, `whole`,
 // `clad`, `plates` and `laid` out of the blueprint. The rest is for whoever draws it, and what it has room for is asked again whenever `rev` is another.
-plainly!(leak ill drawn sick spent hot warm roast knit stains damps; not skin zones left worn plated over whole clad plates laid rev stamps room);
+plainly!(leak ill drawn sick spent hot warm roast knit stains damps; not skin zones left worn plated over whole clad plates laid rev stamps room finish);
 /// The same for a place in it: every field but `held`, and which bit says that it is not as it was made. `held` is only a bit.
 macro_rules! places { ($($f:ident $k:literal)+) => { impl Skin {
     fn unlike(&self, n: &Skin) -> u8 { let Skin { held, $($f,)+ } = self; ((held != &n.held) as u8) << HELD $(| (($f != &n.$f) as u8) << $k)+ }
@@ -250,7 +259,9 @@ impl Body {
     pub(crate) fn odd(&self, f: Figure) -> impl Iterator<Item = (usize, &Skin, &'static Skin)> { self.skin.iter().zip(&lean(f).skin).enumerate().filter(|(_, (s, n))| s != n).map(|(i, (s, n))| (i, s, n)) }
     pub(crate) fn save_put(&self, f: Figure, o: &mut Out) {
         let skin = &self.skin;
-        skin.is_empty().put(o);
+        // Old bodies keep their 0 and 1 presence bytes. A treated coat has a third presence byte and a mask of the plates.
+        if self.finish.any() { o.byte(2); self.finish.write(o); }
+        else { skin.is_empty().put(o); }
         self.plain_put(o);
         if skin.is_empty() { return; }
         let (mut runs, mut all): (Vec<(usize, usize, u8)>, Vec<(u8, &Skin)>) = (vec![], vec![]);
@@ -267,8 +278,11 @@ impl Body {
         Skin::put_odd(&all, o);
     }
     pub(crate) fn save_get(f: Figure, i: &mut In) -> Option<Body> {
-        let none = bool::get(i)?;
+        let present = i.byte()?;
+        if present > 2 { return None; }
+        let none = present == 1;
         let mut b = if none { Body::default() } else { Body { zones: [0; Zone::COUNT], over: [0; Zone::COUNT], left: 0, worn: 0, plated: 0, ..Body::of(f, true, 0) } };
+        if present == 2 { b.finish = crate::coat_finish::Finish::read(i, b.skin.len())?; }
         b.plain_get(i)?;
         if !b.stains.fits(b.skin.len()) || !b.damps.fits(b.skin.len()) { return None; }
         if none { return (b.hot == 0).then_some(b); }
@@ -284,7 +298,7 @@ impl Body {
         Skin::get_odd(&mut b.skin, &all, i)?;
         let mut alight = 0;
         for (s, p) in b.skin.iter().zip(&plan(f).slots).filter(|(s, _)| s.held) { b.left += 1; b.zones[p.zone as usize] += 1; b.worn += p.worn as u32; b.plated += p.plate() as u32; b.over[p.over as usize] += p.worn as u32; alight += (s.heat > 200) as u32; }
-        (b.hot >= alight).then_some(b)
+        (b.hot >= alight && b.finish.fits(f, &b)).then_some(b)
     }
     pub(crate) fn save_shape(s: &mut Shape) { s.named("body", |s| { Body::plain_shape(s); Skin::odd_shape(s); }); }
 }

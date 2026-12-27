@@ -314,6 +314,13 @@ pub mod gear {
     pub const IRON_SUIT_KG: f32 = 23.;
     /// Loose grains of iron for the smaller fastenings in Orra's cut.
     pub const WATCH_IRON: u16 = 12;
+    /// Lamp oil spent on one bath for the held iron of a fitted coat.
+    pub const WATCH_BATH_OIL: f32 = 15.;
+    pub const WATCH_BATH: gem_matter::Stuff = gem_matter::Stuff::Oil;
+    /// Heat of Orra’s forge, in the game’s grain heat scale.
+    pub const WATCH_BATH_HEAT: u8 = 60;
+    /// Bounds for the compressed text and unpacked plate record, in bytes.
+    pub const WATCH_RECORD_MOST: usize = 1 << 18;
     /// The chest band that keeps iron, in tiles on the coat at rest.
     pub const WATCH_CHEST_LOW: f32 = 0.60;
     pub const WATCH_CHEST_HIGH: f32 = 1.37;
