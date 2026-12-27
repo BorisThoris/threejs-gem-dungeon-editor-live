@@ -4721,6 +4721,8 @@ pub mod east {
     /// Added swimming pace along the cord, and how fast a stroke draws the body back toward it.
     pub const TOW_GAIN: f32 = 1.05;
     pub const TOW_STEER: f32 = 1.9;
+    /// Every third filed survey can be a swim if the line is working and the lake is open.
+    pub const TOW_SURVEY_EVERY: u32 = 3;
 }
 
 /// The dry side adit of a surveyed foothill cave.

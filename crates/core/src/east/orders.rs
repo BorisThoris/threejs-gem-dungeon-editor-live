@@ -1,19 +1,30 @@
-//! Ilse pays for two readings from her posts, in the order she sent the delver to take them.
+//! Ilse pays for a route surveyed against the country as it lies.
+
+mod tow;
 
 use super::{post, Post};
 use crate::map::MobKind;
 use crate::nav::clear;
+use crate::tuning::east::TOW_SURVEY_EVERY;
 use crate::{Item, Mob, Phase, World};
 
 #[derive(Clone, Copy, Default, PartialEq, Eq, Debug)]
 #[repr(u8)]
-enum Stage { #[default] Unasked, Idle, First, Second, Report }
+enum Stage {
+    #[default] Unasked, Idle, First, Second, Report,
+    TowShore, TowSwim, TowAcross, TowBank, TowReport,
+}
+
+impl Stage {
+    fn tow(self) -> bool { matches!(self, Self::TowShore | Self::TowSwim | Self::TowAcross | Self::TowBank | Self::TowReport) }
+}
 
 #[derive(Clone, Copy, Default, PartialEq, Eq, Debug)]
 pub(crate) struct Circuit { runs: u32, yard: u32, stage: Stage }
 
 impl Circuit {
     pub(crate) fn known(self) -> bool { self.stage != Stage::Unasked }
+    fn tow_turn(self) -> bool { self.runs % TOW_SURVEY_EVERY == TOW_SURVEY_EVERY - 1 }
 
     pub(crate) fn words(self) -> Option<String> {
         self.known().then(|| format!("{}:{}:{}", self.runs, self.yard, self.stage as u8))
@@ -23,9 +34,15 @@ impl Circuit {
         let (runs, rest) = s.split_once(':')?;
         let (yard, stage) = rest.split_once(':')?;
         let (runs, yard) = (runs.parse().ok()?, yard.parse().ok()?);
-        let stage = match stage { "1" => Stage::Idle, "2" => Stage::First, "3" => Stage::Second, "4" => Stage::Report, _ => return None };
+        let stage = match stage {
+            "1" => Stage::Idle, "2" => Stage::First, "3" => Stage::Second, "4" => Stage::Report,
+            "5" => Stage::TowShore, "6" => Stage::TowSwim, "7" => Stage::TowAcross, "8" => Stage::TowBank, "9" => Stage::TowReport,
+            _ => return None,
+        };
         if stage == Stage::Idle && yard != 0 || stage != Stage::Idle && runs == u32::MAX { return None; }
-        Some(Self { runs, yard, stage })
+        let circuit = Self { runs, yard, stage };
+        if stage.tow() && !circuit.tow_turn() { return None; }
+        Some(circuit)
     }
 
     fn stage(self, yard: u32) -> Stage {
@@ -40,7 +57,7 @@ impl Circuit {
 fn name(p: Post) -> &'static str { match p { Post::Shore => "Shore post", Post::Pass => "foothill post" } }
 
 #[derive(Clone, Copy)]
-enum Work { Mark, Begin, Leave, Report }
+enum Work { Mark, Begin, Leave, Report(Item), TakeTow }
 
 impl World {
     fn offers_field_survey(&self) -> bool { self.phase == Phase::Play && self.village_jobs_here() }
@@ -53,12 +70,17 @@ impl World {
         let circuit = self.jobs.circuit;
         let stage = circuit.stage(self.floor.seed);
         let [first, second] = circuit.posts();
-        if stage == Stage::Report {
+        if let Some(item) = match stage { Stage::Report => Some(Item::Mapping), Stage::TowReport => Some(Item::Healing), _ => None } {
+            let name = item.info().name;
             return if self.player.items.len() < self.player.slots {
-                ("Give Ilse the two readings for a Scroll of Mapping".into(), Some(Work::Report))
-            } else { ("Ilse has a Scroll of Mapping for you. Make room in your satchel.".into(), None) };
+                (format!("Give Ilse your readings for a {name}"), Some(Work::Report(item)))
+            } else { (format!("Ilse has a {name} for you. Make room in your satchel."), None) };
         }
         if circuit.runs == u32::MAX { return ("Ilse’s survey book is full.".into(), None); }
+        if let Some(words) = self.tow_survey_words(stage) { return words; }
+        if stage == Stage::Idle && circuit.tow_turn() && !self.player.gear.cracked && self.tow_survey_open() {
+            return ("Survey the towline for a Potion of Healing. Start at the old Shore stake.".into(), Some(Work::TakeTow));
+        }
         if self.east_surveyed() && (!self.mark_works(second) || stage != Stage::Second && !self.mark_works(first)) {
             return if matches!(stage, Stage::First | Stage::Second) {
                 ("Set aside the survey\nA post is broken or missing.".into(), Some(Work::Leave))
@@ -100,15 +122,21 @@ impl World {
     pub(crate) fn orders_from_ilse(&mut self, who: usize) {
         let Some(work) = self.survey_work().1 else { return };
         match work {
-            Work::Report => {
-                self.give(Item::Mapping);
-                self.know(Item::Mapping);
+            Work::Report(item) => {
+                self.give(item);
+                self.know(item);
                 self.jobs.circuit = Circuit { runs: self.jobs.circuit.runs + 1, yard: 0, stage: Stage::Idle };
-                self.say("Ilse files both readings and gives you a Scroll of Mapping.");
+                self.say(format!("Ilse files both readings and gives you a {}.", item.info().name));
+            }
+            Work::TakeTow => {
+                self.jobs.circuit = Circuit { runs: self.jobs.circuit.runs, yard: self.floor.seed, stage: Stage::TowShore };
+                self.say("Ilse marks the towline survey. Read the Shore stake, swim beside the cord to the cave bank, then read the far stake.");
             }
             Work::Leave => {
+                let tow = self.jobs.circuit.stage.tow();
                 self.jobs.circuit = Circuit { runs: self.jobs.circuit.runs, yard: 0, stage: Stage::Idle };
-                self.say("Ilse sets the survey aside until there are two sound posts.");
+                self.say(if tow { "Ilse sets the towline survey aside. Ask for a dry survey while the crossing is closed." }
+                    else { "Ilse sets the survey aside until there are two sound posts." });
             }
             Work::Mark | Work::Begin => {
                 let [first, second] = self.jobs.circuit.posts();
@@ -157,15 +185,15 @@ mod tests {
     use super::*;
     use crate::{Delver, Input, home::Home, sim::Target, sky::Weather, village_jobs::Jobs};
 
-    const FAIR: Weather = Weather { hour: 12., warm: 14., cloud: 0., rain: 0., snow: 0., mist: 0., wind: 0. };
+    pub(super) const FAIR: Weather = Weather { hour: 12., warm: 14., cloud: 0., rain: 0., snow: 0., mist: 0., wind: 0. };
 
-    fn village() -> World {
+    pub(super) fn village() -> World {
         let mut w = World::above_as(7, Delver::ALL[0], 7, Home { road: true, ..Default::default() }, Default::default());
         w.sky.fix(Some(FAIR));
         w
     }
 
-    fn face(w: &mut World, x: f32, y: f32, target: impl Fn(&Target) -> bool) {
+    pub(super) fn face(w: &mut World, x: f32, y: f32, target: impl Fn(&Target) -> bool) {
         for i in 0..16 {
             let a = i as f32 * std::f32::consts::TAU / 16.;
             let (px, py) = (x + a.cosine() * 1.1, y + a.sine() * 1.1);
@@ -178,7 +206,7 @@ mod tests {
         panic!("no real Use position for {x},{y}");
     }
 
-    fn ask(w: &mut World, low: bool) {
+    pub(super) fn ask(w: &mut World, low: bool) {
         let m = w.mobs.iter().find(|m| m.kind == MobKind::Watcher).unwrap();
         let id = m.id;
         face(w, m.x, m.y, |t| matches!(*t, Target::Folk(n) if n == id));
@@ -189,7 +217,7 @@ mod tests {
         if prompt.ok { w.step(&Input { aim, low, use_: true, ..Default::default() }); }
     }
 
-    fn read(w: &mut World, which: Post) {
+    pub(super) fn read(w: &mut World, which: Post) {
         let t = w.floor.things.iter().find(|t| post(t) == Some(which)).unwrap();
         let id = t.id;
         face(w, t.x, t.y, |t| matches!(*t, Target::Thing(n) if n == id));
@@ -268,7 +296,7 @@ mod tests {
         assert_eq!(job("run4"), Some(Jobs::default()));
         let saved = " jobs=watcher:1:0,survey:1:7:2";
         assert_eq!(job(saved).unwrap().words("jobs"), saved);
-        for broken in ["survey:1:7:0", "survey:1:7:1", "survey:1:7:5", "survey:0:0:1,survey:0:0:1"] {
+        for broken in ["survey:1:7:0", "survey:1:7:1", "survey:1:7:5", "survey:2:7:10", "survey:0:0:1,survey:0:0:1"] {
             assert!(job(&format!("run4 jobs={broken}")).is_none());
         }
 

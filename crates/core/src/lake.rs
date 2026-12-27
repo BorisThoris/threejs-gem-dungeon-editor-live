@@ -201,6 +201,7 @@ impl World {
         }
         if opens { self.deep_opens(); }
         if self.sim.beat.is_multiple_of(EVERY) { self.ice_bears(); }
+        self.tow_survey_step();
     }
     /// Feet may go elsewhere on it than they could. That is as high as it was and nothing else stands there, so the ways of all the
     /// rest need not be looked at again, as `rebuild` does: on the land that takes a third of a step.

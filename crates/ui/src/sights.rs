@@ -168,9 +168,11 @@ impl Ui {
         self.matter.loosen(pen, from, self.pulled_to(ctx, w), 1.);
         pen.rect(r(mid, at.bottom() - 2., 1., 3.), PALE);
         let lamp = w.lamp_for_signs().map(|t| (t.x, t.y));
+        let tow = w.tow_survey_mark();
         self.map_signs(w, |g| {
             let follows = match g.icon {
                 Icon::MLamp => lamp == Some((g.x, g.y)),
+                Icon::MShore => tow == Some((g.x, g.y)),
                 Icon::MStairs | Icon::MCave | Icon::MCellar | Icon::MMark | Icon::MBell | Icon::Star | Icon::Hammer => true,
                 _ => false,
             };

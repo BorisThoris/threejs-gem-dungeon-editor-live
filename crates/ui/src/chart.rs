@@ -191,10 +191,13 @@ pub fn signs(w: &World, mut each: impl FnMut(Sign)) {
     }
     if let Some((x, y)) = w.village_bell_at() { each(Sign { icon: MBell, x, y, n: 0, faint: false }); }
     if let Some((x, y)) = w.village_star_at() { each(Sign { icon: Star, x, y, n: 0, faint: false }); }
+    let tow = w.tow_survey_mark();
     for (post, x, y) in w.east_marks() {
-        let icon = match post { gem_core::east::Post::Shore => MShore, gem_core::east::Post::Pass => MFootpath };
+        let icon = match post { gem_core::east::Post::Shore if tow.is_some() => continue,
+            gem_core::east::Post::Shore => MShore, gem_core::east::Post::Pass => MFootpath };
         each(Sign { icon, x, y, n: 0, faint: false });
     }
+    if let Some((x, y)) = tow { each(Sign { icon: MShore, x, y, n: 0, faint: false }); }
 }
 
 #[cfg(test)]
