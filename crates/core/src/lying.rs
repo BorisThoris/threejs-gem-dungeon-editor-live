@@ -232,9 +232,8 @@ impl World {
         }
     }
 
-    /// Where they are and whether they still move, what sets them going, and that each can be got at.
-    pub(crate) fn goods_step(&mut self) {
-        // The thing is where its body is.
+    /// Keep each thing where its body is, and lay it down once that body comes to rest.
+    pub(crate) fn goods_follow(&mut self) {
         let mut k = 0;
         while k < self.lost.len() {
             let Some(i) = self.lost[k].goods() else { k += 1; continue };
@@ -247,6 +246,10 @@ impl World {
             let f = self.lost.swap_remove(k).figure;
             if !gone { self.lying.push(Lies { thing: i, turn, h: at.2, perched: at.2 > lowest(f, turn) + GRAIN * 2.5 }); self.satchel_catches(i); }
         }
+    }
+    /// What sets goods going, and whether each can be got at.
+    pub(crate) fn goods_step(&mut self) {
+        self.goods_follow();
         // Something heavy has come down beside them.
         for (x, y, loud) in std::mem::take(&mut self.sim.jolts) {
             for (i, d) in self.goods_near(x, y, JOLT_FAR) { if self.in_satchel(i) { continue; } let a = { let t = &self.floor.things[i]; (t.y - y).arctangent2(t.x - x) }; let v = loud * JOLTS * (1. - d / JOLT_FAR); if v > JOLT_LEAST { self.goods_knocked(i, a, v * 0.4, v); } }

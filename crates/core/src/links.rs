@@ -301,7 +301,7 @@ impl Mob {
     }
 }
 impl Lifted {
-    fn loose_is_falling(&self) -> bool { self.lost.iter().any(|b| !b.rests && b.t >= 0. && (b.goes_free() || b.goods().is_some())) }
+    fn loose_needs_step(&self) -> bool { self.lost.iter().any(|b| b.goods_to_settle() || !b.rests && b.t >= 0. && b.goes_free()) }
     /// Fuses and giving supports need their usual steps even when no one is there.
     fn runs_empty(&self) -> bool { self.supports_giving() || self.fuse_lit() }
     fn fuse_lit(&self) -> bool { self.floor.things.iter().any(crate::tossing::armed_bomb) }
@@ -313,6 +313,8 @@ impl Lifted {
 }
 impl Lost {
     pub(crate) fn goes_by(&mut self, by: V) { self.at = self.at + by; for p in &mut self.parts { p.at = p.at + by; } }
+    /// A pickup needs one more step after the body comes to rest.
+    fn goods_to_settle(&self) -> bool { self.t >= 0. && self.goods().is_some() }
     /// Whether nothing holds it where it is: no root, no chain, nothing it lies under.
     fn goes_free(&self) -> bool { self.shard.as_ref().is_none_or(|s| s.goes_free()) }
 }
@@ -477,7 +479,8 @@ impl World {
     /// Pending work survives a stair transition or a reload, even beyond the next shaft.
     pub(crate) fn wake_working_floors(&mut self) {
         let working: Vec<_> = self.asleep.0.iter().filter(|l|
-            !l.sim.flying_shafts.is_empty() || l.fuse_lit() || (self.ways.stays && l.supports_giving())
+            !l.sim.flying_shafts.is_empty() || l.fuse_lit()
+                || self.ways.stays && (l.supports_giving() || l.lost.iter().any(Lost::goods_to_settle))
         ).map(|l| l.floor.place).collect();
         for id in working {
             if let Some(l) = self.asleep.wakes(id) { self.sim.links.awakens(l); }
@@ -590,7 +593,7 @@ impl World {
     pub(crate) fn settle_empty(&mut self, id: PlaceId, goes: &mut Vec<Goes>) {
         let Some(k) = self.links().awake.iter().position(|l| l.floor.place == id) else { return };
         let floor = &self.links().awake[k];
-        let loose = floor.loose_is_falling();
+        let loose = floor.loose_needs_step();
         if !loose && !floor.floor.beds.falling() { return; }
         let mut awake = take(&mut self.sim.links.awake);
         let (party, cries) = (take(&mut self.party), take(&mut self.sim.cries));
@@ -599,6 +602,7 @@ impl World {
             w.beds_fall_only();
             if loose {
                 w.lost_step();
+                w.goods_follow();
                 let links = take(&mut w.sim.links);
                 for h in links.holes.iter().filter(|h| h.over == id || h.under == id) { w.pieces_through(&links, h, goes); }
                 w.sim.links = links;
@@ -1810,6 +1814,81 @@ mod tests {
             blasts += w.links().beyond.iter().filter(|(id, e)| *id == hole.under && e.kind == Ev::Boom).count();
         }
         assert_eq!(blasts, 1, "the bomb bursts once on the floor that owns it");
+    }
+
+    #[test]
+    fn a_loose_item_lands_out_of_sight_and_can_be_found_where_it_fell() {
+        let mut w = World::lab_shaft(3);
+        w.set_stays(true);
+        let hole = w.links().holes[0];
+        let (x, y) = hole.middle();
+        let lower = |w: &World| w.links().awake.iter().position(|l| l.floor.place == hole.under).unwrap();
+        let (a, b) = (0..w.floor.tiles.len()).filter(|&i| w.floor.tiles[i] == Tile::Floor && w.floor.flags[i] & SOLID == 0)
+            .map(|i| ((i as i32 % w.floor.w) as f32 + 0.5, (i as i32 / w.floor.w) as f32 + 0.5))
+            .find(|&(a, b)| (NEAR + 3. ..NEAR + 7.).contains(&(a - x).hypotenuse(b - y)) && !w.watery(a, b)
+                && !w.links().near(hole.over, a, b)).expect("an open place beyond the shaft");
+        w.sets_down(a, b);
+
+        let item = crate::Item::ThrowingStar as i32;
+        let id = w.set_down(ThingKind::Drop, x, y, 0);
+        w.floor.things[id].n = item;
+        w.goods_sent(id, WELL + 0.6, V(0.35, 0., -0.3), V::default());
+        let arrived = (0..120).find_map(|_| {
+            w.step(&Input::default());
+            let lower = &w.links().awake[lower(&w)];
+            lower.floor.things.iter().find(|t| t.kind == ThingKind::Drop && t.n == item && !t.gone).map(|t| t.id)
+        }).expect("the item reaches the generated room below while the delver is away");
+        assert!(w.floor.things[id].gone && !w.goes(id));
+        let in_flight = w.save_exact();
+        for depth in [0, 3] {
+            let mut w = World::resume(&in_flight).expect("the item in flight is saved");
+            if depth != w.depth {
+                w.lab_goes(depth);
+                assert!(w.links().awake().any(|id| id == hole.under), "a moving item wakes the floor beyond the stair");
+                w = World::resume(&w.save_exact()).expect("the moving item is still saved beyond the stair");
+            }
+            let here = w.floor.place;
+            let beat = w.links().awake[lower(&w)].sim.beat;
+            let mut moved = false;
+            let start = w.links().awake[lower(&w)].lost.iter().find(|l| l.goods() == Some(arrived)).unwrap().at;
+            let mut spot = None;
+            for _ in 0..360 {
+                w.step(&Input::default());
+                assert_eq!(w.floor.place, here);
+                assert!(!w.links().near(here, w.player.x, w.player.y));
+                let l = &w.links().awake[lower(&w)];
+                assert_eq!(l.sim.beat, beat, "settling the item does not tick the whole floor");
+                let t = &l.floor.things[arrived];
+                if let Some(body) = l.lost.iter().find(|l| l.goods() == Some(arrived)) {
+                    assert_eq!((t.x, t.y), (body.at.0, body.at.1), "the item follows its body while nobody is there");
+                    moved |= body.at.2 < start.2;
+                } else {
+                    assert!(!t.gone);
+                    spot = Some((t.x, t.y));
+                    break;
+                }
+            }
+            let spot = spot.expect("the distant item finishes landing");
+            assert!(moved, "the star fell after reload");
+            let packed = |w: &World| { let mut out = Out::default(); w.links().awake[lower(w)].put(&mut out); out.0 };
+            let still = packed(&w);
+            for _ in 0..60 { w.step(&Input::default()); }
+            assert!(packed(&w) == still, "the empty floor stays still once the item has landed");
+            let landing = w.links().awake[lower(&w)].depth;
+            let mut w = World::resume(&w.save_exact()).expect("the landed item is saved");
+            if depth != 0 { assert!(w.asleep.places().any(|id| id == hole.under)); }
+            w.lab_goes(landing);
+            assert_eq!(w.floor.place, hole.under);
+            let (f, at, _) = w.goods_lie(arrived).expect("the star can be picked up where it landed");
+            assert_eq!(f, Figure::ThrowingStar);
+            assert_eq!((at.0, at.1), spot);
+            w.sets_down(spot.0, spot.1);
+            let count = |w: &World| w.player.items.iter().filter(|&&i| i == crate::Item::ThrowingStar).count();
+            let before = count(&w);
+            w.use_target(crate::sim::Target::Thing(arrived));
+            assert!(w.floor.things[arrived].gone);
+            assert_eq!(count(&w), before + 1);
+        }
     }
 
     #[test]
