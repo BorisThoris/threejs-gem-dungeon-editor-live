@@ -85,6 +85,7 @@ impl Listener {
         } else { (self.heap, self.breaking) = Default::default(); }
         for e in events.iter().filter(|e| !matches!(e.kind, Ev::Unravel | Ev::Grain | Ev::PieceDown | Ev::ComesApart)).chain(&handful) {
             if e.kind == Ev::Speaks && e.mob.is_some() { continue; }
+            if e.floor_pickup().is_some_and(|p| world.is_some_and(|w| p.seat != w.seated())) { continue; }
             let heard_as_kick = e.kind == Ev::Hit && e.cells & gem_core::blow::Met::HEARD_AS_KICK != 0;
             if heard_as_kick || e.kind == Ev::Kick && e.cells == 0 { continue; }
             let m = patches::manner(e.kind);

@@ -103,7 +103,8 @@ impl Fx {
         let (mut x, mut y, n) = (e.x, e.y, e.n);
         self.base = f.ground_at(x, y);
         let owner = e.shooter().or_else(|| e.parry().map(|(who, ..)| who))
-            .or_else(|| e.weapon_draw().map(|d| d.seat)).or_else(|| e.shield_block().map(|(who, _)| who));
+            .or_else(|| e.weapon_draw().map(|d| d.seat)).or_else(|| e.shield_block().map(|(who, _)| who))
+            .or_else(|| e.floor_pickup().map(|p| p.seat));
         let own = owner.map_or_else(|| (x - cam.eye[0]).hypot(y - cam.eye[1]) < 0.6, |who| Some(who) == seat);
         if own && e.kind != Ev::Parried { (x, y) = (x + cam.fwd[0] * 0.9, y + cam.fwd[1] * 0.9); }
         self.happen(e, x, y, n, own, cam);
@@ -156,7 +157,8 @@ impl Fx {
             // Nothing was struck. It passes close before the eyes, and its own light with it.
             Ev::Gem => { self.gain = 1.; self.flash(x, y, 0.6, 2.2, [0.25, 1., 1.15], 0.3); }
             Ev::Vein | Ev::PuzzleWon => { self.gain = 1.; self.ring(x, y, 0.1, 1.3, 0.4, [110, 230, 255], 1.2); self.flash(x, y, 0.6, 3.4, [0.3, 1.3, 1.5], 0.35); if e.kind == Ev::Vein { self.shake(0.15); } }
-            Ev::Buy | Ev::Unlock | Ev::WeaponGet => { self.gain = 1.; }
+            Ev::Buy | Ev::Unlock => { self.gain = 1.; }
+            Ev::WeaponGet if own || e.floor_pickup().is_none() => { self.gain = 1.; }
             Ev::RelicGet | Ev::Read | Ev::DeedDone => { for k in 0..20 { let a = tau(k, 20); self.spray(MAGIC, 1, x + a.cos() * 0.6, y + a.sin() * 0.6, 0.1, a + 1.6, 0.1, 1.4, 1.8); } self.ring(x, y, 0.2, 1.6, 0.6, [170, 140, 255], 1.); self.flash(x, y, 0.8, 3.6, [0.7, 0.6, 1.5], 0.5); }
             Ev::Drink => self.burst(MAGIC, 12, x, y, 1.2, 0.9, 1.2),
             Ev::Heal => { self.burst(HEAL, 26, x, y, 0.2, 1.2, 1.6); self.ring(x, y, 0.2, 1.2, 0.6, [120, 255, 170], 0.9); self.flash(x, y, 0.8, 3.2, [0.4, 1.4, 0.7], 0.5); }

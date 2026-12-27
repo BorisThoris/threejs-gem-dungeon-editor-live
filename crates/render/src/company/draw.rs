@@ -294,7 +294,11 @@ mod tests {
         w.player.face = -0.6;
         w.events.clear();
         w.lab_takes(id);
+        w.events.push(Event { kind: gem_core::Ev::WeaponGet, ..Default::default() });
         w.sit(0);
+        w.hears(0);
+        assert!(w.events.iter().any(|e| e.floor_pickup().is_some_and(|pickup| pickup.seat == seat)));
+        assert!(!w.events.iter().any(|e| e.kind == gem_core::Ev::WeaponGet && e.floor_pickup().is_none()));
 
         let visible = shown(&w, seat);
         let mut anim = Draws::default();

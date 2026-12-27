@@ -340,6 +340,7 @@ impl Hands {
         let other = p.visible_weapon_in(hand.other());
         let dual = other.is_some_and(|off| !off.needs_both_hands() && !p.weapon.needs_both_hands());
         let from_floor = events.iter().any(|e| e.mob.is_none()
+            && e.floor_pickup().is_none_or(|pickup| pickup.seat == w.seated())
             && (e.kind == Ev::WeaponGet && e.n == p.weapon as usize as f32 || p.weapon == Weapon::Found && e.kind == Ev::Rearm));
         let off = other.filter(|w| (dual || !visible && !w.needs_both_hands()) && p.act != Act::Dead
             && !(*w == Weapon::Staff && staff_planted));

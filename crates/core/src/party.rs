@@ -209,7 +209,10 @@ impl World {
         if self.party.alone() { return; }
         let whose = self.owners();
         let mut i = 0;
-        self.events.retain(|e| { i += 1; whose[i - 1] as usize == seat || crate::seen::heard(e.kind) });
+        self.events.retain(|e| {
+            i += 1;
+            whose[i - 1] as usize == seat || crate::seen::heard(e.kind) || e.floor_pickup().is_some()
+        });
         self.party.said = vec![(0, seat as u8)];
     }
     /// Whether what sweeps through a room can meet the seated one. Whoever is alone is in there, or it would not turn; one of several
