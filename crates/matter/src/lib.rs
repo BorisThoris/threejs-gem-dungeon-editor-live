@@ -349,6 +349,7 @@ figures! {
     /// An addressable volume for grains detached from a laid roof.
     RoofTile
     CartWorn CartBraced
+    RepairBoards
 }
 /// The dimensions fix the saved address layout of detached roof grains.
 pub const ROOF_TILE_SIDE: usize = 24;
@@ -452,7 +453,7 @@ pub fn figure(m: &mut sdf::Model, f: Figure, act: Act, t: f32) {
         RoofTile => {},
         Smith | Lamplighter | Watcher | Outfitter => folk::build(m, f, act, t),
         RootGreat | Root | Rootlet | Vine => roots::build(m, f),
-        Sluice | Post | Lamp | Cleat | Boards | Slab | Lamppost | Hook | HookLamp | Rope | RopeUp | RopeShort | CleatBare => holds::build(m, f, act, t),
+        Sluice | Post | Lamp | Cleat | Boards | RepairBoards | Slab | Lamppost | Hook | HookLamp | Rope | RopeUp | RopeShort | CleatBare => holds::build(m, f, act, t),
         Wallbow | Sinker | Line | LineBend | Lever | LineTee | Chime | Pipe | Roundstone | Hatch | Cart | CartWorn | CartBraced => machines::build(m, f, act, t),
         Pendulum => pendulum::build(m, f, act, t),
         CageIron | CageWood | CageIce | Pan | Chain => bars::build(m, f, act, t),

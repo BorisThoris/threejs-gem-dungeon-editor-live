@@ -74,8 +74,13 @@ impl Floor {
     pub fn lay_boards(&mut self, x: i32, y: i32, top: f32, span: u16) -> usize {
         let i = (y * self.w + x) as usize;
         self.lay_deck(i, top, Stuff::Wood, span);
+        let at = (x as f32 + 0.5, y as f32 + 0.5);
         let room = self.room_at[i].max(0) as usize;
-        self.add_thing(ThingKind::Boards, x as f32 + 0.5, y as f32 + 0.5, room).id
+        if let Some(t) = self.things.iter_mut().find(|t| t.kind == ThingKind::Boards && t.gone && (t.x, t.y) == at) {
+            (t.room, t.gone) = (room, false);
+            return t.id;
+        }
+        self.add_thing(ThingKind::Boards, at.0, at.1, room).id
     }
     /// How high the foot of a thing is: on the ground, but for the boards of a deck.
     pub fn foot_of(&self, t: &Thing) -> f32 {

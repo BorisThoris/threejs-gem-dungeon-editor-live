@@ -176,6 +176,7 @@ pub mod tuning;
 pub mod wares;
 pub mod ways;
 pub mod worksite;
+pub mod west;
 mod road;
 mod lamp_shutter;
 pub mod wet;

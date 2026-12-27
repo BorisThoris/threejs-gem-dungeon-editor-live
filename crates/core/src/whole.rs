@@ -34,16 +34,21 @@ pub(crate) fn shape() -> u64 { static SHAPE: OnceLock<u64> = OnceLock::new(); *S
 /// The same of a place that sleeps.
 pub(crate) fn shape_asleep() -> u64 { static SHAPE: OnceLock<u64> = OnceLock::new(); *SHAPE.get_or_init(shape_of::<Lifted>) }
 fn shape_of<T: Pack>() -> u64 { shape_sum(Shape::of::<T>()) }
-fn before_cart_brace<T: Pack>() -> u64 {
-    shape_sum(Shape::version_with_figures::<T>(false, false, false, gem_matter::Figure::RoofTile as usize + 1))
+// These models were appended. The previous encodings have the same slots for every figure they could carry.
+fn earlier_figure_shapes<T: Pack>() -> [u64; 2] {
+    [gem_matter::Figure::RoofTile, gem_matter::Figure::CartBraced]
+        .map(|last| shape_sum(Shape::version_with_figures::<T>(false, false, false, last as usize + 1)))
 }
-fn unbraced_world_shape() -> u64 {
-    static SHAPE: OnceLock<u64> = OnceLock::new();
-    *SHAPE.get_or_init(before_cart_brace::<World>)
+fn previous_figure_world_shapes() -> &'static [u64; 2] {
+    static SHAPES: OnceLock<[u64; 2]> = OnceLock::new();
+    SHAPES.get_or_init(earlier_figure_shapes::<World>)
 }
-fn unbraced_place_shape() -> u64 {
-    static SHAPE: OnceLock<u64> = OnceLock::new();
-    *SHAPE.get_or_init(before_cart_brace::<Lifted>)
+fn previous_figure_place_shapes() -> &'static [u64; 2] {
+    static SHAPES: OnceLock<[u64; 2]> = OnceLock::new();
+    SHAPES.get_or_init(earlier_figure_shapes::<Lifted>)
+}
+fn figure_shape_matches(text: &str, old: &[u64; 2]) -> bool {
+    old.iter().any(|&v| text == format!("{v:016x}"))
 }
 fn shape_sum(shape: u64) -> u64 { sum(&[&format!("{shape:x} {CELLS} {HEAPS} {:?} {:?}", gem_matter::bank::MEETINGS, crate::appetite::APPETITES)]) }
 fn before_item_use() -> u64 {
@@ -108,7 +113,7 @@ impl World {
         let mut words = text.splitn(3, ':');
         let (id, of, all) = (PlaceId(words.next()?.parse().ok()?), words.next()?, words.next()?);
         let legacy = of == format!("{:016x}", previous_place_shape());
-        if !legacy && of != format!("{:016x}", shape_asleep()) && of != format!("{:016x}", unbraced_place_shape()) { return None; }
+        if !legacy && of != format!("{:016x}", shape_asleep()) && !figure_shape_matches(of, previous_figure_place_shapes()) { return None; }
         let packed = miniz_oxide::inflate::decompress_to_vec_with_limit(&bytes(all)?, MOST).ok()?;
         let mut i = In::new(&packed);
         i.before_ranged_arms = legacy;
@@ -155,7 +160,7 @@ impl World {
         let old = of == format!("{:016x}", before_item_use());
         let no_motion = old || of == format!("{:016x}", before_traversal());
         let legacy = no_motion || of == format!("{:016x}", previous_world_shape());
-        if !legacy && of != format!("{:016x}", shape()) && of != format!("{:016x}", unbraced_world_shape()) { return World::resume_floor(start, above); }
+        if !legacy && of != format!("{:016x}", shape()) && !figure_shape_matches(of, previous_figure_world_shapes()) { return World::resume_floor(start, above); }
         let packed = miniz_oxide::inflate::decompress_to_vec_with_limit(&bytes(all)?, MOST).ok()?;
         let (w, other) = World::save_unpack_version(&packed, old, no_motion, legacy);
         // The world has the shape of ours, but somebody's figure is drawn otherwise since.
@@ -341,7 +346,7 @@ mod tests {
     use crate::wounds::Ail;
 
     #[test]
-    fn exact_saves_before_the_cart_brace_keep_the_world_and_the_sleeping_yard() {
+    fn exact_saves_before_the_new_carts_and_boards_keep_the_world_and_sleeping_yard() {
         let mut w = World::above(7, Delver::ALL[0]);
         w.set_stays(true);
         w.lab_under();
@@ -350,18 +355,20 @@ mod tests {
         let now = w.save_exact();
         let words: Vec<_> = now.splitn(6, ' ').collect();
         assert_eq!(words[0], "gem3");
-        let old_world = format!("{:016x}", unbraced_world_shape());
-        assert_ne!(words[1], old_world);
-        let old_places = words[4].split(',').map(|place| {
-            let places: Vec<_> = place.splitn(3, ':').collect();
-            assert_eq!(places[1], format!("{:016x}", shape_asleep()));
-            format!("{}:{:016x}:{}", places[0], unbraced_place_shape(), places[2])
-        }).collect::<Vec<_>>().join(",");
-        let check = sum(&[&old_world, words[3], &old_places, words[5]]);
-        let old = format!("gem3 {old_world} {check:016x} {} {old_places} {}", words[3], words[5]);
-        let back = World::resume(&old).expect("an older exact save with unchanged payload");
-        assert_eq!(w.save_differs(&back), None);
-        assert_eq!(back.asleep.places().collect::<Vec<_>>(), vec![PlaceId(0)]);
+        for i in 0..previous_figure_world_shapes().len() {
+            let old_world = format!("{:016x}", previous_figure_world_shapes()[i]);
+            assert_ne!(words[1], old_world);
+            let old_places = words[4].split(',').map(|place| {
+                let places: Vec<_> = place.splitn(3, ':').collect();
+                assert_eq!(places[1], format!("{:016x}", shape_asleep()));
+                format!("{}:{:016x}:{}", places[0], previous_figure_place_shapes()[i], places[2])
+            }).collect::<Vec<_>>().join(",");
+            let check = sum(&[&old_world, words[3], &old_places, words[5]]);
+            let old = format!("gem3 {old_world} {check:016x} {} {old_places} {}", words[3], words[5]);
+            let back = World::resume(&old).expect("an older exact save with unchanged payload");
+            assert_eq!(w.save_differs(&back), None);
+            assert_eq!(back.asleep.places().collect::<Vec<_>>(), vec![PlaceId(0)]);
+        }
     }
 
     /// Something that is over by itself: how it is brought about, nearly over or at its worst, and what is left of it.

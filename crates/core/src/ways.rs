@@ -157,6 +157,7 @@ impl World {
             f.raise_house(&self.shown);
             f.hang_hooks(&self.home.gone);
             crate::worksite::lay(&mut f);
+            if self.home.road { crate::west::lay(&mut f); }
             f.start = if dives == 0 { START } else { land::ways(f.seed)[by] };
             return f;
         }
