@@ -7,6 +7,7 @@
 
 use gem_matter::same::Same;
 use gem_matter::same::Alike;
+use crate::contact::Point;
 use crate::ether::{Blow, Body, Cut};
 use crate::lost::Lost;
 use crate::map::*;
@@ -26,6 +27,10 @@ pub enum Push { Stands, Over(f32), Under, Goes(f32) }
 
 mod cover;
 pub mod rubble;
+
+/// Where a star first knocks into something hard, before it bounces off.
+#[derive(Clone, Copy)]
+struct StarStop { at: V, plane: V, normal: V, v: V, spin: V }
 
 /// The stiff side of a `Lost`: what it weighs, how it resists being turned, and the few points of it that touch things.
 #[derive(Clone)]
@@ -962,8 +967,13 @@ impl World {
                 l.t += DT;
                 if l.rests { continue; }
                 if !l.shard.as_ref().is_some_and(|s| s.rooted) { self.adrift_pulls(l.at.0, l.at.1, &mut l.v.0, &mut l.v.1, &mut l.v.2); }
-                if let Some((at, speed)) = self.shard_moves(l, (&blocks, &edges), &mut woken) { hard.push((k, at, speed)); }
-                self.shard_strikes(l);
+                let star_from = (l.figure == Figure::ThrowingStar).then(|| l.at + V(0., 0., g(self, l.at.0, l.at.1)));
+                let (mut stop, wakes) = (None, woken.len());
+                let landed = self.shard_moves(l, (&blocks, &edges), &mut woken, &mut stop);
+                if let Some(from) = star_from {
+                    if self.star_strikes(l, from, stop) { woken.truncate(wakes); continue; }
+                } else { self.shard_strikes(l); }
+                if let Some((at, speed)) = landed { hard.push((k, at, speed)); }
             }
             // Of all that touched something at rest, only the hardest knock moves it.
             woken.sort_by(|a: &(u32, V, bool), b| a.0.cmp(&b.0).then(b.1.len().against(&a.1.len())));
@@ -1030,7 +1040,7 @@ impl World {
             let body = std::mem::take(&mut l.body);
             let mut tried = l.clone();
             l.body = body;
-            for _ in 0..TRIES { self.shard_moves(&mut tried, (&blocks, &edges), &mut vec![]); }
+            for _ in 0..TRIES { self.shard_moves(&mut tried, (&blocks, &edges), &mut vec![], &mut None); }
             let pull = l.shard.as_ref().map_or(1., |s| s.pull());
             if tried.v.len() > FALLS_AT * pull.clamp(0.1, 1.) { l.rests = false; if let Some(s) = &mut l.shard { s.woken(); } }
         }
@@ -1127,7 +1137,7 @@ impl World {
     }
 
     /// One of them for one step. Says where it hit something hard, and how fast it was going there.
-    fn shard_moves(&mut self, l: &mut Lost, (blocks, edges): (&[Block], &[Edge]), woken: &mut Vec<(u32, V, bool)>) -> Option<(V, f32)> {
+    fn shard_moves(&mut self, l: &mut Lost, (blocks, edges): (&[Block], &[Edge]), woken: &mut Vec<(u32, V, bool)>, star_stop: &mut Option<StarStop>) -> Option<(V, f32)> {
         let g = self.floor.ground_at(l.at.0, l.at.1);
         let id = l.id;
         let mut s = l.shard.take()?;
@@ -1192,7 +1202,13 @@ impl World {
             for c in &mut on {
                 let into = -(l.v + l.spin.cross(c.r) - c.v).dot(c.n);
                 if into > BOUNCES { c.back = into * if s.of.breaks() == Breaks::Gives { 0. } else { 0.22 }; }
-                if into > 1. && hard.is_none_or(|h| into > h.1) { hard = Some((l.at + c.r, into)); }
+                if into > 1. {
+                    if hard.is_none_or(|h| into > h.1) { hard = Some((l.at + c.r, into)); }
+                    if l.figure == Figure::ThrowingStar && star_stop.is_none() {
+                        let at = l.at + V(0., 0., g);
+                        *star_stop = Some(StarStop { at, plane: at + c.r + c.n * c.deep, normal: c.n, v: l.v, spin: l.spin });
+                    }
+                }
                 if into > 1. && c.who != u32::MAX { woken.push((c.who, c.n * (-into * 0.25 * s.mass.smaller(LIGHT * 20.)), s.yours)); }
             }
             for _ in 0..8 { for c in &mut on {
@@ -1347,12 +1363,53 @@ impl World {
         if p.2 <= under || p.2 >= top { return None; }
         Some(if from.2 * 2. > under + top { (V(0., 0., 1.), top - p.2) } else { (V(0., 0., -1.), p.2 - under) })
     }
+    /// The star can pass over somebody on the ground, or catch the first part of them in its way.
+    fn star_strikes(&mut self, l: &mut Lost, from: V, stop: Option<StarStop>) -> bool {
+        let Some(s) = &l.shard else { return false };
+        if s.struck || !s.yours || l.t > STAR_FLIGHT { return false; }
+        let (to, v, spin) = stop.map_or_else(|| (l.at + V(0., 0., self.floor.ground_at(l.at.0, l.at.1)), l.v, l.spin),
+            |stop| (stop.at, stop.v, stop.spin));
+        let span = (to - from).len();
+        if span <= 1e-4 || v.len() < STAR_HIT_MIN { return false; }
+        let line = Point::segment(from, to);
+        // It spins flat. Use the spread of its points for a trace across the existing body's pose.
+        let reach = s.reach;
+        let mut mobs = std::mem::take(&mut self.mobs);
+        let first = mobs.iter().enumerate().filter(|(_, m)| m.fightable() && !matches!(m.kind, MobKind::Warden | MobKind::Crown))
+            .filter_map(|(i, m)| {
+                let (wide, tall) = plan(m.figure()).size;
+                if (m.x - from.0).hypotenuse(m.y - from.1) > wide.larger(tall) + span + reach { return None; }
+                let met = self.line_meets_body(line, m, reach, m.z, |floor, at| {
+                    // A body near the same point may be in front of the surface, even on the last bit of flight.
+                    if stop.is_some_and(|stop| (at - stop.plane).dot(stop.normal) < 0.) { return false; }
+                    let V(x, y, z) = at - from;
+                    let ray = nav::shot(floor, (from.0, from.1, from.2), (x, y, z), 1.);
+                    ray.line() >= 1. && ray.stone.is_none()
+                })?;
+                Some((i, m.id, met.far))
+            }).min_by(|a, b| a.2.against(&b.2).then(a.1.cmp(&b.1)));
+        if let Some((i, _, far)) = first {
+            let at = from + (to - from) * (far / span);
+            l.at = at - V(0., 0., self.floor.ground_at(at.0, at.1));
+            let m = &mut mobs[i];
+            let dir = (to - from) * (1. / span);
+            let eye = at - V(0., 0., m.z) - dir * 0.75;
+            let was = self.sim.force.replace(Force::POINT);
+            self.wound(m, STAR_HARM, dir.1.arctangent2(dir.0), 0.10, Cut::Ball { eye, dir });
+            self.sim.force = was;
+            l.v = v * 0.26;
+            l.spin = spin * 0.3;
+            if let Some(s) = &mut l.shard { s.struck = true; }
+            l.poses();
+        }
+        mobs.append(&mut self.mobs);
+        self.mobs = mobs;
+        first.is_some()
+    }
     /// Whoever is under it as it comes down.
     fn shard_strikes(&mut self, l: &mut Lost) {
         let Some(s) = &l.shard else { return };
-        let star = l.figure == Figure::ThrowingStar;
-        let dangerous = if star { s.yours && l.t <= STAR_FLIGHT && l.v.len() >= STAR_HIT_MIN } else { s.mass >= HURTS };
-        if s.struck || !dangerous { return; }
+        if s.struck || s.mass < HURTS { return; }
         // Its height counts from the ground it is over, theirs from the world's.
         let g = self.floor.ground_at(l.at.0, l.at.1);
         let on = |x: f32, y: f32, z: f32, r: f32, tall: f32| {
@@ -1367,7 +1424,7 @@ impl World {
         };
         let (x, y) = (l.at.0, l.at.1);
         let harm = |v: f32| ((s.mass / WHOLE).sqrt() * v * 1.6).round().clamp(1., 8.) as i32;
-        let f = if star { Force::POINT } else if s.of.breaks() == Breaks::Shatters { Force::EDGE } else { Force { weight: (s.mass / HURTS).clamp(1., 3.), ..Force::BLUNT } };
+        let f = if s.of.breaks() == Breaks::Shatters { Force::EDGE } else { Force { weight: (s.mass / HURTS).clamp(1., 3.), ..Force::BLUNT } };
         let mut struck = false;
         let under = if s.yours { 0 } else { self.those(|p| on(p.x, p.y, p.z, 0.2, 1.6).is_some_and(|v| s.mass * v > HURTS_YOU)) };
         if under != 0 {
@@ -1379,14 +1436,6 @@ impl World {
             let Some(v) = on(m.x, m.y, m.z, m.girth().larger(0.15), 1.5) else { continue };
             struck = true;
             self.sim.force = Some(f);
-            if star {
-                let dir = l.v.norm();
-                let eye = V(x, y, l.at.2 + g - m.z) - dir * 0.75;
-                self.wound(m, STAR_HARM, dir.1.arctangent2(dir.0), 0.10, Cut::Ball { eye, dir });
-                l.v = l.v * 0.26;
-                l.spin = l.spin * 0.3;
-                break;
-            }
             self.wound(m, harm(v), (m.y - y).arctangent2(m.x - x), 0.4, Cut::Ball { eye: V(m.x, m.y, 2.5), dir: V(0., 0., -1.) });
         }
         self.sim.force = None;

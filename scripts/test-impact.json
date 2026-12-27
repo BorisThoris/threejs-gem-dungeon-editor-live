@@ -128,8 +128,8 @@
     "checks": ["traversal/the_jump_lifts_during_a_swing_and_sounds_once_at_takeoff", "traversal/the_jump_is_not_swallowed_by_a_riser_underfoot", "traversal/the_jump_carries_momentum_and_the_load_and_bad_leg_take_height", "traversal/the_low_passage_checks_clearance_and_the_slide_spends_speed", "traversal/the_air_kick_contacts_once_and_needs_no_second_ground_trace", "traversal/the_rope_holds_across_segments_then_gives_way", "traversal/a_reachable_edge_can_be_hauled_and_a_deep_basin_can_be_swum", "traversal/movement_in_flight_survives_an_exact_save"]
   },
   "throw": {
-    "paths": ["crates/core/src/tossing.rs", "crates/core/src/breach.rs", "crates/core/src/links.rs", "crates/core/tests/bags.rs"],
-    "checks": ["bags/a_thrown_bomb_keeps_its_fuse_and_bursts_where_it_lands", "links/whoever_falls_with_all_of_it_loses_nothing", "through/the_rock_of_a_shaft_is_the_same_before_and_after_a_save"]
+    "paths": ["crates/core/src/tossing.rs", "crates/core/src/shards.rs", "crates/core/src/breach.rs", "crates/core/src/links.rs", "crates/core/tests/bags.rs", "crates/core/tests/tossing.rs"],
+    "checks": ["bags/a_thrown_bomb_keeps_its_fuse_and_bursts_where_it_lands", "links/whoever_falls_with_all_of_it_loses_nothing", "through/the_rock_of_a_shaft_is_the_same_before_and_after_a_save", "tossing/a_throwing_star_passes_above_a_prone_body_and_hits_when_aimed_at_it", "tossing/a_throwing_star_can_hit_in_front_of_stone_but_cannot_reach_through_it"]
   },
   "projectiles": {
     "paths": ["crates/core/src/ball_line.rs", "crates/core/src/shafts.rs", "crates/core/tests/guns.rs"],

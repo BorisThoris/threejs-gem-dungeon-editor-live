@@ -124,7 +124,7 @@ impl Point {
 
     pub(crate) fn on(self, ground: f32) -> Self { Self { eye: self.eye - V(0., 0., ground), ..self } }
 
-    fn meets(self, spots: impl Iterator<Item = V>, radius: f32) -> Option<Touch> {
+    fn meets(self, spots: impl Iterator<Item = V>, radius: f32, mut clear: impl FnMut(V) -> bool) -> Option<Touch> {
         spots.filter_map(|at| {
             let d = at - self.eye;
             let along = d.dot(self.dir);
@@ -132,7 +132,7 @@ impl Point {
             let off = (d - self.dir * along).len();
             if off > radius { return None; }
             let first = (along - (radius * radius - off * off).larger(0.).sqrt()).larger(0.);
-            (first <= self.far).then_some(Touch { at, way: self.dir, far: first, stopped: 0., when: LANDS })
+            (first <= self.far && clear(at)).then_some(Touch { at, way: self.dir, far: first, stopped: 0., when: LANDS })
         }).min_by(|a, b| a.far.against(&b.far))
     }
 
@@ -280,10 +280,15 @@ impl World {
     pub(crate) fn thrust_body(&mut self, point: Point, m: &Mob, reach: f32, padding: f32) -> Option<Touch> {
         let (x, y) = (self.player.x, self.player.y);
         if (m.x - x).hypotenuse(m.y - y) > reach + m.girth() + END { return None; }
+        self.line_meets_body(point, m, padding, if self.floor.tall { m.z } else { 0. }, |_, _| true)
+    }
+
+    /// The first grain met in the pose that is seen, with room for the width of what strikes.
+    pub(crate) fn line_meets_body(&mut self, point: Point, m: &Mob, padding: f32, ground: f32, mut clear: impl FnMut(&crate::map::Floor, V) -> bool) -> Option<Touch> {
         let mut spots = std::mem::take(&mut self.sim.spots);
         self.bones_of(m, &mut spots);
         let near = plan(m.figure()).grain * COVER_GRAIN + padding;
-        let met = point.on(if self.floor.tall { m.z } else { 0. }).meets(spots.iter().map(|(v, _)| *v), near);
+        let met = point.on(ground).meets(spots.iter().map(|(v, _)| *v), near, |at| clear(&self.floor, at + V(0., 0., ground)));
         self.sim.spots = spots;
         met
     }
@@ -296,7 +301,7 @@ impl World {
         let spots = plan.slots.iter().enumerate().filter(|(i, _)| prop.is_none_or(|p| p.body.skin[*i].held))
             .map(|(_, s)| pose[s.part as usize].put(s.at));
         let base = if self.floor.tall { self.floor.foot_of(t) } else { 0. };
-        Some(point.on(base).meets(spots, plan.grain * COVER_GRAIN))
+        Some(point.on(base).meets(spots, plan.grain * COVER_GRAIN, |_| true))
     }
 
     fn eye_on(&self, ground: f32, lean: (f32, f32)) -> Eye {
