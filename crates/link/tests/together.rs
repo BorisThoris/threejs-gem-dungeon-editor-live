@@ -74,6 +74,76 @@ fn a_guest_from_the_ether_lands_in_the_courtyard_already_being_played() {
 }
 
 #[test]
+fn a_courtyard_guest_takes_the_stairs_both_ways_with_the_same_company() {
+    use gem_core::{Phase, World, heights::Go, map::ThingKind, ways::UP};
+
+    let w = World::above(77, Delver::ALL[0]);
+    let pad = w.courtyard_arrival().expect("a clear landing stone");
+    let mut r = Rig::new(3, Bad { delay: 20., uneven: 10., ..Default::default() }, Together::from_courtyard(w), 1);
+    r.all[0].s.opens = gem_link::session::Opens::Courtyard;
+    let mut rest = |_, _, _: Option<&Together>| Input::default();
+    assert!(r.until(12., &mut rest, |r| r.all_play() && r.all.iter().all(|m| m.world.as_ref().is_some_and(|t| t.has_seat(1)))));
+    let signs: Vec<_> = r.all.iter_mut().map(|m| {
+        let w = m.world.as_ref().unwrap().world();
+        assert_eq!((w.seat(1).x, w.seat(1).y), pad);
+        let heard: Vec<_> = m.s.events().into_iter().filter_map(|e| e.crossing().map(|(step, seat)| (step, seat, e.x, e.y))).collect();
+        assert_eq!(heard.len(), 1, "machine {} heard {heard:?}", m.n);
+        heard[0]
+    }).collect();
+    assert_eq!(signs[0], signs[1]);
+    assert_eq!((signs[0].1, signs[0].2, signs[0].3), (1, pad.0, pad.1));
+
+    for (from, stair, to) in [(0, 0, 1), (1, UP, 0)] {
+        let mut routes: [Option<Vec<u16>>; 2] = [None, None];
+        let mut give = |seat: u16, turn: u32, table: Option<&Together>| {
+            let w = table.expect("every seated delver has a world").world();
+            if w.depth != from || w.phase != Phase::Play { return Input::default(); }
+            let t = w.floor.things.iter().find(|t| t.kind == ThingKind::Stairs && t.n == stair && !t.gone).expect("a stair back to the other place");
+            let (dx, dy) = t.out();
+            let distance = if seat == 0 { 1.2 } else { 1.85 };
+            let goal = (t.x + dx * distance, t.y + dy * distance);
+            let p = w.seat(seat as usize);
+            let far = (p.x - goal.0).hypot(p.y - goal.1);
+            if far < 0.3 {
+                let mate = w.seat(1);
+                let together = (p.x - mate.x).hypot(p.y - mate.y) < 3.5;
+                let aim = (t.y - p.y).atan2(t.x - p.x);
+                return Input { aim: Some(aim), use_: seat == 0 && together && turn % 6 == 3, ..Default::default() };
+            }
+            let steps = routes[seat as usize].get_or_insert_with(|| w.floor.steps(goal));
+            let at = w.floor.idx(p.x, p.y);
+            let (x, y) = (p.x.floor() as i32, p.y.floor() as i32);
+            let next = [(1, 0), (-1, 0), (0, 1), (0, -1)].map(|(a, b)| (x + a, y + b)).into_iter()
+                .filter(|&(x, y)| {
+                    let i = (y * w.floor.w + x) as usize;
+                    steps[i] < steps[at] && (!w.floor.tall || w.floor.feet(at, i) == Go::Walk)
+                })
+                .min_by_key(|&(x, y)| steps[(y * w.floor.w + x) as usize]);
+            let goal = next.map_or(goal, |(x, y)| (x as f32 + 0.5, y as f32 + 0.5));
+            let aim = (goal.1 - p.y).atan2(goal.0 - p.x);
+            Input { mx: aim.cos(), my: aim.sin(), aim: Some(aim), ..Default::default() }
+        };
+        let arrived = r.until(18., &mut give, |r| r.all.iter().all(|m| m.world.as_ref().is_some_and(|t| {
+            let w = t.world();
+            w.depth == to && w.phase == Phase::Play
+        })));
+        assert!(arrived, "stair {stair} from {from}: {:?}", r.all.iter().map(|m| {
+            let w = m.world.as_ref().unwrap().world();
+            (m.n, w.depth, w.phase, [0, 1].map(|k| { let p = w.seat(k); (p.x, p.y) }), &w.prompt, &m.told)
+        }).collect::<Vec<_>>());
+        whole(&r);
+        for (seat, m) in r.all.iter_mut().enumerate() {
+            let w = m.world.as_ref().unwrap().world();
+            assert_eq!((m.s.seat(), m.s.host_seat(), w.seats()), (seat, 0, 2));
+            assert!(w.stands(0) && w.stands(1));
+            assert_eq!(w.ways.dives, 1);
+            assert!(m.s.events().into_iter().all(|e| e.crossing().is_none()), "a stair cannot replay the crossing");
+        }
+    }
+    alike(&mut r, &mut [Mate::new(true), Mate::new(true)]);
+}
+
+#[test]
 fn who_reads_a_party_goes_on_as_the_one_who_wrote_it() {
     let mut a = Together::new(12, Delver::ALL[0]);
     a.comes(1, Delver::ALL[1]);

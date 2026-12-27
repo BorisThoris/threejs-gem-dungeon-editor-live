@@ -23,7 +23,15 @@ pub enum Why { /// Another build, or other data.
     SentOff, /// Nobody has answered.
     Silence, /// The host has gone, and nobody can go on from here.
     Broken, /// There is no safe courtyard landing.
-    Courtyard }
+    Courtyard,
+    /// The courtyard owner turned the guest away.
+    Declined,
+    /// The knock is no longer waiting to be heard.
+    Expired,
+    /// Another knock from this guest or too many from everybody.
+    KnockBusy,
+    /// This door only takes requests.
+    RequestOnly }
 
 /// Who sits where, as the host tells everybody.
 #[derive(Clone, PartialEq, Debug)]
@@ -80,6 +88,10 @@ pub enum Packet {
     No(Why),
     Come { cookie: u64, secret: u64, seat: usize, reign: u8 },
     Party { secret: u64, seat: usize, reign: u8, said: Said },
+    /// A knock that needs the courtyard owner's answer before anything is shared.
+    KnockAt { attempt: u64, rules: u64, key: u64, cookie: u64, delver: Delver, name: String },
+    /// The owner has heard this knock. With a reason, the crossing is over.
+    HeardAt { attempt: u64, reason: Option<Why> },
 }
 
 impl Why {
@@ -92,9 +104,13 @@ impl Why {
         Why::Silence => "Nobody answers there.",
         Why::Broken => "The way into their dungeon was lost.",
         Why::Courtyard => "Their courtyard is unavailable. Try again when there is room above.",
+        Why::Declined => "The courtyard owner declined your knock.",
+        Why::Expired => "Your knock faded before the courtyard owner answered.",
+        Why::KnockBusy => "The courtyard cannot hear another knock yet. Try again in a moment.",
+        Why::RequestOnly => "Knock at this courtyard through the Ether Channel.",
     } }
 }
-fn why(n: u8) -> Option<Why> { [Why::Rules, Why::Full, Why::Shut, Why::SentOff, Why::Silence, Why::Broken, Why::Courtyard].into_iter().find(|w| *w as u8 == n) }
+fn why(n: u8) -> Option<Why> { [Why::Rules, Why::Full, Why::Shut, Why::SentOff, Why::Silence, Why::Broken, Why::Courtyard, Why::Declined, Why::Expired, Why::KnockBusy, Why::RequestOnly].into_iter().find(|w| *w as u8 == n) }
 /// Names are shown to others: no more than fit, and nothing that is not a letter of some kind.
 pub fn tidy(name: &str) -> String { name.chars().filter(|c| !c.is_control() && !('\u{200b}'..='\u{200f}').contains(c) && !('\u{202a}'..='\u{202e}').contains(c) && !('\u{2066}'..='\u{2069}').contains(c)).take(NAME).collect::<String>().trim().into() }
 fn delver(i: &mut In) -> Option<Delver> { Delver::from_index(i.n8()? as usize) }
@@ -147,6 +163,10 @@ impl Packet {
             Packet::Cookie(c) => { let mut o = head(1); o.n64(*c); o.0 }
             Packet::No(w) => { let mut o = head(2); o.n8(*w as u8); o.0 }
             Packet::Come { cookie, secret, seat, reign } => { let mut o = head(3); o.n64(*cookie); o.n64(*secret); o.n8(*seat as u8); o.n8(*reign); o.0 }
+            Packet::KnockAt { attempt, rules, key, cookie, delver, name } => {
+                let mut o = head(8); o.n64(*attempt); o.n64(*rules); o.n64(*key); o.n64(*cookie); o.n8(*delver as u8); o.text(name); o.0
+            }
+            Packet::HeardAt { attempt, reason } => { let mut o = head(9); o.n64(*attempt); o.n8(reason.map_or(255, |w| w as u8)); o.0 }
             Packet::Party { secret, seat, reign, said } => {
                 let f = From { secret: *secret, seat: *seat, reign: *reign };
                 match said {
@@ -212,6 +232,8 @@ impl Packet {
                 }
                 _ => Said::Bye(match i.n8()? { 255 => None, n => Some(why(n)?) }),
             } },
+            8 => Packet::KnockAt { attempt: i.n64()?, rules: i.n64()?, key: i.n64()?, cookie: i.n64()?, delver: delver(&mut i)?, name: tidy(i.text()?) },
+            9 => Packet::HeardAt { attempt: i.n64()?, reason: match i.n8()? { 255 => None, n => Some(why(n)?) } },
             _ => return None,
         };
         i.done()?;

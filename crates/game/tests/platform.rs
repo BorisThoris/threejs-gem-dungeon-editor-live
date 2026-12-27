@@ -161,7 +161,12 @@ fn the_shop_counts_as_the_program_does() {
 }
 
 #[test]
-fn the_crystal_brings_a_friend_into_the_live_courtyard_and_sends_them_home() {
+fn the_crystal_brings_a_friend_into_the_live_courtyard_and_sends_them_home() { crossing(false); }
+
+#[test]
+fn the_public_courtyard_waits_for_the_owners_permission() { crossing(true); }
+
+fn crossing(public: bool) {
     use gem_core::{Input, Phase, courtyard_ward::{COURTYARD_SOCKET, LANDING_PADS}};
     use gem_dungeon::{friends::Friends, game::{Ask, Hands}};
     use gem_ui::{Device, Party, Press};
@@ -198,6 +203,7 @@ fn the_crystal_brings_a_friend_into_the_live_courtyard_and_sends_them_home() {
     frame(&mut a, &mut ad, &mut af, false, None);
     frame(&mut a, &mut ad, &mut af, true, None);
     assert!(a.ui.channel.shown, "near={} can_host={} can_visit={}", a.ui.channel.near, a.ui.channel.can_host, a.ui.channel.can_visit);
+    if public { frame(&mut a, &mut ad, &mut af, false, Some(Party::CourtyardAccess)); }
     frame(&mut a, &mut ad, &mut af, false, Some(Party::Socket));
     for _ in 0..15 { frame(&mut a, &mut ad, &mut af, false, None); }
     assert!(a.ui.channel.open && a.hosts_courtyard());
@@ -205,8 +211,22 @@ fn the_crystal_brings_a_friend_into_the_live_courtyard_and_sends_them_home() {
 
     frame(&mut b, &mut bd, &mut bf, false, None);
     frame(&mut b, &mut bd, &mut bf, true, None);
-    let lobby = b.ui.channel.runes.first().expect("the socket has a sign").lobby;
+    let sign = b.ui.channel.runes.iter().find(|r| r.knock == public).expect("the socket has a sign");
+    let lobby = sign.lobby;
     frame(&mut b, &mut bd, &mut bf, false, Some(Party::Cross(lobby)));
+    if public {
+        for _ in 0..120 {
+            frame(&mut a, &mut ad, &mut af, false, None);
+            frame(&mut b, &mut bd, &mut bf, false, None);
+            if b.ui.channel.waiting && !a.ui.channel.knocks.is_empty() { break; }
+        }
+        assert!(b.ui.channel.waiting && b.world.is_none());
+        assert_eq!(a.world.as_ref().map(|w| w.seats()), Some(1));
+        let knock = &a.ui.channel.knocks[0];
+        assert_eq!(knock.name, "B");
+        let id = knock.id;
+        frame(&mut a, &mut ad, &mut af, false, Some(Party::AnswerKnock(id, true)));
+    }
     let mut crossings = [0; 2];
     for _ in 0..420 {
         frame(&mut a, &mut ad, &mut af, false, None);

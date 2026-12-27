@@ -18,6 +18,7 @@
 mod gauge;
 mod guest;
 mod host;
+mod door;
 mod stream;
 
 use crate::bytes::sum;
@@ -34,6 +35,8 @@ use gem_core::{Delver, Event, Input};
 use std::collections::VecDeque;
 use std::rc::Rc;
 use stream::Stream;
+use door::Door;
+pub use door::CourtyardKnock;
 
 /// What the shell may want to tell the player.
 #[derive(Clone, PartialEq, Debug)]
@@ -46,14 +49,21 @@ pub enum Told { /// Somebody has a seat, and is on their way.
     Parted { seat: usize, from: u32, to: u32, parts: Vec<&'static str> }, /// It has the host's world now.
     Mended(usize), /// Somebody else orders things from now on, maybe this machine.
     Reigns(usize), /// This machine is no longer in the party. What world it has is its own.
-    Out(Why) }
+    Out(Why),
+    /// The courtyard owner has the request and can answer it now.
+    WaitingForHost }
 
 /// Whom a host lets in, and when.
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
 pub enum Opens { /// When the party has just come to a floor.
     #[default] Stairs, Always, Never,
     /// There is a place for a guest to arrive above.
-    Courtyard }
+    Courtyard,
+    /// A guest also needs the courtyard owner's word.
+    CourtyardKnock }
+impl Opens {
+    fn courtyard(self) -> bool { matches!(self, Self::Courtyard | Self::CourtyardKnock) }
+}
 
 /// Who is playing here.
 #[derive(Clone, Debug)]
@@ -108,13 +118,15 @@ pub struct Session<W> {
     acked: u32, came_at: u64, bye: bool, /// Turns in which everybody is still to be told who is there.
     rolls: u32, saves: u32, marks: VecDeque<Mark>, waits: Option<(u64, u8)>, told: Vec<Told>,
     room: Vec<u8>, wrong: Option<W>, events: Vec<Event>,
+    door: Door, knocking_at: Option<u64>, waiting_for_host: bool,
 }
 
 impl<W: Party> Session<W> {
     fn begin(who: Me, me: usize, stage: Stage) -> Session<W> {
         Session { me, host: 0, reign: 0, secret: 0, who, stage, to: Peer::default(), opens: Opens::default(), rests: false, ready: false, seats: [const { None }; SEATS], streams: Default::default(), now: 0, was: 0, turns: 0, no: 0, cur: 0, base: 0,
             delay: DELAY, hold: Input::default(), combat_held: None, todo: VecDeque::new(), gauge: Gauge::default(), usual: None, calm: 0, calm_for: CALM, grown: 0, shrunk: None, since: 0, lost: false, load: None, got: Got::default(), fails: 0, far: 0, acked: 0, came_at: 0, bye: false, rolls: 0, saves: 0,
-            marks: VecDeque::new(), waits: None, told: vec![], room: vec![], wrong: None, events: vec![] }
+            marks: VecDeque::new(), waits: None, told: vec![], room: vec![], wrong: None, events: vec![],
+            door: Door::default(), knocking_at: None, waiting_for_host: false }
     }
     /// The first of a party, in a world that has them at seat 0 and nobody else.
     pub fn host(who: Me) -> Session<W> {
@@ -129,6 +141,30 @@ impl<W: Party> Session<W> {
         s
     }
 
+    /// A guest who needs the courtyard owner's word first.
+    pub fn courtyard_guest(who: Me, to: Peer) -> Session<W> {
+        let attempt = who.dice.max(1);
+        let mut s = Self::guest(who, to);
+        s.knocking_at = Some(attempt);
+        s.opens = Opens::Never;
+        s
+    }
+
+    /// The guests still waiting for the owner. None of them has a seat yet.
+    pub fn courtyard_knocks(&self) -> impl Iterator<Item = &CourtyardKnock> {
+        let open = self.reigns() && self.opens == Opens::CourtyardKnock;
+        self.door.waiting(self.now).filter(move |_| open)
+    }
+
+    pub fn answer_courtyard(&mut self, id: u64, allow: bool) -> bool {
+        self.reigns() && self.opens == Opens::CourtyardKnock && self.door.answers(id, allow, self.now)
+    }
+
+    /// Tell the waiting guests before the lobby is left and the line is put down.
+    pub fn cancel_courtyard_knocks(&mut self, line: &mut dyn Line) {
+        self.door.shuts(Why::Shut, line);
+    }
+
     /// One turn: hears what has come, takes the steps that can be taken, and says what there is to say. `now` is in milliseconds
     /// from whenever, and never goes back. `given` counts a little later.
     pub fn turn(&mut self, now: u64, line: &mut dyn Line, world: &mut Option<W>, given: &Input) -> Went {
@@ -137,6 +173,7 @@ impl<W: Party> Session<W> {
         self.hold = merged(&self.hold, given);
         self.combat_held = given.combat.then_some(given.attack);
         line.now(self.now);
+        if self.reigns() { self.courtyard_door(world.as_ref(), line); }
         let mut went = Went::default();
         let mut room = std::mem::take(&mut self.room);
         for _ in 0..HEARS {
@@ -161,7 +198,10 @@ impl<W: Party> Session<W> {
     fn hears(&mut self, from: Peer, p: Packet, line: &mut dyn Line, world: &mut Option<W>, went: &mut Went) {
         match (self.stage, p) {
             (Stage::Party, Packet::Knock { rules, key, cookie, delver, name }) if self.reigns() => {
-                self.knocked(from, rules, key, cookie, delver, name, world.as_ref(), line);
+                self.knocked(from, None, rules, key, cookie, delver, name, world.as_ref(), line);
+            }
+            (Stage::Party, Packet::KnockAt { attempt, rules, key, cookie, delver, name }) if self.reigns() && attempt != 0 => {
+                self.knocked(from, Some(attempt), rules, key, cookie, delver, name, world.as_ref(), line);
             }
             (Stage::Knocks { .. }, p) if from == self.to => self.answered(p),
             (Stage::Party, Packet::Party { secret, seat, reign, said }) if secret == self.secret && seat != self.me => {

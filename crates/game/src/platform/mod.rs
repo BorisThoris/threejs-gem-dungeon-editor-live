@@ -79,9 +79,10 @@ pub trait Platform {
     fn can_invite(&self) -> bool;
     fn invite(&mut self);
 
-    fn open_courtyard(&mut self, places: u8, _invite_only: bool) { self.open(places); }
+    fn open_courtyard(&mut self, places: u8, _access: gem_ui::CourtyardAccess) { self.open(places); }
+    fn find_courtyards(&mut self, _rules: &str) {}
     fn courtyard_signs(&self) -> Vec<gem_ui::Rune> { vec![] }
-    fn publish_courtyard(&mut self, _state: Option<(bool, u32)>) {}
+    fn publish_courtyard(&mut self, _state: Option<(bool, u32)>, _access: gem_ui::CourtyardAccess) {}
 
     /// The line to those `guests`, for what a session has to say. None where only an address helps.
     #[cfg(not(target_arch = "wasm32"))]
@@ -207,6 +208,7 @@ pub struct Desk { pub guests: Guests, /// Two programs may play together when th
     stood: Option<(bool, u32, bool)>, day: Day, #[cfg(not(target_arch = "wasm32"))] shelf: crate::workshop::Shelf }
 impl Desk {
     pub fn new(place: Box<dyn Platform>, rules: &str) -> Desk { Desk { guests: Guests::default(), rules: rules.into(), place, wait: 0., asked: None, covered: false, two: None, stood: None, day: Day::default(), #[cfg(not(target_arch = "wasm32"))] shelf: Default::default() } }
+    pub fn find_courtyards(&mut self) { self.place.find_courtyards(&self.rules); }
     /// Before the game reads its store: what was played elsewhere is fetched.
     pub fn begin(&mut self, store: &crate::store::Store) { self.two = cloud::begin(store, &mut *self.place); }
     /// Puts the question to the player, if there is one.

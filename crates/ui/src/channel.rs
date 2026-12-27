@@ -3,6 +3,17 @@
 use crate::draw::*;
 use crate::{Action, Ctx, Party, Ui};
 
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum CourtyardAccess { Invite, #[default] Friends, Knock }
+
+impl CourtyardAccess {
+    pub fn next(self) -> Self { match self { Self::Invite => Self::Friends, Self::Friends => Self::Knock, Self::Knock => Self::Invite } }
+    fn label(self) -> &'static str { match self { Self::Invite => "Access · Invite only", Self::Friends => "Access · Friends", Self::Knock => "Access · Knock first" } }
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Knock { pub id: u64, pub name: String }
+
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Channel {
     pub shown: bool,
@@ -14,7 +25,10 @@ pub struct Channel {
     pub near: bool,
     pub can_dismiss: bool,
     pub can_choose_access: bool,
-    pub invite_only: bool,
+    pub access: CourtyardAccess,
+    pub public: bool,
+    pub waiting: bool,
+    pub knocks: Vec<Knock>,
     pub list: bool,
     pub watch: Vec<u64>,
     pub runes: Vec<Rune>,
@@ -28,6 +42,7 @@ pub struct Rune {
     pub name: String,
     pub places: u32,
     pub above: bool,
+    pub knock: bool,
 }
 
 impl Ui {
@@ -58,43 +73,55 @@ impl Ui {
                 let t = if self.calm { 0.7 } else { (self.t * 2.4 - i as f32 * 0.13).cos() * 0.25 + 0.55 };
                 pen.rect(r(x - 35. + i as f32 * 7., y + (i % 3) as f32, 3., 2.), fade(GOLD, t));
             }
-            pen.line(r(0., y + 20., ctx.w, 14.), Al::Mid, "Crossing to their courtyard…", TEXT, On::Shade);
+            let text = if c.waiting { "Waiting for the keeper to answer…" } else { "Crossing to their courtyard…" };
+            pen.line(r(0., y + 20., ctx.w, 14.), Al::Mid, text, TEXT, On::Shade);
         } else {
             // The same actions are at hand in the list and among the signs.
             let view = if c.list { "Runes" } else { "List" };
             let view_at = r(ctx.w - 74., ctx.h * 0.105, 56., self.thumb(ctx, 15.));
             if self.button(pen, 11, view_at, view, true) { self.channel.list = !c.list; }
+            let other = if c.public { "Friends" } else { "Open calls" };
+            if self.button(pen, 12, r(18., view_at.y, 74., view_at.h), other, true) { self.channel.public = !c.public; }
             let span = ctx.w.min(396.) - 24.;
             let cell = ((span - 12.) / 2.).floor();
             let left = (ctx.w - span) / 2.;
             let top = ctx.h * 0.20;
             let bh = self.thumb(ctx, 19.);
-            for (i, rune) in c.runes.iter().take(6).enumerate() {
+            let signs: Vec<_> = c.runes.iter().filter(|r| r.knock == c.public).take(if c.knocks.is_empty() { 6 } else { 4 }).collect();
+            for (i, rune) in signs.iter().enumerate() {
                 let x = if c.list { left } else { left + (i % 2) as f32 * (cell + 12.) };
                 let y = top + if c.list { i as f32 * (bh + 2.) } else { (i / 2) as f32 * (bh + 15.) };
                 let width = if c.list { span } else { cell };
-                let state = if c.watch.contains(&rune.owner) { "Watching" } else if !rune.above { "Notify on return" } else if rune.places == 0 { "Courtyard full" } else { "Visit courtyard" };
+                let state = if c.watch.contains(&rune.owner) { "Watching" } else if !rune.above { "Notify on return" } else if rune.places == 0 { "Courtyard full" } else if rune.knock { "Knock" } else { "Visit courtyard" };
                 let suffix = if c.list { format!("  ·  {state}") } else { String::new() };
                 let mut name = rune.name.clone();
-                while pen.width(&name) + pen.width(&suffix) > width - 34. { if name.pop().is_none() { break; } }
+                while pen.width(&name) + pen.width(&suffix) > width - if c.list { 34. } else { 46. } { if name.pop().is_none() { break; } }
                 name.push_str(&suffix);
                 let rect = r(x, y, width, bh);
-                if self.button(pen, i as _, rect, &name, c.can_visit && (!rune.above || rune.places > 0)) {
+                let live = c.can_visit && (!rune.above || rune.places > 0);
+                let chosen = if c.list { self.button(pen, i as _, rect, &name, live) } else { self.rune(pen, i, rect, rune, &name, live) };
+                if chosen {
                     acts.push(Action::Party(if rune.above { Party::Cross(rune.lobby) } else { Party::TellWhenBack(rune.owner) }));
                 }
-                seal(pen, x + 8., y + bh * 0.5, rune.owner, rune.above && rune.places > 0);
+                if c.list { seal(pen, x + 8., y + bh * 0.5, rune.owner, rune.above && rune.places > 0); }
                 if !c.list { pen.line(r(x, y + bh, width, 12.), Al::Mid, state, TEXT, On::Shade); }
             }
-            if c.runes.is_empty() {
-                pen.line(r(0., top + 8., ctx.w, 13.), Al::Mid, "No friends' courtyards are open.", TEXT, On::Shade);
+            if signs.is_empty() {
+                let text = if c.public { "Nobody is taking knocks right now." } else { "No friends' courtyards are open." };
+                pen.line(r(0., top + 8., ctx.w, 13.), Al::Mid, text, TEXT, On::Shade);
+            }
+            if let Some(k) = c.knocks.first() {
+                let at = ctx.h * 0.56;
+                pen.line(r(left, at, span, 14.), Al::Mid, &format!("{} is knocking", k.name), PALE, On::Shade);
+                if self.button(pen, 13, r(left, at + 16., cell, bh), "Let them in", true) { acts.push(Action::Party(Party::AnswerKnock(k.id, true))); }
+                if self.button(pen, 14, r(left + cell + 12., at + 16., cell, bh), "Decline", true) { acts.push(Action::Party(Party::AnswerKnock(k.id, false))); }
             }
             let y = ctx.h * 0.73;
             if c.can_host || c.opening {
                 let say = if c.open { "Remove crystal" } else if c.opening { "Seating crystal…" } else { "Seat crystal" };
                 if self.button(pen, 7, r(left, y, cell, bh), say, !c.opening) { acts.push(Action::Party(Party::Socket)); }
                 if self.button(pen, 8, r(left + cell + 12., y, cell, bh), "Invite a friend", c.open) { acts.push(Action::Party(Party::Invite)); }
-                let access = if c.invite_only { "Access · Invite only" } else { "Access · Friends" };
-                if c.can_choose_access && self.button(pen, 10, r(left, y + bh + 3., cell, bh), access, true) { acts.push(Action::Party(Party::CourtyardAccess)); }
+                if c.can_choose_access && self.button(pen, 10, r(left, y + bh + 3., cell, bh), c.access.label(), true) { acts.push(Action::Party(Party::CourtyardAccess)); }
                 if c.can_dismiss && self.button(pen, 9, r(left + cell + 12., y + bh + 3., cell, bh), "Send guests home", true) { acts.push(Action::Party(Party::SendVisitorsHome)); }
             }
         }
@@ -105,6 +132,26 @@ impl Ui {
             acts.push(Action::Party(Party::ShutChannel));
         }
     }
+    fn rune(&mut self, pen: &mut Pen, slot: usize, at: R, rune: &Rune, name: &str, live: bool) -> bool {
+        let hit = self.nav.item(slot as _, at, pen.clip);
+        let x = at.x + 14.;
+        let y = at.y + at.h * 0.5;
+        let light = rune.above && rune.places > 0;
+        if hit.on {
+            pen.rect(at, fade(if light { GOLD } else { TEAL }, 0.14));
+            pen.rect(r(at.x, at.bottom() - 1., at.w, 1.), if light { GOLD } else { TEAL });
+        }
+        let bob = if self.calm { 0. } else { (self.t * 1.8 + slot as f32 * 0.9).sin() };
+        let colour = if light { GOLD } else { DIM };
+        for i in -5_i32..=5 {
+            let width = (6 - i.abs()) as f32;
+            pen.rect(r(x - width, y + i as f32 + bob - 1., 2. * width, 2.), fade(colour, if hit.on { 0.44 } else { 0.24 }));
+        }
+        seal(pen, x - 2., y + bob - 1., rune.owner, light);
+        pen.line(at.pad(23., 0.), Al::Mid, name, if hit.on { PALE } else { TEXT }, On::Shade);
+        self.accept(hit, live)
+    }
+
 }
 
 fn undercroft(pen: &mut Pen, full: R, age: f32) {

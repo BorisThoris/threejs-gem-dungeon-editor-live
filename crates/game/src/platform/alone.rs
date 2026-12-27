@@ -119,14 +119,15 @@ impl Platform for Alone {
             let places = fields.next()?.parse().ok()?;
             let owner = l.members.first()?.0;
             let name = fit(&town.people.get(&owner)?.name);
-            Some(gem_ui::Rune { lobby, owner, name, places, above })
+            let knock = l.notes.get("courtyard").is_some_and(|s| s == "knock");
+            Some(gem_ui::Rune { lobby, owner, name, places, above, knock })
         }).collect()
     }
-    fn publish_courtyard(&mut self, state: Option<(bool, u32)>) {
+    fn publish_courtyard(&mut self, state: Option<(bool, u32)>, access: gem_ui::CourtyardAccess) {
         let Some(id) = self.lobby else { return };
         let mut town = self.town.0.borrow_mut();
         let Some(l) = town.lobbies.get_mut(&id.0).filter(|l| l.members[0] == self.me) else { return };
-        if let Some((above, places)) = state { l.notes.insert("courtyard-sign".into(), format!("{} {places}", above as u8)); }
+        if let Some((above, places)) = state.filter(|_| access != gem_ui::CourtyardAccess::Invite) { l.notes.insert("courtyard-sign".into(), format!("{} {places}", above as u8)); }
         else { l.notes.remove("courtyard-sign"); }
     }
     #[cfg(not(target_arch = "wasm32"))]

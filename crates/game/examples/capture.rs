@@ -645,7 +645,7 @@ fn lab(s: &mut Studio, dir: &str, text: &str) {
                 c.can_visit = true;
                 c.can_host = true;
                 c.runes = [("Mira", true, 2), ("Ilya", false, 0), ("Orra", true, 1)].into_iter().enumerate()
-                    .map(|(i, (name, above, places))| gem_ui::Rune { lobby: i as u64 + 1, owner: i as u64 + 1, name: name.into(), places, above }).collect();
+                    .map(|(i, (name, above, places))| gem_ui::Rune { lobby: i as u64 + 1, owner: i as u64 + 1, name: name.into(), places, above, knock: false }).collect();
                 s.game.ui.show_channel();
                 secs = 1.3;
             }

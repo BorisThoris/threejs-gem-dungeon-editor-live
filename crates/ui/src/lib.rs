@@ -47,7 +47,7 @@ mod glyphs;
 mod ui;
 mod friends;
 mod channel;
-pub use channel::{Channel, Rune};
+pub use channel::{Channel, CourtyardAccess, Knock, Rune};
 mod guests;
 mod today;
 mod which;

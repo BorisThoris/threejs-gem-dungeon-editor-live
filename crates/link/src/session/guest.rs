@@ -11,10 +11,18 @@ impl<W: Party> Session<W> {
     pub(super) fn knocks(&mut self, since: Option<u64>, last: u64, cookie: u64, line: &mut dyn Line) -> Went {
         let first = since.is_none();
         let since = since.unwrap_or(self.now);
-        if self.now - since > KNOCK_FOR { self.out(Why::Silence); return Went::default(); }
+        let limit = if self.waiting_for_host { KNOCK_FOR + KNOCK_ANSWER_FOR } else { KNOCK_FOR };
+        if self.now - since > limit {
+            self.out(if self.waiting_for_host { Why::Expired } else { Why::Silence });
+            return Went::default();
+        }
         if first || self.now - last >= KNOCKS {
             self.stage = Stage::Knocks { since: Some(since), last: self.now, cookie };
-            line.send(self.to, &Packet::Knock { rules: self.who.rules, key: self.who.key, cookie, delver: self.who.delver, name: packet::tidy(&self.who.name) }.write());
+            let Me { rules, key, delver, name, .. } = &self.who;
+            let (rules, key, delver, name) = (*rules, *key, *delver, packet::tidy(name));
+            let p = if let Some(attempt) = self.knocking_at { Packet::KnockAt { attempt, rules, key, cookie, delver, name } }
+                    else { Packet::Knock { rules, key, cookie, delver, name } };
+            line.send(self.to, &p.write());
         }
         Went::default()
     }
@@ -24,7 +32,11 @@ impl<W: Party> Session<W> {
         match p {
             // At once again, with it.
             Packet::Cookie(c) => self.stage = Stage::Knocks { since, last: 0, cookie: c },
-            Packet::No(w) => self.out(w),
+            Packet::No(w) if self.knocking_at.is_none() => self.out(w),
+            Packet::HeardAt { attempt, reason } if self.knocking_at == Some(attempt) => {
+                if let Some(w) = reason { self.out(w); }
+                else if mine != 0 && !std::mem::replace(&mut self.waiting_for_host, true) { self.told.push(Told::WaitingForHost); }
+            }
             Packet::Come { cookie, secret, seat, reign } if cookie == mine && cookie != 0 => {
                 // The host's own seat is not known yet: it says so with who is there.
                 (self.stage, self.secret, self.me, self.host, self.reign) = (Stage::Party, secret, seat, SEATS, reign);

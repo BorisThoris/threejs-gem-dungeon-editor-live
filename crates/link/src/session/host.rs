@@ -10,28 +10,43 @@ const QUIET: u64 = 2000;
 pub fn stands_for(key: u64) -> u64 { let mut h = DefaultHasher::new(); (key, "key").hash(&mut h); h.finish() }
 
 impl<W: Party> Session<W> {
-    fn cookie(&self, of: Peer) -> u64 { let mut h = DefaultHasher::new(); (self.who.dice, of, self.who.dice).hash(&mut h); h.finish() | 1 }
+    fn cookie(&self, of: Peer, attempt: Option<u64>) -> u64 {
+        let mut h = DefaultHasher::new();
+        (self.who.dice, of, self.who.dice).hash(&mut h);
+        if let Some(attempt) = attempt { attempt.hash(&mut h); }
+        h.finish() | 1
+    }
 
     fn turns_away(&self, world: Option<&W>) -> Option<Why> {
         match self.opens {
             Opens::Never => Some(Why::Shut),
-            Opens::Courtyard if !world.is_some_and(W::courtyard_open) => Some(Why::Courtyard),
+            opens if opens.courtyard() && !world.is_some_and(W::courtyard_open) => Some(Why::Courtyard),
             _ => None,
         }
     }
 
+    pub(super) fn courtyard_door(&mut self, world: Option<&W>, line: &mut dyn Line) {
+        self.door.tends(self.now);
+        if self.opens != Opens::CourtyardKnock { self.door.shuts(Why::Shut, line); }
+        else if let Some(why) = self.turns_away(world) { self.door.shuts(why, line); }
+    }
+
     /// Somebody at the door. Nothing is remembered of them until they have said the cookie, so nobody can fill the house with
     /// names that are not there; and no answer is longer than the question.
-    pub(super) fn knocked(&mut self, from: Peer, rules: u64, key: u64, cookie: u64, delver: Delver, name: String, world: Option<&W>, line: &mut dyn Line) {
+    pub(super) fn knocked(&mut self, from: Peer, attempt: Option<u64>, rules: u64, key: u64, cookie: u64, delver: Delver, name: String, world: Option<&W>, line: &mut dyn Line) {
         let mut say = |p: Packet| line.send(from, &p.write());
-        if rules != self.who.rules { return say(Packet::No(Why::Rules)); }
-        if cookie != self.cookie(from) { return say(Packet::Cookie(self.cookie(from))); }
+        let no = |reason| attempt.map_or(Packet::No(reason), |attempt| Packet::HeardAt { attempt, reason: Some(reason) });
+        if rules != self.who.rules { return say(no(Why::Rules)); }
+        let wanted = self.cookie(from, attempt);
+        if cookie != wanted { return say(Packet::Cookie(wanted)); }
         let key = stands_for(key);
         let known = (0..SEATS).find(|k| self.seats[*k].as_ref().is_some_and(|s| s.sits.key == key));
         let seat = match known {
             Some(k) => {
                 let now = self.now;
                 let s = self.seats[k].as_mut().expect("just seen");
+                // A Steam seat may only be recovered by the account that came in.
+                if s.sits.peer != from && (attempt.is_some() || s.sits.peer.door == 0 && s.sits.peer.at != 0) { return say(no(Why::Declined)); }
                 // Another word from the same place is the same knock. From anywhere else, or after a while, they have begun anew.
                 if s.sits.peer != from || s.last > 0 {
                     let sits = Sits { peer: from, state: if s.sits.body { State::Away } else { State::Coming }, ..s.sits.clone() };
@@ -43,8 +58,18 @@ impl<W: Party> Session<W> {
                 k
             }
             None => {
-                if let Some(why) = self.turns_away(world) { return say(Packet::No(why)); }
-                let Some(k) = (0..SEATS).find(|k| *k != self.me && self.seats[*k].is_none()) else { return say(Packet::No(Why::Full)) };
+                if let Some(why) = self.turns_away(world) { return say(no(why)); }
+                let Some(k) = (0..SEATS).find(|k| *k != self.me && self.seats[*k].is_none()) else { return say(no(Why::Full)) };
+                if self.opens == Opens::CourtyardKnock {
+                    use super::door::Answer;
+                    let Some(attempt) = attempt else { return say(no(Why::RequestOnly)); };
+                    if self.seats.iter().flatten().any(|s| s.sits.peer == from) { return say(no(Why::Declined)); }
+                    match self.door.knocks(from, attempt, key, delver, name.clone(), self.now) {
+                        Answer::Waiting => return say(Packet::HeardAt { attempt, reason: None }),
+                        Answer::No(why) => return say(no(why)),
+                        Answer::Granted => {}
+                    }
+                } else if attempt.is_some() { return say(no(Why::Shut)); }
                 self.seats[k] = Some(Seat::new(Sits { peer: from, key, delver, name, state: State::Coming, body: false, ready: false }, self.now));
                 self.told.push(Told::Knocked(k));
                 self.rolls = 3;
@@ -91,7 +116,7 @@ impl<W: Party> Session<W> {
             // Near enough. There has to be time for them to hear from which step on they count, and to say what they do in it.
             let since = self.streams[k].last().max(cur + delay) + LEAD + 1;
             while self.streams[k].last() + 2 < since { self.streams[k].push(Item::only(Note::Still)); }
-            let note = if s.sits.body { Note::Still } else if self.opens == Opens::Courtyard { Note::Crosses(s.sits.delver) } else { Note::Comes(s.sits.delver) };
+            let note = if s.sits.body { Note::Still } else if self.opens.courtyard() { Note::Crosses(s.sits.delver) } else { Note::Comes(s.sits.delver) };
             self.streams[k].push(Item::only(note));
             if !matches!(note, Note::Crosses(_)) { self.told.push(if s.sits.body { Told::Back(k) } else { Told::Came(k) }); }
             (s.sits.state, s.sits.body, s.since, s.patience) = (State::Plays, true, since, s.patience.max(PATIENCE_LEAST));
@@ -108,7 +133,7 @@ impl<W: Party> Session<W> {
             let late = self.streams[k].last() <= self.cur;
             let Some(s) = &mut self.seats[k] else { continue };
             match s.sits.state {
-                State::Coming if self.opens == Opens::Courtyard && self.now - s.knocks_at > COURTYARD_FOR => { self.refuses(k, Why::Broken, line); continue; }
+                State::Coming if self.opens.courtyard() && self.now - s.knocks_at > COURTYARD_FOR => { self.refuses(k, Why::Broken, line); continue; }
                 State::Coming => if self.now - s.heard > COMING_FOR { self.goes(k); continue; },
                 State::Away => if self.now - s.since_away > LEFT_FOR { self.goes(k); continue; },
                 State::Plays if late => { s.patience -= passed; if s.patience < 0. { self.away(k); continue; } }
@@ -184,7 +209,7 @@ impl<W: Party> Session<W> {
                 o.push('\n');
                 o += &text;
                 if o.len() > SAVE_MOST {
-                    if self.opens == Opens::Courtyard && !s.sits.body { self.refuses(k, Why::Broken, line); continue; }
+                    if self.opens.courtyard() && !s.sits.body { self.refuses(k, Why::Broken, line); continue; }
                     return;
                 }
                 let h = sum(0, o.as_bytes());

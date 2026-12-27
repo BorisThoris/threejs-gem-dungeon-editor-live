@@ -39,7 +39,9 @@ fn packets(r: &mut Rng) -> Vec<Packet> {
     let bytes = (0..PIECE.min(len as usize - n as usize * PIECE)).map(|_| r.next() as u8).collect();
     let party = |said| Packet::Party { secret: 5, seat: 1, reign: 0, said };
     vec![Packet::Knock { rules: 7, key: 1, cookie: 2, delver: gem_core::Delver::ALL[2], name: "Somebody".into() }, Packet::Cookie(9), Packet::No(Why::Full), Packet::Come { cookie: 1, secret: 2, seat: 3, reign: 4 },
-        party(Said::Turn(turn)), party(Said::Roll([Some(sits(r)), None, Some(sits(r)), None], [1, 2, 3, 4])), party(Said::Piece(Piece { id: 4, step: 77, len, sum: 1, n, bytes })), party(Said::Bye(None)), party(Said::Bye(Some(Why::SentOff)))]
+        party(Said::Turn(turn)), party(Said::Roll([Some(sits(r)), None, Some(sits(r)), None], [1, 2, 3, 4])), party(Said::Piece(Piece { id: 4, step: 77, len, sum: 1, n, bytes })), party(Said::Bye(None)), party(Said::Bye(Some(Why::SentOff))),
+        Packet::KnockAt { attempt: 9, rules: 7, key: 1, cookie: 2, delver: gem_core::Delver::ALL[2], name: "Somebody".into() },
+        Packet::HeardAt { attempt: 9, reason: None }, Packet::HeardAt { attempt: 9, reason: Some(Why::Expired) }]
 }
 
 #[test]

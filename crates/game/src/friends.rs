@@ -7,7 +7,7 @@ use gem_link::session::{Me, Opens};
 use gem_link::tuning::DOOR;
 use gem_link::udp::Udp;
 use gem_link::{SEATS, dice, relay, rules};
-use gem_ui::Party;
+use gem_ui::{CourtyardAccess, Party};
 
 /// Under which the account of whoever leads stands on a lobby. The lobby's owner writes it, and need not be the same.
 const LEADS: &str = "leads";
@@ -23,7 +23,7 @@ pub struct Friends { /// `--local`: parties on this machine alone, without a sho
     local: bool, /// `--host`: a game is opened for the house as soon as the program stands.
     host: bool, /// There is a lobby, or one has been asked for.
     within: bool, led: Option<u64>, /// Somebody at an address is being called.
-    calls: bool, begun: bool, opening: bool, socket: bool, published: Option<(bool, u32)>, next_signs: f32, target: Option<LobbyId>, from_sign: bool, invites_only: bool }
+    calls: bool, begun: bool, opening: bool, socket: bool, published: Option<(bool, u32)>, next_signs: f32, next_courts: f32, target: Option<LobbyId>, from_sign: bool, access: CourtyardAccess, latest_knock: Option<u64> }
 
 fn says(why: &Why) -> String {
     match why {
@@ -61,7 +61,10 @@ impl Friends {
                 if let Some(i) = watch.iter().position(|&id| id == owner) { watch.remove(i); }
                 else if watch.len() < 12 { watch.push(owner); }
             }
-            Party::CourtyardAccess => if g.ui.channel.can_choose_access { self.invites_only = !self.invites_only; },
+            Party::CourtyardAccess => if g.ui.channel.can_choose_access { self.access = self.access.next(); },
+            Party::AnswerKnock(id, allow) => if let Some(p) = &mut g.party {
+                if !p.session.answer_courtyard(id, allow) { g.ui.say("They have already gone from the door."); }
+            },
             Party::SendVisitorsHome => if g.hosts_courtyard() && g.ui.channel.can_dismiss {
                 self.shut_socket(g);
                 g.sends_visitors_home();
@@ -71,6 +74,7 @@ impl Friends {
                     if g.ui.channel.crossing { g.part(); }
                     self.leaves(desk);
                     g.ui.channel.crossing = false;
+                    g.ui.channel.waiting = false;
                 }
                 g.ui.shut_channel();
             }
@@ -81,17 +85,19 @@ impl Friends {
             Told::Entered { lobby, host } if self.within && self.target == Some(*lobby) => {
                 self.target = None;
                 let to = desk.place.noted(LEADS).and_then(|n| n.parse().ok()).unwrap_or(host.0);
-                if desk.place.noted(COURTYARD).as_deref() == Some("1") {
+                let courtyard = desk.place.noted(COURTYARD);
+                if matches!(courtyard.as_deref(), Some("1" | "knock")) {
                     if !Self::can_cross(g) { self.failed(desk, g, "Return to your courtyard to cross."); continue; }
                     g.hangs_up();
                     let Some(line) = desk.place.line(desk.guests.clone()) else { self.failed(desk, g, NO_LINE); continue; };
                     let who = me(desk.place.name(desk.place.me()).as_str(), key(g));
                     self.led = Some(to);
-                    g.crosses(who, line, relay::peer(to));
+                    g.crosses(who, line, relay::peer(to), courtyard.as_deref() == Some("knock"));
                 } else if self.from_sign {
                     self.failed(desk, g, "They started a party at the title screen.");
                 } else {
                     g.ui.channel.crossing = false;
+                    g.ui.channel.waiting = false;
                     g.ui.shut_channel();
                     self.joins(desk, g, Some(to));
                 }
@@ -119,7 +125,7 @@ impl Friends {
                 }
             }
             Told::Went(who) => g.visitor_left_lobby(relay::peer(who.0)),
-            Told::Host(who) if *who == desk.place.me() && !g.hosts_courtyard() && desk.place.noted(COURTYARD).as_deref() == Some("1") => desk.place.joinable(false),
+            Told::Host(who) if *who == desk.place.me() && !g.hosts_courtyard() && matches!(desk.place.noted(COURTYARD).as_deref(), Some("1" | "knock")) => desk.place.joinable(false),
             _ => {}
         } }
         g.ui.friends.on = self.within || g.party.is_some();
@@ -139,10 +145,11 @@ impl Friends {
         let above = g.world.as_ref().is_some_and(|w| w.on_courtyard());
         let room = g.world.as_ref().is_some_and(|w| w.courtyard_arrival().is_some());
         // A new host lends the same world on the first shared tick.
-        let state = (self.socket && host).then(|| (above, if room { (SEATS as u32).saturating_sub(desk.place.members().len() as u32) } else { 0 }));
+        let seated = g.party.as_ref().map_or(1, |p| 1 + (1..SEATS).filter(|&k| p.session.who(k).is_some()).count());
+        let state = (self.socket && host).then(|| (above, if room { (SEATS - seated) as u32 } else { 0 }));
         if self.published != state {
-            desk.place.publish_courtyard(state.filter(|_| !self.invites_only));
-            desk.place.joinable(state.is_some_and(|(above, _)| above));
+            desk.place.publish_courtyard(state, self.access);
+            desk.place.joinable(state.is_some_and(|(above, _)| above || self.access == CourtyardAccess::Knock));
             self.published = state;
         }
         let mut notice = None;
@@ -151,14 +158,26 @@ impl Friends {
         c.opening = self.opening;
         c.can_host = steam && c.near && (host || g.party.is_none() && !self.within);
         c.can_visit = steam && g.party.is_none() && !self.opening && (safe || g.world.is_none());
-        c.invite_only = self.invites_only;
+        c.access = self.access;
         c.can_choose_access = c.can_host && !host && !self.opening;
         c.can_dismiss = c.can_host && host && g.party.as_ref().is_some_and(|p| !p.session.alone());
+        c.knocks = if host { g.party.as_ref().into_iter().flat_map(|p| p.session.courtyard_knocks()).map(|k| {
+            let name = u64::try_from(k.peer.at).ok().map_or_else(String::new, |id| desk.place.name(crate::platform::Who(id)));
+            gem_ui::Knock { id: k.id, name: if name.is_empty() { "A traveller".into() } else { name } }
+        }).collect() } else { vec![] };
+        if let Some(last) = c.knocks.last().filter(|k| Some(k.id) != self.latest_knock) {
+            self.latest_knock = Some(last.id);
+            notice = Some(format!("{} is knocking at the courtyard socket.", last.name));
+        }
+        if (c.public && c.shown || !c.watch.is_empty()) && !c.crossing && g.time >= self.next_courts {
+            desk.find_courtyards();
+            self.next_courts = g.time + 6.;
+        }
         if (c.shown || !c.watch.is_empty()) && !c.crossing && g.time >= self.next_signs {
             self.next_signs = g.time + 0.6;
             let mut signs = desk.place.courtyard_signs();
-            signs.sort_by_key(|r| (r.owner, r.lobby));
-            signs.dedup_by_key(|r| r.owner);
+            signs.sort_by_key(|r| (r.knock, r.owner, r.lobby));
+            signs.dedup_by_key(|r| (r.knock, r.owner));
             for sign in &signs {
                 if sign.above && sign.places > 0 && let Some(i) = c.watch.iter().position(|&id| id == sign.owner) {
                     c.watch.remove(i);
@@ -167,11 +186,14 @@ impl Friends {
                 }
             }
             c.runes.retain_mut(|rune| {
-                let Some(i) = signs.iter().position(|r| r.owner == rune.owner) else { return false; };
+                let Some(i) = signs.iter().position(|r| r.owner == rune.owner && r.knock == rune.knock) else { return false; };
                 *rune = signs.remove(i);
                 true
             });
-            c.runes.extend(signs.into_iter().take(6_usize.saturating_sub(c.runes.len())));
+            for public in [false, true] {
+                let shown = c.runes.iter().filter(|r| r.knock == public).count();
+                c.runes.extend(signs.iter().filter(|r| r.knock == public).take(6_usize.saturating_sub(shown)).cloned());
+            }
         }
         if let Some(notice) = notice { g.ui.say(&notice); }
         if host && !self.socket && g.return_to_solo_courtyard() { self.leaves(desk); }
@@ -184,27 +206,32 @@ impl Friends {
             if self.socket { self.shut_socket(g); }
             else {
                 self.socket = true;
-                if let Some(p) = &mut g.party { p.session.opens = Opens::Courtyard; }
+                let policy = self.policy();
+                if let Some(p) = &mut g.party { p.session.opens = policy; }
             }
             return;
         }
         self.opening = true;
         self.within = true;
-        desk.place.open_courtyard(SEATS as u8, self.invites_only);
+        let places = if self.access == CourtyardAccess::Knock { 8 } else { SEATS as u8 };
+        desk.place.open_courtyard(places, self.access);
     }
+
+    fn policy(&self) -> Opens { if self.access == CourtyardAccess::Knock { Opens::CourtyardKnock } else { Opens::Courtyard } }
 
     fn shut_socket(&mut self, g: &mut Game) {
         self.socket = false;
-        if let Some(p) = &mut g.party { p.session.opens = Opens::Never; }
+        g.closes_courtyard();
     }
 
     fn opens_courtyard(&mut self, desk: &mut Desk, g: &mut Game) {
         g.hangs_up();
         let Some(line) = desk.place.line(desk.guests.clone()) else { return self.failed(desk, g, NO_LINE); };
         let who = me(&desk.place.name(desk.place.me()), key(g));
-        if !g.opens_courtyard(who, line) { return self.failed(desk, g, "Return to the courtyard socket to open your door."); }
+        if !g.opens_courtyard(who, line, self.policy()) { return self.failed(desk, g, "Return to the courtyard socket to open your door."); }
         self.socket = true;
-        desk.place.note(COURTYARD, "1");
+        desk.place.note(COURTYARD, if self.access == CourtyardAccess::Knock { "knock" } else { "1" });
+        desk.place.note("courtyard-name", &desk.place.name(desk.place.me()));
         desk.place.note(LEADS, &desk.place.me().0.to_string());
     }
 
@@ -225,6 +252,7 @@ impl Friends {
         self.target = Some(lobby);
         self.from_sign = from_sign;
         g.ui.channel.crossing = true;
+        g.ui.channel.waiting = false;
         g.ui.channel.note.clear();
         g.ui.show_channel();
         desk.place.enter(lobby);
@@ -234,6 +262,7 @@ impl Friends {
         self.leaves(desk);
         self.opening = false;
         g.ui.channel.crossing = false;
+        g.ui.channel.waiting = false;
         g.ui.channel.note = why.into();
         g.ui.friends.note = why.into();
     }
@@ -277,9 +306,9 @@ impl Friends {
         g.ui.show_friends();
     }
     fn leaves(&mut self, desk: &mut Desk) {
-        if self.published.take().is_some() { desk.place.publish_courtyard(None); }
+        if self.published.take().is_some() { desk.place.publish_courtyard(None, self.access); }
         if self.within { desk.place.leave(); }
-        (self.within, self.led, self.socket, self.opening, self.target) = (false, None, false, false, None);
+        (self.within, self.led, self.socket, self.opening, self.target, self.latest_knock) = (false, None, false, false, None, None);
     }
 }
 /// By this a player who has fallen out is known again.

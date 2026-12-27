@@ -43,32 +43,39 @@ impl Game {
         self.party = Some(Box::new(Together { session, line, table: None, now: 0., owed: 0., mends: 0, bites: false, courtyard_owner: false, crossed_at: [0; SEATS], bot: None }));
         self.ui.friends.note.clear();
     }
-    pub fn opens_courtyard(&mut self, mut who: Me, line: Box<dyn Line>) -> bool {
+    pub fn opens_courtyard(&mut self, mut who: Me, line: Box<dyn Line>, policy: Opens) -> bool {
         if self.party.is_some() || !self.world.as_ref().is_some_and(World::at_courtyard_socket) { return false; }
         self.leave();
         let Some(world) = self.world.take() else { return false; };
         who.delver = world.delver;
         let mut session = Session::host(who);
-        session.opens = Opens::Courtyard;
+        session.opens = policy;
         self.party = Some(Box::new(Together { session, line, table: Some(Table::from_courtyard(world)), now: 0., owed: 0., mends: 0, bites: false, courtyard_owner: true, crossed_at: [0; SEATS], bot: None }));
         self.pending = Input::default();
         true
     }
 
-    pub fn crosses(&mut self, mut who: Me, line: Box<dyn Line>, host: Peer) {
+    pub fn crosses(&mut self, mut who: Me, line: Box<dyn Line>, host: Peer, knock: bool) {
         self.leave();
         self.crossing_home = self.world.take().map(|world| LeftCourtyard {
             world, view: self.view, paused: self.paused, over: self.over, day: self.day, dives: self.dives, taken: self.taken,
             tape: self.tape.take(), ears: self.ears.take(), voice: std::mem::take(&mut self.yard_voice),
         });
         who.delver = self.records.last_delver.unwrap_or_default();
-        let mut session = Session::guest(who, host);
+        let mut session = if knock { Session::courtyard_guest(who, host) } else { Session::guest(who, host) };
         session.opens = Opens::Never;
         self.party = Some(Box::new(Together { session, line, table: None, now: 0., owed: 0., mends: 0, bites: false, courtyard_owner: false, crossed_at: [0; SEATS], bot: None }));
         self.pending = Input::default();
     }
 
     pub fn hosts_courtyard(&self) -> bool { self.party.as_ref().is_some_and(|p| p.courtyard_owner) }
+
+    pub fn closes_courtyard(&mut self) {
+        if let Some(p) = self.party.as_mut().filter(|p| p.courtyard_owner) {
+            p.session.opens = Opens::Never;
+            p.session.cancel_courtyard_knocks(&mut *p.line);
+        }
+    }
 
     pub fn sends_visitors_home(&mut self) {
         if let Some(p) = self.party.as_mut().filter(|p| p.courtyard_owner) {
@@ -123,6 +130,7 @@ impl Game {
     pub fn part(&mut self) {
         if self.hosts_courtyard() { self.write_courtyard(); }
         let Some(mut p) = self.party.take() else { return };
+        if p.courtyard_owner { p.session.cancel_courtyard_knocks(&mut *p.line); }
         p.session.leave(&mut *p.line);
         self.parting = Some((p.line, p.now, p.now + LINGERS));
         if p.table.is_some() || self.world.is_some() { self.world = None; self.paused = false; }
@@ -192,6 +200,7 @@ impl Game {
             let crossed = self.ui.channel.crossing && p.session.plays() && !w.left(p.session.seat());
             if crossed {
                 self.ui.channel.crossing = false;
+                self.ui.channel.waiting = false;
                 self.ui.shut_channel();
                 self.arrives();
             } else if (was.is_none() && !p.courtyard_owner && !self.ui.channel.crossing) || anew { self.arrives(); }
@@ -223,6 +232,7 @@ impl Game {
         if let Some(why) = out {
             self.part();
             self.ui.channel.crossing = false;
+            self.ui.channel.waiting = false;
             self.ui.channel.note = why.into();
             self.ui.say(why);
             self.ui.friends.note = why.into();
@@ -247,6 +257,7 @@ impl Game {
         let told = s.told();
         let name = |k: usize| s.who(k).map_or("Somebody", |w| w.0).to_string();
         for t in told { match t {
+            Told::WaitingForHost => self.ui.channel.waiting = true,
             Told::Came(k) if k != s.seat() => self.ui.say(&format!("{} is here.", name(k))),
             Told::Back(k) if k != s.seat() => self.ui.say(&format!("{} is back.", name(k))),
             Told::Away(k) if k != s.seat() => self.ui.say(&format!("{} is not heard any more, and stands still.", name(k))),
