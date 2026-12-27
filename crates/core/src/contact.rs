@@ -20,12 +20,17 @@ impl Swing {
     /// Whether what it met throws it back, and it does not go on through.
     pub fn bounces(&self) -> bool { self.met > 0. && self.back > BOUNCES }
 
+    /// The share of the recovery left after the edge was stopped.
+    pub fn rebound_left(&self, age: f32, wind: f32, recover: f32) -> Option<f32> {
+        if !self.bounces() || age <= self.met { return None; }
+        Some(1. - ((age - self.met) / (wind + recover - self.met).larger(0.1)).clamp(0., 1.))
+    }
+
     /// The displayed stroke runs back from the actual contact when the edge rebounds.
     pub fn rebound(&self, age: f32, wind: f32, recover: f32, lands: f32) -> Option<f32> {
-        if !self.bounces() || age <= self.met { return None; }
+        let left = self.rebound_left(age, wind, recover)?;
         let met = if self.met < wind { self.met / wind * lands }
             else { lands + (self.met - wind) / recover * (1. - lands) };
-        let left = 1. - ((age - self.met) / (wind + recover - self.met).larger(0.1)).clamp(0., 1.);
         Some(met * left.raised(3))
     }
 }

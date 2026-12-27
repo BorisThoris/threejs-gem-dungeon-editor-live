@@ -559,6 +559,27 @@ fn the_full_turn_can_meet_a_crate_behind_the_player() {
 }
 
 #[test]
+fn the_shoulders_recover_when_the_wall_catches_a_heavy_return_cut() {
+    use gem_core::wield::Hand;
+    for weapon in [Weapon::Greatsword, Weapon::Maul] {
+        for hand in Hand::ALL {
+            let mut w = before_link(weapon, 2, hand);
+            w.lab_stand(2.85, 6.);
+            linked_cut(&mut w, hand, 0., 2);
+            let p = &w.player;
+            assert!(p.swing.bounces(), "{weapon:?} {hand:?}: stone catches the edge: {:?}", p.swing);
+            let (wind, recover) = p.swing_times();
+            let at = p.swing_heading(p.swing.met);
+            assert!(at.abs() > 0.025, "{weapon:?} {hand:?}: the shoulders had started turning: {at}");
+            let part = p.swing.met + (wind + recover - p.swing.met) * 0.5;
+            let pulled = p.swing_heading(part);
+            assert!(pulled.abs() < at.abs() * 0.45 && pulled.signum() == at.signum(),
+                "{weapon:?} {hand:?}: turn at contact {at}, halfway home {pulled}");
+        }
+    }
+}
+
+#[test]
 fn the_spin_pivots_and_steps_through_a_mirrored_arc() {
     use gem_core::wield::Hand;
     use std::f32::consts::TAU;
