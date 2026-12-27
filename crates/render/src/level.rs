@@ -500,7 +500,7 @@ impl Level {
             let deep = f.bottomless(id(x, y));
             let excavated = f.excavated(id(x, y));
             if deep || f.floor_hole(id(x, y)) {} else if excavated {
-                crate::caves::bore_floor((x, y), f.bed(id(x, y)), &mut self.slabs, &mut self.pages);
+                crate::caves::bore_floor(f, (x, y), f.bed(id(x, y)), &mut self.slabs, &mut self.pages);
             } else if let Some(s) = steps { Self::flight(&mut self.slabs, s, (fx, fy), g, two, mix); }
             else if wet {
                 let bed = f.bed(id(x, y));

@@ -327,7 +327,7 @@ fn ready_shield(world: &mut gem_core::World, left: bool) {
 ///     pair SEED (on a real first floor from here on, beside the two who talk) | line N (until somebody is in the middle of the Nth line from now, for 90 s at most)
 ///     goods gem|key|charges|NUMBER X Y H (a loose thing let go that high over the floor; a number is that item)
 ///     belt ITEM... (put these items in the belt) | slot N (use the numbered belt slot through play) | hearts N
-///     breaks (open the real generated floor in a linked run) | bore X Y (excavate the next depth of a shaft)
+///     breaks (open the real generated floor in a linked run) | bore X Y (excavate the next depth of a shaft) | bore-point X Y DEPTH (cut its exposed rock at this point)
 ///     raise X Y H (that tile of ground is so high: to look down from) | rots X Y SHARE (the roof there bears that share of what it did) | leans X Y BY (it falls to the east, so much a tile)
 ///     moor X Y A (a boulder that falls upwards, on two chains) | unchain N | piece Boulder X Y H (any figure, as a piece let go of there) | seam X Y N A (an ore, by its number) | star X Y (one comes down there) | hour H (so late, and it goes on)
 ///     friend Robber X Y TOX TOY [Axe] (somebody else who goes down, there and looking there, with that in hand) | bid N walk X Y S | bid N run X Y S | bid N look X Y | bid N lay WEAPON | bid N charge|guard SECONDS | bid N hit|kick|lamp|still|falls|rises|plates|drink|use|shield-left|shield-right (what the Nth of them does; the first is 1)
@@ -543,6 +543,11 @@ fn lab(s: &mut Studio, dir: &str, text: &str) {
                 assert!(world.breaks(), "enable breaks before digging a bore");
                 let open = world.lab_open_ground(tile);
                 println!("bore at {},{}: ground {}, open {open}", n(1), n(2), world.floor.bed(tile));
+            }
+            "bore-point" => {
+                let (x, y) = (n(1), n(2));
+                assert_eq!(world.lab_bore_point(x, y, n(3)), None);
+                println!("bore point at {x},{y}: ground {}", world.floor.bare_at(x, y));
             }
             "sink" => world.lab_pit(n(1) as i32, n(2) as i32, n(3) as i32, n(4) as i32, n(5)),
             "gas" => world.lab_gas(stuff(1), n(2), n(3), n(4), if w.len() > 5 { n(5) } else { 1. }),

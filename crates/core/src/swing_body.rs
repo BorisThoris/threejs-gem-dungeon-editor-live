@@ -14,14 +14,17 @@ impl Player {
 
     fn swing_side(&self) -> f32 { if self.weapon_hand() == Hand::Left { -1. } else { 1. } }
 
+    /// Where the swing is drawn, given the time since the last step. Hold the pose on contact.
+    pub fn swing_view_age(&self, since: f32) -> f32 {
+        let age = self.act_t;
+        if self.swing.hold > 0. { return age; }
+        let at = (age + since - crate::tuning::DT).clamp(0., age);
+        if self.swing.met > 0. && self.swing.met <= age { at.larger(self.swing.met) } else { at }
+    }
+
     /// The rendered heading between simulation ticks, holding at the beat of contact.
     pub fn swing_view_heading(&self, alpha: f32) -> f32 {
-        let age = self.act_t;
-        let t = if self.swing.hold > 0. { age } else {
-            let at = (age + alpha * crate::tuning::DT - crate::tuning::DT).clamp(0., age);
-            if self.swing.met > 0. && self.swing.met <= age { at.larger(self.swing.met) } else { at }
-        };
-        self.swing_heading(t)
+        self.swing_heading(self.swing_view_age(alpha * crate::tuning::DT))
     }
 
     /// The heading of the body relative to the aim at this beat. The hand still
@@ -48,8 +51,11 @@ impl Player {
             _ => return 0.,
         };
         let windup = smooth(0., 0.24, before) * (1. - smooth(0.25, 0.43, before));
-        let release = smooth(0.28, 0.58, before) * (1. - smooth(0.62, 1., phase));
-        side * swing * (release - 0.55 * windup)
+        let release = smooth(0.28, 0.58, before) * (1. - smooth(0.62, 1., before));
+        // The hands pull away first. The heavier shoulders follow them off the stopped edge.
+        let (wind, recover) = self.swing_times();
+        let held = self.swing.rebound_left(t, wind, recover).map_or(1., |left| left * left);
+        side * swing * (release - 0.55 * windup) * held
     }
 
     /// A step into the release measured forward and across the planted feet.

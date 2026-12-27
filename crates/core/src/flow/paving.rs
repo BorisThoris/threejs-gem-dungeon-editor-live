@@ -2,21 +2,21 @@
 
 use gem_matter::same::Alike;
 use super::*;
-use crate::paving::{CHIP_DEPTH, TILE};
+use crate::paving::{YARD_CUT_DEPTH, TILE};
 use gem_matter::GRAIN;
 
 const WIDTH: i32 = TILE / CELLS;
 const COLUMNS: usize = (WIDTH * WIDTH) as usize;
 const SHARE: f32 = CELLS as f32 / COLUMNS as f32;
 
-struct Bed { base: f32, columns: [i32; COLUMNS], counts: [u8; CHIP_DEPTH as usize + 1] }
+struct Bed { base: f32, columns: [i32; COLUMNS], counts: [u8; YARD_CUT_DEPTH as usize + 1] }
 
 impl Bed {
     fn at(f: &Floor, p: &Pools, at: u32) -> Self {
         let (cx, cy) = (at as i32 % p.w, at as i32 / p.w);
         let (x, y) = p.spot(at);
         let i = p.tile_of(at);
-        let mut bed = Self { base: f.ground_in(i, x.fract(), y.fract()), columns: [0; COLUMNS], counts: [0; CHIP_DEPTH as usize + 1] };
+        let mut bed = Self { base: f.ground_in(i, x.fract(), y.fract()), columns: [0; COLUMNS], counts: [0; YARD_CUT_DEPTH as usize + 1] };
         let (u, v) = (cx * WIDTH, cy * WIDTH);
         let cuts = f.walls.paving_cut(i, false);
         let start = cuts.partition_point(|g| g[0] < u);
@@ -151,7 +151,7 @@ impl World {
 #[test]
 fn a_shallow_pool_cannot_cross_between_misaligned_cuts() {
     let bed = |col| {
-        let mut b = Bed { base: 0., columns: [0; COLUMNS], counts: [0; CHIP_DEPTH as usize + 1] };
+        let mut b = Bed { base: 0., columns: [0; COLUMNS], counts: [0; YARD_CUT_DEPTH as usize + 1] };
         b.columns[col] = 1;
         b.counts[0] = COLUMNS as u8 - 1;
         b.counts[1] = 1;

@@ -138,7 +138,10 @@ impl Floor {
             .filter(|j| self.tiles[*j] == Tile::Water).map(|j| self.ground[j] - SUNK).reduce(Alike::larger);
         // What runs in the ground there sweats out of it.
         let sweats = (self.nature.at(x as f32 + 0.5, y as f32 + 0.5, Bent::Wet) - SWEATS).larger(0.) / (1. - SWEATS);
-        let mut mass = if side < ROOF { Mass::new(self, low as f32 / l, (low + high) as f32 / l) } else { Mass::ground(self, lies) };
+        let pockets = side == GROUND && self.bore_has_pockets(i);
+        let mut mass = if side < ROOF { Mass::new(self, low as f32 / l, (low + high) as f32 / l) }
+            else if pockets { Mass::new(self, lies[0] - 1., lies[0]) }
+            else { Mass::ground(self, lies) };
         (0..high * LUMPS).map(|k| {
             let (i, j) = (k % LUMPS, k / LUMPS);
             let up = (low + j) as f32 + 0.5;
@@ -149,7 +152,8 @@ impl Floor {
             let half = 0.5 / l;
             let inside = 0.5 / CELLS as f32;
             let mut b = if side == GROUND {
-                mass.exposed(u, v, z)
+                let rock = if pockets { self.bore_bed(a + half, b + half).unwrap_or(z) } else { z };
+                mass.exposed(u, v, rock)
             } else {
                 let p = match side {
                     0 => [a + inside, b + half, z], 1 => [a + half, b + inside, z],

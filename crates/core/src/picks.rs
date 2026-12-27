@@ -147,7 +147,13 @@ impl World {
     pub(crate) fn floor_impact_stuff(&self, x: f32, y: f32, underfoot: Stuff) -> Stuff {
         if self.pools.at(x, y).is_some_and(|(s, _)| gem_matter::bank::rests(s).is_some()) { return underfoot; }
         let at = self.floor.idx(x, y);
-        self.floor.lining_at(at).or_else(|| self.soil_bed(at)).or_else(|| self.floor.flag_under(x, y)).unwrap_or(underfoot)
+        if self.floor.excavated(at) {
+            let z = self.floor.bare_at(x, y);
+            let sample = ((z * crate::tuning::lie::CELLS as f32).ceil() - 0.5) / crate::tuning::lie::CELLS as f32;
+            return self.floor.rock_at(x, y, sample);
+        }
+        self.floor.lining_at(at).or_else(|| self.soil_bed(at)).or_else(|| self.floor.flag_under(x, y))
+            .or_else(|| self.floor.yard_cut_material(x, y, at)).unwrap_or(underfoot)
     }
     /// The floor thins where a blow has met material that it can break.
     pub(crate) fn floor_hewn(&mut self, x: f32, y: f32, damage: i32) -> bool {
@@ -164,12 +170,17 @@ impl World {
         self.struck_stuff(of, x, y, 0.03, damage);
         let force = damage as f32 * work / (crate::masonry::stands(of) * DEEP);
         let by = force.smaller(AT_MOST);
-        let laid = !self.floor.heaps.on(at) && self.floor.flag_under(x, y) == Some(of);
-        if laid && self.floor.yard_paving(at) {
+        let loose = self.floor.heaps.on(at);
+        let laid = !loose && self.floor.flag_under(x, y) == Some(of);
+        if !loose && self.floor.yard_paving(at) && self.floor.yard_cut_through(x, y, at) {
+            if !self.yard_backing_hewn(x, y, by) { self.say("The cut needs a wider opening."); }
+        } else if laid && self.floor.yard_paving(at) {
             // In the yard the flag takes the blow. There is no exposed soil at this height.
             if self.paving_hewn(x, y, false, of, force, self.player.face) { self.sim.dirty = true; }
         } else {
-            let why = self.floor_bitten(at, by, Default::default());
+            let why = if !loose && self.floor.excavated(at) && self.digs() > 0. && !self.sim.nobody {
+                self.bore_point_bitten(at, x, y, by)
+            } else { self.floor_bitten(at, by, Default::default()) };
             // The exposed flag and the material below it both take the blow.
             let chipped = laid && self.paving_hewn(x, y, false, of, force, self.player.face);
             if let Some(why) = why.filter(|_| !chipped) {

@@ -199,12 +199,6 @@ fn middle(f: Figure) -> f32 {
     })
 }
 
-/// How far on its way a blow is that the rules have brought to `t`, so long after their last step: between two steps it goes on, and is drawn
-/// where everybody else is, up to one step behind.
-fn between(t: f32, since: f32) -> f32 { (t + since - DT).clamp(0., t) }
-/// The same of the player's. A blade that sticks is drawn where it sticks: one step before that it is still a third of its way off.
-fn goes(p: &gem_core::Player, since: f32) -> f32 { if p.swing.hold > 0. { p.act_t } else { let t = between(p.act_t, since); if p.swing.met > 0. && p.swing.met <= p.act_t { t.max(p.swing.met) } else { t } } }
-
 /// Changes with every place on it that takes fire or has burnt bare, and leaves the lowest eight bits to others.
 fn alight(g: &Gear, w: Weapon) -> u32 { if g.blaze.on == w { (g.blaze.bare(w) as u32) << 8 | (g.blaze.lit as u32) << 20 } else { 0 } }
 pub(crate) fn staff_head(p: &gem_core::Player) -> Option<Figure> {
@@ -421,7 +415,7 @@ impl Hands {
         let pull = |tight| { let n = smooth(tight); V(-0.50 * n, 0., -0.14 * n) };
         let main_tight = self.tight[draw_hand.index()];
         let main_tight = if weapon.needs_both_hands() { main_tight.max(self.tight[draw_hand.other().index()]) } else { main_tight };
-        let act_t = goes(p, time - w.time);
+        let act_t = p.swing_view_age(time - w.time);
         if p.act == Act::Attack && weapon == p.weapon { self.since = time - act_t.min(time); }
 
         // The hands trail behind the eyes, and roll with the feet. In pixels, then in units at arm's length.
@@ -506,9 +500,18 @@ impl Hands {
         let kicked = if kicking { smooth(act_t / plant) * (1. - smooth((act_t - plant) / (kick::LASTS - plant))) } else { 0. };
         // The arm goes out of its way to what the blow is meant for, as the rules have it, and comes back; what stops it throws it back.
         let goes = if gun || crossbow || t >= whole { 0. } else if t < wind { smooth(t / wind) } else { 1. - smooth(((t - wind) / recover * 7. / 4. - 1.).clamp(0., 1.)) };
-        let leaving = smooth((t / (wind * 0.67).max(0.05)).clamp(0., 1.));
-        let returning = smooth(((t - wind - recover * 0.65) / (recover * 0.35).max(0.05)).clamp(0., 1.));
-        let settled = 1. - leaving * (1. - returning);
+        let away_from_ready = |age: f32| {
+            let leaving = smooth((age / (wind * 0.67).max(0.05)).clamp(0., 1.));
+            let returning = smooth(((age - wind - recover * 0.65) / (recover * 0.35).max(0.05)).clamp(0., 1.));
+            leaving * (1. - returning)
+        };
+        let mut settled = 1. - away_from_ready(t);
+        if p.act == Act::Attack && weapon == p.weapon && matches!(weapon, Weapon::Greatsword | Weapon::Maul)
+            && let Some(left) = p.swing.rebound_left(t, wind, recover)
+        {
+            // The grip comes back to the shoulder as soon as the edge recoils.
+            settled = 1. - away_from_ready(p.swing.met) * left.powi(2);
+        }
         let turn = draw_turn + settled * (sway.0 * 0.003 + gait * step.sin() * 0.017) - side * jolt * 0.14;
         // Long barrels settle toward the firing side when the other hand brings up a light.
         let (rest_low, rest_side, rest_tilt) = if gun && long_grip { (0.18, 0.19, 0.10) }
@@ -768,11 +771,12 @@ mod tests {
         for i in 0..200 {
             owed += 1. / 144.;
             while owed >= DT { owed -= DT; t += DT; }
-            let now = between(t, owed);
+            let now = gem_core::Player { act_t: t, ..Default::default() }.swing_view_age(owed);
             if i > 4 { assert!((now - was - 1. / 144.).abs() < 1e-4, "{was} to {now}"); }
             was = now;
         }
-        assert_eq!((between(0.2, DT), between(0., 0.)), (0.2, 0.));
+        assert_eq!(gem_core::Player { act_t: 0.2, ..Default::default() }.swing_view_age(DT), 0.2);
+        assert_eq!(gem_core::Player::default().swing_view_age(0.), 0.);
     }
     /// Where a blade is drawn is where the rules have it: as large, and in the very moment in which it meets somebody.
     #[test]
@@ -781,12 +785,12 @@ mod tests {
         let fit = Fit::of(Figure::ArmSword, (1., up));
         assert!((fit.scale - gem_core::tuning::contact::SEEN).abs() < 1e-3 && fit.by.0.abs() < 1e-3 && fit.by.1.abs() < 1e-3);
         let mut p = gem_core::Player { act_t: 0.13, ..Default::default() };
-        assert!(goes(&p, 0.) < 0.13);
+        assert!(p.swing_view_age(0.) < 0.13);
         p.swing.hold = 0.05;
-        assert_eq!(goes(&p, 0.), 0.13);
+        assert_eq!(p.swing_view_age(0.), 0.13);
         // And it goes on from there.
         (p.swing.hold, p.swing.met, p.act_t) = (0., 0.13, 0.14);
-        assert_eq!(goes(&p, 0.), 0.13);
+        assert_eq!(p.swing_view_age(0.), 0.13);
     }
     /// The card is only sent what is newer than what it has.
     #[test]

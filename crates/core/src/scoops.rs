@@ -3,7 +3,7 @@
 use crate::land::Soil;
 use crate::map::{SOLID, Tile};
 use crate::state::World;
-use crate::tuning::{heaps::{HIGH, UNITS}, lie, wet::CELLS};
+use crate::tuning::{heaps::{HEAPS_MAX, HIGH, UNITS}, lie, wet::CELLS};
 use gem_matter::bank::{crumbles, rests};
 use gem_matter::breaks::Breaks;
 use gem_matter::same::Alike;
@@ -124,8 +124,7 @@ impl World {
     /// What came out of this thickness, in tiles of cut. Full layers are quantized once,
     /// so the last fraction cannot strand the cut just above the next bed.
     fn cut_spoil(&mut self, bed: Stuff, cut: f32, spare: &[u32], spread: bool) -> Result<f32, &'static str> {
-        if bed.bears().breaks == Breaks::Rings { return Err("The point rings on the bed below."); }
-        let Some(stuff) = crumbles(bed) else { return Err("The ground holds against the blow."); };
+        let stuff = spoil_of(bed)?;
         let cells = (CELLS * CELLS) as f32;
         let want = crate::sands::whole(cut * cells / HIGH);
         if want == 0. { return Ok(cut); }
@@ -135,18 +134,79 @@ impl World {
         Ok(if much == want { cut } else { much * HIGH / cells })
     }
 
+    /// Reserve room for every material in a mixed slice before removing it. The cut is still
+    /// level, so leaving one of its columns in place would invent air there.
+    fn mixed_bore_spoil(&mut self, beds: [Option<Stuff>; BORE_COLUMNS], cut: f32, spare: &[u32]) -> Result<f32, &'static str> {
+        const BLOCKED: &str = "There is nowhere for the mixed spoil to go.";
+        let units = (cut * BORE_COLUMNS as f32 * UNITS / HIGH).floor() as usize;
+        let mut wanted = [0; Stuff::ALL.len()];
+        for (i, bed) in beds.into_iter().enumerate() {
+            let Some(bed) = bed else { continue };
+            let spoil = spoil_of(bed)?;
+            wanted[spoil as usize] += units / BORE_COLUMNS + (i < units % BORE_COLUMNS) as usize;
+        }
+        let mut room: Vec<_> = spare.iter().filter_map(|&at| {
+            let cell = self.pools.place(at).map(|i| self.pools.cells[i]);
+            // Liquid underneath can react with newly deposited spoil. Reserve dry cells only.
+            if cell.is_some_and(|c| c.under.is_some() || rests(c.stuff).is_none()) { return None; }
+            let occupied = cell.map_or(0., |c| c.deep + c.on);
+            let free = self.heap_room(at) - occupied;
+            (free > 0.).then_some((at, cell.map(|c| c.stuff), free))
+        }).collect();
+        let mut empty = HEAPS_MAX - (self.pools.cells.len() - self.pools.runs);
+        let mut deposits = Vec::new();
+        for stuff in Stuff::ALL {
+            let mut left = wanted[stuff as usize] as f32 / UNITS;
+            for already_here in [true, false] {
+                for (at, of, free) in &mut room {
+                    if left <= 0. { break; }
+                    if already_here && *of != Some(stuff) || !already_here && (of.is_some() || empty == 0) { continue; }
+                    let much = left.smaller(*free);
+                    if much <= 0. || !already_here && much < 1e-4 { continue; }
+                    // Each cell holds only one of the dry spoil materials in this transaction.
+                    if !already_here { empty -= 1; }
+                    *of = Some(stuff);
+                    *free -= much;
+                    deposits.push((*at, stuff, much));
+                    left -= much;
+                }
+            }
+            if left > 0. { return Err(BLOCKED); }
+        }
+        for (at, stuff, much) in deposits {
+            let put = self.flow_enter(at, stuff, much);
+            debug_assert_eq!(put, much);
+            self.pools.run.came(stuff, put);
+        }
+        Ok(cut)
+    }
+
     /// A deep cut can cross beds. Loose matter from a lower bed can leave only after the bed above has come out.
-    fn rock_spoil(&mut self, (x, y): (i32, i32), before: f32, target: f32, spare: &[u32], spread: bool) -> Result<f32, &'static str> {
+    fn rock_spoil(&mut self, at: (i32, i32), before: f32, target: f32, spare: &[u32], spread: bool) -> Result<f32, &'static str> {
         let mut top = before;
-        let (x, y) = (x as f32 + 0.5, y as f32 + 0.5);
-        let yard = self.floor.yard_backing(self.floor.idx(x, y));
+        let (x, y) = (at.0 as f32 + 0.5, at.1 as f32 + 0.5);
+        let tile = self.floor.idx(x, y);
+        let yard = self.floor.yard_backing(tile);
+        let mut pockets = [f32::INFINITY; BORE_COLUMNS];
+        for &[u, v, z] in self.floor.walls.bore_pockets(tile) { pockets[(v * lie::CELLS + u) as usize] = z as f32 / BORE_STEPS; }
         while top > target {
             let step = rock_step(top);
-            let bottom = step.larger(target);
+            let bottom = pockets.iter().copied().filter(|&z| z < top).fold(step.larger(target), Alike::larger);
             let z = step + 0.5 / lie::CELLS as f32;
-            let bed = if yard { self.floor.yard_material(x, y, z) } else { self.floor.rock_at(x, y, z) };
             let depth = top - bottom;
-            match self.cut_spoil(bed, depth, spare, spread) {
+            let cut = if spread {
+                let bed = if yard { self.floor.yard_material(x, y, z) } else { self.floor.rock_at(x, y, z) };
+                self.cut_spoil(bed, depth, spare, true)
+            } else {
+                let beds = bore_beds(&self.floor, at, z);
+                if pockets.iter().all(|&z| z >= top) && beds.iter().all(|&bed| bed == beds[0]) {
+                    self.cut_spoil(beds[0], depth, spare, false)
+                } else {
+                    let solid = std::array::from_fn(|i| (pockets[i] >= top).then_some(beds[i]));
+                    self.mixed_bore_spoil(solid, depth, spare)
+                }
+            };
+            match cut {
                 Ok(dug) if dug == depth => top = bottom,
                 Ok(dug) => return Ok(top - dug),
                 Err(why) if top == before => return Err(why),
@@ -167,7 +227,45 @@ impl World {
         let after = self.rock_spoil(at, before, target, &spare, false)?;
         if after < before {
             self.floor.sink(tile, before - after);
+            if !self.floor.walls.bore_pockets(tile).is_empty() {
+                let remaining = self.floor.walls.bore_pockets(tile).iter().copied().filter(|p| (p[2] as f32 / BORE_STEPS) < after).collect();
+                self.floor.walls.bore_keeps(tile, remaining);
+            }
             self.floor.tall = true;
+            self.sim.dirty = true;
+            self.mounds_lie();
+        }
+        Ok(())
+    }
+
+    /// Deepen just the surveyed column hit by the point, up to the open room's roof.
+    pub(crate) fn bore_column(&mut self, tile: usize, x: f32, y: f32, target: f32) -> Result<(), &'static str> {
+        let cell = |p: f32| (p.fract() * lie::CELLS as f32).floor() as i32;
+        let (u, v) = (cell(x), cell(y));
+        let k = (v * lie::CELLS + u) as usize;
+        let before = self.floor.bore_bed(x, y).unwrap_or_else(|| self.floor.bed(tile));
+        let spare = self.spoil_cells(tile);
+        let mut top = before;
+        while top > target {
+            let step = rock_step(top);
+            let bottom = step.larger(target);
+            let mut beds = [None; BORE_COLUMNS];
+            beds[k] = Some(self.floor.rock_at(x, y, step + 0.5 / lie::CELLS as f32));
+            match self.mixed_bore_spoil(beds, top - bottom, &spare) {
+                Ok(_) => top = bottom,
+                Err(why) if top == before => return Err(why),
+                Err(_) => break,
+            }
+        }
+        if top < before {
+            let cut = [u, v, (top * BORE_STEPS).round() as i32];
+            let mut cuts = self.floor.walls.bore_pockets(tile).to_vec();
+            match cuts.binary_search_by_key(&(u, v), |p| (p[0], p[1])) {
+                Ok(i) => cuts[i] = cut,
+                Err(i) => cuts.insert(i, cut),
+            }
+            self.floor.walls.bore_keeps(tile, cuts);
+            self.flow_wake_paving(tile as i32 % self.floor.w, tile as i32 / self.floor.w);
             self.sim.dirty = true;
             self.mounds_lie();
         }
@@ -192,12 +290,65 @@ impl World {
     }
 }
 
+fn spoil_of(bed: Stuff) -> Result<Stuff, &'static str> {
+    if bed.bears().breaks == Breaks::Rings { return Err("The point rings on the bed below."); }
+    crumbles(bed).ok_or("The ground holds against the blow.")
+}
+
+const BORE_COLUMNS: usize = (lie::CELLS * lie::CELLS) as usize;
+fn bore_beds(f: &crate::map::Floor, (x, y): (i32, i32), z: f32) -> [Stuff; BORE_COLUMNS] {
+    let n = lie::CELLS as usize;
+    std::array::from_fn(|i| {
+        let at = |tile: i32, cell: usize| tile as f32 + (cell as f32 + 0.5) / n as f32;
+        f.rock_at(at(x, i % n), at(y, i / n), z)
+    })
+}
+
 /// Lower edge of the geological cell directly under this height, including at a cell boundary.
 fn rock_step(top: f32) -> f32 { ((top * lie::CELLS as f32).ceil() - 1.) / lie::CELLS as f32 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_bore_keeps_each_material_in_a_mixed_slice() {
+        let mut w = World::above(crate::land::LAND, crate::Delver::ALL[0]);
+        let height = 1. / lie::CELLS as f32;
+        let (at, top, much) = (0..w.floor.tiles.len()).find_map(|i| {
+            let f = &w.floor;
+            if f.soil[i] != Soil::Rock || !f.slopes(i) || f.flags[i] & SOLID != 0 || f.deck_over(i).is_some()
+                || w.spoil_cells(i).iter().filter(|&&c| w.pools.place(c).is_none() && w.heap_room(c) >= height * BORE_COLUMNS as f32).count() < 3 { return None; }
+            let tile = (i as i32 % f.w, i as i32 / f.w);
+            let top = rock_step(f.bed(i));
+            (0..32).find_map(|n| {
+                let top = top - n as f32 * height;
+                let mut much = [0; Stuff::ALL.len()];
+                for bed in bore_beds(f, tile, top - height / 2.) { much[spoil_of(bed).ok()? as usize] += 1; }
+                (much.iter().filter(|&&n| n > 0).count() == 2).then_some((i, top, much))
+            })
+        }).expect("a generated hard-rock tile spanning two different deposits");
+        w.floor.sink(at, w.floor.bed(at) - top);
+        let materials: Vec<_> = Stuff::ALL.into_iter().zip(much).filter(|(_, n)| *n > 0).collect();
+        let count = |w: &World, stuff| w.pools.cells.iter().filter(|c| c.stuff == stuff).map(|c| c.deep).sum::<f32>();
+        let before: Vec<_> = materials.iter().map(|(stuff, _)| count(&w, *stuff)).collect();
+        let mut blocked = w.clone();
+        for cell in blocked.spoil_cells(at) {
+            let fill = blocked.heap_room(cell);
+            blocked.pools.put(cell, materials[0].0, fill * 0.125);
+        }
+        let stock = count(&blocked, materials[0].0);
+        assert!(blocked.bore_rock(at, top - height).is_err());
+        assert_eq!(blocked.floor.bed(at), top);
+        assert_eq!(count(&blocked, materials[0].0), stock, "a failed reservation releases neither half");
+
+        w.bore_rock(at, top - height).expect("both materials have room");
+        assert_eq!(w.floor.bed(at), top - height);
+        let saved = World::resume(&w.save_exact()).expect("the excavated slice saves");
+        for ((stuff, columns), before) in materials.into_iter().zip(before) {
+            assert_eq!(count(&saved, stuff) - before, columns as f32 * height / HIGH);
+        }
+    }
 
     #[test]
     fn a_cut_through_two_beds_leaves_spoil_from_each() {
@@ -218,7 +369,9 @@ mod tests {
                 let start = edge + half;
                 if start > top { return None; }
                 let (a, b) = (crumbles(of(start))?, crumbles(of(edge - half))?);
-                (a != b).then_some((i, start, (a, half), (b, half)))
+                // This case isolates the vertical boundary. The mixed-slice test covers a lateral one.
+                let uniform = |z, spoil| bore_beds(f, (x, y), z).into_iter().all(|bed| crumbles(bed) == Some(spoil));
+                (a != b && uniform(start, a) && uniform(edge - half, b)).then_some((i, start, (a, half), (b, half)))
             })
         }).expect("generated rock with a bed boundary");
         // Start in an existing pit. The strata at its bottom still come from the original seed.

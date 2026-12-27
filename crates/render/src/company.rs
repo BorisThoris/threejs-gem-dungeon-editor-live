@@ -61,7 +61,7 @@ impl Company {
         let one = &mut self.all[k];
         one.used = true;
         one.arrival += s.dt;
-        one.walk((x, y), p, s.dt);
+        one.walk((x, y), p, s.dt, alpha);
         let held = std::mem::take(&mut one.held);
         if !own && !s.still && matches!(p.act, Act::Idle | Act::Walk | Act::Run)
             && p.using.is_none() && !p.climbing() && !p.motion.swim
@@ -359,7 +359,7 @@ fn tip(g: &Grip, face: f32) -> V { gem_matter::yaw(face).go(g.at + g.turn.2 * 0.
 
 impl One {
     /// Legs go by the ground they cover, so no foot slides; the rest eases from what it was to what it is to be.
-    fn walk(&mut self, at: (f32, f32), p: &Player, dt: f32) {
+    fn walk(&mut self, at: (f32, f32), p: &Player, dt: f32, alpha: f32) {
         let went = (at.0 - self.at.0).hypot(at.1 - self.at.1);
         self.at = at;
         // Whoever was set down somewhere else did not walk there.
@@ -381,7 +381,7 @@ impl One {
         (self.now.limp, self.now.arm) = (p.wounds.of(Ail::Leg), p.wounds.of(Ail::Arm));
         self.since += dt;
         if self.weapon != p.weapon { (self.weapon, self.since) = (p.weapon, 99.); }
-        if p.act == Act::Attack { self.since = p.act_t; }
+        if p.act == Act::Attack { self.since = p.swing_view_age(alpha * gem_core::tuning::DT); }
         self.now.gun = p.gear.info(p.weapon).balls > 0;
         (self.now.does, self.now.u) = seen::does(p, self.since);
         self.now.lamp_right = p.lamp_hand() == Hand::Right;

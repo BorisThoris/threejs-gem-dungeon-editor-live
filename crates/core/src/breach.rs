@@ -413,18 +413,36 @@ impl World {
         self.cut_bore(tile, by, mouth).err()
     }
 
-    fn cut_bore(&mut self, tile: usize, by: f32, mouth: Mouth) -> Result<bool, &'static str> {
+    /// The point can get one surveyed step ahead of the surrounding bed. A deeper stroke
+    /// then clears the apron it would otherwise be blocked by.
+    pub(crate) fn bore_point_bitten(&mut self, tile: usize, x: f32, y: f32, by: f32) -> Option<&'static str> {
+        if by <= 0. || self.floor.floor_hole(tile) { return None; }
+        let Some(mouth) = self.shaft_below(tile) else { return Some("The rock holds against the blow."); };
+        let (_, sill) = self.bore_cap(mouth);
+        let bed = self.floor.bed(tile);
+        let from = self.floor.bore_bed_in(tile, x, y).unwrap_or(bed);
+        let limit = (bed - 1. / CELLS as f32).larger(sill);
+        let target = ((from - by).larger(limit) * BORE_STEPS).ceil() / BORE_STEPS;
+        if target >= from { return self.cut_bore(tile, by, mouth).err(); }
+        self.bore_column(tile, x, y, target).err()
+    }
+
+    fn bore_cap(&self, mouth: Mouth) -> (f32, f32) {
         let a = self.links().lie(self.floor.place);
         let b = self.links().lie(mouth.place);
         let offset = (b.nought - a.nought) as f32 / CELLS as f32;
         let lower = self.shaft_floor(mouth.place).expect("the surveyed room is awake");
         let (x, y) = mouth.at;
         let cap = lower.roof_pieces(x, y).iter().fold(mouth.roof, |z, p| z.larger(p.to[2]));
-        let sill = ((cap + offset) * BORE_STEPS).ceil() / BORE_STEPS;
+        (cap, ((cap + offset) * BORE_STEPS).ceil() / BORE_STEPS)
+    }
+
+    fn cut_bore(&mut self, tile: usize, by: f32, mouth: Mouth) -> Result<bool, &'static str> {
+        let (cap, sill) = self.bore_cap(mouth);
         let target = ((self.floor.bed(tile) - by) * BORE_STEPS).ceil() / BORE_STEPS;
         self.bore_rock(tile, target.larger(sill))?;
         if self.floor.bed(tile) > sill { return Ok(false); }
-        let at = (cap * CELLS as f32).floor() as i32 + b.nought;
+        let at = (cap * CELLS as f32).floor() as i32 + self.links().lie(mouth.place).nought;
         self.link_shaft(tile, mouth, at, false, cap > mouth.roof);
         Ok(true)
     }
@@ -522,6 +540,39 @@ impl World {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_pick_cuts_one_rock_column_and_later_excavation_counts_its_spoil_once() {
+        let mut w = World::new(0, crate::Delver::ALL[0]).with_breaks();
+        let tile = w.lab_bore_site().expect("a paved tile above a deeper chamber");
+        assert!(!w.lab_open_ground(tile) && w.floor.excavated(tile));
+        let (x, y) = ((tile % w.floor.w as usize) as f32 + 0.375, (tile / w.floor.w as usize) as f32 + 0.375);
+        let top = w.floor.bed(tile);
+        let stock = |w: &World| Stuff::ALL.iter().filter(|&&of| gem_matter::bank::rests(of).is_some())
+            .map(|&of| w.pools.owed(of) as f64).sum::<f64>();
+        let before = stock(&w);
+        w.lab_stand(x + 0.6, y);
+        w.lab_pick();
+        w.sim.pitch = -1.;
+        assert!(w.floor_hewn(x, y, 4));
+        let local = w.floor.bore_bed(x, y).expect("the point has cut the bed");
+        assert!(local < top);
+        assert_eq!(w.floor.bed(tile), top);
+        assert_eq!(w.floor.bare_at(x + 0.25, y), top);
+        let at = [x, y, (local + top) * 0.5];
+        assert!(w.floor.stands_at(at).is_none());
+        assert!(w.floor.stands_at([x + 0.25, y, at[2]]).is_some());
+        assert!(w.floor.stands_in([x - 0.02, y - 0.02, at[2]], [x + 0.02, y + 0.02, at[2] + 0.01], true).pieces.is_empty());
+        assert!((stock(&w) - before - (top - local) as f64).abs() <= 1e-5);
+        let mut saved = World::resume(&w.save_exact()).expect("the local cut saves");
+        assert_eq!(saved.floor.bore_bed(x, y), Some(local));
+        assert_eq!(stock(&saved), stock(&w));
+        saved.bore_rock(tile, local).expect("the next cut can take the rest of the bed");
+        assert_eq!(saved.floor.bore_bed(x, y), None);
+        assert_eq!(saved.floor.bed(tile), local);
+        let area = crate::tuning::wet::CELLS.pow(2) as f64 / crate::tuning::heaps::HIGH as f64;
+        assert!((stock(&saved) - before - area * (top - local) as f64).abs() <= 1e-4);
+    }
 
     #[test]
     fn a_shaft_reaches_a_room_two_levels_down_through_country_rock() {
