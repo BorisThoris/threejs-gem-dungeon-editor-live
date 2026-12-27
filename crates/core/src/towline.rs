@@ -126,14 +126,19 @@ impl World {
     }
 
     pub(crate) fn towline_label(&self, t: &Thing) -> (&'static str, bool) {
-        let line = if self.shore_towline().is_none() {
-            "The towline is cut loose. Take the dry path."
+        if self.shore_towline().is_none() {
+            ("The towline is cut loose. Take the dry path.", false)
         } else if t.n == START {
-            "Jump in beside the towline. Swim to the cave bank."
+            ("Read how to swim to the cave bank", true)
         } else {
-            "Jump in beside the towline. Swim to the old shore."
-        };
-        (line, false)
+            ("Read how to swim to the old shore", true)
+        }
+    }
+
+    pub(crate) fn read_towline(&mut self, t: &Thing) {
+        if t.gone || !is_anchor(t) || !self.towline_label(t).1 { return; }
+        let bank = if t.n == START { "the cave bank" } else { "the old shore" };
+        self.say(format!("Wade to the edge of the shallows. Jump forward beside the cord and swim along it to {bank}."));
     }
 
     pub(crate) fn reaches_towline(&self, p: &crate::state::Player) -> bool {
