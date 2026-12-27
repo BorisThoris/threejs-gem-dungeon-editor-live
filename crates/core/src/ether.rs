@@ -826,11 +826,23 @@ impl World {
     /// Whether something at this height cannot be here: a wall, a shut door, or furniture it is not above.
     #[inline]
     pub(crate) fn shut(&self, x: f32, y: f32, h: f32) -> bool { let i = self.floor.idx(x, y); let f = self.floor.flags[i]; !self.floor.tiles[i].open() || f & OPAQUE != 0 || f & SOLID != 0 && h < 0.8 }
-    /// The nearest place to here on the way to the player that is not inside anything.
+    /// The nearest open place on the side from which it was struck.
     pub(crate) fn within(&self, x: f32, y: f32) -> (f32, f32) {
-        let (dx, dy) = (self.player.x - x, self.player.y - y);
+        let toward = if self.sim.nobody {
+            if !self.shut(x, y, 0.) { return (x, y); }
+            // On an empty floor the placeholder player stands inside the outer wall.
+            let (a, b) = (x.floor(), y.floor());
+            if let Some(near) = (-1..=1).flat_map(|j| (-1..=1).map(move |i| {
+                let (u, v) = (a + i as f32, b + j as f32);
+                (x.clamp(u + 0.02, u + 0.98), y.clamp(v + 0.02, v + 0.98))
+            })).filter(|&(u, v)| !self.shut(u, v, 0.))
+                .min_by(|p, q| (p.0 - x).hypotenuse(p.1 - y).against(&(q.0 - x).hypotenuse(q.1 - y)))
+            { return near; }
+            self.floor.start
+        } else { (self.player.x, self.player.y) };
+        let (dx, dy) = (toward.0 - x, toward.1 - y);
         let n = (dx.hypotenuse(dy) * 4.).ceil().larger(1.);
-        (0..n as i32).map(|k| (x + dx * k as f32 / n, y + dy * k as f32 / n)).find(|p| !self.shut(p.0, p.1, 0.)).unwrap_or((self.player.x, self.player.y))
+        (0..n as i32).map(|k| (x + dx * k as f32 / n, y + dy * k as f32 / n)).find(|p| !self.shut(p.0, p.1, 0.)).unwrap_or(toward)
     }
     /// A body reaches into the walls it stands against; what comes off it may not. `to` is somewhere open.
     pub(crate) fn home(&self, x: f32, y: f32, h: f32, to: (f32, f32)) -> (f32, f32) {

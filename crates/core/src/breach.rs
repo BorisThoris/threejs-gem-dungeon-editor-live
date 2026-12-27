@@ -983,6 +983,147 @@ mod tests {
     }
 
     #[test]
+    fn a_thrown_bomb_drops_a_sandy_roof_in_an_unvisited_room_and_saves_the_fall() {
+        use crate::beds::TILE;
+        use crate::flow::Why;
+        use crate::heights::Go;
+
+        let mut counts = [0; 4];
+        let fixture = [133, 134, 135, 136, 188, 0, 5, 13, 34, 89].into_iter().find_map(|seed| {
+            [2, 1].into_iter().find_map(|depth| {
+                let mut w = World::new(seed, crate::Delver::ALL[0]).with_breaks();
+                if depth == 2 { w.lab_goes(depth); }
+                if !w.below_wakes() { return None; }
+                let from = w.floor.place;
+                let to = PlaceId::of(depth + 1, w.cycle);
+                let here = w.links().lie(from);
+                let below = w.links().lie(to);
+                let walked = w.floor.reachable(false);
+                let lower = w.shaft_floor(to)?;
+                let reached = lower.reachable(false);
+                let mut sites = vec![];
+                for hole in 0..lower.tiles.len() {
+                    let (a, b) = (hole as i32 % lower.w, hole as i32 / lower.w);
+                    if !reached[hole] || !lower.wild(a, b) || lower.door_at[hole] >= 0
+                        || lower.deck_over(hole).is_some() || lower.flags[hole] & SOLID != 0
+                        || crate::picks::shuts(lower, hole) { continue; }
+                    counts[0] += 1;
+                    let world = below.over(a, b);
+                    let (x, y) = here.under(world.0, world.1);
+                    let Some((tile, _)) = w.floor.shaft_lip(x, y) else { continue };
+                    if !walked[tile] || w.floor.flags[tile] & SOLID != 0
+                        || w.floor.things.iter().any(|t| !t.gone && w.floor.idx(t.x, t.y) == tile) { continue; }
+                    let gap = w.floor.bed(tile) - lower.ceil[hole] + (here.nought - below.nought) as f32 / CELLS as f32;
+                    if !(1.2..=4.5).contains(&gap) { continue; }
+                    counts[1] += 1;
+                    let center = (x as f32 + 0.5, y as f32 + 0.5);
+                    for (dx, dy) in [(-1, 0), (0, -1), (1, 0), (0, 1)] {
+                        let stand = (center.0 - dx as f32 * 0.68, center.1 - dy as f32 * 0.68);
+                        let Some((lip, _)) = w.floor.shaft_lip(x - dx, y - dy) else { continue };
+                        if !walked[lip] || w.floor.flags[lip] & SOLID != 0 || w.watery(stand.0, stand.1)
+                            || w.floor.feet(lip, tile) != Go::Walk { continue; }
+                        let (u, v) = (a + dx, b + dy);
+                        if !lower.wild(u, v) { continue; }
+                        let roof = (v * lower.w + u) as usize;
+                        let Ok(room) = usize::try_from(lower.room_at[roof]) else { continue };
+                        if lower.room_at[hole] != room as i16 || lower.rooms[room].visited
+                            || lower.flags[roof] & SOLID != 0 || lower.deck_over(roof).is_some()
+                            || crate::picks::shuts(lower, roof) || lower.feet(hole, roof) != Go::Walk { continue; }
+                        counts[2] += 1;
+                        let height = lower.ceil[roof] - lower.ground[hole];
+                        if height > crate::tuning::shove::ROOF_REACH { continue; }
+                        sites.push((height, tile, center, stand, (dx, dy), (u, v), hole, roof, room));
+                    }
+                }
+                // A close, low roof needs less of the blast. Survey only such candidates.
+                sites.sort_by(|a, b| a.0.against(&b.0));
+                for (_, tile, center, stand, aim, (u, v), hole, roof, room) in sites {
+                    let of = w.place_within(to, |w| {
+                        if w.floor.paving_stuff(u as f32 + 0.5, v as f32 + 0.5, true).is_some()
+                            || w.beam_over(u as f32 + 0.5, v as f32 + 0.5).is_some() { return None; }
+                        w.cave_roof_stuff(roof, Default::default())?;
+                        counts[3] += 1;
+                        let bed = w.floor.beds.over(u, v).first()?;
+                        (bed.of.row().heaps == Stuff::Sand).then_some(bed.of)
+                    }).flatten();
+                    if let Some(of) = of { return Some((w, tile, center, stand, aim, (u, v), hole, roof, room, of)); }
+                }
+                None
+            })
+        });
+        let (mut w, tile, center, stand, (dx, dy), roof_at, mouth, roof, room, of) = fixture
+            .unwrap_or_else(|| panic!("no generated sandy roof: {} cave landings, {} aligned shafts, {} adjacent roofs, {} beds surveyed",
+                counts[0], counts[1], counts[2], counts[3]));
+        let from = w.floor.place;
+        let to = PlaceId::of(w.depth + 1, w.cycle);
+        w.mobs.clear();
+        w.sets_down(stand.0, stand.1);
+        for _ in 0..40 {
+            if w.links().hole_at(from, center.0, center.1) { break; }
+            let refused = w.floor_bitten(tile, crate::tuning::picks::AT_MOST, Default::default());
+            assert!(refused.is_none(), "seed {} floor {}: the cut over {roof_at:?} refused: {refused:?}", w.seed, w.depth);
+            for _ in 0..45 { w.step(&Input::default()); }
+        }
+        assert!(w.links().hole_at(from, center.0, center.1), "seed {} floor {}: no opening over {roof_at:?}", w.seed, w.depth);
+        w.sets_down(stand.0, stand.1);
+        w.player.face = (dy as f32).arctangent2(dx as f32);
+        w.sim.pitch = -1.3;
+        let item = crate::data::Item::Bomb;
+        w.player.put_in(item);
+        let slot = w.player.find(item).unwrap();
+        assert!(w.throw_item(slot, 1).is_empty());
+
+        let mut armed = false;
+        let mut boom = None;
+        let mut flying = false;
+        for _ in 0..240 {
+            w.step(&Input::default());
+            assert_eq!(w.floor.place, from, "the delver remains above the unvisited room");
+            if let Some((_, e)) = w.links().beyond.iter().find(|(id, e)| *id == to && e.kind == Ev::Boom) { boom = Some((e.x, e.y)); }
+            let (live, in_air, visited) = w.place_within(to, |w| {
+                let live = w.floor.things.iter().any(|t| crate::tossing::thrown_bomb(t) && t.on && !t.gone);
+                let in_air = w.floor.beds.lumps.iter().any(|l| l.of == of && l.much > 0 && w.floor.beds.at(l.col) == roof_at);
+                (live, in_air, w.floor.rooms[room].visited)
+            }).unwrap();
+            assert!(!visited, "the room has had only the bomb as a visitor");
+            armed |= live;
+            flying |= in_air;
+            if boom.is_some() && flying { break; }
+        }
+        assert!(armed && boom.is_some() && flying,
+            "seed {} from floor {}: roof {roof_at:?} ({of:?}), armed arrival {armed}, detonation {boom:?}, airborne roof material {flying}", w.seed, w.depth);
+
+        let snapshot = |w: &mut World| w.place_within(to, |w| {
+            let beds = &w.floor.beds;
+            (beds.lumps.clone(), beds.books(of), beds.given(of), w.pools.all_of(Stuff::Sand),
+                w.pools.over(Stuff::Sand), w.pools.gone(Stuff::Sand, Why::Lost), w.floor.feet(mouth, roof), w.floor.rooms[room].visited)
+        });
+        let during = snapshot(&mut w).expect("the room is awake while the roof is falling");
+        assert!(during.1.0 > during.2 && during.1.0 == during.1.1, "released material is accounted for before it settles");
+        let saved = w.save_exact();
+        let mut restored = World::resume(&saved).expect("an exact save with roof material in flight");
+        if !restored.links().awake().any(|id| id == to) {
+            let mut probe = w.clone();
+            let floor = probe.sim.links.awake.iter().find(|l| l.floor.place == to).unwrap().clone();
+            probe.place_lays(floor);
+            (probe.fate, probe.phase) = (Default::default(), Phase::Play);
+            let (x, y) = probe.floor.start;
+            (probe.player.x, probe.player.y, probe.player.px, probe.player.py, probe.player.room) = (x, y, x, y, -2);
+            panic!("seed {}, from depth {}, restored depth {}, links {} to {}, lower floor: {}", w.seed, w.depth,
+                restored.depth, w.links().holes.len(), restored.links().holes.len(), probe.save_why_not());
+        }
+        assert_eq!(snapshot(&mut restored), Some(during.clone()), "the room and its moving debris survived reload");
+        for world in [&mut w, &mut restored] { for _ in 0..360 { world.step(&Input::default()); } }
+        let after = snapshot(&mut w).expect("the room is awake after settlement");
+        assert_eq!(snapshot(&mut restored), Some(after.clone()), "the same material settles and the same routes remain");
+        assert!(after.2 > during.2, "sand-producing roof material settled: {} to {} in {TILE}ths", during.2, after.2);
+        assert_eq!(after.1.0, after.1.1);
+        assert_eq!(after.4, 0., "the sand balances in the heap ledger");
+        assert_eq!(after.5, during.5, "settling did not discard sand");
+        assert!(!after.7, "the lower room remains unvisited after settlement");
+    }
+
+    #[test]
     fn an_offscreen_bomb_can_open_the_last_of_a_surface_cut() {
         let (mut w, tile, (a, b), roof) = surface_with_room();
         let sill = w.surface_sill(tile, Default::default()).unwrap();
