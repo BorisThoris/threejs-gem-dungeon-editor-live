@@ -325,6 +325,8 @@ pub mod gear {
     pub const QUILT_TOGGLES: u16 = 8;
     pub const REED_SPLINTS: u16 = 6;
     pub const KILN_TILES: u16 = 10;
+    /// Plate grains in the first stone apron fitted above.
+    pub const KILN_FIRST_PLATES: u32 = 160;
     pub const MIRROR_SPARES: u16 = 6;
     pub const COAT_SIGNING: i32 = 4;
     pub const SIGNED_REWORK: u16 = 2;
@@ -334,6 +336,8 @@ pub mod gear {
     pub const QUILT_PAD_WEIGHT: f32 = 16.;
     pub const REED_HUSH: f32 = 0.45;
     pub const KILN_SHADE: f32 = 0.45;
+    /// Seated stone tiles shield the front of the wearer even before the whole coat is covered.
+    pub const KILN_TILE_WEIGHT: f32 = 6.;
     pub const MIRROR_FACE: f32 = 0.6;
     /// Bounds for the compressed text and unpacked plate record, in bytes.
     pub const WATCH_RECORD_MOST: usize = 1 << 18;

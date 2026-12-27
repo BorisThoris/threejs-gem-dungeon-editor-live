@@ -8,7 +8,7 @@ use crate::coat_finish::Work;
 use crate::map::{Biome, ThingKind};
 use crate::state::*;
 use crate::tuning::wounds::*;
-use crate::tuning::{DT, USE_REACH, gear::{KILN_SHADE, QUILT_PAD_WEIGHT, QUILT_WARMTH}};
+use crate::tuning::{DT, USE_REACH, gear::{KILN_SHADE, KILN_TILE_WEIGHT, QUILT_PAD_WEIGHT, QUILT_WARMTH}};
 use gem_matter::arms::Force;
 use gem_matter::{Stuff, chills};
 
@@ -99,6 +99,11 @@ impl Wounds {
     }
 }
 fn quarter(n: f32) -> u8 { (n * 4.).ceil() as u8 }
+/// An initial layer can shield a body before every fitted place is covered.
+fn layered(cover: f32, weight: f32, most: f32) -> f32 {
+    let covered = cover * weight;
+    most * covered / (1. - cover + covered)
+}
 
 impl World {
     fn wound_said(&mut self, kind: Ev, a: Ail, n: f32) { self.events.push(Event { kind, x: self.player.x, y: self.player.y, h: 1., n, cells: a as u64, mob: None }); }
@@ -128,12 +133,8 @@ impl World {
         let worse = if a == Ail::Burn && had > 0. { TENDER } else { 1. };
         let gear = &self.player.gear;
         let through = match a {
-            Ail::Chill => {
-                let quilt = gear.worked(Work::Quilt);
-                let padding = quilt * QUILT_PAD_WEIGHT;
-                1. - QUILT_WARMTH * padding / (1. - quilt + padding)
-            }
-            Ail::Burn => 1. - KILN_SHADE * gear.worked(Work::Kiln),
+            Ail::Chill => 1. - layered(gear.worked(Work::Quilt), QUILT_PAD_WEIGHT, QUILT_WARMTH),
+            Ail::Burn => 1. - layered(gear.worked(Work::Kiln), KILN_TILE_WEIGHT, KILN_SHADE),
             _ => 1.,
         };
         self.player.wounds.fresh[a as usize] = true;
