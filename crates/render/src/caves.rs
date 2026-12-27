@@ -80,12 +80,65 @@ impl<'a> Caves<'a> {
                 let (sx, sy) = (dy.abs(), dx.abs());
                 // 16 and 32: the rock ends there, and has an edge.
                 let ends = |s: i32| !solid(f, x + sx * s, y + sy * s) && !solid(f, a + sx * s, b + sy * s);
-                face(low, high, solid(f, x - sx, y - sy) as u8 | (solid(f, x + sx, y + sy) as u8) << 1 | 4 | 8 | (ends(-1) as u8) << 4 | (ends(1) as u8) << 5);
+                let by = solid(f, x - sx, y - sy) as u8 | (solid(f, x + sx, y + sy) as u8) << 1 | 4 | 8 | (ends(-1) as u8) << 4 | (ends(1) as u8) << 5;
+                if let Some(wall) = crate::masonry::bitten(f, a, b) {
+                    // The surviving pieces supply the face between the foot and top of the wall.
+                    // The cave still supplies any ledge or overhang beyond those pieces.
+                    face(low, high.map(|z| z.min(wall.lo)), by);
+                    face(low.map(|z| z.max(wall.hi)), high, by);
+                } else { face(low, high, by); }
             } else {
                 let (up, hangs) = (lie(a, b), over(a, b));
                 face(low, EDGES[k].1.map(|c| up[c]), 0);
                 face([0, 1].map(|n| hangs[EDGES[k].1[n]].min(high[n])), high, 4);
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::{level::Level, masonry::RAW};
+    use gem_core::{World, bond::TILE};
+    use gem_matter::{GRAIN, Stuff};
+
+    #[test]
+    fn a_cut_in_a_generated_cave_shows_the_first_stone_left_behind_it() {
+        let (mut w, x, y) = World::lab_rock(Stuff::Sandstone).expect("a generated cave with an exposed sandstone face");
+        let plane = x as f32;
+        assert!(w.floor.wild(x - 1, y));
+        let f = &w.floor;
+        let view = ((y * f.w) + x - 1) as usize;
+        let (lo, hi) = ((f.ground[view] + 0.6) / GRAIN, (f.ceil[view] - 0.4) / GRAIN);
+        let at = (lo.ceil() as i32..hi.floor() as i32).find_map(|z| {
+            (2..TILE - 2).find_map(|u| {
+                let xy = [y as f32 + (u as f32 + 0.5) * GRAIN, (z as f32 + 0.5) * GRAIN];
+                let p = [plane + 0.5 * GRAIN, xy[0], xy[1]];
+                let front = f.stands_at(p)?.0;
+                let back = f.stands_at([front.to[0] + GRAIN * 0.5, xy[0], xy[1]])?.0;
+                (!front.id.ground() && front.id != back.id && front.to[0] < plane + 1. - GRAIN).then_some(p)
+            })
+        }).expect("there is a facing block with another behind it");
+        let covers = |s: &Slab, at_x: f32, material: u8| {
+            s.meta[0] & 15 == WALL + 2 && s.meta[3] == material && (s.pos[0] - at_x).abs() < 1e-4
+                && (s.pos[1]..s.pos[1] + s.size[0]).contains(&at[1])
+                && (s.pos[2]..s.pos[2] + s.size[1]).contains(&at[2])
+        };
+        let mut l = Level::default();
+        l.build(f);
+        assert!(l.slabs.iter().any(|s| covers(s, plane, CAVE)), "the intact cave front covers the chosen stone at {at:?}");
+
+        w.lab_block_out(at);
+        for _ in 0..30 {
+            w.step(&Default::default());
+            if w.floor.stands_at(at).is_none() { break; }
+        }
+        let f = &w.floor;
+        assert!(f.stands_at(at).is_none() && !f.tile(plane + 0.5, at[1]).open(), "only part of the cave face comes out");
+        let depth = (1..TILE).find(|&d| f.stands_at([plane + (d as f32 + 0.5) * GRAIN, at[1], at[2]]).is_some()).expect("material remains behind the cut");
+        assert!(l.build(f).1);
+        assert!(!l.slabs.iter().any(|s| covers(s, plane, CAVE)), "the intact cave front covers the cut at {at:?}");
+        assert!(l.slabs.iter().any(|s| covers(s, plane + depth as f32 * GRAIN, RAW)), "the first solid stone behind {at:?} is visible");
     }
 }

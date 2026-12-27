@@ -52,6 +52,11 @@ impl Floor {
     pub(crate) fn rock_wall(&self, i: usize) -> bool {
         self.lining_at(i).is_none() && (self.walls.plots.get(i).is_some_and(|p| (crate::bond::ROCK..=crate::bond::ROCK + 1).contains(&p.way)) || self.bare(i))
     }
+    /// Exposed geology beside the open ground of a cave.
+    pub(crate) fn cave_rock_face(&self, x: i32, y: i32, out: (i32, i32)) -> bool {
+        self.inside(x, y) && self.wild(x + out.0, y + out.1) && self.rock_wall((y * self.w + x) as usize)
+    }
+
     /// What a wall that nobody laid is of there: the bed it is in.
     pub(crate) fn rock_behind(&self, x: f32, y: f32, z: f32, out: (i32, i32)) -> Option<Stuff> {
         let (x, y) = (x - out.0 as f32 * BEHIND, y - out.1 as f32 * BEHIND);

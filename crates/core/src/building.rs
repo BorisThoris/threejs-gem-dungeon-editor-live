@@ -210,23 +210,31 @@ impl World {
         let s = SIDES[m.side as usize];
         let g = self.floor.ground_at((m.x + s.0) as f32 + 0.5, (m.y + s.1) as f32 + 0.5);
         let r = (CHIP * force.cube_root()).smaller(CHIP_MOST);
-        let chip = Chip { side: m.side, along: m.along, h: g + h, r };
         let at = if s.0 != 0 { (m.x as f32 + 0.5 + s.0 as f32 * 0.53, m.y as f32 + m.along) } else { (m.x as f32 + m.along, m.y as f32 + 0.5 + s.1 as f32 * 0.53) };
         let ((of, rgb), way) = (self.wall_of(at.0, at.1, h, s), (s.1 as f32).arctangent2(s.0 as f32));
         let place = (at.0, at.1, h);
         let speed = 1. + 0.3 * force;
         let weak = self.building.weak_at(m.x, m.y).is_some();
         let yard = self.yard_grain_wall(m.x, m.y);
-        if cuts_grains && self.grain_wall(m.x, m.y) && crate::crumbs::settles_as(of).is_some() {
+        let cave = self.floor.cave_rock_face(m.x, m.y, s);
+        let abrasion = cave && !cuts_grains && gem_matter::bank::brittle(of);
+        let scar = if abrasion {
+            let stands = crate::masonry::stands;
+            CAVE_SCAR * (stands(Stuff::Stone) / stands(of)).sqrt().smaller(1.)
+        } else { 1. };
+        let r = r * scar;
+        let chip = Chip { side: m.side, along: m.along, h: g + h, r };
+        if (cuts_grains || abrasion && r >= gem_matter::GRAIN) && self.grain_wall(m.x, m.y) && crate::crumbs::settles_as(of).is_some() {
             self.loosen_wall_grains(m.x, m.y, chip, (of, rgb), place, way, speed);
-        } else if !(weak && !self.floor.is_land() || yard) {
+        } else if !(cave || weak && !self.floor.is_land() || yard) {
             let out = self.building.mark(m.x, m.y, chip);
             let real = self.wall_yields((of, rgb), out, place, way, speed);
             self.flies_off(of, rgb, ((2.1 * (r / gem_matter::GRAIN).raised(3)) as u32).saturating_sub(real), place, Some(way), speed, 0.9);
         }
         self.strikes_fire(of, (at.0, at.1, h), Some(way), (0.05 * force).larger(crate::tuning::flakes::DULL_RING));
         self.strain(m.x, m.y, (-s.0, -s.1), V(at.0, at.1, chip.h), force);
-        if !weak && !yard && self.wall_gives(m.x, m.y) { self.wall_struck(m.x, m.y, m.side as usize, m.along, g + h, force); }
+        // A shallow scrape spends the same reduced share of work on cracking the stone.
+        if !weak && !yard && self.wall_gives(m.x, m.y) { self.wall_struck(m.x, m.y, m.side as usize, m.along, g + h, force * scar.raised(3)); }
     }
 
     fn yard_grain_wall(&self, x: i32, y: i32) -> bool {
@@ -347,7 +355,7 @@ impl World {
                 let at = (at.0, at.1, up);
                 if self.grain_wall(bx, by) && crate::crumbs::settles_as(of.0).is_some() {
                     self.loosen_wall_grains(bx, by, chip, of, at, way, 2.);
-                } else {
+                } else if !self.floor.cave_rock_face(bx, by, s) {
                     let out = self.building.mark(bx, by, chip);
                     self.wall_yields(of, out, at, way, 2.);
                 }

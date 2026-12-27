@@ -20,7 +20,7 @@ that goes by the name of a thing or a place (21, 22, 57 to 59), and a noise that
 | 11 | Knocked edges and shifted courses outside laid stone walls, and a fallen cornice | shape18 |
 | 12 | Marks between sunk stretches of roofs that are not laid stone by stone | shape18 |
 | 14 | Cracks on unpaged walls and rock | walls7 |
-| 15 | Chips and holes from blows: round, with a depth and a light that are pretended | walls7 |
+| 15 | Chips and holes from blows on remaining nonphysical faces, plus legacy saved marks | walls7 |
 | 16 | A wall that lost its first block stands up straight at once; until then its hurt blocks look whole | shape18 |
 | 20 | The light and beat of flames nobody sees, of what shines without one, and the licking of a grain that burns | flame21 |
 | 21 | How large and how restless a light is, by its name | flame21 |

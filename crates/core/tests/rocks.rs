@@ -64,6 +64,65 @@ fn the_ore_in_a_generated_face_keeps_its_material_when_dug() {
     assert!(restored.floor.stands_in(piece.from, piece.to, false).piece(piece.id).is_none());
 }
 
+#[test]
+fn a_powder_ball_leaves_a_saved_cut_in_a_generated_limestone_wall() {
+    use gem_core::tuning::EYE_H;
+    use gem_matter::GRAIN;
+
+    let (mut w, x, y) = before(Stuff::Limestone);
+    let at = (x as f32 - 0.5, y as f32 + 0.5);
+    w.lab_stand(at.0, at.1);
+    assert!(w.floor.walls.at(x, y).is_none(), "the first shot meets an untouched face");
+    let route = |w: &World| {
+        let f = &w.floor;
+        let steps = f.steps(f.start);
+        [f.idx(at.0, at.1), f.idx(at.0 - 1., at.1)].map(|i| steps[i])
+    };
+    assert!(route(&w).iter().all(|&d| d < u16::MAX), "the shooting position is on a walkable cave route");
+
+    let h = w.floor.ground_at(at.0, at.1) + 1.;
+    let grain = |k: i32| (k as f32 + 0.5) * GRAIN;
+    let (along, up) = ((at.1 / GRAIN).floor() as i32, (h / GRAIN).floor() as i32);
+    let mut before = Vec::new();
+    for a in along - 2..=along + 2 { for z in up - 2..=up + 2 {
+        let face = [x as f32 + GRAIN * 0.5, grain(a), grain(z)];
+        let backing = [x as f32 + 0.65, grain(a), grain(z)];
+        let Some((front, _)) = w.floor.stands_at(face) else { continue };
+        let Some((back, _)) = w.floor.stands_at(backing) else { continue };
+        if front.of == Stuff::Limestone && !front.id.ground() { before.push((face, backing, back.id)); }
+    } }
+    assert!(before.len() >= 5, "a solid face with backing in seed {} at {x},{y}", w.floor.seed);
+
+    if !w.player.weapons.contains(&Weapon::Pistol) { w.player.weapons.push(Weapon::Pistol); }
+    assert!(w.equip(Weapon::Pistol).is_empty());
+    w.player.charges = 6;
+    w.player.ready_at = 0.;
+    let input = Input { aim: Some(0.), pitch: ((1. - EYE_H + 0.1) / 0.5).atan(), ..Default::default() };
+    w.step(&Input { attack: true, ..input });
+    for _ in 0..20 {
+        if w.events.iter().any(|e| e.kind == Ev::Shoot) { break; }
+        w.step(&input);
+    }
+    assert_eq!(w.player.charges, 5, "the attack uses one powder charge");
+    assert!(w.events.iter().any(|e| e.kind == Ev::Puff && (e.x - x as f32).abs() < 0.1 && (e.y - at.1).abs() < 0.05),
+        "the shot must meet the chosen cave face");
+
+    let missing = |w: &World| before.iter().filter_map(|(p, ..)| w.floor.stands_at(*p).is_none().then_some(*p)).collect::<Vec<_>>();
+    let cut = missing(&w);
+    assert!(!cut.is_empty(), "a shot at limestone in seed {} left no missing grains at {x},{y}", w.floor.seed);
+    let back = World::resume(&w.save_exact()).unwrap_or_else(|| panic!("save after the shot: {}", w.save_why_not()));
+    assert_eq!(missing(&back), cut);
+    for w in [&w, &back] {
+        assert!(!w.building.marked.iter().any(|m| (m.x, m.y) == (x, y)), "the cut needs no surface mark");
+        assert_eq!(w.floor.tile(x as f32 + 0.5, at.1), Tile::Wall, "one shot only chips the face");
+        for (_, p, id) in &before {
+            assert_eq!(w.floor.stands_at(*p).map(|p| p.0.id), Some(*id), "the same stone still backs the cut at {p:?}");
+        }
+        assert!(route(w).iter().all(|&d| d < u16::MAX), "the cave route stays open");
+        w.audit().unwrap();
+    }
+}
+
 fn digs(of: Stuff) -> (usize, u32) {
     let (mut w, x, y) = before(of);
     blow(&mut w, 0.);

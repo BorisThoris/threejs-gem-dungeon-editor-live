@@ -786,6 +786,7 @@ impl World {
                 &nearby
             };
             let walls = &self.floor.walls;
+            let marked = self.building.marked.iter().find(|m| (m.x, m.y) == (x, y));
             let mut removed = vec![];
             for z in at[2] - radius..=at[2] + radius {
                 for a in start.larger(t * TILE)..=end.smaller((t + 1) * TILE - 1) {
@@ -794,7 +795,11 @@ impl World {
                         (g[k], g[along], g[2]) = (depth(d), a, z);
                         let square = (d - face).pow(2) + (a - at[along]).pow(2) + (z - at[2]).pow(2);
                         if square as f32 * GRAIN * GRAIN <= chip.r * chip.r && let Some((of, n, k)) = Self::grain_of(walls, parts, g) {
-                            out[of as usize] += 1;
+                            // A saved surface mark already released spoil from this part of the wall.
+                            if !marked.is_some_and(|m| {
+                                let [x, y, z] = g.map(|i| (i as f32 + 0.5) * GRAIN);
+                                m.bitten((x, y, z))
+                            }) { out[of as usize] += 1; }
                             let (lost, faces) = per_stone.entry((n, k)).or_default();
                             *lost += 1;
                             *faces |= walls.of[n].blocks[k].cut_faces(g);
@@ -1724,6 +1729,19 @@ fn a_grain_wide_hole_lets_sight_through_but_keeps_the_wall() {
         assert!(!crate::nav::sees(&w.floor, (a.0, beside.0, a.2), (b.0, beside.1, b.2), false));
         assert!(!w.floor.tile(x as f32 + 0.5, y as f32 + 0.5).open(), "a slit is no way for feet");
     }
+}
+
+#[test]
+fn a_physical_cut_does_not_pay_again_for_a_saved_dent() {
+    let (x, y) = (7, 8);
+    let chip = Chip { side: 2, along: 0.5, h: 1.5, r: 0.25 };
+    let mut clean = World::lab_walls(5, Biome::Stone, 1);
+    let mut marked = World::lab_walls(5, Biome::Stone, 1);
+    assert!(marked.building.mark(x, y, chip) > 0.);
+    let clean_spoil: u32 = clean.wall_grains(x, y, chip).iter().sum();
+    let marked_spoil: u32 = marked.wall_grains(x, y, chip).iter().sum();
+    assert!(clean_spoil > 0 && marked_spoil < clean_spoil);
+    assert_eq!(clean.floor.walls.removed, marked.floor.walls.removed);
 }
 
 #[test]
