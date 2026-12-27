@@ -170,3 +170,23 @@ fn a_guest_can_hold_a_leaf_the_host_is_opening() {
     for _ in 0..24 { w.step_party(&[Input::default(); 2]); }
     assert_eq!(w.floor.doors[0].open, 1., "the host can open the door once the guest is clear");
 }
+
+#[test]
+fn the_drawn_delver_finishes_the_step_before_a_nearby_leaf_moves() {
+    let mut w = leaf(Biome::Timber, 0.3);
+    let (cx, cy) = w.floor.doors[0].center();
+    let start = (cx + 0.95, cy);
+    puts_delver(&mut w, start.0, start.1);
+    let before = w.floor.doors[0].open;
+    w.step(&Input { my: 1., ..Input::default() });
+    let end = (w.player.x, w.player.y);
+    let after = w.floor.doors[0].open;
+    assert!(end.1 > start.1 && after > before);
+
+    let quarter = w.drawn_delver_xy(0, 0.25);
+    assert!(start.1 < quarter.1 && quarter.1 < end.1);
+    assert_eq!(w.drawn_door_open(0, 0.25), before);
+    assert_eq!(w.drawn_delver_xy(0, 0.75), end);
+    let opening = w.drawn_door_open(0, 0.75);
+    assert!(before < opening && opening < after);
+}

@@ -47,12 +47,11 @@ impl Company {
     pub fn forget(&mut self) { self.all.clear(); }
     pub fn begin(&mut self) { self.all.retain(|o| o.used); for o in &mut self.all { o.used = false; } self.flames.clear(); self.torches.clear(); self.feet.clear(); }
 
-    /// Whoever sits at `seat`. `s.world` has somebody else seated. `g`: how high they stand.
-    pub fn draw(&mut self, seat: u32, w: &World, s: &Shot, g: f32, casts: &mut Near, out: &mut Grains) {
+    /// Whoever sits at `seat`, at the drawn position and its ground height.
+    pub fn draw(&mut self, seat: u32, w: &World, s: &Shot, (x, y, g): (f32, f32, f32), casts: &mut Near, out: &mut Grains) {
         let (p, who, cam, alpha) = (w.seat(seat as usize), w.who(seat as usize), s.cam, s.alpha);
         let own = seat as usize == w.seated();
         if own && s.departing { return; }
-        let (x, y) = (p.px + (p.x - p.px) * alpha, p.py + (p.y - p.py) * alpha);
         let k = self.all.iter().position(|a| a.id == seat && a.own == own).unwrap_or_else(|| {
             self.all.push(One { id: seat, own, used: true, arrival: if w.on_courtyard() { ARRIVE } else { 0. }, slung: Default::default(), at: (x, y), now: Moves { lamp: if p.lamp_up { 1. } else { 0. }, ..Default::default() }, since: 99., weapon: p.weapon, shows: None, body: Body::default(), blades: Default::default(), draws: Default::default(), brace: 0., caught: 0., shield_jolt: [0.; 2], moved: Default::default() });
             self.all.len() - 1

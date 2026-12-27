@@ -84,8 +84,8 @@ pub(crate) fn delver_fits(f: &Floor, leaves: &[Leaf], at: V, head: f32) -> bool 
     !doors(f, leaves, lane(at, at, head, RADIUS), |_, _| {}).placed.iter().any(|leaf| leaf.stops_delver(at, head, RADIUS))
 }
 
-pub(crate) fn slide_delver(f: &Floor, leaves: &[Leaf], at: Point, dx: f32, dy: f32, head: f32, blocked: &[bool], careful: bool) -> (f32, f32, bool) {
-    if f.doors.is_empty() || dx == 0. && dy == 0. {
+pub(crate) fn slide_delver(f: &Floor, leaves: &[Leaf], at: Point, dx: f32, dy: f32, head: f32, blocked: &[bool], careful: bool, path: &mut crate::delver_path::Track) -> (f32, f32, bool) {
+    if dx == 0. && dy == 0. {
         return nav::slide_at(f, at, dx, dy, PLAYER_R, head, blocked, careful);
     }
     let from = V(at.0, at.1, at.2);
@@ -105,8 +105,11 @@ pub(crate) fn slide_delver(f: &Floor, leaves: &[Leaf], at: Point, dx: f32, dy: f
             if panel.leaves(from, to) && parts.iter().any(|leaf| leaf.stops_delver(from, head, RADIUS)) { continue; }
             stop = parts.iter().fold(stop, |until, leaf| leaf.delver_travel(from, to, head, until));
         }
-        if stop == 1. { return b; }
-        let at = from.lerp(to, (stop - GAP / (to - from).len()).larger(0.));
-        (at.0, at.1, at.2)
+        let accepted = if stop == 1. { b } else {
+            let at = from.lerp(to, (stop - GAP / (to - from).len()).larger(0.));
+            (at.0, at.1, at.2)
+        };
+        path.leg(a, accepted);
+        accepted
     })
 }

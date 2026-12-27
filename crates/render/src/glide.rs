@@ -62,14 +62,7 @@ impl Glide {
         if what == What::Beam { by = by.sin().atan2(by.cos()); }
         now - by / self.steps * (1. - self.ahead)
     }
-    pub fn door(&self, world: &World, i: usize) -> f32 {
-        let now = world.floor.doors[i].open;
-        if self.ahead >= 1. { return now; }
-        let Some(before) = world.door_open_before_step(i) else { return now };
-        if self.ahead <= 0. { return before; }
-        now - (now - before) * (1. - self.ahead)
-    }
-
+    pub fn door(&self, world: &World, i: usize) -> f32 { world.drawn_door_open(i, self.ahead) }
     pub fn grate(&self, i: usize, down: bool) -> f32 {
         let k = key(What::Grate, i as u32);
         let now = self.now.binary_search_by_key(&k, |n| n.0).map_or(down as u8 as f32, |i| self.now[i].1);

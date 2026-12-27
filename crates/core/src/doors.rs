@@ -37,6 +37,18 @@ impl DoorMotion {
     }
 
     pub(crate) fn ends(&mut self, which: crate::places::Which, time: f32) { self.step = Some((which, time)); }
+
+    pub(crate) fn moving<'a>(&'a self, floor: &'a Floor) -> impl Iterator<Item = (usize, (f32, f32))> + 'a {
+        self.moved.iter().filter_map(|(i, _, after)| {
+            let now = floor.doors.get(*i)?;
+            same_leaf(now, after).then(|| (*i, now.center()))
+        })
+    }
+}
+
+fn same_leaf(now: &Door, after: &Door) -> bool {
+    now.open == after.open && now.center() == after.center() && now.across == after.across
+        && now.room == after.room && now.kind == after.kind && now.broken == after.broken
 }
 
 impl World {
@@ -47,8 +59,17 @@ impl World {
         if self.phase != Phase::Play || motion.step != Some((self.floor.which(), self.time)) { return None; }
         let (_, before, after) = &motion.moved[motion.moved.binary_search_by_key(&i, |entry| entry.0).ok()?];
         let now = self.floor.doors.get(i)?;
-        (now.open == after.open && now.center() == after.center() && now.across == after.across
-            && now.room == after.room && now.kind == after.kind && now.broken == after.broken).then_some(*before)
+        same_leaf(now, after).then_some(*before)
+    }
+
+    /// The last accepted hinge travel, timed with any nearby delver paths.
+    pub fn drawn_door_open(&self, i: usize, alpha: f32) -> f32 {
+        let now = self.floor.doors[i].open;
+        if alpha >= 1. { return now; }
+        let Some(before) = self.door_open_before_step(i) else { return now; };
+        let alpha = self.door_phase_for_delvers(i, alpha);
+        if alpha <= 0. { return before; }
+        now - (now - before) * (1. - alpha)
     }
 }
 

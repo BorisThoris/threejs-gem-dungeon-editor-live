@@ -9,6 +9,8 @@
 
 mod air;
 mod camera;
+#[cfg(test)]
+mod delver_path_tests;
 mod caves;
 mod company;
 mod shield;
@@ -404,7 +406,11 @@ impl Renderer {
         }
         self.cam.calm = settings.calm;
         match (world, &title) {
-            (Some(w), _) => self.cam.follow(w, self.level.drifted(&w.floor, w.player.x, w.player.y), view, alpha, dt, settings.bob),
+            (Some(w), _) => {
+                let (x, y) = w.drawn_delver_xy(w.seated(), alpha);
+                let heap = self.level.drifted(&w.floor, x, y);
+                self.cam.follow_at(w, (x, y, heap), view, alpha, dt, settings.bob);
+            }
             (None, Some((f, path))) => self.cam.stroll(f, path, self.time, dt),
             _ => {}
         }

@@ -707,3 +707,20 @@ fn a_friend_can_kick_you_off_the_gallery_but_the_fall_leaves_one_heart() {
         assert!(!p.sent_by_friend);
     }
 }
+
+#[test]
+fn the_picture_follows_each_seats_share_of_a_crowd_correction() {
+    let mut w = lab(2);
+    let from = [(8., 7.5), (8.2, 7.5)];
+    for (seat, &(x, y)) in from.iter().enumerate() { puts(&mut w, seat, x, y); }
+
+    w.step_party(&[REST, REST]);
+    assert!(at(&w, 0).0 < from[0].0 && at(&w, 1).0 > from[1].0, "the seats make room for each other");
+    for (seat, &start) in from.iter().enumerate() {
+        let end = at(&w, seat);
+        assert_eq!(w.drawn_delver_xy(seat, 0.), start);
+        assert_eq!(w.drawn_delver_xy(seat, 1.), end);
+        let middle = w.drawn_delver_xy(seat, 0.5);
+        assert!((middle.0 - (start.0 + end.0) * 0.5).abs() < 1e-6 && middle.1 == start.1);
+    }
+}

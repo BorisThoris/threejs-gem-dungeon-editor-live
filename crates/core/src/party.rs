@@ -489,7 +489,7 @@ impl World {
             let by = ((APART - d) * 0.5).smaller(DRIFTS * DT);
             for (k, by) in [(a, -by), (b, by)] { self.by(k, |w| {
                 let p = &w.player;
-                (w.player.x, w.player.y, _) = crate::wall_pose::slide_delver(&w.floor, &w.building.leaves, (p.x, p.y, p.z), ux * by, uy * by, p.headroom(), &w.sim.walk, true);
+                (w.player.x, w.player.y, _) = crate::wall_pose::slide_delver(&w.floor, &w.building.leaves, (p.x, p.y, p.z), ux * by, uy * by, p.headroom(), &w.sim.walk, true, &mut w.sim.delver_motion.tracks[k]);
             }); }
         } }
     }

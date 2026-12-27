@@ -236,8 +236,9 @@ impl Scene {
     fn others(&mut self, s: &Shot, w: &World, out: &mut Grains) {
         self.company.begin();
         for (k, p) in w.everybody() {
-            let g = if s.floor.tall || p.moves_vertically() { p.pz + (p.z - p.pz) * s.alpha } else { s.level.ground_at(p.x, p.y) };
-            self.company.draw(k as u32, w, s, g, &mut self.near, out);
+            let (x, y) = w.drawn_delver_xy(k, s.alpha);
+            let g = if s.floor.tall || p.moves_vertically() { p.pz + (p.z - p.pz) * s.alpha } else { s.level.ground_at(x, y) };
+            self.company.draw(k as u32, w, s, (x, y, g), &mut self.near, out);
         }
         for k in 0..self.company.feet.len() { let (x, y, g) = self.company.feet[k]; self.shade(x, y, g, 0.45, 0.6); }
     }

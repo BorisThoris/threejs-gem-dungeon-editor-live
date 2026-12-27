@@ -69,9 +69,14 @@ impl Camera {
 
     pub fn follow(&mut self, w: &World, heap: f32, view: View, alpha: f32, dt: f32, bob: bool) {
         let p = &w.player;
+        let at = (mix(p.px, p.x, alpha), mix(p.py, p.y, alpha), heap);
+        self.follow_at(w, at, view, alpha, dt, bob);
+    }
+
+    pub(crate) fn follow_at(&mut self, w: &World, (x, y, heap): (f32, f32, f32), view: View, alpha: f32, dt: f32, bob: bool) {
+        let p = &w.player;
         self.swing_heading = if self.calm { 0. } else { p.swing_view_heading(alpha) };
         let yaw = view.yaw + self.swing_heading;
-        let (x, y) = (mix(p.px, p.x, alpha), mix(p.py, p.y, alpha));
         let ground = if w.floor.tall || p.moves_vertically() { mix(p.pz, p.z, alpha) } else { w.floor.ground_at(x, y) } + heap;
         if !self.placed || (x - self.eye[0]).hypot(y - self.eye[1]) > 4. { (self.placed, self.ground, self.yaw, self.pitch, self.fall) = (true, ground, yaw, view.pitch, 0.); }
         let k = |rate: f32| 1. - (-dt * rate).exp();

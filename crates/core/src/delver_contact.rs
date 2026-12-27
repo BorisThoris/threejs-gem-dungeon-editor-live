@@ -67,9 +67,10 @@ impl World {
 
     fn delver_slides(&mut self, n: V, far: f32) -> f32 {
         if far <= SEAM { return 0.; }
+        let seat = self.seated();
         let p = &mut self.player;
         let (x, y) = (p.x, p.y);
-        (p.x, p.y, _) = slide_delver(&self.floor, &self.building.leaves, (x, y, p.z), n.0 * far, n.1 * far, p.headroom(), &self.sim.walk, false);
+        (p.x, p.y, _) = slide_delver(&self.floor, &self.building.leaves, (x, y, p.z), n.0 * far, n.1 * far, p.headroom(), &self.sim.walk, false, &mut self.sim.delver_motion.tracks[seat]);
         if (p.x, p.y) != (x, y) { p.room = self.floor.room_of(p.x, p.y); }
         (far - ((p.x - x) * n.0 + (p.y - y) * n.1)).larger(0.)
     }

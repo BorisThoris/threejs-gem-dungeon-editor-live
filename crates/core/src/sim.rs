@@ -50,6 +50,7 @@ pub struct Hidden {
     pub books_used: bool, pub draft_at: f32, pub next_id: u32,
     pub plate_under: Option<usize>, pub door_shut_at: Vec<f32>, pub beat_t: f32, pub same_side: u32,
     pub(crate) door_motion: crate::doors::DoorMotion,
+    pub(crate) delver_motion: crate::delver_path::DelverPath,
     pub lure_key: (usize, u32), pub nest_rev: u32, pub lore_seed: u32, pub checkpoint: String,
     /// Where the player's blow is aimed, and the slant of this swing. Ether the Warden holds, and not yet told of.
     pub pitch: f32, pub swing_tilt: f32, pub stolen: f32, pub pulled: f32, pub told_husk: bool, /// While a blade lands: how well it bites, and how much of what it met was as hard as it is.
@@ -140,7 +141,7 @@ crate::pack::pack!(Hidden {
     // The lab's, and the lab is not saved.
     why: None, trial: None, draft: None, room: None,
     // Only for whoever draws what fell between two steps: what has no line in it is drawn where it is.
-    trail: Default::default(), door_motion: Default::default(),
+    trail: Default::default(), door_motion: Default::default(), delver_motion: Default::default(),
 });
 /// A floor that is being drawn. A copy of the world draws its own.
 #[derive(Default)]
@@ -530,12 +531,14 @@ impl World {
         let said = self.events.len();
         self.phase_t += DT;
         self.sim.door_motion.clear();
+        self.sim.delver_motion.clear();
         match self.phase {
             Phase::Play => {}
             Phase::Descend => { if self.phase_t > 3.4 || self.landing.on && self.phase_t > crate::tuning::landing::DARK || self.phase_t > 0.8 && (input.use_ || input.attack) { self.phase = Phase::Play; self.phase_t = 0.; } return; }
             _ => return,
         }
         let place = self.floor.which();
+        self.starts_delver_paths();
         self.time += DT;
         if !self.landing_waits() { self.dwell += DT; }
         if self.depth == 0 { self.note_open(); }
@@ -565,6 +568,7 @@ impl World {
             if self.phase != Phase::Play { return; }
         }
         self.party_turned();
+        self.sim.delver_motion.at_doors();
         self.doors();
         self.things();
         self.sits_back();
@@ -618,10 +622,14 @@ impl World {
         self.crumbs_covered(false);
         self.why_mark("the rest");
         self.why_end();
-        if self.phase == Phase::Play && self.floor.which() == place { self.sim.door_motion.ends(place, self.time); }
+        if self.phase == Phase::Play && self.floor.which() == place {
+            self.sim.door_motion.ends(place, self.time);
+            self.ends_delver_paths(place);
+        }
     }
 
     fn move_player(&mut self, input: &Input) {
+        let seat = self.seated();
         let (time, band) = (self.time, self.band());
         let held = self.root_drags(self.player.x, self.player.y);
         let holds = self.grips(self.player.x, self.player.y);
@@ -694,7 +702,7 @@ impl World {
             p.z.larger((h - SWIM_BANK).smaller(roof - p.headroom()))
         });
         (mx, my) = crate::wall_pose::wait_for_swing(&self.floor, &self.building.leaves, &self.sim.door_shut_at, time, p, mx, my);
-        (p.x, p.y, _) = crate::wall_pose::slide_delver(&self.floor, &self.building.leaves, (p.x, p.y, z), mx, my, p.headroom(), &self.sim.walk, false);
+        (p.x, p.y, _) = crate::wall_pose::slide_delver(&self.floor, &self.building.leaves, (p.x, p.y, z), mx, my, p.headroom(), &self.sim.walk, false, &mut self.sim.delver_motion.tracks[seat]);
         let gone = (p.x - p.px).hypotenuse(p.y - p.py);
         // Speed is what the walls allowed.
         (p.vx, p.vy) = ((p.x - p.px) / DT, (p.y - p.py) / DT);

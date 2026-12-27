@@ -2,7 +2,7 @@
 //!
 //!   cargo run --release -p gem_render --example shot -- <out-dir> <scene>... [--size 1920x1080] [--seed 7] [--bench]
 //!
-//! Scenes are listed in `stage`, with `door-tick` for three exact phases of one physics step.
+//! Scenes are listed in `stage`. `door-tick` and `delver-corner` take three pictures of one physics step.
 //! Refuses to draw on anything but the RTX 3090.
 
 use gem_core::map::{MobKind, RoomKind, ThingKind};
@@ -231,6 +231,50 @@ fn door_tick(r: &mut Renderer, out: &std::path::Path, seed: u32) {
     println!("door-tick: leaf {from:.4} -> {to:.4}, phases 0, 0.5, 1 | {}", r.info());
 }
 
+fn delver_corner(r: &mut Renderer, out: &std::path::Path) {
+    use gem_core::map::{Floor, OPAQUE, SOLID, TENDED, Tile};
+    use gem_core::nav::bumps_at;
+    use gem_core::tuning::{DT, FOOTING, PLAYER_R};
+
+    // The pinned blocked corner from delver_path_tests, with its masonry and light ready to draw.
+    let mut floor = Floor::lab(5);
+    let obstacle = floor.idx(6.5, 6.5);
+    floor.tiles[obstacle] = Tile::Wall;
+    floor.flags[obstacle] = SOLID | OPAQUE;
+    floor.walls.plots = gem_core::bond::plots(&floor);
+    let lamp = floor.add_thing(ThingKind::Brazier, 8.5, 8.5, 0);
+    (lamp.on, lamp.state) = (true, TENDED);
+    let blocked: Vec<_> = floor.flags.iter().map(|g| g & SOLID != 0).collect();
+    let mut w = World::lab_on(floor);
+    w.mobs.clear();
+
+    let (from, elbow, to) = ((7.21, 7.35), (7.35, 7.35), (7.35, 7.21));
+    let view = View { yaw: -3. * std::f32::consts::FRAC_PI_4, pitch: -0.9 };
+    let p = &mut w.player;
+    (p.x, p.y, p.px, p.py, p.face, p.stood) = (from.0, from.1, from.0, from.1, view.yaw, from);
+    let speed = 0.14 / (DT * (1. - FOOTING * DT));
+    (p.vx, p.vy) = (speed, -speed);
+
+    let ui = UiFrame::default();
+    let settings = Settings { calm: true, flashes: false, bob: false, fov: 100., ..Default::default() };
+    for _ in 0..25 { r.frame(Some(&w), view, 1., 1. / 15., &[], &ui, &settings).expect("the corner before the tick"); }
+    let time = w.time;
+    w.step(&Input::default());
+    assert!((w.time - time - DT).abs() < 1e-6, "the fixture advances one simulation tick");
+    let stops = |(x, y)| bumps_at(&w.floor, (x, y, w.player.z), PLAYER_R, w.player.headroom(), &blocked);
+    let chord = ((from.0 + to.0) * 0.5, (from.1 + to.1) * 0.5);
+    assert!(stops(chord), "the old interpolation cuts through the blocked corner at {chord:?}");
+
+    std::fs::create_dir_all(out).expect("the capture directory");
+    for (phase, alpha, expected) in [("00", 0., from), ("50", 0.5, elbow), ("100", 1., to)] {
+        let at = w.drawn_delver_xy(w.seated(), alpha);
+        assert!((at.0 - expected.0).hypot(at.1 - expected.1) < 1e-5 && !stops(at), "at alpha {alpha}, drew {at:?} instead of the clear {expected:?}");
+        r.frame(Some(&w), view, alpha, 0., &[], &ui, &settings).expect("a sub-tick corner picture");
+        save(&out.join(format!("delver-corner-{phase}.png")), r.read_pixels());
+    }
+    println!("delver-corner: {from:?} through {elbow:?} to {to:?}, phases 0, 0.5, 1 | {}", r.info());
+}
+
 fn main() {
     let args: Vec<String> = std::env::args().skip(1).collect();
     let value = |k: &str| args.iter().position(|a| a == k).and_then(|i| args.get(i + 1)).cloned();
@@ -255,6 +299,11 @@ fn main() {
         if name == "door-tick" {
             r = r.afresh(w, h);
             door_tick(&mut r, &out, seed);
+            continue;
+        }
+        if name == "delver-corner" {
+            r = r.afresh(w, h);
+            delver_corner(&mut r, &out);
             continue;
         }
         let mut world = stage(name, seed);
