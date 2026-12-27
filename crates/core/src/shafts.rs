@@ -131,7 +131,7 @@ impl World {
             let V(x, y, z) = to;
             let ground = self.floor.ground_at(x, y);
             // The point can pass through missing stone inside a tile that still stops feet.
-            let crossing = nav::shot(&self.floor, (from.0, from.1, from.2), (way.0, way.1, way.2), 1.);
+            let crossing = nav::shot_in(self, (from.0, from.1, from.2), (way.0, way.1, way.2), 1.);
             let wall = crossing.line();
             let mut first: Option<Impact> = None;
             let mut consider = |stop, along, surface| {
@@ -145,7 +145,7 @@ impl World {
                     else if wall < crossing.wall { Stop::Ground } else { Stop::Wall };
                 consider(stop, wall.clamp(0., 1.), None);
             }
-            if open && z < ground {
+            if open && z < ground && !crossing.bore_end {
                 let rise = z - from.2;
                 consider(Stop::Ground, if rise.abs() > 0.001 { ((ground - from.2) / rise).clamp(0., 1.) } else { 1. }, None);
             }

@@ -787,19 +787,23 @@ impl Floor {
 impl crate::World {
     /// A shot takes the grain it encountered, including on the side of a slab.
     pub(crate) fn roof_shot(&mut self, hit: crate::pieces::RoofHit, way: gem_matter::V, damage: i32) {
+        if hit.bore.is_some() { self.shoot_bore_roof(hit, way, damage); }
+        else { self.chip_roof_shot(hit, way, damage); }
+    }
+
+    pub(crate) fn chip_roof_shot(&mut self, hit: crate::pieces::RoofHit, way: gem_matter::V, damage: i32) -> bool {
         use crate::ether::{Grain, Mind};
         use gem_matter::GRAIN;
-        if damage <= 0 { return; }
+        if damage <= 0 { return false; }
         let [u, v, h] = hit.grain;
         let [x, y, z] = [(u as f32 + 0.5) * GRAIN, (v as f32 + 0.5) * GRAIN,
             self.floor.roof_was(hit.tile) + (h as f32 + 0.5) * GRAIN];
         if h < 0 {
-            self.beam_worn_at([x, y, z], damage as f32 * GRAIN);
-            return;
+            return self.beam_worn_at([x, y, z], damage as f32 * GRAIN);
         }
         let settles = crate::crumbs::settles_as(hit.of).is_some();
-        if !settles && !gem_matter::bank::fibrous(hit.of) || self.splinter_room() == 0 { return; }
-        if !self.floor.walls.roof_grain_remove(hit.tile, hit.grain) { return; }
+        if !settles && !gem_matter::bank::fibrous(hit.of) || self.splinter_room() == 0 { return false; }
+        if !self.floor.walls.roof_grain_remove(hit.tile, hit.grain) { return false; }
         let (u, v) = self.home(x, y, z - self.floor.ground_at(x, y), self.within(x, y));
         let launch = z - self.floor.ground_at(u, v);
         let chip = Grain::chip((u, v, launch.larger(GRAIN * 0.5)), Mind::Fly, (way.0, way.1, way.2),
@@ -807,6 +811,7 @@ impl crate::World {
         self.free(if settles { chip.rubble() } else { chip.splinter() });
         self.bay_worn(hit.tile, GRAIN * GRAIN);
         self.sim.dirty = true;
+        true
     }
 
     /// A hand drives into the material where it lands. A stronger blow reaches more columns, with its deepest cut at the middle.

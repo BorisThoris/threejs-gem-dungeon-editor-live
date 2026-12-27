@@ -51,8 +51,9 @@ impl World {
         let eyes = self.player.eyes();
         let eye = feet + eyes - 0.1 - self.mire.me() + tilt * flown;
         // Through a hole in a wall, or into what is left about it.
-        let through = nav::shot(&self.floor, (x, y, eye), (dx, dy, tilt), reach);
-        let (flat, block, line) = (through.wall, through.stone, through.line());
+        let through = nav::shot_in(self, (x, y, eye), (dx, dy, tilt), reach);
+        let cap = through.roof.filter(|r| r.bore.is_some());
+        let (flat, block, line) = (cap.map_or(through.wall, |r| r.along.smaller(through.wall)), through.stone, through.line());
         let mut far = line;
         let local = V(x, y, eyes - 0.1 + tilt * flown);
         let mut floor = if bent { self.floor_along(x, y, a, reach, flown) } else { None };
@@ -102,10 +103,10 @@ impl World {
             }
             if floor.is_some_and(|(u, v)| (u - x).hypotenuse(v - y) > stop + 1e-4) { floor = None; }
         } else if mob.is_none() && thing.is_none() {
-            let at = if tilt < -0.02 { stop.smaller((eyes - 0.1) / -tilt) } else { stop };
+            let at = if tilt < -0.02 && cap.is_none() { stop.smaller((eyes - 0.1) / -tilt) } else { stop };
             d = self.root_ahead(a, at, 0.04).map_or(at, |(_, _, d)| d);
         }
-        let d = if d == flat { (d - 0.05).larger(0.) } else { d };
+        let d = if d == through.wall { (d - 0.05).larger(0.) } else { d };
         let roof = through.roof.filter(|r| r.along <= d);
         LineOfFire { eye, flat, block, line, far, mob, thing, mound, shard, roof, stop, contact: (x + dx * d, y + dy * d), root, rope, floor }
     }

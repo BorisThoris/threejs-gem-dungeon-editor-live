@@ -118,8 +118,29 @@ const NEAR: f32 = 0.5;
 
 /// Shot contact with the material of a roof. Height is measured from that tile's soffit.
 #[derive(Clone, Copy)]
-pub(crate) struct RoofHit { pub along: f32, pub tile: usize, pub grain: [i32; 3], pub of: Stuff }
+pub(crate) struct RoofHit {
+    pub along: f32, pub tile: usize, pub grain: [i32; 3], pub of: Stuff,
+    pub bore: Option<(crate::places::PlaceId, usize)>,
+}
 pub(crate) struct RoofRay { pub hit: Option<RoofHit>, pub top: Option<f32> }
+
+/// Trace an actual laid piece on its tile's grain lattice, from either side.
+pub(crate) fn laid_piece_hit(tile: usize, at: (i32, i32), base: f32, piece: &Piece,
+    mut a: [f32; 3], v: [f32; 3], span: (f32, f32)) -> Option<RoofHit> {
+    use crate::masonry::{box_span, grain_ray};
+    a[2] -= base;
+    let lattice = |p: [f32; 3]| [p[0], p[1], p[2] - base].map(|n| (n / GRAIN).round() as i32);
+    let (mut lo, mut hi) = (lattice(piece.from), lattice(piece.to));
+    for (k, edge) in [at.0 * TILE, at.1 * TILE].into_iter().enumerate() {
+        lo[k] = lo[k].larger(edge);
+        hi[k] = hi[k].smaller(edge + TILE);
+    }
+    if (0..3).any(|k| lo[k] >= hi[k]) { return None; }
+    let bounds = (lo.map(|n| n as f32 * GRAIN), hi.map(|n| n as f32 * GRAIN));
+    let span = box_span(a, v, bounds, span)?;
+    let (along, grain) = grain_ray(a, v, lo, hi, span, |_| true)?;
+    Some(RoofHit { along, tile, grain, of: piece.of, bore: None })
+}
 
 /// A flag, slab, joist or rib in grains, its height counted from the level it was laid to.
 #[derive(Clone, Copy)]
@@ -271,7 +292,7 @@ impl Floor {
 
     /// What a shot sees within this tile of a laid roof. The uncut slab marks where backing begins.
     pub(crate) fn laid_roof_ray(&self, tile: usize, a: [f32; 3], v: [f32; 3], span: (f32, f32)) -> Option<RoofRay> {
-        use crate::masonry::{SUPPORT_DEPTH, box_span, grain_ray};
+        use crate::masonry::SUPPORT_DEPTH;
         let roof = self.roof_was(tile);
         let height = |t| a[2] + v[2] * t;
         if height(span.0).larger(height(span.1)) <= roof - SUPPORT_DEPTH as f32 * GRAIN { return None; }
@@ -282,22 +303,12 @@ impl Floor {
         laid.sort_by_key(|p| (p.from[2], p.id));
         let mut nearest = span.1;
         let mut hit = None;
-        let tile_lo = [x * TILE, y * TILE];
         for p in laid {
-            let local = [a[0], a[1], a[2] - p.level];
             for q in p.pieces(self) {
-                let mut lo = [q.from[0], q.from[1], q.from[2] - p.level].map(|n| (n / GRAIN).round() as i32);
-                let mut hi = [q.to[0], q.to[1], q.to[2] - p.level].map(|n| (n / GRAIN).round() as i32);
-                for k in 0..2 {
-                    lo[k] = lo[k].larger(tile_lo[k]);
-                    hi[k] = hi[k].smaller(tile_lo[k] + TILE);
+                if let Some(q) = laid_piece_hit(tile, (x, y), p.level, &q, a, v, (span.0, nearest)) {
+                    nearest = q.along;
+                    hit = Some(q);
                 }
-                if (0..3).any(|k| lo[k] >= hi[k]) { continue; }
-                let bounds = (lo.map(|n| n as f32 * GRAIN), hi.map(|n| n as f32 * GRAIN));
-                let Some(span) = box_span(local, v, bounds, (span.0, nearest)) else { continue };
-                let Some((along, grain)) = grain_ray(local, v, lo, hi, span, |_| true) else { continue };
-                nearest = along;
-                hit = Some(RoofHit { along, tile, grain, of: q.of });
             }
         }
         Some(RoofRay { hit, top })

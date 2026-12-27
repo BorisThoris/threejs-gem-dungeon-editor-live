@@ -92,7 +92,7 @@ impl World {
         let from = high(was);
         let mut tip = high(to);
         let ray = tip - from;
-        if let Some(hit) = crate::nav::shot(&self.floor, (from.0, from.1, from.2), (ray.0, ray.1, ray.2), 1.).roof {
+        if let Some(hit) = crate::nav::shot_in(self, (from.0, from.1, from.2), (ray.0, ray.1, ray.2), 1.).roof {
             (tip, to, ends) = (from + ray * hit.along, was + (to - was) * hit.along, Some(Ends::Roof(hit, ray.norm())));
         }
         if let Some(hit) = self.piece_between(from, tip, 0.) {
