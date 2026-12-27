@@ -136,9 +136,13 @@ pub fn does(p: &Player, since: f32) -> (Does, f32) {
         (Weapon::Axe | Weapon::Maul | Weapon::Pick | Weapon::Flail, _) => Does::Chop,
         _ => Does::Slash,
     };
-    let phase = p.swing.rebound(since, windup, recovery, 0.5).unwrap_or_else(||
-        if since < windup { since / windup * 0.5 } else { 0.5 + (since - windup) / recovery * 0.5 });
-    (how, phase)
+    (how, edge_phase(since, (windup, recovery), &p.swing))
+}
+
+/// The body pose meets the target at the midpoint and returns from the actual contact on a rebound.
+pub fn edge_phase(since: f32, (windup, recovery): (f32, f32), swing: &crate::contact::Swing) -> f32 {
+    swing.rebound(since, windup, recovery, 0.5).unwrap_or_else(||
+        if since < windup { since / windup * 0.5 } else { 0.5 + (since - windup) / recovery * 0.5 })
 }
 
 /// Whether what happens to somebody else is heard by whoever goes along. What only their own hands, head and purse tell them is not.

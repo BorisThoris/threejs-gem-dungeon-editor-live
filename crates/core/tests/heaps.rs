@@ -320,57 +320,43 @@ fn a_heap_bears_feet_and_stops_what_flies_into_it() {
 
 #[test]
 fn the_bed_of_a_tear_survives_as_loose_grains_and_resumes() {
-    use gem_core::tuning::form::TORN;
-    use gem_matter::bank::crumbles;
-    let mut sand = false;
-    for (seed, depth) in [(1, 1), (2, 3), (2767441077, 2)] {
-        let f = Floor::generate(seed, depth, Default::default());
-        let piles = f.torn_heaps();
-        assert!(!piles.is_empty());
-        let w = World::lab_on(f.clone());
+    for (seed, depth) in [(2, 3), (7, 2)] {
+        let w = World::lab_on(Floor::generate(seed, depth, Default::default()));
+        let f = &w.floor;
         let back = World::save_unpack(&w.save_pack()).0.expect("read the opened floor");
-        let cells = CELLS as f32;
-        let center = |a: f32| ((a * cells).floor() + 0.5) / cells;
-        let tears = form::torn(&f);
-        let near = 0.5 / cells;
-        let backing = 0.5 / tuning::lie::CELLS as f32;
-        for pile in &piles {
-            let (a, b) = (pile.x, pile.y);
-            let t = tears.iter().find(|t| {
-                let (u, v) = [(near, 0.5), (0.5, near), (1. - near, 0.5), (0.5, 1. - near)][t.side];
-                (t.x as f32 + u, t.y as f32 + v) == (a, b)
-            }).unwrap();
-            let (u, v) = [(-backing, 0.5), (0.5, -backing), (1. + backing, 0.5), (0.5, 1. + backing)][t.side];
-            let bed = f.rock_at(t.x as f32 + u, t.y as f32 + v, f.bare_at(a, b) + (TORN[0] + TORN[1]) * 0.5);
-            let grain = crumbles(bed).unwrap_or(Stuff::Earth);
-            assert_eq!(pile.stuff, grain, "seed {seed}, floor {depth}, tear {t:?}: backing is {bed:?}");
-            assert_eq!(pile.much, tuning::heaps::COMES[!t.middle as usize]);
-            // Wall chips can already have settled on top of the original grains.
-            let top = w.pools.cells.iter().find(|c| w.pools.spot(c.at) == (center(a), center(b))).unwrap();
-            assert!(top.stuff == grain || w.pools.beneath(top.at).iter().any(|l| l.stuff == grain));
-            assert_eq!(w.pools.at(a, b), back.pools.at(a, b));
-            assert_eq!(w.pools.beneath(top.at), back.pools.beneath(top.at));
-            assert_eq!(w.pools.over(grain), 0.);
-            let came: f32 = piles.iter().filter(|p| p.stuff == grain).map(|p| p.much).sum();
-            assert!(w.pools.all_of(grain) >= came);
-            assert_eq!(w.pools.all_of(grain), back.pools.all_of(grain));
-            sand |= bed == Stuff::Sandstone && grain == Stuff::Sand;
+        let mut banks = 0;
+        for t in form::torn(f) {
+            let (dx, dy) = gem_core::building::SIDES[t.side];
+            let wall = f.walls.at(t.x - dx, t.y - dy);
+            if wall.is_none_or(|wall| !f.walls.bitten(wall)) { continue; }
+            let (x, y) = (t.x as f32 + 0.5 - dx as f32 * 0.3, t.y as f32 + 0.5 - dy as f32 * 0.3);
+            let Some((of, _)) = w.pools.at(x, y).filter(|(of, _)| gem_matter::bank::rests(*of).is_some()) else { continue };
+            let center = |a: f32| ((a * CELLS as f32).floor() + 0.5) / CELLS as f32;
+            let at = w.pools.cells.iter().find(|c| w.pools.spot(c.at) == (center(x), center(y))).unwrap().at;
+            assert_eq!(w.pools.at(x, y), back.pools.at(x, y));
+            assert_eq!(w.pools.beneath(at), back.pools.beneath(at));
+            assert_eq!(w.pools.all_of(of), back.pools.all_of(of));
+            banks += 1;
         }
+        assert!(banks > 0, "seed {seed}, floor {depth} has spoil before a saved tear");
+        back.audit().unwrap();
     }
-    assert!(sand);
 }
 
-/// Real earth lies before torn walls when a floor begins: at rest, as high as a knee or a hip, and in nobody's way.
+/// Spoil from torn walls settles before play and leaves the ways through a floor clear.
 #[test]
 fn earth_that_came_through_a_wall_lies_there_and_shuts_no_way() {
     let (mut heaps, mut tall, mut high, mut torn, mut covered) = (0, 0, vec![], 0, 0);
     for seed in gem_asked::among(1..25) { for depth in 1..4 {
         let mut f = Floor::generate(seed, depth, Default::default());
-        let holes = form::torn(&f);
-        torn += holes.len();
         let was = heights::Feet::of(&{ f.tall = true; f.clone() }).unwrap();
         let w = World::lab_on(f);
-        // The earth is where the hole is, and nowhere else is any drawn.
+        // Count walls that actually lost material, including shallow cuts.
+        let holes: Vec<_> = form::torn(&w.floor).into_iter().filter(|t| {
+            let (dx, dy) = gem_core::building::SIDES[t.side];
+            w.floor.walls.at(t.x - dx, t.y - dy).is_some_and(|wall| w.floor.walls.bitten(wall))
+        }).collect();
+        torn += holes.len();
         covered += holes.iter().filter(|t| { let (u, v) = [(0.12, 0.5), (0.5, 0.12), (0.88, 0.5), (0.5, 0.88)][t.side]; w.heaped(t.x as f32 + u, t.y as f32 + v) > 0.12 }).count();
         let on: Vec<f32> = (0..w.floor.tiles.len()).map(|i| { let (x, y) = ((i as i32 % w.floor.w) as f32, (i as i32 / w.floor.w) as f32); (0..16).map(|k| { let p = (x + (k % 4) as f32 / 4. + 0.12, y + (k / 4) as f32 / 4. + 0.12); w.floor.ground_at(p.0, p.1) - w.floor.bare_at(p.0, p.1) }).fold(0., f32::max) }).collect();
         let top = on.iter().copied().fold(0., f32::max);

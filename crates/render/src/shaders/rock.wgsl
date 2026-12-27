@@ -11,7 +11,7 @@
     let fine = squeeze(dpdx(uv) * size, dpdy(uv) * size).fine;
     let facing = select(faces(m.real), normalize(vec3f(m.lean, 1.0)), kind == 0u);
     // Rows go up a wall and south on whatever lies.
-    let flat = select(m.uv, m.uv * m.size + fract(m.at.xy - m.uv * m.size + 0.0001), !wall && m.size.x < 1.0);
+    let flat = select(m.uv, m.uv * m.size + fract(m.at.xy - m.uv * m.size + 0.0001), !wall && any(m.size < vec2f(1.0)));
     let at = vec2f(flat.x, select(flat.y, m.at.z, wall)) * LUMPS;
     let seen = squeeze(dpdx(at), dpdy(at));
     let strip = round(m.ends * 255.0); let first = vec2f(strip.x * LUMPS, strip.y + 256.0 * strip.z - 1024.0);

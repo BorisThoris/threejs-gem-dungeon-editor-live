@@ -917,7 +917,7 @@ fn an_open_satchel_is_not_covered_by_the_prompt() {
     let (atlas, _) = stage::atlas();
     let mut sc = scene("satchel_use");
     (sc.paused, sc.script) = (false, vec![]);
-    let w = looking_into_a_satchel();
+    let w = looking_into_a_satchel(None);
     let said = w.prompt.clone().expect("something to take");
     let (first, more) = said.text.split_once('\n').expect("and what for");
     assert!(first.starts_with("Take the scroll ") && more.starts_with("for the ") && w.satchel_asks(), "{}", said.text);
@@ -1114,12 +1114,17 @@ fn a_finger_brings_an_item_from_play_into_the_pack() {
     assert_eq!(frame(&mut ui, true, Press { pointer, up_now: true, ..Press::default() }), vec![Action::Swap(0, 8)]);
 }
 
-fn looking_into_a_satchel() -> World {
+fn looking_into_a_satchel(back: Option<Weapon>) -> World {
     let mut w = World::lab(5);
     w.mobs.clear();
     let p = &mut w.player;
     (p.x, p.y, p.px, p.py) = (7.5, 7.5, 7.5, 7.5);
     (p.items, p.gaps, p.slots) = (vec![Item::Bomb, Item::Snare, Item::Rattle, Item::Bomb, Item::Mapping, Item::Mapping, Item::Mapping, Item::Mapping, Item::Mapping], 0, 16);
+    if let Some(arm) = back {
+        p.weapon = Weapon::Sword;
+        p.weapons = vec![Weapon::Sword, arm];
+        assert!(p.strap(arm));
+    }
     w.step(&Input { aim: Some(0.), bag: true, ..Default::default() });
     let k = w.floor.things.iter().find(|t| !t.gone && t.kind == map::ThingKind::Drop && t.n == Item::Mapping as i32).expect("one in it").id;
     let (_, m, _) = w.goods_lie(k).unwrap();
@@ -1129,11 +1134,44 @@ fn looking_into_a_satchel() -> World {
 }
 
 #[test]
+fn the_satchel_rack_draws_a_grounded_weapon_to_the_chosen_hand() {
+    use gem_core::wield::Hand;
+    let (atlas, _) = stage::atlas();
+    let arm = Weapon::Greatsword;
+    for (device, w, h) in [(Device::Keyboard, 640., 360.), (Device::Touch, 854., 360.)] {
+        for (hand, id) in [(Hand::Right, 106), (Hand::Left, 90), (Hand::Right, 30)] {
+            let mut sc = scene("satchel");
+            sc.world = Some(looking_into_a_satchel(Some(arm)));
+            let world = sc.world.as_ref().unwrap();
+            let pack = world.open_pack().expect("the satchel is within reach");
+            assert_eq!(world.satchel_arm(pack), Some(arm));
+            let (mut ui, mut out) = (Ui::new(&atlas), UiFrame::default());
+            stage::play(&mut ui, &mut sc, w, h, &mut out, |_, _| {});
+            sc.device = device;
+            ui.finger = finger(h);
+            ui.frame(&ctx(&sc, w, h), &mut sc.settings.clone(), &mut out);
+            let pointer = Some(ui.nav.at(id).expect("the weapon is in the rack").mid());
+            let mut acts = vec![];
+            for down in [true, false] {
+                let press = Press { pointer, down_now: down, up_now: !down, held: down, ..Press::default() };
+                acts.extend(ui.frame(&Ctx { press, ..ctx(&sc, w, h) }, &mut sc.settings.clone(), &mut out));
+            }
+            acts.retain(|a| !matches!(a, Action::Sound(_)));
+            assert_eq!(acts, [Action::EquipIn(hand, arm)], "{device:?}, {hand:?}");
+            let world = sc.world.as_mut().unwrap();
+            assert!(world.equip_in(hand, arm).is_empty());
+            assert_eq!(world.satchel_arm(pack), None);
+            assert_eq!(world.player.visible_weapon_in(hand), Some(arm));
+        }
+    }
+}
+
+#[test]
 fn the_belt_can_be_emptied_into_an_open_satchel_on_the_ground() {
     let (atlas, _) = stage::atlas();
     let mut ui = Ui::new(&atlas);
     let mut sc = scene("satchel");
-    sc.world = Some(looking_into_a_satchel());
+    sc.world = Some(looking_into_a_satchel(None));
     let mut out = UiFrame::default();
     stage::play(&mut ui, &mut sc, 640., 360., &mut out, |_, _| {});
     let a = ui.nav.at(0).unwrap().mid();

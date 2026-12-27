@@ -116,6 +116,9 @@ impl World {
         let p = &mut self.player;
         (p.x, p.y) = (x, y);
         p.z = self.floor.ground_at(p.x, p.y);
+        if self.floor.shaft_port(self.floor.idx(p.x, p.y), false).is_some() {
+            p.z = self.floor.bears(p.x, p.y, p.z);
+        }
         (p.pz, p.vz, p.stood) = (p.z, 0., (p.x, p.y));
         (p.px, p.py, p.room, p.gloom_until, p.mire_until) = (p.x, p.y, -2, 0., 0.);
         (p.vx, p.vy) = (0., 0.);

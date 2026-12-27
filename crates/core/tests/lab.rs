@@ -50,6 +50,49 @@ fn run(w: &mut World, n: usize) { for _ in 0..n { w.player.lives = 9; w.step(&In
 fn said(w: &World, what: &str) -> bool { w.why().unwrap().lines.iter().any(|l| l.says.contains(what)) }
 
 #[test]
+fn a_crouched_knife_can_open_against_a_guard_that_is_already_standing() {
+    use gem_core::wield::Hand;
+    use std::f32::consts::PI;
+    for (low, rear, hand, sneak) in [(true, true, Hand::Right, true), (true, true, Hand::Left, true), (true, false, Hand::Right, false), (false, true, Hand::Right, false)] {
+        let mut w = bare();
+        w.phase = Phase::Play;
+        stand(&mut w, 11.4, 6.);
+        w.player.lamp_up = false;
+        w.player.safe_until = 100.;
+        let target = w.lab_guard(9.5, 6., false);
+        let other = w.lab_guard(5.5, 5., false);
+        w.pair = Some([target, other]);
+        w.mobs[0].face = if rear { PI } else { 0. };
+        w.mobs[0].set(Mode::Idle);
+        w.player.weapons.push(Weapon::Knife);
+        let equip = w.equip_in(hand, Weapon::Knife);
+        assert!(equip.is_empty(), "{equip}");
+        let input = Input { aim: Some(PI), pitch: -0.15, ..Default::default() };
+        w.step(&Input { low, ..input });
+        for _ in 0..28 { w.step(&input); }
+        assert_eq!(w.player.motion.low, low);
+        for _ in 0..90 {
+            if w.player.x <= 10.49 { break; }
+            w.step(&Input { mx: -0.55, ..input });
+        }
+        assert!(w.player.x <= 10.49, "did not draw near: x={}", w.player.x);
+        assert_eq!(w.mobs[0].mode == Mode::Idle, sneak, "crouched={low}, behind={rear}, x={}, target={:?}", w.player.x, w.mobs[0].mode);
+        let hp = w.mobs[0].hp;
+        w.events.clear();
+        w.step(&Input { attack: hand == Hand::Right, offhand: hand == Hand::Left, ..input });
+        let mut heard = false;
+        for _ in 0..45 {
+            w.step(&input);
+            heard |= w.notice == "Sneak strike.";
+        }
+        assert!(w.events.iter().any(|e| e.kind == Ev::Swing && e.n == Weapon::Knife as u8 as f32), "{hand:?} hand never struck");
+        assert_eq!(heard, sneak, "crouched={low}, behind={rear}, hand={hand:?}, x={}, target={:?}", w.player.x, w.mobs[0].mode);
+        if sneak { assert!(w.mobs[0].hp < hp, "the opening hit did no harm"); }
+        w.audit().unwrap();
+    }
+}
+
+#[test]
 fn every_stuff_goes_on_the_floor_into_the_air_and_onto_a_body() {
     for s in Stuff::ALL {
         let mut w = bare();

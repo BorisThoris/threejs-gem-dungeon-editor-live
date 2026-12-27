@@ -42,6 +42,55 @@ fn it_is_thrown_to_where_one_looks_and_is_not_used() {
     } }
     assert!(wide < 8, "{wide} of 39 are off the tile they were meant for");
 }
+
+fn star_hits(w: &mut World, pitch: f32) -> usize {
+    let north = Input { aim: Some(-std::f32::consts::FRAC_PI_2), pitch, ..Input::default() };
+    w.step(&Input { slot: 1, toss: true, toss_force: 2, ..north });
+    let mut hits = 0;
+    for _ in 0..30 {
+        hits += w.events.iter().filter(|e| e.kind == Ev::Hit && e.n == 2.).count();
+        w.events.clear();
+        w.step(&north);
+    }
+    hits
+}
+
+#[test]
+fn a_throwing_star_passes_above_a_prone_body_and_hits_when_aimed_at_it() {
+    let mut start = lab(&[Item::ThrowingStar]);
+    start.lab_stand(9.5, 9.);
+    let target = start.lab_beast(MobKind::Cutpurse, 9.5, 7.5);
+    let thief = start.mobs.iter_mut().find(|m| m.id == target).unwrap();
+    thief.gone = false;
+    thief.set(Mode::Down);
+    (thief.since, thief.t, thief.face) = (1., 1., 0.);
+    for (pitch, expected) in [(-0.18, 0), (-0.62, 1)] {
+        let mut w = start.clone();
+        assert_eq!(star_hits(&mut w, pitch), expected, "pitch {pitch} against a prone Cutpurse");
+        assert_eq!(lies(&w).iter().filter(|t| t.n == Item::ThrowingStar as i32).count(), 1);
+    }
+}
+
+#[test]
+fn a_throwing_star_can_hit_in_front_of_stone_but_cannot_reach_through_it() {
+    let mut start = lab(&[Item::ThrowingStar]);
+    start.lab_stand(9.5, 8.6);
+    for (y, wall, expected) in [(7.21, true, 1), (5.8, false, 1), (5.8, true, 0)] {
+        let mut w = start.clone();
+        if wall {
+            let at = w.floor.idx(9.5, 6.5);
+            w.floor.tiles[at] = Tile::Wall;
+            w.floor.flags[at] |= SOLID | OPAQUE;
+            w.lab_relaid();
+        }
+        let target = w.lab_guard(9.5, y, false);
+        let guard = w.mobs.iter_mut().find(|m| m.id == target).unwrap();
+        guard.set(Mode::Stagger);
+        (guard.since, guard.t, guard.timer, guard.face) = (1., 0.1, 9., 0.);
+        assert_eq!(star_hits(&mut w, 0.1), expected, "guard at {y}, wall {wall}");
+    }
+}
+
 #[test]
 fn close_by_it_is_laid_down_without_a_sound_of_throwing() {
     for far in [0.4, 0.8, 1.2] {

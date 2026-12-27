@@ -18,7 +18,7 @@ that goes by the name of a thing or a place (21, 22, 57 to 59), and a noise that
 | 4 | Ground of the land: meadow, bare patches, beds and cracks of rock, garden rows, shore | zero3 |
 | 5 | One stuff to a tile of wall, though its face shows several | zero1 |
 | 11 | Knocked edges and shifted courses outside laid stone walls, and a fallen cornice | shape18 |
-| 12 | Generic edges where no laid pieces cross a roof opening, including intact outdoor eaves outside the courtyard arcade | shape18 |
+| 12 | Generic edges at roof openings where no laid geometry is available, including older roof surveys | shape18 |
 | 14 | Cracks on unpaged walls and intact rock faces | walls7 |
 | 15 | Chips and holes from blows on remaining nonphysical or legacy-marked faces | walls7 |
 | 16 | A wall that lost its first block stands up straight at once; until then its hurt blocks look whole | shape18 |
@@ -27,7 +27,6 @@ that goes by the name of a thing or a place (21, 22, 57 to 59), and a noise that
 | 22 | The tint of shadow, light and air by the name of the place | flame21 |
 | 23 | The glow in the walls of Ember | zero1 |
 | 24 | Grass and flowers: all blades of a tile follow one tuft | zero3 |
-| 40 | Earth behind a torn wall | soil18 |
 | 42 | Ripples, cracks of ice, crust, charge and the edge of what lies in pools | water8 |
 | 45 | Leaves off trees, pollen, and what flies over flowers | zero3 |
 | 49 | Wet and poisoned bodies | stuffs |
@@ -46,7 +45,6 @@ that goes by the name of a thing or a place (21, 22, 57 to 59), and a noise that
 | 66 | The face on the strip: five heads drawn by hand | zero2 |
 | 67 | The wall and the stair behind the title | zero2 |
 | 68 | Frames and boards of the menus, where they show stone, wood or metal | zero2 |
-| 69 | The stones that stick out of a heap | soil18 |
 | 75 | A weapon made by dice: the colour of its metal and the runes on it are rubbed over its grains in the hand, on the floor and in the menu, and are not grains of that stuff. By 10 January | arms3 |
 
 ## Pictures
@@ -132,14 +130,12 @@ are packed or told apart, the camera, the time a pose is at, and the noise itsel
 | land.wgsl lumps_at | 1 | 4 |
 | land.wgsl fs_land | 4 | 4 |
 | level.wgsl stratum | 1 | 0 |
-| level.wgsl ragged | 3 | 40 |
+| level.wgsl ragged | 3 | 4, 5 |
 | level.wgsl ripple | 2 | 42 |
-| level.wgsl fs | 6 | 14, 23 |
-| level.wgsl covered | 1 | 42, 69 |
-| level.wgsl hash3 | 1 | 40, 69 |
+| level.wgsl fs | 5 | 14, 23 |
+| level.wgsl covered | 1 | 42 |
 | level.wgsl broken | 7 | 14, 15 |
-| level.wgsl solid | 2 | 42 |
-| level.wgsl lying | 28 | 42, 69 |
+| level.wgsl lying | 23 | 42 |
 | light.wgsl fs | 9 | 62 |
 | rock.wgsl fs_cave | 3 | 14, 15 |
 | sky.wgsl lanterns | 7 | 55 |
@@ -163,7 +159,6 @@ are packed or told apart, the camera, the time a pose is at, and the noise itsel
 | grains.rs | 2 | 0 |
 | grass.rs | 2 | 24 |
 | hands.rs | 13 | 0, 75 |
-| heaps.rs | 3 | 69 |
 | level.rs | 9 | 0 |
 | lib.rs | 20 | 0 |
 | pack_motion.rs | 3 | 0 |

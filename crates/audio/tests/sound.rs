@@ -35,6 +35,19 @@ fn every_event_is_heard_and_then_over() {
 }
 
 #[test]
+fn a_support_pass_has_a_short_handling_sound() {
+    let mut a = Audio::new(SR, 3);
+    a.apply(Cmd::Scene(scene()));
+    hear(&mut a, 0.3);
+    a.apply(Cmd::Play { ev: Ev::SupportPass, n: 0., at: HERE });
+    let b = hear(&mut a, 0.5);
+    sound(&b);
+    assert!(peak(&b) > 0.008, "the pass is silent");
+    hear(&mut a, 3.);
+    assert_eq!(a.sounding().0, 0);
+}
+
+#[test]
 fn nothing_repeats_exactly() {
     let mut a = Audio::new(SR, 3);
     a.apply(Cmd::Scene(scene()));

@@ -174,24 +174,49 @@ fn the_seed_builds_the_gatehouse_and_lean_to_around_their_routes() {
 }
 
 #[test]
-fn the_gatehouse_has_an_uneven_roof_of_stone() {
-    for seed in [0, 5, LAND] {
+fn outdoor_caps_use_their_laid_material_and_height() {
+    use gem_core::lie::{Stands, Whole};
+    use gem_core::tuning::lie::CELLS;
+    use gem_matter::{GRAIN, Stuff};
+
+    for (seed, spot, stuff) in [0, 5, LAND].into_iter().flat_map(|seed| [
+        (seed, Spot::Gate, Stuff::Stone), (seed, Spot::Store, Stuff::Wood), (seed, Spot::GardenGate, Stuff::Stone),
+    ]) {
         let f = Floor::land(seed);
-        let y = YARD.1 - 1;
-        let row: Vec<_> = (51..=60).filter_map(|x| {
-            let i = (y * f.w + x) as usize;
-            (f.room_at[i] == Spot::Gate as i16).then_some((x, i))
-        }).collect();
-        let top = |(_, i): &(i32, usize)| f.over[*i];
-        let low = row.iter().map(top).fold(f32::MAX, f32::min);
-        let high = row.iter().map(top).fold(f32::MIN, f32::max);
-        assert!(high - low >= 0.5, "seed {seed}: the roof has a ridge");
-        for (x, i) in row {
-            let (x, y) = (x as f32 + 0.5, y as f32 + 0.5);
-            let below = f.stands_at([x, y, f.over[i] - 0.15]).expect("the silhouette contains stone").0;
-            assert_eq!(below.of, gem_matter::Stuff::Stone);
-            assert!(f.stands_at([x, y, f.over[i] + 0.15]).is_none(), "seed {seed}: air above the roof");
+        let world = Whole::new(seed, &f);
+        let caps = (0..f.tiles.len()).filter(|&i| f.cap_shaped(i) && f.room_at[i] == spot as i16
+            && (spot != Spot::Gate || i as i32 / f.w == YARD.1 - 1));
+        let (mut low, mut high, mut within_tile) = (f32::MAX, f32::MIN, 0);
+        for i in caps {
+            let (x, y) = (i as i32 % f.w, i as i32 / f.w);
+            let pieces = f.roof_pieces(x, y);
+            let (mut here_low, mut here_high) = (f32::MAX, f32::MIN);
+            for b in 0..CELLS { for a in 0..CELLS {
+                let [u, v] = [(x * CELLS + a) as f32, (y * CELLS + b) as f32].map(|p| (p + 0.5) / CELLS as f32);
+                let cap = pieces.iter().find(|p| p.from[2] == f.ceil[i] && p.holds([u, v, f.ceil[i]])).expect("material laid over the level soffit");
+                let z = cap.to[2];
+                assert_eq!(f.stands_at([u, v, z - GRAIN * 0.5]).unwrap().0.of, stuff);
+                assert!(f.stands_at([u, v, z + GRAIN * 0.5]).is_none(), "seed {seed}: air at the weathered top");
+                assert!(gem_core::nav::sees(&f, (u, v, z + GRAIN), (u, v, z + GRAIN * 2.), false));
+                assert!(!gem_core::nav::sees(&f, (u, v, z + GRAIN), (u, v, z - GRAIN), false));
+                let survey = (z * CELLS as f32 - 0.5).ceil() as i32;
+                let (u, v) = (x * CELLS + a, y * CELLS + b);
+                assert_eq!(world.stands(u, v, survey - 1), Stands::Built(f.place));
+                assert_eq!(world.stands(u, v, survey), Stands::Air(f.place));
+                here_low = here_low.min(z);
+                here_high = here_high.max(z);
+            } }
+            let volume = f.stands_in([x as f32, y as f32, here_low + GRAIN * 0.25],
+                [x as f32 + 1., y as f32 + 1., here_high + GRAIN], true);
+            assert!(volume.pieces.iter().all(|p| !p.id.ground()), "air between cap heights contains no backing rock");
+            assert_eq!(volume.pieces.iter().map(|p| p.to[2]).fold(here_low, f32::max), here_high);
+            low = low.min(here_low);
+            high = high.max(here_high);
+            let relief = if spot == Spot::Gate { 2. } else { 1.5 };
+            within_tile += usize::from(here_high - here_low > relief * GRAIN);
         }
+        if spot == Spot::Gate { assert!(high - low >= 0.5, "seed {seed}: the roof has a ridge"); }
+        assert!(within_tile > 0, "seed {seed} {spot:?}: the roof has relief within a tile");
     }
 }
 

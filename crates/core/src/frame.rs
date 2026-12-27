@@ -263,7 +263,6 @@ impl World {
             let Some(k) = self.frame_at(beside) else { continue };
             let f = &mut self.building.frames[k];
             if let Some(b) = f.bays.iter_mut().find(|b| b.tile == beside && b.near[d] == NONE) { b.joins[d] = 0; f.still = false; }
-            self.beams_unwalled(beside, d);
         }
     }
     /// What the bays beside each tile of wall that is kept put on it, in `sum`'s units. Of a roof nobody has touched only that it
@@ -408,8 +407,8 @@ impl World {
         self.floor.bares(tile);
     }
     /// It lets go: there is a hole where it was, and it is on its way.
-    pub(crate) fn bay_looses(&mut self, tile: usize, nearby: crate::links::NearbyFloors<'_>) {
-        let slab = self.slab_falls(tile);
+    pub(crate) fn bay_looses(&mut self, tile: usize, nearby: crate::links::NearbyFloors<'_>) -> bool {
+        let (slab, laid) = self.slab_falls(tile);
         self.bay_out(tile);
         self.ground_learnt(tile, nearby);
         self.floor.unroof(tile);
@@ -419,12 +418,21 @@ impl World {
         for r in self.building.rests.clone() {
             if let Load::Hangs(i) = r.load && matches!(r.on, On::Thing(_)) && { let t = &self.floor.things[i]; !t.gone && self.floor.idx(t.x, t.y) == tile } && !self.building.falls.iter().any(|q| q.load == r.load) { self.support_gives(r); }
         }
+        if laid { self.roof_opens(tile); }
+        laid
     }
-    /// And there it is.
+    pub(crate) fn bay_crash(&mut self, x: f32, y: f32, of: Option<Stuff>) {
+        // One crash for all that come down together.
+        if self.time - self.building.crashed > CRASH_EVERY {
+            self.building.crashed = self.time;
+            self.events.push(Event { kind: Ev::RoofFall, x, y, n: 1., cells: of.map_or(0, |s| s as u64 + 1), ..Default::default() });
+            self.noise(x, y, ROOF_HEARD, true);
+        }
+    }
+    /// The landing of a roof with no laid material, or of a bay released in an older save.
     pub(crate) fn bay_lands(&mut self, f: &Fall, tile: usize) {
         let (x, y) = (f.x, f.y);
-        // One crash for all that come down together.
-        if self.time - self.building.crashed > CRASH_EVERY { self.building.crashed = self.time; self.emit(Ev::RoofFall, x, y, 1.); self.noise(x, y, ROOF_HEARD, true); }
+        self.bay_crash(x, y, None);
         self.crushes(x, y, BAY_R, ROOF_HURTS, "a roof you brought down");
         // What lay on it comes after it.
         self.roof_opens(tile);
@@ -486,16 +494,26 @@ mod tests {
                 && f.over[i] - f.ceil[i] > gem_matter::ROOF_TILE_LAYERS as f32 * GRAIN
                 && f.roof_grains(tile_xy(f, i).0, tile_xy(f, i).1).is_some_and(|g| !g.is_empty())
         }).expect("the thick generated courtyard ridge");
+        let cap = |spot: crate::land::Spot| (0..land.floor.tiles.len())
+            .find(|&i| land.floor.room_at[i] == spot as i16 && land.floor.cap_shaped(i))
+            .expect("a generated roof with a physical profile");
+        use crate::land::Spot;
+        let (gate, store, arch) = (cap(Spot::Gate), cap(Spot::Store), cap(Spot::GardenGate));
 
-        for (mut w, tile) in [dungeon, (land, ridge)] {
+        for (mut w, tile) in [dungeon, (land.clone(), ridge), (land.clone(), gate), (land.clone(), store), (land, arch)] {
             let (x, y) = tile_xy(&w.floor, tile);
             let top = w.floor.ceil[tile];
             let mut splinters = w.splinter_room();
-            let removed = w.cut_paving((x, y), true, |u, v, _| {
-                let (a, b) = (u - x * TILE, v - y * TILE);
-                i32::from((6..18).contains(&a) && (6..18).contains(&b))
-            }, &mut splinters).iter().sum::<i32>();
-            assert!(removed > 0, "the fixture has saved cuts in its roof");
+            let cut = if w.floor.cap_shaped(tile) {
+                w.cut_roof_top((x, y), |a, b, _, _| i32::from((0.25..0.75).contains(&(a - x as f32))
+                    && (0.25..0.75).contains(&(b - y as f32))), 0.)
+            } else {
+                w.cut_paving((x, y), true, |u, v, _| {
+                    let (a, b) = (u - x * TILE, v - y * TILE);
+                    i32::from((6..18).contains(&a) && (6..18).contains(&b))
+                }, &mut splinters).iter().any(|&n| n > 0)
+            };
+            assert!(cut, "the fixture has saved cuts in its roof");
             let laid = w.floor.roof_pieces(x, y);
             let high = laid.iter().map(|p| p.to[2]).fold(top, Alike::larger);
             let layers = ((high - top) / GRAIN).round() as usize;

@@ -1,9 +1,8 @@
 //! Walnut, plates, and cord around the existing stock and draw positions.
 
-use super::{Vertex, face, firearms::beam, grip, round};
+use super::{Vertex, firearms::beam, grip, round};
 use super::handheld::{BRASS, EDGE, IRON, OAK, STEEL};
-use gem_matter::{Figure, Part, V, hands};
-use std::f32::consts::TAU;
+use gem_matter::{Part, V};
 use std::sync::OnceLock;
 
 const FIRST_LIMB: [usize; 2] = [10, 19];
@@ -75,39 +74,10 @@ pub(super) fn draw(out: &mut Vec<Vertex>, parts: &[Part]) -> u32 {
     STOCK_PARTS
 }
 
-pub(super) fn bolt(out: &mut Vec<Vertex>, parts: &[Part]) -> u32 {
-    let Some(shaft) = parts.first() else { return 0; };
-    static BOLT: OnceLock<Vec<Vertex>> = OnceLock::new();
-    let mesh = BOLT.get_or_init(|| {
-        let mut mesh = vec![];
-        let length = hands::shaft_length(Figure::CrossbowBolt);
-        round(&mut mesh, &[(V::default(), 0.010, 0.010), (V(0., 0., 0.025), 0.012, 0.012),
-            (V(0., 0., length - 0.055), 0.012, 0.012)], &[LEATHER, OAK]);
-        for i in 0..3 {
-            let (s, c) = (TAU * i as f32 / 3.).sin_cos();
-            let at = |r, z| V(c * r, s * r, z);
-            let tint = if i == 0 { [0.62, 0.24, 0.15, 0.17] } else { CORD };
-            face(&mut mesh, [at(0.010, 0.024), at(0.030, 0.041),
-                at(0.026, 0.083), at(0.010, 0.104)], tint);
-        }
-        let corners = [V(0.019, 0., 0.), V(0., 0.012, 0.), V(-0.019, 0., 0.), V(0., -0.012, 0.)];
-        let heel = V(0., 0., length - 0.059);
-        let tip = V(0., 0., length);
-        for i in 0..corners.len() {
-            let next = (i + 1) % corners.len();
-            face(&mut mesh, [heel + corners[i], heel + corners[next], tip, heel + corners[i]], EDGE);
-        }
-        mesh
-    });
-    let tail = shaft.at - shaft.turn.2 * 0.01;
-    out.extend(mesh.iter().map(|&v| grip::set(v, tail, shaft.turn, [1.; 4])));
-    5
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
-    use gem_matter::{Act, moves::{Grip, hold_during}};
+    use gem_matter::{Act, Figure, moves::{Grip, hold_during}};
 
     #[test]
     fn crossbow_stock_and_strings_follow_both_world_poses() {

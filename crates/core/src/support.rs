@@ -44,7 +44,7 @@ pub fn rests(f: &Floor) -> Vec<Rest> {
         ThingKind::Cleat | ThingKind::Rope if t.on => return None, // kind: a rope that was let go bears nothing, and only these two are let go
         ThingKind::Cleat | ThingKind::Rope => Rest { load: Load::Hangs(t.n as usize), on: On::Thing(t.id) },
         ThingKind::Boards => Rest { load: Load::Boards(f.idx(t.x, t.y)), on: On::Thing(t.id) },
-        ThingKind::Shelf | ThingKind::Ledge => wall_load(f, t),
+        ThingKind::Shelf | ThingKind::Ledge | ThingKind::Hook => wall_load(f, t),
         ThingKind::Chime if crate::festival::is_bell(t) => wall_load(f, t),
         _ => return None,
     })).collect()
@@ -109,7 +109,11 @@ impl World {
     pub(crate) fn support_step(&mut self) {
         if !self.sim.beat.is_multiple_of(4) { return; }
         for r in self.building.rests.clone() {
-            let holds = match r.on { On::Thing(i) => !self.floor.things.get(i).is_some_and(|t| t.gone && holds_up(t.kind)), On::Wall(i, left) => !self.floor.tiles[i].open() && left > 0. };
+            let holds = match r.on {
+                On::Thing(i) => !self.floor.things.get(i).is_some_and(|t| t.gone && holds_up(t.kind)),
+                On::Wall(i, left) => !self.floor.tiles[i].open() && left > 0.
+                    && !matches!(r.load, Load::Hangs(id) if self.floor.things.get(id).is_some_and(|t| t.kind == ThingKind::Hook && !self.floor.hook_bears(i, t))),
+            };
             if holds || self.building.falls.iter().any(|f| f.load == r.load) { continue; }
             self.support_gives(r);
         }

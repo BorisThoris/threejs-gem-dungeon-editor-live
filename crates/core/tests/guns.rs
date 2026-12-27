@@ -87,6 +87,7 @@ fn powder_keeps_its_cover_to_the_side_of_the_sight() {
         assert!(w.equip_in(hand, gun).is_empty());
         let still = Input { aim: Some(aim), ..Input::default() };
         for _ in 0..45 { w.step(&still); }
+        while w.time < w.player.ready_at { w.step(&still); }
         w.step(&Input { attack: hand == Hand::Right, offhand: hand == Hand::Left, ..still });
         for _ in 0..12 {
             if w.events.iter().any(|e| e.kind == Ev::Shoot) { break; }

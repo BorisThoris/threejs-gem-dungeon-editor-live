@@ -4,6 +4,7 @@
 use crate::level::{CEILING, CEILINGS, FLOOR, Slab, WALL, both, solid};
 use gem_core::bond::{Flat, TILE, axis, without};
 use gem_core::building::SIDES;
+use gem_core::looks::built_of;
 use gem_core::map::Floor;
 use gem_core::masonry::{Into, Wall};
 use gem_matter::{GRAIN, Stuff};
@@ -64,6 +65,101 @@ fn bare(face: Flat, by: &[Flat], d: usize) -> Vec<Flat> {
     let (k, on) = axis(d);
     let at = face.0[k];
     by.iter().filter(|b| if on { b.0[k] <= at && b.1[k] > at } else { b.0[k] < at && b.1[k] >= at }).fold(vec![face], |all, b| all.into_iter().flat_map(|l| without(l, *b, k)).collect())
+}
+
+/// A cap cut from above shows the tops, undersides and exposed grain edges of what is left.
+/// Once a cut reaches the bearers, draw them together with the cap so their shared faces stay hidden.
+pub(crate) fn roof_cap(f: &Floor, (x, y): (i32, i32), cap: Option<&[[i32; 3]]>, detached: Option<&[[i32; 3]]>, slabs: &mut Vec<Slab>) {
+    let i = (y * f.w + x) as usize;
+    let roof = f.roof_was(i);
+    let shaped = f.cap_shaped(i);
+    let cuts = cap.unwrap_or(&[]);
+    let bearers = shaped || detached.is_some() || cuts.iter().any(|p| p[2] < 0);
+    // A paged cap still covers the old top of its bearers. With no cap, the tops of the stubs are exposed.
+    let paged_cap = cap.is_none() && f.ceil[i] == roof && !f.roof_hole(i) && !f.beds.open(x, y);
+    let lo = [x * TILE, y * TILE, if bearers { i32::MIN } else { 0 }];
+    let hi = [lo[0] + TILE, lo[1] + TILE, if cap.is_some() { i32::MAX } else { 0 }];
+    let to_grains = |mut p: [f32; 3]| { p[2] -= roof; p.map(|a| (a / GRAIN).round() as i32) };
+    let mut pieces = f.roof_pieces(x, y);
+    if bearers { pieces.sort_by(|a, b| a.from[2].total_cmp(&b.from[2]).then(a.id.cmp(&b.id))); }
+    let (whole, materials): (Vec<Flat>, Vec<_>) = pieces.into_iter().map(|p| {
+        let look = if p.of == Stuff::Iron { gem_matter::lay::IRON } else { built_of(p.of) as usize };
+        ((to_grains(p.from), to_grains(p.to)), look as u8)
+    }).unzip();
+    let within = |&(a, b): &Flat| {
+        let a = [0, 1, 2].map(|k| a[k].max(lo[k]));
+        let b = [0, 1, 2].map(|k| b[k].min(hi[k]));
+        (0..3).all(|k| a[k] < b[k]).then_some((a, b))
+    };
+    let (own, own_materials): (Vec<_>, Vec<_>) = whole.iter().zip(&materials)
+        .filter_map(|(bounds, &look)| within(bounds).map(|p| (p, look))).unzip();
+    let neighbours = SIDES.map(|(dx, dy)| {
+        let (a, b) = (x + dx, y + dy);
+        if !shaped || !f.inside(a, b) { return Vec::new(); }
+        if solid(f, a, b) && bitten(f, a, b).is_none() {
+            let top = to_grains([0., 0., f.ceil[(b * f.w + a) as usize]])[2];
+            return vec![([a * TILE, b * TILE, i32::MIN], [(a + 1) * TILE, (b + 1) * TILE, top])];
+        }
+        f.roof_pieces(a, b).into_iter().map(|p| (to_grains(p.from), to_grains(p.to))).collect()
+    });
+    let g = |a| a as f32 * GRAIN;
+    let mut put = |(a, b): Flat, d, look| {
+        let z = roof + g(a[2]);
+        let k = axis(d).0;
+        let (kind, layer, size) = match d {
+            UP => (FLOOR, look, [g(b[0] - a[0]), g(b[1] - a[1])]),
+            DOWN => (CEILING, look + CEILINGS, [g(b[0] - a[0]), g(b[1] - a[1])]),
+            _ => (WALL + d as u8, look, [g(b[1 - k] - a[1 - k]), g(b[2] - a[2])]),
+        };
+        slabs.push(Slab { pos: [g(a[0]), g(a[1]), z, roof], size, meta: [kind, layer, 0, RAW], ..Default::default() });
+    };
+    for (index, (bounds, look)) in own.iter().zip(own_materials).enumerate() {
+        for d in 0..=DOWN {
+            let face = side(bounds.0, bounds.1, d);
+            let (k, on) = axis(d);
+            let boundary = k < 2 && face.0[k] == if on { hi[k] } else { lo[k] };
+            if boundary && !shaped { continue; }
+            if paged_cap && d == UP && face.0[2] == 0 { continue; }
+            let mut exposed = bare(face, &own, d);
+            if boundary {
+                exposed = exposed.into_iter().flat_map(|l| bare(l, &neighbours[d], d)).collect();
+            }
+            if bearers {
+                // Where a joist meets a deeper beam, reuse the beam's coincident face.
+                for &cover in own[..index].iter().filter(|(a, b)| (if on { b[k] } else { a[k] }) == face.0[k]) {
+                    exposed = exposed.into_iter().flat_map(|l| without(l, cover, k)).collect();
+                }
+            }
+            for exposed in exposed { put(exposed, d, look); }
+        }
+    }
+    if shaped { return; }
+    // A cut on a tile edge can expose the end of a bearer whose surviving part lies on the other tile.
+    let mut rim = |[u, v]: [i32; 2], bottom: i32, top: i32| {
+        let at = [u, v];
+        for d in 0..4 {
+            let (k, on) = axis(d);
+            let (edge, along) = (if on { lo[k] } else { hi[k] }, 1 - k);
+            if at[k] != edge - (!on) as i32 { continue; }
+            for (bounds, &look) in whole.iter().zip(&materials) {
+                let (mut a, mut b) = side(bounds.0, bounds.1, d);
+                if a[k] != edge { continue; }
+                a[along] = a[along].max(at[along]);
+                b[along] = b[along].min(at[along] + 1);
+                a[2] = a[2].max(bottom);
+                b[2] = b[2].min(top);
+                if a[along] < b[along] && a[2] < b[2] { for exposed in bare((a, b), &own, d) { put(exposed, d, look); } }
+            }
+        }
+    };
+    for &[u, v, bottom] in cuts.iter().filter(|p| p[2] < 0) { rim([u, v], bottom, 0); }
+    for &[u, v, mask] in detached.unwrap_or_default() {
+        let cut = cuts.binary_search_by_key(&(u, v), |p| (p[0], p[1])).map_or(0, |j| cuts[j][2].min(0));
+        for bit in 0..6 {
+            let top = -bit;
+            if mask & (1 << bit) != 0 && top <= cut { rim([u, v], top - 1, top); }
+        }
+    }
 }
 
 /// `biome`: whose look it has.
@@ -138,12 +234,71 @@ pub fn blocks(f: &Floor, w: &Wall, biome: u8, slabs: &mut Vec<Slab>) {
             slab.meta[3] = CUT_ROCK;
             slab.ends = rock_color(of);
         }
+    } else {
+        let backing: Vec<_> = f.walls.left(w).filter_map(|b| Some((b, f.walls.backing_stuff(b)?))).collect();
+        if !backing.is_empty() {
+            for slab in slabs[first..].iter_mut().filter(|s| s.meta[3] == RAW) {
+                let at = behind(slab);
+                if let Some((_, of)) = backing.iter().find(|(b, _)| (0..3).all(|k| (g(b.from[k] as i32)..g(b.to[k] as i32)).contains(&at[k]))) {
+                    slab.meta[3] = crate::level::GROUND;
+                    slab.ends = rock_color(*of);
+                }
+            }
+        }
     }
 }
 
 #[cfg(test)]
 mod tests {
     use crate::level::{Level, WALL};
+
+    #[test]
+    fn generated_tears_draw_each_bed_that_stands_behind_them() {
+        use super::Stuff::{self, Coal, Granite, Slate};
+        for (seed, depth, x, y, expect) in [(2, 3, 49., 18., &[Granite][..]), (7, 2, 84., 97., &[Slate, Coal][..])] {
+            let w = gem_core::World::lab_on(gem_core::map::Floor::generate(seed, depth, Default::default()));
+            let f = &w.floor;
+            let mut l = Level::default();
+            l.build(f);
+            let mut found = [false; Stuff::ALL.len()];
+            for s in l.slabs.iter().filter(|s| s.meta[0] == WALL + 3 && s.meta[3] == crate::level::GROUND) {
+                let at = super::behind(s);
+                if !(x..x + 1.).contains(&at[0]) || !(y..y + 1.).contains(&at[1]) { continue; }
+                let air = [at[0], at[1] - super::GRAIN, at[2]];
+                assert!(f.stands_at(air).is_none());
+                let of = f.stands_at(at).unwrap().0.of;
+                assert_eq!(s.ends, super::rock_color(of));
+                found[of as usize] = true;
+            }
+            assert!(expect.iter().all(|&of| found[of as usize]), "seed {seed}: the native backing draws through the opening");
+        }
+    }
+
+    #[test]
+    fn a_generated_tear_draws_the_surviving_wall_behind_the_air() {
+        use gem_core::map::Floor;
+        use gem_core::World;
+        let mut found = 0;
+        for (seed, depth) in [(1, 1), (2, 3)] {
+            let w = World::lab_on(Floor::generate(seed, depth, Default::default()));
+            let f = &w.floor;
+            let mut l = Level::default();
+            l.build(f);
+            for t in gem_core::form::torn(f) {
+                let (dx, dy) = gem_core::building::SIDES[t.side];
+                let (x, y) = (t.x - dx, t.y - dy);
+                if !f.inside(x, y) || super::bitten(f, x, y).is_none() { continue; }
+                let interior = |p: [f32; 3]| (p[0].floor() as i32, p[1].floor() as i32) == (x, y);
+                let recess = l.slabs.iter().filter(|s| s.meta[0] & 15 == WALL + t.side as u8 && s.meta[3] == super::RAW).any(|s| {
+                    let in_wall = super::behind(s);
+                    let in_air = [in_wall[0] + dx as f32 * gem_matter::GRAIN, in_wall[1] + dy as f32 * gem_matter::GRAIN, in_wall[2]];
+                    interior(in_air) && f.stands_at(in_air).is_none() && f.stands_at(in_wall).is_some()
+                });
+                if recess { found += 1; }
+            }
+        }
+        assert!(found > 0);
+    }
     use gem_core::{World, map::Biome};
 
     #[test]

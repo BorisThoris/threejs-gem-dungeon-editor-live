@@ -9,7 +9,6 @@ use crate::ether::{Body, Cut, Skin};
 use crate::map::*;
 use crate::nav::{self, clear};
 use crate::rng::Rng;
-use crate::sim::angle_gap;
 use crate::state::*;
 use crate::tuning::DT;
 use crate::tuning::beings::*;
@@ -113,7 +112,7 @@ impl World {
         if let Some(did) = self.change_acts(m, d, dir, speed) { return did; }
         match m.mode {
             // Awake and at its post, it sees what is in front of it.
-            Mode::Idle if !n.sleeps => { if d < WATCHES && (d < 1.6 || angle_gap(dir, m.face) < 1.3) && self.sees_player(m, true) { self.being_says(m, WAKES); m.set(Mode::Chase); m.timer = 6.; } true }
+            Mode::Idle if !n.sleeps => { if self.watches_player(m, d, dir, WATCHES) { self.being_says(m, WAKES); m.set(Mode::Chase); m.timer = 6.; } true }
             Mode::Chase if anatomy(m.figure()).mends.is_some() => self.being_seeks(m, d, speed),
             Mode::Kneel if anatomy(m.figure()).mends.is_some() => { if m.t > REBUILDS { self.being_rebuilds(m); m.set(Mode::Chase); m.timer = 6.; } true }
             _ => false,

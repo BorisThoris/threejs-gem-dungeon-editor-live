@@ -55,11 +55,15 @@ fn check_room_routes(f: &Floor) {
     let at = format!("seed {} depth {} {:?}", f.seed, f.depth, f.made.iter().map(|m| (m.what, m.room)).collect::<Vec<_>>());
     // The one it was meant for wears it, whoever else does.
     for m in &f.made { if let Some(i) = m.smith { assert!(w.mobs[i].kind == MobKind::Bonehand && w.mobs[i].clad && f.room_of(w.mobs[i].x, w.mobs[i].y) == m.room as i32, "{at}"); } }
-    // Use the original plan. Secret rooms can move the holes after their grains have settled.
-    let torn = f.torn_heaps();
+    let torn: Vec<_> = gem_core::form::torn(&w.floor).into_iter().filter(|t| {
+        let (dx, dy) = gem_core::building::SIDES[t.side];
+        w.floor.walls.at(t.x - dx, t.y - dy).is_some_and(|wall| w.floor.walls.bitten(wall))
+    }).collect();
     let debris = |c: &gem_core::wet::Cell| {
         let (x, y) = w.pools.spot(c.at);
-        matches!(c.stuff, Stuff::Earth | Stuff::Gravel) || (torn.iter().any(|p| p.stuff == c.stuff && (p.x - x).hypot(p.y - y) < 1.5) && !f.made.iter().any(|m| m.lies.iter().any(|l| l.stuff == c.stuff)))
+        matches!(c.stuff, Stuff::Earth | Stuff::Gravel)
+            || (gem_matter::bank::rests(c.stuff).is_some() && torn.iter().any(|t| (t.x as f32 + 0.5 - x).hypot(t.y as f32 + 0.5 - y) < 1.5)
+                && !f.made.iter().any(|m| m.lies.iter().any(|l| l.stuff == c.stuff)))
     };
     let own = w.pools.cells.iter().filter(|c| !debris(c) && { let (x, y) = w.pools.spot(c.at); usize::try_from(f.room_of(x, y)).is_ok_and(|r| f.made_of(r).is_some()) }).count();
     assert!(own < 400, "{own} cells; {at}");

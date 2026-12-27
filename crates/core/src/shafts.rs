@@ -38,7 +38,7 @@ fn arrow_pose(f: Figure, tip: V, direction: V, parts: &mut Vec<Part>) {
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
-enum Stop { Wall, Loose(usize), Thing(usize), Body(u32), Ground, Spent }
+enum Stop { Wall, Roof, Loose(usize, Option<usize>), Thing(usize), Body(u32), Ground, Spent }
 
 #[derive(Clone, Copy)]
 struct Surface { grain: usize, at: V, stuff: Stuff, anchor: Option<Lodged> }
@@ -125,15 +125,14 @@ impl World {
             let to = from + q.v * dt;
             let gravity = crate::adrift::weight_at(self, from.0, from.1);
             q.v.2 -= FALL * gravity.down * dt;
-            let span = (to - from).len();
+            let way = to - from;
+            let span = way.len();
             q.left -= span;
             let V(x, y, z) = to;
-            let d = (x - from.0).hypotenuse(y - from.1);
-            let slope = (z - from.2) / d.larger(0.001);
             let ground = self.floor.ground_at(x, y);
-            let ceiling = self.floor.ceil_at(x, y);
-            let wall = nav::flight(&self.floor, (from.0, from.1, from.2), a, slope, d);
-            let wall = crate::masonry::stops(&self.floor, from.0, from.1, from.2, slope, a, wall).map_or(wall, |m| m.0);
+            // The point can pass through missing stone inside a tile that still stops feet.
+            let crossing = nav::shot(&self.floor, (from.0, from.1, from.2), (way.0, way.1, way.2), 1.);
+            let wall = crossing.line();
             let mut first: Option<Impact> = None;
             let mut consider = |stop, along, surface| {
                 if first.is_none_or(|hit| along < hit.along || along == hit.along && stop < hit.stop) {
@@ -141,13 +140,16 @@ impl World {
                 }
             };
             let open = self.floor.tile(x, y).open();
-            if wall < d || !open { consider(Stop::Wall, (wall / d.larger(0.001)).clamp(0., 1.), None); }
-            if open && (z < ground || z > ceiling) {
-                let level = if z < ground { ground } else { ceiling };
-                let rise = z - from.2;
-                consider(Stop::Ground, if rise.abs() > 0.001 { ((level - from.2) / rise).clamp(0., 1.) } else { 1. }, None);
+            if wall < 1. || crossing.stone.is_some() {
+                let stop = if crossing.roof.is_some_and(|r| r.along == wall) { Stop::Roof }
+                    else if wall < crossing.wall { Stop::Ground } else { Stop::Wall };
+                consider(stop, wall.clamp(0., 1.), None);
             }
-            if let Some((k, u)) = self.piece_between(from, to, 0.) { consider(Stop::Loose(k), u, None); }
+            if open && z < ground {
+                let rise = z - from.2;
+                consider(Stop::Ground, if rise.abs() > 0.001 { ((ground - from.2) / rise).clamp(0., 1.) } else { 1. }, None);
+            }
+            if let Some(hit) = self.piece_between(from, to, 0.) { consider(Stop::Loose(hit.piece, hit.grain), hit.along, None); }
             if q.left <= 0. { consider(Stop::Spent, (1. + q.left / span.larger(1e-6)).clamp(0., 1.), None); }
 
             let line = Point::segment(from, to);
@@ -168,7 +170,7 @@ impl World {
                     consider(Stop::Thing(t.id), 1., None);
                 }
             }
-            let direction = (to - from).norm();
+            let direction = way.norm();
             for m in &self.mobs {
                 if !m.fightable() || (m.x - x).hypotenuse(m.y - y) > m.girth() + WIDE { continue; }
                 m.stand(1., &mut parts, &mut spare);
@@ -177,8 +179,8 @@ impl World {
                 }
             }
             if let Some(hit) = first {
-                q.at = from + (to - from) * hit.along;
-                self.struck_by_shaft(q, hit, a, direction);
+                q.at = from + way * hit.along;
+                self.struck_by_shaft(q, hit, a, direction, crossing.roof);
                 return false;
             }
             if gravity != crate::adrift::Weight::PLAIN {
@@ -190,7 +192,7 @@ impl World {
         }
         true
     }
-    fn struck_by_shaft(&mut self, q: &Shaft, hit: Impact, face: f32, dir: V) {
+    fn struck_by_shaft(&mut self, q: &Shaft, hit: Impact, face: f32, dir: V, roof: Option<crate::pieces::RoofHit>) {
         let V(x, y, z) = q.at;
         let cut_at = |base| Cut::Ball { eye: V(x, y, z - base) - dir * WIDE, dir };
         let cut = cut_at(self.floor.ground_at(x, y));
@@ -200,14 +202,17 @@ impl World {
         let back = q.at + dir * EMBED;
         let prev = self.sim.force.replace(if q.head == 2 { Force::BLUNT } else if q.head == 0 { Force::EDGE } else { Force::POINT });
         match hit.stop {
-            Stop::Loose(k) if q.head == 6 => {
+            Stop::Roof if matches!(q.head, 0 | 1 | 2 | 4 | BOLT) => {
+                if let Some(hit) = roof { self.roof_shot(hit, dir, q.damage); }
+            }
+            Stop::Loose(k, _) if q.head == 6 => {
                 let l = &mut self.lost[k];
                 if let Some(s) = &mut l.shard && !s.rooted && s.tie.is_none() && s.hinge_free() && s.moored == 0 {
                     l.v = (V(self.player.x - x, self.player.y - y, NEAR)).norm() * SWAT * (self.player.heft(self.delver) / s.mass.larger(1.)).smaller(1.);
                     l.rests = false; s.wakes();
                 }
             }
-            Stop::Loose(k) => self.shard_cut(k, q.damage, face, cut),
+            Stop::Loose(k, grain) => self.shard_cut(k, q.damage, face, cut, grain),
             Stop::Thing(i) => {
                 let t = &self.floor.things[i];
                 if q.head == 6 && t.kind == ThingKind::Line {
@@ -286,11 +291,12 @@ impl World {
     }
 
     fn put_arrow(&mut self, f: Figure, tip: V, dir: V, recoil: V, anchor: Option<Lodged>) {
-        let middle = tip - dir * (gem_matter::hands::shaft_length(f) * 0.5 - EMBED);
+        let into = if anchor.is_some() { EMBED } else { 0. };
+        let middle = tip - dir * (gem_matter::hands::shaft_length(f) * 0.5 - into);
         let above = V(0., 0., self.floor.ground_at(middle.0, middle.1));
         let at = middle - above;
         let mut parts = vec![];
-        arrow_pose(f, tip + dir * EMBED - above, dir, &mut parts);
+        arrow_pose(f, tip + dir * into - above, dir, &mut parts);
         let id = self.sim.next_id;
         self.sim.next_id += 1;
         let wear = anchor.map(|arrow| Box::new(Wear { laid: true, arrow: Some(arrow), ..Default::default() }));
@@ -411,6 +417,19 @@ fn closest_grain(f: Figure, parts: &[Part], tip: V, holds: impl Fn(usize) -> boo
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_rebounding_shaft_stays_on_the_near_side_of_the_surface() {
+        let mut w = World::lab(7);
+        let contact = V(9.5, 2., 1.2);
+        let dir = V(0., -1., 0.);
+        for fig in [Figure::Arrow, Figure::CrossbowBolt] {
+            w.put_arrow(fig, contact, dir, dir * -NEAR, None);
+            let shaft = w.lost.pop().unwrap();
+            let point = shaft.at + dir * (gem_matter::hands::shaft_length(fig) * 0.5);
+            assert!(!shaft.rests && (point.1 - contact.1).abs() < 0.0001, "{fig:?} point {point:?}, contact {contact:?}");
+        }
+    }
 
     #[test]
     fn an_embedded_shaft_moves_with_its_prop_until_the_anchor_breaks() {

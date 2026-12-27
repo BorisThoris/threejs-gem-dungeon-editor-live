@@ -197,6 +197,7 @@ pub fn play(ev: Ev, m: Moment, k: &mut Kit) {
         // The ground and whatever comes down on it: `touch`.
         Step | Land => touch::foot(k, Touch::of(m.n)),
         WeaponLay => {}, // The loose body makes the contact sound.
+        SupportPass => { k.hiss(Band, 430., 1050., 0.9, 0.031, 0.082, 0.13); k.hit(Wood, 280., 0.19, 0.07, 0.10, 0.13); }
         Jump => { touch::foot(k, Touch::of(m.n)); k.whoosh(260., 890., 0.13, 0.32); }
         Tread => touch::foot(k, Touch::of(m.n)),
         WardenStep => touch::foot(k, Touch::of(m.n)),
@@ -1124,6 +1125,6 @@ pub fn pour(kind: u8, s: f32, chord: [f32; 4], back: bool, k: &mut Kit) {
 /// Every event there is a sound for, for tests and the bench.
 pub fn every() -> impl Iterator<Item = Ev> {
     const { assert!(size_of::<Ev>() == 1) };
-    // Safety: a fieldless enum with no explicit numbers counts up from 0, and `Notice` is the last of them.
+    // Safety: a fieldless enum with no explicit numbers has a member for every index below COUNT.
     (0..Ev::COUNT).map(|i| unsafe { std::mem::transmute::<u8, Ev>(i as u8) }).filter(|e| !matches!(e, Ev::Grain | Ev::Off))
 }

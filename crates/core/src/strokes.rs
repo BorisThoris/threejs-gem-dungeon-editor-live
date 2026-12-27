@@ -73,7 +73,7 @@ impl World {
         if !self.lost.is_empty() {
             for j in 0..=STEPS {
                 let ray = p.face + (2. * j as f32 / STEPS as f32 - 1.) * arc;
-                if let Some((k, d)) = self.shard_ahead(ray, reach) { hits.push((d, Hit::Piece(self.lost[k].id), ray)); }
+                if let Some(hit) = self.shard_ahead(ray, reach) { hits.push((hit.along, Hit::Piece(self.lost[hit.piece].id), ray)); }
             }
         }
         hits.sort_by(|a, b| a.0.against(&b.0).then(a.1.cmp(&b.1)));
@@ -205,7 +205,7 @@ impl World {
             match hit {
                 Hit::Piece(id) => {
                     if heavy && matches!(w, Maul | Pick | Bill | Axe | Flail) && self.head_holds(id) { catch = true; break; }
-                    if let Some(k) = self.lost.iter().position(|l| l.id == id) { let cut = self.aimed(a, point); self.shard_cut(k, damage, a, cut); }
+                    if let Some(k) = self.lost.iter().position(|l| l.id == id) { let cut = self.aimed(a, point); self.shard_cut(k, damage, a, cut, None); }
                     if sweep { blocked.push((a, (WIDE / (d + WIDE)).arcsine())); continue; }
                     break;
                 }

@@ -7,6 +7,7 @@ use gem_core::beams::{Beams, Spar};
 use gem_core::paving::TILE;
 use gem_matter::Stuff;
 use gem_matter::lay::Laid;
+use std::collections::BTreeMap;
 
 /// Steps in which one sees that there is less of it, and that fire was at it.
 const STEPS: f32 = 15.;
@@ -35,7 +36,7 @@ pub(crate) fn look(b: &Beams) -> u32 {
     })
 }
 /// The lengths one sees of it.
-pub(crate) fn pieces(s: &Spar, area: Area, tree: impl Fn(u32) -> u32, to: &mut Vec<Hangs>) {
+pub(crate) fn pieces(s: &Spar, area: Area, tree: impl Fn(u32) -> u32, recorded_cut: bool, to: &mut Vec<Hangs>) {
     let wood = s.of == Stuff::Wood;
     // The wedges of a rib stand together or not at all.
     if s.gone && !wood { return; }
@@ -52,7 +53,8 @@ pub(crate) fn pieces(s: &Spar, area: Area, tree: impl Fn(u32) -> u32, to: &mut V
         to.push(Hangs { from, to: to_, deep, wood: None, tree: if wood { tree(stock) } else { 0 }, area, way: s.along, ends, burnt, fresh: notch && deep < s.thick });
     };
     if !s.gone {
-        if s.left >= WHOLE { return put(0, long, (0, broad), s.thick, [false; 2]); }
+        // The clipped tile mesh supplies the scar whenever the floor has recorded it.
+        if recorded_cut || s.left >= WHOLE { return put(0, long, (0, broad), s.thick, [false; 2]); }
         let far = if burnt.is_some() { EATEN } else { HEWN };
         let (a, b) = ((s.cut - far).max(0), (s.cut + far).min(long));
         put(0, a, (0, broad), s.thick, [false, true]);
@@ -66,6 +68,20 @@ pub(crate) fn pieces(s: &Spar, area: Area, tree: impl Fn(u32) -> u32, to: &mut V
         out(0, split.stub, (0, broad), s.thick);
         for (u, more, deep) in split.fibres() { out(split.stub, split.stub + more, (u, u + 2), deep); }
     }
+}
+
+/// A saved cut must overlap actual grains of this spar before replacing its old visual notch.
+pub(crate) fn recorded_cut(s: &Spar, width: i32, cuts: &BTreeMap<usize, &[[i32; 3]]>) -> bool {
+    if s.gone || cuts.is_empty() { return false; }
+    let (mut from, mut to) = ([s.at - s.broad() / 2; 2], [s.at - s.broad() / 2 + s.broad(); 2]);
+    (from[s.along], to[s.along]) = (s.from, s.to);
+    let tiles = |k: usize| from[k].div_euclid(TILE).max(0)..=(to[k] - 1).div_euclid(TILE);
+    let depth = (1 << s.thick.min(6)) - 1;
+    tiles(1).any(|y| tiles(0).take_while(|&x| x < width).any(|x| {
+        cuts.get(&((y * width + x) as usize)).is_some_and(|cuts| cuts.iter().any(|&[u, v, mask]| {
+            mask & depth != 0 && (from[0]..to[0]).contains(&u) && (from[1]..to[1]).contains(&v)
+        }))
+    }))
 }
 /// A grain of it where a pick has been at it.
 pub(crate) fn hewn(g: &Laid) -> Laid {
@@ -105,7 +121,7 @@ mod tests {
         (s.gone, s.left, s.burnt, s.cut) = (gone, left, burnt, 2 * TILE);
         s
     }
-    fn of(s: &Spar) -> Vec<Hangs> { let mut all = vec![]; pieces(s, (crate::pages::ROOM, 0), |_| 1, &mut all); all }
+    fn of(s: &Spar) -> Vec<Hangs> { let mut all = vec![]; pieces(s, (crate::pages::ROOM, 0), |_| 1, false, &mut all); all }
     fn long(h: &Hangs) -> i32 { h.to[h.way] - h.from[h.way] }
 
     #[test]
@@ -119,6 +135,18 @@ mod tests {
         assert_eq!(hewn.iter().map(long).sum::<i32>(), s.to - s.from);
         let thin = hewn.iter().min_by_key(|h| h.deep).unwrap();
         assert!(thin.deep < s.thick && (thin.from[s.along]..thin.to[s.along]).contains(&(s.from + s.cut)));
+        // A saved grain cut owns the shape; the surrounding proxy keeps the original depth.
+        let mut at = [s.at; 2];
+        at[s.along] = s.from + s.cut;
+        let [x, y] = at.map(|p| p.div_euclid(TILE));
+        let width = x + 1;
+        let grain = [[at[0], at[1], 1]];
+        let cuts = BTreeMap::from([((y * width + x) as usize, grain.as_slice())]);
+        assert!(recorded_cut(&s, width, &cuts));
+        let mut original = vec![];
+        pieces(&s, (crate::pages::ROOM, 0), |_| 1, true, &mut original);
+        assert_eq!(original.len(), 1);
+        assert_eq!(original[0].deep, s.thick);
         // Broken: it goes nowhere past where it broke, and nothing hangs that is not joined to a wall.
         let s = spar(true, 0.4, 0.);
         let ends = of(&s);

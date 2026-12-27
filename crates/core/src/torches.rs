@@ -49,13 +49,15 @@ impl Player {
     }
 
     pub(crate) fn torch_lights(&self, out: &mut Vec<Light>) {
+        out.extend(Hand::ALL.into_iter().filter_map(|hand| self.torch_light(hand)));
+    }
+
+    /// The light used by the rules. The picture puts it at the wick in the posed hand.
+    pub fn torch_light(&self, hand: Hand) -> Option<Light> {
+        if !self.torch_held(hand)?.lit { return None; }
         let (c, s) = (self.face.cosine(), self.face.sine());
-        for h in Hand::ALL {
-            if self.torch_held(h).is_some_and(|t| t.lit) {
-                let side = if h == Hand::Right { SIDE } else { -SIDE };
-                out.push(Light { x: self.x + c * AHEAD - s * side, y: self.y + s * AHEAD + c * side, h: self.z + HIGH, radius: LIGHT, kind: LightKind::Torch });
-            }
-        }
+        let side = if hand == Hand::Right { SIDE } else { -SIDE };
+        Some(Light { x: self.x + c * AHEAD - s * side, y: self.y + s * AHEAD + c * side, h: self.z + HIGH, radius: LIGHT, kind: LightKind::Torch })
     }
 }
 

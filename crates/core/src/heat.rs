@@ -236,12 +236,16 @@ impl World {
             let eye = self.player.z + self.player.eyes() - 0.1 - down * flown;
             let far = crate::nav::flight(&self.floor, (x, y, eye), face, -down, reach);
             let at = (x + c * far, y + s * far);
+            let inside = (at.0 + c * 0.001, at.1 + s * 0.001);
+            let bore = self.floor.bore_has_pockets(self.floor.idx(inside.0, inside.1));
+            let at = if bore { inside } else { at };
             // Ground that is not level is looked at an eighth of a tile at a time: see `nav::flight`.
             let near = if self.floor.lies_level(self.floor.idx(at.0, at.1)) { 0.05 } else { 0.05 + down / 8. };
             // An angled blow can meet the side of a grain column below the rim.
             let chipped = self.floor.walls.paving_cut_at(self.floor.idx(flat.0, flat.1));
             let gap = eye - down * far - self.floor.ground_at(at.0, at.1);
-            let below = if chipped { near + crate::paving::CHIP_DEPTH as f32 * gem_matter::GRAIN } else { near };
+            let below = if bore { near + 1. / crate::tuning::lie::CELLS as f32 }
+                else if chipped { near + crate::paving::CHIP_DEPTH as f32 * gem_matter::GRAIN } else { near };
             return (far < reach && self.floor.tile(at.0, at.1).open() && -below < gap && gap < near).then_some(at);
         }
         (far < reach && far < crate::nav::ray(&self.floor, x, y, face, reach)).then_some(flat)

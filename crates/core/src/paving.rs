@@ -85,7 +85,7 @@ fn in_the_way(k: ThingKind) -> bool {
 }
 
 /// Whose floor it is, and which way it was laid: rows go along the longer side. Everything in here has the row's way first.
-pub struct Lay<'a> { f: &'a Floor, room: Option<usize>, turned: bool, pub(crate) salt: u32, roof: bool, way: Way, /// Whose way of building it is.
+pub struct Lay<'a> { f: &'a Floor, room: Option<usize>, turned: bool, pub(crate) salt: u32, roof: bool, bearers: bool, way: Way, /// Whose way of building it is.
     pub(crate) look: Biome, /// The ways from each doorway to every other, from corner to corner, in grains of the floor, for that is where feet go.
     ways: std::cell::OnceCell<Vec<Vec<[i32; 2]>>>, /// Where beams go from what holds the roof, by the middle of their tiles.
     posts: Vec<[i32; 2]>, /// What `level` said of each tile of the floor, for it is asked over and over: 0 not yet, 1 none, and else 2 with the level over it.
@@ -93,7 +93,7 @@ pub struct Lay<'a> { f: &'a Floor, room: Option<usize>, turned: bool, pub(crate)
     loose: std::cell::OnceCell<Vec<(usize, bool)>> }
 
 impl<'a> Lay<'a> {
-    fn of(f: &'a Floor, x: i32, y: i32, roof: bool) -> Option<Lay<'a>> {
+    fn of(f: &'a Floor, x: i32, y: i32, roof: bool, bearers: bool) -> Option<Lay<'a>> {
         if x < 0 || y < 0 || x >= f.w || y >= f.h { return None; }
         let i = (y * f.w + x) as usize;
         if f.is_land() && (f.soil.get(i) != Some(&crate::land::Soil::Built) || !f.tiles[i].open() || roof && f.roof_was(i) >= crate::land::SKY) { return None; }
@@ -102,12 +102,12 @@ impl<'a> Lay<'a> {
             let look = f.near_at(i);
             if !LAID.contains(&look) { return None; }
             let fine = f.depth >= DEEP && look != Biome::Timber || no_wood(look);
-            let lay = Lay { f, room: None, turned: f.goes_down(x, y)?, salt: f.seed ^ f.depth << 24 ^ 0xffff00 ^ roof as u32, roof, way: if fine { Way::Ribs } else { Way::Joists }, look, ways: Default::default(), loose: Default::default(), posts: vec![], known: vec![Default::default(); f.tiles.len()] };
+            let lay = Lay { f, room: None, turned: f.goes_down(x, y)?, salt: f.seed ^ f.depth << 24 ^ 0xffff00 ^ roof as u32, roof, bearers, way: if fine { Way::Ribs } else { Way::Joists }, look, ways: Default::default(), loose: Default::default(), posts: vec![], known: vec![Default::default(); f.tiles.len()] };
             return lay.level(lay.turn([x, y])).is_some().then_some(lay);
         };
         let m = f.rooms.get(room)?;
         if !LAID.contains(&m.biome) || f.site(room).shape == Shape::Cave { return None; }
-        let mut lay = Lay { f, room: Some(room), turned: m.h > m.w, salt: f.seed ^ f.depth << 24 ^ (room as u32) << 8 ^ roof as u32, roof, way: Way::Joists, look: m.biome, ways: Default::default(), loose: Default::default(), posts: vec![], known: vec![Default::default(); f.tiles.len()] };
+        let mut lay = Lay { f, room: Some(room), turned: m.h > m.w, salt: f.seed ^ f.depth << 24 ^ (room as u32) << 8 ^ roof as u32, roof, bearers, way: Way::Joists, look: m.biome, ways: Default::default(), loose: Default::default(), posts: vec![], known: vec![Default::default(); f.tiles.len()] };
         if roof {
             lay.way = f.roof_way(room);
             // The same that `frame` counts, gone or not: a beam stays when its pillar is cut.
@@ -170,7 +170,7 @@ impl<'a> Lay<'a> {
         match self.room { Some(r) => if f.room_at[i] != r as i16 { return None; }, None => if f.goes_down(x, y) != Some(self.turned) { return None; } }
         if !f.tiles[i].open() || f.soil.get(i).is_some_and(|s| *s != crate::land::Soil::Built) || f.walls.at(x, y).is_some() { return None; }
         if !self.roof && f.walls.paving_gone(i) { return None; }
-        if (if self.roof { &f.roof_holes } else { &f.floor_holes }).binary_search(&i).is_ok() { return None; }
+        if !self.bearers && (if self.roof { &f.roof_holes } else { &f.floor_holes }).binary_search(&i).is_ok() { return None; }
         if self.room.is_none() && f.near_at(i) != self.look { return None; }
         if self.roof {
             let roof = f.roof_was(i);
@@ -694,15 +694,31 @@ impl Floor {
     /// Damaged tiles and faces, with their columns in grain coordinates and depths in grains.
     pub fn paving_cuts(&self) -> impl Iterator<Item = (usize, bool, &[[i32; 3]])> { self.walls.paving_cuts() }
 
+    /// Columns cut from above. Height counts grains from the laid ceiling.
+    pub fn roof_top_cuts(&self) -> impl Iterator<Item = (usize, &[[i32; 3]])> { self.walls.roof_top_cuts() }
+
+    /// Individual holes in the laid roof, including grains between its top and underside.
+    pub fn roof_grain_cuts(&self) -> impl Iterator<Item = (usize, &[[i32; 3]])> { self.walls.roof_grain_cuts() }
+
+    /// Missing support grains. Mask bit zero is the first grain below the original roof.
+    pub fn support_cuts(&self) -> impl Iterator<Item = (usize, &[[i32; 3]])> { self.walls.support_cuts() }
+
+    pub(crate) fn roof_top_limit(cuts: &[[i32; 3]], u: i32, v: i32) -> i32 {
+        cuts.binary_search_by_key(&(u, v), |&[x, y, _]| (x, y)).map_or(i32::MAX, |i| cuts[i][2])
+    }
+
     pub(crate) fn paving_depth(cuts: &[[i32; 3]], u: i32, v: i32) -> i32 {
         cuts.binary_search_by_key(&(u, v), |&[x, y, _]| (x, y)).map_or(0, |i| cuts[i][2])
     }
 
     pub(crate) fn paving_recess(&self, tile: usize, x: f32, y: f32, roof: bool) -> f32 {
         let cuts = self.walls.paving_cut(tile, roof);
-        if cuts.is_empty() { return 0.; }
+        let pierced = if roof { self.walls.roof_grain_cut(tile) } else { &[] };
+        if cuts.is_empty() && pierced.is_empty() { return 0.; }
         let (u, v) = ((x * TILE as f32).floor() as i32, (y * TILE as f32).floor() as i32);
-        Self::paving_depth(cuts, u, v) as f32 * gem_matter::GRAIN
+        let mut depth = Self::paving_depth(cuts, u, v);
+        while pierced.binary_search(&[u, v, depth]).is_ok() { depth += 1; }
+        depth as f32 * gem_matter::GRAIN
     }
 
     /// How a room is roofed. Fine masons worked where it was to be looked at, and the deeper, the more of them; a flat vault leans on its walls, and
@@ -730,7 +746,8 @@ impl Floor {
     pub fn passage(&self, x: i32, y: i32) -> Option<(bool, Biome)> { self.goes_down(x, y).map(|d| (d, self.near_at((y * self.w + x) as usize))) }
     /// The floor or the roof of the room a tile is in, for whoever wants more than one tile of it; or of the passage, and then it knows only those tiles
     /// where that goes the same way. None where nobody laid any: caves, water and doorways.
-    pub fn laid(&self, x: i32, y: i32, roof: bool) -> Option<Lay<'_>> { Lay::of(self, x, y, roof) }
+    pub fn laid(&self, x: i32, y: i32, roof: bool) -> Option<Lay<'_>> { Lay::of(self, x, y, roof, false) }
+    pub(crate) fn laid_bearers(&self, x: i32, y: i32) -> Option<Lay<'_>> { Lay::of(self, x, y, true, true) }
     /// The flags that reach over a tile, each whole.
     pub fn flags(&self, x: i32, y: i32) -> Vec<Bed> { self.laid(x, y, false).map_or(vec![], |l| l.beds(x, y)) }
     /// What was laid at the point where a blow meets the floor.
@@ -768,6 +785,30 @@ impl Floor {
 }
 
 impl crate::World {
+    /// A shot takes the grain it encountered, including on the side of a slab.
+    pub(crate) fn roof_shot(&mut self, hit: crate::pieces::RoofHit, way: gem_matter::V, damage: i32) {
+        use crate::ether::{Grain, Mind};
+        use gem_matter::GRAIN;
+        if damage <= 0 { return; }
+        let [u, v, h] = hit.grain;
+        let [x, y, z] = [(u as f32 + 0.5) * GRAIN, (v as f32 + 0.5) * GRAIN,
+            self.floor.roof_was(hit.tile) + (h as f32 + 0.5) * GRAIN];
+        if h < 0 {
+            self.beam_worn_at([x, y, z], damage as f32 * GRAIN);
+            return;
+        }
+        let settles = crate::crumbs::settles_as(hit.of).is_some();
+        if !settles && !gem_matter::bank::fibrous(hit.of) || self.splinter_room() == 0 { return; }
+        if !self.floor.walls.roof_grain_remove(hit.tile, hit.grain) { return; }
+        let (u, v) = self.home(x, y, z - self.floor.ground_at(x, y), self.within(x, y));
+        let launch = z - self.floor.ground_at(u, v);
+        let chip = Grain::chip((u, v, launch.larger(GRAIN * 0.5)), Mind::Fly, (way.0, way.1, way.2),
+            hit.of, hit.of.rgb().unwrap_or([112, 99, 83]));
+        self.free(if settles { chip.rubble() } else { chip.splinter() });
+        self.bay_worn(hit.tile, GRAIN * GRAIN);
+        self.sim.dirty = true;
+    }
+
     /// A hand drives into the material where it lands. A stronger blow reaches more columns, with its deepest cut at the middle.
     pub(crate) fn paving_hewn(&mut self, x: f32, y: f32, roof: bool, of: Stuff, power: f32, way: f32) -> bool {
         if power <= 0. { return false; }
@@ -801,6 +842,53 @@ impl crate::World {
         true
     }
 
+    /// Cut an exposed roof from the top, taking the highest surviving grain first.
+    pub(crate) fn cut_roof_top(&mut self, (x, y): (i32, i32), work: impl Fn(f32, f32, f32, Stuff) -> i32, way: f32) -> bool {
+        use gem_matter::GRAIN;
+        let tile = (y * self.floor.w + x) as usize;
+        let Some((low, grains)) = self.floor.laid_roof_grains(x, y, true).filter(|(_, g)| !g.is_empty()) else { return false; };
+        let mut cuts = self.floor.walls.roof_top_cut(tile).to_vec();
+        let mut removed = [0; Stuff::ALL.len()];
+        let mut splinters = self.splinter_room();
+        let (a, b) = (x * TILE, y * TILE);
+        let height = self.floor.ceil[tile];
+        let high = low + grains.len() as i32 / (TILE * TILE);
+        let mut notched = false;
+        for u in 0..TILE { for v in 0..TILE {
+            let at = |z| grains[(((z - low) * TILE + v) * TILE + u) as usize];
+            let Some(top) = (low..high).rev().find(|&z| at(z).is_some()) else { continue; };
+            let of = at(top).unwrap();
+            let (px, py) = ((a + u) as f32 * GRAIN + GRAIN * 0.5, (b + v) as f32 * GRAIN + GRAIN * 0.5);
+            let mut left = work(px, py, height + (top + 1) as f32 * GRAIN, of);
+            let mut z = top + 1;
+            while left > 0 && z > low && at(z - 1) == Some(of) {
+                if of.bears().breaks == gem_matter::breaks::Breaks::Rings { break; }
+                if crate::crumbs::settles_as(of).is_none() {
+                    if !gem_matter::bank::fibrous(of) || splinters == 0 { break; }
+                    splinters -= 1;
+                }
+                z -= 1;
+                left -= 1;
+                removed[of as usize] += 1;
+            }
+            if z > top { continue; }
+            notched |= z < 0;
+            let (u, v) = (a + u, b + v);
+            match cuts.binary_search_by_key(&(u, v), |&[a, b, _]| (a, b)) {
+                Ok(i) => cuts[i][2] = z,
+                Err(i) => cuts.insert(i, [u, v, z]),
+            }
+        } }
+        if removed.iter().all(|&n| n == 0) { return false; }
+        self.floor.walls.roof_top_keeps(tile, cuts);
+        self.sim.dirty = true;
+        for (of, count) in Stuff::ALL.into_iter().zip(removed).filter(|(_, n)| *n > 0) {
+            self.paving_spoil(x as f32 + 0.5, y as f32 + 0.5, true, of, count, way);
+        }
+        if notched { self.beams_notched(tile); }
+        true
+    }
+
     pub(crate) fn splinter_room(&self) -> i32 { (crate::tuning::ether::GRAINS_MAX / 2).saturating_sub(self.grains.len()) as i32 }
 
     /// Removes grains from a laid surface. The caller checks whether the strike can reach it.
@@ -809,18 +897,21 @@ impl crate::World {
         let f = &self.floor;
         if !f.inside(x, y) { return removed; }
         let i = (y * f.w + x) as usize;
+        let yard = !roof && f.yard_paving(i);
+        let loose = !roof && f.heaps.on(i);
         if f.steps_in(i).is_some() || f.lining_at(i).is_some()
-            || (!roof && f.heaps.on(i)) || (roof && f.ceil[i] != f.roof_was(i)) { return removed; }
+            || (loose && !yard) || (roof && f.ceil[i] != f.roof_was(i)) { return removed; }
         let Some(lay) = f.laid(x, y, roof) else { return removed };
         let beds = lay.beds(x, y);
         let visible = page(&lay, &beds, x, y, &|_| 0);
-        let yard = !roof && f.yard_paving(i);
         if visible.is_empty() { return removed; }
         let mut cuts = f.walls.paving_cut(i, roof).to_vec();
+        let pierced = if roof { f.walls.roof_grain_cut(i) } else { &[] };
         let worn = !cuts.is_empty();
         for u in 0..TILE { for v in 0..TILE {
             let Some((id, _)) = visible[(v * TILE + u) as usize].of else { continue };
             let (a, b) = (x * TILE + u, y * TILE + v);
+            if loose && f.heaps.over(i, (u as f32 + 0.5) / TILE as f32, (v as f32 + 0.5) / TILE as f32) > 0.001 { continue; }
             // The bed supplies the grain that comes off, including at a mark on its surface.
             let Some(bed) = beds.iter().find(|k| k.id == id && k.still != Still::Gone && !k.beam && k.cut == Cut::Flat && k.holds(a, b)) else { continue };
             let of = bed.of;
@@ -829,14 +920,24 @@ impl crate::World {
             let settles = crate::crumbs::settles_as(of).is_some();
             let cut = if settles { cut } else if gem_matter::bank::fibrous(of) { cut.smaller(*splinters) } else { 0 };
             if cut == 0 { continue; }
-            let most = if yard { bed.thick } else { CHIP_DEPTH.smaller(bed.thick - 1) };
+            let thick = if roof && f.cap_shaped(i) { f.cap_height(i, a, b).smaller(bed.thick) } else { bed.thick };
+            let top = if roof { Floor::roof_top_limit(f.walls.roof_top_cut(i), a, b).smaller(thick) } else { thick };
+            let most = if yard { top } else { CHIP_DEPTH.smaller(top - 1) };
             if most <= 0 { continue; }
-            let cut = match cuts.binary_search_by_key(&(a, b), |&[x, y, _]| (x, y)) {
-                Ok(j) => { let old = cuts[j][2]; cuts[j][2] = (old + cut).smaller(most).larger(old); cuts[j][2] - old }
-                Err(j) => { let deep = cut.smaller(most); cuts.insert(j, [a, b, deep]); deep }
-            };
-            if !settles { *splinters -= cut; }
-            removed[of as usize] += cut;
+            let entry = cuts.binary_search_by_key(&(a, b), |&[x, y, _]| (x, y));
+            let old = entry.map_or(0, |j| cuts[j][2]);
+            let (mut depth, mut taken) = (old, 0);
+            while depth < most && taken < cut {
+                if pierced.binary_search(&[a, b, depth]).is_err() { taken += 1; }
+                depth += 1;
+            }
+            if taken == 0 { continue; }
+            match entry {
+                Ok(j) => cuts[j][2] = depth,
+                Err(j) => cuts.insert(j, [a, b, depth]),
+            }
+            if !settles { *splinters -= taken; }
+            removed[of as usize] += taken;
         } }
         if removed.iter().any(|&n| n > 0) {
             let broken = if yard && worn {
@@ -884,7 +985,7 @@ impl crate::World {
         work: impl Fn(i32, i32, f32, Stuff) -> i32) -> [i32; Stuff::ALL.len()] {
         use gem_matter::GRAIN;
         let mut removed = [0; Stuff::ALL.len()];
-        if !self.floor.yard_paving(tile) || self.floor.heaps.on(tile) || self.floor.walls.paving_cut(tile, false).is_empty() { return removed; }
+        if !self.floor.yard_paving(tile) || self.floor.walls.paving_cut(tile, false).is_empty() { return removed; }
         let (tx, ty) = (tile as i32 % self.floor.w, tile as i32 / self.floor.w);
         let top = self.floor.ground[tile];
         let laid = self.floor.flags(tx, ty);
@@ -894,6 +995,7 @@ impl crate::World {
             let Some(flag) = laid.iter().find(|f| f.cut == Cut::Flat && !f.beam && f.still != Still::Gone && f.holds(*a, *b)) else { continue };
             if *d < flag.thick || *d >= flag.thick + BACKING_CUT { continue; }
             let [x, y] = [*a, *b].map(|c| (c as f32 + 0.5) * GRAIN);
+            if self.floor.heaps.over(tile, x - tx as f32, y - ty as f32) > 0.001 { continue; }
             let surface = top - *d as f32 * GRAIN;
             let of = self.floor.yard_material(x, y, surface - GRAIN * 0.5);
             let depth = work(*a, *b, surface, of);
@@ -937,6 +1039,75 @@ impl crate::World {
                 let v = (angle.cosine() * speed, angle.sine() * speed, rng.between(0.3, 1.));
                 self.free(crate::ether::Grain::chip((x, y, high), crate::ether::Mind::Fly, v, of, rgb).splinter());
             }
+        }
+    }
+}
+
+#[cfg(test)]
+mod roof_shots {
+    use super::*;
+    use crate::World;
+    use crate::arsenal::Shaft;
+    use crate::land::{LAND, Spot};
+    use crate::tuning::DT;
+    use gem_matter::{GRAIN, V};
+
+    #[test]
+    fn a_shaft_chips_a_generated_roof_and_can_fly_into_the_saved_hole() {
+        let land = World::above(LAND, crate::Delver::ALL[0]);
+        let dungeon = World::lab_on(Floor::generate(0, 2, Default::default()));
+        for (mut w, above) in [(land, true), (dungeon, false)] {
+            w.mobs.clear();
+            let (tile, grain, of) = (0..w.floor.tiles.len()).find_map(|i| {
+                let f = &w.floor;
+                let (x, y) = (i as i32 % f.w, i as i32 / f.w);
+                if f.tiles[i] != Tile::Floor || f.deck_over(i).is_some() || f.door_at[i] >= 0 { return None; }
+                if above {
+                    if !f.cap_shaped(i) || f.room_at[i] != Spot::Gate as i16 { return None; }
+                } else if f.room_at[i] < 0 || f.rooms[f.room_at[i] as usize].biome != Biome::Cistern { return None; }
+                let (low, grains) = f.laid_roof_grains(x, y, true)?;
+                let stride = (TILE * TILE) as usize;
+                let high = low + (grains.len() / stride) as i32;
+                let (u, v) = (TILE / 2, TILE / 2);
+                let at = |z| grains.get((z - low) as usize * stride + (v * TILE + u) as usize).copied().flatten();
+                if !above && (low..0).any(|z| at(z).is_some()) { return None; }
+                let z = if above { (0..high).rev().find(|&z| at(z).is_some())? } else { 0 };
+                let of = at(z)?;
+                if crate::crumbs::settles_as(of).is_none() || at(z + if above { -1 } else { 1 }) != Some(of) { return None; }
+                Some((i, [x * TILE + u, y * TILE + v, z], of))
+            }).expect("a laid cap with a clear approach and two grains of the same material");
+            let [u, v, z] = grain;
+            let (x, y) = ((u as f32 + 0.5) * GRAIN, (v as f32 + 0.5) * GRAIN);
+            let soffit = w.floor.roof_was(tile);
+            let point = [x, y, soffit + (z as f32 + 0.5) * GRAIN];
+            let inward = if above { -1. } else { 1. };
+            let deeper = [x, y, point[2] + inward * GRAIN];
+            let start = V(x, y, point[2] - inward * GRAIN * 1.3);
+            let shoot = |w: &mut World| {
+                w.player.arms.shot.push(Shaft { at: start, v: V(0., 0., inward * GRAIN * 1.5 / DT),
+                    head: crate::arsenal::shafts::BOLT, left: 3., damage: 2, rune: None });
+                w.shafts_step();
+            };
+            let stone = |w: &World| w.floor.roof_grains(tile as i32 % w.floor.w, tile as i32 / w.floor.w)
+                .unwrap().into_iter().flatten().filter(|&s| s == of).count();
+            let (had, loose) = (stone(&w), w.grains.len());
+            assert_eq!(w.floor.stands_at(point).unwrap().0.of, of);
+            shoot(&mut w);
+            assert!(w.shafts().is_empty(), "the intact roof stops the first shaft, above {above}");
+            assert_eq!(w.floor.walls.roof_grain_cut(tile), &[grain]);
+            assert_eq!(stone(&w), had - 1);
+            assert_eq!(w.grains.len(), loose + 1);
+            assert!(w.grains.last().is_some_and(|g| g.stuff == of && g.stays()));
+            let mut w = World::resume(&w.save_exact()).expect("the exact roof cut survives a save");
+            assert!(w.floor.stands_at(point).is_none());
+            assert_eq!(w.floor.stands_at(deeper).unwrap().0.of, of);
+            let bounds = w.floor.stands_in(point.map(|n| n - GRAIN), point.map(|n| n + GRAIN), true);
+            assert!(bounds.at(point).is_none());
+            shoot(&mut w);
+            assert_eq!(w.shafts().len(), 1, "the second shaft enters the saved hole, above {above}");
+            assert!((w.shafts()[0].at.2 - point[2]) * inward > 0.);
+            assert_eq!(stone(&w), had - 1);
+            w.audit().unwrap();
         }
     }
 }

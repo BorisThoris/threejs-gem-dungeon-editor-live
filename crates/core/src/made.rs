@@ -170,7 +170,6 @@ impl World {
         if self.floor.is_land() { for pile in self.floor.yard_heaps() { self.pour(pile.stuff, pile.x, pile.y, pile.much); }
             if let Some(s) = crate::hill::Hill::of(self.seed).shows() { let (x, y) = crate::tuning::hill::HEAP; self.pour(s, x, y, crate::tuning::hill::HEAPED); }
             self.mounds_lie(); }
-        else { self.earth_came(); }
         for m in self.floor.made.clone() {
             for l in &m.lies { if crate::smoke::only_air(l.stuff) { self.gas_pour(l.stuff, l.x, l.y, l.much, crate::tuning::gas::SUMP_EACH); } else { self.pour(l.stuff, l.x, l.y, l.much); } }
             if let Some(m) = m.smith.and_then(|i| self.mobs.get_mut(i)) { m.clad = true; }

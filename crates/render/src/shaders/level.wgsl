@@ -5,7 +5,7 @@ struct In {
     @location(3) lift: vec4i, // how much higher each corner is than the rectangle's, in 512ths; the odd ones are of corners that may slip
     @location(4) east: vec4f, @location(5) south: vec4f, // how steeply the ground falls that way at each corner, in one and a halves
     @location(6) north: vec4f, @location(7) under: vec4f, // how far each corner is moved east and south, in halves: of a wall, first its top
-    @location(2) meta_: vec4u, // kind in & 15, 128 if pos.w says where on the page it is, 32 if its layer chars and 64 if the one it turns into does (0 floor, 1 ceiling, 2..5 wall facing east, south, west, north, 6 water), layer and in the high half the one it turns into, neighbours, of a wall under 100 what `settled` says, 253 what fs_cave draws, else over 127 what fs_land draws, 127 earth that has come through a wall, 126 what was inside a wall until somebody broke that (masonry.rs), or of a ceiling: 120 broken open, 100 to 103 a crack that opens, 110 one that has closed, or 1 to 96 how much is asked of it
+    @location(2) meta_: vec4u, // kind in & 15, 128 if pos.w says where on the page it is, 32 if its layer chars and 64 if the one it turns into does (0 floor, 1 ceiling, 2..5 wall facing east, south, west, north, 6 water), layer and in the high half the one it turns into, neighbours, of a wall under 100 what `settled` says, 253 what fs_cave draws, else over 127 what fs_land draws, 127 loose earth underfoot, 126 what was inside a wall until somebody broke that (masonry.rs), or of a ceiling: 120 broken open, 100 to 103 a crack that opens, 110 one that has closed, or 1 to 96 how much is asked of it
     @location(8) ends: vec4f, // how far it has, at each corner
 }
 struct Mid {
@@ -310,30 +310,14 @@ fn carved(from_: vec2f, deep: f32, look: vec3f, under: f32, scale: f32) -> vec3f
     var glow = aux.a; var gloss = 0.06;
     if (g.gas.y > 0.5 && g.sun.w > 0.5 && kind != 1u && !water) { let on = lies_built(color, m.at, out_, select(9.0, m.uv.y * m.size.y, wall && (by & 4u) == 0u)); color = on.rgb; gloss = max(gloss, on.gloss); }
     let e = edges(m);
-    // Earth that has come through a wall, or lies on the land: grain by grain what the bank has under that name, as in the heap before
-    // it. Round the hole what is broken sticks out, the pale stones of it further and the dark joints less.
-    var earth = m.meta_.w == 127u && kind != 1u;
-    if (earth) {
-        if (wall && lap(by, e) < 0.02 + 0.22 * smoothstep(0.04, 0.16, luma(color))) { earth = false; color *= 0.6; }
-        else {
-            // None is moist right through, but behind a wall it never dries.
-            var ink = to_linear(name_of(EARTH, 0).rgb);
-            if (wall && (by & 16u) != 0u) {
-                // Same strip as fs_cave. At a join the last texel belongs to this wall.
-                let address = u32(round(m.base));
-                let x = f32(address & 255u) * LUMPS + clamp(floor(m.uv.x * LUMPS), 0.0, LUMPS - 1.0);
-                let y = f32(address >> 8u) - 1024.0 + floor(m.at.z * LUMPS);
-                let bed = textureLoad(t0, vec2i(vec2f(x, y)), 0);
-                if (bed.a > 0.5) { ink = bed.rgb; }
-            }
-            color = ink * (0.6 + 0.6 * hash3(floor(m.at * GRAINS) + 5.0)) * select(1.0, 0.7, wall);
-            n = facet; glow = 0.0; gloss = 0.0;
-        }
+    if (m.meta_.w == 127u && kind == 0u) {
+        color = to_linear(name_of(EARTH, 0).rgb);
+        n = facet; glow = 0.0; gloss = 0.0;
     }
     let ao = dark(by, wall, e);
-    if (wall) {
-        // Behind earth there is only more of it.
-        if (!earth && !inside && !hangs) { let k = broken(m.at, out_, layer, gx, gy, color, n, paged); color = k.color; n = k.n; glow *= k.whole; gloss *= k.whole; }
+    if (wall && !inside && !hangs) {
+        let k = broken(m.at, out_, layer, gx, gy, color, n, paged);
+        color = k.color; n = k.n; glow *= k.whole; gloss *= k.whole;
     }
     if (kind == 1u) { color *= 0.8; }
     color *= ao;
@@ -351,7 +335,6 @@ fn carved(from_: vec2f, deep: f32, look: vec3f, under: f32, scale: f32) -> vec3f
     return covered(here, wall, w, ao, Seen(color, n, gloss, glow, marked, high));
 }
 
-fn hash3(p: vec3f) -> f32 { return hash(p.xy + p.z * vec2f(31.7, 17.3)); }
 /// What a surface is before anything lies on it. `high`: how far the grain stands out over those about it, 0.5 if it does not.
 struct Seen { color: vec3f, n: vec3f, gloss: f32, glow: f32, marked: bool, high: f32 }
 /// Light goes through the water to the bed and back. Red goes first. A bank whitens only when a wave reaches it.
@@ -593,13 +576,10 @@ fn weave(q: vec2f, how: f32) -> bool {
 
 fn frozen(stuff: f32) -> f32 { if (stuff < 0.5) { return 0.0; } return step(0.5, name_of(stuff, 1).b); }
 
-/// `noise` in a solid, for what is cut at any slope: on a steep side it is no longer drawn out than on a level one.
-fn solid(p: vec3f) -> f32 { let k = floor(p.z); return mix(noise(p.xy + k * 17.3), noise(p.xy + (k + 1.0) * 17.3), smoothstep(0.0, 1.0, p.z - k)); }
-
 fn lying(at: vec3f, lean: vec2f, water: bool, floor_: vec3f, ao: f32) -> Lying {
     var o: Lying;
     o.is = false; o.over = 0.0; o.marked = false; o.glow = 0.0; o.gloss = 0.0; o.n = vec3f(0.0, 0.0, 1.0); o.color = floor_;
-    let q = floor(at.xy * GRAINS); let high = floor(at.z * GRAINS);
+    let q = floor(at.xy * GRAINS);
     let c = (q + 0.5) / GRAINS * CELLS - 0.5;
     let i = vec2i(floor(c)); let f = c - floor(c);
     let a = pool(i); let b = pool(i + vec2i(1, 0)); let d = pool(i + vec2i(0, 1)); let e = pool(i + vec2i(1, 1));
@@ -695,27 +675,16 @@ fn lying(at: vec3f, lean: vec2f, water: bool, floor_: vec3f, ao: f32) -> Lying {
                 o.n = normalize(vec3f(o.n.xy * 1.5, 1.0));
             }
             if (more.a > 0.0) {
-                // It heaps: grain by grain, and none of the floor to be seen through it.
-                let r = hash3(floor(vec3f(q, high) / round(more.a * 3.1875)) + 5.0);
                 o.over = 1.0;
-                o.color = ink * ao * (0.6 + 0.6 * r);
-                o.n = normalize(vec3f(lean + fract(r * vec2f(7.0, 31.0)) - 0.5, 1.4));
-                if (more.a > 0.97) {
-                    // Lumps with dark folds between them, each lit on its own side, and their dust thinning out over the floor.
-                    let l = vec3f(q, high) * 0.42 + 11.0; let b = solid(l);
-                    o.color *= 0.2 + 0.5 * smoothstep(0.22, 0.72, b);
-                    o.n = normalize(vec3f(lean + 5.0 * (b - vec2f(solid(l + vec3f(0.42, 0.0, 0.0)), solid(l + vec3f(0.0, 0.42, 0.0)))), 1.2));
-                    o.over = step(dots, inside * 5.0);
-                } else {
-                    // Damp it is dark, and where water stands in it to the top that shines between the grains.
-                    let wet = dot(near * step(vec4f(0.5), what), soaked) / max(dot(near, step(vec4f(0.5), what)), 0.01);
-                    o.color *= 1.0 - 0.5 * smoothstep(0.02, 0.3, wet);
-                    // At its thin edge there is too little of it for that, and it ends as dry sand does.
-                    let film = smoothstep(0.75, 0.95, wet) * smoothstep(0.12, 0.35, dot(near, deep * step(vec4f(0.5), what)));
-                    o.color = mix(o.color, o.color * 0.75 + vec3f(0.006, 0.01, 0.012), film);
-                    o.n = normalize(mix(o.n, vec3f(lean + 0.3 * stirs, 1.4), film * 0.8));
-                    o.gloss = max(o.gloss, film);
-                }
+                o.color = ink * ao;
+                o.n = normalize(vec3f(lean, 1.0));
+                // Damp it is dark, and where water stands in it to the top that shines between the grains.
+                let wet = dot(near * step(vec4f(0.5), what), soaked) / max(dot(near, step(vec4f(0.5), what)), 0.01);
+                o.color *= 1.0 - 0.5 * smoothstep(0.02, 0.3, wet);
+                let film = smoothstep(0.75, 0.95, wet) * smoothstep(0.12, 0.35, dot(near, deep * step(vec4f(0.5), what)));
+                o.color = mix(o.color, o.color * 0.75 + vec3f(0.006, 0.01, 0.012), film);
+                o.n = normalize(mix(o.n, vec3f(lean + 0.3 * stirs, 1.0), film * 0.8));
+                o.gloss = max(o.gloss, film);
             }
             // It stands a little proud of the stone: a lip that catches the light, and a dark line under it.
             else if (inside < 0.05) { o.color *= 0.62; } else if (inside < 0.11) { o.color = o.color * 1.5 + vec3f(0.012); }

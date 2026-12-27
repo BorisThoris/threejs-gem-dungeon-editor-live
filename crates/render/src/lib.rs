@@ -398,7 +398,7 @@ impl Renderer {
         let fresh = self.level.update(floor);
         if fresh { self.gpu.send_highs(&self.level.highs); self.grass.ground(); }
         let hazy = self.haze.follow(world, &mut self.level, fresh);
-        self.broke.follow(world.map(|w| &w.building), floor, self.level.form(), fresh || new);
+        self.broke.follow(world.map(|w| &w.building), floor, fresh || new);
         self.marks.frame(&self.gpu, world.map(|w| &w.building), &mut self.level, fresh, hazy);
         if let Some((card, rows)) = self.haze.gas() { self.gpu.send_gas(card, rows); }
 
@@ -436,7 +436,7 @@ impl Renderer {
         self.cam.lens(settings.fov, gw, gh);
         self.pack_motion.follow(world, ui.pack, new || settings.calm, dt);
         if let (Some(w), Some((i, k))) = (world, ui.pack) { self.cam.pack(w, i, k); }
-        else { self.pack_motion.look(&mut self.cam); }
+        else { self.pack_motion.look(&mut self.cam, world); }
         self.cam.far = if floor.is_land() { sky::FAR_ABOVE } else { FAR };
         if settings.shake && self.guest.is_none() { self.cam.shake(self.fx.trauma * self.fx.trauma, self.time); }
 
@@ -466,7 +466,8 @@ impl Renderer {
         let clear_hands = ui.pack.is_none() && !self.pack_motion.carrying() && ui.casting.is_none()
             && world.is_some_and(|w| !self.fx.fitting_hands(w.seated()) && w.hand_out(w.seated()).is_none());
         let placing = self.hands.prepare_placement(world.filter(|_| clear_hands && !new), events, dt);
-        self.scene.build(&Shot { ready_shaft, placing, events, pack: ui.pack.map(|p| p.0), pack_motion: &self.pack_motion, floor, world, level: &self.level, cam: &self.cam, pools: &self.pools, glide: &self.glide, day: up.is_some().then_some(&day), time, dt, alpha, even: !settings.flashes, still: settings.calm, lamp: self.guest.as_ref().and_then(|g| g.lamp) }, &self.gpu, &mut self.fx, &mut self.grains);
+        let pack = ui.pack.map(|p| p.0).or_else(|| self.pack_motion.drawing_from());
+        self.scene.build(&Shot { ready_shaft, placing, events, pack, pack_motion: &self.pack_motion, floor, world, level: &self.level, cam: &self.cam, pools: &self.pools, glide: &self.glide, day: up.is_some().then_some(&day), time, dt, alpha, even: !settings.flashes, still: settings.calm, lamp: self.guest.as_ref().and_then(|g| g.lamp) }, &self.gpu, &mut self.fx, &mut self.grains);
         if let Some((at, r, c)) = world.and_then(|w| self.daylight(w)) { if let Some(cover) = self.cam.cover(at, r) { self.scene.glows.push(scene::Glow { at: [at[0], at[1], at[2], r], color: [c[0], c[1], c[2], 0.], cover, ends: r * 2., gain: 1. }); } }
         self.wakes.frame(&self.gpu, world, events, new, settings.calm);
         if let Some(w) = world {

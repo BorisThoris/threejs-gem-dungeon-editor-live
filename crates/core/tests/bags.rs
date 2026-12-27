@@ -379,7 +379,7 @@ fn the_hand_moves_real_things_between_the_belt_and_the_open_leather() {
 }
 
 #[test]
-fn the_long_arm_stays_on_the_bag_until_it_is_worn_again() {
+fn cycling_weapons_leaves_the_arm_on_the_grounded_bag() {
     let mut w = lab(&ALL);
     let (held, back, hip) = (Weapon::Spear, Weapon::Greatsword, Weapon::Pistol);
     w.player.weapon = held;
@@ -393,7 +393,6 @@ fn the_long_arm_stays_on_the_bag_until_it_is_worn_again() {
     assert!(heavy - w.player.carried_kg(w.arm_on_floor()) >= back.carry_kg());
     assert_eq!(w.player.weapon, held);
     assert!(!w.equip(back).is_empty());
-    assert!(!w.equip_in(gem_core::wield::Hand::Left, back).is_empty());
     step(&mut w, Input { next: true, ..Default::default() });
     assert_eq!(w.player.weapon, hip);
     let mut w = World::save_unpack(&w.save_pack()).0.expect("the grounded satchel saves");
@@ -401,4 +400,42 @@ fn the_long_arm_stays_on_the_bag_until_it_is_worn_again() {
     bag(&mut w);
     assert!(w.equip(back).is_empty());
     assert_eq!(w.player.weapon, back);
+}
+
+#[test]
+fn the_weapon_can_be_drawn_into_either_hand_while_the_satchel_stays_open() {
+    use gem_core::wield::{DrawFrom, Hand};
+    for hand in Hand::ALL {
+        let mut w = lab(&ALL);
+        let (old, arm) = (Weapon::Spear, Weapon::Greatsword);
+        w.player.weapon = old;
+        w.player.weapons = vec![old, arm];
+        assert!(w.player.strap(arm));
+        bag(&mut w);
+        let i = w.open_pack().unwrap();
+        let pockets = w.satchel_holds(i);
+        stand(&mut w, 12.5, 7.5);
+        assert!(!w.equip_in(hand, arm).is_empty());
+        assert_eq!(w.satchel_arm(i), Some(arm));
+        stand(&mut w, 6.5, 7.5);
+        w.events.clear();
+        let said = w.equip_in(hand, arm);
+        assert!(said.is_empty(), "{hand:?}: {said}");
+        assert_eq!(w.player.weapon_hand(), hand);
+        assert_eq!(w.player.visible_weapon_in(hand), Some(arm));
+        assert_eq!(w.satchel_arm(i), None);
+        assert_eq!(w.open_pack(), Some(i));
+        assert_eq!(w.satchel_holds(i), pockets);
+        let draws = w.events.iter().filter_map(|e| e.weapon_draw()).collect::<Vec<_>>();
+        let take = w.events.iter().filter_map(|e| e.floor_pickup()).collect::<Vec<_>>();
+        assert_eq!(draws.len(), 1);
+        assert_eq!((draws[0].hand, draws[0].weapon, draws[0].from), (hand, arm, DrawFrom::Floor));
+        assert_eq!(take.len(), 1);
+        assert_eq!((take[0].seat, take[0].hand, take[0].weapon), (0, hand, arm));
+        let copy = World::save_unpack(&w.save_pack()).0.expect("the open satchel saves after the draw");
+        assert_eq!(copy.satchel_arm(i), None);
+        assert_eq!(copy.player.visible_weapon_in(hand), Some(arm));
+        assert_eq!(copy.satchel_holds(i), pockets);
+        w.audit().unwrap();
+    }
 }

@@ -16,7 +16,10 @@ pub(super) struct Seen {
 
 impl Seen {
     pub fn new(seat: usize, weapon: Weapon, pose: HandPose, cam: &Camera, made: Option<gem_core::make::Make>) -> Self {
-        let part = pose.world_part(cam);
+        Self::at(seat, weapon, pose, pose.world_part(cam), made)
+    }
+
+    pub(super) fn at(seat: usize, weapon: Weapon, pose: HandPose, part: gem_matter::Part, made: Option<gem_core::make::Make>) -> Self {
         let turn = aim(part.turn.2, part.turn.0);
         let grip = Grip { at: part.at, turn };
         let (length, width) = gem_core::make::proportions(weapon, made);
@@ -76,5 +79,80 @@ impl super::Hands {
 
     pub(super) fn placing(&self, hand: Hand) -> bool {
         self.placement.as_ref().is_some_and(|p| p.transfer.lay.hand == hand || p.transfer.lay.weapon.needs_both_hands())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use gem_core::{Input, tuning::DT};
+
+    #[test]
+    fn both_blades_follow_through_when_steady_hands_trade_the_lead() {
+        let run = |swap: bool| {
+            let mut world = World::lab(5);
+            world.mobs.clear();
+            world.player.weapons = vec![Weapon::Sword, Weapon::Knife];
+            world.player.weapon = Weapon::Sword;
+            assert!(world.equip_in(Hand::Left, Weapon::Knife).is_empty());
+
+            let _arms = gem_matter::moves::near_view(gem_core::seen::figure(world.delver));
+            let mut hands = super::super::Hands::default();
+            let mut out = Grains::default();
+            let mut camera = Camera::default();
+            camera.tan = (1., 9. / 16.);
+            let mut frame = |world: &World| {
+                out.begin(DT, gem_core::inspect::Lens::Off);
+                out.wear_arms(world);
+                camera.follow(world, 0., gem_core::View::default(), 0., DT, false);
+                hands.hold(world, &world.events, &camera, &mut out, (640., 360.), world.time, DT, false, false, None);
+                hands.last_held
+            };
+            let grips = |items: [Option<Seen>; 2]| items.map(|item| item.expect("both weapons are drawn").grip);
+            for _ in 0..65 {
+                world.step(&Input::default());
+                frame(&world);
+            }
+            let ready = grips(frame(&world));
+            world.step(&Input { offhand: true, ..Default::default() });
+            assert_eq!((world.player.act, world.player.weapon_hand()), (Act::Attack, Hand::Left));
+            let started = grips(frame(&world));
+            for h in Hand::ALL {
+                let i = h.index();
+                let travel = (started[i].at - ready[i].at).len();
+                let angle = (started[i].turn.2 - ready[i].turn.2).len();
+                assert!(travel < 0.045 && angle < 0.05, "{h:?} leaves the ready grip by {travel:.3} and turns by {angle:.3}");
+            }
+            let left = Hand::Left.index();
+            let right = Hand::Right.index();
+            let mut travel = 0f32;
+            for _ in 0..65 {
+                world.step(&Input::default());
+                let grip = grips(frame(&world))[left];
+                travel = travel.max((grip.at - ready[left].at).len());
+                if world.player.act != Act::Attack { break; }
+            }
+            assert!(travel > 0.16, "the knife follows its stroke, moving {travel:.3}");
+            world.step(&Input { attack: swap, ..Default::default() });
+            assert_eq!(world.player.weapon_hand(), if swap { Hand::Right } else { Hand::Left });
+            let swapped = grips(frame(&world));
+            if swap {
+                assert_eq!(world.player.act, Act::Attack);
+                let travel = (swapped[right].at - ready[right].at).len();
+                assert!(travel < 0.045, "the sword starts from its ready grip, moving {travel:.3}");
+            }
+            let follow = std::array::from_fn::<_, 5, _>(|_| {
+                world.step(&Input::default());
+                grips(frame(&world))[left]
+            });
+            (swapped[left], follow)
+        };
+        let (held, rest) = run(false);
+        let (swapped, followed) = run(true);
+        for (frame, (a, b)) in [(held, swapped)].into_iter().chain(rest.into_iter().zip(followed)).enumerate() {
+            let place = (a.at - b.at).len();
+            let angle = (a.turn.2 - b.turn.2).len();
+            assert!(place < 0.02 && angle < 0.025, "frame {frame}: the knife's recovery moved by {place:.3} and turned by {angle:.3} when the sword began");
+        }
     }
 }

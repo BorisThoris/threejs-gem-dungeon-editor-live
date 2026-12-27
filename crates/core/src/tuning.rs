@@ -941,6 +941,13 @@ pub mod minds {
     pub const ONE_ARM_SPENT: f32 = 1.05;
     /// How near a blind one must be to know by itself that you are there.
     pub const FEELS: f32 = 0.9;
+    /// Tiles a guard can sense around its back, with a standing or crouching delver respectively.
+    pub const GUARD_AWARE: f32 = 1.6;
+    pub const GUARD_FEELS: f32 = 0.6;
+    /// How far a guard can see to one side in radians.
+    pub const GUARD_VIEW: f32 = 1.3;
+    /// How much of the crouch must be settled to sneak, from 0 to 1.
+    pub const SNEAK_BEND: f32 = 0.65;
     /// What it feels about it while it searches, beyond its own girth; for how long it does that, and how fast, as a share of how
     /// fast it goes; and how long it pushes at what is in its way.
     pub const FEELS_ROUND: f32 = 0.6;
@@ -2587,6 +2594,15 @@ pub mod beams {
 }
 /// Floors and roofs, stone by stone (`paving.rs`). Lengths in grains, 24 to a tile; heights in quarters of one.
 pub mod paving {
+    /// The greatest loss from weathering the gatehouse's top course, in grains.
+    pub const GATE_CAP_WEAR: f32 = 8.;
+    /// The spacing of weathered patches in quarter tiles.
+    pub const GATE_WEAR_SPAN: f32 = 2.4;
+    /// Weathered boards in the lean-to vary in thickness along and across their grain.
+    pub const BOARD_CAP_WEAR: f32 = 6.;
+    /// Fall from the garden lintel's crown to either shoulder, in grains.
+    pub const ARCH_CAP_SHOULDER: f32 = 3.;
+    pub const ARCH_CAP_WEAR: f32 = 2.;
     /// How far a flag hangs lower that nothing holds, and at the most a piece of it once it is broken, in quarters.
     pub const HANGS: i32 = 2;
     pub const DROPS: i32 = 3;
@@ -3884,11 +3900,6 @@ pub mod heaps {
     pub const LEAST: f32 = 0.004;
     /// How far water creeps into a heap from its foot, in cells.
     pub const CREEPS: usize = 6;
-    /// What has come through a tile of torn wall, in full cells: in the middle of the hole, and on either side of it.
-    pub const COMES: [f32; 2] = [6., 3.];
-    /// None of it is let lie so near to a door, a trap or steps, in tiles, nor under a roof that is lower than this over the floor.
-    pub const CLEAR: f32 = 2.2;
-    pub const ROOF: f32 = 2.4;
 }
 
 /// Sand that has gone quick under somebody (`mire.rs`). Depths in tiles, and what is so much a second.
@@ -4080,6 +4091,8 @@ pub mod picks {
     pub const ASIDE: f32 = 0.6;
     /// However soft it is, no blow takes more of a floor than this.
     pub const AT_MOST: f32 = 0.17;
+    /// Footprint radius at the force that reaches the maximum depth of a single blow.
+    pub const BORE_RADIUS: f32 = 0.3;
     pub const NOTCHES: [(f32, f32); 2] = [(0.25, 0.1), (0.6, 0.1)];
     /// Tiles from a stair.
     pub const FROM_STAIRS: f32 = 2.5;

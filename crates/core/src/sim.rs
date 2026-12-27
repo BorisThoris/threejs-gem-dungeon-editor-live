@@ -12,6 +12,7 @@ use crate::nav::{self, Field, clear};
 use crate::rng::Rng;
 use crate::state::*;
 use crate::tuning::{*, building::{DOOR_BLAST, WALL_REACH}};
+use gem_matter::V;
 
 #[path = "ball_line.rs"] mod ball_line;
 use ball_line::LineOfFire;
@@ -126,7 +127,7 @@ pub struct Hidden {
     /// Cave ceilings awaiting the floor above once the peers return.
     pub(crate) cave_openings: Vec<(crate::places::PlaceId, usize)>,
     /// Impacts on exposed bores awaiting the linked floors at the end of the step.
-    pub(crate) bore_cuts: Vec<(crate::places::PlaceId, usize, f32)>,
+    pub(crate) bore_cuts: Vec<(crate::places::PlaceId, usize, crate::breach::BoreCut)>,
 }
 crate::pack::pack!(Hidden {
     rng, walk, thru, shun, deaf, dirty, rev, to_player, to_target, to_lure, to_nest, player_key, target_key, noises, stride, loud_at, struck, still, lamp_for,
@@ -370,6 +371,12 @@ impl World {
         self.asks_lay();
         self.ropes_lay();
         self.machines_lay(off);
+        let (tears, spoil) = self.torn_masonry();
+        self.roots_lay(&tears);
+        if !spoil.is_empty() {
+            for pile in spoil { self.pour(pile.stuff, pile.x, pile.y, pile.much); }
+            self.heaps_rest();
+        }
         self.roots_bedded();
         self.furnish_works();
         self.warden_gone_gives();
@@ -1068,7 +1075,11 @@ impl World {
         }
         if !any && self.goods_struck(reach, false) { (any, stopped) = (true, true); }
         // What lies there is cut where it is looked at.
-        if !any { if let Some((k, _)) = self.shard_ahead(face, reach.smaller(crate::tuning::building::WALL_REACH)) { let cut = self.aimed(face, thrust); self.shard_cut(k, damage, face, cut); (any, stopped) = (true, true); } }
+        if !any && let Some(hit) = self.shard_ahead(face, reach.smaller(crate::tuning::building::WALL_REACH)) {
+            let cut = self.aimed(face, thrust);
+            self.shard_cut(hit.piece, damage, face, cut, hit.grain);
+            (any, stopped) = (true, true);
+        }
         if !stopped && self.trap_struck(damage, reach, arc.to_radians(), thrust) { (any, stopped) = (true, true); }
         if !stopped && self.grown_struck(reach, damage, thrust, lit) { (any, stopped) = (true, true); }
         if !stopped && self.ice_hewn(reach) { (any, stopped) = (true, true); }
@@ -1123,7 +1134,7 @@ impl World {
             let (ball_line::Ball { x, y, a, reach, flown, bent }, hit) = self.ball_line(x, y, a, w.reach, &mobs);
             let (dx, dy) = (a.cosine(), a.sine());
             let (tall, tilt) = (self.floor.tall, self.sim.pitch.tangent());
-            let LineOfFire { eye, flat, block, line, far, mob, thing, mound, shard, stop, contact: at, root, rope, floor } = hit;
+            let LineOfFire { eye, flat, block, line, far, mob, thing, mound, shard, roof, stop, contact: at, root, rope, floor } = hit;
             let shot = |world: &World, ground| {
                 let mut cut = world.aimed_at(a, true, ground);
                 if bent && let Cut::Ball { ref mut eye, .. } = cut {
@@ -1135,12 +1146,29 @@ impl World {
             if rune.is_some() && pellet == w.balls / 2 { contact = Some(at); }
             if root.is_none() && rope.is_none() && let Some(d) = mound.filter(|d| *d <= stop) { self.flies_off(gem_matter::Stuff::Earth, crate::flakes::colour(gem_matter::Stuff::Earth), 26, (x + dx * d, y + dy * d, 0.02), Some(a + std::f32::consts::PI), 1.4, 1.6); self.events.push(Event { kind: Ev::Puff, x: x + dx * d, y: y + dy * d, n: 1., h: 0.02, ..Default::default() }); continue; }
             // Whoever is behind a piece has it in front of them.
-            if root.is_none() && rope.is_none() && let Some((k, d)) = shard { let h = (self.player.eyes() - 0.1 + tilt * (flown + d)).clamp(0.05, 2.5); self.events.push(Event { kind: Ev::Puff, x: x + dx * d, y: y + dy * d, n: 1., h, ..Default::default() }); let cut = shot(self, self.player.z); self.shard_cut(k, w.damage, a, cut); continue; }
+            if root.is_none() && rope.is_none() && let Some(hit) = shard {
+                let d = hit.along;
+                let (u, v) = (x + dx * d, y + dy * d);
+                let h = if hit.grain.is_some() { eye + tilt * d - self.floor.ground_at(u, v) }
+                    else { self.player.eyes() - 0.1 + tilt * (flown + d) };
+                self.events.push(Event { kind: Ev::Puff, x: u, y: v, n: 1., h: h.clamp(0.05, 2.5), ..Default::default() });
+                let cut = if hit.grain.is_some() { Cut::Ball { eye: V(u, v, h), dir: V(dx, dy, tilt).norm() } }
+                    else { shot(self, self.player.z) };
+                self.shard_cut(hit.piece, w.damage, a, cut, hit.grain);
+                continue;
+            }
             let clear = mob.is_none() && thing.is_none();
             let root = if !bent && clear { self.root_ahead(a, far + 0.15, 0.04) } else { root };
             if let Some((i, k, d)) = root { let h = (self.player.eyes() - 0.1 + tilt * (flown + d)).clamp(0.05, 2.9); self.events.push(Event { kind: Ev::Puff, x: x + dx * d, y: y + dy * d, n: 1., h, ..Default::default() }); let cut = shot(self, self.player.z); self.root_struck(i, k, w.damage, a, cut, false); continue; }
             let rope = if !bent && clear { self.rope_ahead(a, far / self.sim.pitch.cosine(), crate::tuning::ropes::BALL).map(|r| r.0) } else { rope };
             if let Some(i) = rope { let cut = shot(self, self.player.z); self.chip(i, w.damage, a, cut); continue; }
+            if let Some(hit) = roof {
+                self.roof_shot(hit, V(dx, dy, tilt).norm(), w.damage);
+                let (u, v) = (x + dx * hit.along, y + dy * hit.along);
+                let h = eye + tilt * hit.along - self.floor.ground_at(u, v);
+                self.events.push(Event { kind: Ev::Puff, x: u, y: v, n: 1., h: h.larger(0.02), ..Default::default() });
+                continue;
+            }
             if clear {
                 // A trap or slab can give way under a straight shot. Keep the usual
                 // checks against the changed floor. A bent shot ends at its contact.
@@ -1798,7 +1826,7 @@ impl World {
     // ------------------------------------------------------------ satchel
     pub fn swap(&mut self, a: usize, b: usize) { self.player.trade(a, b); }
     pub fn equip(&mut self, w: Weapon) -> String {
-        self.equip_in(crate::wield::Hand::Right, w)
+        self.equip_from(crate::wield::Hand::Right, w, None)
     }
     /// It is in hand now, blow or no blow: what was there may have been laid down or broken in the middle of one.
     pub(crate) fn draws(&mut self, w: Weapon) {

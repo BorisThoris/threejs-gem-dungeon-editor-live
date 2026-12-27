@@ -1,7 +1,7 @@
 //! A shield yields around its grip. Only the hand that took the blow gets the impulse.
 
 use gem_core::{Event, wield::Hand};
-use gem_matter::{Act, Figure, Part, V, moves::Grip, pitch, roll, shields::{GRIP_DEPTH, MIDDLE, NEAR}, yaw};
+use gem_matter::{Act, Figure, Part, R, V, moves::Grip, pitch, roll, shields::{GRIP_DEPTH, MIDDLE, NEAR}, yaw};
 
 pub(crate) fn impacts(jolts: &mut [f32; 2], seat: usize, events: &[Event], dt: f32) {
     for jolt in jolts.iter_mut() { *jolt = (*jolt - dt * 5.).max(0.); }
@@ -10,12 +10,21 @@ pub(crate) fn impacts(jolts: &mut [f32; 2], seat: usize, events: &[Event], dt: f
     }
 }
 
-pub(crate) fn mount(out: &mut Vec<Part>, grip: Grip, hand: Hand, up: f32, jolt: f32) {
+pub(crate) fn mount(out: &mut Vec<Part>, grip: Grip, hand: Hand, up: f32, jolt: f32) -> R {
+    let turn = facing(hand, up, jolt);
+    mount_turned(out, grip, turn);
+    turn
+}
+
+pub(crate) fn facing(hand: Hand, up: f32, jolt: f32) -> R {
     let side = if hand == Hand::Left { -1. } else { 1. };
     let idle = 1. - up;
-    let turn = yaw(side * (idle * 0.9 + jolt * 0.16))
+    yaw(side * (idle * 0.9 + jolt * 0.16))
         .then(pitch(-0.45 * idle - 0.24 * jolt))
-        .then(roll(-side * jolt * 0.14));
+        .then(roll(-side * jolt * 0.14))
+}
+
+pub(crate) fn mount_turned(out: &mut Vec<Part>, grip: Grip, turn: R) {
     let bar = V(-GRIP_DEPTH / NEAR, 0., MIDDLE);
     gem_matter::pose(Figure::Shield, Act::Idle, 0., out);
     for part in out {

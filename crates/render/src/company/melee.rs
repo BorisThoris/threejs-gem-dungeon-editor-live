@@ -1,7 +1,37 @@
 //! What a companion's weapon and its support hand do through the swing.
 
 use gem_core::{Act, Player, Weapon, wield::Hand};
-use gem_matter::{Act as Motion, Figure, moves::{self, Grip, Moves}};
+use gem_matter::{Act as Motion, Figure, R, V, moves::{self, Grip, Moves}, smooth, yaw};
+use crate::hands::{BLOW_LANDS, charge_pose, stroke_phase};
+
+/// Carry the heavy weapon through its authored arc, in the aim frame while the torso turns under it.
+fn long_grip(p: &Player, who: Figure, hand: Hand, pose: &Moves, (age, body_turn): (f32, f32)) -> Option<Grip> {
+    let (act, phase) = if p.act == Act::Charge { charge_pose(p, p.act_t) }
+        else if p.weapon == Weapon::Maul && p.arms.wedged { (Motion::Kneel, 1.) }
+        else { stroke(p, age)? };
+    let f = p.gear.like(p.weapon).arm();
+    let (home, _) = gem_matter::hands::grip(f, Motion::Idle, 0.);
+    let (at, turn) = gem_matter::hands::grip(f, act, phase);
+    let side = if hand == Hand::Left { -1. } else { 1. };
+    let mirror = |v: V| V(v.0, v.1 * side, v.2);
+
+    let rest = Moves { does: moves::Does::Nothing, ..*pose };
+    let anchor = moves::hand_grips(who, &rest)[hand.other().index()];
+    let center = V(anchor.at.0 * 0.20, 0., anchor.at.2);
+    let pull = mirror(at - home) * 0.64;
+    let ease = if act == Motion::Kneel { 1. } else { smooth(0., 0.18, phase) * (1. - smooth(0.82, 1., phase)) };
+    let aim = yaw(p.swing.lean.0 * ease - body_turn);
+    let turn = aim.then(gem_matter::pitch(-pose.pitch - p.swing.lean.1 * ease))
+        .then(R(mirror(turn.0), mirror(turn.1) * side, mirror(turn.2)));
+    Some(Grip { at: center + aim.go(anchor.at - center + pull), turn: anchor.turn.blend(turn, ease) })
+}
+
+fn stroke(p: &Player, age: f32) -> Option<(Motion, f32)> {
+    let (wind, recover) = p.swing_times();
+    if age >= wind + recover || matches!(p.act, Act::Parry | Act::Kick | Act::Hurt | Act::Dead) { return None; }
+    let phase = p.swing.rebound(age, wind, recover, BLOW_LANDS).unwrap_or_else(|| stroke_phase(age, wind, recover));
+    Some((p.blow_motion(p.weapon), phase))
+}
 
 pub(super) fn claimed(p: &Player, hand: Hand) -> bool {
     p.visible_weapon_in(hand).is_some_and(Weapon::needs_both_hands)
@@ -10,37 +40,33 @@ pub(super) fn claimed(p: &Player, hand: Hand) -> bool {
 }
 
 /// Bring the free hand onto the same handle. When it had a lantern, the lantern hangs at the hip.
-pub(super) fn brace(p: &Player, who: Figure, hand: Hand, pose: &mut Moves, brace: &mut f32, dt: f32) {
-    let long = matches!(p.visible_weapon_in(hand), Some(Weapon::Greatsword | Weapon::Maul));
+pub(super) fn brace(p: &Player, who: Figure, hand: Hand, pose: &mut Moves, brace: &mut f32, dt: f32, beat: (f32, f32)) {
+    let long = p.visible_weapon_in(hand).filter(|w| matches!(w, Weapon::Greatsword | Weapon::Maul));
     let reaching = pose.reach.iter().any(Option::is_some);
     let using = !reaching && !p.climbing() && !p.motion.swim && !matches!(p.act, Act::Dead | Act::Kick | Act::Hurt);
-    let ready = long && using && !p.rests_two_handed_weapon();
+    let ready = long.is_some() && using && !p.rests_two_handed_weapon();
     let next = if ready { 1. } else { 0. };
     super::near(brace, next, dt * if ready { 8. } else { 6. });
-    if *brace == 0. || !long || !using { return; }
+    let Some(weapon) = long.filter(|_| *brace > 0. && using) else { return; };
     let take = gem_matter::smooth(0., 1., *brace);
     let [lead, support] = [hand.other().index(), hand.index()];
     let grips = moves::hand_grips(who, pose);
-    let Grip { at, turn } = grips[lead];
+    let Grip { at, turn } = if let Some(grip) = long_grip(p, who, hand, pose, beat) {
+        pose.reach[lead] = Some(grip);
+        grip
+    } else { grips[lead] };
     let side = if hand == Hand::Right { -1. } else { 1. };
-    pose.reach[support] = Some(Grip { at: grips[support].at.lerp(at - turn.2 * gem_matter::hands::SUPPORT_GAP, take),
-        turn: grips[support].turn.blend(turn.then(gem_matter::yaw(side * 0.56)), take) });
+    let (at, turn) = gem_matter::hands::long_support(weapon.arm(), at, turn, side);
+    pose.reach[support] = Some(Grip { at: grips[support].at.lerp(at, take),
+        turn: grips[support].turn.blend(turn, take) });
     pose.guard[support] *= 1. - take;
     if p.lamp_hand() == hand.other() { pose.lamp_hip = take; }
 }
 
 /// The chain uses the same authored beat as the close view, including when a surface throws the stroke back.
 pub(super) fn flail(p: &Player, age: f32) -> (Motion, f32) {
-    if p.act == Act::Charge {
-        let hold = gem_matter::smooth(0., p.charge_time(), p.act_t);
-        return (Motion::Charge, hold * gem_core::tuning::guard::DRAWN * 3. / 7.);
-    }
-    let (wind, recover) = p.swing_times();
-    if age >= wind + recover || matches!(p.act, Act::Parry | Act::Kick | Act::Hurt | Act::Dead) { return (Motion::Idle, 0.); }
-    let lands = 3. / 7.;
-    let phase = p.swing.rebound(age, wind, recover, lands).unwrap_or_else(||
-        if age < wind { age / wind * lands } else { lands + (age - wind) / recover * (1. - lands) });
-    (p.blow_motion(p.weapon), phase)
+    if p.act == Act::Charge { charge_pose(p, p.act_t) }
+    else { stroke(p, age).unwrap_or((Motion::Idle, 0.)) }
 }
 
 #[cfg(test)]
@@ -73,14 +99,48 @@ mod tests {
                 let mut pose = Moves { does, u, left: h == Hand::Left, left_ready: h == Hand::Left,
                     lamp: 1., lamp_right: h == Hand::Left, ..Default::default() };
                 let mut bracing = 0.;
-                brace(&w.player, f, h, &mut pose, &mut bracing, 1.);
+                brace(&w.player, f, h, &mut pose, &mut bracing, 1., (99., 0.));
                 assert_eq!(pose.lamp_hip, 1.);
                 let mut parts = vec![];
                 let [lead, support] = [h.other().index(), h.index()];
                 let hands = moves::stand(f, &pose, &mut parts);
-                let at = hands[lead].at - hands[lead].turn.2 * gem_matter::hands::SUPPORT_GAP;
+                let at = hands[lead].at - hands[lead].turn.2 * 0.245;
                 assert!((hands[support].at - at).len() < 0.001, "{h:?} {does:?}");
             }
+        }
+    }
+
+    #[test]
+    fn both_maul_hands_follow_the_charged_edge_through_a_rebound() {
+        for hand in Hand::ALL {
+            let mut w = World::lab(7);
+            w.mobs.clear();
+            w.player.weapons.push(Weapon::Maul);
+            assert!(w.equip(Weapon::Maul).is_empty());
+            assert!(w.equip_in(hand, Weapon::Maul).is_empty());
+            while w.time < w.player.ready_at { w.step(&Input::default()); }
+            let charge = Input { attack: hand == Hand::Right, combat: hand == Hand::Right,
+                offhand: hand == Hand::Left, offhand_draw: hand == Hand::Left, ..Default::default() };
+            for _ in 0..(w.player.charge_time() / gem_core::tuning::DT).ceil() as usize + 3 { w.step(&charge); }
+            w.step(&Input::default());
+            assert!(w.player.arms.charged(), "{hand:?}");
+            let f = Figure::Pilgrim;
+            let (wind, recover) = w.player.swing_times();
+            let look = |p: &Player, age: f32| {
+                let (does, u) = seen::does(p, age);
+                let mut pose = Moves { does, u, left: hand == Hand::Left, left_ready: hand == Hand::Left, ..Default::default() };
+                brace(p, f, hand, &mut pose, &mut 1., 1. / 60., (age, p.swing_heading(age)));
+                pose.reach[hand.other().index()].expect("the lead palm follows the weapon")
+            };
+            let at = look(&w.player, wind);
+            let (_, authored) = gem_matter::hands::grip(Figure::ArmMaul, Motion::Charge, BLOW_LANDS);
+            assert!((at.turn.2.0 - authored.2.0).abs() < 0.08 && at.turn.2.2.abs() < 0.4,
+                "{hand:?}: the charged head sweeps forward at chest height: {:?}", at.turn.2);
+            w.player.swing.met = wind;
+            w.player.swing.back = 1.;
+            let after = look(&w.player, wind + recover * 0.5);
+            let ready = moves::hand_grips(f, &Moves { left_ready: hand == Hand::Left, ..Default::default() })[hand.other().index()];
+            assert!((after.at - ready.at).len() < (at.at - ready.at).len(), "{hand:?}: the lead hand returns before the recovery ends");
         }
     }
 

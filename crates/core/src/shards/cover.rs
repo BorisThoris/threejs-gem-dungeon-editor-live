@@ -6,20 +6,27 @@ use gem_matter::same::Alike;
 use crate::map::Floor;
 use crate::state::World;
 use crate::tuning::{EYE_H, rubble::*};
-use gem_matter::V;
-use super::part;
+use gem_matter::{Figure, GRAIN, V};
+use super::{ShardHit, part};
 
 impl World {
     fn over(f: &Floor, x: f32, y: f32, h: f32) -> V { V(x, y, f.ground_at(x, y) + h) }
     /// How far along from `a` to `b`, 0 to 1, the first piece at least so heavy is, and which. Heights are the world's.
-    pub(crate) fn piece_between(&self, a: V, b: V, heavy: f32) -> Option<(usize, f32)> {
+    pub(crate) fn piece_between(&self, a: V, b: V, heavy: f32) -> Option<ShardHit> {
         let way = b - a;
         let len2 = way.dot(way).larger(1e-6);
         self.lost.iter().enumerate().filter_map(|(k, l)| {
             let s = l.shard.as_ref().filter(|s| s.mass >= heavy)?;
-            let mid = V(l.at.0, l.at.1, l.at.2 + self.floor.ground_at(l.at.0, l.at.1));
+            let ground = self.floor.ground_at(l.at.0, l.at.1);
+            let mid = V(l.at.0, l.at.1, l.at.2 + ground);
             let off = mid - a - way * ((mid - a).dot(way) / len2).clamp(0., 1.);
-            if off.dot(off) > s.reach * s.reach { return None; }
+            let roof = l.figure == Figure::RoofTile;
+            let reach = s.reach + if roof { GRAIN } else { 0. };
+            if off.dot(off) > reach * reach { return None; }
+            if roof {
+                return l.roof_ray(a - V(0., 0., ground), way, 1.)
+                    .map(|(along, grain)| ShardHit { piece: k, along, grain: Some(grain) });
+            }
             let (from, dir) = (s.turn.back(a - mid), s.turn.back(way));
             s.cuts.of.iter().filter(|c| c.0.0 <= c.1.0).filter_map(|c| {
                 let (mut near, mut far) = (0f32, 1f32);
@@ -30,8 +37,8 @@ impl World {
                     (near, far) = (near.larger(p.smaller(q)), far.smaller(p.larger(q)));
                 }
                 (near < far).then_some(near)
-            }).min_by(Same::against).map(|d| (k, d))
-        }).min_by(|a, b| a.1.against(&b.1).then(self.lost[a.0].id.cmp(&self.lost[b.0].id)))
+            }).min_by(Same::against).map(|along| ShardHit { piece: k, along, grain: None })
+        }).min_by(|a, b| a.along.against(&b.along).then(self.lost[a.piece].id.cmp(&self.lost[b.piece].id)))
     }
     /// How much of somebody so tall can be seen from a point past what lies about, 0 to 1: up and down, and across the shoulders.
     pub(crate) fn shows(&self, from: V, x: f32, y: f32, tall: f32, heavy: f32) -> f32 {

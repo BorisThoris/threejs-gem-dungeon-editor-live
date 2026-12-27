@@ -181,6 +181,7 @@ impl World {
                 Ev::Toll if e.n <= 0.5 => {}
                 Ev::BatsBurst | Ev::Toll => self.trickles((e.x, e.y, 2.2), 24),
                 Ev::Hollow | Ev::Draft => self.trickles((e.x, e.y, if e.h > 0. { e.h } else { 0.8 }), (14. * e.n.clamp(0.4, 1.)) as u32),
+                Ev::RoofFall if e.cells != 0 => {}
                 Ev::WallOpen | Ev::WallFall | Ev::RoofFall => { self.breaks_out(at, DOOR_H, FALLS, 1.6); self.stirs_up(at, 60., 1.6); }
                 Ev::Vein => { self.flies_off(Stuff::Gem, colour(Stuff::Gem), 30, (e.x, e.y, 1.1), None, 1.8, 1.8); let (of, rgb) = self.built_of(e.x, e.y, 1.1); self.flies_off(of, rgb, 60, (e.x, e.y, 1.1), None, 1.8, 1.4); }
                 Ev::IceBreaks => self.flies_off(Stuff::Ice, colour(Stuff::Ice), (e.n * 4.) as u32, (e.x, e.y, e.h.larger(0.06)), None, 2., 2.),

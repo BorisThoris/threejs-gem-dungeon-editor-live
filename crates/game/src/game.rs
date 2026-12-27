@@ -369,7 +369,8 @@ impl Game {
             if self.signs > 0 && self.world.is_none() && matches!(a, Action::Start { .. } | Action::Resume) { (self.begins, self.ui.taken) = (Some((a, self.signs)), true); } else { self.act(a); }
         }
         if self.paused && self.world.as_ref().is_some_and(|w| {
-            self.events.iter().any(|e| e.weapon_lay().is_some_and(|lay| lay.seat == w.seated()))
+            self.events.iter().any(|e| e.weapon_lay().is_some_and(|lay| lay.seat == w.seated())
+                || e.floor_pickup().is_some_and(|take| take.seat == w.seated()))
         }) { self.paused = false; }
         // Only now, as without the sign: the menu's last picture has the floor behind it, and that is what tells the ether that they
         // belong together. A floor that came with a picture of its own would be poured into for over a second.
@@ -629,8 +630,16 @@ impl Game {
             (Action::Work(k), Some(w)) => { if let Err(e) = w.work_bench(k) { self.ui.say(&e); } self.events.append(&mut w.events); }
             (Action::Swap(a, b), Some(w)) => w.swap(a, b),
             (Action::Equip(k), Some(w)) => { let e = w.equip(k); if !e.is_empty() { self.ui.say(&e); } }
-            (Action::ReadySupport(hand, of), Some(w)) => { let e = w.ready_support(hand, of); if !e.is_empty() { self.ui.say(&e); } }
-            (Action::EquipIn(hand, k), Some(w)) => { let e = w.equip_in(hand, k); if !e.is_empty() { self.ui.say(&e); } }
+            (Action::ReadySupport(hand, of), Some(w)) => {
+                let e = w.ready_support(hand, of);
+                if !e.is_empty() { self.ui.say(&e); }
+                self.events.append(&mut w.events);
+            }
+            (Action::EquipIn(hand, k), Some(w)) => {
+                let e = w.equip_in(hand, k);
+                if !e.is_empty() { self.ui.say(&e); }
+                self.events.append(&mut w.events);
+            }
             (Action::Guess(n), Some(w)) => { let e = w.guess(&n); self.ui.say(if e.is_empty() { "All three are right, and settle." } else { &e }); }
             (Action::FaceCrown, Some(w)) => { w.face_crown(); self.view = View { yaw: w.player.face, pitch: 0. }; }
             (Action::ClimbOut, Some(w)) => w.climb_out(),

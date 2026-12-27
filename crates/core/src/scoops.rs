@@ -1,6 +1,6 @@
 //! What a cut in open ground displaces. Soil and crumbs enter the same cells as a heap, where gravity can let them slide.
 
-use crate::land::Soil;
+use crate::land::{BORE_GRID, Soil};
 use crate::map::{SOLID, Tile};
 use crate::state::World;
 use crate::tuning::{heaps::{HEAPS_MAX, HIGH, UNITS}, lie, wet::CELLS};
@@ -12,6 +12,7 @@ use gem_matter::Stuff;
 
 /// Exact binary elevations keep the final cut and its spoil on the same grid.
 pub(crate) const BORE_STEPS: f32 = 1024.;
+pub(crate) const BORE_AREA: f32 = (lie::CELLS * lie::CELLS) as f32 / (BORE_GRID * BORE_GRID) as f32;
 
 impl World {
     /// What lies under cover, according to the soil and, where rock shows, its bed.
@@ -45,6 +46,14 @@ impl World {
         reason
     }
 
+    /// A blow on exposed courtyard backing can dig beside a heap in the same tile.
+    pub(crate) fn yard_bed_hewn(&mut self, at: usize, by: f32) -> Option<&'static str> {
+        let spare = self.spoil_cells(at);
+        let reason = self.soil_cut_into(at, by, Default::default(), &spare);
+        self.mounds_lie();
+        reason
+    }
+
     pub(crate) fn soil_exposed(&self, at: usize) -> Option<Stuff> {
         let f = &self.floor;
         let bed = self.soil_bed(at)?;
@@ -55,12 +64,17 @@ impl World {
 
     /// The caller sets where the displaced material can land and rebuilds the heaps after all cuts.
     pub(crate) fn soil_bitten_into(&mut self, at: usize, by: f32, nearby: crate::links::NearbyFloors<'_>, spare: &[u32]) -> Option<&'static str> {
-        let Some(bed) = self.soil_exposed(at) else { return Some("This was laid to stay. The point skids off."); };
+        // The loose surface can be taken away even when the paving underneath still holds.
         match self.heap_bitten_into(at, by, Some(spare)) {
             Ok(true) => return None,
             Err(why) => return Some(why),
             Ok(false) => {}
         }
+        self.soil_cut_into(at, by, nearby, spare)
+    }
+
+    fn soil_cut_into(&mut self, at: usize, by: f32, nearby: crate::links::NearbyFloors<'_>, spare: &[u32]) -> Option<&'static str> {
+        let Some(bed) = self.soil_exposed(at) else { return Some("This was laid to stay. The point skids off."); };
         let (x, y) = (at as i32 % self.floor.w, at as i32 / self.floor.w);
         // The height map describes the volume of a tile. Lower it by just what found room outside the cut.
         let before = self.floor.bed(at);
@@ -97,6 +111,7 @@ impl World {
         let f = &self.floor;
         if f.tiles[at] != Tile::Floor || f.flags[at] & SOLID != 0 { return Ok(false); }
         let (x, y) = (at as i32 % f.w, at as i32 / f.w);
+        let spread = f.yard_backing(at);
         let heaps = self.pools.tile(x, y).filter_map(|c| self.pools.place(c)).map(|k| self.pools.cells[k])
             .filter(|c| rests(c.stuff).is_some()).collect::<Vec<_>>();
         if heaps.is_empty() { return Ok(false); }
@@ -107,7 +122,7 @@ impl World {
         };
         let mut moved = 0.;
         for c in heaps {
-            let n = self.spoil(spare, c.stuff, by.smaller(c.deep), Some((c.at, c.deep)), false);
+            let n = self.spoil(spare, c.stuff, by.smaller(c.deep), Some((c.at, c.deep)), spread);
             if n <= 0. { continue; }
             self.pools.draw(c.at, false, n);
             moved += n;
@@ -118,9 +133,27 @@ impl World {
 
     fn spoil_cells(&self, at: usize) -> Vec<u32> {
         let f = &self.floor;
-        let mut sides = f.beside(at).filter(|i| f.tiles[*i] == Tile::Floor && f.flags[*i] & SOLID == 0 && f.door_at[*i] < 0).collect::<Vec<_>>();
-        sides.sort_by(|a, b| f.ground[*a].against(&f.ground[*b]).then(a.cmp(b)));
-        sides.into_iter().flat_map(|i| self.pools.tile(i as i32 % f.w, i as i32 / f.w)).collect()
+        let open = |&i: &usize| f.tiles[i] == Tile::Floor && f.flags[i] & SOLID == 0 && f.door_at[i] < 0;
+        let yard = f.yard_backing(at);
+        let mut sides = f.beside(at).filter(open).collect::<Vec<_>>();
+        if yard {
+            // From a deep yard cut, put loosened material beyond the lip where it has room to settle.
+            let outside: Vec<_> = sides.iter().flat_map(|&side| f.beside(side)).filter(open)
+                .filter(|&i| i != at && !sides.contains(&i)).collect();
+            sides.extend(outside);
+        }
+        sides.sort_unstable();
+        sides.dedup();
+        let mut sides: Vec<_> = sides.into_iter().map(|i| {
+            let (x, y) = (i as i32 % f.w, i as i32 / f.w);
+            let high = if yard {
+                self.pools.tile(x, y).filter_map(|at| self.pools.place(at))
+                    .map(|k| crate::piles::high(&self.pools.cells[k])).fold(0., Alike::larger)
+            } else { 0. };
+            (yard && f.beside(at).any(|s| s == i), f.ground[i] + high, i)
+        }).collect();
+        sides.sort_by(|a, b| a.0.cmp(&b.0).then(a.1.against(&b.1)).then(a.2.cmp(&b.2)));
+        sides.into_iter().flat_map(|(_, _, i)| self.pools.tile(i as i32 % f.w, i as i32 / f.w)).collect()
     }
 
     /// What came out of this thickness, in tiles of cut. Full layers are quantized once,
@@ -139,7 +172,6 @@ impl World {
     /// Reserve room for every material in a mixed slice before removing it. The cut is still
     /// level, so leaving one of its columns in place would invent air there.
     fn mixed_bore_spoil(&mut self, beds: [Option<Stuff>; BORE_COLUMNS], cut: f32, spare: &[u32]) -> Result<f32, &'static str> {
-        const BLOCKED: &str = "There is nowhere for the mixed spoil to go.";
         let units = (cut * BORE_COLUMNS as f32 * UNITS / HIGH).floor() as usize;
         let mut wanted = [0; Stuff::ALL.len()];
         for (i, bed) in beds.into_iter().enumerate() {
@@ -147,14 +179,22 @@ impl World {
             let spoil = spoil_of(bed)?;
             wanted[spoil as usize] += units / BORE_COLUMNS + (i < units % BORE_COLUMNS) as usize;
         }
-        let mut room: Vec<_> = spare.iter().filter_map(|&at| {
-            let cell = self.pools.place(at).map(|i| self.pools.cells[i]);
-            // Liquid underneath can react with newly deposited spoil. Reserve dry cells only.
-            if cell.is_some_and(|c| c.under.is_some() || rests(c.stuff).is_none()) { return None; }
-            let occupied = cell.map_or(0., |c| c.deep + c.on);
-            let free = self.heap_room(at) - occupied;
-            (free > 0.).then_some((at, cell.map(|c| c.stuff), free))
-        }).collect();
+        self.deposit_spoil(wanted, spare)?;
+        Ok(cut)
+    }
+
+    /// Room for dry spoil in an empty cell or on more of the stuff already there.
+    pub(crate) fn spoil_room(&self, at: u32) -> Option<(Option<Stuff>, f32)> {
+        let cell = self.pools.place(at).map(|i| self.pools.cells[i]);
+        if cell.is_some_and(|c| c.under.is_some() || rests(c.stuff).is_none()) { return None; }
+        let occupied = cell.map_or(0., |c| c.deep + c.on);
+        let free = self.heap_room(at) - occupied;
+        (free > 0.).then_some((cell.map(|c| c.stuff), free))
+    }
+
+    pub(crate) fn deposit_spoil(&mut self, wanted: [usize; Stuff::ALL.len()], spare: &[u32]) -> Result<(), &'static str> {
+        const BLOCKED: &str = "There is nowhere for the mixed spoil to go.";
+        let mut room: Vec<_> = spare.iter().filter_map(|&at| self.spoil_room(at).map(|(of, free)| (at, of, free))).collect();
         let mut empty = HEAPS_MAX - (self.pools.cells.len() - self.pools.runs);
         let mut deposits = Vec::new();
         for stuff in Stuff::ALL {
@@ -164,7 +204,7 @@ impl World {
                     if left <= 0. { break; }
                     if already_here && *of != Some(stuff) || !already_here && (of.is_some() || empty == 0) { continue; }
                     let much = left.smaller(*free);
-                    if much <= 0. || !already_here && much < 1e-4 { continue; }
+                    if much <= 0. { continue; }
                     // Each cell holds only one of the dry spoil materials in this transaction.
                     if !already_here { empty -= 1; }
                     *of = Some(stuff);
@@ -180,7 +220,7 @@ impl World {
             debug_assert_eq!(put, much);
             self.pools.run.came(stuff, put);
         }
-        Ok(cut)
+        Ok(())
     }
 
     /// A deep cut can cross beds. Loose matter from a lower bed can leave only after the bed above has come out.
@@ -189,11 +229,14 @@ impl World {
         let (x, y) = (at.0 as f32 + 0.5, at.1 as f32 + 0.5);
         let tile = self.floor.idx(x, y);
         let yard = self.floor.yard_backing(tile);
-        let mut pockets = [f32::INFINITY; BORE_COLUMNS];
-        for &[u, v, z] in self.floor.walls.bore_pockets(tile) { pockets[(v * lie::CELLS + u) as usize] = z as f32 / BORE_STEPS; }
+        let pockets: Vec<_> = self.floor.walls.bore_columns(tile).map(|[u, v, z]| {
+            let ratio = BORE_GRID / lie::CELLS;
+            let survey = (v / ratio * lie::CELLS + u / ratio) as usize;
+            (survey, z as f32 / BORE_STEPS)
+        }).collect();
         while top > target {
             let step = rock_step(top);
-            let bottom = pockets.iter().copied().filter(|&z| z < top).fold(step.larger(target), Alike::larger);
+            let bottom = pockets.iter().map(|&(_, z)| z).filter(|&z| z < top).fold(step.larger(target), Alike::larger);
             let z = step + 0.5 / lie::CELLS as f32;
             let depth = top - bottom;
             let cut = if spread {
@@ -201,11 +244,15 @@ impl World {
                 self.cut_spoil(bed, depth, spare, true)
             } else {
                 let beds = bore_beds(&self.floor, at, z);
-                if pockets.iter().all(|&z| z >= top) && beds.iter().all(|&bed| bed == beds[0]) {
-                    self.cut_spoil(beds[0], depth, spare, false)
+                let mut missing = [0; BORE_COLUMNS];
+                for &(survey, z) in &pockets {
+                    if z < top { missing[survey] += 1; }
+                }
+                if missing.iter().all(|&n| n == 0) {
+                    if beds.iter().all(|&bed| bed == beds[0]) { self.cut_spoil(beds[0], depth, spare, false) }
+                    else { self.mixed_bore_spoil(beds.map(Some), depth, spare) }
                 } else {
-                    let solid = std::array::from_fn(|i| (pockets[i] >= top).then_some(beds[i]));
-                    self.mixed_bore_spoil(solid, depth, spare)
+                    self.pocket_spoil(beds, missing, depth, spare)
                 }
             };
             match cut {
@@ -216,6 +263,18 @@ impl World {
             }
         }
         Ok(top)
+    }
+
+    /// One survey cell can have several independent cuts. Charge only for its surviving area.
+    fn pocket_spoil(&mut self, beds: [Stuff; BORE_COLUMNS], missing: [usize; BORE_COLUMNS], depth: f32, spare: &[u32]) -> Result<f32, &'static str> {
+        let cells = (BORE_GRID / lie::CELLS).pow(2) as usize;
+        let mut wanted = [0.; Stuff::ALL.len()];
+        for (bed, removed) in beds.into_iter().zip(missing) {
+            if removed == cells { continue; }
+            wanted[spoil_of(bed)? as usize] += (cells - removed) as f32 * depth / cells as f32;
+        }
+        self.deposit_spoil(wanted.map(|amount| (amount * UNITS / HIGH).floor() as usize), spare)?;
+        Ok(depth)
     }
 
     /// Lower an exposed rock floor only by the volume that found space as spoil.
@@ -240,38 +299,55 @@ impl World {
         Ok(())
     }
 
-    /// Deepen just the surveyed column hit by the point, up to the open room's roof.
-    pub(crate) fn bore_column(&mut self, tile: usize, x: f32, y: f32, target: f32) -> Result<(), &'static str> {
-        let cell = |p: f32| (p.fract() * lie::CELLS as f32).floor() as i32;
-        let (u, v) = (cell(x), cell(y));
-        let k = (v * lie::CELLS + u) as usize;
-        let before = self.floor.bore_bed(x, y).unwrap_or_else(|| self.floor.bed(tile));
-        let spare = self.spoil_cells(tile);
-        let mut top = before;
-        while top > target {
-            let step = rock_step(top);
-            let bottom = step.larger(target);
-            let mut beds = [None; BORE_COLUMNS];
-            beds[k] = Some(self.floor.rock_at(x, y, step + 0.5 / lie::CELLS as f32));
-            match self.mixed_bore_spoil(beds, top - bottom, &spare) {
-                Ok(_) => top = bottom,
-                Err(why) if top == before => return Err(why),
-                Err(_) => break,
+    /// Cut a footprint in the exposed rock. Reserve spoil space once before changing its geometry.
+    pub(crate) fn bore_pockets_cut(&mut self, tile: usize, targets: &[[i32; 3]]) -> Result<bool, &'static str> {
+        let (x, y) = ((tile % self.floor.w as usize) as f32, (tile / self.floor.w as usize) as f32);
+        let bed = self.floor.bed(tile);
+        let mut wanted = [0; Stuff::ALL.len()];
+        let mut blocked = None;
+        let mut changed = Vec::new();
+        for &[u, v, target] in targets {
+            let (x, y) = (x + (u as f32 + 0.5) / BORE_GRID as f32, y + (v as f32 + 0.5) / BORE_GRID as f32);
+            let before = self.floor.bore_bed_in(tile, x, y).unwrap_or(bed);
+            let target = target as f32 / BORE_STEPS;
+            let mut top = before;
+            while top > target {
+                let step = rock_step(top);
+                let of = self.floor.rock_at(x, y, step + 0.5 / lie::CELLS as f32);
+                let spoil = match spoil_of(of) {
+                    Ok(spoil) => spoil,
+                    Err(why) => { blocked = Some(why); break; }
+                };
+                let bottom = step.larger(target);
+                wanted[spoil as usize] += ((top - bottom) * BORE_AREA * UNITS / HIGH).floor() as usize;
+                top = bottom;
             }
+            if top < before { changed.push([u + BORE_GRID, v, (top * BORE_STEPS).round() as i32]); }
         }
-        if top < before {
-            let cut = [u, v, (top * BORE_STEPS).round() as i32];
-            let mut cuts = self.floor.walls.bore_pockets(tile).to_vec();
-            match cuts.binary_search_by_key(&(u, v), |p| (p[0], p[1])) {
+        if changed.is_empty() { return blocked.map_or(Ok(false), Err); }
+        let spare = self.spoil_cells(tile);
+        self.deposit_spoil(wanted, &spare)?;
+        self.bore_pockets_remember(tile, changed);
+        self.flow_wake_paving(x as i32, y as i32);
+        Ok(true)
+    }
+
+    /// Keep a cleared footprint on the upper floor. These depths are already paid for.
+    pub(crate) fn bore_pockets_remember(&mut self, tile: usize, changed: Vec<[i32; 3]>) {
+        let raw = self.floor.walls.bore_pockets(tile);
+        let mut cuts = if raw.first().is_none_or(|p| p[0] >= BORE_GRID) { raw.to_vec() } else {
+            let mut fine: Vec<_> = self.floor.walls.bore_columns(tile).map(|[u, v, z]| [u + BORE_GRID, v, z]).collect();
+            fine.sort_unstable();
+            fine
+        };
+        for cut in changed {
+            match cuts.binary_search_by_key(&(cut[0], cut[1]), |p| (p[0], p[1])) {
                 Ok(i) => cuts[i] = cut,
                 Err(i) => cuts.insert(i, cut),
             }
-            self.floor.walls.bore_keeps(tile, cuts);
-            self.flow_wake_paving(tile as i32 % self.floor.w, tile as i32 / self.floor.w);
-            self.sim.dirty = true;
-            self.mounds_lie();
         }
-        Ok(())
+        self.floor.walls.bore_keeps(tile, cuts);
+        self.sim.dirty = true;
     }
 
     /// Puts material in adjoining dry cells, preserving the water it held when it moves from another heap.

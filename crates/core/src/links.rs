@@ -36,14 +36,80 @@ pub(crate) const GATE_EGRESS: (i32, i32) = (-1, 1);
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub struct Hole { pub over: PlaceId, pub under: PlaceId, pub x: i32, pub y: i32, pub w: i32, pub h: i32, pub at: i32 }
 impl Hole {
-    pub fn tiles(&self) -> impl Iterator<Item = (i32, i32)> + use<> { let Hole { x, y, w, h, .. } = *self; (y..y + h).flat_map(move |b| (x..x + w).map(move |a| (a, b))) }
-    fn has(&self, x: f32, y: f32) -> bool { (self.x..self.x + self.w).contains(&(x.floor() as i32)) && (self.y..self.y + self.h).contains(&(y.floor() as i32)) }
+    /// Positive extents describe whole tiles. Negative extents encode the two
+    /// fine-grid edges in a single tile, with the old save layout intact.
+    pub(crate) fn partial(&self) -> bool { self.w < 0 && self.h < 0 }
+
+    pub(crate) fn fine(over: PlaceId, under: PlaceId, (x, y): (i32, i32), at: i32, [u, v, right, bottom]: [i32; 4]) -> Hole {
+        let span = |from: i32, to: i32| -(to * (crate::land::BORE_GRID + 1) + from);
+        Hole { over, under, x, y, w: span(u, right), h: span(v, bottom), at }
+    }
+
+    pub(crate) fn cells(&self) -> Option<[i32; 4]> {
+        if !self.partial() { return None; }
+        let grid = crate::land::BORE_GRID;
+        let axis = |span: i32| {
+            let code = span.checked_neg()?;
+            let (lo, hi) = (code % (grid + 1), code / (grid + 1));
+            (lo < hi && hi <= grid).then_some((lo, hi))
+        };
+        let ((u, right), (v, bottom)) = (axis(self.w)?, axis(self.h)?);
+        ([u, v, right, bottom] != [0, 0, grid, grid]).then_some([u, v, right, bottom])
+    }
+
+    pub fn tiles(&self) -> impl Iterator<Item = (i32, i32)> + use<> {
+        let Hole { x, y, w, h, .. } = *self;
+        let (w, h) = if self.partial() { (1, 1) } else { (w, h) };
+        (y..y + h).flat_map(move |b| (x..x + w).map(move |a| (a, b)))
+    }
+
+    fn bounds(&self) -> [f32; 4] {
+        let (x, y) = (self.x as f32, self.y as f32);
+        if let Some([u, v, right, bottom]) = self.cells() {
+            let width = crate::land::BORE_GRID as f32;
+            [x + u as f32 / width, y + v as f32 / width, x + right as f32 / width, y + bottom as f32 / width]
+        } else { [x, y, x + self.w as f32, y + self.h as f32] }
+    }
+
+    fn has(&self, x: f32, y: f32) -> bool { in_aperture(self.bounds(), x, y, 0.) }
+    pub(crate) fn fits_body(&self, x: f32, y: f32, radius: f32) -> bool { !self.partial() || in_aperture(self.bounds(), x, y, radius) }
+    fn fits_piece(&self, lie: &Lie, l: &Lost) -> bool {
+        if !self.partial() { return true; }
+        let plan = gem_matter::plan(l.figure);
+        let bounds = self.bounds();
+        crate::shards::held(&l.body).all(|i| {
+            let slot = &plan.slots[i];
+            let V(x, y, _) = l.parts[slot.part as usize].put(slot.at);
+            let [x, y, _] = lie.world_of([x, y, 0.]);
+            in_aperture(bounds, x, y, plan.grain)
+        })
+    }
     fn high(&self) -> f32 { self.at as f32 / CELLS as f32 }
-    fn middle(&self) -> (f32, f32) { (self.x as f32 + self.w as f32 * 0.5, self.y as f32 + self.h as f32 * 0.5) }
+    fn middle(&self) -> (f32, f32) {
+        let [x, y, right, bottom] = self.bounds();
+        ((x + right) * 0.5, (y + bottom) * 0.5)
+    }
     /// Which place somebody comes into who is there, goes so fast upwards, and is in `from` now. None: they stay.
     pub(crate) fn leads(&self, from: PlaceId, at: [f32; 3], up: f32) -> Option<PlaceId> {
         if !self.has(at[0], at[1]) { None } else if from == self.over && at[2] < self.high() { Some(self.under) } else if from == self.under && at[2] >= self.high() && up > 0. { Some(self.over) } else { None }
     }
+}
+
+fn in_aperture([left, top, right, bottom]: [f32; 4], x: f32, y: f32, by: f32) -> bool {
+    x - by >= left && x + by < right && y - by >= top && y + by < bottom
+}
+
+/// One mouth of a fine shaft, expressed in the receiving floor's coordinates.
+#[derive(Clone, Copy, Debug)]
+pub struct ShaftPort {
+    tile: usize,
+    roof: bool,
+    pub bounds: [f32; 4],
+    pub surface: f32,
+}
+impl ShaftPort {
+    pub fn contains(&self, x: f32, y: f32) -> bool { in_aperture(self.bounds, x, y, 0.) }
+    pub(crate) fn fits_body(&self, x: f32, y: f32, radius: f32) -> bool { in_aperture(self.bounds, x, y, radius) }
 }
 
 /// What a floor made of whoever came to it first, for the first who falls into it.
@@ -77,6 +143,9 @@ impl Floor {
     pub fn floor_hole(&self, tile: usize) -> bool { self.floor_holes.binary_search(&tile).is_ok() }
     /// Whether this tile opens to the floor above.
     pub fn roof_hole(&self, tile: usize) -> bool { self.roof_holes.binary_search(&tile).is_ok() }
+    pub fn shaft_port(&self, tile: usize, roof: bool) -> Option<ShaftPort> {
+        self.shaft_ports.binary_search_by_key(&(tile, roof), |p| (p.tile, p.roof)).ok().map(|k| self.shaft_ports[k])
+    }
 }
 impl Links {
     /// Before restoring a sleeping floor or walking a hole, check both corners in that floor's measure.
@@ -84,11 +153,12 @@ impl Links {
         if !self.lies.iter().all(|(_, l)| l.bounded()) { return false; }
         let lie = self.lie(id);
         self.holes.iter().all(|h| {
-            if h.over == h.under || !(1..=512).contains(&h.w) || !(1..=512).contains(&h.h)
+            let extent = if h.cells().is_some() { [1, 1] } else { [h.w, h.h] };
+            if h.over == h.under || !extent.into_iter().all(|n| (1..=512).contains(&n))
                 || [h.x, h.y, h.at].into_iter().any(|n| n.unsigned_abs() > 1 << 20) { return false; }
             if h.over != id && h.under != id { return true; }
             let (x, y) = lie.under(h.x, h.y);
-            floor.inside(x, y) && floor.inside(x + h.w - 1, y + h.h - 1)
+            floor.inside(x, y) && floor.inside(x + extent[0] - 1, y + extent[1] - 1)
         })
     }
     pub fn on(&self) -> bool { !self.awake.is_empty() }
@@ -101,13 +171,23 @@ impl Links {
             let (x, y) = lie.under(x, y);
             f.inside(x, y).then_some((y * f.w + x) as usize)
         };
-        let mut floor: Vec<_> = self.holes.iter().filter(|h| h.over == f.place).flat_map(Hole::tiles).filter_map(tile).collect();
-        let mut roof: Vec<_> = self.holes.iter().filter(|h| h.under == f.place).flat_map(Hole::tiles).filter_map(tile).collect();
+        let mut floor: Vec<_> = self.holes.iter().filter(|h| !h.partial() && h.over == f.place).flat_map(Hole::tiles).filter_map(tile).collect();
+        let mut roof: Vec<_> = self.holes.iter().filter(|h| !h.partial() && h.under == f.place).flat_map(Hole::tiles).filter_map(tile).collect();
         floor.sort_unstable();
         floor.dedup();
         roof.sort_unstable();
         roof.dedup();
-        (f.floor_holes, f.roof_holes) = (floor, roof);
+        let mut ports: Vec<_> = self.holes.iter().filter(|h| h.cells().is_some() && (h.over == f.place || h.under == f.place)).filter_map(|h| {
+            let tile = tile((h.x, h.y))?;
+            let roof = h.under == f.place;
+            let [x, y, a, b] = h.bounds();
+            let [x, y, z] = lie.local_of([x, y, h.high()]);
+            let [a, b, _] = lie.local_of([a, b, h.high()]);
+            let surface = z + if roof { OPEN } else { -WELL };
+            Some(ShaftPort { tile, roof, bounds: [x, y, a, b], surface })
+        }).collect();
+        ports.sort_by_key(|p| (p.tile, p.roof));
+        (f.floor_holes, f.roof_holes, f.shaft_ports) = (floor, roof, ports);
     }
     pub(crate) fn awakens(&mut self, mut l: Lifted) {
         self.bind_floor(&mut l.floor);
@@ -121,20 +201,21 @@ impl Links {
     /// The middle of a hole of that place, in its own measure: the last that opened.
     pub(crate) fn hole_in(&self, place: PlaceId) -> Option<(f32, f32)> {
         let h = self.holes.iter().rev().find(|h| h.over == place || h.under == place)?;
-        let c = self.lie(place).local_of([h.x as f32 + h.w as f32 * 0.5, h.y as f32 + h.h as f32 * 0.5, h.high()]);
+        let (x, y) = h.middle();
+        let c = self.lie(place).local_of([x, y, h.high()]);
         Some((c[0], c[1]))
     }
     /// Whether the floor of a place is open there already.
     pub(crate) fn hole_at(&self, id: PlaceId, x: f32, y: f32) -> bool {
         let at = self.lie(id).world_of([x, y, 0.]);
-        self.holes.iter().any(|h| h.over == id && (h.x as f32..(h.x + h.w) as f32).contains(&at[0]) && (h.y as f32..(h.y + h.h) as f32).contains(&at[1]))
+        self.holes.iter().any(|h| h.over == id && h.has(at[0], at[1]))
     }
     /// Whether a point of a place lies right under a hole: what comes down there is no drip.
     pub(crate) fn over(&self, id: PlaceId, x: f32, y: f32) -> bool {
         if self.holes.is_empty() { return false; }
         let at = self.lie(id).world_of([x, y, 0.]);
         // It spreads a little on the way.
-        self.holes.iter().any(|h| h.under == id && (h.x as f32 - 1.0..(h.x + h.w) as f32 + 1.).contains(&at[0]) && (h.y as f32 - 1.0..(h.y + h.h) as f32 + 1.).contains(&at[1]))
+        self.holes.iter().any(|h| h.under == id && in_aperture(h.bounds(), at[0], at[1], -1.))
     }
     /// Whether somebody stands near enough to a hole to notice what is behind it. Where there is none, it is asked for the places' own sake.
     pub(crate) fn near(&self, from: PlaceId, x: f32, y: f32) -> bool {
@@ -349,7 +430,12 @@ impl World {
             if self.links().awake().any(|p| p == to) { self.sim.links.holes.push(h); continue; }
             if let Some(l) = self.asleep.wakes(to) { self.sim.links.awakens(l); self.sim.links.holes.push(h); continue; }
             let lie = self.links().lie(here);
-            for (x, y) in h.tiles() { let (x, y) = lie.under(x, y); let i = (y * self.floor.w + x) as usize; if h.over == here { self.floor.ground[i] = h.high() + SLAB; } }
+            if h.over == here && !h.partial() {
+                for (x, y) in h.tiles() {
+                    let (x, y) = lie.under(x, y);
+                    self.floor.ground[(y * self.floor.w + x) as usize] = h.high() + SLAB;
+                }
+            }
             self.sim.dirty = true;
         }
         let links = self.sim.links.known();
@@ -426,7 +512,9 @@ impl World {
             let wide = |id: PlaceId| if id == self.floor.place { me } else { self.links().awake.iter().find(|l| l.floor.place == id).map_or(0, |l| l.floor.w) };
             let (wa, wb) = (wide(h.over), wide(h.under));
             let Some(mut up) = self.place_within(h.over, |w| take(&mut w.smoke)) else { continue };
-            self.place_within(h.under, |w| for (x, y) in h.tiles() { let ((x, y), (u, v)) = (a.under(x, y), b.under(x, y)); up.goes_down((y * wa + x) as usize, &mut w.smoke, (v * wb + u) as usize); });
+            let [x, y, u, v] = h.bounds();
+            let area = if h.partial() { (u - x) * (v - y) } else { 1. };
+            self.place_within(h.under, |w| for (x, y) in h.tiles() { let ((x, y), (u, v)) = (a.under(x, y), b.under(x, y)); up.goes_down((y * wa + x) as usize, &mut w.smoke, (v * wb + u) as usize, area); });
             self.place_within(h.over, |w| w.smoke = up);
         }
     }
@@ -474,7 +562,9 @@ impl World {
             while k < self.mobs.len() {
                 let m = &self.mobs[k];
                 // What flies goes over it. The Crown is too wide for a delver's shaft.
-                let Some(to) = to(m.x, m.y, m.z, m.vz).filter(|_| !m.gone && !m.flies() && !m.rooted() && m.kind != MobKind::Crown) else { k += 1; continue };
+                let [x, y, _] = lie.world_of([m.x, m.y, 0.]);
+                let Some(to) = to(m.x, m.y, m.z, m.vz).filter(|_| !m.gone && !m.flies() && !m.rooted()
+                    && m.kind != MobKind::Crown && hole.fits_body(x, y, m.girth())) else { k += 1; continue };
                 let mut m = self.mobs.remove(k);
                 m.goes_elsewhere(by(to));
                 goes.push(Goes { from, to, what: Through::Body(m.into()) });
@@ -503,7 +593,7 @@ impl World {
             let l = &self.lost[k];
             // Its height counts from the ground it is over, and so does a grain's.
             let ground = self.floor.ground_at(l.at.0, l.at.1);
-            let Some(to) = to(l.at.0, l.at.1, ground + l.at.2, l.v.2).filter(|_| l.goes_free()) else { k += 1; continue };
+            let Some(to) = to(l.at.0, l.at.1, ground + l.at.2, l.v.2).filter(|_| l.goes_free() && hole.fits_piece(&lie, l)) else { k += 1; continue };
             let mut l = self.lost.remove(k);
             let by = by(to);
             l.goes_by(V(by[0], by[1], by[2] + ground));
@@ -514,7 +604,9 @@ impl World {
         while k < self.lost.len() {
             let l = &self.lost[k];
             let ground = self.floor.ground_at(l.at.0, l.at.1);
-            let Some((i, to)) = l.goods().zip(to(l.at.0, l.at.1, ground + l.at.2, l.v.2)) else { k += 1; continue };
+            let [x, y, _] = lie.world_of([l.at.0, l.at.1, 0.]);
+            let passes = hole.fits_body(x, y, crate::tuning::PLAYER_R);
+            let Some((i, to)) = l.goods().filter(|_| passes).zip(to(l.at.0, l.at.1, ground + l.at.2, l.v.2)) else { k += 1; continue };
             let l = self.lost.remove(k);
             let mut t = self.floor.things[i].clone();
             self.floor.things[i].gone = true;
@@ -528,17 +620,28 @@ impl World {
         let lip = lie.local_of([0., 0., hole.high()])[2];
         for (x, y) in hole.tiles() {
             let (x, y) = lie.under(x, y);
-            self.stream_over(x, y, lip);
+            if !hole.partial() { self.stream_over(x, y, lip); }
             for at in self.pools.tile(x, y) {
                 let Some(c) = self.pools.place(at).map(|i| self.pools.cells[i]).filter(|c| runs(c.stuff) > 0. && c.stuff.row().flow.is_some()) else { continue };
-                let (sx, sy) = self.pools.spot(at);
+                let (mut sx, mut sy) = self.pools.spot(at);
+                let mut share = 1.;
+                if let Some(port) = self.floor.shaft_port(self.pools.tile_of(at), false).filter(|_| hole.partial()) {
+                    let [x, y, a, b] = port.bounds;
+                    let grid = crate::tuning::wet::CELLS as f32;
+                    let half = 0.5 / grid;
+                    let (x, y) = (x.larger(sx - half), y.larger(sy - half));
+                    let (a, b) = (a.smaller(sx + half), b.smaller(sy + half));
+                    if a <= x || b <= y { continue; }
+                    (sx, sy, share) = ((x + a) * 0.5, (y + b) * 0.5, (a - x) * (b - y) * grid * grid);
+                }
                 let from = lip - self.floor.ground_at(sx, sy) - 0.02;
-                for k in 0..(c.deep / DROP) as usize {
+                for k in 0..(c.deep * share / DROP) as usize {
                     if self.grains.len() >= GRAINS_MAX { return; }
                     self.pools.lift(at, DROP);
                     let (px, py) = self.pools.spot(at);
                     let (u, v) = (self.pools.whim(px + k as f32, py) - 0.5, self.pools.whim(px, py + k as f32) - 0.5);
-                    self.grains.push(Grain::dust(px + u * 0.2, py + v * 0.2, from, (u * 0.3, v * 0.3, 0.), c.stuff, c.stuff.row().flow.map_or([200; 3], |f| f.rgb)));
+                    let (x, y, u, v) = if hole.partial() { (sx, sy, 0., 0.) } else { (px + u * 0.2, py + v * 0.2, u, v) };
+                    self.grains.push(Grain::dust(x, y, from, (u * 0.3, v * 0.3, 0.), c.stuff, c.stuff.row().flow.map_or([200; 3], |f| f.rgb)));
                 }
             }
         }
@@ -556,7 +659,8 @@ impl World {
             if !matches!(c.stuff, Stuff::Sand | Stuff::Gravel | Stuff::Earth) || c.wet > 0. { return None; }
             let tile = self.pools.tile_of(at);
             let (x, y) = self.pools.spot(at);
-            (self.floor.tiles[tile] == Tile::Floor && self.floor.flags[tile] & SOLID == 0
+            let [a, b, _] = lie.world_of([x, y, 0.]);
+            (hole.has(a, b) && self.floor.tiles[tile] == Tile::Floor && self.floor.flags[tile] & SOLID == 0
                 && self.floor.deck_over(tile).is_none() && self.floor.bare_at(x, y) < lip)
                 .then_some((at, c.stuff))
         }).collect();
@@ -711,7 +815,8 @@ impl World {
         let (p, from) = (&self.player, self.floor.place);
         let (here, up) = (self.links().lie(from), p.vz);
         let eyes = here.world_of([p.x, p.y, p.z + EYE_H]);
-        let Some(to) = self.links().holes.iter().find_map(|h| h.leads(from, eyes, up)) else { return };
+        let Some(to) = self.links().holes.iter().filter(|h| h.fits_body(eyes[0], eyes[1], crate::tuning::PLAYER_R))
+            .find_map(|h| h.leads(from, eyes, up)) else { return };
         let paid = self.depth > 0 && to == PlaceId::of(self.depth + 1, self.cycle)
             && self.floor.things.iter().any(|t| t.kind == ThingKind::Stairs && t.n < crate::ways::UP && t.on);
         let first = take(&mut self.sim.links.first).filter(|_| self.links().awake().any(|p| p == to));
@@ -773,8 +878,9 @@ impl World {
         if !links.on() { return all; }
         let lie = links.lie(from);
         for h in links.holes.iter().filter(|h| h.over == from || h.under == from) {
-            let (down, c) = (h.over == from, lie.local_of([h.x as f32, h.y as f32, h.high()]));
-            let (to, open) = (if down { h.under } else { h.over }, ([c[0], c[1], h.w as f32, h.h as f32], c[2]));
+            let [x, y, a, b] = h.bounds();
+            let (down, c) = (h.over == from, lie.local_of([x, y, h.high()]));
+            let (to, open) = (if down { h.under } else { h.over }, ([c[0], c[1], a - x, b - y], c[2]));
             match all.iter_mut().find(|s| s.to == to) { Some(s) => s.open.push(open), None => all.push(Sight { to, by: off(&lie, &links.lie(to)), open: vec![open], down }) }
         }
         all
@@ -1107,6 +1213,28 @@ mod tests {
             }
         }
         assert!(left.is_empty(), "seeds and floors with no shaft: {left:?}");
+    }
+
+    #[test]
+    fn only_a_grain_inside_the_fine_throat_passes_between_floors() {
+        let (mut w, tile) = World::lab_fine_bore().unwrap();
+        let (x, y) = ((tile % w.floor.w as usize) as f32 + 0.53125, (tile / w.floor.w as usize) as f32 + 0.53125);
+        assert_eq!(w.lab_bore_point(x, y, 0.15), None);
+        let hole = *w.links().holes.iter().find(|h| h.over == w.floor.place).unwrap();
+        let lip = w.links().lie(w.floor.place).local_of([0., 0., hole.high()])[2];
+        w.grains.clear();
+        w.lost.clear();
+        w.mobs.clear();
+        for px in [x, x + 0.0625] {
+            let at = lip - w.floor.ground_at(px, y) - 0.02;
+            w.grains.push(Grain::dust(px, y, at, (0., 0., -1.), Stuff::Sand, [90; 3]));
+        }
+        let mut crossed = Vec::new();
+        w.lets_through(&mut crossed);
+        let [Goes { to, what: Through::Grain(_), .. }] = crossed.as_slice() else { panic!("only the grain in the hole passes"); };
+        assert_eq!(*to, hole.under);
+        assert_eq!(w.grains.len(), 1);
+        assert_eq!(w.grains[0].x, x + 0.0625);
     }
 
     #[test]

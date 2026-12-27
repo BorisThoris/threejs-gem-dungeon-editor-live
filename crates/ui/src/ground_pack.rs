@@ -20,6 +20,8 @@ pub const PUT_ON: f32 = 0.53;
 const END: usize = BELT + WIDE * DEEP;
 const WEAR: usize = END;
 const LEAVE: usize = END + 1;
+const DRAW_LEFT: usize = END + 2;
+const DRAW_RIGHT: usize = END + 3;
 
 impl Ui {
     pub fn visiting_pack(&self) -> bool { self.ground.guest }
@@ -69,7 +71,12 @@ impl Ui {
         pen.line(label.pad(19., 0.), Al::Left, "Satchel", GOLD, On::Shade);
         pen.line(label.pad(6., 0.), Al::Right, &format!("{} / {}", all.len(), capacity), if full { ORANGE } else { TEXT }, On::Shade);
 
-        if let Some(arm) = w.satchel_arm(i) {
+        let arm = w.satchel_arm(i);
+        let draw = (!hand.guest).then_some(arm).flatten().map(|_| {
+            let y = label.bottom() + 22.;
+            [(DRAW_LEFT, r(7., y, 65., bh), "Draw L"), (DRAW_RIGHT, r(76., y, 65., bh), "Draw R")]
+        });
+        if let Some(arm) = arm {
             let name = arm.info().name;
             let at = r(7., label.bottom() + 3., (pen.width(name) + 18.).max(width), 16.);
             pen.nine(Nine::Tag, at, WHITE);
@@ -79,6 +86,7 @@ impl Ui {
         let over = p.pointer.filter(|_| s.calm || hand.age >= SET_DOWN).and_then(|q| {
             if wear.has(q) { return Some(WEAR); }
             if leave.has(q) { return Some(LEAVE); }
+            if let Some((key, _, _)) = draw.iter().flatten().find(|(_, at, _)| at.has(q)) { return Some(*key); }
             slots.iter().position(|at| at.inset(-1.).has(q))
         });
         let at = over.filter(|&j| j < END);
@@ -104,6 +112,14 @@ impl Ui {
         if p.up_now {
             if over == hand.pressed && over == Some(WEAR) { acts.push(Action::WearPack); }
             else if over == hand.pressed && over == Some(LEAVE) { self.leave_pack(); return; }
+            else if over == hand.pressed && draw.is_some() && let Some(key @ (DRAW_LEFT | DRAW_RIGHT)) = over
+                && let Some(weapon) = arm
+            {
+                use gem_core::wield::Hand;
+                acts.push(Action::EquipIn(if key == DRAW_LEFT { Hand::Left } else { Hand::Right }, weapon));
+                self.leave_pack();
+                return;
+            }
             else if hand.guest && over == hand.pressed && let Some(j) = at.filter(|&j| j >= BELT) && let Some(item) = items[j] {
                 acts.push(Action::Share(gem_core::share::Share::Request(i, j - BELT, item)));
                 message = "Asked the owner".into();
@@ -125,7 +141,7 @@ impl Ui {
             hand.pressed = None;
         } else if !p.held && hand.pressed.is_some() { hand.held = None; hand.pressed = None; }
 
-        for (n, button, word) in [(WEAR, wear, "Put on"), (LEAVE, leave, "Leave here")] {
+        for (n, button, word) in [(WEAR, wear, "Put on"), (LEAVE, leave, "Leave here")].into_iter().chain(draw.into_iter().flatten()) {
             if n == WEAR && hand.guest { continue; }
             pen.nine(if over == Some(n) { Nine::ButtonOn } else { Nine::Button }, button, WHITE);
             pen.line(button, Al::Mid, word, PALE, On::Shade);

@@ -1,7 +1,7 @@
 //! What lies there after a fall, for whoever looks at it: where a piece is between one step and the next, and the ground it
-//! keeps the light from. No rule goes by any of this. How a piece moves is `shards`.
+//! keeps the light from. The same footprint bounds snow cover. How a piece moves is `shards`.
 
-use gem_matter::same::Same;
+use gem_matter::same::{Alike, Same};
 use crate::lost::Lost;
 use crate::state::World;
 use gem_matter::{Part, R, V, mix, plan};
@@ -25,12 +25,6 @@ impl Trail {
         self.who.extend((first..end).map(|id| Was { id, ..w }));
     }
 }
-/// Where `at` was when what is at `now` was at `before`.
-fn back(before: &Part, now: &Part, at: &Part) -> Part {
-    let was = |v: V| before.turn.go(now.turn.back(v));
-    Part { at: before.at + was(at.at - now.at), turn: R(was(at.turn.0), was(at.turn.1), was(at.turn.2)) }
-}
-
 impl World {
     /// Remembers where they all are, before they move.
     pub(crate) fn lay_trail(&mut self) {
@@ -54,24 +48,49 @@ impl World {
         mix(&self.sim.trail.parts[w.from..w.to], &l.parts, ahead, out);
         for p in out { p.at.2 += up * (1. - ahead); }
     }
-    /// What a piece keeps the light from, `ahead` of a step likewise. None for what is not a piece: a sword is too thin.
+    /// The occupied bounds of a piece between the same steps as its drawing.
     pub fn lost_patch(&self, l: &Lost, ahead: f32) -> Option<Patch> {
-        let s = l.shard.as_ref()?;
-        let mut at = Part { at: l.at, turn: s.turn };
-        if let Some((w, up)) = self.trailed(l) {
-            let was = back(&self.sim.trail.parts[w.from], &l.parts[0], &at);
-            at = Part { at: was.at.lerp(at.at, ahead) + V(0., 0., up * (1. - ahead)), turn: was.turn.blend(at.turn, ahead) };
-        }
-        // The box round it, by its three arms.
-        let g = plan(l.figure).grain;
-        let half = (s.hi - s.lo) * 0.5 + V(g, g, g) * 0.5;
-        let arms = [at.turn.0 * half.0, at.turn.1 * half.1, at.turn.2 * half.2];
-        let mid = at.put((s.lo + s.hi) * 0.5);
-        let most = arms.iter().max_by(|a, b| a.0.hypotenuse(a.1).against(&b.0.hypotenuse(b.1)))?;
-        let face = most.1.arctangent2(most.0);
+        if ahead == 1. { return l.patch(&l.parts); }
+        l.shard.as_ref()?;
+        let mut parts = Vec::new();
+        self.lost_parts(l, ahead, &mut parts);
+        l.patch(&parts)
+    }
+}
+
+impl Lost {
+    /// Projects the grains still held by the piece onto the ground.
+    pub fn patch(&self, parts: &[Part]) -> Option<Patch> {
+        let s = self.shard.as_ref()?;
+        let (first, rest) = (parts.first()?, s.base.first()?);
+        let plan = plan(self.figure);
+        // Keep the patch turned with the body even when most of its box is empty.
+        let size = s.hi - s.lo;
+        let arm = |v| first.turn.go(rest.turn.back(v));
+        let long = [V(size.0, 0., 0.), V(0., size.1, 0.), V(0., 0., size.2)].map(arm)
+            .into_iter().max_by(|a, b| (a.0 * a.0 + a.1 * a.1).against(&(b.0 * b.0 + b.1 * b.1)))?;
+        let face = long.1.arctangent2(long.0);
         let (sin, cos) = face.sine_cosine();
-        let along = |x: f32, y: f32| arms.iter().map(|a| (a.0 * x + a.1 * y).abs()).sum::<f32>();
-        let up: f32 = arms.iter().map(|a| a.2.abs()).sum();
-        Some(Patch { x: mid.0, y: mid.1, face, long: along(cos, sin), wide: along(-sin, cos), low: mid.2 - up, top: mid.2 + up })
+        let axes = R(V(cos, sin, 0.), V(-sin, cos, 0.), V(0., 0., 1.));
+        let origin = V(self.at.0, self.at.1, 0.);
+        let abs = |v: V| V(v.0.abs(), v.1.abs(), v.2.abs());
+        let far = V(f32::MAX, f32::MAX, f32::MAX);
+        let (mut low, mut high) = (far, -far);
+        let (mut last, mut place, mut rim) = (None, Part::default(), V::default());
+        for (_, slot) in self.body.skin.iter().zip(&plan.slots).filter(|(s, _)| s.held) {
+            if last != Some(slot.part) {
+                let p = parts[slot.part as usize];
+                let r = R(axes.back(p.turn.0), axes.back(p.turn.1), axes.back(p.turn.2));
+                (last, place, rim) = (Some(slot.part), Part { at: axes.back(p.at - origin), turn: r },
+                    (abs(r.0) + abs(r.1) + abs(r.2)) * (plan.grain * 0.5));
+            }
+            let at = place.put(slot.at);
+            low = super::each(low, at - rim * slot.big, Alike::smaller);
+            high = super::each(high, at + rim * slot.big, Alike::larger);
+        }
+        last?;
+        let half = (high - low) * 0.5;
+        let mid = origin + axes.go((low + high) * 0.5);
+        Some(Patch { x: mid.0, y: mid.1, face, long: half.0, wide: half.1, low: low.2, top: high.2 })
     }
 }

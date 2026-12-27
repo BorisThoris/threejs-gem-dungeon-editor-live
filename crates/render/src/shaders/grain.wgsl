@@ -132,6 +132,9 @@ fn shines(rgb: vec3f, heat: f32) -> Hot {
         if ((h0.w >> 30u) == 1u) { j = both.y >> 13u; }
     }
     let s = textureLoad(slots, texel(h0.y + j), 0);
+    let part = (s.y >> 16u) & 0x7fffu;
+    // A solid surface already draws these parts.
+    if (part < (h0.z >> 24u)) { return o; }
     var rgb = vec3f(f32(s.w & 255u), f32((s.w >> 8u) & 255u), f32((s.w >> 16u) & 255u)) / 255.0;
     var heat = 0u;
     var gloss = (s.z >> 24u) & 15u;
@@ -153,7 +156,7 @@ fn shines(rgb: vec3f, heat: f32) -> Hot {
     }
     let local = vec3f(f32(s.x & 65535u), f32(s.x >> 16u), f32(s.y & 65535u)) / 4096.0 - 8.0;
     let normal = (vec3f(f32(s.z & 255u), f32((s.z >> 8u) & 255u), f32((s.z >> 16u) & 255u)) - 127.0) / 127.0;
-    let b = (h0.z + ((s.y >> 16u) & 0x7fffu)) * 3u;
+    let b = ((h0.z & 0xffffffu) + part) * 3u;
     let r0 = textureLoad(bones, texel(b), 0);
     let r1 = textureLoad(bones, texel(b + 1u), 0);
     let r2 = textureLoad(bones, texel(b + 2u), 0);
@@ -171,8 +174,6 @@ fn shines(rgb: vec3f, heat: f32) -> Hot {
     let h2 = head(lo, 2u);
     let h3 = head(lo, 3u);
     let flags = h2.w;
-    // In the hand these parts have a solid surface in place of their grains.
-    if ((flags & 4u) != 0u && ((s.y >> 16u) & 0x7fffu) < (flags >> 24u)) { return o; }
     // What it does in the wind, and how deep snow lies on it: `sways_and_bears`.
     let sways = fract(bitcast<f32>(h3.z)); let snow = floor(bitcast<f32>(h3.z)) / 100.0;
     let needle = blade && (s.z >> 29u) == 7u;

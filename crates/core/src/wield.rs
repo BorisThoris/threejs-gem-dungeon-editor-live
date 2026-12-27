@@ -1,7 +1,7 @@
 //! Which hand holds each weapon. The active hand lends its weapon and recovery clock to the stroke rules.
 
 use crate::{Act, Ev, Event, Input, Player, Weapon, World};
-use gem_matter::{V, aim, moves::Grip};
+use gem_matter::{V, aim, moves::Grip, same::Alike};
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum Hand {
@@ -25,6 +25,17 @@ pub enum DrawFrom { Carried, Hip, Back, Floor, OtherHand }
 
 impl DrawFrom {
     const ALL: [Self; 5] = [Self::Carried, Self::Hip, Self::Back, Self::Floor, Self::OtherHand];
+
+    /// Time to clear the carry point and raise the weapon.
+    pub fn travel_time(self) -> f32 {
+        use crate::tuning::arms::{DRAW_BACK, DRAW_FLOOR, DRAW_HAND, DRAW_PASS};
+        match self {
+            Self::Back => DRAW_BACK,
+            Self::Floor => DRAW_FLOOR,
+            Self::OtherHand => DRAW_PASS,
+            Self::Carried | Self::Hip => DRAW_HAND,
+        }
+    }
 }
 
 /// The weapon that came to hand and what it displaced.
@@ -40,6 +51,40 @@ pub struct WeaponDraw {
 const _: () = assert!(Weapon::ALL.len() < 64);
 
 impl WeaponDraw {
+    /// The weapon comes from the rack, hip or back, without a floor pickup or a handoff.
+    pub fn from_mount(self) -> bool {
+        matches!(self.from, DrawFrom::Carried | DrawFrom::Hip | DrawFrom::Back)
+            && !self.stowed.is_some_and(|(_, to)| to == DrawFrom::Floor)
+    }
+
+    /// Handing an item off and letting it go to the floor have their own poses.
+    pub fn stowing(self) -> Option<(Weapon, DrawFrom)> {
+        self.stowed.filter(|(_, to)| !matches!(to, DrawFrom::Floor | DrawFrom::OtherHand))
+    }
+
+    pub fn reach_time(self) -> f32 {
+        if self.from == DrawFrom::OtherHand || self.stowing().is_some_and(|(_, to)| to == self.from) { 0. }
+        else { self.from.travel_time() * crate::tuning::arms::DRAW_REACH }
+    }
+
+    /// The weapon is clear of its mount and the hand is ready to act.
+    pub fn ready_time(self) -> f32 {
+        if self.from == DrawFrom::OtherHand && (self.weapon.needs_both_hands()
+            || self.stowed.is_some_and(|(weapon, to)| to == DrawFrom::OtherHand && weapon.needs_both_hands()))
+        {
+            return crate::tuning::arms::DRAW_LONG_PASS;
+        }
+        self.from.travel_time() + self.reach_time() + self.stowing().map_or(0., |(_, to)| to.travel_time())
+    }
+
+    /// Where each weapon belongs at this point in a pass. At the meeting they change hands.
+    pub fn passing(self, hand: Hand, u: f32) -> Option<(Weapon, Hand)> {
+        let from = self.hand.other();
+        let receiver = if u < 0.5 { from } else { self.hand };
+        if hand == receiver { Some((self.weapon, from)) }
+        else { self.stowed.filter(|(_, to)| *to == DrawFrom::OtherHand).map(|(weapon, _)| (weapon, self.hand)) }
+    }
+
     fn cells(self) -> u64 {
         let stowed = self.stowed.map_or(0, |(w, to)| (w as u64 + 1) << 12 | (to as u64) << 18);
         1 | (self.hand as u64) << 1 | (self.from as u64) << 2 | (self.weapon as u64) << 6 | stowed | (self.seat as u64) << 21
@@ -140,6 +185,30 @@ pub enum Support {
 }
 crate::pack::pack_enum!(Support { Weapon, Shield, Torch, Lantern });
 
+/// The same support item has gone from the opposite hand to this one.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct SupportPass {
+    pub seat: usize,
+    pub hand: Hand,
+    pub of: Support,
+}
+
+impl SupportPass {
+    pub fn duration(self) -> f32 {
+        if self.of == Support::Shield { crate::tuning::shields::RAISES }
+        else { DrawFrom::OtherHand.travel_time() }
+    }
+}
+
+impl Event {
+    pub fn support_pass(self) -> Option<SupportPass> {
+        if self.kind != Ev::SupportPass { return None; }
+        let of = if self.cells & 2 == 0 { Support::Shield } else { Support::Torch };
+        Some(SupportPass { seat: (self.cells >> 2) as usize, hand: Hand::ALL[(self.cells & 1) as usize], of })
+    }
+}
+
+
 #[derive(Clone, Default, Debug, PartialEq)]
 pub struct Wield {
     /// The weapon in the hand that is not running the current stroke.
@@ -198,6 +267,13 @@ impl Player {
     }
 
     pub fn weapon_hand(&self) -> Hand { self.wield.active }
+
+    fn change_weapon_hand(&mut self, hand: Hand, weapon: Weapon) {
+        self.wield.spare = Some(std::mem::replace(&mut self.weapon, weapon));
+        self.wield.active = hand;
+        std::mem::swap(&mut self.ready_at, &mut self.wield.spare_ready);
+        std::mem::swap(&mut self.gear.loads_until, &mut self.wield.spare_loads_until);
+    }
 
     pub(crate) fn draw_mount(&self, weapon: Weapon) -> DrawFrom {
         let [hip, back] = self.slung_arms();
@@ -260,7 +336,7 @@ impl World {
         if self.player.wield.spare == Some(w) { self.player.wield.spare = None; }
     }
 
-    pub(crate) fn show_draw(&mut self, hand: Hand, weapon: Weapon, from: DrawFrom, was: Option<Weapon>) {
+    pub(crate) fn show_draw(&mut self, hand: Hand, weapon: Weapon, from: DrawFrom, was: Option<Weapon>) -> WeaponDraw {
         let p = &self.player;
         let stowed = was.filter(|&w| w != weapon).map(|w| {
             let to = if p.weapon_in(hand.other()) == Some(w) { DrawFrom::OtherHand }
@@ -270,11 +346,49 @@ impl World {
         });
         let draw = WeaponDraw { seat: self.seated(), hand, weapon, from, stowed };
         self.events.push(Event { kind: Ev::Draw, x: p.x, y: p.y, n: p.gear.like(weapon) as usize as f32, cells: draw.cells(), ..Event::default() });
+        if from == DrawFrom::OtherHand {
+            let ready = self.time + draw.ready_time();
+            self.player.ready_at = self.player.ready_at.larger(ready);
+            if self.player.wield.spare.is_some() {
+                self.player.wield.spare_ready = self.player.wield.spare_ready.larger(ready);
+            }
+            if matches!(self.player.act, Act::Parry | Act::Charge) {
+                (self.player.act, self.player.arms.held) = (Act::Idle, false);
+            }
+        } else if draw.from_mount() && self.player.weapon_hand() == hand {
+            self.player.ready_at = self.player.ready_at.larger(self.time + draw.ready_time());
+        }
+        draw
     }
 
-    /// Assign a weapon already carried. One physical weapon can only occupy one hand.
+    /// Assign a weapon already carried or draw it from the satchel within reach.
     pub fn equip_in(&mut self, hand: Hand, weapon: Weapon) -> String {
-        self.equip_from(hand, weapon, None)
+        if self.arm_on_floor() == Some(weapon) { self.draw_satchel_arm(hand, weapon) }
+        else { self.equip_from(hand, weapon, None) }
+    }
+
+    fn draw_satchel_arm(&mut self, hand: Hand, weapon: Weapon) -> String {
+        let Some(id) = self.open_pack().filter(|&id| self.satchel_arm(id) == Some(weapon)) else {
+            return "Get closer to your satchel first.".into();
+        };
+        if !matches!(self.player.act, Act::Idle | Act::Walk | Act::Run) || self.player.using.is_some() {
+            return "Finish what your hands are doing first.".into();
+        }
+        let Some((_, mid, turn)) = self.goods_lie(id) else { return "The satchel is moving.".into() };
+        let grip = crate::bags::satchel_arm_grip(mid + V(0., 0., self.floor.ground_at(mid.0, mid.1)), turn);
+        let strapped = std::mem::take(&mut self.floor.things[id].v);
+        let said = self.equip_from(hand, weapon, Some(DrawFrom::Floor));
+        if !said.is_empty() {
+            self.floor.things[id].v = strapped;
+            return said;
+        }
+        // This hand carries the lift, even when the other hand struck last.
+        if self.player.weapon_hand() != hand {
+            self.player.change_weapon_hand(hand, weapon);
+            self.draw_ready(weapon);
+        }
+        self.events.push(FloorPickup { seat: self.seated(), hand, weapon, grip }.event());
+        String::new()
     }
 
     pub(crate) fn equip_from(&mut self, hand: Hand, weapon: Weapon, source: Option<DrawFrom>) -> String {
@@ -303,7 +417,15 @@ impl World {
         }
         let p = &mut self.player;
         if !p.lamp_hand_free() && p.lamp_up { (p.lamp_up, p.raise) = (false, 0.); }
-        if was != Some(weapon) { self.show_draw(hand, weapon, from, was); }
+        if was != Some(weapon) {
+            let draw = self.show_draw(hand, weapon, from, was);
+            let p = &mut self.player;
+            if p.weapon_hand() != hand && !other && from != DrawFrom::Floor
+                && !weapon.needs_both_hands() && !p.weapon.needs_both_hands()
+            {
+                p.wield.spare_ready = p.wield.spare_ready.larger(self.time + draw.ready_time());
+            }
+        }
         String::new()
     }
 
@@ -329,33 +451,51 @@ impl World {
     /// Bring a shield to a hand, moving it if the only shield is in the other one.
     pub fn ready_shield_in(&mut self, hand: Hand) -> String {
         if matches!(self.player.act, Act::Attack | Act::Kick | Act::Hurt) { return "Finish what your hands are doing first.".into(); }
-        let p = &mut self.player;
-        if p.gear.shield_in(hand).is_none() {
-            if p.gear.shield_in(hand.other()).is_none() { return "You do not have a shield.".into(); }
-            if p.shield_selected(hand.other()) { p.wield.support[hand.other().index()] = Support::Weapon; }
-            std::mem::swap(&mut p.gear.shield, &mut p.gear.shield_right);
-            *p.gear.shield_raise_mut(hand.other()) = 0.;
+        let from = hand.other();
+        let passes = self.player.gear.shield_in(hand).is_none();
+        let shown = passes && self.player.gear.shield_in(from).is_some()
+            && (self.player.shield_selected(from) || self.player.shield_free(from));
+        if passes {
+            if self.player.gear.shield_in(from).is_none() { return "You do not have a shield.".into(); }
+            if self.player.shield_selected(from) { self.clear_support(from); }
+            let gear = &mut self.player.gear;
+            std::mem::swap(&mut gear.shield, &mut gear.shield_right);
+            for h in Hand::ALL { *gear.shield_raise_mut(h) = 0.; }
         }
+        let p = &mut self.player;
         if hand == p.lamp_hand() { (p.lamp_up, p.raise) = (false, 0.); }
+        if passes || !p.shield_selected(hand) { p.wield.pressed[hand.index()] = false; }
         p.wield.waiting = None;
         p.wield.support[hand.index()] = Support::Shield;
         p.wield.lowered[hand.index()] = false;
+        if shown { self.show_support_pass(hand, Support::Shield); }
         String::new()
     }
 
     /// Bring one carried torch out, or pass it over if there is only one.
     pub fn ready_torch_in(&mut self, hand: Hand) -> String {
         if matches!(self.player.act, Act::Attack | Act::Kick | Act::Hurt) { return "Finish what your hands are doing first.".into(); }
-        let p = &mut self.player;
-        if p.gear.torch_in(hand).is_none() {
-            if p.gear.torch_in(hand.other()).is_none() { return "You do not have a torch.".into(); }
-            if p.torch_selected(hand.other()) { p.wield.support[hand.other().index()] = Support::Weapon; }
-            p.gear.torches.swap(hand.index(), hand.other().index());
+        let from = hand.other();
+        let passes = self.player.gear.torch_in(hand).is_none();
+        let shown = passes && self.player.torch_held(from).is_some();
+        if passes {
+            if self.player.gear.torch_in(from).is_none() { return "You do not have a torch.".into(); }
+            if self.player.torch_selected(from) { self.clear_support(from); }
+            self.player.gear.torches.swap(hand.index(), from.index());
         }
+        let p = &mut self.player;
         if hand == p.lamp_hand() { (p.lamp_up, p.raise) = (false, 0.); }
+        if passes || !p.torch_selected(hand) { p.wield.pressed[hand.index()] = false; }
         p.wield.waiting = None;
         p.wield.support[hand.index()] = Support::Torch;
+        if shown { self.show_support_pass(hand, Support::Torch); }
         String::new()
+    }
+
+    fn show_support_pass(&mut self, hand: Hand, of: Support) {
+        let cells = (self.seated() as u64) << 2 | u64::from(of == Support::Torch) << 1 | hand as u64;
+        let p = &self.player;
+        self.events.push(Event { kind: Ev::SupportPass, x: p.x, y: p.y, cells, ..Default::default() });
     }
 
     pub(crate) fn clear_support(&mut self, hand: Hand) {
@@ -427,10 +567,7 @@ impl World {
         }
 
         let needs_draw = p.weapon.needs_both_hands() || next.needs_both_hands();
-        p.wield.spare = Some(std::mem::replace(&mut p.weapon, next));
-        p.wield.active = hand;
-        std::mem::swap(&mut p.ready_at, &mut p.wield.spare_ready);
-        std::mem::swap(&mut p.gear.loads_until, &mut p.wield.spare_loads_until);
+        p.change_weapon_hand(hand, next);
         let counter = p.arms.counter;
         p.arms.clear_grip();
         p.arms.pressed = false;

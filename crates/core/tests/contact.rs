@@ -16,6 +16,11 @@ fn before(far: f32, turned: f32, who: impl Fn(&mut World)) -> World {
     w
 }
 fn guard(clad: bool) -> impl Fn(&mut World) { move |w| { w.lab_guard(9.5, 6., clad); let m = w.mobs.last_mut().unwrap(); m.set(Mode::Stagger); (m.timer, m.face) = (9., 0.); } }
+/// Let the assigned hand finish its pass before testing the blow.
+fn wait_for_grip(w: &mut World) {
+    let still = Input { aim: Some(w.player.face), ..Input::default() };
+    while w.time < w.player.ready_at { w.step(&still); }
+}
 /// One blow at the height `pitch`, until `done` or for a second.
 fn strikes(w: &mut World, pitch: f32, mut done: impl FnMut(&World) -> bool) {
     let aim = Some(w.player.face);
@@ -121,6 +126,7 @@ fn the_forged_edge_and_the_heavy_edge_follow_a_low_target() {
             Weapon::Sword
         };
         assert!(w.equip_in(hand, weapon).is_empty());
+        wait_for_grip(&mut w);
         let aim = Some(w.player.face);
         let mut hit = false;
         for n in 0..90 {
@@ -201,6 +207,7 @@ fn the_point_can_clear_the_crate_and_stops_at_the_first_guard() {
         w.player.weapon = Weapon::Spear;
         w.player.weapons.push(Weapon::Spear);
         assert!(w.equip_in(hand, Weapon::Spear).is_empty());
+        wait_for_grip(&mut w);
         let hp = w.mobs[0].hp;
         let aim = Some(w.player.face);
         for n in 0..60 {
@@ -238,6 +245,7 @@ fn the_guard_deflects_only_a_timed_attack_in_front() {
         for (early, away) in [(false, false), (true, false), (false, true)] {
             let mut w = before(1.3, if away { std::f32::consts::PI } else { 0. }, guard(false));
             assert!(w.equip_in(hand, Weapon::Sword).is_empty());
+            wait_for_grip(&mut w);
             w.player.safe_until = 0.;
             let aim = Some(w.player.face);
             let hearts = w.player.lives;

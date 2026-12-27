@@ -5,6 +5,7 @@ mod crossbow;
 mod firearms;
 mod hafted;
 mod handheld;
+mod shaft;
 mod shield;
 mod torch;
 pub(crate) mod grip;
@@ -26,11 +27,11 @@ const MAUL_PARTS: u32 = 18;
 #[derive(Clone, Copy, Pod, Zeroable)]
 #[repr(C)]
 pub(crate) struct Vertex {
-    at: [f32; 3],
+    pub(super) at: [f32; 3],
     normal: [f32; 3],
     local: [f32; 3],
     color: [f32; 4],
-    depth: f32,
+    pub(super) depth: f32,
 }
 
 fn array(v: V) -> [f32; 3] { [v.0, v.1, v.2] }
@@ -193,6 +194,16 @@ fn maul() -> &'static [Vertex] {
 pub(crate) use bow::nock as bow_nock;
 pub(crate) use torch::held_grip as torch_grip;
 
+/// The radial scale of the actual hilt after its forged proportions are applied.
+pub(crate) fn grip_width(f: Figure, parts: &[Part]) -> f32 {
+    let i = match f {
+        Figure::ArmGreatsword => BLADE_PART,
+        Figure::ArmMaul => MAUL_HEAD,
+        _ => return 1.,
+    };
+    parts.get(i).map_or(1., |p| p.turn.0.len())
+}
+
 pub(crate) fn draw(out: &mut Vec<Vertex>, figure: Figure, skin: &Body, parts: &[Part], glow: f32, hot: f32) -> u32 {
     if figure == Figure::Torch { return torch::draw(out, skin, parts, hot); }
     if glow > 0. || hot > 0. { return 0; }
@@ -203,10 +214,9 @@ pub(crate) fn draw(out: &mut Vec<Vertex>, figure: Figure, skin: &Body, parts: &[
     if matches!(figure, Figure::ArmCrossbow | Figure::WCrossbow) {
         return if share == 1. { crossbow::draw(out, parts) } else { 0 };
     }
-    if figure == Figure::CrossbowBolt { return crossbow::bolt(out, parts); }
     if figure == Figure::ArmBow { return if share == 1. { bow::draw(out, parts) } else { 0 }; }
-    if (Figure::Arrow as usize..=Figure::BalmArrow as usize).contains(&(figure as usize)) {
-        return if share == 1. { bow::arrow(out, figure, parts) } else { 0 };
+    if shaft::draws(figure) {
+        return if whole_shaft(figure, skin) { shaft::draw(out, figure, parts) } else { 0 };
     }
     if matches!(figure, Figure::ArmBill | Figure::ArmPick | Figure::ArmStaff | Figure::ArmFlail) {
         return if shows_plain_steel(figure, skin, share) { hafted::draw(out, figure, skin, parts, share) } else { 0 };
@@ -235,16 +245,46 @@ pub(crate) fn draw(out: &mut Vec<Vertex>, figure: Figure, skin: &Body, parts: &[
 
 /// Complete weapons with shared surface models use them in the world and in a hand.
 pub(crate) fn draw_loose(out: &mut Vec<Vertex>, f: Figure, body: &Body, parts: &[Part], ground: f32, depth: f32) -> bool {
-    if !matches!(f, Figure::WGreatsword | Figure::WMaul | Figure::WCrossbow | Figure::CrossbowBolt) || body.left as usize != body.skin.len() {
+    if !matches!(f, Figure::WGreatsword | Figure::WMaul | Figure::WCrossbow) || body.left as usize != body.skin.len() {
         return false;
     }
     let from = out.len();
     if draw(out, f, body, parts, 0., 0.) == 0 { return false; }
-    for v in &mut out[from..] {
+    place_mesh(&mut out[from..], ground, depth);
+    true
+}
+
+pub(crate) fn is_arrow(f: Figure) -> bool {
+    (Figure::Arrow as usize..=Figure::BalmArrow as usize).contains(&(f as usize))
+}
+
+/// A complete shaft keeps the same surface after it leaves the hand.
+pub(crate) fn draw_world_shaft(out: &mut Vec<Vertex>, f: Figure, body: &Body, parts: &[Part], ground: f32) -> bool {
+    if !shaft::draws(f) || !whole_shaft(f, body) { return false; }
+    let from = out.len();
+    let covered = shaft::draw(out, f, parts);
+    place_mesh(&mut out[from..], ground, 1.);
+    covered != 0
+}
+
+fn whole_shaft(f: Figure, body: &Body) -> bool {
+    // The grain model shows the changes that a complete surface cannot.
+    body.left as usize == body.skin.len() && !plan(f).slots.iter().zip(&body.skin).any(|(s, g)|
+        g.heat > 0 || s.stuff != g.stuff || s.glow != g.glow || s.rgb != g.rgb)
+}
+
+pub(crate) fn draw_world_torch(out: &mut Vec<Vertex>, body: &Body, parts: &[Part]) -> u32 {
+    let from = out.len();
+    let covered = torch::draw(out, body, parts, 0.);
+    place_mesh(&mut out[from..], 0., 1.);
+    covered
+}
+
+fn place_mesh(mesh: &mut [Vertex], ground: f32, depth: f32) {
+    for v in mesh {
         v.at[2] += ground;
         v.depth = depth;
     }
-    true
 }
 
 fn shows_plain_steel(f: Figure, skin: &Body, share: f32) -> bool {
@@ -328,6 +368,8 @@ mod tests {
                 pose(f, act, step, &mut parts);
                 let (at, turn) = hands::grip(f, act, step);
                 assert!((parts[anchor].at - turn.2 * centre - at).len() < 0.005, "{f:?} {act:?}");
+                parts[anchor].turn.0 = parts[anchor].turn.0 * 1.27;
+                assert!((grip_width(f, &parts) - 1.27).abs() < 0.002, "{f:?} {act:?}");
             }
         }
     }

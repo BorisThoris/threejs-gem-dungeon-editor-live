@@ -339,13 +339,18 @@ fn a_pillar_warns_and_then_brings_the_roof_down() {
         while w.building.falls.is_empty() { w.step(&Input::default()); }
         let had = had.max(w.time);
         let f = first(&w);
+        let warned_tiles: Vec<_> = w.building.falls.iter().filter_map(|f| {
+            if let gem_core::support::Load::Bay(tile) = f.load { Some(tile) } else { None }
+        }).collect();
         if stay { (w.player.x, w.player.y) = (f.x, f.y); }
         while !saw(&w, Ev::RoofFall) { w.step(&Input { aim: Some(std::f32::consts::PI), mx: if stay { 0. } else { -1. }, ..Default::default() }); }
         let warned = w.time - had;
         assert!((ROOF_WARNS - 0.05..=ROOF_WARNS + 2.6).contains(&warned), "{warned} s");
         assert_eq!(w.player.lives, lives - stay as i32, "stay: {stay}");
-        assert!(f.at - w.time < 2.6 && w.floor.ceil_at(f.x, f.y) > w.floor.ceil_at(3.5, 10.5) + 0.5, "there is a hole over it");
+        assert!(f.at - w.time < 2.6);
         go(&mut w, &Input::default(), 6.);
+        assert!(warned_tiles.iter().any(|tile| w.building.fallen.contains(tile) && w.floor.ceil[*tile] > w.floor.roof_was(*tile)),
+            "a bay that warned has opened, warned {warned_tiles:?}, fallen {:?}", w.building.fallen);
         assert!(w.floor.things[i].gone && w.floor.flags[w.floor.idx(8.5, 7.5)] & SOLID == 0 && w.building.falls.is_empty());
         w.step(&Input::default());
         w.audit().unwrap();

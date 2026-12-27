@@ -11,7 +11,7 @@ pub struct Bend { pub z: f32, pub off: [i8; 2], pub tag: u32 }
 
 /// A stretch of one face that lies deeper than the rest of it, or stands out: from the bend `tag` to the bend `tag` + 1.
 #[derive(Clone, Copy, Debug)]
-pub struct Bite { pub back: f32, pub tag: u32, /// The wall is through there, and what is behind it shows.
+pub struct Bite { pub back: f32, pub tag: u32, /// Where the generator can take masonry out of the wall.
     pub torn: bool, /// Earth lies deepest there.
     pub middle: bool, /// The face of it is gone, and rough stone shows.
     pub raw: bool }
@@ -30,7 +30,7 @@ impl Form {
     /// What bends there are in a corner's way besides its three.
     pub fn more(&self, x: i32, y: i32) -> &[Bend] { self.more.get(&(y * (self.w + 1) + x)).map_or(&[], |v| v) }
     /// Without what is told of a face as if by hand, for those sides of open tiles that are built of `real` stones: those stand where they lie, square and
-    /// upright, and what is off them is off the stones. Where earth has come through it stays, for there it lies.
+    /// upright, and what is off them is off the stones. A planned tear has no face of its own.
     pub fn laid(mut self, f: &Floor, real: impl Fn(i32, i32, usize) -> bool) -> Form {
         let (w, wide) = (self.w, self.w + 1);
         let mut square: BTreeSet<i32> = BTreeSet::new();
@@ -39,7 +39,7 @@ impl Form {
             let c = y * wide + x;
             square.extend([[c, c + wide], [c, c + 1], [c + 1, c + wide + 1], [c + wide, c + wide + 1]][k]);
         } } }
-        self.bites.retain(|i, b| b.torn || !real(i / 4 % w, i / 4 / w, (i % 4) as usize));
+        self.bites.retain(|i, b| !b.torn && !real(i / 4 % w, i / 4 / w, (i % 4) as usize));
         self.nicks.retain(|i, _| !square.contains(i));
         for i in &square { self.at[*i as usize] = Corner::default(); }
         let kept: BTreeSet<u32> = self.bites.values().map(|b| b.tag).chain(self.nicks.keys().map(|i| NICKS + *i as u32 * 2)).flat_map(|t| [t, t + 1]).collect();
@@ -54,13 +54,6 @@ impl Form {
 
     /// What is knocked off the edge at a corner.
     pub fn nick(&self, x: i32, y: i32) -> Option<Nick> { self.nicks.get(&(y * (self.w + 1) + x)).copied().filter(|n| n.deep > 0) }
-
-    /// Whether earth shows at a height of the world on the face on side `k` of an open tile.
-    pub fn earth(&self, x: i32, y: i32, k: usize, z: f32) -> bool {
-        let Some(b) = self.bite(x, y, k).filter(|b| b.torn) else { return false };
-        let (a, c) = [((x, y), (x, y + 1)), ((x, y), (x + 1, y)), ((x + 1, y), (x + 1, y + 1)), ((x, y + 1), (x + 1, y + 1))][k];
-        [a, c].iter().any(|e| { let at = |tag: u32| self.more(e.0, e.1).iter().find(|b| b.tag == tag).map(|b| b.z); at(b.tag).is_some_and(|from| z >= from) && at(b.tag + 1).is_none_or(|to| z <= to) })
-    }
 
     pub(super) fn wear(&mut self, f: &Floor, shut: &impl Fn(i32, i32) -> bool, fixed: &[bool], ages: &[f32], torn: &BTreeMap<i32, bool>) {
         let roll = |i: i32, k: u32| { let mut r = Rng::new((i as u32).wrapping_mul(0x9e37_79b1) ^ f.seed.wrapping_mul(31) ^ k.wrapping_mul(0xc2b2_ae35)); r.next(); r.unit() };

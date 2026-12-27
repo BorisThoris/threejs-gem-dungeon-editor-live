@@ -63,9 +63,14 @@ pub(crate) fn cell(h: f32) -> i32 { (h * CELLS as f32 - 0.5).ceil() as i32 }
 fn at(f: &Floor, x: i32, y: i32) -> Option<usize> { f.inside(x, y).then(|| (y * f.w + x) as usize) }
 /// Sample the ground where the centre of this geological column meets it.
 pub(crate) fn column_ground(f: &Floor, i: usize, (a, b): (i32, i32)) -> f32 {
+    let middle = |u: i32| (u as f32 + 0.5) / CELLS as f32;
     if f.slopes(i) || f.steps_in(i).is_some() {
-        let middle = |u| (u as f32 + 0.5) / CELLS as f32;
         f.bare_in(i, middle(a), middle(b))
+    } else if f.bore_has_pockets(i) || f.shaft_port(i, false).is_some() {
+        let x = (i as i32 % f.w) as f32 + middle(a);
+        let y = (i as i32 / f.w) as f32 + middle(b);
+        f.shaft_port(i, false).filter(|p| p.contains(x, y)).map(|p| p.surface)
+            .or_else(|| f.bore_bed_in(i, x, y)).unwrap_or_else(|| f.bed(i))
     } else { f.bed(i) }
 }
 /// Decks occupy space inside the air of a floor, at their current height.
@@ -91,6 +96,23 @@ fn work(f: &Floor, plot: &Plot, (x, y): (i32, i32), (a, b): (i32, i32)) -> Vec<(
         let (lo, hi) = ([g[0], g[1], s.from[2] as i32], [g[0] + 1, g[1] + 1, s.to[2] as i32]);
         f.walls.grain_sections((lo, hi)).into_iter().map(|(lo, hi)| (first(lo[2]), first(hi[2])))
     }).filter(|r| r.0 < r.1).collect()
+}
+
+/// Which samples meet holes in the laid roof. A chip between samples cannot clear a cell.
+fn roof_air(f: &Floor, i: usize, (x, y): (i32, i32), (a, b): (i32, i32)) -> Vec<i32> {
+    use gem_matter::GRAIN;
+    let cuts = f.walls.roof_grain_cut(i);
+    if cuts.is_empty() { return vec![]; }
+    let middle = |tile: i32, sub: i32| tile as f32 + (sub as f32 + 0.5) / CELLS as f32;
+    let (x, y) = (middle(x, a), middle(y, b));
+    let grain = [x, y].map(|p| (p / GRAIN).floor() as i32);
+    let first = cuts.partition_point(|g| g[..2] < grain[..]);
+    let roof = f.roof_was(i);
+    cuts[first..].iter().take_while(|g| g[..2] == grain).filter_map(|&[_, _, h]| {
+        let low = cell(roof + h as f32 * GRAIN);
+        let high = cell(roof + (h + 1) as f32 * GRAIN);
+        (low < high && f.stands_at([x, y, (low as f32 + 0.5) / CELLS as f32]).is_none()).then_some(low)
+    }).collect()
 }
 
 /// A shaft can land in the starting chamber when its four ledges and an exit share dry, level ground.
@@ -224,8 +246,13 @@ impl<'a> Whole<'a> {
             let struck = f.walls.at(q.0, q.1).and(built_of(&walls[i])).map(|(lo, hi)| up(l, (cell(lo), cell(hi))));
             let built = work(f, &walls[i], q, (x.rem_euclid(CELLS), y.rem_euclid(CELLS))).into_iter()
                 .chain(deck(f, i)).map(|r| up(l, r)).collect();
-            let air = f.tiles[i].open().then(|| up(l, (cell(column_ground(f, i, sub)), cell(f.ceil[i]))));
-            Some(Cut { place: f.place, built, air: [air, struck] })
+            let air = f.tiles[i].open().then(|| {
+                let (x, y) = (q.0 as f32 + (sub.0 as f32 + 0.5) / CELLS as f32, q.1 as f32 + (sub.1 as f32 + 0.5) / CELLS as f32);
+                let ceil = f.shaft_port(i, true).filter(|p| p.contains(x, y)).map_or(f.ceil[i], |p| p.surface);
+                up(l, (cell(column_ground(f, i, sub)), cell(ceil)))
+            });
+            let roof = roof_air(f, i, q, sub).into_iter().map(|z| z + l.nought).collect();
+            Some(Cut { place: f.place, built, air: [air, struck], roof })
         }).collect();
         let land = self.places[0].1;
         let surface = at(land, a, b);
@@ -237,7 +264,15 @@ impl<'a> Whole<'a> {
                 match land.tiles[i] {
                     t if !t.open() && t != Tile::Void => (cell(land.ceil[i]), soil, None, built),
                     // Under a roof there is air, and over it again the hill, or whatever somebody laid there.
-                    t if t.open() && land.ceil[i] < land.over[i] => (cell(land.over[i]), soil, Some((ground, cell(land.ceil[i]), ground)), built),
+                    t if t.open() && land.ceil[i] < land.over[i] => {
+                        let high = if land.cap_shaped(i) {
+                            let side = crate::land::CAP_SIDE;
+                            let (u, v) = (a * TILE + sub.0 * side + side / 2, b * TILE + sub.1 * side + side / 2);
+                            let z = land.cap_height(i, u, v).smaller(Floor::roof_top_limit(land.walls.roof_top_cut(i), u, v));
+                            land.roof_was(i) + z.larger(0) as f32 * gem_matter::GRAIN
+                        } else { land.over[i] };
+                        (cell(high), soil, Some((ground, cell(land.ceil[i]), ground)), built)
+                    }
                     _ => (ground, soil, None, built),
                 }
             }
@@ -253,10 +288,14 @@ impl<'a> Whole<'a> {
             }
             for &(_, high) in &laid { top = top.larger(high); }
             // The original plot stays carved out. Where a stone came out there is air.
-            cuts.push(Cut { place: land.place, built: laid, air: [None, Some((cell(lo), cell(hi)))] });
+            cuts.push(Cut { place: land.place, built: laid, air: [None, Some((cell(lo), cell(hi)))], roof: vec![] });
         }
         if let Some(slab) = surface.and_then(|i| deck(land, i)) {
-            cuts.push(Cut { place: land.place, built: vec![slab], air: [None, None] });
+            cuts.push(Cut { place: land.place, built: vec![slab], air: [None, None], roof: vec![] });
+        }
+        if let Some(i) = surface {
+            let roof = roof_air(land, i, (a, b), sub);
+            if !roof.is_empty() { cuts.push(Cut { place: land.place, built: vec![], air: [None, None], roof }); }
         }
         let backing = surface.is_some_and(|i| land.yard_backing(i));
         let layers = if backing { land.layers.get_or_init(|| Layers::new(land.seed)) } else { &self.layers };
@@ -266,7 +305,7 @@ impl<'a> Whole<'a> {
 
 /// What a floor has of a column: from where to where there is something somebody built, and from where to where it is open. The second
 /// is the wall that was there before it was struck: what is out of it is air, and not the rock it was built into.
-struct Cut { place: PlaceId, built: Vec<(i32, i32)>, air: [Option<(i32, i32)>; 2] }
+struct Cut { place: PlaceId, built: Vec<(i32, i32)>, air: [Option<(i32, i32)>; 2], roof: Vec<i32> }
 
 /// All that is the same up and down a column of the world.
 struct Pole<'a> { land: PlaceId, /// What each floor that is there has of it.
@@ -280,7 +319,7 @@ impl Pole<'_> {
         let has = |r: &(i32, i32)| (r.0..r.1).contains(&z);
         for c in &self.cuts {
             if c.built.iter().any(has) { return Stands::Built(c.place); }
-            if c.air.iter().flatten().any(has) { return Stands::Air(c.place); }
+            if c.air.iter().flatten().any(has) || c.roof.contains(&z) { return Stands::Air(c.place); }
         }
         let ground = self.country(z);
         // Where a cavern meets the underside of a walkable floor, its paving still supports
@@ -320,6 +359,58 @@ fn a_chipped_wall_leaves_air_in_the_world_column() {
     assert!(w.floor.stands_at(at).is_none());
     assert_eq!(query(&w.floor), Stands::Air(w.floor.place));
     assert_eq!(Whole::new(w.floor.seed, &w.floor).stands(a - 1, b, z), Stands::Built(w.floor.place));
+}
+
+#[test]
+fn a_saved_roof_chip_leaves_air_at_the_world_sample() {
+    use crate::{Delver, World, land::{LAND, Spot}};
+    use gem_matter::GRAIN;
+    let land = Floor::land(LAND);
+    let yard = World::above(LAND, Delver::ALL[0]);
+    let cave = World::lab_on(Floor::generate(0, 2, Default::default()));
+    let middle = |n: i32| (n as f32 + 0.5) / CELLS as f32;
+    for mut w in [yard, cave] {
+        let f = &w.floor;
+        let mut whole = Whole::new(w.seed, if f.is_land() { f } else { &land });
+        let lie = if f.is_land() { Lie::LAND } else { whole.hang(f) };
+        let regular = |[u, v, z]: [i32; 3]| {
+            let (x, y) = lie.over(u.div_euclid(CELLS), v.div_euclid(CELLS));
+            [x * CELLS + u.rem_euclid(CELLS), y * CELLS + v.rem_euclid(CELLS), z + lie.nought]
+        };
+        let survey = |whole: &Whole<'_>, point| {
+            let [x, y, z] = regular(point);
+            whole.stands(x, y, z)
+        };
+        let (i, sample, beside, grain) = (0..f.tiles.len()).find_map(|i| {
+            if f.room_at[i] < 0 || f.is_land() && (f.room_at[i] != Spot::Gate as i16 || !f.cap_shaped(i)) { return None; }
+            let (x, y) = (i as i32 % f.w, i as i32 / f.w);
+            let roof = f.roof_was(i);
+            for cap in f.roof_pieces(x, y) {
+                for z in cell(cap.from[2].larger(roof))..cell(cap.to[2]) {
+                    for v in y * CELLS..(y + 1) * CELLS { for u in x * CELLS..(x + 1) * CELLS - 1 {
+                        let (sample, beside) = ([u, v, z], [u + 1, v, z]);
+                        let p = sample.map(middle);
+                        if !cap.holds(p) || f.stands_at(beside.map(middle)).is_none() || survey(&whole, sample).open() || survey(&whole, beside).open() { continue; }
+                        let [a, b] = [p[0], p[1]].map(|m| (m / GRAIN).floor() as i32);
+                        let h = ((p[2] - roof) / GRAIN).floor() as i32;
+                        if !(cell(roof + h as f32 * GRAIN)..cell(roof + (h + 1) as f32 * GRAIN)).contains(&z) { continue; }
+                        return Some((i, sample, beside, [a, b, h]));
+                    } }
+                }
+            }
+            None
+        }).unwrap_or_else(|| panic!("seed {}, depth {}: a generated cap with an adjacent solid world sample", w.seed, f.depth));
+        assert!(f.stands_at(sample.map(middle)).is_some());
+        assert!(w.floor.walls.roof_grain_remove(i, grain));
+        let w = World::resume(&w.save_exact()).expect("the exact roof chip survives a save");
+        let f = &w.floor;
+        assert!(f.stands_at(sample.map(middle)).is_none());
+        assert!(f.stands_at(beside.map(middle)).is_some());
+        let mut whole = Whole::new(w.seed, if f.is_land() { f } else { &land });
+        if !f.is_land() { whole.puts(lie, f); }
+        assert_eq!(survey(&whole, sample), Stands::Air(f.place));
+        assert!(!survey(&whole, beside).open());
+    }
 }
 
 #[test]

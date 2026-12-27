@@ -51,6 +51,12 @@ pub(super) fn mount(slot: usize, bob: f32) -> Grip {
 
 fn smooth(t: f32) -> f32 { t * t * (3. - 2. * t) }
 
+pub(super) fn carry(from: Grip, to: Grip, u: f32, rise: f32) -> Grip {
+    let t = smooth(u);
+    Grip { at: from.at.lerp(to.at, t) + V(0.26, 0., rise) * (4. * t * (1. - t)),
+        turn: from.turn.blend(to.turn, t) }
+}
+
 impl Reach {
     pub fn grip(self, hand: Hand, ready: [Grip; 2], bob: f32, floor: Option<Grip>) -> Grip {
         let own = ready[hand.other().index()];
@@ -83,12 +89,7 @@ impl Reach {
             }
             Self::Pass { from, to, u, high } => {
                 let (start, end) = (ready[from.other().index()], ready[to.other().index()]);
-                let t = smooth(u);
-                let rise = if high { 0.11 } else { -0.07 };
-                return Grip {
-                    at: start.at.lerp(end.at, t) + V(0.26, 0., rise) * (4. * t * (1. - t)),
-                    turn: start.turn.blend(end.turn, t),
-                };
+                return carry(start, end, u, if high { 0.11 } else { -0.07 });
             }
         };
         Grip { at: own.at.lerp(goal.at, t) + arc * (4. * t * (1. - t)), turn: own.turn.blend(goal.turn, t) }
@@ -103,37 +104,16 @@ impl Reach {
     }
 }
 
-fn time(from: DrawFrom) -> f32 {
-    match from {
-        DrawFrom::Back => 0.46,
-        DrawFrom::Floor => 0.38,
-        DrawFrom::OtherHand => 0.32,
-        _ => 0.29,
-    }
-}
-
-fn stowing(draw: WeaponDraw) -> Option<(Weapon, DrawFrom)> {
-    draw.stowed.filter(|(_, to)| !matches!(to, DrawFrom::Floor | DrawFrom::OtherHand))
-}
-
-fn reaching(draw: WeaponDraw) -> f32 {
-    if draw.from == DrawFrom::OtherHand || stowing(draw).is_some_and(|(_, to)| to == draw.from) { 0. }
-    else { time(draw.from) * 0.55 }
-}
-
 impl Draws {
-    pub fn step(&mut self, w: [Option<Weapon>; 2], events: &[Event], seat: usize, dt: f32, show: bool) {
-        if !show {
-            self.by = Default::default();
-            return;
-        }
+    pub fn step(&mut self, w: [Option<Weapon>; 2], events: &[Event], seat: usize, dt: f32, show: [bool; 2]) {
+        let can_show = |draw: WeaponDraw| show[draw.hand.index()] && (draw.from != DrawFrom::OtherHand || show[draw.hand.other().index()]);
         for slot in &mut self.by {
             if let Some(Transfer { draw, time: age, .. }) = slot {
                 *age += dt;
-                if w[draw.hand.index()] != Some(draw.weapon) || *age >= time(draw.from) + reaching(*draw) + stowing(*draw).map_or(0., |(_, to)| time(to)) { *slot = None; }
+                if !can_show(*draw) || w[draw.hand.index()] != Some(draw.weapon) || *age >= draw.ready_time() { *slot = None; }
             }
         }
-        let draws = events.iter().filter_map(|e| e.weapon_draw()).filter(|d| d.seat == seat && w[d.hand.index()] == Some(d.weapon));
+        let draws = events.iter().filter_map(|e| e.weapon_draw()).filter(|d| d.seat == seat && can_show(*d) && w[d.hand.index()] == Some(d.weapon));
         for draw in draws {
             if draw.from == DrawFrom::OtherHand || self.by.iter().flatten().any(|d| d.draw.from == DrawFrom::OtherHand) {
                 self.by = Default::default();
@@ -150,30 +130,29 @@ impl Draws {
     pub fn moving(&self, hand: Hand) -> Option<Moving> {
         if let Some(Transfer { draw, time: age, .. }) = self.by.iter().flatten().find(|d| d.draw.from == DrawFrom::OtherHand) {
             let from = draw.hand.other();
-            let u = (age / time(draw.from)).min(1.);
-            let belongs = if u < 0.5 { from } else { draw.hand };
-            let (weapon, pass_from) = if hand == belongs { (draw.weapon, from) }
-                else if let Some((w, DrawFrom::OtherHand)) = draw.stowed { (w, draw.hand) }
-                else { return Some(Moving { weapon: None, reach: Reach::Meet { from, u }, fixed: None, putting: None, floor: None }); };
+            let u = (age / draw.ready_time()).min(1.);
+            let Some((weapon, pass_from)) = draw.passing(hand, u) else {
+                return Some(Moving { weapon: None, reach: Reach::Meet { from, u }, fixed: None, putting: None, floor: None });
+            };
             let reach = Reach::Pass { from: pass_from, to: pass_from.other(), u, high: pass_from == from };
             return Some(Moving { weapon: Some(weapon), reach, fixed: None, putting: None, floor: None });
         }
         let Transfer { draw, time: mut t, floor } = self.by[hand.index()]?;
-        let stowed = stowing(draw);
+        let stowed = draw.stowing();
         if let Some((weapon, to)) = stowed {
-            let end = time(to);
+            let end = to.travel_time();
             if t < end {
                 return Some(Moving { weapon: Some(weapon), reach: Reach::Place(to, t / end), fixed: None, putting: Some(to), floor });
             }
             t -= end;
         }
-        let reach = reaching(draw);
+        let reach = draw.reach_time();
         if t < reach {
             let from = stowed.map(|(_, to)| to);
             let fixed = (draw.from != DrawFrom::Carried).then_some(draw.from);
             return Some(Moving { weapon: fixed.map(|_| draw.weapon), reach: Reach::Between { from, to: draw.from, u: t / reach }, fixed, putting: None, floor });
         }
-        let down = 1. - ((t - reach) / time(draw.from)).min(1.);
+        let down = 1. - ((t - reach) / draw.from.travel_time()).min(1.);
         Some(Moving { weapon: Some(draw.weapon), reach: Reach::Place(draw.from, down), fixed: None, putting: None, floor })
     }
 }
@@ -202,23 +181,43 @@ mod tests {
         assert_eq!(visible[Hand::Right.index()], Some(Weapon::Axe));
         assert_eq!(w.seat(1).slung_arms()[0], Some(Weapon::Sword));
         let mut anim = Draws::default();
-        anim.step(visible, &w.events, 1, 0., true);
+        anim.step(visible, &w.events, 1, 0., [true; 2]);
         let old = anim.moving(Hand::Right).unwrap();
         assert_eq!((old.weapon, old.putting), (Some(Weapon::Sword), Some(DrawFrom::Hip)));
-        anim.step(visible, &[], 1, 0.289, true);
+        anim.step(visible, &[], 1, 0.289, [true; 2]);
         let h = Hand::Right;
         let f = Figure::Vagrant;
         let pose = Moves::default();
         let ready = moves::hand_grips(f, &pose);
         let before = anim.moving(h).unwrap().reach.grip(h, ready, 0., None);
-        anim.step(visible, &[], 1, 0.002, true);
+        anim.step(visible, &[], 1, 0.002, [true; 2]);
         let new = anim.moving(h).unwrap();
         let after = new.reach.grip(h, ready, 0., None);
         assert_eq!((new.weapon, new.putting), (Some(Weapon::Axe), None));
         assert!((before.at - after.at).len() < 0.005);
         assert!((mount(0, 0.).at - after.at).len() < 0.005);
-        anim.step(visible, &[], 1, 0.3, true);
+        anim.step(visible, &[], 1, 0.3, [true; 2]);
         assert!(anim.moving(h).is_none());
+    }
+
+    #[test]
+    fn a_companion_can_keep_drawing_with_the_hand_that_is_free() {
+        let mut w = World::lab(7);
+        w.player.weapon = Weapon::Sword;
+        w.player.weapons = vec![Weapon::Sword, Weapon::Knife];
+        assert!(w.player.strap(Weapon::Knife));
+        assert!(w.equip_in(Hand::Left, Weapon::Knife).is_empty());
+        let visible = shown(&w, 0);
+        let draw = w.events.iter().find_map(|e| e.weapon_draw()).unwrap();
+        let mut anim = Draws::default();
+        let free = [false, true];
+        anim.step(visible, &w.events, 0, 0., free);
+        assert!(anim.moving(Hand::Right).is_none());
+        assert_eq!(anim.moving(Hand::Left).unwrap().fixed, Some(DrawFrom::Hip));
+        anim.step(visible, &[], 0, draw.reach_time() + 0.01, free);
+        assert_eq!(anim.moving(Hand::Left).unwrap().fixed, None);
+        anim.step(visible, &[], 0, draw.ready_time(), free);
+        assert!(anim.moving(Hand::Left).is_none());
     }
 
     #[test]
@@ -234,12 +233,12 @@ mod tests {
         let pose = Moves { left_ready: true, ..Default::default() };
         let ready = moves::hand_grips(f, &pose);
         let mut anim = Draws::default();
-        anim.step(visible, &w.events, 1, 0., true);
+        anim.step(visible, &w.events, 1, 0., [true; 2]);
         assert_eq!(anim.moving(Hand::Right).unwrap().weapon, Some(Weapon::Sword));
         assert_eq!(anim.moving(Hand::Left).unwrap().weapon, None);
-        anim.step(visible, &[], 1, 0.159, true);
+        anim.step(visible, &[], 1, 0.159, [true; 2]);
         let before = anim.moving(Hand::Right).unwrap().reach.grip(Hand::Right, ready, 0., None);
-        anim.step(visible, &[], 1, 0.002, true);
+        anim.step(visible, &[], 1, 0.002, [true; 2]);
         let after = anim.moving(Hand::Left).unwrap().reach.grip(Hand::Left, ready, 0., None);
         assert_eq!(anim.moving(Hand::Left).unwrap().weapon, Some(Weapon::Sword));
         assert_eq!(anim.moving(Hand::Right).unwrap().weapon, None);
@@ -250,7 +249,7 @@ mod tests {
         assert!((posed[0].at - after.at).len() < 0.001);
         assert_eq!(posed[0].turn, after.turn);
         assert!((posed[1].at - ready[1].at).len() < 0.001);
-        anim.step(visible, &[], 1, 0., false);
+        anim.step(visible, &[], 1, 0., [false; 2]);
         assert!(anim.moving(Hand::Left).is_none());
     }
 
@@ -263,7 +262,7 @@ mod tests {
         assert!(w.equip_in(Hand::Left, Weapon::Greatsword).is_empty());
         let visible = shown(&w, 0);
         let mut anim = Draws::default();
-        anim.step(visible, &w.events, 0, 0., true);
+        anim.step(visible, &w.events, 0, 0., [true; 2]);
         let h = Hand::Left;
         let f = Figure::Ratcatcher;
         let pose = Moves { left_ready: true, ..Default::default() };
@@ -271,7 +270,7 @@ mod tests {
         let first = anim.moving(h).unwrap();
         assert_eq!(first.fixed, Some(DrawFrom::Back));
         assert!((first.reach.grip(h, ready, 0., None).at - ready[0].at).len() < 0.001);
-        anim.step(visible, &[], 0, 0.254, true);
+        anim.step(visible, &[], 0, 0.254, [true; 2]);
         let last = anim.moving(h).unwrap();
         assert_eq!(last.fixed, None);
         assert!((last.reach.grip(h, ready, 0., None).at - mount(1, 0.).at).len() < 0.01);
@@ -302,17 +301,17 @@ mod tests {
 
         let visible = shown(&w, seat);
         let mut anim = Draws::default();
-        anim.step(visible, &w.events, 0, 0., true);
+        anim.step(visible, &w.events, 0, 0., [true; 2]);
         let h = Hand::Right;
         assert!(anim.moving(h).is_none());
-        anim.step(visible, &w.events, seat, 0., true);
+        anim.step(visible, &w.events, seat, 0., [true; 2]);
         let stowing = anim.moving(h).unwrap();
         assert_eq!(stowing.weapon, Some(Weapon::Sword));
         let waiting = stowing.floor_during_stow().unwrap();
-        let putting = time(stowing.putting.unwrap());
-        anim.step(visible, &[], seat, putting - 0.01, true);
+        let putting = stowing.putting.unwrap().travel_time();
+        anim.step(visible, &[], seat, putting - 0.01, [true; 2]);
         assert_eq!(anim.moving(h).unwrap().floor_during_stow(), Some(waiting));
-        anim.step(visible, &[], seat, 0.215, true);
+        anim.step(visible, &[], seat, 0.215, [true; 2]);
         let reaching = anim.moving(h).unwrap();
         let from = reaching.floor.unwrap();
         assert_eq!(from, waiting);
@@ -329,7 +328,7 @@ mod tests {
             assert!(turn.go(posed[0].turn.2).norm().dot(before.turn.2.norm()) > 0.999);
         }
         let floor = in_body(from, V(5., 8., 0.), -0.6);
-        anim.step(visible, &[], seat, 0.006, true);
+        anim.step(visible, &[], seat, 0.006, [true; 2]);
         let lifting = anim.moving(h).unwrap();
         assert_eq!(lifting.floor_during_stow(), None);
         assert_eq!(lifting.fixed, None);
@@ -351,19 +350,19 @@ mod tests {
         assert!(w.lost.iter().all(|l| l.id != id));
         let visible = shown(&w, 0);
         let mut anim = Draws::default();
-        anim.step(visible, &w.events, 0, 0., true);
+        anim.step(visible, &w.events, 0, 0., [true; 2]);
         let h = Hand::Right;
         let old = anim.moving(h).unwrap();
-        let putting = old.putting.map_or(0., time);
-        anim.step(visible, &[], 0, putting + 0.205, true);
+        let putting = old.putting.map_or(0., DrawFrom::travel_time);
+        anim.step(visible, &[], 0, putting + 0.205, [true; 2]);
         let down = anim.moving(h).unwrap();
         assert_eq!((down.weapon, down.fixed), (Some(Weapon::Greatsword), Some(DrawFrom::Floor)));
         assert!(down.reach.bending() > 0.95);
-        anim.step(visible, &[], 0, 0.19, true);
+        anim.step(visible, &[], 0, 0.19, [true; 2]);
         let rising = anim.moving(h).unwrap();
         assert_eq!((rising.weapon, rising.fixed), (Some(Weapon::Greatsword), None));
         assert!(rising.reach.bending() < 0.60);
-        anim.step(visible, &[], 0, 0.30, true);
+        anim.step(visible, &[], 0, 0.30, [true; 2]);
         assert!(anim.moving(h).is_none());
     }
 }

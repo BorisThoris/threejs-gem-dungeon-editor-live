@@ -239,13 +239,18 @@ fn a_bomb_and_a_falling_roof_break_what_is_under_them() {
         assert_eq!(w.floor.things[i].state, DEAD, "{kind:?}: {:?}", w.prop(i).map(|p| (p.body.left, p.body.skin.len())));
         let (mut w, i) = room(kind);
         let k = w.lab_pillar(AT.0 + 1., AT.1);
+        let cover = w.floor.ground_at(AT.0, AT.1);
         put(&mut w, AT.0 + 2.3, AT.1);
         (w.player.face, w.player.weapon) = (std::f32::consts::PI, Weapon::Axe);
         for _ in 0..40 { if w.building.falls.iter().any(|f| f.thing == k) { break; } blow(&mut w, 0.); }
         put(&mut w, 3.5, 10.5);
         pin(&mut w, 4., Ev::RoofFall);
         assert!(w.floor.things[k].gone);
-        assert!(w.prop(i).is_some_and(|p| (p.body.left as usize) < p.body.skin.len()), "{kind:?} was under it");
+        if kind == ThingKind::Flag {
+            assert!(w.floor.things[i].state >= 2 && w.floor.ground_at(AT.0, AT.1) < cover, "the falling roof broke the cover");
+        } else {
+            assert!(w.prop(i).is_some_and(|p| (p.body.left as usize) < p.body.skin.len()), "{kind:?} was under it");
+        }
     }
 }
 

@@ -51,6 +51,7 @@ pub mod tree;
 pub mod elder;
 pub mod garden;
 mod holds;
+pub use holds::HOOK as MEMORIAL_HOOK_HEIGHT;
 pub use holds::{ROAD_HOOD, ROAD_WICK, ROAD_LENS_OFFSET, SHELTER_CAP};
 pub mod machines;
 mod caldera;

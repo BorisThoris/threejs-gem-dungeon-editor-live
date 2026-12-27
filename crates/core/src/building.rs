@@ -211,7 +211,9 @@ impl World {
         let g = self.floor.ground_at((m.x + s.0) as f32 + 0.5, (m.y + s.1) as f32 + 0.5);
         let r = (CHIP * force.cube_root()).smaller(CHIP_MOST);
         let at = if s.0 != 0 { (m.x as f32 + 0.5 + s.0 as f32 * 0.53, m.y as f32 + m.along) } else { (m.x as f32 + m.along, m.y as f32 + 0.5 + s.1 as f32 * 0.53) };
-        let ((of, rgb), way) = (self.wall_of(at.0, at.1, h, s), (s.1 as f32).arctangent2(s.0 as f32));
+        let cut = self.floor.cut_backing_stuff(m.x, m.y, m.side as usize, m.along, g + h);
+        let (of, rgb) = cut.and_then(|of| Some((of, of.rgb()?))).unwrap_or_else(|| self.wall_of(at.0, at.1, h, s));
+        let way = (s.1 as f32).arctangent2(s.0 as f32);
         let place = (at.0, at.1, h);
         let speed = 1. + 0.3 * force;
         let weak = self.building.weak_at(m.x, m.y).is_some();
@@ -318,9 +320,12 @@ impl World {
         let h = (EYE_H - 0.1 + self.sim.pitch.tangent() * m.far).clamp(0.1, 2.4);
         let (hx, hy) = (x + face.cosine() * (m.far - 0.05), y + face.sine() * (m.far - 0.05));
         // How deep it goes is for what the wall is made of; what the blow itself meets is the grain there, and that may be mortar.
-        let met = self.floor.shows_at(hx, hy, self.floor.ground_at(hx, hy) + h, SIDES[m.side as usize]);
+        let (sx, sy) = SIDES[m.side as usize];
+        let cut = self.floor.cut_backing_stuff(m.x, m.y, m.side as usize, m.along,
+            self.floor.ground_at((m.x + sx) as f32 + 0.5, (m.y + sy) as f32 + 0.5) + h);
+        let met = cut.unwrap_or_else(|| self.floor.shows_at(hx, hy, self.floor.ground_at(hx, hy) + h, (sx, sy)));
         let i = (m.y * self.floor.w + m.x) as usize;
-        let of = if self.floor.rock_wall(i) || self.floor.foothill_face(m.x, m.y).is_some() { met }
+        let of = if cut.is_some() || self.floor.rock_wall(i) || self.floor.foothill_face(m.x, m.y).is_some() { met }
             else { self.floor.walls.at(m.x, m.y).map_or_else(|| self.floor.faced(i), |w| w.of) };
         let mut goes = self.digs_into(of);
         let cracked = self.building.weak_at(m.x, m.y).is_some() || self.yard_grain_wall(m.x, m.y);
@@ -442,7 +447,11 @@ impl World {
                 // The rest may have come to bear it after all.
                 if !self.bay_goes(tile) { self.bay_holds(&f, tile); continue; }
                 // So many a step, however many were to come down in it.
-                if room > 0 { room -= 1; self.bay_looses(tile, nearby); (f.loose, f.at) = (true, self.time + LOOSENS); }
+                if room > 0 {
+                    room -= 1;
+                    if self.bay_looses(tile, nearby) { continue; }
+                    (f.loose, f.at) = (true, self.time + LOOSENS);
+                }
             } else if !f.loose && (self.sim.beat + tile as u32).is_multiple_of(5) { self.rain(f.x, f.y, 0.5, self.floor.ceil[tile], 1); }
             self.building.falls.push(f);
         }

@@ -171,7 +171,8 @@ impl World {
             at.2 += g - now;
             g = now;
             // The preview stops when the item leaves this floor's geometry.
-            if links.holes.iter().any(|h| h.leads(here, lie.world_of([at.0, at.1, at.2 + g]), v.2).is_some()) { return all; }
+            let world = lie.world_of([at.0, at.1, at.2 + g]);
+            if links.holes.iter().any(|h| h.fits_body(world[0], world[1], any) && h.leads(here, world, v.2).is_some()) { return all; }
             if at.2 <= low { all.extend(ring(was + (at - was) * ((was.2 - low) / (was.2 - at.2).larger(1e-4)).clamp(0., 1.)).map(dust)); return all; }
             // Right before the eyes a grain would hide what is thrown at. And it turns as it flies: so near the floor any side of it may touch.
             if k % EVERY == 0 && at.2 > any && (at.0 - self.player.x).hypotenuse(at.1 - self.player.y) > CLEAR { all.push(dust(at)); }

@@ -30,17 +30,13 @@ fn touches(pools: &Pools, r: &Run, mut each: impl FnMut(u32, u8, f32)) {
 }
 
 impl World {
-    /// Gather wall sites once per floor. The loose banks already know which face supplied
-    /// them and what that bed crumbles into. In a cave any wet, exposed wall can take root.
-    pub(crate) fn roots_lay(&mut self, banks: &[crate::made::Lie]) {
+    /// Gather wall sites from the tears that opened. In a cave any wet, exposed wall can take root.
+    pub(crate) fn roots_lay(&mut self, banks: &[crate::form::Torn]) {
         let f = &self.floor;
         if f.plan.tiles.is_empty() || !(1..=crate::tuning::FLOORS).contains(&f.depth) { return; }
         let mut sites = vec![vec![]; f.rooms.len()];
         let mut torn = vec![0u8; f.tiles.len()];
-        for p in banks {
-            let side = if p.x - p.x.floor() < 0.25 { 0 } else if p.y - p.y.floor() < 0.25 { 1 } else if p.x - p.x.floor() > 0.75 { 2 } else { 3 };
-            torn[f.idx(p.x, p.y)] |= 1 << side;
-        }
+        for t in banks { torn[(t.y * f.w + t.x) as usize] |= 1 << t.side; }
         for y in 1..f.h - 1 { for x in 1..f.w - 1 {
             let i = (y * f.w + x) as usize;
             let room = f.room_at[i];

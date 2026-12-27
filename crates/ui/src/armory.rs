@@ -43,6 +43,7 @@ impl Ui {
         let head = room.top(15.);
         pen.line(head, Al::Left, &format!("{} gems    Stair {}    {} ether", p.gems, w.toll, p.ether.floor()), GOLD, On::Shade);
         let grounded = w.arm_on_floor();
+        let reachable = w.open_pack().and_then(|i| w.satchel_arm(i));
         let load = p.carry_class(grounded);
         let stride = ((1. - load.gait(true)) * 100.).round() as u32;
         let pace = if stride > 0 { format!("Run -{stride}%") } else { "Full speed".into() };
@@ -98,7 +99,7 @@ impl Ui {
                     None => (info.name.to_string(), format!("{}\nReach {:.1}    Recovery {:.2}s", info.blurb, info.reach, info.recovery)),
                 };
                 let location = if Some(a) == grounded { "Strapped to grounded satchel" } else { "Loadout" };
-                choices.rows.push((HELD + a as Id, location, name, note, p.visible_weapon_in(gem_core::wield::Hand::Right) != Some(a) && Some(a) != grounded, Some(a)));
+                choices.rows.push((HELD + a as Id, location, name, note, p.visible_weapon_in(gem_core::wield::Hand::Right) != Some(a) && (Some(a) != grounded || Some(a) == reachable), Some(a)));
             }
             if (self.selected == 6 || self.selected == 0) && w.bite_pending() { self.selected = 7; self.nav.focus = 7; }
         }
@@ -209,11 +210,12 @@ impl Ui {
                 }
             }
             use gem_core::wield::Hand;
-            let grip = (HELD..FIND).contains(id).then_some(*weapon).flatten().filter(|a| Some(*a) != grounded);
+            let grip = (HELD..FIND).contains(id).then_some(*weapon).flatten().filter(|a| Some(*a) != grounded || Some(*a) == reachable);
             if let Some(a) = grip {
                 let b = buttons.foot_right((buttons.w * 0.47).floor());
                 buttons.w -= 4.;
-                if self.button(pen, LEFT_HAND, b, "Equip L", p.visible_weapon_in(Hand::Left) != Some(a)) {
+                let text = if Some(a) == grounded { "Draw L" } else { "Equip L" };
+                if self.button(pen, LEFT_HAND, b, text, p.visible_weapon_in(Hand::Left) != Some(a)) {
                     acts.push(Action::EquipIn(Hand::Left, a));
                     self.nav.focus = *id;
                     self.nav.pointing = false;
@@ -230,7 +232,8 @@ impl Ui {
                 id if id == gem_core::village_jobs::COLLECT_SUPPLIES as Id => "Collect iron",
                 PRACTICE => "Enter yard",
                 FIND.. => "Compare",
-                HELD.. => if *live { "Equip R" } else if grounded.is_some() && grounded == *weapon { "On satchel" } else { "In hand" }, _ => "Apply",
+                HELD.. => if *live && grounded.is_some() && grounded == *weapon { "Draw R" } else if *live { "Equip R" }
+                    else if grounded.is_some() && grounded == *weapon { "On satchel" } else { "In hand" }, _ => "Apply",
             };
             if self.button(pen, APPLY, buttons, label, grip.map_or(*live, |a| p.visible_weapon_in(Hand::Right) != Some(a))) {
                 if *id == PRACTICE { acts.push(Action::Practice); }

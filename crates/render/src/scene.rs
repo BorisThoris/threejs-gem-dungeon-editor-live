@@ -225,6 +225,13 @@ impl Scene {
             self.company.draw(k as u32, w, s, g, &mut self.near, out);
         }
         for k in 0..self.company.feet.len() { let (x, y, g) = self.company.feet[k]; self.shade(x, y, g, 0.45, 0.6); }
+        for fire in &self.company.held_torches {
+            let [x, y, _] = fire.at;
+            let fuel = burning::Fuel { of: gem_matter::Stuff::Tallow, much: 0.8, wide: 0.06, on: Some(Figure::Torch) };
+            self.flames.burn(&Source { key: fire.key, fuel, air: w.air_for(x, y), at: fire.at, bed: &[V::default()], draught: drawn(s, x, y),
+                restless: if s.even { 0. } else { sways(s, x, y) }, fine: 0.7, row: 0, gives: &[] }, s.flames());
+            self.flames.draw(fire.key, s.cam.eye, 0.7, &mut out.live);
+        }
     }
     /// Their lanterns light a room as one's own does, from where they hang in their hands; and so do their blades, when they burn.
     fn lanterns(&mut self, s: &Shot, w: &World) {
@@ -334,16 +341,25 @@ impl Scene {
         for l in &w.lost {
             if s.placing == Some(l.id) || self.company.placed.contains(&l.id) { continue; }
             let (id, g) = (LOST | l.id, s.level.ground_at(l.at.0, l.at.1));
-            if l.at.2 > 0. && let Some(p) = w.lost_patch(l, s.alpha) { self.under_piece(s, &p, g); }
-            let (close, seen) = ((l.at.0 - s.cam.eye[0]).hypot(l.at.1 - s.cam.eye[1]) < FAR, s.cam.sees([l.at.0, l.at.1, l.at.2 + g], if gem_matter::green::coarse(l.figure) > 1. { 2.6 } else { 1.2 }));
-            if !close && !seen { continue; }
+            let far = (l.at.0 - s.cam.eye[0]).hypot(l.at.1 - s.cam.eye[1]);
+            let close = far < FAR;
+            let seen = s.cam.sees([l.at.0, l.at.1, l.at.2 + g], if gem_matter::green::coarse(l.figure) > 1. { 2.6 } else { 1.2 });
+            let shade = l.at.2 > 0. && l.shard.as_ref().is_some_and(|p| {
+                let reach = p.far() + 1.;
+                far < s.cam.reach() + reach && (far < 3. + reach || s.cam.sees([l.at.0, l.at.1, g], reach))
+            });
+            if !close && !seen && !shade { continue; }
             w.lost_parts(l, s.alpha, &mut self.parts);
+            if shade && let Some(p) = l.patch(&self.parts) { self.under_piece(s, &p, g); }
+            if !close && !seen { continue; }
             crate::hands::slim_arrow(l.figure, &mut self.parts);
             // A sword in the air throws a shadow and one that lies does not; a pillar throws one either way. `cast` goes by how high it stands.
             if close { self.near.note(id, l.figure, &l.body, &self.parts, g, true); }
             if seen {
                 let snow = w.snow_loose(l.id);
-                if snow > 0. || !out.loose_weapon(l.figure, &l.body, &self.parts, g, 1.) {
+                if snow > 0. || (!out.loose_shaft(l.figure, &l.body, &self.parts, g)
+                    && !out.loose_weapon(l.figure, &l.body, &self.parts, g, 1.))
+                {
                     out.body(id, l.figure, &l.body, g, 0., 0., |parts, _| parts.clone_from(&self.parts));
                     out.bears(snow);
                     if gem_matter::tree::is(l.figure) { out.leafs(w.leaf_by(l.figure, l.at.0, l.at.1)); }
@@ -357,10 +373,12 @@ impl Scene {
     fn under_piece(&mut self, s: &Shot, p: &Patch, g: f32) {
         let far = (p.x - s.cam.eye[0]).hypot(p.y - s.cam.eye[1]);
         // It shows round the edge of what lies on it, about a hand wide whatever the size.
-        let (near, rim) = (1. - p.low.max(0.) / 1.8, 0.2 + p.low.max(0.) * 0.25);
+        let floor = s.level.ground_at(p.x, p.y);
+        let height = (p.low + g - floor).max(0.);
+        let (near, rim) = (1. - height / 1.8, 0.2 + height * 0.25);
         if near <= 0. || far > s.cam.reach() { return; }
         let (long, wide) = (p.long + rim, p.wide + rim);
-        if far < 3. || s.cam.sees([p.x, p.y, g], long) { self.marks.push(ground(12, p.x, p.y, g + 0.02, long.max(wide), [p.face, long, wide, 0.], [0, 0, 0], 0., 0.8 * near)); }
+        if far < 3. || s.cam.sees([p.x, p.y, floor], long) { self.marks.push(ground(12, p.x, p.y, floor + 0.02, long.max(wide), [p.face, long, wide, 0.], [0, 0, 0], 0., 0.8 * near)); }
     }
 
     fn creature(&mut self, m: &Mob, x: f32, y: f32, g: f32, s: &Shot, fx: &mut Fx, far: f32, out: &mut Grains) {
@@ -850,26 +868,30 @@ impl Scene {
             let r = l.radius * if l.kind == LightKind::Lamp { 1.5 } else { 1.15 };
             let lamp = l.kind == LightKind::Lamp;
             let wide = burning::wide(l.kind);
+            let held = s.world.and_then(|_| self.company.held_torches.iter().find(|f| f.is(l))).copied();
             let mut color = s.world.map_or_else(|| burning::color(l.kind, 1.), |w| w.light_color(l)).map(|c| c * strength(l));
             // It has the colour of what burns in it.
             if let Some(w) = s.world.filter(|_| lamp) { let (own, oil) = (w.lamp_wick().rgb, gem_matter::light::wick(gem_matter::Stuff::Oil).map_or([1.; 3], |o| o.rgb)); for i in 0..3 { color[i] *= own[i] / oil[i]; } }
             // Air that burns turns the flame blue, a breath of it a little.
             if let (true, Some(t)) = (lamp, s.world.map(|w| w.air_tells()).filter(|t| *t > 0.)) { let top = color[0]; for (c, to) in color.iter_mut().zip([0.42, 0.62, 1.]) { *c += (to * top - *c) * t * 0.75; } }
             // It wavers and wanders as its flame does, and the shadows with it. What shines without one is steady.
-            let (gain, (ox, oy)) = if s.even { (1., (0., 0.)) } else if burning::flares(l.kind) {
+            let (gain, (ox, oy)) = if s.even { (1., (0., 0.)) }
+            else if let Some(fire) = held { self.flames.light(fire.key).unwrap_or((1., (0., 0.))) }
+            else if burning::flares(l.kind) {
                 self.flames.near(l.x, l.y).unwrap_or_else(|| {
                     let key = UNSEEN | (l.kind as u64) << 24 | if matches!(l.kind, LightKind::Lamp | LightKind::Sentry | LightKind::Bomb) { 0 } else { l.y as u64 * s.floor.w as u64 + l.x as u64 };
                     self.unseen(s, key, [l.x, l.y, 0.], wide, if burning::shut(l.kind) { STILL } else { sways(s, l.x, l.y) })
                 })
             } else { (1., (0., 0.)) };
             // The lamp is in the left hand, so its shadows fall to the right.
-            let (mut at, color) = (if lamp { self.lamp_at(s) } else { [l.x, l.y, l.h + s.level.ground_at(l.x, l.y)] }, color.map(|c| c * gain));
+            let at = if lamp { self.lamp_at(s) } else { held.map_or_else(|| [l.x, l.y, l.h + s.level.ground_at(l.x, l.y)], |fire| fire.at) };
+            let (mut at, color) = (at, color.map(|c| c * gain));
             if !lamp { at = [at[0] + ox, at[1] + oy, at[2]]; }
             let reach = r * (1. + (gain - 1.) * 0.06);
             self.wavering(s, at, reach, color, if lamp { -wide } else { wide }, gain);
             if lamp { self.on_hands([-0.62, 0.1, 0.55], color.map(|c| c * IN_HAND)); } else { self.near_hands(s, at, reach, color); }
             if (at[0] - eye[0]).hypot(at[1] - eye[1]) < 16. { match l.kind {
-                LightKind::Brazier => fx.embers(at[0], at[1], at[2] + 0.15, 9., s.dt), LightKind::Torch => fx.embers(at[0], at[1], at[2] + 0.3, 3.5, s.dt),
+                LightKind::Brazier => fx.embers(at[0], at[1], at[2] + 0.15, 9., s.dt), LightKind::Torch if held.is_none() => fx.embers(at[0], at[1], at[2] + 0.3, 3.5, s.dt),
                 LightKind::Boss => fx.embers(at[0], at[1], at[2], 14., s.dt), _ => {}
             } }
         }

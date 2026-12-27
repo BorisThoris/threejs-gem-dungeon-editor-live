@@ -45,6 +45,15 @@ pub const LEVER: f32 = 0.45;
 /// From one click of a gun with no load in it to the next.
 pub const CLICK: f32 = 0.2;
 pub const RECOVER: f32 = 0.35;
+/// Seconds for a grip to travel between a carry point and its ready position.
+pub const DRAW_HAND: f32 = 0.29;
+pub const DRAW_BACK: f32 = 0.46;
+pub const DRAW_FLOOR: f32 = 0.38;
+pub const DRAW_PASS: f32 = 0.32;
+/// Seconds to move both grips to the other side.
+pub const DRAW_LONG_PASS: f32 = 0.52;
+/// Fraction of the inward draw spent reaching for the grip.
+pub const DRAW_REACH: f32 = 0.55;
 pub const BUFFER: f32 = 0.30;
 pub const LOAD: f32 = 1.05;
 pub const CROSSBOW_LOAD: f32 = 1.28;

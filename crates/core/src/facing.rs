@@ -127,7 +127,7 @@ impl Facing<'_> {
                 let q = |v: f32| (v * 4. / GRAIN).round() as i32;
                 // Seen from the room: the corners at its left above, right above, left below, right below; a corner's number has 1 for east, 2 for south, 4 for up.
                 let chips = [(0, 4), (1, 4), (0, 0), (1, 0)].map(|(far, up)| q(p.chips[(if on { 1 } else { 0 } << n | far << (1 - n) | up) as usize]));
-                let face = Face { from: [s.from[1 - n], top - s.to[2] + down], to: [s.to[1 - n], top - s.from[2] + down], out: q(p.out[k]), edge: q(p.edge), chips, way: &WAYS[self.f.walls.plots[(s.y * self.f.w + s.x) as usize].way as usize], of: p.of, own: s.own, parts };
+                let face = Face { from: [s.from[1 - n], top - s.to[2] + down], to: [s.to[1 - n], top - s.from[2] + down], out: q(p.out[k]), edge: q(p.edge), chips, way: &WAYS[self.f.walls.plots[(s.y * self.f.w + s.x) as usize].style() as usize], of: p.of, own: s.own, parts };
                 for v in face.from[1].max(0)..face.to[1].smaller(rows as i32 * TILE) { for u in face.from[0].larger(start)..face.to[0].smaller(start + TILE) {
                     let i = (v * TILE + u - start) as usize;
                     if !left[i] { continue; }

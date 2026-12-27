@@ -20,39 +20,96 @@ const STEP: i32 = 8;
 /// The corners of a tile.
 const AT: [(i32, i32); 4] = [(0, 0), (1, 0), (0, 1), (1, 1)];
 
+const CUT_SIDES: [(i32, i32); 4] = [(-1, 0), (0, -1), (1, 0), (0, 1)];
+const CUT_WIDTH: f32 = 1. / gem_core::land::BORE_GRID as f32;
+
 /// The horizontal rock exposed by a bore uses the same survey as the next cut.
 pub(crate) fn bore_floor(f: &Floor, at: (i32, i32), bed: f32, slabs: &mut Vec<Slab>, pages: &mut Pages) {
-    use gem_core::tuning::lie::CELLS;
+    use gem_core::land::BORE_GRID;
     let ends = pages.face(Face { at, side: GROUND, low: 0, high: LUMPS, soil: Soil::Rock });
-    let put = |x, y, z, width, slabs: &mut Vec<Slab>| slabs.push(Slab { pos: [x, y, z, z], size: [width; 2],
+    let put = |x, y, z, size, slabs: &mut Vec<Slab>| slabs.push(Slab { pos: [x, y, z, z], size,
         meta: [FLOOR, 0, 0, CAVE], ends, ..Default::default() });
     let (x, y) = (at.0 as f32, at.1 as f32);
     let tile = (at.1 * f.w + at.0) as usize;
-    if !f.bore_has_pockets(tile) { return put(x, y, bed, 1., slabs); }
-    let width = 1. / CELLS as f32;
-    for v in 0..CELLS { for u in 0..CELLS {
+    let port = f.shaft_port(tile, false);
+    if !f.bore_has_pockets(tile) && port.is_none() { return put(x, y, bed, [1.; 2], slabs); }
+    const N: usize = BORE_GRID as usize;
+    let width = CUT_WIDTH;
+    let center = |u: usize, v: usize| (x + (u as f32 + 0.5) * width, y + (v as f32 + 0.5) * width);
+    let mut drawn = [[false; N]; N];
+    let low: [[f32; N]; N] = std::array::from_fn(|v| std::array::from_fn(|u| {
+        let (cx, cy) = center(u, v);
+        if let Some(port) = port.filter(|p| p.contains(cx, cy)) {
+            drawn[v][u] = true;
+            port.surface
+        } else { f.bore_bed(cx, cy).unwrap_or(bed) }
+    }));
+    // Merge coplanar tops so a lone cut adds a handful of quads.
+    for v in 0..N { for u in 0..N {
+        if drawn[v][u] { continue; }
+        let z = low[v][u];
+        let right = (u + 1..N).find(|&a| drawn[v][a] || low[v][a] != z).unwrap_or(N);
+        let bottom = (v + 1..N).find(|&b| (u..right).any(|a| drawn[b][a] || low[b][a] != z)).unwrap_or(N);
+        for row in &mut drawn[v..bottom] { row[u..right].fill(true); }
+        put(x + u as f32 * width, y + v as f32 * width, z, [(right - u) as f32 * width, (bottom - v) as f32 * width], slabs);
+    } }
+    for (v, row) in low.iter().enumerate() { for (u, &cut) in row.iter().enumerate() {
+        let (u, v) = (u as i32, v as i32);
         let (x, y) = (x + width * u as f32, y + width * v as f32);
         let (cx, cy) = (x + width * 0.5, y + width * 0.5);
-        let cut = f.bore_bed(cx, cy).unwrap_or(bed);
-        put(x, y, cut, width, slabs);
         if cut >= bed { continue; }
-        for (side, (dx, dy)) in [(-1, 0), (0, -1), (1, 0), (0, 1)].into_iter().enumerate() {
+        for (side, (dx, dy)) in CUT_SIDES.into_iter().enumerate() {
             let (px, py) = (cx + dx as f32 * width, cy + dy as f32 * width);
-            let high = if (0..CELLS).contains(&(u + dx)) && (0..CELLS).contains(&(v + dy)) {
-                f.bore_bed(px, py).unwrap_or(bed)
+            let high = if (0..BORE_GRID).contains(&(u + dx)) && (0..BORE_GRID).contains(&(v + dy)) {
+                low[(v + dy) as usize][(u + dx) as usize]
             } else if f.inside(px.floor() as i32, py.floor() as i32) && f.floor_hole(f.idx(px, py)) { cut }
             else { f.bare_at(px, py).min(bed) };
-            let mut low = cut;
-            while low < high {
-                let top = (((low / width).floor() + 1.) * width).min(high);
-                let of = f.rock_at(px, py, (low + top) * 0.5);
-                let ends = crate::masonry::rock_color(of);
-                slabs.push(Slab { pos: [x + (dx > 0) as u8 as f32 * width, y + (dy > 0) as u8 as f32 * width, low, low],
-                    size: [width, top - low], meta: [WALL + side as u8, 0, 0, crate::level::GROUND], ends, ..Default::default() });
-                low = top;
-            }
+            let wall = (x + (dx > 0) as u8 as f32 * width, y + (dy > 0) as u8 as f32 * width);
+            bore_riser(f, wall, (px, py), side, (cut, high), slabs);
         }
     } }
+}
+
+/// The surviving ceiling and the new rock faces inside a roof aperture.
+pub(crate) fn bore_roof(f: &Floor, at: (i32, i32), roof: f32, port: gem_core::links::ShaftPort, slabs: &mut Vec<Slab>, pages: &mut Pages) {
+    let (x, y) = (at.0 as f32, at.1 as f32);
+    let [west, north, east, south] = port.bounds;
+    let ends = pages.face(Face { at, side: ROOF, low: 0, high: LUMPS, soil: Soil::Rock });
+    for [a, b, u, v] in [[x, y, x + 1., north], [x, south, x + 1., y + 1.], [x, north, west, south], [east, north, x + 1., south]] {
+        if a < u && b < v {
+            slabs.push(Slab { pos: [a, b, roof, roof], size: [u - a, v - b],
+                meta: [CEILING, CEILINGS, 0, CAVE], ends, ..Default::default() });
+        }
+    }
+    for (side, (dx, dy)) in CUT_SIDES.into_iter().enumerate() {
+        let (edge, from, to) = match side {
+            0 => (west, north, south), 1 => (north, west, east),
+            2 => (east, north, south), _ => (south, west, east),
+        };
+        let grains = ((to - from) / CUT_WIDTH).round() as i32;
+        for i in 0..grains {
+            let at = from + i as f32 * CUT_WIDTH;
+            let (a, b) = if dx != 0 { (edge, at) } else { (at, edge) };
+            let (px, py) = (a + (dx + dy.abs()) as f32 * CUT_WIDTH * 0.5, b + (dy + dx.abs()) as f32 * CUT_WIDTH * 0.5);
+            let j = f.idx(px, py);
+            if f.roof_hole(j) { continue; }
+            let low = if f.tiles[j].open() { roof.max(snap(f.ceil_at(px, py))) } else { roof };
+            bore_riser(f, (a, b), (px, py), side, (low, port.surface), slabs);
+        }
+    }
+}
+
+/// Draw from the air side of the cut and take each band's material from the rock behind it.
+fn bore_riser(f: &Floor, (x, y): (f32, f32), (px, py): (f32, f32), side: usize, (mut low, high): (f32, f32), slabs: &mut Vec<Slab>) {
+    use gem_core::tuning::lie::CELLS;
+    while low < high {
+        let top = (((low * CELLS as f32).floor() + 1.) / CELLS as f32).min(high);
+        let of = f.rock_at(px, py, (low + top) * 0.5);
+        let ends = crate::masonry::rock_color(of);
+        slabs.push(Slab { pos: [x, y, low, low], size: [CUT_WIDTH, top - low],
+            meta: [WALL + side as u8, 0, 0, crate::level::GROUND], ends, ..Default::default() });
+        low = top;
+    }
 }
 
 /// The rock in the neighbouring column, as seen from the lower side of the cut.
@@ -89,7 +146,11 @@ impl<'a> Caves<'a> {
     }
 
     /// The highest the roof comes over a tile. By the middle of it alone its own slope would throw a shadow on itself.
-    pub fn top(&self, x: i32, y: i32) -> f32 { if self.shaft(x, y) { return self.f.ceil[(y * self.f.w + x) as usize]; } AT.iter().map(|(p, q)| self.roof(x + p, y + q)).fold(f32::MIN, f32::max) + 0.06 }
+    pub fn top(&self, x: i32, y: i32) -> f32 {
+        let tile = (y * self.f.w + x) as usize;
+        if self.shaft(x, y) || self.f.shaft_port(tile, true).is_some() { return self.f.ceil[tile]; }
+        AT.iter().map(|(p, q)| self.roof(x + p, y + q)).fold(f32::MIN, f32::max) + 0.06
+    }
 
     /// Everything seen from one tile. `lie`: the corners of the ground.
     pub fn build(&self, x: i32, y: i32, biome: u8, stairs: &[crate::stairs::Stair], cracks: &[usize], lie: &dyn Fn(i32, i32) -> [f32; 4], ceil: &dyn Fn(i32, i32) -> f32, slabs: &mut Vec<Slab>, pages: &mut Pages) {
@@ -99,21 +160,28 @@ impl<'a> Caves<'a> {
         let wet = f.tiles[i] == Tile::Water;
         let (fx, fy, g, c) = (x as f32, y as f32, snap(f.ground[i] - if wet { SUNK } else { 0. }), snap(ceil(x, y)));
         let own = lie(x, y);
-        let over = |a: i32, b: i32| if self.has(a, b) && !self.shaft(a, b) { AT.map(|(p, q)| self.roof(a + p, b + q)) } else { [snap(ceil(a, b)); 4] };
+        let over = |a: i32, b: i32| {
+            let tile = (b * f.w + a) as usize;
+            if self.has(a, b) && !self.shaft(a, b) && f.shaft_port(tile, true).is_none() {
+                AT.map(|(p, q)| self.roof(a + p, b + q))
+            } else { [snap(ceil(a, b)); 4] }
+        };
         let roof = over(x, y);
         let round = AT.map(|(p, q)| self.form.corner(x + p, y + q));
         let mask = |hit: &dyn Fn(i32, i32) -> bool| ROUND_US.iter().enumerate().fold(0u8, |m, (k, d)| m | (hit(x + d.0, y + d.1) as u8) << k);
         // Water laps at whatever is not water; ground is only dark where rock stands on it.
         let edge = if wet { mask(&|a, b| solid(f, a, b) || f.tiles[(b * f.w + a) as usize] != Tile::Water) } else { mask(&|a, b| solid(f, a, b)) };
         let flat = |pages: &mut Pages, side| pages.face(Face { at: (x, y), side, low: 0, high: LUMPS, soil: Soil::Rock });
-        if !f.floor_hole(i) && f.bore_has_pockets(i) {
+        if !f.floor_hole(i) && (f.bore_has_pockets(i) || f.shaft_port(i, false).is_some()) {
             bore_floor(f, (x, y), f.bed(i), slabs, pages);
         } else if !f.floor_hole(i) {
             let base = if wet { f.bed(i) } else { g };
             slabs.push(Slab { pos: [fx, fy, g, base], size: [1., 1.], meta: [if wet { WATER } else { FLOOR }, biome, edge, CAVE], lift: lifts(g, own), lean: if wet { Default::default() } else { leans(f, x, y) }, nudge: round.map(|c| c.foot), ends: flat(pages, GROUND), ..Default::default() });
         }
         // Over a roof that is gone the ground draws itself.
-        if !self.shaft(x, y) { slabs.push(Slab { pos: [fx, fy, c, c], size: [1., 1.], meta: [CEILING, CEILINGS + biome, mask(&|a, b| solid(f, a, b)), CAVE], lift: lifts(c, roof), nudge: round.map(|c| c.head), ends: flat(pages, ROOF), ..Default::default() }); }
+        if let Some(port) = f.shaft_port(i, true) {
+            bore_roof(f, (x, y), c, port, slabs, pages);
+        } else if !self.shaft(x, y) { slabs.push(Slab { pos: [fx, fy, c, c], size: [1., 1.], meta: [CEILING, CEILINGS + biome, mask(&|a, b| solid(f, a, b)), CAVE], lift: lifts(c, roof), nudge: round.map(|c| c.head), ends: flat(pages, ROOF), ..Default::default() }); }
         for (k, (dx, dy)) in [(-1, 0), (0, -1), (1, 0), (0, 1)].into_iter().enumerate() {
             let (a, b) = (x + dx, y + dy);
             let ends = EDGES[k].0;
@@ -144,7 +212,7 @@ impl<'a> Caves<'a> {
                 let (up, hangs) = (lie(a, b), over(a, b));
                 let above = EDGES[k].1.map(|c| up[c]);
                 if !f.excavated(i) { face(low, above, 0); }
-                face([0, 1].map(|n| hangs[EDGES[k].1[n]].min(high[n])), high, 4);
+                if !(self.gone)(x, y) { face([0, 1].map(|n| hangs[EDGES[k].1[n]].min(high[n])), high, 4); }
                 if f.excavated(i) && !f.floor_hole((b * f.w + a) as usize) {
                     bore_side((x, y), (a, b), k, f.bed(i), above, slabs, pages);
                 }
@@ -203,7 +271,7 @@ mod tests {
         let tile = w.lab_bore_site().expect("a generated room below this flagstone");
         assert!(!w.lab_open_ground(tile));
         let (x, y) = ((tile % w.floor.w as usize) as f32, (tile / w.floor.w as usize) as f32);
-        let (px, py) = (x + 0.375, y + 0.375);
+        let (px, py) = (x + 0.34375, y + 0.34375);
         let top = w.floor.bed(tile);
         assert_eq!(w.lab_bore_point(px, py, 0.12), None);
         let saved = World::resume(&w.save_exact()).unwrap();
@@ -213,9 +281,52 @@ mod tests {
         let ends = |s: &Slab, ax, ay| s.meta[0] & 15 == FLOOR && (s.pos[0]..s.pos[0] + s.size[0]).contains(&ax)
             && (s.pos[1]..s.pos[1] + s.size[1]).contains(&ay);
         assert_eq!(level.slabs.iter().filter(|s| ends(s, px, py)).map(|s| s.pos[2]).collect::<Vec<_>>(), vec![low]);
-        assert!(level.slabs.iter().any(|s| ends(s, px + 0.25, py) && s.pos[2] == top));
+        assert!(level.slabs.iter().any(|s| ends(s, px + 0.0625, py) && s.pos[2] == top));
+        let tops = level.slabs.iter().filter(|s| s.meta[0] & 15 == FLOOR
+            && (x..x + 1.).contains(&s.pos[0]) && (y..y + 1.).contains(&s.pos[1])).count();
+        assert!(tops <= 5, "a single cut should only subdivide the slabs it touches, found {tops}");
         assert!(level.slabs.iter().any(|s| s.meta[3] == crate::level::GROUND && (WALL..WALL + 4).contains(&(s.meta[0] & 15))
             && (x + 0.25..=x + 0.5).contains(&s.pos[0]) && (y + 0.25..=y + 0.5).contains(&s.pos[1]) && s.pos[2] == low));
+    }
+
+    #[test]
+    fn a_saved_narrow_shaft_mesh_removes_only_the_open_columns_on_both_floors() {
+        let (mut w, tile) = World::lab_fine_bore().expect("a generated shaft above a natural ceiling");
+        let (x, y) = ((tile % w.floor.w as usize) as f32 + 0.5, (tile / w.floor.w as usize) as f32 + 0.5);
+        assert_eq!(w.lab_bore_point(x, y, 0.15), None);
+        let mut w = World::resume(&w.save_exact()).expect("both shaft mouths survive loading");
+        let assert_mesh = |floor: &Floor, at: usize, roof: bool| {
+            let port = floor.shaft_port(at, roof).expect("a partial aperture");
+            let (x, y) = ((at % floor.w as usize) as f32, (at / floor.w as usize) as f32);
+            let mut l = Level::default();
+            l.build(floor);
+            let grid = gem_core::land::BORE_GRID;
+            let surface = if roof { CEILING } else { FLOOR };
+            for v in 0..grid { for u in 0..grid {
+                let (x, y) = (x + (u as f32 + 0.5) * CUT_WIDTH, y + (v as f32 + 0.5) * CUT_WIDTH);
+                let covered = l.slabs.iter().any(|s| s.meta[0] & 15 == surface && (s.pos[0]..s.pos[0] + s.size[0]).contains(&x)
+                    && (s.pos[1]..s.pos[1] + s.size[1]).contains(&y));
+                assert_eq!(covered, !port.contains(x, y), "surface at ({x}, {y}), roof {roof}");
+            } }
+            let [left, near, right, far] = port.bounds;
+            if !roof { assert_eq!(l.floor_at((left + right) * 0.5, (near + far) * 0.5), port.surface); }
+            assert!(l.slabs.iter().any(|s| s.meta[3] == crate::level::GROUND && s.meta[0] & 15 == WALL
+                && s.pos[0] == left && (near..far).contains(&s.pos[1])
+                && if roof { s.pos[2] + s.size[1] == port.surface } else { s.pos[2] == port.surface }),
+                "the cut has a rock face down to its physical opening");
+        };
+        assert_mesh(&w.floor, tile, false);
+        let sight = w.sights().into_iter().find(|s| s.down && s.open.iter().any(|([left, top, wide, high], _)| {
+            *wide < 1. && *high < 1. && (*left..*left + *wide).contains(&x) && (*top..*top + *high).contains(&y)
+        })).expect("the same opening is visible");
+        w.place_within(sight.to, |w| {
+            let i = w.floor.idx(x + sight.by[0], y + sight.by[1]);
+            assert_mesh(&w.floor, i, true);
+            // The same exposed roof can use the regular room mesh when there is no cave survey.
+            let mut stone = w.floor.clone();
+            stone.soil.clear();
+            assert_mesh(&stone, i, true);
+        }).expect("the opened room is awake");
     }
 
     #[test]
