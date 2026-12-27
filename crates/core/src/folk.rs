@@ -144,16 +144,15 @@ impl World {
         self.sim.dirty = true;
     }
 
-    /// What the lamplighter does before anything else while he is up: the next lantern that burns by day or is dark by night. And on
-    /// a night of lanterns he stands and looks.
-    fn folk_lamp(&self, m: &Mob, now: &Turn) -> Option<(Turn, Option<usize>)> {
+    /// What the lamplighter does before anything else while he is up: the next lantern that burns by day or is dark by night.
+    fn folk_lamp(&self, m: &Mob, now: &Turn) -> Option<(Turn, usize)> {
         if m.kind != MobKind::Lamplighter || now.does == Does::Sleeps { return None; }
         let lit = burns_at(self.hour());
         let far = |t: &Thing| (t.x - m.x).hypotenuse(t.y - m.y);
-        let next = self.floor.things.iter().filter(|t| t.kind == ThingKind::Lamppost && !t.gone && t.on != lit && (!lit || self.road_wick(t))).min_by(|a, b| far(a).against(&far(b)));
+        let next = self.floor.things.iter().filter(|t| t.kind == ThingKind::Lamppost && !t.gone && t.on != lit && (!lit || self.road_wick(t))).min_by(|a, b| far(a).against(&far(b)))?;
         // From under it, on the road.
-        if let Some(t) = next { let o = t.out(); return Some((Turn { from: 0., at: (t.x + o.0, t.y + o.1), faces: (t.x, t.y), does: Does::Works }, Some(t.id))); }
-        (self.sky.night_is() == Night::Lanterns && self.sky.night()).then_some((Turn { from: 0., at: (86.5, 75.5), faces: (86.5, 84.), does: Does::Stands }, None))
+        let o = next.out();
+        Some((Turn { from: 0., at: (next.x + o.0, next.y + o.1), faces: (next.x, next.y), does: Does::Works }, next.id))
     }
     /// One step of somebody's day.
     pub(crate) fn folk_step(&mut self, m: &mut Mob) {
@@ -173,11 +172,15 @@ impl World {
         }
         let day = PEOPLE[who].at(self.hour());
         let lamp = self.folk_lamp(m, day);
-        let t = lamp.as_ref().map_or(day, |l| &l.0);
-        let sees = d < LOOKS && self.sees_player(m, false);
         let sore = m.v > self.time || self.home.folk[who].sore > 0;
+        let lantern_night = m.kind == MobKind::Lamplighter && day.does != Does::Sleeps && self.sky.night() && self.sky.night_is() == Night::Lanterns;
+        let walk = if lamp.is_none() && lantern_night && !sore { self.procession_turn(m) } else { None };
+        let looking_up = Turn { from: 0., at: (86.5, 75.5), faces: (86.5, 84.), does: Does::Stands };
+        let t = lamp.as_ref().map(|l| &l.0).or_else(|| walk.as_ref().map(|w| &w.0)).unwrap_or(if lantern_night { &looking_up } else { day });
+        let sees = d < LOOKS && self.sees_player(m, false);
         // Somebody who stands and looks at them is looked at, by whoever is up.
-        if sees && !sore && t.does != Does::Sleeps && angle_gap(dir + std::f32::consts::PI, self.player.face) < 0.5 && !self.player.moving {
+        if sees && !sore && t.does != Does::Sleeps && !walk.as_ref().is_some_and(|(_, moving)| *moving)
+            && angle_gap(dir + std::f32::consts::PI, self.player.face) < 0.5 && !self.player.moving {
             m.set(Mode::Idle);
             m.face = eased(m.face, dir);
             return;
@@ -195,7 +198,7 @@ impl World {
             m.set(Mode::Idle);
             return;
         }
-        if let Some((_, Some(i))) = lamp && m.mode == Mode::Kneel && m.t > LIGHTS_IN {
+        if let Some((_, i)) = lamp && m.mode == Mode::Kneel && m.t > LIGHTS_IN {
             let to = &mut self.floor.things[i];
             to.on = !to.on;
             let (x, y, up) = (to.x, to.y, to.on);

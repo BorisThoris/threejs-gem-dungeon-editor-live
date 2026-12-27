@@ -50,7 +50,7 @@ The saw can be funded before cutting the windfall. In a separate seed 7 check, e
 
 **Road orders** under **Village work** lists a builder’s errand, a route to explore and a shipment to get out, according to what is still available in the current yard. The road journal counts actual returns from below. Falling through lake ice opens an invitation to practise crossing it in a separate yard. Come back from practice and your expedition is waiting for you.
 
-After the Crown, a bell hangs outside the village lodge. Ring it to bring up the evening lanterns. During the day the prompt tells you it will wait until dusk. When a star falls, the bell marks the real landing site on the map. A star you miss stays subject to the normal nights and weather. You can ring again on a later visit.
+After the Crown, a bell hangs outside the village lodge. Ring it to bring up the evening lanterns. During the day the prompt tells you it will wait until dusk. On a solo visit, wait near the bell for Bram to finish his rounds, then follow his lantern down the old terrace steps to the lookout. If you miss him or he cannot make the walk, ring again after dawn. When a star falls, the bell marks the real landing site on the map. A star you miss stays subject to the normal nights and weather.
 
 In a hosted yard, everybody can bring wood to either lamp. Use gives the amount shown, up to what is still needed. The signs go up for the whole party. The player who founded the yard can turn the shutters, including after another player takes over as network leader. The signs and the wood belong to that room. Your solo yard and material stock are separate.
 

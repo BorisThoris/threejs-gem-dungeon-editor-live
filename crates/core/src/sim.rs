@@ -2190,7 +2190,7 @@ impl World {
         out.extend(fires.iter().take(6).map(|(_, f)| Light { x: f.x as f32 + 0.5, y: f.y as f32 + 0.5, h: 0.8, radius: 2. + 4. * f.heat, kind: LightKind::Fire }));
         for m in &self.mobs {
             if m.gone || m.mode == Mode::Dead || !near(m.x, m.y) { continue; }
-            let Some((h, radius, kind)) = crate::shine::own_light(m) else { continue };
+            let Some((h, radius, kind)) = self.procession_light(m).or_else(|| crate::shine::own_light(m)) else { continue };
             out.push(Light { x: m.x, y: m.y, h, radius, kind });
         }
         self.growth_lights(&mut out);
