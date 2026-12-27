@@ -1,10 +1,14 @@
 use super::*;
 use gem_matter::{Figure, Stuff, plan};
 
+fn paid_yard(seed: u32) -> World {
+    World::above_as(seed, Delver::ALL[0], 7, gem_core::home::Home { road: true, ..Default::default() }, Default::default())
+}
+
 #[test]
 fn the_old_cart_has_a_clear_approach_and_return_across_seeds() {
     for seed in gem_asked::seeds(24).chain([7, u32::MAX]) {
-        let w = World::above_with(seed, Delver::ALL[0], 7);
+        let w = paid_yard(seed);
         let (x, y) = w.worksite_at().unwrap_or_else(|| panic!("no cart on seed {seed}"));
         let start = w.floor.start;
         let cellar = ways(seed)[2];
@@ -32,7 +36,7 @@ fn shards(w: &World) -> usize {
 
 #[test]
 fn a_plank_looses_the_cart_iron_and_the_blast_scatters_the_same_stock() {
-    let mut w = World::above_with(7, Delver::ALL[0], 7);
+    let mut w = paid_yard(7);
     let (i, (x, y)) = cart(&w);
     let at = (x, y);
     let n = |f| plan(f).slots.iter().filter(|s| s.stuff == Stuff::Iron).count();

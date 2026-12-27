@@ -1383,6 +1383,7 @@ mod tests {
         pay_at_the_road(&mut g);
         let w = g.world.as_ref().unwrap();
         assert!(!w.home.road && !g.home.road && g.store.get("above").is_empty());
+        assert!(w.worksite_at().is_none(), "a refused payment also leaves the road unchanged");
         assert_eq!(w.player.craft.store.of(gem_matter::Stuff::Wood), tuning::road::WOOD + 3);
         assert!(w.notice.contains("keep the wood"), "{}", w.notice);
         g.store = Store::Small(all, usize::MAX);

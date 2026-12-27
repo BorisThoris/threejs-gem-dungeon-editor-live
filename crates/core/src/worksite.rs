@@ -10,6 +10,8 @@ use crate::tuning::{ether::GRAINS_MAX, noise, worksite::*};
 
 /// A standing salvage cart, as distinct from the wedged carts below.
 const RECLAIM: u8 = 1;
+/// A refused road payment can leave an empty slot if other things appeared in the same frame.
+const WITHDRAWN: i32 = -1;
 
 pub(crate) fn is_cart(t: &Thing) -> bool { t.kind == ThingKind::Cart && t.v == RECLAIM }
 
@@ -19,7 +21,7 @@ pub fn cart_figure(t: &Thing) -> Figure {
 
 /// On an open shoulder in sight of the way, with room for a delver to pass on either side.
 pub(crate) fn lay(f: &mut Floor) {
-    if !f.is_country() { return; }
+    if !f.is_country() || f.things.iter().any(|t| is_cart(t) && t.n != WITHDRAWN) { return; }
     let stair = ways(f.seed)[2];
     let walked = f.steps(stair);
     let center = (stair.0 as i32, stair.1 as i32);
@@ -45,17 +47,39 @@ pub(crate) fn lay(f: &mut Floor) {
     }
     let Some((_, (x, y))) = best else { return };
     let room = f.room_of(x, y).max(0) as usize;
+    let withdrawn = f.things.iter().position(|t| is_cart(t) && t.n == WITHDRAWN);
     let cart = f.add_thing(ThingKind::Cart, x, y, room);
     (cart.state, cart.v) = (crate::carts::STANDS, RECLAIM);
+    if let Some(i) = withdrawn {
+        let mut cart = f.things.pop().expect("a new cart");
+        cart.id = i;
+        f.things[i] = cart;
+    }
 }
 
 fn tile_center(x: i32, y: i32) -> (f32, f32) { (x as f32 + 0.5, y as f32 + 0.5) }
 
 impl World {
+    pub(crate) fn stands_worksite(&mut self) {
+        if self.home.road && self.ways.above && self.is_above() && self.worksite_at().is_none() {
+            lay(&mut self.floor);
+            self.sim.dirty = true;
+        }
+    }
+
+    /// The shell refused the road payment in the frame it was made.
+    pub(crate) fn withdraw_worksite(&mut self) {
+        let Some(i) = self.floor.things.iter().position(|t| is_cart(t) && !t.gone && t.n != WITHDRAWN) else { return };
+        let (x, y) = (self.floor.things[i].x, self.floor.things[i].y);
+        self.solidify(x, y, false);
+        if i + 1 == self.floor.things.len() { self.floor.things.pop(); }
+        else { (self.floor.things[i].gone, self.floor.things[i].n) = (true, WITHDRAWN); }
+    }
+
     /// Where the cart stands, or the spot where it has been dismantled.
     pub fn worksite_at(&self) -> Option<(f32, f32)> {
         if !self.floor.is_country() { return None; }
-        self.floor.things.iter().find(|t| is_cart(t)).map(|t| (t.x, t.y))
+        self.floor.things.iter().find(|t| is_cart(t) && t.n != WITHDRAWN).map(|t| (t.x, t.y))
     }
 
     pub(crate) fn worksite_line(&self, t: &Thing) -> (String, bool) {

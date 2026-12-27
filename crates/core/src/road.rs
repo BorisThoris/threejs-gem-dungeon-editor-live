@@ -20,6 +20,7 @@ impl World {
         if !self.player.craft.store.spend(Stuff::Wood, WOOD) { return; }
         let (x, y) = (self.floor.things[i].x, self.floor.things[i].y);
         self.set_road(true);
+        self.stands_worksite();
         self.emit(Ev::Buy, x, y, 0.);
         self.say("Both signs are up. The cave and cellar are on your map.");
     }
@@ -28,6 +29,7 @@ impl World {
     pub fn refund_road(&mut self) {
         if !self.home.road { return; }
         self.set_road(false);
+        self.withdraw_worksite();
         self.player.craft.store.add(Stuff::Wood, WOOD);
         self.say("No room to save the signs. You keep the wood.");
     }

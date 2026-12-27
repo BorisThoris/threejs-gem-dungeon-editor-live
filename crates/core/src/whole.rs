@@ -171,6 +171,7 @@ impl World {
             if packed.written() { w.home.lockers = packed; }
         }
         w.stands_hoist();
+        w.stands_worksite();
         Some(w)
     }
     /// The world out of `save_pack`, and whether it holds a body of a blueprint that this build does not have.
