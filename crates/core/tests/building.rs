@@ -46,6 +46,50 @@ fn a_maul_takes_grains_out_of_a_sound_wall() {
     assert!(sees(&restored, depth - GRAIN * 0.5) && !sees(&restored, depth + GRAIN * 0.5));
 }
 
+#[test]
+fn a_powder_ball_leaves_a_saved_cut_in_a_laid_wall() {
+    use gem_core::tuning::EYE_H;
+    use gem_matter::{GRAIN, bank};
+    let mut w = World::new(0, Delver::ALL[0]);
+    let (x, y) = (42, 12);
+    let (px, py) = (42.5, 13.5);
+    w.lab_stand(px, py);
+    w.mobs.clear();
+    assert!(w.wall_gives(x, y) && w.building.weak_at(x, y).is_none());
+    assert!(!w.floor.wild(x, y + 1), "the shot meets masonry off a built room");
+    let h = w.floor.ground_at(px, py) + EYE_H - 0.1;
+    let face = y as f32 + 1.;
+    let samples: Vec<_> = (-3..=3).flat_map(|i| (-3..=3).map(move |j| {
+        [px + (i as f32 + 0.5) * GRAIN, face - GRAIN * 0.5, h + j as f32 * GRAIN]
+    })).filter(|p| w.floor.stands_at(*p).is_some_and(|(piece, _)| {
+        piece.kind == gem_core::pieces::Kind::Laid && bank::brittle(piece.of)
+    })).collect();
+    assert!(!samples.is_empty(), "seed 0, laid stone at {x},{y}");
+    let behind = [px, face - 0.5, h];
+    let backed = w.floor.stands_at(behind).unwrap().0.id;
+    if !w.player.weapons.contains(&Weapon::Pistol) { w.player.weapons.push(Weapon::Pistol); }
+    assert!(w.equip(Weapon::Pistol).is_empty());
+    w.player.charges = 6;
+    w.player.ready_at = 0.;
+    let input = Input { aim: Some(-std::f32::consts::FRAC_PI_2), ..Default::default() };
+    w.step(&Input { attack: true, ..input });
+    for _ in 0..24 {
+        if saw(&w, Ev::Shoot) { break; }
+        w.step(&input);
+    }
+    assert_eq!(w.player.charges, 5);
+    assert!(w.events.iter().any(|e| e.kind == Ev::Puff && (e.x - px).abs() < 0.1 && (e.y - face).abs() < 0.1));
+    let missing = |w: &World| samples.iter().copied().filter(|&p| w.floor.stands_at(p).is_none()).collect::<Vec<_>>();
+    let cut = missing(&w);
+    assert!(!cut.is_empty(), "a shot leaves air at the face of the laid wall at {x},{y}");
+    let restored = World::resume(&w.save_exact()).expect("the laid wall saves after the shot");
+    assert_eq!(missing(&restored), cut);
+    for w in [&w, &restored] {
+        assert!(!w.building.marked.iter().any(|m| (m.x, m.y) == (x, y)));
+        assert_eq!(w.floor.stands_at(behind).unwrap().0.id, backed);
+    }
+}
+
 /// Everywhere that can be walked to from a place without going through any tile `not` says no to.
 fn walk(f: &Floor, from: (f32, f32), not: impl Fn(usize) -> bool) -> Vec<bool> {
     let mut out = vec![false; f.tiles.len()];

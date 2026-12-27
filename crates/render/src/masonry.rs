@@ -6,10 +6,38 @@ use gem_core::bond::{Flat, TILE, axis, without};
 use gem_core::building::SIDES;
 use gem_core::map::Floor;
 use gem_core::masonry::{Into, Wall};
-use gem_matter::GRAIN;
+use gem_matter::{GRAIN, Stuff};
 
 /// Marks a face that was inside until somebody broke it. The other marks are listed in level.wgsl, at `meta_`.
 pub(crate) const RAW: u8 = 126;
+/// A face of the cut hillside takes the light with the rest of the land.
+const CUT_ROCK: u8 = 241;
+
+fn behind(s: &Slab) -> [f32; 3] {
+    let mut at = [s.pos[0], s.pos[1], s.pos[2]];
+    let half = GRAIN * 0.5;
+    match s.meta[0] & 15 {
+        FLOOR | CEILING => {
+            at[0] += s.size[0] * 0.5;
+            at[1] += s.size[1] * 0.5;
+            at[2] += if s.meta[0] & 15 == FLOOR { -half } else { half };
+        }
+        wall => {
+            let (dx, dy) = SIDES[(wall - WALL) as usize];
+            at[0] += dy.abs() as f32 * s.size[0] * 0.5 - dx as f32 * half;
+            at[1] += dx.abs() as f32 * s.size[0] * 0.5 - dy as f32 * half;
+            at[2] += s.size[1] * 0.5;
+        }
+    }
+    at
+}
+
+fn rock_color(of: Stuff) -> [u8; 4] {
+    use gem_core::{layers::Bed, sod::Is};
+    let bed = Bed::ALL.into_iter().find(|bed| bed.stuff() == of).unwrap_or(Bed::Granite);
+    let [r, g, b] = crate::fields::hue(Is::Rock(bed, of), 0., 0.5).map(crate::fields::byte);
+    [r, g, b, 0]
+}
 
 /// What is left of that tile of wall, if a block is out of it. Until then it is drawn as it always was, blows or no blows.
 pub fn bitten(f: &Floor, x: i32, y: i32) -> Option<&Wall> {
@@ -40,6 +68,8 @@ fn bare(face: Flat, by: &[Flat], d: usize) -> Vec<Flat> {
 
 /// `biome`: whose look it has.
 pub fn blocks(f: &Floor, w: &Wall, biome: u8, slabs: &mut Vec<Slab>) {
+    let first = slabs.len();
+    let foothill = f.foothill_cut(w.x, w.y);
     let id = |x: i32, y: i32| (y * f.w + x) as usize;
     let g = |v: i32| v as f32 * GRAIN;
     let grains = |h: f32| (h / GRAIN).round() as i32;
@@ -51,7 +81,7 @@ pub fn blocks(f: &Floor, w: &Wall, biome: u8, slabs: &mut Vec<Slab>) {
     let own = within(w);
     let lies = |(a, b): Flat, up: bool, slabs: &mut Vec<Slab>| { let (kind, layer, z) = if up { (FLOOR, biome, g(a[2])) } else { (CEILING, CEILINGS + biome, g(a[2])) }; slabs.push(Slab { pos: [g(a[0]), g(a[1]), z, z], size: [g(b[0] - a[0]), g(b[1] - a[1])], meta: [kind, layer, 0, RAW], ..Default::default() }); };
     for b in &own {
-        if f.is_land() && !f.foothill_cut(w.x, w.y) || b.1[2] < all.1[2] {
+        if f.is_land() && !foothill || b.1[2] < all.1[2] {
             for l in bare(side(b.0, b.1, UP), &own, UP) { lies(l, true, slabs); }
         }
         if b.0[2] > all.0[2] { for l in bare(side(b.0, b.1, DOWN), &own, DOWN) { lies(l, false, slabs); } }
@@ -82,7 +112,7 @@ pub fn blocks(f: &Floor, w: &Wall, biome: u8, slabs: &mut Vec<Slab>) {
             for l in gone { face((d + 2) % 4, l, w.lo, 0, RAW); }
             continue;
         }
-        let ground = if f.foothill_cut(w.x, w.y) { w.lo } else { f.ground[id(a, b)] };
+        let ground = if foothill { w.lo } else { f.ground[id(a, b)] };
         let ceil = f.ceil[id(a, b)];
         let between = |l: Flat, lo: i32, hi: i32| { let (mut a, mut b) = l; (a[2], b[2]) = (a[2].max(lo), b[2].min(hi)); (a, b) };
         for l in &gone {
@@ -96,6 +126,17 @@ pub fn blocks(f: &Floor, w: &Wall, biome: u8, slabs: &mut Vec<Slab>) {
             let at = |v: i32| if v == edge.0[1 - k] { solid(f, a - sx, b - sy) as u8 } else { 0 } | if v == edge.1[1 - k] { (solid(f, a + sx, b + sy) as u8) << 1 } else { 0 };
             let (from, to) = (g(l.0[2]), g(l.1[2]));
             face(d, l, ground, at(l.0[1 - k]) | at(l.1[1 - k]) | ((to >= ceil - 0.03) as u8) << 2 | ((from <= ground + 0.03) as u8) << 3, 0);
+        }
+    }
+    if foothill {
+        let stand = f.stands_in(all.0.map(g), all.1.map(g), false);
+        for slab in &mut slabs[first..] {
+            let at = behind(slab);
+            let of = stand.pieces.iter().find(|p| p.kind == gem_core::pieces::Kind::Rock
+                && (0..3).all(|k| (p.from[k]..p.to[k]).contains(&at[k])))
+                .map_or_else(|| f.rock_at(at[0], at[1], at[2]), |p| p.of);
+            slab.meta[3] = CUT_ROCK;
+            slab.ends = rock_color(of);
         }
     }
 }
@@ -181,6 +222,70 @@ mod tests {
             check(&l);
             l.update(f);
             assert_eq!(l.texels[tile[1] as usize * crate::level::MAP + tile[0] as usize][0], 255, "the wall still occludes light");
+        }
+    }
+
+    #[test]
+    fn a_foothill_recess_shows_the_rock_that_the_pick_leaves() {
+        use crate::level::Program;
+        use gem_core::land::{SKY, Soil, Spot};
+        use gem_core::map::Tile;
+        use gem_matter::breaks::Breaks;
+        use super::{CUT_ROCK, GRAIN, SIDES, behind, rock_color};
+
+        let (w, x, y, side) = [gem_core::land::LAND, 5, 13, 34, 89].into_iter().find_map(|seed| {
+            let mut w = World::above_with(seed, gem_core::Delver::ALL[0], 7);
+            let f = &w.floor;
+            let reached = f.steps(f.start);
+            let sides = |x, y| SIDES.into_iter().enumerate().filter_map(move |(side, (dx, dy))| {
+                let i = (y * f.w + x) as usize;
+                let j = ((y + dy) * f.w + x + dx) as usize;
+                if f.tiles[i] != Tile::Wall || f.soil[i] != Soil::Rock || f.tiles[j] != Tile::Floor
+                    || f.room_at[j] != Spot::Cave as i16 || f.ceil[j] >= SKY { return None; }
+                let at = (x as f32 + 0.5 + dx as f32, y as f32 + 0.5 + dy as f32);
+                let z = f.ground_at(at.0, at.1) + gem_core::tuning::EYE_H - 0.1;
+                let of = f.rock_at(x as f32 + 0.5 + dx as f32 * 0.45, y as f32 + 0.5 + dy as f32 * 0.45, z);
+                matches!(of.breaks(), Breaks::Blocks | Breaks::Shatters).then_some((side, at, j))
+            });
+            let mut faces = Vec::new();
+            for y in 1..f.h - 1 { for x in 1..f.w - 1 {
+                faces.extend(sides(x, y).filter(|(_, _, j)| reached[*j] < u16::MAX).map(|(side, at, _)| (x, y, side, at)));
+            } }
+            for (x, y, side, at) in faces {
+                w.lab_stand(at.0, at.1);
+                w.lab_pick();
+                let on = (x as f32 + 0.5, y as f32 + 0.5);
+                for _ in 0..3 {
+                    w.lab_strikes(at, on, 0., false);
+                    if w.floor.foothill_cut(x, y) && super::bitten(&w.floor, x, y).is_some() { return Some((w, x, y, side)); }
+                }
+            }
+            None
+        }).expect("a pick can reach brittle rock in a generated foothill gallery");
+
+        let (dx, dy) = SIDES[side];
+        let (across, sign) = if dx == 0 { (1, dy) } else { (0, dx) };
+        let tile = [x, y];
+        let plane = (tile[across] + (sign > 0) as i32) as f32;
+        let saved = World::resume(&w.save_exact()).expect("the carved foothill survives exact reload");
+        for world in [&w, &saved] {
+            let f = &world.floor;
+            let mut level = Level::default();
+            level.build(f);
+            let cuts = level.slabs.iter().filter(|s| {
+                if s.meta[3] != CUT_ROCK || s.meta[0] & 15 != WALL + side as u8 { return false; }
+                let mid = behind(s);
+                (0..2).all(|k| mid[k].floor() as i32 == tile[k])
+                    && (plane - s.pos[across]) * sign as f32 > GRAIN * 0.5
+            }).collect::<Vec<_>>();
+            assert!(!cuts.is_empty(), "seed {}, rock at {tile:?} has a recessed face on side {side}", world.seed);
+            for slab in cuts {
+                let at = behind(slab);
+                let piece = f.stands_at(at).expect("a visible cut is backed by standing rock").0;
+                assert_eq!(piece.kind, gem_core::pieces::Kind::Rock);
+                assert_eq!(slab.program(), Program::Land);
+                assert_eq!(slab.ends, rock_color(piece.of), "the face at {at:?} uses the rock that stands there");
+            }
         }
     }
 

@@ -237,13 +237,19 @@ fn the_bed_of_a_tear_survives_as_loose_grains_and_resumes() {
         let back = World::save_unpack(&w.save_pack()).0.expect("read the opened floor");
         let cells = CELLS as f32;
         let center = |a: f32| ((a * cells).floor() + 0.5) / cells;
+        let tears = form::torn(&f);
+        let near = 0.5 / cells;
+        let backing = 0.5 / tuning::lie::CELLS as f32;
         for pile in &piles {
             let (a, b) = (pile.x, pile.y);
-            let t = form::torn(&f).into_iter().find(|t| t.x == a as i32 && t.y == b as i32).unwrap();
-            let (u, v) = [(0., 0.5), (0.5, 0.), (1., 0.5), (0.5, 1.)][t.side];
+            let t = tears.iter().find(|t| {
+                let (u, v) = [(near, 0.5), (0.5, near), (1. - near, 0.5), (0.5, 1. - near)][t.side];
+                (t.x as f32 + u, t.y as f32 + v) == (a, b)
+            }).unwrap();
+            let (u, v) = [(-backing, 0.5), (0.5, -backing), (1. + backing, 0.5), (0.5, 1. + backing)][t.side];
             let bed = f.rock_at(t.x as f32 + u, t.y as f32 + v, f.bare_at(a, b) + (TORN[0] + TORN[1]) * 0.5);
             let grain = crumbles(bed).unwrap_or(Stuff::Earth);
-            assert_eq!(pile.stuff, grain);
+            assert_eq!(pile.stuff, grain, "seed {seed}, floor {depth}, tear {t:?}: backing is {bed:?}");
             assert_eq!(pile.much, tuning::heaps::COMES[!t.middle as usize]);
             // Wall chips can already have settled on top of the original grains.
             let top = w.pools.cells.iter().find(|c| w.pools.spot(c.at) == (center(a), center(b))).unwrap();

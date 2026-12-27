@@ -781,7 +781,11 @@ impl World {
         let mut out = [0; Stuff::ALL.len()];
         // A surface dent leaves a continuous band of native rock behind it.
         let depth_limit = if foothill.is_some() { TILE / 3 } else { TILE };
-        let Some(face) = (0..depth_limit).find(|&d| { at[k] = depth(d); Self::grain_of(&self.floor.walls, &parts, at).is_some() }) else { return out };
+        let Some((face, facing)) = (0..depth_limit).find_map(|d| {
+            at[k] = depth(d);
+            Self::grain_block(&self.floor.walls, &parts, at).map(|(of, ..)| (d, of))
+        }) else { return out };
+        if crate::crumbs::settles_as(facing).is_none() { return out; }
         at[k] = depth(face);
         let radius = (chip.r / GRAIN).ceil() as i32;
         let mut cut_tiles = Vec::new();
@@ -1761,6 +1765,28 @@ fn a_physical_cut_does_not_pay_again_for_a_saved_dent() {
     let marked_spoil: u32 = marked.wall_grains(x, y, chip).iter().sum();
     assert!(clean_spoil > 0 && marked_spoil < clean_spoil);
     assert_eq!(clean.floor.walls.removed, marked.floor.walls.removed);
+}
+
+#[test]
+fn a_grain_cut_stops_at_iron_in_front_of_stone() {
+    let (x, y) = (7, 8);
+    let mut w = World::lab_walls(5, Biome::Stone, 1);
+    let n = w.wall_laid(x, y);
+    let all = w.wall_into(n);
+    let edge = x * TILE;
+    let (along, h, n, k, of) = (1..2 * TILE).find_map(|z| (1..TILE - 1).find_map(|a| {
+        let grain = |d| World::grain_block(&w.floor.walls, &all, [edge + d, y * TILE + a, z]);
+        let (of, n, k) = grain(0)?;
+        (1..TILE).any(|d| grain(d).is_some_and(|(back, j, l)| {
+            (j, l) != (n, k) && crate::crumbs::settles_as(back).is_some()
+        })).then_some((a, z, n, k, of))
+    })).expect("stone stands on two courses through this wall");
+    let chip = Chip { side: 2, along: (along as f32 + 0.5) / TILE as f32, h: (h as f32 + 0.5) * GRAIN, r: 0.1 };
+    w.floor.walls.of[n].blocks[k].of = Stuff::Iron;
+    assert_eq!(w.wall_grains(x, y, chip).iter().sum::<u32>(), 0);
+    assert!(w.floor.walls.removed.is_empty(), "iron keeps the stone it covers");
+    w.floor.walls.of[n].blocks[k].of = of;
+    assert!(w.wall_grains(x, y, chip).iter().sum::<u32>() > 0);
 }
 
 #[test]

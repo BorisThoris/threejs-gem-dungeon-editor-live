@@ -40,13 +40,13 @@ impl Floor {
             let (x, y) = (t.x as f32 + u, t.y as f32 + v);
             let clear = f.tile(x, y) == Tile::Floor && f.ceil_at(x, y) - f.bare_at(x, y) >= ROOF && in_way.iter().all(|p| (p.0 - x).hypotenuse(p.1 - y) > CLEAR);
             if !clear { return None; }
-            // Sample the exposed plane, not the cell on the room floor where the grains land.
-            // As with a pick, a sandstone yields sand and a coal seam yields coal.
+            // Ask just inside the exposed bed, as the rock face does.
             let (dx, dy) = [(-1, 0), (0, -1), (1, 0), (0, 1)][t.side];
             let stuff = if f.inside(t.x + dx, t.y + dy) {
                 let [low, high] = crate::tuning::form::TORN;
                 let z = f.bare_at(x, y) + (low + high) * 0.5;
-                crumbles(f.rock_at(t.x as f32 + (dx + 1) as f32 * 0.5, t.y as f32 + (dy + 1) as f32 * 0.5, z))
+                let into = 0.5 + 0.5 / crate::tuning::lie::CELLS as f32;
+                crumbles(f.rock_at(t.x as f32 + 0.5 + dx as f32 * into, t.y as f32 + 0.5 + dy as f32 * into, z))
             } else { None };
             Some(crate::made::Lie { stuff: stuff.unwrap_or(Stuff::Earth), x, y, much: COMES[!t.middle as usize], from: None })
         }).collect()

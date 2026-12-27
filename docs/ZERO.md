@@ -18,7 +18,7 @@ that goes by the name of a thing or a place (21, 22, 57 to 59), and a noise that
 | 4 | Ground of the land: meadow, bare patches, beds and cracks of rock, garden rows, shore | zero3 |
 | 5 | One stuff to a tile of wall, though its face shows several | zero1 |
 | 11 | Knocked edges and shifted courses outside laid stone walls, and a fallen cornice | shape18 |
-| 12 | Marks between sunk stretches of roofs that are not laid stone by stone | shape18 |
+| 12 | Marks between sagging roof spans and generic edges where no laid pieces cross the opening | shape18 |
 | 14 | Cracks on unpaged walls and rock | walls7 |
 | 15 | Chips and holes from blows on remaining nonphysical faces, plus legacy saved marks | walls7 |
 | 16 | A wall that lost its first block stands up straight at once; until then its hurt blocks look whole | shape18 |

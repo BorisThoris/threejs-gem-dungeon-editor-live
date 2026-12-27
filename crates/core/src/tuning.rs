@@ -369,8 +369,8 @@ pub mod building {
     /// How wide a hole one of damage makes; it goes with the cube root. And the widest there is.
     pub const CHIP: f32 = 0.08;
     pub const CHIP_MOST: f32 = 0.42;
-    /// A glancing impact can still take a shallow chip from brittle cave rock.
-    pub const CAVE_SCAR: f32 = 0.55;
+    /// A glancing impact can still take a shallow chip from a brittle wall.
+    pub const WALL_SCAR: f32 = 0.55;
     /// So many grains of what comes out of one hole fly as chips; the rest is at the wall's foot at once.
     pub const CHIPS_FLY: u32 = 6;
     /// A bomb against a wall, in the same measure as a blade, and the bites it takes out of each face.

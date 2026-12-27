@@ -207,6 +207,10 @@ impl Floor {
     pub(crate) fn paving_in_tile(&self, x: i32, y: i32) -> Vec<Piece> {
         Paver::new(self).tile(x, y, false).iter().flat_map(|b| b.pieces(self)).collect()
     }
+    /// The surviving laid pieces over a tile, with their saved cuts.
+    pub fn roof_pieces(&self, x: i32, y: i32) -> Vec<Piece> {
+        Paver::new(self).tile(x, y, true).iter().flat_map(|b| b.pieces(self)).collect()
+    }
     /// Blocks left in a cave or exposed by digging take their material from the bed they stand in.
     pub(crate) fn stone_stuff(&self, s: &Stone) -> Stuff {
         let i = (s.y * self.w + s.x) as usize;

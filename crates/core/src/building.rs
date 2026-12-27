@@ -216,17 +216,18 @@ impl World {
         let speed = 1. + 0.3 * force;
         let weak = self.building.weak_at(m.x, m.y).is_some();
         let yard = self.yard_grain_wall(m.x, m.y);
+        let stone = self.grain_wall(m.x, m.y);
         let cave = self.floor.cave_rock_face(m.x, m.y, s);
-        let abrasion = cave && !cuts_grains && gem_matter::bank::brittle(of);
+        let abrasion = (stone || cave) && !cuts_grains && gem_matter::bank::brittle(of);
         let scar = if abrasion {
             let stands = crate::masonry::stands;
-            CAVE_SCAR * (stands(Stuff::Stone) / stands(of)).sqrt().smaller(1.)
+            WALL_SCAR * (stands(Stuff::Stone) / stands(of)).sqrt().smaller(1.)
         } else { 1. };
         let r = r * scar;
         let chip = Chip { side: m.side, along: m.along, h: g + h, r };
-        if (cuts_grains || abrasion && r >= gem_matter::GRAIN) && self.grain_wall(m.x, m.y) && crate::crumbs::settles_as(of).is_some() {
+        if (cuts_grains || abrasion && r >= gem_matter::GRAIN) && stone && crate::crumbs::settles_as(of).is_some() {
             self.loosen_wall_grains(m.x, m.y, chip, (of, rgb), place, way, speed);
-        } else if !(cave || weak && !self.floor.is_land() || yard) {
+        } else if !(cave || stone) {
             let out = self.building.mark(m.x, m.y, chip);
             let real = self.wall_yields((of, rgb), out, place, way, speed);
             self.flies_off(of, rgb, ((2.1 * (r / gem_matter::GRAIN).raised(3)) as u32).saturating_sub(real), place, Some(way), speed, 0.9);
@@ -358,8 +359,8 @@ impl World {
                 let of = self.wall_of(at.0, at.1, up, s);
                 let way = (s.1 as f32).arctangent2(s.0 as f32);
                 let at = (at.0, at.1, up);
-                if self.grain_wall(bx, by) && crate::crumbs::settles_as(of.0).is_some() {
-                    self.loosen_wall_grains(bx, by, chip, of, at, way, 2.);
+                if self.grain_wall(bx, by) {
+                    if crate::crumbs::settles_as(of.0).is_some() { self.loosen_wall_grains(bx, by, chip, of, at, way, 2.); }
                 } else if !self.floor.cave_rock_face(bx, by, s) {
                     let out = self.building.mark(bx, by, chip);
                     self.wall_yields(of, out, at, way, 2.);

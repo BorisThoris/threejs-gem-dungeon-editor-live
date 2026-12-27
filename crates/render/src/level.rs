@@ -466,6 +466,7 @@ impl Level {
         // Over a roof that is gone the ground draws itself, from where that was: see `beds`.
         let gone = |x: i32, y: i32| f.beds.open(x, y);
         let over = |x: i32, y: i32| self.over.get(id(x, y)).copied().unwrap_or(0);
+        let unroofed = |x: i32, y: i32| over(x, y) == BROKEN || f.roof_hole(id(x, y)) || gone(x, y);
         // A bed of rock on its way down hangs lower step by step, and one that held after all stays a little so. Where the slabs of a roof are on
         // the page it is their joints that open.
         // A cave may claim more page space as it is built. Only damaged roofs need a lookup.
@@ -541,6 +542,12 @@ impl Level {
                 }
                 let (own, ends, base) = (lie(x, y), EDGES[k].0, f.ground[id(x, y)]);
                 let (low, high) = (ends.map(|c| own[c]), ends.map(|c| roof[c]));
+                let before = self.slabs.len();
+                if !solid(f, a, b) && !bitten(a, b) && !bitten(x, y) && f.ceil[id(x, y)] > f.ceil[id(a, b)] && unroofed(x, y) && !unroofed(a, b) {
+                    let pieces = f.roof_pieces(a, b);
+                    Self::roof_edge(&mut self.slabs, &pieces, (a, b), (k + 2) % 4, f.ceil[id(a, b)], f.ceil[id(x, y)]);
+                }
+                let laid_edge = self.slabs.len() > before;
                 let mut face = |low: [f32; 2], high: [f32; 2], by: u8| bent(form, &mut self.slabs, (x, y), k, low, high, base, [WALL + k as u8, both(two, 0), by, if deep && by == 8 { RAW } else { 0 }], turns);
                 if bitten(x, y) || bitten(a, b) {
                     if !solid(f, a, b) { let next = lie(a, b); face(low, [0, 1].map(|n| next[EDGES[k].1[n]].min(high[n])), 8); }
@@ -560,7 +567,7 @@ impl Level {
                     let up = EDGES[k].1.map(|c| next[c]);
                     // Where there is nothing below, one sees how thick the floor was, and then the dark.
                     face(if deep { [0, 1].map(|n| low[n].max(up[n] - RIM)) } else { low }, [0, 1].map(|n| up[n].min(high[n])), 8);
-                    face(low.map(|l| snap(ceil(a, b)).max(l)), high, 4);
+                    if !laid_edge { face(low.map(|l| snap(ceil(a, b)).max(l)), high, 4); }
                     if f.walls.plots.get(id(a, b)).is_some_and(|p| p.is == gem_core::bond::Is::Under) { self.pages.wall(&mut self.slabs[first..], (x, y), k); }
                 }
             }
@@ -581,6 +588,32 @@ impl Level {
         } }
         self.finish(f);
         (new, true)
+    }
+
+    /// Cut ends of the slabs that still stand at the edge of a hole.
+    fn roof_edge(slabs: &mut Vec<Slab>, pieces: &[gem_core::pieces::Piece], (x, y): (i32, i32), side: usize, roof: f32, open: f32) {
+        let outward = side >= 2;
+        let axis = side % 2;
+        let along = 1 - axis;
+        let mut at = [x as f32, y as f32];
+        let first = at[along];
+        at[axis] += outward as u8 as f32;
+        let edge = at[axis];
+        let close = GRAIN / 4.;
+        for p in pieces.iter().filter(|p| p.to[2] > roof + close && if outward {
+            p.from[axis] < edge - close && p.to[axis] >= edge - close
+        } else {
+            p.from[axis] <= edge + close && p.to[axis] > edge + close
+        }) {
+            let from = p.from[along].max(first);
+            let to = p.to[along].min(first + 1.);
+            let low = p.from[2].max(roof);
+            let high = p.to[2].min(open);
+            if to - from < close || high - low < close { continue; }
+            at[along] = from;
+            slabs.push(Slab { pos: [at[0], at[1], low, roof], size: [to - from, high - low],
+                meta: [WALL + ((side + 2) % 4) as u8, built_of(p.of) as u8, 4, RAW], ..Default::default() });
+        }
     }
 
     fn finish(&mut self, f: &Floor) {
@@ -991,6 +1024,38 @@ impl Level {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn an_open_roof_shows_the_ends_of_its_surviving_slabs() {
+        let f = Floor::generate(26, 3, Default::default());
+        let (pieces, at, side, roof, shown) = (1..f.h - 1).flat_map(|y| (1..f.w - 1).map(move |x| (x, y))).find_map(|(x, y)| {
+            if solid(&f, x, y) { return None; }
+            let pieces = f.roof_pieces(x, y);
+            let roof = f.ceil[f.idx(x as f32 + 0.5, y as f32 + 0.5)];
+            (0..4).find_map(|side| {
+                let mut shown = vec![];
+                Level::roof_edge(&mut shown, &pieces, (x, y), side, roof, roof + 2.);
+                (shown.len() > 1).then_some((side, shown))
+            }).map(|(side, shown)| (pieces, (x, y), side, roof, shown))
+        }).expect("a generated roof edge made of more than one slab");
+        let axis = side % 2;
+        let along = 1 - axis;
+        let corner = [at.0 as f32, at.1 as f32];
+        let edge = corner[axis] + (side >= 2) as u8 as f32;
+        for s in &shown {
+            assert_eq!(s.pos[axis], edge);
+            assert_eq!(s.meta[0], WALL + ((side + 2) % 4) as u8);
+            assert!(s.size[0] < 1.);
+            assert!(pieces.iter().any(|p| {
+                s.pos[along] >= p.from[along] && s.pos[along] + s.size[0] <= p.to[along] + GRAIN / 4.
+                    && s.pos[2] >= p.from[2] && s.pos[2] + s.size[1] <= p.to[2] + GRAIN / 4.
+                    && s.meta[1] == built_of(p.of) as u8
+            }), "the aperture may show only existing roof material");
+        }
+        let mut shut = vec![];
+        Level::roof_edge(&mut shut, &pieces, at, side, roof, roof);
+        assert!(shut.is_empty(), "a roof at the same height has no exposed edge");
+    }
     use std::collections::BTreeMap;
 
     #[test]

@@ -64,14 +64,18 @@ fn afar(m: Mid, w: Way) -> Surface {
     let along = vec2f(m.uv.x, m.at.z); let on_page = select(m.at.xy, along, face && wall);
     let seen = squeeze(dpdx(on_page) * LUMPS, dpdy(on_page) * LUMPS);
     if (m.meta_.w == 240u) { return afar(m, w); }
+    let cut = m.meta_.w == 241u;
     var on: Ground;
-    if (face) { on = face_at(m, wall, seen, m.meta_.w & 7u); } else { on = lumps_at(m.at.xy * LUMPS, vec2f(0.0), vec2f(9999.0), seen, m.meta_.w & 7u, m.at.xy); }
+    if (cut) { on = Ground(to_linear(m.ends.rgb), vec2f(0.0), 0.0); }
+    else if (face) { on = face_at(m, wall, seen, m.meta_.w & 7u); }
+    else { on = lumps_at(m.at.xy * LUMPS, vec2f(0.0), vec2f(9999.0), seen, m.meta_.w & 7u, m.at.xy); }
     var s = Seen(vec3f(0.0), w.out_, 0.0, 0.0, false, 0.5);
     if (kind == 6u) { s = basin(m, on.color, on.high / LUMPS, lap(by, e), ao); }
     else {
         s.color = on.color; s.high = clamp(0.5 + on.high * 0.03, 0.0, 1.0);
         // A hillside takes the light as one, however it is cut, and every lump on it by its own lean.
-        if (face) { s.n = normalize(select(facing, w.out_, kind == 1u) + abs(w.side) * on.lean.x + select(vec3f(0.0, on.lean.y, 0.0), vec3f(0.0, 0.0, on.lean.y), wall)); }
+        if (cut) { s.n = facing; }
+        else if (face) { s.n = normalize(select(facing, w.out_, kind == 1u) + abs(w.side) * on.lean.x + select(vec3f(0.0, on.lean.y, 0.0), vec3f(0.0, 0.0, on.lean.y), wall)); }
         else { s.n = normalize(select(vec3f(m.lean, 1.0), w.out_ * 0.25 + vec3f(0.0, 0.0, 1.0), wall) + vec3f(on.lean, 0.0)); }
         if (kind != 1u) {
             let fell = lies(s.color, m.at, m.at + w.out_ * select(0.0, 0.05, wall), select(1.0, 0.4, wall));
@@ -79,7 +83,7 @@ fn afar(m: Mid, w: Way) -> Surface {
             if (!wall) { s.n = normalize(s.n + vec3f(fell.lean, 0.0)); }
         }
         // Earth and rock are stone inside.
-        if (wall) { let k = broken(m.at, w.out_, 1, vec2f(fine / size.x, 0.0), vec2f(0.0, fine / size.y), s.color, s.n, false); s.color = k.color; s.n = k.n; }
+        if (wall && !cut) { let k = broken(m.at, w.out_, 1, vec2f(fine / size.x, 0.0), vec2f(0.0, fine / size.y), s.color, s.n, false); s.color = k.color; s.n = k.n; }
         if (kind == 1u) { s.color *= 0.8; }
         s.color *= ao;
     }
