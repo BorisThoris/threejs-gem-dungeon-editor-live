@@ -111,6 +111,10 @@
     "paths": ["crates/core/src/wield.rs", "crates/core/src/arms_costs.rs", "crates/core/tests/wield.rs", "crates/render/src/hands/strap.rs", "crates/render/src/hands/pass.rs", "crates/render/src/company/draw.rs"],
     "checks": ["wield/the_lead_hand_cannot_attack_or_parry_before_its_weapon_clears_the_mount", "wield/a_new_weapon_in_either_spare_hand_waits_for_its_grip", "wield/a_tap_near_the_end_of_a_spare_draw_survives_an_exact_save", "wield/either_hand_attacks_with_the_weapon_assigned_to_it", "wield/neither_weapon_can_strike_before_the_handoff_finishes", "wield/a_weapon_keeps_its_own_recovery_when_the_hands_trade_weapons", "wield/a_greatsword_needs_both_grips_before_it_can_strike_again"]
   },
+  "support-pass": {
+    "paths": ["crates/core/src/wield.rs", "crates/render/src/hands/support.rs", "crates/core/src/shields.rs", "crates/core/src/torches.rs", "crates/audio/src/patches.rs", "crates/audio/tests/sound.rs"],
+    "checks": ["wield/a_torch_pass_moves_one_lit_body_and_names_its_new_hand", "wield/a_passed_shield_must_rise_again_in_its_new_hand", "wield/two_torches_can_be_lit_and_tended_separately", "shields/each_hand_can_take_and_lose_its_own_shield"]
+  },
   "guard": {
     "paths": ["crates/core/src/guard.rs", "crates/game/src/hands.rs", "crates/game/src/keys.rs", "crates/ui/src/touch.rs"],
     "checks": ["contact/the_guard_deflects_only_a_timed_attack_in_front", "contact/holding_the_other_button_commits_once_unless_a_shield_is_ready", "contact/the_button_releases_a_light_or_charged_blow", "wield/the_offhand_can_tap_or_draw_without_spending_the_right_hands_recovery"]

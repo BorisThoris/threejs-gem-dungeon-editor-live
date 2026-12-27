@@ -99,7 +99,9 @@ pub(super) struct Motion {
 impl super::Hands {
     /// Remember draws that happen while the satchel covers the hands.
     pub(crate) fn note_weapon_draws(&mut self, world: Option<&gem_core::World>, events: &[Event]) {
-        self.motion.note(world.map(|w| w.seated()), events);
+        let seat = world.map(|w| w.seated());
+        self.motion.note(seat, events);
+        self.note_support_pass(seat, events);
     }
 }
 

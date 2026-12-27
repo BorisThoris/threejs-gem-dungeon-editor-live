@@ -630,7 +630,11 @@ impl Game {
             (Action::Work(k), Some(w)) => { if let Err(e) = w.work_bench(k) { self.ui.say(&e); } self.events.append(&mut w.events); }
             (Action::Swap(a, b), Some(w)) => w.swap(a, b),
             (Action::Equip(k), Some(w)) => { let e = w.equip(k); if !e.is_empty() { self.ui.say(&e); } }
-            (Action::ReadySupport(hand, of), Some(w)) => { let e = w.ready_support(hand, of); if !e.is_empty() { self.ui.say(&e); } }
+            (Action::ReadySupport(hand, of), Some(w)) => {
+                let e = w.ready_support(hand, of);
+                if !e.is_empty() { self.ui.say(&e); }
+                self.events.append(&mut w.events);
+            }
             (Action::EquipIn(hand, k), Some(w)) => {
                 let e = w.equip_in(hand, k);
                 if !e.is_empty() { self.ui.say(&e); }

@@ -533,11 +533,13 @@ pub enum Ev {
     IceGives, Thawed, Flinch, Throb, Slack, Tilt, Remade,
     /// Exposed iron takes on charge from the air. n: how much it holds.
     IronHums,
+    /// A carried torch or shield passes to the other hand.
+    SupportPass,
 }
 
 impl Ev {
     /// The number of event kinds, for tables indexed by the event.
-    pub const COUNT: usize = Self::IronHums as usize + 1;
+    pub const COUNT: usize = Self::SupportPass as usize + 1;
 }
 
 /// One step's worth of intent, filled in by the shell. The booleans past `sprint` are true for one step per press.

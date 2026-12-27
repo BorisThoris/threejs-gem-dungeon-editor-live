@@ -270,6 +270,52 @@ fn the_two_hands_are_kept_in_the_exact_save_and_checkpoint() {
 }
 
 #[test]
+fn a_torch_pass_moves_one_lit_body_and_names_its_new_hand() {
+    use gem_core::{map::ThingKind::Torch, wield::{Support, SupportPass}};
+    let mut w = bare();
+    let (x, y) = (w.player.x, w.player.y);
+    let room = w.floor.room_of(x, y).max(0) as usize;
+    w.floor.add_thing(Torch, x, y - 0.6, room);
+    step(&mut w, Input::default());
+    step(&mut w, Input { use_: true, ..Default::default() });
+    let rev = w.player.torch_held(Hand::Left).unwrap().piece.body.rev;
+    for hand in [Hand::Right, Hand::Left] {
+        w.events.clear();
+        assert!(w.ready_support(hand, Support::Torch).is_empty());
+        assert_eq!(w.events.iter().filter_map(|e| e.support_pass()).collect::<Vec<_>>(),
+            [SupportPass { seat: w.seated(), hand, of: Support::Torch }]);
+        assert!(w.player.gear.torch_in(hand.other()).is_none());
+        let held = w.player.torch_held(hand).unwrap();
+        assert_eq!(held.piece.body.rev, rev);
+        assert!(held.lit);
+        step(&mut w, Input::default());
+        assert_eq!(w.lights.iter().filter(|l| l.kind == gem_core::LightKind::Torch).count(), 1);
+    }
+}
+
+#[test]
+fn a_passed_shield_must_rise_again_in_its_new_hand() {
+    use gem_core::wield::{Support, SupportPass};
+    let mut w = bare();
+    w.lab_shield(None);
+    assert!(w.ready_support(Hand::Left, Support::Shield).is_empty());
+    let rev = w.player.gear.shield_in(Hand::Left).unwrap().rev;
+    for hand in [Hand::Right, Hand::Left] {
+        for _ in 0..18 { step(&mut w, Input::default()); }
+        assert!(w.player.guards_with(hand.other()));
+        w.events.clear();
+        assert!(w.ready_support(hand, Support::Shield).is_empty());
+        assert_eq!(w.events.iter().filter_map(|e| e.support_pass()).collect::<Vec<_>>(),
+            [SupportPass { seat: w.seated(), hand, of: Support::Shield }]);
+        assert!(w.player.gear.shield_in(hand.other()).is_none());
+        assert_eq!(w.player.gear.shield_in(hand).unwrap().rev, rev);
+        assert!(!w.player.guards());
+        for _ in 0..18 { step(&mut w, Input::default()); }
+        assert!(w.player.guards_with(hand));
+    }
+}
+
+#[test]
 fn two_torches_can_be_lit_and_tended_separately() {
     use gem_core::map::ThingKind::Torch;
     let mut w = bare();

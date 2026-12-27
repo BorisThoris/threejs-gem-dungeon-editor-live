@@ -9,7 +9,7 @@ fn travel(start: Grip, end: Grip, u: f32, forward: V, up: V, high: bool) -> Grip
     carry_along(start, end, u, forward * 0.18 + up * if high { 0.06 } else { -0.21 })
 }
 
-fn carry_along(start: Grip, end: Grip, u: f32, arc: V) -> Grip {
+pub(super) fn carry_along(start: Grip, end: Grip, u: f32, arc: V) -> Grip {
     let t = smooth(u);
     Grip { at: start.at.lerp(end.at, t) + arc * (4. * t * (1. - t)), turn: start.turn.blend(end.turn, t) }
 }

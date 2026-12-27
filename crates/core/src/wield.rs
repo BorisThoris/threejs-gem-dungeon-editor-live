@@ -185,6 +185,30 @@ pub enum Support {
 }
 crate::pack::pack_enum!(Support { Weapon, Shield, Torch, Lantern });
 
+/// The same support item has gone from the opposite hand to this one.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct SupportPass {
+    pub seat: usize,
+    pub hand: Hand,
+    pub of: Support,
+}
+
+impl SupportPass {
+    pub fn duration(self) -> f32 {
+        if self.of == Support::Shield { crate::tuning::shields::RAISES }
+        else { DrawFrom::OtherHand.travel_time() }
+    }
+}
+
+impl Event {
+    pub fn support_pass(self) -> Option<SupportPass> {
+        if self.kind != Ev::SupportPass { return None; }
+        let of = if self.cells & 2 == 0 { Support::Shield } else { Support::Torch };
+        Some(SupportPass { seat: (self.cells >> 2) as usize, hand: Hand::ALL[(self.cells & 1) as usize], of })
+    }
+}
+
+
 #[derive(Clone, Default, Debug, PartialEq)]
 pub struct Wield {
     /// The weapon in the hand that is not running the current stroke.
@@ -427,33 +451,51 @@ impl World {
     /// Bring a shield to a hand, moving it if the only shield is in the other one.
     pub fn ready_shield_in(&mut self, hand: Hand) -> String {
         if matches!(self.player.act, Act::Attack | Act::Kick | Act::Hurt) { return "Finish what your hands are doing first.".into(); }
-        let p = &mut self.player;
-        if p.gear.shield_in(hand).is_none() {
-            if p.gear.shield_in(hand.other()).is_none() { return "You do not have a shield.".into(); }
-            if p.shield_selected(hand.other()) { p.wield.support[hand.other().index()] = Support::Weapon; }
-            std::mem::swap(&mut p.gear.shield, &mut p.gear.shield_right);
-            *p.gear.shield_raise_mut(hand.other()) = 0.;
+        let from = hand.other();
+        let passes = self.player.gear.shield_in(hand).is_none();
+        let shown = passes && self.player.gear.shield_in(from).is_some()
+            && (self.player.shield_selected(from) || self.player.shield_free(from));
+        if passes {
+            if self.player.gear.shield_in(from).is_none() { return "You do not have a shield.".into(); }
+            if self.player.shield_selected(from) { self.clear_support(from); }
+            let gear = &mut self.player.gear;
+            std::mem::swap(&mut gear.shield, &mut gear.shield_right);
+            for h in Hand::ALL { *gear.shield_raise_mut(h) = 0.; }
         }
+        let p = &mut self.player;
         if hand == p.lamp_hand() { (p.lamp_up, p.raise) = (false, 0.); }
+        if passes || !p.shield_selected(hand) { p.wield.pressed[hand.index()] = false; }
         p.wield.waiting = None;
         p.wield.support[hand.index()] = Support::Shield;
         p.wield.lowered[hand.index()] = false;
+        if shown { self.show_support_pass(hand, Support::Shield); }
         String::new()
     }
 
     /// Bring one carried torch out, or pass it over if there is only one.
     pub fn ready_torch_in(&mut self, hand: Hand) -> String {
         if matches!(self.player.act, Act::Attack | Act::Kick | Act::Hurt) { return "Finish what your hands are doing first.".into(); }
-        let p = &mut self.player;
-        if p.gear.torch_in(hand).is_none() {
-            if p.gear.torch_in(hand.other()).is_none() { return "You do not have a torch.".into(); }
-            if p.torch_selected(hand.other()) { p.wield.support[hand.other().index()] = Support::Weapon; }
-            p.gear.torches.swap(hand.index(), hand.other().index());
+        let from = hand.other();
+        let passes = self.player.gear.torch_in(hand).is_none();
+        let shown = passes && self.player.torch_held(from).is_some();
+        if passes {
+            if self.player.gear.torch_in(from).is_none() { return "You do not have a torch.".into(); }
+            if self.player.torch_selected(from) { self.clear_support(from); }
+            self.player.gear.torches.swap(hand.index(), from.index());
         }
+        let p = &mut self.player;
         if hand == p.lamp_hand() { (p.lamp_up, p.raise) = (false, 0.); }
+        if passes || !p.torch_selected(hand) { p.wield.pressed[hand.index()] = false; }
         p.wield.waiting = None;
         p.wield.support[hand.index()] = Support::Torch;
+        if shown { self.show_support_pass(hand, Support::Torch); }
         String::new()
+    }
+
+    fn show_support_pass(&mut self, hand: Hand, of: Support) {
+        let cells = (self.seated() as u64) << 2 | u64::from(of == Support::Torch) << 1 | hand as u64;
+        let p = &self.player;
+        self.events.push(Event { kind: Ev::SupportPass, x: p.x, y: p.y, cells, ..Default::default() });
     }
 
     pub(crate) fn clear_support(&mut self, hand: Hand) {

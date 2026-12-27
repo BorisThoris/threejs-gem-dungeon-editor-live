@@ -11,7 +11,7 @@ use gem_core::data::Delver;
 use gem_core::gear::{self, Gear};
 use gem_core::takes::{in_grip, in_hand};
 use gem_core::wounds::Ail;
-use gem_core::wield::Hand;
+use gem_core::wield::{Hand, Support};
 use gem_core::{Act, Ev, Event, Weapon, World, tuning::*};
 use crate::flame::{Flames, Source};
 use gem_core::burning::Fuel;
@@ -20,6 +20,7 @@ use std::sync::OnceLock;
 
 mod strap;
 mod pass;
+mod support;
 mod floor;
 pub(crate) mod crossbow;
 mod place;
@@ -42,7 +43,8 @@ pub struct Hands {
     /// What was taken up, as worn as it is.
     found: Option<(Worn, Figure, Body)>,
     /// How far up the shield is, and how hard it has just been struck.
-    shield: [f32; 2], jolt: [f32; 2], torch: [f32; 2], /// The fire on the blade, and where it stands.
+    shield: [f32; 2], jolt: [f32; 2], torch: [f32; 2],
+    support_pass: Option<support::Passing>, torch_key: [u64; 2], /// The fire on the blade, and where it stands.
     blaze: Flames, bed: Vec<V>,
     parried: Option<(Weapon, Hand, f32, f32)>,
     pub(crate) parry_contact: Option<V>,
@@ -53,7 +55,7 @@ pub struct Hands {
     pub(crate) ready_shaft: Option<crate::scene::ReadyShaft>,
 }
 type Worn = (u32, u32, bool, (u32, u32), u32, u64, Option<Make>);
-impl Default for Hands { fn default() -> Self { Hands { grips: Vec::with_capacity(4), held: None, since: -99., draw: 0., bow_loosed: None, lever: 0., up: 0., rest: 0., tight: [0.; 2], motion: strap::Motion::default(), lamp: 0., still: 0., cast: 0., flame: None, arms: vec![], revs: 0, who: Delver::ALL[0], leg: None, found: None, shield: [0.; 2], jolt: [0.; 2], torch: [0.; 2], blaze: Flames::default(), bed: vec![], parried: None, parry_contact: None, fired: None, pickup: None, placement: None, last_held: [None; 2], muzzle: None, ready_shaft: None } } }
+impl Default for Hands { fn default() -> Self { Hands { grips: Vec::with_capacity(4), held: None, since: -99., draw: 0., bow_loosed: None, lever: 0., up: 0., rest: 0., tight: [0.; 2], motion: strap::Motion::default(), lamp: 0., still: 0., cast: 0., flame: None, arms: vec![], revs: 0, who: Delver::ALL[0], leg: None, found: None, shield: [0.; 2], jolt: [0.; 2], torch: [0.; 2], support_pass: None, torch_key: support::TORCH_KEYS, blaze: Flames::default(), bed: vec![], parried: None, parry_contact: None, fired: None, pickup: None, placement: None, last_held: [None; 2], muzzle: None, ready_shaft: None } } }
 
 /// Dress only the weapon. Bands run round the actual grip axis, across the joins between parts.
 fn inlay(b: &mut Body, f: Figure, m: Make) {
@@ -270,7 +272,7 @@ fn fitting_parts(p: &gem_core::Player, w: Weapon, act: Do, t: f32, parts: &mut V
 
 
 impl Hands {
-    pub fn forget(&mut self) { self.held = None; self.since = -99.; self.draw = 0.; self.bow_loosed = None; self.lever = 0.; self.up = 0.; self.tight = [0.; 2]; self.parried = None; self.parry_contact = None; self.fired = None; self.muzzle = None; self.ready_shaft = None; self.pickup = None; self.motion.forget_lead(); self.prepare_placement(None, &[], 0.); }
+    pub fn forget(&mut self) { self.held = None; self.since = -99.; self.draw = 0.; self.bow_loosed = None; self.lever = 0.; self.up = 0.; self.tight = [0.; 2]; self.parried = None; self.parry_contact = None; self.fired = None; self.muzzle = None; self.ready_shaft = None; self.pickup = None; self.motion.forget_lead(); self.support_pass = None; self.torch_key = support::TORCH_KEYS; self.prepare_placement(None, &[], 0.); }
 
     /// The body of an arm, made again when what it holds or has on has changed.
     pub(crate) fn arm(&mut self, f: Figure, w: Option<Weapon>, p: &gem_core::Player, bled: u32) -> &Body {
@@ -700,7 +702,10 @@ impl Hands {
         // A load, a draw or the long swing wants the lantern hand.
         let busy = visible && (weapon.needs_both_hands() && (!resting || self.rest < 0.70) || gun && act == Do::Open);
         self.lamp += ((if p.lamp_hand_free() && p.lamp_up && !busy && p.act != Act::Dead { p.raise.clamp(0.12, 1.) } else { 0. }) - self.lamp).clamp(-dt * 6., dt * 6.);
-        if placing_hand[p.lamp_hand().index()] { self.lamp = 0.; }
+        let shield_shift = V(0., (-bx * 0.7 + sway.0 * 1.1) * k, -(-by * 0.6 + breath * 0.7 + sway.1 * 1.1 + sink) * k);
+        let torch_shift = V(0., (-bx * 0.5 + sway.0) * k, -(by + breath + sway.1 + sink) * k - 0.1 - kicked * 0.1);
+        let passed = self.pass_support(p, cam, out, [shield_shift, torch_shift], dt, bled, !busy && !placing_hand.contains(&true));
+        if passed.is_some() || placing_hand[p.lamp_hand().index()] { self.lamp = 0.; }
         if self.lamp > 0. {
             let (act, u) = if self.lamp < 1. { (Do::Cast, smooth(self.lamp)) } else { (Do::Idle, idle_phase(self.still, Figure::ArmLantern)) };
             let shift = V(0., (-bx * 0.7 + sway.0 * 1.25) * k, -(-by * 0.6 + breath * 0.7 + sway.1 * 1.2 + sink) * k);
@@ -710,6 +715,7 @@ impl Hands {
             }
         }
         for side in Hand::ALL {
+            if passed == Some((side, Support::Torch)) { continue; }
             let at = &mut self.torch[side.index()];
             if placing_hand[side.index()] { *at = 0.; continue; }
             let Some(torch) = p.gear.torch_in(side) else { *at = 0.; continue; };
@@ -730,17 +736,12 @@ impl Hands {
             let (at, turn) = gem_matter::hands::grip(f, Do::Idle, u);
             let parts = in_grip(piece.figure, crate::weapon_mesh::torch_grip(), at, turn, NEARER);
             out.held_as_on(f, piece.figure, &piece.body, &parts, shift, cam, if torch.lit { 0.11 } else { 0. }, 0., left);
-            if !torch.lit { continue; }
-            let Some(&(part, _)) = gem_matter::light::bed(piece.figure).first() else { continue };
-            let mid = out.in_hand(plan(piece.figure).slots[part].part, plan(piece.figure).slots[part].at);
-            let key = 2 + side.index() as u32;
-            let fuel = Fuel { of: gem_matter::Stuff::Tallow, much: 0.8, wide: 0.06, on: Some(piece.figure) };
-            self.blaze.burn(&Source { key: key as u64, fuel, air: 1., at: [mid.0, mid.1, mid.2], bed: &[V::default()], draught: (0., 0.), restless: if cam.calm { 0.3 } else { 1. }, fine: 0.7, row: part, gives: &[] }, dt);
-            self.blaze.draw(key as u64, cam.eye, 0.7, &mut out.live);
+            if torch.lit { self.torch_flame(side, piece.figure, cam, out, dt); }
         }
         // The shield comes up where the lantern was, and is out of the way of the player's own blow.
         crate::shield::impacts(&mut self.jolt, w.seated(), events, dt);
         for side in Hand::ALL {
+            if passed == Some((side, Support::Shield)) { continue; }
             let jolt = self.jolt[side.index()];
             let at = &mut self.shield[side.index()];
             if placing_hand[side.index()] { *at = 0.; continue; }
@@ -749,7 +750,7 @@ impl Hands {
             *at = if held { *at + (to - *at).clamp(-dt * 5., dt * 5.) } else { 0. };
             if *at > 0. {
                 let up = *at;
-                let shift = V(0., (-bx * 0.7 + sway.0 * 1.1) * k, -(-by * 0.6 + breath * 0.7 + sway.1 * 1.1 + sink) * k);
+                let shift = shield_shift;
                 let mut parts = std::mem::take(&mut out.spare[0]);
                 let f = Figure::ArmShield;
                 gem_matter::hands::shield_deflect(up, jolt * jolt, &mut parts);
