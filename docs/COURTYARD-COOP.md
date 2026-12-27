@@ -1,6 +1,6 @@
 # Courtyard co-op and the Ether Channel
 
-The player seats a reusable crystal in the courtyard, finds an open friend's golden sign, and arrives on a marked stone in that friend's existing world. The same party goes below and comes back together. The warded inn gives visitors a place to meet, compare gear, and trade in materials. Account-wide trade has its own inventory and settlement rules.
+The player seats a reusable crystal in the courtyard, finds an open friend's golden sign, and arrives on a marked stone in that friend's existing world. The same party goes below and comes back together. The warded inn gives visitors a place to meet, compare gear, and trade in materials. Account-wide trade has its own inventory and settlement rules. The crystal controls admission to your courtyard. You can use the socket to visit someone while your own door is closed.
 
 Status is tied to acceptance evidence. A task stays open if it works only with a stand-in and requires real Steam, or if a readable effect still needs a capture on the target renderer.
 
