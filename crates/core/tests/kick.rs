@@ -226,6 +226,7 @@ fn a_rushing_guard_pushes_the_rat_it_catches_up_to() {
     }
     let r = of(&w, rat);
     assert!(r.y > from + 0.2 && r.hp > 0, "the rat should be pushed out of the way, but stands at {} with {} hp", r.y, r.hp);
+    assert_eq!(r.drive, (0., 0.), "the rat did not drive the movement it received from the guard");
     w.audit().unwrap();
 }
 
@@ -250,6 +251,7 @@ fn a_guard_pinned_at_the_wall_pushes_the_guard_in_front_back() {
         let (p, f) = (of(&w, pinned), of(&w, front));
         assert!(p.y >= 2. + radius && p.y <= pinned_at + 0.001 && (p.x - 9.5).abs() < 0.001, "the pinned guard moved to {}, {}", p.x, p.y);
         assert!(f.y > front_at + 0.025, "the front guard should give up the pinned guard's share too, but moved only {}", f.y - front_at);
+        assert_eq!((p.drive, f.drive), ((0., 0.), (0., 0.)), "neither standing guard drove the separation");
         w.audit().unwrap();
     }
 }
@@ -548,6 +550,43 @@ fn a_kick_cannot_pass_a_retreating_guard_and_hit_the_wall_behind() {
     assert!(matches!(w.kick_meets(), gem_core::kick::Meets::Mob(i) if w.mobs[i].id == id));
     assert!(strike(&mut w).is_none() && w.player.vy == 0. && of(&w, id).flung.1 == -2. * kick::LEG,
         "the intervening guard sets the end of the boot's path");
+}
+
+#[test]
+fn a_guard_running_into_the_boot_hits_harder_at_the_same_place() {
+    let mut w = room();
+    let id = stands(&mut w, MobKind::Bonehand, true, 9.5, 5.55);
+    w.mobs[0].set(Mode::Chase);
+    w.mobs[0].timer = 3.;
+    for _ in 0..8 { step(&mut w, Input::default()); }
+    let m = of(&w, id);
+    let (at, drive) = ((m.x, m.y), m.drive);
+    assert!(at.1 > 5.65 && drive.1 > 0.6 && m.flung == (0., 0.),
+        "seed 5, step 8: the guard drives toward the delver, at={at:?}, drive={drive:?}");
+
+    let from = (at.0, at.1 + 1.1);
+    put(&mut w, from.0, from.1);
+    // Leave the kicker's reaction free to measure in both trials.
+    w.player.vz = 0.2;
+    let mut placed = w.clone();
+    placed.mobs[0].drive = (0., 0.);
+    let mut resumed = World::save_unpack(&w.save_pack()).0.expect("the run can be read");
+    assert_eq!(of(&resumed, id).drive, drive, "the last driven step is still there after loading");
+    let strike = |w: &mut World| {
+        assert!(matches!(w.kick_meets(), gem_core::kick::Meets::Mob(i) if w.mobs[i].id == id));
+        w.lab_strikes(from, at, 0., true);
+        let hit = w.events.iter().rev().find(|e| e.kind == Ev::Kick).expect("the boot swung");
+        let met = gem_core::blow::Met::of(hit.cells).expect("the boot met the guard");
+        ((hit.x, hit.y, hit.h), met, of(w, id).flung, w.player.vy)
+    };
+    let (running, still) = (strike(&mut w), strike(&mut placed));
+    assert_eq!(running.0, still.0, "the same spot was struck in both runs");
+    assert_eq!(running.1.on, still.1.on, "the same material was struck in both runs");
+    assert!(running.2.1 + 0.2 < still.2.1 && running.3 > still.3 + 0.2,
+        "seed 5, step 8: the moving guard adds closing speed and sends a larger reaction, running={running:?}, still={still:?}");
+    assert_eq!(running, strike(&mut resumed), "loading gives the same contact and reaction");
+    for _ in 0..4 { for v in [&mut w, &mut resumed] { step(v, Input::default()); } }
+    assert_eq!(tape::sums(&w), tape::sums(&resumed));
 }
 
 #[test]

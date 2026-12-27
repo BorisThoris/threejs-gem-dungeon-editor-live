@@ -40,6 +40,21 @@ pub(crate) fn line_ends(f: &Floor, a: nav::Point, b: (f32, f32), r: f32, blocked
 enum Way { ToPlayer, FromPlayer, ToNest, ToTarget }
 
 impl Mob {
+    /// The velocity carried into contact before a new motor step has been chosen.
+    pub(crate) fn impact_velocity(&self) -> (f32, f32) {
+        if self.rooted() { return (0., 0.); }
+        (self.drive.0 + self.flung.0, self.drive.1 + self.flung.1)
+    }
+
+    /// Keep the part of the motor's advance that survived an obstruction.
+    pub(crate) fn limit_drive(&mut self, vx: f32, vy: f32) {
+        let (x, y) = self.drive;
+        let speed_sq = x * x + y * y;
+        if speed_sq == 0. { return; }
+        let kept = ((vx * x + vy * y) / speed_sq).clamp(0., 1.);
+        self.drive = (x * kept, y * kept);
+    }
+
     /// How much weight its footholds bear, from the anatomy and whatever has knocked it off balance.
     pub fn ground_support(&self) -> f32 {
         let f = self.figure();
@@ -84,7 +99,7 @@ impl World {
             let falling = m.falling() || unborne.get(i).copied().unwrap_or(false);
             if m.mode != Mode::Dead && (falling || self.being_held(m)) || m.stuck > 0. {
                 if falling && matches!(m.mode, Mode::Windup | Mode::Attack) && m.walks() { m.reel(INTERRUPTED); }
-                (m.px, m.py, m.moving) = (m.x, m.y, false);
+                (m.px, m.py, m.moving, m.drive) = (m.x, m.y, false, (0., 0.));
                 continue;
             }
             let (did, mode) = (m.act(), m.mode);
@@ -126,6 +141,7 @@ impl World {
             // Keep the last accepted step for steering until the new one has been chosen. Coming back elsewhere rebases it.
             if (m.px, m.py) == before { (m.px, m.py) = at; }
             if m.mode != Mode::Dead { self.stops_at_the_shop(m); }
+            m.drive = if m.gone || m.mode == Mode::Dead || m.rooted() { (0., 0.) } else { ((m.x - m.px) / DT, (m.y - m.py) / DT) };
             m.moving = (m.x - m.px).hypotenuse(m.y - m.py) > 0.002;
             // Setting off and stopping are changes too, though its mind is the same.
             if m.mode == mode && m.act().0 != did.0 { m.leave(did); }
@@ -137,6 +153,8 @@ impl World {
         mobs.retain(|m| m.mode != Mode::Dead || m.t < DEAD_LEAVE || !crate::ether::parts(m.kind) || m.body.skin.is_empty() || m.body.left > 0 || matches!(m.kind, MobKind::Warden | MobKind::Crown) || crate::folk::is(m.kind));
         self.crowd_step(&mut mobs, &mut crowd_before);
         self.haven_turns(&mut mobs);
+        // The accepted drive ends here. Pushes and recoil have their own movement below.
+        for m in &mut mobs { m.limit_drive((m.x - m.px) / DT, (m.y - m.py) / DT); }
         // Of more than so many the rest are quick to find their feet.
         for m in mobs.iter_mut().filter(|m| m.limp.is_some()).skip(crate::tuning::tumble::AT_ONCE) { if let Some(l) = &mut m.limp { (l.dazed, l.rises) = (0., 8.); } }
         self.flung_step(&mut mobs);
@@ -178,7 +196,7 @@ impl World {
         let ahead = angle_gap(want, m.face).cosine().larger(0.);
         let (s, c) = m.face.sine_cosine();
         let grip = self.grips(m.x, m.y).larger(LEAST_GRIP);
-        let old = (((m.x - m.px) * c + (m.y - m.py) * s) / DT).larger(0.);
+        let old = (m.drive.0 * c + m.drive.1 * s).larger(0.);
         let cap = CRAWL_SPEED * drag * (1. - support) + speed * support;
         let pull = if m.crawl_low() > 0. { m.crawl_traction() } else { 1. };
         let want = speed.smaller(cap) * ahead * (pull * (1. - support) + support);
@@ -313,6 +331,7 @@ impl World {
         for m in mobs.iter_mut().filter(|m| m.kind == MobKind::Warden && m.mode != Mode::Dead) {
             (m.x, m.y) = to;
             (m.px, m.py) = to;
+            m.drive = (0., 0.);
             self.warden_forgets(m);
         }
         mobs.append(&mut self.mobs);

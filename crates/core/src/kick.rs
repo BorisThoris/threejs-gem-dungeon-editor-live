@@ -187,7 +187,7 @@ impl World {
         if let Meets::Mob(i) = meets
             && let m = &self.mobs[i]
             && let a = contact.map_or_else(|| if gem_matter::bulky(m.figure()) { face } else { (m.y - y).arctangent2(m.x - x) }, |h| h.angle)
-            && let speed = self.boot_closing(a, if m.rooted() { (0., 0.) } else { m.flung })
+            && let speed = self.boot_closing(a, m.impact_velocity())
             && speed > 0.
         {
             any = true;

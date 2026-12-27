@@ -104,13 +104,15 @@ pub struct Mob {
     pub lungs: crate::smoke::Lungs,
     /// How far a push still takes it, in tiles; and how it holds itself after a blow, until it is up again. See `tumble`.
     pub slips: (f32, f32), /// How fast it flies, tiles a second, off its feet. See `kick`.
-    pub flung: (f32, f32), pub limp: Option<Box<crate::tumble::Limp>>, /// For how long a blow still sticks in it.
+    pub flung: (f32, f32),
+    /// Speed earned by the last deliberate step after room and crowd constraints, in tiles a second.
+    pub drive: (f32, f32), pub limp: Option<Box<crate::tumble::Limp>>, /// For how long a blow still sticks in it.
     pub stuck: f32,
 }
 pack!(Mob {
     id, kind, x, y, px, py, h, z, pz, vz, stood, face, mode, t, hp, max_hp, moving, hurt_until, room, gone, v, clad, was, since, tx, ty, timer, wounds, flag, wits,
     maw, fed, soul, shield, lungs, slips, flung, limp, stuck,
-} body { body: Some(if *clad { gem_matter::Figure::Ironhand } else { crate::ether::figure(*kind) }) });
+} body { body: Some(if *clad { gem_matter::Figure::Ironhand } else { crate::ether::figure(*kind) }) } mob_drive { drive });
 
 /// One burning tile. Heat 0..1 is how tall the flame stands.
 #[derive(Clone, Copy, Debug, Default)]

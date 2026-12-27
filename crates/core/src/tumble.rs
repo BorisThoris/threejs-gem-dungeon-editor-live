@@ -735,7 +735,9 @@ impl World {
                 let direction = travel.norm();
                 let took = (*target - body.at).dot(direction).clamp(0., travel.len());
                 if took > WALL_GAP {
+                    let from = (m.x, m.y);
                     self.mob_slides(m, -direction.0 * took, -direction.1 * took, 0.3, true);
+                    m.limit_drive(m.drive.0 + (m.x - from.0) / DT, m.drive.1 + (m.y - from.1) / DT);
                     m.moving = (m.x - m.px).hypotenuse(m.y - m.py) > WALL_GAP;
                     m.room = floor.room_of(m.x, m.y);
                 }

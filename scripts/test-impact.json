@@ -55,6 +55,10 @@
     "paths": ["crates/core/src/current_motion.rs", "crates/core/src/crowd_current.rs", "crates/core/src/mob_slide.rs", "crates/core/src/runes.rs", "crates/core/tests/runes.rs"],
     "checks": ["runes/a_planted_thrust_pushes_a_peer_until_the_wall_takes_its_weight", "runes/a_planted_thrust_stops_at_the_stoats_nose"]
   },
+  "creature-drive": {
+    "paths": ["crates/core/src/mobs.rs", "crates/core/src/kick.rs", "crates/core/src/tumble.rs", "crates/core/src/whole.rs", "crates/core/tests/kick.rs"],
+    "checks": ["kick/a_guard_running_into_the_boot_hits_harder_at_the_same_place", "kick/a_guard_pinned_at_the_wall_pushes_the_guard_in_front_back", "kick/a_rushing_guard_pushes_the_rat_it_catches_up_to"]
+  },
   "kick-closing": {
     "paths": ["crates/core/src/kick.rs", "crates/core/tests/kick.rs", "crates/core/tests/shields.rs"],
     "checks": ["kick/a_kick_spends_only_the_speed_that_closes_on_its_target", "kick/a_kick_cannot_pass_a_retreating_guard_and_hit_the_wall_behind", "shields/an_iron_boot_needs_closing_speed_to_break_the_boards", "party/a_friend_takes_only_the_kicks_closing_speed"]

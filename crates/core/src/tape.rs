@@ -573,6 +573,7 @@ fn sums_one(w: &World) -> Vec<(&'static str, u64)> {
             h.i(&[m.id as i32, m.kind as i32, m.mode as i32, m.hp, m.max_hp, m.room, m.wounds]);
             h.f(&[m.x, m.y, m.h, m.face, m.t, m.hurt_until, m.v, m.since, m.tx, m.ty, m.timer, m.fed]);
             h.b(&[m.moving, m.gone, m.clad, m.flag]);
+            if m.drive != (0., 0.) { h.f(&[m.drive.0, m.drive.1]); }
             let k = &m.wits;
             h.t(&(k.by, k.want, k.sap));
             h.t(&(k.heard, k.wants));
