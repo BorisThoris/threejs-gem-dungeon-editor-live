@@ -302,6 +302,7 @@ impl Mob {
 }
 impl Lifted {
     fn loose_needs_step(&self) -> bool { self.lost.iter().any(|b| b.goods_to_settle() || !b.rests && b.t >= 0. && b.goes_free()) }
+    fn shaft_drops_falling(&self) -> bool { self.grains.iter().any(Grain::is_shaft_drop) }
     /// Fuses and giving supports need their usual steps even when no one is there.
     fn runs_empty(&self) -> bool { self.supports_giving() || self.fuse_lit() }
     fn fuse_lit(&self) -> bool { self.floor.things.iter().any(crate::tossing::armed_bomb) }
@@ -480,7 +481,7 @@ impl World {
     pub(crate) fn wake_working_floors(&mut self) {
         let working: Vec<_> = self.asleep.0.iter().filter(|l|
             !l.sim.flying_shafts.is_empty() || l.fuse_lit()
-                || self.ways.stays && (l.supports_giving() || l.lost.iter().any(Lost::goods_to_settle))
+                || self.ways.stays && (l.supports_giving() || l.shaft_drops_falling() || l.lost.iter().any(Lost::goods_to_settle))
         ).map(|l| l.floor.place).collect();
         for id in working {
             if let Some(l) = self.asleep.wakes(id) { self.sim.links.awakens(l); }
@@ -593,18 +594,21 @@ impl World {
     pub(crate) fn settle_empty(&mut self, id: PlaceId, goes: &mut Vec<Goes>) {
         let Some(k) = self.links().awake.iter().position(|l| l.floor.place == id) else { return };
         let floor = &self.links().awake[k];
-        let loose = floor.loose_needs_step();
-        if !loose && !floor.floor.beds.falling() { return; }
+        let (loose, drops) = (floor.loose_needs_step(), floor.shaft_drops_falling());
+        if !loose && !drops && !floor.floor.beds.falling() { return; }
         let mut awake = take(&mut self.sim.links.awake);
         let (party, cries) = (take(&mut self.party), take(&mut self.sim.cries));
         // Use the ordinary gravity, contacts and rest tests. Leave the floor clock and all its other systems asleep.
         self.goes_into(&mut awake[k], |w, _| {
             w.beds_fall_only();
-            if loose {
-                w.lost_step();
-                w.goods_follow();
+            if drops { w.shaft_drops_fall(); }
+            if loose { w.lost_step(); w.goods_follow(); }
+            if loose || drops {
                 let links = take(&mut w.sim.links);
-                for h in links.holes.iter().filter(|h| h.over == id || h.under == id) { w.pieces_through(&links, h, goes); }
+                for h in links.holes.iter().filter(|h| h.over == id || h.under == id) {
+                    if loose { w.pieces_through(&links, h, goes); }
+                    if drops { w.grains_through(&links, h, goes, Grain::is_shaft_drop); }
+                }
                 w.sim.links = links;
             }
         });
@@ -641,16 +645,22 @@ impl World {
                 goes.push(Goes { from, to, what: Through::Body(m.into()) });
             }
             self.pieces_through(links, hole, goes);
-            let mut k = 0;
-            while k < self.grains.len() {
-                let g = self.grains[k];
-                let ground = self.floor.ground_at(g.x, g.y);
-                // What is on its way to the player finds them wherever it is.
-                let Some(to) = (if g.mind == Mind::Reel { None } else { to(g.x, g.y, ground + g.h, g.vh) }) else { k += 1; continue };
-                self.grain_out(k);
-                let by = by(to);
-                goes.push(Goes { from, to, what: Through::Grain(g.elsewhere([by[0], by[1], by[2] + ground])) });
-            }
+            self.grains_through(links, hole, goes, |_| true);
+        }
+    }
+    fn grains_through(&mut self, links: &Links, hole: &Hole, goes: &mut Vec<Goes>, takes: impl Fn(&Grain) -> bool) {
+        let from = self.floor.place;
+        let lie = links.lie(from);
+        let mut k = 0;
+        while k < self.grains.len() {
+            let g = self.grains[k];
+            // What is on its way to the player finds them wherever it is.
+            if g.mind == Mind::Reel || !takes(&g) { k += 1; continue; }
+            let ground = self.floor.ground_at(g.x, g.y);
+            let Some(to) = hole.leads(from, lie.world_of([g.x, g.y, ground + g.h]), g.vh) else { k += 1; continue };
+            self.grain_out(k);
+            let [x, y, z] = off(&lie, &links.lie(to));
+            goes.push(Goes { from, to, what: Through::Grain(g.elsewhere([x, y, z + ground])) });
         }
     }
     /// A piece can meet a second opening before it comes to rest.
@@ -723,7 +733,7 @@ impl World {
                     let (px, py) = self.pools.spot(at);
                     let (u, v) = (self.pools.whim(px + k as f32, py) - 0.5, self.pools.whim(px, py + k as f32) - 0.5);
                     let (x, y, u, v) = if partial { (sx, sy, 0., 0.) } else { (px + u * 0.2, py + v * 0.2, u, v) };
-                    self.grains.push(Grain::dust(x, y, from, (u * 0.3, v * 0.3, 0.), c.stuff, c.stuff.row().flow.map_or([200; 3], |f| f.rgb)));
+                    self.grains.push(Grain::dust(x, y, from, (u * 0.3, v * 0.3, 0.), c.stuff, c.stuff.row().flow.map_or([200; 3], |f| f.rgb)).shaft_drop());
                 }
             }
         }
@@ -806,7 +816,7 @@ impl World {
             let (px, py) = (a + width * ((cell % CELLS as u32) as f32 + 0.5) / CELLS as f32,
                 b + height * ((cell / CELLS as u32) as f32 + 0.5) / CELLS as f32);
             let h = lip - floor.ground_at(px, py) - 0.02;
-            let mut drop = Grain::dust(px, py, h, (0., 0., -0.08), stuff, stuff.row().flow.map_or([200; 3], |f| f.rgb));
+            let mut drop = Grain::dust(px, py, h, (0., 0., -0.08), stuff, stuff.row().flow.map_or([200; 3], |f| f.rgb)).shaft_drop();
             if lit { drop.heat = 1.; }
             drop
         };
@@ -869,7 +879,7 @@ impl World {
         };
         // In that very step the player may have gone away, and the place with them.
         let mut there = to == self.floor.place || self.links().awake().any(|p| p == to);
-        if !there && matches!(&what, Through::Goods(_))
+        if !there && (matches!(&what, Through::Goods(_)) || matches!(&what, Through::Grain(g) if g.is_shaft_drop()))
             && let Some(l) = self.asleep.wakes(to) {
             self.sim.links.awakens(l);
             there = true;
@@ -1255,6 +1265,52 @@ mod tests {
         let flux = crate::tuning::stream::STANDS * crate::tuning::stream::RUNS * wet * wet * DT / DROP;
         let actual: usize = (1..=1300).map(|beat| stream_shaft_drops(flux, 1. / (grid * grid), beat)).sum();
         assert_eq!(actual, 2);
+    }
+
+    #[test]
+    fn water_and_oil_land_below_a_shaft_out_of_sight() {
+        let mut w = World::lab_shaft(3);
+        let hole = w.links().holes[0];
+        let (x, y) = hole.middle();
+        let lower = |w: &World| w.links().awake.iter().position(|l| l.floor.place == hole.under).unwrap();
+        let stock = |w: &World| {
+            let l = &w.links().awake[lower(w)];
+            [Stuff::Water, Stuff::Oil].map(|s| (l.pools.all_of(s), l.pools.gone(s, crate::flow::Why::Lost)))
+        };
+        let [u, v, _] = w.links().lie(hole.under).local_of([x - 0.4, y - 0.3, 0.]);
+        w.place_within(hole.under, |w| {
+            assert_eq!(w.floor.tile(u, v), Tile::Floor);
+            for at in w.pools.tile(u.floor() as i32, v.floor() as i32) {
+                w.pools.lay(at, Stuff::Water, crate::tuning::drips::PUDDLE + DROP, 0.);
+            }
+        }).unwrap();
+        let (before, beat) = (stock(&w), w.links().awake[lower(&w)].sim.beat);
+        let (a, b) = (0..w.floor.tiles.len()).filter(|&i| w.floor.tiles[i] == Tile::Floor && w.floor.flags[i] & SOLID == 0)
+            .map(|i| ((i as i32 % w.floor.w) as f32 + 0.5, (i as i32 / w.floor.w) as f32 + 0.5))
+            .find(|&(a, b)| (NEAR + 3. ..NEAR + 7.).contains(&(a - x).hypotenuse(b - y)) && !w.watery(a, b)
+                && !w.links().near(hole.over, a, b)).expect("an open place beyond the shaft");
+        w.sets_down(a, b);
+        for (i, stuff) in [Stuff::Water, Stuff::Oil].into_iter().enumerate() {
+            let at = w.pools.cell(x - 0.4 + i as f32 * 0.8, y - 0.3);
+            w.pools.lay(at, stuff, DROP * 3.25, 0.);
+        }
+        let mut falls = vec![];
+        w.lets_through(&mut falls);
+        for g in falls { w.gives_over(g); }
+        let drops = [Stuff::Water, Stuff::Oil].map(|s| w.links().awake[lower(&w)].grains.iter().filter(|g| g.stuff == s).count());
+        assert_eq!(drops, [3, 3], "both liquids have already entered the lower room");
+        let mut w = World::resume(&w.save_exact()).expect("the droplets are saved in flight");
+        for _ in 0..180 {
+            w.step(&Input::default());
+            assert_eq!(w.floor.place, hole.over);
+            assert!(!w.links().near(hole.over, w.player.x, w.player.y));
+            assert_eq!(w.links().awake[lower(&w)].sim.beat, beat, "the empty room must not run a full tick");
+        }
+        for ((landed, lost), (was, was_lost)) in stock(&w).into_iter().zip(before) {
+            assert!((landed - was - 3. * DROP).abs() < 1e-4, "{landed} lies below, with {was} there before");
+            assert_eq!(lost, was_lost);
+        }
+        assert!(w.links().awake[lower(&w)].grains.iter().all(|g| !matches!(g.stuff, Stuff::Water | Stuff::Oil)));
     }
 
     #[test]

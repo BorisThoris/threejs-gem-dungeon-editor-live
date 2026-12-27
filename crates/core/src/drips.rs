@@ -90,7 +90,7 @@ impl World {
         })
     }
     /// Whether it adds nothing to what lies there. Only of what fell from high up, a drop at a time: what is poured out stays poured.
-    pub(crate) fn runs_off(&self, g: &Grain) -> bool { !self.links().over(self.floor.place, g.x, g.y) && g.vh < -LOUD && g.stuff == Stuff::Water && self.pools.at(g.x, g.y).is_some_and(|p| p.0 == g.stuff && p.1 > PUDDLE) }
+    pub(crate) fn runs_off(&self, g: &Grain) -> bool { !g.is_shaft_drop() && !self.links().over(self.floor.place, g.x, g.y) && g.vh < -LOUD && g.stuff == Stuff::Water && self.pools.at(g.x, g.y).is_some_and(|p| p.0 == g.stuff && p.1 > PUDDLE) }
     /// It has come down. `on`: whom it met, if not the ground.
     pub(crate) fn drop_lands(&mut self, g: &Grain, on: Option<(Stuff, f32, bool)>) {
         let ground = self.underfoot(g.x, g.y);

@@ -391,7 +391,11 @@ impl Grain {
     const SPLINTER: f32 = -2.;
     /// A roof grain waits for the heap to accept it.
     const RUBBLE: f32 = -3.;
-    fn protected(&self) -> bool { self.worth == Self::SPLINTER || self.is_rubble() }
+    /// Liquid carried through a shaft has volume of its own.
+    const SHAFT_DROP: f32 = -4.;
+    fn protected(&self) -> bool { self.worth == Self::SPLINTER || self.is_rubble() || self.is_shaft_drop() }
+    pub(crate) fn is_shaft_drop(&self) -> bool { self.worth == Self::SHAFT_DROP }
+    pub(crate) fn shaft_drop(self) -> Grain { self.worthy(Self::SHAFT_DROP) }
     pub(crate) fn is_rubble(&self) -> bool { self.worth == Self::RUBBLE }
     pub(crate) fn rubble(self) -> Grain { self.worthy(Self::RUBBLE) }
     pub fn stays(&self) -> bool { self.worth < 0. }
@@ -1269,33 +1273,7 @@ impl World {
                     }
                     g.host = 0;
                     let rises = g.stuff.rises();
-                    self.adrift_pulls(g.x, g.y, &mut g.vx, &mut g.vy, &mut g.vh);
-                    g.vh -= if rises { -14. } else { 14. } * DT;
-                    let (x, y) = (g.x + g.vx * DT, g.y + g.vy * DT);
-                    // What comes down on furniture slips off it.
-                    let here = self.shut(g.x, g.y, g.h);
-                    let off = if here { self.way_out(g.x, g.y) } else { None };
-                    if let Some(o) = off { (g.vx, g.vy) = (o.0 * 3., o.1 * 3.); g.x += g.vx * DT; g.y += g.vy * DT; }
-                    else {
-                        // Most steps end on the tile they began on, and that has just been asked.
-                        let (tx, ty, h) = (g.x.floor(), g.y.floor(), g.h);
-                        // How high it is goes by the ground under it, and higher ground than it is itself is a wall.
-                        let tall = self.floor.tall;
-                        let from = if tall { self.floor.ground_at(g.x, g.y) } else { 0. };
-                        let shut = |x: f32, y: f32| if (x.floor(), y.floor()) == (tx, ty) { here } else { self.shut(x, y, h) || tall && self.floor.ground_at(x, y) - from > h };
-                        if shut(x, g.y) { g.vx *= -0.35; } else { g.x = x; }
-                        if shut(g.x, y) { g.vy *= -0.35; } else { g.y = y; }
-                        if tall { g.h += from - self.floor.ground_at(g.x, g.y); }
-                    }
-                    g.h += g.vh * DT;
-                    let floor = self.heap(g.x, g.y) + GRAIN * 0.5;
-                    // What runs and falls from high up is heard, and whoever is under it is met on the way.
-                    if g.vh < -crate::tuning::drips::MEETS && g.worth <= 0. && g.stuff.row().flow.is_some() {
-                        let on = self.drop_meets(&g);
-                        if on.is_some() || g.h <= floor && g.vh < -crate::tuning::drips::LOUD { self.drop_lands(&g, on); }
-                        // The rest of its way it runs down them.
-                        if on.is_some() { g.vh = -1.; }
-                    }
+                    let floor = self.fly_grain(&mut g, rises);
                     if rises { gone = self.grain_rises(&mut g, floor, whim(k)); }
                     else if g.h <= floor {
                         g.h = floor;
@@ -1399,6 +1377,58 @@ impl World {
             self.add_ether(got);
             let n = from.3.larger(1.);
             self.events.push(Event { kind: Ev::Unravel, x: from.0 / n, y: from.1 / n, h: from.2 / n, n: got, cells: from.3 as u64, mob: None });
+        }
+    }
+
+    /// Advance the same flight and contacts whether or not a floor is being watched.
+    fn fly_grain(&mut self, g: &mut Grain, rises: bool) -> f32 {
+        self.adrift_pulls(g.x, g.y, &mut g.vx, &mut g.vy, &mut g.vh);
+        g.vh -= if rises { -14. } else { 14. } * DT;
+        let (x, y) = (g.x + g.vx * DT, g.y + g.vy * DT);
+        // What comes down on furniture slips off it.
+        let here = self.shut(g.x, g.y, g.h);
+        let off = if here { self.way_out(g.x, g.y) } else { None };
+        if let Some(o) = off { (g.vx, g.vy) = (o.0 * 3., o.1 * 3.); g.x += g.vx * DT; g.y += g.vy * DT; }
+        else {
+            // Most steps end on the tile they began on, and that has just been asked.
+            let (tx, ty, h) = (g.x.floor(), g.y.floor(), g.h);
+            // How high it is goes by the ground under it, and higher ground than it is itself is a wall.
+            let tall = self.floor.tall;
+            let from = if tall { self.floor.ground_at(g.x, g.y) } else { 0. };
+            let shut = |x: f32, y: f32| if (x.floor(), y.floor()) == (tx, ty) { here } else { self.shut(x, y, h) || tall && self.floor.ground_at(x, y) - from > h };
+            if shut(x, g.y) { g.vx *= -0.35; } else { g.x = x; }
+            if shut(g.x, y) { g.vy *= -0.35; } else { g.y = y; }
+            if tall { g.h += from - self.floor.ground_at(g.x, g.y); }
+        }
+        g.h += g.vh * DT;
+        let floor = self.heap(g.x, g.y) + GRAIN * 0.5;
+        // What runs and falls from high up is heard, and whoever is under it is met on the way.
+        if g.vh < -crate::tuning::drips::MEETS && g.worth <= 0. && g.stuff.row().flow.is_some() {
+            let on = self.drop_meets(g);
+            if on.is_some() || g.h <= floor && g.vh < -crate::tuning::drips::LOUD { self.drop_lands(g, on); }
+            // The rest of its way it runs down them.
+            if on.is_some() { g.vh = -1.; }
+        }
+        floor
+    }
+
+    /// Liquid that has already entered a shaft keeps moving without waking the whole room clock.
+    pub(crate) fn shaft_drops_fall(&mut self) {
+        let mut k = 0;
+        while k < self.grains.len() {
+            let mut g = self.grains[k];
+            if !g.is_shaft_drop() { k += 1; continue; }
+            g.t += DT;
+            let floor = self.fly_grain(&mut g, false);
+            if g.h <= floor {
+                g.h = floor;
+                if g.heat > 0.3 { self.settles_hot(&mut g); }
+                self.pour(g.stuff, g.x, g.y, crate::tuning::wet::DROP);
+                self.grains.swap_remove(k);
+            } else {
+                self.grains[k] = g;
+                k += 1;
+            }
         }
     }
 
