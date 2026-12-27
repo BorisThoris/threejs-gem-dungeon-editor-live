@@ -423,6 +423,66 @@ fn a_full_grain_pool_keeps_splinters_and_incoming_ether() {
     assert_eq!(w.grains[64].worth, 2.);
 }
 
+#[test]
+fn wet_ground_keeps_the_grains_of_a_cut_until_they_can_settle() {
+    use crate::map::Tile;
+    use crate::tuning::shards::SETTLES;
+    let land = World::above(crate::land::LAND, crate::Delver::ALL[0]);
+    for (mut w, water) in [(land.clone(), true), (land, false)] {
+        let tile = (0..w.floor.tiles.len()).find(|&i| {
+            let (x, y) = (i as i32 % w.floor.w, i as i32 / w.floor.w);
+            let p = (x as f32 + 0.375, y as f32 + 0.375);
+            let away = (w.player.x - p.0).abs() + (w.player.y - p.1).abs() > 5.;
+            away && w.floor.deck_over(i).is_none() && !w.shut(p.0, p.1, 0.) &&
+                if water { w.floor.tiles[i] == Tile::Water && w.wades(p.0, p.1) }
+                else { w.floor.tiles[i] == Tile::Floor && !w.watery(p.0, p.1) && w.floor.door_at[i] < 0 }
+        }).expect("a place for excavation spoil on the generated surface");
+        let (x, y) = (tile as i32 % w.floor.w, tile as i32 / w.floor.w);
+        let at = (x as f32 + 0.375, y as f32 + 0.375, GRAIN);
+        let wet = w.pools.cell(at.0, at.1);
+        if !water { w.pools.lay(wet, Stuff::Water, 0.3, 10.); }
+        w.mobs.clear();
+        w.grains.clear();
+        w.heaps_sized();
+        let falling = (0., 0., -3.);
+        let chip = |of| Grain::chip(at, Mind::Fly, falling, of, [108; 3]);
+        w.free(chip(Stuff::Gem).splinter());
+        w.free(chip(Stuff::Wood).splinter());
+        w.free(chip(Stuff::Stone));
+        w.free(Grain::dust(at.0, at.1, at.2, falling, Stuff::Stone, [108; 3]));
+        w.minds();
+        assert_eq!(w.grains.iter().filter(|g| g.stuff == Stuff::Gem && g.protected()).count(), 1);
+        assert_eq!(w.grains.iter().filter(|g| g.stuff == Stuff::Wood && g.protected()).count(), 1);
+        assert_eq!(w.grains.iter().filter(|g| g.stuff == Stuff::Stone && g.is_rubble()).count(), 1);
+        if water { assert_eq!(w.grains.len(), 3); }
+        if !water {
+            // A pool can rise over an older chip while it is waiting to settle.
+            let mut older = Grain::chip(at, Mind::Lie, (0., 0., 0.), Stuff::Stone, [108; 3]);
+            older.t = 2. * crate::tuning::drifts::SETTLES;
+            w.free(older);
+            for _ in 0..16 { w.minds(); }
+            assert_eq!(w.grains.iter().filter(|g| g.is_rubble()).count(), 2);
+        }
+        let mut w = World::resume(&w.save_exact()).expect("wet chips survive an exact save");
+        w.heaps_sized();
+        for _ in 0..(SETTLES / DT).ceil() as usize + 160 { w.minds(); }
+        assert_eq!(w.grains.iter().filter(|g| g.protected()).count(), if water { 3 } else { 4 });
+        if !water {
+            let (of, deep) = w.pools.at(at.0, at.1).expect("the pool still holds water");
+            assert_eq!(of, Stuff::Water);
+            assert_eq!(w.pools.lift(wet, deep), Stuff::Water);
+            assert!(w.pools.at(at.0, at.1).is_none());
+            let gravel = w.pools.all_of(Stuff::Gravel);
+            let chip = w.grains.iter().find(|g| g.is_rubble()).unwrap();
+            let cell = w.pools.cell(chip.x, chip.y);
+            for _ in 0..128 { w.minds(); }
+            assert!(w.grains.iter().all(|g| !g.is_rubble()));
+            assert_eq!(w.pools.all_of(Stuff::Gravel) - gravel, 2. * crate::sands::whole(crate::crumbs::BIT));
+            assert_eq!(w.pools.stuff_in(cell), Some(Stuff::Gravel));
+        }
+    }
+}
+
 /// Scratch for a blow, kept from one to the next.
 #[derive(Default, Clone)]
 pub struct Cutting { spots: Vec<V>, order: Vec<u64>, off: Vec<(usize, bool)>, fell: Vec<u32>, broke: Vec<u32>, flood: Flood, /// Places struck off that were hot or brittle, and how much.
@@ -1082,6 +1142,21 @@ impl World {
         });
     }
 
+    /// Water cools a chip. Solid material waits until it can be gathered or the bed can take it.
+    fn wet_chip(&self, g: &mut Grain) -> bool {
+        let wades = self.wades(g.x, g.y);
+        let pooled = (g.stays() || g.heat > 0.) && self.pools.bare_at(g.x, g.y, crate::wet::douses) > g.h.larger(0.);
+        if wades || pooled {
+            g.heat = 0.;
+            if g.worth == Grain::STAYS {
+                *g = if g.stuff == Stuff::Gem || crate::crumbs::settles_as(g.stuff).is_none() {
+                    g.splinter()
+                } else { g.rubble() };
+            }
+        }
+        wades
+    }
+
     /// Every free grain, by itself. Thinking is dear, so each does it eight times a second and in turn.
     fn minds(&mut self) { if self.party.alone() { self.minds_of::<false>() } else { self.minds_of::<true>() } }
     fn minds_of<const PARTY: bool>(&mut self) {
@@ -1216,7 +1291,7 @@ impl World {
                         if g.stuff == Stuff::Ice && g.worth <= 0. && self.snow_takes(g.x, g.y) { self.grains.swap_remove(k); continue; }
                         if matches!(g.stuff, Stuff::Leaf | Stuff::Petal) && g.worth <= 0. && self.litter_lands(&g) { self.grains.swap_remove(k); continue; }
                         if g.stuff.row().flow.is_some() && g.worth <= 0. && !g.is_rubble() { if !self.runs_off(&g) { self.pour(g.stuff, g.x, g.y, crate::tuning::wet::DROP); } self.grains.swap_remove(k); continue; }
-                        if self.wades(g.x, g.y) { g.heat = 0.; if g.worth <= 0. && !g.is_rubble() { gone = true; } }
+                        if self.wet_chip(&mut g) && g.worth == 0. { gone = true; }
                         if g.vh < -1.8 { g.vh *= -0.22 - 0.2 * whim(k); g.vx *= 0.55; g.vy *= 0.55; }
                         else if self.adrift_slides(&mut g) {}
                         else if g.vx.abs() + g.vy.abs() > 0.5 { g.vh = 0.; g.vx *= 0.8; g.vy *= 0.8; }
@@ -1240,11 +1315,14 @@ impl World {
                             gone = true;
                         }
                     }
-                    else if g.worth <= 0. { if g.worth != Grain::SPLINTER && g.t > if g.stays() { crate::tuning::drifts::SETTLES } else { DUST_LASTS } * (0.6 + 0.8 * whim(k)) {
-                        self.lift(k);
-                        gone = true;
-                        // One grain more of what lies there, and none less.
-                        if g.stays() && let Some(into) = crate::crumbs::settles_as(g.stuff) { self.pour(into, g.x, g.y, crate::crumbs::BIT); }
+                    else if g.worth <= 0. { if !g.protected() && g.t > if g.stays() { crate::tuning::drifts::SETTLES } else { DUST_LASTS } * (0.6 + 0.8 * whim(k)) {
+                        // Water can reach it after it has landed, too.
+                        if g.stays() { self.wet_chip(&mut g); }
+                        if !g.protected() {
+                            self.lift(k);
+                            gone = true;
+                            if g.stays() && let Some(into) = crate::crumbs::settles_as(g.stuff) { self.pour(into, g.x, g.y, crate::crumbs::BIT); }
+                        }
                     } }
                     else if g.mind == Mind::Lie { if g.t > STIR_AFTER + 3. * whim(k) && !g.pinned && !self.growth_holds(g.x, g.y) { self.lift(k); (g.mind, g.t) = (Mind::Creep, 0.); } }
                     else {
