@@ -667,3 +667,69 @@ fn orra_fits_one_quiet_watch_coat_with_salvaged_iron() {
     after(&back);
     back.finish_ahead();
 }
+
+// A new delver can gather the actual project payments on one visit, and the same cart cannot pay twice.
+#[test]
+fn the_road_cart_funds_either_village_project_but_not_both() {
+    use gem_core::map::ThingKind;
+    use gem_core::tuning::{gear::WATCH_IRON, hoist::IRON, road::WOOD};
+
+    let mut w = World::above_with(7, Delver::ALL[0], 2);
+    let at = (59.5, 56.5);
+    w.lab_stand(at.0, at.1 - 1.1);
+    for k in 0..420 {
+        if w.player.craft.store.of(Stuff::Wood) >= WOOD { break; }
+        w.step(&Input { aim: Some(std::f32::consts::FRAC_PI_2), pitch: -0.5, attack: k < 240 && k % 60 == 0, ..Default::default() });
+    }
+    assert!(w.player.craft.store.of(Stuff::Wood) >= WOOD);
+    let look = |w: &mut World, from: (f32, f32), to: (f32, f32)| {
+        w.lab_stand(from.0, from.1);
+        w.player.face = (to.1 - from.1).atan2(to.0 - from.0);
+    };
+    let post = w.floor.things.iter().find(|t| t.kind == ThingKind::Lamppost).unwrap();
+    let (to, (dx, dy)) = ((post.x, post.y), post.out());
+    look(&mut w, (to.0 + dx, to.1 + dy), to);
+    ask(&mut w);
+    assert!(w.home.road);
+
+    let (x, y) = w.worksite_at().expect("a cart on the cellar road");
+    look(&mut w, (x, y + 1.), (x, y));
+    let kits = w.player.kits;
+    ask(&mut w);
+    assert_eq!(w.player.kits, kits - 1);
+    assert!(ask(&mut w).contains("iron is loose"));
+    for _ in 0..180 {
+        if w.player.craft.store.of(Stuff::Iron) == 22 { break; }
+        idle(&mut w, 1);
+    }
+    w.finish_ahead();
+    let iron = |w: &World| w.player.craft.store.of(Stuff::Iron);
+    let haul = iron(&w);
+    assert!(haul >= WATCH_IRON.max(IRON) && haul < WATCH_IRON + IRON, "first haul gave {haul} iron");
+    let whole = w.save_exact();
+
+    let to_hoist = |w: &mut World| {
+        let handle = w.floor.things.iter().find(|t| gem_core::hoist::is_handle(t) && !t.gone).unwrap();
+        let (to, (dx, dy)) = ((handle.x, handle.y), handle.out());
+        look(w, (to.0 + dx * 0.9, to.1 + dy * 0.9), to);
+    };
+    to_hoist(&mut w);
+    ask(&mut w);
+    assert!(w.home.hoist.ready());
+    assert_eq!(iron(&w), haul - IRON);
+    w.finish_ahead();
+
+    let mut w = World::resume(&whole).unwrap();
+    let (x, y) = w.floor.fitting_stand();
+    w.lab_stand(x + 1.6, y);
+    w.step(&Input { bench: 25, ..Default::default() });
+    before(&mut w, MobKind::Smith);
+    assert!(ask(&mut w).contains("Orra"));
+    assert!(ask(&mut w).contains("Quiet Watch coat"));
+    assert!(w.player.gear.armour_name().is_some());
+    assert_eq!(iron(&w), haul - WATCH_IRON);
+    to_hoist(&mut w);
+    ask(&mut w);
+    assert!(!w.home.hoist.ready() && iron(&w) == haul - WATCH_IRON);
+    w.finish_ahead();
+}
