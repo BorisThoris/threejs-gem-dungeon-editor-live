@@ -114,15 +114,17 @@ impl Ui {
         self.touch.regions.push(TouchRegion { what: Touch::Map, x: map.x, y: map.y, w: map.w, h: map.h, round: false });
         // The mark is beside the bag, for what the floor has noticed is said under the map.
         // Over the mark, what was taken up is laid down again; a key goes before it, from where the keys are counted.
-        let lays = (w.player.keys == 0 && w.can_lay_hand_weapon()).then_some((Touch::DropKey, Icon::ArrowD, 1., 0.));
-        for (what, icon, i, k) in [(Touch::Pause, Icon::Bars, 0., 0.), (Touch::Bag, Icon::Bag, 0., 1.), (Touch::Mark, Icon::MMark, 1., 1.)].into_iter().chain(lays) {
+        let lay = w.player.keys == 0 && w.can_lay_hand_weapon();
+        let drop = left && w.player.keys > 0;
+        let release = (lay || drop).then_some((Touch::DropKey, Icon::ArrowD, 1., 0.));
+        for (what, icon, i, k) in [(Touch::Pause, Icon::Bars, 0., 0.), (Touch::Bag, Icon::Bag, 0., 1.), (Touch::Mark, Icon::MMark, 1., 1.)].into_iter().chain(release) {
             let b = r(map.x - 28. - i * 32., map.y + k * 30., 24., 24.);
             pen.nine(crate::sheet::Nine::Belt, b, if self.touch.held.contains(&what) { GOLD } else { WHITE });
             pen.icon_mid(icon, b, WHITE);
             self.touch.regions.push(TouchRegion { what, x: b.x - 4., y: b.y - 3., w: 32., h: 30., round: false });
         }
         // The count of keys on the strip is where one is put down.
-        if w.player.keys > 0 { let k = crate::strip::keys(ctx); self.touch.regions.push(TouchRegion { what: Touch::DropKey, x: k.x, y: k.y, w: k.w, h: k.h, round: false }); pen.icon(Icon::ArrowD, k.x + 8., k.y - 5.); }
+        if w.player.keys > 0 && !left { let k = crate::strip::keys(ctx); self.touch.regions.push(TouchRegion { what: Touch::DropKey, x: k.x, y: k.y, w: k.w, h: k.h, round: false }); pen.icon(Icon::ArrowD, k.x + 8., k.y - 5.); }
         for (i, s) in crate::strip::belt(ctx).iter().enumerate() {
             self.touch.regions.push(TouchRegion { what: Touch::Slot(i as u8), x: s.x - 1., y: s.y - 6., w: s.w + 2., h: s.h + 12., round: false });
         }

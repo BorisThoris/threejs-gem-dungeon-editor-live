@@ -279,36 +279,44 @@ fn a_weapon_keeps_its_own_recovery_when_the_hands_trade_weapons() {
 
 #[test]
 fn the_two_hands_are_kept_in_the_exact_save_and_checkpoint() {
-    let mut w = World::new(7, Delver::ALL[0]);
-    w.phase = Phase::Play;
-    let primary = w.player.weapon;
-    let secondary = if primary == Weapon::Knife { Weapon::Sword } else { Weapon::Knife };
-    if !w.player.weapons.contains(&secondary) { w.player.weapons.push(secondary); }
-    assert!(w.equip_in(Hand::Left, secondary).is_empty());
-    w.mobs.clear();
-    let (x, y) = (w.player.x, w.player.y);
-    let room = w.floor.room_of(x, y).max(0) as usize;
-    for dx in [0.35, 0.6] {
-        let id = w.floor.add_thing(gem_core::map::ThingKind::Torch, x + dx, y, room).id;
-        step(&mut w, Input { aim: Some(0.), ..Default::default() });
-        step(&mut w, Input { aim: Some(0.), use_: true, ..Default::default() });
-        assert!(w.floor.things[id].gone);
-    }
-    let depth = w.depth;
-    let stairs = w.floor.things.iter().find(|t| t.kind == gem_core::map::ThingKind::Stairs).unwrap();
-    let (x, y) = (stairs.x, stairs.y);
-    let out = stairs.out();
-    w.player.gems = 99;
-    w.mobs.clear();
-    w.lab_stand(x + out.0 * 0.8, y + out.1 * 0.8);
-    let aim = Some((-out.1).atan2(-out.0));
-    for n in 0..6 { step(&mut w, Input { aim, use_: n == 5, ..Default::default() }); }
-    assert_eq!(w.depth, depth + 1);
-    let at = |w: &World| [w.player.weapon_in(Hand::Right), w.player.weapon_in(Hand::Left)];
-    for text in [w.checkpoint().into(), w.save_exact()] {
-        let saved = World::resume(&text).expect("a run with two weapons can be resumed");
-        assert_eq!(at(&saved), [Some(primary), Some(secondary)]);
-        for h in Hand::ALL { assert!(saved.player.torch_held(h).is_some_and(|t| t.lit)); }
+    for with_torches in [false, true] {
+        let mut w = World::new(7, Delver::ALL[0]);
+        w.phase = Phase::Play;
+        w.mobs.clear();
+        let (primary, secondary) = (Weapon::Sword, Weapon::Pick);
+        w.player.weapons = vec![primary, secondary];
+        assert!(w.equip_in(Hand::Left, secondary).is_empty());
+        if with_torches {
+            let (x, y) = (w.player.x, w.player.y);
+            let room = w.floor.room_of(x, y).max(0) as usize;
+            for dx in [0.35, 0.6] {
+                let id = w.floor.add_thing(gem_core::map::ThingKind::Torch, x + dx, y, room).id;
+                step(&mut w, Input { aim: Some(0.), ..Default::default() });
+                step(&mut w, Input { aim: Some(0.), use_: true, ..Default::default() });
+                assert!(w.floor.things[id].gone);
+            }
+        }
+        let depth = w.depth;
+        let stairs = w.floor.things.iter().find(|t| t.kind == gem_core::map::ThingKind::Stairs).unwrap();
+        let (x, y) = (stairs.x, stairs.y);
+        let out = stairs.out();
+        w.player.gems = 99;
+        w.lab_stand(x + out.0 * 0.8, y + out.1 * 0.8);
+        let aim = Some((-out.1).atan2(-out.0));
+        for n in 0..6 { step(&mut w, Input { aim, use_: n == 5, ..Default::default() }); }
+        assert_eq!(w.depth, depth + 1);
+        for text in [w.checkpoint().into(), w.save_exact()] {
+            let saved = World::resume(&text).expect("a run with two weapons can be resumed");
+            let hands = Hand::ALL.map(|h| saved.player.weapon_in(h));
+            if with_torches {
+                assert_eq!(hands, [None, None]);
+                assert_eq!(saved.player.slung_arms(), [Some(primary), Some(secondary)]);
+                for h in Hand::ALL { assert!(saved.player.torch_held(h).is_some_and(|t| t.lit)); }
+            } else {
+                assert_eq!(hands, [Some(primary), Some(secondary)]);
+                assert_eq!(saved.player.slung_arms(), [None, None]);
+            }
+        }
     }
 }
 

@@ -297,13 +297,13 @@ fn the_stair_says_so_once_and_it_stands_by_the_next_one() {
     for seed in [3, 8, 21] {
         let mut w = World::new(seed, Delver::Vagrant);
         (w.player.items, w.player.gaps) = (ALL.to_vec(), 0);
-        w.player.weapons.push(Weapon::Caster);
+        w.player.weapons.push(Weapon::Bow);
         at_the_stair(&mut w);
         assert!(!w.prompt.as_ref().unwrap().text.contains("satchel"), "nothing to be said while it is worn");
         without_it(&mut w);
         let kept: Vec<Option<Item>> = places(&w)[..4].to_vec();
         let i = satchel(&w);
-        assert_eq!(w.satchel_arm(i), Some(Weapon::Caster));
+        assert_eq!(w.satchel_arm(i), Some(Weapon::Bow));
         let stood: Vec<(Item, usize)> = w.satchel_holds(i).into_iter().map(|(t, k)| (Item::from_index(w.floor.things[t].n as usize).unwrap(), k)).collect();
         w.events.clear();
         let see = at_the_stair(&mut w);
@@ -316,7 +316,7 @@ fn the_stair_says_so_once_and_it_stands_by_the_next_one() {
         // A save, and the floor begun again, know of it too.
         for w in [World::resume(w.checkpoint()).expect("begun again"), World::save_unpack(&w.save_pack()).0.expect("a save"), w] {
             let i = satchel(&w);
-            assert_eq!(w.satchel_arm(i), Some(Weapon::Caster));
+            assert_eq!(w.satchel_arm(i), Some(Weapon::Bow));
             let (t, s) = (&w.floor.things[i], w.floor.things.iter().find(|t| t.kind == ThingKind::Stairs && t.n < 8).unwrap());
             assert!((t.x - s.x).hypot(t.y - s.y) < 6., "seed {seed}: {} {} and the stair {} {}", t.x, t.y, s.x, s.y);
             let now: Vec<(Item, usize)> = w.satchel_holds(i).into_iter().map(|(t, k)| (Item::from_index(w.floor.things[t].n as usize).unwrap(), k)).collect();

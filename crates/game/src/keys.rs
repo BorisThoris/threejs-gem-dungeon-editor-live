@@ -49,6 +49,11 @@ pub fn fill(keys: &mut [u16; Bind::ALL.len()]) {
 /// Retire the old defaults together so that hand and movement keys can trade places.
 pub fn moved(keys: &mut [u16; Bind::ALL.len()], version: u8) {
     if version >= 5 { return; }
+    let old_throw = keys[Bind::Throw as usize];
+    if old_throw != 0 && old_throw != default_for(Bind::Throw) && keys[Bind::ThrowItem as usize] == 0 {
+        keys[Bind::ThrowItem as usize] = old_throw;
+        keys[Bind::Throw as usize] = 0;
+    }
     let is = |keys: &[u16], b: Bind, k| code(k) == Some(keys[b as usize]);
     if is(keys, Bind::Kick, KeyK) { keys[Bind::Kick as usize] = 0; }
     if version >= 3 { return; }
@@ -100,9 +105,11 @@ mod tests {
         let mut original = [0; Bind::ALL.len()];
         original[Bind::Kick as usize] = c(KeyQ);
         original[Bind::Lamp as usize] = c(KeyJ);
+        original[Bind::Throw as usize] = c(KeyM);
         super::moved(&mut original, 0);
         super::fill(&mut original);
         assert_eq!((original[Bind::Kick as usize], original[Bind::Lamp as usize]), (c(KeyF), c(KeyJ)));
+        assert_eq!((original[Bind::Throw as usize], original[Bind::ThrowItem as usize]), (c(KeyG), c(KeyM)));
         keys[Bind::Kick as usize] = c(KeyF);
         super::moved(&mut keys, 3);
         super::fill(&mut keys);
