@@ -212,7 +212,7 @@ impl<'a> Caves<'a> {
                 let (up, hangs) = (lie(a, b), over(a, b));
                 let above = EDGES[k].1.map(|c| up[c]);
                 if !f.excavated(i) { face(low, above, 0); }
-                face([0, 1].map(|n| hangs[EDGES[k].1[n]].min(high[n])), high, 4);
+                if !(self.gone)(x, y) { face([0, 1].map(|n| hangs[EDGES[k].1[n]].min(high[n])), high, 4); }
                 if f.excavated(i) && !f.floor_hole((b * f.w + a) as usize) {
                     bore_side((x, y), (a, b), k, f.bed(i), above, slabs, pages);
                 }

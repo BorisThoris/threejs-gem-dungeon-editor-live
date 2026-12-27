@@ -568,17 +568,18 @@ impl Level {
                         self.slabs.push(Slab { pos: [fx + (dx > 0) as u8 as f32 + sx * off, fy + (dy > 0) as u8 as f32 + sy * off, from, from], size: [1. / n as f32, to - from], meta: [WALL + k as u8, both(two, 0), if solid(f, a, b) { 12 } else { 8 }, 0], ends: across, ..Default::default() });
                     }
                     if solid(f, a, b) { self.pages.wall(&mut self.slabs[first..], (x, y), k); }
-                    if !solid(f, a, b) && ceil(a, b) < c { self.slabs.push(Slab { pos: [fx + (dx > 0) as u8 as f32, fy + (dy > 0) as u8 as f32, ceil(a, b).max(g), g], size: [1., c - ceil(a, b).max(g)], meta: [WALL + k as u8, both(two, 0), 4, 0], ends: across, ..Default::default() }); }
+                    if !gone(x, y) && !solid(f, a, b) && ceil(a, b) < c { self.slabs.push(Slab { pos: [fx + (dx > 0) as u8 as f32, fy + (dy > 0) as u8 as f32, ceil(a, b).max(g), g], size: [1., c - ceil(a, b).max(g)], meta: [WALL + k as u8, both(two, 0), 4, 0], ends: across, ..Default::default() }); }
                     continue;
                 }
                 let (own, ends, base) = (lie(x, y), EDGES[k].0, f.ground[id(x, y)]);
                 let (low, high) = (ends.map(|c| own[c]), ends.map(|c| roof[c]));
-                let before = self.slabs.len();
-                if !solid(f, a, b) && !bitten(a, b) && !bitten(x, y) && f.ceil[id(x, y)] > f.ceil[id(a, b)] && unroofed(x, y) && !unroofed(a, b) {
+                // Surveyed openings draw the roof edge with the strata above it.
+                let mut laid_edge = gone(x, y);
+                if !laid_edge && !solid(f, a, b) && !bitten(a, b) && !bitten(x, y) && f.ceil[id(x, y)] > f.ceil[id(a, b)] && unroofed(x, y) && !unroofed(a, b) {
                     let pieces = f.roof_pieces(a, b);
                     Self::roof_edge(&mut self.slabs, &pieces, (a, b), (k + 2) % 4, f.ceil[id(a, b)], f.ceil[id(x, y)]);
+                    laid_edge = !pieces.is_empty() || f.laid(a, b, true).is_some();
                 }
-                let laid_edge = self.slabs.len() > before;
                 let mut face = |low: [f32; 2], high: [f32; 2], by: u8| bent(form, &mut self.slabs, (x, y), k, low, high, base, [WALL + k as u8, both(two, 0), by, if deep && by == 8 { RAW } else { 0 }], turns);
                 if bitten(x, y) || bitten(a, b) {
                     if !solid(f, a, b) { let next = lie(a, b); face(low, [0, 1].map(|n| next[EDGES[k].1[n]].min(high[n])), 8); }
@@ -636,7 +637,7 @@ impl Level {
     }
 
     /// Cut ends of the slabs that still stand at the edge of a hole.
-    fn roof_edge(slabs: &mut Vec<Slab>, pieces: &[gem_core::pieces::Piece], (x, y): (i32, i32), side: usize, roof: f32, open: f32) {
+    pub(crate) fn roof_edge(slabs: &mut Vec<Slab>, pieces: &[gem_core::pieces::Piece], (x, y): (i32, i32), side: usize, roof: f32, open: f32) {
         let outward = side >= 2;
         let axis = side % 2;
         let along = 1 - axis;
