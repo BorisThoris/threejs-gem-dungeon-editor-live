@@ -256,6 +256,7 @@ impl World {
         self.floor = self.cut_ways(floor);
         self.stands_locker();
         self.stands_hoist();
+        self.stands_village_bell();
         self.floor.place = crate::places::PlaceId::of(depth, self.cycle);
         self.sim.links.bind_floor(&mut self.floor);
         self.landing_dig();
@@ -1386,6 +1387,7 @@ impl World {
         if let Some(says) = self.house_says(t) { return Some((says.into(), false)); }
         if crate::hoist::is_handle(t) { return self.hoist_line(t); }
         if crate::east::post(t).is_some() { return self.east_line(t); }
+        if crate::festival::is_bell(t) { return self.village_bell_line(t); }
         if crate::west::is_windfall(t) { return Some(("Windfall by the lean-to. Split it for wood".into(), false)); }
         Some(match t.kind {
             Gem => ("Take the gem".into(), true),
@@ -1530,6 +1532,7 @@ impl World {
         let t = self.floor.things[i].clone();
         if crate::hoist::is_handle(&t) { return self.use_hoist(&t); }
         if crate::east::post(&t).is_some() { return self.east_used(&t); }
+        if crate::festival::is_bell(&t) { return self.ring_village_bell(&t); }
         let (x, y) = (t.x, t.y);
         match t.kind {
             Sluice => self.wheel_used(i),

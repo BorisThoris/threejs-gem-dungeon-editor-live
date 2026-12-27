@@ -32,6 +32,11 @@ crate::pack::pack!(Rest { load, on });
 /// Holds up anything at all.
 fn holds_up(k: ThingKind) -> bool { holds_roof(k) || matches!(k, ThingKind::Cleat | ThingKind::Rope | ThingKind::Boards) }
 
+pub(crate) fn wall_load(f: &Floor, t: &Thing) -> Rest {
+    let (dx, dy) = t.out();
+    Rest { load: Load::Hangs(t.id), on: On::Wall(f.idx(t.x - dx * 0.5, t.y - dy * 0.5), SHAKES) }
+}
+
 /// What rests on what, on a floor as it is drawn.
 pub fn rests(f: &Floor) -> Vec<Rest> {
     f.things.iter().filter(|t| !t.gone).filter_map(|t| Some(match t.kind {
@@ -39,7 +44,8 @@ pub fn rests(f: &Floor) -> Vec<Rest> {
         ThingKind::Cleat | ThingKind::Rope if t.on => return None, // kind: a rope that was let go bears nothing, and only these two are let go
         ThingKind::Cleat | ThingKind::Rope => Rest { load: Load::Hangs(t.n as usize), on: On::Thing(t.id) },
         ThingKind::Boards => Rest { load: Load::Boards(f.idx(t.x, t.y)), on: On::Thing(t.id) },
-        ThingKind::Shelf | ThingKind::Ledge => { let o = t.out(); Rest { load: Load::Hangs(t.id), on: On::Wall(f.idx(t.x - o.0 * 0.5, t.y - o.1 * 0.5), SHAKES) } }
+        ThingKind::Shelf | ThingKind::Ledge => wall_load(f, t),
+        ThingKind::Chime if crate::festival::is_bell(t) => wall_load(f, t),
         _ => return None,
     })).collect()
 }

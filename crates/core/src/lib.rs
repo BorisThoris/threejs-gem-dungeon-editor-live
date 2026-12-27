@@ -195,6 +195,7 @@ pub mod sky;
 pub mod drops;
 mod spans;
 pub mod nights;
+mod festival;
 pub mod season;
 pub mod petals;
 pub mod snow;

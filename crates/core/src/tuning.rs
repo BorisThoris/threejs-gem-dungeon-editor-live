@@ -3023,6 +3023,17 @@ pub mod drops {
 
 /// How often a night is one of these. The rest are quiet; so is any after one that was not. See `nights.rs`.
 pub mod nights {
+    /// The bell is mounted within this many tiles of the village lodge door.
+    pub const BELL_OFF: i32 = 4;
+    /// The height of the wall behind the bell and its offset from the tile's middle, in tiles.
+    pub const BELL_FACE: f32 = 2.2;
+    pub const BELL_REST: f32 = 0.48;
+    /// Space between the bell and any fixture already in the village, in tiles.
+    pub const BELL_CLEAR: f32 = 0.9;
+    /// Leave space between the bell and cellar even on the smallest map, in tiles along either axis.
+    pub const BELL_STAIR_CLEAR: f32 = 8.;
+    /// The evening hour at which the village gathers. Earlier than any new falling star.
+    pub const EVENING: f32 = 19.5;
     pub const FALLING: f32 = 0.16;
     pub const RED: f32 = 0.11;
     pub const LIGHTS: f32 = 0.16;

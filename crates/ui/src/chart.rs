@@ -188,6 +188,8 @@ pub fn signs(w: &World, mut each: impl FnMut(Sign)) {
         };
         each(Sign { icon, x: t.x, y: t.y, n, faint: false });
     }
+    if let Some((x, y)) = w.village_bell_at() { each(Sign { icon: MBell, x, y, n: 0, faint: false }); }
+    if let Some((x, y)) = w.village_star_at() { each(Sign { icon: Star, x, y, n: 0, faint: false }); }
     for (post, x, y) in w.east_marks() {
         let icon = match post { gem_core::east::Post::Shore => MShore, gem_core::east::Post::Pass => MFootpath };
         each(Sign { icon, x, y, n: 0, faint: false });
@@ -197,6 +199,19 @@ pub fn signs(w: &World, mut each: impl FnMut(Sign)) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_village_bell_enters_the_chart_after_the_crown() {
+        use gem_core::{Deed, Delver, Records, World, house::Shown};
+        for crowned in [false, true] {
+            let records = Records { deeds: if crowned { vec![Deed::Crowned] } else { vec![] }, ..Default::default() };
+            let w = World::above_as(7, Delver::ALL[0], 7, Default::default(), Shown::of(&records));
+            let mut bell = vec![];
+            signs(&w, |g| if g.icon == crate::icons::Icon::MBell { bell.push((g.x, g.y)); });
+            assert_eq!(bell, w.village_bell_at().into_iter().collect::<Vec<_>>());
+            assert_eq!(bell.len(), crowned as usize);
+        }
+    }
 
     #[test]
     fn road_signs_give_away_the_back_stairs_but_not_the_ground() {
