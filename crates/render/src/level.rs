@@ -318,8 +318,6 @@ pub struct Level {
     /// What is to be seen of the roof, by tile: `BROKEN` where it has come down, `SCAR` where it cracked and held,
     /// `CRACKS` and up to 3 more where it is on its way, or how much is asked of it, 1 to `MOST`.
     pub over: Vec<u8>,
-    /// The tiles whose roof has a hole through it to another place.
-    pub shafts: Vec<usize>,
     /// What is heaped on the floor. Send its slabs when it says so.
     pub heaps: crate::heaps::Heaps,
     /// The stones of floors and roofs that were laid one by one, as the card has them.
@@ -482,7 +480,7 @@ impl Level {
         let bitten = |x: i32, y: i32| crate::masonry::bitten(f, x, y).is_some();
         let form = self.form.as_ref().unwrap();
         let mut torn = Vec::new();
-        let caves = crate::caves::Caves::of(f, form, &self.shafts, &gone, &sags);
+        let caves = crate::caves::Caves::of(f, form, &gone, &sags);
         if Self::dug(f) { self.lids.extend((0..f.tiles.len()).map(|i| { let (x, y) = (i as i32 % f.w, i as i32 / f.w); if caves.has(x, y) { caves.top(x, y) } else { f.ceil[i] } })); }
         for y in 0..f.h { for x in 0..f.w {
             if solid(f, x, y) { continue; }
@@ -496,7 +494,7 @@ impl Level {
             let roof = [snap(c); 4];
             let steps = f.steps_in(id(x, y));
             let deep = f.bottomless(id(x, y));
-            if deep {} else if let Some(s) = steps { Self::flight(&mut self.slabs, s, (fx, fy), g, two, mix); }
+            if deep || f.floor_hole(id(x, y)) {} else if let Some(s) = steps { Self::flight(&mut self.slabs, s, (fx, fy), g, two, mix); }
             else if wet {
                 let bed = f.bed(id(x, y));
                 let stuff = f.rock_at(fx + 0.5, fy + 0.5, bed) as u8 + 1;
@@ -506,7 +504,7 @@ impl Level {
                 let page = self.pages.at(false, x, y);
                 self.slabs.push(Slab { pos: [fx, fy, g, page.map_or(g, Cell::code)], size: [1., 1.], meta: [FLOOR | chars(two) | if page.is_some() { PAGED } else { 0 }, both(two, 0), low, 0], ends: mix, nudge: round.map(|c| c.foot), ..if f.slopes(id(x, y)) { Slab { lift: lifts(g, lie(x, y)), lean: leans(f, x, y), ..Default::default() } } else { Default::default() } });
             }
-            if !bitten(x, y) && !gone(x, y) { let page = self.pages.at(true, x, y).filter(|_| over(x, y) != BROKEN); self.slabs.push(Slab { pos: [fx, fy, snap(c), page.map_or(0., Cell::code)], size: [1., 1.], meta: [CEILING | if page.is_some() { PAGED } else { 0 }, both(two, CEILINGS), mask(&|a, b| solid(f, a, b) || ceil(a, b) < c - 0.01), over(x, y)], ends: mix, nudge: [0, 1, 2, 3].map(|c| { let (a, b) = spot(x, y, c); form.offset(a, b, roof[c]) }), ..Default::default() }); }
+            if !bitten(x, y) && !gone(x, y) && !f.roof_hole(id(x, y)) { let page = self.pages.at(true, x, y).filter(|_| over(x, y) != BROKEN); self.slabs.push(Slab { pos: [fx, fy, snap(c), page.map_or(0., Cell::code)], size: [1., 1.], meta: [CEILING | if page.is_some() { PAGED } else { 0 }, both(two, CEILINGS), mask(&|a, b| solid(f, a, b) || ceil(a, b) < c - 0.01), over(x, y)], ends: mix, nudge: [0, 1, 2, 3].map(|c| { let (a, b) = spot(x, y, c); form.offset(a, b, roof[c]) }), ..Default::default() }); }
             // Where it is known which beams there were, those are drawn as they are.
             // The faces of whatever stands around, seen from here: whole walls, risers, and the drop of a lower ceiling.
             for (k, (dx, dy)) in [(-1, 0), (0, -1), (1, 0), (0, 1)].into_iter().enumerate() {
@@ -763,7 +761,9 @@ impl Level {
                 // Whoever laid it laid it flag by flag.
                 let page = self.pages.at(false, x, y).filter(|_| k == 0 && own == 0 && !wet && f.tiles[i].open());
                 let base = if wet && k == 0 { f.bed(i) } else { page.map_or(lo, Cell::code) };
-                if let Some(steps) = f.steps_in(i).filter(|_| k == 0) {
+                if k == 0 && f.floor_hole(i) {
+                    // The sides of the shaft still draw below.
+                } else if let Some(steps) = f.steps_in(i).filter(|_| k == 0) {
                     let (two, mix) = f.border(i);
                     Self::flight(&mut self.slabs, steps, (fx, fy), f.ground[i], two, mix);
                 } else {
@@ -988,6 +988,65 @@ impl Level {
 mod tests {
     use super::*;
     use std::collections::BTreeMap;
+
+    #[test]
+    fn a_generated_stair_hole_has_no_slab_across_either_mouth() {
+        use gem_core::{Input, World, data::Delver};
+
+        let mut world = World::new(0, Delver::ALL[0]).with_breaks();
+        let stair = world.floor.things.iter().find(|t| t.kind == ThingKind::Stairs).unwrap();
+        let (dx, dy) = stair.out();
+        let (x, y) = (stair.x + dx * 0.7, stair.y + dy * 0.7);
+        let from = world.floor.place;
+        let (exit_x, exit_y) = (world.floor.exit.0.floor() as i32, world.floor.exit.1.floor() as i32);
+        let has_slab = |level: &Level, x: i32, y: i32, face: u8| {
+            let at = [x as f32 + 0.5, y as f32 + 0.5];
+            level.slabs.iter().any(|s| s.meta[0] & 15 == face
+                && (s.pos[0]..s.pos[0] + s.size[0]).contains(&at[0])
+                && (s.pos[1]..s.pos[1] + s.size[1]).contains(&at[1]))
+        };
+        let mut upper = Level::default();
+        upper.build(&world.floor);
+        assert!(has_slab(&upper, exit_x, exit_y, FLOOR), "the intact floor covers the stair shaft");
+        world.lab_stand(x, y);
+        world.player.room = -2;
+        world.player.safe_until = world.time + 1.5;
+        world.mobs.clear();
+        for t in &mut world.floor.things {
+            if matches!(t.kind, ThingKind::Gem | ThingKind::Vein | ThingKind::Nest | ThingKind::Plinth | ThingKind::Lectern) { t.gone = true; }
+        }
+        world.player.gems = world.toll - 1;
+        world.player.keys = 2;
+        world.step(&Input { aim: Some((-dy).atan2(-dx)), use_: true, ..Default::default() });
+        let hole = *world.links().holes.iter().find(|h| h.over == from).expect("the paid stair opens a shaft");
+        assert_eq!(world.floor.place, from);
+        let above = world.links().lie(from).under(hole.x, hole.y);
+        let below = world.links().lie(hole.under).under(hole.x, hole.y);
+        assert_eq!(above, (exit_x, exit_y));
+        assert!(upper.build(&world.floor).1, "the current floor rebuilds when the stair opens");
+        assert!(!has_slab(&upper, above.0, above.1, FLOOR), "the upper mouth has no floor");
+
+        let saved = World::resume(&world.save_exact()).expect("both floors can be saved");
+        for mut world in [world, saved] {
+            let mut upper = Level::default();
+            let check = |level: &mut Level, floor: &Floor, at: (i32, i32), missing: u8, kept: u8| {
+                let verify = |level: &Level| {
+                    assert!(!has_slab(level, at.0, at.1, missing), "a slab crosses the aperture at {at:?}");
+                    assert!(has_slab(level, at.0, at.1, kept), "the opposite surface at {at:?} was removed");
+                };
+                level.build(floor);
+                verify(level);
+                let eye = [at.0 as f32 + 0.5, at.1 as f32 + 0.5];
+                while !level.pages.fill(floor, eye, 256) {}
+                level.build(floor);
+                verify(level);
+            };
+            check(&mut upper, &world.floor, above, FLOOR, CEILING);
+            world.place_within(hole.under, |world| {
+                check(&mut Level::default(), &world.floor, below, CEILING, FLOOR);
+            }).expect("the lower landing is awake");
+        }
+    }
 
     #[test]
     fn stair_lining_has_one_finish_on_each_surface() {

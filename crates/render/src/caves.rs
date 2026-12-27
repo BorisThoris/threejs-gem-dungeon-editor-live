@@ -18,12 +18,11 @@ const STEP: i32 = 8;
 /// The corners of a tile.
 const AT: [(i32, i32); 4] = [(0, 0), (1, 0), (0, 1), (1, 1)];
 
-pub struct Caves<'a> { f: &'a Floor, form: &'a Form, any: bool, /// Tiles with a shaft over them. The roof round one hangs as if that were not there.
-    shafts: &'a [usize], /// Where the roof has come down, and how much lower than it was built a bed of it hangs that is on its way.
+pub struct Caves<'a> { f: &'a Floor, form: &'a Form, any: bool, /// Where the roof has come down, and how much lower than it was built a bed of it hangs that is on its way.
     gone: &'a dyn Fn(i32, i32) -> bool, sags: &'a dyn Fn(i32, i32) -> f32 }
 impl<'a> Caves<'a> {
-    pub fn of(f: &'a Floor, form: &'a Form, shafts: &'a [usize], gone: &'a dyn Fn(i32, i32) -> bool, sags: &'a dyn Fn(i32, i32) -> f32) -> Caves<'a> { Caves { f, form, any: !f.is_land() && !f.soil.is_empty(), shafts, gone, sags } }
-    fn shaft(&self, x: i32, y: i32) -> bool { self.shafts.contains(&((y * self.f.w + x) as usize)) || (self.gone)(x, y) }
+    pub fn of(f: &'a Floor, form: &'a Form, gone: &'a dyn Fn(i32, i32) -> bool, sags: &'a dyn Fn(i32, i32) -> f32) -> Caves<'a> { Caves { f, form, any: !f.is_land() && !f.soil.is_empty(), gone, sags } }
+    fn shaft(&self, x: i32, y: i32) -> bool { self.f.roof_hole((y * self.f.w + x) as usize) || (self.gone)(x, y) }
     /// Is this open ground that nobody made?
     pub fn has(&self, x: i32, y: i32) -> bool { self.any && self.f.wild(x, y) }
 
@@ -56,11 +55,12 @@ impl<'a> Caves<'a> {
         // Water laps at whatever is not water; ground is only dark where rock stands on it.
         let edge = if wet { mask(&|a, b| solid(f, a, b) || f.tiles[(b * f.w + a) as usize] != Tile::Water) } else { mask(&|a, b| solid(f, a, b)) };
         let mut flat = |side: usize| pages.face(Face { at: (x, y), side, low: 0, high: LUMPS, soil: Soil::Rock });
-        let (ground, above) = (flat(GROUND), if (self.gone)(x, y) { Default::default() } else { flat(ROOF) });
-        let base = if wet { f.bed(i) } else { g };
-        slabs.push(Slab { pos: [fx, fy, g, base], size: [1., 1.], meta: [if wet { WATER } else { FLOOR }, biome, edge, CAVE], lift: lifts(g, own), lean: if wet { Default::default() } else { leans(f, x, y) }, nudge: round.map(|c| c.foot), ends: ground, ..Default::default() });
+        if !f.floor_hole(i) {
+            let base = if wet { f.bed(i) } else { g };
+            slabs.push(Slab { pos: [fx, fy, g, base], size: [1., 1.], meta: [if wet { WATER } else { FLOOR }, biome, edge, CAVE], lift: lifts(g, own), lean: if wet { Default::default() } else { leans(f, x, y) }, nudge: round.map(|c| c.foot), ends: flat(GROUND), ..Default::default() });
+        }
         // Over a roof that is gone the ground draws itself.
-        if !(self.gone)(x, y) { slabs.push(Slab { pos: [fx, fy, c, c], size: [1., 1.], meta: [CEILING, CEILINGS + biome, mask(&|a, b| solid(f, a, b)), CAVE], lift: lifts(c, roof), nudge: round.map(|c| c.head), ends: above, ..Default::default() }); }
+        if !self.shaft(x, y) { slabs.push(Slab { pos: [fx, fy, c, c], size: [1., 1.], meta: [CEILING, CEILINGS + biome, mask(&|a, b| solid(f, a, b)), CAVE], lift: lifts(c, roof), nudge: round.map(|c| c.head), ends: flat(ROOF), ..Default::default() }); }
         for (k, (dx, dy)) in [(-1, 0), (0, -1), (1, 0), (0, 1)].into_iter().enumerate() {
             let (a, b) = (x + dx, y + dy);
             let ends = EDGES[k].0;

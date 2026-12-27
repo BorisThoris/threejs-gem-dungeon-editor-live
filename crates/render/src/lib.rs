@@ -364,7 +364,6 @@ impl Renderer {
         self.level.pages.cracks_are(world.map_or(&[], |w| &w.building.weak));
         self.level.pages.beams_are(world.map_or(&[], |w| &w.building.beams));
         self.level.pages.parts(parted);
-        self.level.shafts = world.map_or(vec![], |w| w.roof_holes());
         self.level.tall(!self.gpu.low());
         let (new, changed) = self.level.build(floor);
         if let Some(g) = self.guest.as_ref().filter(|_| changed) { g.cuts(&mut self.level.slabs); }

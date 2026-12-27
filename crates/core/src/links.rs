@@ -72,6 +72,12 @@ pub struct Links {
 }
 crate::pack::pack!(Hole { over, under, x, y, w, h, at });
 crate::pack::pack!(Links { lies, holes, first, firsts, breaks, went, turn, still } anew { awake: vec![], beyond: vec![], here: false });
+impl Floor {
+    /// Whether this tile opens to the floor below.
+    pub fn floor_hole(&self, tile: usize) -> bool { self.floor_holes.binary_search(&tile).is_ok() }
+    /// Whether this tile opens to the floor above.
+    pub fn roof_hole(&self, tile: usize) -> bool { self.roof_holes.binary_search(&tile).is_ok() }
+}
 impl Links {
     /// Before restoring a sleeping floor or walking a hole, check both corners in that floor's measure.
     pub(crate) fn fits(&self, id: PlaceId, floor: &Floor) -> bool {
