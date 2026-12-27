@@ -119,13 +119,10 @@ fn hand(hold: Hold, side: f32, open: bool) -> Vec<Vertex> {
     let coat = [0.94, 0.93, 0.92, 0.23];
     let pinch = [0.84, 0.81, 0.79, 0.20];
     let edge = V(0., 0., 1.);
-    let close = match hold {
-        Hold::Maul => 0.014,
-        Hold::Greatsword => 0.011,
-        _ => 0.,
-    };
+    let heavy = matches!(hold, Hold::Maul | Hold::Greatsword);
+    let cuff = if heavy { 0.035 } else { 0.023 };
     let palm = [
-        (p(-0.166, r + 0.041, -0.033), 0.023, 0.020),
+        (p(-0.166, r + 0.041, -0.033), cuff, cuff * 0.80),
         (p(-0.140, r + 0.041, -0.033), 0.036, 0.026),
         (p(-0.105, r + 0.041, -0.024), 0.057, 0.035),
         (p(-0.056, r + 0.044, -0.008), 0.087, 0.045),
@@ -143,11 +140,25 @@ fn hand(hold: Hold, side: f32, open: bool) -> Vec<Vertex> {
             (finger(r + 0.047, r + 0.024, 0.), 0.024 * size, 0.023 * size),
             (finger(r + 0.039, r * 0.20, -0.004), 0.022 * size, 0.022 * size),
             (finger(r + 0.021, -r * 0.75 - 0.018, -0.006), 0.021 * size, 0.020 * size),
-            (finger(0.019, -r - 0.022 + close * 0.6, -0.014), 0.019 * size, 0.017 * size),
-            (finger(-0.016 * size, -r - 0.018 + close, -0.018), 0.013 * size, 0.012 * size),
-            (finger(-0.024 * size, -r - 0.016 + close, -0.021), 0.004, 0.005),
+            (finger(0.019, -r - 0.022, -0.014), 0.019 * size, 0.017 * size),
+            (finger(-0.016 * size, -r - 0.018, -0.018), 0.013 * size, 0.012 * size),
+            (finger(-0.024 * size, -r - 0.016, -0.021), 0.004, 0.005),
         ];
-        if matches!(hold, Hold::Bow) && !open {
+        if heavy && !open {
+            // Trace the pads around the hilt; the shorter fingers finish sooner.
+            let tuck = [0.20, 0.22, 0.15, 0.04][i];
+            let spread = i as f32 * 0.002;
+            let wrap = [
+                (0.028, r + 0.038, 0.004),
+                (r + 0.014, r + 0.011, 0.),
+                (r + 0.021 * size, r * 0.25, -0.004),
+                (r * 0.88, -r * 0.75 - 0.012, -0.007),
+                (r * 0.28, -r - 0.017 * size, -0.011),
+                (-r * tuck, -r - 0.012 * size, -0.013 + spread),
+                (-r * (tuck + 0.23), -r - 0.004 * size, -0.014 + spread),
+            ];
+            for (row, (x, y, z)) in rows.iter_mut().zip(wrap) { row.0 = finger(x, y, z); }
+        } else if matches!(hold, Hold::Bow) && !open {
             // Let the stave bear on the thumb pad. The middle and little fingers stay loose,
             // with their tips ahead of the grip instead of curling into a fist behind it.
             let loose = [0., 0.006, 0.017, 0.029][i];
@@ -193,7 +204,7 @@ fn hand(hold: Hold, side: f32, open: bool) -> Vec<Vertex> {
         (p(-r - 0.015, -r - 0.014, 0.087), 0.027, 0.025),
         (p(-0.009, -r - 0.029, 0.084), 0.023, 0.019),
         (p(0.017, -r - 0.023, 0.073), 0.015, 0.015),
-        (p(0.023, -r - 0.019 + close, 0.067), 0.006, 0.007),
+        (p(0.023, -r - 0.019, 0.067), 0.006, 0.007),
     ];
     if matches!(hold, Hold::Bow) {
         // The pad meets the back of the stave. The tip follows its side below the arrow shelf.
@@ -201,13 +212,13 @@ fn hand(hold: Hold, side: f32, open: bool) -> Vec<Vertex> {
             (-0.063, 0.008, 0.056), (-0.056, -0.018, 0.078),
             (-0.037, -0.039, 0.089), (-0.016, -0.052, 0.098), (0.002, -0.055, 0.101)];
         for (row, (x, y, z)) in thumb.iter_mut().zip(curve) { row.0 = p(x, y, z); }
-    } else if matches!(hold, Hold::Maul | Hold::Greatsword) {
-        // Oppose the index finger across the handle. The Maul tucks the thumb further round its haft.
-        let tuck = if matches!(hold, Hold::Maul) { 0.015 } else { 0.005 };
-        let curve = [(-0.049, r + 0.044, 0.059), (-0.065, r + 0.022, 0.065),
-            (-r - 0.023, 0.003, 0.089), (-r - 0.010, -r - 0.010, 0.090),
-            (-0.019, -r - 0.023, 0.087), (0.008 + tuck, -r - 0.020, 0.077),
-            (0.019 + tuck, -r - 0.013, 0.073)];
+    } else if heavy {
+        // The pad presses against the haft behind the index finger and the tip folds onto it.
+        let reach = if matches!(hold, Hold::Maul) { 0.024 } else { 0.015 };
+        let curve = [(-0.049, r + 0.044, 0.056), (-r - 0.021, r + 0.017, 0.058),
+            (-r - 0.022, r * 0.10, 0.070), (-r - 0.008, -r * 0.69, 0.076),
+            (-r * 0.55, -r - 0.014, 0.073), (0.002, -r - 0.012, 0.064),
+            (reach, -r - 0.010, 0.059)];
         for (row, (x, y, z)) in thumb.iter_mut().zip(curve) { row.0 = p(x, y, z); }
     } else if hook {
         // The thumb folds by the index knuckle and leaves the arrow a clear path.
@@ -321,8 +332,10 @@ impl Sleeve {
             out.extend(hand.iter().copied().map(draw));
         }
 
-        let hem = root + palm.turn.go(refit(V(-0.124, (radius + 0.041) * palm_side, -0.031)));
         let heavy = matches!(hold, Hold::Maul | Hold::Greatsword);
+        let hem_at = if heavy { V(-0.155, (radius + 0.041) * palm_side, -0.033) }
+            else { V(-0.124, (radius + 0.041) * palm_side, -0.031) };
+        let hem = root + palm.turn.go(refit(hem_at));
         // Seat the wrist binding on the actual glove hem. The posed cuff is an arm hint and can
         // sit to one side of the visible glove when the weapon rolls over in a heavy swing.
         let cuff_at = if heavy { hem + (elbow - hem).norm() * 0.055 } else { hem.lerp(wrist, 0.55) };
@@ -342,7 +355,7 @@ impl Sleeve {
             (elbow.lerp(cuff_at, 0.87), r * 0.79, r * 0.80),
             (elbow.lerp(cuff_at, 0.93), r * 0.81, r * 0.80),
             (cuff_at, r * 0.78, r * 0.77),
-            (if heavy { hem } else { hem.lerp(root, 0.10) }, r * 0.66, r * 0.63),
+            (if heavy { hem } else { hem.lerp(root, 0.10) }, if heavy { 0.038 } else { r * 0.66 }, if heavy { 0.032 } else { r * 0.63 }),
         ], edge, |i| {
             let (part, shade) = match i { 0..=2 => (0, 0.84), 8..=10 => (1, 0.62), _ => (1, 0.86) };
             self.colors[part].map(|v| v * shade)
@@ -369,6 +382,27 @@ pub(super) fn set(mut v: Vertex, at: V, turn: R, finish: Finish) -> Vertex {
 mod tests {
     use super::*;
     use gem_matter::{Act, hands, moves, pose};
+
+    #[test]
+    fn each_heavy_grip_finger_pad_reaches_the_far_side_of_the_hilt() {
+        for hold in [Hold::Maul, Hold::Greatsword] {
+            let radius = hold.radii().1;
+            for side in 0..2 {
+                let sign = if side == 0 { -1. } else { 1. };
+                let mesh = hold.hand(side, false);
+                let digit = mesh.len() / 6;
+                for (finger, chunk) in mesh.chunks_exact(digit).enumerate().skip(1) {
+                    assert!(chunk.iter().any(|v| {
+                        let V(x, y, _) = vector(v.at);
+                        let across = y * sign;
+                        // Contact of the returning pad on the side opposite the palm.
+                        across < -radius * 0.72 && x.abs() < radius * 0.45
+                            && (x.hypot(y) - radius).abs() < 0.006
+                    }), "finger {finger} on side {side} stops short of the handle");
+                }
+            }
+        }
+    }
 
     #[test]
     fn the_bow_hand_supports_the_stave_with_the_thumb_pad_and_relaxed_fingers() {
