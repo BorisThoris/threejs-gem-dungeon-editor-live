@@ -3,7 +3,7 @@
 //! wall there is nothing. What it moves or breaks asks this; what comes of it follows from the weight and the strength of each.
 
 use gem_matter::same::{Alike, Same};
-use crate::breach::{BORE_COLUMNS, BoreCut};
+use crate::breach::{BORE_COLUMNS, BoreCut, BoreShock};
 use crate::land::BORE_GRID;
 use crate::map::{SOLID, ThingKind, Tile};
 use crate::scoops::BORE_STEPS;
@@ -71,11 +71,11 @@ impl World {
         self.blast_paving(push, height, stone, nearby);
         self.blast_soil(push, height, stone, nearby);
         for (tile, bites) in bores {
-            if bites.iter().any(|&v| v > 0) { self.bore_works(tile, BoreCut::Shock(bites)); }
+            if bites.iter().any(|s| s.bite > 0) { self.bore_works(tile, BoreCut::Shock(bites)); }
         }
     }
 
-    fn bore_pressure(&self, tile: usize, q: &Felt, push: &Shove, height: f32, stone: f32) -> Box<[u16; BORE_COLUMNS]> {
+    fn bore_pressure(&self, tile: usize, q: &Felt, push: &Shove, height: f32, stone: f32) -> Box<[BoreShock; BORE_COLUMNS]> {
         let grid = BORE_GRID as f32;
         let (x, y) = (q.tile % self.floor.w, q.tile / self.floor.w);
         Box::new(std::array::from_fn(|i| {
@@ -83,10 +83,11 @@ impl World {
             let (x, y) = (at(x, i as i32 % BORE_GRID), at(y, i as i32 / BORE_GRID));
             let surface = self.floor.bare_at(x, y);
             let work = push.pressure(q, x, y) - (surface - height).abs() / push.reach();
-            if work <= 0. || self.floor.deck_shields(tile, height, surface) { return 0; }
+            if work <= 0. || self.floor.deck_shields(tile, height, surface) { return BoreShock::default(); }
             let of = self.floor_impact_stuff(x, y, Stuff::Stone);
-            let bite = (FLOOR_BITE * work * work * stone / crate::masonry::blast_stands(of)).smaller(FLOOR_BITE);
-            (bite * BORE_STEPS).floor() as u16
+            let force = FLOOR_BITE * work * work * stone;
+            let bite = (force / crate::masonry::blast_stands(of)).smaller(FLOOR_BITE);
+            BoreShock { bite: (bite * BORE_STEPS).floor() as u16, work: (force * BORE_STEPS).floor() as u16 }
         }))
     }
 
