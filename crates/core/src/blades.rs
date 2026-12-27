@@ -80,9 +80,10 @@ impl World {
     /// How high what stands on a tile is on the whole, when some of it is cut, some lies and some is gone.
     pub(crate) fn blades_mean(&self, tile: usize, t: &Tuft) -> f32 {
         let (is, left) = (self.touched(tile), 1. - t.worn);
-        if is.cut | is.flat | is.black == 0 { return t.high * left; }
+        let short = is.cut | is.flat | is.black | is.gone & self.shore_reed_heads(tile, t.sort);
+        if short == 0 { return t.high * left; }
         let there = self.blades_on(tile);
-        let low = ((is.cut | is.flat | is.black) & there).count_ones() as f32 / there.count_ones().max(1) as f32;
+        let low = (short & there).count_ones() as f32 / there.count_ones().max(1) as f32;
         (t.high.smaller(STUBBLE) * low + t.high * (1. - low)) * left
     }
     /// What still stands up of a tile.
@@ -147,14 +148,20 @@ impl World {
         let (t, was, there) = (self.green.tufts[tile], self.touched(tile), self.blades_on(tile));
         let blooms = t.sort == Sort::Flowers && self.green_fresh(tx as f32 + 0.5, ty as f32 + 0.5) > 0.5;
         let drift = self.floor.drift(tx, ty);
+        let heads = self.shore_reed_heads(tile, t.sort);
+        let harvest = heads != 0 && !self.sim.fist && self.player.edged();
         let (mut now, mut n) = (was, 0);
         for bit in (0..64).filter(|b| there >> b & 1 == 1 && (was.cut | was.gone | was.black) >> b & 1 == 0) {
             let at = stands(dice(tx, ty, bit));
             let (x, y) = (tx as f32 + at.0, ty as f32 + at.1);
             if !reached(x, y) { continue; }
-            now.cut |= 1 << bit;
             now.flat &= !(1 << bit);
             n += 1;
+            if harvest && heads >> bit & 1 == 1 && self.drop_shore_reed(x, y, t.high) {
+                now.gone |= 1 << bit;
+                continue;
+            }
+            now.cut |= 1 << bit;
             // A head goes off whole. Of the grass one sees a blade here and there.
             let head = match drift { _ if !blooms => None, Some((k, _)) => (bit >= BLADES).then(|| DRIFTS[k as usize % DRIFTS.len()].0), None => petal(tx, ty, bit) };
             if let Some(rgb) = head.or((bit % 6 == 0).then(|| crate::green::leaf_rgb(t.sort))) {
@@ -190,7 +197,9 @@ impl World {
         let was = self.touched(tile);
         if was.whole() { return; }
         let (t, many) = (self.green.tufts[tile], self.blades_on(tile).count_ones() as f32);
-        let mut is = Touched { flat: 0, gone: fewer(was.gone, (many * t.worn).round() as u32), black: fewer(was.black, (many * t.burnt).round() as u32), ..was };
+        let harvested = was.gone & self.shore_reed_heads(tile, t.sort);
+        let worn = ((many * t.worn).round() as u32).saturating_sub(harvested.count_ones());
+        let mut is = Touched { flat: 0, gone: harvested | fewer(was.gone & !harvested, worn), black: fewer(was.black, (many * t.burnt).round() as u32), ..was };
         if fresh > 0.3 { is.cut = fewer(was.cut, was.cut.count_ones().saturating_sub(REGROWN)); }
         if is == was { return; }
         self.touch(is);

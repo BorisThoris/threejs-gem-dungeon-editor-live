@@ -350,7 +350,7 @@ impl World {
         while k < self.grains.len() {
             let g = self.grains[k];
             if g.mind != Mind::Reel { k += 1; continue; }
-            self.by((g.host >> 1) as usize, |w| { w.salvage(g.stuff); w.player.ether = (w.player.ether + g.worth).smaller(crate::tuning::ether::ETHER_MAX); });
+            self.by((g.host >> 1) as usize, |w| { w.salvage_drawn(&g); w.player.ether = (w.player.ether + g.worth).smaller(crate::tuning::ether::ETHER_MAX); });
             self.grains.swap_remove(k);
         }
     }
@@ -513,7 +513,7 @@ impl World {
     pub(crate) fn party_counts(&mut self) {
         if self.party.alone() { return; }
         let mut on: [(f32, Store); PARTY_MAX] = Default::default();
-        for g in self.grains.iter().filter(|g| g.mind == Mind::Reel) { let o = &mut on[(g.host >> 1) as usize % PARTY_MAX]; o.0 += g.worth; o.1.add(g.stuff, 1); }
+        for g in self.grains.iter().filter(|g| g.mind == Mind::Reel) { let o = &mut on[(g.host >> 1) as usize % PARTY_MAX]; o.0 += g.worth; if let Some(s) = g.drawn_stock() { o.1.add(s, 1); } }
         self.party.got = Default::default();
         let n = self.floor.tiles.len();
         self.each(|w| { (w.sim.coming, w.sim.salvaging) = take(&mut on[w.seated()]); w.sim.view.clear(); w.sim.view.resize(n, 0); });

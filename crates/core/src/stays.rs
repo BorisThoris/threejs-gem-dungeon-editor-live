@@ -55,7 +55,7 @@ impl World {
     }
     /// What is on its way to the player arrives.
     pub(crate) fn purse_fills(&mut self) {
-        for k in 0..self.grains.len() { if self.grains[k].mind == Mind::Reel { self.salvage(self.grains[k].stuff); } }
+        for k in 0..self.grains.len() { let g = self.grains[k]; if g.mind == Mind::Reel { self.salvage_drawn(&g); } }
         let coming: f32 = self.grains.iter().filter(|g| g.mind == Mind::Reel).map(|g| g.worth).sum();
         self.player.ether = (self.player.ether + coming).smaller(ETHER_MAX);
     }

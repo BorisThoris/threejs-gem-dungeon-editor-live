@@ -395,6 +395,11 @@ impl Grain {
     pub(crate) fn splinter(self) -> Grain { self.worthy(Grain::SPLINTER) }
     /// It is coming to the player, and is worth no less than nothing to them.
     fn sets_out(&mut self, k: usize) { (self.mind, self.t, self.pinned, self.host, self.worth) = (Mind::Reel, 0., false, (whim(k) < 0.5) as u32, self.worth.larger(0.)); }
+    /// Once Leaf is on its way, a reed cutting is worth zero ether. Living fragments only pay ether.
+    pub(crate) fn drawn_stock(&self) -> Option<Stuff> {
+        debug_assert_eq!(self.mind, Mind::Reel);
+        (self.stuff != Stuff::Leaf || self.worth == 0.).then_some(self.stuff)
+    }
     pub(crate) fn worthy(self, worth: f32) -> Grain { Grain { worth, ..self } }
 }
 const _: () = assert!(size_of::<Grain>() == 48);
@@ -939,7 +944,10 @@ impl World {
         }
     }
     /// Whether a grain would be taken in, if it can be seen.
-    fn reels(&self, g: &Grain, at: (f32, f32), r: f32) -> bool { !(g.mind == Mind::Reel || g.iron || g.heat > 0.8 || (g.x - at.0).hypotenuse(g.y - at.1) > r || g.worth > self.room() || g.worth <= 0. && !self.salvages(g.stuff)) }
+    fn reels(&self, g: &Grain, at: (f32, f32), r: f32) -> bool { !(g.mind == Mind::Reel || g.iron || g.heat > 0.8 || (g.x - at.0).hypotenuse(g.y - at.1) > r || g.worth > self.room() || g.worth <= 0. && !self.salvages_grain(g)) }
+    /// Only the leaf that came off a harvest is loose stock. Fallen leaves and mown grass still lie as litter.
+    fn salvages_grain(&self, g: &Grain) -> bool { (g.stuff != Stuff::Leaf || g.worth == Grain::SPLINTER) && self.salvages(g.stuff) }
+    pub(crate) fn salvage_drawn(&mut self, g: &Grain) { if let Some(s) = g.drawn_stock() { self.salvage(s); } }
     /// Whether `reel_in` would find any.
     pub(crate) fn would_reel(&self, at: (f32, f32), r: f32) -> bool {
         let seen = |x: f32, y: f32| match self.sim.view.get(self.floor.idx(x, y)) { Some(1) => false, Some(2) => true, _ => self.sees_tile(x, y) };
@@ -956,8 +964,7 @@ impl World {
             g.sets_out(k);
             g.host |= self.party.hosts();
             self.sim.coming += g.worth;
-            let s = g.stuff;
-            self.sim.salvaging.add(s, 1);
+            if let Some(s) = g.drawn_stock() { self.sim.salvaging.add(s, 1); }
             n += 1;
         }
         n
@@ -1081,7 +1088,7 @@ impl World {
         self.sim.coming = 0.;
         self.sim.salvaging.clear();
         for g in &self.grains {
-            if g.mind == Mind::Reel { self.sim.coming += g.worth; self.sim.salvaging.add(g.stuff, 1); }
+            if g.mind == Mind::Reel { self.sim.coming += g.worth; if let Some(s) = g.drawn_stock() { self.sim.salvaging.add(s, 1); } }
             if g.mind != Mind::Creep || g.host != 0 || g.iron { continue; }
             let i = self.floor.idx(g.x, g.y);
             if spot[i] == 0 { crowd.push(Crowd { x: g.x.floor() + 0.5, y: g.y.floor() + 0.5, n: 0, worth: 0., to: None }); spot[i] = crowd.len() as u16; }
@@ -1135,12 +1142,12 @@ impl World {
             let ahead = dx * look.0 + dy * look.1;
             // Whoever looks at them from close by has them: out of the air too, if they are long about falling.
             let ripe = match g.mind { Mind::Fly => 0.35 + 0.7 * whim(k), Mind::Lie | Mind::Creep => 0.1 + 0.4 * whim(k), _ => f32::MAX };
-            if think && (g.worth > 0. || self.salvages(g.stuff)) && g.heat <= 0.8 && g.t > ripe && d < UNRAVEL_REACH && !(rags && g.stuff == Stuff::Cloth) && (d < 0.8 || ahead > d * wide) && g.worth <= self.room() && self.seen(g.x, g.y) {
+            if think && (g.worth > 0. || self.salvages_grain(&g)) && g.heat <= 0.8 && g.t > ripe && d < UNRAVEL_REACH && !(rags && g.stuff == Stuff::Cloth) && (d < 0.8 || ahead > d * wide) && g.worth <= self.room() && self.seen(g.x, g.y) {
                 self.lift(k);
                 g.sets_out(k);
                 g.host |= self.party.hosts();
                 self.sim.coming += g.worth;
-                self.sim.salvaging.add(g.stuff, 1);
+                if let Some(s) = g.drawn_stock() { self.sim.salvaging.add(s, 1); }
                 self.grains[k] = g;
                 k += 1;
                 continue;
@@ -1195,7 +1202,7 @@ impl World {
                         if g.heat > 0.3 { self.settles_hot(&mut g); }
                         // What runs does not lie there as a grain: it joins what is on the floor, or starts a pool.
                         if g.stuff == Stuff::Ice && g.worth <= 0. && self.snow_takes(g.x, g.y) { self.grains.swap_remove(k); continue; }
-                        if matches!(g.stuff, Stuff::Leaf | Stuff::Petal) && g.worth <= 0. && self.litter_lands(&g) { self.grains.swap_remove(k); continue; }
+                        if matches!(g.stuff, Stuff::Leaf | Stuff::Petal) && g.worth <= 0. && g.worth != Grain::SPLINTER && self.litter_lands(&g) { self.grains.swap_remove(k); continue; }
                         if g.stuff.row().flow.is_some() && g.worth <= 0. { if !self.runs_off(&g) { self.pour(g.stuff, g.x, g.y, crate::tuning::wet::DROP); } self.grains.swap_remove(k); continue; }
                         if self.wades(g.x, g.y) { g.heat = 0.; if g.worth <= 0. { gone = true; } }
                         if g.vh < -1.8 { g.vh *= -0.22 - 0.2 * whim(k); g.vx *= 0.55; g.vy *= 0.55; }
@@ -1261,7 +1268,7 @@ impl World {
                     if d < 0.55 || g.t > 1.2 {
                         got += if PARTY { self.party_takes(&g) } else { g.worth };
                         from = (from.0 + g.x, from.1 + g.y, from.2 + g.h, from.3 + 1.);
-                        self.salvage(g.stuff);
+                        self.salvage_drawn(&g);
                         self.fly_to_glass(&g, if g.worth > 0. { 0. } else { 3. });
                         gone = true;
                     }

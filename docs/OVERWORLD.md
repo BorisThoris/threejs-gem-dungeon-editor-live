@@ -30,7 +30,9 @@ After buying the signs, open **Village work** from the pause menu to compare Orr
 
 Orra refits a Watch coat you are already wearing. The finished coat weighs less and carries less noise, with less iron over the arms and legs. The coat is gear. Leave it in the keeper’s locker before risking it. At the hoist, new iron pins hold a basket. From the lower handle, send 12 iron or wood up for a fee of four wood. The bell can wake a nearby guard. The village keeps one parcel for you until it is collected, even if you die.
 
-A trellis on the north side of the kitchen garden takes six loose wood for a bed of herbs. Tend it after the cuttings take root. Frost and standing water stop the growth. Brew one Potion of Healing from the ripe plant if your satchel has room. The plant can be destroyed like the other herbs. Store the potion at the gate if you want to carry it with your next loadout.
+A trellis on the north side of the kitchen garden takes six loose wood for a bed of herbs. Tend it after the cuttings take root. Frost and standing water stop an unprotected bed from growing. Brew one Potion of Healing from the ripe plant if your satchel has room. The plant can be destroyed like the other herbs. Store the potion at the gate if you want to carry it with your next loadout.
+
+After funding the signs, head south of the kitchen garden to the Shore. Cut the tall reeds with brown heads and walk over to gather the loose leaf. Those heads are finite in a kept yard. At the working trellis, crouch and look down to lay **reed mulch** for 12 leaf. It lets one crop keep growing in light frost. Deep freeze and standing water still stop the bed. The mulch is spent when the crop is picked or lost.
 
 Open **Specialists** from **Village work** to see jobs and what is holding them up. At their stations, Orra takes eight iron to make a Snare, Bram takes six wood to make a Rattle, and Ilse takes six stone for a Scroll of Mapping. Each takes one order at a time and works on it only during a shift while the yard is awake. Return to the same specialist with room in your satchel to collect it and free the station for another job.
 
