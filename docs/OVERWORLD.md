@@ -60,6 +60,12 @@ Give five new players the same invitation to get something out of the dungeon. L
 
 If nobody finds a lamp, put a clue where wood first lands. If everyone finds one and walks away, try a visible change to the road before adding a second currency. If they buy the marks but never follow them, walk the route behind them and fix the first unreadable turn. If they use them once and have no reason to return, give the two entrances different salvage and a choice between Orra’s coat and the hoist. Repeat with new players. Five observations can expose a problem. Estimating retention needs larger cohorts and a later check on actual return.
 
+Ask for consent before recording a playtest. Measure project completion from the first moment each participant can control their delver. Record later use only when they use something the project unlocked. Count a second excursion when the player returns to the yard and chooses another descent on their own. Keep practice and automatic retries out of that count.
+
+For day-one return, count players who start another playable session 24 to 48 hours after their first start. For day-seven return, use 168 to 192 hours. Report the counts and cohort sizes, including only participants whose observation window has ended. The game checks above supply no player return data.
+
+In WebGL at `7af48b43c`, the seed-7 yard ran in headless Chrome on the RTX 3090 through WSL. Mouse capture and Escape worked, and a fresh run started by touch at 844×390 CSS pixels with two drawn pixels per unit. The desktop yard sample averaged 9.7 FPS over 12 seconds at 1280×720. The high-DPI sample averaged 8.8 FPS over six seconds. The WebAssembly bundle was 8,425 KB with Brotli. These are local observations from that build. The towline and shallow grading landed afterwards.
+
 ## Second investment and the heist
 
 | Key | Needs | Work and proof |
