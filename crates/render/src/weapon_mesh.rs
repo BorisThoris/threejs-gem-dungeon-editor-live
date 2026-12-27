@@ -1,6 +1,7 @@
 //! Close weapon surfaces share their pose and the scene's lights.
 
 mod bow;
+mod crossbow;
 mod firearms;
 mod hafted;
 mod handheld;
@@ -199,6 +200,10 @@ pub(crate) fn draw(out: &mut Vec<Vertex>, figure: Figure, skin: &Body, parts: &[
     if figure == Figure::ArmShield { return shield::draw(out, skin, parts); }
     let share = skin.share(Zone::Held);
     if share < 0.92 { return 0; }
+    if matches!(figure, Figure::ArmCrossbow | Figure::WCrossbow) {
+        return if share == 1. { crossbow::draw(out, parts) } else { 0 };
+    }
+    if figure == Figure::CrossbowBolt { return crossbow::bolt(out, parts); }
     if figure == Figure::ArmBow { return if share == 1. { bow::draw(out, parts) } else { 0 }; }
     if (Figure::Arrow as usize..=Figure::BalmArrow as usize).contains(&(figure as usize)) {
         return if share == 1. { bow::arrow(out, figure, parts) } else { 0 };
@@ -228,9 +233,9 @@ pub(crate) fn draw(out: &mut Vec<Vertex>, figure: Figure, skin: &Body, parts: &[
     hidden
 }
 
-/// Complete heavy weapons use the same surface models in the world and in a hand.
+/// Complete weapons with shared surface models use them in the world and in a hand.
 pub(crate) fn draw_loose(out: &mut Vec<Vertex>, f: Figure, body: &Body, parts: &[Part], ground: f32, depth: f32) -> bool {
-    if !matches!(f, Figure::WGreatsword | Figure::WMaul) || body.left as usize != body.skin.len() {
+    if !matches!(f, Figure::WGreatsword | Figure::WMaul | Figure::WCrossbow | Figure::CrossbowBolt) || body.left as usize != body.skin.len() {
         return false;
     }
     let from = out.len();

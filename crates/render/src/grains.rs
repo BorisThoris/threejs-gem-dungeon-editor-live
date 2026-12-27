@@ -283,6 +283,18 @@ impl Grains {
         self.lens == Lens::Off && crate::weapon_mesh::draw_loose(&mut self.weapon_mesh, f, body, parts, ground, depth)
     }
 
+    pub(crate) fn world_shaft(&mut self, figure: Figure, pose: Part) {
+        let body = Body::default();
+        if figure == Figure::CrossbowBolt && self.lens == Lens::Off {
+            crate::hands::shaft(figure, pose.at, pose.turn, &mut self.one);
+            if crate::weapon_mesh::draw_loose(
+                &mut self.weapon_mesh, figure, &body, &self.one, 0., 1.,
+            ) { return; }
+        }
+        self.body(0, figure, &body, 0., 0., 0., |parts, _|
+            crate::hands::shaft(figure, pose.at, pose.turn, parts));
+    }
+
     pub(crate) fn leaving_hand(&mut self, figure: Figure, pose: Part) {
         let body = Body::default();
         self.body(0, figure, &body, 0., 0., 0., |parts, _|

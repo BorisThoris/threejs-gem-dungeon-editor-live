@@ -5,7 +5,7 @@
 use crate::camera::V3;
 use crate::cast::{FAR, Near};
 use crate::grains::Grains;
-use crate::scene::{Shot, laid_weapon::Transfer};
+use crate::scene::{ReadyShaft, Shot, laid_weapon::Transfer};
 use gem_core::ether::Body;
 use gem_core::seen::{self, Shows};
 use gem_core::tuning::WALK;
@@ -16,6 +16,7 @@ use gem_core::{Act, Player, Weapon, World};
 use gem_matter::moves::{self, Grip, Moves};
 use gem_matter::{Figure, Part, R, V, plan};
 
+mod crossbow;
 mod draw;
 mod melee;
 
@@ -39,13 +40,13 @@ pub struct Company { all: Vec<One>, parts: Vec<Part>, /// Newer than any body th
     rev: u32, /// Where a lantern burns, whose light reaches how far.
     pub flames: Vec<(V3, f32)>, /// And a blade on fire.
     pub torches: Vec<V3>, /// Whose footprint is where.
-    pub feet: Vec<(f32, f32, f32)>, pub(crate) placed: Vec<u32> }
+    pub feet: Vec<(f32, f32, f32)>, pub(crate) placed: Vec<u32>, pub(crate) ready_shafts: [Option<ReadyShaft>; gem_core::party::PARTY_MAX] }
 
 fn near(a: &mut f32, to: f32, by: f32) { *a += (to - *a).clamp(-by, by); }
 
 impl Company {
-    pub fn forget(&mut self) { self.all.clear(); }
-    pub fn begin(&mut self) { self.all.retain(|o| o.used); for o in &mut self.all { o.used = false; } self.flames.clear(); self.torches.clear(); self.feet.clear(); self.placed.clear(); }
+    pub fn forget(&mut self) { self.all.clear(); self.ready_shafts.fill(None); }
+    pub fn begin(&mut self) { self.all.retain(|o| o.used); for o in &mut self.all { o.used = false; } self.flames.clear(); self.torches.clear(); self.feet.clear(); self.placed.clear(); self.ready_shafts.fill(None); }
 
     /// Whoever sits at `seat`. `s.world` has somebody else seated. `g`: how high they stand.
     pub fn draw(&mut self, seat: u32, w: &World, s: &Shot, g: f32, casts: &mut Near, out: &mut Grains) {
@@ -177,6 +178,12 @@ impl Company {
             }
             if let Some(id) = frame.draw(&mut self.parts, out) { self.placed.push(id); }
         }
+        let crossbow = if !own && offered.is_none() && p.using.is_none()
+            && moving.iter().all(Option::is_none) && !putting.iter().any(|put| *put)
+        {
+            crossbow::pose(p, f, active, &mut pose, one.since - p.swing_times().0)
+        } else { None };
+        let busy = busy || crossbow.is_some();
         let hands = moves::stand(f, &pose, &mut self.parts);
         turn(&mut self.parts);
         if own {
@@ -313,12 +320,14 @@ impl Company {
                 out.body(item | 1, f, shield, g, 0., 0., |parts, _| std::mem::swap(parts, &mut self.parts));
                 trim(out);
             } else if let Some((arm, blade, held)) = blade {
-                let by = fixed[hand].as_ref().unwrap_or(by);
+                let loaded = crossbow.as_ref().filter(|_| *arm == Figure::WCrossbow && h == active);
+                let by = loaded.map(|rig| &rig.stock).or(fixed[hand].as_ref()).unwrap_or(by);
                 if let Some(w) = weapon {
                     let yaw = gem_matter::yaw(face);
                     one.held[hand] = Some((w, Grip { at: yaw.go(by.at) + V(x, y, g), turn: yaw.then(by.turn) }));
                 }
                 if let Some(way) = held { self.parts = in_grip(*arm, *way, by.at, by.turn, 1.); }
+                else if let Some(rig) = loaded { moves::hold_during(*arm, by, rig.motion, rig.phase, &mut self.parts); }
                 else if *arm == Figure::WFlail && h == active && moving[hand].is_none() {
                     let (act, phase) = melee::flail(p, one.since);
                     moves::hold_during(*arm, by, act, phase, &mut self.parts);
@@ -331,6 +340,15 @@ impl Company {
                 if coming < 1. || lit || out.hot > 0. || !out.loose_weapon(*arm, blade, &self.parts, g, 1.) {
                     out.body(item, *arm, blade, g, 0., if lit { 0.35 } else { 0. }, |parts, _| std::mem::swap(parts, &mut self.parts));
                     trim(out);
+                }
+                if let Some(rig) = loaded && let Some(bolt) = rig.bolt {
+                    let yaw = gem_matter::yaw(face);
+                    let figure = Figure::CrossbowBolt;
+                    let pose = Part { at: yaw.go(bolt.at) + V(x, y, g), turn: yaw.then(bolt.turn) };
+                    out.world_shaft(figure, pose);
+                    if rig.motion == gem_matter::Act::Carry {
+                        self.ready_shafts[seat as usize] = Some(ReadyShaft { seat: seat as usize, figure, pose });
+                    }
                 }
             }
         }

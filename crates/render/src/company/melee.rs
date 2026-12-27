@@ -5,7 +5,8 @@ use gem_matter::{Act as Motion, Figure, moves::{self, Grip, Moves}};
 
 pub(super) fn claimed(p: &Player, hand: Hand) -> bool {
     p.visible_weapon_in(hand).is_some_and(Weapon::needs_both_hands)
-        && (p.arms.draw > 0. || matches!(p.act, Act::Attack | Act::Charge | Act::Parry))
+        && (p.arms.draw > 0. || p.weapon == Weapon::Crossbow && p.arms.load > 0.
+            || matches!(p.act, Act::Attack | Act::Charge | Act::Parry))
 }
 
 /// Bring the free hand onto the same handle. When it had a lantern, the lantern hangs at the hip.

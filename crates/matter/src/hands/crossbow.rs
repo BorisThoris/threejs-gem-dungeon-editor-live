@@ -1,6 +1,6 @@
 //! Chassis, latched string and both hands share the same frame.
 use crate::same::Same;
-use crate::Stuff;
+use crate::{Stuff, moves::Grip};
 use super::*;
 
 const OAK: Mat = mat(WOOD).up(-0.05).pat(grain);
@@ -51,7 +51,7 @@ pub(super) fn stock(m: &mut Model, pull: f32) {
     m.put(BRASS, block(0.023, 0.020, 0.024, 0.006), v(-0.072, 0., 0.66));
 }
 
-fn hands_pull(act: Act, t: f32) -> f32 {
+pub(super) fn hands_pull(act: Act, t: f32) -> f32 {
     match act {
         Act::Open => smooth(0.19, 0.54, t),
         Act::Carry => 1.,
@@ -67,19 +67,46 @@ pub(super) fn frame(act: Act, t: f32) -> (V, R) {
         aim(v(1., -0.10 - 0.14 * low, 0.08 + 0.13 * low + 0.15 * kick), v(0., 0.13 * low, -1.)))
 }
 
-fn feed(t: f32) -> V {
-    RAIL + v(-0.02, -0.33, -0.26) * (1. - smooth(0.68, 0.87, t))
+const POUCH: V = v(0.25, -0.40, -0.40);
+const FINGERS: V = v(0.037, -0.08, 0.06);
+const STRING_GRIP: V = v(-0.014, -0.09, -0.009);
+
+fn feed(t: f32) -> Grip {
+    let up = smooth(0.68, 0.87, t);
+    let at = POUCH.lerp(RAIL, up) + v(-0.27, 0., -0.08) * (4. * up * (1. - up));
+    Grip { at, turn: yaw(0.32 * (1. - up)).then(pitch(-0.38 * (1. - up))) }
 }
 
-/// The bolt rides the fingers into the rail, and after the latch closes it is part of the weapon.
-pub fn bolt_in_rail(act: Act, t: f32) -> Option<(V, R)> {
-    let at = match act {
-        Act::Carry => RAIL,
-        Act::Open if t >= 0.68 => feed(t),
-        _ => return None,
+/// Contact frames in stock space, shared by the close hands and companions.
+pub fn crossbow_grips(act: Act, t: f32) -> (Grip, Grip, Option<Grip>) {
+    let trigger = Grip { at: v(0.085, 0., -0.10), turn: aim(v(-0.61, 0., 0.79), v(0.80, 0., 0.51)) };
+    let brace = Grip { at: FOREGRIP, turn: yaw(-0.70) };
+    let string = |pull| Grip { at: center(pull) + STRING_GRIP, turn: brace.turn };
+    let pocket = |bolt: Grip| Grip { at: bolt.at + bolt.turn.go(FINGERS), turn: bolt.turn.then(brace.turn) };
+    let toward = |from: Grip, to: Grip, u| Grip { at: from.at.lerp(to.at, u), turn: from.turn.blend(to.turn, u) };
+    let (support, bolt) = match act {
+        Act::Carry => (brace, Some(Grip { at: RAIL, turn: R::ID })),
+        Act::Open if t < 0.54 => (toward(brace, string(hands_pull(act, t)), smooth(0., 0.19, t)), None),
+        Act::Open if t < 0.68 => (toward(string(1.), pocket(feed(0.68)), smooth(0.54, 0.68, t)), None),
+        Act::Open => {
+            let bolt = feed(t);
+            (toward(pocket(bolt), brace, smooth(0.87, 1., t)), Some(bolt))
+        }
+        _ => (brace, None),
     };
+    (trigger, support, bolt)
+}
+
+pub fn crossbow_frame(act: Act, t: f32) -> Grip {
+    let (at, turn) = frame(act, t);
+    Grip { at, turn }
+}
+
+/// The bolt rides the fingers into the rail and then holds still as the hand returns.
+pub fn bolt_in_rail(act: Act, t: f32) -> Option<(V, R)> {
+    let bolt = crossbow_grips(act, t).2?;
     let (body, axes) = frame(act, t);
-    Some((place(Figure::ArmCrossbow) + body + axes.go(at), axes))
+    Some((place(Figure::ArmCrossbow) + body + axes.go(bolt.at), axes.then(bolt.turn)))
 }
 
 pub(super) fn held(m: &mut Model, act: Act, t: f32) {
@@ -87,28 +114,33 @@ pub(super) fn held(m: &mut Model, act: Act, t: f32) {
     let pull = hands_pull(act, t);
     m.on(Zone::Held).within(at, turn, |m| stock(m, pull));
 
-    let firing = at + turn.go(v(0.085, 0., -0.10));
-    let grip = aim(turn.go(v(-0.61, 0., 0.79)), turn.go(v(0.80, 0., 0.51)));
+    let (trigger, support, _) = crossbow_grips(act, t);
+    let firing = at + turn.go(trigger.at);
+    let grip = turn.then(trigger.turn);
     m.within(firing, grip, |m| fist(m, 1., 0.043, true));
     forearm(m, firing + grip.go(v(-0.105, 0.05, -0.028)), v(0.35, 0.63, -0.81));
-
-    let brace = if act == Act::Open {
-        let pocket = RAIL + v(-0.02, -0.33, -0.26);
-        if t < 0.54 {
-            FOREGRIP.lerp(center(pull) + v(-0.014, -0.09, -0.009), smooth(0., 0.19, t))
-        } else if t < 0.68 {
-            (center(1.) + v(-0.014, -0.09, -0.009)).lerp(pocket + v(0.037, -0.08, 0.06), smooth(0.54, 0.68, t))
-        } else {
-            (feed(t) + v(0.037, -0.08, 0.06)).lerp(FOREGRIP, smooth(0.87, 1., t))
-        }
-    } else { FOREGRIP };
-    support_grip(m, at + turn.go(brace), turn.then(yaw(-0.70)), 0.038, v(0.78, -0.60, -0.88));
+    support_grip(m, at + turn.go(support.at), turn.then(support.turn), 0.038, v(0.78, -0.60, -0.88));
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
     use crate::{Part, pose};
+
+    #[test]
+    fn support_guides_the_bolt_until_it_slots_on_the_rail() {
+        assert!(crossbow_grips(Act::Open, 0.679).2.is_none());
+        for t in [0.68, 0.74, 0.82, 0.87] {
+            let (_, hand, bolt) = crossbow_grips(Act::Open, t);
+            let bolt = bolt.unwrap();
+            assert!((hand.at - (bolt.at + bolt.turn.go(FINGERS))).len() < 0.0001);
+        }
+        let (_, hand, bolt) = crossbow_grips(Act::Open, 1.);
+        assert!((bolt.unwrap().at - RAIL).len() < 0.0001);
+        assert!((hand.at - FOREGRIP).len() < 0.0001);
+        assert!((crossbow_grips(Act::Open, 0.679).1.at
+            - crossbow_grips(Act::Open, 0.68).1.at).len() < 0.001);
+    }
 
     #[test]
     fn bolt_seats_on_the_rail_without_a_pose_jump() {

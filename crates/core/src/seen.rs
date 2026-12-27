@@ -120,6 +120,8 @@ pub fn does(p: &Player, since: f32) -> (Does, f32) {
         Act::Charge => return (Does::Wind, gem_matter::smooth(0., p.charge_time(), p.act_t)),
         _ => {}
     }
+    // Crossbow arms follow the rail and string, outside the melee swing poses.
+    if p.weapon == Weapon::Crossbow { return (Does::Nothing, 0.); }
     let (i, (windup, recovery)) = (p.gear.info(p.weapon), p.swing_times());
     if since >= windup + recovery { return (Does::Nothing, 0.); }
     if i.balls > 0 {

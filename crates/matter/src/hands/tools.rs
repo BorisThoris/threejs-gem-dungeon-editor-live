@@ -189,7 +189,7 @@ pub fn loose(m: &mut Model, f: Figure) {
 pub(crate) fn in_hand(m: &mut Model, f: Figure, act: Act, u: f32) {
     match f {
         WBailiff | WSurveyor | WRam | WCaster => gun_body(m, f),
-        WCrossbow => super::crossbow::stock(m, if act == Act::Carry { 1. } else { 0. }),
+        WCrossbow => super::crossbow::stock(m, super::crossbow::hands_pull(act, u)),
         WStaff => staff(m),
         _ => steel(m, f, act, u),
     }

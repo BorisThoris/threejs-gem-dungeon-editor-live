@@ -17,7 +17,7 @@ type Finish = [f32; 4];
 
 fn row(x: f32, y: f32, z: f32, rx: f32, ry: f32) -> Ring { (V(x, y, z), rx, ry) }
 
-fn beam(out: &mut Vec<Vertex>, from: V, to: V, a: f32, b: f32, color: Finish) {
+pub(super) fn beam(out: &mut Vec<Vertex>, from: V, to: V, a: f32, b: f32, color: Finish) {
     let len = (to - from).len();
     let turn = aim(to - from, V(1., 0., 0.));
     let before = out.len();

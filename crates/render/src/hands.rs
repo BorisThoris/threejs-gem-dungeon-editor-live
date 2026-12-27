@@ -20,6 +20,7 @@ use std::sync::OnceLock;
 
 mod strap;
 mod floor;
+pub(crate) mod crossbow;
 mod place;
 pub(crate) mod parry;
 mod item;
@@ -456,11 +457,7 @@ impl Hands {
             else { self.draw = (self.draw - dt * 5.).max(0.); }
             (Do::Cast, self.draw)
         } else if crossbow {
-            let since_shot = t - wind;
-            if !away && p.arms.load > 0. { (Do::Open, p.crossbow_load_progress()) }
-            else if !away && p.crossbow_loaded() { (Do::Carry, 0.) }
-            else if (0. ..span(f, Do::Attack).0).contains(&since_shot) { (Do::Attack, since_shot / span(f, Do::Attack).0) }
-            else { (Do::Idle, 0.) }
+            crossbow::phase(p, !away, t - wind)
         } else if p.act == Act::Parry && weapon == p.weapon {
             (Do::Carry, p.parry_raise_at(act_t))
         } else if guard > 0. { (Do::Carry, guard) }
