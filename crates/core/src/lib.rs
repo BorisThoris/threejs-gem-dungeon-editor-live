@@ -160,6 +160,7 @@ pub mod temper;
 pub mod tries;
 pub mod tumble;
 mod wall_pose;
+mod mob_slide;
 pub mod contact;
 mod swing_body;
 pub mod tuning;

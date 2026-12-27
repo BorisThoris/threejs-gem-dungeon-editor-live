@@ -679,7 +679,7 @@ impl World {
             let k = (SLIDES * DT).smaller(BACKS * DT / far).smaller(1.);
             let (dx, dy) = if far < 0.02 { m.slips } else { (m.slips.0 * k, m.slips.1 * k) };
             m.slips = (m.slips.0 - dx, m.slips.1 - dy);
-            if m.mode == Mode::Dead || self.mob_slides(m, dx, dy, 0.3, false) && m.slips.0.hypotenuse(m.slips.1) < 0.1 { m.slips = (0., 0.); }
+            if m.mode == Mode::Dead || self.slide_mob_body(m, dx, dy, 0.3, false) && m.slips.0.hypotenuse(m.slips.1) < 0.1 { m.slips = (0., 0.); }
             // Its last step back runs into how it stands there.
             if m.mode == Mode::Stagger && far > STEPS && m.slips.0.hypotenuse(m.slips.1) <= STEPS { m.leave(did); }
         }
@@ -870,5 +870,48 @@ mod palm_tests {
         palm.bears(&mut limb, before, &ground, DT);
         let held = palm.held.expect("the solver accepted a positive upward contact on the palm");
         assert!(held.at.2 > palm.load.radius - GRAIN && held.floor == 0.);
+    }
+}
+
+#[cfg(test)]
+mod slip_tests {
+    use super::*;
+    use crate::blame::Spark;
+    use crate::doors::placement;
+    use crate::tuning::gas::{FLAME, FLASH_HURTS};
+    use gem_matter::Stuff;
+
+    #[test]
+    fn a_flash_drives_a_guard_as_far_as_the_open_leaf() {
+        let mut setup = World::lab(5);
+        setup.floor.rooms[0].biome = Biome::Timber;
+        setup.lab_leaf(9., 7.);
+        setup.floor.doors[0].barred = false;
+        let mut w = World::lab_on(setup.floor);
+        w.mobs.clear();
+        (w.player.x, w.player.y, w.player.px, w.player.py) = (4.5, 8.5, 4.5, 8.5);
+        (w.floor.doors[0].locked, w.floor.doors[0].open) = (true, 1.);
+        let (panel, _) = placement(&w.floor, &w.floor.doors[0], 1.);
+        assert!(w.floor.door_at[w.floor.idx(panel.0, panel.1)] < 0, "the open leaf lies beyond its doorway tiles");
+        let start = panel.1 + 0.35;
+        w.lab_guard(panel.0, start, false);
+        let m = &mut w.mobs[0];
+        m.set(Mode::Idle);
+        (m.face, m.hp, m.max_hp) = (std::f32::consts::FRAC_PI_2, 20, 20);
+
+        let mut clear = w.clone();
+        clear.floor.doors[0].open = 0.;
+        for world in [&mut w, &mut clear] {
+            let fire_at = (panel.0, panel.1 + 0.75);
+            world.gas_lay(Stuff::Damp, world.floor.idx(fire_at.0, fire_at.1), 1.);
+            assert!(world.gas_spark(fire_at.0, fire_at.1, FLAME, Spark::Stray));
+            let m = &world.mobs[0];
+            assert_eq!(m.hp, 20 - FLASH_HURTS, "the guard takes the same blast damage");
+            assert!(m.slips.1 < -0.4, "the flash drives it towards the leaf, by {:?}", m.slips);
+            world.fires.clear();
+            for _ in 0..18 { world.step(&Input::default()); }
+        }
+        assert!(clear.mobs[0].y < panel.1 - 0.04, "the unobstructed blast takes the guard to {}", clear.mobs[0].y);
+        assert!(w.mobs[0].y > panel.1 + 0.08 && w.mobs[0].y <= start, "the open leaf holds the guard on its side, at {}", w.mobs[0].y);
     }
 }

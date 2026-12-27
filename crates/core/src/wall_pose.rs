@@ -96,6 +96,10 @@ impl Bounds {
         }
         None
     }
+    /// An existing overlap can leave through a separating face of this solid.
+    fn departing(self, from: V, to: V, radius: f32) -> bool {
+        self.push(from, radius, from).is_some_and(|push| (to - from).dot(push) > 0.)
+    }
     fn overlaps(self, q: Self) -> bool { self.low.0 < q.high.0 && self.high.0 > q.low.0 && self.low.1 < q.high.1 && self.high.1 > q.low.1 && self.low.2 < q.high.2 && self.high.2 > q.low.2 }
     fn corners(self) -> [V; 8] { std::array::from_fn(|k| V(if k & 1 == 0 { self.low.0 } else { self.high.0 }, if k & 2 == 0 { self.low.1 } else { self.high.1 }, if k & 4 == 0 { self.low.2 } else { self.high.2 })) }
     fn posed(self, p: Part) -> Self { let mut b = Self::empty(); for q in self.corners() { b.add(p.put(q)); } b }
@@ -219,13 +223,15 @@ impl Placed<'_> {
             .max_by(|a, b| a.dot(*a).against(&b.dot(*b))).map(|by| self.part.turn.go(by))
     }
 
-    fn crosses(&self, from: V, to: V, r: f32, until: Crossing) -> Crossing {
+    fn crosses<const DEPARTS: bool>(&self, from: V, to: V, r: f32, until: Crossing) -> Crossing {
         if !self.bounds.overlaps(Bounds::along(from, from.lerp(to, until.at), r)) { return until; }
         let a = self.part.turn.back(from - self.part.at);
         let b = self.part.turn.back(to - self.part.at);
         let mut met = until;
         for i in self.grains.near(Bounds::along(a, a.lerp(b, until.at), r)) {
-            if let Some(crossing) = self.grain(i).and_then(|bnd| bnd.crosses(a, b, r, met.at)) {
+            if let Some(grain) = self.grain(i) && (!DEPARTS || !grain.departing(a, b, r))
+                && let Some(crossing) = grain.crosses(a, b, r, met.at)
+            {
                 met = Crossing { normal: self.part.turn.go(crossing.normal), ..crossing };
             }
         }
@@ -481,6 +487,15 @@ impl<'a> Room<'a> {
 
     /// How much of a body's slide is clear for all its attached grains.
     pub(crate) fn translation_room(&self, f: Figure, body: &Body, parts: &[Part], base: V, by: V) -> f32 {
+        self.body_travel::<false>(f, body, parts, base, by)
+    }
+
+    /// Sweep a pushed body, including a separating move from an existing contact.
+    pub(crate) fn pushed_body(&self, f: Figure, body: &Body, parts: &[Part], base: V, by: V) -> f32 {
+        self.body_travel::<true>(f, body, parts, base, by)
+    }
+
+    fn body_travel<const DEPARTS: bool>(&self, f: Figure, body: &Body, parts: &[Part], base: V, by: V) -> f32 {
         let squared = by.dot(by);
         if squared == 0. { return 1.; }
         let p = plan(f);
@@ -498,7 +513,7 @@ impl<'a> Room<'a> {
                     if body.skin.get(i).is_some_and(|g| !g.held) { continue; }
                     let s = &p.slots[i];
                     let from = part.put(s.at) + base;
-                    if let Some(at) = self.sweep(from, from + by * clear, p.grain * s.big * scale * SKIN) {
+                    if let Some((at, _)) = self.sweep_probe::<DEPARTS>(from, from + by * clear, p.grain * s.big * scale * SKIN, false) {
                         clear = ((at - from).dot(by) / squared).clamp(0., clear);
                         if clear == 0. { return 0.; }
                     }
@@ -572,30 +587,34 @@ impl<'a> Room<'a> {
 
     /// The side a probe met, and where it was still free just before touching.
     pub(crate) fn sweep_hit(&self, from: V, to: V, radius: f32) -> Option<(V, V)> {
-        self.sweep_probe(from, to, radius, false)
+        self.sweep_probe::<false>(from, to, radius, false)
     }
 
     /// The hull in flight can meet the ground beneath it as well as a wall or a roof.
     pub(crate) fn sweep_with_floor(&self, from: V, to: V, radius: f32) -> Option<(V, V)> {
-        self.sweep_probe(from, to, radius, true)
+        self.sweep_probe::<false>(from, to, radius, true)
     }
 
     pub(crate) fn free_from_floor(&self, at: V, radius: f32) -> Option<V> {
         self.hit(at, radius, at, true).map(|h| h.by)
     }
 
-    fn sweep_probe(&self, from: V, to: V, radius: f32, bed: bool) -> Option<(V, V)> {
+    fn sweep_probe<const DEPARTS: bool>(&self, from: V, to: V, radius: f32, bed: bool) -> Option<(V, V)> {
         if from == to { return None; }
         let bounds = Bounds::along(from, to, radius);
         let shut = |p| self.hit(p, radius, p, bed).is_some();
-        if !self.near(bounds, bed) || shut(from) { return None; }
+        if !self.near(bounds, bed) || !DEPARTS && shut(from) { return None; }
         let mut until = Crossing { at: 1., normal: V::default() };
         let mut round = bed;
         for (x, y, i) in self.tiles(bounds) {
             if i.is_some_and(|i| self.plain(i)) { round = true; }
-            self.boxes(x, y, i, |b| { if let Some(hit) = b.crosses(from, to, radius, until.at) { until = hit; } });
+            self.boxes(x, y, i, |b| {
+                if (!DEPARTS || !b.departing(from, to, radius))
+                    && let Some(hit) = b.crosses(from, to, radius, until.at)
+                { until = hit; }
+            });
         }
-        for d in &self.placed { until = d.crosses(from, to, radius, until); }
+        for d in &self.placed { until = d.crosses::<DEPARTS>(from, to, radius, until); }
         let length = (to - from).len();
         let safe = if until.at == 1. { 1. } else { (until.at - GAP / length.larger(GAP)).larger(0.) };
         if round {
@@ -852,6 +871,21 @@ mod tests {
         assert_eq!(hit.at, 0.5);
         assert!(face.crosses(V(0., 0., 1.), V(2., 0., 1.), 0., 1.).is_none(), "grazes an edge");
         assert!(face.crosses(V(0., 1., 1.), V(2., 1., 1.), 0., 0.25).is_none(), "a nearer contact limits the ray");
+    }
+
+    #[test]
+    fn a_pushed_grain_can_leave_the_near_face_but_cannot_cross_the_wall() {
+        let mut w = World::lab(5);
+        let i = w.floor.idx(10.5, 6.5);
+        w.floor.tiles[i] = crate::map::Tile::Wall;
+        let from = V(9.96, 6.5, 1.);
+        let r = 0.06;
+        let room = Room::around(&w.floor, from, 3.);
+        assert!(room.shut(from, r), "the grain starts partly in stone");
+        let free = V(9.50, 6.5, 1.);
+        let beyond = V(11.50, 6.5, 1.);
+        assert!(room.sweep_probe::<true>(from, free, r, false).is_none());
+        assert_eq!(room.sweep_probe::<true>(from, beyond, r, false).map(|p| p.0), Some(from));
     }
 
     #[test]

@@ -117,28 +117,35 @@ impl World {
         }
     }
 
+    fn in_current(&self, x: f32, y: f32, foot: f32) -> bool {
+        self.streams.at(&self.floor, x, y).is_some_and(|r| foot < r.z) && self.wades(x, y)
+    }
+
     /// Whoever and whatever is in it goes along, the lighter the faster.
     fn torrent_pulls(&mut self) {
         let hold = |weighs: f32| (CARRIES / weighs.larger(1.)).smaller(1.);
         self.each(|w| {
             let (x, y) = (w.player.x, w.player.y);
-            if !w.player.motion.swim && !w.player.climbing() && w.player.vz == 0. && w.wades(x, y) {
+            if !w.player.motion.swim && !w.player.climbing() && w.player.vz == 0. && w.in_current(x, y, w.player.z) {
                 let (dx, dy) = w.current(x, y);
                 w.slide_player(w.player.z, dx * TUGS * DT, dy * TUGS * DT, false);
             }
         });
         // Nobody is borne off either while a floor waits for its door to be opened.
-        let waits = self.landing_waits();
-        for k in 0..self.mobs.len() {
-            let m = &self.mobs[k];
-            let (x, y) = (m.x, m.y);
-            if waits || m.gone || m.rooted() || m.h > 0.4 || !self.wades(x, y) { continue; }
-            let f = m.figure();
-            let weighs = if m.body.skin.is_empty() { gem_matter::plan(f).slots.iter().map(|s| s.stuff.weighs()).sum::<f32>() } else { crate::shards::weight(f, &m.body) };
-            let (v, by) = (self.current(x, y), hold(weighs) * DT);
-            if by * v.0.hypotenuse(v.1) < 1e-4 { continue; }
-            let to = crate::nav::slide(&self.floor, x, y, v.0 * by, v.1 * by, 0.25, &self.sim.walk);
-            (self.mobs[k].x, self.mobs[k].y) = (to.0, to.1);
+        if !self.landing_waits() {
+            let mut mobs = std::mem::take(&mut self.mobs);
+            for m in &mut mobs {
+                let (x, y) = (m.x, m.y);
+                if m.gone || m.rooted() || m.h > 0.4 { continue; }
+                let foot = if self.floor.tall { m.z } else { self.floor.ground_at(x, y) };
+                if !self.in_current(x, y, foot + m.h) { continue; }
+                let f = m.figure();
+                let weighs = if m.body.skin.is_empty() { gem_matter::plan(f).slots.iter().map(|s| s.stuff.weighs()).sum::<f32>() } else { crate::shards::weight(f, &m.body) };
+                let (v, by) = (self.current(x, y), hold(weighs) * DT);
+                if by * v.0.hypotenuse(v.1) < 1e-4 { continue; }
+                self.slide_mob_body(m, v.0 * by, v.1 * by, 0.25, false);
+            }
+            self.mobs = mobs;
         }
         if self.streams.beat() % BEAT != 0 { return; }
         let secs = BEAT as f32 * DT;
@@ -163,8 +170,7 @@ mod tests {
     use super::*;
     use crate::{Input, World};
 
-    #[test]
-    fn a_current_cannot_carry_a_delver_through_an_open_leaf() {
+    fn leaf_in_current() -> (World, f32, f32) {
         use crate::doors::placement;
         use crate::stream::Spring;
 
@@ -184,7 +190,14 @@ mod tests {
         (reach.dir, reach.speed, reach.z) = ((0., -1.), 3., reach.bed + STANDS);
         // Keep the staged shallow northward reach while the world runs normally.
         w.floor.springs.clear();
-        assert!(w.wades(x, y), "seed 5, step 0: the delver wades in the current");
+        assert!(w.wades(x, y), "seed 5, step 0: this lane has shallow running water");
+        (w, panel.0, panel.1)
+    }
+
+    #[test]
+    fn a_current_cannot_carry_a_delver_through_an_open_leaf() {
+        let (mut w, x, panel_y) = leaf_in_current();
+        let y = panel_y + 0.58;
         w.sets_down(x, y);
 
         let mut clear = w.clone();
@@ -195,8 +208,54 @@ mod tests {
             assert_eq!(world.drawn_delver_xy(0, 0.), (x, y), "seed 5, step 1: the push records its starting place");
             for _ in 1..25 { world.step(&Input::default()); }
         }
-        assert!(clear.player.y < panel.1 + 0.28, "seed 5, step 25: the current carries the delver along the clear lane");
-        assert!(w.player.y > panel.1 + 0.28 && w.player.y < y - 0.08, "seed 5, step 25: the current carries the delver up to the leaf at {}", w.player.y);
+        assert!(clear.player.y < panel_y + 0.28, "seed 5, step 25: the current carries the delver along the clear lane");
+        assert!(w.player.y > panel_y + 0.28 && w.player.y < y - 0.08, "seed 5, step 25: the current carries the delver up to the leaf at {}", w.player.y);
+    }
+
+    #[test]
+    fn the_current_carries_a_rat_to_the_leaf_without_passing_through() {
+        use crate::wall_pose::Room;
+        use gem_matter::V;
+
+        let (mut stopped, x, panel_y) = leaf_in_current();
+        let y = panel_y + 0.58;
+        let rat = stopped.spawn(MobKind::Rat, x, y);
+        (rat.mode, rat.face) = (Mode::Idle, -std::f32::consts::FRAC_PI_2);
+        let id = rat.id;
+        let mut clear = stopped.clone();
+        clear.floor.doors[0].open = 0.;
+
+        let mut steps = 0;
+        while clear.mobs[0].y > panel_y + 0.07 && steps < 120 {
+            clear.torrent_pulls();
+            stopped.torrent_pulls();
+            steps += 1;
+        }
+        let rat = &stopped.mobs[0];
+        assert_eq!(rat.id, id, "seed 5, pull {steps}: the same rat remains in the current");
+        assert!(clear.mobs[0].y <= panel_y + 0.07, "seed 5, pull {steps}: the current carries the rat along the clear lane to {}", clear.mobs[0].y);
+        assert!(rat.y > panel_y + 0.18 && rat.y < y - 0.03, "seed 5, pull {steps}: the current takes the rat up to the leaf at {}", rat.y);
+        let root = V(rat.x, rat.y, rat.z);
+        let room = Room::around_world(&stopped, root, 1.);
+        let mut parts = vec![];
+        rat.stand_in(&stopped, 1., &mut parts, &mut Default::default());
+        assert!(!room.stops_pose(rat.figure(), &rat.body, &parts, V(0., 0., root.2), root), "seed 5, pull {steps}: the fitted rat clears the leaf");
+    }
+
+    #[test]
+    fn the_current_does_not_move_a_rat_above_the_water() {
+        let (mut w, x, panel_y) = leaf_in_current();
+        w.floor.tall = true;
+        let y = panel_y + 0.58;
+        let high = w.streams.at(&w.floor, x, y).unwrap().z + 0.4;
+        let rat = w.spawn(MobKind::Rat, x, y);
+        rat.z = high;
+        let mut wet = w.clone();
+        wet.mobs[0].z = wet.streams.at(&wet.floor, x, y).unwrap().bed;
+        w.torrent_pulls();
+        wet.torrent_pulls();
+        assert_eq!((w.mobs[0].x, w.mobs[0].y), (x, y));
+        assert!(wet.mobs[0].y < y, "the same current can move the rat in the water");
     }
 
     #[test]
