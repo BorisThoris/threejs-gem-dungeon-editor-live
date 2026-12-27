@@ -132,6 +132,7 @@ impl World {
         }
         for (k, (name, _)) in SUITS.iter().enumerate() { rows.push((60 + k as u8, "Armour", name.to_string(), "Two gems at the counter. Lay down any plates first.".into(), shop && p.gems >= 2 && p.gear.plates.is_none())); }
         self.fitting_choices(&mut rows, shop);
+        self.village_job_choices(&mut rows);
         rows.extend(self.rune_choices());
         rows.extend(self.loot_choices());
         rows.extend(self.enchant_choices());
@@ -168,6 +169,7 @@ impl World {
         match n {
             100..=107 => self.enchant_work(n),
             108..=115 => self.work_loot(n),
+            crate::village_jobs::RESERVE..=crate::village_jobs::LAST => self.work_village_job(n),
             31 => self.stand_guard(),
             65..=71 => self.work_fitting(n, self.trades_arms()),
             1..=11 | 72..=78 | 80..=95 => self.spell_command(n),

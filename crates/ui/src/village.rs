@@ -82,12 +82,21 @@ impl Ui {
         }
         room.top(8.);
         let mut buttons = room.top(button_h);
-        let back = self.button(pen, 0, buttons.left(126.), "Back to pause", true);
+        let specialists = w.village_jobs_here();
+        let wide = ((buttons.w - 16.) / if specialists { 3. } else { 2. }).floor().min(126.);
+        let back = self.button(pen, 0, buttons.left(wide), "Back", true);
         buttons.left(8.);
-        let orders = self.button(pen, 1, buttons.left(126.), "Road orders", true);
+        let orders = self.button(pen, 1, buttons.left(wide), "Road orders", true);
+        buttons.left(8.);
+        let work = specialists && self.button(pen, 2, buttons.left(wide), "Specialists", true);
         self.end_window(pen);
         let key = self.footer(ctx, pen, "", "Back");
         if back || key { self.close(); }
         else if orders { self.open(crate::ui::Screen::RoadOrders); }
+        else if work {
+            use gem_core::village_jobs::{LAST, RESERVE};
+            self.open(crate::ui::Screen::Armory);
+            self.selected = w.bench_choices().into_iter().find(|(n, ..)| (RESERVE..=LAST).contains(n)).map_or(0, |(n, ..)| n as u32);
+        }
     }
 }

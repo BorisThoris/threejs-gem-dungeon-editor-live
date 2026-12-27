@@ -3490,6 +3490,13 @@ pub mod garden {
 }
 
 /// What a tended herb bed takes and when it is ready.
+pub mod village_jobs {
+    pub const SNARE_IRON: u16 = 8;
+    pub const RATTLE_WOOD: u16 = 6;
+    pub const MAP_STONE: u16 = 6;
+    pub const WORK_TICKS: u16 = 360;
+}
+
 pub mod garden_work {
     /// Loose wood for the mulch.
     pub const WOOD: u16 = 6;

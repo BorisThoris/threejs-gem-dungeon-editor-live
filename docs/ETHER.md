@@ -860,6 +860,11 @@ This is today's rule, and no part of it changes until the choices below are made
   handle to fit new pins. At the lower handle, spend four wood to send a parcel of 12 loose iron or wood. The bell rings where
   you pull it and follows the ordinary paths for sound. One parcel waits above, even if its sender is lost, and taking it clears
   the basket. Both ends take one keeper at a time.
+- **Village work** shows the specialists’ orders. At their stations, Orra takes eight iron for a Snare, Bram takes six wood
+  for a Rattle, and Ilse takes six stone for a Scroll of Mapping. Each takes one order at a time and works on it during a
+  shift at the station. The order tells you when work is waiting and when to make room in your satchel. Collect it from the
+  same specialist to free their bench for another. The work stops when the yard sleeps, and an exact save keeps the time
+  already worked. A short save keeps the payment and the earlier time recorded at the floor checkpoint.
 - Once Bram’s signs are up and Ilse has ground a new lantern glass, she marks a survey post by the lake and a pass in the foothills. Use either post
   with sound glass to read the routes between the shore and the cave mouth. A shorter way over the lake is reported only
   while every sheet along it bears the player, their armour and the weight already there. The dry trail uses the marked pass.

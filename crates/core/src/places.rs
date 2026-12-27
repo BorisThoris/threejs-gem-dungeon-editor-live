@@ -82,7 +82,7 @@ sorted! {
         stars: crate::stars::Stars, gathered: crate::gathered::Gathered,
     }
     run {
-        seed, cycle, delver, time, fallen, odds, lore, ways, home, shown, asleep, party,
+        seed, cycle, delver, time, fallen, odds, lore, ways, home, jobs, shown, asleep, party,
     }
     you {
         phase: Phase, phase_t: f32, player: Player, met: u128, codex: crate::codex::Seen, notice: String, notice_at: f32, stats: Stats, ended_by: &'static str,

@@ -499,6 +499,7 @@ fn sums_one(w: &World) -> Vec<(&'static str, u64)> {
         clouds,
         hems,
         streams,
+        jobs,
         lights: _, alarm: _, heat: _, warden_says: _, toll: _, prompt: _, secrets, hoard, wonder, odds, notice: _, notice_at: _, mapped: _, lore: _, arena: _, boss: _, memory: _, stats: _, ended_by: _, fate, deeds: _, events: _, tread: _, traces, mire: _, smoke, codex: _, ways, flies, sim: s, slab, asleep: _ } = w;
     vec![
         part("run", &|h| {
@@ -692,6 +693,7 @@ fn sums_one(w: &World) -> Vec<(&'static str, u64)> {
         part("the Warden's mind", &|h| { let m = &s.warden; h.f(&[m.lured_until, m.scent_at, m.back_at, m.beat_at, m.search, m.braced_until, m.bit_until, s.stolen, s.pulled]); h.b(&[m.learned, m.kept_out]); h.i(&[m.wounds]); }),
         part("the rest", &|h| {
             if home.lockers.written() { let _ = h.write_str(&home.lockers.text()); }
+            if *jobs != Default::default() { let _ = h.write_str(&jobs.words("jobs")); }
             if home.return_at.iter().any(Option::is_some) { h.t(&home.return_at); }
             for v in [&s.walk, &s.thru, &s.shun, &s.deaf] { h.b(v); }
             for n in &s.noises { h.f(&[n.x, n.y, n.r]); h.b(&[n.mine, n.alarm]); }

@@ -170,7 +170,11 @@ impl World {
         let (w, other) = World::save_unpack_version(&packed, old, no_motion, legacy);
         // The world has the shape of ours, but somebody's figure is drawn otherwise since.
         if other { return World::resume_floor(start, above); }
-        let mut w = w.filter(|w| !start.is_empty() && w.checkpoint_now() == start)?;
+        let mut w = w?;
+        let saved = crate::village_jobs::Jobs::read(w.checkpoint(), "jobs")?;
+        w.jobs = if crate::save::get(start, "jobs_now").is_some() { crate::village_jobs::Jobs::read(start, "jobs_now")? } else { saved };
+        if start.is_empty() || !w.jobs.live(saved) || w.jobs != Default::default() && !w.home.road
+            || w.checkpoint_exact() != start { return None; }
         if let Some(a) = above {
             let packed = std::mem::take(&mut w.home.lockers);
             let (clocks, road, hoist) = (w.home.return_at, w.home.road, w.home.hoist);

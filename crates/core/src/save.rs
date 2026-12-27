@@ -53,6 +53,7 @@ impl World {
         if let Some(hands) = p.wield_checkpoint() { let _ = write!(o, " wield={hands}"); }
         if self.home.road && self.seated() == 0 { o += " road=1"; }
         if self.ways.above && self.seated() == 0 { o += &self.home.hoist.words(); }
+        if self.keeps_village_jobs() { o += &self.jobs.words("jobs"); }
         self.sim.checkpoint = o;
     }
     /// After the wood has been paid, keep the signs even on a restart of this floor. Only the payer's wood
@@ -98,6 +99,15 @@ impl World {
         if then.gaps != 0 { let _ = write!(o, " left_gaps={}", then.gaps); }
         for w in [p.gear.to_text(), p.craft.to_text()].iter().flat_map(|t| t.split(' ')).filter(|w| ["dull=", "cracked=", "store="].iter().any(|k| w.starts_with(k))) { let _ = write!(o, " left_{w}"); }
         o
+    }
+
+    pub(crate) fn checkpoint_exact(&self) -> String {
+        let mut start = self.checkpoint_now();
+        if !start.is_empty() && self.keeps_village_jobs() && self.jobs != Default::default()
+            && crate::village_jobs::Jobs::read(self.checkpoint(), "jobs") != Some(self.jobs) {
+            start += &self.jobs.words("jobs_now");
+        }
+        start
     }
     /// What `checkpoint_now` says is left. A line that does not say gives back what there was.
     fn uses_up(p: &mut Player, s: &str) {
@@ -192,6 +202,8 @@ impl World {
         w.ways.above |= depth == 0;
         (w.home, w.shown) = above.unwrap_or_default();
         w.home.road = w.ways.above && (w.home.road || get(s, "road") == Some("1"));
+        w.jobs = crate::village_jobs::Jobs::read(s, "jobs")?;
+        if w.jobs != Default::default() && !w.home.road { return None; }
         w.home.hoist = if w.ways.above { w.home.hoist.newer(get(s, "hoist").and_then(crate::hoist::Hoist::read).unwrap_or_default()) }
             else { Default::default() };
         if let Some(clocks) = get(s, "courtyard") { w.home.read_courtyard(clocks, Some(w.time)); }
