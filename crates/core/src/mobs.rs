@@ -12,6 +12,7 @@ use crate::map::*;
 use crate::nav::{self, FAR, clear};
 use crate::sim::angle_gap;
 use crate::state::*;
+use crate::tumble::ReelAt;
 use crate::tuning::ether::{DEAD_LEAVE, HUSK_GIVES_UP};
 use crate::tuning::*;
 use crate::tuning::footing::*;
@@ -20,7 +21,7 @@ use std::f32::consts::PI;
 #[path = "flight.rs"] mod flight;
 
 #[derive(Clone, Copy)]
-enum WoundContact { Ordinary, Peer(crate::blow::Met), Boot { met: crate::blow::Met, at: Option<V> } }
+enum WoundContact { Ordinary, Peer(crate::blow::Met), Boot { met: crate::blow::Met, fitted: bool } }
 
 /// Whether a body of radius `r` can walk the straight line.
 pub(crate) fn open_line(f: &Floor, a: nav::Point, b: (f32, f32), r: f32, blocked: &[bool]) -> bool { line_ends(f, a, b, r, blocked).is_some() }
@@ -888,14 +889,15 @@ impl World {
         self.wound_with(m, damage, angle, push, cut, 0, WoundContact::Peer(met));
     }
 
-    pub(crate) fn wound_boot(&mut self, m: &mut Mob, damage: i32, angle: f32, push: f32, cut: Cut, (met, at): (crate::blow::Met, Option<V>)) {
-        self.wound_with(m, damage, angle, push, cut, 0, WoundContact::Boot { met, at });
+    pub(crate) fn wound_boot(&mut self, m: &mut Mob, damage: i32, angle: f32, push: f32, cut: Cut, (met, fitted): (crate::blow::Met, bool)) {
+        self.wound_with(m, damage, angle, push, cut, 0, WoundContact::Boot { met, fitted });
     }
 
     fn wound_with(&mut self, m: &mut Mob, damage: i32, angle: f32, push: f32, cut: Cut, bonus: i32, contact: WoundContact) {
         if self.floor.courtyard_ward(m.x, m.y) { return; }
         if m.mode == Mode::Dead { return; }
         let peer = matches!(contact, WoundContact::Peer(_));
+        let fitted = matches!(contact, WoundContact::Boot { fitted: true, .. });
         if !peer { self.party_struck(m); }
         let met = match contact {
             WoundContact::Ordinary => self.met(m, damage, &cut),
@@ -929,7 +931,7 @@ impl World {
             return self.lays_low(m);
         }
         // A body with next to nothing left is not one.
-        if done || !m.stands_up() { self.why_ends(m, done); self.die(m); return self.fells(m, angle, push, cut); }
+        if done || !m.stands_up() { self.why_ends(m, done); self.die(m); return self.fells(m, angle, push, (!fitted).then_some(cut)); }
         self.living_injuries(m);
         if m.mode == Mode::Dead || m.laid_low() { return; }
         if self.being_splits(m, damage, &cut, throw) { return m.steps_back(angle, push); }
@@ -951,8 +953,7 @@ impl World {
         // It is met where it stands, and goes from there.
         m.steps_back(angle, push);
         if pushed || dealt {
-            let at = if let WoundContact::Boot { at, .. } = contact { at } else { None };
-            self.reels_from(m, angle, push, pushed, cut, at);
+            self.reels_from(m, angle, push, pushed, if fitted { ReelAt::FittedKick } else { ReelAt::Cut(cut) });
         }
     }
 

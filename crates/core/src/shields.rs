@@ -122,7 +122,8 @@ impl Mob {
         self.fit_shield_at(world, self.pose_root(&world.floor, ahead).2, doors, out);
     }
 
-    pub(crate) fn shield_grip(&self, parts: &[Part]) -> V { parts[arm(self.figure()).1 as usize].at }
+    pub(crate) fn shield_hand_part(&self) -> usize { arm(self.figure()).1 as usize }
+    pub(crate) fn shield_grip(&self, parts: &[Part]) -> V { parts[self.shield_hand_part()].at }
 
     fn fit_shield_at(&self, world: &World, z: f32, doors: Option<&dyn Fn(usize) -> crate::doors::DoorPose>, out: &mut Vec<Part>) {
         let Some(h) = &self.shield else { return out.clear() };

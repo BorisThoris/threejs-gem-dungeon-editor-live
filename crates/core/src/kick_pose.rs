@@ -8,11 +8,13 @@ use crate::state::{Mob, World};
 use crate::tuning::{kick::DROPS, wall_pose::SKIN};
 use crate::wall_pose::{Room, breadth};
 use gem_matter::same::{Alike, Same};
+use gem_matter::bones::frame;
 use gem_matter::{Figure, Part, Slot, Stuff, V, plan};
 
 #[derive(Clone, Copy)]
 pub(super) struct KickContact {
     pub at: V, pub way: V, pub angle: f32, pub stuff: Stuff,
+    pub bone: usize, pub velocity: (f32, f32),
     pub shield: Option<(usize, V)>,
 }
 
@@ -90,8 +92,17 @@ impl World {
             if let Some((_, g, shield)) = first {
                 let d = lo + (hi - lo) * t;
                 let at = g.at + (end - g.at).norm() * g.radius;
+                let part = shield.map_or_else(|| bp.slots[g.index].part as usize, |_| m.shield_hand_part());
+                let skeleton = frame(f);
+                let bone = skeleton.of[part] as usize;
+                let local = shield.map_or(at, |(_, grip)| grip) - base;
+                let velocity = m.limp.as_ref().filter(|l| l.limbs.len() == skeleton.bones.len()).and_then(|l| l.limbs.get(bone))
+                    .filter(|l| l.mass > 0.).map_or_else(|| m.impact_velocity(), |l| {
+                        let v = l.speed_at(local - l.at);
+                        (v.0, v.1)
+                    });
                 return Some((d + angle_gap(angle, p.face) * ASIDE, d,
-                    KickContact { at, way: (to - from).norm(), angle, stuff: g.stuff, shield }));
+                    KickContact { at, way: (to - from).norm(), angle, stuff: g.stuff, shield, bone, velocity }));
             }
         }
         None

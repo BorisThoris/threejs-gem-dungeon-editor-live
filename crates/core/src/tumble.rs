@@ -152,9 +152,12 @@ impl Limb {
         self.turn = by(arm.cross(push) * (1. / (self.mass * self.round))).then(self.turn);
     }
 
+    /// A point's velocity includes the bone's absolute motion and its spin about the centre.
+    pub(crate) fn speed_at(&self, arm: V) -> V { self.v + self.spin.cross(arm) }
+
     /// Cancel only the point velocity going into the other surface.
     fn stops_at(&mut self, arm: V, into: V, flow: f32) {
-        let closing = (self.v + self.spin.cross(arm)).dot(into) - flow;
+        let closing = self.speed_at(arm).dot(into) - flow;
         if closing > 0. {
             let impulse = -into * (closing / self.gives(arm, into));
             self.v = self.v + impulse * (1. / self.mass);
@@ -259,7 +262,7 @@ impl Limp {
         }
         let (x, y) = (&mut self.limbs[i], &mut peer.limbs[j]);
         let (ra, rb) = (x.turn.go(pa), y.turn.go(pb));
-        let closing = (x.v + x.spin.cross(ra) - y.v - y.spin.cross(rb)).dot(n);
+        let closing = (x.speed_at(ra) - y.v - y.spin.cross(rb)).dot(n);
         if closing > 0. {
             let push = n * (closing / (x.gives(ra, n) + y.gives(rb, n)));
             x.v = x.v - push * (1. / x.mass);
@@ -274,8 +277,13 @@ impl Limp {
     /// higher they are, for the feet are on the floor.
     pub fn struck(&mut self, at: V, push: V) {
         let Some(k) = (0..self.limbs.len()).filter(|k| self.limbs[*k].mass > 0.).min_by(|a, b| { let d = |k: usize| (self.limbs[k].at - at).len(); d(*a).against(&d(*b)) }) else { return };
+        self.struck_on(k, at, push);
+    }
+
+    /// A fitted grain is carried by a known bone. It can only pass on a push while attached.
+    pub(crate) fn struck_on(&mut self, k: usize, at: V, push: V) {
+        let Some(l) = self.limbs.get_mut(k).filter(|l| l.mass > 0.) else { return };
         self.met = k as u8;
-        let l = &mut self.limbs[k];
         let takes = (l.mass * FLUNG / push.len().larger(1e-6)).smaller(1.);
         let arm = at - l.at;
         let arm = arm * (l.round.sqrt() * 1.5 / arm.len().larger(1e-6)).smaller(1.);
@@ -626,6 +634,8 @@ impl Mob {
     }
 }
 
+pub(crate) enum ReelAt { Cut(crate::ether::Cut), Point(V), FittedKick }
+
 impl World {
     /// The support solver has a fitted world pose before two creatures start to touch.
     pub(crate) fn keeps_crowd_contact(&mut self, m: &mut Mob, parts: &[Part], part: usize, at: V, n: V) -> bool {
@@ -645,11 +655,11 @@ impl World {
             l.struck(at, going);
             if m.mode == Mode::Stagger { l.firm = l.firm.smaller(1. - BITES); l.holds = l.holds.smaller(1. - BITES * KNEES); }
         } else {
-            self.reels_from(m, angle, push, false, crate::ether::Cut::None, Some(at));
+            self.reels_from(m, angle, push, false, ReelAt::Point(at));
         }
     }
 
-    pub(crate) fn reels_from(&mut self, m: &mut Mob, angle: f32, push: f32, shoved: bool, cut: crate::ether::Cut, contact: Option<V>) {
+    pub(crate) fn reels_from(&mut self, m: &mut Mob, angle: f32, push: f32, shoved: bool, contact: ReelAt) {
         if m.mode != Mode::Stagger || !parts(m.kind) || m.rooted() || m.flies() || m.kind == MobKind::Crown || push <= 0. { return; }
         let f = m.figure();
         if m.body.skin.is_empty() { m.body = Body::of(f, true, m.body.rev); }
@@ -662,8 +672,12 @@ impl World {
             let light = (A_MAN / m.heft().larger(1.)).clamp(0.4, 1.6);
             let gives = light.smaller(1.);
             let falls = push * light / m.can(Can::Walk).larger(0.3) > CATCHES;
-            let (at, way) = contact.map_or_else(|| self.pushed_from(&cut, limp.middle(), angle), |at| (at, V(angle.cosine(), angle.sine(), 0.)));
-            limp.struck(at, way * (limp.mass() * KNOCKS * gives));
+            let blow = match contact {
+                ReelAt::Cut(cut) => Some(self.pushed_from(&cut, limp.middle(), angle)),
+                ReelAt::Point(at) => Some((at, V(angle.cosine(), angle.sine(), 0.))),
+                ReelAt::FittedKick => None,
+            };
+            if let Some((at, way)) = blow { limp.struck(at, way * (limp.mass() * KNOCKS * gives)); }
             let slack = if shoved { gives } else { gives * BITES };
             (limp.firm, limp.holds) = if falls { (0., 0.) } else { (1. - slack, 1. - slack * KNEES) };
             let dazed = if falls { DAZED } else { DAZED * 0.4 };
@@ -778,13 +792,15 @@ impl World {
         true
     }
     /// Whoever this blow has just ended goes the way of it. `push` as in `wound`.
-    pub(crate) fn fells(&mut self, m: &Mob, angle: f32, push: f32, cut: crate::ether::Cut) {
+    pub(crate) fn fells(&mut self, m: &Mob, angle: f32, push: f32, cut: Option<crate::ether::Cut>) {
         let Some(k) = self.lost.iter().rposition(|l| l.owner == m.id && l.t == 0. && l.limp.is_some()) else { return };
-        let (at, way) = self.pushed_from(&cut, self.lost[k].limp.as_ref().map_or(V::default(), |l| l.middle()), angle);
+        let blow = cut.map(|cut| (cut, self.pushed_from(&cut, self.lost[k].limp.as_ref().map_or(V::default(), |l| l.middle()), angle)));
         let Some(limp) = &mut self.lost[k].limp else { return };
         let light = (A_MAN / m.heft().larger(limp.mass()).larger(1.)).clamp(0.25, 1.6);
         limp.tips = (angle.cosine(), angle.sine());
-        limp.struck(at, V(way.0, way.1, way.2 + 0.1) * (limp.mass() * if matches!(cut, crate::ether::Cut::None) { SENT * push * light } else { (SENT * push * light).smaller(CARRIES) }));
+        if let Some((cut, (at, way))) = blow {
+            limp.struck(at, V(way.0, way.1, way.2 + 0.1) * (limp.mass() * if matches!(cut, crate::ether::Cut::None) { SENT * push * light } else { (SENT * push * light).smaller(CARRIES) }));
+        }
         // However heavy it is, it does not stay on its feet for being struck from there: it leans the way of the blow.
         for q in &mut limp.limbs { q.v = q.v + V(angle.cosine(), angle.sine(), 0.) * (LEANS * q.at.2.larger(0.)); q.spin = q.spin + V(-angle.sine(), angle.cosine(), 0.) * LEANS; }
     }

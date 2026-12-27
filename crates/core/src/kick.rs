@@ -9,6 +9,7 @@ use crate::map::*;
 use crate::nav::{self, clear};
 use crate::sim::angle_gap;
 use crate::state::*;
+use crate::tumble::ReelAt;
 use crate::tuning::kick::*;
 use crate::tuning::{building::WALL_REACH, noise};
 use gem_matter::{Figure, Stuff, V};
@@ -19,6 +20,10 @@ mod kick_pose;
 #[path = "kick_footing.rs"]
 mod kick_footing;
 use kick_pose::KickContact;
+
+#[cfg(test)]
+#[path = "kick_speed_tests.rs"]
+mod speed_tests;
 
 /// How far through the pose the kick is. Halfway is contact, for both the kicker and anyone watching.
 pub fn pose_at(t: f32) -> f32 { pose_with(t, WINDUP) }
@@ -124,7 +129,7 @@ impl World {
         let reach = if p.motion.air_kick { crate::tuning::traversal::AIR_KICK_REACH } else { REACH };
         self.mobs.iter().enumerate().filter(|(_, m)| m.fightable() && m.h <= 1.2 && (near.0..=near.1).contains(&(self.mob_above(m) + if self.floor.tall { m.h } else { 0. }))).filter_map(|(i, m)| {
             let (dx, dy) = (m.x - p.x, m.y - p.y);
-            if m.shield.is_some() || m.posed_contact() {
+            if m.shield.is_some() || m.limp.is_some() || m.posed_contact() {
                 return self.kick_fitted(m, reach).map(|(score, d, met)| (score, i, d, Some(met)));
             }
             let d = dx.hypotenuse(dy) - m.girth();
@@ -187,13 +192,15 @@ impl World {
         if let Meets::Mob(i) = meets
             && let m = &self.mobs[i]
             && let a = contact.map_or_else(|| if gem_matter::bulky(m.figure()) { face } else { (m.y - y).arctangent2(m.x - x) }, |h| h.angle)
-            && let speed = self.boot_closing(a, m.impact_velocity())
+            && let speed = self.boot_closing(a, contact.map_or_else(|| m.impact_velocity(), |h| h.velocity))
             && speed > 0.
         {
             any = true;
             let mut mobs = std::mem::take(&mut self.mobs);
             let m = &mut mobs[i];
             let heavy = unmoved(m);
+            let figure = m.figure();
+            let new_body = self.sim.next_id;
             let harm = Self::stamp_harm(harm, speed);
             self.sim.fist = harm > 0;
             let (its, own, holds) = self.shared(speed, mine, m, a);
@@ -213,10 +220,10 @@ impl World {
             }
             let (body_harm, body_cut) = if shield.is_some() { (0, Cut::None) } else { (harm, cut) };
             let push_at = shield.map_or(at, |(_, grip)| grip);
-            let local = contact.map(|_| push_at - V(0., 0., z));
+            let fitted = contact.is_some();
             let (first, slips) = (self.events.len(), m.slips);
-            self.wound_boot(m, body_harm, a, carries(its).larger(0.05), body_cut, (met, local));
-            self.flung_after_wound(m, a, its, body_cut, slips, local, holds);
+            self.wound_boot(m, body_harm, a, carries(its).larger(0.05), body_cut, (met, fitted));
+            self.flung_after_wound(m, a, its, body_cut, slips, fitted, holds);
             if body_harm == 0 && let Some(hit) = self.events[first..].iter_mut().find(|e| e.kind == Ev::Hit) {
                 hit.cells |= Met::HEARD_AS_KICK;
             }
@@ -227,10 +234,21 @@ impl World {
                 if lit { self.kindle(m, 0.9); }
             }
             if !parts(m.kind) { self.rang(m.figure()); }
+            let way = V(a.cosine(), a.sine(), 0.);
+            if let Some(hit) = contact && heavy.is_finite() && !self.floor.courtyard_ward(m.x, m.y) {
+                // The same attached bone that supplied the contact takes the impulse once. Footing can still absorb the root motion.
+                let push = way * (heavy * shares(speed, mine, heavy).0 * BENDS);
+                let local = push_at - V(0., 0., z);
+                if m.mode != Mode::Dead {
+                    if m.figure() == figure && let Some(l) = &mut m.limp { l.struck_on(hit.bone, local, push); }
+                } else if let Some(o) = self.lost.iter_mut().find(|o| o.id >= new_body && o.owner == id && o.figure == figure && o.limp.is_some()) {
+                    let shift = self.floor.ground_at(m.x, m.y) - self.floor.ground_at(o.at.0, o.at.1);
+                    if let Some(l) = &mut o.limp { l.struck_on(hit.bone, local + V(0., 0., shift), push); }
+                }
+            }
             mobs.append(&mut self.mobs);
             self.mobs = mobs;
-            // The boards send the impulse through the hand that bore them.
-            self.body_pushed(id, push_at, V(a.cosine(), a.sine(), 0.) * (heavy.smaller(1e6) * its * BENDS));
+            if !fitted { self.body_pushed(id, push_at, way * (heavy.smaller(1e6) * its * BENDS)); }
         }
         if let Meets::Thing(i) = meets
             && let t = &self.floor.things[i]
@@ -360,10 +378,10 @@ impl World {
         } else { 0. };
         let slips = m.slips;
         self.wound(m, harm, a, carries(speed).larger(0.05), cut);
-        self.flung_after_wound(m, a, speed, cut, slips, None, holds);
+        self.flung_after_wound(m, a, speed, cut, slips, false, holds);
     }
 
-    fn flung_after_wound(&mut self, m: &mut Mob, a: f32, speed: f32, cut: Cut, slips: (f32, f32), at: Option<V>, holds: f32) {
+    fn flung_after_wound(&mut self, m: &mut Mob, a: f32, speed: f32, cut: Cut, slips: (f32, f32), fitted: bool, holds: f32) {
         if self.floor.courtyard_ward(m.x, m.y) { return; }
         let catch = crate::tuning::tumble::BACKS * holds;
         if m.mode == Mode::Dead || speed <= 0. || speed <= catch && m.flung == (0., 0.) { return; }
@@ -373,7 +391,7 @@ impl World {
             if m.mode == Mode::Stagger { m.timer = m.timer.larger(feet); }
             else {
                 m.reel(feet);
-                self.reels_from(m, a, carries(speed), true, cut, at);
+                self.reels_from(m, a, carries(speed), true, if fitted { ReelAt::FittedKick } else { ReelAt::Cut(cut) });
             }
         }
         m.slips = slips;
