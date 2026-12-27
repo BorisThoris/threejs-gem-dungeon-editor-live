@@ -19,6 +19,20 @@ pub fn post(t: &Thing) -> Option<Post> {
     [Post::Shore, Post::Pass].into_iter().find(|p| t.n == p.number())
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum AditMark { Foothills, Cave }
+
+impl AditMark {
+    pub(crate) fn number(self) -> i32 { match self { Self::Foothills => -761, Self::Cave => -762 } }
+}
+
+pub fn adit_mark(t: &Thing) -> Option<AditMark> {
+    if t.kind != ThingKind::Lever { return None; }
+    [AditMark::Foothills, AditMark::Cave].into_iter().find(|mark| t.n == mark.number())
+}
+
+pub(crate) fn is_survey_mark(t: &Thing) -> bool { post(t).is_some() || adit_mark(t).is_some() }
+
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Reading {
     /// Steps from the shore to the mouth on dry ground, passing the foothill post.
@@ -127,6 +141,10 @@ impl World {
     }
 
     pub(crate) fn east_line(&self, t: &Thing) -> Option<(String, bool)> {
+        if let Some(mark) = adit_mark(t) {
+            let text = match mark { AditMark::Foothills => "Read the mark into the cave", AditMark::Cave => "Read the foothill exit mark" };
+            return Some((text.into(), true));
+        }
         if !self.east_here() { return None; }
         let which = post(t)?;
         if !self.has_arm(t.id) { return Some(("The survey handle has broken".into(), false)); }
@@ -137,6 +155,14 @@ impl World {
 
     pub(crate) fn east_used(&mut self, t: &Thing) {
         if t.gone || !self.east_line(t).is_some_and(|(_, ok)| ok) { return; }
+        if let Some(mark) = adit_mark(t) {
+            let where_to = match mark {
+                AditMark::Foothills => "Follow the bend in the low passage to the old cave stair.",
+                AditMark::Cave => "Follow the bend in the low passage out to the foothills above the lake.",
+            };
+            self.say(where_to);
+            return;
+        }
         let Reading { dry, ice } = self.east_reading();
         self.floor.things[t.id].state ^= 1;
         let line = match (dry, ice) {
@@ -145,7 +171,11 @@ impl World {
             (None, Some(i)) => format!("The old footpath is cut. Ilse’s glass finds a crossing of {i} steps over the ice for your load."),
             (None, None) => "The footpath is cut and the lake offers no sound crossing for your load.".into(),
         };
-        let tow = if self.shore_towline().is_some() { "\nA towline reaches the bank below the cave." } else { "" };
-        self.say(line + tow);
+        let note = if post(t) == Some(Post::Pass) && self.floor.things.iter().any(|g| !g.gone && adit_mark(g) == Some(AditMark::Foothills)) {
+            "\nLook for the low marked passage around the crag. It leads to the same cave stair."
+        } else if self.shore_towline().is_some() {
+            "\nA towline reaches the bank below the cave."
+        } else { "" };
+        self.say(line + note);
     }
 }

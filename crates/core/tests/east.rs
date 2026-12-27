@@ -63,6 +63,8 @@ fn ilse_repairs_the_glass_and_marks_the_generated_shore_and_pass() {
         assert!(w.east_reading().dry.is_some());
         let saved = World::resume(&w.save_exact()).unwrap();
         assert_eq!(marks, saved.east_marks().collect::<Vec<_>>());
+        assert!(saved.floor.things.iter().all(|t| gem_core::east::adit_mark(t).is_none()),
+            "an exact yard surveyed after it was drawn keeps its own caves");
         assert_eq!(w.east_reading(), saved.east_reading());
         w.finish_ahead();
     }
@@ -324,4 +326,82 @@ fn the_side_exit_can_be_walked_both_ways_and_keeps_its_shape() {
     assert_eq!(adit_path(&old, &w), path, "the surveyed yard kept its adit while below");
     w.audit().unwrap();
     w.finish_ahead();
+}
+
+#[test]
+fn the_live_towline_can_be_read_and_a_severed_one_explains_the_dry_detour() {
+    use gem_core::map::ThingKind;
+    let mut w = paid_yard(7);
+    let [a, b] = w.shore_towline().unwrap();
+    for (at, dx, bank) in [(a, -1., "the cave bank"), (b, 1., "the old shore")] {
+        look(&mut w, (at.0 + dx, at.1), at);
+        assert!(w.prompt.as_ref().is_some_and(|p| p.ok && p.text.starts_with("Read how") && (p.x, p.y) == at), "{:?}", w.prompt);
+        let pos = (w.player.x, w.player.y);
+        use_it(&mut w);
+        assert!(w.notice.contains("Jump forward beside the cord") && w.notice.contains(bank), "{}", w.notice);
+        assert_eq!((w.player.x, w.player.y), pos);
+    }
+    let rope = w.floor.things.iter().find(|t| t.kind == ThingKind::Rope && t.on && !t.gone).unwrap().id;
+    w.lab_break(rope);
+    look(&mut w, (a.0 - 1., a.1), a);
+    assert!(w.prompt.as_ref().is_some_and(|p| !p.ok && p.text.contains("cut loose") && p.text.contains("dry path")), "{:?}", w.prompt);
+    w.finish_ahead();
+}
+
+fn adit_clues(w: &World) -> Vec<(gem_core::east::AditMark, f32, f32)> {
+    w.floor.things.iter().filter_map(|t| Some((gem_core::east::adit_mark(t)?, t.x, t.y))).collect()
+}
+
+#[test]
+fn the_side_passage_marks_can_be_read_from_each_approach() {
+    use gem_core::east::AditMark;
+    use gem_core::heights::Go;
+    use gem_core::map::{SOLID, Tile};
+    let mut w = paid_yard(7);
+    let signs = adit_clues(&w);
+    assert_eq!(signs.len(), 2, "{signs:?}");
+    let side = |w: &World, (x, y)| w.floor.idx(x, y);
+    let old = without_lens(7);
+    for &(mark, x, y) in &signs {
+        let i = side(&w, (x, y));
+        assert_eq!(old.floor.tiles[i], Tile::Floor, "the mark occupies an original shoulder");
+        assert_eq!(w.floor.flags[i] & SOLID, 0, "a marker does not close its shoulder");
+        assert_eq!(w.floor.under_sky(x, y), mark == AditMark::Foothills);
+        let from = [(1., 0.), (-1., 0.), (0., 1.), (0., -1.)].into_iter().map(|(a, b)| (x + a, y + b))
+            .find(|&at| w.floor.feet(side(&w, at), i) == Go::Walk && w.floor.flags[side(&w, at)] & SOLID == 0).unwrap();
+        look(&mut w, from, (x, y));
+        assert!(w.prompt.as_ref().is_some_and(|p| p.ok && p.text.starts_with("Read") && (p.x, p.y) == (x, y)), "{:?}", w.prompt);
+        use_it(&mut w);
+        assert!(w.notice.contains("Follow the bend"), "{}", w.notice);
+    }
+    w.finish_ahead();
+    let mut back = World::resume(&w.save_exact()).unwrap();
+    assert_eq!(adit_clues(&back), signs);
+    back.lab_under_by(1);
+    back.lab_up();
+    assert_eq!(adit_clues(&back), signs);
+    back.finish_ahead();
+}
+
+#[test]
+fn tight_adit_marks_leave_the_new_corridor_clear() {
+    use gem_core::map::{SOLID, Tile};
+    for seed in [11, 18, 19, 61, u32::MAX] {
+        let mut old = without_lens(seed);
+        let mut w = paid_yard(seed);
+        let path = adit_path(&old, &w);
+        let clues = adit_clues(&w);
+        assert!(!clues.is_empty(), "seed {seed} should have at least one nearby shoulder");
+        for (_, x, y) in clues {
+            let i = w.floor.idx(x, y);
+            assert_eq!(old.floor.tiles[i], Tile::Floor, "seed {seed}: the mark is outside the cut");
+            assert_eq!(w.floor.flags[i] & SOLID, 0, "seed {seed}: an added sign blocks the route");
+            assert!(path.iter().any(|&p| {
+                let (a, b) = ((p as i32 % w.floor.w) as f32 + 0.5, (p as i32 / w.floor.w) as f32 + 0.5);
+                (x - a).hypotenuse(y - b) <= 2.
+            }), "seed {seed}: sign is away from the passage");
+        }
+        old.finish_ahead();
+        w.finish_ahead();
+    }
 }

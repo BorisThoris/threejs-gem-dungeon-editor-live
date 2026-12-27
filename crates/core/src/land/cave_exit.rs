@@ -2,6 +2,7 @@
 
 use super::{CAVE_COVER, SKY, Soil, Spot, cave_mouth};
 use crate::building::SIDES;
+use crate::east::AditMark;
 use crate::heights::Go;
 use crate::map::{Floor, SOLID, ThingKind, Tile};
 use crate::tuning::east_exit::*;
@@ -31,6 +32,37 @@ impl Adit {
             f.plot(x, y, Spot::Cave, g, g + HEADROOM);
             let i = (y * f.w + x) as usize;
             f.soil[i] = Soil::Rock;
+        }
+    }
+
+    /// Readable stakes go to the shoulder. The floor between the two tile centers stays free.
+    fn signs(&self, f: &mut Floor) {
+        let n = self.path.len() - 1;
+        for (end, next, mark) in [(self.path[0], self.path[1], AditMark::Cave),
+            (self.path[n], self.path[n - 1], AditMark::Foothills)]
+        {
+            let out = (next.0 - end.0, next.1 - end.1);
+            let from = (end.1 * f.w + end.0) as usize;
+            let sky = f.ceil[from] >= SKY;
+            // Where a turn already makes a narrow mouth, look also on either side of the approach.
+            let back = shift(end, (-out.0, -out.1));
+            let shoulder = [end, back].into_iter().find_map(|base| {
+                let from = (base.1 * f.w + base.0) as usize;
+                if f.tiles[from] != Tile::Floor || f.flags[from] & SOLID != 0 { return None; }
+                [(-out.1, out.0), (out.1, -out.0)].into_iter().map(|side| shift(base, side)).find(|&at| {
+                    let i = (at.1 * f.w + at.0) as usize;
+                    let (x, y) = center(at);
+                    !self.path.contains(&at) && f.tiles[i] == Tile::Floor && f.flags[i] & SOLID == 0
+                        && f.room_at[i] >= 0 && (f.ceil[i] >= SKY) == sky && f.door_at[i] < 0
+                        && f.feet(from, i) == Go::Walk && f.feet(i, from) == Go::Walk
+                        && f.things.iter().all(|t| t.gone || (t.x - x).hypotenuse(t.y - y) >= LAND_CLEAR)
+                })
+            });
+            let Some(at) = shoulder else { continue };
+            let (x, y) = center(at);
+            let room = f.room_of(x, y) as usize;
+            let sign = f.add_thing(ThingKind::Lever, x, y, room);
+            (sign.n, sign.face) = (mark.number(), (out.1 as f32).arctangent2(out.0 as f32));
         }
     }
 
@@ -134,6 +166,7 @@ impl Floor {
             let mut candidate = self.clone();
             line.lay(&mut candidate);
             if !line.walks(&candidate) { continue; }
+            line.signs(&mut candidate);
             candidate.measure();
             *self = candidate;
             break;

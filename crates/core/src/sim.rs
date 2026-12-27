@@ -1392,7 +1392,7 @@ impl World {
         let full = p.items.len() >= p.slots;
         if let Some(says) = self.house_says(t) { return Some((says.into(), false)); }
         if crate::hoist::is_handle(t) { return self.hoist_line(t); }
-        if crate::east::post(t).is_some() { return self.east_line(t); }
+        if crate::east::is_survey_mark(t) { return self.east_line(t); }
         if crate::festival::is_bell(t) { return self.village_bell_line(t); }
         if crate::towline::is_anchor(t) {
             let (text, ok) = self.towline_label(t);
@@ -1544,9 +1544,9 @@ impl World {
         if crate::west::is_windfall(&t) { return self.fit_timber_saw(i); }
         if crate::west::is_saw(&t) { return self.use_timber_saw(i); }
         if crate::hoist::is_handle(&t) { return self.use_hoist(&t); }
-        if crate::east::post(&t).is_some() { return self.east_used(&t); }
+        if crate::east::is_survey_mark(&t) { return self.east_used(&t); }
         if crate::festival::is_bell(&t) { return self.ring_village_bell(&t); }
-        if crate::towline::is_anchor(&t) { return; }
+        if crate::towline::is_anchor(&t) { return self.read_towline(&t); }
         let (x, y) = (t.x, t.y);
         match t.kind {
             Sluice => self.wheel_used(i),
