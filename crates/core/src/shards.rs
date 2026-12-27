@@ -892,16 +892,13 @@ impl World {
 
     /// Places of a body go each its own way: by what they are of, along the grain of it.
     #[allow(clippy::too_many_arguments)]
-    fn shatters(&mut self, f: Figure, b: &mut Body, parts: &[Part], frame: R, of: &[usize], hit: V, v: V, spin: V, worn: u8) {
+    fn shatters(&mut self, f: Figure, b: &mut Body, parts: &[Part], frame: R, of: &[usize], hit: V, v: V, spin: V, worn: u8) -> bool {
         let p = plan(f);
-        let Some(first) = of.first() else { return };
+        let Some(first) = of.first() else { return true };
         let stuff = crate::groan::loudest(of.iter().map(|i| b.skin[*i].stuff)).unwrap_or(b.skin[*first].stuff);
         let how = stuff.breaks();
         let at: Vec<V> = of.iter().map(|i| spot(p, parts, *i)).collect();
         let mid = at.iter().fold(V::default(), |a, q| a + *q) * (1. / at.len() as f32);
-        // What gives makes no sound of its own as it parts, unless it is frozen.
-        let damp = b.dampness_of(of);
-        if how != Breaks::Rings && (how != Breaks::Gives || damp[2] > 0.4) { self.events.push(Event { kind: Ev::ComesApart, x: mid.0, y: mid.1, h: mid.2.larger(0.05), n: stuff as usize as f32 + crate::soaking::damp_word(damp), cells: (of.len() as f32 * stuff.bears().weighs) as u64, mob: None }); }
         let mut d = self.dice(self.sim.next_id ^ 0x55);
         // Its longest way, in the frame it was made in.
         let (mut lo, mut hi) = (V(99., 99., 99.), V(-99., -99., -99.));
@@ -926,12 +923,27 @@ impl World {
             let key = near + if how == Breaks::Splinters { 8 * p.slots[*i].part as u32 } else { 0 };
             match cells.iter_mut().find(|c| c.0 == key) { Some(c) => c.1.push(*i), None => cells.push((key, vec![*i])) }
         }
-        self.crumbs(b, p, parts, &chips, V(v.0 * 0.5, v.1 * 0.5, 0.8), CRUMBS);
         let kin = self.sim.next_id;
         let mut all: Vec<Vec<usize>> = cells.into_iter().flat_map(|c| heaps(p, &c.1)).collect();
         all.sort_by_key(|h| (std::cmp::Reverse(h.len()), h[0]));
+        let roof = f == Figure::RoofTile;
+        let loose = |k, n| k >= PIECES || how == Breaks::Gives || roof && n < LEAST;
+        if roof {
+            let count = chips.len() + all.iter().enumerate().filter(|(k, h)| loose(*k, h.len())).map(|(_, h)| h.len()).sum::<usize>();
+            if count > self.splinter_room() as usize || of.iter().any(|&i| b.skin[i].worth != 0.) { return false; }
+        }
+        // What gives makes no sound of its own as it parts, unless it is frozen.
+        let damp = b.dampness_of(of);
+        if how != Breaks::Rings && (how != Breaks::Gives || damp[2] > 0.4) { self.events.push(Event { kind: Ev::ComesApart, x: mid.0, y: mid.1, h: mid.2.larger(0.05), n: stuff as usize as f32 + crate::soaking::damp_word(damp), cells: (of.len() as f32 * stuff.bears().weighs) as u64, mob: None }); }
+        let dust = V(v.0 * 0.5, v.1 * 0.5, 0.8);
+        if roof { self.roof_chips(b, p, parts, &chips, dust); }
+        else { self.crumbs(b, p, parts, &chips, dust, CRUMBS); }
         for (k, heap) in all.into_iter().enumerate() {
-            if k >= PIECES || how == Breaks::Gives { self.crumbs(b, p, parts, &heap, v * 0.5, CRUMBS); continue; }
+            if loose(k, heap.len()) {
+                if roof { self.roof_chips(b, p, parts, &heap, v * 0.5); }
+                else { self.crumbs(b, p, parts, &heap, v * 0.5, CRUMBS); }
+                continue;
+            }
             let own = heap.iter().fold(V::default(), |a, i| a + spot(p, parts, *i)) * (1. / heap.len() as f32) - mid;
             let mut d = self.dice(self.sim.next_id);
             let out = own * d.between(1.2, 2.6);
@@ -939,6 +951,7 @@ impl World {
             let n = self.cast(f, b, parts, frame, &heap, v + spin.cross(own) + out + kick, spin * 0.6 + V(d.between(-2., 2.), d.between(-2., 2.), d.between(-1.5, 1.5)), worn + 1);
             if let Some(s) = n.and_then(|n| self.lost[n].shard.as_mut()) { s.kin = kin; }
         }
+        true
     }
 
     // ------------------------------------------------------------ on the move
@@ -1322,13 +1335,18 @@ impl World {
         if let Some(s) = &mut lost[k].shard { (s.due, s.hard) = (Some(at), speed); }
     }
     fn shard_breaks(&mut self, mut l: Lost, at: V) {
-        let Some(s) = l.shard.take() else { return };
+        let Some(mut s) = l.shard.take() else { return };
         let (f, new) = (l.figure, self.sim.next_id);
         if crate::boughs::has(plan(f)) { l.shard = Some(s); return self.limbs_snap(l, at); }
         let all: Vec<usize> = held(&l.body).collect();
         let v = V(l.v.0 * 0.7, l.v.1 * 0.7, l.v.2.larger(0.) + 0.2);
         let first = self.lost.len();
-        self.shatters(f, &mut l.body, &l.parts, s.turn, &all, at, v, l.spin * 0.5, s.worn);
+        if !self.shatters(f, &mut l.body, &l.parts, s.turn, &all, at, v, l.spin * 0.5, s.worn) {
+            s.due = None;
+            l.shard = Some(s);
+            self.lost.push(l);
+            return;
+        }
         self.still_yours(first, s.yours);
         // What was not to strike anybody, or has, does not do it in pieces.
         if s.struck { for s in self.lost[first..].iter_mut().filter_map(|l| l.shard.as_mut()) { s.struck = true; } }
@@ -1561,7 +1579,19 @@ impl World {
             let Some(s) = l.shard.take() else { continue };
             let all: Vec<usize> = held(&l.body).collect();
             let (f, at, new) = (l.figure, l.at, self.sim.next_id);
-            if s.worn > WEARS || s.of.breaks() == Breaks::Rings { l.shard = Some(s); self.shard_crumbles(l); } else { let first = self.lost.len(); self.shatters(f, &mut l.body, &l.parts, s.turn, &all, at, V::default(), V::default(), s.worn); self.still_yours(first, s.yours); }
+            if s.worn > WEARS || s.of.breaks() == Breaks::Rings {
+                l.shard = Some(s);
+                if f == Figure::RoofTile { lost.push(l); continue; }
+                self.shard_crumbles(l);
+            } else {
+                let first = self.lost.len();
+                if !self.shatters(f, &mut l.body, &l.parts, s.turn, &all, at, V::default(), V::default(), s.worn) {
+                    l.shard = Some(s);
+                    lost.push(l);
+                    continue;
+                }
+                self.still_yours(first, s.yours);
+            }
             self.sim.trail.heirs(id, new, self.sim.next_id);
             self.load_breaks(id, new, self.sim.next_id);
         }
@@ -1646,12 +1676,12 @@ impl World {
             let v = V(p.way.0, p.way.1, 0.8) * (BLOWN * (0.3 + 0.7 * p.hard));
             let near = p.hard > 0.4;
             let l = &mut lost[k];
-            if near && l.shard.as_ref().is_some_and(|s| s.worn <= WEARS && !s.keeps()) {
-                let mut l = lost.swap_remove(k);
-                let Some(s) = l.shard.take() else { continue };
+            if near && let Some(s) = &l.shard && s.worn <= WEARS && !s.keeps() {
                 let all: Vec<usize> = held(&l.body).collect();
-                self.shatters(l.figure, &mut l.body, &l.parts, s.turn, &all, V(x, y, 0.2), v, l.spin, s.worn);
-                continue;
+                if self.shatters(l.figure, &mut l.body, &l.parts, s.turn, &all, V(x, y, 0.2), v, l.spin, s.worn) {
+                    lost.swap_remove(k);
+                    continue;
+                }
             }
             if let Some(s) = &mut l.shard && !s.rooted { (l.rests, s.still, l.t, s.hinge) = (false, 0., 0., None); l.v = v * (LIGHT * 2. / s.mass).clamp(0.15, 1.); l.spin = V(-v.1, v.0, 0.) * 1.5; }
             k += 1;

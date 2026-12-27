@@ -1,15 +1,45 @@
-//! How a laid roof piece gives up its grains after coming to rest.
+//! How grains come off a laid roof piece and find room on the ground.
 
 use super::{held, spot};
 use crate::crumbs::{BIT, settles_as};
+use crate::ether::{Body, Grain};
 use crate::lost::Lost;
 use crate::map::{OPAQUE, SOLID, Tile};
 use crate::state::World;
 use crate::tuning::heaps::UNITS;
 use gem_matter::same::{Alike, Same};
-use gem_matter::{Figure, GRAIN, Stuff, plan};
+use gem_matter::{Figure, GRAIN, Part, Plan, Stuff, V, plan};
 
 impl World {
+    /// Launches every loose grain after the fracture has reserved its places.
+    pub(super) fn roof_chips(&mut self, b: &mut Body, p: &Plan, parts: &[Part], of: &[usize], v: V) {
+        let Some(&first) = of.first() else { return };
+        let mid = spot(p, parts, first);
+        let open = self.within(mid.0, mid.1);
+        for &i in of {
+            let skin = b.drop(&p.slots[i], i);
+            let at = spot(p, parts, i);
+            let (x, y) = self.home(at.0, at.1, at.2, open);
+            let h = (at.2 + self.floor.ground_at(open.0, open.1) - self.floor.ground_at(x, y)).larger(GRAIN * 0.5);
+            let n = |salt| crate::ether::whim(i * 7 + salt);
+            let kick = (v.0 + n(2) * 1.6 - 0.8, v.1 + n(3) * 1.6 - 0.8, v.2 + n(4) * 1.4);
+            self.free(skin.loose(x, y, h, kick, false).rubble());
+        }
+    }
+
+    /// The chip remains visible and available if the heap cannot take the whole grain.
+    pub(crate) fn roof_chip_settles(&mut self, g: &Grain) -> bool {
+        let Some(stuff) = settles_as(g.stuff) else { return false };
+        let tile = self.floor.idx(g.x, g.y);
+        if self.floor.tiles[tile] != Tile::Floor || self.floor.flags[tile] & (SOLID | OPAQUE) != 0
+            || self.floor.door_at[tile] >= 0 || self.floor.deck_over(tile).is_some() { return false; }
+        let at = self.pools.cell(g.x, g.y);
+        let much = crate::sands::whole(BIT);
+        let Some((of, room)) = self.spoil_room(at) else { return false };
+        if room < much || of.is_some_and(|of| of != stuff) { return false; }
+        self.heap_comes(at, stuff, much, 0.) == much
+    }
+
     /// Keeps the entire piece if any of its grains would have nowhere to lie.
     pub(super) fn settle_roof(&mut self, l: &Lost) -> bool {
         let Some(shard) = &l.shard else { return false };
@@ -64,7 +94,7 @@ mod tests {
     use crate::map::{Biome, Floor};
     use crate::tuning::shards::{LASTS, MOST};
 
-    fn cistern() -> World {
+    fn cistern() -> (World, usize) {
         let (floor, tile) = (0..8).find_map(|seed| {
             let f = Floor::generate(seed, 2, Default::default());
             let i = (0..f.tiles.len()).find(|&i| f.tiles[i] == Tile::Floor && f.room_at[i] >= 0
@@ -73,7 +103,7 @@ mod tests {
                 && f.roof_grains(i as i32 % f.w, i as i32 / f.w).is_some_and(|g| g.contains(&Some(Stuff::Brick))))?;
             Some((f, i))
         }).expect("a generated cistern with a brick roof");
-        rests(World::lab_on(floor), tile)
+        (World::lab_on(floor), tile)
     }
 
     fn rests(mut w: World, tile: usize) -> World {
@@ -98,7 +128,8 @@ mod tests {
 
     #[test]
     fn a_generated_roof_piece_waits_until_its_grains_can_settle() {
-        let mut w = cistern();
+        let (w, tile) = cistern();
+        let mut w = rests(w, tile);
         let piece = w.lost[0].clone();
         let id = piece.id;
         let into = settles_as(Stuff::Brick).unwrap();
@@ -189,4 +220,91 @@ mod tests {
         let back = World::resume(&w.save_exact()).expect("the splinters are saved as material");
         assert_eq!(back.grains[before..].iter().filter(|g| g.stuff == Stuff::Wood && g.stays()).count(), wood);
     }
+    #[test]
+    fn the_impact_of_a_generated_roof_keeps_every_grain() {
+        use crate::ether::Mind;
+        use crate::tuning::ether::GRAINS_MAX;
+        use crate::Ev;
+
+        let (mut w, tile) = cistern();
+        w.mobs.clear();
+        w.bay_looses(tile, Default::default());
+        let index = w.lost.iter().position(|l| l.figure == Figure::RoofTile).unwrap();
+        let mut slab = w.lost.swap_remove(index);
+        // Release the slab with downward momentum so even the thickest part strikes hard.
+        slab.v.2 = -5.;
+        let id = slab.id;
+        let skin = slab.body.skin.clone();
+        w.lost = vec![slab];
+        let before = w.grains.len();
+        let mut blocked = w.clone();
+        let dummy = Grain::new(w.player.x, w.player.y, 0.1, (0., 0., 0.), [160; 3], Stuff::Wood, Mind::Fly);
+        blocked.grains.resize(GRAINS_MAX / 2, dummy);
+        let mut hit = false;
+        for _ in 0..120 {
+            blocked.events.clear();
+            blocked.sim.beat += 1;
+            blocked.lost_step();
+            if blocked.events.iter().any(|e| e.kind == Ev::PieceDown) {
+                hit = true;
+                break;
+            }
+        }
+        assert!(hit, "the blocked slab should still hit the floor");
+        let retained = blocked.lost.iter().find(|l| l.id == id).expect("the slab has no room for all its chips");
+        assert_eq!(retained.body.skin, skin);
+        let shard = retained.shard.as_ref().unwrap();
+        assert!(shard.hard > 0. && shard.due.is_none(), "a refused impact is consumed for this step");
+        assert_eq!(blocked.grains.len(), GRAINS_MAX / 2);
+
+        for _ in 0..120 {
+            w.sim.beat += 1;
+            w.lost_step();
+            if w.lost.iter().all(|l| l.id != id) { break; }
+        }
+        assert!(w.lost.iter().all(|l| l.id != id), "the slab should break on landing");
+        assert!(w.lost.len() > 1 && w.events.iter().any(|e| e.kind == Ev::ComesApart));
+        let accounting = |w: &World| {
+            let mut used = vec![false; skin.len()];
+            let mut remaining = [0; Stuff::ALL.len()];
+            for original in skin.iter().filter(|s| s.held) { remaining[original.stuff as usize] += 1; }
+            for shard in &w.lost { for i in held(&shard.body) {
+                let s = &shard.body.skin[i];
+                assert!(skin[i].held && skin[i].stuff == s.stuff && !used[i]);
+                used[i] = true;
+                remaining[s.stuff as usize] -= 1;
+            } }
+            let chips = &w.grains[before..];
+            assert!(!chips.is_empty());
+            for g in chips {
+                assert!(g.stays());
+                remaining[g.stuff as usize] -= 1;
+            }
+            assert_eq!(remaining, [0; Stuff::ALL.len()]);
+            chips.len()
+        };
+        let count = accounting(&w);
+        let back = World::resume(&w.save_exact()).expect("the impact and its loose grains are saved");
+        assert_eq!(accounting(&back), count);
+        assert_eq!(back.lost.iter().map(|l| l.id).collect::<Vec<_>>(), w.lost.iter().map(|l| l.id).collect::<Vec<_>>());
+
+        // A resting chip can only leave once the heap accepts its whole unit of spoil.
+        let chip = w.grains[before];
+        if let Some(stuff) = settles_as(chip.stuff) {
+            let mut floor = World::lab(5);
+            let chip = Grain { x: 9.5, y: 7.5, ..chip };
+            let at = floor.pools.cell(chip.x, chip.y);
+            let other = if stuff == Stuff::Clay { Stuff::Sand } else { Stuff::Clay };
+            let filled = floor.heap_comes(at, other, 0.125, 0.);
+            let stock = floor.pools.all_of(stuff);
+            assert!(filled > 0. && !floor.roof_chip_settles(&chip));
+            assert_eq!(floor.pools.all_of(stuff), stock);
+            floor.pools.draw(at, false, filled);
+            floor.pools.run.went(other, filled, Why::Used);
+            assert!(floor.roof_chip_settles(&chip));
+            assert_eq!(floor.pools.all_of(stuff) - stock, crate::sands::whole(BIT));
+            assert_eq!(floor.pools.over(stuff), 0.);
+        }
+    }
+
 }

@@ -389,6 +389,10 @@ impl Grain {
     /// what lies about it.
     const STAYS: f32 = -1.;
     const SPLINTER: f32 = -2.;
+    /// A roof grain waits for the heap to accept it.
+    const RUBBLE: f32 = -3.;
+    fn protected(&self) -> bool { self.worth == Self::SPLINTER || self.worth == Self::RUBBLE }
+    pub(crate) fn rubble(self) -> Grain { self.worthy(Self::RUBBLE) }
     pub fn stays(&self) -> bool { self.worth < 0. }
     /// Such a bit.
     pub(crate) fn chip(at: (f32, f32, f32), mind: Mind, v: (f32, f32, f32), stuff: Stuff, rgb: [u8; 3]) -> Grain { Grain::new(at.0, at.1, at.2, v, rgb, stuff, mind).worthy(Grain::STAYS) }
@@ -408,10 +412,13 @@ fn a_full_grain_pool_keeps_splinters_and_incoming_ether() {
     let ether = Grain::chip(at, Mind::Lie, v, Stuff::Ether, [100; 3]).worthy(1.);
     let wood = Grain::chip(at, Mind::Lie, v, Stuff::Wood, [100; 3]).splinter();
     w.grains = vec![ether; GRAINS_MAX];
-    w.grains[..64].fill(wood);
+    let rubble = Grain::chip(at, Mind::Lie, v, Stuff::Brick, [100; 3]).rubble();
+    w.grains[..32].fill(wood);
+    w.grains[32..64].fill(rubble);
     w.sim.sink = 0;
     w.free(ether);
-    assert!(w.grains[..64].iter().all(|g| g.stuff == Stuff::Wood && g.worth == Grain::SPLINTER));
+    assert!(w.grains[..32].iter().all(|g| g.stuff == Stuff::Wood && g.worth == Grain::SPLINTER));
+    assert!(w.grains[32..64].iter().all(|g| g.stuff == Stuff::Brick && g.worth == Grain::RUBBLE));
     assert_eq!(w.grains[64].worth, 2.);
 }
 
@@ -854,11 +861,11 @@ impl World {
         let at = self.sim.sink;
         self.sim.sink = (at + 64) % GRAINS_MAX;
         let mut near = (at..at + 64).map(|k| k % GRAINS_MAX);
-        if let Some(k) = near.clone().find(|k| self.grains[*k].worth <= 0. && self.grains[*k].worth != Grain::SPLINTER) { self.lift(k); self.grains[k] = g; }
+        if let Some(k) = near.clone().find(|k| self.grains[*k].worth <= 0. && !self.grains[*k].protected()) { self.lift(k); self.grains[k] = g; }
         else if g.worth > 0. {
-            let k = near.find(|k| self.grains[*k].iron == g.iron && self.grains[*k].worth != Grain::SPLINTER)
-                .or_else(|| (self.grains[at].worth != Grain::SPLINTER).then_some(at))
-                .or_else(|| self.grains.iter().position(|p| p.worth != Grain::SPLINTER));
+            let k = near.find(|k| self.grains[*k].iron == g.iron && !self.grains[*k].protected())
+                .or_else(|| (!self.grains[at].protected()).then_some(at))
+                .or_else(|| self.grains.iter().position(|p| !p.protected()));
             if let Some(k) = k {
                 if self.grains[k].worth <= 0. { self.lift(k); self.grains[k] = g; }
                 else { self.grains[k].worth += g.worth; }
@@ -1196,8 +1203,8 @@ impl World {
                         // What runs does not lie there as a grain: it joins what is on the floor, or starts a pool.
                         if g.stuff == Stuff::Ice && g.worth <= 0. && self.snow_takes(g.x, g.y) { self.grains.swap_remove(k); continue; }
                         if matches!(g.stuff, Stuff::Leaf | Stuff::Petal) && g.worth <= 0. && self.litter_lands(&g) { self.grains.swap_remove(k); continue; }
-                        if g.stuff.row().flow.is_some() && g.worth <= 0. { if !self.runs_off(&g) { self.pour(g.stuff, g.x, g.y, crate::tuning::wet::DROP); } self.grains.swap_remove(k); continue; }
-                        if self.wades(g.x, g.y) { g.heat = 0.; if g.worth <= 0. { gone = true; } }
+                        if g.stuff.row().flow.is_some() && g.worth <= 0. && g.worth != Grain::RUBBLE { if !self.runs_off(&g) { self.pour(g.stuff, g.x, g.y, crate::tuning::wet::DROP); } self.grains.swap_remove(k); continue; }
+                        if self.wades(g.x, g.y) { g.heat = 0.; if g.worth <= 0. && g.worth != Grain::RUBBLE { gone = true; } }
                         if g.vh < -1.8 { g.vh *= -0.22 - 0.2 * whim(k); g.vx *= 0.55; g.vy *= 0.55; }
                         else if self.adrift_slides(&mut g) {}
                         else if g.vx.abs() + g.vy.abs() > 0.5 { g.vh = 0.; g.vx *= 0.8; g.vy *= 0.8; }
@@ -1215,6 +1222,12 @@ impl World {
                     if g.heat > 0. && g.heat <= 0.8 { g.heat = (g.heat - LOOSE_COOLS * 8. * DT).larger(0.); }
                     // Alight, it lasts about a second more.
                     if g.heat > 0.8 { g.heat += 8. * DT * (0.6 + 0.6 * whim(k)); if g.heat > 1.6 { self.lift(k); gone = true; } }
+                    else if g.worth == Grain::RUBBLE {
+                        if g.heat == 0. && g.t > crate::tuning::shards::SETTLES && (beat as usize + k).is_multiple_of(64) && self.roof_chip_settles(&g) {
+                            self.lift(k);
+                            gone = true;
+                        }
+                    }
                     else if g.worth <= 0. { if g.worth != Grain::SPLINTER && g.t > if g.stays() { crate::tuning::drifts::SETTLES } else { DUST_LASTS } * (0.6 + 0.8 * whim(k)) {
                         self.lift(k);
                         gone = true;

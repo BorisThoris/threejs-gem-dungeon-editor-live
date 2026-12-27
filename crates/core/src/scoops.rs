@@ -183,16 +183,18 @@ impl World {
         Ok(cut)
     }
 
+    /// Room for dry spoil in an empty cell or on more of the stuff already there.
+    pub(crate) fn spoil_room(&self, at: u32) -> Option<(Option<Stuff>, f32)> {
+        let cell = self.pools.place(at).map(|i| self.pools.cells[i]);
+        if cell.is_some_and(|c| c.under.is_some() || rests(c.stuff).is_none()) { return None; }
+        let occupied = cell.map_or(0., |c| c.deep + c.on);
+        let free = self.heap_room(at) - occupied;
+        (free > 0.).then_some((cell.map(|c| c.stuff), free))
+    }
+
     pub(crate) fn deposit_spoil(&mut self, wanted: [usize; Stuff::ALL.len()], spare: &[u32]) -> Result<(), &'static str> {
         const BLOCKED: &str = "There is nowhere for the mixed spoil to go.";
-        let mut room: Vec<_> = spare.iter().filter_map(|&at| {
-            let cell = self.pools.place(at).map(|i| self.pools.cells[i]);
-            // Liquid underneath can react with newly deposited spoil. Reserve dry cells only.
-            if cell.is_some_and(|c| c.under.is_some() || rests(c.stuff).is_none()) { return None; }
-            let occupied = cell.map_or(0., |c| c.deep + c.on);
-            let free = self.heap_room(at) - occupied;
-            (free > 0.).then_some((at, cell.map(|c| c.stuff), free))
-        }).collect();
+        let mut room: Vec<_> = spare.iter().filter_map(|&at| self.spoil_room(at).map(|(of, free)| (at, of, free))).collect();
         let mut empty = HEAPS_MAX - (self.pools.cells.len() - self.pools.runs);
         let mut deposits = Vec::new();
         for stuff in Stuff::ALL {
