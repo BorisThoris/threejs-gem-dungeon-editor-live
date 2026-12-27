@@ -92,14 +92,15 @@ impl Ui {
         let bh = self.thumb(ctx, 19.);
         let note_h = pen.height(&brief.notice, text_w);
         self.scrim(ctx, pen, 0.62);
-        let rows = Project::ALL.chunks(2).len() as f32;
+        let cols = if text_w >= 320. { 3 } else { 2 };
+        let rows = Project::ALL.len().div_ceil(cols) as f32;
         let mut room = self.window(ctx, pen, width, 46. + bh + rows * (bh + 4.) + note_h, "Projects");
         let mut choice = None;
-        let col = ((text_w - 8.) / 2.).floor();
-        for (row, pair) in Project::ALL.chunks(2).enumerate() {
+        let col = ((text_w - 8. * (cols - 1) as f32) / cols as f32).floor();
+        for (row, group) in Project::ALL.chunks(cols).enumerate() {
             let mut line = room.top(bh + 4.);
-            for (i, &kind) in pair.iter().enumerate() {
-                let id = (row * 2 + i) as u32;
+            for (i, &kind) in group.iter().enumerate() {
+                let id = (row * cols + i) as u32;
                 let at = line.left(col);
                 if self.button(pen, id + 1, r(at.x, at.y, at.w, bh), kind.name(), true) { choice = Some(id); }
                 if id == self.selected { pen.icon_mid(Icon::Check, r(at.x + 3., at.y, 13., bh), GOLD); }
@@ -110,7 +111,7 @@ impl Ui {
         pen.para(room.top(note_h), Al::Left, &brief.notice, TEXT, On::Shade);
         room.top(4.);
         let mut buttons = room.top(bh);
-        let wide = col.min(126.);
+        let wide = ((text_w - 8.) * 0.5).floor().min(126.);
         let back = self.button(pen, 0, buttons.left(wide), "Back to orders", true);
         buttons.left(8.);
         let mark = self.button(pen, Project::ALL.len() as u32 + 1, buttons.left(wide), if active { "Clear mark" } else { "Mark on map" }, active || brief.at.is_some());

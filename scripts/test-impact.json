@@ -87,6 +87,10 @@
     "paths": ["crates/core/src/road.rs", "crates/core/src/party.rs", "crates/core/src/party/whole.rs", "crates/link/src/world.rs", "crates/link/tests/yard.rs"],
     "checks": ["land/either_lamp_marks_the_road_once_and_only_for_wood", "folk/only_the_one_who_paid_for_the_road_loses_wood", "folk/the_funded_yard_stays_through_fresh_dungeon_visits"]
   },
+  "lake-creel": {
+    "paths": ["crates/core/src/garden_work/creel.rs", "crates/matter/src/garden.rs"],
+    "checks": ["lake/a_hole_can_be_cut", "lake/ice_comes_from_the_shore_and_goes_with_the_thaw", "garden/sunflowers_keep_one_lantern_refill_through_a_trip_below"]
+  },
   "lake-footbridge": {
     "paths": ["crates/core/src/plot_work/footbridge.rs", "crates/core/src/plot_work.rs", "crates/core/src/decks.rs"],
     "checks": ["lake/there_is_a_way_to_the_island_only_over_ice", "lake/the_ways_over_the_lake_are_those_of_the_whole_land", "lake/a_crack_runs_on_into_the_ice_round_it", "east/the_towline_gives_a_wet_way_to_the_cave_bank_and_leaves_the_dry_trail"]

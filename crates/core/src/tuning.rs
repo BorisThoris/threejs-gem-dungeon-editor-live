@@ -3730,6 +3730,17 @@ pub mod aloft {
     pub const HOLDS_ON: f32 = 0.12;
 }
 
+pub mod creel {
+    /// Maximum depth below the surface at the basket, in tiles.
+    pub const REACH_DOWN: f32 = 1.05;
+    /// Look within this angle of level to build, clear of the footbridge aim.
+    pub const LOOK_LEVEL: f32 = 0.15;
+    pub const BAIT: u16 = 9;
+    /// Seconds of open water while the yard is awake.
+    pub const SOAK: f32 = 38.;
+    pub const OIL: f32 = 18.;
+}
+
 pub mod footbridge {
     /// Height above the usual footing in a lake tile, in tiles.
     pub const CLEAR: f32 = 0.08;

@@ -42,6 +42,7 @@ impl Prop {
 pub fn stance(t: &Thing) -> Option<(Figure, f32)> {
     if let Some(f) = crate::plot_work::shelter::figure(t) { return Some((f, t.face)); }
     if crate::garden_work::nursery::is_marker(t) { return Some((crate::garden_work::nursery::STAKE, t.face)); }
+    if crate::garden_work::creel::is_creel(t) { return Some((Figure::Creel, t.face)); }
     if in_floor(t.kind) { return crate::traps::figure(t).map(|f| (f, if t.kind == ThingKind::Line { t.face } else { 0. })); }
     if matches!(t.kind, ThingKind::Bars | ThingKind::Cage) { return Some((crate::cages::made(t), t.face)); }
     Some(match t.kind { ThingKind::Barrel => (Figure::Barrel, askew(t)), ThingKind::Crate => (Figure::Crate, askew(t)), ThingKind::Table => (Figure::Table, askew(t)), ThingKind::Shelf => (Figure::Shelf, t.face), ThingKind::Pillar => (Figure::Pillar, t.face), ThingKind::Tub => (tub(t), askew(t)), ThingKind::Cask => (Figure::Cask, t.face), ThingKind::Sac => (Figure::Sac, askew(t)),

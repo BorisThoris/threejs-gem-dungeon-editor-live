@@ -3,15 +3,16 @@
 use crate::{World, map::Thing};
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub enum Project { Timber, Reeds, Garden, Shelter, Brushwood, Lightstone, Iron, Footbridge }
+pub enum Project { Timber, Reeds, Garden, Shelter, Brushwood, Lightstone, Iron, Footbridge, Creel }
 
 impl Project {
-    pub const ALL: [Self; 8] = [Self::Timber, Self::Reeds, Self::Garden, Self::Shelter, Self::Brushwood, Self::Lightstone, Self::Iron, Self::Footbridge];
+    pub const ALL: [Self; 9] = [Self::Timber, Self::Reeds, Self::Garden, Self::Shelter, Self::Brushwood, Self::Lightstone, Self::Iron, Self::Footbridge, Self::Creel];
 
     pub fn name(self) -> &'static str { match self {
         Self::Timber => "Timber saw", Self::Reeds => "Reed nursery", Self::Garden => "Kitchen garden", Self::Shelter => "Meadow shelter",
         Self::Brushwood => "Brushwood", Self::Lightstone => "Cave light stone", Self::Iron => "Foothill iron",
         Self::Footbridge => "Lake footbridge",
+        Self::Creel => "Fishing creel",
     } }
 }
 
@@ -40,6 +41,7 @@ impl World {
             Project::Lightstone => self.cave_stone_brief(),
             Project::Iron => self.foothill_iron_brief(),
             Project::Footbridge => self.footbridge_brief(),
+            Project::Creel => self.creel_brief(),
         };
         Some(ProjectBrief { at, notice })
     }

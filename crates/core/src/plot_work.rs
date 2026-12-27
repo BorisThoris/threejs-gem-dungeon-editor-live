@@ -144,6 +144,7 @@ impl World {
     pub(crate) fn plot_offer(&self) -> Option<(Target, Prompt)> {
         if !self.plot_open() { return None; }
         if let Some((tile, prompt)) = self.reed_nursery_offer() { return Some((Target::Plot(tile), prompt)); }
+        if let Some(creel) = self.creel_build_offer() { return Some(creel); }
         if let Some(bridge) = self.footbridge_offer() { return Some(bridge); }
         let tile = self.plot_tile()?;
         if let Some(prompt) = self.shelter_offer(tile) { return Some((Target::Plot(tile), prompt)); }
@@ -165,6 +166,7 @@ impl World {
     pub(crate) fn plot_work(&mut self, tile: usize) {
         if !self.plot_open() { return; }
         if self.mark_reed_nursery(tile) { return; }
+        if self.build_creel(tile) { return; }
         if self.footbridge_work(tile) { return; }
         if self.plot_tile() != Some(tile) { return; }
         if self.shelter_work(tile) { return; }
@@ -187,23 +189,23 @@ impl World {
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
     use crate::{Delver, Input};
     use crate::map::ThingKind;
     use gem_matter::Figure;
 
-    pub(super) fn yard(seed: u32) -> World {
+    pub(crate) fn yard(seed: u32) -> World {
         World::above_as(seed, Delver::ALL[0], 7, crate::home::Home { road: true, ..Default::default() }, Default::default())
     }
 
-    pub(super) fn face(w: &mut World, from: (f32, f32), to: (f32, f32)) {
+    pub(crate) fn face(w: &mut World, from: (f32, f32), to: (f32, f32)) {
         w.lab_stand(from.0, from.1);
         w.player.face = (to.1 - from.1).arctangent2(to.0 - from.0);
     }
 
     #[track_caller]
-    pub(super) fn crouch(w: &mut World) {
+    pub(crate) fn crouch(w: &mut World) {
         let aim = Some(w.player.face);
         w.step(&Input { aim, low: true, ..Default::default() });
         for _ in 0..24 { w.step(&Input { aim, ..Default::default() }); }
@@ -214,7 +216,7 @@ mod tests {
         w.step(&Input { aim: Some(w.player.face), pitch: -0.5, use_: true, ..Default::default() });
     }
 
-    pub(super) fn walk(w: &mut World, to: (f32, f32)) {
+    pub(crate) fn walk(w: &mut World, to: (f32, f32)) {
         for _ in 0..260 {
             let (dx, dy) = (to.0 - w.player.x, to.1 - w.player.y);
             if dx.hypotenuse(dy) < 0.13 { return; }

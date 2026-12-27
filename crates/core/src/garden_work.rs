@@ -2,6 +2,7 @@
 
 pub(crate) mod shore;
 pub(crate) mod nursery;
+pub(crate) mod creel;
 mod extension;
 mod sunflower;
 
@@ -34,7 +35,7 @@ impl World {
 
     fn work_beds(&self) -> [Option<&Thing>; 2] {
         if !self.garden_work_here() { return [None, None]; }
-        let mut trellises = self.floor.things.iter().filter(|t| t.kind == ThingKind::Trellis && !nursery::is_marker(t));
+        let mut trellises = self.floor.things.iter().filter(|t| t.kind == ThingKind::Trellis && !nursery::is_marker(t) && !creel::is_creel(t));
         let first = trellises.next().filter(|t| !t.gone);
         let mut framed = trellises.filter(|t| t.on && !t.gone);
         [first.or_else(|| framed.next()), framed.next()]
@@ -77,6 +78,7 @@ impl World {
 
     pub(crate) fn garden_work_line(&self, t: &Thing) -> Option<(String, bool)> {
         if nursery::is_marker(t) { return self.reed_nursery_line(t); }
+        if creel::is_creel(t) { return self.creel_line(t); }
         if t.gone { return None; }
         let Some(bed) = self.work_bed_for(t) else { return self.garden_extension_line(t); };
         let stock = self.player.craft.store.of(Stuff::Wood);
@@ -120,6 +122,7 @@ Ready in {} s", bed.t.ceil() as u32), false),
     pub(crate) fn use_garden_work(&mut self, i: usize) {
         let t = &self.floor.things[i];
         if nursery::is_marker(t) { return self.replant_reeds(i); }
+        if creel::is_creel(t) { return self.use_creel(i); }
         if !self.garden_work_line(t).is_some_and(|(_, ok)| ok) { return; }
         let Some(work) = self.work_bed_for(t) else { return self.fit_garden_extension(i); };
         let (bed, (x, y)) = (work.id, planted(work));
@@ -172,6 +175,7 @@ Ready in {} s", bed.t.ceil() as u32), false),
 
     pub(crate) fn garden_work_step(&mut self) {
         self.reed_nursery_step();
+        self.creel_step();
         self.coppice_step();
         let beds = self.work_beds().map(|bed| bed.map(|t| t.id));
         for id in beds.into_iter().flatten() { self.garden_bed_step(id); }
