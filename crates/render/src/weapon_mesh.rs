@@ -203,6 +203,10 @@ pub(crate) fn grip_width(f: Figure, parts: &[Part]) -> f32 {
     let i = match f {
         Figure::ArmGreatsword => BLADE_PART,
         Figure::ArmMaul => MAUL_HEAD,
+        Figure::ArmSword | Figure::ArmAxe | Figure::ArmKnife => match handheld::model(f) {
+            Some((anchor, ..)) => anchor,
+            None => return 1.,
+        },
         _ => return 1.,
     };
     parts.get(i).map_or(1., |p| p.turn.0.len())
