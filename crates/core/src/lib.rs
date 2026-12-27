@@ -102,6 +102,7 @@ pub mod village_jobs;
 pub mod east;
 mod towline;
 mod coat_finish;
+mod coat_repair;
 pub mod locker;
 pub mod share;
 pub mod asks;

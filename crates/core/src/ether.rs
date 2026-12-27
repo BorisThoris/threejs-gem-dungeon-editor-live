@@ -395,10 +395,10 @@ impl Grain {
     pub(crate) fn splinter(self) -> Grain { self.worthy(Grain::SPLINTER) }
     /// It is coming to the player, and is worth no less than nothing to them.
     fn sets_out(&mut self, k: usize) { (self.mind, self.t, self.pinned, self.host, self.worth) = (Mind::Reel, 0., false, (whim(k) < 0.5) as u32, self.worth.larger(0.)); }
-    /// Once Leaf is on its way, a reed cutting is worth zero ether. Living fragments only pay ether.
+    /// Reed cuttings and cloth scraps carry no ether. Living fragments only pay ether.
     pub(crate) fn drawn_stock(&self) -> Option<Stuff> {
         debug_assert_eq!(self.mind, Mind::Reel);
-        (self.stuff != Stuff::Leaf || self.worth == 0.).then_some(self.stuff)
+        (!matches!(self.stuff, Stuff::Leaf | Stuff::Cloth) || self.worth == 0.).then_some(self.stuff)
     }
     pub(crate) fn worthy(self, worth: f32) -> Grain { Grain { worth, ..self } }
 }
@@ -945,8 +945,14 @@ impl World {
     }
     /// Whether a grain would be taken in, if it can be seen.
     fn reels(&self, g: &Grain, at: (f32, f32), r: f32) -> bool { !(g.mind == Mind::Reel || g.iron || g.heat > 0.8 || (g.x - at.0).hypotenuse(g.y - at.1) > r || g.worth > self.room() || g.worth <= 0. && !self.salvages_grain(g)) }
-    /// Only the leaf that came off a harvest is loose stock. Fallen leaves and mown grass still lie as litter.
-    fn salvages_grain(&self, g: &Grain) -> bool { (g.stuff != Stuff::Leaf || g.worth == Grain::SPLINTER) && self.salvages(g.stuff) }
+    /// Fallen leaves, mown grass and cloth dust are litter.
+    fn salvages_grain(&self, g: &Grain) -> bool {
+        self.salvages(g.stuff) && match g.stuff {
+            Stuff::Leaf => g.worth == Grain::SPLINTER,
+            Stuff::Cloth => g.stays(),
+            _ => true,
+        }
+    }
     pub(crate) fn salvage_drawn(&mut self, g: &Grain) { if let Some(s) = g.drawn_stock() { self.salvage(s); } }
     /// Whether `reel_in` would find any.
     pub(crate) fn would_reel(&self, at: (f32, f32), r: f32) -> bool {

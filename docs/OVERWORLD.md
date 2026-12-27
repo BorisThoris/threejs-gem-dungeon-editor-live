@@ -30,6 +30,8 @@ After buying the signs, open **Village work** from the pause menu to compare Orr
 
 Orra refits a Watch coat you are already wearing. The finished coat weighs less and carries less noise, with less iron over the arms and legs. The coat is gear. Leave it in the keeper’s locker before risking it. At the hoist, new iron pins hold a basket. From the lower handle, send 12 iron or wood up for a fee of four wood. The bell can wake a nearby guard. The village keeps one parcel for you until it is collected, even if you die.
 
+With the signs funded, crouch in front of Orra and Use to patch a damaged fitted coat. She fills the gaps you can afford with matching loose stock, one grain per gap. Bring reed cuttings for the Reed mantle or gather cloth scraps when a blow damages a quilt. Stand to ask about working the fresh patches. A signed coat keeps its mark and its lower rework price.
+
 A trellis on the north side of the kitchen garden takes six loose wood for a bed of herbs. Tend it after the cuttings take root. Frost and standing water stop an unprotected bed from growing. Brew one Potion of Healing from the ripe plant if your satchel has room. The plant can be destroyed like the other herbs. Store the potion at the gate if you want to carry it with your next loadout.
 
 For lamp oil, crouch and look level at the empty trellis. Sow sunflowers for 24 loose wood and tend them after they take root. They need a warm, dry bed. When the flower is ripe, Use at the trellis to press 15 units of lamp oil into a lantern with enough room. A lantern carrying another fuel must be emptied first. The ripe flower can wait while you make room or go below. You can use the oil to light your next trip or pay for Orra’s treatment of a Quiet Watch coat.

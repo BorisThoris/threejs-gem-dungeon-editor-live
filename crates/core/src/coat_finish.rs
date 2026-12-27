@@ -460,8 +460,11 @@ mod tests {
         assert!(Job::offer(&w.player).is_none());
         let (f, b) = w.player.gear.plates.as_mut().unwrap();
         let i = (0..b.skin.len()).find(|&i| b.finish.has(i)).unwrap();
-        let s = b.drop(&plan(*f).slots[i], i);
-        b.put(plan(*f), i, s);
+        b.drop(&plan(*f).slots[i], i);
+        w.lab_store(Stuff::Cloth, 1);
+        crate::coat_repair::Patch::offer(&w.player).unwrap().do_work(&mut w);
+        let (f, b) = coat(&w);
+        assert!(b.skin[i].held && b.finish.signed);
         assert!(!b.finish.has(i));
         let copy = Gear::from_text(None, Some(&checkpoint(*f, b)), None).plates.unwrap().1;
         assert_eq!(copy.finish, b.finish);

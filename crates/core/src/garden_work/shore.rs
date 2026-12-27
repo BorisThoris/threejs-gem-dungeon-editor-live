@@ -365,8 +365,42 @@ mod tests {
         replant(&mut w, usize::from(CUTTINGS));
         assert!(w.floor.things[marker].t > 0.);
         println!("{cut} heads cut, {gathered} leaf picked up and {gathered_again} picked up on the next crop.");
+        patch_with_harvest(&mut w);
         w.audit().unwrap();
         w.finish_ahead();
+    }
+
+    fn patch_with_harvest(w: &mut World) {
+        use crate::gear::Gear;
+        use crate::map::{MobKind, SOLID, Tile};
+        w.player.gear = Gear::worn_to(0., true, false);
+        w.player.arms.lining = 3;
+        w.player.clothe();
+        let (f, body) = w.player.gear.plates.as_mut().unwrap();
+        let p = gem_matter::plan(*f);
+        let gap = p.slots.iter().enumerate().find(|&(i, s)| s.plate() && body.skin[i].held).unwrap().0;
+        body.drop(&p.slots[gap], gap);
+        let smith = w.mobs.iter().find(|m| m.kind == MobKind::Smith && !m.gone).unwrap();
+        let (x, y) = (smith.x, smith.y);
+        let from = (0..16).map(|i| smith.face + i as f32 * 0.4)
+            .map(|a| (x + a.cosine() * 1.1, y + a.sine() * 1.1))
+            .find(|&(a, b)| w.floor.tile(a, b) == Tile::Floor && w.floor.flags[w.floor.idx(a, b)] & SOLID == 0).unwrap();
+        w.lab_stand(from.0, from.1);
+        let face = aim(w, (x, y));
+        let see = Input { aim: Some(face), ..Default::default() };
+        tick(w, Input { use_: true, ..see });
+        tick(w, Input { low: true, ..see });
+        for _ in 0..24 { tick(w, see); }
+        assert!(w.prompt.as_ref().is_some_and(|p| p.ok && p.text.starts_with("Patch the Reed mantle")), "{:?}", w.prompt);
+        let before = leaf(w);
+        tick(w, Input { use_: true, ..see });
+        assert!(w.player.gear.plates.as_ref().unwrap().1.skin[gap].held);
+        assert_eq!(leaf(w), before - 1);
+        w.finish_ahead();
+        let mut saved = World::resume(&w.save_exact()).unwrap();
+        assert_eq!(leaf(&saved), before - 1);
+        assert!(saved.player.gear.plates.as_ref().unwrap().1.skin[gap].held);
+        saved.finish_ahead();
     }
 
     #[test]

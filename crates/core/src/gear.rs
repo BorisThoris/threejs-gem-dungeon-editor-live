@@ -261,6 +261,21 @@ fn weave(k: &mut Skin, s: Stuff) {
     k.stuff = s;
     k.glow = s.row().glow;
 }
+pub(crate) fn coat_material(cut: u8, i: usize) -> Option<Stuff> {
+    if cut == QUIET_WATCH { quiet_materials().get(i).copied() }
+    else { SUITS.get(cut.wrapping_sub(1) as usize).map(|&(_, stuff)| stuff) }
+}
+
+/// A new grain for a missing place, raw even when the rest of the coat has been worked.
+pub(crate) fn coat_grain(slot: &gem_matter::Slot, was: Skin, stuff: Stuff) -> Skin {
+    let mut grain = crate::powers::fresh(slot, 0.);
+    if was.stuff == stuff {
+        grain = Skin { rgb: was.rgb, stuff, glow: was.glow, ..grain };
+    } else {
+        weave(&mut grain, stuff);
+    }
+    grain
+}
 /// Only at the counter or on rebuilding a coat from a checkpoint. No ether comes with it.
 pub(crate) fn clothe(b: &mut Body, stuff: Stuff) {
     if b.finish.matches(stuff) { return; }
@@ -561,7 +576,11 @@ impl World {
         self.emit(Ev::Clang, at.0, at.1, 0.3);
         self.noise(x, y, crate::tuning::noise::HIT, true);
     }
-    fn spill_grain(&mut self, s: &Skin, at: V, v: (f32, f32, f32), to: (f32, f32)) { let (x, y) = self.home(at.0, at.1, at.2, to); self.free(s.loose(x, y, at.2.larger(GRAIN * 0.5), v, false)); }
+    fn spill_grain(&mut self, s: &Skin, at: V, v: (f32, f32, f32), to: (f32, f32)) {
+        let (x, y) = self.home(at.0, at.1, at.2, to);
+        let g = s.loose(x, y, at.2.larger(GRAIN * 0.5), v, false);
+        self.free(if g.stuff == Stuff::Cloth && g.worth == 0. { g.splinter() } else { g });
+    }
 
     /// A blow lands, worth `n` lives. Says how many of them get past the plates.
     pub(crate) fn turned_aside(&mut self, n: i32, fx: f32, fy: f32) -> i32 {
