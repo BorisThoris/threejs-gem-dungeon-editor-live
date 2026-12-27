@@ -4,6 +4,7 @@ use crate::World;
 use crate::land::{CRACKED, SKY, Soil, Spot};
 use crate::map::{Floor, SOLID, ThingKind, Tile};
 use crate::secrets::Ore;
+use gem_matter::same::Same;
 use gem_matter::{Act, Figure, Stuff, Zone, plan, pose, sdf::V};
 
 const SEARCH: i32 = 18;
@@ -40,7 +41,7 @@ pub(crate) fn lay(f: &mut Floor) {
                 { continue; }
                 let (cx, cy) = middle(x, y);
                 let at = (cx + dx as f32 * 0.52, cy + dy as f32 * 0.52);
-                if f.things.iter().any(|t| !t.gone && (t.x - at.0).hypot(t.y - at.1) < 1.4) { continue; }
+                if f.things.iter().any(|t| !t.gone && (t.x - at.0).hypotenuse(t.y - at.1) < 1.4) { continue; }
                 let mut sight = i32::MAX;
                 for sy in b - PATH_SIGHT..=b + PATH_SIGHT {
                     for sx in a - PATH_SIGHT..=a + PATH_SIGHT {
@@ -55,7 +56,7 @@ pub(crate) fn lay(f: &mut Floor) {
                 if sight == i32::MAX { continue; }
                 let score = ((x - near_x).abs() + (y - near_y).abs(), sight, y, x);
                 if best.is_none_or(|(was, _, _)| score < was) {
-                    best = Some((score, at, (dy as f32).atan2(dx as f32)));
+                    best = Some((score, at, (dy as f32).arctangent2(dx as f32)));
                 }
             }
         }
@@ -83,7 +84,7 @@ pub(crate) fn weather(w: &mut World) {
     let center = sum * (1. / n.max(1) as f32) + V(0., 0.035, 0.);
     let mut nearby: Vec<_> = p.slots.iter().enumerate().filter(|(_, s)| s.stuff == Stuff::Iron)
         .map(|(i, s)| ((at(s) - center).len(), i)).collect();
-    nearby.sort_by(|a, b| a.0.total_cmp(&b.0).then(a.1.cmp(&b.1)));
+    nearby.sort_by(|a, b| a.0.against(&b.0).then(a.1.cmp(&b.1)));
     let mut keep = vec![false; p.slots.len()];
     for &(_, i) in nearby.iter().take(IRON) { keep[i] = true; }
     let mut prop = w.unprop(id);
@@ -102,6 +103,7 @@ mod tests {
     use super::*;
     use crate::{Delver, Input, Item, Phase};
     use crate::heights::Go;
+    use gem_matter::same::Alike;
     use crate::land::START;
     use crate::map::MobKind;
     use crate::sky::Weather;
@@ -121,7 +123,7 @@ mod tests {
     fn stand(w: &World, id: usize) -> ((f32, f32), f32) {
         let t = &w.floor.things[id];
         let (dx, dy) = t.out();
-        ((t.x + dx * 0.75, t.y + dy * 0.75), (-dy).atan2(-dx))
+        ((t.x + dx * 0.75, t.y + dy * 0.75), (-dy).arctangent2(-dx))
     }
 
     fn dry_path(w: &World, from: (f32, f32), to: (f32, f32)) -> Vec<(f32, f32)> {
@@ -155,10 +157,10 @@ mod tests {
     fn walk(w: &mut World, (x, y): (f32, f32)) {
         for _ in 0..160 {
             let (dx, dy) = (x - w.player.x, y - w.player.y);
-            let d = dx.hypot(dy);
+            let d = dx.hypotenuse(dy);
             if d < 0.09 { return; }
-            let pace = (d * 4.).min(1.) / d;
-            w.step(&Input { mx: dx * pace, my: dy * pace, aim: Some(dy.atan2(dx)), ..Default::default() });
+            let pace = (d * 4.).smaller(1.) / d;
+            w.step(&Input { mx: dx * pace, my: dy * pace, aim: Some(dy.arctangent2(dx)), ..Default::default() });
         }
         panic!("walking to ({x}, {y}) stopped at ({}, {}, {})", w.player.x, w.player.y, w.player.z);
     }
@@ -248,12 +250,12 @@ mod tests {
         let smith = w.mobs.iter().find(|m| m.kind == MobKind::Smith).unwrap();
         let (x, y) = (smith.x, smith.y);
         let f = &w.floor;
-        let at = (0..16).map(|i| smith.face + i as f32 * 0.4).map(|a| (x + a.cos() * 1.1, y + a.sin() * 1.1))
+        let at = (0..16).map(|i| smith.face + i as f32 * 0.4).map(|a| (x + a.cosine() * 1.1, y + a.sine() * 1.1))
             .find(|&(a, b)| f.tile(a, b) == Tile::Floor && f.flags[f.idx(a, b)] & SOLID == 0).unwrap();
         let path = dry_path(w, (w.player.x, w.player.y), at);
         for &step in &path { walk(w, step); }
         walk(w, at);
-        let aim = Some((y - w.player.y).atan2(x - w.player.x));
+        let aim = Some((y - w.player.y).arctangent2(x - w.player.x));
         let before = stock(w);
         w.step(&Input { aim, bench: RESERVE, ..Default::default() });
         assert_eq!(stock(w), before - usize::from(SNARE_IRON), "{}", w.notice);
@@ -264,7 +266,7 @@ mod tests {
         for step in path { walk(w, step); }
         walk(w, at);
         let smith = w.mobs.iter().find(|m| m.kind == MobKind::Smith).unwrap();
-        let aim = Some((smith.y - w.player.y).atan2(smith.x - w.player.x));
+        let aim = Some((smith.y - w.player.y).arctangent2(smith.x - w.player.x));
         w.step(&Input { aim, bench: COLLECT, ..Default::default() });
         assert_eq!(snare(w), before + 1, "{}", w.notice);
     }
