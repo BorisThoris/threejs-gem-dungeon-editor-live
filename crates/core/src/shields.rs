@@ -122,9 +122,11 @@ impl Mob {
         self.fit_shield_at(world, self.pose_root(&world.floor, ahead).2, doors, out);
     }
 
+    pub(crate) fn shield_grip(&self, parts: &[Part]) -> V { parts[arm(self.figure()).1 as usize].at }
+
     fn fit_shield_at(&self, world: &World, z: f32, doors: Option<&dyn Fn(usize) -> crate::doors::DoorPose>, out: &mut Vec<Part>) {
         let Some(h) = &self.shield else { return out.clear() };
-        let hand = out[arm(self.figure()).1 as usize].at;
+        let hand = self.shield_grip(out);
         let face = self.face - SIDE_TURN * (1. - h.up);
         let grip = hand + V(0., 0., z);
         let radius = gem_matter::shields::RADIUS;
@@ -314,6 +316,15 @@ impl World {
             }
         }
     }
+    /// The boot has already found a retained board along its path.
+    pub(crate) fn shield_kicked(&mut self, m: &mut Mob, grain: usize, damage: i32, cut: Cut, at: V, way: V, lit: bool) {
+        if damage > 0 { self.shield_met(m, damage, cut, at, way); }
+        if lit && let Some(h) = &mut m.shield && h.body.skin.get(grain).is_some_and(|s| s.held && s.stuff.row().tinder > 0.) {
+            h.body.light(grain);
+        }
+        self.drives_aside(m, ASIDE);
+    }
+
     fn drives_aside(&mut self, m: &mut Mob, secs: f32) { let t = self.time; if let Some(h) = &mut m.shield { (h.aside, h.up) = (t + secs, 0.); } }
     /// Fire that comes with a blow goes to what stopped it. Says whether anything did.
     pub(crate) fn shield_catches(&mut self, m: &mut Mob) -> bool {

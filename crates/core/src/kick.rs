@@ -20,6 +20,10 @@ use crate::tuning::{building::WALL_REACH, noise};
 use gem_matter::{Figure, Stuff, V};
 use crate::blow::{Met, energy};
 
+#[path = "kick_pose.rs"]
+mod kick_pose;
+use kick_pose::KickContact;
+
 /// How far through the pose the kick is. Halfway is contact, for both the kicker and anyone watching.
 pub fn pose_at(t: f32) -> f32 { pose_with(t, WINDUP) }
 
@@ -93,12 +97,12 @@ impl World {
     /// How far a kick would take it over plain ground, from where nobody runs.
     pub fn kick_sends(&self, m: &Mob) -> f32 { carries(self.shared(LEG, self.weight_behind(), m).0) }
     /// How high over its feet it meets somebody so far off, going by where the kicker looks.
-    fn boot_high(&self, d: f32) -> f32 { (self.player.eyes() + self.sim.pitch.tangent() * d - DROPS).clamp(0.1, HIGHEST) }
+    fn boot_high(&self, d: f32) -> f32 { (self.player.eyes() + self.sim.pitch.tangent() * d - DROPS).clamp(LOWEST, HIGHEST) }
 
     /// What would be met by a kick from here, the way the player looks.
     pub fn kick_meets(&self) -> Meets { self.kick_target().0 }
 
-    fn kick_target(&self) -> (Meets, Option<V>) {
+    fn kick_target(&self) -> (Meets, Option<KickContact>) {
         let far = |x: f32, y: f32| (x - self.player.x).hypotenuse(y - self.player.y);
         let body = self.kick_finds();
         let first = match (body, self.kick_stands()) {
@@ -125,28 +129,14 @@ impl World {
         }).min_by(|a, b| a.1.against(&b.1)).map_or((first, at), |(k, _)| (Meets::Friend(k), None))
     }
     /// Whom it meets: one, whoever is nearest to where the kicker looks.
-    fn kick_finds(&self) -> Option<(usize, f32, Option<V>)> {
+    fn kick_finds(&self) -> Option<(usize, f32, Option<KickContact>)> {
         let p = &self.player;
         let near = crate::tuning::falls::STRIKES;
         let reach = if p.motion.air_kick { crate::tuning::traversal::AIR_KICK_REACH } else { REACH };
-        let mut parts = Vec::new();
-        let mut spare = [Vec::new(), Vec::new()];
         self.mobs.iter().enumerate().filter(|(_, m)| m.fightable() && m.h <= 1.2 && (near.0..=near.1).contains(&(self.mob_above(m) + if self.floor.tall { m.h } else { 0. }))).filter_map(|(i, m)| {
             let (dx, dy) = (m.x - p.x, m.y - p.y);
-            if m.posed_contact() {
-                if dx.hypotenuse(dy) > reach + m.contact_radius() { return None; }
-                m.stand_on(&self.floor, 1., &mut parts, &mut spare);
-                let best = m.contact_slots().filter_map(|s| {
-                    let at = parts[s.part as usize].put(s.at) + V(0., 0., m.z);
-                    let (dx, dy) = (at.0 - p.x, at.1 - p.y);
-                    let d = dx.hypotenuse(dy);
-                    let off = angle_gap(dy.arctangent2(dx), p.face);
-                    (d <= reach && (d <= 0.3 || off <= ARC.to_radians()) && (at.2 - p.z - self.boot_high(d)).abs() <= SOLE)
-                        .then_some((d + off * ASIDE, d, at))
-                }).min_by(|a, b| a.0.against(&b.0));
-                let (score, d, at) = best?;
-                return crate::nav::sees(&self.floor, (p.x, p.y, p.z + self.boot_high(0.)), (at.0, at.1, at.2), false)
-                    .then_some((score, i, d, Some(at)));
+            if m.shield.is_some() || m.posed_contact() {
+                return self.kick_fitted(m, reach).map(|(score, d, met)| (score, i, d, Some(met)));
             }
             let d = dx.hypotenuse(dy) - m.girth();
             let off = angle_gap(dy.arctangent2(dx), p.face);
@@ -167,13 +157,15 @@ impl World {
         let mark = |e: &mut Event, at: V, of: Stuff, weight: f32, speed: f32| {
             let struck = if weight.is_finite() { mine * weight / (mine + weight) } else { mine };
             (e.x, e.y, e.h) = (at.0, at.1, at.2);
-            e.cells = Met { on: of, by: boot, force: energy(struck, speed) }.pack();
+            let met = Met { on: of, by: boot, force: energy(struck, speed) };
+            e.cells = met.pack();
+            met
         };
         self.noise(x, y, noise::SWING, true);
         self.sim.fist = harm > 0;
-        let mut back = 0.;
+        let (mut back, mut recoil) = (0., face);
         let mut any = false;
-        let (meets, posed) = self.kick_target();
+        let (meets, contact) = self.kick_target();
         // Two friends can send the same stone on together, or stop it between them.
         if let Meets::Friend(k) = meets {
             let q = self.seat(k);
@@ -190,7 +182,7 @@ impl World {
             let (its, own) = shares(speed, mine, weight);
             let of = q.gear.plates.as_ref().map_or(Stuff::Flesh, |(f, b)| b.mostly(*f));
             mark(&mut landed, V(q.x, q.y, self.boot_high((q.x - x).hypotenuse(q.y - y))), of, weight, speed);
-            (any, back) = (true, own);
+            (any, back, recoil) = (true, own, a);
             self.by(k, |w| {
                 w.player_sent(a, its);
                 w.player.sent_by_friend = true;
@@ -200,36 +192,44 @@ impl World {
             any = true;
             let mut mobs = std::mem::take(&mut self.mobs);
             let m = &mut mobs[i];
-            let a = if let Some(at) = posed { (at.1 - y).arctangent2(at.0 - x) } else if gem_matter::bulky(m.figure()) { face } else { (m.y - y).arctangent2(m.x - x) };
+            let a = contact.map_or_else(|| if gem_matter::bulky(m.figure()) { face } else { (m.y - y).arctangent2(m.x - x) }, |h| h.angle);
             let heavy = unmoved(m);
             let speed = self.boot_speed(a);
             let (its, own) = self.shared(speed, mine, m);
-            back = own;
-            let (id, at) = (m.id, posed.unwrap_or_else(|| V(m.x, m.y, m.z + m.h + self.boot_high((m.x - x).hypotenuse(m.y - y)))));
-            let of = m.shield.as_ref().filter(|_| m.guards() && angle_gap(a + std::f32::consts::PI, m.face) < crate::tuning::shields::FRONT)
-                .map_or_else(|| m.body.mostly(m.figure()), |h| h.body.mostly(Figure::Shield));
-            let surface = posed.unwrap_or_else(|| V(m.x - a.cosine() * m.girth(), m.y - a.sine() * m.girth(), at.2));
-            mark(&mut landed, surface - V(0., 0., m.z), of, heavy, speed);
+            (back, recoil) = (own, a);
+            let z = m.pose_root(&self.floor, 1.).2;
+            let shield = contact.and_then(|h| h.shield);
+            let (id, at) = (m.id, contact.map_or_else(|| V(m.x, m.y, m.z + m.h + self.boot_high((m.x - x).hypotenuse(m.y - y))), |h| h.at));
+            let (surface, of) = contact.map_or_else(|| (V(m.x - a.cosine() * m.girth(), m.y - a.sine() * m.girth(), at.2), m.body.mostly(m.figure())), |h| (h.at, h.stuff));
+            let met = mark(&mut landed, surface - V(0., 0., if contact.is_some() { z } else { m.z }), of, heavy, speed);
             self.flies_off(of, crate::flakes::colour(of), CHIPS, (landed.x, landed.y, landed.h), None, 2.2, 1.6);
             self.off(crate::flakes::Flakes { of, rgb: crate::flakes::colour(of), lost: CHIPS, speed: 0.9, up: 0.5, how: crate::flakes::How::Raised }, (landed.x, landed.y, landed.h), None);
-            let cut = if harm > 0 { self.punches(a, m.z) } else { Cut::None };
+            let cut = if harm > 0 { contact.map_or_else(|| self.punches(a, m.z), |h| h.cut(z)) } else { Cut::None };
             if self.player.weapon == crate::Weapon::Greatsword { self.player.gear.crossguard(); }
             self.player.arms.counter = self.time + crate::tuning::arms::RECOVER + WINDUP;
-            let first = self.events.len();
-            self.sends_off(m, harm, a, its, cut);
-            if harm == 0 && let Some(hit) = self.events[first..].iter_mut().find(|e| e.kind == Ev::Hit) {
+            if let Some(h) = contact && let Some((grain, _)) = shield && !self.floor.courtyard_ward(m.x, m.y) {
+                self.shield_kicked(m, grain, harm, cut, surface - V(0., 0., z), h.way, lit);
+            }
+            let (body_harm, body_cut) = if shield.is_some() { (0, Cut::None) } else { (harm, cut) };
+            let push_at = shield.map_or(at, |(_, grip)| grip);
+            let local = contact.map(|_| push_at - V(0., 0., z));
+            let (first, slips) = (self.events.len(), m.slips);
+            self.wound_boot(m, body_harm, a, carries(its).larger(0.05), body_cut, (met, local));
+            self.flung_after_wound(m, a, its, body_cut, slips, local);
+            if body_harm == 0 && let Some(hit) = self.events[first..].iter_mut().find(|e| e.kind == Ev::Hit) {
                 hit.cells |= Met::HEARD_AS_KICK;
             }
-            // What did no harm lights nobody up.
-            if harm == 0 { m.hurt_until = self.time; }
-            self.cold_touch(m);
-            if harm > 0 { self.stamp_wets(m); }
+            if body_harm == 0 { m.hurt_until = self.time; }
+            if shield.is_none() {
+                self.cold_touch(m);
+                if harm > 0 { self.stamp_wets(m); }
+                if lit { self.kindle(m, 0.9); }
+            }
             if !parts(m.kind) { self.rang(m.figure()); }
-            if lit { self.kindle(m, 0.9); }
             mobs.append(&mut self.mobs);
             self.mobs = mobs;
-            // It bends where the boot is, and not where its middle is.
-            self.body_pushed(id, at, V(a.cosine(), a.sine(), 0.) * (heavy.smaller(1e6) * its * BENDS));
+            // The boards send the impulse through the hand that bore them.
+            self.body_pushed(id, push_at, V(a.cosine(), a.sine(), 0.) * (heavy.smaller(1e6) * its * BENDS));
         }
         if let Meets::Thing(i) = meets {
             let t = &self.floor.things[i];
@@ -237,7 +237,7 @@ impl World {
             let a = (t.y - y).arctangent2(t.x - x);
             let d = (t.x - x).hypotenuse(t.y - y);
             mark(&mut landed, V(t.x, t.y, self.boot_high(d)), of, self.thing_weighs(i), self.boot_speed(a));
-            (any, back) = (true, self.kick_thing(i, harm, lit));
+            (any, back, recoil) = (true, self.kick_thing(i, harm, lit), a);
         }
         if !any {
             let loose = self.kick_dead().or_else(|| self.shard_kicked(REACH.smaller(1.4)));
@@ -271,7 +271,7 @@ impl World {
         if self.floor.tile(to.0, to.1).open() { self.heaps_flung(to.0, to.1, SCUFFS.0, SCUFFS.1, SCUFFS.2, Some(face)); self.snow_flung(to.0, to.1, SCUFFS.0, SCUFFS.1, SCUFFS.2); }
         self.sim.fist = false;
         self.stamp_wears(any, REACH);
-        self.thrown_back(face, back);
+        self.thrown_back(recoil, back);
     }
     /// What stands nearest, a flame or anything else.
     fn kick_stands(&self) -> Option<usize> {
@@ -353,6 +353,11 @@ impl World {
         if self.floor.courtyard_ward(m.x, m.y) { return; }
         let slips = m.slips;
         self.wound(m, harm, a, carries(speed).larger(0.05), cut);
+        self.flung_after_wound(m, a, speed, cut, slips, None);
+    }
+
+    fn flung_after_wound(&mut self, m: &mut Mob, a: f32, speed: f32, cut: Cut, slips: (f32, f32), at: Option<V>) {
+        if self.floor.courtyard_ward(m.x, m.y) { return; }
         if m.mode == Mode::Dead || speed <= crate::tuning::tumble::BACKS && m.flung == (0., 0.) { return; }
         // Someone off their feet cannot finish the blow they were winding up.
         if speed > crate::tuning::tumble::BACKS && m.grounded() && !m.rooted() {
@@ -360,7 +365,7 @@ impl World {
             if m.mode == Mode::Stagger { m.timer = m.timer.larger(feet); }
             else {
                 m.reel(feet);
-                self.gives_way(m, a, carries(speed), true, cut);
+                self.reels_from(m, a, carries(speed), true, cut, at);
             }
         }
         m.slips = slips;

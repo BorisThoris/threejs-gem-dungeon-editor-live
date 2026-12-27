@@ -636,10 +636,6 @@ impl World {
 
     /// A blow that does not end it, from the direction `angle`: it is pushed where it was met, and its strength leaves it for as
     /// long as it reels. `push` as in `wound`.
-    pub(crate) fn gives_way(&mut self, m: &mut Mob, angle: f32, push: f32, shoved: bool, cut: crate::ether::Cut) {
-        self.reels_from(m, angle, push, shoved, cut, None);
-    }
-
     /// A creature gives where another creature met it, at that point in the room.
     pub(crate) fn gives_way_at(&mut self, m: &mut Mob, angle: f32, push: f32, at: V) {
         let base = if self.floor.tall { m.z } else { self.floor.ground_at(m.x, m.y) };
@@ -653,7 +649,7 @@ impl World {
         }
     }
 
-    fn reels_from(&mut self, m: &mut Mob, angle: f32, push: f32, shoved: bool, cut: crate::ether::Cut, contact: Option<V>) {
+    pub(crate) fn reels_from(&mut self, m: &mut Mob, angle: f32, push: f32, shoved: bool, cut: crate::ether::Cut, contact: Option<V>) {
         if m.mode != Mode::Stagger || !parts(m.kind) || m.rooted() || m.flies() || m.kind == MobKind::Crown || push <= 0. { return; }
         let f = m.figure();
         if m.body.skin.is_empty() { m.body = Body::of(f, true, m.body.rev); }

@@ -58,8 +58,9 @@ pub mod kick {
     pub const FINDS_FEET_MAX: f32 = 0.66;
     /// How far under the line of sight it lands, and no higher than this over the ground.
     pub const DROPS: f32 = 0.3;
+    pub const LOWEST: f32 = 0.1;
     pub const HIGHEST: f32 = 1.3;
-    /// Half the height covered by the boot as it comes through, in tiles.
+    /// Radius of the boot's contact envelope, in tiles.
     pub const SOLE: f32 = 0.18;
     /// How much of what it sends somebody with bends them where it landed.
     pub const BENDS: f32 = 0.35;

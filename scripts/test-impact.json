@@ -55,6 +55,10 @@
     "paths": ["crates/core/src/current_motion.rs", "crates/core/src/crowd_current.rs", "crates/core/src/mob_slide.rs", "crates/core/src/runes.rs", "crates/core/tests/runes.rs"],
     "checks": ["runes/a_planted_thrust_pushes_a_peer_until_the_wall_takes_its_weight", "runes/a_planted_thrust_stops_at_the_stoats_nose"]
   },
+  "kick-shield": {
+    "paths": ["crates/core/src/kick_pose.rs", "crates/core/src/kick.rs", "crates/core/src/shields.rs", "crates/core/tests/shields.rs"],
+    "checks": ["shields/a_kick_drives_it_aside", "shields/a_kick_below_the_shield_leaves_it_raised", "shields/a_level_kick_can_pass_through_an_opening_in_a_raised_shield", "shields/a_hard_kick_damages_the_surface_it_reaches"]
+  },
   "creature-knockback": {
     "paths": ["crates/core/src/kick.rs", "crates/core/src/flight_clock.rs", "crates/core/src/current_motion.rs", "crates/core/src/crowd_current.rs", "crates/core/src/mob_slide.rs", "crates/core/tests/kick.rs"],
     "checks": ["kick/a_thrown_stoat_meets_the_wall_at_its_nose", "kick/a_thrown_stoat_keeps_sliding_along_the_wall_it_grazes", "kick/a_stoat_hitting_stone_does_not_push_the_barrel_beside_it", "kick/a_thrown_rat_hits_the_rat_in_front_of_the_wall_first", "kick/a_wall_hurts_whoever_is_kicked_against_it", "kick/a_thrown_rat_can_pass_under_a_guard", "kick/a_rat_struck_midstep_moves_only_for_the_time_left", "kick/two_thrown_rats_meet_between_their_starting_places"]

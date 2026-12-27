@@ -157,10 +157,12 @@ impl Mob {
         } else { self.girth() }
     }
 
-    pub(crate) fn contact_slots(&self) -> impl Iterator<Item = &Slot> {
+    pub(crate) fn contact_slots(&self) -> impl Iterator<Item = &Slot> { self.contact_grains().map(|(_, slot)| slot) }
+
+    pub(crate) fn contact_grains(&self) -> impl Iterator<Item = (usize, &Slot)> {
         let posed = self.posed_contact();
-        plan(self.figure()).slots.iter().enumerate().filter_map(move |(i, s)|
-            (self.body.skin.get(i).is_none_or(|k| k.held) && s.zone != Zone::Held && (s.zone != Zone::Loose || posed && s.worn)).then_some(s))
+        plan(self.figure()).slots.iter().enumerate().filter(move |&(i, s)|
+            self.body.skin.get(i).is_none_or(|k| k.held) && s.zone != Zone::Held && (s.zone != Zone::Loose || posed && s.worn))
     }
 }
 
