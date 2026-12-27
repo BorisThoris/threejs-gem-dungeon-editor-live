@@ -244,7 +244,11 @@ impl World {
 
     pub(crate) fn grain_wall(&self, x: i32, y: i32) -> bool {
         self.floor.inside(x, y) && (self.building.weak_at(x, y).is_some() && !self.floor.is_land()
-            || self.floor.built_in(x, y).is_some() && self.wall_gives(x, y))
+            || self.floor.built_in(x, y).is_some() && self.wall_gives(x, y)
+            || self.floor.foothill_face(x, y).is_some_and(|(out, ..)| {
+                let (a, b) = (x as f32 + 0.5 + out.0 as f32, y as f32 + 0.5 + out.1 as f32);
+                !self.watery(a, b) && self.pools.at(a, b).is_none_or(|(of, _)| gem_matter::bank::rests(of).is_some())
+            }))
     }
 
     #[allow(clippy::too_many_arguments)]
@@ -303,7 +307,8 @@ impl World {
         // How deep it goes is for what the wall is made of; what the blow itself meets is the grain there, and that may be mortar.
         let met = self.floor.shows_at(hx, hy, self.floor.ground_at(hx, hy) + h, SIDES[m.side as usize]);
         let i = (m.y * self.floor.w + m.x) as usize;
-        let of = if self.floor.rock_wall(i) { met } else { self.floor.walls.at(m.x, m.y).map_or_else(|| self.floor.faced(i), |w| w.of) };
+        let of = if self.floor.rock_wall(i) || self.floor.foothill_face(m.x, m.y).is_some() { met }
+            else { self.floor.walls.at(m.x, m.y).map_or_else(|| self.floor.faced(i), |w| w.of) };
         let mut goes = self.digs_into(of);
         let cracked = self.building.weak_at(m.x, m.y).is_some() || self.yard_grain_wall(m.x, m.y);
         if cracked { goes = goes.larger(1.); }
@@ -517,6 +522,62 @@ fn a_cracked_wall_loses_grains_before_it_loses_a_block() {
     let back = World::save_unpack(&w.save_pack()).0.expect("the edited grains save");
     assert!(back.floor.stands_at(at).is_none());
     assert_eq!(back.floor.stands_at(near).unwrap().0.id, neighbour.id);
+}
+
+#[test]
+fn a_pick_chips_a_generated_foothill_cave_and_keeps_the_cliff_cap() {
+    use gem_matter::{GRAIN, breaks::Breaks};
+    let (mut w, x, y, out, stair) = [crate::land::LAND, 5, 13, 34, 89].into_iter().find_map(|seed| {
+        let w = World::above_with(seed, crate::Delver::ALL[0], 7);
+        let f = &w.floor;
+        let stair = f.things.iter().find(|t| t.kind == ThingKind::Stairs && t.n == 1)?;
+        let approach = f.steps(f.start);
+        let from_stair = f.steps((stair.x, stair.y));
+        let stair = f.idx(stair.x, stair.y);
+        let found = (1..f.h - 1).find_map(|y| (1..f.w - 1).find_map(|x| {
+            let (out, _, _) = f.foothill_face(x, y)?;
+            let front = ((y + out.1) * f.w + x + out.0) as usize;
+            if approach[front] == u16::MAX || from_stair[front] == u16::MAX || !w.grain_wall(x, y) { return None; }
+            let at = (x as f32 + 0.5 + out.0 as f32, y as f32 + 0.5 + out.1 as f32);
+            let z = f.ground_at(at.0, at.1) + EYE_H - 0.1;
+            let of = f.rock_at(x as f32 + 0.5 + out.0 as f32 * 0.45, y as f32 + 0.5 + out.1 as f32 * 0.45, z);
+            matches!(of.breaks(), Breaks::Blocks | Breaks::Shatters).then_some((x, y, out))
+        }))?;
+        Some((w, found.0, found.1, found.2, stair))
+    }).expect("a dry, reachable gallery cut into brittle rock");
+    let (a, b) = (x as f32 + 0.5, y as f32 + 0.5);
+    let at = (a + out.0 as f32, b + out.1 as f32);
+    let tile = w.floor.idx(a, b);
+    let front = w.floor.idx(at.0, at.1);
+    let original = w.floor.clone();
+    assert!(original.built_in(x, y).is_none());
+    w.sets_down(at.0, at.1);
+    w.lab_pick();
+    let input = crate::Input { aim: Some((-out.1 as f32).arctangent2(-out.0 as f32)), ..Default::default() };
+    let cut = |w: &World| w.floor.walls.removed_grains().find(|g| g[0].div_euclid(crate::bond::TILE) == x
+        && g[1].div_euclid(crate::bond::TILE) == y).map(|g| g.map(|v| (v as f32 + 0.5) * GRAIN));
+    for _ in 0..8 {
+        if cut(&w).is_some() { break; }
+        w.step(&crate::Input { attack: true, ..input });
+        for _ in 0..60 { w.step(&input); }
+    }
+
+    let missing = cut(&w).expect("a swing of the pick removed a physical grain");
+    assert!(original.stands_at(missing).is_some());
+    let backing = [a, b, missing[2]];
+    let cover = [a, b, original.ceil[front] + 0.5];
+    let check = |w: &World| {
+        assert!(w.floor.stands_at(missing).is_none());
+        assert!(w.floor.stands_at(backing).is_some());
+        assert!(w.floor.stands_at(cover).is_some());
+        assert_eq!((w.floor.ceil[tile], w.floor.ceil[front], w.floor.over[front]),
+            (original.ceil[tile], original.ceil[front], original.over[front]));
+        assert_eq!(w.floor.tiles[tile], Tile::Wall);
+        assert!(w.floor.steps(at)[stair] < u16::MAX);
+    };
+    check(&w);
+    let back = World::resume(&w.save_exact()).expect("exact save keeps a foothill cave cut");
+    check(&back);
 }
 
 #[test]

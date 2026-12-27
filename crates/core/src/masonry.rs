@@ -755,6 +755,20 @@ impl World {
     }
     /// Remove the grains reached by the hit, starting at the first one still along that line.
     pub(crate) fn wall_grains(&mut self, x: i32, y: i32, chip: crate::building::Chip) -> [u32; Stuff::ALL.len()] {
+        let side = SIDES[chip.side as usize];
+        let foothill = self.floor.foothill_face(x, y);
+        if let Some((out, lo, hi)) = foothill {
+            if side != out { return [0; Stuff::ALL.len()]; }
+            let tile = (y * self.floor.w + x) as usize;
+            if let Some(plot) = self.floor.walls.plots.get_mut(tile) {
+                if plot.is == Is::Rock {
+                    *plot = Plot { is: Is::Wall, way: ROCK + (x + y).rem_euclid(2) as u8,
+                        lo: (lo / GRAIN).floor() as i16, hi: (hi / GRAIN).ceil() as i16 };
+                    self.floor.walls.found = false;
+                    self.floor.walls.laid.clear();
+                }
+            }
+        }
         let n = self.wall_laid(x, y);
         let (k, on) = axis(chip.side as usize);
         let (along, tile) = (1 - k, [x, y]);
@@ -765,13 +779,14 @@ impl World {
         let parts = self.wall_into(n);
         let depth = |d| if on { edge - d } else { edge + d };
         let mut out = [0; Stuff::ALL.len()];
-        let Some(face) = (0..TILE).find(|&d| { at[k] = depth(d); Self::grain_of(&self.floor.walls, &parts, at).is_some() }) else { return out };
+        // A surface dent leaves a continuous band of native rock behind it.
+        let depth_limit = if foothill.is_some() { TILE / 3 } else { TILE };
+        let Some(face) = (0..depth_limit).find(|&d| { at[k] = depth(d); Self::grain_of(&self.floor.walls, &parts, at).is_some() }) else { return out };
         at[k] = depth(face);
         let radius = (chip.r / GRAIN).ceil() as i32;
         let mut cut_tiles = Vec::new();
         let mut per_stone = std::collections::BTreeMap::<_, (u32, u8)>::new();
         let (start, end) = (at[along] - radius, at[along] + radius);
-        let side = SIDES[chip.side as usize];
         for t in start.div_euclid(TILE)..=end.div_euclid(TILE) {
             let mut here = tile;
             here[along] = t;
@@ -780,7 +795,8 @@ impl World {
             let parts = if here == tile { &parts } else {
                 let f = &self.floor;
                 let (a, b) = (x + side.0, y + side.1);
-                if !self.grain_wall(x, y) || !f.inside(a, b) || !f.tiles[(b * f.w + a) as usize].open() { continue; }
+                if foothill.is_some() || f.foothill_face(x, y).is_some()
+                    || !self.grain_wall(x, y) || !f.inside(a, b) || !f.tiles[(b * f.w + a) as usize].open() { continue; }
                 let n = self.wall_laid(x, y);
                 nearby = self.wall_into(n);
                 &nearby
@@ -790,7 +806,7 @@ impl World {
             let mut removed = vec![];
             for z in at[2] - radius..=at[2] + radius {
                 for a in start.larger(t * TILE)..=end.smaller((t + 1) * TILE - 1) {
-                    for d in face..=(face + radius).smaller(TILE - 1) {
+                    for d in face..=(face + radius).smaller(depth_limit - 1) {
                         let mut g = at;
                         (g[k], g[along], g[2]) = (depth(d), a, z);
                         let square = (d - face).pow(2) + (a - at[along]).pow(2) + (z - at[2]).pow(2);
@@ -800,9 +816,11 @@ impl World {
                                 let [x, y, z] = g.map(|i| (i as f32 + 0.5) * GRAIN);
                                 m.bitten((x, y, z))
                             }) { out[of as usize] += 1; }
-                            let (lost, faces) = per_stone.entry((n, k)).or_default();
-                            *lost += 1;
-                            *faces |= walls.of[n].blocks[k].cut_faces(g);
+                            if foothill.is_none() {
+                                let (lost, faces) = per_stone.entry((n, k)).or_default();
+                                *lost += 1;
+                                *faces |= walls.of[n].blocks[k].cut_faces(g);
+                            }
                             removed.push(g);
                         }
                     }
@@ -811,6 +829,7 @@ impl World {
             if !removed.is_empty() { cut_tiles.push((x, y)); }
             self.wall_keeps_cuts(x, y, removed);
         }
+        if foothill.is_some() && !cut_tiles.is_empty() { self.floor.walls.rev += 1; }
         self.wall_loses_grains(per_stone);
         for (x, y) in cut_tiles { if let Some(n) = self.floor.walls.nth(x, y) { self.wall_cut_space(n); } }
         out

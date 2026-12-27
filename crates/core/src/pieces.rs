@@ -324,8 +324,12 @@ impl Floor {
         let from = [a, b, c].map(|v| v as f32 / CELLS as f32);
         let to = [a, b, c].map(|v| (v + 1) as f32 / CELLS as f32);
         let cube = |layer: u32, lo: f32, hi: f32| {
-            let kind = if self.is_land() && i.is_some_and(|i| self.soil.get(i).is_some_and(|s| !matches!(s, crate::land::Soil::Rock | crate::land::Soil::Built))) { Kind::Earth } else { Kind::Rock };
-            let of = self.rock_at(p[0], p[1], p[2]);
+            let backing = layer == BELOW && i.is_some_and(|i| self.yard_backing(i));
+            let of = if backing { self.yard_material(p[0], p[1], p[2]) } else { self.rock_at(p[0], p[1], p[2]) };
+            let earth = if backing { of == Stuff::Earth } else {
+                self.is_land() && i.is_some_and(|i| self.soil.get(i).is_some_and(|s| !matches!(s, crate::land::Soil::Rock | crate::land::Soil::Built)))
+            };
+            let kind = if earth { Kind::Earth } else { Kind::Rock };
             Some(piece(Id::new(a, b, layer, c as u32 & 0xf_ffff), kind, of, [from[0], from[1], from[2].larger(lo)], [to[0], to[1], to[2].smaller(hi)]))
         };
         let Some(i) = i else { return if self.is_land() { None } else { cube(OUTSIDE, f32::MIN, f32::MAX) } };

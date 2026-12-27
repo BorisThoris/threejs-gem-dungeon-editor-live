@@ -209,20 +209,36 @@ impl<'a> Lay<'a> {
     /// sliver there.
     fn flags(&self, lift: i32, i: i32, x: i32, ys: (i32, i32)) -> Vec<(i32, i32)> {
         let pitch = Self::pitch(self.row(lift, i).1).0;
-        let edge = |b: i32| (ys.0..=ys.1).any(|y| self.level([b - 1, y]) != self.level([b, y]));
+        let edge = |b: i32| (ys.0..=ys.1).any(|y| self.flag_level([b - 1, y]) != self.flag_level([b, y]));
         let laid = |at: i32| { let b = (at + TILE / 2).div_euclid(TILE); if (at - b * TILE).abs() < SLIVER && edge(b) { b * TILE } else { at } };
         let mut all: Vec<i32> = (((x - 2) * TILE).div_euclid(pitch)..=((x + 3) * TILE).div_euclid(pitch)).map(|k| laid(self.joint(lift, i, k))).collect();
         all.dedup();
         all.windows(2).filter(|p| p[1] > x * TILE && p[0] < (x + 1) * TILE).map(|p| (p[0], p[1])).collect()
     }
+    /// The original courses still define the size of flags beside a cut.
+    fn flag_level(&self, t: [i32; 2]) -> Option<i32> {
+        let [x, y] = self.turn(t);
+        if self.room == Some(crate::land::Spot::Yard as usize) && self.f.is_country() && self.f.inside(x, y) {
+            let i = (y * self.f.w + x) as usize;
+            if self.f.yard_backing(i) || self.f.yard_surface(i) && self.f.floor_hole(i) {
+                return Some((crate::land::YARD_H * 96.).round() as i32 * 256);
+            }
+        }
+        self.level(t)
+    }
+
     /// What of a stone lies on this tile's level: all of it that is not cut off by a wall or a kerb. If that is not square, each row of tiles has its own piece.
     pub(crate) fn cut(&self, from: [i32; 2], to: [i32; 2], t: [i32; 2]) -> Option<([i32; 2], [i32; 2])> {
-        let own = self.level(t)?;
+        self.cut_at_level(from, to, t, |q| self.level(q))
+    }
+
+    fn cut_at_level(&self, from: [i32; 2], to: [i32; 2], t: [i32; 2], level: impl Fn([i32; 2]) -> Option<i32>) -> Option<([i32; 2], [i32; 2])> {
+        let own = level(t)?;
         let (x0, x1, y0, y1) = (from[0].div_euclid(TILE), (to[0] - 1).div_euclid(TILE), from[1].div_euclid(TILE), (to[1] - 1).div_euclid(TILE));
         let run = |y: i32| -> Option<(i32, i32)> {
-            (self.level([t[0], y]) == Some(own)).then(|| {
-                let a = (x0..=t[0]).rev().take_while(|x| self.level([*x, y]) == Some(own)).last().unwrap_or(t[0]);
-                let b = (t[0]..=x1).take_while(|x| self.level([*x, y]) == Some(own)).last().unwrap_or(t[0]);
+            (level([t[0], y]) == Some(own)).then(|| {
+                let a = (x0..=t[0]).rev().take_while(|x| level([*x, y]) == Some(own)).last().unwrap_or(t[0]);
+                let b = (t[0]..=x1).take_while(|x| level([*x, y]) == Some(own)).last().unwrap_or(t[0]);
                 (a, b)
             })
         };
@@ -312,7 +328,13 @@ impl<'a> Lay<'a> {
             if v + broad <= t[1] * TILE || v >= (t[1] + 1) * TILE { continue; }
             for (a, b) in self.flags(lift, i, t[0], (v.div_euclid(TILE), (v + broad - 1).div_euclid(TILE))) {
                 let Some(cut) = self.cut([a, v], [b, v + broad], t) else { continue };
-                all.push(self.bed(cut, Self::lies, THICK.0 + within(hash(a, v, 7, self.salt), THICK.1 - THICK.0 + 1), Stuff::Stone, Cut::Flat));
+                let original = if self.f.is_country() && self.room == Some(crate::land::Spot::Yard as usize) {
+                    self.cut_at_level([a, v], [b, v + broad], t, |q| self.flag_level(q)).unwrap_or(cut)
+                } else { cut };
+                let mut bed = self.bed(original, Self::lies, THICK.0 + within(hash(a, v, 7, self.salt), THICK.1 - THICK.0 + 1), Stuff::Stone, Cut::Flat);
+                let (from, to) = (self.turn(cut.0), self.turn(cut.1));
+                (bed.from, bed.to, bed.id) = (from, to, (from[1] as u32) << 15 | from[0] as u32);
+                all.push(bed);
             }
         }
         all
@@ -649,17 +671,14 @@ fn broken(b: &Bed, u: i32, v: i32) -> Option<i32> {
 impl Floor {
     /// Exposed flagstone in the courtyard, away from things that stand on it.
     pub(crate) fn yard_paving(&self, tile: usize) -> bool {
-        self.is_country()
-            && self.room_at[tile] == crate::land::Spot::Yard as i16
+        self.yard_surface(tile)
             && self.soil[tile] == crate::land::Soil::Built
-            && self.tiles[tile] == Tile::Floor
-            && self.ceil[tile] >= crate::land::SKY
             && self.flags[tile] & crate::map::SOLID == 0
             && self.door_at[tile] < 0
             && self.steps_in(tile).is_none()
             && self.deck_over(tile).is_none()
             && self.lining_at(tile).is_none()
-            && !self.floor_holes.contains(&tile)
+            && !self.floor_hole(tile)
             && !self.things.iter().any(|t| !t.gone && self.idx(t.x, t.y) == tile)
     }
 
@@ -767,8 +786,10 @@ impl crate::World {
         let Some(lay) = f.laid(x, y, roof) else { return removed };
         let beds = lay.beds(x, y);
         let visible = page(&lay, &beds, x, y, &|_| 0);
+        let yard = !roof && f.yard_paving(i);
         if visible.is_empty() { return removed; }
         let mut cuts = f.walls.paving_cut(i, roof).to_vec();
+        let worn = !cuts.is_empty();
         for u in 0..TILE { for v in 0..TILE {
             let Some((id, of)) = visible[(v * TILE + u) as usize].of else { continue };
             let (a, b) = (x * TILE + u, y * TILE + v);
@@ -778,6 +799,7 @@ impl crate::World {
             let cut = if settles { cut } else if gem_matter::bank::fibrous(of) { cut.smaller(*splinters) } else { 0 };
             if cut == 0 { continue; }
             let Some(bed) = beds.iter().find(|k| k.id == id && !k.beam && k.cut == Cut::Flat) else { continue };
+            if yard && bed.of != of { continue; }
             let most = CHIP_DEPTH.smaller(bed.thick - 1);
             if most <= 0 { continue; }
             let cut = match cuts.binary_search_by_key(&(a, b), |&[x, y, _]| (x, y)) {
@@ -788,7 +810,22 @@ impl crate::World {
             removed[of as usize] += cut;
         } }
         if removed.iter().any(|&n| n > 0) {
-            self.floor.walls.paving_keeps(i, roof, cuts);
+            let broken = if yard && worn {
+                failed_yard_flags((x, y), &beds, &visible, &cuts)
+            } else { None };
+            if let Some((total, left)) = broken {
+                // A tile's backing is levelled by clearing the broken flags. The drop is the
+                // volume cleared over this one square tile, including the grains already chipped away.
+                let top = self.floor.bed(i);
+                self.floor.walls.paving_forget(i, false);
+                self.floor.sink(i, total as f32 * gem_matter::GRAIN.raised(3));
+                self.floor.soil[i] = crate::land::Soil::Path;
+                self.surface_lowered((x, y), top, self.floor.bed(i));
+                self.sim.dirty = true;
+                for (n, spare) in removed.iter_mut().zip(left) { *n += spare; }
+            } else {
+                self.floor.walls.paving_keeps(i, roof, cuts);
+            }
             if !roof { self.flow_wake_paving(x, y); }
         }
         removed
@@ -819,6 +856,34 @@ impl crate::World {
         }
     }
 }
+/// A paving field can come loose once its deepest cuts are spread through the flags.
+fn failed_yard_flags((x, y): (i32, i32), beds: &[Bed], visible: &[Grain], cuts: &[[i32; 3]]) -> Option<(i32, [i32; Stuff::ALL.len()])> {
+    let (a, b) = (x * TILE, y * TILE);
+    let mut total = 0;
+    let mut left = [0; Stuff::ALL.len()];
+    let (mut exposed, mut deep) = (0, 0);
+    for bed in beds.iter().filter(|bed| !bed.beam && bed.cut == Cut::Flat && bed.still != Still::Gone) {
+        let (mut on, mut hit) = (0, 0);
+        for u in bed.from[0].larger(a)..bed.to[0].smaller(a + TILE) {
+            for v in bed.from[1].larger(b)..bed.to[1].smaller(b + TILE) {
+                let own = visible[((v - b) * TILE + u - a) as usize].of == Some((bed.id, bed.of));
+                let depth = if own { Floor::paving_depth(cuts, u, v) } else { 0 };
+                total += bed.thick;
+                left[bed.of as usize] += (bed.thick - depth).max(0);
+                if own {
+                    on += 1;
+                    hit += (depth > 0 && depth == CHIP_DEPTH.smaller(bed.thick - 1)) as i32;
+                }
+            }
+        }
+        // Every flag that we can see must be loosened over its own face before it comes up.
+        if hit * 2 < on { return None; }
+        exposed += on;
+        deep += hit;
+    }
+    (exposed > 0 && deep * 3 >= exposed * 2).then_some((total, left))
+}
+
 /// One that hangs loose: it has gone from what lies beside it on every side, the mortar is out, and it hangs lower by as much.
 fn parted(g: Grain, b: &Bed, u: i32, v: i32, wide: i32) -> Grain {
     if wide == 0 { return g; }
@@ -848,6 +913,85 @@ fn page(lay: &Lay, all: &[Bed], x: i32, y: i32, wide: &dyn Fn(&Bed) -> i32) -> V
         g.high = g.high.saturating_sub((deep * PART) as i8);
     }
     out
+}
+
+#[test]
+fn courtyard_flags_release_their_remaining_grains_after_repeated_cuts() {
+    use crate::{Delver, World};
+    use gem_matter::GRAIN;
+
+    let mut w = World::above(7, Delver::ALL[0]);
+    let (a, b, wide, high) = crate::land::YARD;
+    let (x, y, tile) = (b + 2..b + high - 2).flat_map(|y| (a + 2..a + wide - 2).map(move |x| (x, y))).find_map(|(x, y)| {
+        let f = &w.floor;
+        let tile = (y * f.w + x) as usize;
+        if !f.yard_paving(tile) || !f.yard_paving(tile - 1) || f.heaps.on(tile) { return None; }
+        let visible = f.flags_seen(x, y);
+        let stone = |cols: std::ops::Range<i32>| visible.iter().enumerate().any(|(i, g)|
+            cols.contains(&(i as i32 % TILE)) && g.of.is_some_and(|(_, of)| of == Stuff::Stone));
+        (!visible.is_empty() && stone(0..TILE / 3) && stone(TILE * 2 / 3..TILE)).then_some((x, y, tile))
+    }).expect("a stretch of generated courtyard pavement with more than one striking position");
+    let volume = |f: &Floor, x: i32, y: i32| {
+        let overlap = |lo: i32, hi: i32, p: i32| (hi.smaller((p + 1) * TILE) - lo.larger(p * TILE)).max(0);
+        f.flags(x, y).into_iter().filter(|b| b.still != Still::Gone && !b.beam).map(|b| {
+            assert_eq!(b.of, Stuff::Stone);
+            b.thick * overlap(b.from[0], b.to[0], x) * overlap(b.from[1], b.to[1], y)
+        }).sum::<i32>()
+    };
+    let flag = volume(&w.floor, x, y);
+    let next = volume(&w.floor, x - 1, y);
+    assert!(flag > 0 && next > 0);
+    let top = w.floor.bed(tile);
+    let holes = w.links().holes.len();
+    let spot = (x as f32 + 0.5, y as f32 + 0.5);
+    let cut = |w: &mut World, lo, hi| {
+        let mut splinters = 0;
+        w.cut_paving((x, y), false, |u, _, of| {
+            if (lo..hi).contains(&(u - x * TILE)) && of == Stuff::Stone { CHIP_DEPTH } else { 0 }
+        }, &mut splinters)[Stuff::Stone as usize]
+    };
+    let mut removed = cut(&mut w, 0, TILE / 3);
+    assert!(removed > 0 && removed < flag);
+    assert_eq!(w.floor.bed(tile), top, "the first strike leaves the flags in place");
+    let mut w = World::resume(&w.save_exact()).expect("the scarred courtyard loads");
+    for _ in 0..3 {
+        for u in [TILE / 3, 2 * TILE / 3, 0] {
+            removed += cut(&mut w, u, u + TILE / 3);
+        }
+        if w.floor.yard_backing(tile) { break; }
+    }
+    assert!(w.floor.yard_backing(tile), "deep damage over the flags exposes the backing");
+    assert_eq!(removed, flag, "only the remaining flag grains are released at failure");
+    assert!((top - w.floor.bed(tile) - flag as f32 * GRAIN.raised(3)).abs() < 1e-5);
+    assert_eq!(w.floor.ground_at(spot.0, spot.1), w.floor.bed(tile), "the neighboring flags do not fill in the cut");
+    assert_eq!(volume(&w.floor, x - 1, y), next, "the neighboring flag keeps its volume");
+    assert!(w.floor.walls.paving_cut(tile, false).is_empty());
+    assert_eq!(w.links().holes.len(), holes, "clearing flags does not open a shaft");
+    let restored = World::resume(&w.save_exact()).expect("the exposed backing loads");
+    assert_eq!(restored.floor.bed(tile), w.floor.bed(tile));
+    assert!(restored.floor.yard_backing(tile));
+    assert_eq!(restored.soil_bed(tile), w.soil_bed(tile));
+    assert!(restored.soil_bed(tile).is_some());
+    let check = |w: &World| {
+        let f = &w.floor;
+        let survey = crate::lie::Whole::new(w.seed, f);
+        let mut earth = false;
+        let mut rock = false;
+        for n in 1..=64 {
+            let z = (crate::lie::cell(f.bed(tile)) - n) as f32 / crate::tuning::lie::CELLS as f32 + 0.125;
+            if z >= f.bed(tile) { continue; }
+            let at = [spot.0, spot.1, z];
+            let piece = f.stands_at(at).expect("backing stays solid below the excavation").0;
+            let of = survey.ground_of(f.place, at).expect("the survey has the same backing").stuff();
+            assert_eq!(piece.of, of, "point and survey disagree at {at:?}");
+            assert_eq!(piece.of, f.yard_material(at[0], at[1], at[2]));
+            earth |= of == Stuff::Earth;
+            rock |= of != Stuff::Earth;
+        }
+        assert!(earth && rock, "both generated layers remain in the backing after the flags are gone");
+    };
+    check(&w);
+    check(&restored);
 }
 
 #[test]

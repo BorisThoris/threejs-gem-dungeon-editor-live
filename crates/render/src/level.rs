@@ -740,7 +740,7 @@ impl Level {
         const SIDES: [(i32, i32); 4] = [(-1, 0), (0, -1), (1, 0), (0, 1)];
         const ROUND_US: [(i32, i32); 8] = [(-1, 0), (1, 0), (0, -1), (0, 1), (-1, -1), (1, -1), (-1, 1), (1, 1)];
         for y in 0..f.h { for x in 0..f.w {
-            if sea(x, y) || solid(f, x, y) && bitten(x, y) { continue; }
+            if sea(x, y) || solid(f, x, y) && bitten(x, y) && !f.foothill_cut(x, y) { continue; }
             let (i, fx, fy, biome) = (id(x, y), x as f32, y as f32, self.biomes[id(x, y)]);
             // Which sorts of ground meet here, for their edges to run into each other: three bits for its own and each neighbour's.
             let own = soil(x, y) as u8;
@@ -779,7 +779,11 @@ impl Level {
                     let (a, b) = (x + dx, y + dy);
                     if sea(a, b) { continue; }
                     // The exposed blocks provide their own faces, including the edges of a hole.
-                    if bitten(a, b) { continue; }
+                    if bitten(a, b) {
+                        if !f.foothill_cut(a, b) { continue; }
+                        // Only the side of the lower air in the cave was cut. The hill above keeps its face.
+                        if k == 0 && hi < SKY && f.room_at[i] == gem_core::land::Spot::Cave as i16 { continue; }
+                    }
                     let at = [fx + (dx > 0) as u8 as f32, fy + (dy > 0) as u8 as f32];
                     // What is solid in the next tile: below its air, and between its two airs.
                     let there = air(a, b);

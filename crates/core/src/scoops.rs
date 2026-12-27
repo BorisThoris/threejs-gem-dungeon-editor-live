@@ -15,6 +15,10 @@ impl World {
     pub(crate) fn soil_bed(&self, at: usize) -> Option<Stuff> {
         let f = &self.floor;
         let soil = *f.soil.get(at)?;
+        if f.yard_backing(at) {
+            let (x, y) = (at as i32 % f.w, at as i32 / f.w);
+            return Some(f.yard_material(x as f32 + 0.5, y as f32 + 0.5, rock_step(f.bed(at)) + 0.5 / lie::CELLS as f32));
+        }
         if !f.slopes(at) || !f.is_land() && (self.depth != crate::tuning::FLOORS || soil != Soil::Rock) { return None; }
         Some(match soil {
             Soil::Rock => {
@@ -58,7 +62,7 @@ impl World {
         if cut < gem_matter::GRAIN / 4. && sill.is_some_and(|h| before - h < gem_matter::GRAIN / 4.) && self.surface_opens(at) {
             return None;
         }
-        let dug = if self.floor.soil[at] == Soil::Rock {
+        let dug = if self.floor.soil[at] == Soil::Rock || self.floor.yard_backing(at) {
             self.rock_spoil((x, y), before, before - cut, spare).map(|after| before - after)
         } else {
             self.cut_spoil(bed, cut, spare)
@@ -127,10 +131,13 @@ impl World {
     /// A deep cut can cross beds. Loose matter from a lower bed can leave only after the bed above has come out.
     fn rock_spoil(&mut self, (x, y): (i32, i32), before: f32, target: f32, spare: &[u32]) -> Result<f32, &'static str> {
         let mut top = before;
+        let (x, y) = (x as f32 + 0.5, y as f32 + 0.5);
+        let yard = self.floor.yard_backing(self.floor.idx(x, y));
         while top > target {
             let step = rock_step(top);
             let bottom = step.larger(target);
-            let bed = self.floor.rock_at(x as f32 + 0.5, y as f32 + 0.5, step + 0.5 / lie::CELLS as f32);
+            let z = step + 0.5 / lie::CELLS as f32;
+            let bed = if yard { self.floor.yard_material(x, y, z) } else { self.floor.rock_at(x, y, z) };
             let depth = top - bottom;
             match self.cut_spoil(bed, depth, spare) {
                 Ok(dug) if dug == depth => top = bottom,

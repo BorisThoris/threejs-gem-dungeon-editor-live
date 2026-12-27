@@ -52,6 +52,8 @@ pub const H: i32 = 96;
 /// The yard inside its walls: x, y, width, depth; and how high it lies.
 pub const YARD: (i32, i32, i32, i32) = (48, 44, 16, 13);
 pub const YARD_H: f32 = 3.;
+/// The original depth datum of the yard in the geology's sixty-fourths of a tile.
+pub(crate) const YARD_BACKING_TOP: i32 = (YARD_H * 64.) as i32;
 /// A cave that reaches the foot of the crag keeps this much rock over it.
 const CAVE_COVER: f32 = 1.4;
 /// And how high the old tower stands: nobody gets higher.
@@ -111,7 +113,24 @@ impl Floor {
     }
     /// Open ground that nobody has levelled: it runs from corner to corner. All else is as flat as its tile. Whoever wants a slope
     /// below ground says what the ground there is, as up here: a floor without `soil` has none.
-    pub fn slopes(&self, i: usize) -> bool { self.tiles[i] == Tile::Floor && self.soil.get(i).is_some_and(|s| *s != Soil::Built) }
+    pub fn slopes(&self, i: usize) -> bool { self.tiles[i] == Tile::Floor && self.soil.get(i).is_some_and(|s| *s != Soil::Built) && !self.yard_backing(i) }
+
+    /// The open courtyard as laid by the masons, including places since dug.
+    pub(crate) fn yard_surface(&self, i: usize) -> bool {
+        self.is_country() && self.room_at[i] == Spot::Yard as i16 && self.tiles[i] == Tile::Floor && self.ceil[i] >= SKY
+    }
+
+    /// A patch of the courtyard where the paving has come off.
+    pub(crate) fn yard_backing(&self, i: usize) -> bool {
+        self.yard_surface(i) && self.soil[i] == Soil::Path && self.ground[i] < YARD_H
+    }
+
+    /// Depth through the courtyard's original ground, even after the surface moves.
+    pub(crate) fn yard_material(&self, x: f32, y: f32, z: f32) -> Stuff {
+        let [a, b, c] = [x, y, z].map(|p| (p * CELLS as f32).floor() as i32);
+        let layers = self.layers.get_or_init(|| crate::layers::Layers::new(self.seed));
+        layers.under(a, b, c, YARD_BACKING_TOP, Soil::Built).map_or(Stuff::Earth, |l| l.stuff())
+    }
     /// How high the ground of tile `i` is at its corner `x`, `y`: with those of the four round it that can be walked to
     /// from it, and what is level has the say. Across an edge there is another height.
     fn meets(&self, i: usize, x: i32, y: i32) -> f32 {
@@ -409,6 +428,36 @@ impl Floor {
             let bare = if cut.floor(x, y).is_some() { edge || k > 0.4 } else { edge && k > 0.5 };
             if bare { self.soil[i] = Soil::Rock; }
         } }
+    }
+
+    /// The exposed side of a covered, dry cave wall with solid rock behind and beside it.
+    pub(crate) fn foothill_face(&self, x: i32, y: i32) -> Option<((i32, i32), f32, f32)> {
+        if !self.is_country() || !self.inside(x - 1, y - 1) || !self.inside(x + 1, y + 1) { return None; }
+        let i = (y * self.w + x) as usize;
+        let rock = |j| self.tiles[j] == Tile::Wall && self.soil[j] == Soil::Rock;
+        if !rock(i) { return None; }
+        let mut sides = crate::building::SIDES.into_iter().filter(|s| !rock(((y + s.1) * self.w + x + s.0) as usize));
+        let out = sides.next()?;
+        if sides.next().is_some() { return None; }
+        let (a, b) = (x + out.0, y + out.1);
+        let front = (b * self.w + a) as usize;
+        let roof = self.ceil[front];
+        if self.tiles[front] != Tile::Floor || self.room_at[front] != Spot::Cave as i16
+            || self.soil[front] != Soil::Rock || roof >= SKY || self.ceil[i] + 0.001 < roof + CAVE_COVER
+            || self.over[front] + 0.001 < roof + CAVE_COVER
+            || self.beside(front).any(|j| self.tiles[j] == Tile::Water)
+            || self.things.iter().any(|t| !t.gone && t.kind == ThingKind::Stairs
+                && (t.x - x as f32 - 0.5).hypotenuse(t.y - y as f32 - 0.5) < 2.)
+        { return None; }
+        let low = self.corners(a, b).into_iter().fold(f32::INFINITY, Alike::smaller);
+        Some((out, low, roof))
+    }
+
+    /// The physical rock band exposed by a chip, with the original cliff above and below it.
+    pub fn foothill_cut(&self, x: i32, y: i32) -> bool {
+        self.is_country() && self.inside(x, y) && self.soil[(y * self.w + x) as usize] == Soil::Rock
+            && self.walls.plots.get((y * self.w + x) as usize)
+                .is_some_and(|p| p.is == crate::bond::Is::Wall && (crate::bond::ROCK..=crate::bond::ROCK + 1).contains(&p.way))
     }
 
     /// Under the eastern crag, from the lake's shore to the other way down.

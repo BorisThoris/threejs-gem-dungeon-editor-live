@@ -12,6 +12,7 @@ use gem_core::tuning::paving::{DARK, JOINT};
 use gem_matter::{GRAIN, Stuff};
 use gem_matter::lay::{self, Laid, Lies, Of};
 use std::collections::{BTreeMap, HashMap, HashSet};
+use std::hash::{BuildHasher, BuildHasherDefault, DefaultHasher};
 
 /// With the kind in `meta[0]` of a slab: `pos[3]` says where on the page it is, see `Cell::code`.
 pub(crate) const PAGED: u8 = 128;
@@ -311,10 +312,8 @@ impl Pages {
         self.was_looks.clone_from(&self.looks);
         let opened: Vec<(i32, i32)> = self.parted.iter().chain(&self.was_parted).filter(|(i, _)| self.parted.get(i) != self.was_parted.get(i)).map(|(i, _)| (*i as i32 % f.w, *i as i32 / f.w)).collect();
         self.was_parted.clone_from(&self.parted);
-        let cuts: BTreeMap<_, _> = f.paving_cuts().map(|(i, roof, g)| {
-            let hash = g.iter().flatten().fold(0xcbf2_9ce4_8422_2325_u64, |h, n| (h ^ *n as u64).wrapping_mul(0x100_0000_01b3));
-            ((roof, i), hash)
-        }).collect();
+        let fingerprint = BuildHasherDefault::<DefaultHasher>::default();
+        let cuts: BTreeMap<_, _> = f.paving_cuts().map(|(i, roof, g)| ((roof, i), fingerprint.hash_one(g))).collect();
         let chipped: HashSet<_> = cuts.keys().chain(self.was_cuts.keys()).filter(|k| cuts.get(k) != self.was_cuts.get(k)).copied().collect();
         self.was_cuts = cuts;
         if now == self.was && other.is_empty() && opened.is_empty() && chipped.is_empty() && self.changed_walls.is_empty() { return; }

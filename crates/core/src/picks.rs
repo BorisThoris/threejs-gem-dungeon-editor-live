@@ -78,7 +78,7 @@ impl World {
         // It goes in instead of along, and that is easier on it.
         self.point_wears(of);
         if self.building.weak_at(x, y).is_some() { return; }
-        if !self.wall_gives(x, y) { return self.say("The point skids off. Too much rests on this for one block of it to come out."); }
+        if !self.wall_gives(x, y) && !self.grain_wall(x, y) { return self.say("The point skids off. Too much rests on this for one block of it to come out."); }
         match of.bears().breaks {
             Breaks::Splinters => self.say("The point sticks in the wood. This wants an edge."),
             Breaks::Rings => self.say("The iron throws the point back."),

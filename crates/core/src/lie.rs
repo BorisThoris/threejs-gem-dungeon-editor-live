@@ -240,7 +240,9 @@ impl<'a> Whole<'a> {
             // The original plot stays carved out. Where a stone came out there is air.
             cuts.push(Cut { place: land.place, built: laid, air: [None, Some((cell(lo), cell(hi)))] });
         }
-        Pole { land: land.place, cuts, tall, soil, roof, built, top, ground: self.layers.over(x, y) }
+        let backing = surface.is_some_and(|i| land.yard_backing(i));
+        let layers = if backing { land.layers.get_or_init(|| Layers::new(land.seed)) } else { &self.layers };
+        Pole { land: land.place, cuts, tall, soil, roof, built, top, backing, ground: layers.over(x, y) }
     }
 }
 
@@ -253,7 +255,8 @@ struct Pole<'a> { land: PlaceId, /// What each floor that is there has of it.
     cuts: Vec<Cut>, /// How high the country stands and of what soil; where there is a roof, the ground under it, the roof, and the top of what may be dug there.
     tall: i32, soil: Soil, roof: Option<(i32, i32, i32)>, /// Whatever stands over that and is not rock was put there.
     built: Option<i32>, /// From here up all is sky.
-    top: i32, ground: Over<'a> }
+    top: i32, /// Old ground datum stays fixed beneath the courtyard after the paving is cleared.
+    backing: bool, ground: Over<'a> }
 impl Pole<'_> {
     fn at(&self, z: i32) -> Stands {
         let has = |r: &(i32, i32)| (r.0..r.1).contains(&z);
@@ -279,7 +282,8 @@ impl Pole<'_> {
         };
         if z >= tall { return sky; }
         if self.built.is_some_and(|b| z >= b) { return Stands::Built(self.land); }
-        self.ground.under(z, tall * (64 / CELLS), self.soil).map_or(sky, Stands::Ground)
+        let (datum, soil) = if self.backing { (crate::land::YARD_BACKING_TOP, Soil::Built) } else { (tall * (64 / CELLS), self.soil) };
+        self.ground.under(z, datum, soil).map_or(sky, Stands::Ground)
     }
 }
 

@@ -54,7 +54,8 @@ impl Floor {
     }
     /// Exposed geology beside the open ground of a cave.
     pub(crate) fn cave_rock_face(&self, x: i32, y: i32, out: (i32, i32)) -> bool {
-        self.inside(x, y) && self.wild(x + out.0, y + out.1) && self.rock_wall((y * self.w + x) as usize)
+        self.foothill_face(x, y).is_some_and(|face| face.0 == out)
+            || self.inside(x, y) && self.wild(x + out.0, y + out.1) && self.rock_wall((y * self.w + x) as usize)
     }
 
     /// What a wall that nobody laid is of there: the bed it is in.
@@ -62,7 +63,8 @@ impl Floor {
         let (x, y) = (x - out.0 as f32 * BEHIND, y - out.1 as f32 * BEHIND);
         if x < 0. || y < 0. || x >= self.w as f32 || y >= self.h as f32 { return None; }
         let i = self.idx(x, y);
-        (!self.tiles[i].open() && self.rock_wall(i)).then(|| self.rock_at(x, y, z))
+        let foothill = self.foothill_face(x.floor() as i32, y.floor() as i32).is_some_and(|face| face.0 == out);
+        (!self.tiles[i].open() && (self.rock_wall(i) || foothill)).then(|| self.rock_at(x, y, z))
     }
 }
 /// So far behind the point where something met a face it is asked what is there, in tiles.

@@ -51,7 +51,9 @@ pub fn blocks(f: &Floor, w: &Wall, biome: u8, slabs: &mut Vec<Slab>) {
     let own = within(w);
     let lies = |(a, b): Flat, up: bool, slabs: &mut Vec<Slab>| { let (kind, layer, z) = if up { (FLOOR, biome, g(a[2])) } else { (CEILING, CEILINGS + biome, g(a[2])) }; slabs.push(Slab { pos: [g(a[0]), g(a[1]), z, z], size: [g(b[0] - a[0]), g(b[1] - a[1])], meta: [kind, layer, 0, RAW], ..Default::default() }); };
     for b in &own {
-        if f.is_land() || b.1[2] < all.1[2] { for l in bare(side(b.0, b.1, UP), &own, UP) { lies(l, true, slabs); } }
+        if f.is_land() && !f.foothill_cut(w.x, w.y) || b.1[2] < all.1[2] {
+            for l in bare(side(b.0, b.1, UP), &own, UP) { lies(l, true, slabs); }
+        }
         if b.0[2] > all.0[2] { for l in bare(side(b.0, b.1, DOWN), &own, DOWN) { lies(l, false, slabs); } }
     }
     // Where they are gone at the bottom and at the top.
@@ -80,7 +82,8 @@ pub fn blocks(f: &Floor, w: &Wall, biome: u8, slabs: &mut Vec<Slab>) {
             for l in gone { face((d + 2) % 4, l, w.lo, 0, RAW); }
             continue;
         }
-        let (ground, ceil) = (f.ground[id(a, b)], f.ceil[id(a, b)]);
+        let ground = if f.foothill_cut(w.x, w.y) { w.lo } else { f.ground[id(a, b)] };
+        let ceil = f.ceil[id(a, b)];
         let between = |l: Flat, lo: i32, hi: i32| { let (mut a, mut b) = l; (a[2], b[2]) = (a[2].max(lo), b[2].min(hi)); (a, b) };
         for l in &gone {
             // From in there: the floor and the roof outside have an edge.
