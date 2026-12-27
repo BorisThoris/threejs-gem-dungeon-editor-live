@@ -48,10 +48,12 @@ fn bearing(f: &Floor, i: usize, toward: &Field) -> Option<f32> {
 }
 
 impl World {
-    fn east_here(&self) -> bool {
-        self.ways.above && self.floor.is_country() && self.seats() == 1 && self.home.road
+    pub(crate) fn east_surveyed(&self) -> bool {
+        self.ways.above && self.seats() == 1 && self.home.road
             && crate::folk::which(MobKind::Watcher).is_some_and(|who| self.home.folk[who].dealt)
     }
+
+    fn east_here(&self) -> bool { self.floor.is_country() && self.east_surveyed() }
 
     pub(crate) fn east_lays(&mut self) {
         if !self.east_here() || self.floor.things.iter().any(crate::towline::is_anchor) { return; }

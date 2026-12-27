@@ -4651,6 +4651,21 @@ pub mod east {
     pub const TOW_STEER: f32 = 1.9;
 }
 
+/// The dry side adit of a surveyed foothill cave.
+pub mod east_exit {
+    /// Longest walk between the ends, and how many right-angle turns fit along it.
+    pub const LIMIT: usize = 16;
+    pub const TURNS: u8 = 2;
+    /// Walks below the side of the crag, leaving this much room over somebody's head.
+    pub const HEADROOM: f32 = 1.85;
+    pub const LOW: f32 = -0.75;
+    pub const GRADE: f32 = 0.32;
+    /// Leave space between the inside junction and stair, and between the two cave mouths.
+    pub const STAIR_CLEAR: u16 = 3;
+    pub const MOUTH_CLEAR: i32 = 7;
+    pub const LAND_CLEAR: f32 = 0.7;
+}
+
 /// Ice on falling water (`icefall.rs`): how fast it grows is the lake's.
 pub mod icefall {
     /// Steps between two looks at one tile's width of a fall.

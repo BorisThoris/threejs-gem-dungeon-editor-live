@@ -5,6 +5,8 @@
 //! which is its `ceil`; a roofed tile under a hill has the hill's top in `over`; and `soil` says what the ground is.
 //! Heights are for the eye, as they are below: feet and sight go by the tiles.
 
+mod cave_exit;
+
 use gem_matter::same::Same;
 use gem_matter::same::Alike;
 use crate::building::Weak;
