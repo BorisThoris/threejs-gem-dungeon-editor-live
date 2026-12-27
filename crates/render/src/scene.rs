@@ -339,10 +339,17 @@ impl Scene {
         for l in &w.lost {
             if s.placing == Some(l.id) || self.company.placed.contains(&l.id) { continue; }
             let (id, g) = (LOST | l.id, s.level.ground_at(l.at.0, l.at.1));
-            if l.at.2 > 0. && let Some(p) = w.lost_patch(l, s.alpha) { self.under_piece(s, &p, g); }
-            let (close, seen) = ((l.at.0 - s.cam.eye[0]).hypot(l.at.1 - s.cam.eye[1]) < FAR, s.cam.sees([l.at.0, l.at.1, l.at.2 + g], if gem_matter::green::coarse(l.figure) > 1. { 2.6 } else { 1.2 }));
-            if !close && !seen { continue; }
+            let far = (l.at.0 - s.cam.eye[0]).hypot(l.at.1 - s.cam.eye[1]);
+            let close = far < FAR;
+            let seen = s.cam.sees([l.at.0, l.at.1, l.at.2 + g], if gem_matter::green::coarse(l.figure) > 1. { 2.6 } else { 1.2 });
+            let shade = l.at.2 > 0. && l.shard.as_ref().is_some_and(|p| {
+                let reach = p.far() + 1.;
+                far < s.cam.reach() + reach && (far < 3. + reach || s.cam.sees([l.at.0, l.at.1, g], reach))
+            });
+            if !close && !seen && !shade { continue; }
             w.lost_parts(l, s.alpha, &mut self.parts);
+            if shade && let Some(p) = l.patch(&self.parts) { self.under_piece(s, &p, g); }
+            if !close && !seen { continue; }
             crate::hands::slim_arrow(l.figure, &mut self.parts);
             // A sword in the air throws a shadow and one that lies does not; a pillar throws one either way. `cast` goes by how high it stands.
             if close { self.near.note(id, l.figure, &l.body, &self.parts, g, true); }
@@ -364,10 +371,12 @@ impl Scene {
     fn under_piece(&mut self, s: &Shot, p: &Patch, g: f32) {
         let far = (p.x - s.cam.eye[0]).hypot(p.y - s.cam.eye[1]);
         // It shows round the edge of what lies on it, about a hand wide whatever the size.
-        let (near, rim) = (1. - p.low.max(0.) / 1.8, 0.2 + p.low.max(0.) * 0.25);
+        let floor = s.level.ground_at(p.x, p.y);
+        let height = (p.low + g - floor).max(0.);
+        let (near, rim) = (1. - height / 1.8, 0.2 + height * 0.25);
         if near <= 0. || far > s.cam.reach() { return; }
         let (long, wide) = (p.long + rim, p.wide + rim);
-        if far < 3. || s.cam.sees([p.x, p.y, g], long) { self.marks.push(ground(12, p.x, p.y, g + 0.02, long.max(wide), [p.face, long, wide, 0.], [0, 0, 0], 0., 0.8 * near)); }
+        if far < 3. || s.cam.sees([p.x, p.y, floor], long) { self.marks.push(ground(12, p.x, p.y, floor + 0.02, long.max(wide), [p.face, long, wide, 0.], [0, 0, 0], 0., 0.8 * near)); }
     }
 
     fn creature(&mut self, m: &Mob, x: f32, y: f32, g: f32, s: &Shot, fx: &mut Fx, far: f32, out: &mut Grains) {

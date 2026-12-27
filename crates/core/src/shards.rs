@@ -172,7 +172,7 @@ impl Shard {
     /// What a push of `j` at its edge does to how it turns.
     /// It hangs by nothing any more, so all of it is where it is.
     pub(crate) fn hinge_free(&self) -> bool { self.hinge.is_none() }
-    pub(crate) fn far(&self) -> f32 { self.reach }
+    pub fn far(&self) -> f32 { self.reach }
     pub(crate) fn woken(&mut self) { if !self.rooted { self.still = 0.; } }
     fn yields(&self, j: V) -> V { self.turn.go(self.ease.go(self.turn.back(j))) }
     pub(crate) fn wakes(&mut self) { self.still = 0.; }
