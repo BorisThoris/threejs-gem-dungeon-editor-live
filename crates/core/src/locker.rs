@@ -138,7 +138,10 @@ impl World {
         if p.weapons.len() > 1 {
             rows.extend(p.weapons.iter().copied().map(|w| (Locker::Arm(w), p.loot.get(w).map_or_else(|| p.gear.info(w).name.into(), |m| m.name(w)))));
         }
-        if p.gear.plates.is_some() { rows.push((Locker::Plates, p.gear.armour_name().map_or_else(|| format!("{} armour", p.gear.armour_weight().name()), str::to_owned))); }
+        if p.gear.plates.is_some() {
+            let name = p.gear.armour_name().or_else(|| (p.arms.lining == crate::arsenal::outfit::REED).then_some(crate::arsenal::outfit::REED_NAME));
+            rows.push((Locker::Plates, name.map_or_else(|| format!("{} armour", p.gear.armour_weight().name()), str::to_owned)));
+        }
         if p.gear.shield.is_some() { rows.push((Locker::Shield, "Shield".into())); }
         let owner = self.seated();
         let lockers = &self.home.lockers;
@@ -161,9 +164,11 @@ impl World {
                 Parcel::Find(w,m) => m.name(w),
                 Parcel::Arm(w, wear, _) => wear.made.map_or_else(|| w.info().name.into(), |m| m.name(w)),
                 Parcel::Loose(p, _) => p.is.name.into(),
-                Parcel::Plates(cut, (_, b)) => b.finish.name().unwrap_or(if cut == crate::arsenal::outfit::QUIET_WATCH {
-                    crate::arsenal::outfit::QUIET_NAME
-                } else { "Suit of plates" }).into(),
+                Parcel::Plates(cut, (_, b)) => b.finish.name().unwrap_or(match cut {
+                    crate::arsenal::outfit::QUIET_WATCH => crate::arsenal::outfit::QUIET_NAME,
+                    crate::arsenal::outfit::REED => crate::arsenal::outfit::REED_NAME,
+                    _ => "Suit of plates",
+                }).into(),
                 Parcel::Shield(_) => "Shield".into(),
                 Parcel::Stock(s, count) => {
                     let name = s.row().name;

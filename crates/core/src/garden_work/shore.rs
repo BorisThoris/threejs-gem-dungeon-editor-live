@@ -106,13 +106,13 @@ mod tests {
         }
     }
 
-    fn cut_and_gather(w: &mut World) -> usize {
+    fn cut_and_gather(w: &mut World, want: usize, stops: usize) -> usize {
         let dry = w.floor.steps(at(w));
         let mut all = sites(w);
         all.retain(|&i| approach(w, i, &dry).is_some());
         all.sort_by_key(|&i| (dry[i], i));
         let mut visits = 0;
-        for i in all.into_iter().take(6) {
+        for i in all.into_iter().take(stops) {
             let from = approach(w, i, &dry).unwrap();
             walk_to_square(w, from);
             cut(w, i);
@@ -120,7 +120,7 @@ mod tests {
             walk(w, center);
             wait(w, 120);
             visits += 1;
-            if leaf(w) >= REEDS as usize { break; }
+            if leaf(w) >= want { break; }
         }
         visits
     }
@@ -137,7 +137,7 @@ mod tests {
         let (ripe, seed) = fewest;
         let mut w = yard(seed);
         w.lab_stand(GATE.0, GATE.1);
-        let visits = cut_and_gather(&mut w);
+        let visits = cut_and_gather(&mut w, REEDS as usize, 6);
         println!("seed {seed} had the fewest reachable heads among 26 yards ({ripe}); gathered {} leaf, with {visits} reed-bed stops", leaf(&w));
         assert!(leaf(&w) >= REEDS as usize, "seed {seed}: starter sword collected {} leaf", leaf(&w));
     }
@@ -370,16 +370,8 @@ mod tests {
         w.finish_ahead();
     }
 
-    fn patch_with_harvest(w: &mut World) {
-        use crate::gear::Gear;
+    fn crouch_before_orra(w: &mut World) -> Input {
         use crate::map::{MobKind, SOLID, Tile};
-        w.player.gear = Gear::worn_to(0., true, false);
-        w.player.arms.lining = 3;
-        w.player.clothe();
-        let (f, body) = w.player.gear.plates.as_mut().unwrap();
-        let p = gem_matter::plan(*f);
-        let gap = p.slots.iter().enumerate().find(|&(i, s)| s.plate() && body.skin[i].held).unwrap().0;
-        body.drop(&p.slots[gap], gap);
         let smith = w.mobs.iter().find(|m| m.kind == MobKind::Smith && !m.gone).unwrap();
         let (x, y) = (smith.x, smith.y);
         let from = (0..16).map(|i| smith.face + i as f32 * 0.4)
@@ -391,6 +383,19 @@ mod tests {
         tick(w, Input { use_: true, ..see });
         tick(w, Input { low: true, ..see });
         for _ in 0..24 { tick(w, see); }
+        see
+    }
+
+    fn patch_with_harvest(w: &mut World) {
+        use crate::gear::Gear;
+        w.player.gear = Gear::worn_to(0., true, false);
+        w.player.arms.lining = crate::arsenal::outfit::REED;
+        w.player.clothe();
+        let (f, body) = w.player.gear.plates.as_mut().unwrap();
+        let p = gem_matter::plan(*f);
+        let gap = p.slots.iter().enumerate().find(|&(i, s)| s.plate() && body.skin[i].held).unwrap().0;
+        body.drop(&p.slots[gap], gap);
+        let see = crouch_before_orra(w);
         assert!(w.prompt.as_ref().is_some_and(|p| p.ok && p.text.starts_with("Patch the Reed mantle")), "{:?}", w.prompt);
         let before = leaf(w);
         tick(w, Input { use_: true, ..see });
@@ -404,11 +409,72 @@ mod tests {
     }
 
     #[test]
+    fn gathered_reeds_make_and_extend_one_mantle_that_goes_below() {
+        use crate::{arsenal::outfit::REED, coat_repair::reed_weave_cost};
+
+        let mut w = yard(7);
+        let price = usize::from(reed_weave_cost());
+        assert!(price > 0 && price < crate::tuning::craft::STORE_HOLDS as usize);
+        let seen = crouch_before_orra(&mut w);
+        assert!(w.prompt.as_ref().is_some_and(|p| !p.ok && p.text.starts_with("Weave a Reed mantle")), "{:?}", w.prompt);
+        tick(&mut w, Input { use_: true, ..seen });
+        assert!(w.player.gear.plates.is_none());
+
+        w.lab_stand(GATE.0, GATE.1);
+        let visits = cut_and_gather(&mut w, price + 8, 40);
+        let picked = leaf(&w);
+        assert!(picked >= price + 8, "the Shore gave {picked} leaf in {visits} stops, compared to a price of {price}");
+        assert_eq!(picked + loose(&w), harvested(&w));
+        let seen = crouch_before_orra(&mut w);
+        assert!(w.prompt.as_ref().is_some_and(|p| p.ok && p.text.starts_with("Weave a Reed mantle")), "{:?}", w.prompt);
+        let before = leaf(&w);
+        tick(&mut w, Input { use_: true, ..seen });
+        assert_eq!(w.player.arms.lining, REED);
+        let skin = |w: &World| w.player.gear.plates.as_ref().unwrap().1.skin.clone();
+        let pressed = |w: &World| skin(w).iter().filter(|s| s.held && s.stuff == Stuff::Leaf).count();
+        assert_eq!((leaf(&w), pressed(&w)), (before - price, price));
+        assert!(w.player.gear.armour() > 0. && w.player.gear.armour() < 0.2);
+        let mut struck = w.clone();
+        assert_eq!(struck.turned_aside(1, w.player.x + 1., w.player.y), 0);
+        assert!(struck.player.gear.plates.is_none(), "one raw layer takes the blow and breaks");
+        struck.finish_ahead();
+
+        tick(&mut w, seen);
+        assert!(w.prompt.as_ref().is_some_and(|p| p.ok && p.text.starts_with("Patch the Reed mantle")), "{:?}", w.prompt);
+        tick(&mut w, Input { use_: true, ..seen });
+        assert_eq!((leaf(&w), pressed(&w)), (0, before));
+        let fitted = skin(&w);
+        w.audit().unwrap();
+        w.finish_ahead();
+        for text in [w.checkpoint_now(), w.save_exact()] {
+            let mut back = World::resume(&text).expect("the paid layers survive together");
+            assert_eq!(skin(&back), fitted);
+            assert_eq!(leaf(&back), 0);
+            back.lab_under();
+            assert_eq!(skin(&back), fitted, "the same mantle can go below before the keeper's chest is used");
+            back.finish_ahead();
+        }
+        bring_above(&mut w);
+        assert_eq!(skin(&w), fitted);
+        let keeper = w.floor.things.iter().find(|t| crate::locker::is_locker(t)).unwrap();
+        let (x, y) = (keeper.x, keeper.y);
+        w.lab_stand(x, y + 0.65);
+        assert!(w.locker_choices().iter().any(|(a, s)| *a == crate::locker::Locker::Plates && s == "Reed mantle"));
+        assert!(w.use_locker(crate::locker::Locker::Plates));
+        let (seal, name) = w.locker_contents().into_iter().next().unwrap();
+        assert_eq!(name, "Reed mantle");
+        assert!(w.use_locker(seal));
+        assert_eq!(skin(&w), fitted);
+        println!("Seed 7 supplied {before} leaf in {visits} stops. Orra used {price} in the first layer and {} in the next patch.", before - price);
+        w.finish_ahead();
+    }
+
+    #[test]
     fn a_retained_yard_carries_reed_mulch_from_the_shore_to_one_cold_crop() {
         use super::super::{PICKED, REED_MULCH, planted};
         let mut w = funded_retained_yard();
         let shores = w.floor.steps(GATE);
-        cut_and_gather(&mut w);
+        cut_and_gather(&mut w, REEDS as usize, 6);
         let held = leaf(&w);
         assert!(held >= REEDS as usize, "starter sword collected {held} loose leaf");
         let spent_roots = harvested(&w);

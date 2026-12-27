@@ -393,6 +393,7 @@ impl World {
             }
             _ => {
                 if r.met && let Some(survey) = self.ilse_survey_offer(m) { return Some(survey); }
+                if patches && let Some(weave) = self.reed_weave_line() { return Some(weave); }
                 if r.met && let Some(job) = self.coat_job(m, p) {
                     job.words(&self.player)
                 } else {
@@ -426,6 +427,7 @@ impl World {
             return self.folk_says(id, p.hello, p.hello);
         }
         if self.ilse_survey_offer(m).is_some() { return self.orders_from_ilse(who); }
+        if self.patches_coats_here(m, p) && self.reed_weave_line().is_some() { return self.weave_reed_mantle(who); }
         if self.player.motion.bend >= 0.5 && self.patches_coats_here(m, p)
             && let Some(patch) = crate::coat_repair::Patch::offer(&self.player) {
             self.home.folk[who].dealt = true;

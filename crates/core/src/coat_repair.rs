@@ -1,5 +1,8 @@
 //! Orra puts loose stock back into empty places in a fitted coat.
 
+mod weaving;
+pub(crate) use weaving::reed_weave_cost;
+
 use crate::arsenal::outfit::{QUIET_NAME, QUIET_WATCH, SUITS};
 use crate::craft::Store;
 use crate::gear::{coat_grain, coat_material, lining};

@@ -25,7 +25,13 @@ impl World {
                     .or_else(|| self.floor.things.iter().find(|t| !t.gone && crate::west::is_windfall(t)));
                 (here.map(at), self.timber_saw_note().unwrap_or_else(|| "No windfall is ready by the lean-to.".into()))
             }
-            Project::Reeds => (self.reed_nursery_mark(), self.reed_nursery_order()?),
+            Project::Reeds => {
+                let mut note = self.reed_nursery_order()?;
+                if self.player.gear.plates.is_none() {
+                    note.push_str(&format!(" Crouch at Orra to weave a starter mantle for {} leaf.", crate::coat_repair::reed_weave_cost()));
+                }
+                (self.reed_nursery_mark(), note)
+            }
             Project::Garden => {
                 if let Some(bed) = self.working_bed().filter(|t| !t.gone) {
                     (Some(at(bed)), self.garden_work_line(bed).map_or_else(String::new, |(s, _)| s.replace('\n', ". ")))

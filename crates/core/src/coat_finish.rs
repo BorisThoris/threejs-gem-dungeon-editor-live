@@ -1,6 +1,6 @@
 //! Orra works the grains still in a fitted coat. A patch brings its own work. Her mark belongs to the coat itself.
 
-use crate::arsenal::outfit::{QUIET_WATCH, SUITS};
+use crate::arsenal::outfit::{QUIET_WATCH, REED, SUITS};
 use crate::ether::Body;
 use crate::pack::{In, Out};
 use crate::state::{Ev, Player, World};
@@ -246,10 +246,13 @@ pub(crate) fn face(b: &Body) -> f32 {
     MIRROR_FACE * share * (temper.bites() - 1.)
 }
 
-/// The short floor record used to count armour grains. With worked plates it has to name their exact places as well.
+/// A reed layer grows as it is patched. It keeps its paid places, like a worked plate keeps its treatment.
+fn exact_coat(f: Figure, b: &Body) -> bool { b.finish.any() || f == Figure::Ironhand && crate::gear::lining(f, b) == REED }
+
+/// The short floor record used to count armour grains. Some coats also name their exact places.
 pub(crate) fn checkpoint(f: Figure, b: &Body) -> String {
     let count = format!("{f:?}:{}", b.plated);
-    if !b.finish.any() { return count; }
+    if !exact_coat(f, b) { return count; }
     let mut out = Out::default();
     b.save_put(f, &mut out);
     let compressed = miniz_oxide::deflate::compress_to_vec(&out.0, 3);
@@ -263,7 +266,7 @@ pub(crate) fn from_checkpoint(f: Figure, n: u32, text: &str) -> Option<Body> {
     let bytes = miniz_oxide::inflate::decompress_to_vec_with_limit(&packed, WATCH_RECORD_MOST).ok()?;
     let mut input = In::new(&bytes);
     let body = Body::save_get(f, &mut input)?;
-    (input.left.is_empty() && !input.other && body.finish.any() && body.plated == n && body.worn == body.left).then_some(body)
+    (input.left.is_empty() && !input.other && exact_coat(f, &body) && body.plated == n && body.worn == body.left).then_some(body)
 }
 
 #[cfg(test)]

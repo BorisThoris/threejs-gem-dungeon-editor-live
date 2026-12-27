@@ -206,7 +206,8 @@ impl World {
             for item in had.items.iter().copied().filter(|&item| item == crate::Item::Mapping).take(room) { p.put_in(item); }
         }
         // A fitted coat goes with its wearer. The Bearer's original plates were given at the counter.
-        if had.arms.lining == crate::arsenal::outfit::QUIET_WATCH || self.ways.dives == 0 && had.arms.kit == 25 {
+        use crate::arsenal::outfit::{QUIET_WATCH, REED};
+        if matches!(had.arms.lining, QUIET_WATCH | REED) || self.ways.dives == 0 && had.arms.kit == 25 {
             p.gear.plates = had.gear.plates.clone();
             p.arms.lining = had.arms.lining;
         }

@@ -24,9 +24,11 @@ fn extra_arm(n: u8) -> Option<Weapon> {
     match n { 21 | 29 => Some(Knife), 23 => Some(Bill), _ => None }
 }
 pub(crate) const WATCH: u8 = 2;
+pub(crate) const REED: u8 = 3;
+pub(crate) const REED_NAME: &str = "Reed mantle";
 pub(crate) const QUIET_WATCH: u8 = SUITS.len() as u8 + 1;
 pub(crate) const QUIET_NAME: &str = "Quiet Watch coat";
-pub(crate) const SUITS: [(&str, Stuff); 5] = [("Quilted jack", Stuff::Cloth), ("Watch coat", Stuff::Iron), ("Reed mantle", Stuff::Leaf), ("Kiln apron", Stuff::Stone), ("Mirror harness", Stuff::Lightstone)];
+pub(crate) const SUITS: [(&str, Stuff); 5] = [("Quilted jack", Stuff::Cloth), ("Watch coat", Stuff::Iron), (REED_NAME, Stuff::Leaf), ("Kiln apron", Stuff::Stone), ("Mirror harness", Stuff::Lightstone)];
 impl Player {
     pub(crate) fn receive_arm(&mut self, w: Weapon) {
         self.weapons.push(w);
