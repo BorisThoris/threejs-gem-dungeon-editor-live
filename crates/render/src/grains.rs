@@ -342,11 +342,16 @@ impl Grains {
     }
 
     pub(crate) fn held_gripping_on(&mut self, arm: Figure, f: Figure, body: &Body, one: &[Part], shift: V, cam: &crate::camera::Camera, glow: f32, hot: f32, left: bool, open: f32) -> Option<(f32, f32)> {
-        if arm == f && let Some(mut eyes) = self.eyes.take() {
+        if arm == f { self.held_grip_limbs(f, one, shift, cam, left, open); }
+        self.held_mesh(arm, f, body, one, shift, cam, glow, hot, left, 0)
+    }
+
+    pub(crate) fn held_grip_limbs(&mut self, f: Figure, one: &[Part], shift: V, cam: &crate::camera::Camera, left: bool, open: f32) {
+        if let Some(mut eyes) = self.eyes.take() {
             if eyes.frame == self.frame {
                 let grip = if self.lens == Lens::Off { grip::hold(f) } else { None };
                 let string = if f == Figure::ArmBow { crate::weapon_mesh::bow_nock(one) } else { None };
-                let (eye, go) = held_frame(arm, cam, left);
+                let (eye, go) = held_frame(f, cam, left);
                 for (side, points) in gem_matter::hands::limb_anchors(f).into_iter().enumerate() {
                     let Some((palm, cuff)) = points else { continue };
                     let (Some(palm), Some(cuff)) = (one.get(palm), one.get(cuff)) else { continue };
@@ -355,12 +360,11 @@ impl Grains {
                         sleeve.draw(&mut self.weapon_mesh, &mut eyes.mesh, hold.for_side(side), side,
                             *palm, *cuff, &eyes.parts, &go, eye, shift, string, if side == 0 { open } else { 0. })
                     });
-                    if !mesh { self.held_limb(arm, Figure::OwnLimbs, &eyes.arms[side], &eyes.parts, shift, cam, left, side as u32); }
+                    if !mesh { self.held_limb(f, Figure::OwnLimbs, &eyes.arms[side], &eyes.parts, shift, cam, left, side as u32); }
                 }
             }
             self.eyes = Some(eyes);
         }
-        self.held_mesh(arm, f, body, one, shift, cam, glow, hot, left, 0)
     }
 
     pub(crate) fn held_limb(&mut self, arm: Figure, f: Figure, body: &Body, one: &[Part], shift: V, cam: &crate::camera::Camera, left: bool, limb: u32) {

@@ -19,6 +19,7 @@ use std::f32::consts::TAU;
 use std::sync::OnceLock;
 
 mod strap;
+mod floor;
 mod item;
 
 /// One picture for `hand.wgsl`: x, y, w, h in scene pixels; its place on the atlas; nothing, flash, glow gain / 2.
@@ -41,11 +42,12 @@ pub struct Hands {
     blaze: Flames, bed: Vec<V>,
     parried: Option<(Weapon, Hand, f32, f32)>,
     fired: Option<(Weapon, Hand, f32)>,
+    pickup: Option<floor::Pickup>,
     pub muzzle: Option<[f32; 3]>,
     pub(crate) ready_shaft: Option<crate::scene::ReadyShaft>,
 }
 type Worn = (u32, u32, bool, (u32, u32), u32, u64, Option<Make>);
-impl Default for Hands { fn default() -> Self { Hands { grips: Vec::with_capacity(4), held: None, since: -99., draw: 0., bow_loosed: None, lever: 0., up: 0., rest: 0., motion: strap::Motion::default(), lamp: 0., still: 0., cast: 0., flame: None, arms: vec![], revs: 0, who: Delver::ALL[0], leg: None, found: None, shield: [0.; 2], jolt: [0.; 2], torch: [0.; 2], blaze: Flames::default(), bed: vec![], parried: None, fired: None, muzzle: None, ready_shaft: None } } }
+impl Default for Hands { fn default() -> Self { Hands { grips: Vec::with_capacity(4), held: None, since: -99., draw: 0., bow_loosed: None, lever: 0., up: 0., rest: 0., motion: strap::Motion::default(), lamp: 0., still: 0., cast: 0., flame: None, arms: vec![], revs: 0, who: Delver::ALL[0], leg: None, found: None, shield: [0.; 2], jolt: [0.; 2], torch: [0.; 2], blaze: Flames::default(), bed: vec![], parried: None, fired: None, pickup: None, muzzle: None, ready_shaft: None } } }
 
 /// Dress only the weapon. Bands run round the actual grip axis, across the joins between parts.
 fn inlay(b: &mut Body, f: Figure, m: Make) {
@@ -118,6 +120,7 @@ impl Fit {
     }
     /// From where it was framed to the eye's own space: ahead, to the right and up.
     pub(crate) fn put(&self, v: V) -> V { V(v.0, v.1 * self.scale + v.0 * self.by.0, v.2 * self.scale + v.0 * self.by.1) }
+    fn unput(&self, v: V) -> V { V(v.0, (v.1 - v.0 * self.by.0) / self.scale, (v.2 - v.0 * self.by.1) / self.scale) }
     /// Where that is on the screen, -1 to 1 to the right and up.
     pub(crate) fn seen(&self, v: V) -> (f32, f32) { let p = self.put(v); (p.1 / p.0 / self.tan.0, p.2 / p.0 / self.tan.1) }
 }
@@ -240,7 +243,7 @@ fn fitting_parts(p: &gem_core::Player, w: Weapon, act: Do, t: f32, parts: &mut V
 
 
 impl Hands {
-    pub fn forget(&mut self) { self.held = None; self.since = -99.; self.draw = 0.; self.bow_loosed = None; self.lever = 0.; self.up = 0.; self.parried = None; self.fired = None; self.muzzle = None; self.ready_shaft = None; }
+    pub fn forget(&mut self) { self.held = None; self.since = -99.; self.draw = 0.; self.bow_loosed = None; self.lever = 0.; self.up = 0.; self.parried = None; self.fired = None; self.muzzle = None; self.ready_shaft = None; self.pickup = None; }
 
     /// The body of an arm, made again when what it holds or has on has changed.
     pub(crate) fn arm(&mut self, f: Figure, w: Option<Weapon>, p: &gem_core::Player, bled: u32) -> &Body {
@@ -293,6 +296,7 @@ impl Hands {
         self.up = 0.;
         self.rest = 0.;
         self.motion = strap::Motion::default();
+        self.pickup = None;
     }
 
     /// `size`: the scene in pixels. `time`: between steps, like the camera.
@@ -313,6 +317,7 @@ impl Hands {
             }
         }
         if p.climbing() || p.motion.swim {
+            self.pickup = None;
             let bled = (p.wounds.of(Ail::Bleed) * 8.).ceil() as u32;
             let phase = if p.climbing() { p.z * 5. } else { cam.stride * TAU };
             let stroke = phase.sin();
@@ -324,12 +329,14 @@ impl Hands {
             return;
         }
         if let Some(work) = p.using {
+            self.pickup = None;
             self.use_item(w, work, cam, out);
             self.up = 1.;
             self.lamp = 0.;
             return;
         }
         if let Some((item, force)) = casting.or_else(|| w.hand_out(w.seated()).map(|i| (i, 0))) {
+            self.pickup = None;
             let draw = force.saturating_sub(1) as f32 * 0.5;
             self.cast = (self.cast + dt * 10.).min(1.);
             let raise = smooth(self.cast);
@@ -371,6 +378,17 @@ impl Hands {
         let mut away = self.held != Some(p.weapon) || p.act == Act::Dead;
         self.up = (self.up + if away { -dt / 0.17 } else { dt / 0.29 }).clamp(0., 1.);
         if away && self.up == 0. && p.act != Act::Dead { self.held = Some(p.weapon); self.since = -99.; away = false; }
+        if let Some(found) = events.iter().rev().filter_map(|event| event.floor_pickup())
+            .find(|pickup| pickup.seat == w.seated() && (pickup.hand, pickup.weapon) == (hand, p.weapon))
+        {
+            self.pickup = Some(floor::Pickup::new(found, p, &mut self.revs));
+        }
+        let reaching = self.pickup.as_mut().is_some_and(|pickup| {
+            visible && matches!(p.act, Act::Idle | Act::Walk | Act::Run)
+                && pickup.matches(w.seated(), hand, p.weapon) && pickup.step(away, dt)
+        });
+        if !away && self.pickup.is_some() && visible { self.up = 1.; }
+        if !reaching { self.pickup = None; }
         let (draw_hand, draw_shift, draw_turn, draw_tilt) = self.motion.frame(away, hand, 1. - smooth(self.up));
         let left = draw_hand == Hand::Left;
         let Some(weapon) = self.held else { return };
@@ -379,7 +397,7 @@ impl Hands {
         let rest = smooth(self.rest);
         let dropped = away && !p.weapons.contains(&weapon);
         let long_grip = weapon != Weapon::Bow && weapon.needs_both_hands();
-        let present = visible && !dropped && (long_grip || self.rest < 0.99);
+        let present = visible && (!reaching || away) && !dropped && (long_grip || self.rest < 0.99);
         let act_t = goes(p, time - w.time);
         if p.act == Act::Attack && weapon == p.weapon { self.since = time - act_t.min(time); }
 
@@ -511,6 +529,11 @@ impl Hands {
         }
         let (glow, hot) = (if lit { 0.1 } else { 0. }, if gun { 0. } else { p.blade_glows(time) });
         let made = p.loot.get(weapon);
+        if let Some(pickup) = self.pickup.take() {
+            let dressed = (!away).then(|| (self.arm(f, Some(weapon), p, bled), made));
+            pickup.draw(away, f, act, u, shift, cam, left, out, dressed);
+            self.pickup = Some(pickup);
+        }
         let shaped = made.is_some() || matches!(weapon, Weapon::Greatsword | Weapon::Maul);
         let mut string = None;
         if present && !planted && !stowed {
