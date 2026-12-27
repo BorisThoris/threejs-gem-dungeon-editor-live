@@ -79,6 +79,10 @@ pub trait Platform {
     fn can_invite(&self) -> bool;
     fn invite(&mut self);
 
+    fn open_courtyard(&mut self, places: u8, _invite_only: bool) { self.open(places); }
+    fn courtyard_signs(&self) -> Vec<gem_ui::Rune> { vec![] }
+    fn publish_courtyard(&mut self, _state: Option<(bool, u32)>) {}
+
     /// The line to those `guests`, for what a session has to say. None where only an address helps.
     #[cfg(not(target_arch = "wasm32"))]
     fn line(&self, _guests: Guests) -> Option<Box<dyn gem_link::Line>> { None }

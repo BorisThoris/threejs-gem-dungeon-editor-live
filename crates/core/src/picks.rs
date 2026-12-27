@@ -93,6 +93,7 @@ impl World {
         true
     }
     fn floor_struck(&mut self, x: f32, y: f32, damage: i32) {
+        if self.floor.courtyard_ward(x, y) { return self.say("The ward holds the paving."); }
         let g = self.underfoot(x, y);
         if g.wet.is_some() || self.pools.at(x, y).is_some_and(|p| p.1 > 0.05) { return self.say("The water takes the blow."); }
         if let Some(e) = &mut self.sim.edge { e.1 = KEEPS; }

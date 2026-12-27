@@ -1,4 +1,12 @@
 {
+  "courtyard-barter": {
+    "paths": ["crates/core/src/barter.rs", "crates/core/src/share.rs", "crates/core/src/party/whole.rs"],
+    "checks": ["yard/the_two_handfuls_move_once_in_the_trade_the_recipient_reads", "yard/a_full_pouch_a_closed_visit_or_a_late_answer_leaves_both_handfuls_where_they_were"]
+  },
+  "courtyard-ward": {
+    "paths": ["crates/core/src/courtyard_ward.rs", "crates/core/src/flow.rs", "crates/core/src/smoke.rs", "crates/core/src/shove.rs", "crates/core/src/kick.rs", "crates/core/src/props.rs"],
+    "checks": ["yard/a_blast_cannot_break_the_courtyard_ward_but_the_yard_still_breaks", "yard/the_courtyard_ward_keeps_out_kicks_fire_spills_and_fumes"]
+  },
   "saves": {
     "paths": ["crates/core/src/save*.rs", "crates/core/src/pack*.rs", "crates/core/src/pack/*.rs", "crates/core/src/stays.rs", "crates/core/src/ways.rs"],
     "checks": ["save/what_hangs_in_the_air_is_kept", "fuzz/a_save_makes_nobody_who_could_not_be", "playthrough/a_checkpoint_brings_back_the_same_floor"]

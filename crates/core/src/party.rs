@@ -73,6 +73,7 @@ pub struct Party {
     came: u8,
     pub(crate) hands: Vec<crate::share::HandOff>,
     pub(crate) share_mark: u32,
+    pub(crate) barter: crate::barter::Barters,
 }
 impl Party {
     /// Of all of them, the seated one's being `mine`.
@@ -230,20 +231,59 @@ impl World {
     /// The same in a place of one's choosing, if nobody has it. Those between it and the last are empty then, as if somebody
     /// had left them.
     pub fn joins_at(&mut self, k: usize, delver: Delver) -> bool {
+        if !self.joins_seat(k, delver, true) { return false; }
+        self.lands_beside(k);
+        self.party_lights();
+        true
+    }
+    /// Somebody new comes through the socket to a free stone in the owner's courtyard.
+    pub fn joins_courtyard(&mut self, k: usize, delver: Delver) -> bool {
+        use crate::courtyard_ward::COURTYARD_SOCKET;
+        let Some((x, y)) = self.courtyard_arrival() else { return false };
+        if k == 0 || !self.joins_seat(k, delver, false) { return false; }
+        self.home.lockers.clear_seat(k);
+        self.bags_go_with(|seat| seat == k);
+        self.by(k, |w| {
+            w.sets_down(x, y);
+            w.player.face = (COURTYARD_SOCKET.1 - y).arctangent2(COURTYARD_SOCKET.0 - x);
+        });
+        self.party_lights();
+        self.write_checkpoint();
+        true
+    }
+    /// A save of the owner's land and belongings, while the visit itself goes on.
+    pub fn courtyard_owner_copy(&self) -> Option<World> {
+        if !self.on_courtyard() || !self.stands(0) { return None; }
+        let mut home = self.clone();
+        home.sit(0);
+        for k in 1..home.seats() { if !home.left(k) { home.quits(k); } }
+        home.close_courtyard_party().then_some(home)
+    }
+    /// The owner keeps the courtyard and their own possessions when the others have gone.
+    pub fn close_courtyard_party(&mut self) -> bool {
+        if !self.has_courtyard() || self.left(0) || self.everybody().any(|(k, _)| k != 0) { return false; }
+        self.sit(0);
+        self.home_drawn_in();
+        self.home.lockers.keep_owner();
+        self.bags_go_with(|seat| seat != 0);
+        self.party = Party::default();
+        self.party_lights();
+        self.write_checkpoint();
+        true
+    }
+    fn joins_seat(&mut self, k: usize, delver: Delver, brings_gems: bool) -> bool {
         if !SEVERAL || k >= PARTY_MAX || k < self.seats() && !self.left(k) { return false; }
         if self.party.alone() { self.party.out.push(Default::default()); self.party.came = 1; }
         while self.party.out.len() <= k { let s = Seat { gone: true, ..self.new_seat(delver) }; self.party.out.push(Box::new(s)); }
         let s = self.new_seat(delver);
         // Nobody brings their gems twice.
-        let brings = if self.party.came >> k & 1 == 0 { s.player.gems } else { 0 };
+        let brings = if brings_gems && self.party.came >> k & 1 == 0 { s.player.gems } else { 0 };
         self.party.came |= 1 << k;
         let was = self.seated();
         self.sit(if k == 0 { 1 } else { 0 });
         *self.party.out[k] = s;
         self.player.gems += brings;
         self.sit(was);
-        self.lands_beside(k);
-        self.party_lights();
         true
     }
     fn new_seat(&self, delver: Delver) -> Seat { Seat { player: World::arriving(self.seed, delver, blank(0, 0, 1, 1, vec![])).player, delver, own: self.new_own(), under: usize::MAX, ..Default::default() } }
@@ -252,6 +292,7 @@ impl World {
         if self.party.alone() || k >= self.seats() { return; }
         self.by(k, |w| { w.party.gone = true; w.player.lamp_up = false; w.prompt = None; });
         self.party.after.retain(|a| a.seat as usize != k);
+        self.party.barter.remove(k);
         self.home_drawn_in();
         if self.phase == Phase::Play && !(0..self.seats()).any(|k| self.stands(k)) { self.ended_by = "nobody was left"; (self.phase, self.phase_t) = (Phase::Lost, 0.); self.home_hears(crate::home::Fate::Lost, None); }
     }
@@ -283,6 +324,7 @@ impl World {
         if self.party.alone() { return; }
         self.aid_wakes();
         self.party.hands.clear();
+        self.party.barter.clear();
         self.party.after.clear();
         for k in 0..self.party.out.len() { if k != self.seated() { let own = self.new_own(); let s = &mut self.party.out[k]; (s.own, s.haven, s.under, s.air, s.prompt) = (own, Haven::default(), usize::MAX, Air::default(), None); } }
     }
@@ -432,7 +474,7 @@ impl World {
         if self.lies_down() && !self.party.gone { self.lies_there(i); }
         !self.lies_down()
     }
-    pub(crate) fn party_turned(&mut self) { self.party.turn = false; self.party_apart(); self.sits_back(); }
+    pub(crate) fn party_turned(&mut self) { self.party.turn = false; self.party_apart(); self.barter_step(); self.sits_back(); }
     /// Two do not stay in one place: they would see nothing but each other's coat. Round walls and never over an edge.
     fn party_apart(&mut self) {
         if self.party.alone() { return; }
@@ -605,6 +647,12 @@ pub(crate) fn sums(w: &World, one: fn(&World) -> Vec<(&'static str, u64)>) -> Ve
         crate::pack::Pack::put(&w.party.share_mark, &mut o);
         let text = crate::writing::letters(&o.0);
         all.push(("handoffs", crate::writing::sum(&[&text])));
+    }
+    if w.party.barter.written() {
+        let mut o = crate::pack::Out(vec![], None);
+        crate::pack::Pack::put(&w.party.barter, &mut o);
+        let text = crate::writing::letters(&o.0);
+        all.push(("barter", crate::writing::sum(&[&text])));
     }
     for to in all.iter_mut().filter(|a| a.0 == "grains") { for g in w.grains.iter().filter(|g| g.mind == Mind::Reel) { mix(&mut to.1, g.host as u64); } }
     all

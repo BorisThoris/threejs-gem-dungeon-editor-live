@@ -4000,10 +4000,16 @@ pub mod seen {
 }
 /// Several players in one world.
 pub mod party {
+    /// How far from the courtyard socket its crystal can be reached, in tiles.
+    pub const SOCKET_REACH: f32 = 2.;
     /// Reach for asking for a find or handing it to somebody, in tiles.
     pub const SHARE_AT: f32 = 2.45;
     /// How long a hand stays out, in seconds.
     pub const SHARE_FOR: f32 = 12.;
+    /// How near each delver must stand to the tally stone, in tiles.
+    pub const BARTER_AT: f32 = 1.65;
+    /// Seconds to read an offer before it falls away.
+    pub const BARTER_FOR: f32 = 25.;
     /// How near the stair everybody who stands has to be before the party goes down.
     pub const WAITS: f32 = 4.;
     /// Steps between two looks round for somebody else to be after.

@@ -159,3 +159,76 @@ fn the_shop_counts_as_the_program_does() {
     let short: String = page.lines().filter_map(|l| l.strip_prefix("> ")).collect::<Vec<_>>().join(" ");
     assert!(short.len() <= 300, "{} letters", short.len());
 }
+
+#[test]
+fn the_crystal_brings_a_friend_into_the_live_courtyard_and_sends_them_home() {
+    use gem_core::{Input, Phase, courtyard_ward::{COURTYARD_SOCKET, LANDING_PADS}};
+    use gem_dungeon::{friends::Friends, game::{Ask, Hands}};
+    use gem_ui::{Device, Party, Press};
+
+    fn frame(g: &mut Game, desk: &mut Desk, friends: &mut Friends, use_: bool, action: Option<Party>) {
+        let dt = 1. / 60.;
+        g.frame(dt, &Hands {
+            input: Input { use_, ..Input::default() }, look: (0., 0.), press: Press::default(), device: Device::Keyboard,
+            ui: (640., 360.), to_ui: &|x, y, _| (x, y), key_name: &|_| String::new(),
+        });
+        if let Some(p) = action { g.asks.push(Ask::Party(p)); }
+        let told = desk.frame(dt, g);
+        friends.frame(&told, desk, g);
+    }
+
+    let town = Town::default();
+    let atlas = gem_art::Atlas::load();
+    let [mut a, mut b] = [41, 97].map(|seed| {
+        let mut g = Game::new(&atlas, Store::Nowhere);
+        g.hub = true;
+        g.start(Delver::ALL[0], Some(seed));
+        let w = g.world.as_mut().unwrap();
+        w.phase = Phase::Play;
+        let (x, y) = COURTYARD_SOCKET;
+        let z = w.floor.ground_at(x, y);
+        (w.player.x, w.player.y, w.player.px, w.player.py, w.player.z, w.player.pz, w.player.stood) = (x, y, x, y, z, z, (x, y));
+        assert!(w.at_courtyard_socket(), "seed {seed} should have a reachable socket");
+        g.view.yaw = 0.;
+        g
+    });
+    let [mut ad, mut bd] = ["A", "B"].map(|name| Desk::new(Box::new(town.person(name)), "same"));
+    let [mut af, mut bf] = [Friends::default(), Friends::default()];
+
+    frame(&mut a, &mut ad, &mut af, false, None);
+    frame(&mut a, &mut ad, &mut af, true, None);
+    assert!(a.ui.channel.shown, "near={} can_host={} can_visit={}", a.ui.channel.near, a.ui.channel.can_host, a.ui.channel.can_visit);
+    frame(&mut a, &mut ad, &mut af, false, Some(Party::Socket));
+    for _ in 0..15 { frame(&mut a, &mut ad, &mut af, false, None); }
+    assert!(a.ui.channel.open && a.hosts_courtyard());
+    assert_eq!(a.world.as_ref().unwrap().seed, 41);
+
+    frame(&mut b, &mut bd, &mut bf, false, None);
+    frame(&mut b, &mut bd, &mut bf, true, None);
+    let lobby = b.ui.channel.runes.first().expect("the socket has a sign").lobby;
+    frame(&mut b, &mut bd, &mut bf, false, Some(Party::Cross(lobby)));
+    let mut crossings = [0; 2];
+    for _ in 0..420 {
+        frame(&mut a, &mut ad, &mut af, false, None);
+        frame(&mut b, &mut bd, &mut bf, false, None);
+        crossings[0] += a.events.iter().filter(|e| e.crossing().is_some()).count();
+        crossings[1] += b.events.iter().filter(|e| e.crossing().is_some()).count();
+        if b.party.is_some() && !b.ui.channel.crossing && crossings == [1, 1] { break; }
+    }
+
+    let w = b.world.as_ref().expect("the visitor reached the courtyard");
+    assert_eq!(w.seed, 41, "{}", b.ui.channel.note);
+    assert!(LANDING_PADS.contains(&(w.player.x, w.player.y)));
+    assert!(!b.ui.channel.shown);
+    assert_eq!(crossings, [1, 1], "the same crossing plays once for each side");
+    frame(&mut b, &mut bd, &mut bf, false, Some(Party::Leave));
+    assert_eq!(b.world.as_ref().map(|w| w.seed), Some(97));
+    assert!(b.party.is_none() && bd.place.members().is_empty());
+    frame(&mut a, &mut ad, &mut af, false, Some(Party::Socket));
+    for _ in 0..120 {
+        frame(&mut a, &mut ad, &mut af, false, None);
+        if a.party.is_none() { break; }
+    }
+    assert!(a.party.is_none() && ad.place.members().is_empty());
+    assert_eq!(a.world.as_ref().map(|w| (w.seed, w.seats())), Some((41, 1)));
+}

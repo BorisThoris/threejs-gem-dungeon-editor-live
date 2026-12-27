@@ -12,9 +12,17 @@ pub fn stands_for(key: u64) -> u64 { let mut h = DefaultHasher::new(); (key, "ke
 impl<W: Party> Session<W> {
     fn cookie(&self, of: Peer) -> u64 { let mut h = DefaultHasher::new(); (self.who.dice, of, self.who.dice).hash(&mut h); h.finish() | 1 }
 
+    fn turns_away(&self, world: Option<&W>) -> Option<Why> {
+        match self.opens {
+            Opens::Never => Some(Why::Shut),
+            Opens::Courtyard if !world.is_some_and(W::courtyard_open) => Some(Why::Courtyard),
+            _ => None,
+        }
+    }
+
     /// Somebody at the door. Nothing is remembered of them until they have said the cookie, so nobody can fill the house with
     /// names that are not there; and no answer is longer than the question.
-    pub(super) fn knocked(&mut self, from: Peer, rules: u64, key: u64, cookie: u64, delver: Delver, name: String, line: &mut dyn Line) {
+    pub(super) fn knocked(&mut self, from: Peer, rules: u64, key: u64, cookie: u64, delver: Delver, name: String, world: Option<&W>, line: &mut dyn Line) {
         let mut say = |p: Packet| line.send(from, &p.write());
         if rules != self.who.rules { return say(Packet::No(Why::Rules)); }
         if cookie != self.cookie(from) { return say(Packet::Cookie(self.cookie(from))); }
@@ -35,7 +43,7 @@ impl<W: Party> Session<W> {
                 k
             }
             None => {
-                if self.opens == Opens::Never { return say(Packet::No(Why::Shut)); }
+                if let Some(why) = self.turns_away(world) { return say(Packet::No(why)); }
                 let Some(k) = (0..SEATS).find(|k| *k != self.me && self.seats[*k].is_none()) else { return say(Packet::No(Why::Full)) };
                 self.seats[k] = Some(Seat::new(Sits { peer: from, key, delver, name, state: State::Coming, body: false, ready: false }, self.now));
                 self.told.push(Told::Knocked(k));
@@ -46,8 +54,9 @@ impl<W: Party> Session<W> {
         say(Packet::Come { cookie, secret: self.secret, seat, reign: self.reign });
     }
 
-    pub(super) fn guest_said(&mut self, k: usize, t: Turn) {
+    pub(super) fn guest_said(&mut self, k: usize, t: Turn, world: Option<&W>, line: &mut dyn Line) {
         let (cur, now, delay) = (self.cur, self.now, self.delay);
+        let closed = if self.seats[k].as_ref().is_some_and(|s| !s.sits.body) { self.turns_away(world) } else { None };
         let Some(s) = &mut self.seats[k] else { return };
         if t.no <= s.last { return; }
         (s.last, s.heard) = (t.no, now);
@@ -78,22 +87,28 @@ impl<W: Party> Session<W> {
             for r in t.runs { if r.seat == k && r.items.iter().all(Item::own) { self.streams[k].join(r.from, r.items, cur + AHEAD); } }
             if !s.needs && let Some(m) = t.mark { s.mark = Some(m); }
         } else if s.sits.state != State::Plays && !s.needs && !t.lost && t.near && t.cur.saturating_add(AHEAD) > cur {
+            if let Some(why) = closed { return self.refuses(k, why, line); }
             // Near enough. There has to be time for them to hear from which step on they count, and to say what they do in it.
             let since = self.streams[k].last().max(cur + delay) + LEAD + 1;
             while self.streams[k].last() + 2 < since { self.streams[k].push(Item::only(Note::Still)); }
-            self.streams[k].push(Item::only(if s.sits.body { Note::Still } else { Note::Comes(s.sits.delver) }));
-            self.told.push(if s.sits.body { Told::Back(k) } else { Told::Came(k) });
+            let note = if s.sits.body { Note::Still } else if self.opens == Opens::Courtyard { Note::Crosses(s.sits.delver) } else { Note::Comes(s.sits.delver) };
+            self.streams[k].push(Item::only(note));
+            if !matches!(note, Note::Crosses(_)) { self.told.push(if s.sits.body { Told::Back(k) } else { Told::Came(k) }); }
             (s.sits.state, s.sits.body, s.since, s.patience) = (State::Plays, true, since, s.patience.max(PATIENCE_LEAST));
             self.rolls = 3;
         }
     }
 
-    pub(super) fn host_turn(&mut self, world: &mut Option<W>) {
+    pub(super) fn host_turn(&mut self, world: &mut Option<W>, line: &mut dyn Line) {
         let passed = (self.now - self.was) as f32;
+        if let Some(why) = self.turns_away(world.as_ref()) {
+            for k in 0..SEATS { if self.seats[k].as_ref().is_some_and(|s| !s.sits.body) { self.refuses(k, why, line); } }
+        }
         for k in 0..SEATS {
             let late = self.streams[k].last() <= self.cur;
             let Some(s) = &mut self.seats[k] else { continue };
             match s.sits.state {
+                State::Coming if self.opens == Opens::Courtyard && self.now - s.knocks_at > COURTYARD_FOR => { self.refuses(k, Why::Broken, line); continue; }
                 State::Coming => if self.now - s.heard > COMING_FOR { self.goes(k); continue; },
                 State::Away => if self.now - s.since_away > LEFT_FOR { self.goes(k); continue; },
                 State::Plays if late => { s.patience -= passed; if s.patience < 0. { self.away(k); continue; } }
@@ -107,7 +122,7 @@ impl<W: Party> Session<W> {
             while self.streams[k].last() < self.cur + self.delay { self.streams[k].push(Item::only(Note::Still)); }
         }
         self.holds_against();
-        if let Some(w) = world { self.offers(w); }
+        if let Some(w) = world { self.offers(w, line); }
         self.weighs();
     }
     /// Not heard in time. What they have said so far still counts, nothing after it does.
@@ -129,7 +144,14 @@ impl<W: Party> Session<W> {
     /// Sends somebody away. They can knock again.
     pub fn send_off(&mut self, seat: usize, line: &mut dyn Line) {
         if !self.reigns() || seat == self.me { return; }
-        if let Some(s) = self.seats.get(seat).and_then(|s| s.as_ref()) { let bye = self.party(Said::Bye(Some(Why::SentOff))); for _ in 0..3 { line.send(s.sits.peer, &bye); } self.goes(seat); }
+        self.refuses(seat, Why::SentOff, line);
+    }
+    pub(super) fn refuses(&mut self, seat: usize, why: Why, line: &mut dyn Line) {
+        if let Some(s) = self.seats.get(seat).and_then(|s| s.as_ref()) {
+            let bye = self.party(Said::Bye(Some(why)));
+            for _ in 0..3 { line.send(s.sits.peer, &bye); }
+            self.goes(seat);
+        }
     }
 
     /// Everybody's marks against the host's own.
@@ -146,10 +168,11 @@ impl<W: Party> Session<W> {
         }
     }
     /// A save for whoever needs one, and one save for all who need it now.
-    fn offers(&mut self, w: &W) {
+    fn offers(&mut self, w: &W, line: &mut dyn Line) {
         let first = self.streams.iter().map(|s| s.first()).max().unwrap_or(0);
         let mut made: Option<(Rc<Vec<u8>>, u64)> = None;
-        for s in self.seats.iter_mut().flatten() {
+        for k in 0..SEATS {
+            let Some(s) = &mut self.seats[k] else { continue };
             // What came after it is not kept any more: it is worth nothing.
             if s.offer.as_ref().is_some_and(|o| o.step + 1 < first) { s.offer = None; }
             if s.sits.state == State::Coming && self.opens == Opens::Stairs && s.offer.is_none() && !w.landing() { continue; }
@@ -160,7 +183,10 @@ impl<W: Party> Session<W> {
                 let mut o = self.marks.back().map_or("0".into(), |m| m.parts.iter().fold(m.step.to_string(), |o, p| format!("{o} {:x}", p.1)));
                 o.push('\n');
                 o += &text;
-                if o.len() > SAVE_MOST { return; }
+                if o.len() > SAVE_MOST {
+                    if self.opens == Opens::Courtyard && !s.sits.body { self.refuses(k, Why::Broken, line); continue; }
+                    return;
+                }
                 let h = sum(0, o.as_bytes());
                 made = Some((Rc::new(o.into_bytes()), h));
                 self.saves += 1;

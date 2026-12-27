@@ -142,10 +142,12 @@ impl Platform for Steam {
         fit(&if w == self.me { f.name() } else { f.get_friend(s::SteamId::from_raw(w.0)).name() })
     }
 
-    fn open(&mut self, places: u8) {
+    fn open(&mut self, places: u8) { self.open_courtyard(places, false); }
+    fn open_courtyard(&mut self, places: u8, invite_only: bool) {
         self.leave();
+        let kind = if invite_only { s::LobbyType::Private } else { s::LobbyType::FriendsOnly };
         let (to, wish) = (self.send.clone(), self.wish);
-        self.client.matchmaking().create_lobby(s::LobbyType::FriendsOnly, places.max(1) as u32, move |r| { let _ = to.send((wish, Answer::Opened(r))); });
+        self.client.matchmaking().create_lobby(kind, places.max(1) as u32, move |r| { let _ = to.send((wish, Answer::Opened(r))); });
     }
     fn enter(&mut self, lobby: LobbyId) {
         let l = s::LobbyId::from_raw(lobby.0);
@@ -161,6 +163,29 @@ impl Platform for Steam {
     fn noted(&self, key: &str) -> Option<String> { self.client.matchmaking().lobby_data(self.lobby?, key).filter(|v| !v.is_empty()) }
     fn can_invite(&self) -> bool { true }
     fn invite(&mut self) { if let Some(l) = self.lobby { self.client.friends().activate_invite_dialog(l); } }
+
+    fn courtyard_signs(&self) -> Vec<gem_ui::Rune> {
+        let app = self.client.utils().app_id();
+        self.client.friends().get_friends(s::FriendFlags::IMMEDIATE).into_iter().filter_map(|friend| {
+            let game = friend.game_played()?;
+            if game.game.app_id() != app || game.lobby.raw() == 0 || Some(game.lobby) == self.lobby { return None; }
+            let presence = friend.rich_presence("ether_courtyard")?;
+            let mut fields = presence.split_whitespace();
+            let lobby: u64 = fields.next()?.parse().ok()?;
+            if lobby != game.lobby.raw() { return None; }
+            let above = fields.next()? == "1";
+            let places: u32 = fields.next()?.parse().ok()?;
+            Some(gem_ui::Rune { lobby, owner: friend.id().raw(), name: fit(&friend.name()), places, above })
+        }).collect()
+    }
+    fn publish_courtyard(&mut self, state: Option<(bool, u32)>) {
+        let f = self.client.friends();
+        let route = self.lobby.zip(state);
+        let sign = route.map(|(l, (above, places))| format!("{} {} {places}", l.raw(), above as u8));
+        let connect = route.filter(|(_, (above, places))| *above && *places > 0).map(|(l, _)| format!("+connect_lobby {}", l.raw()));
+        f.set_rich_presence("ether_courtyard", sign.as_deref());
+        f.set_rich_presence("connect", connect.as_deref());
+    }
 
     fn line(&self, guests: Guests) -> Option<Box<dyn gem_link::Line>> {
         use gem_link::relay::{Relay, steam};

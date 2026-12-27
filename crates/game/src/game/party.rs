@@ -17,9 +17,15 @@ const TELLS: u64 = 400;
 /// A line is kept so long after goodbye, for that to get out.
 const LINGERS: f64 = 700.;
 
+pub(super) struct LeftCourtyard {
+    world: World, view: View, paused: bool, over: bool,
+    day: Option<u32>, dives: u32, taken: i32,
+    tape: Option<Recorder>, ears: Option<gem_talk::Ears>, voice: crate::yard_voice::YardVoice,
+}
+
 pub struct Together { pub session: Session<Table>, line: Box<dyn Line>, table: Option<Table>, now: f64, owed: f32, /// How often the world has been another all of a sudden.
     mends: u32, /// The others know how much of a wound this player wants to feel.
-    bites: bool, /// Who plays here when nobody does: one that waits for the others.
+    bites: bool, courtyard_owner: bool, crossed_at: [u32; SEATS], /// Who plays here when nobody does: one that waits for the others.
     bot: Option<Fellow> }
 impl Together {
     /// The last sum of the whole dungeon, and after which step.
@@ -34,9 +40,69 @@ impl Game {
         who.delver = self.records.last_delver.unwrap_or_default();
         let mut session = match host { None => Session::host(who), Some(to) => Session::guest(who, to) };
         session.opens = Opens::Always;
-        self.party = Some(Box::new(Together { session, line, table: None, now: 0., owed: 0., mends: 0, bites: false, bot: None }));
+        self.party = Some(Box::new(Together { session, line, table: None, now: 0., owed: 0., mends: 0, bites: false, courtyard_owner: false, crossed_at: [0; SEATS], bot: None }));
         self.ui.friends.note.clear();
     }
+    pub fn opens_courtyard(&mut self, mut who: Me, line: Box<dyn Line>) -> bool {
+        if self.party.is_some() || !self.world.as_ref().is_some_and(World::at_courtyard_socket) { return false; }
+        self.leave();
+        let Some(world) = self.world.take() else { return false; };
+        who.delver = world.delver;
+        let mut session = Session::host(who);
+        session.opens = Opens::Courtyard;
+        self.party = Some(Box::new(Together { session, line, table: Some(Table::from_courtyard(world)), now: 0., owed: 0., mends: 0, bites: false, courtyard_owner: true, crossed_at: [0; SEATS], bot: None }));
+        self.pending = Input::default();
+        true
+    }
+
+    pub fn crosses(&mut self, mut who: Me, line: Box<dyn Line>, host: Peer) {
+        self.leave();
+        self.crossing_home = self.world.take().map(|world| LeftCourtyard {
+            world, view: self.view, paused: self.paused, over: self.over, day: self.day, dives: self.dives, taken: self.taken,
+            tape: self.tape.take(), ears: self.ears.take(), voice: std::mem::take(&mut self.yard_voice),
+        });
+        who.delver = self.records.last_delver.unwrap_or_default();
+        let mut session = Session::guest(who, host);
+        session.opens = Opens::Never;
+        self.party = Some(Box::new(Together { session, line, table: None, now: 0., owed: 0., mends: 0, bites: false, courtyard_owner: false, crossed_at: [0; SEATS], bot: None }));
+        self.pending = Input::default();
+    }
+
+    pub fn hosts_courtyard(&self) -> bool { self.party.as_ref().is_some_and(|p| p.courtyard_owner) }
+
+    pub fn sends_visitors_home(&mut self) {
+        if let Some(p) = self.party.as_mut().filter(|p| p.courtyard_owner) {
+            for seat in 1..SEATS { p.session.send_off(seat, &mut *p.line); }
+        }
+    }
+
+    pub fn visitor_left_lobby(&mut self, peer: Peer) {
+        if let Some(p) = self.party.as_mut().filter(|p| p.courtyard_owner)
+            && let Some(seat) = (1..SEATS).find(|&k| p.session.whereabouts(k) == Some(peer)) {
+            p.session.send_off(seat, &mut *p.line);
+        }
+    }
+
+    pub fn return_to_solo_courtyard(&mut self) -> bool {
+        if !self.party.as_ref().is_some_and(|p| p.courtyard_owner && p.session.alone()) || !self.world.as_mut().is_some_and(World::close_courtyard_party) { return false; }
+        let world = self.world.take();
+        self.part();
+        self.world = world;
+        self.due = true;
+        self.save();
+        true
+    }
+
+    pub(super) fn write_courtyard(&mut self) {
+        let Some(world) = self.world.as_ref().and_then(World::courtyard_owner_copy) else { return };
+        let text = world.save_exact();
+        if text.is_empty() || !self.store.put("run", &text) { return; }
+        self.saved = text;
+        self.below = false;
+        self.home = world.home;
+        self.store.put("above", &self.home.to_text());
+    }
+
     /// A run of one's own is written down and waits.
     pub fn goes_to_title(&mut self) {
         if self.world.is_none() { return; }
@@ -55,10 +121,17 @@ impl Game {
     pub fn go_as(&mut self, delver: Delver) { if let Some(p) = &mut self.party { p.session.ready(delver, true); } self.records.last_delver = Some(delver); }
     /// Goodbye. The others go on.
     pub fn part(&mut self) {
+        if self.hosts_courtyard() { self.write_courtyard(); }
         let Some(mut p) = self.party.take() else { return };
         p.session.leave(&mut *p.line);
         self.parting = Some((p.line, p.now, p.now + LINGERS));
         if p.table.is_some() || self.world.is_some() { self.world = None; self.paused = false; }
+        if let Some(h) = self.crossing_home.take() {
+            (self.world, self.view, self.paused, self.held, self.owed, self.alpha) = (Some(h.world), h.view, h.paused, 0., 0., 1.);
+            (self.over, self.day, self.dives, self.taken) = (h.over, h.day, h.dives, h.taken);
+            (self.tape, self.ears, self.yard_voice) = (h.tape, h.ears, h.voice);
+            self.pending = Input::default();
+        }
         self.ui.friends.mates.clear();
         self.ui.friends.waits.clear();
     }
@@ -101,7 +174,7 @@ impl Game {
             let went = p.session.turn(p.now as u64, &mut *p.line, &mut p.table, &self.pending);
             if let (Some(t), Some(start)) = (&mut self.trace, start) { t.party(start, went.steps, p.session.at()); }
             #[cfg(feature = "diagnostics")] { self.evidence.steps += went.steps; }
-            self.world = p.table.as_mut().and_then(|t| t.lend(p.session.seat()));
+            self.world = p.table.as_mut().filter(|t| t.has_seat(p.session.seat())).and_then(|t| t.lend(p.session.seat()));
             // What was pressed is with the session now.
             self.pending = still_down(&self.pending, &hands.press, playing && self.bot.is_none());
             given = true;
@@ -116,7 +189,12 @@ impl Game {
             // It is another floor to whoever has drawn the last one, however alike they are.
             if went.anew || anew { for _ in 0..p.mends { w.floor.made_anew(); } }
             let there = w.floor.place;
-            if was.is_none() || anew { self.arrives(); }
+            let crossed = self.ui.channel.crossing && p.session.plays() && !w.left(p.session.seat());
+            if crossed {
+                self.ui.channel.crossing = false;
+                self.ui.shut_channel();
+                self.arrives();
+            } else if (was.is_none() && !p.courtyard_owner && !self.ui.channel.crossing) || anew { self.arrives(); }
             else if was.is_some_and(|w| w.0.place != there) { self.view = View { yaw: w.player.face, pitch: 0. }; }
             else if self.bot.is_some() && !still { self.view = follow(self.view, w.player.face); }
         }
@@ -124,7 +202,13 @@ impl Game {
         if given { self.pending = still_down(&self.pending, &Press::default(), false); }
         // While everybody waits nothing moves, not even between two steps.
         self.alpha = if still { self.alpha.max((p.owed / DT).clamp(0., 1.)) } else { (p.owed / DT).clamp(0., 1.) };
-        self.events.extend(p.session.events());
+        let at = p.session.at();
+        self.events.extend(p.session.events().into_iter().filter(|e| {
+            let Some((step, k)) = e.crossing() else { return true; };
+            let Some(last) = p.crossed_at.get_mut(k).filter(|last| **last < step) else { return false; };
+            *last = step;
+            at.saturating_sub(step) <= 42 && self.world.as_ref().is_some_and(|w| w.on_courtyard() && w.stands(k))
+        }));
         #[cfg(feature = "diagnostics")] {
             self.evidence.tick = p.session.at() as u64;
             self.evidence.session = Some((p.session.seat(), p.session.at(), p.mends, p.sum()));
@@ -136,7 +220,13 @@ impl Game {
             if self.records.learnt.watch(w) | self.records.odd.watch(w) { self.store.put("records", &self.records.to_text()); }
         }
         self.ends();
-        if let Some(why) = out { self.part(); self.ui.say(why); self.ui.friends.note = why.into(); }
+        if let Some(why) = out {
+            self.part();
+            self.ui.channel.crossing = false;
+            self.ui.channel.note = why.into();
+            self.ui.say(why);
+            self.ui.friends.note = why.into();
+        }
     }
     /// The first sight of their dungeon.
     fn arrives(&mut self) {

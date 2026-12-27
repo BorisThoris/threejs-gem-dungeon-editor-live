@@ -22,7 +22,8 @@ pub enum Why { /// Another build, or other data.
     Shut, /// The host has sent them away, or given up waiting for them.
     SentOff, /// Nobody has answered.
     Silence, /// The host has gone, and nobody can go on from here.
-    Broken }
+    Broken, /// There is no safe courtyard landing.
+    Courtyard }
 
 /// Who sits where, as the host tells everybody.
 #[derive(Clone, PartialEq, Debug)]
@@ -90,9 +91,10 @@ impl Why {
         Why::SentOff => "You are not in this party any more.",
         Why::Silence => "Nobody answers there.",
         Why::Broken => "The way into their dungeon was lost.",
+        Why::Courtyard => "Their courtyard is unavailable. Try again when there is room above.",
     } }
 }
-fn why(n: u8) -> Option<Why> { [Why::Rules, Why::Full, Why::Shut, Why::SentOff, Why::Silence, Why::Broken].into_iter().find(|w| *w as u8 == n) }
+fn why(n: u8) -> Option<Why> { [Why::Rules, Why::Full, Why::Shut, Why::SentOff, Why::Silence, Why::Broken, Why::Courtyard].into_iter().find(|w| *w as u8 == n) }
 /// Names are shown to others: no more than fit, and nothing that is not a letter of some kind.
 pub fn tidy(name: &str) -> String { name.chars().filter(|c| !c.is_control() && !('\u{200b}'..='\u{200f}').contains(c) && !('\u{202a}'..='\u{202e}').contains(c) && !('\u{2066}'..='\u{2069}').contains(c)).take(NAME).collect::<String>().trim().into() }
 fn delver(i: &mut In) -> Option<Delver> { Delver::from_index(i.n8()? as usize) }

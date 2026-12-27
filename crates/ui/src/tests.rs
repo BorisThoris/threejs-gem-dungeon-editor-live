@@ -147,6 +147,56 @@ fn drive(name: &str, script: Vec<Press>) -> (Ui, Vec<Action>) {
 }
 
 #[test]
+fn keyboard_and_pad_choose_the_two_handfuls_at_the_tally_stone() {
+    use gem_core::barter::{Barter, Stack};
+    use gem_core::share::Share;
+    use gem_matter::Stuff::{Bone, Wood};
+
+    let (atlas, _) = stage::atlas();
+    let mut sc = scene("pause");
+    let mut world = World::above(7, Delver::Courier);
+    assert!(world.joins_courtyard(1, Delver::Courier));
+    world.lab_stand(59.5, 51.5);
+    world.by(1, |w| w.lab_stand(60.5, 52.5));
+    world.lab_store(Wood, 30);
+    world.by(1, |w| w.lab_store(Bone, 23));
+    (sc.world, sc.paused, sc.device) = (Some(world), true, Device::Keyboard);
+    let (mut ui, mut out) = (Ui::new(&atlas), UiFrame::default());
+    ui.open_barter();
+    let (w, h) = (480., 270.);
+    let mut st = sc.settings.clone();
+    let proposed = {
+        let mut go = |ui: &mut Ui, press| ui.frame(&Ctx { press, ..ctx(&sc, w, h) }, &mut st, &mut out);
+        for _ in 0..3 { go(&mut ui, Press::default()); }
+        assert!(ui.barter_open());
+        for id in [23, 34] { ui.nav.focus = id; go(&mut ui, stage::ok()); }
+        ui.nav.focus = 70;
+        go(&mut ui, stage::ok()).into_iter().find(|a| matches!(a, Action::Share(_))).expect("the keyboard selected an offer")
+    };
+    let Action::Share(share) = proposed else { unreachable!() };
+    assert_eq!(share, Share::Barter(Barter::Offer(1, Stack { stuff: Wood, grains: 2 }, Stack { stuff: Bone, grains: 11 })));
+    let world = sc.world.as_mut().unwrap();
+    assert!(world.share(share));
+    assert_eq!(world.seat(0).craft.store.of(Wood), 30, "an offer alone never moves the materials");
+    world.sit(1);
+    sc.device = Device::Pad;
+    let mut ui = Ui::new(&atlas);
+    ui.open_barter();
+    for _ in 0..3 { ui.log = Log::default(); ui.frame(&ctx(&sc, w, h), &mut st, &mut out); }
+    let labels: Vec<_> = ui.log.lines.iter().map(|l| l.2.as_str()).collect();
+    assert!(labels.contains(&"11 grains of bone") && labels.contains(&"2 grains of wood"), "{labels:?}");
+    let bad = faults("tally stone", w, h, &ui.log, &out);
+    assert!(bad.is_empty(), "{}", bad.join("\n"));
+    ui.nav.focus = 80;
+    ui.frame(&Ctx { press: stage::right(), ..ctx(&sc, w, h) }, &mut st, &mut out);
+    let acts = ui.frame(&Ctx { press: stage::ok(), ..ctx(&sc, w, h) }, &mut st, &mut out);
+    let world = sc.world.as_mut().unwrap();
+    let some = acts.into_iter().any(|a| matches!(a, Action::Share(share @ Share::Barter(Barter::Answer(_, true))) if world.share(share)));
+    assert!(some, "the recipient confirmed with the pad");
+    assert_eq!((world.seat(0).craft.store.of(Bone), world.player.craft.store.of(Wood)), (11, 2));
+}
+
+#[test]
 fn a_run_can_be_started_by_keys_with_a_seed() {
     use stage::*;
     let digit = |d| Press { digit: Some(d), ..Press::default() };

@@ -55,6 +55,25 @@ fn two_machines_have_one_dungeon_and_a_third_comes_into_it() {
 }
 
 #[test]
+fn a_guest_from_the_ether_lands_in_the_courtyard_already_being_played() {
+    let mut w = gem_core::World::above(77, Delver::ALL[0]);
+    w.player.lives = 2;
+    let pad = w.courtyard_arrival().expect("a clear landing stone");
+    let mut r = Rig::new(3, Bad { delay: 20., uneven: 10., ..Default::default() }, Together::from_courtyard(w), 1);
+    r.all[0].s.opens = gem_link::session::Opens::Courtyard;
+    let mut give = |_, _, _: Option<&Together>| Input::default();
+    assert!(r.until(12., &mut give, |r| r.all.iter().all(|m| m.world.as_ref().is_some_and(|w| w.has_seat(1)))));
+    whole(&r);
+    for m in r.all {
+        let w = m.world.as_ref().unwrap().world();
+        let p = w.seat(1);
+        assert!(w.is_above());
+        assert_eq!((p.x, p.y), pad, "machine {}", m.n);
+        assert_eq!(w.seat(0).lives, 2, "machine {}", m.n);
+    }
+}
+
+#[test]
 fn who_reads_a_party_goes_on_as_the_one_who_wrote_it() {
     let mut a = Together::new(12, Delver::ALL[0]);
     a.comes(1, Delver::ALL[1]);

@@ -225,7 +225,7 @@ fn damps(k: usize) -> bool { crate::wet::douses(HANGS[k]) }
 
 impl World {
     /// Whether air goes through a tile now: through a hole in a wall too.
-    pub(crate) fn airy(&self, i: usize) -> bool { let (n, w) = (self.floor.flags.len(), self.floor.w as usize); i >= w && i < n - w && self.floor.flags[i] & OPAQUE == 0 }
+    pub(crate) fn airy(&self, i: usize) -> bool { let (n, w) = (self.floor.flags.len(), self.floor.w as usize); i >= w && i < n - w && self.floor.flags[i] & OPAQUE == 0 && !self.floor.courtyard_ward_tile(i) }
     /// Where nobody has been it hangs as it was left.
     fn gas_kept(&self, i: usize) -> bool { !self.floor.made.is_empty() && { let r = self.floor.room_at[i]; r >= 0 && !self.floor.rooms[r as usize].visited && self.floor.made_of(r as usize).is_some() } }
 

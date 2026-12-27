@@ -680,6 +680,7 @@ impl World {
     // ------------------------------------------------------------ being hurt
     /// A blow (`damage` above 0) or a push (0) from the direction `angle`, `push` tiles back.
     pub(crate) fn wound(&mut self, m: &mut Mob, damage: i32, angle: f32, push: f32, cut: Cut) {
+        if self.floor.courtyard_ward(m.x, m.y) { return; }
         if m.mode == Mode::Dead || m.mode == Mode::Down && crate::folk::is(m.kind) { return; }
         self.party_struck(m);
         let met = self.met(m, damage, &cut).pack();

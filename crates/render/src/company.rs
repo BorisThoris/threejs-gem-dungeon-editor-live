@@ -53,12 +53,13 @@ impl Company {
         let own = seat as usize == w.seated();
         let (x, y) = (p.px + (p.x - p.px) * alpha, p.py + (p.y - p.py) * alpha);
         let k = self.all.iter().position(|a| a.id == seat && a.own == own).unwrap_or_else(|| {
-            self.all.push(One { id: seat, own, used: true, arrival: 0., slung: Default::default(), at: (x, y), now: Moves { lamp: if p.lamp_up { 1. } else { 0. }, ..Default::default() }, since: 99., weapon: p.weapon, shows: None, body: Body::default(), blades: Default::default(), draws: Default::default(), brace: 0., caught: 0., shield_jolt: [0.; 2], moved: Default::default() });
+            self.all.push(One { id: seat, own, used: true, arrival: if w.on_courtyard() { ARRIVE } else { 0. }, slung: Default::default(), at: (x, y), now: Moves { lamp: if p.lamp_up { 1. } else { 0. }, ..Default::default() }, since: 99., weapon: p.weapon, shows: None, body: Body::default(), blades: Default::default(), draws: Default::default(), brace: 0., caught: 0., shield_jolt: [0.; 2], moved: Default::default() });
             self.all.len() - 1
         });
         let one = &mut self.all[k];
         one.used = true;
-        one.arrival += s.dt;
+        if s.events.iter().any(|e| e.crossing().is_some_and(|(_, k)| k == seat as usize)) { one.arrival = 0.; }
+        else { one.arrival = (one.arrival + s.dt).min(ARRIVE); }
         one.walk((x, y), p, s.dt);
         if own && (cam.pitch >= LOOK_AT_BODY || p.act == Act::Dead) { return; }
         let f = seen::figure(who);
@@ -156,14 +157,16 @@ impl Company {
             }
             return;
         }
-        if let Some((i, v)) = plan(f).flame.filter(|_| p.using.is_none() && seen::alight(p)) { let at = self.parts[i as usize].put(v); self.flames.push(([at.0, at.1, at.2 + g], p.sees)); }
-        self.feet.push((x, y, g));
+        let coming = if s.still { 1. } else { (one.arrival / ARRIVE).clamp(0., 1.) };
         let id = OTHERS | seat << 3;
-        if far < FAR { casts.note(id, f, &one.body, &self.parts, g, true); }
+        if coming >= 1. {
+            if let Some((i, v)) = plan(f).flame.filter(|_| p.using.is_none() && seen::alight(p)) { let at = self.parts[i as usize].put(v); self.flames.push(([at.0, at.1, at.2 + g], p.sees)); }
+            self.feet.push((x, y, g));
+            if far < FAR { casts.note(id, f, &one.body, &self.parts, g, true); }
+        }
         if far < WITHIN && p.act != Act::Dead || !cam.sees([x, y, g + 0.9], 2.) && far > 3. { return; }
         out.sick = p.ill;
         let flash = if p.act == Act::Hurt && p.act_t < 0.12 { 0.3 } else { 0. };
-        let coming = if s.still { 1. } else { (one.arrival / ARRIVE).clamp(0., 1.) };
         let trim = |out: &mut Grains| { if coming < 1. { out.trim(g + coming * 2.03); } };
         out.body(id, f, &one.body, g, flash, (1. - coming) * 0.38, |parts, _| std::mem::swap(parts, &mut self.parts));
         trim(out);
@@ -285,7 +288,7 @@ impl Company {
                 turn(&mut self.parts);
                 let iron = h == active && weapon == Some(p.weapon) && p.gear.info(p.weapon).balls == 0;
                 let lit = p.blade_lit_until > w.time && iron;
-                if lit { let tip = tip(by, p.face); self.torches.push([x + tip.0, y + tip.1, g + tip.2]); }
+                if lit && coming >= 1. { let tip = tip(by, p.face); self.torches.push([x + tip.0, y + tip.1, g + tip.2]); }
                 out.hot = if iron { p.blade_heat(w.time) } else { 0. };
                 out.body(item, *arm, blade, g, 0., if lit { 0.35 } else { 0. }, |parts, _| std::mem::swap(parts, &mut self.parts));
                 trim(out);

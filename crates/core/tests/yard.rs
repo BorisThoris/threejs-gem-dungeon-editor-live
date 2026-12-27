@@ -8,6 +8,132 @@ use gem_core::tuning::DT;
 use gem_core::ways::{DEEP, UP};
 use gem_core::*;
 
+#[test]
+fn a_blast_cannot_break_the_courtyard_ward_but_the_yard_still_breaks() {
+    let mut w = World::lab_land(7);
+    assert_eq!(w.joins(Delver::ALL[1]), Some(1));
+    for (seat, x, y) in [(0, 57.3, 51.0), (1, 58.5, 51.5)] {
+        w.by(seat, |w| { w.lab_stand(x, y); w.player.safe_until = 0.; });
+    }
+    let first = w.floor.things.len();
+    w.floor.add_thing(ThingKind::Crate, 59.5, 52.5, Spot::Yard as usize);
+    w.floor.add_thing(ThingKind::Crate, 56.5, 51.5, Spot::Yard as usize);
+    let had = [w.seat(0).lives, w.seat(1).lives];
+    w.lab_bomb(57.5, 51.5);
+    for _ in 0..40 { w.step_party(&[Input::default(); 2]); }
+    assert!(w.events.iter().any(|e| e.kind == Ev::Boom), "the bomb outside the ward must go off");
+    assert!(w.seat(0).lives < had[0] && w.seat(1).lives == had[1], "the blast left {}, {} of {had:?}", w.seat(0).lives, w.seat(1).lives);
+    assert!(!w.floor.things[first].gone && w.prop(first).is_none());
+    assert!(w.floor.things[first + 1].gone, "the practice crate beyond the ward still breaks");
+}
+
+#[test]
+fn the_courtyard_ward_keeps_out_kicks_fire_spills_and_fumes() {
+    use gem_core::courtyard_ward::{COURTYARD_SOCKET, LANDING_PADS};
+    use gem_matter::Stuff;
+
+    let mut w = World::lab_land(7);
+    assert_eq!(w.joins(Delver::ALL[1]), Some(1));
+    let (a, b) = ((57.5, 53.0), (58.5, 53.0));
+    w.lab_stand(a.0, a.1);
+    w.by(1, |w| w.lab_stand(b.0, b.1));
+    for n in 0..40 { w.step_party(&[Input { aim: Some(0.), kick: n == 0, ..Default::default() }, Input::default()]); }
+    assert_eq!((w.seat(1).x, w.seat(1).y, w.seat(1).sent_by_friend), (b.0, b.1, false));
+    let outside = (57.9, 52.5);
+    w.lab_light(outside.0, outside.1);
+    w.lab_pour(Stuff::Oil, outside.0, outside.1);
+    w.lab_gas(Stuff::Venom, outside.0, outside.1, 6., 0.9);
+    w.lab_light(COURTYARD_SOCKET.0, COURTYARD_SOCKET.1);
+    w.lab_pour(Stuff::Oil, COURTYARD_SOCKET.0, COURTYARD_SOCKET.1);
+    w.lab_gas(Stuff::Venom, COURTYARD_SOCKET.0, COURTYARD_SOCKET.1, 6., 0.9);
+    let gas = gem_core::smoke::kind_of(Stuff::Venom).expect("a fume");
+    assert!(w.pools.at(outside.0, outside.1).is_some());
+    assert!(w.smoke.of_kind(gas, w.floor.idx(outside.0, outside.1)) > 0.);
+    assert!(w.fires.iter().any(|f| (f.x, f.y) == (outside.0 as i32, outside.1 as i32)));
+    for _ in 0..90 { w.step_party(&[Input::default(); 2]); }
+    assert!(w.pools.cells.iter().all(|c| { let p = w.pools.spot(c.at); !w.floor.courtyard_ward(p.0, p.1) }));
+    assert!(w.smoke.tiles().iter().all(|&i| w.smoke.of_kind(gas, i as usize) == 0. || !w.floor.courtyard_ward((i % W as u32) as f32, (i / W as u32) as f32)));
+    assert!(w.fires.iter().all(|f| !w.floor.courtyard_ward(f.x as f32, f.y as f32)));
+    assert!(LANDING_PADS.into_iter().all(|(x, y)| w.floor.courtyard_ward(x, y) && w.floor.tile(x, y).open()));
+}
+
+/// Two delvers with different handfuls, on the stones within the ward.
+fn at_barter() -> World {
+    let mut w = World::above(7, Delver::Courier);
+    assert!(w.joins_courtyard(1, Delver::Courier));
+    w.lab_stand(59.5, 51.5);
+    w.by(1, |w| w.lab_stand(60.5, 52.5));
+    w.lab_store(gem_matter::Stuff::Wood, 30);
+    w.by(1, |w| w.lab_store(gem_matter::Stuff::Bone, 23));
+    w
+}
+fn barter_terms(to: usize, grains: u16) -> gem_core::barter::Barter {
+    use gem_core::barter::{Barter, Stack};
+    use gem_matter::Stuff::{Bone, Wood};
+    Barter::Offer(to, Stack { stuff: Wood, grains }, Stack { stuff: Bone, grains: 7 })
+}
+fn barter_grains(w: &World) -> [[u16; 2]; 2] {
+    use gem_matter::Stuff::{Bone, Wood};
+    [0, 1].map(|seat| [Wood, Bone].map(|s| w.seat(seat).craft.store.of(s)))
+}
+
+#[test]
+fn the_two_handfuls_move_once_in_the_trade_the_recipient_reads() {
+    use gem_core::{barter::Barter, share::Share, tape::Between};
+    let mut w = at_barter();
+    let command = Between::Share(Share::Barter(barter_terms(1, 11)));
+    Between::from_text(&command.text()).expect("the proposal goes over the line").on(&mut w);
+    let first = w.barter_offer().expect("offered").id;
+    assert!(!w.barter(Barter::Answer(first, true)), "the proposer cannot answer their own offer");
+    assert!(w.barter(barter_terms(1, 13)));
+    let second = w.barter_offer().expect("replaced").id;
+    assert_eq!(barter_grains(&w), [[30, 0], [0, 23]], "both keep what they brought until agreement");
+    assert_ne!(first, second);
+
+    let mut resumed = World::party_unpack(&w.party_pack()).expect("both players and their offer come back");
+    assert!(!resumed.by(1, |w| w.barter(Barter::Answer(first, true))), "old terms no longer stand");
+    let accept = Between::Share(Share::Barter(Barter::Answer(second, true)));
+    for world in [&mut w, &mut resumed] {
+        world.by(1, |w| Between::from_text(&accept.text()).expect("the answer goes over the line").on(w));
+        assert_eq!(barter_grains(world), [[17, 7], [13, 16]]);
+        assert!(!world.by(1, |w| w.barter(Barter::Answer(second, true))), "a repeated answer cannot move the goods twice");
+        let kept = World::resume(world.checkpoint()).expect("both sides were written together");
+        assert_eq!(barter_grains(&kept), [[17, 7], [13, 16]]);
+        assert!(kept.barter_offer().is_none(), "a saved visit is not a standing offer in a new one");
+        world.audit().expect("the trade keeps all the grains");
+    }
+}
+
+#[test]
+fn a_full_pouch_a_closed_visit_or_a_late_answer_leaves_both_handfuls_where_they_were() {
+    use gem_core::barter::Barter;
+    use gem_core::tuning::{craft::STORE_HOLDS, party::BARTER_FOR};
+    use gem_matter::Stuff::Wood;
+    let mut w = at_barter();
+    assert!(w.barter(barter_terms(1, 11)));
+    let id = w.barter_offer().unwrap().id;
+    w.by(1, |w| w.lab_store(Wood, STORE_HOLDS));
+    let before = barter_grains(&w);
+    assert!(!w.by(1, |w| w.barter(Barter::Answer(id, true))));
+    assert_eq!(barter_grains(&w), before, "a full pouch must stop both sides");
+
+    let mut w = at_barter();
+    assert!(w.barter(barter_terms(1, 11)));
+    let id = w.barter_offer().unwrap().id;
+    w.quits(1);
+    assert!(w.joins_courtyard(1, Delver::Courier));
+    w.by(1, |w| w.lab_stand(60.5, 52.5));
+    assert!(!w.by(1, |w| w.barter(Barter::Answer(id, true))), "a new guest cannot accept an offer to the old one");
+    assert_eq!(w.player.craft.store.of(Wood), 30);
+
+    let mut w = at_barter();
+    assert!(w.barter(barter_terms(1, 11)));
+    let id = w.barter_offer().unwrap().id;
+    w.time += BARTER_FOR;
+    assert!(!w.by(1, |w| w.barter(Barter::Answer(id, true))));
+    assert_eq!(barter_grains(&w), [[30, 0], [0, 23]]);
+}
+
 fn step(w: &mut World, i: &Input) {
     w.step(i);
     w.events.clear();

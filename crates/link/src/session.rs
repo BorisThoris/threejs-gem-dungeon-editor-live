@@ -51,7 +51,9 @@ pub enum Told { /// Somebody has a seat, and is on their way.
 /// Whom a host lets in, and when.
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
 pub enum Opens { /// When the party has just come to a floor.
-    #[default] Stairs, Always, Never }
+    #[default] Stairs, Always, Never,
+    /// There is a place for a guest to arrive above.
+    Courtyard }
 
 /// Who is playing here.
 #[derive(Clone, Debug)]
@@ -74,12 +76,13 @@ struct Seat {
     sits: Sits, heard: u64, last: u32, patience: f32, acks: [u32; SEATS], /// From which step on its inputs count, 0 for not now.
     since: u32, /// Its world is no good, or it has none: it needs a save.
     needs: bool, lost: bool, offer: Option<Offer>, rested: u64, /// The last step at which it was the same as here.
-    alike: u32, mark: Option<(u32, u32)>, spare: Option<i32>, usual: Option<f32>, since_away: u64, /// Nothing has been heard of it since this host took over.
+    alike: u32, mark: Option<(u32, u32)>, spare: Option<i32>, usual: Option<f32>, since_away: u64, /// When this attempt to join began.
+    knocks_at: u64, /// Nothing has been heard of it since this host took over.
     fresh: bool,
 }
 impl Seat {
     fn new(sits: Sits, now: u64) -> Seat {
-        Seat { sits, heard: now, last: 0, patience: PATIENCE, acks: [0; SEATS], since: 0, needs: true, lost: true, offer: None, rested: 0, alike: 0, mark: None, spare: None, usual: None, since_away: now, fresh: true }
+        Seat { sits, heard: now, last: 0, patience: PATIENCE, acks: [0; SEATS], since: 0, needs: true, lost: true, offer: None, rested: 0, alike: 0, mark: None, spare: None, usual: None, since_away: now, knocks_at: now, fresh: true }
     }
 }
 /// A save on its way to somebody.
@@ -146,26 +149,29 @@ impl<W: Party> Session<W> {
             Stage::Out => return went,
             Stage::Party => {}
         }
-        if self.reigns() { self.host_turn(world); } else { self.guest_turn(world); }
+        if self.reigns() { self.host_turn(world, line); } else { self.guest_turn(world); }
         if self.stage != Stage::Party { return went; }
         // Whoever never asks is not told everything.
         if self.told.len() > TELLS { self.told.drain(..TELLS / 2); }
-        self.steps(world, &mut went);
-        self.speaks(line);
+        self.steps(world, &mut went, line);
+        if self.stage == Stage::Party { self.speaks(line); }
         went
     }
 
     fn hears(&mut self, from: Peer, p: Packet, line: &mut dyn Line, world: &mut Option<W>, went: &mut Went) {
         match (self.stage, p) {
-            (Stage::Party, Packet::Knock { rules, key, cookie, delver, name }) if self.reigns() => self.knocked(from, rules, key, cookie, delver, name, line),
+            (Stage::Party, Packet::Knock { rules, key, cookie, delver, name }) if self.reigns() => {
+                self.knocked(from, rules, key, cookie, delver, name, world.as_ref(), line);
+            }
             (Stage::Knocks { .. }, p) if from == self.to => self.answered(p),
             (Stage::Party, Packet::Party { secret, seat, reign, said }) if secret == self.secret && seat != self.me => {
                 match said {
                     Said::Roll(all, forks) => self.rolled(from, seat, reign, all, forks),
+                    Said::Bye(Some(why)) if self.host == SEATS && from == self.to && reign == self.reign => self.out(why),
                     // Whoever is spoken to like this has no seat any more, and does not know it yet.
                     _ if self.reigns() && reign == self.reign && !self.seats[seat].as_ref().is_some_and(|s| s.sits.peer == from) => { if !matches!(said, Said::Bye(_)) { let bye = self.party(Said::Bye(Some(Why::SentOff))); line.send(from, &bye); } }
                     _ if reign != self.reign || !self.seats[seat].as_ref().is_some_and(|s| s.sits.peer == from) => {}
-                    Said::Turn(t) => if self.reigns() { self.guest_said(seat, t) } else if seat == self.host { self.host_said(t) },
+                    Said::Turn(t) => if self.reigns() { self.guest_said(seat, t, world.as_ref(), line) } else if seat == self.host { self.host_said(t) },
                     Said::Piece(p) => if seat == self.host { self.piece(p, world, went) },
                     Said::Bye(w) => if self.reigns() { self.goes(seat) } else if seat == self.host { match w { Some(w) => self.out(w), None => self.bye = true } },
                 }
@@ -175,7 +181,7 @@ impl<W: Party> Session<W> {
     }
 
     /// Takes the steps everything is there for.
-    fn steps(&mut self, world: &mut Option<W>, went: &mut Went) {
+    fn steps(&mut self, world: &mut Option<W>, went: &mut Went, line: &mut dyn Line) {
         if self.reigns() && self.rests && self.alone() { self.waits = None; self.gauge = Gauge::default(); return; }
         let Some(w) = world else { return };
         self.gives();
@@ -188,8 +194,9 @@ impl<W: Party> Session<W> {
         let most = match ready.unwrap_or(0) { _ if self.reigns() => 1, n if n > FAR as i32 => RUSH, n if n > self.delay as i32 + 2 => HURRY, _ => 1 };
         for _ in 0..most {
             if self.missing() != 0 { break; }
-            self.step(w);
+            self.step(w, line);
             went.steps += 1;
+            if self.stage != Stage::Party { break; }
             self.gives();
         }
     }
@@ -218,14 +225,31 @@ impl<W: Party> Session<W> {
     /// The seats whose next step is not known, a bit each.
     fn missing(&self) -> u8 { (0..SEATS).filter(|k| self.streams[*k].last() <= self.cur).fold(0, |n, k| n | 1 << k) }
 
-    fn step(&mut self, w: &mut W) {
+    fn step(&mut self, w: &mut W, line: &mut dyn Line) {
         let at = self.cur + 1;
         let mut given = [Input::default(); SEATS];
-        for k in 0..SEATS {
+        let mut crossed = [true; SEATS];
+        for (k, crossed) in crossed.iter_mut().enumerate() {
             let Some(i) = self.streams[k].at(at) else { continue };
-            match i.note { Note::Comes(d) => w.comes(k, d), Note::Goes => w.goes(k), _ => {} }
+            match i.note {
+                Note::Comes(d) => w.comes(k, d),
+                Note::Goes => w.goes(k),
+                Note::Crosses(d) => {
+                    *crossed = w.crosses(k, d);
+                    if *crossed {
+                        if self.reigns() { self.told.push(Told::Came(k)); }
+                    } else {
+                        if self.reigns() {
+                            if let Some(s) = &mut self.seats[k] { s.sits.body = false; }
+                            self.refuses(k, Why::Courtyard, line);
+                        } else if k == self.me { self.out(Why::Courtyard); }
+                    }
+                }
+                _ => {}
+            }
         }
         for k in 0..SEATS {
+            if !crossed[k] { continue; }
             let Some(i) = self.streams[k].at(at) else { continue };
             for b in &i.does { w.does(k, b); }
             given[k] = i.held.input();

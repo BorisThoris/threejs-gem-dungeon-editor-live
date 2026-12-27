@@ -113,7 +113,7 @@ impl World {
         let p = &self.player;
         let near = crate::tuning::falls::STRIKES;
         self.everybody().filter_map(|(k, q)| {
-            if k == self.seated() || !q.stands() || !(near.0..=near.1).contains(&(q.z - p.z)) { return None; }
+            if k == self.seated() || !q.stands() || self.floor.courtyard_ward(q.x, q.y) || !(near.0..=near.1).contains(&(q.z - p.z)) { return None; }
             let d = far(q.x, q.y) - crate::tuning::PLAYER_R;
             let off = angle_gap((q.y - p.y).arctangent2(q.x - p.x), p.face);
             (d >= 0. && d < before && d <= REACH && off <= ARC.to_radians() && clear(&self.floor, p.x, p.y, q.x, q.y, false)).then_some((k, d.larger(0.) + off * ASIDE))
@@ -134,6 +134,7 @@ impl World {
 
     /// The boot is where it was going.
     pub(crate) fn kicks(&mut self) {
+        if self.under_courtyard_ward() { return; }
         let (x, y, face) = (self.player.x, self.player.y, self.player.face);
         // A foot of something heavier than flesh is a hammer besides, and lands like one.
         let harm = self.stamp().unwrap_or(0);
@@ -326,6 +327,7 @@ impl World {
 
     /// Somebody is sent that way at that speed. What feet can catch they step back; anything faster takes them off their feet.
     pub(crate) fn sends_off(&mut self, m: &mut Mob, harm: i32, a: f32, speed: f32, cut: Cut) {
+        if self.floor.courtyard_ward(m.x, m.y) { return; }
         let slips = m.slips;
         self.wound(m, harm, a, carries(speed).larger(0.05), cut);
         if m.mode == Mode::Dead || speed <= crate::tuning::tumble::BACKS { return; }

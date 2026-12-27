@@ -58,6 +58,7 @@ fn manner(a: Shown, b: Shown, calm: bool) -> Option<Manner> {
         (_, Won) => Manner::Rise,
         // A run begins, from the title or from the end of the last one.
         _ if moved && matches!(a.screen, Lost | Won) || a.floor.is_none() && b.floor.is_some() => Manner::Descend,
+        (Channel, _) | (_, Channel) => Manner::Rise,
         (Floor, _) | (_, Floor) => Manner::Drain,
         _ if moved => Manner::Drain,
         (Play, _) => Manner::Sag,
@@ -378,6 +379,12 @@ impl Ether {
         let ahead = |far: f32, right: f32, up: f32| -> V3 { std::array::from_fn(|i| cam.eye[i] + cam.fwd[i] * far + cam.right[i] * right + cam.up[i] * up) };
         let here = End::World([e.x, e.y, g + e.h]);
         match e.kind {
+            Ev::Crossed => {
+                let (x, y) = gem_core::courtyard_ward::COURTYARD_SOCKET;
+                let from = End::World([x, y, now.level.ground_at(x, y) + 0.38]);
+                self.stream(28, from, here, &[[239, 188, 108], ETHER, ETHER], 0.28,
+                    Stuff { glow: 0.72, life: 0.42, size: 2, ..BIT }, Bend { pop: [0.07, 0.07, 0.4], bend: 0.12, turns: Turn::Never });
+            }
             // One grain through the glass: 0 into the vessel, 1 into the purse, 2 out of the vessel to whoever pulls, 3 to the blade it may be bound to. It comes at
             // speed and goes on at speed.
             Ev::Grain => {

@@ -223,6 +223,36 @@ fn at_a_stair_and_not_before() {
 }
 
 #[test]
+fn closing_the_crystal_turns_away_a_guest_still_on_the_way() {
+    let mut r = Rig::new(1, FAIR, Toy::new(8000), 1);
+    r.all[0].s.opens = Opens::Courtyard;
+    let mut give = |_, _, _: Option<&Toy>| Input::default();
+    assert!(r.until(5., &mut give, |r| r.all[0].was_told(&Told::Knocked(1))));
+    r.all[0].s.opens = Opens::Never;
+    assert!(r.until(5., &mut give, |r| r.all[1].s.is_out()));
+    assert!(r.all[1].was_told(&Told::Out(Why::Shut)), "{:?}", r.all[1].told);
+    assert!(r.all[0].s.alone());
+    assert!(!r.all[0].world.as_ref().unwrap().here[1]);
+}
+
+#[test]
+fn the_courtyard_must_still_be_safe_when_the_guest_takes_shape() {
+    let mut r = Rig::new(2, FAIR, Toy::new(8000), 1);
+    r.all[0].s.opens = Opens::Courtyard;
+    let mut give = |_, _, _: Option<&Toy>| Input::default();
+    assert!(r.until(10., &mut give, |r| r.all[0].s.who(1).is_some_and(|who| who.2 == State::Plays)));
+    assert!(!r.all[0].world.as_ref().unwrap().here[1], "the crossing was agreed for a later step");
+    let mut closes = |n, _, _: Option<&Toy>| Input { lamp: n == 0, ..Default::default() };
+    assert!(r.until(5., &mut closes, |r| r.all[1].s.is_out()));
+    assert!(r.all[1].was_told(&Told::Out(Why::Courtyard)), "{:?}", r.all[1].told);
+    assert!(r.all[0].s.alone());
+    assert!(!r.all[0].world.as_ref().unwrap().here[1] && !r.all[0].was_told(&Told::Came(1)));
+    let was = r.all[0].s.at();
+    r.run(0.5, &mut give);
+    assert!(r.all[0].s.at() > was, "the party can carry on");
+}
+
+#[test]
 fn a_slow_machine_does_not_hold_the_rest_for_ever_and_a_quick_clock_does_not_run_away() {
     let mut r = Rig::new(2, FAIR, Toy::new(1000), 1);
     r.all[1].slow = 0.99;

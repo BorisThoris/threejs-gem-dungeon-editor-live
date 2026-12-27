@@ -92,6 +92,7 @@ impl Between {
                 crate::share::Share::Offer(to, slot, item) => write!(o, "do offer {to} {slot} {}", *item as usize),
                 crate::share::Share::Request(bag, place, item) => write!(o, "do ask {bag} {place} {}", *item as usize),
                 crate::share::Share::Answer(id, yes) => write!(o, "do answer {id} {}", *yes as u8),
+                crate::share::Share::Barter(a) => write!(o, "do barter {}", a.text()),
             },
             Between::ChooseFind(w, mark) => write!(o, "do find {} {mark}", *w as usize),
             Between::Equip(k) => write!(o, "do equip {}", *k as usize),
@@ -132,6 +133,7 @@ impl Between {
                 Between::Share(if what == "offer" { crate::share::Share::Offer(to, place, item) } else { crate::share::Share::Request(to, place, item) })
             }
             "answer" => { let (id, yes) = of.split_once(' ')?; Between::Share(crate::share::Share::Answer(id.parse().ok()?, yes == "1")) }
+            "barter" => Between::Share(crate::share::Share::Barter(crate::barter::Barter::read(of)?)),
             "find" => { let (w, mark) = of.split_once(' ')?; Between::ChooseFind(Weapon::from_index(w.parse().ok()?)?, mark.parse().ok()?) }
             "equip" => Between::Equip(Weapon::from_index(of.parse().ok()?)?),
             "grip" => {

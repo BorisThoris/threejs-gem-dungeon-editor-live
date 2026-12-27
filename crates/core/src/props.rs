@@ -123,9 +123,10 @@ impl World {
     }
 
     fn chip_with(&mut self, i: usize, damage: i32, angle: f32, cut: Cut, bite_scale: f32) {
-        if in_floor(self.floor.things[i].kind) { return self.trap_chip(i, damage as f32, angle, cut); }
         let t = &self.floor.things[i];
         let (x, y, kind) = (t.x, t.y, t.kind);
+        if self.floor.courtyard_ward(x, y) { return; }
+        if in_floor(kind) { return self.trap_chip(i, damage as f32, angle, cut); }
         let Some((f, _)) = stance(t) else { if kind != ThingKind::Wonder || !self.wonder_struck(i, true) { self.smash(i); } return };
         if t.gone || kind == ThingKind::Sluice && t.state == crate::traps::DEAD || self.building.falls.iter().any(|f| f.thing == i) { return; }
         self.snow_shaken(i, JOLTED);

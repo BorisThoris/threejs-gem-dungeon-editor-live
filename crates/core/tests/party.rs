@@ -147,6 +147,81 @@ fn a_seat_keeps_its_number_when_somebody_leaves() {
 }
 
 #[test]
+fn a_courtyard_guest_takes_a_free_stone_while_the_owner_is_elsewhere() {
+    use gem_core::courtyard_ward::{COURTYARD_SOCKET, LANDING_PADS};
+    let mut w = World::above(7, Delver::ALL[0]);
+    let start = at(&w, 0);
+    assert!(!w.at_courtyard_socket(), "the crystal is out of reach from the entrance");
+    puts(&mut w, 0, COURTYARD_SOCKET.0, COURTYARD_SOCKET.1);
+    assert!(w.at_courtyard_socket(), "the courtyard socket can be reached");
+    let stones = w.courtyard_arrival().expect("a clear landing stone");
+    puts(&mut w, 0, stones.0, stones.1);
+    let next = w.courtyard_arrival().expect("a second landing stone");
+    assert_ne!(stones, next);
+    puts(&mut w, 0, start.0, start.1);
+    let gems = w.player.gems;
+    assert!(w.joins_courtyard(1, Delver::ALL[1]));
+    assert_eq!(at(&w, 1), stones);
+    assert_eq!((at(&w, 0), w.player.gems), (start, gems));
+    assert_eq!(w.seat(1).z, w.floor.ground_at(stones.0, stones.1));
+    assert_eq!(w.courtyard_arrival(), Some(next));
+    assert!(LANDING_PADS.contains(&stones) && LANDING_PADS.contains(&next));
+    let below = &mut World::new(7, Delver::ALL[0]);
+    assert!(!below.joins_courtyard(1, Delver::ALL[1]));
+    assert_eq!(below.seats(), 1);
+}
+
+#[test]
+fn a_new_courtyard_guest_cannot_open_an_earlier_guests_locker() {
+    use gem_core::locker::Locker;
+    let mut w = World::above(7, Delver::ALL[0]);
+    let start = at(&w, 0);
+    assert!(w.joins_courtyard(1, Delver::ALL[1]));
+    puts(&mut w, 1, start.0, start.1);
+    for seat in 0..=1 {
+        w.by(seat, |w| {
+            (w.player.items, w.player.gaps) = (vec![Item::Bomb], 0);
+            let slot = w.player.find(Item::Bomb).expect("a bomb in the bag");
+            assert!(w.use_locker(Locker::Supply(slot, Item::Bomb)), "seat {seat} has a locker at the entrance");
+        });
+    }
+    assert!(!w.close_courtyard_party(), "the guest is still here");
+    w.quits(1);
+    assert!(w.joins_courtyard(1, Delver::ALL[2]));
+    assert!(w.by(1, |w| w.locker_contents().is_empty()));
+    assert_eq!(w.locker_contents().len(), 1);
+    w.quits(1);
+    assert!(w.close_courtyard_party());
+    let home = World::resume(&w.save_exact()).expect("the owner's solo courtyard can be resumed");
+    assert_eq!((home.seats(), home.locker_contents()), (1, w.locker_contents()));
+}
+
+#[test]
+fn a_courtyard_owner_copy_keeps_their_yard_and_leaves_the_visit_intact() {
+    let mut w = World::above(7, Delver::ALL[0]);
+    assert!(w.joins_courtyard(1, Delver::ALL[1]));
+    let crate_id = w.floor.things.iter().find(|t| t.kind == ThingKind::Crate).unwrap().id;
+    w.floor.things[crate_id].gone = true;
+    let bags = [(55.5, 50.5), (57.5, 50.5)].into_iter().enumerate().map(|(seat, (x, y))| {
+        let room = w.floor.room_of(x, y) as usize;
+        let bag = w.floor.add_thing(ThingKind::Satchel, x, y, room);
+        (bag.state, bag.n) = (seat as u8, 8);
+        let id = bag.id;
+        let (x, y) = w.satchel_spot(id, 0).expect("a place in the bag");
+        let item = w.floor.add_thing(ThingKind::Drop, x, y, room);
+        item.n = Item::Bomb as i32;
+        (id, item.id)
+    }).collect::<Vec<_>>();
+    for (bag, item) in &bags { assert_eq!(w.satchel_holds(*bag), vec![(*item, 0)]); }
+    let home = w.courtyard_owner_copy().expect("the yard can be saved while hosting");
+    assert_eq!((home.seats(), home.delver, at(&home, 0)), (1, w.delver, at(&w, 0)));
+    assert!(home.floor.things[crate_id].gone);
+    assert!(!home.floor.things[bags[0].0].gone && !home.floor.things[bags[0].1].gone);
+    assert!(home.floor.things[bags[1].0].gone && home.floor.things[bags[1].1].gone);
+    assert!(w.stands(1) && !w.floor.things[bags[1].0].gone && !w.floor.things[bags[1].1].gone);
+}
+
+#[test]
 fn a_seat_may_be_taken_out_of_order_and_the_first_may_go() {
     let mut w = lab(1);
     let had = w.player.gems;

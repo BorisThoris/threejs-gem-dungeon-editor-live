@@ -45,6 +45,8 @@ pub const KNOCK_FOR: u64 = 20_000;
 pub const CALLS_AGAIN: u64 = 1500;
 /// Who has a seat and is not in after this long, with nothing heard, has lost it.
 pub const COMING_FOR: u64 = 15_000;
+/// How many milliseconds a courtyard seat is offered while its world is still on the way.
+pub const COURTYARD_FOR: u64 = 30_000;
 
 /// Steps from the host's word to the first input of somebody new that counts, for it to get there.
 pub const LEAD: u32 = 30;
