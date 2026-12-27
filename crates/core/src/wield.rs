@@ -1,7 +1,7 @@
 //! Which hand holds each weapon. The active hand lends its weapon and recovery clock to the stroke rules.
 
 use crate::{Act, Ev, Event, Input, Player, Weapon, World};
-use gem_matter::{V, aim, moves::Grip};
+use gem_matter::{V, aim, moves::Grip, same::Alike};
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum Hand {
@@ -25,6 +25,17 @@ pub enum DrawFrom { Carried, Hip, Back, Floor, OtherHand }
 
 impl DrawFrom {
     const ALL: [Self; 5] = [Self::Carried, Self::Hip, Self::Back, Self::Floor, Self::OtherHand];
+
+    /// Time to clear the carry point and raise the weapon.
+    pub fn travel_time(self) -> f32 {
+        use crate::tuning::arms::{DRAW_BACK, DRAW_FLOOR, DRAW_HAND, DRAW_PASS};
+        match self {
+            Self::Back => DRAW_BACK,
+            Self::Floor => DRAW_FLOOR,
+            Self::OtherHand => DRAW_PASS,
+            Self::Carried | Self::Hip => DRAW_HAND,
+        }
+    }
 }
 
 /// The weapon that came to hand and what it displaced.
@@ -40,6 +51,21 @@ pub struct WeaponDraw {
 const _: () = assert!(Weapon::ALL.len() < 64);
 
 impl WeaponDraw {
+    /// Handing an item off and letting it go to the floor have their own poses.
+    pub fn stowing(self) -> Option<(Weapon, DrawFrom)> {
+        self.stowed.filter(|(_, to)| !matches!(to, DrawFrom::Floor | DrawFrom::OtherHand))
+    }
+
+    pub fn reach_time(self) -> f32 {
+        if self.from == DrawFrom::OtherHand || self.stowing().is_some_and(|(_, to)| to == self.from) { 0. }
+        else { self.from.travel_time() * crate::tuning::arms::DRAW_REACH }
+    }
+
+    /// The weapon is clear of its mount and the hand is ready to act.
+    pub fn ready_time(self) -> f32 {
+        self.from.travel_time() + self.reach_time() + self.stowing().map_or(0., |(_, to)| to.travel_time())
+    }
+
     fn cells(self) -> u64 {
         let stowed = self.stowed.map_or(0, |(w, to)| (w as u64 + 1) << 12 | (to as u64) << 18);
         1 | (self.hand as u64) << 1 | (self.from as u64) << 2 | (self.weapon as u64) << 6 | stowed | (self.seat as u64) << 21
@@ -267,7 +293,7 @@ impl World {
         if self.player.wield.spare == Some(w) { self.player.wield.spare = None; }
     }
 
-    pub(crate) fn show_draw(&mut self, hand: Hand, weapon: Weapon, from: DrawFrom, was: Option<Weapon>) {
+    pub(crate) fn show_draw(&mut self, hand: Hand, weapon: Weapon, from: DrawFrom, was: Option<Weapon>) -> WeaponDraw {
         let p = &self.player;
         let stowed = was.filter(|&w| w != weapon).map(|w| {
             let to = if p.weapon_in(hand.other()) == Some(w) { DrawFrom::OtherHand }
@@ -277,6 +303,7 @@ impl World {
         });
         let draw = WeaponDraw { seat: self.seated(), hand, weapon, from, stowed };
         self.events.push(Event { kind: Ev::Draw, x: p.x, y: p.y, n: p.gear.like(weapon) as usize as f32, cells: draw.cells(), ..Event::default() });
+        draw
     }
 
     /// Assign a weapon already carried or draw it from the satchel within reach.
@@ -335,7 +362,15 @@ impl World {
         }
         let p = &mut self.player;
         if !p.lamp_hand_free() && p.lamp_up { (p.lamp_up, p.raise) = (false, 0.); }
-        if was != Some(weapon) { self.show_draw(hand, weapon, from, was); }
+        if was != Some(weapon) {
+            let draw = self.show_draw(hand, weapon, from, was);
+            let p = &mut self.player;
+            if p.weapon_hand() != hand && !other && from != DrawFrom::Floor
+                && !weapon.needs_both_hands() && !p.weapon.needs_both_hands()
+            {
+                p.wield.spare_ready = p.wield.spare_ready.larger(self.time + draw.ready_time());
+            }
+        }
         String::new()
     }
 

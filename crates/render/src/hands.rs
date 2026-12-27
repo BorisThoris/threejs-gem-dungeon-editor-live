@@ -624,10 +624,11 @@ impl Hands {
                 pose: Grains::held_part(f, pose, shift, cam, left) });
             out.spare[0] = parts;
         }
-        if let Some(other) = off.filter(|_| !placing_hand[hand.other().index()]) {
-            let off_hand = hand.other();
+        let off_hand = hand.other();
+        if let Some((other, slide, turn, tilt)) = off.filter(|_| !placing_hand[off_hand.index()])
+            .and_then(|weapon| self.motion.off_frame(off_hand, weapon))
+        {
             let off_left = off_hand == Hand::Left;
-            let (slide, turn, tilt) = self.motion.off_frame(off_hand);
             let cam = &view.turned(turn, tilt);
             let f = p.gear.like(other).arm();
             let busy = if gun && act == Do::Open { smooth(u * 8.) * (1. - smooth((u - 0.76) / 0.24)) } else { 0. };

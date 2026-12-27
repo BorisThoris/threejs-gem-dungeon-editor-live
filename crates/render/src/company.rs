@@ -123,9 +123,11 @@ impl Company {
         let busy = melee::claimed(p, active);
         let visible = Hand::ALL.map(|h| p.visible_weapon_in(h));
         let moving = if own { [None; 2] } else {
-            let can_reach = !s.still && !busy && offered.is_none() && p.using.is_none() && !p.climbing()
-                && !p.motion.swim && matches!(pose.does, moves::Does::Nothing);
-            one.draws.step(visible, s.events, seat as usize, s.dt, can_reach);
+            let can_reach = !s.still && !busy && offered.is_none() && p.using.is_none() && !p.climbing() && !p.motion.swim;
+            let spare_can_reach = !p.weapon.needs_both_hands()
+                && matches!(pose.does, moves::Does::Slash | moves::Does::Thrust | moves::Does::Chop | moves::Does::Wind | moves::Does::Return | moves::Does::Shoot);
+            let show = Hand::ALL.map(|h| can_reach && (pose.does == moves::Does::Nothing || h != active && spare_can_reach));
+            one.draws.step(visible, s.events, seat as usize, s.dt, show);
             Hand::ALL.map(|h| one.draws.moving(h))
         };
         let mut fixed = [None; 2];

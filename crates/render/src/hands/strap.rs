@@ -45,6 +45,31 @@ impl Route {
 }
 
 #[derive(Default)]
+struct SpareDraw {
+    route: Route,
+    draw: Option<WeaponDraw>,
+    age: f32,
+}
+
+impl SpareDraw {
+    fn pose(&self, weapon: Weapon) -> Option<(Weapon, Route, f32)> {
+        let mut age = self.age;
+        let mut travel = DrawFrom::Carried.travel_time();
+        if let Some(draw) = self.draw {
+            if let Some((old, to)) = draw.stowing() {
+                let stow = to.travel_time();
+                if age < stow { return Some((old, to.into(), super::smooth(age / stow))); }
+                age -= stow;
+            }
+            age -= draw.reach_time();
+            if age < 0. { return None; }
+            travel = draw.from.travel_time();
+        }
+        Some((weapon, self.route, 1. - super::smooth((age / travel).min(1.))))
+    }
+}
+
+#[derive(Default)]
 pub(super) struct Motion {
     mounts: [Option<Weapon>; 2],
     shown: [Option<Weapon>; 2],
@@ -52,7 +77,7 @@ pub(super) struct Motion {
     old_hand: Hand,
     draw: Route,
     leave: Route,
-    other: (Route, f32),
+    other: SpareDraw,
     seat: Option<usize>,
     pending: [Option<WeaponDraw>; 2],
 }
@@ -94,11 +119,11 @@ impl Motion {
             let command = self.take(hand.other(), w);
             if self.shown[spare] != off || command.is_some() {
                 let route = command.map_or_else(|| Route::from_mounts(w, self.mounts), |d| d.from.into());
-                self.other = (route, 0.);
+                self.other = SpareDraw { route, draw: command, age: 0. };
             } else if self.chosen.is_some_and(|(h, _)| h.index() == spare) {
-                self.other.1 = 1.;
+                self.other = SpareDraw { age: DrawFrom::Carried.travel_time(), ..SpareDraw::default() };
             }
-            self.other.1 = (self.other.1 + dt / 0.29).min(1.);
+            self.other.age += dt;
         }
         self.shown[spare] = off;
         self.shown[hand.index()] = p.visible_weapon_in(hand);
@@ -115,9 +140,10 @@ impl Motion {
         seen
     }
 
-    pub(super) fn off_frame(&self, hand: Hand) -> (V, f32, f32) {
-        let (shift, turn, tilt) = self.other.0.pose(1. - super::smooth(self.other.1));
-        (shift, if hand == Hand::Left { -turn } else { turn }, tilt)
+    pub(super) fn off_frame(&self, hand: Hand, weapon: Weapon) -> Option<(Weapon, V, f32, f32)> {
+        let (weapon, route, down) = self.other.pose(weapon)?;
+        let (shift, turn, tilt) = route.pose(down);
+        Some((weapon, shift, if hand == Hand::Left { -turn } else { turn }, tilt))
     }
 
     pub(super) fn support_open(&self, away: bool, up: f32, rest: f32) -> f32 {
@@ -202,5 +228,26 @@ mod tests {
         assert!(back.pose(0.65).0.2 > 0.4);
         assert_eq!(hip.pose(0.).0, V::default());
         assert_eq!(back.pose(0.).0, V::default());
+    }
+}
+
+#[cfg(test)]
+mod spare_tests {
+    use super::*;
+
+    #[test]
+    fn the_spare_grip_puts_away_the_old_weapon_before_the_new_one_clears_its_mount() {
+        let draw = WeaponDraw { seat: 0, hand: Hand::Left, weapon: Weapon::Knife, from: DrawFrom::Hip,
+            stowed: Some((Weapon::Axe, DrawFrom::Carried)) };
+        let mut motion = SpareDraw { route: draw.from.into(), draw: Some(draw), age: 0. };
+        assert_eq!(motion.pose(draw.weapon).unwrap().0, Weapon::Axe);
+        motion.age = DrawFrom::Carried.travel_time() + draw.reach_time() * 0.5;
+        assert!(motion.pose(draw.weapon).is_none());
+        motion.age = draw.ready_time() - 0.08;
+        let (weapon, _, down) = motion.pose(draw.weapon).unwrap();
+        assert_eq!(weapon, Weapon::Knife);
+        assert!(down > 0.);
+        motion.age = draw.ready_time() + 0.0001;
+        assert_eq!(motion.pose(draw.weapon).unwrap().2, 0.);
     }
 }

@@ -15,10 +15,16 @@ fn step(w: &mut World, input: Input) {
     w.audit().unwrap();
 }
 
+fn ready_knife(w: &mut World) {
+    assert!(w.equip_in(Hand::Left, Weapon::Knife).is_empty());
+    let ready = w.time + w.events.iter().rev().find_map(|e| e.weapon_draw()).unwrap().ready_time();
+    while w.time < ready { step(w, Input::default()); }
+}
+
 #[test]
 fn either_hand_attacks_with_the_weapon_assigned_to_it() {
     let mut w = bare();
-    assert!(w.equip_in(Hand::Left, Weapon::Knife).is_empty());
+    ready_knife(&mut w);
     step(&mut w, Input { attack: true, ..Default::default() });
     assert_eq!(w.player.weapon_hand(), Hand::Right);
 
@@ -42,7 +48,7 @@ fn either_hand_attacks_with_the_weapon_assigned_to_it() {
 fn the_offhand_can_tap_or_draw_without_spending_the_right_hands_recovery() {
     for charged in [false, true] {
         let mut w = bare();
-        assert!(w.equip_in(Hand::Left, Weapon::Knife).is_empty());
+        ready_knife(&mut w);
         let right_ready = w.time + 2.;
         w.player.ready_at = right_ready;
         let left = Input { offhand: true, offhand_draw: true, ..Default::default() };
@@ -73,7 +79,7 @@ fn the_offhand_can_tap_or_draw_without_spending_the_right_hands_recovery() {
 #[test]
 fn a_left_draw_is_cancelled_by_a_right_attack_without_sending_the_knife() {
     let mut w = bare();
-    assert!(w.equip_in(Hand::Left, Weapon::Knife).is_empty());
+    ready_knife(&mut w);
     step(&mut w, Input { offhand: true, offhand_draw: true, ..Default::default() });
     assert_eq!(w.player.act, Act::Charge);
     step(&mut w, Input { attack: true, combat: true, ..Default::default() });
@@ -212,7 +218,7 @@ fn two_torches_can_be_lit_and_tended_separately() {
 #[test]
 fn an_offhand_tap_during_the_return_goes_off_when_the_hand_can_move() {
     let mut w = bare();
-    assert!(w.equip_in(Hand::Left, Weapon::Knife).is_empty());
+    ready_knife(&mut w);
     step(&mut w, Input { attack: true, ..Default::default() });
     let windup = w.player.swing_times().0;
     while w.player.act_t < windup { step(&mut w, Input::default()); }
@@ -291,4 +297,51 @@ fn the_draw_names_the_seat_hand_mount_and_weapon_put_away() {
     assert_eq!(w.player.weapon_in(Hand::Right), Some(Weapon::Sword));
     assert_eq!(w.player.weapon_in(Hand::Left), Some(Weapon::Knife));
     w.audit().unwrap();
+}
+
+#[test]
+fn a_new_weapon_in_either_spare_hand_waits_for_its_grip() {
+    for hand in Hand::ALL {
+        let mut w = bare();
+        if hand == Hand::Right {
+            assert!(w.equip_in(Hand::Left, Weapon::Sword).is_empty());
+        }
+        assert!(w.player.strap(Weapon::Knife));
+        assert!(w.equip_in(hand, Weapon::Knife).is_empty());
+        let draw = w.events.iter().rev().find_map(|e| e.weapon_draw()).unwrap();
+        assert_eq!(draw.from, gem_core::wield::DrawFrom::Hip);
+        let hit = Input { attack: hand == Hand::Right, offhand: hand == Hand::Left, ..Input::default() };
+        let ready = w.time + draw.ready_time();
+        while w.time + gem_core::tuning::DT < ready {
+            step(&mut w, hit);
+            assert_ne!(w.player.act, Act::Attack, "{hand:?} struck at {} before {ready}", w.time);
+            assert_eq!(w.player.weapon_hand(), hand.other(), "{hand:?} left the existing grip too early");
+        }
+        step(&mut w, hit);
+        assert_eq!((w.player.act, w.player.weapon_hand(), w.player.weapon), (Act::Attack, hand, Weapon::Knife));
+    }
+}
+
+#[test]
+fn a_tap_near_the_end_of_a_spare_draw_survives_an_exact_save() {
+    let mut w = World::new(7, Delver::ALL[0]);
+    w.phase = Phase::Play;
+    w.mobs.clear();
+    w.player.weapon = Weapon::Sword;
+    w.player.weapons = vec![Weapon::Sword, Weapon::Knife];
+    assert!(w.player.strap(Weapon::Knife));
+    assert!(w.equip_in(Hand::Left, Weapon::Knife).is_empty());
+    let ready = w.time + w.events.iter().rev().find_map(|e| e.weapon_draw()).unwrap().ready_time();
+    while w.time < ready - 0.11 { step(&mut w, Input::default()); }
+    step(&mut w, Input { offhand: true, ..Default::default() });
+    assert_eq!(w.player.weapon_hand(), Hand::Right);
+
+    for mut run in [w.clone(), World::resume(&w.save_exact()).unwrap()] {
+        while run.time + gem_core::tuning::DT < ready {
+            step(&mut run, Input::default());
+            assert_ne!(run.player.act, Act::Attack);
+        }
+        step(&mut run, Input::default());
+        assert_eq!((run.player.act, run.player.weapon_hand(), run.player.weapon), (Act::Attack, Hand::Left, Weapon::Knife));
+    }
 }
