@@ -1131,7 +1131,8 @@ fn dress(t: &Thing, floor: &Floor, level: &Level, veins: bool, lit: bool, leaf: 
         Bulge => Pose { glow: 0.08 * t.state as f32, ..open(Figure::Bulge, t.state as f32 / 3.) },
         Shard => still(Figure::Shard, at, askew),
         Coffer => open(gem_core::hoard::Case::of(t).figure(), t.on as u8 as f32),
-        Post => still(Figure::Post, at, askew), Cleat => still(if t.on { Figure::CleatBare } else { Figure::Cleat }, at, t.face), Rope => still(gem_core::ropes::figure(t), [at[0], at[1], at[2] + t.t], t.face), Boards => still(gem_core::west::boards_figure(t), at, t.face), Bench => still(gem_core::west::bench_figure(t), at, t.face),
+        Post => { let (f, face) = gem_core::props::stance(t).expect("a standing post"); still(f, at, face) }
+        Cleat => still(if t.on { Figure::CleatBare } else { Figure::Cleat }, at, t.face), Rope => still(gem_core::ropes::figure(t), [at[0], at[1], at[2] + t.t], t.face), Boards => still(gem_core::west::boards_figure(t), at, t.face), Bench => still(gem_core::west::bench_figure(t), at, t.face),
         Lamp => Pose { dead: !t.on, ..still(Figure::Lamp, [t.x, t.y, t.t - 1.15], t.face) },
         Hook => { let Some((f, face)) = stance(t) else { return }; still(f, at, face) }
         Lamppost => Pose {
