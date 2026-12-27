@@ -24,10 +24,18 @@ impl Ui {
         }
         let back = room.foot(height);
         let tip = room.foot(15.);
-        pen.line(tip, Al::Mid, if self.locker_taking { "Choose something to take back" } else { "Choose something to leave here" }, DIM, On::Shade);
+        let mut packs = w.locker_pack_choices().peekable();
+        let guide = if !self.locker_taking { "Choose something to leave here" }
+            else if packs.peek().is_some() { "Take a parcel now or pack stock for the next descent" }
+            else { "Choose something to take back" };
+        pen.line(tip, Al::Mid, guide, DIM, On::Shade);
         pen.nine(Nine::Well, room, WHITE);
         let view = room.pad(4., 3.);
-        let rows = if self.locker_taking { stored } else { w.locker_choices() };
+        let rows = if self.locker_taking {
+            let mut rows = stored;
+            rows.extend(packs);
+            rows
+        } else { w.locker_choices() };
         if rows.is_empty() { pen.line(view, Al::Mid, "Nothing here", DIM, On::Shade); }
         let width = view.w - 24.;
         let heights: Vec<_> = rows.iter().map(|(_, title)| height.max(pen.height(title, width) + 6.) + 2.).collect();

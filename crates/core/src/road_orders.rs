@@ -1,5 +1,8 @@
 //! A record of which ways have brought a delver home, and what work is available on the road.
 
+mod projects;
+pub use projects::{Project, ProjectBrief};
+
 use gem_matter::Stuff;
 use crate::{Ev, Phase, Records, World, hoist::{CELLAR, is_handle}, land::Spot, map::{ThingKind, Tile}, tuning::hoist::{FEE, IRON, LOAD}};
 

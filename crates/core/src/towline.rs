@@ -125,8 +125,15 @@ impl World {
         self.towline_holds([a, b]).then_some([(a.x, a.y), (b.x, b.y)])
     }
 
+    pub(crate) fn cave_tow_stake(&self) -> Option<Point> {
+        self.floor.things.iter().find(|t| is_anchor(t) && t.n == END && !t.gone && self.has_arm(t.id))
+            .map(|t| (t.x, t.y))
+    }
+
     pub(crate) fn towline_label(&self, t: &Thing) -> (&'static str, bool) {
-        if self.shore_towline().is_none() {
+        if self.has_arm(t.id) && let Some(text) = self.tow_survey_label(t.n == END) {
+            (text, true)
+        } else if self.shore_towline().is_none() {
             ("The towline is cut loose. Take the dry path.", false)
         } else if t.n == START {
             ("Read how to swim to the cave bank", true)
@@ -137,6 +144,7 @@ impl World {
 
     pub(crate) fn read_towline(&mut self, t: &Thing) {
         if t.gone || !is_anchor(t) || !self.towline_label(t).1 { return; }
+        if self.tow_survey_read(t.n == END) { return; }
         let bank = if t.n == START { "the cave bank" } else { "the old shore" };
         self.say(format!("Wade to the edge of the shallows. Jump forward beside the cord and swim along it to {bank}."));
     }

@@ -47,12 +47,21 @@ test('startup work stops at the clear HUD and requires a movement receipt',()=>{
   const trace={firstFiguresMs:1700,truncated:false,spans:[
     {work:'render-frame',at:1870,ms:190},
     {work:'terrain-pages',at:1880,ms:50},
+    {work:'terrain-page-fill',at:1880,ms:20},
+    {work:'terrain-page-reupload',at:1900,ms:30},
+    {work:'terrain-page-textures',at:1900,ms:5},
     {work:'terrain-pages',at:1950,ms:70},
+    {work:'terrain-page-fill',at:1950,ms:10},
+    {work:'terrain-page-delta',at:1960,ms:60},
     {work:'render-frame',at:2010,ms:10},
   ]};
   const report=startupReport(trace,marks);
   assert.deepEqual(report.work['render-frame'],{count:1,totalMs:130,worstMs:130});
   assert.deepEqual(report.work['terrain-pages'],{count:2,totalMs:100,worstMs:50});
+  assert.deepEqual(report.work['terrain-page-fill'],{count:2,totalMs:30,worstMs:20});
+  assert.deepEqual(report.work['terrain-page-reupload'],{count:1,totalMs:30,worstMs:30});
+  assert.deepEqual(report.work['terrain-page-textures'],{count:1,totalMs:5,worstMs:5});
+  assert.deepEqual(report.work['terrain-page-delta'],{count:1,totalMs:40,worstMs:40});
   assert.equal(report.firstFiguresMs,1700);
   assert.throws(()=>startupReport(trace,marks.slice(0,-1)),/startup marks/);
   assert.throws(()=>startupReport({...trace,truncated:true},marks),/truncated/);

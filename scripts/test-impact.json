@@ -8,8 +8,8 @@
     "checks": ["folk/the_road_cart_funds_either_village_project_but_not_both"]
   },
   "quiet-coat": {
-    "paths": ["crates/core/src/outfit.rs", "crates/core/src/gear.rs", "crates/core/src/coat_finish.rs", "crates/core/src/locker.rs", "crates/core/src/wounds.rs"],
-    "checks": ["folk/orra_fits_one_quiet_watch_coat_with_salvaged_iron", "folk/orra_takes_real_oil_once_for_the_existing_fitted_coat", "folk/orra_treats_the_other_fits_and_signs_the_same_coat", "folk/the_road_cart_funds_either_village_project_but_not_both"]
+    "paths": ["crates/core/src/outfit.rs", "crates/core/src/gear.rs", "crates/core/src/coat_finish.rs", "crates/core/src/locker.rs", "crates/core/src/village_jobs/forge.rs", "crates/core/src/wounds.rs"],
+    "checks": ["folk/orra_forges_and_extends_one_watch_coat_from_two_iron_worksites", "folk/orra_fits_one_quiet_watch_coat_with_salvaged_iron", "folk/orra_takes_real_oil_once_for_the_existing_fitted_coat", "folk/orra_treats_the_other_fits_and_signs_the_same_coat", "folk/the_road_cart_funds_either_village_project_but_not_both"]
   },
   "road-signs": {
     "paths": ["crates/core/src/road.rs", "crates/core/src/home.rs", "crates/game/src/game/road.rs"],
@@ -17,7 +17,7 @@
   },
   "saves": {
     "paths": ["crates/core/src/save*.rs", "crates/core/src/pack*.rs", "crates/core/src/pack/*.rs", "crates/core/src/stays.rs", "crates/core/src/ways.rs"],
-    "checks": ["save/what_hangs_in_the_air_is_kept", "fuzz/a_save_makes_nobody_who_could_not_be", "playthrough/a_checkpoint_brings_back_the_same_floor"]
+    "checks": ["save/what_hangs_in_the_air_is_kept", "fuzz/a_save_makes_nobody_who_could_not_be", "playthrough/a_checkpoint_brings_back_the_same_floor", "folk/specialists_keep_paid_work_and_hand_out_one_item_per_order", "garden/the_herb_bed_waits_while_the_yard_sleeps_and_brews_one_potion"]
   },
   "replay": {
     "paths": ["crates/core/src/tape*.rs", "crates/core/src/tape/*.rs", "crates/core/tests/*.tape", "crates/core/src/rng.rs", "crates/matter/src/same*.rs"],
@@ -68,8 +68,16 @@
     "checks": ["folk/a_hook_by_the_gate_remembers_what_ended_whoever_went_down", "folk/memorial_hooks_use_the_generated_stone_and_drop_with_it"]
   },
   "specialist-orders": {
-    "paths": ["crates/core/src/village_jobs.rs", "crates/ui/src/village.rs"],
-    "checks": ["folk/specialists_keep_paid_work_and_hand_out_one_item_per_order", "folk/old_saves_and_strange_ones_load"]
+    "paths": ["crates/core/src/folk.rs", "crates/core/src/village_jobs.rs", "crates/core/src/village_jobs/supplies.rs", "crates/ui/src/village.rs"],
+    "checks": ["folk/specialists_keep_paid_work_and_hand_out_one_item_per_order", "folk/bram_pays_once_for_each_gathered_delivery_and_switches_materials", "folk/old_saves_and_strange_ones_load"]
+  },
+  "kitchen-garden": {
+    "paths": ["crates/core/src/garden_work.rs", "crates/core/src/garden_work/*.rs", "crates/core/tests/garden.rs"],
+    "checks": ["garden/the_herb_bed_waits_while_the_yard_sleeps_and_brews_one_potion", "garden/sunflowers_keep_one_lantern_refill_through_a_trip_below", "garden/a_framed_bed_keeps_its_crop_apart_from_the_first_bed"]
+  },
+  "woodland-work": {
+    "paths": ["crates/core/src/west.rs", "crates/core/src/west/*.rs", "crates/core/src/road_orders/projects.rs", "crates/matter/src/green.rs"],
+    "checks": ["land/the_wood_leaves_a_dry_trail_to_the_fallen_branches", "land/either_lamp_marks_the_road_once_and_only_for_wood"]
   },
   "cellar-hoist": {
     "paths": ["crates/core/src/hoist.rs", "crates/core/src/road_orders.rs", "crates/core/tests/hoist.rs", "crates/game/src/game/road.rs", "crates/ui/src/road_orders.rs"],
@@ -79,8 +87,16 @@
     "paths": ["crates/core/src/road.rs", "crates/core/src/party.rs", "crates/core/src/party/whole.rs", "crates/link/src/world.rs", "crates/link/tests/yard.rs"],
     "checks": ["land/either_lamp_marks_the_road_once_and_only_for_wood", "folk/only_the_one_who_paid_for_the_road_loses_wood", "folk/the_funded_yard_stays_through_fresh_dungeon_visits"]
   },
+  "lake-creel": {
+    "paths": ["crates/core/src/garden_work/creel.rs", "crates/matter/src/garden.rs"],
+    "checks": ["lake/a_hole_can_be_cut", "lake/ice_comes_from_the_shore_and_goes_with_the_thaw", "garden/sunflowers_keep_one_lantern_refill_through_a_trip_below"]
+  },
+  "lake-footbridge": {
+    "paths": ["crates/core/src/plot_work/footbridge.rs", "crates/core/src/plot_work.rs", "crates/core/src/decks.rs"],
+    "checks": ["lake/there_is_a_way_to_the_island_only_over_ice", "lake/the_ways_over_the_lake_are_those_of_the_whole_land", "lake/a_crack_runs_on_into_the_ice_round_it", "east/the_towline_gives_a_wet_way_to_the_cave_bank_and_leaves_the_dry_trail"]
+  },
   "east-survey": {
-    "paths": ["crates/core/src/east.rs", "crates/core/src/towline.rs", "crates/core/src/land/cave_exit.rs", "crates/core/src/lake.rs", "crates/core/tests/east.rs"],
+    "paths": ["crates/core/src/east.rs", "crates/core/src/east/orders.rs", "crates/core/src/east/orders/*.rs", "crates/core/src/towline.rs", "crates/core/src/land/cave_exit.rs", "crates/core/src/lake.rs", "crates/core/tests/east.rs"],
     "checks": ["east/ilse_repairs_the_glass_and_marks_the_generated_shore_and_pass", "east/the_lake_post_reads_winter_ice_and_leaves_thin_ice_to_the_shore", "east/a_coat_can_make_the_same_lake_crossing_too_heavy", "east/the_east_posts_follow_the_cave_between_seeds", "east/the_towline_gives_a_wet_way_to_the_cave_bank_and_leaves_the_dry_trail", "east/the_towline_finds_sound_landings_below_the_seeded_cave", "east/the_second_cave_exit_keeps_the_native_roof_and_dry_grounds", "east/the_side_exit_can_be_walked_both_ways_and_keeps_its_shape", "east/the_live_towline_can_be_read_and_a_severed_one_explains_the_dry_detour", "east/the_side_passage_marks_can_be_read_from_each_approach", "east/tight_adit_marks_leave_the_new_corridor_clear", "lake/there_is_a_way_to_the_island_only_over_ice"]
   },
   "creatures": {
@@ -152,7 +168,7 @@
     "checks": ["flow/it_runs_to_the_bottom_and_settles", "flow/on_the_level_it_lies_as_it_was_poured", "flow/oil_lies_on_water_and_burns_there", "links/water_runs_over_the_brink_and_lies_below"]
   },
   "village-bell": {
-    "paths": ["crates/core/src/festival.rs", "crates/core/src/procession.rs", "crates/core/src/nights.rs", "crates/core/src/stars.rs", "crates/ui/src/chart.rs"],
+    "paths": ["crates/core/src/festival.rs", "crates/core/src/festival/*.rs", "crates/core/src/procession.rs", "crates/core/src/nights.rs", "crates/core/src/stars.rs", "crates/ui/src/chart.rs"],
     "checks": ["stars/it_lies_there_hot_and_the_ground_is_black", "stars/one_that_fell_while_nobody_looked_lies_there_cold"]
   },
   "bot": {

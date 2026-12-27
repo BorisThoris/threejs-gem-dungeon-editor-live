@@ -88,7 +88,8 @@ impl World {
             let (seed, n) = (self.sky.seed, self.sky.night_no());
             let due = |k: u32| { let t = when(seed, n, k); t > was && t <= now };
             for k in 1..=lights(&self.sky, n) { if due(k) { self.star_shoots(n, k); } }
-            if due(0) && comes_down(seed, n) && self.stars.had < n && let Some((x, y)) = self.star_spot(n) { self.star_comes(x, y); }
+            if self.stars.comes.is_none() && due(0) && comes_down(seed, n) && self.stars.had < n
+                && let Some((x, y)) = self.star_spot(n) { self.star_comes(x, y); }
         }
         self.star_falls();
         // Whoever has had a piece off it has had it.
@@ -111,8 +112,34 @@ impl World {
         self.stars.lights.push(Falling { from: norm(from), to: norm(to), t: 0., bright: 0.35 + 0.65 * d(3) * d(3), real: false });
         self.stars.lasts.push(SEEN.0 + SEEN.1 * d(4));
     }
+    pub(crate) fn watch_nights(&self) -> impl Iterator<Item = u32> + '_ {
+        let night = self.sky.night_no();
+        (night..=night.saturating_add(WATCH_NIGHTS)).filter(move |&n| {
+            n > self.stars.had && comes_down(self.sky.seed, n)
+                && (n != night || gone(self.sky.hour) < when(self.sky.seed, n, 0))
+        })
+    }
+
+    /// The chart waits for the same fall the sky would have brought on that night.
+    pub(crate) fn watch_star(&mut self, night: u32, at: (f32, f32)) -> bool {
+        if self.stars.comes.is_some() || !self.watch_nights().any(|n| n == night) { return false; }
+        let hour = (12. + 24. * when(self.sky.seed, night, 0)) % 24.;
+        let before = self.sky.ahead;
+        self.sky.wait_till(hour);
+        let on = self.sky.night_no();
+        if on > night {
+            self.sky.ahead = before;
+            return false;
+        }
+        self.sky.ahead += f64::from(night - on) * crate::tuning::sky::DAY;
+        self.sky.read();
+        self.stars.was = gone(self.sky.hour);
+        self.star_comes(at.0, at.1);
+        true
+    }
+
     /// Where the star of a night comes down: in the open, on ground nobody has built on, by itself.
-    fn star_spot(&self, night: u32) -> Option<(f32, f32)> {
+    pub(crate) fn star_spot(&self, night: u32) -> Option<(f32, f32)> {
         let f = &self.floor;
         (0..60).map(|k| { let d = |i: u32| dice(self.sky.seed, night, 5000 + k * 2 + i); (3.5 + d(0) * (f.w as f32 - 7.), 3.5 + d(1) * (f.h as f32 - 7.)) }).find(|&(x, y)| {
             let (i, g) = (f.idx(x, y), f.ground_at(x, y));
@@ -151,6 +178,13 @@ impl World {
         self.noise(x, y, HEARD, false);
         self.events.push(Event { kind: Ev::Boom, x, y, n: 1., ..Default::default() });
     }
+    /// A descent takes longer than the fall. Keep its known landing instead of finding a new spot on return.
+    pub(crate) fn star_cools_when_left(&mut self) {
+        let Some((x, y, _)) = self.stars.comes.take() else { return; };
+        self.stars.body = None;
+        self.star_lands(x, y, self.sky.night_no(), false);
+    }
+
     /// It lies there, and the ground round it is burnt.
     fn star_lands(&mut self, x: f32, y: f32, night: u32, hot: bool) {
         let id = self.lay_piece(Figure::Fallen, V(x, y, -0.05), yaw(dice(self.sky.seed, night, 9003) * TAU));

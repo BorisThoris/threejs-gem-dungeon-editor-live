@@ -47,8 +47,8 @@ impl Ui {
         }
         let coat = Work {
             title: "Quiet Watch coat",
-            price: if w.player.gear.armour_name().is_some() { "Wearing the fitted coat".into() } else { format!("{WATCH_IRON} iron at Orra") },
-            use_at: "Wear a Watch coat, available in Marek’s Bearer outfit. The fitted coat is lighter, quieter and gives less protection.".into(),
+            price: format!("{WATCH_IRON} iron at Orra"),
+            use_at: "Forge a Watch coat under Specialists or get one with Marek’s Bearer outfit. Refit for quieter steps and less protection.".into(),
             keeps: "A worn coat is lost on death. Seal it in the keeper’s locker to keep it.",
         };
         let hoist = w.home.hoist;

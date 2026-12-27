@@ -1,7 +1,7 @@
 //! Both lamps serve the same road. The signs belong to the village, the wood to the traveller.
 
-use crate::{Ev, World, map::Thing, tuning::road::WOOD};
-use gem_matter::{Stuff, same::Alike};
+use crate::{Ev, Phase, World, map::{Thing, ThingKind}, tuning::road::WOOD};
+use gem_matter::{Stuff, same::{Alike, Same}};
 
 /// A hosted yard belongs to its founding body in seat zero. A new body in that seat cannot inherit it.
 /// This follows the party's world, including when another machine takes over the session.
@@ -19,6 +19,15 @@ impl World {
 
     fn on_the_road(&self) -> bool { self.ways.above && self.floor.is_country() && (self.party.road_work.is_some() || self.seats() == 1) }
     fn tends_road(&self, work: RoadWork) -> bool { work.founder && self.seated() == 0 }
+
+    /// The nearest standing lamp where a traveller carrying wood can pay for signs.
+    pub fn lamp_for_signs(&self) -> Option<&Thing> {
+        if self.phase != Phase::Play || self.home.road || self.player.craft.store.of(Stuff::Wood) == 0 || !self.on_the_road() { return None; }
+        let p = &self.player;
+        let distance = |t: &Thing| { let (dx, dy) = (t.x - p.x, t.y - p.y); dx * dx + dy * dy };
+        self.floor.things.iter().filter(|t| t.kind == ThingKind::Lamppost && !t.gone)
+            .min_by(|a, b| distance(a).against(&distance(b)))
+    }
 
     pub(crate) fn road_line(&self, post: &Thing) -> Option<(String, bool)> {
         if !self.on_the_road() { return None; }

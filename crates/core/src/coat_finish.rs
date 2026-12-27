@@ -1,6 +1,6 @@
 //! Orra works the grains still in a fitted coat. A patch brings its own work. Her mark belongs to the coat itself.
 
-use crate::arsenal::outfit::{QUIET_WATCH, SUITS};
+use crate::arsenal::outfit::{KILN, MIRROR, QUIET_WATCH, REED, SUITS, WATCH};
 use crate::ether::Body;
 use crate::pack::{In, Out};
 use crate::state::{Ev, Player, World};
@@ -181,6 +181,9 @@ fn treat(f: Figure, b: &mut Body, work: Work) -> usize {
     worked
 }
 
+/// Close the cloth already fitted in a newly sewn jacket.
+pub(crate) fn close_quilt(f: Figure, b: &mut Body) { treat(f, b, Work::Quilt); }
+
 #[derive(Clone, Copy)]
 pub(crate) struct Job { work: Work, price: Price, sign: bool }
 
@@ -246,10 +249,19 @@ pub(crate) fn face(b: &Body) -> f32 {
     MIRROR_FACE * share * (temper.bites() - 1.)
 }
 
-/// The short floor record used to count armour grains. With worked plates it has to name their exact places as well.
+/// A coat that grows as it is patched keeps its paid places, like a worked plate keeps its treatment.
+fn exact_coat(f: Figure, b: &Body) -> bool {
+    b.finish.any() || f == Figure::Ironhand && match crate::gear::lining(f, b) {
+        REED => true,
+        KILN | MIRROR | WATCH | QUIET_WATCH => b.worn < b.clad,
+        _ => false,
+    }
+}
+
+/// The short floor record used to count armour grains. Some coats also name their exact places.
 pub(crate) fn checkpoint(f: Figure, b: &Body) -> String {
     let count = format!("{f:?}:{}", b.plated);
-    if !b.finish.any() { return count; }
+    if !exact_coat(f, b) { return count; }
     let mut out = Out::default();
     b.save_put(f, &mut out);
     let compressed = miniz_oxide::deflate::compress_to_vec(&out.0, 3);
@@ -263,7 +275,7 @@ pub(crate) fn from_checkpoint(f: Figure, n: u32, text: &str) -> Option<Body> {
     let bytes = miniz_oxide::inflate::decompress_to_vec_with_limit(&packed, WATCH_RECORD_MOST).ok()?;
     let mut input = In::new(&bytes);
     let body = Body::save_get(f, &mut input)?;
-    (input.left.is_empty() && !input.other && body.finish.any() && body.plated == n && body.worn == body.left).then_some(body)
+    (input.left.is_empty() && !input.other && exact_coat(f, &body) && body.plated == n && body.worn == body.left).then_some(body)
 }
 
 #[cfg(test)]
@@ -460,8 +472,11 @@ mod tests {
         assert!(Job::offer(&w.player).is_none());
         let (f, b) = w.player.gear.plates.as_mut().unwrap();
         let i = (0..b.skin.len()).find(|&i| b.finish.has(i)).unwrap();
-        let s = b.drop(&plan(*f).slots[i], i);
-        b.put(plan(*f), i, s);
+        b.drop(&plan(*f).slots[i], i);
+        w.lab_store(Stuff::Cloth, 1);
+        crate::coat_repair::Patch::offer(&w.player).unwrap().do_work(&mut w);
+        let (f, b) = coat(&w);
+        assert!(b.skin[i].held && b.finish.signed);
         assert!(!b.finish.has(i));
         let copy = Gear::from_text(None, Some(&checkpoint(*f, b)), None).plates.unwrap().1;
         assert_eq!(copy.finish, b.finish);

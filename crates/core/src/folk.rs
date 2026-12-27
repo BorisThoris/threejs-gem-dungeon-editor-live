@@ -344,6 +344,12 @@ impl World {
         crate::coat_finish::Job::offer(p)
     }
 
+    fn patches_coats_here(&self, m: &Mob, smith: &Person) -> bool {
+        let p = &self.player;
+        smith.trade == Trade::Edge && self.village_jobs_here()
+            && self.level_with(m.x, m.y) && clear(&self.floor, p.x, p.y, m.x, m.y, false)
+    }
+
     fn fit_quiet_watch(&mut self, smith: usize) {
         if !self.stock_used(Stuff::Iron, WATCH_IRON) {
             let iron = self.player.craft.store.of(Stuff::Iron);
@@ -371,7 +377,13 @@ impl World {
         let who = which(m.kind)?;
         let (p, r) = (&PEOPLE[who], self.home.folk[who]);
         let name = if r.met { p.name } else { p.looks };
-        Some(match m.mode {
+        let supplies = r.met && self.bram_takes_supplies(m);
+        let patches = r.met && r.sore == 0 && !matches!(m.mode, Mode::Down | Mode::Sleep | Mode::Flee | Mode::Stagger)
+            && self.patches_coats_here(m, p);
+        if patches && self.player.motion.bend >= 0.5 && let Some(patch) = crate::coat_repair::Patch::offer(&self.player) {
+            return Some(patch.words());
+        }
+        let mut offer = match m.mode {
             Mode::Down => (format!("{name} is hurt, and waves you off"), false),
             Mode::Sleep => (format!("{name} is asleep"), false),
             Mode::Flee | Mode::Stagger => return None,
@@ -381,16 +393,27 @@ impl World {
                 (format!("Fit a Quiet Watch coat\n{iron}/{WATCH_IRON} iron. Lighter, quieter and less protection."), true)
             }
             _ => {
-                if r.met && let Some(job) = self.coat_job(m, p) { return Some(job.words(&self.player)); }
-                match self.folk_deal(p).filter(|_| r.met) {
-                    Some((what, n, true)) => (format!("Have {name} {what} ({n} grains of {})", p.word), true),
-                    // What it takes is said before anybody asks for it.
-                    Some((what, n, false)) => (format!("Speak to {name}, who could {what} for {n} grains of {}. You have {}", p.word, p.has(&self.player)), true),
-                    None if r.met => (format!("Speak to {name}, who {}", p.trade.does()), true),
-                    None => (format!("Speak to {name}"), true),
+                if r.met && let Some(survey) = self.ilse_survey_offer(m) { return Some(survey); }
+                if supplies && self.player.motion.bend >= 0.5 { return Some(self.bram_supplies_offer()); }
+                if patches && let Some(weave) = self.reed_weave_line() { return Some(weave); }
+                if r.met && let Some(job) = self.coat_job(m, p) {
+                    job.words(&self.player)
+                } else {
+                    match self.folk_deal(p).filter(|_| r.met) {
+                        Some((what, n, true)) => (format!("Have {name} {what} ({n} grains of {})", p.word), true),
+                        // What it takes is said before anybody asks for it.
+                        Some((what, n, false)) => (format!("Speak to {name}, who could {what} for {n} grains of {}. You have {}", p.word, p.has(&self.player)), true),
+                        None if r.met => (format!("Speak to {name}, who {}", p.trade.does()), true),
+                        None => (format!("Speak to {name}"), true),
+                    }
                 }
             }
-        })
+        };
+        if patches && self.player.motion.bend < 0.5 && crate::coat_repair::Patch::damaged(&self.player) {
+            offer.0.push_str("\nCrouch to ask about patches.");
+        }
+        if supplies && offer.1 { offer.0.push_str("\nCrouch to ask about road supplies."); }
+        Some(offer)
     }
     /// Use, with them in front of you.
     pub(crate) fn folk_asked(&mut self, id: u32) {
@@ -405,6 +428,14 @@ impl World {
         if !r.met {
             self.home.folk[who].met = true;
             return self.folk_says(id, p.hello, p.hello);
+        }
+        if self.ilse_survey_offer(m).is_some() { return self.orders_from_ilse(who); }
+        if self.player.motion.bend >= 0.5 && self.bram_takes_supplies(m) { return self.trade_road_supplies(); }
+        if self.patches_coats_here(m, p) && self.reed_weave_line().is_some() { return self.weave_reed_mantle(who); }
+        if self.player.motion.bend >= 0.5 && self.patches_coats_here(m, p)
+            && let Some(patch) = crate::coat_repair::Patch::offer(&self.player) {
+            self.home.folk[who].dealt = true;
+            return patch.do_work(self);
         }
         if self.offers_quiet_watch(m, p) { return self.fit_quiet_watch(who); }
         if let Some(job) = self.coat_job(m, p) { return job.do_work(self); }

@@ -7,6 +7,9 @@ use crate::nav::{FAR, Field};
 use crate::tuning::{east::*, lake::{SINGS, SKIN}};
 use gem_matter::same::Same;
 
+pub(crate) mod orders;
+mod lightstone;
+
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Post { Shore, Pass }
 
@@ -31,7 +34,7 @@ pub fn adit_mark(t: &Thing) -> Option<AditMark> {
     [AditMark::Foothills, AditMark::Cave].into_iter().find(|mark| t.n == mark.number())
 }
 
-pub(crate) fn is_survey_mark(t: &Thing) -> bool { post(t).is_some() || adit_mark(t).is_some() }
+pub(crate) fn is_survey_mark(t: &Thing) -> bool { post(t).is_some() || adit_mark(t).is_some() || lightstone::mark(t) }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Reading {
@@ -64,13 +67,15 @@ fn bearing(f: &Floor, i: usize, toward: &Field) -> Option<f32> {
 impl World {
     pub(crate) fn east_surveyed(&self) -> bool {
         self.ways.above && self.seats() == 1 && self.home.road
-            && crate::folk::which(MobKind::Watcher).is_some_and(|who| self.home.folk[who].dealt)
+            && (self.jobs.circuit.known() || crate::folk::which(MobKind::Watcher).is_some_and(|who| self.home.folk[who].dealt))
     }
 
     fn east_here(&self) -> bool { self.floor.is_country() && self.east_surveyed() }
 
     pub(crate) fn east_lays(&mut self) {
-        if !self.east_here() || self.floor.things.iter().any(crate::towline::is_anchor) { return; }
+        if !self.east_here() { return; }
+        self.moor_cave_stone();
+        if self.floor.things.iter().any(crate::towline::is_anchor) { return; }
         let f = &self.floor;
         let mouth = cave_mouth(f.seed);
         let back = land(f, mouth);
@@ -141,8 +146,12 @@ impl World {
     }
 
     pub(crate) fn east_line(&self, t: &Thing) -> Option<(String, bool)> {
+        if lightstone::mark(t) { return Some(self.cave_stone_line(t)); }
         if let Some(mark) = adit_mark(t) {
-            let text = match mark { AditMark::Foothills => "Read the mark into the cave", AditMark::Cave => "Read the foothill exit mark" };
+            let text = match mark {
+                AditMark::Foothills => "Read the mark into the cave",
+                AditMark::Cave => "Read the foothill exit mark",
+            };
             return Some((text.into(), true));
         }
         if !self.east_here() { return None; }
@@ -155,6 +164,7 @@ impl World {
 
     pub(crate) fn east_used(&mut self, t: &Thing) {
         if t.gone || !self.east_line(t).is_some_and(|(_, ok)| ok) { return; }
+        if lightstone::mark(t) { return self.use_cave_stone(t); }
         if let Some(mark) = adit_mark(t) {
             let where_to = match mark {
                 AditMark::Foothills => "Follow the bend in the low passage to the old cave stair.",
@@ -163,6 +173,7 @@ impl World {
             self.say(where_to);
             return;
         }
+        let Some(which) = post(t) else { return };
         let Reading { dry, ice } = self.east_reading();
         self.floor.things[t.id].state ^= 1;
         let line = match (dry, ice) {
@@ -171,11 +182,12 @@ impl World {
             (None, Some(i)) => format!("The old footpath is cut. Ilse’s glass finds a crossing of {i} steps over the ice for your load."),
             (None, None) => "The footpath is cut and the lake offers no sound crossing for your load.".into(),
         };
-        let note = if post(t) == Some(Post::Pass) && self.floor.things.iter().any(|g| !g.gone && adit_mark(g) == Some(AditMark::Foothills)) {
+        let note = if which == Post::Pass && self.floor.things.iter().any(|g| !g.gone && adit_mark(g) == Some(AditMark::Foothills)) {
             "\nLook for the low marked passage around the crag. It leads to the same cave stair."
         } else if self.shore_towline().is_some() {
             "\nA towline reaches the bank below the cave."
         } else { "" };
-        self.say(line + note);
+        let progress = self.survey_post_read(which);
+        self.say(line + note + progress);
     }
 }

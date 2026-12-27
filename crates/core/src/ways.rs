@@ -159,6 +159,7 @@ impl World {
             if self.home.road {
                 crate::worksite::lay(&mut f);
                 crate::west::lay(&mut f);
+                crate::prospect::lay(&mut f);
             }
             if f.is_country() && self.east_surveyed() { f.lay_cave_return(); }
             f.start = if dives == 0 { START } else { land::ways(f.seed)[by] };
@@ -183,14 +184,15 @@ impl World {
         }
         if self.ways.open != was { self.write_checkpoint(); }
     }
-    /// Whoever goes down, with what they take along: the first time and every other, what they always began with (`docs/ETHER.md` §9).
+    /// Begin the descent with the delver's loadout and whatever they have prepared for it in the yard.
     /// It is the same lantern and the same blades, so what was done to those up here stays done. Nobody goes down with worse than new.
     pub(crate) fn carried(&self) -> Player {
         let mut p = World::arriving(self.seed, self.delver, blank(0, 0, 1, 1, vec![])).player;
         let had = &self.player;
         if self.ways.dives == 0 { p.outfit(had.arms.kit); p.loot = had.loot.clone(); p.weapons.clone_from(&had.weapons); p.weapons.retain(|w| *w != crate::data::Weapon::Found); p.craft.spell = had.craft.spell; p.arms.conserve = had.arms.conserve; p.arms.head = had.arms.head; }
-        // The locker is a place to prepare the next loadout. Bring what was deliberately taken to the gate.
-        if self.home.lockers.written() || self.satchel_left().is_some() {
+        // The locker is a place to prepare the next loadout. Bring the gear chosen at the gate.
+        let packed = self.home.lockers.written() || self.satchel_left().is_some();
+        if packed {
             p.weapons.clone_from(&had.weapons);
             p.weapon = had.weapon;
             p.wield = had.wield.clone();
@@ -198,10 +200,16 @@ impl World {
             p.gear = had.gear.clone();
             p.gear.irons.held = None;
             p.arms.lining = had.arms.lining;
+        }
+        // In a funded yard the items made or collected above are supplies for the next trip.
+        // Replacing the whole satchel also keeps empty belt slots and leaves spent supplies spent.
+        if packed || self.village_jobs_here() {
             (p.items, p.gaps, p.slots) = (had.items.clone(), had.gaps, had.slots);
         }
-        // A fitted coat goes with its wearer. The Bearer's original plates were given at the counter.
-        if had.arms.lining == crate::arsenal::outfit::QUIET_WATCH || self.ways.dives == 0 && had.arms.kit == 25 {
+        // A coat fitted in the yard goes with its wearer. The Bearer's original plates were given at the counter.
+        use crate::arsenal::outfit::{KILN, MIRROR, QUILT, QUIET_WATCH, REED, WATCH};
+        if matches!(had.arms.lining, QUIET_WATCH | REED) || matches!(had.arms.lining, KILN | MIRROR | QUILT | WATCH) && self.village_jobs_here()
+            || self.ways.dives == 0 && had.arms.kit == 25 {
             p.gear.plates = had.gear.plates.clone();
             p.arms.lining = had.arms.lining;
         }
@@ -241,8 +249,10 @@ impl World {
         if !again || !stays { let mut gems = 0;
         self.each(|w| { w.player = w.carried(); gems += w.player.gems; });
         self.player.gems = gems; }
+        if self.home.lockers.has_packed_stock() { self.each(World::load_packed_stock); }
         self.home_left();
         (self.ways.by, self.ways.dives) = (by as u8, self.ways.dives + 1);
+        if self.is_above() && self.keeps_place(0) { self.star_cools_when_left(); }
         self.sky.goes_on();
         self.emit(Ev::Descend, self.player.x, self.player.y, 0.);
         self.enter(DEEP[by]);

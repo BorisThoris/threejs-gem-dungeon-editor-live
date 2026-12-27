@@ -187,12 +187,12 @@ fn burn(w: &mut World) {
     for _ in 0..60 * 60 { if w.phase != Phase::Play { break; } w.player.lives = 1; let (x, y) = (w.player.x, w.player.y); w.lab_light(x, y); w.step(&Input::default()); }
 }
 
-/// The rule of `docs/ETHER.md` §9 as it stands: whoever goes down has their starting gear and nothing from the house. What is worn or
-/// spent is made good.
+/// A descent before funding the road still uses the delver's starting loadout.
 #[test]
 fn everybody_goes_down_with_what_they_always_had() {
     let mut w = above();
     w.lab_store(Stuff::Iron, 300);
+    w.player.items.push(Item::Rattle);
     w.player.oil = 1.;
     w.player.gear.dull[0] = 0.7;
     w.player.gear.cracked = true;
@@ -403,12 +403,180 @@ fn specialists_keep_paid_work_and_hand_out_one_item_per_order() {
         for (i, (_, _, _, item)) in orders.into_iter().enumerate() {
             assert_eq!(item_count(&back, item), starts[i] + 1);
         }
+        // Put the snare on the fourth belt button and leave the first one free.
+        back.swap(back.player.find(Item::Snare).unwrap(), 3);
+        let belt = (0..4).map(|p| back.player.at(p)).collect::<Vec<_>>();
+        back.lab_under();
+        assert_eq!((0..4).map(|p| back.player.at(p)).collect::<Vec<_>>(), belt, "paid work takes the same belt places below");
+        let seed = back.floor.seed;
+        back.phase = Phase::Play;
+        let snare_at = back.floor.things.len();
+        back.step(&Input { slot: 4, ..Default::default() });
+        idle(&mut back, tuning::item_use::SET.1 as usize);
+        assert!(back.floor.things[snare_at..].iter().any(|t| t.kind == ThingKind::Snare && !t.gone));
+        assert_eq!(item_count(&back, Item::Snare), starts[0]);
+        back.lab_up();
+        back.lab_under();
+        assert_ne!(back.floor.seed, seed);
+        assert!(back.player.at(3).is_none());
+        assert_eq!(item_count(&back, Item::Snare), starts[0]);
+        assert_eq!(item_count(&back, Item::Rattle), starts[1] + 1);
+        assert_eq!(item_count(&back, Item::Mapping), starts[2] + 1);
+        back.audit().unwrap();
         back.finish_ahead();
     }
     at_station(&mut w, MobKind::Smith);
     command(&mut w, RESERVE);
     assert_eq!(w.player.craft.store.of(Stuff::Iron), 0, "a later order costs more carried stock");
     assert_eq!(item_count(&w, Item::Snare), starts[0] + 1);
+    w.audit().unwrap();
+    w.finish_ahead();
+}
+
+#[test]
+fn bram_pays_once_for_each_gathered_delivery_and_switches_materials() {
+    use gem_core::garden::GATE;
+    use gem_core::green::Sort;
+    use gem_core::heights::{Go, WAYS};
+    use gem_core::sky::Weather;
+    use gem_core::tuning::{craft::STORE_HOLDS, village_jobs::{RATTLE_WOOD, SUPPLY_IRON, SUPPLY_LEAF, SUPPLY_WOOD, WORK_TICKS}};
+    use gem_core::village_jobs::{COLLECT, COLLECT_SUPPLIES, DELIVER_SUPPLIES, RESERVE};
+
+    let fair = Weather { hour: 10.5, warm: 14., ..Default::default() };
+    let mut w = World::above_as(7, Delver::Vagrant, 7, Home { road: true, ..Default::default() }, Default::default());
+    w.sky.fix(Some(fair));
+    let stock = |w: &World, stuff| w.player.craft.store.of(stuff);
+    let at_bram = |w: &mut World| { before(w, MobKind::Lamplighter); w.lab_stand(w.player.x, w.player.y); };
+    let crouch = |w: &mut World| {
+        w.step(&Input { aim: Some(w.player.face), low: true, ..Default::default() });
+        idle(w, 24);
+    };
+    let command = |w: &mut World, id| { w.step(&Input { aim: Some(w.player.face), bench: id, ..Default::default() }); };
+    let row = |w: &World, id| w.bench_choices().into_iter().find(|r| r.0 == id).unwrap();
+    let leave_bram = |w: &mut World| { w.lab_stand(land::START.0, land::START.1); w.player.face = 0.; };
+    let seconds = |w: &World| w.road_supplies_note(false).unwrap().split(" s of work left").next().unwrap().to_string();
+
+    at_bram(&mut w);
+    assert!(ask(&mut w).contains("Bram"), "{}", w.notice);
+    assert!(w.prompt.as_ref().is_some_and(|p| p.text.contains("Crouch to ask about road supplies")), "{:?}", w.prompt);
+    crouch(&mut w);
+    assert!(w.prompt.as_ref().is_some_and(|p| !p.ok && p.text.contains("Bring 48 more wood")), "{:?}", w.prompt);
+    ask(&mut w);
+    assert!(!row(&w, DELIVER_SUPPLIES).4);
+    command(&mut w, DELIVER_SUPPLIES);
+    assert_eq!(stock(&w, Stuff::Wood), 0);
+    assert!(w.road_supplies_note(false).is_none());
+    let (x, y) = (59.5, 56.5);
+    w.lab_stand(x, y - 1.1);
+    for n in 0..650 {
+        w.step(&Input { aim: Some(std::f32::consts::FRAC_PI_2), pitch: -0.5, attack: n % 60 == 0, ..Default::default() });
+        if stock(&w, Stuff::Wood) >= SUPPLY_WOOD { break; }
+    }
+    let wood = stock(&w, Stuff::Wood);
+    assert!(wood >= SUPPLY_WOOD, "the yard crate supplied {wood} wood");
+    at_bram(&mut w);
+    assert!(row(&w, DELIVER_SUPPLIES).4, "{:?}", row(&w, DELIVER_SUPPLIES));
+    let mut rattle = w.clone();
+    command(&mut rattle, RESERVE + 1);
+    command(&mut rattle, DELIVER_SUPPLIES);
+    assert_eq!(stock(&rattle, Stuff::Wood), wood - RATTLE_WOOD);
+    assert!(!row(&rattle, DELIVER_SUPPLIES).4 && rattle.road_supplies_note(false).is_none());
+    crouch(&mut rattle);
+    assert!(rattle.prompt.as_ref().is_some_and(|p| !p.text.contains("Deliver wood for the road")), "{:?}", rattle.prompt);
+    rattle.finish_ahead();
+    ask(&mut w);
+    assert_eq!(stock(&w, Stuff::Wood), wood, "standing Use is still ordinary conversation");
+    crouch(&mut w);
+    assert!(w.prompt.as_ref().is_some_and(|p| p.ok && p.text.contains("Deliver wood for the road")), "{:?}", w.prompt);
+    assert!(ask(&mut w).contains("Bram takes 48 wood"), "{}", w.notice);
+    assert!(w.prompt.as_ref().is_some_and(|p| !p.ok && p.text.contains("Bram is sorting your payment")), "{:?}", w.prompt);
+    command(&mut w, DELIVER_SUPPLIES);
+    command(&mut w, RESERVE + 1);
+    command(&mut w, COLLECT + 1);
+    command(&mut w, COLLECT_SUPPLIES);
+    assert_eq!(stock(&w, Stuff::Wood), wood - SUPPLY_WOOD);
+    assert_eq!(stock(&w, Stuff::Iron), 0);
+    assert!(!w.player.items.contains(&Item::Rattle));
+    assert!(w.checkpoint().contains("supplies:wood-paid"));
+    let short = World::resume(&w.checkpoint_now()).expect("the short save retains the paid timber order");
+    assert_eq!(stock(&short, Stuff::Wood), wood - SUPPLY_WOOD);
+    assert!(short.road_supplies_note(false).is_some());
+
+    leave_bram(&mut w);
+    let mut remaining = seconds(&w);
+    idle(&mut w, 120);
+    assert_ne!(seconds(&w), remaining);
+    remaining = seconds(&w);
+    w.finish_ahead();
+    let mut w = World::resume(&w.save_exact()).unwrap();
+    assert_eq!(seconds(&w), remaining);
+    w.lab_under();
+    w.phase = Phase::Play;
+    idle(&mut w, WORK_TICKS as usize);
+    w.lab_up();
+    w.phase = Phase::Play;
+    assert_eq!(seconds(&w), remaining, "Bram's station slept during the delve");
+    leave_bram(&mut w);
+    idle(&mut w, WORK_TICKS as usize + 8);
+    at_bram(&mut w);
+    assert!(row(&w, COLLECT_SUPPLIES).4, "{:?}", row(&w, COLLECT_SUPPLIES));
+    let mut full = w.clone();
+    full.lab_store(Stuff::Iron, STORE_HOLDS);
+    crouch(&mut full);
+    assert!(full.prompt.as_ref().is_some_and(|p| !p.ok && p.text.contains("Make room for 6 iron")), "{:?}", full.prompt);
+    ask(&mut full);
+    command(&mut full, COLLECT_SUPPLIES);
+    assert_eq!(stock(&full, Stuff::Iron), STORE_HOLDS);
+    assert!(full.road_supplies_note(false).unwrap().contains("Make room"));
+    full.finish_ahead();
+    command(&mut w, COLLECT_SUPPLIES);
+    command(&mut w, COLLECT_SUPPLIES);
+    assert_eq!(stock(&w, Stuff::Iron), SUPPLY_IRON);
+    assert!(w.road_supplies_note(true).unwrap().contains(&format!("{SUPPLY_LEAF} leaf")));
+
+    let dry = w.floor.steps(GATE);
+    let middle = |i: usize| (i as i32 % land::W, i as i32 / land::W);
+    let at = |i| { let (x, y) = middle(i); (x as f32 + 0.5, y as f32 + 0.5) };
+    let mut reeds: Vec<_> = w.green.tufts.iter().enumerate().filter(|&(i, tuft)| {
+        let (x, y) = at(i);
+        tuft.sort == Sort::Reed && tuft.high > 0.7 && w.floor.room_at[i] == land::Spot::Marsh as i16
+            && dry[i] < u16::MAX && w.floor.tiles[i] == Tile::Floor && !w.watery(x, y)
+    }).map(|(i, _)| i).collect();
+    reeds.sort_by_key(|&i| (dry[i], i));
+    for i in reeds.into_iter().take(12) {
+        let (x, y) = at(i);
+        let Some(from) = WAYS.into_iter().map(|(a, b)| w.floor.idx(x + a as f32, y + b as f32))
+            .filter(|&j| dry[j] < u16::MAX && w.floor.tiles[j] == Tile::Floor
+            && w.floor.feet(j, i) == Go::Walk).min_by_key(|&j| dry[j]) else { continue };
+        let (a, b) = at(from);
+        w.lab_stand(a, b);
+        let aim = Some((y - b).atan2(x - a));
+        for n in 0..48 { w.step(&Input { aim, pitch: -0.5, attack: n == 0, ..Default::default() }); }
+        w.lab_stand(x, y);
+        idle(&mut w, 120);
+        if stock(&w, Stuff::Leaf) >= SUPPLY_LEAF { break; }
+    }
+    let leaf = stock(&w, Stuff::Leaf);
+    assert!(leaf >= SUPPLY_LEAF, "the Shore gave {leaf} leaf");
+    at_bram(&mut w);
+    command(&mut w, DELIVER_SUPPLIES);
+    assert_eq!(stock(&w, Stuff::Leaf), leaf - SUPPLY_LEAF);
+    leave_bram(&mut w);
+    idle(&mut w, WORK_TICKS as usize + 8);
+    at_bram(&mut w);
+    crouch(&mut w);
+    assert!(w.prompt.as_ref().is_some_and(|p| p.ok && p.text.contains("Collect 6 iron from Bram")), "{:?}", w.prompt);
+    assert!(ask(&mut w).contains("Bram gives you 6 iron"), "{}", w.notice);
+    command(&mut w, COLLECT_SUPPLIES);
+    assert_eq!(stock(&w, Stuff::Iron), 2 * SUPPLY_IRON);
+    assert!(w.road_supplies_note(true).unwrap().contains(&format!("{SUPPLY_WOOD} wood")));
+    for text in [w.checkpoint_now(), w.save_exact()] {
+        let mut back = World::resume(&text).unwrap();
+        command(&mut back, COLLECT_SUPPLIES);
+        assert_eq!(stock(&back, Stuff::Iron), 2 * SUPPLY_IRON);
+        back.finish_ahead();
+    }
+    println!("The crate gave {wood} wood and the Shore gave {leaf} leaf. The two deliveries paid {} iron.", 2 * SUPPLY_IRON);
     w.audit().unwrap();
     w.finish_ahead();
 }
@@ -772,6 +940,103 @@ fn only_the_one_who_paid_for_the_road_loses_wood() {
     again.phase = Phase::Lost;
     again.party_anew(8);
     assert!(again.home.road);
+}
+
+#[test]
+fn orra_forges_and_extends_one_watch_coat_from_two_iron_worksites() {
+    use gem_core::locker::Locker;
+    use gem_core::secrets::Ore;
+    use gem_core::sky::Weather;
+    use gem_core::tuning::gear::WATCH_PLATES;
+    use gem_core::village_jobs::FORGE_WATCH;
+
+    let home = Home { road: true, ..Default::default() };
+    let mut w = World::above_as(7, Delver::Vagrant, 7, home, Default::default());
+    w.sky.fix(Some(Weather { hour: 10.5, warm: 14., ..Default::default() }));
+    let iron = |w: &World| w.player.craft.store.of(Stuff::Iron);
+    let offer = |w: &World| w.bench_choices().into_iter().find(|r| r.0 == FORGE_WATCH).unwrap();
+    let forge = |w: &mut World| { w.step(&Input { aim: Some(w.player.face), bench: FORGE_WATCH, ..Default::default() }); };
+    let coat = |w: &World| w.player.gear.plates.as_ref().unwrap().1.clone();
+    assert!(!offer(&w).4, "the work goes to Orra's anvil");
+
+    let (x, y) = w.worksite_at().expect("the cellar cart");
+    w.lab_stand(x, y + 1.);
+    w.player.face = -std::f32::consts::FRAC_PI_2;
+    ask(&mut w);
+    assert!(ask(&mut w).contains("iron is loose"), "{}", w.notice);
+    idle(&mut w, 180);
+    let cart = iron(&w);
+    assert_eq!(cart, 22);
+    before(&mut w, MobKind::Smith);
+    w.lab_stand(w.player.x, w.player.y);
+    assert!(ask(&mut w).contains("Orra"));
+    assert!(!offer(&w).4 && offer(&w).3.contains(&format!("{cart}/{WATCH_PLATES}")));
+    forge(&mut w);
+    assert!(w.player.gear.plates.is_none());
+    assert_eq!(iron(&w), cart);
+
+    let ore = w.floor.things.iter().find(|t| t.kind == ThingKind::Ore && t.room == land::Spot::Foothills as usize && t.n == Ore::Iron as i32).unwrap();
+    let (id, (dx, dy)) = (ore.id, ore.out());
+    w.lab_stand(ore.x + dx * 0.75, ore.y + dy * 0.75);
+    w.lab_pick();
+    w.player.face = (-dy).atan2(-dx);
+    let aim = Some(w.player.face);
+    idle(&mut w, 65);
+    for _ in 0..6 {
+        if w.floor.things[id].gone { break; }
+        w.step(&Input { aim, attack: true, ..Default::default() });
+        idle(&mut w, 65);
+    }
+    idle(&mut w, 150);
+    assert!(w.floor.things[id].gone);
+    let total = iron(&w);
+    assert_eq!(total, 37);
+
+    before(&mut w, MobKind::Smith);
+    w.lab_stand(w.player.x, w.player.y);
+    assert!(offer(&w).4, "{:?}", offer(&w));
+    forge(&mut w);
+    assert_eq!(iron(&w), total - WATCH_PLATES);
+    let first = coat(&w);
+    assert_eq!((first.worn, first.plated), (u32::from(WATCH_PLATES), u32::from(WATCH_PLATES)));
+    assert!(first.skin.iter().filter(|s| s.held).all(|s| s.stuff == Stuff::Iron && s.worth == 0.));
+    assert!(w.player.gear.armour() > 0. && w.player.gear.armour() < 0.2);
+    forge(&mut w);
+    assert_eq!(iron(&w), total - WATCH_PLATES);
+    assert_eq!(coat(&w).skin, first.skin);
+
+    w.step(&Input { low: true, aim: Some(w.player.face), ..Default::default() });
+    idle(&mut w, 24);
+    assert!(ask(&mut w).contains("patches the Watch coat"), "{}", w.notice);
+    assert_eq!(iron(&w), 0);
+    let patched = coat(&w);
+    assert_eq!(patched.worn, u32::from(total));
+    assert!(first.skin.iter().zip(&patched.skin).all(|(was, is)| !was.held || was == is));
+
+    w.finish_ahead();
+    for text in [w.checkpoint_now(), w.save_exact()] {
+        let mut back = World::resume(&text).expect("the plate positions and the payment are saved together");
+        assert_eq!(iron(&back), 0);
+        assert_eq!(coat(&back).skin, patched.skin);
+        back.lab_under();
+        let seed = back.floor.seed;
+        assert_eq!(coat(&back).skin, patched.skin);
+        back.lab_up();
+        back.lab_under();
+        assert_ne!(back.floor.seed, seed);
+        assert_eq!(coat(&back).skin, patched.skin);
+        back.audit().unwrap();
+        back.finish_ahead();
+    }
+    w.lab_stand(land::START.0, land::START.1);
+    assert!(w.locker_choices().iter().any(|(a, s)| *a == Locker::Plates && s == "Watch coat"));
+    assert!(w.use_locker(Locker::Plates));
+    let (seal, name) = w.locker_contents().into_iter().next().unwrap();
+    assert_eq!(name, "Watch coat");
+    assert!(w.use_locker(seal));
+    assert_eq!(coat(&w).skin, patched.skin);
+    println!("The cart gave {cart} iron and the prospect {}. Orra fitted {WATCH_PLATES} and patched in {} more.", total - cart, total - WATCH_PLATES);
+    w.finish_ahead();
 }
 
 #[test]

@@ -355,8 +355,7 @@ impl World {
             Broken::Prop(i) => made_of(crate::props::stance(&self.floor.things[i])?.0).map(|s| (s, MEND_TAKES)),
             Broken::Door(i) => made_of(door_figure(&self.floor, &self.floor.doors[i])).map(|s| (s, MEND_TAKES)),
             Broken::Gap(i) => { let g = &self.sim.gaps[i]; Some((self.floor.faced((g.y * self.floor.w + g.x) as usize), MEND_TAKES)) }
-            Broken::Plates if self.player.arms.lining == crate::arsenal::outfit::QUIET_WATCH => Some((Stuff::Iron, MEND_TAKES)),
-            Broken::Plates => { let p = plan(self.player.gear.plates.as_ref()?.0); Some((p.slots.iter().find(|s| s.worn).map_or(Stuff::Iron, |s| s.stuff), MEND_TAKES)) }
+            Broken::Plates => Some((plate_mend_stock(self.player.gear.plates.as_ref()?.0, self.player.arms.lining), MEND_TAKES)),
             Broken::Blade => Some((Stuff::Iron, MEND_TAKES / 2)),
             Broken::Mob(_) | Broken::Lamp => None,
         }?;
@@ -452,27 +451,33 @@ impl World {
     /// As much of a suit as one handful makes.
     fn mend_plates(&mut self) {
         let takes = MEND_TAKES.div_ceil(self.thrift());
-        let quiet = self.player.arms.lining == crate::arsenal::outfit::QUIET_WATCH;
         let Some((f, b)) = &mut self.player.gear.plates else { return };
         let p = plan(*f);
-        let stuff = p.slots.iter().find(|s| s.worn).map_or(Stuff::Iron, |s| s.stuff);
+        let cut = if *f == Figure::Ironhand { self.player.arms.lining } else { 0 };
+        let stuff = plate_mend_stock(*f, cut);
         let gaps: Vec<usize> = (0..b.skin.len()).filter(|i| p.slots[*i].worn && !b.skin[*i].held).collect();
         let n = gaps.len().smaller((b.clad as f32 * PLATES_REGROW).ceil() as usize);
-        if quiet {
+        if crate::gear::coat_material(cut, 0).is_some() {
             let mut made = Store::count();
             for &i in &gaps[..n] {
-                let was = b.skin[i];
-                let kept = Skin { rgb: was.rgb, stuff: was.stuff, glow: was.glow, ..fresh(&p.slots[i], 0.) };
-                b.put(p, i, kept);
-                made[kept.stuff as usize] += 1;
+                let material = crate::gear::coat_material(cut, i).expect("fitted coat slot");
+                b.put(p, i, crate::gear::coat_grain(&p.slots[i], b.skin[i], material));
+                made[material as usize] += 1;
             }
-            self.sim.owing[Stuff::Iron as usize] += made[Stuff::Iron as usize].saturating_sub(takes as u32);
-            self.sim.owing[Stuff::Cloth as usize] += made[Stuff::Cloth as usize];
+            made[stuff as usize] = made[stuff as usize].saturating_sub(takes as u32);
+            for (owes, count) in self.sim.owing.iter_mut().zip(made) { *owes += count; }
         } else {
             for &i in &gaps[..n] { b.put(p, i, fresh(&p.slots[i], 0.)); }
             self.sim.owing[stuff as usize] += (n as u32).saturating_sub(takes as u32);
         }
     }
+}
+fn plate_mend_stock(f: Figure, cut: u8) -> Stuff {
+    if f == Figure::Ironhand {
+        if cut == crate::arsenal::outfit::QUIET_WATCH { return Stuff::Iron; }
+        if let Some(stuff) = crate::gear::coat_material(cut, 0) { return stuff; }
+    }
+    plan(f).slots.iter().find(|s| s.worn).map_or(Stuff::Iron, |s| s.stuff)
 }
 fn lies_on(t: &Thing, x: i32, y: i32) -> bool { !t.gone && t.x.floor() as i32 == x && t.y.floor() as i32 == y }
 /// Something Mend can put right.

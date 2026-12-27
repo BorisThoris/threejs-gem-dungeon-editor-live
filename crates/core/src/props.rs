@@ -41,6 +41,8 @@ impl Prop {
 /// What a thing that can be chipped is made to, and which way it stands: nothing carried down by hand stands quite straight.
 pub fn stance(t: &Thing) -> Option<(Figure, f32)> {
     if let Some(f) = crate::plot_work::shelter::figure(t) { return Some((f, t.face)); }
+    if crate::garden_work::nursery::is_marker(t) { return Some((crate::garden_work::nursery::STAKE, t.face)); }
+    if crate::garden_work::creel::is_creel(t) { return Some((Figure::Creel, t.face)); }
     if in_floor(t.kind) { return crate::traps::figure(t).map(|f| (f, if t.kind == ThingKind::Line { t.face } else { 0. })); }
     if matches!(t.kind, ThingKind::Bars | ThingKind::Cage) { return Some((crate::cages::made(t), t.face)); }
     Some(match t.kind { ThingKind::Barrel => (Figure::Barrel, askew(t)), ThingKind::Crate => (Figure::Crate, askew(t)), ThingKind::Table => (Figure::Table, askew(t)), ThingKind::Shelf => (Figure::Shelf, t.face), ThingKind::Pillar => (Figure::Pillar, t.face), ThingKind::Tub => (tub(t), askew(t)), ThingKind::Cask => (Figure::Cask, t.face), ThingKind::Sac => (Figure::Sac, askew(t)),
@@ -53,7 +55,7 @@ pub fn stance(t: &Thing) -> Option<(Figure, f32)> {
         ThingKind::Coffer => (crate::hoard::Case::of(t).figure(), t.face),
         // The bell gives nothing away: see `wonder_struck`.
         ThingKind::Wonder if t.n > 0 => (crate::wonders::part(t), t.face),
-        ThingKind::Oak => (gem_matter::tree::look(Figure::Oak, t.v), t.face), ThingKind::Pine => (gem_matter::tree::look(Figure::Pine, t.v), t.face), ThingKind::Birch => (gem_matter::tree::look(Figure::Birch, t.v), t.face), ThingKind::Bush => (Figure::Bush, t.face), ThingKind::Stump => (Figure::Stump, t.face), ThingKind::Log => (Figure::Log, t.face),
+        ThingKind::Oak => (gem_matter::tree::look(Figure::Oak, t.v), t.face), ThingKind::Pine => (gem_matter::tree::look(Figure::Pine, t.v), t.face), ThingKind::Birch => (gem_matter::tree::look(Figure::Birch, t.v), t.face), ThingKind::Bush => (Figure::Bush, t.face), ThingKind::Stump => (Figure::Stump, t.face), ThingKind::Log => (crate::west::log_figure(t), t.face),
         ThingKind::Cabbage => (Figure::Cabbage, t.face), ThingKind::Herbs => (Figure::Herbs, t.face),
         ThingKind::Sunflower => (if t.v == 1 { Figure::SunflowerLow } else { Figure::Sunflower }, t.face), ThingKind::Beans => (Figure::Beans, t.face), ThingKind::Trellis => (Figure::Trellis, t.face), ThingKind::Well => (Figure::Well, t.face), ThingKind::Wicket => (Figure::Wicket, t.face),
         ThingKind::Statue => (Figure::Statue, t.face), ThingKind::Ore | ThingKind::Glim => (crate::secrets::Ore::of(t).figure(), t.face), ThingKind::Sporecap => (Figure::Sporecap, askew(t)),

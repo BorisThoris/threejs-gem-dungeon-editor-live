@@ -1,6 +1,13 @@
 //! A specialist keeps one paid order while this yard belongs to the run.
 
+mod forge;
+mod supplies;
+pub use forge::{FIT_KILN, FIT_MIRROR, FORGE_WATCH};
+pub use supplies::{DELIVER_SUPPLIES, COLLECT_SUPPLIES};
+use supplies::{Supply, BRAM};
+
 use crate::folk::{Does, PEOPLE, Turn};
+use crate::east::orders::Circuit;
 use crate::map::ThingKind;
 use crate::nav::clear;
 use crate::tuning::{DT, folk::{TALKS, THERE}, village_jobs::*};
@@ -23,14 +30,20 @@ const PLANS: [Plan; PEOPLE.len()] = [
 struct Order { number: u32, left: Option<u16> }
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
-pub(crate) struct Jobs([Order; PEOPLE.len()]);
+pub(crate) struct Jobs {
+    orders: [Order; PEOPLE.len()],
+    pub(crate) circuit: Circuit,
+    supplies: Supply,
+}
 
 impl Jobs {
     pub(crate) fn words(self, key: &str) -> String {
-        let rows: Vec<_> = self.0.iter().zip(&PEOPLE).filter(|(o, _)| o.number > 0).map(|(o, p)| {
+        let mut rows: Vec<_> = self.orders.iter().zip(&PEOPLE).filter(|(o, _)| o.number > 0).map(|(o, p)| {
             let left = o.left.map_or("-".into(), |n| n.to_string());
             format!("{}:{}:{left}", p.key, o.number)
         }).collect();
+        if let Some(words) = self.circuit.words() { rows.push(format!("survey:{words}")); }
+        if let Some(words) = self.supplies.words() { rows.push(format!("supplies:{words}")); }
         if rows.is_empty() { String::new() } else { format!(" {key}={}", rows.join(",")) }
     }
 
@@ -41,22 +54,33 @@ impl Jobs {
         let mut jobs = Self::default();
         for row in words_in.split(',') {
             let (who, rest) = row.split_once(':')?;
+            if who == "survey" {
+                if jobs.circuit.known() { return None; }
+                jobs.circuit = Circuit::read(rest)?;
+                continue;
+            }
+            if who == "supplies" {
+                if jobs.supplies != Supply::default() { return None; }
+                jobs.supplies = Supply::read(rest)?;
+                continue;
+            }
             let (number, left) = rest.split_once(':')?;
             let at = PEOPLE.iter().position(|p| p.key == who)?;
             let number: u32 = number.parse().ok()?;
-            if number == 0 || jobs.0[at].number != 0 { return None; }
+            if number == 0 || jobs.orders[at].number != 0 { return None; }
             let left = if left == "-" { None } else {
                 let n: u16 = left.parse().ok()?;
                 (n <= WORK_TICKS).then_some(Some(n))?
             };
-            jobs.0[at] = Order { number, left };
+            jobs.orders[at] = Order { number, left };
         }
-        Some(jobs)
+        let bram = jobs.orders[BRAM];
+        (jobs.supplies == Supply::default() || bram.number > 0 && (!jobs.supplies.active() || bram.left.is_some())).then_some(jobs)
     }
 
     /// Between the checkpoint and an exact save only paid work can advance.
     pub(crate) fn live(self, then: Self) -> bool {
-        self.0.iter().zip(then.0).all(|(now, then)| now.number == then.number && match (now.left, then.left) {
+        self.circuit == then.circuit && self.supplies == then.supplies && self.orders.iter().zip(then.orders).all(|(now, then)| now.number == then.number && match (now.left, then.left) {
             (Some(now), Some(then)) => now <= then,
             (None, None) => true,
             _ => false,
@@ -108,8 +132,8 @@ impl World {
     }
 
     fn reserve_village_job(&self, who: usize) -> Result<(), String> {
-        if self.jobs.0[who].left.is_some() { return Err("The specialist already has your order.".into()); }
-        if self.jobs.0[who].number == u32::MAX { return Err("There is no room in the order book.".into()); }
+        if self.jobs.orders[who].left.is_some() { return Err("The specialist already has your order.".into()); }
+        if self.jobs.orders[who].number == u32::MAX { return Err("There is no room in the order book.".into()); }
         self.at_village_job(who)?;
         let p = &PLANS[who];
         let have = self.player.craft.store.of(p.stuff);
@@ -118,7 +142,8 @@ impl World {
     }
 
     fn collect_village_job(&self, who: usize) -> Result<(), String> {
-        if self.jobs.0[who].left != Some(0) { return Err("Your order is not ready to collect.".into()); }
+        if who == BRAM && self.jobs.supplies.active() { return Err("Bram is handling your building supplies order.".into()); }
+        if self.jobs.orders[who].left != Some(0) { return Err("Your order is not ready to collect.".into()); }
         self.at_village_job(who)?;
         if self.player.items.len() >= self.player.slots { return Err("Make room in your satchel.".into()); }
         Ok(())
@@ -127,7 +152,8 @@ impl World {
     pub(crate) fn village_job_choices(&self, rows: &mut Vec<(u8, &'static str, String, String, bool)>) {
         if !self.village_jobs_here() { return; }
         for (who, (p, plan)) in PEOPLE.iter().zip(&PLANS).enumerate() {
-            let (n, name, note, can) = match self.jobs.0[who].left {
+            if who == BRAM && self.jobs.supplies.active() { continue; }
+            let (n, name, note, can) = match self.jobs.orders[who].left {
                 None => {
                     let can = self.reserve_village_job(who);
                     let note = format!("{}/{} {} carried. {}", self.player.craft.store.of(plan.stuff), plan.takes,
@@ -137,36 +163,47 @@ impl World {
                 Some(0) => {
                     let can = self.collect_village_job(who);
                     (COLLECT, format!("Collect the {} from {}", plan.name, p.name),
-                        can.as_ref().err().map_or("Ready. The materials are paid.", String::as_str).into(), can.is_ok())
+                        can.as_ref().err().map_or("Paid and ready to carry on your next descent.", String::as_str).into(), can.is_ok())
                 }
                 Some(left) => {
-                    let clock = (f32::from(left) * DT).ceil() as u16;
-                    let blocked = self.village_worker(who).map_or_else(|| Some(format!("{} is away.", p.name)), |m| {
-                        self.village_station(who, m).err().or_else(|| {
-                            (m.mode != Mode::Kneel).then(|| format!("{} needs room to get back to work.", p.name))
-                        })
-                    });
-                    let note = format!("Materials paid. {clock} s of work left. {}", blocked.as_deref().unwrap_or("Work is underway."));
+                    let note = self.village_wait(who, left);
                     (COLLECT, format!("{} is making your {}", p.name, plan.name), note, false)
                 }
             };
             rows.push((n + who as u8, "Specialist work", name, note, can));
         }
+        rows.push(self.watch_forge_choice());
+        rows.push(self.kiln_fit_choice());
+        rows.push(self.mirror_fit_choice());
+        rows.push(self.supply_choice());
+    }
+
+    fn village_wait(&self, who: usize, left: u16) -> String {
+        let clock = (f32::from(left) * DT).ceil() as u16;
+        let name = PEOPLE[who].name;
+        let blocked = self.village_worker(who).map_or_else(|| Some(format!("{name} is away.")), |m| {
+            self.village_station(who, m).err().or_else(|| (m.mode != Mode::Kneel).then(|| format!("{name} needs room to get back to work.")))
+        });
+        format!("Materials paid. {clock} s of work left. {}", blocked.as_deref().unwrap_or("Work is underway."))
     }
 
     pub(crate) fn work_village_job(&mut self, n: u8) {
+        if n == FORGE_WATCH { return self.forge_watch(); }
+        if n == FIT_KILN { return self.fit_kiln(); }
+        if n == FIT_MIRROR { return self.fit_mirror(); }
+        if matches!(n, DELIVER_SUPPLIES | COLLECT_SUPPLIES) { return self.work_supplies(n == COLLECT_SUPPLIES); }
         let (who, collect) = if n < COLLECT { ((n - RESERVE) as usize, false) } else { ((n - COLLECT) as usize, true) };
         let can = if collect { self.collect_village_job(who) } else { self.reserve_village_job(who) };
         if let Err(why) = can { return self.say(why); }
         let (p, plan) = (&PEOPLE[who], &PLANS[who]);
         let words = if collect {
-            self.jobs.0[who].left = None;
+            self.jobs.orders[who].left = None;
             self.give(plan.item);
             self.know(plan.item);
             format!("{} hands you the {} you paid for.", p.name, plan.name)
         } else {
             if !self.stock_used(plan.stuff, plan.takes) { return; }
-            let order = &mut self.jobs.0[who];
+            let order = &mut self.jobs.orders[who];
             order.number += 1;
             order.left = Some(WORK_TICKS);
             self.emit(Ev::Buy, self.player.x, self.player.y, 0.);
@@ -177,8 +214,8 @@ impl World {
     }
 
     pub(crate) fn village_job_step(&mut self, who: usize, m: &Mob) {
-        let Some(left) = self.jobs.0[who].left.filter(|&n| n > 0) else { return };
-        if self.village_jobs_here() && self.village_station(who, m).is_ok() { self.jobs.0[who].left = Some(left - 1); }
+        let Some(left) = self.jobs.orders[who].left.filter(|&n| n > 0) else { return };
+        if self.village_jobs_here() && self.village_station(who, m).is_ok() { self.jobs.orders[who].left = Some(left - 1); }
     }
 }
 
@@ -203,5 +240,14 @@ mod tests {
         assert!(!paid.live(ready));
         assert!(!read("jobs=smith:1:0,watcher:2:0").live(paid));
         assert!(!read("jobs=smith:2:0,watcher:2:-").live(paid));
+        let timber = read("jobs=lamplighter:1:240,supplies:wood-paid");
+        let sorted = read("jobs=lamplighter:1:0,supplies:wood-paid");
+        assert_eq!(read(&timber.words("jobs")), timber);
+        assert!(sorted.live(timber));
+        assert!(!read("jobs=lamplighter:1:0").live(timber));
+        assert!(!read("jobs=lamplighter:1:0,supplies:leaf-paid").live(timber));
+        for invalid in ["jobs=supplies:wood-paid", "jobs=supplies:leaf", "jobs=lamplighter:1:-,supplies:leaf-paid", "jobs=lamplighter:1:-,supplies:leaf,supplies:leaf"] {
+            assert!(Jobs::read(invalid, "jobs").is_none(), "{invalid}");
+        }
     }
 }

@@ -356,6 +356,7 @@ impl World {
             self.clear_landing();
         } else {
             (self.secrets, self.hoard, self.wonder, self.odds.here, self.pair) = (Default::default(), vec![], None, None, None);
+            crate::prospect::weather(self);
             self.folk_settle();
             self.hooks_turn();
             self.house_wants();
@@ -562,7 +563,8 @@ impl World {
     /// Recomputes where bodies and sound may go when something changes their routes.
     pub(crate) fn rebuild(&mut self) {
         let (f, s) = (&self.floor, &mut self.sim);
-        s.spans_ask |= f.decks.iter().any(|d| d.span == crate::plot_work::SPAN || crate::plot_work::shelter::roof_span(d.span));
+        s.spans_ask |= f.decks.iter().any(|d| matches!(d.span, crate::plot_work::SPAN | crate::plot_work::footbridge::SPAN)
+            || crate::plot_work::shelter::roof_span(d.span));
         s.dirty = false;
         s.rev += 1;
         let n = f.tiles.len();
@@ -721,7 +723,7 @@ impl World {
         let held = self.root_drags(self.player.x, self.player.y);
         let holds = self.grips(self.player.x, self.player.y);
         let wades = self.mire_slows_me();
-        let wet = self.wades(self.player.x, self.player.y);
+        let wet = self.player_place() < self.floor.tiles.len() && self.wades(self.player.x, self.player.y);
         let snow = self.snow_drags(self.player.x, self.player.y);
         use crate::tuning::traversal::*;
         let load = self.player.carry_class(self.arm_on_floor());
@@ -1433,12 +1435,15 @@ impl World {
         if crate::hoist::is_handle(t) { return self.hoist_line(t); }
         if crate::east::is_survey_mark(t) { return self.east_line(t); }
         if crate::festival::is_bell(t) { return self.village_bell_line(t); }
+        if crate::festival::watch::is_star_chart(t) { return self.star_chart_line(t); }
         if crate::towline::is_anchor(t) {
             let (text, ok) = self.towline_label(t);
             return Some((text.into(), ok));
         }
         if crate::west::is_windfall(t) { return Some(self.windfall_line(t)); }
+        if crate::west::is_brushwood(t) { return self.brushwood_line(t); }
         if crate::west::is_saw(t) { return Some(self.saw_line(t)); }
+        if t.kind == Post && let Some(line) = self.meadow_sewing_line(t) { return Some(line); }
         Some(match t.kind {
             Gem => ("Take the gem".into(), true),
             Vein if self.sees_veins() => ("Pry the gem out of the rock".into(), true),
@@ -1581,11 +1586,14 @@ impl World {
         let i = match what { Target::Door(i) => return self.use_door(i), Target::Suit(id) => return self.put_on(id), Target::Arrow(id) => return self.take_arrow(id), Target::Wound(t) => return self.treat(t), Target::Wall => return self.hangs_it(), Target::Piece(id) => return self.take_up(id), Target::Scoop => return self.scoop(), Target::Bridge(i) => return self.west_build(i), Target::Plot(i) => return self.plot_work(i), Target::Snow => return self.snow_pressed(), Target::Seat(k) => return self.aid_gives(k), Target::Folk(id) => return self.folk_asked(id), Target::Thing(i) => i };
         let t = self.floor.things[i].clone();
         if crate::west::is_windfall(&t) { return self.fit_timber_saw(i); }
+        if crate::west::is_brushwood(&t) { return self.pull_brushwood(&t); }
         if crate::west::is_saw(&t) { return self.use_timber_saw(i); }
         if crate::hoist::is_handle(&t) { return self.use_hoist(&t); }
         if crate::east::is_survey_mark(&t) { return self.east_used(&t); }
         if crate::festival::is_bell(&t) { return self.ring_village_bell(&t); }
+        if crate::festival::watch::is_star_chart(&t) { return self.use_star_chart(&t); }
         if crate::towline::is_anchor(&t) { return self.read_towline(&t); }
+        if t.kind == Post && self.meadow_sew(&t) { return; }
         let (x, y) = (t.x, t.y);
         match t.kind {
             Sluice => self.wheel_used(i),

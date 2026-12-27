@@ -1,6 +1,8 @@
 //! A meadow plot where a delver can choose the footprint of a timber landing.
 
 pub(crate) mod shelter;
+mod brazier;
+pub(crate) mod footbridge;
 
 use crate::decks::{PLANKS, THICK};
 use crate::garden::MEADOW;
@@ -57,19 +59,23 @@ impl World {
             .fold(bottom, Alike::larger))
     }
 
-    fn plot_tile(&self) -> Option<usize> {
+    pub(crate) fn aimed_plot(&self, fits: impl Fn(usize, f32, f32) -> bool) -> Option<usize> {
         let f = &self.floor;
         let p = &self.player;
         let (x, y) = (p.x.floor() as i32, p.y.floor() as i32);
         WAYS.into_iter().filter_map(|(a, b)| {
             let (x, y) = (x + a, y + b);
             let (tx, ty) = (x as f32 + 0.5, y as f32 + 0.5);
-            if !plot_contains(tx, ty) { return None; }
+            if !f.inside(x, y) { return None; }
+            let tile = f.idx(tx, ty);
+            if !fits(tile, tx, ty) { return None; }
             let (dx, dy) = (tx - p.x, ty - p.y);
             let angle = angle_gap(dy.arctangent2(dx), p.face);
-            (dx.hypotenuse(dy) <= USE_REACH && angle <= 0.8).then_some((f.idx(tx, ty), angle))
+            (dx.hypotenuse(dy) <= USE_REACH && angle <= 0.8).then_some((tile, angle))
         }).min_by(|a, b| a.1.against(&b.1)).map(|(i, _)| i)
     }
+
+    fn plot_tile(&self) -> Option<usize> { self.aimed_plot(|_, x, y| plot_contains(x, y)) }
 
     fn plot_plan(&self, tile: usize) -> Work {
         let f = &self.floor;
@@ -125,20 +131,24 @@ impl World {
         Work::Lay(top, lay)
     }
 
-    fn plot_middle(&self, tile: usize) -> (f32, f32) {
+    pub(crate) fn plot_middle(&self, tile: usize) -> (f32, f32) {
         let w = self.floor.w as usize;
         ((tile % w) as f32 + 0.5, (tile / w) as f32 + 0.5)
     }
 
-    fn sees_plot(&self, x: f32, y: f32, top: f32) -> bool {
+    pub(crate) fn sees_plot(&self, x: f32, y: f32, top: f32) -> bool {
         let p = &self.player;
         crate::nav::sees(&self.floor, (p.x, p.y, p.z + p.eyes()), (x, y, top + PLANKS), true)
     }
 
     pub(crate) fn plot_offer(&self) -> Option<(Target, Prompt)> {
         if !self.plot_open() { return None; }
+        if let Some((tile, prompt)) = self.reed_nursery_offer() { return Some((Target::Plot(tile), prompt)); }
+        if let Some(creel) = self.creel_build_offer() { return Some(creel); }
+        if let Some(bridge) = self.footbridge_offer() { return Some(bridge); }
         let tile = self.plot_tile()?;
         if let Some(prompt) = self.shelter_offer(tile) { return Some((Target::Plot(tile), prompt)); }
+        if let Some(prompt) = self.meadow_brazier_offer(tile) { return Some((Target::Plot(tile), prompt)); }
         let (x, y) = self.plot_middle(tile);
         let cost = bridge_wood();
         let held = self.player.craft.store.of(Stuff::Wood);
@@ -154,8 +164,13 @@ impl World {
     }
 
     pub(crate) fn plot_work(&mut self, tile: usize) {
-        if !self.plot_open() || self.plot_tile() != Some(tile) { return; }
+        if !self.plot_open() { return; }
+        if self.mark_reed_nursery(tile) { return; }
+        if self.build_creel(tile) { return; }
+        if self.footbridge_work(tile) { return; }
+        if self.plot_tile() != Some(tile) { return; }
         if self.shelter_work(tile) { return; }
+        if self.set_meadow_brazier(tile) { return; }
         let (x, y) = self.plot_middle(tile);
         match self.plot_plan(tile) {
             Work::Lay(top, _) if self.stock_used(Stuff::Wood, bridge_wood()) => {
@@ -174,23 +189,23 @@ impl World {
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
     use crate::{Delver, Input};
     use crate::map::ThingKind;
     use gem_matter::Figure;
 
-    pub(super) fn yard(seed: u32) -> World {
+    pub(crate) fn yard(seed: u32) -> World {
         World::above_as(seed, Delver::ALL[0], 7, crate::home::Home { road: true, ..Default::default() }, Default::default())
     }
 
-    pub(super) fn face(w: &mut World, from: (f32, f32), to: (f32, f32)) {
+    pub(crate) fn face(w: &mut World, from: (f32, f32), to: (f32, f32)) {
         w.lab_stand(from.0, from.1);
         w.player.face = (to.1 - from.1).arctangent2(to.0 - from.0);
     }
 
     #[track_caller]
-    pub(super) fn crouch(w: &mut World) {
+    pub(crate) fn crouch(w: &mut World) {
         let aim = Some(w.player.face);
         w.step(&Input { aim, low: true, ..Default::default() });
         for _ in 0..24 { w.step(&Input { aim, ..Default::default() }); }
@@ -201,7 +216,7 @@ mod tests {
         w.step(&Input { aim: Some(w.player.face), pitch: -0.5, use_: true, ..Default::default() });
     }
 
-    pub(super) fn walk(w: &mut World, to: (f32, f32)) {
+    pub(crate) fn walk(w: &mut World, to: (f32, f32)) {
         for _ in 0..260 {
             let (dx, dy) = (to.0 - w.player.x, to.1 - w.player.y);
             if dx.hypotenuse(dy) < 0.13 { return; }

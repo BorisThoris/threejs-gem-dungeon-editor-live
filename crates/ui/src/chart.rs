@@ -174,12 +174,13 @@ pub fn signs(w: &World, mut each: impl FnMut(Sign)) {
             each(Sign { icon: MDraft, x: c.0, y: c.1, n: 0, faint: false });
         }
     }
-    // A lamp has to be found. Once paid for, the signs point to the stairs themselves without filling in the country between.
+    // The signs point to landmarks without filling in the country between them.
     let above = w.ways.above && w.floor.is_country();
+    let lamp = w.lamp_for_signs().map(|t| t.id);
     for t in w.floor.things.iter().filter(|t| !t.gone) {
         let (icon, n) = match t.kind {
             ThingKind::Nest if t.n > 0 && known(w, t.room) == 2 => (MNest, t.n),
-            ThingKind::Lamppost if above && !w.home.road && known(w, t.room) == 2 => (MLamp, 0),
+            ThingKind::Lamppost if above && !w.home.road && (lamp == Some(t.id) || known(w, t.room) == 2) => (MLamp, 0),
             ThingKind::Stairs if above && w.home.road => {
                 let icon = match t.n { 1 => MCave, 2 => MCellar, _ => continue };
                 (icon, gem_core::ways::DEEP[t.n as usize] as i32)
@@ -189,11 +190,15 @@ pub fn signs(w: &World, mut each: impl FnMut(Sign)) {
         each(Sign { icon, x: t.x, y: t.y, n, faint: false });
     }
     if let Some((x, y)) = w.village_bell_at() { each(Sign { icon: MBell, x, y, n: 0, faint: false }); }
+    if let Some((x, y)) = w.village_watch_at() { each(Sign { icon: MLookout, x, y, n: 0, faint: false }); }
     if let Some((x, y)) = w.village_star_at() { each(Sign { icon: Star, x, y, n: 0, faint: false }); }
+    let tow = w.tow_survey_mark();
     for (post, x, y) in w.east_marks() {
-        let icon = match post { gem_core::east::Post::Shore => MShore, gem_core::east::Post::Pass => MFootpath };
+        let icon = match post { gem_core::east::Post::Shore if tow.is_some() => continue,
+            gem_core::east::Post::Shore => MShore, gem_core::east::Post::Pass => MFootpath };
         each(Sign { icon, x, y, n: 0, faint: false });
     }
+    if let Some((x, y)) = tow { each(Sign { icon: MShore, x, y, n: 0, faint: false }); }
 }
 
 #[cfg(test)]
@@ -233,7 +238,17 @@ mod tests {
         for t in w.floor.things.iter().filter(|t| t.kind == ThingKind::Lamppost) { w.floor.rooms[t.room].visited = true; }
         let lamps = road(&w);
         assert!(lamps.len() == 2 && lamps.iter().all(|g| g.icon == MLamp));
+        for r in &mut w.floor.rooms { r.visited = false; }
         let before = ground(&w);
+        w.lab_store(gem_matter::Stuff::Wood, 1);
+        let first = w.lamp_for_signs().expect("wood gives one lamp direction").id;
+        let mark = lamps.iter().find(|g| (g.x, g.y) == (w.floor.things[first].x, w.floor.things[first].y)).unwrap();
+        assert_eq!(road(&w), vec![*mark]);
+        assert_eq!(before, ground(&w));
+        w.floor.things[first].gone = true;
+        let other = road(&w);
+        assert!(other.len() == 1 && other[0].icon == MLamp && other[0] != *mark);
+        w.floor.things[first].gone = false;
         w.home.road = true;
         let marks = road(&w);
         assert_eq!(marks.len(), 2);

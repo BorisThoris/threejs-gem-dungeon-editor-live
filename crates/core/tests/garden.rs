@@ -157,6 +157,123 @@ fn the_seed_rotates_the_beds_and_keeps_a_path_to_water() {
 }
 
 #[test]
+fn sunflowers_keep_one_lantern_refill_through_a_trip_below() {
+    use gem_core::home::Home;
+    use gem_core::tuning::{OIL_MAX, garden_work::*};
+    use gem_core::Delver;
+    use gem_matter::Stuff;
+
+    let mut w = World::above_as(7, Delver::ALL[0], 2, Home::from_text("above1 road=1"), Default::default());
+    let i = w.floor.things.iter().find(|t| t.kind == ThingKind::Trellis).unwrap().id;
+    let (x, y) = (w.floor.things[i].x, w.floor.things[i].y + 0.9);
+    let face = -std::f32::consts::FRAC_PI_2;
+    let act = |w: &mut World, use_, low| {
+        w.step(&Input { aim: Some(face), use_, low, ..Default::default() });
+        w.events.clear();
+    };
+    let say = |w: &World, phrase: &str, can| {
+        assert!(w.prompt.as_ref().is_some_and(|p| p.ok == can && p.text.contains(phrase)), "expected {phrase:?}, got {:?}", w.prompt);
+    };
+    let wood = |w: &World| w.player.craft.store.of(Stuff::Wood);
+    w.lab_stand(x, y);
+    w.sky.fix(Some(FAIR));
+    act(&mut w, false, true);
+    for _ in 0..30 { act(&mut w, false, false); }
+    say(&w, "Sow sunflowers for lamp oil", false);
+    act(&mut w, true, false);
+    assert_eq!(w.floor.things[i].t, 0.);
+    w.lab_store(Stuff::Wood, SUNFLOWER_WOOD + WOOD);
+    w.sky.fix(Some(Weather { warm: -1., ..FAIR }));
+    act(&mut w, false, false);
+    say(&w, "Sunflowers need warm soil", false);
+    act(&mut w, true, false);
+    assert_eq!(wood(&w), SUNFLOWER_WOOD + WOOD);
+    w.sky.fix(Some(FAIR));
+    act(&mut w, false, false);
+    say(&w, "Sow sunflowers for lamp oil", true);
+    act(&mut w, true, false);
+    let paid = w.floor.things[i].t;
+    assert!(paid > SUNFLOWER_EARLY - 1. && paid <= SUNFLOWER_EARLY);
+    assert_eq!(wood(&w), WOOD);
+    w.finish_ahead();
+    let mut w = World::resume(&w.save_exact()).unwrap();
+    assert_eq!((w.floor.things[i].t, wood(&w)), (paid, WOOD));
+
+    w.lab_under();
+    w.phase = Phase::Play;
+    for _ in 0..60 { w.step(&Input::default()); }
+    w.finish_ahead();
+    let mut w = World::resume(&w.save_exact()).unwrap();
+    w.lab_up();
+    w.phase = Phase::Play;
+    assert_eq!(w.floor.things[i].t, paid);
+    w.lab_stand(x, y);
+    w.sky.fix(Some(Weather { warm: -1., ..FAIR }));
+    for _ in 0..60 { act(&mut w, false, false); }
+    say(&w, "Sunflowers need warm soil", false);
+    assert_eq!(w.floor.things[i].t, paid);
+    w.sky.fix(Some(FAIR));
+    for _ in 0..(SUNFLOWER_EARLY * 60.) as u32 + 3 { act(&mut w, false, false); }
+    say(&w, "Tend the sunflowers", true);
+    let things = w.floor.things.len();
+    act(&mut w, true, false);
+    for _ in 0..(SUNFLOWER_LATE * 60.) as u32 + 3 { act(&mut w, false, false); }
+    let flower = w.floor.things[things..].iter().find(|t| t.kind == ThingKind::Sunflower && !t.gone).unwrap().id;
+    w.finish_ahead();
+    let mut w = World::resume(&w.save_exact()).unwrap();
+    assert!(!w.floor.things[flower].gone);
+    w.sky.fix(Some(FAIR));
+    w.lab_stand(x, y);
+
+    let mut smashed = w.clone();
+    smashed.smash_for_tools(flower);
+    smashed.player.oil = 0.;
+    act(&mut smashed, true, false);
+    assert_eq!(smashed.player.oil, 0., "destroyed sunflowers cannot give oil");
+    smashed.finish_ahead();
+
+    w.player.gear.fuel = Stuff::Tallow;
+    w.player.oil = 1.;
+    act(&mut w, true, false);
+    say(&w, "empty reservoir", false);
+    assert!(!w.floor.things[flower].gone);
+    w.player.gear.fuel = Stuff::Oil;
+    w.player.oil = OIL_MAX - SUNFLOWER_OIL + 1.;
+    act(&mut w, false, false);
+    act(&mut w, true, false);
+    say(&w, "Leave room", false);
+    assert!(!w.floor.things[flower].gone);
+
+    w.player.oil = OIL_MAX - SUNFLOWER_OIL;
+    act(&mut w, false, false);
+    say(&w, "Press sunflower seeds", true);
+    act(&mut w, true, false);
+    assert_eq!(w.player.oil, OIL_MAX);
+    assert!(w.floor.things[flower].gone);
+    let mut diving = w.clone();
+    diving.lab_under();
+    assert_eq!((diving.player.gear.fuel, diving.player.oil), (Stuff::Oil, OIL_MAX));
+    diving.finish_ahead();
+    w.finish_ahead();
+    let mut w = World::resume(&w.save_exact()).unwrap();
+    w.sky.fix(Some(FAIR));
+    w.lab_stand(x, y);
+    w.player.oil = 0.;
+    w.lab_store(Stuff::Wood, WOOD);
+    if w.player.motion.low {
+        act(&mut w, false, true);
+        for _ in 0..30 { act(&mut w, false, false); }
+    }
+    act(&mut w, false, false);
+    say(&w, "Mulch and sow the herb bed", true);
+    act(&mut w, true, false);
+    assert_eq!((w.player.oil, wood(&w)), (0., 0));
+    assert!(w.floor.things[flower].gone);
+    w.audit().unwrap();
+    w.finish_ahead();
+}
+
+#[test]
 fn the_herb_bed_waits_while_the_yard_sleeps_and_brews_one_potion() {
     use gem_core::garden::KITCHEN_AT;
     use gem_core::home::Home;
@@ -269,5 +386,184 @@ fn the_herb_bed_waits_while_the_yard_sleeps_and_brews_one_potion() {
     here(&mut back);
     act(&mut back, true);
     assert_eq!((herbs(&back), count(&back)), (old, had + 1));
+    let place = back.player.find(Item::Healing).unwrap();
+    back.lab_under();
+    assert_eq!(back.player.at(place), Some(Item::Healing), "brewed in the garden and still in the satchel below");
+    back.phase = Phase::Play;
+    back.player.lives = back.player.max_lives - 1;
+    back.step(&Input { slot: place as u8 + 1, ..Default::default() });
+    for _ in 0..gem_core::tuning::item_use::DRINK.1 { back.step(&Input::default()); }
+    assert_eq!(back.player.lives, back.player.max_lives);
+    assert_eq!(count(&back), had);
+    assert!(back.player.at(place).is_none());
+    back.audit().unwrap();
     back.finish_ahead();
+}
+
+#[test]
+fn a_framed_bed_keeps_its_crop_apart_from_the_first_bed() {
+    use gem_core::{Delver, Item, home::Home, locker::Locker, road_orders::Project};
+    use gem_core::tuning::{DT, OIL_MAX, garden_work::*};
+    use gem_matter::{Stuff, same::Same};
+
+    let mut w = World::above_as(7, Delver::ALL[0], 7, Home { road: true, ..Default::default() }, Default::default());
+    w.sky.fix(Some(FAIR));
+    let mut trellises = w.floor.things.iter().filter(|t| t.kind == ThingKind::Trellis);
+    let first = trellises.next().unwrap().id;
+    let second = trellises.next().unwrap().id;
+    let spare = trellises.next().unwrap().id;
+    let stock = |w: &World| (w.player.craft.store.of(Stuff::Wood), w.player.craft.store.of(Stuff::Iron));
+    let stood = |w: &mut World, id: usize, low: bool, pitch: f32| {
+        let t = &w.floor.things[id];
+        w.lab_stand(t.x, t.y + 0.9);
+        let aim = Input { aim: Some(-std::f32::consts::FRAC_PI_2), pitch, ..Default::default() };
+        if w.player.motion.low != low { w.step(&Input { low: true, ..aim }); }
+        for _ in 0..30 { w.step(&aim); }
+        aim
+    };
+    let act = |w: &mut World, aim| {
+        w.step(&aim);
+        w.step(&Input { use_: true, ..aim });
+    };
+    let offer = |w: &World, phrase: &str, ok| {
+        assert!(w.prompt.as_ref().is_some_and(|p| p.text.contains(phrase) && p.ok == ok), "{phrase:?}: {:?}", w.prompt);
+    };
+    let wait = |w: &mut World, seconds: f32| { for _ in 0..(seconds / DT).ceil() as u32 { w.step(&Input::default()); } };
+    let frame = stood(&mut w, second, true, FRAME_AIM - 0.05);
+    offer(&w, "Frame a second work bed", false);
+    act(&mut w, frame);
+    assert!(!w.floor.things[second].on);
+    let frame = stood(&mut w, second, false, 0.);
+    w.step(&frame);
+    let (a, b) = w.project_brief(Project::Brushwood).unwrap().at.unwrap();
+    let mut brush = None;
+    for k in 0..16 {
+        let face = k as f32 * std::f32::consts::TAU / 16.;
+        let (x, y) = (a - face.cosine() * 1.1, b - face.sine() * 1.1);
+        let i = w.floor.idx(x, y);
+        if w.floor.tiles[i] != Tile::Floor || w.floor.flags[i] & SOLID != 0 { continue; }
+        w.lab_stand(x, y);
+        let look = Input { aim: Some(face), ..Default::default() };
+        w.step(&look);
+        if w.prompt.as_ref().is_some_and(|p| p.ok && p.text.contains("Pull apart the brushwood")) { brush = Some(look); break; }
+    }
+    act(&mut w, brush.expect("the branch pile can be reached"));
+    wait(&mut w, 2.);
+    assert!(stock(&w).0 >= FRAME_WOOD + WOOD + SUNFLOWER_WOOD, "collected {} wood", stock(&w).0);
+
+    let (x, y) = w.worksite_at().unwrap();
+    w.lab_stand(x, y + 1.);
+    let north = Input { aim: Some(-std::f32::consts::FRAC_PI_2), ..Default::default() };
+    act(&mut w, north);
+    act(&mut w, north);
+    wait(&mut w, 3.);
+    let gathered = stock(&w);
+    assert_eq!(gathered.1, 22);
+
+    let frame = stood(&mut w, second, true, FRAME_AIM - 0.05);
+    offer(&w, "Frame a second work bed", true);
+    act(&mut w, frame);
+    assert_eq!(stock(&w), (gathered.0 - FRAME_WOOD, gathered.1 - FRAME_IRON));
+    assert!(w.floor.things[second].on);
+    let spare_frame = stood(&mut w, spare, true, FRAME_AIM - 0.05);
+    assert!(!w.prompt.as_ref().is_some_and(|p| p.text.contains("Frame a second work bed")));
+    act(&mut w, spare_frame);
+    assert!(!w.floor.things[spare].on);
+    assert_eq!(stock(&w), (gathered.0 - FRAME_WOOD, gathered.1 - FRAME_IRON));
+
+    let herbs = stood(&mut w, first, false, 0.);
+    offer(&w, "Mulch and sow the herb bed", true);
+    act(&mut w, herbs);
+    let oil = stood(&mut w, second, true, 0.);
+    offer(&w, "Sow sunflowers for lamp oil", true);
+    act(&mut w, oil);
+    assert_eq!(stock(&w), (gathered.0 - FRAME_WOOD - WOOD - SUNFLOWER_WOOD, gathered.1 - FRAME_IRON));
+    let timers = |w: &World| [first, second].map(|i| w.floor.things[i].t);
+    let warm = timers(&w);
+    assert!(warm[0] > 0. && warm[1] > 0.);
+    w.sky.fix(Some(Weather { warm: 5., ..FAIR }));
+    wait(&mut w, 1.);
+    let cool = timers(&w);
+    assert!(cool[0] < warm[0]);
+    assert_eq!(cool[1], warm[1], "the oil crop waits in weather that still lets herbs root");
+
+    w.lab_stand(START.0, START.1);
+    let remaining = stock(&w);
+    for stuff in [Stuff::Wood, Stuff::Iron] {
+        let seal = w.locker_choices().into_iter()
+            .find(|(k, _)| matches!(*k, Locker::StowStock(s, ..) if s == stuff)).unwrap().0;
+        assert!(w.use_locker(seal));
+    }
+    assert_eq!(stock(&w), (0, 0));
+    w.lab_under();
+    w.phase = Phase::Play;
+    wait(&mut w, 1.);
+    w.finish_ahead();
+    w = World::resume(&w.save_exact()).unwrap();
+    w.lab_up();
+    w.phase = Phase::Play;
+    assert_eq!(timers(&w), cool);
+    assert!(w.floor.things[second].on);
+    w.lab_stand(START.0, START.1);
+    for (seal, _) in w.locker_contents() { assert!(w.use_locker(seal)); }
+    assert_eq!(stock(&w), remaining);
+    w.sky.fix(Some(FAIR));
+    wait(&mut w, SUNFLOWER_EARLY);
+    let herbs = stood(&mut w, first, false, 0.);
+    offer(&w, "Tend the herb bed", true);
+    act(&mut w, herbs);
+    let oil = stood(&mut w, second, true, 0.);
+    offer(&w, "Tend the sunflowers", true);
+    act(&mut w, oil);
+    wait(&mut w, SUNFLOWER_LATE + 0.1);
+    let herbs = stood(&mut w, first, false, 0.);
+    offer(&w, "Brew a Potion of Healing", true);
+    let held = w.player.items.iter().filter(|&&i| i == Item::Healing).count();
+    let carry = stock(&w);
+    act(&mut w, herbs);
+    assert_eq!(w.player.items.iter().filter(|&&i| i == Item::Healing).count(), held + 1);
+    assert_eq!(stock(&w), carry);
+    w.player.gear.fuel = Stuff::Oil;
+    w.player.oil = OIL_MAX - SUNFLOWER_OIL;
+    let oil = stood(&mut w, second, true, 0.);
+    offer(&w, "Press sunflower seeds", true);
+    act(&mut w, oil);
+    assert_eq!(w.player.oil, OIL_MAX);
+
+    for id in [first, second] {
+        let aim = stood(&mut w, id, false, 0.);
+        offer(&w, "Mulch and sow the herb bed", true);
+        act(&mut w, aim);
+    }
+    wait(&mut w, EARLY + 0.1);
+    for id in [first, second] {
+        let aim = stood(&mut w, id, false, 0.);
+        offer(&w, "Tend the herb bed", true);
+        act(&mut w, aim);
+    }
+    wait(&mut w, LATE + 0.1);
+    let crop_at = |w: &World, id: usize| {
+        let bed = &w.floor.things[id];
+        w.floor.things.iter().find(|t| !t.gone && t.kind == ThingKind::Herbs && (t.x, t.y) == (bed.x, bed.y + PLANTED_AT)).unwrap().id
+    };
+    let (one, other) = (crop_at(&w, first), crop_at(&w, second));
+    assert_ne!(one, other);
+    w.smash_for_tools(one);
+    let from_second = stood(&mut w, second, false, 0.);
+    offer(&w, "Brew a Potion of Healing", true);
+    assert!(!w.floor.things[other].gone);
+    act(&mut w, from_second);
+    assert!(w.floor.things[other].gone);
+    assert_eq!(w.player.items.iter().filter(|&&i| i == Item::Healing).count(), held + 2);
+
+    w.smash_for_tools(first);
+    let frame = stood(&mut w, spare, true, FRAME_AIM - 0.05);
+    offer(&w, "Frame a second work bed", true);
+    let before = stock(&w);
+    act(&mut w, frame);
+    assert_eq!(stock(&w), (before.0 - FRAME_WOOD, before.1 - FRAME_IRON));
+    assert!(w.floor.things[spare].on && w.floor.things[second].on);
+    println!("seed 7: {} branch wood and {} cart iron funded both garden beds, two potions and 15 lamp oil", gathered.0, gathered.1);
+    w.audit().unwrap();
+    w.finish_ahead();
 }

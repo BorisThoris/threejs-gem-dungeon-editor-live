@@ -314,6 +314,8 @@ pub mod gear {
     pub const IRON_SUIT_KG: f32 = 23.;
     /// Loose grains of iron for the smaller fastenings in Orra's cut.
     pub const WATCH_IRON: u16 = 12;
+    /// Iron grains in the first chest plates Orra fits from loose stock.
+    pub const WATCH_PLATES: u16 = 32;
     /// Lamp oil spent on one bath for the held iron of a fitted coat.
     pub const WATCH_BATH_OIL: f32 = 15.;
     pub const WATCH_BATH: gem_matter::Stuff = gem_matter::Stuff::Oil;
@@ -323,13 +325,21 @@ pub mod gear {
     pub const QUILT_TOGGLES: u16 = 8;
     pub const REED_SPLINTS: u16 = 6;
     pub const KILN_TILES: u16 = 10;
+    /// Plate grains in the first stone apron fitted above.
+    pub const KILN_FIRST_PLATES: u32 = 160;
+    /// Plate grains in the first harness Orra fits from loose light stone.
+    pub const MIRROR_FIRST_PLATES: u32 = 360;
     pub const MIRROR_SPARES: u16 = 6;
     pub const COAT_SIGNING: i32 = 4;
     pub const SIGNED_REWORK: u16 = 2;
     /// Shares of chill, noise and scald the worked parts keep off. A hard face gives up a share of its bite advantage as cushioning.
     pub const QUILT_WARMTH: f32 = 0.40;
+    /// A fastened quilt traps air even when it only covers the chest.
+    pub const QUILT_PAD_WEIGHT: f32 = 16.;
     pub const REED_HUSH: f32 = 0.45;
     pub const KILN_SHADE: f32 = 0.45;
+    /// Seated stone tiles shield the front of the wearer even before the whole coat is covered.
+    pub const KILN_TILE_WEIGHT: f32 = 6.;
     pub const MIRROR_FACE: f32 = 0.6;
     /// Bounds for the compressed text and unpacked plate record, in bytes.
     pub const WATCH_RECORD_MOST: usize = 1 << 18;
@@ -3517,19 +3527,58 @@ pub mod village_jobs {
     pub const SNARE_IRON: u16 = 8;
     pub const RATTLE_WOOD: u16 = 6;
     pub const MAP_STONE: u16 = 6;
+    /// What Bram takes for each batch of supplies and pays in loose iron.
+    pub const SUPPLY_WOOD: u16 = 48;
+    pub const SUPPLY_LEAF: u16 = 18;
+    pub const SUPPLY_IRON: u16 = 6;
     pub const WORK_TICKS: u16 = 360;
 }
 
 pub mod garden_work {
+    /// Loose wood for a second work bed and loose iron to pin its frame.
+    pub const FRAME_WOOD: u16 = 48;
+    pub const FRAME_IRON: u16 = 6;
+    /// Look below level by this many radians to work at the foot of a spare trellis.
+    pub const FRAME_AIM: f32 = -0.55;
     /// Loose wood for the mulch.
     pub const WOOD: u16 = 6;
+    /// Loose leaf from reed heads for one crop's winter mulch.
+    pub const REEDS: u16 = 12;
     /// Seconds above before and after the bed is tended.
     pub const EARLY: f32 = 8.;
     pub const LATE: f32 = 10.;
     /// Air temperature below which the bed waits for thaw.
     pub const THAW: f32 = 2.;
+    pub const REED_THAW: f32 = -2.;
+    /// Loose wood for a crop of oil seeds, and the oil one crop yields in lantern units.
+    pub const SUNFLOWER_WOOD: u16 = 24;
+    pub const SUNFLOWER_OIL: f32 = 15.;
+    /// A sunflower waits for warm ground. These are degrees and seconds spent growing above.
+    pub const SUNFLOWER_WARM: f32 = 8.;
+    pub const SUNFLOWER_EARLY: f32 = 10.;
+    pub const SUNFLOWER_LATE: f32 = 16.;
+    /// How far off level a crouching delver can look to choose an oil crop.
+    pub const SUNFLOWER_AIM: f32 = 0.22;
     /// How far south of the trellis the herb is planted, in tiles.
     pub const PLANTED_AT: f32 = 0.39;
+}
+
+/// Cuttings and warmth for one sowing across a marked row of reeds.
+pub mod reed_nursery {
+    pub const CUTTINGS: u16 = 6;
+    pub const CUT_HEADS: u32 = 12;
+    pub const ROOTS: f32 = 24.;
+    pub const WARM: f32 = 4.;
+    /// How far down a crouching delver must look to mark the bed.
+    pub const AIM: f32 = -0.55;
+}
+
+/// One planting beside a timber saw.
+pub mod coppice {
+    /// Grains of loose leaf, degrees of warmth, and seconds of growth in the awake yard.
+    pub const CUTTINGS: u16 = 12;
+    pub const WARM: f32 = 6.;
+    pub const ROOTS: f32 = 32.;
 }
 
 /// How sound goes from tile to tile. See `crate::soundway`.
@@ -3650,6 +3699,14 @@ pub mod earth {
 pub mod aloft {
     /// Whether any of what falls upwards is laid out in the world by itself. The rule holds either way, wherever there is any.
     pub const LAID: bool = false;
+    /// Room above the moored stone, its anchors and the delver.
+    pub const CAVE_HEADROOM: f32 = 2.3;
+    /// Rise a chain’s footing can meet, in tiles.
+    pub const CAVE_FOOTING: f32 = 0.2;
+    /// Leave this much room between the chains and another fixture, in tiles.
+    pub const CAVE_CLEAR: f32 = 1.15;
+    /// A wedge lets loose the first plate, with enough for a fit and a bath when gathered.
+    pub const CAVE_FIRST_CUT: usize = 500;
     /// What a person weighs with nothing in the bag, in grains of stone.
     pub const PERSON: f32 = 1800.;
     /// However much of it is in the bag, so much of a step is left.
@@ -3673,6 +3730,27 @@ pub mod aloft {
     pub const HOLDS_ON: f32 = 0.12;
 }
 
+pub mod creel {
+    /// Maximum depth below the surface at the basket, in tiles.
+    pub const REACH_DOWN: f32 = 1.05;
+    /// Look within this angle of level to build, clear of the footbridge aim.
+    pub const LOOK_LEVEL: f32 = 0.15;
+    pub const BAIT: u16 = 9;
+    /// Seconds of open water while the yard is awake.
+    pub const SOAK: f32 = 38.;
+    pub const OIL: f32 = 18.;
+}
+
+pub mod footbridge {
+    /// Height above the usual footing in a lake tile, in tiles.
+    pub const CLEAR: f32 = 0.08;
+    /// The span is too exposed if the lake bed is farther below its top, in tiles.
+    pub const DEPTH: f32 = 1.3;
+    pub const LOOK_DOWN: f32 = -0.18;
+    /// Longest crossing the road book will mark from the north bank, in sections.
+    pub const SURVEY_REACH: i32 = 7;
+}
+
 pub mod stars {
     /// Lights that fall in a night: at least so many, and so many more at the most.
     pub const FEW: u32 = 14;
@@ -3685,6 +3763,11 @@ pub mod stars {
     pub const AT_ONCE: usize = 4;
     /// One night in so many it comes down, and never on the first.
     pub const ONE_IN: f32 = 3.;
+    /// How far ahead the terrace chart can look, in nights, and the lamp oil a watch takes.
+    pub const WATCH_NIGHTS: u32 = 6;
+    pub const WATCH_OIL: f32 = 15.;
+    /// Leave room between the chart stand and the next fixture, in tiles.
+    pub const CHART_CLEAR: f32 = 0.9;
     /// How long that is on its way, how far off sideways it begins, and how high: all of it under the clouds.
     pub const COMES: f32 = 2.6;
     pub const FROM: (f32, f32) = (46., 42.);
@@ -4669,6 +4752,8 @@ pub mod east {
     /// Added swimming pace along the cord, and how fast a stroke draws the body back toward it.
     pub const TOW_GAIN: f32 = 1.05;
     pub const TOW_STEER: f32 = 1.9;
+    /// Every third filed survey can be a swim if the line is working and the lake is open.
+    pub const TOW_SURVEY_EVERY: u32 = 3;
 }
 
 /// The dry side adit of a surveyed foothill cave.
@@ -5246,4 +5331,20 @@ pub mod worksite {
     pub const LEVEL: f32 = 0.36;
     /// Room to reach the wheels, in tiles.
     pub const CLEAR: f32 = 1.65;
+}
+
+pub mod brushwood {
+    /// Clear ground around the fallen branches, in tiles.
+    pub const CLEAR: f32 = 1.2;
+}
+
+pub mod shelter_sewing {
+    /// Gathered leaf grains for one length of shelter cloth.
+    pub const LEAF: u16 = 24;
+    /// Cloth grains in one woven length.
+    pub const CLOTH: u16 = 18;
+    /// Plated places in the first quilt, before counting all the cloth that covers them.
+    pub const QUILT_PLATES: u32 = 60;
+    /// Up or down pitch from the screen's work surface.
+    pub const LOOK_LEVEL: f32 = 0.35;
 }

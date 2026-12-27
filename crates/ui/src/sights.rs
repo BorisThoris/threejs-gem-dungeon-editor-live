@@ -1,6 +1,5 @@
 //! What sits over the view itself: the crosshair, the way things lie from where you look, and what is coming for you.
 
-use crate::chart;
 use crate::draw::*;
 use crate::hud::recovering;
 use crate::icons::Icon;
@@ -168,8 +167,16 @@ impl Ui {
         }
         self.matter.loosen(pen, from, self.pulled_to(ctx, w), 1.);
         pen.rect(r(mid, at.bottom() - 2., 1., 3.), PALE);
-        chart::signs(w, |g| {
-            if !matches!(g.icon, Icon::MStairs | Icon::MCave | Icon::MCellar | Icon::MMark | Icon::MBell | Icon::Star) || (g.x - w.player.x).hypot(g.y - w.player.y) < 1.5 { return; }
+        let lamp = w.lamp_for_signs().map(|t| (t.x, t.y));
+        let tow = w.tow_survey_mark();
+        self.map_signs(w, |g| {
+            let follows = match g.icon {
+                Icon::MLamp => lamp == Some((g.x, g.y)),
+                Icon::MShore => tow == Some((g.x, g.y)),
+                Icon::MStairs | Icon::MCave | Icon::MCellar | Icon::MMark | Icon::MBell | Icon::MLookout | Icon::Star | Icon::Hammer => true,
+                _ => false,
+            };
+            if !follows || (g.x - w.player.x).hypot(g.y - w.player.y) < 1.5 { return; }
             if let Some(x) = place(bearing(ctx, w, g.x, g.y)) { let (iw, _) = pen.icon_size(g.icon); pen.icon(g.icon, x - (iw / 2.).floor(), at.bottom()); }
         });
     }

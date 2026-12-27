@@ -283,8 +283,10 @@ impl Scene {
     fn broken(&mut self, s: &Shot, w: &World, out: &mut Grains) {
         for p in &w.props {
             let t = &w.floor.things[p.thing];
-            let Some((f, _)) = stance(t).filter(|_| !t.gone && s.cam.sees([t.x, t.y, 0.6], if gem_core::elder::is_elder(t.kind) { 11. } else if gem_core::green::is_tree(t.kind) { 8.5 } else { 1.6 })) else { continue };
-            let (id, g) = (PROPS | p.thing as u32, foot(t, s.floor, s.level));
+            let footing = (t.kind == ThingKind::Ore && w.floor.is_country()).then(|| foot(t, s.floor, s.level));
+            let h = footing.unwrap_or(0.) + 0.6;
+            let Some((f, _)) = stance(t).filter(|_| !t.gone && s.cam.sees([t.x, t.y, h], if gem_core::elder::is_elder(t.kind) { 11. } else if gem_core::green::is_tree(t.kind) { 8.5 } else { 1.6 })) else { continue };
+            let (id, g) = (PROPS | p.thing as u32, footing.unwrap_or_else(|| foot(t, s.floor, s.level)));
             out.load = Some(w.roof_on(p.thing));
             out.body(id, f, &p.body, g, 0., 0., |parts, _| { stand(t, p.sunk, parts); self.near.note(id, f, &p.body, parts, g, false); });
             if t.kind == ThingKind::Lamppost {

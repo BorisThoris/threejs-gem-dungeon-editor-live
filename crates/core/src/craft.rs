@@ -34,8 +34,8 @@ impl Store {
     pub fn of(&self, s: Stuff) -> u16 { self.0[s as usize] }
     /// What there is, in the bank's order.
     pub fn all(&self) -> impl Iterator<Item = (Stuff, u16)> + '_ { Stuff::ALL.into_iter().map(|s| (s, self.of(s))).filter(|k| k.1 > 0) }
-    /// How much more of it there is room for: none of what would make no edge.
-    pub fn room(&self, s: Stuff) -> u16 { if s.hone().is_some() { STORE_HOLDS.saturating_sub(self.of(s)) } else { 0 } }
+    /// Loose edge stock, leaf for the garden and cloth for Orra's bench.
+    pub fn room(&self, s: Stuff) -> u16 { if s.hone().is_some() || matches!(s, Stuff::Leaf | Stuff::Cloth) { STORE_HOLDS.saturating_sub(self.of(s)) } else { 0 } }
     pub(crate) fn add(&mut self, s: Stuff, n: u16) { self.0[s as usize] += n.smaller(self.room(s)); }
     /// All of `n` or nothing.
     pub(crate) fn spend(&mut self, s: Stuff, n: u16) -> bool { let had = self.of(s); if had >= n { self.0[s as usize] = had - n; } had >= n }

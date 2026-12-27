@@ -427,8 +427,10 @@ fn fingers_find_their_buttons_and_only_in_play() {
             assert!(t.x >= -4. && t.y >= 0. && t.x + t.w <= w + 4. && t.y + t.h <= h + 4., "{t:?} at {w}x{h}");
             if !matches!(t.what, Touch::Stick | Touch::Look) { assert_eq!(ui.touch_at(t.x + t.w / 2., t.y + t.h / 2.), Some(t.what), "{w}x{h}"); }
         }
-        // A stick, the view, eleven buttons, the map with three beside it, the belt, and the count of keys while there is one.
-        assert_eq!(all.len(), 22);
+        // A stick, the view, thirteen actions, the map with three beside it, four belt slots and the key drop.
+        assert_eq!(all.len(), 24);
+        assert!(all.iter().any(|t| matches!(t.what, Touch::Guard | Touch::Heavy)));
+        assert!(all.iter().any(|t| t.what == Touch::Quick));
         // No two that are pressed lie over each other, and all of them are on the glass.
         let zone = |t: &TouchRegion| matches!(t.what, Touch::Stick | Touch::Look);
         for (i, a) in all.iter().enumerate().filter(|a| !zone(a.1)) {
@@ -1292,6 +1294,86 @@ fn road_orders_fit_and_offer_ice_practice_after_the_break() {
         for s in ["Builder", "Explorer", "Heist", "Cave kept", "Practice ice"] {
             assert!(words.contains(s), "{w}x{h}: {words}");
         }
-        if commission { assert!(words.contains("Crouch at the upper handle") && words.contains("2 iron"), "{w}x{h}: {words}"); }
+        if commission {
+            assert!(words.contains("Crouch at the upper handle") && words.contains("2 iron"), "{w}x{h}: {words}");
+            let quote = format!("Bring Bram {} wood for {} iron", tuning::village_jobs::SUPPLY_WOOD, tuning::village_jobs::SUPPLY_IRON);
+            assert!(words.contains(&quote), "{w}x{h}: {words}");
+        }
+    }
+}
+
+#[test]
+fn projects_fit_and_mark_one_site_in_the_current_yard() {
+    use crate::{icons::Icon, ui::Screen as Page};
+    use gem_core::road_orders::Project;
+
+    let (atlas, _) = stage::atlas();
+    let mut scene = scene("pause");
+    let home = home::Home { road: true, ..Default::default() };
+    scene.world = Some(World::above_as(7, Delver::ALL[0], 7, home.clone(), Default::default()));
+    let other = World::above_as(8, Delver::ALL[0], 7, home, Default::default());
+    let mut settings = scene.settings.clone();
+    let signs = |ui: &Ui, world: &World| {
+        let mut found = vec![];
+        ui.map_signs(world, |s| if s.icon == Icon::Hammer { found.push((s.x, s.y)); });
+        found
+    };
+    let world = scene.world.as_ref().unwrap();
+    let known: Vec<_> = world.floor.rooms.iter().map(|r| (r.visited, r.charted)).collect();
+
+    for (w, h) in SIZES.into_iter().chain([(360., 270.)]) {
+        scene.device = Device::Touch;
+        let mut ui = Ui::new(&atlas);
+        ui.finger = finger(h);
+        let mut out = UiFrame::default();
+        let frame = |ui: &mut Ui, settings: &mut Settings, out: &mut UiFrame, scene: &stage::Scene, press| {
+            ui.frame(&Ctx { press, ..ctx(scene, w, h) }, settings, out);
+        };
+        for _ in 0..3 { frame(&mut ui, &mut settings, &mut out, &scene, Press::default()); }
+        ui.open(Page::RoadOrders);
+        frame(&mut ui, &mut settings, &mut out, &scene, Press::default());
+        let at = ui.nav.at(2).expect("Projects in Road orders").mid();
+        tap_village_button(&mut ui, &mut settings, &mut out, &scene, at, frame);
+        assert_eq!(ui.top(), Page::Projects);
+        assert!(signs(&ui, scene.world.as_ref().unwrap()).is_empty());
+
+        for (i, project) in Project::ALL.into_iter().enumerate() {
+            frame(&mut ui, &mut settings, &mut out, &scene, Press::default());
+            let at = ui.nav.at(i as u32 + 1).unwrap().mid();
+            tap_village_button(&mut ui, &mut settings, &mut out, &scene, at, frame);
+            ui.log = Log::default();
+            frame(&mut ui, &mut settings, &mut out, &scene, Press::default());
+            let bad = faults("projects", w, h, &ui.log, &out);
+            assert!(bad.is_empty(), "{bad:?}");
+            let mark = ui.nav.at(Project::ALL.len() as u32 + 1).expect("Project mark").mid();
+            if project == Project::Lightstone {
+                assert!(scene.world.as_ref().unwrap().project_brief(project).unwrap().at.is_none());
+                assert!(ui.log.lines.iter().any(|b| b.2.contains("Ask Ilse")));
+                tap_village_button(&mut ui, &mut settings, &mut out, &scene, mark, frame);
+                assert_eq!(ui.project_mark.unwrap().project, Project::Brushwood);
+                continue;
+            }
+            tap_village_button(&mut ui, &mut settings, &mut out, &scene, mark, frame);
+            let world = scene.world.as_ref().unwrap();
+            assert_eq!(ui.project_mark.unwrap().project, project);
+            let point = world.project_brief(project).unwrap().at.unwrap();
+            assert_eq!(signs(&ui, world), vec![point]);
+            if project == Project::Iron {
+                let mut spent = world.clone();
+                let seam = spent.floor.things.iter_mut().find(|t| (t.x, t.y) == point && t.kind == gem_core::map::ThingKind::Ore).unwrap();
+                seam.gone = true;
+                assert!(signs(&ui, &spent).is_empty());
+            }
+            assert!(signs(&ui, &other).is_empty());
+            assert!(world.floor.rooms.iter().map(|r| (r.visited, r.charted)).eq(known.iter().copied()));
+        }
+        let pinned = Project::ALL.iter().position(|&p| p == ui.project_mark.unwrap().project).unwrap();
+        frame(&mut ui, &mut settings, &mut out, &scene, Press::default());
+        let row = ui.nav.at(pinned as u32 + 1).expect("Marked project").mid();
+        tap_village_button(&mut ui, &mut settings, &mut out, &scene, row, frame);
+        frame(&mut ui, &mut settings, &mut out, &scene, Press::default());
+        let at = ui.nav.at(Project::ALL.len() as u32 + 1).expect("Clear mark").mid();
+        tap_village_button(&mut ui, &mut settings, &mut out, &scene, at, frame);
+        assert!(signs(&ui, scene.world.as_ref().unwrap()).is_empty());
     }
 }

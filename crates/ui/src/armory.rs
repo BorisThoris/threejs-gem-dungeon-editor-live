@@ -109,6 +109,8 @@ impl Ui {
             let other = match self.selected {
                 116..=118 => self.selected + 3,
                 119..=121 => self.selected - 3,
+                id if id == gem_core::village_jobs::DELIVER_SUPPLIES as Id => gem_core::village_jobs::COLLECT_SUPPLIES as Id,
+                id if id == gem_core::village_jobs::COLLECT_SUPPLIES as Id => gem_core::village_jobs::DELIVER_SUPPLIES as Id,
                 _ => 0,
             };
             self.selected = rows.iter().find(|row| row.0 == other).or_else(|| rows.first()).map_or(0, |row| row.0);
@@ -225,6 +227,9 @@ impl Ui {
                 72..=76 => "Fit head", 77 => "Fill", 78 => "Rehearse", 80..=95 => "Fit pattern",
                 108 => "Equip find", 109 => "Salvage", 110 => "Forge", 111 => "Next", 112 | 113 => "Inspect", 114 => "Next", 115 => "Hone",
                 116..=118 => "Reserve", 119..=121 => "Collect",
+                id if id == gem_core::village_jobs::FORGE_WATCH as Id => "Forge coat",
+                id if id == gem_core::village_jobs::DELIVER_SUPPLIES as Id => "Deliver supplies",
+                id if id == gem_core::village_jobs::COLLECT_SUPPLIES as Id => "Collect iron",
                 PRACTICE => "Enter yard",
                 FIND.. => "Compare",
                 HELD.. => if *live && grounded.is_some() && grounded == *weapon { "Draw R" } else if *live { "Equip R" }
@@ -243,8 +248,12 @@ impl Ui {
                 self.nav.pointing = false;
             }
             let mut heading = card.top((pen.height(name, card.w - 37.) + 3.).max(28.));
-            let a = weapon.unwrap_or(p.weapon);
-            pen.thumbnail(self.art.held(&p.gear, a), heading.left(32.).inset(1.), tint(made(*id, a), WHITE));
+            let badge = heading.left(32.).inset(1.);
+            if (gem_core::village_jobs::FORGE_WATCH as Id..=gem_core::village_jobs::COLLECT_SUPPLIES as Id).contains(id) { pen.icon_mid(Icon::Hammer, badge, GOLD); }
+            else {
+                let a = weapon.unwrap_or(p.weapon);
+                pen.thumbnail(self.art.held(&p.gear, a), badge, tint(made(*id, a), WHITE));
+            }
             heading.left(5.);
             pen.para(heading, Al::Left, name, if *id == 7 { ORANGE } else { GOLD }, On::Shade);
             let part = if fitting || *id <= 11 || *id >= 100 { note } else { &choices.status };

@@ -16,7 +16,7 @@ const LILAC: Ramp = &[0x2a2246, 0x46376c, 0x6b5596, 0x9779bd, 0xc3a5da, 0xecd8f0
 const ROSE: Ramp = &[0x4a1a2b, 0x8a2443, 0xc73d5c, 0xe8728a, 0xf6abb0, 0xffe0d8];
 
 /// How much bigger its grains are than those of what walks.
-pub fn coarse(f: Figure) -> f32 { match f { Figure::Beans | Figure::Trellis => 1.25, Figure::Well => 1.4, Figure::Wicket => 1.2, _ => 1. } }
+pub fn coarse(f: Figure) -> f32 { match f { Figure::Beans | Figure::Trellis => 1.25, Figure::Creel => 1.65, Figure::Well => 1.4, Figure::Wicket => 1.2, _ => 1. } }
 /// See `green::sways`. What is tied to a pole hardly does.
 pub fn sways(f: Figure) -> f32 { match f { Figure::Sunflower | Figure::SunflowerLow => 0.03, Figure::Herbs => 0.05, Figure::Beans => 0.008, _ => 0. } }
 
@@ -34,6 +34,22 @@ fn plain(r: Ramp, up: f32, s: Stuff) -> Mat { mt(r, up).of(s) }
 pub fn build(m: &mut Model, f: Figure) {
     let wood = plain(WOOD, -0.1, Stuff::Wood).pat(bark);
     match f {
+        // A wicker cage with a narrow mouth, two skids and a handle for pulling it out of the water.
+        Figure::Creel => {
+            for x in [-0.145, 0.145] { m.on(Zone::Heart).put(wood.up(-0.65), block(0.055, 0.32, 0.038, 0.012), v(x, 0., 0.038)); }
+            let rim = |a: f32, y: f32, r: f32| v(r * a.cosine(), y, 0.24 + r * a.sine());
+            for i in 0..10 {
+                let a = i as f32 * TAU / 10.;
+                let next = a + TAU / 10.;
+                m.on(Zone::Torso).limb(wood.up(0.15 * (i % 3) as f32), rim(a, -0.27, 0.181), rim(a, 0.30, 0.113), 0.033, 0.031);
+                for (y, r) in [(-0.25, 0.188), (-0.09, 0.174), (0.08, 0.152), (0.27, 0.126)] {
+                    m.limb(wood.up(-0.45), rim(a, y, r), rim(next, y, r), 0.027, 0.026);
+                }
+            }
+            m.on(Zone::Torso).put(wood, block(0.128, 0.028, 0.116, 0.016), v(0., -0.264, 0.24));
+            for side in [-1., 1.] { m.on(Zone::Held).limb(wood.up(0.45), v(side * 0.13, -0.13, 0.26), v(side * 0.105, -0.13, 0.48), 0.035, 0.031); }
+            m.limb(wood.up(0.45), v(-0.105, -0.13, 0.48), v(0.105, -0.13, 0.48), 0.034, 0.034);
+        }
         // A head with its loose leaves open round it.
         Figure::Cabbage => {
             let (at, big) = (V::default(), 1.1);

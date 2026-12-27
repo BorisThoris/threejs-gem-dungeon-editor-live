@@ -17,6 +17,27 @@ fn walked(f: &Floor, without: &[(f32, f32)]) -> Vec<u16> {
 fn stones() -> Vec<(f32, f32)> { CRACKED.iter().map(|c| (c.0 as f32 + 0.5, c.1 as f32 + 0.5)).collect() }
 
 #[test]
+fn the_wood_leaves_a_dry_trail_to_the_fallen_branches() {
+    use gem_core::heights::{Go, WAYS};
+    use gem_core::road_orders::Project;
+    for seed in [0, 5, 7, 9, 13, 24, 61, 72] {
+        let home = home::Home { road: true, ..Default::default() };
+        let mut w = World::above_as(seed, Delver::Vagrant, 7, home, Default::default());
+        let (x, y) = w.project_brief(Project::Brushwood).and_then(|b| b.at).unwrap_or_else(|| panic!("no brushwood on seed {seed}"));
+        let f = &w.floor;
+        let i = f.idx(x, y);
+        let trail = f.steps(gem_core::garden::GATE);
+        assert_eq!(f.soil[i], Soil::Wood);
+        assert_eq!(f.flags[i] & SOLID, 0, "seed {seed}: the branches block a step");
+        assert!(!w.watery(x, y), "seed {seed}: the brushwood is in the water");
+        assert!(WAYS.into_iter().map(|(a, b)| f.idx(x + a as f32, y + b as f32)).any(|j| {
+            f.soil[j] == Soil::Path && trail[j] < u16::MAX && f.feet(j, i) == Go::Walk
+        }), "seed {seed}: no walk from the trail to {x},{y}");
+        w.finish_ahead();
+    }
+}
+
+#[test]
 fn the_ground_is_ground() {
     let cut = ravine::Cut::new(LAND);
     let f = Floor::land(LAND);
@@ -890,8 +911,9 @@ fn the_crates_pay_for_the_road_even_after_the_gap_is_open() {
     for (open, at) in [(0, STACKED[0]), (2, (59.5, 56.5))] {
         let mut w = World::above_with(7, Delver::ALL[0], open);
         assert!(w.floor.things.iter().any(|t| t.kind == ThingKind::Crate && !t.gone && (t.x, t.y) == at));
-        stand(&mut w, (at.0, at.1 - 1.1), at);
+        w.lab_stand(at.0, at.1 - 1.1);
         assert_eq!(w.player.craft.store.of(Stuff::Wood), 0);
+        assert!(w.lamp_for_signs().is_none());
         for k in 0..420 {
             let aim = facing(&w, at);
             w.step(&Input { attack: k < 240 && k % 60 == 0, aim, pitch: -0.5, ..Default::default() });
@@ -901,9 +923,42 @@ fn the_crates_pay_for_the_road_even_after_the_gap_is_open() {
         let wood = w.player.craft.store.of(Stuff::Wood);
         println!("seed 7, gap {open}, {wood} grains credited at {:.2} s", w.time);
         assert!(wood >= tuning::road::WOOD, "seed 7, gap {open}, crate at {at:?} gave {wood} wood");
-        by_the_lamp(&mut w, 0);
-        w.step(&Input { aim: Some(w.player.face), use_: true, ..Default::default() });
-        assert!(w.home.road);
+
+        // A crate can pay for signs before it has opened a walk through the wall.
+        if open == 0 {
+            let crate_id = w.floor.things.iter().find(|t| t.kind == ThingKind::Crate && (t.x, t.y) == at).unwrap().id;
+            for k in 0..16 * 60 {
+                if w.floor.things[crate_id].gone { break; }
+                w.step(&Input { attack: k % 60 == 0, aim: facing(&w, at), pitch: -0.5, ..Default::default() });
+                w.events.clear();
+            }
+            assert!(w.floor.things[crate_id].gone, "the starter blade clears the gap");
+        }
+        let lamp = w.lamp_for_signs().expect("the timber points out a place to pay");
+        let (lamp, (dx, dy)) = ((lamp.x, lamp.y), lamp.out());
+        let approach = (lamp.0 + dx, lamp.1 + dy);
+        let blocks = w.floor.flags.iter().map(|f| f & SOLID != 0).collect::<Vec<_>>();
+        let mut path = nav::Field::new(&w.floor);
+        path.flood(approach.0, approach.1, &blocks, nav::FAR - 1);
+        assert_ne!(path.at(w.player.x, w.player.y), nav::FAR, "no walk to {lamp:?} with gap {open}");
+        let clock = w.time;
+        for _ in 0..(35. / DT) as usize {
+            let p = &w.player;
+            if (p.x - approach.0).hypot(p.y - approach.1) < 0.3 { break; }
+            let place = w.floor.place(p.x, p.y, p.z);
+            let to = path.step_from(place, false).map_or(approach, |(at, _)| at);
+            let aim = (to.1 - p.y).atan2(to.0 - p.x);
+            w.step(&Input { mx: aim.cos(), my: aim.sin(), aim: Some(aim), ..Default::default() });
+            w.events.clear();
+        }
+        let aim = facing(&w, lamp);
+        w.step(&Input { aim, ..Default::default() });
+        assert_eq!(w.prompt.as_ref().map(|p| (p.x, p.y, p.ok)), Some((lamp.0, lamp.1, true)),
+            "gap {open}: at {:.2},{:.2}, aimed at {lamp:?}: {:?}", w.player.x, w.player.y, w.prompt);
+        println!("gap {open}: walked {:.1} seconds to the marked lamp at {lamp:?}", w.time - clock);
+        let wood = w.player.craft.store.of(Stuff::Wood);
+        w.step(&Input { aim, use_: true, ..Default::default() });
+        assert!(w.home.road && w.lamp_for_signs().is_none());
         let saved = World::resume(&w.save_exact()).unwrap();
         assert!(saved.home.road);
         assert_eq!(saved.player.craft.store.of(Stuff::Wood), wood - tuning::road::WOOD);

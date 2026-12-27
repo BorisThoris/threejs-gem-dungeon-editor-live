@@ -31,7 +31,8 @@ pub enum Lesson { Pieces, Lying, Light, Husk, /// Something was stopped by what 
     Turns, /// There is enough of something for an edge, and somewhere to bind it.
     Edge, /// Plates lie there, with nobody in them.
     Plates, /// Somebody's weapon lies there.
-    Takes }
+    Takes, /// A traveller has gathered wood for the village signs.
+    RoadSigns }
 
 /// Seconds a line stands; the rest between two of them; and how long one may wait for its turn before the moment is gone.
 /// One that has waited too long is not used up: it comes round again the next time it matters.
@@ -78,7 +79,7 @@ impl Lesson {
             Turns => "turns",
             Edge => "edge",
             Plates => "plates",
-            Takes => "takes",
+            Takes => "takes", RoadSigns => "road_signs",
             Aim(_) => "aim",
             Press(Bind::Slot1) => "press_belt",
             Press(b) => return format!("press_{b:?}").to_lowercase(),
@@ -102,6 +103,7 @@ impl Lesson {
             Edge => "What breaks loose is kept. A forge, an anvil or a lit brazier will bind it to your blade.",
             Plates => "Plates with nobody in them. Worn, they turn a blow, until they are off you too.",
             Takes => "What fell from a hand can go into yours. Look down at it and it stays.",
+            RoadSigns => return format!("From the yard, clear the south gap and follow the lamp mark. {} wood pays for cave and cellar signs.", gem_core::tuning::road::WOOD),
             Turns => "Hold the same button down, and another power comes to hand.",
             Aim(n) => return format!("Find {n} gems on this floor. The door down opens for them."),
             Press(b) => match b {
@@ -126,7 +128,7 @@ impl Lesson {
         use Lesson::*;
         const PRESSES: [Bind; 6] = [Bind::Lamp, Bind::Sprint, Bind::Bar, Bind::Kick, Bind::Slot1, Bind::NextWeapon];
         [Pieces, Lying, Light, Husk, Armour, Dropped, Legs, Eyes, Leaks, Charge, Slick, Hard, Runs, Drinks].into_iter().chain(Ail::ALL.map(Hurt)).chain((0..MEETINGS.len()).map(Met)).chain(Power::ALL.map(Works)).chain([Turns]).chain(PRESSES.map(Press)).chain([Aim(3), Sentry, Spikes, Harrier, Crack, Bomb, Ether])
-            .chain([Edge, Plates, Takes]).collect()
+            .chain([Edge, Plates, Takes, RoadSigns]).collect()
     }
     /// The button it speaks of, to be shown with it.
     fn button(self) -> Option<Bind> { match self { Lesson::Press(b) => Some(b), Lesson::Works(_) | Lesson::Turns => Some(Bind::Power), _ => None } }
@@ -145,7 +147,7 @@ pub struct Hints {
     pub hold: bool,
     /// The haste of what is up, or was last.
     haste: u8,
-     said: Vec<Lesson>, due: Vec<(Lesson, f32)>, up: Option<(String, f32)>, rest: f32,
+     said: Vec<Lesson>, due: Vec<(Lesson, f32)>, up: Option<(String, f32, Option<Lesson>)>, rest: f32,
     /// Pages of the handbook, for when there is nothing else to say.
     grown: crate::grown::Grown, /// Until what costs something to ask is asked again.
     ask: f32 }
@@ -190,6 +192,16 @@ impl Hints {
         if !(self.said.contains(&Lesson::Lying) && self.said.contains(&Lesson::Light)) { for g in w.grains.iter().step_by(15).filter(|g| (g.x - w.player.x).hypot(g.y - w.player.y) < NEAR) { match g.mind { Mind::Lie if g.t > 3. && g.worth > 0. => self.raise(Lesson::Lying), Mind::Creep => self.raise(Lesson::Light), _ => {} } } }
         for i in 0..MEETINGS.len() { if w.met >> i & 1 == 1 { self.raise(Lesson::Met(i)); } }
         let p = &w.player;
+        let road = Lesson::RoadSigns;
+        if !crate::chart::dark(w) && w.lamp_for_signs().is_some() {
+            self.raise(road);
+        } else {
+            if self.due.iter().any(|d| d.0 == road) {
+                self.due.retain(|d| d.0 != road);
+                self.said.retain(|l| *l != road);
+            }
+            if matches!(self.up, Some((_, _, Some(Lesson::RoadSigns)))) { self.up = None; self.rest = RESTS; }
+        }
         self.buttons(w);
         self.ask -= dt;
         if self.ask <= 0. {
@@ -218,11 +230,11 @@ impl Hints {
             Some(u) => u.1 += dt,
             None => {
                 self.rest -= dt;
-                if self.rest <= 0. && self.due.first().is_some_and(|d| quiet || d.0.urgent()) { let l = self.due.remove(0).0; (self.button, self.haste) = (l.button(), l.haste()); new = Some(l.id()); self.up = Some((l.line(), 0.)); }
-                else if quiet && self.rest <= 0. && let Some(l) = self.grown.line() { self.up = Some((l, 0.)); }
+                if self.rest <= 0. && self.due.first().is_some_and(|d| quiet || d.0.urgent()) { let l = self.due.remove(0).0; (self.button, self.haste) = (l.button(), l.haste()); new = Some(l.id()); self.up = Some((l.line(), 0., Some(l))); }
+                else if quiet && self.rest <= 0. && let Some(l) = self.grown.line() { self.up = Some((l, 0., None)); }
             }
         }
-        (self.up.as_ref().map(|(s, t)| (s.as_str(), ease(*t / 0.3) * (1. - smooth((*t - STANDS + 0.7) / 0.7)))), new)
+        (self.up.as_ref().map(|(s, t, _)| (s.as_str(), ease(*t / 0.3) * (1. - smooth((*t - STANDS + 0.7) / 0.7)))), new)
     }
     /// Which buttons would help just now.
     fn buttons(&mut self, w: &World) {
@@ -441,11 +453,18 @@ mod tests {
         assert_eq!(h.waiting(), [Lesson::Ether, Lesson::Works(Power::Set)]);
         assert_eq!(h.say(&w, &known, 9, false, 1. / 60.), (None, None), "not over what was just said");
         assert_eq!(h.say(&w, &known, 9, true, 1. / 60.).1.as_deref(), Some("ether"));
-        w.player.items = vec![gem_core::data::Item::Bomb];
+        (w.player.items, w.player.gaps) = (vec![gem_core::data::Item::Bomb], 0);
         let mut h = Hints::default();
         known.told.push("ether".into());
         w.step(&Input { slot: 1, ..Default::default() });
         h.events(&w, &w.events);
+        let light = gem_core::tuning::item_use::LIGHT.0;
+        for i in 0..light {
+            assert!(h.waiting().is_empty(), "the bomb has not been lit after {i} steps");
+            w.events.clear();
+            w.step(&Input::default());
+            h.events(&w, &w.events);
+        }
         assert_eq!(h.waiting(), [Lesson::Bomb]);
     }
 

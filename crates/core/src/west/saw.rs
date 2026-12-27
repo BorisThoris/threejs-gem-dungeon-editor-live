@@ -8,6 +8,8 @@ use crate::tuning::{ether::GRAINS_MAX, noise};
 use gem_matter::same::Alike;
 use gem_matter::{Figure, GRAIN, Stuff, plan};
 
+mod coppice;
+
 const SAW: u8 = 1;
 const MATERIALS: [Stuff; 2] = [Stuff::Wood, Stuff::Iron];
 
@@ -27,8 +29,11 @@ impl World {
     pub fn timber_saw_note(&self) -> Option<String> {
         if !self.saw_work_allowed() { return None; }
         let log = self.floor.things.iter().find(|t| is_windfall(t))?;
+        if let Some(saw) = self.floor.things.iter().find(|t| is_saw(t) && !t.gone && t.n == log.id as i32) {
+            if log.gone && let Some((line, _)) = self.coppice_line(saw) { return Some(line.replace('\n', " ")); }
+            return Some("The timber saw is ready at the lean-to.".into());
+        }
         if log.gone { return Some("The windfall by the lean-to is gone.".into()); }
-        if self.saw_placed(log.id) { return Some("The timber saw is ready at the lean-to.".into()); }
         let [wood, iron] = saw_cost();
         Some(format!("Timber saw at the lean-to for {wood} wood and {iron} iron."))
     }
@@ -82,28 +87,41 @@ impl World {
         self.say("The saw is fitted. Use it to cut the windfall.");
     }
 
-    fn saw_log(&self, saw: &Thing) -> Option<(&Thing, usize)> {
+    fn saw_log(&self, saw: &Thing) -> Option<&Thing> {
         if !self.saw_work_allowed() || !is_saw(saw) || saw.gone { return None; }
-        let log = self.floor.things.get(saw.n as usize).filter(|t| is_windfall(t) && !t.gone)?;
-        let held = self.prop(log.id).map_or_else(|| plan(Figure::Log).slots.len(), |p| p.body.left as usize);
-        (held > 0).then_some((log, held))
+        self.floor.things.get(saw.n as usize).filter(|t| is_windfall(t) && !t.gone)
+    }
+
+    pub(super) fn wood_stock(&self, t: &Thing, takes: fn(Stuff) -> bool) -> usize {
+        self.prop(t.id).map_or_else(
+            || crate::props::stance(t).map_or(0, |(f, _)| plan(f).slots.iter().filter(|s| takes(s.stuff)).count()),
+            |p| p.body.skin.iter().filter(|s| s.held && takes(s.stuff)).count(),
+        )
     }
 
     pub(crate) fn saw_line(&self, t: &Thing) -> (String, bool) {
-        let Some((_, held)) = self.saw_log(t) else { return ("The timber saw has no log to cut".into(), false); };
+        let Some(log) = self.saw_log(t) else {
+            return self.coppice_line(t).unwrap_or_else(|| ("The timber saw has no log to cut".into(), false));
+        };
+        let held = self.wood_stock(log, |_| true);
+        if held == 0 { return ("The timber saw has no log to cut".into(), false); }
         if self.grains.len() + held > GRAINS_MAX { return ("Clear the loose debris before sawing".into(), false); }
         ("Saw the windfall\nGather wood for the ravine crossing".into(), true)
     }
 
     pub(crate) fn use_timber_saw(&mut self, i: usize) {
-        let Some((log, held)) = self.saw_log(&self.floor.things[i]) else { return };
-        if self.grains.len() + held > GRAINS_MAX { return; }
-        let id = log.id;
+        let Some(log) = self.saw_log(&self.floor.things[i]) else { return self.use_coppice(i) };
+        if self.loosen_wood(log.id, |_| true) { self.say("The windfall is cut. Gather the wood around it."); }
+    }
+
+    pub(super) fn loosen_wood(&mut self, id: usize, takes: fn(Stuff) -> bool) -> bool {
+        let held = self.wood_stock(&self.floor.things[id], takes);
+        if held == 0 || self.grains.len() + held > GRAINS_MAX { return false; }
         let mut p = self.unprop(id);
         let mut parts = vec![];
         let f = crate::props::stand(&self.floor.things[id], p.sunk, &mut parts).expect("a log has a figure");
         for (k, slot) in plan(f).slots.iter().enumerate() {
-            if !p.body.skin[k].held { continue; }
+            if !p.body.skin[k].held || !takes(p.body.skin[k].stuff) { continue; }
             let at = parts[slot.part as usize].put(slot.at);
             let (x, y) = self.home(at.0, at.1, at.2, self.within(at.0, at.1));
             let s = p.body.drop(slot, k);
@@ -111,6 +129,6 @@ impl World {
         }
         self.props.push(p);
         self.smash(id);
-        self.say("The windfall is cut. Gather the wood around it.");
+        true
     }
 }

@@ -455,7 +455,7 @@ impl Ui {
                 pen.quad(b, [b.x - ox, b.y - oy, b.w, b.h], WHITE, Tex::Map);
             }
         } else { pen.quad(image, [0., 0., mw, mh], WHITE, Tex::Map); }
-        chart::signs(w, |g| {
+        self.map_signs(w, |g| {
             let (iw, ih) = pen.icon_size(g.icon);
             let (sx, sy) = ((ox + g.x * k - iw / 2.).round(), (oy + g.y * k - ih / 2.).round());
             if overlay && aim.inset(-6.).has((sx + iw / 2., sy + ih / 2.)) { return; }
