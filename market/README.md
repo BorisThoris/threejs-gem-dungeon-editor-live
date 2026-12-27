@@ -16,6 +16,12 @@ To run the HTTP adapter, put the app’s Steam ID, publisher key and a persisten
 
 The game creates a Steam Web API ticket with identity `gem-dungeon-ether-market`. The HTTP service exchanges it at the publisher endpoint and takes the acting account from the validated `steamid`. Its opaque session token expires after 15 minutes. A ticket is exchanged once, so a client that lost the session response needs a new ticket. The service stores only digests of session tokens and exchanged tickets. [Valve authentication documentation](https://partner.steamgames.com/doc/features/auth) · [Publisher endpoint](https://partner.steamgames.com/doc/webapi/ISteamUserAuth)
 
+## Closed-test setup
+
+Build the Steam client with `GEM_MARKET_URL` set to the board's HTTPS origin. Use the same origin when packaging the build. Omit the variable to leave the public board unavailable. Friends can still use the local inn counter. The publisher key stays with the HTTP service.
+
+Use the issuance method below to seed two signed-in test accounts with different materials. Post a consignment in one courtyard, claim it from another, then collect both deliveries. Close and reopen the game and check both balances. For a lost response while the game stays open, use **Check last request** to resend the exact command. On a fresh launch, refresh the board and check the pouch and deliveries before repeating a transaction.
+
 ## API
 
 | Request | Successful response |

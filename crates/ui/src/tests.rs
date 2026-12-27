@@ -1172,10 +1172,12 @@ fn the_tally_board_confirms_the_terms_that_were_read() {
     ui.open(Screen::Market);
     ui.frame(&c, &mut settings, &mut out);
     ui.nav.focus = 70;
-    let c = Ctx { press: Press { accept: true, ..Default::default() }, ..c };
-    assert!(ui.frame(&c, &mut settings, &mut out).iter().all(|a| !matches!(a, Action::Market(_))));
+    let accept = Press { accept: true, ..Default::default() };
+    assert!(ui.frame(&Ctx { press: accept, ..c }, &mut settings, &mut out).iter().all(|a| !matches!(a, Action::Market(_))));
     ui.market.orders[0].terms.version = 2;
     ui.market.orders[0].terms.want.grains = 20;
+    ui.frame(&c, &mut settings, &mut out);
+    assert!(ui.log.lines.iter().any(|entry| entry.2 == "You give 12 iron and receive 15 wood"));
     ui.nav.focus = 87;
-    assert!(ui.frame(&c, &mut settings, &mut out).contains(&Action::Market(MarketAction::Claim { id: "one".into(), terms })));
+    assert!(ui.frame(&Ctx { press: accept, ..c }, &mut settings, &mut out).contains(&Action::Market(MarketAction::Claim { id: "one".into(), terms })));
 }

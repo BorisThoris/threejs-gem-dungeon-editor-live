@@ -304,6 +304,9 @@ impl Platform for Steam {
 }
 
 impl Drop for Steam {
-    fn drop(&mut self) { self.market.cancel_ticket(&self.client); }
+    fn drop(&mut self) {
+        self.market.cancel_ticket(&self.client);
+        self.leave();
+        self.client.friends().clear_rich_presence();
+    }
 }
-impl Drop for Steam { fn drop(&mut self) { self.leave(); self.client.friends().clear_rich_presence(); } }

@@ -27,6 +27,15 @@ Status is tied to acceptance evidence. A task stays open if it works only with a
 - [ ] **MARKET-02 — Persistent consignments.** Start with a few wanted materials, cross-room listings and a collection locker. Keep a durable authoritative ledger and explicitly issued inventory. Reserve an item during confirmation, settle once, and let either side retrieve a receipt after reconnect. Test simultaneous buyers, stale prices, full bags, versioned variants, refund and retry. Steam Cloud and player-hosted save files are unsuitable as settlement authorities.
 - [ ] **MARKET-03 — Relics returned.** Let a crafter consent to a marked, eligible object entering an authorized expedition's loot pool. Move the object once and preserve provenance across discovery, receipt and return. A clean offline or private game can always play without this service.
 
+## Delivery gates
+
+| Gate | Implementation in this branch | Acceptance still to run or extend |
+| --- | --- | --- |
+| Local courtyard | Open and remove the crystal, choose a rune, arrive on a clear pad, use the stairs as a party, and return home. The host can admit a public knock by account. | Exercise shutdown, host transfer and a crystal removal during a real snapshot transfer. |
+| Steam closed test | Friends, invite-only and public access share the crossing. Steam carries discovery and the party connection. | Two signed-in accounts on separate networks for warm and closed-game invitations. Use a third for the waiting knock and crystal removal case. |
+| Warded inn | A roof, a hearth, seating and a protected counter in the owner's courtyard. Existing saves gain the inn around what is already there. | Separate public room instances and cross-room player placement are later work. |
+| Tally Board | HTTPS client, fixed material consignments and wanted orders, server-owned pouch, collection locker and idempotent settlement. | Enable the signed-in closed test with the HTTPS service and seeded accounts. Automatic rewards and requests to return relics from expeditions are later work. |
+
 ## Evidence
 
 Use [the testing rules](TESTING.md) and [the Steam checklist](../steam/README.md#6-to-be-tried-with-a-signed-in-client) for environment and verification. Record the exact named case, whether it used simulated or live transport, and the renderer used for captures. The earliest playable gate is a real two-account courtyard crossing, a return from one expedition, and closing the crystal while a third traveller is on the way.
@@ -38,3 +47,5 @@ The Steam-feature build has run the existing `gem_dungeon` party and platform su
 The linked courtyard round trip runs normal movement and stair inputs, preserves the session and seats, and converges after coming back up. The Steam stand-in also exercises the public knock. A waiting visitor receives no seat or world until the host approves. Barter's exact settlement and rollback cases pass, and the keyboard-to-pad test chooses, reads and accepts the two stacks. The staged 1920 × 1080 fixture runs on the RTX 3090. Its sample runes are visual fixtures, separate from Steam discovery.
 
 The first visit publishes through Steam with one regular lobby. Public knocking has a bounded waiting room above the four world seats, with expiry and one-use consent. All lobby membership goes through Steam. The host cannot forcibly remove another Steam lobby member through the general client API, so lobby occupancy is still bounded by Steam and pending requests may briefly compete for transport slots.
+
+The inn upgrade keeps existing prop indices, player position and accumulated snow. Reopening the upgraded yard does not place its furnishings again. The ledger passed simultaneous settlement, immutable terms and refunds, full-pouch collection, recovery after a lost response and database reopen, and HTTP ownership with a stand-in Steam verifier. For closed-test provisioning, see [Tally Board setup](../market/README.md#closed-test-setup).

@@ -110,10 +110,13 @@ fn an_input_is_the_same_after_every_rounding_and_never_wild() {
     let wild = [f32::NAN, f32::INFINITY, f32::NEG_INFINITY, 1e30, -0., 7., -400.];
     for n in 0..20_000 {
         let i = if n % 3 == 0 { Input { mx: *r.pick(&wild), my: *r.pick(&wild), pitch: *r.pick(&wild), aim: Some(*r.pick(&wild)), slot: r.next() as u8, ..fidgets(1, n, None) } } else { fidgets(2, n, None) };
+        let i = Input { toss: n % 2 == 0, toss_force: (n >> 1) as u8, ..i };
         let h = Held::from(&i);
         let o = h.input();
         assert_eq!(Held::from(&o), h, "{i:?} then {o:?}");
-        assert!([o.mx, o.my, o.pitch].iter().all(|v| v.is_finite()) && o.aim.is_none_or(|a| a.is_finite()) && (o.slot, o.toss) == (i.slot, i.toss));
+        assert!([o.mx, o.my, o.pitch].iter().all(|v| v.is_finite()) && o.aim.is_none_or(|a| a.is_finite()));
+        // The slot and throw force share a byte on the line.
+        assert_eq!((o.slot, o.toss_force, o.toss), (i.slot & 63, i.toss_force & 3, i.toss));
         if n % 3 != 0 { assert!((o.mx - i.mx).abs() < 1e-4 && (o.aim.unwrap() - i.aim.unwrap()).abs() < 1e-4 && (o.attack, o.use_, o.slot, o.sprint) == (i.attack, i.use_, i.slot, i.sprint)); }
     }
 }
