@@ -144,3 +144,119 @@ fn the_seed_rotates_the_beds_and_keeps_a_path_to_water() {
     assert_eq!(planted.len(), 16);
     assert!(arches.len() > 1, "the seeds choose different roof heights");
 }
+
+#[test]
+fn the_herb_bed_waits_while_the_yard_sleeps_and_brews_one_potion() {
+    use gem_core::garden::KITCHEN_AT;
+    use gem_core::home::Home;
+    use gem_core::tuning::garden_work::{EARLY, LATE, WOOD};
+    use gem_core::{Delver, Item};
+    use gem_matter::Stuff;
+    let seed = 7;
+    let mut w = World::above_as(seed, Delver::ALL[0], 2, Home::from_text("above1 road=1"), Default::default());
+    w.set_stays(true);
+    w.sky.fix(Some(FAIR));
+    let bed = |w: &World| w.floor.things.iter().find(|t| t.kind == ThingKind::Trellis).unwrap().id;
+    let i = bed(&w);
+    let at = (w.floor.things[i].x, w.floor.things[i].y);
+    assert_eq!(at.1 as i32, KITCHEN_AT.1 + 1);
+    let face = -std::f32::consts::FRAC_PI_2;
+    let here = |w: &mut World| { w.lab_stand(at.0, at.1 + 0.9); };
+    let act = |w: &mut World, use_| w.step(&Input { aim: Some(face), use_, ..Default::default() });
+    let say = |w: &World, phrase: &str, can| {
+        assert!(w.prompt.as_ref().is_some_and(|p| p.ok == can && p.text.contains(phrase)), "expected {phrase:?}, got {:?}", w.prompt);
+    };
+    let waits = |w: &World| w.floor.things[bed(w)].t;
+    let count = |w: &World| w.player.items.iter().filter(|i| **i == Item::Healing).count();
+    let herbs = |w: &World| w.floor.things.iter().filter(|t| t.kind == ThingKind::Herbs && !t.gone).count();
+
+    here(&mut w);
+    act(&mut w, false);
+    say(&w, &format!("0/{WOOD} wood"), false);
+    act(&mut w, true);
+    assert_eq!(waits(&w), 0.);
+    let crate_at = (59.5, 56.5);
+    assert!(w.floor.things.iter().any(|t| t.kind == ThingKind::Crate && !t.gone && (t.x, t.y) == crate_at));
+    w.lab_stand(crate_at.0, crate_at.1 - 1.1);
+    for n in 0..420 {
+        w.step(&Input { aim: Some(std::f32::consts::FRAC_PI_2), pitch: -0.5, attack: n < 240 && n % 60 == 0, ..Default::default() });
+        w.events.clear();
+        if w.player.craft.store.of(Stuff::Wood) >= WOOD { break; }
+    }
+    let stock = w.player.craft.store.of(Stuff::Wood);
+    assert!(stock >= WOOD, "the intact yard crate gave {stock} wood");
+    here(&mut w);
+    act(&mut w, true);
+    assert_eq!(w.player.craft.store.of(Stuff::Wood), stock - WOOD);
+    say(&w, "Cuttings are taking root", false);
+
+    let warm = waits(&w);
+    assert!(warm > EARLY - 1. && warm <= EARLY, "{warm}");
+    w.sky.fix(Some(Weather { warm: -5., ..FAIR }));
+    for _ in 0..60 { act(&mut w, false); }
+    say(&w, "Wait for a thaw", false);
+    assert_eq!(waits(&w), warm);
+    w.sky.fix(Some(FAIR));
+    for _ in 0..60 { act(&mut w, false); }
+    let elapsed = waits(&w);
+    assert!(elapsed > 0. && elapsed < warm);
+    let left = w.player.craft.store.of(Stuff::Wood);
+    w.finish_ahead();
+    w = World::resume(&w.save_exact()).unwrap();
+    assert_eq!(waits(&w), elapsed);
+    assert_eq!(w.player.craft.store.of(Stuff::Wood), left);
+
+    w.lab_under();
+    w.phase = Phase::Play;
+    for _ in 0..120 { w.step(&Input::default()); }
+    w.finish_ahead();
+    w = World::resume(&w.save_exact()).unwrap();
+    w.lab_up();
+    w.phase = Phase::Play;
+    assert_eq!(w.depth, 0);
+    assert_eq!(waits(&w), elapsed, "time passed below but the bed slept");
+    here(&mut w);
+    w.sky.fix(Some(FAIR));
+    for _ in 0..=(EARLY * 60.) as u32 { act(&mut w, false); }
+    say(&w, "Tend the herb bed", true);
+    let old = herbs(&w);
+    let things_before = w.floor.things.len();
+    act(&mut w, true);
+    say(&w, "Herbs are growing", false);
+    for _ in 0..(LATE * 60.) as u32 + 3 { act(&mut w, false); }
+    say(&w, "Brew a Potion of Healing", true);
+    assert_eq!(herbs(&w), old + 1);
+    w.finish_ahead();
+
+    let crop = w.floor.things.iter().find(|t| t.id >= things_before && t.kind == ThingKind::Herbs && !t.gone).unwrap().id;
+    let mut smashed = w.clone();
+    smashed.smash_for_tools(crop);
+    let had = count(&smashed);
+    act(&mut smashed, true);
+    assert_eq!(herbs(&smashed), old);
+    assert_eq!(count(&smashed), had, "destroyed herbs cannot be picked");
+    smashed.finish_ahead();
+
+    let mut w = World::resume(&w.save_exact()).unwrap();
+    w.sky.fix(Some(FAIR));
+    here(&mut w);
+    w.player.items.resize(w.player.slots, Item::Bomb);
+    act(&mut w, true);
+    say(&w, "Make room for a Potion of Healing", false);
+    assert_eq!(herbs(&w), old + 1);
+    w.player.items.pop().expect("a full bag");
+    let had = count(&w);
+    act(&mut w, true);
+    assert_eq!((herbs(&w), count(&w)), (old, had + 1));
+    act(&mut w, true);
+    assert_eq!(count(&w), had + 1);
+    assert!(w.knows(Item::Healing));
+    w.audit().unwrap();
+    w.finish_ahead();
+    let mut back = World::resume(&w.save_exact()).unwrap();
+    back.sky.fix(Some(FAIR));
+    here(&mut back);
+    act(&mut back, true);
+    assert_eq!((herbs(&back), count(&back)), (old, had + 1));
+    back.finish_ahead();
+}

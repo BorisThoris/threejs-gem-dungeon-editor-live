@@ -40,7 +40,7 @@ impl Ui {
         let Some(w) = ctx.world else { return };
         let store = &w.player.craft.store;
         let stock = format!("Carrying {} iron, {} wood", store.of(Stuff::Iron), store.of(Stuff::Wood));
-        let where_iron = "Find the old cart beside the cellar road. Brace it with a plank and take off its iron fitting.";
+        let where_iron = "Brace the cart near the cellar road with one plank. Strip its iron.\nFind the herb bed at the kitchen garden’s north trellis.";
         let coat = Work {
             title: "Quiet Watch coat",
             price: if w.player.gear.armour_name().is_some() { "Wearing the fitted coat".into() } else { format!("{WATCH_IRON} iron at Orra") },

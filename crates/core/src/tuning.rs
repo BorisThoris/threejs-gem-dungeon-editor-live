@@ -3459,6 +3459,19 @@ pub mod garden {
     pub const DRIFTS: u8 = 4;
 }
 
+/// What a tended herb bed takes and when it is ready.
+pub mod garden_work {
+    /// Loose wood for the mulch.
+    pub const WOOD: u16 = 6;
+    /// Seconds above before and after the bed is tended.
+    pub const EARLY: f32 = 8.;
+    pub const LATE: f32 = 10.;
+    /// Air temperature below which the bed waits for thaw.
+    pub const THAW: f32 = 2.;
+    /// How far south of the trellis the herb is planted, in tiles.
+    pub const PLANTED_AT: f32 = 0.39;
+}
+
 /// How sound goes from tile to tile. See `crate::soundway`.
 pub mod soundway {
     /// Specks a noise sends out, and how often each is thrown back.
