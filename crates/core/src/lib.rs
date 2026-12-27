@@ -97,6 +97,7 @@ pub mod lost;
 pub mod folk;
 pub mod home;
 pub mod hoist;
+pub mod east;
 pub mod locker;
 pub mod share;
 pub mod asks;

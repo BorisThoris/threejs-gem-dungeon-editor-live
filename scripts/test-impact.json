@@ -55,6 +55,10 @@
     "paths": ["crates/core/src/hoist.rs", "crates/core/tests/hoist.rs"],
     "checks": ["hoist/the_hoist_holds_one_paid_parcel_across_death_and_remembers_it_was_taken", "hoist/the_bell_reaches_sleepers_near_the_lower_handle"]
   },
+  "east-survey": {
+    "paths": ["crates/core/src/east.rs", "crates/core/tests/east.rs"],
+    "checks": ["east/ilse_repairs_the_glass_and_marks_the_generated_shore_and_pass", "east/the_lake_post_reads_winter_ice_and_leaves_thin_ice_to_the_shore", "east/a_coat_can_make_the_same_lake_crossing_too_heavy", "east/the_east_posts_follow_the_cave_between_seeds"]
+  },
   "creatures": {
     "paths": ["crates/matter/sheets/*.txt", "crates/core/src/beings*.rs", "crates/core/src/bench/*.rs"],
     "checks": ["sheets/a_wrong_sheet_changes_nothing_and_says_which_line", "sheets/fire_is_done_with_a_wick_sooner_than_with_bones"]

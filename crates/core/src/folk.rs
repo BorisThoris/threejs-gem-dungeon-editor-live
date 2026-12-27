@@ -93,7 +93,7 @@ pub fn person(kind: MobKind) -> Option<&'static Person> {
 pub fn is(kind: MobKind) -> bool { person(kind).is_some() }
 /// Whether a lantern by the road ought to burn.
 fn burns_at(hour: f32) -> bool { hour >= LANTERNS_FROM || hour < LANTERNS_TO }
-fn which(kind: MobKind) -> Option<usize> { PEOPLE.iter().position(|p| p.kind == kind) }
+pub(crate) fn which(kind: MobKind) -> Option<usize> { PEOPLE.iter().position(|p| p.kind == kind) }
 impl Person {
     /// What they do at an hour of the day. Whoever has not begun yet is still at what they did last night.
     pub fn at(&self, hour: f32) -> &'static Turn {
@@ -121,6 +121,7 @@ impl World {
         }
         self.sim.rng = dice;
         self.fitting_lays();
+        self.east_lays();
         // What he did before anybody came.
         let lit = burns_at(hour);
         for t in &mut self.floor.things { if t.kind == ThingKind::Lamppost && !t.gone { t.on = lit; } }
@@ -401,9 +402,15 @@ impl World {
                     Trade::Outfit => return,
                 }
                 self.home.folk[who].dealt = true;
+                if p.trade == Trade::Glass { self.east_lays(); }
                 // Given and got are written down together.
                 self.write_checkpoint();
-                self.folk_says(id, format!("{} weighs out what the work takes, and hands back the rest.", p.name), p.done_voice());
+                let words = if p.trade == Trade::Glass && self.east_marks().next().is_some() {
+                    "Ilse hands you the new glass. Use the survey posts on your map to read the lake and the dry way to the cave.".into()
+                } else if p.trade == Trade::Glass && self.ways.above && !self.home.road {
+                    "Ilse hands you the new glass. Once Bram’s road is marked, it will help you read the lake from the survey posts.".into()
+                } else { format!("{} weighs out what the work takes, and hands back the rest.", p.name) };
+                self.folk_says(id, words, p.done_voice());
             }
             Some((what, n, false)) if r.told || self.home.last.is_none() => {
                 self.folk_says(id, format!("“I could {what}. It takes {n} grains of {}.”", p.word), p.offer_voice());

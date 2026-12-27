@@ -59,6 +59,9 @@ pub(crate) fn bite(t: &Thing, b: &Body, damage: i32) -> f32 {
 /// What is left of a body weighs so much, or all of it if nothing has touched it.
 fn weighs(f: Figure, b: &Body) -> f32 { if b.skin.is_empty() { whole(f) } else { weight(f, b) } }
 
+/// The weight of a traveller as a plant, pan or sheet of ice would feel it.
+fn traveller(on: f32, p: &Player) -> f32 { on + YOU + p.limbs.weighs() + p.gear.plates.as_ref().map_or(0., |(f, b)| weighs(*f, b)) }
+
 fn mid(p: (i32, i32)) -> (f32, f32) { (p.0 as f32 + 0.5, p.1 as f32 + 0.5) }
 /// Where an alcove goes: the tile in front of it, the way out of it, and the tile the pan is in.
 #[derive(Clone, Copy)]
@@ -317,9 +320,11 @@ impl World {
     /// What lies and stands on a tile, in grains of stone (`Stuff::weighs`). It is asked what it is made of, not what it is.
     pub fn weight_on(&self, tx: i32, ty: i32) -> f32 {
         let on = |x: f32, y: f32| (x.floor() as i32, y.floor() as i32) == (tx, ty);
-        let me = self.everybody().filter(|(_, p)| on(p.x, p.y)).fold(0., |n, (_, p)| n + YOU + p.limbs.weighs() + p.gear.plates.as_ref().map_or(0., |(f, b)| weighs(*f, b)));
+        let me = self.everybody().filter(|(_, p)| on(p.x, p.y)).fold(0., |n, (_, p)| traveller(n, p));
         me + self.mobs.iter().filter(|m| !m.gone && m.mode != Mode::Dead && m.h < 0.3 && on(m.x, m.y)).map(|m| weighs(m.figure(), &m.body)).sum::<f32>() + self.weight_lying(tx, ty, 0., false)
     }
+    pub(crate) fn walking_weight(&self) -> f32 { traveller(0., &self.player) }
+
     /// The player with nothing on, and what they are made of.
     pub(crate) fn own_weight(&self) -> f32 { YOU + self.player.limbs.weighs() }
     /// Whether they are so heavy by themselves that what is made to give under a foot gives as far as it goes.

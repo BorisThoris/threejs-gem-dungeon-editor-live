@@ -188,6 +188,10 @@ pub fn signs(w: &World, mut each: impl FnMut(Sign)) {
         };
         each(Sign { icon, x: t.x, y: t.y, n, faint: false });
     }
+    for (post, x, y) in w.east_marks() {
+        let icon = match post { gem_core::east::Post::Shore => MShore, gem_core::east::Post::Pass => MFootpath };
+        each(Sign { icon, x, y, n: 0, faint: false });
+    }
 }
 
 #[cfg(test)]
