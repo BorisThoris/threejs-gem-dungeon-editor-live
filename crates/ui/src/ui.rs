@@ -34,7 +34,7 @@ pub struct Ui {
     pub(crate) toasts: Vec<(String, f32)>,
     /// 1 just after the dark between floors, easing to 0.
     pub(crate) black: f32,
-    /// The place on the belt whose button is held: letting go of it throws what hangs there.
+    /// The belt slot shown while selecting, offering or charging a throw.
     pub raised: Option<usize>, pub throw_force: u8, pub ready: Option<(usize, Item)>,
     pub(crate) hud: Hud, pub(crate) matter: Matter, pub(crate) hints: Hints, pub(crate) marks: Marks,
     pub(crate) knowhow: crate::knowhow::Knowhow, pub(crate) codex: crate::handbook::Codex,

@@ -503,9 +503,9 @@ impl Ui {
                 }
             } else if mid.h >= 49. {
                 let (title, line, c) = if i < BELT {
-                    ("On the belt", "Ready to use in play.", GOLD)
+                    ("On the belt", "Select the slot to hold it.", GOLD)
                 } else {
-                    ("In the backpack", "Move to the belt for quick use.", TEAL)
+                    ("In the backpack", "Move to the belt for a shortcut.", TEAL)
                 };
                 let mut foot = mid.foot(39.);
                 pen.rule(foot.x, foot.y, foot.w);
