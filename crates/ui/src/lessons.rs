@@ -453,11 +453,18 @@ mod tests {
         assert_eq!(h.waiting(), [Lesson::Ether, Lesson::Works(Power::Set)]);
         assert_eq!(h.say(&w, &known, 9, false, 1. / 60.), (None, None), "not over what was just said");
         assert_eq!(h.say(&w, &known, 9, true, 1. / 60.).1.as_deref(), Some("ether"));
-        w.player.items = vec![gem_core::data::Item::Bomb];
+        (w.player.items, w.player.gaps) = (vec![gem_core::data::Item::Bomb], 0);
         let mut h = Hints::default();
         known.told.push("ether".into());
         w.step(&Input { slot: 1, ..Default::default() });
         h.events(&w, &w.events);
+        let light = gem_core::tuning::item_use::LIGHT.0;
+        for i in 0..light {
+            assert!(h.waiting().is_empty(), "the bomb has not been lit after {i} steps");
+            w.events.clear();
+            w.step(&Input::default());
+            h.events(&w, &w.events);
+        }
         assert_eq!(h.waiting(), [Lesson::Bomb]);
     }
 

@@ -151,9 +151,9 @@ impl World {
                 }
                 self.jobs.circuit = Circuit { runs: self.jobs.circuit.runs, yard: self.floor.seed, stage: Stage::First };
                 let quarry = if !had_quarry && self.cave_stone_brief().0.is_some() {
-                    " The old cave mooring is marked under Road orders, in Projects."
+                    ". The old cave mooring is marked under Road orders, in Projects"
                 } else { "" };
-                self.say(format!("Ilse’s map marks the posts. Read the {}, then the {}, and bring her both readings.{quarry}", name(first), name(second)));
+                self.say(format!("Ilse’s map marks the posts. Read the {}, then the {}, and bring her both readings{quarry}.", name(first), name(second)));
             }
         }
         self.write_checkpoint();

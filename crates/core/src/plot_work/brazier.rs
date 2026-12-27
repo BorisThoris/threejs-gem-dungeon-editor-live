@@ -61,7 +61,7 @@ impl World {
         self.solidify(WEST_BRAZIER.0, WEST_BRAZIER.1, false);
         self.solidify(x, y, true);
         self.emit(Ev::Bar, x, y, 0.);
-        self.say("The yard brazier stands beside the shelter. Light it for warmth and coals.");
+        self.say("The yard brazier stands beside the shelter. Light it to warm the work area.");
         true
     }
 }

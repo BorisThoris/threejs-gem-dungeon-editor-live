@@ -427,8 +427,10 @@ fn fingers_find_their_buttons_and_only_in_play() {
             assert!(t.x >= -4. && t.y >= 0. && t.x + t.w <= w + 4. && t.y + t.h <= h + 4., "{t:?} at {w}x{h}");
             if !matches!(t.what, Touch::Stick | Touch::Look) { assert_eq!(ui.touch_at(t.x + t.w / 2., t.y + t.h / 2.), Some(t.what), "{w}x{h}"); }
         }
-        // A stick, the view, eleven buttons, the map with three beside it, the belt, and the count of keys while there is one.
-        assert_eq!(all.len(), 22);
+        // A stick, the view, thirteen actions, the map with three beside it, four belt slots and the key drop.
+        assert_eq!(all.len(), 24);
+        assert!(all.iter().any(|t| matches!(t.what, Touch::Guard | Touch::Heavy)));
+        assert!(all.iter().any(|t| t.what == Touch::Quick));
         // No two that are pressed lie over each other, and all of them are on the glass.
         let zone = |t: &TouchRegion| matches!(t.what, Touch::Stick | Touch::Look);
         for (i, a) in all.iter().enumerate().filter(|a| !zone(a.1)) {

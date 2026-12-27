@@ -99,12 +99,13 @@ impl World {
         bell.on = true;
         if self.sky.called_procession() { bell.v = crate::procession::Walk::Bell as u8; }
         self.chime_rings(t.id, true);
-        let message = if self.village_star_at().is_some() {
-            "The village lanterns go up. The map shows where a star has fallen."
+        let mut message = if self.village_star_at().is_some() {
+            String::from("The village lanterns go up. The map shows where a star has fallen.")
         } else {
-            "The village lanterns go up. The bell will mark a fallen star when there is one."
+            String::from("The village lanterns go up. The bell will mark a fallen star when there is one.")
         };
-        if let Some(words) = self.procession_words() { self.say(format!("{message} {words}")); } else { self.say(message); }
+        if let Some(words) = self.procession_words() { message.push(' '); message.push_str(words); }
+        self.say(message);
     }
 }
 
