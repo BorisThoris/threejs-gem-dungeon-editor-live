@@ -436,6 +436,11 @@ impl World {
             if matches!(self.player.act, Act::Parry | Act::Charge) {
                 (self.player.act, self.player.arms.held) = (Act::Idle, false);
             }
+        } else if from == DrawFrom::Floor {
+            let ready = self.time + draw.ready_time();
+            let p = &mut self.player;
+            if p.weapon_hand() == hand { p.ready_at = p.ready_at.larger(ready); }
+            else { p.wield.spare_ready = p.wield.spare_ready.larger(ready); }
         } else if draw.from_mount() && self.player.weapon_hand() == hand {
             self.player.ready_at = self.player.ready_at.larger(self.time + draw.ready_time());
         }

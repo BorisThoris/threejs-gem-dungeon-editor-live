@@ -37,6 +37,13 @@ pub(super) struct Moving {
 impl Moving {
     /// The incoming weapon waits on the floor while the outgoing weapon is still in the hand.
     pub fn floor_during_stow(self) -> Option<Grip> { self.floor.filter(|_| self.putting.is_some()) }
+
+    pub fn heavy_lift(self) -> Option<(Weapon, f32)> {
+        self.floor?;
+        let Reach::Place(DrawFrom::Floor, down) = self.reach else { return None };
+        let weapon = self.weapon.filter(|w| matches!(w, Weapon::Greatsword | Weapon::Maul))?;
+        Some((weapon, 1. - down))
+    }
 }
 
 pub(super) fn in_body(grip: Grip, origin: V, face: f32) -> Grip {

@@ -6,12 +6,9 @@ use gem_core::{Player, Weapon, ether::Body, wield::{FloorPickup, Hand}};
 use gem_matter::{Act, Figure, Part, R, V, aim, moves::{Grip, hold}, pose};
 
 const PICKUP_SKIN: u32 = 1 << 25;
-const REACH: f32 = 0.21;
-const LIFT: f32 = 0.32;
 
 pub(super) struct Pickup {
     found: FloorPickup,
-    age: f32,
     figure: Figure,
     body: Body,
 }
@@ -20,32 +17,27 @@ impl Pickup {
     pub(super) fn new(found: FloorPickup, player: &Player, rev: &mut u32) -> Self {
         let (figure, body, _) = gem_core::seen::blade_of(player, found.weapon, *rev);
         *rev = body.rev;
-        Self { found, age: 0., figure, body }
+        Self { found, figure, body }
     }
 
     pub(super) fn matches(&self, seat: usize, hand: Hand, weapon: Weapon) -> bool {
         (self.found.seat, self.found.hand, self.found.weapon) == (seat, hand, weapon)
     }
 
-    pub(super) fn step(&mut self, away: bool, dt: f32) -> bool {
-        if !away { self.age += dt; }
-        self.age < REACH + LIFT
-    }
-
-    fn lifted(&self, ready: Grip) -> Grip {
-        let up = smooth((self.age - REACH) / LIFT);
+    fn lifted(&self, ready: Grip, blend: f32) -> Grip {
+        let up = smooth(blend);
         let floor = self.found.grip;
         Grip { at: floor.at.lerp(ready.at, up) + V(0., 0., 0.24 * up * (1. - up)),
             turn: floor.turn.blend(ready.turn, up) }
     }
 
     pub(super) fn draw(&self, away: bool, f: Figure, act: Act, u: f32, shift: V,
-        cam: &Camera, left: bool, out: &mut Grains, dressed: Option<(&Body, Option<gem_core::make::Make>)>,
+        cam: &Camera, left: bool, out: &mut Grains, (reach, lift): (f32, f32), dressed: Option<(&Body, Option<gem_core::make::Make>)>,
     ) {
         let pose = HandPose { f, act, u, shift, left };
         let ready = pose.world(cam);
-        let weapon = self.lifted(ready);
-        let pulling = self.age > REACH && dressed.is_some();
+        let weapon = self.lifted(ready, lift);
+        let pulling = lift > 0. && dressed.is_some();
         if !pulling {
             let mut parts = std::mem::take(&mut out.spare[0]);
             hold(self.figure, &weapon, &mut parts);
@@ -56,19 +48,20 @@ impl Pickup {
         }
         if away { return; }
 
-        let contact = smooth(self.age / REACH);
-        let hand = if self.age < REACH {
+        let contact = smooth(reach);
+        let hand = if reach < 1. {
             let from = ready.at - V(0., 0., 0.32);
-            Grip { at: from.lerp(weapon.at, contact), turn: ready.turn.blend(weapon.turn, contact) }
+            let over = contact * (1. - contact) * 0.96;
+            Grip { at: from.lerp(weapon.at, contact) + V(0., 0., over), turn: ready.turn.blend(weapon.turn, contact) }
         } else { weapon };
-        let blend = smooth((self.age - REACH) / LIFT);
+        let blend = smooth(lift);
         let open = if self.found.weapon.needs_both_hands() { 1. - smooth(blend * 1.5) } else { 0. };
         let mut parts = std::mem::take(&mut out.spare[0]);
         pose.at_grip(hand, cam, blend, open, dressed.map(|(_, made)| (self.found.weapon, made)), &mut parts);
         if let Some((body, _)) = dressed.filter(|_| pulling) {
             out.held_gripping_on(f, f, body, &parts, shift, cam, 0., 0., left, open);
         } else {
-            out.held_grip_limbs(f, &parts, shift, cam, left, open);
+            out.held_grip_limbs_open(f, &parts, shift, cam, left, [open, 1. - gem_matter::smooth(0.62, 1., reach)]);
         }
         out.spare[0] = parts;
     }
@@ -158,20 +151,16 @@ mod tests {
             world.events.clear();
             world.lab_takes(id);
             let found = world.events.iter().find_map(|e| e.floor_pickup()).unwrap();
-            let mut pickup = Pickup::new(found, &world.player, &mut 0);
+            let pickup = Pickup::new(found, &world.player, &mut 0);
             assert!(pickup.matches(world.seated(), hand, Weapon::Greatsword));
             assert!(!pickup.matches(world.seated() + 1, hand, Weapon::Greatsword));
             assert!(!pickup.matches(world.seated(), hand.other(), Weapon::Greatsword));
             let ready = Grip { at: found.grip.at + V(0.1, 0.3, 1.), turn: R::ID };
-            assert!(pickup.step(true, 0.5));
-            assert!(pickup.step(false, REACH));
             let mut parts = Vec::new();
-            hold(pickup.figure, &pickup.lifted(ready), &mut parts);
+            hold(pickup.figure, &pickup.lifted(ready, 0.), &mut parts);
             assert!((parts[0].at - at).len() < 0.015);
-            assert!(pickup.step(false, LIFT * 0.5));
-            assert!(pickup.lifted(ready).at.2 > found.grip.at.2 + 0.5);
-            assert!(!pickup.step(false, LIFT * 0.5 + 0.001));
-            assert!((pickup.lifted(ready).at - ready.at).len() < 0.001);
+            assert!(pickup.lifted(ready, 0.5).at.2 > found.grip.at.2 + 0.5);
+            assert!((pickup.lifted(ready, 1.).at - ready.at).len() < 0.001);
         }
     }
 }

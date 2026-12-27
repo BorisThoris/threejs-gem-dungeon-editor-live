@@ -390,10 +390,6 @@ impl Grains {
         self.held_mesh(arm, f, body, one, shift, cam, glow, hot, left, 0)
     }
 
-    pub(crate) fn held_grip_limbs(&mut self, f: Figure, one: &[Part], shift: V, cam: &crate::camera::Camera, left: bool, open: f32) {
-        self.held_grip_limbs_open(f, one, shift, cam, left, [open, 0.]);
-    }
-
     pub(crate) fn held_torch_arm(&mut self, body: &Body, one: &[Part], shift: V, cam: &crate::camera::Camera, left: bool) {
         let f = Figure::ArmSword;
         self.held_hand_meshes(f, one, shift, cam, left, [0.; 2], (0., 0.), Some(grip::Hold::Torch), None);

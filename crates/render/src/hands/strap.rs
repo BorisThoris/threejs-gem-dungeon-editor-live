@@ -1,6 +1,6 @@
 //! How a weapon travels between a live grip and the place it is carried.
 
-use gem_core::{Event, Player, Weapon, wield::{DrawFrom, Hand, WeaponDraw}};
+use gem_core::{Event, Player, Weapon, wield::{DrawFrom, FloorPickup, Hand, WeaponDraw}};
 use gem_matter::V;
 
 #[derive(Clone, Copy, Default)]
@@ -94,6 +94,7 @@ pub(super) struct Motion {
     pass: Option<(WeaponDraw, f32)>,
     seat: Option<usize>,
     pending: [Option<WeaponDraw>; 2],
+    floor: [Option<FloorPickup>; 2],
     pub(super) stows: crate::stow::Stows,
 }
 
@@ -110,7 +111,12 @@ impl Motion {
     fn note(&mut self, seat: Option<usize>, events: &[Event]) {
         if self.seat != seat { self.pending = [None; 2]; self.forget_lead(); }
         self.seat = seat;
-        if let Some(seat) = seat { self.stows.note(events, seat); }
+        if let Some(seat) = seat {
+            self.stows.note(events, seat);
+            for pickup in events.iter().filter_map(|e| e.floor_pickup()).filter(|p| p.seat == seat) {
+                self.floor[pickup.hand.index()] = Some(pickup);
+            }
+        }
         for draw in events.iter().filter_map(|e| e.weapon_draw()).filter(|d| Some(d.seat) == seat) {
             self.pending[draw.hand.index()] = Some(draw);
             let leaving = Hand::ALL.map(|h| draw.passing(h, 0.).map(|(weapon, _)| weapon));
@@ -134,6 +140,10 @@ impl Motion {
     }
 
 
+    pub(super) fn take_floor(&mut self, hand: Hand, weapon: Weapon) -> Option<FloorPickup> {
+        self.floor[hand.index()].take().filter(|pickup| pickup.weapon == weapon)
+    }
+
     /// Says whether this weapon was already visible in this hand on the last frame.
     pub(super) fn observe(&mut self, p: &Player, held: Option<Weapon>, from_floor: bool, off: Option<Weapon>, dt: f32) -> bool {
         let hand = p.weapon_hand();
@@ -141,9 +151,11 @@ impl Motion {
         let mounts = p.slung_arms();
         let command = self.take(hand, wanted);
         let moving_off = self.lead.filter(|(draw, _)| draw.hand == hand.other() && off == Some(draw.weapon));
-        if let Some(draw) = command { self.lead = draw.from_mount().then_some((draw, 0.)); }
+        if let Some(draw) = command { self.lead = (draw.from_mount() || draw.from == DrawFrom::Floor).then_some((draw, 0.)); }
         if let Some((draw, age)) = &mut self.lead {
-            if (draw.hand, draw.weapon) != (hand, wanted) || p.visible_weapon_in(hand).is_none() || p.act == gem_core::Act::Dead {
+            if (draw.hand, draw.weapon) != (hand, wanted) || p.visible_weapon_in(hand).is_none() || p.act == gem_core::Act::Dead
+                || draw.from == DrawFrom::Floor && !matches!(p.act, gem_core::Act::Idle | gem_core::Act::Walk | gem_core::Act::Run)
+            {
                 self.lead = None;
             } else {
                 *age += dt;
@@ -186,7 +198,7 @@ impl Motion {
         Some(frame)
     }
 
-    pub(super) fn forget_lead(&mut self) { self.lead = None; self.pass = None; self.stows = Default::default(); }
+    pub(super) fn forget_lead(&mut self) { self.lead = None; self.pass = None; self.floor = [None; 2]; self.stows = Default::default(); }
 
     pub(super) fn pass(&mut self, p: &Player, dt: f32, clear: bool) -> Option<(WeaponDraw, f32)> {
         let (draw, age) = self.pass.as_mut()?;

@@ -119,6 +119,7 @@ mod tests {
         let mut w = World::party(7, &Delver::ALL[..2]);
         let rest = moves::hand_grips(Figure::Pilgrim, &Moves::default());
         let mut passes = Passes::default();
+        w.by(1, |w| w.player.weapons = vec![gem_core::Weapon::Sword]);
         for to in [Hand::Right, Hand::Left] {
             let from = to.other();
             w.events.clear();

@@ -49,16 +49,27 @@ pub(super) fn brace(p: &Player, who: Figure, hand: Hand, pose: &mut Moves, brace
     super::near(brace, next, dt * if ready { 8. } else { 6. });
     let Some(weapon) = long.filter(|_| *brace > 0. && using) else { return; };
     let take = gem_matter::smooth(0., 1., *brace);
-    let [lead, support] = [hand.other().index(), hand.index()];
+    let lead = hand.other().index();
     let grips = moves::hand_grips(who, pose);
-    let Grip { at, turn } = if let Some(grip) = long_grip(p, who, hand, pose, beat) {
+    let grip = if let Some(grip) = long_grip(p, who, hand, pose, beat) {
         pose.reach[lead] = Some(grip);
         grip
     } else { grips[lead] };
+    support_at(p, weapon, hand, pose, grips[hand.index()], grip, take);
+}
+
+pub(super) fn brace_lift(p: &Player, who: Figure, hand: Hand, pose: &mut Moves, brace: &mut f32, (weapon, lift): (Weapon, f32)) {
+    let Some(grip) = pose.reach[hand.other().index()] else { return };
+    let free = moves::hand_grips(who, pose)[hand.index()];
+    *brace = smooth(0.10, 0.72, lift);
+    support_at(p, weapon, hand, pose, free, grip, *brace);
+}
+
+fn support_at(p: &Player, weapon: Weapon, hand: Hand, pose: &mut Moves, free: Grip, grip: Grip, take: f32) {
     let side = if hand == Hand::Right { -1. } else { 1. };
-    let (at, turn) = gem_matter::hands::long_support(weapon.arm(), at, turn, side);
-    pose.reach[support] = Some(Grip { at: grips[support].at.lerp(at, take),
-        turn: grips[support].turn.blend(turn, take) });
+    let (at, turn) = gem_matter::hands::long_support(weapon.arm(), grip.at, grip.turn, side);
+    let support = hand.index();
+    pose.reach[support] = Some(Grip { at: free.at.lerp(at, take), turn: free.turn.blend(turn, take) });
     pose.guard[support] *= 1. - take;
     if p.lamp_hand() == hand.other() { pose.lamp_hip = take; }
 }
@@ -106,6 +117,29 @@ mod tests {
                 let hands = moves::stand(f, &pose, &mut parts);
                 let at = hands[lead].at - hands[lead].turn.2 * 0.245;
                 assert!((hands[support].at - at).len() < 0.001, "{h:?} {does:?}");
+            }
+        }
+    }
+
+    #[test]
+    fn a_companions_support_hand_meets_the_haft_during_a_floor_lift() {
+        let w = World::lab(7);
+        let f = Figure::Courier;
+        for hand in Hand::ALL {
+            for weapon in [Weapon::Greatsword, Weapon::Maul] {
+                let mut pose = Moves { left_ready: hand == Hand::Left, ..Default::default() };
+                let [lead, support] = [hand.other().index(), hand.index()];
+                let ready = moves::hand_grips(f, &pose);
+                let grip = Grip { at: V(0.35, 0., 0.60), turn: yaw(0.65) };
+                pose.reach[lead] = Some(grip);
+                let mut brace = 0.;
+                brace_lift(&w.player, f, hand, &mut pose, &mut brace, (weapon, 0.));
+                assert_eq!(pose.reach[support], Some(ready[support]));
+                brace_lift(&w.player, f, hand, &mut pose, &mut brace, (weapon, 0.8));
+                let [socket, _] = gem_matter::hands::long_grips(weapon.arm());
+                assert_eq!(pose.reach[lead], Some(grip));
+                assert_eq!(brace, 1.);
+                assert!((pose.reach[support].unwrap().at - grip.at - grip.turn.2 * socket).len() < 0.001);
             }
         }
     }

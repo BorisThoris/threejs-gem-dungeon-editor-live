@@ -152,7 +152,10 @@ impl Company {
                 }
             }
         }
-        if !own && offered.is_none() && p.using.is_none() {
+        let lifting = moving[active.index()].and_then(draw::Moving::heavy_lift);
+        if let Some(lift) = lifting {
+            melee::brace_lift(p, f, active, &mut pose, &mut one.brace, lift);
+        } else if !own && offered.is_none() && p.using.is_none() {
             melee::brace(p, f, active, &mut pose, &mut one.brace, s.dt, (one.since, body_turn));
         }
         if !own {
@@ -200,7 +203,7 @@ impl Company {
         {
             crossbow::pose(p, f, active, &mut pose, one.since - p.swing_times().0)
         } else { None };
-        let busy = busy || crossbow.is_some();
+        let busy = busy || crossbow.is_some() || lifting.is_some();
         if !own && offered.is_none() && using.is_none() && passing.is_none() && !putting.contains(&true)
             && !p.climbing() && !p.motion.swim
         { one.blades_in_motion.pose(p, f, &mut pose, one.since, s.dt); }

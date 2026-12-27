@@ -579,3 +579,42 @@ fn the_hip_and_back_remember_the_hand_that_put_the_weapon_away() {
     assert_eq!(w.player.slung_arms(), [Some(Weapon::Sword), Some(Weapon::Bow)]);
     w.audit().unwrap();
 }
+
+#[test]
+fn a_floor_weapon_cannot_strike_or_parry_before_the_lift_ends() {
+    use gem_core::wield::DrawFrom;
+    for hand in Hand::ALL {
+        let mut w = bare();
+        w.player.gear.shield = None;
+        w.player.weapons = vec![Weapon::Sword, Weapon::Greatsword];
+        assert!(w.equip_in(hand, Weapon::Greatsword).is_empty());
+        assert!(w.lay_arm(Weapon::Greatsword));
+        assert!(w.equip_in(hand, Weapon::Sword).is_empty());
+        let id = w.lost.last().unwrap().id;
+        for _ in 0..70 { step(&mut w, Input::default()); }
+        w.events.clear();
+        let pickup = Input { use_: true, pitch: -0.75, ..Input::default() };
+        step(&mut w, pickup);
+        let draw = w.events.iter().find_map(|e| e.weapon_draw()).expect("Use lifts the greatsword");
+        assert_eq!((draw.hand, draw.weapon, draw.from), (hand, Weapon::Greatsword, DrawFrom::Floor));
+        assert_eq!(draw.stowed, Some((Weapon::Sword, DrawFrom::Hip)));
+        let ready = w.time + draw.ready_time();
+        assert!((w.player.ready_at - ready).abs() < 0.001, "combat opens at {}, lift ends at {ready}", w.player.ready_at);
+        assert!(w.lost.iter().all(|l| l.id != id), "one hand owns the weapon once it is claimed");
+
+        for parry in [false, true] {
+            let mut run = World::save_unpack(&w.save_pack()).0.expect("the unfinished lift survives a save");
+            let input = Input { attack: !parry && hand == Hand::Right,
+                offhand: !parry && hand == Hand::Left, combat: parry, ..Input::default() };
+            let mut pressed = false;
+            while run.time + gem_core::tuning::DT < ready {
+                pressed = !pressed;
+                step(&mut run, if !parry || pressed { input } else { Input::default() });
+                assert_eq!(run.player.act, Act::Idle, "{hand:?} parry={parry} at {} before {ready}", run.time);
+            }
+            if parry && pressed { step(&mut run, Input::default()); }
+            step(&mut run, input);
+            assert_eq!(run.player.act, if parry { Act::Parry } else { Act::Attack }, "{hand:?}");
+        }
+    }
+}

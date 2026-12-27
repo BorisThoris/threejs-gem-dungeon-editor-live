@@ -463,27 +463,31 @@ impl Hands {
         let mut away = self.held != Some(p.weapon) || p.act == Act::Dead;
         self.up = (self.up + if away { -dt / 0.17 } else { dt / 0.29 }).clamp(0., 1.);
         if away && self.up == 0. && p.act != Act::Dead { self.held = Some(p.weapon); self.since = -99.; away = false; }
+        if visible && let Some(found) = self.motion.take_floor(hand, p.weapon) {
+            self.pickup = Some(floor::Pickup::new(found, p, &mut self.revs));
+        }
         let mut to_grip = None;
+        let mut lifting = None;
+        let at_floor = visible && self.pickup.as_ref().is_some_and(|pickup| pickup.matches(w.seated(), hand, p.weapon));
         if let Some(phase) = self.motion.lead_phase() {
             use strap::DrawPhase;
             let (weapon, up, putting) = match phase {
-                DrawPhase::Stow(old, _, u) => (old, 1. - u, true),
+                DrawPhase::Stow(old, _, u) => {
+                    if at_floor { lifting = Some((0., 0.)); }
+                    (old, 1. - u, true)
+                }
+                DrawPhase::Reach(u) if at_floor => { lifting = Some((u, 0.)); (p.weapon, 1., false) }
+                DrawPhase::Raise(u) if at_floor => {
+                    if u < 1. { lifting = Some((1., u)); }
+                    (p.weapon, 1., false)
+                }
                 DrawPhase::Reach(u) => { to_grip = Some(u); (p.weapon, 0., false) }
                 DrawPhase::Raise(u) => (p.weapon, u, false),
             };
             if self.held != Some(weapon) { self.since = -99.; }
             (self.held, self.up, away) = (Some(weapon), up, putting);
         }
-        if let Some(found) = events.iter().rev().filter_map(|event| event.floor_pickup())
-            .find(|pickup| pickup.seat == w.seated() && (pickup.hand, pickup.weapon) == (hand, p.weapon))
-        {
-            self.pickup = Some(floor::Pickup::new(found, p, &mut self.revs));
-        }
-        let reaching = self.pickup.as_mut().is_some_and(|pickup| {
-            visible && matches!(p.act, Act::Idle | Act::Walk | Act::Run)
-                && pickup.matches(w.seated(), hand, p.weapon) && pickup.step(away, dt)
-        });
-        if !away && self.pickup.is_some() && visible { self.up = 1.; }
+        let reaching = lifting.is_some();
         if !reaching { self.pickup = None; }
         if placing { self.up = 0.; }
         let (draw_hand, draw_shift, draw_turn, draw_tilt) = self.motion.frame(away, hand, 1. - smooth(self.up));
@@ -493,7 +497,7 @@ impl Hands {
             of == weapon && by == draw_hand && matches!(p.act, Act::Idle | Act::Walk | Act::Run)
                 && !away && (0. ..parry::RECOVER).contains(&(time - at))
         });
-        let resting = deflected.is_none() && !away && p.rests_two_handed_weapon();
+        let resting = deflected.is_none() && !away && !reaching && p.rests_two_handed_weapon();
         self.rest = (self.rest + if resting { dt * 6. } else { -dt * 11. }).clamp(0., 1.);
         let rest = smooth(self.rest);
         let dropped = away && !p.weapons.contains(&weapon);
@@ -639,9 +643,9 @@ impl Hands {
         }
         let (glow, hot) = (if lit { 0.1 } else { 0. }, if gun { 0. } else { p.blade_glows(time) });
         let made = p.loot.get(weapon);
-        if let Some(pickup) = self.pickup.take() {
+        if let Some((pickup, phase)) = self.pickup.take().zip(lifting) {
             let dressed = (!away).then(|| (self.arm(f, Some(weapon), p, bled), made));
-            pickup.draw(away, f, act, u, shift, cam, left, out, dressed);
+            pickup.draw(away, f, act, u, shift, cam, left, out, phase, dressed);
             self.pickup = Some(pickup);
         }
         if let Some(u) = to_grip.filter(|_| !placing) {
