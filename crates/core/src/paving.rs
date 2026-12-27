@@ -697,8 +697,8 @@ impl Floor {
     /// Columns cut from above. Height counts grains from the laid ceiling.
     pub fn roof_top_cuts(&self) -> impl Iterator<Item = (usize, &[[i32; 3]])> { self.walls.roof_top_cuts() }
 
-    /// Saved loose support volumes. Mask bit zero is the first grain below the original roof.
-    pub fn detached_support_cuts(&self) -> impl Iterator<Item = (usize, &[[i32; 3]])> { self.walls.detached_support_cuts() }
+    /// Missing support grains. Mask bit zero is the first grain below the original roof.
+    pub fn support_cuts(&self) -> impl Iterator<Item = (usize, &[[i32; 3]])> { self.walls.support_cuts() }
 
     pub(crate) fn roof_top_limit(cuts: &[[i32; 3]], u: i32, v: i32) -> i32 {
         cuts.binary_search_by_key(&(u, v), |&[x, y, _]| (x, y)).map_or(i32::MAX, |i| cuts[i][2])

@@ -78,6 +78,19 @@ impl Spar {
         })
     }
 
+    fn across(&self) -> std::ops::Range<i32> {
+        let half = self.broad() / 2;
+        self.at - half..self.at - half + self.broad()
+    }
+    fn tiles(&self, along: std::ops::Range<i32>) -> impl Iterator<Item = (i32, i32)> {
+        let east = self.along == 0;
+        let cross = self.across();
+        let other = cross.start.div_euclid(TILE)..=(cross.end - 1).div_euclid(TILE);
+        let from = along.start.larger(self.from);
+        let to = along.end.smaller(self.to);
+        let runs = if from < to { from.div_euclid(TILE)..=(to - 1).div_euclid(TILE) } else { std::ops::RangeInclusive::new(0, -1) };
+        runs.flat_map(move |a| other.clone().map(move |b| if east { (a, b) } else { (b, a) }))
+    }
     /// How broad it is, in grains: all that are so deep are cut alike.
     pub fn broad(&self) -> i32 {
         let all = if self.of == Stuff::Wood { [JOIST, BEAM] } else { [RIB, GREAT] };
@@ -122,13 +135,18 @@ impl Beams {
         Beams { room, spars, down: vec![] }
     }
     /// Which one is over a place, the lowest first, with how far from its beginning that is.
-    pub fn over(&self, u: i32, v: i32) -> Option<(usize, i32)> { self.over_below(u, v, 0) }
+    pub fn over(&self, u: i32, v: i32) -> Option<(usize, i32)> { self.over_below(u, v, 0, 0) }
 
-    fn over_below(&self, u: i32, v: i32, top: i32) -> Option<(usize, i32)> {
+    fn over_below(&self, u: i32, v: i32, top: i32, missing: i32) -> Option<(usize, i32)> {
         let p = [u, v];
-        self.spars.iter().enumerate().filter(|(_, s)| !s.gone && top > -s.thick
+        self.spars.iter().enumerate().filter(|(_, s)| !s.gone && Self::section_thick(s.thick, top, missing) > 0
             && p[s.along] >= s.from && p[s.along] < s.to && (p[1 - s.along] - s.at).abs() <= BEAM.0 / 2)
             .max_by_key(|(_, s)| s.thick).map(|(k, s)| (k, p[s.along] - s.from))
+    }
+    fn section_thick(depth: i32, top: i32, missing: i32) -> i32 {
+        let bits = (1 << depth) - 1;
+        let upper = (1 << -top.clamp(-depth, 0)) - 1;
+        (bits & !(upper | missing)).count_ones() as i32
     }
     /// How far it has to reach at the most from one thing it lies on to the next: as built, or now.
     /// An end that lies on nothing bends as one twice as long that lies on something at both. None: nothing holds it at all.
@@ -194,24 +212,56 @@ impl World {
     }
     /// What is overhead there, if it is a joist, a beam or a rib: of what, and how much of it is left.
     pub fn beam_over(&mut self, x: f32, y: f32) -> Option<(Stuff, f32)> {
-        let tile = self.floor.idx(x, y);
-        let k = self.beams_at(tile)?;
-        let b = &self.building.beams[k];
-        let [u, v] = [x, y].map(|p| (p * TILE as f32).floor() as i32);
-        let top = Floor::roof_top_limit(self.floor.walls.roof_top_cut(tile), u, v);
-        b.over_below(u, v, top).map(|(k, _)| (b.spars[k].of, b.spars[k].left))
+        let (room, spar, _) = self.beam_hit(x, y)?;
+        let s = &self.building.beams[room].spars[spar];
+        Some((s.of, s.left))
     }
-    /// So much has been taken out of the one overhead there, as `bay_worn` counts it. Says whether there is one.
-    pub fn beam_worn(&mut self, x: f32, y: f32, by: f32) -> bool {
+
+    fn beam_hit(&mut self, x: f32, y: f32) -> Option<(usize, usize, i32)> {
         let tile = self.floor.idx(x, y);
-        let Some(k) = self.beams_at(tile) else { return false };
-        let b = &mut self.building.beams[k];
+        let room = self.beams_at(tile)?;
         let [u, v] = [x, y].map(|p| (p * TILE as f32).floor() as i32);
         let top = Floor::roof_top_limit(self.floor.walls.roof_top_cut(tile), u, v);
-        let Some((n, at)) = b.over_below(u, v, top) else { return false };
-        b.spars[n].left /= 1. + by;
-        b.spars[n].cut = at;
-        self.beams_settle(k);
+        let missing = Floor::paving_depth(self.floor.walls.support_cut(tile), u, v);
+        let (spar, at) = self.building.beams[room].over_below(u, v, top, missing)?;
+        Some((room, spar, at))
+    }
+
+    /// Take grains from the struck underside, with less work farther along the span.
+    pub fn beam_worn(&mut self, x: f32, y: f32, by: f32) -> bool {
+        let Some((room, spar, at)) = self.beam_hit(x, y) else { return false; };
+        if by <= 0. { return true; }
+        let s = self.building.beams[room].spars[spar].clone();
+        let (along, across) = (s.along, 1 - s.along);
+        let centre = s.from + at;
+        let side = ([x, y][across] * TILE as f32).floor() as i32;
+        let reach = (2. + by.sqrt() * 3.).clamp(2., 8.) as i32;
+        let mut sections: BTreeMap<i32, Vec<[i32; 3]>> = BTreeMap::new();
+        for (x, y) in s.tiles(centre - reach..centre + reach + 1).filter(|&(a, b)| self.floor.inside(a, b)) {
+            for p in self.floor.spar_grains(x, y, &s).into_iter().filter(|p| (p[along] - centre).abs() <= reach) {
+                sections.entry(p[along]).or_default().push(p);
+            }
+        }
+        let mut cuts: BTreeMap<usize, Vec<[i32; 3]>> = BTreeMap::new();
+        for (u, mut section) in sections {
+            let taper = 1. - (u - centre).abs() as f32 / reach as f32;
+            let work = by * taper * taper;
+            let count = (section.len() as f32 * work / (1. + work)).round() as usize;
+            let count = if u == centre { count.max(1) } else { count };
+            section.sort_by_key(|p| (4 * (p[2] + s.thick) + (p[across] - side).abs(), p[2], p[across]));
+            for p in section.into_iter().take(count) {
+                let (x, y) = (p[0].div_euclid(TILE), p[1].div_euclid(TILE));
+                cuts.entry((y * self.floor.w + x) as usize).or_default().push(p);
+            }
+        }
+        if cuts.is_empty() { return false; }
+        self.building.beams[room].spars[spar].cut = at;
+        for (&tile, grains) in &cuts {
+            self.floor.walls.support_remove(tile, grains);
+            self.bearer_falls(tile, s.of, grains);
+        }
+        self.sim.dirty = true;
+        for tile in cuts.into_keys() { self.beams_notched(tile); }
         true
     }
 
@@ -231,10 +281,14 @@ impl World {
             let section = |u| (cross..cross + broad).map(|v| {
                 let [x, y] = if s.along == 0 { [u, v] } else { [v, u] };
                 let (a, b) = (x.div_euclid(TILE), y.div_euclid(TILE));
-                let cuts = if f.inside(a, b) { f.walls.roof_top_cut((b * f.w + a) as usize) } else { &[] };
-                s.thick + Floor::roof_top_limit(cuts, x, y).clamp(-s.thick, 0)
+                if !f.inside(a, b) { return s.thick; }
+                let i = (b * f.w + a) as usize;
+                let top = Floor::roof_top_limit(f.walls.roof_top_cut(i), x, y);
+                let missing = Floor::paving_depth(f.walls.support_cut(i), x, y);
+                Beams::section_thick(s.thick, top, missing)
             }).sum::<i32>();
-            let (at, left) = (from..to).map(|u| (u, section(u))).min_by_key(|&(_, left)| left).unwrap();
+            let hit = s.from + s.cut;
+            let (at, left) = (from..to).map(|u| (u, section(u))).min_by_key(|&(u, left)| (left, (u - hit).abs())).unwrap();
             let left = left as f32 / (broad * s.thick) as f32;
             if left < s.left {
                 (s.left, s.cut) = (left, at - s.from);
@@ -309,9 +363,8 @@ impl World {
     /// The standing volume and the moving fragments share the same grain addresses.
     fn release_spar(&mut self, s: &Spar) {
         use gem_matter::{GRAIN, lay};
-        let (mut from, mut upto) = ([0; 2], [0; 2]);
-        (from[s.along], upto[s.along]) = (s.from, s.to);
-        (from[1 - s.along], upto[1 - s.along]) = (s.at - s.broad() / 2, s.at + s.broad() / 2);
+        let across = s.across().start;
+        let stubs = [s.split(0), s.split(1)];
         let mut torn = vec![];
         for end in 0..2 {
             let Some(split) = s.split(end) else { continue; };
@@ -319,60 +372,78 @@ impl World {
                 let reach = split.stub + more;
                 let mut p = [0, 0, -deep];
                 p[s.along] = if end == 0 { s.from + reach } else { s.to - reach - 1 };
-                p[1 - s.along] = from[1 - s.along] + u + 1;
+                p[1 - s.along] = across + u + 1;
                 torn.push((p, (if end == 0 { 1. } else { -1. }) * more as f32 * GRAIN));
             }
         }
         let rgb = lay::seen(lay::Lies { of: lay::Of::Split, high: 0., tone: 0. }, |_, _| 0.).rgb;
-        for y in from[1].div_euclid(TILE)..=(upto[1] - 1).div_euclid(TILE) {
-            for x in from[0].div_euclid(TILE)..=(upto[0] - 1).div_euclid(TILE) {
-                if !self.floor.inside(x, y) { continue; }
-                let mut grains = self.floor.released_spar_grains(x, y, s);
-                if grains.is_empty() { continue; }
-                let tile = (y * self.floor.w + x) as usize;
-                self.floor.walls.support_detached(tile, &grains);
-                self.sim.dirty = true;
-                let roof = self.floor.roof_was(tile);
-                grains.retain(|p| {
-                    let Some((_, speed)) = torn.iter().find(|&(g, _)| g == p) else { return true; };
-                    if self.splinter_room() == 0 { return true; }
-                    let mut at = [p[0] as f32 * GRAIN, p[1] as f32 * GRAIN];
-                    at[s.along] += GRAIN * 0.5;
-                    let h = roof - self.floor.ground_at(at[0], at[1]) + (p[2] as f32 + 0.5) * GRAIN;
-                    if h <= 0. { return true; }
-                    let mut v = [0.; 2];
-                    v[s.along] = *speed;
-                    self.free(crate::ether::Grain::dust(at[0], at[1], h, (v[0], v[1], 0.), s.of, rgb));
-                    false
-                });
-                self.bearer_falls(tile, s.of, &grains);
-            }
+        for (x, y) in s.tiles(s.from..s.to) {
+            if !self.floor.inside(x, y) { continue; }
+            let mut grains = self.floor.spar_grains(x, y, s);
+            grains.retain(|&p| !s.stub_holds(p, stubs));
+            if grains.is_empty() { continue; }
+            let tile = (y * self.floor.w + x) as usize;
+            self.floor.walls.support_remove(tile, &grains);
+            self.sim.dirty = true;
+            let roof = self.floor.roof_was(tile);
+            grains.retain(|p| {
+                let Some((_, speed)) = torn.iter().find(|&(g, _)| g == p) else { return true; };
+                if self.splinter_room() == 0 { return true; }
+                let mut at = [p[0] as f32 * GRAIN, p[1] as f32 * GRAIN];
+                at[s.along] += GRAIN * 0.5;
+                let h = roof - self.floor.ground_at(at[0], at[1]) + (p[2] as f32 + 0.5) * GRAIN;
+                if h <= 0. { return true; }
+                let mut v = [0.; 2];
+                v[s.along] = *speed;
+                self.free(crate::ether::Grain::dust(at[0], at[1], h, (v[0], v[1], 0.), s.of, rgb));
+                false
+            });
+            self.bearer_falls(tile, s.of, &grains);
         }
     }
 
-    /// Flames that reach the beams over them eat those, the thin ones first, as they eat a wall beside them.
+    /// Flames consume the exposed fibres they actually reach. Burnt volume becomes ash.
     pub(crate) fn beams_burn(&mut self) {
+        use gem_matter::{GRAIN, same::Same};
         if !self.sim.beat.is_multiple_of(BURNS_EVERY) { return; }
-        for (x, y) in self.fires.iter().map(|f| (f.x, f.y)).collect::<Vec<_>>() {
-            let i = (y * self.floor.w + x) as usize;
-            // The deepest hangs half a tile down at the most.
-            let up = self.floor.ceil[i] - self.floor.ground_at(x as f32 + 0.5, y as f32 + 0.5);
-            if up > FLAME + 0.5 || self.building.fallen.contains(&i) { continue; }
-            let Some(k) = self.beams_at(i) else { continue };
-            let at = [x * TILE, y * TILE];
-            let mut eaten = false;
-            for s in self.building.beams[k].spars.iter_mut().filter(|s| !s.gone) {
-                let (l, o) = (at[s.along], at[1 - s.along]);
-                let (tinder, deep) = (s.of.row().tinder, s.thick as f32 / 4. / TILE as f32);
-                if tinder <= 0. || up - deep > FLAME || s.to <= l || s.from >= l + TILE || s.at + BEAM.0 / 2 <= o || s.at - BEAM.0 / 2 >= o + TILE { continue; }
-                // A block of a wall is half a tile deep.
-                // It is thinnest where it was first alight.
-                if s.left >= 1. { s.cut = (l + TILE / 2).clamp(s.from, s.to - 1) - s.from; }
-                let left = (s.left - tinder * BURNS * BURNS_EVERY as f32 * DT * 0.5 / deep.larger(0.05)).larger(0.);
-                (s.burnt, s.left) = (s.burnt + s.left - left, left);
-                eaten = true;
+        let salt = self.floor.seed ^ self.sim.beat.rotate_left(11);
+        let fires: Vec<_> = self.fires.iter().filter(|f| f.heat > 0.).copied().collect();
+        for f in fires {
+            let i = (f.y * self.floor.w + f.x) as usize;
+            let roof = self.floor.roof_was(i);
+            let low = roof - crate::masonry::SUPPORT_DEPTH as f32 * GRAIN;
+            if low > self.floor.ground[i] + FLAME + 0.25 { continue; }
+            let Some(k) = self.beams_at(i) else { continue; };
+            let hot: Vec<_> = self.building.beams[k].spars.iter().enumerate()
+                .filter(|(_, s)| !s.gone && s.of.row().tinder > 0. && s.tiles(s.from..s.to).any(|p| p == (f.x, f.y)))
+                .map(|(n, s)| (n, s.clone())).collect();
+            let mut gone = 0;
+            for (n, s) in hot {
+                let rate = f.heat * s.of.row().tinder * BURNS * BURNS_EVERY as f32 * DT / GRAIN;
+                let grains = self.floor.spar_grains(f.x, f.y, &s);
+                let mut eaten = vec![];
+                for column in grains.chunk_by(|a, b| a[..2] == b[..2]) {
+                    let [u, v, z] = column[0];
+                    let x = (u as f32 + 0.5) * GRAIN;
+                    let y = (v as f32 + 0.5) * GRAIN;
+                    let top = self.floor.ground_at(x, y) + FLAME;
+                    if roof + (z as f32 + 0.5) * GRAIN > top { continue; }
+                    // If the fuel or contact is weak, consume a fraction of the surface.
+                    let chance = crate::paving::hash(u, v, 33, salt) as f32 / u32::MAX as f32;
+                    let count = rate.floor() as usize + usize::from(chance < rate.fract());
+                    eaten.extend(column.iter().take(count).take_while(|p| roof + (p[2] as f32 + 0.5) * GRAIN <= top).copied());
+                }
+                if eaten.is_empty() { continue; }
+                let remaining = &mut self.building.beams[k].spars[n];
+                remaining.burnt += eaten.len() as f32 / (s.broad() * s.thick * TILE) as f32;
+                self.floor.walls.support_remove(i, &eaten);
+                gone += eaten.len();
             }
-            if eaten { self.beams_settle(k); }
+            if gone != 0 {
+                self.sim.dirty = true;
+                self.gas_lay(Stuff::Ash, i, gone as f32 * GRAIN.raised(3) / crate::tuning::gas::ROOM);
+                self.beams_notched(i);
+            }
         }
     }
 }

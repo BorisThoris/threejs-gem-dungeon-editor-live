@@ -139,7 +139,7 @@ pub struct Pages { was: Vec<Was>, of: HashMap<(bool, i32, i32), u32>, /// Where 
     /// Ground that nobody laid, which comes before all else on the page.
     pub(crate) fields: crate::fields::Fields,
     gives: Vec<((i32, i32), i32)>, cracked: u32, changed_walls: HashSet<(i32, i32, usize)>,
-    was_cuts: BTreeMap<(bool, usize), u64>,
+    was_cuts: BTreeMap<(u8, usize), u64>,
     /// Which have still to be looked at.
     todo: Vec<(bool, Area)>, /// Only what is in sight or close by is laid, for somebody walks about. Else all of it is, sooner or later.
     pub walks: bool, /// Which tiles were in sight of where he has been, and in which tile he was last.
@@ -304,12 +304,19 @@ impl Pages {
         let mut now: Vec<Was> = (0..f.tiles.len()).map(|i| Was { ground: f.ground[i], ceil: f.ceil[i], open: f.tiles[i].open(), wall: f.tiles[i].open() && f.walls.at(i as i32 % f.w, i as i32 / f.w).is_some(), tile: f.tiles[i] as u8, loose: None }).collect();
         for t in &f.things { if let Some(l) = gem_core::ground::loose(t) { now[f.idx(t.x, t.y)].loose = Some(l); } }
         if new || now.len() != self.was.len() { *self = Pages { compact, gives: std::mem::take(&mut self.gives), cracked: self.cracked, sides: std::mem::take(&mut self.sides), beams: std::mem::take(&mut self.beams), looks: std::mem::take(&mut self.looks), beamed: self.beamed, most: self.most, fields: std::mem::take(&mut self.fields), walks: self.walks, built: self.built, ..Default::default() }; self.opens(f); }
-        let other: Vec<Area> = self.looks.iter().map(|(r, l)| (*r, Some(l))).chain(self.was_looks.keys().map(|r| (*r, self.looks.get(r)))).filter(|(r, l)| self.was_looks.get(r) != *l).map(|(r, _)| (ROOM, r)).collect();
+        let mut other: Vec<Area> = self.looks.iter().map(|(r, l)| (*r, Some(l))).chain(self.was_looks.keys().map(|r| (*r, self.looks.get(r)))).filter(|(r, l)| self.was_looks.get(r) != *l).map(|(r, _)| (ROOM, r)).collect();
         self.was_looks.clone_from(&self.looks);
         let fingerprint = BuildHasherDefault::<DefaultHasher>::default();
-        let cuts: BTreeMap<_, _> = f.paving_cuts().map(|(i, roof, g)| ((roof, i), fingerprint.hash_one(g))).collect();
+        let support_cuts: BTreeMap<_, _> = f.support_cuts().collect();
+        let cuts: BTreeMap<_, _> = f.paving_cuts().map(|(i, roof, g)| ((roof as u8, i), fingerprint.hash_one(g)))
+            .chain(support_cuts.iter().map(|(&i, &g)| ((2, i), fingerprint.hash_one(g)))).collect();
         let chipped: HashSet<_> = cuts.keys().chain(self.was_cuts.keys()).filter(|k| cuts.get(k) != self.was_cuts.get(k)).copied().collect();
         self.was_cuts = cuts;
+        if chipped.iter().any(|&(face, _)| face == 2) {
+            other.extend(self.beams.iter().filter(|b| b.spars.iter().any(|s| !s.gone)).map(|b| (ROOM, b.room)));
+            other.sort_unstable();
+            other.dedup();
+        }
         if now == self.was && other.is_empty() && chipped.is_empty() && self.changed_walls.is_empty() { return; }
         self.kept = if !f.is_land() && (0..now.len()).any(|i| f.wild(i as i32 % f.w, i as i32 / f.w)) { KEPT } else { 0 };
         for i in (0..now.len()).filter(|i| self.was.get(*i).is_some_and(|w| *w != now[*i])) { let (x, y) = (i as i32 % f.w, i as i32 / f.w); if f.is_land() { self.fields.moved(x, y); } else { self.fields.stirs(x, y); } }
@@ -337,8 +344,8 @@ impl Pages {
         if self.full && can_compact { return self.arrange(f, true, compact + 1); }
         for (a, t) in areas.iter().filter(|a| a.0.0 >= WALLS) { self.stand(f, *a, t); }
         let done: HashSet<Area> = areas.iter().map(|a| a.0).collect();
-        for (a, t) in areas { if a.0 < WALLS { self.held(f, a, &t); } self.tiles.insert(a, t); }
-        for a in other.into_iter().filter(|a| !done.contains(a)) { if let Some(t) = self.tiles.get(&a).cloned() { self.held(f, a, &t); } }
+        for (a, t) in areas { if a.0 < WALLS { self.held(f, a, &t, &support_cuts); } self.tiles.insert(a, t); }
+        for a in other.into_iter().filter(|a| !done.contains(a)) { if let Some(t) = self.tiles.get(&a).cloned() { self.held(f, a, &t, &support_cuts); } }
         // The tall page can give roof or floor space back to walls and timber.
         // On the small page keep the paving resolution chosen for its own space.
         if self.full && can_compact && self.most() > MOST { return self.arrange(f, true, compact + 1); }
@@ -346,7 +353,7 @@ impl Pages {
         for (&area, tiles) in self.tiles.iter().filter(|(a, _)| a.0 < WALLS) { for roof in [false, true] {
             let a = (roof, area);
             if !self.blocks.contains_key(&a) || self.todo.contains(&a) { continue; }
-            if !tiles.iter().any(|p| chipped.contains(&(roof, id(*p)))) { continue; }
+            if !tiles.iter().any(|p| chipped.contains(&(roof as u8, id(*p)))) { continue; }
             if self.now.as_ref().is_some_and(|l| (l.roof, l.area) == a) { self.now = None; }
             self.todo.push(a);
         } }
@@ -398,7 +405,7 @@ impl Pages {
         self.todo.push((false, area));
     }
     /// What hangs under the roof of an area. What is still there keeps its place.
-    fn held(&mut self, f: &Floor, area: Area, tiles: &[(i32, i32)]) {
+    fn held(&mut self, f: &Floor, area: Area, tiles: &[(i32, i32)], support_cuts: &BTreeMap<usize, &[[i32; 3]]>) {
         let old: Vec<Hangs> = self.hangs.extract_if(.., |h| h.area == area).collect();
         let Some(lay) = tiles.iter().find_map(|t| f.laid(t.0, t.1, true)) else { return };
         let fresh = if lay.look() == Biome::Timber { TREES } else { 0 };
@@ -407,7 +414,10 @@ impl Pages {
         let mut ribs: BTreeMap<(u8, i32, i32, i32), Vec<(i32, i32)>> = BTreeMap::new();
         let mut all: Vec<Hangs> = vec![];
         let known = (area.0 == ROOM).then(|| self.beams.iter().find(|b| b.room == area.1 && !b.spars.is_empty())).flatten();
-        if let Some(b) = known { for s in &b.spars { crate::joists::pieces(s, area, |id| 1 + id % TREES + fresh, &mut all); } }
+        if let Some(b) = known { for s in &b.spars {
+            let recorded = crate::joists::recorded_cut(s, f.w, support_cuts);
+            crate::joists::pieces(s, area, |id| 1 + id % TREES + fresh, recorded, &mut all);
+        } }
         for (x, y) in tiles.iter().filter(|t| self.of.contains_key(&(true, t.0, t.1))) { for b in lay.beds(*x, *y) {
             if !b.beam || known.is_some() && b.cut != Cut::Boss || !seen.insert((b.from, b.to)) { continue; }
             match b.cut {

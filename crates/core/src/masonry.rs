@@ -414,7 +414,7 @@ impl Walls {
     fn paving_key(tile: usize, roof: bool) -> u32 { tile as u32 | if roof { PAVING_ROOF } else { PAVING_FLOOR } }
     pub(crate) fn has_paving_cuts(&self) -> bool { self.removed.last_key_value().is_some_and(|(&k, _)| k >= PAVING_FLOOR) }
     pub(crate) fn paving_cut_at(&self, tile: usize) -> bool {
-        self.has_paving_cuts() && (!self.paving_cut(tile, false).is_empty() || !self.paving_cut(tile, true).is_empty() || !self.roof_top_cut(tile).is_empty() || !self.detached_support(tile).is_empty())
+        self.has_paving_cuts() && (!self.paving_cut(tile, false).is_empty() || !self.paving_cut(tile, true).is_empty() || !self.roof_top_cut(tile).is_empty() || !self.support_cut(tile).is_empty())
     }
     pub(crate) fn paving_cut(&self, tile: usize, roof: bool) -> &[[i32; 3]] {
         self.removed.get(&Self::paving_key(tile, roof)).map_or(&[], Vec::as_slice)
@@ -422,13 +422,13 @@ impl Walls {
     pub(crate) fn paving_cuts(&self) -> impl Iterator<Item = (usize, bool, &[[i32; 3]])> {
         self.removed.range(PAVING_FLOOR..DETACHED_SUPPORT).filter(|(_, c)| !c.is_empty()).map(|(&k, c)| ((k & CUT_TILE) as usize, k >= PAVING_ROOF, c.as_slice()))
     }
-    pub(crate) fn detached_support(&self, tile: usize) -> &[[i32; 3]] {
+    pub(crate) fn support_cut(&self, tile: usize) -> &[[i32; 3]] {
         self.removed.get(&(DETACHED_SUPPORT | tile as u32)).map_or(&[], Vec::as_slice)
     }
-    pub(crate) fn detached_support_cuts(&self) -> impl Iterator<Item = (usize, &[[i32; 3]])> {
+    pub(crate) fn support_cuts(&self) -> impl Iterator<Item = (usize, &[[i32; 3]])> {
         self.removed.range(DETACHED_SUPPORT..ROOF_TOP).map(|(&key, cuts)| ((key & SUPPORT_TILE) as usize, cuts.as_slice()))
     }
-    pub(crate) fn support_detached(&mut self, tile: usize, grains: &[[i32; 3]]) {
+    pub(crate) fn support_remove(&mut self, tile: usize, grains: &[[i32; 3]]) {
         let masks = self.removed.entry(DETACHED_SUPPORT | tile as u32).or_default();
         for &[x, y, z] in grains {
             let bit = 1 << (-z - 1);

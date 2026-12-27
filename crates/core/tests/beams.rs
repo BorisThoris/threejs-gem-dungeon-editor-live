@@ -273,7 +273,7 @@ fn detached_timber_and_ribs_keep_their_grains_as_falling_material() {
         assert!(w.building.beams[0].spars[k].gone);
 
         let removed = |f: &Floor| {
-            f.detached_support_cuts().flat_map(|(tile, cols)| {
+            f.support_cuts().flat_map(|(tile, cols)| {
                 let roof = f.roof_was(tile);
                 cols.iter().flat_map(move |&[u, v, mask]| {
                     (0..6).filter(move |&bit| mask & (1 << bit) != 0).map(move |bit| [
@@ -307,4 +307,73 @@ fn detached_timber_and_ribs_keep_their_grains_as_falling_material() {
         assert!(tracks.iter().any(|&(i, at)| restored.lost.iter().any(|b| b.id == i && b.at.2 < at.2)),
             "a released fragment continues falling after resume");
     }
+}
+
+#[test]
+fn a_strike_notches_the_occupied_underside_before_the_span_fails() {
+    use gem_matter::{Figure, GRAIN};
+
+    let (mut w, r, k) = under(Way::Joists);
+    let s = Beams::of(&w.floor, r).spars[k].clone();
+    let (x, y) = mid(&s);
+    let before = w.floor.clone();
+    assert!(w.beam_worn(x, y, 0.2));
+    let cut = &w.building.beams[0].spars[k];
+    assert!(cut.left < 1. && !cut.gone);
+    let mut missing = 0;
+    let mut retained_above = false;
+    for (i, cuts) in w.floor.support_cuts() {
+        let roof = w.floor.roof_was(i);
+        for &[u, v, mask] in cuts {
+            missing += mask.count_ones() as usize;
+            let (x, y) = ((u as f32 + 0.5) * GRAIN, (v as f32 + 0.5) * GRAIN);
+            for z in 0..s.thick {
+                let p = [x, y, roof - (z as f32 + 0.5) * GRAIN];
+                assert_eq!(before.stands_at(p).unwrap().0.of, Stuff::Wood);
+                if mask & (1 << z) != 0 { assert!(w.floor.stands_at(p).is_none()); }
+                else { retained_above |= w.floor.stands_at(p).is_some(); }
+            }
+        }
+    }
+    assert!(retained_above && missing > 0);
+    assert_eq!(w.lost.iter().filter(|l| l.figure == Figure::RoofTile).flat_map(|l| &l.body.skin)
+        .filter(|g| g.held && g.stuff == Stuff::Wood).count(), missing);
+    let saved = World::resume(&w.save_exact()).unwrap();
+    assert!(saved.floor.support_cuts().eq(w.floor.support_cuts()));
+    assert_eq!(saved.building.beams, w.building.beams);
+}
+
+#[test]
+fn fire_consumes_fibres_and_makes_ash_only_where_it_can_reach() {
+    let (mut low, room, k) = under(Way::Joists);
+    let s = Beams::of(&low.floor, room).spars[k].clone();
+    let (x, y) = mid(&s);
+    let mut high = low.clone();
+    for (i, &r) in low.floor.room_at.iter().enumerate() {
+        if r == room as i16 {
+            low.floor.ceil[i] = low.floor.ground[i] + 2.;
+            high.floor.ceil[i] = high.floor.ground[i] + 4.;
+        }
+    }
+    for w in [&mut low, &mut high] { w.lab_light(x, y); }
+    for _ in 0..240 {
+        for w in [&mut low, &mut high] {
+            w.player.lives = 9;
+            w.step(&Input::default());
+        }
+        if low.floor.support_cuts().next().is_some() { break; }
+    }
+    assert!(high.floor.support_cuts().next().is_none());
+    assert!(low.floor.support_cuts().next().is_some());
+    let ash = |w: &World| {
+        (0..w.floor.tiles.len()).map(|i| w.air_of(Stuff::Ash, (i as i32 % w.floor.w) as f32 + 0.5,
+            (i as i32 / w.floor.w) as f32 + 0.5)).sum::<f32>()
+    };
+    assert!(ash(&low) > ash(&high));
+    let spans: Vec<_> = low.building.beams.iter().filter(|b| b.room == room).flat_map(|b| &b.spars)
+        .filter(|s| s.burnt > 0.).collect();
+    assert!(spans.iter().any(|s| s.left < 1. && !s.gone), "a reached span weakens before failure: {spans:?}");
+    let saved = World::resume(&low.save_exact()).unwrap();
+    assert!(saved.floor.support_cuts().eq(low.floor.support_cuts()));
+    assert_eq!(ash(&saved), ash(&low));
 }

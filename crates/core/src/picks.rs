@@ -140,7 +140,7 @@ impl World {
         }
         if self.digs() > 0. { self.point_wears(of); }
         self.struck_stuff(of, tx, ty, h - 0.05, damage);
-        self.rain(tx, ty, 0.2, h - 0.05, CRUMBS);
+        if beam.is_none() { self.rain(tx, ty, 0.2, h - 0.05, CRUMBS); }
         true
     }
     /// Loose matter, the lining, or a flag takes the blow before whatever lies below it.

@@ -462,7 +462,7 @@ impl Level {
         self.slabs.clear();
         self.lids.clear();
         let roof_top_cuts: std::collections::BTreeMap<_, _> = f.roof_top_cuts().collect();
-        let detached: std::collections::BTreeMap<_, _> = f.detached_support_cuts().collect();
+        let detached: std::collections::BTreeMap<_, _> = f.support_cuts().collect();
         // A bitten wall is drawn from the remaining blocks on both sides of the world.
         for w in f.walls.of.iter().filter(|w| crate::masonry::bitten(f, w.x, w.y).is_some()) {
             let first = self.slabs.len();
@@ -1206,7 +1206,7 @@ mod tests {
         at[1 - spar.along] = spar.at as f32 * GRAIN;
 
         let mut original = Level::default();
-        crate::joists::pieces(&spar, (crate::pages::ROOM, room), |_| 1, &mut original.pages.hangs);
+        crate::joists::pieces(&spar, (crate::pages::ROOM, room), |_| 1, false, &mut original.pages.hangs);
         // Give the original span a page address so its proxy draws independently of atlas capacity.
         for h in &mut original.pages.hangs { h.wood = Some(0); }
         original.beams(&world.floor, &Default::default(), &Default::default());
@@ -1214,10 +1214,10 @@ mod tests {
             && (s.pos[0]..s.pos[0] + s.size[0]).contains(&x) && (s.pos[1]..s.pos[1] + s.size[1]).contains(&y);
         assert!(world.beam_worn(at[0], at[1], 1.4));
         let restored = World::resume(&world.save_exact()).expect("the detached span survives an exact save");
-        assert!(world.floor.detached_support_cuts().eq(restored.floor.detached_support_cuts()));
+        assert!(world.floor.support_cuts().eq(restored.floor.support_cuts()));
 
         let f = &restored.floor;
-        let removed: Vec<_> = f.detached_support_cuts().flat_map(|(i, cuts)| {
+        let removed: Vec<_> = f.support_cuts().flat_map(|(i, cuts)| {
             let roof = f.roof_was(i);
             cuts.iter().flat_map(move |&[u, v, mask]| (0..6).filter(move |bit| mask & (1 << bit) != 0).map(move |bit| {
                 [(u as f32 + 0.5) * GRAIN, (v as f32 + 0.5) * GRAIN, roof - (bit + 1) as f32 * GRAIN]
@@ -1230,7 +1230,7 @@ mod tests {
             level.build(floor);
             // Exercise the same stale span that drew these faces before the fracture.
             level.pages.hangs.clone_from(&original.pages.hangs);
-            level.beams(floor, &floor.roof_top_cuts().collect(), &floor.detached_support_cuts().collect());
+            level.beams(floor, &floor.roof_top_cuts().collect(), &floor.support_cuts().collect());
             assert!(!level.slabs.iter().any(|s| removed.iter().any(|&p| covers(s, p))),
                 "the saved floor does not redraw the old bearer, even with its former hang proxy");
         }

@@ -148,7 +148,7 @@ impl Paved {
                 }
                 if roof {
                     if self.from[2] < 0 {
-                        for &[u, v, mask] in f.walls.detached_support(tile) {
+                        for &[u, v, mask] in f.walls.support_cut(tile) {
                             for bit in 0..crate::masonry::SUPPORT_DEPTH {
                                 if mask & (1 << bit) != 0 { bond::cut_box(&mut boxes, ([u, v, -bit - 1], [u + 1, v + 1, -bit])); }
                             }
@@ -174,7 +174,7 @@ impl<'a> Paver<'a> {
         let f = self.f;
         if !f.inside(x, y) || !f.tiles[(y * f.w + x) as usize].open() { return vec![]; }
         let i = (y * f.w + x) as usize;
-        let bearers = roof && (self.bearers || !f.walls.detached_support(i).is_empty());
+        let bearers = roof && (self.bearers || !f.walls.support_cut(i).is_empty());
         let bare = roof && f.roof_bare(i);
         if roof && (bare && !bearers || f.is_land() && f.roof_was(i) >= crate::land::SKY) { return vec![]; }
         // The surface flight is laid stone by stone at each tread's physical height.
@@ -213,7 +213,7 @@ impl<'a> Paver<'a> {
         let i = (y * self.f.w + x) as usize;
         let mut all = vec![];
         if (p[2] - self.f.ground[i]).abs() < NEAR { all = self.tile(x, y, false); }
-        let roof = if self.f.walls.detached_support(i).is_empty() { self.f.ceil[i] } else { self.f.roof_was(i) };
+        let roof = if self.f.walls.support_cut(i).is_empty() { self.f.ceil[i] } else { self.f.roof_was(i) };
         let roof_near = (p[2] - roof).abs() < NEAR;
         let over = self.f.is_land() && self.f.soil.get(i) == Some(&crate::land::Soil::Built) && p[2] >= roof;
         let near = if over { p[2] < self.f.over[i] } else { roof_near };
@@ -242,8 +242,8 @@ impl Floor {
     pub fn roof_pieces(&self, x: i32, y: i32) -> Vec<Piece> {
         Paver::new(self).tile(x, y, true).iter().flat_map(|b| b.pieces(self)).collect()
     }
-    /// Current grains assigned to this span that its remaining wall stubs cannot hold.
-    pub(crate) fn released_spar_grains(&self, x: i32, y: i32, s: &crate::beams::Spar) -> Vec<[i32; 3]> {
+    /// The present grains assigned to this span, with their heights relative to its ceiling.
+    pub(crate) fn spar_grains(&self, x: i32, y: i32, s: &crate::beams::Spar) -> Vec<[i32; 3]> {
         use crate::masonry::SUPPORT_DEPTH;
         let mut paver = Paver::new(self);
         paver.bearers = true;
@@ -252,16 +252,15 @@ impl Floor {
         pieces.sort_by_key(|p| (p.from[2], p.id));
         let tile = (y * self.w + x) as usize;
         let top = self.walls.roof_top_cut(tile);
-        let gone = self.walls.detached_support(tile);
+        let gone = self.walls.support_cut(tile);
         let mut released = vec![];
-        let stubs = [s.split(0), s.split(1)];
         for u in x * TILE..(x + 1) * TILE { for v in y * TILE..(y + 1) * TILE {
             let from = (-s.thick).larger(-SUPPORT_DEPTH);
             let to = Self::roof_top_limit(top, u, v).smaller(0);
             let mask = Self::paving_depth(gone, u, v);
             for z in from..to {
                 let p = [u, v, z];
-                if mask & (1 << (-z - 1)) == 0 && !s.stub_holds(p, stubs)
+                if mask & (1 << (-z - 1)) == 0
                     && pieces.iter().find(|b| b.holds_grain(p)).is_some_and(|b| b.belongs_to(s))
                 { released.push(p); }
             }
@@ -287,7 +286,7 @@ impl Floor {
         let tile = (y * self.w + x) as usize;
         let cuts = self.walls.paving_cut(tile, true);
         let top = self.walls.roof_top_cut(tile);
-        let gone = self.walls.detached_support(tile);
+        let gone = self.walls.support_cut(tile);
         let mut grains = vec![None; ((high - low) * TILE * TILE) as usize];
         for p in pieces {
             for v in b.larger(p.from[1])..(b + TILE).smaller(p.to[1]) {
@@ -539,7 +538,7 @@ impl Floor {
             }
             q
         };
-        let detached = self.inside(x, y) && !self.walls.detached_support((y * self.w + x) as usize).is_empty();
+        let detached = self.inside(x, y) && !self.walls.support_cut((y * self.w + x) as usize).is_empty();
         let mut laid = None;
         for b in &near {
             let q = if detached && b.id.layer() == OVER && b.from[2] < 0 {
