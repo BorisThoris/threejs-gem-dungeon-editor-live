@@ -528,9 +528,13 @@ impl Hands {
         let bow = weapon == Weapon::Bow;
         let crossbow = weapon == Weapon::Crossbow;
         if !bow || away || p.act == Act::Hurt || p.arms.draw > 0. { self.bow_loosed = None; }
-        let release = self.bow_loosed.and_then(|(at, draw)| {
-            let age = (time - at) / 0.38;
-            (0. ..1.).contains(&age).then_some((draw, age))
+        let (release, nocking) = self.bow_loosed.map_or((None, None), |(at, draw)| {
+            let age = (time - at).max(0.);
+            let recovery = (p.ready_at - at).clamp(0.28, 0.65);
+            let loose = if p.arms.arrows > 0 { recovery * 0.46 } else { 0.38 };
+            if age < loose { (Some((draw, age / loose)), None) }
+            else if p.arms.arrows > 0 && age < recovery { (None, Some((age - loose) / (recovery - loose))) }
+            else { (None, None) }
         });
 
         let (guard, jolt, side) = deflected.map_or((0., 0., 0.), |(_, _, at, side)| {
@@ -543,7 +547,7 @@ impl Hands {
         { self.lever = time + arms::LEVER; }
         let (act, u) = if bow {
             // With a shaft on the string, follow the pull. A let-down is slower than a loose.
-            if release.is_some() { self.draw = 0.; }
+            if release.is_some() || nocking.is_some() { self.draw = 0.; }
             else if p.arms.draw > 0. && !away { self.draw = p.arms.draw; }
             else { self.draw = (self.draw - dt * 5.).max(0.); }
             (Do::Cast, self.draw)
@@ -641,6 +645,7 @@ impl Hands {
         }
         let shaped = made.is_some() || matches!(weapon, Weapon::Greatsword | Weapon::Maul);
         let mut string = None;
+        let mut carried = None;
         if present && !planted && !stowed {
             if guard > 0. && events.iter().any(|e| e.parry() == Some((w.seated(), draw_hand, weapon))) {
                 self.parry_contact = parry::contact(f, weapon, u, shift, cam, left, side, made);
@@ -651,16 +656,22 @@ impl Hands {
             let b = self.arm(f, Some(weapon), p, bled);
             if bow || shaped || bend.is_some() || long_grip {
                 let mut parts = std::mem::take(&mut out.spare[0]);
+                let mut fingers = 0.;
                 if let Some((draw, age)) = release { gem_matter::hands::bow_release(draw, age, &mut parts); }
+                else if let Some(phase) = nocking { (carried, fingers) = gem_matter::hands::bow_nocking(phase, &mut parts); }
                 else if gun && made.is_some() {
                     gem_matter::hands::shaped_gun(f, act, u, gem_core::make::proportions(weapon, made), &mut parts);
                 } else { pose(f, act, u, &mut parts); }
+                let before = carried.and_then(|_| crate::weapon_mesh::bow_nock(&parts));
                 if shaped { shape(&mut parts, weapon, made, act, u, true); }
                 if bow { string = crate::weapon_mesh::bow_nock(&parts); }
+                if let (Some(shaft), Some(from), Some(to)) = (&mut carried, before, string) { shaft.at = shaft.at + to - from; }
                 if let Some((root, lean)) = bend { bend_point(&mut parts, root, lean); }
                 if long_grip { strap::release_grip(f, &mut parts, open, draw_shift); }
                 if crossbow { out.held_crossbow_on(b, &parts, shift, cam, left, open, (act, u), (glow, hot)); }
-                else { out.held_gripping_on(f, f, b, &parts, shift, cam, glow, hot, left, open); }
+                else if nocking.is_some() {
+                    out.held_bow_nocking_on(b, &parts, shift, cam, left, (fingers, carried.map(|p| p.at)), (glow, hot));
+                } else { out.held_gripping_on(f, f, b, &parts, shift, cam, glow, hot, left, open); }
                 out.spare[0] = parts;
             } else { out.held_on(f, b, act, u, shift, cam, glow, hot, left); }
             if gun && let Some((of, by, at)) = self.fired && (of, by) == (weapon, draw_hand)
@@ -688,13 +699,22 @@ impl Hands {
             }
             out.spare[0] = parts;
         }
-        if present && !stowed && release.is_none() && let Some((figure, mut pose)) = shaft_at(p, weapon, act, u) {
-            if let Some(at) = string { pose.at = at; }
+        let arrow = if nocking.is_some() {
+            carried.map(|pose| (Figure::Arrow.look(p.arms.head.min(8) as usize), pose))
+        } else {
+            shaft_at(p, weapon, act, u).map(|(figure, mut pose)| {
+                if let Some(at) = string { pose.at = at; }
+                (figure, pose)
+            })
+        };
+        if present && !stowed && release.is_none() && let Some((figure, pose)) = arrow {
             let mut parts = std::mem::take(&mut out.spare[0]);
             shaft(figure, pose.at, pose.turn, &mut parts);
             out.held_as_on(f, figure, self.arm(figure, None, p, 0), &parts, shift, cam, 0., 0., left);
-            self.ready_shaft = Some(crate::scene::ReadyShaft { seat: w.seated(), figure,
-                pose: Grains::held_part(f, pose, shift, cam, left) });
+            if nocking.is_none() {
+                self.ready_shaft = Some(crate::scene::ReadyShaft { seat: w.seated(), figure,
+                    pose: Grains::held_part(f, pose, shift, cam, left) });
+            }
             out.spare[0] = parts;
         }
         let off_hand = hand.other();

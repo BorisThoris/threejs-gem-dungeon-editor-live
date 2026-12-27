@@ -501,6 +501,36 @@ mod tests {
     }
 
     #[test]
+    fn the_next_arrow_travels_with_the_draw_hand_to_the_string() {
+        let f = Figure::ArmBow;
+        let mut parts = vec![];
+        let [Some((support, _)), Some((palm, _))] = hands::limb_anchors(f) else { panic!("the bow has two grips"); };
+        pose(f, Act::Idle, 0., &mut parts);
+        let steady = parts[support];
+        let string = super::super::bow_nock(&parts).unwrap();
+        let palm_at = parts[palm];
+        let (empty, open) = hands::bow_nocking(0.20, &mut parts);
+        assert!(empty.is_none() && open > 0.9, "open fingers reach for the shaft");
+        let raised = super::super::bow_nock(&parts).unwrap();
+        assert!((parts[palm].at - raised - (palm_at.at - string)).len() > 0.3, "the hand leaves the string");
+        let mut distance = f32::INFINITY;
+        for phase in [0.42, 0.60, 0.85, 1.] {
+            let (shaft, open) = hands::bow_nocking(phase, &mut parts);
+            let shaft = shaft.expect("the hand carries the shaft after the pickup");
+            let fingers = parts[palm].put(hands::STRING_HOOK - V(-0.012, 0.055, 0.));
+            assert!((shaft.at - fingers).len() < 0.006 && open == 0., "the shaft stays with the closed fingers at {phase}");
+            let raised = super::super::bow_nock(&parts).unwrap();
+            assert!((parts[support].at - raised - (steady.at - string)).len() < 0.001);
+            let left = (shaft.at - raised).len();
+            assert!(left < distance, "the shaft moves toward the string");
+            distance = left;
+        }
+        assert!(distance < 0.006, "the shaft finishes on the string");
+        assert_eq!(parts[support], steady);
+        assert_eq!(super::super::bow_nock(&parts), Some(string));
+    }
+
+    #[test]
     fn the_hook_and_pinch_put_finger_pads_on_both_sides_of_their_contact() {
         for (hold, side) in [(Hold::Nock, 1), (Hold::CrossbowHook, 0)] {
             let V(x, y, z) = hands::STRING_HOOK;

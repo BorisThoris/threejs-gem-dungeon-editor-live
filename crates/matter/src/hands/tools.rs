@@ -112,7 +112,7 @@ pub(super) fn bow_in_hand(m: &mut Model, act: Act, t: f32) {
     if act == Act::Attack { released(m, 1., t); }
     else {
         let draw = if act == Act::Cast { t } else { 0. };
-        bow_hands(m, draw, draw, 0.);
+        bow_hands(m, draw, draw, 0., (V::default(), V::default()));
     }
 }
 
@@ -121,7 +121,7 @@ fn released(m: &mut Model, draw: f32, t: f32) {
     let tense = draw * (1. - smooth(0., 0.13, t));
     let fingers = draw * (1. - smooth(0.20, 0.75, t));
     let recoil = draw * smooth(0., 0.19, t) * (1. - smooth(0.30, 0.95, t));
-    bow_hands(m, fingers, tense, recoil);
+    bow_hands(m, fingers, tense, recoil, (V::default(), V::default()));
 }
 
 /// The parts of the bow and both arms after the arrow has left the string.
@@ -132,13 +132,35 @@ pub fn bow_release(draw: f32, t: f32, out: &mut Vec<crate::Part>) {
     }, out);
 }
 
-fn bow_hands(m: &mut Model, fingers: f32, draw: f32, recoil: f32) {
+/// Take the next shaft from below the eye and carry its nock back to the string.
+pub fn bow_nocking(t: f32, out: &mut Vec<crate::Part>) -> (Option<crate::Part>, f32) {
+    let pick = 0.42;
+    let there = smooth(0., pick, t);
+    let home = smooth(pick, 1., t);
+    let reach = v(-0.40, 0.44, -0.48) * (there - home)
+        + v(0.11, 0.10, 0.26) * (4. * home * (1. - home));
+    let up = v(0.06, 0.07, 0.39) * smooth(0., 0.39, t) * (1. - smooth(0.68, 1., t));
+    let f = ArmBow;
+    crate::grain::pose_by(crate::made(f), crate::scale(f), |m| {
+        m.within(place(f), R::ID, |m| bow_hands(m, 0., 0., 0., (reach, up)));
+    }, out);
+    let (at, turn) = nocked(Act::Idle, 0.);
+    let shaft = (t >= pick).then(|| crate::Part {
+        at: at + (reach + up) * crate::scale(f),
+        turn: turn.then(pitch(0.75 * (1. - home))),
+    });
+    let open = if t < pick { smooth(0., 0.20, t) * (1. - smooth(0.27, pick, t)) } else { 0. };
+    (shaft, open)
+}
+
+fn bow_hands(m: &mut Model, fingers: f32, draw: f32, recoil: f32, (reach, up): (V, V)) {
     let (at, turn) = archery(fingers);
+    let at = at + up;
     m.on(Zone::Held).within(at, turn, |m| bow(m, draw));
     m.within(at, turn, |m| fist(m, -1., 0.038, false));
     forearm(m, at + turn.go(v(-0.105, -0.080, -0.028)), v(0.88, -0.66, -0.90));
     let hold = aim(v(0.06, -0.35 + recoil * 0.2, 0.93), v(0.8, -0.15, 0.1));
-    let right = at + turn.go(nock(fingers)) - hold.go(STRING_HOOK) + v(-0.09, 0.26, 0.07) * recoil;
+    let right = at + turn.go(nock(fingers)) - hold.go(STRING_HOOK) + v(-0.09, 0.26, 0.07) * recoil + reach;
     m.within(right, hold, |m| fist(m, 1., 0.01, false));
     forearm(m, right + hold.go(v(-0.105, 0.05, -0.028)), v(0.38, 0.55, -0.73));
 }

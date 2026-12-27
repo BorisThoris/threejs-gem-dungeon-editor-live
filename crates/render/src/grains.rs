@@ -396,8 +396,16 @@ impl Grains {
 
     pub(crate) fn held_torch_arm(&mut self, body: &Body, one: &[Part], shift: V, cam: &crate::camera::Camera, left: bool) {
         let f = Figure::ArmSword;
-        self.held_hand_meshes(f, one, shift, cam, left, [0.; 2], (0., 0.), Some(grip::Hold::Torch));
+        self.held_hand_meshes(f, one, shift, cam, left, [0.; 2], (0., 0.), Some(grip::Hold::Torch), None);
         self.held_mesh(f, f, body, one, shift, cam, 0., 0., left, 0);
+    }
+
+    pub(crate) fn held_bow_nocking_on(&mut self, body: &Body, one: &[Part], shift: V, cam: &crate::camera::Camera, left: bool,
+        (open, shaft): (f32, Option<V>), (glow, hot): (f32, f32))
+    {
+        let f = Figure::ArmBow;
+        self.held_hand_meshes(f, one, shift, cam, left, [0., open], (0., 0.), None, shaft);
+        self.held_mesh(f, f, body, one, shift, cam, glow, hot, left, 0);
     }
 
     pub(crate) fn held_crossbow_on(&mut self, body: &Body, one: &[Part], shift: V, cam: &crate::camera::Camera, left: bool,
@@ -405,20 +413,20 @@ impl Grains {
     {
         let f = Figure::ArmCrossbow;
         let fingers = gem_matter::hands::crossbow_fingers(act, phase);
-        self.held_hand_meshes(f, one, shift, cam, left, [open, 0.], fingers, None);
+        self.held_hand_meshes(f, one, shift, cam, left, [open, 0.], fingers, None, None);
         self.held_mesh(f, f, body, one, shift, cam, glow, hot, left, 0);
     }
 
     pub(crate) fn held_grip_limbs_open(&mut self, f: Figure, one: &[Part], shift: V, cam: &crate::camera::Camera, left: bool, open: [f32; 2]) {
-        self.held_hand_meshes(f, one, shift, cam, left, open, (0., 0.), None);
+        self.held_hand_meshes(f, one, shift, cam, left, open, (0., 0.), None, None);
     }
 
-    fn held_hand_meshes(&mut self, f: Figure, one: &[Part], shift: V, cam: &crate::camera::Camera, left: bool, open: [f32; 2], fingers: (f32, f32), fitted: Option<grip::Hold>) {
+    fn held_hand_meshes(&mut self, f: Figure, one: &[Part], shift: V, cam: &crate::camera::Camera, left: bool, open: [f32; 2], fingers: (f32, f32), fitted: Option<grip::Hold>, bow_contact: Option<V>) {
         if let Some(mut eyes) = self.eyes.take() {
             if eyes.frame == self.frame {
                 let grip = if self.lens == Lens::Off { fitted.or_else(|| grip::hold(f)) } else { None };
                 let width = crate::weapon_mesh::grip_width(f, one);
-                let string = if f == Figure::ArmBow { crate::weapon_mesh::bow_nock(one) } else { None };
+                let string = bow_contact.or_else(|| (f == Figure::ArmBow).then(|| crate::weapon_mesh::bow_nock(one)).flatten());
                 let (eye, go) = held_frame(f, cam, left);
                 for (side, points) in gem_matter::hands::limb_anchors(f).into_iter().enumerate() {
                     let Some((palm, cuff)) = points else { continue };

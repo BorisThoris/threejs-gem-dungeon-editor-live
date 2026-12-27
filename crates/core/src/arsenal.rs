@@ -253,7 +253,10 @@ impl World {
                 p.gear.loads_until = self.time;
                 i.kick = false;
             } else if ready && !cancel && !p.arms.queued {
-                if pulling {
+                if pulling && p.arms.arrows == 0 {
+                    (p.arms.draw, p.arms.queued) = (0., true);
+                    self.say("No shafts. Cut more or take one up.");
+                } else if pulling {
                     p.arms.draw = (p.arms.draw + DT / (DRAW * p.handling().windup)).smaller(1.);
                     p.gear.loads_until = self.time + BUSY;
                 } else if p.arms.draw > 0. { i.attack = true; }
