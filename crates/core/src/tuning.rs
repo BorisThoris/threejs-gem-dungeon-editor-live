@@ -4285,6 +4285,9 @@ pub mod crowd {
     /// Probe spacing for a moving part, bounded so a crowded room cannot make it arbitrarily expensive.
     pub const TURN_STEP: f32 = gem_matter::GRAIN / 4.;
     pub const TURN_PROBES: usize = 12;
+    /// Budget for proving clearance of a fitted turn between its accepted endpoints.
+    pub const REFIT_DEPTH: usize = 12;
+    pub const REFIT_PROBES: usize = 64;
     pub const TURN_REFINE: usize = 4;
     /// Persistent pressure keeps distinct contact planes and shares a bounded correction over a few passes.
     pub const PRESS_FACES: usize = 3;

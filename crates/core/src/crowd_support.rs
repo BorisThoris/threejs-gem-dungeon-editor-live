@@ -47,6 +47,13 @@ impl Volume {
     }
 }
 
+impl Standing {
+    /// Whether this fitted body will meet a face of the other within the gravity pass's settling sweep.
+    pub(super) fn settles_on(&self, lower: &Self, lift: f32, reach: f32) -> bool {
+        self.parts.iter().flatten().any(|a| lower.parts.iter().flatten().any(|b| a.bears(b, lift, lift + reach).is_some()))
+    }
+}
+
 impl World {
     pub(crate) fn crowd_support(&self, mobs: &[Mob], i: usize, lift: f32, down: f32, unborne: &[bool]) -> Option<(Bearing, Meeting)> {
         let a = &mobs[i];

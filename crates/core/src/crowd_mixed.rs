@@ -1,10 +1,10 @@
 //! A loaded joint can press against a body that still stands on its feet.
 
 use super::{Posed, Step, can_bear_pressure, nearby, pressure_anchors, takes_room, turn_overlap, turn_reach};
-use super::super::Standing;
+use super::super::{Standing, refit::{crossing_paths, refit_paths}};
 use crate::state::{Mob, World};
 use crate::tumble::LimbStop;
-use crate::tuning::{DT, crowd::{CHAIN_PASSES, PRESS_FACES, SEAM, TURN_NEAR}};
+use crate::tuning::{DT, crowd::{CHAIN_PASSES, PRESS_FACES, SEAM, TURN_NEAR}, falls::{FALLS, SETTLES}};
 use crate::wall_pose::Room;
 use gem_matter::same::{Alike, Same};
 use gem_matter::{Part, V, plan};
@@ -83,14 +83,26 @@ impl World {
         let stop = LimbStop { part, at, into: n, flow };
         let solved = rig.limp.as_mut().unwrap().presses_upright(f, stop, depth - gave, &before);
         rig.stand(1., pose, spare);
-        let fits = solved && self.room_fits_crowd(rig, p.stand.center, pose);
-        let clears_tail = yielded.is_empty() || {
-            // The final joint bend still has to clear creatures moved farther down the chain.
-            let end = Standing::from_parts(rig, p.stand.center, pose);
-            yielded.iter().all(|next| !presses_further(&p.stand, &end, &next.before, &next.posed.stand, n,
-                |z| self.crowd_clear(rig, &next.body, z)))
+        let fits = solved && self.room_fits_crowd(rig, p.stand.center, pose)
+            && self.refits_room(rig, p, p.stand.center, pose, V::default());
+        let clears = fits && {
+            let mut end = p.stand.clone();
+            end.set_pose(pose);
+            let upper = moved.as_ref().map_or(&q.stand, |next| &next.stand);
+            // The gravity pass owns a body resting on the fitted surface beneath it.
+            let bearing = self.floor.tall && upright.z > rig.z && upright.vz == 0. && !rig.falling() && !rig.flies() && {
+                let ground = self.floor.bears(upright.x, upright.y, upright.z);
+                let reach = (FALLS * DT * DT + SETTLES).smaller(upright.z - ground);
+                upright.z > ground && upper.settles_on(&end, SETTLES, reach)
+            };
+            (bearing || !crossing_paths(&p.stand, &end, &q.stand, upper))
+                && yielded.iter().all(|next| {
+                    !crossing_paths(&p.stand, &end, &next.before, &next.posed.stand)
+                        && !presses_further(&p.stand, &end, &next.before, &next.posed.stand, n,
+                            |z| self.crowd_clear(rig, &next.body, z))
+                })
         };
-        if fits && clears_tail {
+        if clears {
             p.accept(pose);
             if let Some(moved) = moved { q.accept_moved(moved); }
             return true;
@@ -215,6 +227,7 @@ impl World {
                 Some(p) => &p.posed.stand,
                 None => fitted[k].get_or_insert_with(|| Standing::of(self, peer, pose, spare)),
             };
+            if FIT { obstructions.push((peer, k, moved)); }
             let gap = other.center - root;
             let between = |gap: f32, by: f32| gap.clamp(0f32.smaller(by), 0f32.larger(by));
             let near = gap - V(between(gap.0, by.0), between(gap.1, by.1), 0.);
@@ -233,7 +246,6 @@ impl World {
                     }
                 }
             }
-            if FIT { obstructions.push((peer, k, moved)); }
         }
         if !FIT { return (None, path); }
         let accepted = by * fraction;
@@ -242,17 +254,33 @@ impl World {
         self.stops_at_the_shop(m);
         if (m.x, m.y) == at && accepted.dot(dir) > SEAM {
             let moved = Posed::of(self, m, pose, spare);
-            // Fitting near a wall can also turn a part. Check the fitted result as well as the root sweep.
+            // The root sweep used the original pose. A new fit can give a limb a path of its own.
+            let turns = refit_paths(&old.stand, &moved.stand);
             if self.room_fits_crowd(m, moved.stand.center, &moved.parts)
+                && self.refits_room(m, old, moved.stand.center, &moved.parts, travel * fraction)
                 && obstructions.iter().all(|(peer, k, trial)| {
                     let before = trial.map_or_else(|| fitted[*k].as_ref().unwrap(), |p| &p.before);
                     let other = trial.map_or(before, |p| &p.posed.stand);
-                    !presses_further(&old.stand, &moved.stand, before, other, by, |z| self.crowd_clear(m, peer, z))
+                    !(trial.is_none() && turns.iter().any(|path| path.crosses_fixed(other)))
+                        && !presses_further(&old.stand, &moved.stand, before, other, by, |z| self.crowd_clear(m, peer, z))
                 })
             { return (Some(moved), path); }
         }
         (m.x, m.y) = (root.0, root.1);
         (None, path)
+    }
+
+    fn refits_room(&self, m: &Mob, old: &Posed, center: V, pose: &[Part], by: V) -> bool {
+        let f = m.figure();
+        let base = V(0., 0., old.stand.center.2);
+        let rise = V(0., 0., center.2);
+        if old.parts.iter().zip(pose).all(|(a, b)| a.turn == b.turn && (b.at + rise - a.at - base - by).len() <= SEAM) { return true; }
+        let (wide, tall) = plan(f).size;
+        let middle = old.stand.center.lerp(center, 0.5) + V(0., 0., m.h + tall * 0.5);
+        let reach = wide.larger(tall) + m.h + TURN_NEAR + (center - old.stand.center).len();
+        if !Room::may_meet(&self.floor, middle, reach) { return true; }
+        let room = Room::around_with(&self.floor, &self.props, &self.building.leaves, self.time, middle, reach);
+        room.refit_room(f, &m.body, &old.parts, pose, base, rise, by)
     }
 }
 
@@ -267,13 +295,6 @@ fn reaches_shifted_peer(block: Block, before: &Standing, after: &Standing, peer:
     let front = (a1.at - a0.at).dot(n) + a1.width(n) - a0.width(n);
     let back = (b1.at - b0.at).dot(n) + b0.width(n) - b1.width(n);
     back > SEAM && front - back + 2. * SEAM >= block.gap
-}
-
-/// Render interpolation moves the actors together, even though their room trials are staged in order.
-fn crossing_paths(a: &Standing, after_a: &Standing, b: &Standing, after_b: &Standing) -> bool {
-    let relative = (after_a.center - a.center) - (after_b.center - b.center);
-    if relative.dot(relative) <= SEAM * SEAM { return false; }
-    a.parts.iter().flatten().any(|a| b.parts.iter().flatten().any(|b| a.crosses_in_transit(b, relative)))
 }
 
 fn presses_further(was: &Standing, now: &Standing, prior: &Standing, other: &Standing, by: V, clear: impl Fn(f32) -> bool) -> bool {

@@ -49,10 +49,7 @@ impl Posed {
     fn accept(&mut self, pose: &mut Vec<Part>) {
         if self.before_pressure.is_empty() { self.before_pressure.extend_from_slice(&self.stand.parts); }
         self.pressure_bounds = OnceCell::new();
-        let rise = V(0., 0., self.stand.center.2);
-        for (&part, v) in pose.iter().zip(&mut self.stand.parts) {
-            if let Some(body) = v { *body = Volume::new(Part { at: part.at + rise, ..part }, body.local, body.half); }
-        }
+        self.stand.set_pose(pose);
         std::mem::swap(&mut self.parts, pose);
     }
 

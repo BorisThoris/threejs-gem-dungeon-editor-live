@@ -5,6 +5,7 @@ use gem_matter::same::{Alike, Same};
 use gem_matter::{Act, Figure, GRAIN, Part, R, V, Zone, bones::frame, plan, pose, yaw};
 use crate::ether::Body;
 use crate::map::{DOOR_H, DoorKind, Floor, OPAQUE, ROUND, ROUND_R, SOLID};
+use crate::pose_sweep::{PartPath, path_clear};
 use crate::state::{Mob, World};
 use crate::tuning::wall_pose::*;
 
@@ -480,6 +481,44 @@ impl<'a> Room<'a> {
         clear
     }
 
+    /// Certify the world-space path of attached grains after the pose is fitted at its new root.
+    pub(crate) fn refit_room(&self, f: Figure, body: &Body, from: &[Part], to: &[Part], base: V, next_base: V, by: V) -> bool {
+        use crate::tuning::crowd::SEAM;
+
+        let p = plan(f);
+        from.iter().zip(to).zip(clusters(f)).all(|((&a, &b), cells)| {
+            let a = Part { at: a.at + base, ..a };
+            let b = Part { at: b.at + next_base, ..b };
+            // The straight root slide has already swept these unchanged parts.
+            if a.turn == b.turn && (b.at - a.at - by).len() <= SEAM { return true; }
+            let path = PartPath::new(a, b);
+            let middle = path.at(0.5);
+            let scale = path.breadth();
+            cells.iter().all(|cell| {
+                // Three scaled axes bound the sweep even when their blended frame leans.
+                let reach = cell.reach * scale * 3f32.sqrt() + path.point_speed(cell.at) * 0.5;
+                if !self.near_obstacle(middle.put(cell.at), reach) { return true; }
+                path_clear(|t, half| {
+                    let part = path.at(t);
+                    let mut clear = true;
+                    for &i in &cell.slots {
+                        if body.skin.get(i).is_some_and(|g| !g.held) { continue; }
+                        let s = &p.slots[i];
+                        let grain = p.grain * s.big * SKIN;
+                        let at = part.put(s.at);
+                        // The grain's full path in this interval stays inside this ball.
+                        let around = grain * scale + path.point_speed(s.at) * half;
+                        if self.shut(at, (around - SEAM).larger(0.)) {
+                            if self.shut(at, (grain * breadth(&part) - SEAM).larger(0.)) { return Some(false); }
+                            clear = false;
+                        }
+                    }
+                    clear.then_some(true)
+                })
+            })
+        })
+    }
+
     fn stops_pose_where(&self, f: Figure, body: &Body, parts: &[Part], base: V, origin: V, bed: bool) -> bool {
         let p = plan(f);
         parts.iter().zip(clusters(f)).any(|(part, cells)| {
@@ -726,6 +765,52 @@ mod tests {
         assert!(clear > 0. && clear < 1., "the wall stopped the guard at {clear}");
         assert!(!room.stops_pose(f, &guard.body, &pose, base + full * clear, root + full * clear));
         assert!(room.stops_pose(f, &guard.body, &pose, base + full, root + full));
+    }
+
+    #[test]
+    fn a_refitted_limb_cannot_turn_through_a_wall_between_clear_poses() {
+        let mut world = World::lab(5);
+        world.floor.things.clear();
+        world.props.clear();
+        world.floor.ceil.fill(crate::land::SKY);
+        for y in 4..=8 {
+            for x in 7..=11 {
+                let i = world.floor.idx(x as f32 + 0.5, y as f32 + 0.5);
+                world.floor.tiles[i] = crate::map::Tile::Floor;
+            }
+        }
+        let wall = world.floor.idx(10.5, 6.5);
+        world.floor.tiles[wall] = crate::map::Tile::Wall;
+        world.lab_guard(8.7, 6.5, false);
+        let f = world.mobs.last().unwrap().figure();
+        let p = plan(f);
+        let reach = |local: V| local.0.hypotenuse(local.1);
+        // Isolate a held place of the real figure so another limb cannot produce the rejection.
+        let (i, s) = p.slots.iter().enumerate().max_by(|(_, a), (_, b)| reach(a.at).against(&reach(b.at))).unwrap();
+        let arm = reach(s.at);
+        let radius = p.grain * s.big * SKIN;
+        assert!(arm > 4. * radius);
+        let mut body = Body::of(f, false, 0);
+        body.skin[i].held = true;
+        let k = s.part as usize;
+        let facing = -s.at.1.arctangent2(s.at.0);
+        let turn = std::f32::consts::FRAC_PI_3;
+        let origin = V(10. - 0.75 * arm, 6.5, 1. - s.at.2);
+        let (mut from, mut to) = (vec![Part::default(); p.parts], vec![Part::default(); p.parts]);
+        from[k] = Part { at: origin, turn: yaw(facing - turn) };
+        to[k] = Part { at: origin, turn: yaw(facing + turn) };
+        let room = Room::around_world(&world, origin, 2. * arm + 1.);
+        let still = V::default();
+        assert!(!room.stops_pose(f, &body, &from, still, origin));
+        assert!(!room.stops_pose(f, &body, &to, still, origin));
+        assert!(room.sweep(from[k].put(s.at), to[k].put(s.at), radius).is_none());
+        assert!(room.shut(PartPath::new(from[k], to[k]).at(0.5).put(s.at), radius));
+        assert!(!room.refit_room(f, &body, &from, &to, still, still, still));
+
+        let away = V(-arm, 0., 0.);
+        assert!(room.refit_room(f, &body, &from, &to, away, away, still));
+        body.skin[i].held = false;
+        assert!(room.refit_room(f, &body, &from, &to, still, still, still));
     }
 
     #[test]

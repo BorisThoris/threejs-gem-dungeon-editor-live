@@ -52,6 +52,9 @@ struct Volume { part: Part, local: V, half: V, at: V, edges: [V; 3], faces: [V; 
 #[derive(Clone, Copy)]
 pub(crate) struct Meeting { pub at: V, pub n: V, pub time: f32, pub deep: f32 }
 
+#[path = "crowd_refit.rs"]
+mod refit;
+
 impl Volume {
     fn of(part: Part, base: V, body: &Body, p: &gem_matter::Plan, sides: &Edges) -> Option<Self> {
         let end = |k: usize| sides[k].iter().copied().find(|i| body.skin.get(*i as usize).is_none_or(|s| s.held)).map(|i| edge(p, i, k));
@@ -209,6 +212,13 @@ impl Standing {
         let floor = &world.floor;
         let base = V(0., 0., if floor.tall { m.z } else { floor.ground_at(m.x, m.y) });
         Self::from_parts(m, V(m.x, m.y, base.2), pose)
+    }
+
+    fn set_pose(&mut self, pose: &[Part]) {
+        let rise = V(0., 0., self.center.2);
+        for (&part, v) in pose.iter().zip(&mut self.parts) {
+            if let Some(body) = v { *body = Volume::new(Part { at: part.at + rise, ..part }, body.local, body.half); }
+        }
     }
 
     fn from_parts(m: &Mob, center: V, pose: &[Part]) -> Self {

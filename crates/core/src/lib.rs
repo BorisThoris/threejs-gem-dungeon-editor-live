@@ -34,6 +34,7 @@ pub mod delve;
 pub mod doors;
 mod drift;
 pub mod ether;
+mod pose_sweep;
 mod stance;
 mod fair;
 mod first;
