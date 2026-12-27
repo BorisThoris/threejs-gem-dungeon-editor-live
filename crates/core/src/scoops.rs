@@ -46,6 +46,14 @@ impl World {
         reason
     }
 
+    /// A blow on exposed courtyard backing can dig beside a heap in the same tile.
+    pub(crate) fn yard_bed_hewn(&mut self, at: usize, by: f32) -> Option<&'static str> {
+        let spare = self.spoil_cells(at);
+        let reason = self.soil_cut_into(at, by, Default::default(), &spare);
+        self.mounds_lie();
+        reason
+    }
+
     pub(crate) fn soil_exposed(&self, at: usize) -> Option<Stuff> {
         let f = &self.floor;
         let bed = self.soil_bed(at)?;
@@ -56,12 +64,17 @@ impl World {
 
     /// The caller sets where the displaced material can land and rebuilds the heaps after all cuts.
     pub(crate) fn soil_bitten_into(&mut self, at: usize, by: f32, nearby: crate::links::NearbyFloors<'_>, spare: &[u32]) -> Option<&'static str> {
-        let Some(bed) = self.soil_exposed(at) else { return Some("This was laid to stay. The point skids off."); };
+        // The loose surface can be taken away even when the paving underneath still holds.
         match self.heap_bitten_into(at, by, Some(spare)) {
             Ok(true) => return None,
             Err(why) => return Some(why),
             Ok(false) => {}
         }
+        self.soil_cut_into(at, by, nearby, spare)
+    }
+
+    fn soil_cut_into(&mut self, at: usize, by: f32, nearby: crate::links::NearbyFloors<'_>, spare: &[u32]) -> Option<&'static str> {
+        let Some(bed) = self.soil_exposed(at) else { return Some("This was laid to stay. The point skids off."); };
         let (x, y) = (at as i32 % self.floor.w, at as i32 / self.floor.w);
         // The height map describes the volume of a tile. Lower it by just what found room outside the cut.
         let before = self.floor.bed(at);
@@ -119,8 +132,17 @@ impl World {
 
     fn spoil_cells(&self, at: usize) -> Vec<u32> {
         let f = &self.floor;
-        let mut sides = f.beside(at).filter(|i| f.tiles[*i] == Tile::Floor && f.flags[*i] & SOLID == 0 && f.door_at[*i] < 0).collect::<Vec<_>>();
-        sides.sort_by(|a, b| f.ground[*a].against(&f.ground[*b]).then(a.cmp(b)));
+        let open = |&i: &usize| f.tiles[i] == Tile::Floor && f.flags[i] & SOLID == 0 && f.door_at[i] < 0;
+        let mut sides = f.beside(at).filter(open).collect::<Vec<_>>();
+        if f.yard_backing(at) {
+            // From a deep yard cut, put loosened material beyond the lip where it has room to settle.
+            let outside: Vec<_> = sides.iter().flat_map(|&side| f.beside(side)).filter(open)
+                .filter(|&i| i != at && !sides.contains(&i)).collect();
+            sides.extend(outside);
+        }
+        let is_lip = |i: usize| f.yard_backing(at) && f.beside(at).any(|s| s == i);
+        sides.sort_by(|a, b| is_lip(*a).cmp(&is_lip(*b)).then(f.ground[*a].against(&f.ground[*b])).then(a.cmp(b)));
+        sides.dedup();
         sides.into_iter().flat_map(|i| self.pools.tile(i as i32 % f.w, i as i32 / f.w)).collect()
     }
 

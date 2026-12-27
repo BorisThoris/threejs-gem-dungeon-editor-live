@@ -179,15 +179,24 @@ impl World {
         self.struck_stuff(of, x, y, 0.03, damage);
         let force = damage as f32 * work / (crate::masonry::stands(of) * DEEP);
         let by = force.smaller(AT_MOST);
-        let loose = self.floor.heaps.on(at);
+        let yard = self.floor.yard_paving(at);
+        let backing = self.floor.yard_backing(at);
+        let loose = self.floor.heaps.on(at) && (!(yard || backing) || self.floor.ground_at(x, y) - self.floor.bare_at(x, y) > 0.001);
         let laid = !loose && self.floor.flag_under(x, y) == Some(of);
-        if !loose && self.floor.yard_paving(at) && self.floor.yard_cut_through(x, y, at) {
-            if !self.yard_backing_hewn(x, y, by) { self.say("The cut needs a wider opening."); }
-        } else if laid && self.floor.yard_paving(at) {
-            // In the yard the flag takes the blow. There is no exposed soil at this height.
-            if self.paving_hewn(x, y, false, of, force, self.player.face) { self.sim.dirty = true; }
+        if !loose && yard {
+            let exposed = self.floor.yard_cut_through(x, y, at);
+            // At the limit of a pocket, the blow can still take flagstone from within its footprint.
+            if !exposed || !self.yard_backing_hewn(x, y, by) {
+                let stone = Stuff::Stone;
+                let rim_force = damage as f32 * self.surface_bite(stone) / (crate::masonry::stands(stone) * DEEP);
+                if !self.paving_hewn(x, y, false, stone, rim_force, self.player.face) && exposed {
+                    self.say("The cut needs a wider opening.");
+                }
+            }
         } else {
-            let why = if !loose && self.floor.excavated(at) && !self.sim.nobody {
+            let why = if backing && !loose {
+                self.yard_bed_hewn(at, by)
+            } else if !loose && self.floor.excavated(at) && !self.sim.nobody {
                 let radius = BORE_RADIUS * (force / AT_MOST).smaller(2.).sqrt();
                 self.bore_impact(at, x, y, by, radius)
             } else { self.floor_bitten(at, by, Default::default()) };

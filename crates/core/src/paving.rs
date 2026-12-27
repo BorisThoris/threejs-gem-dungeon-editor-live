@@ -867,18 +867,20 @@ impl crate::World {
         let f = &self.floor;
         if !f.inside(x, y) { return removed; }
         let i = (y * f.w + x) as usize;
+        let yard = !roof && f.yard_paving(i);
+        let loose = !roof && f.heaps.on(i);
         if f.steps_in(i).is_some() || f.lining_at(i).is_some()
-            || (!roof && f.heaps.on(i)) || (roof && f.ceil[i] != f.roof_was(i)) { return removed; }
+            || (loose && !yard) || (roof && f.ceil[i] != f.roof_was(i)) { return removed; }
         let Some(lay) = f.laid(x, y, roof) else { return removed };
         let beds = lay.beds(x, y);
         let visible = page(&lay, &beds, x, y, &|_| 0);
-        let yard = !roof && f.yard_paving(i);
         if visible.is_empty() { return removed; }
         let mut cuts = f.walls.paving_cut(i, roof).to_vec();
         let worn = !cuts.is_empty();
         for u in 0..TILE { for v in 0..TILE {
             let Some((id, _)) = visible[(v * TILE + u) as usize].of else { continue };
             let (a, b) = (x * TILE + u, y * TILE + v);
+            if loose && f.heaps.over(i, (u as f32 + 0.5) / TILE as f32, (v as f32 + 0.5) / TILE as f32) > 0.001 { continue; }
             // The bed supplies the grain that comes off, including at a mark on its surface.
             let Some(bed) = beds.iter().find(|k| k.id == id && k.still != Still::Gone && !k.beam && k.cut == Cut::Flat && k.holds(a, b)) else { continue };
             let of = bed.of;
@@ -944,7 +946,7 @@ impl crate::World {
         work: impl Fn(i32, i32, f32, Stuff) -> i32) -> [i32; Stuff::ALL.len()] {
         use gem_matter::GRAIN;
         let mut removed = [0; Stuff::ALL.len()];
-        if !self.floor.yard_paving(tile) || self.floor.heaps.on(tile) || self.floor.walls.paving_cut(tile, false).is_empty() { return removed; }
+        if !self.floor.yard_paving(tile) || self.floor.walls.paving_cut(tile, false).is_empty() { return removed; }
         let (tx, ty) = (tile as i32 % self.floor.w, tile as i32 / self.floor.w);
         let top = self.floor.ground[tile];
         let laid = self.floor.flags(tx, ty);
@@ -954,6 +956,7 @@ impl crate::World {
             let Some(flag) = laid.iter().find(|f| f.cut == Cut::Flat && !f.beam && f.still != Still::Gone && f.holds(*a, *b)) else { continue };
             if *d < flag.thick || *d >= flag.thick + BACKING_CUT { continue; }
             let [x, y] = [*a, *b].map(|c| (c as f32 + 0.5) * GRAIN);
+            if self.floor.heaps.over(tile, x - tx as f32, y - ty as f32) > 0.001 { continue; }
             let surface = top - *d as f32 * GRAIN;
             let of = self.floor.yard_material(x, y, surface - GRAIN * 0.5);
             let depth = work(*a, *b, surface, of);

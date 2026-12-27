@@ -1765,6 +1765,18 @@ mod tests {
         }).min_by(|a, b| a.0.against(&b.0)).map(|(_, site)| site)
     }
 
+    fn pick_swing(w: &mut World, (x, y): (f32, f32)) {
+        let place = w.floor.place;
+        let (dx, dy) = (x - w.player.x, y - w.player.y);
+        let drop = w.player.z + w.player.eyes() - 0.1 - w.floor.ground_at(x, y);
+        let aim = Input { aim: Some(dy.arctangent2(dx)), pitch: -(drop / dx.hypotenuse(dy)).arctangent(), ..Default::default() };
+        w.step(&Input { attack: true, ..aim });
+        for _ in 0..48 {
+            if w.floor.place != place || w.links().hole_at(place, x, y) { break; }
+            w.step(&aim);
+        }
+    }
+
     fn descend_from_first_floor_to_crown(w: &mut World, surface: Hole) {
         let mut cuts = vec![surface];
         for depth in 1..=FLOORS {
@@ -1781,21 +1793,22 @@ mod tests {
             let column = w.ground_column(tile).0;
             assert!(!w.links().hole_at(from, center.0, center.1));
 
-            // Position the delver on a reachable lip and feed the real material cut directly.
-            // Walking off the lip and falling still go through the ordinary input step.
+            // Start at the reachable lip and swing the held pick at the same column as it deepens.
             w.mobs.clear();
             w.player.max_lives = 20;
             w.player.lives = 20;
-            w.sets_down(stand.0, stand.1);
-            for _ in 0..42 {
+            let face = (center.1 - stand.1).arctangent2(center.0 - stand.0);
+            let (s, c) = face.sine_cosine();
+            w.sets_down(center.0 - c * 0.65, center.1 - s * 0.65);
+            w.lab_pick();
+            for swing in 0..120 {
                 if w.links().hole_at(from, center.0, center.1) { break; }
-                let refused = w.floor_bitten(tile, crate::tuning::picks::AT_MOST, Default::default());
-                assert!(refused.is_none(), "floor {depth}, tile {tile}: {refused:?}");
-                for _ in 0..45 { w.step(&Input::default()); }
+                if swing > 0 && swing % 32 == 0 { w.lab_pick(); }
+                pick_swing(w, center);
                 assert_eq!(w.floor.place, from, "the stance remains beside the cut");
             }
             let cut = *w.links().holes.iter().find(|h| (h.over, h.under, h.x, h.y) == (from, to, column.0, column.1))
-                .unwrap_or_else(|| panic!("no new shaft beneath floor {depth}, tile {tile}, seed {}", w.seed));
+                .unwrap_or_else(|| panic!("no pick shaft beneath floor {depth}, tile {tile}, seed {}: {}", w.seed, w.notice));
             cuts.push(cut);
             for _ in 0..180 {
                 if w.floor.place == to { break; }
@@ -1819,7 +1832,6 @@ mod tests {
 
     #[test]
     fn paved_courtyard_reaches_crown_through_four_new_shafts() {
-        use crate::paving::{CHIP_DEPTH, TILE};
         use gem_matter::{GRAIN, Stuff};
 
         let center = |x: i32, y: i32| (x as f32 + 0.5, y as f32 + 0.5);
@@ -1898,40 +1910,61 @@ mod tests {
         assert!(w.floor.stands_in([px - 0.4, py - 0.4, before - GRAIN], [px + 0.4, py + 0.4, before], false)
             .pieces.iter().any(|p| p.of == Stuff::Stone && p.kind == crate::pieces::Kind::Laid));
 
-        // Sweep across the tile with the real paving cutter and place what each cut removed.
-        for u in (0..TILE).step_by(8) {
-            let mut splinters = w.splinter_room();
-            let removed = w.cut_paving((x, y), false, |a, _, of| {
-                if (u..u + 8).contains(&(a - x * TILE)) && of == Stuff::Stone { CHIP_DEPTH } else { 0 }
-            }, &mut splinters)[Stuff::Stone as usize];
-            if removed > 0 { w.paving_spoil(px, py, false, Stuff::Stone, removed, face); }
-            if u == 0 { assert_eq!(w.floor.bed(tile), before, "the first cut is only a scar"); }
+        let (s, c) = face.sine_cosine();
+        w.sets_down(px - c * 0.65, py - s * 0.65);
+        w.mobs.clear();
+        w.lab_pick();
+        // Sweep across the paving so a narrow chipped pocket does not take every swing.
+        let spots = [0., -0.28, 0.28].into_iter().flat_map(|across| {
+            [0., -0.26, 0.26].map(|along| (px + c * along - s * across, py + s * along + c * across))
+        });
+        for (swing, spot) in spots.cycle().take(120).enumerate() {
+            if swing > 0 && swing % 32 == 0 { w.lab_pick(); }
+            pick_swing(&mut w, spot);
+            if swing == 0 { assert_eq!(w.floor.bed(tile), before, "the first swing only scars the paving"); }
             if w.floor.yard_backing(tile) { break; }
         }
         let backing = w.floor.bed(tile);
-        assert!(w.floor.yard_backing(tile) && sill < backing && backing < before);
+        let scars = w.floor.walls.paving_cut(tile, false);
+        let hit = w.floor_ahead(2.);
+        assert!(w.floor.yard_backing(tile) && sill < backing && backing < before,
+            "the pick cleared paving at seed {}, ({x},{y}), from {before:.2} to {backing:.2}, sill {sill:.2}, {} cut columns, deepest {:?}, last aim {:?}, loose cover {}: {}",
+            w.seed, scars.len(), scars.iter().map(|p| p[2]).max(), hit, w.floor.heaps.on(tile), w.notice);
         assert!(w.floor.stands_at(old_flag).is_none(), "the old paving is no longer there");
         assert_eq!(w.links().holes.len(), old_holes, "clearing flags still leaves solid backing");
-        assert_eq!(w.soil_bitten(tile, 0.25, Default::default()), None);
-        let cut = w.floor.bed(tile);
-        assert!(sill < cut && cut < backing);
-        assert!(w.floor.stands_at([px, py, cut - 0.05]).is_some());
-        assert_eq!(w.links().holes.len(), old_holes);
-
-        for _ in 0..(((backing - sill) / 0.5).ceil() as usize + 8) {
+        let mut w = World::resume(&w.save_exact()).expect("the exposed backing survives a save");
+        assert_eq!(w.floor.bed(tile), backing);
+        assert!(w.floor.stands_at([px, py, backing - 0.05]).is_some());
+        w.lab_pick();
+        // Descend into the growing pit so the exposed rock stays within reach of the pick.
+        for _ in 0..120 {
+            let steer = |d: f32| (d * 4.).clamp(-0.65, 0.65);
+            w.step(&Input { mx: steer(px - w.player.x), my: steer(py - w.player.y), ..Default::default() });
+        }
+        assert_eq!(w.floor.idx(w.player.x, w.player.y), tile);
+        for swing in 0..120 {
+            if w.floor.bed(tile) < backing - GRAIN { break; }
+            if swing > 0 && swing % 32 == 0 { w.lab_pick(); }
+            let cover = |(x, y)| w.floor.ground_at(x, y) - w.floor.bare_at(x, y);
+            let aim = [(-0.36, -0.36), (0.36, -0.36), (-0.36, 0.36), (0.36, 0.36)].into_iter().map(|(dx, dy)| (px + dx, py + dy))
+                .min_by(|&a, &b| cover(a).against(&cover(b))).unwrap();
+            pick_swing(&mut w, aim);
+        }
+        assert!(w.floor.bed(tile) < backing - GRAIN, "ordinary swings reach the bed beneath the flags");
+        assert_eq!(w.links().holes.len(), old_holes, "the excavated backing still contains solid rock");
+        // The rest of the deep surface cut is a fixture. The linked route below it uses held picks.
+        w.sets_down(px - c * 0.65, py - s * 0.65);
+        for _ in 0..64 {
             if w.floor.floor_hole(tile) { break; }
-            let height = w.floor.bed(tile);
-            assert_eq!(w.soil_bitten(tile, 0.5, Default::default()), None,
-                "seed {}, courtyard ({x},{y}), soil at {height:.2} above sill {sill:.2}", w.seed);
+            assert_eq!(w.soil_bitten(tile, 0.5, Default::default()), None);
         }
         let (a, b) = w.ground_column(tile).0;
         let hole = *w.links().holes.iter().find(|h| (h.over, h.under, h.x, h.y) == (from, to, a, b))
-            .unwrap_or_else(|| panic!("no shaft from seed {}, courtyard ({x},{y}), from {backing:.2} to {:.2} over sill {sill:.2}", w.seed, w.floor.bed(tile)));
+            .unwrap_or_else(|| panic!("no shaft from seed {}, courtyard ({x},{y}), from {backing:.2} to {:.2} over sill {sill:.2}; feet {:?}, aim {:?}, loose cover {}, phase {:?}: {}",
+                w.seed, w.floor.bed(tile), (w.player.x, w.player.y, w.player.z), w.floor_ahead(2.), w.floor.heaps.on(tile), w.phase, w.notice));
         assert_eq!((hole.w, hole.h), (1, 1));
         assert_eq!(w.links().holes.len(), old_holes + 1);
         assert_eq!(w.links().lie(to), below);
-        w.sets_down(sx, sy);
-        w.mobs.clear();
         let mut w = World::resume(&w.save_exact()).expect("the linked courtyard reloads");
         assert!(w.links().holes.contains(&hole));
         assert!(w.floor.floor_hole(tile));
