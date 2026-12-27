@@ -180,6 +180,7 @@ pub mod wares;
 pub mod ways;
 pub mod worksite;
 pub mod west;
+mod plot_work;
 mod road;
 mod lamp_shutter;
 pub mod wet;

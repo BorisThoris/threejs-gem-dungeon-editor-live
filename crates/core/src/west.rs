@@ -118,8 +118,16 @@ impl World {
         if !self.player.craft.store.spend(Stuff::Wood, bridge_wood()) { return; }
         let t = &self.floor.things[i];
         let (x, y) = (t.x, t.y);
+        self.lay_paid_boards(x, y, Cut::new(self.floor.seed).high, SPAN);
+        self.emit(Ev::Bar, x, y, 0.);
+        self.noise(x, y, noise::BAR, true);
+        self.say("New boards span the gap.");
+    }
+
+    /// What paid-for boards are made of, with the same structural record wherever they are laid.
+    pub(crate) fn lay_paid_boards(&mut self, x: f32, y: f32, top: f32, span: u16) {
         let tile = self.floor.idx(x, y);
-        let id = self.floor.lay_boards(x as i32, y as i32, Cut::new(self.floor.seed).high, SPAN);
+        let id = self.floor.lay_boards(x as i32, y as i32, top, span);
         self.floor.things[id].v = REPAIR;
         self.props.retain(|p| p.thing != id);
         let load = Load::Boards(tile);
@@ -128,9 +136,6 @@ impl World {
         self.building.rests.push(Rest { load, on: On::Thing(id) });
         (self.sim.dirty, self.sim.spans_ask) = (true, true);
         self.building.rev = self.building.rev.wrapping_add(1);
-        self.emit(Ev::Bar, x, y, 0.);
-        self.noise(x, y, noise::BAR, true);
-        self.say("New boards span the gap.");
     }
 }
 
