@@ -2,6 +2,8 @@
 mod fixture;
 #[path = "fixtures/creature_flight.rs"]
 mod flight;
+#[path = "fixtures/creature_recoil.rs"]
+mod recoil;
 
 #[test]
 fn a_rat_rounds_the_wall_on_the_shove_and_current_paths() {
@@ -31,6 +33,13 @@ fn a_rat_draws_its_push_and_wall_stop_in_order() {
     let (mut world, _) = flight::stage(true);
     let path = flight::advance(&mut world, true);
     flight::check(&world, true, path);
+}
+
+#[test]
+fn the_guard_draws_its_grounded_recoil_after_the_launch() {
+    let (mut world, _) = recoil::stage();
+    let path = recoil::advance(&mut world);
+    recoil::check(&world, path);
 }
 
 #[test]

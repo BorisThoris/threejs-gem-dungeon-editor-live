@@ -2,7 +2,7 @@
 //!
 //!   cargo run --release -p gem_render --example shot -- <out-dir> <scene>... [--size 1920x1080] [--seed 7] [--bench]
 //!
-//! Scenes are listed in `stage`. `door-tick`, `delver-corner`, `creature-current` and `creature-flight` take pictures within one physics step.
+//! Scenes are listed in `stage`. `door-tick`, `delver-corner`, `creature-current`, `creature-flight` and `creature-recoil` take pictures within one physics step.
 //! Refuses to draw on anything but the RTX 3090.
 
 use gem_core::map::{MobKind, RoomKind, ThingKind};
@@ -16,6 +16,8 @@ use std::task::{Context, Poll, Waker};
 mod creature_current_fixture;
 #[path = "../tests/fixtures/creature_flight.rs"]
 mod creature_flight_fixture;
+#[path = "../tests/fixtures/creature_recoil.rs"]
+mod creature_recoil_fixture;
 
 /// Native wgpu futures are ready at once, or as soon as the driver answers.
 fn wait<T>(f: impl Future<Output = T>) -> T {
@@ -316,6 +318,24 @@ fn creature_flight(r: &mut Renderer, out: &std::path::Path) {
     println!("creature-flight: approach at {before:.4} and push at {after:.4} | {}", r.info());
 }
 
+fn creature_recoil(r: &mut Renderer, out: &std::path::Path) {
+    let (mut world, view) = creature_recoil_fixture::stage();
+    let ui = UiFrame::default();
+    let settings = Settings { calm: true, flashes: false, bob: false, ..Default::default() };
+    for _ in 0..25 {
+        r.frame(Some(&world), view, 1., 1. / 15., &[], &ui, &settings).expect("the guard before the tick");
+    }
+    let path = creature_recoil_fixture::advance(&mut world);
+    let [flight, recoil] = creature_recoil_fixture::check(&world, path);
+
+    std::fs::create_dir_all(out).expect("the capture directory");
+    for (phase, alpha) in [("start", 0.), ("flight", flight), ("recoil", recoil), ("end", 1.)] {
+        r.frame(Some(&world), view, alpha, 0., &[], &ui, &settings).expect("a sub-tick recoil picture");
+        save(&out.join(format!("creature-recoil-{phase}.png")), r.read_pixels());
+    }
+    println!("creature-recoil: flight at {flight:.4} and recoil at {recoil:.4} | {}", r.info());
+}
+
 fn main() {
     let args: Vec<String> = std::env::args().skip(1).collect();
     let value = |k: &str| args.iter().position(|a| a == k).and_then(|i| args.get(i + 1)).cloned();
@@ -355,6 +375,11 @@ fn main() {
         if name == "creature-flight" {
             r = r.afresh(w, h);
             creature_flight(&mut r, &out);
+            continue;
+        }
+        if name == "creature-recoil" {
+            r = r.afresh(w, h);
+            creature_recoil(&mut r, &out);
             continue;
         }
         let mut world = stage(name, seed);

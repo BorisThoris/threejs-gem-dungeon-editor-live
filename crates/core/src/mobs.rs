@@ -137,10 +137,9 @@ impl World {
         // Of more than so many the rest are quick to find their feet.
         for m in mobs.iter_mut().filter(|m| m.limp.is_some()).skip(crate::tuning::tumble::AT_ONCE) { if let Some(l) = &mut m.limp { (l.dazed, l.rises) = (0., 8.); } }
         self.flung_step(&mut mobs);
-        for m in &mut mobs {
-            self.each(|w| if !w.lies_down() { w.keeps_apart(m); });
-            if let Some(p) = self.sway_step(m) { blows.palm(m.id, p); }
-        }
+        for m in &mut mobs { self.each(|w| if !w.lies_down() { w.keeps_apart(m); }); }
+        self.recoil_mobs(&mut mobs);
+        for m in &mut mobs { if let Some(p) = self.sway_step(m) { blows.palm(m.id, p); } }
         self.crowd_turns(&mut mobs, &crowd_before, &blows);
         self.mob_falls_all(&mut mobs);
         self.foe_blows(&mut mobs, &blows);

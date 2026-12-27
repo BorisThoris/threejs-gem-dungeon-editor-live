@@ -1,6 +1,6 @@
 //! Whoever is struck down goes down as one body, from where they stood.
 
-use gem_core::map::MobKind;
+use gem_core::map::{Floor, MobKind, OPAQUE, SOLID, Tile};
 use gem_core::state::{Input, Mode};
 use gem_core::World;
 use gem_core::tuning::DT;
@@ -39,6 +39,48 @@ fn felled(w: &mut World, from: (f32, f32)) -> Vec<Part> {
 fn body(w: &World) -> Option<&gem_core::lost::Lost> { w.lost.iter().find(|l| l.limp.is_some()) }
 
 const KINDS: [(MobKind, bool); 5] = [(MobKind::Bonehand, false), (MobKind::Bonehand, true), (MobKind::Golem, false), (MobKind::Stoat, false), (MobKind::Warden, false)];
+
+#[test]
+fn a_rat_stepping_back_pushes_a_free_rat_but_cannot_crush_a_pinned_one() {
+    let (lane, driver, receiver) = (7.5, 9.25, 8.53);
+    let trial = |wall: bool, shove: bool| {
+        let mut floor = Floor::lab(5);
+        floor.things.clear();
+        floor.spawns.clear();
+        if wall {
+            let tile = floor.idx(7.5, lane);
+            (floor.tiles[tile], floor.flags[tile]) = (Tile::Wall, OPAQUE | SOLID);
+            floor.walls.plots = gem_core::bond::plots(&floor);
+        }
+        let mut w = World::lab_on(floor);
+        let p = &mut w.player;
+        (p.x, p.y, p.px, p.py, p.stood) = (11.5, 9.5, 11.5, 9.5, (11.5, 9.5));
+        for (x, face) in [(driver, std::f32::consts::PI), (receiver, 0.)] {
+            w.lab_beast(MobKind::Rat, x, lane);
+            let rat = w.mobs.last_mut().expect("there is a rat");
+            rat.set(Mode::Stagger);
+            (rat.face, rat.timer) = (face, 0.4);
+        }
+        if shove { w.mobs[0].slips = (-0.5, 0.); }
+        let hp = [w.mobs[0].hp, w.mobs[1].hp];
+        w.step(&Input::default());
+        let (a, b) = (&w.mobs[0], &w.mobs[1]);
+        assert_eq!([a.hp, b.hp], hp, "seed 5, step 1: a slow push deals no impact injury, wall={wall}");
+        assert!(a.x - b.x > 0.6 && (a.y - lane).abs() < 0.02 && (b.y - lane).abs() < 0.02,
+            "seed 5, step 1: both rats stay ordered on their lane, wall={wall}, x={}/{}, y={}/{}", a.x, b.x, a.y, b.y);
+        (a.x, b.x)
+    };
+    for wall in [false, true] {
+        let (a, b) = trial(wall, false);
+        assert!((a - driver).abs() < 1e-5 && (b - receiver).abs() < 1e-5,
+            "seed 5, step 1: without recoil neither rat takes a step, wall={wall}, x={a}/{b}");
+    }
+    let (open, pinned) = (trial(false, true), trial(true, true));
+    assert!(open.0 < driver - 0.03 && open.1 < receiver - 0.005 && open.1 < pinned.1 - 0.005,
+        "seed 5, step 1: the free rat takes the push, and the wall takes it instead when pinned, open={open:?}, pinned={pinned:?}");
+    assert!(pinned.0 > open.0 + 0.005 && pinned.1 >= receiver - 0.006,
+        "seed 5, step 1: the held receiver stops both rats, open={open:?}, pinned={pinned:?}");
+}
 
 #[test]
 fn nobody_jumps_or_turns_about_as_they_die() {

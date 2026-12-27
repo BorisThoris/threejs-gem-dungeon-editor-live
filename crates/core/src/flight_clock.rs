@@ -2,7 +2,7 @@
 
 use crate::crowd::{CurrentPose, CurrentSweep};
 use crate::state::{Mob, Mode, World};
-use crate::tuning::{DT, crowd::SEAM, kick::{FLIGHT_EVENTS, FLIGHT_SPLIT, FLUNG_RADIUS, SLOWS, STOPS}};
+use crate::tuning::{DT, crowd::SEAM, kick::{FLIGHT_EVENTS, FLIGHT_SPLIT, FORCED_RADIUS, SLOWS, STOPS}};
 use gem_matter::same::{Alike, Same};
 use gem_matter::V;
 
@@ -57,7 +57,7 @@ impl World {
             } else {
                 break;
             }
-            self.flight_room_changed();
+            self.forced_room_changed();
         }
         // If a pile still has work left, keep the last proven set of poses for this step.
     }
@@ -73,14 +73,14 @@ impl World {
         let v = velocity(m);
         let mut to = m.clone();
         let along = v * left;
-        if !self.slide_mob_body(&mut to, along.0, along.1, FLUNG_RADIUS, false) { return None; }
+        if !self.slide_mob_body(&mut to, along.0, along.1, FORCED_RADIUS, false) { return None; }
         let face = (along - V(to.x - m.x, to.y - m.y, 0.)).norm();
         let (mut lo, mut hi) = (0., left);
         for _ in 0..FLIGHT_SPLIT {
             let half = (lo + hi) * 0.5;
             let by = v * half;
             let mut probe = m.clone();
-            if self.slide_mob_body(&mut probe, by.0, by.1, FLUNG_RADIUS, false) { hi = half; } else { lo = half; }
+            if self.slide_mob_body(&mut probe, by.0, by.1, FORCED_RADIUS, false) { hi = half; } else { lo = half; }
         }
         Some(RoomStop { who: i, time: lo, face: if face.len() > SEAM { face } else { v.norm() } })
     }
@@ -113,7 +113,7 @@ impl World {
             let trials: Vec<_> = fliers.iter().map(|&i| {
                 let mut m = mobs[i].clone();
                 let by = velocity(&m) * time;
-                self.slide_mob_body(&mut m, by.0, by.1, FLUNG_RADIUS, false);
+                self.slide_mob_body(&mut m, by.0, by.1, FORCED_RADIUS, false);
                 m
             }).collect();
             after.clear();

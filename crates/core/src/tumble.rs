@@ -531,7 +531,27 @@ impl Limp {
     }
 }
 
+pub(crate) struct Recoil { pub(crate) by: V, far: f32, did: (gem_matter::Act, f32) }
+
 impl Mob {
+    pub(crate) fn recoil_budget(&mut self) -> Option<Recoil> {
+        if self.stuck > 0. || self.slips == (0., 0.) { return None; }
+        if self.mode == Mode::Dead || self.gone { self.slips = (0., 0.); return None; }
+        // What it was pushed is gone over no faster than a body goes.
+        let far = self.slips.0.hypotenuse(self.slips.1);
+        let did = self.act();
+        let k = (SLIDES * DT).smaller(BACKS * DT / far).smaller(1.);
+        let (dx, dy) = if far < 0.02 { self.slips } else { (self.slips.0 * k, self.slips.1 * k) };
+        self.slips = (self.slips.0 - dx, self.slips.1 - dy);
+        Some(Recoil { by: V(dx, dy, 0.), far, did })
+    }
+
+    pub(crate) fn finishes_recoil(&mut self, budget: &Recoil, stopped: bool) {
+        if stopped && self.slips.0.hypotenuse(self.slips.1) < 0.1 { self.slips = (0., 0.); }
+        // Its last step back runs into how it stands there.
+        if self.mode == Mode::Stagger && budget.far > STEPS && self.slips.0.hypotenuse(self.slips.1) <= STEPS { self.leave(budget.did); }
+    }
+
     /// Pushed so far that way: it has yet to go there, and what it was doing runs into its first step.
     pub(crate) fn steps_back(&mut self, angle: f32, push: f32) {
         if self.rooted() { return; }
@@ -672,17 +692,6 @@ impl World {
     /// A step of whoever is still reeling, once it has gone where it goes.
     pub(crate) fn sway_step(&mut self, m: &mut Mob) -> Option<PalmLoad> {
         if m.stuck > 0. { m.stuck -= DT; return None; }
-        // What it was pushed is gone over no faster than a body goes.
-        if m.slips != (0., 0.) {
-            let far = m.slips.0.hypotenuse(m.slips.1);
-            let did = m.act();
-            let k = (SLIDES * DT).smaller(BACKS * DT / far).smaller(1.);
-            let (dx, dy) = if far < 0.02 { m.slips } else { (m.slips.0 * k, m.slips.1 * k) };
-            m.slips = (m.slips.0 - dx, m.slips.1 - dy);
-            if m.mode == Mode::Dead || self.slide_mob_body(m, dx, dy, 0.3, false) && m.slips.0.hypotenuse(m.slips.1) < 0.1 { m.slips = (0., 0.); }
-            // Its last step back runs into how it stands there.
-            if m.mode == Mode::Stagger && far > STEPS && m.slips.0.hypotenuse(m.slips.1) <= STEPS { m.leave(did); }
-        }
         let f = m.figure();
         if m.mode == Mode::Dead || m.gone { m.limp = None; return None; }
         if m.limp.is_none() && !parts(m.kind) { return None; }

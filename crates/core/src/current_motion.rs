@@ -22,7 +22,6 @@ fn fraction(hit: CurrentHit, by: V) -> f32 {
 
 struct Push { driver: Mob, peer: Option<(usize, Mob)> }
 
-
 impl World {
     /// Resolve the water's quiet displacement after the ordinary movement and impact pass.
     pub(crate) fn current_moves(&mut self, mobs: &mut [Mob], wants: &mut [V]) {
@@ -55,9 +54,47 @@ impl World {
         true
     }
 
+    /// Spend the slow recoil once, before the limbs settle and the feet seek support again.
+    pub(crate) fn recoil_mobs(&mut self, mobs: &mut [Mob]) {
+        let budgets: Vec<_> = mobs.iter_mut().map(Mob::recoil_budget).collect();
+        let mut wants: Vec<_> = budgets.iter().map(|b| b.as_ref().map_or(V::default(), |b| b.by)).collect();
+        let mut order: Vec<_> = (0..mobs.len()).filter(|&k| budgets[k].is_some()).collect();
+        let along = |k: usize| V(mobs[k].x, mobs[k].y, 0.).dot(wants[k].norm());
+        order.sort_by(|&a, &b| along(b).against(&along(a)).then_with(|| mobs[a].id.cmp(&mobs[b].id)));
+        for k in order {
+            let budget = budgets[k].as_ref().expect("only bodies with recoil are ordered");
+            let by = wants[k];
+            if by.len() <= SEAM { mobs[k].finishes_recoil(budget, false); continue; }
+            let mut trial = mobs[k].clone();
+            let room_stop = self.slide_mob_body(&mut trial, by.0, by.1, crate::tuning::kick::FORCED_RADIUS, false);
+            let advance = self.push_change(&mobs[k], &trial);
+            let Some(Push { driver, peer }) = self.push_trial_through_peers(mobs, k, trial, crate::tuning::kick::FORCED_RADIUS) else {
+                mobs[k].finishes_recoil(budget, true);
+                continue;
+            };
+            let clipped = (advance - self.push_change(&mobs[k], &driver)).len() > SEAM;
+            let other = peer.as_ref().map(|(i, to)| (&mobs[*i], to));
+            let end = self.notes_recoil_push(mobs, k, &driver, other, advance.len() * 2.);
+            mobs[k] = driver;
+            if let Some((i, receiver)) = peer {
+                let gave = self.push_change(&mobs[i], &receiver);
+                let dir = wants[i].norm();
+                wants[i] = wants[i] - dir * gave.dot(dir).clamp(0., wants[i].len());
+                mobs[i] = receiver;
+            }
+            let was = mobs[k].act();
+            mobs[k].finishes_recoil(budget, room_stop || clipped);
+            if mobs[k].act() != was && let Some(at) = end { self.notes_recoil_change(&mobs[k], at); }
+        }
+    }
+
     fn body_push(&self, mobs: &[Mob], k: usize, by: V, radius: f32) -> Option<Push> {
+        let trial = self.push_trial(&mobs[k], by, radius, false);
+        self.push_trial_through_peers(mobs, k, trial, radius)
+    }
+
+    fn push_trial_through_peers(&self, mobs: &[Mob], k: usize, driver: Mob, radius: f32) -> Option<Push> {
         let source = &mobs[k];
-        let driver = self.push_trial(source, by, radius, false);
         let advance = self.push_change(source, &driver);
         if advance.len() <= SEAM { return None; }
         let peers = self.push_peers(mobs, k, advance);

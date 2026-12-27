@@ -114,12 +114,12 @@ impl Missing {
 }
 
 #[derive(Clone)]
-struct FlightTrack {
+struct ForcedTrack {
     legs: Vec<Leg>, figure: Figure, same_figure: bool, body: Missing, shield: Missing, always_shield: bool,
-    end: Option<FlightSeal>,
+    end: Option<ForcedSeal>,
 }
 
-impl FlightTrack {
+impl ForcedTrack {
     fn new(m: &Mob) -> Self {
         Self { legs: vec![], figure: m.figure(), same_figure: true, body: Missing::default(), shield: Missing::default(), always_shield: true, end: None }
     }
@@ -138,9 +138,9 @@ impl FlightTrack {
 }
 
 #[derive(Clone)]
-struct FlightSeal { shape: Shape, bones: Option<Vec<(V, R, f32, V)>> }
+struct ForcedSeal { shape: Shape, bones: Option<Vec<(V, R, f32, V)>> }
 
-impl FlightSeal {
+impl ForcedSeal {
     fn of(w: &World, m: &Mob) -> Self {
         Self { shape: Shape::of(w, m), bones: m.limp.as_ref().map(|l| l.limbs.iter().map(|b| (b.at, b.turn, b.mass, b.lead)).collect()) }
     }
@@ -161,9 +161,9 @@ struct LeafFit { kind: DoorKind, xy: (i32, i32), wide: i32, across: bool, open: 
 struct PropFit { id: usize, kind: ThingKind, xy: (f32, f32), face: f32, n: i32, v: u8, stance: (bool, u8, f32), ground: f32, sunk: f32, rev: u32 }
 
 #[derive(Clone)]
-struct FlightRoom { rev: [u32; 5], leaves: Vec<LeafFit>, props: Vec<PropFit> }
+struct ForcedRoom { rev: [u32; 5], leaves: Vec<LeafFit>, props: Vec<PropFit> }
 
-impl FlightRoom {
+impl ForcedRoom {
     fn leaves(w: &World) -> impl Iterator<Item = LeafFit> + '_ {
         w.floor.doors.iter().map(|d| {
             let (x, y) = d.center();
@@ -196,9 +196,12 @@ pub(crate) struct MobMotion {
     scenery: [u32; 3],
     slots: u32,
     tracks: BTreeMap<u32, Vec<Leg>>,
-    flight_room: Option<FlightRoom>,
-    flights: BTreeMap<u32, FlightTrack>,
-    flight_valid: bool,
+    forced_room: Option<ForcedRoom>,
+    forced: BTreeMap<u32, ForcedTrack>,
+    forced_valid: bool,
+    flight_seen: bool,
+    recoil_slots: u32,
+    forced_room_started: bool,
 }
 
 impl MobMotion {
@@ -206,7 +209,7 @@ impl MobMotion {
     pub(crate) fn begin(&mut self) { self.recording = true; }
     pub(crate) fn ends(&mut self, place: Which, time: f32) {
         self.recording = false;
-        if self.slots > 0 || !self.flights.is_empty() { self.step = Some((place, time)); }
+        if self.slots > 0 || !self.forced.is_empty() { self.step = Some((place, time)); }
     }
 }
 
@@ -234,42 +237,72 @@ impl World {
         if let Some((id, leg)) = peer { motion.tracks.entry(id).or_default().push(leg); }
     }
 
-    pub(crate) fn starts_flight_draw(&mut self) {
-        if self.sim.mob_motion.recording { self.sim.mob_motion.flight_room = Some(FlightRoom::of(self)); }
+    pub(crate) fn starts_flight_draw(&mut self) { self.starts_forced_room(); }
+
+    fn starts_forced_room(&mut self) {
+        if self.sim.mob_motion.recording && !self.sim.mob_motion.forced_room_started {
+            self.sim.mob_motion.forced_room = Some(ForcedRoom::of(self));
+            self.sim.mob_motion.forced_room_started = true;
+        }
     }
 
     pub(crate) fn holds_flight_pose(&mut self, m: &Mob, at: f32) {
-        if !self.sim.mob_motion.recording || self.sim.mob_motion.flights.contains_key(&m.id) { return; }
+        if !self.sim.mob_motion.recording || self.sim.mob_motion.forced.contains_key(&m.id) { return; }
         self.notes_flight_move(m, m, at, at);
     }
 
     pub(crate) fn notes_flight_move(&mut self, before: &Mob, after: &Mob, start: f32, end: f32) {
         if !self.sim.mob_motion.recording { return; }
+        self.sim.mob_motion.flight_seen = true;
+        self.notes_forced_move(before, after, start, end);
+    }
+
+    pub(crate) fn notes_recoil_push(&mut self, mobs: &[Mob], k: usize, after: &Mob, peer: Option<(&Mob, &Mob)>, reach: f32) -> Option<f32> {
+        if !self.sim.mob_motion.recording { return None; }
+        self.starts_forced_room();
+        self.forced_room_changed();
+        let slot = self.sim.mob_motion.recoil_slots;
+        let (start, end) = (1. + slot as f32, 2. + slot as f32);
+        let driver = &mobs[k];
+        for m in mobs.iter().filter(|m| m.id == driver.id || m.fightable() && m.mode != Mode::Away && crate::current_motion::close(driver, m, reach)) {
+            if self.sim.mob_motion.forced.get(&m.id).is_none_or(|t| t.legs.last().is_none_or(|l| l.start < 1.)) {
+                self.notes_forced_move(m, m, 1., 1.);
+            }
+        }
+        self.notes_forced_move(driver, after, start, end);
+        if let Some((before, after)) = peer { self.notes_forced_move(before, after, start, end); }
+        self.sim.mob_motion.recoil_slots += 1;
+        Some(end)
+    }
+
+    pub(crate) fn notes_recoil_change(&mut self, m: &Mob, at: f32) { self.notes_forced_move(m, m, at, at); }
+
+    fn notes_forced_move(&mut self, before: &Mob, after: &Mob, start: f32, end: f32) {
         let from = Pose::of(self, before);
         let to = if start == end { from.clone() } else { Pose::of(self, after) };
-        let track = self.sim.mob_motion.flights.entry(before.id).or_insert_with(|| FlightTrack::new(before));
+        let track = self.sim.mob_motion.forced.entry(before.id).or_insert_with(|| ForcedTrack::new(before));
         track.notes(before);
         track.notes(after);
         track.legs.push(Leg { start, end, from, to });
     }
 
-    pub(crate) fn flight_room_changed(&mut self) {
-        if self.sim.mob_motion.flight_room.as_ref().is_some_and(|room| !room.same(self)) {
-            self.sim.mob_motion.flight_room = None;
+    pub(crate) fn forced_room_changed(&mut self) {
+        if self.sim.mob_motion.forced_room.as_ref().is_some_and(|room| !room.same(self)) {
+            self.sim.mob_motion.forced_room = None;
         }
     }
 
-    pub(crate) fn seals_flight_draw(&mut self) {
-        if self.sim.mob_motion.flights.is_empty() { return; }
-        self.flight_room_changed();
-        let mut tracks = std::mem::take(&mut self.sim.mob_motion.flights);
-        if self.sim.mob_motion.flight_room.is_some() {
+    pub(crate) fn seals_forced_draw(&mut self) {
+        if self.sim.mob_motion.forced.is_empty() { return; }
+        self.forced_room_changed();
+        let mut tracks = std::mem::take(&mut self.sim.mob_motion.forced);
+        if self.sim.mob_motion.forced_room.is_some() {
             for m in &self.mobs {
-                if let Some(track) = tracks.get_mut(&m.id) && track.fits(m) { track.end = Some(FlightSeal::of(self, m)); }
+                if let Some(track) = tracks.get_mut(&m.id) && track.fits(m) { track.end = Some(ForcedSeal::of(self, m)); }
             }
         }
-        self.sim.mob_motion.flight_valid = tracks.values().any(|t| t.end.is_some());
-        self.sim.mob_motion.flights = tracks;
+        self.sim.mob_motion.forced_valid = tracks.values().any(|t| t.end.is_some());
+        self.sim.mob_motion.forced = tracks;
     }
 
     fn current_scenery(&self) -> [u32; 3] { [self.sim.rev, self.building.rev, self.building.leaf_rev] }
@@ -282,9 +315,9 @@ impl World {
         self.current_motion_is_latest() && self.sim.mob_motion.slots > 0 && self.sim.mob_motion.scenery == self.current_scenery()
     }
 
-    fn has_flight_motion(&self) -> bool {
-        self.current_motion_is_latest() && self.sim.mob_motion.flight_valid
-            && self.sim.mob_motion.flight_room.as_ref().is_some_and(|r| r.rev == FlightRoom::revision(self) && r.leaves.iter().copied().eq(FlightRoom::leaves(self)))
+    fn has_forced_motion(&self) -> bool {
+        self.current_motion_is_latest() && self.sim.mob_motion.forced_valid
+            && self.sim.mob_motion.forced_room.as_ref().is_some_and(|r| r.rev == ForcedRoom::revision(self) && r.leaves.iter().copied().eq(ForcedRoom::leaves(self)))
     }
 
     /// The rest of the tick finishes before the late current traverses its accepted paths.
@@ -292,22 +325,22 @@ impl World {
         if self.has_current_motion() { (alpha / CURRENT_START).clamp(0., 1.) } else { alpha }
     }
 
-    /// Doors and the earlier delver path finish before the flight solver's display interval.
+    /// Doors and the earlier delver path finish before the forced movements they were solved against.
     pub(crate) fn before_mob_motion_alpha(&self, alpha: f32) -> f32 {
         let before = self.before_current_alpha(alpha);
-        if self.has_flight_motion() { (before / FLIGHT_START).clamp(0., 1.) } else { before }
+        if self.has_forced_motion() { (before / FLIGHT_START).clamp(0., 1.) } else { before }
     }
 
-    /// Flight was fit against the committed room, including the state of its grates.
+    /// Flight and slow recoil were fitted against the committed room, including its grates.
     pub fn draws_solved_flight_room(&self, alpha: f32) -> bool {
-        self.has_flight_motion() && self.before_current_alpha(alpha) >= FLIGHT_START
+        self.has_forced_motion() && self.before_current_alpha(alpha) >= FLIGHT_START
     }
 
     /// The root and pose of a creature in the displayed frame.
     pub fn drawn_mob_at<'a>(&'a self, m: &Mob, alpha: f32) -> DrawnMob<'a> {
         let previous = self.before_current_alpha(alpha);
-        let flights = self.has_flight_motion();
-        let ahead = if flights { (previous / FLIGHT_START).clamp(0., 1.) } else { previous };
+        let forced = self.has_forced_motion();
+        let ahead = if forced { (previous / FLIGHT_START).clamp(0., 1.) } else { previous };
         let motion = &self.sim.mob_motion;
         let latest = self.current_motion_is_latest();
         let fallback = |ahead| DrawnMob { at: m.pose_root(&self.floor, ahead), ahead, rig_shift: V::default(), fitted: None };
@@ -318,16 +351,26 @@ impl World {
             let clock = ((alpha - CURRENT_START) / (1. - CURRENT_START)).clamp(0., 1.) * motion.slots as f32;
             return sample(legs, clock);
         }
-        if let Some(track) = motion.flights.get(&m.id) {
-            if !flights || !track.end.as_ref().is_some_and(|seal| seal.matches(self, m)) { return fallback(1.); }
+        if let Some(track) = motion.forced.get(&m.id) {
+            if !forced || !track.end.as_ref().is_some_and(|seal| seal.matches(self, m)) { return fallback(1.); }
             let first = &track.legs[0];
             if previous < FLIGHT_START {
                 let from = first.from.shape.at;
                 if m.pose_root(&self.floor, 0.) == from { return first.sample(0.); }
                 return self.drawn_mob_prefix(m, from, ahead);
             }
-            if previous < FLIGHT_END { return sample(&track.legs, (previous - FLIGHT_START) / (FLIGHT_END - FLIGHT_START)); }
-            // Later recoil and falling can change the fit again. They are separate from the certified flight.
+            if previous < FLIGHT_END {
+                let t = (previous - FLIGHT_START) / (FLIGHT_END - FLIGHT_START);
+                let slots = motion.recoil_slots as f32;
+                let clock = match (motion.flight_seen, motion.recoil_slots > 0) {
+                    (true, true) if t < 0.5 => t * 2.,
+                    (true, true) => 1. + (t * 2. - 1.) * slots,
+                    (true, false) => t,
+                    (false, _) => 1. + t * slots,
+                };
+                return sample(&track.legs, clock);
+            }
+            // The rig can settle or fall after these translations. Do not invent a swept path for it.
             return current_ok.map_or_else(|| fallback(1.), |legs| legs[0].sample(0.));
         }
         if let Some(legs) = current_ok {

@@ -83,7 +83,7 @@ pub mod kick {
     /// The share of the inward impulse that two bodies can spend on rubbing along their contact.
     pub const BODY_GRIP: f32 = 0.45;
     /// A launched body's grid clearance. Attached parts also sweep through the room.
-    pub const FLUNG_RADIUS: f32 = 0.3;
+    pub const FORCED_RADIUS: f32 = 0.3;
     /// Maximum contact intervals taken in the shared launch pass of one step.
     pub const FLIGHT_EVENTS: usize = 16;
     /// Bisections to bracket a room stop within the time left in this step.
