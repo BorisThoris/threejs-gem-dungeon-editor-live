@@ -3206,6 +3206,9 @@ pub mod falls {
     pub const POOL_TAKES: f32 = 0.5;
     pub const GROWTH_TAKES: f32 = 0.8;
     pub const BODY_TAKES: f32 = 1.;
+    /// How far a body can rise with the pose beneath it, and how steep a part can be and still hold it up.
+    pub const SETTLES: f32 = gem_matter::GRAIN / 2.;
+    pub const BEARS_UP: f32 = 0.5;
     /// How far landing is heard, by speed.
     pub const LOUD: f32 = 0.9;
     /// How much slower a staggered delver goes, and how little anybody steers in the air.
@@ -4273,6 +4276,12 @@ pub mod crowd {
     pub const SEPARATE: f32 = 0.035;
     pub const YIELDS: f32 = 0.9;
     pub const SEAM: f32 = 1e-4;
+    /// Extra reach for pairing bodies before they take their steps, in tiles per body.
+    pub const TURN_NEAR: f32 = 0.35;
+    /// Probe spacing for a moving part, bounded so a crowded room cannot make it arbitrarily expensive.
+    pub const TURN_STEP: f32 = gem_matter::GRAIN / 4.;
+    pub const TURN_PROBES: usize = 12;
+    pub const TURN_REFINE: usize = 4;
     /// How much more a body holds its place when it has its feet under it.
     pub const BRACES: f32 = 1.5;
     /// Speed received that can take its balance, tiles a second, how long it reels, and the share used to drive a joint reaction.
@@ -4283,6 +4292,8 @@ pub mod crowd {
 
 /// How much room the actual grains of a creature need when it moves by a wall.
 pub mod wall_pose {
+    /// The largest room window whose tile faces are prepared for reuse, in tiles.
+    pub const TILE_CACHE: i32 = 256;
     /// The share of a grain's width on one side of its center.
     pub const SKIN: f32 = 0.5;
     /// How far feet can settle into the floor without moving the whole pose.

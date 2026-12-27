@@ -66,6 +66,7 @@ impl World {
         let mut mobs = std::mem::take(&mut self.mobs);
         self.muster(&mobs);
         self.each(|w| w.scent_step());
+        let mut crowd_before = self.crowd_before(&mobs);
         let mut blows = std::mem::take(&mut self.sim.blows);
         blows.clear();
         for m in &mut mobs {
@@ -127,7 +128,7 @@ impl World {
         self.appetite_ends(&mut mobs);
         // Of what comes apart there is nothing left but its pieces, once they lie. The Warden and the Crown are not done yet.
         mobs.retain(|m| m.mode != Mode::Dead || m.t < DEAD_LEAVE || !crate::ether::parts(m.kind) || m.body.skin.is_empty() || m.body.left > 0 || matches!(m.kind, MobKind::Warden | MobKind::Crown) || crate::folk::is(m.kind));
-        self.crowd_step(&mut mobs);
+        self.crowd_step(&mut mobs, &mut crowd_before);
         self.haven_turns(&mut mobs);
         // Of more than so many the rest are quick to find their feet.
         for m in mobs.iter_mut().filter(|m| m.limp.is_some()).skip(crate::tuning::tumble::AT_ONCE) { if let Some(l) = &mut m.limp { (l.dazed, l.rises) = (0., 8.); } }
@@ -135,9 +136,10 @@ impl World {
         for m in &mut mobs {
             self.each(|w| if !w.lies_down() { w.keeps_apart(m); });
             self.sway_step(m);
-            self.mob_falls(m);
-            self.after_foe_blow(m, &blows);
         }
+        self.crowd_turns(&mut mobs, &crowd_before);
+        self.mob_falls_all(&mut mobs);
+        self.foe_blows(&mut mobs, &blows);
         blows.clear();
         self.sim.blows = blows;
         mobs.append(&mut self.mobs);
@@ -835,23 +837,29 @@ impl World {
     /// The weapon has reached a body. The defender can still stop the blow.
     pub(crate) fn wound_melee(&mut self, m: &mut Mob, damage: i32, angle: f32, push: f32, cut: Cut) {
         let bonus = self.sneak_bonus(m);
-        self.wound_with(m, damage, angle, push, cut, bonus);
+        self.wound_with(m, damage, angle, push, cut, bonus, None);
     }
 
     /// A blow (`damage` above 0) or a push (0) from the direction `angle`, `push` tiles back.
     pub(crate) fn wound(&mut self, m: &mut Mob, damage: i32, angle: f32, push: f32, cut: Cut) {
-        self.wound_with(m, damage, angle, push, cut, 0);
+        self.wound_with(m, damage, angle, push, cut, 0, None);
     }
 
-    fn wound_with(&mut self, m: &mut Mob, damage: i32, angle: f32, push: f32, cut: Cut, bonus: i32) {
+    /// The moving parts met at a known place, after any held shield was checked on the same sweep.
+    pub(crate) fn wound_peer(&mut self, m: &mut Mob, damage: i32, angle: f32, push: f32, cut: Cut, met: crate::blow::Met) {
+        self.wound_with(m, damage, angle, push, cut, 0, Some(met));
+    }
+
+    fn wound_with(&mut self, m: &mut Mob, damage: i32, angle: f32, push: f32, cut: Cut, bonus: i32, landed: Option<crate::blow::Met>) {
         if self.floor.courtyard_ward(m.x, m.y) { return; }
         if m.mode == Mode::Dead { return; }
-        self.party_struck(m);
-        let met = self.met(m, damage, &cut).pack();
+        if landed.is_none() { self.party_struck(m); }
+        let met = landed.unwrap_or_else(|| self.met(m, damage, &cut)).pack();
         self.events.push(Event { kind: Ev::Hit, x: m.x, y: m.y, n: damage as f32, cells: met, ..Default::default() });
-        if damage > 0 { self.fate_cut(m, cut); }
+        if damage > 0 && landed.is_none() { self.fate_cut(m, cut); }
         if m.kind == MobKind::Keeper { return; }
-        let Some((damage, cut)) = self.fended(m, damage, angle, cut) else { return };
+        let fended = if landed.is_some() { Some((damage, cut)) } else { self.fended(m, damage, angle, cut) };
+        let Some((damage, cut)) = fended else { return };
         m.hurt_until = self.time + 0.14;
         let push = if m.kind == MobKind::Crown { 0. } else { push };
         self.ground_tips(m, angle, push);

@@ -219,12 +219,44 @@ impl Placed<'_> {
 
 #[derive(Clone, Copy)]
 struct Hit { at: V, by: V }
-pub(crate) struct Room<'a> { f: &'a Floor, placed: Vec<Placed<'a>>, shaped: Vec<usize> }
+pub(crate) struct Room<'a> { f: &'a Floor, placed: Vec<Placed<'a>>, shaped: Vec<usize>, tile_boxes: Option<TileBoxes> }
+
+/// The static slabs cut out of each tile. A body can ask the same tile hundreds of times while its joints find room.
+struct TileBoxes {
+    x: i32, y: i32, w: i32, h: i32,
+    boxes: std::cell::OnceCell<(Vec<usize>, Vec<Bounds>)>,
+}
+
+impl TileBoxes {
+    fn around(b: Bounds) -> Option<Self> {
+        let (x, y) = (b.low.0.floor() as i32, b.low.1.floor() as i32);
+        let (w, h) = ((b.high.0.floor() as i32).checked_sub(x)?.checked_add(1)?, (b.high.1.floor() as i32).checked_sub(y)?.checked_add(1)?);
+        if w <= 0 || h <= 0 || w.checked_mul(h)? > TILE_CACHE { return None; }
+        Some(Self { x, y, w, h, boxes: std::cell::OnceCell::new() })
+    }
+
+    fn at(&self, x: i32, y: i32, room: &Room<'_>) -> Option<&[Bounds]> {
+        let (u, v) = (x - self.x, y - self.y);
+        if u < 0 || u >= self.w || v < 0 || v >= self.h { return None; }
+        let (starts, boxes) = self.boxes.get_or_init(|| {
+            let mut starts = Vec::with_capacity((self.w * self.h + 1) as usize);
+            let mut boxes = vec![];
+            for y in self.y..self.y + self.h { for x in self.x..self.x + self.w {
+                starts.push(boxes.len());
+                room.tile_solids(x, y, room.tile(x, y), |b| boxes.push(b));
+            } }
+            starts.push(boxes.len());
+            (starts, boxes)
+        });
+        let i = (v * self.w + u) as usize;
+        Some(&boxes[starts[i]..starts[i + 1]])
+    }
+}
 
 impl<'a> Room<'a> {
     /// Coarse check before posing any doors or furniture. Open floor by itself needs no room solver.
     pub(crate) fn may_meet(f: &Floor, at: V, reach: f32) -> bool {
-        let room = Room { f, placed: vec![], shaped: vec![] };
+        let room = Room { f, placed: vec![], shaped: vec![], tile_boxes: None };
         let b = Bounds::around(at, reach);
         if room.near(b, false) { return true; }
         let reach = reach + DOOR_REACH.larger(PROP_REACH);
@@ -243,7 +275,7 @@ impl<'a> Room<'a> {
     }
 
     fn of(f: &'a Floor, props: &'a [crate::props::Prop], leaves: &'a [crate::doors::Leaf], time: Option<f32>, b: Bounds) -> Self {
-        let mut room = Self { f, placed: vec![], shaped: vec![] };
+        let mut room = Self { f, placed: vec![], shaped: vec![], tile_boxes: TileBoxes::around(b) };
         let mut parts = vec![];
         if !f.doors.is_empty() {
             let mut ids = vec![];
@@ -315,10 +347,14 @@ impl<'a> Room<'a> {
         for y in y0..=y1 { for x in x0..=x1 {
             let Some(i) = self.tile(x, y) else { return true };
             let f = self.f;
-            if !f.tiles[i].open() || f.flags[i] & OPAQUE != 0 && f.door_at[i] < 0 { return true; }
             if f.walls.kept(i).is_some() { return true; }
+            if Self::closed(f, i) {
+                if b.low.2 < Self::wall_top(f, i) { return true; }
+                continue;
+            }
             let g = f.ground[i];
-            if b.high.2 > f.ceil[i] || f.deck_over(i).is_some_and(|k| { let (under, top) = f.deck_faces(k); b.high.2 > under && b.low.2 < top }) { return true; }
+            if Self::roof_top(f, i).is_some_and(|top| b.low.2 < top && b.high.2 > f.ceil[i])
+                || f.deck_over(i).is_some_and(|k| { let (under, top) = f.deck_faces(k); b.high.2 > under && b.low.2 < top }) { return true; }
             if f.flags[i] & SOLID != 0 && !self.shaped.contains(&i) && b.low.2 < g + FURNITURE { return true; }
             if bed && (!f.lies_level(i) || b.low.2 < g - SOLE) { return true; }
         } }
@@ -332,17 +368,39 @@ impl<'a> Room<'a> {
         (y0..=y1).flat_map(move |y| (x0..=x1).map(move |x| (x, y, self.tile(x, y))))
     }
 
-    fn boxes(&self, x: i32, y: i32, i: Option<usize>, mut add: impl FnMut(Bounds)) {
+    fn boxes(&self, x: i32, y: i32, i: Option<usize>, add: impl FnMut(Bounds)) {
+        if let Some(boxes) = self.tile_boxes.as_ref().and_then(|cache| cache.at(x, y, self)) {
+            boxes.iter().copied().for_each(add);
+        } else {
+            self.tile_solids(x, y, i, add);
+        }
+    }
+
+    fn closed(f: &Floor, i: usize) -> bool { !f.tiles[i].open() || f.flags[i] & OPAQUE != 0 && f.door_at[i] < 0 }
+
+    fn wall_top(f: &Floor, i: usize) -> f32 { if f.is_land() { f.ceil[i] } else { f32::MAX } }
+
+    fn roof_top(f: &Floor, i: usize) -> Option<f32> {
+        if !f.is_land() { return Some(f32::MAX); }
+        f.over.get(i).copied().filter(|&top| top > f.ceil[i])
+    }
+
+    fn tile_solids(&self, x: i32, y: i32, i: Option<usize>, mut add: impl FnMut(Bounds)) {
         let f = self.f;
         let tile = Bounds { low: V(x as f32, y as f32, -f32::MAX), high: V((x + 1) as f32, (y + 1) as f32, f32::MAX) };
-        if i.is_none_or(|i| f.walls.kept(i).is_none() && (!f.tiles[i].open() || f.flags[i] & OPAQUE != 0 && f.door_at[i] < 0)) { add(tile); return; }
+        let Some(i) = i else { add(tile); return; };
+        if f.walls.kept(i).is_none() && Self::closed(f, i) {
+            add(Bounds { high: V(tile.high.0, tile.high.1, Self::wall_top(f, i)), ..tile });
+            return;
+        }
         for block in crate::masonry::remaining(f, x, y) {
             let [lx, ly, lz] = block.from.map(|v| v as f32 * GRAIN);
             let [hx, hy, hz] = block.to.map(|v| v as f32 * GRAIN);
             add(Bounds { low: V(lx, ly, lz), high: V(hx, hy, hz) });
         }
-        let i = i.unwrap();
-        add(Bounds { low: V(tile.low.0, tile.low.1, f.ceil[i]), high: tile.high });
+        if let Some(top) = Self::roof_top(f, i) {
+            add(Bounds { low: V(tile.low.0, tile.low.1, f.ceil[i]), high: V(tile.high.0, tile.high.1, top) });
+        }
         if let Some(k) = f.deck_over(i) {
             let (under, top) = f.deck_faces(k);
             add(Bounds { low: V(tile.low.0, tile.low.1, under), high: V(tile.high.0, tile.high.1, top) });
@@ -365,8 +423,9 @@ impl<'a> Room<'a> {
     fn hit(&self, p: V, r: f32, from: V, bed: bool) -> Option<Hit> {
         let f = self.f;
         let mut by = V::default();
-        for (x, y, i) in self.tiles(Bounds::around(p, r)) {
-            self.boxes(x, y, i, |b| { if let Some(d) = b.push(p, r, from) && d.dot(d) > by.dot(by) { by = d; } });
+        let probe = Bounds::around(p, r);
+        for (x, y, i) in self.tiles(probe) {
+            self.boxes(x, y, i, |b| { if (r == 0. || b.overlaps(probe)) && let Some(d) = b.push(p, r, from) && d.dot(d) > by.dot(by) { by = d; } });
             let Some(i) = i.filter(|&i| f.tiles[i].open() && (bed || self.plain(i))) else { continue; };
             let (u, v) = ((p.0 - x as f32).clamp(0., 1.), (p.1 - y as f32).clamp(0., 1.));
             let g = f.ground_in(i, u, v);
@@ -582,6 +641,26 @@ impl Mob {
 mod tests {
     use super::*;
     use crate::map::ThingKind;
+
+    #[test]
+    fn the_sky_is_clear_above_the_wall_and_roof() {
+        let mut w = World::lab(5);
+        let f = &mut w.floor;
+        f.depth = 0;
+        f.ceil.fill(crate::land::SKY);
+        f.over = vec![0.; f.tiles.len()];
+        let wall = f.idx(10.5, 6.5);
+        let roof = f.idx(10.5, 7.5);
+        f.tiles[wall] = crate::map::Tile::Wall;
+        (f.ceil[wall], f.ceil[roof], f.over[roof]) = (2., 2., 3.);
+        let at = V(10.5, 6.5, 2.);
+        let floor = Room::around(f, at, 3.);
+        for (y, h, meet) in [(6.5, 1., true), (6.5, 2.2, false), (7.5, 1., false), (7.5, 2.5, true), (7.5, 3.2, false)] {
+            let from = V(9.5, y, h);
+            let to = V(11.5, y, h);
+            assert_eq!(floor.sweep(from, to, 0.06).is_some(), meet, "height {h} along row {y}");
+        }
+    }
 
     #[test]
     fn a_glancing_limb_keeps_its_motion_along_the_wall() {

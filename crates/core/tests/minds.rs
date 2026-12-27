@@ -539,3 +539,28 @@ fn the_guard_can_only_wound_where_its_pick_goes() {
     assert_eq!(blows(1.02, 0.), 0, "the pick never reaches the player off the weapon's side");
     assert_eq!(blows(0., 3.2), 0, "the pick goes underneath an airborne player");
 }
+
+#[test]
+fn another_body_can_stop_a_guard_pick_once() {
+    let blow = |x: f32| {
+        let mut w = meet(MobKind::Bonehand, false, 1.08);
+        let id = w.lab_beast(MobKind::Rat, x, 6.04);
+        let peer = w.mobs.iter_mut().find(|m| m.id == id).unwrap();
+        // Keep the rat at the height of the pick for this one swing.
+        peer.set(Mode::Stagger);
+        (peer.timer, peer.face, peer.h, peer.stuck) = (9., UP, 1., 3.);
+        let m = &mut w.mobs[0];
+        m.set(Mode::Windup);
+        (m.t, m.since) = (9., 9.);
+        let (mut delver, mut creature) = (0, 0);
+        for _ in 0..15 {
+            w.events.clear();
+            step(&mut w);
+            delver += w.events.iter().filter(|e| e.kind == Ev::Hurt).count();
+            creature += w.events.iter().filter(|e| e.kind == Ev::Hit).count();
+        }
+        (delver, creature)
+    };
+    assert_eq!(blow(9.1), (0, 1), "one hit on the body across the pick's path");
+    assert_eq!(blow(10.52), (1, 0), "the delver is hit with the same swing when the peer is to the side");
+}

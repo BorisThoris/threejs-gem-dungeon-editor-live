@@ -184,10 +184,26 @@ impl World {
         let (eye, dir, far) = line;
         let (all, held) = on_line(b, &self.sim.pose, eye, dir, far);
         if all < LEAST || (held as f32) < all as f32 * HOLE { return None; }
+        Some(self.bites_shield(b, cut, eye + dir * far, dir, worth, whose))
+    }
+
+    /// The moving grain has already met a board while it was still held.
+    pub(crate) fn shield_met(&mut self, m: &mut Mob, damage: i32, cut: Cut, at: V, way: V) {
+        let mut pose = std::mem::take(&mut self.sim.pose);
+        let mut spare = std::mem::take(&mut self.sim.spare);
+        m.stand_shield(self, 1., &mut pose, &mut spare);
+        (self.sim.pose, self.sim.spare) = (pose, spare);
+        let Some(mut held) = m.shield.take() else { return };
+        if !self.bites_shield(&mut held.body, cut, at, way, damage as f32, Some(m.kind)) {
+            held.took = self.time;
+            m.shield = Some(held);
+        }
+    }
+
+    fn bites_shield(&mut self, b: &mut Body, cut: Cut, at: V, dir: V, worth: f32, whose: Option<crate::map::MobKind>) -> bool {
         let whole = plan(F).slots.len() as f32;
         let share = worth * BITE * whole / b.left.max(1) as f32;
         let flat = V(dir.0, dir.1, 0.).norm();
-        let at = eye + dir * far;
         let blow = Blow { share: share.smaller(0.999), cut, push: (flat.0, flat.1), at, iron: false, built: true, apart: false, weight: 0, who: None };
         self.carve(F, b, &blow, |_| false);
         let ends = share >= 1. || left(b) < STANDS;
@@ -195,7 +211,7 @@ impl World {
         if ends { self.carve(F, b, &Blow { share: 1., ..blow }, |_| true); }
         self.events.push(Event { kind: if ends { Ev::Splits } else { Ev::Blocked }, x: at.0, y: at.1, h: at.2, n: left(b), mob: whose, ..Default::default() });
         self.noise(at.0, at.1, crate::tuning::noise::HIT, false);
-        Some(ends)
+        ends
     }
 
     /// Something is about to hit the player from (fx, fy). Whether what they hold in front has stopped all of it.

@@ -7,6 +7,11 @@ use crate::tuning::{DT, crowd::*};
 use gem_matter::same::{Alike, Same};
 use gem_matter::{Figure, Part, V, Zone, plan};
 
+#[path = "crowd_support.rs"] mod support;
+pub(crate) use support::Bearing;
+#[path = "crowd_turns.rs"] mod turns;
+pub(crate) use turns::CrowdBefore;
+
 type Edges = [Vec<u16>; 6];
 
 fn edge(p: &gem_matter::Plan, i: u16, k: usize) -> f32 {
@@ -40,7 +45,7 @@ fn edges(f: Figure) -> &'static [Edges] {
 }
 
 /// The box carried by a part, with the half edges in the same frame the grains are in.
-struct Volume { at: V, edges: [V; 3], faces: [V; 3], reach: f32 }
+struct Volume { part: Part, local: V, half: V, at: V, edges: [V; 3], faces: [V; 3], reach: f32 }
 
 #[derive(Clone, Copy)]
 pub(crate) struct Meeting { pub at: V, pub n: V, pub time: f32, pub deep: f32 }
@@ -50,18 +55,24 @@ impl Volume {
         let end = |k: usize| sides[k].iter().copied().find(|i| body.skin.get(*i as usize).is_none_or(|s| s.held)).map(|i| edge(p, i, k));
         let lo = V(end(0)?, end(1)?, end(2)?);
         let hi = V(end(3)?, end(4)?, end(5)?);
-        let half = (hi - lo) * 0.5;
+        let mut v = Self::new(part, (lo + hi) * 0.5, (hi - lo) * 0.5);
+        v.at = v.at + base;
+        v.part.at = v.part.at + base;
+        Some(v)
+    }
+
+    fn new(part: Part, local: V, half: V) -> Self {
         let [a, b, c] = [part.turn.0, part.turn.1, part.turn.2];
         let edges = [a * half.0, b * half.1, c * half.2];
         let faces = [b.cross(c), c.cross(a), a.cross(b)];
         let reach = edges.iter().map(|a| a.len()).sum();
-        Some(Self { at: part.put((lo + hi) * 0.5) + base, edges, faces, reach })
+        Self { part, local, half, at: part.put(local), edges, faces, reach }
     }
 
     fn width(&self, n: V) -> f32 { self.edges.iter().map(|a| a.dot(n).abs()).sum() }
 
     /// The separating planes of two boxes also say when the parts first touched over a step.
-    fn meets(&self, b: &Self, a_shift: V, b_shift: V, travel: V, way: V) -> Option<Meeting> {
+    fn meets(&self, b: &Self, a_shift: V, b_shift: V, travel: V, way: V, levels: bool) -> Option<Meeting> {
         let (a_at, b_at) = (self.at + a_shift, b.at + b_shift);
         let delta = b_at - a_at;
         let reach = self.reach + b.reach + travel.len();
@@ -72,6 +83,7 @@ impl Volume {
         let mut first = V::default();
         let mut nearest = V::default();
         let mut depth = f32::MAX;
+        let mut up = f32::MAX;
         let mut overlaps = true;
         let cross = self.edges.into_iter().flat_map(|x| b.edges.map(|y| x.cross(y)));
         for axis in self.faces.into_iter().chain(b.faces).chain(cross) {
@@ -84,6 +96,7 @@ impl Volume {
             let by = travel.dot(axis);
             let left = wide - now.abs();
             overlaps &= left > 0.;
+            if levels && axis.2.abs() >= crate::tuning::falls::BEARS_UP { up = up.smaller(left / axis.2.abs()); }
             let flat = V(axis.0, axis.1, 0.);
             let flatness = flat.len();
             if flatness > SEAM && left / flatness < depth {
@@ -105,9 +118,10 @@ impl Volume {
             leaves = leaves.smaller(a.larger(b));
             if enters > leaves || leaves < 0. { return None; }
         }
+        // Leave a shallow standing contact to the solver that can move bodies up and down.
         let (n, time, deep) = if enters >= 0. && first.len() > SEAM {
             (first, enters, travel.dot(first).larger(0.) * (1. - enters))
-        } else if overlaps && nearest.len() > SEAM {
+        } else if overlaps && nearest.len() > SEAM && depth < up {
             (nearest, 0., depth)
         } else { return None };
         let at = (a_at + b_at + n * (self.width(n) - b.width(n))) * 0.5;
@@ -116,22 +130,23 @@ impl Volume {
 }
 
 /// The collision volumes follow the fitted pose and the attached grains. A body can be flat or missing a part.
-struct Standing { parts: Vec<Volume>, center: V }
+struct Standing { parts: Vec<Option<Volume>>, center: V }
 impl Standing {
     fn of(world: &World, m: &Mob, pose: &mut Vec<Part>, spare: &mut [Vec<Part>; 2]) -> Self {
         m.stand_in(world, 1., pose, spare);
         let floor = &world.floor;
         let base = V(0., 0., if floor.tall { m.z } else { floor.ground_at(m.x, m.y) });
         let f = m.figure();
-        let parts = pose.iter().zip(edges(f)).filter_map(|(&part, sides)| Volume::of(part, base, &m.body, plan(f), sides)).collect();
+        let p = plan(f);
+        let parts = pose.iter().zip(edges(f)).map(|(&part, sides)| Volume::of(part, base, &m.body, p, sides)).collect();
         Self { parts, center: V(m.x, m.y, base.2) }
     }
-    fn meets(&self, b: &Self, a: &Mob, other: &Mob, motion: V, flying: bool) -> Option<Meeting> {
+    fn meets(&self, b: &Self, a: &Mob, other: &Mob, motion: V, flying: bool, tall: bool) -> Option<Meeting> {
         let a_shift = V(a.x - self.center.0, a.y - self.center.1, 0.);
         let b_shift = V(other.x - b.center.0, other.y - b.center.1, 0.);
         let gap = b.center + b_shift - self.center - a_shift;
         let way = if gap.len() > SEAM { gap } else if motion.len() > SEAM { motion } else { V(if a.id < other.id { 1. } else { -1. }, 0., 0.) };
-        self.parts.iter().flat_map(|x| b.parts.iter().filter_map(move |y| x.meets(y, a_shift, b_shift, motion, way)))
+        self.parts.iter().flatten().flat_map(|x| b.parts.iter().flatten().filter_map(move |y| x.meets(y, a_shift, b_shift, motion, way, tall && !flying && (self.center.2 - b.center.2).abs() > SEAM)))
             .filter(|m| !flying || motion.dot(m.n) > SEAM)
             .min_by(|a, b| if flying { a.time.against(&b.time).then_with(|| b.deep.against(&a.deep)) } else { b.deep.against(&a.deep) })
     }
@@ -151,7 +166,7 @@ impl Step {
 }
 
 impl World {
-    pub(crate) fn crowd_step(&mut self, mobs: &mut [Mob]) {
+    pub(crate) fn crowd_step(&mut self, mobs: &mut [Mob], before: &mut CrowdBefore) {
         // The throw already carries motion through the same contact test in flung_step.
         let mut people: Vec<_> = mobs.iter().enumerate().filter(|(_, m)| m.fightable() && m.flung == (0., 0.)).map(|(i, m)| Step::of(i, m)).collect();
         let mut pose = std::mem::take(&mut self.sim.pose);
@@ -166,8 +181,11 @@ impl World {
                 if !a.close(b, one, other, motion) { continue; }
                 let sa = a.body.get_or_insert_with(|| Standing::of(self, one, &mut pose, &mut spare));
                 let sb = b.body.get_or_insert_with(|| Standing::of(self, other, &mut pose, &mut spare));
-                let Some(met) = sa.meets(sb, one, other, motion, false) else { continue };
-                self.crowd_pair(one, other, a.radius, b.radius, motion, met);
+                let Some(met) = sa.meets(sb, one, other, motion, false, self.floor.tall) else { continue };
+                let closing = motion.dot(met.n).larger(0.);
+                if self.crowd_pair(one, other, a.radius, b.radius, closing, met) {
+                    before.remember_resolution(one.id, other.id);
+                }
             }
         }
         (self.sim.pose, self.sim.spare) = (pose, spare);
@@ -192,7 +210,7 @@ impl World {
             if i == j || !b.fightable() || !sa.close(&Step::of(j, b), a, b, motion) { continue; }
             let sa = posed.get_or_insert_with(|| Standing::of(self, a, &mut pose, &mut spare));
             let sb = Standing::of(self, b, &mut pose, &mut spare);
-            let Some(met) = sa.meets(&sb, a, b, motion, true) else { continue };
+            let Some(met) = sa.meets(&sb, a, b, motion, true, self.floor.tall) else { continue };
             let closing = (speed - V(b.flung.0, b.flung.1, 0.)).dot(met.n);
             if closing < crate::tuning::kick::STOPS || !self.crowd_clear(a, b, met.at.2) { continue; }
             if first.is_none_or(|(k, was)| met.time < was.time || met.time == was.time && b.id < mobs[k].id) { first = Some((j, met)); }
@@ -202,14 +220,13 @@ impl World {
 
     fn crowd_clear(&self, a: &Mob, b: &Mob, z: f32) -> bool { crate::nav::sees(&self.floor, (a.x, a.y, z), (b.x, b.y, z), false) }
 
-    fn crowd_pair(&mut self, a: &mut Mob, b: &mut Mob, ar: f32, br: f32, motion: V, met: Meeting) {
+    fn crowd_pair(&mut self, a: &mut Mob, b: &mut Mob, ar: f32, br: f32, closing: f32, met: Meeting) -> bool {
         let Meeting { at, n, time, deep } = met;
-        if !self.crowd_clear(a, b, at.2) { return; }
+        if !self.crowd_clear(a, b, at.2) { return false; }
         let (wa, wb) = (self.crowd_weight(a), self.crowd_weight(b));
-        if wa + wb == 0. { return; }
+        if wa + wb == 0. { return false; }
         let a_takes = wa / (wa + wb);
         let b_takes = 1. - a_takes;
-        let closing = motion.dot(n).larger(0.);
         let room = deep.smaller(SEPARATE + closing * YIELDS);
         let left = self.crowd_slide(a, -n, ar, room * a_takes);
         let right = if b_takes > 0. { self.crowd_slide(b, n, br, room * b_takes + left) } else { left };
@@ -221,6 +238,7 @@ impl World {
             self.crowd_reel(a, at, -n, speed * a_takes);
             self.crowd_reel(b, at, n, speed * b_takes);
         }
+        true
     }
 
     /// What a given push can move, less when a load-bearing foot grips the floor.

@@ -5,6 +5,7 @@
 
 use gem_matter::same::Same;
 use gem_matter::same::Alike;
+use crate::crowd::{Bearing, Meeting};
 use crate::ether::Cut;
 use crate::heights::{CLIMB, HEAD};
 use crate::map::*;
@@ -143,7 +144,7 @@ impl World {
         if let Some(k) = under {
             felt = (felt * felt - 2. * FALLS * BODY_TAKES).larger(0.).sqrt();
             let mut m = self.mobs.swap_remove(k);
-            self.mob_struck_down(&mut m, v);
+            self.mob_struck_down(&mut m, v, None);
             self.mobs.push(m);
         }
         self.emit(Ev::Land, x, y, felt);
@@ -155,16 +156,30 @@ impl World {
     }
 
     /// From the feet up: a blow that comes from above, or the ground.
-    fn mob_struck_down(&mut self, m: &mut Mob, speed: f32) {
+    fn mob_struck_down(&mut self, m: &mut Mob, speed: f32, from: Option<(V, V)>) {
         let (stagger, hearts) = blow_of_fall(speed);
         if stagger <= 0. && hearts <= 0. { return; }
         let harm = harm_done(hearts);
-        if harm > 0 { self.wound(m, harm, m.face, 0., Cut::Ball { eye: V(m.x, m.y, 0.05), dir: V(0., 0., 1.) }); }
+        if harm > 0 {
+            let (eye, dir) = from.map_or((V(m.x, m.y, 0.05), V(0., 0., 1.)), |(at, n)| (at - V(0., 0., m.z), n));
+            self.wound(m, harm, m.face, 0., Cut::Ball { eye, dir });
+        }
         if m.mode != Mode::Dead && m.fightable() && m.kind != MobKind::Crown && m.mode != Mode::Sleep { m.reel(stagger.larger(if harm > 0 { 0.4 } else { 0. })); }
     }
 
-    /// The same for a creature. It is out of the list while this is asked.
-    pub(crate) fn mob_falls(&mut self, m: &mut Mob) {
+    /// Whoever is lowest first, so somebody riding on another can fall as soon as what carries them falls.
+    pub(crate) fn mob_falls_all(&mut self, mobs: &mut [Mob]) {
+        if !self.floor.tall {
+            for i in 0..mobs.len() { self.mob_falls(mobs, i); }
+            return;
+        }
+        let mut order: Vec<_> = (0..mobs.len()).collect();
+        order.sort_by(|&a, &b| mobs[a].z.against(&mobs[b].z).then_with(|| mobs[a].id.cmp(&mobs[b].id)));
+        for i in order { self.mob_falls(mobs, i); }
+    }
+
+    fn mob_falls(&mut self, mobs: &mut [Mob], i: usize) {
+        let m = &mut mobs[i];
         m.pz = m.z;
         let ground = self.floor.bears(m.x, m.y, m.z);
         if !self.floor.tall || (m.x - m.stood.0).hypotenuse(m.y - m.stood.1) > SET_DOWN { (m.z, m.vz, m.stood) = (ground, 0., (m.x, m.y)); return; }
@@ -172,7 +187,26 @@ impl World {
         if m.gone { (m.z, m.vz) = (ground, 0.); return; }
         if m.flies() { m.z += (ground - m.z) * (SOARS * DT).smaller(1.); m.vz = 0.; return; }
         if m.z < ground { (m.z, m.vz) = (ground, 0.); return; }
-        let v = drops(&mut m.z, &mut m.vz, ground);
+        let (mut z, mut vz) = (m.z, m.vz);
+        let v = drops(&mut z, &mut vz, ground);
+        let down = m.z - z;
+        let lift = if m.vz == 0. { SETTLES } else { 0. };
+        // A body at rest can settle as the pose beneath it rises or lowers a little.
+        let reach = (down + lift).smaller(m.z - ground);
+        if m.fightable() && m.z > ground && down > 0.
+            && let Some((bearing, met)) = self.crowd_support(mobs, i, lift, reach)
+        {
+            let m = &mut mobs[i];
+            let held = m.z + lift - (reach + lift) * met.time;
+            if held > ground {
+                let speed = if m.vz < 0. { -(m.vz - FALLS * DT) } else { 0. };
+                (m.z, m.vz) = (held, 0.);
+                if speed > 0. { self.mob_lands_on(mobs, i, bearing, met, speed); }
+                return;
+            }
+        }
+        let m = &mut mobs[i];
+        (m.z, m.vz) = (z, vz);
         if m.vz != 0. && !m.rooted() { (m.x, m.y) = off_the_edge(&self.floor, (m.x, m.y, m.z), 0.3, &self.sim.walk); m.stood = (m.x, m.y); }
         let Some(v) = v else { return };
         self.deck_struck(self.mob_place(m), m.heft(), v);
@@ -180,6 +214,37 @@ impl World {
         self.emit(Ev::Land, m.x, m.y, felt);
         self.noise(m.x, m.y, (felt * LOUD).smaller(noise::SMASH), false);
         self.each(|w| { if (w.player.x - m.x).hypotenuse(w.player.y - m.y) < PLAYER_R + m.girth() && (w.player.z - ground).abs() < CLIMB && blow_of_fall(v).1 > 0. { w.hurt("something that fell on you", m.x, m.y); } });
-        if m.mode != Mode::Dead { self.mob_struck_down(m, felt); }
+        if m.mode != Mode::Dead { self.mob_struck_down(m, felt, None); }
+    }
+
+    /// The body stops the fall above the stones. It takes the blow where it was met.
+    fn mob_lands_on(&mut self, mobs: &mut [Mob], i: usize, bearing: Bearing, met: Meeting, speed: f32) {
+        let across = speed * -met.n.2;
+        let weigh = mobs[i].heft();
+        match bearing {
+            Bearing::Alive(j) => {
+                let m = &mut mobs[j];
+                let (takes, _) = crate::kick::shares(across, weigh, crate::kick::unmoved(m));
+                self.mob_struck_down(m, takes, Some((met.at, met.n)));
+                if takes > FEELS_IT && let Some(l) = &mut m.limp {
+                    l.struck(met.at - V(0., 0., m.z), met.n * (l.mass() * takes));
+                }
+            }
+            Bearing::Rest(j) => {
+                let body = &mut self.lost[j];
+                let Some(l) = &mut body.limp else { return };
+                let (takes, _) = crate::kick::shares(across, weigh, l.mass());
+                if takes > FEELS_IT {
+                    let base = self.floor.ground_at(body.at.0, body.at.1);
+                    l.struck(met.at - V(0., 0., base), met.n * (l.mass() * takes));
+                    (l.still, body.rests, body.t) = (0., false, 0.);
+                }
+            }
+        }
+        let m = &mut mobs[i];
+        let felt = (speed * speed - 2. * FALLS * BODY_TAKES).larger(0.).sqrt();
+        self.emit(Ev::Land, m.x, m.y, felt);
+        self.noise(m.x, m.y, (felt * LOUD).smaller(noise::SMASH), false);
+        self.mob_struck_down(m, felt, Some((met.at, met.n * -1.)));
     }
 }
