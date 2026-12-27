@@ -109,6 +109,17 @@ fn shape(parts: &mut [gem_matter::Part], w: Weapon, m: Option<Make>, act: Do, t:
         p.at = at + resize(p.at - at);
         p.turn = gem_matter::R(resize(p.turn.0), resize(p.turn.1), resize(p.turn.2));
     }
+    if arm && matches!(w, Weapon::Maul | Weapon::Greatsword)
+        && let [Some((rear, _)), Some((lead, _))] = gem_matter::hands::limb_anchors(f)
+    {
+        // Follow each resized grip section as a unit so the weapon's proportions never stretch the hand.
+        let [back, front] = gem_matter::hands::long_grips(f);
+        let (before_rear, after_rear) = parts.split_at_mut(rear);
+        for (arm, socket) in [(&mut before_rear[lead..], front), (after_rear, back)] {
+            let shift = turn.2 * (socket * (length - 1.));
+            for part in arm { part.at = part.at + shift; }
+        }
+    }
     // A resized stave moves the string. The fingers that draw it follow.
     if let Some(before) = original
         && let (Some(at), Some((palm, _))) = (crate::weapon_mesh::bow_nock(parts), gem_matter::hands::limb_anchors(f)[1])
@@ -895,23 +906,31 @@ mod tests {
 
     #[test]
     fn both_hands_keep_their_grip_through_the_turn() {
-        for w in [Weapon::Maul, Weapon::Greatsword] {
-            for act in [Do::Stir, Do::Dive] {
-                for step in 0..=42 {
-                    let t = step as f32 / 42.;
-                    let mut parts = vec![];
-                    pose(w.arm(), act, t, &mut parts);
-                    let plain = parts.clone();
-                    shape(&mut parts, w, None, act, t, true);
-                    let mut farthest = 0f32;
-                    for s in &plan(w.arm()).slots {
-                        let j = s.part as usize;
-                        let d = (parts[j].put(s.at) - plain[j].put(s.at)).len();
-                        assert!(d.is_finite());
-                        if s.zone == gem_matter::Zone::Held { farthest = farthest.max(d); }
-                        else { assert!(d < 0.00001); }
+        for (w, sockets, radius) in [(Weapon::Maul, [-0.36, 0.10], 0.045), (Weapon::Greatsword, [-0.245, 0.], 0.034)] {
+            let f = w.arm();
+            let made = (0..256).map(|s| Make::roll(s, 6, w)).find(|m| (m.stats(w).reach - 1.).abs() > 0.05).unwrap();
+            let anchors = gem_matter::hands::limb_anchors(f);
+            for (act, steps) in [(Do::Idle, 1), (Do::Open, 14), (Do::Carry, 14), (Do::Stir, 42), (Do::Dive, 42)] {
+                for step in 0..=steps {
+                    let t = step as f32 / steps as f32;
+                    let (at, turn) = gem_matter::hands::grip(f, act, t);
+                    let mut plain = vec![];
+                    pose(f, act, t, &mut plain);
+                    for make in [None, Some(made)] {
+                        let mut parts = plain.clone();
+                        shape(&mut parts, w, make, act, t, true);
+                        let (length, _) = gem_core::make::proportions(w, make);
+                        for (side, (anchor, socket)) in anchors.into_iter().zip(sockets).enumerate() {
+                            let (palm, cuff) = anchor.unwrap();
+                            let sign = if side == 0 { -1. } else { 1. };
+                            let root = parts[palm].put(V(0.012, -(radius + 0.045) * sign, 0.));
+                            let section = at + turn.2 * (socket * length);
+                            assert!((root - section).len() < 0.001, "{w:?} {act:?} {t:.2} side {side} missed its grip");
+                            assert_eq!(parts[palm].turn, plain[palm].turn);
+                            let wrist = parts[cuff].at - parts[palm].at;
+                            assert!((wrist - (plain[cuff].at - plain[palm].at)).len() < 0.001);
+                        }
                     }
-                    assert!(farthest > 0.1);
                 }
             }
         }

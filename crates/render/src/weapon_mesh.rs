@@ -146,11 +146,14 @@ fn maul() -> &'static [Vertex] {
         round(&mut mesh, &[row(-0.500, 0.041, 0.037), row(-0.468, 0.052, 0.043),
             row(-0.33, 0.045, 0.041), row(0., 0.045, 0.038), row(0.45, 0.041, 0.037),
             row(0.68, 0.048, 0.044), row(0.96, 0.052, 0.041)], &[brass, oak, oak, oak, oak, iron]);
-        let rings: Vec<_> = (0..=30).map(|i| {
-            let r = if i % 3 == 1 { 0.048 } else { 0.046 };
-            row(-0.40 + i as f32 * 0.018, r, r * 0.89)
-        }).collect();
-        round(&mut mesh, &rings, &[[0.24, 0.14, 0.08, 0.11], [0.28, 0.17, 0.10, 0.11], [0.20, 0.12, 0.07, 0.12]]);
+        let [rear, lead] = gem_matter::hands::long_grips(Figure::ArmMaul);
+        for (center, before, after) in [(rear, 0.105, 0.115), (lead, 0.112, 0.120)] {
+            let rings: Vec<_> = (0..=14).map(|i| {
+                let r = if i % 3 == 1 { 0.048 } else { 0.046 };
+                row(center - before + (before + after) * i as f32 / 14., r, r * 0.89)
+            }).collect();
+            round(&mut mesh, &rings, &[[0.24, 0.14, 0.08, 0.11], [0.28, 0.17, 0.10, 0.11], [0.20, 0.12, 0.07, 0.12]]);
+        }
 
         // A forged cheek between two hard striking faces. The chamfers show at each edge of the iron.
         let profile = [(-0.287, 0.091, 0.098), (-0.269, 0.111, 0.119),

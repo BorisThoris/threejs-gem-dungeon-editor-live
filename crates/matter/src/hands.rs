@@ -123,10 +123,13 @@ pub(crate) fn satchel(m: &mut Model, side: f32) {
 /// A fist holding something: `thing` is drawn in the grip's own frame.
 fn wield(m: &mut Model, h: &Hold, s: f32, r: f32, trigger: bool, thing: impl FnOnce(&mut Model)) {
     let g = aim(h.dir, h.edge);
-    let own = g.then(yaw(h.round * s));
     m.on(Zone::Held).within(h.at, g, thing);
-    m.within(h.at, own, |m| fist(m, s, r, trigger));
-    forearm(m, h.at + own.go(v(-0.105, (r + 0.042) * s, -0.028)), h.elbow);
+    grasp(m, h.at, g.then(yaw(h.round * s)), h.elbow, s, r, trigger);
+}
+
+fn grasp(m: &mut Model, at: V, turn: R, elbow: V, side: f32, radius: f32, trigger: bool) {
+    m.within(at, turn, |m| fist(m, side, radius, trigger));
+    forearm(m, at + turn.go(v(-0.105, (radius + 0.042) * side, -0.028)), elbow);
 }
 
 /// The support glove keeps hold of the weapon as its weight travels.
@@ -309,15 +312,24 @@ fn swing(keys: &[Hold; 7], act: Act, t: f32) -> Hold {
     hold(a.at.lerp(b.at, u), a.dir.lerp(b.dir, u), a.edge.lerp(b.edge, u), lerp(a.round, b.round, u), a.elbow.lerp(b.elbow, u))
 }
 
-/// The second socket follows the weapon axis. The Maul has room between the hands on the haft,
-/// and the Greatsword keeps its lower hand above the pommel.
+/// The grip sections on the Maul's long haft and the Greatsword's wrapped hilt.
+pub fn long_grips(f: Figure) -> [f32; 2] {
+    match f {
+        Figure::ArmMaul | Figure::WMaul => [-0.36, 0.10],
+        Figure::ArmGreatsword | Figure::WGreatsword => [-0.245, 0.],
+        _ => [0., 0.],
+    }
+}
+
+/// The second socket follows the weapon axis. The Greatsword keeps its lower hand above the pommel.
 pub fn long_support(f: Figure, at: V, turn: R, side: f32) -> (V, R) {
-    let (gap, angle) = match f {
-        Figure::ArmMaul | Figure::WMaul => (0.36, 0.85),
-        Figure::ArmGreatsword | Figure::WGreatsword => (0.245, 0.40),
-        _ => return (at, turn),
+    let [back, _] = long_grips(f);
+    let angle = match f {
+        Figure::ArmMaul | Figure::WMaul => 0.28,
+        Figure::ArmGreatsword | Figure::WGreatsword => 0.40,
+        _ => 0.,
     };
-    (at - turn.2 * gap, turn.then(yaw(angle * side)))
+    (at + turn.2 * back, turn.then(yaw(angle * side)))
 }
 
 /// A figure that uses the other hand to support the weapon or draw its bowstring.

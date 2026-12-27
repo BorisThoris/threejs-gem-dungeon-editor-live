@@ -119,7 +119,11 @@ fn hand(hold: Hold, side: f32, open: bool) -> Vec<Vertex> {
     let coat = [0.94, 0.93, 0.92, 0.23];
     let pinch = [0.84, 0.81, 0.79, 0.20];
     let edge = V(0., 0., 1.);
-    let close = if matches!(hold, Hold::Maul | Hold::Greatsword) { 0.013 } else { 0. };
+    let close = match hold {
+        Hold::Maul => 0.014,
+        Hold::Greatsword => 0.011,
+        _ => 0.,
+    };
     let palm = [
         (p(-0.166, r + 0.041, -0.033), 0.023, 0.020),
         (p(-0.140, r + 0.041, -0.033), 0.036, 0.026),
@@ -180,7 +184,15 @@ fn hand(hold: Hold, side: f32, open: bool) -> Vec<Vertex> {
         (p(0.017, -r - 0.023, 0.073), 0.015, 0.015),
         (p(0.023, -r - 0.019 + close, 0.067), 0.006, 0.007),
     ];
-    if hook {
+    if matches!(hold, Hold::Maul | Hold::Greatsword) {
+        // Oppose the index finger across the handle. The Maul tucks the thumb further round its haft.
+        let tuck = if matches!(hold, Hold::Maul) { 0.015 } else { 0.005 };
+        let curve = [(-0.049, r + 0.044, 0.059), (-0.065, r + 0.022, 0.065),
+            (-r - 0.023, 0.003, 0.089), (-r - 0.010, -r - 0.010, 0.090),
+            (-0.019, -r - 0.023, 0.087), (0.008 + tuck, -r - 0.020, 0.077),
+            (0.019 + tuck, -r - 0.013, 0.073)];
+        for (row, (x, y, z)) in thumb.iter_mut().zip(curve) { row.0 = p(x, y, z); }
+    } else if hook {
         // The thumb folds by the index knuckle and leaves the arrow a clear path.
         let fold = [(-0.049, r + 0.044, 0.059), (-0.068, r + 0.029, 0.088),
             (-0.067, r + 0.017, 0.116), (-0.042, r + 0.012, 0.129),
@@ -293,7 +305,10 @@ impl Sleeve {
         }
 
         let hem = root + palm.turn.go(refit(V(-0.124, (radius + 0.041) * palm_side, -0.031)));
-        let cuff_at = hem.lerp(wrist, 0.55);
+        let heavy = matches!(hold, Hold::Maul | Hold::Greatsword);
+        // Seat the wrist binding on the actual glove hem. The posed cuff is an arm hint and can
+        // sit to one side of the visible glove when the weapon rolls over in a heavy swing.
+        let cuff_at = if heavy { hem + (elbow - hem).norm() * 0.055 } else { hem.lerp(wrist, 0.55) };
         let r = self.radius * 0.86;
         let edge = V(0., 0., 1.);
         scratch.clear();
@@ -310,7 +325,7 @@ impl Sleeve {
             (elbow.lerp(cuff_at, 0.87), r * 0.79, r * 0.80),
             (elbow.lerp(cuff_at, 0.93), r * 0.81, r * 0.80),
             (cuff_at, r * 0.78, r * 0.77),
-            (hem.lerp(root, 0.10), r * 0.66, r * 0.63),
+            (if heavy { hem } else { hem.lerp(root, 0.10) }, r * 0.66, r * 0.63),
         ], edge, |i| {
             let (part, shade) = match i { 0..=2 => (0, 0.84), 8..=10 => (1, 0.62), _ => (1, 0.86) };
             self.colors[part].map(|v| v * shade)
@@ -442,7 +457,8 @@ mod tests {
         let mut posed = vec![];
         let mut parts = vec![];
         let mut scratch = vec![];
-        for (f, hold, gap, radius) in [(Figure::ArmGreatsword, Hold::Greatsword, 0.245, 0.037), (Figure::ArmMaul, Hold::Maul, 0.36, 0.048)] {
+        for (f, hold, sockets, radius) in [(Figure::ArmGreatsword, Hold::Greatsword, [-0.245, 0.], 0.037),
+            (Figure::ArmMaul, Hold::Maul, [-0.36, 0.10], 0.048)] {
             for who in [Figure::Vagrant, Figure::Robber, Figure::Ratcatcher, Figure::Courier, Figure::Pilgrim] {
                 let _view = moves::near_view(who);
                 let body = Body::whole(Figure::OwnLimbs);
@@ -456,8 +472,11 @@ mod tests {
                         let mut mesh = vec![];
                         assert!(Sleeve::of(&body, side).unwrap().draw(&mut mesh, &mut scratch, hold,
                             side, posed[palm], posed[cuff], &parts, &|v| v, V::default(), V::default(), None, (0., width, (0., 0.))));
-                        let grip = grip - axes.2 * if side == 0 { gap } else { 0. };
+                        let grip = grip + axes.2 * sockets[side];
                         let palm = posed[palm];
+                        let sign = if side == 0 { -1. } else { 1. };
+                        let root = palm.at - palm.turn.go(V(-0.012, (hold.radii().0 + 0.045) * sign, 0.));
+                        assert!((root - grip).len() < 0.001, "{f:?} {act:?} side {side} misses its grip section");
                         let hand = &mesh[..hold.hand(side, false).len()];
                         let mut touch = [0; 2];
                         for v in hand {

@@ -358,13 +358,17 @@ pub(super) fn blow(m: &mut Model, f: Figure, act: Act, t: f32) {
     let long = matches!(f, ArmMaul | ArmGreatsword);
     let width = if f == ArmMaul { 0.045 } else { 0.034 };
     let g = aim(h.dir, h.edge);
-    if long { h.round = wrist_roll(g, h.at, h.elbow, width, 1., h.round); }
-    wield(m, &h, 1., width, false, |m| steel(m, f, act, t));
     if long {
+        let lead = h.at + g.2 * long_grips(f)[1];
+        h.round = wrist_roll(g, lead, h.elbow, width, 1., h.round);
+        m.on(Zone::Held).within(h.at, g, |m| steel(m, f, act, t));
+        grasp(m, lead, g.then(yaw(h.round)), h.elbow, 1., width, false);
         let (at, turn) = long_support(f, h.at, g, -1.);
         let elbow = v(0.44, -0.82, -0.93) + (at - DROP[0].at) * 0.28;
         let roll = wrist_roll(turn, at, elbow, width, -1., 0.);
         support_grip(m, at, turn.then(yaw(roll)), width, elbow);
+    } else {
+        wield(m, &h, 1., width, false, |m| steel(m, f, act, t));
     }
 }
 
@@ -378,7 +382,7 @@ mod tests {
     fn the_second_glove_stays_on_the_long_handle() {
         for f in [ArmGreatsword, ArmMaul] { for (act, t) in [(Act::Idle, 0.), (Act::Attack, 3. / 7.), (Act::Open, 3. / 7.), (Act::Carry, 1.)] {
             let (at, turn) = super::super::grip(f, act, t);
-            let (behind, _) = long_support(f, at, turn, -1.);
+            let behind = at + turn.2 * long_grips(f)[0];
             let mut parts = vec![];
             pose(f, act, t, &mut parts);
             let grains = plan(f).slots.iter().filter(|s| s.zone == Zone::ArmL && (parts[s.part as usize].put(s.at) - behind).len() < 0.13).count();
