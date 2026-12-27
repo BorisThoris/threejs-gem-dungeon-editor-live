@@ -2314,6 +2314,16 @@ pub mod stream {
 }
 /// Walls in blocks: see `crate::masonry`. What they bear is the bank's.
 pub mod masonry {
+    /// Weathered faces in the courtyard. Distances are in grains except the spacing between sites, in tiles.
+    pub const WEATHER_SITES: usize = 6;
+    pub const WEATHER_APART: i32 = 4;
+    pub const WEATHER_EXIT: i32 = 3;
+    pub const WEATHER_FOOT: i32 = 12;
+    pub const WEATHER_WIDE: i32 = 6;
+    pub const WEATHER_HIGH: i32 = 4;
+    pub const WEATHER_DEPTH: i32 = 4;
+    pub const WEATHER_SALT: u32 = 0x5e48_6af1;
+
     /// A block takes so much of the root of what its stuff bears pressed and pulled: two good blows of a sword for one of
     /// stone in a whole wall. So much of that is left to one that nothing holds.
     pub const TOUGH: f32 = 1. / 139.;

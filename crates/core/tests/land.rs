@@ -376,6 +376,54 @@ fn the_yard_is_shut_and_has_three_ways_out() {
     }
 }
 
+#[test]
+fn the_open_yard_routes_stay_clear_as_the_walls_weather() {
+    use gem_core::{bond::{TILE, Yard}, heights::Go};
+    use gem_matter::GRAIN;
+
+    for seed in [0, 5, LAND] {
+        let w = World::above_with(seed, Delver::ALL[0], 7);
+        let loaded = World::resume(&w.save_exact()).expect("the open yard can be reloaded");
+        assert_eq!(loaded.save_differs(&w), None, "seed {seed}: the opened yard resumes exactly");
+
+        for w in [&w, &loaded] {
+            let f = &w.floor;
+            let steps = f.steps(f.start);
+            assert_eq!(w.ways.open, 7, "seed {seed}: all three yard openings are kept");
+            for at in ways(seed) {
+                assert!(steps[id(f, at)] < u16::MAX, "seed {seed}: no route to {at:?}");
+            }
+
+            let mut yard = Yard::new(f);
+            for (x, y) in CRACKED {
+                let i = (y * f.w + x) as usize;
+                assert_eq!((f.tiles[i], f.flags[i] & (SOLID | OPAQUE), f.built_in(x, y)), (Tile::Floor, 0, None), "seed {seed}: the gap at {x},{y}");
+                assert!(steps[i] < u16::MAX, "seed {seed}: no access to the gap at {x},{y}");
+                assert_eq!((f.feet(i + 1, i), f.feet(i, i - 1)), (Go::Walk, Go::Walk), "seed {seed}: cannot walk through {x},{y}");
+                assert!(nav::clear(f, x as f32 + 1.5, y as f32 + 0.5, x as f32 - 0.5, y as f32 + 0.5, true),
+                    "seed {seed}: masonry across the line through {x},{y}");
+
+                let (from, to) = ([x as f32, y as f32, YARD_H + GRAIN], [x as f32 + 1., y as f32 + 1., HIGHEST]);
+                let standing = f.stands_in(from, to, false);
+                assert!(standing.pieces.is_empty(), "seed {seed}: standing masonry at {x},{y}: {:?}", standing.pieces);
+                let overlaps = |lo: [i32; 3], hi: [i32; 3]| {
+                    let tile = [x * TILE, y * TILE];
+                    hi[2] as f32 * GRAIN > from[2] && (0..2).all(|k| lo[k] < tile[k] + TILE && hi[k] > tile[k])
+                };
+                for (dx, dy) in [(-1, 0), (0, -1), (0, 0), (0, 1), (1, 0)] {
+                    for stone in yard.reach(x + dx, y + dy) {
+                        assert!(!overlaps(stone.from, stone.to), "seed {seed}: a laid block reaches into {x},{y}: {stone:?}");
+                    }
+                }
+                for wall in &f.walls.of { for block in wall.blocks.iter().filter(|b| b.there) {
+                    assert!(!overlaps(block.from.map(i32::from), block.to.map(i32::from)),
+                        "seed {seed}: weathered wall at {},{} reaches into {x},{y}", wall.x, wall.y);
+                } }
+            }
+        }
+    }
+}
+
 fn above() -> World { let mut w = World::above(7, Delver::ALL[0]); w.events.clear(); w }
 fn stand(w: &mut World, at: (f32, f32), to: (f32, f32)) { let p = &mut w.player; (p.x, p.y, p.px, p.py) = (at.0, at.1, at.0, at.1); p.face = (to.1 - at.1).atan2(to.0 - at.0); }
 

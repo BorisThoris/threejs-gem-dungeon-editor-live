@@ -121,6 +121,67 @@ mod tests {
     }
 
     #[test]
+    fn a_resting_courtyard_dent_draws_the_stone_behind_the_missing_grains() {
+        use gem_core::{bond::{TILE, axis}, building::SIDES, map::Tile};
+        use gem_matter::GRAIN;
+
+        let w = World::above(gem_core::land::LAND, gem_core::Delver::ALL[0]);
+        let f = &w.floor;
+        let (tile, side, surface, back) = f.walls.of.iter().filter(|wall| f.walls.bitten(wall)).find_map(|wall| {
+            let tile = [wall.x, wall.y];
+            SIDES.into_iter().enumerate().find_map(|(side, (dx, dy))| {
+                let front = (wall.x + dx, wall.y + dy);
+                if f.tiles[(front.1 * f.w + front.0) as usize] != Tile::Floor { return None; }
+                let (across, outward) = axis(side);
+                let along = 1 - across;
+                let plane = (tile[across] + i32::from(outward)) as f32;
+                let inward = if outward { -1. } else { 1. };
+                let low = (wall.lo / GRAIN).round() as i32;
+                let high = (wall.hi / GRAIN).round() as i32;
+                for z in low + 1..high - 1 { for grain in 1..TILE - 1 {
+                    let mut surface = [0., 0., (z as f32 + 0.5) * GRAIN];
+                    surface[across] = plane;
+                    surface[along] = tile[along] as f32 + (grain as f32 + 0.5) * GRAIN;
+                    let inside = |depth: f32| { let mut p = surface; p[across] += inward * depth * GRAIN; p };
+                    let tip = inside(0.5);
+                    let grain = tip.map(|p| (p / GRAIN).floor() as i32);
+                    let in_block = f.walls.left(wall).any(|b| (0..3).all(|k| (i32::from(b.from[k])..i32::from(b.to[k])).contains(&grain[k])));
+                    if !in_block || f.stands_at(tip).is_some() { continue; }
+                    if let Some(depth) = (1..=4).find(|&d| f.stands_at(inside(d as f32 + 0.5)).is_some()) {
+                        return Some((tile, side, surface, inside(depth as f32)[across]));
+                    }
+                } }
+                None
+            })
+        }).expect("the generated wall has a recess backed by stone");
+
+        let saved = World::resume(&w.save_exact()).expect("the generated recess can be saved");
+        for world in [&w, &saved] {
+            let f = &world.floor;
+            let mut l = Level::default();
+            l.pages.most = crate::pages::TALL;
+            l.build(f);
+            let (across, _) = axis(side);
+            let along = 1 - across;
+            let check = |l: &Level| {
+                let at = |s: &&crate::level::Slab, plane: f32| {
+                    s.meta[0] & 15 == WALL + side as u8 && (s.pos[across] - plane).abs() < 1e-4
+                        && (s.pos[along]..s.pos[along] + s.size[0]).contains(&surface[along])
+                        && (s.pos[2]..s.pos[2] + s.size[1]).contains(&surface[2])
+                };
+                assert!(!l.slabs.iter().any(|s| at(&s, surface[across])), "a facade covers the recess at {surface:?}");
+                assert!(l.slabs.iter().filter(|s| at(s, back)).any(|s| s.meta[3] == super::RAW), "no exposed stone at {back} behind {surface:?}");
+            };
+            check(&l);
+            while !l.pages.fill(f, [world.player.x, world.player.y], 128) {}
+            l.build(f);
+            check(&l);
+            l.update(f);
+            assert_eq!(l.texels[tile[1] as usize * crate::level::MAP + tile[0] as usize][0], 255, "the wall still occludes light");
+        }
+    }
+
+    #[test]
     fn a_yard_wall_shows_the_blocks_left_after_a_blast() {
         let mut w = World::lab_land(gem_core::land::LAND);
         let mut l = Level::default();

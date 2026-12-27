@@ -19,6 +19,7 @@ use gem_matter::{GRAIN, Stuff, V};
 use crate::pack::{In, Out, Pack, Shape};
 
 mod air;
+mod weather;
 pub(crate) use air::{Port, Ports, Vents};
 
 /// A bit per tile and the exact heights of just the tiles that can be opened. Within each group of 64
@@ -341,6 +342,17 @@ impl Walls {
             if all.len() == had { return all; }
         }
     }
+    /// Keeps the blocks that a changed wall needs to answer for.
+    fn keeps(&mut self, w: Wall, wide: i32, tiles: usize) -> usize {
+        let i = (w.y * wide + w.x) as usize;
+        self.of.push(w);
+        self.found = false;
+        self.rev += 1;
+        self.wide = wide;
+        self.nth.resize(tiles, 0);
+        self.nth[i] = self.of.len() as u16;
+        self.of.len() - 1
+    }
     /// That tile and those about it, as far as a stone of it reaches, have something to work out again.
     fn stir(&mut self, x: i32, y: i32) { for (a, b) in [(0, 0), (1, 0), (0, 1), (-1, 0), (0, -1), (1, 1), (-1, 1), (1, -1), (-1, -1), (2, 0), (0, 2), (-2, 0), (0, -2)] { if let Some(n) = self.nth(x + a, y + b) { self.of[n].busy = true; } } }
     /// Which of them have a block that lies against a tile, or in it. A long one reaches round a corner.
@@ -655,6 +667,7 @@ fn fresh(f: &Floor, yard: &mut Yard, x: i32, y: i32) -> Wall {
     Wall { x, y, lo, hi, of, blocks, into: into.iter().map(|s| Into { x: s.x as i16, y: s.y as i16, key: s.key, from: s.from.map(|v| v as i16), to: s.to.map(|v| v as i16) }).collect(), bare: false, roofed: None, laden: 0, busy: true, asks: 0., moved: 0, worst: (0., 0, 0), told_at: 0 }
 }
 
+
 fn tough(b: &gem_matter::breaks::Bears) -> f32 { (b.pressed * b.pulled).sqrt() * TOUGH }
 /// Blast pressure must tear a ductile lining. It does not have a cutting edge.
 pub(crate) fn blast_stands(of: Stuff) -> f32 {
@@ -689,17 +702,7 @@ impl World {
         self.floor.walls.laid = yard.laid;
         self.wall_keeps(w)
     }
-    fn wall_keeps(&mut self, w: Wall) -> usize {
-        let (x, y, wide, tiles) = (w.x, w.y, self.floor.w, self.floor.tiles.len());
-        let walls = &mut self.floor.walls;
-        walls.of.push(w);
-        walls.found = false;
-        walls.rev += 1;
-        walls.wide = wide;
-        walls.nth.resize(tiles, 0);
-        walls.nth[(y * wide + x) as usize] = walls.of.len() as u16;
-        walls.of.len() - 1
-    }
+    fn wall_keeps(&mut self, w: Wall) -> usize { self.floor.walls.keeps(w, self.floor.w, self.floor.tiles.len()) }
     /// The blocks that reach into a tile and are there: whose, which one, and where it lies.
     fn wall_into(&self, n: usize) -> Vec<(usize, usize, Into)> {
         let walls = &self.floor.walls;

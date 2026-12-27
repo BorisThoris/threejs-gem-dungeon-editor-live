@@ -82,6 +82,16 @@ Use the GPU first for drawing, and profile any proposed compute path end to end 
 - The courtyard gate has physical stone treads. Continuous-world runs fit a shaft into the first chamber and keep the player, water and loose pieces in the same world coordinates. Paid dungeon stairs use the same `links::Hole` after fitting stone ledges into the chamber below. The stair collects the toll once when it opens, and the next floor hears any debt before the player crosses. The existing stair route covers layouts where the shaft cannot fit. For the cave entrance, connect to the first floor's existing world position.
 - `links.rs`, `beds.rs`, and `picks.rs` already cover shafts, falling beds, and player cuts. Expand their evidence to generated sequences where one edit affects several systems. Keep `docs/ZERO.md` as the inventory of renderer treatments still detached from physical state.
 
+## Handover work by system
+
+The current branch incorporates work from several old branches in smaller changes. Check the named behavior in the live files before using a handover’s merge instructions.
+
+| Work | Handovers reviewed | Next evidence |
+|---|---|---|
+| Generated spaces and masonry | `shape18.md`, `walls7.md`, `zero1.md`, `zero2.md`, `zero3.md`, `varied.md`, `ground.md` | `b74463ef0` replaced the old room templates with generated layouts. `e3aa7a1a6` and `dc751d26f` put courtyard stonework and paving damage into the material data. Find an unpaged cave face still using `building::mark` and implement the first cut through the actual material. Verify its saved shape and remove the corresponding shader mark once both paths agree. |
+| Connected levels and collapse | `oneworld.md`, `links.md`, `cavein.md`, `soil18.md`, `link20.md`, `coop.md`, `logic.md` | World coordinates, fitted stairs, and cross-level transfer are live in `lie.rs`, `links.rs`, and `breach.rs`. Test a real bomb over an unvisited generated room with sand above it. Save during the fall and account for the deposited sand before evaluating the route. Whole-floor persistence is still optional. |
+| Reactions, biomes, and performance | `water8.md`, `flame21.md`, `growth.md`, `season19.md`, `biome6.md`, `blast21.md`, `speed4-frame.md`, `speed4-start.md` | `4feeb447b` and later changes connect the stream, falls and ice, while `d32d17c1d` ties the open rock to generated beds. Use ZERO row 42 to track remaining quiet pool and ice rendering. Measure the same seed from startup through a collapse and settlement on the target device. The old tablet timings apply to the revisions that recorded them. |
+
 ## Working loop
 
 1. Pick a visible seam between two systems and reproduce it with a named regression. An actual generated area is the acceptance fixture. Use a smaller lab case for diagnosis when helpful.

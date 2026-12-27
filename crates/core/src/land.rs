@@ -314,6 +314,7 @@ impl Floor {
         (f.exit, f.exit_room) = (WAYS[0], Spot::Gate as usize);
         f.measure();
         f.walls.plots = crate::bond::plots(&f);
+        f.weather_masonry();
         f
     }
 
