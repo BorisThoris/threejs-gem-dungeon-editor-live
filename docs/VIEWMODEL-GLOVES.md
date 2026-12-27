@@ -1,6 +1,6 @@
 # First-person weapon gloves
 
-The first-person melee weapons use a weighted, connected hand mesh. Each has a separate closed pose. The weapons share an open pose used through equipment transfers. The Knife and Flail have narrower grips along their shorter handles. The Axe and Pick tuck the thumb farther around the haft. The Spear, Bill and Staff each fit their own wrapped section. The game blends between those poses and fits their contact surfaces to the weapon’s forged width. Each hand still uses its own authored grip section, wrist, elbow and class sleeve. The renderer mirrors the mesh for left-hand poses.
+The first-person melee weapons use a weighted, connected hand mesh. Each has a separate closed pose. The weapons share an open pose used through equipment transfers. The Knife and Flail have narrower grips along their shorter handles. The Axe and Pick tuck the thumb farther around the haft. The Spear, Bill and Staff each fit their own wrapped section. The game blends between those poses and fits their contact surfaces to the weapon’s forged width. Each hand still uses its own authored grip section, wrist, elbow and class sleeve. The renderer mirrors the mesh for left-hand poses. A small roll around the handle brings the heel toward the elbow. The wrist follows the remaining angle and the sleeve meets it along the same axis. The bend starts behind the grasp.
 
 ## Source and regeneration
 

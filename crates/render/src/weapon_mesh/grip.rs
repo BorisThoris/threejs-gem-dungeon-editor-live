@@ -103,12 +103,12 @@ impl Hold {
 }
 
 /// A smooth, closed surface along a bent finger or a cloth sleeve.
-fn tube(mesh: &mut Vec<Vertex>, rows: &[Row], edge: V, finish: impl Fn(usize) -> Finish) {
+fn tube(mesh: &mut Vec<Vertex>, rows: &[Row], edge: impl Fn(usize) -> V, finish: impl Fn(usize) -> Finish) {
     let ring = |i: usize| {
         let (at, x, y) = rows[i];
         let before = rows[i.saturating_sub(1)].0;
         let after = rows[(i + 1).min(rows.len() - 1)].0;
-        let r = aim(after - before, edge);
+        let r = aim(after - before, edge(i));
         std::array::from_fn::<_, SIDES, _>(|j| {
             let (s, c) = (TAU * j as f32 / SIDES as f32).sin_cos();
             let p = at + r.0 * (x * c) + r.1 * (y * s);
@@ -158,7 +158,7 @@ fn hand(hold: Hold, side: f32, open: bool) -> Vec<Vertex> {
         (p(0.058, r + 0.039, 0.002), 0.089, 0.033),
         (p(0.082, r + 0.028, 0.005), 0.078, 0.025),
     ];
-    tube(&mut mesh, &palm, edge, |_| coat);
+    tube(&mut mesh, &palm, |_| edge, |_| coat);
 
     // Knuckles go over the handle. Each fingertip returns under it, with a different reach.
     for (i, size) in [1., 1.05, 0.96, 0.81].into_iter().enumerate() {
@@ -209,7 +209,7 @@ fn hand(hold: Hold, side: f32, open: bool) -> Vec<Vertex> {
                 row.0 = finger(0.055 + reach * 0.027, r + 0.025 - reach * 0.008, reach * 0.003);
             }
         }
-        tube(&mut mesh, &rows, edge, |j| if i == 3 || j >= 4 { pinch } else { coat });
+        tube(&mut mesh, &rows, |_| edge, |j| if i == 3 || j >= 4 { pinch } else { coat });
     }
     let mut thumb = [
         (p(-0.049, r + 0.044, 0.059), 0.011, 0.012),
@@ -238,8 +238,39 @@ fn hand(hold: Hold, side: f32, open: bool) -> Vec<Vertex> {
             (-0.054, 0.025, 0.027), (-0.027, 0.024, 0.009), (-0.010, 0.021, 0.001), (0., 0.015, 0.)];
         for (row, (a, b, c)) in thumb.iter_mut().zip(curve) { row.0 = p(x + a, y + b, z + c); }
     }
-    tube(&mut mesh, &thumb, edge, |i| if i > 3 { pinch } else { coat });
+    tube(&mut mesh, &thumb, |_| edge, |i| if i > 3 { pinch } else { coat });
     mesh
+}
+
+/// Roll the glove around the handle toward the forearm. The fingers keep their distance from the haft.
+fn toward_elbow(palm: R, root: V, elbow: V, hem: V) -> R {
+    let V(x, y, _) = palm.back(elbow - root);
+    let reach = x.hypot(y);
+    let offset = (hem.1 / reach.max(0.10)).clamp(-0.88, 0.88).asin();
+    let turn = ((-y).atan2((-x).max(0.06)) + offset).clamp(-0.38, 0.38);
+    palm.then(gem_matter::yaw(turn * ((reach - 0.07) / 0.12).clamp(0., 1.)))
+}
+
+/// The heel and cuff flex toward the elbow while the grasp stays on the handle.
+struct Wrist {
+    heel: V,
+    turn: R,
+}
+
+impl Wrist {
+    fn new(hem: V, elbow: V) -> Self {
+        let heel = V(-0.057, hem.1, hem.2);
+        let away = (elbow - heel).norm();
+        let x = R::ID.0.lerp(-away, 0.49).norm();
+        let y = R::ID.2.cross(x).norm();
+        Self { heel, turn: R(x, y, x.cross(y)) }
+    }
+
+    fn bend(&self, at: V) -> (V, f32) {
+        let u = ((self.heel.0 - at.0) / 0.079).clamp(0., 1.);
+        let flex = u * u * (3. - 2. * u);
+        (at.lerp(self.heel + self.turn.go(at - self.heel), flex), flex)
+    }
 }
 
 pub(crate) struct Sleeve {
@@ -301,7 +332,6 @@ impl Sleeve {
         let fit = |r: R| R(go(r.0), go(r.1), go(r.2));
         let origin = |p| eye + go(p + shift);
         let skin = self.colors[2].map(|v| v * 0.87);
-        let turn = fit(palm.turn);
         let from = origin(root);
         let hand = hold.hand(side, false);
         // Open the grasp to the section of the hilt without scaling up the wrist or the fingers.
@@ -309,8 +339,22 @@ impl Sleeve {
             let k = 1. + (width - 1.) * radius / x.hypot(y).max(radius);
             V(x * k, y * k, z)
         };
+        let glove = hold.glove();
+        let fitted = glove.is_some();
+        let hem_at = if let Some(shape) = glove { V(-0.138, (radius + 0.044) * palm_side, 0.011 * shape.along()) }
+            else { V(-0.124, (radius + 0.041) * palm_side, -0.031) };
+        let hem_at = refit(hem_at);
+        let grip = if fitted { toward_elbow(palm.turn, root, elbow, hem_at) } else { palm.turn };
+        let bent = fitted.then(|| Wrist::new(hem_at, grip.back(elbow - root)));
+        let turn = fit(grip);
         let draw = |mut v: Vertex| {
-            v.at = array(refit(vector(v.at)));
+            let at = refit(vector(v.at));
+            if let Some(bent) = &bent && at.0 < bent.heel.0 {
+                let (at, flex) = bent.bend(at);
+                let normal = vector(v.normal);
+                v.at = array(at);
+                v.normal = array(normal.lerp(bent.turn.go(normal), flex).norm());
+            } else { v.at = array(at); }
             set(v, from, turn, skin)
         };
         let contact = root + palm.turn.go(gem_matter::hands::STRING_HOOK);
@@ -339,14 +383,15 @@ impl Sleeve {
         }
 
         let heavy = matches!(hold, Hold::Maul | Hold::Greatsword);
-        let glove = hold.glove();
-        let hem_at = if let Some(shape) = glove { V(-0.138, (radius + 0.044) * palm_side, 0.011 * shape.along()) }
-            else { V(-0.124, (radius + 0.041) * palm_side, -0.031) };
-        let hem = root + palm.turn.go(refit(hem_at));
-        // Seat the wrist binding on the actual glove hem. The posed cuff is an arm hint and can
-        // sit to one side of the visible glove when the weapon rolls in a swing.
-        let fitted = glove.is_some();
-        let cuff_at = if fitted { hem + (elbow - hem).norm() * 0.055 } else { hem.lerp(wrist, 0.55) };
+        let wrist_turn = bent.as_ref().map_or(grip, |wrist| grip.then(wrist.turn));
+        let hem = root + grip.go(bent.as_ref().map_or(hem_at, |wrist| wrist.bend(hem_at).0));
+        // Keep the cuff on the glove axis and round the rest of the sleeve back to the elbow.
+        let join = (hem - elbow).len() * 0.22;
+        let cuff_at = if fitted { hem - wrist_turn.0 * join } else { hem.lerp(wrist, 0.55) };
+        let forearm = |t| {
+            let at = elbow.lerp(cuff_at, t);
+            if fitted { at.lerp(cuff_at.lerp(hem, t), t) } else { at }
+        };
         let r = self.radius * 0.86;
         let edge = V(0., 0., 1.);
         scratch.clear();
@@ -356,15 +401,16 @@ impl Sleeve {
             (shoulder.lerp(elbow, 0.47), r * 1.07, r * 1.05),
             (shoulder.lerp(elbow, 0.84), r * 0.96, r),
             (elbow, r * 0.98, r * 0.98),
-            (elbow.lerp(cuff_at, 0.18), r * 0.98, r * 0.95),
-            (elbow.lerp(cuff_at, 0.43), r * 0.91, r * 0.88),
-            (elbow.lerp(cuff_at, 0.66), r * 0.84, r * 0.83),
-            (elbow.lerp(cuff_at, 0.79), r * 0.75, r * 0.76),
-            (elbow.lerp(cuff_at, 0.87), r * 0.79, r * 0.80),
-            (elbow.lerp(cuff_at, 0.93), r * 0.81, r * 0.80),
-            (cuff_at, r * 0.78, r * 0.77),
+            (forearm(0.18), r * 0.98, r * 0.95),
+            (forearm(0.43), r * 0.91, r * 0.88),
+            (forearm(0.66), r * 0.84, r * 0.83),
+            (forearm(0.79), r * 0.75, r * 0.76),
+            (forearm(0.87), r * 0.79, r * 0.80),
+            (forearm(0.93), r * 0.81, r * 0.80),
+            (if fitted { hem - wrist_turn.0 * (join * 0.06) } else { cuff_at },
+                glove.map_or(r * 0.78, |shape| 0.051 * shape.along()), if fitted { 0.034 } else { r * 0.77 }),
             (if fitted { hem } else { hem.lerp(root, 0.10) },
-                glove.map_or(r * 0.66, |shape| 0.047 * shape.along()), if fitted { 0.039 } else { r * 0.63 }),
+                glove.map_or(r * 0.66, |shape| 0.047 * shape.along()), if fitted { 0.029 } else { r * 0.63 }),
         ];
         // During a hand transfer the bent arm can bring its shoulder into view.
         // Tuck the sleeve cap back toward the torso while retaining the posed elbow.
@@ -372,7 +418,8 @@ impl Sleeve {
             sleeve[0].0 = shoulder + V(-0.49, palm_side * 0.16, -0.36);
             sleeve[1].0 = shoulder;
         }
-        tube(scratch, &sleeve, edge, |i| {
+        let seam = |i| if fitted { edge.lerp(wrist_turn.2, ((i as f32 - 4.) / 6.).clamp(0., 1.)) } else { edge };
+        tube(scratch, &sleeve, seam, |i| {
             let (part, shade) = match i { 0..=2 => (0, 0.84), 8..=10 => (1, 0.62), _ => (1, 0.86) };
             self.colors[part].map(|v| v * shade)
         });
@@ -556,6 +603,46 @@ mod tests {
                 }
             }
             assert!(in_reach > 4, "{f:?}: only {in_reach} samples reach toward the grip");
+        }
+    }
+
+    #[test]
+    fn the_glove_and_sleeve_meet_along_the_same_wrist() {
+        let _view = moves::near_view(Figure::Vagrant);
+        let body = Body::whole(Figure::OwnLimbs);
+        let (mut posed, mut parts, mut scratch, mut mesh) = (vec![], vec![], vec![], vec![]);
+        for f in [Figure::ArmMaul, Figure::ArmGreatsword, Figure::ArmAxe, Figure::ArmKnife,
+            Figure::ArmSword, Figure::ArmSpear, Figure::ArmBill, Figure::ArmPick, Figure::ArmStaff, Figure::ArmFlail] {
+            let hold = hold(f).unwrap();
+            let shape = hold.glove().unwrap();
+            let (posed_radius, radius) = hold.radii();
+            for (act, phase) in [(Act::Idle, 0.), (Act::Charge, 3. / 7.), (Act::Open, 4. / 7.), (Act::Carry, 0.5)] {
+                pose(f, act, phase, &mut posed);
+                for (side, anchor) in hands::limb_anchors(f).into_iter().enumerate() {
+                    let Some((palm, cuff)) = anchor else { continue; };
+                    let sleeve = Sleeve::of(&body, side).unwrap();
+                    let palm = posed[palm];
+                    moves::arm_in_view(f, side, palm.at, posed[cuff], &mut parts);
+                    let elbow = parts[sleeve.parts[1]].at;
+                    let sign = if side == 0 { -1. } else { 1. };
+                    let root = palm.at - palm.turn.go(V(-0.012, (posed_radius + 0.045) * sign, 0.));
+                    let hem = V(-0.138, (radius + 0.044) * sign, 0.011 * shape.along());
+                    let rolled = toward_elbow(palm.turn, root, elbow, hem);
+                    let wrist = Wrist::new(hem, rolled.back(elbow - root));
+                    let axis = rolled.go(wrist.turn.0);
+                    let near = V(0.040, radius, 0.02);
+                    assert_eq!(wrist.bend(near), (near, 0.), "{f:?} {act:?} side {side} bends the fingers");
+
+                    mesh.clear();
+                    assert!(sleeve.draw(&mut mesh, &mut scratch, hold, side, palm, posed[cuff], &parts,
+                        &|v| v, V::default(), V::default(), None, (0., 1., (0., 0.))));
+                    let cap = scratch[scratch.len() - 3 * SIDES];
+                    assert!(vector(cap.normal).dot(axis) > 0.999, "{f:?} {act:?} side {side} has a kink at the cuff");
+                    let hem = root + rolled.go(wrist.bend(hem).0);
+                    assert!((vector(cap.at) - hem).len() < 0.001, "{f:?} {act:?} side {side} misses the cuff");
+                    assert!(mesh.iter().all(|v| vector(v.at).len().is_finite()));
+                }
+            }
         }
     }
 
