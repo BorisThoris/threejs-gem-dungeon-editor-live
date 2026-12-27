@@ -11,6 +11,7 @@ use std::cell::OnceCell;
 use std::collections::BTreeSet;
 
 #[path = "crowd_mixed.rs"] mod mixed;
+#[path = "crowd_current.rs"] pub(super) mod current;
 
 #[derive(Default)]
 pub(crate) struct CrowdBefore {

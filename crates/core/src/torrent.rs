@@ -5,7 +5,6 @@
 //! What is poured in is no pool: it is so much of a stuff on its way from tile to tile, `Streams::adrift`. Oil keeps, and can
 //! burn as it goes; what mixes with water is thinner with every tile, and soon nothing.
 
-use gem_matter::same::Same;
 use gem_matter::same::Alike;
 use crate::flow::Why;
 use crate::map::*;
@@ -13,7 +12,7 @@ use crate::state::*;
 use crate::tuning::{DT, stream::*, flow::CRUST as CLINKER, wet::CELLS};
 use gem_matter::bank::{meet, runs};
 use crate::ether::Mind;
-use gem_matter::{Meet, Stuff};
+use gem_matter::{Meet, Stuff, V};
 
 /// So much of something in the water.
 #[derive(Clone, Copy, PartialEq, Debug)]
@@ -134,17 +133,17 @@ impl World {
         // Nobody is borne off either while a floor waits for its door to be opened.
         if !self.landing_waits() {
             let mut mobs = std::mem::take(&mut self.mobs);
-            for m in &mut mobs {
+            let mut wants: Vec<_> = mobs.iter().map(|m| {
                 let (x, y) = (m.x, m.y);
-                if m.gone || m.rooted() || m.h > 0.4 { continue; }
+                if m.gone || m.rooted() || m.h > 0.4 { return V::default(); }
                 let foot = if self.floor.tall { m.z } else { self.floor.ground_at(x, y) };
-                if !self.in_current(x, y, foot + m.h) { continue; }
+                if !self.in_current(x, y, foot + m.h) { return V::default(); }
                 let f = m.figure();
                 let weighs = if m.body.skin.is_empty() { gem_matter::plan(f).slots.iter().map(|s| s.stuff.weighs()).sum::<f32>() } else { crate::shards::weight(f, &m.body) };
                 let (v, by) = (self.current(x, y), hold(weighs) * DT);
-                if by * v.0.hypotenuse(v.1) < 1e-4 { continue; }
-                self.slide_mob_body(m, v.0 * by, v.1 * by, 0.25, false);
-            }
+                V(v.0 * by, v.1 * by, 0.)
+            }).collect();
+            self.current_moves(&mut mobs, &mut wants);
             self.mobs = mobs;
         }
         if self.streams.beat() % BEAT != 0 { return; }
@@ -256,6 +255,101 @@ mod tests {
         wet.torrent_pulls();
         assert_eq!((w.mobs[0].x, w.mobs[0].y), (x, y));
         assert!(wet.mobs[0].y < y, "the same current can move the rat in the water");
+    }
+
+    fn rats_at_the_end_of_a_current() -> (World, World) {
+        use crate::stream::Spring;
+        use crate::wall_pose::Room;
+        use gem_matter::V;
+
+        const Y: f32 = 7.5;
+        let mut floor = Floor::lab(5);
+        floor.things.clear();
+        floor.spawns.clear();
+        let wall = floor.idx(7.5, Y);
+        (floor.tiles[wall], floor.flags[wall]) = (Tile::Wall, SOLID | OPAQUE);
+        floor.springs.push(Spring { x: 9, y: 7, wide: 1, high: None });
+        let mut blocked = World::lab_on(floor);
+        let at = blocked.floor.idx(9.5, Y);
+        let reach = blocked.streams.reaches.iter().position(|r| r.at == at as u32 && !r.top).unwrap();
+        for r in &mut blocked.streams.reaches { (r.speed, r.z) = (0., r.bed); }
+        let r = &mut blocked.streams.reaches[reach];
+        (r.dir, r.speed, r.z) = ((-1., 0.), 3., r.bed + STANDS);
+        blocked.floor.springs.clear();
+
+        let wet = blocked.spawn(MobKind::Rat, 9.4, Y);
+        (wet.mode, wet.face) = (Mode::Idle, std::f32::consts::PI);
+        let dry = blocked.spawn(MobKind::Rat, 8.75, Y);
+        (dry.mode, dry.face) = (Mode::Idle, 0.);
+        // Start just clear of the wall even if a future rat pose changes the reach of its tail.
+        let dry = &blocked.mobs[1];
+        let root = V(dry.x, dry.y, dry.z);
+        let mut parts = vec![];
+        dry.stand_in(&blocked, 1., &mut parts, &mut Default::default());
+        let room = Room::around_world(&blocked, root, 1.);
+        let swept = room.translation_room(dry.figure(), &dry.body, &parts, V(0., 0., root.2), V(-0.7, 0., 0.));
+        assert!(swept > 0. && swept < 1., "seed 5, pull 0: the downstream wall is within the dry rat's reach");
+        let x = root.0 - 0.7 * swept + 0.008;
+        (blocked.mobs[1].x, blocked.mobs[1].px) = (x, x);
+        assert!(blocked.in_current(9.4, Y, blocked.mobs[0].z) && !blocked.wades(x, Y), "seed 5, pull 0: only the upstream rat is wet");
+
+        let mut open = blocked.clone();
+        (open.floor.tiles[wall], open.floor.flags[wall]) = (Tile::Floor, 0);
+        (blocked, open)
+    }
+
+    #[test]
+    fn a_drifting_rat_pushes_a_dry_rat() {
+        let (_, mut open) = rats_at_the_end_of_a_current();
+        let from = open.mobs[1].x;
+        for step in 1..=120 {
+            open.torrent_pulls();
+            let (wet, dry) = (&open.mobs[0], &open.mobs[1]);
+            assert!(wet.x > dry.x && !open.wades(dry.x, dry.y), "seed 5, pull {step}: the receiver stays ahead of the driver and out of the current");
+        }
+        assert!(open.mobs[1].x < from - 0.025, "seed 5, pull 120: the dry rat is pushed downstream from {from} to {}", open.mobs[1].x);
+    }
+
+    #[test]
+    fn a_drifting_rat_stops_at_a_rat_pinned_by_the_wall() {
+        let (mut blocked, _) = rats_at_the_end_of_a_current();
+        let (wet_from, dry_from) = (blocked.mobs[0].x, blocked.mobs[1].x);
+        let mut alone = blocked.clone();
+        alone.mobs.pop();
+        for _ in 0..120 {
+            blocked.torrent_pulls();
+            alone.torrent_pulls();
+        }
+        let (wet, dry) = (&blocked.mobs[0], &blocked.mobs[1]);
+        assert!(wet.x < wet_from - 0.025 && wet.x > alone.mobs[0].x + 0.025, "seed 5, pull 120: the driver reaches the pinned rat and stops at {}, alone it reaches {}", wet.x, alone.mobs[0].x);
+        assert!((dry.x - dry_from).abs() < 0.02 && (dry.y - 7.5).abs() < 0.02, "seed 5, pull 120: the dry rat remains held by the wall at ({}, {})", dry.x, dry.y);
+    }
+
+    #[test]
+    fn rats_in_the_same_current_keep_their_spacing() {
+        use crate::crowd::{CurrentPeers, CurrentPose};
+
+        let (_, mut w) = rats_at_the_end_of_a_current();
+        let (near, far) = (9.24, 10.95);
+        for (m, x) in w.mobs.iter_mut().zip([far, near]) {
+            (m.x, m.px, m.face) = (x, x, std::f32::consts::PI);
+        }
+        let by = V(-1.6, 0., 0.);
+        let peers = CurrentPeers::new(&w, [(1, &w.mobs[1])].into_iter());
+        let hit = peers.first_hit(&CurrentPose::at(&w, &w.mobs[0]), by).expect("the trailing rat can reach the leading rat");
+        assert!(hit.time > 0.02, "the initial bodies must start apart");
+        let x = far + by.0 * hit.time + 0.002;
+        (w.mobs[0].x, w.mobs[0].px) = (x, x);
+        let spacing = x - near;
+        let mut reversed = w.clone();
+        reversed.mobs.reverse();
+        for world in [&mut w, &mut reversed] {
+            let mut rats = std::mem::take(&mut world.mobs);
+            world.current_moves(&mut rats, &mut [V(-0.075, 0., 0.); 2]);
+            world.mobs = rats;
+            let (lo, hi) = world.mobs.iter().map(|m| m.x).fold((f32::MAX, f32::MIN), |(lo, hi), at| (lo.smaller(at), hi.larger(at)));
+            assert!((lo - (near - 0.075)).abs() < 0.0002 && (hi - lo - spacing).abs() < 0.0002, "seed 5, pull 1: the rats at {near} and {x} should drift together, found {lo} and {hi}");
+        }
     }
 
     #[test]

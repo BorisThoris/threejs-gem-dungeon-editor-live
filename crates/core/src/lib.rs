@@ -161,6 +161,7 @@ pub mod tries;
 pub mod tumble;
 mod wall_pose;
 mod mob_slide;
+mod current_motion;
 pub mod contact;
 mod swing_body;
 pub mod tuning;

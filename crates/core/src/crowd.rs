@@ -12,6 +12,7 @@ use gem_matter::{Figure, Part, V, Zone, plan};
 pub(crate) use support::Bearing;
 #[path = "crowd_turns.rs"] mod turns;
 pub(crate) use turns::CrowdBefore;
+pub(crate) use turns::current::{CurrentHit, CurrentPeers, CurrentPose};
 
 type Edges = [Vec<u16>; 6];
 
@@ -421,7 +422,7 @@ impl World {
     }
 
     /// What a given push can move, less when a load-bearing foot grips the floor.
-    fn crowd_weight(&self, m: &Mob) -> f32 {
+    pub(crate) fn crowd_weight(&self, m: &Mob) -> f32 {
         let mass = crate::kick::unmoved(m);
         if !mass.is_finite() || m.stuck > 0. { return 0.; }
         let hold = if m.grounded() && !m.falling() && m.mode != Mode::Down { m.ground_support() * self.grips(m.x, m.y) } else { 0. };
