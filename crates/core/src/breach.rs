@@ -1942,22 +1942,21 @@ mod tests {
             w.step(&Input { mx: steer(px - w.player.x), my: steer(py - w.player.y), ..Default::default() });
         }
         assert_eq!(w.floor.idx(w.player.x, w.player.y), tile);
-        for swing in 0..120 {
-            if w.floor.bed(tile) < backing - GRAIN { break; }
+        let mut reached_rock = false;
+        for swing in 0..360 {
+            if w.links().hole_at(from, px, py) { break; }
+            assert_eq!(w.floor.place, from);
             if swing > 0 && swing % 32 == 0 { w.lab_pick(); }
             let cover = |(x, y)| w.floor.ground_at(x, y) - w.floor.bare_at(x, y);
             let aim = [(-0.36, -0.36), (0.36, -0.36), (-0.36, 0.36), (0.36, 0.36)].into_iter().map(|(dx, dy)| (px + dx, py + dy))
                 .min_by(|&a, &b| cover(a).against(&cover(b))).unwrap();
             pick_swing(&mut w, aim);
+            if !reached_rock && w.floor.place == from && w.floor.bed(tile) < backing - GRAIN {
+                assert_eq!(w.links().holes.len(), old_holes, "the excavated backing still contains solid rock");
+                reached_rock = true;
+            }
         }
-        assert!(w.floor.bed(tile) < backing - GRAIN, "ordinary swings reach the bed beneath the flags");
-        assert_eq!(w.links().holes.len(), old_holes, "the excavated backing still contains solid rock");
-        // The rest of the deep surface cut is a fixture. The linked route below it uses held picks.
-        w.sets_down(px - c * 0.65, py - s * 0.65);
-        for _ in 0..64 {
-            if w.floor.floor_hole(tile) { break; }
-            assert_eq!(w.soil_bitten(tile, 0.5, Default::default()), None);
-        }
+        assert!(reached_rock, "ordinary swings reach the bed beneath the flags");
         let (a, b) = w.ground_column(tile).0;
         let hole = *w.links().holes.iter().find(|h| (h.over, h.under, h.x, h.y) == (from, to, a, b))
             .unwrap_or_else(|| panic!("no shaft from seed {}, courtyard ({x},{y}), from {backing:.2} to {:.2} over sill {sill:.2}; feet {:?}, aim {:?}, loose cover {}, phase {:?}: {}",

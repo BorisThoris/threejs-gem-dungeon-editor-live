@@ -111,6 +111,7 @@ impl World {
         let f = &self.floor;
         if f.tiles[at] != Tile::Floor || f.flags[at] & SOLID != 0 { return Ok(false); }
         let (x, y) = (at as i32 % f.w, at as i32 / f.w);
+        let spread = f.yard_backing(at);
         let heaps = self.pools.tile(x, y).filter_map(|c| self.pools.place(c)).map(|k| self.pools.cells[k])
             .filter(|c| rests(c.stuff).is_some()).collect::<Vec<_>>();
         if heaps.is_empty() { return Ok(false); }
@@ -121,7 +122,7 @@ impl World {
         };
         let mut moved = 0.;
         for c in heaps {
-            let n = self.spoil(spare, c.stuff, by.smaller(c.deep), Some((c.at, c.deep)), false);
+            let n = self.spoil(spare, c.stuff, by.smaller(c.deep), Some((c.at, c.deep)), spread);
             if n <= 0. { continue; }
             self.pools.draw(c.at, false, n);
             moved += n;
@@ -133,17 +134,26 @@ impl World {
     fn spoil_cells(&self, at: usize) -> Vec<u32> {
         let f = &self.floor;
         let open = |&i: &usize| f.tiles[i] == Tile::Floor && f.flags[i] & SOLID == 0 && f.door_at[i] < 0;
+        let yard = f.yard_backing(at);
         let mut sides = f.beside(at).filter(open).collect::<Vec<_>>();
-        if f.yard_backing(at) {
+        if yard {
             // From a deep yard cut, put loosened material beyond the lip where it has room to settle.
             let outside: Vec<_> = sides.iter().flat_map(|&side| f.beside(side)).filter(open)
                 .filter(|&i| i != at && !sides.contains(&i)).collect();
             sides.extend(outside);
         }
-        let is_lip = |i: usize| f.yard_backing(at) && f.beside(at).any(|s| s == i);
-        sides.sort_by(|a, b| is_lip(*a).cmp(&is_lip(*b)).then(f.ground[*a].against(&f.ground[*b])).then(a.cmp(b)));
+        sides.sort_unstable();
         sides.dedup();
-        sides.into_iter().flat_map(|i| self.pools.tile(i as i32 % f.w, i as i32 / f.w)).collect()
+        let mut sides: Vec<_> = sides.into_iter().map(|i| {
+            let (x, y) = (i as i32 % f.w, i as i32 / f.w);
+            let high = if yard {
+                self.pools.tile(x, y).filter_map(|at| self.pools.place(at))
+                    .map(|k| crate::piles::high(&self.pools.cells[k])).fold(0., Alike::larger)
+            } else { 0. };
+            (yard && f.beside(at).any(|s| s == i), f.ground[i] + high, i)
+        }).collect();
+        sides.sort_by(|a, b| a.0.cmp(&b.0).then(a.1.against(&b.1)).then(a.2.cmp(&b.2)));
+        sides.into_iter().flat_map(|(_, _, i)| self.pools.tile(i as i32 % f.w, i as i32 / f.w)).collect()
     }
 
     /// What came out of this thickness, in tiles of cut. Full layers are quantized once,
