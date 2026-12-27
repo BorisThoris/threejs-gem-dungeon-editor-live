@@ -46,6 +46,7 @@ fn edges(f: Figure) -> &'static [Edges] {
 }
 
 /// The box carried by a part, with the half edges in the same frame the grains are in.
+#[derive(Clone, Copy)]
 struct Volume { part: Part, local: V, half: V, at: V, edges: [V; 3], faces: [V; 3], extent: V, reach: f32 }
 
 #[derive(Clone, Copy)]
