@@ -140,6 +140,48 @@ fn the_greatsword_takes_both_hands_while_charging_and_parrying() {
 }
 
 #[test]
+fn the_visible_blade_guards_when_the_last_weapon_hand_takes_a_light() {
+    use gem_core::wield::Support;
+    for hand in Hand::ALL {
+        let mut w = bare();
+        w.player.gear.shield = None;
+        w.player.gear.shield_right = None;
+        ready_knife(&mut w);
+        if hand == Hand::Left {
+            assert!(w.equip_in(hand, Weapon::Sword).is_empty());
+            while w.time < w.player.ready_at { step(&mut w, Input::default()); }
+        }
+        let (x, y) = (w.player.x, w.player.y);
+        let room = w.floor.room_of(x, y).max(0) as usize;
+        let torch = w.floor.add_thing(gem_core::map::ThingKind::Torch, x, y - 0.6, room).id;
+        step(&mut w, Input::default());
+        step(&mut w, Input { use_: true, ..Default::default() });
+        assert!(w.floor.things[torch].gone);
+        assert!(w.ready_support(hand, Support::Torch).is_empty());
+        for _ in 0..30 { step(&mut w, Input::default()); }
+        assert_eq!(w.player.weapon_hand(), hand);
+        assert_eq!(w.player.visible_weapon_in(hand), None);
+        assert_eq!(w.player.visible_weapon_in(hand.other()), Some(Weapon::Knife));
+        assert!(w.player.torch_held(hand).is_some_and(|t| t.lit));
+        w.player.ready_at = w.time + 2.;
+
+        let guard = Input { combat: true, ..Default::default() };
+        step(&mut w, guard);
+        assert_eq!((w.player.act, w.player.weapon_hand(), w.player.weapon),
+            (Act::Parry, hand.other(), Weapon::Knife), "{hand:?} is holding the light");
+        for _ in 0..40 {
+            if w.player.act == Act::Attack { break; }
+            step(&mut w, guard);
+        }
+        assert_eq!(w.player.act, Act::Attack);
+        for _ in 0..40 { step(&mut w, Input::default()); }
+        assert_eq!(w.events.iter().filter(|e| e.kind == Ev::Swing).map(|e| e.n as usize).collect::<Vec<_>>(), [Weapon::Knife as usize]);
+        assert!(w.player.torch_held(hand).is_some_and(|t| t.lit));
+        assert_eq!(w.player.weapon_in(hand), Some(Weapon::Sword));
+    }
+}
+
+#[test]
 fn moving_a_weapon_to_an_empty_hand_does_not_make_another_copy() {
     let mut w = bare();
     assert!(w.equip_in(Hand::Left, Weapon::Sword).is_empty());

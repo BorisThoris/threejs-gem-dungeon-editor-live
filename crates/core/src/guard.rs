@@ -4,6 +4,10 @@ use gem_matter::same::{Alike, Same};
 use super::*;
 use crate::{sim::angle_gap, tuning::guard::*};
 
+impl Weapon {
+    pub(crate) fn supports_parry(self) -> bool { self.info().balls == 0 && !self.uses_shafts() }
+}
+
 impl Player {
     pub fn charge_time(&self) -> f32 { CHARGE + self.working_arm().windup * WEIGHT }
 
@@ -13,8 +17,8 @@ impl Player {
     }
 
     pub fn can_parry(&self) -> bool {
-        self.visible_weapon_in(self.weapon_hand()).is_some() && self.weapon.info().balls == 0
-            && !self.weapon.uses_shafts() && !self.arms.wedged && self.using.is_none()
+        self.visible_weapon_in(self.weapon_hand()).is_some_and(Weapon::supports_parry)
+            && !self.arms.wedged && self.using.is_none()
     }
 }
 
@@ -66,6 +70,7 @@ impl World {
         if right {
             if free && !cancel && !self.bring_up_shields() {
                 let p = &mut self.player;
+                p.use_exposed_guard(self.time);
                 if p.can_parry() && self.time >= p.ready_at && !p.arms.held {
                     (p.act, p.act_t) = (Act::Parry, 0.);
                     (p.arms.queued, p.arms.primed, p.arms.taps) = (false, false, 0);

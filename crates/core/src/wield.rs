@@ -275,6 +275,19 @@ impl Player {
         std::mem::swap(&mut self.gear.loads_until, &mut self.wield.spare_loads_until);
     }
 
+    /// If the last striking hand is holding a light, guard with the blade already in the other hand.
+    pub(crate) fn use_exposed_guard(&mut self, time: f32) {
+        if self.visible_weapon_in(self.weapon_hand()).is_some() || self.wield.spare_ready > time
+            || self.using.is_some() || self.arms.wedged { return; }
+        let hand = self.weapon_hand().other();
+        let Some(weapon) = self.visible_weapon_in(hand).filter(|w| w.supports_parry() && !w.needs_both_hands()) else { return; };
+        self.change_weapon_hand(hand, weapon);
+        let counter = self.arms.counter;
+        self.arms.clear_grip();
+        (self.arms.counter, self.arms.held, self.arms.pressed) = (counter, false, false);
+        self.wield.clear_attack();
+    }
+
     pub(crate) fn draw_mount(&self, weapon: Weapon) -> DrawFrom {
         let [hip, back] = self.slung_arms();
         if hip == Some(weapon) { DrawFrom::Hip }
