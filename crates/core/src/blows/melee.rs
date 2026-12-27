@@ -2,7 +2,7 @@
 
 use crate::map::MobKind;
 use crate::minds::Move;
-use crate::state::{Mob, Mode, Player, World};
+use crate::state::{Mob, Mode, World};
 use crate::tuning::{DT, PLAYER_R, minds::*};
 use crate::wall_pose::Room;
 use crate::wounds::Strike;
@@ -101,7 +101,7 @@ impl World {
         let lift = V(0., 0., ground);
         let reach = p.size.0 + p.size.1 + PLAYER_R;
         let room = Room::around_with(&self.floor, &self.props, &self.building.leaves, self.time, V(m.x, m.y, ground + m.h), reach);
-        let mut met = None;
+        let mut met: Option<(f32, usize, f32, Stuff)> = None;
         for (seat, player) in self.everybody().filter(|(_, p)| p.stands()) {
             let from_feet = V(player.px, player.py, player.pz);
             let feet = V(player.x, player.y, player.z);

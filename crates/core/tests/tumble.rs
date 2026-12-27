@@ -178,7 +178,8 @@ fn a_kick_is_gone_over_and_not_jumped() {
             if n < 45 { still(&mut w); }
         }
         assert!(most < 0.3, "{k:?} goes {most} tiles in one step");
-        assert!(w.mobs[0].limp.is_none(), "{k:?} never finds its feet");
+        let m = &w.mobs[0];
+        assert!(m.limp.as_ref().is_none_or(|l| l.firm > 1. && l.holds >= 1.) && m.ground_support() >= 1., "{k:?} never finds its feet");
     }
 }
 
@@ -238,10 +239,23 @@ fn nobody_who_is_struck_down_goes_up() {
         for n in 0..240 {
             if n % 21 == 0 && n < 147 { w.lab_strikes((x + from.0, y + from.1), (x, y), pitch, false); }
             w.step(&Input::default());
-            let living = w.mobs.iter().filter_map(|m| m.limp.as_ref()).map(|l| (l, "alive"));
-            for (l, what) in living.chain(w.lost.iter().filter_map(|l| l.limp.as_ref()).map(|l| (l, "dead"))) {
+            let living = w.mobs.iter().filter_map(|m| m.limp.as_ref().map(|l| {
+                // A body back on its feet can still have active joints when it next raises a weapon.
+                let mut expected = tall;
+                if l.firm > 1. && l.holds >= 1. && matches!(m.mode, Mode::Windup | Mode::Attack) {
+                    let mut raw = m.clone();
+                    raw.limp = None;
+                    let mut pose = vec![];
+                    raw.stand(1., &mut pose, &mut Default::default());
+                    expected = plan(m.figure()).slots.iter().zip(&m.body.skin).filter(|(_, g)| g.held)
+                        .map(|(s, _)| pose[s.part as usize].put(s.at).2).fold(tall, f32::max);
+                    assert!(l.limbs[0].at.2 < tall + 0.3, "{k:?}: the trunk goes up when it draws back");
+                }
+                (l, "alive", expected)
+            }));
+            for (l, what, expected) in living.chain(w.lost.iter().filter_map(|l| l.limp.as_ref()).map(|l| (l, "dead", tall))) {
                 let high = l.limbs.iter().filter(|q| q.mass > 0.).map(|q| q.at.2).fold(f32::MIN, f32::max);
-                assert!(high < tall + 0.3, "{k:?} clad {clad}, {what}, struck from {from:?} at {pitch}: {high} high in step {n}: {:?}", l.limbs.iter().filter(|q| q.mass > 0.).map(|q| (q.mass, q.at, q.v)).collect::<Vec<_>>());
+                assert!(high < expected + 0.3, "{k:?} clad {clad}, {what}, struck from {from:?} at {pitch}: {high} high in step {n}: {:?}", l.limbs.iter().filter(|q| q.mass > 0.).map(|q| (q.mass, q.at, q.v)).collect::<Vec<_>>());
             }
         }
     } } }
@@ -279,13 +293,23 @@ fn a_swing_gives_at_the_wall() {
 fn the_room_stops_a_limb_at_the_door_leaf_as_it_swings() {
     let mut w = World::lab(5);
     w.lab_leaf(9., 7.);
-    let height = V(0., 0., 1.);
-    let closed = gem_core::doors::placement(&w.floor, w.floor.doors.last().unwrap(), 0.).0 + height;
+    let door = w.floor.doors.last_mut().unwrap();
+    door.barred = false;
+    let door = door.clone();
+    let mut parts = vec![];
+    let figure = gem_core::doors::hang_at(&w.floor, &door, 0., &mut parts);
+    let at = gem_core::doors::placement(&w.floor, &door, 0.).0 + V(0., 0., 1.);
+    let board = plan(figure).slots.iter().filter(|s| !s.thin).min_by(|a, b| {
+        let far = |s: &gem_matter::Slot| (parts[s.part as usize].put(s.at) - at).len();
+        far(a).total_cmp(&far(b))
+    }).expect("the blade of the door is made of boards");
+    let closed = parts[board.part as usize].put(board.at);
     assert!(w.floor.body_shut(closed, 0.02));
     w.floor.doors.last_mut().unwrap().open = 1.;
-    let open = gem_core::doors::placement(&w.floor, w.floor.doors.last().unwrap(), 1.).0 + height;
-    assert!(!w.floor.body_shut(closed, 0.02));
-    assert!(w.floor.body_shut(open, 0.02));
+    gem_core::doors::hang_at(&w.floor, &door, 1., &mut parts);
+    let open = parts[board.part as usize].put(board.at);
+    assert!(!w.floor.body_shut(closed, 0.02), "the leaf has swung away from {closed:?}");
+    assert!(w.floor.body_shut(open, 0.02), "the same board is at {open:?} now");
 }
 
 #[test]

@@ -246,7 +246,7 @@ fn the_guard_deflects_only_a_timed_attack_in_front() {
             if !early { for _ in 0..5 { w.step(&Input { aim, ..Input::default() }); } }
             let guard = &mut w.mobs[0];
             guard.set(Mode::Windup);
-            guard.t = 9.;
+            (guard.t, guard.since) = (9., 9.);
             w.step(&Input { aim, ..Input::default() });
             let caught = !early && !away;
             assert_eq!(w.player.lives == hearts, caught, "{hand:?}: early {early}, away {away}");

@@ -3858,7 +3858,10 @@ pub mod contact {
 pub mod tumble {
     /// How many times a joint and the room share out a contact, and the space that remains outside a surface.
     pub const WALL_PASSES: usize = 6;
+    pub const SWEEP: f32 = 0.09;
     pub const WALL_GAP: f32 = 0.002;
+    /// Side of a bin of nearby contact grains, in tiles.
+    pub const WALL_CELL: f32 = 0.25;
     /// Grounded limbs take up their weight onto the surrounding floor within this many tiles of their usual stance.
     pub const CONTACT_MARGIN: f32 = 0.35;
     /// How fast anybody on their feet turns about, radians a second.

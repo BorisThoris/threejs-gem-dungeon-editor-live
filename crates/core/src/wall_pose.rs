@@ -19,10 +19,10 @@ impl Bounds {
     }
     fn around(p: V, r: f32) -> Self { let by = V(r, r, r); Self { low: p - by, high: p + by } }
     fn along(a: V, b: V, r: f32) -> Self { let mut out = Self::around(a, r); let b = Self::around(b, r); out.add(b.low); out.add(b.high); out }
+    fn nearest(self, at: V) -> V { V(at.0.clamp(self.low.0, self.high.0), at.1.clamp(self.low.1, self.high.1), at.2.clamp(self.low.2, self.high.2)) }
     /// Where a round body is against a rectangular solid, from the side its motion came in on.
     fn push(self, at: V, r: f32, from: V) -> Option<V> {
-        let near = V(at.0.clamp(self.low.0, self.high.0), at.1.clamp(self.low.1, self.high.1), at.2.clamp(self.low.2, self.high.2));
-        let by = at - near;
+        let by = at - self.nearest(at);
         let far = by.len();
         if far > 0. { return (far < r).then(|| by * ((r - far) / far)); }
         let sides = [
@@ -34,9 +34,14 @@ impl Bounds {
         sides.into_iter().filter(|&(_, entered)| entered || !from_here).min_by(|a, b| a.0.dot(a.0).against(&b.0.dot(b.0))).map(|(by, _)| by)
     }
     /// The first point where a swept sphere crosses a face, an edge or a corner of this box.
-    fn crosses(self, from: V, to: V, r: f32, until: f32) -> Option<f32> {
+    fn crosses(self, from: V, to: V, r: f32, until: f32) -> Option<Crossing> {
         if until <= 0. || !self.overlaps(Self::along(from, to, r)) { return None; }
         let d = to - from;
+        let found = |at: f32| {
+            let p = from.lerp(to, at);
+            let normal = (p - self.nearest(p)).norm();
+            Crossing { at, normal: if normal.dot(normal) > 0. { normal } else { -d.norm() } }
+        };
         let axes = [(from.0, d.0, self.low.0, self.high.0), (from.1, d.1, self.low.1, self.high.1), (from.2, d.2, self.low.2, self.high.2)];
         let mut cuts = [0.; 8];
         cuts[1] = until;
@@ -63,12 +68,12 @@ impl Bounds {
                 let k = p + v * start - near;
                 (aa, ab, bb) = (aa + v * v, ab + k * v, bb + k * k);
             }
-            if bb < wide { return Some(start); }
+            if bb < wide { return Some(found(start)); }
             if aa == 0. { continue; }
             let t = (-ab / aa).clamp(0., end - start);
             if (aa * t + 2. * ab) * t + bb >= wide { continue; }
             let root = ((-ab - (ab * ab - aa * (bb - wide)).larger(0.).sqrt()) / aa).larger(0.);
-            return Some((start + root).smaller(end));
+            return Some(found((start + root).smaller(end)));
         }
         None
     }
@@ -76,6 +81,9 @@ impl Bounds {
     fn corners(self) -> [V; 8] { std::array::from_fn(|k| V(if k & 1 == 0 { self.low.0 } else { self.high.0 }, if k & 2 == 0 { self.low.1 } else { self.high.1 }, if k & 4 == 0 { self.low.2 } else { self.high.2 })) }
     fn posed(self, p: Part) -> Self { let mut b = Self::empty(); for q in self.corners() { b.add(p.put(q)); } b }
 }
+
+#[derive(Clone, Copy)]
+struct Crossing { at: f32, normal: V }
 
 struct Shape { bounds: Vec<Bounds>, slots: Vec<Vec<usize>>, bins: OnceLock<Vec<Bin>> }
 
@@ -149,13 +157,17 @@ impl Placed<'_> {
             .max_by(|a, b| a.dot(*a).against(&b.dot(*b))).map(|by| self.part.turn.go(by))
     }
 
-    fn crosses(&self, from: V, to: V, r: f32, until: f32) -> f32 {
-        if !self.bounds.overlaps(Bounds::along(from, from.lerp(to, until), r)) { return until; }
+    fn crosses(&self, from: V, to: V, r: f32, until: Crossing) -> Crossing {
+        if !self.bounds.overlaps(Bounds::along(from, from.lerp(to, until.at), r)) { return until; }
         let a = self.part.turn.back(from - self.part.at);
         let b = self.part.turn.back(to - self.part.at);
-        self.grains.near(Bounds::along(a, a.lerp(b, until), r)).fold(until, |until, i| {
-            self.grain(i).and_then(|bnd| bnd.crosses(a, b, r, until)).unwrap_or(until)
-        })
+        let mut met = until;
+        for i in self.grains.near(Bounds::along(a, a.lerp(b, until.at), r)) {
+            if let Some(crossing) = self.grain(i).and_then(|bnd| bnd.crosses(a, b, r, met.at)) {
+                met = Crossing { normal: self.part.turn.go(crossing.normal), ..crossing };
+            }
+        }
+        met
     }
 }
 
@@ -164,6 +176,20 @@ struct Hit { at: V, by: V }
 pub(crate) struct Room<'a> { f: &'a Floor, placed: Vec<Placed<'a>>, shaped: Vec<usize> }
 
 impl<'a> Room<'a> {
+    /// Coarse check before posing any doors or furniture. Open floor by itself needs no room solver.
+    pub(crate) fn may_meet(f: &Floor, at: V, reach: f32) -> bool {
+        let room = Room { f, placed: vec![], shaped: vec![] };
+        let b = Bounds::around(at, reach);
+        if room.near(b, false) { return true; }
+        let reach = reach + DOOR_REACH.larger(PROP_REACH);
+        let (x0, x1) = ((at.0 - reach).floor() as i32, (at.0 + reach).floor() as i32);
+        let (y0, y1) = ((at.1 - reach).floor() as i32, (at.1 + reach).floor() as i32);
+        (y0.max(0)..=y1.smaller(f.h - 1)).any(|y| (x0.max(0)..=x1.smaller(f.w - 1)).any(|x| {
+            let i = (y * f.w + x) as usize;
+            f.door_at[i] >= 0 || f.tiles[i].open() && f.flags[i] & SOLID != 0
+        }))
+    }
+
     pub(crate) fn around(f: &'a Floor, at: V, reach: f32) -> Self { Self::of(f, &[], &[], None, Bounds::around(at, reach)) }
     pub(crate) fn around_world(w: &'a World, at: V, reach: f32) -> Self { Self::around_with(&w.floor, &w.props, &w.building.leaves, w.time, at, reach) }
     pub(crate) fn around_with(f: &'a Floor, props: &'a [crate::props::Prop], leaves: &'a [crate::doors::Leaf], time: f32, at: V, reach: f32) -> Self {
@@ -317,18 +343,21 @@ impl<'a> Room<'a> {
     pub(crate) fn contact(&self, at: V, radius: f32, from: V) -> Option<V> { self.hit(at, radius, from, false).map(|h| h.by) }
 
     /// Last unblocked position before a crossing. A body already in a solid uses contact to get out.
-    pub(crate) fn sweep(&self, from: V, to: V, radius: f32) -> Option<V> {
+    pub(crate) fn sweep(&self, from: V, to: V, radius: f32) -> Option<V> { self.sweep_hit(from, to, radius).map(|(p, _)| p) }
+
+    /// The side a probe met, and where it was still free just before touching.
+    pub(crate) fn sweep_hit(&self, from: V, to: V, radius: f32) -> Option<(V, V)> {
         let bounds = Bounds::along(from, to, radius);
         if !self.near(bounds, false) || self.shut(from, radius) { return None; }
-        let mut until = 1.;
+        let mut until = Crossing { at: 1., normal: V::default() };
         let mut round = false;
         for (x, y, i) in self.tiles(bounds) {
             if i.is_some_and(|i| self.plain(i)) { round = true; }
-            self.boxes(x, y, i, |b| { if let Some(t) = b.crosses(from, to, radius, until) { until = t; } });
+            self.boxes(x, y, i, |b| { if let Some(hit) = b.crosses(from, to, radius, until.at) { until = hit; } });
         }
         for d in &self.placed { until = d.crosses(from, to, radius, until); }
         let length = (to - from).len();
-        let safe = if until == 1. { 1. } else { (until - GAP / length.larger(GAP)).larger(0.) };
+        let safe = if until.at == 1. { 1. } else { (until.at - GAP / length.larger(GAP)).larger(0.) };
         if round {
             let n = (length * safe / SWEEP_STEP).ceil() as usize;
             let mut clear = from;
@@ -339,12 +368,13 @@ impl<'a> Room<'a> {
                         let q = clear.lerp(p, 0.5);
                         if self.shut(q, radius) { p = q; } else { clear = q; }
                     }
-                    return Some(clear);
+                    let n = self.contact(p, radius, clear).map_or_else(|| (from - to).norm(), V::norm);
+                    return Some((clear, n));
                 }
                 clear = p;
             }
         }
-        (until < 1.).then(|| from.lerp(to, safe))
+        (until.at < 1.).then(|| (from.lerp(to, safe), until.normal))
     }
 }
 
@@ -494,10 +524,24 @@ mod tests {
     use crate::map::ThingKind;
 
     #[test]
+    fn a_glancing_limb_keeps_its_motion_along_the_wall() {
+        let mut w = World::lab(5);
+        let i = w.floor.idx(10.5, 6.5);
+        w.floor.tiles[i] = crate::map::Tile::Wall;
+        let (from, to) = (V(9.5, 6.1, 1.), V(10.5, 6.9, 1.));
+        let room = Room::around_world(&w, from, 2.);
+        let (at, normal) = room.sweep_hit(from, to, 0.05).expect("the probe must hit the wall");
+        assert!(normal.0 < -0.999 && normal.1.abs() < 1e-5, "a side hit at {at:?} has normal {normal:?}");
+        let slide = to + normal * (at - to).dot(normal);
+        assert!(slide.1 == to.1 && !room.shut(slide, 0.05), "it should slide to {slide:?} without sinking into the wall");
+    }
+
+    #[test]
     fn a_probe_cannot_skip_a_leaf_on_high_ground() {
         let mut w = World::lab(5);
         w.lab_leaf(9., 7.);
         w.floor.ground.fill(2.);
+        w.floor.ceil.fill(5.);
         let door = w.floor.doors.last().unwrap();
         let (x, y) = door.center();
         let a = V(x - 0.6, y, 3.);

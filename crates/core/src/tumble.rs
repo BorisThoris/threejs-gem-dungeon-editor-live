@@ -40,6 +40,45 @@ crate::pack::pack!(Limp { limbs, hull, ends, still, firm, holds, dazed, rises, w
 /// Where whoever is alive wants its bones: how each is and is turned, how fast all of that goes along, and where its middle is.
 pub struct Pull { to: Vec<(V, R)>, going: V }
 
+/// The held places of each bone in its own space. Built only when that body is near an obstacle.
+struct WallProbes { by: Vec<Vec<ProbeCell>> }
+struct ProbeCell { at: V, reach: f32, points: Vec<(V, f32)> }
+
+impl WallProbes {
+    fn of(f: Figure, body: &Body, parts: &[Part], bones: impl IntoIterator<Item = (V, R)>) -> Self {
+        let p = plan(f);
+        let b = frame(f);
+        let bones: Vec<_> = bones.into_iter().collect();
+        let mut cells = std::collections::BTreeMap::new();
+        for (i, s) in p.slots.iter().enumerate() {
+            if body.skin.get(i).is_some_and(|g| !g.held) { continue; }
+            let k = b.of[s.part as usize] as usize;
+            let (at, turn) = bones[k];
+            let part = &parts[s.part as usize];
+            let q = turn.back(part.put(s.at) - at);
+            let scale = part.turn.0.len().larger(part.turn.1.len()).larger(part.turn.2.len());
+            let r = p.grain * s.big * scale * 0.5;
+            let cell = |x: f32| (x / WALL_CELL).floor() as i32;
+            let (x, y, z) = (cell(q.0), cell(q.1), cell(q.2));
+            let c = cells.entry((k, x, y, z)).or_insert_with(|| ProbeCell {
+                at: (V(x as f32, y as f32, z as f32) + V(0.5, 0.5, 0.5)) * WALL_CELL, reach: 0., points: vec![],
+            });
+            c.reach = c.reach.larger((q - c.at).len() + r);
+            c.points.push((q, r));
+        }
+        let mut by: Vec<Vec<ProbeCell>> = (0..b.bones.len()).map(|_| vec![]).collect();
+        for ((k, ..), cell) in cells { by[k].push(cell); }
+        Self { by }
+    }
+
+    fn near<'a>(&'a self, k: usize, room: &'a Room<'_>, base: V, from: Limb, to: Limb) -> impl Iterator<Item = (V, f32)> + 'a {
+        self.by[k].iter().filter(move |cell| {
+            let at = to.put(cell.at);
+            room.near_obstacle(at + base, cell.reach + (at - from.put(cell.at)).len())
+        }).flat_map(|cell| cell.points.iter().copied())
+    }
+}
+
 /// A turn by so many radians about each axis at once.
 fn by(w: V) -> R {
     let a = w.len();
@@ -129,8 +168,37 @@ impl Limp {
         for l in &mut self.limbs { l.v = l.v + push * ((1. - takes) * (l.at.2 - low).larger(0.) / all.larger(1e-6)); }
     }
     /// One step. The floor bears weight and the room stops bone corners as they move. True when it lies still.
-    fn step(&mut self, f: Figure, ground: impl Fn(f32, f32) -> f32, walls: Option<(&Room<'_>, V)>, bed: &[(V, f32)], pull: Option<&Pull>, still: f32) -> (bool, bool) {
+    fn step(&mut self, f: Figure, ground: impl Fn(f32, f32) -> f32, walls: Option<(&Room<'_>, V, &WallProbes)>, bed: &[(V, f32)], pull: Option<&Pull>, still: f32) -> (bool, bool) {
         let b: &Frame = frame(f);
+        // As the muscles regain control, a small step towards their goal is possible when the whole way is clear.
+        if let Some(pull) = pull && self.firm > 1. {
+            let k = (self.firm - 1.).smaller(1.);
+            let mut wants = self.limbs.clone();
+            for (l, (at, turn)) in wants.iter_mut().zip(&pull.to).filter(|(l, _)| l.mass > 0.) {
+                let (far, n) = angle(turn.then(back(l.turn)));
+                let d = *at - l.at;
+                (l.v, l.spin) = (d * (k / DT).smaller(FASTEST / d.len().larger(1e-6)), n * (far * k / DT).smaller(WHIRLS));
+                (l.at, l.turn) = (l.at + l.v * DT, square(by(l.spin * DT).then(l.turn)));
+            }
+            let mut from = 0;
+            let clear = self.ends.iter().zip(wants.iter().zip(&self.limbs)).all(|(&end, (l, was))| {
+                let hull = &self.hull[from..end as usize];
+                from = end as usize;
+                l.mass <= 0. || hull.iter().all(|&q| {
+                    let before = was.put(q);
+                    let at = l.put(q);
+                    let n = ((at - before).len() / SWEEP).ceil() as usize;
+                    (1..=n).all(|i| {
+                        let p = before.lerp(at, i as f32 / n as f32);
+                        p.2 >= ground(p.0, p.1) - crate::tuning::wall_pose::SOLE
+                    })
+                })
+            });
+            let clear = clear && walls.is_none_or(|(room, base, probes)| wants.iter().zip(&self.limbs).enumerate().all(|(k, (l, was))| {
+                l.mass <= 0. || probes.near(k, room, base, *was, *l).all(|(q, r)| { let p = l.put(q) + base; let a = was.put(q) + base; room.contact(p, r, a).is_none() && room.sweep(a, p, r).is_none() })
+            }));
+            if clear { self.limbs = wants; return (false, false); }
+        }
         // Who hardly moves any more is as well off with half the sums.
         let parts = if self.limbs.iter().filter(|l| l.mass > 0.).all(|l| l.v.len() + l.spin.len() * l.round.sqrt() < SLOW) { PARTS / 2 } else { PARTS };
         let h = DT / parts as f32;
@@ -187,7 +255,7 @@ impl Limp {
                 (l.v, l.spin) = (cap((l.at - was.at) * (1. / h), FASTEST), cap(n * (a / h), WHIRLS));
                 (l.at, l.turn) = (was.at + l.v * h, square(by(l.spin * h).then(was.turn)));
             }
-            if let Some((room, base)) = walls { met |= self.meets_room(room, base, b, &was, h); }
+            if let Some((room, base, probes)) = walls { met |= self.meets_room(room, base, probes, b, &was, h); }
             // A joint is stiff: two bones do not swing against each other for long.
             for k in 0..self.limbs.len() {
                 let Some(j) = self.limbs[k].on.map(|j| j as usize) else { continue };
@@ -205,23 +273,19 @@ impl Limp {
         (self.still > LIES, met)
     }
     /// Project contacts and joints together. Keep the last clear arrangement if there is no way to satisfy both this step.
-    fn meets_room(&mut self, room: &Room<'_>, base: V, b: &Frame, was: &[Limb], h: f32) -> bool {
-        let hit = |at: V, from: V| {
-            room.sweep(from + base, at + base, GRAIN * 0.5).map(|p| p - (at + base))
-                .or_else(|| room.contact(at + base, GRAIN * 0.5, from + base))
+    fn meets_room(&mut self, room: &Room<'_>, base: V, probes: &WallProbes, b: &Frame, was: &[Limb], h: f32) -> bool {
+        let hit = |at: V, from: V, r| {
+            let (at, from) = (at + base, from + base);
+            room.sweep_hit(from, at, r).map(|(p, n)| n * (p - at).dot(n).larger(0.)).or_else(|| room.contact(at, r, from))
                 .filter(|d| d.dot(*d) > 1e-10)
         };
         let mut met = false;
         for pass in 0..=WALL_PASSES {
-            let mut start = 0;
             let mut found = false;
             for (k, last) in was.iter().enumerate() {
-                let end = self.ends[k] as usize;
-                let hull = &self.hull[start..end];
-                start = end;
                 let l = &mut self.limbs[k];
                 if l.mass <= 0. { continue; }
-                let stop = hull.iter().filter_map(|&q| { let at = l.put(q); hit(at, last.put(q)).map(|d| (at, d)) })
+                let stop = probes.near(k, room, base, *last, *l).filter_map(|(q, r)| { let at = l.put(q); hit(at, last.put(q), r).map(|d| (at, d)) })
                     .max_by(|a, b| a.1.dot(a.1).against(&b.1.dot(b.1)));
                 let Some((at, by)) = stop else { continue };
                 found = true;
@@ -234,11 +298,8 @@ impl Limp {
             if !found { break; }
             met = true;
             if pass == WALL_PASSES {
-                let mut start = 0;
-                let clear = was.iter().zip(&self.ends).all(|(l, &end)| {
-                    let hull = &self.hull[start..end as usize];
-                    start = end as usize;
-                    l.mass <= 0. || hull.iter().all(|&q| { let p = l.put(q) + base; room.contact(p, GRAIN * 0.5, p).is_none() })
+                let clear = was.iter().enumerate().all(|(k, l)| {
+                    l.mass <= 0. || probes.near(k, room, base, *l, *l).all(|(q, r)| { let p = l.put(q) + base; room.contact(p, r, p).is_none() })
                 });
                 if clear {
                     for (l, old) in self.limbs.iter_mut().zip(was) { (l.at, l.turn) = (old.at, old.turn); }
@@ -445,13 +506,24 @@ impl World {
         let (wide, high) = plan(f).size;
         let middle = V(m.x, m.y, m.h + high * 0.5);
         let reach = (wide.larger(high) * 0.5 + CONTACT_MARGIN).larger(m.limp.iter().flat_map(|l| &l.limbs).filter(|l| l.mass > 0.).map(|l| (l.at - middle).len() + l.round.sqrt() * 2.).fold(0., Alike::larger));
-        let near = Room::around(floor, middle + rise, reach).near_obstacle(middle + rise, reach);
+        let near = Room::may_meet(floor, middle + rise, reach);
         if m.limp.is_none() && !near { return; }
+        let room = near.then(|| Room::around_with(floor, &self.props, &self.building.leaves, self.time, middle + rise, reach));
         let going = V((m.x - m.px) / DT, (m.y - m.py) / DT, m.vz);
         let mut at = std::mem::take(&mut self.sim.pose);
         let mut limp = m.limp.take().filter(|l| l.limbs.len() == frame(f).bones.len()).or_else(|| {
+            let room = room.as_ref()?;
+            m.wants_pose(1., &mut at, &mut self.sim.spare);
+            let p = plan(f);
+            let origin = middle + rise;
+            let stopped = p.slots.iter().enumerate().any(|(i, s)| {
+                if m.body.skin.get(i).is_some_and(|g| !g.held) { return false; }
+                let p_at = at[s.part as usize].put(s.at) + rise;
+                room.contact(p_at, p.grain * s.big * 0.5, origin).is_some()
+            });
+            if !stopped { return None; }
             // The first meeting starts where the limbs can stand. The motors keep pulling from there over subsequent steps.
-            if m.stand_with(floor, &self.props, &self.building.leaves, self.time, 1., &mut at, &mut self.sim.spare) == 0 { return None; }
+            m.stand_with(floor, &self.props, &self.building.leaves, self.time, 1., &mut at, &mut self.sim.spare);
             let mut l = Limp::of(f, &m.body, &at, going)?;
             (l.firm, l.holds, l.rises) = (1., 1., COMES_TO);
             Some(Box::new(l))
@@ -460,8 +532,8 @@ impl World {
             m.wants_pose(1., &mut at, &mut self.sim.spare);
             let pull = l.wants(f, &at, going);
             if l.dazed > 0. { l.dazed -= DT; } else { l.firm = (l.firm + if l.firm < 1. { l.rises } else { COMES_TO } * DT).smaller(2.); l.holds = (l.holds + l.rises * DT).smaller(1.); }
-            let room = near.then(|| Room::around_world(self, middle + rise, reach));
-            let walls = room.as_ref().map(|r| (r, rise));
+            let probes = room.as_ref().map(|_| WallProbes::of(f, &m.body, &at, pull.to.iter().copied()));
+            let walls = room.as_ref().zip(probes.as_ref()).map(|(r, p)| (r, rise, p));
             let (_, met) = l.step(f, |x, y| floor.bears(x, y, z) - z, walls, &[], Some(&pull), STILL);
             if met && let Some((body, (target, _))) = l.limbs.first().zip(pull.to.first()).filter(|(l, _)| l.mass > 0.) {
                 // A step can run out of room at the trunk. Do not let the mind go on ahead of the body.
@@ -474,7 +546,7 @@ impl World {
                     m.room = floor.room_of(m.x, m.y);
                 }
             }
-            if l.firm > 1. && l.astray(&pull) < GRAIN * 0.5 && !near { limp = None; }
+            if l.firm > 1. && l.astray(&pull) < GRAIN * 0.5 && !met { limp = None; }
         }
         m.limp = limp;
         self.sim.pose = at;
@@ -542,8 +614,9 @@ impl World {
         let floor = &self.floor;
         let mid = limp.middle();
         let reach = limp.limbs.iter().filter(|l| l.mass > 0.).map(|l| (l.at - mid).len() + l.round.sqrt() * 2.).fold(0., Alike::larger) + CONTACT_MARGIN;
-        let room = Room::around(floor, mid, reach).near_obstacle(mid, reach).then(|| Room::around_world(self, mid, reach));
-        let walls = room.as_ref().map(|r| (r, V::default()));
+        let room = Room::may_meet(floor, mid, reach).then(|| Room::around_world(self, mid, reach));
+        let probes = room.as_ref().map(|_| WallProbes::of(l.figure, &l.body, &l.parts, was.iter().map(|b| (b.at, b.turn))));
+        let walls = room.as_ref().zip(probes.as_ref()).map(|(r, p)| (r, V::default(), p));
         let (lies, _) = limp.step(l.figure, |x, y| floor.bears(x, y, mid.2) + GRAIN * 0.5, walls, &bed, None, STILL * (1. + l.t));
         limp.carry(&was, l.figure, &mut l.parts);
         // Somebody tall has further to go.

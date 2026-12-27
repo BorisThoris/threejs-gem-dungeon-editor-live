@@ -522,12 +522,15 @@ fn the_guard_can_only_wound_where_its_pick_goes() {
         let x = w.player.x + side;
         let y = w.player.y - side * 0.3;
         place(&mut w, x, y);
+        if above > 0. { (w.player.z, w.player.pz, w.player.vz, w.player.stood) = (above, above, -0.01, (x, y)); }
+        let m = &mut w.mobs[0];
+        m.set(Mode::Windup);
+        (m.t, m.since) = (9., 9.);
         let mut blows = 0;
-        for i in 0..15 {
-            if i == 0 { let m = &mut w.mobs[0]; m.set(Mode::Windup); m.t = 9.; m.since = 9.; }
-            if above > 0. { (w.player.z, w.player.pz, w.player.vz) = (above, above, -0.01); }
+        for _ in 0..15 {
             w.events.clear();
             step(&mut w);
+            assert!(above == 0. || w.player.z > 2.3, "the jump must still be above the pick");
             blows += w.events.iter().filter(|e| e.kind == Ev::Hurt).count();
         }
         blows

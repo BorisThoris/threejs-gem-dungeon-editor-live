@@ -57,18 +57,22 @@ fn a_rushing_guard_pushes_the_rat_it_catches_up_to() {
 fn a_guard_pinned_at_the_wall_pushes_the_guard_in_front_back() {
     let (low, high) = gem_core::tuning::crowd::RADIUS;
     let radius = (gem_matter::plan(gem_matter::Figure::Bonehand).size.0 * 0.5).clamp(low, high);
-    // The north wall of the lab is at y=2. Give the pinned guard less room than half the overlap.
+    // The north wall of the lab is at y=2. Put their standing bodies in contact along the passage.
     let pinned_at = 2. + radius + 0.005;
-    let front_at = pinned_at + 2. * radius - 0.08;
+    let front_at = pinned_at + 0.38;
     for reverse in [false, true] {
         let mut w = room();
         let (first, second) = if reverse { (front_at, pinned_at) } else { (pinned_at, front_at) };
         let first = stands(&mut w, MobKind::Bonehand, false, 9.5, first);
         let second = stands(&mut w, MobKind::Bonehand, false, 9.5, second);
+        for m in &mut w.mobs {
+            m.set(Mode::Idle);
+            (m.face, m.since, m.t) = (-UP, 1., 1.);
+        }
         let (pinned, front) = if reverse { (second, first) } else { (first, second) };
         step(&mut w, Input::default());
         let (p, f) = (of(&w, pinned), of(&w, front));
-        assert!(p.y >= 2. + radius && p.y <= pinned_at + 0.001, "the pinned guard left the wall clearance at {}", p.y);
+        assert!(p.y >= 2. + radius && p.y <= pinned_at + 0.001 && (p.x - 9.5).abs() < 0.001, "the pinned guard moved to {}, {}", p.x, p.y);
         assert!(f.y > front_at + 0.025, "the front guard should give up the pinned guard's share too, but moved only {}", f.y - front_at);
         w.audit().unwrap();
     }
@@ -131,8 +135,14 @@ fn one_is_kicked_and_takes_another_along() {
     let beside = stands(&mut w, MobKind::Bonehand, false, 10.7, 9.9);
     kicked(&mut w);
     go(&mut w, 0.5);
-    assert!(of(&w, near).y < 9.1, "{}", of(&w, near).y);
-    assert!(of(&w, behind).y < 8.1, "{}", of(&w, behind).y);
+    let (first, next) = (of(&w, near).y, of(&w, behind).y);
+    let mut free = room();
+    let lone = stands(&mut free, MobKind::Bonehand, false, 9.5, 9.4);
+    kicked(&mut free);
+    go(&mut free, 0.5);
+    let unopposed = of(&free, lone).y;
+    assert!(first < 9.2 && first > unopposed + 0.3, "the first guard hits the second at {first}, and goes to {unopposed} when alone");
+    assert!(next < 8.1, "the guard that took the collision goes from 8.4 to {next}");
     assert!((of(&w, beside).x - 10.7).hypot(of(&w, beside).y - 9.9) < 0.3, "a boot meets one");
 }
 

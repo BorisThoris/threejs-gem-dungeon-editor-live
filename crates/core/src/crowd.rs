@@ -7,24 +7,31 @@ use crate::tuning::{DT, crowd::*};
 use gem_matter::same::{Alike, Same};
 use gem_matter::{Figure, Part, V, Zone, plan};
 
+type Edges = [Vec<u16>; 6];
+
+fn edge(p: &gem_matter::Plan, i: u16, k: usize) -> f32 {
+    let s = &p.slots[i as usize];
+    let r = p.grain * s.big * 0.5;
+    [s.at.0, s.at.1, s.at.2][k % 3] + if k < 3 { -r } else { r }
+}
+
 /// Of the places on each part, the ones farthest out in each direction come first.
-fn edges(f: Figure) -> &'static [[Vec<(f32, usize)>; 6]] {
-    type Edges = Vec<[Vec<(f32, usize)>; 6]>;
-    static ALL: [OnceLock<Edges>; Figure::ALL.len()] = [const { OnceLock::new() }; Figure::ALL.len()];
+fn edges(f: Figure) -> &'static [Edges] {
+    static ALL: [OnceLock<Vec<Edges>>; Figure::ALL.len()] = [const { OnceLock::new() }; Figure::ALL.len()];
     let make = || {
         let p = plan(f);
         let mut edges = vec![[const { Vec::new() }; 6]; p.parts];
         for (i, s) in p.slots.iter().enumerate() {
             if s.thin || s.zone == Zone::Held || s.zone == Zone::Loose && !s.plate() { continue; }
-            let r = p.grain * s.big * 0.5;
-            for (k, x) in [s.at.0, s.at.1, s.at.2].into_iter().enumerate() {
-                edges[s.part as usize][k].push((x - r, i));
-                edges[s.part as usize][3 + k].push((x + r, i));
-            }
+            let i = u16::try_from(i).expect("a blueprint has fewer than 65536 places");
+            for side in &mut edges[s.part as usize] { side.push(i); }
         }
         for part in &mut edges {
             for (k, side) in part.iter_mut().enumerate() {
-                side.sort_by(|a, b| if k < 3 { a.0.against(&b.0) } else { b.0.against(&a.0) });
+                side.sort_by(|&a, &b| {
+                    let (a, b) = (edge(p, a, k), edge(p, b, k));
+                    if k < 3 { a.against(&b) } else { b.against(&a) }
+                });
             }
         }
         edges
@@ -39,8 +46,8 @@ struct Volume { at: V, edges: [V; 3], faces: [V; 3], reach: f32 }
 pub(crate) struct Meeting { pub at: V, pub n: V, pub time: f32, pub deep: f32 }
 
 impl Volume {
-    fn of(part: Part, base: V, body: &Body, sides: &[Vec<(f32, usize)>; 6]) -> Option<Self> {
-        let end = |k: usize| sides[k].iter().find(|(_, i)| body.skin.get(*i).is_none_or(|s| s.held)).map(|(x, _)| *x);
+    fn of(part: Part, base: V, body: &Body, p: &gem_matter::Plan, sides: &Edges) -> Option<Self> {
+        let end = |k: usize| sides[k].iter().copied().find(|i| body.skin.get(*i as usize).is_none_or(|s| s.held)).map(|i| edge(p, i, k));
         let lo = V(end(0)?, end(1)?, end(2)?);
         let hi = V(end(3)?, end(4)?, end(5)?);
         let half = (hi - lo) * 0.5;
@@ -111,10 +118,12 @@ impl Volume {
 /// The collision volumes follow the fitted pose and the attached grains. A body can be flat or missing a part.
 struct Standing { parts: Vec<Volume>, center: V }
 impl Standing {
-    fn of(floor: &crate::map::Floor, m: &Mob, pose: &mut Vec<Part>, spare: &mut [Vec<Part>; 2]) -> Self {
-        m.stand_on(floor, 1., pose, spare);
+    fn of(world: &World, m: &Mob, pose: &mut Vec<Part>, spare: &mut [Vec<Part>; 2]) -> Self {
+        m.stand_in(world, 1., pose, spare);
+        let floor = &world.floor;
         let base = V(0., 0., if floor.tall { m.z } else { floor.ground_at(m.x, m.y) });
-        let parts = pose.iter().zip(edges(m.figure())).filter_map(|(&p, sides)| Volume::of(p, base, &m.body, sides)).collect();
+        let f = m.figure();
+        let parts = pose.iter().zip(edges(f)).filter_map(|(&part, sides)| Volume::of(part, base, &m.body, plan(f), sides)).collect();
         Self { parts, center: V(m.x, m.y, base.2) }
     }
     fn meets(&self, b: &Self, a: &Mob, other: &Mob, motion: V, flying: bool) -> Option<Meeting> {
@@ -155,8 +164,8 @@ impl World {
                 let (one, other) = (&mut left[a.k], &mut right[0]);
                 let motion = a.by - b.by;
                 if !a.close(b, one, other, motion) { continue; }
-                let sa = a.body.get_or_insert_with(|| Standing::of(&self.floor, one, &mut pose, &mut spare));
-                let sb = b.body.get_or_insert_with(|| Standing::of(&self.floor, other, &mut pose, &mut spare));
+                let sa = a.body.get_or_insert_with(|| Standing::of(self, one, &mut pose, &mut spare));
+                let sb = b.body.get_or_insert_with(|| Standing::of(self, other, &mut pose, &mut spare));
                 let Some(met) = sa.meets(sb, one, other, motion, false) else { continue };
                 self.crowd_pair(one, other, a.radius, b.radius, motion, met);
             }
@@ -181,8 +190,8 @@ impl World {
         let mut first = None::<(usize, Meeting)>;
         for (j, b) in mobs.iter().enumerate() {
             if i == j || !b.fightable() || !sa.close(&Step::of(j, b), a, b, motion) { continue; }
-            let sa = posed.get_or_insert_with(|| Standing::of(&self.floor, a, &mut pose, &mut spare));
-            let sb = Standing::of(&self.floor, b, &mut pose, &mut spare);
+            let sa = posed.get_or_insert_with(|| Standing::of(self, a, &mut pose, &mut spare));
+            let sb = Standing::of(self, b, &mut pose, &mut spare);
             let Some(met) = sa.meets(&sb, a, b, motion, true) else { continue };
             let closing = (speed - V(b.flung.0, b.flung.1, 0.)).dot(met.n);
             if closing < crate::tuning::kick::STOPS || !self.crowd_clear(a, b, met.at.2) { continue; }

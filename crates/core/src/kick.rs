@@ -420,8 +420,8 @@ impl World {
         let closing = (v - V(target.flung.0, target.flung.1, 0.)).dot(met.n);
         let (its, own) = shares(closing, source.heft(), unmoved(target));
         let a = met.n.1.arctangent2(met.n.0);
-        // Give back the part of its step beyond the point of contact.
-        let back = step * (met.time - 1.);
+        // Only the part of its step along the contact normal was stopped.
+        let back = met.n * (step.dot(met.n).larger(0.) * (met.time - 1.));
         self.mob_slides(&mut mobs[i], back.0, back.1, 0.3, false);
         self.sends_off(&mut mobs[j], 0, a, its, Cut::None);
         self.stopped_by(&mut mobs[j], a + std::f32::consts::PI, its);
