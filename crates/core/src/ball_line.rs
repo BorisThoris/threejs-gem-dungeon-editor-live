@@ -8,7 +8,7 @@ use crate::tuning::adrift::{PIECE, BENDS};
 
 pub(super) struct LineOfFire {
     pub eye: f32, pub flat: f32, pub block: Option<(f32, usize, usize)>, pub line: f32, pub far: f32,
-    pub mob: Option<usize>, pub thing: Option<usize>, pub mound: Option<f32>, pub shard: Option<(usize, f32)>,
+    pub mob: Option<usize>, pub thing: Option<usize>, pub mound: Option<f32>, pub shard: Option<crate::shards::ShardHit>,
     pub stop: f32, pub contact: (f32, f32),
     pub root: Option<(usize, usize, f32)>, pub rope: Option<usize>, pub floor: Option<(f32, f32)>,
 }
@@ -85,8 +85,8 @@ impl World {
             if let Some(d) = meet(t.x, t.y, 0.38).filter(|d| lined(if tall { self.floor.foot_of(t) } else { 0. }, *d, far, mob.is_none() && thing.is_none(), slack) && !behind(if is_hung(t.kind) { nav::WAIST } else { LOW_MIDDLE }, *d)) { (far, mob, thing) = (d, None, Some(i)); }
         }
         let mound = if tall || mob.is_some() || thing.is_some() { None } else { self.floor.mound_ahead((x, y, eye), a, tilt, far) };
-        let shard = self.shard_along(x, y, a, far, tilt * flown);
-        let stop = far.smaller(mound.unwrap_or(far)).smaller(shard.map_or(far, |q| q.1));
+        let shard = self.shard_along(x, y, a, far, eye);
+        let stop = far.smaller(mound.unwrap_or(far)).smaller(shard.map_or(far, |q| q.along));
         // Roots measure along the sloping ray, ropes from a world-height eye. The segment
         // and its remaining range are horizontal, so convert only at those boundaries.
         let mut root = None;

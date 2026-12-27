@@ -38,7 +38,7 @@ fn arrow_pose(f: Figure, tip: V, direction: V, parts: &mut Vec<Part>) {
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
-enum Stop { Wall, Loose(usize), Thing(usize), Body(u32), Ground, Spent }
+enum Stop { Wall, Loose(usize, Option<usize>), Thing(usize), Body(u32), Ground, Spent }
 
 #[derive(Clone, Copy)]
 struct Surface { grain: usize, at: V, stuff: Stuff, anchor: Option<Lodged> }
@@ -150,7 +150,7 @@ impl World {
                 let rise = z - from.2;
                 consider(Stop::Ground, if rise.abs() > 0.001 { ((level - from.2) / rise).clamp(0., 1.) } else { 1. }, None);
             }
-            if let Some((k, u)) = self.piece_between(from, to, 0.) { consider(Stop::Loose(k), u, None); }
+            if let Some(hit) = self.piece_between(from, to, 0.) { consider(Stop::Loose(hit.piece, hit.grain), hit.along, None); }
             if q.left <= 0. { consider(Stop::Spent, (1. + q.left / span.larger(1e-6)).clamp(0., 1.), None); }
 
             let line = Point::segment(from, to);
@@ -203,14 +203,14 @@ impl World {
         let back = q.at + dir * EMBED;
         let prev = self.sim.force.replace(if q.head == 2 { Force::BLUNT } else if q.head == 0 { Force::EDGE } else { Force::POINT });
         match hit.stop {
-            Stop::Loose(k) if q.head == 6 => {
+            Stop::Loose(k, _) if q.head == 6 => {
                 let l = &mut self.lost[k];
                 if let Some(s) = &mut l.shard && !s.rooted && s.tie.is_none() && s.hinge_free() && s.moored == 0 {
                     l.v = (V(self.player.x - x, self.player.y - y, NEAR)).norm() * SWAT * (self.player.heft(self.delver) / s.mass.larger(1.)).smaller(1.);
                     l.rests = false; s.wakes();
                 }
             }
-            Stop::Loose(k) => self.shard_cut(k, q.damage, face, cut),
+            Stop::Loose(k, grain) => self.shard_cut(k, q.damage, face, cut, grain),
             Stop::Thing(i) => {
                 let t = &self.floor.things[i];
                 if q.head == 6 && t.kind == ThingKind::Line {

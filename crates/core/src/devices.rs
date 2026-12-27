@@ -57,7 +57,8 @@ impl World {
             return;
         }
         let (x, y, face) = (self.player.x, self.player.y, self.player.face);
-        let Some((k, _)) = self.shard_ahead(face, USE_REACH * 2.) else { return self.say("Look at a loose piece or stand by a chain.") };
+        let Some(hit) = self.shard_ahead(face, USE_REACH * 2.) else { return self.say("Look at a loose piece or stand by a chain.") };
+        let k = hit.piece;
         let l = &mut self.lost[k];
         let Some(s) = &mut l.shard else { return };
         if s.rooted || !s.hinge_free() || s.moored != 0 { return self.say("It is fastened down."); }

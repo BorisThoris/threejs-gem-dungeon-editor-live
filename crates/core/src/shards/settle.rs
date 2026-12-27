@@ -446,6 +446,90 @@ mod tests {
     }
 
     #[test]
+    fn projectiles_pass_through_a_bore_in_a_fallen_roof() {
+        use crate::arsenal::Shaft;
+        use crate::tuning::traps::DART_H;
+        use gem_matter::{R, ROOF_TILE_LAYERS, ROOF_TILE_SIDE};
+
+        let (w, tile) = cistern();
+        let mut w = rests(w, tile);
+        w.mobs.clear();
+        let (x, y) = (0..w.floor.tiles.len()).map(|i| w.floor.mid(i)).find(|&(x, y)| {
+            [x - 1., x, x + 1.].into_iter().all(|u| {
+                let i = w.floor.idx(u, y);
+                w.floor.room_at[i] == w.floor.room_at[tile] && w.floor.tiles[i] == Tile::Floor
+                    && w.floor.flags[i] & (OPAQUE | SOLID) == 0 && w.floor.deck_over(i).is_none()
+                    && (w.floor.ground_at(u, y) - w.floor.ground_at(x, y)).abs() < 1e-4
+            })
+        }).expect("a clear firing line in the generated cistern");
+        let side = ROOF_TILE_SIDE;
+        let stride = side * side;
+        let p = plan(Figure::RoofTile);
+        let slab = &mut w.lost[0];
+        let first = |column: usize| (0..ROOF_TILE_LAYERS).map(move |z| z * stride + column)
+            .find(|&i| slab.body.skin[i].held);
+        let (bore, flank) = (side * 8..side * 16).find_map(|i| {
+            if !(8..16).contains(&(i % side)) { return None; }
+            Some((first(i)?, first(i + 1)?))
+        }).expect("two neighboring columns of held grains near the middle");
+        let across = p.slots[bore].at.0 + GRAIN * 0.5;
+        let pose = Part { at: V(x, y, DART_H - p.slots[bore].at.1), turn: R(V(0., 1., 0.), V(0., 0., 1.), V(1., 0., 0.)) };
+        slab.parts[0] = pose;
+        for i in (bore % stride..p.slots.len()).step_by(stride) {
+            if slab.body.skin[i].held { slab.body.drop(&p.slots[i], i); }
+        }
+        let remaining: Vec<_> = held(&slab.body).collect();
+        let (shard, at) = super::super::Shard::of(slab.figure, &slab.body, &remaining, &slab.parts, pose.turn).unwrap();
+        slab.shard = Some(Box::new(shard));
+        slab.at = at;
+        slab.t = 0.;
+        let base = w.floor.ground_at(x, y);
+        let save = w.save_exact();
+        for dart in [false, true] {
+            for through in [true, false] {
+                let mut w = World::resume(&save).expect("a perforated slab has an exact save");
+                let y = y + across + if through { -GRAIN * 0.25 } else { GRAIN * 0.25 };
+                let from = (x - 0.7, y);
+                if dart { w.dart_goes(from, 0., false); }
+                else {
+                    w.player.arms.shot.push(Shaft { at: V(from.0, from.1, base + DART_H), v: V(28., 0., 0.),
+                        head: crate::arsenal::shafts::BOLT, left: 3., damage: 2, rune: None });
+                }
+                let tip = |w: &World| {
+                    if dart { w.darts().first().map(|d| d.stands(0.).0) }
+                    else { w.shafts().first().map(|b| b.at.0) }
+                };
+                for _ in 0..20 {
+                    if dart { w.darts_step(); } else { w.shafts_step(); }
+                    if tip(&w).is_none_or(|u| u > x + 0.52) { break; }
+                }
+                let held_at_flank = w.lost.iter().any(|l| l.figure == Figure::RoofTile && l.body.skin[flank].held);
+                assert_eq!(tip(&w).is_some_and(|u| u > x + 0.52), through, "dart {dart}, open column {through}");
+                assert_eq!(held_at_flank, through, "a stopped projectile chips the first grain it struck");
+                w.audit().unwrap();
+            }
+        }
+
+        for through in [true, false] {
+            let mut w = World::resume(&save).expect("a perforated slab has an exact save");
+            let y = y + across + if through { -GRAIN * 0.25 } else { GRAIN * 0.25 };
+            let from = (x - 0.7, y);
+            w.lab_stand(from.0, from.1);
+            w.player.weapon = crate::data::Weapon::Pistol;
+            w.floor.tall = true;
+            w.player.z += 0.6;
+            w.sim.pitch = 0.;
+            let lift = w.player.z + w.player.eyes() - 0.1 - base - DART_H;
+            w.lost[0].at.2 += lift;
+            w.lost[0].parts[0].at.2 += lift;
+            let ground_eye = w.floor.ground_at(from.0, from.1) + crate::tuning::EYE_H - 0.1;
+            assert!(w.shard_along(from.0, from.1, 0., 2., ground_eye).is_none(), "a ground-level ray would miss the raised slab");
+            let impact = w.comes_down(from.0, from.1, 0.);
+            assert_eq!(impact.0 > x + 0.52, through, "the raised shot traces the bore at the player's actual height");
+        }
+    }
+
+    #[test]
     fn a_pick_strikes_the_grains_of_a_fallen_roof() {
         use crate::ether::{Grain, Mind};
         use crate::state::{Input, Phase};
@@ -497,7 +581,7 @@ mod tests {
             let face = dy.arctangent2(dx);
             let pitch = (target.2 - w.player.z - w.player.eyes() + 0.1).arctangent2(dx.hypotenuse(dy));
             w.sim.pitch = pitch;
-            if w.shard_ahead(face, 2.).is_some_and(|(k, _)| w.lost[k].id == id) { aim = Some((face, pitch)); break; }
+            if w.shard_ahead(face, 2.).is_some_and(|hit| w.lost[hit.piece].id == id) { aim = Some((face, pitch)); break; }
         }
         let (face, pitch) = aim.expect("a clear approach to the generated roof fragment");
         w.lab_pick();
@@ -505,7 +589,7 @@ mod tests {
         let mut blocked = w.clone();
         blocked.grains.resize(GRAINS_MAX / 2, Grain::new(x, y, 0.1, (0., 0., 0.), [160; 3], Stuff::Wood, Mind::Fly));
         let cut = blocked.aimed(face, false);
-        blocked.shard_cut(0, 100, face, cut);
+        blocked.shard_cut(0, 100, face, cut, None);
         assert_eq!(blocked.lost[0].id, id);
         assert_eq!(blocked.lost[0].body.skin, skin);
         assert_eq!(blocked.grains.len(), GRAINS_MAX / 2);

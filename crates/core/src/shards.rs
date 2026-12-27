@@ -30,6 +30,10 @@ mod roof_ray;
 pub mod rubble;
 mod settle;
 
+/// Where a line first meets loose material, with a slot for a piece of laid roofing.
+#[derive(Clone, Copy)]
+pub(crate) struct ShardHit { pub piece: usize, pub along: f32, pub grain: Option<usize> }
+
 /// Where a star first knocks into something hard, before it bounces off.
 #[derive(Clone, Copy)]
 struct StarStop { at: V, plane: V, normal: V, v: V, spin: V }
@@ -1649,35 +1653,35 @@ impl World {
 
     // ------------------------------------------------------------ struck
     /// The piece a blow from the player along `angle` would meet first within `reach`, and how far off it is.
-    pub(crate) fn shard_ahead(&self, angle: f32, reach: f32) -> Option<(usize, f32)> {
+    pub(crate) fn shard_ahead(&self, angle: f32, reach: f32) -> Option<ShardHit> {
         let p = &self.player;
-        let base = if self.floor.tall || p.moves_vertically() { p.z - self.floor.ground_at(p.x, p.y) } else { 0. };
-        self.shard_along(p.x, p.y, angle, reach, p.eyes() - crate::tuning::EYE_H + base)
+        let base = if self.floor.tall || p.moves_vertically() { p.z } else { self.floor.ground_at(p.x, p.y) };
+        self.shard_along(p.x, p.y, angle, reach, base + p.eyes() - 0.1)
     }
-    pub(crate) fn shard_along(&self, x: f32, y: f32, angle: f32, reach: f32, rise: f32) -> Option<(usize, f32)> {
+    pub(crate) fn shard_along(&self, x: f32, y: f32, angle: f32, reach: f32, eye: f32) -> Option<ShardHit> {
         let (d, tilt) = (V(angle.cosine(), angle.sine(), 0.), self.sim.pitch.tangent());
         let far = nav::ray(&self.floor, x, y, angle, reach);
-        let ground = self.floor.ground_at(x, y);
         let mut roof_far = None;
         self.lost.iter().enumerate().filter_map(|(k, l)| {
             let s = l.shard.as_ref()?;
-            if s.keeps() || (l.at.0 - x).hypotenuse(l.at.1 - y) > reach + s.reach { return None; }
-            let g = ground - self.floor.ground_at(l.at.0, l.at.1);
-            if l.figure == Figure::RoofTile {
-                let eye = crate::tuning::EYE_H - 0.1 + rise;
-                let limit = *roof_far.get_or_insert_with(|| nav::shot(&self.floor, (x, y, eye + ground), (d.0, d.1, tilt), reach).line());
-                return l.roof_ray(V(x, y, eye + g), V(d.0, d.1, tilt), limit).map(|(d, _)| (k, d));
+            let roof = l.figure == Figure::RoofTile;
+            if s.keeps() || (l.at.0 - x).hypotenuse(l.at.1 - y) > reach + s.reach + if roof { GRAIN } else { 0. } { return None; }
+            let local = eye - self.floor.ground_at(l.at.0, l.at.1);
+            if roof {
+                let limit = *roof_far.get_or_insert_with(|| nav::shot(&self.floor, (x, y, eye), (d.0, d.1, tilt), reach).line());
+                return l.roof_ray(V(x, y, local), V(d.0, d.1, tilt), limit)
+                    .map(|(along, grain)| ShardHit { piece: k, along, grain: Some(grain) });
             }
             // Along the line of sight, a hand to either side of it.
             (1..=(far / 0.06) as i32).map(|k| k as f32 * 0.06).find(|k| {
-                let p = V(x + d.0 * k, y + d.1 * k, crate::tuning::EYE_H - 0.1 + tilt * k + g + rise);
+                let p = V(x + d.0 * k, y + d.1 * k, local + tilt * k);
                 let c = s.turn.back(p - l.at);
                 (c - each(each(c, s.lo, Alike::larger), s.hi, Alike::smaller)).len() < 0.12
-            }).map(|far| (k, far))
-        }).min_by(|a, b| a.1.against(&b.1).then(self.lost[a.0].id.cmp(&self.lost[b.0].id)))
+            }).map(|along| ShardHit { piece: k, along, grain: None })
+        }).min_by(|a, b| a.along.against(&b.along).then(self.lost[a.piece].id.cmp(&self.lost[b.piece].id)))
     }
     /// A blow on a piece that lies there, or is on its way: it is cut like what it came off.
-    pub(crate) fn shard_cut(&mut self, k: usize, damage: i32, angle: f32, cut: Cut) {
+    pub(crate) fn shard_cut(&mut self, k: usize, damage: i32, angle: f32, cut: Cut, grain: Option<usize>) {
         let mut l = self.lost.swap_remove(k);
         let Some(s) = l.shard.take() else { return self.lost.push(l) };
         let f = l.figure;
@@ -1688,19 +1692,26 @@ impl World {
         let mut cut = cut;
         let mut contact = None;
         let mut material = s.of;
-        if f == Figure::RoofTile && let Cut::Blade { eye, normal } = cut {
-            let g = self.floor.ground_at(eye.0, eye.1) - self.floor.ground_at(l.at.0, l.at.1);
-            let eye = eye + V(0., 0., g);
-            let way = V(angle.cosine(), angle.sine(), self.sim.pitch.tangent());
-            let Some((far, slot)) = l.roof_ray(eye, way, (l.at.0 - eye.0).hypotenuse(l.at.1 - eye.1) + s.reach + GRAIN) else {
-                l.shard = Some(s);
-                self.lost.push(l);
-                return;
-            };
-            let at = spot(plan(f), &l.parts, slot);
-            material = l.body.skin[slot].stuff;
-            cut = Cut::Blade { eye, normal };
-            contact = Some(crate::contact::Touch { at, way, far, stopped: 0., when: crate::contact::LANDS });
+        if f == Figure::RoofTile {
+            let way = match cut { Cut::Ball { dir, .. } => dir, _ => V(angle.cosine(), angle.sine(), self.sim.pitch.tangent()) };
+            let mut found = grain.map(|slot| (0., slot));
+            if let Cut::Blade { eye, normal } = cut {
+                let g = self.floor.ground_at(eye.0, eye.1) - self.floor.ground_at(l.at.0, l.at.1);
+                let eye = eye + V(0., 0., g);
+                found = found.or_else(|| l.roof_ray(eye, way, (l.at.0 - eye.0).hypotenuse(l.at.1 - eye.1) + s.reach + GRAIN));
+                if found.is_none() {
+                    l.shard = Some(s);
+                    self.lost.push(l);
+                    return;
+                }
+                cut = Cut::Blade { eye, normal };
+            }
+            if let Some((far, slot)) = found {
+                let at = spot(plan(f), &l.parts, slot);
+                material = l.body.skin[slot].stuff;
+                if matches!(cut, Cut::Ball { .. }) { cut = Cut::Ball { eye: at - way * GRAIN, dir: way }; }
+                contact = Some(crate::contact::Touch { at, way, far, stopped: 0., when: crate::contact::LANDS });
+            }
         }
         // A pick that finds the stone still drives into it after the stone comes loose.
         let picked = matches!(cut, Cut::Blade { .. }) && !s.rooted && s.moored == 0 && s.tie.is_none()

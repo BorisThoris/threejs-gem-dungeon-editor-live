@@ -202,7 +202,7 @@ impl World {
             let foot = f.foot_of(t) - self.prop(t.id).map_or(0., |p| p.sunk);
             if (foot..=foot + height).contains(&z) { far = far.smaller(at); }
         }
-        self.shard_along(p.x, p.y, face, far, h - f.ground_at(p.x, p.y) - (crate::tuning::EYE_H - 0.1)).map_or(far, |(_, at)| at.smaller(far))
+        self.shard_along(p.x, p.y, face, far, h).map_or(far, |hit| hit.along.smaller(far))
     }
 
     /// How far each weapon can be held out before the hands have to pull it in.

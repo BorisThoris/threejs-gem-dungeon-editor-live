@@ -12,6 +12,7 @@ use crate::nav::{self, Field, clear};
 use crate::rng::Rng;
 use crate::state::*;
 use crate::tuning::{*, building::{DOOR_BLAST, WALL_REACH}};
+use gem_matter::V;
 
 #[path = "ball_line.rs"] mod ball_line;
 use ball_line::LineOfFire;
@@ -1073,7 +1074,11 @@ impl World {
         }
         if !any && self.goods_struck(reach, false) { (any, stopped) = (true, true); }
         // What lies there is cut where it is looked at.
-        if !any { if let Some((k, _)) = self.shard_ahead(face, reach.smaller(crate::tuning::building::WALL_REACH)) { let cut = self.aimed(face, thrust); self.shard_cut(k, damage, face, cut); (any, stopped) = (true, true); } }
+        if !any && let Some(hit) = self.shard_ahead(face, reach.smaller(crate::tuning::building::WALL_REACH)) {
+            let cut = self.aimed(face, thrust);
+            self.shard_cut(hit.piece, damage, face, cut, hit.grain);
+            (any, stopped) = (true, true);
+        }
         if !stopped && self.trap_struck(damage, reach, arc.to_radians(), thrust) { (any, stopped) = (true, true); }
         if !stopped && self.grown_struck(reach, damage, thrust, lit) { (any, stopped) = (true, true); }
         if !stopped && self.ice_hewn(reach) { (any, stopped) = (true, true); }
@@ -1140,7 +1145,17 @@ impl World {
             if rune.is_some() && pellet == w.balls / 2 { contact = Some(at); }
             if root.is_none() && rope.is_none() && let Some(d) = mound.filter(|d| *d <= stop) { self.flies_off(gem_matter::Stuff::Earth, crate::flakes::colour(gem_matter::Stuff::Earth), 26, (x + dx * d, y + dy * d, 0.02), Some(a + std::f32::consts::PI), 1.4, 1.6); self.events.push(Event { kind: Ev::Puff, x: x + dx * d, y: y + dy * d, n: 1., h: 0.02, ..Default::default() }); continue; }
             // Whoever is behind a piece has it in front of them.
-            if root.is_none() && rope.is_none() && let Some((k, d)) = shard { let h = (self.player.eyes() - 0.1 + tilt * (flown + d)).clamp(0.05, 2.5); self.events.push(Event { kind: Ev::Puff, x: x + dx * d, y: y + dy * d, n: 1., h, ..Default::default() }); let cut = shot(self, self.player.z); self.shard_cut(k, w.damage, a, cut); continue; }
+            if root.is_none() && rope.is_none() && let Some(hit) = shard {
+                let d = hit.along;
+                let (u, v) = (x + dx * d, y + dy * d);
+                let h = if hit.grain.is_some() { eye + tilt * d - self.floor.ground_at(u, v) }
+                    else { self.player.eyes() - 0.1 + tilt * (flown + d) };
+                self.events.push(Event { kind: Ev::Puff, x: u, y: v, n: 1., h: h.clamp(0.05, 2.5), ..Default::default() });
+                let cut = if hit.grain.is_some() { Cut::Ball { eye: V(u, v, h), dir: V(dx, dy, tilt).norm() } }
+                    else { shot(self, self.player.z) };
+                self.shard_cut(hit.piece, w.damage, a, cut, hit.grain);
+                continue;
+            }
             let clear = mob.is_none() && thing.is_none();
             let root = if !bent && clear { self.root_ahead(a, far + 0.15, 0.04) } else { root };
             if let Some((i, k, d)) = root { let h = (self.player.eyes() - 0.1 + tilt * (flown + d)).clamp(0.05, 2.9); self.events.push(Event { kind: Ev::Puff, x: x + dx * d, y: y + dy * d, n: 1., h, ..Default::default() }); let cut = shot(self, self.player.z); self.root_struck(i, k, w.damage, a, cut, false); continue; }

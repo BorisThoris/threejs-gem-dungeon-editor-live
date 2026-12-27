@@ -40,7 +40,7 @@ impl Dart {
 }
 
 /// What it comes to.
-enum Ends { Me, Mob(usize), Piece(usize), Thing((f32, f32)), Wall }
+enum Ends { Me, Mob(usize), Piece(usize, Option<(usize, V)>), Thing((f32, f32)), Wall }
 
 impl World {
     /// Those in the air now.
@@ -89,7 +89,10 @@ impl World {
         if off.abs() < 0.5 && on > behind && on < to { (to, ends) = (on.larger(was), Some(Ends::Me)); }
         // A piece of something that lies in the row takes it for whoever is behind.
         let high = |far: f32| { let (x, y) = q.at(far); V(x, y, self.floor.ground_at(x, y) + DART_H) };
-        if let Some((k, part)) = self.piece_between(high(was), high(to), 0.) { (to, ends) = (was + (to - was) * part, Some(Ends::Piece(k))); }
+        let (from, tip) = (high(was), high(to));
+        if let Some(hit) = self.piece_between(from, tip, 0.) {
+            (to, ends) = (was + (to - was) * hit.along, Some(Ends::Piece(hit.piece, hit.grain.map(|i| (i, (tip - from).norm())))));
+        }
         // Through a fire, it takes that along; and one that burns where it ends counts.
         let reach = if ends.is_some() { to + 0.5 } else { to };
         if let Some(f) = self.fires.iter().find(|f| { let (on, off) = q.near(f.x as f32 + 0.5, f.y as f32 + 0.5); f.heat > 0.35 && off.abs() < 0.5 && on > was - 0.5 && on <= reach }) { q.lit = Some(self.lit_by(f.x, f.y)); }
@@ -125,7 +128,8 @@ impl World {
                 mobs.append(&mut self.mobs);
                 self.mobs = mobs;
             }
-            Ends::Piece(k) => { self.shard_cut(k, DART_CHIPS, face, cut); }
+            Ends::Piece(k, Some((grain, dir))) => self.shard_cut(k, DART_CHIPS, face, Cut::Ball { eye: V(x, y, DART_H), dir }, Some(grain)),
+            Ends::Piece(k, None) => self.shard_cut(k, DART_CHIPS, face, cut, None),
             Ends::Thing(at) => {
                 lights = at;
                 let there = self.floor.things.iter().position(|t| !t.gone && takes_blows(t.kind) && self.floor.idx(t.x, t.y) == self.floor.idx(at.0, at.1));
