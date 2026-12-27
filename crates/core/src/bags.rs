@@ -16,6 +16,14 @@ use crate::tuning::{EYE_H, FLOORS, bags::*};
 use gem_matter::{Act, Figure, GRAIN, Part, R, V, plan, pose, yaw};
 use std::sync::OnceLock;
 
+/// The grip on the outside of an open satchel, at the same height as its leather.
+pub fn satchel_arm_grip(mid: V, turn: R) -> gem_matter::moves::Grip {
+    let side = crate::lying::side(Figure::Satchel).mid;
+    let at = mid + turn.go(V(-0.02, 0.69, 0.16) - side);
+    let direction = turn.go(V(-1., 0., 0.));
+    gem_matter::moves::Grip { at, turn: gem_matter::aim(direction, turn.go(V(0., 0., 1.))) }
+}
+
 /// How something stands in a satchel: the turn in which it is least wide, how high its middle is then over what it stands on, and
 /// how far it reaches from there each way, back and forth and to the sides. Its middle is where `lying::posed` turns it about.
 #[derive(Clone, Copy)]

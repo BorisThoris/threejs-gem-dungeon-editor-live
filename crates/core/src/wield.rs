@@ -199,6 +199,13 @@ impl Player {
 
     pub fn weapon_hand(&self) -> Hand { self.wield.active }
 
+    fn change_weapon_hand(&mut self, hand: Hand, weapon: Weapon) {
+        self.wield.spare = Some(std::mem::replace(&mut self.weapon, weapon));
+        self.wield.active = hand;
+        std::mem::swap(&mut self.ready_at, &mut self.wield.spare_ready);
+        std::mem::swap(&mut self.gear.loads_until, &mut self.wield.spare_loads_until);
+    }
+
     pub(crate) fn draw_mount(&self, weapon: Weapon) -> DrawFrom {
         let [hip, back] = self.slung_arms();
         if hip == Some(weapon) { DrawFrom::Hip }
@@ -272,9 +279,34 @@ impl World {
         self.events.push(Event { kind: Ev::Draw, x: p.x, y: p.y, n: p.gear.like(weapon) as usize as f32, cells: draw.cells(), ..Event::default() });
     }
 
-    /// Assign a weapon already carried. One physical weapon can only occupy one hand.
+    /// Assign a weapon already carried or draw it from the satchel within reach.
     pub fn equip_in(&mut self, hand: Hand, weapon: Weapon) -> String {
-        self.equip_from(hand, weapon, None)
+        if self.arm_on_floor() == Some(weapon) { self.draw_satchel_arm(hand, weapon) }
+        else { self.equip_from(hand, weapon, None) }
+    }
+
+    fn draw_satchel_arm(&mut self, hand: Hand, weapon: Weapon) -> String {
+        let Some(id) = self.open_pack().filter(|&id| self.satchel_arm(id) == Some(weapon)) else {
+            return "Get closer to your satchel first.".into();
+        };
+        if !matches!(self.player.act, Act::Idle | Act::Walk | Act::Run) || self.player.using.is_some() {
+            return "Finish what your hands are doing first.".into();
+        }
+        let Some((_, mid, turn)) = self.goods_lie(id) else { return "The satchel is moving.".into() };
+        let grip = crate::bags::satchel_arm_grip(mid + V(0., 0., self.floor.ground_at(mid.0, mid.1)), turn);
+        let strapped = std::mem::take(&mut self.floor.things[id].v);
+        let said = self.equip_from(hand, weapon, Some(DrawFrom::Floor));
+        if !said.is_empty() {
+            self.floor.things[id].v = strapped;
+            return said;
+        }
+        // This hand carries the lift, even when the other hand struck last.
+        if self.player.weapon_hand() != hand {
+            self.player.change_weapon_hand(hand, weapon);
+            self.draw_ready(weapon);
+        }
+        self.events.push(FloorPickup { seat: self.seated(), hand, weapon, grip }.event());
+        String::new()
     }
 
     pub(crate) fn equip_from(&mut self, hand: Hand, weapon: Weapon, source: Option<DrawFrom>) -> String {
@@ -427,10 +459,7 @@ impl World {
         }
 
         let needs_draw = p.weapon.needs_both_hands() || next.needs_both_hands();
-        p.wield.spare = Some(std::mem::replace(&mut p.weapon, next));
-        p.wield.active = hand;
-        std::mem::swap(&mut p.ready_at, &mut p.wield.spare_ready);
-        std::mem::swap(&mut p.gear.loads_until, &mut p.wield.spare_loads_until);
+        p.change_weapon_hand(hand, next);
         let counter = p.arms.counter;
         p.arms.clear_grip();
         p.arms.pressed = false;

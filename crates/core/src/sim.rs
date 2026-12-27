@@ -1753,7 +1753,7 @@ impl World {
     // ------------------------------------------------------------ satchel
     pub fn swap(&mut self, a: usize, b: usize) { self.player.trade(a, b); }
     pub fn equip(&mut self, w: Weapon) -> String {
-        self.equip_in(crate::wield::Hand::Right, w)
+        self.equip_from(crate::wield::Hand::Right, w, None)
     }
     /// It is in hand now, blow or no blow: what was there may have been laid down or broken in the middle of one.
     pub(crate) fn draws(&mut self, w: Weapon) {

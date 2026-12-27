@@ -5,6 +5,7 @@ use gem_matter::{Figure, R, V, aim, pitch, plan, roll, yaw};
 
 use gem_ui::PUT_ON;
 const SETTLE: f32 = 0.32;
+const DRAW_LOOK: (f32, f32) = (0.18, 0.64);
 type Pocket = Option<(usize, Figure, V)>;
 
 #[derive(Clone, Copy)]
@@ -53,6 +54,7 @@ pub(crate) struct PackMotion {
     beside: Option<Bag>,
     looked: bool,
     carry: Option<Carry>,
+    drawing: Option<(usize, f32)>,
     drops: Vec<Settle>,
 }
 
@@ -69,6 +71,16 @@ impl PackMotion {
         let bag = if let Some((i, _)) = focus { Bag::read(w, i) }
             else if worn { None }
             else { w.open_pack().and_then(|i| Bag::read(w, i)) };
+        if let Some((id, age)) = self.drawing {
+            self.drawing = (age + dt < DRAW_LOOK.1 && bag.is_some_and(|b| b.id == id)).then_some((id, age + dt));
+        }
+        if self.looked && focus.is_none() && let (Some(old), Some(new)) = (self.beside, bag)
+            && old.id == new.id && old.arm == Some(w.player.weapon) && new.arm.is_none()
+        {
+            // The hand's reach stays in view as the open pack controls go away.
+            self.drawing = Some((new.id, 0.));
+            self.carry = None;
+        }
         if let Some(carry) = self.carry.as_mut() {
             carry.age += dt;
             let done = if carry.lifting { carry.age >= PUT_ON } else {
@@ -99,12 +111,16 @@ impl PackMotion {
     }
 
     pub fn carrying(&self) -> bool { self.carry.is_some() }
+    pub fn drawing_from(&self) -> Option<usize> { self.drawing.map(|(id, _)| id) }
 
     pub fn covers(&self, id: usize) -> bool {
         self.carry.as_ref().is_some_and(|c| c.bag.id == id || c.bag.pockets.iter().flatten().any(|p| p.0 == id))
     }
 
-    pub fn look(&self, cam: &mut Camera) {
+    pub fn look(&self, cam: &mut Camera, w: Option<&World>) {
+        if let (Some(w), Some((id, age))) = (w, self.drawing) {
+            cam.pack(w, id, 1. - ease((age - DRAW_LOOK.0) / (DRAW_LOOK.1 - DRAW_LOOK.0)));
+        }
         let Some(c) = &self.carry else { return };
         if !c.lifting { return; }
         let b = &c.bag;
@@ -226,11 +242,7 @@ mod tests {
 
 /// Keep the arm just outside the side pockets as the bag moves.
 pub(crate) fn mounted_arm(out: &mut Grains, arm: gem_core::Weapon, mid: V, turn: R, g: f32) {
-    use gem_matter::moves::{self, Grip};
-    let side = lying::side(Figure::Satchel).mid;
-    let at = mid + turn.go(V(-0.02, 0.69, 0.16) - side);
-    let direction = turn.go(V(-1., 0., 0.));
-    let grip = Grip { at, turn: aim(direction, turn.go(V(0., 0., 1.))) };
+    let grip = gem_core::bags::satchel_arm_grip(mid, turn);
     let figure = gem_core::seen::weapon(arm);
-    out.body(0, figure, &Body::default(), g, 0., 0., |parts, _| moves::hold(figure, &grip, parts));
+    out.body(0, figure, &Body::default(), g, 0., 0., |parts, _| gem_matter::moves::hold(figure, &grip, parts));
 }

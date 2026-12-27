@@ -185,6 +185,7 @@ impl Ui {
         }
 
         if let Some(w) = ctx.world && self.base == Screen::Hud { self.draw_hud(ctx, w, settings, &mut pen, &mut out.map, &mut acts); }
+        if self.ground.bag.is_none() { out.pack = None; }
         pen.layer();
         match self.top() {
             Screen::Hud => {}
