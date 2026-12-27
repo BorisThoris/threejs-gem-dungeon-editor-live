@@ -58,9 +58,53 @@ const STILL: f32 = 0.5;
 #[cfg(target_arch = "wasm32")]
 const SEEN: f32 = 1.3;
 struct Auto { paced: bool, until: f32, ran: f32, frames: u32, worst: f32, busy: f32,
+    #[cfg(target_arch = "wasm32")] window: Option<BrowserWindow>,
     /// Somebody plays at their own screen: `--measure SECONDS`.
     #[cfg(not(target_arch = "wasm32"))] played: bool, #[cfg(not(target_arch = "wasm32"))] rate: f32, #[cfg(not(target_arch = "wasm32"))] stage: Option<Stage>, #[cfg(not(target_arch = "wasm32"))] script: Option<Script>, /// Not alone.
     #[cfg(not(target_arch = "wasm32"))] trial: Option<crate::trial::Trial> }
+
+/// Time between submitted frames, using the browser's clock even when simulation time is capped.
+#[cfg(any(test, target_arch = "wasm32"))]
+struct BrowserWindow { warmup: Duration, playing_at: Option<Instant>, measured: Option<(Instant, Instant)> }
+
+#[cfg(any(test, target_arch = "wasm32"))]
+impl BrowserWindow {
+    fn new(warmup: Duration) -> Self { Self { warmup, playing_at: None, measured: None } }
+
+    fn frame(&mut self, now: Instant, playing: bool) -> Option<(Duration, Duration)> {
+        if self.playing_at.is_none() && !playing { return None; }
+        let playing_at = *self.playing_at.get_or_insert(now);
+        if now.duration_since(playing_at) < self.warmup { return None; }
+        if let Some((start, last)) = &mut self.measured {
+            return Some((now.duration_since(*start), now.duration_since(std::mem::replace(last, now))));
+        }
+        self.measured = Some((now, now));
+        None
+    }
+}
+
+impl Auto {
+    fn record(&mut self, now: Instant, dt: f32, playing: bool) {
+        #[cfg(target_arch = "wasm32")]
+        if let Some(window) = &mut self.window {
+            if let Some((ran, gap)) = window.frame(now, playing) {
+                self.ran = ran.as_secs_f32();
+                self.worst = self.worst.max(gap.as_secs_f32());
+                self.frames += 1;
+                self.busy += now.elapsed().as_secs_f32();
+            }
+            return;
+        }
+        #[cfg(not(target_arch = "wasm32"))]
+        let counts = !self.played || playing;
+        #[cfg(target_arch = "wasm32")]
+        let counts = true;
+        if counts { self.ran += dt; }
+        self.frames += 1;
+        if self.ran > 2. { self.worst = self.worst.max(dt); }
+        self.busy += now.elapsed().as_secs_f32();
+    }
+}
 
 impl App {
     fn frame(&mut self, el: &ActiveEventLoop) {
@@ -250,20 +294,22 @@ impl App {
         self.shown = self.shown.saturating_add(1);
 
         if let Some(a) = &mut self.auto {
+            if !a.until.is_finite() { return; }
             #[cfg(not(target_arch = "wasm32"))]
-            let counts = !a.played || self.hands.playing;
+            let playing = self.hands.playing;
             #[cfg(target_arch = "wasm32")]
-            let counts = true;
-            if counts { a.ran += dt; }
-            a.frames += 1;
-            if a.ran > 2. { a.worst = a.worst.max(dt); }
-            a.busy += now.elapsed().as_secs_f32();
+            let playing = g.playing();
+            a.record(now, dt, playing);
             #[cfg(not(target_arch = "wasm32"))]
             if let Some(t) = &mut a.trial { for s in t.frame(gap, now.elapsed().as_secs_f32(), g) { log(&s); } }
             if a.ran > a.until {
                 #[cfg(not(target_arch = "wasm32"))]
                 { self.ran_on = gfx.info(); if let Some(t) = &mut a.trial { log(&t.sums_up(g)); } }
-                log(&format!("autoplay: {} frames in {:.1}s, {:.2} ms of work each, worst gap {:.1} ms | {}", a.frames, a.ran, a.busy * 1000. / a.frames as f32, a.worst * 1000., gfx.info()));
+                #[cfg(not(target_arch = "wasm32"))]
+                let window = "";
+                #[cfg(target_arch = "wasm32")]
+                let window = if a.window.is_some() { "window " } else { "" };
+                log(&format!("autoplay: {window}{} frames in {:.1}s, {:.2} ms of work each, worst gap {:.1} ms | {}", a.frames, a.ran, a.busy * 1000. / a.frames as f32, a.worst * 1000., gfx.info()));
                 if let Some(w) = &g.world { log(&format!("autoplay: seed {} depth {} {:?} gems {} lives {}", w.seed, w.depth, w.phase, w.player.gems, w.player.lives)); }
                 if cfg!(target_arch = "wasm32") { a.until = f32::INFINITY; } else { el.exit(); } // A page cannot close itself: the bot plays on, and never asks for the mouse.
             }
@@ -536,6 +582,8 @@ pub fn run() {
     #[cfg(target_arch = "wasm32")]
     let measured: Option<String> = None;
     let auto = flag("autoplay").or_else(|| measured.clone()).map(|s| Auto { paced: flag("paced").is_some(), until: s.parse().unwrap_or(if measured.is_some() { 30. } else { 20. }), ran: 0., frames: 0, worst: 0., busy: 0.,
+        #[cfg(target_arch = "wasm32")]
+        window: flag("warmup").and_then(|s| Duration::try_from_secs_f32(s.parse().ok()?).ok()).map(BrowserWindow::new),
         #[cfg(not(target_arch = "wasm32"))] played: measured.is_some(), #[cfg(not(target_arch = "wasm32"))] rate: flag("paced").and_then(|s| s.parse().ok()).unwrap_or(60.),
         #[cfg(not(target_arch = "wasm32"))] stage: flag("in").and_then(|s| Stage::named(&s)), #[cfg(not(target_arch = "wasm32"))] script: flag("hands").map(|_| Script::new(Instant::now())),
         #[cfg(not(target_arch = "wasm32"))] trial: crate::trial::Trial::asked(&arguments()).then(|| crate::trial::Trial::new(flag("seed").and_then(|s| s.parse().ok()).unwrap_or(7))) });
@@ -610,5 +658,19 @@ mod tests {
     #[test]
     fn a_machine_that_slept_is_noticed_by_either_clock() {
         assert_eq!([(0.016, 0.016), (0.4, 0.4), (0.016, 3600.), (3600., 3600.), (0.016, 0.)].map(|(a, b)| super::asleep(a, b)), [false, false, true, true, false]);
+    }
+
+    #[test]
+    fn browser_window_excludes_warmup_and_keeps_real_gaps() {
+        use super::{BrowserWindow, Duration, Instant};
+        let start = Instant::now();
+        let ms = Duration::from_millis;
+        let mut sample = BrowserWindow::new(ms(1000));
+        assert_eq!(sample.frame(start, false), None);
+        assert_eq!(sample.frame(start + ms(2000), true), None);
+        assert_eq!(sample.frame(start + ms(2800), true), None);
+        assert_eq!(sample.frame(start + ms(3040), true), None);
+        assert_eq!(sample.frame(start + ms(3060), true), Some((ms(20), ms(20))));
+        assert_eq!(sample.frame(start + ms(3580), true), Some((ms(540), ms(520))));
     }
 }
