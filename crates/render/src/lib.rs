@@ -384,7 +384,11 @@ impl Renderer {
         {
             #[cfg(all(feature = "startup-diagnostics", target_arch = "wasm32"))]
             let _pages = gem_matter::startup::span("terrain-pages");
-            self.level.pages.fill(floor, eye, paves(self.ether.hides(), world.is_none()));
+            {
+                #[cfg(all(feature = "startup-diagnostics", target_arch = "wasm32"))]
+                let _fill = gem_matter::startup::span("terrain-page-fill");
+                self.level.pages.fill(floor, eye, paves(self.ether.hides(), world.is_none()));
+            }
             self.gpu.send_pages(&mut self.level.pages);
         }
         let loose = self.level.loose(world, floor, dt).map(|s| s.to_vec());

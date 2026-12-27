@@ -560,7 +560,12 @@ impl Gpu {
     pub fn send_pages(&mut self, from: &mut Pages) {
         static LIGHT: std::sync::OnceLock<Light> = std::sync::OnceLock::new();
         if from.fresh.is_empty() { return; }
-        if from.rows() > self.pages.1 {
+        let grows = from.rows() > self.pages.1;
+        #[cfg(all(feature = "startup-diagnostics", target_arch = "wasm32"))]
+        let _upload = gem_matter::startup::span(if grows { "terrain-page-reupload" } else { "terrain-page-delta" });
+        if grows {
+            #[cfg(all(feature = "startup-diagnostics", target_arch = "wasm32"))]
+            let _textures = gem_matter::startup::span("terrain-page-textures");
             // With room for what comes, but never more than any card has.
             let rows = from.rows().next_multiple_of(8).min(from.most.max(pages::MOST));
             self.pages = (paper(&self.device, rows), rows);

@@ -41,7 +41,7 @@ export function startupReport(trace, marks) {
     row.totalMs += beforeHud;
     row.worstMs = Math.max(row.worstMs, beforeHud);
   }
-  if (!work['render-frame'] || !work['terrain-pages']) throw Error('startup had no recorded yard rendering');
+  if (!work['render-frame'] || !work['terrain-pages'] || !work['terrain-page-fill']) throw Error('startup had no recorded yard rendering');
   return {times, firstFiguresMs:trace.firstFiguresMs, work};
 }
 
