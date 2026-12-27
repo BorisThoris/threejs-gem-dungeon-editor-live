@@ -17,7 +17,7 @@
   },
   "saves": {
     "paths": ["crates/core/src/save*.rs", "crates/core/src/pack*.rs", "crates/core/src/pack/*.rs", "crates/core/src/stays.rs", "crates/core/src/ways.rs"],
-    "checks": ["save/what_hangs_in_the_air_is_kept", "fuzz/a_save_makes_nobody_who_could_not_be", "playthrough/a_checkpoint_brings_back_the_same_floor"]
+    "checks": ["save/what_hangs_in_the_air_is_kept", "fuzz/a_save_makes_nobody_who_could_not_be", "playthrough/a_checkpoint_brings_back_the_same_floor", "folk/specialists_keep_paid_work_and_hand_out_one_item_per_order", "garden/the_herb_bed_waits_while_the_yard_sleeps_and_brews_one_potion"]
   },
   "replay": {
     "paths": ["crates/core/src/tape*.rs", "crates/core/src/tape/*.rs", "crates/core/tests/*.tape", "crates/core/src/rng.rs", "crates/matter/src/same*.rs"],

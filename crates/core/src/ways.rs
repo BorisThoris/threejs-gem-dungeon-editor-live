@@ -184,14 +184,15 @@ impl World {
         }
         if self.ways.open != was { self.write_checkpoint(); }
     }
-    /// Whoever goes down, with what they take along: the first time and every other, what they always began with (`docs/ETHER.md` §9).
+    /// Begin the descent with the delver's loadout and whatever they have prepared for it in the yard.
     /// It is the same lantern and the same blades, so what was done to those up here stays done. Nobody goes down with worse than new.
     pub(crate) fn carried(&self) -> Player {
         let mut p = World::arriving(self.seed, self.delver, blank(0, 0, 1, 1, vec![])).player;
         let had = &self.player;
         if self.ways.dives == 0 { p.outfit(had.arms.kit); p.loot = had.loot.clone(); p.weapons.clone_from(&had.weapons); p.weapons.retain(|w| *w != crate::data::Weapon::Found); p.craft.spell = had.craft.spell; p.arms.conserve = had.arms.conserve; p.arms.head = had.arms.head; }
-        // The locker is a place to prepare the next loadout. Bring what was deliberately taken to the gate.
-        if self.home.lockers.written() || self.satchel_left().is_some() {
+        // The locker is a place to prepare the next loadout. Bring the gear chosen at the gate.
+        let packed = self.home.lockers.written() || self.satchel_left().is_some();
+        if packed {
             p.weapons.clone_from(&had.weapons);
             p.weapon = had.weapon;
             p.wield = had.wield.clone();
@@ -199,11 +200,11 @@ impl World {
             p.gear = had.gear.clone();
             p.gear.irons.held = None;
             p.arms.lining = had.arms.lining;
+        }
+        // In a funded yard the items made or collected above are supplies for the next trip.
+        // Replacing the whole satchel also keeps empty belt slots and leaves spent supplies spent.
+        if packed || self.village_jobs_here() {
             (p.items, p.gaps, p.slots) = (had.items.clone(), had.gaps, had.slots);
-        } else if self.village_jobs_here() && self.jobs.circuit.known() {
-            // Ilse's survey maps are meant for the way down, even before the keeper's chest has been used.
-            let room = p.slots - p.items.len();
-            for item in had.items.iter().copied().filter(|&item| item == crate::Item::Mapping).take(room) { p.put_in(item); }
         }
         // A fitted coat goes with its wearer. The Bearer's original plates were given at the counter.
         use crate::arsenal::outfit::{QUIET_WATCH, REED};

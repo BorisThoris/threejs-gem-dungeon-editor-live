@@ -147,7 +147,7 @@ impl World {
                 Some(0) => {
                     let can = self.collect_village_job(who);
                     (COLLECT, format!("Collect the {} from {}", plan.name, p.name),
-                        can.as_ref().err().map_or("Ready. The materials are paid.", String::as_str).into(), can.is_ok())
+                        can.as_ref().err().map_or("Paid and ready to carry on your next descent.", String::as_str).into(), can.is_ok())
                 }
                 Some(left) => {
                     let clock = (f32::from(left) * DT).ceil() as u16;

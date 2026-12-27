@@ -375,5 +375,16 @@ fn the_herb_bed_waits_while_the_yard_sleeps_and_brews_one_potion() {
     here(&mut back);
     act(&mut back, true);
     assert_eq!((herbs(&back), count(&back)), (old, had + 1));
+    let place = back.player.find(Item::Healing).unwrap();
+    back.lab_under();
+    assert_eq!(back.player.at(place), Some(Item::Healing), "brewed in the garden and still in the satchel below");
+    back.phase = Phase::Play;
+    back.player.lives = back.player.max_lives - 1;
+    back.step(&Input { slot: place as u8 + 1, ..Default::default() });
+    for _ in 0..gem_core::tuning::item_use::DRINK.1 { back.step(&Input::default()); }
+    assert_eq!(back.player.lives, back.player.max_lives);
+    assert_eq!(count(&back), had);
+    assert!(back.player.at(place).is_none());
+    back.audit().unwrap();
     back.finish_ahead();
 }

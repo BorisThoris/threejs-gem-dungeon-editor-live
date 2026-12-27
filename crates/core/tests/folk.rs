@@ -187,12 +187,12 @@ fn burn(w: &mut World) {
     for _ in 0..60 * 60 { if w.phase != Phase::Play { break; } w.player.lives = 1; let (x, y) = (w.player.x, w.player.y); w.lab_light(x, y); w.step(&Input::default()); }
 }
 
-/// The rule of `docs/ETHER.md` §9 as it stands: whoever goes down has their starting gear and nothing from the house. What is worn or
-/// spent is made good.
+/// A descent before funding the road still uses the delver's starting loadout.
 #[test]
 fn everybody_goes_down_with_what_they_always_had() {
     let mut w = above();
     w.lab_store(Stuff::Iron, 300);
+    w.player.items.push(Item::Rattle);
     w.player.oil = 1.;
     w.player.gear.dull[0] = 0.7;
     w.player.gear.cracked = true;
@@ -403,6 +403,26 @@ fn specialists_keep_paid_work_and_hand_out_one_item_per_order() {
         for (i, (_, _, _, item)) in orders.into_iter().enumerate() {
             assert_eq!(item_count(&back, item), starts[i] + 1);
         }
+        // Put the snare on the fourth belt button and leave the first one free.
+        back.swap(back.player.find(Item::Snare).unwrap(), 3);
+        let belt = (0..4).map(|p| back.player.at(p)).collect::<Vec<_>>();
+        back.lab_under();
+        assert_eq!((0..4).map(|p| back.player.at(p)).collect::<Vec<_>>(), belt, "paid work takes the same belt places below");
+        let seed = back.floor.seed;
+        back.phase = Phase::Play;
+        let snare_at = back.floor.things.len();
+        back.step(&Input { slot: 4, ..Default::default() });
+        idle(&mut back, tuning::item_use::SET.1 as usize);
+        assert!(back.floor.things[snare_at..].iter().any(|t| t.kind == ThingKind::Snare && !t.gone));
+        assert_eq!(item_count(&back, Item::Snare), starts[0]);
+        back.lab_up();
+        back.lab_under();
+        assert_ne!(back.floor.seed, seed);
+        assert!(back.player.at(3).is_none());
+        assert_eq!(item_count(&back, Item::Snare), starts[0]);
+        assert_eq!(item_count(&back, Item::Rattle), starts[1] + 1);
+        assert_eq!(item_count(&back, Item::Mapping), starts[2] + 1);
+        back.audit().unwrap();
         back.finish_ahead();
     }
     at_station(&mut w, MobKind::Smith);

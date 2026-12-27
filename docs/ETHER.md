@@ -832,8 +832,8 @@ Three things are kept, each a line of text of its own (`game/src/store.rs`). Not
 | the place above (`above`) | which of the people there have met you, what they think of you, how the last dive went, how the last nine ended, and what a hidden place was changed to | the first change made to it | with the records, and not before |
 
 **What survives a death:** the records and the place above, whole. **What does not:** everything the delver had on them, and the floors
-below, which are drawn anew. Nothing in the first makes the second easier: whoever goes down has what they always started with.
-This is today's rule, and no part of it changes until the choices below are made.
+below, which are drawn anew. On a new run the delver starts with their usual satchel. On another descent in the same funded solo run,
+the delver carries their current satchel even when the dungeon is redrawn. Anything spent on an earlier trip stays spent.
 
 **The place above**
 - It is the same country for everybody: `land.rs` draws it, and only what differs from that is written down.
