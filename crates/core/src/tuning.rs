@@ -3535,6 +3535,11 @@ pub mod village_jobs {
 }
 
 pub mod garden_work {
+    /// Loose wood for a second work bed and loose iron to pin its frame.
+    pub const FRAME_WOOD: u16 = 48;
+    pub const FRAME_IRON: u16 = 6;
+    /// Look below level by this many radians to work at the foot of a spare trellis.
+    pub const FRAME_AIM: f32 = -0.55;
     /// Loose wood for the mulch.
     pub const WOOD: u16 = 6;
     /// Loose leaf from reed heads for one crop's winter mulch.

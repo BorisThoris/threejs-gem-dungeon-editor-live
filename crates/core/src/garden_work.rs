@@ -1,7 +1,8 @@
-//! One bed at the kitchen garden. The trellis keeps the work while the yard is here.
+//! Working beds at the kitchen garden. Each trellis keeps its crop while the yard is here.
 
 pub(crate) mod shore;
 pub(crate) mod nursery;
+mod extension;
 mod sunflower;
 
 use crate::land::Soil;
@@ -31,12 +32,23 @@ impl World {
         self.ways.above && self.home.road && self.floor.is_country() && self.seats() == 1
     }
 
-    pub(crate) fn working_bed(&self) -> Option<&Thing> {
-        self.garden_work_here().then(|| self.floor.things.iter().find(|t| t.kind == ThingKind::Trellis && !nursery::is_marker(t)))?
+    fn work_beds(&self) -> [Option<&Thing>; 2] {
+        if !self.garden_work_here() { return [None, None]; }
+        let mut trellises = self.floor.things.iter().filter(|t| t.kind == ThingKind::Trellis && !nursery::is_marker(t));
+        let first = trellises.next().filter(|t| !t.gone);
+        let mut framed = trellises.filter(|t| t.on && !t.gone);
+        [first.or_else(|| framed.next()), framed.next()]
+    }
+
+    fn work_bed_for(&self, t: &Thing) -> Option<&Thing> {
+        self.work_beds().into_iter().flatten().find(|bed| bed.id == t.id
+            || (is_herb(t) || sunflower::is_flower(t)) && (t.x, t.y) == planted(bed))
     }
 
     fn work_crop(&self, bed: &Thing) -> Option<&Thing> {
-        self.floor.things.iter().find(|t| !t.gone && if sunflower::sown(bed) { sunflower::is_flower(t) } else { is_herb(t) })
+        let at = planted(bed);
+        self.floor.things.iter().find(|t| !t.gone && (t.x, t.y) == at
+            && if sunflower::sown(bed) { sunflower::is_flower(t) } else { is_herb(t) })
     }
 
     fn bed_ground_waits(&self, bed: &Thing) -> Option<&'static str> {
@@ -65,10 +77,9 @@ impl World {
 
     pub(crate) fn garden_work_line(&self, t: &Thing) -> Option<(String, bool)> {
         if nursery::is_marker(t) { return self.reed_nursery_line(t); }
-        let bed = self.working_bed().filter(|b| !b.gone)?;
-        if t.id != bed.id && !is_herb(t) { return None; }
-        let stock = self.player.craft.store.of(Stuff::Wood);
         if t.gone { return None; }
+        let Some(bed) = self.work_bed_for(t) else { return self.garden_extension_line(t); };
+        let stock = self.player.craft.store.of(Stuff::Wood);
         if self.mulch_aimed(t, bed) {
             let leaf = self.player.craft.store.of(Stuff::Leaf);
             return Some(if let Some(why) = self.bed_ground_waits(bed) { (why.into(), false) }
@@ -110,7 +121,7 @@ Ready in {} s", bed.t.ceil() as u32), false),
         let t = &self.floor.things[i];
         if nursery::is_marker(t) { return self.replant_reeds(i); }
         if !self.garden_work_line(t).is_some_and(|(_, ok)| ok) { return; }
-        let work = self.working_bed().expect("offered a bed");
+        let Some(work) = self.work_bed_for(t) else { return self.fit_garden_extension(i); };
         let (bed, (x, y)) = (work.id, planted(work));
         if self.mulch_aimed(t, work) {
             if self.stock_used(Stuff::Leaf, REEDS) {
@@ -162,8 +173,13 @@ Ready in {} s", bed.t.ceil() as u32), false),
     pub(crate) fn garden_work_step(&mut self) {
         self.reed_nursery_step();
         self.coppice_step();
-        let Some(t) = self.working_bed().filter(|t| !t.gone) else { return };
-        let (id, state, (x, y)) = (t.id, t.state, planted(t));
+        let beds = self.work_beds().map(|bed| bed.map(|t| t.id));
+        for id in beds.into_iter().flatten() { self.garden_bed_step(id); }
+    }
+
+    fn garden_bed_step(&mut self, id: usize) {
+        let t = &self.floor.things[id];
+        let (state, (x, y)) = (t.state, planted(t));
         if state == RIPE && self.work_crop(t).is_none() {
             self.empty_garden_bed(id);
             return;
@@ -177,7 +193,8 @@ Ready in {} s", bed.t.ceil() as u32), false),
             t.state = RIPE;
             let oil = sunflower::sown(t);
             let (room, face) = (t.room, t.face);
-            if let Some(crop) = self.floor.things.iter_mut().find(|t| if oil { sunflower::is_flower(t) } else { is_herb(t) }) {
+            if let Some(crop) = self.floor.things.iter_mut().find(|t| (t.x, t.y) == (x, y)
+                && if oil { sunflower::is_flower(t) } else { is_herb(t) }) {
                 crop.gone = false;
                 self.props.retain(|p| p.thing != crop.id);
             } else {

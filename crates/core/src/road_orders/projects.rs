@@ -33,11 +33,7 @@ impl World {
                 }
                 (self.reed_nursery_mark(), note)
             }
-            Project::Garden => {
-                if let Some(bed) = self.working_bed().filter(|t| !t.gone) {
-                    (Some(at(bed)), self.garden_work_line(bed).map_or_else(String::new, |(s, _)| s.replace('\n', ". ")))
-                } else { (None, "The kitchen garden needs a standing trellis.".into()) }
-            }
+            Project::Garden => self.garden_project_brief(),
             Project::Shelter => self.meadow_shelter_brief(),
             Project::Brushwood => self.brushwood_project(),
             Project::Lightstone => self.cave_stone_brief(),

@@ -73,7 +73,7 @@
   },
   "kitchen-garden": {
     "paths": ["crates/core/src/garden_work.rs", "crates/core/src/garden_work/*.rs", "crates/core/tests/garden.rs"],
-    "checks": ["garden/the_herb_bed_waits_while_the_yard_sleeps_and_brews_one_potion", "garden/sunflowers_keep_one_lantern_refill_through_a_trip_below"]
+    "checks": ["garden/the_herb_bed_waits_while_the_yard_sleeps_and_brews_one_potion", "garden/sunflowers_keep_one_lantern_refill_through_a_trip_below", "garden/a_framed_bed_keeps_its_crop_apart_from_the_first_bed"]
   },
   "woodland-work": {
     "paths": ["crates/core/src/west.rs", "crates/core/src/west/*.rs", "crates/core/src/road_orders/projects.rs", "crates/matter/src/green.rs"],
