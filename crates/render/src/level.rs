@@ -1037,7 +1037,6 @@ impl Level {
     }
 
     /// How crooked the floor is.
-    pub fn form(&self) -> Option<&Form> { self.form.as_ref() }
     /// Where a point on a wall is drawn, by where the rules have it.
     pub fn moved(&self, p: [f32; 3]) -> [f32; 2] { self.form.as_ref().map_or([p[0], p[1]], |f| f.moved(p)) }
     /// How high the foot of a cone stands on each tile under the sky, so that nothing round about is out of it: `sunlit` in sky.wgsl.
@@ -1703,7 +1702,7 @@ mod tests {
             let mut w = gem_core::World::new(seed, gem_core::data::Delver::ALL[0]);
             let mut l = Level::default();
             l.build(&w.floor);
-            let form = l.form().unwrap();
+            let form = l.form.as_ref().unwrap();
             let leans = |x: i32, y: i32| [0, 1, 2, 3].iter().filter(|c| { let (a, b) = spot(x, y, **c); !form.corner(a, b).plumb() || form.corner(a, b).foot != [0; 2] || form.nick(a, b).is_some() }).count();
             let all: Vec<(i32, i32)> = (1..w.floor.h - 1).flat_map(|y| (1..w.floor.w - 1).map(move |x| (x, y)))
                 .filter(|&(x, y)| w.wall_gives(x, y) && leans(x, y) > 1 && [(-1, 0), (1, 0), (0, -1), (0, 1)].iter().any(|d| !solid(&w.floor, x + d.0, y + d.1))).step_by(17).take(4).collect();
@@ -1714,7 +1713,7 @@ mod tests {
                 for _ in 0..40 { w.step(&Default::default()); }
                 assert!(l.build(&w.floor).1 && w.floor.walls.rev > ground && crate::masonry::bitten(&w.floor, x, y).is_some(), "seed {seed}: nothing came out at {x} {y}");
                 assert_eq!(gap(&l.slabs), None, "seed {seed} at {x} {y}");
-                for c in 0..4 { let (a, b) = spot(x, y, c); let c = l.form().unwrap().corner(a, b); assert!(c.plumb() && c.foot == [0; 2], "seed {seed}: {a} {b} is crooked"); }
+                for c in 0..4 { let (a, b) = spot(x, y, c); let c = l.form.as_ref().unwrap().corner(a, b); assert!(c.plumb() && c.foot == [0; 2], "seed {seed}: {a} {b} is crooked"); }
                 crooked += 1;
             }
         }
@@ -1742,7 +1741,7 @@ mod tests {
         let mut level = Level::default();
         level.pages.most = 1;
         level.build(&f);
-        assert!(level.form().unwrap().bite(t.x, t.y, t.side).is_none());
+        assert!(level.form.as_ref().unwrap().bite(t.x, t.y, t.side).is_none());
         assert!(level.slabs.iter().any(|s| s.meta[0] & 15 == WALL + 3 && s.pos[0] == 49. && s.pos[1] == 18.
             && s.pos[2] <= 1.75 && s.pos[2] + s.size[1] >= 1.75));
     }
