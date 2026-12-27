@@ -158,6 +158,38 @@ impl Volume {
         let at = (a_at + b_at + n * (self.width(n) - b.width(n))) * 0.5;
         Some(Meeting { at, n, time, deep })
     }
+
+    /// Whether a pair that starts clear overlaps later during their relative straight-line travel.
+    fn crosses_in_transit(&self, b: &Self, travel: V) -> bool {
+        let start = b.at - self.at;
+        let end = start - travel;
+        let extent = self.extent + b.extent;
+        if !crosses_bound(start.0, end.0, extent.0) || !crosses_bound(start.1, end.1, extent.1)
+            || !crosses_bound(start.2, end.2, extent.2) { return false; }
+        let cross = self.edges.into_iter().flat_map(|x| b.edges.map(|y| x.cross(y)));
+        let (mut enter, mut exit) = (0., 1.);
+        let mut clear = false;
+        for axis in self.faces.into_iter().chain(b.faces).chain(cross) {
+            let span = axis.len();
+            if span <= SEAM { continue; }
+            let n = axis * (1. / span);
+            let wide = self.width(n) + b.width(n) - SEAM;
+            if wide <= 0. { return false; }
+            let was = start.dot(n);
+            let by = travel.dot(n);
+            clear |= was.abs() >= wide;
+            if by.abs() <= SEAM {
+                if was.abs() >= wide { return false; }
+                continue;
+            }
+            let a = (was - wide) / by;
+            let b = (was + wide) / by;
+            enter = enter.larger(a.smaller(b));
+            exit = exit.smaller(a.larger(b));
+            if enter >= exit { return false; }
+        }
+        clear
+    }
 }
 
 /// A translating box cannot touch if its projected span stays clear for the whole step.
@@ -196,6 +228,10 @@ impl Standing {
     }
 
     fn meets_with_rise(&self, b: &Self, a: &Mob, other: &Mob, motion: V, flying: bool, tall: bool, rise: f32) -> Option<Meeting> {
+        self.part_meeting(b, a, other, motion, flying, tall, rise).map(|(_, met)| met)
+    }
+
+    fn part_meeting(&self, b: &Self, a: &Mob, other: &Mob, motion: V, flying: bool, tall: bool, rise: f32) -> Option<([usize; 2], Meeting)> {
         let a_shift = V(a.x - self.center.0, a.y - self.center.1, rise);
         let b_shift = V(other.x - b.center.0, other.y - b.center.1, 0.);
         let gap = b.center + b_shift - self.center - a_shift;
@@ -205,17 +241,19 @@ impl Standing {
         let a_strikes = a.striking_parts();
         let b_strikes = &other.striking_parts();
         let b_center = b.center + b_shift;
-        let reaches_peer = |x: &&Volume| {
+        let reaches_peer = |x: &Volume| {
             let gap = b_center - (x.at + a_shift);
             crosses_bound(gap.0, gap.0 + motion.0, x.extent.0 + b.reach.0 + SEAM)
                 && crosses_bound(gap.1, gap.1 + motion.1, x.extent.1 + b.reach.1 + SEAM)
         };
-        let parts: Vec<_> = b.parts.iter().enumerate().filter(|(i, _)| flying || !b_strikes(*i)).filter_map(|(_, v)| v.as_ref()).collect();
+        let parts: Vec<_> = b.parts.iter().enumerate().filter(|(i, _)| flying || !b_strikes(*i)).filter_map(|(i, v)| Some((i, v.as_ref()?))).collect();
         let levels = tall && !flying && (self.center.2 - b.center.2).abs() > SEAM;
-        self.parts.iter().enumerate().filter(|(i, _)| flying || !a_strikes(*i)).filter_map(|(_, v)| v.as_ref()).filter(reaches_peer)
-            .flat_map(|x| parts.iter().filter_map(move |y| x.meets(y, a_shift, b_shift, motion, way, levels)))
-            .filter(|m| !flying || motion.dot(m.n) > SEAM)
-            .min_by(|a, b| if flying { a.time.against(&b.time).then_with(|| b.deep.against(&a.deep)) } else { b.deep.against(&a.deep) })
+        self.parts.iter().enumerate().filter(|(i, _)| flying || !a_strikes(*i)).filter_map(|(i, v)| {
+            let v = v.as_ref()?;
+            reaches_peer(v).then_some((i, v))
+        }).flat_map(|(i, x)| parts.iter().filter_map(move |&(j, y)| Some(([i, j], x.meets(y, a_shift, b_shift, motion, way, levels)?))))
+            .filter(|(_, m)| !flying || motion.dot(m.n) > SEAM)
+            .min_by(|(_, a), (_, b)| if flying { a.time.against(&b.time).then_with(|| b.deep.against(&a.deep)) } else { b.deep.against(&a.deep) })
     }
 }
 

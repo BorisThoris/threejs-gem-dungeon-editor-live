@@ -229,7 +229,8 @@ impl World {
         contacts.sort_by_key(|p| (p.ids.0.smaller(p.ids.1), p.ids.0.larger(p.ids.1)));
         let mut second = vec![];
         let mut third_poses = vec![];
-        let mut left_to_slide = vec![crate::tuning::crowd::SEPARATE; mobs.len()];
+        let bodies = mobs.len();
+        let mut left_to_slide = vec![];
         let mut yielded = vec![];
         for round in 0..PRESS_PASSES {
             let mut changed = false;
@@ -263,7 +264,8 @@ impl World {
                                 let peers = earlier.iter().enumerate()
                                     .chain(between.iter().enumerate().map(|(k, m)| (ak + 1 + k, m)))
                                     .chain(later.iter().enumerate().map(|(k, m)| (bk + 1 + k, m)));
-                                third_poses.resize_with(left_to_slide.len(), || None);
+                                third_poses.resize_with(bodies, || None);
+                                left_to_slide.resize(bodies, crate::tuning::crowd::SEPARATE);
                                 let roots = [(one.x, one.y), (other.x, other.y)];
                                 let accepted = if one.limp.is_some() {
                                     self.crowd_mixed(one, other, x, y, &b.step, ak, driven, face.parts[0], face.parts[1], met.n, depth, local[0], peers,

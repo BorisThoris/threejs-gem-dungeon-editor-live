@@ -4,15 +4,34 @@ use super::{Posed, Step, can_bear_pressure, nearby, pressure_anchors, takes_room
 use super::super::Standing;
 use crate::state::{Mob, World};
 use crate::tumble::LimbStop;
-use crate::tuning::{DT, crowd::{CHAIN_PASSES, SAME_FACE, SEAM, TURN_NEAR}};
+use crate::tuning::{DT, crowd::{CHAIN_PASSES, PRESS_FACES, SEAM, TURN_NEAR}};
 use crate::wall_pose::Room;
 use gem_matter::same::{Alike, Same};
 use gem_matter::{Part, V, plan};
 
 /// An onward root move that can be installed only if the initiating contact also fits.
-pub(super) struct Yielded { pub(super) k: usize, pub(super) posed: Posed, before: Standing, body: Mob, by: V }
+pub(super) struct Yielded { pub(super) k: usize, pub(super) posed: Posed, before: Standing, body: Mob }
 #[derive(Clone, Copy)]
-struct Block { k: usize, id: u32, at: f32, gap: f32, left: f32, n: V }
+struct Block { k: usize, id: u32, at: f32, gap: f32, slope: f32, n: V, parts: [usize; 2] }
+#[derive(Default)]
+struct Path { available: f32, along: f32, blocks: Vec<Block> }
+
+/// The few trials that can make room during one driven face correction.
+struct Pressure<'a> {
+    scene: Vec<(usize, &'a Mob)>,
+    left: &'a [f32],
+    attempts: usize,
+    ancestors: Vec<usize>,
+}
+
+impl Pressure<'_> {
+    fn receiver(&self, b: &Block, upstream: &Mob, yielded: &[Yielded]) -> Option<&Mob> {
+        let (_, peer) = self.scene.iter().find(|(k, _)| *k == b.k)?;
+        (super::stands_for_pressure(peer) && peer.limp.is_none()
+            && V(peer.x - upstream.x, peer.y - upstream.y, 0.).dot(b.n) > SEAM
+            && !self.ancestors.contains(&b.k) && !yielded.iter().any(|p| p.k == b.k)).then_some(*peer)
+    }
+}
 
 impl World {
     pub(super) fn crowd_mixed<'a>(&self, rig: &mut Mob, upright: &mut Mob, p: &mut Posed, q: &mut Posed, step: &Step, source: usize, driven: bool, part: usize, peer_part: usize, n: V, depth: f32, local: V, peers: impl Iterator<Item = (usize, &'a Mob)> + Clone, left: &[f32], yielded: &mut Vec<Yielded>, fitted: &mut [Option<Standing>], pose: &mut Vec<Part>, spare: &mut [Vec<Part>; 2]) -> bool {
@@ -30,25 +49,17 @@ impl World {
         let moved = if flat > SEAM && weight > 0. {
             let far = (depth * weight * flat / (joint_weight + weight * flat * flat)).smaller(left[step.k]);
             let dir = axis * (1. / flat);
-            let (mut advance, block) = self.standing_slide(upright, q, dir, far, step.radius, peers.clone(), driven, &[], fitted, pose, spare);
-            if let Some(block) = block.filter(|_| driven) {
-                let clipped = (upright.x, upright.y);
-                (upright.x, upright.y) = root;
-                let carried = {
-                    let mut scene = vec![(step.k, &*upright), (source, &*rig)];
-                    for (k, peer) in peers.clone() { scene.push((k, peer)); }
-                    self.carries_pressure(&scene, upright, dir, block, CHAIN_PASSES, left, yielded, fitted, pose, spare)
-                };
-                if carried {
-                    let (retry, _) = self.standing_slide(upright, q, dir, far, step.radius, peers.clone(), false, yielded, fitted, pose, spare);
-                    let by = V(upright.x - root.0, upright.y - root.1, 0.);
-                    if V(upright.x - clipped.0, upright.y - clipped.1, 0.).dot(dir) > SEAM
-                        && reaches_shifted_peer(block, by, yielded)
-                    { advance = retry; }
-                    else { yielded.clear(); (upright.x, upright.y) = clipped; }
-                } else { (upright.x, upright.y) = clipped; }
+            let (advance, path) = self.standing_slide(upright, q, dir, far, step.radius, peers.clone(), driven, &[], fitted, pose, spare);
+            if path.blocks.is_empty() { advance }
+            else {
+                let mut original = upright.clone();
+                (original.x, original.y) = root;
+                let mut scene = vec![(step.k, &original), (source, &*rig)];
+                for (k, peer) in peers.clone() { scene.push((k, peer)); }
+                let mut drive = Pressure { scene, left, attempts: CHAIN_PASSES * PRESS_FACES, ancestors: vec![step.k] };
+                self.opens_pressure(&mut drive, &original, upright, q, step.k, Some(source), dir, far, step.radius,
+                    advance, &path, CHAIN_PASSES, yielded, fitted, pose, spare)
             }
-            advance
         } else { None };
         let gave = moved.as_ref().and_then(|next| {
             let from = q.stand.parts.get(peer_part)?.as_ref()?;
@@ -80,44 +91,88 @@ impl World {
         tried_chain && self.crowd_mixed(rig, upright, p, q, step, source, false, part, peer_part, n, depth, local, peers, left, yielded, fitted, pose, spare)
     }
 
-    /// Make the tail's path first, then test each earlier body against the accepted tail.
-    fn carries_pressure(&self, scene: &[(usize, &Mob)], upstream: &Mob, dir: V, block: Block, hops: usize, left: &[f32], yielded: &mut Vec<Yielded>, fitted: &mut [Option<Standing>], pose: &mut Vec<Part>, spare: &mut [Vec<Part>; 2]) -> bool {
-        if hops == 0 || block.n.dot(dir) < SAME_FACE { return false; }
-        let Some((_, peer)) = scene.iter().find(|(k, _)| *k == block.k) else { return false; };
-        if peer.limp.is_some() || !super::stands_for_pressure(peer) || peer.rooted()
-            || V(peer.x - upstream.x, peer.y - upstream.y, 0.).dot(dir) <= SEAM { return false; }
-        let weight = self.crowd_weight(peer);
-        if weight <= 0. { return false; }
-        let far = (block.left * block.n.dot(dir) * weight / (weight + self.crowd_weight(upstream))).smaller(left[block.k]);
-        if far <= SEAM { return false; }
-        let mut trial = (*peer).clone();
-        let old = Posed::of(self, peer, pose, spare);
-        let step = Step::of(block.k, peer);
-        let peers = || scene.iter().copied().filter(|(k, _)| *k != block.k);
-        let (mut advance, next) = self.standing_slide(&mut trial, &old, dir, far, step.radius, peers(), hops > 1, yielded, fitted, pose, spare);
-        if let Some(next) = next {
-            let count = yielded.len();
-            let clipped = (trial.x, trial.y);
-            if self.carries_pressure(scene, peer, dir, next, hops - 1, left, yielded, fitted, pose, spare) {
-                (trial.x, trial.y) = (peer.x, peer.y);
-                let (retry, _) = self.standing_slide(&mut trial, &old, dir, far, step.radius, peers(), false, yielded, fitted, pose, spare);
-                let by = V(trial.x - peer.x, trial.y - peer.y, 0.);
-                if V(trial.x - clipped.0, trial.y - clipped.1, 0.).dot(dir) > SEAM && reaches_shifted_peer(next, by, yielded) { advance = retry; }
-                else { yielded.truncate(count); (trial.x, trial.y) = clipped; }
-            }
+    /// Share the initiating effort between the parent and all reached contact normals.
+    fn pressure_travel(&self, drive: &Pressure<'_>, upstream: &Mob, path: &Path, yielded: &[Yielded]) -> f32 {
+        let weight = self.crowd_weight(upstream);
+        if weight <= 0. { return 0.; }
+        let mut high = path.available;
+        let mut effort = high / weight;
+        let mut resistance = 1. / weight;
+        for b in &path.blocks {
+            if high * b.slope <= b.gap + SEAM { continue; }
+            let mobility = drive.receiver(b, upstream, yielded).map_or(0., |peer| self.crowd_weight(peer));
+            if mobility <= 0. || drive.left[b.k] <= SEAM { return high.smaller(b.gap / b.slope); }
+            high = high.smaller((b.gap + drive.left[b.k]) / b.slope);
+            // Along the parent path, a child contributes the normal reaction projected back onto that path.
+            effort += b.gap * b.slope / mobility;
+            resistance += b.slope * b.slope / mobility;
+            high = high.smaller(effort / resistance);
         }
-        let Some(posed) = advance else { return false; };
-        let by = V(trial.x - peer.x, trial.y - peer.y, 0.);
-        yielded.push(Yielded { k: block.k, body: trial, before: old.stand, posed, by });
-        true
+        high
     }
 
-    fn standing_slide<'a>(&self, m: &mut Mob, old: &Posed, dir: V, far: f32, radius: f32, peers: impl Iterator<Item = (usize, &'a Mob)>, discover: bool, yielded: &[Yielded], fitted: &mut [Option<Standing>], pose: &mut Vec<Part>, spare: &mut [Vec<Part>; 2]) -> (Option<Posed>, Option<Block>) {
+    /// Try the leaves first. If the actual fitted sweep falls short, recompute every branch at the shorter reach.
+    fn opens_pressure(&self, drive: &mut Pressure<'_>, original: &Mob, m: &mut Mob, old: &Posed, k: usize, omit: Option<usize>, dir: V, far: f32, radius: f32, advance: Option<Posed>, path: &Path, hops: usize, yielded: &mut Vec<Yielded>, fitted: &mut [Option<Standing>], pose: &mut Vec<Part>, spare: &mut [Vec<Part>; 2]) -> Option<Posed> {
+        if hops == 0 || path.blocks.is_empty() { return advance; }
+        let clipped = (m.x, m.y);
+        let settled = V(m.x - original.x, m.y - original.y, 0.).dot(dir);
+        let mut wanted = self.pressure_travel(drive, original, path, yielded);
+        let start = yielded.len();
+        for _ in 0..CHAIN_PASSES {
+            if wanted <= settled + SEAM { break; }
+            for b in &path.blocks {
+                let needed = wanted * b.slope - b.gap;
+                if needed <= SEAM { continue; }
+                if drive.attempts == 0 { break; }
+                if drive.receiver(b, original, yielded).is_none() { continue; }
+                drive.attempts -= 1;
+                self.moves_tail(drive, *b, needed, hops - 1, yielded, fitted, pose, spare);
+            }
+            if yielded.len() == start { break; }
+            (m.x, m.y) = (original.x, original.y);
+            let budget = far * wanted / path.along;
+            let peers = drive.scene.iter().copied().filter(|(peer, _)| *peer != k && Some(*peer) != omit);
+            let (trial, _) = self.standing_slide(m, old, dir, budget, radius, peers, false, yielded, fitted, pose, spare);
+            let reached = V(m.x - original.x, m.y - original.y, 0.).dot(dir);
+            if let Some(trial) = trial
+                && reached > settled + SEAM
+                && path.blocks.iter().all(|b| yielded[start..].iter().find(|p| p.k == b.k)
+                    .is_none_or(|p| reaches_shifted_peer(*b, &old.stand, &trial.stand, p)))
+                && yielded[start..].iter().enumerate().all(|(i, a)| {
+                    !crossing_paths(&old.stand, &trial.stand, &a.before, &a.posed.stand)
+                        && yielded[..start + i].iter().all(|b| !crossing_paths(&a.before, &a.posed.stand, &b.before, &b.posed.stand))
+                })
+            { return Some(trial); }
+            yielded.truncate(start);
+            // A second trial must do less work, even if a refit kept the same root.
+            wanted = (wanted - SEAM).smaller(reached);
+        }
+        (m.x, m.y) = clipped;
+        advance
+    }
+
+    fn moves_tail(&self, drive: &mut Pressure<'_>, b: Block, needed: f32, hops: usize, yielded: &mut Vec<Yielded>, fitted: &mut [Option<Standing>], pose: &mut Vec<Part>, spare: &mut [Vec<Part>; 2]) {
+        let (_, peer) = drive.scene.iter().copied().find(|(k, _)| *k == b.k).unwrap();
+        let far = needed.smaller(drive.left[b.k]);
+        if far <= SEAM { return; }
+        let mut trial = peer.clone();
+        let old = Posed::of(self, peer, pose, spare);
+        let radius = Step::of(b.k, peer).radius;
+        let peers = drive.scene.iter().copied().filter(|(k, _)| *k != b.k);
+        let (advance, path) = self.standing_slide(&mut trial, &old, b.n, far, radius, peers, hops > 0, yielded, fitted, pose, spare);
+        drive.ancestors.push(b.k);
+        let accepted = self.opens_pressure(drive, peer, &mut trial, &old, b.k, None, b.n, far, radius,
+            advance, &path, hops, yielded, fitted, pose, spare);
+        drive.ancestors.pop();
+        if let Some(posed) = accepted { yielded.push(Yielded { k: b.k, body: trial, before: old.stand, posed }); }
+    }
+
+    fn standing_slide<'a>(&self, m: &mut Mob, old: &Posed, dir: V, far: f32, radius: f32, peers: impl Iterator<Item = (usize, &'a Mob)>, discover: bool, yielded: &[Yielded], fitted: &mut [Option<Standing>], pose: &mut Vec<Part>, spare: &mut [Vec<Part>; 2]) -> (Option<Posed>, Path) {
         let root = old.stand.center;
         self.crowd_slide(m, dir, radius, far);
         let by = V(m.x - root.0, m.y - root.1, 0.);
         let along = by.dot(dir);
-        if along <= SEAM { (m.x, m.y) = (root.0, root.1); return (None, None); }
+        if along <= SEAM { (m.x, m.y) = (root.0, root.1); return (None, Path::default()); }
 
         let f = m.figure();
         let (wide, tall) = plan(f).size;
@@ -130,16 +185,13 @@ impl World {
             let room = Room::around_with(&self.floor, &self.props, &self.building.leaves, self.time, middle, reach);
             fraction = room.translation_room(f, &m.body, &old.parts, V(0., 0., root.2), travel);
         }
-        if fraction * along <= SEAM { (m.x, m.y) = (root.0, root.1); return (None, None); }
+        if fraction * along <= SEAM { (m.x, m.y) = (root.0, root.1); return (None, Path::default()); }
         let room_fraction = fraction;
-        let mut block: Option<Block> = None;
+        let mut path = Path { available: fraction * along, along, blocks: vec![] };
         let near = turn_reach(m) + by.len();
         let mut obstructions = vec![];
         for (k, peer) in peers {
-            if fraction * along <= SEAM {
-                if !discover { break; }
-                if block.is_some_and(|b| b.at == 0. && peer.id >= b.id) { continue; }
-            }
+            if !discover && fraction * along <= SEAM { break; }
             let moved = yielded.iter().find(|p| p.k == k);
             let peer = moved.map_or(peer, |p| &p.body);
             if !takes_room(peer) || !nearby(m, peer, near + turn_reach(peer)) { continue; }
@@ -151,13 +203,18 @@ impl World {
             let between = |gap: f32, by: f32| gap.clamp(0f32.smaller(by), 0f32.larger(by));
             let near = gap - V(between(gap.0, by.0), between(gap.1, by.1), 0.);
             if !old.stand.neighbors(other, near) { continue; }
-            if let Some(met) = old.stand.meets_with_rise(other, m, peer, travel, true, self.floor.tall, rise)
+            if let Some((parts, met)) = old.stand.part_meeting(other, m, peer, travel, true, self.floor.tall, rise)
                 && self.crowd_clear(m, peer, met.at.2)
             {
                 fraction = fraction.smaller((met.time - SEAM / by.len()).larger(0.));
-                if discover && met.time < room_fraction && block.is_none_or(|b| met.time.against(&b.at).then_with(|| peer.id.cmp(&b.id)).is_lt()) {
-                    let along = by.dot(met.n);
-                    block = Some(Block { k, id: peer.id, at: met.time, gap: met.time * along, left: (room_fraction - met.time) * along, n: met.n });
+                if discover && met.time < room_fraction {
+                    let closing = by.dot(met.n);
+                    let block = Block { k, id: peer.id, at: met.time, gap: met.time * closing, slope: closing / along, n: met.n, parts };
+                    let at = path.blocks.partition_point(|b| b.at.against(&block.at).then_with(|| b.id.cmp(&block.id)).is_le());
+                    if at < PRESS_FACES {
+                        if path.blocks.len() == PRESS_FACES { path.blocks.pop(); }
+                        path.blocks.insert(at, block);
+                    }
                 }
             }
             obstructions.push((peer, k, moved));
@@ -175,16 +232,31 @@ impl World {
                     let other = trial.map_or(before, |p| &p.posed.stand);
                     !presses_further(&old.stand, &moved.stand, before, other, by, |z| self.crowd_clear(m, peer, z))
                 })
-            { return (Some(moved), block); }
+            { return (Some(moved), path); }
         }
         (m.x, m.y) = (root.0, root.1);
-        (None, block)
+        (None, path)
     }
 }
 
 /// Falling short at a different obstacle cannot pay for motion farther down this contact.
-fn reaches_shifted_peer(block: Block, by: V, yielded: &[Yielded]) -> bool {
-    yielded.iter().find(|p| p.k == block.k).is_some_and(|p| (by - p.by).dot(block.n) + 2. * SEAM >= block.gap)
+fn reaches_shifted_peer(block: Block, before: &Standing, after: &Standing, peer: &Yielded) -> bool {
+    let n = block.n;
+    let [a, b] = block.parts;
+    let (Some(a0), Some(a1), Some(b0), Some(b1)) = (
+        before.parts.get(a).and_then(Option::as_ref), after.parts.get(a).and_then(Option::as_ref),
+        peer.before.parts.get(b).and_then(Option::as_ref), peer.posed.stand.parts.get(b).and_then(Option::as_ref),
+    ) else { return false; };
+    let front = (a1.at - a0.at).dot(n) + a1.width(n) - a0.width(n);
+    let back = (b1.at - b0.at).dot(n) + b0.width(n) - b1.width(n);
+    back > SEAM && front - back + 2. * SEAM >= block.gap
+}
+
+/// Render interpolation moves the actors together, even though their room trials are staged in order.
+fn crossing_paths(a: &Standing, after_a: &Standing, b: &Standing, after_b: &Standing) -> bool {
+    let relative = (after_a.center - a.center) - (after_b.center - b.center);
+    if relative.dot(relative) <= SEAM * SEAM { return false; }
+    a.parts.iter().flatten().any(|a| b.parts.iter().flatten().any(|b| a.crosses_in_transit(b, relative)))
 }
 
 fn presses_further(was: &Standing, now: &Standing, prior: &Standing, other: &Standing, by: V, clear: impl Fn(f32) -> bool) -> bool {
@@ -205,6 +277,7 @@ fn presses_further(was: &Standing, now: &Standing, prior: &Standing, other: &Sta
 mod tests {
     use super::*;
     use super::super::Volume;
+    use crate::tuning::crowd::SAME_FACE;
     use gem_matter::R;
 
     #[test]
@@ -252,7 +325,7 @@ mod tests {
             let mut probe = body.clone();
             let (_, hit) = world.standing_slide(&mut probe, &old_body, dir, 0.004, step.radius,
                 std::iter::once((2, &tail)), true, &[], &mut [None, None, None], &mut pose, &mut spare);
-            hit.is_some_and(|b| b.at > 0.12 && b.at < 0.65 && b.n.dot(dir) >= SAME_FACE)
+            hit.blocks.first().is_some_and(|b| b.at > 0.12 && b.at < 0.65 && b.n.dot(dir) >= SAME_FACE)
         });
         assert!(found, "a standing guard within the swept clearance");
         let f = rig.figure();
@@ -300,6 +373,124 @@ mod tests {
         }
         assert!(shifted[0] > shifted[1] + SEAM && shifted[0] > shifted[2] + SEAM, "{shifted:?}");
         assert!(shifted[3] + SEAM >= shifted[0], "{shifted:?}");
+    }
+
+    #[test]
+    fn two_reached_fitted_faces_share_one_shove() {
+        let mut world = World::lab(5);
+        world.mobs.clear();
+        world.floor.things.clear();
+        world.lab_guard(10.5, 8.25, true);
+        world.lab_beast(crate::map::MobKind::Rat, 11., 8.);
+        world.lab_beast(crate::map::MobKind::Rat, 11., 8.5);
+        for m in &mut world.mobs { m.face = 0.; m.mode = crate::state::Mode::Idle; m.since = 1.; }
+        let root = world.mobs[0].clone();
+        let mut peers = [world.mobs[1].clone(), world.mobs[2].clone()];
+        let (mut pose, mut spare) = (vec![], [vec![], vec![]]);
+        let old = Posed::of(&world, &root, &mut pose, &mut spare);
+        let step = Step::of(0, &root);
+        let dir = V(1., 0., 0.);
+        let far = 0.012;
+
+        let mut onset = None::<f32>;
+        for (i, peer) in peers.iter_mut().enumerate() {
+            let sign = if i == 0 { -1. } else { 1. };
+            let found = [0., sign * 0.58, -sign * 0.58, sign * std::f32::consts::FRAC_PI_2].into_iter().any(|face| {
+                peer.face = face;
+                [0.26, 0.32, 0.38, 0.44, 0.50, 0.56].into_iter().any(|side| (220..2000).rev().any(|x| {
+                    (peer.x, peer.y) = (root.x + x as f32 * 0.0005, root.y + side * sign);
+                    (peer.px, peer.py) = (peer.x, peer.y);
+                    let mut probe = root.clone();
+                    let (_, path) = world.standing_slide(&mut probe, &old, dir, far, step.radius, std::iter::once((i + 1, &*peer)),
+                        true, &[], &mut [None, None, None], &mut pose, &mut spare);
+                    path.blocks.first().is_some_and(|b| {
+                        let head_on = b.n.dot(dir);
+                        if b.at < 0.14 || b.at > 0.40 || head_on <= 0.5 { return false; }
+                        if (i == 0 && head_on >= SAME_FACE) || onset.is_some_and(|at| (b.at - at).abs() > 0.05) { return false; }
+                        // A face can close while another part of the same creature blocks its outward path.
+                        let from = Posed::of(&world, peer, &mut pose, &mut spare);
+                        let mut out = peer.clone();
+                        let radius = Step::of(i + 1, peer).radius;
+                        let test_travel = (1. - b.at) * far * head_on;
+                        let (clear, _) = world.standing_slide(&mut out, &from, b.n, test_travel, radius,
+                            std::iter::once((0, &root)), false, &[], &mut [None, None, None], &mut pose, &mut spare);
+                        if clear.is_none() || V(out.x - peer.x, out.y - peer.y, 0.).dot(b.n) < test_travel - SEAM { return false; }
+                        if i == 0 { onset = Some(b.at); }
+                        true
+                    })
+                }))
+            });
+            assert!(found, "branch {i} has its own real swept contact within the same root path");
+        }
+        let mut previous = None;
+        for (reverse, pin) in [(false, None), (true, None), (false, Some(0)), (true, Some(0)), (false, Some(1))] {
+            let mut peers = peers.clone();
+            let order = if reverse { [1, 0] } else { [0, 1] };
+            let measure = |m: &mut Mob, peers: &[Mob; 2], fitted: &mut [Option<Standing>], pose: &mut Vec<Part>, spare: &mut [Vec<Part>; 2]| {
+                world.standing_slide(m, &old, dir, far, step.radius, order.into_iter().map(|i| (i + 1, &peers[i])),
+                    true, &[], fitted, pose, spare)
+            };
+            let mut head = root.clone();
+            let mut fitted = [None, None, None];
+            let (mut clipped, mut path) = measure(&mut head, &peers, &mut fitted, &mut pose, &mut spare);
+            assert_eq!(path.blocks.len(), 2);
+            let held = pin.map(|i| path.blocks[i].k);
+            if let Some(k) = held {
+                peers[k - 1].stuck = DT;
+                if pin == Some(1) {
+                    // There is space for the nearer branch to yield before reaching the fixed one.
+                    peers[k - 1].x += 0.003;
+                    peers[k - 1].px = peers[k - 1].x;
+                    head.x = root.x;
+                    fitted[k] = None;
+                    (clipped, path) = measure(&mut head, &peers, &mut fitted, &mut pose, &mut spare);
+                    assert_eq!(path.blocks[1].k, k);
+                }
+            }
+            let clear_without_relay = head.x;
+            let mut drive = Pressure { scene: vec![(0, &root), (1, &peers[0]), (2, &peers[1])],
+                left: &[far; 3], attempts: CHAIN_PASSES * PRESS_FACES, ancestors: vec![0] };
+            let mut yielded = vec![];
+            let end = world.opens_pressure(&mut drive, &root, &mut head, &old, 0, None, dir, far, step.radius,
+                clipped, &path, CHAIN_PASSES, &mut yielded, &mut fitted, &mut pose, &mut spare).expect("the root has some free travel");
+            if pin == Some(0) {
+                assert!(yielded.is_empty(), "a pinned first contact cannot move the other branch");
+                assert_eq!(head.x, clear_without_relay);
+                continue;
+            }
+            assert!(head.x > clear_without_relay + SEAM, "pin {pin:?}, yielded {}, reached {}", yielded.len(), head.x - root.x);
+            assert_eq!(yielded.len(), if pin.is_none() { 2 } else { 1 },
+                "pin {pin:?}, {}, reached {}", path.blocks.iter().map(|b| format!("{} at {} along {:?}", b.k, b.at, b.n)).collect::<Vec<_>>().join(", "), head.x - root.x);
+            let mut by = [V::default(); 2];
+            for next in &yielded {
+                let from = &peers[next.k - 1];
+                let block = path.blocks.iter().find(|b| b.k == next.k).unwrap();
+                by[next.k - 1] = V(next.body.x - from.x, next.body.y - from.y, 0.);
+                let traveled = by[next.k - 1];
+                assert_ne!(Some(next.k), held);
+                assert!(traveled.dot(block.n) > SEAM);
+                assert!((traveled - block.n * traveled.dot(block.n)).len() < SEAM);
+                assert!(reaches_shifted_peer(*block, &old.stand, &end.stand, next));
+                assert!(!presses_further(&old.stand, &end.stand, &next.before, &next.posed.stand, dir, |_| true));
+            }
+            if pin.is_none() {
+                if let Some((x, was)) = previous { assert_eq!((x, was), (head.x, by)); }
+                previous = Some((head.x, by));
+            }
+        }
+    }
+
+    #[test]
+    fn two_clear_endpoints_do_not_allow_parts_to_cross_in_transit() {
+        let at = |p| Standing { parts: vec![Some(Volume::new(Part { at: p, turn: R::ID }, V::default(), V(0.004, 0.004, 0.004)))],
+            center: p, reach: (0.004, 0.004) };
+        let a = at(V(-0.02, 0., 0.6));
+        let next_a = at(V(0.02, 0., 0.6));
+        let b = at(V(0., -0.02, 0.6));
+        let next_b = at(V(0., 0.02, 0.6));
+        assert!(!crossing_paths(&a, &next_a, &b, &b));
+        assert!(!crossing_paths(&next_a, &next_a, &b, &next_b));
+        assert!(crossing_paths(&a, &next_a, &b, &next_b));
     }
 
     #[test]
