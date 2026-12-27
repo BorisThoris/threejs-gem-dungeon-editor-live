@@ -51,6 +51,12 @@ pub struct WeaponDraw {
 const _: () = assert!(Weapon::ALL.len() < 64);
 
 impl WeaponDraw {
+    /// The weapon comes from the rack, hip or back, without a floor pickup or a handoff.
+    pub fn from_mount(self) -> bool {
+        matches!(self.from, DrawFrom::Carried | DrawFrom::Hip | DrawFrom::Back)
+            && !self.stowed.is_some_and(|(_, to)| to == DrawFrom::Floor)
+    }
+
     /// Handing an item off and letting it go to the floor have their own poses.
     pub fn stowing(self) -> Option<(Weapon, DrawFrom)> {
         self.stowed.filter(|(_, to)| !matches!(to, DrawFrom::Floor | DrawFrom::OtherHand))
@@ -303,6 +309,9 @@ impl World {
         });
         let draw = WeaponDraw { seat: self.seated(), hand, weapon, from, stowed };
         self.events.push(Event { kind: Ev::Draw, x: p.x, y: p.y, n: p.gear.like(weapon) as usize as f32, cells: draw.cells(), ..Event::default() });
+        if draw.from_mount() && self.player.weapon_hand() == hand {
+            self.player.ready_at = self.player.ready_at.larger(self.time + draw.ready_time());
+        }
         draw
     }
 

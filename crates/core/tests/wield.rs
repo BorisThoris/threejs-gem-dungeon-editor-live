@@ -345,3 +345,37 @@ fn a_tap_near_the_end_of_a_spare_draw_survives_an_exact_save() {
         assert_eq!((run.player.act, run.player.weapon_hand(), run.player.weapon), (Act::Attack, Hand::Left, Weapon::Knife));
     }
 }
+
+#[test]
+fn the_lead_hand_cannot_attack_or_parry_before_its_weapon_clears_the_mount() {
+    for hand in Hand::ALL {
+        for weapon in [Weapon::Knife, Weapon::Greatsword] {
+            for parry in [false, true] {
+                let mut w = bare();
+                w.player.gear.shield = None;
+                w.player.gear.shield_right = None;
+                if hand == Hand::Left {
+                    assert!(w.equip_in(hand, Weapon::Sword).is_empty());
+                }
+                if !w.player.weapons.contains(&weapon) { w.player.weapons.push(weapon); }
+                assert!(w.player.strap(weapon));
+                assert!(w.equip_in(hand, weapon).is_empty());
+                let draw = w.events.iter().rev().find_map(|e| e.weapon_draw()).unwrap();
+                assert_eq!(draw.hand, hand);
+                assert_eq!(draw.stowed, Some((Weapon::Sword, gem_core::wield::DrawFrom::Hip)));
+                let ready = w.time + draw.ready_time();
+                let input = Input { attack: !parry && hand == Hand::Right,
+                    offhand: !parry && hand == Hand::Left, combat: parry, ..Input::default() };
+                let mut pressed = false;
+                while w.time + gem_core::tuning::DT < ready {
+                    pressed = !pressed;
+                    step(&mut w, if !parry || pressed { input } else { Input::default() });
+                    assert_eq!(w.player.act, Act::Idle, "{hand:?} {weapon:?} parry={parry} at {} before {ready}", w.time);
+                }
+                if parry && pressed { step(&mut w, Input::default()); }
+                step(&mut w, input);
+                assert_eq!(w.player.act, if parry { Act::Parry } else { Act::Attack }, "{hand:?} {weapon:?}");
+            }
+        }
+    }
+}

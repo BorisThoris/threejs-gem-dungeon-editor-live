@@ -244,7 +244,7 @@ fn fitting_parts(p: &gem_core::Player, w: Weapon, act: Do, t: f32, parts: &mut V
 
 
 impl Hands {
-    pub fn forget(&mut self) { self.held = None; self.since = -99.; self.draw = 0.; self.bow_loosed = None; self.lever = 0.; self.up = 0.; self.tight = [0.; 2]; self.parried = None; self.parry_contact = None; self.fired = None; self.muzzle = None; self.ready_shaft = None; self.pickup = None; self.prepare_placement(None, &[], 0.); }
+    pub fn forget(&mut self) { self.held = None; self.since = -99.; self.draw = 0.; self.bow_loosed = None; self.lever = 0.; self.up = 0.; self.tight = [0.; 2]; self.parried = None; self.parry_contact = None; self.fired = None; self.muzzle = None; self.ready_shaft = None; self.pickup = None; self.motion.forget_lead(); self.prepare_placement(None, &[], 0.); }
 
     /// The body of an arm, made again when what it holds or has on has changed.
     pub(crate) fn arm(&mut self, f: Figure, w: Option<Weapon>, p: &gem_core::Player, bled: u32) -> &Body {
@@ -382,6 +382,17 @@ impl Hands {
         let mut away = self.held != Some(p.weapon) || p.act == Act::Dead;
         self.up = (self.up + if away { -dt / 0.17 } else { dt / 0.29 }).clamp(0., 1.);
         if away && self.up == 0. && p.act != Act::Dead { self.held = Some(p.weapon); self.since = -99.; away = false; }
+        let mut to_grip = None;
+        if let Some(phase) = self.motion.lead_phase() {
+            use strap::DrawPhase;
+            let (weapon, up, putting) = match phase {
+                DrawPhase::Stow(old, _, u) => (old, 1. - u, true),
+                DrawPhase::Reach(u) => { to_grip = Some(u); (p.weapon, 0., false) }
+                DrawPhase::Raise(u) => (p.weapon, u, false),
+            };
+            if self.held != Some(weapon) { self.since = -99.; }
+            (self.held, self.up, away) = (Some(weapon), up, putting);
+        }
         if let Some(found) = events.iter().rev().filter_map(|event| event.floor_pickup())
             .find(|pickup| pickup.seat == w.seated() && (pickup.hand, pickup.weapon) == (hand, p.weapon))
         {
@@ -406,7 +417,7 @@ impl Hands {
         let rest = smooth(self.rest);
         let dropped = away && !p.weapons.contains(&weapon);
         let long_grip = weapon != Weapon::Bow && weapon.needs_both_hands();
-        let present = visible && !placing && (!reaching || away) && !dropped && (long_grip || self.rest < 0.99);
+        let present = visible && !placing && to_grip.is_none() && (!reaching || away) && !dropped && (long_grip || self.rest < 0.99);
         let held = Hand::ALL.map(|side| present && (side == draw_hand || weapon.needs_both_hands()) || off.is_some() && side == hand.other());
         for (tight, far) in self.tight.iter_mut().zip(w.weapon_clearance(held)) {
             let tucked = 1. - (far - contact::HAND_NEAR) / (contact::HAND_ROOM - contact::HAND_NEAR);
@@ -552,6 +563,15 @@ impl Hands {
             let dressed = (!away).then(|| (self.arm(f, Some(weapon), p, bled), made));
             pickup.draw(away, f, act, u, shift, cam, left, out, dressed);
             self.pickup = Some(pickup);
+        }
+        if let Some(u) = to_grip.filter(|_| !placing) {
+            let mut parts = std::mem::take(&mut out.spare[0]);
+            pose(f, Do::Idle, 0., &mut parts);
+            if weapon.needs_both_hands() { strap::release_grip(f, &mut parts, 1., draw_shift); }
+            let arc = 4. * u * (1. - u);
+            let reach = shift + V(0.08, 0., 0.20) * arc;
+            out.held_grip_limbs_open(f, &parts, reach, cam, left, [1., 1. - smooth(u)]);
+            out.spare[0] = parts;
         }
         let shaped = made.is_some() || matches!(weapon, Weapon::Greatsword | Weapon::Maul);
         let mut string = None;

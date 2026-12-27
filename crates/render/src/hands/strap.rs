@@ -51,21 +51,33 @@ struct SpareDraw {
     age: f32,
 }
 
+/// The held weapon, or an empty hand reaching for the next grip.
+#[derive(Clone, Copy)]
+pub(super) enum DrawPhase {
+    Stow(Weapon, DrawFrom, f32),
+    Reach(f32),
+    Raise(f32),
+}
+
+fn phase(draw: Option<WeaponDraw>, mut age: f32) -> DrawPhase {
+    let Some(draw) = draw else { return DrawPhase::Raise((age / DrawFrom::Carried.travel_time()).min(1.)); };
+    if let Some((old, to)) = draw.stowing() {
+        let stow = to.travel_time();
+        if age < stow { return DrawPhase::Stow(old, to, age / stow); }
+        age -= stow;
+    }
+    let reach = draw.reach_time();
+    if age < reach { return DrawPhase::Reach(age / reach); }
+    DrawPhase::Raise(((age - reach) / draw.from.travel_time()).min(1.))
+}
+
 impl SpareDraw {
     fn pose(&self, weapon: Weapon) -> Option<(Weapon, Route, f32)> {
-        let mut age = self.age;
-        let mut travel = DrawFrom::Carried.travel_time();
-        if let Some(draw) = self.draw {
-            if let Some((old, to)) = draw.stowing() {
-                let stow = to.travel_time();
-                if age < stow { return Some((old, to.into(), super::smooth(age / stow))); }
-                age -= stow;
-            }
-            age -= draw.reach_time();
-            if age < 0. { return None; }
-            travel = draw.from.travel_time();
+        match phase(self.draw, self.age) {
+            DrawPhase::Stow(old, to, u) => Some((old, to.into(), super::smooth(u))),
+            DrawPhase::Reach(_) => None,
+            DrawPhase::Raise(u) => Some((weapon, self.route, 1. - super::smooth(u))),
         }
-        Some((weapon, self.route, 1. - super::smooth((age / travel).min(1.))))
     }
 }
 
@@ -78,6 +90,7 @@ pub(super) struct Motion {
     draw: Route,
     leave: Route,
     other: SpareDraw,
+    lead: Option<(WeaponDraw, f32)>,
     seat: Option<usize>,
     pending: [Option<WeaponDraw>; 2],
 }
@@ -91,7 +104,7 @@ impl super::Hands {
 
 impl Motion {
     fn note(&mut self, seat: Option<usize>, events: &[Event]) {
-        if self.seat != seat { self.pending = [None; 2]; }
+        if self.seat != seat { self.pending = [None; 2]; self.lead = None; }
         self.seat = seat;
         for draw in events.iter().filter_map(|e| e.weapon_draw()).filter(|d| Some(d.seat) == seat) {
             self.pending[draw.hand.index()] = Some(draw);
@@ -113,6 +126,15 @@ impl Motion {
         let wanted = p.weapon;
         let mounts = p.slung_arms();
         let command = self.take(hand, wanted);
+        let moving_off = self.lead.filter(|(draw, _)| draw.hand == hand.other() && off == Some(draw.weapon));
+        if let Some(draw) = command { self.lead = draw.from_mount().then_some((draw, 0.)); }
+        if let Some((draw, age)) = &mut self.lead {
+            if (draw.hand, draw.weapon) != (hand, wanted) || p.visible_weapon_in(hand).is_none() || p.act == gem_core::Act::Dead {
+                self.lead = None;
+            } else {
+                *age += dt;
+            }
+        }
         let seen = self.shown[hand.index()] == Some(wanted) && command.is_none();
         let spare = hand.other().index();
         if let Some(w) = off {
@@ -120,6 +142,8 @@ impl Motion {
             if self.shown[spare] != off || command.is_some() {
                 let route = command.map_or_else(|| Route::from_mounts(w, self.mounts), |d| d.from.into());
                 self.other = SpareDraw { route, draw: command, age: 0. };
+            } else if let Some((draw, age)) = moving_off {
+                self.other = SpareDraw { route: draw.from.into(), draw: Some(draw), age };
             } else if self.chosen.is_some_and(|(h, _)| h.index() == spare) {
                 self.other = SpareDraw { age: DrawFrom::Carried.travel_time(), ..SpareDraw::default() };
             }
@@ -128,17 +152,27 @@ impl Motion {
         self.shown[spare] = off;
         self.shown[hand.index()] = p.visible_weapon_in(hand);
         if self.chosen != Some((hand, wanted)) || !seen && self.shown[hand.index()].is_some() {
-            self.old_hand = self.chosen.map_or(hand, |(hand, _)| hand);
+            self.old_hand = if self.lead.is_some() { hand } else { self.chosen.map_or(hand, |(hand, _)| hand) };
             self.chosen = Some((hand, wanted));
             self.draw = command.map_or_else(|| if from_floor { Route::Floor } else { Route::from_mounts(wanted, self.mounts) }, |d| d.from.into());
-            self.leave = held.map_or(Route::Low, |w| {
-                if let Some((_, to)) = command.and_then(|d| d.stowed).filter(|(weapon, _)| *weapon == w) { return to.into(); }
-                if p.weapons.contains(&w) { Route::from_mounts(w, mounts) } else { Route::Floor }
-            });
+            self.leave = if let Some((_, to)) = command.and_then(WeaponDraw::stowing).filter(|_| self.lead.is_some()) { to.into() }
+                else { held.map_or(Route::Low, |w| {
+                    if let Some((_, to)) = command.and_then(|d| d.stowed).filter(|(weapon, _)| *weapon == w) { return to.into(); }
+                    if p.weapons.contains(&w) { Route::from_mounts(w, mounts) } else { Route::Floor }
+                }) };
         }
         self.mounts = mounts;
         seen
     }
+
+    pub(super) fn lead_phase(&mut self) -> Option<DrawPhase> {
+        let (draw, age) = self.lead?;
+        let frame = phase(Some(draw), age);
+        if matches!(frame, DrawPhase::Raise(up) if up >= 1.) { self.lead = None; }
+        Some(frame)
+    }
+
+    pub(super) fn forget_lead(&mut self) { self.lead = None; }
 
     pub(super) fn off_frame(&self, hand: Hand, weapon: Weapon) -> Option<(Weapon, V, f32, f32)> {
         let (weapon, route, down) = self.other.pose(weapon)?;
@@ -172,6 +206,30 @@ pub(super) fn release_grip(f: gem_matter::Figure, parts: &mut [gem_matter::Part]
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_lead_back_draw_stows_reaches_and_raises_on_the_shared_clock() {
+        let mut w = gem_core::World::lab(7);
+        w.player.weapon = Weapon::Sword;
+        w.player.weapons = vec![Weapon::Sword, Weapon::Greatsword];
+        assert!(w.player.strap(Weapon::Greatsword));
+        assert!(w.equip(Weapon::Greatsword).is_empty());
+        let draw = w.events.iter().rev().find_map(|e| e.weapon_draw()).unwrap();
+        let stow = DrawFrom::Hip.travel_time();
+        let reach = draw.reach_time();
+        assert!(reach > 0.);
+        let mut motion = Motion::default();
+        motion.note(Some(0), &w.events);
+        motion.observe(&w.player, Some(Weapon::Sword), false, None, stow * 0.5);
+        assert!(matches!(motion.lead_phase(), Some(DrawPhase::Stow(Weapon::Sword, DrawFrom::Hip, u)) if (u - 0.5).abs() < 0.001));
+        motion.observe(&w.player, Some(Weapon::Sword), false, None, stow * 0.5 + reach * 0.5);
+        assert!(matches!(motion.lead_phase(), Some(DrawPhase::Reach(u)) if (u - 0.5).abs() < 0.001));
+        motion.observe(&w.player, Some(Weapon::Greatsword), false, None, reach * 0.5 + draw.from.travel_time() * 0.5);
+        assert!(matches!(motion.lead_phase(), Some(DrawPhase::Raise(up)) if (up - 0.5).abs() < 0.001));
+        motion.observe(&w.player, Some(Weapon::Greatsword), false, None, draw.from.travel_time() * 0.51);
+        assert!(matches!(motion.lead_phase(), Some(DrawPhase::Raise(1.))));
+        assert!(motion.lead_phase().is_none());
+    }
 
     #[test]
     fn the_draw_remembers_its_mount_after_its_occupant_has_changed() {
