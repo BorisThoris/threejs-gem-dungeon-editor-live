@@ -290,7 +290,7 @@ impl Walls {
                 }
                 if key >= DETACHED_SUPPORT {
                     let tile = (key & SUPPORT_TILE) as usize;
-                    return tile < n && !cells.is_empty() && cells.windows(2).all(|p| p[0][..2] < p[1][..2])
+                    return tile < n && cells.windows(2).all(|p| p[0][..2] < p[1][..2])
                         && cells.iter().all(|&[x, y, mask]| x.div_euclid(TILE) == tile as i32 % w
                             && y.div_euclid(TILE) == tile as i32 / w && (1..1 << SUPPORT_DEPTH).contains(&mask));
                 }
@@ -414,7 +414,7 @@ impl Walls {
     fn paving_key(tile: usize, roof: bool) -> u32 { tile as u32 | if roof { PAVING_ROOF } else { PAVING_FLOOR } }
     pub(crate) fn has_paving_cuts(&self) -> bool { self.removed.last_key_value().is_some_and(|(&k, _)| k >= PAVING_FLOOR) }
     pub(crate) fn paving_cut_at(&self, tile: usize) -> bool {
-        self.has_paving_cuts() && (!self.paving_cut(tile, false).is_empty() || !self.paving_cut(tile, true).is_empty() || !self.roof_top_cut(tile).is_empty() || !self.support_cut(tile).is_empty())
+        self.has_paving_cuts() && (!self.paving_cut(tile, false).is_empty() || !self.paving_cut(tile, true).is_empty() || !self.roof_top_cut(tile).is_empty() || self.has_support_record(tile))
     }
     pub(crate) fn paving_cut(&self, tile: usize, roof: bool) -> &[[i32; 3]] {
         self.removed.get(&Self::paving_key(tile, roof)).map_or(&[], Vec::as_slice)
@@ -422,6 +422,16 @@ impl Walls {
     pub(crate) fn paving_cuts(&self) -> impl Iterator<Item = (usize, bool, &[[i32; 3]])> {
         self.removed.range(PAVING_FLOOR..DETACHED_SUPPORT).filter(|(_, c)| !c.is_empty()).map(|(&k, c)| ((k & CUT_TILE) as usize, k >= PAVING_ROOF, c.as_slice()))
     }
+    pub(crate) fn has_support_record(&self, tile: usize) -> bool { self.removed.contains_key(&(DETACHED_SUPPORT | tile as u32)) }
+
+    /// Keep a surviving bearer visible even if the ceiling over its untouched end later falls.
+    pub(crate) fn support_kept(&mut self, tile: usize) {
+        if let std::collections::btree_map::Entry::Vacant(cut) = self.removed.entry(DETACHED_SUPPORT | tile as u32) {
+            cut.insert(vec![]);
+            self.rev = self.rev.wrapping_add(1);
+        }
+    }
+
     pub(crate) fn support_cut(&self, tile: usize) -> &[[i32; 3]] {
         self.removed.get(&(DETACHED_SUPPORT | tile as u32)).map_or(&[], Vec::as_slice)
     }
@@ -640,10 +650,10 @@ pub fn room_in(f: &Floor, x: f32, y: f32) -> Option<(f32, f32)> {
     f.walls.gaps(w, (gx, gy), (gx + 1, gy + 1)).first().map(|g| (g.0 as f32 * GRAIN, g.1 as f32 * GRAIN))
 }
 
-/// The part of a line inside a box of grains.
-fn within(a: [f32; 3], v: [f32; 3], (lo, hi): bond::Flat, (mut first, mut last): (f32, f32)) -> Option<(f32, f32)> {
+/// The part of a line inside a material box in world coordinates.
+pub(crate) fn box_span(a: [f32; 3], v: [f32; 3], (lo, hi): ([f32; 3], [f32; 3]), (mut first, mut last): (f32, f32)) -> Option<(f32, f32)> {
     for k in 0..3 {
-        let (lo, hi) = (lo[k] as f32 * GRAIN, hi[k] as f32 * GRAIN);
+        let (lo, hi) = (lo[k], hi[k]);
         if v[k] == 0. {
             if !(lo..hi).contains(&a[k]) { return None; }
             continue;
@@ -665,7 +675,8 @@ pub(crate) fn stops_in(f: &Floor, w: &Wall, a: [f32; 3], v: [f32; 3], span: (f32
         let ([x0, y0, z0], [x1, y1, z1]) = (b.from.map(i32::from), b.to.map(i32::from));
         let lo = [x0.larger(x), y0.larger(y), z0];
         let hi = [x1.smaller(x + TILE), y1.smaller(y + TILE), z1];
-        let (mut first, last) = within(a, v, (lo, hi), span)?;
+        let world = |p: [i32; 3]| p.map(|x| x as f32 * GRAIN);
+        let (mut first, last) = box_span(a, v, (world(lo), world(hi)), span)?;
         if cuts.is_empty() { return Some((first, n, k)); }
         let mut g = [0; 3];
         let mut next = [f32::INFINITY; 3];

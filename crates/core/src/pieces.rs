@@ -174,7 +174,7 @@ impl<'a> Paver<'a> {
         let f = self.f;
         if !f.inside(x, y) || !f.tiles[(y * f.w + x) as usize].open() { return vec![]; }
         let i = (y * f.w + x) as usize;
-        let bearers = roof && (self.bearers || !f.walls.support_cut(i).is_empty());
+        let bearers = roof && (self.bearers || f.walls.has_support_record(i));
         let bare = roof && f.roof_bare(i);
         if roof && (bare && !bearers || f.is_land() && f.roof_was(i) >= crate::land::SKY) { return vec![]; }
         // The surface flight is laid stone by stone at each tread's physical height.
@@ -213,7 +213,7 @@ impl<'a> Paver<'a> {
         let i = (y * self.f.w + x) as usize;
         let mut all = vec![];
         if (p[2] - self.f.ground[i]).abs() < NEAR { all = self.tile(x, y, false); }
-        let roof = if self.f.walls.support_cut(i).is_empty() { self.f.ceil[i] } else { self.f.roof_was(i) };
+        let roof = if !self.f.walls.has_support_record(i) { self.f.ceil[i] } else { self.f.roof_was(i) };
         let roof_near = (p[2] - roof).abs() < NEAR;
         let over = self.f.is_land() && self.f.soil.get(i) == Some(&crate::land::Soil::Built) && p[2] >= roof;
         let near = if over { p[2] < self.f.over[i] } else { roof_near };
@@ -242,6 +242,59 @@ impl Floor {
     pub fn roof_pieces(&self, x: i32, y: i32) -> Vec<Piece> {
         Paver::new(self).tile(x, y, true).iter().flat_map(|b| b.pieces(self)).collect()
     }
+    /// First standing bearer on a line already clipped against walls, the floor, and decks.
+    pub(crate) fn support_ahead(&self, a: [f32; 3], v: [f32; 3], reach: f32) -> Option<(f32, [f32; 3], Stuff)> {
+        use crate::masonry::{SUPPORT_DEPTH, box_span};
+        if reach <= 0. { return None; }
+        let end = [0, 1, 2].map(|k| a[k] + v[k] * reach);
+        let range = |k: usize| a[k].smaller(end[k]).floor() as i32..=a[k].larger(end[k]).floor() as i32;
+        let mut paver = Paver::new(self);
+        let mut nearest = reach;
+        let mut found = None;
+        for y in range(1) { for x in range(0) {
+            if !self.inside(x, y) { continue; }
+            let tile = (y * self.w + x) as usize;
+            let roof = self.roof_was(tile);
+            if a[2] >= roof || end[2] <= roof - SUPPORT_DEPTH as f32 * GRAIN { continue; }
+            for b in paver.tile(x, y, true).into_iter().filter(|p| p.from[2] < 0) {
+                for q in b.pieces(self) {
+                    let lo = [q.from[0].larger(x as f32), q.from[1].larger(y as f32), q.from[2]];
+                    let hi = [q.to[0].smaller(x as f32 + 1.), q.to[1].smaller(y as f32 + 1.), q.to[2]];
+                    let Some((first, last)) = box_span(a, v, (lo, hi), (0., reach)) else { continue; };
+                    if first >= nearest { continue; }
+                    nearest = first;
+                    // Sample just inside the struck face, without crossing its first grain.
+                    let at = first + ((last - first) * 0.5).smaller(GRAIN * 0.05 / v[2].larger(1.));
+                    found = Some((first, [0, 1, 2].map(|k| a[k] + v[k] * at), q.of));
+                }
+            }
+        } }
+        found
+    }
+
+    /// The span owning the struck grain, or the first occupied layer from below.
+    pub(crate) fn supporting_spar(&self, x: f32, y: f32, z: Option<f32>, all: &[crate::beams::Spar]) -> Option<usize> {
+        let (a, b) = (x.floor() as i32, y.floor() as i32);
+        if !self.inside(a, b) { return None; }
+        let tile = (b * self.w + a) as usize;
+        let [u, v] = [x, y].map(|p| (p * TILE as f32).floor() as i32);
+        let cut = self.walls.support_cut(tile);
+        let limit = Self::roof_top_limit(self.walls.roof_top_cut(tile), u, v).smaller(0);
+        let mask = Self::paving_depth(cut, u, v);
+        let mut pieces = Paver::new(self).tile(a, b, true);
+        pieces.sort_by_key(|p| (p.from[2], p.id));
+        let z = z.map(|z| ((z - self.roof_was(tile)) / GRAIN).floor() as i32);
+        for at in -crate::masonry::SUPPORT_DEPTH..limit {
+            if mask & (1 << (-at - 1)) != 0 || z.is_some_and(|p| p != at) { continue; }
+            let p = [u, v, at];
+            let Some(owner) = pieces.iter().find(|b| b.holds_grain(p)) else { continue; };
+            if let Some(i) = all.iter().position(|s| owner.belongs_to(s)
+                && (!s.gone || self.walls.has_support_record(tile) && s.stub_holds(p, [s.split(0), s.split(1)])))
+            { return Some(i); }
+        }
+        None
+    }
+
     /// The present grains assigned to this span, with their heights relative to its ceiling.
     pub(crate) fn spar_grains(&self, x: i32, y: i32, s: &crate::beams::Spar) -> Vec<[i32; 3]> {
         use crate::masonry::SUPPORT_DEPTH;
@@ -254,7 +307,11 @@ impl Floor {
         let top = self.walls.roof_top_cut(tile);
         let gone = self.walls.support_cut(tile);
         let mut released = vec![];
-        for u in x * TILE..(x + 1) * TILE { for v in y * TILE..(y + 1) * TILE {
+        let mut bounds = [s.across(), s.across()];
+        bounds[s.along] = s.from..s.to;
+        let xs = bounds[0].start.larger(x * TILE)..bounds[0].end.smaller((x + 1) * TILE);
+        let ys = bounds[1].start.larger(y * TILE)..bounds[1].end.smaller((y + 1) * TILE);
+        for u in xs { for v in ys.clone() {
             let from = (-s.thick).larger(-SUPPORT_DEPTH);
             let to = Self::roof_top_limit(top, u, v).smaller(0);
             let mask = Self::paving_depth(gone, u, v);
@@ -538,7 +595,7 @@ impl Floor {
             }
             q
         };
-        let detached = self.inside(x, y) && !self.walls.support_cut((y * self.w + x) as usize).is_empty();
+        let detached = self.inside(x, y) && self.walls.has_support_record((y * self.w + x) as usize);
         let mut laid = None;
         for b in &near {
             let q = if detached && b.id.layer() == OVER && b.from[2] < 0 {

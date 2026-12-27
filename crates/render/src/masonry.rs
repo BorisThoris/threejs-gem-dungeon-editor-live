@@ -68,11 +68,11 @@ fn bare(face: Flat, by: &[Flat], d: usize) -> Vec<Flat> {
 
 /// A cap cut from above shows the tops, undersides and exposed grain edges of what is left.
 /// Once a cut reaches the bearers, draw them together with the cap so their shared faces stay hidden.
-pub(crate) fn roof_cap(f: &Floor, (x, y): (i32, i32), cap: Option<&[[i32; 3]]>, detached: &[[i32; 3]], slabs: &mut Vec<Slab>) {
+pub(crate) fn roof_cap(f: &Floor, (x, y): (i32, i32), cap: Option<&[[i32; 3]]>, detached: Option<&[[i32; 3]]>, slabs: &mut Vec<Slab>) {
     let i = (y * f.w + x) as usize;
     let roof = f.roof_was(i);
     let cuts = cap.unwrap_or(&[]);
-    let bearers = !detached.is_empty() || cuts.iter().any(|p| p[2] < 0);
+    let bearers = detached.is_some() || cuts.iter().any(|p| p[2] < 0);
     // A paged cap still covers the old top of its bearers. With no cap, the tops of the stubs are exposed.
     let paged_cap = cap.is_none() && f.ceil[i] == roof && !f.roof_hole(i) && !f.beds.open(x, y);
     let lo = [x * TILE, y * TILE, if bearers { i32::MIN } else { 0 }];
@@ -137,7 +137,7 @@ pub(crate) fn roof_cap(f: &Floor, (x, y): (i32, i32), cap: Option<&[[i32; 3]]>, 
         }
     };
     for &[u, v, bottom] in cuts.iter().filter(|p| p[2] < 0) { rim([u, v], bottom, 0); }
-    for &[u, v, mask] in detached {
+    for &[u, v, mask] in detached.unwrap_or_default() {
         let cut = cuts.binary_search_by_key(&(u, v), |p| (p[0], p[1])).map_or(0, |j| cuts[j][2].min(0));
         for bit in 0..6 {
             let top = -bit;

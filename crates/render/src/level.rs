@@ -498,11 +498,11 @@ impl Level {
         for y in 0..f.h { for x in 0..f.w {
             if solid(f, x, y) { continue; }
             let i = id(x, y);
-            let missing = detached.get(&i).copied().unwrap_or(&[]);
+            let missing = detached.get(&i).copied();
             let port = f.shaft_port(i, false);
             if let Some(port) = port { self.shafts.push((i, port)); }
             if caves.has(x, y) {
-                if !missing.is_empty() { crate::masonry::roof_cap(f, (x, y), None, missing, &mut self.slabs); }
+                if missing.is_some() { crate::masonry::roof_cap(f, (x, y), None, missing, &mut self.slabs); }
                 caves.build(x, y, self.biomes[i], &self.stairs, &self.cracks, &lie, &ceil, &mut self.slabs, &mut self.pages);
                 continue;
             }
@@ -529,7 +529,7 @@ impl Level {
                 self.slabs.push(Slab { pos: [fx, fy, g, page.map_or(g, Cell::code)], size: [1., 1.], meta: [FLOOR | chars(two) | if page.is_some() { PAGED } else { 0 }, both(two, 0), low, 0], ends: mix, nudge: round.map(|c| c.foot), ..if f.slopes(id(x, y)) { Slab { lift: lifts(g, lie(x, y)), lean: leans(f, x, y), ..Default::default() } } else { Default::default() } });
             }
             let cut_cap = roof_top_cuts.get(&i).copied().filter(|_| !gone(x, y) && !f.roof_hole(i));
-            if cut_cap.is_some() || !missing.is_empty() {
+            if cut_cap.is_some() || missing.is_some() {
                 crate::masonry::roof_cap(f, (x, y), cut_cap, missing, &mut self.slabs);
             }
             if cut_cap.is_some() {
@@ -729,7 +729,7 @@ impl Level {
 
         let cut_bearers: std::collections::BTreeSet<_> = roof_top_cuts.iter().filter_map(|(&i, &cuts)| {
             cuts.iter().any(|p| p[2] < 0).then_some(i)
-        }).chain(detached.iter().filter_map(|(&i, cuts)| (!cuts.is_empty()).then_some(i)))
+        }).chain(detached.keys().copied())
             .map(|i| (i as i32 % f.w, i as i32 / f.w)).collect();
         let g = |v: i32| v as f32 * GRAIN;
         for h in &self.pages.hangs {
@@ -849,8 +849,8 @@ impl Level {
             if sea(x, y) || solid(f, x, y) && bitten(x, y) && !f.foothill_cut(x, y) { continue; }
             let (i, fx, fy, biome) = (id(x, y), x as f32, y as f32, self.biomes[id(x, y)]);
             let cut_cap = roof_top_cuts.get(&i).copied().filter(|_| f.ceil[i] < SKY && !solid(f, x, y));
-            let missing = detached.get(&i).copied().unwrap_or(&[]);
-            if cut_cap.is_some() || !missing.is_empty() {
+            let missing = detached.get(&i).copied();
+            if cut_cap.is_some() || missing.is_some() {
                 crate::masonry::roof_cap(f, (x, y), cut_cap, missing, &mut self.slabs);
             }
             // Which sorts of ground meet here, for their edges to run into each other: three bits for its own and each neighbour's.

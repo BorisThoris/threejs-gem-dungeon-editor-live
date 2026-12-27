@@ -93,6 +93,18 @@ impl World {
         let (x, y, face, up) = (self.player.x, self.player.y, self.player.face, self.sim.pitch.tangent());
         if up < 0.05 || self.sim.fist || self.player.holds().balls > 0 { return false; }
         let eye = self.player.z.larger(self.floor.ground_at(x, y)) + EYE_H - 0.1;
+        let (dy, dx) = face.sine_cosine();
+        let limit = reach.smaller(OVERHEAD / up).smaller((reach + OVERHEAD / 2.) / 1f32.hypotenuse(up));
+        let clear = crate::nav::flight(&self.floor, (x, y, eye), face, up, limit);
+        if let Some((far, at, of)) = self.floor.support_ahead([x, y, eye], [dx, dy, up], clear) {
+            let by = damage as f32 * self.surface_bite(of) * ROOF;
+            if by > 0. && self.beam_worn_at(at, by) {
+                if self.digs() > 0. { self.point_wears(of); }
+                let h = eye + far * up - self.floor.ground_at(at[0], at[1]);
+                self.struck_stuff(of, at[0], at[1], h - 0.05, damage);
+                return true;
+            }
+        }
         if !self.floor.decks.is_empty()
             && let Some((deck, far)) = crate::nav::deck_ahead(&self.floor, (x, y, eye), face, up, reach)
         {
@@ -123,24 +135,21 @@ impl World {
             || self.floor.roof_bare(i) && !self.floor.bed_roof(i));
         if open { return false; }
         if top - eye > OVERHEAD || (top - eye).hypotenuse(far) > reach + OVERHEAD / 2. { if up > 1.5 { self.say("The roof is out of reach."); } return false; }
-        // What hangs under the slabs is met first.
-        let beam = self.beam_over(tx, ty).map(|b| b.0);
-        let laid = beam.or_else(|| self.floor.paving_stuff(tx, ty, true));
+        let laid = self.floor.paving_stuff(tx, ty, true);
         let cave = if laid.is_none() { self.cave_roof_stuff(i, Default::default()) } else { None };
         if cave.is_none() && self.floor.roof_bare(i) && laid.is_none() { return false; }
         let of = laid.or(cave).unwrap_or_else(|| self.floor.rock_at(tx, ty, top + gem_matter::GRAIN / 2.));
         let by = damage as f32 * self.surface_bite(of) * ROOF;
         if by <= 0. { return false; }
         let h = top - self.floor.ground[i];
-        if beam.is_some() { self.beam_worn(tx, ty, by); }
-        else if cave.is_some() { self.cave_roof_bitten(i, (by / crate::masonry::stands(of)).smaller(AT_MOST)); }
+        if cave.is_some() { self.cave_roof_bitten(i, (by / crate::masonry::stands(of)).smaller(AT_MOST)); }
         else {
             let cut = laid.is_some() && self.paving_hewn(tx, ty, true, of, by, face);
             if !self.bay_worn(i, by) && !cut { self.say("Rock, as far up as it goes. A crumb of it comes down."); }
         }
         if self.digs() > 0. { self.point_wears(of); }
         self.struck_stuff(of, tx, ty, h - 0.05, damage);
-        if beam.is_none() { self.rain(tx, ty, 0.2, h - 0.05, CRUMBS); }
+        self.rain(tx, ty, 0.2, h - 0.05, CRUMBS);
         true
     }
     /// Loose matter, the lining, or a flag takes the blow before whatever lies below it.
