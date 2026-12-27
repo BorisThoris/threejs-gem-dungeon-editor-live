@@ -93,10 +93,12 @@ fn feed(t: f32) -> Grip {
 /// Contact frames in stock space, shared by the close hands and companions.
 pub fn crossbow_grips(act: Act, t: f32) -> (Grip, Grip, Option<Grip>) {
     let trigger = Grip { at: v(0.085, 0., -0.10), turn: aim(v(-0.61, 0., 0.79), v(0.80, 0., 0.51)) };
-    let brace = Grip { at: FOREGRIP, turn: yaw(-0.70) };
-    let string = |pull| Grip { at: center(pull) - brace.turn.go(left(STRING_HOOK)), turn: brace.turn };
+    let brace = Grip { at: FOREGRIP, turn: yaw(1.86) };
+    // The wrist stays below and outside the rail so the fingers can reach over it.
+    let hook = yaw(2.00);
+    let string = |pull| Grip { at: center(pull) - hook.go(left(STRING_HOOK)), turn: hook };
     let pocket = |bolt: Grip| {
-        let turn = bolt.turn.then(brace.turn);
+        let turn = bolt.turn.then(yaw(1.90));
         Grip { at: bolt.at + bolt.turn.go(FINGERS) - turn.go(left(BOLT_PINCH)), turn }
     };
     let toward = |from: Grip, to: Grip, u| Grip { at: from.at.lerp(to.at, u), turn: from.turn.blend(to.turn, u) };
@@ -156,6 +158,25 @@ mod tests {
         assert!((hand.at - FOREGRIP).len() < 0.0001);
         assert!((crossbow_grips(Act::Open, 0.679).1.at
             - crossbow_grips(Act::Open, 0.68).1.at).len() < 0.001);
+    }
+
+    #[test]
+    fn the_crossbow_support_wrist_stays_below_the_rail_and_outside_the_fingers() {
+        let f = Figure::ArmCrossbow;
+        let [Some((_, cuff)), _] = super::super::limb_anchors(f) else { panic!("the crossbow has a support hand"); };
+        let mut parts = vec![];
+        for (act, t, pad) in [(Act::Idle, 0., V::default()), (Act::Open, 0.21, left(STRING_HOOK)),
+            (Act::Open, 0.38, left(STRING_HOOK)), (Act::Open, 0.79, left(BOLT_PINCH)),
+            (Act::Open, SEATED, left(BOLT_PINCH)), (Act::Carry, 0., V::default())]
+        {
+            pose(f, act, t, &mut parts);
+            let stock = crossbow_frame(act, t);
+            let (_, hand, _) = crossbow_grips(act, t);
+            let wrist = parts[cuff].at - parts[cuff].turn.2 * 0.085;
+            let grip = place(f) + stock.at + stock.turn.go(hand.at + hand.turn.go(pad));
+            let V(below, inside, _) = stock.turn.back(wrist - grip);
+            assert!(below > 0.015 && inside < -0.07, "{act:?} {t}: crossbow wrist is {below:.3} below and {inside:.3} inside");
+        }
     }
 
     #[test]
