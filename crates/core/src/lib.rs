@@ -98,6 +98,7 @@ pub mod folk;
 pub mod home;
 pub mod hoist;
 pub mod east;
+mod coat_finish;
 pub mod locker;
 pub mod share;
 pub mod asks;

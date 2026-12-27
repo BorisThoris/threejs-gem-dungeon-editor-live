@@ -120,6 +120,7 @@ impl World {
                 Parcel::Find(w,m) => m.name(w),
                 Parcel::Arm(w, wear, _) => wear.made.map_or_else(|| w.info().name.into(), |m| m.name(w)),
                 Parcel::Loose(p, _) => p.is.name.into(),
+                Parcel::Plates(_, (_, b)) if b.finish.any() => crate::coat_finish::NAME.into(),
                 Parcel::Plates(cut, _) if cut == crate::arsenal::outfit::QUIET_WATCH => crate::arsenal::outfit::QUIET_NAME.into(),
                 Parcel::Plates(_, _) => "Suit of plates".into(),
                 Parcel::Shield(_) => "Shield".into(),
