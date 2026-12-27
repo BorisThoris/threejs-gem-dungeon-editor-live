@@ -20,6 +20,7 @@ const BAD_TALLY: &str = "The Tally Board sent an unreadable tally.";
 
 pub(super) struct Client {
     origin: Option<String>,
+    account: Option<u64>,
     view: Market,
     doing: Doing,
     bearer: Option<Session>,
@@ -46,7 +47,7 @@ impl Client {
     pub(super) fn new() -> Self {
         let origin = option_env!("GEM_MARKET_URL").and_then(origin);
         let view = Market { available: origin.is_some(), ..Default::default() };
-        Self { origin, view, doing: Doing::Idle, bearer: None, retry: None }
+        Self { origin, account: None, view, doing: Doing::Idle, bearer: None, retry: None }
     }
 
     pub(super) fn view(&self) -> &Market { &self.view }
@@ -56,11 +57,13 @@ impl Client {
         let Some(origin) = self.origin.clone() else { return; };
         let user = steam.user();
         if !user.logged_on() { self.view.note = STEAM.into(); return; }
+        let account = user.steam_id().raw();
+        self.uses_account(account);
         let command = match self.prepares(action) {
             Ok(command) => command,
             Err(note) => { self.view.note = note.into(); return; }
         };
-        let job = Job { account: user.steam_id().raw(), command };
+        let job = Job { account, command };
         self.view.note.clear();
         self.view.busy = true;
         if self.bearer.as_ref().is_some_and(|s| s.account == job.account && s.expires > now().saturating_add(5_000)) {
@@ -69,6 +72,14 @@ impl Client {
             self.bearer = None;
             self.doing = Doing::Ticket { job, handle: user.authentication_session_ticket_for_webapi(IDENTITY), until: Instant::now() + TICKET_WAIT };
         }
+    }
+
+    fn uses_account(&mut self, account: u64) {
+        if self.account == Some(account) { return; }
+        self.account = Some(account);
+        self.bearer = None;
+        self.retry = None;
+        self.view = Market { available: self.origin.is_some(), ..Default::default() };
     }
 
     fn prepares(&self, action: MarketAction) -> Result<Option<Command>, &'static str> {
@@ -206,7 +217,7 @@ impl BoardHttp {
                 Ok(v) if id(&v["transactionId"]).is_some() => done = Outcome::Answered,
                 Err(Failed::Status(401)) => return Answer { session: None, view: None, note: "The Tally Board needs to hear from Steam again.", command: Outcome::Unsent },
                 Err(Failed::Status(429)) => return Answer { session: Some(session), view: None, note: "The Tally Board is busy. Try again shortly.", command: Outcome::Unsent },
-                Err(Failed::Status(400 | 404 | 409)) => return Answer { session: Some(session), view: None, note: "The Tally Board refused the change. Read the current tally and try again.", command: Outcome::Answered },
+                Err(Failed::Status(400 | 403 | 404 | 409)) => return Answer { session: Some(session), view: None, note: "The Tally Board refused the change. Read the current tally and try again.", command: Outcome::Answered },
                 _ => return Answer { session: Some(session), view: None, note: RETRY, command: Outcome::Unknown },
             }
         }
@@ -328,4 +339,22 @@ mod tests {
         client.finishes(Some(repeated), Answer { session: None, view: None, note: "", command: Outcome::Answered });
         assert!(!client.view().retrying && client.prepares(MarketAction::Retry).is_err());
     }
+
+    #[test]
+    fn switching_steam_accounts_clears_the_previous_accounts_board_and_retry() {
+        let mut client = Client::new();
+        client.uses_account(31);
+        let id = "39d9e155-642f-48fa-993c-4aaaeb8c9bbc";
+        let sent = client.prepares(MarketAction::Collect(id.into())).unwrap().unwrap();
+        client.finishes(Some(sent), Answer {
+            session: None, view: Some(Board { orders: vec![], wallet: vec![Lot { material: "wood".into(), grains: 3 }], deliveries: vec![], more: false }),
+            note: RETRY, command: Outcome::Unknown,
+        });
+        client.uses_account(31);
+        assert!(client.view().retrying && !client.view().wallet.is_empty());
+        client.uses_account(32);
+        assert!(!client.view().retrying && client.view().wallet.is_empty());
+        assert!(client.prepares(MarketAction::Retry).is_err());
+    }
+
 }

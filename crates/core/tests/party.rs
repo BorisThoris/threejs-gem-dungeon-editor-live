@@ -662,6 +662,8 @@ fn a_kick_by_the_one_is_seen_by_the_other_and_sends_the_same_guard() {
     puts(&mut w, 0, 5.5, 9.5);
     puts(&mut w, 1, 8.3, 7.5);
     w.lab_guard(9.5, 7.5, false);
+    // A level kick reaches the standing guard. Asleep, it is folded into a heap.
+    w.mobs[0].set(Mode::Idle);
     let from = w.mobs[0].x;
     let (mut seen, mut lands) = (vec![], false);
     for n in 0..60 {

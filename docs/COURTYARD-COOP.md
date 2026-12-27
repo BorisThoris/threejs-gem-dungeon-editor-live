@@ -33,7 +33,7 @@ Status is tied to acceptance evidence. A task stays open if it works only with a
 | --- | --- | --- |
 | Local courtyard | Open and remove the crystal, choose a rune, arrive on a clear pad, use the stairs as a party, and return home. The host can admit a public knock by account. | Exercise shutdown, host transfer and a crystal removal during a real snapshot transfer. |
 | Steam closed test | Friends, invite-only and public access share the crossing. Steam carries discovery and the party connection. | Two signed-in accounts on separate networks for warm and closed-game invitations. Use a third for the waiting knock and crystal removal case. |
-| Warded inn | A roof, a hearth, seating and a protected counter in the owner's courtyard. Existing saves gain the inn around what is already there. | Separate public room instances and cross-room player placement are later work. |
+| Warded inn | A roof, a hearth, benches and a protected counter in the owner's courtyard. Existing saves gain the inn around what is already there. | Separate public room instances and cross-room player placement are later work. |
 | Tally Board | HTTPS client, fixed material consignments and wanted orders, server-owned pouch, collection locker and idempotent settlement. | Enable the signed-in closed test with the HTTPS service and seeded accounts. Automatic rewards and requests to return relics from expeditions are later work. |
 
 ## Evidence
@@ -49,3 +49,5 @@ The linked courtyard round trip runs normal movement and stair inputs, preserves
 The first visit publishes through Steam with one regular lobby. Public knocking has a bounded waiting room above the four world seats, with expiry and one-use consent. All lobby membership goes through Steam. The host cannot forcibly remove another Steam lobby member through the general client API, so lobby occupancy is still bounded by Steam and pending requests may briefly compete for transport slots.
 
 The inn upgrade keeps existing prop indices, player position and accumulated snow. Reopening the upgraded yard does not place its furnishings again. The ledger passed simultaneous settlement, immutable terms and refunds, full-pouch collection, recovery after a lost response and database reopen, and HTTP ownership with a stand-in Steam verifier. For closed-test provisioning, see [Tally Board setup](../market/README.md#closed-test-setup).
+
+The combined Steam-feature build passed the native party, platform, session, packet and linked party targets. The focused UI cases verify both stacks in a local trade and the exact terms read before a market claim. The native market client verifies the HTTPS origin, retries after a board refresh, and clears account-specific data when the Steam account changes. Staged arrival, Channel and inn captures ran at 1920 × 1080 on the RTX 3090.

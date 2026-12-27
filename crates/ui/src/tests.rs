@@ -432,8 +432,11 @@ fn fingers_find_their_buttons_and_only_in_play() {
             assert!(t.x >= -4. && t.y >= 0. && t.x + t.w <= w + 4. && t.y + t.h <= h + 4., "{t:?} at {w}x{h}");
             if !matches!(t.what, Touch::Stick | Touch::Look) { assert_eq!(ui.touch_at(t.x + t.w / 2., t.y + t.h / 2.), Some(t.what), "{w}x{h}"); }
         }
-        // A stick, the view, eleven buttons, the map with three beside it, the belt, and the count of keys while there is one.
-        assert_eq!(all.len(), 22);
+        let expected = [Touch::Look, Touch::Stick, Touch::Attack, Touch::Use, Touch::Offhand, Touch::Kick, Touch::Run,
+            Touch::Lamp, Touch::Bar, Touch::Heavy, Touch::Next, Touch::Quick, Touch::Power, Touch::Jump, Touch::Low,
+            Touch::Map, Touch::Pause, Touch::Bag, Touch::Mark, Touch::DropKey, Touch::Slot(0), Touch::Slot(1), Touch::Slot(2), Touch::Slot(3)];
+        assert_eq!(all.len(), expected.len(), "{w}x{h}: {all:?}");
+        for what in expected { assert_eq!(all.iter().filter(|t| t.what == what).count(), 1, "{what:?} at {w}x{h}"); }
         // No two that are pressed lie over each other, and all of them are on the glass.
         let zone = |t: &TouchRegion| matches!(t.what, Touch::Stick | Touch::Look);
         for (i, a) in all.iter().enumerate().filter(|a| !zone(a.1)) {
