@@ -2,6 +2,8 @@
 
 A player can go straight down the front stair. The long way round lets a thief take the dungeon apart and make a home with the pieces. The first question is whether somebody will break a crate, spend the wood and come back to use what it bought.
 
+The [overworld research](OVERWORLD-RESEARCH.md) compares that loop with other games and identifies the next work on regions, settlements, armour and repeat visits.
+
 ## How to take a task
 
 The integration branch is `agent-gdroad-00`, based on `4d09286ff`. Each leaf below owns a distinct key. Use `agent-gdroad-NN` for an independent checkout and put `Task: GDROAD-NN` in the commit trailer. A leaf assembled in the integration checkout uses its own trailer there. Keep finished commits intact. Before starting a leaf, check current worktrees, file ownership, queue and branch tips. If another agent owns a file, agree a hook or wait. Integrate and test in one place. Do not write to the active world-generation, creature, hand or release branches.
