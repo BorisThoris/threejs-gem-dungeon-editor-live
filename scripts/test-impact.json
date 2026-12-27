@@ -3,6 +3,14 @@
     "paths": ["crates/core/src/lamp_shutter.rs", "crates/matter/src/holds.rs"],
     "checks": ["land/the_road_shutter_turns_the_light_and_bram_can_still_tend_it", "land/a_lantern_stands_by_the_road_and_burns_at_night", "folk/the_road_is_dark_when_the_lamplighter_is_hurt"]
   },
+  "cart-salvage": {
+    "paths": ["crates/core/src/worksite.rs", "crates/core/tests/land/worksite.rs", "crates/matter/src/machines.rs"],
+    "checks": ["land/worksite::the_old_cart_has_a_clear_approach_and_return_across_seeds", "land/worksite::a_plank_looses_the_cart_iron_and_the_blast_scatters_the_same_stock", "folk/the_road_cart_funds_either_village_project_but_not_both"]
+  },
+  "quiet-coat": {
+    "paths": ["crates/core/src/outfit.rs", "crates/core/src/gear.rs"],
+    "checks": ["folk/orra_fits_one_quiet_watch_coat_with_salvaged_iron", "folk/the_road_cart_funds_either_village_project_but_not_both"]
+  },
   "road-signs": {
     "paths": ["crates/core/src/road.rs", "crates/core/src/home.rs", "crates/game/src/game/road.rs"],
     "checks": ["land/the_crates_pay_for_the_road_even_after_the_gap_is_open", "land/either_lamp_marks_the_road_once_and_only_for_wood", "folk/the_road_signs_stay_up_but_the_wood_is_gone", "folk/the_road_is_remembered_on_either_machine_and_on_tape", "folk/only_the_one_who_paid_for_the_road_loses_wood"]

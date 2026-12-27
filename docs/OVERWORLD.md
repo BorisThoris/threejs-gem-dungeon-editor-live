@@ -26,6 +26,10 @@ The front stair remains free. Once the signs are up, use a lamp again to turn it
 
 The first check struck a crate with the starting hand on seed 7. At the first step with enough wood the store held 23 grains in the shut yard and 24 beside an already opened gap. These are counts at the threshold on one seed. They say little about the time it takes a newcomer to spot a crate, reach the road or find a lamp. The automated checks place the traveller beside each object and use ordinary attacks, Use and stair travel.
 
+After buying the signs, open **Village work** from the pause menu to see the two uses for loose iron. On the cellar road an old cart has a small iron fitting. Brace it with a plank and use it again to remove the fitting. A blast scatters the same iron, with fragments farther from the road. On seed 7 the careful approach put all 22 iron in hand. A trip to either Orra or the cellar hoist costs 12 iron. Whoever wants both needs another source.
+
+Orra refits a Watch coat you are already wearing. The finished coat weighs less and carries less noise, with less iron over the arms and legs. The coat is gear. Leave it in the keeper’s locker before risking it. At the hoist, new iron pins hold a basket. From the lower handle, send 12 iron or wood up for a fee of four wood. The bell can wake a nearby guard. The village keeps one parcel for you until it is collected, even if you die.
+
 ### How to tell if this earns another trip
 
 Give five new players the same invitation to get something out of the dungeon. Leave the lamps and the map out of the instructions. Let them stop whenever they like. Keep a note of each of these moments, in order, and what the player said they were trying to do.
