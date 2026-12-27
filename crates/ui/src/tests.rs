@@ -1356,7 +1356,14 @@ fn projects_fit_and_mark_one_site_in_the_current_yard() {
             tap_village_button(&mut ui, &mut settings, &mut out, &scene, mark, frame);
             let world = scene.world.as_ref().unwrap();
             assert_eq!(ui.project_mark.unwrap().project, project);
-            assert_eq!(signs(&ui, world), vec![world.project_brief(project).unwrap().at.unwrap()]);
+            let point = world.project_brief(project).unwrap().at.unwrap();
+            assert_eq!(signs(&ui, world), vec![point]);
+            if project == Project::Iron {
+                let mut spent = world.clone();
+                let seam = spent.floor.things.iter_mut().find(|t| (t.x, t.y) == point && t.kind == gem_core::map::ThingKind::Ore).unwrap();
+                seam.gone = true;
+                assert!(signs(&ui, &spent).is_empty());
+            }
             assert!(signs(&ui, &other).is_empty());
             assert!(world.floor.rooms.iter().map(|r| (r.visited, r.charted)).eq(known.iter().copied()));
         }

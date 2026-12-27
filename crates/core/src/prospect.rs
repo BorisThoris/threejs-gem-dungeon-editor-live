@@ -119,6 +119,25 @@ fn is_prospect(t: &crate::map::Thing) -> bool {
     t.kind == ThingKind::Ore && t.room == Spot::Foothills as usize && t.n == Ore::Iron as i32 && t.v == PROSPECT
 }
 
+impl World {
+    pub fn foothill_iron_at(&self) -> Option<(f32, f32)> {
+        let t = self.floor.things.iter().find(|t| is_prospect(t) && !t.gone)?;
+        Some((t.x, t.y))
+    }
+
+    pub(crate) fn foothill_iron_brief(&self) -> (Option<(f32, f32)>, String) {
+        let at = self.foothill_iron_at();
+        let notice = if at.is_some() {
+            "Bring a pick to the pale seam off the watchtower trail. Orra works the iron you take."
+        } else if self.floor.things.iter().any(is_prospect) {
+            "The seam is spent. Trade supplies with Bram or bring iron up from below."
+        } else {
+            "No seam is marked in this yard. Look for one on a fresh funded visit."
+        };
+        (at, notice.into())
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -234,6 +253,11 @@ mod tests {
         for seed in [7, 19, 61, 93] {
             let mut w = yard(seed, 7, true);
             let id = deposit(&w).expect("an exposed iron deposit");
+            let project = crate::road_orders::Project::Iron;
+            let t = &w.floor.things[id];
+            let brief = w.project_brief(project).expect("the seam is listed in Projects");
+            assert_eq!(brief.at, Some((t.x, t.y)));
+            assert!(brief.notice.contains("Bring a pick"));
             let body = &w.prop(id).unwrap().body;
             let authored = body.skin.iter().filter(|s| s.held && s.stuff == Stuff::Iron).count();
             assert_eq!(authored, IRON);
@@ -257,6 +281,8 @@ mod tests {
             for _ in 0..150 { w.step(&aim); }
             let (carried, loose) = (stock(&w) - before, loose(&w));
             assert!(w.floor.things[id].gone, "seed {seed}, deposit survived {hits} strokes");
+            let brief = w.project_brief(project).unwrap();
+            assert!(brief.at.is_none() && brief.notice.contains("The seam is spent"));
             assert!(carried + loose <= authored, "seed {seed}, more iron than was ever there");
             let lost = authored - carried - loose;
             let t = &w.floor.things[id];
@@ -309,6 +335,7 @@ mod tests {
             assert_eq!(deposit(w), Some(id));
             assert!(w.floor.things[id].gone);
             assert!(w.prop(id).is_none());
+            assert!(w.foothill_iron_at().is_none());
         };
         spent(&w);
         let mut w = goes_down_and_back(w);

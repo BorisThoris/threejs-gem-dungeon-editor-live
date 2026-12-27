@@ -11,7 +11,8 @@ pub(crate) struct ProjectMark { pub(crate) project: Project, yard: u32, at: (f32
 impl Ui {
     pub(crate) fn map_signs(&self, w: &World, mut each: impl FnMut(Sign)) {
         chart::signs(w, &mut each);
-        if let Some(mark) = self.project_mark.filter(|p| p.yard == w.floor.seed && w.village_jobs_here() && !chart::dark(w)) {
+        if let Some(mark) = self.project_mark.filter(|p| p.yard == w.floor.seed && w.village_jobs_here() && !chart::dark(w))
+            && (mark.project != Project::Iron || w.foothill_iron_at() == Some(mark.at)) {
             each(Sign { icon: Icon::Hammer, x: mark.at.0, y: mark.at.1, n: 0, faint: false });
         }
     }
@@ -23,6 +24,7 @@ impl Ui {
             Builder::Done => w.reed_nursery_order().map_or_else(|| "The cellar hoist is restored.".into(), |order| format!("The hoist is restored. {order}")),
             Builder::HasIron => format!("Bring {IRON} iron to the upper hoist handle."),
             Builder::OldCart => format!("Find {IRON} iron. The old cart on the cellar road has a fitting you can take."),
+            Builder::NeedIron if w.foothill_iron_at().is_some() => format!("The cart is spent. Mark Foothill iron in Projects and bring {IRON} iron to the hoist."),
             Builder::NeedIron => format!("The cart is spent. Bring {IRON} iron from below or the next visit."),
         });
         let way_home = if (0..ENTRANCES.len()).all(|i| ctx.records.came_back_by(i)) {
