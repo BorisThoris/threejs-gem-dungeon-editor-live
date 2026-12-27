@@ -108,19 +108,28 @@ pub fn build(m: &mut Model, f: Figure, act: Act, t: f32) {
             m.put(STEEL, Shape::Ring(0.09, 0.02), v(0., 0.08, 0.07));
         }
         // It runs along y, with its load of rock in it.
-        Figure::Cart => {
+        Figure::Cart | Figure::CartWorn | Figure::CartBraced => {
+            let worn = f != Figure::Cart;
+            // What is left of the old cart's fittings is a single iron clip.
+            let (rim, spoke) = if worn { (mt(WOOD, -0.5), mt(WOOD, 0.2)) } else { (PLATE, STEEL) };
             let round = t * std::f32::consts::TAU;
             for (x, y) in [(-0.33, -0.24), (0.33, -0.24), (-0.33, 0.24), (0.33, 0.24)] {
                 m.within(v(x, y, WHEEL), pitch(if act == Act::Open { -round } else { 0. }), |m| {
-                    m.turn(PLATE.up(-0.2), Shape::Cyl(WHEEL - 0.005, 0.03, 0.005), v(0., 0., 0.), roll(std::f32::consts::FRAC_PI_2));
-                    m.put(STEEL.up(0.6), block(0.045, 0.02, WHEEL - 0.03, 0.), v(0., 0., 0.)).put(STEEL.up(0.6), block(0.045, WHEEL - 0.03, 0.02, 0.), v(0., 0., 0.));
+                    m.turn(rim.up(-0.2), Shape::Cyl(WHEEL - 0.005, 0.03, 0.005), v(0., 0., 0.), roll(std::f32::consts::FRAC_PI_2));
+                    m.put(spoke.up(0.6), block(0.045, 0.02, WHEEL - 0.03, 0.), v(0., 0., 0.)).put(spoke.up(0.6), block(0.045, WHEEL - 0.03, 0.02, 0.), v(0., 0., 0.));
                 });
             }
             m.put(mt(WOOD, -1.), block(0.27, 0.42, 0.035, 0.01), v(0., 0., 0.23));
             for x in [-0.27, 0.27] { m.put(mt(WOOD, -0.2), block(0.025, 0.42, 0.17, 0.01), v(x, 0., 0.42)); }
             for y in [-0.41, 0.41] { m.put(mt(WOOD, 0.1), block(0.29, 0.025, 0.17, 0.01), v(0., y, 0.42)); }
-            for y in [-0.25, 0.25] { for x in [-0.30, 0.30] { m.put(PLATE.up(0.2), block(0.015, 0.035, 0.18, 0.), v(x, y, 0.42)); } }
+            for y in [-0.25, 0.25] { for x in [-0.30, 0.30] { m.put(rim.up(0.2), block(0.015, 0.035, 0.18, 0.), v(x, y, 0.42)); } }
             for (x, y, r) in [(-0.10, -0.20, 0.15), (0.11, -0.05, 0.16), (-0.08, 0.14, 0.17), (0.12, 0.25, 0.12)] { m.put(PLATE.of(crate::Stuff::Stone), ball(r, r, r * 0.8), v(x, y, 0.47)); }
+            if worn {
+                m.put(PLATE.up(0.4), block(0.034, 0.026, 0.057, 0.002), v(-0.316, 0.12, 0.42));
+            }
+            if f == Figure::CartBraced {
+                m.put(mt(WOOD, 0.8), block(0.13, 0.11, 0.115, 0.004), v(0., -0.16, 0.12));
+            }
         }
         Figure::Pipe => {
             const UP: f32 = 1.25;
@@ -142,5 +151,19 @@ pub fn build(m: &mut Model, f: Figure, act: Act, t: f32) {
             });
         }
         other => unreachable!("no model for {other:?}"),
+    }
+}
+
+#[cfg(test)]
+mod worksite_tests {
+    use crate::{Figure, Stuff, plan};
+
+    #[test]
+    fn the_old_cart_has_a_small_iron_fitting_that_bracing_keeps() {
+        let n = |f| plan(f).slots.iter().filter(|s| s.stuff == Stuff::Iron).count();
+        let spare = n(Figure::CartWorn);
+        assert!((16..=23).contains(&spare), "the iron clip contains {spare} grains");
+        assert_eq!(n(Figure::CartBraced), spare);
+        assert!(n(Figure::Cart) > spare);
     }
 }

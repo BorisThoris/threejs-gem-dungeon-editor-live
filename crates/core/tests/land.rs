@@ -5,6 +5,8 @@ use gem_core::map::*;
 use gem_core::tuning::DT;
 use gem_core::*;
 
+#[path = "land/worksite.rs"] mod worksite;
+
 fn id(f: &Floor, p: (f32, f32)) -> usize { f.idx(p.0, p.1) }
 /// Everywhere feet can go from the start, with these things and walls out of the way: a gap is as high as the yard, as the game leaves it.
 fn walked(f: &Floor, without: &[(f32, f32)]) -> Vec<u16> {

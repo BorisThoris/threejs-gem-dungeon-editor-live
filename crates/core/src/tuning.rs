@@ -5122,3 +5122,15 @@ pub mod road {
     pub const SCREEN_RADIUS: f32 = 5.5;
     pub const SCREEN_REACH: f32 = 1.65;
 }
+
+pub mod worksite {
+    /// Tiles either side of the cellar approach.
+    pub const SEARCH: i32 = 12;
+    /// Shortest and longest walks from the stair to a likely cart site, in tiles.
+    pub const NEAR: u16 = 4;
+    pub const FAR: u16 = 18;
+    /// The difference in height from the cart to where a delver stands.
+    pub const LEVEL: f32 = 0.36;
+    /// Room to reach the wheels, in tiles.
+    pub const CLEAR: f32 = 1.65;
+}
