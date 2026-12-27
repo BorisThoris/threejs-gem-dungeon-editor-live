@@ -72,6 +72,8 @@ For day-one return, count players who start another playable session 24 to 48 ho
 
 In WebGL at `50b218ece`, the seed-7 yard ran in headless Chrome 158 on the RTX 3090 through WSL. At 1280×720 it submitted 100 frames in 12 seconds and 896 frames in a separate 50-second run, averaging 8.3 and 17.9 FPS. At 844×390 CSS pixels and double pixel density it submitted 392 frames over 25 seconds, averaging 15.7 FPS. Each window began with a fresh page and includes startup work. Mouse capture and Escape worked, and a fresh run started by touch. The WebAssembly bundle was 8,431 KB with Brotli. The Dawn command validation reported no errors in the pipelines exercised. The cave marks and lantern walk landed after these browser measurements.
 
+At `3a9ba5471` the same WebGL yard ran five 15-second windows after 20 seconds of warmup each. At 1280×720, Full averaged 51.0 and 37.0 FPS. Coarse averaged 57.5 and 42.7 FPS. The scene was 1280×720 at both settings, and the longest gap was about 149 ms. The high-DPI run averaged 34.3 FPS at 844×390 CSS pixels with double pixel density and automatic quality. A fresh game started by touch in the emulated phone viewport. The WebAssembly bundle was 8,436 KB with Brotli, and Dawn accepted the exercised WebGPU commands. These are measurements from a shared desktop through WSL. [Timed browser procedure](TESTING.md#which-command-to-use).
+
 ## Second investment and the heist
 
 | Key | Needs | Work and proof |
