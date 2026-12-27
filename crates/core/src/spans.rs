@@ -54,6 +54,7 @@ impl World {
     pub(crate) fn spans_step(&mut self) {
         if self.floor.decks.is_empty() { self.building.spans.clear(); return; }
         if !self.sim.beat.is_multiple_of(DECKS_EVERY) { return; }
+        self.clear_broken_shelter_roofs();
         let mut spans: Vec<u16> = self.floor.decks.iter().filter(|d| d.raft == 0).map(|d| d.span).collect();
         spans.sort_unstable();
         spans.dedup();

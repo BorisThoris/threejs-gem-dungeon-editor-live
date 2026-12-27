@@ -282,7 +282,10 @@ impl World {
     /// Steam that has risen out of the open, in cells of water: into the cloud over it, or into the air if there is none.
     pub fn cloud_takes(&mut self, x: f32, y: f32, cells: f32) { if self.sky.over(self.floor.idx(x, y)) { self.clouds.takes(x, y, cells * PARTS_A_CELL); } }
     /// How hard it rains or snows on a spot of the land, 0 to 1: out of the cloud over it, and out of nothing else.
-    pub fn falls_on(&self, x: f32, y: f32) -> f32 { if self.sky.over(self.floor.idx(x, y)) { self.clouds.falls_at(x, y) } else { 0. } }
+    pub fn falls_on(&self, x: f32, y: f32) -> f32 {
+        let tile = self.floor.idx(x, y);
+        if self.sky.over(tile) && !self.floor.shelter_roof(tile) { self.clouds.falls_at(x, y) } else { 0. }
+    }
 }
 
 #[cfg(test)]

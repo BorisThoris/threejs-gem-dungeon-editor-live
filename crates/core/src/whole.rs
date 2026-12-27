@@ -35,16 +35,16 @@ pub(crate) fn shape() -> u64 { static SHAPE: OnceLock<u64> = OnceLock::new(); *S
 pub(crate) fn shape_asleep() -> u64 { static SHAPE: OnceLock<u64> = OnceLock::new(); *SHAPE.get_or_init(shape_of::<Lifted>) }
 fn shape_of<T: Pack>() -> u64 { shape_sum(Shape::of::<T>()) }
 // These models were appended. The previous encodings have the same slots for every figure they could carry.
-fn earlier_figure_shapes<T: Pack>() -> [u64; 3] {
-    [gem_matter::Figure::RoofTile, gem_matter::Figure::CartBraced, gem_matter::Figure::RepairBoards]
+fn earlier_figure_shapes<T: Pack>() -> [u64; 4] {
+    [gem_matter::Figure::RoofTile, gem_matter::Figure::CartBraced, gem_matter::Figure::RepairBoards, gem_matter::Figure::TimberSaw]
         .map(|last| shape_sum(Shape::version_with_figures::<T>(false, false, false, last as usize + 1)))
 }
-fn previous_figure_world_shapes() -> &'static [u64; 3] {
-    static SHAPES: OnceLock<[u64; 3]> = OnceLock::new();
+fn previous_figure_world_shapes() -> &'static [u64; 4] {
+    static SHAPES: OnceLock<[u64; 4]> = OnceLock::new();
     SHAPES.get_or_init(earlier_figure_shapes::<World>)
 }
-fn previous_figure_place_shapes() -> &'static [u64; 3] {
-    static SHAPES: OnceLock<[u64; 3]> = OnceLock::new();
+fn previous_figure_place_shapes() -> &'static [u64; 4] {
+    static SHAPES: OnceLock<[u64; 4]> = OnceLock::new();
     SHAPES.get_or_init(earlier_figure_shapes::<Lifted>)
 }
 fn figure_shape_matches(text: &str, old: &[u64]) -> bool {
@@ -353,7 +353,24 @@ impl World {
 mod tests {
     use super::*;
     use crate::data::Delver;
+    use crate::home::Home;
     use crate::wounds::Ail;
+
+    fn older_exact(w: &World, i: usize) -> World {
+        let now = w.save_exact();
+        let words: Vec<_> = now.splitn(6, ' ').collect();
+        assert_eq!(words[0], "gem3");
+        let old_world = format!("{:016x}", previous_figure_world_shapes()[i]);
+        assert_ne!(words[1], old_world);
+        let old_places = words[4].split(',').map(|place| {
+            let places: Vec<_> = place.splitn(3, ':').collect();
+            assert_eq!(places[1], format!("{:016x}", shape_asleep()));
+            format!("{}:{:016x}:{}", places[0], previous_figure_place_shapes()[i], places[2])
+        }).collect::<Vec<_>>().join(",");
+        let check = sum(&[&old_world, words[3], &old_places, words[5]]);
+        let old = format!("gem3 {old_world} {check:016x} {} {old_places} {}", words[3], words[5]);
+        World::resume(&old).expect("an older exact save with unchanged payload")
+    }
 
     #[test]
     fn exact_saves_before_the_new_carts_and_boards_keep_the_world_and_sleeping_yard() {
@@ -362,23 +379,34 @@ mod tests {
         w.lab_under();
         for _ in 0..220 { w.step(&Input::default()); }
         w.finish_ahead();
-        let now = w.save_exact();
-        let words: Vec<_> = now.splitn(6, ' ').collect();
-        assert_eq!(words[0], "gem3");
         for i in 0..previous_figure_world_shapes().len() {
-            let old_world = format!("{:016x}", previous_figure_world_shapes()[i]);
-            assert_ne!(words[1], old_world);
-            let old_places = words[4].split(',').map(|place| {
-                let places: Vec<_> = place.splitn(3, ':').collect();
-                assert_eq!(places[1], format!("{:016x}", shape_asleep()));
-                format!("{}:{:016x}:{}", places[0], previous_figure_place_shapes()[i], places[2])
-            }).collect::<Vec<_>>().join(",");
-            let check = sum(&[&old_world, words[3], &old_places, words[5]]);
-            let old = format!("gem3 {old_world} {check:016x} {} {old_places} {}", words[3], words[5]);
-            let back = World::resume(&old).expect("an older exact save with unchanged payload");
+            let back = older_exact(&w, i);
             assert_eq!(w.save_differs(&back), None);
             assert_eq!(back.asleep.places().collect::<Vec<_>>(), vec![PlaceId(0)]);
         }
+    }
+
+    #[test]
+    fn exact_save_with_the_previous_timber_saw_keeps_its_damage_in_the_sleeping_yard() {
+        use gem_matter::{Figure, Stuff};
+        let mut w = World::above_as(7, Delver::ALL[0], 7, Home { road: true, ..Default::default() }, Default::default());
+        let log = w.floor.things.iter().find(|t| crate::west::is_windfall(t)).unwrap().id;
+        w.player.craft.store.add(Stuff::Wood, 100);
+        w.player.craft.store.add(Stuff::Iron, 50);
+        w.fit_timber_saw(log);
+        let saw = w.floor.things.iter().find(|t| crate::west::bench_figure(t) == Figure::TimberSaw).unwrap().id;
+        w.lab_wear(saw, 0.7);
+        let left = w.prop(saw).unwrap().body.left;
+        w.set_stays(true);
+        w.lab_under();
+        for _ in 0..220 { w.step(&Input::default()); }
+        w.finish_ahead();
+        let mut back = older_exact(&w, previous_figure_world_shapes().len() - 1);
+        assert_eq!(w.save_differs(&back), None);
+        back.set_stays(true);
+        back.lab_up();
+        assert_eq!(crate::west::bench_figure(&back.floor.things[saw]), Figure::TimberSaw);
+        assert_eq!(back.prop(saw).unwrap().body.left, left);
     }
 
     /// Something that is over by itself: how it is brought about, nearly over or at its worst, and what is left of it.

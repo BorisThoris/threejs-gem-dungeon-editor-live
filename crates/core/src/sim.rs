@@ -551,7 +551,7 @@ impl World {
     /// Recomputes where bodies and sound may go when something changes their routes.
     pub(crate) fn rebuild(&mut self) {
         let (f, s) = (&self.floor, &mut self.sim);
-        s.spans_ask |= f.decks.iter().any(|d| d.span == crate::plot_work::SPAN);
+        s.spans_ask |= f.decks.iter().any(|d| d.span == crate::plot_work::SPAN || crate::plot_work::shelter::roof_span(d.span));
         s.dirty = false;
         s.rev += 1;
         let n = f.tiles.len();

@@ -12,6 +12,8 @@ pub const HOOK: f32 = 2.2;
 pub const ROAD_HOOD: u16 = 9;
 pub const ROAD_WICK: u16 = 15;
 pub const ROAD_LENS_OFFSET: f32 = 0.42;
+/// Height of the cap that meets the joists of a meadow shelter.
+pub const SHELTER_CAP: f32 = 2.45;
 /// The run of the grain in a board.
 fn boards(p: V) -> f32 { hash2((p.0 * 5.).floor() as i32, 0, 21) * 0.8 - 0.4 + if (p.2 * 7. + p.0 * 3.).sine() > 0.86 { -0.7 } else { 0. } }
 
@@ -50,6 +52,20 @@ pub fn build(m: &mut Model, f: Figure, act: Act, t: f32) {
             m.put(PLATE.up(0.4), Shape::Cyl(0.125, 0.03, 0.), v(0., 0., 1.05));
             // The roof has begun to come through.
             for i in 0..5u32 { m.put(mt(STONE, -0.4), Shape::Rock(v(0.10, 0.09, 0.05), i), v(-0.44 + 0.22 * i as f32, 0.05 * (i % 2) as f32, 2.985)); }
+        }
+        ShelterPost | ShelterScreen => {
+            let wood = mt(WOOD, 0.4).big(if f == ShelterPost { 4.5 } else { 7.6 }).pat(boards);
+            if f == ShelterPost {
+                m.put(wood, block(0.095, 0.095, SHELTER_CAP * 0.5, 0.01), v(0., 0., SHELTER_CAP * 0.5));
+                for y in [-0.30, 0.30] { m.limb(wood.up(0.3), v(0., 0., SHELTER_CAP - 0.52), v(0., y, SHELTER_CAP - 0.08), 0.045, 0.045); }
+                m.put(wood.up(-0.4), block(0.105, 0.36, 0.055, 0.008), v(0., 0., SHELTER_CAP - 0.055));
+            } else {
+                for (i, x) in [-0.31, 0., 0.31].into_iter().enumerate() {
+                    m.put(wood.up(0.2 * i as f32 - 0.4), block(0.098, 0.056, 1.15, 0.006), v(x, 0., 1.17));
+                }
+                for h in [0.23, SHELTER_CAP - 0.07] { m.put(wood.up(-0.45), block(0.455, 0.10, 0.07, 0.008), v(0., 0., h)); }
+                m.limb(wood.up(0.25), v(-0.34, 0.065, 0.36), v(0.34, 0.065, SHELTER_CAP - 0.16), 0.043, 0.043);
+            }
         }
         // An iron hoop on three chains and a rope, with pots of oil alight on it. The hoop hangs at 0.
         Lamp => {
