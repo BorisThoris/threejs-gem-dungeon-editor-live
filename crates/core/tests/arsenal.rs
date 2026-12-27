@@ -521,3 +521,21 @@ fn the_arrow_can_fly_over_a_crate_and_still_strike_the_pillar_beyond_it() {
         "an arrow takes a small bite from the board");
     assert!(w.lost.iter().any(|l| l.figure == Figure::Arrow && l.rests && l.at.2 > 0.2 && l.at.1 > 6.5), "the shaft holds in the crate");
 }
+
+#[test]
+fn an_empty_bow_needs_an_arrow_and_a_new_press() {
+    let mut w = bay(Bow);
+    w.player.arms.arrows = 0;
+    let pull = Input { attack: true, ..Input::default() };
+    tick(&mut w, pull);
+    assert_eq!(w.player.arms.draw, 0., "the string stays at rest without a shaft");
+    assert!(w.notice.contains("No shafts"));
+    w.player.arms.arrows = 1;
+    for _ in 0..45 { tick(&mut w, pull); }
+    assert_eq!(w.player.arms.draw, 0., "finding a shaft does not resume the old press");
+    wait(&mut w, 1);
+    for _ in 0..45 { tick(&mut w, pull); }
+    assert!(w.player.arms.draw > 0.8);
+    wait(&mut w, 10);
+    assert_eq!((w.player.arms.arrows, w.shafts().len()), (0, 1));
+}

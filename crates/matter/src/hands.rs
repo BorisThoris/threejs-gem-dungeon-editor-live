@@ -12,7 +12,7 @@ mod tools;
 mod crossbow;
 pub(crate) use crossbow::bolt;
 pub use crossbow::{bolt_in_rail, crossbow_fingers, crossbow_frame, crossbow_grips, shaft_length};
-pub use tools::{SHAFT, STAFF_GRIP, arrow, bow_release, fitting, loose, nocked};
+pub use tools::{SHAFT, STAFF_GRIP, arrow, bow_nocking, bow_release, fitting, loose, nocked};
 pub(crate) use tools::in_hand;
 
 use crate::foes::{DULL, RIM, SHADE};
