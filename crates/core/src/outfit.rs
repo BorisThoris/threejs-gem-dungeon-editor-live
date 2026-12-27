@@ -2,6 +2,7 @@
 use gem_matter::same::Same;
 use gem_matter::same::Alike;
 use super::*;
+use crate::make::Make;
 use crate::{data::Item, map::ThingKind};
 use crate::ether::Body;
 use crate::powers::Verb;
@@ -34,8 +35,7 @@ pub(crate) const QUIET_WATCH: u8 = SUITS.len() as u8 + 1;
 pub(crate) const QUIET_NAME: &str = "Quiet Watch coat";
 pub(crate) const SUITS: [(&str, Stuff); 5] = [("Quilted jack", Stuff::Cloth), (WATCH_NAME, Stuff::Iron), (REED_NAME, Stuff::Leaf), ("Kiln apron", Stuff::Stone), ("Mirror harness", Stuff::Lightstone)];
 impl Player {
-    pub(crate) fn receive_arm(&mut self, w: Weapon) {
-        self.weapons.push(w);
+    fn supplies_for(&mut self, w: Weapon) {
         let a = &mut self.arms;
         if w.uses_shafts() { a.arrows = a.arrows.saturating_add(ARROWS); }
         if w == Ram { a.stone = true; }
@@ -47,7 +47,12 @@ impl Player {
         self.draw_weapon(w);
         self.weapons.retain(|v| *v != Pistol);
         if !self.weapons.contains(&w) { self.weapons.push(w); }
-        if let Some(extra) = extra_arm(n) { self.weapons.push(extra); }
+        if let Some(extra) = extra_arm(n) {
+            self.weapons.push(extra);
+            if extra.sling().is_none() || extra.sling() == Some(0) && w != Sword {
+                self.hold_kit_extra(extra);
+            }
+        }
         match n {
             20 => { self.craft.start_staff(0); self.craft.spell.first = Verb::Draw; self.craft.spell.then = Some(Verb::Set); self.ether = self.ether.larger(30.); }
             21 => { self.arms.arrows = ARROWS; self.arms.bulbs[0] = 1; self.gear.cracked = true; }
@@ -87,6 +92,13 @@ impl Player {
     }
 }
 impl World {
+    pub(crate) fn receive_arm(&mut self, weapon: Weapon, made: Make) -> Result<(), String> {
+        let wear = crate::takes::Wear { made: Some(made), ..Default::default() };
+        self.claim_arm(weapon, wear, Default::default(), crate::wield::DrawFrom::Carried)?;
+        self.player.supplies_for(weapon);
+        Ok(())
+    }
+
     pub fn outfitter(&self) -> bool {
         self.depth <= 1 && self.cycle == 0 && self.player.arms.kit == 0 && self.stats.taken == 0 && self.player.weapons == [Sword, Pistol] && self.player.loot.get(Pistol).is_none() && self.player.loot.get(Sword).is_none() && self.player.items.len() <= self.player.slots.saturating_sub(4) && self.player.gear.shield.is_none() && self.player.gear.plates.is_none() && if self.depth == 0 { self.fitting_near() } else { (self.player.x - self.floor.start.0).hypotenuse(self.player.y - self.floor.start.1) <= 3. }
     }
@@ -211,12 +223,12 @@ impl World {
                 let Some(w) = Weapon::from_index((n - 40) as usize).filter(|w| *w != Found) else { return };
                 if !self.player.weapons.contains(&w) {
                     if !self.trades_arms() || self.player.gems < w.info().price { return self.say("Take the price to the counter."); }
+                    if let Err(why) = self.receive_arm(w, self.stock_make(w)) { return self.say(why); }
                     self.spend(w.info().price);
-                    self.player.receive_arm(w);
-                    let m = self.stock_make(w);
-                    self.player.loot.put(w, m);
+                } else {
+                    let why = self.equip(w);
+                    if !why.is_empty() { self.say(why); }
                 }
-                self.equip(w);
             }
             60..=64 if self.trades_arms() && self.player.gems >= 2 && self.player.gear.plates.is_none() => {
                 self.spend(2);

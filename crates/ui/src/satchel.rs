@@ -365,7 +365,7 @@ impl Ui {
             let mut inspect = hit.on;
             for (hand, id, rect, label) in [(Hand::Left, ARM_LEFT, left, "L"), (Hand::Right, ARM_RIGHT, right, "R")] {
                 let button = self.nav.item(id + i as Id, rect, None);
-                let live = available && !held(hand);
+                let live = available && !held(hand) && w.equip_refusal(hand, a).is_none();
                 let mut words = rect.pad(4., 0.);
                 if held(hand) { words.w -= 8.; }
                 self.button_face(pen, rect, button, live || held(hand));
@@ -380,9 +380,15 @@ impl Ui {
             }
             if inspect && free {
                 shown = Some(a);
+                let location = if Some(a) == grounded { "Satchel on ground" }
+                    else if p.weapon_in(Hand::Right) == Some(a) { "Right hand" }
+                    else if p.weapon_in(Hand::Left) == Some(a) { "Left hand" }
+                    else if p.slung_arms()[0] == Some(a) { "Hip loop" }
+                    else if p.slung_arms()[1] == Some(a) { "Back strap" }
+                    else { "Overflow · open Arms to recover" };
                 seen = Some(if let Some(m) = made {
-                    (k.name, format!("Tier {}    {}", m.tier(), m.parts(a)), m.details(a), GOLD)
-                } else { (k.name, format!("{}{}", stats(w, a), bound(w, a)), k.blurb.into(), if shown_in_hand { PALE } else { TEXT }) });
+                    (k.name, format!("{location} · Tier {}    {}", m.tier(), m.parts(a)), m.details(a), GOLD)
+                } else { (k.name, format!("{location} · {}{}", stats(w, a), bound(w, a)), k.blurb.into(), if shown_in_hand { PALE } else { TEXT }) });
             }
         }
         arms.top(3.);
@@ -479,8 +485,7 @@ impl Ui {
                 let row = b.w >= 146.;
                 let bw = if row { (b.w - 8.) / 3. } else { (b.w - 4.) / 2. }.floor();
                 let over = if row { r(b.x + (bw + 4.) * 2., b.y, bw, bh) } else { let u = mid.foot(bh + 3.); r(u.x, u.y, u.w, bh) };
-                let verb = match info.family { Family::Potion => "Drink", Family::Scroll => "Read", Family::Bomb => "Light", Family::Throw => "Cast", _ => "Set down" };
-                if self.button(pen, DO, r(b.x, b.y, bw, bh), verb, true) { acts.push(Action::UseItem(i)); acts.push(Action::Pause(false)); self.satchel.rest(); }
+                if self.button(pen, DO, r(b.x, b.y, bw, bh), "Equip", true) { acts.push(Action::ReadyItem(i)); acts.push(Action::Pause(false)); self.satchel.rest(); }
                 else if self.button(pen, DO + 1, r(b.x + bw + 4., b.y, bw, bh), "Move", true) { self.satchel.moving = Some(i); self.satchel.pick = None; self.nav.focus = i as Id; }
                 else if self.button(pen, DO + 2, over, if w.goes_in() { "Put in" } else if w.lays_it() { "Lay down" } else { "Throw" }, true) { acts.push(Action::Toss(i)); acts.push(Action::Pause(false)); self.satchel.rest(); }
                 else if p.wears_satchel() && mid.h >= bh + 6. {

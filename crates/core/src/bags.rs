@@ -62,7 +62,8 @@ impl Player {
     /// Bring this weapon to the front of the rack so it is the one the strap takes.
     pub fn strap(&mut self, weapon: crate::Weapon) -> bool {
         let Some(mount) = weapon.sling() else { return false };
-        if self.arm_assigned(weapon) || mount == 1 && !self.wears_satchel() { return false; }
+        if self.arm_assigned(weapon) || mount == 1 && !self.wears_satchel()
+            || self.slung_arms()[mount].is_some_and(|on| on != weapon) { return false; }
         let Some(at) = self.weapons.iter().position(|&w| w == weapon) else { return false };
         self.weapons.remove(at);
         self.weapons.insert(0, weapon);
@@ -91,8 +92,8 @@ impl crate::Weapon {
         use crate::Weapon::*;
         match self {
             Sword | Axe | Pistol | Knife | Flail => Some(0),
-            Blunderbuss | Maul | Greatsword | Pick | Bow | Bailiff | Surveyor | Ram | Caster | Crossbow => Some(1),
-            Spear | Staff | Bill | Found => None,
+            Blunderbuss | Pick | Bow | Bailiff | Crossbow => Some(1),
+            Spear | Staff | Bill | Found | Maul | Greatsword | Surveyor | Ram | Caster => None,
         }
     }
 }

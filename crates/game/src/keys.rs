@@ -26,8 +26,8 @@ pub fn digit(k: KeyCode) -> Option<u8> {
 
 fn default_for(b: Bind) -> u16 {
     code(match b {
-        Bind::Up => KeyW, Bind::Down => KeyS, Bind::Left => KeyA, Bind::Right => KeyD, Bind::Sprint => ShiftLeft, Bind::Use => KeyE, Bind::Attack => KeyR, Bind::Kick => KeyK,
-        Bind::Lamp => KeyL, Bind::Bar => KeyB, Bind::Mark => KeyH, Bind::DropKey => KeyX, Bind::Inventory => KeyI, Bind::Slot1 => Digit1, Bind::Slot2 => Digit2, Bind::Slot3 => Digit3, Bind::Slot4 => Digit4, Bind::NextWeapon => KeyT, Bind::Power => KeyC, Bind::Heavy => KeyV, Bind::Quick => KeyZ, Bind::Offhand => KeyQ, Bind::Throw => KeyG, Bind::Jump => Space, Bind::Low => ControlLeft, Bind::Guard => KeyU,
+        Bind::Up => KeyW, Bind::Down => KeyS, Bind::Left => KeyA, Bind::Right => KeyD, Bind::Sprint => ShiftLeft, Bind::Use => KeyE, Bind::Attack => KeyR, Bind::Kick => KeyF,
+        Bind::Lamp => KeyL, Bind::Bar => KeyB, Bind::Mark => KeyH, Bind::DropKey => KeyX, Bind::Inventory => KeyI, Bind::Slot1 => Digit1, Bind::Slot2 => Digit2, Bind::Slot3 => Digit3, Bind::Slot4 => Digit4, Bind::NextWeapon => KeyT, Bind::Power => KeyC, Bind::Heavy => KeyV, Bind::Quick => KeyZ, Bind::Offhand => KeyQ, Bind::Throw => KeyG, Bind::Jump => Space, Bind::Low => ControlLeft, Bind::Guard => KeyU, Bind::ThrowItem => KeyY,
     }).unwrap_or(0)
 }
 /// A bind nobody has set (0) takes its default; or, if that key does something else by now, one that does nothing.
@@ -42,16 +42,16 @@ pub fn fill(keys: &mut [u16; Bind::ALL.len()]) {
         if keys[i] != 0 && keys[i] as usize <= KEYS.len() { continue; }
         let own = default_for(Bind::ALL[i]);
         let reserved = |k| Bind::ALL.iter().any(|b| default_for(*b) == k);
-        keys[i] = if !keys.contains(&own) { own } else { (1..=KEYS.len() as u16).find(|k| !keys.contains(k) && !reserved(*k) && (Bind::ALL[i] != Bind::Kick || code(KeyF) != Some(*k))).unwrap_or(own) };
+        keys[i] = if !keys.contains(&own) { own } else { (1..=KEYS.len() as u16).find(|k| !keys.contains(k) && !reserved(*k)).unwrap_or(own) };
     }
 }
 
 /// Retire the old defaults together so that hand and movement keys can trade places.
 pub fn moved(keys: &mut [u16; Bind::ALL.len()], version: u8) {
-    if version >= 4 { return; }
+    if version >= 5 { return; }
     let is = |keys: &[u16], b: Bind, k| code(k) == Some(keys[b as usize]);
-    if is(keys, Bind::Kick, KeyF) { keys[Bind::Kick as usize] = 0; }
-    if version == 3 { return; }
+    if is(keys, Bind::Kick, KeyK) { keys[Bind::Kick as usize] = 0; }
+    if version >= 3 { return; }
     let old_kick = version == 0 && is(keys, Bind::Kick, KeyQ);
     let old_lamp = old_kick && is(keys, Bind::Lamp, KeyF);
     for (bind, old) in [(Bind::Attack, KeyT), (Bind::NextWeapon, KeyR),
@@ -93,7 +93,7 @@ mod tests {
         keys[Bind::Mark as usize] = c(KeyY);
         super::moved(&mut keys, 2);
         super::fill(&mut keys);
-        for (bind, key) in [(Bind::Attack, KeyR), (Bind::NextWeapon, KeyT), (Bind::Kick, KeyK),
+        for (bind, key) in [(Bind::Attack, KeyR), (Bind::NextWeapon, KeyT), (Bind::Kick, KeyF),
             (Bind::Lamp, KeyL), (Bind::Offhand, KeyQ), (Bind::Low, ControlLeft), (Bind::Mark, KeyY)] {
             assert_eq!(keys[bind as usize], c(key), "{bind:?}");
         }
@@ -102,19 +102,19 @@ mod tests {
         original[Bind::Lamp as usize] = c(KeyJ);
         super::moved(&mut original, 0);
         super::fill(&mut original);
-        assert_eq!((original[Bind::Kick as usize], original[Bind::Lamp as usize]), (c(KeyK), c(KeyJ)));
+        assert_eq!((original[Bind::Kick as usize], original[Bind::Lamp as usize]), (c(KeyF), c(KeyJ)));
         keys[Bind::Kick as usize] = c(KeyF);
         super::moved(&mut keys, 3);
         super::fill(&mut keys);
-        assert_eq!(keys[Bind::Kick as usize], c(KeyK));
+        assert_eq!(keys[Bind::Kick as usize], c(KeyF));
         assert_eq!(keys[Bind::Offhand as usize], c(KeyQ));
 
-        keys[Bind::Bar as usize] = c(KeyK);
-        keys[Bind::Kick as usize] = c(KeyF);
-        super::moved(&mut keys, 3);
+        keys[Bind::Bar as usize] = c(KeyF);
+        keys[Bind::Kick as usize] = c(KeyK);
+        super::moved(&mut keys, 4);
         super::fill(&mut keys);
-        assert_eq!(keys[Bind::Bar as usize], c(KeyK));
-        assert!(![c(KeyF), c(KeyK)].contains(&keys[Bind::Kick as usize]));
+        assert_eq!(keys[Bind::Bar as usize], c(KeyF));
+        assert_ne!(keys[Bind::Kick as usize], c(KeyF));
 
         keys[Bind::Kick as usize] = c(KeyY);
         super::moved(&mut keys, 3);

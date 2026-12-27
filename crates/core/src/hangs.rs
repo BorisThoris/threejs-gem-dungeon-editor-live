@@ -31,6 +31,10 @@ impl World {
     fn chained(&self, i: usize) -> bool { self.floor.things.iter().any(|t| !t.gone && t.n == i as i32 + 2 && matches!(t.kind, ThingKind::Line | ThingKind::Lever | ThingKind::Snare)) }
     /// Off its wall and into the hand.
     pub(crate) fn takes_down(&mut self, i: usize) {
+        let hand = match self.pickup_hand(crate::Weapon::Found) {
+            Ok(hand) => hand,
+            Err(why) => return self.say(why),
+        };
         if self.floor.things[i].kind == ThingKind::Wallbow { self.bow_spills(i); }
         let Some((figure, _)) = crate::props::stance(&self.floor.things[i]) else { return };
         let body = self.unprop(i).body;
@@ -39,7 +43,7 @@ impl World {
         self.unchains(i);
         self.sim.dirty = true;
         self.noise(x, y, noise::HIT, true);
-        match Piece::of(figure, body) { Some(piece) => self.into_hand(piece, Default::default(), None), None => self.too_little() }
+        match Piece::of(figure, body) { Some(piece) => self.into_hand(hand, piece, Default::default(), None), None => self.too_little() }
     }
     /// The wall that is looked at from near by, if it will bear what is in the hand. A weight goes beside a bow that has none.
     pub(crate) fn hang_spot(&self) -> Option<Spot> {

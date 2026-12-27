@@ -84,7 +84,7 @@ impl World {
     }
 
     /// How something made to `f` would leave the hand now.
-    fn sends(&self, f: Figure, force: u8) -> Sent {
+    pub(crate) fn sends(&self, f: Figure, force: u8) -> Sent {
         let (x, y, face) = (self.player.x, self.player.y, self.player.face);
         let (s, c) = face.sine_cosine();
         if f == Figure::ThrowingStar && force > 0 {
@@ -193,7 +193,7 @@ fn reach(f: Figure) -> f32 {
     plan(f).slots.iter().map(|s| parts[s.part as usize].put(s.at).len()).fold(0., Alike::larger) + plan(f).grain * 0.5
 }
 /// How something leaves a hand: from where, how high over the ground, how fast and turning how.
-struct Sent { at: (f32, f32), h: f32, v: V, spin: V, laid: bool }
+pub(crate) struct Sent { pub at: (f32, f32), pub h: f32, pub v: V, pub spin: V, laid: bool }
 
 #[cfg(test)]
 mod tests {

@@ -35,7 +35,7 @@ pub struct Ui {
     /// 1 just after the dark between floors, easing to 0.
     pub(crate) black: f32,
     /// The place on the belt whose button is held: letting go of it throws what hangs there.
-    pub raised: Option<usize>, pub throw_force: u8,
+    pub raised: Option<usize>, pub throw_force: u8, pub ready: Option<(usize, Item)>,
     pub(crate) hud: Hud, pub(crate) matter: Matter, pub(crate) hints: Hints, pub(crate) marks: Marks,
     pub(crate) knowhow: crate::knowhow::Knowhow, pub(crate) codex: crate::handbook::Codex,
     pub(crate) chart: Chart, pub(crate) choose: Choose, pub(crate) satchel: Satchel, pub(crate) touch: Overlay,
@@ -81,7 +81,7 @@ impl Ui {
             ground: Default::default(), pack_exit: 0., locker_taking: false, art, practice: false, nav: Nav::default(), base: Screen::Title, stack: vec![], direct: None, t: 0., scroll: 0., scroll_to: 0., toasts: vec![], black: 0.,
             hud: Hud::default(), matter: Matter::default(), hints: Hints::default(), marks: Marks::default(),
             knowhow: Default::default(), codex: Default::default(),
-            chart: Chart::default(), choose: Choose::default(), satchel: Satchel::default(), touch: Overlay::default(), raised: None, throw_force: 0,
+            chart: Chart::default(), choose: Choose::default(), satchel: Satchel::default(), touch: Overlay::default(), raised: None, throw_force: 0, ready: None,
             selected: 0, choices: Default::default(), forge: Default::default(), power: Default::default(),
             project_mark: None,
             listen: None, swapped: String::new(), kept: String::new(), taken: false, before: Records::default(), two: None, later: false, today: Default::default(), boards: false, guests: vec![], friends: Default::default(), pad: Default::default(), sure: false, drag: None, chosen: None, calm: false, finger: 40., drawn: (0, 0), #[cfg(any(test, feature = "diagnostics"))] log: Default::default(),
@@ -149,8 +149,12 @@ impl Ui {
             else { self.ground.age += ctx.dt; }
         }
         out.pack = self.ground.bag.map(|i| (i, if self.calm { 1. } else { ease(self.ground.age / 0.43) }));
-        out.casting = ctx.world.filter(|_| base == Screen::Hud && out.pack.is_none() && self.throw_force > 0)
-            .and_then(|w| Some((w.player.at(w.throw_slot(self.raised?))?, self.throw_force)));
+        out.casting = ctx.world.filter(|_| base == Screen::Hud && out.pack.is_none())
+            .and_then(|w| {
+                if self.throw_force > 0 { return Some((w.player.at(self.raised?)?, self.throw_force)); }
+                let (slot, item) = self.ready?;
+                (w.player.at(slot) == Some(item)).then_some((item, 0))
+            });
         if base != self.base {
             // The satchel opens from the strip; the game's own turns come from the middle.
             if self.base == Screen::Hud { self.chosen = match self.direct { Some(Screen::Satchel) if base == Screen::Pause => Some(crate::strip::belt(ctx)[1].mid()), _ => None }; }

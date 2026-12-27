@@ -269,19 +269,14 @@ impl Gear {
 }
 
 impl World {
-    pub(crate) fn spare_arm(&self, w: Weapon) -> Option<Weapon> {
-        let grounded = self.arm_on_floor();
-        self.player.weapons.iter().copied().find(|&a| a != w && Some(a) != grounded)
-    }
-
     /// The condition and forge work belong to the weapon, whether on the floor or in a locker.
     pub(crate) fn pack_arm(&mut self, w: Weapon) -> Option<(Wear, Fitting)> {
         if w == Weapon::Found || !self.player.weapons.contains(&w) || self.arm_on_floor() == Some(w)
             || w == Weapon::Staff && self.planted_staff().is_some() { return None; }
-        let next = self.spare_arm(w)?;
+        let active = self.player.weapon_in(self.player.weapon_hand()) == Some(w);
         self.clear_other_weapon(w);
         self.player.weapons.retain(|a| *a != w);
-        if self.player.weapon == w { self.draws(next); }
+        if active { self.empty_weapon_hand(); }
         let p = &mut self.player;
         let k = w as usize;
         let g = &mut p.gear;
@@ -306,15 +301,14 @@ impl World {
         true
     }
 
-    /// Named long arms can be put on the floor from either hand. A planted staff has its own recovery action.
     pub fn can_lay_arm(&self, w: Weapon) -> bool {
-        self.phase == Phase::Play && self.player.stands() && !matches!(self.player.act, crate::Act::Attack | crate::Act::Kick | crate::Act::Dead)
-            && w != Weapon::Found && w.sling() != Some(0) && self.arm_on_floor() != Some(w) && self.spare_arm(w).is_some()
-            && self.player.arm_assigned(w) && !(w == Weapon::Staff && self.planted_staff().is_some())
+        self.can_move_weapon() && self.player.weapons.contains(&w) && self.arm_on_floor() != Some(w)
+            && !(w == Weapon::Staff && self.planted_staff().is_some())
     }
 
     pub fn lay_arm(&mut self, w: Weapon) -> bool {
         if !self.can_lay_arm(w) { return false; }
+        if w == Weapon::Found { return self.lays_found(None); }
         let hand = crate::wield::Hand::ALL.into_iter().find(|&hand| self.player.weapon_in(hand) == Some(w));
         let f = w.figure();
         let k = w as usize;
@@ -336,7 +330,7 @@ impl World {
 
     pub fn can_lay_hand_weapon(&self) -> bool {
         let w = self.player.weapon;
-        w == Weapon::Found || w.sling().is_none() && self.player.visible_weapon_in(self.player.weapon_hand()) == Some(w)
+        w.sling().is_none() && self.player.visible_weapon_in(self.player.weapon_hand()) == Some(w)
             && self.can_lay_arm(w)
     }
 
@@ -344,6 +338,77 @@ impl World {
         if !self.can_lay_hand_weapon() { return false; }
         let w = self.player.weapon;
         if w == Weapon::Found { self.lays_found(None) } else { self.lay_arm(w) }
+    }
+
+    pub(crate) fn can_move_weapon(&self) -> bool {
+        let p = &self.player;
+        self.phase == Phase::Play && p.stands() && p.using.is_none() && !p.arms.wedged && p.arms.load == 0.
+            && !matches!(p.act, crate::Act::Attack | crate::Act::Kick | crate::Act::Hurt | crate::Act::Dead)
+    }
+
+    pub fn throwable_weapon(&self) -> Option<Weapon> {
+        let p = &self.player;
+        let hand = p.weapon_hand();
+        self.can_move_weapon().then(|| p.visible_weapon_in(hand).or_else(|| p.visible_weapon_in(hand.other()))).flatten()
+    }
+
+    /// The weapon in the striking hand leaves as the body that was held, with all its work on it.
+    pub fn throw_held_arm(&mut self) -> String {
+        if !self.can_move_weapon() { return "Finish what your hands are doing first.".into(); }
+        let Some(w) = self.throwable_weapon() else { return "There is no weapon in hand.".into(); };
+        let p = &self.player;
+        let name = p.loot.get(w).map_or_else(|| p.gear.info(w).name.into(), |m| m.name(w));
+        let (piece, wear) = if w == Weapon::Found {
+            let Some(found) = self.remove_found() else { return "There is no weapon in hand.".into(); };
+            found
+        } else {
+            let k = w as usize;
+            let f = w.figure();
+            let Some(piece) = Piece::of(f, arm_body(f, p.gear.blades[k], p.loot.get(w))) else {
+                return "Too little of the weapon remains to throw.".into();
+            };
+            let Some((mut wear, fitting)) = self.pack_arm(w) else {
+                return "Free the weapon before throwing it.".into();
+            };
+            wear.arm = Some((w, fitting));
+            (piece, wear)
+        };
+        let sent = self.sends(piece.figure, 2);
+        let (s, c) = self.player.face.sine_cosine();
+        let turn = R(V(0., 0., 1.), V(s, -c, 0.), V(c, s, 0.));
+        let parts = lying(piece.figure, piece.grip, turn);
+        let (x, y) = sent.at;
+        self.throws_piece(piece.figure, piece.body, parts, V(x, y, sent.h), (sent.v.0, sent.v.1), Some(Wear { laid: true, ..wear }));
+        if let Some(l) = self.lost.last_mut() { (l.v, l.spin) = (sent.v, sent.spin); }
+        self.emit(Ev::Thrown, self.player.x, self.player.y, 0.);
+        self.say(format!("Threw {name}."));
+        String::new()
+    }
+
+    pub(crate) fn claim_arm(&mut self, w: Weapon, wear: Wear, fitting: Fitting, from: crate::wield::DrawFrom) -> Result<crate::wield::Hand, String> {
+        let hand = self.pickup_hand(w)?;
+        if !self.unpack_arm(w, wear, fitting) { return Err("That weapon cannot be equipped.".into()); }
+        self.make_weapon_room(hand, w);
+        let said = self.equip_from(hand, w, Some(from));
+        if !said.is_empty() {
+            self.pack_arm(w);
+            return Err(said);
+        }
+        self.select_weapon_hand(hand);
+        Ok(hand)
+    }
+
+    fn picked_named_arm(&mut self, w: Weapon, wear: Wear, fitting: Fitting, k: usize) {
+        let hand = match self.claim_arm(w, wear, fitting, crate::wield::DrawFrom::Floor) {
+            Ok(hand) => hand,
+            Err(why) => return self.say(why),
+        };
+        let lost = self.lost.swap_remove(k);
+        if let Some(grip) = floor_grip(lost.figure, &lost.parts, self.floor.ground_at(lost.at.0, lost.at.1)) {
+            self.events.push(crate::wield::FloorPickup { seat: self.seated(), hand, weapon: w, grip }.event());
+        } else {
+            self.emit(Ev::WeaponGet, lost.at.0, lost.at.1, w as usize as f32);
+        }
     }
 
     /// Whether something on the floor would do for a weapon: it lies there by itself, cool enough to hold.
@@ -368,21 +433,32 @@ impl World {
             (d <= USE_REACH && off <= 1.1).then_some((!look, l, look, d + off * 1.4 - 0.3))
         }).min_by(|a, b| (a.0).cmp(&b.0).then(a.3.against(&b.3)).then(a.1.id.cmp(&b.1.id)))?;
         if let Some((w, _)) = l.placed_arm() {
-            let ok = !self.player.weapons.contains(&w);
+            let why = self.pickup_hand(w).err();
+            let ok = why.is_none();
             let name = l.wear.as_ref().and_then(|wear| wear.made).map_or_else(|| w.info().name.into(), |m| m.name(w));
-            let text = if ok { format!("Take up {name}") } else { format!("You already carry a {}.", small(w.info().name)) };
+            let text = why.unwrap_or_else(|| format!("Take up {name}"));
             return Some((d, look, l.id, Prompt { text, x: l.at.0, y: l.at.1, ok }));
         }
         if let Some(m) = l.find() {
-            let ok = self.player.loot.count() < crate::tuning::loot::POCKETS;
-            let name = m.name(m.weapon());
-            let text = if ok { format!("Take {name} · Tier {} · Q{}", m.tier(), m.quality()) } else { format!("Make room in Finds for {name}.") };
+            let w = m.weapon();
+            let name = m.name(w);
+            let compare = w.sling().is_some() && self.player.weapons.contains(&w);
+            let why = if compare { (self.player.loot.count() >= crate::tuning::loot::POCKETS).then(|| format!("Make room in Finds for {name}.")) }
+                else { self.pickup_hand(w).err() };
+            let ok = why.is_none();
+            let verb = if compare { "Collect parts from" } else { "Take" };
+            let text = why.unwrap_or_else(|| format!("{verb} {name} · Tier {} · Q{}", m.tier(), m.quality()));
             return Some((d, look, l.id, Prompt { text, x: l.at.0, y: l.at.1, ok }));
         }
         if l.figure == Figure::Torch { let (text, ok) = self.torch_offer(); return Some((d, look, l.id, Prompt { text, x: l.at.0, y: l.at.1, ok })); }
         let p = Piece::of(l.figure, l.body.clone())?;
-        let text = match &self.player.gear.piece { Some(had) => format!("Take up {}, and leave {}", small(p.is.name), small(had.is.name)), None => format!("Take up {}", small(p.is.name)) };
-        Some((d, look, l.id, Prompt { text, x: l.at.0, y: l.at.1, ok: true }))
+        let why = self.pickup_hand(Weapon::Found).err();
+        let ok = why.is_none();
+        let text = why.unwrap_or_else(|| match &self.player.gear.piece {
+            Some(had) => format!("Take up {}, and leave {}", small(p.is.name), small(had.is.name)),
+            None => format!("Take up {}", small(p.is.name)),
+        });
+        Some((d, look, l.id, Prompt { text, x: l.at.0, y: l.at.1, ok }))
     }
     /// Into the hand it goes, and what was found before it takes its place on the floor.
     pub(crate) fn take_up(&mut self, id: u32) {
@@ -390,27 +466,21 @@ impl World {
         let l = &self.lost[k];
         if l.figure == Figure::Torch { return self.take_loose_torch(k); }
         if let Some((w, fitting)) = l.placed_arm() {
-            if l.body.hot != 0 { return; }
-            let wear = **l.wear.as_ref().unwrap();
-            if !self.unpack_arm(w, wear, fitting) { return; }
-            let lost = self.lost.swap_remove(k);
-            let hand = self.player.weapon_hand();
-            let equipped = self.equip_from(hand, w, Some(crate::wield::DrawFrom::Floor)).is_empty();
-            if equipped && let Some(grip) = floor_grip(lost.figure, &lost.parts, self.floor.ground_at(lost.at.0, lost.at.1)) {
-                let pickup = crate::wield::FloorPickup { seat: self.seated(), hand, weapon: w, grip };
-                self.events.push(pickup.event());
-            } else {
-                self.emit(Ev::WeaponGet, lost.at.0, lost.at.1, w as usize as f32);
-            }
+            if l.body.hot == 0 { self.picked_named_arm(w, **l.wear.as_ref().unwrap(), fitting, k); }
             return;
         }
         if let Some(m) = l.find() {
             let w = m.weapon();
+            if w.sling().is_none() || !self.player.weapons.contains(&w) {
+                if l.body.hot == 0 { self.picked_named_arm(w, **l.wear.as_ref().unwrap(), Fitting::default(), k); }
+                return;
+            }
             if !self.player.loot.add((w, m)) { return self.say("No space for another find."); }
             let at = self.lost.swap_remove(k).at;
             self.emit(Ev::WeaponGet, at.0, at.1, w as usize as f32);
             return self.say(format!("Packed {}. See Weapon finds in the satchel.", m.name(w)));
         }
+        let hand = match self.pickup_hand(Weapon::Found) { Ok(h) => h, Err(why) => return self.say(why) };
         let (figure, mut body, at, mut wear) = (l.figure, l.body.clone(), (l.at.0, l.at.1), l.wear.as_ref().map_or(Wear::default(), |w| **w));
         if wear.arm.is_some() {
             // A damaged body can still be scavenged for the parts that are left.
@@ -423,41 +493,53 @@ impl World {
         // It leaves the floor only for a hand.
         let Some(piece) = Piece::of(figure, body) else { return };
         self.lost.swap_remove(k);
-        self.into_hand(piece, wear, Some(at));
+        self.into_hand(hand, piece, wear, Some(at));
     }
     /// What was found before it is laid there, or before the player.
-    pub(crate) fn into_hand(&mut self, piece: Piece, wear: Wear, at: Option<(f32, f32)>) {
+    pub(crate) fn into_hand(&mut self, hand: crate::wield::Hand, piece: Piece, wear: Wear, at: Option<(f32, f32)>) {
         self.lays_found(at);
         let (x, y, n) = (self.player.x, self.player.y, piece.body.left);
         self.say(format!("{}. {}", piece.is.name, piece.is.blurb));
         self.player.gear.wear_on_found(wear);
-        if self.player.weapon != Weapon::Found { self.sim.had = self.player.weapon; }
+        self.sim.had = self.player.weapon_in(hand).unwrap_or(Weapon::Found);
+        self.make_weapon_room(hand, Weapon::Found);
         self.player.gear.piece = Some(piece);
         self.player.weapons.push(Weapon::Found);
         let from = if at.is_some() { crate::wield::DrawFrom::Floor } else { crate::wield::DrawFrom::Carried };
-        self.draws_from(Weapon::Found, from);
+        let said = self.equip_from(hand, Weapon::Found, Some(from));
+        debug_assert!(said.is_empty(), "{said}");
+        self.select_weapon_hand(hand);
         self.events.push(Event { kind: Ev::Rearm, x, y, h: 1., n: 1., cells: n as u64, mob: None });
         self.noise(x, y, crate::tuning::noise::HIT, true);
     }
-    /// It is out of the hand: what was in it before comes back to it.
+    /// It is out of the hand. A consumed or mounted tool can restore the arm it
+    /// temporarily displaced. A deliberate weapon throw or set-down frees the grip.
     pub(crate) fn unhands(&mut self) -> Option<(Piece, Wear)> {
+        let was = self.player.weapon_in(self.player.weapon_hand()) == Some(Weapon::Found);
+        let piece = self.remove_found()?;
+        if was && self.player.weapons.contains(&self.sim.had) && self.arm_on_floor() != Some(self.sim.had) {
+            let previous = self.sim.had;
+            if self.player.weapon_in(self.player.weapon_hand().other()) == Some(previous) {
+                self.select_weapon_hand(self.player.weapon_hand().other());
+            } else { self.draws(previous); }
+        }
+        Some(piece)
+    }
+
+    fn remove_found(&mut self) -> Option<(Piece, Wear)> {
         let piece = self.player.gear.piece.take()?;
         let wear = self.player.gear.wear_of_found();
         self.player.weapons.retain(|w| *w != Weapon::Found);
         self.clear_other_weapon(Weapon::Found);
         if self.player.weapon == Weapon::Found {
             self.player.blade_lit_until = self.player.blade_lit_until.smaller(self.time);
-            let grounded = self.arm_on_floor();
-            let carried = self.player.weapons.iter().rev().copied().filter(|w| Some(*w) != grounded);
-            let to = Some(self.sim.had).filter(|w| Some(*w) != grounded && w.info().balls == 0 && self.player.weapons.contains(w))
-                .or_else(|| carried.clone().find(|w| w.info().balls == 0)).or_else(|| carried.last()).unwrap_or_default();
-            self.draws(to);
+            self.empty_weapon_hand();
         }
         Some((piece, wear))
     }
     /// It is laid down as the body it is, there or before the player. Says whether there was one.
     pub(crate) fn lays_found(&mut self, at: Option<(f32, f32)>) -> bool {
-        let Some((p, wear)) = self.unhands() else { return false };
+        let Some((p, wear)) = self.remove_found() else { return false };
         let (x, y, a) = (self.player.x, self.player.y, self.player.face);
         let at = at.unwrap_or_else(|| self.within(x + a.cosine() * LAYS, y + a.sine() * LAYS));
         self.lays_piece(p, wear, at, LAYS_FROM);
@@ -489,8 +571,8 @@ impl World {
     }
     /// Whatever of it is beyond `cut` comes off and lies there, with that share of its notches.
     fn parts_at(&mut self, cut: f32, far: f32, share: f32) {
-        let was = self.player.weapon;
-        let Some((mut p, wear)) = self.unhands() else { return };
+        let hand = crate::wield::Hand::ALL.into_iter().find(|&hand| self.player.weapon_in(hand) == Some(Weapon::Found));
+        let Some((mut p, wear)) = self.remove_found() else { return };
         let slots = &plan(p.figure).slots;
         let mut off = Body::of(p.figure, false, 0);
         for i in 0..slots.len() { if p.at[i] >= cut && p.body.skin[i].held { let s = p.body.drop(&slots[i], i); off.put(plan(p.figure), i, s); } }
@@ -503,14 +585,14 @@ impl World {
         self.noise(to.0, to.1, crate::tuning::noise::HIT, true);
         let kept = Wear { blade: Blade::default(), ..wear };
         match Piece::of(p.figure, p.body.clone()) {
-            Some(left) => { self.player.gear.wear_on_found(kept); self.player.gear.piece = Some(left); self.player.weapons.push(Weapon::Found); if was == Weapon::Found { self.player.weapon = Weapon::Found; } }
+            Some(left) => { self.player.gear.wear_on_found(kept); self.player.gear.piece = Some(left); self.player.weapons.push(Weapon::Found); if let Some(hand) = hand { self.restore_weapon_in(hand, Weapon::Found); } }
             None => { self.falls(p.figure, p.body, &parts, V(x, y, 1.), None); self.too_little(); }
         }
     }
     pub(crate) fn too_little(&mut self) { self.say("What is left of it is not worth holding."); }
     pub(crate) fn audit_piece(&self) -> Result<(), String> {
         let (p, n) = (&self.player, self.player.weapons.iter().filter(|w| **w == Weapon::Found).count());
-        if n != p.gear.piece.is_some() as usize || !p.weapons.contains(&p.weapon) { return Err(format!("{:?} in hand, of {:?}, and a piece: {}", p.weapon, p.weapons, p.gear.piece.is_some())); }
+        if n != p.gear.piece.is_some() as usize || !p.weapon_selection_sane() { return Err(format!("{:?} in hand, of {:?}, and a piece: {}", p.weapon, p.weapons, p.gear.piece.is_some())); }
         let Some(k) = &p.gear.piece else { return Ok(()) };
         let held = k.body.skin.iter().filter(|s| s.held).count();
         if held != k.body.left as usize || held < if k.holds.is_some() { crate::tuning::glands::LEAST } else { LEAST } || !(0. ..4.).contains(&k.is.reach) || !(k.is.recovery > 0.) { return Err(format!("a piece of {held}, says {}: {:?}", k.body.left, k.is.name)); }
@@ -622,13 +704,120 @@ mod tests {
     use crate::{make::Make, tape::Between, wield::Hand};
 
     #[test]
+    fn throwing_a_held_weapon_preserves_the_body_until_it_is_taken_back() {
+        let mut w = World::lab(7);
+        w.mobs.clear();
+        w.lab_stand(8.5, 6.5);
+        let arm = Weapon::Greatsword;
+        let k = arm as usize;
+        let made = Make::roll(230, 3, arm);
+        w.player.weapons = vec![Weapon::Sword, arm];
+        assert!(w.equip(arm).is_empty());
+        crate::loot::Loot::put(&mut w.player.loot, arm, made);
+        w.player.gear.dull[k] = 0.25;
+        let belt = w.player.items.clone();
+        let press = Input { aim: Some(0.), throw_arm: true, ..Default::default() };
+        let saved = crate::tape::Given::from(&press);
+        assert!(saved.input().throw_arm);
+        w.step(&saved.input());
+        assert_eq!(w.player.items, belt);
+        assert!(!w.player.weapons.contains(&arm));
+        let lost = w.lost.iter().find(|l| l.placed_arm().is_some_and(|(a, _)| a == arm)).expect("the weapon left the hand");
+        assert!(lost.v.0 > 0. && lost.at.0 > 8.5);
+        let id = lost.id;
+        let mut w = World::save_unpack(&w.save_pack()).0.expect("the airborne blade survives a save");
+        assert!(w.lost.iter().any(|l| l.id == id && l.placed_arm().is_some()));
+        for _ in 0..180 {
+            if w.lost.iter().any(|l| l.id == id && l.rests) { break; }
+            w.step(&Input::default());
+        }
+        let landed = w.lost.iter().find(|l| l.id == id && l.rests).expect("the thrown weapon lands");
+        let (x, y) = (landed.at.0, landed.at.1);
+        w.lab_stand(x, y);
+        let take = Input { aim: Some(0.), pitch: -1.32, use_: true, ..Default::default() };
+        w.step(&take);
+        assert!(!w.lost.iter().any(|l| l.id == id), "{:?}", w.prompt);
+        assert_eq!((w.player.weapon, w.player.loot.get(arm), w.player.gear.dull[k]), (arm, Some(made), 0.25));
+        w.audit().unwrap();
+    }
+
+    #[test]
+    fn bulky_finds_need_a_hand_and_can_be_recovered_after_throwing() {
+        let mut w = World::lab(7);
+        w.mobs.clear();
+        w.sim.lab = false;
+        w.player.weapons = vec![Weapon::Sword, Weapon::Pistol];
+        w.lab_stand(8.5, 6.5);
+        let greatsword = Make::roll(230, 3, Weapon::Greatsword);
+        let spear = Make::roll(231, 3, Weapon::Spear);
+        let (x, y) = (w.player.x, w.player.y);
+        w.drop_make(greatsword, x, y);
+        let blade = w.lost.last().unwrap().id;
+        w.take_up(blade);
+        assert!(w.player.arm_assigned(Weapon::Greatsword));
+        assert_eq!(w.player.loot.get(Weapon::Greatsword), Some(greatsword));
+        let hand = Hand::ALL.into_iter().find(|&hand| w.player.weapon_in(hand) == Some(Weapon::Greatsword)).unwrap();
+        assert!(!w.stow_arm(Weapon::Greatsword));
+        assert!(!w.equip_in(hand, Weapon::Pistol).is_empty());
+        w.drop_make(spear, x, y);
+        let other = w.lost.last().unwrap().id;
+        w.take_up(other);
+        assert!(!w.player.weapons.contains(&Weapon::Spear));
+        assert!(w.lost.iter().any(|l| l.id == other && l.find() == Some(spear)));
+        assert!(w.lay_arm(Weapon::Greatsword));
+        w.take_up(other);
+        assert!(w.player.arm_assigned(Weapon::Spear));
+        assert!(w.player.loot.offer.is_none());
+        assert_eq!(w.player.loot.get(Weapon::Spear), Some(spear));
+    }
+
+    #[test]
+    fn switching_between_two_held_weapons_selects_the_other_without_swapping_hands() {
+        let mut w = World::lab(7);
+        w.mobs.clear();
+        w.sim.lab = false;
+        w.player.weapons = vec![Weapon::Sword, Weapon::Pistol];
+        assert!(w.equip_in(Hand::Left, Weapon::Pistol).is_empty());
+        w.step(&Input { next: true, ..Default::default() });
+        assert_eq!(w.player.weapon_hand(), Hand::Left);
+        assert_eq!(w.player.weapon_in(Hand::Right), Some(Weapon::Sword));
+        assert_eq!(w.player.weapon_in(Hand::Left), Some(Weapon::Pistol));
+        w.step(&Input { throw_arm: true, ..Default::default() });
+        assert_eq!(w.player.weapon_in(Hand::Right), Some(Weapon::Sword));
+        assert_eq!(w.player.weapon_in(Hand::Left), None);
+        assert_eq!(w.lost.last().unwrap().placed_arm().map(|(weapon, _)| weapon), Some(Weapon::Pistol));
+    }
+
+    #[test]
+    fn an_empty_hand_stays_empty_even_with_a_weapon_on_the_strap() {
+        let mut w = World::lab(7);
+        w.mobs.clear();
+        w.player.weapons = vec![Weapon::Sword, Weapon::Bow];
+        assert_eq!(w.player.weapon, Weapon::Sword);
+        assert!(w.stow_arm(Weapon::Sword));
+        assert_eq!(w.player.slung_arms(), [Some(Weapon::Sword), Some(Weapon::Bow)]);
+        assert!(w.player.weapon_in(Hand::Right).is_none());
+        let mut w = World::save_unpack(&w.save_pack()).0.expect("the empty hand survives a save");
+        w.step(&Input { attack: true, ..Default::default() });
+        assert_ne!(w.player.act, crate::Act::Attack);
+        assert!(w.equip(Weapon::Sword).is_empty());
+        w.step(&Input { throw_arm: true, aim: Some(0.), ..Default::default() });
+        assert_eq!(w.player.slung_arms(), [None, Some(Weapon::Bow)]);
+        assert!(w.player.weapon_in(Hand::Right).is_none());
+        assert!(w.equip(Weapon::Bow).is_empty());
+        w.step(&Input { throw_arm: true, aim: Some(0.), ..Default::default() });
+        assert!(w.player.weapons.is_empty());
+        assert!(World::save_unpack(&w.save_pack()).0.unwrap().player.weapon_in(Hand::Right).is_none());
+    }
+
+    #[test]
     fn a_laid_weapon_keeps_its_work_through_a_save_and_is_taken_once() {
         let mut w = World::lab(7);
         w.mobs.clear();
         let arm = Weapon::Greatsword;
         let k = arm as usize;
         let made = Make::roll(230, 3, arm);
-        if !w.player.weapons.contains(&arm) { w.player.weapons.push(arm); }
+        w.player.weapons = vec![Weapon::Sword, Weapon::Pistol, arm];
         crate::loot::Loot::put(&mut w.player.loot, arm, made);
         w.player.gear.dull[k] = 0.25;
         w.player.gear.fittings[k] = Fitting::Slid;

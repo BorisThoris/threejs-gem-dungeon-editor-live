@@ -15,7 +15,7 @@ pub fn step(w: &World) -> Result<(), String> {
     if !w.floor.tile(p.x, p.y).open() { return Err(format!("the player is inside a wall at {},{}", p.x, p.y)); }
     if p.gems < 0 || p.lives < 0 || p.oil < 0. || p.items.len() > p.slots { return Err(format!("the player has {} gems, {} lives, {} oil and {} things in {} places", p.gems, p.lives, p.oil, p.items.len(), p.slots)); }
     if p.lives > p.max_lives || p.keys < 0 || p.kits < 0 || !(0..=CHARGES_MAX).contains(&p.charges) || p.oil > OIL_MAX { return Err(format!("the player has {} of {} lives, {} keys, {} planks, {} charges and {} oil", p.lives, p.max_lives, p.keys, p.kits, p.charges, p.oil)); }
-    if !p.weapons.contains(&p.weapon) { return Err(format!("{:?} in hand and not carried", p.weapon)); }
+    if !p.weapon_selection_sane() { return Err(format!("{:?} in hand and not carried", p.weapon)); }
     if p.lives == 0 && w.phase != Phase::Lost { return Err("dead, and the run goes on".into()); }
     if !(0. ..=ALARM_MAX).contains(&w.alarm) { return Err(format!("an alarm of {}", w.alarm)); }
     if let Some(m) = w.mobs.iter().find(|m| ![m.x, m.y, m.px, m.py, m.h, m.face, m.t, m.tx, m.ty, m.timer, m.v, m.fed].iter().all(|v| v.is_finite()) || m.hp > m.max_hp) { return Err(format!("{:?} {} at {},{} up {} facing {} for {} to {},{}, {:?}, with {} of {}", m.kind, m.id, m.x, m.y, m.h, m.face, m.timer, m.tx, m.ty, m.mode, m.hp, m.max_hp)); }

@@ -69,6 +69,8 @@ pub struct Game {
     day: Option<u32>, /// The step of drawing that was found for this device, and the patience with it.
     step: Option<(u32, usize, f32)>, /// Whether the run that is saved goes on below ground.
     below: bool,
+    primary_down: bool,
+    item_press: bool,
     /// The run set aside for a visit to the practice yard.
     pub(crate) waiting: Option<Box<Game>>,
 }
@@ -114,7 +116,7 @@ impl Game {
             #[cfg(not(target_arch = "wasm32"))]
             trace: None,
             home, store, saved, time: 0., owed: 0., held: 0., pending: Input::default(), over: false, due: false, since: 0., no_room: false, writes: None, exact: false, hub: false, breaks: false, signs: 0, begins: None, dives: 0, taken: 0, lab: false, tools: Tools::default(),
-            waiting: None, taping: false, tape: None, day: None, ears: None, spoken: 0, yard_voice: Default::default(), step, below, others: vec![],
+            waiting: None, taping: false, tape: None, day: None, ears: None, spoken: 0, yard_voice: Default::default(), step, below, primary_down: false, item_press: false, others: vec![],
         }
     }
 
@@ -169,6 +171,8 @@ impl Game {
     /// Shows a world that somebody else moves: its time stands still here, and whatever is in its `events` is seen and heard.
     pub fn watch(&mut self, w: World) { self.enter(w); self.tools.still = true; }
     fn enter(&mut self, mut w: World) {
+        self.ui.ready = None;
+        self.item_press = false;
         // What was being written is still that of the run that is left.
         if let Some(l) = self.writes.take() { self.written(l.ends()); }
         // The same floor again is not the one that has been drawn on.
@@ -315,20 +319,18 @@ impl Game {
             self.ui.inspect_pack(i);
             frame_hands.input.use_ = false;
         }
-        if hands.input.toss && hands.input.toss_force == 0 && hands.input.slot > 0 && !self.paused && let Some((seat, place, item)) = self.world.as_ref().and_then(|w| {
-            let from = (hands.input.slot - 1) as usize;
+        if hands.input.toss && hands.input.toss_force == 0 && !self.paused && let Some((seat, place, item)) = self.world.as_ref().and_then(|w| {
+            let from = hands.press.belt_select?;
             Some((w.share_target()?, from, w.player.at(from)?))
         }) {
             self.act(Action::Share(gem_core::share::Share::Offer(seat, place, item)));
-            (frame_hands.input.slot, frame_hands.input.toss) = (0, false);
+            (frame_hands.input.slot, frame_hands.input.toss, frame_hands.press.belt_select) = (0, false, None);
         }
-        if frame_hands.input.toss_force > 0 && frame_hands.input.slot > 0 && let Some(w) = &self.world {
-            frame_hands.input.slot = (w.throw_slot(frame_hands.input.slot as usize - 1) + 1) as u8;
-        }
+        self.item_in_hand(&mut frame_hands);
         let hands = &frame_hands;
         let packing = self.ui.packing();
         let outfits = !packing && !self.paused && self.world.as_ref().is_some_and(|w| w.depth == 0 && w.outfitter()
-            && (hands.input.use_ && w.looking_at_outfitter() || hands.input.bag || hands.press.inventory));
+            && hands.input.use_ && w.looking_at_outfitter());
         if outfits {
             if let Some(m) = self.world.as_ref().and_then(|w| w.mobs.iter().find(|m| m.kind == gem_core::map::MobKind::Outfitter)) {
                 self.events.push(gem_core::folk::voice::reply(m, gem_core::folk::OUTFITTER.hello, self.world.as_ref().unwrap().seated()));
@@ -384,6 +386,51 @@ impl Game {
         #[cfg(not(target_arch = "wasm32"))]
         if let Some(t) = &mut self.trace { t.game(self.held, self.owed, self.alpha, self.events.len()); }
         if let Some(t) = since { self.tools.work += (t.elapsed().as_secs_f32() * 1000. - self.tools.work) * 0.05; }
+    }
+
+    fn ready_item(&mut self, slot: usize) {
+        let item = self.world.as_ref().and_then(|w| (w.phase == Phase::Play && w.player.using.is_none())
+            .then(|| w.player.at(slot)).flatten());
+        let Some(item) = item else { self.ui.say("That slot is empty or your hands are busy."); return };
+        let ready = Some((slot, item));
+        self.ui.ready = if self.ui.ready == ready { None } else { ready };
+    }
+
+    fn item_in_hand(&mut self, hands: &mut Hands) {
+        let input = &mut hands.input;
+        let attack = input.attack;
+        let pressed = attack && !self.primary_down;
+        self.primary_down = attack;
+        if !attack { self.item_press = false; }
+        if !self.playing() { return; }
+        if self.ui.ready.is_some_and(|(slot, item)| self.world.as_ref().is_none_or(|w| w.phase != Phase::Play || w.player.at(slot) != Some(item))) {
+            self.ui.ready = None;
+        }
+        let selecting = hands.press.belt_select.take();
+        if let Some(slot) = selecting {
+            self.ready_item(slot);
+            input.slot = 0;
+            input.toss = false;
+            self.item_press |= attack;
+        }
+        if self.ui.ready.is_some() && (input.kick || input.offhand || input.combat && !attack || input.throw_arm
+            || input.next || input.prev || input.bag || hands.press.pause || hands.press.inventory)
+        {
+            self.ui.ready = None;
+        }
+        if input.toss && input.slot > 0 && input.toss_force > 0 {
+            if let Some((slot, _)) = self.ui.ready.take() { input.slot = (slot + 1) as u8; }
+        } else if pressed && selecting.is_none() && let Some((slot, _)) = self.ui.ready.take() {
+            input.slot = (slot + 1) as u8;
+            self.pending.attack = false;
+            self.item_press = true;
+        }
+        if self.item_press {
+            input.attack = false;
+            input.combat = false;
+            hands.press.blow = false;
+            hands.press.combat = false;
+        }
     }
 
     /// The heading seen by the compass and heard by the listener through a committed turn.
@@ -541,7 +588,8 @@ impl Game {
         #[cfg(not(target_arch = "wasm32"))]
         if self.party_acts(&a) { return; }
         // What is done from a menu happens between steps, and is as final.
-        self.due |= matches!(a, Action::UseItem(_) | Action::Pack(..) | Action::Locker(_) | Action::ToLocker | Action::Strap(_) | Action::LayArm(_) | Action::Swap(..) | Action::Equip(_) | Action::EquipIn(..) | Action::ReadySupport(..) | Action::Guess(_) | Action::FaceCrown | Action::ClimbOut | Action::ContinueCycle);
+        if let Action::ReadyItem(slot) = a { self.ready_item(slot); return; }
+        self.due |= matches!(a, Action::UseItem(_) | Action::Pack(..) | Action::Locker(_) | Action::ToLocker | Action::Strap(_) | Action::LayArm(_) | Action::StowArm(_) | Action::ThrowArm | Action::Swap(..) | Action::Equip(_) | Action::EquipIn(..) | Action::ReadySupport(..) | Action::Guess(_) | Action::FaceCrown | Action::ClimbOut | Action::ContinueCycle);
         let does = self.tape.as_ref().and_then(|_| between(&a));
         match (a, &mut self.world) {
             (Action::Practice, _) => self.visit_yard(),
@@ -620,6 +668,17 @@ impl Game {
             }
             (Action::ToLocker, Some(w)) => { w.return_to_locker(); self.view = View { yaw: w.player.face, pitch: 0. }; }
             (Action::Strap(who), Some(w)) => { if !w.player.strap(who) { self.ui.say("That will not fit a free strap."); } }
+            (Action::ThrowArm, Some(w)) => {
+                let why = w.throw_held_arm();
+                if why.is_empty() {
+                    self.ui.ready = None;
+                    self.paused = false;
+                    self.events.append(&mut w.events);
+                } else { self.ui.say(&why); }
+            }
+            (Action::StowArm(who), Some(w)) => {
+                if !w.stow_arm(who) { self.ui.say("That weapon needs a free strap."); }
+            }
             (Action::LayArm(who), Some(w)) => {
                 if w.lay_arm(who) {
                     self.paused = false;
@@ -644,7 +703,7 @@ impl Game {
             (Action::FaceCrown, Some(w)) => { w.face_crown(); self.view = View { yaw: w.player.face, pitch: 0. }; }
             (Action::ClimbOut, Some(w)) => w.climb_out(),
             (Action::ContinueCycle, Some(w)) => { w.continue_cycle(); self.view = View { yaw: w.player.face, pitch: 0. }; }
-            (_, None) => {}
+            (Action::ReadyItem(_), _) | (_, None) => {}
         }
         if let (Some(b), Some(r), Some(w)) = (does, &mut self.tape, &self.world) { r.between(b, w); }
     }
@@ -653,7 +712,7 @@ impl Game {
     pub fn read_again(&mut self) { let saved = self.store.get("run"); self.saved = if World::resume(&saved).is_some() { saved } else { String::new() }; }
     pub fn store(&self) -> &Store { &self.store }
     /// A tap still waiting for its first step belongs to the window that received it.
-    pub(crate) fn lost_focus(&mut self) { self.pending = Input::default(); }
+    pub(crate) fn lost_focus(&mut self) { self.pending = Input::default(); self.ui.ready = None; self.primary_down = false; self.item_press = false; }
 
     /// Leaving the program mid-run, or only looking away, keeps the run as it stands. The page may never be heard of again.
     pub fn leave(&mut self) { if !self.keeps_all() || self.due || self.since > 0. || self.writes.is_some() { self.save(); } }
@@ -667,6 +726,7 @@ fn any_seed() -> u32 {
 /// What a menu asks for that writes the world, for the tape. Every action by name, so that a new one has to say which it is.
 fn between(a: &Action) -> Option<Between> {
     Some(match a {
+        Action::ReadyItem(_) => return None,
         Action::UseItem(i) => Between::UseItem(*i),
         Action::Swap(a, b) => Between::Swap(*a, *b),
         Action::Pack(i, a, b, held) => Between::Pack(*i, *a, *b, *held),
@@ -674,6 +734,8 @@ fn between(a: &Action) -> Option<Between> {
         Action::Locker(a) => Between::Locker(*a),
         Action::ToLocker => Between::ToLocker,
         Action::Strap(w) => Between::Strap(*w),
+        Action::ThrowArm => Between::ThrowArm,
+        Action::StowArm(w) => Between::StowArm(*w),
         Action::LayArm(w) => Between::LayArm(*w),
         Action::Share(s) => Between::Share(*s),
         Action::ChooseFind(w, mark) => Between::ChooseFind(*w, *mark),
@@ -705,7 +767,7 @@ fn pressed(w: &World, view: &View, p: &Input, hands: &Hands, playing: bool, help
     let (s, c) = view.yaw.sin_cos();
     let attack = if h.combat { h.attack } else { p.attack | h.attack };
     Input {
-        mx: -s * h.mx - c * h.my, my: c * h.mx - s * h.my, pitch: view.pitch, aim: Some(view.yaw + if hands.device == Device::Keyboard || !helps { 0. } else { assist(w, view.yaw) }), sprint: h.sprint, jump: p.jump | h.jump, low: p.low | h.low, attack, combat: p.combat | h.combat, offhand: p.offhand | h.offhand, offhand_draw: p.offhand_draw | h.offhand_draw, kick: p.kick | h.kick, use_: p.use_ | h.use_, lamp: p.lamp | h.lamp,
+        mx: -s * h.mx - c * h.my, my: c * h.mx - s * h.my, pitch: view.pitch, aim: Some(view.yaw + if hands.device == Device::Keyboard || !helps { 0. } else { assist(w, view.yaw) }), sprint: h.sprint, jump: p.jump | h.jump, low: p.low | h.low, attack, combat: p.combat | h.combat, offhand: p.offhand | h.offhand, offhand_draw: p.offhand_draw | h.offhand_draw, throw_arm: p.throw_arm | h.throw_arm, kick: p.kick | h.kick, use_: p.use_ | h.use_, lamp: p.lamp | h.lamp,
         bar: p.bar | h.bar, mark: p.mark | h.mark, drop_key: p.drop_key | h.drop_key, bag: p.bag | h.bag, next: p.next | h.next, prev: p.prev | h.prev, slot: if h.slot > 0 { h.slot } else { p.slot }, toss: if h.slot > 0 { h.toss } else { p.toss }, toss_force: if h.slot > 0 { h.toss_force } else { p.toss_force }, power: p.power | h.power, heavy: p.heavy | h.heavy, bench: if p.bench != 0 { p.bench } else { h.bench },
     }
 }
@@ -743,7 +805,7 @@ fn found_from(t: &str) -> Option<(u32, usize, f32)> {
 }
 fn settings_text(s: &Settings) -> String {
     let b = |v: bool| v as u8;
-    format!("set1 volume={} music={} shake={} flashes={} toggle_sprint={} captions={} subtitles={} contrast={} scale={} fullscreen={} touch={} fov={} turn={} invert={} bob={} calm={} marks={} wounds={} quality={} sharp={} prefer={} rate={} heavy={} quick={} assist={} kick=4 keys={}", s.volume, s.music, b(s.shake), b(s.flashes), b(s.toggle_sprint), b(s.captions), b(s.subtitles), b(s.high_contrast), s.ui_scale, b(s.fullscreen), b(s.touch_controls), s.fov, s.sensitivity, b(s.invert_y), b(s.bob), b(s.calm), b(s.marks), s.wounds.word().to_lowercase(), s.quality, s.sharp, s.prefer, s.rate, b(s.toggle_heavy), s.quick, b(s.assist),
+    format!("set1 volume={} music={} shake={} flashes={} toggle_sprint={} captions={} subtitles={} contrast={} scale={} fullscreen={} touch={} fov={} turn={} invert={} bob={} calm={} marks={} wounds={} quality={} sharp={} prefer={} rate={} heavy={} quick={} assist={} pad_deadzone={} left_touch={} kick=5 keys={}", s.volume, s.music, b(s.shake), b(s.flashes), b(s.toggle_sprint), b(s.captions), b(s.subtitles), b(s.high_contrast), s.ui_scale, b(s.fullscreen), b(s.touch_controls), s.fov, s.sensitivity, b(s.invert_y), b(s.bob), b(s.calm), b(s.marks), s.wounds.word().to_lowercase(), s.quality, s.sharp, s.prefer, s.rate, b(s.toggle_heavy), s.quick, b(s.assist), s.pad_deadzone, b(s.left_touch),
         s.keys.map(|k| k.to_string()).join(","))
 }
 pub(crate) fn settings_from(t: &str) -> Settings {
@@ -762,6 +824,7 @@ pub(crate) fn settings_from(t: &str) -> Settings {
             "kick" => kicks = v.parse().unwrap_or(0),
             "prefer" => s.prefer = n.unwrap_or(0.).clamp(0., (gem_ui::PREFER.len() - 1) as f32) as u32, "rate" => s.rate = n.unwrap_or(0.).clamp(0., (gem_ui::RATE.len() - 1) as f32) as u32,
             "heavy" => s.toggle_heavy = on, "assist" => s.assist = on,
+            "left_touch" => s.left_touch = on, "pad_deadzone" => s.pad_deadzone = n.unwrap_or(s.pad_deadzone).clamp(0., 0.50),
             "quick" => s.quick = v.parse().ok().filter(|k| matches!(k, 1..=6 | 8..=19)).unwrap_or(5),
             "keys" => for (to, k) in s.keys.iter_mut().zip(v.split(',')) { *to = k.parse().unwrap_or(0); },
             _ => {}
@@ -778,7 +841,7 @@ mod tests {
     use super::*;
     #[test]
     fn settings_survive_the_trip() {
-        let s = Settings { volume: 0.25, shake: false, ui_scale: 2, captions: true, subtitles: false, fov: 101., sensitivity: 0.4, invert_y: true, bob: false, calm: true, marks: false, wounds: gem_core::wounds::Bites::Full, quality: 2, sharp: 3, prefer: 1, rate: 4, toggle_heavy: true, quick: 15, assist: false, keys: std::array::from_fn(|i| i as u16 + 3), ..Settings::default() };
+        let s = Settings { volume: 0.25, shake: false, ui_scale: 2, captions: true, subtitles: false, fov: 101., sensitivity: 0.4, invert_y: true, bob: false, calm: true, marks: false, wounds: gem_core::wounds::Bites::Full, quality: 2, sharp: 3, prefer: 1, rate: 4, toggle_heavy: true, quick: 15, assist: false, left_touch: true, pad_deadzone: 0.08, keys: std::array::from_fn(|i| i as u16 + 3), ..Settings::default() };
         assert_eq!(settings_from(&settings_text(&s)), s);
         assert_eq!(settings_from("rubbish volume=NaN scale=900 quality=77 sharp=88 wounds=dire keys=x"), Settings { ui_scale: 2, quality: gem_ui::QUALITY.len() as u32 - 1, sharp: gem_ui::SHARP.len() as u32 - 1, ..Settings::default() });
         assert_eq!(settings_from("set1 volume=0.8").quality, 0, "what was kept before there was a choice is left to the renderer");
@@ -806,16 +869,47 @@ mod tests {
     }
 
     #[test]
-    fn the_courtyard_inventory_key_opens_the_outfitter() {
+    fn selecting_an_item_waits_for_a_fresh_primary_press_on_every_device() {
+        for device in [Device::Keyboard, Device::Pad, Device::Touch] {
+            let mut g = Game::new(&gem_art::Atlas::load(), Store::Nowhere);
+            let mut w = World::lab(7);
+            w.mobs.clear();
+            w.player.items = vec![Item::Swiftness, Item::Bomb];
+            g.enter(w);
+            let frame = |g: &mut Game, input: Input, blow| {
+                g.frame(1. / 60., &Hands { device, press: Press { blow, combat: blow, belt_select: (input.slot == 1).then_some(0), ..Press::default() }, ..hands(input, (0., 0.)) });
+            };
+            for _ in 0..3 { frame(&mut g, Input::default(), false); }
+            frame(&mut g, Input { slot: 1, attack: true, combat: true, ..Default::default() }, true);
+            assert_eq!(g.ui.ready, Some((0, Item::Swiftness)));
+            assert_eq!(g.out.casting, Some((Item::Swiftness, 0)));
+            for _ in 0..20 { frame(&mut g, Input { attack: true, combat: true, ..Default::default() }, true); }
+            assert!(g.world.as_ref().unwrap().player.using.is_none());
+            frame(&mut g, Input::default(), false);
+            for _ in 0..90 { frame(&mut g, Input { attack: true, combat: true, ..Default::default() }, true); }
+            let p = &g.world.as_ref().unwrap().player;
+            assert!(p.swift_until > 0. && p.at(0).is_none() && p.at(1) == Some(Item::Bomb), "{device:?}");
+            assert_ne!(p.act, gem_core::Act::Attack);
+            g.act(Action::ReadyItem(1));
+            assert_eq!(g.ui.ready, Some((1, Item::Bomb)));
+            g.lost_focus();
+            assert!(g.ui.ready.is_none());
+        }
+    }
+
+    #[test]
+    fn the_courtyard_inventory_key_opens_the_inventory_beside_the_outfitter() {
         let mut g = Game::new(&gem_art::Atlas::load(), Store::Nowhere);
         let mut w = World::above(5, Delver::ALL[0]);
         let (x, y) = w.floor.fitting_stand();
         w.lab_stand(x + 1.6, y);
         assert!(w.outfitter());
         g.world = Some(w);
-        let inventory = Input { bag: true, ..Default::default() };
-        g.frame(1. / 60., &hands(inventory, (0., 0.)));
+        let mut h = hands(Input::default(), (0., 0.));
+        h.press.inventory = true;
+        g.frame(DT, &h);
         assert!(g.paused);
+        g.frame(DT, &hands(Input::default(), (0., 0.)));
         assert_eq!(g.out.screen, gem_ui::Screen::Satchel);
         assert!(g.world.as_ref().unwrap().player.wears_satchel());
     }

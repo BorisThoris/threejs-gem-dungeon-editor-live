@@ -156,8 +156,8 @@ impl World {
         p.weapon = Weapon::from_index(num(s, "weapon")?)?;
         p.weapons = ids(s, "weapons", Weapon::from_index);
         if let Some(t) = get(s, "loot") { p.loot = crate::loot::Loot::read(t, &p.weapons)?; }
-        if !p.weapons.contains(&p.weapon) { return None; }
         if let Some(hands) = get(s, "wield") { p.read_wield_checkpoint(hands)?; }
+        if !p.weapon_selection_sane() { return None; }
         p.gear = crate::gear::Gear::from_text(get(s, "dull"), get(s, "plates"), get(s, "cracked"));
         // Saves from before had nothing but oil in it.
         p.gear.fuel = get(s, "fuel").and_then(crate::craft::named).filter(|s| gem_matter::light::wick(*s).is_some()).unwrap_or(Stuff::Oil);

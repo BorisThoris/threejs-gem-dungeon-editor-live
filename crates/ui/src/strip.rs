@@ -171,7 +171,7 @@ impl Ui {
         use gem_core::wield::Hand;
         let live = p.weapon.info().balls > 0;
         let shield = |h| p.shield_selected(h) || p.gear.shield_in(h).is_some() && p.shield_free(h);
-        let split = p.lamp_hand() == Hand::Right || p.visible_weapon_in(Hand::Left).is_some() || Hand::ALL.into_iter().any(|h| p.torch_selected(h) || shield(h));
+        let split = p.visible_weapon_in(Hand::Right).is_none() || p.lamp_hand() == Hand::Right || p.visible_weapon_in(Hand::Left).is_some() || Hand::ALL.into_iter().any(|h| p.torch_selected(h) || shield(h));
         if split {
             for (i, h) in [Hand::Left, Hand::Right].into_iter().enumerate() {
                 let at = r(well.x + 2. + i as f32 * 18., well.y + 2., 18., 23.);
@@ -241,20 +241,19 @@ impl Ui {
         let from = p.weapons.iter().position(|a| *a == p.weapon).unwrap_or(0).saturating_sub(5);
         for (i, &a) in p.weapons.iter().skip(from).take(6).enumerate() {
             let (ax, ay) = (x + 45. + i as f32 * if p.weapons.len() > 5 { 9. } else { 11. }, y + 22.);
-            let held = a == p.weapon;
+            let held = Hand::ALL.into_iter().any(|hand| p.visible_weapon_in(hand) == Some(a));
             pen.thumbnail(self.art.held(&p.gear, a), r(ax, ay, 8., 8.), crate::armory::tint(p.loot.get(a), if held { WHITE } else { [182, 172, 188, 255] }));
             if held { pen.rect(r(ax, ay + 9., 8., 1.), GOLD); }
         }
 
         for (i, at) in belt(ctx).iter().enumerate() {
             let up = self.raised == Some(i) && p.at(i).is_some();
+            let ready = self.ready.is_some_and(|(slot, item)| slot == i && p.at(i) == Some(item));
             let using = p.using.filter(|u| u.slot as usize == i && (!u.spent() || p.at(i).is_none()));
-            pen.nine(Nine::Belt, *at, if up { GOLD } else if using.is_some() { TEAL } else { WHITE });
+            pen.nine(Nine::Belt, *at, if up || ready { GOLD } else if using.is_some() { TEAL } else { WHITE });
             if pen.contrast { pen.rect(at.inset(3.), INK); }
             let Some(item) = p.at(i).or_else(|| using.map(|u| u.item)) else { continue };
-            // Out of its loop and in the hand; and what letting go will do with it.
-            let at = &at.moved(0., if up { -7. } else { 0. });
-            if up { pen.line(r(at.mid().0 - 40., at.y - 22., 80., 9.), Al::Mid, if w.goes_in() { "Put it in" } else if w.lays_it() { "Lay it down" } else { "Throw" }, PALE, On::Strip); }
+            let at = &at.moved(0., if up || ready { -7. } else { 0. });
             pen.sprite_mid(self.art.item(item, &w.lore), *at, if using.is_some_and(|u| u.spent()) { DIM } else { WHITE });
             if let Some(work) = using {
                 bar(pen, r(at.x + 3., at.bottom() - 5., at.w - 6., 3.), work.progress().min(1.), TEAL);
@@ -265,7 +264,7 @@ impl Ui {
         if !touch {
             let mut tab = |b: Bind, at: R| { let gw = bind_glyph(pen, ctx, s, b, 0., 0., false); if gw <= 40. { bind_glyph(pen, ctx, s, b, (at.x + (at.w - gw) / 2.).round(), at.y - 11., true); } };
             for (b, at) in [Bind::Slot1, Bind::Slot2, Bind::Slot3, Bind::Slot4].into_iter().zip(belt(ctx)) { tab(b, at); }
-            if p.weapons.len() > 1 { tab(Bind::NextWeapon, r(x, y + 8., 40., 24.)); }
+            if p.weapons.len() > 1 || !p.weapons.is_empty() && p.weapon_in(p.weapon_hand()).is_none() { tab(Bind::NextWeapon, r(x, y + 8., 40., 24.)); }
         }
 
         // The vessel, with the shape of what a full one makes behind the glass.
