@@ -444,14 +444,22 @@ impl<'a> Room<'a> {
     }
 
     pub(crate) fn stops_pose(&self, f: Figure, body: &Body, parts: &[Part], base: V, origin: V) -> bool {
+        self.stops_pose_where(f, body, parts, base, origin, false)
+    }
+
+    pub(crate) fn stops_pose_with_floor(&self, f: Figure, body: &Body, parts: &[Part], base: V, origin: V) -> bool {
+        self.stops_pose_where(f, body, parts, base, origin, true)
+    }
+
+    fn stops_pose_where(&self, f: Figure, body: &Body, parts: &[Part], base: V, origin: V, bed: bool) -> bool {
         let p = plan(f);
         parts.iter().zip(clusters(f)).any(|(part, cells)| {
             let scale = breadth(part);
-            cells.iter().filter(|c| self.near_obstacle(part.put(c.at) + base, c.reach * scale))
+            cells.iter().filter(|c| self.near(Bounds::around(part.put(c.at) + base, c.reach * scale), bed))
                 .flat_map(|c| &c.slots).any(|&i| {
                     let s = &p.slots[i];
                     body.skin.get(i).is_none_or(|g| g.held) &&
-                        self.contact(part.put(s.at) + base, p.grain * s.big * scale * SKIN, origin).is_some()
+                        self.hit(part.put(s.at) + base, p.grain * s.big * scale * SKIN, origin, bed).is_some()
                 })
         })
     }

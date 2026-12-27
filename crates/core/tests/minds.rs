@@ -557,7 +557,17 @@ fn another_body_can_stop_a_guard_pick_once() {
             w.events.clear();
             step(&mut w);
             delver += w.events.iter().filter(|e| e.kind == Ev::Hurt).count();
-            creature += w.events.iter().filter(|e| e.kind == Ev::Hit).count();
+            let hits = w.events.iter().filter(|e| e.kind == Ev::Hit).count();
+            if hits > 0 {
+                let guard = &w.mobs[0];
+                assert_eq!(guard.mode, Mode::Stagger, "the guard has to recover after striking the rat");
+                let limp = guard.limp.as_ref().expect("the guard keeps the stopped arm in its active rig");
+                let f = guard.figure();
+                let bones = gem_matter::bones::frame(f);
+                assert!(plan(f).slots.iter().any(|s| s.zone == Zone::Held && bones.of[s.part as usize] == limp.met),
+                    "the stopped bone is one carrying the pick");
+            }
+            creature += hits;
         }
         (delver, creature)
     };

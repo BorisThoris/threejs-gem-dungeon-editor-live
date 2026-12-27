@@ -146,7 +146,9 @@ impl Standing {
         let b_shift = V(other.x - b.center.0, other.y - b.center.1, 0.);
         let gap = b.center + b_shift - self.center - a_shift;
         let way = if gap.len() > SEAM { gap } else if motion.len() > SEAM { motion } else { V(if a.id < other.id { 1. } else { -1. }, 0., 0.) };
-        self.parts.iter().flatten().flat_map(|x| b.parts.iter().flatten().filter_map(move |y| x.meets(y, a_shift, b_shift, motion, way, tall && !flying && (self.center.2 - b.center.2).abs() > SEAM)))
+        self.parts.iter().enumerate().filter(|(i, _)| flying || !a.striking_part(*i)).filter_map(|(_, v)| v.as_ref())
+            .flat_map(|x| b.parts.iter().enumerate().filter(move |(j, _)| flying || !other.striking_part(*j))
+                .filter_map(move |(_, y)| x.meets(y.as_ref()?, a_shift, b_shift, motion, way, tall && !flying && (self.center.2 - b.center.2).abs() > SEAM)))
             .filter(|m| !flying || motion.dot(m.n) > SEAM)
             .min_by(|a, b| if flying { a.time.against(&b.time).then_with(|| b.deep.against(&a.deep)) } else { b.deep.against(&a.deep) })
     }

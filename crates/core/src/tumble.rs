@@ -432,7 +432,64 @@ impl Mob {
     }
 }
 
+/// A bone meets a surface at this point, with the normal facing into what it meets.
+#[derive(Clone, Copy)]
+pub(crate) struct LimbStop { pub part: usize, pub at: V, pub into: V, pub flow: f32 }
+
+impl Mob {
+    /// Start from the last free pose. An impulse at the named bone takes away just its inward point velocity.
+    pub(crate) fn keeps_limb_contact(&mut self, parts: &[Part], stop: LimbStop, travel: Option<(&[Part], &[Part])>) -> bool {
+        let Some(limp) = self.limb_contact(parts, stop, travel) else { return false };
+        self.limp = Some(limp);
+        true
+    }
+
+    pub(crate) fn limb_contact(&self, parts: &[Part], stop: LimbStop, travel: Option<(&[Part], &[Part])>) -> Option<Box<Limp>> {
+        let f = self.figure();
+        let skeleton = frame(f);
+        let &k = skeleton.of.get(stop.part)?;
+        if parts.len() != plan(f).parts || self.gone || self.mode == Mode::Dead { return None; }
+        let going = V((self.x - self.px) / DT, (self.y - self.py) / DT, self.vz);
+        let mut limp = Limp::of(f, &self.body, parts, going)?;
+        if limp.limbs[k as usize].mass <= 0. { return None; }
+        let cap = |a: V, most: f32| a * (most / a.len().larger(1e-6)).smaller(1.);
+        if let Some(was) = &self.limp {
+            (limp.firm, limp.holds, limp.dazed, limp.rises) = (was.firm.smaller(1.), was.holds, was.dazed, was.rises);
+            for (l, old) in limp.limbs.iter_mut().zip(&was.limbs) { (l.v, l.spin) = (old.v, old.spin); }
+        } else {
+            (limp.firm, limp.holds, limp.rises) = (1., 1., COMES_TO);
+        }
+        if let Some((before, after)) = travel {
+            for (l, b) in limp.limbs.iter_mut().zip(&skeleton.bones) {
+                let (Some(a), Some(b)) = (before.get(b.lead as usize), after.get(b.lead as usize)) else { continue };
+                let (r, q) = (square(a.turn), square(b.turn));
+                let (far, spin) = angle(q.then(back(r)));
+                let by = (b.at - q.go(l.lead)) - (a.at - r.go(l.lead));
+                (l.v, l.spin) = (cap(by * (1. / DT), FASTEST), cap(spin * (far / DT), WHIRLS));
+            }
+        }
+        limp.met = k;
+        let l = &mut limp.limbs[k as usize];
+        let arm = stop.at - l.at;
+        let into = stop.into.norm();
+        let closing = (l.v + l.spin.cross(arm)).dot(into) - stop.flow;
+        if closing > 0. {
+            let impulse = -into * (closing / l.gives(arm, into));
+            l.v = l.v + impulse * (1. / l.mass);
+            l.spin = l.spin + arm.cross(impulse) * (1. / (l.mass * l.round));
+        }
+        Some(Box::new(limp))
+    }
+}
+
 impl World {
+    /// The support solver has a fitted world pose before two creatures start to touch.
+    pub(crate) fn keeps_crowd_contact(&mut self, m: &mut Mob, parts: &[Part], part: usize, at: V, n: V) -> bool {
+        let foot = if self.floor.tall { m.z } else { self.floor.ground_at(m.x, m.y) };
+        let stop = LimbStop { part, at: at - V(0., 0., foot), into: n, flow: 0. };
+        m.keeps_limb_contact(parts, stop, None)
+    }
+
     /// A blow that does not end it, from the direction `angle`: it is pushed where it was met, and its strength leaves it for as
     /// long as it reels. `push` as in `wound`.
     pub(crate) fn gives_way(&mut self, m: &mut Mob, angle: f32, push: f32, shoved: bool, cut: crate::ether::Cut) {
@@ -503,7 +560,8 @@ impl World {
             if m.mode == Mode::Stagger && far > STEPS && m.slips.0.hypotenuse(m.slips.1) <= STEPS { m.leave(did); }
         }
         let f = m.figure();
-        if m.mode == Mode::Dead || m.gone || !parts(m.kind) { m.limp = None; return; }
+        if m.mode == Mode::Dead || m.gone { m.limp = None; return; }
+        if m.limp.is_none() && !parts(m.kind) { return; }
         let floor = &self.floor;
         let z = if floor.tall { m.z } else { floor.ground_at(m.x, m.y) };
         let rise = V(0., 0., z);

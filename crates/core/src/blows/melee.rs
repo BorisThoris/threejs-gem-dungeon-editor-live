@@ -6,7 +6,8 @@ use crate::ether::{Body, Cut};
 use crate::map::MobKind;
 use crate::minds::Move;
 use crate::state::{Mob, Mode, World};
-use crate::tuning::{DT, PLAYER_R, arms::RECOVER, minds::*};
+use crate::tumble::LimbStop;
+use crate::tuning::{DT, PLAYER_R, arms::RECOVER, minds::*, tumble::{PARTS, WALL_GAP}};
 use crate::wall_pose::{Room, breadth, clusters};
 use crate::wounds::Strike;
 use gem_matter::same::{Alike, Same};
@@ -48,6 +49,23 @@ impl Mob {
         !self.gone && !self.wits.landed && (self.kind == MobKind::Keeper || self.diving_blow() || self.can_use(self.wits.by))
     }
 
+    fn active_foe_blow(&self) -> bool {
+        let landing = self.diving_blow() && self.mode == Mode::Down && self.t == 0.;
+        let striking = self.mode == Mode::Attack && self.t <= self.blow_falls_for();
+        (landing || striking) && self.foe_blows() && self.blow_can_land()
+    }
+
+    /// The striking grains have their own narrower contact pass. The rest of the pose still meets the crowd normally.
+    pub(crate) fn striking_part(&self, part: usize) -> bool {
+        if !self.active_foe_blow() { return false; }
+        let (f, zones) = (self.figure(), self.striking_zones());
+        if zones == 0 { return false; }
+        let p = plan(f);
+        clusters(f).get(part).into_iter().flatten().flat_map(|group| &group.slots).any(|&i| {
+            zones & (1 << p.slots[i].zone as u8) != 0 && self.body.skin.get(i).is_none_or(|g| g.held)
+        })
+    }
+
     fn striking_zones(&self) -> u16 {
         let bit = |z: Zone| 1u16 << z as u8;
         let arms = bit(Zone::ArmL) | bit(Zone::ArmR);
@@ -74,10 +92,60 @@ impl Mob {
 }
 
 #[derive(Clone, Copy)]
-struct Sweep { from: V, to: V, r: f32, stuff: Stuff }
+struct Sweep { from: V, to: V, r: f32, stuff: Stuff, part: usize, local: V }
 
 #[derive(Clone, Copy)]
-struct Impact { touch: Touch, t: f32, speed: f32, by: Stuff, on: Stuff }
+struct Impact { touch: Touch, t: f32, speed: f32, by: Stuff, on: Stuff, strike: Sweep, normal: V, flow: f32, overlap: f32 }
+
+impl Impact {
+    /// Recover the moving body from the latest pose that fits both the contacted peer and the room.
+    fn stops(self, m: &mut Mob, before: &[Part], after: &[Part], room: &Room, foot: f32) {
+        let lift = V(0., 0., foot);
+        let point = self.strike.from.lerp(self.strike.to, self.t) - lift;
+        let origin = V(m.x, m.y, foot + m.h);
+        let f = m.figure();
+        let parts = plan(f).parts;
+        if before.len() != parts || after.len() != parts || self.strike.part >= parts { return; }
+        let hits_room = |m: &Mob, pose: &[Part]| room.stops_pose_with_floor(f, &m.body, pose, lift, origin);
+        let margin = WALL_GAP + self.overlap - (self.flow * DT * (1. - self.t)).smaller(0.);
+        let plane = point + self.normal * (self.strike.r - margin);
+        let surface = |pose: &[Part]| pose[self.strike.part].put(self.strike.local) + self.normal * self.strike.r;
+        let mut end = after.to_vec();
+        for p in &mut end { p.at = p.at + lift; }
+        let (mut safe, mut drawn, mut spare) = (Vec::new(), Vec::new(), Default::default());
+        let action = (m.mode, m.t, m.timer, m.since, m.was);
+        // A body boxed against the room may need to keep an earlier bend instead of translating at the point of impact.
+        for k in (0..=PARTS).rev() {
+            let t = self.t * (k as f32 / PARTS as f32);
+            safe.clear();
+            safe.extend(before.iter().zip(&end).map(|(a, b)| Part {
+                at: a.at.lerp(b.at, t) - lift, turn: a.turn.blend(b.turn, t),
+            }));
+            // The narrow-phase grain and the interpolated part differ slightly. Fix only their separation along the normal.
+            let deep = (surface(&safe) - plane).dot(self.normal).larger(0.);
+            for p in &mut safe { p.at = p.at - self.normal * deep; }
+            if hits_room(m, &safe) { continue; }
+            let stop = LimbStop { part: self.strike.part, at: surface(&safe), into: self.normal, flow: self.flow };
+            let Some(limp) = m.limb_contact(&safe, stop, Some((before, &end))) else { break };
+            let old = m.limp.replace(limp);
+            if m.mode == Mode::Attack { m.reel(crate::tuning::crowd::REELS_FOR); }
+            // The new motor goal can move a grain that is offset from its bone. Only accept that correction if the body fits.
+            m.stand(1., &mut drawn, &mut spare);
+            let deep = (surface(&drawn) - plane).dot(self.normal).larger(0.);
+            let back = self.normal * deep;
+            for p in &mut drawn { p.at = p.at - back; }
+            if !hits_room(m, &drawn) {
+                if let Some(l) = &mut m.limp { for b in &mut l.limbs { b.at = b.at - back; } }
+                return;
+            }
+            m.limp = old;
+            (m.mode, m.t, m.timer, m.since, m.was) = action;
+        }
+        // The impact still ends the blow when there is no place for its recoil. Leave the existing physical pose to the room solver.
+        if m.mode == Mode::Attack { m.reel(crate::tuning::crowd::REELS_FOR); }
+    }
+
+}
 
 enum Target { Delver { seat: usize, h: f32, stuff: Stuff }, Peer { index: usize, impact: Impact, shield: bool } }
 
@@ -113,29 +181,30 @@ impl World {
             let (left, rest) = mobs.split_at_mut(index);
             let Some((m, right)) = rest.split_first_mut() else { break };
             let Some(before) = all.of(m.id) else { continue };
-            let diving_landed = m.diving_blow() && m.mode == Mode::Down && m.t == 0.;
-            if !m.blow_can_land() || !diving_landed && (m.mode != Mode::Attack || m.t > m.blow_falls_for()) { continue; }
+            if !m.active_foe_blow() { continue; }
+            let foot = at_foot(&self.floor, m, 1.);
+            let p = plan(m.figure());
+            let reach = p.size.0 + p.size.1 + PLAYER_R;
+            m.stand_with(&self.floor, &self.props, &self.building.leaves, self.time, 1., &mut self.sim.pose, &mut self.sim.spare);
+            let room = Room::around_with(&self.floor, &self.props, &self.building.leaves, self.time, V(m.x, m.y, foot + m.h), reach);
             let peers = left.iter().chain(right.iter());
-            let Some(target) = self.first_foe_contact(m, before, peers) else { continue };
+            let Some(target) = self.first_foe_contact(m, before, peers, &room, foot, reach) else { continue };
             m.wits.landed = true;
             match target {
                 Target::Delver { seat, h, stuff } => self.delver_blow(m, seat, h, stuff),
                 Target::Peer { index, impact, shield } => {
                     let peer = if index < left.len() { &mut left[index] } else { &mut right[index - left.len()] };
+                    impact.stops(m, before, &self.sim.pose, &room, foot);
                     self.peer_blow(m, peer, impact, shield);
                 }
             }
         }
     }
 
-    fn first_foe_contact<'a>(&mut self, m: &Mob, before: &[Part], peers: impl Iterator<Item = &'a Mob>) -> Option<Target> {
-        let (f, zones, ground) = (m.figure(), m.striking_zones(), at_foot(&self.floor, m, 1.));
+    fn first_foe_contact<'a>(&self, m: &Mob, before: &[Part], peers: impl Iterator<Item = &'a Mob>, room: &Room, foot: f32, reach: f32) -> Option<Target> {
+        let (p, zones) = (plan(m.figure()), m.striking_zones());
         if zones == 0 { return None; }
-        m.stand_with(&self.floor, &self.props, &self.building.leaves, self.time, 1., &mut self.sim.pose, &mut self.sim.spare);
-        let p = plan(f);
-        let lift = V(0., 0., ground);
-        let reach = p.size.0 + p.size.1 + PLAYER_R;
-        let room = Room::around_with(&self.floor, &self.props, &self.building.leaves, self.time, V(m.x, m.y, ground + m.h), reach);
+        let lift = V(0., 0., foot);
         let sweeps: Vec<_> = p.slots.iter().enumerate().filter_map(|(i, slot)| {
             if zones & (1 << slot.zone as u8) == 0 { return None; }
             let stuff = match m.body.skin.get(i) { Some(g) if g.held => g.stuff, None if m.body.skin.is_empty() => slot.stuff, _ => return None };
@@ -144,7 +213,7 @@ impl World {
             let from = a.put(slot.at);
             let to = b.put(slot.at) + lift;
             if (to - from).len() < MIN_SWING_STEP { return None; }
-            Some(Sweep { from, to, r: p.grain * slot.big * 0.5, stuff })
+            Some(Sweep { from, to, r: p.grain * slot.big * 0.5, stuff, part: k, local: slot.at })
         }).collect();
         if sweeps.is_empty() { return None; }
         let (s, c) = m.face.sine_cosine();
@@ -164,7 +233,7 @@ impl World {
                 let at = s.from.lerp(s.to, t);
                 let base = from_feet.lerp(feet, t);
                 let h = (at.2 - base.2).clamp(0., head);
-                if !fronts(at, t) || !s.open(&room, at, base + V(0., 0., h)) { continue; }
+                if !fronts(at, t) || !s.open(room, at, base + V(0., 0., h)) { continue; }
                 (best, met) = (t, Some(Target::Delver { seat, h, stuff: s.stuff }));
             }
         }
@@ -182,13 +251,13 @@ impl World {
             if let Some(h) = &peer.shield {
                 peer.stand_shield(self, 0., &mut was, &mut spare);
                 peer.stand_shield(self, 1., &mut now, &mut spare);
-                if let Some(impact) = peer_contact(Figure::Shield, &h.body, &was, &now, feet, &sweeps, &room, best, fronts) {
+                if let Some(impact) = peer_contact(Figure::Shield, &h.body, &was, &now, feet, &sweeps, room, best, fronts) {
                     (best, met) = (impact.t, Some(Target::Peer { index, impact, shield: true }));
                 }
             }
             peer.stand_in(self, 0., &mut was, &mut spare);
             peer.stand_in(self, 1., &mut now, &mut spare);
-            if let Some(impact) = peer_contact(f, &peer.body, &was, &now, feet, &sweeps, &room, best, fronts) {
+            if let Some(impact) = peer_contact(f, &peer.body, &was, &now, feet, &sweeps, room, best, fronts) {
                 (best, met) = (impact.t, Some(Target::Peer { index, impact, shield: false }));
             }
         }
@@ -254,11 +323,14 @@ fn peer_contact(f: Figure, body: &Body, was: &[Part], now: &[Part], feet: (f32, 
                     let on_grain = u.lerp(v, t);
                     if !fronts(from, t) || !s.open(room, from, on_grain) { continue; }
                     let way = (s.to - s.from) - (v - u);
-                    let normal = (on_grain - from).norm();
+                    let delta = on_grain - from;
+                    let normal = if delta.dot(delta) > 0. { delta.norm() } else { way.norm() };
                     let at = v - normal * r - offset.1;
                     let touch = Touch { at, way: way.norm(), far: 0., stopped: 0., when: t };
                     let speed = way.dot(normal).larger(0.) / DT;
-                    (best, met) = (t, Some(Impact { touch, t, speed, by: s.stuff, on }));
+                    let flow = (v - u).dot(normal) / DT;
+                    let overlap = (s.r + r - delta.len()).larger(0.);
+                    (best, met) = (t, Some(Impact { touch, t, speed, by: s.stuff, on, strike: s, normal, flow, overlap }));
                 }
             }
         }
@@ -304,4 +376,101 @@ fn through_delver(from: V, to: V, head: f32, radius: f32) -> Option<f32> {
     let v = (-b + d.sqrt()) / a;
     let at = u.larger(z0);
     (at <= v.smaller(z1)).then_some(at)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_blocked_pick_stays_outside_the_contact_plane() {
+        let mut world = World::lab(5);
+        let id = world.lab_beast(MobKind::Bonehand, 9.5, 5.);
+        let index = world.mobs.iter().position(|m| m.id == id).unwrap();
+        let mut m = world.mobs.remove(index);
+        m.set(Mode::Attack);
+        (m.t, m.since) = (DT, 1.);
+        let (mut before, mut spare) = (Vec::new(), Default::default());
+        m.stand_in(&world, 1., &mut before, &mut spare);
+        let mut after = before.clone();
+        let slot = plan(m.figure()).slots.iter().find(|s| s.zone == Zone::Held).unwrap();
+        let part = slot.part as usize;
+        let n = V(1., 0., 0.);
+        for p in &mut after { p.at = p.at + n * 0.1; }
+        let strike = Sweep { from: before[part].put(slot.at), to: after[part].put(slot.at), r: 0.02, stuff: slot.stuff, part, local: slot.at };
+        let t = 0.25;
+        let plane = strike.from.lerp(strike.to, t).dot(n) + strike.r;
+        let touch = Touch { at: V(plane, 0., 0.), way: n, far: 0., stopped: 0., when: t };
+        Impact { touch, t, speed: 0.1 / DT, by: slot.stuff, on: Stuff::Wood, strike, normal: n, flow: 0., overlap: 0. }.stops(&mut m, &before, &after, &Room::around_world(&world, V(9.5, 5., 1.), 3.), 0.);
+        let (mut drawn, mut spare) = (Vec::new(), Default::default());
+        m.stand(1., &mut drawn, &mut spare);
+        assert!(after[part].put(slot.at).dot(n) + strike.r > plane + WALL_GAP);
+        let actual = drawn[part].put(slot.at).dot(n) + strike.r;
+        assert!(actual <= plane, "the stopped grain crosses the contact plane by {}", actual - plane);
+        assert!(actual >= plane - 2. * WALL_GAP, "the stopped grain is still at the point of contact");
+        let body = m.limp.as_ref().unwrap();
+        let limb = &body.limbs[body.met as usize];
+        let contact = drawn[part].put(slot.at) + n * strike.r;
+        let speed = (limb.v + limb.spin.cross(contact - limb.at)).dot(n);
+        assert!(speed.abs() < WALL_GAP / DT, "the struck point is still moving into the obstacle at {speed}");
+    }
+
+    #[test]
+    fn a_pick_blocked_beside_a_wall_keeps_an_earlier_free_bend() {
+        use crate::map::{OPAQUE, SOLID, Tile};
+        use crate::tuning::wall_pose::SKIN;
+        let mut world = World::lab(5);
+        for y in 4..9 {
+            let i = world.floor.idx(8.5, y as f32 + 0.5);
+            (world.floor.tiles[i], world.floor.flags[i]) = (Tile::Wall, OPAQUE | SOLID);
+        }
+        let id = world.lab_beast(MobKind::Bonehand, 9.5, 6.5);
+        let index = world.mobs.iter().position(|m| m.id == id).unwrap();
+        let mut m = world.mobs.remove(index);
+        m.face = 0.;
+        m.set(Mode::Attack);
+        (m.t, m.since) = (DT, 1.);
+        let (mut before, mut spare) = (Vec::new(), Default::default());
+        let f = m.figure();
+        let p = plan(f);
+        m.stand(1., &mut before, &mut spare);
+        let rear = p.slots.iter().map(|s| {
+            let part = &before[s.part as usize];
+            part.put(s.at).0 - p.grain * s.big * SKIN * breadth(part)
+        }).fold(f32::INFINITY, Alike::smaller);
+        m.x += 9. + WALL_GAP - rear;
+        m.px = m.x;
+        m.stand(1., &mut before, &mut spare);
+        let foot = at_foot(&world.floor, &m, 1.);
+        let lift = V(0., 0., foot);
+        let origin = V(m.x, m.y, foot + m.h);
+        let room = Room::around_world(&world, origin, 3.);
+        let n = V(1., 0., 0.);
+        let slot = p.slots.iter().filter(|s| s.zone == Zone::Held)
+            .max_by(|a, b| before[a.part as usize].put(a.at).0.against(&before[b.part as usize].put(b.at).0)).unwrap();
+        let part = slot.part as usize;
+        let frame = gem_matter::bones::frame(f);
+        let mut after = before.clone();
+        for (pose, &k) in after.iter_mut().zip(&frame.of) {
+            if k == frame.of[part] { pose.at = pose.at + n * 0.12; }
+        }
+        let strike = Sweep { from: before[part].put(slot.at) + lift, to: after[part].put(slot.at) + lift, r: 0.02, stuff: slot.stuff, part, local: slot.at };
+        let t = 0.75;
+        let rewind = 0.04;
+        let plane = strike.from.lerp(strike.to, t).dot(n) + strike.r - rewind;
+        let touch = Touch { at: V(plane, 0., 0.), way: n, far: 0., stopped: 0., when: t };
+        assert!(!room.stops_pose_with_floor(f, &m.body, &before, lift, origin), "the earlier bend fits beside the wall");
+        let mut shifted = before.clone();
+        for pose in &mut shifted { pose.at = pose.at - n * rewind; }
+        assert!(room.stops_pose_with_floor(f, &m.body, &shifted, lift, origin), "moving the whole body back would hit the wall");
+        for pose in &mut before { pose.at = pose.at + lift; }
+        let flow = -rewind / (DT * (1. - t));
+        Impact { touch, t, speed: 0.12 / DT - flow, by: slot.stuff, on: Stuff::Wood, strike, normal: n, flow, overlap: 0. }
+            .stops(&mut m, &before, &after, &room, foot);
+        assert!(m.limp.is_some(), "an earlier bend can still stop the striking bone");
+        m.stand(1., &mut shifted, &mut spare);
+        assert!(!room.stops_pose_with_floor(f, &m.body, &shifted, lift, origin), "the active rig stays out of the wall");
+        assert!(shifted[part].put(slot.at).dot(n) + strike.r <= plane, "the pick stays on its side of the peer");
+    }
+
 }
