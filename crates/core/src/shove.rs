@@ -229,6 +229,28 @@ mod tests {
         assert!(w.pools.cells.iter().any(|c| c.stuff == Stuff::Earth), "the crater leaves soil");
         let resumed = World::resume(&w.save_exact()).expect("the crater is saved");
         assert_eq!([resumed.floor.bed(middle), resumed.floor.bed(diagonal)], after);
+        for world in [&w, &resumed] {
+            let f = &world.floor;
+            let mut varied = false;
+            for (a, b) in [(0., 0.), (1., 1.)] {
+                for (u, v) in [(-0.4, -0.4), (-0.4, 0.4), (0.4, -0.4), (0.4, 0.4)] {
+                    let (u, v) = (x + a + u, y + b + v);
+                    let top = f.bare_at(u, v);
+                    varied |= (top - f.bed(f.idx(u, v))).abs() > 0.02;
+                    let check = |z: f32, solid| {
+                        let p = [u, v, z];
+                        let point = f.stands_at(p).map(|p| p.0);
+                        let scan = f.stands_in(p.map(|a| a - 0.001), p.map(|a| a + 0.001), true);
+                        assert_eq!(point.is_some(), solid, "the crater surface at {p:?} is {top}");
+                        assert_eq!(scan.at(p), point.as_ref(), "point and box at {p:?}");
+                        assert_eq!(scan.pieces.is_empty(), !solid, "the narrow box at {p:?}");
+                    };
+                    check(top - 0.01, true);
+                    check(top + 0.01, false);
+                }
+            }
+            assert!(varied, "the crater test covers sloped ground");
+        }
     }
 
     /// The lab's hall with a wall across it at y = 6 from the west up to where it says.

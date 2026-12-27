@@ -68,6 +68,19 @@ Before using more worker threads, compare throughput, p99 latency, and peaks in 
 
 Hold expensive optimizations to these same cases. A rigid-body engine can be a candidate for detached bodies after contact cost dominates. It leaves the generation, matter, topology and migration rules in Ether. GPU work has a stronger case for derived render occupancy and meshes that remain on the device. Porting the authoritative world step should have a proven CPU bottleneck, include transfer and synchronization costs, and retain exact results on the supported web path. The current master prompt already records relevant Rapier, PhysX and wgpu references.
 
+## Measuring the world and display separately
+
+The generated shaft timing case compares two states on seed 3 over 600 simulation ticks after warmup and reports the median and p95. The game cadence case checks identical simulated ticks, tape, and save across seven presentation rates, including 60 and 144 Hz. Run these through the build queue.
+
+```bash
+GEM_CLOCK=1 AGAIN=1 LANE=ether-world-perf scripts/ether-build exec cargo test -p gem_core --test links the_live_shaft_has_a_bounded_simulation_cost -- --exact --nocapture
+AGAIN=1 LANE=ether-world-perf scripts/ether-build exec cargo test -p gem_dungeon --lib game::tests::one_run_at_seven_refresh_rates -- --exact
+```
+
+For graphics performance, run the same generated seed sequentially at 60 and 144 using native `--autoplay 12 --paced HZ --hands --in floor --seed 7 --size 960x540 --trace FILE`. Use a private virtual display and the guarded RTX 3090. The trace records simulation steps, CPU rule time, render submission, GPU completion, and time owed to later frames. It measures offscreen timing. Use the fixed-rate capture tools for screenshots and staged collapse reviews.
+
+The missing cost probe is a phase-by-phase capture of the same generated collapse. Extend the opt-in core cost example with the generated cave-in fixture. Record separate windows for warmed intact ground, the edit tick, the active collapse, and the settled room. Include a checkpoint during the active phase and compare settled state to the uninterrupted run. Keep percentiles within each window so one expensive edit stays visible.
+
 ## Next combined playthrough
 
 Record one generated playthrough that follows a visible natural seam into a room. Save after the first cut, compare a deliberate dig with a wider blast on the same seed, then follow the resulting movement of water and debris. Include a persistent route blockage and a successful extraction on separate attempts. Record the source of each failure, the state that survives reload, and the time and materials each choice costs.

@@ -114,6 +114,7 @@ pub fn flight(f: &Floor, from: Point, angle: f32, tilt: f32, reach: f32) -> f32 
 
 pub(crate) struct Flight {
     pub wall: f32, pub stone: Option<(f32, usize, usize)>, ground: Option<f32>,
+    pub slope: Option<f32>,
 }
 impl Flight {
     pub fn line(&self) -> f32 { self.ground.map_or(self.wall, |g| g.smaller(self.wall)) }
@@ -131,26 +132,30 @@ fn flies<const GRAINS: bool>(f: &Floor, from: Point, way: Point, reach: f32) -> 
     let mut nx = if GRAINS && dx == 0. { f32::INFINITY } else { (if dx > 0. { tx as f32 + 1. - x } else { x - tx as f32 }) * ix };
     let mut ny = if GRAINS && dy == 0. { f32::INFINITY } else { (if dy > 0. { ty as f32 + 1. - y } else { y - ty as f32 }) * iy };
     let (a, v) = ([x, y, z], [dx, dy, tilt]);
-    let (mut was, mut ground) = (0., None);
+    let (mut was, mut ground, mut slope) = (0., None, None);
     loop {
-        if tx < 0 || ty < 0 || tx >= f.w || ty >= f.h { return Flight { wall: was, stone: None, ground }; }
+        if tx < 0 || ty < 0 || tx >= f.w || ty >= f.h { return Flight { wall: was, stone: None, ground, slope }; }
         let i = (ty * f.w + tx) as usize;
         let d = nx.smaller(ny);
         let to = d.smaller(reach);
         let solid = (GRAINS || (tx, ty) != start) && f.flags[i] & OPAQUE != 0;
-        if GRAINS {
+        let stone = if GRAINS {
             let w = f.walls.at(tx, ty);
-            if solid && !admits(f, i, w, a, v, (was, to)) { return Flight { wall: was, stone: None, ground }; }
-            if let Some(stone) = w.and_then(|w| crate::masonry::stops_in(f, w, a, v, (was, to))) {
-                if ground.is_none() && (f.tall || f.walls.paving_cut_at(i)) { ground = meets(f, i, from, way, was, stone.0); }
-                return Flight { wall: stone.0, stone: Some(stone), ground };
-            }
-        } else if solid { return Flight { wall: was, stone: None, ground }; }
-        if ground.is_none() && (f.tall || f.walls.paving_cut_at(i)) {
-            ground = meets(f, i, from, way, was, to);
-            if !GRAINS && ground.is_some() { return Flight { wall: to, stone: None, ground }; }
+            if solid && !admits(f, i, w, a, v, (was, to)) { return Flight { wall: was, stone: None, ground, slope }; }
+            w.and_then(|w| crate::masonry::stops_in(f, w, a, v, (was, to)))
+        } else {
+            if solid { return Flight { wall: was, stone: None, ground, slope }; }
+            None
+        };
+        // Same-level aim can pass a level plane, but the ball still has to clear every natural slope before the wall.
+        if (ground.is_none() || GRAINS && slope.is_none() && f.slopes(i)) && (f.tall || f.walls.paving_cut_at(i)) {
+            let surface = meets(f, i, from, way, was, stone.map_or(to, |s| s.0));
+            ground = ground.or(surface.line);
+            slope = slope.or(surface.slope);
+            if !GRAINS && ground.is_some() { return Flight { wall: to, stone: None, ground, slope }; }
         }
-        if d >= reach { return Flight { wall: reach, stone: None, ground }; }
+        if let Some(hit) = stone { return Flight { wall: hit.0, stone, ground, slope }; }
+        if d >= reach { return Flight { wall: reach, stone: None, ground, slope }; }
         was = d;
         if nx < ny { nx += ix; tx += if dx > 0. { 1 } else { -1 }; } else { ny += iy; ty += if dy > 0. { 1 } else { -1 }; }
     }
@@ -164,28 +169,62 @@ fn admits(f: &Floor, i: usize, w: Option<&crate::masonry::Wall>, a: [f32; 3], v:
     })
 }
 
+/// Clearance allowed when a line just touches a surface.
+const RAY_CLEARANCE: f32 = 1e-3;
+
+#[derive(Default)]
+struct SurfaceHit { line: Option<f32>, slope: Option<f32> }
+
 /// Where a line meets the ground or the ceiling of one tile, between `from` and `to` along it.
-fn meets(f: &Floor, i: usize, a: Point, v: Point, from: f32, to: f32) -> Option<f32> {
-    if i >= f.tiles.len() || !f.tiles[i].open() { return None; }
+fn meets(f: &Floor, i: usize, a: Point, v: Point, from: f32, to: f32) -> SurfaceHit {
+    if i >= f.tiles.len() || !f.tiles[i].open() { return SurfaceHit::default(); }
     let z = |k: f32| a.2 + v.2 * k;
     // The first place along it that is under so high a ground, or over so high a roof.
     let first = |at: f32, h: f32, over: bool, to: f32| {
-        let bad = |k: f32| if over { z(k) > h + 1e-3 } else { z(k) < h - 1e-3 };
+        let bad = |k: f32| if over { z(k) > h + RAY_CLEARANCE } else { z(k) < h - RAY_CLEARANCE };
         if bad(at) { Some(at) } else if bad(to) { Some((h - a.2) / v.2) } else { None }
     };
     let chipped = f.walls.paving_cut_at(i);
     let roof = if chipped { None } else { first(from, f.ceil[i], true, to) };
-    // Where the ground is not level it is looked at a little at a time, from just inside.
-    let ground = if chipped { cut_planes(f, i, a, v, from, to, first) } else if f.lies_level(i) { first(from, f.ground[i], false, to) } else {
+    let mut slope = None;
+    let ground = if chipped { cut_planes(f, i, a, v, from, to, first) }
+    else if f.lies_level(i) { first(from, f.ground[i], false, to) }
+    else if f.slopes(i) && !f.heaps.on(i) && f.steps_in(i).is_none() {
+        let (x, y) = (i as i32 % f.w, i as i32 / f.w);
+        let corners = f.corners(x, y);
+        let hit = slope_contact(corners, (a.0 - x as f32, a.1 - y as f32, a.2), v, from, to);
+        if corners[1..].iter().any(|&h| h != corners[0]) { slope = hit; }
+        hit
+    } else {
+        // Steps and ground with heaps are looked at a little at a time, from just inside.
         let n = ((to - from) * 8.).ceil().larger(1.);
-        (0..n as i32).map(|k| from + (to - from) * (k as f32 + 0.5) / n).find(|&k| z(k) < f.ground_in(i, (a.0 + v.0 * k).clamp((i as i32 % f.w) as f32, (i as i32 % f.w) as f32 + 0.999) - (i as i32 % f.w) as f32, (a.1 + v.1 * k).clamp((i as i32 / f.w) as f32, (i as i32 / f.w) as f32 + 0.999) - (i as i32 / f.w) as f32) - 1e-3)
+        (0..n as i32).map(|k| from + (to - from) * (k as f32 + 0.5) / n).find(|&k| z(k) < f.ground_in(i, (a.0 + v.0 * k).clamp((i as i32 % f.w) as f32, (i as i32 % f.w) as f32 + 0.999) - (i as i32 % f.w) as f32, (a.1 + v.1 * k).clamp((i as i32 / f.w) as f32, (i as i32 / f.w) as f32 + 0.999) - (i as i32 / f.w) as f32) - RAY_CLEARANCE)
     };
     let deck = f.deck_over(i).and_then(|k| {
         let ((under, top), (za, zb)) = (f.deck_faces(k), (z(from), z(to)));
-        if za.larger(zb) <= under + 1e-3 || za.smaller(zb) >= top - 1e-3 { return None; }
+        if za.larger(zb) <= under + RAY_CLEARANCE || za.smaller(zb) >= top - RAY_CLEARANCE { return None; }
         Some(if za >= top { (top - a.2) / v.2 } else if za <= under { (under - a.2) / v.2 } else { from })
     });
-    [roof, ground, deck].into_iter().flatten().reduce(Alike::smaller)
+    SurfaceHit { line: [roof, ground, deck].into_iter().flatten().reduce(Alike::smaller), slope }
+}
+
+/// The ground is planar on either side of the same diagonal used by `rise`.
+fn slope_contact(corners: [f32; 4], a: Point, v: Point, from: f32, to: f32) -> Option<f32> {
+    let point = |t: f32| ((a.0 + v.0 * t).clamp(0., 1.), (a.1 + v.1 * t).clamp(0., 1.));
+    let gap = |t: f32, (u, w): (f32, f32)| a.2 + v.2 * t - crate::land::rise(corners, u, w);
+    let first = |at: f32, low: f32, end: f32, high: f32| {
+        if low < -RAY_CLEARANCE { return Some(at); }
+        if high >= -RAY_CLEARANCE { return None; }
+        Some(at + (end - at) * (low / (low - high)).clamp(0., 1.))
+    };
+    let (near, far) = (point(from), point(to));
+    let (low, high) = (gap(from, near), gap(to, far));
+    let (d0, d1) = (near.0 + near.1 - 1., far.0 + far.1 - 1.);
+    if d0 != 0. && d1 != 0. && (d0 < 0.) != (d1 < 0.) {
+        let at = from + (to - from) * (d0 / (d0 - d1));
+        let there = gap(at, point(at));
+        first(from, low, at, there).or_else(|| first(at, there, to, high))
+    } else { first(from, low, to, high) }
 }
 
 /// Walks the exact horizontal grain columns under a ray, only within a tile that has chipped paving.
@@ -256,7 +295,7 @@ pub fn sees(f: &Floor, a: Point, b: Point, props: bool) -> bool {
             let (px, py) = (cx - dx * u, cy - dy * u);
             if u > 0. && u < 1. && px * px + py * py < ROUND_R * ROUND_R { return false; }
         }
-        if (f.tall || f.walls.paving_cut_at(i)) && meets(f, i, (ax, ay, az), (dx, dy, bz - az), was, to).is_some() { return false; }
+        if (f.tall || f.walls.paving_cut_at(i)) && meets(f, i, (ax, ay, az), (dx, dy, bz - az), was, to).line.is_some() { return false; }
         if end { return true; }
         was = to;
         if tx < ty { tx += ix; x += sx; } else { ty += iy; y += sy; }
@@ -304,4 +343,33 @@ pub fn slide_at(f: &Floor, at: Point, dx: f32, dy: f32, r: f32, head: f32, block
         if f.tall { let g = f.bears(x, y, z); if (g - z).abs() <= CLIMB + 1e-3 { z = g; } }
     }
     (x, y, hit)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::{land::Soil, map::{Tile, blank}};
+
+    #[test]
+    fn a_ray_meets_the_first_face_of_a_narrow_ridge() {
+        let mut f = blank(0, 0, 5, 5, vec![]);
+        f.tall = true;
+        f.tiles.fill(Tile::Floor);
+        f.flags.fill(0);
+        f.soil = vec![Soil::Rock; f.tiles.len()];
+        for (x, y) in [(3., 1.), (1., 3.)] { let i = f.idx(x, y); f.ground[i] = CLIMB; }
+        let [nw, ne, sw, se] = f.corners(2, 2);
+        assert!(nw == 0. && ne == sw && se == 0. && ne > 0.09, "{nw}, {ne}, {sw}, {se}");
+
+        let z = ne * 0.96;
+        let (a, b) = ((2.25, 2.25, z), (2.75, 2.75, z));
+        let contact = (z / ne - 0.5) * 0.5;
+        for (a, b, step) in [(a, b, 1.), (b, a, -1.)] {
+            let at = shot(&f, a, (step, step, 0.), 0.5).line();
+            assert!((at - contact).abs() < 1e-6, "first contact {contact}, got {at}");
+            assert!(!sees(&f, a, b, false), "the ridge blocks sight");
+        }
+        let z = ne + 0.01;
+        assert!(sees(&f, (2.25, 2.25, z), (2.75, 2.75, z), false));
+    }
 }

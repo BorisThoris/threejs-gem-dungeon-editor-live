@@ -54,7 +54,10 @@ impl World {
         let local = V(x, y, EYE_H - 0.1 + tilt * flown);
         let mut floor = if bent { self.floor_along(x, y, a, reach, flown) } else { None };
         if let Some((u, v)) = floor { far = far.smaller((u - x).hypotenuse(v - y)); }
-        let lined = |feet: f32, d: f32, far: f32, first: bool| {
+        let clears_slope = |d| through.slope.is_none_or(|slope| d < slope);
+        let lined = |feet: f32, d: f32, far: f32, first: bool, wall_slack: f32| {
+            if !clears_slope(d) { return false; }
+            let d = d - wall_slack;
             if !tall { return d < far; }
             if (feet - eye + EYE_H - 0.1).abs() <= crate::heights::CLIMB { return d < if first { flat } else { far }; }
             d < far && (-0.4..2.3).contains(&(eye + tilt * d - feet))
@@ -66,17 +69,18 @@ impl World {
         let (mut mob, mut thing) = (None, None);
         for (i, m) in mobs.iter().enumerate().filter(|(_, m)| m.fightable()) {
             let r = match m.kind { MobKind::Warden | MobKind::Keeper => 0.6, MobKind::Rat | MobKind::Louse | MobKind::Stoat | MobKind::Chiton => 0.3, MobKind::Crown => 1., _ => 0.42 };
-            if let Some(d) = meet(m.x, m.y, r).filter(|d| lined(m.z + if tall { m.h } else { 0. }, *d, far, mob.is_none()) && !behind(if r < 0.4 { LOW_MIDDLE } else { nav::WAIST }, *d)) { (far, mob) = (d, Some(i)); }
+            if let Some(d) = meet(m.x, m.y, r).filter(|d| lined(m.z + if tall { m.h } else { 0. }, *d, far, mob.is_none(), 0.) && !behind(if r < 0.4 { LOW_MIDDLE } else { nav::WAIST }, *d)) { (far, mob) = (d, Some(i)); }
         }
         for (i, t) in self.floor.things.iter().enumerate().filter(|(_, t)| !t.gone && (takes_blows(t.kind) || is_alight(t))) {
             // A torch hangs on the very wall that stops the ball.
             if crate::elder::is_elder(t.kind) {
                 let cos = self.sim.pitch.cosine();
                 let hit = if bent { self.elder_along(i, local, a, far / cos, 0.08).map(|(_, d)| d * cos) } else { self.elder_met(i, a, far + 0.6, 0.08).map(|(_, d)| d) };
-                if let Some(d) = hit { (far, mob, thing) = (d, None, Some(i)); }
+                if let Some(d) = hit.filter(|d| clears_slope(*d)) { (far, mob, thing) = (d, None, Some(i)); }
                 continue;
             }
-            if let Some(d) = meet(t.x, t.y, 0.38).filter(|d| lined(if tall { self.floor.foot_of(t) } else { 0. }, *d - if t.kind == ThingKind::Torch && mob.is_none() { 0.2 } else { 0. }, far, mob.is_none() && thing.is_none()) && !behind(if is_hung(t.kind) { nav::WAIST } else { LOW_MIDDLE }, *d)) { (far, mob, thing) = (d, None, Some(i)); }
+            let slack = if t.kind == ThingKind::Torch && mob.is_none() { 0.2 } else { 0. };
+            if let Some(d) = meet(t.x, t.y, 0.38).filter(|d| lined(if tall { self.floor.foot_of(t) } else { 0. }, *d, far, mob.is_none() && thing.is_none(), slack) && !behind(if is_hung(t.kind) { nav::WAIST } else { LOW_MIDDLE }, *d)) { (far, mob, thing) = (d, None, Some(i)); }
         }
         let mound = if tall || mob.is_some() || thing.is_some() { None } else { self.floor.mound_ahead((x, y, eye), a, tilt, far) };
         let shard = self.shard_along(x, y, a, far, tilt * flown);
@@ -100,5 +104,38 @@ impl World {
         }
         let d = if d == flat { (d - 0.05).larger(0.) } else { d };
         LineOfFire { eye, flat, block, line, far, mob, thing, mound, shard, stop, contact: (x + dx * d, y + dy * d), root, rope, floor }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::land::Soil;
+
+    #[test]
+    fn a_ball_cannot_find_a_same_level_target_through_a_ridge() {
+        let mut w = World::lab(5);
+        w.floor.things.clear();
+        w.mobs.clear();
+        w.lost.clear();
+        w.lab_guard(9.5, 6.5, false);
+        w.floor.tall = true;
+        w.floor.ground.fill(0.);
+        w.lab_stand(5.5, 6.5);
+        w.mobs[0].z = w.player.z;
+        let shot = |w: &World| w.ball_line(w.player.x, w.player.y, 0., 5., &w.mobs).1;
+
+        w.sim.pitch = -0.52f32.arctangent();
+        let flat = shot(&w);
+        assert!(flat.line < 3. && flat.mob == Some(0), "the first target is assisted across level ground");
+
+        w.floor.soil = vec![Soil::Rock; w.floor.tiles.len()];
+        assert_eq!(shot(&w).mob, Some(0), "level bare rock allows the same aim assistance");
+        for (x, y) in [(8., 5.), (8., 7.)] { let i = w.floor.idx(x, y); w.floor.ground[i] = crate::heights::CLIMB; }
+        let ridge = shot(&w);
+        assert!(ridge.line < flat.line && ridge.stop == ridge.line && ridge.mob.is_none(),
+            "a ridge at {} before the level plane at {} must stop the ball, got {:?}", ridge.line, flat.line, ridge.mob);
+        w.sim.pitch = 0.;
+        assert_eq!(shot(&w).mob, Some(0), "the same target can be hit just above the ridge");
     }
 }
