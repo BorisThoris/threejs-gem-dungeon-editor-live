@@ -1098,6 +1098,10 @@ impl World {
     fn floor_breaks(&mut self, tile: usize, low: f32, paving: bool, rock: bool) -> f32 {
         let (x, y) = (tile as i32 % self.floor.w, tile as i32 / self.floor.w);
         let top = self.floor.ground[tile];
+        // Moving goods measure their height from the ground, which is about to change.
+        let in_air: Vec<_> = self.lost.iter().enumerate().filter(|(_, l)| {
+            l.goods().is_some() && self.floor.idx(l.at.0, l.at.1) == tile
+        }).map(|(i, l)| (i, self.floor.ground_at(l.at.0, l.at.1))).collect();
         let country = self.floor.is_country();
         let laid = (paving && !country).then(|| self.floor.paving_in_tile(x, y));
         if !self.floor.excavated(tile) { self.floor.walls.paving_forget(tile, false); }
@@ -1114,10 +1118,14 @@ impl World {
             self.floor.soil[tile] = crate::land::Soil::Built;
         }
         self.sim.links.bind_floor(&mut self.floor);
+        for (i, old) in in_air {
+            let l = &mut self.lost[i];
+            let drops = old - self.floor.ground_at(l.at.0, l.at.1);
+            l.goes_by(V(0., 0., drops));
+        }
         top - low
     }
-    /// What stood or lay there goes along: what stands breaks up, and what somebody may pick up falls from where it lay, `deep` over what is under it
-    /// now, and through the hole as everything does.
+    /// What stood or lay there goes along. Loose goods and lit bombs fall from where they lay, `deep` over the new ground.
     fn brink_goes(&mut self, tile: usize, deep: f32) {
         let (x, y) = (tile as i32 % self.floor.w, tile as i32 / self.floor.w);
         let (mx, my) = (x as f32 + 0.5, y as f32 + 0.5);
@@ -1128,7 +1136,8 @@ impl World {
             if solid { if is_breakable(kind) { self.smash(i); } else { self.floor.things[i].gone = true; self.unblock(x, y); } continue; }
             // What is on its way already falls by itself.
             if self.goes(i) { continue; }
-            if !crate::ground::portable(kind) { self.floor.things[i].gone = true; continue; }
+            if crate::tossing::armed_bomb(t) { self.floor.things[i].state = 1; }
+            else if !crate::ground::portable(kind) { self.floor.things[i].gone = true; continue; }
             let lay = self.goods_lie(i).map_or(0., |(_, at, _)| at.2);
             // The collapsing surface tips loose goods into the opening.
             let v = V(mx - x, my - y, 0.) * 3.;
@@ -1333,6 +1342,64 @@ mod tests {
         assert!(saved.floor.shaft_port(tile, false).is_none());
         assert!(saved.links().holes[0].over == from && !saved.links().holes[0].partial());
         assert_eq!(saved.links().holes.len(), 1);
+    }
+
+    #[test]
+    fn opening_the_ground_under_a_lit_bomb_sends_it_down_with_its_fuse() {
+        let (mut w, tile) = World::lab_fine_bore().expect("a generated natural roof reachable from above");
+        let (x, y) = ((tile % w.floor.w as usize) as f32, (tile / w.floor.w as usize) as f32);
+        let from = w.floor.place;
+        let to = w.shaft_below(tile).unwrap().place;
+        assert_eq!(w.lab_bore_point(x + 0.53125, y + 0.53125, 0.15), None);
+        let port = w.floor.shaft_port(tile, false).unwrap();
+        let (bx, by) = (x + 0.40625, y + 0.40625);
+        assert!(!port.contains(bx, by), "the planted bomb starts on solid rock");
+        let fuse = crate::tuning::BOMB_FUSE;
+        let t = w.floor.add_thing(ThingKind::Bomb, bx, by, 0);
+        (t.on, t.t) = (true, fuse);
+        let bomb = t.id;
+        assert!(!w.goes(bomb));
+        assert!(w.lab_open_ground(tile) && w.floor.floor_hole(tile));
+        assert!(!w.floor.things[bomb].gone && w.goes(bomb), "the supported bomb becomes a falling body");
+        assert_eq!(w.floor.things[bomb].t, fuse);
+        let mut w = World::resume(&w.save_exact()).expect("the opened floor and the bomb in flight can be saved");
+        assert!(w.goes(bomb) && w.floor.things[bomb].t == fuse);
+
+        let mut left = None;
+        let mut booms = 0;
+        for _ in 0..210 {
+            w.step(&Input::default());
+            assert_eq!(w.floor.place, from);
+            left = left.or_else(|| w.place_within(to, |w| {
+                w.floor.things.iter().find(|t| crate::tossing::armed_bomb(t)).map(|t| t.t)
+            }).flatten());
+            assert!(w.events.iter().all(|e| e.kind != Ev::Boom), "the bomb does not detonate upstairs");
+            booms += w.links().beyond.iter().filter(|(id, e)| *id == to && e.kind == Ev::Boom).count();
+        }
+        let left = left.expect("the same lit bomb reaches the generated room below");
+        assert!(0. < left && left < fuse);
+        assert_eq!(booms, 1, "the bomb detonates once below");
+    }
+
+    #[test]
+    fn opening_the_ground_keeps_a_rolling_bomb_at_its_world_height() {
+        let (mut w, tile) = World::lab_fine_bore().expect("a generated natural roof reachable from above");
+        let (x, y) = ((tile % w.floor.w as usize) as f32 + 0.53125, (tile / w.floor.w as usize) as f32 + 0.53125);
+        let mouth = w.shaft_below(tile).unwrap();
+        let top = w.floor.ground_at(x, y);
+        let id = w.set_down(ThingKind::Bomb, x, y, 0);
+        (w.floor.things[id].on, w.floor.things[id].t) = (true, crate::tuning::BOMB_FUSE);
+        w.goods_sent(id, 0.6, V(0.5, 0., 0.), V(0., 1., 0.));
+        let body = w.lost.iter().find(|l| l.goods() == Some(id)).unwrap();
+        let (at, v, spin) = (body.at + V(0., 0., top), body.v, body.spin);
+
+        let cap = w.bore_cap(mouth);
+        let plane = (cap.top * CELLS as f32).floor() as i32 + w.links().lie(mouth.place).nought;
+        w.link_shaft(tile, mouth, plane, false, false);
+        assert!(w.floor.ground_at(x, y) < top);
+        let body = w.lost.iter().find(|l| l.goods() == Some(id)).unwrap();
+        assert!((body.at + V(0., 0., w.floor.ground_at(x, y)) - at).len() < 1e-5);
+        assert_eq!((body.v, body.spin), (v, spin));
     }
 
     #[test]

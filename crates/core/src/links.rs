@@ -312,7 +312,7 @@ impl Lifted {
     }
 }
 impl Lost {
-    fn goes_by(&mut self, by: V) { self.at = self.at + by; for p in &mut self.parts { p.at = p.at + by; } }
+    pub(crate) fn goes_by(&mut self, by: V) { self.at = self.at + by; for p in &mut self.parts { p.at = p.at + by; } }
     /// Whether nothing holds it where it is: no root, no chain, nothing it lies under.
     fn goes_free(&self) -> bool { self.shard.as_ref().is_none_or(|s| s.goes_free()) }
 }
