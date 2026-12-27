@@ -3856,8 +3856,10 @@ pub mod contact {
     pub const ASIDE: f32 = 0.6;
 }
 pub mod tumble {
-    /// How many times a joint and the room share out a contact, and the space that remains outside a surface.
-    pub const WALL_PASSES: usize = 6;
+    /// How many rounds can add new surface contacts, and how many times the constraints share their load each round.
+    pub const WALL_CHECKS: usize = 2;
+    pub const WALL_PASSES: usize = 3;
+    /// Length of one recovery probe and the skin of free space left outside a surface, in tiles.
     pub const SWEEP: f32 = 0.09;
     pub const WALL_GAP: f32 = 0.002;
     /// Side of a bin of nearby contact grains, in tiles.

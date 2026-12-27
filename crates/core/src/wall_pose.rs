@@ -23,8 +23,12 @@ impl Bounds {
     /// Where a round body is against a rectangular solid, from the side its motion came in on.
     fn push(self, at: V, r: f32, from: V) -> Option<V> {
         let by = at - self.nearest(at);
-        let far = by.len();
-        if far > 0. { return (far < r).then(|| by * ((r - far) / far)); }
+        let square = by.dot(by);
+        if square > 0. {
+            if square >= r * r { return None; }
+            let far = square.sqrt();
+            return Some(by * ((r - far) / far));
+        }
         let sides = [
             (V(self.low.0 - at.0 - r, 0., 0.), from.0 < self.low.0), (V(self.high.0 - at.0 + r, 0., 0.), from.0 > self.high.0),
             (V(0., self.low.1 - at.1 - r, 0.), from.1 < self.low.1), (V(0., self.high.1 - at.1 + r, 0.), from.1 > self.high.1),
@@ -85,7 +89,49 @@ impl Bounds {
 #[derive(Clone, Copy)]
 struct Crossing { at: f32, normal: V }
 
-struct Shape { bounds: Vec<Bounds>, slots: Vec<Vec<usize>>, bins: OnceLock<Vec<Bin>> }
+struct Shape { bounds: Vec<Bounds>, slots: Vec<Vec<usize>>, bins: OnceLock<Vec<Bin>>, clusters: OnceLock<Vec<Vec<Cluster>>> }
+
+/// A patch of a part's attached places. The ordering is independent of how the part bends.
+pub(crate) struct Cluster { pub at: V, pub reach: f32, pub slots: Vec<usize> }
+
+impl Cluster {
+    pub(crate) fn held(&self, f: Figure, body: &Body) -> Option<(V, f32)> {
+        if body.skin.is_empty() || self.slots.iter().all(|&i| body.skin.get(i).is_some_and(|g| g.held)) { return Some((self.at, self.reach)); }
+        let p = plan(f);
+        let mut b = Bounds::empty();
+        let held = || self.slots.iter().filter(|&&i| body.skin.get(i).is_some_and(|g| g.held)).map(|&i| &p.slots[i]);
+        for s in held() { b.add(s.at); }
+        if b.low.0 > b.high.0 { return None; }
+        let at = (b.low + b.high) * 0.5;
+        Some((at, held().map(|s| (s.at - at).len() + p.grain * s.big * SKIN).fold(0., Alike::larger)))
+    }
+}
+
+pub(crate) fn clusters(f: Figure) -> &'static [Vec<Cluster>] {
+    use crate::tuning::tumble::WALL_CELL;
+    let shape = shape(f);
+    shape.clusters.get_or_init(|| {
+        let p = plan(f);
+        shape.slots.iter().map(|slots| {
+            let mut cells = std::collections::BTreeMap::<_, Vec<usize>>::new();
+            for &i in slots {
+                let s = &p.slots[i];
+                let cell = |x: f32| (x / WALL_CELL).floor() as i32;
+                cells.entry((cell(s.at.0), cell(s.at.1), cell(s.at.2))).or_default().push(i);
+            }
+            cells.into_values().map(|slots| {
+                let mut b = Bounds::empty();
+                for &i in &slots { b.add(p.slots[i].at); }
+                let at = (b.low + b.high) * 0.5;
+                let reach = slots.iter().map(|&i| { let s = &p.slots[i]; (s.at - at).len() + p.grain * s.big * SKIN }).fold(0., Alike::larger);
+                Cluster { at, reach, slots }
+            }).collect()
+        }).collect()
+    })
+}
+
+pub(crate) fn breadth(p: &Part) -> f32 { p.turn.0.len().larger(p.turn.1.len()).larger(p.turn.2.len()) }
+
 
 /// The grains nearest a probe, kept in squares two grains wide so places in a far corner are never read.
 #[derive(Default)]
@@ -115,7 +161,7 @@ fn shape(f: Figure) -> &'static Shape {
     static ALL: [OnceLock<Shape>; Figure::ALL.len()] = [const { OnceLock::new() }; Figure::ALL.len()];
     let make = || {
         let p = plan(f);
-        let mut a = Shape { bounds: vec![Bounds::empty(); p.parts], slots: vec![vec![]; p.parts], bins: OnceLock::new() };
+        let mut a = Shape { bounds: vec![Bounds::empty(); p.parts], slots: vec![vec![]; p.parts], bins: OnceLock::new(), clusters: OnceLock::new() };
         for (i, s) in p.slots.iter().enumerate() {
             let k = s.part as usize;
             let r = p.grain * s.big * SKIN;
@@ -334,6 +380,19 @@ impl<'a> Room<'a> {
         (by.len() > 0.).then_some(Hit { at: p, by })
     }
 
+    pub(crate) fn stops_pose(&self, f: Figure, body: &Body, parts: &[Part], base: V, origin: V) -> bool {
+        let p = plan(f);
+        parts.iter().zip(clusters(f)).any(|(part, cells)| {
+            let scale = breadth(part);
+            cells.iter().filter(|c| self.near_obstacle(part.put(c.at) + base, c.reach * scale))
+                .flat_map(|c| &c.slots).any(|&i| {
+                    let s = &p.slots[i];
+                    body.skin.get(i).is_none_or(|g| g.held) &&
+                        self.contact(part.put(s.at) + base, p.grain * s.big * scale * SKIN, origin).is_some()
+                })
+        })
+    }
+
     pub(crate) fn near_ball(&self, at: V, radius: f32) -> bool { self.near(Bounds::around(at, radius), true) }
     pub(crate) fn near_obstacle(&self, at: V, radius: f32) -> bool { self.near(Bounds::around(at, radius), false) }
     pub(crate) fn shut(&self, at: V, radius: f32) -> bool { self.contact(at, radius, at).is_some() }
@@ -347,6 +406,7 @@ impl<'a> Room<'a> {
 
     /// The side a probe met, and where it was still free just before touching.
     pub(crate) fn sweep_hit(&self, from: V, to: V, radius: f32) -> Option<(V, V)> {
+        if from == to { return None; }
         let bounds = Bounds::along(from, to, radius);
         if !self.near(bounds, false) || self.shut(from, radius) { return None; }
         let mut until = Crossing { at: 1., normal: V::default() };
