@@ -767,6 +767,8 @@ impl Level {
             (n > 0.).then(|| (snap(low / n + 0.7 + 0.7 * lump(31)), [to.0, to.1].map(|v| (v / long * deep * 254.).round() as i8)))
         };
         let soil = |x: i32, y: i32| if sea(x, y) { Soil::Shore } else { f.soil[id(x, y)] };
+        let cut_roofs: std::collections::BTreeSet<_> = f.paving_cuts()
+            .filter_map(|(i, roof, _)| roof.then_some(i)).collect();
         // What lies past its edge never changes.
         if self.afar.0 != Some(f.seed) { self.afar = (Some(f.seed), f.afar().iter().map(afar).collect()); }
         self.slabs.extend_from_slice(&self.afar.1);
@@ -830,6 +832,15 @@ impl Level {
                             let Some((from, to, lift)) = riser(hem, next, s, hi) else { continue };
                             (from, to, lift)
                         } else {
+                            // The edge over an opening shows what is left in the roof next to it.
+                            if hi >= SKY && from >= lo && rock == Soil::Built as u8
+                                && (f.roof_hole(i) || f.roof_was(i) != f.ceil[i] || cut_roofs.contains(&id(a, b))) {
+                                let pieces = f.roof_pieces(a, b);
+                                if !pieces.is_empty() || f.laid(a, b, true).is_some() {
+                                    Self::roof_edge(&mut self.slabs, &pieces, (a, b), (s + 2) % 4, from, there[1].0);
+                                    continue;
+                                }
+                            }
                             // Between a roof and what grows on it.
                             let under = if from > lo && rock == Soil::Rock as u8 { hung(x, y).map(|h| h.max(lo)) } else if from > lo { [from; 4] } else { [lo; 4] };
                             let Some(face) = riser(under, crown(f, a, b), s, hi) else { continue };
@@ -1056,6 +1067,47 @@ mod tests {
         Level::roof_edge(&mut shut, &pieces, at, side, roof, roof);
         assert!(shut.is_empty(), "a roof at the same height has no exposed edge");
     }
+    #[test]
+    fn a_courtyard_roof_opening_shows_only_surviving_slab_ends() {
+        use gem_core::land::{LAND, Spot};
+
+        let mut w = gem_core::World::lab_land(LAND);
+        let x = w.floor.fitting_stand().0.floor() as i32;
+        let y = w.floor.fitting_stand().1.floor() as i32;
+        let id = |x: i32, y: i32| (y * w.floor.w + x) as usize;
+        let (s, (a, b), roof, top, expected) = [(-1, 0), (0, -1), (1, 0), (0, 1)].into_iter().enumerate()
+            .filter_map(|(s, (dx, dy))| {
+                let (a, b) = (x + dx, y + dy);
+                let i = id(a, b);
+                let roof = w.floor.ceil[i];
+                let top = w.floor.over[i];
+                if roof >= SKY || w.floor.room_at[i] != Spot::Yard as i16 { return None; }
+                let mut expected = Vec::new();
+                Level::roof_edge(&mut expected, &w.floor.roof_pieces(a, b), (a, b), (s + 2) % 4, roof, top);
+                (expected.len() > 1).then_some((s, (a, b), roof, top, expected))
+            }).next().expect("a joint in the laid roof beside the fitting stand");
+
+        w.lab_unroof(x, y, x + 1, y + 1);
+        for _ in 0..36 { w.step(&gem_core::Input::default()); }
+        assert!(w.floor.under_sky(x as f32 + 0.5, y as f32 + 0.5));
+        assert!(!w.floor.under_sky(a as f32 + 0.5, b as f32 + 0.5));
+        let mut level = Level::default();
+        level.build(&w.floor);
+        let axis = s % 2;
+        let along = 1 - axis;
+        let corner = [x as f32, y as f32];
+        let edge = corner[axis] + (s >= 2) as u8 as f32;
+        let through = |from: f32, to: f32, low: f32, high: f32| from < high - 0.005 && to > low + 0.005;
+        let faces: Vec<_> = level.slabs.iter().filter(|q| q.meta[0] & 15 == WALL + s as u8
+            && q.pos[axis] == edge
+            && through(q.pos[along], q.pos[along] + q.size[0], corner[along], corner[along] + 1.)
+            && through(q.pos[2], q.pos[2] + q.size[1], roof, top)).collect();
+        assert_eq!(faces.len(), expected.len(), "a generic side must not cover the laid faces");
+        for (face, slab) in faces.into_iter().zip(&expected) {
+            assert_eq!((face.pos, face.size, face.meta), (slab.pos, slab.size, slab.meta));
+        }
+    }
+
     use std::collections::BTreeMap;
 
     #[test]

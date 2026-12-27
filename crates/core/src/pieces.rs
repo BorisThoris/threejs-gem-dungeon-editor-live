@@ -316,7 +316,19 @@ impl Floor {
     }
 
     fn mass_at(&self, p: [f32; 3]) -> Option<Piece> {
-        self.mass(p, self.ground_slope(p[0].floor() as i32, p[1].floor() as i32)).filter(|q| q.holds(p))
+        let (x, y) = (p[0].floor() as i32, p[1].floor() as i32);
+        self.deck_piece(x, y).filter(|q| q.holds(p))
+            .or_else(|| self.mass(p, self.ground_slope(x, y)).filter(|q| q.holds(p)))
+    }
+
+    /// The deck of this tile shares its occupied bounds with movement and sight.
+    fn deck_piece(&self, x: i32, y: i32) -> Option<Piece> {
+        if self.decks.is_empty() || !self.inside(x, y) { return None; }
+        let k = self.deck_over((y * self.w + x) as usize)?;
+        let (lo, hi) = self.deck_faces(k);
+        Some(Piece { id: Id::new(x, y, DECK, 0), kind: Kind::Slab, of: self.decks[k].stuff,
+            from: [x as f32, y as f32, lo], to: [x as f32 + 1., y as f32 + 1., hi], out: [0.; 4],
+            edge: 0., chips: [0.; 8], turn: 0., rise: 0., sound: 1., firm: true, slope: None })
     }
 
     /// The material cell at a height. The ground can fill just part of its upper cells.
@@ -329,15 +341,19 @@ impl Floor {
         let to = [a, b, c].map(|v| (v + 1) as f32 / CELLS as f32);
         let cube = |layer: u32, lo: f32, hi: f32| {
             let backing = layer == BELOW && i.is_some_and(|i| self.yard_backing(i));
-            let of = if backing { self.yard_material(p[0], p[1], p[2]) } else { self.rock_at(p[0], p[1], p[2]) };
-            let earth = if backing { of == Stuff::Earth } else {
-                self.is_land() && i.is_some_and(|i| self.soil.get(i).is_some_and(|s| !matches!(s, crate::land::Soil::Rock | crate::land::Soil::Built)))
-            };
+            let of = if backing { self.yard_material(p[0], p[1], p[2]) }
+            else if let Some((i, soil)) = i.and_then(|i| self.soil.get(i).map(|&s| (i, s)))
+                .filter(|&(_, soil)| layer == BELOW && self.is_country() && !matches!(soil, crate::land::Soil::Rock | crate::land::Soil::Built))
+            {
+                let top = crate::lie::cell(crate::lie::column_ground(self, i, (a.rem_euclid(CELLS), b.rem_euclid(CELLS))));
+                let layers = self.layers.get_or_init(|| crate::layers::Layers::new(self.seed));
+                layers.under(a, b, c.smaller(top - 1), top * (64 / CELLS), soil).map_or(Stuff::Earth, |l| l.stuff())
+            } else { self.rock_at(p[0], p[1], p[2]) };
+            let earth = matches!(of, Stuff::Earth | Stuff::Sand | Stuff::Clay | Stuff::Gravel);
             let kind = if earth { Kind::Earth } else { Kind::Rock };
             Some(piece(Id::new(a, b, layer, c as u32 & 0xf_ffff), kind, of, [from[0], from[1], from[2].larger(lo)], [to[0], to[1], to[2].smaller(hi)]))
         };
         let Some(i) = i else { return if self.is_land() { None } else { cube(OUTSIDE, f32::MIN, f32::MAX) } };
-        if let Some(k) = self.deck_over(i) { let (lo, hi) = self.deck_faces(k); if p[2] >= lo && p[2] < hi { return Some(piece(Id::new(x, y, DECK, k as u32), Kind::Slab, self.decks[k].stuff, [x as f32, y as f32, lo], [x as f32 + 1., y as f32 + 1., hi])); } }
         if self.tiles[i].open() {
             let ground = if let Some(c) = slope {
                 crest(c, [from[0] - x as f32, from[1] - y as f32], [to[0] - x as f32, to[1] - y as f32])
@@ -449,6 +465,7 @@ impl Floor {
         let mut had = gem_matter::same::Seen::new();
         let (mut paver, mut laid) = (Paver::new(self), gem_matter::same::Seen::new());
         for &(x, y) in &tiles {
+            if let Some(q) = self.deck_piece(x, y).filter(|q| into(q.from, q.to)) { all.pieces.push(q); }
             for s in yard.reach(x, y).to_vec() {
                 if !into(s.from.map(|v| v as f32 * GRAIN), s.to.map(|v| v as f32 * GRAIN)) || !had.insert((s.x, s.y, s.key)) { continue; }
                 let Some(q) = self.cut(&s, &hung) else { continue };

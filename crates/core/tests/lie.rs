@@ -329,3 +329,65 @@ fn the_rock_of_a_distant_island_continues_below_the_water() {
     } }
     assert!(above.iter().all(|n| *n > 0), "island samples east and south: {above:?}");
 }
+
+#[test]
+fn the_generated_bridge_occupies_the_same_space_in_all_queries() {
+    use gem_core::pieces::Kind;
+    use gem_matter::Stuff;
+
+    let mut land = Floor::land(LAND);
+    let (tile, other) = (land.decks.last().unwrap().tile as usize, land.decks[0].tile as usize);
+    assert_ne!(tile, other);
+    let (x, y) = (tile as i32 % land.w, tile as i32 / land.w);
+    let (lo, hi) = land.deck_faces(land.deck_over(tile).unwrap());
+    let z = (lo * CELLS as f32 - 0.5).ceil() as i32;
+    let point = [x as f32 + 0.375, y as f32 + 0.375, (z as f32 + 0.5) / CELLS as f32];
+    let (a, b) = (x * CELLS + 1, y * CELLS + 1);
+    let board = land.stands_at(point).unwrap().0;
+    assert_eq!((board.kind, board.of), (Kind::Slab, Stuff::Wood));
+    assert_eq!((board.from[2], board.to[2]), (lo, hi));
+    let bounds = (point.map(|v| v - 0.025), point.map(|v| v + 0.025));
+    let check = |f: &Floor| {
+        assert_eq!(f.stands_at(point).unwrap().0, board);
+        for mass in [false, true] {
+            let all = f.stands_in(bounds.0, bounds.1, mass);
+            assert_eq!(all.pieces.iter().filter(|q| q.id == board.id).count(), 1);
+            assert_eq!(all.at(point), Some(&board));
+        }
+        let whole = Whole::new(f.seed, f);
+        assert_eq!(whole.stands(a, b, z), Stands::Built(f.place));
+        assert_eq!(whole.stands(a, b, z + 1), Stands::Air(f.place));
+        assert_eq!(whole.stands(a, b, z - 1), Stands::Air(f.place));
+    };
+    check(&land);
+    land.lift_deck(other).unwrap();
+    check(&land);
+    land.lift_deck(tile).unwrap();
+    assert!(land.stands_at(point).is_none());
+    assert!(land.stands_in(bounds.0, bounds.1, true).at(point).is_none());
+    assert_eq!(Whole::new(land.seed, &land).stands(a, b, z), Stands::Air(land.place));
+}
+
+#[test]
+fn the_meadow_and_shore_expose_the_same_material_to_both_queries() {
+    use gem_core::land::Soil;
+    use gem_matter::Stuff;
+
+    let land = Floor::land(LAND);
+    let whole = Whole::new(land.seed, &land);
+    for (soil, material) in [(Soil::Meadow, Stuff::Earth), (Soil::Shore, Stuff::Sand)] {
+        let i = (0..land.tiles.len()).find(|&i| land.soil[i] == soil && land.slopes(i)
+            && land.ceil[i] >= gem_core::land::SKY && land.deck_over(i).is_none()).unwrap();
+        let (x, y) = (i as i32 % land.w, i as i32 / land.w);
+        for (u, v) in [(0, 3), (3, 0)] {
+            let (a, b) = (x * CELLS + u, y * CELLS + v);
+            let mut at = [a as f32 + 0.5, b as f32 + 0.5, 0.].map(|p| p / CELLS as f32);
+            let z = (land.bare_at(at[0], at[1]) * CELLS as f32 - 0.5).ceil() as i32 - 1;
+            at[2] = (z as f32 + 0.5) / CELLS as f32;
+            assert_eq!(land.stands_at(at).unwrap().0.of, material);
+            assert!(matches!(whole.stands(a, b, z), Stands::Ground(l) if l.stuff() == material));
+            assert!(land.stands_at([at[0], at[1], at[2] + 1. / CELLS as f32]).is_none());
+            assert_eq!(whole.stands(a, b, z + 1), Stands::Air(land.place));
+        }
+    }
+}

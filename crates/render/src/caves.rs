@@ -13,6 +13,8 @@ use gem_core::sod::LUMPS;
 
 /// What a slab says in `meta[3]` when nobody made what it shows.
 pub(crate) const CAVE: u8 = 253;
+/// A cave wall whose damage is drawn by the surviving geometry. See rock.wgsl.
+const CUT: u8 = 64;
 /// Rows of lumps a strip has more of at a time, so that a hand's breadth dug out of the ground does not ask for another.
 const STEP: i32 = 8;
 /// The corners of a tile.
@@ -84,8 +86,8 @@ impl<'a> Caves<'a> {
                 if let Some(wall) = crate::masonry::bitten(f, a, b) {
                     // The surviving pieces supply the face between the foot and top of the wall.
                     // The cave still supplies any ledge or overhang beyond those pieces.
-                    face(low, high.map(|z| z.min(wall.lo)), by);
-                    face(low.map(|z| z.max(wall.hi)), high, by);
+                    face(low, high.map(|z| z.min(wall.lo)), by | CUT);
+                    face(low.map(|z| z.max(wall.hi)), high, by | CUT);
                 } else { face(low, high, by); }
             } else {
                 let (up, hangs) = (lie(a, b), over(a, b));
@@ -127,7 +129,8 @@ mod tests {
         };
         let mut l = Level::default();
         l.build(f);
-        assert!(l.slabs.iter().any(|s| covers(s, plane, CAVE)), "the intact cave front covers the chosen stone at {at:?}");
+        assert!(l.slabs.iter().any(|s| covers(s, plane, CAVE) && s.meta[2] & CUT == 0),
+            "the intact cave front covers the chosen stone at {at:?}");
 
         w.lab_block_out(at);
         for _ in 0..30 {
@@ -140,5 +143,16 @@ mod tests {
         assert!(l.build(f).1);
         assert!(!l.slabs.iter().any(|s| covers(s, plane, CAVE)), "the intact cave front covers the cut at {at:?}");
         assert!(l.slabs.iter().any(|s| covers(s, plane + depth as f32 * GRAIN, RAW)), "the first solid stone behind {at:?} is visible");
+
+        // Leave a ledge below the cut so the cave and surviving grains share one face.
+        let wall = crate::masonry::bitten(f, x, y).unwrap();
+        let form = Form::of(f).upright(&[(x, y)]).laid(f, |a, b, side| f.walled(a, b, side));
+        let cave = Caves::of(f, &form, &|_, _| false, &|_, _| 0.);
+        let mut slabs = vec![];
+        cave.build(x - 1, y, 0, &[], &[], &|_, _| [wall.lo - 0.25; 4],
+            &|a, b| f.ceil[(b * f.w + a) as usize], &mut slabs, &mut l.pages);
+        let lip = slabs.iter().find(|s| s.meta[3] == CAVE && s.meta[0] & 15 == WALL + 2 && s.pos[0] == plane
+            && s.pos[2] < wall.lo).expect("a cave ledge remains below the cut");
+        assert_ne!(lip.meta[2] & CUT, 0, "the ledge must not carry a second, painted cut");
     }
 }

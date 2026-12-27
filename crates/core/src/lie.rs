@@ -61,8 +61,19 @@ fn up(h: f32) -> i32 { (h * CELLS as f32).ceil() as i32 }
 /// The first cell whose middle is not under that.
 pub(crate) fn cell(h: f32) -> i32 { (h * CELLS as f32 - 0.5).ceil() as i32 }
 fn at(f: &Floor, x: i32, y: i32) -> Option<usize> { f.inside(x, y).then(|| (y * f.w + x) as usize) }
-/// From how high to how high a tile of a floor is open, in its own cells.
-fn air(f: &Floor, i: usize) -> Option<(i32, i32)> { f.tiles[i].open().then(|| (cell(f.bed(i)), cell(f.ceil[i]))) }
+/// Sample the ground where the centre of this geological column meets it.
+pub(crate) fn column_ground(f: &Floor, i: usize, (a, b): (i32, i32)) -> f32 {
+    if f.slopes(i) || f.steps_in(i).is_some() {
+        let middle = |u| (u as f32 + 0.5) / CELLS as f32;
+        f.bare_in(i, middle(a), middle(b))
+    } else { f.bed(i) }
+}
+/// Decks occupy space inside the air of a floor, at their current height.
+fn deck(f: &Floor, i: usize) -> Option<(i32, i32)> {
+    let (lo, hi) = f.deck_faces(f.deck_over(i)?);
+    let (lo, hi) = (cell(lo), cell(hi));
+    (lo < hi).then_some((lo, hi))
+}
 /// The top of what may be dug. Past the edge of the map the country goes on as it is seen from here (`afar`), and round a glade there is nothing.
 fn top(land: &Floor, x: i32, y: i32, cells: fn(f32) -> i32) -> i32 {
     match at(land, x, y) { Some(i) => cells(land.bed(i)), None if land.is_country() => cells(crate::afar::height(land.seed, x, y)).larger(SEABED), None => SEABED }
@@ -205,25 +216,29 @@ impl<'a> Whole<'a> {
     }
     fn pole(&self, x: i32, y: i32) -> Pole<'_> {
         let (a, b) = (x.div_euclid(CELLS), y.div_euclid(CELLS));
+        let sub = (x.rem_euclid(CELLS), y.rem_euclid(CELLS));
         let up = |l: &Lie, (lo, hi): (i32, i32)| (lo + l.nought, hi + l.nought);
         let mut cuts: Vec<_> = self.places.iter().zip(&self.walls).skip(1).filter_map(|((l, f), walls)| {
             let q = l.under(a, b);
             let i = at(f, q.0, q.1)?;
             let struck = f.walls.at(q.0, q.1).and(built_of(&walls[i])).map(|(lo, hi)| up(l, (cell(lo), cell(hi))));
-            Some(Cut { place: f.place, built: work(f, &walls[i], q, (x.rem_euclid(CELLS), y.rem_euclid(CELLS))).into_iter().map(|r| up(l, r)).collect(), air: [air(f, i).map(|r| up(l, r)), struck] })
+            let built = work(f, &walls[i], q, (x.rem_euclid(CELLS), y.rem_euclid(CELLS))).into_iter()
+                .chain(deck(f, i)).map(|r| up(l, r)).collect();
+            let air = f.tiles[i].open().then(|| up(l, (cell(column_ground(f, i, sub)), cell(f.ceil[i]))));
+            Some(Cut { place: f.place, built, air: [air, struck] })
         }).collect();
         let land = self.places[0].1;
         let surface = at(land, a, b);
         let (tall, soil, roof, built) = match surface {
             None => (top(land, a, b, cell), Soil::Rock, None, None),
             Some(i) => {
-                let (ground, soil) = (cell(land.bed(i)), land.soil[i]);
+                let (ground, soil) = (cell(column_ground(land, i, sub)), land.soil[i]);
                 let built = (soil == Soil::Built).then_some(ground);
                 match land.tiles[i] {
                     t if !t.open() && t != Tile::Void => (cell(land.ceil[i]), soil, None, built),
                     // Under a roof there is air, and over it again the hill, or whatever somebody laid there.
-                    t if t.open() && land.ceil[i] < land.over[i] => (cell(land.over[i]), soil, Some((ground, cell(land.ceil[i]), top(land, a, b, cell))), built),
-                    _ => (top(land, a, b, cell), soil, None, built),
+                    t if t.open() && land.ceil[i] < land.over[i] => (cell(land.over[i]), soil, Some((ground, cell(land.ceil[i]), ground)), built),
+                    _ => (ground, soil, None, built),
                 }
             }
         };
@@ -239,6 +254,9 @@ impl<'a> Whole<'a> {
             for &(_, high) in &laid { top = top.larger(high); }
             // The original plot stays carved out. Where a stone came out there is air.
             cuts.push(Cut { place: land.place, built: laid, air: [None, Some((cell(lo), cell(hi)))] });
+        }
+        if let Some(slab) = surface.and_then(|i| deck(land, i)) {
+            cuts.push(Cut { place: land.place, built: vec![slab], air: [None, None] });
         }
         let backing = surface.is_some_and(|i| land.yard_backing(i));
         let layers = if backing { land.layers.get_or_init(|| Layers::new(land.seed)) } else { &self.layers };
