@@ -392,6 +392,7 @@ impl World {
                 (format!("Fit a Quiet Watch coat\n{iron}/{WATCH_IRON} iron. Lighter, quieter and less protection."), true)
             }
             _ => {
+                if r.met && let Some(survey) = self.ilse_survey_offer(m) { return Some(survey); }
                 if r.met && let Some(job) = self.coat_job(m, p) {
                     job.words(&self.player)
                 } else {
@@ -424,6 +425,7 @@ impl World {
             self.home.folk[who].met = true;
             return self.folk_says(id, p.hello, p.hello);
         }
+        if self.ilse_survey_offer(m).is_some() { return self.orders_from_ilse(who); }
         if self.player.motion.bend >= 0.5 && self.patches_coats_here(m, p)
             && let Some(patch) = crate::coat_repair::Patch::offer(&self.player) {
             self.home.folk[who].dealt = true;

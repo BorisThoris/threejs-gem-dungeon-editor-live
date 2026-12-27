@@ -200,6 +200,10 @@ impl World {
             p.gear.irons.held = None;
             p.arms.lining = had.arms.lining;
             (p.items, p.gaps, p.slots) = (had.items.clone(), had.gaps, had.slots);
+        } else if self.village_jobs_here() && self.jobs.circuit.known() {
+            // Ilse's survey maps are meant for the way down, even before the keeper's chest has been used.
+            let room = p.slots - p.items.len();
+            for item in had.items.iter().copied().filter(|&item| item == crate::Item::Mapping).take(room) { p.put_in(item); }
         }
         // A fitted coat goes with its wearer. The Bearer's original plates were given at the counter.
         if had.arms.lining == crate::arsenal::outfit::QUIET_WATCH || self.ways.dives == 0 && had.arms.kit == 25 {

@@ -7,6 +7,8 @@ use crate::nav::{FAR, Field};
 use crate::tuning::{east::*, lake::{SINGS, SKIN}};
 use gem_matter::same::Same;
 
+pub(crate) mod orders;
+
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Post { Shore, Pass }
 
@@ -64,7 +66,7 @@ fn bearing(f: &Floor, i: usize, toward: &Field) -> Option<f32> {
 impl World {
     pub(crate) fn east_surveyed(&self) -> bool {
         self.ways.above && self.seats() == 1 && self.home.road
-            && crate::folk::which(MobKind::Watcher).is_some_and(|who| self.home.folk[who].dealt)
+            && (self.jobs.circuit.known() || crate::folk::which(MobKind::Watcher).is_some_and(|who| self.home.folk[who].dealt))
     }
 
     fn east_here(&self) -> bool { self.floor.is_country() && self.east_surveyed() }
@@ -163,6 +165,7 @@ impl World {
             self.say(where_to);
             return;
         }
+        let Some(which) = post(t) else { return };
         let Reading { dry, ice } = self.east_reading();
         self.floor.things[t.id].state ^= 1;
         let line = match (dry, ice) {
@@ -171,11 +174,12 @@ impl World {
             (None, Some(i)) => format!("The old footpath is cut. Ilse’s glass finds a crossing of {i} steps over the ice for your load."),
             (None, None) => "The footpath is cut and the lake offers no sound crossing for your load.".into(),
         };
-        let note = if post(t) == Some(Post::Pass) && self.floor.things.iter().any(|g| !g.gone && adit_mark(g) == Some(AditMark::Foothills)) {
+        let note = if which == Post::Pass && self.floor.things.iter().any(|g| !g.gone && adit_mark(g) == Some(AditMark::Foothills)) {
             "\nLook for the low marked passage around the crag. It leads to the same cave stair."
         } else if self.shore_towline().is_some() {
             "\nA towline reaches the bank below the cave."
         } else { "" };
-        self.say(line + note);
+        let progress = self.survey_post_read(which);
+        self.say(line + note + progress);
     }
 }
