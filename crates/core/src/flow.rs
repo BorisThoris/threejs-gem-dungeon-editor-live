@@ -302,10 +302,17 @@ impl World {
     fn flow_one(&mut self, at: u32, full: &mut bool) -> bool {
         let Some(i) = self.pools.place(at) else { return false };
         let c = self.pools.cells[i];
-        if hard(c.stuff) && rests(c.stuff).is_none() { return false; }
+        let repose = rests(c.stuff);
+        if hard(c.stuff) && repose.is_none() { return false; }
         let (x, y) = self.pools.spot(at);
-        if (!self.floor.made.is_empty() || !self.secrets.scenes.is_empty()) && self.kept(x, y) { return false; }
-        if let Some(steep) = rests(c.stuff) { let slid = self.heap_slides(at, steep); return self.sand_seeps(at) || slid; }
+        let kept = (!self.floor.made.is_empty() || !self.secrets.scenes.is_empty()) && self.kept(x, y);
+        if let Some(steep) = repose {
+            // What fell in can slide as far as the collapse reaches, even where nobody has been.
+            if kept && !self.floor.collapse_reaches(self.pools.tile_of(at)) { return false; }
+            let slid = self.heap_slides(at, steep);
+            return (!kept && self.sand_seeps(at)) || slid;
+        }
+        if kept { return false; }
         let mut more = self.flow_cuts(at, c);
         if self.floor.walls.has_paving_cuts() { more |= self.flow_paving(at); }
         // It spreads over what it lies on, and over that of its neighbours, until it is thin.
@@ -409,4 +416,64 @@ impl World {
         swept.clear();
         self.pools.run.swept = swept;
     }
+}
+
+#[test]
+fn native_sand_fallout_slides_while_the_room_stays_kept() {
+    use crate::beds::Ground;
+    use crate::made::{Made, Making};
+
+    let mut w = World::lab_beneath(133, Ground::Sand);
+    let (x, y) = (w.player.x, w.player.y - 3.);
+    let tile = w.floor.idx(x, y);
+    let room = w.floor.room_at[tile] as usize;
+    w.floor.rooms[room].visited = false;
+    w.floor.made.push(Making { what: Made::Cistern, room, lies: vec![], smith: None });
+    w.sim.nobody = true;
+    assert!(w.kept(x, y) && !w.floor.collapse_reaches(tile));
+
+    w.cave_roof_bitten(tile, 0.75);
+    assert!(w.floor.beds.open(x.floor() as i32, y.floor() as i32));
+    assert!(w.floor.collapse_reaches(tile) && w.kept(x, y));
+    let steep = rests(Stuff::Sand).unwrap();
+    let at = (0..180).find_map(|_| {
+        w.beds_step();
+        if w.floor.beds.given(Ground::Sand) == 0 { return None; }
+        w.flow_look();
+        let mut bare = w.clone();
+        w.pools.tile(x.floor() as i32, y.floor() as i32).find(|&at| {
+            w.pools.stuff_in(at) == Some(Stuff::Sand) && bare.heap_slides(at, steep)
+        })
+    }).expect("a native sand bed has left a steep heap below it");
+    let (sx, sy) = w.pools.spot(at);
+    let old = w.pools.at(sx, sy).unwrap().1;
+    let sand = w.pools.all_of(Stuff::Sand);
+    assert!(w.building.fallen.is_empty() && w.kept(sx, sy), "no laid bay or visit released the room");
+    assert!(w.flow_one(at, &mut false), "sand must slide after its own roof was cut");
+    assert!(w.pools.at(sx, sy).map_or(0., |c| c.1) < old);
+    assert_eq!(w.pools.all_of(Stuff::Sand), sand);
+
+    let water = w.pools.tile(x.floor() as i32, y.floor() as i32)
+        .find(|&at| w.pools.place(at).is_none())
+        .or_else(|| w.floor.beside(tile).filter(|&i| w.floor.room_at[i] == room as i16 && w.floor.tiles[i] == Tile::Floor)
+            .flat_map(|i| w.pools.tile(i as i32 % w.floor.w, i as i32 / w.floor.w))
+            .find(|&at| w.pools.place(at).is_none()))
+        .expect("a dry cell for the still-protected water");
+    let (wx, wy) = w.pools.spot(water);
+    assert!(w.floor.collapse_reaches(w.pools.tile_of(water)) && w.kept(wx, wy));
+    w.pools.lay(water, Stuff::Water, 0.25, 14.);
+    assert!(!w.flow_one(water, &mut false));
+    assert_eq!(w.pools.at(wx, wy), Some((Stuff::Water, 0.25)));
+
+    let untouched = (0..w.floor.tiles.len()).find(|&i| w.floor.room_at[i] == room as i16 && w.floor.tiles[i] == Tile::Floor
+        && w.floor.flags[i] & SOLID == 0 && !w.floor.collapse_reaches(i)
+        && w.pools.tile(i as i32 % w.floor.w, i as i32 / w.floor.w).any(|at| w.pools.place(at).is_none()))
+        .expect("an untouched tile in the same room");
+    let at = w.pools.tile(untouched as i32 % w.floor.w, untouched as i32 / w.floor.w)
+        .find(|&at| w.pools.place(at).is_none()).unwrap();
+    let (ux, uy) = w.pools.spot(at);
+    w.pools.lay(at, Stuff::Sand, 0.75, 14.);
+    assert!(w.kept(ux, uy) && !w.flow_one(at, &mut false));
+    assert_eq!(w.pools.at(ux, uy), Some((Stuff::Sand, 0.75)));
+    assert!(!w.floor.rooms[room].visited);
 }

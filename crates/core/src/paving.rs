@@ -791,15 +791,16 @@ impl crate::World {
         let mut cuts = f.walls.paving_cut(i, roof).to_vec();
         let worn = !cuts.is_empty();
         for u in 0..TILE { for v in 0..TILE {
-            let Some((id, of)) = visible[(v * TILE + u) as usize].of else { continue };
+            let Some((id, _)) = visible[(v * TILE + u) as usize].of else { continue };
             let (a, b) = (x * TILE + u, y * TILE + v);
+            // The bed supplies the grain that comes off, including at a mark on its surface.
+            let Some(bed) = beds.iter().find(|k| k.id == id && k.still != Still::Gone && !k.beam && k.cut == Cut::Flat && k.holds(a, b)) else { continue };
+            let of = bed.of;
             let cut = work(a, b, of);
             if cut <= 0 { continue; }
             let settles = crate::crumbs::settles_as(of).is_some();
             let cut = if settles { cut } else if gem_matter::bank::fibrous(of) { cut.smaller(*splinters) } else { 0 };
             if cut == 0 { continue; }
-            let Some(bed) = beds.iter().find(|k| k.id == id && !k.beam && k.cut == Cut::Flat) else { continue };
-            if yard && bed.of != of { continue; }
             let most = CHIP_DEPTH.smaller(bed.thick - 1);
             if most <= 0 { continue; }
             let cut = match cuts.binary_search_by_key(&(a, b), |&[x, y, _]| (x, y)) {
@@ -866,7 +867,7 @@ fn failed_yard_flags((x, y): (i32, i32), beds: &[Bed], visible: &[Grain], cuts: 
         let (mut on, mut hit) = (0, 0);
         for u in bed.from[0].larger(a)..bed.to[0].smaller(a + TILE) {
             for v in bed.from[1].larger(b)..bed.to[1].smaller(b + TILE) {
-                let own = visible[((v - b) * TILE + u - a) as usize].of == Some((bed.id, bed.of));
+                let own = visible[((v - b) * TILE + u - a) as usize].of.is_some_and(|(id, _)| id == bed.id);
                 let depth = if own { Floor::paving_depth(cuts, u, v) } else { 0 };
                 total += bed.thick;
                 left[bed.of as usize] += (bed.thick - depth).max(0);
@@ -1007,6 +1008,54 @@ fn a_harder_strike_reaches_more_paving_grains() {
 }
 
 #[test]
+fn a_board_chips_as_wood_even_under_an_earth_mark() {
+    use crate::{World, map::Options};
+    use gem_matter::GRAIN;
+
+    let mut w = World::lab_on(Floor::generate(0, 1, Options::default()));
+    let f = &w.floor;
+    let (tile, mark, wood, untouched) = (0..f.tiles.len()).find_map(|i| {
+        if f.tiles[i] != Tile::Floor || crate::picks::shuts(f, i) || f.lining_at(i).is_some()
+            || f.steps_in(i).is_some() || f.deck_over(i).is_some() || f.heaps.on(i) { return None; }
+        let (x, y) = (i as i32 % f.w, i as i32 / f.w);
+        let lay = f.laid(x, y, false)?;
+        let beds = &lay.beds(x, y);
+        let seen = lay.seen(x, y);
+        let grains = |of| seen.iter().enumerate().filter_map(move |(k, g)| {
+            let (id, face) = g.of?;
+            if face != of { return None; }
+            let (a, b) = (x * TILE + k as i32 % TILE, y * TILE + k as i32 / TILE);
+            beds.iter().any(|bed| bed.id == id && bed.of == Stuff::Wood && bed.still != Still::Gone
+                && bed.cut == Cut::Flat && bed.thick > 1 && bed.holds(a, b)).then_some((a, b))
+        });
+        let mark = grains(Stuff::Earth).next()?;
+        let mut wood = grains(Stuff::Wood);
+        Some((i, mark, wood.next()?, wood.next()?))
+    }).expect("generated floorboards with earth showing in their joints");
+    let (x, y) = (tile as i32 % w.floor.w, tile as i32 / w.floor.w);
+    let at = |(a, b)| [(a as f32 + 0.5) * GRAIN, (b as f32 + 0.5) * GRAIN, w.floor.ground[tile] - GRAIN * 0.5];
+    let (mark_at, wood_at, untouched_at) = (at(mark), at(wood), at(untouched));
+    for at in [mark_at, wood_at, untouched_at] {
+        assert_eq!(w.floor.stands_at(at).expect("a board occupies the column").0.of, Stuff::Wood);
+    }
+    let mut splinters = 2;
+    let removed = w.cut_paving((x, y), false, |a, b, of| {
+        if (a, b) != mark && (a, b) != wood { return 0; }
+        assert_eq!(of, Stuff::Wood, "the cut must work against the board at ({a}, {b})");
+        1
+    }, &mut splinters);
+    assert_eq!(removed[Stuff::Earth as usize], 0);
+    assert_eq!(removed[Stuff::Wood as usize], 2);
+    assert_eq!(removed.iter().sum::<i32>(), 2);
+    let loaded = World::resume(&w.save_exact()).expect("the chipped boards save");
+    for w in [&w, &loaded] {
+        assert!(w.floor.stands_at(mark_at).is_none());
+        assert!(w.floor.stands_at(wood_at).is_none());
+        assert_eq!(w.floor.stands_at(untouched_at).expect("the neighbor is uncut").0.of, Stuff::Wood);
+    }
+}
+
+#[test]
 fn a_chip_in_paving_is_air_in_the_picture_and_the_world() {
     use crate::{World, map::Options, nav};
     use gem_matter::GRAIN;
@@ -1023,7 +1072,7 @@ fn a_chip_in_paving_is_air_in_the_picture_and_the_world() {
             (7..17).flat_map(|u| (7..17).map(move |v| (u, v))).find_map(|(u, v)| {
                 let old = *seen.get((v * TILE + u) as usize)?;
                 let (id, of) = old.of?;
-                (beds.iter().any(|b| b.id == id && b.cut == Cut::Flat && !b.beam && b.thick > 1)
+                (beds.iter().any(|b| b.id == id && b.of == of && b.still != Still::Gone && b.cut == Cut::Flat && !b.beam && b.thick > 1)
                     && crate::crumbs::settles_as(of).is_some()).then_some((x, y, u, v, of, old))
             })
         }).expect("generated paving with a solid exposed face");
