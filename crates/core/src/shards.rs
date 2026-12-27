@@ -781,6 +781,35 @@ impl World {
         }
         upper
     }
+    /// Each connected piece in the released support becomes a body at its old height.
+    pub(crate) fn bearer_falls(&mut self, tile: usize, stuff: Stuff, grains: &[[i32; 3]]) {
+        use crate::masonry::SUPPORT_DEPTH;
+        use crate::paving::TILE;
+        if grains.is_empty() { return; }
+        const _: () = assert!(SUPPORT_DEPTH as usize <= gem_matter::ROOF_TILE_LAYERS);
+        let f = Figure::RoofTile;
+        let p = plan(f);
+        let (x, y) = (tile as i32 % self.floor.w, tile as i32 / self.floor.w);
+        let mut slots: Vec<_> = grains.iter().map(|&[u, v, z]| {
+            (((z + SUPPORT_DEPTH) * TILE + v - y * TILE) * TILE + u - x * TILE) as usize
+        }).collect();
+        slots.sort_unstable();
+        let (x, y) = (x as f32 + 0.5, y as f32 + 0.5);
+        let low = self.floor.roof_was(tile) - self.floor.ground_at(x, y) - SUPPORT_DEPTH as f32 * GRAIN;
+        let parts = [Part { at: V(x, y, low), turn: R::ID }];
+        let mut d = self.dice(tile as u32 ^ 0x7ab5);
+        for group in heaps(p, &slots) {
+            let mut body = Body::of(f, false, 0);
+            for &i in &group {
+                let rgb = stuff.rgb().unwrap_or(p.slots[i].rgb);
+                body.put(p, i, crate::ether::Skin { stuff, rgb, held: true, heat: 0, glow: 0, frail: 0, worth: 0. });
+            }
+            let v = V(d.between(-0.15, 0.15), d.between(-0.15, 0.15), -0.5);
+            let spin = V(d.between(-0.9, 0.9), d.between(-0.9, 0.9), d.between(-0.4, 0.4));
+            self.cast_body(f, body, parts.to_vec(), R::ID, &group, v, spin, 0);
+        }
+    }
+
     /// The stone between the roof and what held it comes down in blocks, with nothing under it any more. Whoever is there the
     /// roof itself has struck already.
     pub(crate) fn pier_falls(&mut self, i: usize) {

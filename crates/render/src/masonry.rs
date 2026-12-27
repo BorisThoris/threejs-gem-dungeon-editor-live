@@ -68,11 +68,15 @@ fn bare(face: Flat, by: &[Flat], d: usize) -> Vec<Flat> {
 
 /// A cap cut from above shows the tops, undersides and exposed grain edges of what is left.
 /// Once a cut reaches the bearers, draw them together with the cap so their shared faces stay hidden.
-pub(crate) fn roof_cap(f: &Floor, (x, y): (i32, i32), cuts: &[[i32; 3]], slabs: &mut Vec<Slab>) {
-    let roof = f.ceil[(y * f.w + x) as usize];
-    let bearers = cuts.iter().any(|p| p[2] < 0);
+pub(crate) fn roof_cap(f: &Floor, (x, y): (i32, i32), cap: Option<&[[i32; 3]]>, detached: &[[i32; 3]], slabs: &mut Vec<Slab>) {
+    let i = (y * f.w + x) as usize;
+    let roof = f.roof_was(i);
+    let cuts = cap.unwrap_or(&[]);
+    let bearers = !detached.is_empty() || cuts.iter().any(|p| p[2] < 0);
+    // A paged cap still covers the old top of its bearers. With no cap, the tops of the stubs are exposed.
+    let paged_cap = cap.is_none() && f.ceil[i] == roof && !f.roof_hole(i) && !f.beds.open(x, y);
     let lo = [x * TILE, y * TILE, if bearers { i32::MIN } else { 0 }];
-    let hi = [lo[0] + TILE, lo[1] + TILE, i32::MAX];
+    let hi = [lo[0] + TILE, lo[1] + TILE, if cap.is_some() { i32::MAX } else { 0 }];
     let to_grains = |mut p: [f32; 3]| { p[2] -= roof; p.map(|a| (a / GRAIN).round() as i32) };
     let mut pieces = f.roof_pieces(x, y);
     if bearers { pieces.sort_by(|a, b| a.from[2].total_cmp(&b.from[2]).then(a.id.cmp(&b.id))); }
@@ -103,6 +107,7 @@ pub(crate) fn roof_cap(f: &Floor, (x, y): (i32, i32), cuts: &[[i32; 3]], slabs: 
             let (k, on) = axis(d);
             // Room edges are drawn by the wall and roof-edge paths.
             if k < 2 && face.0[k] == if on { hi[k] } else { lo[k] } { continue; }
+            if paged_cap && d == UP && face.0[2] == 0 { continue; }
             let mut exposed = bare(face, &own, d);
             if bearers {
                 // Where a joist meets a deeper beam, reuse the beam's coincident face.
@@ -114,20 +119,29 @@ pub(crate) fn roof_cap(f: &Floor, (x, y): (i32, i32), cuts: &[[i32; 3]], slabs: 
         }
     }
     // A cut on a tile edge can expose the end of a bearer whose surviving part lies on the other tile.
-    for &cut in cuts.iter().filter(|p| p[2] < 0) {
+    let mut rim = |[u, v]: [i32; 2], bottom: i32, top: i32| {
+        let at = [u, v];
         for d in 0..4 {
             let (k, on) = axis(d);
             let (edge, along) = (if on { lo[k] } else { hi[k] }, 1 - k);
-            if cut[k] != edge - (!on) as i32 { continue; }
+            if at[k] != edge - (!on) as i32 { continue; }
             for (bounds, &look) in whole.iter().zip(&materials) {
                 let (mut a, mut b) = side(bounds.0, bounds.1, d);
                 if a[k] != edge { continue; }
-                a[along] = a[along].max(cut[along]);
-                b[along] = b[along].min(cut[along] + 1);
-                a[2] = a[2].max(cut[2]);
-                b[2] = b[2].min(0);
+                a[along] = a[along].max(at[along]);
+                b[along] = b[along].min(at[along] + 1);
+                a[2] = a[2].max(bottom);
+                b[2] = b[2].min(top);
                 if a[along] < b[along] && a[2] < b[2] { for exposed in bare((a, b), &own, d) { put(exposed, d, look); } }
             }
+        }
+    };
+    for &[u, v, bottom] in cuts.iter().filter(|p| p[2] < 0) { rim([u, v], bottom, 0); }
+    for &[u, v, mask] in detached {
+        let cut = cuts.binary_search_by_key(&(u, v), |p| (p[0], p[1])).map_or(0, |j| cuts[j][2].min(0));
+        for bit in 0..6 {
+            let top = -bit;
+            if mask & (1 << bit) != 0 && top <= cut { rim([u, v], top - 1, top); }
         }
     }
 }

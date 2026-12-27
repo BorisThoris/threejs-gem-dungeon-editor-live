@@ -157,6 +157,10 @@ pub struct Walls {
 }
 const PAVING_FLOOR: u32 = 1 << 30;
 const PAVING_ROOF: u32 = 2 << 30;
+const DETACHED_SUPPORT: u32 = PAVING_ROOF | (1 << 28);
+const SUPPORT_TILE: u32 = (1 << 28) - 1;
+pub(crate) const SUPPORT_DEPTH: i32 = crate::tuning::paving::GREAT.1 + crate::tuning::paving::BOSS_DOWN;
+const _: () = assert!(SUPPORT_DEPTH >= crate::tuning::paving::BEAM.1);
 const ROOF_TOP: u32 = PAVING_ROOF | (1 << 29);
 const ROOF_TOP_TILE: u32 = (1 << 29) - 1;
 const BORE_POCKET: u32 = 3 << 30;
@@ -284,6 +288,12 @@ impl Walls {
                             && y.div_euclid(TILE) == tile as i32 / w
                             && (-crate::tuning::paving::BEAM.1.larger(crate::tuning::paving::GREAT.1 + crate::tuning::paving::BOSS_DOWN)..TILE).contains(&z));
                 }
+                if key >= DETACHED_SUPPORT {
+                    let tile = (key & SUPPORT_TILE) as usize;
+                    return tile < n && !cells.is_empty() && cells.windows(2).all(|p| p[0][..2] < p[1][..2])
+                        && cells.iter().all(|&[x, y, mask]| x.div_euclid(TILE) == tile as i32 % w
+                            && y.div_euclid(TILE) == tile as i32 / w && (1..1 << SUPPORT_DEPTH).contains(&mask));
+                }
                 let paving = key >= PAVING_FLOOR;
                 i < n && (paving || self.kept(i).is_some()) && (!cells.is_empty() || key >> 30 == 1)
                     && cells.windows(2).all(|p| if paving { p[0][..2] < p[1][..2] } else { p[0] < p[1] })
@@ -404,13 +414,30 @@ impl Walls {
     fn paving_key(tile: usize, roof: bool) -> u32 { tile as u32 | if roof { PAVING_ROOF } else { PAVING_FLOOR } }
     pub(crate) fn has_paving_cuts(&self) -> bool { self.removed.last_key_value().is_some_and(|(&k, _)| k >= PAVING_FLOOR) }
     pub(crate) fn paving_cut_at(&self, tile: usize) -> bool {
-        self.has_paving_cuts() && (!self.paving_cut(tile, false).is_empty() || !self.paving_cut(tile, true).is_empty() || !self.roof_top_cut(tile).is_empty())
+        self.has_paving_cuts() && (!self.paving_cut(tile, false).is_empty() || !self.paving_cut(tile, true).is_empty() || !self.roof_top_cut(tile).is_empty() || !self.detached_support(tile).is_empty())
     }
     pub(crate) fn paving_cut(&self, tile: usize, roof: bool) -> &[[i32; 3]] {
         self.removed.get(&Self::paving_key(tile, roof)).map_or(&[], Vec::as_slice)
     }
     pub(crate) fn paving_cuts(&self) -> impl Iterator<Item = (usize, bool, &[[i32; 3]])> {
-        self.removed.range(PAVING_FLOOR..ROOF_TOP).filter(|(_, c)| !c.is_empty()).map(|(&k, c)| ((k & CUT_TILE) as usize, k >= PAVING_ROOF, c.as_slice()))
+        self.removed.range(PAVING_FLOOR..DETACHED_SUPPORT).filter(|(_, c)| !c.is_empty()).map(|(&k, c)| ((k & CUT_TILE) as usize, k >= PAVING_ROOF, c.as_slice()))
+    }
+    pub(crate) fn detached_support(&self, tile: usize) -> &[[i32; 3]] {
+        self.removed.get(&(DETACHED_SUPPORT | tile as u32)).map_or(&[], Vec::as_slice)
+    }
+    pub(crate) fn detached_support_cuts(&self) -> impl Iterator<Item = (usize, &[[i32; 3]])> {
+        self.removed.range(DETACHED_SUPPORT..ROOF_TOP).map(|(&key, cuts)| ((key & SUPPORT_TILE) as usize, cuts.as_slice()))
+    }
+    pub(crate) fn support_detached(&mut self, tile: usize, grains: &[[i32; 3]]) {
+        let masks = self.removed.entry(DETACHED_SUPPORT | tile as u32).or_default();
+        for &[x, y, z] in grains {
+            let bit = 1 << (-z - 1);
+            match masks.binary_search_by_key(&(x, y), |&[a, b, _]| (a, b)) {
+                Ok(i) => masks[i][2] |= bit,
+                Err(i) => masks.insert(i, [x, y, bit]),
+            }
+        }
+        self.rev = self.rev.wrapping_add(1);
     }
     pub(crate) fn roof_top_cut(&self, tile: usize) -> &[[i32; 3]] {
         self.removed.get(&(ROOF_TOP | tile as u32)).map_or(&[], Vec::as_slice)
@@ -467,7 +494,8 @@ impl Walls {
     }
     pub(crate) fn paving_forget(&mut self, tile: usize, roof: bool) {
         let bottom = self.removed.remove(&Self::paving_key(tile, roof)).is_some();
-        let top = roof && self.removed.remove(&(ROOF_TOP | tile as u32)).is_some();
+        let top = roof && self.roof_top_cut(tile).iter().all(|p| p[2] >= 0)
+            && self.removed.remove(&(ROOF_TOP | tile as u32)).is_some();
         if bottom || top { self.rev = self.rev.wrapping_add(1); }
     }
     fn cuts_in(&self, (from, to): bond::Flat) -> Vec<[i32; 3]> {

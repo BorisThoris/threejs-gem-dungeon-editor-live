@@ -257,3 +257,54 @@ fn the_splinters_come_from_the_ends_of_the_broken_joist() {
     unseated.free[0] = true;
     assert!(unseated.split(0).is_none() && unseated.split(1).is_some());
 }
+
+#[test]
+fn detached_timber_and_ribs_keep_their_grains_as_falling_material() {
+    use gem_matter::{Figure, GRAIN};
+
+    for way in [Way::Joists, Way::Ribs] {
+        let (mut w, room, k) = under(way);
+        let s = Beams::of(&w.floor, room).spars[k].clone();
+        let before = w.floor.clone();
+        let (x, y) = mid(&s);
+        let old_chips = w.grains.len();
+        let old_bodies = w.lost.len();
+        assert!(w.beam_worn(x, y, if way == Way::Joists { 1.4 } else { 3.0 }));
+        assert!(w.building.beams[0].spars[k].gone);
+
+        let removed = |f: &Floor| {
+            f.detached_support_cuts().flat_map(|(tile, cols)| {
+                let roof = f.roof_was(tile);
+                cols.iter().flat_map(move |&[u, v, mask]| {
+                    (0..6).filter(move |&bit| mask & (1 << bit) != 0).map(move |bit| [
+                        (u as f32 + 0.5) * GRAIN, (v as f32 + 0.5) * GRAIN, roof - (bit as f32 + 0.5) * GRAIN,
+                    ])
+                })
+            }).collect::<Vec<_>>()
+        };
+        let holes = removed(&w.floor);
+        assert!(holes.len() > TILE as usize, "a real length of the bearer leaves the roof");
+        let bodies = &w.lost[old_bodies..];
+        assert!(!bodies.is_empty() && bodies.iter().all(|l| l.figure == Figure::RoofTile));
+        let mut was = [0; Stuff::ALL.len()];
+        for &at in &holes {
+            was[before.stands_at(at).expect("a detached grain used to stand here").0.of as usize] += 1;
+            assert!(w.floor.stands_at(at).is_none());
+        }
+        let mut released = [0; Stuff::ALL.len()];
+        for grain in bodies.iter().flat_map(|l| &l.body.skin).filter(|g| g.held) {
+            released[grain.stuff as usize] += 1;
+        }
+        for g in &w.grains[old_chips..] { released[g.stuff as usize] += 1; }
+        assert_eq!(released, was, "every removed grain becomes a flying grain or a body grain of that material");
+
+        let tracks: Vec<_> = bodies.iter().map(|b| (b.id, b.at)).collect();
+        let mut restored = World::resume(&w.save_exact()).expect("the room saves during a support's fall");
+        assert_eq!(removed(&restored.floor), holes);
+        assert!(holes.iter().all(|&at| restored.floor.stands_at(at).is_none()));
+        assert!(tracks.iter().all(|&(i, at)| restored.lost.iter().any(|b| b.id == i && b.at == at)));
+        for _ in 0..6 { restored.step(&Input::default()); }
+        assert!(tracks.iter().any(|&(i, at)| restored.lost.iter().any(|b| b.id == i && b.at.2 < at.2)),
+            "a released fragment continues falling after resume");
+    }
+}

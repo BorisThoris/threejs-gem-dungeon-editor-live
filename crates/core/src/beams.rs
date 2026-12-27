@@ -67,6 +67,17 @@ impl Spar {
         let stub = reach - pull;
         (stub > 0 && deep > 0).then_some(Split { stub, broad: self.broad(), deep, pull })
     }
+    pub(crate) fn stub_holds(&self, p: [i32; 3], stubs: [Option<Split>; 2]) -> bool {
+        let u = p[self.along];
+        let across = p[1 - self.along] - (self.at - self.broad() / 2);
+        [u - self.from, self.to - 1 - u].into_iter().zip(stubs).any(|(at, stub)| {
+            let Some(stub) = stub else { return false; };
+            (0..stub.stub).contains(&at) || stub.fibres().any(|(from, reaches, deep)| {
+                (from..from + 2).contains(&across) && (stub.stub..stub.stub + reaches).contains(&at) && p[2] >= -deep
+            })
+        })
+    }
+
     /// How broad it is, in grains: all that are so deep are cut alike.
     pub fn broad(&self) -> i32 {
         let all = if self.of == Stuff::Wood { [JOIST, BEAM] } else { [RIB, GREAT] };
@@ -241,7 +252,9 @@ impl World {
     pub(crate) fn beams_bared(&mut self, tile: usize) {
         let Some(k) = self.beams_at(tile) else { return };
         let b = &mut self.building;
+        let standing: Vec<bool> = b.beams[k].spars.iter().map(|s| !s.gone).collect();
         b.beams[k].bared(tile, &b.fallen);
+        self.release_spars(k, standing, false);
     }
     /// The wall on that side of a tile is out: whatever lay on it with one end there has that end free. One that
     /// lies on the line between two tiles still has the wall of the other.
@@ -251,14 +264,20 @@ impl World {
         // They go west, east, north, south.
         let (at, along, end) = ([tile as i32 % f.w, tile as i32 / f.w], side / 2, side % 2);
         let mut any = false;
+        let mut loose_ends = vec![];
         for s in b.spars.iter_mut().filter(|s| s.along == along && !s.free[end]) {
             if [s.from, s.to][end] != (at[along] + end as i32) * TILE { continue; }
             let past = at[along] + [-1, 1][end];
             let rows = [(s.at - 1).div_euclid(TILE), s.at.div_euclid(TILE)];
             if !rows.contains(&at[1 - along]) { continue; }
             let bare = |row: i32| { let mut p = [0; 2]; (p[along], p[1 - along]) = (past, row); f.walls.bare(p[0], p[1]) };
-            if rows.into_iter().all(bare) { s.free[end] = true; any |= !s.gone; }
+            if rows.into_iter().all(bare) {
+                s.free[end] = true;
+                if s.gone { loose_ends.push(s.clone()); }
+                else { any = true; }
+            }
         }
+        for spar in loose_ends { self.release_spar(&spar); }
         if any { self.beams_settle(k); }
     }
     /// What is too much for one takes it, and its slabs are the frame's from then on.
@@ -266,44 +285,67 @@ impl World {
         let room = self.building.beams[k].room as i16;
         let laden: BTreeMap<usize, f32> = self.building.frames.iter().filter(|f| f.room == room).flat_map(|f| &f.bays).map(|b| (b.tile, b.laden())).collect();
         let b = &mut self.building.beams[k];
-        let was: Vec<bool> = b.spars.iter().map(|s| s.gone).collect();
+        let standing: Vec<bool> = b.spars.iter().map(|s| !s.gone).collect();
         let falls = b.settles_under(&|t| laden.get(&t).copied().unwrap_or(1.));
-        let gone: Vec<Spar> = b.spars.iter().zip(was).filter(|(s, was)| s.gone && !was).map(|(s, _)| s.clone()).collect();
-        // It breaks where it is thinnest, and that is where it splinters.
+        self.release_spars(k, standing, true);
+        for t in falls { self.bay_unheld(t); }
+    }
+
+    fn release_spars(&mut self, k: usize, standing: Vec<bool>, warn: bool) {
+        let gone: Vec<_> = self.building.beams[k].spars.iter().zip(standing)
+            .filter(|(s, standing)| s.gone && *standing).map(|(s, _)| s.clone()).collect();
         for s in gone {
             let mut p = [0.; 2];
             (p[s.along], p[1 - s.along]) = ((s.from + s.cut) as f32 / TILE as f32, s.at as f32 / TILE as f32);
             let i = self.floor.idx(p[0], p[1]);
-            if self.floor.tiles[i] == Tile::Wall { continue; }
-            let h = self.floor.ceil[i] - self.floor.ground[i];
-            self.events.push(crate::state::Event { kind: crate::state::Ev::Groan, x: p[0], y: p[1], h, n: s.of as usize as f32 + 0.95, cells: 400, mob: None });
-            if s.of == Stuff::Wood { self.splinters(&s); }
-            else { self.rain(p[0], p[1], 0.3, h, 10); }
+            if warn && self.floor.tiles[i] != Tile::Wall {
+                let h = self.floor.roof_was(i) - self.floor.ground[i];
+                self.events.push(crate::state::Event { kind: crate::state::Ev::Groan, x: p[0], y: p[1], h, n: s.of as usize as f32 + 0.95, cells: 400, mob: None });
+            }
+            self.release_spar(&s);
         }
-        for t in falls { self.bay_unheld(t); }
     }
-    /// One grain off each torn strip, on the loose side of the break, with no salvage
-    /// value. A joist has six strips over both ends and the heavier beam eight.
-    fn splinters(&mut self, s: &Spar) {
+
+    /// The standing volume and the moving fragments share the same grain addresses.
+    fn release_spar(&mut self, s: &Spar) {
         use gem_matter::{GRAIN, lay};
+        let (mut from, mut upto) = ([0; 2], [0; 2]);
+        (from[s.along], upto[s.along]) = (s.from, s.to);
+        (from[1 - s.along], upto[1 - s.along]) = (s.at - s.broad() / 2, s.at + s.broad() / 2);
+        let mut torn = vec![];
         for end in 0..2 {
-            let Some(split) = s.split(end) else { continue };
-            let sign = if end == 0 { 1. } else { -1. };
-            for (u, more, deep) in split.fibres() {
-                let mut at = [0.; 2];
-                at[s.along] = ([s.from, s.to][end] as f32 + sign * ((split.stub + more) as f32 + 0.5)) * GRAIN;
-                at[1 - s.along] = (s.at - s.broad() / 2 + u + 1) as f32 * GRAIN;
-                let [x, y] = at;
-                if !self.floor.tile(x, y).open() { continue; }
-                let [u, v] = [x, y].map(|p| (p * TILE as f32).floor() as i32);
-                let top = Floor::roof_top_limit(self.floor.walls.roof_top_cut(self.floor.idx(x, y)), u, v);
-                if top <= -deep { continue; }
-                let h = self.floor.ceil_at(x, y) - self.floor.ground_at(x, y) - (deep as f32 - 0.5) * GRAIN;
-                if h <= 0. { continue; }
-                let mut v = [0.; 2];
-                v[s.along] = sign * more as f32 * GRAIN;
-                let face = lay::seen(lay::Lies { of: lay::Of::Split, high: 0., tone: 0. }, |_, _| 0.);
-                self.free(crate::ether::Grain::dust(x, y, h, (v[0], v[1], 0.), s.of, face.rgb));
+            let Some(split) = s.split(end) else { continue; };
+            for (u, more, deep) in split.fibres().filter(|&(_, _, deep)| deep > 0) {
+                let reach = split.stub + more;
+                let mut p = [0, 0, -deep];
+                p[s.along] = if end == 0 { s.from + reach } else { s.to - reach - 1 };
+                p[1 - s.along] = from[1 - s.along] + u + 1;
+                torn.push((p, (if end == 0 { 1. } else { -1. }) * more as f32 * GRAIN));
+            }
+        }
+        let rgb = lay::seen(lay::Lies { of: lay::Of::Split, high: 0., tone: 0. }, |_, _| 0.).rgb;
+        for y in from[1].div_euclid(TILE)..=(upto[1] - 1).div_euclid(TILE) {
+            for x in from[0].div_euclid(TILE)..=(upto[0] - 1).div_euclid(TILE) {
+                if !self.floor.inside(x, y) { continue; }
+                let mut grains = self.floor.released_spar_grains(x, y, s);
+                if grains.is_empty() { continue; }
+                let tile = (y * self.floor.w + x) as usize;
+                self.floor.walls.support_detached(tile, &grains);
+                self.sim.dirty = true;
+                let roof = self.floor.roof_was(tile);
+                grains.retain(|p| {
+                    let Some((_, speed)) = torn.iter().find(|&(g, _)| g == p) else { return true; };
+                    if self.splinter_room() == 0 { return true; }
+                    let mut at = [p[0] as f32 * GRAIN, p[1] as f32 * GRAIN];
+                    at[s.along] += GRAIN * 0.5;
+                    let h = roof - self.floor.ground_at(at[0], at[1]) + (p[2] as f32 + 0.5) * GRAIN;
+                    if h <= 0. { return true; }
+                    let mut v = [0.; 2];
+                    v[s.along] = *speed;
+                    self.free(crate::ether::Grain::dust(at[0], at[1], h, (v[0], v[1], 0.), s.of, rgb));
+                    false
+                });
+                self.bearer_falls(tile, s.of, &grains);
             }
         }
     }

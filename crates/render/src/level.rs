@@ -462,6 +462,7 @@ impl Level {
         self.slabs.clear();
         self.lids.clear();
         let roof_top_cuts: std::collections::BTreeMap<_, _> = f.roof_top_cuts().collect();
+        let detached: std::collections::BTreeMap<_, _> = f.detached_support_cuts().collect();
         // A bitten wall is drawn from the remaining blocks on both sides of the world.
         for w in f.walls.of.iter().filter(|w| crate::masonry::bitten(f, w.x, w.y).is_some()) {
             let first = self.slabs.len();
@@ -471,7 +472,7 @@ impl Level {
         }
         if f.is_land() {
             if new { self.coping.clear(); }
-            self.build_land(f, &roof_top_cuts); self.lined_slabs(f); self.build_rubble_top(f); self.stone_decks(f); self.finish(f);
+            self.build_land(f, &roof_top_cuts, &detached); self.lined_slabs(f); self.build_rubble_top(f); self.stone_decks(f); self.finish(f);
             return (new, true);
         }
         let id = |x: i32, y: i32| (y * f.w + x) as usize;
@@ -496,9 +497,15 @@ impl Level {
         })); }
         for y in 0..f.h { for x in 0..f.w {
             if solid(f, x, y) { continue; }
-            let port = f.shaft_port(id(x, y), false);
-            if let Some(port) = port { self.shafts.push((id(x, y), port)); }
-            if caves.has(x, y) { caves.build(x, y, self.biomes[id(x, y)], &self.stairs, &self.cracks, &lie, &ceil, &mut self.slabs, &mut self.pages); continue; }
+            let i = id(x, y);
+            let missing = detached.get(&i).copied().unwrap_or(&[]);
+            let port = f.shaft_port(i, false);
+            if let Some(port) = port { self.shafts.push((i, port)); }
+            if caves.has(x, y) {
+                if !missing.is_empty() { crate::masonry::roof_cap(f, (x, y), None, missing, &mut self.slabs); }
+                caves.build(x, y, self.biomes[i], &self.stairs, &self.cracks, &lie, &ceil, &mut self.slabs, &mut self.pages);
+                continue;
+            }
             let (fx, fy, g, c) = (x as f32, y as f32, ground(x, y), ceil(x, y));
             let (two, mix) = f.border(id(x, y));
             let mask = |hit: &dyn Fn(i32, i32) -> bool| ROUND_US.iter().enumerate().fold(0u8, |m, (k, d)| m | (hit(x + d.0, y + d.1) as u8) << k);
@@ -521,8 +528,12 @@ impl Level {
                 let page = self.pages.at(false, x, y);
                 self.slabs.push(Slab { pos: [fx, fy, g, page.map_or(g, Cell::code)], size: [1., 1.], meta: [FLOOR | chars(two) | if page.is_some() { PAGED } else { 0 }, both(two, 0), low, 0], ends: mix, nudge: round.map(|c| c.foot), ..if f.slopes(id(x, y)) { Slab { lift: lifts(g, lie(x, y)), lean: leans(f, x, y), ..Default::default() } } else { Default::default() } });
             }
-            if let Some(&cuts) = roof_top_cuts.get(&id(x, y)).filter(|_| !gone(x, y) && !f.roof_hole(id(x, y))) {
-                crate::masonry::roof_cap(f, (x, y), cuts, &mut self.slabs);
+            let cut_cap = roof_top_cuts.get(&i).copied().filter(|_| !gone(x, y) && !f.roof_hole(i));
+            if cut_cap.is_some() || !missing.is_empty() {
+                crate::masonry::roof_cap(f, (x, y), cut_cap, missing, &mut self.slabs);
+            }
+            if cut_cap.is_some() {
+                // The exact pieces already draw the surviving cap.
             } else if let Some(port) = f.shaft_port(id(x, y), true) {
                 crate::caves::bore_roof(f, (x, y), snap(c), port, &mut self.slabs, &mut self.pages);
             } else if !bitten(x, y) && !gone(x, y) && !f.roof_hole(id(x, y)) { let page = self.pages.at(true, x, y).filter(|_| over(x, y) != BROKEN); self.slabs.push(Slab { pos: [fx, fy, snap(c), page.map_or(0., Cell::code)], size: [1., 1.], meta: [CEILING | if page.is_some() { PAGED } else { 0 }, both(two, CEILINGS), mask(&|a, b| solid(f, a, b) || ceil(a, b) < c - 0.01), over(x, y)], ends: mix, nudge: [0, 1, 2, 3].map(|c| { let (a, b) = spot(x, y, c); form.offset(a, b, roof[c]) }), ..Default::default() }); }
@@ -609,7 +620,7 @@ impl Level {
         // Caves have first claim. On a full page a tear keeps its old bank of earth.
         for (i, at, side) in torn { behind(&mut self.pages, &mut self.slabs[i], at, side); }
         self.pages.fields.turns();
-        self.beams(f, &roof_top_cuts);
+        self.beams(f, &roof_top_cuts, &detached);
         self.lined_slabs(f);
         self.stone_decks(f);
         // What the roof stands on its pillars with.
@@ -713,12 +724,13 @@ impl Level {
     }
 
     /// What hangs under a roof, as the solid things they are: what is under each, both its sides, and of a boss all four.
-    fn beams(&mut self, f: &Floor, roof_top_cuts: &std::collections::BTreeMap<usize, &[[i32; 3]]>) {
+    fn beams(&mut self, f: &Floor, roof_top_cuts: &std::collections::BTreeMap<usize, &[[i32; 3]]>, detached: &std::collections::BTreeMap<usize, &[[i32; 3]]>) {
         use gem_core::bond::without;
 
         let cut_bearers: std::collections::BTreeSet<_> = roof_top_cuts.iter().filter_map(|(&i, &cuts)| {
-            cuts.iter().any(|p| p[2] < 0).then_some((i as i32 % f.w, i as i32 / f.w))
-        }).collect();
+            cuts.iter().any(|p| p[2] < 0).then_some(i)
+        }).chain(detached.iter().filter_map(|(&i, cuts)| (!cuts.is_empty()).then_some(i)))
+            .map(|i| (i as i32 % f.w, i as i32 / f.w)).collect();
         let g = |v: i32| v as f32 * GRAIN;
         for h in &self.pages.hangs {
             let i = f.idx((g(h.from[0]) + g(h.to[0])) / 2., (g(h.from[1]) + g(h.to[1])) / 2.);
@@ -794,7 +806,7 @@ impl Level {
     }
     /// A land with a sky. Every tile is a pile of what is solid and what is air, and wherever the air of one stands beside the
     /// solid of the next there is a face to see: so roofs have an outside, and hills a top.
-    fn build_land(&mut self, f: &Floor, roof_top_cuts: &std::collections::BTreeMap<usize, &[[i32; 3]]>) {
+    fn build_land(&mut self, f: &Floor, roof_top_cuts: &std::collections::BTreeMap<usize, &[[i32; 3]]>, detached: &std::collections::BTreeMap<usize, &[[i32; 3]]>) {
         let id = |x: i32, y: i32| (y * f.w + x) as usize;
         let on = |x: i32, y: i32| x >= 0 && y >= 0 && x < f.w && y < f.h;
         let sea = |x: i32, y: i32| !on(x, y) || f.tiles[id(x, y)] == Tile::Void;
@@ -836,8 +848,11 @@ impl Level {
         for y in 0..f.h { for x in 0..f.w {
             if sea(x, y) || solid(f, x, y) && bitten(x, y) && !f.foothill_cut(x, y) { continue; }
             let (i, fx, fy, biome) = (id(x, y), x as f32, y as f32, self.biomes[id(x, y)]);
-            let cut_cap = roof_top_cuts.get(&i).filter(|_| f.ceil[i] < SKY && !solid(f, x, y));
-            if let Some(&cuts) = cut_cap { crate::masonry::roof_cap(f, (x, y), cuts, &mut self.slabs); }
+            let cut_cap = roof_top_cuts.get(&i).copied().filter(|_| f.ceil[i] < SKY && !solid(f, x, y));
+            let missing = detached.get(&i).copied().unwrap_or(&[]);
+            if cut_cap.is_some() || !missing.is_empty() {
+                crate::masonry::roof_cap(f, (x, y), cut_cap, missing, &mut self.slabs);
+            }
             // Which sorts of ground meet here, for their edges to run into each other: three bits for its own and each neighbour's.
             let own = soil(x, y) as u8;
             let near = [(-1, 0), (1, 0), (0, -1), (0, 1)].map(|(a, b)| match soil(x + a, y + b) { Soil::Built => own, s => s as u8 });
@@ -1174,6 +1189,51 @@ mod tests {
                 && !((s.pos[0]..s.pos[0] + s.size[0]).contains(&p.0) && (s.pos[1]..s.pos[1] + s.size[1]).contains(&p.1))),
                 "the original bearer cannot cover the mouth");
         }).expect("the lower room survives the save");
+    }
+
+    #[test]
+    fn a_reloaded_detached_bearer_does_not_draw_its_old_underside() {
+        use gem_core::{World, beams::Beams, paving::Way};
+
+        let (mut world, room, spar) = (0..60).find_map(|seed| {
+            let f = Floor::generate(seed, seed % 3 + 1, Default::default());
+            let (room, spar) = (0..f.rooms.len()).filter(|&r| f.roof_way(r) == Way::Joists)
+                .find_map(|r| Beams::of(&f, r).spars.into_iter().find(|s| s.bears.len() > 2).map(|s| (r, s)))?;
+            Some((World::lab_on(f), room, spar))
+        }).expect("a generated room with a timber span");
+        let mut at = [0.; 2];
+        at[spar.along] = (spar.from + spar.to) as f32 * GRAIN / 2.;
+        at[1 - spar.along] = spar.at as f32 * GRAIN;
+
+        let mut original = Level::default();
+        crate::joists::pieces(&spar, (crate::pages::ROOM, room), |_| 1, &mut original.pages.hangs);
+        // Give the original span a page address so its proxy draws independently of atlas capacity.
+        for h in &mut original.pages.hangs { h.wood = Some(0); }
+        original.beams(&world.floor, &Default::default(), &Default::default());
+        let covers = |s: &Slab, [x, y, z]: [f32; 3]| s.meta[0] & 15 == CEILING && (s.pos[2] - z).abs() < GRAIN * 0.1
+            && (s.pos[0]..s.pos[0] + s.size[0]).contains(&x) && (s.pos[1]..s.pos[1] + s.size[1]).contains(&y);
+        assert!(world.beam_worn(at[0], at[1], 1.4));
+        let restored = World::resume(&world.save_exact()).expect("the detached span survives an exact save");
+        assert!(world.floor.detached_support_cuts().eq(restored.floor.detached_support_cuts()));
+
+        let f = &restored.floor;
+        let removed: Vec<_> = f.detached_support_cuts().flat_map(|(i, cuts)| {
+            let roof = f.roof_was(i);
+            cuts.iter().flat_map(move |&[u, v, mask]| (0..6).filter(move |bit| mask & (1 << bit) != 0).map(move |bit| {
+                [(u as f32 + 0.5) * GRAIN, (v as f32 + 0.5) * GRAIN, roof - (bit + 1) as f32 * GRAIN]
+            }))
+        }).filter(|&p| original.slabs.iter().any(|s| covers(s, p))).collect();
+        assert!(!removed.is_empty(), "the original proxy covered grains that have since fallen");
+
+        for floor in [&world.floor, f] {
+            let mut level = Level::default();
+            level.build(floor);
+            // Exercise the same stale span that drew these faces before the fracture.
+            level.pages.hangs.clone_from(&original.pages.hangs);
+            level.beams(floor, &floor.roof_top_cuts().collect(), &floor.detached_support_cuts().collect());
+            assert!(!level.slabs.iter().any(|s| removed.iter().any(|&p| covers(s, p))),
+                "the saved floor does not redraw the old bearer, even with its former hang proxy");
+        }
     }
 
     #[test]

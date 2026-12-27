@@ -85,7 +85,7 @@ fn in_the_way(k: ThingKind) -> bool {
 }
 
 /// Whose floor it is, and which way it was laid: rows go along the longer side. Everything in here has the row's way first.
-pub struct Lay<'a> { f: &'a Floor, room: Option<usize>, turned: bool, pub(crate) salt: u32, roof: bool, way: Way, /// Whose way of building it is.
+pub struct Lay<'a> { f: &'a Floor, room: Option<usize>, turned: bool, pub(crate) salt: u32, roof: bool, bearers: bool, way: Way, /// Whose way of building it is.
     pub(crate) look: Biome, /// The ways from each doorway to every other, from corner to corner, in grains of the floor, for that is where feet go.
     ways: std::cell::OnceCell<Vec<Vec<[i32; 2]>>>, /// Where beams go from what holds the roof, by the middle of their tiles.
     posts: Vec<[i32; 2]>, /// What `level` said of each tile of the floor, for it is asked over and over: 0 not yet, 1 none, and else 2 with the level over it.
@@ -93,7 +93,7 @@ pub struct Lay<'a> { f: &'a Floor, room: Option<usize>, turned: bool, pub(crate)
     loose: std::cell::OnceCell<Vec<(usize, bool)>> }
 
 impl<'a> Lay<'a> {
-    fn of(f: &'a Floor, x: i32, y: i32, roof: bool) -> Option<Lay<'a>> {
+    fn of(f: &'a Floor, x: i32, y: i32, roof: bool, bearers: bool) -> Option<Lay<'a>> {
         if x < 0 || y < 0 || x >= f.w || y >= f.h { return None; }
         let i = (y * f.w + x) as usize;
         if f.is_land() && (f.soil.get(i) != Some(&crate::land::Soil::Built) || !f.tiles[i].open() || roof && f.roof_was(i) >= crate::land::SKY) { return None; }
@@ -102,12 +102,12 @@ impl<'a> Lay<'a> {
             let look = f.near_at(i);
             if !LAID.contains(&look) { return None; }
             let fine = f.depth >= DEEP && look != Biome::Timber || no_wood(look);
-            let lay = Lay { f, room: None, turned: f.goes_down(x, y)?, salt: f.seed ^ f.depth << 24 ^ 0xffff00 ^ roof as u32, roof, way: if fine { Way::Ribs } else { Way::Joists }, look, ways: Default::default(), loose: Default::default(), posts: vec![], known: vec![Default::default(); f.tiles.len()] };
+            let lay = Lay { f, room: None, turned: f.goes_down(x, y)?, salt: f.seed ^ f.depth << 24 ^ 0xffff00 ^ roof as u32, roof, bearers, way: if fine { Way::Ribs } else { Way::Joists }, look, ways: Default::default(), loose: Default::default(), posts: vec![], known: vec![Default::default(); f.tiles.len()] };
             return lay.level(lay.turn([x, y])).is_some().then_some(lay);
         };
         let m = f.rooms.get(room)?;
         if !LAID.contains(&m.biome) || f.site(room).shape == Shape::Cave { return None; }
-        let mut lay = Lay { f, room: Some(room), turned: m.h > m.w, salt: f.seed ^ f.depth << 24 ^ (room as u32) << 8 ^ roof as u32, roof, way: Way::Joists, look: m.biome, ways: Default::default(), loose: Default::default(), posts: vec![], known: vec![Default::default(); f.tiles.len()] };
+        let mut lay = Lay { f, room: Some(room), turned: m.h > m.w, salt: f.seed ^ f.depth << 24 ^ (room as u32) << 8 ^ roof as u32, roof, bearers, way: Way::Joists, look: m.biome, ways: Default::default(), loose: Default::default(), posts: vec![], known: vec![Default::default(); f.tiles.len()] };
         if roof {
             lay.way = f.roof_way(room);
             // The same that `frame` counts, gone or not: a beam stays when its pillar is cut.
@@ -170,7 +170,7 @@ impl<'a> Lay<'a> {
         match self.room { Some(r) => if f.room_at[i] != r as i16 { return None; }, None => if f.goes_down(x, y) != Some(self.turned) { return None; } }
         if !f.tiles[i].open() || f.soil.get(i).is_some_and(|s| *s != crate::land::Soil::Built) || f.walls.at(x, y).is_some() { return None; }
         if !self.roof && f.walls.paving_gone(i) { return None; }
-        if (if self.roof { &f.roof_holes } else { &f.floor_holes }).binary_search(&i).is_ok() { return None; }
+        if !self.bearers && (if self.roof { &f.roof_holes } else { &f.floor_holes }).binary_search(&i).is_ok() { return None; }
         if self.room.is_none() && f.near_at(i) != self.look { return None; }
         if self.roof {
             let roof = f.roof_was(i);
@@ -697,6 +697,9 @@ impl Floor {
     /// Columns cut from above. Height counts grains from the laid ceiling.
     pub fn roof_top_cuts(&self) -> impl Iterator<Item = (usize, &[[i32; 3]])> { self.walls.roof_top_cuts() }
 
+    /// Saved loose support volumes. Mask bit zero is the first grain below the original roof.
+    pub fn detached_support_cuts(&self) -> impl Iterator<Item = (usize, &[[i32; 3]])> { self.walls.detached_support_cuts() }
+
     pub(crate) fn roof_top_limit(cuts: &[[i32; 3]], u: i32, v: i32) -> i32 {
         cuts.binary_search_by_key(&(u, v), |&[x, y, _]| (x, y)).map_or(i32::MAX, |i| cuts[i][2])
     }
@@ -737,7 +740,8 @@ impl Floor {
     pub fn passage(&self, x: i32, y: i32) -> Option<(bool, Biome)> { self.goes_down(x, y).map(|d| (d, self.near_at((y * self.w + x) as usize))) }
     /// The floor or the roof of the room a tile is in, for whoever wants more than one tile of it; or of the passage, and then it knows only those tiles
     /// where that goes the same way. None where nobody laid any: caves, water and doorways.
-    pub fn laid(&self, x: i32, y: i32, roof: bool) -> Option<Lay<'_>> { Lay::of(self, x, y, roof) }
+    pub fn laid(&self, x: i32, y: i32, roof: bool) -> Option<Lay<'_>> { Lay::of(self, x, y, roof, false) }
+    pub(crate) fn laid_bearers(&self, x: i32, y: i32) -> Option<Lay<'_>> { Lay::of(self, x, y, true, true) }
     /// The flags that reach over a tile, each whole.
     pub fn flags(&self, x: i32, y: i32) -> Vec<Bed> { self.laid(x, y, false).map_or(vec![], |l| l.beds(x, y)) }
     /// What was laid at the point where a blow meets the floor.
