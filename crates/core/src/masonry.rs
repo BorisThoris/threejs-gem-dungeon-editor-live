@@ -396,6 +396,13 @@ impl Walls {
     /// Whose and which one a block is that reaches into a tile. None if nobody has touched where it belongs: then it is whole.
     fn whose(&self, b: &Into) -> Option<(usize, usize)> { let n = self.nth(b.x as i32, b.y as i32)?; self.of[n].blocks.binary_search_by_key(&b.key, |b| b.key).ok().map(|k| (n, k)) }
     pub fn stands(&self, b: &Into) -> bool { self.whose(b).is_none_or(|(n, k)| self.of[n].blocks[k].there) }
+    /// What a piece of backing is made of where it differs from its wall's facing.
+    pub fn backing_stuff(&self, b: &Into) -> Option<Stuff> {
+        let (n, k) = self.whose(b)?;
+        let w = &self.of[n];
+        let of = w.blocks[k].of;
+        (of != w.of).then_some(of)
+    }
     /// All that is left standing in a tile, or reaches into it.
     pub fn left<'a>(&'a self, w: &'a Wall) -> impl Iterator<Item = &'a Into> { w.into.iter().filter(|b| self.stands(b)) }
     /// Whether anything is out of what was in a tile.
@@ -594,6 +601,25 @@ impl Walls {
 }
 
 impl Floor {
+    /// What a strike meets where a cut in dressed masonry exposes a different material.
+    pub(crate) fn cut_backing_stuff(&self, x: i32, y: i32, side: usize, along: f32, z: f32) -> Option<Stuff> {
+        let w = self.walls.at(x, y)?;
+        if self.rock_wall((y * self.w + x) as usize) || self.walls.removed_at(x, y).is_empty() { return None; }
+        let (k, on) = axis(side);
+        let mut g = [x * TILE, y * TILE, (z / GRAIN).floor() as i32];
+        g[1 - k] += (along * TILE as f32).floor().clamp(0., (TILE - 1) as f32) as i32;
+        g[k] += if on { TILE - 1 } else { 0 };
+        if !self.walls.grain_out(g) { return None; }
+        for _ in 0..TILE {
+            if !self.walls.grain_out(g)
+                && let Some(b) = self.walls.left(w).find(|b| (0..3).all(|j| (b.from[j] as i32..b.to[j] as i32).contains(&g[j]))) {
+                return self.walls.backing_stuff(b);
+            }
+            g[k] += if on { -1 } else { 1 };
+        }
+        None
+    }
+
     /// What a timber end or a wedge actually touches on the other side of its seat.
     pub(crate) fn bearing_grain(&self, g: [i32; 3]) -> bool {
         let [x, y, z] = g;
@@ -906,10 +932,27 @@ impl World {
             let less = if tear.middle { 0. } else { TORN_LESS };
             let low = ((f.ground[room] + TORN[0] + less * 0.5) / GRAIN).ceil() as i32;
             let high = ((f.ground[room] + TORN[1] - less).smaller(f.ceil[room] - 0.2) / GRAIN).floor() as i32;
-            let depth = (TORN_DEEP / GRAIN).round() as i32;
-            if high - low <= depth { continue; }
+            // Only a wall against solid ground has a bed behind its facing.
+            let backed = SIDES.iter().filter(|(a, b)| f.inside(x + a, y + b)
+                && f.tiles[((y + b) * f.w + x + a) as usize].open()).count() == 1
+                && f.inside(x - dx, y - dy) && f.walls.plots[((y - dy) * f.w + x - dx) as usize].is == Is::Rock;
+            let shallow = (TORN_DEEP / GRAIN).round() as i32;
+            if high - low <= shallow { continue; }
             let n = self.wall_laid(x, y);
             let parts = self.wall_into(n);
+            let depth = if backed && high - low > DEEP {
+                let edge = corner[axis] + DEEP;
+                let bed: Vec<_> = self.floor.walls.of[n].blocks.iter().enumerate().filter(|(_, b)| {
+                    if on { b.to[axis] as i32 == edge } else { b.from[axis] as i32 == edge }
+                }).filter(|(_, b)| b.from[along] as i32 >= corner[along] && b.to[along] as i32 <= corner[along] + TILE)
+                    .filter(|(_, b)| i32::from(b.from[2]) < high - DEEP / 2 && i32::from(b.to[2]) > low + DEEP / 2)
+                    .filter_map(|(k, b)| self.floor.same_rock(b.from, b.to)
+                        .filter(|&of| of != Stuff::Gem && crate::crumbs::settles_as(of).is_some())
+                        .map(|of| (k, of))).collect();
+                let deep = if bed.is_empty() { shallow } else { DEEP };
+                for (k, of) in bed { self.floor.walls.of[n].blocks[k].of = of; }
+                deep
+            } else { shallow };
             let mut gone = Vec::new();
             let mut loose = [0; Stuff::ALL.len()];
             let mut per_stone = std::collections::BTreeMap::<_, (u32, u8)>::new();
@@ -1947,6 +1990,43 @@ fn generated_wall_tears_leave_air_in_front_of_the_surviving_stone() {
         }
     }
     assert!(checked > 0, "the generated floors have a physical tear");
+}
+
+#[test]
+fn rock_behind_a_generated_tear_can_be_picked_out() {
+    let (x, y, side) = (49, 18, 3);
+    let w = World::lab_on(Floor::generate(2, 3, Default::default()));
+    let mut spots: Vec<_> = w.floor.walls.removed_at(x, y).iter().filter(|g| g[1] == y * TILE).filter_map(|g| {
+        let along = (g[0].rem_euclid(TILE) as f32 + 0.5) * GRAIN;
+        let z = (g[2] as f32 + 0.5) * GRAIN;
+        let at = [(g[0] as f32 + 0.5) * GRAIN, y as f32 + 0.5 + GRAIN / 2., z];
+        (w.floor.cut_backing_stuff(x, y, side, along, z) == Some(Stuff::Granite)
+            && w.floor.stands_at(at).is_some_and(|(p, _)| p.of == Stuff::Granite)).then_some((at, along))
+    }).collect();
+    spots.sort_by(|(a, _), (b, _)| (a[0] - x as f32 - 0.5).abs().against(&(b[0] - x as f32 - 0.5).abs()).then(a[2].against(&b[2])));
+    let (at, along) = spots[0];
+    let mut w = World::resume(&w.save_exact()).unwrap();
+    assert_eq!(w.floor.rock_at(at[0], at[1], at[2]), Stuff::Granite);
+    assert_eq!(w.floor.stands_at(at).unwrap().0.of, Stuff::Granite);
+    let chip = Chip { side: side as u8, h: at[2], along, r: 2. * GRAIN };
+    let mut direct = w.clone();
+    assert!(direct.wall_grains(x, y, chip)[Stuff::Granite as usize] > 0);
+    assert!(direct.floor.stands_at(at).is_none());
+    assert!(World::resume(&direct.save_exact()).unwrap().floor.stands_at(at).is_none());
+
+    w.mobs.clear();
+    w.lab_stand(at[0], y as f32 - 0.6);
+    w.lab_pick();
+    let before = w.floor.clone();
+    let ground = w.floor.ground_at(x as f32 + 0.5, y as f32 - 0.5);
+    let aim = Input { aim: Some(std::f32::consts::FRAC_PI_2),
+        pitch: (at[2] - ground - crate::tuning::EYE_H + 0.1).arctangent2(y as f32 - w.player.y), ..Default::default() };
+    w.step(&Input { attack: true, ..aim });
+    for _ in 0..60 { w.step(&aim); }
+    let freshly_cut = w.floor.walls.removed_at(x, y).iter().filter(|g| before.walls.removed_at(x, y).binary_search(g).is_err()).any(|g| {
+        before.stands_at(g.map(|v| (v as f32 + 0.5) * GRAIN)).is_some_and(|(p, _)| p.of == Stuff::Granite)
+    });
+    assert!(freshly_cut, "a live pick swing at {at:?} from ({}, {}, {}) with pitch {} removes some of the granite behind the opening", w.player.x, w.player.y, w.player.z, aim.pitch);
 }
 
 #[test]

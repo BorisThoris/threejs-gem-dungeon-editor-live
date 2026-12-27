@@ -234,12 +234,42 @@ pub fn blocks(f: &Floor, w: &Wall, biome: u8, slabs: &mut Vec<Slab>) {
             slab.meta[3] = CUT_ROCK;
             slab.ends = rock_color(of);
         }
+    } else {
+        let backing: Vec<_> = f.walls.left(w).filter_map(|b| Some((b, f.walls.backing_stuff(b)?))).collect();
+        if !backing.is_empty() {
+            for slab in slabs[first..].iter_mut().filter(|s| s.meta[3] == RAW) {
+                let at = behind(slab);
+                if let Some((_, of)) = backing.iter().find(|(b, _)| (0..3).all(|k| (g(b.from[k] as i32)..g(b.to[k] as i32)).contains(&at[k]))) {
+                    slab.meta[3] = crate::level::GROUND;
+                    slab.ends = rock_color(*of);
+                }
+            }
+        }
     }
 }
 
 #[cfg(test)]
 mod tests {
     use crate::level::{Level, WALL};
+
+    #[test]
+    fn a_generated_tear_draws_the_granite_that_stands_behind_it() {
+        let w = gem_core::World::lab_on(gem_core::map::Floor::generate(2, 3, Default::default()));
+        let f = &w.floor;
+        let mut l = Level::default();
+        l.build(f);
+        let mut found = false;
+        for s in l.slabs.iter().filter(|s| s.meta[0] == WALL + 3 && s.meta[3] == crate::level::GROUND) {
+            let at = super::behind(s);
+            if !(49. ..50.).contains(&at[0]) || !(18. ..19.).contains(&at[1]) { continue; }
+            let air = [at[0], at[1] - super::GRAIN, at[2]];
+            assert!(f.stands_at(air).is_none());
+            assert_eq!(f.stands_at(at).unwrap().0.of, super::Stuff::Granite);
+            assert_eq!(s.ends, super::rock_color(super::Stuff::Granite));
+            found = true;
+        }
+        assert!(found, "the native backing draws through the opening");
+    }
 
     #[test]
     fn a_generated_tear_draws_the_surviving_wall_behind_the_air() {
