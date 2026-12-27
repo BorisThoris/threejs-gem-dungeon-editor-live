@@ -152,7 +152,12 @@ impl World {
         let (of, sum, all, asleep, start) = (words.next()?, words.next()?, words.next()?, if sleeps { words.next()? } else { "" }, words.next()?);
         if sum != format!("{:016x}", crate::writing::sum(&[of, all, asleep, start])) { return None; }
         let mut w = World::save_opens(of, all, start, above)?;
-        if w.ways.stays || !w.links().holes.is_empty() { for l in asleep.split(',').filter(|l| !l.is_empty()) { if let Some(l) = w.place_reads(l) { w.asleep.0.push(l.into()); } } }
+        let linked = !w.links().holes.is_empty();
+        if w.keeps_place(0) || linked {
+            for l in asleep.split(',').filter(|l| !l.is_empty()) {
+                if let Some(l) = w.place_reads(l).filter(|l| linked || w.keeps_place(l.depth)) { w.asleep.0.push(l.into()); }
+            }
+        }
         w.links_wake();
         Some(w)
     }

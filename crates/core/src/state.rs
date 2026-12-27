@@ -588,6 +588,9 @@ pub struct Records {
     pub counted: i32, /// What has been found out, for the handbook, and what need not be said again.
     pub learnt: crate::learn::Learnt, /// The ways out of the yard that were ever opened: `Ways::open`.
     pub open: u8,
+    /// The yard stairs used to come back from below after marking the road.
+    pub road_returns: u8,
+    pub lake_practice: bool,
     /// Which odd places were found, and how long ago: a new run asks, so that it does not have the same again.
     pub odd: crate::odd::Known, /// What has been heard from those who have words, for `gem_talk::Said` to read. No spaces in it.
     pub said: String,

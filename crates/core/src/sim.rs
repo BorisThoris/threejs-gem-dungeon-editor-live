@@ -237,7 +237,7 @@ impl World {
     pub(crate) fn arrives(&mut self, from: u32, depth: u32) {
         self.depth = depth;
         self.each(|w| { w.player.arms.new_floor(); w.player.using = None; });
-        if self.ways.stays && let Some(l) = self.wakes(crate::places::PlaceId::of(depth, self.cycle)) { return self.comes_back(l, from); }
+        if self.keeps_place(depth) && let Some(l) = self.wakes(crate::places::PlaceId::of(depth, self.cycle)) { return self.comes_back(l, from); }
         let mut known = None;
         let floor = if depth == 0 { Floor::land(self.sky.seed) } else if depth > FLOORS { Floor::crown_chamber(self.seed) } else {
             match self.sim.below.0.take() { Some((n, made)) if (n.seed, n.depth, n.cycle) == (self.seed, depth, self.cycle) => made.done(), _ => None }.map_or_else(|| Floor::generate(self.seed, depth, Options::default()), |a| { known = Some(a.known); a.floor })
@@ -676,6 +676,7 @@ impl World {
         if !self.landing_waits() { self.mobs_step(); self.crumbs_kicked(); self.life_step(); self.mire_step(); }
         self.why_mark("creatures");
         self.ether_step();
+        self.garden_work_step();
         self.why_mark("body heat");
         self.senses_step();
         self.clouds_step();
@@ -1409,6 +1410,7 @@ impl World {
             Anvil => (self.offers_edge(false).or_else(|| self.little_kept())?, true),
             Bench => self.slab_says()?,
             Lamppost => self.road_line(t)?,
+            Trellis | Herbs => self.garden_work_line(t)?,
             Brazier => ("Light the brazier".into(), true),
             Font | Forge if self.hearth_line(t).is_some() => return self.hearth_line(t),
             Scuttle => (if t.n > 0 { "Coal, enough for one fire" } else { "The scuttle is empty" }.into(), false),
@@ -1575,6 +1577,7 @@ impl World {
             Tub => { self.bathes_in(i); }
             Bench => self.slab_takes(),
             Lamppost => self.mark_road(i),
+            Trellis | Herbs => self.use_garden_work(i),
             Brazier if t.on && self.offers_coals().is_some() => self.hold_in_coals(),
             Forge if self.moulds().is_some_and(|m| m.3) => self.mould(),
             Forge if self.bindable().is_none() && self.offers_coals().is_some() => self.hold_in_coals(),

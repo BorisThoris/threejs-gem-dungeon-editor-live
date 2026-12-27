@@ -22,6 +22,8 @@ pub fn records(was: &Records, ours: &Records, theirs: &Records) -> Records {
         runs: sum(|r| r.runs), escapes: sum(|r| r.escapes), gems_ever: sum(|r| r.gems_ever), best_haul: ours.best_haul.larger(theirs.best_haul), deepest: ours.deepest.larger(theirs.deepest),
         fastest: if ours.fastest.smaller(theirs.fastest) > 0. { ours.fastest.smaller(theirs.fastest) } else { ours.fastest.larger(theirs.fastest) },
         escaped_as: both(&theirs.escaped_as, &ours.escaped_as), deeds: both(&theirs.deeds, &ours.deeds), last_delver: ours.last_delver.or(theirs.last_delver), open: ours.open | theirs.open, odd,
+        road_returns: ours.road_returns | theirs.road_returns,
+        lake_practice: ours.lake_practice || theirs.lake_practice,
         counted: ours.counted, said: if ours.said.is_empty() { theirs.said.clone() } else { ours.said.clone() },
         learnt: Learnt {
             stuffs: both(&a.stuffs, &b.stuffs), met: both(&a.met, &b.met), told: both(&a.told, &b.told), did: both(&a.did, &b.did), found: both(&a.found, &b.found), beasts: both(&a.beasts, &b.beasts),

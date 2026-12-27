@@ -30,6 +30,14 @@ After buying the signs, open **Village work** from the pause menu to see the two
 
 Orra refits a Watch coat you are already wearing. The finished coat weighs less and carries less noise, with less iron over the arms and legs. The coat is gear. Leave it in the keeper’s locker before risking it. At the hoist, new iron pins hold a basket. From the lower handle, send 12 iron or wood up for a fee of four wood. The bell can wake a nearby guard. The village keeps one parcel for you until it is collected, even if you die.
 
+A trellis on the north side of the kitchen garden takes six loose wood for a bed of herbs. Tend it after the cuttings take root. Frost and standing water stop the growth. Brew one Potion of Healing from the ripe plant if your satchel has room. The plant can be destroyed like the other herbs. Store the potion at the gate if you want to carry it with your next loadout.
+
+Once the signs are paid for, the surface stays as you left it during ordinary trips below. The next descent can draw a new dungeon while the repaired crossing, damaged cart and growing herbs remain where you left them. An exact save keeps the bed’s remaining time. It pauses while you are below or away from the game. Starting a new run draws a fresh yard.
+
+In a newly funded yard, check the north side of the ravine crossing and the windfall by the lean-to. Bring the wood you take from the windfall to the gap to lay planks. The low trail remains open while the crossing is broken. Back east, paid signs and Ilse’s repaired lens mark two routes between the shore and foothills. The high bank takes longer. The ice shortcut depends on the weight you are carrying.
+
+**Road orders** under **Village work** lists a builder’s errand, a route to explore and a shipment to get out, according to what is still available in the current yard. The road journal counts actual returns from below. Falling through lake ice opens an invitation to practise crossing it in a separate yard. Come back from practice and your expedition is waiting for you.
+
 ### How to tell if this earns another trip
 
 Give five new players the same invitation to get something out of the dungeon. Leave the lamps and the map out of the instructions. Let them stop whenever they like. Keep a note of each of these moments, in order, and what the player said they were trying to do.

@@ -40,7 +40,7 @@ impl Ui {
         let Some(w) = ctx.world else { return };
         let store = &w.player.craft.store;
         let stock = format!("Carrying {} iron, {} wood", store.of(Stuff::Iron), store.of(Stuff::Wood));
-        let where_iron = "Find the old cart beside the cellar road. Brace it with a plank and take off its iron fitting.";
+        let where_iron = "Brace the cart near the cellar road with one plank. Strip its iron.\nFind the herb bed at the kitchen garden’s north trellis.";
         let coat = Work {
             title: "Quiet Watch coat",
             price: if w.player.gear.armour_name().is_some() { "Wearing the fitted coat".into() } else { format!("{WATCH_IRON} iron at Orra") },
@@ -81,10 +81,13 @@ impl Ui {
             hoist.draw(pen, room.top(hoist_h));
         }
         room.top(8.);
-        let back = room.top(button_h).left(126.);
-        let back = self.button(pen, 0, back, "Back to pause", true);
+        let mut buttons = room.top(button_h);
+        let back = self.button(pen, 0, buttons.left(126.), "Back to pause", true);
+        buttons.left(8.);
+        let orders = self.button(pen, 1, buttons.left(126.), "Road orders", true);
         self.end_window(pen);
         let key = self.footer(ctx, pen, "", "Back");
         if back || key { self.close(); }
+        else if orders { self.open(crate::ui::Screen::RoadOrders); }
     }
 }
