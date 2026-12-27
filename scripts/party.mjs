@@ -40,10 +40,10 @@ pub mod party {
     pub const DRIFTS: f32 = 0.8;
 }
 ` },
-  { file: 'places.rs', find: 'ways, home, shown, asleep,\n    }', put: 'ways, home, shown, asleep, party,\n    }' },
+  { file: 'places.rs', find: 'shown, asleep,\n    }', put: 'shown, asleep, party,\n    }' },
   { file: 'state.rs', after: '    pub party: crate::party::Party,', at: 'pub struct World {' },
   // The exact save is of one player as yet.
-  { file: 'state.rs', find: 'anew { events: vec![], asleep: Default::default() }', put: 'anew { events: vec![], asleep: Default::default(), party: Default::default() }' },
+  { file: 'state.rs', find: 'anew { events: vec![], asleep: Default::default()', put: '$&, party: Default::default()' },
   { file: 'green.rs', find: 'next: usize, under: usize', put: 'next: usize, pub(crate) under: usize' },
   { file: 'ether.rs', find: '\n    host: u32,', put: '\n    pub(crate) host: u32,' },
   { file: 'sim.rs', fn: 'arriving', find: 'let mut w = World {', put: '$& party: Default::default(),' },
@@ -101,9 +101,11 @@ pub mod party {
   { file: 'darts.rs', fn: 'dart_flies', find: 'let (on, off) = q.near(self.player.x, self.player.y);', put: 'let first = self.party_least(|p| { let (on, off) = q.near(p.x, p.y); (off.abs() < 0.5 && on > behind && on < to).then_some(on) });\n        self.sit(first);\n        $&' },
   { file: 'support.rs', fn: 'crushes', from: 'if (self.player.x - x).hypot' },
   { file: 'made.rs', fn: 'sac_bursts', from: 'if (self.player.x - x).hypot' },
-  { file: 'shards.rs', fn: 'shard_strikes', find: 'if !s.yours && on(self.player.x, self.player.y, self.player.z, 0.2, 1.6).is_some_and(|v| s.mass * v > HURTS_YOU) {',
+  { file: 'shards.rs', fn: 'shard_strikes', unless: 'let under = if s.yours { 0 } else { self.those(|p| player_contact(p).is_some()) };',
+    find: 'if !s.yours && on(self.player.x, self.player.y, self.player.z, 0.2, 1.6).is_some_and(|v| s.mass * v > HURTS_YOU) {',
     put: 'let under = if s.yours { 0 } else { self.those(|p| on(p.x, p.y, p.z, 0.2, 1.6).is_some_and(|v| s.mass * v > HURTS_YOU)) };\n        if under != 0 {' },
-  { file: 'shards.rs', fn: 'shard_strikes', from: 'self.felled_on(match s.of.breaks()', open: 'self.each_of(under, |w| {' },
+  { file: 'shards.rs', fn: 'shard_strikes', unless: 'self.each_of(under, |w| {\n                if let Some((_, of)) = player_contact(&w.player) {\n                    w.felled_on(',
+    from: 'self.felled_on(match s.of.breaks()', open: 'self.each_of(under, |w| {' },
   { file: 'shards.rs', fn: 'leans_on', find: 'hypot(y - at.1) < s.reach + 0.4;', put: 'hypot(y - at.1) < reach;' },
   { file: 'shards.rs', fn: 'leans_on', find: 'let near = |x: f32, y: f32|', put: 'let reach = s.reach + 0.4;\n            $&' },
   { file: 'shards.rs', fn: 'leans_on', from: 'let (px, py, pz, tall) = (self.player.x', to: '}', nth: 2 },
@@ -190,7 +192,8 @@ pub mod party {
   { file: 'falls.rs', fn: 'mob_falls', maybe: true, from: 'if (self.player.x - m.x)' },
   { file: 'ground.rs', fn: 'ground_takes', maybe: true, find: 'if !here(&self.floor, self.player.x, self.player.y) { return false; }', put: 'let who = self.party_where(|p| here(&self.floor, p.x, p.y));\n        self.sit(who);\n        $&' },
   { file: 'ground.rs', fn: 'ground_dug', from: 'if (self.player.x - x).hypot(self.player.y - y) < 1.2' },
-  { file: 'cages.rs', fn: 'weight_on', maybe: true, find: 'let p = &self.player;\n        let me = if on(p.x, p.y) { self.own_weight() + p.gear.plates.as_ref().map_or(0., |(f, b)| weighs(*f, b)) } else { 0. };', put: 'let me = self.everybody().filter(|(_, p)| on(p.x, p.y)).fold(0., |n, (_, p)| n + YOU + p.limbs.weighs() + p.gear.plates.as_ref().map_or(0., |(f, b)| weighs(*f, b)));' },
+  { file: 'cages.rs', fn: 'weight_on', maybe: true, unless: 'let me = self.everybody().filter(|(_, p)| on(p.x, p.y)).fold(0., |n, (_, p)| traveller(n, p));',
+    find: 'let p = &self.player;\n        let me = if on(p.x, p.y) { self.own_weight() + p.gear.plates.as_ref().map_or(0., |(f, b)| weighs(*f, b)) } else { 0. };', put: 'let me = self.everybody().filter(|(_, p)| on(p.x, p.y)).fold(0., |n, (_, p)| n + YOU + p.limbs.weighs() + p.gear.plates.as_ref().map_or(0., |(f, b)| weighs(*f, b)));' },
   { file: 'cages.rs', fn: 'cage_under', maybe: true, find: 'in_it(self.player.x, self.player.y, crate::tuning::PLAYER_R)', put: 'self.anybody(|p| in_it(p.x, p.y, crate::tuning::PLAYER_R))' },
   // Of several who are on it, whoever weighs most and is not in the air.
   { file: 'cages.rs', fn: 'cage_weigh', maybe: true, find: 'let under = self.floor.idx(self.player.x, self.player.y) == self.floor.idx(x, y);', put: 'if !self.party.alone() { let who = self.party_least(|p| (self.floor.idx(p.x, p.y) == self.floor.idx(x, y)).then(|| if p.vz == 0. { -p.limbs.weighs() } else { f32::MAX })); self.sit(who); }\n        let t = &self.floor.things[i];\n        $&' },
