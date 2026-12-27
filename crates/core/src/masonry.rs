@@ -884,6 +884,61 @@ impl World {
             self.wall_opens(n, false);
         }
     }
+    /// Old tears in laid walls start as missing masonry, before a player can reach them.
+    pub(crate) fn torn_masonry(&mut self) {
+        use crate::tuning::form::{TORN, TORN_DEEP, TORN_LESS};
+        if self.floor.is_land() || self.floor.plan.tiles.is_empty() { return; }
+        let hung = self.floor.hung();
+        for tear in crate::form::torn(&self.floor) {
+            let f = &self.floor;
+            let (dx, dy) = SIDES[tear.side];
+            let (x, y) = (tear.x - dx, tear.y - dy);
+            if !f.inside(x, y) || hung.contains(&(x, y)) || !self.wall_gives(x, y) { continue; }
+            let room = (tear.y * f.w + tear.x) as usize;
+            let tile = (y * f.w + x) as usize;
+            if f.tiles[tile] != Tile::Wall || !f.tiles[room].open()
+                || f.door_at[room] >= 0 || f.door_at[tile] >= 0
+                || f.lining_at(room).is_some() || f.lining_at(tile).is_some()
+                || f.walls.plots.get(tile).is_none_or(|p| p.is != Is::Wall) { continue; }
+            let (axis, on) = axis(tear.side);
+            let along = 1 - axis;
+            let corner = [x * TILE, y * TILE];
+            let less = if tear.middle { 0. } else { TORN_LESS };
+            let low = ((f.ground[room] + TORN[0] + less * 0.5) / GRAIN).ceil() as i32;
+            let high = ((f.ground[room] + TORN[1] - less).smaller(f.ceil[room] - 0.2) / GRAIN).floor() as i32;
+            let depth = (TORN_DEEP / GRAIN).round() as i32;
+            if high - low <= depth { continue; }
+            let n = self.wall_laid(x, y);
+            let parts = self.wall_into(n);
+            let mut gone = Vec::new();
+            let mut loose = [0; Stuff::ALL.len()];
+            let mut per_stone = std::collections::BTreeMap::<_, (u32, u8)>::new();
+            for u in 0..TILE {
+                let offset = bond::dice(self.seed ^ x as u32, y * TILE + u, 3) - 1;
+                for d in 0..depth {
+                    // The sides of the recess open wider at the mouth, with the old sill beneath them.
+                    for z in low + d / 2 + offset..high - d / 2 + offset {
+                        let mut g = [corner[0], corner[1], z];
+                        g[axis] += if on { TILE - 1 - d } else { d };
+                        g[along] += u;
+                        let Some((of, wall, block)) = Self::grain_of(&self.floor.walls, &parts, g) else { continue };
+                        if of == Stuff::Gem { continue; }
+                        let (lost, faces) = per_stone.entry((wall, block)).or_default();
+                        *lost += 1;
+                        *faces |= self.floor.walls.of[wall].blocks[block].cut_faces(g);
+                        gone.push(g);
+                        loose[of as usize] += 1;
+                    }
+                }
+            }
+            self.wall_keeps_cuts(x, y, gone);
+            self.wall_loses_grains(per_stone);
+            let (a, b) = (tear.x as f32 + 0.5 - dx as f32 * 0.3, tear.y as f32 + 0.5 - dy as f32 * 0.3);
+            for (of, count) in Stuff::ALL.into_iter().zip(loose).filter(|(_, n)| *n > 0) {
+                if let Some(spoil) = crate::crumbs::settles_as(of) { self.pour(spoil, a, b, count as f32 * crate::crumbs::BIT); }
+            }
+        }
+    }
     /// Remove the grains reached by the hit, starting at the first one still along that line.
     pub(crate) fn wall_grains(&mut self, x: i32, y: i32, chip: crate::building::Chip) -> [u32; Stuff::ALL.len()] {
         let side = SIDES[chip.side as usize];
@@ -1862,6 +1917,36 @@ fn falling_areas((lo, hi): bond::Flat) -> impl Iterator<Item = bond::Flat> {
     let (mut end, mut start) = (hi, lo);
     if split { (end[axis], start[axis]) = (lo[axis] + len / 2, lo[axis] + len / 2); }
     [(lo, end), (start, hi)].into_iter().take(if split { 2 } else { 1 })
+}
+
+#[test]
+fn generated_wall_tears_leave_air_in_front_of_the_surviving_stone() {
+    let mut checked = 0;
+    for (seed, depth) in [(1, 1), (2, 3)] {
+        let w = World::lab_on(Floor::generate(seed, depth, Default::default()));
+        let f = &w.floor;
+        let back = World::resume(&w.save_exact()).expect("generated tears survive an exact reload");
+        for t in crate::form::torn(f) {
+            let (dx, dy) = SIDES[t.side];
+            let (x, y) = (t.x - dx, t.y - dy);
+            if !f.inside(x, y) { continue; }
+            let (axis, on) = axis(t.side);
+            let edge = [x, y][axis] * TILE + if on { TILE - 1 } else { 0 };
+            let Some(&cut) = f.walls.removed_at(x, y).iter().find(|p| p[axis] == edge) else { continue };
+            let at = cut.map(|g| (g as f32 + 0.5) * GRAIN);
+            let a = (at[0] + dx as f32 * 0.5, at[1] + dy as f32 * 0.5, at[2]);
+            let way = (-dx as f32, -dy as f32, 0.);
+            for floor in [f, &back.floor] {
+                assert!(floor.stands_at(at).is_none());
+                assert!(crate::nav::sees(floor, a, (at[0], at[1], at[2]), false));
+                let hit = crate::nav::shot(floor, a, way, 1.2);
+                assert!(hit.stone.is_some() && hit.wall > 0.5, "seed {seed}, depth {depth}: the ray hits the surviving wall behind the opening");
+                assert_eq!(floor.tiles[(y * floor.w + x) as usize], Tile::Wall);
+            }
+            checked += 1;
+        }
+    }
+    assert!(checked > 0, "the generated floors have a physical tear");
 }
 
 #[test]

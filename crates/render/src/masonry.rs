@@ -240,6 +240,32 @@ pub fn blocks(f: &Floor, w: &Wall, biome: u8, slabs: &mut Vec<Slab>) {
 #[cfg(test)]
 mod tests {
     use crate::level::{Level, WALL};
+
+    #[test]
+    fn a_generated_tear_draws_the_surviving_wall_behind_the_air() {
+        use gem_core::map::Floor;
+        use gem_core::World;
+        let mut found = 0;
+        for (seed, depth) in [(1, 1), (2, 3)] {
+            let w = World::lab_on(Floor::generate(seed, depth, Default::default()));
+            let f = &w.floor;
+            let mut l = Level::default();
+            l.build(f);
+            for t in gem_core::form::torn(f) {
+                let (dx, dy) = gem_core::building::SIDES[t.side];
+                let (x, y) = (t.x - dx, t.y - dy);
+                if !f.inside(x, y) || super::bitten(f, x, y).is_none() { continue; }
+                let interior = |p: [f32; 3]| (p[0].floor() as i32, p[1].floor() as i32) == (x, y);
+                let recess = l.slabs.iter().filter(|s| s.meta[0] & 15 == WALL + t.side as u8 && s.meta[3] == super::RAW).any(|s| {
+                    let in_wall = super::behind(s);
+                    let in_air = [in_wall[0] + dx as f32 * gem_matter::GRAIN, in_wall[1] + dy as f32 * gem_matter::GRAIN, in_wall[2]];
+                    interior(in_air) && f.stands_at(in_air).is_none() && f.stands_at(in_wall).is_some()
+                });
+                if recess { found += 1; }
+            }
+        }
+        assert!(found > 0);
+    }
     use gem_core::{World, map::Biome};
 
     #[test]
