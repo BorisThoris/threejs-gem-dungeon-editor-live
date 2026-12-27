@@ -714,7 +714,7 @@ impl Mob {
 
     /// Draw the accepted parts, using the same displayed room for the earlier movement.
     pub fn stand_drawn(&self, world: &World, drawn: crate::DrawnMob<'_>, doors: &dyn Fn(usize) -> DoorPose, out: &mut Vec<Part>, spare: &mut [Vec<Part>; 2]) -> u16 {
-        if drawn.current_parts(false, out) { return 0; }
+        if drawn.fitted_parts(false, out) { return 0; }
         self.wants_pose_at((drawn.at.0, drawn.at.1), out, spare);
         self.sways(drawn.ahead, out);
         if drawn.rig_shift != V::default() && let Some(limp) = &self.limp {

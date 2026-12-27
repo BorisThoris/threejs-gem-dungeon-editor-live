@@ -632,6 +632,7 @@ impl World {
         if self.phase == Phase::Play && self.floor.which() == place {
             self.sim.door_motion.ends(place, self.time);
             self.ends_delver_paths(place);
+            self.seals_flight_draw();
             self.sim.mob_motion.ends(place, self.time);
         }
     }

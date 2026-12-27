@@ -71,6 +71,10 @@ impl Shot<'_> {
         let d = &self.floor.doors[i];
         let (x, y) = d.center();
         let down = d.grate_until > self.world.map_or(self.time, |w| w.time);
+        // The recorded parts were fitted against the stopped leaf and grate.
+        if let Some(w) = self.world.filter(|w| w.draws_solved_flight_room(self.alpha)) {
+            return DoorPose { open: d.open, ground: w.floor.ground_at(x, y), grate: down as u8 as f32 };
+        }
         DoorPose {
             open: self.world.map_or(d.open, |w| self.glide.door(w, i)).clamp(0., 1.),
             ground: self.level.ground_at(x, y),

@@ -17,6 +17,7 @@ impl World {
     /// A step is divided at the first contact, then the new velocities spend what is left.
     pub(crate) fn flung_step(&mut self, mobs: &mut [Mob]) {
         if !mobs.iter().any(|m| m.flung != (0., 0.)) { return; }
+        self.starts_flight_draw();
         let mut order: Vec<_> = (0..mobs.len()).collect();
         order.sort_by_key(|&i| mobs[i].id);
         let mut left = DT;
@@ -32,7 +33,7 @@ impl World {
             let peer = first_peer(&pairs, &poses, &motion, horizon);
             let elapsed = peer.as_ref().map_or(horizon, |hit| hit.time);
             let safe = peer.as_ref().map_or(horizon, |hit| hit.safe);
-            let went = self.move_fliers(mobs, &fliers, &pairs, &poses, safe);
+            let went = self.move_fliers(mobs, &fliers, &pairs, &poses, safe, left);
             if went < safe {
                 // A changing fit held a part sooner than the straight sweep could say.
                 if went <= f32::EPSILON { return; }
@@ -42,14 +43,21 @@ impl World {
             }
             self.slow_fliers(mobs, &fliers, elapsed);
             left -= elapsed;
+            let at = (DT - left) / DT;
             if let Some(hit) = peer {
                 let [i, j] = hit.who;
+                for k in [i, j] { self.holds_flight_pose(&mobs[k], at); }
                 self.hits_flung_peer(mobs, i, j, hit.hit.faces, velocity(&mobs[i]));
+                // The impact changes the fit at this time. No path is swept across that change.
+                for k in [i, j] { self.notes_flight_move(&mobs[k], &mobs[k], at, at); }
             } else if let Some(hit) = wall {
+                self.holds_flight_pose(&mobs[hit.who], at);
                 self.flung_wall(&mut mobs[hit.who], hit.face);
+                self.notes_flight_move(&mobs[hit.who], &mobs[hit.who], at, at);
             } else {
                 break;
             }
+            self.flight_room_changed();
         }
         // If a pile still has work left, keep the last proven set of poses for this step.
     }
@@ -97,7 +105,8 @@ impl World {
         (pairs, poses)
     }
 
-    fn move_fliers(&self, mobs: &mut [Mob], fliers: &[usize], pairs: &[Pair], poses: &[CurrentPose], mut time: f32) -> f32 {
+    fn move_fliers(&mut self, mobs: &mut [Mob], fliers: &[usize], pairs: &[Pair], poses: &[CurrentPose], safe: f32, left: f32) -> f32 {
+        let mut time = safe;
         let mut after = Vec::new();
         for _ in 0..=crate::tuning::wall_pose::FITS {
             if time <= f32::EPSILON { return 0.; }
@@ -119,7 +128,13 @@ impl World {
                 poses[a].permits(after[a].as_ref().unwrap_or(&poses[a]), &poses[b], after[b].as_ref().unwrap_or(&poses[b]))
             });
             if fits {
-                for (&i, m) in fliers.iter().zip(trials) { mobs[i] = m; }
+                let start = (DT - left) / DT;
+                let end = (DT - (left - time)) / DT;
+                for pair in pairs { for i in pair.who { self.holds_flight_pose(&mobs[i], start); } }
+                for (&i, m) in fliers.iter().zip(trials) {
+                    self.notes_flight_move(&mobs[i], &m, start, end);
+                    mobs[i] = m;
+                }
                 return time;
             }
             time *= 0.5;

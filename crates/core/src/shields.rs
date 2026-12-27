@@ -113,7 +113,7 @@ impl Mob {
     /// The shield from the same accepted movement as the displayed body.
     pub fn stand_shield_drawn(&self, world: &World, drawn: crate::DrawnMob<'_>, doors: &dyn Fn(usize) -> crate::doors::DoorPose, out: &mut Vec<Part>, spare: &mut [Vec<Part>; 2]) {
         if self.shield.is_none() { return out.clear(); }
-        if drawn.current_parts(true, out) { return; }
+        if drawn.fitted_parts(true, out) { return; }
         self.stand_drawn(world, drawn, doors, out, spare);
         self.fit_shield_at(world, drawn.at.2, Some(doors), out);
     }

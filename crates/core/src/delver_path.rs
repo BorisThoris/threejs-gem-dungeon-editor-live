@@ -148,7 +148,7 @@ impl World {
 
     /// Where the accepted legs put the delver, with a foot height when those legs change it.
     pub fn drawn_delver_at(&self, seat: usize, alpha: f32) -> (f32, f32, Option<f32>) {
-        let alpha = self.before_current_alpha(alpha);
+        let alpha = self.before_mob_motion_alpha(alpha);
         let p = self.seat(seat);
         let at = (p.x, p.y, p.z);
         let path = &self.sim.delver_motion;
