@@ -2009,7 +2009,15 @@ fn generated_wall_tears_leave_air_in_front_of_the_surviving_stone() {
             if !f.inside(x, y) { continue; }
             let (axis, on) = axis(t.side);
             let edge = [x, y][axis] * TILE + if on { TILE - 1 } else { 0 };
-            let Some(&cut) = f.walls.removed_at(x, y).iter().find(|p| p[axis] == edge) else { continue };
+            let mut face = f.walls.removed_at(x, y).iter().filter(|p| p[axis] == edge);
+            let Some(&cut) = face.next() else { continue };
+            let ground = f.ground[(t.y * f.w + t.x) as usize];
+            let [sill, lintel] = crate::tuning::form::TORN;
+            for p in std::iter::once(&cut).chain(face) {
+                let height = (p[2] as f32 + 0.5) * GRAIN - ground;
+                assert!((sill - GRAIN..=lintel + GRAIN).contains(&height),
+                    "seed {seed}, depth {depth}: {t:?} has a missing face grain at {height} above the floor");
+            }
             let at = cut.map(|g| (g as f32 + 0.5) * GRAIN);
             let a = (at[0] + dx as f32 * 0.5, at[1] + dy as f32 * 0.5, at[2]);
             let way = (-dx as f32, -dy as f32, 0.);
