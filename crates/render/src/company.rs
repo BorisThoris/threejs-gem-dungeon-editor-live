@@ -93,7 +93,8 @@ impl Company {
         // Sooner than anything else about them: it is how one friend shows another where to look.
         near(&mut one.now.pitch, if p.act == Act::Dead { 0. } else { w.nods(seat as usize) }, s.dt * 6.);
         let far = (x - cam.eye[0]).hypot(y - cam.eye[1]);
-        let face = if own { cam.yaw } else { p.face + p.swing_view_heading(alpha) };
+        let body_turn = p.swing_view_heading(alpha);
+        let face = if own { cam.yaw } else { p.face + body_turn };
         let turn = |parts: &mut [Part]| {
             let r = gem_matter::yaw(face);
             for q in parts {
@@ -149,7 +150,7 @@ impl Company {
             }
         }
         if !own && offered.is_none() && p.using.is_none() {
-            melee::brace(p, f, active, &mut pose, &mut one.brace, s.dt);
+            melee::brace(p, f, active, &mut pose, &mut one.brace, s.dt, (one.since, body_turn));
         }
         if !own {
             crate::shield::impacts(&mut one.shield_jolt, seat as usize, s.events, s.dt);

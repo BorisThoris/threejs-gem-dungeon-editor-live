@@ -118,6 +118,21 @@ fn shape(parts: &mut [gem_matter::Part], w: Weapon, m: Option<Make>, act: Do, t:
 fn idle_phase(still: f32, f: Figure) -> f32 { (still / span(f, Do::Idle).0.max(0.1)).fract() }
 fn smooth(k: f32) -> f32 { let k = k.clamp(0., 1.); k * k * (3. - 2. * k) }
 
+/// The authored contact beat divides the approach from the time it takes to bring the weapon home.
+pub(crate) const BLOW_LANDS: f32 = 3. / 7.;
+
+pub(crate) fn stroke_phase(age: f32, wind: f32, recover: f32) -> f32 {
+    if age < wind { age / wind * BLOW_LANDS }
+    else { BLOW_LANDS + (age - wind) / recover * 4. / 7. }
+}
+
+pub(crate) fn charge_pose(p: &gem_core::Player, age: f32) -> (Do, f32) {
+    use gem_core::tuning::guard::DRAWN;
+    let drawn = (age / p.charge_time()).min(1.);
+    if drawn < 0.3 { (Do::Attack, (age / p.gear.info(p.weapon).windup).min(DRAWN) * BLOW_LANDS) }
+    else { (Do::Charge, smooth(drawn) * DRAWN * BLOW_LANDS) }
+}
+
 /// Scene pixels at one unit ahead, for each unit across, as the arms were framed.
 const LENS: f32 = 430.;
 /// Half of the view they were framed in, in those pixels.
@@ -513,10 +528,7 @@ impl Hands {
             (Do::Carry, p.parry_raise_at(act_t))
         } else if guard > 0. { (Do::Carry, guard) }
         else if p.act == Act::Charge && weapon == p.weapon {
-            use gem_core::tuning::guard::*;
-            let drawn = (act_t / p.charge_time()).min(1.);
-            if drawn < 0.3 { (Do::Attack, (act_t / info.windup).min(DRAWN) * 3. / 7.) }
-            else { (Do::Charge, smooth(drawn) * DRAWN * 3. / 7.) }
+            charge_pose(p, act_t)
         } else if weapon == Weapon::Bailiff && p.arms.load > 0. { (Do::Open, (1. - p.arms.load / (arms::LOAD * p.handling().recovery)).clamp(0., 1.)) }
         else if weapon == Weapon::Maul && p.arms.wedged { (Do::Kneel, 1.) }
         else if time < self.lever { (Do::Rise, 1. - (self.lever - time) / arms::LEVER) }
@@ -538,7 +550,7 @@ impl Hands {
         } else {
             // The figure's own blow lands at 3/7. Stretch the windup and follow-through separately.
             let action = p.blow_motion(weapon);
-            (action, if t < wind { t / wind * 3. / 7. } else { 3. / 7. + (t - wind) / recover * 4. / 7. })
+            (action, stroke_phase(t, wind, recover))
         };
         let kicking = p.act == Act::Kick;
         let stowed = bow && kicking;
@@ -566,7 +578,7 @@ impl Hands {
         let tilt = draw_tilt + settled * (sway.1 * 0.003 - breath * 0.018) - rest * rest_tilt - 0.11 * jolt;
         let view = cam;
         let u = if matches!(act, Do::Attack | Do::Open | Do::Stir | Do::Dive | Do::Charge) && !gun && !crossbow {
-            p.swing.rebound(t, wind, recover, 3. / 7.).unwrap_or(u)
+            p.swing.rebound(t, wind, recover, BLOW_LANDS).unwrap_or(u)
         } else { u };
         let low = kicked * 0.10 + rest * rest_low;
         let lit = p.blade_lit_until > time && !gun;

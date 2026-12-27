@@ -398,6 +398,7 @@ impl Grains {
         if let Some(mut eyes) = self.eyes.take() {
             if eyes.frame == self.frame {
                 let grip = if self.lens == Lens::Off { grip::hold(f) } else { None };
+                let width = crate::weapon_mesh::grip_width(f, one);
                 let string = if f == Figure::ArmBow { crate::weapon_mesh::bow_nock(one) } else { None };
                 let (eye, go) = held_frame(f, cam, left);
                 for (side, points) in gem_matter::hands::limb_anchors(f).into_iter().enumerate() {
@@ -406,7 +407,7 @@ impl Grains {
                     gem_matter::moves::arm_in_view(side, palm.at, *cuff, &mut eyes.parts);
                     let mesh = grip.zip(eyes.sleeves[side].as_ref()).is_some_and(|(hold, sleeve)| {
                         sleeve.draw(&mut self.weapon_mesh, &mut eyes.mesh, hold.for_side(side), side,
-                            *palm, *cuff, &eyes.parts, &go, eye, shift, string, open[side])
+                            *palm, *cuff, &eyes.parts, &go, eye, shift, string, (open[side], width))
                     });
                     if !mesh { self.held_limb(f, Figure::OwnLimbs, &eyes.arms[side], &eyes.parts, shift, cam, left, side as u32); }
                 }

@@ -194,6 +194,16 @@ fn maul() -> &'static [Vertex] {
 pub(crate) use bow::nock as bow_nock;
 pub(crate) use torch::held_grip as torch_grip;
 
+/// The radial scale of the actual hilt after its forged proportions are applied.
+pub(crate) fn grip_width(f: Figure, parts: &[Part]) -> f32 {
+    let i = match f {
+        Figure::ArmGreatsword => BLADE_PART,
+        Figure::ArmMaul => MAUL_HEAD,
+        _ => return 1.,
+    };
+    parts.get(i).map_or(1., |p| p.turn.0.len())
+}
+
 pub(crate) fn draw(out: &mut Vec<Vertex>, figure: Figure, skin: &Body, parts: &[Part], glow: f32, hot: f32) -> u32 {
     if figure == Figure::Torch { return torch::draw(out, skin, parts, hot); }
     if glow > 0. || hot > 0. { return 0; }
@@ -358,6 +368,8 @@ mod tests {
                 pose(f, act, step, &mut parts);
                 let (at, turn) = hands::grip(f, act, step);
                 assert!((parts[anchor].at - turn.2 * centre - at).len() < 0.005, "{f:?} {act:?}");
+                parts[anchor].turn.0 = parts[anchor].turn.0 * 1.27;
+                assert!((grip_width(f, &parts) - 1.27).abs() < 0.002, "{f:?} {act:?}");
             }
         }
     }

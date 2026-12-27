@@ -305,8 +305,16 @@ fn swing(keys: &[Hold; 7], act: Act, t: f32) -> Hold {
     hold(a.at.lerp(b.at, u), a.dir.lerp(b.dir, u), a.edge.lerp(b.edge, u), lerp(a.round, b.round, u), a.elbow.lerp(b.elbow, u))
 }
 
-/// The distance between both grips on the maul or greatsword.
-pub const SUPPORT_GAP: f32 = 0.29;
+/// The second socket follows the weapon axis. The Maul has room between the hands on the haft,
+/// and the Greatsword keeps its lower hand above the pommel.
+pub fn long_support(f: Figure, at: V, turn: R, side: f32) -> (V, R) {
+    let (gap, angle) = match f {
+        Figure::ArmMaul | Figure::WMaul => (0.36, 0.85),
+        Figure::ArmGreatsword | Figure::WGreatsword => (0.245, 0.40),
+        _ => return (at, turn),
+    };
+    (at - turn.2 * gap, turn.then(yaw(angle * side)))
+}
 
 /// A figure that uses the other hand to support the weapon or draw its bowstring.
 pub fn two_handed(f: Figure) -> bool {

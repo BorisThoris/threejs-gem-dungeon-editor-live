@@ -47,8 +47,8 @@ impl Hold {
             Self::Light => (0.034, 0.035),
             Self::Sword => (0.032, 0.034),
             Self::Axe => (0.036, 0.036),
-            Self::Greatsword => (0.034, 0.041),
-            Self::Maul => (0.045, 0.053),
+            Self::Greatsword => (0.034, 0.036),
+            Self::Maul => (0.045, 0.046),
             Self::Bow => (0.038, 0.038),
             Self::Nock => (0.01, 0.01),
             Self::Trigger => (0.048, 0.048),
@@ -64,7 +64,13 @@ impl Hold {
         const HOLDS: usize = Hold::Lantern as usize + 1;
         static HANDS: [[[OnceLock<Vec<Vertex>>; 2]; 2]; HOLDS] = [const { [const { [const { OnceLock::new() }; 2] }; 2] }; HOLDS];
         HANDS[self as usize][side][usize::from(open)]
-            .get_or_init(|| hand(self.radii().1, if side == 0 { -1. } else { 1. }, open, matches!(self, Self::Trigger | Self::CrossbowTrigger)))
+            .get_or_init(|| self.mesh(side, open))
+    }
+
+    fn mesh(self, side: usize, open: bool) -> Vec<Vertex> {
+        let tight = matches!(self, Self::Maul | Self::Greatsword);
+        let trigger = matches!(self, Self::Trigger | Self::CrossbowTrigger);
+        hand(self.radii().1, if side == 0 { -1. } else { 1. }, open, trigger, tight)
     }
 }
 
@@ -105,12 +111,13 @@ fn tube(mesh: &mut Vec<Vertex>, rows: &[Row], edge: V, finish: impl Fn(usize) ->
     }
 }
 
-fn hand(r: f32, side: f32, open: bool, trigger: bool) -> Vec<Vertex> {
+fn hand(r: f32, side: f32, open: bool, trigger: bool, tight: bool) -> Vec<Vertex> {
     let mut mesh = vec![];
     let p = |x, y: f32, z| V(x, y * side, z);
     let coat = [0.94, 0.93, 0.92, 0.23];
     let pinch = [0.84, 0.81, 0.79, 0.20];
     let edge = V(0., 0., 1.);
+    let close = if tight { 0.013 } else { 0. };
     let palm = [
         (p(-0.166, r + 0.041, -0.033), 0.023, 0.020),
         (p(-0.140, r + 0.041, -0.033), 0.036, 0.026),
@@ -130,9 +137,9 @@ fn hand(r: f32, side: f32, open: bool, trigger: bool) -> Vec<Vertex> {
             (finger(r + 0.047, r + 0.024, 0.), 0.024 * size, 0.023 * size),
             (finger(r + 0.039, r * 0.20, -0.004), 0.022 * size, 0.022 * size),
             (finger(r + 0.021, -r * 0.75 - 0.018, -0.006), 0.021 * size, 0.020 * size),
-            (finger(0.019, -r - 0.022, -0.014), 0.019 * size, 0.017 * size),
-            (finger(-0.016 * size, -r - 0.018, -0.018), 0.013 * size, 0.012 * size),
-            (finger(-0.024 * size, -r - 0.016, -0.021), 0.004, 0.005),
+            (finger(0.019, -r - 0.022 + close * 0.6, -0.014), 0.019 * size, 0.017 * size),
+            (finger(-0.016 * size, -r - 0.018 + close, -0.018), 0.013 * size, 0.012 * size),
+            (finger(-0.024 * size, -r - 0.016 + close, -0.021), 0.004, 0.005),
         ];
         if trigger && i == 0 {
             // The forefinger lies along the guard and curls in past it.
@@ -156,7 +163,7 @@ fn hand(r: f32, side: f32, open: bool, trigger: bool) -> Vec<Vertex> {
         (p(-r - 0.015, -r - 0.014, 0.087), 0.027, 0.025),
         (p(-0.009, -r - 0.029, 0.084), 0.023, 0.019),
         (p(0.017, -r - 0.023, 0.073), 0.015, 0.015),
-        (p(0.023, -r - 0.019, 0.067), 0.006, 0.007),
+        (p(0.023, -r - 0.019 + close, 0.067), 0.006, 0.007),
     ];
     tube(&mut mesh, &thumb, edge, |i| if i > 3 { pinch } else { coat });
     mesh
@@ -206,7 +213,7 @@ impl Sleeve {
 
     /// The wrist and both sleeves move with the same pose as the blade. Color and size come from the delver.
     pub(crate) fn draw(&self, out: &mut Vec<Vertex>, scratch: &mut Vec<Vertex>, hold: Hold, side: usize,
-        palm: Part, cuff: Part, parts: &[Part], go: &impl Fn(V) -> V, eye: V, shift: V, string: Option<V>, open: f32) -> bool
+        palm: Part, cuff: Part, parts: &[Part], go: &impl Fn(V) -> V, eye: V, shift: V, string: Option<V>, (open, width): (f32, f32)) -> bool
     {
         let [upper, lower, _] = self.parts.map(|i| parts.get(i));
         let (Some(upper), Some(lower)) = (upper, lower) else { return false; };
@@ -224,6 +231,15 @@ impl Sleeve {
         let turn = fit(palm.turn);
         let from = origin(root);
         let hand = hold.hand(side, false);
+        // Open the grasp to the section of the hilt without scaling up the wrist or the fingers.
+        let refit = |V(x, y, z): V| {
+            let k = 1. + (width - 1.) * radius / x.hypot(y).max(radius);
+            V(x * k, y * k, z)
+        };
+        let draw = |mut v: Vertex| {
+            v.at = array(refit(vector(v.at)));
+            set(v, from, turn, skin)
+        };
         let contact = root + palm.turn.go(V(0.031, -0.023, 0.044));
         let t = if matches!(hold, Hold::Nock) {
             string.map_or(0., |nock| (((nock - contact).len() - 0.025) / 0.17).clamp(0., 1.)).max(open)
@@ -232,13 +248,13 @@ impl Sleeve {
             out.extend(hand.iter().zip(hold.hand(side, true)).map(|(&closed, open)| {
                 let at = array(vector(closed.at).lerp(vector(open.at), t));
                 let normal = array(vector(closed.normal).lerp(vector(open.normal), t).norm());
-                set(Vertex { at, normal, ..closed }, from, turn, skin)
+                draw(Vertex { at, normal, ..closed })
             }));
         } else {
-            out.extend(hand.iter().map(|v| set(*v, from, turn, skin)));
+            out.extend(hand.iter().copied().map(draw));
         }
 
-        let hem = root + palm.turn.go(V(-0.124, (radius + 0.041) * palm_side, -0.031));
+        let hem = root + palm.turn.go(refit(V(-0.124, (radius + 0.041) * palm_side, -0.031)));
         let cuff_at = hem.lerp(wrist, 0.55);
         let r = self.radius * 0.86;
         let edge = V(0., 0., 1.);
@@ -286,30 +302,38 @@ mod tests {
 
     #[test]
     fn both_grips_wrap_the_handle_and_keep_the_class_sleeves() {
-        let f = Figure::ArmGreatsword;
         let mut posed = vec![];
         let mut parts = vec![];
         let mut scratch = vec![];
-        for who in [Figure::Vagrant, Figure::Robber, Figure::Ratcatcher, Figure::Courier, Figure::Pilgrim] {
-            let _view = moves::near_view(who);
-            let body = Body::whole(Figure::OwnLimbs);
-            for (act, phase) in [(Act::Idle, 0.), (Act::Charge, 3. / 7.), (Act::Open, 3. / 7.)] {
-                pose(f, act, phase, &mut posed);
-                let (grip, axes) = hands::grip(f, act, phase);
-                for (side, anchor) in hands::limb_anchors(f).into_iter().enumerate() {
-                    let (palm, cuff) = anchor.unwrap();
-                    moves::arm_in_view(side, posed[palm].at, posed[cuff], &mut parts);
-                    let mut mesh = vec![];
-                    assert!(Sleeve::of(&body, side).unwrap().draw(&mut mesh, &mut scratch, Hold::Greatsword,
-                        side, posed[palm], posed[cuff], &parts, &|v| v, V::default(), V::default(), None, 0.));
-                    let grip = grip - axes.2 * if side == 0 { 0.29 } else { 0. };
-                    let hand = &mesh[..Hold::Greatsword.hand(side, false).len()];
-                    let touch = hand.iter().filter(|v| {
-                        let V(x, y, z) = axes.back(vector(v.at) - grip);
-                        x.hypot(y) < 0.058 && z.abs() < 0.12
-                    }).count();
-                    assert!(touch >= 12, "{who:?} {act:?} side {side} has {touch} contacts");
-                    assert!(mesh.iter().all(|v| vector(v.at).len().is_finite() && vector(v.normal).len() > 0.9));
+        for (f, hold, gap, radius) in [(Figure::ArmGreatsword, Hold::Greatsword, 0.245, 0.037), (Figure::ArmMaul, Hold::Maul, 0.36, 0.048)] {
+            for who in [Figure::Vagrant, Figure::Robber, Figure::Ratcatcher, Figure::Courier, Figure::Pilgrim] {
+                let _view = moves::near_view(who);
+                let body = Body::whole(Figure::OwnLimbs);
+                for (act, phase) in [(Act::Idle, 0.), (Act::Charge, 3. / 7.), (Act::Open, 3. / 7.), (Act::Carry, 0.5), (Act::Dive, 0.53)] {
+                    pose(f, act, phase, &mut posed);
+                    let (grip, axes) = hands::grip(f, act, phase);
+                    for (side, anchor) in hands::limb_anchors(f).into_iter().enumerate() {
+                        let (palm, cuff) = anchor.unwrap();
+                        moves::arm_in_view(side, posed[palm].at, posed[cuff], &mut parts);
+                        let width = if f == Figure::ArmMaul { 1.28 } else { 1.34 };
+                        let mut mesh = vec![];
+                        assert!(Sleeve::of(&body, side).unwrap().draw(&mut mesh, &mut scratch, hold,
+                            side, posed[palm], posed[cuff], &parts, &|v| v, V::default(), V::default(), None, (0., width)));
+                        let grip = grip - axes.2 * if side == 0 { gap } else { 0. };
+                        let palm = posed[palm];
+                        let hand = &mesh[..hold.hand(side, false).len()];
+                        let mut touch = [0; 2];
+                        for v in hand {
+                            let at = vector(v.at) - grip;
+                            let V(x, y, z) = axes.back(at);
+                            if (x.hypot(y) - radius * width).abs() < 0.009 && z.abs() < 0.12 {
+                                // The palm and the curled fingers hug opposite sides of the actual haft.
+                                touch[usize::from(palm.turn.back(at).1 >= 0.)] += 1;
+                            }
+                        }
+                        assert!(touch.iter().all(|n| *n >= 12), "{f:?} {who:?} {act:?} side {side} has {touch:?} contacts");
+                        assert!(mesh.iter().all(|v| vector(v.at).len().is_finite() && vector(v.normal).len() > 0.9));
+                    }
                 }
             }
         }

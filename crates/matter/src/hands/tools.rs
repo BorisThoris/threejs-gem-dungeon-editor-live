@@ -293,7 +293,7 @@ const SPIKE: [Hold; 7] = [
 
 // Each heavy weapon has its own ready pose, with room between its head and the sightline.
 const GREATSWORD_READY: Hold = hold(v(1.34, 0.12, -0.36), v(0.76, 0.14, 0.63), v(-0.23, 0.95, 0.), -1.32, RIGHT);
-const LONG_READY: Hold = hold(v(1.28, 0.18, -0.35), v(0.77, 0.28, 0.53), v(0.42, 0.12, -0.90), -0.54, RIGHT);
+const LONG_READY: Hold = hold(v(1.28, 0.14, -0.26), v(0.66, 0.52, 0.48), v(0.42, 0.12, -0.90), -0.54, RIGHT);
 
 pub(super) fn held(f: Figure, act: Act, t: f32) -> Hold {
     let long = matches!(f, ArmMaul | ArmGreatsword);
@@ -343,16 +343,27 @@ pub(super) fn held(f: Figure, act: Act, t: f32) -> Hold {
     }
     h
 }
+/// Keep the seam of the wrist aimed back along the forearm, with a limited roll around the handle.
+fn wrist_roll(grip: R, at: V, elbow: V, radius: f32, side: f32, home: f32) -> f32 {
+    let toward = grip.back(elbow - at);
+    let seam = yaw(home).go(v(-0.105, (radius + 0.042) * side, 0.));
+    let cross = seam.0 * toward.1 - seam.1 * toward.0;
+    let length = seam.len() * toward.0.hypot(toward.1);
+    home + 0.72 * cross / length.max(0.012)
+}
+
 pub(super) fn blow(m: &mut Model, f: Figure, act: Act, t: f32) {
-    let h = held(f, act, t);
+    let mut h = held(f, act, t);
     let long = matches!(f, ArmMaul | ArmGreatsword);
     let width = if f == ArmMaul { 0.045 } else { 0.034 };
+    let g = aim(h.dir, h.edge);
+    if long { h.round = wrist_roll(g, h.at, h.elbow, width, 1., h.round); }
     wield(m, &h, 1., width, false, |m| steel(m, f, act, t));
     if long {
-        let g = aim(h.dir, h.edge);
-        let at = h.at - g.2 * super::SUPPORT_GAP;
-        let elbow = v(0.44, -0.74, -0.93) + (at - DROP[0].at) * 0.28;
-        support_grip(m, at, g.then(yaw(-0.56)), width, elbow);
+        let (at, turn) = long_support(f, h.at, g, -1.);
+        let elbow = v(0.44, -0.82, -0.93) + (at - DROP[0].at) * 0.28;
+        let roll = wrist_roll(turn, at, elbow, width, -1., 0.);
+        support_grip(m, at, turn.then(yaw(roll)), width, elbow);
     }
 }
 
@@ -366,7 +377,7 @@ mod tests {
     fn the_second_glove_stays_on_the_long_handle() {
         for f in [ArmGreatsword, ArmMaul] { for (act, t) in [(Act::Idle, 0.), (Act::Attack, 3. / 7.), (Act::Open, 3. / 7.), (Act::Carry, 1.)] {
             let (at, turn) = super::super::grip(f, act, t);
-            let behind = at - turn.2 * 0.29;
+            let (behind, _) = long_support(f, at, turn, -1.);
             let mut parts = vec![];
             pose(f, act, t, &mut parts);
             let grains = plan(f).slots.iter().filter(|s| s.zone == Zone::ArmL && (parts[s.part as usize].put(s.at) - behind).len() < 0.13).count();
