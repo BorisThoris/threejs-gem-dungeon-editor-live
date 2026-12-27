@@ -376,6 +376,63 @@ mod tests {
     }
 
     #[test]
+    fn a_starter_crate_and_the_road_cart_fund_the_saw_during_one_visit() {
+        let mut w = World::above(7, Delver::ALL[0]);
+        let [wood, iron] = saw::saw_cost();
+        let signs = crate::tuning::road::WOOD;
+        let at = crate::land::STACKED[0];
+        let id = w.floor.things.iter().find(|t| t.kind == ThingKind::Crate && (t.x, t.y) == at).unwrap().id;
+        assert_eq!((stock(&w), w.player.craft.store.of(Stuff::Iron)), (0, 0));
+        w.lab_stand(at.0, at.1 - 1.1);
+        let mut swings = 0;
+        for n in 0..1800 {
+            if w.floor.things[id].gone && stock(&w) >= signs + wood { break; }
+            let aim = Some((at.1 - w.player.y).arctangent2(at.0 - w.player.x));
+            let attack = n % 60 == 0;
+            swings += usize::from(attack);
+            w.step(&Input { aim, pitch: -0.5, attack, ..Default::default() });
+            w.events.clear();
+        }
+        let crate_wood = stock(&w);
+        assert!(w.floor.things[id].gone && crate_wood >= signs + wood, "{crate_wood} from the starter crate after {swings} swings");
+
+        let lamp = w.floor.things.iter().find(|t| t.kind == ThingKind::Lamppost).unwrap();
+        let (dx, dy) = lamp.out();
+        let (from, to) = ((lamp.x + dx, lamp.y + dy), (lamp.x, lamp.y));
+        let z = w.floor.ground_at(from.0, from.1);
+        route(&mut w, from, z);
+        let at_the_lamp = stock(&w);
+        use_facing(&mut w, to);
+        assert!(w.home.road && stock(&w) == at_the_lamp - signs);
+        let log = w.floor.things.iter().find(|t| is_windfall(t)).unwrap().id;
+        assert!(w.prop(log).is_none());
+
+        let cart = w.worksite_at().unwrap();
+        approach(&mut w, cart, None);
+        let kits = w.player.kits;
+        let prior_iron = w.player.craft.store.of(Stuff::Iron);
+        use_facing(&mut w, cart);
+        assert_eq!(w.player.kits, kits - 1);
+        use_facing(&mut w, cart);
+        for _ in 0..180 {
+            if w.player.craft.store.of(Stuff::Iron) == prior_iron + 22 { break; }
+            w.step(&Input::default());
+        }
+        let cart_iron = w.player.craft.store.of(Stuff::Iron) - prior_iron;
+        assert_eq!(cart_iron, 22);
+
+        let t = &w.floor.things[log];
+        let windfall = (t.x, t.y);
+        approach(&mut w, windfall, None);
+        let in_hand = stock(&w);
+        use_facing(&mut w, windfall);
+        assert_eq!((stock(&w), w.player.craft.store.of(Stuff::Iron)), (in_hand - wood, prior_iron + cart_iron - iron));
+        assert!(w.floor.things.iter().any(|t| is_saw(t) && t.n == log as i32));
+        assert!(!w.floor.things[log].gone && w.prop(log).is_none());
+        println!("seed 7: {crate_wood} wood gathered from the starter crate in {swings} swings, {at_the_lamp} at the signs, {cart_iron} iron from the cart, and the windfall is untouched");
+    }
+
+    #[test]
     fn another_row_and_the_low_way_home_survive_the_old_gap() {
         for seed in gem_asked::seeds(24).chain([7, u32::MAX]) {
             use crate::heights::Go;

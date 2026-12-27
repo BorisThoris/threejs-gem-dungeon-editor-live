@@ -44,6 +44,8 @@ Strike high ground in the meadow plot with a pick to lower it by up to one step 
 
 There is a windfall beside the lean-to once the signs are paid for. Follow its prompt to fit a timber saw for 82 loose wood and 13 iron. Use the saw and gather the timber it cuts from the log. On seed 7, a damaged windfall released 692 grains of wood and the delver carried 600 to the ravine. You can also split the windfall with a blade. If the ravine boards have a gap, carry the wood there, face the empty seat and use it to repair the crossing.
 
+The saw can be funded before cutting the windfall. In a separate seed 7 check, eleven swings with the starter sword broke the crate blocking the lean-to and filled the 600-wood store. After paying for the signs, the delver spent one starting plank to brace the cart and took its 22 iron. The windfall was still whole when the saw was fitted.
+
 **Road orders** under **Village work** lists a builder’s errand, a route to explore and a shipment to get out, according to what is still available in the current yard. The road journal counts actual returns from below. Falling through lake ice opens an invitation to practise crossing it in a separate yard. Come back from practice and your expedition is waiting for you.
 
 After the Crown, a bell hangs outside the village lodge. Ring it to bring up the evening lanterns. During the day the prompt tells you it will wait until dusk. When a star falls, the bell marks the real landing site on the map. A star you miss stays subject to the normal nights and weather. You can ring again on a later visit.
