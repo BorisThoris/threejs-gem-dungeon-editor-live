@@ -412,7 +412,11 @@ impl World {
     pub(crate) fn links_sleep(&mut self) {
         self.party_gathers();
         let mut links = take(&mut self.sim.links);
-        if !self.ways.stays { return; }
+        if !self.ways.stays {
+            // The yard might still have been awake across a hole when another stair was taken.
+            if self.keeps_place(0) { self.asleep.0.extend(links.awake.into_iter().filter(|l| l.depth == 0).map(Into::into)); }
+            return;
+        }
         self.asleep.0.extend(take(&mut links.awake).into_iter().map(Into::into));
         links.beyond.clear();
         self.sim.links = links;

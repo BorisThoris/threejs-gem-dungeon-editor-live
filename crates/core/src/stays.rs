@@ -2,8 +2,7 @@
 //! what is the run's, and the place sleeps until somebody comes back; nothing in it moves meanwhile, only the clock has gone on.
 //! That holds within a run. The next one finds everything as its seed makes it.
 //!
-//! Only a run whose `Ways::stays` is set does so. In any other, a floor that is left is gone, and whoever goes down again from the
-//! yard begins another run.
+//! Funding the road keeps the surface through the trip. The same rule applies below only in a run whose `Ways::stays` is set.
 
 use gem_matter::same::Same;
 use gem_matter::same::Alike;
@@ -31,9 +30,13 @@ impl Asleep {
 impl World {
     /// Whether the places of this run stay as they are left. To be said before anybody has gone from one to another.
     pub fn set_stays(&mut self, on: bool) { self.ways.stays = on && self.ways.above; }
+    pub(crate) fn keeps_place(&self, depth: u32) -> bool {
+        self.ways.stays || depth == 0 && self.ways.above && self.home.road
+    }
+
     /// The place that is here is left behind, if it is one that stays. The world is nowhere then, until `arrives`.
     pub(crate) fn leaves(&mut self) {
-        if !self.ways.stays { return; }
+        if !self.keeps_place(self.depth) { return; }
         self.party_home();
         self.party_puts_down();
         self.purse_fills();
@@ -69,6 +72,9 @@ impl World {
         self.sim.links.bind_floor(&mut self.floor);
         self.party_opens();
         self.fitting_lays();
+        self.stands_hoist();
+        self.stands_worksite();
+        self.wakes_village_bell();
         (self.sky, self.clouds, self.snow) = (sky, clouds, snow);
         let fell = self.fallen.iter().any(|f| f.depth == self.depth && matches!(f.what, What::You));
         let (x, y, face) = self.comes_in(from);
@@ -91,7 +97,10 @@ impl World {
     /// Where one comes in, and which way one looks there: at the foot of the stair one took, or before its head in the open.
     pub(crate) fn comes_in(&mut self, from: u32) -> (f32, f32, f32) {
         let by = self.ways.by as usize;
-        if self.depth == 0 { let (x, y) = ways(self.floor.seed)[by]; return (x, y, -std::f32::consts::FRAC_PI_2); }
+        if self.depth == 0 {
+            let (x, y) = if self.phase == Phase::Won { self.floor.start } else { ways(self.floor.seed)[by] };
+            return (x, y, -std::f32::consts::FRAC_PI_2);
+        }
         if from == 0 && DEEP[by] == self.depth && let Some((x, y, face)) = self.floor.foot_of_way(by) { return (x, y, face); }
         // Down the stair from the floor above.
         let f = &self.floor;
@@ -142,6 +151,24 @@ impl World {
 mod tests {
     use super::*;
     use crate::data::Delver;
+
+    #[test]
+    fn returning_to_the_locker_wakes_the_yard_at_the_gate() {
+        let home = crate::home::Home { road: true, ..Default::default() };
+        let mut w = World::above_as(7, Delver::ALL[0], 7, home, Default::default());
+        let cart = w.worksite_at().unwrap();
+        let id = w.floor.things.iter().find(|t| (t.x, t.y) == cart).unwrap().id;
+        w.lab_break(id);
+        w.lab_under_by(1);
+        assert_eq!(w.depth, 1);
+        w.phase = Phase::Won;
+        w.return_to_locker();
+        assert_eq!((w.player.x, w.player.y), w.floor.start);
+        assert!(w.floor.things[id].gone);
+        w.phase = Phase::Play;
+        assert!(w.locker_near(), "the victory option arrives beside the locker");
+        w.finish_ahead();
+    }
 
     /// So the sixteen copies the lab keeps cost no more for places that nobody is in.
     #[test]

@@ -40,10 +40,11 @@ impl Prop {
 
 /// What a thing that can be chipped is made to, and which way it stands: nothing carried down by hand stands quite straight.
 pub fn stance(t: &Thing) -> Option<(Figure, f32)> {
+    if let Some(f) = crate::plot_work::shelter::figure(t) { return Some((f, t.face)); }
     if in_floor(t.kind) { return crate::traps::figure(t).map(|f| (f, if t.kind == ThingKind::Line { t.face } else { 0. })); }
     if matches!(t.kind, ThingKind::Bars | ThingKind::Cage) { return Some((crate::cages::made(t), t.face)); }
     Some(match t.kind { ThingKind::Barrel => (Figure::Barrel, askew(t)), ThingKind::Crate => (Figure::Crate, askew(t)), ThingKind::Table => (Figure::Table, askew(t)), ThingKind::Shelf => (Figure::Shelf, t.face), ThingKind::Pillar => (Figure::Pillar, t.face), ThingKind::Tub => (tub(t), askew(t)), ThingKind::Cask => (Figure::Cask, t.face), ThingKind::Sac => (Figure::Sac, askew(t)),
-        ThingKind::Sluice => (Figure::Sluice, t.face), ThingKind::Post => (Figure::Post, askew(t)), ThingKind::Lamppost => (Figure::Lamppost, t.face), ThingKind::Cleat => (if t.on { Figure::CleatBare } else { Figure::Cleat }, t.face), ThingKind::Rope => (crate::ropes::figure(t), t.face), ThingKind::Boards => (Figure::Boards, t.face), ThingKind::Bench => (Figure::Bench, t.face),
+        ThingKind::Sluice => (Figure::Sluice, t.face), ThingKind::Post => (Figure::Post, askew(t)), ThingKind::Lamppost => (Figure::Lamppost, t.face), ThingKind::Cleat => (if t.on { Figure::CleatBare } else { Figure::Cleat }, t.face), ThingKind::Rope => (crate::ropes::figure(t), t.face), ThingKind::Boards => (crate::west::boards_figure(t), t.face), ThingKind::Bench => (crate::west::bench_figure(t), t.face),
         ThingKind::Lode => (Figure::Lode, t.face),
         ThingKind::Gland => (Figure::Gland, askew(t)),
         ThingKind::Rind => (Figure::Rind, t.face),
@@ -59,7 +60,7 @@ pub fn stance(t: &Thing) -> Option<(Figure, f32)> {
         ThingKind::Lodestone => (Figure::Lodestone, askew(t)),
         ThingKind::Elder => (crate::elder::figure(t), t.face),
         ThingKind::Torch => (Figure::Torch, t.face), ThingKind::Brazier => (Figure::Brazier, t.face),
-        ThingKind::Wallbow => (Figure::Wallbow, t.face), ThingKind::Sinker => (Figure::Sinker, t.face), ThingKind::Lever => (Figure::Lever, t.face), ThingKind::Chime => (Figure::Chime, t.face), ThingKind::Pipe => (Figure::Pipe, t.face), ThingKind::Hatch => (Figure::Hatch, 0.), ThingKind::Cart => (Figure::Cart, t.face - std::f32::consts::FRAC_PI_2),
+        ThingKind::Wallbow => (Figure::Wallbow, t.face), ThingKind::Sinker => (Figure::Sinker, t.face), ThingKind::Lever => (Figure::Lever, t.face), ThingKind::Chime => (Figure::Chime, t.face), ThingKind::Pipe => (Figure::Pipe, t.face), ThingKind::Hatch => (Figure::Hatch, 0.), ThingKind::Cart => (crate::worksite::cart_figure(t), t.face - std::f32::consts::FRAC_PI_2),
         ThingKind::Ledge => (Figure::Ledge, t.face), ThingKind::Bed => (Figure::Bed, t.face),
         ThingKind::Hook => (if t.on { Figure::HookLamp } else { Figure::Hook }, t.face),
         _ => return None })
@@ -70,11 +71,14 @@ pub fn stand(t: &Thing, sunk: f32, parts: &mut Vec<Part>) -> Option<Figure> {
     let (f, face) = stance(t)?;
     let turn = yaw(face);
     // A lid that is up stays up.
-    if let Some((act, k)) = crate::gullet::pulse(t) { pose(f, act, k, parts); } else if t.kind == ThingKind::Coffer && t.on { pose(f, Act::Open, 1., parts); } else if f == Figure::Bulge { pose(f, Act::Open, t.state as f32 / 3., parts); } else if f == Figure::Cart { pose(f, Act::Open, crate::carts::turned(t), parts); } else if matches!(f, Figure::Wallbow | Figure::Sinker | Figure::Lever | Figure::Sluice | Figure::Chime) { pose(f, Act::Open, t.t.smaller(1.), parts); } else { pose(f, Act::Idle, 0., parts); }
+    if let Some((act, k)) = crate::gullet::pulse(t) { pose(f, act, k, parts); } else if t.kind == ThingKind::Coffer && t.on { pose(f, Act::Open, 1., parts); } else if let Some(angle) = shutter_angle(t) { pose(f, Act::Open, angle, parts); } else if f == Figure::Bulge { pose(f, Act::Open, t.state as f32 / 3., parts); } else if matches!(f, Figure::Cart | Figure::CartWorn | Figure::CartBraced) { pose(f, Act::Open, crate::carts::turned(t), parts); } else if matches!(f, Figure::Wallbow | Figure::Sinker | Figure::Lever | Figure::Sluice | Figure::Chime) { pose(f, Act::Open, t.t.smaller(1.), parts); } else { pose(f, Act::Idle, 0., parts); }
     let sunk = if in_floor(t.kind) { crate::traps::stand(t, f, sunk, parts) } else { sunk };
     for q in parts.iter_mut() { *q = Part { at: turn.go(q.at) + V(t.x, t.y, crate::cages::lift(t) - sunk), turn: turn.then(q.turn) }; }
     Some(f)
 }
+/// The hood swings independently of the post and its hanging arm.
+pub fn shutter_angle(t: &Thing) -> Option<f32> { (t.kind == ThingKind::Lamppost && t.n == 2).then_some(t.t) }
+
 pub fn askew(t: &Thing) -> f32 { t.face + ((t.id * 37 % 11) as f32 - 5.) * 0.05 }
 /// What a jar looks like, by what is in it.
 pub fn jar(t: &Thing) -> Figure { match holds(t) { Some(Stuff::Balm) => Figure::JarBalm, Some(Stuff::Void) => Figure::JarVoid, Some(Stuff::Quicksilver) => Figure::JarQuicksilver, _ => Figure::JarVenom } }

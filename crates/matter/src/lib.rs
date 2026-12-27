@@ -51,6 +51,7 @@ pub mod tree;
 pub mod elder;
 pub mod garden;
 mod holds;
+pub use holds::{ROAD_HOOD, ROAD_WICK, ROAD_LENS_OFFSET, SHELTER_CAP};
 pub mod machines;
 mod caldera;
 mod icehouse;
@@ -347,6 +348,11 @@ figures! {
     Lode
     /// An addressable volume for grains detached from a laid roof.
     RoofTile
+    CartWorn CartBraced
+    RepairBoards
+    TimberSaw
+    ShelterPost
+    ShelterScreen
 }
 /// The dimensions fix the saved address layout of detached roof grains.
 pub const ROOF_TILE_SIDE: usize = 24;
@@ -441,7 +447,7 @@ pub fn figure(m: &mut sdf::Model, f: Figure, act: Act, t: f32) {
         ArmSatchelRight => hands::satchel(m, 1.),
         Shield => shields::build(m, act, t),
         ArmShield => { m.within(hands::place(f), R::ID, |m| hands::shield(m, act, t)); }
-        Forge | Anvil | Tub | OilTub | Cask | Cauldron | Sac | Scuttle | Bench => works::build(m, f, act, t),
+        Forge | Anvil | Tub | OilTub | Cask | Cauldron | Sac | Scuttle | Bench | TimberSaw => works::build(m, f, act, t),
         JarVenom | JarBalm | JarVoid | JarQuicksilver => works::jar(m, f),
         Lodestone => works::lodestone(m),
         Snowball => { m.put(palette::mt(palette::SNOW, 0.6).of(Stuff::Ice), sdf::orb(0.085), V(0., 0., 0.085)); }
@@ -450,8 +456,8 @@ pub fn figure(m: &mut sdf::Model, f: Figure, act: Act, t: f32) {
         RoofTile => {},
         Smith | Lamplighter | Watcher | Outfitter => folk::build(m, f, act, t),
         RootGreat | Root | Rootlet | Vine => roots::build(m, f),
-        Sluice | Post | Lamp | Cleat | Boards | Slab | Lamppost | Hook | HookLamp | Rope | RopeUp | RopeShort | CleatBare => holds::build(m, f, act, t),
-        Wallbow | Sinker | Line | LineBend | Lever | LineTee | Chime | Pipe | Roundstone | Hatch | Cart => machines::build(m, f, act, t),
+        Sluice | Post | ShelterPost | ShelterScreen | Lamp | Cleat | Boards | RepairBoards | Slab | Lamppost | Hook | HookLamp | Rope | RopeUp | RopeShort | CleatBare => holds::build(m, f, act, t),
+        Wallbow | Sinker | Line | LineBend | Lever | LineTee | Chime | Pipe | Roundstone | Hatch | Cart | CartWorn | CartBraced => machines::build(m, f, act, t),
         Pendulum => pendulum::build(m, f, act, t),
         CageIron | CageWood | CageIce | Pan | Chain => bars::build(m, f, act, t),
         Coffer | Strongbox | Tomb => cases::build(m, f, act, t),
@@ -470,6 +476,8 @@ pub fn figure(m: &mut sdf::Model, f: Figure, act: Act, t: f32) {
 pub fn scale(f: Figure) -> f32 { match sheet::like(f) { Figure::Warden => 1.19, Figure::Keeper => 1.16, Figure::Crown => 1.28, Figure::Reaper => 1.36, Figure::Cutpurse => 1.44, Figure::Bonehand | Figure::Ironhand => 1.06, Figure::Husk => 1.16, Figure::Harrier => 1.3, /* Their eyes are where the rules have them. */ Figure::Vagrant | Figure::Robber | Figure::Ratcatcher | Figure::Courier | Figure::Pilgrim | Figure::OwnLimbs => 1.2, _ => 1. } }
 
 static PLANS: [OnceLock<grain::Blueprint>; Figure::ALL.len()] = [const { OnceLock::new() }; Figure::ALL.len()];
+#[cfg(all(feature = "startup-diagnostics", target_arch = "wasm32"))]
+pub mod startup;
 /// The one that `warm_while` has put down half made. Whoever needs it first makes the rest of it.
 static BEGUN: Mutex<Option<(Figure, slow::Slow<grain::Blueprint>)>> = Mutex::new(None);
 fn begun() -> MutexGuard<'static, Option<(Figure, slow::Slow<grain::Blueprint>)>> { BEGUN.lock().unwrap_or_else(|e| e.into_inner()) }
@@ -483,6 +491,8 @@ pub(crate) fn made(f: Figure) -> &'static grain::Blueprint {
 /// Any but that one, from the shelf.
 fn kept(f: Figure) -> &'static grain::Blueprint {
     PLANS[f as usize].get_or_init(|| {
+        #[cfg(all(feature = "startup-diagnostics", target_arch = "wasm32"))]
+        let _figure = startup::span("figure-on-main");
         let half = begun().take_if(|b| b.0 == f);
         half.map_or_else(|| slow::now(grain::blueprint(f)), |b| b.1.finish())
     })

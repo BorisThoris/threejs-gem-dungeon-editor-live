@@ -46,6 +46,51 @@ fn every_screen_fits() {
     bad.dedup();
     assert!(bad.is_empty(), "{} faults:\n{}", bad.len(), bad.join("\n"));
 }
+
+#[test]
+fn the_road_legend_fits_before_and_after_the_signs_go_up() {
+    let (atlas, _) = stage::atlas();
+    let mut sc = scene("map_before");
+    let mut world = World::above(7, Delver::ALL[0]);
+    for r in &mut world.floor.rooms { r.visited = true; }
+    sc.world = Some(world);
+    for (w, h) in SIZES {
+        let (mut ui, mut out) = (Ui::new(&atlas), UiFrame::default());
+        stage::play(&mut ui, &mut sc, w, h, &mut out, |_, _| {});
+        for paid in [false, true] {
+            sc.world.as_mut().unwrap().home.road = paid;
+            ui.log = Log::default();
+            ui.frame(&ctx(&sc, w, h), &mut sc.settings.clone(), &mut out);
+            let bad = faults("road", w, h, &ui.log, &out);
+            assert!(bad.is_empty(), "{bad:?}");
+            let has = |s: &str| ui.log.lines.iter().any(|l| l.2 == s);
+            assert_eq!(has(&format!("Road signs {} wood", tuning::road::WOOD)), !paid);
+            for s in ["1", "2", "Cave to floor 1", "Cellar to floor 2"] { assert_eq!(has(s), paid, "{w}x{h}: {s}"); }
+        }
+    }
+}
+
+#[test]
+fn the_east_posts_fit_the_chart_legend() {
+    let (atlas, _) = stage::atlas();
+    let mut sc = scene("map_before");
+    let mut home = gem_core::home::Home { road: true, ..Default::default() };
+    let ilse = gem_core::folk::PEOPLE.iter().position(|p| p.kind == gem_core::map::MobKind::Watcher).unwrap();
+    home.folk[ilse].dealt = true;
+    sc.world = Some(World::above_as(7, Delver::ALL[0], 7, home, Default::default()));
+    for (w, h) in SIZES {
+        let (mut ui, mut out) = (Ui::new(&atlas), UiFrame::default());
+        stage::play(&mut ui, &mut sc, w, h, &mut out, |_, _| {});
+        ui.log = Log::default();
+        ui.frame(&ctx(&sc, w, h), &mut sc.settings.clone(), &mut out);
+        let bad = faults("east posts", w, h, &ui.log, &out);
+        assert!(bad.is_empty(), "{bad:?}");
+        for name in ["Lake survey", "Foothill pass", "Cave to floor 1", "Cellar to floor 2"] {
+            assert!(ui.log.lines.iter().any(|l| l.2 == name), "{w}x{h}: {name}");
+        }
+    }
+}
+
 /// Forty of the page's own pixels, on the screens that come out at this height.
 fn finger(h: f32) -> f32 { if h < 300. { 30. } else { 40. } }
 
@@ -1100,4 +1145,115 @@ fn the_belt_can_be_emptied_into_an_open_satchel_on_the_ground() {
     }
     acts.retain(|a| !matches!(a, Action::Sound(_)));
     assert_eq!(acts, vec![Action::Toss(0), Action::Pause(false)]);
+}
+
+#[test]
+fn village_work_fits_and_opens_from_pause_with_each_input() {
+    use crate::ui::Screen as Page;
+    use gem_core::home::Home;
+    let (atlas, _) = stage::atlas();
+    let mut scene = scene("pause");
+    scene.world = Some(World::above_as(7, Delver::ALL[0], 7, Home { road: true, ..Default::default() }, Default::default()));
+    let mut settings = scene.settings.clone();
+
+    for (w, h) in SIZES.into_iter().chain([(360., 270.)]) {
+        for device in [Device::Keyboard, Device::Pad, Device::Touch] {
+            scene.device = device;
+            settings.high_contrast = device != Device::Keyboard;
+            scene.world.as_mut().unwrap().home.road = false;
+            let mut ui = Ui::new(&atlas);
+            ui.finger = finger(h);
+            let mut out = UiFrame::default();
+            let frame = |ui: &mut Ui, settings: &mut Settings, out: &mut UiFrame, scene: &stage::Scene, press| {
+                ui.frame(&Ctx { press, ..ctx(scene, w, h) }, settings, out);
+            };
+            for _ in 0..3 { frame(&mut ui, &mut settings, &mut out, &scene, Press::default()); }
+            assert!(ui.nav.at(5).is_some() && ui.nav.at(6).is_none());
+            scene.world.as_mut().unwrap().home.road = true;
+            frame(&mut ui, &mut settings, &mut out, &scene, Press::default());
+            assert!(ui.nav.at(5).is_some());
+            if device == Device::Touch {
+                let b = ui.nav.at(6).expect("the village work button");
+                assert!(b.h >= ui.finger.min((h / 8.).floor()));
+                tap_village_button(&mut ui, &mut settings, &mut out, &scene, b.mid(), frame);
+            } else {
+                for _ in 0..6 { frame(&mut ui, &mut settings, &mut out, &scene, Press { down: true, ..Default::default() }); }
+                assert_eq!(ui.nav.focus, 6);
+                frame(&mut ui, &mut settings, &mut out, &scene, Press { accept: true, ..Default::default() });
+            }
+            assert_eq!(ui.top(), Page::Village, "{w}x{h} {device:?}");
+            for (ledger, status) in [
+                ("above1 road=1", format!("{} iron at the upper handle", tuning::hoist::IRON)),
+                ("above1 road=1 hoist=1:empty", "Restored. The basket is empty.".into()),
+                ("above1 road=1 hoist=2:iron", format!("{} iron waiting at the upper handle", tuning::hoist::LOAD)),
+            ] {
+                scene.world.as_mut().unwrap().home = Home::from_text(ledger);
+                ui.log = Log::default();
+                frame(&mut ui, &mut settings, &mut out, &scene, Press::default());
+                let bad = faults("village", w, h, &ui.log, &out);
+                assert!(bad.is_empty(), "{device:?}: {bad:?}");
+                let shown = |s: &str| ui.log.lines.iter().any(|l| l.2.contains(s));
+                let words = ui.log.lines.iter().map(|l| l.2.as_str()).collect::<Vec<_>>().join(" ");
+                assert!(shown("Quiet Watch coat") && shown("Cellar hoist"));
+                assert!(shown(&format!("{} iron at Orra", tuning::gear::WATCH_IRON)));
+                assert!(words.contains("Timber saw at the lean-to for 82 wood and 13 iron."), "{device:?} {w}x{h}: {words}");
+                assert!(words.contains(&status) && words.contains("survive death"), "{device:?} {w}x{h}: {words}");
+            }
+            if device == Device::Touch {
+                let b = ui.nav.at(0).expect("the back button");
+                assert!(b.h >= ui.finger.min((h / 8.).floor()));
+                tap_village_button(&mut ui, &mut settings, &mut out, &scene, b.mid(), frame);
+            } else {
+                frame(&mut ui, &mut settings, &mut out, &scene, Press { back: true, ..Default::default() });
+            }
+            assert_eq!(ui.top(), Page::Pause, "{w}x{h} {device:?}");
+        }
+    }
+}
+
+fn tap_village_button(ui: &mut Ui, settings: &mut Settings, out: &mut UiFrame, scene: &stage::Scene, at: (f32, f32),
+    frame: impl Fn(&mut Ui, &mut Settings, &mut UiFrame, &stage::Scene, Press)) {
+    let at = Some(at);
+    frame(ui, settings, out, scene, Press { pointer: at, down_now: true, held: true, ..Default::default() });
+    frame(ui, settings, out, scene, Press { pointer: at, up_now: true, ..Default::default() });
+}
+
+#[test]
+fn road_orders_fit_and_offer_ice_practice_after_the_break() {
+    use crate::ui::Screen as Page;
+    let (atlas, _) = stage::atlas();
+    let mut scene = scene("pause");
+    let mut world = World::above_as(7, Delver::ALL[0], 7, home::Home { road: true, ..Default::default() }, Default::default());
+    world.lab_store(gem_matter::Stuff::Iron, tuning::hoist::IRON);
+    scene.world = Some(world);
+    scene.records = Records::from_text("rec1 returns=2 lake_practice=1");
+    let mut settings = scene.settings.clone();
+
+    for (w, h, commission) in SIZES.into_iter().chain([(360., 270.)]).flat_map(|(w, h)| [(w, h, false), (w, h, true)]) {
+        if let Some(world) = &mut scene.world {
+            world.home = home::Home::from_text(if commission { "above1 road=1 hoist=2:wood" } else { "above1 road=1" });
+        }
+        scene.device = Device::Touch;
+        let mut ui = Ui::new(&atlas);
+        ui.finger = finger(h);
+        let mut out = UiFrame::default();
+        for _ in 0..3 { ui.frame(&ctx(&scene, w, h), &mut settings, &mut out); }
+        ui.open(Page::Village);
+        ui.frame(&ctx(&scene, w, h), &mut settings, &mut out);
+        let at = ui.nav.at(1).expect("Road orders").mid();
+        let frame = |ui: &mut Ui, settings: &mut Settings, out: &mut UiFrame, scene: &stage::Scene, press| {
+            ui.frame(&Ctx { press, ..ctx(scene, w, h) }, settings, out);
+        };
+        tap_village_button(&mut ui, &mut settings, &mut out, &scene, at, frame);
+        assert_eq!(ui.top(), Page::RoadOrders);
+        ui.log = Log::default();
+        ui.frame(&ctx(&scene, w, h), &mut settings, &mut out);
+        let bad = faults("road orders", w, h, &ui.log, &out);
+        assert!(bad.is_empty(), "{w}x{h}: {bad:?}");
+        let words = ui.log.lines.iter().map(|l| l.2.as_str()).collect::<Vec<_>>().join(" ");
+        for s in ["Builder", "Explorer", "Heist", "Cave kept", "Practice ice"] {
+            assert!(words.contains(s), "{w}x{h}: {words}");
+        }
+        if commission { assert!(words.contains("Crouch at the upper handle") && words.contains("2 iron"), "{w}x{h}: {words}"); }
+    }
 }

@@ -1,11 +1,13 @@
 #!/usr/bin/env node
 // Opens the built game in a real browser on the graphics card, lets it play itself, and says how it went.
 //   node scripts/check-web.mjs [--webgl | --both] [--seconds 12] [--phone] [--shot out.png] [--url https://...] [--mouse] [--yard]
-//     [--flags "<Chrome flags>"] [--gpu "RTX 3090"]
+//     [--flags "<Chrome flags>"] [--gpu "RTX 3090"] [--warmup 25] [--quality 0]
 // --both plays it twice in one browser, on WebGPU and then on WebGL 2; the pictures are out-webgpu.png and out-webgl.png.
 // --url plays a build that is already served somewhere, such as a preview deploy, instead of dist/.
 // It refuses a dist/ that is older than its source; --as-built plays it all the same.
 // --mouse then starts a run by hand and checks that the page takes the mouse and gives it back without a complaint.
+// --warmup measures submitted frames using real time after this many seconds of play. The picture comes after that window.
+// --quality 0 leaves quality automatic. 1 chooses Full, 2 Lighter, and 3 Coarse for the autoplay run.
 // --phone plays on a small screen with two pixels to each unit, then starts a run by touch. It fails when the canvas has fewer pixels
 // than the screen, or when a touch lands anywhere but under the finger. The scale is Chrome's own flag: the one Playwright pretends
 // never reaches the size of the canvas. Chrome keeps 87 units of the window for itself, which leaves the page 844x390.
@@ -26,6 +28,11 @@ const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const arg = (name, or) => { const i = process.argv.indexOf(name); return i < 0 ? or : process.argv[i + 1]; };
 const has = (name) => process.argv.includes(name);
 const seconds = Number(arg('--seconds', 12));
+const warmup = has('--warmup') ? Number(arg('--warmup')) : undefined;
+const quality = Number(arg('--quality', 0));
+if (!Number.isFinite(seconds) || seconds <= 0) throw new Error('--seconds needs a positive number');
+if (warmup !== undefined && (!Number.isFinite(warmup) || warmup < 0)) throw new Error('--warmup needs a nonnegative number');
+if (![0, 1, 2, 3].includes(quality)) throw new Error('--quality needs 0, 1, 2 or 3');
 const port = Number(arg('--port', 0)) || await freePort();
 const origin = new URL(arg('--url', `http://127.0.0.1:${port}`)).origin;
 const patience = 900_000;
@@ -103,7 +110,14 @@ async function touch(context, webgl, shot) {
 async function play(context, webgl, shot) {
   const { page, lines, reported, broken } = await watched(context);
   const opened = Date.now();
-  await page.goto(`${origin}/?autoplay=${seconds}&seed=7${webgl ? '&webgl' : '&webgpu'}${has('--yard') ? '&yard' : ''}`, { timeout: patience });
+  const url = new URL('/', origin);
+  url.searchParams.set('autoplay', seconds);
+  url.searchParams.set('seed', 7);
+  url.searchParams.set(webgl ? 'webgl' : 'webgpu', '');
+  if (has('--yard')) url.searchParams.set('yard', '');
+  if (warmup !== undefined) url.searchParams.set('warmup', warmup);
+  if (quality) url.searchParams.set('quality', quality);
+  await page.goto(url.href, { timeout: patience });
   const gpu = await page.evaluate(async () => {
     const gl = document.createElement('canvas').getContext('webgl2');
     const e = gl?.getExtension('WEBGL_debug_renderer_info');
@@ -118,7 +132,16 @@ async function play(context, webgl, shot) {
   await Promise.race([broken, page.waitForSelector('#load.gone', { state: 'attached', timeout: patience })]);
   say(`loaded, ${((Date.now() - opened) / 1000).toFixed(1)} s after the page was asked for: ${await page.evaluate(() => performance.getEntriesByType('resource').map((e) => e.name.split('/').pop()).filter((n) => n.endsWith('.wasm')).join())}`);
   if (has('--phone')) await sharp(page);
-  await Promise.race([broken, page.waitForTimeout(seconds * 700)]);
+  const report = async () => {
+    if (!await Promise.race([broken, reported, page.waitForTimeout(patience + (seconds + (warmup ?? 0)) * 1000)])) throw new Error('the game never reported');
+    const line = lines.find((l) => l.startsWith('autoplay:'));
+    if (!line?.includes(webgl ? '(gl)' : '(webgpu)')) throw new Error('it played on another backend than the one asked for');
+    if (warmup !== undefined && !line.startsWith('autoplay: window ')) throw new Error('the game did not measure a separate play window');
+    if (quality && !line.includes(`, quality ${quality - 1},`)) throw new Error('it played at another quality than the one asked for');
+    if (warmup !== undefined && has('--yard') && !lines.some((l) => l.startsWith('autoplay: seed 7 depth 0 Play '))) throw new Error('the yard measurement ended outside play on the surface');
+  };
+  if (warmup === undefined) await Promise.race([broken, page.waitForTimeout(seconds * 700)]);
+  else await report();
   for (let attempt = 0; attempt < 3; attempt++) {
     const picture = await page.screenshot({ path: shot, timeout: patience });
     const stats = region(decode(picture), [.1, .15, .8, .7]);
@@ -128,9 +151,7 @@ async function play(context, webgl, shot) {
     await Promise.race([broken, page.waitForTimeout(200)]);
   }
   if (shot) say('picture: ' + shot);
-  if (!await Promise.race([broken, reported, page.waitForTimeout(patience + seconds * 1000)])) throw new Error('the game never reported');
-  const line = lines.find((l) => l.startsWith('autoplay:'));
-  if (!line.includes(webgl ? '(gl)' : '(webgpu)')) throw new Error('it played on another backend than the one asked for');
+  if (warmup === undefined) await report();
   await Promise.race([broken, page.close()]);
 }
 

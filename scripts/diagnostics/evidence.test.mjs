@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { deflateSync } from 'node:zlib';
-import { compare, scenario } from './evidence.mjs';
+import { compare, scenario, startupReport } from './evidence.mjs';
 import { decode, region } from './pixels.mjs';
 
 const plane=fn=>({width:100,height:100,luma:Uint8Array.from({length:10000},(_,i)=>fn(i%100,Math.floor(i/100)))});
@@ -39,6 +39,23 @@ test('peers require common confirmed ticks and different seats',()=>{
   assert.equal(compare(a,[row(1,6,'a')]).result,'inconclusive');
   assert.equal(compare(a,[row(1,5,'a')]).result,'pass');
   assert.equal(compare(a,[row(1,5,'a'),row(1,9,'c')]).tick,9);
+});
+
+test('startup work stops at the clear HUD and requires a movement receipt',()=>{
+  const marks=['rust-start','first-window','first-clear-hud','movement-input','movement-confirmed']
+    .map((name,i)=>({name:'ether:'+name,startTime:1000+i*500}));
+  const trace={firstFiguresMs:1700,truncated:false,spans:[
+    {work:'render-frame',at:1870,ms:190},
+    {work:'terrain-pages',at:1880,ms:50},
+    {work:'terrain-pages',at:1950,ms:70},
+    {work:'render-frame',at:2010,ms:10},
+  ]};
+  const report=startupReport(trace,marks);
+  assert.deepEqual(report.work['render-frame'],{count:1,totalMs:130,worstMs:130});
+  assert.deepEqual(report.work['terrain-pages'],{count:2,totalMs:100,worstMs:50});
+  assert.equal(report.firstFiguresMs,1700);
+  assert.throws(()=>startupReport(trace,marks.slice(0,-1)),/startup marks/);
+  assert.throws(()=>startupReport({...trace,truncated:true},marks),/truncated/);
 });
 
 test('the first external failure survives an interrupted run and a later error',async t=>{

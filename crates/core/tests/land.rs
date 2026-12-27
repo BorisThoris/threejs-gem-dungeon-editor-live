@@ -5,6 +5,8 @@ use gem_core::map::*;
 use gem_core::tuning::DT;
 use gem_core::*;
 
+#[path = "land/worksite.rs"] mod worksite;
+
 fn id(f: &Floor, p: (f32, f32)) -> usize { f.idx(p.0, p.1) }
 /// Everywhere feet can go from the start, with these things and walls out of the way: a gap is as high as the yard, as the game leaves it.
 fn walked(f: &Floor, without: &[(f32, f32)]) -> Vec<u16> {
@@ -388,20 +390,23 @@ fn the_generated_arcade_passes_load_before_the_shared_span_falls() {
 #[test]
 fn the_village_and_tower_have_their_built_material() {
     for seed in [LAND, 7] {
-        let w = World::lab_land(seed);
-        let f = &w.floor;
-        let mut village = 0;
-        let mut tower = 0;
-        for i in (0..f.tiles.len()).filter(|i| f.tiles[*i] == Tile::Wall && f.soil[*i] == Soil::Built) {
-            let (x, y) = (i as i32 % f.w, i as i32 / f.w);
-            let high = f.ceil[i] - 0.25;
-            let p = f.stands_at([x as f32 + 0.5, y as f32 + 0.5, high]).expect("solid wall near the crown").0;
-            let s = gem_core::bond::stones(f, x, y).into_iter().find(|s| s.from.map(|v| v as f32 * gem_matter::GRAIN) == p.from && s.to.map(|v| v as f32 * gem_matter::GRAIN) == p.to).expect("wall is a laid block");
-            assert!(!p.id.ground() && p.of == f.faced((s.y * f.w + s.x) as usize), "wall {x} {y} of seed {seed} at {high}: {p:?}");
-            village += (p.of == gem_matter::Stuff::Wood && y > 60) as usize;
-            tower += (high > 10.) as usize;
+        let w = World::above(seed, Delver::ALL[0]);
+        let again = World::resume(&w.save_exact()).expect("the built yard can be saved");
+        for (f, stage) in [(&w.floor, "fresh"), (&again.floor, "reloaded")] {
+            let mut village = 0;
+            let mut tower = 0;
+            for i in (0..f.tiles.len()).filter(|i| f.tiles[*i] == Tile::Wall && f.soil[*i] == Soil::Built) {
+                let (x, y) = (i as i32 % f.w, i as i32 / f.w);
+                let high = f.ceil[i] - 0.25;
+                let p = f.stands_at([x as f32 + 0.5, y as f32 + 0.5, high]).expect("solid wall near the crown").0;
+                let s = gem_core::bond::stones(f, x, y).into_iter().find(|s| s.from.map(|v| v as f32 * gem_matter::GRAIN) == p.from && s.to.map(|v| v as f32 * gem_matter::GRAIN) == p.to).expect("wall is a laid block");
+                let of = f.faced((s.y * f.w + s.x) as usize);
+                assert!(!p.id.ground() && p.of == of, "{stage} wall {x} {y} of seed {seed} at {high} should be {of:?}: {p:?}");
+                village += (p.of == gem_matter::Stuff::Wood && y > 60) as usize;
+                tower += (high > 10.) as usize;
+            }
+            assert!(village > 10 && tower > 10, "{stage} seed {seed}: {village} timber walls and {tower} tall walls");
         }
-        assert!(village > 10 && tower > 10, "seed {seed}: {village} timber walls and {tower} tall walls");
     }
 }
 
@@ -875,4 +880,149 @@ fn the_river_cuts_its_own_lip_above_the_hollow() {
         divisions.insert(gaps[0][0] + 1);
     }
     assert!(divisions.len() > 1, "every river split at {divisions:?}");
+}
+
+/// A visitor who cleared the south way on an earlier dive still has a crate beside it.
+#[test]
+fn the_crates_pay_for_the_road_even_after_the_gap_is_open() {
+    use gem_matter::Stuff;
+    for (open, at) in [(0, STACKED[0]), (2, (59.5, 56.5))] {
+        let mut w = World::above_with(7, Delver::ALL[0], open);
+        assert!(w.floor.things.iter().any(|t| t.kind == ThingKind::Crate && !t.gone && (t.x, t.y) == at));
+        stand(&mut w, (at.0, at.1 - 1.1), at);
+        assert_eq!(w.player.craft.store.of(Stuff::Wood), 0);
+        for k in 0..420 {
+            let aim = facing(&w, at);
+            w.step(&Input { attack: k < 240 && k % 60 == 0, aim, pitch: -0.5, ..Default::default() });
+            w.events.clear();
+            if w.player.craft.store.of(Stuff::Wood) >= tuning::road::WOOD { break; }
+        }
+        let wood = w.player.craft.store.of(Stuff::Wood);
+        println!("seed 7, gap {open}, {wood} grains credited at {:.2} s", w.time);
+        assert!(wood >= tuning::road::WOOD, "seed 7, gap {open}, crate at {at:?} gave {wood} wood");
+        by_the_lamp(&mut w, 0);
+        w.step(&Input { aim: Some(w.player.face), use_: true, ..Default::default() });
+        assert!(w.home.road);
+        let saved = World::resume(&w.save_exact()).unwrap();
+        assert!(saved.home.road);
+        assert_eq!(saved.player.craft.store.of(Stuff::Wood), wood - tuning::road::WOOD);
+        let mut trip = saved;
+        let way = if open == 0 { 1 } else { 2 };
+        let down = stair(&trip, way);
+        take(&mut trip, down);
+        assert!(trip.home.road && trip.depth == gem_core::ways::DEEP[way as usize]);
+        let up = stair(&trip, gem_core::ways::UP + way);
+        take(&mut trip, up);
+        assert!(trip.is_above() && trip.home.road);
+        trip.finish_ahead();
+        w.finish_ahead();
+        w.audit().unwrap();
+    }
+}
+
+fn by_the_lamp(w: &mut World, post: usize) {
+    let t = w.floor.things.iter().filter(|t| t.kind == ThingKind::Lamppost).nth(post).unwrap();
+    let (x, y, (dx, dy)) = (t.x, t.y, t.out());
+    stand(w, (x + dx, y + dy), (x, y));
+    w.step(&Input { aim: Some(w.player.face), ..Default::default() });
+}
+
+#[test]
+fn either_lamp_marks_the_road_once_and_only_for_wood() {
+    use gem_matter::Stuff;
+    let cost = tuning::road::WOOD;
+    for first in 0..2 {
+        let mut w = World::above(7, Delver::ALL[0]);
+        let gems = w.player.gems;
+        w.lab_store(Stuff::Wood, cost - 1);
+        by_the_lamp(&mut w, first);
+        let p = w.prompt.as_ref().unwrap();
+        assert!(!p.ok && p.text.contains(&format!("{}/{cost}", cost - 1)), "{}", p.text);
+        let press = |w: &mut World| w.step(&Input { aim: Some(w.player.face), use_: true, ..Default::default() });
+        press(&mut w);
+        assert!(!w.home.road && w.player.craft.store.of(Stuff::Wood) == cost - 1);
+        w.lab_store(Stuff::Wood, 1);
+        by_the_lamp(&mut w, first);
+        assert!(w.prompt.as_ref().is_some_and(|p| p.ok && p.text.contains(&format!("{cost} wood"))));
+        press(&mut w);
+        assert!(w.home.road);
+        assert_eq!(w.player.craft.store.of(Stuff::Wood), 0);
+        w.lab_store(Stuff::Wood, cost);
+        by_the_lamp(&mut w, 1 - first);
+        assert!(w.prompt.as_ref().is_some_and(|p| p.ok && p.text.contains("shutter")));
+        press(&mut w);
+        assert_eq!(w.player.craft.store.of(Stuff::Wood), cost);
+        assert_eq!(w.player.gems, gems);
+        // The road is close enough to the stair to start a floor. Join that work before the test exits.
+        w.finish_ahead();
+        w.audit().unwrap();
+    }
+}
+
+#[test]
+fn the_road_shutter_turns_the_light_and_bram_can_still_tend_it() {
+    use gem_matter::{Figure, Stuff, ROAD_HOOD, ROAD_WICK, plan};
+    use gem_core::props::shutter_angle;
+
+    let mut w = World::above(7, Delver::ALL[0]);
+    let at = |hour| gem_core::sky::Weather { hour, cloud: 0., rain: 0., snow: 0., mist: 0., wind: 0., warm: 10. };
+    let idx = w.floor.things.iter().find(|t| t.kind == ThingKind::Lamppost).unwrap().id;
+    let post = w.floor.things[idx].clone();
+    println!("seed 7 lamp at {},{} faces {:?}", post.x, post.y, post.out());
+    let cellar = w.floor.things.iter().find(|t| t.kind == ThingKind::Stairs && t.n == 2).unwrap().clone();
+    let pool = |w: &World| w.lights.iter().copied().find(|l| l.kind == LightKind::Glass && (l.x - post.x).hypot(l.y - post.y) < 3.);
+    let press = |w: &mut World| w.step(&Input { aim: Some(w.player.face), use_: true, ..Default::default() });
+    w.lab_store(Stuff::Wood, tuning::road::WOOD);
+    by_the_lamp(&mut w, 0);
+    press(&mut w);
+    press(&mut w);
+    assert!(shutter_angle(&w.floor.things[idx]).is_some());
+    assert_eq!(w.floor.things[idx].face, post.face);
+    assert!(pool(&w).is_none());
+    assert_eq!(w.player.craft.store.of(Stuff::Wood), 0);
+
+    let mut w = World::resume(&w.save_exact()).unwrap();
+    assert!(shutter_angle(&w.floor.things[idx]).is_some());
+    stand(&mut w, (post.x + 3., post.y), (post.x + 3., post.y + 1.));
+    w.sky.fix(Some(at(19.)));
+    for _ in 0..60 * 90 {
+        w.step(&Input::default());
+        if pool(&w).is_some() { break; }
+    }
+    let lit = pool(&w).expect("Bram reaches the turned shutter from the same road");
+    assert_eq!(lit.radius, tuning::road::SCREEN_RADIUS);
+    // Let Bram walk away after lighting it so the next Use reaches the shutter.
+    for _ in 0..60 * 45 {
+        if w.mobs.iter().filter(|m| m.kind == MobKind::Lamplighter).all(|m| (m.x - post.x).hypot(m.y - post.y) > 3.) { break; }
+        w.step(&Input::default());
+    }
+
+    by_the_lamp(&mut w, 0);
+    assert!(w.prompt.as_ref().is_some_and(|p| p.ok && p.text.contains("light the road")), "{:?}", w.prompt);
+    press(&mut w);
+    assert!(shutter_angle(&w.floor.things[idx]).is_none());
+    let open = pool(&w).unwrap();
+    assert_eq!(open.radius, tuning::road::LIGHT_RADIUS);
+    let dot = (lit.x - open.x) * (cellar.x - post.x) + (lit.y - open.y) * (cellar.y - post.y);
+    assert!(dot > 1., "the smaller pool should move towards the cellar, got {dot}");
+    press(&mut w);
+
+    let blueprint = plan(Figure::Lamppost);
+    for part in [ROAD_HOOD, ROAD_WICK] { assert!(blueprint.slots.iter().any(|slot| slot.part == part)); }
+    w.lab_lacks(idx, |i| blueprint.slots[i].part == ROAD_HOOD);
+    w.step(&Input::default());
+    assert!(w.prompt.as_ref().is_some_and(|p| !p.ok && p.text.contains("broken")));
+    assert_eq!(pool(&w).unwrap().radius, tuning::road::LIGHT_RADIUS);
+    w.lab_lacks(idx, |i| blueprint.slots[i].part == ROAD_WICK);
+    w.step(&Input::default());
+    assert!(pool(&w).is_none());
+
+    stand(&mut w, (post.x + 3., post.y), (post.x + 3., post.y + 1.));
+    w.sky.fix(Some(at(12.)));
+    for _ in 0..60 * 90 {
+        w.step(&Input::default());
+        if !w.floor.things[idx].on { break; }
+    }
+    assert!(!w.floor.things[idx].on && pool(&w).is_none());
+    w.finish_ahead();
 }

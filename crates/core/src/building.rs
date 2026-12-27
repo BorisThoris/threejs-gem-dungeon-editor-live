@@ -415,6 +415,7 @@ impl World {
     pub(crate) fn give_way(&mut self, i: usize) {
         let t = &self.floor.things[i];
         if t.gone { return; }
+        if crate::plot_work::shelter::figure(t).is_some() { return self.shelter_shore_goes(i); }
         let (x, y) = (t.x, t.y);
         self.snow_drops(i);
         self.frame_at(self.floor.idx(x, y));

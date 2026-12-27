@@ -1,0 +1,105 @@
+# The roads out of the yard
+
+A player can go straight down the front stair. The long way round lets a thief take the dungeon apart and make a home with the pieces. The first question is whether somebody will break a crate, spend the wood and come back to use what it bought.
+
+## How to take a task
+
+The integration branch is `agent-gdroad-00`, based on `4d09286ff`. Each leaf below owns a distinct key. Use `agent-gdroad-NN` for an independent checkout and put `Task: GDROAD-NN` in the commit trailer. A leaf assembled in the integration checkout uses its own trailer there. Keep finished commits intact. Before starting a leaf, check current worktrees, file ownership, queue and branch tips. If another agent owns a file, agree a hook or wait. Integrate and test in one place. Do not write to the active world-generation, creature, hand or release branches.
+
+## First playable investment
+
+| Key | Needs | Work and proof |
+|---|---|---|
+| GDROAD-00 | — | Keep this tree and integrate the first playable project. |
+| GDROAD-01 | — | Home, checkpoints and replay. Retain the paid fact through load and a fresh visit. Old saves start unpaid. |
+| GDROAD-02 | 01, 04 | Map. Find actual cave and cellar stairs on this seed, distinguish their depths and keep unrelated fog. |
+| GDROAD-03 | — | Gathering. Measure credited wood through starter attacks in an intact and previously opened yard. |
+| GDROAD-04 | 01, 03 | At either roadside lamp quote the real cost. Spend wood once for both signs. A shortfall and a repeated press must leave stock alone. |
+| GDROAD-05 | 01, 04 | Save the payment before publishing the reward. Exercise stale saves, full storage, recovery, reset and the clean daily. |
+| GDROAD-06 | 02, 04, 05 | Verify the integrated trip, quiet yard, direct gate, map and return. Check on a small display as well as a desktop. |
+
+### What you can play on this branch
+
+Start a solo game in the yard. Break a wooden crate and pick up the loose wood. Get out of the yard and follow the road to either of Bram’s lamps. Look at the post. It tells you what you have and what you need. Use it with 20 wood to mark the cave and the old cellar. Both marks appear on the map and compass. The cave starts on the first floor, the cellar on the second. Walk to either entrance yourself. The price buys directions for future visits, including a new seed. The ground between you and the stairs stays blank until you see it.
+
+The front stair remains free. Once the signs are up, use a lamp again to turn its iron shutter towards the cellar. Use it again to light the road. Bram still lights and snuffs the wick on his rounds. A broken hood leaves the light open, and a lost wick leaves the post dark. The village remembers the signs. The shutter's position is kept in an exact save of the yard. The daily starts clean. Clearing the records clears the solo signs.
+
+The first check struck a crate with the starting hand on seed 7. At the first step with enough wood the store held 23 grains in the shut yard and 24 beside an already opened gap. These are counts at the threshold on one seed. They say little about the time it takes a newcomer to spot a crate, reach the road or find a lamp. The automated checks place the traveller beside each object and use ordinary attacks, Use and stair travel.
+
+After buying the signs, open **Village work** from the pause menu to compare Orra’s coat, the cellar hoist and the timber saw. On the cellar road an old cart has a small iron fitting. Brace it with a plank and use it again to remove the fitting. A blast scatters the same iron, with fragments farther from the road. On seed 7 the careful approach put all 22 iron in hand. The coat and the hoist each cost 12 iron. The saw takes 13 iron and 82 wood. A second purchase needs another iron source.
+
+Orra refits a Watch coat you are already wearing. The finished coat weighs less and carries less noise, with less iron over the arms and legs. The coat is gear. Leave it in the keeper’s locker before risking it. At the hoist, new iron pins hold a basket. From the lower handle, send 12 iron or wood up for a fee of four wood. The bell can wake a nearby guard. The village keeps one parcel for you until it is collected, even if you die.
+
+A trellis on the north side of the kitchen garden takes six loose wood for a bed of herbs. Tend it after the cuttings take root. Frost and standing water stop the growth. Brew one Potion of Healing from the ripe plant if your satchel has room. The plant can be destroyed like the other herbs. Store the potion at the gate if you want to carry it with your next loadout.
+
+Open **Specialists** from **Village work** to see jobs and what is holding them up. At their stations, Orra takes eight iron to make a Snare, Bram takes six wood to make a Rattle, and Ilse takes six stone for a Scroll of Mapping. Each takes one order at a time and works on it only during a shift while the yard is awake. Return to the same specialist with room in your satchel to collect it and free the station for another job.
+
+Once the signs are paid for, the surface stays as you left it during ordinary trips below. The next descent can draw a new dungeon while the repaired crossing, damaged cart and growing herbs remain where you left them. An exact save keeps the bed’s remaining time. It pauses while you are below or away from the game. Starting a new run draws a fresh yard.
+
+When you start a fresh run after paying for the signs, check the north side of the ravine crossing and the windfall by the lean-to. Bring the wood you take from the windfall to the gap to lay planks. The low trail remains open while the crossing is broken.
+
+Back east, paid signs and Ilse’s repaired lens mark the dry trail between the shore and foothills. The ice shortcut depends on the weight you are carrying. Read the towline from either bank, wade to the edge of the shallows, and jump forward beside the cord. Swim along it to the other bank. If the cord is cut while you’re swimming, keep heading for shore. The dry trail stays open. In a fresh surveyed yard, a low side passage also connects the cave to dry foothills beyond the original entrance. Read its shoulder marks for directions through the bend.
+
+After paying for the signs, head into the western meadow. Crouch and face an adjacent square when the meadow plot prompt appears. Lay boards on dry ground that can carry them. Each square costs 138 loose wood, the same as a repair on the ravine bridge. From a board, look level to extend a landing, up to build one step higher, or down to follow the ground. Each raised square needs supported boards or ground beneath it. Face a board from the side to lift it and salvage the remaining wood. Boards that depended on it can come down too. Installed boards and their damage follow the saved yard.
+
+Crouch on the ground, face the middle of three clear, dry meadow squares and look steeply up. Use **Raise a timber shelter** to spend 571 loose wood on a post, a timber screen and three roof panels. The middle stays open to walk through. The surviving roof panels keep rain off the ground below them. A panel that breaks leaves its square exposed, and the roof falls if both supports give way. Crouch and look up from outside to take the shelter down and gather the surviving wood. The shelter and its damage follow the saved yard.
+
+Strike high ground in the meadow plot with a pick to lower it by up to one step from its original grade. The cut stops where going lower would spoil a walkable edge. The removed earth falls into nearby heaps. Clear a square before cutting it.
+
+There is a windfall beside the lean-to once the signs are paid for. Follow its prompt to fit a timber saw for 82 loose wood and 13 iron. Use the saw and gather the timber it cuts from the log. On seed 7, a damaged windfall released 692 grains of wood and the delver carried 600 to the ravine. You can also split the windfall with a blade. If the ravine boards have a gap, carry the wood there, face the empty seat and use it to repair the crossing.
+
+The saw can be funded before cutting the windfall. In a separate seed 7 check, eleven swings with the starter sword broke the crate blocking the lean-to and filled the 600-wood store. After paying for the signs, the delver spent one starting plank to brace the cart and took its 22 iron. The windfall was still whole when the saw was fitted.
+
+**Road orders** under **Village work** lists a builder’s errand, a route to explore and a shipment to get out, according to what is still available in the current yard. Once the solo cellar hoist works, crouch and Use at its handles to take a freight commission. Raise 12 wood or 12 iron for the usual four wood, then collect your cargo and the extra payment above. The next quote changes when the basket is emptied. Standing at the handles still gives ordinary freight. The road journal counts actual returns from below. Falling through lake ice opens an invitation to practise crossing it in a separate yard. Come back from practice and your expedition is waiting for you.
+
+After the Crown, a bell hangs outside the village lodge. Ring it to bring up the evening lanterns. During the day the prompt tells you it will wait until dusk. On a solo visit, wait near the bell for Bram to finish his rounds, then follow his lantern down the old terrace steps to the lookout. If you miss him or he cannot make the walk, ring again after dawn. When a star falls, the bell marks the real landing site on the map. A star you miss stays subject to the normal nights and weather.
+
+In a hosted yard, everybody can bring wood to either lamp. Use gives the amount shown, up to what is still needed. The signs go up for the whole party. The player who founded the yard can turn the shutters, including after another player takes over as network leader. The signs and the wood belong to that room. Your solo yard and material stock are separate.
+
+### How to tell if this earns another trip
+
+Give five new players the same invitation to get something out of the dungeon. Leave the lamps and the map out of the instructions. Let them stop whenever they like. Keep a note of each of these moments, in order, and what the player said they were trying to do.
+
+1. They spot a way out of the yard and choose whether to take it. Record the free stair as a valid choice.
+2. They notice loose wood and can name something worth spending it on. Record which clue did the work.
+3. They spend it, understand the two depths and set out unaided. Did they reach the entrance they wanted? Where did they lose the route?
+4. They return, then start a second excursion of their own accord. Did they use the marks again, choose a different way in, or go straight back to the gate?
+5. When they stop, ask what they would do on a fresh visit. A specific plan involving a place, a person and a tool is stronger evidence than a request for more rewards.
+
+If nobody finds a lamp, put a clue where wood first lands. If everyone finds one and walks away, try a visible change to the road before adding a second currency. If they buy the marks but never follow them, walk the route behind them and fix the first unreadable turn. If they use them once and have no reason to return, give the two entrances different salvage and a choice between Orra’s coat and the hoist. Repeat with new players. Five observations can expose a problem. Estimating retention needs larger cohorts and a later check on actual return.
+
+Ask for consent before recording a playtest. Measure project completion from the first moment each participant can control their delver. Record later use only when they use something the project unlocked. Count a second excursion when the player returns to the yard and chooses another descent on their own. Keep practice and automatic retries out of that count.
+
+For day-one return, count players who start another playable session 24 to 48 hours after their first start. For day-seven return, use 168 to 192 hours. Report the counts and cohort sizes, including only participants whose observation window has ended. The game checks above supply no player return data.
+
+In WebGL at `50b218ece`, the seed-7 yard ran in headless Chrome 158 on the RTX 3090 through WSL. At 1280×720 it submitted 100 frames in 12 seconds and 896 frames in a separate 50-second run, averaging 8.3 and 17.9 FPS. At 844×390 CSS pixels and double pixel density it submitted 392 frames over 25 seconds, averaging 15.7 FPS. Each window began with a fresh page and includes startup work. Mouse capture and Escape worked, and a fresh run started by touch. The WebAssembly bundle was 8,431 KB with Brotli. The Dawn command validation reported no errors in the pipelines exercised. The cave marks and lantern walk landed after these browser measurements.
+
+At `3a9ba5471` the same WebGL yard ran five 15-second windows after 20 seconds of warmup each. At 1280×720, Full averaged 51.0 and 37.0 FPS. Coarse averaged 57.5 and 42.7 FPS. The scene was 1280×720 at both settings, and the longest gap was about 149 ms. The high-DPI run averaged 34.3 FPS at 844×390 CSS pixels with double pixel density and automatic quality. A fresh game started by touch in the emulated phone viewport. The WebAssembly bundle was 8,436 KB with Brotli, and Dawn accepted the exercised WebGPU commands. These are measurements from a shared desktop through WSL. [Timed browser procedure](TESTING.md#which-command-to-use).
+
+At `4f006e8b1`, two fresh WebGL diagnostics runs opened a window after 1.81 and 1.89 seconds. From the start of yard generation, the HUD cleared after 4.66 and 4.19 seconds. Movement was confirmed about 0.20 seconds later in each run, including input and the check for several simulation steps. Terrain page work took 1.31 and 1.29 seconds between yard generation and the clear HUD. Lazy pipeline creation took 0.54 and 0.56 seconds before the HUD cleared. The required starter figures were ready before the yard began in both runs. These are elapsed measurements from an instrumented build on the shared desktop. The nested timings overlap. [Startup diagnostics procedure](DIAGNOSTICS.md).
+
+## Second investment and the heist
+
+| Key | Needs | Work and proof |
+|---|---|---|
+| GDROAD-07 | 06 | Give a post a physical shutter. Turn a maintained lamp towards the cellar or a work site. Daylight, damage and Bram's rounds must agree. |
+| GDROAD-08 | 06 | Locate salvageable iron at a reachable optional work site. Compare bracing with blasting. Account for each fragment and the return route. |
+| GDROAD-09 | 08 | Orra fits a quiet cut to the Watch coat. Measure coverage, mass, sound and a stopped blow before and after dropping, patching and storing it. |
+| GDROAD-10 | 08 | Restore the village hoist. Send one paid parcel up, propagate the bell through the floor plan and prove no gem, spare weapon or repeated receipt slips through. |
+| GDROAD-11 | 09, 10 | Offer the competing investments together. Show inputs, outputs, who keeps them and what survives death. Observe first choice and voluntary return. |
+
+## Expand only after the trip works
+
+| Key | Needs | Work and proof |
+|---|---|---|
+| GDROAD-12 | 11 | West. Connect the meadow hollow, windfalls, lean-to and ravine using a prop, saw and player-built crossing. |
+| GDROAD-13 | 11 | East. Connect the lake, shore, cave and foothills using ice, a tow line, Ilse's lens and a second route out. |
+| GDROAD-14 | 12, 13 | Town. Grow and tend one bed. Reserve real inputs for one job per specialist and show why a blocked job is waiting. No offline decay. |
+| GDROAD-15 | 09, 13 | Extend workmanship from field to fitted, treated and signed across five materials. Keep one physical suit, proven tradeoffs and paid replacements. |
+| GDROAD-16 | 11 | Retention. Offer a builder, explorer and heist order from feasible sources. Persist one personal collection and one incident-specific invitation to practise. |
+| GDROAD-17 | 14, 16 | Revisit. Change a familiar site after the Crown. Test an optional bell encounter, the fallen star and a lantern procession with missed-event alternatives. |
+| GDROAD-18 | 12, 13 | Construction. Move from sockets to supported plots, then bounded excavation. Prove stairs, landings, navigation, dismantling and exact reload under damage. |
+| GDROAD-19 | 05, 11 | Visitors. Separate owner, guest and leader. Exercise concurrent deposits, reconnect and host transfer. Keep local materials outside account issuance. |
+| GDROAD-20 | 14–19 | Qualify seeded replays, saves, native and WebGL limits. Measure project completion, later use, voluntary second trips and day-one and day-seven return with consent. |
+
+The table includes work still in progress. Station costs follow measured yields. The three ways out of the yard are distinct from the three ways down. Resolve the latter from the generated floor. Do not fix them at the reference seed's coordinates.

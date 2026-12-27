@@ -156,6 +156,11 @@ impl World {
             f.raise_lodge();
             f.raise_house(&self.shown);
             f.hang_hooks(&self.home.gone);
+            if self.home.road {
+                crate::worksite::lay(&mut f);
+                crate::west::lay(&mut f);
+            }
+            if f.is_country() && self.east_surveyed() { f.lay_cave_return(); }
             f.start = if dives == 0 { START } else { land::ways(f.seed)[by] };
             return f;
         }
@@ -194,6 +199,11 @@ impl World {
             p.gear.irons.held = None;
             p.arms.lining = had.arms.lining;
             (p.items, p.gaps, p.slots) = (had.items.clone(), had.gaps, had.slots);
+        }
+        // A fitted coat goes with its wearer. The Bearer's original plates were given at the counter.
+        if had.arms.lining == crate::arsenal::outfit::QUIET_WATCH || self.ways.dives == 0 && had.arms.kit == 25 {
+            p.gear.plates = had.gear.plates.clone();
+            p.arms.lining = had.arms.lining;
         }
         if p.arms.kit != 21 { p.gear.cracked &= had.gear.cracked; }
         if !matches!(p.arms.kit, 26 | 27 | 29) { p.oil = p.oil.larger(had.oil); }

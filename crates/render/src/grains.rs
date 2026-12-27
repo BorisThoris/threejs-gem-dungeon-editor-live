@@ -334,6 +334,8 @@ impl Grains {
 
     /// The last of them is not seen above this height.
     pub fn trim(&mut self, h: f32) { if let Some(i) = self.items.last_mut() { i.cut = h; } }
+    /// The last body's lamp has no flame, even if its housing still stands.
+    pub(crate) fn snuff(&mut self) { if let Some(i) = self.items.last_mut() { i.flags |= DEAD; } }
     /// So deep lies snow on the last of them.
     pub fn bears(&mut self, k: f32) { if let Some(i) = self.items.last_mut() { i.snow = k; } }
     /// How wide awake what lives in the last of them is, 0 to 1.
@@ -711,7 +713,9 @@ impl Grains {
                 (n, wide) = (if part == 1. && it.flags & HOLES != 0 { all } else { (drawn((shell, trunk), part) as u32).max(shell.min(1)) }, wider(part));
                 flags |= (((1. - wider(stem(part)) / wide) * 30.).round().clamp(0., 15.) as u32) << SLIM;
             }
-            let side = plan(f).grain * gem_matter::COVER * wide;
+            // These deliberately sparse timber bodies use grains wider than the per-slot size field can draw.
+            let stock = match f { Figure::ShelterPost => 1.8, Figure::ShelterScreen => 2.2, _ => 1. };
+            let side = plan(f).grain * gem_matter::COVER * wide * stock;
             let b = |v: f32| v.to_bits();
             self.heads.extend([
                 [total, at, part_start(it.parts.0, it.covered), it.skin],

@@ -34,6 +34,22 @@ pub(crate) fn shape() -> u64 { static SHAPE: OnceLock<u64> = OnceLock::new(); *S
 /// The same of a place that sleeps.
 pub(crate) fn shape_asleep() -> u64 { static SHAPE: OnceLock<u64> = OnceLock::new(); *SHAPE.get_or_init(shape_of::<Lifted>) }
 fn shape_of<T: Pack>() -> u64 { shape_sum(Shape::of::<T>()) }
+// These models were appended. The previous encodings have the same slots for every figure they could carry.
+fn earlier_figure_shapes<T: Pack>() -> [u64; 4] {
+    [gem_matter::Figure::RoofTile, gem_matter::Figure::CartBraced, gem_matter::Figure::RepairBoards, gem_matter::Figure::TimberSaw]
+        .map(|last| shape_sum(Shape::version_with_figures::<T>(false, false, false, last as usize + 1)))
+}
+fn previous_figure_world_shapes() -> &'static [u64; 4] {
+    static SHAPES: OnceLock<[u64; 4]> = OnceLock::new();
+    SHAPES.get_or_init(earlier_figure_shapes::<World>)
+}
+fn previous_figure_place_shapes() -> &'static [u64; 4] {
+    static SHAPES: OnceLock<[u64; 4]> = OnceLock::new();
+    SHAPES.get_or_init(earlier_figure_shapes::<Lifted>)
+}
+fn figure_shape_matches(text: &str, old: &[u64]) -> bool {
+    old.iter().any(|&v| text == format!("{v:016x}"))
+}
 fn shape_sum(shape: u64) -> u64 { sum(&[&format!("{shape:x} {CELLS} {HEAPS} {:?} {:?}", gem_matter::bank::MEETINGS, crate::appetite::APPETITES)]) }
 fn before_item_use() -> u64 {
     static SHAPE: OnceLock<u64> = OnceLock::new();
@@ -97,7 +113,7 @@ impl World {
         let mut words = text.splitn(3, ':');
         let (id, of, all) = (PlaceId(words.next()?.parse().ok()?), words.next()?, words.next()?);
         let legacy = of == format!("{:016x}", previous_place_shape());
-        if !legacy && of != format!("{:016x}", shape_asleep()) { return None; }
+        if !legacy && of != format!("{:016x}", shape_asleep()) && !figure_shape_matches(of, previous_figure_place_shapes()) { return None; }
         let packed = miniz_oxide::inflate::decompress_to_vec_with_limit(&bytes(all)?, MOST).ok()?;
         let mut i = In::new(&packed);
         i.before_ranged_arms = legacy;
@@ -136,7 +152,12 @@ impl World {
         let (of, sum, all, asleep, start) = (words.next()?, words.next()?, words.next()?, if sleeps { words.next()? } else { "" }, words.next()?);
         if sum != format!("{:016x}", crate::writing::sum(&[of, all, asleep, start])) { return None; }
         let mut w = World::save_opens(of, all, start, above)?;
-        if w.ways.stays || !w.links().holes.is_empty() { for l in asleep.split(',').filter(|l| !l.is_empty()) { if let Some(l) = w.place_reads(l) { w.asleep.0.push(l.into()); } } }
+        let linked = !w.links().holes.is_empty();
+        if w.keeps_place(0) || linked {
+            for l in asleep.split(',').filter(|l| !l.is_empty()) {
+                if let Some(l) = w.place_reads(l).filter(|l| linked || w.keeps_place(l.depth)) { w.asleep.0.push(l.into()); }
+            }
+        }
         w.links_wake();
         Some(w)
     }
@@ -144,19 +165,27 @@ impl World {
         let old = of == format!("{:016x}", before_item_use());
         let no_motion = old || of == format!("{:016x}", before_traversal());
         let legacy = no_motion || of == format!("{:016x}", previous_world_shape());
-        if !legacy && of != format!("{:016x}", shape()) { return World::resume_floor(start, above); }
+        if !legacy && of != format!("{:016x}", shape()) && !figure_shape_matches(of, previous_figure_world_shapes()) { return World::resume_floor(start, above); }
         let packed = miniz_oxide::inflate::decompress_to_vec_with_limit(&bytes(all)?, MOST).ok()?;
         let (w, other) = World::save_unpack_version(&packed, old, no_motion, legacy);
         // The world has the shape of ours, but somebody's figure is drawn otherwise since.
         if other { return World::resume_floor(start, above); }
-        let mut w = w.filter(|w| !start.is_empty() && w.checkpoint_now() == start)?;
+        let mut w = w?;
+        let saved = crate::village_jobs::Jobs::read(w.checkpoint(), "jobs")?;
+        w.jobs = if crate::save::get(start, "jobs_now").is_some() { crate::village_jobs::Jobs::read(start, "jobs_now")? } else { saved };
+        if start.is_empty() || !w.jobs.live(saved) || w.jobs != Default::default() && !w.home.road
+            || w.checkpoint_exact() != start { return None; }
         if let Some(a) = above {
             let packed = std::mem::take(&mut w.home.lockers);
-            let clocks = w.home.return_at;
+            let (clocks, road, hoist) = (w.home.return_at, w.home.road, w.home.hoist);
             (w.home, w.shown) = a;
             w.home.return_at = clocks;
+            w.set_road(road || w.home.road);
+            w.mark_hoist(hoist.newer(w.home.hoist));
             if packed.written() { w.home.lockers = packed; }
         }
+        w.stands_hoist();
+        w.stands_worksite();
         Some(w)
     }
     /// The world out of `save_pack`, and whether it holds a body of a blueprint that this build does not have.
@@ -285,6 +314,10 @@ impl World {
     }
     /// What a save leaves out, out of what is in it.
     pub(crate) fn save_again(&mut self) -> Option<()> {
+        self.home.road = self.ways.above && crate::save::get(&self.sim.checkpoint, "road") == Some("1");
+        if self.ways.above && let Some(s) = crate::save::get(&self.sim.checkpoint, "hoist") {
+            self.home.hoist = crate::hoist::Hoist::read(s)?;
+        }
         self.floor.place = crate::places::PlaceId::of(self.depth, self.cycle);
         self.sim.links.bind_floor(&mut self.floor);
         if self.floor.is_land() && self.floor.walls.plots.is_empty() {
@@ -320,7 +353,61 @@ impl World {
 mod tests {
     use super::*;
     use crate::data::Delver;
+    use crate::home::Home;
     use crate::wounds::Ail;
+
+    fn older_exact(w: &World, i: usize) -> World {
+        let now = w.save_exact();
+        let words: Vec<_> = now.splitn(6, ' ').collect();
+        assert_eq!(words[0], "gem3");
+        let old_world = format!("{:016x}", previous_figure_world_shapes()[i]);
+        assert_ne!(words[1], old_world);
+        let old_places = words[4].split(',').map(|place| {
+            let places: Vec<_> = place.splitn(3, ':').collect();
+            assert_eq!(places[1], format!("{:016x}", shape_asleep()));
+            format!("{}:{:016x}:{}", places[0], previous_figure_place_shapes()[i], places[2])
+        }).collect::<Vec<_>>().join(",");
+        let check = sum(&[&old_world, words[3], &old_places, words[5]]);
+        let old = format!("gem3 {old_world} {check:016x} {} {old_places} {}", words[3], words[5]);
+        World::resume(&old).expect("an older exact save with unchanged payload")
+    }
+
+    #[test]
+    fn exact_saves_before_the_new_carts_and_boards_keep_the_world_and_sleeping_yard() {
+        let mut w = World::above(7, Delver::ALL[0]);
+        w.set_stays(true);
+        w.lab_under();
+        for _ in 0..220 { w.step(&Input::default()); }
+        w.finish_ahead();
+        for i in 0..previous_figure_world_shapes().len() {
+            let back = older_exact(&w, i);
+            assert_eq!(w.save_differs(&back), None);
+            assert_eq!(back.asleep.places().collect::<Vec<_>>(), vec![PlaceId(0)]);
+        }
+    }
+
+    #[test]
+    fn exact_save_with_the_previous_timber_saw_keeps_its_damage_in_the_sleeping_yard() {
+        use gem_matter::{Figure, Stuff};
+        let mut w = World::above_as(7, Delver::ALL[0], 7, Home { road: true, ..Default::default() }, Default::default());
+        let log = w.floor.things.iter().find(|t| crate::west::is_windfall(t)).unwrap().id;
+        w.player.craft.store.add(Stuff::Wood, 100);
+        w.player.craft.store.add(Stuff::Iron, 50);
+        w.fit_timber_saw(log);
+        let saw = w.floor.things.iter().find(|t| crate::west::bench_figure(t) == Figure::TimberSaw).unwrap().id;
+        w.lab_wear(saw, 0.7);
+        let left = w.prop(saw).unwrap().body.left;
+        w.set_stays(true);
+        w.lab_under();
+        for _ in 0..220 { w.step(&Input::default()); }
+        w.finish_ahead();
+        let mut back = older_exact(&w, previous_figure_world_shapes().len() - 1);
+        assert_eq!(w.save_differs(&back), None);
+        back.set_stays(true);
+        back.lab_up();
+        assert_eq!(crate::west::bench_figure(&back.floor.things[saw]), Figure::TimberSaw);
+        assert_eq!(back.prop(saw).unwrap().body.left, left);
+    }
 
     /// Something that is over by itself: how it is brought about, nearly over or at its worst, and what is left of it.
     struct Wears { name: &'static str, sets: fn(&mut World, bool), left: fn(&World) -> f32 }

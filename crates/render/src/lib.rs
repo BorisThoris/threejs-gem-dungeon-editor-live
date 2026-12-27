@@ -359,7 +359,11 @@ impl Renderer {
         self.level.pages.cracks_are(world.map_or(&[], |w| &w.building.weak));
         self.level.pages.beams_are(world.map_or(&[], |w| &w.building.beams));
         self.level.tall(!self.gpu.low());
-        let (new, changed) = self.level.build(floor);
+        let (new, changed) = {
+            #[cfg(all(feature = "startup-diagnostics", target_arch = "wasm32"))]
+            let _land = gem_matter::startup::span("terrain-build");
+            self.level.build(floor)
+        };
         if let Some(g) = self.guest.as_ref().filter(|_| changed) { g.cuts(&mut self.level.slabs); }
         // Behind a hole only what can be seen through it. The country is too wide for that, and stands higher than anybody knows.
         let region = self.guest.as_ref().filter(|_| !floor.is_land()).map_or(beyond::ALL, |g| {
@@ -377,8 +381,12 @@ impl Renderer {
         let eye = world.map_or([0.; 2], |w| [w.player.x, w.player.y]);
         self.level.pages.fields.grows(world.map_or(&[], |w| &w.green.tufts), world.map_or(0, |w| w.green.rev), dt);
         self.level.pages.walks = world.is_some();
-        self.level.pages.fill(floor, eye, paves(self.ether.hides(), world.is_none()));
-        self.gpu.send_pages(&mut self.level.pages);
+        {
+            #[cfg(all(feature = "startup-diagnostics", target_arch = "wasm32"))]
+            let _pages = gem_matter::startup::span("terrain-pages");
+            self.level.pages.fill(floor, eye, paves(self.ether.hides(), world.is_none()));
+            self.gpu.send_pages(&mut self.level.pages);
+        }
         let loose = self.level.loose(world, floor, dt).map(|s| s.to_vec());
         let moved = self.beds.follow(floor, &self.level.biomes);
         if let Some(slabs) = self.beds.with(loose, moved) { self.gpu.send_heaps(slabs); }

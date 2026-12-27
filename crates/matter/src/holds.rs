@@ -8,6 +8,12 @@ use std::f32::consts::{FRAC_PI_2, TAU};
 
 /// How high the middle of a hook's board is.
 pub const HOOK: f32 = 2.2;
+/// Parts of a roadside lantern's hood and wick. The idle plan keeps their positions in older saves.
+pub const ROAD_HOOD: u16 = 9;
+pub const ROAD_WICK: u16 = 15;
+pub const ROAD_LENS_OFFSET: f32 = 0.42;
+/// Height of the cap that meets the joists of a meadow shelter.
+pub const SHELTER_CAP: f32 = 2.45;
 /// The run of the grain in a board.
 fn boards(p: V) -> f32 { hash2((p.0 * 5.).floor() as i32, 0, 21) * 0.8 - 0.4 + if (p.2 * 7. + p.0 * 3.).sine() > 0.86 { -0.7 } else { 0. } }
 
@@ -47,6 +53,18 @@ pub fn build(m: &mut Model, f: Figure, act: Act, t: f32) {
             // The roof has begun to come through.
             for i in 0..5u32 { m.put(mt(STONE, -0.4), Shape::Rock(v(0.10, 0.09, 0.05), i), v(-0.44 + 0.22 * i as f32, 0.05 * (i % 2) as f32, 2.985)); }
         }
+        ShelterPost | ShelterScreen => {
+            let wood = mt(WOOD, 0.4).big(4.5).pat(boards);
+            if f == ShelterPost {
+                m.put(wood, block(0.095, 0.095, SHELTER_CAP * 0.5, 0.01), v(0., 0., SHELTER_CAP * 0.5));
+                for y in [-0.30, 0.30] { m.limb(wood.up(0.3), v(0., 0., SHELTER_CAP - 0.52), v(0., y, SHELTER_CAP - 0.08), 0.045, 0.045); }
+                m.put(wood.up(-0.4), block(0.105, 0.36, 0.055, 0.008), v(0., 0., SHELTER_CAP - 0.055));
+            } else {
+                m.put(wood.big(5.8), block(0.29, 0.017, 1.19, 0.005), v(0., 0., 1.19));
+                for h in [0.22, SHELTER_CAP - 0.055] { m.put(wood.up(-0.5).big(5.6), block(0.34, 0.065, 0.055, 0.005), v(0., 0., h)); }
+                m.limb(wood.up(0.35).big(5.4), v(-0.24, 0.068, 0.27), v(0.24, 0.068, SHELTER_CAP - 0.14), 0.04, 0.04);
+            }
+        }
         // An iron hoop on three chains and a rope, with pots of oil alight on it. The hoop hangs at 0.
         Lamp => {
             m.put(PLATE.up(0.3), Shape::Ring(0.36, 0.035), v(0., 0., 0.));
@@ -66,7 +84,15 @@ pub fn build(m: &mut Model, f: Figure, act: Act, t: f32) {
             m.limb(wood.up(0.2), v(0., 0.05, 2.02), v(0., 0.34, 2.34), 0.035, 0.035);
             for i in 0..5u32 { let a = i as f32 * TAU / 5.; m.put(mt(STONE, -0.4), Shape::Rock(v(0.09, 0.08, 0.07), i), v(a.cosine() * 0.12, a.sine() * 0.12, 0.04)); }
             m.limb(PLATE.up(0.4), v(0., 0.42, 2.34), v(0., 0.42, 2.22), 0.014, 0.014);
-            m.put(PLATE.up(0.2), Shape::Cone(0.13, 0.06, 0.03), v(0., 0.42, 2.17)).put(PLATE.up(0.1), block(0.10, 0.10, 0.018, 0.004), v(0., 0.42, 1.86));
+            let hood = Shape::Cone(0.13, 0.06, 0.03);
+            if act == Act::Open {
+                // Tilt the hood away from the opening so it hangs between the flame and the road behind it.
+                let turn = yaw(t).then(roll(1.05));
+                m.turn(PLATE.up(0.2), hood, v(0., ROAD_LENS_OFFSET, 2.04) + turn.go(v(0., 0., 0.13)), turn);
+            } else {
+                m.put(PLATE.up(0.2), hood, v(0., ROAD_LENS_OFFSET, 2.17));
+            }
+            m.put(PLATE.up(0.1), block(0.10, 0.10, 0.018, 0.004), v(0., ROAD_LENS_OFFSET, 1.86));
             for (x, y) in [(-0.085, -0.085), (0.085, -0.085), (-0.085, 0.085), (0.085, 0.085)] { m.limb(PLATE.up(0.5), v(x, 0.42 + y, 1.86), v(x, 0.42 + y, 2.13), 0.014, 0.014); }
             // White where the flame stands behind the glass, so that it is a point of light from far off.
             m.put(if m.lit { mat(FIRE).up(1.8).glow(1.).pat(|p| if p.2.abs() < 0.07 { 1. } else { -0.7 }) } else { mt(BLACK, 1.4) }, block(0.078, 0.078, 0.125, 0.01), v(0., 0.42, 1.99));
@@ -96,11 +122,27 @@ pub fn build(m: &mut Model, f: Figure, act: Act, t: f32) {
             for (x, y, r) in [(-0.2, 0.15, 0.2), (0.22, -0.2, 0.17), (0.15, 0.25, 0.14), (-0.25, -0.25, 0.15)] { m.put(stone.up(-0.3), ball(r, r, 0.09), v(x, y, 0.15)); }
         }
         // Four planks on two joists, laid flush, and no two of one age.
-        Boards => {
-            for y in [-0.32, 0.32] { m.put(mt(WOOD, -1.2), block(0.495, 0.05, 0.03, 0.), v(0., y, 0.0)); }
-            for i in 0..4 { m.put(mat(WOOD).up([0.1, -0.5, 0.4, -0.2][i]).pat(|p| if (p.1 * 6. + p.0 * 20.).sine() > 0.85 { -0.8 } else { 0. }), block(0.117, 0.495, 0.022, 0.006), v(-0.372 + 0.248 * i as f32, 0., 0.045)); }
+        Boards | RepairBoards => {
+            // New planks are cut in thicker grains but laid over the same joins as the old ones.
+            let (big, fresh) = if f == RepairBoards { (4.2, 0.65) } else { (1., 0.) };
+            for y in [-0.32, 0.32] { m.put(mt(WOOD, -1.2 + fresh).big(big), block(0.495, 0.05, 0.03, 0.), v(0., y, 0.0)); }
+            for i in 0..4 { m.put(mat(WOOD).up([0.1, -0.5, 0.4, -0.2][i] + fresh).big(big).pat(|p| if (p.1 * 6. + p.0 * 20.).sine() > 0.85 { -0.8 } else { 0. }), block(0.117, 0.495, 0.022, 0.006), v(-0.372 + 0.248 * i as f32, 0., 0.045)); }
             for x in [-0.372, 0.124] { for y in [-0.32, 0.32] { m.dot(v(x, y, 0.067), v(0., 0., 1.), 0x2a2624, 0.); } }
         }
         other => unreachable!("no model for {other:?}"),
+    }
+}
+
+#[cfg(test)]
+mod repair_tests {
+    use crate::{Figure, Stuff, plan};
+
+    #[test]
+    fn repair_boards_are_their_own_affordable_stock() {
+        let p = plan(Figure::RepairBoards);
+        let stock = p.slots.iter().filter(|s| s.stuff == Stuff::Wood).count();
+        println!("{stock} wood grains in a tile of new boards ({} places, extent {:?})", p.slots.len(), p.size);
+        assert!(p.slots.len() == stock && (85..=138).contains(&stock));
+        assert_eq!(p.size, plan(Figure::Boards).size);
     }
 }

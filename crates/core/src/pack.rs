@@ -122,10 +122,18 @@ pub(crate) fn columns<T: Pack>(n: usize, i: &mut In) -> Option<Vec<T>> {
 }
 
 /// The names of everything that has been written, in the order it is.
-pub(crate) struct Shape { hash: u64, seen: Vec<&'static str>, before_item_use: bool, before_traversal: bool, before_ranged_arms: bool }
+pub(crate) struct Shape { hash: u64, seen: Vec<&'static str>, before_item_use: bool, before_traversal: bool, before_ranged_arms: bool, figures: usize }
 impl Shape {
     pub fn of<T: Pack>() -> u64 { Self::version::<T>(false, false, false) }
-    pub fn version<T: Pack>(before_item_use: bool, before_traversal: bool, before_ranged_arms: bool) -> u64 { let mut s = Shape { hash: 0xcbf2_9ce4_8422_2325, seen: vec![], before_item_use, before_traversal, before_ranged_arms }; T::shape(&mut s); s.hash }
+    pub fn version<T: Pack>(before_item_use: bool, before_traversal: bool, before_ranged_arms: bool) -> u64 {
+        Self::version_with_figures::<T>(before_item_use, before_traversal, before_ranged_arms, Figure::ALL.len())
+    }
+    /// An appended figure changes the shape, with the old addresses and payload still readable.
+    pub fn version_with_figures<T: Pack>(before_item_use: bool, before_traversal: bool, before_ranged_arms: bool, figures: usize) -> u64 {
+        let mut s = Shape { hash: 0xcbf2_9ce4_8422_2325, seen: vec![], before_item_use, before_traversal, before_ranged_arms, figures };
+        T::shape(&mut s);
+        s.hash
+    }
     pub fn has_ranged_arms(&self) -> bool { !self.before_ranged_arms }
     pub fn has_traversal(&self) -> bool { !self.before_traversal }
     pub fn has_item_use(&self) -> bool { !self.before_item_use }
@@ -265,14 +273,15 @@ macro_rules! pack_enum {
 /// An enum with a list of its own names in their order, `ALL`: a new one needs nothing here.
 macro_rules! pack_all {
     ($($t:ident)+) => { $( $crate::pack::pack_all!($t, usize::MAX); )+ };
-    ($t:ident, $legacy:expr) => {
+    ($t:ident, $legacy:expr) => { $crate::pack::pack_all!($t, $legacy, |_: &$crate::pack::Shape| $t::ALL.len()); };
+    ($t:ident, $legacy:expr, $current:expr) => {
     // What is written is its number, and what is read a place in `ALL`.
     const _: () = { let mut k = 0; while k < $t::ALL.len() { assert!($t::ALL[k] as usize == k, "`ALL` is in another order than the enum: give its names to `pack_enum!`"); k += 1; } };
     impl $crate::pack::Pack for $t {
         fn put(&self, o: &mut $crate::pack::Out) { o.count(*self as u64); }
         fn get(i: &mut $crate::pack::In) -> Option<$t> { let n = i.count()?; $t::ALL.get(n as usize).copied() }
         fn shape(s: &mut $crate::pack::Shape) { s.named(concat!(module_path!(), "::", stringify!($t)), |s| {
-            let count = if s.has_ranged_arms() { $t::ALL.len() } else { $legacy };
+            let count = if s.has_ranged_arms() { ($current)(&*s) } else { $legacy };
             for v in $t::ALL.iter().take(count) { s.say(&format!("{v:?}")); }
         }); }
     }
@@ -399,7 +408,7 @@ use gem_matter::{arms::Force, damp::Damp};
 pack!(Force { edge, point, blunt, weight });
 pack!(Damp { wet, cold, of, with, share });
 pack_all!(Stuff);
-pack_all!(Figure, Figure::OwnLimbs as usize + 1);
+pack_all!(Figure, Figure::OwnLimbs as usize + 1, |s: &Shape| s.figures);
 impl Pack for Act {
     fn put(&self, out: &mut Out) { out.byte(*self as u8); }
     fn get(input: &mut In) -> Option<Self> {

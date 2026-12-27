@@ -34,6 +34,7 @@ pub enum Ask { Exit, Settings, Sound(u8), Deed(Deed), /// Of the runs of two mac
 
 #[cfg(not(target_arch = "wasm32"))]
 mod party;
+mod road;
 #[cfg(not(target_arch = "wasm32"))]
 pub use party::Together;
 
@@ -84,6 +85,19 @@ impl Game {
         let saved = store.get("run");
         let kept = World::resume(&saved);
         if let Some(w) = &kept { ui.kept = format!("{}, {} {}", w.place().0, w.player.lives, if w.player.lives == 1 { "life" } else { "lives" }); }
+        let mut home = home::Home::from_text(&store.get("above"));
+        // A crash between writing the debit and the village record must not lose the signs.
+        if !home.road && kept.as_ref().is_some_and(|w| w.home.road) {
+            home.road = true;
+            if !store.put("above", &home.to_text()) { ui.say("The signs are still saved only with this run."); }
+        }
+        if let Some(w) = &kept {
+            let recent = home.hoist.newer(w.home.hoist);
+            if recent != home.hoist {
+                home.hoist = recent;
+                if !store.put("above", &home.to_text()) { ui.say("The hoist receipt is saved with this run."); }
+            }
+        }
         let below = kept.as_ref().is_some_and(|w| !w.is_above());
         // What cannot be read is put aside, the last one only, for whoever may find out why. If it cannot be, it stays where it is
         // until there is another run.
@@ -99,7 +113,7 @@ impl Game {
             world: None, ui, out: UiFrame::default(), settings, records: Records::from_text(&store.get("records")), paused: false, events: vec![], far: vec![], asks: vec![], alpha: 1., view: View::default(), bot: None,
             #[cfg(not(target_arch = "wasm32"))]
             trace: None,
-            home: gem_core::home::Home::from_text(&store.get("above")), store, saved, time: 0., owed: 0., held: 0., pending: Input::default(), over: false, due: false, since: 0., no_room: false, writes: None, exact: false, hub: false, breaks: false, signs: 0, begins: None, dives: 0, taken: 0, lab: false, tools: Tools::default(),
+            home, store, saved, time: 0., owed: 0., held: 0., pending: Input::default(), over: false, due: false, since: 0., no_room: false, writes: None, exact: false, hub: false, breaks: false, signs: 0, begins: None, dives: 0, taken: 0, lab: false, tools: Tools::default(),
             waiting: None, taping: false, tape: None, day: None, ears: None, spoken: 0, yard_voice: Default::default(), step, below, others: vec![],
         }
     }
@@ -115,7 +129,11 @@ impl Game {
         self.records.last_delver = Some(delver);
         self.store.put("records", &self.records.to_text());
         let start = if !typed { Start::Knowing { seed, delver, open: self.hub.then_some(self.records.open), known: self.records.odd.clone() } } else if self.hub { Start::Above { seed, delver, open: self.records.open } } else { Start::New { seed, delver } };
-        let mut w = start.world_as(self.home.clone(), Shown::of(&self.records)).expect("a run that is begun has nothing to misread");
+        let mut w = {
+            #[cfg(all(feature = "diagnostics", target_arch = "wasm32"))]
+            let _world = gem_matter::startup::span("world-start");
+            start.world_as(self.home.clone(), Shown::of(&self.records)).expect("a run that is begun has nothing to misread")
+        };
         w.set_stays(gem_core::tuning::places::STAY);
         w.set_breaks(self.breaks);
         self.enter(w);
@@ -425,14 +443,33 @@ impl Game {
             stepped = true;
             if let Some(b) = &mut self.bot { *p = b.play(w); }
             let floor = w.floor.place;
+            let depth = w.depth;
             if self.lab && self.waiting.is_none() { clock.past.keep(w); }
             w.set_bites(self.settings.wounds);
             #[cfg(not(target_arch = "wasm32"))]
             let since = self.trace.as_ref().map(|_| web_time::Instant::now());
             #[cfg(feature = "diagnostics")] { self.evidence.steps += 1; self.evidence.tick += 1; self.evidence.consumed |= p.attack; }
+            let before_hoist = (!self.lab && p.use_ && w.near_hoist()).then(|| w.clone());
             if self.others.is_empty() { w.step(p); } else {
                 w.step_party(&[&[*p], &self.others[..]].concat());
                 for o in &mut self.others { *o = Input { mx: o.mx, my: o.my, aim: o.aim, pitch: o.pitch, sprint: o.sprint, ..Input::default() }; }
+            }
+            if let Some(before) = before_hoist.filter(|before| before.home.hoist != w.home.hoist) {
+                if let Some(receipt) = road::write_hoist(&self.store, w) {
+                    self.writes = None;
+                    self.saved = receipt;
+                    self.no_room = false;
+                } else {
+                    *w = before;
+                    self.ui.say("No room to save the hoist receipt. Everything stays where it was.");
+                    self.tape = None;
+                }
+            }
+            if !self.lab {
+                let returned = self.records.note_road_return(depth, w);
+                let practice = self.records.note_lake_break(w);
+                if practice { self.ui.say("The ice gave way. Find dry ground, then try the practice yard from Road orders."); }
+                if returned || practice { self.store.put("records", &self.records.to_text()); }
             }
             w.hears(w.seated());
             #[cfg(not(target_arch = "wasm32"))]
@@ -484,7 +521,7 @@ impl Game {
             self.store.put("records", &self.records.to_text());
         }
         self.taken = w.stats.taken;
-        if !self.lab && w.ways.above && w.home != self.home { self.home = w.home.clone(); self.store.put("above", &self.home.to_text()); }
+        self.keep_home();
         self.ends();
     }
     /// Once, when a run is over: what was done in it is counted.
@@ -533,7 +570,7 @@ impl Game {
             }
             (Action::Exit, _) => self.asks.push(Ask::Exit),
             (Action::SettingsChanged, _) => { crate::keys::fill(&mut self.settings.keys); self.store.put("settings", &settings_text(&self.settings)); self.asks.push(Ask::Settings); }
-            (Action::ClearRecords, _) => { self.records = Records::default(); self.store.put("records", ""); self.home = Default::default(); self.store.put("above", ""); if let Some(w) = &mut self.world { w.home = Default::default(); } }
+            (Action::ClearRecords, _) => self.clear_records(),
             // The lab leaves no trace, not even of having been told.
             (Action::Told(line), _) => if !self.lab { self.records.learnt.told.push(line); self.store.put("records", &self.records.to_text()); },
             (Action::Sound(n), _) => self.asks.push(Ask::Sound(n)),
@@ -1308,6 +1345,158 @@ mod tests {
             had(&open());
         }
     }
+    fn pay_at_the_road(g: &mut Game) {
+        use gem_core::map::ThingKind;
+        use gem_matter::Stuff;
+        g.hub = true;
+        g.start(Delver::ALL[0], Some(7));
+        assert_eq!(steps(g, 0., Input::default()), 0);
+        assert!(g.playing());
+        let w = g.world.as_mut().unwrap();
+        w.lab_store(Stuff::Wood, tuning::road::WOOD + 3);
+        let t = w.floor.things.iter().find(|t| t.kind == ThingKind::Lamppost).unwrap();
+        let (dx, dy) = t.out();
+        let p = &mut w.player;
+        (p.x, p.y, p.face) = (t.x + dx, t.y + dy, (-dy).atan2(-dx));
+        (p.px, p.py, g.view.yaw) = (p.x, p.y, p.face);
+        g.writes = w.save_begins();
+        assert!(g.writes.is_some());
+        g.step(DT, &hands(Input { use_: true, ..Default::default() }, (0., 0.)));
+        assert!(g.writes.is_none());
+    }
+
+    #[test]
+    fn the_road_receipt_outlives_the_old_picture_and_is_cleared_with_the_village() {
+        let all = std::rc::Rc::new(std::cell::RefCell::new(std::collections::BTreeMap::new()));
+        let open = || Game::new(&gem_art::Atlas::load(), Store::Small(all.clone(), usize::MAX));
+        let mut g = open();
+        pay_at_the_road(&mut g);
+        assert!(home::Home::from_text(&g.store.get("above")).road);
+        let paid = World::resume(&g.store.get("run")).unwrap();
+        assert!(paid.home.road);
+        assert_eq!(paid.player.craft.store.of(gem_matter::Stuff::Wood), 3);
+        // Power cut after the run was saved but before the village ledger was written.
+        g.store.put("above", "above1");
+        let mut back = open();
+        assert!(back.home.road && home::Home::from_text(&back.store.get("above")).road);
+        back.act(Action::Resume);
+        assert!(back.world.as_ref().unwrap().home.road);
+        assert_eq!(back.world.as_ref().unwrap().player.craft.store.of(gem_matter::Stuff::Wood), 3);
+        let mut title = open();
+        title.act(Action::ClearRecords);
+        let mut again = open();
+        assert!(!again.home.road);
+        again.act(Action::Resume);
+        let w = again.world.as_ref().unwrap();
+        assert!(!w.home.road);
+        assert_eq!(w.player.craft.store.of(gem_matter::Stuff::Wood), 3);
+    }
+
+    #[test]
+    fn a_lake_break_offers_practice_once_and_keeps_the_road_run_waiting() {
+        let all = std::rc::Rc::new(std::cell::RefCell::new(std::collections::BTreeMap::new()));
+        let mut g = Game::new(&gem_art::Atlas::load(), Store::Small(all, usize::MAX));
+        g.hub = true;
+        g.home.road = true;
+        g.start(Delver::ALL[0], Some(7));
+        let w = g.world.as_mut().unwrap();
+        let tile = w.lake.sheets.iter().find(|s| s.deep).unwrap().tile as i32;
+        let (x, y) = ((tile % w.floor.w) as f32 + 0.5, (tile / w.floor.w) as f32 + 0.5);
+        w.lab_ice(0.08);
+        w.lab_stand(x, y);
+        for _ in 0..600 {
+            if g.records.lake_practice { break; }
+            play(&mut g, 1);
+        }
+        assert!(g.records.lake_practice && Records::from_text(&g.store.get("records")).lake_practice);
+        assert!(g.ui.says("The ice gave way"));
+        g.act(Action::Practice);
+        assert!(g.waiting.is_none(), "find dry ground before visiting the yard");
+
+        let w = g.world.as_mut().unwrap();
+        w.finish_ahead();
+        let at = w.floor.start;
+        w.lab_stand(at.0, at.1);
+        let before = w.save_exact();
+        g.act(Action::Practice);
+        assert!(g.lab && g.waiting.is_some());
+        play(&mut g, 3);
+        g.act(Action::Practice);
+        assert!(!g.lab && g.waiting.is_none());
+        assert_eq!(g.world.as_ref().unwrap().save_exact(), before);
+    }
+
+    #[test]
+    fn no_room_for_the_road_leaves_the_wood_and_the_daily_stays_clean() {
+        let all = std::rc::Rc::new(std::cell::RefCell::new(std::collections::BTreeMap::new()));
+        let mut g = Game::new(&gem_art::Atlas::load(), Store::Small(all.clone(), 1));
+        pay_at_the_road(&mut g);
+        let w = g.world.as_ref().unwrap();
+        assert!(!w.home.road && !g.home.road && g.store.get("above").is_empty());
+        assert!(w.worksite_at().is_none(), "a refused payment also leaves the road unchanged");
+        assert_eq!(w.player.craft.store.of(gem_matter::Stuff::Wood), tuning::road::WOOD + 3);
+        assert!(w.notice.contains("keep the wood"), "{}", w.notice);
+        g.store = Store::Small(all, usize::MAX);
+        pay_at_the_road(&mut g);
+        g.today(12);
+        assert!(g.home.road && !g.world.as_ref().unwrap().home.road);
+        g.hub = true;
+        g.start(Delver::ALL[0], Some(23));
+        assert!(g.world.as_ref().unwrap().home.road);
+    }
+
+
+    fn pull_hoist(g: &mut Game) {
+        use gem_core::hoist::is_handle;
+        let w = g.world.as_mut().unwrap();
+        let handle = w.floor.things.iter().find(|t| is_handle(t) && !t.gone).unwrap();
+        let (dx, dy) = handle.out();
+        let (x, y) = (handle.x + dx * 0.9, handle.y + dy * 0.9);
+        let face = (-dy).atan2(-dx);
+        (w.player.x, w.player.y, w.player.px, w.player.py, w.player.face) = (x, y, x, y, face);
+        w.player.z = w.floor.ground_at(x, y);
+        g.view.yaw = face;
+        assert!(g.playing());
+        g.step(DT, &hands(Input { use_: true, ..Default::default() }, (0., 0.)));
+        g.world.as_mut().unwrap().finish_ahead();
+    }
+
+    #[test]
+    fn the_hoist_keeps_both_the_payment_and_receipt_or_neither() {
+        use gem_core::tuning::hoist::IRON;
+        use gem_matter::Stuff;
+        let all = std::rc::Rc::new(std::cell::RefCell::new(std::collections::BTreeMap::new()));
+        let shelf = |limit| Store::Small(all.clone(), limit);
+        shelf(usize::MAX).put("above", "above1 road=1");
+        let open = || Game::new(&gem_art::Atlas::load(), shelf(usize::MAX));
+        let mut g = open();
+        g.hub = true;
+        g.start(Delver::ALL[0], Some(7));
+        assert_eq!(steps(&mut g, 0., Input::default()), 0);
+        g.world.as_mut().unwrap().lab_store(Stuff::Iron, IRON);
+        g.writes = g.world.as_ref().unwrap().save_begins();
+        g.store = shelf(1);
+        pull_hoist(&mut g);
+        assert!(!g.world.as_ref().unwrap().home.hoist.ready());
+        assert_eq!(g.world.as_ref().unwrap().player.craft.store.of(Stuff::Iron), IRON);
+
+        g.store = shelf(usize::MAX);
+        pull_hoist(&mut g);
+        assert!(g.writes.is_none());
+        assert!(g.world.as_ref().unwrap().home.hoist.ready());
+        assert_eq!(g.world.as_ref().unwrap().player.craft.store.of(Stuff::Iron), 0);
+        // The run reached storage before the home record.
+        g.store.put("above", "above1 road=1");
+        let mut back = open();
+        assert!(back.home.hoist.ready() && home::Home::from_text(&back.store.get("above")).hoist.ready());
+        back.act(Action::Resume);
+        assert!(back.world.as_ref().unwrap().home.hoist.ready());
+        assert_eq!(back.world.as_ref().unwrap().player.craft.store.of(Stuff::Iron), 0);
+        let mut title = open();
+        title.act(Action::ClearRecords);
+        assert!(!open().home.hoist.ready());
+    }
+
     /// While the exact save is switched off a run is kept as it always was: whoever comes back begins the floor again, with what they
     /// had there, and nothing is written in the middle of it.
     #[test]

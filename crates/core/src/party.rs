@@ -78,6 +78,7 @@ pub struct Party {
     came: u8,
     pub(crate) hands: Vec<crate::share::HandOff>,
     pub(crate) share_mark: u32,
+    pub(crate) road_work: Option<crate::road::RoadWork>,
 }
 impl Party {
     /// Of all of them, the seated one's being `mine`.
@@ -122,9 +123,10 @@ impl World {
         if !matches!(self.phase, Phase::Won | Phase::Lost) { return; }
         let who: Vec<Option<Delver>> = (0..self.seats()).map(|k| (!self.quit(k)).then(|| self.who(k))).collect();
         let delver = who[0].unwrap_or(self.who(0));
-        let mut w = if self.ways.above { World::above(seed, delver) } else { World::new(seed, delver) };
+        let mut w = if self.ways.above { World::above_as(seed, delver, 0, Home { road: self.home.road, ..Default::default() }, Default::default()) } else { World::new(seed, delver) };
         w.set_breaks(self.breaks());
         w.home.lockers = std::mem::take(&mut self.home.lockers);
+        w.party.road_work = self.party.road_work.map(|mut work| { work.finished_at = None; work });
         for (k, d) in who.iter().enumerate().skip(1) { if let Some(d) = d { w.joins_at(k, *d); } }
         if who[0].is_none() { w.quits(0); }
         if !w.party.alone() { w.write_checkpoint(); }
@@ -277,6 +279,7 @@ impl World {
     /// Gone for good, and the number with them, until somebody else takes it.
     pub fn quits(&mut self, k: usize) {
         if self.party.alone() || k >= self.seats() { return; }
+        if k == 0 && let Some(work) = &mut self.party.road_work { work.founder = false; }
         self.party_drawn_in(k);
         self.by(k, |w| { w.party.gone = true; w.player.lamp_up = false; w.prompt = None; });
         self.party.after.retain(|a| a.seat as usize != k);
@@ -594,7 +597,11 @@ impl World {
         let left = |k: usize| format!(" left={}", 2 - (came >> k & 1));
         let mut text = String::new();
         for (k, gone, t) in all { if k == 0 { text += &t; if gone { text += &left(k); } } else { text += &format!(" seat{k}={}{}", t.replace(' ', "~"), if gone { left(k).replace(' ', "~") } else { String::new() }); } }
-        // It is asked wherever the first one is.
+        self.party_checkpoint(text);
+    }
+    /// It is asked wherever the first one is.
+    pub(crate) fn party_checkpoint(&mut self, text: String) {
+        let here = self.floor.place;
         for k in 0..self.seats() { if self.at(k) != here { self.by(k, |w| w.sim.checkpoint.clone_from(&text)); } }
         self.sim.checkpoint = text;
     }
@@ -635,7 +642,13 @@ pub(crate) fn resumes(text: &str, home: Home, shown: Shown, one: fn(&str, Home, 
 
 /// What `sums` counts, for each of them. Of a party of one it is what it always was.
 pub(crate) fn sums(w: &World, one: fn(&World) -> Vec<(&'static str, u64)>) -> Vec<(&'static str, u64)> {
-    if w.party.alone() { return one(w); }
+    fn road(w: &World, all: &mut Vec<(&'static str, u64)>) {
+        if let Some(work) = w.party.road_work {
+            let mark = u64::from(work.wood) << 1 | u64::from(work.founder);
+            all.push(("road work", u64::from(work.finished_at.unwrap_or_default()) << 32 | mark));
+        }
+    }
+    if w.party.alone() { let mut all = one(w); road(w, &mut all); return all; }
     let mut c = w.clone();
     c.sit(0);
     let mut all = one(&c);
@@ -654,6 +667,7 @@ pub(crate) fn sums(w: &World, one: fn(&World) -> Vec<(&'static str, u64)>) -> Ve
         all.push(("handoffs", crate::writing::sum(&[&text])));
     }
     for to in all.iter_mut().filter(|a| a.0 == "grains") { for g in w.grains.iter().filter(|g| g.mind == Mind::Reel) { mix(&mut to.1, g.host as u64); } }
+    road(w, &mut all);
     all
 }
 

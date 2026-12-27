@@ -4,10 +4,11 @@
 //! They are matter like anybody else, and can be hurt. The Ether Plane returns the dead to the yard after a time. They remember
 //! it for a while after they stand again. Nothing that a run needs is theirs to refuse.
 //!
-//! They deal in stuffs and not in gems. Iron worn off a blade is put back as iron, by the grain.
+//! They take matter for repairs and gems to sign a coat. Iron worn off a blade is put back as iron, by the grain.
 
 use gem_matter::same::Same;
 use gem_matter::same::Alike;
+use crate::arsenal::outfit::{QUIET_WATCH, WATCH};
 use crate::home::Fate;
 use crate::house::HEARTH;
 use crate::map::*;
@@ -16,7 +17,7 @@ use crate::nav::{FAR, Field, clear};
 use crate::sim::angle_gap;
 use crate::state::*;
 use crate::tuning::folk::*;
-use crate::tuning::{DT, OIL_MAX, OIL_MEASURE, gear::MENDS_AT};
+use crate::tuning::{DT, OIL_MAX, OIL_MEASURE, gear::{MENDS_AT, WATCH_IRON}};
 use gem_matter::Stuff;
 
 pub mod voice;
@@ -92,7 +93,7 @@ pub fn person(kind: MobKind) -> Option<&'static Person> {
 pub fn is(kind: MobKind) -> bool { person(kind).is_some() }
 /// Whether a lantern by the road ought to burn.
 fn burns_at(hour: f32) -> bool { hour >= LANTERNS_FROM || hour < LANTERNS_TO }
-fn which(kind: MobKind) -> Option<usize> { PEOPLE.iter().position(|p| p.kind == kind) }
+pub(crate) fn which(kind: MobKind) -> Option<usize> { PEOPLE.iter().position(|p| p.kind == kind) }
 impl Person {
     /// What they do at an hour of the day. Whoever has not begun yet is still at what they did last night.
     pub fn at(&self, hour: f32) -> &'static Turn {
@@ -120,6 +121,7 @@ impl World {
         }
         self.sim.rng = dice;
         self.fitting_lays();
+        self.east_lays();
         // What he did before anybody came.
         let lit = burns_at(hour);
         for t in &mut self.floor.things { if t.kind == ThingKind::Lamppost && !t.gone { t.on = lit; } }
@@ -142,16 +144,15 @@ impl World {
         self.sim.dirty = true;
     }
 
-    /// What the lamplighter does before anything else while he is up: the next lantern that burns by day or is dark by night. And on
-    /// a night of lanterns he stands and looks.
-    fn folk_lamp(&self, m: &Mob, now: &Turn) -> Option<(Turn, Option<usize>)> {
+    /// What the lamplighter does before anything else while he is up: the next lantern that burns by day or is dark by night.
+    fn folk_lamp(&self, m: &Mob, now: &Turn) -> Option<(Turn, usize)> {
         if m.kind != MobKind::Lamplighter || now.does == Does::Sleeps { return None; }
         let lit = burns_at(self.hour());
         let far = |t: &Thing| (t.x - m.x).hypotenuse(t.y - m.y);
-        let next = self.floor.things.iter().filter(|t| t.kind == ThingKind::Lamppost && !t.gone && t.on != lit).min_by(|a, b| far(a).against(&far(b)));
+        let next = self.floor.things.iter().filter(|t| t.kind == ThingKind::Lamppost && !t.gone && t.on != lit && (!lit || self.road_wick(t))).min_by(|a, b| far(a).against(&far(b)))?;
         // From under it, on the road.
-        if let Some(t) = next { let o = t.out(); return Some((Turn { from: 0., at: (t.x + o.0, t.y + o.1), faces: (t.x, t.y), does: Does::Works }, Some(t.id))); }
-        (self.sky.night_is() == Night::Lanterns && self.sky.night()).then_some((Turn { from: 0., at: (86.5, 75.5), faces: (86.5, 84.), does: Does::Stands }, None))
+        let o = next.out();
+        Some((Turn { from: 0., at: (next.x + o.0, next.y + o.1), faces: (next.x, next.y), does: Does::Works }, next.id))
     }
     /// One step of somebody's day.
     pub(crate) fn folk_step(&mut self, m: &mut Mob) {
@@ -171,11 +172,15 @@ impl World {
         }
         let day = PEOPLE[who].at(self.hour());
         let lamp = self.folk_lamp(m, day);
-        let t = lamp.as_ref().map_or(day, |l| &l.0);
-        let sees = d < LOOKS && self.sees_player(m, false);
         let sore = m.v > self.time || self.home.folk[who].sore > 0;
+        let lantern_night = m.kind == MobKind::Lamplighter && day.does != Does::Sleeps && self.sky.night() && self.sky.night_is() == Night::Lanterns;
+        let walk = if lamp.is_none() && lantern_night && !sore { self.procession_turn(m) } else { None };
+        let looking_up = Turn { from: 0., at: (86.5, 75.5), faces: (86.5, 84.), does: Does::Stands };
+        let t = lamp.as_ref().map(|l| &l.0).or_else(|| walk.as_ref().map(|w| &w.0)).unwrap_or(if lantern_night { &looking_up } else { day });
+        let sees = d < LOOKS && self.sees_player(m, false);
         // Somebody who stands and looks at them is looked at, by whoever is up.
-        if sees && !sore && t.does != Does::Sleeps && angle_gap(dir + std::f32::consts::PI, self.player.face) < 0.5 && !self.player.moving {
+        if sees && !sore && t.does != Does::Sleeps && !walk.as_ref().is_some_and(|(_, moving)| *moving)
+            && angle_gap(dir + std::f32::consts::PI, self.player.face) < 0.5 && !self.player.moving {
             m.set(Mode::Idle);
             m.face = eased(m.face, dir);
             return;
@@ -193,7 +198,7 @@ impl World {
             m.set(Mode::Idle);
             return;
         }
-        if let Some((_, Some(i))) = lamp && m.mode == Mode::Kneel && m.t > LIGHTS_IN {
+        if let Some((_, i)) = lamp && m.mode == Mode::Kneel && m.t > LIGHTS_IN {
             let to = &mut self.floor.things[i];
             to.on = !to.on;
             let (x, y, up) = (to.x, to.y, to.on);
@@ -202,6 +207,7 @@ impl World {
         }
         self.folk_hearth(m, t);
         m.set(match t.does { Does::Works => Mode::Kneel, Does::Stands => Mode::Idle, Does::Sleeps => Mode::Sleep });
+        if t.does == Does::Works && lamp.is_none() { self.village_job_step(who, m); }
         // Who has been hurt turns their back.
         m.face = eased(m.face, if sore && sees { dir + std::f32::consts::PI } else { (t.faces.1 - m.y).arctangent2(t.faces.0 - m.x) });
         // Iron on iron, whenever the hammer comes down.
@@ -322,6 +328,35 @@ impl World {
         };
         Some((what, n, p.has(&self.player) >= n as u32))
     }
+    fn offers_quiet_watch(&self, m: &Mob, smith: &Person) -> bool {
+        let p = &self.player;
+        self.ways.above && self.depth == 0 && smith.trade == Trade::Edge
+            && p.arms.lining == WATCH && p.gear.plates.as_ref().is_some_and(|(f, _)| *f == gem_matter::Figure::Ironhand)
+            && !self.folk_deal(smith).is_some_and(|(_, _, paid)| paid)
+            && self.level_with(m.x, m.y) && clear(&self.floor, p.x, p.y, m.x, m.y, false)
+    }
+
+    fn coat_job(&self, m: &Mob, smith: &Person) -> Option<crate::coat_finish::Job> {
+        let p = &self.player;
+        if !self.ways.above || self.depth != 0 || !self.home.road || self.seats() != 1 || smith.trade != Trade::Edge
+            || self.folk_deal(smith).is_some_and(|(_, _, paid)| paid)
+            || !self.level_with(m.x, m.y) || !clear(&self.floor, p.x, p.y, m.x, m.y, false) { return None; }
+        crate::coat_finish::Job::offer(p)
+    }
+
+    fn fit_quiet_watch(&mut self, smith: usize) {
+        if !self.stock_used(Stuff::Iron, WATCH_IRON) {
+            let iron = self.player.craft.store.of(Stuff::Iron);
+            return self.say(format!("Orra: It takes {WATCH_IRON} iron for new fastenings. You have {iron}."));
+        }
+        self.player.arms.lining = QUIET_WATCH;
+        self.player.clothe();
+        self.home.folk[smith].dealt = true;
+        self.write_checkpoint();
+        self.emit(Ev::Whet, self.player.x, self.player.y, 0.);
+        self.say("Orra fits the Quiet Watch coat. Iron at the chest. Cloth at the shoulders and shins.");
+    }
+
     /// What Use says of the one looked at.
     pub(crate) fn folk_offers(&self, m: &Mob) -> Option<(String, bool)> {
         if m.mode == Mode::Dead || m.can(gem_matter::Can::Talk) == 0. { return None; }
@@ -341,13 +376,20 @@ impl World {
             Mode::Sleep => (format!("{name} is asleep"), false),
             Mode::Flee | Mode::Stagger => return None,
             _ if r.sore > 0 => (format!("{name} does not look round"), false),
-            _ => match self.folk_deal(p).filter(|_| r.met) {
-                Some((what, n, true)) => (format!("Have {name} {what} ({n} grains of {})", p.word), true),
-                // What it takes is said before anybody asks for it.
-                Some((what, n, false)) => (format!("Speak to {name}, who could {what} for {n} grains of {}. You have {}", p.word, p.has(&self.player)), true),
-                None if r.met => (format!("Speak to {name}, who {}", p.trade.does()), true),
-                None => (format!("Speak to {name}"), true),
-            },
+            _ if r.met && self.offers_quiet_watch(m, p) => {
+                let iron = self.player.craft.store.of(Stuff::Iron);
+                (format!("Fit a Quiet Watch coat\n{iron}/{WATCH_IRON} iron. Lighter, quieter and less protection."), true)
+            }
+            _ => {
+                if r.met && let Some(job) = self.coat_job(m, p) { return Some(job.words(&self.player)); }
+                match self.folk_deal(p).filter(|_| r.met) {
+                    Some((what, n, true)) => (format!("Have {name} {what} ({n} grains of {})", p.word), true),
+                    // What it takes is said before anybody asks for it.
+                    Some((what, n, false)) => (format!("Speak to {name}, who could {what} for {n} grains of {}. You have {}", p.word, p.has(&self.player)), true),
+                    None if r.met => (format!("Speak to {name}, who {}", p.trade.does()), true),
+                    None => (format!("Speak to {name}"), true),
+                }
+            }
         })
     }
     /// Use, with them in front of you.
@@ -364,6 +406,8 @@ impl World {
             self.home.folk[who].met = true;
             return self.folk_says(id, p.hello, p.hello);
         }
+        if self.offers_quiet_watch(m, p) { return self.fit_quiet_watch(who); }
+        if let Some(job) = self.coat_job(m, p) { return job.do_work(self); }
         match self.folk_deal(p) {
             Some((_, n, true)) => {
                 p.pay(&mut self.player, n);
@@ -374,9 +418,15 @@ impl World {
                     Trade::Outfit => return,
                 }
                 self.home.folk[who].dealt = true;
+                if p.trade == Trade::Glass { self.east_lays(); }
                 // Given and got are written down together.
                 self.write_checkpoint();
-                self.folk_says(id, format!("{} weighs out what the work takes, and hands back the rest.", p.name), p.done_voice());
+                let words = if p.trade == Trade::Glass && self.east_marks().next().is_some() {
+                    "Ilse hands you the new glass. Use the survey posts on your map to read the lake and the dry way to the cave.".into()
+                } else if p.trade == Trade::Glass && self.ways.above && !self.home.road {
+                    "Ilse hands you the new glass. Once Bram’s road is marked, it will help you read the lake from the survey posts.".into()
+                } else { format!("{} weighs out what the work takes, and hands back the rest.", p.name) };
+                self.folk_says(id, words, p.done_voice());
             }
             Some((what, n, false)) if r.told || self.home.last.is_none() => {
                 self.folk_says(id, format!("“I could {what}. It takes {n} grains of {}.”", p.word), p.offer_voice());

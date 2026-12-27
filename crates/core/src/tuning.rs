@@ -312,6 +312,31 @@ pub mod gear {
     /// Walking and running speed, as shares of the speed when lightly laden.
     /// Express equipment weight in kilograms, balancing it against the weight of an iron suit.
     pub const IRON_SUIT_KG: f32 = 23.;
+    /// Loose grains of iron for the smaller fastenings in Orra's cut.
+    pub const WATCH_IRON: u16 = 12;
+    /// Lamp oil spent on one bath for the held iron of a fitted coat.
+    pub const WATCH_BATH_OIL: f32 = 15.;
+    pub const WATCH_BATH: gem_matter::Stuff = gem_matter::Stuff::Oil;
+    /// Heat of Orra’s forge, in the game’s grain heat scale.
+    pub const WATCH_BATH_HEAT: u8 = 60;
+    /// What Orra takes to work the held grains of each fit and to put her mark on a worked coat.
+    pub const QUILT_TOGGLES: u16 = 8;
+    pub const REED_SPLINTS: u16 = 6;
+    pub const KILN_TILES: u16 = 10;
+    pub const MIRROR_SPARES: u16 = 6;
+    pub const COAT_SIGNING: i32 = 4;
+    pub const SIGNED_REWORK: u16 = 2;
+    /// Shares of chill, noise and scald the worked parts keep off. A hard face gives up a share of its bite advantage as cushioning.
+    pub const QUILT_WARMTH: f32 = 0.40;
+    pub const REED_HUSH: f32 = 0.45;
+    pub const KILN_SHADE: f32 = 0.45;
+    pub const MIRROR_FACE: f32 = 0.6;
+    /// Bounds for the compressed text and unpacked plate record, in bytes.
+    pub const WATCH_RECORD_MOST: usize = 1 << 18;
+    /// The chest band that keeps iron, in tiles on the coat at rest.
+    pub const WATCH_CHEST_LOW: f32 = 0.60;
+    pub const WATCH_CHEST_HIGH: f32 = 1.37;
+    pub const WATCH_CHEST_SIDE: f32 = 0.24;
     pub const MEDIUM_KG: f32 = 9.;
     pub const HEAVY_KG: f32 = 20.;
     pub const LOAD_GAIT: [(f32, f32); 3] = [(1., 1.), (0.94, 0.89), (0.85, 0.75)];
@@ -3014,6 +3039,24 @@ pub mod drops {
 
 /// How often a night is one of these. The rest are quiet; so is any after one that was not. See `nights.rs`.
 pub mod nights {
+    /// The bell is mounted within this many tiles of the village lodge door.
+    pub const BELL_OFF: i32 = 4;
+    /// The height of the wall behind the bell and its offset from the tile's middle, in tiles.
+    pub const BELL_FACE: f32 = 2.2;
+    pub const BELL_REST: f32 = 0.48;
+    /// Space between the bell and any fixture already in the village, in tiles.
+    pub const BELL_CLEAR: f32 = 0.9;
+    /// Leave space between the bell and cellar even on the smallest map, in tiles along either axis.
+    pub const BELL_STAIR_CLEAR: f32 = 8.;
+    /// The evening hour at which the village gathers. Earlier than any new falling star.
+    pub const EVENING: f32 = 19.5;
+    /// Where to meet Bram outside the bell, with space for the delver to stand there too.
+    pub const BELL_APPROACH: f32 = 1.05;
+    pub const BELL_MEETING: f32 = 1.;
+    /// How far away to hear Bram, and the light of his carried lantern.
+    pub const HEAR_BRAM: f32 = 7.;
+    pub const BRAM_LAMP_HEIGHT: f32 = 0.85;
+    pub const BRAM_LAMP_REACH: f32 = 4.;
     pub const FALLING: f32 = 0.16;
     pub const RED: f32 = 0.11;
     pub const LIGHTS: f32 = 0.16;
@@ -3457,6 +3500,26 @@ pub mod garden {
     pub const DRIFTS: u8 = 4;
 }
 
+/// What a tended herb bed takes and when it is ready.
+pub mod village_jobs {
+    pub const SNARE_IRON: u16 = 8;
+    pub const RATTLE_WOOD: u16 = 6;
+    pub const MAP_STONE: u16 = 6;
+    pub const WORK_TICKS: u16 = 360;
+}
+
+pub mod garden_work {
+    /// Loose wood for the mulch.
+    pub const WOOD: u16 = 6;
+    /// Seconds above before and after the bed is tended.
+    pub const EARLY: f32 = 8.;
+    pub const LATE: f32 = 10.;
+    /// Air temperature below which the bed waits for thaw.
+    pub const THAW: f32 = 2.;
+    /// How far south of the trellis the herb is planted, in tiles.
+    pub const PLANTED_AT: f32 = 0.39;
+}
+
 /// How sound goes from tile to tile. See `crate::soundway`.
 pub mod soundway {
     /// Specks a noise sends out, and how often each is thrown back.
@@ -3506,6 +3569,22 @@ pub mod haven {
     pub const AT_THE_DOOR: f32 = 4.;
     /// How far a sound made inside carries, against the same one anywhere else.
     pub const HUSHES: f32 = 0.35;
+}
+
+/// The cellar hoist, and where its handles fit beside the stairs.
+pub mod hoist {
+    /// Loose iron, in grains, for replacement pins.
+    pub const IRON: u16 = 12;
+    /// Grains in a sealed parcel.
+    pub const LOAD: u16 = 12;
+    /// Wood grains used to ready the basket for each trip.
+    pub const FEE: u16 = 4;
+    /// Clear space beside a handle, in tiles.
+    pub const ROOM: f32 = 0.85;
+    /// In tiles from the landing.
+    pub const NEAR: [f32; 4] = [2., 3., 4., 5.];
+    /// How far feet could move towards the handle before taking a grip.
+    pub const REACH_MARGIN: f32 = 1.;
 }
 
 /// The room between two floors (`landing.rs`), in tiles, seconds and grains.
@@ -4557,6 +4636,49 @@ pub mod spate {
     pub const STAYS_WET: u32 = 20;
 }
 
+/// The lake survey starts on the south-west shore, and passes high ground by the cave.
+pub mod east {
+    /// Tiles free around a survey post.
+    pub const CLEAR: f32 = 1.;
+    /// Where the bank is sought, relative to the island in the lake.
+    pub const BANK_WEST: f32 = 10.;
+    pub const BANK_SOUTH: f32 = 6.;
+    /// Closest and furthest useful dry trail distances to the cave mouth.
+    pub const PASS_GAP: u16 = 3;
+    pub const PASS_RANGE: u16 = 30;
+    /// Half opened cracks are left out of the surveyed route.
+    pub const ICE_CRACK: f32 = 0.5;
+    /// Walking distance from the survey post to the first bank and from the far bank to the cave mouth.
+    pub const BANK_TO_POST: u16 = 23;
+    pub const BANK_TO_CAVE: u16 = 22;
+    /// The shortest and longest line the villagers run over a stretch of lake, in tiles.
+    pub const TOW_MIN: u16 = 5;
+    pub const TOW_MAX: u16 = 28;
+    /// A handline crosses a continuous deep stretch, with shallows to land in at either end.
+    pub const TOW_DEEP: u16 = 5;
+    /// Height above the lower anchor, and the reach of a swimmer's hand.
+    pub const TOW_HIGH: f32 = 0.63;
+    pub const TOW_GRAB: f32 = 0.67;
+    /// Added swimming pace along the cord, and how fast a stroke draws the body back toward it.
+    pub const TOW_GAIN: f32 = 1.05;
+    pub const TOW_STEER: f32 = 1.9;
+}
+
+/// The dry side adit of a surveyed foothill cave.
+pub mod east_exit {
+    /// Longest walk between the ends, and how many right-angle turns fit along it.
+    pub const LIMIT: usize = 16;
+    pub const TURNS: u8 = 2;
+    /// Walks below the side of the crag, leaving this much room over somebody's head.
+    pub const HEADROOM: f32 = 1.85;
+    pub const LOW: f32 = -0.75;
+    pub const GRADE: f32 = 0.32;
+    /// Leave space between the inside junction and stair, and between the two cave mouths.
+    pub const STAIR_CLEAR: u16 = 3;
+    pub const MOUTH_CLEAR: i32 = 7;
+    pub const LAND_CLEAR: f32 = 0.7;
+}
+
 /// Ice on falling water (`icefall.rs`): how fast it grows is the lake's.
 pub mod icefall {
     /// Steps between two looks at one tile's width of a fall.
@@ -5094,4 +5216,27 @@ pub mod adrift {
     pub const GIVES_UP: f32 = 5.;
     /// How far it is heard when the stone breaks and everything comes down.
     pub const FALLS_LOUD: f32 = 16.;
+}
+
+/// Timber for the signs at both of Bram's lamps, in loose grains.
+pub mod road {
+    pub const WOOD: u16 = 20;
+    /// Height and radius of the lamplighter's pool of light, in tiles.
+    pub const LIGHT_HEIGHT: f32 = 2.;
+    pub const LIGHT_RADIUS: f32 = 7.;
+    /// A closed shutter screens most of the spill behind the lantern.
+    pub const SCREEN_RADIUS: f32 = 5.5;
+    pub const SCREEN_REACH: f32 = 1.65;
+}
+
+pub mod worksite {
+    /// Tiles either side of the cellar approach.
+    pub const SEARCH: i32 = 12;
+    /// Shortest and longest walks from the stair to a likely cart site, in tiles.
+    pub const NEAR: u16 = 4;
+    pub const FAR: u16 = 18;
+    /// The difference in height from the cart to where a delver stands.
+    pub const LEVEL: f32 = 0.36;
+    /// Room to reach the wheels, in tiles.
+    pub const CLEAR: f32 = 1.65;
 }

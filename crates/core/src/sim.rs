@@ -217,6 +217,7 @@ impl World {
             slab: Default::default(), mapped: false, lore: lore_for(seed), arena: None, boss: None, memory: None, stats: Stats::default(), ended_by: "", fate: Default::default(), deeds: vec![], events: vec![], tread: Default::default(), traces: Default::default(), mire: Default::default(), smoke: Default::default(), haven: Default::default(), landing: Default::default(), ways: Default::default(), home: Default::default(), shown: Default::default(), sky: crate::sky::Sky::new(seed), stars: Default::default(), gathered: Default::default(), snow: Default::default(), lake: Default::default(), leaves: Default::default(), litter: Default::default(), green: Default::default(), flies: Default::default(), sim: Hidden::default(),
             clouds: Default::default(),
             asleep: Default::default(),
+            jobs: Default::default(),
         };
         w.sim.lore_seed = seed;
         w.know(Item::Bomb);
@@ -237,7 +238,7 @@ impl World {
     pub(crate) fn arrives(&mut self, from: u32, depth: u32) {
         self.depth = depth;
         self.each(|w| { w.player.arms.new_floor(); w.player.using = None; });
-        if self.ways.stays && let Some(l) = self.wakes(crate::places::PlaceId::of(depth, self.cycle)) { return self.comes_back(l, from); }
+        if self.keeps_place(depth) && let Some(l) = self.wakes(crate::places::PlaceId::of(depth, self.cycle)) { return self.comes_back(l, from); }
         let mut known = None;
         let floor = if depth == 0 { Floor::land(self.sky.seed) } else if depth > FLOORS { Floor::crown_chamber(self.seed) } else {
             match self.sim.below.0.take() { Some((n, made)) if (n.seed, n.depth, n.cycle) == (self.seed, depth, self.cycle) => made.done(), _ => None }.map_or_else(|| Floor::generate(self.seed, depth, Options::default()), |a| { known = Some(a.known); a.floor })
@@ -255,6 +256,8 @@ impl World {
         let fell = if self.breaks() && depth > 1 && depth <= FLOORS && !self.sim.lab { self.fell_out(&floor) } else { vec![] };
         self.floor = self.cut_ways(floor);
         self.stands_locker();
+        self.stands_hoist();
+        self.stands_village_bell();
         self.floor.place = crate::places::PlaceId::of(depth, self.cycle);
         self.sim.links.bind_floor(&mut self.floor);
         self.landing_dig();
@@ -548,6 +551,7 @@ impl World {
     /// Recomputes where bodies and sound may go when something changes their routes.
     pub(crate) fn rebuild(&mut self) {
         let (f, s) = (&self.floor, &mut self.sim);
+        s.spans_ask |= f.decks.iter().any(|d| d.span == crate::plot_work::SPAN || crate::plot_work::shelter::roof_span(d.span));
         s.dirty = false;
         s.rev += 1;
         let n = f.tiles.len();
@@ -674,6 +678,7 @@ impl World {
         if !self.landing_waits() { self.mobs_step(); self.crumbs_kicked(); self.life_step(); self.mire_step(); }
         self.why_mark("creatures");
         self.ether_step();
+        self.garden_work_step();
         self.why_mark("body heat");
         self.senses_step();
         self.clouds_step();
@@ -707,11 +712,14 @@ impl World {
         if self.starts_move(input, handling, holds) { return; }
         let surface = self.swim_floats(input, handling);
         let swimming = surface.is_some();
+        let in_lake = swimming && self.floor.tile(self.player.x, self.player.y) == Tile::Water
+            && self.deep_water(self.floor.idx(self.player.x, self.player.y));
         let current = if swimming {
             let (x, y) = self.current(self.player.x, self.player.y);
             let scale = SWIM_SPEED * handling * CURRENT_SHARE;
             let share = scale / x.hypotenuse(y).larger(scale);
-            (x * share, y * share)
+            let (tow_x, tow_y) = self.towline_pull(input, handling);
+            (x * share + tow_x, y * share + tow_y)
         } else { (0., 0.) };
         let p = &mut self.player;
         let before = p.act_t;
@@ -764,10 +772,12 @@ impl World {
         (mx, my) = (p.vx * DT, p.vy * DT);
         match input.aim { Some(a) if !p.motion.air_kick => p.face = a, None if p.moving && !busy => p.face = input.my.arctangent2(input.mx), _ => {} }
         if p.act == Act::Hurt && p.act_t < 0.18 && !reels { (mx, my, p.vx, p.vy) = (0., 0., 0., 0.); }
-        // The body's width still meets the bank while its legs are below the water line.
+        // The body's width still meets the bank. In a deep lake tile the floor grid holds
+        // the water's rim height, so the horizontal collision test goes at that height.
         let z = surface.map_or(p.z, |h| {
             let roof = self.floor.roof_over(p.x, p.y, p.z);
-            p.z.larger((h - SWIM_BANK).smaller(roof - p.headroom()))
+            let bank = if in_lake { h + crate::land::SUNK } else { h - SWIM_BANK };
+            p.z.larger(bank.smaller(roof - p.headroom()))
         });
         (p.x, p.y, _) = nav::slide_at(&self.floor, (p.x, p.y, z), mx, my, PLAYER_R, p.headroom(), &self.sim.walk, false);
         let gone = (p.x - p.px).hypotenuse(p.y - p.py);
@@ -801,7 +811,7 @@ impl World {
             let r = if run { noise::SPRINT } else if wet { noise::SPLASH * 0.6 } else { noise::WALK };
             let soft = self.growth_hush(x, y) * self.green_hush(x, y);
             let gear = &self.player.gear;
-            let (loud, plates) = (gear.loud() * self.player.limbs.loud(), (gear.armour() * 100.) as u64);
+            let (loud, plates) = (gear.loud() * self.player.limbs.loud(), gear.clink(self.player.arms.lining));
             if plates > 0 { self.events.push(Event { kind: Ev::Clink, x, y, n: run as u8 as f32, cells: plates, ..Default::default() }); }
             self.noise(x, y, r * hush * loud * soft * step, true);
         }
@@ -943,7 +953,16 @@ impl World {
             self.emit(Ev::Key, x, y, 0.);
         }
         if input.bar { self.bar(); }
-        if input.use_ { if let Some((what, prompt)) = self.target() { if prompt.ok { self.use_target(what); } else { self.emit(Ev::Deny, x, y, 0.); } } }
+        if input.use_ {
+            let had_signs = self.home.road;
+            if let Some((what, prompt)) = self.target() {
+                if prompt.ok { self.use_target(what); } else { self.emit(Ev::Deny, x, y, 0.); }
+            }
+            if self.is_above() && self.home.road {
+                self.stands_hoist();
+                if !had_signs { self.east_lays(); }
+            }
+        }
     }
 
     pub(crate) fn special_stroke(&self) -> bool {
@@ -1363,7 +1382,7 @@ impl World {
         if let Some((d, true, id, p)) = &piece { offer(*d, Target::Piece(*id), p.text.clone(), p.x, p.y, p.ok); }
         if let Some((d, t, p)) = self.aid_offers() { offer(d, t, p.text, p.x, p.y, p.ok); }
         // Whatever a wound can be bound with comes after everything else there is to do here.
-        best.map(|b| (b.1, b.2)).or_else(|| self.treatment().map(|(t, p)| (Target::Wound(t), p))).or_else(|| piece.map(|(_, _, id, p)| (Target::Piece(id), p))).or_else(|| self.offers_scoop()).or_else(|| self.offers_snow().map(|p| (Target::Snow, p)))
+        best.map(|b| (b.1, b.2)).or_else(|| self.treatment().map(|(t, p)| (Target::Wound(t), p))).or_else(|| piece.map(|(_, _, id, p)| (Target::Piece(id), p))).or_else(|| self.west_offer()).or_else(|| self.offers_scoop()).or_else(|| self.offers_snow().map(|p| (Target::Snow, p))).or_else(|| self.plot_offer())
     }
 
     fn describe(&self, t: &Thing) -> Option<(String, bool)> {
@@ -1372,6 +1391,15 @@ impl World {
         let after = |cost: i32| if self.toll > 0 && p.gems - cost < self.toll && p.gems >= self.toll { " (leaves you short for the door)" } else { "" };
         let full = p.items.len() >= p.slots;
         if let Some(says) = self.house_says(t) { return Some((says.into(), false)); }
+        if crate::hoist::is_handle(t) { return self.hoist_line(t); }
+        if crate::east::is_survey_mark(t) { return self.east_line(t); }
+        if crate::festival::is_bell(t) { return self.village_bell_line(t); }
+        if crate::towline::is_anchor(t) {
+            let (text, ok) = self.towline_label(t);
+            return Some((text.into(), ok));
+        }
+        if crate::west::is_windfall(t) { return Some(self.windfall_line(t)); }
+        if crate::west::is_saw(t) { return Some(self.saw_line(t)); }
         Some(match t.kind {
             Gem => ("Take the gem".into(), true),
             Vein if self.sees_veins() => ("Pry the gem out of the rock".into(), true),
@@ -1393,6 +1421,8 @@ impl World {
             Tub if self.dips_hot(t).is_some() => (format!("Dip the blade in the {}", self.dips_hot(t)?.row().name), true),
             Anvil => (self.offers_edge(false).or_else(|| self.little_kept())?, true),
             Bench => self.slab_says()?,
+            Lamppost => self.road_line(t)?,
+            Trellis | Herbs => self.garden_work_line(t)?,
             Brazier => ("Light the brazier".into(), true),
             Font | Forge if self.hearth_line(t).is_some() => return self.hearth_line(t),
             Scuttle => (if t.n > 0 { "Coal, enough for one fire" } else { "The scuttle is empty" }.into(), false),
@@ -1410,6 +1440,7 @@ impl World {
             Coffer => return self.coffer_line(t),
             Nest => if t.n > 0 { (format!("Take back {} stolen gem{}", t.n, if t.n > 1 { "s" } else { "" }), true) } else { return None },
             Rattle => ("Pick up the loose iron".into(), !full),
+            Cart if crate::worksite::is_cart(t) => self.worksite_line(t),
             Wallbow | Sinker | Line | Lever | Spikes | Cleat | Chime | Pipe | Hatch | Cart => (self.machine_line(t)?.into(), true),
             Dart if crate::traps::spare(t) => ("Take the wire out of it".into(), !full),
             Stairs if self.depth == 0 => ("Go down".into(), true),
@@ -1508,8 +1539,14 @@ impl World {
 
     pub(crate) fn use_target(&mut self, what: Target) {
         use ThingKind::*;
-        let i = match what { Target::Door(i) => return self.use_door(i), Target::Suit(id) => return self.put_on(id), Target::Arrow(id) => return self.take_arrow(id), Target::Wound(t) => return self.treat(t), Target::Wall => return self.hangs_it(), Target::Piece(id) => return self.take_up(id), Target::Scoop => return self.scoop(), Target::Snow => return self.snow_pressed(), Target::Seat(k) => return self.aid_gives(k), Target::Folk(id) => return self.folk_asked(id), Target::Thing(i) => i };
+        let i = match what { Target::Door(i) => return self.use_door(i), Target::Suit(id) => return self.put_on(id), Target::Arrow(id) => return self.take_arrow(id), Target::Wound(t) => return self.treat(t), Target::Wall => return self.hangs_it(), Target::Piece(id) => return self.take_up(id), Target::Scoop => return self.scoop(), Target::Bridge(i) => return self.west_build(i), Target::Plot(i) => return self.plot_work(i), Target::Snow => return self.snow_pressed(), Target::Seat(k) => return self.aid_gives(k), Target::Folk(id) => return self.folk_asked(id), Target::Thing(i) => i };
         let t = self.floor.things[i].clone();
+        if crate::west::is_windfall(&t) { return self.fit_timber_saw(i); }
+        if crate::west::is_saw(&t) { return self.use_timber_saw(i); }
+        if crate::hoist::is_handle(&t) { return self.use_hoist(&t); }
+        if crate::east::is_survey_mark(&t) { return self.east_used(&t); }
+        if crate::festival::is_bell(&t) { return self.ring_village_bell(&t); }
+        if crate::towline::is_anchor(&t) { return self.read_towline(&t); }
         let (x, y) = (t.x, t.y);
         match t.kind {
             Sluice => self.wheel_used(i),
@@ -1554,6 +1591,8 @@ impl World {
             Brazier if t.on && self.offers_edge(true).is_some() => self.bind_edge(),
             Tub => { self.bathes_in(i); }
             Bench => self.slab_takes(),
+            Lamppost => self.mark_road(i),
+            Trellis | Herbs => self.use_garden_work(i),
             Brazier if t.on && self.offers_coals().is_some() => self.hold_in_coals(),
             Forge if self.moulds().is_some_and(|m| m.3) => self.mould(),
             Forge if self.bindable().is_none() && self.offers_coals().is_some() => self.hold_in_coals(),
@@ -1561,6 +1600,7 @@ impl World {
             Brazier | Forge | Cauldron if is_hearth(&t) && !is_kept_fire(&t) && !(t.kind == Forge && self.offers_edge(false).is_some()) => { self.floor.things[i].state = TENDED; self.emit(Ev::LampUp, x, y, 1.); }
             Font | Forge if self.hearth_lit(i) => {}
             Forge | Anvil => self.bind_edge(),
+            Cart if crate::worksite::is_cart(&t) => self.worksite_salvage(i),
             Wallbow | Sinker | Line | Lever | Spikes | Cleat | Chime | Pipe | Hatch | Cart => self.machine_used(i),
             Dart => if self.unwire(i) { self.give(Item::Snare); self.say("The wire that drew it, and the spring. It will make a snare."); }
             Brazier => {
@@ -2129,7 +2169,7 @@ impl World {
                 ThingKind::Sac => { let Some(r) = crate::shine::sac_light(self.prop(t.id)) else { continue }; (0.6, r, LightKind::Sac) }
                 ThingKind::Torch => (1.5, 5.2, LightKind::Torch),
                 ThingKind::Stairs if t.n >= crate::ways::UP => (1.7, 6., LightKind::Day),
-                ThingKind::Lamppost if t.on => (2.0, 7., LightKind::Glass),
+                ThingKind::Lamppost => { if let Some(l) = self.road_light(t) { out.push(l); } continue; }
                 ThingKind::Hook if t.on && t.v == 1 => (1.7, 3.2, LightKind::Glass),
                 ThingKind::Lamp if t.on => (2.2, 5.2, LightKind::Torch),
                 ThingKind::Shopkeeper => (1.4, 6., LightKind::Shop),
@@ -2141,7 +2181,7 @@ impl World {
                 _ => continue,
             };
             // Torches hang on a wall face; their light starts just in front of it.
-            let off = if matches!(t.kind, ThingKind::Torch | ThingKind::Stairs | ThingKind::Glim) { let o = t.out(); (o.0 * 0.25, o.1 * 0.25) } else if t.kind == ThingKind::Lamppost { (t.face.cosine() * 0.42, t.face.sine() * 0.42) } else { (0., 0.) };
+            let off = if matches!(t.kind, ThingKind::Torch | ThingKind::Stairs | ThingKind::Glim) { let o = t.out(); (o.0 * 0.25, o.1 * 0.25) } else { (0., 0.) };
             out.push(Light { x: t.x + off.0, y: t.y + off.1, h, radius, kind });
         }
         // The nearest few flames speak for the rest.
@@ -2150,7 +2190,7 @@ impl World {
         out.extend(fires.iter().take(6).map(|(_, f)| Light { x: f.x as f32 + 0.5, y: f.y as f32 + 0.5, h: 0.8, radius: 2. + 4. * f.heat, kind: LightKind::Fire }));
         for m in &self.mobs {
             if m.gone || m.mode == Mode::Dead || !near(m.x, m.y) { continue; }
-            let Some((h, radius, kind)) = crate::shine::own_light(m) else { continue };
+            let Some((h, radius, kind)) = self.procession_light(m).or_else(|| crate::shine::own_light(m)) else { continue };
             out.push(Light { x: m.x, y: m.y, h, radius, kind });
         }
         self.growth_lights(&mut out);
@@ -2176,7 +2216,10 @@ pub(crate) enum Target { Thing(usize), Door(usize), /// By id, in `lost`.
     Scoop, /// Presses a ball out of the snow that is looked at.
     Snow, /// One of the party, who lies there.
     Seat(usize), /// Hangs on it what is in the hand.
-    Wall }
+    Wall, /// The old boards at an empty bridge seat.
+    Bridge(usize),
+    Plot(usize),
+}
 #[derive(Clone, Copy)]
 enum Service { Name(Item), Lift(Item), Mend(&'static str),
     Powder(crate::passage::Powder) }

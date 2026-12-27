@@ -107,7 +107,7 @@ impl World {
         if p.weapons.len() > 1 {
             rows.extend(p.weapons.iter().copied().map(|w| (Locker::Arm(w), p.loot.get(w).map_or_else(|| p.gear.info(w).name.into(), |m| m.name(w)))));
         }
-        if p.gear.plates.is_some() { rows.push((Locker::Plates, format!("{} armour", p.gear.armour_weight().name()))); }
+        if p.gear.plates.is_some() { rows.push((Locker::Plates, p.gear.armour_name().map_or_else(|| format!("{} armour", p.gear.armour_weight().name()), str::to_owned))); }
         if p.gear.shield.is_some() { rows.push((Locker::Shield, "Shield".into())); }
         rows
     }
@@ -120,7 +120,9 @@ impl World {
                 Parcel::Find(w,m) => m.name(w),
                 Parcel::Arm(w, wear, _) => wear.made.map_or_else(|| w.info().name.into(), |m| m.name(w)),
                 Parcel::Loose(p, _) => p.is.name.into(),
-                Parcel::Plates(_, _) => "Suit of plates".into(),
+                Parcel::Plates(cut, (_, b)) => b.finish.name().unwrap_or(if cut == crate::arsenal::outfit::QUIET_WATCH {
+                    crate::arsenal::outfit::QUIET_NAME
+                } else { "Suit of plates" }).into(),
                 Parcel::Shield(_) => "Shield".into(),
             };
             Some((Locker::Take(*id), name))

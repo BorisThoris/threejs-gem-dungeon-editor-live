@@ -274,6 +274,143 @@ fn old_saves_and_strange_ones_load() {
     assert!(w.checkpoint().starts_with(run.trim()), "{}\n{run}", w.checkpoint());
     let old = Records::from_text(include_str!("saves/records-before-above.txt"));
     assert_eq!((old.runs, old.escapes, old.open), (12, 3, 0));
+    let purse = World::resume(include_str!("saves/run-of-the-build-before.txt")).expect("old solo run with salvage loads");
+    assert_eq!(purse.player.craft.store.of(Stuff::Iron), 40);
+    assert_eq!(purse.player.craft.store.of(Stuff::Bone), 10);
+    assert!(!purse.checkpoint().contains(" jobs="));
+    assert!(!purse.bench_choices().iter().any(|r| r.1 == "Specialist work"));
+}
+
+#[test]
+fn specialists_keep_paid_work_and_hand_out_one_item_per_order() {
+    use gem_core::sky::Weather;
+    use gem_core::tuning::village_jobs::{MAP_STONE, RATTLE_WOOD, SNARE_IRON, WORK_TICKS};
+    use gem_core::village_jobs::{COLLECT, LAST, RESERVE};
+
+    let fair = Weather { hour: 10.5, warm: 14., ..Default::default() };
+    let mut w = World::above_as(7, Delver::ALL[0], 7, Home { road: true, ..Default::default() }, Default::default());
+    w.sky.fix(Some(fair));
+    let at_station = |w: &mut World, kind| {
+        before(w, kind);
+        w.lab_stand(w.player.x, w.player.y);
+    };
+    let command = |w: &mut World, id| { w.step(&Input { aim: Some(w.player.face), bench: id, ..Default::default() }); };
+    let note = |w: &World, id| w.bench_choices().into_iter().find(|r| r.0 == id).map(|r| (r.3, r.4)).unwrap();
+    let item_count = |w: &World, item| w.player.items.iter().filter(|&&s| s == item).count();
+    let words = |s: &str| s.split_whitespace().find_map(|s| s.strip_prefix("jobs_now="))
+        .or_else(|| s.split_whitespace().find_map(|s| s.strip_prefix("jobs="))).unwrap().to_string();
+    let ready = |w: &World, id| w.bench_choices().into_iter().any(|r| r.0 == id && r.2.starts_with("Collect"));
+    let orders = [
+        (MobKind::Smith, Stuff::Iron, SNARE_IRON, Item::Snare),
+        (MobKind::Lamplighter, Stuff::Wood, RATTLE_WOOD, Item::Rattle),
+        (MobKind::Watcher, Stuff::Stone, MAP_STONE, Item::Mapping),
+    ];
+    let starts = orders.map(|(_, _, _, item)| item_count(&w, item));
+    w.lab_store(Stuff::Iron, SNARE_IRON - 1);
+    command(&mut w, RESERVE);
+    assert_eq!(w.player.craft.store.of(Stuff::Iron), SNARE_IRON - 1);
+    assert!(note(&w, RESERVE).0.contains("yard anvil"));
+    at_station(&mut w, MobKind::Smith);
+    command(&mut w, RESERVE);
+    assert!(w.notice.contains("Bring 1 more iron"), "{}", w.notice);
+    w.lab_store(Stuff::Iron, SNARE_IRON + 1);
+    w.lab_store(Stuff::Wood, RATTLE_WOOD);
+    w.lab_store(Stuff::Stone, MAP_STONE);
+    for (i, (kind, stuff, takes, item)) in orders.into_iter().enumerate() {
+        let (reserve, collect) = (RESERVE + i as u8, COLLECT + i as u8);
+        at_station(&mut w, kind);
+        let before = w.player.craft.store.of(stuff);
+        assert!(note(&w, reserve).1, "{kind:?}: {:?}", note(&w, reserve));
+        command(&mut w, reserve);
+        command(&mut w, reserve);
+        command(&mut w, collect);
+        assert_eq!(w.player.craft.store.of(stuff), before - takes, "{kind:?}");
+        assert_eq!(item_count(&w, item), starts[i]);
+    }
+
+    let (x, y) = w.floor.start;
+    w.lab_stand(x, y);
+    idle(&mut w, 75);
+    w.finish_ahead();
+    let floor = w.checkpoint_now();
+    let exact = w.save_exact();
+    let live = words(&exact);
+    assert!(exact.contains(" jobs_now=") && words(&floor) != live, "the workers actually used some of their shift");
+    let mut w = World::resume(&exact).expect("the exact timer and receipt are checksummed together");
+    assert_eq!(words(&w.save_exact()), live);
+    let short = World::resume(&floor).expect("a short save keeps the debit");
+    assert_eq!(words(&short.checkpoint_now()), words(&floor));
+    assert_eq!(short.player.craft.store.of(Stuff::Iron), SNARE_IRON);
+    assert_eq!(short.player.craft.store.of(Stuff::Wood), 0);
+    assert_eq!(short.player.craft.store.of(Stuff::Stone), 0);
+    assert!(World::resume(&format!("{floor} jobs=smith:1:0")).is_none(), "duplicate receipts cannot be collected");
+    let mut hosted = World::shared_yard(7, Delver::ALL[0]);
+    hosted.set_road(true);
+    for seats in 1..=if gem_core::party::SEVERAL { 2 } else { 1 } {
+        if seats == 2 { assert!(hosted.joins(Delver::ALL[1]).is_some()); }
+        hosted.lab_store(Stuff::Iron, SNARE_IRON);
+        at_station(&mut hosted, MobKind::Smith);
+        let kept = hosted.player.craft.store.of(Stuff::Iron);
+        command(&mut hosted, RESERVE);
+        assert_eq!(hosted.player.craft.store.of(Stuff::Iron), kept);
+        assert!(!hosted.bench_choices().iter().any(|r| r.1 == "Specialist work"));
+        assert!(!hosted.save_exact().contains(" jobs="));
+        hosted.finish_ahead();
+    }
+
+    w.sky.fix(Some(Weather { hour: 2., ..fair }));
+    assert!(note(&w, COLLECT).0.contains("off shift"));
+    idle(&mut w, 2);
+    w.finish_ahead();
+    assert_eq!(words(&w.save_exact()), live, "an off-shift worker does not spend the paid time");
+    w.sky.fix(Some(fair));
+    w.lab_under();
+    w.phase = Phase::Play;
+    idle(&mut w, 8);
+    w.finish_ahead();
+    let mut w = World::resume(&w.save_exact()).expect("orders travel with the run, and the funded yard sleeps");
+    w.lab_up();
+    w.phase = Phase::Play;
+    assert_eq!(words(&w.save_exact()), live, "the yard has done no work while sleeping");
+    w.sky.fix(Some(fair));
+    w.lab_stand(x, y);
+    for _ in 0..WORK_TICKS / 15 {
+        if ready(&w, LAST) && ready(&w, LAST - 1) && ready(&w, LAST - 2) { break; }
+        idle(&mut w, 30);
+    }
+    for (i, (kind, _, _, item)) in orders.into_iter().enumerate() {
+        let id = COLLECT + i as u8;
+        w.lab_stand(x, y);
+        command(&mut w, id);
+        assert_eq!(item_count(&w, item), starts[i], "{kind:?} will not send an item to the gate");
+        at_station(&mut w, kind);
+        let count = w.player.items.len();
+        w.player.items.resize(w.player.slots, Item::Bomb);
+        command(&mut w, id);
+        assert!(w.notice.contains("Make room in your satchel"), "{kind:?}: {}", w.notice);
+        w.player.items.truncate(count);
+        assert!(note(&w, id).1, "{kind:?}: {:?}", note(&w, id));
+        command(&mut w, id);
+        command(&mut w, id);
+        assert_eq!(item_count(&w, item), starts[i] + 1, "{kind:?} delivers one item");
+    }
+    w.finish_ahead();
+    for saved in [w.checkpoint_now(), w.save_exact()] {
+        let mut back = World::resume(&saved).expect("the issued items and receipts are kept together");
+        command(&mut back, COLLECT);
+        command(&mut back, COLLECT + 1);
+        command(&mut back, LAST);
+        for (i, (_, _, _, item)) in orders.into_iter().enumerate() {
+            assert_eq!(item_count(&back, item), starts[i] + 1);
+        }
+        back.finish_ahead();
+    }
+    at_station(&mut w, MobKind::Smith);
+    command(&mut w, RESERVE);
+    assert_eq!(w.player.craft.store.of(Stuff::Iron), 0, "a later order costs more carried stock");
+    assert_eq!(item_count(&w, Item::Snare), starts[0] + 1);
+    w.audit().unwrap();
+    w.finish_ahead();
 }
 
 /// The house stands up as more is known, can be gone into at every stage, and nothing in it is worth anything below.
@@ -533,5 +670,379 @@ fn they_say_more_to_whoever_has_been_down_oftener() {
             for _ in 0..12 { before(&mut w, p.kind); said.insert(ask(&mut w)); w.time += 7.; }
             for l in p.later { assert_eq!(said.contains(l.1), dives >= l.0, "{} after {dives}: {said:?}", p.name); }
         }
+    }
+}
+
+#[test]
+fn the_road_signs_stay_up_but_the_wood_is_gone() {
+    let mut w = above();
+    w.lab_store(Stuff::Wood, 36);
+    w.lab_checkpoint();
+    let before = w.checkpoint().to_owned();
+    let old = w.save_exact();
+    let gems = w.player.gems;
+    w.player.gems += 2;
+    w.player.craft.store = Default::default();
+    w.set_road(true);
+    let paid = w.checkpoint().to_owned();
+    w.set_road(true);
+    assert_eq!(w.checkpoint(), paid);
+    for text in [paid, w.checkpoint_now(), w.save_exact()] {
+        let saved = World::resume_as(&text, Home::default(), Default::default()).unwrap();
+        assert!(saved.home.road);
+        assert_eq!(saved.player.craft.store.of(Stuff::Wood), 0);
+        assert_eq!(saved.player.gems, if text.starts_with("gem1 ") { gems } else { gems + 2 });
+    }
+    let newer = World::resume_as(&old, w.home.clone(), Default::default()).unwrap();
+    assert!(World::save_unpack(&newer.save_pack()).0.unwrap().home.road);
+    w.set_road(false);
+    assert!(!w.home.road);
+    assert_eq!(w.checkpoint(), before);
+}
+
+#[test]
+fn the_road_is_remembered_on_either_machine_and_on_tape() {
+    let old = Home::from_text("above1");
+    assert_eq!(old.to_text(), "above1");
+    assert!(!Home::from_text("above1 road=bad").road);
+    let paid = Home { road: true, ..Default::default() };
+    assert_eq!(Home::from_text(&paid.to_text()), paid);
+    assert!(merge::home(&old, &paid).road && merge::home(&paid, &old).road);
+    let start = tape::Start::Above { seed: 7, delver: Delver::ALL[0], open: 0 };
+    let w = start.world_as(paid, Default::default()).unwrap();
+    let rec = tape::Recorder::new(start, &w).unwrap();
+    let tape = tape::Tape::from_text(&rec.tape().to_text()).unwrap();
+    let (again, player) = tape::Player::new(&tape).unwrap();
+    assert!(again.home.road && player.parted().is_none());
+}
+
+#[test]
+fn only_the_one_who_paid_for_the_road_loses_wood() {
+    let mut w = above();
+    assert_eq!(w.joins(Delver::ALL[1]), Some(1));
+    w.lab_store(Stuff::Wood, 42);
+    w.by(1, |w| w.lab_store(Stuff::Wood, 36));
+    w.lab_checkpoint();
+    let first = w.player.craft.store.of(Stuff::Wood);
+    w.by(1, |w| { w.player.craft.store = Default::default(); w.set_road(true); });
+    let r = World::resume(w.checkpoint()).unwrap();
+    assert!(r.home.road);
+    assert_eq!((r.seat(0).craft.store.of(Stuff::Wood), r.seat(1).craft.store.of(Stuff::Wood)), (first, 0));
+    let mut again = World::party_unpack(&w.party_pack()).unwrap();
+    assert!(again.home.road);
+    again.phase = Phase::Lost;
+    again.party_anew(8);
+    assert!(again.home.road);
+}
+
+#[test]
+fn orra_fits_one_quiet_watch_coat_with_salvaged_iron() {
+    use gem_core::locker::Locker;
+    use gem_core::tuning::gear::WATCH_IRON;
+    let mut w = above();
+    let (x, y) = w.floor.fitting_stand();
+    w.lab_stand(x + 1.6, y);
+    w.step(&Input { bench: 25, ..Default::default() });
+    assert!(w.player.gear.plates.is_some(), "Marek offers the Bearer's Watch coat");
+    let (mass, noise, coverage, gems) = (w.player.gear.plate_mass(), w.player.gear.loud(), w.player.gear.armour(), w.player.gems);
+    before(&mut w, MobKind::Smith);
+    assert!(ask(&mut w).contains("Orra"), "{}", w.notice);
+    w.lab_store(Stuff::Iron, WATCH_IRON - 1);
+    idle(&mut w, 2);
+    let price = format!("{}/{WATCH_IRON} iron", WATCH_IRON - 1);
+    assert!(w.prompt.as_ref().is_some_and(|p| p.text.contains(&price)), "{:?}", w.prompt);
+    assert!(ask(&mut w).contains(&format!("{WATCH_IRON} iron")), "{}", w.notice);
+    assert_eq!(w.player.craft.store.of(Stuff::Iron), WATCH_IRON - 1);
+    assert_eq!(w.player.gear.armour_name(), None);
+    w.lab_store(Stuff::Iron, 1 + WATCH_IRON);
+    assert!(ask(&mut w).contains("Quiet Watch coat"), "{}", w.notice);
+    let after = |w: &World| {
+        assert_eq!(w.player.gear.armour_name(), Some("Quiet Watch coat"));
+        assert_eq!(w.player.gear.armour(), coverage);
+        assert!(w.player.gear.plate_mass() < mass && w.player.gear.loud() < noise,
+            "quiet cut weighs {} kg of {mass} kg and carries {} of {noise}", w.player.gear.plate_mass(), w.player.gear.loud());
+        w.audit().unwrap();
+    };
+    after(&w);
+    assert_eq!(w.player.gems, gems);
+    ask(&mut w);
+    assert_eq!(w.player.craft.store.of(Stuff::Iron), WATCH_IRON, "Orra charges only once");
+    w.finish_ahead();
+    for save in [w.checkpoint_now(), w.save_exact()] {
+        let back = World::resume(&save).expect("the fit and its payment are in the same save");
+        after(&back);
+        assert_eq!(back.player.craft.store.of(Stuff::Iron), WATCH_IRON);
+    }
+
+    let mut passage = w.clone();
+    passage.lab_under();
+    assert_eq!(passage.depth, 1);
+    after(&passage);
+    passage.lab_up();
+    assert_eq!(passage.depth, 0);
+    after(&passage);
+    passage.finish_ahead();
+
+    w.phase = Phase::Won;
+    w.return_to_locker();
+    w.phase = Phase::Play;
+    assert!(w.use_locker(Locker::Plates));
+    assert!(w.player.gear.plates.is_none());
+    let (seal, name) = w.locker_contents().into_iter().next().unwrap();
+    assert_eq!(name, "Quiet Watch coat");
+    let mut back = World::resume(&w.save_exact()).unwrap();
+    assert!(back.player.gear.plates.is_none());
+    w.finish_ahead();
+    let mut down = back.clone();
+    down.lab_under();
+    assert_eq!(down.depth, 1);
+    assert!(down.player.gear.plates.is_none(), "the Bearer's coat is still sealed");
+    assert_eq!(down.locker_contents().len(), 1);
+    down.finish_ahead();
+    assert!(back.use_locker(seal));
+    assert!(back.locker_contents().is_empty() && !back.use_locker(seal));
+    after(&back);
+    back.finish_ahead();
+}
+
+// A new delver can gather the actual project payments on one visit, and the same cart cannot pay twice.
+#[test]
+fn the_road_cart_funds_either_village_project_but_not_both() {
+    use gem_core::map::ThingKind;
+    use gem_core::tuning::{gear::WATCH_IRON, hoist::IRON, road::WOOD};
+
+    let mut w = World::above_with(7, Delver::ALL[0], 2);
+    let at = (59.5, 56.5);
+    w.lab_stand(at.0, at.1 - 1.1);
+    for k in 0..420 {
+        if w.player.craft.store.of(Stuff::Wood) >= WOOD { break; }
+        w.step(&Input { aim: Some(std::f32::consts::FRAC_PI_2), pitch: -0.5, attack: k < 240 && k % 60 == 0, ..Default::default() });
+    }
+    assert!(w.player.craft.store.of(Stuff::Wood) >= WOOD);
+    let look = |w: &mut World, from: (f32, f32), to: (f32, f32)| {
+        w.lab_stand(from.0, from.1);
+        w.player.face = (to.1 - from.1).atan2(to.0 - from.0);
+    };
+    let post = w.floor.things.iter().find(|t| t.kind == ThingKind::Lamppost).unwrap();
+    let (to, (dx, dy)) = ((post.x, post.y), post.out());
+    look(&mut w, (to.0 + dx, to.1 + dy), to);
+    ask(&mut w);
+    assert!(w.home.road);
+
+    let (x, y) = w.worksite_at().expect("a cart on the cellar road");
+    look(&mut w, (x, y + 1.), (x, y));
+    let kits = w.player.kits;
+    ask(&mut w);
+    assert_eq!(w.player.kits, kits - 1);
+    assert!(ask(&mut w).contains("iron is loose"));
+    for _ in 0..180 {
+        if w.player.craft.store.of(Stuff::Iron) == 22 { break; }
+        idle(&mut w, 1);
+    }
+    w.finish_ahead();
+    let iron = |w: &World| w.player.craft.store.of(Stuff::Iron);
+    let haul = iron(&w);
+    assert!(haul >= WATCH_IRON.max(IRON) && haul < WATCH_IRON + IRON, "first haul gave {haul} iron");
+    let whole = w.save_exact();
+
+    let to_hoist = |w: &mut World| {
+        let handle = w.floor.things.iter().find(|t| gem_core::hoist::is_handle(t) && !t.gone).unwrap();
+        let (to, (dx, dy)) = ((handle.x, handle.y), handle.out());
+        look(w, (to.0 + dx * 0.9, to.1 + dy * 0.9), to);
+    };
+    to_hoist(&mut w);
+    ask(&mut w);
+    assert!(w.home.hoist.ready());
+    assert_eq!(iron(&w), haul - IRON);
+    w.finish_ahead();
+
+    let mut w = World::resume(&whole).unwrap();
+    let (x, y) = w.floor.fitting_stand();
+    w.lab_stand(x + 1.6, y);
+    w.step(&Input { bench: 25, ..Default::default() });
+    before(&mut w, MobKind::Smith);
+    assert!(ask(&mut w).contains("Orra"));
+    assert!(ask(&mut w).contains("Quiet Watch coat"));
+    assert!(w.player.gear.armour_name().is_some());
+    assert_eq!(iron(&w), haul - WATCH_IRON);
+    to_hoist(&mut w);
+    ask(&mut w);
+    assert!(!w.home.hoist.ready() && iron(&w) == haul - WATCH_IRON);
+    w.finish_ahead();
+}
+
+#[test]
+fn the_road_journal_keeps_real_returns_between_visits() {
+    let mut record = Records::from_text("rec1");
+    assert_eq!(record.road_returns, 0);
+    let home = Home { road: true, ..Default::default() };
+    let mut w = World::above_as(7, Delver::ALL[0], 7, home.clone(), Default::default());
+    assert!(matches!(w.road_builder(), road_orders::Builder::OldCart));
+    assert!(matches!(w.road_heist(), road_orders::Heist::NeedHoist));
+    assert!(!record.note_road_return(0, &w));
+    w.lab_under_by(1);
+    let from = w.depth;
+    assert!(!record.note_road_return(0, &w));
+    w.lab_up();
+    assert!(record.note_road_return(from, &w));
+    assert!(record.came_back_by(1) && !record.came_back_by(2));
+    assert!(!record.note_road_return(from, &w));
+    w.finish_ahead();
+    let record = Records::from_text(&record.to_text());
+
+    let mut w = World::above_as(8, Delver::ALL[1], 7, home, Default::default());
+    let mut other = Records::default();
+    w.lab_under_by(2);
+    let from = w.depth;
+    w.lab_up();
+    assert!(other.note_road_return(from, &w));
+    let joined = merge::records(&Records::default(), &record, &other);
+    assert!(!joined.came_back_by(0) && joined.came_back_by(1) && joined.came_back_by(2));
+    w.finish_ahead();
+}
+
+#[test]
+fn the_funded_yard_stays_through_fresh_dungeon_visits() {
+    let home = Home { road: true, ..Default::default() };
+    let mut w = World::above_as(7, Delver::ALL[0], 7, home, Default::default());
+    let cart = w.worksite_at().expect("the funded road has a salvage cart");
+    let i = w.floor.things.iter().find(|t| (t.x, t.y) == cart).unwrap().id;
+    w.lab_break(i);
+    assert!(w.floor.things[i].gone);
+
+    w.lab_under();
+    let first = w.floor.seed;
+    assert!(!w.ways.stays);
+    w.finish_ahead();
+    let mut w = World::resume(&w.save_exact()).unwrap();
+    w.lab_up();
+    assert!(w.floor.things[i].gone, "the same cart is still dismantled");
+    w.lab_under();
+    assert_ne!(w.floor.seed, first, "another descent draws another dungeon");
+    w.lab_up();
+    assert!(w.floor.things[i].gone, "there is no new cart to farm");
+    w.finish_ahead();
+}
+
+#[test]
+fn orra_takes_real_oil_once_for_the_existing_fitted_coat() {
+    use gem_core::locker::Locker;
+    use gem_core::tuning::gear::{WATCH_BATH_OIL, WATCH_IRON};
+    let mut w = World::above_as(7, Delver::ALL[0], 7, Home { road: true, ..Default::default() }, Default::default());
+    let (x, y) = w.floor.fitting_stand();
+    w.lab_stand(x + 1.6, y);
+    w.step(&Input { bench: 25, ..Default::default() });
+    assert!(w.player.gear.plates.is_some(), "Marek offers the Bearer's Watch coat");
+    before(&mut w, MobKind::Smith);
+    ask(&mut w);
+    let oil = w.player.oil;
+    ask(&mut w);
+    assert_eq!(w.player.oil, oil, "Orra will not temper a field coat");
+    w.lab_store(Stuff::Iron, WATCH_IRON);
+    assert!(ask(&mut w).contains("fits the Quiet Watch"), "{}", w.notice);
+    w.player.oil = WATCH_BATH_OIL - 1.;
+    ask(&mut w);
+    assert_eq!(w.player.oil, WATCH_BATH_OIL - 1.);
+    assert_eq!(w.player.gear.armour_name(), Some("Quiet Watch coat"));
+    w.player.oil = WATCH_BATH_OIL * 2.;
+    w.player.gear.fuel = Stuff::Tallow;
+    ask(&mut w);
+    assert_eq!(w.player.oil, WATCH_BATH_OIL * 2., "the bath takes lamp oil");
+    w.player.gear.fuel = Stuff::Oil;
+    let (mass, noise, coverage, gems) = (w.player.gear.plate_mass(), w.player.gear.loud(), w.player.gear.armour(), w.player.gems);
+    assert!(ask(&mut w).contains("oil-tempers the iron"), "{}", w.notice);
+    let label = Some("Oil-tempered Quiet Watch");
+    assert_eq!(w.player.gear.armour_name(), label);
+    assert_eq!((w.player.gear.plate_mass(), w.player.gear.loud(), w.player.gear.armour(), w.player.gems), (mass, noise, coverage, gems));
+    assert_eq!(w.player.oil, WATCH_BATH_OIL);
+    ask(&mut w);
+    assert_eq!(w.player.oil, WATCH_BATH_OIL, "the same plates cannot be treated twice");
+
+    w.finish_ahead();
+    for save in [w.checkpoint_now(), w.save_exact()] {
+        let back = World::resume(&save).expect("the bath and oil are in the same record");
+        assert_eq!(back.player.gear.armour_name(), label);
+        assert_eq!((back.player.gear.plate_mass(), back.player.gear.loud(), back.player.gear.armour(), back.player.oil), (mass, noise, coverage, WATCH_BATH_OIL));
+    }
+    w.phase = Phase::Won;
+    w.return_to_locker();
+    w.phase = Phase::Play;
+    assert!(w.use_locker(Locker::Plates));
+    let (seal, name) = w.locker_contents().into_iter().next().unwrap();
+    assert_eq!(Some(name.as_str()), label);
+    assert!(w.player.gear.plates.is_none());
+    let mut back = World::resume(&w.save_exact()).unwrap();
+    assert!(back.use_locker(seal) && !back.use_locker(seal));
+    assert_eq!(back.player.gear.armour_name(), label);
+    assert_eq!((back.player.gear.plate_mass(), back.player.gear.loud(), back.player.gear.armour()), (mass, noise, coverage));
+    back.audit().unwrap();
+    back.finish_ahead();
+}
+
+#[test]
+fn orra_treats_the_other_fits_and_signs_the_same_coat() {
+    use gem_core::locker::Locker;
+    use gem_core::tuning::gear::{COAT_SIGNING, KILN_TILES, MIRROR_SPARES, QUILT_TOGGLES, REED_SPLINTS};
+    for (row, stuff, takes, worked, signed) in [
+        (60, Stuff::Wood, QUILT_TOGGLES, "Buttoned Quilted jack", "Signed Quilted jack"),
+        (62, Stuff::Bone, REED_SPLINTS, "Lashed Reed mantle", "Signed Reed mantle"),
+        (63, Stuff::Stone, KILN_TILES, "Seated Kiln apron", "Signed Kiln apron"),
+        (64, Stuff::Lightstone, MIRROR_SPARES, "Water-tempered Mirror harness", "Signed Mirror harness"),
+    ] {
+        let mut w = World::above_as(7, Delver::ALL[0], 7, Home { road: true, ..Default::default() }, Default::default());
+        w.lab_store(stuff, takes - 1);
+        let anvil = w.floor.things.iter().find(|t| t.kind == ThingKind::Anvil).unwrap();
+        let (x, y) = (anvil.x, anvil.y);
+        assert!((0..8).any(|i| {
+            let a = i as f32 * std::f32::consts::FRAC_PI_4;
+            let (px, py) = (x + a.cos() * 1.15, y + a.sin() * 1.15);
+            let k = w.floor.idx(px, py);
+            if !w.floor.tiles[k].open() || w.floor.flags[k] & SOLID != 0 { return false; }
+            w.lab_stand(px, py);
+            w.player.face = (y - py).atan2(x - px);
+            w.bench().is_some()
+        }), "there is a place to use the yard anvil");
+        w.player.gems = 2 + COAT_SIGNING - 1;
+        w.step(&Input { aim: Some(w.player.face), bench: row, ..Default::default() });
+        assert!(w.player.gear.plates.is_some(), "the {worked} starts as a coat bought at the anvil");
+        let (mass, coverage) = (w.player.gear.plate_mass(), w.player.gear.armour());
+        assert_eq!(w.player.gems, COAT_SIGNING - 1);
+        before(&mut w, MobKind::Smith);
+        ask(&mut w);
+        ask(&mut w);
+        assert_eq!(w.player.craft.store.of(stuff), takes - 1);
+        assert_eq!(w.player.gear.armour_name(), None);
+        w.lab_store(stuff, 2);
+        assert!(ask(&mut w).contains(worked), "{}", w.notice);
+        assert_eq!(w.player.craft.store.of(stuff), 1);
+        assert_eq!(w.player.gear.armour_name(), Some(worked));
+        ask(&mut w);
+        assert_eq!(w.player.gear.armour_name(), Some(worked));
+        assert_eq!(w.player.gems, COAT_SIGNING - 1);
+        w.player.gems += 1;
+        assert!(ask(&mut w).contains(signed), "{}", w.notice);
+        ask(&mut w);
+        assert_eq!(w.player.gems, 0);
+        assert_eq!(w.player.craft.store.of(stuff), 1);
+        assert_eq!((w.player.gear.plate_mass(), w.player.gear.armour()), (mass, coverage));
+
+        w.finish_ahead();
+        for save in [w.checkpoint_now(), w.save_exact()] {
+            let back = World::resume(&save).expect("the seal and its payment are in the same record");
+            assert_eq!(back.player.gear.armour_name(), Some(signed));
+            assert_eq!((back.player.gear.plate_mass(), back.player.gear.armour(), back.player.gems), (mass, coverage, 0));
+            assert_eq!(back.player.craft.store.of(stuff), 1);
+        }
+        w.phase = Phase::Won;
+        w.return_to_locker();
+        w.phase = Phase::Play;
+        assert!(w.use_locker(Locker::Plates));
+        let (seal, name) = w.locker_contents().into_iter().next().unwrap();
+        assert_eq!(name, signed);
+        let mut back = World::resume(&w.save_exact()).unwrap();
+        assert!(back.use_locker(seal) && !back.use_locker(seal));
+        assert_eq!(back.player.gear.armour_name(), Some(signed));
+        back.audit().unwrap();
+        back.finish_ahead();
     }
 }

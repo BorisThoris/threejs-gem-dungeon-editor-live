@@ -270,6 +270,8 @@ pub struct World {
     pub streams: crate::stream::Streams,
     /// What those above remember.
     pub home: crate::home::Home,
+    /// What has been paid to the specialists on this run.
+    pub(crate) jobs: crate::village_jobs::Jobs,
     /// What there is to show for it, up there. The shell says so: it follows from the records.
     pub shown: crate::house::Shown,
     pub(crate) sim: crate::sim::Hidden,
@@ -279,7 +281,7 @@ pack!(World {
     seed, cycle, delver, floor, depth, phase, phase_t, time, dwell, grains, fires, pair, pools, caldera, icehouse, flesh, drift, lost, lying, bowled, stores, met, codex, home, shown,
     growth, hems, secrets, tread, traces, mire, smoke, ways, fallen, roots, life, hoard, wonder, odds, fate, sky, clouds, stars, gathered, green, snow, lake, leaves, litter, haven, landing, slab, flies, streams,
     player, mobs, lights, alarm, heat, warden_says, toll, prompt, notice, notice_at, mapped, lore, arena, boss, memory, stats, ended_by, deeds, sim,
-} on floor { building, props } anew { events: vec![], asleep: Default::default(), party: Default::default() });
+} on floor { building, props } anew { events: vec![], asleep: Default::default(), party: Default::default(), jobs: Default::default() });
 
 /// Something that happened, somewhere. `n` is a size, count or index where one makes sense.
 #[derive(Clone, Copy, Debug, Default)]
@@ -588,6 +590,9 @@ pub struct Records {
     pub counted: i32, /// What has been found out, for the handbook, and what need not be said again.
     pub learnt: crate::learn::Learnt, /// The ways out of the yard that were ever opened: `Ways::open`.
     pub open: u8,
+    /// The yard stairs used to come back from below after marking the road.
+    pub road_returns: u8,
+    pub lake_practice: bool,
     /// Which odd places were found, and how long ago: a new run asks, so that it does not have the same again.
     pub odd: crate::odd::Known, /// What has been heard from those who have words, for `gem_talk::Said` to read. No spaces in it.
     pub said: String,

@@ -104,9 +104,15 @@ fn blooms(w: &World, t: &Tuft, tx: i32, ty: i32) -> bool { t.sort == Sort::Flowe
 /// The blades of one tile.
 fn tile(w: &World, level: &Level, eye: [f32; 2], (tx, ty): (i32, i32), blooms: bool, blades: &mut Vec<Blade>) {
     let f = &w.floor;
-    let t = w.green.tufts[(ty * f.w + tx) as usize];
-    let is = w.touched((ty * f.w + tx) as usize);
+    let i = (ty * f.w + tx) as usize;
+    let t = w.green.tufts[i];
+    let is = w.touched(i);
     if t.sort == Sort::Bare || t.high < 0.03 && is.cut | is.black == 0 { return; }
+    // A low fixed deck covers its own footprint, without changing what grows underneath.
+    if f.deck_over(i).is_some_and(|k| {
+        let d = &f.decks[k];
+        d.raft == 0 && d.under - f.ground[i] < gem_core::heights::HEAD
+    }) { return; }
     let away = away(eye, tx, ty);
     let damp = f.damp_round(&w.green.tufts, tx, ty);
     let most = most(t.sort) as usize;
@@ -230,6 +236,33 @@ mod tests {
             let [x, y, z, _] = b.at;
             z == level.floor_at(x, y)
         }), "loose soil moved the roots");
+    }
+    #[test]
+    fn lifting_low_boards_shows_the_same_grass_again() {
+        let mut w = World::lab_land(7);
+        let (x, y) = (38.5, 48.5);
+        let i = w.floor.idx(x, y);
+        let mut level = Level::default();
+        let mut g = Grass::default();
+        let eye = [x, y, 4.];
+        let on = |b: &&Blade| b.at[0].floor() == x.floor() && b.at[1].floor() == y.floor();
+        assert!(level.build(&w.floor).1);
+        assert!(level.update(&w.floor));
+        g.frame(Some(&w), &level, eye, 1.);
+        let before: Vec<_> = g.blades.iter().filter(on).copied().collect();
+        assert!(!before.is_empty());
+        w.floor.lay_boards(x as i32, y as i32, w.floor.ground[i] + gem_core::decks::THICK, 3);
+        assert!(level.build(&w.floor).1);
+        assert!(level.update(&w.floor));
+        g.ground();
+        assert!(g.frame(Some(&w), &level, eye, 1.));
+        assert!(!g.blades.iter().any(|b| on(&b)));
+        w.lab_undeck(x, y);
+        assert!(level.build(&w.floor).1);
+        assert!(level.update(&w.floor));
+        g.ground();
+        assert!(g.frame(Some(&w), &level, eye, 1.));
+        assert_eq!(g.blades.iter().filter(on).copied().collect::<Vec<_>>(), before);
     }
     /// All of them as they would be laid now, tile by tile, without the blank ones.
     fn afresh(w: &World, l: &Level, eye: [f32; 3]) -> Vec<Blade> { let mut g = Grass::default(); g.frame(Some(w), l, eye, 1.); g.blades }

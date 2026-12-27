@@ -51,7 +51,30 @@ impl World {
         if let Some(clocks) = self.home.courtyard_text(self.time) { let _ = write!(o, " courtyard={clocks}"); }
         if self.home.lockers.written() { let _ = write!(o, " locker={}", self.home.lockers.text()); }
         if let Some(hands) = p.wield_checkpoint() { let _ = write!(o, " wield={hands}"); }
+        if self.home.road && self.seated() == 0 { o += " road=1"; }
+        if self.ways.above && self.seated() == 0 { o += &self.home.hoist.words(); }
+        if self.keeps_village_jobs() { o += &self.jobs.words("jobs"); }
         self.sim.checkpoint = o;
+    }
+    /// After the wood has been paid, keep the signs even on a restart of this floor. Only the payer's wood
+    /// is capped. The rest of the start, including anything found since, must not be written anew.
+    pub fn set_road(&mut self, paid: bool) {
+        self.home.road = paid && self.ways.above;
+        let (payer, wood) = (self.seated(), self.player.craft.store.of(Stuff::Wood));
+        if self.sim.checkpoint.is_empty() || self.home.road == (get(&self.sim.checkpoint, "road") == Some("1")) { return; }
+        let mut text = std::mem::take(&mut self.sim.checkpoint);
+        if self.home.road {
+            text += " road=1";
+            if payer == 0 { let _ = write!(text, " road_wood={wood}"); }
+            else if let Some(seat) = get(&text, &format!("seat{payer}")) {
+                let key = format!(" seat{payer}={seat}");
+                text = text.replacen(&key, &format!("{key}~road_wood={wood}"), 1);
+            }
+        } else {
+            text = text.split(' ').filter(|w| *w != "road=1" && !w.starts_with("road_wood="))
+                .map(|w| w.split_once("~road_wood=").map_or(w, |(seat, _)| seat)).collect::<Vec<_>>().join(" ");
+        }
+        self.party_checkpoint(text);
     }
     /// The run as it stood when this floor began. Empty once the run is over: a finished run cannot be resumed.
     pub fn checkpoint(&self) -> &str { if matches!(self.phase, Phase::Won | Phase::Lost) { "" } else { &self.sim.checkpoint } }
@@ -77,6 +100,15 @@ impl World {
         for w in [p.gear.to_text(), p.craft.to_text()].iter().flat_map(|t| t.split(' ')).filter(|w| ["dull=", "cracked=", "store="].iter().any(|k| w.starts_with(k))) { let _ = write!(o, " left_{w}"); }
         o
     }
+
+    pub(crate) fn checkpoint_exact(&self) -> String {
+        let mut start = self.checkpoint_now();
+        if !start.is_empty() && self.keeps_village_jobs() && self.jobs != Default::default()
+            && crate::village_jobs::Jobs::read(self.checkpoint(), "jobs") != Some(self.jobs) {
+            start += &self.jobs.words("jobs_now");
+        }
+        start
+    }
     /// What `checkpoint_now` says is left. A line that does not say gives back what there was.
     fn uses_up(p: &mut Player, s: &str) {
         fn least<T: PartialOrd + Default + std::str::FromStr>(s: &str, key: &str, n: &mut T) { if let Some(l) = num::<T>(s, key).filter(|l| *l < *n) { *n = if l < T::default() { T::default() } else { l }; } }
@@ -90,6 +122,10 @@ impl World {
         let now = crate::gear::Gear::from_text(get(s, "left_dull"), None, get(s, "left_cracked"));
         for (d, n) in p.gear.dull.iter_mut().zip(now.dull) { *d = d.larger(n); }
         p.gear.cracked |= now.cracked;
+        if let Some(n) = num(s, "road_wood") {
+            p.craft.store.spend(Stuff::Wood, p.craft.store.of(Stuff::Wood).saturating_sub(n));
+        }
+        crate::hoist::restore_stock(&mut p.craft.store, s);
         if get(s, "left_store").is_some() {
             let now = crate::craft::Craft::from_text(get(s, "left_store"), None).store;
             for (stuff, n) in p.craft.store.clone().all() { p.craft.store.spend(stuff, n.saturating_sub(now.of(stuff))); }
@@ -165,6 +201,11 @@ impl World {
         w.ways = crate::ways::Ways::from_text(get(s, "ways"), get(s, "stays") == Some("1"));
         w.ways.above |= depth == 0;
         (w.home, w.shown) = above.unwrap_or_default();
+        w.home.road = w.ways.above && (w.home.road || get(s, "road") == Some("1"));
+        w.jobs = crate::village_jobs::Jobs::read(s, "jobs")?;
+        if w.jobs != Default::default() && !w.home.road { return None; }
+        w.home.hoist = if w.ways.above { w.home.hoist.newer(get(s, "hoist").and_then(crate::hoist::Hoist::read).unwrap_or_default()) }
+            else { Default::default() };
         if let Some(clocks) = get(s, "courtyard") { w.home.read_courtyard(clocks, Some(w.time)); }
         if let Some(locker) = get(s, "locker") { w.home.lockers = crate::locker::Lockers::read(locker)?; }
         w.odds = crate::odd::Odds::from_text(get(s, "odd"), get(s, "knew"));
@@ -180,7 +221,9 @@ impl World {
 
 impl Records {
     pub fn to_text(&self) -> String {
-        format!("rec1 runs={} escapes={} haul={} deepest={} fastest={} gems={} as={} deeds={} last={} counted={} open={} odds={} said={} {}", self.runs, self.escapes, self.best_haul, self.deepest, self.fastest, self.gems_ever, list(&self.escaped_as, |d| d as usize), list(&self.deeds, |d| d as usize), self.last_delver.map_or(-1, |d| d as i32), self.counted, self.open, self.odd.to_text(), self.said, self.learnt.to_text())
+        let returns = if self.road_returns == 0 { String::new() } else { format!(" returns={}", self.road_returns) };
+        let lake = if self.lake_practice { " lake_practice=1" } else { "" };
+        format!("rec1 runs={} escapes={} haul={} deepest={} fastest={} gems={} as={} deeds={} last={} counted={} open={} odds={} said={}{}{} {}", self.runs, self.escapes, self.best_haul, self.deepest, self.fastest, self.gems_ever, list(&self.escaped_as, |d| d as usize), list(&self.deeds, |d| d as usize), self.last_delver.map_or(-1, |d| d as i32), self.counted, self.open, self.odd.to_text(), self.said, returns, lake, self.learnt.to_text())
     }
     pub fn from_text(s: &str) -> Records {
         if !s.trim().starts_with("rec1") { return Records::default(); }
@@ -188,6 +231,8 @@ impl Records {
             runs: num(s, "runs").unwrap_or(0), escapes: num(s, "escapes").unwrap_or(0), best_haul: num(s, "haul").unwrap_or(0), deepest: num(s, "deepest").unwrap_or(0), fastest: num(s, "fastest").unwrap_or(0.),
             gems_ever: num(s, "gems").unwrap_or(0), escaped_as: ids(s, "as", Delver::from_index), deeds: ids(s, "deeds", Deed::from_index), last_delver: num::<usize>(s, "last").and_then(Delver::from_index), counted: num(s, "counted").unwrap_or(0), learnt: crate::learn::Learnt::from_text(|k| get(s, k)), open: num::<u8>(s, "open").unwrap_or(0) & 7, said: get(s, "said").unwrap_or_default().to_string(),
             odd: get(s, "odds").and_then(crate::odd::Known::from_text).unwrap_or_default(),
+            road_returns: num::<u8>(s, "returns").unwrap_or(0) & 7,
+            lake_practice: get(s, "lake_practice") == Some("1"),
         }
     }
     /// Counts a finished run (all but the gems of it that are in the tally already), and returns the deeds nobody had done before.

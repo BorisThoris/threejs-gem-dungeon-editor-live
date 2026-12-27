@@ -5,6 +5,8 @@
 //! which is its `ceil`; a roofed tile under a hill has the hill's top in `over`; and `soil` says what the ground is.
 //! Heights are for the eye, as they are below: feet and sight go by the tiles.
 
+mod cave_exit;
+
 use gem_matter::same::Same;
 use gem_matter::same::Alike;
 use crate::building::Weak;
@@ -374,6 +376,8 @@ impl Floor {
         (f.exit, f.exit_room) = (WAYS[0], Spot::Gate as usize);
         f.measure();
         f.walls.plots = crate::bond::plots(&f);
+        // Weathered blocks keep the material that was laid, including the stair lining.
+        f.lay_stair_lining();
         f.weather_masonry();
         f
     }
@@ -819,6 +823,12 @@ impl Floor {
     pub fn under_sky(&self, x: f32, y: f32) -> bool { self.is_land() && { let i = self.idx(x, y); self.tiles[i].open() && self.ceil[i] >= SKY } }
     /// What the ground is there.
     pub fn soil_at(&self, x: f32, y: f32) -> Soil { self.soil.get(self.idx(x, y)).copied().unwrap_or_default() }
+
+    /// The height the seed gave open ground before wear or excavation.
+    pub(crate) fn natural_grade(&self, i: usize) -> f32 {
+        let (x, y) = (i as i32 % self.w, i as i32 / self.w);
+        Lie { seed: self.seed }.ground(x, y, &ravine::Cut::new(self.seed)).larger(LOWEST)
+    }
     /// The stones up here that are cracked through.
     /// The lab's glade is land as well, and has no yard.
     pub(crate) fn cracked(&self) -> Vec<Weak> { CRACKED.iter().filter(|_| (self.w, self.h) == (W, H)).map(|&(x, y)| Weak { x, y, room: Spot::Yard as i16, ground: YARD_H, left: WALL_STANDS }).chain(self.garden_cracked()).collect() }

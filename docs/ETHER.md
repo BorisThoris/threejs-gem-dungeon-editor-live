@@ -850,9 +850,30 @@ This is today's rule, and no part of it changes until the choices below are made
   down is open whatever they think.
 - The road is lit by somebody: Bram walks from lantern to lantern at dusk and puts them out by day, and lights his own fire when
   he comes home, which is the light in his window. Hurt, he lights nothing, and the road stays dark (`folk_lamp`, `folk_hearth`).
+- In a solo visit, **Use** at either roadside lamp spends 20 loose wood once for both signs (`tuning::road::WOOD`).
+  The map and compass point to the cave and cellar of the current country. The ground between stays unknown. The village
+  remembers the work (`Home::road`). The front stair asks for none of it. See [the roads out of the yard](OVERWORLD.md).
 - *The house is not kept, it follows.* It stands as high as there are meetings of two stuffs somebody has seen (`STANDS` in `house.rs`), and has one
   thing on its wall for each deed. Both are in the records already, so there is nothing about it to save, to lose or to have twice. What it still
   wants is a thing in it that is empty: a fire basket without coals, then a shelf with one thing for each meeting (`World::house_wants`).
+- The cellar hoist stands at both ends of the old cellar stair after the map signs go up. Spend 12 loose iron at the upper
+  handle to fit new pins. At the lower handle, spend four wood to send a parcel of 12 loose iron or wood. The bell rings where
+  you pull it and follows the ordinary paths for sound. One parcel waits above, even if its sender is lost, and taking it clears
+  the basket. Both ends take one keeper at a time.
+- **Village work** shows the specialists’ orders. At their stations, Orra takes eight iron for a Snare, Bram takes six wood
+  for a Rattle, and Ilse takes six stone for a Scroll of Mapping. Each takes one order at a time and works on it during a
+  shift at the station. The order tells you when work is waiting and when to make room in your satchel. Collect it from the
+  same specialist to free their bench for another. The work stops when the yard sleeps, and an exact save keeps the time
+  already worked. A short save keeps the payment and the earlier time recorded at the floor checkpoint.
+- Once Bram’s signs are up and Ilse has ground a new lantern glass, she marks a survey post by the lake and a pass in the foothills. Use either post
+  with sound glass to read the routes between the shore and the cave mouth. A shorter way over the lake is reported only
+  while every sheet along it bears the player, their armour and the weight already there. The dry trail uses the marked pass.
+- Once the signs are up, Orra works on the fitted coat you wear. The Quiet Watch coat takes 15 lamp oil to toughen its iron.
+  The Quilted jack takes eight wood for toggles that slow chill, the Reed mantle takes six bone for quieter bindings, and
+  the Kiln apron takes ten stone to bed the tiles so burns build more slowly. Hardening the Mirror harness takes six light
+  stone. Its face turns harder blows and chips faster. A patch brings the work of the grains it gives. Orra signs a fully
+  treated coat for four gems and works its later replacements for two fewer measures or grains. Her mark follows the same
+  coat through the locker. Exact saves keep its damage and the work that remains.
 - *What has been read on a wall is not read again before all of it has been* (`Home::read`, `scrawl.rs`). A wall speaks of its room as long as
   there is a row of `MEETINGS` true of it that was read nowhere yet, and after that says the next of the old lines, those of its floor first.
 - *There is a hook for everybody who went down* (`hooks.rs`), up to nine of them on the wall by the gate, and then the oldest comes down. Whoever

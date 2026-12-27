@@ -46,24 +46,26 @@ impl Ui {
     pub(crate) fn pause(&mut self, ctx: &Ctx, pen: &mut Pen, acts: &mut Vec<Action>) {
         let Some(w) = ctx.world else { return };
         self.scrim(ctx, pen, 0.62);
-        const ALL: [&str; 6] = ["Resume", "Satchel", "Map", "Handbook", "Options", "Abandon the run"];
+        const ALL: [&str; 7] = ["Resume", "Satchel", "Map", "Handbook", "Options", "Abandon the run", "Village work"];
         // Nobody abandons a run that others play as well: they leave it, on the page that says who is there.
         let together = !self.friends.mates.is_empty();
+        let work = !together && !self.practice && w.ways.above && w.floor.is_country() && w.seats() == 1 && w.home.road;
+        let names = if work { &ALL[..] } else { &ALL[..ALL.len() - 1] };
         let touch = ctx.device == Device::Touch;
-        let step = if touch { self.thumb(ctx, 0.) + 3. } else { ((ctx.h - 125.) / ALL.len() as f32).clamp(18., 22.).floor() };
+        let step = if touch { self.thumb(ctx, 0.) + 3. } else { ((ctx.h - 125.) / names.len() as f32).clamp(18., 22.).floor() };
         // Two and two where a column of them is too tall for fingers.
-        let cols = if touch && ALL.len() as f32 * step + 66. > ctx.h - FOOT - 6. { 2 } else { 1 };
-        let mut room = self.window(ctx, pen, if cols > 1 { 320. } else { 220. }, ALL.len().div_ceil(cols) as f32 * step + 66., if together { "Together" } else { "Paused" });
+        let cols = if touch && names.len() as f32 * step + 66. > ctx.h - FOOT - 6. { 2 } else { 1 };
+        let mut room = self.window(ctx, pen, if cols > 1 { 320. } else { 220. }, names.len().div_ceil(cols) as f32 * step + 66., if together { "Together" } else { "Paused" });
         let place = w.place().0;
         pen.line(room.top(11.), Al::Mid, place, TEXT, On::Shade);
         pen.line(room.top(14.), Al::Mid, &format!("{}, seed {}", clock(w.stats.seconds), w.seed), DIM, On::Shade);
         room.top(3.);
-        for (i, name) in ALL.iter().enumerate() {
+        for (i, name) in names.iter().enumerate() {
             let name = if i == 5 && self.practice { "Return to run" } else if i == 5 && together { "Friends" } else { *name };
             let all = room.pad(14., 0.);
             let w = ((all.w - (cols - 1) as f32 * 8.) / cols as f32).floor();
             if !self.button(pen, i as Id, r(all.x + (i % cols) as f32 * (w + 8.), all.y + (i / cols) as f32 * step, w, step - 3.), name, true) { continue; }
-            match i { 0 => acts.push(Action::Pause(false)), 1 => self.open(Screen::Satchel), 2 => self.open(Screen::Chart), 3 => self.open(Screen::Handbook), 4 => self.open(Screen::Options), _ if self.practice => acts.push(Action::Practice), _ => self.open(if together { Screen::Friends } else { Screen::Abandon }) }
+            match i { 0 => acts.push(Action::Pause(false)), 1 => self.open(Screen::Satchel), 2 => self.open(Screen::Chart), 3 => self.open(Screen::Handbook), 4 => self.open(Screen::Options), 6 => self.open(Screen::Village), _ if self.practice => acts.push(Action::Practice), _ => self.open(if together { Screen::Friends } else { Screen::Abandon }) }
         }
         self.end_window(pen);
         if self.footer(ctx, pen, "Choose", "Resume") || (ctx.press.pause && self.t > ctx.dt) { self.nav.sounds.push(2); acts.push(Action::Pause(false)); }
@@ -638,12 +640,8 @@ impl Ui {
         else { let o = b.center(mw, mh); self.plot(ctx, w, pen, map, r(o.x, o.y, mw, mh), o.x, o.y, k); }
 
         // Only what is on the map is explained.
-        let mut keys: Vec<(Icon, &str)> = vec![];
-        let mut add = |i: Icon, n: &'static str| if !keys.iter().any(|k| k.0 == i) { keys.push((i, n)); };
-        chart::signs(w, |g| add(g.icon, match g.icon {
-            Icon::MStairs => "The way down", Icon::MShop => "The counter", Icon::MShrine => "A font", Icon::MVault => "A vault", Icon::MArena => "The scored floor", Icon::MRune => "Plates", Icon::MChest => "A paying room",
-            Icon::MNest => "Stolen gems", Icon::MMark => "Your mark", Icon::MDraft => "You felt a draft", Icon::MSkull => "The end of it", _ => "Where you came in",
-        }));
+        let mut keys: Vec<chart::Sign> = vec![];
+        chart::signs(w, |g| if !keys.iter().any(|k| k.icon == g.icon) { keys.push(g); });
         let looks = |l| w.floor.doors.iter().any(|d| chart::look(w, d) == l && chart::known(w, d.room) > 0);
         let doors = [(chart::DoorLook::Locked, "Locked"), (chart::DoorLook::Barred, "Barred"), (chart::DoorLook::Grate, "Grate down")].into_iter().filter(|d| !chart::dark(w) && looks(d.0)).map(|d| d.1).collect::<Vec<_>>();
         let cols = if tall { 2 } else { 1 };
@@ -654,7 +652,26 @@ impl Ui {
         let pitch = ((legend.h - 14.) / ((keys.len() + doors.len() + grounds.len()).div_ceil(cols).max(2) - 1) as f32).floor().clamp(10., 13.);
         let cell = |n: usize| r(legend.x + 6. + (n % cols) as f32 * cw, legend.y + 3. + (n / cols) as f32 * pitch, cw - 8., 11.);
         let fits = |n: usize| cell(n).bottom() <= legend.bottom() + 1.;
-        for (i, name) in keys { if !fits(n) { break; } let c = cell(n); pen.icon(i, c.x, c.y + 1.); pen.line(r(c.x + 13., c.y, c.w - 13., 9.), Al::Left, name, BROWN, On::Bare); n += 1; }
+        for g in keys {
+            if !fits(n) { break; }
+            let label;
+            let name: &str = match g.icon {
+                Icon::MLamp => { label = format!("Road signs {} wood", gem_core::tuning::road::WOOD); &label }
+                Icon::MCave | Icon::MCellar => {
+                    let place = if g.icon == Icon::MCave { "Cave" } else { "Cellar" };
+                    label = format!("{place} to floor {}", g.n);
+                    &label
+                }
+                Icon::MShore => "Lake survey", Icon::MFootpath => "Foothill pass",
+                Icon::MBell => "Village bell", Icon::Star => "Fallen star",
+                Icon::MStairs => "The way down", Icon::MShop => "The counter", Icon::MShrine => "A font", Icon::MVault => "A vault", Icon::MArena => "The scored floor", Icon::MRune => "Plates", Icon::MChest => "A paying room",
+                Icon::MNest => "Stolen gems", Icon::MMark => "Your mark", Icon::MDraft => "You felt a draft", Icon::MSkull => "The end of it", _ => "Where you came in",
+            };
+            let c = cell(n);
+            pen.icon(g.icon, c.x, c.y + 1.);
+            pen.line(r(c.x + 13., c.y, c.w - 13., 9.), Al::Left, name, BROWN, On::Bare);
+            n += 1;
+        }
         for name in doors {
             if !fits(n) { break; }
             let c = cell(n);

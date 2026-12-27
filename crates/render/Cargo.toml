@@ -11,6 +11,7 @@ doctest = false
 [features]
 # Shaders read from files, for `capture --from`. Never in what a player gets.
 look = ["dep:naga"]
+startup-diagnostics = ["gem_matter/startup-diagnostics"]
 
 [dependencies]
 naga = { version = "31", features = ["wgsl-in"], optional = true }
