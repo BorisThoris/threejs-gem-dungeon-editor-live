@@ -127,7 +127,7 @@ impl crate::Weapon {
         use crate::Weapon::*;
         match self {
             Sword | Axe | Pistol | Knife | Flail => Some(0),
-            Blunderbuss | Maul | Greatsword | Pick | Bow | Bailiff | Surveyor | Ram | Caster => Some(1),
+            Blunderbuss | Maul | Greatsword | Pick | Bow | Bailiff | Surveyor | Ram | Caster | Crossbow => Some(1),
             Spear | Staff | Bill | Found => None,
         }
     }

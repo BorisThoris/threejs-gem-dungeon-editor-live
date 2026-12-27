@@ -127,8 +127,14 @@ impl World {
             (dx.hypotenuse(dy), hit, dy.arctangent2(dx), Some(touch))
         };
         let props = self.sweep_furniture(reach, arc);
-        hits.retain(|(_, hit, _)| !matches!(hit, Hit::Prop(i) if self.edge_prop(&self.floor.things[*i])));
         let mobs = std::mem::take(&mut self.mobs);
+        // A body on its side may touch the weapon before its centre comes into reach.
+        let posed: Vec<_> = mobs.iter().filter(|m| m.fightable() && m.posed_contact() && Self::met_by_grain(m)).collect();
+        hits.retain(|(_, hit, _)| match hit {
+            Hit::Prop(i) => !self.edge_prop(&self.floor.things[*i]),
+            Hit::Body(id) => !posed.iter().any(|m| m.id == *id),
+            _ => true,
+        });
         let mut hits: Vec<_> = hits.into_iter().filter_map(|(d, hit, a)| {
             if let Hit::Body(id) = hit {
                 let m = mobs.iter().find(|m| m.id == id)?;
@@ -139,6 +145,11 @@ impl World {
             }
             Some((d, hit, a, None))
         }).collect();
+        hits.extend(posed.into_iter().filter_map(|m| {
+            if !self.in_reach(m, reach, arc.to_degrees()) { return None; }
+            let t = self.touch_of(m, reach)??;
+            (!self.behind_cover(m, Some(&t))).then(|| exact(Hit::Body(m.id), t))
+        }));
         self.mobs = mobs;
         hits.extend(props.into_iter().map(|(i, t)| exact(Hit::Prop(i), t)));
         let when = |hit: &Contact| hit.3.map_or(crate::contact::LANDS, |t| t.when);
@@ -261,7 +272,7 @@ impl World {
                     self.sim.touch = touch;
                     let feels = self.met(m, damage, &cut).force;
                     let first = self.events.len();
-                    self.wound(m, damage, a, force - step, cut);
+                    self.wound_melee(m, damage, a, force - step, cut);
                     let stopped = self.events[first..].iter().any(|e| e.kind == Ev::Blocked);
                     let armour_back = self.sim.touch.take().map_or(0., |t| t.stopped);
                     if self.player.act == Act::Attack {

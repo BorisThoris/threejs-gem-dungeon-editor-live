@@ -1,17 +1,20 @@
 //! One first-contact query shared by the sights, a powder ball and the one electrical discharge.
 use gem_matter::same::Same;
 use gem_matter::same::Alike;
+use gem_matter::{V, plan};
+use crate::contact::Point;
+use crate::tuning::contact::COVER_GRAIN;
 use super::*;
 
 pub(super) struct LineOfFire {
     pub eye: f32, pub flat: f32, pub block: Option<(f32, usize, usize)>, pub line: f32, pub far: f32,
-    pub mob: Option<usize>, pub thing: Option<usize>, pub mound: Option<f32>, pub shard: Option<(usize, f32)>,
+    pub mob: Option<usize>, pub mob_cut: Option<Cut>, pub thing: Option<usize>, pub mound: Option<f32>, pub shard: Option<(usize, f32)>,
     pub stop: f32, pub contact: (f32, f32),
 }
 impl World {
     pub(super) fn ball_line(&self, x: f32, y: f32, a: f32, reach: f32, mobs: &[Mob]) -> LineOfFire {
         let (dx, dy) = (a.cosine(), a.sine());
-        // On one level a ball finds what it is pointed at, high or low; to another level it has to be aimed.
+        // Close aim on one level helps against standing bodies. A changed outline is tested along the actual line.
         let (tall, tilt) = (self.floor.tall, self.sim.pitch.tangent());
         let feet = if tall || self.player.moves_vertically() { self.player.z } else { self.floor.ground_at(x, y) };
         let eyes = self.player.eyes();
@@ -31,10 +34,27 @@ impl World {
         let behind = |high: f32, d: f32| !tall && d > 0.2 && self.floor.mound_ahead((x, y, eye), a, (self.floor.ground_at(x + dx * d, y + dy * d) + high - eye) / d, d).is_some();
         // How far along the line a body of this width is met.
         let meet = |tx: f32, ty: f32, r: f32| { let (ux, uy) = (tx - x, ty - y); let along = ux * dx + uy * dy; let off = (ux * dy - uy * dx).abs(); (along > 0. && off < r).then(|| (along - (r * r - off * off).sqrt()).larger(0.05)) };
-        let (mut mob, mut thing) = (None, None);
+        let (mut mob, mut mob_cut, mut thing) = (None, None, None);
+        let ray = Point::segment(V(x, y, eye), V(x + dx * line, y + dy * line, eye + tilt * line));
+        let mut parts = Vec::new();
+        let mut spare = [Vec::new(), Vec::new()];
         for (i, m) in mobs.iter().enumerate().filter(|(_, m)| m.fightable()) {
+            if m.posed_contact() {
+                let r = m.contact_radius();
+                let (ux, uy) = (m.x - x, m.y - y);
+                let along = ux * dx + uy * dy;
+                if along < -r || along > far + r || (ux * dy - uy * dx).abs() > r { continue; }
+                m.stand(1., &mut parts, &mut spare);
+                let near = plan(m.figure()).grain * COVER_GRAIN;
+                let local = ray.on(m.z);
+                let hit = m.contact_slots().filter_map(|s| local.enters(parts[s.part as usize].put(s.at), near * s.big.larger(0.65))).reduce(Alike::smaller);
+                if let Some(d) = hit.map(|u| u * line).filter(|d| *d < far && (tall || self.floor.mound_ahead((x, y, eye), a, tilt, *d).is_none())) {
+                    (far, mob, mob_cut) = (d, Some(i), Some(ray.cut(m.z)));
+                }
+                continue;
+            }
             let r = match m.kind { MobKind::Warden | MobKind::Keeper => 0.6, MobKind::Rat | MobKind::Louse | MobKind::Stoat | MobKind::Chiton => 0.3, MobKind::Crown => 1., _ => 0.42 };
-            if let Some(d) = meet(m.x, m.y, r).filter(|d| lined(m.z + if tall { m.h } else { 0. }, *d, far, mob.is_none()) && !behind(if r < 0.4 { LOW_MIDDLE } else { nav::WAIST }, *d)) { (far, mob) = (d, Some(i)); }
+            if let Some(d) = meet(m.x, m.y, r).filter(|d| lined(m.z + if tall { m.h } else { 0. }, *d, far, mob.is_none()) && !behind(if r < 0.4 { LOW_MIDDLE } else { nav::WAIST }, *d)) { (far, mob, mob_cut) = (d, Some(i), None); }
         }
         for (i, t) in self.floor.things.iter().enumerate().filter(|(_, t)| !t.gone && (takes_blows(t.kind) || is_alight(t))) {
             // A torch hangs on the very wall that stops the ball.
@@ -49,6 +69,6 @@ impl World {
             self.root_ahead(a, at, 0.04).map_or(at, |(_, _, d)| d)
         } else { stop };
         let d = if d == flat { (d - 0.05).larger(0.) } else { d };
-        LineOfFire { eye, flat, block, line, far, mob, thing, mound, shard, stop, contact: (x + dx * d, y + dy * d) }
+        LineOfFire { eye, flat, block, line, far, mob, mob_cut: mob.and(mob_cut), thing, mound, shard, stop, contact: (x + dx * d, y + dy * d) }
     }
 }

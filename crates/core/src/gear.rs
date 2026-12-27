@@ -7,6 +7,7 @@ use gem_matter::same::Alike;
 #[path = "ironwork.rs"] pub(crate) mod ironwork;
 use ironwork::Fitting;
 use crate::data::Weapon;
+use crate::arms_slots::WeaponSlots;
 use crate::arsenal::outfit::SUITS;
 use crate::ether::{Blow, Body, Grain, Skin};
 use crate::sim::angle_gap;
@@ -19,7 +20,7 @@ use std::sync::OnceLock;
 #[derive(Clone, Debug)]
 pub struct Gear {
     /// How much of each weapon's edge is gone, in the order of `Weapon`: 0 as it was forged, 1 as blunt as it gets.
-    pub dull: [f32; Weapon::ALL.len()],
+    pub dull: WeaponSlots<f32>,
     /// What was taken off somebody dead: his blueprint, and a body that holds only what he wore.
     pub plates: Option<(Figure, Body)>,
     /// The lantern's glass is cracked, and what is in it comes out. How much of that is on its way to the floor.
@@ -27,8 +28,8 @@ pub struct Gear {
     /// What is in it, or was last.
     pub fuel: Stuff,
     /// What has become of each weapon besides its edge: see `snaps`.
-    pub blades: [crate::snaps::Blade; Weapon::ALL.len()],
-    pub(crate) fittings: [Fitting; Weapon::ALL.len()],
+    pub blades: WeaponSlots<crate::snaps::Blade>,
+    pub(crate) fittings: WeaponSlots<Fitting>,
     /// What is on the left arm, and how far it has been brought up since the lantern went down. See `shields`.
     pub shield: Option<Body>, pub raise: f32,
     pub shield_right: Option<Body>, pub raise_right: f32,
@@ -75,7 +76,7 @@ impl Gear {
     /// For the lab and for pictures: every edge as far gone as `dull`, a whole suit or none.
     pub(crate) fn worn_to(dull: f32, plates: bool, cracked: bool) -> Gear {
         let whole = format!("{:?}:{}", Figure::Ironhand, u32::MAX);
-        Gear { dull: [dull; Weapon::ALL.len()], ..Gear::from_text(None, plates.then_some(&*whole), cracked.then_some("1")) }
+        Gear { dull: [dull; Weapon::ALL.len()].into(), ..Gear::from_text(None, plates.then_some(&*whole), cracked.then_some("1")) }
     }
     /// How much of a suit is on the player, 0 to 1.
     pub fn armour(&self) -> f32 { self.plates.as_ref().map_or(0., |(_, b)| b.armour()) }
@@ -117,7 +118,9 @@ impl Gear {
     /// what padding goes with those. The padding is not in the number: a suit from before there was any is as whole as it was.
     pub(crate) fn to_text(&self) -> String {
         let plates = self.plates.as_ref().map_or("none".into(), |(f, b)| format!("{f:?}:{}", b.plated));
-        format!("dull={} plates={plates} cracked={}", self.dull.map(|d| d.to_string()).join(","), self.cracked as u8)
+        let n = if self.dull[Weapon::Crossbow as usize] == 0. { crate::arms_slots::LEGACY } else { Weapon::ALL.len() };
+        let dull = self.dull[..n].iter().map(f32::to_string).collect::<Vec<_>>().join(",");
+        format!("dull={dull} plates={plates} cracked={}", self.cracked as u8)
     }
     /// Whatever is missing or makes no sense is as it was made.
     pub(crate) fn from_text(dull: Option<&str>, plates: Option<&str>, cracked: Option<&str>) -> Gear {
@@ -138,7 +141,7 @@ impl Player {
     /// Everything still in the hands, on straps or packed weighs something. A heavy frame counts even while it rests in a loop.
     pub fn carried_kg(&self, grounded: Option<Weapon>) -> f32 {
         use crate::data::Family::*;
-        let things = self.items.iter().map(|i| match i.info().family { Scroll => 0.09, Potion => 0.42, Device => 0.65, Bomb => 0.95 }).sum::<f32>();
+        let things = self.items.iter().map(|i| match i.info().family { Scroll => 0.09, Potion => 0.42, Device => 0.65, Bomb => 0.95, Throw => 0.17 }).sum::<f32>();
         let arms = self.weapons.iter().copied().filter(|w| Some(*w) != grounded).map(|w| {
             if w == Weapon::Found { self.gear.piece.as_ref().map_or(0., |p| (p.body.left as f32 * 0.0007).clamp(0.65, 8.)) }
             else { w.carry_kg() }
@@ -164,7 +167,7 @@ impl Weapon {
         match self {
             Knife | Pistol => 0.9,
             Sword | Bow => 1.5,
-            Axe | Spear | Staff | Flail | Found => 2.4,
+            Axe | Spear | Staff | Flail | Found | Crossbow => 2.4,
             Pick | Bill | Blunderbuss | Bailiff => 3.2,
             Greatsword | Caster => 4.1,
             Maul | Surveyor => 5.3,

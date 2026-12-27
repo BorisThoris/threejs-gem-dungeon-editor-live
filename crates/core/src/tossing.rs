@@ -52,6 +52,14 @@ impl World {
         let out = open(if laid { to.unwrap_or(ARM).larger(FEET) } else { HAND });
         let at = (x + c * out, y + s * out);
         if laid { return Sent { at, h: LAID, v: V::default(), spin: V::default(), laid }; }
+        if f == Figure::ThrowingStar && force > 0 {
+            let speed = STAR_SPEED[usize::from(force.min(3) - 1)];
+            let (up, on) = (self.sim.pitch + STAR_LIFT).sine_cosine();
+            // Loose goods take a height relative to the terrain under the launch point.
+            let wrist = self.player.z + self.player.eyes() - (EYE_H - HIGH);
+            let h = wrist - self.floor.ground_at(at.0, at.1);
+            return Sent { at, h, v: V(c * on * speed, s * on * speed, up * speed), spin: V(0., 0., STAR_SPIN), laid };
+        }
         let heft = heft_of(f);
         let v = if force > 0 {
             let fast = THROWS * heft * CAST_SPEED[(force.min(3) - 1) as usize];
@@ -79,6 +87,7 @@ impl World {
         if l.laid { return; }
         if let Some(l) = self.lost.iter_mut().find(|l| l.goods() == Some(i)).and_then(|l| l.shard.as_mut()) { l.sent_by_you(); }
         self.emit(Ev::Thrown, self.player.x, self.player.y, 0.);
+        if f == Figure::ThrowingStar { self.noise(self.player.x, self.player.y, STAR_NOISE, true); }
     }
     /// The way that what is in that place of the satchel would take if it were thrown now, as grains of dust that hang in the air, and
     /// a ring of them where it first touches something. It goes by the same steps as the thing itself. Nothing is changed.
@@ -140,5 +149,62 @@ mod tests {
             let i = Given::from(&Input { slot: 4, toss: true, toss_force: force, ..Default::default() }).input();
             assert!(i.toss && i.slot == 4 && i.toss_force == force);
         }
+    }
+
+    #[test]
+    fn the_belt_casts_one_recoverable_star_and_it_hits_once() {
+        let mut w = World::lab(7);
+        w.mobs.clear();
+        w.lab_stand(9.5, 9.);
+        w.player.items = vec![Item::ThrowingStar];
+        w.player.gaps = 0;
+        let north = Input { aim: Some(-std::f32::consts::FRAC_PI_2), pitch: -0.18, ..Input::default() };
+        w.step(&Input { slot: 1, ..north });
+        for _ in 1..crate::tuning::item_use::THROW.0 { w.step(&north); }
+        assert_eq!(w.player.at(0), Some(Item::ThrowingStar));
+        assert!(w.lost.iter().all(|l| l.figure != Figure::ThrowingStar));
+
+        let target = w.lab_guard(9.5, 7.5, false);
+        let guard = w.mobs.iter_mut().find(|m| m.id == target).unwrap();
+        guard.set(Mode::Stagger);
+        guard.timer = 9.;
+        guard.face = std::f32::consts::FRAC_PI_2;
+        let health = guard.hp;
+        w.events.clear();
+        w.step(&north);
+        assert!(w.player.at(0).is_none());
+        assert_eq!(w.events.iter().filter(|e| e.kind == Ev::Thrown).count(), 1);
+        let mut stars = w.lost.iter().filter(|l| l.figure == Figure::ThrowingStar);
+        let star = stars.next().expect("the star leaves the hand");
+        assert!(stars.next().is_none());
+        assert!(star.v.1 < -STAR_HIT_MIN);
+        let drop = star.goods().expect("the star still owns its inventory item");
+
+        let mut hits = 0;
+        for _ in 0..30 {
+            w.events.clear();
+            w.step(&north);
+            hits += w.events.iter().filter(|e| e.kind == Ev::Hit && e.n == STAR_HARM as f32).count();
+        }
+        assert_eq!(hits, 1, "one hit on guard {target}");
+        assert!(w.mobs.iter().find(|m| m.id == target).is_none_or(|m| m.hp < health));
+        assert!(!w.floor.things[drop].gone);
+        assert_eq!(w.floor.things[drop].n, Item::ThrowingStar as i32);
+    }
+
+    #[test]
+    fn an_aimed_star_starts_above_the_deck_at_the_current_wrist_height() {
+        let mut w = World::lab(7);
+        w.lab_stand(9.5, 9.5);
+        w.floor.lay_boards(9, 9, 1.8, 2);
+        w.player.z = 1.8;
+        let high = w.sends(Figure::ThrowingStar, 2);
+        assert!(high.h > 1.8);
+        assert!((high.h + w.floor.ground_at(high.at.0, high.at.1) - (1.8 + HIGH)).abs() < 0.001);
+
+        w.player.motion.bend = 1.;
+        let low = w.sends(Figure::ThrowingStar, 2);
+        assert!((high.h - low.h - (EYE_H - w.player.eyes())).abs() < 0.001);
+        assert!(low.h > 1.8);
     }
 }

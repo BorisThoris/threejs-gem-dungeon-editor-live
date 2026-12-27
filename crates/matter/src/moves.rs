@@ -276,7 +276,7 @@ pub fn hold_during(f: Figure, by: &Grip, act: crate::Act, u: f32, out: &mut Vec<
         Figure::WAxe => axe(m),
         Figure::WPistol => crate::guns::pistol(m, 1.2),
         Figure::WBlunderbuss => crate::guns::blunderbuss(m, 1.05),
-        Figure::WMaul | Figure::WGreatsword | Figure::WBill | Figure::WKnife | Figure::WPick | Figure::WStaff | Figure::WFlail | Figure::WBow | Figure::WBailiff | Figure::WSurveyor | Figure::WRam | Figure::WCaster => crate::hands::in_hand(m, f, act, u),
+        Figure::WMaul | Figure::WGreatsword | Figure::WBill | Figure::WKnife | Figure::WPick | Figure::WStaff | Figure::WFlail | Figure::WBow | Figure::WBailiff | Figure::WSurveyor | Figure::WRam | Figure::WCaster | Figure::WCrossbow => crate::hands::in_hand(m, f, act, u),
         _ => sword(m, 0.9),
     }); }, out);
 }

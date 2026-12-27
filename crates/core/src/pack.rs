@@ -71,10 +71,10 @@ impl Out {
 }
 /// What is still to be read; how many bytes of memory it may yet ask for; and whether it is of a blueprint this build does
 /// not have.
-pub(crate) struct In<'a> { pub left: &'a [u8], room: usize, pub other: bool, pub before_item_use: bool, pub before_traversal: bool }
+pub(crate) struct In<'a> { pub left: &'a [u8], room: usize, pub other: bool, pub before_item_use: bool, pub before_traversal: bool, pub before_ranged_arms: bool }
 impl<'a> In<'a> {
     /// A world takes a few of these sixty-four million bytes. What asks for more is not one.
-    pub fn new(left: &'a [u8]) -> In<'a> { In { left, room: 64 << 20, other: false, before_item_use: false, before_traversal: false } }
+    pub fn new(left: &'a [u8]) -> In<'a> { In { left, room: 64 << 20, other: false, before_item_use: false, before_traversal: false, before_ranged_arms: false } }
     fn spend(&mut self, n: usize) -> Option<()> { self.room = self.room.checked_sub(n)?; Some(()) }
 }
 impl In<'_> {
@@ -115,17 +115,18 @@ pub(crate) fn columns<T: Pack>(n: usize, i: &mut In) -> Option<Vec<T>> {
         if bool::get(i)? { let b = i.byte()?; t.iter_mut().skip(k).step_by(wide).for_each(|a| *a = b); }
         else { let (a, rest) = i.left.split_at_checked(n)?; i.left = rest; t.iter_mut().skip(k).step_by(wide).zip(a).for_each(|(t, a)| *t = *a); }
     }
-    let mut each = In { left: &t, room: i.room, other: false, before_item_use: i.before_item_use, before_traversal: i.before_traversal };
+    let mut each = In { left: &t, room: i.room, other: false, before_item_use: i.before_item_use, before_traversal: i.before_traversal, before_ranged_arms: i.before_ranged_arms };
     let all = (0..n).map(|_| T::get(&mut each)).collect::<Option<Vec<T>>>()?;
     i.room = each.room;
     each.left.is_empty().then_some(all)
 }
 
 /// The names of everything that has been written, in the order it is.
-pub(crate) struct Shape { hash: u64, seen: Vec<&'static str>, before_item_use: bool, before_traversal: bool }
+pub(crate) struct Shape { hash: u64, seen: Vec<&'static str>, before_item_use: bool, before_traversal: bool, before_ranged_arms: bool }
 impl Shape {
-    pub fn of<T: Pack>() -> u64 { Self::version::<T>(false, false) }
-    pub fn version<T: Pack>(before_item_use: bool, before_traversal: bool) -> u64 { let mut s = Shape { hash: 0xcbf2_9ce4_8422_2325, seen: vec![], before_item_use, before_traversal }; T::shape(&mut s); s.hash }
+    pub fn of<T: Pack>() -> u64 { Self::version::<T>(false, false, false) }
+    pub fn version<T: Pack>(before_item_use: bool, before_traversal: bool, before_ranged_arms: bool) -> u64 { let mut s = Shape { hash: 0xcbf2_9ce4_8422_2325, seen: vec![], before_item_use, before_traversal, before_ranged_arms }; T::shape(&mut s); s.hash }
+    pub fn has_ranged_arms(&self) -> bool { !self.before_ranged_arms }
     pub fn has_traversal(&self) -> bool { !self.before_traversal }
     pub fn has_item_use(&self) -> bool { !self.before_item_use }
     pub fn say(&mut self, text: &str) { for b in text.bytes().chain([0]) { self.hash = (self.hash ^ b as u64).wrapping_mul(0x100_0000_01b3); } }
@@ -263,14 +264,19 @@ macro_rules! pack_enum {
 }
 /// An enum with a list of its own names in their order, `ALL`: a new one needs nothing here.
 macro_rules! pack_all {
-    ($($t:ident)+) => { $(
+    ($($t:ident)+) => { $( $crate::pack::pack_all!($t, usize::MAX); )+ };
+    ($t:ident, $legacy:expr) => {
     // What is written is its number, and what is read a place in `ALL`.
     const _: () = { let mut k = 0; while k < $t::ALL.len() { assert!($t::ALL[k] as usize == k, "`ALL` is in another order than the enum: give its names to `pack_enum!`"); k += 1; } };
     impl $crate::pack::Pack for $t {
         fn put(&self, o: &mut $crate::pack::Out) { o.count(*self as u64); }
         fn get(i: &mut $crate::pack::In) -> Option<$t> { let n = i.count()?; $t::ALL.get(n as usize).copied() }
-        fn shape(s: &mut $crate::pack::Shape) { s.named(concat!(module_path!(), "::", stringify!($t)), |s| for v in $t::ALL.iter() { s.say(&format!("{v:?}")); }); }
-    })+ };
+        fn shape(s: &mut $crate::pack::Shape) { s.named(concat!(module_path!(), "::", stringify!($t)), |s| {
+            let count = if s.has_ranged_arms() { $t::ALL.len() } else { $legacy };
+            for v in $t::ALL.iter().take(count) { s.say(&format!("{v:?}")); }
+        }); }
+    }
+    };
 }
 pub(crate) use {pack, pack_all, pack_enum, pack_on, pack_tuple};
 
@@ -382,7 +388,8 @@ pack!(Stain { char, eaten, rust, rime });
 use gem_matter::{arms::Force, damp::Damp};
 pack!(Force { edge, point, blunt, weight });
 pack!(Damp { wet, cold, of, with, share });
-pack_all!(Stuff Figure);
+pack_all!(Stuff);
+pack_all!(Figure, Figure::OwnLimbs as usize + 1);
 impl Pack for Act {
     fn put(&self, out: &mut Out) { out.byte(*self as u8); }
     fn get(input: &mut In) -> Option<Self> {

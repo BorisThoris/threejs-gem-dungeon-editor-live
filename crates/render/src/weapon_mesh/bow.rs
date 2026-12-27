@@ -133,7 +133,7 @@ fn arrow_mesh(broad: bool) -> (&'static [Vertex], u32) {
             let (s, c) = (TAU * i as f32 / 3.).sin_cos();
             let at = |r, z| V(c * r, s * r, z);
             let surface = if i == 0 { [0.59, 0.24, 0.14, 0.14] } else { [0.71, 0.61, 0.43, 0.14] };
-            let outline = [at(0.012, 0.025), at(0.041, 0.054), at(0.040, 0.113), at(0.012, 0.178)];
+            let outline = [at(0.012, 0.030), at(0.036, 0.060), at(0.032, 0.114), at(0.012, 0.164)];
             face(&mut out, outline, surface);
             for j in 0..5 {
                 let t = j as f32 * 0.16 + 0.10;
@@ -148,7 +148,7 @@ fn arrow_mesh(broad: bool) -> (&'static [Vertex], u32) {
             let base = SHAFT - 0.109;
             for k in [-1., 1.] {
                 let lead = V(0., 0., SHAFT);
-                let barb = V(k * 0.047, 0., base);
+                let barb = V(k * 0.041, 0., base);
                 let heel = V(0., 0., base + 0.019);
                 for s in [-1., 1.] {
                     let ridge = V(0., s * 0.010, base + 0.063);

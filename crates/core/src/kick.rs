@@ -95,18 +95,22 @@ impl World {
     fn boot_high(&self, d: f32) -> f32 { (self.player.eyes() + self.sim.pitch.tangent() * d - DROPS).clamp(0.1, HIGHEST) }
 
     /// What would be met by a kick from here, the way the player looks.
-    pub fn kick_meets(&self) -> Meets {
+    pub fn kick_meets(&self) -> Meets { self.kick_target().0 }
+
+    fn kick_target(&self) -> (Meets, Option<V>) {
         let far = |x: f32, y: f32| (x - self.player.x).hypotenuse(y - self.player.y);
-        let first = match (self.kick_finds(), self.kick_stands()) {
+        let body = self.kick_finds();
+        let first = match (body, self.kick_stands()) {
             // Nobody is kicked through what stands before them.
-            (Some(i), Some(k)) => { let (m, t) = (&self.mobs[i], &self.floor.things[k]); if t.solid && far(t.x, t.y) - 0.3 < far(m.x, m.y) - m.girth() { Meets::Thing(k) } else { Meets::Mob(i) } }
-            (Some(i), None) => Meets::Mob(i),
+            (Some((i, d, _)), Some(k)) => { let t = &self.floor.things[k]; if t.solid && far(t.x, t.y) - 0.3 < d { Meets::Thing(k) } else { Meets::Mob(i) } }
+            (Some((i, _, _)), None) => Meets::Mob(i),
             (None, Some(k)) => Meets::Thing(k),
             _ => Meets::Rest,
         };
-        if self.seats() == 1 { return first; }
+        let at = if matches!(first, Meets::Mob(_)) { body.and_then(|(_, _, at)| at) } else { None };
+        if self.seats() == 1 { return (first, at); }
         let before = match first {
-            Meets::Mob(i) => { let m = &self.mobs[i]; far(m.x, m.y) - m.girth() }
+            Meets::Mob(_) => body.map_or(f32::INFINITY, |(_, d, _)| d),
             Meets::Thing(i) if self.floor.things[i].solid => { let t = &self.floor.things[i]; far(t.x, t.y) - 0.3 }
             _ => f32::INFINITY,
         };
@@ -117,19 +121,36 @@ impl World {
             let d = far(q.x, q.y) - crate::tuning::PLAYER_R;
             let off = angle_gap((q.y - p.y).arctangent2(q.x - p.x), p.face);
             (d >= 0. && d < before && d <= REACH && off <= ARC.to_radians() && clear(&self.floor, p.x, p.y, q.x, q.y, false)).then_some((k, d.larger(0.) + off * ASIDE))
-        }).min_by(|a, b| a.1.against(&b.1)).map_or(first, |(k, _)| Meets::Friend(k))
+        }).min_by(|a, b| a.1.against(&b.1)).map_or((first, at), |(k, _)| (Meets::Friend(k), None))
     }
     /// Whom it meets: one, whoever is nearest to where the kicker looks.
-    fn kick_finds(&self) -> Option<usize> {
+    fn kick_finds(&self) -> Option<(usize, f32, Option<V>)> {
         let p = &self.player;
         let near = crate::tuning::falls::STRIKES;
         let reach = if p.motion.air_kick { crate::tuning::traversal::AIR_KICK_REACH } else { REACH };
+        let mut parts = Vec::new();
+        let mut spare = [Vec::new(), Vec::new()];
         self.mobs.iter().enumerate().filter(|(_, m)| m.fightable() && m.h <= 1.2 && (near.0..=near.1).contains(&(self.mob_above(m) + if self.floor.tall { m.h } else { 0. }))).filter_map(|(i, m)| {
             let (dx, dy) = (m.x - p.x, m.y - p.y);
+            if m.posed_contact() {
+                if dx.hypotenuse(dy) > reach + m.contact_radius() { return None; }
+                m.stand(1., &mut parts, &mut spare);
+                let best = m.contact_slots().filter_map(|s| {
+                    let at = parts[s.part as usize].put(s.at) + V(0., 0., m.z);
+                    let (dx, dy) = (at.0 - p.x, at.1 - p.y);
+                    let d = dx.hypotenuse(dy);
+                    let off = angle_gap(dy.arctangent2(dx), p.face);
+                    (d <= reach && (d <= 0.3 || off <= ARC.to_radians()) && (at.2 - p.z - self.boot_high(d)).abs() <= SOLE)
+                        .then_some((d + off * ASIDE, d, at))
+                }).min_by(|a, b| a.0.against(&b.0));
+                let (score, d, at) = best?;
+                return crate::nav::sees(&self.floor, (p.x, p.y, p.z + self.boot_high(0.)), (at.0, at.1, at.2), false)
+                    .then_some((score, i, d, Some(at)));
+            }
             let d = dx.hypotenuse(dy) - m.girth();
             let off = angle_gap(dy.arctangent2(dx), p.face);
-            (d <= reach && (d <= 0.3 || off <= ARC.to_radians() + m.girth() - 0.35) && clear(&self.floor, p.x, p.y, m.x, m.y, false)).then_some((i, d.larger(0.) + off * ASIDE))
-        }).min_by(|a, b| a.1.against(&b.1)).map(|(i, _)| i)
+            (d <= reach && (d <= 0.3 || off <= ARC.to_radians() + m.girth() - 0.35) && clear(&self.floor, p.x, p.y, m.x, m.y, false)).then_some((d.larger(0.) + off * ASIDE, i, d, None))
+        }).min_by(|a, b| a.0.against(&b.0)).map(|(_, i, d, at)| (i, d, at))
     }
 
     /// The boot is where it was going.
@@ -151,7 +172,7 @@ impl World {
         self.sim.fist = harm > 0;
         let mut back = 0.;
         let mut any = false;
-        let meets = self.kick_meets();
+        let (meets, posed) = self.kick_target();
         // Two friends can send the same stone on together, or stop it between them.
         if let Meets::Friend(k) = meets {
             let q = self.seat(k);
@@ -178,15 +199,16 @@ impl World {
             any = true;
             let mut mobs = std::mem::take(&mut self.mobs);
             let m = &mut mobs[i];
-            let a = if gem_matter::bulky(m.figure()) { face } else { (m.y - y).arctangent2(m.x - x) };
+            let a = if let Some(at) = posed { (at.1 - y).arctangent2(at.0 - x) } else if gem_matter::bulky(m.figure()) { face } else { (m.y - y).arctangent2(m.x - x) };
             let heavy = unmoved(m);
             let speed = self.boot_speed(a);
             let (its, own) = self.shared(speed, mine, m);
             back = own;
-            let (id, at) = (m.id, V(m.x, m.y, m.z + m.h + self.boot_high((m.x - x).hypotenuse(m.y - y))));
+            let (id, at) = (m.id, posed.unwrap_or_else(|| V(m.x, m.y, m.z + m.h + self.boot_high((m.x - x).hypotenuse(m.y - y)))));
             let of = m.shield.as_ref().filter(|_| m.guards() && angle_gap(a + std::f32::consts::PI, m.face) < crate::tuning::shields::FRONT)
                 .map_or_else(|| m.body.mostly(m.figure()), |h| h.body.mostly(Figure::Shield));
-            mark(&mut landed, V(m.x - a.cosine() * m.girth(), m.y - a.sine() * m.girth(), at.2 - m.z), of, heavy, speed);
+            let surface = posed.unwrap_or_else(|| V(m.x - a.cosine() * m.girth(), m.y - a.sine() * m.girth(), at.2));
+            mark(&mut landed, surface - V(0., 0., m.z), of, heavy, speed);
             self.flies_off(of, crate::flakes::colour(of), CHIPS, (landed.x, landed.y, landed.h), None, 2.2, 1.6);
             self.off(crate::flakes::Flakes { of, rgb: crate::flakes::colour(of), lost: CHIPS, speed: 0.9, up: 0.5, how: crate::flakes::How::Raised }, (landed.x, landed.y, landed.h), None);
             let cut = if harm > 0 { self.punches(a, m.z) } else { Cut::None };

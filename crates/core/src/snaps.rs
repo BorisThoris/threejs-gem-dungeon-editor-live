@@ -92,7 +92,11 @@ impl Gear {
     /// What more it takes to make every weapon whole, in ether; 0 if they are.
     pub(crate) fn breaks_cost(&self, weapons: &[Weapon]) -> f32 { weapons.iter().map(|w| &self.blades[*w as usize]).map(|b| if b.broke != Broke::No { WHOLE_ETHER } else if b.char >= CHAR_MENDS { b.char * CHAR_ETHER } else { 0. }).sum() }
     pub(crate) fn blades_text(&self) -> String {
-        self.blades.iter().zip(self.fittings).map(|(b, fit)| {
+        let crossbow = Weapon::Crossbow as usize;
+        let n = if self.blades[crossbow] == Blade::default() && self.fittings[crossbow] == Fitting::Bare {
+            crate::arms_slots::LEGACY
+        } else { Weapon::ALL.len() };
+        self.blades.iter().zip(self.fittings).take(n).map(|(b, fit)| {
             let mut line = format!("{}:{}", b.broke as u8, b.char);
             if fit != Fitting::Bare { line.push_str(&format!(":{}", fit as u8)); }
             line

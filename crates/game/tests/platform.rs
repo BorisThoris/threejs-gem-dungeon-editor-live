@@ -149,9 +149,10 @@ fn friends_can_read_what_one_is_doing() {
 /// The shop's words say how many there are of what the program has a list of.
 #[test]
 fn the_shop_counts_as_the_program_does() {
-    use gem_core::data::{Item, Pair, Relic};
+    use gem_core::data::{Family, Item, Pair, Relic};
+    let hidden_items = Item::ALL.iter().filter(|i| i.info().family != Family::Throw).count();
     let shop = include_str!("../../../steam/STORE.md");
-    for (n, word, want) in [(Deed::ALL.len(), 22, "Twenty-two deeds"), (Item::ALL.len(), 13, "Thirteen items"), (Item::ALL.len(), 13, "Thirteen kinds of thing"), (gem_core::Delver::ALL.len(), 5, "Five delvers"), (Relic::ALL.len(), 6, "Six relics"), (Pair::ALL.len(), 3, "three pairs of them"), (gem_core::tuning::FLOORS as usize, 3, "Three floors")] {
+    for (n, word, want) in [(Deed::ALL.len(), 22, "Twenty-two deeds"), (hidden_items, 13, "Thirteen items"), (hidden_items, 13, "Thirteen kinds of thing"), (gem_core::Delver::ALL.len(), 5, "Five delvers"), (Relic::ALL.len(), 6, "Six relics"), (Pair::ALL.len(), 3, "three pairs of them"), (gem_core::tuning::FLOORS as usize, 3, "Three floors")] {
         assert!(n == word && shop.contains(want), "{want}: the program has {n}");
     }
     let page = &shop[..shop.find("## Content survey").unwrap()];

@@ -445,6 +445,10 @@ impl Mob {
         use Mode::*;
         if let Some(act) = self.reigns() { return act; }
         let f = self.figure();
+        if self.kind == MobKind::Harrier && self.flag && !matches!(self.mode, Dead | Away) {
+            let (long, _) = span(f, Act::Walk);
+            return if self.moving { (Act::Walk, (self.t / long).fract()) } else { (Act::Down, 0.) };
+        }
         let flies = self.h > 0.4 && matches!(self.kind, MobKind::Harrier | MobKind::Moth | MobKind::Bats);
         // Pushed, its feet go along: back a step or two, or on if it was struck from behind.
         let far = self.slips.0.hypotenuse(self.slips.1);
@@ -452,7 +456,7 @@ impl Mob {
         let act = match self.mode {
             Dead => Act::Dead, Sleep => Act::Sleep, Rise => Act::Rise, Kneel => Act::Kneel, Down => Act::Down, Carry => Act::Carry, Stagger => Act::Stagger,
             // The blow lands when the rules say so, whatever the figure's own time.
-            Windup => return (Act::Attack, (self.t / self.windup()).smaller(1.) * strike(f) * 0.96),
+            Windup => return (Act::Attack, (self.t / self.tell()).smaller(1.) * strike(f) * 0.96),
             Attack => return (Act::Attack, strike(f) + (1. - strike(f)) * (self.t / 0.45).smaller(1.)),
             _ if self.kind == MobKind::Toad && self.v > 0.5 => Act::Under,
             _ if flies => Act::Fly, _ if self.moving => Act::Walk, _ => Act::Idle,
@@ -477,7 +481,6 @@ impl Mob {
             _ => unreachable!("a vital zone must say how much it needs"),
         })).find(|&(z, needs)| self.body.share(z) <= needs)
     }
-    fn windup(&self) -> f32 { if self.kind == MobKind::Warden { self.arms() * crate::tuning::WARDEN_WINDUP } else { self.tell() } }
 
     /// Where every part of it is in the world, `ahead` of a step from its last place to this one. What it was doing before
     /// runs into what it does now.
@@ -491,16 +494,21 @@ impl Mob {
             pose(f, act, t, b);
             gem_matter::mix(a, b, self.since / 0.12, out);
         } else { pose(f, act, t, out); }
+        let low = if matches!(self.mode, Mode::Dead | Mode::Sleep) || self.laid_low() { 0. } else { self.crawl_low() };
+        if low > 0. {
+            // A low body keeps its arms near enough to catch it.
+            let [a, b] = spare;
+            pose(f, Act::Idle, t, a);
+            std::mem::swap(out, b);
+            gem_matter::mix(b, a, low, out);
+        }
         if let Some(h) = &self.shield { crate::shields::lift(f, h.up, out); }
-        // Whoever has lost a leg leans to that side and comes down on it; without either it lies along the floor.
-        let (l, r) = if self.body.skin.is_empty() || matches!(self.mode, Mode::Dead | Mode::Sleep) || self.laid_low() || self.can(Can::Walk) == 1. { (1., 1.) } else { let g = |z| (self.body.share(z) / 0.8).smaller(1.); (g(Zone::LegL), g(Zone::LegR)) };
-        let turn = if l + r < 2. { yaw(self.face).then(gem_matter::roll((r - l) * LIMP_LEANS)).then(gem_matter::pitch((2. - l - r) * 0.5 * CRAWL_LEANS)) } else { yaw(self.face) };
-        // Drawn back for a blow that is all of it, and thrown into one.
+        let face = yaw(self.face);
         let (tips, rolls, up) = self.poise();
-        let turn = if (tips, rolls) == (0., 0.) { turn } else { turn.then(gem_matter::pitch(tips)).then(gem_matter::roll(rolls)) };
-        let sinks = (2. - l - r) * 0.5 * LEG_SINKS - up;
+        let (turn, shift) = if let Some((braces, shift)) = self.brace(out, tips, rolls) { (face.then(braces), face.go(shift)) } else if (tips, rolls) == (0., 0.) { (face, V::default()) } else { (face.then(gem_matter::pitch(tips)).then(gem_matter::roll(rolls)), V::default()) };
         let (x, y) = (self.px + (self.x - self.px) * ahead, self.py + (self.y - self.py) * ahead);
-        for p in out.iter_mut() { let at = turn.go(p.at); *p = Part { at: at + V(x, y, self.h - sinks), turn: turn.then(p.turn) }; }
+        let root = V(x, y, self.h + (1. - low) * up) + shift;
+        for p in out.iter_mut() { *p = Part { at: turn.go(p.at) + root, turn: turn.then(p.turn) }; }
         self.sways(ahead, out);
     }
 
@@ -510,6 +518,11 @@ impl Mob {
         if self.body.skin.is_empty() { return 1.; }
         let (f, b) = (self.figure(), &self.body);
         able(f, what, |z| if gem_matter::bulky(f) { b.share(z).smaller(b.cover(z)) } else { b.share(z) })
+    }
+    /// A part missing from the blueprint offers no purchase, just as a part cut away offers none.
+    pub(crate) fn limb(&self, z: Zone) -> f32 {
+        let n = if self.body.skin.is_empty() { lean(self.figure()).whole[z as usize] } else { self.body.whole[z as usize] };
+        if n == 0 { 0. } else { self.body.share(z) }
     }
     /// How much of its armour is still on it, 0 to 1; 0 for one that never had any.
     pub fn armour(&self) -> f32 { if self.body.skin.is_empty() { if lean(self.figure()).plates > 0 { 1. } else { 0. } } else { self.body.armour() } }
@@ -560,9 +573,10 @@ impl World {
         if m.body.skin.is_empty() { m.body = Body::of(m.figure(), true, m.body.rev); }
         m.stand(1., &mut self.sim.pose, &mut self.sim.spare);
         let blow = Blow { share, cut, push, at: V(m.x, m.y, m.h + 0.8), iron: m.kind == MobKind::Warden, built: false, apart: false, weight: damage, who: Some((m.kind, m.id)) };
-        let (mut hp, f) = (m.hp, m.figure());
+        let (mut hp, f, footing, left) = (m.hp, m.figure(), m.leg_support(), m.body.left);
         let done = self.carve(f, &mut m.body, &blow, |stopped| { hp -= (damage as f32 * crate::minds::harm(f, stopped)).round() as i32; finish || hp <= 0 });
         m.hp = hp;
+        if !done && m.body.left != left { m.refit_limp(&self.sim.pose, footing); }
         done
     }
 
@@ -1254,6 +1268,7 @@ impl World {
         let mut open = takers(&mobs);
         open.retain(|o| !self.untold(o.x, o.y));
         let feet = std::mem::take(&mut self.sim.feet);
+        let mut changing = Vec::new();
         // So many find a place in a step; the others wait at its feet. Where one leaves, the last of all comes to stand, and may
         // want to climb too: so the same place is asked again.
         let (mut next, mut turns) = (0, JOIN_AT_ONCE);
@@ -1275,6 +1290,7 @@ impl World {
             let Some(i) = gap else { next += 1; continue };
             let i = m.prism_seat(i);
             m.body.take(p, i, &g);
+            if m.limp.is_some() && !changing.contains(&open[o].i) { changing.push(open[o].i); }
             self.prism_sets(m, i);
             m.body.knit += 1;
             m.hp = m.hp.larger((m.max_hp as f32 * m.mass()).floor() as i32);
@@ -1282,6 +1298,13 @@ impl World {
             if m.whole() { open.swap_remove(o); }
             self.grains.swap_remove(k);
         }
+        let mut pose = std::mem::take(&mut self.sim.pose);
+        for i in changing {
+            let m = &mut mobs[i];
+            m.stand(1., &mut pose, &mut self.sim.spare);
+            m.refit_limp(&pose, m.leg_support());
+        }
+        self.sim.pose = pose;
         self.sim.feet = feet;
         mobs.append(&mut self.mobs);
         self.mobs = mobs;
@@ -1474,10 +1497,12 @@ impl World {
             let p = plan(m.figure());
             let mut pose = std::mem::take(&mut self.sim.pose);
             m.stand(1., &mut pose, &mut self.sim.spare);
+            let (footing, left) = (m.leg_support(), m.body.left);
             self.catch(p, &mut m.body);
             // What it was holding up comes down.
             let within = self.within(m.x, m.y);
             if self.sim.beat.wrapping_add(m.id) % 24 == 0 { self.come_down(m.figure(), &mut m.body, &pose, within); }
+            if m.body.left != left { m.refit_limp(&pose, footing); }
             if !m.stands_up() { m.hp = 0; }
             self.sim.pose = pose;
             m.hp = m.hp.smaller((m.max_hp as f32 * (m.mass() - ENOUGH) / (1. - ENOUGH)).ceil() as i32);
@@ -1507,6 +1532,7 @@ impl World {
             let n = p.slots.len();
             let mut pose = std::mem::take(&mut self.sim.pose);
             m.stand(1., &mut pose, &mut self.sim.spare);
+            let (footing, left) = (m.leg_support(), m.body.left);
             let place = |i: usize| pose[p.slots[i].part as usize].put(p.slots[i].at);
             let within = self.within(m.x, m.y);
             if let (true, Some(stuff)) = (drips, m.sap()) {
@@ -1537,6 +1563,7 @@ impl World {
                     self.free(s.loose(x, y, at.2, (0., 0., 0.), m.kind == MobKind::Warden));
                 }
             }
+            if m.body.left != left { m.refit_limp(&pose, footing); }
             self.sim.pose = pose;
             self.living_injuries(m);
         }

@@ -96,7 +96,7 @@ fn a_blunt_blade_is_slower_through_armour_and_still_gets_there() {
     let from = |dull: f32, clad: bool, arm: Weapon, aside: f32| {
         let mut w = meet(clad, 1.2);
         w.player.x += aside;
-        (w.player.weapon, w.player.gear.dull) = (arm, [dull; Weapon::ALL.len()]);
+        (w.player.weapon, w.player.gear.dull) = (arm, [dull; Weapon::ALL.len()].into());
         (1..40).find(|_| { blow(&mut w); w.mobs[0].mode == Mode::Dead }).expect("it can always be done")
     };
     // From five places side by side: whoever has been struck stands a little otherwise for the next blow, and a point that finds a gap once is luck.
@@ -110,7 +110,7 @@ fn a_blunt_blade_is_slower_through_armour_and_still_gets_there() {
         assert_eq!(blows(0., false, arm), blows(1., false, arm), "bone does not ask how sharp it is");
     }
     // The first blow shows it best: how much iron it takes off.
-    let bite = |dull: f32| { let mut w = meet(true, 1.2); (w.mobs[0].max_hp, w.mobs[0].hp) = (40, 40); w.player.gear.dull = [dull; Weapon::ALL.len()]; blow(&mut w); 1. - w.mobs[0].armour() };
+    let bite = |dull: f32| { let mut w = meet(true, 1.2); (w.mobs[0].max_hp, w.mobs[0].hp) = (40, 40); w.player.gear.dull = [dull; Weapon::ALL.len()].into(); blow(&mut w); 1. - w.mobs[0].armour() };
     assert!(bite(1.) < bite(0.) * 0.85, "{} against {}", bite(1.), bite(0.));
 }
 
@@ -288,7 +288,7 @@ fn a_checkpoint_keeps_what_is_worn_and_an_old_one_has_none() {
     assert_eq!(back.checkpoint(), text);
     let old: String = text.split(' ').filter(|p| !["dull=", "plates=", "cracked="].iter().any(|k| p.starts_with(k))).collect::<Vec<_>>().join(" ");
     let old = World::resume(&old).expect("a save from before there was any of this");
-    assert_eq!((old.player.gear.dull, old.player.gear.armour(), old.player.gear.cracked), ([0.; Weapon::ALL.len()], 0., false));
+    assert_eq!((*old.player.gear.dull, old.player.gear.armour(), old.player.gear.cracked), ([0.; Weapon::ALL.len()], 0., false));
     // And one that somebody has been at.
     for (from, to) in [("cracked=1", "cracked=x"), ("plates=Ironhand:", "plates=Nobody:"), ("dull=0.31", "dull=NaN")] { assert!(text.contains(from)); World::resume(&text.replace(from, to)).unwrap().audit().unwrap(); }
 }

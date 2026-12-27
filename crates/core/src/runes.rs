@@ -610,7 +610,7 @@ impl World {
         else if n > 0. {
             let from = self.ember_source(n)?;
             // A tow head already claims its oil. The same flame cannot pay both bills.
-            if from.is_none() && s.carrier == Carrier::Impact && self.player.weapon == Weapon::Bow
+            if from.is_none() && s.carrier == Carrier::Impact && self.player.weapon.uses_shafts()
                 && self.player.arms.head == 4 && self.player.oil < n + crate::tuning::arms::TOW {
                 return Err("The tow and the rune each need oil.".into());
             }

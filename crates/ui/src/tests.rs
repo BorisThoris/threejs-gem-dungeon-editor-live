@@ -117,8 +117,9 @@ fn every_item_and_writing_fits() {
         let world = sc.world.as_mut().unwrap();
         world.player.items = vec![*item; 3];
         world.player.known = if known { Item::ALL.to_vec() } else { vec![] };
-        world.lore.charge = vec![c; 13];
-        world.notice = format!("Scratched in the wall: “{}”", WRITINGS[i]);
+        world.lore.charge = vec![c; Item::ALL.len()];
+        world.lore.charge[Item::ThrowingStar as usize] = Charge::Plain;
+        world.notice = format!("Scratched in the wall: “{}”", WRITINGS[i % WRITINGS.len()]);
         world.notice_at = world.time;
         let mut ui = Ui::new(&atlas);
         let mut out = UiFrame::default();

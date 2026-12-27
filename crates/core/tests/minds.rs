@@ -136,6 +136,38 @@ fn every_blow_is_drawn_back_for() {
 }
 
 #[test]
+fn a_crawling_guard_has_to_turn_before_it_can_lunge() {
+    let mut w = meet(MobKind::Bonehand, false, 1.1);
+    lose(&mut w, &[Zone::LegL, Zone::LegR]);
+    w.mobs[0].face = UP;
+    step(&mut w);
+    let m = &w.mobs[0];
+    let turned = gem_core::sim::angle_gap(m.face, UP);
+    assert!(turned > 0. && turned <= tuning::footing::CRAWL_TURN * tuning::DT + 0.001, "turned {turned} rad in one step");
+    assert_eq!(m.mode, Mode::Chase, "it must bring its body around first");
+    for _ in 0..15 {
+        step(&mut w);
+        assert_eq!(w.mobs[0].mode, Mode::Chase, "it cannot come around halfway in a quarter second");
+    }
+    until(&mut w, 2., |w| w.mobs[0].mode == Mode::Windup).expect("it can lunge once it has turned");
+    assert_eq!(w.mobs[0].wits.by, Move::Lunge);
+}
+
+#[test]
+fn a_guard_cannot_finish_the_swing_of_a_hand_it_lost() {
+    let mut w = meet(MobKind::Bonehand, false, 1.1);
+    until(&mut w, 3., |w| w.mobs[0].mode == Mode::Windup).expect("a sword blow is drawn back");
+    assert_eq!(w.mobs[0].wits.by, Move::Blow);
+    lose(&mut w, &[Zone::ArmR, Zone::Held]);
+    w.mobs[0].t = 2.;
+    step(&mut w);
+    assert_eq!(w.mobs[0].mode, Mode::Chase);
+    assert!(!saw(&w, Ev::Hurt) && !saw(&w, Ev::BoneSwing));
+    until(&mut w, 3., |w| w.mobs[0].mode == Mode::Windup).expect("it can still try with the other hand");
+    assert_eq!(w.mobs[0].wits.by, Move::Rake);
+}
+
+#[test]
 fn one_arm_is_slower_and_leaves_it_open() {
     let took = |gone: &[Zone]| { let mut w = meet(MobKind::Bonehand, false, 1.1); lose(&mut w, gone); until(&mut w, 3., |w| w.mobs[0].mode == Mode::Windup).unwrap(); (until(&mut w, 3., |w| w.mobs[0].mode == Mode::Attack).unwrap(), until(&mut w, 3., |w| w.mobs[0].mode == Mode::Chase).unwrap()) };
     let (whole, one) = (took(&[]), took(&[Zone::ArmL]));
@@ -337,6 +369,25 @@ fn a_harrier_with_no_wings_fights_on_from_the_ground() {
     until(&mut w, 14., |w| w.mobs[0].mode == Mode::Windup).expect("it comes over the floor");
     assert_eq!(w.mobs[0].wits.by, Move::Lunge);
     assert!(w.mobs[0].h < 0.1 && saw(&w, Ev::Gather));
+}
+
+#[test]
+fn losing_the_wings_in_a_dive_turns_it_into_a_fall() {
+    let mut w = meet(MobKind::Harrier, false, 0.65);
+    let m = &mut w.mobs[0];
+    m.gone = false;
+    m.h = 2.;
+    m.set(Mode::Attack);
+    m.t = 0.31;
+    m.py = m.y - 0.04;
+    let from = m.y;
+    lose(&mut w, &[Zone::ArmL, Zone::ArmR]);
+    step(&mut w);
+    let m = &w.mobs[0];
+    assert_eq!(m.mode, Mode::Down);
+    assert!(m.h > 0. && m.h < 2. && m.y > from, "the dive carries into the fall: height {}, y {}", m.h, m.y);
+    until(&mut w, 2., |w| w.mobs[0].h == 0.).expect("it falls to the floor");
+    assert!(!saw(&w, Ev::Hurt) && !saw(&w, Ev::HarrierDive), "the interrupted dive cannot land a blow");
 }
 
 #[test]

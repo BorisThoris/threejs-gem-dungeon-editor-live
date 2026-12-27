@@ -9,6 +9,9 @@
 use crate::same::Same;
 use crate::same::Alike;
 mod tools;
+mod crossbow;
+pub(crate) use crossbow::bolt;
+pub use crossbow::{bolt_in_rail, shaft_length};
 pub use tools::{SHAFT, STAFF_GRIP, arrow, bow_release, fitting, loose, nocked};
 pub(crate) use tools::in_hand;
 
@@ -71,7 +74,7 @@ pub fn limb_anchors(f: Figure) -> [Option<(usize, usize)>; 2] {
     if !matches!(f, Figure::ArmLantern | Figure::ArmSword | Figure::ArmSpear | Figure::ArmAxe | Figure::ArmPistol
         | Figure::ArmBlunderbuss | Figure::ArmShield | Figure::ArmMaul | Figure::ArmGreatsword | Figure::ArmBill
         | Figure::ArmKnife | Figure::ArmPick | Figure::ArmStaff | Figure::ArmFlail | Figure::ArmBow | Figure::ArmBailiff
-        | Figure::ArmSurveyor | Figure::ArmRam | Figure::ArmCaster | Figure::ArmSatchelLeft | Figure::ArmSatchelRight) {
+        | Figure::ArmSurveyor | Figure::ArmRam | Figure::ArmCaster | Figure::ArmCrossbow | Figure::ArmSatchelLeft | Figure::ArmSatchelRight) {
         return [None; 2];
     }
     *ALL[f as usize].get_or_init(|| {
@@ -306,11 +309,11 @@ pub const SUPPORT_GAP: f32 = 0.29;
 
 /// A figure that uses the other hand to support the weapon or draw its bowstring.
 pub fn two_handed(f: Figure) -> bool {
-    matches!(f, Figure::ArmMaul | Figure::ArmGreatsword | Figure::ArmBow | Figure::ArmBlunderbuss | Figure::ArmSurveyor | Figure::ArmRam | Figure::ArmCaster)
+    matches!(f, Figure::ArmMaul | Figure::ArmGreatsword | Figure::ArmBow | Figure::ArmBlunderbuss | Figure::ArmSurveyor | Figure::ArmRam | Figure::ArmCaster | Figure::ArmCrossbow)
 }
 
 /// How a figure is moved so that a hand keeps to its corner of the screen, there to be seen from two units off.
-pub fn place(f: Figure) -> V { v(0.70, match f { Figure::ArmLantern => -0.52, Figure::LegKick => 0.04, Figure::ArmShield => -0.40, Figure::ArmPistol | Figure::ArmBlunderbuss | Figure::ArmBailiff | Figure::ArmSurveyor | Figure::ArmRam | Figure::ArmCaster => 0.15, Figure::ArmBow => 0., _ => 0.52 }, -0.29) }
+pub fn place(f: Figure) -> V { v(0.70, match f { Figure::ArmLantern => -0.52, Figure::LegKick => 0.04, Figure::ArmShield => -0.40, Figure::ArmPistol | Figure::ArmBlunderbuss | Figure::ArmBailiff | Figure::ArmSurveyor | Figure::ArmRam | Figure::ArmCaster | Figure::ArmCrossbow => 0.15, Figure::ArmBow => 0., _ => 0.52 }, -0.29) }
 
 pub fn build(m: &mut Model, f: Figure, act: Act, t: f32) {
     let step = if act == Act::Walk { let (s, c) = (t * TAU).sine_cosine(); v(0., 0.014 * s, 0.010 * c * c) } else { V::default() };
@@ -319,6 +322,7 @@ pub fn build(m: &mut Model, f: Figure, act: Act, t: f32) {
         Figure::ArmSpear => wield(m, &edge_swing(f, act, t), 1., 0.030, false, spear),
         Figure::ArmAxe => wield(m, &edge_swing(f, act, t), 1., 0.036, false, axe),
         Figure::ArmPistol | Figure::ArmBlunderbuss | Figure::ArmBailiff | Figure::ArmSurveyor | Figure::ArmRam | Figure::ArmCaster => gun(m, f, act, t, (1., 1.)),
+        Figure::ArmCrossbow => crossbow::held(m, act, t),
         Figure::ArmBow => tools::bow_in_hand(m, act, t),
         Figure::ArmMaul | Figure::ArmGreatsword | Figure::ArmBill | Figure::ArmKnife | Figure::ArmPick | Figure::ArmStaff | Figure::ArmFlail => tools::blow(m, f, act, t),
         Figure::LegKick => kick(m, act, t),
@@ -408,6 +412,7 @@ pub fn grip(f: Figure, act: Act, t: f32) -> (V, R) {
     let h = match f {
         Figure::ArmMaul | Figure::ArmGreatsword | Figure::ArmKnife | Figure::ArmStaff | Figure::ArmPick | Figure::ArmBill | Figure::ArmFlail => tools::held(f, act, t),
         Figure::ArmPistol | Figure::ArmBlunderbuss | Figure::ArmBailiff | Figure::ArmSurveyor | Figure::ArmRam | Figure::ArmCaster => { let (at, turn) = barrel(f, act, t); return (place(f) + at, turn); }
+        Figure::ArmCrossbow => { let (at, turn) = crossbow::frame(act, t); return (place(f) + at, turn); }
         Figure::ArmBow => { let (at, turn) = tools::nocked(act, t); return (at, R(turn.2, -turn.1, turn.0)); }
         _ => edge_swing(f, act, t),
     };

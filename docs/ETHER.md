@@ -64,8 +64,17 @@ whether it is held, its heat, its worth. Who it belongs to is a third thing, and
 whole game was made in those. What is worn, and what somebody built, costs its row's `edge` or `ball`. So armour is not a
 number on a creature: it is iron in the way. When it is gone it is gone, on that side.
 
-**An ability** is a share of some places: `Mob::can(Can::Walk)`. The rules and the creatures' minds ask only that. Nothing
-in `mobs.rs` names a leg.
+**An ability** comes from the attached grains in the places that do it. Each leg bears its own share of the weight
+(`stance.rs`). A creature leans over the one it has and comes down onto its body and arms as they lose support. A cut
+that takes away its footing starts the fall from the pose and speed it had. The joints take the weight, meet the ground
+and pull towards the stance the remaining parts can hold (`tumble.rs`). The material under it determines how quickly
+it can turn and gain speed. A crawler pulls itself in the direction it faces. A Harrier that loses lift in a dive falls
+with the motion it already had and can scrabble on its surviving legs or wings once it lands.
+
+A creature needs the right limb, grip and footing when it starts a blow and when it releases it. Losing them can break
+the windup. A sword, shaft, shot or boot aimed at a changed body looks for grains still attached in the same pose that
+is drawn. The ground and cover can come between. A powder shot still has some help along the sight against an intact,
+upright foe.
 
 **A meeting** is one row in `MEETINGS`: two stuffs and one of quench, light, set, eat. A new stuff needs an entry in `props::holds` before a barrel can hold it. One with a `flow` and a row
 there works in barrels, wounds, pools and fire at once, and that is the test of any further rule: it goes in the bank or

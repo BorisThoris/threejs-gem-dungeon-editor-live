@@ -7,6 +7,7 @@ use gem_matter::same::Same;
 use gem_matter::same::Alike;
 use crate::blame::Spark;
 use crate::data::Weapon;
+use crate::arms_slots::WeaponSlots;
 use crate::gear::Gear;
 use crate::state::*;
 use crate::tuning::{DT, gear::NICKS, temper::*};
@@ -16,7 +17,7 @@ use gem_matter::{Meet, Stuff, meet};
 
 /// The iron of each weapon in the order of `Weapon`: how hot it is, in the steps of a grain, and what the last bath made of it.
 #[derive(Clone, Debug, Default, PartialEq)]
-pub struct Irons { pub heat: [f32; Weapon::ALL.len()], pub temper: [Temper; Weapon::ALL.len()], /// The coals one of them is being held in, by thing, and which it is.
+pub struct Irons { pub heat: WeaponSlots<f32>, pub temper: WeaponSlots<Temper>, /// The coals one of them is being held in, by thing, and which it is.
     pub(crate) held: Option<(usize, Weapon)> }
 crate::pack::pack!(Irons { heat, temper, held });
 impl crate::pack::Pack for Temper {

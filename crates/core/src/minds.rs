@@ -9,7 +9,7 @@ use crate::nav::{self, FAR, clear};
 use crate::state::*;
 use crate::tuning::minds::*;
 use crate::tuning::{BONE_CLAWS, BONE_REACH, BONE_WINDUP, DT};
-use gem_matter::{Can, Figure, Meet, Stuff, anatomy, plan, bank::{carries, sears}, meet};
+use gem_matter::{Can, Figure, Meet, Stuff, Zone, anatomy, has, plan, bank::{carries, sears}, meet};
 use std::f32::consts::PI;
 
 /// A way of hurting somebody.
@@ -71,15 +71,29 @@ pub struct Folk { pub(crate) id: u32, pub(crate) kind: MobKind, pub(crate) x: f3
 impl Mob {
     /// What it would do to somebody within reach, with what is left of it.
     pub fn best(&self) -> Move {
-        if self.can(Can::Walk) < CRAWLS || self.can(Can::Fly) < FLIES || crate::beings::legless(self.figure()) { Move::Lunge }
-        else if !self.disarmed() && self.can(Can::Grip) > 0. { Move::Blow }
-        else if self.can(Can::Claw) >= RAKES { Move::Rake }
+        if self.ground_support() < CRAWLS || crate::beings::legless(self.figure()) { Move::Lunge }
+        else if self.can_use(Move::Blow) { Move::Blow }
+        else if self.can_use(Move::Rake) { Move::Rake }
         else { Move::Ram }
+    }
+    /// A blow still needs its contact and its striking organ when it comes, however far along it already was.
+    pub(crate) fn can_use(&self, by: Move) -> bool {
+        use crate::tuning::footing::PURCHASE;
+        if !self.has_control() { return false; }
+        let f = self.figure();
+        let steady = self.ground_support() >= CRAWLS;
+        match by {
+            Move::Blow => steady && !self.disarmed() && self.can(Can::Grip) > 0.,
+            Move::Rake => steady && if has(f, Can::Claw) { self.can(Can::Claw) >= RAKES } else { self.limb(Zone::ArmL).larger(self.limb(Zone::ArmR)) >= PURCHASE },
+            Move::Ram => steady && !self.rooted() && self.limb(Zone::Head) >= PURCHASE,
+            Move::Lunge => !self.rooted() && !self.flies() && self.can_drag() >= PURCHASE,
+        }
     }
     /// It strikes with one arm and nothing to steady it.
     fn one_armed(&self) -> bool { self.can(Can::Claw) < 0.6 }
     /// How long the blow it is at is drawn back for, and how long it is open afterwards.
     pub fn tell(&self) -> f32 {
+        if self.kind == MobKind::Warden && matches!(self.wits.by, Move::Blow | Move::Rake) { return self.wits.grace + crate::tuning::WARDEN_WINDUP * self.arms(); }
         let r = self.reaches(self.wits.by);
         self.wits.grace + if self.wits.by != Move::Blow { r.tell } else { r.tell * self.arms() * if self.one_armed() { ONE_ARM_SLOWER } else { 1. } }
     }
@@ -100,7 +114,7 @@ impl Mob {
     /// It had armour, and has lost it.
     pub fn shorn(&self) -> bool { self.wits.wore > 0.5 && self.armour() < SHORN }
     /// A Harrier that will not fly again.
-    pub(crate) fn downed(&self) -> bool { self.can(Can::Fly) < FLIES }
+    pub(crate) fn downed(&self) -> bool { self.can(Can::Fly) <= FLIES }
 }
 
 /// What share of a blow is felt, when the armour took so much of it, 0 to 1. Whoever is plates on straps feels it more where
@@ -233,9 +247,8 @@ impl World {
     pub(crate) fn gropes(&mut self, m: &mut Mob, speed: f32) {
         let Some(at) = m.wits.heard else { return self.searches(m, speed * GROPES, 0.3) };
         if (at.0 - m.x).hypotenuse(at.1 - m.y) < m.reaches(m.best()).near * 0.9 {
-            self.gropes_anew(m);
-            m.face = (at.1 - m.y).arctangent2(at.0 - m.x);
-            self.draws_back(m);
+            let dir = (at.1 - m.y).arctangent2(at.0 - m.x);
+            if self.turn_toward(m, dir) { self.gropes_anew(m); self.draws_back(m); }
         } else if !self.errand(m, at, speed) { m.wits.heard = None; }
     }
 
@@ -263,7 +276,8 @@ impl World {
         let face = m.face;
         let to = (self.player.x + a.cosine() * KEEPS_OFF, self.player.y + a.sine() * KEEPS_OFF);
         self.go(m, to, speed * 0.8, 0.3);
-        m.face = face + ((dir - face + PI).rem_euclid(PI * 2.) - PI) * 0.18;
+        // It can keep its eyes on the player while sidestepping only as far as its feet support that.
+        if m.ground_support() >= 1. { m.face = face; self.turn_toward(m, dir); }
         true
     }
     /// On its way to the others; there, it makes enough noise to wake them.
@@ -279,13 +293,16 @@ impl World {
     // ------------------------------------------------------------ blows
     /// Begins the best blow it has, the way it faces.
     pub(crate) fn draws_back(&mut self, m: &mut Mob) {
-        (m.wits.by, m.wits.landed) = (m.best(), false);
+        let by = m.best();
+        if !m.can_use(by) { return; }
+        (m.wits.by, m.wits.landed) = (by, false);
         m.set(Mode::Windup);
         if m.wits.by.reach().dash > 0. { self.emit(Ev::Gather, m.x, m.y, (m.wits.by == Move::Ram) as u8 as f32); }
         self.drawn_back(m);
     }
     /// The blow comes, or whoever deals it does.
     pub(crate) fn lands(&mut self, m: &mut Mob, who: &'static str) {
+        if !m.can_use(m.wits.by) { return; }
         let r = m.reaches(m.wits.by);
         let (d, dir) = self.to_player(m);
         let clear = |w: &World, m: &Mob| clear(&w.floor, m.x, m.y, w.player.x, w.player.y, false);
@@ -297,9 +314,11 @@ impl World {
                 self.weapon_gives(m);
                 self.charge_climbs_to(m);
             }
-        } else if m.t < DASH_S {
-            let step = r.dash * DT / DASH_S;
-            self.mob_slides(m, m.face.cosine() * step, m.face.sine() * step, 0.3, false);
+        } else {
+            let (long, force) = if m.wits.by == Move::Lunge { (crate::tuning::footing::LOW_DASH, m.can_drag()) } else { (DASH_S, m.ground_support()) };
+            if m.t >= long { return; }
+            let step = r.dash * force * DT / long;
+            self.mob_slides(m, m.face.cosine() * step, m.face.sine() * step, 0.3, m.wits.by == Move::Lunge);
             let (d, dir) = self.to_player(m);
             if !m.wits.landed && d < DASH_TOUCH && (d < 0.3 || crate::sim::angle_gap(dir, m.face) < 1.2) && clear(self, m) { m.wits.landed = true; if self.struck(who, m.x, m.y, m.strikes()) { self.struck_home(); } }
         }

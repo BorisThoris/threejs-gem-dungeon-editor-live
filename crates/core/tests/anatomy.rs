@@ -64,8 +64,12 @@ fn a_weapon_nobody_comes_for_falls_to_grains() {
     for _ in 0..8 { if !w.lost.is_empty() { break; } w.mobs[0].hp = 9; blow(&mut w, 0.); }
     let id = w.mobs[0].id;
     for _ in 0..12 { if w.mobs.iter().all(|m| m.id != id || m.mode == Mode::Dead) { break; } if let Some(m) = w.mobs.iter_mut().find(|m| m.id == id) { m.hp = 1; } blow(&mut w, 0.); }
+    let weapon = w.lost.iter().find(|l| l.owner == id && l.limp.is_none() && l.body.share(Zone::Held) > 0.).expect("there is a dropped weapon to come apart");
+    // See the fallen weapon within gathering range, wherever the blows sent it.
+    w.lab_stand(weapon.at.0, weapon.at.1 + 0.65);
     wait(&mut w, 4.);
-    assert!(w.lost.iter().all(|l| l.suit.is_some()), "but for his armour, which somebody might");
+    let remaining: Vec<_> = w.lost.iter().map(|l| (l.figure, l.at, l.suit, l.t, l.owner)).collect();
+    assert!(w.lost.iter().all(|l| l.suit.is_some()), "but for his armour, which somebody might: {remaining:?}");
 }
 
 #[test]
@@ -93,6 +97,42 @@ fn a_leg_less_is_a_limp_and_two_a_crawl() {
     let up = head(&w.mobs[0]);
     w.mobs[0].strip(&[Zone::LegL, Zone::LegR]);
     assert!(head(&w.mobs[0]) < up - 0.3);
+}
+
+#[test]
+fn a_body_braces_on_the_grains_it_still_has() {
+    let w = meet(false, 4.);
+    let mut m = w.mobs[0].clone();
+    m.set(Mode::Idle);
+    m.face = 0.;
+    m.since = 1.;
+    let posed = |m: &Mob, zone: Zone| {
+        let (mut parts, mut spare) = (vec![], Default::default());
+        m.stand(1., &mut parts, &mut spare);
+        gem_matter::plan(m.figure()).slots.iter().enumerate()
+            .filter(|(i, s)| s.zone == zone && m.body.skin.get(*i).is_none_or(|s| s.held))
+            .map(|(_, s)| parts[s.part as usize].put(s.at)).collect::<Vec<_>>()
+    };
+    let centre = |m: &Mob| {
+        let head = posed(m, Zone::Head);
+        head.iter().fold(V::default(), |a, p| a + *p) * (1. / head.len() as f32)
+    };
+    let up = centre(&m);
+    let mut other = m.clone();
+    m.strip(&[Zone::LegL]);
+    other.strip(&[Zone::LegR]);
+    let (right, left) = (centre(&m), centre(&other));
+    assert!(left.1 < up.1 && up.1 < right.1, "Head leans towards the surviving leg: {left:?}, {up:?}, {right:?}");
+    for (m, leg) in [(&m, Zone::LegR), (&other, Zone::LegL)] {
+        let floor = posed(m, leg).iter().map(|p| p.2).fold(f32::INFINITY, f32::min);
+        assert!((0. ..=gem_matter::GRAIN * 1.5).contains(&floor), "{leg:?} should rest at floor height: {floor}");
+    }
+    m.strip(&[Zone::LegR]);
+    let low = centre(&m);
+    assert!(low.2 < up.2 - 0.4 && low.2 > 0., "Head has come down with the weight: {up:?}, {low:?}");
+    for z in [Zone::Heart, Zone::Torso, Zone::Head, Zone::ArmL, Zone::ArmR] {
+        assert!(posed(&m, z).iter().all(|p| p.2 >= 0.), "{z:?} must be above the floor");
+    }
 }
 
 #[test]

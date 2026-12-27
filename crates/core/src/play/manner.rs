@@ -86,7 +86,7 @@ fn belt(w: &World, chased: Option<(f32, &Mob)>) -> Option<usize> {
             Item::Snare => chased.is_some_and(|c| c.0 > 2. && c.0 < 5. && blows(w, c.1) > 2) && !w.floor.doors.iter().any(|d| d.locked),
             Item::Bomb => !kept && warden.is_some_and(|c| c.0 > 2. && c.0 < 4.),
             Item::Rattle => w.alarm < 1. && warden.is_some_and(|c| c.0 > 5.),
-            Item::Mire | Item::Gloom => false,
+            Item::Mire | Item::Gloom | Item::ThrowingStar => false,
         }
     }).map(|k| p.place(k))
 }

@@ -43,7 +43,7 @@ impl World {
     fn when_paid(&self) -> &'static str {
         match self.player.weapon {
             Weapon::Ram | Weapon::Staff => "Heavy hit only",
-            Weapon::Bow => "On release, even on a miss",
+            Weapon::Bow | Weapon::Crossbow => "On release, even on a miss",
             Weapon::Blunderbuss => "Once per powder blast, even on a miss",
             w if w.info().balls > 0 => "On a powder shot, even on a miss",
             _ => "On a hit that takes effect",
