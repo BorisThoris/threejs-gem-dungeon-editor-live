@@ -1,7 +1,7 @@
 //! A record of which ways have brought a delver home, and what work is available on the road.
 
 use gem_matter::Stuff;
-use crate::{Ev, Phase, Records, World, land::Spot, map::Tile, tuning::hoist::IRON};
+use crate::{Ev, Phase, Records, World, hoist::{CELLAR, is_handle}, land::Spot, map::{ThingKind, Tile}, tuning::hoist::{FEE, IRON, LOAD}};
 
 pub const ENTRANCES: [&str; 3] = ["Front stair", "Cave", "Cellar"];
 
@@ -50,5 +50,24 @@ impl World {
         if let Some(stuff) = hoist.parcel() { Heist::Collect(stuff) }
         else if hoist.ready() { Heist::Send }
         else { Heist::NeedHoist }
+    }
+
+    pub fn road_commission(&self) -> Option<String> {
+        if !self.floor.is_country() || self.phase != Phase::Play { return None; }
+        let quote = self.freight_quote()?;
+        let (cargo, pay) = (quote.cargo.row().name, quote.pay.row().name);
+        if !self.floor.things.iter().any(|t| is_handle(t) && !t.gone && self.has_arm(t.id)) {
+            return Some("The upper hoist handle is broken.".into());
+        }
+        let earned = quote.earns;
+        Some(match self.home.hoist.parcel() {
+            Some(s) if s != quote.cargo => format!("Stand and take the ordinary {} parcel before sending more.", s.row().name),
+            Some(s) if self.player.craft.store.room(s) < LOAD || self.player.craft.store.room(quote.pay) < earned =>
+                format!("Commission ready. Make room for {LOAD} {cargo} and {earned} {pay}."),
+            Some(_) => format!("Crouch at the upper handle for {LOAD} {cargo} and {earned} {pay} for the haul."),
+            None if self.ways.open & (1 << CELLAR) == 0 || !self.floor.things.iter().any(|t| t.kind == ThingKind::Stairs && t.n == CELLAR as i32 && !t.gone) =>
+                "Open the cellar stair to take a freight commission.".into(),
+            None => format!("Crouch at the handles to ship {LOAD} {cargo} for {FEE} wood. Keep the cargo and earn {earned} {pay} above."),
+        })
     }
 }
