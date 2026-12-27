@@ -12,8 +12,6 @@ use gem_core::tuning::beds::ROOF;
 /// The sky, as `dug.wgsl` counts it among the kinds, and its colour.
 const SKY: u8 = 7;
 const DAY: [u8; 3] = [150, 178, 204];
-/// By how much lower a bed hangs at each of four steps before it comes down, in 64ths of a tile: one sees it part from what is beside it.
-const SAGS: i32 = 3;
 /// Wet sand is darker, by so many of 256.
 const WET: u32 = 190;
 
@@ -38,16 +36,14 @@ impl Beds {
     /// Whether they are other slabs than before.
     pub fn follow(&mut self, f: &Floor, biomes: &[u8]) -> bool {
         let (b, key) = (&f.beds, (Some(f.which()), f.beds.rev));
-        let moves = b.moves();
+        let moves = !b.lumps.is_empty();
         if key == self.key && !moves && !self.moved { return false; }
         (self.key, self.moved) = (key, moves);
         self.slabs.clear();
-        let sags: std::collections::BTreeMap<(i32, i32), i32> = b.pieces.iter().filter_map(|p| Some((b.at(p.col), SAGS * (1 + (p.warns()? / 26).min(3) as i32)))).collect();
-        let sag = |x: i32, y: i32| sags.get(&(x, y)).copied().unwrap_or(0);
         for p in &b.pieces {
             let (x, y) = b.at(p.col);
             let (over, i) = (b.over(x, y), f.idx(x as f32 + 0.5, y as f32 + 0.5));
-            let low = over.first().map_or(b.top(x, y).unwrap_or(0), |o| o.lo - sag(x, y));
+            let low = over.first().map_or(b.top(x, y).unwrap_or(0), |o| o.lo);
             let mut s = Slab { pos: [x as f32, y as f32, up(low), 0.], size: [1., 1.], meta: [CEILING, 0, 0, GROUND], ends: [DAY[0], DAY[1], DAY[2], SKY], ..Default::default() };
             // Under another place's floor, or a cave: that is stone, and nothing of it is loose.
             if !b.sky(x, y) { dress(&mut s, Ground::Granite); }
@@ -64,7 +60,7 @@ impl Beds {
                 };
                 // The edge of the roof that is still there, and the layers over it.
                 if !b.open(a, c) && let Some(z) = b.built(x, y) { face(z, z + ROOF, None); }
-                for (n, o) in b.over(a, c).iter().enumerate() { face(if n == 0 { o.lo - sag(a, c) } else { o.lo }, o.hi, Some(o.of)); }
+                for o in b.over(a, c) { face(o.lo, o.hi, Some(o.of)); }
             }
         }
         for l in &b.lumps {
@@ -112,6 +108,10 @@ mod tests {
         // Nine tiles of slate from below, and twelve edges of the roof round them.
         let of = |k: u8, mark: u8| b.slabs.iter().filter(|s| if k == CEILING { s.meta[0] == CEILING } else { s.meta[0] >= WALL } && s.meta[3] == mark).count();
         assert_eq!((of(CEILING, GROUND), of(WALL, RAW)), (9, 12));
+        for s in b.slabs.iter().filter(|s| s.meta[0] == CEILING) {
+            let (x, y) = (s.pos[0] as i32, s.pos[1] as i32);
+            assert_eq!(s.pos[2], up(w.floor.beds.over(x, y)[0].lo));
+        }
         assert!(!b.follow(&w.floor, &[]) , "nothing has changed");
         assert!(b.slabs.iter().filter(|s| s.meta[3] == GROUND).all(|s| s.program() == crate::level::Program::Dug));
     }

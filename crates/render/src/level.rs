@@ -21,7 +21,7 @@ use gem_core::places::Which;
 /// * `meta[0]`: the kind in `& 15`; 16 its foot stands in water; 32 its layer chars, by the bank; 64 so does its second layer; 128 it is on the page of `pages`, and `pos[3]` says where.
 /// * `meta[1]`, wild slabs apart: the layer in `& 15`: the looks, and `CEILINGS` more for ceilings. In `>> 4` the layer it runs into at a border, to be looked at only where `ends` is not nought.
 /// * `meta[2]`: which neighbours stand higher. On a torn wall only, bit 16 marks a rock strip in pos[3].
-/// * `meta[3]`: 0 for most. Of ceilings, 1..=96 how much is asked of the roof, for the lens, 100..=103 a crack that opens, 110 one that has closed, and 120 where it is broken. 126 a raw face, where a block is out of a wall (`masonry`), its former faces in the high bits of `meta[1]`, 127 on a wall or underfoot is earth that has come through a wall (`EARTH`). Over 127 it is drawn by `fs_land` (`program`). 253 rock of
+/// * `meta[3]`: 0 for most. Of ceilings, 1..=96 how much is asked of the roof, for the lens, and 120 where it is broken. 126 a raw face, where a block is out of a wall (`masonry`), its former faces in the high bits of `meta[1]`, 127 on a wall or underfoot is earth that has come through a wall (`EARTH`). Over 127 it is drawn by `fs_land` (`program`). 253 rock of
 ///   a cave, drawn by `fs_cave`. 123 on a ceiling, a wall or a heap is ground of a room (`GROUND`), drawn by `fs_dug`, and its `ends` are no border. 128..=238 is wild ground, and `meta[1]` and the rest of
 ///   this byte say which soils meet there: there are 7, so it gets no higher. 239..=252 are free.
 /// * With water, `pos[3]` is the bed's height and `meta[1]` of a built basin is one more than its bed's stuff.
@@ -315,8 +315,7 @@ pub struct Level {
     lids: Vec<f32>, /// The original coping of walls the player has yet to damage.
     coping: std::collections::BTreeMap<(i32, i32), gem_core::earth::Coping>, /// How much less crooked it is drawn than it is, 0 to 1. For looking at.
     pub less: f32, drawn: f32,
-    /// What is to be seen of the roof, by tile: `BROKEN` where it has come down, `SCAR` where it cracked and held,
-    /// `CRACKS` and up to 3 more where it is on its way, or how much is asked of it, 1 to `MOST`.
+    /// What is to be seen of the roof, by tile: `BROKEN` where it has come down, or how much the Load lens says is asked of it.
     pub over: Vec<u8>,
     /// What is heaped on the floor. Send its slabs when it says so.
     pub heaps: crate::heaps::Heaps,
@@ -365,11 +364,8 @@ fn behind(pages: &mut crate::pages::Pages, slab: &mut Slab, at: (i32, i32), side
 }
 /// Ground that nobody has moved, and what fell out of it: `ends` has its colour, and in the last which it is and how far it is cracked. See `beds`.
 pub(crate) const GROUND: u8 = 123;
-/// A crack that opens, in four steps, and one that has closed.
-pub const CRACKS: u8 = 100;
-pub const SCAR: u8 = 110;
 /// From 128 on that byte says what soil it is, on the card as well.
-const _: () = assert!(BROKEN < 128 && MOST < CRACKS && CRACKS + 3 < SCAR && SCAR < BROKEN);
+const _: () = assert!(MOST < BROKEN && BROKEN < 128);
 
 impl Level {
     /// Whether there is anything on a floor that nobody built, and so a slab for `fs_cave`.
@@ -397,6 +393,19 @@ impl Level {
         if let Some(w) = world {
             self.cracks.extend(w.floor.doors.iter().enumerate().filter_map(|(i, d)| w.crack_shows(d).then_some(i)));
         }
+    }
+
+    /// Roofs occupy their laid bounds until release. The lens can show the live load on them.
+    pub(crate) fn roof_state(&mut self, world: Option<&gem_core::World>, load: bool) {
+        self.over.clear();
+        let Some(w) = world.filter(|w| load || !w.building.fallen.is_empty()) else { return };
+        self.over.resize(w.floor.tiles.len(), 0);
+        if load {
+            for (i, k) in w.roof_shares(w.player.x, w.player.y) {
+                self.over[i] = 1 + (k.clamp(0., 1.) * (MOST - 1) as f32) as u8 / 4 * 4;
+            }
+        }
+        for &i in &w.building.fallen { self.over[i] = BROKEN; }
     }
 
     /// Rebuilds when the floor under us is another one (first), or a wall has come down (second).
@@ -467,21 +476,13 @@ impl Level {
         let gone = |x: i32, y: i32| f.beds.open(x, y);
         let over = |x: i32, y: i32| self.over.get(id(x, y)).copied().unwrap_or(0);
         let unroofed = |x: i32, y: i32| over(x, y) == BROKEN || f.roof_hole(id(x, y)) || gone(x, y);
-        // A bed of rock on its way down hangs lower step by step, and one that held after all stays a little so. Where the slabs of a roof are on
-        // the page it is their joints that open.
-        // A cave may claim more page space as it is built. Only damaged roofs need a lookup.
-        let sagging: std::collections::BTreeMap<_, _> = self.over.iter().enumerate().filter_map(|(i, &k)| {
-            let sag = match k { CRACKS..SCAR => (k - CRACKS + 1) as f32 * GRAIN, SCAR => GRAIN / 2., _ => return None };
-            self.pages.at(true, i as i32 % f.w, i as i32 / f.w).is_none().then_some((i, sag))
-        }).collect();
-        let sags = |x: i32, y: i32| sagging.get(&id(x, y)).copied().unwrap_or(0.);
-        let ceil = |x: i32, y: i32| match f.beds.built(x, y) { Some(z) if gone(x, y) => z as f32 / gem_core::beds::TILE as f32, _ => f.ceil[id(x, y)] - sags(x, y) };
+        let ceil = |x: i32, y: i32| match f.beds.built(x, y) { Some(z) if gone(x, y) => z as f32 / gem_core::beds::TILE as f32, _ => f.ceil[id(x, y)] };
         const ROUND_US: [(i32, i32); 8] = [(-1, 0), (1, 0), (0, -1), (0, 1), (-1, -1), (1, -1), (-1, 1), (1, 1)];
         // Walls that are not whole any more draw themselves.
         let bitten = |x: i32, y: i32| crate::masonry::bitten(f, x, y).is_some();
         let form = self.form.as_ref().unwrap();
         let mut torn = Vec::new();
-        let caves = crate::caves::Caves::of(f, form, &gone, &sags);
+        let caves = crate::caves::Caves::of(f, form, &gone);
         if Self::dug(f) { self.lids.extend((0..f.tiles.len()).map(|i| { let (x, y) = (i as i32 % f.w, i as i32 / f.w); if caves.has(x, y) { caves.top(x, y) } else { f.ceil[i] } })); }
         for y in 0..f.h { for x in 0..f.w {
             if solid(f, x, y) { continue; }
@@ -1036,6 +1037,39 @@ impl Level {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_roof_warning_keeps_the_laid_geometry_until_release() {
+        use gem_core::{World, building::Fall, support::Load};
+
+        let mut w = World::lab_on(Floor::generate(26, 3, Default::default()));
+        let tile = (0..w.floor.tiles.len()).find(|&i| {
+            let (x, y) = (i as i32 % w.floor.w, i as i32 / w.floor.w);
+            w.floor.tiles[i].open() && !w.floor.roof_pieces(x, y).is_empty()
+                && !w.floor.things.iter().any(|t| gem_core::map::holds_roof(t.kind) && w.floor.idx(t.x, t.y) == i)
+        }).expect("a laid bay in a generated room");
+        let (x, y) = (tile as i32 % w.floor.w, tile as i32 / w.floor.w);
+        let roof = snap(w.floor.ceil[tile]);
+        let ceiling = |s: &Slab| s.meta[0] & 15 == CEILING && s.pos[..3] == [x as f32, y as f32, roof];
+        let mut level = Level::default();
+        level.roof_state(Some(&w), false);
+        assert!(level.build(&w.floor).1 && level.slabs.iter().any(ceiling));
+
+        w.building.falls.push(Fall { thing: usize::MAX, x: x as f32 + 0.5, y: y as f32 + 0.5,
+            at: w.time + 1., load: Load::Bay(tile), loose: false });
+        level.roof_state(Some(&w), false);
+        assert!(!level.build(&w.floor).1, "a warning cannot move attached material or repack its roof page");
+        assert!(level.slabs.iter().any(ceiling));
+        w.building.falls.clear();
+        w.building.held.push(tile);
+        level.roof_state(Some(&w), false);
+        assert!(!level.build(&w.floor).1, "a bay that held still occupies its original bounds");
+
+        w.lab_unroof(x, y, x + 1, y + 1);
+        assert!(w.building.fallen.contains(&tile));
+        level.roof_state(Some(&w), false);
+        assert!(level.build(&w.floor).1 && !level.slabs.iter().any(ceiling));
+    }
 
     #[test]
     fn an_open_roof_shows_the_ends_of_its_surviving_slabs() {

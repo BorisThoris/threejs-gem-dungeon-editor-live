@@ -139,8 +139,6 @@ pub struct Pages { was: Vec<Was>, of: HashMap<(bool, i32, i32), u32>, /// Where 
     /// Ground that nobody laid, which comes before all else on the page.
     pub(crate) fields: crate::fields::Fields,
     gives: Vec<((i32, i32), i32)>, cracked: u32, changed_walls: HashSet<(i32, i32, usize)>,
-    /// How far joints of roofs stand open, by tile, and how far they did when they were last looked at.
-    parted: BTreeMap<usize, u8>, was_parted: BTreeMap<usize, u8>,
     was_cuts: BTreeMap<(bool, usize), u64>,
     /// Which have still to be looked at.
     todo: Vec<(bool, Area)>, /// Only what is in sight or close by is laid, for somebody walks about. Else all of it is, sooner or later.
@@ -224,10 +222,8 @@ impl Pages {
         self.beamed = looks.iter().fold(0u32, |a, (r, l)| page_key(a, *r as u32) ^ l);
         (self.beams, self.looks) = (all.to_vec(), looks);
     }
-    /// How far the joints of each roof stand open. Before `follow`.
-    pub fn parts(&mut self, all: BTreeMap<usize, u8>) { self.parted = all; }
     /// Something other than the floor itself that is to be seen on the page, in a number.
-    pub fn told(&self) -> u32 { self.parted.iter().fold(self.beamed ^ self.cracked, |a, (i, k)| page_key(a, (*i as u32) << 3 | *k as u32)) }
+    pub fn told(&self) -> u32 { self.beamed ^ self.cracked }
 
     /// The cells in which rooms and beams lie.
     #[cfg(test)]
@@ -307,16 +303,14 @@ impl Pages {
     fn arrange(&mut self, f: &Floor, new: bool, compact: u8) {
         let mut now: Vec<Was> = (0..f.tiles.len()).map(|i| Was { ground: f.ground[i], ceil: f.ceil[i], open: f.tiles[i].open(), wall: f.tiles[i].open() && f.walls.at(i as i32 % f.w, i as i32 / f.w).is_some(), tile: f.tiles[i] as u8, loose: None }).collect();
         for t in &f.things { if let Some(l) = gem_core::ground::loose(t) { now[f.idx(t.x, t.y)].loose = Some(l); } }
-        if new || now.len() != self.was.len() { *self = Pages { compact, gives: std::mem::take(&mut self.gives), cracked: self.cracked, sides: std::mem::take(&mut self.sides), beams: std::mem::take(&mut self.beams), looks: std::mem::take(&mut self.looks), parted: std::mem::take(&mut self.parted), beamed: self.beamed, most: self.most, fields: std::mem::take(&mut self.fields), walks: self.walks, built: self.built, ..Default::default() }; self.opens(f); }
+        if new || now.len() != self.was.len() { *self = Pages { compact, gives: std::mem::take(&mut self.gives), cracked: self.cracked, sides: std::mem::take(&mut self.sides), beams: std::mem::take(&mut self.beams), looks: std::mem::take(&mut self.looks), beamed: self.beamed, most: self.most, fields: std::mem::take(&mut self.fields), walks: self.walks, built: self.built, ..Default::default() }; self.opens(f); }
         let other: Vec<Area> = self.looks.iter().map(|(r, l)| (*r, Some(l))).chain(self.was_looks.keys().map(|r| (*r, self.looks.get(r)))).filter(|(r, l)| self.was_looks.get(r) != *l).map(|(r, _)| (ROOM, r)).collect();
         self.was_looks.clone_from(&self.looks);
-        let opened: Vec<(i32, i32)> = self.parted.iter().chain(&self.was_parted).filter(|(i, _)| self.parted.get(i) != self.was_parted.get(i)).map(|(i, _)| (*i as i32 % f.w, *i as i32 / f.w)).collect();
-        self.was_parted.clone_from(&self.parted);
         let fingerprint = BuildHasherDefault::<DefaultHasher>::default();
         let cuts: BTreeMap<_, _> = f.paving_cuts().map(|(i, roof, g)| ((roof, i), fingerprint.hash_one(g))).collect();
         let chipped: HashSet<_> = cuts.keys().chain(self.was_cuts.keys()).filter(|k| cuts.get(k) != self.was_cuts.get(k)).copied().collect();
         self.was_cuts = cuts;
-        if now == self.was && other.is_empty() && opened.is_empty() && chipped.is_empty() && self.changed_walls.is_empty() { return; }
+        if now == self.was && other.is_empty() && chipped.is_empty() && self.changed_walls.is_empty() { return; }
         self.kept = if !f.is_land() && (0..now.len()).any(|i| f.wild(i as i32 % f.w, i as i32 / f.w)) { KEPT } else { 0 };
         for i in (0..now.len()).filter(|i| self.was.get(*i).is_some_and(|w| *w != now[*i])) { let (x, y) = (i as i32 % f.w, i as i32 / f.w); if f.is_land() { self.fields.moved(x, y); } else { self.fields.stirs(x, y); } }
         let id = |t: (i32, i32)| (t.1 * f.w + t.0) as usize;
@@ -348,11 +342,11 @@ impl Pages {
         // The tall page can give roof or floor space back to walls and timber.
         // On the small page keep the paving resolution chosen for its own space.
         if self.full && can_compact && self.most() > MOST { return self.arrange(f, true, compact + 1); }
-        // A cut or an open joint only needs its own surface looked at again.
+        // A cut only needs its own surface looked at again.
         for (&area, tiles) in self.tiles.iter().filter(|(a, _)| a.0 < WALLS) { for roof in [false, true] {
             let a = (roof, area);
             if !self.blocks.contains_key(&a) || self.todo.contains(&a) { continue; }
-            if !(roof && opened.iter().any(|o| tiles.contains(o)) || !chipped.is_empty() && tiles.iter().any(|p| chipped.contains(&(roof, id(*p))))) { continue; }
+            if !tiles.iter().any(|p| chipped.contains(&(roof, id(*p)))) { continue; }
             if self.now.as_ref().is_some_and(|l| (l.roof, l.area) == a) { self.now = None; }
             self.todo.push(a);
         } }
@@ -577,7 +571,7 @@ impl Pages {
     fn see(&self, f: &Floor, lays: &HashMap<i16, gem_core::paving::Lay>, l: &mut Look, (x, y): (i32, i32)) {
         let (a, b) = ((x - l.block.from.0) as usize, (y - l.block.from.1) as usize);
         let Some(lay) = lays.get(&f.room_at[(y * f.w + x) as usize]) else { return };
-        let grains = if l.roof && !self.parted.is_empty() { lay.seen_parted(x, y, &|x, y| self.parted.get(&((y * f.w + x) as usize)).map_or(0, |k| *k as i32)) } else { lay.seen(x, y) };
+        let grains = lay.seen(x, y);
         Self::put_grains(l, a, b, lay.look(), &grains);
     }
     fn put_grains(l: &mut Look, a: usize, b: usize, look: Biome, grains: &[Grain]) {
@@ -793,10 +787,9 @@ mod tests {
     /// A floor as a world sets it up, with the masons' plans in it.
     fn floor(seed: u32, depth: u32) -> Floor { let mut f = Floor::generate(seed, depth, Options::default()); f.walls.plots = gem_core::bond::plots(&f); f }
 
-    /// Each paving tile owns its part of the small page. Splitting one roof changes
-    /// its own grains, not those of any other room that fits in the same texture.
+    /// Each paving tile owns its part of the small page and samples its own roof grains.
     #[test]
-    fn small_pages_keep_their_own_roof_damage() {
+    fn small_pages_keep_their_own_roof_grains() {
         let f = Floor::generate(1, 2, Options::default());
         let mut small = Pages::default();
         let mut tall = Pages { most: TALL, ..Default::default() };
@@ -812,35 +805,20 @@ mod tests {
                 assert!(occupied.insert((a, b)), "tile {x},{y} reuses {a},{b}");
             } }
         }
-        let (&area, tiles) = small.tiles.iter().filter(|(a, _)| a.0 == ROOM && small.blocks.contains_key(&(true, **a))).max_by_key(|(a, t)| (t.len(), **a)).unwrap();
-        let split: BTreeMap<_, _> = tiles.iter().map(|&(x, y)| ((y * f.w + x) as usize, 4)).collect();
-        let mut before = BTreeMap::new();
-        let mut changed = 0;
-        for after in [false, true] {
-            for p in [&mut small, &mut tall] {
-                if after { p.parts(split.clone()); p.follow(&f, false); }
-                assert!(p.fill(&f, [0.; 2], usize::MAX));
-                assert!(p.fresh.iter().all(|r| [r.at.0, r.at.1, r.size.0, r.size.1].iter().all(|n| n % SPARE == 0)));
-            }
-            for &(roof, x, y) in tall.of.keys().filter(|k| k.0) {
-                let (u, v) = small.at(roof, x, y).unwrap().corner();
-                let (a, b) = tall.at(roof, x, y).unwrap().corner();
-                let mut signature = 0;
-                for j in 0..N / 2 { for i in 0..N / 2 {
-                    let at = (v + j) * WIDE + u + i;
-                    let original = (b + j * 2) * WIDE + a + i * 2;
-                    let expected = [0, WIDE, 1, WIDE + 1].map(|d| tall.sides[1][original + d][2]).into_iter().min().unwrap();
-                    assert_eq!(small.sides[1][at][2], expected, "roof {x},{y} at {i},{j}");
-                    signature = page_key(signature, expected as u32);
-                } }
-                if after && before[&(x, y)] != signature {
-                    assert_eq!(f.room_at[(y * f.w + x) as usize], area.1 as i16);
-                    changed += 1;
-                }
-                before.insert((x, y), signature);
-            }
+        for p in [&mut small, &mut tall] {
+            assert!(p.fill(&f, [0.; 2], usize::MAX));
+            assert!(p.fresh.iter().all(|r| [r.at.0, r.at.1, r.size.0, r.size.1].iter().all(|n| n % SPARE == 0)));
         }
-        assert!(changed > 0, "no crack reached the page");
+        for &(roof, x, y) in tall.of.keys().filter(|k| k.0) {
+            let (u, v) = small.at(roof, x, y).unwrap().corner();
+            let (a, b) = tall.at(roof, x, y).unwrap().corner();
+            for j in 0..N / 2 { for i in 0..N / 2 {
+                let at = (v + j) * WIDE + u + i;
+                let original = (b + j * 2) * WIDE + a + i * 2;
+                let expected = [0, WIDE, 1, WIDE + 1].map(|d| tall.sides[1][original + d][2]).into_iter().min().unwrap();
+                assert_eq!(small.sides[1][at][2], expected, "roof {x},{y} at {i},{j}");
+            } }
+        }
     }
     #[test]
     fn the_shader_finds_a_cell_where_it_was_put() {
@@ -932,28 +910,6 @@ mod tests {
             if r.id == 0 { assert!(p.todo.len() * 2 > all, "{} of {all} wait", p.todo.len()); }
         }
     }
-    /// Joints that open and close again leave the page as it was, and only the roof they are in is looked at again.
-    #[test]
-    fn a_roof_that_parts_is_looked_at_again_and_nothing_else() {
-        let f = Floor::generate(26, 3, Options::default());
-        let mut p = Pages::default();
-        p.follow(&f, true);
-        while !p.fill(&f, [0.; 2], usize::MAX) {}
-        let (was, told) = (p.sides.clone(), p.told());
-        p.fresh.clear();
-        let i = (0..f.tiles.len()).find(|i| p.at(true, *i as i32 % f.w, *i as i32 / f.w).is_some()).unwrap();
-        p.parts([(i, 3)].into());
-        assert!(p.told() != told);
-        p.follow(&f, false);
-        assert_eq!(p.todo.len(), 1);
-        while !p.fill(&f, [0.; 2], usize::MAX) {}
-        assert!(p.sides != was);
-        p.parts(Default::default());
-        p.follow(&f, false);
-        while !p.fill(&f, [0.; 2], usize::MAX) {}
-        assert!(p.sides == was && p.told() == told);
-    }
-
     #[test]
     fn a_pick_repaints_only_the_chipped_paving_face() {
         use gem_core::tuning::EYE_H;

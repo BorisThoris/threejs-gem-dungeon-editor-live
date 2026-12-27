@@ -349,21 +349,10 @@ impl Renderer {
         let title = self.title.take();
         let floor = world.map_or_else(|| &title.as_ref().expect("made above").0, |w| &w.floor);
         if let Some(w) = world { self.level.at(w.time); }
-        let parted = world.map_or_else(Default::default, |w| w.building.parted(w.time));
-        self.level.over.clear();
-        if let Some(w) = world.filter(|w| { let b = &w.building; !(b.fallen.is_empty() && b.held.is_empty() && b.falls.is_empty()) || self.lens == gem_core::inspect::Lens::Load }) {
-            self.level.over.resize(floor.tiles.len(), 0);
-            if self.lens == gem_core::inspect::Lens::Load { for (i, k) in w.roof_shares(w.player.x, w.player.y) { self.level.over[i] = 1 + (k.clamp(0., 1.) * (level::MOST - 1) as f32) as u8 / 4 * 4; } }
-            else {
-                for i in &w.building.held { self.level.over[*i] = level::SCAR; }
-                for f in &w.building.falls { if let gem_core::support::Load::Bay(i) = f.load { self.level.over[i] = level::CRACKS + parted.get(&i).copied().unwrap_or(1) - 1; } }
-            }
-            for i in &w.building.fallen { self.level.over[*i] = level::BROKEN; }
-        }
+        self.level.roof_state(world, self.lens == gem_core::inspect::Lens::Load);
         self.level.reveal(world);
         self.level.pages.cracks_are(world.map_or(&[], |w| &w.building.weak));
         self.level.pages.beams_are(world.map_or(&[], |w| &w.building.beams));
-        self.level.pages.parts(parted);
         self.level.tall(!self.gpu.low());
         let (new, changed) = self.level.build(floor);
         if let Some(g) = self.guest.as_ref().filter(|_| changed) { g.cuts(&mut self.level.slabs); }

@@ -20,10 +20,10 @@ const STEP: i32 = 8;
 /// The corners of a tile.
 const AT: [(i32, i32); 4] = [(0, 0), (1, 0), (0, 1), (1, 1)];
 
-pub struct Caves<'a> { f: &'a Floor, form: &'a Form, any: bool, /// Where the roof has come down, and how much lower than it was built a bed of it hangs that is on its way.
-    gone: &'a dyn Fn(i32, i32) -> bool, sags: &'a dyn Fn(i32, i32) -> f32 }
+pub struct Caves<'a> { f: &'a Floor, form: &'a Form, any: bool, /// Where the roof has come down.
+    gone: &'a dyn Fn(i32, i32) -> bool }
 impl<'a> Caves<'a> {
-    pub fn of(f: &'a Floor, form: &'a Form, gone: &'a dyn Fn(i32, i32) -> bool, sags: &'a dyn Fn(i32, i32) -> f32) -> Caves<'a> { Caves { f, form, any: !f.is_land() && !f.soil.is_empty(), gone, sags } }
+    pub fn of(f: &'a Floor, form: &'a Form, gone: &'a dyn Fn(i32, i32) -> bool) -> Caves<'a> { Caves { f, form, any: !f.is_land() && !f.soil.is_empty(), gone } }
     fn shaft(&self, x: i32, y: i32) -> bool { self.f.roof_hole((y * self.f.w + x) as usize) || (self.gone)(x, y) }
     /// Is this open ground that nobody made?
     pub fn has(&self, x: i32, y: i32) -> bool { self.any && self.f.wild(x, y) }
@@ -50,7 +50,7 @@ impl<'a> Caves<'a> {
         let wet = f.tiles[i] == Tile::Water;
         let (fx, fy, g, c) = (x as f32, y as f32, snap(f.ground[i] - if wet { SUNK } else { 0. }), snap(ceil(x, y)));
         let own = lie(x, y);
-        let over = |a: i32, b: i32| if self.has(a, b) && !self.shaft(a, b) { { let sag = (self.sags)(a, b); AT.map(|(p, q)| self.roof(a + p, b + q) - sag) } } else { [snap(ceil(a, b)); 4] };
+        let over = |a: i32, b: i32| if self.has(a, b) && !self.shaft(a, b) { AT.map(|(p, q)| self.roof(a + p, b + q)) } else { [snap(ceil(a, b)); 4] };
         let roof = over(x, y);
         let round = AT.map(|(p, q)| self.form.corner(x + p, y + q));
         let mask = |hit: &dyn Fn(i32, i32) -> bool| ROUND_US.iter().enumerate().fold(0u8, |m, (k, d)| m | (hit(x + d.0, y + d.1) as u8) << k);
@@ -147,7 +147,7 @@ mod tests {
         // Leave a ledge below the cut so the cave and surviving grains share one face.
         let wall = crate::masonry::bitten(f, x, y).unwrap();
         let form = Form::of(f).upright(&[(x, y)]).laid(f, |a, b, side| f.walled(a, b, side));
-        let cave = Caves::of(f, &form, &|_, _| false, &|_, _| 0.);
+        let cave = Caves::of(f, &form, &|_, _| false);
         let mut slabs = vec![];
         cave.build(x - 1, y, 0, &[], &[], &|_, _| [wall.lo - 0.25; 4],
             &|a, b| f.ceil[(b * f.w + a) as usize], &mut slabs, &mut l.pages);
