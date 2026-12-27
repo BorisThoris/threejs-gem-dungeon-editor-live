@@ -10,10 +10,17 @@ use gem_matter::same::Alike;
 use gem_matter::same::Same;
 use gem_matter::Stuff;
 
+/// Exact binary elevations keep the final cut and its spoil on the same grid.
+pub(crate) const BORE_STEPS: f32 = 1024.;
+
 impl World {
     /// What lies under cover, according to the soil and, where rock shows, its bed.
     pub(crate) fn soil_bed(&self, at: usize) -> Option<Stuff> {
         let f = &self.floor;
+        if f.walls.paving_gone(at) {
+            let (x, y) = (at as i32 % f.w, at as i32 / f.w);
+            return Some(f.rock_at(x as f32 + 0.5, y as f32 + 0.5, rock_step(f.bed(at)) + 0.5 / lie::CELLS as f32));
+        }
         let soil = *f.soil.get(at)?;
         if f.yard_backing(at) {
             let (x, y) = (at as i32 % f.w, at as i32 / f.w);
@@ -63,9 +70,9 @@ impl World {
             return None;
         }
         let dug = if self.floor.soil[at] == Soil::Rock || self.floor.yard_backing(at) {
-            self.rock_spoil((x, y), before, before - cut, spare).map(|after| before - after)
+            self.rock_spoil((x, y), before, before - cut, spare, true).map(|after| before - after)
         } else {
-            self.cut_spoil(bed, cut, spare)
+            self.cut_spoil(bed, cut, spare, true)
         };
         let dug = match dug { Ok(dug) if dug > 0. => dug, Ok(_) => return None, Err(why) => return Some(why) };
         self.floor.sink(at, dug);
@@ -98,7 +105,7 @@ impl World {
         };
         let mut moved = 0.;
         for c in heaps {
-            let n = self.spoil(spare, c.stuff, by.smaller(c.deep), Some((c.at, c.deep)));
+            let n = self.spoil(spare, c.stuff, by.smaller(c.deep), Some((c.at, c.deep)), false);
             if n <= 0. { continue; }
             self.pools.draw(c.at, false, n);
             moved += n;
@@ -116,20 +123,20 @@ impl World {
 
     /// What came out of this thickness, in tiles of cut. Full layers are quantized once,
     /// so the last fraction cannot strand the cut just above the next bed.
-    fn cut_spoil(&mut self, bed: Stuff, cut: f32, spare: &[u32]) -> Result<f32, &'static str> {
+    fn cut_spoil(&mut self, bed: Stuff, cut: f32, spare: &[u32], spread: bool) -> Result<f32, &'static str> {
         if bed.bears().breaks == Breaks::Rings { return Err("The point rings on the bed below."); }
         let Some(stuff) = crumbles(bed) else { return Err("The ground holds against the blow."); };
         let cells = (CELLS * CELLS) as f32;
         let want = crate::sands::whole(cut * cells / HIGH);
         if want == 0. { return Ok(cut); }
-        let much = self.spoil(spare, stuff, want, None);
+        let much = self.spoil(spare, stuff, want, None, spread);
         if much <= 0. { return Err("There is nowhere for the spoil to go."); }
         self.pools.run.came(stuff, much);
         Ok(if much == want { cut } else { much * HIGH / cells })
     }
 
     /// A deep cut can cross beds. Loose matter from a lower bed can leave only after the bed above has come out.
-    fn rock_spoil(&mut self, (x, y): (i32, i32), before: f32, target: f32, spare: &[u32]) -> Result<f32, &'static str> {
+    fn rock_spoil(&mut self, (x, y): (i32, i32), before: f32, target: f32, spare: &[u32], spread: bool) -> Result<f32, &'static str> {
         let mut top = before;
         let (x, y) = (x as f32 + 0.5, y as f32 + 0.5);
         let yard = self.floor.yard_backing(self.floor.idx(x, y));
@@ -139,7 +146,7 @@ impl World {
             let z = step + 0.5 / lie::CELLS as f32;
             let bed = if yard { self.floor.yard_material(x, y, z) } else { self.floor.rock_at(x, y, z) };
             let depth = top - bottom;
-            match self.cut_spoil(bed, depth, spare) {
+            match self.cut_spoil(bed, depth, spare, spread) {
                 Ok(dug) if dug == depth => top = bottom,
                 Ok(dug) => return Ok(top - dug),
                 Err(why) if top == before => return Err(why),
@@ -149,14 +156,32 @@ impl World {
         Ok(top)
     }
 
+    /// Lower an exposed rock floor only by the volume that found space as spoil.
+    pub(crate) fn bore_rock(&mut self, tile: usize, target: f32) -> Result<(), &'static str> {
+        let before = self.floor.bed(tile);
+        if target >= before { return Ok(()); }
+        let at = (tile as i32 % self.floor.w, tile as i32 / self.floor.w);
+        let spare = self.spoil_cells(tile);
+        // A bore reaches several beds. Fill the nearest cells before using more
+        // of the apron, so one thin bed cannot use every cell at once.
+        let after = self.rock_spoil(at, before, target, &spare, false)?;
+        if after < before {
+            self.floor.sink(tile, before - after);
+            self.floor.tall = true;
+            self.sim.dirty = true;
+            self.mounds_lie();
+        }
+        Ok(())
+    }
+
     /// Puts material in adjoining dry cells, preserving the water it held when it moves from another heap.
-    fn spoil(&mut self, cells: &[u32], stuff: Stuff, mut left: f32, from: Option<(u32, f32)>) -> f32 {
+    fn spoil(&mut self, cells: &[u32], stuff: Stuff, mut left: f32, from: Option<(u32, f32)>, spread: bool) -> f32 {
         let mut total = 0.;
         let most = (left * UNITS / (CELLS * CELLS) as f32).ceil() / UNITS;
         for &at in cells {
             if left <= 0. { break; }
             if self.pools.place(at).is_some_and(|i| self.pools.cells[i].stuff != stuff) { continue; }
-            let ask = if from.is_none() { left.smaller(most) } else { left };
+            let ask = if spread { left.smaller(most) } else { left };
             let n = self.flow_enter(at, stuff, crate::sands::whole(ask));
             if n <= 0. { continue; }
             if let Some((cell, deep)) = from { self.sand_moves(cell, at, n / (deep - total)); }
@@ -202,6 +227,9 @@ mod tests {
         let count = |w: &World, stuff| w.pools.cells.iter().map(|c| if c.stuff == stuff { c.deep } else { 0. }).sum::<f32>();
         let previous = [count(&w, upper.0), count(&w, lower.0)];
         let top = w.floor.bed(at);
+        let mut bore = w.clone();
+        bore.bore_rock(at, top - cut).expect("the bore can deposit both layers");
+        assert_eq!(bore.floor.bed(at), top - cut);
         assert_eq!(w.soil_bitten(at, cut, Default::default()), None);
         let bottom = w.floor.bed(at);
         assert!((top - bottom - cut).abs() < 1e-5, "{top} down to {bottom}, asked {cut}");
@@ -209,6 +237,8 @@ mod tests {
             let made = count(&w, stuff) - before;
             let expected = depth * (CELLS * CELLS) as f32 / HIGH;
             assert!((made - expected).abs() < 1e-4, "{stuff:?}: {made} instead of {expected}");
+            let bored = count(&bore, stuff) - before;
+            assert!((bored - expected).abs() < 1e-4, "{stuff:?}: the bore deposited {bored} instead of {expected}");
         }
         let restored = World::resume(&w.save_exact()).expect("the cut and spoil are saved");
         assert_eq!(restored.floor.bed(at), bottom);

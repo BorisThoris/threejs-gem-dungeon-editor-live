@@ -166,6 +166,7 @@ impl<'a> Lay<'a> {
         let f = self.f;
         match self.room { Some(r) => if f.room_at[i] != r as i16 { return None; }, None => if f.goes_down(x, y) != Some(self.turned) { return None; } }
         if !f.tiles[i].open() || f.soil.get(i).is_some_and(|s| *s != crate::land::Soil::Built) || f.walls.at(x, y).is_some() { return None; }
+        if !self.roof && f.walls.paving_gone(i) { return None; }
         if (if self.roof { &f.roof_holes } else { &f.floor_holes }).binary_search(&i).is_ok() { return None; }
         if self.room.is_none() && f.near_at(i) != self.look { return None; }
         if self.roof {

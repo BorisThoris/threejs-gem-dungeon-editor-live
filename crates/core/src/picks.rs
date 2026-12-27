@@ -195,6 +195,7 @@ impl World {
             Err(why) => return Some(why),
             Ok(false) => {}
         }
+        if self.floor.walls.paving_gone(at) { return self.bore_bitten(at, by); }
         let slab = self.floor.things.iter().position(|t| t.kind == ThingKind::Slab && !t.gone && self.floor.idx(t.x, t.y) == at);
         let slab = match slab {
             Some(i) => i,
@@ -206,7 +207,9 @@ impl World {
         if lined && was >= HALF_WAY { return Some(LINING); }
         self.ground_dug(slab, if lined { HALF_WAY - was } else { by });
         let now = self.floor.things[slab].t;
-        for (from, lower) in NOTCHES { if was < from && now >= from { self.pit_sinks(at, lower); } }
+        if !(self.breaks() && self.sim.nobody) && NOTCHES.iter().any(|&(from, _)| was < from && now >= from) && !self.has_deep_shaft_target(at) {
+            for (from, lower) in NOTCHES { if was < from && now >= from { self.pit_sinks(at, lower); } }
+        }
         if was < HALF_WAY && half && !lined { self.say("It sounds hollow under the point."); }
         None
     }

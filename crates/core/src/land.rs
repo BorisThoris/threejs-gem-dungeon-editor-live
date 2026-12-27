@@ -113,7 +113,10 @@ impl Floor {
     }
     /// Open ground that nobody has levelled: it runs from corner to corner. All else is as flat as its tile. Whoever wants a slope
     /// below ground says what the ground there is, as up here: a floor without `soil` has none.
-    pub fn slopes(&self, i: usize) -> bool { self.tiles[i] == Tile::Floor && self.soil.get(i).is_some_and(|s| *s != Soil::Built) && !self.yard_backing(i) }
+    pub fn slopes(&self, i: usize) -> bool {
+        self.tiles[i] == Tile::Floor && self.soil.get(i).is_some_and(|s| *s != Soil::Built)
+            && !self.yard_backing(i) && !self.walls.paving_gone(i) && !self.floor_hole(i)
+    }
 
     /// The open courtyard as laid by the masons, including places since dug.
     pub(crate) fn yard_surface(&self, i: usize) -> bool {

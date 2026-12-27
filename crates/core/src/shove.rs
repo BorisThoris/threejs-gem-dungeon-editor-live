@@ -33,7 +33,7 @@ impl World {
             if pressure <= 0. { continue; }
             let floor = self.floor.ground_at(x, y);
             let roof = self.floor.ceil_at(x, y);
-            if self.floor.tiles[i] == Tile::Floor && !self.floor.is_land() && self.soil_bed(i).is_none()
+            if self.floor.tiles[i] == Tile::Floor && !self.floor.is_land() && (self.floor.walls.paving_gone(i) || self.soil_bed(i).is_none())
                 && !self.floor.deck_shields(i, height, floor) {
                 let slab = self.floor.things.iter().find(|t| t.kind == ThingKind::Slab && !t.gone && self.floor.idx(t.x, t.y) == i);
                 // The old thin stones already felt the full blast.
