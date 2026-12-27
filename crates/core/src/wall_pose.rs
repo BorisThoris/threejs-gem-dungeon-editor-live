@@ -183,6 +183,7 @@ fn shape(f: Figure) -> &'static Shape {
     match gem_matter::sheet::of(f) { Some(s) => s.keep(12, make), None => ALL[f as usize].get_or_init(make) }
 }
 
+#[derive(Clone, Copy)]
 struct Placed<'a> {
     figure: Figure,
     part: Part,

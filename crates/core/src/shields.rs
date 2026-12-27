@@ -93,8 +93,14 @@ impl Mob {
     pub fn bears(&self) -> bool { !arm(self.figure()).2.is_empty() && (self.body.skin.is_empty() || self.body.share(Zone::ArmL) > HOLDS) }
     /// Where its shield is, in the world, as `stand` says where it is itself.
     pub fn stand_shield(&self, world: &World, ahead: f32, out: &mut Vec<Part>, spare: &mut [Vec<Part>; 2]) {
-        let Some(h) = &self.shield else { return out.clear() };
+        if self.shield.is_none() { return out.clear(); }
         self.stand_in(world, ahead, out, spare);
+        self.fit_shield(world, ahead, out);
+    }
+
+    /// Set the shield onto a creature pose already fitted to the room.
+    pub(crate) fn fit_shield(&self, world: &World, ahead: f32, out: &mut Vec<Part>) {
+        let Some(h) = &self.shield else { return out.clear() };
         let floor = &world.floor;
         let hand = out[arm(self.figure()).1 as usize].at;
         let face = self.face - SIDE_TURN * (1. - h.up);

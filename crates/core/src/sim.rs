@@ -1700,7 +1700,7 @@ impl World {
             let was = self.floor.doors[i].open;
             let speed = if self.floor.doors[i].broken { crate::tuning::building::DOOR_KICK_SWING } else { 6. };
             let next = was + (goal - was).clamp(-5. * DT, speed * DT);
-            let accepted = if next == was { was } else { self.swing_clearance(i, next) };
+            let accepted = if next == was { was } else { self.leaf_clearance(i, next) };
             let d = &mut self.floor.doors[i];
             d.open = accepted;
             let (a, b) = (was > 0.5, d.open > 0.5);
