@@ -208,7 +208,7 @@ impl World {
     }
 
     /// Opens a floor: fresh ground, the toll it will ask, and the alarm this delver brings with them.
-    pub(crate) fn enter(&mut self, depth: u32) { let from = self.depth; self.satchel_goes_ahead(depth); self.leaves(); self.arrives(from, depth); }
+    pub(crate) fn enter(&mut self, depth: u32) { let from = self.depth; self.folk_clocks(); self.satchel_goes_ahead(depth); self.leaves(); self.arrives(from, depth); }
     /// The same for somebody who has left where they were already, `from` how deep. Where they have been before is as they left it.
     pub(crate) fn arrives(&mut self, from: u32, depth: u32) {
         self.depth = depth;
@@ -375,20 +375,25 @@ impl World {
     }
 
     pub(crate) fn spawn(&mut self, kind: MobKind, x: f32, y: f32) -> &mut Mob {
-        let hp = match kind { MobKind::Warden => WARDEN_HP, MobKind::Harrier => HARRIER_HP, MobKind::Bonehand => BONE_HP, MobKind::Husk => crate::tuning::ether::HUSK_HP, MobKind::Crown => BOSS_HP, k if crate::folk::is(k) => folk::HP, _ => crate::beings::nature(kind).map_or(1, |n| n.hp) } * power(self.cycle);
         let id = self.sim.next_id;
         self.sim.next_id += 1;
         let face = self.rng().between(-3.1, 3.1);
+        let m = self.mob_at(id, kind, x, y, face);
+        self.mobs.push(m);
+        self.mobs.last_mut().unwrap()
+    }
+
+    pub(crate) fn mob_at(&self, id: u32, kind: MobKind, x: f32, y: f32, face: f32) -> Mob {
+        let hp = match kind { MobKind::Warden => WARDEN_HP, MobKind::Harrier => HARRIER_HP, MobKind::Bonehand => BONE_HP, MobKind::Husk => crate::tuning::ether::HUSK_HP, MobKind::Crown => BOSS_HP, k if crate::folk::is(k) => folk::HP, _ => crate::beings::nature(kind).map_or(1, |n| n.hp) } * power(self.cycle);
         let mode = match kind { k if crate::beings::nature(k).is_some_and(|n| n.sleeps) => Mode::Sleep, MobKind::Bonehand => Mode::Sleep, MobKind::Warden | MobKind::Rat | MobKind::Louse | MobKind::Stoat | MobKind::Olm | MobKind::Chiton | MobKind::Moth => Mode::Wander, MobKind::Harrier | MobKind::Cutpurse => Mode::Away, _ => Mode::Idle };
         let z = self.floor.ground_at(x, y);
-        self.mobs.push(Mob {
+        Mob {
             id, kind, x, y, px: x, py: y, h: 0., z, pz: z, vz: 0., stood: (x, y), face: if matches!(kind, MobKind::Keeper | MobKind::Crown) { 1.57 } else { face }, mode, t: 0., hp, max_hp: hp,
             moving: false, hurt_until: 0., since: 1., room: self.floor.room_of(x, y), gone: matches!(kind, MobKind::Harrier | MobKind::Cutpurse), v: if kind == MobKind::Sentry { face } else { 0. },
             clad: false, body: ether::Body::default(), was: Default::default(), tx: x, ty: y, timer: 0., wounds: 0, flag: false, wits: Default::default(),
             maw: vec![], fed: 0., lungs: Default::default(), slips: (0., 0.), flung: (0., 0.), limp: None, stuck: 0.,
             shield: None, soul: crate::life::Soul { temper: crate::life::Temper::born(self.seed, self.depth, id), ..Default::default() },
-        });
-        self.mobs.last_mut().unwrap()
+        }
     }
 
     // ------------------------------------------------------------ small helpers

@@ -672,6 +672,7 @@ fn sums_one(w: &World) -> Vec<(&'static str, u64)> {
         part("the Warden's mind", &|h| { let m = &s.warden; h.f(&[m.lured_until, m.scent_at, m.back_at, m.beat_at, m.search, m.braced_until, m.bit_until, s.stolen, s.pulled]); h.b(&[m.learned, m.kept_out]); h.i(&[m.wounds]); }),
         part("the rest", &|h| {
             if home.lockers.written() { let _ = h.write_str(&home.lockers.text()); }
+            if home.return_at.iter().any(Option::is_some) { h.t(&home.return_at); }
             for v in [&s.walk, &s.thru, &s.shun, &s.deaf] { h.b(v); }
             for n in &s.noises { h.f(&[n.x, n.y, n.r]); h.b(&[n.mine, n.alarm]); }
             for (room, until) in &s.wards { h.n(*room as u64); h.f(&[*until]); }

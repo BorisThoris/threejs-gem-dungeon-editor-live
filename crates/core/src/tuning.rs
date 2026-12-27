@@ -2560,6 +2560,9 @@ pub mod folk {
     pub const FITS_FOR: f32 = 1.65;
     /// What it takes to put one down.
     pub const HP: i32 = 5;
+    /// Seconds before the Ether Plane returns somebody to the courtyard, and how long they turn you away afterward.
+    pub const RETURNS_IN: f32 = 45.;
+    pub const ANGRY_FOR: f32 = 90.;
     /// Dives before a blow is forgotten, and from how far it is seen.
     pub const SORE_MOST: u8 = 3;
     pub const SEES_IT: f32 = 14.;
