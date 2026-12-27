@@ -75,7 +75,7 @@ impl Panel {
 
 fn doors<'a>(f: &'a Floor, leaves: &'a [Leaf], bounds: Bounds, note: impl FnMut(&Door, Range<usize>)) -> Room<'a> {
     let mut room = Room { f, placed: vec![], shaped: vec![], tile_boxes: None };
-    room.place_doors(leaves, None, bounds, &mut vec![], note);
+    room.place_doors(leaves, None, bounds, &mut vec![], None, note);
     room
 }
 

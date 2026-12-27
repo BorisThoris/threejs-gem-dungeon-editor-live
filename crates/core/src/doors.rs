@@ -18,6 +18,10 @@ pub struct Leaf { pub door: usize, pub body: Body, lit: bool }
 crate::pack::pack_on!(Leaf on floor { door, lit } body { body: hung(floor, door) });
 fn hung(f: &Floor, door: &usize) -> Option<Figure> { f.doors.get(*door).filter(|d| d.room < f.rooms.len()).map(|d| figure(f, d)) }
 
+/// The position of a doorway's moving parts in a picture.
+#[derive(Clone, Copy)]
+pub struct DoorPose { pub open: f32, pub ground: f32, pub grate: f32 }
+
 /// What fills this doorway.
 pub fn figure(f: &Floor, d: &Door) -> Figure { if d.kind == DoorKind::Vault { Figure::DoorVault } else { Figure::DoorTimber.look(f.rooms[d.room].biome as usize) } }
 #[derive(Clone, Copy, PartialEq, Eq)]

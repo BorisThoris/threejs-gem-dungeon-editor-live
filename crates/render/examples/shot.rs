@@ -2,7 +2,8 @@
 //!
 //!   cargo run --release -p gem_render --example shot -- <out-dir> <scene>... [--size 1920x1080] [--seed 7] [--bench]
 //!
-//! Scenes are listed in `stage`. Refuses to draw on anything but a hardware adapter.
+//! Scenes are listed in `stage`, with `door-tick` for three exact phases of one physics step.
+//! Refuses to draw on anything but the RTX 3090.
 
 use gem_core::map::{MobKind, RoomKind, ThingKind};
 use gem_core::*;
@@ -178,6 +179,57 @@ fn stage(name: &str, seed: u32) -> Option<World> {
     Some(w)
 }
 
+fn door_tick(r: &mut Renderer, out: &std::path::Path, seed: u32) {
+    use gem_core::doors::placement;
+    use gem_core::map::{Biome, OPAQUE};
+    use gem_core::tuning::DT;
+    use gem_matter::{V, yaw};
+
+    let mut setup = World::lab(seed);
+    setup.floor.rooms[0].biome = Biome::Timber;
+    setup.lab_leaf(9., 7.);
+    let door = &mut setup.floor.doors[0];
+    (door.barred, door.open) = (false, 0.66);
+    for (x, y) in door.tiles() {
+        setup.floor.flags[(y * setup.floor.w + x) as usize] &= !OPAQUE;
+    }
+    let mut w = World::lab_on(setup.floor);
+    w.mobs.clear();
+    let door = &w.floor.doors[0];
+    let (cx, cy) = door.center();
+    let from = door.open;
+    let (panel, face) = placement(&w.floor, door, from);
+    let edge = panel + yaw(face).go(V(0., -0.95, 0.));
+    // The guard is outside the opening trigger, near the free end as the leaf closes.
+    let id = w.lab_guard(edge.0 - 0.72, edge.1 + 0.2, false);
+    w.lab_shield(Some(id));
+    let guard = &mut w.mobs[0];
+    guard.set(Mode::Idle);
+    (guard.face, guard.since, guard.stuck) = (-0.65, 1., 9.);
+
+    let (x, y) = (cx - 0.9, cy - 3.2);
+    let view = View { yaw: (cy + 0.1 - y).atan2(cx - 0.85 - x), pitch: -0.12 };
+    let p = &mut w.player;
+    (p.x, p.y, p.px, p.py, p.face, p.stood) = (x, y, x, y, view.yaw, (x, y));
+    let ui = UiFrame::default();
+    let settings = Settings { calm: true, flashes: false, bob: false, ..Default::default() };
+    // Settle the camera and prime the renderer's left bracket without advancing the simulation.
+    for _ in 0..25 { r.frame(Some(&w), view, 1., 1. / 15., &[], &ui, &settings).expect("the bracket before the tick"); }
+    let time = w.time;
+    w.step(&Input::default());
+    let to = w.floor.doors[0].open;
+    assert!((w.time - time - DT).abs() < 1e-6, "the fixture advances one simulation tick");
+    assert!((0. ..from).contains(&to), "the Timber leaf closes during the tick: {from} -> {to}");
+    assert!(w.mobs[0].guards(), "the guard still holds the shield raised");
+
+    std::fs::create_dir_all(out).expect("the capture directory");
+    for (phase, alpha) in [("00", 0.), ("50", 0.5), ("100", 1.)] {
+        r.frame(Some(&w), view, alpha, 0., &[], &ui, &settings).expect("a sub-tick picture");
+        save(&out.join(format!("door-tick-{phase}.png")), r.read_pixels());
+    }
+    println!("door-tick: leaf {from:.4} -> {to:.4}, phases 0, 0.5, 1 | {}", r.info());
+}
+
 fn main() {
     let args: Vec<String> = std::env::args().skip(1).collect();
     let value = |k: &str| args.iter().position(|a| a == k).and_then(|i| args.get(i + 1)).cloned();
@@ -190,12 +242,20 @@ fn main() {
     let mut desc = wgpu::InstanceDescriptor::new_without_display_handle();
     desc.backends = backend;
     if bench { desc.flags = wgpu::InstanceFlags::empty(); }
+    if cfg!(target_os = "linux") && backend == wgpu::Backends::VULKAN {
+        desc.flags |= wgpu::InstanceFlags::ALLOW_UNDERLYING_NONCOMPLIANT_ADAPTER;
+    }
     let instance = wgpu::Instance::new(desc);
     let mut r = wait(Renderer::new(&instance, None, w, h, (1, 1, &[255; 4]))).unwrap();
     assert!(r.info().contains("RTX 3090"), "only the RTX 3090 may draw this: {}", r.info());
     let (ui, settings) = (UiFrame::default(), Settings::default());
     let scenes: Vec<&String> = args[1..].iter().take_while(|a| !a.starts_with("--")).collect();
     for name in scenes {
+        if name == "door-tick" {
+            r = r.afresh(w, h);
+            door_tick(&mut r, &out, seed);
+            continue;
+        }
         let mut world = stage(name, seed);
         let pitch = value("--pitch").map_or(0., |s| s.parse().unwrap());
         let view = world.as_ref().map_or(View::default(), |w| View { yaw: w.player.face, pitch });

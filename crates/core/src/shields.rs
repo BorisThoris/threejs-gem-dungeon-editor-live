@@ -98,8 +98,19 @@ impl Mob {
         self.fit_shield(world, ahead, out);
     }
 
+    /// Fit a drawn shield and its grip against the doors drawn in the same frame.
+    pub fn stand_shield_at_doors(&self, world: &World, ahead: f32, doors: &dyn Fn(usize) -> crate::doors::DoorPose, out: &mut Vec<Part>, spare: &mut [Vec<Part>; 2]) {
+        if self.shield.is_none() { return out.clear(); }
+        self.stand_at_doors(world, ahead, doors, out, spare);
+        self.fit_shield_doors(world, ahead, Some(doors), out);
+    }
+
     /// Set the shield onto a creature pose already fitted to the room.
     pub(crate) fn fit_shield(&self, world: &World, ahead: f32, out: &mut Vec<Part>) {
+        self.fit_shield_doors(world, ahead, None, out);
+    }
+
+    fn fit_shield_doors(&self, world: &World, ahead: f32, doors: Option<&dyn Fn(usize) -> crate::doors::DoorPose>, out: &mut Vec<Part>) {
         let Some(h) = &self.shield else { return out.clear() };
         let floor = &world.floor;
         let hand = out[arm(self.figure()).1 as usize].at;
@@ -108,7 +119,7 @@ impl Mob {
         let z = if floor.tall { self.pz + (self.z - self.pz) * ahead } else { floor.ground_at(x, y) };
         let grip = hand + V(0., 0., z);
         let radius = gem_matter::shields::RADIUS;
-        let room = crate::wall_pose::Room::around_world(world, grip, radius + 0.16);
+        let room = crate::wall_pose::Room::around_world_doors(world, grip, radius + 0.16, doors);
         let center = |turn: gem_matter::R| turn.go(V(0.09, 0., 0.));
         let turn = if !room.near_ball(grip, radius + 0.16) { (face, 0.) } else {
             // Turn on the grip. The boards stay in the hand even when the rim gives.

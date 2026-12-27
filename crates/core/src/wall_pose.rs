@@ -3,6 +3,7 @@
 use std::sync::OnceLock;
 use gem_matter::same::{Alike, Same};
 use gem_matter::{Act, Figure, GRAIN, Part, R, V, Zone, bones::frame, plan, pose, yaw};
+use crate::doors::DoorPose;
 use crate::ether::Body;
 use crate::map::{DOOR_H, DoorKind, Floor, OPAQUE, ROUND, ROUND_R, SOLID};
 use crate::pose_sweep::{PartPath, path_clear};
@@ -283,16 +284,20 @@ impl<'a> Room<'a> {
         }))
     }
 
-    pub(crate) fn around(f: &'a Floor, at: V, reach: f32) -> Self { Self::of(f, &[], &[], None, Bounds::around(at, reach)) }
+    pub(crate) fn around(f: &'a Floor, at: V, reach: f32) -> Self { Self::of(f, &[], &[], None, Bounds::around(at, reach), None) }
     pub(crate) fn around_world(w: &'a World, at: V, reach: f32) -> Self { Self::around_with(&w.floor, &w.props, &w.building.leaves, w.time, at, reach) }
     pub(crate) fn around_with(f: &'a Floor, props: &'a [crate::props::Prop], leaves: &'a [crate::doors::Leaf], time: f32, at: V, reach: f32) -> Self {
-        Self::of(f, props, leaves, Some(time), Bounds::around(at, reach))
+        Self::of(f, props, leaves, Some(time), Bounds::around(at, reach), None)
     }
 
-    fn of(f: &'a Floor, props: &'a [crate::props::Prop], leaves: &'a [crate::doors::Leaf], time: Option<f32>, b: Bounds) -> Self {
+    pub(crate) fn around_world_doors(w: &'a World, at: V, reach: f32, doors: Option<&dyn Fn(usize) -> DoorPose>) -> Self {
+        Self::of(&w.floor, &w.props, &w.building.leaves, Some(w.time), Bounds::around(at, reach), doors)
+    }
+
+    fn of(f: &'a Floor, props: &'a [crate::props::Prop], leaves: &'a [crate::doors::Leaf], time: Option<f32>, b: Bounds, doors: Option<&dyn Fn(usize) -> DoorPose>) -> Self {
         let mut room = Self { f, placed: vec![], shaped: vec![], tile_boxes: TileBoxes::around(b) };
         let mut parts = vec![];
-        room.place_doors(leaves, time, b, &mut parts, |_, _| {});
+        room.place_doors(leaves, time, b, &mut parts, doors, |_, _| {});
         let (x0, x1) = ((b.low.0 - PROP_REACH).floor() as i32, (b.high.0 + PROP_REACH).floor() as i32);
         let (y0, y1) = ((b.low.1 - PROP_REACH).floor() as i32, (b.high.1 + PROP_REACH).floor() as i32);
         if (y0.max(0)..=y1.smaller(f.h - 1)).any(|y| (x0.max(0)..=x1.smaller(f.w - 1)).any(|x| {
@@ -310,7 +315,7 @@ impl<'a> Room<'a> {
         room
     }
 
-    fn place_doors(&mut self, leaves: &'a [crate::doors::Leaf], time: Option<f32>, b: Bounds, parts: &mut Vec<Part>, mut note: impl FnMut(&crate::map::Door, std::ops::Range<usize>)) {
+    fn place_doors(&mut self, leaves: &'a [crate::doors::Leaf], time: Option<f32>, b: Bounds, parts: &mut Vec<Part>, doors: Option<&dyn Fn(usize) -> DoorPose>, mut note: impl FnMut(&crate::map::Door, std::ops::Range<usize>)) {
         let f = self.f;
         if !f.doors.is_empty() {
             let mut ids = vec![];
@@ -323,7 +328,11 @@ impl<'a> Room<'a> {
                 let d = &f.doors[k as usize];
                 if matches!(d.kind, DoorKind::Arch | DoorKind::Crack) { continue; }
                 let (x, y) = d.center();
-                let ground = f.ground_at(x, y);
+                let drawn = doors.map_or_else(|| DoorPose {
+                    open: d.open, ground: f.ground_at(x, y),
+                    grate: time.is_some_and(|t| d.grate_until > t) as u8 as f32,
+                }, |at| at(k as usize));
+                let ground = drawn.ground;
                 let root = V(x, y, ground);
                 let front = if d.across { 0. } else { std::f32::consts::FRAC_PI_2 };
                 let forward = yaw(front).0;
@@ -331,7 +340,7 @@ impl<'a> Room<'a> {
                 let skin = leaves.iter().find(|l| l.door == k as usize).map(|l| &l.body);
                 let first = self.placed.len();
                 if !d.broken || skin.is_some() {
-                    let figure = crate::doors::hang(f, d, parts);
+                    let figure = crate::doors::hang_at(f, d, drawn.open, parts);
                     self.place(figure, parts, ground, skin, top, b);
                 }
                 if d.barred {
@@ -339,9 +348,10 @@ impl<'a> Room<'a> {
                     for p in parts.iter_mut() { *p = turn(*p, V::default(), yaw(front)); p.at = p.at + root + forward * crate::tuning::wall_pose::BAR_FACE; }
                     self.place(Figure::Bars, parts, 0., None, top, b);
                 }
-                if time.is_some_and(|t| d.grate_until > t) {
+                if drawn.grate > 0. {
                     pose(Figure::Grate, Act::Idle, 0., parts);
-                    for p in parts.iter_mut() { *p = turn(*p, V::default(), yaw(front)); p.at = p.at + root - forward * crate::tuning::wall_pose::BAR_FACE; }
+                    let grate = root + V(0., 0., DOOR_H * (1. - drawn.grate));
+                    for p in parts.iter_mut() { *p = turn(*p, V::default(), yaw(front)); p.at = p.at + grate - forward * BAR_FACE; }
                     self.place(Figure::Grate, parts, 0., None, top, b);
                 }
                 if first < self.placed.len() { note(d, first..self.placed.len()); }
@@ -666,7 +676,7 @@ impl Fitting<'_> {
 impl Mob {
     /// The pose shared by grains, hurtboxes and muscle targets. Returns the zones stopped by the room.
     pub fn stand_on(&self, floor: &Floor, ahead: f32, out: &mut Vec<Part>, spare: &mut [Vec<Part>; 2]) -> u16 {
-        self.fit(floor, &[], &[], None, ahead, out, spare)
+        self.fit(floor, &[], &[], None, None, ahead, out, spare)
     }
 
     /// The contact pose in a room with furniture and doors in the state they are in now.
@@ -675,10 +685,15 @@ impl Mob {
     }
 
     pub(crate) fn stand_with(&self, floor: &Floor, props: &[crate::props::Prop], leaves: &[crate::doors::Leaf], time: f32, ahead: f32, out: &mut Vec<Part>, spare: &mut [Vec<Part>; 2]) -> u16 {
-        self.fit(floor, props, leaves, Some(time), ahead, out, spare)
+        self.fit(floor, props, leaves, Some(time), None, ahead, out, spare)
     }
 
-    fn fit(&self, floor: &Floor, props: &[crate::props::Prop], leaves: &[crate::doors::Leaf], time: Option<f32>, ahead: f32, out: &mut Vec<Part>, spare: &mut [Vec<Part>; 2]) -> u16 {
+    /// Fit a drawn body against the door pose drawn in its frame.
+    pub fn stand_at_doors(&self, world: &World, ahead: f32, doors: &dyn Fn(usize) -> DoorPose, out: &mut Vec<Part>, spare: &mut [Vec<Part>; 2]) -> u16 {
+        self.fit(&world.floor, &world.props, &world.building.leaves, Some(world.time), Some(doors), ahead, out, spare)
+    }
+
+    fn fit(&self, floor: &Floor, props: &[crate::props::Prop], leaves: &[crate::doors::Leaf], time: Option<f32>, doors: Option<&dyn Fn(usize) -> DoorPose>, ahead: f32, out: &mut Vec<Part>, spare: &mut [Vec<Part>; 2]) -> u16 {
         self.stand(ahead, out, spare);
         let x = self.px + (self.x - self.px) * ahead;
         let y = self.py + (self.y - self.py) * ahead;
@@ -693,7 +708,7 @@ impl Mob {
             b.add(bounds.low + rise);
             b.add(bounds.high + rise);
         }
-        let room = Room::of(floor, props, leaves, time, Bounds { low: b.low - V(FIT_MARGIN, FIT_MARGIN, FIT_MARGIN), high: b.high + V(FIT_MARGIN, FIT_MARGIN, FIT_MARGIN) });
+        let room = Room::of(floor, props, leaves, time, Bounds { low: b.low - V(FIT_MARGIN, FIT_MARGIN, FIT_MARGIN), high: b.high + V(FIT_MARGIN, FIT_MARGIN, FIT_MARGIN) }, doors);
         if !room.near(b, true) { return 0; }
 
         let fit = Fitting { room, figure: f, shape, body: &self.body, root: V(x, y, z + self.h) };
@@ -886,6 +901,27 @@ mod tests {
         assert!(!room.shut(a, 0.03) && !room.shut(b, 0.03));
         let p = room.sweep(a, b, 0.03).expect("a leaf stops it between the two poses");
         assert!(p.0 < x && !room.shut(p, 0.03), "it stops at {p:?} before the leaf");
+    }
+
+    #[test]
+    fn the_drawn_grate_leaves_clearance_below_its_rising_edge() {
+        let mut w = World::lab(5);
+        w.lab_leaf(9., 7.);
+        let door = &mut w.floor.doors[0];
+        (door.barred, door.broken, door.open, door.grate_until) = (false, true, 1., w.time + 1.);
+        let (x, y) = door.center();
+        let room = Room::around_world(&w, V(x, y, 1.), 2.5);
+        let point = room.placed.iter().filter(|p| p.figure == Figure::Grate).flat_map(|p| {
+            let plan = plan(p.figure);
+            p.grains.cells.iter().map(move |&(_, i)| p.part.put(plan.slots[i].at))
+        }).find(|at| (0.2..0.6).contains(&at.2)).expect("a grain in the lower part of the grate");
+        assert!(room.shut(point, 0.02));
+
+        let picture = Room::around_world_doors(&w, V(x, y, 1.), 2.5, Some(&|_| DoorPose {
+            open: 1., ground: 0.35, grate: 0.5,
+        }));
+        assert!(!picture.shut(point, 0.02));
+        assert!(picture.shut(point + V(0., 0., 0.35 + DOOR_H * 0.5), 0.02));
     }
 
     #[test]

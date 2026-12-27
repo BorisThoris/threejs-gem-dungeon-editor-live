@@ -20,7 +20,7 @@ use gem_core::map::{Door, DoorKind, Floor, Goods, DOOR_H, MobKind, OPAQUE, Puzzl
 use gem_core::nav::clear;
 use gem_core::places::Which;
 use gem_core::props::{askew, stance, stand};
-use gem_core::doors::{figure, hang_at, placement};
+use gem_core::doors::{DoorPose, figure, hang_at, placement};
 use gem_core::{Light, LightKind, Mob, Mode, Relic, Weapon, World, tuning::{*, growth::CAP_SWELLS, building::ROOF_WARNS}};
 use gem_core::ether::Body;
 use gem_core::lying;
@@ -32,6 +32,10 @@ use std::f32::consts::{FRAC_PI_2, PI, TAU};
 
 #[path = "courtyard.rs"]
 mod courtyard;
+
+#[cfg(test)]
+#[path = "scene_door_tests.rs"]
+mod door_tests;
 
 #[derive(Clone, Copy, Pod, Zeroable)]
 #[repr(C)]
@@ -62,14 +66,29 @@ const PLAINLY: Look = Look { rgb: [1.; 3], show: 1., flash: 0., gloss: 0., cut: 
 /// What the picture is taken of this frame.
 pub struct Shot<'a> { pub pack: Option<usize>, pub(crate) pack_motion: &'a crate::pack_motion::PackMotion, pub floor: &'a Floor, pub world: Option<&'a World>, pub(crate) events: &'a [gem_core::Event], pub level: &'a Level, pub cam: &'a Camera, pub pools: &'a Pools, pub glide: &'a Glide, pub day: Option<&'a Day>, pub time: f32, pub dt: f32, pub alpha: f32, /// No light flickers or flashes; and nothing that only stirs stirs.
     pub even: bool, pub still: bool, pub(crate) socket_lit: bool, pub(crate) departing: bool }
-impl Shot<'_> { /// How far open a door is drawn.
-    fn opens(&self, i: usize) -> f32 { self.glide.at(What::Door, i as u32, self.floor.doors[i].open) }
-    fn drops(&self, i: usize) -> f32 {
-        let down = self.floor.doors[i].grate_until > self.world.map_or(self.time, |w| w.time);
-        self.glide.grate(i, down)
+impl Shot<'_> {
+    fn door_pose(&self, i: usize) -> DoorPose {
+        let d = &self.floor.doors[i];
+        let (x, y) = d.center();
+        let down = d.grate_until > self.world.map_or(self.time, |w| w.time);
+        DoorPose {
+            open: self.glide.at(What::Door, i as u32, d.open).clamp(0., 1.),
+            ground: self.level.ground_at(x, y),
+            grate: self.glide.grate(i, down).clamp(0., 1.),
+        }
     }
+
+    fn fit_mob(&self, world: &World, m: &Mob, out: &mut Vec<Part>, spare: &mut [Vec<Part>; 2]) {
+        m.stand_at_doors(world, self.alpha, &|i| self.door_pose(i), out, spare);
+    }
+
+    fn fit_mob_shield(&self, world: &World, m: &Mob, out: &mut Vec<Part>, spare: &mut [Vec<Part>; 2]) {
+        m.stand_shield_at_doors(world, self.alpha, &|i| self.door_pose(i), out, spare);
+    }
+
     /// How far flames get in this frame.
-    fn flames(&self) -> f32 { if self.still { self.dt * 0.25 } else { self.dt } } }
+    fn flames(&self) -> f32 { if self.still { self.dt * 0.25 } else { self.dt } }
+}
 
 fn leaf_pose(f: &Floor, d: &Door, ground: f32, open: f32) -> Pose {
     let (at, face) = placement(f, d, open);
@@ -311,8 +330,7 @@ impl Scene {
         for l in &w.building.leaves {
             let d = &w.floor.doors[l.door];
             let (x, y) = d.center();
-            let g = s.level.ground_at(x, y);
-            let open = s.opens(l.door);
+            let DoorPose { ground: g, open, .. } = s.door_pose(l.door);
             if s.cam.sees([x, y, 1.3], 2.4) {
                 out.body(LEAVES | l.door as u32, figure(&w.floor, d), &l.body, g, 0., 0., |parts, _| { hang_at(&w.floor, d, open, parts); });
                 out.trim(g + DOOR_H);
@@ -360,7 +378,7 @@ impl Scene {
         let at = if s.floor.tall { m.pz + (m.z - m.pz) * s.alpha } else { s.floor.ground_at(x, y) };
         if !s.cam.sees([x, y, g + h + 1.3], 2.6) && far > 3. {
             // Its shadow and its light can be in the picture when it is not.
-            if close { m.stand_in(w, s.alpha, &mut self.parts, &mut out.spare); self.near.note(m.id, m.figure(), &m.body, &self.parts, at, casts); }
+            if close { s.fit_mob(w, m, &mut self.parts, &mut out.spare); self.near.note(m.id, m.figure(), &m.body, &self.parts, at, casts); }
             return;
         }
         let dead = m.mode == Mode::Dead;
@@ -378,12 +396,12 @@ impl Scene {
             }
         } else if m.kind == Sentry {
             out.put(Pose { glow: if m.mode == Mode::Idle { 0. } else { 0.1 }, ..still(Figure::Sentry, [x, y, g], s.glide.at(What::Beam, m.id, m.v)) });
-            if close { m.stand_in(w, s.alpha, &mut self.parts, &mut out.spare); self.near.note(m.id, m.figure(), &m.body, &self.parts, at, casts); }
+            if close { s.fit_mob(w, m, &mut self.parts, &mut out.spare); self.near.note(m.id, m.figure(), &m.body, &self.parts, at, casts); }
         } else if m.body.skin.is_empty() || m.body.left > 0 {
             if let Some(w) = s.world { out.wet = if m.body.damped() { 0. } else { w.tread.wet(m.id) }; }
             out.sick = m.body.ill;
-            out.body(m.id, m.figure(), &m.body, at, flash, warn, |parts, spare| { m.stand_in(w, s.alpha, parts, spare); if close { self.near.note(m.id, m.figure(), &m.body, parts, at, casts); } }); }
-        if let Some(l) = &m.shield { out.body(SHIELDS | m.id, Figure::Shield, &l.body, at, 0., 0., |parts, spare| { m.stand_shield(w, s.alpha, parts, spare); }); }
+            out.body(m.id, m.figure(), &m.body, at, flash, warn, |parts, spare| { s.fit_mob(w, m, parts, spare); if close { self.near.note(m.id, m.figure(), &m.body, parts, at, casts); } }); }
+        if let Some(l) = &m.shield { out.body(SHIELDS | m.id, Figure::Shield, &l.body, at, 0., 0., |parts, spare| { s.fit_mob_shield(w, m, parts, spare); }); }
         let up = (1. - h * 0.2).max(0.3) * if m.body.skin.is_empty() { 1. } else { (m.body.left as f32 / m.body.skin.len() as f32).sqrt() };
         if up > 0.05 { self.shade(x, y, g, r * up * 1.2, 0.6 * up); }
         if dead { return; }
@@ -479,10 +497,9 @@ impl Scene {
             let (x, y) = d.center();
             if (x - ex).hypot(y - ey) > s.cam.reach() { continue; }
             let own = s.world.is_some_and(|w| w.building.leaves.iter().any(|l| l.door == i));
-            let open = s.opens(i).clamp(0., 1.);
-            let drop = s.drops(i);
-            let key = 1 | (own as u64) << 5 | (d.broken as u64) << 6 | ((open == 0.) as u64) << 1 | ((open == 1.) as u64) << 2 | (d.barred as u64) << 3 | ((drop >= 1.) as u64) << 4 | (i as u64) << 8;
-            let (g, face) = (s.level.ground_at(x, y), if d.across { 0. } else { FRAC_PI_2 });
+            let DoorPose { ground: g, open, grate: drop } = s.door_pose(i);
+            let key = 1 | (own as u64) << 5 | (d.broken as u64) << 6 | ((open == 0.) as u64) << 1 | ((open == 1.) as u64) << 2 | (d.barred as u64) << 3 | ((drop >= 1.) as u64) << 4 | (i as u64) << 8 | (g.to_bits() as u64) << 32;
+            let face = if d.across { 0. } else { FRAC_PI_2 };
             let at = |k: f32| if d.across { [x + k, y, g] } else { [x, y + k, g] };
             out.room(f.rooms.len() + i, key, unseen[d.room] < 0.6 || unseen[d.other] < 0.6, |to| {
                 to.push(still(Figure::Frame, at(0.5), face));
@@ -717,14 +734,13 @@ impl Scene {
             let (x, y) = d.center();
             let (dx, dy) = (s.cam.eye[0] - x, s.cam.eye[1] - y);
             if dx.hypot(dy) > s.cam.reach() || dx.hypot(dy) > 3. && !s.cam.sees([x, y, 1.3], 2.4) { continue; }
-            let g = s.level.ground_at(x, y);
             if d.kind != DoorKind::Crack {
-                let open = s.opens(i).clamp(0., 1.);
+                let DoorPose { ground: g, open, grate: drop } = s.door_pose(i);
                 if !d.broken && open > 0. && open < 1. && s.world.is_none_or(|w| w.building.leaves.iter().all(|l| l.door != i)) { out.put(leaf_pose(f, d, g, open)); }
-                let drop = s.drops(i);
                 if drop > 0. && drop < 1. { out.put(grate_pose(d, g, drop)); }
                 continue;
             }
+            let g = s.level.ground_at(x, y);
             // The side of the wall the eye is on, and the way that side faces.
             let side = if (if d.across { dx } else { dy }) < 0. { -1. } else { 1. };
             let face: f32 = if d.across { if side > 0. { 0. } else { PI } } else { FRAC_PI_2 * side };

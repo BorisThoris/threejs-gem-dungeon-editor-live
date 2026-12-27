@@ -80,6 +80,19 @@ impl Glide {
 #[cfg(test)]
 mod tests {
     use super::*;
+    fn opening_door() -> World {
+        let mut lab = World::lab(7);
+        lab.floor.rooms[0].biome = gem_core::map::Biome::Timber;
+        lab.lab_leaf(9., 7.);
+        lab.floor.doors[0].barred = false;
+        let mut w = World::lab_on(lab.floor);
+        w.mobs.clear();
+        let (x, y) = w.floor.doors[0].center();
+        let x = x + 0.95;
+        (w.player.x, w.player.y, w.player.px, w.player.py) = (x, y, x, y);
+        w
+    }
+
     /// Follows a whole floor on a screen of so many a second: `see` is asked for what is drawn, and the furthest that went from one picture
     /// to the next comes back, beside the furthest it went in the rules in one step.
     fn play(w: &mut World, rate: f32, secs: f32, see: impl Fn(&World, &Glide) -> f32, rule: impl Fn(&World) -> f32) -> (f32, f32) {
@@ -100,10 +113,8 @@ mod tests {
     #[test]
     fn a_door_moves_at_the_pace_of_the_screen() {
         for rate in [60f32, 144., 240., 40.] {
-            let mut w = World::new(7, gem_core::Delver::ALL[0]);
-            let i = w.floor.doors.iter().position(|d| d.kind == gem_core::map::DoorKind::Door && !d.barred && !d.locked && !d.broken).expect("a door");
-            let (x, y) = w.floor.doors[i].center();
-            (w.player.x, w.player.y, w.player.px, w.player.py) = (x, y, x, y);
+            let mut w = opening_door();
+            let i = 0;
             let (drawn, stepped) = play(&mut w, rate, 1., |w, g| g.at(What::Door, i as u32, w.floor.doors[i].open), |w| w.floor.doors[i].open);
             assert!(w.floor.doors[i].open == 1. && stepped > 0.05, "it did not open: {stepped} a step");
             assert!(drawn < stepped * 60. / rate * 1.05, "at {rate} a second it leapt {drawn}, where {stepped} is a step");
@@ -139,10 +150,8 @@ mod tests {
     #[test]
     fn a_hit_that_holds_the_world_holds_the_door() {
         for rate in [60f32, 144., 240.] {
-            let mut w = World::new(7, gem_core::Delver::ALL[0]);
-            let i = w.floor.doors.iter().position(|d| d.kind == gem_core::map::DoorKind::Door && !d.barred && !d.locked && !d.broken).expect("a door");
-            let (x, y) = w.floor.doors[i].center();
-            (w.player.x, w.player.y, w.player.px, w.player.py) = (x, y, x, y);
+            let mut w = opening_door();
+            let i = 0;
             let open = |w: &World| w.floor.doors[i].open;
             let (mut g, mut owed, mut step) = (Glide::default(), 0f32, 0f32);
             g.follow(Some(&w), 1.);
