@@ -23,7 +23,7 @@ mod floor;
 pub(crate) mod crossbow;
 mod place;
 pub(crate) mod parry;
-mod item;
+pub(crate) mod item;
 
 /// One picture for `hand.wgsl`: x, y, w, h in scene pixels; its place on the atlas; nothing, flash, glow gain / 2.
 #[derive(Clone, Copy, Pod, Zeroable)]

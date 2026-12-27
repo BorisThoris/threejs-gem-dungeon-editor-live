@@ -18,6 +18,7 @@ use gem_matter::{Figure, Part, R, V, plan};
 
 mod crossbow;
 mod draw;
+mod item;
 mod melee;
 
 /// Bodies are told apart by number, clear of the creatures', the furniture's and the doors'.
@@ -107,14 +108,12 @@ impl Company {
         if !own && one.caught > 0. && pose.does == moves::Does::Nothing {
             (pose.does, pose.u, pose.left) = (moves::Does::Guard, crate::hands::parry::catch(CATCH - one.caught).0, active == Hand::Left);
         }
-        if let Some(work) = p.using {
-            use gem_core::data::Family;
-            pose.does = match work.item.info().family {
-                Family::Potion => moves::Does::Drink, Family::Scroll => moves::Does::Read, _ => moves::Does::SetItem,
-            };
-            pose.u = work.progress().min(1.) * 0.74 + work.recovery() * 0.26;
-            (pose.lamp, pose.guard, pose.left_ready, pose.lamp_right) = (0., [0.; 2], false, false);
-        } else if offered.is_some() { (pose.does, pose.u) = (moves::Does::Carry, 1.); }
+        let bob = (pose.foot * std::f32::consts::TAU * 2.).cos() * pose.pace * 0.017;
+        let bag = item::satchel(f, &pose, bob);
+        let using = p.using.filter(|_| !p.climbing() && !p.motion.swim
+            && !matches!(p.act, Act::Dead | Act::Hurt))
+            .map(|work| item::Use::pose(work, f, bag, &mut pose, p.eyes()));
+        if using.is_none() && offered.is_some() { (pose.does, pose.u) = (moves::Does::Carry, 1.); }
         let busy = melee::claimed(p, active);
         let visible = Hand::ALL.map(|h| p.visible_weapon_in(h));
         let moving = if own { [None; 2] } else {
@@ -123,7 +122,6 @@ impl Company {
             one.draws.step(visible, s.events, seat as usize, s.dt, can_reach);
             Hand::ALL.map(|h| one.draws.moving(h))
         };
-        let bob = (pose.foot * std::f32::consts::TAU * 2.).cos() * pose.pace * 0.017;
         let mut fixed = [None; 2];
         if moving.iter().any(Option::is_some) {
             let bend = moving.iter().flatten().map(|m| m.reach.bending()).fold(0., f32::max);
@@ -199,7 +197,7 @@ impl Company {
             }
             return;
         }
-        if let Some((i, v)) = plan(f).flame.filter(|_| p.using.is_none() && seen::alight(p)) { let at = self.parts[i as usize].put(v); self.flames.push(([at.0, at.1, at.2 + g], p.sees)); }
+        if let Some((i, v)) = plan(f).flame.filter(|_| seen::alight(p)) { let at = self.parts[i as usize].put(v); self.flames.push(([at.0, at.1, at.2 + g], p.sees)); }
         self.feet.push((x, y, g));
         let id = OTHERS | seat << 3;
         if far < FAR { casts.note(id, f, &one.body, &self.parts, g, true); }
@@ -223,7 +221,7 @@ impl Company {
         if p.act != Act::Dead {
             if p.wears_satchel() {
                 let size = gem_matter::scale(f);
-                let at = V(-0.26, 0., 0.82 + bob - pose.low * 0.24 - pose.slide * 0.2) * size;
+                let at = item::satchel(f, &pose, bob);
                 let size = size * 0.83;
                 out.body(0, Figure::WornSatchel, &Body::default(), g, flash, 0., |parts, _| {
                     let mut rest = Vec::new();
@@ -260,13 +258,10 @@ impl Company {
             trim(out);
         }
         if p.climbing() || p.motion.swim { return; }
-        if let Some(work) = p.using {
-            if !work.spent() || work.item.info().family == gem_core::data::Family::Potion {
-                let figure = crate::hands::Hands::item_figure(work, &w.lore.tint);
-                let at = hands[1].at + V(0.08, 0., 0.09);
-                let tilt = if work.item.info().family == gem_core::data::Family::Potion { -work.progress().min(1.) } else { -0.2 };
+        if let Some(using) = using {
+            if let Some((figure, grip)) = using.held(&hands, &w.lore.tint) {
                 out.body(0, figure, &Body::default(), g, 0., 0., |parts, _| {
-                    gem_core::lying::posed(figure, at, gem_matter::pitch(tilt), parts);
+                    gem_core::lying::posed(figure, grip.at, grip.turn, parts);
                     turn(parts);
                 });
                 trim(out);

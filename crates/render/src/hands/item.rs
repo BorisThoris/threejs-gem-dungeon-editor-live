@@ -5,29 +5,47 @@ use gem_core::{World, data::Family, item_use::ItemUse, tuning::bags::{BELT, WIDE
 use gem_matter::{pitch, plan, pose, roll, yaw, R};
 use std::sync::OnceLock;
 
-struct Reach { left: bool, at: V, grasp: f32, lift: f32 }
+pub(crate) struct Reach { left: bool, pocket: bool, depth: f32, spread: f32, grasp: f32, lift: f32 }
 
 impl Reach {
-    fn slot(slot: usize) -> Self {
+    pub(crate) fn slot(slot: usize) -> Self {
         let pocket = slot >= BELT;
         let place = slot.saturating_sub(BELT);
         let column = if pocket { place % WIDE } else { slot };
         let left = column < WIDE / 2;
-        let from_middle = (column as f32 - (WIDE as f32 - 1.) * 0.5).abs();
-        if pocket {
-            let depth = (place / WIDE) as f32;
-            Self { left, at: V(0.39 - 0.041 * depth, 0.57 + 0.09 * from_middle, -0.75 - 0.06 * depth), grasp: 0.17, lift: 0.41 }
+        let spread = (column as f32 - (WIDE as f32 - 1.) * 0.5).abs();
+        let depth = (place / WIDE) as f32;
+        let (grasp, lift) = if pocket { (0.17, 0.41) } else { (0.09, 0.32) };
+        Self { left, pocket, depth, spread, grasp, lift }
+    }
+
+    pub(crate) fn side(&self) -> usize { usize::from(!self.left) }
+    pub(crate) fn reaches(&self, progress: f32) -> f32 { smooth(progress / self.grasp) }
+    pub(crate) fn raised(&self, progress: f32) -> f32 { smooth((progress - self.grasp) / (self.lift - self.grasp)) }
+
+    fn near(&self) -> V {
+        if self.pocket { V(0.39 - 0.041 * self.depth, 0.57 + 0.09 * self.spread, -0.75 - 0.06 * self.depth) }
+        else { V(0.57, 0.33 + 0.19 * self.spread, -0.68) }
+    }
+
+    pub(crate) fn from(&self, bag: V, size: f32) -> V {
+        let side = if self.left { -1. } else { 1. };
+        if self.pocket {
+            bag + V(0.06 - self.depth * 0.047, side * (0.26 + 0.045 * self.spread), 0.16 - self.depth * 0.053) * size
         } else {
-            Self { left, at: V(0.57, 0.33 + 0.19 * from_middle, -0.68), grasp: 0.09, lift: 0.32 }
+            V(0.21 - 0.07 * self.spread, side * (0.16 + 0.14 * self.spread), -0.04) * size + V(0., 0., bag.2)
         }
     }
 
-    fn raised(&self, progress: f32) -> f32 { smooth((progress - self.grasp) / (self.lift - self.grasp)) }
+    pub(crate) fn carries(&self, work: ItemUse) -> bool {
+        work.progress() >= self.grasp
+            && (!work.spent() || matches!(work.item.info().family, Family::Potion | Family::Scroll))
+    }
 
     fn wrist(&self, ready: V, progress: f32, lower: f32) -> V {
-        let reaches = smooth(progress / self.grasp);
+        let reaches = self.reaches(progress);
         let low = ready - V(0., 0., 0.39);
-        let start = low.lerp(self.at, reaches);
+        let start = low.lerp(self.near(), reaches);
         start.lerp(ready, self.raised(progress)).lerp(low, lower)
     }
 }
@@ -61,7 +79,7 @@ impl Hands {
         };
         let arm = Figure::ArmSatchelRight;
         let at = reach.wrist(V(x, y, z), progress, lower);
-        let shift = smooth(progress / reach.grasp) * (1. - smooth((lower - 0.62) / 0.38));
+        let shift = reach.reaches(progress) * (1. - smooth((lower - 0.62) / 0.38));
         if shift < 0.97 && let Some(weapon) = p.visible_weapon_in(p.weapon_hand()) {
             let f = p.gear.like(weapon).arm();
             let arms = self.arm(f, Some(weapon), p, 0);
@@ -77,7 +95,7 @@ impl Hands {
             let grip = V(x - 0.02, if family == Family::Scroll { 0.11 } else { -0.10 }, at.2 + 0.045 - 0.29 * (1. - support));
             out.held_as_on(arm, arm, self.arm(arm, None, p, 0), &parts, grip, cam, 0., 0., !reach.left);
         }
-        if progress >= reach.grasp && (!work.spent() || matches!(family, Family::Potion | Family::Scroll)) {
+        if reach.carries(work) {
             let f = Self::item_figure(work, &w.lore.tint);
             let r = match f {
                 Figure::RCant => yaw(-0.15).then(pitch(0.62)).then(roll(0.14 - 0.2 * turn)),
@@ -153,9 +171,9 @@ mod tests {
         assert!(left.left && !right.left && top.left);
         assert_eq!(left.wrist(ready, left.grasp, 0.), right.wrist(ready, right.grasp, 0.));
         assert!(top.grasp > left.grasp && top.lift > left.lift);
-        assert!(bottom.at.0 < top.at.0 && bottom.at.2 < top.at.2);
+        assert!(bottom.near().0 < top.near().0 && bottom.near().2 < top.near().2);
         for reach in [left, right, top, bottom] {
-            assert!((reach.wrist(ready, reach.grasp, 0.) - reach.at).len() < 0.00001);
+            assert!((reach.wrist(ready, reach.grasp, 0.) - reach.near()).len() < 0.00001);
             assert!((reach.wrist(ready, reach.lift, 0.) - ready).len() < 0.00001);
         }
     }

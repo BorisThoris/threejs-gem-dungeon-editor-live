@@ -206,7 +206,7 @@ pub fn stand(who: Figure, now: &Moves, out: &mut Vec<Part>) -> [Grip; 2] {
     grain::pose_by(made(who), scale(who), |m| {
         hands = delvers::wear_at(m, who, of(who, now), 0., now.lamp_right, |j| {
             if now.lamp_hip > 0. {
-                let hip = j.hips + v(0.04, if now.lamp_right { 0.37 } else { -0.37 }, -0.20);
+                let hip = j.hips + v(0.04, if now.lamp_right { 0.37 } else { -0.37 }, 0.12) * delvers::body(who).size;
                 j.lantern = Some(j.hand[now.lamp_right as usize].lerp(hip, now.lamp_hip));
             }
         });
@@ -297,6 +297,21 @@ mod tests {
     const ALL: [Does; 21] = [Does::Nothing, Does::Slash, Does::Thrust, Does::Chop, Does::Shoot, Does::Load, Does::Kick, Does::Throw, Does::Hurt, Does::Falls, Does::Point, Does::Tend, Does::Call, Does::Carry, Does::Drink, Does::Read, Does::SetItem, Does::Wind, Does::Guard, Does::Return, Does::Turn];
     fn moments() -> impl Iterator<Item = Moves> {
         ALL.into_iter().flat_map(|does| [0., 1., 2.].into_iter().flat_map(move |pace| [0., 1.].into_iter().flat_map(move |low| (0..=6).map(move |k| Moves { pace, low, does, foot: k as f32 / 6., u: k as f32 / 6., lamp: 1. - low, breath: 0.3, ..Default::default() }))))
+    }
+
+    #[test]
+    fn a_lantern_on_either_hip_clears_the_boots() {
+        let mut parts = vec![];
+        for who in WHO { for lamp_right in [false, true] {
+            stand(who, &Moves { lamp_right, lamp_hip: 1., ..Default::default() }, &mut parts);
+            let shape = plan(who);
+            let (glass, at) = shape.flame.unwrap();
+            let at = parts[glass as usize].put(at);
+            let bottom = shape.slots.iter().filter(|s| s.zone == Zone::Held)
+                .map(|s| parts[s.part as usize].put(s.at).2).fold(9., Alike::smaller);
+            assert!(bottom > 0.10 * scale(who), "{who:?} {bottom}");
+            assert_eq!(at.1.is_sign_positive(), lamp_right, "{who:?} {at:?}");
+        } }
     }
 
     /// Where the boot is that kicks is not for the way they were going to say.
