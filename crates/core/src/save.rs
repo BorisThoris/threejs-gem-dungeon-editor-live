@@ -22,12 +22,7 @@ impl World {
         let (p, s) = (&self.player, &self.stats);
         let mut o = String::from("gem1");
         let _ = write!(o, " seed={} cycle={} depth={} delver={} lives={} max={} gems={} oil={} lamp={} slots={} weapon={}", self.seed, self.cycle, self.depth, self.delver as usize, p.lives, p.max_lives, p.gems, p.oil, p.lamp_up as u8, p.slots, p.weapon as usize);
-        // Keep the original lore list in plain checkpoints when the new item has its default charge.
-        let mut charge = self.lore.charge.as_slice();
-        if charge.get(Item::ThrowingStar as usize) == Some(&Charge::Plain) {
-            charge = &charge[..Item::ThrowingStar as usize];
-        }
-        let _ = write!(o, " weapons={} items={} known={} relics={} charge={} deeds={}", list(&p.weapons, |w| w as usize), list(&p.items, |w| w as usize), list(&p.known, |w| w as usize), list(&p.relics, |w| w as usize), list(charge, |w| w as usize), list(&self.deeds, |w| w as usize));
+        let _ = write!(o, " weapons={} items={} known={} relics={} charge={} deeds={}", list(&p.weapons, |w| w as usize), list(&p.items, |w| w as usize), list(&p.known, |w| w as usize), list(&p.relics, |w| w as usize), list(self.lore.written_charge(), |w| w as usize), list(&self.deeds, |w| w as usize));
         let _ = write!(o, " taken={} spent={} lost={} kills={} rooms={} seconds={} lore={} books={} charges={} ether={} stolen={}", s.taken, s.spent, s.lives_lost, s.kills, s.rooms, s.seconds, self.sim.lore_seed, self.sim.books_used as u8, self.player.charges, self.player.ether, self.sim.stolen);
         if p.gaps != 0 { let _ = write!(o, " gaps={}", p.gaps); }
         let _ = write!(o, " {}", self.player.gear.to_text());

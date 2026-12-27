@@ -1406,13 +1406,17 @@ impl World {
                 let first = roll_item(&mut rng, depth);
                 let mut found = vec![first];
                 if self.player.relics.contains(&Relic::Chit) || self.band() == 2 && rng.chance(0.25) { found.push(roll_item(&mut rng, depth)); }
+                // Bonus stock has its own roll, so the medicines and usual weapon finds keep their seeds.
+                if depth >= 2 && Rng::named(seed, &format!("chest-star/{depth}/{i}/{cycle}")).chance(0.15) {
+                    found.push(Item::ThrowingStar);
+                }
                 let names: Vec<String> = found.iter().map(|&i| self.name_of(i)).collect();
                 for item in found { self.give(item); }
                 let least = self.full_count().map(|s| s.row().name);
                 let powder = rng.int(2, 4);
                 self.add_charges(powder);
                 let mut names = names.join(", ");
-                let preferred = rng.chance(arms::CACHE).then(|| *rng.pick(&Weapon::ALL[Weapon::Maul as usize..]));
+                let preferred = rng.chance(arms::CACHE).then(|| *rng.pick(&Weapon::ALL[Weapon::Maul as usize..=Weapon::Caster as usize]));
                 if let Some(name) = self.chest_arm(i, preferred) { names.push_str(", "); names.push_str(&name); }
                 self.say(match least { Some(s) => format!("Inside: {names}, some powder, and {s} enough for an edge."), None => format!("Inside: {names}, and some powder.") });
             }
