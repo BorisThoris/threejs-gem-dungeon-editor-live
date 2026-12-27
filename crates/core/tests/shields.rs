@@ -194,6 +194,27 @@ fn a_hard_kick_damages_the_surface_it_reaches() {
     assert_eq!(boards(&leg), held);
 }
 
+#[test]
+fn an_iron_boot_needs_closing_speed_to_break_the_boards() {
+    let mut w = meet(false, true, 1.2);
+    w.lab_limb(gem_core::limbs::Place::Legs, Stuff::Iron, 1.);
+    let held = boards(&w);
+    let from = (w.player.x, w.player.y);
+    let at = (w.mobs[0].x, w.mobs[0].y);
+    let hits = |vy: f32| {
+        let mut w = w.clone();
+        w.mobs[0].flung = (0., vy);
+        w.lab_strikes(from, at, 0., true);
+        let hit = w.events.iter().find(|e| e.kind == Ev::Kick).expect("the boot swung");
+        let (x, y, h) = (hit.x, hit.y, hit.h);
+        let met = gem_core::blow::Met::of(hit.cells).expect("the boot caught the boards");
+        ((x, y, h, met.on), boards(&w))
+    };
+    let (brush, blow) = (hits(1. - gem_core::tuning::kick::LEG), hits(0.));
+    assert_eq!(brush.0, blow.0);
+    assert!(brush.1 == held && blow.1 < held, "the same iron boot reaches the same board: brush={brush:?}, blow={blow:?}, held={held}");
+}
+
 fn kick_at_raised_guard(mut w: World, pitch: f32, intercepted: bool) -> World {
     assert!(w.mobs[0].guards());
     for k in 0..30 {

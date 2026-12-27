@@ -55,6 +55,10 @@
     "paths": ["crates/core/src/current_motion.rs", "crates/core/src/crowd_current.rs", "crates/core/src/mob_slide.rs", "crates/core/src/runes.rs", "crates/core/tests/runes.rs"],
     "checks": ["runes/a_planted_thrust_pushes_a_peer_until_the_wall_takes_its_weight", "runes/a_planted_thrust_stops_at_the_stoats_nose"]
   },
+  "kick-closing": {
+    "paths": ["crates/core/src/kick.rs", "crates/core/tests/kick.rs", "crates/core/tests/shields.rs"],
+    "checks": ["kick/a_kick_spends_only_the_speed_that_closes_on_its_target", "kick/a_kick_cannot_pass_a_retreating_guard_and_hit_the_wall_behind", "shields/an_iron_boot_needs_closing_speed_to_break_the_boards", "party/a_friend_takes_only_the_kicks_closing_speed"]
+  },
   "kick-footing": {
     "paths": ["crates/core/src/kick_footing.rs", "crates/core/src/kick.rs", "crates/core/src/falls.rs", "crates/core/src/flight_clock.rs", "crates/core/tests/kick.rs", "crates/core/tests/traps.rs"],
     "checks": ["kick/the_same_guard_cannot_brace_with_the_deck_gone", "kick/the_guard_spends_its_footing_without_changing_the_kickers_recoil", "kick/the_foot_that_is_gone_cannot_brace_the_guard_to_that_side", "traps/a_guard_pushed_onto_spikes_is_bitten"]

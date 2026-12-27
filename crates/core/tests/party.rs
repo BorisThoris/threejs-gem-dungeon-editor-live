@@ -680,6 +680,28 @@ fn a_kick_by_the_one_is_seen_by_the_other_and_sends_the_same_guard() {
 }
 
 #[test]
+fn a_friend_takes_only_the_kicks_closing_speed() {
+    let mut w = lab(2);
+    let from = (8.3, 7.5);
+    let at = (9.5, 7.5);
+    puts(&mut w, 0, from.0, from.1);
+    puts(&mut w, 1, at.0, at.1);
+    let kick = |vx: f32| {
+        let mut w = w.clone();
+        (w.player.face, w.player.vz) = (0., 0.1);
+        w.by(1, |w| w.player.vx = vx);
+        assert_eq!(w.kick_meets(), gem_core::kick::Meets::Friend(1));
+        w.lab_strikes(from, at, 0., true);
+        (w.seat(0).vx, w.seat(1).vx - vx, w.seat(1).sent_by_friend)
+    };
+    let (toward, away) = (kick(-2.), kick(2.));
+    assert!(toward.0 < away.0 - 0.5 && toward.1 > away.1 + 0.5 && toward.2 && away.2,
+        "same contact, approaching={toward:?}, retreating={away:?}");
+    let separates = kick(2. * gem_core::tuning::kick::LEG);
+    assert_eq!(separates, (0., 0., false));
+}
+
+#[test]
 fn a_friend_can_kick_you_off_the_gallery_but_the_fall_leaves_one_heart() {
     use gem_core::heights::STOREY;
     for lives in [1, 3] {

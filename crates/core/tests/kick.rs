@@ -339,6 +339,40 @@ fn the_guard_spends_its_footing_without_changing_the_kickers_recoil() {
 }
 
 #[test]
+fn a_kick_spends_only_the_speed_that_closes_on_its_target() {
+    let (w, guard, top) = guard_on_deck(true);
+    let from = (w.player.x, w.player.y);
+    let m = of(&w, guard);
+    let at = (m.x, m.y);
+    let heft = m.heft();
+    let kick = |target_x: f32, kicker_x: f32| {
+        let mut w = w.clone();
+        (w.player.z, w.player.pz, w.player.vz, w.player.vx) = (top + 0.1, top + 0.1, 0.2, kicker_x);
+        w.mobs[0].flung = (target_x, 0.);
+        assert_eq!(of(&w, guard).heft(), heft);
+        assert!(matches!(w.kick_meets(), gem_core::kick::Meets::Mob(i) if w.mobs[i].id == guard));
+        // Observe the actual kick before the next flight step can spend or slow either body's speed.
+        w.lab_strikes(from, at, 0., true);
+        let hit = w.events.iter().find(|e| e.kind == Ev::Kick).expect("the boot swung");
+        (target_x - of(&w, guard).flung.0, w.player.vx - kicker_x, (hit.x, hit.y, hit.h), gem_core::blow::Met::of(hit.cells))
+    };
+    let (coming, leaving) = (kick(2., 0.), kick(-2., 0.));
+    let (coming_met, leaving_met) = (coming.3.unwrap(), leaving.3.unwrap());
+    assert_eq!((coming.2, coming_met.on), (leaving.2, leaving_met.on));
+    assert!(coming.0 > leaving.0 + 0.5 && coming.1 > leaving.1 + 0.5,
+        "seed 5, same contact: coming={coming:?}, leaving={leaving:?}");
+    let backing = kick(-1., 1.);
+    assert!((backing.0 - leaving.0).abs() < 1e-4 && (backing.1 - leaving.1).abs() < 1e-4,
+        "equal closing speeds give equal changes: backing={backing:?}, leaving={leaving:?}");
+    let quiet = kick(1.5 - kick::LEG, 0.).3.unwrap().force;
+    let louder = kick(3. - kick::LEG, 0.).3.unwrap().force;
+    assert!(louder > quiet + 0.025, "the sound uses the closing speed: quiet={quiet}, louder={louder}");
+    let separated = kick(-2. * kick::LEG, 0.);
+    assert!(separated.0 == 0. && separated.1 == 0. && separated.3.is_none(),
+        "a boot slower than the retreat takes no impact: separated={separated:?}");
+}
+
+#[test]
 fn the_foot_that_is_gone_cannot_brace_the_guard_to_that_side() {
     use gem_matter::Zone;
 
@@ -491,6 +525,29 @@ fn a_wall_kicks_back() {
     kicked(&mut w);
     go(&mut w, 0.5);
     assert!(w.player.y > 2.6, "{}", w.player.y);
+}
+
+#[test]
+fn a_kick_cannot_pass_a_retreating_guard_and_hit_the_wall_behind() {
+    let mut w = room();
+    let from = (9.5, 2.75);
+    let at = (9.5, 2.35);
+    put(&mut w, from.0, from.1);
+    let strike = |w: &mut World| {
+        w.lab_strikes(from, at, 0., true);
+        let hit = w.events.iter().find(|e| e.kind == Ev::Kick).expect("the boot swung");
+        gem_core::blow::Met::of(hit.cells)
+    };
+    assert!(strike(&mut w.clone()).is_some(), "the bare wall is within the kick's reach");
+    let mut backing = w.clone();
+    backing.player.vy = 2. * kick::LEG;
+    assert!(strike(&mut backing).is_none() && backing.player.vy == 2. * kick::LEG,
+        "a kicker moving away faster than the boot never reaches the wall");
+    let id = stands(&mut w, MobKind::Bonehand, false, at.0, at.1);
+    w.mobs[0].flung.1 = -2. * kick::LEG;
+    assert!(matches!(w.kick_meets(), gem_core::kick::Meets::Mob(i) if w.mobs[i].id == id));
+    assert!(strike(&mut w).is_none() && w.player.vy == 0. && of(&w, id).flung.1 == -2. * kick::LEG,
+        "the intervening guard sets the end of the boot's path");
 }
 
 #[test]

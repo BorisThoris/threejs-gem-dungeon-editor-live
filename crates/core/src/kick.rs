@@ -1,11 +1,5 @@
-//! The kick: a boot comes in as fast as a leg swings, with the weight of whoever stands behind it, and meets one thing.
-//!
-//! They share that speed out by what they weigh, as two lumps that meet do. So a rat flies, a guard goes over backwards, a golem
-//! hardly notices, and what of it does not go into them goes back into the kicker, less what the other leg can brace against. That
-//! is all: nothing here asks what kind of thing it is, and the boot itself does no harm. What they strike on the way does.
-//!
-//! Whoever is sent faster than feet go backwards is off them, and is moved by `flung_step` until the ground has stopped them, a wall
-//! has, or somebody who stood there. What they fall down, into or onto is seen to where that is seen to for everybody.
+//! A kick shares the boot's closing impulse by mass. Each body can spend part of its share against its own support.
+//! A hard boot can damage the surface it reaches. The speed left over can carry a body into another contact.
 
 use crate::wall_pose::{BodyContact, Surface};
 use gem_matter::same::Same;
@@ -68,9 +62,17 @@ impl World {
         let p = &self.player;
         p.heft(self.delver)
     }
-    /// How fast it comes in: a leg, the shoulder after it of whoever holds a shield before them, and whatever way the kicker was going
-    /// already.
-    fn boot_speed(&self, a: f32) -> f32 { LEG + if self.player.guards() { SHOULDER } else { 0. } + (self.player.vx * a.cosine() + self.player.vy * a.sine()).larger(0.) }
+    /// The boot closes on a surface at the speed of the swing plus their relative movement along its bearing.
+    fn boot_closing(&self, a: f32, (vx, vy): (f32, f32)) -> f32 {
+        let (s, c) = a.sine_cosine();
+        let swing = LEG + if self.player.guards() { SHOULDER } else { 0. };
+        (swing + (self.player.vx - vx) * c + (self.player.vy - vy) * s).larger(0.)
+    }
+    fn boot_speed(&self, a: f32) -> f32 { self.boot_closing(a, (0., 0.)) }
+    fn stamp_harm(harm: i32, speed: f32) -> i32 {
+        let share = (speed / LEG).smaller(1.);
+        (harm as f32 * share * share).round() as i32
+    }
     fn boot_material(&self) -> Stuff {
         let p = &self.player;
         if let Some(b) = crate::wield::Hand::ALL.into_iter().filter(|h| p.guards_with(*h)).filter_map(|h| p.gear.shield_in(h)).next() {
@@ -154,19 +156,25 @@ impl World {
         let (mut back, mut recoil) = (0., face);
         let mut any = false;
         let (meets, contact) = self.kick_target();
+        let ahead = self.boot_speed(face);
+        // A surface still occupies the path when it is moving too fast for the boot to catch.
+        let open = matches!(meets, Meets::Rest) && ahead > 0.;
         // Two friends can send the same stone on together, or stop it between them.
-        if let Meets::Friend(k) = meets {
+        if ahead > 0. && let Meets::Friend(k) = meets {
             let q = self.seat(k);
             let reach = ((q.x - x).hypotenuse(q.y - y) - crate::tuning::PLAYER_R).smaller(REACH.smaller(1.4));
             if let Some((at, of, mass)) = self.shard_kicked(reach) {
-                mark(&mut landed, at - V(0., 0., self.floor.ground_at(at.0, at.1)), of, mass, self.boot_speed(face));
+                mark(&mut landed, at - V(0., 0., self.floor.ground_at(at.0, at.1)), of, mass, ahead);
                 any = true;
             }
         }
-        if !any && let Meets::Friend(k) = meets {
-            let q = self.seat(k);
-            let a = (q.y - y).arctangent2(q.x - x);
-            let (speed, weight) = (self.boot_speed(a), q.heft(self.who(k)));
+        if !any && let Meets::Friend(k) = meets
+            && let q = self.seat(k)
+            && let a = (q.y - y).arctangent2(q.x - x)
+            && let speed = self.boot_closing(a, (q.vx, q.vy))
+            && speed > 0.
+        {
+            let weight = q.heft(self.who(k));
             let (its, own) = shares(speed, mine, weight);
             let of = q.gear.plates.as_ref().map_or(Stuff::Flesh, |(f, b)| b.mostly(*f));
             mark(&mut landed, V(q.x, q.y, self.boot_high((q.x - x).hypotenuse(q.y - y))), of, weight, speed);
@@ -176,13 +184,18 @@ impl World {
                 w.player.sent_by_friend = true;
             });
         }
-        if let Meets::Mob(i) = meets {
+        if let Meets::Mob(i) = meets
+            && let m = &self.mobs[i]
+            && let a = contact.map_or_else(|| if gem_matter::bulky(m.figure()) { face } else { (m.y - y).arctangent2(m.x - x) }, |h| h.angle)
+            && let speed = self.boot_closing(a, if m.rooted() { (0., 0.) } else { m.flung })
+            && speed > 0.
+        {
             any = true;
             let mut mobs = std::mem::take(&mut self.mobs);
             let m = &mut mobs[i];
-            let a = contact.map_or_else(|| if gem_matter::bulky(m.figure()) { face } else { (m.y - y).arctangent2(m.x - x) }, |h| h.angle);
             let heavy = unmoved(m);
-            let speed = self.boot_speed(a);
+            let harm = Self::stamp_harm(harm, speed);
+            self.sim.fist = harm > 0;
             let (its, own, holds) = self.shared(speed, mine, m, a);
             (back, recoil) = (own, a);
             let z = m.pose_root(&self.floor, 1.).2;
@@ -219,34 +232,38 @@ impl World {
             // The boards send the impulse through the hand that bore them.
             self.body_pushed(id, push_at, V(a.cosine(), a.sine(), 0.) * (heavy.smaller(1e6) * its * BENDS));
         }
-        if let Meets::Thing(i) = meets {
-            let t = &self.floor.things[i];
+        if let Meets::Thing(i) = meets
+            && let t = &self.floor.things[i]
+            && let a = (t.y - y).arctangent2(t.x - x)
+            && let speed = self.boot_speed(a)
+            && speed > 0.
+        {
             let of = crate::props::stance(t).map_or(Stuff::Wood, |(f, _)| self.prop(i).map_or_else(|| crate::groan::mostly(f), |p| p.body.mostly(f)));
-            let a = (t.y - y).arctangent2(t.x - x);
             let d = (t.x - x).hypotenuse(t.y - y);
-            mark(&mut landed, V(t.x, t.y, self.boot_high(d)), of, self.thing_weighs(i), self.boot_speed(a));
-            (any, back, recoil) = (true, self.kick_thing(i, harm, lit), a);
+            mark(&mut landed, V(t.x, t.y, self.boot_high(d)), of, self.thing_weighs(i), speed);
+            (any, back, recoil) = (true, self.kick_thing(i, Self::stamp_harm(harm, speed), lit, speed), a);
         }
-        if !any {
+        if !any && open {
             let loose = self.kick_dead().or_else(|| self.shard_kicked(REACH.smaller(1.4)));
             if let Some((at, of, mass)) = loose {
-                mark(&mut landed, at - V(0., 0., self.floor.ground_at(at.0, at.1)), of, mass, self.boot_speed(face));
+                mark(&mut landed, at - V(0., 0., self.floor.ground_at(at.0, at.1)), of, mass, ahead);
                 any = true;
             } else { any = self.goods_struck(REACH.smaller(1.4), true); }
         }
         // The cold binds the door to its frame before the weight of the boot comes on it.
         self.cold_hand();
-        if !any && let Some((own, at, of)) = self.kick_door() {
-            mark(&mut landed, at, of, f32::INFINITY, self.boot_speed(face));
+        if !any && open && let Some((own, at, of)) = self.kick_door() {
+            mark(&mut landed, at, of, f32::INFINITY, ahead);
             (any, back) = (true, own);
         }
-        if !any && harm > 0 { any = self.hew(harm, REACH.smaller(WALL_REACH), true); }
+        let wall_harm = Self::stamp_harm(harm, ahead);
+        if !any && open && wall_harm > 0 { any = self.hew(wall_harm, REACH.smaller(WALL_REACH), true); }
         // Nothing gives in a wall, so all of it comes back.
-        let wall = if any { WALL_REACH } else { nav::ray(&self.floor, x, y, face, WALL_REACH) };
-        if !any && wall < AT_A_WALL {
+        let wall = if any || !open { WALL_REACH } else { nav::ray(&self.floor, x, y, face, WALL_REACH) };
+        if !any && open && wall < AT_A_WALL {
             let (c, s) = (face.cosine(), face.sine());
             let i = self.floor.idx(x + c * (wall + 0.05), y + s * (wall + 0.05));
-            back = self.boot_speed(face);
+            back = ahead;
             mark(&mut landed, V(x + c * wall, y + s * wall, self.boot_high(wall)), self.floor.faced(i), f32::INFINITY, back);
             any = true;
         }
@@ -270,7 +287,7 @@ impl World {
         match (flame, self.stands_ahead(REACH.smaller(1.5), STANDS_WIDE)) { (Some(a), Some(b)) => Some(if far(&self.floor.things[a]) <= far(&self.floor.things[b]) { a } else { b }), (a, b) => a.or(b) }
     }
     /// What stands there goes off, goes over, or stands; and a flame goes over whatever holds it. Says how much of the kick came back.
-    fn kick_thing(&mut self, i: usize, harm: i32, lit: bool) -> f32 {
+    fn kick_thing(&mut self, i: usize, harm: i32, lit: bool, speed: f32) -> f32 {
         let (x, y) = (self.player.x, self.player.y);
         let t = &self.floor.things[i];
         let (tx, ty, d, solid) = (t.x, t.y, (t.x - x).hypotenuse(t.y - y), t.solid);
@@ -280,7 +297,7 @@ impl World {
         if lit { self.ignite_by(tx, ty, 0., crate::blame::Spark::You); }
         if harm > 0 && is_breakable(self.floor.things[i].kind) { let cut = self.aimed_at(a, true, self.floor.foot_of(&self.floor.things[i])); self.lets_out(); self.chip(i, harm, a, cut); }
         if self.floor.things[i].gone { return 0.; }
-        let (speed, mine, its) = (self.boot_speed(a), self.weight_behind(), self.thing_weighs(i));
+        let (mine, its) = (self.weight_behind(), self.thing_weighs(i));
         // What both of them have to do with it: as much as if the lighter stood against a wall.
         let much = speed * mine * its / (mine + its);
         match self.push_thing(i, a, much, self.boot_high(d)) {
