@@ -54,6 +54,23 @@ pub fn build(m: &mut Model, f: Figure, act: Act, t: f32) {
             }
             m.on(Zone::Torso);
         }
+        TimberSaw => {
+            let wood = mat(WOOD).of(Stuff::Wood).up(-0.15).big(4.05);
+            let iron = PLATE.of(Stuff::Iron).up(0.65).big(4.2);
+            for y in [-0.29, 0.29] {
+                for x in [-1., 1.] {
+                    m.limb(wood, v(x * 0.32, y, 0.), v(x * 0.19, y, 0.52), 0.07, 0.065);
+                }
+                m.put(wood.up(0.55), block(0.24, 0.085, 0.065, 0.025), v(0., y, 0.53));
+            }
+            m.put(wood.up(-0.6), block(0.035, 0.34, 0.05, 0.01), v(0., 0., 0.56));
+            m.put(iron, block(0.025, 0.32, 0.054, 0.012), v(0., 0., 0.64));
+            for i in -3..=3 {
+                let y = i as f32 * 0.077;
+                m.limb(iron.up(0.4), v(0., y, 0.685), v(0., y + 0.038, 0.755), 0.023, 0.013);
+            }
+            m.limb(wood.up(1.2), v(0., 0.29, 0.67), v(0., 0.45, 0.77), 0.075, 0.062);
+        }
         // Half a tun, hooped, full to the brim: what is in it can be seen from across the room.
         Tub | OilTub => {
             m.put(mat(WOOD).up(0.2).pat(staves), Shape::Cone(0.36, 0.43, 0.25), v(0., 0., 0.25)).cut(mat(WOOD).up(-1.4), Shape::Cyl(0.37, 0.08, 0.), v(0., 0., 0.49));
