@@ -281,7 +281,8 @@ impl Walls {
                     let tile = (key & ROOF_TOP_TILE) as usize;
                     return tile < n && !cells.is_empty() && cells.windows(2).all(|p| p[0][..2] < p[1][..2])
                         && cells.iter().all(|&[x, y, z]| x.div_euclid(TILE) == tile as i32 % w
-                            && y.div_euclid(TILE) == tile as i32 / w && (0..TILE).contains(&z));
+                            && y.div_euclid(TILE) == tile as i32 / w
+                            && (-crate::tuning::paving::BEAM.1.larger(crate::tuning::paving::GREAT.1 + crate::tuning::paving::BOSS_DOWN)..TILE).contains(&z));
                 }
                 let paving = key >= PAVING_FLOOR;
                 i < n && (paving || self.kept(i).is_some()) && (!cells.is_empty() || key >> 30 == 1)

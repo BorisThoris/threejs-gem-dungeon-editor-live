@@ -111,9 +111,13 @@ impl Beams {
         Beams { room, spars, down: vec![] }
     }
     /// Which one is over a place, the lowest first, with how far from its beginning that is.
-    pub fn over(&self, u: i32, v: i32) -> Option<(usize, i32)> {
+    pub fn over(&self, u: i32, v: i32) -> Option<(usize, i32)> { self.over_below(u, v, 0) }
+
+    fn over_below(&self, u: i32, v: i32, top: i32) -> Option<(usize, i32)> {
         let p = [u, v];
-        self.spars.iter().enumerate().filter(|(_, s)| !s.gone && p[s.along] >= s.from && p[s.along] < s.to && (p[1 - s.along] - s.at).abs() <= BEAM.0 / 2).max_by_key(|(_, s)| s.thick).map(|(k, s)| (k, p[s.along] - s.from))
+        self.spars.iter().enumerate().filter(|(_, s)| !s.gone && top > -s.thick
+            && p[s.along] >= s.from && p[s.along] < s.to && (p[1 - s.along] - s.at).abs() <= BEAM.0 / 2)
+            .max_by_key(|(_, s)| s.thick).map(|(k, s)| (k, p[s.along] - s.from))
     }
     /// How far it has to reach at the most from one thing it lies on to the next: as built, or now.
     /// An end that lies on nothing bends as one twice as long that lies on something at both. None: nothing holds it at all.
@@ -179,20 +183,56 @@ impl World {
     }
     /// What is overhead there, if it is a joist, a beam or a rib: of what, and how much of it is left.
     pub fn beam_over(&mut self, x: f32, y: f32) -> Option<(Stuff, f32)> {
-        let k = self.beams_at(self.floor.idx(x, y))?;
+        let tile = self.floor.idx(x, y);
+        let k = self.beams_at(tile)?;
         let b = &self.building.beams[k];
-        b.over((x * TILE as f32) as i32, (y * TILE as f32) as i32).map(|(k, _)| (b.spars[k].of, b.spars[k].left))
+        let [u, v] = [x, y].map(|p| (p * TILE as f32).floor() as i32);
+        let top = Floor::roof_top_limit(self.floor.walls.roof_top_cut(tile), u, v);
+        b.over_below(u, v, top).map(|(k, _)| (b.spars[k].of, b.spars[k].left))
     }
     /// So much has been taken out of the one overhead there, as `bay_worn` counts it. Says whether there is one.
     pub fn beam_worn(&mut self, x: f32, y: f32, by: f32) -> bool {
-        let Some(k) = self.beams_at(self.floor.idx(x, y)) else { return false };
+        let tile = self.floor.idx(x, y);
+        let Some(k) = self.beams_at(tile) else { return false };
         let b = &mut self.building.beams[k];
-        let Some((n, at)) = b.over((x * TILE as f32) as i32, (y * TILE as f32) as i32) else { return false };
+        let [u, v] = [x, y].map(|p| (p * TILE as f32).floor() as i32);
+        let top = Floor::roof_top_limit(self.floor.walls.roof_top_cut(tile), u, v);
+        let Some((n, at)) = b.over_below(u, v, top) else { return false };
         b.spars[n].left /= 1. + by;
         b.spars[n].cut = at;
         self.beams_settle(k);
         true
     }
+
+    /// The thinnest remaining section sets what a notched spar can bear. A spar that
+    /// crosses a tile line still has the fibres on its other side.
+    pub(crate) fn beams_notched(&mut self, tile: usize) {
+        let Some(k) = self.beams_at(tile) else { return; };
+        let f = &self.floor;
+        let base = [tile as i32 % f.w, tile as i32 / f.w].map(|p| p * TILE);
+        let mut weakened = false;
+        for s in self.building.beams[k].spars.iter_mut().filter(|s| !s.gone) {
+            let from = s.from.larger(base[s.along]);
+            let to = s.to.smaller(base[s.along] + TILE);
+            let broad = s.broad();
+            let cross = s.at - broad / 2;
+            if from >= to || cross >= base[1 - s.along] + TILE || cross + broad <= base[1 - s.along] { continue; }
+            let section = |u| (cross..cross + broad).map(|v| {
+                let [x, y] = if s.along == 0 { [u, v] } else { [v, u] };
+                let (a, b) = (x.div_euclid(TILE), y.div_euclid(TILE));
+                let cuts = if f.inside(a, b) { f.walls.roof_top_cut((b * f.w + a) as usize) } else { &[] };
+                s.thick + Floor::roof_top_limit(cuts, x, y).clamp(-s.thick, 0)
+            }).sum::<i32>();
+            let (at, left) = (from..to).map(|u| (u, section(u))).min_by_key(|&(_, left)| left).unwrap();
+            let left = left as f32 / (broad * s.thick) as f32;
+            if left < s.left {
+                (s.left, s.cut) = (left, at - s.from);
+                weakened = true;
+            }
+        }
+        if weakened { self.beams_settle(k); }
+    }
+
     /// More lies on the roof over a tile than before.
     pub(crate) fn beams_laden(&mut self, tile: usize) { if let Some(k) = self.beams_at(tile) { self.beams_settle(k); } }
     /// The slabs over a tile are about to come down: whoever asks later finds the beams as they were built.
@@ -255,6 +295,9 @@ impl World {
                 at[1 - s.along] = (s.at - s.broad() / 2 + u + 1) as f32 * GRAIN;
                 let [x, y] = at;
                 if !self.floor.tile(x, y).open() { continue; }
+                let [u, v] = [x, y].map(|p| (p * TILE as f32).floor() as i32);
+                let top = Floor::roof_top_limit(self.floor.walls.roof_top_cut(self.floor.idx(x, y)), u, v);
+                if top <= -deep { continue; }
                 let h = self.floor.ceil_at(x, y) - self.floor.ground_at(x, y) - (deep as f32 - 0.5) * GRAIN;
                 if h <= 0. { continue; }
                 let mut v = [0.; 2];

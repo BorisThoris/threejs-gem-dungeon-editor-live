@@ -808,25 +808,26 @@ impl crate::World {
         true
     }
 
-    /// Chip an exposed cap from the top, taking the highest surviving grain first.
+    /// Cut an exposed roof from the top, taking the highest surviving grain first.
     pub(crate) fn cut_roof_top(&mut self, (x, y): (i32, i32), work: impl Fn(f32, f32, f32, Stuff) -> i32, way: f32) -> bool {
         use gem_matter::GRAIN;
         let tile = (y * self.floor.w + x) as usize;
-        let Some(grains) = self.floor.roof_grains(x, y).filter(|g| !g.is_empty()) else { return false; };
+        let Some((low, grains)) = self.floor.laid_roof_grains(x, y, true).filter(|(_, g)| !g.is_empty()) else { return false; };
         let mut cuts = self.floor.walls.roof_top_cut(tile).to_vec();
         let mut removed = [0; Stuff::ALL.len()];
         let mut splinters = self.splinter_room();
         let (a, b) = (x * TILE, y * TILE);
         let height = self.floor.ceil[tile];
-        let layers = grains.len() as i32 / (TILE * TILE);
+        let high = low + grains.len() as i32 / (TILE * TILE);
+        let mut notched = false;
         for u in 0..TILE { for v in 0..TILE {
-            let at = |z| grains[((z * TILE + v) * TILE + u) as usize];
-            let Some(top) = (0..layers).rev().find(|&z| at(z).is_some()) else { continue; };
+            let at = |z| grains[(((z - low) * TILE + v) * TILE + u) as usize];
+            let Some(top) = (low..high).rev().find(|&z| at(z).is_some()) else { continue; };
+            let of = at(top).unwrap();
             let (px, py) = ((a + u) as f32 * GRAIN + GRAIN * 0.5, (b + v) as f32 * GRAIN + GRAIN * 0.5);
-            let mut left = work(px, py, height + (top + 1) as f32 * GRAIN, at(top).unwrap());
+            let mut left = work(px, py, height + (top + 1) as f32 * GRAIN, of);
             let mut z = top + 1;
-            while left > 0 && z > 0 {
-                let Some(of) = at(z - 1) else { break; };
+            while left > 0 && z > low && at(z - 1) == Some(of) {
                 if of.bears().breaks == gem_matter::breaks::Breaks::Rings { break; }
                 if crate::crumbs::settles_as(of).is_none() {
                     if !gem_matter::bank::fibrous(of) || splinters == 0 { break; }
@@ -837,6 +838,7 @@ impl crate::World {
                 removed[of as usize] += 1;
             }
             if z > top { continue; }
+            notched |= z < 0;
             let (u, v) = (a + u, b + v);
             match cuts.binary_search_by_key(&(u, v), |&[a, b, _]| (a, b)) {
                 Ok(i) => cuts[i][2] = z,
@@ -849,6 +851,7 @@ impl crate::World {
         for (of, count) in Stuff::ALL.into_iter().zip(removed).filter(|(_, n)| *n > 0) {
             self.paving_spoil(x as f32 + 0.5, y as f32 + 0.5, true, of, count, way);
         }
+        if notched { self.beams_notched(tile); }
         true
     }
 

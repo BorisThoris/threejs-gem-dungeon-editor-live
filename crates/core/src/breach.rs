@@ -587,8 +587,10 @@ impl World {
         if cut {
             self.mounds_lie();
             None
-        } else if cap.top > mouth.roof && self.floor.bed(tile) <= cap.sill() {
-            Some("The roof holds against the blow.")
+        } else if !cap.pieces.is_empty() {
+            if self.floor.bed(tile) <= cap.sill() { return Some("The roof holds against the blow."); }
+            let target = ((self.floor.bed(tile) - by) * BORE_STEPS).ceil() / BORE_STEPS;
+            self.bore_rock(tile, target.larger(cap.sill())).err()
         } else { self.cut_bore(tile, by, mouth).err() }
     }
 
@@ -625,7 +627,8 @@ impl World {
         let cut = self.place_within(mouth.place, |w| w.cut_roof_top(mouth.at, |px, py, z, of| {
             let (u, v) = (at(px, mouth.at.0), at(py, mouth.at.1));
             let i = (v * BORE_GRID + u) as usize;
-            if exposed[i].is_none_or(|top| top > cap.height(z)) { return 0; }
+            // The rock ends at the original ceiling. A beam can still be struck below that lip.
+            if exposed[i].is_none_or(|top| top > cap.height(z.larger(cap.roof))) { return 0; }
             work(i, px, py, of)
         }, way)).unwrap_or(false);
         if !cut { return false; }
@@ -677,7 +680,9 @@ impl World {
         let offset = (b.nought - a.nought) as f32 / CELLS as f32;
         let lower = self.shaft_floor(mouth.place).expect("the surveyed room is awake");
         let (x, y) = mouth.at;
-        let pieces = lower.roof_pieces(x, y);
+        let touches = |p: &crate::pieces::Piece| [x, y].into_iter().enumerate()
+            .all(|(k, a)| p.from[k] < a as f32 + 1. && p.to[k] > a as f32);
+        let pieces: Vec<_> = lower.roof_pieces(x, y).into_iter().filter(touches).collect();
         let top = pieces.iter().fold(mouth.roof, |z, p| z.larger(p.to[2]));
         let tile = (y * lower.w + x) as usize;
         let natural = pieces.is_empty() && lower.wild(x, y) && !lower.roof_hole(tile)
@@ -745,8 +750,15 @@ impl World {
 
     /// Stage a new cut just above a generated slab with no rib under the strike.
     #[doc(hidden)]
-    pub fn lab_laid_bore() -> Option<(Self, usize, (f32, f32))> {
+    pub fn lab_laid_bore() -> Option<(Self, usize, (f32, f32))> { Self::lab_roof_bore(None) }
+
+    /// The same over a generated timber or masonry bearer.
+    #[doc(hidden)]
+    pub fn lab_braced_bore(wood: bool) -> Option<(Self, usize, (f32, f32))> { Self::lab_roof_bore(Some(wood)) }
+
+    fn lab_roof_bore(support: Option<bool>) -> Option<(Self, usize, (f32, f32))> {
         use crate::land::BORE_GRID;
+        use gem_matter::{GRAIN, Stuff};
         let (mut w, tile, cap, (u, v)) = (0..8).find_map(|seed| {
             let mut w = World::new(seed, crate::Delver::ALL[0]).with_breaks();
             let reachable = w.floor.reachable(false);
@@ -759,14 +771,24 @@ impl World {
                 if cap.top <= cap.roof || cap.top - cap.roof >= 0.18 || w.floor.bed(tile) < cap.sill() + 0.04 { continue; }
                 let below = w.shaft_floor(mouth.place).unwrap();
                 if below.beds.open(mouth.at.0, mouth.at.1) { continue; }
+                let spans = below.laid(mouth.at.0, mouth.at.1, true).map(|p| p.beds(mouth.at.0, mouth.at.1)).unwrap_or_default();
                 let at = (3..BORE_GRID - 3).flat_map(|u| (3..BORE_GRID - 3).map(move |v| (u, v))).find(|&(u, v)| {
                     let grid = BORE_GRID as f32;
                     let a = mouth.at.0 as f32 + u as f32 / grid;
                     let b = mouth.at.1 as f32 + v as f32 / grid;
                     let hits = |p: &&crate::pieces::Piece| p.from[0] < a + 1. / grid && p.to[0] > a
                         && p.from[1] < b + 1. / grid && p.to[1] > b;
-                    cap.column(u, v) == cap.sill() && cap.pieces.iter().filter(hits)
-                        .all(|p| p.from[2] >= mouth.roof && crate::crumbs::settles_as(p.of).is_some())
+                    if cap.column(u, v) != cap.sill() { return false; }
+                    match support {
+                        None => cap.pieces.iter().filter(hits).all(|p| p.from[2] >= mouth.roof && crate::crumbs::settles_as(p.of).is_some()),
+                        Some(wood) => {
+                            let point = [a + 0.5 / grid, b + 0.5 / grid, mouth.roof - GRAIN * 0.5];
+                            let [u, v] = [point[0], point[1]].map(|m| (m / GRAIN).floor() as i32);
+                            let supported = spans.iter().any(|p| matches!(p.cut, crate::paving::Cut::Along(_))
+                                && p.holds(u, v) && (p.of == Stuff::Wood) == wood);
+                            supported && cap.pieces.iter().filter(hits).all(|p| p.of == Stuff::Wood || crate::crumbs::settles_as(p.of).is_some())
+                        }
+                    }
                 });
                 if let Some(at) = at { return Some((w, tile, cap, at)); }
             }
@@ -1146,6 +1168,45 @@ mod tests {
         let surviving = below.roof_pieces(a, b).into_iter().find(|p| p.from[2] >= mouth.roof).unwrap();
         let sample = std::array::from_fn(|k| (surviving.from[k] + surviving.to[k]) * 0.5);
         assert!(below.stands_at(sample).is_some());
+    }
+
+    #[test]
+    fn a_shaft_cuts_timber_and_masonry_bearers_at_the_strike() {
+        use crate::paving::TILE;
+        use gem_matter::GRAIN;
+        for wood in [false, true] {
+            let (mut w, tile, (x, y)) = World::lab_braced_bore(wood).expect("a reachable roof bearer");
+            let mouth = w.shaft_below(tile).unwrap();
+            let (a, b) = mouth.at;
+            let at = [a as f32 + x.fract(), b as f32 + y.fract(), mouth.roof - GRAIN * 0.5];
+            let volume = |world: &World| {
+                let below = world.shaft_floor(mouth.place).unwrap();
+                let (low, grains) = below.laid_roof_grains(a, b, true).unwrap();
+                grains.iter().take((-low * TILE * TILE) as usize).flatten().count()
+            };
+            let before = volume(&w);
+            assert!(before > 0);
+            assert!(w.shaft_floor(mouth.place).unwrap().stands_at(at).is_some());
+            for _ in 0..28 {
+                w.lab_laid_bore_strike(x, y);
+                if w.floor.shaft_port(tile, false).is_some_and(|port| port.contains(x, y)) { break; }
+            }
+            assert!(w.floor.shaft_port(tile, false).is_some_and(|port| port.contains(x, y)), "wood={wood}");
+            let left = volume(&w);
+            assert!(left > 0 && left < before);
+            let mut restored = World::resume(&w.save_exact()).unwrap();
+            assert!(restored.place_within(mouth.place, |w| w.building.beams.iter().any(|b| b.spars.iter().any(|s| s.left < 1.))).unwrap(),
+                "the cut cross-section reduces the span's load capacity after reload");
+            let below = restored.shaft_floor(mouth.place).unwrap();
+            let i = (b * below.w + a) as usize;
+            assert_eq!(volume(&restored), left);
+            assert!(below.walls.roof_top_cut(i).iter().any(|p| p[2] < 0));
+            assert!(below.shaft_port(i, true).is_some_and(|port| port.contains(at[0], at[1])));
+            assert!(below.stands_at(at).is_none());
+            let spar = below.roof_pieces(a, b).into_iter().find(|p| p.from[2] < mouth.roof).unwrap();
+            let beside = std::array::from_fn(|k| (spar.from[k] + spar.to[k]) * 0.5);
+            assert!(below.stands_at(beside).is_some());
+        }
     }
 
     #[test]

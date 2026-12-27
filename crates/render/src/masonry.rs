@@ -67,33 +67,66 @@ fn bare(face: Flat, by: &[Flat], d: usize) -> Vec<Flat> {
 }
 
 /// A cap cut from above shows the tops, undersides and exposed grain edges of what is left.
-/// Its bearers hang below zero and still draw with their own meshes.
-pub(crate) fn roof_cap(f: &Floor, (x, y): (i32, i32), slabs: &mut Vec<Slab>) {
+/// Once a cut reaches the bearers, draw them together with the cap so their shared faces stay hidden.
+pub(crate) fn roof_cap(f: &Floor, (x, y): (i32, i32), cuts: &[[i32; 3]], slabs: &mut Vec<Slab>) {
     let roof = f.ceil[(y * f.w + x) as usize];
-    let lo = [x * TILE, y * TILE, 0];
+    let bearers = cuts.iter().any(|p| p[2] < 0);
+    let lo = [x * TILE, y * TILE, if bearers { i32::MIN } else { 0 }];
     let hi = [lo[0] + TILE, lo[1] + TILE, i32::MAX];
     let to_grains = |mut p: [f32; 3]| { p[2] -= roof; p.map(|a| (a / GRAIN).round() as i32) };
-    let (own, materials): (Vec<Flat>, Vec<_>) = f.roof_pieces(x, y).into_iter().filter_map(|p| {
-        let (a, b) = (to_grains(p.from), to_grains(p.to));
+    let mut pieces = f.roof_pieces(x, y);
+    if bearers { pieces.sort_by(|a, b| a.from[2].total_cmp(&b.from[2]).then(a.id.cmp(&b.id))); }
+    let (whole, materials): (Vec<Flat>, Vec<_>) = pieces.into_iter().map(|p| {
+        ((to_grains(p.from), to_grains(p.to)), gem_matter::lay::look_for(p.of) as u8)
+    }).unzip();
+    let within = |&(a, b): &Flat| {
         let a = [0, 1, 2].map(|k| a[k].max(lo[k]));
         let b = [0, 1, 2].map(|k| b[k].min(hi[k]));
-        (0..3).all(|k| a[k] < b[k]).then_some(((a, b), gem_matter::lay::look_for(p.of) as u8))
-    }).unzip();
+        (0..3).all(|k| a[k] < b[k]).then_some((a, b))
+    };
+    let (own, own_materials): (Vec<_>, Vec<_>) = whole.iter().zip(&materials)
+        .filter_map(|(bounds, &look)| within(bounds).map(|p| (p, look))).unzip();
     let g = |a| a as f32 * GRAIN;
-    for (bounds, look) in own.iter().zip(materials) {
+    let mut put = |(a, b): Flat, d, look| {
+        let z = roof + g(a[2]);
+        let k = axis(d).0;
+        let (kind, layer, size) = match d {
+            UP => (FLOOR, look, [g(b[0] - a[0]), g(b[1] - a[1])]),
+            DOWN => (CEILING, look + CEILINGS, [g(b[0] - a[0]), g(b[1] - a[1])]),
+            _ => (WALL + d as u8, look, [g(b[1 - k] - a[1 - k]), g(b[2] - a[2])]),
+        };
+        slabs.push(Slab { pos: [g(a[0]), g(a[1]), z, roof], size, meta: [kind, layer, 0, RAW], ..Default::default() });
+    };
+    for (index, (bounds, look)) in own.iter().zip(own_materials).enumerate() {
         for d in 0..=DOWN {
             let face = side(bounds.0, bounds.1, d);
             let (k, on) = axis(d);
             // Room edges are drawn by the wall and roof-edge paths.
             if k < 2 && face.0[k] == if on { hi[k] } else { lo[k] } { continue; }
-            for (a, b) in bare(face, &own, d) {
-                let z = roof + g(a[2]);
-                let (kind, layer, size) = match d {
-                    UP => (FLOOR, look, [g(b[0] - a[0]), g(b[1] - a[1])]),
-                    DOWN => (CEILING, look + CEILINGS, [g(b[0] - a[0]), g(b[1] - a[1])]),
-                    _ => (WALL + d as u8, look, [g(b[1 - k] - a[1 - k]), g(b[2] - a[2])]),
-                };
-                slabs.push(Slab { pos: [g(a[0]), g(a[1]), z, roof], size, meta: [kind, layer, 0, RAW], ..Default::default() });
+            let mut exposed = bare(face, &own, d);
+            if bearers {
+                // Where a joist meets a deeper beam, reuse the beam's coincident face.
+                for &cover in own[..index].iter().filter(|(a, b)| (if on { b[k] } else { a[k] }) == face.0[k]) {
+                    exposed = exposed.into_iter().flat_map(|l| without(l, cover, k)).collect();
+                }
+            }
+            for exposed in exposed { put(exposed, d, look); }
+        }
+    }
+    // A cut on a tile edge can expose the end of a bearer whose surviving part lies on the other tile.
+    for &cut in cuts.iter().filter(|p| p[2] < 0) {
+        for d in 0..4 {
+            let (k, on) = axis(d);
+            let (edge, along) = (if on { lo[k] } else { hi[k] }, 1 - k);
+            if cut[k] != edge - (!on) as i32 { continue; }
+            for (bounds, &look) in whole.iter().zip(&materials) {
+                let (mut a, mut b) = side(bounds.0, bounds.1, d);
+                if a[k] != edge { continue; }
+                a[along] = a[along].max(cut[along]);
+                b[along] = b[along].min(cut[along] + 1);
+                a[2] = a[2].max(cut[2]);
+                b[2] = b[2].min(0);
+                if a[along] < b[along] && a[2] < b[2] { for exposed in bare((a, b), &own, d) { put(exposed, d, look); } }
             }
         }
     }

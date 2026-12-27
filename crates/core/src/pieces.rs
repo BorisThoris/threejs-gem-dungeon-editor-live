@@ -126,16 +126,18 @@ impl Paved {
     fn piece(&self) -> Piece { Piece { id: self.id, kind: Kind::Laid, of: self.of, from: self.place(self.from), to: self.place(self.to), out: [0.; 4], edge: 0., chips: [0.; 8], turn: 0., rise: self.up as f32 * GRAIN / 4., sound: 1., firm: true, slope: None } }
     fn pieces(&self, f: &Floor) -> Vec<Piece> {
         let q = self.piece();
-        if !self.chips || !f.walls.has_paving_cuts() { return vec![q]; }
         let roof = self.id.layer() == OVER;
+        if !(self.chips || roof) || !f.walls.has_paving_cuts() { return vec![q]; }
         let mut boxes = vec![(self.from, self.to)];
         for y in self.from[1].div_euclid(TILE)..=(self.to[1] - 1).div_euclid(TILE) {
             for x in self.from[0].div_euclid(TILE)..=(self.to[0] - 1).div_euclid(TILE) {
                 if !f.inside(x, y) { continue; }
                 let tile = (y * f.w + x) as usize;
-                for &[u, v, deep] in f.walls.paving_cut(tile, roof) {
-                    let (lo, hi) = if roof { (self.from[2], self.from[2] + deep) } else { (self.to[2] - deep, self.to[2]) };
-                    bond::cut_box(&mut boxes, ([u, v, lo], [u + 1, v + 1, hi]));
+                if self.chips {
+                    for &[u, v, deep] in f.walls.paving_cut(tile, roof) {
+                        let (lo, hi) = if roof { (self.from[2], self.from[2] + deep) } else { (self.to[2] - deep, self.to[2]) };
+                        bond::cut_box(&mut boxes, ([u, v, lo], [u + 1, v + 1, hi]));
+                    }
                 }
                 if roof {
                     for &[u, v, z] in f.walls.roof_top_cut(tile) {
@@ -226,27 +228,35 @@ impl Floor {
     }
     /// What can detach from the flat roof above this tile. The spars underneath have their own supports.
     pub(crate) fn roof_grains(&self, x: i32, y: i32) -> Option<Vec<Option<Stuff>>> {
+        self.laid_roof_grains(x, y, false).map(|(_, grains)| grains)
+    }
+
+    /// The occupied roof columns, with their bottom in grains relative to the laid ceiling.
+    pub(crate) fn laid_roof_grains(&self, x: i32, y: i32, include_spars: bool) -> Option<(i32, Vec<Option<Stuff>>)> {
         const _: () = assert!(TILE as usize == gem_matter::ROOF_TILE_SIDE);
-        let all = Paver::new(self).tile(x, y, true);
-        let caps = || all.iter().filter(|b| b.chips && b.to[2] > 0);
-        let Some(layers) = caps().map(|b| b.to[2]).max() else { return self.laid(x, y, true).map(|_| vec![]) };
+        let mut pieces: Vec<_> = Paver::new(self).tile(x, y, true).into_iter()
+            .filter(|p| p.from[2] < p.to[2] && (include_spars || p.chips && p.to[2] > 0)).collect();
+        if pieces.is_empty() { return self.laid(x, y, true).map(|_| (0, vec![])); }
+        // The beam owns any material where a shallower joist was let into it.
+        if include_spars { pieces.sort_by_key(|p| (p.from[2], p.id)); }
+        let (low, high) = pieces.iter().fold((0, 0), |(low, high), p| (low.smaller(p.from[2]), high.larger(p.to[2])));
         let (a, b) = (x * TILE, y * TILE);
         let tile = (y * self.w + x) as usize;
         let cuts = self.walls.paving_cut(tile, true);
         let top = self.walls.roof_top_cut(tile);
-        let mut grains = vec![None; (layers * TILE * TILE) as usize];
-        for cap in caps() {
-            for v in b.larger(cap.from[1])..(b + TILE).smaller(cap.to[1]) {
-                for u in a.larger(cap.from[0])..(a + TILE).smaller(cap.to[0]) {
-                    let start = cap.from[2] + Self::paving_depth(cuts, u, v);
-                    let end = Self::roof_top_limit(top, u, v).smaller(cap.to[2]);
+        let mut grains = vec![None; ((high - low) * TILE * TILE) as usize];
+        for p in pieces {
+            for v in b.larger(p.from[1])..(b + TILE).smaller(p.to[1]) {
+                for u in a.larger(p.from[0])..(a + TILE).smaller(p.to[0]) {
+                    let start = p.from[2] + if p.chips { Self::paving_depth(cuts, u, v) } else { 0 };
+                    let end = Self::roof_top_limit(top, u, v).smaller(p.to[2]);
                     for z in start..end {
-                        grains[((z * TILE + v - b) * TILE + u - a) as usize].get_or_insert(cap.of);
+                        grains[(((z - low) * TILE + v - b) * TILE + u - a) as usize].get_or_insert(p.of);
                     }
                 }
             }
         }
-        Some(grains)
+        Some((low, grains))
     }
     /// Blocks left in a cave or exposed by digging take their material from the bed they stand in.
     pub(crate) fn stone_stuff(&self, s: &Stone) -> Stuff {
@@ -472,10 +482,20 @@ impl Floor {
         let top = self.inside(x, y).then(|| self.walls.roof_top_cut((y * self.w + x) as usize)).unwrap_or_default();
         let [u, v] = [p[0], p[1]].map(|m| (m / GRAIN).floor() as i32);
         let limit = Self::roof_top_limit(top, u, v);
-        let removed = |b: &Paved| b.id.layer() == OVER && b.chips && p[2] >= b.high(limit);
-        if let Some(b) = near.iter().filter(|b| !removed(b)).map(|b| b.piece()).filter(|b| b.holds(p))
+        let clipped = |b: &Paved| {
+            let mut q = b.piece();
+            if b.id.layer() == OVER && limit < b.to[2] {
+                q.to[2] = b.high(limit);
+                q.from[0] = q.from[0].larger(u as f32 * GRAIN);
+                q.from[1] = q.from[1].larger(v as f32 * GRAIN);
+                q.to[0] = q.to[0].smaller((u + 1) as f32 * GRAIN);
+                q.to[1] = q.to[1].smaller((v + 1) as f32 * GRAIN);
+            }
+            q
+        };
+        if let Some(b) = near.iter().map(clipped).filter(|b| b.holds(p))
             .min_by(|a, b| a.from[2].against(&b.from[2]).then(a.id.cmp(&b.id))) { return Some((b, None)); }
-        if near.iter().any(|b| removed(b) && b.piece().holds(p)) { return None; }
+        if near.iter().any(|b| b.id.layer() == OVER && limit < b.to[2] && b.piece().holds(p)) { return None; }
         let mut q = self.mass_at(p)?;
         // The ground begins under the flag, and the rock over the slab.
         for b in near.iter().map(|b| b.piece()) { if b.from[2] > p[2] { q.to[2] = q.to[2].smaller(b.from[2]); } else { q.from[2] = q.from[2].larger(b.to[2]); } }
