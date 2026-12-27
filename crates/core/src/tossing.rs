@@ -132,7 +132,11 @@ impl World {
         (self.floor.things[i].x, self.floor.things[i].y) = l.at;
         self.goods_sent(i, l.h, l.v, l.spin);
         if l.laid { return; }
-        if let Some(l) = self.lost.iter_mut().find(|l| l.goods() == Some(i)).and_then(|l| l.shard.as_mut()) { l.sent_by_you(); }
+        let thrower = self.party.feet();
+        if let Some(l) = self.lost.iter_mut().find(|l| l.goods() == Some(i)) && let Some(s) = &mut l.shard {
+            s.sent_by_you();
+            if f == Figure::ThrowingStar { l.owner = thrower; }
+        }
         self.emit(Ev::Thrown, self.player.x, self.player.y, 0.);
         if f == Figure::ThrowingStar { self.noise(self.player.x, self.player.y, STAR_NOISE, true); }
     }
@@ -242,7 +246,10 @@ mod tests {
         for _ in 0..30 {
             w.events.clear();
             w.step(&north);
-            hits += w.events.iter().filter(|e| e.kind == Ev::Hit && e.n == STAR_HARM as f32).count();
+            for hit in w.events.iter().filter(|e| e.kind == Ev::Hit && e.n == STAR_HARM as f32) {
+                assert_eq!(hit.impact_seat(), Some(0));
+                hits += 1;
+            }
         }
         assert_eq!(hits, 1, "one hit on guard {target}");
         assert!(w.mobs.iter().find(|m| m.id == target).is_none_or(|m| m.hp < health));

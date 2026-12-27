@@ -56,6 +56,39 @@ fn star_hits(w: &mut World, pitch: f32) -> usize {
 }
 
 #[test]
+fn the_thrower_gets_the_star_hit_through_a_party_save() {
+    let mut w = lab(&[]);
+    w.lab_stand(11.5, 9.);
+    assert_eq!(w.joins(Delver::Courier), Some(1));
+    w.by(1, |w| {
+        w.lab_stand(9.5, 9.);
+        (w.player.items, w.player.gaps) = (vec![Item::ThrowingStar], 0);
+    });
+    let target = w.lab_guard(9.5, 7.5, false);
+    let guard = w.mobs.iter_mut().find(|m| m.id == target).unwrap();
+    guard.set(Mode::Stagger);
+    (guard.timer, guard.face) = (9., std::f32::consts::FRAC_PI_2);
+    let north = Input { aim: Some(-std::f32::consts::FRAC_PI_2), pitch: -0.18, ..Default::default() };
+    let idle = [Input::default(), north];
+    w.step_party(&idle);
+    assert!(w.by(1, |w| w.throw_item(0, 2)).is_empty());
+    assert!(w.lost.iter().any(|l| l.figure == Figure::ThrowingStar && !l.rests));
+
+    let mut restored = World::party_unpack(&w.party_pack()).expect("party checkpoint with a star in flight");
+    let mut untagged = restored.clone();
+    untagged.lost.iter_mut().find(|l| l.figure == Figure::ThrowingStar).unwrap().owner = u32::MAX;
+    for (world, expected) in [(&mut w, Some(1)), (&mut restored, Some(1)), (&mut untagged, None)] {
+        let mut hits = vec![];
+        for _ in 0..30 {
+            world.events.clear();
+            world.step_party(&idle);
+            hits.extend(world.events.iter().filter(|e| e.kind == Ev::Hit && e.n == 2.).map(|e| e.impact_seat()));
+        }
+        assert_eq!(hits, [expected]);
+    }
+}
+
+#[test]
 fn a_throwing_star_passes_above_a_prone_body_and_hits_when_aimed_at_it() {
     let mut start = lab(&[Item::ThrowingStar]);
     start.lab_stand(9.5, 9.);

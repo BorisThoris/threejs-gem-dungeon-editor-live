@@ -1465,8 +1465,18 @@ impl World {
             let m = &mut mobs[i];
             let dir = (to - from) * (1. / span);
             let eye = at - V(0., 0., m.z) - dir * 0.75;
+            let seats = self.seats();
+            // The loose star keeps its thrower's player ID until the flight ends. Older
+            // saves have no ID there, so only a solo flight has an unambiguous owner.
+            let thrower = match l.owner {
+                0 => Some(0),
+                who if who != u32::MAX && crate::party::walks(who) => Some((u32::MAX - who) as usize),
+                _ => None,
+            }.filter(|&seat| seat < seats).or_else(|| (seats == 1).then_some(0));
+            let (angle, cut) = (dir.1.arctangent2(dir.0), Cut::Ball { eye, dir });
             let was = self.sim.force.replace(Force::POINT);
-            self.wound(m, STAR_HARM, dir.1.arctangent2(dir.0), 0.10, Cut::Ball { eye, dir });
+            if let Some(seat) = thrower { self.wound_from_seat(m, STAR_HARM, angle, 0.10, cut, seat); }
+            else { self.wound(m, STAR_HARM, angle, 0.10, cut); }
             self.sim.force = was;
             l.v = v * 0.26;
             l.spin = spin * 0.3;
