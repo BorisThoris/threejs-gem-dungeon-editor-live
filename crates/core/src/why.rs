@@ -100,7 +100,10 @@ impl World {
     pub(crate) fn why_ends(&mut self, m: &Mob, by_blow: bool) {
         self.because(|| {
             let heart = m.body.share(Zone::Heart);
-            if by_blow { format!("{} ends: no life left in it", creature(m.kind)) } else if heart <= BEATS { format!("{} ends: heart {:.0}%, needs {:.0}%", creature(m.kind), heart * 100., BEATS * 100.) } else { format!("{} ends: under {:.0}% of it left", creature(m.kind), ENOUGH * 100.) }
+            if by_blow { format!("{} ends: no life left in it", creature(m.kind)) }
+            else if let Some((z, needs)) = m.vital_loss() {
+                format!("{} ends: {} {:.0}%, needs more than {:.0}%", creature(m.kind), crate::bench::ZONES[z as usize], m.body.share(z) * 100., needs * 100.)
+            } else if heart <= BEATS { format!("{} ends: heart {:.0}%, needs {:.0}%", creature(m.kind), heart * 100., BEATS * 100.) } else { format!("{} ends: under {:.0}% of it left", creature(m.kind), ENOUGH * 100.) }
         });
     }
 

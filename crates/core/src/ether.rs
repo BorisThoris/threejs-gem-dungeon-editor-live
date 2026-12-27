@@ -294,7 +294,7 @@ impl Pack for (Figure, Body) {
     fn shape(s: &mut Shape) { Figure::shape(s); Body::save_shape(s); }
 }
 /// Whether what it has in its hand can be struck out of it, and lie there.
-pub(crate) fn drops(f: Figure) -> bool { f != Figure::Warden && gem_matter::wields(f) }
+pub(crate) fn drops(f: Figure) -> bool { f != Figure::Warden && (gem_matter::wields(f) || !anatomy(f).vitals.is_empty()) }
 /// One a grain may climb into: its id, where it is, whether it is the Warden, and what it has places for.
 type Host = (u32, f32, f32, f32, bool, u128);
 /// Scratch for `Body::loose`.
@@ -461,8 +461,22 @@ impl Mob {
         (act, if round { (self.t / long).fract() } else { (self.t / long).smaller(1.) })
     }
     /// Whether enough is left to go on with.
-    pub fn stands_up(&self) -> bool { self.mode == Mode::Rise || self.enough() }
-    pub(crate) fn enough(&self) -> bool { self.body.skin.is_empty() || self.mass() > ENOUGH && self.body.share(Zone::Heart) > crate::tuning::able::BEATS }
+    pub fn stands_up(&self) -> bool {
+        if self.mode == Mode::Rise && anatomy(self.figure()).vitals.is_empty() { return true; }
+        self.enough()
+    }
+    pub(crate) fn laid_low(&self) -> bool { self.mode == Mode::Down && !anatomy(self.figure()).vitals.is_empty() }
+    pub(crate) fn enough(&self) -> bool {
+        self.body.skin.is_empty() || self.mass() > ENOUGH && self.body.share(Zone::Heart) > crate::tuning::able::BEATS && self.vital_loss().is_none()
+    }
+    pub(crate) fn vital_loss(&self) -> Option<(Zone, f32)> {
+        use crate::tuning::able::{LIVING_HEAD, LIVING_TORSO};
+        anatomy(self.figure()).vitals.iter().map(|&z| (z, match z {
+            Zone::Head => LIVING_HEAD,
+            Zone::Torso => LIVING_TORSO,
+            _ => unreachable!("a vital zone must say how much it needs"),
+        })).find(|&(z, needs)| self.body.share(z) <= needs)
+    }
     fn windup(&self) -> f32 { if self.kind == MobKind::Warden { self.arms() * crate::tuning::WARDEN_WINDUP } else { self.tell() } }
 
     /// Where every part of it is in the world, `ahead` of a step from its last place to this one. What it was doing before
@@ -479,7 +493,7 @@ impl Mob {
         } else { pose(f, act, t, out); }
         if let Some(h) = &self.shield { crate::shields::lift(f, h.up, out); }
         // Whoever has lost a leg leans to that side and comes down on it; without either it lies along the floor.
-        let (l, r) = if self.body.skin.is_empty() || matches!(self.mode, Mode::Dead | Mode::Sleep) || self.can(Can::Walk) == 1. { (1., 1.) } else { let g = |z| (self.body.share(z) / 0.8).smaller(1.); (g(Zone::LegL), g(Zone::LegR)) };
+        let (l, r) = if self.body.skin.is_empty() || matches!(self.mode, Mode::Dead | Mode::Sleep) || self.laid_low() || self.can(Can::Walk) == 1. { (1., 1.) } else { let g = |z| (self.body.share(z) / 0.8).smaller(1.); (g(Zone::LegL), g(Zone::LegR)) };
         let turn = if l + r < 2. { yaw(self.face).then(gem_matter::roll((r - l) * LIMP_LEANS)).then(gem_matter::pitch((2. - l - r) * 0.5 * CRAWL_LEANS)) } else { yaw(self.face) };
         // Drawn back for a blow that is all of it, and thrown into one.
         let (tips, rolls, up) = self.poise();
@@ -1524,6 +1538,7 @@ impl World {
                 }
             }
             self.sim.pose = pose;
+            self.living_injuries(m);
         }
         mobs.append(&mut self.mobs);
         self.mobs = mobs;
@@ -1622,6 +1637,23 @@ pub fn weight(m: &Mob) -> f32 { m.maw.iter().map(|g| g.worth).sum::<f32>() + if 
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn half_a_torso_cannot_keep_a_living_figure_up() {
+        let mut w = World::lab(5);
+        let m = w.spawn(MobKind::Smith, 9.5, 5.);
+        let f = m.figure();
+        m.body = Body::whole(f);
+        let p = plan(f);
+        let torso: Vec<_> = p.slots.iter().enumerate().filter(|(_, s)| s.zone == Zone::Torso).collect();
+        let half = torso.len().div_ceil(2);
+        for &(i, s) in &torso[..half - 1] { m.body.drop(s, i); }
+        assert!(m.stands_up());
+        let (i, s) = torso[half - 1];
+        m.body.drop(s, i);
+        assert!(m.hp > 0 && m.mass() > ENOUGH && m.body.share(Zone::Heart) == 1.);
+        assert!(!m.stands_up());
+    }
+
     /// The colour a place is seen in, whatever else is on it.
     fn seen(b: &Body, p: &Plan, i: usize) -> [u8; 3] { b.seen(&p.slots[i], i) }
     /// A PC makes what is no number with a sign and a phone without: one cut that place first and the other last.

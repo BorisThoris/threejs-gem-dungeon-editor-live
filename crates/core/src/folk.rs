@@ -174,7 +174,6 @@ impl World {
             Mode::Flee => { if m.t > RUNS_FOR || d > RUNS_TO { m.set(Mode::Idle); } else { self.runs_from_player(m, RUNS * m.legs()); } return; }
             _ => {}
         }
-        if m.legs() < SITS { return self.folk_falls(m); }
         let day = PEOPLE[who].at(self.hour());
         let lamp = self.folk_lamp(m, day);
         let t = lamp.as_ref().map_or(day, |l| &l.0);
@@ -193,6 +192,10 @@ impl World {
             if d < 0.75 && angle_gap(dir, m.face) < 1. && m.timer < WAITS { m.timer += DT; return; }
             if d > 1.5 { m.timer = 0.; }
             if !self.folk_walks(m, who, t.at) { m.face = eased(m.face, (t.faces.1 - m.y).arctangent2(t.faces.0 - m.x)); }
+            return;
+        }
+        if m.can(gem_matter::Can::Grip) == 0. {
+            m.set(Mode::Idle);
             return;
         }
         if let Some((_, Some(i))) = lamp && m.mode == Mode::Kneel && m.t > LIGHTS_IN {
@@ -242,13 +245,6 @@ impl World {
     // ------------------------------------------------------------ being hurt
     /// A blow has landed, and they are still up.
     pub(crate) fn folk_struck(&mut self, m: &mut Mob) { m.reel(0.4); }
-    /// They have had enough, and sit down where they are.
-    pub(crate) fn folk_falls(&mut self, m: &mut Mob) {
-        (m.hp, m.body.leak) = (1, 0.);
-        m.set(Mode::Down);
-        let name = person(m.kind).expect("one of them").name;
-        self.say(format!("{name} will live. No thanks to anybody."));
-    }
     /// The player did this. It is remembered by whoever it was done to, and by whoever saw it.
     pub(crate) fn folk_minds(&mut self, m: &Mob) {
         for (i, p) in PEOPLE.iter().enumerate() {
@@ -272,6 +268,7 @@ impl World {
     }
     /// What Use says of the one looked at.
     pub(crate) fn folk_offers(&self, m: &Mob) -> Option<(String, bool)> {
+        if m.mode == Mode::Dead || m.can(gem_matter::Can::Talk) == 0. { return None; }
         if m.kind == OUTFITTER.kind {
             return match m.mode {
                 Mode::Idle => Some((if self.outfitter() { "Speak to Marek about outfits" } else { "Speak to Marek" }.into(), true)),
@@ -298,7 +295,7 @@ impl World {
     }
     /// Use, with them in front of you.
     pub(crate) fn folk_asked(&mut self, id: u32) {
-        let Some(m) = self.mobs.iter().find(|m| m.id == id) else { return };
+        let Some(m) = self.mobs.iter().find(|m| m.id == id && self.folk_offers(m).is_some_and(|(_, ok)| ok)) else { return };
         if m.kind == OUTFITTER.kind {
             if m.mode != Mode::Idle { return; }
             let line = if self.outfitter() { OUTFITTER.hello } else if self.player.arms.kit != 0 { OUTFITTER.idle[0] } else { voice::LAST_FITTING };

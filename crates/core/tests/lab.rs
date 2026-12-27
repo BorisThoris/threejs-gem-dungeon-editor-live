@@ -330,3 +330,71 @@ fn what_a_copy_costs() {
         println!("{name}: {best:.3} ms, {} grains", w.grains.len());
     }
 }
+
+#[test]
+fn a_living_body_needs_its_head_and_torso_to_go_on() {
+    for (kind, zone, down) in [
+        (MobKind::Smith, Zone::Head, true), (MobKind::Smith, Zone::Torso, false),
+        (MobKind::Outfitter, Zone::Torso, true), (MobKind::Cutpurse, Zone::Head, false),
+    ] {
+        let mut w = bare();
+        w.lab_beast(kind, 9.5, 5.);
+        let m = &mut w.mobs[0];
+        m.gone = false;
+        m.set(if down { Mode::Down } else { Mode::Rise });
+        m.strip(&[zone]);
+        assert!(m.hp > 0 && m.body.share(Zone::Heart) == 1.);
+        w.step(&Input::default());
+        assert_eq!((w.mobs[0].mode, w.mobs[0].hp), (Mode::Dead, 0), "{kind:?} without its {zone:?}");
+    }
+}
+
+#[test]
+fn a_living_body_limps_on_one_leg_and_stays_down_without_both() {
+    let mut w = bare();
+    w.lab_beast(MobKind::Cutpurse, 9.5, 5.);
+    let m = &mut w.mobs[0];
+    m.gone = false;
+    m.set(Mode::Seek);
+    m.strip(&[Zone::LegL]);
+    assert_eq!(m.can(Can::Walk), 0.5);
+    assert!(m.legs() < 1.);
+    w.step(&Input::default());
+    assert!(!matches!(w.mobs[0].mode, Mode::Dead | Mode::Down));
+    w.mobs[0].strip(&[Zone::LegR]);
+    w.mobs[0].set(Mode::Carry);
+    w.mobs[0].flag = true;
+    let gems = w.floor.things.iter().filter(|t| t.kind == ThingKind::Gem).count();
+    w.step(&Input::default());
+    let m = &w.mobs[0];
+    assert_eq!(m.mode, Mode::Down);
+    assert!(m.hp > 0 && !m.flag);
+    assert_eq!(w.floor.things.iter().filter(|t| t.kind == ThingKind::Gem).count(), gems + 1);
+    let at = (m.x, m.y);
+    for k in 0..120 {
+        w.step(&Input::default());
+        let m = &w.mobs[0];
+        assert_eq!((m.mode, (m.x, m.y)), (Mode::Down, at), "step {k}, life {}, wounds {}, drops {}, events {:?}", m.hp, m.body.leak, m.body.spent, w.events);
+    }
+}
+
+#[test]
+fn a_knockdown_leaves_one_alive_but_bleeding_can_end_it() {
+    let mut w = bare();
+    w.lab_beast(MobKind::Smith, 9.5, 5.);
+    stand(&mut w, 9.5, 6.5);
+    w.mobs[0].hp = 1;
+    let at = onto(&w, 0.95);
+    w.lab_do(|w| w.lab_harm(Harm::Blunt, 2, 0., None, &at)).unwrap();
+    assert_eq!((w.mobs[0].mode, w.mobs[0].hp), (Mode::Down, 1));
+    assert!(w.mobs[0].whole());
+    w.mobs[0].strip(&[Zone::ArmL]);
+    w.mobs[0].body.leak = 12.;
+    w.mobs[0].body.spent = tuning::able::LIVING_BLOOD - 1.;
+    for _ in 0..16 {
+        w.step(&Input::default());
+        if w.mobs[0].mode == Mode::Dead { break; }
+    }
+    assert!(w.mobs[0].body.spent >= tuning::able::LIVING_BLOOD);
+    assert_eq!((w.mobs[0].mode, w.mobs[0].hp), (Mode::Dead, 0));
+}
