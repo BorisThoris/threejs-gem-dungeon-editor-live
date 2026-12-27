@@ -4,7 +4,7 @@ use crate::World;
 use crate::land::{CRACKED, SKY, Soil, Spot};
 use crate::map::{Floor, SOLID, ThingKind, Tile};
 use crate::secrets::Ore;
-use gem_matter::same::Same;
+use gem_matter::same::{Alike, Same};
 use gem_matter::{Act, Figure, Stuff, Zone, plan, pose, sdf::V};
 
 const SEARCH: i32 = 18;
@@ -69,7 +69,7 @@ pub(crate) fn lay(f: &mut Floor) {
                         if d > PATH_SIGHT || d >= sight && clear || !dry(i) || walked[i] == u16::MAX || f.soil[i] != Soil::Path { continue; }
                         let point = middle(sx, sy);
                         if crate::nav::clear(f, point.0, point.1, at.0, at.1, true) {
-                            sight = sight.min(d);
+                            sight = sight.smaller(d);
                             clear |= clear_crowns(&trees, point, at);
                         }
                     }
