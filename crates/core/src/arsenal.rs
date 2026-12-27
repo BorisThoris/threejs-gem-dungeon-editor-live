@@ -9,8 +9,9 @@ use gem_matter::{Figure, Stuff, V};
 #[path = "outfit.rs"] pub(crate) mod outfit;
 #[path = "strokes.rs"] mod strokes;
 #[path = "shafts.rs"] pub(crate) mod shafts;
+pub use shafts::FlyingShaft;
 
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Shaft { pub at: V, pub v: V, pub head: u8, pub(crate) left: f32, pub(crate) damage: i32, pub(crate) rune: Option<crate::powers::Rune> }
 crate::pack::pack!(Shaft { at, v, head, left, damage, rune });
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -315,8 +316,14 @@ impl Player {
             && (0. ..=1.).contains(&a.draw) && (0. ..=LOAD * 2.).contains(&a.load) && a.counter.is_finite()
             && a.clamp.is_none_or(|i| i < things) && a.braced.is_none_or(|i| i < tiles)
             && a.heard.is_none_or(|(x, y)| x.is_finite() && y.is_finite())
-            && a.shot.len() <= SHAFTS && a.shot.iter().all(|q| q.head <= shafts::BOLT && (1..=4).contains(&q.damage)
-                && (0. ..=Crossbow.info().reach * 2.).contains(&q.left)
-                && q.at.len().is_finite() && q.v.len() <= BOLT_SPEED * 2. && q.rune.is_none_or(|r| r.face.is_finite()))
+            && a.shot.len() <= SHAFTS && a.shot.iter().all(Shaft::sane)
+    }
+}
+
+impl Shaft {
+    pub(crate) fn sane(&self) -> bool {
+        self.head <= shafts::BOLT && (1..=4).contains(&self.damage)
+            && (0. ..=Crossbow.info().reach * 2.).contains(&self.left)
+            && self.at.len().is_finite() && self.v.len() <= BOLT_SPEED * 2. && self.rune.is_none_or(|r| r.face.is_finite())
     }
 }

@@ -733,7 +733,11 @@ impl World {
 
     /// A player attack without the melee opening bonus.
     pub(crate) fn wound_from_player(&mut self, m: &mut Mob, damage: i32, angle: f32, push: f32, cut: Cut) {
-        self.wound_with(m, damage, angle, push, cut, Some((self.seated(), 0)));
+        self.wound_from_seat(m, damage, angle, push, cut, self.seated());
+    }
+
+    pub(crate) fn wound_from_seat(&mut self, m: &mut Mob, damage: i32, angle: f32, push: f32, cut: Cut, seat: usize) {
+        self.wound_with(m, damage, angle, push, cut, Some((seat, 0)));
     }
 
     /// A blow (`damage` above 0) or a push (0) from the direction `angle`, `push` tiles back.

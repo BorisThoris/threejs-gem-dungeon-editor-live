@@ -96,6 +96,21 @@ crate::pack::pack!(Lifted {
     stars, gathered, own, sim,
 } on floor { building, props } anew { text: Default::default() });
 
+impl Lifted {
+    pub(crate) fn put_for_tape(&self, out: &mut crate::pack::Out) {
+        use crate::pack::{Pack, Parts};
+        if !self.sim.flying_shafts.is_empty() { return self.put(out); }
+        // Runs with no flying shafts retain their existing replay checksums.
+        for (k, name) in self.names().iter().enumerate() {
+            if *name == "sim" {
+                for (i, name) in self.sim.names().iter().enumerate() {
+                    if *name != "flying_shafts" { self.sim.part(i, out); }
+                }
+            } else { self.part(k, out); }
+        }
+    }
+}
+
 /// What is a place's of things that are otherwise the run's: the keys to its doors, what it had for
 /// barring them, whether the lamp was kept up in it, and the odd place that lies on it.
 #[derive(Clone, Default)]
@@ -141,10 +156,10 @@ sorted_hidden! {
         walk, thru, shun, deaf, dirty, rev, to_player, to_target, to_lure, to_nest, ear, to_errand, player_key, target_key, lure_key, nest_rev, errand_key, rounds,
         drips, songs, scent, noises, used, spans_ask, lamp_for, wards, warden, told_pull, told_husk, bought, heat_band, commission, rife, turn_at,
         draft_at, plate_under, door_shut_at, beat_t, same_side, live, heaps, crowd, spot, view, coming, salvaging, owing, pieces, feet, doused, sparks,
-        hiss_at, frost_at, felled, buried, stumps, trail, folk, caps, rot, glows, bitten, wild, bursts, gaps, iced, jolts, sprung, rained, darts,
+        hiss_at, frost_at, felled, buried, stumps, trail, folk, caps, rot, glows, bitten, wild, bursts, gaps, iced, jolts, sprung, rained, darts, flying_shafts,
     }
     run {
-        books_used, lore_seed, trial, lab, draft, room, falls_free, closes, below, answers, pose, spare, cut, links, cries, touch, spots, surface_cuts, surface_openings, cave_openings, bore_cuts,
+        books_used, lore_seed, trial, lab, draft, room, falls_free, closes, below, answers, pose, spare, cut, links, cries, touch, spots, surface_cuts, surface_openings, cave_openings, bore_cuts, shaft_exits,
     }
     you {
         nobody: bool, had: crate::data::Weapon, stolen: f32, why: Option<Box<crate::why::Why>>, stride: f32, loud_at: f32, struck: bool, still: f32, reels_until: f32, fell_on: f32, pitch: f32, swing_tilt: f32,

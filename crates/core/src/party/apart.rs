@@ -72,6 +72,7 @@ impl World {
         let (me, from) = (self.seated(), self.floor.place);
         if !self.links().awake().any(|p| p == to) { return None; }
         let by = crate::links::off(&self.links().lie(from), &self.links().lie(to));
+        self.leave_shafts();
         self.party_fills(me);
         self.party.after.retain(|a| a.seat as usize != me);
         let first = !(0..self.seats()).any(|k| k != me && !self.quit(k) && self.at(k) == to);
@@ -120,6 +121,7 @@ impl World {
         let near = all.iter().filter(|id| (0..self.seats()).any(|k| self.up(k) && self.at(k) == **id)).count() > 1
             || (0..self.seats()).any(|k| self.up(k) && { let p = self.seat(k); self.links().near(self.at(k), p.x, p.y) });
         let (mut goes, mut cries) = (vec![], vec![]);
+        self.follow_flying_shafts(&mut goes);
         for id in all {
             (self.time, self.stats.seconds, self.phase_t) = (time, seconds, phase_t);
             if let Some(k) = (0..self.seats()).find(|k| self.up(*k) && self.at(*k) == id) {
@@ -131,6 +133,7 @@ impl World {
             } else if near { self.steps_empty(id, given, &mut goes, &mut cries); }
             else { self.settle_empty(id, &mut goes); }
         }
+        goes.append(&mut self.sim.shaft_exits);
         for g in goes { self.gives_over(g); }
         if self.phase != Phase::Play { return; }
         (self.time, self.stats.seconds, self.phase_t) = (time + DT, seconds + DT, phase_t + DT);

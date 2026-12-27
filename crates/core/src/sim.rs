@@ -109,6 +109,8 @@ pub struct Hidden {
     pub sprung: Vec<usize>,
     /// Darts in the air, and how many have come out for each plate.
     pub darts: Vec<crate::darts::Dart>,
+    pub(crate) flying_shafts: Vec<crate::arsenal::FlyingShaft>,
+    pub(crate) shaft_exits: Vec<crate::links::Goes>,
     /// What had come down onto this floor when it was opened, as a save says it.
     pub fell: String,
     /// Only for comparing: see `World::lab_falls_free`.
@@ -135,7 +137,8 @@ crate::pack::pack!(Hidden {
     pitch, swing_tilt, stolen, pulled, told_husk, edge, told_dull, coming, pieces, doused, sparks, hiss_at, frost_at, beat, sink, to_errand, errand_key,
     caps, rot, glows, bitten, wild, rife, felled, stumps, salvaging, owing, gaps, iced, jolts, wants, sprung, darts, rained, buried, scent, soothes_at, bursts, commission, rounds, answers,
     drips, songs, reels_until, had, closes, force, fell, falls_free, fell_on, used, spans_ask, felt, rung, live, fist, brews, turn_at, told_pull, links,
-} anew {
+} linked_shafts { flying_shafts } anew {
+    shaft_exits: vec![],
     // Filled for each noise before anybody asks it. `World::save_again` gives it its size.
     ear: Field::default(),
     // Counted out of the grains that lie, by `World::save_again`.
@@ -245,6 +248,7 @@ impl World {
             match self.sim.below.0.take() { Some((n, made)) if (n.seed, n.depth, n.cycle) == (self.seed, depth, self.cycle) => made.done(), _ => None }.map_or_else(|| Floor::generate(self.seed, depth, Options::default()), |a| { known = Some(a.known); a.floor })
         };
         self.opens(floor, known);
+        self.wake_flying_shafts();
     }
     /// Sets the world up on a floor that is drawn.
     pub(crate) fn open(&mut self, floor: Floor) { self.opens(floor, None); }
@@ -277,7 +281,7 @@ impl World {
             rng: Some(Rng::named(self.seed, &format!("play{depth}:{}", self.cycle))), dirty: true, books_used: old.books_used, lore_seed: old.lore_seed, stolen: old.stolen,
             to_player: f(), to_target: f(), to_lure: f(), to_nest: f(), ear: f(), to_errand: f(), errand_key: (usize::MAX, 0), next_id: 1, door_shut_at: vec![0.; self.floor.doors.len()],
             player_key: (usize::MAX, 0), target_key: (usize::MAX, 0, false), why: old.why, trial: old.trial, lab: old.lab, falls_free: old.falls_free, draft: old.draft, room: old.room, closes: old.closes, links: old.links,
-            surface_cuts: old.surface_cuts, surface_openings: old.surface_openings, cave_openings: old.cave_openings, bore_cuts: old.bore_cuts, ..Default::default()
+            surface_cuts: old.surface_cuts, surface_openings: old.surface_openings, cave_openings: old.cave_openings, bore_cuts: old.bore_cuts, shaft_exits: old.shaft_exits, ..Default::default()
         };
         // Sound goes over edges.
         self.sim.ear.feet = None;
@@ -596,7 +600,13 @@ impl World {
     /// One step, with an input for each seat. Whoever gets none does nothing.
     pub fn step_party(&mut self, inputs: &[Input]) {
         let given = self.party_given(inputs);
-        if !self.sim.links.others() { self.steps(&given, Default::default()); } else if self.party.alone() { self.steps_all(&given); } else { self.steps_apart(&given); }
+        if !self.sim.links.others() {
+            let mut goes = vec![];
+            if self.phase == Phase::Play && !self.sim.flying_shafts.is_empty() { self.follow_flying_shafts(&mut goes); }
+            self.steps(&given, Default::default());
+            goes.append(&mut self.sim.shaft_exits);
+            for g in goes { self.gives_over(g); }
+        } else if self.party.alone() { self.steps_all(&given); } else { self.steps_apart(&given); }
         self.sit(0);
         self.send_surface_cuts();
     }

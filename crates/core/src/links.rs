@@ -21,7 +21,7 @@ use crate::land::Soil;
 use crate::lie::Lie;
 use crate::lost::Lost;
 use crate::map::*;
-use crate::pack::{Out, Pack};
+use crate::pack::Out;
 use crate::places::{Lifted, PlaceId, You};
 use crate::sim::Noise;
 use crate::state::*;
@@ -97,6 +97,24 @@ impl Hole {
 
 fn in_aperture([left, top, right, bottom]: [f32; 4], x: f32, y: f32, by: f32) -> bool {
     x - by >= left && x + by < right && y - by >= top && y + by < bottom
+}
+
+impl Links {
+    /// Sweep to the shaft plane. A center inside the mouth can still hit its rim.
+    pub(crate) fn shaft_pass(&self, from: PlaceId, start: V, end: V, radius: f32) -> Option<(Option<PlaceId>, f32)> {
+        let lie = self.lie(from);
+        let [x, y, z] = lie.world_of([start.0, start.1, start.2]);
+        let [u, v, w] = lie.world_of([end.0, end.1, end.2]);
+        self.holes.iter().filter_map(|h| {
+            let at = h.high();
+            let to = if h.over == from && z >= at && w < at { h.under }
+                else if h.under == from && z <= at && w > at { h.over }
+                else { return None };
+            let t = (at - z) / (w - z);
+            let (x, y) = (x + (u - x) * t, y + (v - y) * t);
+            h.has(x, y).then(|| (in_aperture(h.bounds(), x, y, radius).then_some(to), t))
+        }).min_by(|a, b| a.1.against(&b.1))
+    }
 }
 
 /// Spread fractional drops over a saved clock without rounding a small outlet down each tick.
@@ -241,7 +259,11 @@ impl Links {
     pub fn lie(&self, of: PlaceId) -> Lie { self.lies.iter().find(|l| l.0 == of).map_or(Lie::LAND, |l| l.1) }
     /// All there is of the places that are awake, for whoever compares two runs.
     pub(crate) fn told(&self, mut n: impl FnMut(u64)) {
-        for l in &self.awake { let mut o = Out::default(); l.put(&mut o); for b in o.0.chunks(8) { n(b.iter().fold(b.len() as u64, |n, b| n << 8 | *b as u64)); } }
+        for l in &self.awake {
+            let mut o = Out::default();
+            l.put_for_tape(&mut o);
+            for b in o.0.chunks(8) { n(b.iter().fold(b.len() as u64, |n, b| n << 8 | *b as u64)); }
+        }
     }
 }
 
@@ -251,15 +273,17 @@ impl Links {
 pub struct Sight { pub to: PlaceId, pub by: [f32; 3], pub open: Vec<([f32; 4], f32)>, pub down: bool }
 
 /// What goes through a hole, where it is in the world.
+#[derive(Clone)]
 pub(crate) enum Through { Body(Box<Mob>), Piece(Box<Lost>), Grain(Grain), /// A thing somebody may pick up: how high it is, how fast it goes and how it turns.
     Goods(Box<Thing>, f32, V, V), /// Dry granular material offered from specific source cells.
-    Heaps(Vec<(u32, Stuff)>) }
+    Heaps(Vec<(u32, Stuff)>), Shaft(crate::arsenal::FlyingShaft, f32) }
 /// From where, to where, and what.
+#[derive(Clone)]
 pub(crate) struct Goes { from: PlaceId, to: PlaceId, what: Through }
 
 impl Through {
     pub(crate) fn goes_by(mut self, by: [f32; 3]) -> Through {
-        match &mut self { Through::Body(m) => m.goes_elsewhere(by), Through::Piece(l) => l.goes_by(V(by[0], by[1], by[2])), Through::Grain(g) => *g = g.elsewhere(by), Through::Goods(t, z, ..) => (t.x, t.y, *z) = (t.x + by[0], t.y + by[1], *z + by[2]), Through::Heaps(_) => {} }
+        match &mut self { Through::Body(m) => m.goes_elsewhere(by), Through::Piece(l) => l.goes_by(V(by[0], by[1], by[2])), Through::Grain(g) => *g = g.elsewhere(by), Through::Goods(t, z, ..) => (t.x, t.y, *z) = (t.x + by[0], t.y + by[1], *z + by[2]), Through::Heaps(_) => {}, Through::Shaft(s, _) => { let by = V(by[0], by[1], by[2]); s.shot.at = s.shot.at + by; s.before = s.before + by; } }
         self
     }
 }
@@ -390,6 +414,7 @@ impl World {
         let mut all: Vec<PlaceId> = self.links().awake().chain([mine]).collect();
         all.sort_unstable();
         let (mut goes, mut cries) = (vec![], vec![]);
+        if on { self.follow_flying_shafts(&mut goes); }
         for id in all {
             self.time = time;
             if id == mine {
@@ -414,6 +439,7 @@ impl World {
             self.sim.links.beyond.extend(said.into_iter().map(|e| (id, e)));
         }
         if on { (self.time, self.sim.links.still) = (time + DT, !near); }
+        goes.append(&mut self.sim.shaft_exits);
         for g in goes { self.gives_over(g); }
         self.cries_through(cries);
         if near { self.air_goes_through(); }
@@ -423,6 +449,7 @@ impl World {
     pub(crate) fn others_all(&self) -> Vec<std::sync::Arc<Lifted>> { self.asleep.0.iter().cloned().chain(self.links().awake.iter().map(|l| l.clone().into())).collect() }
     /// What is awake goes to sleep, and is found so when somebody comes back. Where nothing stays there is no way back, and no hole either.
     pub(crate) fn links_sleep(&mut self) {
+        self.each(World::leave_shafts);
         self.party_gathers();
         let mut links = take(&mut self.sim.links);
         if !self.ways.stays {
@@ -434,8 +461,15 @@ impl World {
         links.beyond.clear();
         self.sim.links = links;
     }
+    pub(crate) fn wake_flying_shafts(&mut self) {
+        let flying: Vec<_> = self.asleep.0.iter().filter(|l| !l.sim.flying_shafts.is_empty()).map(|l| l.floor.place).collect();
+        for id in flying {
+            if let Some(l) = self.asleep.wakes(id) { self.sim.links.awakens(l); }
+        }
+    }
     /// Whatever a hole leads to from the place that is here is awake from now on. A hole that leads nowhere any more has fallen in.
     pub(crate) fn links_wake(&mut self) {
+        self.wake_flying_shafts();
         if self.sim.links.holes.is_empty() { return; }
         let here = self.floor.place;
         for h in take(&mut self.sim.links.holes) {
@@ -462,6 +496,7 @@ impl World {
         let mut awake = take(&mut self.sim.links.awake);
         let k = awake.iter().position(|l| l.floor.place == to);
         if let Some(k) = k {
+            self.leave_shafts();
             // What is on its way to them arrives.
             self.purse_fills();
             self.grains.retain(|g| g.mind != Mind::Reel);
@@ -562,6 +597,7 @@ impl World {
     }
     /// Takes out of the place that is here whatever has gone through a hole of it.
     pub(crate) fn goes_through(&mut self, links: &Links, goes: &mut Vec<Goes>) {
+        goes.append(&mut self.sim.shaft_exits);
         let from = self.floor.place;
         let lie = links.lie(from);
         for hole in links.holes.iter().filter(|h| h.over == from || h.under == from) {
@@ -766,11 +802,47 @@ impl World {
         }
     }
 
+    /// Step existing floor-owned shots with every destination's roof available to the trace.
+    /// Later arrivals spend only the remainder sent with them.
+    pub(crate) fn follow_flying_shafts(&mut self, goes: &mut Vec<Goes>) {
+        self.flying_shafts_step();
+        let active: Vec<_> = self.sim.links.awake.iter().filter(|l| !l.sim.flying_shafts.is_empty()).map(|l| l.floor.place).collect();
+        for id in active { self.edits_linked_floor(id, World::flying_shafts_step); }
+        goes.append(&mut self.sim.shaft_exits);
+        self.send_surface_cuts();
+    }
+
+    pub(crate) fn sends_shaft(&mut self, to: PlaceId, shaft: crate::arsenal::FlyingShaft, left: f32) {
+        self.sim.shaft_exits.push(Goes { from: self.floor.place, to, what: Through::Shaft(shaft, left) });
+    }
+
+    fn gives_shaft(&mut self, mut from: PlaceId, mut to: PlaceId, mut shaft: crate::arsenal::FlyingShaft, mut left: f32) {
+        // A fast shaft can cross several mouths in the same step. Bound the work even at a coincident boundary.
+        for _ in 0..self.links().holes.len() {
+            if to != self.floor.place && !self.links().awake().any(|id| id == to) {
+                let Some(l) = self.asleep.wakes(to) else { break };
+                self.sim.links.awakens(l);
+            }
+            let by = off(&self.links().lie(from), &self.links().lie(to));
+            let delta = V(by[0], by[1], by[2]);
+            let mut there = shaft;
+            there.shot.at = there.shot.at + delta;
+            there.before = there.before + delta;
+            let mut result = None;
+            self.edits_linked_floor(to, |w| result = w.continue_shaft(there, left));
+            self.send_surface_cuts();
+            let Some((next, again, rest)) = result else { return };
+            (from, to, shaft, left) = (to, next, again, rest);
+        }
+        self.place_within(from, |w| w.settle_shaft(shaft));
+    }
+
     /// And puts it where it comes out.
     pub(crate) fn gives_over(&mut self, g: Goes) {
         let Goes { from, to, what } = g;
         let what = match what {
             Through::Heaps(cells) => return self.gives_heaps(from, to, cells),
+            Through::Shaft(shaft, left) => return self.gives_shaft(from, to, shaft, left),
             other => other,
         };
         // In that very step the player may have gone away, and the place with them.
@@ -807,7 +879,7 @@ impl World {
                 if crate::tossing::thrown_bomb(to) { to.t = t.t; }
                 self.goods_sent(i, z - self.floor.ground_at(t.x, t.y), v, spin);
             }
-            Through::Heaps(_) => return Some(what),
+            Through::Heaps(_) | Through::Shaft(..) => return Some(what),
             Through::Grain(_) if self.grains.len() >= GRAINS_MAX => return Some(what),
             Through::Grain(mut g) => { g.h -= self.floor.ground_at(g.x, g.y); self.grains.push(g); }
         }
@@ -881,6 +953,7 @@ impl World {
     }
     /// The first time, in mid air: what `go_under` does for whoever takes the stair.
     fn begins_below(&mut self, odds: crate::odd::Odds) {
+        self.leave_shafts();
         self.note_open();
         let (new, p) = (self.carried(), take(&mut self.player));
         self.player = Player { x: p.x, y: p.y, px: p.px, py: p.py, z: p.z, pz: p.pz, vx: p.vx, vy: p.vy, vz: p.vz, stood: p.stood, face: p.face, room: p.room, raise: p.raise, lamp_up: p.lamp_up, sees: p.sees,
@@ -1144,6 +1217,7 @@ mod tests {
     use super::*;
     use crate::data::Delver;
     use crate::ether::Body;
+    use crate::pack::Pack;
     use gem_matter::{Figure, Part, R, plan};
 
     #[test]
@@ -1153,6 +1227,61 @@ mod tests {
         let flux = crate::tuning::stream::STANDS * crate::tuning::stream::RUNS * wet * wet * DT / DROP;
         let actual: usize = (1..=1300).map(|beat| stream_shaft_drops(flux, 1. / (grid * grid), beat)).sum();
         assert_eq!(actual, 2);
+    }
+
+    #[test]
+    fn one_shaft_crosses_the_courtyard_roof_and_lands_below_after_reload() {
+        let (mut w, tile, (x, y)) = World::lab_yard_bore().expect("a courtyard pit above a laid roof");
+        for _ in 0..24 {
+            if w.floor.shaft_port(tile, false).is_some() { break; }
+            w.lab_laid_bore_strike(x, y);
+        }
+        let source = w.floor.place;
+        let hole = *w.links().holes.iter().find(|h| h.over == source && h.partial()).expect("the pick opened a fine shaft");
+        let (x, y) = hole.middle();
+        let [x, y, z] = w.links().lie(source).local_of([x, y, hole.high()]);
+        let shaft = crate::arsenal::Shaft { at: V(x, y, z + 0.02), v: V(0., 0., -3.), head: 0, left: 8., damage: 2, rune: None };
+        w.player.arms.shot.push(shaft);
+        w.step(&Input::default());
+        assert_eq!(w.floor.place, source);
+        assert!(w.shafts().is_empty());
+
+        let flying = |w: &mut World| w.place_within(hole.under, |lower| lower.flying_shafts().to_vec()).unwrap();
+        let just_crossed = flying(&mut w);
+        assert_eq!(just_crossed.len(), 1);
+        let s = just_crossed[0];
+        let mid = hole.middle();
+        let [u, v, plane] = w.links().lie(hole.under).local_of([mid.0, mid.1, hole.high()]);
+        assert!((s.before - V(u, v, plane)).len() < 1e-4);
+        assert!(s.shot.at.2 < plane - 0.02, "unspent tick time advances the arrow below the plane: {s:?}");
+        assert!(s.shot.left < shaft.left && s.shot.v.2 < shaft.v.2);
+
+        let mut back = World::resume(&w.save_exact()).unwrap_or_else(|| panic!("{}", w.save_why_not()));
+        assert_eq!(flying(&mut back), just_crossed);
+        for world in [&mut w, &mut back] {
+            for _ in 0..120 { world.step(&Input::default()); }
+            assert_eq!(world.floor.place, source);
+            assert!(flying(world).is_empty());
+            assert!(world.lost.iter().all(|l| l.figure != Figure::Arrow));
+            assert_eq!(world.place_within(hole.under, |lower| lower.lost.iter().filter(|l| l.figure == Figure::Arrow).count()), Some(1));
+        }
+    }
+
+    #[test]
+    fn a_shaft_checks_its_width_at_the_crossed_plane_in_either_direction() {
+        let over = PlaceId(1);
+        let under = PlaceId(2);
+        let hole = Hole::fine(over, under, (2, 2), 0, [0, 0, 1, 1]);
+        let links = Links { holes: vec![hole], ..Default::default() };
+        let [left, near, right, far] = hole.bounds();
+        let (x, y) = hole.middle();
+        let (start, end) = (V(x - 0.2, y + 0.1, 1.), V(x + 0.2, y - 0.1, -1.));
+        assert!(start.0 < left && end.0 > right && start.1 > far && end.1 < near);
+        assert_eq!(links.shaft_pass(over, start, end, 0.01), Some((Some(under), 0.5)));
+        assert_eq!(links.shaft_pass(under, end, start, 0.01), Some((Some(over), 0.5)));
+        assert_eq!(links.shaft_pass(under, start, end, 0.01), None);
+        let (start, end) = (V(left + 0.005, y, 1.), V(left + 0.005, y, -1.));
+        assert_eq!(links.shaft_pass(over, start, end, 0.01), Some((None, 0.5)));
     }
 
     #[test]

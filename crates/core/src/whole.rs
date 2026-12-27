@@ -71,6 +71,16 @@ fn previous_place_shape() -> u64 {
     *SHAPE.get_or_init(before_ranged_arms::<Lifted>)
 }
 
+fn before_linked_shafts<T: Pack>() -> u64 { shape_sum(Shape::version::<T>(false, false, false)) }
+fn unlinked_world_shape() -> u64 {
+    static SHAPE: OnceLock<u64> = OnceLock::new();
+    *SHAPE.get_or_init(before_linked_shafts::<World>)
+}
+fn unlinked_place_shape() -> u64 {
+    static SHAPE: OnceLock<u64> = OnceLock::new();
+    *SHAPE.get_or_init(before_linked_shafts::<Lifted>)
+}
+
 /// The line of `save_sane` that said no last, for `save_why_not`.
 static NO: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
 #[track_caller]
@@ -113,10 +123,12 @@ impl World {
         let mut words = text.splitn(3, ':');
         let (id, of, all) = (PlaceId(words.next()?.parse().ok()?), words.next()?, words.next()?);
         let legacy = of == format!("{:016x}", previous_place_shape());
-        if !legacy && of != format!("{:016x}", shape_asleep()) && !figure_shape_matches(of, previous_figure_place_shapes()) { return None; }
+        let unlinked = legacy || of == format!("{:016x}", unlinked_place_shape()) || figure_shape_matches(of, previous_figure_place_shapes());
+        if !unlinked && of != format!("{:016x}", shape_asleep()) { return None; }
         let packed = miniz_oxide::inflate::decompress_to_vec_with_limit(&bytes(all)?, MOST).ok()?;
         let mut i = In::new(&packed);
         i.before_ranged_arms = legacy;
+        i.before_linked_shafts = unlinked;
         let l = Lifted::get(&mut i).filter(|_| i.left.is_empty() && !i.other)?;
         self.place_sane(l).filter(|l| l.floor.place == id)
     }
@@ -165,9 +177,10 @@ impl World {
         let old = of == format!("{:016x}", before_item_use());
         let no_motion = old || of == format!("{:016x}", before_traversal());
         let legacy = no_motion || of == format!("{:016x}", previous_world_shape());
-        if !legacy && of != format!("{:016x}", shape()) && !figure_shape_matches(of, previous_figure_world_shapes()) { return World::resume_floor(start, above); }
+        let unlinked = legacy || of == format!("{:016x}", unlinked_world_shape()) || figure_shape_matches(of, previous_figure_world_shapes());
+        if !unlinked && of != format!("{:016x}", shape()) { return World::resume_floor(start, above); }
         let packed = miniz_oxide::inflate::decompress_to_vec_with_limit(&bytes(all)?, MOST).ok()?;
-        let (w, other) = World::save_unpack_version(&packed, old, no_motion, legacy);
+        let (w, other) = World::save_unpack_version(&packed, old, no_motion, legacy, unlinked);
         // The world has the shape of ours, but somebody's figure is drawn otherwise since.
         if other { return World::resume_floor(start, above); }
         let mut w = w?;
@@ -189,12 +202,13 @@ impl World {
         Some(w)
     }
     /// The world out of `save_pack`, and whether it holds a body of a blueprint that this build does not have.
-    pub fn save_unpack(packed: &[u8]) -> (Option<World>, bool) { Self::save_unpack_version(packed, false, false, false) }
-    fn save_unpack_version(packed: &[u8], old: bool, no_motion: bool, legacy: bool) -> (Option<World>, bool) {
+    pub fn save_unpack(packed: &[u8]) -> (Option<World>, bool) { Self::save_unpack_version(packed, false, false, false, false) }
+    fn save_unpack_version(packed: &[u8], old: bool, no_motion: bool, legacy: bool, unlinked: bool) -> (Option<World>, bool) {
         let mut i = In::new(packed);
         i.before_item_use = old;
         i.before_traversal = no_motion;
         i.before_ranged_arms = legacy;
+        i.before_linked_shafts = unlinked;
         let w = World::get(&mut i).and_then(|mut w| {
             if legacy {
                 let old = crate::data::Item::Bomb as usize + 1;
@@ -231,6 +245,10 @@ impl World {
         let tile = |x: i32, y: i32| (0..w).contains(&x) && (0..h).contains(&y);
         let (rooms, things) = (f.rooms.len(), f.things.len());
         yes(p.arms_sane(n, things) && p.craft.sane() && p.wield_sane())?;
+        yes(s.flying_shafts.iter().all(|shaft| {
+            (shaft.seat as usize) < crate::party::PARTY_MAX && shaft.shot.sane()
+                && on(shaft.shot.at.0, shaft.shot.at.1) && shaft.shot.at.2.abs() <= HIGH && shaft.before.len() <= HIGH
+        }))?;
         let room = |r: i32| (-2..rooms as i32).contains(&r);
         yes(rooms > 0 && rooms < 1000 && f.doors.len() < 1000 && things < 20_000 && self.mobs.len() < 2000)?;
         yes(f.room_at.iter().all(|r| (-2..rooms as i32).contains(&(*r as i32))) && f.door_at.iter().all(|d| (-1..f.doors.len() as i32).contains(&(*d as i32))))?;
@@ -356,20 +374,30 @@ mod tests {
     use crate::home::Home;
     use crate::wounds::Ail;
 
+    fn unlinked_payload(value: &impl Pack) -> String {
+        let mut out = Out(vec![], Some(vec![]));
+        value.put(&mut out);
+        for (at, name) in out.1.unwrap().into_iter().rev() {
+            if name == "Hidden.flying_shafts" { assert_eq!(out.0.remove(at), 0); }
+        }
+        crate::writing::letters(&miniz_oxide::deflate::compress_to_vec(&out.0, 1))
+    }
+
     fn older_exact(w: &World, i: usize) -> World {
         let now = w.save_exact();
         let words: Vec<_> = now.splitn(6, ' ').collect();
         assert_eq!(words[0], "gem3");
-        let old_world = format!("{:016x}", previous_figure_world_shapes()[i]);
+        let (world, place) = if i == previous_figure_world_shapes().len() { (unlinked_world_shape(), unlinked_place_shape()) }
+            else { (previous_figure_world_shapes()[i], previous_figure_place_shapes()[i]) };
+        let old_world = format!("{world:016x}");
         assert_ne!(words[1], old_world);
-        let old_places = words[4].split(',').map(|place| {
-            let places: Vec<_> = place.splitn(3, ':').collect();
-            assert_eq!(places[1], format!("{:016x}", shape_asleep()));
-            format!("{}:{:016x}:{}", places[0], previous_figure_place_shapes()[i], places[2])
+        let packed = unlinked_payload(w);
+        let old_places = w.others_all().iter().map(|l| {
+            format!("{}:{place:016x}:{}", l.floor.place.0, unlinked_payload(l.as_ref()))
         }).collect::<Vec<_>>().join(",");
-        let check = sum(&[&old_world, words[3], &old_places, words[5]]);
-        let old = format!("gem3 {old_world} {check:016x} {} {old_places} {}", words[3], words[5]);
-        World::resume(&old).expect("an older exact save with unchanged payload")
+        let check = sum(&[&old_world, &packed, &old_places, words[5]]);
+        let old = format!("gem3 {old_world} {check:016x} {packed} {old_places} {}", words[5]);
+        World::resume(&old).expect("an exact save written before cross-floor flights")
     }
 
     #[test]
@@ -379,7 +407,7 @@ mod tests {
         w.lab_under();
         for _ in 0..220 { w.step(&Input::default()); }
         w.finish_ahead();
-        for i in 0..previous_figure_world_shapes().len() {
+        for i in 0..=previous_figure_world_shapes().len() {
             let back = older_exact(&w, i);
             assert_eq!(w.save_differs(&back), None);
             assert_eq!(back.asleep.places().collect::<Vec<_>>(), vec![PlaceId(0)]);
@@ -522,6 +550,9 @@ mod item_save_tests {
         let using = at("Player.using");
         assert_eq!(out.0[using], 0);
         edits.push(using..using + 1);
+        let shafts = at("Hidden.flying_shafts");
+        assert_eq!(out.0[shafts], 0);
+        edits.push(shafts..shafts + 1);
         edits.sort_by_key(|r| std::cmp::Reverse(r.start));
         for r in edits { out.0.drain(r); }
         let packed = crate::writing::letters(&miniz_oxide::deflate::compress_to_vec(&out.0, 3));

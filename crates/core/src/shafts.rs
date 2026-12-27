@@ -4,7 +4,7 @@ use gem_matter::same::Alike;
 use super::*;
 use crate::{contact::Point, ether::Cut, map::{takes_blows, is_alight, ThingKind}, nav};
 use crate::tuning::traps::{ROLL, RELEASE, TURNS};
-use crate::{ether::Body, lost::Lost, takes::Wear};
+use crate::{ether::Body, lost::Lost, places::PlaceId, takes::Wear};
 use gem_matter::{Part, Zone, aim, plan, pose};
 use gem_matter::arms::Force;
 
@@ -18,6 +18,13 @@ pub(crate) enum Lodged {
 crate::pack::pack_enum!(Lodged { Wall(back), Thing(id, grain), Mob(id, part, at, along) });
 
 pub(crate) const BOLT: u8 = 9;
+
+/// A shaft in flight on its current floor, with its firing seat and last drawn position.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct FlyingShaft { pub shot: Shaft, pub before: V, pub(crate) seat: u8 }
+crate::pack::pack!(FlyingShaft { shot, before, seat });
+
+pub(crate) enum Flight { Aloft, Stopped, Over(PlaceId, f32) }
 
 impl Shaft {
     pub fn figure(&self) -> Figure {
@@ -111,16 +118,66 @@ impl World {
     pub(crate) fn shafts_step(&mut self) {
         if self.player.arms.shot.is_empty() { return; }
         let mut all = std::mem::take(&mut self.player.arms.shot);
-        all.retain_mut(|q| self.shaft_step(q));
+        let seat = self.seated() as u8;
+        all.retain_mut(|q| match self.shaft_step(q, DT, seat, false) {
+            Flight::Aloft => true,
+            Flight::Stopped => false,
+            Flight::Over(to, left) => { self.sends_shaft(to, FlyingShaft { shot: *q, before: q.at, seat }, left); false }
+        });
         self.player.arms.shot = all;
     }
-    fn shaft_step(&mut self, q: &mut Shaft) -> bool {
+    pub fn flying_shafts(&self) -> &[FlyingShaft] { &self.sim.flying_shafts }
+
+    pub(crate) fn leave_shafts(&mut self) {
+        let seat = self.seated() as u8;
+        self.sim.flying_shafts.extend(self.player.arms.shot.drain(..).map(|shot| FlyingShaft { before: shot.at, shot, seat }));
+    }
+
+    pub(crate) fn flying_shafts_step(&mut self) {
+        if self.sim.flying_shafts.is_empty() { return; }
+        let mut all = std::mem::take(&mut self.sim.flying_shafts);
+        all.retain_mut(|shaft| {
+            shaft.before = shaft.shot.at;
+            match self.shaft_step(&mut shaft.shot, DT, shaft.seat, true) {
+                Flight::Aloft => true,
+                Flight::Stopped => false,
+                Flight::Over(to, left) => {
+                    shaft.before = shaft.shot.at;
+                    self.sends_shaft(to, *shaft, left);
+                    false
+                }
+            }
+        });
+        self.sim.flying_shafts = all;
+    }
+
+    /// The remainder of the current step is spent on the receiving floor.
+    pub(crate) fn continue_shaft(&mut self, mut shaft: FlyingShaft, time: f32) -> Option<(PlaceId, FlyingShaft, f32)> {
+        match self.shaft_step(&mut shaft.shot, time, shaft.seat, true) {
+            Flight::Aloft => self.sim.flying_shafts.push(shaft),
+            Flight::Stopped => {}
+            Flight::Over(to, left) => {
+                shaft.before = shaft.shot.at;
+                return Some((to, shaft, left));
+            }
+        }
+        None
+    }
+
+    pub(crate) fn settle_shaft(&mut self, shaft: FlyingShaft) {
+        let q = shaft.shot;
+        let dir = q.v.norm();
+        self.struck_by_shaft(&q, Impact { stop: Stop::Spent, along: 0., surface: None }, q.v.1.arctangent2(q.v.0), dir, None, shaft.seat, true);
+    }
+
+    fn shaft_step(&mut self, q: &mut Shaft, time: f32, seat: u8, stray: bool) -> Flight {
+        if time <= 0. { return Flight::Aloft; }
         let mut a = q.v.1.arctangent2(q.v.0);
-        let count = ((q.v.len() * DT / STEP).ceil() as usize).clamp(1, 16);
-        let dt = DT / count as f32;
+        let count = ((q.v.len() * time / STEP).ceil() as usize).clamp(1, 16);
+        let dt = time / count as f32;
         let mut parts = vec![];
         let mut spare = [vec![], vec![]];
-        for _ in 0..count {
+        for step in 0..count {
             let from = q.at;
             let to = from + q.v * dt;
             let gravity = crate::adrift::weight_at(self, from.0, from.1);
@@ -152,6 +209,11 @@ impl World {
             if let Some(hit) = self.piece_between(from, to, 0.) { consider(Stop::Loose(hit.piece, hit.grain), hit.along, None); }
             if q.left <= 0. { consider(Stop::Spent, (1. + q.left / span.larger(1e-6)).clamp(0., 1.), None); }
 
+            let mouth = if q.head != 6 && !self.links().holes.is_empty() {
+                self.links().shaft_pass(self.floor.place, from, to, plan(q.figure()).grain * 0.5)
+            } else { None };
+            if let Some((None, along)) = mouth { consider(Stop::Wall, along, None); }
+
             let line = Point::segment(from, to);
             for t in &self.floor.things {
                 if t.gone || !(takes_blows(t.kind) || is_alight(t) || t.kind == ThingKind::Line && q.head == 6) { continue; }
@@ -178,10 +240,19 @@ impl World {
                     consider(Stop::Body(m.id), u, Some(surface));
                 }
             }
+            if let Some((Some(to), along)) = mouth.filter(|&(_, along)| first.is_none_or(|hit| along < hit.along)) {
+                let left = dt * (1. - along);
+                q.at = from + way * along;
+                q.v.2 += FALL * gravity.down * left;
+                q.v.0 += gravity.x * dt * along;
+                q.v.1 += gravity.y * dt * along;
+                q.left += span * (1. - along);
+                return Flight::Over(to, left + dt * (count - step - 1) as f32);
+            }
             if let Some(hit) = first {
                 q.at = from + way * hit.along;
-                self.struck_by_shaft(q, hit, a, direction, crossing.roof);
-                return false;
+                self.struck_by_shaft(q, hit, a, direction, crossing.roof, seat, stray);
+                return Flight::Stopped;
             }
             if gravity != crate::adrift::Weight::PLAIN {
                 q.v.0 += gravity.x * dt;
@@ -190,9 +261,9 @@ impl World {
             }
             q.at = to;
         }
-        true
+        Flight::Aloft
     }
-    fn struck_by_shaft(&mut self, q: &Shaft, hit: Impact, face: f32, dir: V, roof: Option<crate::pieces::RoofHit>) {
+    fn struck_by_shaft(&mut self, q: &Shaft, hit: Impact, face: f32, dir: V, roof: Option<crate::pieces::RoofHit>, seat: u8, stray: bool) {
         let V(x, y, z) = q.at;
         let cut_at = |base| Cut::Ball { eye: V(x, y, z - base) - dir * WIDE, dir };
         let cut = cut_at(self.floor.ground_at(x, y));
@@ -205,7 +276,7 @@ impl World {
             Stop::Roof if matches!(q.head, 0 | 1 | 2 | 4 | BOLT) => {
                 if let Some(hit) = roof { self.roof_shot(hit, dir, q.damage); }
             }
-            Stop::Loose(k, _) if q.head == 6 => {
+            Stop::Loose(k, _) if q.head == 6 && !stray => {
                 let l = &mut self.lost[k];
                 if let Some(s) = &mut l.shard && !s.rooted && s.tie.is_none() && s.hinge_free() && s.moored == 0 {
                     l.v = (V(self.player.x - x, self.player.y - y, NEAR)).norm() * SWAT * (self.player.heft(self.delver) / s.mass.larger(1.)).smaller(1.);
@@ -215,7 +286,7 @@ impl World {
             Stop::Loose(k, grain) => self.shard_cut(k, q.damage, face, cut, grain),
             Stop::Thing(i) => {
                 let t = &self.floor.things[i];
-                if q.head == 6 && t.kind == ThingKind::Line {
+                if q.head == 6 && t.kind == ThingKind::Line && !stray {
                     self.tug_chain(i);
                 } else if takes_blows(t.kind) {
                     let cut = cut_at(self.floor.foot_of(t));
@@ -239,7 +310,7 @@ impl World {
                     }
                     let before = V(m.x, m.y, m.z + m.h);
                     let events = self.events.len();
-                    self.wound_from_player(m, q.damage, face, if q.head == 2 { BRACE } else { RECOVER }, cut_at(m.z));
+                    self.wound_from_seat(m, q.damage, face, if q.head == 2 { BRACE } else { RECOVER }, cut_at(m.z), seat as usize);
                     let blocked = self.events[events..].iter().any(|e| matches!(e.kind, Ev::Blocked | Ev::Splits) && e.mob == Some(m.kind));
                     if blocked {
                         lodged = None;
@@ -263,11 +334,11 @@ impl World {
                 let s = match q.head { 3 => Stuff::Water, 7 => Stuff::Bile, _ => Stuff::Balm };
                 self.pour(s, x, y, BULB);
             }
-            4 if !self.doused_at(x, y) => { self.ignite_by(x, y, TOW, crate::blame::Spark::You); }
+            4 if !self.doused_at(x, y) => { self.ignite_by(x, y, TOW, if stray { crate::blame::Spark::Stray } else { crate::blame::Spark::You }); }
             _ => {}
         }
         if let Some(r) = q.rune { self.shot_rune(r, x, y); }
-        self.noise(x, y, if q.head == 5 { SHOT } else { crate::tuning::noise::HIT }, true);
+        self.noise(x, y, if q.head == 5 { SHOT } else { crate::tuning::noise::HIT }, !stray);
         let f = q.figure();
         if !matches!(q.head, 3 | 7 | 8) {
             let v = if hit.stop == Stop::Spent { q.v * 0.35 } else { dir * -NEAR + V(0., 0., 0.25) };

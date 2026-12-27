@@ -191,6 +191,15 @@ impl Scene {
                     }
                 }
             }
+            let eye = V(s.cam.eye[0], s.cam.eye[1], s.cam.eye[2]);
+            for flight in w.flying_shafts() {
+                let shot = &flight.shot;
+                let figure = shot.figure();
+                let turn = gem_matter::aim(shot.v, V(0., 0., 1.));
+                let along = turn.2 * gem_matter::hands::shaft_length(figure);
+                let tail = flight.before.lerp(shot.at, s.alpha) - along;
+                if shaft_is_clear(eye, tail, along) { m.world_shaft(figure, Part { at: tail, turn }); }
+            }
             self.creatures(s, w, fx, m);
             self.others(s, w, m);
             self.broken(s, w, m);
