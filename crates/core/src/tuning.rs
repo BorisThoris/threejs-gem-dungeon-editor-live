@@ -3515,6 +3515,15 @@ pub mod garden_work {
     /// Air temperature below which the bed waits for thaw.
     pub const THAW: f32 = 2.;
     pub const REED_THAW: f32 = -2.;
+    /// Loose wood for a crop of oil seeds, and the oil one crop yields in lantern units.
+    pub const SUNFLOWER_WOOD: u16 = 24;
+    pub const SUNFLOWER_OIL: f32 = 15.;
+    /// A sunflower waits for warm ground. These are degrees and seconds spent growing above.
+    pub const SUNFLOWER_WARM: f32 = 8.;
+    pub const SUNFLOWER_EARLY: f32 = 10.;
+    pub const SUNFLOWER_LATE: f32 = 16.;
+    /// How far off level a crouching delver can look to choose an oil crop.
+    pub const SUNFLOWER_AIM: f32 = 0.22;
     /// How far south of the trellis the herb is planted, in tiles.
     pub const PLANTED_AT: f32 = 0.39;
 }

@@ -1,6 +1,7 @@
 //! One bed at the kitchen garden. The trellis keeps the work while the yard is here.
 
 pub(crate) mod shore;
+mod sunflower;
 
 use crate::land::Soil;
 use crate::map::{SOLID, Thing, ThingKind, Tile};
@@ -21,7 +22,8 @@ const REED_MULCH: u8 = 1;
 const FROST: &str = "The bed is cold. Wait for a thaw.";
 
 fn planted(t: &Thing) -> (f32, f32) { (t.x, t.y + PLANTED_AT) }
-fn is_crop(t: &Thing) -> bool { t.kind == ThingKind::Herbs && t.n == CROP }
+fn is_herb(t: &Thing) -> bool { t.kind == ThingKind::Herbs && t.n == CROP }
+fn empty(t: &Thing) -> bool { matches!(t.state, BARE | PICKED) }
 
 impl World {
     fn garden_work_here(&self) -> bool {
@@ -32,8 +34,8 @@ impl World {
         self.garden_work_here().then(|| self.floor.things.iter().find(|t| t.kind == ThingKind::Trellis))?
     }
 
-    fn work_crop(&self) -> Option<&Thing> {
-        self.floor.things.iter().find(|t| is_crop(t) && !t.gone)
+    fn work_crop(&self, bed: &Thing) -> Option<&Thing> {
+        self.floor.things.iter().find(|t| !t.gone && if sunflower::sown(bed) { sunflower::is_flower(t) } else { is_herb(t) })
     }
 
     fn bed_ground_waits(&self, bed: &Thing) -> Option<&'static str> {
@@ -50,17 +52,19 @@ impl World {
     fn bed_waits(&self, bed: &Thing) -> Option<&'static str> {
         if let Some(why) = self.bed_ground_waits(bed) { return Some(why); }
         let (x, y) = planted(bed);
+        let warm = self.sky_air(x, y);
+        if sunflower::sown(bed) { return sunflower::waits(warm); }
         let thaw = if bed.v == REED_MULCH { REED_THAW } else { THAW };
-        (self.sky_air(x, y) < thaw).then_some(FROST)
+        (warm < thaw).then_some(FROST)
     }
 
     fn mulch_aimed(&self, t: &Thing, bed: &Thing) -> bool {
-        t.id == bed.id && bed.state != RIPE && self.player.motion.bend >= 0.5 && self.sim.pitch <= -0.55
+        t.id == bed.id && bed.state != RIPE && !sunflower::sown(bed) && self.player.motion.bend >= 0.5 && self.sim.pitch <= -0.55
     }
 
     pub(crate) fn garden_work_line(&self, t: &Thing) -> Option<(String, bool)> {
         let bed = self.working_bed().filter(|b| !b.gone)?;
-        if t.id != bed.id && !is_crop(t) { return None; }
+        if t.id != bed.id && !is_herb(t) { return None; }
         let stock = self.player.craft.store.of(Stuff::Wood);
         if t.gone { return None; }
         if self.mulch_aimed(t, bed) {
@@ -69,7 +73,8 @@ impl World {
                 else if bed.v == REED_MULCH { ("Reed mulch protects this crop from light frost".into(), false) }
                 else { (format!("Lay reed mulch around the bed\n{leaf}/{REEDS} leaf. Cut the brown reed heads on the Shore"), leaf >= REEDS) });
         }
-        if bed.state == RIPE && self.work_crop().is_some() {
+        if bed.state == RIPE && self.work_crop(bed).is_some() {
+            if sunflower::sown(bed) { return Some(self.sunflower_harvest_line()); }
             return Some(if self.player.items.len() >= self.player.slots {
                 ("Herbs are ready
 Make room for a Potion of Healing".into(), false)
@@ -77,16 +82,22 @@ Make room for a Potion of Healing".into(), false)
                 ("Brew a Potion of Healing from the herbs".into(), true)
             });
         }
+        if empty(bed) && self.aims_to_sow_sunflowers() {
+            let (x, y) = planted(bed);
+            return Some(self.sunflower_sow_line(bed, self.bed_ground_waits(bed).or_else(|| sunflower::waits(self.sky_air(x, y)))));
+        }
         if let Some(reason) = self.bed_waits(bed) {
             let note = if reason == FROST && bed.v != REED_MULCH { format!("{reason}\nCrouch and look down to lay reed mulch.") } else { reason.into() };
             return Some((note, false));
         }
         Some(match bed.state {
-            BARE | PICKED => (format!("Mulch and sow the herb bed
-{stock}/{WOOD} wood"), stock >= WOOD),
+            BARE | PICKED => (format!("Mulch and sow the herb bed\n{stock}/{WOOD} wood. Crouch and look level for sunflowers."), stock >= WOOD),
+            ROOTING if sunflower::sown(bed) => (format!("Sunflower shoots are taking root\nTend in {} s", bed.t.ceil() as u32), false),
             ROOTING => (format!("Cuttings are taking root
 Tend in {} s", bed.t.ceil() as u32), false),
+            TEND if sunflower::sown(bed) => ("Tend the sunflowers".into(), true),
             TEND => ("Tend the herb bed".into(), true),
+            GROWING if sunflower::sown(bed) => (format!("Sunflower seeds are ripening\nReady in {} s", bed.t.ceil() as u32), false),
             GROWING => (format!("Herbs are growing
 Ready in {} s", bed.t.ceil() as u32), false),
             _ => return None,
@@ -108,6 +119,10 @@ Ready in {} s", bed.t.ceil() as u32), false),
         }
         match self.floor.things[bed].state {
             BARE | PICKED => {
+                if self.aims_to_sow_sunflowers() {
+                    if self.stock_used(Stuff::Wood, SUNFLOWER_WOOD) { self.sow_sunflowers(bed, x, y); }
+                    return;
+                }
                 if !self.stock_used(Stuff::Wood, WOOD) { return; }
                 let t = &mut self.floor.things[bed];
                 (t.state, t.t) = (ROOTING, EARLY);
@@ -116,16 +131,18 @@ Ready in {} s", bed.t.ceil() as u32), false),
             }
             TEND => {
                 let t = &mut self.floor.things[bed];
-                (t.state, t.t) = (GROWING, LATE);
+                (t.state, t.t) = (GROWING, if sunflower::sown(t) { SUNFLOWER_LATE } else { LATE });
                 self.emit(Ev::Whet, x, y, 0.);
-                self.say("You clear the weeds. Leave the herbs a little longer.");
+                self.say("You clear the weeds. Leave the bed a little longer.");
             }
             RIPE => {
-                let Some(crop) = self.work_crop() else { return };
+                let Some(crop) = self.work_crop(&self.floor.things[bed]) else { return };
+                let oil = sunflower::sown(&self.floor.things[bed]);
                 let k = crop.id;
                 self.floor.things[k].gone = true;
                 self.props.retain(|p| p.thing != k);
-                (self.floor.things[bed].state, self.floor.things[bed].v) = (PICKED, 0);
+                self.empty_garden_bed(bed);
+                if oil { return self.take_sunflower_oil(x, y); }
                 self.give(Item::Healing);
                 if !self.knows(Item::Healing) { self.player.known.push(Item::Healing); }
                 self.say("The fresh herbs make one Potion of Healing.");
@@ -134,11 +151,16 @@ Ready in {} s", bed.t.ceil() as u32), false),
         }
     }
 
+    fn empty_garden_bed(&mut self, bed: usize) {
+        let t = &mut self.floor.things[bed];
+        (t.state, t.v, t.n) = (PICKED, 0, 0);
+    }
+
     pub(crate) fn garden_work_step(&mut self) {
         let Some(t) = self.working_bed().filter(|t| !t.gone) else { return };
         let (id, state, (x, y)) = (t.id, t.state, planted(t));
-        if state == RIPE && self.work_crop().is_none() {
-            (self.floor.things[id].state, self.floor.things[id].v) = (PICKED, 0);
+        if state == RIPE && self.work_crop(t).is_none() {
+            self.empty_garden_bed(id);
             return;
         }
         if !matches!(state, ROOTING | GROWING) || self.bed_waits(t).is_some() { return; }
@@ -148,13 +170,15 @@ Ready in {} s", bed.t.ceil() as u32), false),
         if state == ROOTING { t.state = TEND; }
         else {
             t.state = RIPE;
+            let oil = sunflower::sown(t);
             let (room, face) = (t.room, t.face);
-            if let Some(crop) = self.floor.things.iter_mut().find(|t| is_crop(t)) {
+            if let Some(crop) = self.floor.things.iter_mut().find(|t| if oil { sunflower::is_flower(t) } else { is_herb(t) }) {
                 crop.gone = false;
                 self.props.retain(|p| p.thing != crop.id);
             } else {
-                let crop = self.floor.add_thing(ThingKind::Herbs, x, y, room);
-                (crop.n, crop.face) = (CROP, face);
+                let (kind, mark) = if oil { (ThingKind::Sunflower, sunflower::FLOWER) } else { (ThingKind::Herbs, CROP) };
+                let crop = self.floor.add_thing(kind, x, y, room);
+                (crop.n, crop.face) = (mark, face);
             }
         }
     }

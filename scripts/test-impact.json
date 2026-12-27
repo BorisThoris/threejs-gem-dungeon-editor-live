@@ -63,6 +63,10 @@
     "paths": ["crates/core/src/village_jobs.rs", "crates/ui/src/village.rs"],
     "checks": ["folk/specialists_keep_paid_work_and_hand_out_one_item_per_order", "folk/old_saves_and_strange_ones_load"]
   },
+  "kitchen-garden": {
+    "paths": ["crates/core/src/garden_work.rs", "crates/core/src/garden_work/*.rs", "crates/core/tests/garden.rs"],
+    "checks": ["garden/the_herb_bed_waits_while_the_yard_sleeps_and_brews_one_potion", "garden/sunflowers_keep_one_lantern_refill_through_a_trip_below"]
+  },
   "cellar-hoist": {
     "paths": ["crates/core/src/hoist.rs", "crates/core/src/road_orders.rs", "crates/core/tests/hoist.rs", "crates/game/src/game/road.rs", "crates/ui/src/road_orders.rs"],
     "checks": ["hoist/the_hoist_holds_one_paid_parcel_across_death_and_remembers_it_was_taken", "hoist/the_bell_reaches_sleepers_near_the_lower_handle", "hoist/each_freight_quote_pays_once_for_a_real_parcel", "hoist/an_old_freight_receipt_waits_for_standing_use_and_a_shut_cellar_shows_why"]
