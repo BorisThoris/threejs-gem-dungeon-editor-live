@@ -32,7 +32,7 @@ impl Mob {
     /// The desired posture before the falling body and its joints catch up with it.
     pub(crate) fn brace(&self, out: &mut [Part], tips: f32, rolls: f32) -> Option<(R, V)> {
         let [l, r] = self.leg_support();
-        if l + r == 2. || matches!(self.mode, Mode::Dead | Mode::Sleep) { return None; }
+        if l + r == 2. || matches!(self.mode, Mode::Dead | Mode::Sleep) || self.laid_low() { return None; }
         let f = self.figure();
         let p = plan(f);
         // One leg can hold the weight. With less than one leg, the chest comes down towards the hands.

@@ -298,7 +298,7 @@ impl World {
             _ => shares(speed, mine, its).1,
         }
     }
-    /// A door bears what its stuff bears, and goes in whole if that is less than the kick. If it holds, all of it comes back.
+    /// A latch bears what the leaf can take. A kick that the door holds comes back.
     fn kick_door(&mut self) -> Option<(f32, V, Stuff)> {
         let (x, y, face) = (self.player.x, self.player.y, self.player.face);
         let i = self.meets_door(x, y, face, REACH.smaller(WALL_REACH))?;
@@ -311,8 +311,8 @@ impl World {
         let (speed, bears) = (self.boot_speed(face), self.door_bears(i));
         let much = speed * self.weight_behind() / bears;
         let harm = (much * crate::tuning::bowled::DOOR_SPLITS) as i32;
-        // What holds splits along its planks, from top to foot: a boot is no ball that goes through.
-        if much >= 1. { self.burst(i, face); } else if harm > 0 {
+        if much >= 1. && self.kick_open(i, face, at.2) { return Some((0., at, of)); }
+        if harm > 0 {
             let far = nav::ray(&self.floor, x, y, face, REACH);
             let normal = if self.floor.doors[i].across { V(0., 1., 0.) } else { V(1., 0., 0.) };
             self.batter(i, harm, face, Cut::Blade { eye: V(x + face.cosine() * far, y + face.sine() * far, 1.), normal });

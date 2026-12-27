@@ -421,6 +421,12 @@ pub mod building {
     pub const DOOR_FALLS_HEARD: f32 = 18.;
     /// How far up a door goes when it is open.
     pub const DOOR_LIFTS: f32 = crate::map::DOOR_H - 0.12;
+    /// How far a sliding leaf goes into its jamb, in tiles.
+    pub const DOOR_SLIDES: f32 = gem_matter::doors::DOOR_W + 0.12;
+    /// The share of a leaf a kick can take off at the latch.
+    pub const DOOR_LATCH_BITE: f32 = 0.05;
+    /// How much of a swing a kicked leaf covers each second.
+    pub const DOOR_KICK_SWING: f32 = 9.;
 }
 
 /// Pieces of what has been broken, falling and lying. See `crate::shards`. What they weigh is in grains of stone.
@@ -1389,6 +1395,12 @@ pub mod blows {
 pub mod able {
     /// Less of its heart than this and it ends; it sees less than this and is blind; its weapon is less than this and is none.
     pub const BEATS: f32 = 0.2;
+    /// Shares of its head and torso that a living humanoid needs, and how many drops it can lose.
+    pub const LIVING_HEAD: f32 = 0.35;
+    pub const LIVING_TORSO: f32 = 0.5;
+    pub const LIVING_BLOOD: f32 = 120.;
+    /// A living humanoid needs this much use of its legs to stay on its feet.
+    pub const SUPPORT: f32 = 0.4;
     pub const BLIND: f32 = 0.33;
     pub const UNARMED: f32 = 0.15;
 }
@@ -2556,8 +2568,6 @@ pub mod folk {
     pub const TALKS: f32 = 2.4;
     /// Seconds to draw the outfit together.
     pub const FITS_FOR: f32 = 1.65;
-    /// With less than this of their legs they sit down.
-    pub const SITS: f32 = 0.4;
     /// What it takes to put one down.
     pub const HP: i32 = 5;
     /// Dives before a blow is forgotten, and from how far it is seen.

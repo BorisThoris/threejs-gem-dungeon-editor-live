@@ -1673,14 +1673,15 @@ impl World {
                 }
                 continue;
             }
-            if d.locked || d.broken { continue; }
+            if d.locked || d.broken && d.open == 1. { continue; }
             let mine = (cx - px).hypotenuse(cy - py) < 1.3;
-            let want = !d.barred && !self.iced(i) && (mine || !self.party.havens(&self.haven).any(|h| h.holds && d.room as i32 == h.room) && self.mobs.iter().any(|m| m.walks() && !m.gone && !crate::appetite::small(m.kind) && m.mode != Mode::Sleep && m.mode != Mode::Dead && (m.x - cx).hypotenuse(m.y - cy) < 1.2));
+            let want = d.broken || !d.barred && !self.iced(i) && (mine || !self.party.havens(&self.haven).any(|h| h.holds && d.room as i32 == h.room) && self.mobs.iter().any(|m| m.walks() && !m.gone && !crate::appetite::small(m.kind) && m.mode != Mode::Sleep && m.mode != Mode::Dead && (m.x - cx).hypotenuse(m.y - cy) < 1.2));
             if want { self.sim.door_shut_at[i] = time + 0.6; }
             let goal = if want || !self.floor.doors[i].barred && time < self.sim.door_shut_at[i] { 1. } else { 0. };
             let d = &mut self.floor.doors[i];
             let was = d.open;
-            d.open += (goal - d.open).clamp(-5. * DT, 6. * DT);
+            let speed = if d.broken { crate::tuning::building::DOOR_KICK_SWING } else { 6. };
+            d.open += (goal - d.open).clamp(-5. * DT, speed * DT);
             let (a, b) = (was > 0.5, d.open > 0.5);
             if a != b {
                 for (x, y) in d.tiles() { let k = (y * self.floor.w + x) as usize; if b { self.floor.flags[k] &= !OPAQUE } else { self.floor.flags[k] |= OPAQUE } }

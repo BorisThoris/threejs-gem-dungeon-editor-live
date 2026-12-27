@@ -294,7 +294,7 @@ impl Pack for (Figure, Body) {
     fn shape(s: &mut Shape) { Figure::shape(s); Body::save_shape(s); }
 }
 /// Whether what it has in its hand can be struck out of it, and lie there.
-pub(crate) fn drops(f: Figure) -> bool { f != Figure::Warden && gem_matter::wields(f) }
+pub(crate) fn drops(f: Figure) -> bool { f != Figure::Warden && (gem_matter::wields(f) || !anatomy(f).vitals.is_empty()) }
 /// One a grain may climb into: its id, where it is, whether it is the Warden, and what it has places for.
 type Host = (u32, f32, f32, f32, bool, u128);
 /// Scratch for `Body::loose`.
@@ -465,8 +465,22 @@ impl Mob {
         (act, if round { (self.t / long).fract() } else { (self.t / long).smaller(1.) })
     }
     /// Whether enough is left to go on with.
-    pub fn stands_up(&self) -> bool { self.mode == Mode::Rise || self.enough() }
-    pub(crate) fn enough(&self) -> bool { self.body.skin.is_empty() || self.mass() > ENOUGH && self.body.share(Zone::Heart) > crate::tuning::able::BEATS }
+    pub fn stands_up(&self) -> bool {
+        if self.mode == Mode::Rise && anatomy(self.figure()).vitals.is_empty() { return true; }
+        self.enough()
+    }
+    pub(crate) fn laid_low(&self) -> bool { self.mode == Mode::Down && !anatomy(self.figure()).vitals.is_empty() }
+    pub(crate) fn enough(&self) -> bool {
+        self.body.skin.is_empty() || self.mass() > ENOUGH && self.body.share(Zone::Heart) > crate::tuning::able::BEATS && self.vital_loss().is_none()
+    }
+    pub(crate) fn vital_loss(&self) -> Option<(Zone, f32)> {
+        use crate::tuning::able::{LIVING_HEAD, LIVING_TORSO};
+        anatomy(self.figure()).vitals.iter().map(|&z| (z, match z {
+            Zone::Head => LIVING_HEAD,
+            Zone::Torso => LIVING_TORSO,
+            _ => unreachable!("a vital zone must say how much it needs"),
+        })).find(|&(z, needs)| self.body.share(z) <= needs)
+    }
 
     /// Where every part of it is in the world, `ahead` of a step from its last place to this one. What it was doing before
     /// runs into what it does now.
@@ -480,7 +494,7 @@ impl Mob {
             pose(f, act, t, b);
             gem_matter::mix(a, b, self.since / 0.12, out);
         } else { pose(f, act, t, out); }
-        let low = if matches!(self.mode, Mode::Dead | Mode::Sleep) { 0. } else { self.crawl_low() };
+        let low = if matches!(self.mode, Mode::Dead | Mode::Sleep) || self.laid_low() { 0. } else { self.crawl_low() };
         if low > 0. {
             // A low body keeps its arms near enough to catch it.
             let [a, b] = spare;
@@ -1548,6 +1562,7 @@ impl World {
             }
             if m.body.left != left { m.refit_limp(&pose, footing); }
             self.sim.pose = pose;
+            self.living_injuries(m);
         }
         mobs.append(&mut self.mobs);
         self.mobs = mobs;
@@ -1646,6 +1661,23 @@ pub fn weight(m: &Mob) -> f32 { m.maw.iter().map(|g| g.worth).sum::<f32>() + if 
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn half_a_torso_cannot_keep_a_living_figure_up() {
+        let mut w = World::lab(5);
+        let m = w.spawn(MobKind::Smith, 9.5, 5.);
+        let f = m.figure();
+        m.body = Body::whole(f);
+        let p = plan(f);
+        let torso: Vec<_> = p.slots.iter().enumerate().filter(|(_, s)| s.zone == Zone::Torso).collect();
+        let half = torso.len().div_ceil(2);
+        for &(i, s) in &torso[..half - 1] { m.body.drop(s, i); }
+        assert!(m.stands_up());
+        let (i, s) = torso[half - 1];
+        m.body.drop(s, i);
+        assert!(m.hp > 0 && m.mass() > ENOUGH && m.body.share(Zone::Heart) == 1.);
+        assert!(!m.stands_up());
+    }
+
     /// The colour a place is seen in, whatever else is on it.
     fn seen(b: &Body, p: &Plan, i: usize) -> [u8; 3] { b.seen(&p.slots[i], i) }
     /// A PC makes what is no number with a sign and a phone without: one cut that place first and the other last.

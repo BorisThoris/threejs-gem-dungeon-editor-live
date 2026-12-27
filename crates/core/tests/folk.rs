@@ -1,5 +1,5 @@
 //! Those who live above: that they have somewhere to be at every hour and get there, that they deal in stuffs, that they can be
-//! hurt and not lost, and that what they remember is written down and read back.
+//! hurt, fall or die, and that what they remember is written down and read back.
 
 use gem_core::folk::{Does, PEOPLE};
 use gem_core::home::{Fate, Home, Last, Regard};
@@ -74,12 +74,27 @@ fn iron_goes_back_on_the_edge_as_iron() {
 }
 
 #[test]
-fn whoever_is_struck_is_hurt_and_never_lost() {
+fn a_fatal_blow_ends_the_smiths_day_and_is_remembered() {
     let mut w = above();
     before(&mut w, MobKind::Smith);
-    for k in 0..60 * 20 { let aim = Some({ let m = of(&w, MobKind::Smith); (m.y - w.player.y).atan2(m.x - w.player.x) }); if k % 120 == 0 { before(&mut w, MobKind::Smith); } w.step(&Input { attack: k % 10 == 0, aim, ..Default::default() }); }
+    for k in 0..60 * 20 {
+        let m = of(&w, MobKind::Smith);
+        if m.mode == Mode::Dead { break; }
+        let aim = Some((m.y - w.player.y).atan2(m.x - w.player.x));
+        if k % 120 == 0 { before(&mut w, MobKind::Smith); }
+        w.step(&Input { attack: k % 10 == 0, aim, ..Default::default() });
+    }
     let m = of(&w, MobKind::Smith);
-    assert!(m.mode == Mode::Down && !m.gone && w.stats.kills == 0, "{:?}", m.mode);
+    assert_eq!((m.mode, m.hp, w.stats.kills), (Mode::Dead, 0, 0));
+    assert_ne!(m.body.rev, 0);
+    assert_eq!(m.body.left, 0, "the body belongs to the remains now");
+    let id = m.id;
+    assert!(w.lost.iter().any(|l| l.owner == id) || !w.grains.is_empty(), "the body has gone missing");
+    let mut resumed = World::resume(&w.save_exact()).unwrap_or_else(|| panic!("{}", w.save_why_not()));
+    assert_eq!((of(&resumed, MobKind::Smith).mode, of(&resumed, MobKind::Smith).id), (Mode::Dead, id));
+    before(&mut resumed, MobKind::Smith);
+    idle(&mut resumed, 120);
+    assert!(resumed.prompt.as_ref().is_none_or(|p| !p.text.contains("Orra") && !p.text.contains("smith")), "{:?}", resumed.prompt);
     assert_eq!(w.home.folk[0].sore, tuning::folk::SORE_MOST);
     assert_eq!(w.home.folk[2].sore, 0, "seen through a wall");
     let mut w = World::above_as(8, Delver::ALL[0], 0, Home::from_text(&w.home.to_text()), Default::default());

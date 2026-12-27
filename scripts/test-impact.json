@@ -9,7 +9,7 @@
   },
   "passage": {
     "paths": ["crates/core/src/passage*.rs", "crates/core/src/nav.rs", "crates/core/src/doors.rs", "crates/core/src/ways.rs", "crates/core/src/heights.rs"],
-    "checks": ["passage/a_stair_walled_off_is_not_a_way_on", "fuzz/a_floor_that_cannot_be_left_is_noticed"]
+    "checks": ["passage/a_stair_walled_off_is_not_a_way_on", "fuzz/a_floor_that_cannot_be_left_is_noticed", "building/the_leaf_moves_about_its_hinge_or_along_its_track", "building/a_door_with_a_hole_in_it_is_still_a_door", "building/a_broken_door_can_still_be_barred_and_grated"]
   },
   "floors": {
     "paths": ["crates/core/src/delve/*.rs", "crates/core/src/delve.rs", "crates/core/src/map.rs", "crates/core/src/nature.rs", "crates/core/src/secrets*.rs", "crates/core/src/made.rs", "crates/core/src/rng.rs"],
@@ -18,6 +18,10 @@
   "conservation": {
     "paths": ["crates/matter/src/*.rs", "crates/core/src/ether*.rs", "crates/core/src/grain*.rs", "crates/core/src/sim.rs", "crates/core/src/state.rs", "crates/core/src/tuning*.rs"],
     "checks": ["ether/a_ball_takes_grains_off_and_nothing_goes_missing", "save/what_hangs_in_the_air_is_kept", "same/a_kept_tape_comes_out_as_it_is_written"]
+  },
+  "living-injuries": {
+    "paths": ["crates/matter/src/anatomy.rs", "crates/matter/src/foes.rs", "crates/core/src/ether.rs", "crates/core/src/mobs.rs", "crates/core/src/folk.rs", "crates/core/src/why.rs", "crates/core/src/tuning.rs"],
+    "checks": ["lab/a_living_body_needs_its_head_and_torso_to_go_on", "lab/a_living_body_limps_on_one_leg_and_stays_down_without_both", "lab/a_knockdown_leaves_one_alive_but_bleeding_can_end_it", "folk/a_fatal_blow_ends_the_smiths_day_and_is_remembered"]
   },
   "creatures": {
     "paths": ["crates/matter/sheets/*.txt", "crates/core/src/beings*.rs", "crates/core/src/bench/*.rs"],

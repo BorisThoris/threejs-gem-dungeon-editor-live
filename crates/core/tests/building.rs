@@ -308,6 +308,45 @@ fn every_pillar_can_go() {
 fn door_ahead(w: &World) -> usize { let (x, y, a) = (w.player.x, w.player.y, w.player.face); w.floor.door_at[w.floor.idx(x + a.cos() * 1.8, y + a.sin() * 1.8)] as usize }
 
 #[test]
+fn the_leaf_moves_about_its_hinge_or_along_its_track() {
+    use gem_core::doors::placement;
+    use gem_matter::{V, yaw};
+    let mut w = World::lab_door(3, Biome::Timber);
+    let mut d = w.floor.doors[door_ahead(&w)].clone();
+    for across in [false, true] {
+        d.across = across;
+        for biome in [Biome::Timber, Biome::Moss, Biome::Stone, Biome::Cistern, Biome::Ember, Biome::Bone] {
+            w.floor.rooms[d.room].biome = biome;
+            let (at, face) = placement(&w.floor, &d, 0.);
+            let (open, turned) = placement(&w.floor, &d, 1.);
+            let side = yaw(face).1;
+            let pin = V(0., gem_matter::doors::DOOR_W / 2., 0.);
+            match biome {
+                Biome::Timber | Biome::Moss | Biome::Stone => {
+                    let jamb = at + yaw(face).go(pin);
+                    for amount in [0.25, 0.5, 0.75, 1.] {
+                        let (swing, angle) = placement(&w.floor, &d, amount);
+                        assert!((swing + yaw(angle).go(pin) - jamb).len() < 0.001, "the hinge moved on {biome:?}");
+                    }
+                    assert!(side.dot(yaw(turned).1).abs() < 0.001, "{biome:?} did not swing a quarter turn");
+                }
+                Biome::Cistern => assert_eq!((open - at, turned), (V(0., 0., DOOR_LIFTS), face)),
+                Biome::Ember | Biome::Bone => {
+                    assert_eq!(turned, face);
+                    assert!((open - at - side * DOOR_SLIDES).len() < 0.001, "{biome:?} left its track");
+                }
+            }
+        }
+        d.kind = DoorKind::Vault;
+        let (at, face) = placement(&w.floor, &d, 0.);
+        let (open, turned) = placement(&w.floor, &d, 1.);
+        assert_eq!(turned, face);
+        assert!((open - at - yaw(face).1 * DOOR_SLIDES).len() < 0.001, "the vault leaf left its track");
+        d.kind = DoorKind::Door;
+    }
+}
+
+#[test]
 fn a_door_falls_in_and_stays_that_way() {
     let blows = |biome| {
         let mut w = World::lab_door(3, biome);
@@ -395,17 +434,24 @@ fn a_broken_door_can_still_be_barred_and_grated() {
 #[test]
 fn a_door_with_a_hole_in_it_is_still_a_door() {
     let mut w = World::lab_door(3, Biome::Timber);
-    let (i, aim, at) = (door_ahead(&w), Some(w.player.face), (w.player.x, w.player.y));
+    w.player.weapons.push(Weapon::Maul);
+    assert!(w.equip(Weapon::Maul).is_empty());
+    let (i, a) = (door_ahead(&w), w.player.face);
+    w.lab_stand(w.player.x + a.cos() * 0.4, w.player.y + a.sin() * 0.4);
+    let (aim, at) = (Some(a), (w.player.x, w.player.y));
+    go(&mut w, &Input { aim, ..Default::default() }, 0.8);
     w.step(&Input { aim, attack: true, ..Default::default() });
     go(&mut w, &Input { aim, ..Default::default() }, 0.8);
     assert_eq!(w.building.leaves.len(), 1);
+    let leaf = &w.building.leaves[0];
+    assert!(leaf.body.left < leaf.body.skin.len() as u32 && !w.floor.doors[i].broken);
     let c = w.floor.doors[i].center();
     let opaque = |w: &World| w.floor.flags[w.floor.idx(c.0 - 0.1, c.1 - 0.1)] & OPAQUE != 0;
     assert!(w.floor.doors[i].open == 0. && opaque(&w));
     (w.player.x, w.player.y) = (at.0 + (c.0 - at.0) * 0.5, at.1 + (c.1 - at.1) * 0.5);
     go(&mut w, &Input::default(), 1.5);
-    assert!(w.floor.doors[i].open == 1. && !opaque(&w), "it goes up for whoever comes");
+    assert!(w.floor.doors[i].open == 1. && !opaque(&w), "it opens for whoever comes");
     (w.player.x, w.player.y) = w.floor.start;
     go(&mut w, &Input::default(), 3.);
-    assert!(w.floor.doors[i].open == 0. && opaque(&w) && w.building.leaves.len() == 1, "and down again, hole and all");
+    assert!(w.floor.doors[i].open == 0. && opaque(&w) && w.building.leaves.len() == 1, "and shuts again, hole and all");
 }
