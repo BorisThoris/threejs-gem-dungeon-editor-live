@@ -1,9 +1,8 @@
 //! The few who live above. Each is a row here: a name, a day, and what they take for what they can do; a blueprint and an
 //! anatomy in `gem_matter`; and what they think of you in `home`. Nobody is asked by name what they do: the row says it.
 //!
-//! They are matter like anybody else, and can be hurt. They are never lost for good: who has had enough sits down where they
-//! are, and is about again after the next dive. They will not deal with whoever did it for a while, and nothing that a run needs
-//! is theirs to refuse.
+//! They are matter like anybody else, and can be hurt. The Ether Plane returns the dead to the yard after a time. They remember
+//! it for a while after they stand again. Nothing that a run needs is theirs to refuse.
 //!
 //! They deal in stuffs and not in gems. Iron worn off a blade is put back as iron, by the grain.
 
@@ -117,9 +116,7 @@ impl World {
         let dice = self.sim.rng.clone();
         for p in &PEOPLE {
             let t = p.at(hour);
-            let (x, y) = self.free_near(t.at.0, t.at.1);
-            let m = self.spawn(p.kind, x, y);
-            m.face = (t.faces.1 - y).arctangent2(t.faces.0 - x);
+            self.folk_place(p.kind, t.at, t.faces);
         }
         self.sim.rng = dice;
         self.fitting_lays();
@@ -140,9 +137,7 @@ impl World {
         }
         let dice = self.sim.rng.clone();
         let t = OUTFITTER.at(self.hour());
-        let (x, y) = self.free_near(t.at.0, t.at.1);
-        let m = self.spawn(OUTFITTER.kind, x, y);
-        m.face = (t.faces.1 - y).arctangent2(t.faces.0 - x);
+        self.folk_place(OUTFITTER.kind, t.at, t.faces);
         self.sim.rng = dice;
         self.sim.dirty = true;
     }
@@ -163,7 +158,7 @@ impl World {
         if m.kind == OUTFITTER.kind {
             if matches!(m.mode, Mode::Stagger | Mode::Flee | Mode::Kneel) && m.t >= m.timer { m.set(Mode::Idle); }
             let (d, dir) = self.to_player(m);
-            if m.mode == Mode::Idle && d < LOOKS && self.sees_player(m, false) { m.face = eased(m.face, dir); }
+            if m.mode == Mode::Idle && d < LOOKS && self.sees_player(m, false) { m.face = eased(m.face, if m.v > self.time { dir + std::f32::consts::PI } else { dir }); }
             return;
         }
         let Some(who) = which(m.kind) else { return };
@@ -178,7 +173,7 @@ impl World {
         let lamp = self.folk_lamp(m, day);
         let t = lamp.as_ref().map_or(day, |l| &l.0);
         let sees = d < LOOKS && self.sees_player(m, false);
-        let sore = self.home.folk[who].sore > 0;
+        let sore = m.v > self.time || self.home.folk[who].sore > 0;
         // Somebody who stands and looks at them is looked at, by whoever is up.
         if sees && !sore && t.does != Does::Sleeps && angle_gap(dir + std::f32::consts::PI, self.player.face) < 0.5 && !self.player.moving {
             m.set(Mode::Idle);
@@ -243,6 +238,67 @@ impl World {
     }
 
     // ------------------------------------------------------------ being hurt
+    pub(crate) fn folk_died(&mut self, m: &mut Mob, p: &Person) {
+        if self.depth == 0 && self.floor.is_land() {
+            m.v = self.time + RETURNS_IN;
+            self.say(format!("{} has died. The Ether Plane will bring them back.", p.name));
+        } else { self.say(format!("{} has died.", p.name)); }
+    }
+
+    /// The one who died steps back into the yard at the place their day has them.
+    pub(crate) fn folk_returns(&mut self, m: &mut Mob) {
+        if self.depth != 0 || !self.floor.is_land() { return; }
+        let Some(p) = person(m.kind) else { return };
+        // A save from before the yard kept time for the dead begins the wait here.
+        if m.v == 0. { m.v = self.time + RETURNS_IN; }
+        if self.time < m.v { return; }
+        let t = p.at(self.hour());
+        let (x, y) = self.free_near(t.at.0, t.at.1);
+        let face = (t.faces.1 - y).arctangent2(t.faces.0 - x);
+        let mut back = self.mob_at(m.id, m.kind, x, y, face);
+        back.body = crate::ether::Body::of(back.figure(), true, m.body.rev);
+        back.v = m.v + ANGRY_FOR;
+        *m = back;
+        if let Some(i) = which(m.kind) { self.home.folk[i].sore = 0; }
+        self.events.push(Event { kind: Ev::Knit, x, y, h: 0.9, n: m.id as f32, cells: m.body.left as u64, mob: Some(m.kind) });
+        self.say(format!("The Ether Plane has brought {} back.{}", p.name,
+            if m.v > self.time { " They want to be left alone." } else { "" }));
+        self.sim.dirty = true;
+    }
+
+    /// The clock outlasts the yard when its floors are drawn afresh. A living one's clock says when its anger ends.
+    pub(crate) fn folk_clocks(&mut self) {
+        if self.depth != 0 || !self.floor.is_land() { return; }
+        let mut clocks = [None; PEOPLE.len() + 1];
+        for m in &self.mobs {
+            if let Some(i) = which(m.kind).or_else(|| (m.kind == OUTFITTER.kind).then_some(PEOPLE.len())) {
+                if m.v == 0. { continue; }
+                let at = if m.mode == Mode::Dead { m.v } else { m.v - ANGRY_FOR };
+                if at + ANGRY_FOR > self.time { clocks[i] = Some(at.to_bits()); }
+            }
+        }
+        self.home.return_at = clocks;
+    }
+
+    fn folk_place(&mut self, kind: MobKind, at: (f32, f32), faces: (f32, f32)) {
+        let (x, y) = self.free_near(at.0, at.1);
+        let i = which(kind).unwrap_or(PEOPLE.len());
+        let returns = self.home.return_at[i].map(f32::from_bits);
+        let time = self.time;
+        let m = self.spawn(kind, x, y);
+        m.face = (faces.1 - y).arctangent2(faces.0 - x);
+        if let Some(returns) = returns {
+            if returns > time {
+                (m.mode, m.hp, m.v) = (Mode::Dead, 0, returns);
+                m.body = crate::ether::Body::of(m.figure(), false, m.body.rev);
+            } else {
+                if returns + ANGRY_FOR > time { m.v = returns + ANGRY_FOR; }
+                if let Some(who) = which(kind) { self.home.folk[who].sore = 0; }
+                self.home.return_at[i] = None;
+            }
+        }
+    }
+
     /// A blow has landed, and they are still up.
     pub(crate) fn folk_struck(&mut self, m: &mut Mob) { m.reel(0.4); }
     /// The player did this. It is remembered by whoever it was done to, and by whoever saw it.
@@ -269,6 +325,7 @@ impl World {
     /// What Use says of the one looked at.
     pub(crate) fn folk_offers(&self, m: &Mob) -> Option<(String, bool)> {
         if m.mode == Mode::Dead || m.can(gem_matter::Can::Talk) == 0. { return None; }
+        if m.v > self.time { return Some((format!("{} is still angry and wants to be left alone", person(m.kind)?.name), false)); }
         if m.kind == OUTFITTER.kind {
             return match m.mode {
                 Mode::Idle => Some((if self.outfitter() { "Speak to Marek about outfits" } else { "Speak to Marek" }.into(), true)),
