@@ -16,12 +16,12 @@ crate::pack::pack!(ItemUse { item, slot, ticks });
 
 impl ItemUse {
     fn timing(self) -> (u8, u8) {
-        match self.item.info().family { Family::Potion => DRINK, Family::Scroll => READ, Family::Device => SET, Family::Bomb => LIGHT }
+        match self.item.info().family { Family::Potion => DRINK, Family::Scroll => READ, Family::Device => SET, Family::Bomb => LIGHT, Family::Throw => THROW }
     }
     pub fn spent(self) -> bool { self.ticks >= self.timing().0 }
     pub fn progress(self) -> f32 { self.ticks as f32 / self.timing().0 as f32 }
     pub fn recovery(self) -> f32 { self.ticks.saturating_sub(self.timing().0) as f32 / (self.timing().1 - self.timing().0) as f32 }
-    pub fn verb(self) -> &'static str { match self.item.info().family { Family::Potion => "Drinking", Family::Scroll => "Reading", Family::Device => "Setting", Family::Bomb => "Lighting" } }
+    pub fn verb(self) -> &'static str { match self.item.info().family { Family::Potion => "Drinking", Family::Scroll => "Reading", Family::Device => "Setting", Family::Bomb => "Lighting", Family::Throw => "Throwing" } }
     pub(crate) fn sane(self) -> bool { self.slot < 16 && self.ticks < self.timing().1 }
 }
 
@@ -31,7 +31,7 @@ impl World {
         if self.phase != Phase::Play { return String::new(); }
         let p = &self.player;
         if p.using.is_some() { return "Already using an item.".into(); }
-        if matches!(p.act, Act::Attack | Act::Kick | Act::Hurt | Act::Dead) || p.arms.load > 0. || p.arms.draw > 0. || p.arms.wedged || p.craft.held > 0. {
+        if matches!(p.act, Act::Attack | Act::Kick | Act::Hurt | Act::Dead) || p.arms.load > 0. || (p.arms.draw > 0. && !p.crossbow_loaded()) || p.arms.wedged || p.craft.held > 0. {
             return "Your hands are busy.".into();
         }
         let Some(item) = p.at(i).filter(|_| i < 16) else { return "That slot is empty.".into() };
@@ -73,6 +73,11 @@ impl World {
     }
 
     fn apply_item(&mut self, i: usize, item: Item) {
+        if item == Item::ThrowingStar {
+            // The aimed cast owns the removal as well as the flight.
+            self.throw_item(i, 2);
+            return;
+        }
         let (x, y, time) = (self.player.x, self.player.y, self.time);
         let charge = self.lore.charge[item as usize];
         let room = self.player.room;
@@ -112,6 +117,7 @@ impl World {
                 self.emit(Ev::WardSet, x, y, 0.);
             }
             Item::Bomb => { let id = self.lay_item(ThingKind::Bomb); self.floor.things[id].on = true; self.floor.things[id].t = BOMB_FUSE; self.emit(Ev::BombLit, x, y, 0.); }
+            Item::ThrowingStar => {},
         }
         if charge == Charge::Cursed { self.noise(x, y, noise::SPRINT, true); }
     }

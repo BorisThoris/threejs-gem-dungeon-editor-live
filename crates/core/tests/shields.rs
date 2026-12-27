@@ -291,7 +291,7 @@ fn a_worn_blade_snaps_on_iron_and_not_on_bone() {
     let text = w.prompt.clone().unwrap().text;
     assert!(text.starts_with("Mend your blade"), "{text}");
     step(&mut w, Input { use_: true, ..Default::default() });
-    assert_eq!(w.player.gear.blades, [Blade::default(); Weapon::ALL.len()]);
+    assert_eq!(*w.player.gear.blades, [Blade::default(); Weapon::ALL.len()]);
     assert!(sword(&w) > stump + 200, "{} {stump}", sword(&w));
 }
 
@@ -451,7 +451,7 @@ fn a_save_brings_all_of_it_back() {
     assert_eq!(back.checkpoint(), text);
     let old: String = text.split(' ').filter(|p| !["shield=", "blades="].iter().any(|k| p.starts_with(k))).collect::<Vec<_>>().join(" ");
     let old = World::resume(&old).expect("a save from before there was any of this");
-    assert!(old.player.gear.shield.is_none() && old.player.gear.blades == [Blade::default(); Weapon::ALL.len()]);
+    assert!(old.player.gear.shield.is_none() && *old.player.gear.blades == [Blade::default(); Weapon::ALL.len()]);
     for (from, to) in [("shield=", "shield=zz"), ("blades=1:0", "blades=9:NaN"), ("blades=1", "blades=2")] { assert!(text.contains(from)); World::resume(&text.replace(from, to)).unwrap().audit().unwrap(); }
 }
 

@@ -22,7 +22,7 @@ impl Default for Stats {
     }
 }
 
-fn shoots(w: Weapon) -> bool { w.info().balls > 0 || w == Weapon::Bow }
+fn shoots(w: Weapon) -> bool { w.info().balls > 0 || w.uses_shafts() }
 /// How long and wide a weapon is in the hand, relative to its pattern.
 pub fn proportions(w: Weapon, made: Option<Make>) -> (f32, f32) {
     let (length, width) = made.map_or((1., 1.), |m| {
@@ -57,7 +57,7 @@ impl Make {
         let quality = r.int(lo, hi) as u8;
         use Stuff::*;
         let stuff = if r.chance(RARE_STOCK[i]) { *r.pick(&[Gem, Lightstone]) }
-            else if matches!(w, Weapon::Bow | Weapon::Staff) { *r.pick(&[Wood, Wood, Bone, Iron]) }
+            else if matches!(w, Weapon::Bow | Weapon::Staff | Weapon::Crossbow) { *r.pick(&[Wood, Wood, Bone, Iron]) }
             else { *r.pick(&[Bone, Iron, Iron, Stone, Brick]) };
         let cut = r.int(0, CUT.len() as i32 - 1) as u8;
         let grip = r.int(0, GRIP.len() as i32 - 1) as u8;
@@ -172,6 +172,7 @@ impl Make {
     fn pattern(self, w: Weapon) -> &'static str {
         use Weapon::*;
         let names = match w {
+            Crossbow => ["long rail", "short stock", "weighted limbs", "bound limbs", "open stock"],
             Bow => ["long limbs", "short limbs", "horn tips", "bound tips", "split limbs"],
             Staff => ["tall crook", "cut haft", "loaded foot", "wide crook", "hollow haft"],
             Flail => ["long chain", "short chain", "loaded head", "forked chain", "open links"],
@@ -190,7 +191,7 @@ impl Make {
         let tool = match w {
             Sword => "sword", Spear => "spear", Axe => "axe", Pistol => "flintlock", Blunderbuss => "blunderbuss", Found => "shard",
             Maul => "maul", Greatsword => "greatsword", Bill => "bill", Knife => "knife", Pick => "pick", Staff => "crook",
-            Flail => "flail", Bow => "bow", Bailiff => "Bailiff", Surveyor => "Surveyor", Ram => "Ram", Caster => "Glass Clerk",
+            Flail => "flail", Bow => "bow", Bailiff => "Bailiff", Surveyor => "Surveyor", Ram => "Ram", Caster => "Glass Clerk", Crossbow => "crossbow",
         };
         let title = match self.sign {
             1 => "Pauper's", 2 => "Lamplighter's", 3 => "Sentry's", 4 => "Widow's",

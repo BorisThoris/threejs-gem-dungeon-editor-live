@@ -204,7 +204,7 @@ impl World {
         let p = &self.player;
         let w = p.weapon;
         let motion = p.blow_motion(w);
-        if p.thrusts() && !p.arms.charged() && motion != Act::Stir || p.points_first() || w.info().balls > 0 || p.arms.casting || w == Weapon::Bow { return None; }
+        if p.thrusts() && !p.arms.charged() && motion != Act::Stir || p.points_first() || w.info().balls > 0 || p.arms.casting || w.uses_shafts() { return None; }
         Some((p.gear.like(w).arm(), motion))
     }
     /// The same point on the fitted weapon that draws its first-person thrust.

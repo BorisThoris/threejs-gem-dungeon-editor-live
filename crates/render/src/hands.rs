@@ -202,9 +202,25 @@ pub(crate) fn staff_head(p: &gem_core::Player) -> Option<Figure> {
     [Figure::HollowShoe, Figure::CrystalSight, Figure::BellFoot, cup, Figure::RuleBrace].get(head as usize).copied()
 }
 
-/// The same grains on the string and in flight.
+/// The same profile on the string, in flight, and after striking a surface.
 pub(crate) fn shaft(f: Figure, tail: V, turn: gem_matter::R, parts: &mut Vec<gem_matter::Part>) {
-    mounted(f, Do::Idle, tail, turn, parts)
+    mounted(f, Do::Idle, tail, turn, parts);
+    slim_arrow(f, parts);
+}
+
+/// Narrow the rendered parts across the shaft. Its tip and nock still match the simulated line.
+pub(crate) fn slim_arrow(f: Figure, parts: &mut [gem_matter::Part]) {
+    if !(Figure::Arrow as usize..=Figure::BalmArrow as usize).contains(&(f as usize)) { return; }
+    let Some(shaft) = parts.first().copied() else { return; };
+    let axis = shaft.turn.2.norm();
+    let slim = |v: V| {
+        let along = axis * v.dot(axis);
+        along + (v - along) * 0.62
+    };
+    for part in parts {
+        part.at = shaft.at + slim(part.at - shaft.at);
+        part.turn = gem_matter::R(slim(part.turn.0), slim(part.turn.1), slim(part.turn.2));
+    }
 }
 fn mounted(f: Figure, act: Do, tail: V, turn: gem_matter::R, parts: &mut Vec<gem_matter::Part>) {
     pose(f, act, 0., parts);
@@ -388,6 +404,7 @@ impl Hands {
         let f = like.arm();
         let planted = weapon == Weapon::Staff && staff_planted;
         let bow = weapon == Weapon::Bow;
+        let crossbow = weapon == Weapon::Crossbow;
         if !bow || away || p.act == Act::Hurt || p.arms.draw > 0. { self.bow_loosed = None; }
         let release = self.bow_loosed.and_then(|(at, draw)| {
             let age = (time - at) / 0.38;
@@ -410,6 +427,12 @@ impl Hands {
             else if p.arms.draw > 0. && !away { self.draw = p.arms.draw; }
             else { self.draw = (self.draw - dt * 5.).max(0.); }
             (Do::Cast, self.draw)
+        } else if crossbow {
+            let since_shot = t - wind;
+            if !away && p.arms.load > 0. { (Do::Open, p.crossbow_load_progress()) }
+            else if !away && p.crossbow_loaded() { (Do::Carry, 0.) }
+            else if (0. ..span(f, Do::Attack).0).contains(&since_shot) { (Do::Attack, since_shot / span(f, Do::Attack).0) }
+            else { (Do::Idle, 0.) }
         } else if p.act == Act::Parry && weapon == p.weapon {
             (Do::Carry, p.parry_raise_at(act_t))
         } else if guard > 0. { (Do::Carry, guard) }
@@ -447,7 +470,7 @@ impl Hands {
         let plant = p.kick_windup();
         let kicked = if kicking { smooth(act_t / plant) * (1. - smooth((act_t - plant) / (kick::LASTS - plant))) } else { 0. };
         // The arm goes out of its way to what the blow is meant for, as the rules have it, and comes back; what stops it throws it back.
-        let goes = if gun || t >= whole { 0. } else if t < wind { smooth(t / wind) } else { 1. - smooth(((t - wind) / recover * 7. / 4. - 1.).clamp(0., 1.)) };
+        let goes = if gun || crossbow || t >= whole { 0. } else if t < wind { smooth(t / wind) } else { 1. - smooth(((t - wind) / recover * 7. / 4. - 1.).clamp(0., 1.)) };
         let leaving = smooth((t / (wind * 0.67).max(0.05)).clamp(0., 1.));
         let returning = smooth(((t - wind - recover * 0.65) / (recover * 0.35).max(0.05)).clamp(0., 1.));
         let settled = 1. - leaving * (1. - returning);
@@ -457,12 +480,12 @@ impl Hands {
             else if long_grip { (0.66, 0.12, 0.30) } else { (0.86, 0.12, 0.30) };
         let tilt = draw_tilt + settled * (sway.1 * 0.003 - breath * 0.018) - rest * rest_tilt - 0.11 * jolt;
         let view = cam;
-        let u = if matches!(act, Do::Attack | Do::Open | Do::Stir | Do::Dive | Do::Charge) && !gun {
+        let u = if matches!(act, Do::Attack | Do::Open | Do::Stir | Do::Dive | Do::Charge) && !gun && !crossbow {
             p.swing.rebound(t, wind, recover, 3. / 7.).unwrap_or(u)
         } else { u };
         let low = kicked * 0.10 + rest * rest_low;
         let lit = p.blade_lit_until > time && !gun;
-        let (closer, lift) = if bow { (0.02, 0.07) }
+        let (closer, lift) = if bow || crossbow { (0.02, 0.07) }
             else if matches!(weapon, Weapon::Greatsword | Weapon::Maul) { (0.32, 0.36) }
             else if weapon.needs_both_hands() { (0.32, 0.22) }
             else if crate::weapon_mesh::grip::hold(f).is_some() { (0.24, 0.20) }
@@ -544,6 +567,15 @@ impl Hands {
             let mut parts = std::mem::take(&mut out.spare[0]);
             shaft(arrow, string.unwrap_or(tail), turn, &mut parts);
             out.held_as_on(f, arrow, self.arm(arrow, None, p, 0), &parts, shift, cam, 0., 0., left);
+            out.spare[0] = parts;
+        }
+        if crossbow && present && p.arms.arrows > 0
+            && let Some((tail, turn)) = gem_matter::hands::bolt_in_rail(act, u)
+        {
+            let bolt = Figure::CrossbowBolt;
+            let mut parts = std::mem::take(&mut out.spare[0]);
+            shaft(bolt, tail, turn, &mut parts);
+            out.held_as_on(f, bolt, self.arm(bolt, None, p, 0), &parts, shift, cam, 0., 0., left);
             out.spare[0] = parts;
         }
         if let Some(other) = off {
@@ -660,6 +692,27 @@ impl Hands {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn arrow_profile_is_narrower_without_moving_the_nock_or_tip() {
+        let tail = V(3., -2., 1.);
+        let turn = gem_matter::aim(V(0.7, -0.5, 0.2), V(0., 0., 1.));
+        for f in [Figure::Arrow, Figure::Bodkin, Figure::WaterArrow] {
+            let mut original = Vec::new();
+            mounted(f, Do::Idle, tail, turn, &mut original);
+            let mut narrowed = Vec::new();
+            shaft(f, tail, turn, &mut narrowed);
+            let coordinates = |part: gem_matter::Part, sample| turn.back(part.put(sample) - tail);
+            assert_eq!(narrowed.len(), original.len());
+            for (&before, &after) in original.iter().zip(&narrowed) {
+                for sample in [V::default(), V(0.01, 0.02, 0.03)] {
+                    let V(x, y, z) = coordinates(before, sample);
+                    let actual = coordinates(after, sample);
+                    assert!((actual - V(x * 0.62, y * 0.62, z)).len() < 0.00001);
+                }
+            }
+        }
+    }
+
     /// On a screen of 144 a second no picture of a blow is like the one before, and none leaps.
     #[test]
     fn a_blow_goes_on_between_two_steps() {

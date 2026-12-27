@@ -44,6 +44,44 @@ fn the_bailiff_pays_when_the_chamber_closes() {
     assert_eq!((w.player.charges, w.player.arms.loaded), (2, 1));
 }
 #[test]
+fn crossbow_loads_once_and_only_fires_on_a_new_press() {
+    let mut w = bay(Crossbow);
+    assert!(Crossbow.needs_both_hands());
+    assert!(!w.player.can_parry());
+    w.player.arms.arrows = 2;
+    let press = Input { attack: true, ..Default::default() };
+    tick(&mut w, press);
+    wait(&mut w, 20);
+    assert!(w.player.arms.load > 0.);
+    let mut interrupted = again(&w);
+    tick(&mut interrupted, Input { kick: true, ..Default::default() });
+    wait(&mut interrupted, 120);
+    assert!(!interrupted.player.crossbow_loaded());
+    assert_eq!(interrupted.player.arms.arrows, 2);
+
+    tick(&mut w, press); // A click during the loading stroke is ignored.
+    for _ in 0..100 { tick(&mut w, press); }
+    assert!(w.player.crossbow_loaded());
+    assert_eq!(w.player.arms.arrows, 2);
+    assert_eq!(w.player.charges, 4);
+    assert!(w.shafts().is_empty());
+
+    let mut loaded = again(&w);
+    wait(&mut loaded, 1);
+    tick(&mut loaded, press);
+    for _ in 0..10 {
+        if !loaded.shafts().is_empty() { break; }
+        tick(&mut loaded, press);
+    }
+    assert_eq!(loaded.shafts().len(), 1);
+    assert_eq!(loaded.shafts()[0].figure(), Figure::CrossbowBolt);
+    assert_eq!(loaded.player.arms.arrows, 1);
+    assert_eq!(loaded.player.charges, 4);
+    assert!(!loaded.player.crossbow_loaded());
+    assert_eq!(again(&loaded).shafts()[0].figure(), Figure::CrossbowBolt);
+}
+
+#[test]
 fn let_down_or_release_one_shaft() {
     let mut w = bay(Bow);
     w.player.arms.arrows = 2;

@@ -216,7 +216,11 @@ impl Ui {
                 for i in 0..k.left { let at = r(well.x + 13. + i as f32 * 3., well.y + 4., 1., 5.); pen.rect(at.inset(-1.), INK); pen.rect(at, PALE); }
             }
         }
-        if p.weapon == Weapon::Bow {
+        if p.weapon == Weapon::Crossbow {
+            let line = if p.crossbow_loaded() { format!("{} · ready", p.arms.arrows) } else { format!("{} shafts", p.arms.arrows) };
+            pen.line(r(x + 45., y + 6., 53., 11.), Al::Left, &line, PALE, On::Shade);
+            bar(pen, r(x + 45., y + 17., 50., 4.), p.crossbow_load_progress(), GOLD);
+        } else if p.weapon == Weapon::Bow {
             pen.line(r(x + 45., y + 6., 53., 11.), Al::Left, &format!("{} shafts", p.arms.arrows), PALE, On::Shade);
             bar(pen, r(x + 45., y + 17., 50., 4.), p.arms.draw, GOLD);
         } else if p.weapon == Weapon::Staff {

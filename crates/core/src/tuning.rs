@@ -513,6 +513,14 @@ pub mod tossing {
     /// Seconds held, and the strength of the corresponding deliberate release.
     pub const CHARGES_AT: [f32; 2] = [0.26, 0.72];
     pub const CAST_SPEED: [f32; 3] = [0.73, 1.12, 1.63];
+    /// A star flies lower and faster than the ordinary toss.
+    pub const STAR_SPEED: [f32; 3] = [5.8, 7.3, 8.6];
+    pub const STAR_LIFT: f32 = 0.045;
+    pub const STAR_SPIN: f32 = 18.;
+    pub const STAR_NOISE: f32 = 2.4;
+    pub const STAR_HIT_MIN: f32 = 3.2;
+    pub const STAR_FLIGHT: f32 = 0.58;
+    pub const STAR_HARM: i32 = 2;
 
     /// How far off the feet a hand lays something down, in tiles, and how near them at the least.
     pub const ARM: f32 = 1.25;
@@ -4151,6 +4159,7 @@ pub mod item_use {
     pub const READ: (u8, u8) = (25, 38);
     pub const SET: (u8, u8) = (16, 29);
     pub const LIGHT: (u8, u8) = (20, 32);
+    pub const THROW: (u8, u8) = (15, 26);
     pub const PACE: f32 = 0.65;
 }
 

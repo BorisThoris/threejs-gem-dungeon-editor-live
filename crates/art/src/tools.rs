@@ -6,7 +6,7 @@ use gem_matter::{Act, Figure::{self, *}, V, plan, pose};
 const SIDE: usize = 48;
 const SPACE: usize = SIDE + 2;
 fn tools() -> impl Iterator<Item = Figure> {
-    Figure::ALL.iter().copied().filter(|f| f.is_tool() || matches!(f, WPistol | WBlunderbuss | WBailiff | WSurveyor | WRam | WCaster))
+    Figure::ALL.iter().copied().filter(|f| f.is_tool() || matches!(f, WPistol | WBlunderbuss | WBailiff | WSurveyor | WRam | WCaster | ThrowingStar))
 }
 
 impl Atlas {

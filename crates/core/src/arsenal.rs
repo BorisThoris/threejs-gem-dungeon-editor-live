@@ -34,11 +34,28 @@ pub struct Arms {
 }
 crate::pack::pack!(Arms { steadied, heavy, wedged, draw, loaded, casting, kit, head, arrows, stone, conserve, heard, clamp, shutter, braced, device, bulbs, lining, load, shot, held, pressed, queued, beat, taps, rang, anchor, counter, pull, primed, quick });
 
+impl Weapon {
+    /// Bonus harm and the maximum offset in degrees from directly behind an unaware enemy.
+    pub(crate) fn sneak_profile(self) -> Option<(i32, f32)> {
+        let profile = match self {
+            Knife => (3, 70.0),
+            Sword => (2, 55.0),
+            Spear => (2, 45.0),
+            Bill | Pick => (1, 50.0),
+            Staff => (1, 60.0),
+            Axe | Greatsword | Maul | Flail => (1, 40.0),
+            // Held pieces inherit the profile of their working shape. Ranged weapons get no melee bonus.
+            _ => return None,
+        };
+        Some(profile)
+    }
+}
+
 impl Player {
     /// The motion shared by the blow and the hands that show it.
     pub fn blow_motion(&self, weapon: Weapon) -> gem_matter::Act {
         use gem_matter::Act;
-        if weapon.info().balls > 0 || self.arms.casting { Act::Cast }
+        if weapon.info().balls > 0 || weapon == Crossbow || self.arms.casting { Act::Cast }
         else if self.arms.charged() { Act::Charge }
         else if self.arms.special() { Act::Open }
         else if self.arms.beat == 2 { Act::Stir }
@@ -75,11 +92,21 @@ impl Player {
         else { (w.windup, w.recovery) };
         (start, end * self.gear.recovery(self.weapon))
     }
+    pub fn crossbow_loaded(&self) -> bool {
+        self.weapon == Crossbow && self.arms.draw >= 1. && self.arms.arrows > 0
+    }
+
+    pub fn crossbow_load_progress(&self) -> f32 {
+        if self.weapon != Crossbow { return 0.; }
+        if self.arms.load > 0. { 1. - self.arms.load / CROSSBOW_LOAD } else if self.crossbow_loaded() { 1. } else { 0. }
+    }
+
     pub fn ether_round(&self) -> bool { matches!(self.weapon, Pistol | Blunderbuss) && self.charges == 0 && !self.arms.conserve && self.ether >= ETHER_SHOT }
     /// Whether it goes off if it is asked to now. The sights show it.
     pub fn supplied(&self) -> bool {
         match self.weapon {
             Bailiff => self.arms.loaded > 0,
+            Crossbow => self.crossbow_loaded(),
             Ram => self.arms.stone && self.charges > 0,
             Caster => self.charges > 0 && self.arms.bulb().is_some(),
             _ => self.charges > 0 || self.ether_round()
@@ -136,6 +163,39 @@ impl World {
         p.arms.load = LOAD * p.handling().recovery;
         p.gear.loads_until = self.time + p.arms.load;
     }
+    fn crossbow_hands(&mut self, mut input: Input, pressed: bool) -> Input {
+        input.attack = false;
+        input.heavy = false;
+        let p = &mut self.player;
+        if input.kick || input.next || input.prev || input.bag || input.slot != 0 || input.drop_key {
+            if p.arms.load > 0. {
+                p.arms.load = 0.;
+                p.gear.loads_until = self.time;
+            }
+        } else if p.arms.load > 0. {
+            p.arms.load = (p.arms.load - DT).larger(0.);
+            // The bolt on the rail is part of the pouch count until it leaves the weapon.
+            if p.arms.load == 0. && p.arms.arrows > 0 {
+                p.arms.draw = 1.;
+                let (x, y) = (p.x, p.y);
+                self.emit(Ev::BowDraws, x, y, 1.);
+            }
+        } else if pressed && !input.use_ && self.time >= p.ready_at && matches!(p.act, Act::Idle | Act::Walk | Act::Run) {
+            if p.crossbow_loaded() {
+                input.attack = true;
+            } else if p.arms.arrows > 0 {
+                p.arms.load = CROSSBOW_LOAD;
+                p.gear.loads_until = self.time + CROSSBOW_LOAD;
+                let (x, y) = (p.x, p.y);
+                self.emit(Ev::BowDraws, x, y, 3.);
+            } else {
+                p.ready_at = self.time + CLICK;
+                self.say("No bolts. Cut shafts or recover one.");
+            }
+        }
+        input
+    }
+
     pub(crate) fn hands(&mut self, input: &Input) -> Input {
         let mut i = *input;
         self.shafts_step();
@@ -164,6 +224,9 @@ impl World {
             else { self.work_arms(i.bench); }
         }
         let p = &mut self.player;
+        if p.weapon == Crossbow {
+            return self.crossbow_hands(i, fresh || heavy);
+        }
         if p.arms.load > 0. {
             if i.kick || i.next || i.prev || fresh && p.arms.loaded > 0 { p.arms.load = 0.; p.gear.loads_until = self.time; }
             else {
@@ -252,8 +315,8 @@ impl Player {
             && (0. ..=1.).contains(&a.draw) && (0. ..=LOAD * 2.).contains(&a.load) && a.counter.is_finite()
             && a.clamp.is_none_or(|i| i < things) && a.braced.is_none_or(|i| i < tiles)
             && a.heard.is_none_or(|(x, y)| x.is_finite() && y.is_finite())
-            && a.shot.len() <= SHAFTS && a.shot.iter().all(|q| q.head < 9 && (1..=4).contains(&q.damage)
-                && (0. ..=Bow.info().reach.larger(Caster.info().reach) * 2.).contains(&q.left)
-                && q.at.len().is_finite() && q.v.len() <= SHOT.larger(BOW_SPEED.1) * 2. && q.rune.is_none_or(|r| r.face.is_finite()))
+            && a.shot.len() <= SHAFTS && a.shot.iter().all(|q| q.head <= shafts::BOLT && (1..=4).contains(&q.damage)
+                && (0. ..=Crossbow.info().reach * 2.).contains(&q.left)
+                && q.at.len().is_finite() && q.v.len() <= BOLT_SPEED * 2. && q.rune.is_none_or(|r| r.face.is_finite()))
     }
 }

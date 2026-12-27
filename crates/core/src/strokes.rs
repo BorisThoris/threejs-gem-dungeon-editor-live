@@ -272,7 +272,7 @@ impl World {
                     self.sim.touch = touch;
                     let feels = self.met(m, damage, &cut).force;
                     let first = self.events.len();
-                    self.wound(m, damage, a, force - step, cut);
+                    self.wound_melee(m, damage, a, force - step, cut);
                     let stopped = self.events[first..].iter().any(|e| e.kind == Ev::Blocked);
                     let armour_back = self.sim.touch.take().map_or(0., |t| t.stopped);
                     if self.player.act == Act::Attack {

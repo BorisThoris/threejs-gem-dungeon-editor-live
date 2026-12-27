@@ -173,7 +173,9 @@ pub(super) fn steel(m: &mut Model, f: Figure, act: Act, t: f32) {
 
 /// On the floor with nothing of the wearer left on it.
 pub fn loose(m: &mut Model, f: Figure) {
-    if matches!(f, WBailiff | WSurveyor | WRam | WCaster) {
+    if f == WCrossbow {
+        m.within(v(-0.15, 0., 0.10), aim(v(1., 0., 0.04), v(0., 0., -1.)), |m| super::crossbow::stock(m, 0.));
+    } else if matches!(f, WBailiff | WSurveyor | WRam | WCaster) {
         m.within(v(-0.20, 0., 0.36), aim(v(1., 0., 0.35), v(0., 0., -1.)), |m| gun_body(m, f));
     } else if f == WStaff {
         m.within(v(0., 0., STAFF_GRIP), R::ID, staff);
@@ -187,6 +189,7 @@ pub fn loose(m: &mut Model, f: Figure) {
 pub(crate) fn in_hand(m: &mut Model, f: Figure, act: Act, u: f32) {
     match f {
         WBailiff | WSurveyor | WRam | WCaster => gun_body(m, f),
+        WCrossbow => super::crossbow::stock(m, if act == Act::Carry { 1. } else { 0. }),
         WStaff => staff(m),
         _ => steel(m, f, act, u),
     }

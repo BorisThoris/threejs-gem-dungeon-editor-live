@@ -549,7 +549,13 @@ fn sums_one(w: &World) -> Vec<(&'static str, u64)> {
             for (k, c) in p.gear.bound.coats.iter().enumerate() { if let Some(c) = c { h.i(&[k as i32, c.stuff as i32, c.left as i32]); } }
             // Only once there is any, so that a tape from before there was still holds.
             let irons = &p.gear.irons;
-            if *irons != crate::temper::Irons::default() { h.f(&irons.heat); h.u(&irons.temper.iter().map(|t| t.word() as usize).collect::<Vec<_>>()); h.b(&[irons.held.is_some()]); }
+            if *irons != crate::temper::Irons::default() {
+                let at = Weapon::Crossbow as usize;
+                let slots = if irons.heat[at] == 0. && irons.temper[at] == Default::default() { at } else { Weapon::ALL.len() };
+                h.f(&irons.heat[..slots]);
+                h.u(&irons.temper[..slots].iter().map(|t| t.word() as usize).collect::<Vec<_>>());
+                h.b(&[irons.held.is_some()]);
+            }
             for (of, n) in p.craft.store.all() { h.i(&[of as i32, n as i32]); }
             h.n(p.craft.power as u64); h.f(&[p.craft.held]); h.b(&[p.craft.turned]);
             // Only what there is of it, so that a tape from before there were debts still holds.
