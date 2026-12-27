@@ -253,22 +253,25 @@ mod tests {
     use crate::level::{Level, WALL};
 
     #[test]
-    fn a_generated_tear_draws_the_granite_that_stands_behind_it() {
-        let w = gem_core::World::lab_on(gem_core::map::Floor::generate(2, 3, Default::default()));
-        let f = &w.floor;
-        let mut l = Level::default();
-        l.build(f);
-        let mut found = false;
-        for s in l.slabs.iter().filter(|s| s.meta[0] == WALL + 3 && s.meta[3] == crate::level::GROUND) {
-            let at = super::behind(s);
-            if !(49. ..50.).contains(&at[0]) || !(18. ..19.).contains(&at[1]) { continue; }
-            let air = [at[0], at[1] - super::GRAIN, at[2]];
-            assert!(f.stands_at(air).is_none());
-            assert_eq!(f.stands_at(at).unwrap().0.of, super::Stuff::Granite);
-            assert_eq!(s.ends, super::rock_color(super::Stuff::Granite));
-            found = true;
+    fn generated_tears_draw_each_bed_that_stands_behind_them() {
+        use super::Stuff::{self, Coal, Granite, Slate};
+        for (seed, depth, x, y, expect) in [(2, 3, 49., 18., &[Granite][..]), (7, 2, 84., 97., &[Slate, Coal][..])] {
+            let w = gem_core::World::lab_on(gem_core::map::Floor::generate(seed, depth, Default::default()));
+            let f = &w.floor;
+            let mut l = Level::default();
+            l.build(f);
+            let mut found = [false; Stuff::ALL.len()];
+            for s in l.slabs.iter().filter(|s| s.meta[0] == WALL + 3 && s.meta[3] == crate::level::GROUND) {
+                let at = super::behind(s);
+                if !(x..x + 1.).contains(&at[0]) || !(y..y + 1.).contains(&at[1]) { continue; }
+                let air = [at[0], at[1] - super::GRAIN, at[2]];
+                assert!(f.stands_at(air).is_none());
+                let of = f.stands_at(at).unwrap().0.of;
+                assert_eq!(s.ends, super::rock_color(of));
+                found[of as usize] = true;
+            }
+            assert!(expect.iter().all(|&of| found[of as usize]), "seed {seed}: the native backing draws through the opening");
         }
-        assert!(found, "the native backing draws through the opening");
     }
 
     #[test]

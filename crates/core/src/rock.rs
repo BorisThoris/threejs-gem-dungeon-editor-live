@@ -185,26 +185,6 @@ impl Floor {
         let [a, b, z] = rock_cells([x, y, h]);
         self.layers.get_or_init(|| Layers::new(self.seed)).ground_of(a + ax, b + ay, z + down).stuff()
     }
-
-    /// What a box of grains lies in, if none of its geological cells differ.
-    pub(crate) fn same_rock(&self, from: [i16; 3], to: [i16; 3]) -> Option<Stuff> {
-        let cell = crate::bond::TILE / CELLS;
-        let first = from.map(|a| i32::from(a).div_euclid(cell));
-        let last = to.map(|a| (i32::from(a) - 1).div_euclid(cell));
-        let at = |p: [i32; 3]| {
-            let [x, y, z] = p.map(|a| (a as f32 + 0.5) / CELLS as f32);
-            self.rock_at(x, y, z)
-        };
-        let of = at(first);
-        for z in first[2]..=last[2] {
-            for y in first[1]..=last[1] {
-                for x in first[0]..=last[0] {
-                    if at([x, y, z]) != of { return None; }
-                }
-            }
-        }
-        Some(of)
-    }
 }
 
 fn rock_cells(p: [f32; 3]) -> [i32; 3] { p.map(|x| (x * CELLS as f32).floor() as i32) }

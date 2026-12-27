@@ -395,7 +395,7 @@ impl Floor {
     /// Blocks left in a cave or exposed by digging take their material from the bed they stand in.
     pub(crate) fn stone_stuff(&self, s: &Stone) -> Stuff {
         let i = (s.y * self.w + s.x) as usize;
-        if self.rock_wall(i) {
+        if self.rock_wall(i) || self.walls.plots[i].backing().is_some() && bond::bank_key(s.key) {
             let [x, y, z] = [0, 1, 2].map(|k| (s.from[k] + s.to[k]) as f32 * (GRAIN / 2.));
             self.rock_at(x, y, z)
         } else { self.faced(i) }
@@ -404,14 +404,16 @@ impl Floor {
     pub(crate) fn cut(&self, s: &Stone, hung: &[(i32, i32)]) -> Option<Piece> {
         let i = (s.y * self.w + s.x) as usize;
         let block = match self.walls.at(s.x, s.y) { Some(w) => Some(w.block(s.key).filter(|b| b.there)?), None => None };
-        let way = &WAYS[self.walls.plots[i].way as usize];
+        let plot = self.walls.plots[i];
+        let way = &WAYS[plot.style() as usize];
+        let native = plot.backing().is_some() && bond::bank_key(s.key);
         // What hangs on a wall was hung where it is even.
         let even = s.tiles().any(|t| hung.contains(&t));
         let part = GRAIN / 4.;
-        let out = [0, 1, 2, 3].map(|d| { let v = stands_out(way, s.own, d); (if even { v.clamp(-1, 0) } else { v }) as f32 * part });
-        let (edge, chips) = (worn(s, way), [0, 1, 2, 3, 4, 5, 6, 7].map(|c| chip(s, way, c)));
+        let out = if native { [0.; 4] } else { [0, 1, 2, 3].map(|d| { let v = stands_out(way, s.own, d); (if even { v.clamp(-1, 0) } else { v }) as f32 * part }) };
+        let (edge, chips) = if native { (0., [0.; 8]) } else { (worn(s, way), [0, 1, 2, 3, 4, 5, 6, 7].map(|c| chip(s, way, c))) };
         let firm = !s.tiles().any(|t| self.walls.may.get((t.1 * self.w + t.0) as usize).is_some_and(|g| g.is_some()));
-        let kind = if self.rock_wall(i) { Kind::Rock } else { Kind::Laid };
+        let kind = if native || self.rock_wall(i) { Kind::Rock } else { Kind::Laid };
         Some(Piece { id: Id::new(s.x, s.y, 0, s.key as u32), kind, of: block.map_or_else(|| self.stone_stuff(s), |b| b.of), from: s.from.map(|v| v as f32 * GRAIN), to: s.to.map(|v| v as f32 * GRAIN), out, edge, chips, turn: 0., rise: 0., sound: block.map_or(1., |b| b.sound()), firm, slope: None })
     }
     /// What is off a wall on one of its four `SIDES`, for a tile of it, in cubic tiles, and of what: worn edges, corners and whole
@@ -420,7 +422,7 @@ impl Floor {
         use crate::tuning::drifts::{PLANK, SIFTS};
         if self.built_in(x, y).is_none() { return None; }
         let i = (y * self.w + x) as usize;
-        let (own, joint) = (yard.reach(x, y), WAYS[self.walls.plots[i].way as usize].joint as f32 * GRAIN);
+        let (own, joint) = (yard.reach(x, y), WAYS[self.walls.plots[i].style() as usize].joint as f32 * GRAIN);
         let edges = [x * TILE, y * TILE];
         // Old weathering is told of for the face as a whole.
         let faced = self.faced(i);
@@ -440,7 +442,7 @@ impl Floor {
             };
             if is == Stuff::Wood { (of, much) = (Some(Stuff::Earth), much + (wide + high) * joint * SIFTS * PLANK); continue; }
             of = of.or(crate::crumbs::crumbles(is));
-            let (way, edge) = { let w = &WAYS[self.walls.plots[home].way as usize]; (w, worn(s, w)) };
+            let (way, edge) = { let w = &WAYS[self.walls.plots[home].style() as usize]; (w, worn(s, w)) };
             // An edge worn round is a square less a quarter of a circle, and a corner that is off a pyramid.
             much += (1. - std::f32::consts::FRAC_PI_4) * edge * edge * 2. * (wide + high);
             let here = |c: usize| if c >> (1 - k) & 1 == 1 { s.to[1 - k] == to } else { s.from[1 - k] == from };
@@ -452,7 +454,7 @@ impl Floor {
     pub(crate) fn hung(&self) -> Vec<(i32, i32)> { self.things.iter().filter(|t| is_hung(t.kind)).map(|t| { let o = t.out(); ((t.x - o.0 * 0.5).floor() as i32, (t.y - o.1 * 0.5).floor() as i32) }).collect() }
     /// What a stone is joined to, and where it can be seen.
     fn joined(&self, meets: &[Meet], s: &Stone, to: &mut Vec<Joint>) {
-        let (id, own) = (Id::new(s.x, s.y, 0, s.key as u32), WAYS[self.walls.plots[(s.y * self.w + s.x) as usize].way as usize].joint);
+        let (id, own) = (Id::new(s.x, s.y, 0, s.key as u32), WAYS[self.walls.plots[(s.y * self.w + s.x) as usize].style() as usize].joint);
         let told = |a: (i32, i32, u16), side: usize, b: Option<(i32, i32, u16)>| self.walls.at(a.0, a.1)?.block(a.2)?.open(side, b.map(|b| ((b.0 - a.0) as i8, (b.1 - a.1) as i8, b.2)));
         let mut paver = None;
         for &Meet { side, to: next, from, upto } in meets {
@@ -462,7 +464,7 @@ impl Floor {
             let open = told(me, d, next).or_else(|| told(next?, back(d), Some(me)));
             if let Some(o) = next && self.walls.at(o.0, o.1).is_none_or(|w| w.block(o.2).is_some_and(|b| b.there)) {
                 // As wide as whoever of the two worked the rougher made it.
-                let wide = own.larger(WAYS[self.walls.plots[(o.1 * self.w + o.0) as usize].way as usize].joint) as f32 * GRAIN;
+                let wide = own.larger(WAYS[self.walls.plots[(o.1 * self.w + o.0) as usize].style() as usize].joint) as f32 * GRAIN;
                 to.push(Joint { of: id, side, to: Some(Id::new(o.0, o.1, 0, o.2 as u32)), from, upto, wide, open: open.map_or(0., |o| o.0), kept: open.is_some(), dead: open.is_some_and(|o| o.1) });
                 continue;
             }

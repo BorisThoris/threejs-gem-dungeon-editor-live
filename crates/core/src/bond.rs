@@ -39,6 +39,14 @@ crate::pack::pack_enum!(Is { Rock, Room, Wall, Under });
 crate::pack::pack!(Plot { is, way, lo, hi });
 
 impl Plot {
+    /// The low half of `way` is the bond. The high half names the roomward face of a bank, if there is one.
+    pub(crate) fn style(self) -> u8 { self.way & 15 }
+    pub(crate) fn backing(self) -> Option<usize> { ((self.way >> 4) as usize).checked_sub(1) }
+    pub(crate) fn backs(&mut self, side: usize) { self.way = self.style() | ((side as u8 + 1) << 4); }
+    pub(crate) fn sane(self) -> bool {
+        (self.style() as usize) < WAYS.len() && self.backing().is_none_or(|d| d < SIDES.len() && self.is == Is::Wall)
+    }
+
     pub(crate) fn land_wall(ground: f32, top: f32, material: Biome) -> Self {
         let grains = |h: f32| (h * TILE as f32).round() as i16;
         Self { is: Is::Wall, way: way(crate::tread::faced(material), false, material), lo: grains(ground), hi: grains(top) }
@@ -185,7 +193,7 @@ impl Mason<'_> {
     /// How courses run there, as far as that is the same for all of them.
     fn lies(&self, qx: i32, qy: i32) -> Lies {
         let (x, y) = (qx >> 1, qy >> 1);
-        if self.plot(x, y).way != self.n || !matches!(self.plot(x, y).is, Is::Wall | Is::Under) { return Lies::Not; }
+        if self.plot(x, y).style() != self.n || !matches!(self.plot(x, y).is, Is::Wall | Is::Under) { return Lies::Not; }
         if [(0, 0), (1, 0), (-1, 0), (0, 1), (0, -1)].iter().any(|d| self.plot(x + d.0, y + d.1).is == Is::Under) { return Lies::Asks; }
         match [false, true].map(|odd| self.runs(qx, qy, &Bed { lift: 0, nth: 0, of: 1, from: 0, tall: 1, odd })) { [Some(a), Some(b)] if a == b => Lies::Along(a as u8), _ => Lies::Turns }
     }
@@ -196,7 +204,7 @@ impl Mason<'_> {
             match self.known.get((qy * self.wide * 2 + qx) as usize) { None | Some(Lies::Not) => return None, Some(Lies::Along(a)) => return Some(*a as usize), Some(Lies::Turns) => return Some(b.odd as usize), Some(Lies::Asks) => {} }
         }
         let (x, y) = (qx >> 1, qy >> 1);
-        if self.plot(x, y).way != self.n || self.is(x, y, b) != Is::Wall { return None; }
+        if self.plot(x, y).style() != self.n || self.is(x, y, b) != Is::Wall { return None; }
         let room = |d: (i32, i32)| self.is(x + d.0, y + d.1, b) == Is::Room;
         let (dx, dy) = ((qx & 1) * 2 - 1, (qy & 1) * 2 - 1);
         let (mut ew, mut ns) = (room((dx, 0)), room((0, dy)));
@@ -363,7 +371,7 @@ fn rows(m: &Mason, x: i32, y: i32, mut to: impl FnMut(usize, Line, i32, i32)) {
     let p = m.plot(x, y);
     let (lo, hi) = (p.lo as i32, p.hi as i32);
     // What lies over the edge into it from a higher or a lower neighbour is there too.
-    let (lo, hi) = SIDES.iter().flat_map(|s| [1, 2, 3].map(|k| m.plot(x + k * s.0, y + k * s.1))).filter(|q| matches!(q.is, Is::Wall | Is::Under) && q.way == p.way).fold((lo, hi), |a, q| (if p.is == Is::Under { a.0 } else { a.0.smaller(q.lo as i32) }, a.1.larger(q.hi as i32)));
+    let (lo, hi) = SIDES.iter().flat_map(|s| [1, 2, 3].map(|k| m.plot(x + k * s.0, y + k * s.1))).filter(|q| matches!(q.is, Is::Wall | Is::Under) && q.style() == p.style()).fold((lo, hi), |a, q| (if p.is == Is::Under { a.0 } else { a.0.smaller(q.lo as i32) }, a.1.larger(q.hi as i32)));
     for (c, b) in m.beds.iter().enumerate() {
         if b.from >= hi || b.from + b.tall <= lo { continue; }
         for a in 0..2 { for r in 0..2 {
@@ -398,6 +406,41 @@ fn coping(f: &Floor, x: i32, y: i32, out: &mut Vec<Stone>) {
 }
 
 fn in_order(out: &mut Vec<Stone>) { out.sort_by_key(|s| (s.key, s.y, s.x)); out.dedup(); }
+/// Keys above the dungeon's laid courses and below coping. Only bank plots use these keys for rock.
+const BANK_KEY: u16 = 0x8000;
+pub(crate) fn bank_key(key: u16) -> bool { (BANK_KEY..CAP_KEY).contains(&key) }
+
+/// Keep long stones that cross into the next tile and replace the rear of the local course with native rock.
+fn bank(x: i32, y: i32, p: Plot, stones: &mut Vec<Stone>) {
+    let Some(side) = p.backing() else { return };
+    in_order(stones);
+    let (axis, on) = axis(side);
+    let low = [x * TILE, y * TILE];
+    let edge = low[axis] + DEEP;
+    let cell = TILE / crate::tuning::lie::CELLS;
+    let first = stones.len();
+    let mut next = BANK_KEY;
+    for i in 0..first {
+        let s = stones[i];
+        if (s.x, s.y) != (x, y) || (0..2).any(|k| s.from[k] < low[k] || s.to[k] > low[k] + TILE) { continue; }
+        let (mut from, mut to) = (s.from, s.to);
+        if on { to[axis] = to[axis].smaller(edge); } else { from[axis] = from[axis].larger(edge); }
+        if from[axis] >= to[axis] { continue; }
+        debug_assert!(s.key < BANK_KEY);
+        if on { stones[i].from[axis] = to[axis]; } else { stones[i].to[axis] = from[axis]; }
+        let first = from.map(|a| a.div_euclid(cell));
+        let last = to.map(|a| (a - 1).div_euclid(cell));
+        for z in first[2]..=last[2] { for y in first[1]..=last[1] { for x in first[0]..=last[0] {
+            let at = [x, y, z];
+            let from = [0, 1, 2].map(|k| from[k].larger(at[k] * cell));
+            let to = [0, 1, 2].map(|k| to[k].smaller((at[k] + 1) * cell));
+            stones.push(Stone { key: next, from, to, ..s });
+            next += 1;
+        } } }
+    }
+    stones.retain(|s| s.from[axis] < s.to[axis]);
+    debug_assert!(next < CAP_KEY);
+}
 /// Every stone that reaches into a tile, the lowest first, whosever it is.
 pub fn stones(f: &Floor, x: i32, y: i32) -> Vec<Stone> {
     let plots = &f.walls.plots;
@@ -405,8 +448,9 @@ pub fn stones(f: &Floor, x: i32, y: i32) -> Vec<Stone> {
     if plots.len() != f.tiles.len() || x < 0 || y < 0 || x >= f.w || y >= f.h { return out; }
     let p = plots[(y * f.w + x) as usize];
     if !matches!(p.is, Is::Wall | Is::Under) { return out; }
-    let m = mason(f, p.way);
+    let m = mason(f, p.style());
     rows(&m, x, y, |c, l, from, to| m.course(l, c, from, to, &mut out));
+    bank(x, y, p, &mut out);
     coping(f, x, y, &mut out);
     in_order(&mut out);
     out
@@ -419,11 +463,11 @@ async fn whole(f: &Floor) -> Found<(i32, i32), Vec<Stone>> {
     if plots.len() != f.tiles.len() { return Found::new(); }
     let mut laid = vec![vec![]; plots.len()];
     for way in 0..WAYS.len() as u8 {
-        if !plots.iter().any(|p| p.way == way && matches!(p.is, Is::Wall | Is::Under)) { continue; }
+        if !plots.iter().any(|p| p.style() == way && matches!(p.is, Is::Wall | Is::Under)) { continue; }
         let m = mason(f, way).knows();
         // By course and row, where it goes in one tile after the other.
         let mut all = std::collections::BTreeMap::<(usize, usize, i32), (Line, Vec<(i32, i32)>)>::new();
-        for (i, _) in plots.iter().enumerate().filter(|(_, p)| p.way == way && matches!(p.is, Is::Wall | Is::Under)) {
+        for (i, _) in plots.iter().enumerate().filter(|(_, p)| p.style() == way && matches!(p.is, Is::Wall | Is::Under)) {
             let (x, y) = (i as i32 % f.w, i as i32 / f.w);
             rows(&m, x, y, |c, l, from, to| all.entry((c, l.a, l.row)).or_insert((l, vec![])).1.push((from, to)));
         }
@@ -449,7 +493,12 @@ async fn whole(f: &Floor) -> Found<(i32, i32), Vec<Stone>> {
             coping(f, i as i32 % f.w, i as i32 / f.w, &mut laid[i]);
         }
     }
-    laid.into_iter().enumerate().filter(|l| !l.1.is_empty()).map(|(i, mut own)| { in_order(&mut own); ((i as i32 % f.w, i as i32 / f.w), own) }).collect()
+    laid.into_iter().enumerate().filter(|l| !l.1.is_empty()).map(|(i, mut own)| {
+        let (x, y) = (i as i32 % f.w, i as i32 / f.w);
+        bank(x, y, plots[i], &mut own);
+        in_order(&mut own);
+        ((x, y), own)
+    }).collect()
 }
 
 /// Which way a side looks: 0 along east and west, 1 along south and north, 2 up and down; and whether to more, or to less.

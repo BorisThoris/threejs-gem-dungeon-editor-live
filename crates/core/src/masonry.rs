@@ -265,7 +265,7 @@ impl Walls {
     pub fn sane(&self, w: i32, h: i32) -> bool {
         let n = (w * h) as usize;
         let on = |x: i32, y: i32| x > 0 && y > 0 && x < w - 1 && y < h - 1;
-        self.may.len() == n && (self.plots.is_empty() || self.plots.len() == n) && self.plots.iter().all(|p| (p.way as usize) < crate::tuning::bond::WAYS.len()) && self.may.iter().flatten().all(|g| g.is_finite())
+        self.may.len() == n && (self.plots.is_empty() || self.plots.len() == n) && self.plots.iter().all(|p| p.sane()) && self.may.iter().flatten().all(|g| g.is_finite())
             && (self.of.is_empty() && self.nth.is_empty() || self.nth.len() == n && self.wide == w)
             && self.nth.iter().filter(|k| **k > 0).count() == self.of.len()
             && self.of.iter().enumerate().all(|(k, o)| on(o.x, o.y) && self.nth[(o.y * w + o.x) as usize] as usize == k + 1 && o.sane())
@@ -401,7 +401,8 @@ impl Walls {
         let (n, k) = self.whose(b)?;
         let w = &self.of[n];
         let of = w.blocks[k].of;
-        (of != w.of).then_some(of)
+        let native = bond::bank_key(b.key) && self.plots.get((w.y * self.wide + w.x) as usize).is_some_and(|p| p.backing().is_some());
+        (native || of != w.of).then_some(of)
     }
     /// All that is left standing in a tile, or reaches into it.
     pub fn left<'a>(&'a self, w: &'a Wall) -> impl Iterator<Item = &'a Into> { w.into.iter().filter(|b| self.stands(b)) }
@@ -915,6 +916,7 @@ impl World {
         use crate::tuning::form::{TORN, TORN_DEEP, TORN_LESS};
         if self.floor.is_land() || self.floor.plan.tiles.is_empty() { return; }
         let hung = self.floor.hung();
+        let mut cuts = Vec::new();
         for tear in crate::form::torn(&self.floor) {
             let f = &self.floor;
             let (dx, dy) = SIDES[tear.side];
@@ -927,8 +929,6 @@ impl World {
                 || f.lining_at(room).is_some() || f.lining_at(tile).is_some()
                 || f.walls.plots.get(tile).is_none_or(|p| p.is != Is::Wall) { continue; }
             let (axis, on) = axis(tear.side);
-            let along = 1 - axis;
-            let corner = [x * TILE, y * TILE];
             let less = if tear.middle { 0. } else { TORN_LESS };
             let low = ((f.ground[room] + TORN[0] + less * 0.5) / GRAIN).ceil() as i32;
             let high = ((f.ground[room] + TORN[1] - less).smaller(f.ceil[room] - 0.2) / GRAIN).floor() as i32;
@@ -938,21 +938,20 @@ impl World {
                 && f.inside(x - dx, y - dy) && f.walls.plots[((y - dy) * f.w + x - dx) as usize].is == Is::Rock;
             let shallow = (TORN_DEEP / GRAIN).round() as i32;
             if high - low <= shallow { continue; }
+            let depth = if backed && high - low > DEEP && self.floor.walls.against(x, y).is_empty() {
+                self.floor.walls.plots[tile].backs(tear.side);
+                DEEP
+            } else { shallow };
+            cuts.push((tear, (x, y), (axis, on), (low, high), depth));
+        }
+        // All banks must be known before any piece beside them gets its contacts.
+        if cuts.iter().any(|c| c.4 == DEEP) { self.floor.walls.laid.clear(); }
+        for (tear, (x, y), (axis, on), (low, high), depth) in cuts {
+            let (dx, dy) = SIDES[tear.side];
+            let along = 1 - axis;
+            let corner = [x * TILE, y * TILE];
             let n = self.wall_laid(x, y);
             let parts = self.wall_into(n);
-            let depth = if backed && high - low > DEEP {
-                let edge = corner[axis] + DEEP;
-                let bed: Vec<_> = self.floor.walls.of[n].blocks.iter().enumerate().filter(|(_, b)| {
-                    if on { b.to[axis] as i32 == edge } else { b.from[axis] as i32 == edge }
-                }).filter(|(_, b)| b.from[along] as i32 >= corner[along] && b.to[along] as i32 <= corner[along] + TILE)
-                    .filter(|(_, b)| i32::from(b.from[2]) < high - DEEP / 2 && i32::from(b.to[2]) > low + DEEP / 2)
-                    .filter_map(|(k, b)| self.floor.same_rock(b.from, b.to)
-                        .filter(|&of| of != Stuff::Gem && crate::crumbs::settles_as(of).is_some())
-                        .map(|of| (k, of))).collect();
-                let deep = if bed.is_empty() { shallow } else { DEEP };
-                for (k, of) in bed { self.floor.walls.of[n].blocks[k].of = of; }
-                deep
-            } else { shallow };
             let mut gone = Vec::new();
             let mut loose = [0; Stuff::ALL.len()];
             let mut per_stone = std::collections::BTreeMap::<_, (u32, u8)>::new();
@@ -2027,6 +2026,41 @@ fn rock_behind_a_generated_tear_can_be_picked_out() {
         before.stands_at(g.map(|v| (v as f32 + 0.5) * GRAIN)).is_some_and(|(p, _)| p.of == Stuff::Granite)
     });
     assert!(freshly_cut, "a live pick swing at {at:?} from ({}, {}, {}) with pitch {} removes some of the granite behind the opening", w.player.x, w.player.y, w.player.z, aim.pitch);
+}
+
+#[test]
+fn two_beds_of_a_generated_backing_keep_their_own_grains() {
+    let (x, y, side) = (84, 97, 3);
+    let w = World::lab_on(Floor::generate(7, 2, Default::default()));
+    let floor = &w.floor;
+    let tile = (y * floor.w + x) as usize;
+    let whole = Yard::whole(floor).reach(x, y).to_vec();
+    assert_eq!(whole, bond::stones(floor, x, y), "both wall layouts expose the same geology");
+    let mut laid = floor.clone();
+    laid.walls.plots[tile].way = laid.walls.plots[tile].style();
+    let volume = |stones: &[bond::Stone]| stones.iter().map(|s| s.volume()).sum::<i32>();
+    assert_eq!(volume(&whole), volume(&bond::stones(&laid, x, y)), "the strata replace the old volume exactly");
+
+    let mut w = World::resume(&w.save_exact()).unwrap();
+    let mut cuts = Vec::new();
+    for of in [Stuff::Slate, Stuff::Coal] {
+        let (at, chip) = w.floor.walls.removed_at(x, y).iter().filter(|g| g[1] == y * TILE).find_map(|g| {
+            let at = [(g[0] as f32 + 0.5) * GRAIN, y as f32 + 0.5 + GRAIN / 2., (g[2] as f32 + 0.5) * GRAIN];
+            let along = (g[0].rem_euclid(TILE) as f32 + 0.5) * GRAIN;
+            let seen = w.floor.cut_backing_stuff(x, y, side, along, at[2]);
+            let stands = w.floor.stands_at(at).is_some_and(|(p, _)| p.kind == crate::pieces::Kind::Rock && p.of == of);
+            (seen == Some(of) && stands).then_some((at, Chip { side: side as u8, h: at[2], along, r: GRAIN / 2. }))
+        }).unwrap_or_else(|| panic!("The generated tear must expose {of:?}"));
+        assert_eq!(w.floor.rock_at(at[0], at[1], at[2]), of);
+        let radius = GRAIN / 4.;
+        let in_box = w.floor.stands_in(at.map(|v| v - radius), at.map(|v| v + radius), false);
+        assert!(in_box.pieces.iter().any(|p| p.holds(at) && p.of == of));
+        assert_eq!(w.wall_grains(x, y, chip)[of as usize], 1, "one grain of {of:?} comes out");
+        assert!(w.floor.stands_at(at).is_none());
+        cuts.push(at);
+    }
+    let back = World::resume(&w.save_exact()).unwrap();
+    assert!(cuts.into_iter().all(|at| back.floor.stands_at(at).is_none()));
 }
 
 #[test]
