@@ -1153,7 +1153,7 @@ fn village_work_fits_and_opens_from_pause_with_each_input() {
     use gem_core::home::Home;
     let (atlas, _) = stage::atlas();
     let mut scene = scene("pause");
-    scene.world = Some(World::above(7, Delver::ALL[0]));
+    scene.world = Some(World::above_as(7, Delver::ALL[0], 7, Home { road: true, ..Default::default() }, Default::default()));
     let mut settings = scene.settings.clone();
 
     for (w, h) in SIZES.into_iter().chain([(360., 270.)]) {
@@ -1196,6 +1196,7 @@ fn village_work_fits_and_opens_from_pause_with_each_input() {
                 let words = ui.log.lines.iter().map(|l| l.2.as_str()).collect::<Vec<_>>().join(" ");
                 assert!(shown("Quiet Watch coat") && shown("Cellar hoist"));
                 assert!(shown(&format!("{} iron at Orra", tuning::gear::WATCH_IRON)));
+                assert!(words.contains("Timber saw at the lean-to for 82 wood and 13 iron."), "{device:?} {w}x{h}: {words}");
                 assert!(words.contains(&status) && words.contains("survive death"), "{device:?} {w}x{h}: {words}");
             }
             if device == Device::Touch {

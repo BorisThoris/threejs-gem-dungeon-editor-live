@@ -40,7 +40,11 @@ impl Ui {
         let Some(w) = ctx.world else { return };
         let store = &w.player.craft.store;
         let stock = format!("Carrying {} iron, {} wood", store.of(Stuff::Iron), store.of(Stuff::Wood));
-        let where_iron = "Brace the cart near the cellar road with one plank. Strip its iron.\nFind the herb bed at the kitchen garden’s north trellis.";
+        let mut where_iron = String::from("Brace the cellar-road cart with one plank for iron.\nFind the herb bed at the kitchen garden’s north trellis.");
+        if let Some(saw) = w.timber_saw_note() {
+            where_iron.push('\n');
+            where_iron.push_str(&saw);
+        }
         let coat = Work {
             title: "Quiet Watch coat",
             price: if w.player.gear.armour_name().is_some() { "Wearing the fitted coat".into() } else { format!("{WATCH_IRON} iron at Orra") },
@@ -65,11 +69,11 @@ impl Ui {
         let (coat_h, hoist_h) = (coat.height(pen, card - 18.), hoist.height(pen, card - 18.));
         let cards = if across { coat_h.max(hoist_h) } else { coat_h + hoist_h + 8. };
         let button_h = self.thumb(ctx, 19.);
-        let height = 45. + 14. + pen.height(where_iron, inner) + 7. + cards + 8. + button_h;
+        let height = 45. + 14. + pen.height(&where_iron, inner) + 7. + cards + 8. + button_h;
         self.scrim(ctx, pen, 0.62);
         let mut room = self.window(ctx, pen, width, height, "Village work");
         pen.line(room.top(14.), Al::Left, &stock, GOLD, On::Shade);
-        para(pen, &mut room, where_iron, TEXT);
+        para(pen, &mut room, &where_iron, TEXT);
         room.top(7.);
         if across {
             let at = room.top(cards).left(card);

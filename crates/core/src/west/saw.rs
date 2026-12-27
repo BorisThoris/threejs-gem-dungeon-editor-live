@@ -23,6 +23,16 @@ pub(super) fn saw_cost() -> [u16; 2] {
 }
 
 impl World {
+    /// What is available beside the lean-to, for the village work page.
+    pub fn timber_saw_note(&self) -> Option<String> {
+        if !self.saw_work_allowed() { return None; }
+        let log = self.floor.things.iter().find(|t| is_windfall(t))?;
+        if log.gone { return Some("The windfall by the lean-to is gone.".into()); }
+        if self.saw_placed(log.id) { return Some("The timber saw is ready at the lean-to.".into()); }
+        let [wood, iron] = saw_cost();
+        Some(format!("Timber saw at the lean-to for {wood} wood and {iron} iron."))
+    }
+
     fn saw_work_allowed(&self) -> bool {
         self.home.road && self.ways.above && self.floor.is_country() && self.seats() == 1
     }

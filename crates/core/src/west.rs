@@ -319,6 +319,7 @@ mod tests {
         let [wood, iron] = saw::saw_cost();
         assert!((8..=bridge_wood()).contains(&wood) && (4..=22).contains(&iron), "saw costs {wood} wood and {iron} iron");
         assert_eq!((wood + iron) as usize, plan(Figure::TimberSaw).slots.len());
+        assert!(w.timber_saw_note().unwrap().ends_with(&format!("{wood} wood and {iron} iron.")));
         let t = w.floor.things.iter().find(|t| is_windfall(t)).unwrap();
         let (log, windfall) = (t.id, (t.x, t.y));
         let meadow = crate::garden::MEADOW;
@@ -334,6 +335,7 @@ mod tests {
         let t = w.floor.things.iter().find(|t| is_saw(t)).expect("the windfall has a paid saw");
         let (saw, table) = (t.id, (t.x, t.y));
         assert_eq!((bench_figure(t), stock(&w), w.player.craft.store.of(Stuff::Iron)), (Figure::TimberSaw, 0, 0));
+        assert_eq!(w.timber_saw_note().as_deref(), Some("The timber saw is ready at the lean-to."));
         w.lab_wear(log, 0.75);
         let left = w.prop(log).unwrap().body.left as usize;
         assert!(left < plan(Figure::Log).slots.len() && left >= bridge_wood() as usize);
@@ -371,6 +373,7 @@ mod tests {
         let saved = World::resume(&w.save_exact()).unwrap();
         assert!(saved.floor.things[log].gone && is_saw(&saved.floor.things[saw]));
         assert!(!saved.saw_line(&saved.floor.things[saw]).1);
+        assert_eq!(saved.timber_saw_note().as_deref(), Some("The windfall by the lean-to is gone."));
         saved.audit().unwrap();
         println!("seed 7: {wood} wood and {iron} iron for the saw, {left} grains in the damaged windfall, {before} wood carried to the bridge");
     }
