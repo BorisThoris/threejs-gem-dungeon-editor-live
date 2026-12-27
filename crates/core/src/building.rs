@@ -285,7 +285,7 @@ impl World {
         n
     }
 
-    fn wall_chips(&mut self, (of, rgb): (Stuff, [u8; 3]), n: u32, at: (f32, f32, f32), way: f32, speed: f32, keeps: bool) {
+    pub(crate) fn wall_chips(&mut self, (of, rgb): (Stuff, [u8; 3]), n: u32, at: (f32, f32, f32), way: f32, speed: f32, keeps: bool) {
         // Dice of its own, by when and where: nothing else falls out differently for it, nor after a save.
         let mut d = Rng::named(self.seed ^ self.time.to_bits().wrapping_mul(0x9e37_79b1) ^ at.0.to_bits().rotate_left(8) ^ at.1.to_bits().rotate_left(16) ^ at.2.to_bits(), "chips");
         for _ in 0..n {

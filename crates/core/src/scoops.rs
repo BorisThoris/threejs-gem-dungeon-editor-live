@@ -175,7 +175,7 @@ impl World {
         let units = (cut * BORE_COLUMNS as f32 * UNITS / HIGH).floor() as usize;
         let mut wanted = [0; Stuff::ALL.len()];
         for (i, bed) in beds.into_iter().enumerate() {
-            let Some(bed) = bed else { continue };
+            let Some(bed) = bed.filter(|&of| of != Stuff::Gem) else { continue };
             let spoil = spoil_of(bed)?;
             wanted[spoil as usize] += units / BORE_COLUMNS + (i < units % BORE_COLUMNS) as usize;
         }
@@ -232,29 +232,37 @@ impl World {
         let pockets: Vec<_> = self.floor.walls.bore_columns(tile).map(|[u, v, z]| {
             let ratio = BORE_GRID / lie::CELLS;
             let survey = (v / ratio * lie::CELLS + u / ratio) as usize;
-            (survey, z as f32 / BORE_STEPS)
+            (survey, u, v, z as f32 / BORE_STEPS)
         }).collect();
         while top > target {
             let step = rock_step(top);
-            let bottom = pockets.iter().map(|&(_, z)| z).filter(|&z| z < top).fold(step.larger(target), Alike::larger);
+            let bottom = pockets.iter().map(|&(_, _, _, z)| z).filter(|&z| z < top).fold(step.larger(target), Alike::larger);
             let z = step + 0.5 / lie::CELLS as f32;
             let depth = top - bottom;
-            let cut = if spread {
-                let bed = if yard { self.floor.yard_material(x, y, z) } else { self.floor.rock_at(x, y, z) };
-                self.cut_spoil(bed, depth, spare, true)
-            } else {
-                let beds = bore_beds(&self.floor, at, z);
-                let mut missing = [0; BORE_COLUMNS];
-                for &(survey, z) in &pockets {
-                    if z < top { missing[survey] += 1; }
-                }
-                if missing.iter().all(|&n| n == 0) {
-                    if beds.iter().all(|&bed| bed == beds[0]) { self.cut_spoil(beds[0], depth, spare, false) }
-                    else { self.mixed_bore_spoil(beds.map(Some), depth, spare) }
-                } else {
+            let beds = bore_beds(&self.floor, at, z, yard);
+            let seam = beds.contains(&Stuff::Gem);
+            let mut missing = [0; BORE_COLUMNS];
+            let mut gem_area = beds.iter().filter(|&&bed| bed == Stuff::Gem).count() * GRAINS_IN_SURVEY_CELL;
+            for &(survey, u, v, z) in &pockets {
+                if z >= top { continue; }
+                missing[survey] += 1;
+                if beds[survey] == Stuff::Gem { gem_area -= bore_grain_area(u, v); }
+            }
+            let gems = gem_area * grain_height(bottom, top);
+            let cut = self.bore_gem_rim(gems, spare).and_then(|rim| {
+                let dug = if missing.iter().any(|&n| n != 0) {
                     self.pocket_spoil(beds, missing, depth, spare)
-                }
-            };
+                } else if seam {
+                    self.mixed_bore_spoil(beds.map(Some), depth, spare)
+                } else if spread || beds.iter().all(|&bed| bed == beds[0]) {
+                    let of = if spread { bore_bed(&self.floor, x, y, z, yard) } else { beds[0] };
+                    self.cut_spoil(of, depth, spare, spread)
+                } else {
+                    self.mixed_bore_spoil(beds.map(Some), depth, spare)
+                }?;
+                if let Some(rim) = rim { self.bore_gem_chips(gems, rim); }
+                Ok(dug)
+            });
             match cut {
                 Ok(dug) if dug == depth => top = bottom,
                 Ok(dug) => return Ok(top - dug),
@@ -270,7 +278,7 @@ impl World {
         let cells = (BORE_GRID / lie::CELLS).pow(2) as usize;
         let mut wanted = [0.; Stuff::ALL.len()];
         for (bed, removed) in beds.into_iter().zip(missing) {
-            if removed == cells { continue; }
+            if removed == cells || bed == Stuff::Gem { continue; }
             wanted[spoil_of(bed)? as usize] += (cells - removed) as f32 * depth / cells as f32;
         }
         self.deposit_spoil(wanted.map(|amount| (amount * UNITS / HIGH).floor() as usize), spare)?;
@@ -304,8 +312,10 @@ impl World {
         let (x, y) = ((tile % self.floor.w as usize) as f32, (tile / self.floor.w as usize) as f32);
         let bed = self.floor.bed(tile);
         let mut wanted = [0; Stuff::ALL.len()];
+        let mut gems = 0;
         let mut blocked = None;
         let mut changed = Vec::new();
+        let yard = self.floor.yard_backing(tile);
         for &[u, v, target] in targets {
             let (x, y) = (x + (u as f32 + 0.5) / BORE_GRID as f32, y + (v as f32 + 0.5) / BORE_GRID as f32);
             let before = self.floor.bore_bed_in(tile, x, y).unwrap_or(bed);
@@ -313,23 +323,42 @@ impl World {
             let mut top = before;
             while top > target {
                 let step = rock_step(top);
-                let of = self.floor.rock_at(x, y, step + 0.5 / lie::CELLS as f32);
-                let spoil = match spoil_of(of) {
-                    Ok(spoil) => spoil,
-                    Err(why) => { blocked = Some(why); break; }
-                };
+                let of = bore_bed(&self.floor, x, y, step + 0.5 / lie::CELLS as f32, yard);
                 let bottom = step.larger(target);
-                wanted[spoil as usize] += ((top - bottom) * BORE_AREA * UNITS / HIGH).floor() as usize;
+                if of == Stuff::Gem {
+                    gems += bore_grain_area(u, v) * grain_height(bottom, top);
+                } else {
+                    let spoil = match spoil_of(of) {
+                        Ok(spoil) => spoil,
+                        Err(why) => { blocked = Some(why); break; }
+                    };
+                    wanted[spoil as usize] += ((top - bottom) * BORE_AREA * UNITS / HIGH).floor() as usize;
+                }
                 top = bottom;
             }
             if top < before { changed.push([u + BORE_GRID, v, (top * BORE_STEPS).round() as i32]); }
         }
         if changed.is_empty() { return blocked.map_or(Ok(false), Err); }
         let spare = self.spoil_cells(tile);
+        let rim = self.bore_gem_rim(gems, &spare)?;
         self.deposit_spoil(wanted, &spare)?;
         self.bore_pockets_remember(tile, changed);
+        if let Some(rim) = rim { self.bore_gem_chips(gems, rim); }
         self.flow_wake_paving(x as i32, y as i32);
         Ok(true)
+    }
+
+    /// The cut must have a place to put every gem before the seam comes loose.
+    fn bore_gem_rim(&self, n: usize, spare: &[u32]) -> Result<Option<(f32, f32)>, &'static str> {
+        if n == 0 { return Ok(None); }
+        if n > self.splinter_room() as usize { return Err("There is nowhere for the gemstone chips to go."); }
+        spare.iter().map(|&at| self.pools.spot(at)).find(|&(x, y)| !self.shut(x, y, gem_matter::GRAIN))
+            .map(Some).ok_or("There is nowhere for the gemstone chips to go.")
+    }
+
+    fn bore_gem_chips(&mut self, n: usize, (x, y): (f32, f32)) {
+        let of = Stuff::Gem;
+        self.wall_chips((of, crate::flakes::colour(of)), n as u32, (x, y, gem_matter::GRAIN), self.player.face, 0.5, true);
     }
 
     /// Keep a cleared footprint on the upper floor. These depths are already paid for.
@@ -374,11 +403,30 @@ fn spoil_of(bed: Stuff) -> Result<Stuff, &'static str> {
 }
 
 const BORE_COLUMNS: usize = (lie::CELLS * lie::CELLS) as usize;
-fn bore_beds(f: &crate::map::Floor, (x, y): (i32, i32), z: f32) -> [Stuff; BORE_COLUMNS] {
+const GRAIN_SIDE: i32 = crate::paving::TILE;
+const GRAINS_IN_SURVEY_CELL: usize = (GRAIN_SIDE / lie::CELLS).pow(2) as usize;
+const _: () = assert!(GRAIN_SIDE % lie::CELLS == 0 && BORE_GRID % lie::CELLS == 0);
+
+/// A center on a shared edge belongs to the column above or beyond the edge.
+fn bore_grain_area(u: i32, v: i32) -> usize {
+    let edge = |n: i32| (2 * n * GRAIN_SIDE + BORE_GRID - 1).div_euclid(2 * BORE_GRID);
+    ((edge(u + 1) - edge(u)) * (edge(v + 1) - edge(v))) as usize
+}
+
+fn grain_height(low: f32, high: f32) -> usize {
+    let edge = |z: f32| (f64::from(z) * f64::from(GRAIN_SIDE) - 0.5).ceil() as i32;
+    (edge(high) - edge(low)) as usize
+}
+
+fn bore_bed(f: &crate::map::Floor, x: f32, y: f32, z: f32, yard: bool) -> Stuff {
+    if yard { f.yard_material(x, y, z) } else { f.rock_at(x, y, z) }
+}
+
+fn bore_beds(f: &crate::map::Floor, (x, y): (i32, i32), z: f32, yard: bool) -> [Stuff; BORE_COLUMNS] {
     let n = lie::CELLS as usize;
     std::array::from_fn(|i| {
         let at = |tile: i32, cell: usize| tile as f32 + (cell as f32 + 0.5) / n as f32;
-        f.rock_at(at(x, i % n), at(y, i / n), z)
+        bore_bed(f, at(x, i % n), at(y, i / n), z, yard)
     })
 }
 
@@ -388,6 +436,102 @@ fn rock_step(top: f32) -> f32 { ((top * lie::CELLS as f32).ceil() - 1.) / lie::C
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn an_overlapping_bore_recovers_a_native_gem_seam_once() {
+        let mut w = World::lab_on(crate::map::Floor::generate(23, 2, Default::default()));
+        let height = 1. / lie::CELLS as f32;
+        let mut candidates = (64..89).flat_map(|y| (84..109).map(move |x| (x, y)));
+        let (tile, (x, y), top, (u, v)) = candidates.find_map(|(x, y)| {
+            let f = &w.floor;
+            if !f.inside(x, y) { return None; }
+            let i = (y * f.w + x) as usize;
+            if f.door_at[i] >= 0 || f.deck_over(i).is_some()
+                || f.things.iter().any(|t| !t.gone && f.idx(t.x, t.y) == i)
+                || w.spoil_cells(i).iter().filter(|&&c| w.pools.place(c).is_none() && w.heap_room(c) >= height).count() < 8 { return None; }
+            let p = (x, y);
+            (1..=16).rev().find_map(|n| {
+                let top = n as f32 * height;
+                let beds = bore_beds(f, p, top - height / 2., false);
+                if beds.iter().all(|&of| of == Stuff::Gem)
+                    || beds.iter().any(|&of| of != Stuff::Gem && spoil_of(of).is_err()) { return None; }
+                let seam = beds.into_iter().position(|of| of == Stuff::Gem)? as i32;
+                let ratio = BORE_GRID / lie::CELLS;
+                Some((i, p, top, (seam % lie::CELLS * ratio + 1, seam / lie::CELLS * ratio + 1)))
+            })
+        }).expect("a generated exposed bed with a gemstone seam beside ordinary rock");
+        let (x, y) = (x as f32, y as f32);
+        // Start after exposing the native seam beside the generated cave.
+        w.floor.tiles[tile] = Tile::Floor;
+        w.floor.flags[tile] = 0;
+        w.floor.walls.paving_keeps(tile, false, vec![]);
+        w.floor.sink(tile, w.floor.bed(tile) - top);
+        w.floor.ceil[tile] = top + 2.;
+        w.floor.tall = true;
+        w.rebuild();
+        w.mobs.clear();
+        let bottom = top - height;
+        let mid = top - height / 2.;
+        let target = [u, v, (mid * BORE_STEPS) as i32];
+        let corner = (x + u as f32 / BORE_GRID as f32, y + v as f32 / BORE_GRID as f32);
+        let width = 1. / BORE_GRID as f32;
+        let mut full_slice = 0;
+        let mut pocket = 0;
+        for v in 0..GRAIN_SIDE { for u in 0..GRAIN_SIDE {
+            let (a, b) = (x + (u as f32 + 0.5) / GRAIN_SIDE as f32, y + (v as f32 + 0.5) / GRAIN_SIDE as f32);
+            if w.floor.rock_at(a, b, top - height / 2.) != Stuff::Gem { continue; }
+            // Compare against the original grain lattice, independently of the bore's grid.
+            for z in (bottom * GRAIN_SIDE as f32).floor() as i32..(top * GRAIN_SIDE as f32).ceil() as i32 {
+                let z = (z as f32 + 0.5) / GRAIN_SIDE as f32;
+                if !(bottom..top).contains(&z) { continue; }
+                full_slice += 1;
+                if z >= mid && (corner.0..corner.0 + width).contains(&a) && (corner.1..corner.1 + width).contains(&b) { pocket += 1; }
+            }
+        } }
+        assert!(pocket > 0 && full_slice > pocket);
+        let loose = |w: &World| w.grains.iter().filter(|g| g.stuff == Stuff::Gem && g.stays()).count();
+        let initial = loose(&w);
+
+        let mut blocked = w.clone();
+        let dust = crate::ether::Grain::dust(x + 0.5, y + 0.5, 0.1, (0., 0., 0.), Stuff::Stone, [100; 3]);
+        blocked.grains.resize(crate::tuning::ether::GRAINS_MAX / 2, dust);
+        assert!(blocked.bore_pockets_cut(tile, &[target]).is_err());
+        assert_eq!(blocked.floor.bore_bed(corner.0 + width / 2., corner.1 + width / 2.), None);
+        assert!(blocked.bore_rock(tile, bottom).is_err());
+        assert_eq!(blocked.floor.bed(tile), top);
+
+        let point = [corner.0 + width / 2., corner.1 + width / 2., (mid + top) / 2.];
+        assert_eq!(w.floor.stands_at(point).unwrap().0.of, Stuff::Gem);
+        assert_eq!(w.bore_pockets_cut(tile, &[target]), Ok(true));
+        assert!(w.floor.stands_at(point).is_none());
+        assert_eq!(loose(&w), initial + pocket);
+        let mut w = World::resume(&w.save_exact()).expect("the bore and gemstone chips survive an exact save");
+        assert!(w.floor.stands_at(point).is_none());
+        assert_eq!(loose(&w), initial + pocket);
+        assert_eq!(w.bore_pockets_cut(tile, &[target]), Ok(false));
+
+        let mut no_apron = w.clone();
+        for at in no_apron.spoil_cells(tile) { no_apron.pools.put(at, Stuff::Water, 1.); }
+        assert!(no_apron.bore_rock(tile, bottom).is_err());
+        assert_eq!(loose(&no_apron), initial + pocket);
+        assert_eq!(no_apron.floor.bed(tile), top);
+
+        w.bore_rock(tile, bottom).expect("the wide cut removes the remaining seam and the host rock");
+        assert_eq!(w.floor.bed(tile), bottom);
+        assert_eq!(loose(&w), initial + full_slice);
+        assert!(!w.floor.bore_has_pockets(tile));
+        let mut saved = World::resume(&w.save_exact()).expect("the finished bore saves");
+        let held = saved.player.craft.store.of(Stuff::Gem) as usize;
+        assert_eq!(loose(&saved), initial + full_slice);
+        let first = saved.grains.iter().find(|g| g.stuff == Stuff::Gem && g.stays()).unwrap();
+        saved.sets_down(first.x, first.y);
+        for step in 0..180 {
+            saved.step(&crate::Input::default());
+            let in_world = saved.grains.iter().filter(|g| g.stuff == Stuff::Gem).count();
+            assert_eq!(in_world + saved.player.craft.store.of(Stuff::Gem) as usize, held + initial + full_slice, "step {step}");
+        }
+        assert!(saved.player.craft.store.of(Stuff::Gem) as usize > held, "the excavated chips can enter the player's pack");
+    }
 
     #[test]
     fn a_bore_keeps_each_material_in_a_mixed_slice() {
@@ -402,7 +546,7 @@ mod tests {
             (0..32).find_map(|n| {
                 let top = top - n as f32 * height;
                 let mut much = [0; Stuff::ALL.len()];
-                for bed in bore_beds(f, tile, top - height / 2.) { much[spoil_of(bed).ok()? as usize] += 1; }
+                for bed in bore_beds(f, tile, top - height / 2., false) { much[spoil_of(bed).ok()? as usize] += 1; }
                 (much.iter().filter(|&&n| n > 0).count() == 2).then_some((i, top, much))
             })
         }).expect("a generated hard-rock tile spanning two different deposits");
@@ -448,7 +592,7 @@ mod tests {
                 if start > top { return None; }
                 let (a, b) = (crumbles(of(start))?, crumbles(of(edge - half))?);
                 // This case isolates the vertical boundary. The mixed-slice test covers a lateral one.
-                let uniform = |z, spoil| bore_beds(f, (x, y), z).into_iter().all(|bed| crumbles(bed) == Some(spoil));
+                let uniform = |z, spoil| bore_beds(f, (x, y), z, false).into_iter().all(|bed| crumbles(bed) == Some(spoil));
                 (a != b && uniform(start, a) && uniform(edge - half, b)).then_some((i, start, (a, half), (b, half)))
             })
         }).expect("generated rock with a bed boundary");
