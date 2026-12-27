@@ -181,6 +181,9 @@ fn treat(f: Figure, b: &mut Body, work: Work) -> usize {
     worked
 }
 
+/// Close the cloth already fitted in a newly sewn jacket.
+pub(crate) fn close_quilt(f: Figure, b: &mut Body) { treat(f, b, Work::Quilt); }
+
 #[derive(Clone, Copy)]
 pub(crate) struct Job { work: Work, price: Price, sign: bool }
 

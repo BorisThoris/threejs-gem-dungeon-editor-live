@@ -66,6 +66,10 @@ If a panel breaks and both supports are still standing, the Meadow shelter entry
 
 Snuff the west brazier in the courtyard. If Use opens the work menu, choose **Snuff the brazier**. At the meadow shelter, crouch and look steeply down at a dry, empty square just beside the open middle. Use **Set the meadow brazier** to spend 24 wood and bring the old brazier to the shelter. Leave a clear entrance on the other side. Light the brazier to warm the shelter and work at its coals. The brazier keeps its new place in an exact save and when you return from below.
 
+With the middle roof panel intact, dry ground underfoot and the brazier lit, stand in the open middle and face the timber screen. Crouch and Use to weave 24 loose leaf from Shore reeds into 18 cloth. The cloth goes into your pouch and also works for bindings. Stand and Use to sew a **Buttoned Quilted jack** for 88 cloth and 8 loose wood for toggles. Put away your current coat first. The fitted jack slows the chill in cold shallows and goes below with you.
+
+On seed 7, eleven Shore stops supplied 129 loose leaf. Five weaves left enough cloth to fit the jack, with 2 cloth to spare. In a short cold-water check the fitted jack cut chill buildup by about 13%.
+
 Strike high ground in the meadow plot with a pick to lower it by up to one step from its original grade. The cut stops where going lower would spoil a walkable edge. The removed earth falls into nearby heaps. Clear a square before cutting it.
 
 There is a windfall beside the lean-to once the signs are paid for. Follow its prompt to fit a timber saw for 82 loose wood and 13 iron. Use the saw and gather the timber it cuts from the log. On seed 7, a damaged windfall released 692 grains of wood and the delver carried 600 to the ravine. You can also split the windfall with a blade. If the ravine boards have a gap, carry the wood there, face the empty seat and use it to repair the crossing.

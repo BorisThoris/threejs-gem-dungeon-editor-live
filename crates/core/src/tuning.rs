@@ -330,6 +330,8 @@ pub mod gear {
     pub const SIGNED_REWORK: u16 = 2;
     /// Shares of chill, noise and scald the worked parts keep off. A hard face gives up a share of its bite advantage as cushioning.
     pub const QUILT_WARMTH: f32 = 0.40;
+    /// A fastened quilt traps air even when it only covers the chest.
+    pub const QUILT_PAD_WEIGHT: f32 = 16.;
     pub const REED_HUSH: f32 = 0.45;
     pub const KILN_SHADE: f32 = 0.45;
     pub const MIRROR_FACE: f32 = 0.6;
@@ -5274,4 +5276,15 @@ pub mod worksite {
 pub mod brushwood {
     /// Clear ground around the fallen branches, in tiles.
     pub const CLEAR: f32 = 1.2;
+}
+
+pub mod shelter_sewing {
+    /// Gathered leaf grains for one length of shelter cloth.
+    pub const LEAF: u16 = 24;
+    /// Cloth grains in one woven length.
+    pub const CLOTH: u16 = 18;
+    /// Plated places in the first quilt, before counting all the cloth that covers them.
+    pub const QUILT_PLATES: u32 = 60;
+    /// Up or down pitch from the screen's work surface.
+    pub const LOOK_LEVEL: f32 = 0.35;
 }

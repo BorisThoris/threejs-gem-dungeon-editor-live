@@ -8,7 +8,7 @@ use crate::coat_finish::Work;
 use crate::map::{Biome, ThingKind};
 use crate::state::*;
 use crate::tuning::wounds::*;
-use crate::tuning::{DT, USE_REACH, gear::{KILN_SHADE, QUILT_WARMTH}};
+use crate::tuning::{DT, USE_REACH, gear::{KILN_SHADE, QUILT_PAD_WEIGHT, QUILT_WARMTH}};
 use gem_matter::arms::Force;
 use gem_matter::{Stuff, chills};
 
@@ -128,7 +128,11 @@ impl World {
         let worse = if a == Ail::Burn && had > 0. { TENDER } else { 1. };
         let gear = &self.player.gear;
         let through = match a {
-            Ail::Chill => 1. - QUILT_WARMTH * gear.worked(Work::Quilt),
+            Ail::Chill => {
+                let quilt = gear.worked(Work::Quilt);
+                let padding = quilt * QUILT_PAD_WEIGHT;
+                1. - QUILT_WARMTH * padding / (1. - quilt + padding)
+            }
             Ail::Burn => 1. - KILN_SHADE * gear.worked(Work::Kiln),
             _ => 1.,
         };

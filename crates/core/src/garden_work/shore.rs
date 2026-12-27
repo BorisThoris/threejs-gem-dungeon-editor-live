@@ -32,7 +32,7 @@ impl World {
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
     use crate::{Delver, Input, Phase};
     use crate::garden::GATE;
@@ -106,7 +106,7 @@ mod tests {
         }
     }
 
-    fn cut_and_gather(w: &mut World, want: usize, stops: usize) -> usize {
+    pub(crate) fn cut_and_gather(w: &mut World, want: usize, stops: usize) -> usize {
         let dry = w.floor.steps(at(w));
         let mut all = sites(w);
         all.retain(|&i| approach(w, i, &dry).is_some());

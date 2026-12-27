@@ -207,8 +207,8 @@ impl World {
             (p.items, p.gaps, p.slots) = (had.items.clone(), had.gaps, had.slots);
         }
         // A coat fitted in the yard goes with its wearer. The Bearer's original plates were given at the counter.
-        use crate::arsenal::outfit::{QUIET_WATCH, REED, WATCH};
-        if matches!(had.arms.lining, QUIET_WATCH | REED) || had.arms.lining == WATCH && self.village_jobs_here()
+        use crate::arsenal::outfit::{QUILT, QUIET_WATCH, REED, WATCH};
+        if matches!(had.arms.lining, QUIET_WATCH | REED) || matches!(had.arms.lining, QUILT | WATCH) && self.village_jobs_here()
             || self.ways.dives == 0 && had.arms.kit == 25 {
             p.gear.plates = had.gear.plates.clone();
             p.arms.lining = had.arms.lining;

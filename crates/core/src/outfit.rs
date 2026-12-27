@@ -23,6 +23,7 @@ const KITS: [(&str, Weapon, &str); 11] = [
 fn extra_arm(n: u8) -> Option<Weapon> {
     match n { 21 | 29 => Some(Knife), 23 => Some(Bill), _ => None }
 }
+pub(crate) const QUILT: u8 = 1;
 pub(crate) const WATCH: u8 = 2;
 pub(crate) const WATCH_NAME: &str = "Watch coat";
 pub(crate) const REED: u8 = 3;
@@ -48,7 +49,7 @@ impl Player {
         match n {
             20 => { self.craft.start_staff(0); self.craft.spell.first = Verb::Draw; self.craft.spell.then = Some(Verb::Set); self.ether = self.ether.larger(30.); }
             21 => { self.arms.arrows = ARROWS; self.arms.bulbs[0] = 1; self.gear.cracked = true; }
-            22 => { self.slots -= 2; self.suit(1); }
+            22 => { self.slots -= 2; self.suit(QUILT); }
             24 => {
                 self.craft.store.add(Stuff::Iron, crate::tuning::craft::MEND_TAKES);
                 self.arms.device = 1;

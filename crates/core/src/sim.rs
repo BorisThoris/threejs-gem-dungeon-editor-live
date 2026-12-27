@@ -1402,6 +1402,7 @@ impl World {
         if crate::west::is_windfall(t) { return Some(self.windfall_line(t)); }
         if crate::west::is_brushwood(t) { return self.brushwood_line(t); }
         if crate::west::is_saw(t) { return Some(self.saw_line(t)); }
+        if t.kind == Post && let Some(line) = self.meadow_sewing_line(t) { return Some(line); }
         Some(match t.kind {
             Gem => ("Take the gem".into(), true),
             Vein if self.sees_veins() => ("Pry the gem out of the rock".into(), true),
@@ -1550,6 +1551,7 @@ impl World {
         if crate::east::is_survey_mark(&t) { return self.east_used(&t); }
         if crate::festival::is_bell(&t) { return self.ring_village_bell(&t); }
         if crate::towline::is_anchor(&t) { return self.read_towline(&t); }
+        if t.kind == Post && self.meadow_sew(&t) { return; }
         let (x, y) = (t.x, t.y);
         match t.kind {
             Sluice => self.wheel_used(i),

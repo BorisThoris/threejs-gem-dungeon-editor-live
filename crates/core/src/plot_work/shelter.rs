@@ -1,6 +1,7 @@
 //! A timber shelter on three squares of clear meadow. Its two shores bear the roof across the open middle.
 
 mod repair;
+mod sewing;
 
 use super::{HALF_LENGTH, HALF_WIDTH, MEADOW, plot_contains};
 use crate::decks::{PLANKS, THICK};
@@ -67,6 +68,13 @@ impl World {
             return (Some(self.plot_middle(tile)), words);
         }
         if let Some(t) = f.things.iter().find(|t| t.kind == ThingKind::Brazier && !t.gone && plot_contains(t.x, t.y)) {
+            if let Some(d) = f.decks.iter().find(|d| self.shelter_middle(d.tile as usize)
+                && self.sewing_fire(d.tile as usize).is_some_and(|fire| fire.id == t.id))
+            {
+                let words = if t.on { "Work at the screen under the middle roof panel. Crouch to weave reed cloth. Stand to sew a quilt." }
+                    else { "Light the brazier to weave cloth and sew a quilt at the covered screen." };
+                return (Some(self.plot_middle(d.tile as usize)), words.into());
+            }
             let words = if t.on { "The brazier is lit for warmth and blade work." } else { "Light the brazier for warmth and blade work." };
             return (Some((t.x, t.y)), words.into());
         }
@@ -420,6 +428,129 @@ mod tests {
         assert_ne!(w.floor.flags[pad] & SOLID, 0);
         w.finish_ahead();
         println!("meadow brazier on {pos:?}, shelter middle at {under:?}");
+    }
+
+    #[test]
+    fn a_covered_screen_turns_shore_reeds_into_a_quilt_that_goes_below() {
+        use crate::garden::GATE;
+        use crate::garden_work::shore::tests::cut_and_gather;
+        use crate::land::{Spot, WEST_BRAZIER};
+        use crate::sky::Weather;
+        use crate::tuning::{craft::STORE_HOLDS, gear::QUILT_TOGGLES, shelter_sewing::{CLOTH, LEAF}};
+        use crate::wounds::{Ail, Bites};
+
+        let mut w = yard(7);
+        w.sky.fix(Some(Weather { hour: 12., warm: 14., ..Default::default() }));
+        let (pad, site) = raise(&mut w);
+        let middle = site.tiles[0];
+        let under = w.plot_middle(middle);
+        let cloth_cost = sewing::quilt_cloth();
+        let batches = cloth_cost.div_ceil(CLOTH);
+        let leaves = batches * LEAF;
+        let stock = |w: &World, s| w.player.craft.store.of(s);
+        let press = |w: &mut World, pitch| {
+            let aim = Some(w.player.face);
+            w.step(&Input { aim, pitch, ..Default::default() });
+            w.step(&Input { aim, pitch, use_: true, ..Default::default() });
+        };
+        let (x, y) = WEST_BRAZIER;
+        let fire = w.floor.things.iter().find(|t| t.kind == ThingKind::Brazier && (t.x, t.y) == WEST_BRAZIER).unwrap().id;
+        face(&mut w, (x, y + 1.), (x, y));
+        for _ in 0..2 {
+            if w.floor.things[fire].on { press(&mut w, -0.15); }
+        }
+        assert!(!w.floor.things[fire].on);
+        w.lab_store(Stuff::Wood, 24 + QUILT_TOGGLES);
+        stand_to(&mut w, middle, pad);
+        press(&mut w, -0.85);
+        assert_eq!(w.sewing_fire(middle).map(|t| t.id), Some(fire));
+
+        let screen = w.floor.things.iter().find(|t| span_of(t) == Some(site.span) && t.v == SCREEN).unwrap();
+        let (screen, work) = (screen.id, (screen.x, screen.y));
+        face(&mut w, under, work);
+        crouch(&mut w);
+        assert!(matches!(w.target(), Some((Target::Thing(i), p)) if i == screen && !p.ok && p.text.contains("Light a brazier")), "{:?}", w.prompt);
+
+        w.lab_stand(GATE.0, GATE.1);
+        let stops = cut_and_gather(&mut w, usize::from(leaves), 30);
+        let gathered = stock(&w, Stuff::Leaf);
+        assert!(gathered >= leaves, "{gathered} leaf from {stops} Shore stops, need {leaves}");
+        let fire_at = w.plot_middle(pad);
+        face(&mut w, under, fire_at);
+        press(&mut w, -0.15);
+        assert!(w.floor.things[fire].on);
+        face(&mut w, under, work);
+        crouch(&mut w);
+        assert!(matches!(w.target(), Some((Target::Thing(i), p)) if i == screen && p.ok && p.text.contains("Weave reed cloth")), "{:?}", w.prompt);
+
+        let mut wet = w.clone();
+        wet.lab_pour(Stuff::Water, under.0, under.1);
+        assert!(wet.doused_at(under.0, under.1));
+        press(&mut wet, 0.);
+        assert_eq!(stock(&wet, Stuff::Leaf), gathered);
+        assert_eq!(stock(&wet, Stuff::Cloth), 0);
+
+        let mut open = w.clone();
+        open.deck_breaks(middle);
+        press(&mut open, 0.);
+        assert!(open.prompt.as_ref().is_some_and(|p| p.text.contains("needs the middle roof panel")));
+        assert_eq!(stock(&open, Stuff::Leaf), gathered);
+
+        let mut full = w.clone();
+        full.lab_store(Stuff::Cloth, STORE_HOLDS - CLOTH + 1);
+        press(&mut full, 0.);
+        assert_eq!(stock(&full, Stuff::Leaf), gathered);
+        assert_eq!(stock(&full, Stuff::Cloth), STORE_HOLDS - CLOTH + 1);
+        for n in 1..=batches {
+            press(&mut w, 0.);
+            assert_eq!(stock(&w, Stuff::Leaf), gathered - n * LEAF);
+            assert_eq!(stock(&w, Stuff::Cloth), n * CLOTH);
+        }
+        w.finish_ahead();
+        let mut w = World::resume(&w.save_exact()).unwrap();
+        face(&mut w, under, work);
+        let wood_before = stock(&w, Stuff::Wood);
+        press(&mut w, 0.);
+        let (f, coat) = w.player.gear.plates.as_ref().expect("the paid cloth is fitted to the delver");
+        assert_eq!(coat.worn, u32::from(cloth_cost));
+        assert!(coat.finish.fits(*f, coat));
+        assert_eq!(w.player.gear.armour_name(), Some("Buttoned Quilted jack"));
+        let kept = coat.skin.clone();
+        let finish = coat.finish.clone();
+        let left = batches * CLOTH - cloth_cost;
+        assert_eq!(stock(&w, Stuff::Cloth), left);
+        assert_eq!(stock(&w, Stuff::Wood), wood_before - QUILT_TOGGLES);
+        press(&mut w, 0.);
+        assert_eq!(stock(&w, Stuff::Cloth), left);
+        assert_eq!(stock(&w, Stuff::Wood), wood_before - QUILT_TOGGLES);
+        assert!(w.prompt.as_ref().is_some_and(|p| !p.ok && p.text.contains("Put away the coat")));
+
+        let lake = w.floor.tiles.iter().enumerate().find(|&(i, t)| *t == Tile::Water && w.floor.room_at[i] == Spot::Lake as i16
+            && w.floor.flags[i] & SOLID == 0).unwrap().0;
+        let (x, y) = w.plot_middle(lake);
+        let mut bare = w.clone();
+        bare.player.gear.plates = None;
+        for delver in [&mut w, &mut bare] {
+            delver.set_bites(Bites::Full);
+            delver.sky.fix(Some(Weather { hour: 12., warm: -6., ..Default::default() }));
+            delver.lab_stand(x, y);
+            for _ in 0..90 { delver.step(&Input::default()); }
+        }
+        let (with, without) = (w.player.wounds.of(Ail::Chill), bare.player.wounds.of(Ail::Chill));
+        assert!(with > 0. && with <= 0.9 * without, "chill with the quilt {with}, without it {without}");
+        face(&mut w, under, work);
+        w.finish_ahead();
+        let mut w = World::resume(&w.save_exact()).unwrap();
+        w.lab_under();
+        let (_, coat) = w.player.gear.plates.as_ref().expect("the quilt goes down without a locker");
+        assert_eq!(coat.skin, kept);
+        assert_eq!(coat.finish, finish);
+        w.lab_up();
+        assert!(w.sewing_fire(middle).is_some_and(|t| t.on));
+        assert_eq!(w.player.gear.armour_name(), Some("Buttoned Quilted jack"));
+        w.audit().unwrap();
+        w.finish_ahead();
+        println!("Seed 7: {gathered} leaf in {stops} Shore stops. {batches} woven lengths supplied {cloth_cost} fitted cloth; chill {without:.3} bare and {with:.3} quilted.");
     }
 
     #[test]
