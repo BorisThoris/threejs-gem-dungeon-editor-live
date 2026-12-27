@@ -445,6 +445,12 @@ mod tests {
         let mut h = Hints::default();
         known.told.push("ether".into());
         w.step(&Input { slot: 1, ..Default::default() });
+        for _ in 0..gem_core::tuning::item_use::LIGHT.0 {
+            h.events(&w, &w.events);
+            assert!(h.waiting().is_empty(), "the bomb has not lit yet");
+            w.events.clear();
+            w.step(&Input::default());
+        }
         h.events(&w, &w.events);
         assert_eq!(h.waiting(), [Lesson::Bomb]);
     }

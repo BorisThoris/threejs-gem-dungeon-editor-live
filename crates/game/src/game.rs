@@ -29,6 +29,7 @@ pub enum Ask { Exit, Settings, Sound(u8), Deed(Deed), /// Of the runs of two mac
     Score { day: u32, gems: i32, tape: String }, /// Go down into it: only the shell knows what day it is.
     Today, /// Into the lab with something a stranger made.
     Visit(usize), /// Of the party, for whoever knows the way to friends.
+    Market(gem_ui::market::MarketAction),
     Party(gem_ui::Party), /// Something for whoever is at the keyboard to copy.
     Print(String) }
 
@@ -36,6 +37,8 @@ pub enum Ask { Exit, Settings, Sound(u8), Deed(Deed), /// Of the runs of two mac
 mod party;
 #[cfg(not(target_arch = "wasm32"))]
 pub use party::Together;
+#[cfg(not(target_arch = "wasm32"))]
+use party::LeftCourtyard;
 
 pub struct Game {
     #[cfg(feature = "diagnostics")] pub(crate) evidence: crate::diagnostics::Evidence,
@@ -43,6 +46,7 @@ pub struct Game {
     #[cfg(not(target_arch = "wasm32"))] pub party: Option<Box<Together>>,
     #[cfg(not(target_arch = "wasm32"))] parting: Option<(Box<dyn gem_link::Line>, f64, f64)>,
     #[cfg(not(target_arch = "wasm32"))] pub(crate) trace: Option<Box<crate::trace::Trace>>,
+    #[cfg(not(target_arch = "wasm32"))] crossing_home: Option<LeftCourtyard>,
     pub world: Option<World>, pub ui: Ui, pub out: UiFrame, pub settings: Settings, pub records: Records, pub paused: bool,
     /// Everything that happened in this frame's steps.
     pub events: Vec<Event>, pub asks: Vec<Ask>, /// How far between the last two steps this frame falls.
@@ -73,6 +77,7 @@ pub struct Game {
 impl Game {
     pub fn new(atlas: &gem_art::Atlas, store: Store) -> Game { Self::from_ui(Ui::new(atlas), store) }
     fn from_ui(mut ui: Ui, store: Store) -> Game {
+        ui.channel.memento = store.get("courtyard-memento").trim().chars().take(78).collect();
         let saved = store.get("settings");
         let mut settings = settings_from(&saved);
         // Somebody who has asked their machine to hold still has asked us too.
@@ -94,6 +99,7 @@ impl Game {
         Game {
             #[cfg(feature = "diagnostics")] evidence: Default::default(),
             #[cfg(not(target_arch = "wasm32"))] party: None, #[cfg(not(target_arch = "wasm32"))] parting: None,
+            #[cfg(not(target_arch = "wasm32"))] crossing_home: None,
             world: None, ui, out: UiFrame::default(), settings, records: Records::from_text(&store.get("records")), paused: false, events: vec![], asks: vec![], alpha: 1., view: View::default(), bot: None,
             #[cfg(not(target_arch = "wasm32"))]
             trace: None,
@@ -279,16 +285,39 @@ impl Game {
         // The dungeon still runs while the hands sort the satchel. A click there cannot also be a blow.
         let worn = self.world.as_ref().is_some_and(|w| w.player.wears_satchel());
         let mut frame_hands = *hands;
-        if hands.input.use_ && !self.paused && self.world.as_ref().is_some_and(World::looking_at_locker) {
+        if frame_hands.input.use_ && self.playing() && !self.lab && gem_core::party::SEVERAL
+            && self.world.as_ref().is_some_and(|w| w.looking_at_barter_counter(self.view.yaw)) {
+            self.ui.open_barter();
+            self.paused = true;
+            self.pending = Input::default();
+            frame_hands.input.use_ = false;
+            frame_hands.press.accept = false;
+        }
+        #[cfg(not(target_arch = "wasm32"))]
+        {
+            self.ui.channel.near = !self.lab && self.world.as_ref().is_some_and(|w| {
+                let (x, y) = gem_core::courtyard_ward::COURTYARD_SOCKET;
+                let (dx, dy) = (x - w.player.x, y - w.player.y);
+                w.at_courtyard_socket() && !w.looking_at_locker() && !w.looking_at_barter_counter(self.view.yaw)
+                    && (dx * self.view.yaw.cos() + dy * self.view.yaw.sin() > 0.65 * dx.hypot(dy) || dx.hypot(dy) < 0.15)
+            });
+            if frame_hands.input.use_ && self.playing() && self.ui.channel.near && (self.ui.channel.can_host || self.ui.channel.can_visit) {
+                self.ui.channel.note.clear();
+                self.ui.show_channel();
+                self.pending = Input::default();
+                frame_hands.input.use_ = false;
+            }
+        }
+        if frame_hands.input.use_ && !self.paused && self.world.as_ref().is_some_and(World::looking_at_locker) {
             self.ui.open_locker();
             self.paused = true;
             frame_hands.input.use_ = false;
         }
-        if let Some(h) = self.world.as_ref().and_then(World::share_waiting) && (hands.press.accept || hands.press.back) {
+        if !self.ui.barter_open() && let Some(h) = self.world.as_ref().and_then(World::share_waiting) && (hands.press.accept || hands.press.back) {
             self.act(Action::Share(gem_core::share::Share::Answer(h.id, !hands.press.back)));
             frame_hands.input.use_ = false;
             (frame_hands.press.accept, frame_hands.press.back, frame_hands.press.pause) = (false, false, false);
-        } else if hands.input.use_ && !self.paused && let Some(i) = self.world.as_ref().and_then(World::guest_pack) {
+        } else if frame_hands.input.use_ && !self.paused && let Some(i) = self.world.as_ref().and_then(World::guest_pack) {
             self.ui.inspect_pack(i);
             frame_hands.input.use_ = false;
         }
@@ -528,6 +557,7 @@ impl Game {
             (Action::Told(line), _) => if !self.lab { self.records.learnt.told.push(line); self.store.put("records", &self.records.to_text()); },
             (Action::Sound(n), _) => self.asks.push(Ask::Sound(n)),
             (Action::Party(p), _) => self.asks.push(Ask::Party(p)),
+            (Action::Market(a), _) => self.asks.push(Ask::Market(a)),
             (Action::Today, _) => self.asks.push(Ask::Today),
             (Action::Visit(n), _) => self.asks.push(Ask::Visit(n)),
             (Action::Which { here }, _) => self.asks.push(Ask::Which { here }),
@@ -596,7 +626,11 @@ impl Game {
     pub(crate) fn lost_focus(&mut self) { self.pending = Input::default(); }
 
     /// Leaving the program mid-run, or only looking away, keeps the run as it stands. The page may never be heard of again.
-    pub fn leave(&mut self) { if !self.keeps_all() || self.due || self.since > 0. || self.writes.is_some() { self.save(); } }
+    pub fn leave(&mut self) {
+        #[cfg(not(target_arch = "wasm32"))]
+        if self.hosts_courtyard() { self.write_courtyard(); return; }
+        if !self.keeps_all() || self.due || self.since > 0. || self.writes.is_some() { self.save(); }
+    }
 }
 
 fn any_seed() -> u32 {
@@ -631,7 +665,7 @@ fn between(a: &Action) -> Option<Between> {
         Action::Work(Work::Heat) => Between::Heat,
         // It is one step's intent like any other, and on the tape as that.
         Action::WearPack | Action::Toss(_) | Action::Bench(_) | Action::Practice => return None,
-        Action::Start { .. } | Action::Resume | Action::Pause(_) | Action::Quit | Action::Exit | Action::ClearRecords | Action::SettingsChanged | Action::Told(_) | Action::Sound(_) | Action::Which { .. } | Action::Today | Action::Visit(_) | Action::Party(_) => return None,
+        Action::Start { .. } | Action::Resume | Action::Pause(_) | Action::Quit | Action::Exit | Action::ClearRecords | Action::SettingsChanged | Action::Told(_) | Action::Sound(_) | Action::Which { .. } | Action::Today | Action::Visit(_) | Action::Party(_) | Action::Market(_) => return None,
     })
 }
 

@@ -12,7 +12,7 @@ use gem_core::Delver;
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Party { Open, /// To open a door here for others in the house; and to go to the address that was typed.
     Host, Go, Invite, /// To go down as somebody else.
-    As(Delver), Begin, Leave }
+    As(Delver), Begin, Leave, Socket, Cross(u64), TellWhenBack(u64), SendVisitorsHome, CourtyardAccess, AnswerKnock(u64, bool), ShutChannel }
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
 pub enum Is { /// They have been asked in, and are on their way.
     #[default] Coming, Here, /// Not heard from: everybody else goes on.

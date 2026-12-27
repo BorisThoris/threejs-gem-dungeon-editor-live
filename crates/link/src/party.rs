@@ -23,4 +23,8 @@ pub trait Party: Sized {
     fn read(text: &str) -> Option<Self>;
     /// They have just come to a floor: here others can join them.
     fn landing(&self) -> bool;
+    /// There is a place for a guest to arrive in the courtyard.
+    fn courtyard_open(&self) -> bool { false }
+    /// The guest crosses at this step if there is still a place for them.
+    fn crosses(&mut self, _seat: usize, _delver: Delver) -> bool { false }
 }

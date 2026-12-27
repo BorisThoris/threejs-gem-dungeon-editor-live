@@ -313,6 +313,7 @@ fn ready_shield(world: &mut gem_core::World, left: bool) {
 ///     moor X Y A (a boulder that falls upwards, on two chains) | unchain N | piece Boulder X Y H (any figure, as a piece let go of there) | seam X Y N A (an ore, by its number) | star X Y (one comes down there) | hour H (so late, and it goes on)
 ///     friend Robber X Y TOX TOY [Axe] (somebody else who goes down, there and looking there, with that in hand) | bid N walk X Y S | bid N run X Y S | bid N look X Y | bid N lay WEAPON | bid N charge|guard SECONDS | bid N hit|kick|lamp|still|falls|rises|plates|drink|use|shield-left|shield-right (what the Nth of them does; the first is 1)
 ///     set calm|flashes|contrast|captions|marks|touch [off]
+///     court-socket on|off (crystal in its socket) | court-signs (open the Channel with example invitations) | court-arrival (a delver takes shape at a free courtyard stone)
 fn lab(s: &mut Studio, dir: &str, text: &str) {
     use gem_core::Mode;
     std::fs::create_dir_all(dir).unwrap();
@@ -638,6 +639,22 @@ fn lab(s: &mut Studio, dir: &str, text: &str) {
             "unhang" => for z in gem_matter::Zone::ALL.into_iter().filter(|z| w[1].split(',').any(|n| n == format!("{z:?}"))) { world.lab_unhang(z); },
             "laws" => world.lab_laws(),
             "last" => for m in &mut world.mobs { m.hp = 1; },
+            "court-socket" => s.game.ui.channel.open = w.get(1) == Some(&"on"),
+            "court-signs" => {
+                let c = &mut s.game.ui.channel;
+                c.can_visit = true;
+                c.can_host = true;
+                c.runes = [("Mira", true, 2), ("Ilya", false, 0), ("Orra", true, 1)].into_iter().enumerate()
+                    .map(|(i, (name, above, places))| gem_ui::Rune { lobby: i as u64 + 1, owner: i as u64 + 1, name: name.into(), places, above, knock: false }).collect();
+                s.game.ui.show_channel();
+                secs = 1.3;
+            }
+            "court-arrival" => {
+                assert!(world.joins_courtyard(1, Delver::ALL[1]), "a clear courtyard stone");
+                let p = world.seat(1);
+                let event = gem_core::Event::crossed(1, 1, p.x, p.y);
+                s.gfx.frame(Some(world), s.game.view, s.game.alpha, 1. / 60., &[event], &s.game.out, &s.game.settings).expect("a frame");
+            }
             "outfitter" => {
                 *world = World::above(n(1) as u32, Delver::Vagrant);
                 s.game.view.yaw = world.player.face;

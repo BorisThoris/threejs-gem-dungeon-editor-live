@@ -18,6 +18,8 @@ mod handbook;
 mod hud;
 mod ground_pack;
 mod locker;
+mod barter;
+pub mod market;
 pub use ground_pack::{SET_DOWN, PUT_ON};
 mod icons;
 mod inspect;
@@ -45,6 +47,8 @@ mod touch;
 mod glyphs;
 mod ui;
 mod friends;
+mod channel;
+pub use channel::{Channel, CourtyardAccess, Knock, Rune};
 mod guests;
 mod today;
 mod which;
@@ -84,7 +88,7 @@ pub struct MapImage { pub w: u32, pub h: u32, pub rgba: Vec<u8>, pub version: u3
 pub enum Screen { #[default] Boot, Title, Choose, Deeds, Records, Options, /// The card between floors.
     Floor, Play, /// Also the naming table.
     Satchel, Map, /// Also the question before giving up.
-    Pause, Crossroads, Won, Lost }
+    Pause, Crossroads, Won, Lost, Channel }
 /// Middles of things on the status strip, in interface pixels. Right whenever the strip is drawn, and left as they were when it is not.
 #[derive(Clone, Copy, PartialEq, Debug, Default)]
 pub struct Anchors {
@@ -95,7 +99,7 @@ pub struct Anchors {
 
 /// Reused every frame.
 #[derive(Default)]
-pub struct UiFrame { pub pack: Option<(usize, f32)>, pub casting: Option<(Item, u8)>, pub quads: Vec<Quad>, pub map: MapImage,
+pub struct UiFrame { pub socket_lit: bool, pub pack: Option<(usize, f32)>, pub casting: Option<(Item, u8)>, pub quads: Vec<Quad>, pub map: MapImage,
     pub screen: Screen, /// What was last chosen, or the middle of the screen when nothing was: where a pour should start from.
     pub focus: (f32, f32), pub anchors: Anchors }
 
@@ -205,6 +209,7 @@ pub enum Action {
     Today, /// Into the lab, to see that one of what others have made.
     Visit(usize), /// Of the page for playing with friends.
     Party(Party),
+    Market(market::MarketAction),
     /// From the belt into an open satchel on the floor, or back.
     Pack(usize, usize, usize, Item), WearPack, ChooseFind(Weapon, u32), Share(gem_core::share::Share), Locker(gem_core::locker::Locker), ToLocker, Strap(Weapon), LayArm(Weapon),
 }

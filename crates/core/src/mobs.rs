@@ -844,6 +844,7 @@ impl World {
     }
 
     fn wound_with(&mut self, m: &mut Mob, damage: i32, angle: f32, push: f32, cut: Cut, bonus: i32) {
+        if self.floor.courtyard_ward(m.x, m.y) { return; }
         if m.mode == Mode::Dead { return; }
         self.party_struck(m);
         let met = self.met(m, damage, &cut).pack();

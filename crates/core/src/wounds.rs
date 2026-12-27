@@ -121,7 +121,7 @@ impl World {
     /// nothing wears off while it is still being added to.
     pub(crate) fn ails(&mut self, a: Ail, much: f32) {
         let k = self.bitten();
-        if k == 0. || self.phase != Phase::Play || much.is_nan() || much <= 0. { return; }
+        if k == 0. || self.phase != Phase::Play || self.under_courtyard_ward() || much.is_nan() || much <= 0. { return; }
         let had = self.player.wounds.of(a);
         let worse = if a == Ail::Burn && had > 0. { TENDER } else { 1. };
         self.player.wounds.fresh[a as usize] = true;

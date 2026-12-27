@@ -10,6 +10,7 @@ use gem_matter::same::Same;
 use gem_matter::same::Alike;
 use crate::data::Item;
 use crate::ether::Body;
+use crate::lost::Lost;
 use crate::lumps::{furthest, lumps};
 use crate::map::*;
 use crate::nav::clear;
@@ -130,10 +131,9 @@ impl World {
     /// the move: then it is in `lost` like whatever else falls.
     pub fn goods_lie(&self, i: usize) -> Option<(Figure, V, R)> {
         let t = &self.floor.things[i];
-        let f = figure(t, &self.lore.tint).filter(|_| !t.gone && !self.goes(i))?;
-        // An open satchel that nobody has set down stands, as every other does.
-        let (h, turn) = self.lying.iter().find(|l| l.thing == i).map_or_else(|| if t.kind == ThingKind::Satchel { (side(f).mid.2, yaw(t.face)) } else { laid(i, f) }, |l| (l.h, l.turn));
-        Some((f, V(t.x, t.y, h), turn))
+        let f = figure(t, &self.lore.tint)?;
+        let (at, turn) = at_rest(t, f, &self.lying, &self.lost)?;
+        Some((f, at, turn))
     }
     /// Whether it is on the move.
     pub fn goes(&self, i: usize) -> bool { self.lost.iter().any(|l| l.goods() == Some(i)) }
@@ -297,6 +297,14 @@ impl World {
         if h > 0. { self.goods_fall(i, h, v); }
         i
     }
+}
+
+/// How a loose thing rests in a place, which may be asleep.
+pub(crate) fn at_rest(t: &Thing, f: Figure, lying: &[Lies], lost: &[Lost]) -> Option<(V, R)> {
+    if t.gone || lost.iter().any(|l| l.goods() == Some(t.id)) { return None; }
+    // An open satchel stands even if nobody has set it there.
+    let (h, turn) = lying.iter().find(|l| l.thing == t.id).map_or_else(|| if t.kind == ThingKind::Satchel { (side(f).mid.2, yaw(t.face)) } else { laid(t.id, f) }, |l| (l.h, l.turn));
+    Some((V(t.x, t.y, h), turn))
 }
 /// How high the middle of it is when it is turned like that and touches the ground.
 fn lowest(f: Figure, turn: R) -> f32 {

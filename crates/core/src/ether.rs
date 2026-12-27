@@ -1339,6 +1339,7 @@ impl World {
     // ------------------------------------------------------------ fire
     /// Sets a tile alight, if there is anything there to burn or `fuel` of its own.
     pub(crate) fn ignite(&mut self, x: f32, y: f32, fuel: f32) -> bool {
+        if self.floor.courtyard_ward(x, y) { return false; }
         let (tx, ty) = (x.floor() as i32, y.floor() as i32);
         if tx < 0 || ty < 0 || tx >= self.floor.w || ty >= self.floor.h || !self.floor.tile(x, y).open() || self.watery(x, y) && self.adrift_fuel(x, y) <= 0. || self.fires.iter().any(|f| (f.x, f.y) == (tx, ty)) || self.fires.len() >= FIRES_MAX { return false; }
         let wood = self.floor.things.iter().any(|t| !t.gone && takes_fire(t) && t.x.floor() as i32 == tx && t.y.floor() as i32 == ty) || self.elder_on(tx, ty);
@@ -1353,6 +1354,8 @@ impl World {
 
     /// A flame is knocked off its perch and lands where it is sent.
     pub(crate) fn spill(&mut self, i: usize, angle: f32) {
+        let t = &self.floor.things[i];
+        if self.floor.courtyard_ward(t.x, t.y) { return; }
         let t = &mut self.floor.things[i];
         let (x, y) = match t.kind {
             ThingKind::Torch => { let o = t.out(); (t.x + o.0 * 0.6, t.y + o.1 * 0.6) }

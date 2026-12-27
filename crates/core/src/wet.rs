@@ -200,6 +200,7 @@ impl World {
     pub(crate) fn pour(&mut self, stuff: Stuff, x: f32, y: f32, much: f32) { self.pour_to(stuff, x, y, much, TALL); }
     /// The same, and what heaps is nowhere higher than `most` by it.
     pub(crate) fn pour_to(&mut self, stuff: Stuff, x: f32, y: f32, much: f32, most: f32) {
+        if self.floor.courtyard_ward(x, y) { return; }
         let much = if rests(stuff).is_some() { whole(much) } else { much };
         self.pools.run.came(stuff, much);
         let much = if stuff == Stuff::Water { much - self.sand_drinks(self.pools.cell(x, y), much) } else { much };
@@ -330,7 +331,7 @@ impl World {
     /// Where a charge that comes down here would run: through every pool that touches this one and will carry it. The first cell
     /// of them, and all.
     pub(crate) fn charged(&self, x: f32, y: f32) -> Option<(u32, std::collections::BTreeSet<u32>)> {
-        if self.pools.w == 0 { return None; }
+        if self.pools.w == 0 || self.floor.courtyard_ward(x, y) { return None; }
         let (w, h) = (self.pools.w, self.pools.h);
         let wet = |c: u32| match self.pools.place(c) { Some(i) => self.pools.cells[i].carries(), None => { let p = self.pools.spot(c); self.wades(p.0, p.1) } };
         let from = self.pools.cell(x, y);

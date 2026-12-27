@@ -15,6 +15,8 @@ use std::sync::mpsc::{Receiver, Sender, channel};
 use steamworks as s;
 use steamworks::CallbackResult as Heard;
 
+mod market;
+
 pub struct Steam {
     client: s::Client, me: Who, lobby: Option<s::LobbyId>, /// Answers to what was asked, which come in the middle of `turn`.
     send: Sender<(u32, Answer)>, answers: Receiver<(u32, Answer)>, /// Goes up with every wish for a lobby, or for none: an answer to an older one is not wanted any more.
@@ -23,8 +25,10 @@ pub struct Steam {
     writing: bool, /// Why the last lobby was not entered. The answer itself does not say.
     refused: Option<Why>, /// Tapes on their way, and since when.
     coming: Vec<(TapeId, std::time::Instant)>,
+    courts: Vec<gem_ui::Rune>, finds_courts: bool,
+    market: market::Client,
 }
-enum Answer { Opened(Result<s::LobbyId, s::SteamError>), Entered(Result<s::LobbyId, ()>),
+enum Answer { Opened(Result<s::LobbyId, s::SteamError>), Entered(Result<s::LobbyId, ()>), Courts(Vec<s::LobbyId>),
     /// A board was found, for writing on it or for reading.
     Board(For, Option<s::Leaderboard>), Shared(i32, String, Option<u64>), Written(s::Leaderboard, u64, bool), Entries(Option<Vec<s::LeaderboardEntry>>) }
 #[derive(Clone, Copy)]
@@ -44,7 +48,7 @@ impl Steam {
         client.input().init(true);
         let (send, answers) = channel();
         let me = who(client.user().steam_id());
-        Some(Steam { client, me, lobby: None, send, answers, wish: 0, owed: asked.map(|j| Told::Asked(j, None)).into_iter().collect(), host: me, doing: None, deeds: vec![], counts: vec![], writing: false, refused: None, coming: vec![] })
+        Some(Steam { client, me, lobby: None, send, answers, wish: 0, owed: asked.map(|j| Told::Asked(j, None)).into_iter().collect(), host: me, doing: None, deeds: vec![], counts: vec![], writing: false, refused: None, coming: vec![], courts: vec![], finds_courts: false, market: market::Client::new() })
     }
     /// For the line between the players, which has calls of its own. `turn` is what runs them: nobody else may.
     pub fn client(&self) -> s::Client { self.client.clone() }
@@ -56,6 +60,20 @@ impl Steam {
             return;
         }
         match a {
+            Answer::Courts(all) => {
+                self.finds_courts = false;
+                let matchmaking = self.client.matchmaking();
+                self.courts = all.into_iter().filter_map(|l| {
+                    let lobby = l.raw();
+                    let owner = matchmaking.lobby_data(l, "leads")?.parse().ok()?;
+                    if owner == 0 || Some(l) == self.lobby { return None; }
+                    let data = matchmaking.lobby_data(l, "courtyard-open")?;
+                    let (above, places) = data.split_once(' ')?;
+                    let (above, places) = (above == "1", places.parse::<u32>().ok()?.min(4));
+                    let name = matchmaking.lobby_data(l, "courtyard-name").map(|n| fit(&n)).filter(|n| !n.is_empty()).unwrap_or_else(|| "A courtyard".into());
+                    Some(gem_ui::Rune { lobby, owner, name, places, above, knock: true })
+                }).collect();
+            }
             Answer::Opened(Ok(l)) => { self.lobby = Some(l); self.host = self.me; told.push(Told::Opened(LobbyId(l.raw()))); }
             Answer::Opened(Err(e)) => told.push(Told::NotOpened(match e { s::SteamError::NoConnection | s::SteamError::Timeout | s::SteamError::IOFailure => Why::NoLine, e => Why::Other(e.to_string()) })),
             Answer::Entered(Ok(l)) => { self.lobby = Some(l); self.host = who(self.client.matchmaking().lobby_owner(l)); told.push(Told::Entered { lobby: LobbyId(l.raw()), host: self.host }); }
@@ -105,6 +123,9 @@ impl Steam {
 }
 
 impl Platform for Steam {
+    fn market_do(&mut self, action: gem_ui::market::MarketAction) { self.market.start(&self.client, action); }
+    fn market_view(&self) -> Option<&gem_ui::market::Market> { Some(self.market.view()) }
+
     fn turn(&mut self) -> Vec<Told> {
         let mut told = std::mem::take(&mut self.owed);
         self.client.input().run_frame();
@@ -119,6 +140,7 @@ impl Platform for Steam {
         }; } }
         while let Ok((wish, a)) = self.answers.try_recv() { self.answer(wish, a, &mut told); }
         for c in heard { match c {
+            Heard::TicketForWebApiResponse(ticket) => self.market.ticket(&self.client, ticket),
             Heard::GameLobbyJoinRequested(j) => told.push(Told::Asked(Join::Lobby(LobbyId(j.lobby_steam_id.raw())), Some(who(j.friend_steam_id)))),
             Heard::GameRichPresenceJoinRequested(s::GameRichPresenceJoinRequested { friend_steam_id: by, connect }) => if let Some(j) = join_in(&connect.split(' ').map(String::from).collect::<Vec<_>>()) { told.push(Told::Asked(j, Some(who(by)).filter(|w| w.0 != 0))); },
             Heard::LobbyChatUpdate(u) if Some(u.lobby) == self.lobby && who(u.user_changed) != self.me => {
@@ -129,6 +151,7 @@ impl Platform for Steam {
             Heard::GamepadTextInputDismissed(d) if self.writing => { self.writing = false; told.push(Told::Typed(self.client.utils().get_entered_gamepad_text_input(&d))); }
             _ => {}
         } }
+        self.market.turn(&self.client);
         if let Some(l) = self.lobby {
             let host = who(self.client.matchmaking().lobby_owner(l));
             if host != self.host && host.0 != 0 { self.host = host; told.push(Told::Host(host)); }
@@ -142,10 +165,13 @@ impl Platform for Steam {
         fit(&if w == self.me { f.name() } else { f.get_friend(s::SteamId::from_raw(w.0)).name() })
     }
 
-    fn open(&mut self, places: u8) {
+    fn open(&mut self, places: u8) { self.open_courtyard(places, gem_ui::CourtyardAccess::Friends); }
+    fn open_courtyard(&mut self, places: u8, access: gem_ui::CourtyardAccess) {
         self.leave();
+        use gem_ui::CourtyardAccess::*;
+        let kind = match access { Invite => s::LobbyType::Private, Friends => s::LobbyType::FriendsOnly, Knock => s::LobbyType::Public };
         let (to, wish) = (self.send.clone(), self.wish);
-        self.client.matchmaking().create_lobby(s::LobbyType::FriendsOnly, places.max(1) as u32, move |r| { let _ = to.send((wish, Answer::Opened(r))); });
+        self.client.matchmaking().create_lobby(kind, places.max(1) as u32, move |r| { let _ = to.send((wish, Answer::Opened(r))); });
     }
     fn enter(&mut self, lobby: LobbyId) {
         let l = s::LobbyId::from_raw(lobby.0);
@@ -161,6 +187,45 @@ impl Platform for Steam {
     fn noted(&self, key: &str) -> Option<String> { self.client.matchmaking().lobby_data(self.lobby?, key).filter(|v| !v.is_empty()) }
     fn can_invite(&self) -> bool { true }
     fn invite(&mut self) { if let Some(l) = self.lobby { self.client.friends().activate_invite_dialog(l); } }
+
+    fn find_courtyards(&mut self, rules: &str) {
+        use s::{DistanceFilter, LobbyKey, LobbyListFilter, StringFilter, StringFilterKind};
+        if self.finds_courts { return; }
+        let matching = vec![StringFilter(LobbyKey::new("courtyard"), "knock", StringFilterKind::Equal), StringFilter(LobbyKey::new("rules"), rules, StringFilterKind::Equal)];
+        self.finds_courts = true;
+        let send = self.send.clone();
+        let mm = self.client.matchmaking();
+        mm.set_lobby_list_filter(LobbyListFilter { string: Some(matching), open_slots: Some(1), distance: Some(DistanceFilter::Far), count: Some(18), ..Default::default() })
+            .request_lobby_list(move |r| { let _ = send.send((0, Answer::Courts(r.unwrap_or_default()))); });
+    }
+
+    fn courtyard_signs(&self) -> Vec<gem_ui::Rune> {
+        let app = self.client.utils().app_id();
+        self.client.friends().get_friends(s::FriendFlags::IMMEDIATE).into_iter().filter_map(|friend| {
+            let game = friend.game_played()?;
+            if game.game.app_id() != app || game.lobby.raw() == 0 || Some(game.lobby) == self.lobby { return None; }
+            let presence = friend.rich_presence("ether_courtyard")?;
+            let mut fields = presence.split_whitespace();
+            let lobby: u64 = fields.next()?.parse().ok()?;
+            if lobby != game.lobby.raw() { return None; }
+            let above = fields.next()? == "1";
+            let places: u32 = fields.next()?.parse().ok()?;
+            Some(gem_ui::Rune { lobby, owner: friend.id().raw(), name: fit(&friend.name()), places, above, knock: false })
+        }).chain(self.courts.iter().filter(|r| self.lobby.is_none_or(|l| l.raw() != r.lobby)).cloned()).collect()
+    }
+    fn publish_courtyard(&mut self, state: Option<(bool, u32)>, access: gem_ui::CourtyardAccess) {
+        if access == gem_ui::CourtyardAccess::Knock {
+            let sign = state.map(|(above, places)| format!("{} {places}", above as u8)).unwrap_or_default();
+            self.note("courtyard-open", &sign);
+        }
+        let state = state.filter(|_| access == gem_ui::CourtyardAccess::Friends);
+        let f = self.client.friends();
+        let route = self.lobby.zip(state);
+        let sign = route.map(|(l, (above, places))| format!("{} {} {places}", l.raw(), above as u8));
+        let connect = route.filter(|(_, (above, places))| *above && *places > 0).map(|(l, _)| format!("+connect_lobby {}", l.raw()));
+        f.set_rich_presence("ether_courtyard", sign.as_deref());
+        f.set_rich_presence("connect", connect.as_deref());
+    }
 
     fn line(&self, guests: Guests) -> Option<Box<dyn gem_link::Line>> {
         use gem_link::relay::{Relay, steam};
@@ -237,4 +302,11 @@ impl Platform for Steam {
         self.writing
     }
 }
-impl Drop for Steam { fn drop(&mut self) { self.leave(); self.client.friends().clear_rich_presence(); } }
+
+impl Drop for Steam {
+    fn drop(&mut self) {
+        self.market.cancel_ticket(&self.client);
+        self.leave();
+        self.client.friends().clear_rich_presence();
+    }
+}

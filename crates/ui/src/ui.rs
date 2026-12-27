@@ -17,12 +17,14 @@ use crate::*;
 use gem_core::Phase;
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub enum Screen { Title, Choose, Deeds, Handbook, Records, Options, Hud, Pause, Satchel, Forge, Armory, Naming, Chart, Abandon, Floor, Cross, End, Which, Today, Guests, Friends, Address, Locker }
+pub enum Screen { Title, Choose, Deeds, Handbook, Records, Options, Hud, Pause, Satchel, Forge, Armory, Naming, Chart, Abandon, Floor, Cross, End, Which, Today, Guests, Friends, Address, Locker, Channel, Barter, Market }
 
 pub struct Ui {
     pub(crate) ground: crate::ground_pack::GroundPack,
     pub(crate) pack_exit: f32,
     pub(crate) locker_taking: bool,
+    pub(crate) barter: crate::barter::Draft,
+    pub(crate) book: crate::market::Book, pub market: crate::market::Market,
     pub(crate) art: Art, pub(crate) nav: Nav,
     /// What the game itself calls for, and what the player has opened on top of it.
     pub(crate) base: Screen, pub(crate) stack: Vec<Screen>,
@@ -56,7 +58,7 @@ pub struct Ui {
     pub today: crate::Today, /// There is a board for it. Without one there is no way to that page.
     pub boards: bool, /// What others have made. Without any there is no way to that page.
     pub guests: Vec<crate::Guest>, /// Who plays along.
-    pub friends: crate::Friends, /// What kind of pad the prompts are drawn for.
+    pub friends: crate::Friends, pub channel: crate::Channel, /// What kind of pad the prompts are drawn for.
     pub pad: crate::PadKind,
     /// The first press of a button that asks twice.
     pub(crate) sure: bool,
@@ -77,12 +79,12 @@ impl Ui {
     pub fn for_practice(&self) -> Ui { Ui { practice: true, finger: self.finger, drawn: self.drawn, ..Self::from_art(self.art.clone()) } }
     fn from_art(art: Art) -> Ui {
         Ui {
-            ground: Default::default(), pack_exit: 0., locker_taking: false, art, practice: false, nav: Nav::default(), base: Screen::Title, stack: vec![], direct: None, t: 0., scroll: 0., scroll_to: 0., toasts: vec![], black: 0.,
+            ground: Default::default(), pack_exit: 0., locker_taking: false, barter: Default::default(), book: Default::default(), market: Default::default(), art, practice: false, nav: Nav::default(), base: Screen::Title, stack: vec![], direct: None, t: 0., scroll: 0., scroll_to: 0., toasts: vec![], black: 0.,
             hud: Hud::default(), matter: Matter::default(), hints: Hints::default(), marks: Marks::default(),
             knowhow: Default::default(), codex: Default::default(),
             chart: Chart::default(), choose: Choose::default(), satchel: Satchel::default(), touch: Overlay::default(), raised: None, throw_force: 0,
             selected: 0, choices: Default::default(), forge: Default::default(), power: Default::default(),
-            listen: None, swapped: String::new(), kept: String::new(), taken: false, before: Records::default(), two: None, later: false, today: Default::default(), boards: false, guests: vec![], friends: Default::default(), pad: Default::default(), sure: false, drag: None, chosen: None, calm: false, finger: 40., drawn: (0, 0), #[cfg(any(test, feature = "diagnostics"))] log: Default::default(),
+            listen: None, swapped: String::new(), kept: String::new(), taken: false, before: Records::default(), two: None, later: false, today: Default::default(), boards: false, guests: vec![], friends: Default::default(), channel: Default::default(), pad: Default::default(), sure: false, drag: None, chosen: None, calm: false, finger: 40., drawn: (0, 0), #[cfg(any(test, feature = "diagnostics"))] log: Default::default(),
         }
     }
     /// The interface's texture: width, height, RGBA. Texel (0,0) is solid white. Sample with nearest; alpha is straight.
@@ -107,14 +109,14 @@ impl Ui {
     pub fn show_today(&mut self) { self.open(Screen::Today); }
     /// The page of the day is up: its board is wanted.
     pub fn today_open(&self) -> bool { self.top() == Screen::Today }
-    pub(crate) fn top(&self) -> Screen { *self.stack.last().unwrap_or(&self.base) }
+    pub(crate) fn top(&self) -> Screen { if self.channel.shown { Screen::Channel } else { *self.stack.last().unwrap_or(&self.base) } }
     pub(crate) fn open(&mut self, s: Screen) { self.stack.push(s); self.arrive(); }
     pub(crate) fn close(&mut self) { self.stack.pop(); self.nav.sounds.push(2); self.arrive(); }
     /// Leaves a screen that may have been opened straight from play.
     pub(crate) fn leave(&mut self, acts: &mut Vec<Action>) {
         if self.direct == Some(self.top()) { self.nav.sounds.push(2); acts.push(Action::Pause(false)); } else { self.close(); }
     }
-    fn arrive(&mut self) {
+    pub(crate) fn arrive(&mut self) {
         (self.t, self.scroll, self.scroll_to, self.sure, self.listen) = (0., 0., 0., false, None);
         self.swapped.clear();
         self.satchel.rest();
@@ -132,6 +134,7 @@ impl Ui {
     pub fn frame(&mut self, ctx: &Ctx, settings: &mut Settings, out: &mut UiFrame) -> Vec<Action> {
         let mut acts = vec![];
         out.quads.clear();
+        out.socket_lit = self.channel.open;
         self.touch.clear();
         let base = match ctx.world {
             None => Screen::Title,
@@ -187,7 +190,8 @@ impl Ui {
         if let Some(w) = ctx.world && self.base == Screen::Hud { self.draw_hud(ctx, w, settings, &mut pen, &mut out.map, &mut acts); }
         pen.layer();
         match self.top() {
-            Screen::Hud => {}
+            Screen::Hud => { self.channel_hint(ctx, &mut pen); if !self.channel.near { self.barter_hint(ctx, &mut pen); } }
+            Screen::Channel => self.channel_page(ctx, &mut pen, &mut acts),
             Screen::Title => self.title(ctx, &mut pen, &mut acts),
             Screen::Choose => self.choose(ctx, &mut pen, &mut acts),
             Screen::Deeds => self.deeds(ctx, &mut pen),
@@ -199,6 +203,8 @@ impl Ui {
             Screen::Satchel => self.satchel(ctx, settings, &mut pen, &mut acts),
             Screen::Armory => self.armory(ctx, settings, &mut pen, &mut acts),
             Screen::Locker => self.locker(ctx, &mut pen, &mut acts),
+            Screen::Barter => self.barter_page(ctx, &mut pen, &mut acts),
+            Screen::Market => self.market_page(ctx, &mut pen, &mut acts),
             Screen::Forge => self.forge(ctx, &mut pen, &mut acts),
             Screen::Naming => self.naming(ctx, &mut pen, &mut acts),
             Screen::Chart => self.chart(ctx, settings, &mut pen, &mut out.map, &mut acts),
@@ -220,8 +226,9 @@ impl Ui {
         if let Some(at) = self.nav.pressed { self.chosen = Some(at); }
         out.focus = self.chosen.unwrap_or((ctx.w / 2., ctx.h / 2.));
         out.screen = match self.top() {
+            Screen::Channel => crate::Screen::Channel,
             Screen::Title | Screen::Which => crate::Screen::Title, Screen::Choose | Screen::Today | Screen::Guests | Screen::Friends | Screen::Address => crate::Screen::Choose, Screen::Deeds | Screen::Handbook => crate::Screen::Deeds, Screen::Records => crate::Screen::Records, Screen::Options => crate::Screen::Options,
-            Screen::Hud => crate::Screen::Play, Screen::Satchel | Screen::Naming | Screen::Armory | Screen::Forge | Screen::Locker => crate::Screen::Satchel, Screen::Chart => crate::Screen::Map, Screen::Pause | Screen::Abandon => crate::Screen::Pause,
+            Screen::Hud => crate::Screen::Play, Screen::Satchel | Screen::Naming | Screen::Armory | Screen::Forge | Screen::Locker | Screen::Barter | Screen::Market => crate::Screen::Satchel, Screen::Chart => crate::Screen::Map, Screen::Pause | Screen::Abandon => crate::Screen::Pause,
             Screen::Floor => crate::Screen::Floor, Screen::Cross => crate::Screen::Crossroads,
             Screen::End => if ctx.world.is_some_and(|w| w.phase == Phase::Won) { crate::Screen::Won } else { crate::Screen::Lost },
         };

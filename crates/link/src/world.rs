@@ -20,7 +20,11 @@ impl Together {
     }
     /// A hosted company begins above, where everybody arrives with their own kit.
     pub fn in_courtyard(seed: u32, delver: Delver) -> Together {
-        Together { w: Some(World::above(seed, delver)), at: 0, marks: vec![], tape: None }
+        Together::from_courtyard(World::above(seed, delver))
+    }
+    /// Seats the owner in the world they have already been playing.
+    pub fn from_courtyard(world: World) -> Together {
+        Together { w: Some(world), at: 0, marks: vec![], tape: None }
     }
     /// From its beginning on: whoever has come later has not seen that.
     pub fn taped(seed: u32, delver: Delver) -> Together { Together { tape: Some(format!("party {seed} {}\n", delver as usize)), ..Together::new(seed, delver) } }
@@ -37,6 +41,8 @@ impl Together {
         w.sit(seat);
         Some(w)
     }
+    /// There is a delver here now, including one who is lying down.
+    pub fn has_seat(&self, seat: usize) -> bool { seat < self.world().seats() && !self.world().left(seat) }
     pub fn back(&mut self, mut w: World) { w.sit(0); self.w = Some(w); }
 }
 impl Party for Together {
@@ -49,7 +55,11 @@ impl Party for Together {
         self.at += 1;
         if self.at.is_multiple_of(MARKS) { let all = self.sums().iter().fold(0u64, |h, s| (h.rotate_left(17) ^ s.1).wrapping_mul(0x9e37_79b9_7f4a_7c15)); self.marks.push((self.at, all)); if self.marks.len() > 64 { self.marks.remove(0); } }
     }
-    fn does(&mut self, seat: usize, what: &Between) { self.notes(|| format!("does {seat} {}", what.text())); self.w().by(seat, |w| what.on(w)); }
+    fn does(&mut self, seat: usize, what: &Between) {
+        if seat >= self.world().seats() || self.world().left(seat) { return; }
+        self.notes(|| format!("does {seat} {}", what.text()));
+        self.w().by(seat, |w| what.on(w));
+    }
     fn comes(&mut self, seat: usize, delver: Delver) { self.notes(|| format!("comes {seat} {}", delver as usize)); self.w().joins_at(seat, delver); }
     fn goes(&mut self, seat: usize) { self.notes(|| format!("goes {seat}")); self.w().quits(seat); }
     fn sums(&self) -> Vec<(&'static str, u64)> { tape::sums(self.world()) }
@@ -59,6 +69,15 @@ impl Party for Together {
         Some(Together { at: at.parse().ok()?, w: Some(World::party_again(all)?), marks: vec![], tape: None })
     }
     fn landing(&self) -> bool { let w = self.world(); w.phase == Phase::Descend || w.dwell < 3. }
+    fn courtyard_open(&self) -> bool { self.world().courtyard_arrival().is_some() }
+    fn crosses(&mut self, seat: usize, delver: Delver) -> bool {
+        if !self.w().joins_courtyard(seat, delver) { return false; }
+        self.notes(|| format!("crosses {seat} {}", delver as usize));
+        let p = self.world().seat(seat);
+        let event = Event::crossed(self.at.saturating_add(1), seat, p.x, p.y);
+        self.w().events.push(event);
+        true
+    }
     /// What is one's own, and what all may hear.
     fn heard(&mut self, seat: usize, into: &mut Vec<Event>) {
         self.w().hears(seat);
@@ -84,6 +103,7 @@ impl<'a> Again<'a> {
                 "does" => { let k = seat()?; self.party.does(k, &Between::from_text(words.next()?)?); }
                 "comes" => { let k = seat()?; self.party.comes(k, Delver::from_index(words.next()?.parse().ok()?)?); }
                 "goes" => { let k = seat()?; self.party.goes(k); }
+                "crosses" => { let k = seat()?; if !self.party.crosses(k, Delver::from_index(words.next()?.parse().ok()?)?) { return None; } }
                 _ => {
                     let mut given = [Input::default(); SEATS];
                     for (i, t) in given.iter_mut().zip(line.split(' ')) { *i = Held::from_text(t)?.input(); }

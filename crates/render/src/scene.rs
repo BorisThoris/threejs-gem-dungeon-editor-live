@@ -30,6 +30,9 @@ use gem_core::tuning::wet::BARREL_HOLDS;
 use gem_matter::{Act, Figure, Part, V, span, light, yaw};
 use std::f32::consts::{FRAC_PI_2, PI, TAU};
 
+#[path = "courtyard.rs"]
+mod courtyard;
+
 #[derive(Clone, Copy, Pod, Zeroable)]
 #[repr(C)]
 pub struct Stamp { pos: [f32; 3], turn: [f32; 2], rect: [u16; 4], anchor: [i16; 2], tint: [u8; 4], extra: [u8; 4] }
@@ -58,7 +61,7 @@ const PLAINLY: Look = Look { rgb: [1.; 3], show: 1., flash: 0., gloss: 0., cut: 
 
 /// What the picture is taken of this frame.
 pub struct Shot<'a> { pub pack: Option<usize>, pub(crate) pack_motion: &'a crate::pack_motion::PackMotion, pub floor: &'a Floor, pub world: Option<&'a World>, pub(crate) events: &'a [gem_core::Event], pub level: &'a Level, pub cam: &'a Camera, pub pools: &'a Pools, pub glide: &'a Glide, pub day: Option<&'a Day>, pub time: f32, pub dt: f32, pub alpha: f32, /// No light flickers or flashes; and nothing that only stirs stirs.
-    pub even: bool, pub still: bool }
+    pub even: bool, pub still: bool, pub(crate) socket_lit: bool }
 impl Shot<'_> { /// How far open a door is drawn.
     fn opens(&self, i: usize) -> f32 { self.glide.at(What::Door, i as u32, self.floor.doors[i].open) }
     fn drops(&self, i: usize) -> f32 {
@@ -197,6 +200,7 @@ impl Scene {
         self.doors(s, atlas, m);
         if let Some(w) = s.world { for d in w.darts() { let (x, y, face) = d.stands(s.alpha); m.put(still(d.figure(), [x, y, s.level.ground_at(x, y) + gem_core::tuning::traps::DART_H], face)); } }
         self.burning(s, fx);
+        self.courtyard(s, m);
         if let Some(w) = s.world {
             self.night(s, w, m);
             self.lanterns(s, w);

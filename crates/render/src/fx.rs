@@ -122,6 +122,10 @@ impl Fx {
                     self.ring(e.x, e.y, 0.35, 1.6, 1.35, [100, 222, 201], 0.65);
                 }
             }
+            Ev::Crossed => {
+                let to = if cam.calm { 0.31 } else { 0.62 };
+                self.ring(e.x, e.y, 0.31, to, 0.7, [238, 188, 108], 0.7);
+            }
             Ev::Splash => { self.ring(x, y, 0.1, 0.9, 0.7, [130, 190, 210], 0.35); }
             Ev::Swing => {
                 // The head goes with the arm.
