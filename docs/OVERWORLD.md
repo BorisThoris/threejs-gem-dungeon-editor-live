@@ -32,6 +32,8 @@ Orra refits a Watch coat you are already wearing. The finished coat weighs less 
 
 A trellis on the north side of the kitchen garden takes six loose wood for a bed of herbs. Tend it after the cuttings take root. Frost and standing water stop the growth. Brew one Potion of Healing from the ripe plant if your satchel has room. The plant can be destroyed like the other herbs. Store the potion at the gate if you want to carry it with your next loadout.
 
+Open **Specialists** from **Village work** to see jobs and what is holding them up. At their stations, Orra takes eight iron to make a Snare, Bram takes six wood to make a Rattle, and Ilse takes six stone for a Scroll of Mapping. Each takes one order at a time and works on it only during a shift while the yard is awake. Return to the same specialist with room in your satchel to collect it and free the station for another job.
+
 Once the signs are paid for, the surface stays as you left it during ordinary trips below. The next descent can draw a new dungeon while the repaired crossing, damaged cart and growing herbs remain where you left them. An exact save keeps the bed’s remaining time. It pauses while you are below or away from the game. Starting a new run draws a fresh yard.
 
 When you start a fresh run after paying for the signs, check the north side of the ravine crossing and the windfall by the lean-to. Bring the wood you take from the windfall to the gap to lay planks. The low trail remains open while the crossing is broken.
