@@ -852,3 +852,25 @@ fn the_river_cuts_its_own_lip_above_the_hollow() {
     }
     assert!(divisions.len() > 1, "every river split at {divisions:?}");
 }
+
+/// A visitor who cleared the south way on an earlier dive still has a crate beside it.
+#[test]
+fn the_crates_pay_for_the_road_even_after_the_gap_is_open() {
+    use gem_matter::Stuff;
+    for (open, at) in [(0, STACKED[0]), (2, (59.5, 56.5))] {
+        let mut w = World::above_with(7, Delver::ALL[0], open);
+        assert!(w.floor.things.iter().any(|t| t.kind == ThingKind::Crate && !t.gone && (t.x, t.y) == at));
+        stand(&mut w, (at.0, at.1 - 1.1), at);
+        assert_eq!(w.player.craft.store.of(Stuff::Wood), 0);
+        for k in 0..420 {
+            let aim = facing(&w, at);
+            w.step(&Input { attack: k < 240 && k % 60 == 0, aim, pitch: -0.5, ..Default::default() });
+            w.events.clear();
+            if w.player.craft.store.of(Stuff::Wood) >= tuning::road::WOOD { break; }
+        }
+        let wood = w.player.craft.store.of(Stuff::Wood);
+        println!("seed 7, gap {open}, {wood} grains credited at {:.2} s", w.time);
+        assert!(wood >= tuning::road::WOOD, "seed 7, gap {open}, crate at {at:?} gave {wood} wood");
+        w.audit().unwrap();
+    }
+}

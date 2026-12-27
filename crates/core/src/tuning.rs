@@ -5089,3 +5089,8 @@ pub mod adrift {
     /// How far it is heard when the stone breaks and everything comes down.
     pub const FALLS_LOUD: f32 = 16.;
 }
+
+/// Timber for the signs at both of Bram's lamps, in loose grains.
+pub mod road {
+    pub const WOOD: u16 = 20;
+}
