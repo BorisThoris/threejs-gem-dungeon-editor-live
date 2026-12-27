@@ -143,13 +143,13 @@ mod tests {
         let aim = Input { aim: Some(std::f32::consts::PI), pitch: -0.2, ..Default::default() };
         let mut blows = 0;
         for _ in 0..12 {
-            if stone(&w) >= cost + KILN_TILES + 1 { break; }
+            if stone(&w) > cost + KILN_TILES { break; }
             w.step(&Input { attack: true, ..aim });
             blows += 1;
             for _ in 0..65 { w.step(&aim); }
         }
         let gathered = stone(&w);
-        assert!(gathered >= cost + KILN_TILES + 1, "{gathered} stone from {blows} blows, need fit {cost} and bedding {KILN_TILES}; {}", w.notice);
+        assert!(gathered > cost + KILN_TILES, "{gathered} stone from {blows} blows, need fit {cost} and bedding {KILN_TILES}; {}", w.notice);
 
         w.lab_stand(61.5, 49.6);
         assert!(w.kiln_fit_choice().4, "{:?}", w.kiln_fit_choice());
