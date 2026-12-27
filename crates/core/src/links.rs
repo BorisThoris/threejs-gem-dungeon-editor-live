@@ -158,13 +158,14 @@ pub struct Sight { pub to: PlaceId, pub by: [f32; 3], pub open: Vec<([f32; 4], f
 
 /// What goes through a hole, where it is in the world.
 pub(crate) enum Through { Body(Box<Mob>), Piece(Box<Lost>), Grain(Grain), /// A thing somebody may pick up: how high it is, how fast it goes and how it turns.
-    Goods(Box<Thing>, f32, V, V) }
+    Goods(Box<Thing>, f32, V, V), /// Dry granular material offered from specific source cells.
+    Heaps(Vec<(u32, Stuff)>) }
 /// From where, to where, and what.
 pub(crate) struct Goes { from: PlaceId, to: PlaceId, what: Through }
 
 impl Through {
     pub(crate) fn goes_by(mut self, by: [f32; 3]) -> Through {
-        match &mut self { Through::Body(m) => m.goes_elsewhere(by), Through::Piece(l) => l.goes_by(V(by[0], by[1], by[2])), Through::Grain(g) => *g = g.elsewhere(by), Through::Goods(t, z, ..) => (t.x, t.y, *z) = (t.x + by[0], t.y + by[1], *z + by[2]) }
+        match &mut self { Through::Body(m) => m.goes_elsewhere(by), Through::Piece(l) => l.goes_by(V(by[0], by[1], by[2])), Through::Grain(g) => *g = g.elsewhere(by), Through::Goods(t, z, ..) => (t.x, t.y, *z) = (t.x + by[0], t.y + by[1], *z + by[2]), Through::Heaps(_) => {} }
         self
     }
 }
@@ -449,7 +450,10 @@ impl World {
         for hole in links.holes.iter().filter(|h| h.over == from || h.under == from) {
             let to = |x: f32, y: f32, z: f32, up: f32| hole.leads(from, lie.world_of([x, y, z]), up);
             let by = |to: PlaceId| off(&lie, &links.lie(to));
-            if hole.over == from { self.runs_over(hole, &lie); }
+            if hole.over == from {
+                self.runs_over(hole, &lie);
+                self.heaps_over(hole, &lie, goes);
+            }
             let mut k = 0;
             while k < self.mobs.len() {
                 let m = &self.mobs[k];
@@ -524,6 +528,65 @@ impl World {
         }
     }
 
+    /// Heaps have no support where their cell lies in the shaft. Offer the exposed layer to the floor below.
+    fn heaps_over(&self, hole: &Hole, lie: &Lie, goes: &mut Vec<Goes>) {
+        if self.pools.runs == self.pools.cells.len() { return; }
+        let lip = lie.local_of([0., 0., hole.high()])[2];
+        let cells: Vec<_> = hole.tiles().flat_map(|(x, y)| {
+            let (x, y) = lie.under(x, y);
+            self.pools.tile(x, y)
+        }).filter_map(|at| {
+            let c = self.pools.cells[self.pools.place(at)?];
+            if !matches!(c.stuff, Stuff::Sand | Stuff::Gravel | Stuff::Earth) || c.wet > 0. { return None; }
+            let tile = self.pools.tile_of(at);
+            let (x, y) = self.pools.spot(at);
+            (self.floor.tiles[tile] == Tile::Floor && self.floor.flags[tile] & SOLID == 0
+                && self.floor.deck_over(tile).is_none() && self.floor.bare_at(x, y) < lip)
+                .then_some((at, c.stuff))
+        }).collect();
+        if !cells.is_empty() {
+            goes.push(Goes { from: hole.over, to: hole.under, what: Through::Heaps(cells) });
+        }
+    }
+
+    /// The lower floor takes only what can actually land. Whatever it cannot take is still in the source cell.
+    fn gives_heaps(&mut self, from: PlaceId, to: PlaceId, cells: Vec<(u32, Stuff)>) {
+        let [dx, dy, _] = off(&self.links().lie(from), &self.links().lie(to));
+        let Some(cells) = self.place_within(from, |w| cells.into_iter().filter_map(|(at, stuff)| {
+            let c = w.pools.cells[w.pools.place(at)?];
+            if c.stuff != stuff || c.wet > 0. { return None; }
+            let (x, y) = w.pools.spot(at);
+            Some((at, stuff, c.deep.smaller(1.), x + dx, y + dy))
+        }).collect::<Vec<_>>()) else { return };
+        if cells.is_empty() { return; }
+        let Some(taken) = self.place_within(to, |w| {
+            let mut taken = Vec::new();
+            for (at, stuff, much, x, y) in cells {
+                if !w.floor.inside(x.floor() as i32, y.floor() as i32) { continue; }
+                let tile = w.floor.idx(x, y);
+                if w.floor.tiles[tile] != Tile::Floor || w.floor.flags[tile] & SOLID != 0 { continue; }
+                let cell = w.pools.cell(x, y);
+                if w.pools.place(cell).is_some_and(|i| {
+                    let c = w.pools.cells[i];
+                    c.wet > 0. || c.under.is_some() || !matches!(c.stuff, Stuff::Sand | Stuff::Gravel | Stuff::Earth)
+                }) { continue; }
+                let got = w.flow_enter(cell, stuff, much);
+                if got > 0. {
+                    w.pools.run.came(stuff, got);
+                    taken.push((at, got));
+                }
+            }
+            taken
+        }) else { return };
+        if taken.is_empty() { return; }
+        self.place_within(from, |w| for (at, got) in taken {
+            w.pools.lift(at, got);
+            for side in 0..4 {
+                if let Some(n) = w.pools.beside(at, side) && w.pools.of_heap(n) { w.pools.wake(n); }
+            }
+        }).expect("the shaft source stays awake while the destination is filled");
+    }
+
     fn stream_over(&mut self, x: i32, y: i32, lip: f32) {
         let Some(on) = self.streams.place(&self.floor, x as f32 + 0.5, y as f32 + 0.5) else { return };
         let r = self.streams.reaches[on as usize];
@@ -565,6 +628,10 @@ impl World {
     /// And puts it where it comes out.
     pub(crate) fn gives_over(&mut self, g: Goes) {
         let Goes { from, to, what } = g;
+        let what = match what {
+            Through::Heaps(cells) => return self.gives_heaps(from, to, cells),
+            other => other,
+        };
         // In that very step the player may have gone away, and the place with them.
         let there = to == self.floor.place || self.links().awake().any(|p| p == to);
         let back = if there { self.place_within(to, |w| w.comes_through(what)).flatten() } else { Some(what) };
@@ -599,6 +666,7 @@ impl World {
                 if crate::tossing::thrown_bomb(to) { to.t = t.t; }
                 self.goods_sent(i, z - self.floor.ground_at(t.x, t.y), v, spin);
             }
+            Through::Heaps(_) => return Some(what),
             Through::Grain(_) if self.grains.len() >= GRAINS_MAX => return Some(what),
             Through::Grain(mut g) => { g.h -= self.floor.ground_at(g.x, g.y); self.grains.push(g); }
         }
@@ -1096,6 +1164,86 @@ mod tests {
         let mut w = World::resume(&w.save_exact()).expect("the reward is saved");
         for _ in 0..30 { w.boss(); }
         assert_eq!((w.player.gems, w.stats.taken, w.stats.kills), paid);
+    }
+
+    #[test]
+    fn dry_heaps_feed_a_shaft_once_and_keep_what_cannot_land() {
+        let mut w = World::lab_shaft(3);
+        let hole = w.links().holes[0];
+        let upper = w.links().lie(hole.over);
+        let lower = w.links().lie(hole.under);
+        let [dx, dy, lip] = upper.local_of([0., 0., hole.high()]);
+        let [ox, oy, _] = off(&upper, &lower);
+        let mut cells = hole.tiles().flat_map(|(x, y)| {
+            let (x, y) = upper.under(x, y);
+            w.pools.tile(x, y)
+        }).filter_map(|at| {
+            let (x, y) = w.pools.spot(at);
+            let tile = w.pools.tile_of(at);
+            (w.pools.place(at).is_none() && w.floor.tiles[tile] == Tile::Floor && w.floor.flags[tile] & SOLID == 0
+                && w.floor.deck_over(tile).is_none() && w.floor.bare_at(x, y) < lip)
+                .then_some([x, y])
+        }).collect::<Vec<_>>();
+        let mut places = w.place_within(hole.under, |w| {
+            cells.retain(|&[x, y]| {
+                let (x, y) = (x + ox, y + oy);
+                assert!(w.floor.inside(x.floor() as i32, y.floor() as i32));
+                let at = w.pools.cell(x, y);
+                w.pools.place(at).is_none() && w.heap_room(at) >= 0.5
+            });
+            cells.into_iter()
+        }).unwrap();
+        let sand = places.next().expect("a dry fall with room at the foot");
+        let gravel = places.next().expect("a second dry fall with room at the foot");
+        let rim = [hole.x as f32 + dx - 0.125, hole.y as f32 + dy + 0.125];
+        let s = Stuff::Sand;
+        let g = Stuff::Gravel;
+        // Less than a fluid drop, but an exact number of heap units.
+        let small = 1. / 32.;
+        let totals = |w: &World| [s, g].map(|stuff| w.pools.all_of(stuff));
+        let broken = |w: &World| [s, g].map(|stuff| w.pools.gone(stuff, crate::flow::Why::Broken));
+        let before = totals(&w);
+        let sent = broken(&w);
+        for ([x, y], stuff, deep) in [(sand, s, small), (gravel, g, 0.5), (rim, s, 0.25)] {
+            let at = w.pools.cell(x, y);
+            assert!(w.pools.place(at).is_none());
+            w.pools.lay(at, stuff, deep, 14.);
+        }
+        let [sx, sy] = sand;
+        let [gx, gy] = gravel;
+        let [rx, ry] = rim;
+        // The aligned destination cannot accept gravel yet.
+        let below = w.place_within(hole.under, |w| {
+            let at = w.pools.cell(gx + ox, gy + oy);
+            w.pools.lay(at, Stuff::Water, 1., 14.);
+            totals(w)
+        }).unwrap();
+        let pass = |w: &mut World| {
+            let mut goes = vec![];
+            w.lets_through(&mut goes);
+            for g in goes { w.gives_over(g); }
+        };
+        for _ in 0..3 { pass(&mut w); }
+        assert_eq!(w.pools.at(sx, sy), None, "dry sand leaves the shaft before saving");
+        let mut w = World::resume(&w.save_exact()).expect("both sides of the transfer were saved");
+        assert_eq!(w.pools.at(sx, sy), None);
+        assert_eq!(w.pools.at(gx, gy), Some((g, 0.5)));
+        assert_eq!(w.pools.at(rx, ry), Some((s, 0.25)));
+        w.place_within(hole.under, |w| {
+            assert_eq!(w.pools.at(sx + ox, sy + oy), Some((s, small)));
+            assert_eq!(w.pools.all_of(g), below[1]);
+            let at = w.pools.cell(gx + ox, gy + oy);
+            let (_, deep) = w.pools.at(gx + ox, gy + oy).expect("water still blocks gravel");
+            w.pools.lift(at, deep);
+        }).unwrap();
+        for _ in 0..3 { pass(&mut w); }
+        assert_eq!(totals(&w), [before[0] + 0.25, before[1]]);
+        assert_eq!(broken(&w), [sent[0] + small, sent[1] + 0.5]);
+        for stuff in [s, g] { assert!((w.pools.all_of(stuff) - w.pools.owed(stuff)).abs() < 0.001); }
+        w.place_within(hole.under, |w| {
+            assert_eq!(totals(w), [below[0] + small, below[1] + 0.5]);
+            for stuff in [s, g] { assert!((w.pools.all_of(stuff) - w.pools.owed(stuff)).abs() < 0.001); }
+        }).unwrap();
     }
 
     /// A piece that is struck off over a hole is found below: whole, once, and no longer above.
