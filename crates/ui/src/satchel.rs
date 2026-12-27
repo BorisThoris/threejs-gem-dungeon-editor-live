@@ -30,7 +30,9 @@ impl Satchel {
 }
 
 const ARMS: Id = 30;
+const ARM_LEFT: Id = 90;
 const SUPPORT: Id = 100;
+const ARM_RIGHT: Id = 106;
 const PAIRS: Id = 40;
 const DO: Id = 60;
 const NAME: Id = 70;
@@ -330,44 +332,58 @@ impl Ui {
         let rack = if ctx.device == Device::Touch { rack.max(self.thumb(ctx, 0.) + 2.) } else { rack };
         let slots = (((arms.h - 87.) / rack).floor() as usize).clamp(1, 6);
         let from = p.weapons.iter().position(|a| *a == p.weapon).unwrap_or(0).saturating_sub(slots - 1);
+        let grounded = w.arm_on_floor();
+        let reachable = w.open_pack().and_then(|i| w.satchel_arm(i));
         for (i, &a) in p.weapons.iter().skip(from).take(slots).enumerate() {
             let at = arms.top(rack);
-            let at = r(at.x, at.y, at.w, rack - 2.);
-            let grip = r(at.right() - 31., at.y, 31., at.h);
-            let hit = self.nav.item(ARMS + i as Id, r(at.x, at.y, at.w - grip.w, at.h), None);
-            let left = self.button(pen, ARMS + 60 + i as Id, grip, "L", true);
-            let held = p.visible_weapon_in(Hand::Right) == Some(a);
-            let held_left = p.visible_weapon_in(Hand::Left) == Some(a);
+            let mut at = r(at.x, at.y, at.w, rack - 2.);
+            let width = (at.w * 0.18).floor().clamp(25., 34.);
+            let right = at.foot_right(width);
+            let left = at.foot_right(width);
+            let hit = self.nav.item(ARMS + i as Id, at, None);
+            let free = self.satchel.moving.is_none();
+            let available = free && (Some(a) != grounded || Some(a) == reachable);
+            let held = |hand| p.visible_weapon_in(hand) == Some(a);
+            let shown_in_hand = Hand::ALL.into_iter().any(held);
             let k = p.gear.info(a);
-            pen.nine(Nine::Slot, r(at.x, at.y, at.w - grip.w, at.h), WHITE);
             let made = p.loot.get(a);
-            let tint = crate::armory::tint(made, if held { WHITE } else { [170, 162, 174, 255] });
+            pen.nine(Nine::Slot, at, WHITE);
+            let tint = crate::armory::tint(made, if shown_in_hand { WHITE } else { [170, 162, 174, 255] });
             pen.whole(self.art.held(&p.gear, a), r(at.x + 2., at.y + 1., 34., at.h - 2.), tint);
             if let Some(m) = made {
                 for j in 0..m.tier() { pen.rect(r(at.x + 4. + j as f32 * 5., at.bottom() - 3., 4., 1.), GOLD); }
             }
-            // A long name in a narrow rack leaves room for the tick, and not for the words after it.
+            // Shorten the name only where the two hand buttons leave little room.
             let name = made.map(|m| m.name(a));
-            let width = at.w - 52. - grip.w;
-            let name_fits = |s: &&str| pen.width(s) <= width;
-            let title = name.as_deref().filter(name_fits)
-                .or_else(|| Some(k.name).filter(name_fits))
-                .or_else(|| k.name.split_whitespace().last().filter(name_fits))
+            let name_width = (at.w - 42.).max(0.);
+            let fits = |s: &&str| pen.width(s) <= name_width;
+            let name = name.as_deref().filter(fits)
+                .or_else(|| Some(k.name).filter(fits))
+                .or_else(|| k.name.split_whitespace().last().filter(fits))
                 .unwrap_or("");
-            let wide = pen.width(title) <= at.w - 87. - grip.w;
-            let at = r(at.x, at.y, at.w - grip.w, at.h);
-            pen.line(r(at.x + 38., at.y, at.w - if wide { 87. } else { 52. }, at.h), Al::Left, title, if held { PALE } else { TEXT }, On::Shade);
-            if held { pen.icon(Icon::Check, at.right() - if wide { 47. } else { 11. }, at.y + ((at.h - 7.) / 2.).floor()); }
-            pen.line(r(at.right() - 50., at.y, 45., at.h), Al::Right, if held && wide { "right" } else { "" }, DIM, On::Shade);
-            if held_left { pen.icon(Icon::Check, grip.right() - 11., grip.y + ((grip.h - 7.) / 2.).floor()); }
-            if left && !held_left { acts.push(Action::EquipIn(Hand::Left, a)); }
-            if hit.on && self.satchel.moving.is_none() {
+            pen.line(r(at.x + 38., at.y, name_width, at.h), Al::Left, name, if shown_in_hand { PALE } else { TEXT }, On::Shade);
+            let mut inspect = hit.on;
+            for (hand, id, rect, label) in [(Hand::Left, ARM_LEFT, left, "L"), (Hand::Right, ARM_RIGHT, right, "R")] {
+                let button = self.nav.item(id + i as Id, rect, None);
+                let live = available && !held(hand);
+                let mut words = rect.pad(4., 0.);
+                if held(hand) { words.w -= 8.; }
+                self.button_face(pen, rect, button, live || held(hand));
+                pen.line(words, Al::Mid, label, if held(hand) { GOLD } else if live { TEXT } else { FAINT }, On::Shade);
+                if held(hand) { pen.icon(Icon::Check, rect.right() - 11., rect.y + ((rect.h - 7.) * 0.5).floor()); }
+                inspect |= button.on;
+                let go = button.go || hand == Hand::Right && hit.go;
+                if go && free {
+                    self.nav.sounds.push(if live { 1 } else { 3 });
+                    if live { acts.push(Action::EquipIn(hand, a)); }
+                }
+            }
+            if inspect && free {
                 shown = Some(a);
                 seen = Some(if let Some(m) = made {
                     (k.name, format!("Tier {}    {}", m.tier(), m.parts(a)), m.details(a), GOLD)
-                } else { (k.name, format!("{}{}", stats(w, a), bound(w, a)), k.blurb.into(), if held { PALE } else { TEXT }) });
+                } else { (k.name, format!("{}{}", stats(w, a), bound(w, a)), k.blurb.into(), if shown_in_hand { PALE } else { TEXT }) });
             }
-            if hit.go && self.satchel.moving.is_none() { if held { self.nav.sounds.push(3); } else { self.nav.sounds.push(1); acts.push(Action::Equip(a)); } }
         }
         arms.top(3.);
         // A pair of which one has neither half is not told: that there is one is for the finding.
