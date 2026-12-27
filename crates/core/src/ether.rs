@@ -491,6 +491,11 @@ impl Mob {
 
     /// The parts its muscles would bring into place if the room gave them room.
     pub(crate) fn wants_pose(&self, ahead: f32, out: &mut Vec<Part>, spare: &mut [Vec<Part>; 2]) {
+        let at = (self.px + (self.x - self.px) * ahead, self.py + (self.y - self.py) * ahead);
+        self.wants_pose_at(at, out, spare);
+    }
+
+    pub(crate) fn wants_pose_at(&self, (x, y): (f32, f32), out: &mut Vec<Part>, spare: &mut [Vec<Part>; 2]) {
         let f = self.figure();
         let (act, t) = self.act();
         // But a blow falls when it falls.
@@ -512,7 +517,6 @@ impl Mob {
         let face = yaw(self.face);
         let (tips, rolls, up) = self.poise();
         let (turn, shift) = if let Some((braces, shift)) = self.brace(out, tips, rolls) { (face.then(braces), face.go(shift)) } else if (tips, rolls) == (0., 0.) { (face, V::default()) } else { (face.then(gem_matter::pitch(tips)).then(gem_matter::roll(rolls)), V::default()) };
-        let (x, y) = (self.px + (self.x - self.px) * ahead, self.py + (self.y - self.py) * ahead);
         let root = V(x, y, self.h + (1. - low) * up) + shift;
         for p in out.iter_mut() { *p = Part { at: turn.go(p.at) + root, turn: turn.then(p.turn) }; }
     }

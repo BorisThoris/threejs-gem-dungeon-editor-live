@@ -67,7 +67,7 @@ impl World {
         let now = self.floor.doors[i].open;
         if alpha >= 1. { return now; }
         let Some(before) = self.door_open_before_step(i) else { return now; };
-        let alpha = self.door_phase_for_delvers(i, alpha);
+        let alpha = self.door_phase_for_delvers(i, self.before_current_alpha(alpha));
         if alpha <= 0. { return before; }
         now - (now - before) * (1. - alpha)
     }

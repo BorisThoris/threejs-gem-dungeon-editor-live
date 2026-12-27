@@ -110,13 +110,22 @@ impl Mob {
         self.fit_shield_doors(world, ahead, None, out);
     }
 
+    /// The shield from the same accepted movement as the displayed body.
+    pub fn stand_shield_drawn(&self, world: &World, drawn: crate::DrawnMob<'_>, doors: &dyn Fn(usize) -> crate::doors::DoorPose, out: &mut Vec<Part>, spare: &mut [Vec<Part>; 2]) {
+        if self.shield.is_none() { return out.clear(); }
+        if drawn.current_parts(true, out) { return; }
+        self.stand_drawn(world, drawn, doors, out, spare);
+        self.fit_shield_at(world, drawn.at.2, Some(doors), out);
+    }
+
     fn fit_shield_doors(&self, world: &World, ahead: f32, doors: Option<&dyn Fn(usize) -> crate::doors::DoorPose>, out: &mut Vec<Part>) {
+        self.fit_shield_at(world, self.pose_root(&world.floor, ahead).2, doors, out);
+    }
+
+    fn fit_shield_at(&self, world: &World, z: f32, doors: Option<&dyn Fn(usize) -> crate::doors::DoorPose>, out: &mut Vec<Part>) {
         let Some(h) = &self.shield else { return out.clear() };
-        let floor = &world.floor;
         let hand = out[arm(self.figure()).1 as usize].at;
         let face = self.face - SIDE_TURN * (1. - h.up);
-        let (x, y) = (self.px + (self.x - self.px) * ahead, self.py + (self.y - self.py) * ahead);
-        let z = if floor.tall { self.pz + (self.z - self.pz) * ahead } else { floor.ground_at(x, y) };
         let grip = hand + V(0., 0., z);
         let radius = gem_matter::shields::RADIUS;
         let room = crate::wall_pose::Room::around_world_doors(world, grip, radius + 0.16, doors);

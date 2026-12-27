@@ -712,11 +712,28 @@ impl Mob {
         self.fit(&world.floor, &world.props, &world.building.leaves, Some(world.time), Some(doors), ahead, out, spare)
     }
 
+    /// Draw the accepted parts, using the same displayed room for the earlier movement.
+    pub fn stand_drawn(&self, world: &World, drawn: crate::DrawnMob<'_>, doors: &dyn Fn(usize) -> DoorPose, out: &mut Vec<Part>, spare: &mut [Vec<Part>; 2]) -> u16 {
+        if drawn.current_parts(false, out) { return 0; }
+        self.wants_pose_at((drawn.at.0, drawn.at.1), out, spare);
+        self.sways(drawn.ahead, out);
+        if drawn.rig_shift != V::default() && let Some(limp) = &self.limp {
+            let frame = frame(self.figure());
+            if limp.limbs.len() == frame.bones.len() {
+                for (p, &k) in out.iter_mut().zip(&frame.of) {
+                    if limp.limbs[k as usize].mass > 0. { p.at = p.at + drawn.rig_shift; }
+                }
+            }
+        }
+        self.fit_at(&world.floor, &world.props, &world.building.leaves, Some(world.time), Some(doors), drawn.at, out, spare)
+    }
+
     fn fit(&self, floor: &Floor, props: &[crate::props::Prop], leaves: &[crate::doors::Leaf], time: Option<f32>, doors: Option<&dyn Fn(usize) -> DoorPose>, ahead: f32, out: &mut Vec<Part>, spare: &mut [Vec<Part>; 2]) -> u16 {
         self.stand(ahead, out, spare);
-        let x = self.px + (self.x - self.px) * ahead;
-        let y = self.py + (self.y - self.py) * ahead;
-        let z = if floor.tall { self.pz + (self.z - self.pz) * ahead } else { floor.ground_at(x, y) };
+        self.fit_at(floor, props, leaves, time, doors, self.pose_root(floor, ahead), out, spare)
+    }
+
+    fn fit_at(&self, floor: &Floor, props: &[crate::props::Prop], leaves: &[crate::doors::Leaf], time: Option<f32>, doors: Option<&dyn Fn(usize) -> DoorPose>, V(x, y, z): V, out: &mut Vec<Part>, spare: &mut [Vec<Part>; 2]) -> u16 {
         let rise = V(0., 0., z);
         let f = self.figure();
         let shape = shape(f);

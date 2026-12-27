@@ -76,7 +76,7 @@ pub struct Now<'a> {
     pub fine: u32, pub calm: bool, /// A machine that would rather move blocks of four.
     pub weak: bool, /// Where a charge is running through the wet.
     pub struck: &'a [(f32, f32)], /// What came out of the walls just now.
-    pub broke: &'a [crate::broke::Bit], pub dt: f32,
+    pub broke: &'a [crate::broke::Bit], pub dt: f32, pub alpha: f32,
 }
 
 // ------------------------------------------------------------------ motes
@@ -334,12 +334,13 @@ impl Ether {
                 }
             }
         }
-        for m in w.mobs.iter().filter(|m| !m.gone && m.body.hot > 0 && near(m.x, m.y)) {
+        for m in w.mobs.iter().filter(|m| !m.gone && m.body.hot > 0) {
+            let at = w.drawn_mob_at(m, now.alpha).at;
+            if !near(at.0, at.1) { continue; }
             let size = gem_matter::plan(m.figure()).size;
-            let g = now.level.ground_at(m.x, m.y);
             let n = self.due((m.body.hot as f32).min(150.) * 0.9, dt);
             let up = size.1 * self.unit();
-            self.spray(n, [m.x, m.y, g + m.h + up], size.0 * 0.4, 0.3, 0.3, Kind::Flame, &FIRE, 1., (0.9, 1.8));
+            self.spray(n, [at.0, at.1, at.2 + m.h + up], size.0 * 0.4, 0.3, 0.3, Kind::Flame, &FIRE, 1., (0.9, 1.8));
         }
         // Furniture burns where the fire has got to in it.
         for p in w.props.iter().filter(|p| p.body.hot > 0) {

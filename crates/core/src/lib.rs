@@ -162,6 +162,8 @@ pub mod tumble;
 mod wall_pose;
 mod mob_slide;
 mod current_motion;
+mod mob_path;
+pub use mob_path::DrawnMob;
 pub mod contact;
 mod swing_body;
 pub mod tuning;

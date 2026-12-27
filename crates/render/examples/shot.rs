@@ -2,7 +2,7 @@
 //!
 //!   cargo run --release -p gem_render --example shot -- <out-dir> <scene>... [--size 1920x1080] [--seed 7] [--bench]
 //!
-//! Scenes are listed in `stage`. `door-tick` and `delver-corner` take three pictures of one physics step.
+//! Scenes are listed in `stage`. `door-tick`, `delver-corner` and `creature-current` take pictures within one physics step.
 //! Refuses to draw on anything but the RTX 3090.
 
 use gem_core::map::{MobKind, RoomKind, ThingKind};
@@ -11,6 +11,9 @@ use gem_render::Renderer;
 use gem_ui::{Settings, UiFrame};
 use std::pin::pin;
 use std::task::{Context, Poll, Waker};
+
+#[path = "../tests/fixtures/creature_current.rs"]
+mod creature_current_fixture;
 
 /// Native wgpu futures are ready at once, or as soon as the driver answers.
 fn wait<T>(f: impl Future<Output = T>) -> T {
@@ -275,6 +278,24 @@ fn delver_corner(r: &mut Renderer, out: &std::path::Path) {
     println!("delver-corner: {from:?} through {elbow:?} to {to:?}, phases 0, 0.5, 1 | {}", r.info());
 }
 
+fn creature_current(r: &mut Renderer, out: &std::path::Path) {
+    let (mut world, view) = creature_current_fixture::stage();
+    let ui = UiFrame::default();
+    let settings = Settings { calm: true, flashes: false, bob: false, ..Default::default() };
+    for _ in 0..25 {
+        r.frame(Some(&world), view, 1., 1. / 15., &[], &ui, &settings).expect("the creature before the tick");
+    }
+    let path = creature_current_fixture::advance(&mut world);
+    creature_current_fixture::check(&world, path);
+
+    std::fs::create_dir_all(out).expect("the capture directory");
+    for (phase, alpha) in [("00", 0.), ("25", 0.25), ("50", 0.5), ("75", 0.75), ("100", 1.)] {
+        r.frame(Some(&world), view, alpha, 0., &[], &ui, &settings).expect("a sub-tick creature picture");
+        save(&out.join(format!("creature-current-{phase}.png")), r.read_pixels());
+    }
+    println!("creature-current: {:?} through {:?} to {:?} | {}", path[0], path[1], path[2], r.info());
+}
+
 fn main() {
     let args: Vec<String> = std::env::args().skip(1).collect();
     let value = |k: &str| args.iter().position(|a| a == k).and_then(|i| args.get(i + 1)).cloned();
@@ -304,6 +325,11 @@ fn main() {
         if name == "delver-corner" {
             r = r.afresh(w, h);
             delver_corner(&mut r, &out);
+            continue;
+        }
+        if name == "creature-current" {
+            r = r.afresh(w, h);
+            creature_current(&mut r, &out);
             continue;
         }
         let mut world = stage(name, seed);

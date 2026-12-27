@@ -22,7 +22,7 @@ fn fraction(hit: CurrentHit, by: V) -> f32 {
 
 impl World {
     /// Resolve the water's quiet displacement after the ordinary movement and impact pass.
-    pub(crate) fn current_moves(&self, mobs: &mut [Mob], wants: &mut [V]) {
+    pub(crate) fn current_moves(&mut self, mobs: &mut [Mob], wants: &mut [V]) {
         let mut order: Vec<_> = (0..mobs.len()).filter(|&k| wants[k].len() > SEAM).collect();
         // A body further downstream has already made its own room when another follows.
         let along = |k: usize| V(mobs[k].x, mobs[k].y, 0.).dot(wants[k].norm());
@@ -35,7 +35,7 @@ impl World {
             let advance = self.current_change(source, &trial);
             if advance.len() <= SEAM { continue; }
             let peers = CurrentPeers::new(self, mobs.iter().enumerate().filter(|(i, m)| *i != k && close(source, m, advance.len() * 2.)));
-            if peers.is_empty() { mobs[k] = trial; continue; }
+            if peers.is_empty() { self.notes_current_move(source, &trial, None); mobs[k] = trial; continue; }
             let before = CurrentPose::at(self, source);
             let hit = peers.first_hit(&before, advance);
             if let Some(hit) = hit {
@@ -46,15 +46,20 @@ impl World {
                     let left = wants[hit.k];
                     let dir = left.norm();
                     wants[hit.k] = left - dir * gave.dot(dir).clamp(0., left.len());
+                    self.notes_current_move(source, &driver, Some((other, &receiver)));
                     mobs[k] = driver;
                     mobs[hit.k] = receiver;
                     continue;
                 }
             } else if peers.permits(&before, &CurrentPose::at(self, &trial), None) {
+                self.notes_current_move(source, &trial, None);
                 mobs[k] = trial;
                 continue;
             }
-            if let Some(limited) = self.current_limited(source, &before, &peers, advance, 0.25, false, hit) { mobs[k] = limited; }
+            if let Some(limited) = self.current_limited(source, &before, &peers, advance, 0.25, false, hit) {
+                self.notes_current_move(source, &limited, None);
+                mobs[k] = limited;
+            }
         }
     }
 

@@ -71,7 +71,7 @@ fn a_leaf_at_half_a_step_fits_the_arm_and_the_shield_at_the_drawn_angle() {
                     m.stand_in(&reference, ahead, &mut expected, &mut spare);
 
                     if !arm && grain_moved(m.figure(), &endpoint, &expected, |z| matches!(z, Zone::ArmL | Zone::ArmR)) {
-                        shot.fit_mob(&w, &m, &mut shown, &mut spare);
+                        shot.fit_mob(&w, &m, w.drawn_mob_at(&m, ahead), &mut shown, &mut spare);
                         assert!(shown == expected, "the rendered arm follows the leaf at {at:?}");
                         arm = true;
                     }
@@ -80,7 +80,7 @@ fn a_leaf_at_half_a_step_fits_the_arm_and_the_shield_at_the_drawn_angle() {
                         m.stand_shield(&w, ahead, &mut endpoint, &mut spare);
                         m.stand_shield(&reference, ahead, &mut expected, &mut spare);
                         if grain_moved(Figure::Shield, &endpoint, &expected, |_| true) {
-                            shot.fit_mob_shield(&w, &m, &mut shown, &mut spare);
+                            shot.fit_mob_shield(&w, &m, w.drawn_mob_at(&m, ahead), &mut shown, &mut spare);
                             assert!(shown == expected, "the rendered shield rim follows the leaf at {at:?}");
                             shield = true;
                         }

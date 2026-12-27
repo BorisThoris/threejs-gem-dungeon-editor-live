@@ -469,7 +469,7 @@ impl Renderer {
         self.fx.draw(&mut self.scene.marks, &self.cam);
         if let Some(w) = world { let s = &mut self.scene; billows::draw(w, &s.glows, &self.cam, alpha, &mut s.marks); }
 
-        let now = ether::Now { world, cam: &self.cam, level: &self.level, flame: self.hands.flame, muzzle: self.hands.muzzle, ui, ui_scale: self.fine().1, fine: self.fine().0, calm: settings.calm, weak: settings.touch_controls, struck: &self.pools.sparks, broke: &self.broke.bits, dt };
+        let now = ether::Now { world, cam: &self.cam, level: &self.level, flame: self.hands.flame, muzzle: self.hands.muzzle, ui, ui_scale: self.fine().1, fine: self.fine().0, calm: settings.calm, weak: settings.touch_controls, struck: &self.pools.sparks, broke: &self.broke.bits, dt, alpha };
         self.ether.frame(&self.gpu, &self.targets, &now, events);
 
         // --- one buffer for every instance
@@ -567,7 +567,7 @@ impl Renderer {
     fn menu(&mut self, dt: f32, ui: &UiFrame, settings: &Settings) -> Result<Frame, String> {
         self.comes_to(false);
         self.pace.rest();
-        let now = ether::Now { world: None, cam: &self.cam, level: &self.level, flame: None, muzzle: None, ui, ui_scale: self.fine().1, fine: self.fine().0, calm: settings.calm, weak: settings.touch_controls, struck: &[], broke: &[], dt };
+        let now = ether::Now { world: None, cam: &self.cam, level: &self.level, flame: None, muzzle: None, ui, ui_scale: self.fine().1, fine: self.fine().0, calm: settings.calm, weak: settings.touch_controls, struck: &[], broke: &[], dt, alpha: 1. };
         self.ether.frame(&self.gpu, &self.targets, &now, &[]);
         self.bytes.clear();
         self.lay_out(ui);

@@ -21,7 +21,7 @@ use gem_core::nav::clear;
 use gem_core::places::Which;
 use gem_core::props::{askew, stance, stand};
 use gem_core::doors::{DoorPose, figure, hang_at, placement};
-use gem_core::{Light, LightKind, Mob, Mode, Relic, Weapon, World, tuning::{*, growth::CAP_SWELLS, building::ROOF_WARNS}};
+use gem_core::{DrawnMob, Light, LightKind, Mob, Mode, Relic, Weapon, World, tuning::{*, growth::CAP_SWELLS, building::ROOF_WARNS}};
 use gem_core::ether::Body;
 use gem_core::lying;
 use gem_core::shards::rubble::Patch;
@@ -78,12 +78,12 @@ impl Shot<'_> {
         }
     }
 
-    fn fit_mob(&self, world: &World, m: &Mob, out: &mut Vec<Part>, spare: &mut [Vec<Part>; 2]) {
-        m.stand_at_doors(world, self.alpha, &|i| self.door_pose(i), out, spare);
+    fn fit_mob(&self, world: &World, m: &Mob, drawn: DrawnMob, out: &mut Vec<Part>, spare: &mut [Vec<Part>; 2]) {
+        m.stand_drawn(world, drawn, &|i| self.door_pose(i), out, spare);
     }
 
-    fn fit_mob_shield(&self, world: &World, m: &Mob, out: &mut Vec<Part>, spare: &mut [Vec<Part>; 2]) {
-        m.stand_shield_at_doors(world, self.alpha, &|i| self.door_pose(i), out, spare);
+    fn fit_mob_shield(&self, world: &World, m: &Mob, drawn: DrawnMob, out: &mut Vec<Part>, spare: &mut [Vec<Part>; 2]) {
+        m.stand_shield_drawn(world, drawn, &|i| self.door_pose(i), out, spare);
     }
 
     /// How far flames get in this frame.
@@ -264,8 +264,9 @@ impl Scene {
         for m in &w.mobs {
             // Hidden entirely while it is waiting somewhere else.
             if m.gone || m.mode == Mode::Away && matches!(m.kind, MobKind::Harrier | MobKind::Cutpurse) { continue; }
-            let (x, y) = (m.px + (m.x - m.px) * s.alpha, m.py + (m.y - m.py) * s.alpha);
-            let g = if w.floor.tall { m.pz + (m.z - m.pz) * s.alpha + s.level.drifted(&w.floor, x, y) } else { s.level.ground_at(x, y) };
+            let drawn = w.drawn_mob_at(m, s.alpha);
+            let V(x, y, at) = drawn.at;
+            let g = if w.floor.tall { at + s.level.drifted(&w.floor, x, y) } else { s.level.ground_at(x, y) };
             let far = (x - s.cam.eye[0]).hypot(y - s.cam.eye[1]);
             if m.kind == MobKind::Sentry && far < 26. {
                 let hot = m.mode != Mode::Idle;
@@ -274,7 +275,7 @@ impl Scene {
                 let mid = [x + v.cos() * SENTRY_RANGE * 0.5, y + v.sin() * SENTRY_RANGE * 0.5, g + 1.7];
                 if s.cam.sees(mid, SENTRY_RANGE * 0.56) { self.marks.push(mark(3, mid, [SENTRY_RANGE * 0.56; 2], [v, SENTRY_HALF, SENTRY_RANGE, 0.], rgb, gain, 1., 0)); }
             }
-            self.creature(w, m, x, y, g, s, fx, far, out);
+            self.creature(w, m, drawn, g, s, fx, far, out);
         }
     }
 
@@ -362,8 +363,9 @@ impl Scene {
         if far < 3. || s.cam.sees([p.x, p.y, g], long) { self.marks.push(ground(12, p.x, p.y, g + 0.02, long.max(wide), [p.face, long, wide, 0.], [0, 0, 0], 0., 0.8 * near)); }
     }
 
-    fn creature(&mut self, w: &World, m: &Mob, x: f32, y: f32, g: f32, s: &Shot, fx: &mut Fx, far: f32, out: &mut Grains) {
+    fn creature(&mut self, w: &World, m: &Mob, drawn: DrawnMob, g: f32, s: &Shot, fx: &mut Fx, far: f32, out: &mut Grains) {
         use MobKind::*;
+        let V(x, y, at) = drawn.at;
         // Its footprint.
         let r = match m.kind {
             Warden | Keeper => 0.6, Bonehand | Husk => 0.4, Cutpurse => 0.34, Harrier => 0.6, Golem => 0.7, Clockwork => 0.45, Slime => 0.65, Gob => 0.36,
@@ -376,10 +378,9 @@ impl Scene {
         let (close, casts) = (far < FAR && m.kind != Bats, m.kind != Reaper);
         // The articulated pose supplies the body height, including the contact response.
         let h = s.glide.at(What::Height, m.id, m.h);
-        let at = if s.floor.tall { m.pz + (m.z - m.pz) * s.alpha } else { s.floor.ground_at(x, y) };
         if !s.cam.sees([x, y, g + h + 1.3], 2.6) && far > 3. {
             // Its shadow and its light can be in the picture when it is not.
-            if close { s.fit_mob(w, m, &mut self.parts, &mut out.spare); self.near.note(m.id, m.figure(), &m.body, &self.parts, at, casts); }
+            if close { s.fit_mob(w, m, drawn, &mut self.parts, &mut out.spare); self.near.note(m.id, m.figure(), &m.body, &self.parts, at, casts); }
             return;
         }
         let dead = m.mode == Mode::Dead;
@@ -397,12 +398,12 @@ impl Scene {
             }
         } else if m.kind == Sentry {
             out.put(Pose { glow: if m.mode == Mode::Idle { 0. } else { 0.1 }, ..still(Figure::Sentry, [x, y, g], s.glide.at(What::Beam, m.id, m.v)) });
-            if close { s.fit_mob(w, m, &mut self.parts, &mut out.spare); self.near.note(m.id, m.figure(), &m.body, &self.parts, at, casts); }
+            if close { s.fit_mob(w, m, drawn, &mut self.parts, &mut out.spare); self.near.note(m.id, m.figure(), &m.body, &self.parts, at, casts); }
         } else if m.body.skin.is_empty() || m.body.left > 0 {
             if let Some(w) = s.world { out.wet = if m.body.damped() { 0. } else { w.tread.wet(m.id) }; }
             out.sick = m.body.ill;
-            out.body(m.id, m.figure(), &m.body, at, flash, warn, |parts, spare| { s.fit_mob(w, m, parts, spare); if close { self.near.note(m.id, m.figure(), &m.body, parts, at, casts); } }); }
-        if let Some(l) = &m.shield { out.body(SHIELDS | m.id, Figure::Shield, &l.body, at, 0., 0., |parts, spare| { s.fit_mob_shield(w, m, parts, spare); }); }
+            out.body(m.id, m.figure(), &m.body, at, flash, warn, |parts, spare| { s.fit_mob(w, m, drawn, parts, spare); if close { self.near.note(m.id, m.figure(), &m.body, parts, at, casts); } }); }
+        if let Some(l) = &m.shield { out.body(SHIELDS | m.id, Figure::Shield, &l.body, at, 0., 0., |parts, spare| { s.fit_mob_shield(w, m, drawn, parts, spare); }); }
         let up = (1. - h * 0.2).max(0.3) * if m.body.skin.is_empty() { 1. } else { (m.body.left as f32 / m.body.skin.len() as f32).sqrt() };
         if up > 0.05 { self.shade(x, y, g, r * up * 1.2, 0.6 * up); }
         if dead { return; }
