@@ -2,7 +2,7 @@
 
 use crate::decks::{PLANKS, THICK};
 use crate::garden::MEADOW;
-use crate::heights::{CLIMB, HEAD, WAYS};
+use crate::heights::{CLIMB, HEAD, RISER, WAYS};
 use crate::land::Soil;
 use crate::map::{SOLID, Tile};
 use crate::sim::{Target, angle_gap};
@@ -15,15 +15,24 @@ use gem_matter::same::{Alike, Same};
 pub(crate) const SPAN: u16 = 3;
 const HALF_WIDTH: i32 = 4;
 const HALF_LENGTH: i32 = 4;
+/// How far above or below level the player looks to change the next board's height.
+const TILT: f32 = 0.22;
 
 fn plot_contains(x: f32, y: f32) -> bool {
     (x - MEADOW.0).abs() <= HALF_WIDTH as f32 && (y - MEADOW.1).abs() <= HALF_LENGTH as f32
 }
 
 enum Work {
-    Lay(f32),
+    Lay(f32, Lay),
     Lift,
     Wait(&'static str),
+}
+
+enum Lay { Ground, Landing, Step }
+impl Lay {
+    fn line(&self) -> &'static str {
+        match self { Self::Ground => "Lay meadow boards", Self::Landing => "Extend the landing", Self::Step => "Lay a raised step" }
+    }
 }
 
 impl World {
@@ -68,27 +77,36 @@ impl World {
         {
             return Work::Wait("Find an open, dry meadow square");
         }
-        let top = [(0., 0.), (1., 0.), (0., 1.), (1., 1.)].into_iter()
+        let low = [(0., 0.), (1., 0.), (0., 1.), (1., 1.)].into_iter()
             .map(|(u, v)| f.ground_in(tile, u, v)).fold(f.ground_at(x, y), Alike::larger) + PLANKS;
         let from = self.player_place();
         let from_tile = f.tile_of(from);
         let (fx, fy) = self.plot_middle(from_tile);
-        let rim = if from == from_tile {
-            f.bare_in(from, 0.5 + (x - fx) * 0.499, 0.5 + (y - fy) * 0.499)
-        } else {
-            f.deck_faces(from - f.tiles.len()).1
+        let from_deck = from.checked_sub(f.tiles.len());
+        let (from_top, rim) = match from_deck {
+            Some(k) => { let top = f.deck_faces(k).1; (top, top) }
+            None => (f.ground[from], f.bare_in(from, 0.5 + (x - fx) * 0.499, 0.5 + (y - fy) * 0.499)),
         };
-        let from_top = if from == from_tile { f.ground[from] } else { rim };
-        if top - THICK > f.bare_at(x, y).smaller(f.ground[tile]) || (top - rim).abs() > CLIMB
-            || (top - from_top).abs() > CLIMB || (top - p.z).abs() > CLIMB
+        let base = f.bare_at(x, y).smaller(f.ground[tile]);
+        let (top, lay) = if self.sim.pitch >= -TILT && from_deck.is_some_and(|k| f.decks[k].span == SPAN) {
+            if f.unborne().contains(&from_tile) { return Work::Wait("The boards under you need support"); }
+            let (top, lay) = if self.sim.pitch > TILT { (from_top + RISER, Lay::Step) } else { (from_top, Lay::Landing) };
+            if top < low { return Work::Wait("Look down to build on the ground here"); }
+            if top - base > 3. * RISER { return Work::Wait("That is too high above the ground"); }
+            (top, lay)
+        } else {
+            if low - THICK > base { return Work::Wait("Boards need firm, level ground"); }
+            (low, Lay::Ground)
+        };
+        if (top - rim).abs() > CLIMB || (top - from_top).abs() > CLIMB || (top - p.z).abs() > CLIMB
             || f.ceil[tile].smaller(f.ceil[from_tile]) - top.larger(rim) < HEAD
         {
-            return Work::Wait("Boards need firm, level ground and room to walk");
+            return Work::Wait("Leave enough room to step onto the boards");
         }
         if !self.sees_plot(x, y, top) {
             return Work::Wait("Move closer to the open side");
         }
-        Work::Lay(top)
+        Work::Lay(top, lay)
     }
 
     fn plot_middle(&self, tile: usize) -> (f32, f32) {
@@ -108,8 +126,9 @@ impl World {
         let cost = bridge_wood();
         let held = self.player.craft.store.of(Stuff::Wood);
         let (text, ok) = match self.plot_plan(tile) {
-            Work::Lay(_) if held >= cost => (format!("Lay meadow boards\nSpend {cost} loose wood"), true),
-            Work::Lay(_) => (format!("Meadow plot\n{held}/{cost} wood. Split a windfall by the lean-to"), false),
+            Work::Lay(_, Lay::Landing) if held >= cost => (format!("Extend the landing\n{cost} wood. Look up for a step"), true),
+            Work::Lay(_, lay) if held >= cost => (format!("{}\nSpend {cost} loose wood", lay.line()), true),
+            Work::Lay(_, lay) => (format!("{}\n{held}/{cost} wood. Split a windfall by the lean-to", lay.line()), false),
             Work::Lift => ("Lift meadow boards\nSalvage the wood it leaves".into(), true),
             Work::Wait(reason) => (format!("Meadow plot\n{reason}"), false),
         };
@@ -120,7 +139,7 @@ impl World {
         if !self.plot_open() || self.plot_tile() != Some(tile) { return; }
         let (x, y) = self.plot_middle(tile);
         match self.plot_plan(tile) {
-            Work::Lay(top) if self.stock_used(Stuff::Wood, bridge_wood()) => {
+            Work::Lay(top, _) if self.stock_used(Stuff::Wood, bridge_wood()) => {
                 self.lay_paid_boards(x, y, top, SPAN);
                 self.say("Boards laid on the meadow.");
             }
@@ -161,7 +180,7 @@ mod tests {
     }
 
     fn press(w: &mut World) {
-        w.step(&Input { aim: Some(w.player.face), use_: true, ..Default::default() });
+        w.step(&Input { aim: Some(w.player.face), pitch: -0.5, use_: true, ..Default::default() });
     }
 
     fn walk(w: &mut World, to: (f32, f32)) {
@@ -186,7 +205,7 @@ mod tests {
                     if w.floor.tiles[i] != Tile::Floor || w.floor.flags[i] & SOLID != 0 { continue; }
                     face(w, from, to);
                     w.player.motion.bend = 1.;
-                    if w.plot_tile() == Some(tile) && matches!(w.plot_plan(tile), Work::Lay(_)) {
+                    if w.plot_tile() == Some(tile) && matches!(w.plot_plan(tile), Work::Lay(_, Lay::Ground)) {
                         out.push((i, tile));
                     }
                 }
@@ -308,5 +327,65 @@ mod tests {
         for _ in 0..60 { w.step(&Input::default()); }
         assert!(w.floor.deck_over(tile).is_none());
         assert!(w.player.craft.store.of(Stuff::Wood) <= bridge_wood());
+    }
+
+    #[test]
+    fn a_raised_step_and_its_landing_hold_until_their_approach_is_lifted() {
+        let mut w = yard(7);
+        let [start, ground, step, landing] = [(41.5, 45.5), (40.5, 45.5), (39.5, 45.5), (39.5, 46.5)];
+        let [low, high, end] = [ground, step, landing].map(|(x, y)| w.floor.idx(x, y));
+        w.player.craft.store.add(Stuff::Wood, 3 * bridge_wood());
+        face(&mut w, start, ground);
+        crouch(&mut w);
+        press(&mut w);
+        let a = w.floor.deck_over(low).expect("the ground boards were laid");
+        walk(&mut w, ground);
+        let add = |w: &mut World, to: (f32, f32), pitch, title| {
+            let aim = Some((to.1 - w.player.y).arctangent2(to.0 - w.player.x));
+            let input = Input { aim, pitch, ..Default::default() };
+            w.step(&input);
+            assert!(w.prompt.as_ref().is_some_and(|p| p.ok && p.text.starts_with(title)), "{:?}", w.prompt);
+            w.step(&Input { use_: true, ..input });
+        };
+        add(&mut w, step, 0.4, "Lay a raised step");
+        let b = w.floor.deck_over(high).expect("the raised step was laid");
+        assert_eq!(w.floor.deck_faces(b).1 - w.floor.deck_faces(a).1, RISER);
+        walk(&mut w, step);
+        assert_eq!(w.player.z, w.floor.deck_faces(b).1);
+        add(&mut w, landing, 0., "Extend the landing");
+        let c = w.floor.deck_over(end).expect("the landing was laid");
+        assert_eq!(w.floor.deck_faces(c).1, w.floor.deck_faces(b).1);
+        walk(&mut w, landing);
+        assert_eq!(w.player.z, w.floor.deck_faces(c).1);
+        walk(&mut w, step);
+        walk(&mut w, ground);
+        walk(&mut w, start);
+        assert_eq!(w.player.craft.store.of(Stuff::Wood), 0);
+
+        w.finish_ahead();
+        let mut w = World::resume(&w.save_exact()).unwrap();
+        assert_eq!((w.floor.deck_over(low), w.floor.deck_over(high), w.floor.deck_over(end)), (Some(a), Some(b), Some(c)));
+        assert_eq!((w.floor.deck_faces(b).1 - w.floor.deck_faces(a).1, w.floor.deck_faces(c).1 - w.floor.deck_faces(b).1), (RISER, 0.));
+        // The hollow lies below the raised boards. Leave the low platform as their only foundation.
+        let mut under: Vec<_> = [high, end].into_iter().chain(w.floor.beside(high)).chain(w.floor.beside(end)).collect();
+        under.sort_unstable();
+        under.dedup();
+        let base = w.floor.deck_faces(a).1;
+        let hollow = w.floor.deck_faces(b).1 - CLIMB - PLANKS;
+        for i in under {
+            let to = if i == low { base - THICK } else { hollow };
+            if w.floor.ground[i] > to { w.floor.sink(i, w.floor.ground[i] - to); }
+        }
+        w.lab_relaid();
+        assert!(w.floor.deck_rests(a).1);
+        assert_eq!((w.floor.deck_rests(b), w.floor.deck_rests(c)), (([false; 4], false), ([false; 4], false)));
+        assert!(w.floor.unborne().is_empty(), "the two raised boards are held by the low platform");
+        face(&mut w, start, ground);
+        crouch(&mut w);
+        press(&mut w);
+        assert!(w.floor.deck_over(low).is_none());
+        for _ in 0..120 { w.step(&Input::default()); }
+        assert!(w.floor.deck_over(high).is_none() && w.floor.deck_over(end).is_none());
+        w.audit().unwrap();
     }
 }
