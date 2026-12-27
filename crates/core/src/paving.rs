@@ -865,39 +865,54 @@ impl crate::World {
         use gem_matter::GRAIN;
         if by <= 0. { return false; }
         let tile = self.floor.idx(x, y);
-        let (tx, ty) = (tile as i32 % self.floor.w, tile as i32 / self.floor.w);
         let [u, v] = [x, y].map(|p| (p * TILE as f32).floor() as i32);
         let radius = (2. + by.sqrt() * 12.).clamp(2., 7.) as i32;
         let depth = (by / GRAIN).ceil().clamp(1., BACKING_CUT as f32) as i32;
+        let wide = radius * radius;
+        let removed = self.cut_yard_backing(tile, Default::default(), |a, b, _, _| {
+            let distance = (a - u).pow(2) + (b - v).pow(2);
+            if distance > wide { 0 } else { 1 + (depth - 1) * (wide - distance) / wide }
+        });
+        for (of, n) in Stuff::ALL.into_iter().zip(removed).filter(|(_, n)| *n > 0) {
+            self.paving_spoil(x, y, false, of, n, self.player.face);
+        }
+        removed.iter().any(|&n| n > 0)
+    }
+
+    /// Widen or deepen only the paths where grains of flagstone have already come out.
+    pub(crate) fn cut_yard_backing(&mut self, tile: usize, nearby: crate::links::NearbyFloors<'_>,
+        work: impl Fn(i32, i32, f32, Stuff) -> i32) -> [i32; Stuff::ALL.len()] {
+        use gem_matter::GRAIN;
+        let mut removed = [0; Stuff::ALL.len()];
+        if !self.floor.yard_paving(tile) || self.floor.heaps.on(tile) || self.floor.walls.paving_cut(tile, false).is_empty() { return removed; }
+        let (tx, ty) = (tile as i32 % self.floor.w, tile as i32 / self.floor.w);
         let top = self.floor.ground[tile];
-        let sill = self.surface_sill(tile, Default::default()).map_or(YARD_CUT_DEPTH, |z| ((top - z) / GRAIN).floor() as i32);
         let laid = self.floor.flags(tx, ty);
         let mut cuts = self.floor.walls.paving_cut(tile, false).to_vec();
-        let mut removed = [0; Stuff::ALL.len()];
-        let wide = radius * radius;
+        let mut sill = None;
         for [a, b, d] in &mut cuts {
-            let distance = (*a - u).pow(2) + (*b - v).pow(2);
-            if distance > wide { continue; }
             let Some(flag) = laid.iter().find(|f| f.cut == Cut::Flat && !f.beam && f.still != Still::Gone && f.holds(*a, *b)) else { continue };
-            if *d < flag.thick { continue; }
-            let [px, py] = [*a, *b].map(|c| (c as f32 + 0.5) * GRAIN);
-            let reach = 1 + (depth - 1) * (wide - distance) / wide;
-            let into = (*d + reach).smaller(flag.thick + BACKING_CUT).smaller(sill);
+            if *d < flag.thick || *d >= flag.thick + BACKING_CUT { continue; }
+            let [x, y] = [*a, *b].map(|c| (c as f32 + 0.5) * GRAIN);
+            let surface = top - *d as f32 * GRAIN;
+            let of = self.floor.yard_material(x, y, surface - GRAIN * 0.5);
+            let depth = work(*a, *b, surface, of);
+            if depth <= 0 { continue; }
+            let limit = *sill.get_or_insert_with(|| self.surface_sill(tile, nearby).map_or(YARD_CUT_DEPTH, |z| ((top - z) / GRAIN).floor() as i32));
+            let into = (*d + depth).smaller(flag.thick + BACKING_CUT).smaller(limit);
             while *d < into {
-                let of = self.floor.yard_material(px, py, top - (*d as f32 + 0.5) * GRAIN);
+                let of = self.floor.yard_material(x, y, top - (*d as f32 + 0.5) * GRAIN);
                 if of.bears().breaks == gem_matter::breaks::Breaks::Rings || crate::crumbs::settles_as(of).is_none() { break; }
                 removed[of as usize] += 1;
                 *d += 1;
             }
         }
-        if removed.iter().all(|&n| n == 0) { return false; }
-        self.floor.walls.paving_keeps(tile, false, cuts);
-        self.flow_wake_paving(tx, ty);
-        self.sim.dirty = true;
-        for (of, n) in Stuff::ALL.into_iter().zip(removed).filter(|(_, n)| *n > 0) {
-            self.paving_spoil(x, y, false, of, n, self.player.face);
+        if removed.iter().any(|&n| n > 0) {
+            self.floor.walls.paving_keeps(tile, false, cuts);
+            self.flow_wake_paving(tx, ty);
+            self.sim.dirty = true;
         }
-        true
+        removed
     }
 
     pub(crate) fn paving_spoil(&mut self, x: f32, y: f32, roof: bool, of: Stuff, removed: i32, way: f32) {
@@ -1032,6 +1047,16 @@ fn a_courtyard_cut_exposes_backing_in_only_the_struck_grain_column() {
         assert_eq!(w.floor_impact_stuff(px, py, Stuff::Stone), backing);
         assert_eq!(f.flags_seen(x, y)[(grain.1 * TILE + grain.0) as usize].of.unwrap().1, backing);
     }
+
+    let mut blasted = saved.clone();
+    let shock = blasted.shove(px, py, 0.42);
+    blasted.blast_terrain(&shock, expected + 0.02, Default::default());
+    let blown = blasted.floor.bare_at(px, py);
+    assert!(blown < expected, "the blast reaches the soil through the existing cut");
+    assert_eq!(blasted.floor.bed(tile), top, "the local blast leaves the laid surface standing");
+    assert!(blasted.floor.bare_at(px + GRAIN, py) > expected, "the intact column takes its hit as flagstone");
+    let restored = World::resume(&blasted.save_exact()).expect("the blast's cut saves");
+    assert_eq!(restored.floor.bare_at(px, py), blown);
 
     saved.lab_stand(px + 0.8, py);
     saved.lab_pick();

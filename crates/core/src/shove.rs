@@ -59,7 +59,7 @@ impl World {
                 else { self.bay_worn(i, by); }
             }
         }
-        self.blast_paving(push, height, stone);
+        self.blast_paving(push, height, stone, nearby);
         self.blast_soil(push, height, stone, nearby);
     }
 
@@ -95,10 +95,14 @@ impl World {
     }
 
     /// Sample the blast in the grains it can reach, including diagonal tiles and the far side of the nearest step.
-    fn blast_paving(&mut self, push: &Shove, height: f32, stone: f32) {
+    fn blast_paving(&mut self, push: &Shove, height: f32, stone: f32, nearby: crate::links::NearbyFloors<'_>) {
         let mut splinters = self.splinter_room();
         let mut spoils = Vec::new();
         let roof_reach = ROOF_REACH * (push.reach / crate::tuning::BOMB_RADIUS).clamp(0.75, 2.);
+        let bite = |pressure: f32, of| {
+            let work = pressure * pressure * stone / crate::masonry::blast_stands(of);
+            if work >= 0.52 { 3 } else if work >= 0.25 { 2 } else if work >= 0.045 { 1 } else { 0 }
+        };
         for q in &push.felt {
             let i = q.tile as usize;
             if q.ends || self.floor.tiles[i] != Tile::Floor { continue; }
@@ -108,6 +112,15 @@ impl World {
             let strongest = push.pressure(q, px, py);
             let (cx, cy) = (x as f32 + 0.5, y as f32 + 0.5);
             let angle = (cy - q.from.1).arctangent2(cx - q.from.0);
+            // Measure the shock at the soil that was exposed before the explosion shattered any more flags.
+            if strongest >= 0.12 && self.floor.is_country() && !self.floor.walls.paving_cut(i, false).is_empty() {
+                let removed = self.cut_yard_backing(i, nearby, |u, v, surface, of| {
+                    let [a, b] = [u, v].map(|n| (n as f32 + 0.5) * gem_matter::GRAIN);
+                    let pressure = push.pressure(q, a, b) - (surface - height).abs() / push.reach;
+                    bite(pressure.larger(0.), of)
+                });
+                for (of, n) in Stuff::ALL.into_iter().zip(removed).filter(|(_, n)| *n > 0) { spoils.push((cx, cy, false, of, n, angle)); }
+            }
             for roof in [false, true] {
                 let surface = if roof { self.floor.ceil[i] } else { self.floor.ground[i] };
                 let off = (surface - height).abs() / if roof { roof_reach } else { push.reach };
@@ -115,8 +128,7 @@ impl World {
                 let work = |u: i32, v: i32, of: Stuff| {
                     let [a, b] = [u, v].map(|n| (n as f32 + 0.5) * gem_matter::GRAIN);
                     let pressure = (push.pressure(q, a, b) - off).larger(0.);
-                    let work = pressure * pressure * stone / crate::masonry::blast_stands(of);
-                    if work >= 0.52 { 3 } else if work >= 0.25 { 2 } else if work >= 0.045 { 1 } else { 0 }
+                    bite(pressure, of)
                 };
                 let removed = self.cut_paving((x, y), roof, work, &mut splinters);
                 for (of, n) in Stuff::ALL.into_iter().zip(removed).filter(|(_, n)| *n > 0) { spoils.push((cx, cy, roof, of, n, angle)); }
