@@ -394,23 +394,29 @@ impl Grains {
         self.held_grip_limbs_open(f, one, shift, cam, left, [open, 0.]);
     }
 
+    pub(crate) fn held_torch_arm(&mut self, body: &Body, one: &[Part], shift: V, cam: &crate::camera::Camera, left: bool) {
+        let f = Figure::ArmSword;
+        self.held_hand_meshes(f, one, shift, cam, left, [0.; 2], (0., 0.), Some(grip::Hold::Torch));
+        self.held_mesh(f, f, body, one, shift, cam, 0., 0., left, 0);
+    }
+
     pub(crate) fn held_crossbow_on(&mut self, body: &Body, one: &[Part], shift: V, cam: &crate::camera::Camera, left: bool,
         open: f32, (act, phase): (Act, f32), (glow, hot): (f32, f32))
     {
         let f = Figure::ArmCrossbow;
         let fingers = gem_matter::hands::crossbow_fingers(act, phase);
-        self.held_hand_meshes(f, one, shift, cam, left, [open, 0.], fingers);
+        self.held_hand_meshes(f, one, shift, cam, left, [open, 0.], fingers, None);
         self.held_mesh(f, f, body, one, shift, cam, glow, hot, left, 0);
     }
 
     pub(crate) fn held_grip_limbs_open(&mut self, f: Figure, one: &[Part], shift: V, cam: &crate::camera::Camera, left: bool, open: [f32; 2]) {
-        self.held_hand_meshes(f, one, shift, cam, left, open, (0., 0.));
+        self.held_hand_meshes(f, one, shift, cam, left, open, (0., 0.), None);
     }
 
-    fn held_hand_meshes(&mut self, f: Figure, one: &[Part], shift: V, cam: &crate::camera::Camera, left: bool, open: [f32; 2], fingers: (f32, f32)) {
+    fn held_hand_meshes(&mut self, f: Figure, one: &[Part], shift: V, cam: &crate::camera::Camera, left: bool, open: [f32; 2], fingers: (f32, f32), fitted: Option<grip::Hold>) {
         if let Some(mut eyes) = self.eyes.take() {
             if eyes.frame == self.frame {
-                let grip = if self.lens == Lens::Off { grip::hold(f) } else { None };
+                let grip = if self.lens == Lens::Off { fitted.or_else(|| grip::hold(f)) } else { None };
                 let width = crate::weapon_mesh::grip_width(f, one);
                 let string = if f == Figure::ArmBow { crate::weapon_mesh::bow_nock(one) } else { None };
                 let (eye, go) = held_frame(f, cam, left);

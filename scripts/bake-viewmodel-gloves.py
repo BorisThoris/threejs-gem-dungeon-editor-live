@@ -123,6 +123,9 @@ poses = [
     ("Pick", .035, True, (.020, -.014, .058), .027),
     ("Staff", .041, True, (.005, -.008, .076), .027),
     ("Flail", .037, True, (.014, -.015, .062), .030),
+    ("Shield", .024, True, (.012, -.012, .054), .033),
+    ("Lantern", .015, True, (.006, -.008, .053), .032),
+    ("Torch", .034, True, (.015, -.013, .059), .028),
 ]
 meshes = [pose(*settings) for _, *settings in poses]
 reference, triangles = meshes[0]

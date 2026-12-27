@@ -741,7 +741,7 @@ impl Hands {
         let busy = visible && (weapon.needs_both_hands() && (!resting || self.rest < 0.70) || gun && act == Do::Open);
         self.lamp += ((if p.lamp_hand_free() && p.lamp_up && !busy && p.act != Act::Dead { p.raise.clamp(0.12, 1.) } else { 0. }) - self.lamp).clamp(-dt * 6., dt * 6.);
         let shield_shift = V(0., (-bx * 0.7 + sway.0 * 1.1) * k, -(-by * 0.6 + breath * 0.7 + sway.1 * 1.1 + sink) * k);
-        let torch_shift = V(0., (-bx * 0.5 + sway.0) * k, -(by + breath + sway.1 + sink) * k - 0.1 - kicked * 0.1);
+        let torch_shift = V(0., (-bx * 0.5 + sway.0) * k, -(by + breath + sway.1 + sink) * k + 0.045 - kicked * 0.1);
         let passed = self.pass_support(p, cam, out, [shield_shift, torch_shift], dt, bled, !busy && !placing_hand.contains(&true));
         if passed.is_some() || placing_hand[p.lamp_hand().index()] { self.lamp = 0.; }
         if self.lamp > 0. {
@@ -766,11 +766,13 @@ impl Hands {
             let left = side == Hand::Left;
             let phase = if left { 0.23 } else { 0. };
             let u = (self.still / span(f, Do::Idle).0.max(0.1) + phase).fract();
-            let shift = V(-0.16 * down, (-bx * 0.5 + sway.0) * k + 0.37 * down,
-                -(by + breath + sway.1 + sink) * k - 0.1 - kicked * 0.1 - 0.94 * down);
+            let shift = torch_shift + V(-0.16 * down, 0.37 * down, -0.94 * down);
             let cam = &cam.turned(if left { -0.18 * down } else { 0.18 * down }, -0.36 * down);
             let arm = self.arm(f, Some(Weapon::Found), p, bled);
-            out.held_on(f, arm, Do::Idle, u, shift, cam, 0., 0., left);
+            let mut arm_parts = std::mem::take(&mut out.spare[0]);
+            pose(f, Do::Idle, u, &mut arm_parts);
+            out.held_torch_arm(arm, &arm_parts, shift, cam, left);
+            out.spare[0] = arm_parts;
             let (at, turn) = gem_matter::hands::grip(f, Do::Idle, u);
             let parts = in_grip(piece.figure, crate::weapon_mesh::torch_grip(), at, turn, NEARER);
             out.held_as_on(f, piece.figure, &piece.body, &parts, shift, cam, if torch.lit { 0.11 } else { 0. }, 0., left);

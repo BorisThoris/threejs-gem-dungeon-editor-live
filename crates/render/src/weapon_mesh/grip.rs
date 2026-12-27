@@ -13,7 +13,7 @@ type Finish = [f32; 4];
 type Row = (V, f32, f32);
 
 #[derive(Clone, Copy, Debug)]
-pub(crate) enum Hold { Sword, Axe, Knife, Greatsword, Maul, Bow, Nock, Trigger, GunSupport, CrossbowTrigger, CrossbowBrace, Shield, Lantern, CrossbowHook, CrossbowPinch, Spear, Bill, Pick, Staff, Flail }
+pub(crate) enum Hold { Sword, Axe, Knife, Greatsword, Maul, Bow, Nock, Trigger, GunSupport, CrossbowTrigger, CrossbowBrace, Shield, Lantern, CrossbowHook, CrossbowPinch, Spear, Bill, Pick, Staff, Flail, Torch }
 
 pub(crate) fn hold(f: Figure) -> Option<Hold> {
     Some(match f {
@@ -61,7 +61,8 @@ impl Hold {
             Self::CrossbowTrigger => (0.043, 0.043),
             Self::CrossbowBrace | Self::CrossbowHook | Self::CrossbowPinch => (0.038, 0.038),
             Self::Shield => (0.022, 0.024),
-            Self::Lantern => (0.020, 0.013),
+            Self::Lantern => (0.020, 0.015),
+            Self::Torch => (0.032, 0.034),
             Self::Spear => (0.030, 0.033),
             Self::Bill => (0.034, 0.036),
             Self::Pick => (0.034, 0.035),
@@ -71,7 +72,7 @@ impl Hold {
     }
 
     fn hand(self, side: usize, open: bool) -> &'static [Vertex] {
-        const HOLDS: usize = Hold::Flail as usize + 1;
+        const HOLDS: usize = Hold::Torch as usize + 1;
         static HANDS: [[[OnceLock<Vec<Vertex>>; 2]; 2]; HOLDS] = [const { [const { [const { OnceLock::new() }; 2] }; 2] }; HOLDS];
         HANDS[self as usize][side][usize::from(open)]
             .get_or_init(|| self.mesh(side, open))
@@ -90,6 +91,9 @@ impl Hold {
             Self::Pick => Shape::Pick,
             Self::Staff => Shape::Staff,
             Self::Flail => Shape::Flail,
+            Self::Shield => Shape::Shield,
+            Self::Lantern => Shape::Lantern,
+            Self::Torch => Shape::Torch,
             _ => return None,
         })
     }
@@ -449,7 +453,7 @@ mod tests {
     #[test]
     fn each_rigged_glove_closes_on_and_releases_the_hilt() {
         for hold in [Hold::Maul, Hold::Greatsword, Hold::Sword, Hold::Axe, Hold::Knife,
-            Hold::Spear, Hold::Bill, Hold::Pick, Hold::Staff, Hold::Flail] {
+            Hold::Spear, Hold::Bill, Hold::Pick, Hold::Staff, Hold::Flail, Hold::Shield, Hold::Lantern, Hold::Torch] {
             let radius = hold.radii().1;
             let along = hold.glove().unwrap().along();
             for side in 0..2 {
@@ -611,12 +615,14 @@ mod tests {
         let _view = moves::near_view(Figure::Vagrant);
         let body = Body::whole(Figure::OwnLimbs);
         let (mut posed, mut parts, mut scratch, mut mesh) = (vec![], vec![], vec![], vec![]);
-        for f in [Figure::ArmMaul, Figure::ArmGreatsword, Figure::ArmAxe, Figure::ArmKnife,
-            Figure::ArmSword, Figure::ArmSpear, Figure::ArmBill, Figure::ArmPick, Figure::ArmStaff, Figure::ArmFlail] {
-            let hold = hold(f).unwrap();
+        for (f, hold) in [Figure::ArmMaul, Figure::ArmGreatsword, Figure::ArmAxe, Figure::ArmKnife,
+            Figure::ArmSword, Figure::ArmSpear, Figure::ArmBill, Figure::ArmPick, Figure::ArmStaff, Figure::ArmFlail,
+            Figure::ArmShield, Figure::ArmLantern].map(|f| (f, hold(f).unwrap()))
+            .into_iter().chain([(Figure::ArmSword, Hold::Torch)])
+        {
             let shape = hold.glove().unwrap();
             let (posed_radius, radius) = hold.radii();
-            for (act, phase) in [(Act::Idle, 0.), (Act::Charge, 3. / 7.), (Act::Open, 4. / 7.), (Act::Carry, 0.5)] {
+            for (act, phase) in [(Act::Idle, 0.), (Act::Charge, 3. / 7.), (Act::Open, 4. / 7.), (Act::Carry, 0.5), (Act::Cast, 0.6)] {
                 pose(f, act, phase, &mut posed);
                 for (side, anchor) in hands::limb_anchors(f).into_iter().enumerate() {
                     let Some((palm, cuff)) = anchor else { continue; };

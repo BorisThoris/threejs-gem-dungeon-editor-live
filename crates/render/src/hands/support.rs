@@ -106,7 +106,7 @@ impl Hands {
             self.torch[from.index()] = 0.;
             self.torch[to.index()] = up;
             self.shield[to.index()] = 0.;
-            out.held_as_on(f, f, self.arm(f, Some(Weapon::Found), p, bled), &parts, base, cam, 0., 0., raised.left);
+            out.held_torch_arm(self.arm(f, Some(Weapon::Found), p, bled), &parts, base, cam, raised.left);
             let piece = &torch.piece;
             let mut torch_parts = gem_core::takes::in_grip(piece.figure, crate::weapon_mesh::torch_grip(),
                 native.at, native.turn, super::NEARER);
