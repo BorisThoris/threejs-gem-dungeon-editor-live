@@ -2888,7 +2888,7 @@ mod tests {
         w.sets_down(stand.0, stand.1);
         w.player.face = (dy as f32).arctangent2(dx as f32);
         // This line through the shaft clears the fallen roof debris on the lower floor.
-        w.sim.pitch = -1.12;
+        w.sim.pitch = -1.;
         let item = crate::data::Item::Bomb;
         w.player.put_in(item);
         let slot = w.player.find(item).unwrap();
