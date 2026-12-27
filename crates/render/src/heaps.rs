@@ -13,16 +13,13 @@ use gem_core::places::Which;
 use gem_core::tuning::heaps::HIGH;
 use gem_core::tuning::wet::CELLS;
 use gem_matter::GRAIN;
-use gem_matter::bank::{lumpy, stands_up};
+use gem_matter::bank::stands_up;
 use std::collections::BTreeMap;
 
 /// Seconds between looks, while something slides.
 const LOOK: f32 = 0.08;
 /// Its rim lies this far under the floor, in tiles, so that the two never lie in one plane.
 const RIM: f32 = -0.012;
-/// Of what lies in lumps so many cells of ten have one that stands out of the heap, and a cell has to be so high for it.
-const LUMPS: u32 = 6;
-const BEARS: f32 = 2. * GRAIN;
 /// Cells are laid as one piece where none of their corners is further than this from its face: a grain.
 const EVEN: f32 = GRAIN;
 /// Along its edges it may be off by less than anybody sees, or there would be a slit wherever a large piece meets small ones.
@@ -40,8 +37,7 @@ pub struct Heaps {
     /// How high each cell is heaped, nothing for one that is not; and of those how high the ones nobody has touched are.
     cells: Vec<f32>, lies: Vec<f32>, wide: i32, high: i32,
     /// The pieces of each tile there is something on, by its number, and how high the corners of each of its cells are.
-    tiles: BTreeMap<u32, (Vec<Slab>, Tops)>, /// Cells of what lies in lumps.
-    lumps: Vec<(i32, i32)>,
+    tiles: BTreeMap<u32, (Vec<Slab>, Tops)>,
     on: Vec<u32>, key: (Option<Which>, u32), crumbs: (Option<Which>, u32, usize), since: f32,
 }
 
@@ -92,7 +88,7 @@ impl About {
     }
     fn i(&self, (x, y): (i32, i32)) -> usize { ((y - self.from.1) * ACROSS + x - self.from.0) as usize }
     fn rock(&self, c: (i32, i32)) -> bool { matches!(self.cells[self.i(c)], Lies::Shut) }
-    /// `Heaps::corner`.
+    /// How high the heap is over this ground at a corner.
     fn corner(&mut self, c: (i32, i32), g: f32) -> f32 {
         let i = self.i(c);
         if self.corners[i].0 != g { self.corners[i] = (g, middle([(-1, -1), (0, -1), (-1, 0), (0, 0)].map(|d| self.cells[self.i((c.0 + d.0, c.1 + d.1))]), g)); }
@@ -142,21 +138,10 @@ impl Heaps {
                 other.insert((y * f.w + x) as u32);
             }
         }
-        let mut lumps: Vec<(i32, i32)> = w.map_or(vec![], |w| w.pools.cells.iter().filter(|c| lumpy(c.stuff)).map(|c| (c.at as i32 % self.wide, c.at as i32 / self.wide)).collect());
-        lumps.sort_unstable();
-        for c in lumps.iter().filter(|c| self.lumps.binary_search(c).is_err()).chain(self.lumps.iter().filter(|c| !fresh && lumps.binary_search(c).is_err())) { other.insert((c.1 / N * f.w + c.0 / N) as u32); }
-        self.lumps = lumps;
         if other.is_empty() && !fresh { return false; }
         for &tile in &other {
             let laid = self.lay(f, form, tile, biomes.get(tile as usize).copied().unwrap_or(0));
             if laid.0.is_empty() { self.tiles.remove(&tile); } else { self.tiles.insert(tile, laid); }
-        }
-        // A stone lies in what is round it, so that has to be there.
-        for c in &self.lumps {
-            let tile = (c.1 / N * f.w + c.0 / N) as u32;
-            if !other.contains(&tile) { continue; }
-            let own = self.lump(f, *c, biomes.get(tile as usize).copied().unwrap_or(0));
-            if let Some(t) = self.tiles.get_mut(&tile) { t.0.extend(own); }
         }
         self.slabs.clear();
         self.slabs.extend(self.tiles.values().flat_map(|t| &t.0));
@@ -203,40 +188,7 @@ impl Heaps {
         } } }
         (laid, tops)
     }
-    /// A stone of its own that sticks out of a cell: a level top, and its sides down into the heap, always the same one in the same place.
-    fn lump(&self, f: &Floor, (x, y): (i32, i32), biome: u8) -> Vec<Slab> {
-        let r = (x as u32).wrapping_mul(0x9e37_79b1) ^ (y as u32).wrapping_mul(0x85eb_ca6b);
-        let r = (r ^ r >> 15).wrapping_mul(0x2c1b_3c6d);
-        let r = r ^ r >> 13;
-        let part = |from: u32, of: u32| (r >> from) % of;
-        let g = ground(f, (x, y));
-        if part(0, 10) >= LUMPS || [(0, 0), (1, 0), (0, 1), (1, 1)].iter().any(|(a, b)| self.corner(f, (x + a, y + b), g) < BEARS) { return vec![]; }
-        // Two or three grains from its middle to its rim, and one and a half to three high over the heap.
-        let (wide, high) = ((2 + part(8, 2)) as f32 * GRAIN, (1.5 + part(12, 4) as f32 * 0.5) * GRAIN);
-        let mid = [(x as f32 + 0.3 + part(16, 5) as f32 * 0.1) / N as f32, (y as f32 + 0.3 + part(20, 5) as f32 * 0.1) / N as f32];
-        let lies = |x: f32, y: f32| f.bare_at(x, y) + self.over(x, y);
-        let top = lies(mid[0], mid[1]) + high;
-        // Its shoulders stand nearly as high as its top, so that it is a stone and not a spike, and its rim is under what lies there.
-        let stands = |i: i32, j: i32| {
-            let (px, py) = (mid[0] + i as f32 * wide / 2., mid[1] + j as f32 * wide / 2.);
-            match i.abs().max(j.abs()) { 0 => top, 1 => top - (i.abs() + j.abs()) as f32 * 0.4 * GRAIN, _ => lies(px, py).min(top) - GRAIN }
-        };
-        let at: [[f32; 5]; 5] = std::array::from_fn(|i| std::array::from_fn(|j| stands(i as i32 - 2, j as i32 - 2)));
-        (0..16).map(|k| {
-            let (i, j) = (k / 4, k % 4);
-            let tops = [at[i][j], at[i + 1][j], at[i][j + 1], at[i + 1][j + 1]];
-            let (east, south) = ((tops[0] + tops[2] - tops[1] - tops[3]) / wide, (tops[0] + tops[1] - tops[2] - tops[3]) / wide);
-            piece(f, [mid[0] + (i as f32 - 2.) * wide / 2., mid[1] + (j as f32 - 2.) * wide / 2.], [wide / 2.; 2], g, tops, [[east; 4], [south; 4]], [[0; 2]; 4], biome)
-        }).collect()
-    }
     fn at(&self, (x, y): (i32, i32)) -> Option<f32> { if x < 0 || y < 0 || x >= self.wide || y >= self.high { return None; } self.cells.get((y * self.wide + x) as usize).copied().filter(|h| *h > 0.) }
-    /// How high it stands at a corner over ground that is so high, and the rim where it ends.
-    fn corner(&self, f: &Floor, (x, y): (i32, i32), g: f32) -> f32 {
-        corner([(x - 1, y - 1), (x, y - 1), (x - 1, y), (x, y)].map(|c| {
-            if solid(f, c.0.div_euclid(N), c.1.div_euclid(N)) { return Lies::Shut; }
-            self.at(c).map_or_else(|| Lies::Bare(ground(f, c)), |h| Lies::Heaped(h, ground(f, c)))
-        }), g).unwrap_or(RIM)
-    }
     /// How much higher the ground is there for what is heaped on it.
     pub fn over(&self, x: f32, y: f32) -> f32 {
         let (x, y) = (x * N as f32, y * N as f32);
@@ -316,20 +268,24 @@ mod tests {
     }
 
     #[test]
-    fn stones_stand_out_of_quicklime_and_not_out_of_sand() {
-        let out = |s: Stuff| {
+    fn a_settled_heap_has_no_stones_above_its_surface() {
+        for stuff in [Stuff::Sand, Stuff::Quicklime] {
             let mut w = World::lab(5);
             w.mobs.clear();
-            for _ in 0..6 { w.lab_pour(s, 9.5, 7.); }
+            for _ in 0..6 { w.lab_pour(stuff, 9.5, 7.); }
             for _ in 0..240 { w.step(&Default::default()); }
             let mut h = Heaps::default();
             h.follow(&w.floor, Some(&w), None, &[], 1.);
-            // What a stone is of is smaller than any cell.
-            h.slabs.iter().filter(|s| s.size[0] < 2. * GRAIN).count()
-        };
-        assert_eq!(out(Stuff::Sand), 0);
-        let lime = out(Stuff::Quicklime);
-        assert!(lime >= 16 * 3, "{lime}");
+            assert!(!h.slabs.is_empty(), "{stuff:?} should heap");
+            for s in &h.slabs {
+                assert!(s.size[0] >= 1. / N as f32 && s.size[1] >= 1. / N as f32, "{stuff:?} has a separate stone");
+                for (k, (u, v)) in [(0., 0.), (1., 0.), (0., 1.), (1., 1.)].into_iter().enumerate() {
+                    let (x, y) = (s.pos[0] + u * s.size[0], s.pos[1] + v * s.size[1]);
+                    let z = s.pos[2] + (s.lift[k] >> 1) as f32 / 256.;
+                    assert!(z <= w.floor.ground_at(x, y) + 2. / 256., "{stuff:?} at ({x}, {y}) draws above the mound: {z}");
+                }
+            }
+        }
     }
 
     #[test]

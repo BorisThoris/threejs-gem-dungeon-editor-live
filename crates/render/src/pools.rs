@@ -14,7 +14,7 @@ use gem_core::places::Which;
 use gem_core::snow::Flakes;
 use gem_core::traces::Trace;
 use gem_core::tuning::wet::CELLS;
-use gem_matter::{Meet, Stuff, bank::{MEETINGS, MOST, carries, lumpy, sears, slick, stands_up}};
+use gem_matter::{Meet, Stuff, bank::{MEETINGS, MOST, carries, sears, slick, stands_up}};
 
 /// Cells across the picture, and down.
 pub const WIDE: usize = MAP * CELLS as usize;
@@ -22,7 +22,7 @@ const POCKET_BYTES: usize = 6;
 const POCKET_TAG: u8 = 128;
 pub(crate) const POCKET_ROWS: usize = (gem_core::tuning::wet::POOLS_MAX * POCKET_BYTES).div_ceil(WIDE * 4);
 const _: () = assert!(gem_core::paving::TILE / CELLS == 6 && Stuff::ALL.len() < 64);
-/// Texels a stuff has in the row under the cells: colour and glow; gloss, pattern, whether it is frozen, and how coarse a heap of it is; its colour through the lens.
+/// Texels a stuff has in the row under the cells: colour and glow; gloss, pattern, whether it is frozen, and whether it heaps; its colour through the lens.
 const ROW: usize = 3;
 /// Where in that row the looks of what grows begin, two texels each: behind all the stuffs there may be. `level.wgsl` has it too.
 const GROWERS: usize = ROW * MOST;
@@ -385,8 +385,6 @@ fn weave(s: Stuff) -> u8 {
     let eats = MEETINGS.iter().any(|m| m.0 == s && m.2 == Meet::Eat);
     if sears(s) { 3 } else if slick(s) { if carries(s) { 7 } else { 1 } } else if eats { if carries(s) { 4 } else { 6 } } else if carries(s) { 2 } else { 5 }
 }
-/// How big the grains of what heaps are, by how hard they are: 0 for what does not, from there up in eighties, and 255 for lumps.
-fn coarse(s: Stuff) -> u8 { if lumpy(s) { 255 } else if stands_up(s) { (s.row().edge / 2.).clamp(1., 3.) as u8 * 80 } else { 0 } }
 /// The row under the cells, for one lens.
 fn names(lens: Lens) -> Vec<[u8; 4]> {
     let (mut row, mut grown) = (vec![[0; 4]; WIDE], vec![]);
@@ -401,7 +399,7 @@ fn names(lens: Lens) -> Vec<[u8; 4]> {
         // What something slaked to is powder that was wet, and darker than a lump of it.
         let rgb = if MEETINGS.iter().any(|m| m.2 == Meet::Slake(*s)) { rgb.map(|c| (c as f32 * 0.53) as u8) } else { rgb };
         to[0] = [rgb[0], rgb[1], rgb[2], r.glow];
-        to[1] = [r.gloss * 17, weave(*s) * 36, r.warmth.melts.is_some() as u8 * 255, coarse(*s)];
+        to[1] = [r.gloss * 17, weave(*s) * 36, r.warmth.melts.is_some() as u8 * 255, stands_up(*s) as u8 * 255];
         // Only a colour that stands for the stuff goes with its pattern.
         if let Some(c) = lens::pool(lens, *s) { to[2] = [c[0], c[1], c[2], if lens == Lens::Stuff { 255 } else { 190 }]; }
     }

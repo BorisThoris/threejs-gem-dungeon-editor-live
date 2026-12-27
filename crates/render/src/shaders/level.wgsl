@@ -311,8 +311,7 @@ fn carved(from_: vec2f, deep: f32, look: vec3f, under: f32, scale: f32) -> vec3f
     if (g.gas.y > 0.5 && g.sun.w > 0.5 && kind != 1u && !water) { let on = lies_built(color, m.at, out_, select(9.0, m.uv.y * m.size.y, wall && (by & 4u) == 0u)); color = on.rgb; gloss = max(gloss, on.gloss); }
     let e = edges(m);
     if (m.meta_.w == 127u && kind == 0u) {
-        let ink = to_linear(name_of(EARTH, 0).rgb);
-        color = ink * (0.6 + 0.6 * hash3(floor(m.at * GRAINS) + 5.0));
+        color = to_linear(name_of(EARTH, 0).rgb);
         n = facet; glow = 0.0; gloss = 0.0;
     }
     let ao = dark(by, wall, e);
@@ -336,7 +335,6 @@ fn carved(from_: vec2f, deep: f32, look: vec3f, under: f32, scale: f32) -> vec3f
     return covered(here, wall, w, ao, Seen(color, n, gloss, glow, marked, high));
 }
 
-fn hash3(p: vec3f) -> f32 { return hash(p.xy + p.z * vec2f(31.7, 17.3)); }
 /// What a surface is before anything lies on it. `high`: how far the grain stands out over those about it, 0.5 if it does not.
 struct Seen { color: vec3f, n: vec3f, gloss: f32, glow: f32, marked: bool, high: f32 }
 /// Light goes through the water to the bed and back. Red goes first. A bank whitens only when a wave reaches it.
@@ -578,13 +576,10 @@ fn weave(q: vec2f, how: f32) -> bool {
 
 fn frozen(stuff: f32) -> f32 { if (stuff < 0.5) { return 0.0; } return step(0.5, name_of(stuff, 1).b); }
 
-/// `noise` in a solid, for what is cut at any slope: on a steep side it is no longer drawn out than on a level one.
-fn solid(p: vec3f) -> f32 { let k = floor(p.z); return mix(noise(p.xy + k * 17.3), noise(p.xy + (k + 1.0) * 17.3), smoothstep(0.0, 1.0, p.z - k)); }
-
 fn lying(at: vec3f, lean: vec2f, water: bool, floor_: vec3f, ao: f32) -> Lying {
     var o: Lying;
     o.is = false; o.over = 0.0; o.marked = false; o.glow = 0.0; o.gloss = 0.0; o.n = vec3f(0.0, 0.0, 1.0); o.color = floor_;
-    let q = floor(at.xy * GRAINS); let high = floor(at.z * GRAINS);
+    let q = floor(at.xy * GRAINS);
     let c = (q + 0.5) / GRAINS * CELLS - 0.5;
     let i = vec2i(floor(c)); let f = c - floor(c);
     let a = pool(i); let b = pool(i + vec2i(1, 0)); let d = pool(i + vec2i(0, 1)); let e = pool(i + vec2i(1, 1));
@@ -680,27 +675,16 @@ fn lying(at: vec3f, lean: vec2f, water: bool, floor_: vec3f, ao: f32) -> Lying {
                 o.n = normalize(vec3f(o.n.xy * 1.5, 1.0));
             }
             if (more.a > 0.0) {
-                // It heaps: grain by grain, and none of the floor to be seen through it.
-                let r = hash3(floor(vec3f(q, high) / round(more.a * 3.1875)) + 5.0);
                 o.over = 1.0;
-                o.color = ink * ao * (0.6 + 0.6 * r);
-                o.n = normalize(vec3f(lean + fract(r * vec2f(7.0, 31.0)) - 0.5, 1.4));
-                if (more.a > 0.97) {
-                    // Lumps with dark folds between them, each lit on its own side, and their dust thinning out over the floor.
-                    let l = vec3f(q, high) * 0.42 + 11.0; let b = solid(l);
-                    o.color *= 0.2 + 0.5 * smoothstep(0.22, 0.72, b);
-                    o.n = normalize(vec3f(lean + 5.0 * (b - vec2f(solid(l + vec3f(0.42, 0.0, 0.0)), solid(l + vec3f(0.0, 0.42, 0.0)))), 1.2));
-                    o.over = step(dots, inside * 5.0);
-                } else {
-                    // Damp it is dark, and where water stands in it to the top that shines between the grains.
-                    let wet = dot(near * step(vec4f(0.5), what), soaked) / max(dot(near, step(vec4f(0.5), what)), 0.01);
-                    o.color *= 1.0 - 0.5 * smoothstep(0.02, 0.3, wet);
-                    // At its thin edge there is too little of it for that, and it ends as dry sand does.
-                    let film = smoothstep(0.75, 0.95, wet) * smoothstep(0.12, 0.35, dot(near, deep * step(vec4f(0.5), what)));
-                    o.color = mix(o.color, o.color * 0.75 + vec3f(0.006, 0.01, 0.012), film);
-                    o.n = normalize(mix(o.n, vec3f(lean + 0.3 * stirs, 1.4), film * 0.8));
-                    o.gloss = max(o.gloss, film);
-                }
+                o.color = ink * ao;
+                o.n = normalize(vec3f(lean, 1.0));
+                // Damp it is dark, and where water stands in it to the top that shines between the grains.
+                let wet = dot(near * step(vec4f(0.5), what), soaked) / max(dot(near, step(vec4f(0.5), what)), 0.01);
+                o.color *= 1.0 - 0.5 * smoothstep(0.02, 0.3, wet);
+                let film = smoothstep(0.75, 0.95, wet) * smoothstep(0.12, 0.35, dot(near, deep * step(vec4f(0.5), what)));
+                o.color = mix(o.color, o.color * 0.75 + vec3f(0.006, 0.01, 0.012), film);
+                o.n = normalize(mix(o.n, vec3f(lean + 0.3 * stirs, 1.0), film * 0.8));
+                o.gloss = max(o.gloss, film);
             }
             // It stands a little proud of the stone: a lip that catches the light, and a dark line under it.
             else if (inside < 0.05) { o.color *= 0.62; } else if (inside < 0.11) { o.color = o.color * 1.5 + vec3f(0.012); }
