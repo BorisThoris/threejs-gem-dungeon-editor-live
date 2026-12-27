@@ -80,6 +80,7 @@ The room stops the parts that reach it, including a hand or weapon on its way ou
 and a blocked striking part cannot finish its blow. The same contact pose serves the eye and the tools that hit it.
 Creatures meeting on foot make room according to their breadth, weight and the footing they have left. A hard meeting
 takes balance and begins a recoil. The room and the edge of the ground decide where that shove can go.
+The [creature contact guide](CREATURE-CONTACT.md) covers the research, contact model and verification cases.
 
 **A meeting** is one row in `MEETINGS`: two stuffs and one of quench, light, set, eat. A new stuff needs an entry in `props::holds` before a barrel can hold it. One with a `flow` and a row
 there works in barrels, wounds, pools and fire at once, and that is the test of any further rule: it goes in the bank or
