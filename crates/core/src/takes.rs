@@ -330,8 +330,8 @@ impl World {
 
     pub fn can_lay_hand_weapon(&self) -> bool {
         let w = self.player.weapon;
-        w.sling().is_none() && self.player.visible_weapon_in(self.player.weapon_hand()) == Some(w)
-            && self.can_lay_arm(w)
+        self.player.visible_weapon_in(self.player.weapon_hand()) == Some(w)
+            && (w == Weapon::Found || w.sling().is_none() && self.can_lay_arm(w))
     }
 
     pub(crate) fn lays_hand_weapon(&mut self) -> bool {

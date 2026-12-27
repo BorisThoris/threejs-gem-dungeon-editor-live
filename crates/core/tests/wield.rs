@@ -520,7 +520,7 @@ fn a_tap_near_the_end_of_a_spare_draw_survives_an_exact_save() {
 #[test]
 fn the_lead_hand_cannot_attack_or_parry_before_its_weapon_clears_the_mount() {
     for hand in Hand::ALL {
-        for weapon in [Weapon::Knife, Weapon::Greatsword] {
+        for weapon in [Weapon::Knife, Weapon::Pick] {
             for parry in [false, true] {
                 let mut w = bare();
                 w.player.gear.shield = None;

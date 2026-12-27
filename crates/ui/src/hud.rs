@@ -340,7 +340,7 @@ impl Ui {
         self.share_hint(ctx, w, s, pen);
         if self.throw_force > 0 && let Some(slot) = self.raised {
             let item = w.player.at(self.ready.map_or(slot, |(selected, _)| selected));
-            let words = item.map_or_else(|| "Belt empty".into(), |i| format!("Throw {}", w.short_name(i)));
+            let words = item.map_or_else(|| "Selected slot empty".into(), |i| format!("Throw {}", w.short_name(i)));
             let width = (pen.width(&words) + 26.).max(98.);
             let at = r((ctx.w - width) / 2., ctx.h * 0.60, width, if item.is_some() { 26. } else { 18. });
             pen.nine(Nine::Tag, at, WHITE);

@@ -377,7 +377,7 @@ impl World {
         p.wield.clear_attack();
         p.arms.clear_grip();
         p.gear.loads_until = 0.;
-        if matches!(p.act, Act::Parry | Act::Charge) { p.act = Act::Idle; }
+        if matches!(p.act, Act::Parry | Act::Charge | Act::Attack) { p.act = Act::Idle; }
     }
 
     pub(crate) fn restore_weapon_in(&mut self, hand: Hand, weapon: Weapon) {

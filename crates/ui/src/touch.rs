@@ -86,10 +86,10 @@ impl Ui {
             (Touch::Offhand, at(26., 44.), Icon::Sword, true), (Touch::Kick, at(26., 136.), Icon::Kick, true),
             (Touch::Run, at(70., 22.), Icon::Boot, true), (Touch::Lamp, at(70., 112.), Icon::Lamp1, true), (Touch::Bar, at(114., 88.), Icon::Kit, w.player.kits > 0),
             (guard, at(114., 42.), Icon::Fist, true),
-            (Touch::Next, if floor < 270. { at(158., 22.) } else { at(114., 134.) }, Icon::Turn, w.player.weapons.len() > 1), (Touch::Quick, at(158., 112.), Icon::Turn, true),
+            (Touch::Next, if floor < 270. { at(158., 22.) } else { at(114., 134.) }, Icon::Turn, w.player.weapons.len() > 1 || weapon.is_none() && !w.player.weapons.is_empty()), (Touch::Quick, at(158., 112.), Icon::Turn, true),
             (Touch::Power, at(158., 66.), crate::strip::power_icon(w), self.power.ready(w)),
             (Touch::Jump, at(202., 44.), Icon::Boot, true), (Touch::Low, at(202., 88.), Icon::Boot, true),
-            (Touch::ThrowArm, at(202., 134.), Icon::Hand, gem_core::wield::Hand::ALL.into_iter().any(|h| w.player.visible_weapon_in(h).is_some())),
+            (Touch::ThrowArm, at(202., 134.), Icon::Hand, w.throwable_weapon().is_some()),
         ] {
             let down = self.touch.held.contains(&what) || what == Touch::Low && w.player.motion.low;
             pen.cut(sheet.disc, x - 19., y - 19., if down { fade(GOLD, 0.55) } else { [11, 9, 13, 120] });

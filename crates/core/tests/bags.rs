@@ -381,7 +381,7 @@ fn the_hand_moves_real_things_between_the_belt_and_the_open_leather() {
 #[test]
 fn cycling_weapons_leaves_the_arm_on_the_grounded_bag() {
     let mut w = lab(&ALL);
-    let (held, back, hip) = (Weapon::Spear, Weapon::Greatsword, Weapon::Pistol);
+    let (held, back, hip) = (Weapon::Spear, Weapon::Bow, Weapon::Pistol);
     w.player.weapon = held;
     w.player.weapons = vec![held, back, hip];
     assert_eq!(held.sling(), None);
@@ -407,7 +407,7 @@ fn the_weapon_can_be_drawn_into_either_hand_while_the_satchel_stays_open() {
     use gem_core::wield::{DrawFrom, Hand};
     for hand in Hand::ALL {
         let mut w = lab(&ALL);
-        let (old, arm) = (Weapon::Spear, Weapon::Greatsword);
+        let (old, arm) = (Weapon::Sword, Weapon::Bow);
         w.player.weapon = old;
         w.player.weapons = vec![old, arm];
         assert!(w.player.strap(arm));
