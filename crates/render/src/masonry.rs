@@ -71,8 +71,9 @@ fn bare(face: Flat, by: &[Flat], d: usize) -> Vec<Flat> {
 pub(crate) fn roof_cap(f: &Floor, (x, y): (i32, i32), cap: Option<&[[i32; 3]]>, detached: Option<&[[i32; 3]]>, slabs: &mut Vec<Slab>) {
     let i = (y * f.w + x) as usize;
     let roof = f.roof_was(i);
+    let shaped = f.gate_cap_shaped(i);
     let cuts = cap.unwrap_or(&[]);
-    let bearers = detached.is_some() || cuts.iter().any(|p| p[2] < 0);
+    let bearers = shaped || detached.is_some() || cuts.iter().any(|p| p[2] < 0);
     // A paged cap still covers the old top of its bearers. With no cap, the tops of the stubs are exposed.
     let paged_cap = cap.is_none() && f.ceil[i] == roof && !f.roof_hole(i) && !f.beds.open(x, y);
     let lo = [x * TILE, y * TILE, if bearers { i32::MIN } else { 0 }];
@@ -90,6 +91,15 @@ pub(crate) fn roof_cap(f: &Floor, (x, y): (i32, i32), cap: Option<&[[i32; 3]]>, 
     };
     let (own, own_materials): (Vec<_>, Vec<_>) = whole.iter().zip(&materials)
         .filter_map(|(bounds, &look)| within(bounds).map(|p| (p, look))).unzip();
+    let neighbours = SIDES.map(|(dx, dy)| {
+        let (a, b) = (x + dx, y + dy);
+        if !shaped || !f.inside(a, b) { return Vec::new(); }
+        if solid(f, a, b) && bitten(f, a, b).is_none() {
+            let top = to_grains([0., 0., f.ceil[(b * f.w + a) as usize]])[2];
+            return vec![([a * TILE, b * TILE, i32::MIN], [(a + 1) * TILE, (b + 1) * TILE, top])];
+        }
+        f.roof_pieces(a, b).into_iter().map(|p| (to_grains(p.from), to_grains(p.to))).collect()
+    });
     let g = |a| a as f32 * GRAIN;
     let mut put = |(a, b): Flat, d, look| {
         let z = roof + g(a[2]);
@@ -105,10 +115,13 @@ pub(crate) fn roof_cap(f: &Floor, (x, y): (i32, i32), cap: Option<&[[i32; 3]]>, 
         for d in 0..=DOWN {
             let face = side(bounds.0, bounds.1, d);
             let (k, on) = axis(d);
-            // Room edges are drawn by the wall and roof-edge paths.
-            if k < 2 && face.0[k] == if on { hi[k] } else { lo[k] } { continue; }
+            let boundary = k < 2 && face.0[k] == if on { hi[k] } else { lo[k] };
+            if boundary && !shaped { continue; }
             if paged_cap && d == UP && face.0[2] == 0 { continue; }
             let mut exposed = bare(face, &own, d);
+            if boundary {
+                exposed = exposed.into_iter().flat_map(|l| bare(l, &neighbours[d], d)).collect();
+            }
             if bearers {
                 // Where a joist meets a deeper beam, reuse the beam's coincident face.
                 for &cover in own[..index].iter().filter(|(a, b)| (if on { b[k] } else { a[k] }) == face.0[k]) {
@@ -118,6 +131,7 @@ pub(crate) fn roof_cap(f: &Floor, (x, y): (i32, i32), cap: Option<&[[i32; 3]]>, 
             for exposed in exposed { put(exposed, d, look); }
         }
     }
+    if shaped { return; }
     // A cut on a tile edge can expose the end of a bearer whose surviving part lies on the other tile.
     let mut rim = |[u, v]: [i32; 2], bottom: i32, top: i32| {
         let at = [u, v];

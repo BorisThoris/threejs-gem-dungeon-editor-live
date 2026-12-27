@@ -485,16 +485,23 @@ mod tests {
                 && f.over[i] - f.ceil[i] > gem_matter::ROOF_TILE_LAYERS as f32 * GRAIN
                 && f.roof_grains(tile_xy(f, i).0, tile_xy(f, i).1).is_some_and(|g| !g.is_empty())
         }).expect("the thick generated courtyard ridge");
+        let gate = (0..land.floor.tiles.len()).find(|&i| land.floor.gate_cap_shaped(i)).expect("the gatehouse roof");
+        let gate_world = land.clone();
 
-        for (mut w, tile) in [dungeon, (land, ridge)] {
+        for (mut w, tile) in [dungeon, (land, ridge), (gate_world, gate)] {
             let (x, y) = tile_xy(&w.floor, tile);
             let top = w.floor.ceil[tile];
             let mut splinters = w.splinter_room();
-            let removed = w.cut_paving((x, y), true, |u, v, _| {
-                let (a, b) = (u - x * TILE, v - y * TILE);
-                i32::from((6..18).contains(&a) && (6..18).contains(&b))
-            }, &mut splinters).iter().sum::<i32>();
-            assert!(removed > 0, "the fixture has saved cuts in its roof");
+            let cut = if w.floor.gate_cap_shaped(tile) {
+                w.cut_roof_top((x, y), |a, b, _, _| i32::from((0.25..0.75).contains(&(a - x as f32))
+                    && (0.25..0.75).contains(&(b - y as f32))), 0.)
+            } else {
+                w.cut_paving((x, y), true, |u, v, _| {
+                    let (a, b) = (u - x * TILE, v - y * TILE);
+                    i32::from((6..18).contains(&a) && (6..18).contains(&b))
+                }, &mut splinters).iter().any(|&n| n > 0)
+            };
+            assert!(cut, "the fixture has saved cuts in its roof");
             let laid = w.floor.roof_pieces(x, y);
             let high = laid.iter().map(|p| p.to[2]).fold(top, Alike::larger);
             let layers = ((high - top) / GRAIN).round() as usize;

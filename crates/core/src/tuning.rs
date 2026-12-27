@@ -2558,6 +2558,10 @@ pub mod beams {
 }
 /// Floors and roofs, stone by stone (`paving.rs`). Lengths in grains, 24 to a tile; heights in quarters of one.
 pub mod paving {
+    /// The greatest loss from weathering the gatehouse's top course, in grains.
+    pub const GATE_CAP_WEAR: f32 = 8.;
+    /// The spacing of weathered patches in quarter tiles.
+    pub const GATE_WEAR_SPAN: f32 = 2.4;
     /// How far a flag hangs lower that nothing holds, and at the most a piece of it once it is broken, in quarters.
     pub const HANGS: i32 = 2;
     pub const DROPS: i32 = 3;

@@ -189,7 +189,7 @@ impl<'a> Paver<'a> {
         };
         let level = if roof { f.roof_was(i) } else { f.ground[i] };
         // Where a flag has crumbled there is only the ground.
-        beds.into_iter().filter(|b| b.still != Still::Gone && (!bare || b.beam)).map(|b| {
+        let pieces = beds.into_iter().filter(|b| b.still != Still::Gone && (!bare || b.beam)).map(|b| {
             // What bears hangs under the slabs, and they lie on it.
             // Boards lie on their bearers.
             let (lo, hi) = if !roof && b.beam { (-BOARD - b.thick, -BOARD) } else if !roof || b.cut != Cut::Flat { (-b.thick, 0) } else { (0, b.thick) };
@@ -204,7 +204,25 @@ impl<'a> Paver<'a> {
             } else { level };
             Paved { from: [b.from[0], b.from[1], lo], to: [b.to[0], b.to[1], hi], level, up: if b.cut == Cut::Flat { b.up } else { 0 }, of: b.of,
                 id: Id((b.id as u64) << 24 | (if roof { OVER } else { FLAG } as u64) << 20), chips: b.cut == Cut::Flat && !b.beam, along: if let Cut::Along(k) = b.cut { Some(k as usize) } else { None } }
-        }).collect()
+        });
+        if !roof || !f.gate_cap_shaped(i) { return pieces.collect(); }
+        let side = crate::land::GATE_CAP_SIDE;
+        let mut shaped = Vec::new();
+        for b in pieces {
+            if !b.chips { shaped.push(b); continue; }
+            let from = [b.from[0].larger(x * TILE), b.from[1].larger(y * TILE)];
+            let to = [b.to[0].smaller(x * TILE + TILE), b.to[1].smaller(y * TILE + TILE)];
+            if from[0] >= to[0] || from[1] >= to[1] { continue; }
+            for v in from[1].div_euclid(side)..=(to[1] - 1).div_euclid(side) {
+                for u in from[0].div_euclid(side)..=(to[0] - 1).div_euclid(side) {
+                    let lo = [(u * side).larger(from[0]), (v * side).larger(from[1]), b.from[2]];
+                    let hi = [((u + 1) * side).smaller(to[0]), ((v + 1) * side).smaller(to[1]), f.gate_cap_height(i, u * side, v * side)];
+                    let patch = (v * (crate::land::W * TILE / side) + u + 1) as u64;
+                    shaped.push(Paved { from: lo, to: hi, id: Id(b.id.0 | patch), ..b });
+                }
+            }
+        }
+        shaped
     }
     /// What is laid over or under a point near one of the two levels of its tile.
     fn near(&mut self, p: [f32; 3]) -> Vec<Paved> {
@@ -546,6 +564,7 @@ impl Floor {
             let (roof, top) = (self.ceil[i], if self.is_land() { self.over.get(i).copied().unwrap_or(0.) } else { f32::MAX });
             if p[2] < roof || p[2] >= top || self.roof_hole(i)
                 || self.shaft_port(i, true).is_some_and(|port| port.contains(p[0], p[1])) { return None; }
+            if self.gate_cap_shaped(i) { return None; }
             if self.beds.open(x, y) {
                 let high = |z| z as f32 / crate::beds::TILE as f32;
                 let beds = self.beds.over(x, y);

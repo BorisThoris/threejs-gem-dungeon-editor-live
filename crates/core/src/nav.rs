@@ -202,9 +202,21 @@ fn meets(f: &Floor, i: usize, a: Point, v: Point, from: f32, to: f32) -> Surface
         (false, true) => crate::land::BORE_GRID,
         (false, false) => 0,
     };
-    let roof = if grid > 0 { None } else { first(from, f.ceil[i], true, to) };
+    let shaped = f.gate_cap_shaped(i);
+    let roof = if shaped {
+        let (near, far) = (z(from), z(to));
+        if near.larger(far) <= f.ceil[i] + RAY_CLEARANCE || near.smaller(far) >= f.over[i] { None }
+        else {
+            let (x, y) = (i as i32 % f.w, i as i32 / f.w);
+            f.roof_pieces(x, y).into_iter().filter(|p| p.from[2] >= f.ceil[i]).filter_map(|p| {
+                crate::masonry::box_span([a.0, a.1, a.2], [v.0, v.1, v.2], (p.from, p.to), (from, to)).map(|hit| hit.0)
+            }).reduce(Alike::smaller)
+        }
+    } else if grid > 0 { None } else { first(from, f.ceil[i], true, to) };
     let mut slope = None;
-    let ground = if grid > 0 { cut_planes(f, i, a, v, from..to, grid, first) }
+    let ground = if grid > 0 { cut_planes(f, i, a, v, from..to, grid, |at, h, over, to| {
+        if over && shaped { None } else { first(at, h, over, to) }
+    }) }
     else if f.lies_level(i) { first(from, f.ground[i], false, to) }
     else if f.slopes(i) && !f.heaps.on(i) && f.steps_in(i).is_none() {
         let (x, y) = (i as i32 % f.w, i as i32 / f.w);
