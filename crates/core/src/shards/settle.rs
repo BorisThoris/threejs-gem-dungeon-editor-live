@@ -400,4 +400,78 @@ mod tests {
         assert_eq!(account(&back), counts);
     }
 
+    #[test]
+    fn sustained_roof_falls_keep_their_grains_when_heaps_are_blocked() {
+        use crate::tuning::{ether::GRAINS_MAX, shards::{LEAST, MOVING}};
+        const RELEASES: usize = 52;
+        let slots = plan(Figure::RoofTile).slots.len();
+        let (floor, tiles) = (0..8).flat_map(|seed| [(seed, 2), (seed, 3)]).find_map(|(seed, depth)| {
+            let f = Floor::generate(seed, depth, Default::default());
+            let tiles: Vec<_> = (0..f.tiles.len()).filter(|&i| f.tiles[i] == Tile::Floor && f.flags[i] & (SOLID | OPAQUE) == 0
+                && f.room_at[i] >= 0 && f.door_at[i] < 0 && f.deck_over(i).is_none()
+                && f.roof_grains(i as i32 % f.w, i as i32 / f.w).is_some_and(|g| {
+                    let n = g.iter().flatten().count();
+                    n >= LEAST && g.chunks(slots).all(|c| c.iter().flatten().count() >= LEAST)
+                        && g.iter().flatten().all(|&s| settles_as(s).is_some_and(|of| of != Stuff::Clay))
+                })).take(RELEASES).collect();
+            (tiles.len() == RELEASES).then_some((f, tiles))
+        }).expect("a generated depth with enough brittle laid roof bays");
+        let mut w = World::lab_on(floor);
+        w.mobs.clear();
+        w.lost.clear();
+        w.grains.clear();
+        w.sim.heaps.fill(0);
+
+        let width = w.floor.w;
+        let mut apron = std::collections::BTreeSet::from_iter(tiles.iter().copied());
+        for _ in 0..4 {
+            let outer: Vec<_> = apron.iter().flat_map(|&i| w.floor.beside(i)).filter(|&i| {
+                w.floor.tiles[i] == Tile::Floor && w.floor.flags[i] & (SOLID | OPAQUE) == 0
+            }).collect();
+            apron.extend(outer);
+        }
+        for i in apron {
+            for at in w.pools.tile(i as i32 % width, i as i32 / width) {
+                w.heap_comes(at, Stuff::Clay, 0.125, 0.);
+            }
+        }
+        let stock = Stuff::ALL.map(|s| w.pools.all_of(s));
+        let mut expected = [0; Stuff::ALL.len()];
+        let (mut peak, mut moving, mut impacts, mut chips) = (0, 0, 0usize, 0);
+        let check = |w: &World, expected: &[usize; Stuff::ALL.len()]| {
+            let mut found = [0; Stuff::ALL.len()];
+            for l in &w.lost { for s in l.body.skin.iter().filter(|s| s.held) { found[s.stuff as usize] += 1; } }
+            for g in w.grains.iter().filter(|g| g.stays()) { found[g.stuff as usize] += 1; }
+            assert_eq!(found, *expected, "all released grains are still rigid or loose");
+            assert_eq!(Stuff::ALL.map(|s| w.pools.all_of(s)), stock, "the covered heaps could not receive the released material");
+        };
+
+        for beat in 0..300 {
+            if beat % 3 == 0 && let Some(&tile) = tiles.get(beat / 3) {
+                let before = w.lost.len();
+                w.bay_looses(tile, Default::default());
+                assert!(w.lost.len() > before);
+                for l in &w.lost[before..] { for s in l.body.skin.iter().filter(|s| s.held) { expected[s.stuff as usize] += 1; } }
+            }
+            w.events.clear();
+            w.sim.beat += 1;
+            w.lost_step();
+            impacts += w.events.iter().filter(|e| e.kind == crate::Ev::PieceDown).count();
+            peak = peak.max(w.lost.len());
+            moving = moving.max(w.lost.iter().filter(|l| !l.rests).count());
+            chips = chips.max(w.grains.len());
+            if beat == RELEASES * 3 || beat == 299 {
+                check(&w, &expected);
+                w.audit().unwrap();
+                let save = w.save_exact();
+                let back = World::resume(&save).expect("a floor under demolition load can be saved");
+                check(&back, &expected);
+                assert_eq!(back.lost.len(), w.lost.len());
+                println!("seed {} at step {beat}: {} pieces, {} chips, {} bytes in the save", w.seed, w.lost.len(), w.grains.len(), save.len());
+            }
+        }
+        println!("{RELEASES} releases, {impacts} impacts, peak {peak} retained, {moving} moving, {chips} loose");
+        assert!(impacts >= RELEASES && peak > MOST && moving >= MOVING && chips > 0 && chips <= GRAINS_MAX);
+    }
+
 }
