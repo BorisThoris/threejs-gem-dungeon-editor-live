@@ -109,10 +109,15 @@ impl Motion {
         self.seat = seat;
         for draw in events.iter().filter_map(|e| e.weapon_draw()).filter(|d| Some(d.seat) == seat) {
             self.pending[draw.hand.index()] = Some(draw);
-            self.pass = (draw.from == DrawFrom::OtherHand
-                && Hand::ALL.map(|h| draw.passing(h, 0.).map(|(weapon, _)| weapon)) == self.shown
-                && [Some(draw.weapon), draw.stowed.map(|(w, _)| w)].into_iter().flatten().all(|w| !w.needs_both_hands()))
-                .then_some((draw, 0.));
+            let leaving = Hand::ALL.map(|h| draw.passing(h, 0.).map(|(weapon, _)| weapon));
+            let long = Hand::ALL.into_iter().find_map(|hand| {
+                let weapon = self.shown[hand.index()]?;
+                (weapon.needs_both_hands() && leaving[hand.index()] == Some(weapon)
+                    && self.shown[hand.other().index()].is_none())
+                    .then_some(WeaponDraw { hand: hand.other(), weapon, stowed: None, ..draw })
+            });
+            let short = (leaving == self.shown && leaving.into_iter().flatten().all(|w| !w.needs_both_hands())).then_some(draw);
+            self.pass = long.or(short).filter(|draw| draw.from == DrawFrom::OtherHand).map(|draw| (draw, 0.));
             if let Some((weapon, DrawFrom::OtherHand)) = draw.stowed {
                 let hand = draw.hand.other();
                 self.pending[hand.index()] = Some(WeaponDraw { hand, weapon, from: DrawFrom::OtherHand, stowed: None, ..draw });
@@ -181,9 +186,12 @@ impl Motion {
 
     pub(super) fn pass(&mut self, p: &Player, dt: f32, clear: bool) -> Option<(WeaponDraw, f32)> {
         let (draw, age) = self.pass.as_mut()?;
-        let visible = Hand::ALL.map(|h| p.visible_weapon_in(h));
+        let long = draw.weapon.needs_both_hands();
+        let visible = Hand::ALL.map(|hand| p.visible_weapon_in(hand).filter(|_| !long || hand == p.weapon_hand()));
+        let received = Hand::ALL.map(|hand| draw.passing(hand, 1.)
+            .filter(|_| !long || hand == draw.hand).map(|(weapon, _)| weapon));
         if !clear || !matches!(p.act, gem_core::Act::Idle | gem_core::Act::Walk | gem_core::Act::Run)
-            || visible != Hand::ALL.map(|h| draw.passing(h, 1.).map(|(weapon, _)| weapon))
+            || visible != received || long && (p.rests_two_handed_weapon() || draw.weapon == Weapon::Bow && p.arms.draw > 0. || p.arms.load > 0.)
         {
             self.pass = None;
             return None;
@@ -234,6 +242,25 @@ pub(super) fn release_grip(f: gem_matter::Figure, parts: &mut [gem_matter::Part]
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_loaded_crossbow_keeps_its_pass_when_the_lead_hand_changes() {
+        let mut w = gem_core::World::lab(7);
+        w.player.weapon = Weapon::Crossbow;
+        w.player.weapons = vec![Weapon::Crossbow];
+        w.player.arms.arrows = 2;
+        w.player.arms.draw = 1.;
+        let mut motion = Motion::default();
+        motion.observe(&w.player, Some(Weapon::Crossbow), false, None, 0.);
+        assert!(w.equip_in(Hand::Left, Weapon::Crossbow).is_empty());
+        let expected = w.events.iter().rev().find_map(|e| e.weapon_draw()).unwrap();
+        motion.note(Some(0), &w.events);
+        let duration = expected.ready_time();
+        assert_eq!(motion.pass(&w.player, duration * 0.5, true), Some((expected, 0.)));
+        assert_eq!(motion.pass(&w.player, duration * 0.5, true), Some((expected, 0.5)));
+        assert_eq!(motion.pass(&w.player, 0., true), None);
+        assert!(w.player.crossbow_loaded());
+    }
 
     #[test]
     fn a_lead_back_draw_stows_reaches_and_raises_on_the_shared_clock() {

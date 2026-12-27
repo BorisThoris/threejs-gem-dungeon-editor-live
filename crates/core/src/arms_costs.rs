@@ -50,6 +50,8 @@ pub const DRAW_HAND: f32 = 0.29;
 pub const DRAW_BACK: f32 = 0.46;
 pub const DRAW_FLOOR: f32 = 0.38;
 pub const DRAW_PASS: f32 = 0.32;
+/// Seconds to move both grips to the other side.
+pub const DRAW_LONG_PASS: f32 = 0.52;
 /// Fraction of the inward draw spent reaching for the grip.
 pub const DRAW_REACH: f32 = 0.55;
 pub const BUFFER: f32 = 0.30;

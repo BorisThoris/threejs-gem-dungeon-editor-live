@@ -191,6 +191,34 @@ fn neither_weapon_can_strike_before_the_handoff_finishes() {
 }
 
 #[test]
+fn a_greatsword_needs_both_grips_before_it_can_strike_again() {
+    use gem_core::wield::DrawFrom;
+    for to in Hand::ALL {
+        let mut w = bare();
+        w.player.weapon = Weapon::Greatsword;
+        w.player.weapons.push(Weapon::Greatsword);
+        if to == Hand::Right {
+            assert!(w.equip_in(Hand::Left, Weapon::Greatsword).is_empty());
+            while w.time < w.player.ready_at { step(&mut w, Input::default()); }
+        }
+        assert!(w.equip_in(to, Weapon::Greatsword).is_empty());
+        let draw = w.events.iter().rev().find_map(|e| e.weapon_draw()).unwrap();
+        assert_eq!(draw.from, DrawFrom::OtherHand);
+        let ready = w.time + draw.ready_time();
+        assert!(draw.ready_time() > DrawFrom::OtherHand.travel_time());
+        assert_eq!(w.player.visible_weapon_in(to.other()), None);
+        let hit = Input { attack: to == Hand::Right, offhand: to == Hand::Left, ..Input::default() };
+        while w.time + gem_core::tuning::DT < ready {
+            step(&mut w, hit);
+            assert_eq!(w.player.act, Act::Idle, "{to:?} started a strike at {} before {ready}", w.time);
+        }
+        step(&mut w, hit);
+        assert_eq!((w.player.act, w.player.weapon_hand()), (Act::Attack, to));
+        assert!(w.player.has_two_handed_weapon());
+    }
+}
+
+#[test]
 fn a_weapon_keeps_its_own_recovery_when_the_hands_trade_weapons() {
     let mut w = bare();
     ready_knife(&mut w);

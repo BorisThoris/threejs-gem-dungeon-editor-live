@@ -99,10 +99,17 @@ fn shape(parts: &mut [gem_matter::Part], w: Weapon, m: Option<Make>, act: Do, t:
         let V(x, y, z) = turn.back(v);
         turn.go(V(if w == Weapon::Bow { x } else { x * width }, y * width, z * length))
     };
+    let original = if arm && w == Weapon::Bow { crate::weapon_mesh::bow_nock(parts) } else { None };
     for (i, p) in parts.iter_mut().enumerate() {
         if arm && !barrel.map_or_else(|| held.get(i).copied().unwrap_or(false), |(palm, _)| i < palm) { continue; }
         p.at = at + resize(p.at - at);
         p.turn = gem_matter::R(resize(p.turn.0), resize(p.turn.1), resize(p.turn.2));
+    }
+    // A resized stave moves the string. The fingers that draw it follow.
+    if let Some(before) = original
+        && let (Some(at), Some((palm, _))) = (crate::weapon_mesh::bow_nock(parts), gem_matter::hands::limb_anchors(f)[1])
+    {
+        for part in &mut parts[palm..] { part.at = part.at + (at - before); }
     }
 }
 
@@ -206,6 +213,24 @@ pub(crate) fn staff_head(p: &gem_core::Player) -> Option<Figure> {
     let (head, coals) = p.staff_head();
     let cup = if coals > 0 { Figure::CoalCup } else { Figure::EmptyCup };
     [Figure::HollowShoe, Figure::CrystalSight, Figure::BellFoot, cup, Figure::RuleBrace].get(head as usize).copied()
+}
+
+fn ready_weapon_offset(weapon: Weapon, f: Figure) -> (f32, f32) {
+    if weapon.uses_shafts() { (0.02, 0.07) }
+    else if matches!(weapon, Weapon::Greatsword | Weapon::Maul) { (0.32, 0.36) }
+    else if weapon.needs_both_hands() { (0.32, 0.22) }
+    else if crate::weapon_mesh::grip::hold(f).is_some() { (0.24, 0.20) }
+    else { (0.24, 0.12) }
+}
+
+fn shaft_at(p: &gem_core::Player, weapon: Weapon, act: Do, u: f32) -> Option<(Figure, gem_matter::Part)> {
+    if p.arms.arrows == 0 { return None; }
+    let (figure, (at, turn)) = match weapon {
+        Weapon::Bow => (Figure::Arrow.look(p.arms.head.min(8) as usize), gem_matter::hands::nocked(act, u)),
+        Weapon::Crossbow => (Figure::CrossbowBolt, gem_matter::hands::bolt_in_rail(act, u)?),
+        _ => return None,
+    };
+    Some((figure, gem_matter::Part { at, turn }))
 }
 
 /// The same profile on the string, in flight, and after striking a surface.
@@ -377,7 +402,8 @@ impl Hands {
             (self.held, self.up, self.since) = (Some(p.weapon), 1., -99.);
             self.pickup = None;
             self.still += dt;
-            self.pass_weapons(draw, u, p, cam, out);
+            if draw.weapon.needs_both_hands() { self.pass_long_weapon(draw, u, p, cam, out); }
+            else { self.pass_weapons(draw, u, p, cam, out); }
             return;
         }
         let already_out = self.motion.observe(p, self.held, from_floor, off, dt);
@@ -542,11 +568,7 @@ impl Hands {
         } else { u };
         let low = kicked * 0.10 + rest * rest_low;
         let lit = p.blade_lit_until > time && !gun;
-        let (closer, lift) = if bow || crossbow { (0.02, 0.07) }
-            else if matches!(weapon, Weapon::Greatsword | Weapon::Maul) { (0.32, 0.36) }
-            else if weapon.needs_both_hands() { (0.32, 0.22) }
-            else if crate::weapon_mesh::grip::hold(f).is_some() { (0.24, 0.20) }
-            else { (0.24, 0.12) };
+        let (closer, lift) = ready_weapon_offset(weapon, f);
         let shift = V(-closer * settled - 0.15 * jolt, (bx + sway.0) * k + rest * rest_side,
             -(by + breath + sway.1 + sink) * k - low - sag + settled * lift) + draw_shift + pull(main_tight);
         let point = (weapon == p.weapon && matches!(act, Do::Attack | Do::Open | Do::Charge) && t < whole)
@@ -597,15 +619,8 @@ impl Hands {
                 else if gun && made.is_some() {
                     gem_matter::hands::shaped_gun(f, act, u, gem_core::make::proportions(weapon, made), &mut parts);
                 } else { pose(f, act, u, &mut parts); }
-                let original = if bow && shaped { crate::weapon_mesh::bow_nock(&parts) } else { None };
                 if shaped { shape(&mut parts, weapon, made, act, u, true); }
-                if bow {
-                    string = crate::weapon_mesh::bow_nock(&parts);
-                    // A resized stave moves the string. Follow it with the drawing hand, including recoil.
-                    if let (Some(at), Some(before), Some((palm, _))) = (string, original, gem_matter::hands::limb_anchors(f)[1]) {
-                        for part in &mut parts[palm..] { part.at = part.at + (at - before); }
-                    }
-                }
+                if bow { string = crate::weapon_mesh::bow_nock(&parts); }
                 if let Some((root, lean)) = bend { bend_point(&mut parts, root, lean); }
                 if long_grip { strap::release_grip(f, &mut parts, open, draw_shift); }
                 out.held_gripping_on(f, f, b, &parts, shift, cam, glow, hot, left, open);
@@ -636,15 +651,8 @@ impl Hands {
             }
             out.spare[0] = parts;
         }
-        let ready_shaft = if present && bow && !stowed && p.arms.arrows > 0 && release.is_none() {
-            let arrow = Figure::Arrow.look(p.arms.head.min(8) as usize);
-            let (tail, turn) = gem_matter::hands::nocked(act, u);
-            Some((arrow, gem_matter::Part { at: string.unwrap_or(tail), turn }))
-        } else if crossbow && present && p.arms.arrows > 0 {
-            gem_matter::hands::bolt_in_rail(act, u).map(|(at, turn)|
-                (Figure::CrossbowBolt, gem_matter::Part { at, turn }))
-        } else { None };
-        if let Some((figure, pose)) = ready_shaft {
+        if present && !stowed && release.is_none() && let Some((figure, mut pose)) = shaft_at(p, weapon, act, u) {
+            if let Some(at) = string { pose.at = at; }
             let mut parts = std::mem::take(&mut out.spare[0]);
             shaft(figure, pose.at, pose.turn, &mut parts);
             out.held_as_on(f, figure, self.arm(figure, None, p, 0), &parts, shift, cam, 0., 0., left);

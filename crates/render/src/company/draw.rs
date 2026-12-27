@@ -129,7 +129,7 @@ impl Draws {
     pub fn moving(&self, hand: Hand) -> Option<Moving> {
         if let Some(Transfer { draw, time: age, .. }) = self.by.iter().flatten().find(|d| d.draw.from == DrawFrom::OtherHand) {
             let from = draw.hand.other();
-            let u = (age / draw.from.travel_time()).min(1.);
+            let u = (age / draw.ready_time()).min(1.);
             let Some((weapon, pass_from)) = draw.passing(hand, u) else {
                 return Some(Moving { weapon: None, reach: Reach::Meet { from, u }, fixed: None, putting: None, floor: None });
             };

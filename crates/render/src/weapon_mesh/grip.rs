@@ -226,7 +226,7 @@ impl Sleeve {
         let hand = hold.hand(side, false);
         let contact = root + palm.turn.go(V(0.031, -0.023, 0.044));
         let t = if matches!(hold, Hold::Nock) {
-            string.map_or(0., |nock| (((nock - contact).len() - 0.025) / 0.17).clamp(0., 1.))
+            string.map_or(0., |nock| (((nock - contact).len() - 0.025) / 0.17).clamp(0., 1.)).max(open)
         } else { open };
         if t > 0. {
             out.extend(hand.iter().zip(hold.hand(side, true)).map(|(&closed, open)| {

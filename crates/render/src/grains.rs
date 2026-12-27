@@ -384,7 +384,11 @@ impl Grains {
     }
 
     pub(crate) fn held_gripping_on(&mut self, arm: Figure, f: Figure, body: &Body, one: &[Part], shift: V, cam: &crate::camera::Camera, glow: f32, hot: f32, left: bool, open: f32) -> Option<(f32, f32)> {
-        if arm == f { self.held_grip_limbs(f, one, shift, cam, left, open); }
+        self.held_with_open_grips(arm, f, body, one, shift, cam, glow, hot, left, [open, 0.])
+    }
+
+    pub(crate) fn held_with_open_grips(&mut self, arm: Figure, f: Figure, body: &Body, one: &[Part], shift: V, cam: &crate::camera::Camera, glow: f32, hot: f32, left: bool, open: [f32; 2]) -> Option<(f32, f32)> {
+        if arm == f { self.held_grip_limbs_open(f, one, shift, cam, left, open); }
         self.held_mesh(arm, f, body, one, shift, cam, glow, hot, left, 0)
     }
 

@@ -69,6 +69,11 @@ impl WeaponDraw {
 
     /// The weapon is clear of its mount and the hand is ready to act.
     pub fn ready_time(self) -> f32 {
+        if self.from == DrawFrom::OtherHand && (self.weapon.needs_both_hands()
+            || self.stowed.is_some_and(|(weapon, to)| to == DrawFrom::OtherHand && weapon.needs_both_hands()))
+        {
+            return crate::tuning::arms::DRAW_LONG_PASS;
+        }
         self.from.travel_time() + self.reach_time() + self.stowing().map_or(0., |(_, to)| to.travel_time())
     }
 
