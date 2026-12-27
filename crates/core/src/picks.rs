@@ -156,10 +156,10 @@ impl World {
     pub(crate) fn floor_impact_stuff(&self, x: f32, y: f32, underfoot: Stuff) -> Stuff {
         if self.pools.at(x, y).is_some_and(|(s, _)| gem_matter::bank::rests(s).is_some()) { return underfoot; }
         let at = self.floor.idx(x, y);
-        if self.floor.excavated(at) {
+        if self.floor.excavated(at) || self.floor.yard_backing(at) {
             let z = self.floor.bare_at(x, y);
             let sample = ((z * crate::tuning::lie::CELLS as f32).ceil() - 0.5) / crate::tuning::lie::CELLS as f32;
-            return self.floor.rock_at(x, y, sample);
+            return if self.floor.yard_backing(at) { self.floor.yard_material(x, y, sample) } else { self.floor.rock_at(x, y, sample) };
         }
         self.floor.lining_at(at).or_else(|| self.soil_bed(at)).or_else(|| self.floor.flag_under(x, y))
             .or_else(|| self.floor.yard_cut_material(x, y, at)).unwrap_or(underfoot)

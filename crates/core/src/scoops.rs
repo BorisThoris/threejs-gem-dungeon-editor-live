@@ -301,6 +301,7 @@ impl World {
                 let remaining = self.floor.walls.bore_pockets(tile).iter().copied().filter(|p| (p[2] as f32 / BORE_STEPS) < after).collect();
                 self.floor.walls.bore_keeps(tile, remaining);
             }
+            self.surface_lowered(at, before, self.floor.bed(tile));
             self.floor.tall = true;
             self.sim.dirty = true;
             self.mounds_lie();

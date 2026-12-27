@@ -428,6 +428,12 @@ impl World {
         }
     }
 
+    /// A blast in a cleared courtyard pit can reach the laid roof surveyed below it.
+    pub(crate) fn yard_roof_for_blast(&mut self, tile: usize, nearby: crate::links::NearbyFloors<'_>) -> bool {
+        self.floor.yard_backing(tile)
+            && (self.floor.excavated(tile) || self.surface_mouth(tile, nearby).is_some_and(|m| m.laid))
+    }
+
     /// Surface excavation has reached a built roof.
     pub(crate) fn surface_opens(&mut self, tile: usize) -> bool {
         if self.sim.nobody {
@@ -557,7 +563,11 @@ impl World {
     }
 
     pub(crate) fn cut_exposed_bore(&mut self, tile: usize, cut: BoreCut) -> Option<&'static str> {
-        if self.floor.floor_hole(tile) || !self.floor.excavated(tile) { return None; }
+        if self.floor.floor_hole(tile) { return None; }
+        if !self.floor.excavated(tile) {
+            if !matches!(cut, BoreCut::Shock(_)) || !self.yard_roof_for_blast(tile, Default::default()) { return None; }
+            self.floor.walls.paving_keeps(tile, false, vec![]);
+        }
         let Some(mouth) = self.shaft_below(tile) else { return Some("The rock holds against the blow."); };
         match cut {
             BoreCut::Broad(by) => self.cut_bore(tile, by, mouth).err(),
@@ -1357,6 +1367,91 @@ mod tests {
         let (x, y) = (a as f32 + x.fract(), b as f32 + y.fract());
         assert!(below.stands_at([x, y, mouth.roof + gem_matter::GRAIN * 0.5]).is_none());
         assert!(below.roof_pieces(a, b).iter().any(|p| p.from[2] >= mouth.roof));
+    }
+
+    #[test]
+    fn courtyard_blast_pressure_spends_itself_on_the_rock_and_roof_it_reaches() {
+        let (before, tile, (x, y)) = World::lab_yard_bore().expect("a courtyard pit above a laid roof");
+        let mut w = before.clone();
+        let mouth = w.shaft_below(tile).unwrap();
+        let (a, b) = mouth.at;
+        let grains = |w: &World| {
+            w.shaft_floor(mouth.place).unwrap().roof_grains(a, b).unwrap().into_iter().flatten().count()
+        };
+        let original = grains(&w);
+        let blast = |world: &mut World, reach| {
+            let push = world.shove(x, y, reach);
+            world.blast_terrain(&push, world.floor.bare_at(x, y) + 0.02, Default::default());
+        };
+        let mut glancing = before;
+        let bed = glancing.floor.bare_at(x, y);
+        assert!(!glancing.floor.excavated(tile));
+        blast(&mut glancing, 0.023);
+        assert!(glancing.floor.bare_at(x, y) < bed, "a glancing blast still chips the backing");
+        assert_eq!(grains(&glancing), original);
+        assert!(glancing.floor.shaft_port(tile, false).is_none());
+        assert_eq!(glancing.floor.bed(tile), bed, "unreached columns keep the level bed in place");
+
+        blast(&mut w, 0.24);
+        let upper = w.floor.shaft_port(tile, false).expect("pressure left at the cap opens part of it");
+        assert!(upper.contains(x, y) && upper.bounds[2] - upper.bounds[0] < 0.5);
+        assert!(!w.floor.floor_hole(tile));
+        let remaining = grains(&w);
+        assert!(0 < remaining && remaining < original);
+        let saved = World::resume(&w.save_exact()).unwrap_or_else(|| panic!("{}", w.save_why_not()));
+        assert_eq!(grains(&saved), remaining);
+        assert_eq!(saved.links().holes, w.links().holes);
+        let lower = saved.shaft_floor(mouth.place).unwrap();
+        let lower_port = lower.shaft_port((b * lower.w + a) as usize, true).unwrap();
+        let (x, y) = (a as f32 + x.fract(), b as f32 + y.fract());
+        assert!(lower_port.contains(x, y) && lower.stands_at([x, y, mouth.roof + gem_matter::GRAIN * 0.5]).is_none());
+        assert!(lower.roof_pieces(a, b).iter().any(|p| p.from[2] >= mouth.roof));
+    }
+
+    #[test]
+    fn an_offscreen_courtyard_bomb_opens_a_saved_shaft() {
+        let (mut w, tile, (x, y)) = World::lab_yard_bore().expect("a courtyard pit above a laid roof");
+        let source = w.floor.place;
+        let mouth = w.shaft_below(tile).unwrap();
+        let (a, b) = mouth.at;
+        let cap = w.bore_cap(mouth);
+        // Leave backing above the cap so the bomb has to excavate the courtyard first.
+        let bed = cap.sill() + 0.18;
+        w.floor.sink(tile, w.floor.bed(tile) - bed);
+        w.lab_bomb(x, y);
+        w.floor.things.last_mut().unwrap().t = crate::tuning::DT * 0.5;
+        w.lab_under();
+        let player = w.floor.place;
+        let entry = w.links().holes.iter().find(|h| h.over == source && h.under == player).unwrap();
+        let (px, py) = w.links().lie(player).under(entry.x, entry.y);
+        w.sets_down(px as f32 + 0.5, py as f32 + 0.5);
+        w.phase = Phase::Play;
+        w.player.safe_until = f32::MAX;
+        let mut w = World::resume(&w.save_exact()).expect("the lit bomb survives a save while the player is below");
+        let at = w.links().lie(source).over(x.floor() as i32, y.floor() as i32);
+        let connected = |w: &World| w.links().holes.iter().any(|h| h.over == source && h.under == mouth.place && (h.x, h.y) == at)
+            && w.links().hole_at(source, x, y);
+        assert!(!connected(&w));
+        assert!(w.shaft_floor(mouth.place).unwrap().roof_grains(a, b).unwrap().into_iter().any(|g| g.is_some()));
+        for _ in 0..60 {
+            w.step(&Input::default());
+            if connected(&w) { break; }
+        }
+        let upper = w.shaft_floor(source).expect("the courtyard stays awake");
+        assert_eq!(w.floor.place, player);
+        assert!(upper.things.iter().any(|t| t.kind == ThingKind::Bomb && t.x == x && t.y == y && t.gone));
+        assert!(connected(&w), "blast left bed at {} and links {:?}", upper.bed(tile), w.links().holes);
+        assert!(w.sim.bore_cuts.is_empty());
+        let saved = World::resume(&w.save_exact()).unwrap_or_else(|| panic!("{}", w.save_why_not()));
+        assert_eq!(saved.floor.place, player);
+        assert_eq!(saved.links().holes, w.links().holes);
+        assert!(connected(&saved));
+        let upper = saved.shaft_floor(source).unwrap();
+        assert!(upper.floor_hole(tile) || upper.shaft_port(tile, false).is_some_and(|p| p.contains(x, y)));
+        let lower = saved.shaft_floor(mouth.place).unwrap();
+        let roof = (b * lower.w + a) as usize;
+        assert!(lower.roof_hole(roof)
+            || lower.shaft_port(roof, true).is_some_and(|p| p.contains(a as f32 + x.fract(), b as f32 + y.fract())));
     }
 
     #[test]

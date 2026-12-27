@@ -29,11 +29,13 @@ impl World {
         let width = self.floor.w as usize;
         let stone = crate::masonry::stands(Stuff::Stone);
         // Gather these before any work moves spoil or knocks a shield out of the way.
-        let bores: Vec<_> = push.felt.iter().filter_map(|q| {
+        let mut bores = Vec::new();
+        for q in &push.felt {
             let i = q.tile as usize;
-            (!q.ends && self.floor.tiles[i] == Tile::Floor && !self.floor.is_land() && self.floor.excavated(i)
-                && !self.floor.floor_hole(i) && !self.floor.heaps.on(i)).then(|| (i, self.bore_pressure(i, q, push, height, stone)))
-        }).collect();
+            if q.ends || self.floor.tiles[i] != Tile::Floor || self.floor.floor_hole(i) || self.floor.heaps.on(i) { continue; }
+            let exposed = if self.floor.is_land() { self.yard_roof_for_blast(i, nearby) } else { self.floor.excavated(i) };
+            if exposed { bores.push((i, self.bore_pressure(i, q, push, height, stone))); }
+        }
         for q in &push.felt {
             let i = q.tile as usize;
             if q.ends { continue; }
@@ -69,7 +71,7 @@ impl World {
             }
         }
         self.blast_paving(push, height, stone, nearby);
-        self.blast_soil(push, height, stone, nearby);
+        self.blast_soil(push, height, stone, nearby, |tile| bores.iter().any(|&(i, _)| i == tile));
         for (tile, bites) in bores {
             if bites.iter().any(|s| s.bite > 0) { self.bore_works(tile, BoreCut::Shock(bites)); }
         }
@@ -92,7 +94,7 @@ impl World {
     }
 
     /// Cut exposed ground along the pressure path and throw the spoil to its rim.
-    fn blast_soil(&mut self, push: &Shove, height: f32, stone: f32, nearby: crate::links::NearbyFloors<'_>) {
+    fn blast_soil(&mut self, push: &Shove, height: f32, stone: f32, nearby: crate::links::NearbyFloors<'_>, bore: impl Fn(usize) -> bool) {
         if !self.floor.is_land() && self.depth != crate::tuning::FLOORS { return; }
         let width = self.floor.w;
         let middle = self.floor.idx(push.at.0, push.at.1);
@@ -100,7 +102,7 @@ impl World {
         let mut rim = Vec::new();
         for q in &push.felt {
             let at = q.tile as usize;
-            if q.ends || self.floor.tiles[at] != Tile::Floor || self.floor.flags[at] & SOLID != 0 { continue; }
+            if q.ends || self.floor.tiles[at] != Tile::Floor || self.floor.flags[at] & SOLID != 0 || bore(at) { continue; }
             let tile = (q.tile % width, q.tile / width);
             let (x, y) = if at == middle { push.at } else { (tile.0 as f32 + 0.5, tile.1 as f32 + 0.5) };
             if let Some(bed) = self.soil_exposed(at) {
