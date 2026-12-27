@@ -451,6 +451,35 @@ impl<'a> Room<'a> {
         self.stops_pose_where(f, body, parts, base, origin, true)
     }
 
+    /// How much of a body's slide is clear for all its attached grains.
+    pub(crate) fn translation_room(&self, f: Figure, body: &Body, parts: &[Part], base: V, by: V) -> f32 {
+        let squared = by.dot(by);
+        if squared == 0. { return 1.; }
+        let p = plan(f);
+        let mut clear = 1.;
+        for (part, cells) in parts.iter().zip(clusters(f)) {
+            let scale = breadth(part);
+            // A blended turn can have non-orthogonal columns. Bound the Gram matrix's largest eigenvalue.
+            let R(a, b, c) = part.turn;
+            let (ab, ac, bc) = (a.dot(b).abs(), a.dot(c).abs(), b.dot(c).abs());
+            let bound = (a.dot(a) + ab + ac).larger(b.dot(b) + ab + bc).larger(c.dot(c) + ac + bc).sqrt();
+            for c in cells {
+                let at = part.put(c.at) + base;
+                if !self.near(Bounds::along(at, at + by * clear, c.reach * bound), false) { continue; }
+                for &i in &c.slots {
+                    if body.skin.get(i).is_some_and(|g| !g.held) { continue; }
+                    let s = &p.slots[i];
+                    let from = part.put(s.at) + base;
+                    if let Some(at) = self.sweep(from, from + by * clear, p.grain * s.big * scale * SKIN) {
+                        clear = ((at - from).dot(by) / squared).clamp(0., clear);
+                        if clear == 0. { return 0.; }
+                    }
+                }
+            }
+        }
+        clear
+    }
+
     fn stops_pose_where(&self, f: Figure, body: &Body, parts: &[Part], base: V, origin: V, bed: bool) -> bool {
         let p = plan(f);
         parts.iter().zip(clusters(f)).any(|(part, cells)| {
@@ -667,6 +696,37 @@ impl Mob {
 mod tests {
     use super::*;
     use crate::map::ThingKind;
+
+    #[test]
+    fn a_sliding_guards_attached_grains_stop_at_the_wall() {
+        let mut world = World::lab(5);
+        world.mobs.clear();
+        world.floor.things.clear();
+        world.props.clear();
+        world.floor.ceil.fill(crate::land::SKY);
+        for y in 5..=7 {
+            for x in 7..=11 {
+                let i = world.floor.idx(x as f32 + 0.5, y as f32 + 0.5);
+                world.floor.tiles[i] = crate::map::Tile::Floor;
+            }
+        }
+        let wall = world.floor.idx(10.5, 6.5);
+        world.floor.tiles[wall] = crate::map::Tile::Wall;
+        world.lab_guard(8.7, 6.5, false);
+        let guard = &world.mobs[0];
+        let root = V(guard.x, guard.y, 0.);
+        let base = V(0., 0., world.floor.ground_at(guard.x, guard.y));
+        let mut pose = vec![];
+        guard.stand_in(&world, 1., &mut pose, &mut [vec![], vec![]]);
+        let room = Room::around_world(&world, root + V(0.5, 0., 0.5), 2.);
+        let f = guard.figure();
+        let full = V(1.55, 0., 0.);
+        assert!(!room.stops_pose(f, &guard.body, &pose, base, root));
+        let clear = room.translation_room(f, &guard.body, &pose, base, full);
+        assert!(clear > 0. && clear < 1., "the wall stopped the guard at {clear}");
+        assert!(!room.stops_pose(f, &guard.body, &pose, base + full * clear, root + full * clear));
+        assert!(room.stops_pose(f, &guard.body, &pose, base + full, root + full));
+    }
 
     #[test]
     fn a_zero_width_sweep_crosses_the_inside_of_a_thin_solid() {

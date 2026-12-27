@@ -188,7 +188,11 @@ impl Standing {
     }
 
     fn meets(&self, b: &Self, a: &Mob, other: &Mob, motion: V, flying: bool, tall: bool) -> Option<Meeting> {
-        let a_shift = V(a.x - self.center.0, a.y - self.center.1, 0.);
+        self.meets_with_rise(b, a, other, motion, flying, tall, 0.)
+    }
+
+    fn meets_with_rise(&self, b: &Self, a: &Mob, other: &Mob, motion: V, flying: bool, tall: bool, rise: f32) -> Option<Meeting> {
+        let a_shift = V(a.x - self.center.0, a.y - self.center.1, rise);
         let b_shift = V(other.x - b.center.0, other.y - b.center.1, 0.);
         let gap = b.center + b_shift - self.center - a_shift;
         if !crosses_bound(gap.0, gap.0 + motion.0, self.reach.0 + b.reach.0)
@@ -196,9 +200,16 @@ impl Standing {
         let way = if gap.len() > SEAM { gap } else if motion.len() > SEAM { motion } else { V(if a.id < other.id { 1. } else { -1. }, 0., 0.) };
         let a_strikes = a.striking_parts();
         let b_strikes = &other.striking_parts();
-        self.parts.iter().enumerate().filter(|(i, _)| flying || !a_strikes(*i)).filter_map(|(_, v)| v.as_ref())
-            .flat_map(|x| b.parts.iter().enumerate().filter(move |(j, _)| flying || !b_strikes(*j))
-                .filter_map(move |(_, y)| x.meets(y.as_ref()?, a_shift, b_shift, motion, way, tall && !flying && (self.center.2 - b.center.2).abs() > SEAM)))
+        let b_center = b.center + b_shift;
+        let reaches_peer = |x: &&Volume| {
+            let gap = b_center - (x.at + a_shift);
+            crosses_bound(gap.0, gap.0 + motion.0, x.extent.0 + b.reach.0 + SEAM)
+                && crosses_bound(gap.1, gap.1 + motion.1, x.extent.1 + b.reach.1 + SEAM)
+        };
+        let parts: Vec<_> = b.parts.iter().enumerate().filter(|(i, _)| flying || !b_strikes(*i)).filter_map(|(_, v)| v.as_ref()).collect();
+        let levels = tall && !flying && (self.center.2 - b.center.2).abs() > SEAM;
+        self.parts.iter().enumerate().filter(|(i, _)| flying || !a_strikes(*i)).filter_map(|(_, v)| v.as_ref()).filter(reaches_peer)
+            .flat_map(|x| parts.iter().filter_map(move |y| x.meets(y, a_shift, b_shift, motion, way, levels)))
             .filter(|m| !flying || motion.dot(m.n) > SEAM)
             .min_by(|a, b| if flying { a.time.against(&b.time).then_with(|| b.deep.against(&a.deep)) } else { b.deep.against(&a.deep) })
     }

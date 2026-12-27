@@ -151,6 +151,16 @@ impl Limb {
         self.at = self.at + push * (1. / self.mass);
         self.turn = by(arm.cross(push) * (1. / (self.mass * self.round))).then(self.turn);
     }
+
+    /// Cancel only the point velocity going into the other surface.
+    fn stops_at(&mut self, arm: V, into: V, flow: f32) {
+        let closing = (self.v + self.spin.cross(arm)).dot(into) - flow;
+        if closing > 0. {
+            let impulse = -into * (closing / self.gives(arm, into));
+            self.v = self.v + impulse * (1. / self.mass);
+            self.spin = self.spin + arm.cross(impulse) * (1. / (self.mass * self.round));
+        }
+    }
 }
 
 impl Limp {
@@ -191,6 +201,39 @@ impl Limp {
     pub(crate) fn sane(&self, f: Figure) -> bool { self.limbs.len() == frame(f).bones.len() && self.ends.len() == self.limbs.len() && self.ends.is_sorted() && self.ends.last().is_none_or(|n| *n as usize == self.hull.len()) && self.limbs.iter().enumerate().all(|(k, l)| l.on.is_none_or(|j| (j as usize) < k) && l.mass >= 0. && l.round > 0. && [l.at, l.v, l.spin].iter().all(|a| a.len().is_finite())) }
     pub fn mass(&self) -> f32 { self.limbs.iter().map(|l| l.mass).sum() }
     pub fn middle(&self) -> V { self.limbs.iter().fold(V::default(), |a, l| a + l.at * l.mass) * (1. / self.mass().larger(1e-6)) }
+
+    /// How readily the bone behind this part gives way at a point measured from the floor.
+    pub(crate) fn peer_gives(&self, f: Figure, part: usize, at: V, n: V) -> Option<f32> {
+        let k = *frame(f).of.get(part)? as usize;
+        let l = self.limbs.get(k)?;
+        (l.mass > 0.).then(|| l.gives(at - l.at, n))
+    }
+
+    /// Make the room still needed after the upright body has moved as far as the floor lets it.
+    pub(crate) fn presses_upright(&mut self, f: Figure, stop: LimbStop, depth: f32, was: &[Limb]) -> bool {
+        let b = frame(f);
+        let Some(&k) = b.of.get(stop.part) else { return false };
+        let k = k as usize;
+        let Some(l) = self.limbs.get(k) else { return false };
+        if l.mass <= 0. || self.limbs.len() != was.len() || self.limbs.len() != b.bones.len() { return false; }
+        let face = l.turn.back(stop.at - l.at);
+        let into = stop.into;
+        if depth > 0. {
+            for _ in 0..WALL_PASSES {
+                for j in 0..self.limbs.len() { self.joins(j, b, was, DT); }
+                let l = &mut self.limbs[k];
+                let arm = l.turn.go(face);
+                let left = depth + (l.at + arm - stop.at).dot(into);
+                if left > 0. {
+                    l.shift(arm, -into * (left.smaller(depth) / l.gives(arm, into)));
+                    l.turn = square(l.turn);
+                }
+            }
+        }
+        let l = &mut self.limbs[k];
+        l.stops_at(l.turn.go(face), into, stop.flow);
+        true
+    }
 
     /// Two bones share a persistent peer contact as their joints pull them onward. The normal points from this body to the other.
     pub(crate) fn presses_peer(&mut self, peer: &mut Self, figures: [Figure; 2], parts: [usize; 2], at: [V; 2], n: V, depth: f32, was: [&[Limb]; 2]) -> bool {
@@ -558,14 +601,7 @@ impl Mob {
         }
         limp.met = k;
         let l = &mut limp.limbs[k as usize];
-        let arm = stop.at - l.at;
-        let into = stop.into.norm();
-        let closing = (l.v + l.spin.cross(arm)).dot(into) - stop.flow;
-        if closing > 0. {
-            let impulse = -into * (closing / l.gives(arm, into));
-            l.v = l.v + impulse * (1. / l.mass);
-            l.spin = l.spin + arm.cross(impulse) * (1. / (l.mass * l.round));
-        }
+        l.stops_at(stop.at - l.at, stop.into.norm(), stop.flow);
         Some(Box::new(limp))
     }
 }
