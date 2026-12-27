@@ -689,7 +689,8 @@ impl World {
             let roof = self.floor.roof_over(p.x, p.y, p.z);
             p.z.larger((h - SWIM_BANK).smaller(roof - p.headroom()))
         });
-        (p.x, p.y, _) = nav::slide_at(&self.floor, (p.x, p.y, z), mx, my, PLAYER_R, p.headroom(), &self.sim.walk, false);
+        (mx, my) = crate::wall_pose::wait_for_swing(&self.floor, &self.building.leaves, &self.sim.door_shut_at, time, p, mx, my);
+        (p.x, p.y, _) = crate::wall_pose::slide_delver(&self.floor, &self.building.leaves, (p.x, p.y, z), mx, my, p.headroom(), &self.sim.walk, false);
         let gone = (p.x - p.px).hypotenuse(p.y - p.py);
         // Speed is what the walls allowed.
         (p.vx, p.vy) = ((p.x - p.px) / DT, (p.y - p.py) / DT);
@@ -1693,12 +1694,13 @@ impl World {
                 continue;
             }
             if d.locked || d.broken && d.open == 1. { continue; }
-            let mine = (cx - px).hypotenuse(cy - py) < 1.3;
+            let mine = (cx - px).hypotenuse(cy - py) < 1.3
+                || crate::doors::opens_ahead(&self.floor, d, &self.player);
             let want = d.broken || !d.barred && !self.iced(i) && (mine || !self.party.havens(&self.haven).any(|h| h.holds && d.room as i32 == h.room) && self.mobs.iter().any(|m| m.walks() && !m.gone && !crate::appetite::small(m.kind) && m.mode != Mode::Sleep && m.mode != Mode::Dead && (m.x - cx).hypotenuse(m.y - cy) < 1.2));
             if want { self.sim.door_shut_at[i] = time + 0.6; }
             let goal = if want || !self.floor.doors[i].barred && time < self.sim.door_shut_at[i] { 1. } else { 0. };
             let was = self.floor.doors[i].open;
-            let speed = if self.floor.doors[i].broken { crate::tuning::building::DOOR_KICK_SWING } else { 6. };
+            let speed = if self.floor.doors[i].broken { crate::tuning::building::DOOR_KICK_SWING } else { crate::tuning::building::DOOR_OPEN_SPEED };
             let next = was + (goal - was).clamp(-5. * DT, speed * DT);
             let accepted = if next == was { was } else { self.leaf_clearance(i, next) };
             let d = &mut self.floor.doors[i];

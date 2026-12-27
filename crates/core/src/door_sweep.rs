@@ -1,16 +1,18 @@
 //! An attached leaf gives at a creature instead of stepping through its held grains.
 
 use super::{Bounds, DOOR_H, DOOR_REACH, Placed, Room, SKIN, breadth, clusters};
-use crate::doors::{figure, placement, swing_hinge};
+use super::delver_leaf::RADIUS;
+use crate::doors::{Leaf, figure, opens_ahead, placement, swing_hinge};
 use crate::ether::Body;
 use crate::map::{Door, DoorKind, Floor, MobKind};
 use crate::pose_sweep::path_clear;
-use crate::state::{Mob, World};
+use crate::state::{Mob, Player, World};
 use crate::tuning::crowd::{SEAM, TURN_REFINE};
 use gem_matter::same::{Alike, Same};
 use gem_matter::{Act, Figure, Part, R, V, plan, pose, yaw};
 
 struct Probe { at: V, radius: f32, speed: f32 }
+struct Delver { at: V, height: f32, speed: f32 }
 
 enum Travel { Hinge(V), Along(V) }
 
@@ -70,7 +72,7 @@ impl<'a> Sweep<'a> {
         self.leaf.placed.iter().any(|leaf| leaf.bounds.overlaps(bounds))
     }
 
-    fn clear(&self, probes: &[Probe], to: f32) -> bool {
+    fn clear(&self, probes: &[Probe], delvers: &[Delver], to: f32) -> bool {
         let from = self.door.open;
         let travel = (to - from).abs();
         path_clear(|t, half| {
@@ -84,6 +86,19 @@ impl<'a> Sweep<'a> {
                 let wide = probe.radius + probe.speed * span;
                 if self.meets(at, wide, roof) {
                     if self.meets(at, probe.radius, frame.roof) { return Some(false); }
+                    clear = false;
+                }
+            }
+            for delver in delvers {
+                let at = frame.local(delver.at);
+                let rise = self.travel.rise() * span;
+                let drift = if rise == 0. { delver.speed * span } else { 0. };
+                let foot = at - V(0., 0., rise);
+                let touches = |at, height, r, roof| {
+                    self.leaf.placed.iter().any(|leaf| Placed { roof, ..*leaf }.stops_delver(at, height, r))
+                };
+                if touches(foot, delver.height + 2. * rise, RADIUS + drift, roof) {
+                    if touches(at, delver.height, RADIUS, frame.roof) { return Some(false); }
                     clear = false;
                 }
             }
@@ -114,6 +129,36 @@ impl<'a> Sweep<'a> {
     }
 }
 
+/// A walking delver who is still clear of an opening swing can wait for its path to clear.
+pub(crate) fn wait_for_swing(f: &Floor, leaves: &[Leaf], shut_at: &[f32], time: f32, p: &Player, dx: f32, dy: f32) -> (f32, f32) {
+    if dx == 0. && dy == 0. { return (dx, dy); }
+    let from = V(p.x, p.y, 0.);
+    let by = V(dx, dy, 0.);
+    let mut parts = vec![];
+    let mut clear = 1.;
+    for (i, d) in f.doors.iter().enumerate() {
+        if d.open == 0. || d.locked || d.barred || !shut_at.get(i).is_some_and(|&t| t > time) || !opens_ahead(f, d, p) { continue; }
+        let skin = leaves.iter().find(|l| l.door == i).map(|l| &l.body);
+        let sweep = Sweep::of(f, d, skin, &mut parts);
+        let Travel::Hinge(pin) = sweep.travel else { continue };
+        let hinge = sweep.frame(0.).local(pin);
+        let reach = sweep.leaf.placed.iter().flat_map(|part| part.bounds.corners())
+            .map(|at| (at.0 - hinge.0).hypotenuse(at.1 - hinge.1)).fold(0., Alike::larger) + RADIUS + super::GAP;
+        let clears = |along| {
+            let at = from + by * along;
+            (at.0 - pin.0).hypotenuse(at.1 - pin.1) >= reach
+        };
+        if clears(clear) || !clears(0.) { continue; }
+        let (mut free, mut blocked) = (0., clear);
+        for _ in 0..TURN_REFINE {
+            let middle = (free + blocked) * 0.5;
+            if clears(middle) { free = middle; } else { blocked = middle; }
+        }
+        clear = free;
+    }
+    (dx * clear, dy * clear)
+}
+
 impl World {
     pub(crate) fn leaf_clearance(&self, i: usize, next: f32) -> f32 {
         let d = &self.floor.doors[i];
@@ -127,7 +172,11 @@ impl World {
                 && (m.x - x).hypotenuse(m.y - y) < 2. * DOOR_REACH
         };
         let mut mobs = self.mobs.iter().filter(nearby).peekable();
-        if mobs.peek().is_none() { return next; }
+        let nearby_delvers = |(_, p): &(usize, &crate::state::Player)| {
+            p.stands() && (p.x - x).hypotenuse(p.y - y) < DOOR_REACH + RADIUS
+        };
+        let mut delvers = self.everybody().filter(nearby_delvers).peekable();
+        if mobs.peek().is_none() && delvers.peek().is_none() { return next; }
 
         let mut parts = vec![];
         let sweep = Sweep::of(&self.floor, d, skin, &mut parts);
@@ -145,12 +194,19 @@ impl World {
                 sweep.gather((Figure::Shield, &shield.body), &parts, base, &mut probes, mid, span);
             }
         }
-        if probes.is_empty() || sweep.clear(&probes, next) { return next; }
+        let delvers: Vec<_> = delvers.filter_map(|(_, p)| {
+            let at = V(p.x, p.y, p.z);
+            let height = p.headroom();
+            let middle = at + V(0., 0., height * 0.5);
+            sweep.may_meet(middle, height * 0.5 + RADIUS, mid, span)
+                .then(|| Delver { at, height, speed: sweep.travel.speed(at) })
+        }).collect();
+        if probes.is_empty() && delvers.is_empty() || sweep.clear(&probes, &delvers, next) { return next; }
 
         let (mut clear, mut blocked) = (d.open, next);
         for _ in 0..TURN_REFINE {
             let middle = (clear + blocked) * 0.5;
-            if sweep.clear(&probes, middle) { clear = middle; } else { blocked = middle; }
+            if sweep.clear(&probes, &delvers, middle) { clear = middle; } else { blocked = middle; }
         }
         clear
     }
@@ -183,6 +239,6 @@ mod tests {
             .find(|&at| hits(at, end * 0.5) && !hits(at, 0.) && !hits(at, end))
             .expect("a held grain in the middle of the swing clears both endpoints");
         let probe = Probe { at, radius, speed: sweep.travel.speed(at) };
-        assert!(!sweep.clear(&[probe], end));
+        assert!(!sweep.clear(&[probe], &[], end));
     }
 }

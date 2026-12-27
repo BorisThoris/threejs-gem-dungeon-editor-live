@@ -2,11 +2,10 @@
 
 use crate::blows::through_delver;
 use crate::minds::Move;
-use crate::nav;
 use crate::sim::angle_gap;
 use crate::state::{Mob, Mode, World};
 use crate::tuning::{DT, PLAYER_R, crowd::*};
-use crate::wall_pose::{Room, breadth, clusters};
+use crate::wall_pose::{Room, breadth, clusters, slide_delver};
 use gem_matter::same::{Alike, Same};
 use gem_matter::{V, Zone, plan};
 
@@ -70,7 +69,7 @@ impl World {
         if far <= SEAM { return 0.; }
         let p = &mut self.player;
         let (x, y) = (p.x, p.y);
-        (p.x, p.y, _) = nav::slide_at(&self.floor, (x, y, p.z), n.0 * far, n.1 * far, PLAYER_R, p.headroom(), &self.sim.walk, false);
+        (p.x, p.y, _) = slide_delver(&self.floor, &self.building.leaves, (x, y, p.z), n.0 * far, n.1 * far, p.headroom(), &self.sim.walk, false);
         if (p.x, p.y) != (x, y) { p.room = self.floor.room_of(p.x, p.y); }
         (far - ((p.x - x) * n.0 + (p.y - y) * n.1)).larger(0.)
     }

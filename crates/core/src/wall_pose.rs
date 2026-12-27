@@ -11,6 +11,12 @@ use crate::tuning::wall_pose::*;
 
 #[path = "door_sweep.rs"]
 mod door_sweep;
+#[path = "delver_leaf.rs"]
+mod delver_leaf;
+#[path = "delver_tilt.rs"]
+mod delver_tilt;
+pub(crate) use delver_leaf::{delver_fits, slide_delver};
+pub(crate) use door_sweep::wait_for_swing;
 
 #[derive(Clone, Copy)]
 struct Bounds { low: V, high: V }
@@ -286,6 +292,26 @@ impl<'a> Room<'a> {
     fn of(f: &'a Floor, props: &'a [crate::props::Prop], leaves: &'a [crate::doors::Leaf], time: Option<f32>, b: Bounds) -> Self {
         let mut room = Self { f, placed: vec![], shaped: vec![], tile_boxes: TileBoxes::around(b) };
         let mut parts = vec![];
+        room.place_doors(leaves, time, b, &mut parts, |_, _| {});
+        let (x0, x1) = ((b.low.0 - PROP_REACH).floor() as i32, (b.high.0 + PROP_REACH).floor() as i32);
+        let (y0, y1) = ((b.low.1 - PROP_REACH).floor() as i32, (b.high.1 + PROP_REACH).floor() as i32);
+        if (y0.max(0)..=y1.smaller(f.h - 1)).any(|y| (x0.max(0)..=x1.smaller(f.w - 1)).any(|x| {
+            let i = (y * f.w + x) as usize;
+            f.tiles[i].open() && f.flags[i] & SOLID != 0
+        })) {
+            for (i, t) in f.things.iter().enumerate().filter(|(_, t)| t.solid && !t.gone) {
+                if t.x < b.low.0 - PROP_REACH || t.x > b.high.0 + PROP_REACH || t.y < b.low.1 - PROP_REACH || t.y > b.high.1 + PROP_REACH { continue; }
+                let prop = props.iter().find(|p| p.thing == i);
+                let Some(figure) = crate::props::stand(t, prop.map_or(0., |p| p.sunk), &mut parts) else { continue; };
+                room.shaped.push(f.idx(t.x, t.y));
+                room.place(figure, &parts, f.foot_of(t), prop.map(|p| &p.body), f32::MAX, b);
+            }
+        }
+        room
+    }
+
+    fn place_doors(&mut self, leaves: &'a [crate::doors::Leaf], time: Option<f32>, b: Bounds, parts: &mut Vec<Part>, mut note: impl FnMut(&crate::map::Door, std::ops::Range<usize>)) {
+        let f = self.f;
         if !f.doors.is_empty() {
             let mut ids = vec![];
             let (x0, x1) = ((b.low.0 - DOOR_REACH).floor() as i32, (b.high.0 + DOOR_REACH).floor() as i32);
@@ -303,37 +329,24 @@ impl<'a> Room<'a> {
                 let forward = yaw(front).0;
                 let top = ground + DOOR_H;
                 let skin = leaves.iter().find(|l| l.door == k as usize).map(|l| &l.body);
+                let first = self.placed.len();
                 if !d.broken || skin.is_some() {
-                    let figure = crate::doors::hang(f, d, &mut parts);
-                    room.place(figure, &parts, ground, skin, top, b);
+                    let figure = crate::doors::hang(f, d, parts);
+                    self.place(figure, parts, ground, skin, top, b);
                 }
                 if d.barred {
-                    pose(Figure::Bars, Act::Idle, 0., &mut parts);
-                    for p in &mut parts { *p = turn(*p, V::default(), yaw(front)); p.at = p.at + root + forward * crate::tuning::wall_pose::BAR_FACE; }
-                    room.place(Figure::Bars, &parts, 0., None, top, b);
+                    pose(Figure::Bars, Act::Idle, 0., parts);
+                    for p in parts.iter_mut() { *p = turn(*p, V::default(), yaw(front)); p.at = p.at + root + forward * crate::tuning::wall_pose::BAR_FACE; }
+                    self.place(Figure::Bars, parts, 0., None, top, b);
                 }
                 if time.is_some_and(|t| d.grate_until > t) {
-                    pose(Figure::Grate, Act::Idle, 0., &mut parts);
-                    for p in &mut parts { *p = turn(*p, V::default(), yaw(front)); p.at = p.at + root - forward * crate::tuning::wall_pose::BAR_FACE; }
-                    room.place(Figure::Grate, &parts, 0., None, top, b);
+                    pose(Figure::Grate, Act::Idle, 0., parts);
+                    for p in parts.iter_mut() { *p = turn(*p, V::default(), yaw(front)); p.at = p.at + root - forward * crate::tuning::wall_pose::BAR_FACE; }
+                    self.place(Figure::Grate, parts, 0., None, top, b);
                 }
+                if first < self.placed.len() { note(d, first..self.placed.len()); }
             } }
         }
-        let (x0, x1) = ((b.low.0 - PROP_REACH).floor() as i32, (b.high.0 + PROP_REACH).floor() as i32);
-        let (y0, y1) = ((b.low.1 - PROP_REACH).floor() as i32, (b.high.1 + PROP_REACH).floor() as i32);
-        if (y0.max(0)..=y1.smaller(f.h - 1)).any(|y| (x0.max(0)..=x1.smaller(f.w - 1)).any(|x| {
-            let i = (y * f.w + x) as usize;
-            f.tiles[i].open() && f.flags[i] & SOLID != 0
-        })) {
-            for (i, t) in f.things.iter().enumerate().filter(|(_, t)| t.solid && !t.gone) {
-                if t.x < b.low.0 - PROP_REACH || t.x > b.high.0 + PROP_REACH || t.y < b.low.1 - PROP_REACH || t.y > b.high.1 + PROP_REACH { continue; }
-                let prop = props.iter().find(|p| p.thing == i);
-                let Some(figure) = crate::props::stand(t, prop.map_or(0., |p| p.sunk), &mut parts) else { continue; };
-                room.shaped.push(f.idx(t.x, t.y));
-                room.place(figure, &parts, f.foot_of(t), prop.map(|p| &p.body), f32::MAX, b);
-            }
-        }
-        room
     }
 
     fn place(&mut self, figure: Figure, parts: &[Part], ground: f32, skin: Option<&'a Body>, roof: f32, b: Bounds) {

@@ -59,6 +59,28 @@ pub fn placement(f: &Floor, d: &Door, open: f32) -> (V, f32) {
     }
 }
 
+/// A delver approaching the swing side needs room for the leaf to open ahead of their step.
+pub(crate) fn opens_ahead(f: &Floor, d: &Door, p: &Player) -> bool {
+    if d.broken || d.open == 1. { return false; }
+    let speed = if p.sprinting { crate::tuning::DASH } else { crate::tuning::WALK };
+    let reach = DOOR_W + crate::tuning::PLAYER_R + speed * ((1. - d.open) / DOOR_OPEN_SPEED + crate::tuning::DT);
+    let (x, y) = d.center();
+    if (p.x - x).abs() > reach || (p.y - y).abs() > reach || motion(figure(f, d)) != Motion::Swing { return false; }
+    let (at, face) = placement(f, d, 0.);
+    let ground = f.ground_at(x, y);
+    if p.z >= ground + DOOR_H || p.z + p.headroom() <= ground { return false; }
+    let turn = yaw(face);
+    let offset = turn.back(V(p.x, p.y, 0.) - at);
+    let swing = turn.back(placement(f, d, 1.).0 - at);
+    if offset.0 * swing.0 <= 0. { return false; }
+    let move_by = turn.back(V(p.vx, p.vy, 0.));
+    if offset.0 * move_by.0 >= 0. { return false; }
+    let across = offset.1 - offset.0 / move_by.0 * move_by.1;
+    if offset.0.abs() > reach || across.abs() >= DOOR_W / 2. { return false; }
+    let near = at + turn.go(V(offset.0.signum() * 0.65, across, 0.));
+    nav::clear(f, p.x, p.y, near.0, near.1, false)
+}
+
 /// Poses the leaf at the same place for grain damage and for drawing.
 pub fn hang(f: &Floor, d: &Door, parts: &mut Vec<Part>) -> Figure { hang_at(f, d, d.open, parts) }
 

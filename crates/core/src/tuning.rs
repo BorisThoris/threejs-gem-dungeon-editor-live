@@ -423,6 +423,7 @@ pub mod building {
     pub const DOOR_FALLS_HEARD: f32 = 18.;
     /// How far up a door goes when it is open.
     pub const DOOR_LIFTS: f32 = crate::map::DOOR_H - 0.12;
+    pub const DOOR_OPEN_SPEED: f32 = 6.;
     /// How far a sliding leaf goes into its jamb, in tiles.
     pub const DOOR_SLIDES: f32 = gem_matter::doors::DOOR_W + 0.12;
     /// The share of a leaf a kick can take off at the latch.

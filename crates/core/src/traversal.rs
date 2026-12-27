@@ -210,7 +210,8 @@ impl World {
         let p = &mut self.player;
         (p.px, p.py) = (p.x, p.y);
         if input.low { p.motion.low = !p.motion.low; }
-        let can_rise = p.motion.bend == 0. || !nav::bumps_at(&self.floor, (p.x, p.y, p.z), PLAYER_R, HEAD, &self.sim.walk);
+        let can_rise = p.motion.bend == 0. || !nav::bumps_at(&self.floor, (p.x, p.y, p.z), PLAYER_R, HEAD, &self.sim.walk)
+            && crate::wall_pose::delver_fits(&self.floor, &self.building.leaves, gem_matter::V(p.x, p.y, p.z), HEAD);
         let fast = p.vx.hypotenuse(p.vy);
         let had_slide = p.motion.slide;
         if input.low && p.motion.low && grounded && p.sprinting && fast > SLIDE_FROM * handling && p.act != Act::Hurt {
