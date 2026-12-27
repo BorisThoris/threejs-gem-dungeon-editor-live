@@ -104,6 +104,33 @@ impl Event {
     }
 }
 
+/// The loose body created when a named weapon is set down.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct WeaponLay {
+    pub seat: usize,
+    pub hand: Hand,
+    pub weapon: Weapon,
+    pub loose: u32,
+}
+
+impl WeaponLay {
+    pub(crate) fn event(self, (x, y): (f32, f32)) -> Event {
+        let cells = u64::from(self.loose) | (self.hand as u64) << 32 | (self.seat as u64) << 33;
+        Event { kind: Ev::WeaponLay, x, y, cells, n: self.weapon as usize as f32, ..Default::default() }
+    }
+}
+
+impl Event {
+    pub fn weapon_lay(self) -> Option<WeaponLay> {
+        (self.kind == Ev::WeaponLay).then_some(WeaponLay {
+            seat: (self.cells >> 33) as usize,
+            hand: Hand::ALL[(self.cells >> 32 & 1) as usize],
+            weapon: Weapon::from_index(self.n as usize)?,
+            loose: self.cells as u32,
+        })
+    }
+}
+
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum Support {
     #[default] Weapon,

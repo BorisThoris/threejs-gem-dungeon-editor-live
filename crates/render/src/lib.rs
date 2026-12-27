@@ -427,9 +427,13 @@ impl Renderer {
         let omens = world.filter(|_| up.is_some()).map_or([0.; 4], |w| sky::omens(&w.sky));
         day.redden(omens[0]);
         let ready_shaft = self.hands.ready_shaft.take().filter(|_| ui.pack.is_none() && !self.pack_motion.carrying());
-        self.scene.build(&Shot { ready_shaft, pack: ui.pack.map(|p| p.0), pack_motion: &self.pack_motion, floor, world, events, level: &self.level, cam: &self.cam, pools: &self.pools, glide: &self.glide, day: up.is_some().then_some(&day), time, dt, alpha, even: !settings.flashes, still: settings.calm }, &self.gpu, &self.atlas, &mut self.fx, &mut self.grains);
+        let clear_hands = ui.pack.is_none() && !self.pack_motion.carrying() && ui.casting.is_none()
+            && world.is_some_and(|w| !self.fx.fitting_hands(w.seated()) && w.hand_out(w.seated()).is_none());
+        let placing = self.hands.prepare_placement(world.filter(|_| clear_hands && !new), events, dt);
+        self.scene.build(&Shot { ready_shaft, placing, pack: ui.pack.map(|p| p.0), pack_motion: &self.pack_motion, floor, world, events, level: &self.level, cam: &self.cam, pools: &self.pools, glide: &self.glide, day: up.is_some().then_some(&day), time, dt, alpha, even: !settings.flashes, still: settings.calm }, &self.gpu, &self.atlas, &mut self.fx, &mut self.grains);
         if let Some(w) = world {
             self.grains.wear_arms(w);
+            self.hands.draw_placement(w, &self.level, &self.cam, alpha, &mut self.grains);
             pools::wakes(w, &mut self.scene.marks);
             self.fx.show_fittings(w, &self.level, &mut self.grains, settings.calm);
         }

@@ -315,6 +315,7 @@ impl World {
 
     pub fn lay_arm(&mut self, w: Weapon) -> bool {
         if !self.can_lay_arm(w) { return false; }
+        let hand = crate::wield::Hand::ALL.into_iter().find(|&hand| self.player.weapon_in(hand) == Some(w));
         let f = w.figure();
         let k = w as usize;
         let body = arm_body(f, self.player.gear.blades[k], self.player.loot.get(w));
@@ -324,7 +325,12 @@ impl World {
         let (x, y, a) = (self.player.x, self.player.y, self.player.face);
         let h = self.player.z + LAYS_FROM;
         let at = self.home(x + a.cosine() * LAYS, y + a.sine() * LAYS, h, (x, y));
+        let n = self.lost.len();
         self.lays_piece(piece, wear, at, h);
+        if let (Some(hand), Some(loose)) = (hand, self.lost.get(n)) {
+            let lay = crate::wield::WeaponLay { seat: self.seated(), hand, weapon: w, loose: loose.id };
+            self.events.push(lay.event(at));
+        }
         true
     }
 
@@ -390,7 +396,7 @@ impl World {
             let lost = self.lost.swap_remove(k);
             let hand = self.player.weapon_hand();
             let equipped = self.equip_from(hand, w, Some(crate::wield::DrawFrom::Floor)).is_empty();
-            if equipped && let Some(grip) = floor_grip(&lost, self.floor.ground_at(lost.at.0, lost.at.1)) {
+            if equipped && let Some(grip) = floor_grip(lost.figure, &lost.parts, self.floor.ground_at(lost.at.0, lost.at.1)) {
                 let pickup = crate::wield::FloorPickup { seat: self.seated(), hand, weapon: w, grip };
                 self.events.push(pickup.event());
             } else {
@@ -533,12 +539,12 @@ impl World {
     }
 }
 /// Recover the hand's frame by matching the first authored part with the same part on the floor.
-fn floor_grip(lost: &Lost, ground: f32) -> Option<gem_matter::moves::Grip> {
+pub fn floor_grip(figure: Figure, parts: &[Part], ground: f32) -> Option<gem_matter::moves::Grip> {
     use gem_matter::moves::{Grip, hold};
-    let there = lost.parts.first()?;
-    let mut parts = Vec::new();
-    hold(lost.figure, &Grip { at: V::default(), turn: R::ID }, &mut parts);
-    let held = parts.first()?;
+    let there = parts.first()?;
+    let mut reference = Vec::new();
+    hold(figure, &Grip { at: V::default(), turn: R::ID }, &mut reference);
+    let held = reference.first()?;
     let from = gem_matter::aim(held.turn.2, held.turn.0);
     let to = gem_matter::aim(there.turn.2, there.turn.0);
     let turn = R(to.go(from.back(R::ID.0)), to.go(from.back(R::ID.1)), to.go(from.back(R::ID.2)));

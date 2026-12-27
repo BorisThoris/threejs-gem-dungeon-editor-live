@@ -29,6 +29,7 @@ pub(crate) struct Vertex {
     normal: [f32; 3],
     local: [f32; 3],
     color: [f32; 4],
+    depth: f32,
 }
 
 fn array(v: V) -> [f32; 3] { [v.0, v.1, v.2] }
@@ -40,7 +41,7 @@ fn face(out: &mut Vec<Vertex>, points: [V; 4], color: [f32; 4]) {
     let count = if (points[3] - points[0]).len() > 0.00001 { 6 } else { 3 };
     for &i in &indices[..count] {
         let p = array(points[i]);
-        out.push(Vertex { at: p, local: p, normal: array(n), color });
+        out.push(Vertex { at: p, local: p, normal: array(n), color, depth: 0.02 });
     }
 }
 
@@ -206,8 +207,8 @@ pub(crate) fn draw(out: &mut Vec<Vertex>, figure: Figure, skin: &Body, parts: &[
         return if shows_plain_steel(figure, skin, share) { hafted::draw(out, figure, skin, parts, share) } else { 0 };
     }
     let (anchor, centre, hidden, geometry) = match figure {
-        Figure::ArmGreatsword if share == 1. => (BLADE_PART, V(0., 0., BLADE_CENTRE), GREATSWORD_PARTS, greatsword()),
-        Figure::ArmMaul if share == 1. => (MAUL_HEAD, V(0., 0., MAUL_CENTRE), MAUL_PARTS, maul()),
+        Figure::ArmGreatsword | Figure::WGreatsword if share == 1. => (BLADE_PART, V(0., 0., BLADE_CENTRE), GREATSWORD_PARTS, greatsword()),
+        Figure::ArmMaul | Figure::WMaul if share == 1. => (MAUL_HEAD, V(0., 0., MAUL_CENTRE), MAUL_PARTS, maul()),
         _ => {
             let Some(model) = handheld::model(figure) else { return 0; };
             if !shows_plain_steel(figure, skin, share) { return 0; }
@@ -225,6 +226,20 @@ pub(crate) fn draw(out: &mut Vec<Vertex>, figure: Figure, skin: &Body, parts: &[
         grip::set(v, at, part.turn, finish)
     }));
     hidden
+}
+
+/// Complete heavy weapons use the same surface models in the world and in a hand.
+pub(crate) fn draw_loose(out: &mut Vec<Vertex>, f: Figure, body: &Body, parts: &[Part], ground: f32, depth: f32) -> bool {
+    if !matches!(f, Figure::WGreatsword | Figure::WMaul) || body.left as usize != body.skin.len() {
+        return false;
+    }
+    let from = out.len();
+    if draw(out, f, body, parts, 0., 0.) == 0 { return false; }
+    for v in &mut out[from..] {
+        v.at[2] += ground;
+        v.depth = depth;
+    }
+    true
 }
 
 fn shows_plain_steel(f: Figure, skin: &Body, share: f32) -> bool {
@@ -265,6 +280,24 @@ mod tests {
                 let (at, turn) = hands::grip(f, act, step);
                 assert!((parts[anchor].at - turn.2 * centre - at).len() < 0.005, "{f:?} {act:?}");
             }
+        }
+    }
+
+    #[test]
+    fn loose_heavy_weapons_share_the_held_surface_with_world_depth() {
+        use gem_matter::{R, moves::{Grip, hold}};
+        for (f, anchor, centre, mesh) in [
+            (Figure::WGreatsword, BLADE_PART, BLADE_CENTRE, greatsword()),
+            (Figure::WMaul, MAUL_HEAD, MAUL_CENTRE, maul()),
+        ] {
+            let at = V(2., 4., 0.4);
+            let mut parts = Vec::new();
+            hold(f, &Grip { at, turn: R::ID }, &mut parts);
+            assert!((parts[anchor].at - V(0., 0., centre) - at).len() < 0.005, "{f:?}");
+            let mut rendered = Vec::new();
+            assert!(draw_loose(&mut rendered, f, &Body::whole(f), &parts, 0.6, 1.));
+            assert_eq!(rendered.len(), mesh.len());
+            assert!(rendered.iter().all(|v| v.depth == 1.));
         }
     }
 

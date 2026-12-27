@@ -75,7 +75,7 @@ fn tube(mesh: &mut Vec<Vertex>, rows: &[Row], edge: V, finish: impl Fn(usize) ->
             let (s, c) = (TAU * j as f32 / SIDES as f32).sin_cos();
             let p = at + r.0 * (x * c) + r.1 * (y * s);
             let normal = (r.0 * (c / x) + r.1 * (s / y)).norm();
-            Vertex { at: array(p), normal: array(normal), local: [c, s, i as f32 / 12.], color: finish(i) }
+            Vertex { at: array(p), normal: array(normal), local: [c, s, i as f32 / 12.], color: finish(i), depth: 0.02 }
         })
     };
     let mut lower = ring(0);
@@ -92,7 +92,7 @@ fn tube(mesh: &mut Vec<Vertex>, rows: &[Row], edge: V, finish: impl Fn(usize) ->
         let normal = array((rows[i].0 - rows[next].0).norm());
         let points = ring(i);
         let at = array(rows[i].0);
-        let cap = Vertex { at, local: [0., 0., i as f32 / 12.], normal, color: finish(i) };
+        let cap = Vertex { at, local: [0., 0., i as f32 / 12.], normal, color: finish(i), depth: 0.02 };
         for j in 0..SIDES {
             let k = (j + 1) % SIDES;
             let (a, b) = if end < 0. { (k, j) } else { (j, k) };

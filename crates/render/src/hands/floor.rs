@@ -42,13 +42,17 @@ impl Pickup {
     pub(super) fn draw(&self, away: bool, f: Figure, act: Act, u: f32, shift: V,
         cam: &Camera, left: bool, out: &mut Grains, dressed: Option<(&Body, Option<gem_core::make::Make>)>,
     ) {
-        let (at, turn) = gem_matter::hands::grip(f, act, u);
-        let ready = Grains::held_part(f, Part { at, turn }, shift, cam, left);
-        let ready = Grip { at: ready.at, turn: aim(ready.turn.2, ready.turn.0) };
+        let pose = HandPose { f, act, u, shift, left };
+        let ready = pose.world(cam);
         let weapon = self.lifted(ready);
         let pulling = self.age > REACH && dressed.is_some();
         if !pulling {
-            out.body(PICKUP_SKIN, self.figure, &self.body, 0., 0., 0., |parts, _| hold(self.figure, &weapon, parts));
+            let mut parts = std::mem::take(&mut out.spare[0]);
+            hold(self.figure, &weapon, &mut parts);
+            if !out.loose_weapon(self.figure, &self.body, &parts, 0., 1.) {
+                out.body(PICKUP_SKIN, self.figure, &self.body, 0., 0., 0., |one, _| one.clone_from(&parts));
+            }
+            out.spare[0] = parts;
         }
         if away { return; }
 
@@ -58,6 +62,45 @@ impl Pickup {
             Grip { at: from.lerp(weapon.at, contact), turn: ready.turn.blend(weapon.turn, contact) }
         } else { weapon };
         let blend = smooth((self.age - REACH) / LIFT);
+        let open = if self.found.weapon.needs_both_hands() { 1. - smooth(blend * 1.5) } else { 0. };
+        let mut parts = std::mem::take(&mut out.spare[0]);
+        pose.at_grip(hand, cam, blend, open, dressed.map(|(_, made)| (self.found.weapon, made)), &mut parts);
+        if let Some((body, _)) = dressed.filter(|_| pulling) {
+            out.held_gripping_on(f, f, body, &parts, shift, cam, 0., 0., left, open);
+        } else {
+            out.held_grip_limbs(f, &parts, shift, cam, left, open);
+        }
+        out.spare[0] = parts;
+    }
+
+}
+
+/// Authored first-person parts, which can be posed at any world grip.
+#[derive(Clone, Copy)]
+pub(super) struct HandPose {
+    pub f: Figure,
+    pub act: Act,
+    pub u: f32,
+    pub shift: V,
+    pub left: bool,
+}
+
+impl HandPose {
+    pub fn world_part(self, cam: &Camera) -> Part {
+        let (at, turn) = gem_matter::hands::grip(self.f, self.act, self.u);
+        Grains::held_part(self.f, Part { at, turn }, self.shift, cam, self.left)
+    }
+
+    pub fn world(self, cam: &Camera) -> Grip {
+        let part = self.world_part(cam);
+        Grip { at: part.at, turn: aim(part.turn.2, part.turn.0) }
+    }
+
+    pub fn at_grip(self, hand: Grip, cam: &Camera, blend: f32, open: f32,
+        shape: Option<(Weapon, Option<gem_core::make::Make>)>, parts: &mut Vec<Part>,
+    ) {
+        let Self { f, act, u, shift, left } = self;
+        let (at, turn) = gem_matter::hands::grip(f, act, u);
         let [eye, fw, right, up] = [cam.eye, cam.fwd, cam.right, cam.up].map(|v| V(v[0], v[1], v[2]));
         let fit = Fit::of(f, cam.tan);
         let side = if left { -1. } else { 1. };
@@ -65,12 +108,9 @@ impl Pickup {
         let destination = local(hand.at - eye) - shift;
         let grip = R(local(hand.turn.0), local(hand.turn.1 * side), local(hand.turn.2));
         let grip = R(grip.0.lerp(turn.0, blend), grip.1.lerp(turn.1, blend), grip.2.lerp(turn.2, blend));
-        let mut parts = std::mem::take(&mut out.spare[0]);
-        pose(f, act, u, &mut parts);
-        if let Some((_, made)) = dressed {
-            super::shape(&mut parts, self.found.weapon, made, act, u, true);
-        }
-        for part in &mut parts {
+        pose(f, act, u, parts);
+        if let Some((weapon, made)) = shape { super::shape(parts, weapon, made, act, u, true); }
+        for part in &mut *parts {
             part.at = destination + grip.go(turn.back(part.at - at));
             part.turn = R(
                 grip.go(turn.back(part.turn.0)),
@@ -78,8 +118,7 @@ impl Pickup {
                 grip.go(turn.back(part.turn.2)),
             );
         }
-        let open = if self.found.weapon.needs_both_hands() { 1. - smooth(blend * 1.5) } else { 0. };
-        strap::release_grip(f, &mut parts, open, shift);
+        strap::release_grip(f, parts, open, shift);
         // Keep the sleeve coming from the player as the wrist turns around the floor grip.
         for (i, (palm, cuff)) in gem_matter::hands::limb_anchors(f).into_iter().flatten().enumerate() {
             let wrist = parts[palm].at;
@@ -89,14 +128,7 @@ impl Pickup {
             cuff.at = (wrist + incoming * 0.15).lerp(cuff.at, blend);
             cuff.turn.2 = incoming.lerp(cuff.turn.2, blend).norm();
         }
-        if let Some((body, _)) = dressed.filter(|_| pulling) {
-            out.held_gripping_on(f, f, body, &parts, shift, cam, 0., 0., left, open);
-        } else {
-            out.held_grip_limbs(f, &parts, shift, cam, left, open);
-        }
-        out.spare[0] = parts;
     }
-
 }
 
 #[cfg(test)]

@@ -279,6 +279,10 @@ impl Grains {
         } else if !body.skin.is_empty() { skin = self.skin(id, f, body); }
         self.items.push(Item { f, parts: (from, self.parts.len() as u32), mid, r: plan(f).size.1.max(1.), skin, hot: std::mem::take(&mut self.hot) * bank::ALIGHT as f32, ground, own, stands: self.load.is_some(), snow: 0., flash, glow, cut: 99., flags: if holes { HOLES } else { 0 } | ((std::mem::take(&mut self.wet).clamp(0., 1.) * 255.) as u32) << WET | ((std::mem::take(&mut self.sick).clamp(0., 1.) * 15.).ceil() as u32) << SICK });
     }
+    pub(crate) fn loose_weapon(&mut self, f: Figure, body: &Body, parts: &[Part], ground: f32, depth: f32) -> bool {
+        self.lens == Lens::Off && crate::weapon_mesh::draw_loose(&mut self.weapon_mesh, f, body, parts, ground, depth)
+    }
+
     pub(crate) fn leaving_hand(&mut self, figure: Figure, pose: Part) {
         let body = Body::default();
         self.body(0, figure, &body, 0., 0., 0., |parts, _|
@@ -347,6 +351,10 @@ impl Grains {
     }
 
     pub(crate) fn held_grip_limbs(&mut self, f: Figure, one: &[Part], shift: V, cam: &crate::camera::Camera, left: bool, open: f32) {
+        self.held_grip_limbs_open(f, one, shift, cam, left, [open, 0.]);
+    }
+
+    pub(crate) fn held_grip_limbs_open(&mut self, f: Figure, one: &[Part], shift: V, cam: &crate::camera::Camera, left: bool, open: [f32; 2]) {
         if let Some(mut eyes) = self.eyes.take() {
             if eyes.frame == self.frame {
                 let grip = if self.lens == Lens::Off { grip::hold(f) } else { None };
@@ -358,7 +366,7 @@ impl Grains {
                     gem_matter::moves::arm_in_view(side, palm.at, *cuff, &mut eyes.parts);
                     let mesh = grip.zip(eyes.sleeves[side].as_ref()).is_some_and(|(hold, sleeve)| {
                         sleeve.draw(&mut self.weapon_mesh, &mut eyes.mesh, hold.for_side(side), side,
-                            *palm, *cuff, &eyes.parts, &go, eye, shift, string, if side == 0 { open } else { 0. })
+                            *palm, *cuff, &eyes.parts, &go, eye, shift, string, open[side])
                     });
                     if !mesh { self.held_limb(f, Figure::OwnLimbs, &eyes.arms[side], &eyes.parts, shift, cam, left, side as u32); }
                 }

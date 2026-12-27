@@ -345,6 +345,9 @@ impl Game {
             #[cfg(feature = "diagnostics")] self.evidence.action(&a);
             if self.signs > 0 && self.world.is_none() && matches!(a, Action::Start { .. } | Action::Resume) { (self.begins, self.ui.taken) = (Some((a, self.signs)), true); } else { self.act(a); }
         }
+        if self.paused && self.world.as_ref().is_some_and(|w| {
+            self.events.iter().any(|e| e.weapon_lay().is_some_and(|lay| lay.seat == w.seated()))
+        }) { self.paused = false; }
         // Only now, as without the sign: the menu's last picture has the floor behind it, and that is what tells the ether that they
         // belong together. A floor that came with a picture of its own would be poured into for over a second.
         match begins {
@@ -573,7 +576,12 @@ impl Game {
             }
             (Action::ToLocker, Some(w)) => { w.return_to_locker(); self.view = View { yaw: w.player.face, pitch: 0. }; }
             (Action::Strap(who), Some(w)) => { if !w.player.strap(who) { self.ui.say("That will not fit a free strap."); } }
-            (Action::LayArm(who), Some(w)) => { if !w.lay_arm(who) { self.ui.say("That weapon cannot be laid down here."); } }
+            (Action::LayArm(who), Some(w)) => {
+                if w.lay_arm(who) {
+                    self.paused = false;
+                    self.events.append(&mut w.events);
+                } else { self.ui.say("That weapon cannot be laid down here."); }
+            }
             (Action::Toss(i), _) => (self.pending.slot, self.pending.toss) = (i as u8 + 1, true),
             (Action::Work(k), Some(w)) => { if let Err(e) = w.work_bench(k) { self.ui.say(&e); } self.events.append(&mut w.events); }
             (Action::Swap(a, b), Some(w)) => w.swap(a, b),
@@ -728,6 +736,23 @@ mod tests {
     }
 
     fn hands<'a>(input: Input, look: (f32, f32)) -> Hands<'a> { Hands { input, look, press: Press::default(), device: Device::Keyboard, ui: (640., 360.), to_ui: &|_, _, _| (0., 0.), key_name: &|_| String::new() } }
+    #[test]
+    fn setting_down_a_weapon_from_the_armory_returns_to_play_with_its_release_event() {
+        let mut game = Game::new(&gem_art::Atlas::load(), Store::Nowhere);
+        let mut world = World::lab(7);
+        let hand = gem_core::wield::Hand::Left;
+        world.player.weapons = vec![Weapon::Sword, Weapon::Greatsword];
+        assert!(world.equip_in(hand, Weapon::Greatsword).is_empty());
+        game.world = Some(world);
+        game.paused = true;
+        game.act(Action::LayArm(Weapon::Greatsword));
+        assert!(!game.paused);
+        let lay = game.events.iter().find_map(|e| e.weapon_lay()).unwrap();
+        assert_eq!(lay.hand, hand);
+        assert_eq!(lay.weapon, Weapon::Greatsword);
+        assert_eq!(game.world.as_ref().unwrap().lost.last().unwrap().id, lay.loose);
+    }
+
     #[test]
     fn the_courtyard_inventory_key_opens_the_outfitter() {
         let mut g = Game::new(&gem_art::Atlas::load(), Store::Nowhere);

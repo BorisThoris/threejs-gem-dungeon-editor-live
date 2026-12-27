@@ -190,6 +190,7 @@ pub fn play(ev: Ev, m: Moment, k: &mut Kit) {
     match ev {
         // The ground and whatever comes down on it: `touch`.
         Step | Land => touch::foot(k, Touch::of(m.n)),
+        WeaponLay => {}, // The loose body makes the contact sound.
         Jump => { touch::foot(k, Touch::of(m.n)); k.whoosh(260., 890., 0.13, 0.32); }
         Tread => touch::foot(k, Touch::of(m.n)),
         WardenStep => touch::foot(k, Touch::of(m.n)),

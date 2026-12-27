@@ -397,7 +397,7 @@ impl Gpu {
             grain: pipe("grain", m(10), "fs", &[inst(size_of::<Dot>(), &vertex_attr_array![0 => Uint16x4, 1 => Unorm8x4, 2 => Uint8x4])], &gbuffer, depth(true, CompareFunction::Less)),
             weapon_mesh: pipe("close weapon mesh", m(13), "fs", &[Some(VertexBufferLayout {
                 array_stride: size_of::<crate::weapon_mesh::Vertex>() as u64, step_mode: VertexStepMode::Vertex,
-                attributes: &vertex_attr_array![0 => Float32x3, 1 => Float32x3, 2 => Float32x3, 3 => Float32x4],
+                attributes: &vertex_attr_array![0 => Float32x3, 1 => Float32x3, 2 => Float32x3, 3 => Float32x4, 4 => Float32],
             })], &gbuffer, depth(true, CompareFunction::Less)),
             light: lamps(d, &layout, "light", m(2), hdr),
             fx: effects(d, &layout, m(4), hdr),

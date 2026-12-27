@@ -5,7 +5,7 @@
 use crate::camera::V3;
 use crate::cast::{FAR, Near};
 use crate::grains::Grains;
-use crate::scene::Shot;
+use crate::scene::{Shot, laid_weapon::Transfer};
 use gem_core::ether::Body;
 use gem_core::seen::{self, Shows};
 use gem_core::tuning::WALK;
@@ -31,7 +31,7 @@ const WITHIN: f32 = 0.5;
 pub(crate) const LOOK_AT_BODY: f32 = -0.62;
 
 type Held = (Figure, Body, Option<(V, R)>);
-struct One { id: u32, own: bool, used: bool, arrival: f32, slung: [Option<Slung>; 2], at: (f32, f32), now: Moves, since: f32, weapon: Weapon, shows: Option<Shows>, body: Body, blades: [Option<Held>; 2], draws: draw::Draws, brace: f32, caught: f32, shield_jolt: [f32; 2], moved: [Option<(Weapon, Held)>; 2] }
+struct One { id: u32, own: bool, used: bool, arrival: f32, slung: [Option<Slung>; 2], at: (f32, f32), now: Moves, since: f32, weapon: Weapon, shows: Option<Shows>, body: Body, blades: [Option<Held>; 2], draws: draw::Draws, brace: f32, caught: f32, shield_jolt: [f32; 2], moved: [Option<(Weapon, Held)>; 2], held: [Option<(Weapon, Grip)>; 2], putting: Option<Transfer> }
 struct Slung { weapon: Weapon, wear: (u32, u32), figure: Figure, body: Body }
 
 #[derive(Default)]
@@ -39,13 +39,13 @@ pub struct Company { all: Vec<One>, parts: Vec<Part>, /// Newer than any body th
     rev: u32, /// Where a lantern burns, whose light reaches how far.
     pub flames: Vec<(V3, f32)>, /// And a blade on fire.
     pub torches: Vec<V3>, /// Whose footprint is where.
-    pub feet: Vec<(f32, f32, f32)> }
+    pub feet: Vec<(f32, f32, f32)>, pub(crate) placed: Vec<u32> }
 
 fn near(a: &mut f32, to: f32, by: f32) { *a += (to - *a).clamp(-by, by); }
 
 impl Company {
     pub fn forget(&mut self) { self.all.clear(); }
-    pub fn begin(&mut self) { self.all.retain(|o| o.used); for o in &mut self.all { o.used = false; } self.flames.clear(); self.torches.clear(); self.feet.clear(); }
+    pub fn begin(&mut self) { self.all.retain(|o| o.used); for o in &mut self.all { o.used = false; } self.flames.clear(); self.torches.clear(); self.feet.clear(); self.placed.clear(); }
 
     /// Whoever sits at `seat`. `s.world` has somebody else seated. `g`: how high they stand.
     pub fn draw(&mut self, seat: u32, w: &World, s: &Shot, g: f32, casts: &mut Near, out: &mut Grains) {
@@ -53,13 +53,26 @@ impl Company {
         let own = seat as usize == w.seated();
         let (x, y) = (p.px + (p.x - p.px) * alpha, p.py + (p.y - p.py) * alpha);
         let k = self.all.iter().position(|a| a.id == seat && a.own == own).unwrap_or_else(|| {
-            self.all.push(One { id: seat, own, used: true, arrival: 0., slung: Default::default(), at: (x, y), now: Moves { lamp: if p.lamp_up { 1. } else { 0. }, ..Default::default() }, since: 99., weapon: p.weapon, shows: None, body: Body::default(), blades: Default::default(), draws: Default::default(), brace: 0., caught: 0., shield_jolt: [0.; 2], moved: Default::default() });
+            self.all.push(One { id: seat, own, used: true, arrival: 0., slung: Default::default(), at: (x, y), now: Moves { lamp: if p.lamp_up { 1. } else { 0. }, ..Default::default() }, since: 99., weapon: p.weapon, shows: None, body: Body::default(), blades: Default::default(), draws: Default::default(), brace: 0., caught: 0., shield_jolt: [0.; 2], moved: Default::default(), held: [None; 2], putting: None });
             self.all.len() - 1
         });
         let one = &mut self.all[k];
         one.used = true;
         one.arrival += s.dt;
         one.walk((x, y), p, s.dt);
+        let held = std::mem::take(&mut one.held);
+        if !own && !s.still && matches!(p.act, Act::Idle | Act::Walk | Act::Run)
+            && p.using.is_none() && !p.climbing() && !p.motion.swim
+        {
+            if let Some(t) = &mut one.putting && !t.step(w, s.dt) { one.putting = None; }
+            if let Some((lay, grip)) = s.events.iter().rev().filter_map(|e| e.weapon_lay()).find_map(|lay| {
+                let (weapon, grip) = held[lay.hand.index()]?;
+                (lay.seat == seat as usize && lay.weapon == weapon).then_some((lay, grip))
+            }) {
+                let release = Transfer::new(lay, grip);
+                if release.live(w) { one.putting = Some(release); }
+            }
+        } else { one.putting = None; }
         if own && (cam.pitch >= LOOK_AT_BODY || p.act == Act::Dead) { return; }
         let f = seen::figure(who);
         let shows = Shows::of(who, p);
@@ -140,6 +153,29 @@ impl Company {
                 grip.at = grip.at + V(-0.10, 0., -0.07) * jolt;
                 pose.reach[index] = Some(grip);
             }
+        }
+        let mut putting = [false; 2];
+        if let Some(t) = one.putting
+            && let Some(frame) = t.frame(w, s.level, alpha, &mut self.parts)
+        {
+            let hand = t.lay.hand;
+            let grip = draw::in_body(frame.grip, V(x, y, g), face);
+            let back = t.withdrawal();
+            let bend = gem_matter::smooth(0., 1., t.progress()) * (1. - back);
+            pose.low = pose.low.max(bend * 0.94);
+            (pose.does, pose.u) = (moves::Does::Tend, bend);
+            let ready = moves::hand_grips(f, &pose);
+            let index = hand.other().index();
+            pose.reach[index] = Some(Grip { at: grip.at.lerp(ready[index].at, back), turn: grip.turn.blend(ready[index].turn, back) });
+            putting[hand.index()] = true;
+            if t.lay.weapon.needs_both_hands() {
+                let index = hand.index();
+                let along = grip.at - grip.turn.2 * 0.23;
+                let follow = 1. - gem_matter::smooth(0.5, 1., t.progress());
+                pose.reach[index] = Some(Grip { at: ready[index].at.lerp(along, follow), turn: ready[index].turn.blend(grip.turn, follow) });
+                putting[hand.other().index()] = true;
+            }
+            if let Some(id) = frame.draw(&mut self.parts, out) { self.placed.push(id); }
         }
         let hands = moves::stand(f, &pose, &mut self.parts);
         turn(&mut self.parts);
@@ -240,6 +276,7 @@ impl Company {
             return;
         }
         for (h, by) in [(Hand::Left, &hands[0]), (Hand::Right, &hands[1])] {
+            if putting[h.index()] { continue; }
             if h != active && (busy || (one.brace > 0.6 && pose.reach[h.other().index()].is_some() && moving[h.index()].is_none())) { continue; }
             let hand = h.index();
             let weapon = moving[hand].map_or(visible[hand], |m| m.weapon);
@@ -277,6 +314,10 @@ impl Company {
                 trim(out);
             } else if let Some((arm, blade, held)) = blade {
                 let by = fixed[hand].as_ref().unwrap_or(by);
+                if let Some(w) = weapon {
+                    let yaw = gem_matter::yaw(face);
+                    one.held[hand] = Some((w, Grip { at: yaw.go(by.at) + V(x, y, g), turn: yaw.then(by.turn) }));
+                }
                 if let Some(way) = held { self.parts = in_grip(*arm, *way, by.at, by.turn, 1.); }
                 else if *arm == Figure::WFlail && h == active && moving[hand].is_none() {
                     let (act, phase) = melee::flail(p, one.since);
@@ -287,8 +328,10 @@ impl Company {
                 let lit = p.blade_lit_until > w.time && iron;
                 if lit { let tip = tip(by, p.face); self.torches.push([x + tip.0, y + tip.1, g + tip.2]); }
                 out.hot = if iron { p.blade_heat(w.time) } else { 0. };
-                out.body(item, *arm, blade, g, 0., if lit { 0.35 } else { 0. }, |parts, _| std::mem::swap(parts, &mut self.parts));
-                trim(out);
+                if coming < 1. || lit || out.hot > 0. || !out.loose_weapon(*arm, blade, &self.parts, g, 1.) {
+                    out.body(item, *arm, blade, g, 0., if lit { 0.35 } else { 0. }, |parts, _| std::mem::swap(parts, &mut self.parts));
+                    trim(out);
+                }
             }
         }
     }

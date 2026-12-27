@@ -4,6 +4,7 @@ struct In {
     @location(1) normal: vec3f,
     @location(2) local: vec3f,
     @location(3) color: vec4f,
+    @location(4) depth: f32,
 }
 struct Mid {
     @builtin(position) clip: vec4f,
@@ -20,7 +21,7 @@ struct Surface { @location(0) color: vec4f, @location(1) shape: vec4f }
     let z = dot(d, g.fwd.xyz);
     var o: Mid;
     let scale = g.fwd.w / (g.fwd.w - g.size.z);
-    let depth = (z - g.size.z) * scale * 0.02;
+    let depth = (z - g.size.z) * scale * v.depth;
     o.clip = vec4f(dot(d, g.right.xyz) / g.right.w, dot(d, g.up.xyz) / g.up.w, depth, z);
     o.normal = v.normal;
     o.z = z;

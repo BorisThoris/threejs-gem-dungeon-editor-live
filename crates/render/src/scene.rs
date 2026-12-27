@@ -40,6 +40,7 @@ pub struct Glow { pub at: [f32; 4], pub color: [f32; 4], /// Where on the pictur
     pub ends: f32, /// How many times as strong it is just now as it is on the whole: a flame wavers.
     pub gain: f32 }
 
+pub(crate) mod laid_weapon;
 mod shaft_flight;
 pub(crate) use shaft_flight::ReadyShaft;
 
@@ -60,7 +61,7 @@ struct Look { rgb: [f32; 3], show: f32, flash: f32, gloss: f32, /// Nothing abov
 const PLAINLY: Look = Look { rgb: [1.; 3], show: 1., flash: 0., gloss: 0., cut: 9., glow: 1. };
 
 /// What the picture is taken of this frame.
-pub struct Shot<'a> { pub(crate) ready_shaft: Option<ReadyShaft>, pub pack: Option<usize>, pub(crate) pack_motion: &'a crate::pack_motion::PackMotion, pub floor: &'a Floor, pub world: Option<&'a World>, pub(crate) events: &'a [gem_core::Event], pub level: &'a Level, pub cam: &'a Camera, pub pools: &'a Pools, pub glide: &'a Glide, pub day: Option<&'a Day>, pub time: f32, pub dt: f32, pub alpha: f32, /// No light flickers or flashes; and nothing that only stirs stirs.
+pub struct Shot<'a> { pub(crate) ready_shaft: Option<ReadyShaft>, pub(crate) placing: Option<u32>, pub pack: Option<usize>, pub(crate) pack_motion: &'a crate::pack_motion::PackMotion, pub floor: &'a Floor, pub world: Option<&'a World>, pub(crate) events: &'a [gem_core::Event], pub level: &'a Level, pub cam: &'a Camera, pub pools: &'a Pools, pub glide: &'a Glide, pub day: Option<&'a Day>, pub time: f32, pub dt: f32, pub alpha: f32, /// No light flickers or flashes; and nothing that only stirs stirs.
     pub even: bool, pub still: bool }
 impl Shot<'_> { /// How far open a door is drawn.
     fn opens(&self, i: usize) -> f32 { self.glide.at(What::Door, i as u32, self.floor.doors[i].open) }
@@ -340,6 +341,7 @@ impl Scene {
         }
         crate::roots::draw(s, w, &self.unseen, out);
         for l in &w.lost {
+            if s.placing == Some(l.id) || self.company.placed.contains(&l.id) { continue; }
             let (id, g) = (LOST | l.id, s.level.ground_at(l.at.0, l.at.1));
             if let Some(p) = w.lost_patch(l, s.alpha) { self.under_piece(s, &p, g); }
             let (close, seen) = ((l.at.0 - s.cam.eye[0]).hypot(l.at.1 - s.cam.eye[1]) < FAR, s.cam.sees([l.at.0, l.at.1, l.at.2 + g], if gem_matter::green::coarse(l.figure) > 1. { 2.6 } else { 1.2 }));
@@ -348,7 +350,14 @@ impl Scene {
             crate::hands::slim_arrow(l.figure, &mut self.parts);
             // A sword in the air throws a shadow and one that lies does not; a pillar throws one either way. `cast` goes by how high it stands.
             if close { self.near.note(id, l.figure, &l.body, &self.parts, g, true); }
-            if seen { out.body(id, l.figure, &l.body, g, 0., 0., |parts, _| parts.clone_from(&self.parts)); out.bears(w.snow_loose(l.id)); if gem_matter::tree::is(l.figure) { out.leafs(w.leaf_by(l.figure, l.at.0, l.at.1)); } }
+            if seen {
+                let snow = w.snow_loose(l.id);
+                if snow > 0. || !out.loose_weapon(l.figure, &l.body, &self.parts, g, 1.) {
+                    out.body(id, l.figure, &l.body, g, 0., 0., |parts, _| parts.clone_from(&self.parts));
+                    out.bears(snow);
+                    if gem_matter::tree::is(l.figure) { out.leafs(w.leaf_by(l.figure, l.at.0, l.at.1)); }
+                }
+            }
             if l.goods().is_some() { self.glints(s, l.figure, l.at, l.shard.as_ref().map_or(gem_matter::R::ID, |q| q.turn), g); }
         }
     }
