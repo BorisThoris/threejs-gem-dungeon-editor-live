@@ -17,6 +17,13 @@ use gem_matter::same::Alike;
 use crate::tuning::{FLOORS, building::ROOF_HEARD, ground::WHOLE, lie::CELLS, links::*};
 use std::mem::take;
 
+/// What a digger finds where this column crosses a floor's level.
+enum Shaft {
+    Rock,
+    Blocked,
+    Room { lie: Lie, at: (i32, i32), roof: f32 },
+}
+
 impl Floor {
     /// What stops a shaft reaching this room before it can enter the air below.
     pub(crate) fn shaft_lined(&self, tile: usize) -> bool {
@@ -212,8 +219,12 @@ impl World {
 
     /// Survey the actual floor before keeping it awake. A failed fit leaves the arrival to the stair.
     pub(crate) fn below_fits<T>(&mut self, fit: impl FnOnce(&Self, &Floor) -> Option<T>) -> Option<T> {
-        if !self.breaks() || self.depth > FLOORS || (self.depth == FLOORS && self.sim.nobody) { return None; }
-        let to = PlaceId::of(self.depth + 1, self.cycle);
+        self.level_fits(self.depth + 1, fit)
+    }
+
+    fn level_fits<T>(&mut self, depth: u32, fit: impl FnOnce(&Self, &Floor) -> Option<T>) -> Option<T> {
+        if !self.breaks() || depth <= self.depth || depth > FLOORS + 1 || (depth > FLOORS && self.sim.nobody) { return None; }
+        let to = PlaceId::of(depth, self.cycle);
         if let Some(l) = self.links().awake.iter().find(|l| l.floor.place == to) { return fit(self, &l.floor); }
         if let Some(f) = self.asleep.floor(to) {
             let fitted = fit(self, f)?;
@@ -223,19 +234,19 @@ impl World {
         // What is known of it already goes along to whoever makes it, and those who are awake stay here meanwhile.
         let awake = take(&mut self.sim.links.awake);
         // The Crown is drawn directly. Keep the final stair's next-cycle preparation.
-        let below = if self.depth < FLOORS { take(&mut self.sim.below) } else { Default::default() };
+        let below = if depth == self.depth + 1 && depth <= FLOORS { take(&mut self.sim.below) } else { Default::default() };
         let mut b = self.clone();
         self.sim.links.awake = awake;
         b.sim.below = below;
         b.sim.links.holes.clear();
         b.player.owed = 0;
         if self.depth == 0 { b.ways.by = 0; }
-        b.arrives(self.depth, self.depth + 1);
+        b.arrives(self.depth, depth);
         let fitted = fit(self, &b.floor)?;
         self.sim.links.lies.clone_from(&b.sim.links.lies);
         let first = b.odds.clone();
         self.sim.links.awakens(b.place_lifts());
-        if self.depth == 0 && self.ways.dives == 0 { self.sim.links.first = Some(first.into()); }
+        if self.depth == 0 && depth == 1 && self.ways.dives == 0 { self.sim.links.first = Some(first.into()); }
         else { self.sim.links.firsts.push((to, first)); }
         Some(fitted)
     }
@@ -315,22 +326,37 @@ impl World {
         let below = self.links().lie(PlaceId::of(self.depth + 1, self.cycle));
         (world, below.under(world.0, world.1))
     }
-    /// The ground of a tile gives way. If something is open right under it, or so close that the rest goes along, there is a hole from now on; if not, it
-    /// is a pit, and what is at the bottom of that is rock. Thin ground has a hollow under it, however deep.
+    /// The ground gives way into the first air in its column. A floor that has no work
+    /// in this column is country rock, which can be dug through to a lower floor.
     fn opens_up(&mut self, tile: usize, hollow: bool) -> bool {
         if !self.below_wakes() { return false; }
-        let (from, to) = (self.floor.place, PlaceId::of(self.depth + 1, self.cycle));
-        let (a, b) = (self.links().lie(from), self.links().lie(to));
-        let (o, q) = self.ground_column(tile);
+        let from = self.floor.place;
+        let a = self.links().lie(from);
+        let o = a.over(tile as i32 % self.floor.w, tile as i32 / self.floor.w);
         let ground = self.floor.ground[tile] + a.nought as f32 / CELLS as f32;
-        let roof = self.place_within(to, |w| {
-            let f = &w.floor;
-            if !f.inside(q.0, q.1) { return None; }
-            let j = (q.1 * f.w + q.0) as usize;
-            let lands = if f.depth == FLOORS + 1 { crown_landing(f, j) } else { f.shaft_landing(j) };
-            lands.then(|| f.ceil[j])
-        }).flatten();
-        let Some(roof) = roof.map(|r| r + b.nought as f32 / CELLS as f32).filter(|r| hollow || ground - r <= WHOLE + 0.15) else { return false };
+        let mut room = None;
+        let adjacent = self.depth + 1;
+        for depth in adjacent..=FLOORS + 1 {
+            let column = self.level_fits(depth, |w, f| {
+                let lie = w.links().lie(f.place);
+                let q = lie.under(o.0, o.1);
+                if !f.inside(q.0, q.1) { return Some(Shaft::Rock); }
+                let i = (q.1 * f.w + q.0) as usize;
+                let lands = if depth > FLOORS { crown_landing(f, i) } else { f.shaft_landing(i) };
+                Some(if lands { Shaft::Room { lie, at: q, roof: f.ceil[i] + lie.nought as f32 / CELLS as f32 } }
+                    else if f.tiles[i] == Tile::Void && !f.shaft_lined(i) && f.built_in(q.0, q.1).is_none() { Shaft::Rock }
+                    else { Shaft::Blocked })
+            });
+            match column {
+                Some(Shaft::Rock) if !self.floor.is_land() => continue,
+                Some(Shaft::Room { lie, at, roof }) if ground - roof <= WHOLE + 0.15 || hollow && depth == adjacent => {
+                    room = Some((PlaceId::of(depth, self.cycle), lie, at, roof));
+                    break;
+                }
+                _ => return false,
+            }
+        }
+        let Some((to, b, q, roof)) = room else { return false; };
         // One is through half way between the two.
         let at = ((ground + roof) * 0.5 * CELLS as f32).floor() as i32;
         let high = at as f32 / CELLS as f32;
@@ -423,6 +449,87 @@ impl World {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_shaft_reaches_a_room_two_levels_down_through_country_rock() {
+        let (seed, source, landing) = (0..12).find_map(|seed| {
+            let mut w = World::new(seed, crate::Delver::ALL[0]).with_breaks();
+            w.below_wakes().then_some(())?;
+            w.level_fits(3, |_, _| Some(()))?;
+            let middle = PlaceId::of(2, w.cycle);
+            let to = PlaceId::of(3, w.cycle);
+            let (a, b, c) = (w.lie_here()?, w.links().lie(middle), w.links().lie(to));
+            let upper = &w.floor;
+            let skipped = w.shaft_floor(middle)?;
+            let lower = w.shaft_floor(to)?;
+            let reachable = upper.reachable(false);
+            let (source, landing) = (0..upper.tiles.len()).find_map(|i| {
+                let (x, y) = (i as i32 % upper.w, i as i32 / upper.w);
+                if y < 1 || !reachable[i] || upper.flags[i] & SOLID != 0 || upper.heaps.on(i) || upper.shaft_lip(x, y).is_none()
+                    || upper.feet(i - upper.w as usize, i) != crate::heights::Go::Walk { return None; }
+                let o = a.over(x, y);
+                let (mx, my) = b.under(o.0, o.1);
+                if skipped.inside(mx, my) {
+                    let j = (my * skipped.w + mx) as usize;
+                    if skipped.tiles[j] != Tile::Void || skipped.built_in(mx, my).is_some() || skipped.shaft_lined(j) { return None; }
+                }
+                let q = c.under(o.0, o.1);
+                if !lower.inside(q.0, q.1) { return None; }
+                let j = (q.1 * lower.w + q.0) as usize;
+                let gap = upper.ground[i] - lower.ceil[j] + (a.nought - c.nought) as f32 / CELLS as f32;
+                (lower.shaft_landing(j) && gap > 2. * WHOLE).then_some((i, q))
+            })?;
+            Some((seed, source, landing))
+        }).expect("a room two levels down with country rock above it");
+
+        let mut w = World::new(seed, crate::Delver::ALL[0]).with_breaks();
+        assert!(w.below_wakes());
+        let (from, middle, to) = (w.floor.place, PlaceId::of(2, w.cycle), PlaceId::of(3, w.cycle));
+        let p = (source as i32 % w.floor.w, source as i32 / w.floor.w);
+        let o = w.links().lie(from).over(p.0, p.1);
+        let (x, y) = (p.0 as f32 + 0.5, p.1 as f32 + 0.5);
+        let unchanged = |w: &World| {
+            let f = w.shaft_floor(middle).unwrap();
+            (f.ground.clone(), f.ceil.clone(), f.opened.clone())
+        };
+        let before = unchanged(&w);
+        let start = w.floor.bed(source);
+        assert_eq!(w.floor_opens(&[source], false), 0);
+        assert!(w.floor.bed(source) < start && w.sights().is_empty(), "the first cut is only a pit");
+        let mut w = World::resume(&w.save_exact()).expect("the partial bore saves");
+        for _ in 0..160 {
+            if w.links().hole_at(from, x, y) { break; }
+            assert_eq!(w.floor_bitten(source, crate::tuning::picks::AT_MOST, Default::default()), None);
+            for _ in 0..60 { w.ground_step(); }
+        }
+        let [hole] = w.links().holes.as_slice() else {
+            panic!("seed {seed}, column {o:?}: only the excavated shaft should open, ground {start} → {}, found {:?}",
+                w.floor.bed(source), w.links().holes);
+        };
+        assert_eq!((hole.over, hole.under, hole.x, hole.y), (from, to, o.0, o.1));
+        assert_eq!(unchanged(&w), before);
+        assert!(w.floor.floor_hole(source));
+        let mut w = World::resume(&w.save_exact()).expect("the linked shaft saves");
+        let views = w.sights();
+        assert_eq!(views.len(), 1);
+        assert_eq!((views[0].to, views[0].down), (to, true));
+        let lower = w.shaft_floor(to).unwrap();
+        assert!(lower.roof_hole((landing.1 * lower.w + landing.0) as usize));
+        w.mobs.clear();
+        w.player.safe_until = f32::MAX;
+        w.sets_down(x, y - 0.65);
+        for _ in 0..150 {
+            if w.floor.place == to { break; }
+            let my = if w.player.y < y - 0.12 { 0.65 } else { 0. };
+            w.step(&Input { aim: Some(std::f32::consts::FRAC_PI_2), my, ..Default::default() });
+        }
+        assert_eq!(w.floor.place, to);
+        assert!(w.player.vz < 0.);
+        assert_eq!((w.player.x.floor() as i32, w.player.y.floor() as i32), landing);
+        let saved = World::resume(&w.save_exact()).expect("the fall in the destination saves");
+        assert_eq!(saved.floor.place, to);
+        assert!(saved.links().joins(from, to));
+    }
 
     #[test]
     fn a_generated_vault_arena_or_trap_can_be_reached_by_digging() {
