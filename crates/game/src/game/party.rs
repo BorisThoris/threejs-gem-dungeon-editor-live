@@ -77,7 +77,11 @@ impl Game {
         let Some(p) = &mut self.party else { return false };
         // When a run is over any of them may say that there is another: the first who does is heard, by all at the same step.
         let again = match a { Action::Start { seed, .. } if self.over && p.table.is_some() => Some(Between::Anew(seed.unwrap_or_else(any_seed))), _ => None };
-        if let Some(b) = again.or_else(|| between(a)) { if !p.session.does(b) { self.ui.say("Not now: the others do not hear you."); } return true; }
+        if let Some(b) = again.or_else(|| between(a)) {
+            if !p.session.does(b) { self.ui.say("Not now: the others do not hear you."); }
+            else if matches!(a, Action::Unarmed) { self.ui.ready = None; self.paused = false; }
+            return true;
+        }
         // Leaving the party is not the end of the run of one's own that waits.
         if matches!(a, Action::Start { .. } | Action::Resume | Action::Quit) { self.part(); }
         matches!(a, Action::Quit)

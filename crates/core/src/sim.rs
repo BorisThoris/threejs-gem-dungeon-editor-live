@@ -651,7 +651,7 @@ impl World {
                 let input = self.combat_input(input, primary);
                 let hands = self.hands(&input);
                 self.actions(&hands);
-            }
+            } else { self.player.wield.set_lift(None); }
             self.torches_step();
             self.why_mark("you");
             self.power_button(input.power);
@@ -894,6 +894,7 @@ impl World {
     fn actions(&mut self, input: &Input) {
         let (x, y, time) = (self.player.x, self.player.y, self.time);
         if input.throw_arm {
+            self.player.wield.set_lift(None);
             let e = self.throw_held_arm();
             if !e.is_empty() { self.say(e); self.emit(Ev::Deny, x, y, 0.); }
             return;
@@ -989,9 +990,11 @@ impl World {
             self.emit(Ev::Key, x, y, 0.);
         }
         if input.bar { self.bar(); }
+        let target = (input.use_ || self.player.wield.lift().is_some()).then(|| self.target()).flatten();
+        if self.lift_floor_weapon(input, target.as_ref()) { return; }
         if input.use_ {
             let had_signs = self.home.road;
-            if let Some((what, prompt)) = self.target() {
+            if let Some((what, prompt)) = target {
                 if prompt.ok { self.use_target(what); } else { self.emit(Ev::Deny, x, y, 0.); }
             }
             if self.is_above() && self.home.road {

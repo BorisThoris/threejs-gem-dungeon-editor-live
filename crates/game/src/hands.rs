@@ -44,7 +44,7 @@ pub struct Hands {
     pub playing: bool,
     /// A short press changes weapon or opens the bag. A long press does neither.
     /// The left stick pressed in and let go drops a key; held, it takes the satchel off or on.
-    pad_l3: Option<f32>, pad_attack: bool, pad_offhand: bool, pad_guard: bool, offhand_cancelled: bool, pad_y: Option<f32>, pad_back: Option<f32>, quick: bool, heavy_down: bool, prepared: bool,
+    pad_l3: Option<f32>, pad_use: bool, pad_attack: bool, pad_offhand: bool, pad_guard: bool, offhand_cancelled: bool, pad_y: Option<f32>, pad_back: Option<f32>, quick: bool, heavy_down: bool, prepared: bool,
 }
 
 impl Hands {
@@ -52,7 +52,7 @@ impl Hands {
     pub fn new() -> Hands {
         Hands {
             held: vec![], press: Press::default(), shot: Input::default(), look: (0., 0.), wheel: 0., mouse: None, mouse_held: [false; 2], fingers: vec![], guard_tap: None, touch: Input::default(), tools: vec![], device: Device::Keyboard, pad_kind: PadKind::Xbox, pad_lost: false, running: false, bow: false, bow_left: false, bow_focus: false,
-            pad: Gilrs::new().ok(), pad_stick: (0., 0.), pad_aim: (0., 0.), pad_run: false, pad_running: false, pad_power: false, pad_repeat: 0., pad_r3: None, belt: None, pack: None, throwing: None, belt_choice: 1, playing: false, pad_l3: None, pad_attack: false, pad_offhand: false, pad_guard: false, offhand_cancelled: false, pad_y: None, pad_back: None, quick: false, heavy_down: false, prepared: false,
+            pad: Gilrs::new().ok(), pad_stick: (0., 0.), pad_aim: (0., 0.), pad_run: false, pad_running: false, pad_power: false, pad_repeat: 0., pad_r3: None, belt: None, pack: None, throwing: None, belt_choice: 1, playing: false, pad_l3: None, pad_use: false, pad_attack: false, pad_offhand: false, pad_guard: false, offhand_cancelled: false, pad_y: None, pad_back: None, quick: false, heavy_down: false, prepared: false,
         }
     }
 
@@ -188,7 +188,7 @@ impl Hands {
                     if b == Touch::Heavy { t.heavy = true; lit.push(b); }
                     if b == Touch::Guard { t.combat = true; lit.push(b); }
                 }
-                Some(b) => { t.power |= b == Touch::Power; lit.push(b); }
+                Some(b) => { t.power |= b == Touch::Power; t.use_held |= b == Touch::Use; lit.push(b); }
                 None => {}
             }
         }
@@ -222,7 +222,7 @@ impl Hands {
             Button::South => { i.jump = true; p.accept = true; }
             Button::East => { i.low = true; p.back = true; }
             Button::West if self.pad_l3.take().is_some() => i.throw_arm = true,
-            Button::West => i.use_ = true,
+            Button::West => { i.use_ = true; self.pad_use = true; }
             Button::North if self.pad_l3.take().is_some() => p.map = true,
             Button::North => self.pad_y = Some(0.),
             Button::RightTrigger2 => { i.attack = true; self.pad_attack = true; }
@@ -243,6 +243,7 @@ impl Hands {
     fn pad_release(&mut self, b: Button) {
         if b == Button::LeftThumb && self.pad_l3.take().is_some() { self.shot.drop_key = true; }
         if b == Button::RightThumb && self.pad_r3.take().is_some() { self.shot.kick = true; }
+        if b == Button::West { self.pad_use = false; }
         if b == Button::RightTrigger2 { self.pad_attack = false; }
         if b == Button::LeftTrigger2 { self.pad_offhand = false; }
         if b == Button::RightTrigger { (self.pad_guard, self.pad_power) = (false, false); }
@@ -277,6 +278,7 @@ impl Hands {
         self.throwing = None;
         self.pad_back = None;
         self.pad_y = None;
+        self.pad_use = false;
         self.pad_attack = false;
         self.pad_running = false;
         self.pad_offhand = false;
@@ -392,10 +394,15 @@ impl Hands {
                 let t = std::mem::take(&mut self.touch);
                 // A finger that has left the glass is not in it any more.
                 holds = (t.attack, t.heavy, t.power);
-                i = Input { attack: t.attack, offhand: t.offhand, heavy: t.heavy, kick: t.kick, throw_arm: t.throw_arm, jump: t.jump, low: t.low, use_: t.use_, lamp: t.lamp, bar: t.bar, next: t.next, mark: t.mark, drop_key: t.drop_key, mx: t.mx, my: t.my, sprint: t.sprint, power: t.power, ..i };
+                i = Input { attack: t.attack, offhand: t.offhand, heavy: t.heavy, kick: t.kick, throw_arm: t.throw_arm, jump: t.jump, low: t.low, use_: t.use_, use_held: t.use_held, lamp: t.lamp, bar: t.bar, next: t.next, mark: t.mark, drop_key: t.drop_key, mx: t.mx, my: t.my, sprint: t.sprint, power: t.power, ..i };
             }
             Device::Keyboard => {}
         }
+        i.use_held = match self.device {
+            Device::Keyboard => self.down(s, Bind::Use),
+            Device::Pad => self.pad_use,
+            Device::Touch => i.use_held,
+        };
         if std::mem::take(&mut self.quick) && matches!(s.quick, 1..=6 | 8..=19) { i.bench = s.quick; }
         if i.heavy && !self.heavy_down && self.bow && s.toggle_heavy { self.prepared = !self.prepared; }
         self.heavy_down = i.heavy;
@@ -779,6 +786,30 @@ mod tests {
             for was in [true, !tap] { let (i, p, _) = h.take(0.03, &s); assert_eq!((i.power, p.power), (was, !tap), "pad {pad}"); }
         } }
     }
+    #[test]
+    fn interact_has_one_press_and_stays_held_until_release() {
+        let s = settings();
+        let key = keys::key(s.keys[Bind::Use as usize]).unwrap();
+        for device in [Device::Keyboard, Device::Pad] {
+            let mut h = hands();
+            let does = |h: &mut Hands, down| match device {
+                Device::Keyboard => h.key(key, down, false, &s, false),
+                _ => if down { h.pad_press(Button::West); } else { h.pad_release(Button::West); },
+            };
+            does(&mut h, true);
+            let first = h.take(0.01, &s).0;
+            let held = h.take(0.01, &s).0;
+            assert!(first.use_ && first.use_held && !held.use_ && held.use_held, "{device:?}");
+            does(&mut h, false);
+            assert!(!h.take(0.01, &s).0.use_held);
+        }
+        let mut h = hands();
+        h.pad_press(Button::LeftThumb);
+        h.pad_press(Button::West);
+        let throw = h.take(0.01, &s).0;
+        assert!(throw.throw_arm && !throw.use_ && !throw.use_held);
+    }
+
     /// With the run button down as well, which used to turn the power into a mark.
     #[test]
     fn every_bind_is_on_the_pad_running_or_not() {
@@ -847,6 +878,15 @@ mod tests {
                 if on_belt(b) { h.finger(1, x, y, winit::event::TouchPhase::Ended); }
                 let (i, p, _) = h.take(0.01, &s);
                 only(b, if run { &[Bind::Sprint] } else { &[] }, &i, &p, &format!("fingers at {cw}x{ch}"));
+                if b == Bind::Use {
+                    assert!(i.use_ && i.use_held);
+                    h.read_fingers(&mut ui, (1., 1.));
+                    let held = h.take(0.01, &s).0;
+                    assert!(!held.use_ && held.use_held);
+                    h.finger(1, x, y, winit::event::TouchPhase::Ended);
+                    h.read_fingers(&mut ui, (1., 1.));
+                    assert!(!h.take(0.01, &s).0.use_held);
+                }
             } }
         }
     }

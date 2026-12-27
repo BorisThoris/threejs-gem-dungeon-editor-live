@@ -970,6 +970,29 @@ fn entrance_shows_practice_and_an_outfit_before_anything_is_spent() {
 }
 
 #[test]
+fn picking_up_an_oversized_weapon_puts_the_readied_supply_away() {
+    let (atlas, _) = stage::atlas();
+    let mut ui = Ui::new(&atlas);
+    let mut w = gem_core::World::lab(7);
+    w.mobs.clear();
+    w.lab_stand(8.5, 6.5);
+    w.player.face = 0.;
+    let arm = Weapon::Spear;
+    w.player.weapons = vec![Weapon::Sword, arm];
+    assert!(w.equip(arm).is_empty() && w.lay_arm(arm));
+    w.player.items = vec![Item::Bomb];
+    ui.ready = Some((0, Item::Bomb));
+    let look = gem_core::Input { pitch: -1., aim: Some(0.), ..Default::default() };
+    for _ in 0..50 { w.step(&look); }
+    w.events.clear();
+    w.step(&gem_core::Input { use_: true, ..look });
+    ui.events(&w, &w.events);
+    assert_eq!(w.player.weapon, arm);
+    assert_eq!(w.player.at(0), Some(Item::Bomb));
+    assert!(ui.ready.is_none());
+}
+
+#[test]
 fn armory_fits_and_only_apply_spends_a_step() {
     let (atlas, _) = stage::atlas();
     let mut bad = vec![];
@@ -985,7 +1008,7 @@ fn armory_fits_and_only_apply_spends_a_step() {
         let p = &mut sc.world.as_mut().unwrap().player;
         p.loot.put(p.weapon, gem_core::make::Make::roll(123, 6, p.weapon));
         p.loot.offer = Some((Weapon::Greatsword, gem_core::make::Make::roll(543, 8, Weapon::Greatsword)));
-        for id in [1, 6, 7, 14, 15, 16, 40 + Weapon::Greatsword as u32, 60, 300, 100, 108, 109, 110, 112, 113, 1] {
+        for id in [1, 6, 7, 14, 15, 16, 40 + Weapon::Greatsword as u32, 60, 251, 300, 100, 108, 109, 110, 112, 113, 1] {
             ui.nav.focus = id;
             for _ in 0..3 {
                 ui.log = Log::default();
@@ -996,6 +1019,7 @@ fn armory_fits_and_only_apply_spends_a_step() {
                 assert!(ui.log.lines.iter().any(|l| l.2.contains("Reach")));
                 assert!(!ui.nav.all().iter().any(|(id, _, _)| *id == 401));
             }
+            if id == 251 { assert!(ui.log.lines.iter().any(|l| l.2 == "Go unarmed")); }
             bad.extend(faults("armory", w, h, &ui.log, &out));
         }
         let mut choose = || ui.frame(&Ctx { press: stage::ok(), ..ctx(&sc, w, h) }, &mut s, &mut out).into_iter().filter(|a| !matches!(a, Action::Sound(_))).collect::<Vec<_>>();

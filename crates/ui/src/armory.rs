@@ -24,6 +24,7 @@ const LEFT_HAND: Id = 402;
 const LAY_ARM: Id = 403;
 const STOW_ARM: Id = 404;
 const THROW_ARM: Id = 405;
+const UNARMED: Id = 251;
 
 #[derive(Default)]
 pub(crate) struct Choices {
@@ -95,6 +96,12 @@ impl Ui {
             }
             for (j, (w, m)) in p.loot.finds().enumerate().skip(1).filter(|_| !fitting) {
                 choices.rows.push((FIND + j as Id, "Packed weapons", m.name(w), format!("{}\n{}", m.parts(w), m.details(w)), true, Some(w)));
+            }
+            if !fitting {
+                let drops: Vec<_> = w.unarmed_drops().map(|a| p.gear.info(a).name).collect();
+                let note = if drops.is_empty() { "Stow held weapons on their straps. You can still kick.".into() }
+                    else { format!("Sets down {}. Stows the rest. You can still kick.", drops.join(" and ")) };
+                choices.rows.push((UNARMED, "Hands", "Unarmed".into(), note, Hand::ALL.into_iter().any(|h| p.weapon_in(h).is_some()) || self.ready.is_some(), None));
             }
             for &a in p.weapons.iter().filter(|_| !fitting) {
                 let info = p.gear.info(a);
@@ -246,12 +253,14 @@ impl Ui {
                 id if id == gem_core::village_jobs::DELIVER_SUPPLIES as Id => "Deliver supplies",
                 id if id == gem_core::village_jobs::COLLECT_SUPPLIES as Id => "Collect iron",
                 PRACTICE => "Enter yard",
+                UNARMED => if *live { "Go unarmed" } else { "Unarmed" },
                 FIND.. => "Compare",
                 HELD.. => if *live && grounded.is_some() && grounded == *weapon { "Draw R" } else if *live { "Equip R" }
                     else if grounded.is_some() && grounded == *weapon { "On satchel" } else { "In hand" }, _ => "Apply",
             };
             if self.button(pen, APPLY, buttons, label, grip.map_or(*live, |a| p.visible_weapon_in(Hand::Right) != Some(a) && w.equip_refusal(Hand::Right, a).is_none())) {
                 if *id == PRACTICE { acts.push(Action::Practice); }
+                else if *id == UNARMED { acts.push(Action::Unarmed); }
                 else if *id >= FIND && let Some((w, m)) = p.loot.finds().nth((*id - FIND) as usize) {
                     acts.push(Action::ChooseFind(w, m.seed()));
                     choices.at = None;
@@ -265,6 +274,7 @@ impl Ui {
             let mut heading = card.top((pen.height(name, card.w - 37.) + 3.).max(28.));
             let badge = heading.left(32.).inset(1.);
             if (gem_core::village_jobs::FORGE_WATCH as Id..=gem_core::village_jobs::COLLECT_SUPPLIES as Id).contains(id) { pen.icon_mid(Icon::Hammer, badge, GOLD); }
+            else if *id == UNARMED { pen.icon_mid(Icon::Fist, badge, GOLD); }
             else {
                 let a = weapon.unwrap_or(p.weapon);
                 pen.thumbnail(self.art.held(&p.gear, a), badge, tint(made(*id, a), WHITE));

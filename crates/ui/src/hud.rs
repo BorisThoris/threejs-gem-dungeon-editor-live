@@ -440,7 +440,7 @@ impl Ui {
             });
             // Over an open satchel one chooses with the eyes, so it is said at the lower edge, over the strip and what is spoken there.
             let low = w.satchel_asks().then(|| ctx.h - crate::strip(ctx.w) - ABOVE - ctx.speech.as_ref().filter(|_| s.subtitles).map_or(0., |l| spoken(ctx, pen, l, touch).2 + 4.));
-            self.prompt(ctx, s, pen, asks.as_ref().unwrap_or(q), aside, under, low);
+            self.prompt(ctx, s, pen, asks.as_ref().unwrap_or(q), (aside, under, low), w.lift_progress());
         }
     }
 
@@ -478,23 +478,26 @@ impl Ui {
     }
 
     /// What Use would do, just under the crosshair, or standing on the line `low`. What is given for it, after a line's end, is dimmer.
-    fn prompt(&self, ctx: &Ctx, s: &Settings, pen: &mut Pen, q: &gem_core::Prompt, aside: f32, under: f32, low: Option<f32>) {
+    fn prompt(&self, ctx: &Ctx, s: &Settings, pen: &mut Pen, q: &gem_core::Prompt, (aside, under, low): (f32, f32, Option<f32>), lift: Option<f32>) {
         let gw = if q.ok { bind_glyph(pen, ctx, s, Bind::Use, 0., 0., false) } else { 7. };
         let lead = if gw > 0. { gw + 5. } else { 0. };
         let most = (ctx.w - 24f32.max(aside * 2.)).min(290.) - lead - 12.;
         let mut tw = 0f32;
-        let (first, more) = q.text.split_once('\n').filter(|_| low.is_some()).unwrap_or((&q.text, ""));
+        let (first, more) = q.text.split_once('\n').unwrap_or((&q.text, ""));
         let top = pen.wrap(first, most, |l| tw = tw.max(pen.width(l)));
         let n = top + if more.is_empty() { 0 } else { pen.wrap(more, most, |l| tw = tw.max(pen.width(l))) };
-        let (bw, bh) = (tw + lead + 12., (n as f32 * LINE + 6.).max(17.));
+        let words_h = (n as f32 * LINE + 6.).max(17.);
+        let bh = words_h + if lift.is_some() { 7. } else { 0. };
+        let bw = tw + lead + 12.;
         let b = r(((ctx.w - bw) / 2.).round(), low.map_or(ctx.h / 2. + under, |y| y - bh).round(), bw, bh);
         // What is refused is said in a dim colour, and the tag alone lets too much through for that.
         pen.rect(b.inset(1.), fade(INK, 0.6));
         pen.nine(Nine::Tag, b, WHITE);
-        let ty = b.y + ((bh - n as f32 * LINE) / 2.).floor() + 1.;
-        if q.ok { bind_glyph(pen, ctx, s, Bind::Use, b.x + 6., b.y + ((bh - 13.) / 2.).floor(), true); } else { pen.icon(Icon::Cross, b.x + 6., b.y + (bh / 2.).floor() - 3.); }
+        let ty = b.y + ((words_h - n as f32 * LINE) / 2.).floor() + 1.;
+        if q.ok { bind_glyph(pen, ctx, s, Bind::Use, b.x + 6., b.y + ((words_h - 13.) / 2.).floor(), true); } else { pen.icon(Icon::Cross, b.x + 6., b.y + (words_h / 2.).floor() - 3.); }
         pen.para(r(b.x + 6. + lead, ty, tw + 1., top as f32 * LINE), Al::Left, first, if q.ok { TEXT } else { DIM }, On::Shade);
         if !more.is_empty() { pen.para(r(b.x + 6. + lead, ty + top as f32 * LINE, tw + 1., (n - top) as f32 * LINE), Al::Left, more, DIM, On::Shade); }
+        if let Some(lift) = lift { bar(pen, r(b.x + 6., b.bottom() - 8., bw - 12., 5.), lift, GOLD); }
     }
 
     /// Each with the side it came from. Only what is underfoot has none.

@@ -589,7 +589,7 @@ impl Game {
         if self.party_acts(&a) { return; }
         // What is done from a menu happens between steps, and is as final.
         if let Action::ReadyItem(slot) = a { self.ready_item(slot); return; }
-        self.due |= matches!(a, Action::UseItem(_) | Action::Pack(..) | Action::Locker(_) | Action::ToLocker | Action::Strap(_) | Action::LayArm(_) | Action::StowArm(_) | Action::ThrowArm | Action::Swap(..) | Action::Equip(_) | Action::EquipIn(..) | Action::ReadySupport(..) | Action::Guess(_) | Action::FaceCrown | Action::ClimbOut | Action::ContinueCycle);
+        self.due |= matches!(a, Action::UseItem(_) | Action::Pack(..) | Action::Locker(_) | Action::ToLocker | Action::Strap(_) | Action::LayArm(_) | Action::StowArm(_) | Action::ThrowArm | Action::Unarmed | Action::Swap(..) | Action::Equip(_) | Action::EquipIn(..) | Action::ReadySupport(..) | Action::Guess(_) | Action::FaceCrown | Action::ClimbOut | Action::ContinueCycle);
         let does = self.tape.as_ref().and_then(|_| between(&a));
         match (a, &mut self.world) {
             (Action::Practice, _) => self.visit_yard(),
@@ -676,6 +676,14 @@ impl Game {
                     self.events.append(&mut w.events);
                 } else { self.ui.say(&why); }
             }
+            (Action::Unarmed, Some(w)) => {
+                let why = w.go_unarmed();
+                if why.is_empty() {
+                    self.ui.ready = None;
+                    self.paused = false;
+                    self.events.append(&mut w.events);
+                } else { self.ui.say(&why); }
+            }
             (Action::StowArm(who), Some(w)) => {
                 if w.stow_arm(who) { self.events.append(&mut w.events); }
                 else { self.ui.say("That weapon needs a free strap."); }
@@ -736,6 +744,7 @@ fn between(a: &Action) -> Option<Between> {
         Action::ToLocker => Between::ToLocker,
         Action::Strap(w) => Between::Strap(*w),
         Action::ThrowArm => Between::ThrowArm,
+        Action::Unarmed => Between::Unarmed,
         Action::StowArm(w) => Between::StowArm(*w),
         Action::LayArm(w) => Between::LayArm(*w),
         Action::Share(s) => Between::Share(*s),
@@ -768,14 +777,14 @@ fn pressed(w: &World, view: &View, p: &Input, hands: &Hands, playing: bool, help
     let (s, c) = view.yaw.sin_cos();
     let attack = if h.combat { h.attack } else { p.attack | h.attack };
     Input {
-        mx: -s * h.mx - c * h.my, my: c * h.mx - s * h.my, pitch: view.pitch, aim: Some(view.yaw + if hands.device == Device::Keyboard || !helps { 0. } else { assist(w, view.yaw) }), sprint: h.sprint, jump: p.jump | h.jump, low: p.low | h.low, attack, combat: p.combat | h.combat, offhand: p.offhand | h.offhand, offhand_draw: p.offhand_draw | h.offhand_draw, throw_arm: p.throw_arm | h.throw_arm, kick: p.kick | h.kick, use_: p.use_ | h.use_, lamp: p.lamp | h.lamp,
+        mx: -s * h.mx - c * h.my, my: c * h.mx - s * h.my, pitch: view.pitch, aim: Some(view.yaw + if hands.device == Device::Keyboard || !helps { 0. } else { assist(w, view.yaw) }), sprint: h.sprint, jump: p.jump | h.jump, low: p.low | h.low, attack, combat: p.combat | h.combat, offhand: p.offhand | h.offhand, offhand_draw: p.offhand_draw | h.offhand_draw, throw_arm: p.throw_arm | h.throw_arm, kick: p.kick | h.kick, use_: p.use_ | h.use_, use_held: h.use_held, lamp: p.lamp | h.lamp,
         bar: p.bar | h.bar, mark: p.mark | h.mark, drop_key: p.drop_key | h.drop_key, bag: p.bag | h.bag, next: p.next | h.next, prev: p.prev | h.prev, slot: if h.slot > 0 { h.slot } else { p.slot }, toss: if h.slot > 0 { h.toss } else { p.toss }, toss_force: if h.slot > 0 { h.toss_force } else { p.toss_force }, power: p.power | h.power, heavy: p.heavy | h.heavy, bench: if p.bench != 0 { p.bench } else { h.bench },
     }
 }
 /// What is left of it for the next step, once one has had it. A long picture has several steps in it: what was only tapped is in the
 /// first of them, as it is where pictures are short, and what is kept down is in all.
 fn still_down(p: &Input, press: &Press, held: bool) -> Input {
-    Input { mx: p.mx, my: p.my, aim: p.aim, pitch: p.pitch, sprint: p.sprint, attack: press.blow && held, combat: press.combat && held, offhand: press.offhand && held, offhand_draw: p.offhand_draw && press.offhand && held, heavy: press.heavy && held, power: press.power && held, ..Input::default() }
+    Input { mx: p.mx, my: p.my, aim: p.aim, pitch: p.pitch, sprint: p.sprint, use_held: p.use_held && held, attack: press.blow && held, combat: press.combat && held, offhand: press.offhand && held, offhand_draw: p.offhand_draw && press.offhand && held, heavy: press.heavy && held, power: press.power && held, ..Input::default() }
 }
 /// What is said just now, to be heard.
 impl Game {

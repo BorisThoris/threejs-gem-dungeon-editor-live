@@ -237,18 +237,37 @@ impl Event {
 }
 
 
-// The original hand byte is 0 or 1. Bit 1 records an empty active hand while
-// the player still owns weapons on straps. Older saves have that bit clear.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) struct Lift {
+    pub place: crate::places::PlaceId,
+    pub id: u32,
+    pub drops: [Option<Weapon>; 2],
+    pub steps: u8,
+}
+crate::pack::pack!(Lift { place, id, drops, steps });
+
+// Bit 1 records an empty active hand. Bit 2 introduces a lift in progress.
+// Older saves leave those bits clear.
 #[derive(Clone, Copy, Default, Debug, PartialEq, Eq)]
 struct Active {
     hand: Hand,
     empty: bool,
+    lift: Option<Lift>,
 }
 impl crate::pack::Pack for Active {
-    fn put(&self, out: &mut crate::pack::Out) { out.byte(self.hand as u8 | (self.empty as u8) << 1); }
+    fn put(&self, out: &mut crate::pack::Out) {
+        out.byte(self.hand as u8 | (self.empty as u8) << 1 | (self.lift.is_some() as u8) << 2);
+        if let Some(lift) = self.lift { lift.put(out); }
+    }
     fn get(input: &mut crate::pack::In) -> Option<Self> {
         let n = input.byte()?;
-        Some(Self { hand: Hand::ALL[(n & 1) as usize], empty: n & 2 != 0 }).filter(|_| n < 4)
+        if n >= 8 { return None; }
+        let lift = if n & 4 == 0 { None } else {
+            let lift = Lift::get(input)?;
+            if !(1..crate::tuning::takes::LIFT_STEPS).contains(&lift.steps) { return None; }
+            Some(lift)
+        };
+        Some(Self { hand: Hand::ALL[(n & 1) as usize], empty: n & 2 != 0, lift })
     }
     fn shape(s: &mut crate::pack::Shape) { Hand::shape(s); }
 }
@@ -277,6 +296,8 @@ impl Weapon {
 impl Wield {
     /// An attack still waiting for its hand can be put away before the hand takes something else.
     pub(crate) fn clear_attack(&mut self) { self.waiting = None; }
+    pub(crate) fn lift(&self) -> Option<Lift> { self.active.lift }
+    pub(crate) fn set_lift(&mut self, lift: Option<Lift>) { self.active.lift = lift; }
 }
 
 impl Player {
@@ -317,7 +338,7 @@ impl Player {
     fn change_weapon_hand(&mut self, hand: Hand, weapon: Weapon) {
         self.wield.spare = self.weapon_in(self.weapon_hand());
         self.weapon = weapon;
-        self.wield.active = Active { hand, empty: false };
+        self.wield.active = Active { hand, empty: false, lift: None };
         std::mem::swap(&mut self.ready_at, &mut self.wield.spare_ready);
         std::mem::swap(&mut self.gear.loads_until, &mut self.wield.spare_loads_until);
     }
@@ -391,7 +412,7 @@ impl Player {
             self.wield.support[side.index()] = match at & 3 { 0 => Support::Weapon, 1 => Support::Shield, 2 => Support::Torch, _ => Support::Lantern };
             self.wield.lowered[side.index()] = at & 4 != 0;
         }
-        self.wield.active = Active { hand: match hand { "0" => Hand::Right, "1" => Hand::Left, _ => return None }, empty: data & 64 != 0 };
+        self.wield.active = Active { hand: match hand { "0" => Hand::Right, "1" => Hand::Left, _ => return None }, empty: data & 64 != 0, lift: None };
         self.wield.spare = if spare.is_empty() { None } else { Some(Weapon::from_index(spare.parse().ok()?)?) };
         self.wield_sane().then_some(())
     }

@@ -1556,6 +1556,8 @@ pub mod glands {
     pub const TALL: f32 = 1.2;
 }
 pub mod takes {
+    /// Steps Interact must stay down to lift an oversized weapon.
+    pub const LIFT_STEPS: u8 = 27;
     /// Grains there have to be of it for a hand to hold.
     pub const LEAST: usize = 40;
     /// The share of its length that is an end of it; from which share of iron it is nothing but a blade; and below which place

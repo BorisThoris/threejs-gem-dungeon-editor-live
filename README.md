@@ -19,7 +19,7 @@ WebAssembly for the browser (WebGPU, or WebGL 2 where there is none).
 | Next weapon | T or mouse wheel | Tap Y |
 | Heavy move or draw a bow | V | hold Y |
 | Quick action | Z | hold Back |
-| Interact | E | X |
+| Interact, hold for oversized weapons | E | X |
 | Raise or lower the lantern | L | Hold L3 and press A |
 | Bar a doorway | B | Hold L3 and press B |
 | Equip belt item | 1 to 4 | D-pad |
@@ -31,7 +31,7 @@ WebAssembly for the browser (WebGPU, or WebGL 2 where there is none).
 
 Tap **I** to open Inventory. Hold it to take off or put on the satchel. Select a belt slot or choose **Equip** on a supply in Inventory to put it in your hand. Press the right-hand action to use it. Selecting the same slot again puts it away.
 
-**Arms and runes** shows both hands, the hip loop and the back strap. Equip a weapon in either hand, stow it on a free strap, or set it down. Carry one oversized weapon in your hands. A second oversized weapon stays where you found it. **Throw** in Arms and runes also works without a controller chord.
+**Arms and runes** shows both hands, the hip loop and the back strap. Equip a weapon in either hand, stow it on a free strap, or set it down. Choose **Unarmed** to stow what fits and set down the weapons named in the menu. Hold **Interact** to pick up or swap an oversized weapon. Weapons go to free straps, and the prompt names anything you’ll set down. **Throw** in Arms and runes also works without a controller chord.
 
 Touch has dedicated **Throw**, **Jump** and **Low** buttons. The attack button reads **Use item** when you have an item ready. Options includes left-handed touch controls, controller stick dead zone, keyboard remapping and hold or toggle for sprinting.
 You can carry two shields or two torches, or move your lantern to either hand. A lit torch can relight the one in your other hand.
