@@ -256,6 +256,7 @@ fn a_great_hall_comes_down() {
 #[test]
 fn a_bomb_by_a_pillar_never_cries_wolf() {
     let (mut said, mut quiet, mut wolf) = (0, 0, vec![]);
+    let fuse_steps = ((gem_core::tuning::BOMB_FUSE - 0.3) / gem_core::tuning::DT).ceil() as usize;
     // In the first, a player saw one that cried and nothing came: in the shop, from between the pillar and the wall.
     for (seed, step) in [(829_854u32, 1), (7, 5)] {
         let f = Floor::generate(seed, 1, Options::default());
@@ -264,9 +265,24 @@ fn a_bomb_by_a_pillar_never_cries_wolf() {
             if !f.tile(x + dx, y + dy).open() { continue; }
             let mut w = World::lab_on(f.clone());
             w.mobs.clear();
-            w.lab_bomb(x + dx, y + dy);
-            let mut warned = false;
-            for _ in 0..480 { w.player.lives = 9; w.events.clear(); w.step(&Input::default()); warned |= w.building.falls.iter().any(|f| matches!(f.load, Load::Bay(_))); }
+            let at = (x + dx, y + dy);
+            w.lab_stand(at.0, at.1);
+            w.player.items = vec![Item::Bomb];
+            w.player.gaps = 0;
+            w.step(&Input { slot: 1, ..Default::default() });
+            let there = |e: &Event| (e.x - at.0).hypot(e.y - at.1) < 0.01;
+            assert!(w.events.iter().any(|e| e.kind == Ev::BombLit && there(e)),
+                "seed {seed}: the player did not light a bomb at {at:?}");
+            w.lab_stand(f.start.0, f.start.1);
+            let (mut warned, mut exploded) = (false, false);
+            for _ in 0..480 + fuse_steps {
+                w.player.lives = 9;
+                w.events.clear();
+                w.step(&Input::default());
+                exploded |= w.events.iter().any(|e| e.kind == Ev::Boom && there(e));
+                warned |= w.building.falls.iter().any(|f| matches!(f.load, Load::Bay(_)));
+            }
+            assert!(exploded, "seed {seed}: no detonation at {at:?}");
             match (warned, w.building.fallen.len()) { (true, 0) => wolf.push((seed, x, y, dx, dy)), (true, _) => said += 1, (false, n) => { quiet += 1; assert_eq!(n, 0); } }
         } }
     }
