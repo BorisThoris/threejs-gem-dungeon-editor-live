@@ -93,6 +93,29 @@ impl World {
         let (x, y, face, up) = (self.player.x, self.player.y, self.player.face, self.sim.pitch.tangent());
         if up < 0.05 || self.sim.fist || self.player.holds().balls > 0 { return false; }
         let eye = self.player.z.larger(self.floor.ground_at(x, y)) + EYE_H - 0.1;
+        if !self.floor.decks.is_empty()
+            && let Some((deck, far)) = crate::nav::deck_ahead(&self.floor, (x, y, eye), face, up, reach)
+        {
+            let rise = up * far;
+            if rise > OVERHEAD || rise.hypotenuse(far) > reach + OVERHEAD / 2. {
+                if up > 1.5 { self.say("The deck is out of reach."); }
+                return true;
+            }
+            let tile = self.floor.decks[deck].tile as usize;
+            let of = self.floor.decks[deck].stuff;
+            if self.surface_bite(of) <= 0. { return true; }
+            if self.digs() > 0. { self.point_wears(of); }
+            if let Some(i) = self.floor.things.iter().position(|t| !t.gone && t.kind == ThingKind::Boards && self.floor.idx(t.x, t.y) == tile) {
+                let ground = self.floor.foot_of(&self.floor.things[i]);
+                let cut = self.aimed_at(face, self.player.thrusts(), ground);
+                self.chip(i, damage, face, cut);
+                self.checks_prop(i);
+            } else {
+                let (tx, ty) = (x + face.cosine() * far, y + face.sine() * far);
+                self.struck_stuff(of, tx, ty, eye + rise - self.floor.ground[tile], damage);
+            }
+            return true;
+        }
         // Along the line until it is over the ceiling there, or in a wall.
         let Some((far, tx, ty)) = (0..).map(|k| k as f32 * 0.05).take_while(|d| *d < reach).map(|d| (d, x + face.cosine() * d, y + face.sine() * d)).take_while(|p| self.floor.tile(p.1, p.2).open()).find(|p| eye + up * p.0 >= self.floor.ceil_at(p.1, p.2)) else { return false };
         let i = self.floor.idx(tx, ty);
@@ -294,6 +317,47 @@ fn the_pick_and_a_breach_meet_the_same_room_below() {
         }
     }
     panic!("expected both kinds of offset between generated rooms, saw {seen:?}");
+}
+
+#[test]
+fn an_upward_blow_cuts_the_deck_before_the_roof() {
+    let (px, py) = (9.6, 8.5);
+    let wood = |roof| {
+        let mut f = Floor::lab(7);
+        f.things.clear();
+        f.ceil.fill(roof);
+        f.ground.fill(0.);
+        f.lay_boards(10, 8, 2.25, 1);
+        let mut w = World::lab_on(f);
+        w.mobs.clear();
+        w.lab_pick();
+        w
+    };
+    let roof_hit = |w: &World, z: f32| w.events.iter().any(|e| e.kind == Ev::Chip && (e.h - (z - 0.05)).abs() < 0.001);
+
+    let mut below = wood(3.);
+    below.lab_stand(px, py);
+    below.player.face = 0.;
+    below.sim.pitch = 1.1;
+    let tile = below.floor.idx(10.5, py);
+    let mut clear = below.clone();
+    clear.floor.lift_deck(tile);
+    clear.floor.things.retain(|t| t.kind != ThingKind::Boards);
+    assert!(clear.roof_hewn(5, 2.1) && roof_hit(&clear, 3.), "the same aim reaches the uncovered roof");
+    assert!(below.roof_hewn(5, 2.1));
+    let boards = below.floor.things.iter().position(|t| t.kind == ThingKind::Boards).unwrap();
+    assert!(below.floor.things[boards].gone || below.prop(boards).is_some_and(|p| p.body.left < p.body.skin.len() as u32),
+        "the deck takes the blow in its real plank body");
+    assert!(!roof_hit(&below, 3.), "the deck stops the blow before the roof");
+    assert!(below.floor.paving_cuts().all(|(_, roof, _)| !roof));
+
+    let mut above = wood(4.3);
+    above.lab_stand(10.25, py);
+    let (_, top) = above.floor.deck_faces(above.floor.deck_over(tile).unwrap());
+    (above.player.z, above.player.pz, above.player.face) = (top, top, 0.);
+    above.sim.pitch = 0.75;
+    assert!(above.roof_hewn(5, 2.1) && roof_hit(&above, 4.3), "from above the deck the roof can be struck normally");
+    assert!(!above.floor.things[boards].gone && above.prop(boards).is_none_or(|p| p.body.left == p.body.skin.len() as u32), "the deck below the swing did not take a blow");
 }
 
 #[test]

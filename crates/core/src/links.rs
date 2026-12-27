@@ -423,16 +423,22 @@ impl World {
     /// A loose body may have crossed on the last step, or a watcher may have walked away mid-fall.
     /// The motion itself is the work list, including after a save. Do not trade in a floor at rest.
     pub(crate) fn settle_empty(&mut self, id: PlaceId, goes: &mut Vec<Goes>) {
-        let moving = |l: &Lost| !l.rests && l.t >= 0. && (l.goes_free() || l.goods().is_some());
-        let Some(k) = self.links().awake.iter().position(|l| l.floor.place == id && l.lost.iter().any(moving)) else { return };
+        let moving = |l: &Lifted| l.lost.iter().any(|b| !b.rests && b.t >= 0. && (b.goes_free() || b.goods().is_some()));
+        let Some(k) = self.links().awake.iter().position(|l| l.floor.place == id) else { return };
+        let floor = &self.links().awake[k];
+        let loose = moving(floor);
+        if !loose && !floor.floor.beds.falling() { return; }
         let mut awake = take(&mut self.sim.links.awake);
         let (party, cries) = (take(&mut self.party), take(&mut self.sim.cries));
         // Use the ordinary gravity, contacts and rest tests. Leave the floor clock and all its other systems asleep.
         self.goes_into(&mut awake[k], |w, _| {
-            w.lost_step();
-            let links = take(&mut w.sim.links);
-            for h in links.holes.iter().filter(|h| h.over == id || h.under == id) { w.pieces_through(&links, h, goes); }
-            w.sim.links = links;
+            w.beds_fall_only();
+            if loose {
+                w.lost_step();
+                let links = take(&mut w.sim.links);
+                for h in links.holes.iter().filter(|h| h.over == id || h.under == id) { w.pieces_through(&links, h, goes); }
+                w.sim.links = links;
+            }
         });
         (self.party, self.sim.cries, self.sim.links.awake) = (party, cries, awake);
         self.send_surface_cuts();
@@ -1337,6 +1343,66 @@ mod tests {
         assert!(settled, "seed {}: the piece hung below the shaft with {seats} distant players", w.seed);
         let still = packed(&w);
         for _ in 0..60 { w.step_party(&[Input::default(); 2][..seats]); }
+        assert!(packed(&w) == still, "the empty floor kept working after landing");
+    }
+
+    #[test]
+    fn falling_beds_settle_after_the_delver_leaves_a_shaft() {
+        let mut w = World::lab_shaft(3);
+        let hole = w.links().holes[0];
+        let (x, y) = hole.middle();
+        let lower = |w: &World| w.links().awake.iter().position(|l| l.floor.place == hole.under).unwrap();
+        let packed = |w: &World| {
+            let mut out = Out::default();
+            w.links().awake[lower(w)].put(&mut out);
+            out.0
+        };
+        let (of, before) = w.place_within(hole.under, |w| {
+            let roof = (0..w.floor.tiles.len()).find(|&i| {
+                let (x, y) = (i as i32 % w.floor.w, i as i32 / w.floor.w);
+                w.floor.tiles[i] == Tile::Floor && w.floor.flags[i] & SOLID == 0
+                    && w.floor.room_at[i] >= 0 && !w.floor.roof_hole(i) && w.floor.door_at[i] < 0
+                    && w.floor.deck_over(i).is_none() && w.floor.lining_at(i).is_none()
+                    && w.pools.at(x as f32 + 0.5, y as f32 + 0.5).is_none()
+            }).expect("a dry intact roof in the generated floor below");
+            w.lost.clear();
+            w.ground_learnt(roof, NearbyFloors::default());
+            let (x, y) = (roof as i32 % w.floor.w, roof as i32 / w.floor.w);
+            let of = w.floor.beds.over(x, y).first().expect("the generated roof has a bed").of;
+            let before = w.pools.all_of(of.row().heaps);
+            w.cave_roof_bitten(roof, 0.125);
+            (of, before)
+        }).unwrap();
+        let (a, b) = (0..w.floor.tiles.len()).filter(|&i| w.floor.tiles[i] == Tile::Floor && w.floor.flags[i] & SOLID == 0)
+            .map(|i| ((i as i32 % w.floor.w) as f32 + 0.5, (i as i32 / w.floor.w) as f32 + 0.5))
+            .find(|&(a, b)| (NEAR + 3. ..NEAR + 7.).contains(&(a - x).hypotenuse(b - y))).expect("a place away from the shaft");
+        w.sets_down(a, b);
+        assert!(!w.links().near(hole.over, a, b));
+
+        let mut w = World::resume(&w.save_exact()).expect("the distant fallout is saved while it is still in the air");
+        let fallen = &w.links().awake[lower(&w)];
+        let (mut air, emitted, clocks) = (fallen.floor.beds.lumps.clone(), fallen.floor.beds.books(of).0,
+            (fallen.sim.beat, fallen.pools.run.beat, fallen.dwell, w.links().turn));
+        assert!(!air.is_empty() && emitted > 0);
+        for n in 0..180 {
+            w.step(&Input::default());
+            let lower = &w.links().awake[lower(&w)];
+            assert_eq!((lower.sim.beat, lower.pools.run.beat, lower.dwell, w.links().turn), clocks, "step {n}: an empty floor clock advanced");
+            assert!(w.links().beyond.is_empty());
+            assert_eq!(lower.floor.beds.books(of), (emitted, emitted));
+            air = lower.floor.beds.lumps.clone();
+            if air.is_empty() { break; }
+        }
+        assert!(air.is_empty(), "the material hung over the lower room");
+        let lower_floor = &w.links().awake[lower(&w)];
+        assert_eq!(lower_floor.floor.beds.given(of), emitted);
+        let material = of.row().heaps;
+        let got = lower_floor.pools.all_of(material) - before;
+        assert!((got - emitted as f32 / (crate::beds::TILE as f32 * crate::tuning::heaps::HIGH)).abs() < 0.001,
+            "the heap received {got} of {emitted} falling units");
+        assert_eq!(lower_floor.pools.over(material), 0.);
+        let still = packed(&w);
+        for _ in 0..60 { w.step(&Input::default()); }
         assert!(packed(&w) == still, "the empty floor kept working after landing");
     }
 

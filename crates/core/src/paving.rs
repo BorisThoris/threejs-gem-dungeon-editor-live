@@ -758,7 +758,9 @@ impl crate::World {
             for tx in (u - radius).div_euclid(TILE)..=(u + radius).div_euclid(TILE) {
                 if !self.floor.inside(tx, ty) { continue; }
                 let tile = (ty * self.floor.w + tx) as usize;
-                if self.floor.deck_over(tile).is_some() || yard && !self.floor.yard_paving(tile) { continue; }
+                let from = self.player.z + crate::tuning::EYE_H - 0.1;
+                let surface = if roof { self.floor.ceil[tile] } else { self.floor.ground[tile] };
+                if self.floor.deck_shields(tile, from, surface) || yard && !self.floor.yard_paving(tile) { continue; }
                 if tx != cx && ty != cy && !self.floor.tile(tx as f32 + 0.5, cy as f32 + 0.5).open()
                     && !self.floor.tile(cx as f32 + 0.5, ty as f32 + 0.5).open() { continue; }
                 let work = |a: i32, b: i32, stuff| {

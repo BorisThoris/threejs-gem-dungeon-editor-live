@@ -256,6 +256,82 @@ fn the_arcade_roof_falls_when_its_posts_are_gone() {
 }
 
 #[test]
+fn the_generated_arcade_passes_load_before_the_shared_span_falls() {
+    use gem_core::support::Load;
+
+    let mut w = World::above(LAND, Delver::ALL[0]);
+    (w.player.lives, w.player.max_lives) = (9, 9);
+    let mut posts: Vec<_> = w.floor.things.iter().enumerate()
+        .filter(|(_, t)| t.kind == ThingKind::Post && t.room == Spot::Yard as usize)
+        .map(|(i, t)| (t.x, t.y, i)).collect();
+    posts.sort_by(|a, b| a.1.total_cmp(&b.1).then(a.0.total_cmp(&b.0)));
+    let [(west, north, first), (east, _, second), (_, south, back), (_, _, _)] =
+        posts.try_into().expect("four corner posts in the generated fitting arcade");
+    let span = (west + 1., north);
+    let tile = id(&w.floor, span);
+    let roof = w.floor.ceil[tile];
+    let point = [span.0, span.1, roof + 0.04];
+    let slab = w.floor.stands_at(point).expect("a laid slab between the two north posts").0;
+    assert_eq!(slab.kind, gem_core::pieces::Kind::Laid);
+    for x in west as i32..=east as i32 {
+        assert!(w.floor.stands_at([x as f32 + 0.5, north, point[2]])
+            .is_some_and(|(s, _)| s.kind == gem_core::pieces::Kind::Laid), "continuous span at {x}");
+    }
+
+    let cut = |w: &mut World, post: usize, dx: f32, aim: f32| {
+        let t = &w.floor.things[post];
+        let (x, y) = (t.x + dx, t.y);
+        assert!(w.floor.tile(x, y).open() && w.floor.flags[w.floor.idx(x, y)] & SOLID == 0);
+        w.lab_stand(x, y);
+        let mut chipped = false;
+        for k in 0..60 * 32 {
+            w.step(&Input { aim: Some(aim), pitch: -0.4, attack: k % 60 == 0, ..Default::default() });
+            chipped |= w.prop(post).is_some_and(|p| p.body.left < p.body.skin.len() as u32);
+            if w.floor.things[post].gone { break; }
+        }
+        assert!(chipped && w.floor.things[post].gone, "live blade cuts through post {post}");
+        assert_eq!(w.roof_on(post), 0.);
+        let (x, y) = w.floor.start;
+        w.lab_stand(x, y);
+    };
+    let check_span = |w: &World| {
+        assert!(!w.building.fallen.contains(&tile));
+        assert_eq!(w.floor.stands_at(point).map(|(s, _)| s.id), Some(slab.id));
+    };
+    let base = w.roof_on(second);
+    assert!(w.roof_on(first) > 0. && base > 0.);
+    cut(&mut w, first, 1.2, std::f32::consts::PI);
+    for _ in 0..60 * 8 { w.step(&Input::default()); }
+    check_span(&w);
+    let asked = w.roof_on(second);
+    assert!(asked > base + 0.05, "the second support takes load from the first: {base} to {asked}");
+    assert!(!w.building.falls.iter().any(|f| f.load == Load::Bay(tile)));
+
+    cut(&mut w, second, 1.2, std::f32::consts::PI);
+    let warned = |w: &World| w.building.falls.iter().find(|f| f.load == Load::Bay(tile) && !f.loose).map(|f| f.at);
+    for _ in 0..60 * 12 {
+        if warned(&w).is_some() { break; }
+        w.step(&Input::default());
+    }
+    let at = warned(&w).expect("the shared bay warns after its second post is cut");
+    check_span(&w);
+    let mut resumed = World::resume(&w.save_exact()).unwrap_or_else(|| panic!("{}", w.save_why_not()));
+    assert_eq!(warned(&resumed), Some(at));
+    check_span(&resumed);
+    assert!(resumed.floor.things[first].gone && resumed.floor.things[second].gone);
+    for world in [&mut w, &mut resumed] {
+        for _ in 0..60 * 12 { world.step(&Input::default()); }
+        assert!(world.building.fallen.contains(&tile));
+        assert!(world.floor.under_sky(span.0, span.1));
+        assert!(world.floor.stands_at(point).is_none());
+        assert_eq!(world.floor.roof_was(tile), roof);
+        assert!(!world.floor.under_sky(span.0, south));
+        assert!(world.roof_on(back) > 0.);
+    }
+    assert_eq!(resumed.building.fallen, w.building.fallen);
+}
+
+#[test]
 fn the_village_and_tower_have_their_built_material() {
     for seed in [LAND, 7] {
         let w = World::lab_land(seed);

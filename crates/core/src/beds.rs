@@ -197,6 +197,9 @@ impl Beds {
     fn under(&self, c: u32) -> i32 { self.cols[c as usize].first().map_or(self.tops[c as usize], |b| b.lo) }
     /// How high a heap may be there.
     fn lid(&self, c: usize) -> i32 { self.roof[c].max(0) }
+    /// Some of this ground has let go but has not landed yet.
+    pub(crate) fn falling(&self) -> bool { !self.lumps.is_empty() }
+
     /// What came out of the ground of a kind, and what of it has been heaped or is still on its way there. The two are the same, always.
     pub fn books(&self, of: Ground) -> (i64, i64) {
         let of_it = |v: &[i64]| v.get(of as usize).copied().unwrap_or(0);
@@ -804,6 +807,31 @@ impl World {
         }
         for p in self.floor.beds.props.clone() { let (x, y) = self.floor.beds.at(p.col); self.roof_laden((y * self.floor.w + x) as usize, crate::frame::Lies::Ground, p.bears); }
     }
+    /// Let what was already falling come to rest, even when the room itself has stopped.
+    pub(crate) fn beds_fall_only(&mut self) {
+        if !self.floor.beds.falling() { return; }
+        // Only refresh the surfaces that can be hit, without surveying the roof again.
+        for i in 0..self.floor.beds.lumps.len() {
+            let l = self.floor.beds.lumps[i];
+            for k in self.floor.beds.quarter(l.col, l.part) {
+                let on = self.pools.heaped_in(self.beds_cell(k));
+                self.floor.beds.heap[k / CELLS][k % CELLS] = (on * FULL).ceil() as i32;
+            }
+        }
+        let mut landed = Vec::new();
+        self.floor.beds.drops(&mut landed);
+        if landed.is_empty() { return; }
+        self.beds_heap();
+        self.mounds_lie();
+        for d in landed {
+            if let Does::Lands(c, _, true) = d {
+                let (x, y) = self.floor.beds.at(c);
+                self.crushes(x as f32 + 0.5, y as f32 + 0.5, crate::tuning::frame::BAY_R,
+                    crate::tuning::building::ROOF_HURTS, "the ground over a roof you brought down");
+            }
+        }
+    }
+
     /// Which cell of the pools one of its own is, for a floor so wide.
     fn beds_cell(&self, k: usize) -> u32 {
         let ((x, y), n) = (self.floor.beds.at((k / CELLS) as u32), k % CELLS);
