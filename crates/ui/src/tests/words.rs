@@ -62,6 +62,8 @@ fn every_lesson_fits_with_its_button() {
     let (atlas, _) = stage::atlas();
     let (mut bad, mut sc) = (vec![], scene("hud"));
     sc.world.as_mut().unwrap().notice.clear();
+    let mut yard = World::above(7, Delver::ALL[0]);
+    yard.lab_store(gem_matter::Stuff::Wood, 1);
     for (w, h) in SIZES { for device in [Device::Keyboard, Device::Pad, Device::Touch] { for l in Lesson::all() {
         sc.device = device;
         sc.records.learnt = Default::default();
@@ -70,13 +72,20 @@ fn every_lesson_fits_with_its_button() {
         sc.records.runs = 0;
         let mut ui = Ui::new(&atlas);
         let mut out = UiFrame::default();
-        ui.hints.raise(l);
+        let before = if l == Lesson::RoadSigns { sc.world.replace(yard.clone()) } else { ui.hints.raise(l); None };
         // Up, and then stood there a moment.
         for _ in 0..2 { ui.log = Log::default(); ui.frame(&Ctx { dt: 0.5, ..ctx(&sc, w, h) }, &mut sc.settings.clone(), &mut out); }
         let first = l.line().split(' ').next().unwrap().to_string();
         assert!(ui.log.lines.iter().any(|b| b.2.starts_with(&first)), "{l:?} never came up");
         bad.extend(faults(&l.id(), w, h, &ui.log, &out));
         if ui.hud.low > h / 2. - 12. { bad.push(format!("{w}x{h}: {l:?} comes down to {}", ui.hud.low)); }
+        if before.is_some() {
+            sc.world.as_mut().unwrap().set_road(true);
+            ui.log = Log::default();
+            ui.frame(&Ctx { dt: 0.5, ..ctx(&sc, w, h) }, &mut sc.settings.clone(), &mut out);
+            assert!(!ui.log.lines.iter().any(|b| b.2.starts_with(&first)), "a paid road still shows its invitation");
+            sc.world = before;
+        }
     } } }
     bad.sort();
     bad.dedup();
