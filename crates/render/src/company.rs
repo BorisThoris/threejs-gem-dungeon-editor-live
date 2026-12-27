@@ -51,6 +51,7 @@ impl Company {
     pub fn draw(&mut self, seat: u32, w: &World, s: &Shot, g: f32, casts: &mut Near, out: &mut Grains) {
         let (p, who, cam, alpha) = (w.seat(seat as usize), w.who(seat as usize), s.cam, s.alpha);
         let own = seat as usize == w.seated();
+        if own && s.departing { return; }
         let (x, y) = (p.px + (p.x - p.px) * alpha, p.py + (p.y - p.py) * alpha);
         let k = self.all.iter().position(|a| a.id == seat && a.own == own).unwrap_or_else(|| {
             self.all.push(One { id: seat, own, used: true, arrival: if w.on_courtyard() { ARRIVE } else { 0. }, slung: Default::default(), at: (x, y), now: Moves { lamp: if p.lamp_up { 1. } else { 0. }, ..Default::default() }, since: 99., weapon: p.weapon, shows: None, body: Body::default(), blades: Default::default(), draws: Default::default(), brace: 0., caught: 0., shield_jolt: [0.; 2], moved: Default::default() });

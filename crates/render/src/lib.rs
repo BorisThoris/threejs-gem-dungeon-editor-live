@@ -67,6 +67,7 @@ use gpu::{Globals, Gpu, Late, Targets, UiQuad};
 use grains::Grains;
 use hands::Hands;
 mod pack_motion;
+mod plane;
 use level::Level;
 use look::Grade;
 use pools::Pools;
@@ -120,6 +121,7 @@ pub struct Renderer {
     bare: bool, breath: f32, /// What of the light in the air is drawn, how much of its specks (`air::Wants`), and how much of all of it, which comes a
     /// little after the first picture.
     air: air::Wants, motes: f32, aired: f32,
+    plane: plane::Plane,
 }
 
 /// Window pixels to one of the game's. `hand` is how many of them make one pixel of a page on a screen held in the hand,
@@ -181,6 +183,7 @@ impl Renderer {
             ether, hands: Hands::default(), pack_motion: Default::default(), cam: Camera::default(), bow_focus: false, grade: look::under([look::DIM; 3]), time: 0., drift: (0., 0.), title: None, on_title: false,
             bytes: Vec::with_capacity(1 << 18), used: 1., map_version: None, draws: 0, count: 0, cpu_ms: 0., stood: 0., stood_ms: 0., lens: Default::default(), glide: Default::default(), shown: vec![], grass: Default::default(), streams: Default::default(),
             step: 0, dot: scale, ways: vec![], made_for: (9, 9, 9), kept: None, held: false, card: None, pace: Pace::new(0), work: 0., gap: 0., screen: 0., cap: 0., wood: 0, loading: false, idle: false, unseen: false, plain: false, yard: false, world: false, under_sky: false, outside: 0., dazzled: 0., bare: false, breath: 0., air: Default::default(), motes: 1., aired: 0.,
+            plane: Default::default(),
         };
         r.level.pages.most = if r.gpu.device.limits().max_texture_dimension_2d >= 4096 { pages::TALL } else { pages::MOST };
         r.offscreen();
@@ -324,6 +327,17 @@ impl Renderer {
         self.time += dt;
         self.ui_scale = settings.ui_scale.max(1);
 
+        let departure = ui.plane.as_ref().and_then(|p| p.departure);
+        if let (Some(w), Some(picture)) = (world, ui.plane.as_ref().filter(|p| p.departure.is_none())) {
+            let outcome = self.ether_plane(w, view, alpha, dt, ui, picture, settings);
+            #[cfg(not(target_arch = "wasm32"))]
+            {
+                self.cpu_ms += (started.elapsed().as_secs_f32() * 1000. - self.stood - self.cpu_ms) * 0.05;
+                self.stood_ms += (self.stood - self.stood_ms) * 0.05;
+            }
+            return outcome;
+        }
+        if std::mem::take(&mut self.plane.active) { self.cam.forget(); self.hands.forget(); }
         if self.plain && world.is_none() { return self.menu(dt, ui, settings); }
 
         // --- what there is to see
@@ -403,7 +417,10 @@ impl Renderer {
         if let (Some(w), Some((i, k))) = (world, ui.pack) { self.cam.pack(w, i, k); }
         else { self.pack_motion.look(&mut self.cam); }
         self.cam.far = if floor.is_land() { sky::FAR_ABOVE } else { FAR };
-        if settings.shake { self.cam.shake(self.fx.trauma * self.fx.trauma, self.time); }
+        let departing = world.zip(departure).map(|(w, t)| (w, self.level.ground_at(w.player.x, w.player.y), t));
+        if let Some((w, ground, t)) = departing.filter(|_| !settings.calm) {
+            self.cam.crossing(w, ground, t);
+        } else if settings.shake && departure.is_none() { self.cam.shake(self.fx.trauma * self.fx.trauma, self.time); }
 
         self.glide.follow(world, alpha);
         let time = world.map_or(self.time, |w| w.time + alpha * gem_core::tuning::DT);
@@ -426,16 +443,20 @@ impl Renderer {
         let mut day = up.unwrap_or_default();
         let omens = world.filter(|_| up.is_some()).map_or([0.; 4], |w| sky::omens(&w.sky));
         day.redden(omens[0]);
-        self.scene.build(&Shot { pack: ui.pack.map(|p| p.0), pack_motion: &self.pack_motion, floor, world, events, level: &self.level, cam: &self.cam, pools: &self.pools, glide: &self.glide, day: up.is_some().then_some(&day), time, dt, alpha, even: !settings.flashes, still: settings.calm, socket_lit: ui.socket_lit }, &self.gpu, &self.atlas, &mut self.fx, &mut self.grains);
+        self.scene.build(&Shot { pack: ui.pack.map(|p| p.0), pack_motion: &self.pack_motion, floor, world, events, level: &self.level, cam: &self.cam, pools: &self.pools, glide: &self.glide, day: up.is_some().then_some(&day), time, dt, alpha, even: !settings.flashes, still: settings.calm, socket_lit: ui.socket_lit, departing: departure.is_some() && !settings.calm }, &self.gpu, &self.atlas, &mut self.fx, &mut self.grains);
         if let Some(w) = world {
             self.grains.wear_arms(w);
             pools::wakes(w, &mut self.scene.marks);
             self.fx.show_fittings(w, &self.level, &mut self.grains, settings.calm);
         }
-        if let Some(w) = world { self.pack_motion.draw(&self.cam, &self.level, w, &mut self.hands, &mut self.grains); }
+        if let Some(w) = world.filter(|_| departure.is_none()) { self.pack_motion.draw(&self.cam, &self.level, w, &mut self.hands, &mut self.grains); }
         self.hands.muzzle = None;
         self.hands.note_weapon_draws(world, events);
-        if world.is_some_and(|w| !settings.calm && self.fx.fitting_hands(w.seated())) {
+        if departure.is_some() {
+            self.hands.grips.clear();
+            self.hands.flame = None;
+            if let Some((w, ground, t)) = departing.filter(|_| !settings.calm) { plane::departs(w, &self.cam, ground, t, settings.flashes, &mut self.grains); }
+        } else if world.is_some_and(|w| !settings.calm && self.fx.fitting_hands(w.seated())) {
             self.hands.lower_for_fitting();
         } else if let Some(w) = world.filter(|_| ui.pack.is_none() && !self.pack_motion.carrying()) { self.hands.hold(w, events, &self.cam, &mut self.grains, (sw as f32, sh as f32), time, dt, settings.bob, settings.flashes, ui.casting); } else { self.hands.grips.clear(); self.hands.flame = None; }
         self.grains.end(&self.gpu, &self.cam, |x, y| world.map_or(0., |w| w.snow_over(x, y)));
@@ -657,10 +678,12 @@ impl Renderer {
                 draws += 1;
             }
             if n[0] > 0 { p.set_pipeline(&g.pipes.sprite); p.set_vertex_buffer(0, g.instances.slice(..at[0])); p.draw(0..6, 0..n[0]); draws += 1; }
-            if g.blades.1 > 0 { p.set_pipeline(&g.pipes.grass); p.set_vertex_buffer(0, g.blades.0.slice(..)); p.draw(0..12, 0..g.blades.1); draws += 1; }
-            if g.heaps.1 > 0 && !self.bare { p.set_pipeline(g.slabs_by(level::Program::Built)); p.set_vertex_buffer(0, g.heaps.0.slice(..)); p.draw(0..6, 0..g.heaps.1); draws += 1; }
-            for k in level::Program::ALL.into_iter().filter(|_| !self.bare) { let own = &g.slabs.1[k as usize]; if !own.is_empty() { p.set_pipeline(g.slabs_by(k)); p.set_vertex_buffer(0, g.slabs.0.slice(..)); p.draw(0..6, own.clone()); draws += 1; } }
-            if !self.bare { draws += self.streams.draw(&mut p, g); }
+            if !self.plane.active {
+                if g.blades.1 > 0 { p.set_pipeline(&g.pipes.grass); p.set_vertex_buffer(0, g.blades.0.slice(..)); p.draw(0..12, 0..g.blades.1); draws += 1; }
+                if g.heaps.1 > 0 && !self.bare { p.set_pipeline(g.slabs_by(level::Program::Built)); p.set_vertex_buffer(0, g.heaps.0.slice(..)); p.draw(0..6, 0..g.heaps.1); draws += 1; }
+                for k in level::Program::ALL.into_iter().filter(|_| !self.bare) { let own = &g.slabs.1[k as usize]; if !own.is_empty() { p.set_pipeline(g.slabs_by(k)); p.set_vertex_buffer(0, g.slabs.0.slice(..)); p.draw(0..6, own.clone()); draws += 1; } }
+                if !self.bare { draws += self.streams.draw(&mut p, g); }
+            }
         }
         {
             let mut p = e.begin_render_pass(&RenderPassDescriptor { label: Some("light"), color_attachments: &[clear(&t.light, black)], ..Default::default() });
@@ -669,7 +692,7 @@ impl Renderer {
             if n[1] > 0 { p.set_pipeline(if high { &g.pipes.light } else { g.late(Late::LightLow) }); p.set_vertex_buffer(0, g.instances.slice(at[0]..at[1])); p.draw(0..6, 0..n[1]); draws += 1; }
         }
         // Under a lens there is no air to see.
-        let air = g.air().filter(|_| self.lens == Lens::Off && !self.bare && self.air.any());
+        let air = g.air().filter(|_| !self.plane.active && self.lens == Lens::Off && !self.bare && self.air.any());
         if let Some([veil, lamp, ..]) = air { draws += air::gather(&mut e, g, t, [veil, if high { lamp } else { g.late(Late::AirLow) }], self.aired, g.instances.slice(at[0]..at[1]), n[1], self.air); }
         {
             let mut p = e.begin_render_pass(&RenderPassDescriptor {
@@ -679,14 +702,18 @@ impl Renderer {
             p.set_bind_group(0, &g.common, &[]);
             p.set_bind_group(1, &t.to_compose, &[]);
             // The menus hide the room behind them, so the title does not wait for what would show it.
-            if !self.bare && (self.world || g.to_make(|k| k == Late::Compose).is_none()) {
+            if self.plane.active {
+                p.set_pipeline(g.late(Late::Plane));
+                p.draw(0..6, 0..1);
+                draws += 1;
+            } else if !self.bare && (self.world || g.to_make(|k| k == Late::Compose).is_none()) {
                 p.set_pipeline(g.late(if self.under_sky { Late::ComposeAbove } else { Late::Compose }));
                 p.draw(0..3 * 2, 0..1);
                 draws += 1;
             }
             if let Some([.., lay, speck]) = air { draws += air::lay(&mut p, t, [lay, speck], self.air); }
             if n[2] > 0 { p.set_pipeline(if high { &g.pipes.fx } else { g.late(Late::FxLow) }); p.set_vertex_buffer(0, g.instances.slice(at[1]..at[2])); p.draw(0..6, 0..n[2]); draws += 1; }
-            draws += self.ether.in_world(&mut p);
+            if !self.plane.active { draws += self.ether.in_world(&mut p); }
             if n[3] > 0 { p.set_pipeline(g.late(Late::Hand)); p.set_vertex_buffer(0, g.instances.slice(at[2]..at[3])); p.draw(0..6, 0..n[3]); draws += 1; }
         }
         let steps = [(&g.pipes.pick, 0, 0), (&g.pipes.down, 1, 1)];
@@ -722,7 +749,8 @@ impl Renderer {
         if timed { if let Some(c) = &g.clock { c.fetch(); } }
         if self.offscreen.is_some() { let _ = g.device.poll(PollType::Poll); }
         self.draws = draws;
-        self.count = g.slabs.1.iter().map(|r| r.len() as u32).sum::<u32>() + n.iter().sum::<u32>() + self.grains.live.len() as u32 + self.grains.posed;
+        let slabs = if self.plane.active { 0 } else { g.slabs.1.iter().map(|r| r.len() as u32).sum::<u32>() };
+        self.count = slabs + n.iter().sum::<u32>() + self.grains.live.len() as u32 + self.grains.posed;
     }
 
     /// A pour that has begun since this was last asked, once: what kind (0 boot, 1 menu bend, 2 descend, 3 new floor, 4 sag and
@@ -867,10 +895,10 @@ mod tests {
     /// What is made late is found by its place at the end of the list.
     #[test]
     fn what_is_made_late_is_last_in_the_list() {
-        assert_eq!(Late::ALL.map(|k| gpu::SHADERS[k.place()].0), ["compose above", "light low", "fx low", "air low", "level", "hand", "level", "stream", "stream", "stream", "compose", "level"]);
-        assert_eq!(Late::ALL.map(|k| k as usize), [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11]);
-        assert_eq!(Late::ALL.map(|k| k.wanted(true, true, false, false, false)), [true, false, false, false, true, true, false, false, false, false, false, false]);
-        assert_eq!(Late::ALL.map(Late::on_title), [true, false, false, false, true, false, false, false, false, false, false, false]);
+        assert_eq!(Late::ALL.map(|k| gpu::SHADERS[k.place()].0), ["compose above", "light low", "fx low", "air low", "level", "hand", "level", "stream", "stream", "stream", "compose", "level", "ether plane"]);
+        assert_eq!(Late::ALL.map(|k| k as usize), [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12]);
+        assert_eq!(Late::ALL.map(|k| k.wanted(true, true, false, false, false)), [true, false, false, false, true, true, false, false, false, false, false, false, false]);
+        assert_eq!(Late::ALL.map(Late::on_title), [true, false, false, false, true, false, false, false, false, false, false, false, false]);
         assert_eq!(Late::ALL.map(Late::low), Late::ALL.map(|k| k.wanted(false, false, false, false, false) && !matches!(k, Late::Hand | Late::Compose)));
     }
     /// What the title leaves out is there before a floor needs it, and nobody waits in the yard for what only a floor below shows.

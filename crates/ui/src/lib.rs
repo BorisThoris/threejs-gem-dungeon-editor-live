@@ -47,7 +47,7 @@ mod touch;
 mod glyphs;
 mod ui;
 mod friends;
-mod channel;
+pub mod channel;
 pub use channel::{Channel, CourtyardAccess, Knock, Rune};
 mod guests;
 mod today;
@@ -99,7 +99,7 @@ pub struct Anchors {
 
 /// Reused every frame.
 #[derive(Default)]
-pub struct UiFrame { pub socket_lit: bool, pub pack: Option<(usize, f32)>, pub casting: Option<(Item, u8)>, pub quads: Vec<Quad>, pub map: MapImage,
+pub struct UiFrame { pub plane: Option<channel::PlanePicture>, pub socket_lit: bool, pub pack: Option<(usize, f32)>, pub casting: Option<(Item, u8)>, pub quads: Vec<Quad>, pub map: MapImage,
     pub screen: Screen, /// What was last chosen, or the middle of the screen when nothing was: where a pour should start from.
     pub focus: (f32, f32), pub anchors: Anchors }
 

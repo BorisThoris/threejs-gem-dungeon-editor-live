@@ -86,6 +86,7 @@ mod boughs;
 pub mod lost;
 pub mod folk;
 pub mod courtyard_ward;
+pub mod channel_plane;
 pub mod home;
 pub mod locker;
 pub mod share;

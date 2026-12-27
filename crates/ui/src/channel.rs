@@ -1,7 +1,7 @@
 //! The signs the courtyard socket can hear and the passage to a friend's yard.
 
 use crate::draw::*;
-use crate::{Action, Ctx, Party, Ui};
+use crate::{Action, Bind, Ctx, Device, Party, Settings, Ui};
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum CourtyardAccess { Invite, #[default] Friends, Knock }
@@ -14,8 +14,36 @@ impl CourtyardAccess {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Knock { pub id: u64, pub name: String }
 
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
+/// Drawn in the Ether by the renderer. Departure progress belongs to the courtyard that is being left.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct PlanePicture {
+    pub departure: Option<f32>,
+    pub marks: Vec<PlaneMark>,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct PlaneMark {
+    pub x: f32, pub y: f32, pub kind: PlaneKind,
+    pub lit: bool, pub selected: bool, pub seed: u64,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum PlaneKind { Home, Friends, Public, Keeper, Market, Rune }
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum PlanePanel { Directory, Keeper, Market }
+
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct PlaneHud {
+    pub picture: PlanePicture,
+    pub focus: String,
+    pub ready: bool,
+    pub panel: Option<PlanePanel>,
+}
+
+#[derive(Clone, Debug, Default, PartialEq)]
 pub struct Channel {
+    pub plane: Option<PlaneHud>,
     pub shown: bool,
     pub can_host: bool,
     pub can_visit: bool,
@@ -55,18 +83,74 @@ impl Ui {
         if self.channel.shown { self.channel.shown = false; self.arrive(); }
     }
 
+    /// Opens a panel over the Ether without dropping the player's place in it.
+    pub fn plane_panel(&mut self, panel: Option<PlanePanel>) {
+        if let Some(plane) = &mut self.channel.plane && plane.panel != panel {
+            plane.panel = panel;
+            self.arrive();
+        }
+    }
+
+    pub(crate) fn plane_page(&mut self, ctx: &Ctx, settings: &Settings, pen: &mut Pen, acts: &mut Vec<Action>) {
+        let c = &self.channel;
+        let plane = c.plane.as_ref().expect("Ether view has a plane");
+        let crossing = c.crossing || plane.picture.departure.is_some();
+        if !crossing {
+            match plane.panel {
+                Some(PlanePanel::Directory) => return self.channel_page(ctx, pen, acts),
+                Some(PlanePanel::Keeper) => return self.keeper_panel(ctx, pen, acts),
+                Some(PlanePanel::Market) => return self.market_page(ctx, pen, acts),
+                None => {}
+            }
+        }
+        let hint = if plane.picture.departure.is_some() { "Entering the Ether…" }
+            else if c.waiting && c.crossing { "Waiting for the keeper to answer…" }
+            else if c.crossing { "Crossing to their courtyard…" }
+            else { &plane.focus };
+        if !crossing {
+            let (x, y) = ((ctx.w * 0.5).round(), (ctx.h * 0.5).round());
+            let colour = if plane.ready { PALE } else { fade(TEAL, 0.54) };
+            pen.rect(r(x - 1., y - 1., 2., 2.), colour);
+        }
+        if !hint.is_empty() {
+            let y = ctx.h * 0.61;
+            let wide = (ctx.w - 24.).min(344.);
+            let label = r((ctx.w - wide) * 0.5, y, wide, 24.);
+            pen.para(label, Al::Mid, hint, PALE, On::World);
+            if !crossing && plane.ready && ctx.device != Device::Touch {
+                let w = crate::hud::bind_glyph(pen, ctx, settings, Bind::Use, 0., 0., false);
+                crate::hud::bind_glyph(pen, ctx, settings, Bind::Use, (ctx.w - w) * 0.5, y + 25., true);
+            }
+        }
+        let note = if !c.note.is_empty() { &c.note } else if !c.memento.is_empty() { &c.memento }
+            else if !crossing && plane.focus.is_empty() { "Look up or down as you move to change height." }
+            else { "" };
+        if !note.is_empty() {
+            pen.para(r(ctx.w * 0.14, ctx.h * 0.77, ctx.w * 0.72, 26.), Al::Mid, note, TEXT, On::World);
+        }
+        if !crossing && ctx.device == Device::Touch {
+            let ready = plane.ready;
+            self.plane_touch(ctx, pen, ready);
+        }
+        let leave = if !crossing && ctx.device == Device::Touch { ctx.press.back }
+            else { self.footer(ctx, pen, "", if crossing { "Cancel crossing" } else { "Leave Ether" }) };
+        if leave || ctx.press.pause { acts.push(Action::Party(Party::ShutChannel)); }
+    }
+
     pub(crate) fn channel_hint(&self, ctx: &Ctx, pen: &mut Pen) {
-        if !self.channel.near || !(self.channel.can_visit || self.channel.can_host) { return; }
-        let text = if self.channel.open { "Ether socket · Open" } else { "Ether socket · Closed" };
+        if !self.channel.near { return; }
+        let text = if self.channel.open { "Ether socket · Open" } else { "Ether socket · Enter the Channel" };
         pen.line(r(0., ctx.h * 0.62, ctx.w, 12.), Al::Mid, text, PALE, On::World);
     }
 
     pub(crate) fn channel_page(&mut self, ctx: &Ctx, pen: &mut Pen, acts: &mut Vec<Action>) {
         let c = self.channel.clone();
         let full = r(0., 0., ctx.w.ceil(), ctx.h.ceil());
-        undercroft(pen, full, if self.calm { 0. } else { self.t });
+        let in_plane = c.plane.is_some();
+        if in_plane { self.scrim(ctx, pen, 0.65); }
+        else { undercroft(pen, full, if self.calm { 0. } else { self.t }); }
         let title = r(0., ctx.h * 0.09, ctx.w, 18.);
-        pen.title(title, Al::Mid, "Ether Channel", PALE);
+        pen.title(title, Al::Mid, if in_plane { "Courtyard Directory" } else { "Ether Channel" }, PALE);
         if c.crossing {
             let x = (ctx.w / 2.).round();
             let y = (ctx.h * 0.40).round();
@@ -86,8 +170,8 @@ impl Ui {
             let span = ctx.w.min(396.) - 24.;
             let cell = ((span - 12.) / 2.).floor();
             let left = (ctx.w - span) / 2.;
-            let top = ctx.h * 0.20;
-            let (rows, height) = if c.knocks.is_empty() { (6, 0.48) } else { (4, 0.31) };
+            let top = ctx.h * if in_plane && c.list { 0.17 } else { 0.20 };
+            let (rows, height) = if in_plane { (6, 0.72) } else if c.knocks.is_empty() { (6, 0.48) } else { (4, 0.31) };
             let limit = if c.list { (ctx.h * height / rows as f32).floor() - 2. } else { 34. };
             let bh = self.thumb(ctx, 19.).min(limit);
             let signs: Vec<_> = c.runes.iter().filter(|r| r.knock == c.public).take(rows).collect();
@@ -113,29 +197,61 @@ impl Ui {
                 let text = if c.public { "Nobody is taking knocks right now." } else { "No friends' courtyards are open." };
                 pen.line(r(0., top + 8., ctx.w, 13.), Al::Mid, text, TEXT, On::Shade);
             }
-            if let Some(k) = c.knocks.first() {
-                let at = ctx.h * 0.56;
-                pen.line(r(left, at, span, 14.), Al::Mid, &format!("{} is knocking", k.name), PALE, On::Shade);
-                if self.button(pen, 13, r(left, at + 16., cell, bh), "Let them in", true) { acts.push(Action::Party(Party::AnswerKnock(k.id, true))); }
-                if self.button(pen, 14, r(left + cell + 12., at + 16., cell, bh), "Decline", true) { acts.push(Action::Party(Party::AnswerKnock(k.id, false))); }
-            }
-            let y = ctx.h * 0.73;
-            if c.can_host || c.opening {
-                let say = if c.open { "Remove crystal" } else if c.opening { "Seating crystal…" } else { "Seat crystal" };
-                if self.button(pen, 7, r(left, y, cell, bh), say, !c.opening) { acts.push(Action::Party(Party::Socket)); }
-                if self.button(pen, 8, r(left + cell + 12., y, cell, bh), "Invite a friend", c.open) { acts.push(Action::Party(Party::Invite)); }
-                if c.can_choose_access && self.button(pen, 10, r(left, y + bh + 3., cell, bh), c.access.label(), true) { acts.push(Action::Party(Party::CourtyardAccess)); }
-                if c.can_dismiss && self.button(pen, 9, r(left + cell + 12., y + bh + 3., cell, bh), "Send guests home", true) { acts.push(Action::Party(Party::SendVisitorsHome)); }
+            if !in_plane {
+                let knock = r(left, ctx.h * 0.56, span, bh);
+                self.keeper_knock(pen, acts, &c, knock);
+                self.keeper_choices(pen, acts, &c, r(left, ctx.h * 0.73, span, bh));
             }
         }
         let note = if c.note.is_empty() && c.can_visit { &c.memento } else { &c.note };
-        if !note.is_empty() {
+        if !note.is_empty() && !(in_plane && c.list) {
             pen.para(r(18., ctx.h * 0.87, ctx.w - 36., 26.), Al::Mid, note, PALE, On::Shade);
         }
-        if self.footer(ctx, pen, "Choose", if c.crossing { "Cancel" } else { "Back" }) {
-            acts.push(Action::Party(Party::ShutChannel));
+        if self.footer(ctx, pen, "Choose", if c.crossing { "Cancel" } else { "Back" }) || in_plane && ctx.press.pause {
+            if in_plane { self.plane_panel(None); }
+            else { acts.push(Action::Party(Party::ShutChannel)); }
         }
     }
+
+    fn keeper_panel(&mut self, ctx: &Ctx, pen: &mut Pen, acts: &mut Vec<Action>) {
+        self.scrim(ctx, pen, 0.62);
+        let c = self.channel.clone();
+        let mut room = self.window(ctx, pen, 372., 190., "Courtyard Keeper");
+        let bh = self.thumb(ctx, 19.);
+        let tools = room.top(bh * 2. + 10.);
+        if c.can_host || c.opening {
+            self.keeper_choices(pen, acts, &c, r(tools.x, tools.y, tools.w, bh));
+        } else {
+            pen.para(tools, Al::Mid, "The keeper tends the crystal from their courtyard.", TEXT, On::Shade);
+        }
+        self.keeper_knock(pen, acts, &c, r(room.x, room.y, room.w, bh));
+        self.end_window(pen);
+        if self.footer(ctx, pen, "Choose", "Back") || ctx.press.pause { self.plane_panel(None); }
+    }
+
+    fn keeper_knock(&mut self, pen: &mut Pen, acts: &mut Vec<Action>, c: &Channel, at: R) {
+        let Some(k) = c.knocks.first() else { return };
+        let suffix = " is knocking";
+        let mut name = k.name.clone();
+        while pen.width(&name) + pen.width(suffix) > at.w - 8. && name.pop().is_some() {}
+        name.push_str(suffix);
+        pen.line(r(at.x, at.y, at.w, 14.), Al::Mid, &name, PALE, On::Shade);
+        let (yes, no) = crate::barter::columns(at.moved(0., 16.));
+        if self.button(pen, 13, yes, "Let them in", true) { acts.push(Action::Party(Party::AnswerKnock(k.id, true))); }
+        if self.button(pen, 14, no, "Decline", true) { acts.push(Action::Party(Party::AnswerKnock(k.id, false))); }
+    }
+
+    fn keeper_choices(&mut self, pen: &mut Pen, acts: &mut Vec<Action>, c: &Channel, at: R) {
+        if !(c.can_host || c.opening) { return; }
+        let (left, right) = crate::barter::columns(at);
+        let say = if c.open { "Remove crystal" } else if c.opening { "Seating crystal…" } else { "Seat crystal" };
+        if self.button(pen, 7, left, say, !c.opening) { acts.push(Action::Party(Party::Socket)); }
+        if self.button(pen, 8, right, "Invite a friend", c.open) { acts.push(Action::Party(Party::Invite)); }
+        let dy = at.h + 3.;
+        if c.can_choose_access && self.button(pen, 10, left.moved(0., dy), c.access.label(), true) { acts.push(Action::Party(Party::CourtyardAccess)); }
+        if c.can_dismiss && self.button(pen, 9, right.moved(0., dy), "Send guests home", true) { acts.push(Action::Party(Party::SendVisitorsHome)); }
+    }
+
     fn rune(&mut self, pen: &mut Pen, slot: usize, at: R, rune: &Rune, name: &str, live: bool) -> bool {
         let hit = self.nav.item(slot as _, at, pen.clip);
         let x = at.x + 14.;

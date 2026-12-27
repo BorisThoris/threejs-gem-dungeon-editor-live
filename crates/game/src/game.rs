@@ -35,6 +35,7 @@ pub enum Ask { Exit, Settings, Sound(u8), Deed(Deed), /// Of the runs of two mac
 
 #[cfg(not(target_arch = "wasm32"))]
 mod party;
+mod channel;
 #[cfg(not(target_arch = "wasm32"))]
 pub use party::Together;
 #[cfg(not(target_arch = "wasm32"))]
@@ -47,6 +48,7 @@ pub struct Game {
     #[cfg(not(target_arch = "wasm32"))] parting: Option<(Box<dyn gem_link::Line>, f64, f64)>,
     #[cfg(not(target_arch = "wasm32"))] pub(crate) trace: Option<Box<crate::trace::Trace>>,
     #[cfg(not(target_arch = "wasm32"))] crossing_home: Option<LeftCourtyard>,
+    plane: Option<Box<channel::Plane>>,
     pub world: Option<World>, pub ui: Ui, pub out: UiFrame, pub settings: Settings, pub records: Records, pub paused: bool,
     /// Everything that happened in this frame's steps.
     pub events: Vec<Event>, pub asks: Vec<Ask>, /// How far between the last two steps this frame falls.
@@ -100,7 +102,7 @@ impl Game {
             #[cfg(feature = "diagnostics")] evidence: Default::default(),
             #[cfg(not(target_arch = "wasm32"))] party: None, #[cfg(not(target_arch = "wasm32"))] parting: None,
             #[cfg(not(target_arch = "wasm32"))] crossing_home: None,
-            world: None, ui, out: UiFrame::default(), settings, records: Records::from_text(&store.get("records")), paused: false, events: vec![], asks: vec![], alpha: 1., view: View::default(), bot: None,
+            plane: None, world: None, ui, out: UiFrame::default(), settings, records: Records::from_text(&store.get("records")), paused: false, events: vec![], asks: vec![], alpha: 1., view: View::default(), bot: None,
             #[cfg(not(target_arch = "wasm32"))]
             trace: None,
             home: gem_core::home::Home::from_text(&store.get("above")), store, saved, time: 0., owed: 0., held: 0., pending: Input::default(), over: false, due: false, since: 0., no_room: false, writes: None, exact: false, hub: false, signs: 0, begins: None, dives: 0, taken: 0, lab: false, tools: Tools::default(),
@@ -270,7 +272,10 @@ impl Game {
         (self.due, self.since, self.below, self.writes) = (false, 0., !w.is_above(), w.save_begins());
     }
 
-    pub fn playing(&self) -> bool { self.world.is_some() && !self.paused && !self.ui.wants_pointer() }
+    pub fn playing(&self) -> bool {
+        if self.in_channel() { return !self.ui.wants_pointer(); }
+        self.world.is_some() && !self.paused && !self.ui.wants_pointer()
+    }
 
     pub fn frame(&mut self, dt: f32, hands: &Hands) {
         #[cfg(feature = "diagnostics")] self.evidence.begin();
@@ -279,6 +284,13 @@ impl Game {
         self.asks.clear();
         #[cfg(not(target_arch = "wasm32"))]
         self.party_lingers(dt);
+        let neutral;
+        let (dt, hands) = if self.in_channel() {
+            if self.frame_channel(dt, hands) { return; }
+            // A crossing can finish on the shared step the plane just advanced. Draw the new shore without a second step.
+            neutral = Hands { input: Input::default(), look: (0., 0.), press: Press::default(), ..*hands };
+            (0., &neutral)
+        } else { (dt, hands) };
         // The inspector writes to a world that has to stay what the others have.
         if self.lab || !self.untraced() { self.use_tools(); }
         let since = (self.tools.shown && self.tools.timed && self.may_look()).then(web_time::Instant::now);
@@ -293,20 +305,19 @@ impl Game {
             frame_hands.input.use_ = false;
             frame_hands.press.accept = false;
         }
-        #[cfg(not(target_arch = "wasm32"))]
-        {
-            self.ui.channel.near = !self.lab && self.world.as_ref().is_some_and(|w| {
-                let (x, y) = gem_core::courtyard_ward::COURTYARD_SOCKET;
-                let (dx, dy) = (x - w.player.x, y - w.player.y);
-                w.at_courtyard_socket() && !w.looking_at_locker() && !w.looking_at_barter_counter(self.view.yaw)
-                    && (dx * self.view.yaw.cos() + dy * self.view.yaw.sin() > 0.65 * dx.hypot(dy) || dx.hypot(dy) < 0.15)
-            });
-            if frame_hands.input.use_ && self.playing() && self.ui.channel.near && (self.ui.channel.can_host || self.ui.channel.can_visit) {
-                self.ui.channel.note.clear();
-                self.ui.show_channel();
-                self.pending = Input::default();
-                frame_hands.input.use_ = false;
-            }
+        self.ui.channel.near = !self.lab && self.world.as_ref().is_some_and(|w| {
+            let (x, y) = gem_core::courtyard_ward::COURTYARD_SOCKET;
+            let (dx, dy) = (x - w.player.x, y - w.player.y);
+            let distance = dx.hypot(dy);
+            w.at_courtyard_socket() && !w.looking_at_locker() && !w.looking_at_barter_counter(self.view.yaw)
+                && (dx * self.view.yaw.cos() + dy * self.view.yaw.sin() > 0.65 * distance || distance < 0.15)
+        });
+        if frame_hands.input.use_ && self.playing() && self.ui.channel.near {
+            self.ui.channel.note.clear();
+            self.open_channel(true);
+            frame_hands.input.use_ = false;
+            frame_hands.press.accept = false;
+            if self.frame_channel(dt, &frame_hands) { return; }
         }
         if frame_hands.input.use_ && !self.paused && self.world.as_ref().is_some_and(World::looking_at_locker) {
             self.ui.open_locker();
