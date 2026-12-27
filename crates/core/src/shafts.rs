@@ -285,8 +285,7 @@ impl World {
         let still_whole = arrow.body.left as usize == plan(arrow.figure).slots.len() && arrow.t < LODGED;
         let holds = still_whole && match anchor {
             Lodged::Wall(back) => self.shut(back.0, back.1, back.2 - self.floor.ground_at(back.0, back.1)),
-            Lodged::Thing(id, grain) => self.floor.things.get(id).is_some_and(|t| !t.gone)
-                && self.prop(id).is_none_or(|p| p.body.skin.get(grain).is_some_and(|s| s.held)),
+            Lodged::Thing(id, grain) => self.arrow_tracks_prop(arrow, id, grain),
             Lodged::Mob(id, part, at, local) => self.mobs.iter().find(|m| m.id == id && !m.gone).is_some_and(|m| {
                 if !holds_part(m, part) { return false; }
                 let mut parts = vec![];
@@ -306,6 +305,27 @@ impl World {
             arrow.rests = false;
             arrow.t = 0.;
         }
+    }
+
+    fn arrow_tracks_prop(&self, arrow: &mut Lost, id: usize, grain: usize) -> bool {
+        let Some(t) = self.floor.things.get(id).filter(|t| !t.gone) else { return false };
+        let prop = self.prop(id);
+        if prop.is_some_and(|p| !p.body.skin.get(grain).is_some_and(|s| s.held)) { return false; }
+        let Some(shaft) = arrow.parts.first() else { return false };
+        let mut parts = vec![];
+        let Some(f) = crate::props::stand(t, prop.map_or(0., |p| p.sunk), &mut parts) else { return false };
+        let Some(slot) = plan(f).slots.get(grain) else { return false };
+        let Some(part) = parts.get(slot.part as usize) else { return false };
+        let tip = part.put(slot.at) + V(0., 0., self.floor.foot_of(t));
+        // Older saves already carry the projectile's world alignment in its parts.
+        let middle = tip - shaft.turn.2 * (gem_matter::hands::SHAFT * 0.5 - EMBED);
+        let at = middle - V(0., 0., self.floor.ground_at(middle.0, middle.1));
+        let shift = at - arrow.at;
+        if shift.len() > 0.00001 {
+            arrow.at = at;
+            for part in &mut arrow.parts { part.at = part.at + shift; }
+        }
+        true
     }
 
     pub(crate) fn recoverable_arrow(&self, l: &Lost) -> bool {
@@ -366,4 +386,39 @@ fn closest_grain(f: Figure, parts: &[Part], tip: V, holds: impl Fn(usize) -> boo
     let touch = |s: &gem_matter::Slot| (parts[s.part as usize].put(s.at) - tip).len();
     plan(f).slots.iter().enumerate().filter(|(i, _)| holds(*i))
         .min_by(|(_, a), (_, b)| touch(a).against(&touch(b)))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn an_embedded_shaft_moves_with_its_prop_until_the_anchor_breaks() {
+        let mut world = World::lab(7);
+        let id = world.floor.add_thing(ThingKind::Crate, 9.5, 6.5, 0).id;
+        let grain = plan(Figure::Crate).slots.iter().position(|s| penetrable(s.stuff) && !s.core).unwrap();
+        let slot = &plan(Figure::Crate).slots[grain];
+        let mut parts = vec![];
+        let t = &world.floor.things[id];
+        crate::props::stand(t, 0., &mut parts).unwrap();
+        let tip = parts[slot.part as usize].put(slot.at) + V(0., 0., world.floor.foot_of(t));
+        world.put_arrow(Figure::Arrow, tip, V(0., -1., 0.), V::default(), Some(Lodged::Thing(id, grain)));
+        let mut arrow = world.lost.pop().unwrap();
+        let initial = (arrow.at, arrow.parts[0]);
+
+        let mut prop = world.unprop(id);
+        prop.sunk = 0.24;
+        world.props.push(prop);
+        // Keep the drop and slide inside the same level tile, so the floor-relative offset is unchanged.
+        world.floor.things[id].x += 0.25;
+        world.arrow_follows(&mut arrow);
+        let travel = V(0.25, 0., -0.24);
+        assert!(arrow.rests && (arrow.at - initial.0 - travel).len() < 0.0001);
+        assert!((arrow.parts[0].at - initial.1.at - travel).len() < 0.0001);
+        assert_eq!(arrow.parts[0].turn, initial.1.turn);
+
+        world.props.last_mut().unwrap().body.drop(slot, grain);
+        world.arrow_follows(&mut arrow);
+        assert!(!arrow.rests && arrow.wear.is_none());
+    }
 }
