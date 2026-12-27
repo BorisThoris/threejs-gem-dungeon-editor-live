@@ -161,7 +161,7 @@ impl World {
             if change < 0 { let paid = store.spend(stuff, (-change) as u16); debug_assert!(paid); }
             else { store.add(stuff, change as u16); }
             // Of what was won on this floor, only a deliberate delivery comes back with a floor restart.
-            *entry = (stuff, (start as i32 + change).max(0).min(store.of(stuff) as i32) as u16);
+            *entry = (stuff, (start as i32 + change).max(0).smaller(store.of(stuff) as i32) as u16);
         }
         let mut line = self.sim.checkpoint.split_whitespace().filter(|w| !w.starts_with("hoist=")
             && !w.starts_with("hoist_iron=") && !w.starts_with("hoist_wood=")).collect::<Vec<_>>().join(" ");

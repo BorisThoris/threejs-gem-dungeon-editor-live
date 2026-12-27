@@ -126,7 +126,7 @@ impl World {
         let mut w = if self.ways.above { World::above_as(seed, delver, 0, Home { road: self.home.road, ..Default::default() }, Default::default()) } else { World::new(seed, delver) };
         w.set_breaks(self.breaks());
         w.home.lockers = std::mem::take(&mut self.home.lockers);
-        w.party.road_work = self.party.road_work.map(|mut work| { work.raised = None; work });
+        w.party.road_work = self.party.road_work.map(|mut work| { work.finished_at = None; work });
         for (k, d) in who.iter().enumerate().skip(1) { if let Some(d) = d { w.joins_at(k, *d); } }
         if who[0].is_none() { w.quits(0); }
         if !w.party.alone() { w.write_checkpoint(); }
@@ -645,7 +645,7 @@ pub(crate) fn sums(w: &World, one: fn(&World) -> Vec<(&'static str, u64)>) -> Ve
     fn road(w: &World, all: &mut Vec<(&'static str, u64)>) {
         if let Some(work) = w.party.road_work {
             let mark = u64::from(work.wood) << 1 | u64::from(work.founder);
-            all.push(("road work", u64::from(work.raised.unwrap_or_default()) << 32 | mark));
+            all.push(("road work", u64::from(work.finished_at.unwrap_or_default()) << 32 | mark));
         }
     }
     if w.party.alone() { let mut all = one(w); road(w, &mut all); return all; }

@@ -100,7 +100,7 @@ impl World {
         if (p.z - cut.high).abs() > CLIMB { return None; }
         let sees = |t: &Thing| crate::nav::sees(&self.floor, (p.x, p.y, p.z + HEAD * 0.7), (t.x, t.y, cut.high + 0.15), true);
         let (t, _) = close.filter(|(t, _)| seat(&self.floor, &cut, t) && sees(t))
-            .min_by(|a, b| a.1.total_cmp(&b.1).then(a.0.id.cmp(&b.0.id)))?;
+            .min_by(|a, b| a.1.against(&b.1).then(a.0.id.cmp(&b.0.id)))?;
         let cost = bridge_wood();
         let held = p.craft.store.of(Stuff::Wood);
         let (text, ok) = if !self.bears_bridge(t, cut.high) {

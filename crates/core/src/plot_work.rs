@@ -66,7 +66,7 @@ impl World {
             let (dx, dy) = (tx - p.x, ty - p.y);
             let angle = angle_gap(dy.arctangent2(dx), p.face);
             (dx.hypotenuse(dy) <= USE_REACH && angle <= 0.8).then_some((f.idx(tx, ty), angle))
-        }).min_by(|a, b| a.1.total_cmp(&b.1)).map(|(i, _)| i)
+        }).min_by(|a, b| a.1.against(&b.1)).map(|(i, _)| i)
     }
 
     fn plot_plan(&self, tile: usize) -> Work {

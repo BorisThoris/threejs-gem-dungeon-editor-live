@@ -80,7 +80,7 @@ impl World {
         if let Some(work) = road_work {
             let cost = crate::tuning::road::WOOD;
             if !w.ways.above || work.wood > cost || (work.wood == cost) != w.home.road || work.founder && gone
-                || work.raised.is_some_and(|t| !w.home.road || !f32::from_bits(t).is_finite()) { return None; }
+                || work.finished_at.is_some_and(|t| !w.home.road || !f32::from_bits(t).is_finite()) { return None; }
         }
         for l in rest {
             let Some(l) = w.place_sane(l) else { continue };
