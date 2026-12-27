@@ -148,7 +148,11 @@ impl Floor {
 impl World {
     /// What is underfoot at a point.
     pub fn underfoot(&self, x: f32, y: f32) -> Ground {
-        let (stuff, hollow) = if let Some(of) = self.floor.lining_at(self.floor.idx(x, y)) { (of, false) } else if let Some(l) = self.sod_at(x, y) { (l.is.stuff(), false) } else if self.floor.bare(self.floor.idx(x, y)) { (self.floor.rock_at(x, y, self.floor.bare_at(x, y) - 0.05), false) } else { laid(self.floor.laid_at(x, y)) };
+        let tile = self.floor.idx(x, y);
+        let (stuff, hollow) = if let Some(of) = self.floor.lining_at(tile).or_else(|| self.floor.yard_cut_material(x, y, tile)) { (of, false) }
+            else if let Some(l) = self.sod_at(x, y) { (l.is.stuff(), false) }
+            else if self.floor.bare(tile) { (self.floor.rock_at(x, y, self.floor.bare_at(x, y) - 0.05), false) }
+            else { laid(self.floor.laid_at(x, y)) };
         let on = |t: &&Thing| !t.gone && t.kind == ThingKind::Flag && t.state == 1 && (t.x - x).abs() < 0.5 && (t.y - y).abs() < 0.5;
         let cracked = self.floor.things.iter().find(on).is_some();
         let dry = Ground { stuff, hollow, cracked, wet: None };

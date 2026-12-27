@@ -269,7 +269,7 @@ impl Walls {
                     && cells.windows(2).all(|p| if paving { p[0][..2] < p[1][..2] } else { p[0] < p[1] })
                     && cells.iter().all(|&[x, y, z]| x.div_euclid(TILE) == i as i32 % w && y.div_euclid(TILE) == i as i32 / w
                         && if paving {
-                            (1..=if key >= PAVING_ROOF { crate::paving::CHIP_DEPTH } else { crate::tuning::paving::THICK.1 }).contains(&z)
+                            (1..=if key >= PAVING_ROOF { crate::paving::CHIP_DEPTH } else { crate::paving::YARD_CUT_DEPTH }).contains(&z)
                         } else { (-1000..20_000).contains(&z) })
             })
             && [self.over, self.said.0, self.said.1, self.said.2, self.hand.0, self.hand.1, self.hand.2].iter().all(|v| v.is_finite())

@@ -21,6 +21,9 @@ use std::collections::BinaryHeap;
 pub const TILE: i32 = 24;
 /// The limit of a pocket in flooring or a roof that carries a room. Courtyard flag columns can come out down to the soil.
 pub(crate) const CHIP_DEPTH: i32 = 3;
+/// Depth of the local backing cuts before excavating the tile as a whole.
+const BACKING_CUT: i32 = 6;
+pub(crate) const YARD_CUT_DEPTH: i32 = THICK.1 + BACKING_CUT;
 /// The tiles are taken two by two, and every two have a joint all along their edge.
 const LIFT: i32 = TILE * 2;
 
@@ -752,6 +755,10 @@ impl Floor {
         self.yard_surface(tile) && self.paving_recess(tile, x, y, false) >= THICK.0 as f32 * gem_matter::GRAIN
             && self.flag_under(x, y).is_none()
     }
+    pub(crate) fn yard_cut_material(&self, x: f32, y: f32, tile: usize) -> Option<Stuff> {
+        self.yard_cut_through(x, y, tile).then(|| self.yard_material(x, y, self.bare_at(x, y) - gem_matter::GRAIN / 2.))
+    }
+
     /// The slabs and whatever bears them over a tile, each whole.
     pub fn overhead(&self, x: i32, y: i32) -> Vec<Bed> { self.laid(x, y, true).map_or(vec![], |l| l.beds(x, y)) }
     /// What one sees of a tile's floor, grain by grain, row by row; empty where it was not laid.
@@ -837,7 +844,7 @@ impl crate::World {
             } else { None };
             if let Some((total, left)) = broken {
                 // A tile's backing is levelled by clearing the broken flags. The drop is the
-                // volume cleared over this one square tile, including the grains already chipped away.
+                // volume cleared over this one square tile, including earlier cuts into the backing.
                 let top = self.floor.bed(i);
                 self.floor.walls.paving_forget(i, false);
                 self.floor.sink(i, total as f32 * gem_matter::GRAIN.raised(3));
@@ -851,6 +858,46 @@ impl crate::World {
             if !roof { self.flow_wake_paving(x, y); }
         }
         removed
+    }
+
+    /// Cut exposed backing wherever the point reaches through the laid surface.
+    pub(crate) fn yard_backing_hewn(&mut self, x: f32, y: f32, by: f32) -> bool {
+        use gem_matter::GRAIN;
+        if by <= 0. { return false; }
+        let tile = self.floor.idx(x, y);
+        let (tx, ty) = (tile as i32 % self.floor.w, tile as i32 / self.floor.w);
+        let [u, v] = [x, y].map(|p| (p * TILE as f32).floor() as i32);
+        let radius = (2. + by.sqrt() * 12.).clamp(2., 7.) as i32;
+        let depth = (by / GRAIN).ceil().clamp(1., BACKING_CUT as f32) as i32;
+        let top = self.floor.ground[tile];
+        let sill = self.surface_sill(tile, Default::default()).map_or(YARD_CUT_DEPTH, |z| ((top - z) / GRAIN).floor() as i32);
+        let laid = self.floor.flags(tx, ty);
+        let mut cuts = self.floor.walls.paving_cut(tile, false).to_vec();
+        let mut removed = [0; Stuff::ALL.len()];
+        let wide = radius * radius;
+        for [a, b, d] in &mut cuts {
+            let distance = (*a - u).pow(2) + (*b - v).pow(2);
+            if distance > wide { continue; }
+            let Some(flag) = laid.iter().find(|f| f.cut == Cut::Flat && !f.beam && f.still != Still::Gone && f.holds(*a, *b)) else { continue };
+            if *d < flag.thick { continue; }
+            let [px, py] = [*a, *b].map(|c| (c as f32 + 0.5) * GRAIN);
+            let reach = 1 + (depth - 1) * (wide - distance) / wide;
+            let into = (*d + reach).smaller(flag.thick + BACKING_CUT).smaller(sill);
+            while *d < into {
+                let of = self.floor.yard_material(px, py, top - (*d as f32 + 0.5) * GRAIN);
+                if of.bears().breaks == gem_matter::breaks::Breaks::Rings || crate::crumbs::settles_as(of).is_none() { break; }
+                removed[of as usize] += 1;
+                *d += 1;
+            }
+        }
+        if removed.iter().all(|&n| n == 0) { return false; }
+        self.floor.walls.paving_keeps(tile, false, cuts);
+        self.flow_wake_paving(tx, ty);
+        self.sim.dirty = true;
+        for (of, n) in Stuff::ALL.into_iter().zip(removed).filter(|(_, n)| *n > 0) {
+            self.paving_spoil(x, y, false, of, n, self.player.face);
+        }
+        true
     }
 
     pub(crate) fn paving_spoil(&mut self, x: f32, y: f32, roof: bool, of: Stuff, removed: i32, way: f32) {
@@ -890,7 +937,7 @@ fn failed_yard_flags((x, y): (i32, i32), beds: &[Bed], visible: &[Grain], cuts: 
             for v in bed.from[1].larger(b)..bed.to[1].smaller(b + TILE) {
                 let own = visible[((v - b) * TILE + u - a) as usize].of.is_some_and(|(id, _)| id == bed.id);
                 let depth = if own { Floor::paving_depth(cuts, u, v) } else { 0 };
-                total += bed.thick;
+                total += bed.thick.larger(depth);
                 left[bed.of as usize] += (bed.thick - depth).max(0);
                 if own {
                     on += 1;
@@ -972,8 +1019,8 @@ fn a_courtyard_cut_exposes_backing_in_only_the_struck_grain_column() {
     }
     assert_eq!(removed, thick);
     let expected = top - thick as f32 * GRAIN;
-    let saved = World::resume(&w.save_exact()).expect("the through-cut saves at its full depth");
-    for w in [w, saved] {
+    let mut saved = World::resume(&w.save_exact()).expect("the through-cut saves at its full depth");
+    for w in [&w, &saved] {
         let f = &w.floor;
         assert_eq!(f.bed(tile), top, "the paved tile stays in place");
         assert_eq!(f.ground_at(px, py), expected);
@@ -985,6 +1032,26 @@ fn a_courtyard_cut_exposes_backing_in_only_the_struck_grain_column() {
         assert_eq!(w.floor_impact_stuff(px, py, Stuff::Stone), backing);
         assert_eq!(f.flags_seen(x, y)[(grain.1 * TILE + grain.0) as usize].of.unwrap().1, backing);
     }
+
+    saved.lab_stand(px + 0.8, py);
+    saved.lab_pick();
+    saved.sim.pitch = -1.;
+    assert!(saved.floor_hewn(px, py, 8), "the pick strikes the exposed backing");
+    let deeper = saved.floor.ground_at(px, py);
+    assert!(deeper <= expected - GRAIN * 0.9);
+    assert!(saved.floor.stands_at([px, py, expected - GRAIN * 0.5]).is_none());
+    assert_eq!(saved.floor.ground_at(px + GRAIN, py), top);
+    assert_eq!(saved.underfoot(px, py).stuff, saved.floor.yard_material(px, py, deeper - GRAIN * 0.5));
+    let cell = saved.pools.cell(px, py);
+    let drop = 0.01;
+    assert_eq!(saved.flow_enter(cell, Stuff::Water, drop), drop);
+    let water = saved.pools.cells[saved.pools.place(cell).unwrap()];
+    assert_eq!(saved.pool_paving_mask(&water).unwrap().count_ones(), 1, "water only covers the excavated column");
+    assert!(saved.pool_touch(px, py).is_some());
+    assert!(saved.pool_touch(px + GRAIN, py).is_none());
+    let saved = World::resume(&saved.save_exact()).expect("both the backing cut and shallow pool save");
+    assert_eq!(saved.floor.ground_at(px, py), deeper);
+    assert!(saved.pool_touch(px, py).is_some());
 }
 
 #[test]

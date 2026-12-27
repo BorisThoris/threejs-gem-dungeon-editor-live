@@ -147,9 +147,8 @@ impl World {
     pub(crate) fn floor_impact_stuff(&self, x: f32, y: f32, underfoot: Stuff) -> Stuff {
         if self.pools.at(x, y).is_some_and(|(s, _)| gem_matter::bank::rests(s).is_some()) { return underfoot; }
         let at = self.floor.idx(x, y);
-        self.floor.lining_at(at).or_else(|| self.soil_bed(at)).or_else(|| self.floor.flag_under(x, y)).or_else(|| {
-            self.floor.yard_cut_through(x, y, at).then(|| self.floor.yard_material(x, y, self.floor.ground_at(x, y) - gem_matter::GRAIN / 2.))
-        }).unwrap_or(underfoot)
+        self.floor.lining_at(at).or_else(|| self.soil_bed(at)).or_else(|| self.floor.flag_under(x, y))
+            .or_else(|| self.floor.yard_cut_material(x, y, at)).unwrap_or(underfoot)
     }
     /// The floor thins where a blow has met material that it can break.
     pub(crate) fn floor_hewn(&mut self, x: f32, y: f32, damage: i32) -> bool {
@@ -166,8 +165,11 @@ impl World {
         self.struck_stuff(of, x, y, 0.03, damage);
         let force = damage as f32 * work / (crate::masonry::stands(of) * DEEP);
         let by = force.smaller(AT_MOST);
-        let laid = !self.floor.heaps.on(at) && self.floor.flag_under(x, y) == Some(of);
-        if laid && self.floor.yard_paving(at) {
+        let loose = self.floor.heaps.on(at);
+        let laid = !loose && self.floor.flag_under(x, y) == Some(of);
+        if !loose && self.floor.yard_paving(at) && self.floor.yard_cut_through(x, y, at) {
+            if !self.yard_backing_hewn(x, y, by) { self.say("The cut needs a wider opening."); }
+        } else if laid && self.floor.yard_paving(at) {
             // In the yard the flag takes the blow. There is no exposed soil at this height.
             if self.paving_hewn(x, y, false, of, force, self.player.face) { self.sim.dirty = true; }
         } else {
