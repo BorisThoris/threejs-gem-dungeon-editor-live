@@ -130,10 +130,9 @@ impl Draws {
         if let Some(Transfer { draw, time: age, .. }) = self.by.iter().flatten().find(|d| d.draw.from == DrawFrom::OtherHand) {
             let from = draw.hand.other();
             let u = (age / draw.from.travel_time()).min(1.);
-            let belongs = if u < 0.5 { from } else { draw.hand };
-            let (weapon, pass_from) = if hand == belongs { (draw.weapon, from) }
-                else if let Some((w, DrawFrom::OtherHand)) = draw.stowed { (w, draw.hand) }
-                else { return Some(Moving { weapon: None, reach: Reach::Meet { from, u }, fixed: None, putting: None, floor: None }); };
+            let Some((weapon, pass_from)) = draw.passing(hand, u) else {
+                return Some(Moving { weapon: None, reach: Reach::Meet { from, u }, fixed: None, putting: None, floor: None });
+            };
             let reach = Reach::Pass { from: pass_from, to: pass_from.other(), u, high: pass_from == from };
             return Some(Moving { weapon: Some(weapon), reach, fixed: None, putting: None, floor: None });
         }

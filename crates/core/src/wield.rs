@@ -72,6 +72,14 @@ impl WeaponDraw {
         self.from.travel_time() + self.reach_time() + self.stowing().map_or(0., |(_, to)| to.travel_time())
     }
 
+    /// Where each weapon belongs at this point in a pass. At the meeting they change hands.
+    pub fn passing(self, hand: Hand, u: f32) -> Option<(Weapon, Hand)> {
+        let from = self.hand.other();
+        let receiver = if u < 0.5 { from } else { self.hand };
+        if hand == receiver { Some((self.weapon, from)) }
+        else { self.stowed.filter(|(_, to)| *to == DrawFrom::OtherHand).map(|(weapon, _)| (weapon, self.hand)) }
+    }
+
     fn cells(self) -> u64 {
         let stowed = self.stowed.map_or(0, |(w, to)| (w as u64 + 1) << 12 | (to as u64) << 18);
         1 | (self.hand as u64) << 1 | (self.from as u64) << 2 | (self.weapon as u64) << 6 | stowed | (self.seat as u64) << 21
@@ -309,7 +317,16 @@ impl World {
         });
         let draw = WeaponDraw { seat: self.seated(), hand, weapon, from, stowed };
         self.events.push(Event { kind: Ev::Draw, x: p.x, y: p.y, n: p.gear.like(weapon) as usize as f32, cells: draw.cells(), ..Event::default() });
-        if draw.from_mount() && self.player.weapon_hand() == hand {
+        if from == DrawFrom::OtherHand {
+            let ready = self.time + draw.ready_time();
+            self.player.ready_at = self.player.ready_at.larger(ready);
+            if self.player.wield.spare.is_some() {
+                self.player.wield.spare_ready = self.player.wield.spare_ready.larger(ready);
+            }
+            if matches!(self.player.act, Act::Parry | Act::Charge) {
+                (self.player.act, self.player.arms.held) = (Act::Idle, false);
+            }
+        } else if draw.from_mount() && self.player.weapon_hand() == hand {
             self.player.ready_at = self.player.ready_at.larger(self.time + draw.ready_time());
         }
         draw

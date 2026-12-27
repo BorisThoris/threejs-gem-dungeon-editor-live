@@ -98,7 +98,7 @@ impl HandPose {
 
     pub fn at_grip(self, hand: Grip, cam: &Camera, blend: f32, open: f32,
         shape: Option<(Weapon, Option<gem_core::make::Make>)>, parts: &mut Vec<Part>,
-    ) {
+    ) -> Part {
         let Self { f, act, u, shift, left } = self;
         let (at, turn) = gem_matter::hands::grip(f, act, u);
         let [eye, fw, right, up] = [cam.eye, cam.fwd, cam.right, cam.up].map(|v| V(v[0], v[1], v[2]));
@@ -108,15 +108,16 @@ impl HandPose {
         let destination = local(hand.at - eye) - shift;
         let grip = R(local(hand.turn.0), local(hand.turn.1 * side), local(hand.turn.2));
         let grip = R(grip.0.lerp(turn.0, blend), grip.1.lerp(turn.1, blend), grip.2.lerp(turn.2, blend));
-        pose(f, act, u, parts);
+        let go = |axis| grip.go(turn.back(axis));
+        let turn = R(go(R::ID.0), go(R::ID.1), go(R::ID.2));
+        let carry = Part { at: destination - turn.go(at), turn };
+        if let Some((weapon, made)) = shape && made.is_some() && weapon.info().balls > 0 {
+            gem_matter::hands::shaped_gun(f, act, u, gem_core::make::proportions(weapon, made), parts);
+        } else { pose(f, act, u, parts); }
         if let Some((weapon, made)) = shape { super::shape(parts, weapon, made, act, u, true); }
         for part in &mut *parts {
-            part.at = destination + grip.go(turn.back(part.at - at));
-            part.turn = R(
-                grip.go(turn.back(part.turn.0)),
-                grip.go(turn.back(part.turn.1)),
-                grip.go(turn.back(part.turn.2)),
-            );
+            part.at = carry.put(part.at);
+            part.turn = carry.turn.then(part.turn);
         }
         strap::release_grip(f, parts, open, shift);
         // Keep the sleeve coming from the player as the wrist turns around the floor grip.
@@ -128,6 +129,7 @@ impl HandPose {
             cuff.at = (wrist + incoming * 0.15).lerp(cuff.at, blend);
             cuff.turn.2 = incoming.lerp(cuff.turn.2, blend).norm();
         }
+        carry
     }
 }
 

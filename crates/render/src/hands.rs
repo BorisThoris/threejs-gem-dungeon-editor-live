@@ -19,6 +19,7 @@ use std::f32::consts::TAU;
 use std::sync::OnceLock;
 
 mod strap;
+mod pass;
 mod floor;
 pub(crate) mod crossbow;
 mod place;
@@ -372,6 +373,13 @@ impl Hands {
             && (e.kind == Ev::WeaponGet && e.n == p.weapon as usize as f32 || p.weapon == Weapon::Found && e.kind == Ev::Rearm));
         let off = other.filter(|w| (dual || !visible && !w.needs_both_hands()) && p.act != Act::Dead
             && !(*w == Weapon::Staff && staff_planted));
+        if let Some((draw, u)) = self.motion.pass(p, dt, !placing_hand.contains(&true) && !staff_planted) {
+            (self.held, self.up, self.since) = (Some(p.weapon), 1., -99.);
+            self.pickup = None;
+            self.still += dt;
+            self.pass_weapons(draw, u, p, cam, out);
+            return;
+        }
         let already_out = self.motion.observe(p, self.held, from_floor, off, dt);
         if dual && already_out && self.held != Some(p.weapon) {
             // Both are already out. The stroke starts in the hand that took the input.

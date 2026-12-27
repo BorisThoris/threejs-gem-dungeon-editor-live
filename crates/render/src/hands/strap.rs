@@ -91,6 +91,7 @@ pub(super) struct Motion {
     leave: Route,
     other: SpareDraw,
     lead: Option<(WeaponDraw, f32)>,
+    pass: Option<(WeaponDraw, f32)>,
     seat: Option<usize>,
     pending: [Option<WeaponDraw>; 2],
 }
@@ -104,10 +105,14 @@ impl super::Hands {
 
 impl Motion {
     fn note(&mut self, seat: Option<usize>, events: &[Event]) {
-        if self.seat != seat { self.pending = [None; 2]; self.lead = None; }
+        if self.seat != seat { self.pending = [None; 2]; self.forget_lead(); }
         self.seat = seat;
         for draw in events.iter().filter_map(|e| e.weapon_draw()).filter(|d| Some(d.seat) == seat) {
             self.pending[draw.hand.index()] = Some(draw);
+            self.pass = (draw.from == DrawFrom::OtherHand
+                && Hand::ALL.map(|h| draw.passing(h, 0.).map(|(weapon, _)| weapon)) == self.shown
+                && [Some(draw.weapon), draw.stowed.map(|(w, _)| w)].into_iter().flatten().all(|w| !w.needs_both_hands()))
+                .then_some((draw, 0.));
             if let Some((weapon, DrawFrom::OtherHand)) = draw.stowed {
                 let hand = draw.hand.other();
                 self.pending[hand.index()] = Some(WeaponDraw { hand, weapon, from: DrawFrom::OtherHand, stowed: None, ..draw });
@@ -172,7 +177,30 @@ impl Motion {
         Some(frame)
     }
 
-    pub(super) fn forget_lead(&mut self) { self.lead = None; }
+    pub(super) fn forget_lead(&mut self) { self.lead = None; self.pass = None; }
+
+    pub(super) fn pass(&mut self, p: &Player, dt: f32, clear: bool) -> Option<(WeaponDraw, f32)> {
+        let (draw, age) = self.pass.as_mut()?;
+        let visible = Hand::ALL.map(|h| p.visible_weapon_in(h));
+        if !clear || !matches!(p.act, gem_core::Act::Idle | gem_core::Act::Walk | gem_core::Act::Run)
+            || visible != Hand::ALL.map(|h| draw.passing(h, 1.).map(|(weapon, _)| weapon))
+        {
+            self.pass = None;
+            return None;
+        }
+        let u = *age / draw.ready_time();
+        if u >= 1. {
+            self.pass = None;
+            return None;
+        }
+        *age += dt;
+        self.shown = visible;
+        self.chosen = Some((p.weapon_hand(), p.weapon));
+        self.pending = [None; 2];
+        self.lead = None;
+        self.other = SpareDraw { age: DrawFrom::Carried.travel_time(), ..SpareDraw::default() };
+        Some((*draw, u))
+    }
 
     pub(super) fn off_frame(&self, hand: Hand, weapon: Weapon) -> Option<(Weapon, V, f32, f32)> {
         let (weapon, route, down) = self.other.pose(weapon)?;

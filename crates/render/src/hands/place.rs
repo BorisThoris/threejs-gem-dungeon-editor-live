@@ -16,7 +16,10 @@ pub(super) struct Seen {
 
 impl Seen {
     pub fn new(seat: usize, weapon: Weapon, pose: HandPose, cam: &Camera, made: Option<gem_core::make::Make>) -> Self {
-        let part = pose.world_part(cam);
+        Self::at(seat, weapon, pose, pose.world_part(cam), made)
+    }
+
+    pub(super) fn at(seat: usize, weapon: Weapon, pose: HandPose, part: gem_matter::Part, made: Option<gem_core::make::Make>) -> Self {
         let turn = aim(part.turn.2, part.turn.0);
         let grip = Grip { at: part.at, turn };
         let (length, width) = gem_core::make::proportions(weapon, made);
