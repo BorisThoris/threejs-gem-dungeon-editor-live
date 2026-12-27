@@ -4278,6 +4278,7 @@ pub mod crowd {
     /// How far a neighbor can be brought into a solved contact, and how many times a chain can settle in one step.
     pub const CHAIN_MARGIN: f32 = 4. * SEPARATE;
     pub const CHAIN_PASSES: usize = 3;
+    pub const COUPLED_PASSES: usize = 32;
     pub const SEAM: f32 = 1e-4;
     /// Extra reach for pairing bodies before they take their steps, in tiles per body.
     pub const TURN_NEAR: f32 = 0.35;

@@ -9,6 +9,9 @@ use crate::wall_pose::Room;
 use gem_matter::same::{Alike, Same};
 use gem_matter::{Part, V, plan};
 
+#[path = "crowd_relay.rs"]
+mod relay;
+
 /// An onward root move that can be installed only if the initiating contact also fits.
 pub(super) struct Yielded { pub(super) k: usize, pub(super) posed: Posed, before: Standing, body: Mob }
 #[derive(Clone, Copy)]
@@ -57,8 +60,17 @@ impl World {
                 let mut scene = vec![(step.k, &original), (source, &*rig)];
                 for (k, peer) in peers.clone() { scene.push((k, peer)); }
                 let mut drive = Pressure { scene, left, attempts: CHAIN_PASSES * PRESS_FACES, ancestors: vec![step.k] };
-                self.opens_pressure(&mut drive, &original, upright, q, step.k, Some(source), dir, far, step.radius,
-                    advance, &path, CHAIN_PASSES, yielded, fitted, pose, spare)
+                let coupled = if path.blocks.len() > 1 {
+                    let clear = V(upright.x - root.0, upright.y - root.1, 0.).dot(dir);
+                    self.coupled_pressure(&drive, step.k, Some(source), q, dir, &path, clear, yielded, fitted, pose, spare)
+                } else { None };
+                if let Some((head, moved)) = coupled {
+                    (upright.x, upright.y) = head;
+                    Some(moved)
+                } else {
+                    self.opens_pressure(&mut drive, &original, upright, q, step.k, Some(source), dir, far, step.radius,
+                        advance, &path, CHAIN_PASSES, yielded, fitted, pose, spare)
+                }
             }
         } else { None };
         let gave = moved.as_ref().and_then(|next| {
@@ -168,6 +180,10 @@ impl World {
     }
 
     fn standing_slide<'a>(&self, m: &mut Mob, old: &Posed, dir: V, far: f32, radius: f32, peers: impl Iterator<Item = (usize, &'a Mob)>, discover: bool, yielded: &[Yielded], fitted: &mut [Option<Standing>], pose: &mut Vec<Part>, spare: &mut [Vec<Part>; 2]) -> (Option<Posed>, Path) {
+        self.trace_standing::<true>(m, old, dir, far, radius, peers, discover, yielded, fitted, pose, spare)
+    }
+
+    fn trace_standing<'a, const FIT: bool>(&self, m: &mut Mob, old: &Posed, dir: V, far: f32, radius: f32, peers: impl Iterator<Item = (usize, &'a Mob)>, discover: bool, yielded: &[Yielded], fitted: &mut [Option<Standing>], pose: &mut Vec<Part>, spare: &mut [Vec<Part>; 2]) -> (Option<Posed>, Path) {
         let root = old.stand.center;
         self.crowd_slide(m, dir, radius, far);
         let by = V(m.x - root.0, m.y - root.1, 0.);
@@ -217,8 +233,9 @@ impl World {
                     }
                 }
             }
-            obstructions.push((peer, k, moved));
+            if FIT { obstructions.push((peer, k, moved)); }
         }
+        if !FIT { return (None, path); }
         let accepted = by * fraction;
         let at = (root.0 + accepted.0, root.1 + accepted.1);
         (m.x, m.y) = at;

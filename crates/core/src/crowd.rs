@@ -72,7 +72,10 @@ impl Volume {
         Self { part, local, half, at: part.put(local), edges, faces, extent, reach }
     }
 
-    fn width(&self, n: V) -> f32 { self.edges.iter().map(|a| a.dot(n).abs()).sum() }
+    fn width(&self, n: V) -> f32 {
+        let [a, b, c] = self.edges;
+        a.dot(n).abs() + b.dot(n).abs() + c.dot(n).abs()
+    }
 
     /// Bounds for the whole turn about the moving part origin, including its off-centre grains.
     fn turn_extent(&self, next: &Self) -> V {
@@ -198,6 +201,7 @@ fn crosses_bound(from: f32, to: f32, extent: f32) -> bool {
 }
 
 /// The collision volumes follow the fitted pose and the attached grains. A body can be flat or missing a part.
+#[derive(Clone)]
 struct Standing { parts: Vec<Option<Volume>>, center: V, reach: (f32, f32) }
 impl Standing {
     fn of(world: &World, m: &Mob, pose: &mut Vec<Part>, spare: &mut [Vec<Part>; 2]) -> Self {
