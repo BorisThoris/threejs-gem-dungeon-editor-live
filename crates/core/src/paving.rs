@@ -694,6 +694,13 @@ impl Floor {
     /// Damaged tiles and faces, with their columns in grain coordinates and depths in grains.
     pub fn paving_cuts(&self) -> impl Iterator<Item = (usize, bool, &[[i32; 3]])> { self.walls.paving_cuts() }
 
+    /// Columns cut from above. Height counts grains from the laid ceiling.
+    pub fn roof_top_cuts(&self) -> impl Iterator<Item = (usize, &[[i32; 3]])> { self.walls.roof_top_cuts() }
+
+    pub(crate) fn roof_top_limit(cuts: &[[i32; 3]], u: i32, v: i32) -> i32 {
+        cuts.binary_search_by_key(&(u, v), |&[x, y, _]| (x, y)).map_or(i32::MAX, |i| cuts[i][2])
+    }
+
     pub(crate) fn paving_depth(cuts: &[[i32; 3]], u: i32, v: i32) -> i32 {
         cuts.binary_search_by_key(&(u, v), |&[x, y, _]| (x, y)).map_or(0, |i| cuts[i][2])
     }
@@ -801,6 +808,50 @@ impl crate::World {
         true
     }
 
+    /// Chip an exposed cap from the top, taking the highest surviving grain first.
+    pub(crate) fn cut_roof_top(&mut self, (x, y): (i32, i32), work: impl Fn(f32, f32, f32, Stuff) -> i32, way: f32) -> bool {
+        use gem_matter::GRAIN;
+        let tile = (y * self.floor.w + x) as usize;
+        let Some(grains) = self.floor.roof_grains(x, y).filter(|g| !g.is_empty()) else { return false; };
+        let mut cuts = self.floor.walls.roof_top_cut(tile).to_vec();
+        let mut removed = [0; Stuff::ALL.len()];
+        let mut splinters = self.splinter_room();
+        let (a, b) = (x * TILE, y * TILE);
+        let height = self.floor.ceil[tile];
+        let layers = grains.len() as i32 / (TILE * TILE);
+        for u in 0..TILE { for v in 0..TILE {
+            let at = |z| grains[((z * TILE + v) * TILE + u) as usize];
+            let Some(top) = (0..layers).rev().find(|&z| at(z).is_some()) else { continue; };
+            let (px, py) = ((a + u) as f32 * GRAIN + GRAIN * 0.5, (b + v) as f32 * GRAIN + GRAIN * 0.5);
+            let mut left = work(px, py, height + (top + 1) as f32 * GRAIN, at(top).unwrap());
+            let mut z = top + 1;
+            while left > 0 && z > 0 {
+                let Some(of) = at(z - 1) else { break; };
+                if of.bears().breaks == gem_matter::breaks::Breaks::Rings { break; }
+                if crate::crumbs::settles_as(of).is_none() {
+                    if !gem_matter::bank::fibrous(of) || splinters == 0 { break; }
+                    splinters -= 1;
+                }
+                z -= 1;
+                left -= 1;
+                removed[of as usize] += 1;
+            }
+            if z > top { continue; }
+            let (u, v) = (a + u, b + v);
+            match cuts.binary_search_by_key(&(u, v), |&[a, b, _]| (a, b)) {
+                Ok(i) => cuts[i][2] = z,
+                Err(i) => cuts.insert(i, [u, v, z]),
+            }
+        } }
+        if removed.iter().all(|&n| n == 0) { return false; }
+        self.floor.walls.roof_top_keeps(tile, cuts);
+        self.sim.dirty = true;
+        for (of, count) in Stuff::ALL.into_iter().zip(removed).filter(|(_, n)| *n > 0) {
+            self.paving_spoil(x as f32 + 0.5, y as f32 + 0.5, true, of, count, way);
+        }
+        true
+    }
+
     pub(crate) fn splinter_room(&self) -> i32 { (crate::tuning::ether::GRAINS_MAX / 2).saturating_sub(self.grains.len()) as i32 }
 
     /// Removes grains from a laid surface. The caller checks whether the strike can reach it.
@@ -829,7 +880,8 @@ impl crate::World {
             let settles = crate::crumbs::settles_as(of).is_some();
             let cut = if settles { cut } else if gem_matter::bank::fibrous(of) { cut.smaller(*splinters) } else { 0 };
             if cut == 0 { continue; }
-            let most = if yard { bed.thick } else { CHIP_DEPTH.smaller(bed.thick - 1) };
+            let top = if roof { Floor::roof_top_limit(f.walls.roof_top_cut(i), a, b).smaller(bed.thick) } else { bed.thick };
+            let most = if yard { top } else { CHIP_DEPTH.smaller(top - 1) };
             if most <= 0 { continue; }
             let cut = match cuts.binary_search_by_key(&(a, b), |&[x, y, _]| (x, y)) {
                 Ok(j) => { let old = cuts[j][2]; cuts[j][2] = (old + cut).smaller(most).larger(old); cuts[j][2] - old }

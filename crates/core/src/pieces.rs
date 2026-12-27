@@ -132,9 +132,17 @@ impl Paved {
         for y in self.from[1].div_euclid(TILE)..=(self.to[1] - 1).div_euclid(TILE) {
             for x in self.from[0].div_euclid(TILE)..=(self.to[0] - 1).div_euclid(TILE) {
                 if !f.inside(x, y) { continue; }
-                for &[u, v, deep] in f.walls.paving_cut((y * f.w + x) as usize, roof) {
+                let tile = (y * f.w + x) as usize;
+                for &[u, v, deep] in f.walls.paving_cut(tile, roof) {
                     let (lo, hi) = if roof { (self.from[2], self.from[2] + deep) } else { (self.to[2] - deep, self.to[2]) };
                     bond::cut_box(&mut boxes, ([u, v, lo], [u + 1, v + 1, hi]));
+                }
+                if roof {
+                    for &[u, v, z] in f.walls.roof_top_cut(tile) {
+                        if z < self.to[2] {
+                            bond::cut_box(&mut boxes, ([u, v, z], [u + 1, v + 1, self.to[2]]));
+                        }
+                    }
                 }
             }
         }
@@ -223,13 +231,16 @@ impl Floor {
         let caps = || all.iter().filter(|b| b.chips && b.to[2] > 0);
         let Some(layers) = caps().map(|b| b.to[2]).max() else { return self.laid(x, y, true).map(|_| vec![]) };
         let (a, b) = (x * TILE, y * TILE);
-        let cuts = self.walls.paving_cut((y * self.w + x) as usize, true);
+        let tile = (y * self.w + x) as usize;
+        let cuts = self.walls.paving_cut(tile, true);
+        let top = self.walls.roof_top_cut(tile);
         let mut grains = vec![None; (layers * TILE * TILE) as usize];
         for cap in caps() {
             for v in b.larger(cap.from[1])..(b + TILE).smaller(cap.to[1]) {
                 for u in a.larger(cap.from[0])..(a + TILE).smaller(cap.to[0]) {
                     let start = cap.from[2] + Self::paving_depth(cuts, u, v);
-                    for z in start..cap.to[2] {
+                    let end = Self::roof_top_limit(top, u, v).smaller(cap.to[2]);
+                    for z in start..end {
                         grains[((z * TILE + v - b) * TILE + u - a) as usize].get_or_insert(cap.of);
                     }
                 }
@@ -458,7 +469,13 @@ impl Floor {
         }
         let near = Paver::new(self).near(p);
         // A joist is let into the beam it crosses: there it is the beam.
-        if let Some(b) = near.iter().map(|b| b.piece()).filter(|b| b.holds(p)).min_by(|a, b| a.from[2].against(&b.from[2]).then(a.id.cmp(&b.id))) { return Some((b, None)); }
+        let top = self.inside(x, y).then(|| self.walls.roof_top_cut((y * self.w + x) as usize)).unwrap_or_default();
+        let [u, v] = [p[0], p[1]].map(|m| (m / GRAIN).floor() as i32);
+        let limit = Self::roof_top_limit(top, u, v);
+        let removed = |b: &Paved| b.id.layer() == OVER && b.chips && p[2] >= b.high(limit);
+        if let Some(b) = near.iter().filter(|b| !removed(b)).map(|b| b.piece()).filter(|b| b.holds(p))
+            .min_by(|a, b| a.from[2].against(&b.from[2]).then(a.id.cmp(&b.id))) { return Some((b, None)); }
+        if near.iter().any(|b| removed(b) && b.piece().holds(p)) { return None; }
         let mut q = self.mass_at(p)?;
         // The ground begins under the flag, and the rock over the slab.
         for b in near.iter().map(|b| b.piece()) { if b.from[2] > p[2] { q.to[2] = q.to[2].smaller(b.from[2]); } else { q.from[2] = q.from[2].larger(b.to[2]); } }

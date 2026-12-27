@@ -291,6 +291,13 @@ impl World {
         if changed.is_empty() { return blocked.map_or(Ok(false), Err); }
         let spare = self.spoil_cells(tile);
         self.deposit_bore_spoil(wanted, &spare)?;
+        self.bore_pockets_remember(tile, changed);
+        self.flow_wake_paving(x as i32, y as i32);
+        Ok(true)
+    }
+
+    /// Keep a cleared footprint on the upper floor. These depths are already paid for.
+    pub(crate) fn bore_pockets_remember(&mut self, tile: usize, changed: Vec<[i32; 3]>) {
         let raw = self.floor.walls.bore_pockets(tile);
         let mut cuts = if raw.first().is_none_or(|p| p[0] >= BORE_GRID) { raw.to_vec() } else {
             let mut fine: Vec<_> = self.floor.walls.bore_columns(tile).map(|[u, v, z]| [u + BORE_GRID, v, z]).collect();
@@ -304,9 +311,7 @@ impl World {
             }
         }
         self.floor.walls.bore_keeps(tile, cuts);
-        self.flow_wake_paving(x as i32, y as i32);
         self.sim.dirty = true;
-        Ok(true)
     }
 
     /// Puts material in adjoining dry cells, preserving the water it held when it moves from another heap.

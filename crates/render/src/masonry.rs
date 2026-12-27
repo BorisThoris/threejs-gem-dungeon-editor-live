@@ -66,6 +66,39 @@ fn bare(face: Flat, by: &[Flat], d: usize) -> Vec<Flat> {
     by.iter().filter(|b| if on { b.0[k] <= at && b.1[k] > at } else { b.0[k] < at && b.1[k] >= at }).fold(vec![face], |all, b| all.into_iter().flat_map(|l| without(l, *b, k)).collect())
 }
 
+/// A cap cut from above shows the tops, undersides and exposed grain edges of what is left.
+/// Its bearers hang below zero and still draw with their own meshes.
+pub(crate) fn roof_cap(f: &Floor, (x, y): (i32, i32), slabs: &mut Vec<Slab>) {
+    let roof = f.ceil[(y * f.w + x) as usize];
+    let lo = [x * TILE, y * TILE, 0];
+    let hi = [lo[0] + TILE, lo[1] + TILE, i32::MAX];
+    let to_grains = |mut p: [f32; 3]| { p[2] -= roof; p.map(|a| (a / GRAIN).round() as i32) };
+    let (own, materials): (Vec<Flat>, Vec<_>) = f.roof_pieces(x, y).into_iter().filter_map(|p| {
+        let (a, b) = (to_grains(p.from), to_grains(p.to));
+        let a = [0, 1, 2].map(|k| a[k].max(lo[k]));
+        let b = [0, 1, 2].map(|k| b[k].min(hi[k]));
+        (0..3).all(|k| a[k] < b[k]).then_some(((a, b), gem_matter::lay::look_for(p.of) as u8))
+    }).unzip();
+    let g = |a| a as f32 * GRAIN;
+    for (bounds, look) in own.iter().zip(materials) {
+        for d in 0..=DOWN {
+            let face = side(bounds.0, bounds.1, d);
+            let (k, on) = axis(d);
+            // Room edges are drawn by the wall and roof-edge paths.
+            if k < 2 && face.0[k] == if on { hi[k] } else { lo[k] } { continue; }
+            for (a, b) in bare(face, &own, d) {
+                let z = roof + g(a[2]);
+                let (kind, layer, size) = match d {
+                    UP => (FLOOR, look, [g(b[0] - a[0]), g(b[1] - a[1])]),
+                    DOWN => (CEILING, look + CEILINGS, [g(b[0] - a[0]), g(b[1] - a[1])]),
+                    _ => (WALL + d as u8, look, [g(b[1 - k] - a[1 - k]), g(b[2] - a[2])]),
+                };
+                slabs.push(Slab { pos: [g(a[0]), g(a[1]), z, roof], size, meta: [kind, layer, 0, RAW], ..Default::default() });
+            }
+        }
+    }
+}
+
 /// `biome`: whose look it has.
 pub fn blocks(f: &Floor, w: &Wall, biome: u8, slabs: &mut Vec<Slab>) {
     let first = slabs.len();
