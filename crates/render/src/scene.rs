@@ -1108,7 +1108,7 @@ fn dress(t: &Thing, floor: &Floor, level: &Level, veins: bool, lit: bool, leaf: 
         Brazier => Pose { dead: !t.on, ..still(Figure::Brazier, at, t.face) }, Font => Pose { dead: t.on, ..still(Figure::Font, at, t.face) },
         Torch => still(Figure::Torch, at, t.face),
         Wallbow => open(Figure::Wallbow, gem_core::machines::drawn(t)),
-        Sinker => open(Figure::Sinker, t.t), Lever => open(Figure::Lever, t.t), Chime => open(Figure::Chime, t.t), Pipe => still(Figure::Pipe, at, t.face), Hatch => still(Figure::Hatch, at, 0.), Cart => Pose { act: Act::Open, t: gem_core::carts::turned(t), ..still(Figure::Cart, at, t.face - FRAC_PI_2) }, Grate => still(Figure::Grate, [at[0], at[1], at[2] + gem_core::grates::foot(t)], t.face), Pendulum => Pose { act: Act::Open, t: gem_core::pendulums::share(t), ..still(Figure::Pendulum, at, t.face) }, Line => still(gem_core::machines::made(t), at, t.face),
+        Sinker => open(Figure::Sinker, t.t), Lever => open(Figure::Lever, t.t), Chime => open(Figure::Chime, t.t), Pipe => still(Figure::Pipe, at, t.face), Hatch => still(Figure::Hatch, at, 0.), Cart => Pose { act: Act::Open, t: gem_core::carts::turned(t), ..still(gem_core::worksite::cart_figure(t), at, t.face - FRAC_PI_2) }, Grate => still(Figure::Grate, [at[0], at[1], at[2] + gem_core::grates::foot(t)], t.face), Pendulum => Pose { act: Act::Open, t: gem_core::pendulums::share(t), ..still(Figure::Pendulum, at, t.face) }, Line => still(gem_core::machines::made(t), at, t.face),
         Scale => open(Figure::Pan, t.state.min(3) as f32 / 3.),
         // They are drawn as they go up. What lifts them stays.
         Bars => still(Figure::Chain, at, t.face),

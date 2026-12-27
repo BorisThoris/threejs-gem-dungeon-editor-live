@@ -59,7 +59,7 @@ pub fn stance(t: &Thing) -> Option<(Figure, f32)> {
         ThingKind::Lodestone => (Figure::Lodestone, askew(t)),
         ThingKind::Elder => (crate::elder::figure(t), t.face),
         ThingKind::Torch => (Figure::Torch, t.face), ThingKind::Brazier => (Figure::Brazier, t.face),
-        ThingKind::Wallbow => (Figure::Wallbow, t.face), ThingKind::Sinker => (Figure::Sinker, t.face), ThingKind::Lever => (Figure::Lever, t.face), ThingKind::Chime => (Figure::Chime, t.face), ThingKind::Pipe => (Figure::Pipe, t.face), ThingKind::Hatch => (Figure::Hatch, 0.), ThingKind::Cart => (Figure::Cart, t.face - std::f32::consts::FRAC_PI_2),
+        ThingKind::Wallbow => (Figure::Wallbow, t.face), ThingKind::Sinker => (Figure::Sinker, t.face), ThingKind::Lever => (Figure::Lever, t.face), ThingKind::Chime => (Figure::Chime, t.face), ThingKind::Pipe => (Figure::Pipe, t.face), ThingKind::Hatch => (Figure::Hatch, 0.), ThingKind::Cart => (crate::worksite::cart_figure(t), t.face - std::f32::consts::FRAC_PI_2),
         ThingKind::Ledge => (Figure::Ledge, t.face), ThingKind::Bed => (Figure::Bed, t.face),
         ThingKind::Hook => (if t.on { Figure::HookLamp } else { Figure::Hook }, t.face),
         _ => return None })
@@ -70,7 +70,7 @@ pub fn stand(t: &Thing, sunk: f32, parts: &mut Vec<Part>) -> Option<Figure> {
     let (f, face) = stance(t)?;
     let turn = yaw(face);
     // A lid that is up stays up.
-    if let Some((act, k)) = crate::gullet::pulse(t) { pose(f, act, k, parts); } else if t.kind == ThingKind::Coffer && t.on { pose(f, Act::Open, 1., parts); } else if f == Figure::Bulge { pose(f, Act::Open, t.state as f32 / 3., parts); } else if f == Figure::Cart { pose(f, Act::Open, crate::carts::turned(t), parts); } else if matches!(f, Figure::Wallbow | Figure::Sinker | Figure::Lever | Figure::Sluice | Figure::Chime) { pose(f, Act::Open, t.t.smaller(1.), parts); } else { pose(f, Act::Idle, 0., parts); }
+    if let Some((act, k)) = crate::gullet::pulse(t) { pose(f, act, k, parts); } else if t.kind == ThingKind::Coffer && t.on { pose(f, Act::Open, 1., parts); } else if f == Figure::Bulge { pose(f, Act::Open, t.state as f32 / 3., parts); } else if matches!(f, Figure::Cart | Figure::CartWorn | Figure::CartBraced) { pose(f, Act::Open, crate::carts::turned(t), parts); } else if matches!(f, Figure::Wallbow | Figure::Sinker | Figure::Lever | Figure::Sluice | Figure::Chime) { pose(f, Act::Open, t.t.smaller(1.), parts); } else { pose(f, Act::Idle, 0., parts); }
     let sunk = if in_floor(t.kind) { crate::traps::stand(t, f, sunk, parts) } else { sunk };
     for q in parts.iter_mut() { *q = Part { at: turn.go(q.at) + V(t.x, t.y, crate::cages::lift(t) - sunk), turn: turn.then(q.turn) }; }
     Some(f)
