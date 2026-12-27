@@ -63,9 +63,13 @@ pub(crate) fn cell(h: f32) -> i32 { (h * CELLS as f32 - 0.5).ceil() as i32 }
 fn at(f: &Floor, x: i32, y: i32) -> Option<usize> { f.inside(x, y).then(|| (y * f.w + x) as usize) }
 /// Sample the ground where the centre of this geological column meets it.
 pub(crate) fn column_ground(f: &Floor, i: usize, (a, b): (i32, i32)) -> f32 {
+    let middle = |u: i32| (u as f32 + 0.5) / CELLS as f32;
     if f.slopes(i) || f.steps_in(i).is_some() {
-        let middle = |u| (u as f32 + 0.5) / CELLS as f32;
         f.bare_in(i, middle(a), middle(b))
+    } else if f.bore_has_pockets(i) {
+        let x = (i as i32 % f.w) as f32 + middle(a);
+        let y = (i as i32 / f.w) as f32 + middle(b);
+        f.bore_bed_in(i, x, y).unwrap_or_else(|| f.bed(i))
     } else { f.bed(i) }
 }
 /// Decks occupy space inside the air of a floor, at their current height.
