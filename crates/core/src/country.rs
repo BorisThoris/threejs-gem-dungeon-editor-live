@@ -74,6 +74,7 @@ pub const BEHIND_H: f32 = 3.25;
 pub(crate) fn scoured(x: i32, y: i32) -> bool { let at = (x as f32 + 0.5, y as f32 + 0.5); y >= SHELF.1 + SHELF.3 && (pool(at.0, at.1) < 1.05 || along(at, &STREAM[2..]).0 < RIVER.0 as f32 * 0.5) }
 /// A channel water once ran in, from the back wall of it down to the pool: in which column, from where, and how high its bed is there.
 /// It is dry until somebody comes out there (`World::hollow_runs`), out of a hole so far over it.
+#[allow(clippy::approx_constant, reason = "The river bed is measured in tiles.")]
 pub const RUN: (i32, i32, [f32; 3]) = (76, 12, [3.2, 3.14, 3.08]);
 const SPOUTS: f32 = 0.95;
 pub fn spout() -> crate::stream::Spring { crate::stream::Spring { x: RUN.0, y: RUN.1 - 1, wide: 1, high: Some(RUN.2[0] + SPOUTS), deep: crate::tuning::stream::STANDS } }
