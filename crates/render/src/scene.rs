@@ -321,6 +321,7 @@ impl Scene {
             let (close, seen) = ((l.at.0 - s.cam.eye[0]).hypot(l.at.1 - s.cam.eye[1]) < FAR, s.cam.sees([l.at.0, l.at.1, l.at.2 + g], if gem_matter::green::coarse(l.figure) > 1. { 2.6 } else { 1.2 }));
             if !close && !seen { continue; }
             w.lost_parts(l, s.alpha, &mut self.parts);
+            crate::hands::slim_arrow(l.figure, &mut self.parts);
             // A sword in the air throws a shadow and one that lies does not; a pillar throws one either way. `cast` goes by how high it stands.
             if close { self.near.note(id, l.figure, &l.body, &self.parts, g, true); }
             if seen { out.body(id, l.figure, &l.body, g, 0., 0., |parts, _| parts.clone_from(&self.parts)); out.bears(w.snow_loose(l.id)); if gem_matter::tree::is(l.figure) { out.leafs(w.leaf_by(l.figure, l.at.0, l.at.1)); } }

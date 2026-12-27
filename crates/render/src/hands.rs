@@ -202,9 +202,25 @@ pub(crate) fn staff_head(p: &gem_core::Player) -> Option<Figure> {
     [Figure::HollowShoe, Figure::CrystalSight, Figure::BellFoot, cup, Figure::RuleBrace].get(head as usize).copied()
 }
 
-/// The same grains on the string and in flight.
+/// The same profile on the string, in flight, and after striking a surface.
 pub(crate) fn shaft(f: Figure, tail: V, turn: gem_matter::R, parts: &mut Vec<gem_matter::Part>) {
-    mounted(f, Do::Idle, tail, turn, parts)
+    mounted(f, Do::Idle, tail, turn, parts);
+    slim_arrow(f, parts);
+}
+
+/// Narrow the rendered parts across the shaft. Its tip and nock still match the simulated line.
+pub(crate) fn slim_arrow(f: Figure, parts: &mut [gem_matter::Part]) {
+    if !(Figure::Arrow as usize..=Figure::BalmArrow as usize).contains(&(f as usize)) { return; }
+    let Some(shaft) = parts.first().copied() else { return; };
+    let axis = shaft.turn.2.norm();
+    let slim = |v: V| {
+        let along = axis * v.dot(axis);
+        along + (v - along) * 0.62
+    };
+    for part in parts {
+        part.at = shaft.at + slim(part.at - shaft.at);
+        part.turn = gem_matter::R(slim(part.turn.0), slim(part.turn.1), slim(part.turn.2));
+    }
 }
 fn mounted(f: Figure, act: Do, tail: V, turn: gem_matter::R, parts: &mut Vec<gem_matter::Part>) {
     pose(f, act, 0., parts);
@@ -660,6 +676,27 @@ impl Hands {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn arrow_profile_is_narrower_without_moving_the_nock_or_tip() {
+        let tail = V(3., -2., 1.);
+        let turn = gem_matter::aim(V(0.7, -0.5, 0.2), V(0., 0., 1.));
+        for f in [Figure::Arrow, Figure::Bodkin, Figure::WaterArrow] {
+            let mut original = Vec::new();
+            mounted(f, Do::Idle, tail, turn, &mut original);
+            let mut narrowed = Vec::new();
+            shaft(f, tail, turn, &mut narrowed);
+            let coordinates = |part: gem_matter::Part, sample| turn.back(part.put(sample) - tail);
+            assert_eq!(narrowed.len(), original.len());
+            for (&before, &after) in original.iter().zip(&narrowed) {
+                for sample in [V::default(), V(0.01, 0.02, 0.03)] {
+                    let V(x, y, z) = coordinates(before, sample);
+                    let actual = coordinates(after, sample);
+                    assert!((actual - V(x * 0.62, y * 0.62, z)).len() < 0.00001);
+                }
+            }
+        }
+    }
+
     /// On a screen of 144 a second no picture of a blow is like the one before, and none leaps.
     #[test]
     fn a_blow_goes_on_between_two_steps() {
