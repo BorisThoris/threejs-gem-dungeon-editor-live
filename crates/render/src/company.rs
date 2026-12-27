@@ -18,6 +18,7 @@ use gem_matter::{Figure, Part, R, V, plan};
 
 mod crossbow;
 mod draw;
+mod dual;
 mod item;
 mod melee;
 mod support;
@@ -34,7 +35,7 @@ const WITHIN: f32 = 0.5;
 pub(crate) const LOOK_AT_BODY: f32 = -0.62;
 
 type Held = (Figure, Body, Option<(V, R)>);
-struct One { id: u32, own: bool, used: bool, arrival: f32, slung: [Option<Slung>; 2], at: (f32, f32), now: Moves, since: f32, weapon: Weapon, shows: Option<Shows>, body: Body, blades: [Option<Held>; 2], draws: draw::Draws, support: support::Passes, brace: f32, caught: f32, shield_jolt: [f32; 2], moved: [Option<(Weapon, Held)>; 2], held: [Option<(Weapon, Grip)>; 2], putting: Option<Transfer> }
+struct One { id: u32, own: bool, used: bool, arrival: f32, slung: [Option<Slung>; 2], at: (f32, f32), now: Moves, since: f32, weapon: Weapon, shows: Option<Shows>, body: Body, blades: [Option<Held>; 2], draws: draw::Draws, blades_in_motion: dual::Blades, support: support::Passes, brace: f32, caught: f32, shield_jolt: [f32; 2], moved: [Option<(Weapon, Held)>; 2], held: [Option<(Weapon, Grip)>; 2], putting: Option<Transfer> }
 struct Slung { weapon: Weapon, wear: (u32, u32), figure: Figure, body: Body }
 
 #[derive(Default)]
@@ -57,7 +58,7 @@ impl Company {
         let own = seat as usize == w.seated();
         let (x, y) = (p.px + (p.x - p.px) * alpha, p.py + (p.y - p.py) * alpha);
         let k = self.all.iter().position(|a| a.id == seat && a.own == own).unwrap_or_else(|| {
-            self.all.push(One { id: seat, own, used: true, arrival: 0., slung: Default::default(), at: (x, y), now: Moves { lamp: if p.lamp_up { 1. } else { 0. }, ..Default::default() }, since: 99., weapon: p.weapon, shows: None, body: Body::default(), blades: Default::default(), draws: Default::default(), support: Default::default(), brace: 0., caught: 0., shield_jolt: [0.; 2], moved: Default::default(), held: [None; 2], putting: None });
+            self.all.push(One { id: seat, own, used: true, arrival: 0., slung: Default::default(), at: (x, y), now: Moves { lamp: if p.lamp_up { 1. } else { 0. }, ..Default::default() }, since: 99., weapon: p.weapon, shows: None, body: Body::default(), blades: Default::default(), draws: Default::default(), blades_in_motion: Default::default(), support: Default::default(), brace: 0., caught: 0., shield_jolt: [0.; 2], moved: Default::default(), held: [None; 2], putting: None });
             self.all.len() - 1
         });
         let one = &mut self.all[k];
@@ -198,6 +199,10 @@ impl Company {
             crossbow::pose(p, f, active, &mut pose, one.since - p.swing_times().0)
         } else { None };
         let busy = busy || crossbow.is_some();
+        if !own && offered.is_none() && using.is_none() && passing.is_none() && !putting.contains(&true)
+            && !p.climbing() && !p.motion.swim
+        { one.blades_in_motion.pose(p, f, &mut pose, one.since, s.dt); }
+        else { one.blades_in_motion.reset(); }
         let hands = moves::stand(f, &pose, &mut self.parts);
         turn(&mut self.parts);
         if own {
@@ -355,8 +360,8 @@ impl Company {
                 }
                 if let Some(way) = held { self.parts = in_grip(*arm, *way, by.at, by.turn, 1.); }
                 else if let Some(rig) = loaded { moves::hold_during(*arm, by, rig.motion, rig.phase, &mut self.parts); }
-                else if *arm == Figure::WFlail && h == active && moving[hand].is_none() {
-                    let (act, phase) = melee::flail(p, one.since);
+                else if *arm == Figure::WFlail && moving[hand].is_none() {
+                    let (act, phase) = if h == active { melee::flail(p, one.since) } else { one.blades_in_motion.flail(h) };
                     moves::hold_during(*arm, by, act, phase, &mut self.parts);
                 } else { moves::hold(*arm, by, &mut self.parts); }
                 turn(&mut self.parts);
@@ -415,5 +420,74 @@ impl One {
         self.now.left = self.now.left_ready && p.weapon_hand() == Hand::Left && matches!(self.now.does, moves::Does::Slash | moves::Does::Chop | moves::Does::Thrust | moves::Does::Shoot | moves::Does::Load |
             moves::Does::Wind | moves::Does::Guard | moves::Does::Return | moves::Does::Turn);
         self.now.guard = [Hand::Left, Hand::Right].map(|h| p.gear.shield_raise(h));
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use gem_core::{Delver, Input, tuning::DT};
+
+    #[test]
+    fn a_companions_knife_waits_while_the_sword_swings_and_the_sword_keeps_returning() {
+        let run = |swap: bool| {
+            let mut w = World::lab(7);
+            w.mobs.clear();
+            let seat = w.joins(Delver::Courier).unwrap();
+            w.by(seat, |w| {
+                w.lab_stand(9.5, 6.7);
+                w.player.weapons = vec![Weapon::Sword, Weapon::Knife];
+                w.player.weapon = Weapon::Sword;
+                assert!(w.equip_in(Hand::Left, Weapon::Knife).is_empty());
+            });
+            let mut company = Company::default();
+            let mut out = Grains::default();
+            let mut cam = crate::camera::Camera::default();
+            cam.eye = [9.5, 8.6, 1.6];
+            cam.fwd = [0., -1., 0.];
+            let mut end = 0;
+            let mut frame = |w: &World| {
+                let events = &w.events[end..];
+                end = w.events.len();
+                company.begin();
+                out.begin(DT, gem_core::inspect::Lens::Off);
+                let shot = Shot { ready_shaft: None, placing: None, pack: None, pack_motion: &Default::default(),
+                    floor: &w.floor, world: Some(w), events, level: &Default::default(), cam: &cam,
+                    pools: &Default::default(), glide: &Default::default(), day: None, time: w.time, dt: DT,
+                    alpha: 1., even: false, still: false, lamp: None };
+                company.draw(seat as u32, w, &shot, 0., &mut Near::default(), &mut out);
+                let p = w.seat(seat);
+                company.all[0].held.map(|item| item.map(|(_, grip)| Grip { at: grip.at - V(p.x, p.y, 0.), ..grip }))
+            };
+            for _ in 0..65 {
+                w.step_party(&[Input::default(), Input::default()]);
+                frame(&w);
+            }
+            let [sword, knife] = frame(&w).map(|g| g.expect("both drawn weapons"));
+            w.step_party(&[Input::default(), Input { attack: true, ..Default::default() }]);
+            assert_eq!(w.seat(seat).act, Act::Attack);
+            let mut sword_travel = 0f32;
+            for _ in 0..45 {
+                let [right, left] = frame(&w).map(|g| g.expect("both drawn weapons"));
+                sword_travel = sword_travel.max((right.at - sword.at).len());
+                let travel = (left.at - knife.at).len();
+                let angle = (left.turn.2 - knife.turn.2).len();
+                assert!(travel < 0.08 && angle < 0.10, "knife joined the sword's attack by moving {travel:.3} and turning {angle:.3}");
+                if w.seat(seat).act != Act::Attack { break; }
+                w.step_party(&[Input::default(), Input::default()]);
+            }
+            assert!(sword_travel > 0.20, "sword swung only {sword_travel:.3}");
+            std::array::from_fn::<_, 6, _>(|i| {
+                w.step_party(&[Input::default(), Input { offhand: swap && i == 0, ..Default::default() }]);
+                if swap { assert_eq!(w.seat(seat).weapon_hand(), Hand::Left); }
+                frame(&w)[Hand::Right.index()].expect("sword continues its return")
+            })
+        };
+        let [alone, together] = [run(false), run(true)];
+        for (frame, (a, b)) in alone.into_iter().zip(together).enumerate() {
+            let travel = (a.at - b.at).len();
+            let angle = (a.turn.2 - b.turn.2).len();
+            assert!(travel < 0.04 && angle < 0.05, "frame {frame}: the knife changed the sword's return by {travel:.3} and {angle:.3}");
+        }
     }
 }
