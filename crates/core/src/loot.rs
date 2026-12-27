@@ -144,10 +144,8 @@ impl World {
     pub(crate) fn chest_arm(&mut self, id: usize, preferred: Option<Weapon>) -> Option<String> {
         let (w, best) = self.roll_arm(self.mark("chest", id as u32), preferred, false);
         let name = best.name(w);
-        if preferred.is_some() && !self.player.weapons.contains(&w) {
-            self.player.receive_arm(w);
-            self.player.loot.put(w, best);
-        } else if !self.player.loot.add((w, best)) {
+        let equipped = preferred.is_some() && self.receive_arm(w, best).is_ok();
+        if !equipped && (w.sling().is_none() || !self.player.loot.add((w, best))) {
             let t = &self.floor.things[id];
             self.drop_make(best, t.x, t.y);
             return Some(format!("{name} on the floor"));
@@ -185,7 +183,9 @@ impl World {
         let p = &self.player;
         let mut rows = vec![];
         if let Some((w, m)) = p.loot.offer {
-            rows.push((108, "Finds", format!("Equip {}", m.name(w)), self.compare_loot(), true));
+            let refusal = if p.weapons.contains(&w) { None } else { self.pickup_hand(w).err() };
+            let note = refusal.clone().unwrap_or_else(|| self.compare_loot());
+            rows.push((108, "Finds", format!("Equip {}", m.name(w)), note, refusal.is_none()));
             rows.push((113, "Finds", "Inspect find".into(), format!("{}\n{}", m.parts(w), m.details(w)), true));
             rows.push((109, "Finds", format!("Salvage for {} grains", returns(m)), format!("Break it down for {}. The find is lost.", m.material().row().name), p.craft.store.room(m.material()) >= returns(m)));
             if p.loot.count() > 1 { rows.push((111,"Finds",format!("Next of {}",p.loot.count()),"Keep this one and compare the next.".into(),true)); }
@@ -207,7 +207,7 @@ impl World {
     }
     fn can_forge(&self) -> bool {
         let p = &self.player;
-        p.weapon != Weapon::Found && self.trades_arms() && p.loot.count() < POCKETS && p.craft.store.of(self.stock()) >= IRON && p.ether >= PRICE
+        p.weapon_in(p.weapon_hand()).is_some() && p.weapon != Weapon::Found && self.trades_arms() && p.loot.count() < POCKETS && p.craft.store.of(self.stock()) >= IRON && p.ether >= PRICE
     }
     pub(crate) fn work_loot(&mut self, n: u8) {
         let w = self.player.weapon;
@@ -243,9 +243,15 @@ impl World {
                     self.player.craft.store.add(m.material(), count);
                     None
                 } else {
-                    if !self.player.weapons.contains(&kind) { self.player.receive_arm(kind); }
-                    let old = self.player.loot.fitted[kind as usize].replace(m);
-                    self.equip(kind);
+                    let old = if self.player.weapons.contains(&kind) {
+                        let hand = crate::wield::Hand::ALL.into_iter().find(|&h| self.player.weapon_in(h) == Some(kind));
+                        let said = self.equip_in(hand.unwrap_or(self.player.weapon_hand()), kind);
+                        if !said.is_empty() { return self.say(said); }
+                        self.player.loot.fitted[kind as usize].replace(m)
+                    } else {
+                        if let Err(why) = self.receive_arm(kind, m) { return self.say(why); }
+                        None
+                    };
                     self.player.ready_at = self.player.ready_at.larger(self.time + crate::tuning::arms::RECOVER);
                     old.map(|a| (kind, a))
                 };
@@ -267,6 +273,8 @@ mod tests {
         for &a in Weapon::ALL.iter().filter(|&&a| a != Weapon::Found) {
             let mut w = World::lab(7);
             w.mobs.clear();
+            w.player.weapons = if a == Weapon::Sword { vec![Weapon::Axe] } else { vec![Weapon::Sword] };
+            w.player.weapon = w.player.weapons[0];
             let m = Make::roll(230, 3, a);
             w.drop_make(m,9.5,8.5);
             let id = w.lost.last().unwrap().id;
@@ -278,8 +286,9 @@ mod tests {
             let mut r = World::save_unpack(&w.save_pack()).0.unwrap_or_else(|| panic!("{a:?} {}", w.save_why_not()));
             r.take_up(id);
             r.take_up(id);
-            assert_eq!(r.player.loot.offer,Some((a,m)));
-            assert_eq!(r.player.loot.count(),1);
+            assert!(r.player.arm_assigned(a));
+            assert_eq!(r.player.loot.get(a), Some(m));
+            assert_eq!(r.player.loot.count(), 0);
             assert!(!r.lost.iter().any(|l| l.id == id));
         }
     }
@@ -300,8 +309,9 @@ mod tests {
     #[test]
     fn a_full_bag_leaves_the_find_alone() {
         let mut w = World::lab(3);
+        w.player.weapons = vec![Weapon::Sword, Weapon::Bow];
         for k in 0..POCKETS { assert!(w.player.loot.add((Weapon::Bow,Make::roll(k as u32,1,Weapon::Bow)))); }
-        let m = Make::roll(502,2,Weapon::Staff);
+        let m = Make::roll(502,2,Weapon::Bow);
         w.drop_make(m,9.5,8.5);
         let id = w.lost.last().unwrap().id;
         w.take_up(id);

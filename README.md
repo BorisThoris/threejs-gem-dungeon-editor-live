@@ -13,21 +13,27 @@ WebAssembly for the browser (WebGPU, or WebGL 2 where there is none).
 | --- | --- | --- |
 | Move, dash | WASD, Shift | left stick, LB |
 | Look | mouse | right stick |
-| Right hand, left hand, kick | left click or T, F, K | RT, LT, hold L3 and press LT |
+| Right hand, left hand | Left click or R, Q | RT, LT |
+| Kick, jump, crouch or slide | F, Space, Ctrl | Tap R3, A, B |
 | Guard, parry or special | right click or U | RB |
-| Next weapon | R or the wheel | tap Y |
+| Next weapon | T or mouse wheel | Tap Y |
 | Heavy move or draw a bow | V | hold Y |
 | Quick action | Z | hold Back |
-| Use, take, read, pay | E | A |
-| Raise or lower the lantern | Q | X |
-| Bar a doorway | B | B |
-| Belt | 1 to 4 | d-pad |
-| Satchel, cycle map, pause | I, Tab or M, Esc | tap Back, right stick click, Start |
+| Interact | E | X |
+| Raise or lower the lantern | L | Hold L3 and press A |
+| Bar a doorway | B | Hold L3 and press B |
+| Equip belt item | 1 to 4 | D-pad |
+| Inventory, cycle map, pause | Tap I, Tab or M, Esc | Tap Back, hold L3 and press Y, Start |
+| Throw held weapon | G | Hold L3 and press X |
+| Throw a supply | Y to charge and release, or choose Throw in Inventory | Choose Throw in Inventory |
 | Work ether: tap to use, hold for the next power | C | hold L3 and press RB |
-| Mark a room, drop a key | G, X | hold right stick click, left stick click |
+| Mark a room, drop a key | H, X | Hold R3, tap L3 |
 
-Choose **Equip L** or **Equip R** in Arms and Runes to put a weapon in either hand. Each hand has its own recovery.
-A shield's hand button raises or lowers it. Pick up wall torches with Use and tend each flame with its hand button.
+Tap **I** to open Inventory. Hold it to take off or put on the satchel. Select a belt slot or choose **Equip** on a supply in Inventory to put it in your hand. Press the right-hand action to use it. Selecting the same slot again puts it away.
+
+**Arms and runes** shows both hands, the hip loop and the back strap. Equip a weapon in either hand, stow it on a free strap, or set it down. Carry one oversized weapon in your hands. A second oversized weapon stays where you found it. **Throw** in Arms and runes also works without a controller chord.
+
+Touch has dedicated **Throw**, **Jump** and **Low** buttons. The attack button reads **Use item** when you have an item ready. Options includes left-handed touch controls, controller stick dead zone, keyboard remapping and hold or toggle for sprinting.
 You can carry two shields or two torches, or move your lantern to either hand. A lit torch can relight the one in your other hand.
 
 Press Tab to switch from the corner map to a see-through map, then hide it, then bring it back. Play continues.

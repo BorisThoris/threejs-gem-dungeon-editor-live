@@ -22,10 +22,12 @@ const PIN: Id = 401;
 const FIND: Id = 500;
 const LEFT_HAND: Id = 402;
 const LAY_ARM: Id = 403;
+const STOW_ARM: Id = 404;
+const THROW_ARM: Id = 405;
 
 #[derive(Default)]
 pub(crate) struct Choices {
-    at: Option<(bool, u32, Weapon, Option<gem_core::make::Make>, Option<(Weapon, gem_core::make::Make)>)>,
+    at: Option<(bool, u32, Weapon, Option<gem_core::make::Make>, Option<(Weapon, gem_core::make::Make)>, [Option<Weapon>; 5])>,
     rows: Vec<(Id, &'static str, String, String, bool, Option<Weapon>)>,
     status: String,
 }
@@ -43,6 +45,8 @@ impl Ui {
         let head = room.top(15.);
         pen.line(head, Al::Left, &format!("{} gems    Stair {}    {} ether", p.gems, w.toll, p.ether.floor()), GOLD, On::Shade);
         let grounded = w.arm_on_floor();
+        let straps = p.slung_arms();
+        use gem_core::wield::Hand;
         let reachable = w.open_pack().and_then(|i| w.satchel_arm(i));
         let load = p.carry_class(grounded);
         let stride = ((1. - load.gait(true)) * 100.).round() as u32;
@@ -74,7 +78,7 @@ impl Ui {
         // One list includes the whole rack, even when only the nearest arms fit beside the belt.
         let mut choices = std::mem::take(&mut self.choices);
         let first_view = choices.at.is_none();
-        let at = Some((fitting, w.time.to_bits(), p.weapon, p.loot.get(p.weapon), p.loot.offer));
+        let at = Some((fitting, w.time.to_bits(), p.weapon, p.loot.get(p.weapon), p.loot.offer, [p.weapon_in(Hand::Right), p.weapon_in(Hand::Left), straps[0], straps[1], grounded]));
         if choices.at != at {
             choices.at = at;
             choices.status = w.arms_hint();
@@ -98,7 +102,12 @@ impl Ui {
                     Some(m) => (m.name(a), format!("{}\n{}", m.parts(a), m.details(a))),
                     None => (info.name.to_string(), format!("{}\nReach {:.1}    Recovery {:.2}s", info.blurb, info.reach, info.recovery)),
                 };
-                let location = if Some(a) == grounded { "Strapped to grounded satchel" } else { "Loadout" };
+                let location = if Some(a) == grounded { "Satchel on ground" }
+                    else if p.weapon_in(Hand::Right) == Some(a) { "Right hand" }
+                    else if p.weapon_in(Hand::Left) == Some(a) { "Left hand" }
+                    else if straps[0] == Some(a) { "Hip loop" }
+                    else if straps[1] == Some(a) { "Back strap" }
+                    else { "Overflow · set down or equip" };
                 choices.rows.push((HELD + a as Id, location, name, note, p.visible_weapon_in(gem_core::wield::Hand::Right) != Some(a) && (Some(a) != grounded || Some(a) == reachable), Some(a)));
             }
             if (self.selected == 6 || self.selected == 0) && w.bite_pending() { self.selected = 7; self.nav.focus = 7; }
@@ -135,7 +144,7 @@ impl Ui {
         }
         // The card is beside the list or below it. Moving onto it must not scroll the choice away.
         let focus = self.nav.focus;
-        if matches!(focus, APPLY | PIN | LEFT_HAND | LAY_ARM) { self.nav.focus = self.selected; }
+        if matches!(focus, APPLY | PIN | LEFT_HAND | LAY_ARM | STOW_ARM | THROW_ARM) { self.nav.focus = self.selected; }
         let offset = self.scrolled(ctx, view, height);
         self.nav.focus = focus;
         pen.clip = Some(view.moved(0., pen.dy));
@@ -176,27 +185,30 @@ impl Ui {
             let mut card = room.pad(7., 6.);
             let mut buttons = card.foot(bh);
             if (HELD..FIND).contains(id) && let Some(who) = *weapon {
-                let mount = who.sling();
-                let slung = mount.is_some_and(|k| p.slung_arms()[k] == Some(who));
-                let note = if Some(who) == grounded { "On the satchel on the floor" }
-                    else if p.arm_assigned(who) { "In hand" }
-                    else { match (mount, slung) { (Some(0), true) => "On hip loop", (Some(_), true) => "On back straps",
-                        (Some(1), false) if !p.wears_satchel() => "Back straps are on the satchel", (None, _) => "Too long or awkward for the straps",
-                        _ => "Stowed" } };
-                pen.line(card.foot(14.), Al::Left, note, DIM, On::Shade);
+                let space = match who.sling() { Some(0) => "Fits the hip loop", Some(_) => "Fits the satchel back strap", None => "Hands only" };
+                pen.line(card.foot(14.), Al::Left, space, DIM, On::Shade);
                 if w.can_lay_arm(who) {
                     card.foot(3.);
-                    let lay = card.foot(bh);
-                    if self.button(pen, LAY_ARM, lay, "Set down", true) {
+                    let mut row = card.foot(bh);
+                    let stow = w.can_stow_arm(who);
+                    let throw = w.throwable_weapon() == Some(who);
+                    let width = (row.w - 6. * (u8::from(stow) + u8::from(throw)) as f32)
+                        / (1 + u8::from(stow) + u8::from(throw)) as f32;
+                    if stow {
+                        let at = row.left(width);
+                        row.left(6.);
+                        if self.button(pen, STOW_ARM, at, "Stow", true) { acts.push(Action::StowArm(who)); }
+                    }
+                    if throw {
+                        let at = row.foot_right(width);
+                        row.w -= 6.;
+                        if self.button(pen, THROW_ARM, at, "Throw", true) { acts.push(Action::ThrowArm); }
+                    }
+                    if self.button(pen, LAY_ARM, row, "Set down", true) {
                         acts.push(Action::LayArm(who));
                         choices.at = None;
                         self.nav.focus = *id;
                     }
-                }
-                if let Some(k) = mount && !p.arm_assigned(who) && (k == 0 || p.wears_satchel()) {
-                    let strap = buttons.foot_right((buttons.w * 0.53).floor());
-                    buttons.w -= 4.;
-                    if self.button(pen, PIN, strap, if slung { "On strap" } else { "Strap on" }, !slung) { acts.push(Action::Strap(who)); }
                 }
             }
             let can_pin = matches!(*id, 1..=6 | 8..=19);
@@ -209,13 +221,16 @@ impl Ui {
                     acts.push(Action::SettingsChanged);
                 }
             }
-            use gem_core::wield::Hand;
             let grip = (HELD..FIND).contains(id).then_some(*weapon).flatten().filter(|a| Some(*a) != grounded || Some(*a) == reachable);
             if let Some(a) = grip {
+                if let Some(note) = [Hand::Right, Hand::Left].into_iter().filter_map(|h| w.equip_refusal(h, a)).next() {
+                    let h = pen.height(note, card.w);
+                    pen.para(card.foot(h + 2.), Al::Left, note, ORANGE, On::Shade);
+                }
                 let b = buttons.foot_right((buttons.w * 0.47).floor());
                 buttons.w -= 4.;
                 let text = if Some(a) == grounded { "Draw L" } else { "Equip L" };
-                if self.button(pen, LEFT_HAND, b, text, p.visible_weapon_in(Hand::Left) != Some(a)) {
+                if self.button(pen, LEFT_HAND, b, text, p.visible_weapon_in(Hand::Left) != Some(a) && w.equip_refusal(Hand::Left, a).is_none()) {
                     acts.push(Action::EquipIn(Hand::Left, a));
                     self.nav.focus = *id;
                     self.nav.pointing = false;
@@ -235,7 +250,7 @@ impl Ui {
                 HELD.. => if *live && grounded.is_some() && grounded == *weapon { "Draw R" } else if *live { "Equip R" }
                     else if grounded.is_some() && grounded == *weapon { "On satchel" } else { "In hand" }, _ => "Apply",
             };
-            if self.button(pen, APPLY, buttons, label, grip.map_or(*live, |a| p.visible_weapon_in(Hand::Right) != Some(a))) {
+            if self.button(pen, APPLY, buttons, label, grip.map_or(*live, |a| p.visible_weapon_in(Hand::Right) != Some(a) && w.equip_refusal(Hand::Right, a).is_none())) {
                 if *id == PRACTICE { acts.push(Action::Practice); }
                 else if *id >= FIND && let Some((w, m)) = p.loot.finds().nth((*id - FIND) as usize) {
                     acts.push(Action::ChooseFind(w, m.seed()));

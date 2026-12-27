@@ -111,6 +111,7 @@ pub struct Press { pub up: bool, pub down: bool, pub left: bool, pub right: bool
     /// Shift with a click moves an item to the other row. A finger can bring one up from the strip.
     pub quick_move: bool, pub belt_drag: Option<usize>,
     pub belt_key: Option<usize>,
+    pub belt_select: Option<usize>,
     /// A digit typed (for the seed, or an address), 10 for backspace, 11 for a point and 12 for a colon.
     pub digit: Option<u8>,
     /// A key pressed while the options screen is listening for one to bind: an opaque code the shell understands.
@@ -123,9 +124,9 @@ pub enum Device { #[default] Keyboard, Pad, Touch }
 
 /// Actions that can be bound to a key, in the order the options list them.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub enum Bind { Up, Down, Left, Right, Sprint, Use, Attack, Kick, Lamp, Bar, Mark, DropKey, Inventory, Slot1, Slot2, Slot3, Slot4, NextWeapon, Power, Heavy, Quick, Offhand, Throw, Jump, Low, Guard }
+pub enum Bind { Up, Down, Left, Right, Sprint, Use, Attack, Kick, Lamp, Bar, Mark, DropKey, Inventory, Slot1, Slot2, Slot3, Slot4, NextWeapon, Power, Heavy, Quick, Offhand, Throw, Jump, Low, Guard, ThrowItem }
 impl Bind {
-    pub const ALL: [Bind; 26] = [Bind::Up, Bind::Down, Bind::Left, Bind::Right, Bind::Sprint, Bind::Use, Bind::Attack, Bind::Kick, Bind::Lamp, Bind::Bar, Bind::Mark, Bind::DropKey, Bind::Inventory, Bind::Slot1, Bind::Slot2, Bind::Slot3, Bind::Slot4, Bind::NextWeapon, Bind::Power, Bind::Heavy, Bind::Quick, Bind::Offhand, Bind::Throw, Bind::Jump, Bind::Low, Bind::Guard];
+    pub const ALL: [Bind; 27] = [Bind::Up, Bind::Down, Bind::Left, Bind::Right, Bind::Sprint, Bind::Use, Bind::Attack, Bind::Kick, Bind::Lamp, Bind::Bar, Bind::Mark, Bind::DropKey, Bind::Inventory, Bind::Slot1, Bind::Slot2, Bind::Slot3, Bind::Slot4, Bind::NextWeapon, Bind::Power, Bind::Heavy, Bind::Quick, Bind::Offhand, Bind::Throw, Bind::Jump, Bind::Low, Bind::Guard, Bind::ThrowItem];
 }
 
 /// Kept between sessions. The interface edits it in place; the shell saves it when `Ui::frame` says it changed.
@@ -138,6 +139,7 @@ pub struct Settings {
     pub keys: [u16; Bind::ALL.len()],
     /// A chosen fitting or device. A confirmed gem can only be spent from the satchel.
     pub quick: u8, pub toggle_heavy: bool, pub assist: bool,
+    pub pad_deadzone: f32, pub left_touch: bool,
     /// Horizontal field of view at 16:9, in degrees, 70 to 110; how fast the view turns, 0.2 to 3, on mouse, stick and finger alike.
     pub fov: f32, pub sensitivity: f32, pub invert_y: bool, /// The view rocks with each step.
     pub bob: bool,
@@ -159,7 +161,7 @@ pub const PREFER: [&str; 3] = ["Both", "Smooth", "Sharp"];
 /// Pictures a second in a window of our own: as the screen shows them, at most so many, or as many as will go.
 pub const RATE: [&str; 6] = ["Screen", "60", "120", "144", "240", "Unlimited"];
 impl Default for Settings {
-    fn default() -> Self { Settings { volume: 0.8, music: 0.6, shake: true, flashes: true, toggle_sprint: false, captions: false, subtitles: true, high_contrast: false, ui_scale: 1, fullscreen: false, touch_controls: false, keys: [0; Bind::ALL.len()], quick: 5, toggle_heavy: false, assist: true, fov: 90., sensitivity: 1., invert_y: false, bob: true, calm: false, marks: true, wounds: Default::default(), quality: 0, sharp: 0, prefer: 0, rate: 0 } }
+    fn default() -> Self { Settings { volume: 0.8, music: 0.6, shake: true, flashes: true, toggle_sprint: false, captions: false, subtitles: true, high_contrast: false, ui_scale: 1, fullscreen: false, touch_controls: false, keys: [0; Bind::ALL.len()], quick: 5, toggle_heavy: false, assist: true, pad_deadzone: 0.22, left_touch: false, fov: 90., sensitivity: 1., invert_y: false, bob: true, calm: false, marks: true, wounds: Default::default(), quality: 0, sharp: 0, prefer: 0, rate: 0 } }
 }
 
 /// What the shell tells the interface each frame.
@@ -194,7 +196,7 @@ pub enum Action {
     /// At a forge, an anvil or lit coals: one of the things `World::bench` lists.
     Work(gem_core::craft::Work),
     Bench(u8), Practice,
-    UseItem(usize), /// Out of that place of the satchel, to where the player looks.
+    ReadyItem(usize), UseItem(usize), /// Out of that place of the satchel, to where the player looks.
     Toss(usize), Swap(usize, usize), Equip(Weapon), EquipIn(gem_core::wield::Hand, Weapon), ReadySupport(gem_core::wield::Hand, gem_core::wield::Support), Guess(Vec<(Item, Item)>),
     /// At the crossroads: face the Crown Warden, or go round again at double the danger. Also offered after winning.
     FaceCrown, ContinueCycle,
@@ -209,5 +211,5 @@ pub enum Action {
     Visit(usize), /// Of the page for playing with friends.
     Party(Party),
     /// From the belt into an open satchel on the floor, or back.
-    Pack(usize, usize, usize, Item), WearPack, ChooseFind(Weapon, u32), Share(gem_core::share::Share), Locker(gem_core::locker::Locker), ToLocker, Strap(Weapon), LayArm(Weapon),
+    Pack(usize, usize, usize, Item), WearPack, ChooseFind(Weapon, u32), Share(gem_core::share::Share), Locker(gem_core::locker::Locker), ToLocker, Strap(Weapon), LayArm(Weapon), StowArm(Weapon), ThrowArm,
 }

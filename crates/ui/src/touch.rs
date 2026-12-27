@@ -28,7 +28,7 @@ pub enum Touch { Stick, Use, Attack, Offhand, Kick, Jump, Low, Lamp, Bar, Run, P
     Mark, /// Puts one key down. Only there while there is one.
     DropKey, /// The power over matter that is to hand: held is held.
     Power, /// A tool of the inspector's: tell the game, as its key would.
-    Tool(Tool), Heavy, Quick, Guard }
+    Tool(Tool), Heavy, Quick, Guard, ThrowArm }
 /// Something a finger can land on, in interface pixels: a rectangle for the stick's zone, the map and the belt; a circle
 /// inscribed in the rectangle for the round buttons. Rectangles already include a margin for the size of a thumb.
 #[derive(Clone, Copy, Debug)]
@@ -56,19 +56,20 @@ impl Ui {
     /// Where the stick's finger landed and where it is now.
     pub fn touch_stick(&mut self, stick: Option<((f32, f32), (f32, f32))>) { self.touch.stick = stick; }
 
-    pub(crate) fn touch_overlay(&mut self, ctx: &Ctx, w: &World, pen: &mut Pen) {
+    pub(crate) fn touch_overlay(&mut self, ctx: &Ctx, w: &World, pen: &mut Pen, left: bool) {
         let (cw, ch) = (ctx.w, ctx.h);
         let sheet = pen.sheet;
         self.touch.regions.clear();
         // Everything stands on the strip, not on the edge of the glass.
         let floor = ch - crate::strip(cw);
         let half = (cw / 2.).round();
-        let zone = r(0., (floor * 0.34).round(), half - 1., (floor * 0.66).round());
-        self.touch.regions.push(TouchRegion { what: Touch::Look, x: half, y: 0., w: cw - half, h: floor, round: false });
+        let side = |x: f32| if left { cw - x } else { x };
+        let zone = r(if left { cw - half + 1. } else { 0. }, (floor * 0.34).round(), half - 1., (floor * 0.66).round());
+        self.touch.regions.push(TouchRegion { what: Touch::Look, x: if left { 0. } else { half }, y: 0., w: cw - half, h: floor, round: false });
         self.touch.regions.push(TouchRegion { what: Touch::Stick, x: zone.x, y: zone.y, w: zone.w, h: zone.h, round: false });
         let (base, thumb) = match self.touch.stick {
             Some((a, b)) => { let (dx, dy) = (b.0 - a.0, b.1 - a.1); let k = (STICK_REACH / dx.hypot(dy).max(0.01)).min(1.); (a, (a.0 + dx * k, a.1 + dy * k)) }
-            None => ((54., floor - 48.), (54., floor - 48.)),
+            None => ((side(54.), floor - 48.), (side(54.), floor - 48.)),
         };
         let lit = self.touch.stick.is_some();
         pen.cut(sheet.disc_big, base.0 - 38., base.1 - 38., [11, 9, 13, 96]);
@@ -76,7 +77,8 @@ impl Ui {
         pen.cut(sheet.disc, thumb.0 - 19., thumb.1 - 19., fade(if lit { GOLD } else { TEXT }, if lit { 0.7 } else { 0.34 }));
 
         // Attack under the thumb; the rest in an arc around it, in the order they are needed.
-        let at = |dx: f32, dy: f32| (cw - dx, floor - dy);
+        let at = |dx: f32, dy: f32| (side(cw - dx), floor - dy);
+        let weapon = w.player.visible_weapon_in(w.player.weapon_hand());
         let guard = if w.player.weapon.uses_shafts() || w.player.weapon.info().balls > 0 { Touch::Heavy } else { Touch::Guard };
         let can_use = w.prompt.as_ref().is_some_and(|p| p.ok);
         for (what, (x, y), icon, live) in [
@@ -87,6 +89,7 @@ impl Ui {
             (Touch::Next, if floor < 270. { at(158., 22.) } else { at(114., 134.) }, Icon::Turn, w.player.weapons.len() > 1), (Touch::Quick, at(158., 112.), Icon::Turn, true),
             (Touch::Power, at(158., 66.), crate::strip::power_icon(w), self.power.ready(w)),
             (Touch::Jump, at(202., 44.), Icon::Boot, true), (Touch::Low, at(202., 88.), Icon::Boot, true),
+            (Touch::ThrowArm, at(202., 134.), Icon::Hand, gem_core::wield::Hand::ALL.into_iter().any(|h| w.player.visible_weapon_in(h).is_some())),
         ] {
             let down = self.touch.held.contains(&what) || what == Touch::Low && w.player.motion.low;
             pen.cut(sheet.disc, x - 19., y - 19., if down { fade(GOLD, 0.55) } else { [11, 9, 13, 120] });
@@ -94,7 +97,11 @@ impl Ui {
             let busy = match what { Touch::Attack => hud::recovering(w, false), Touch::Kick => hud::recovering(w, true), _ => 0. };
             let face = r(x - 19., y - 19., 38., 38.);
             let c = fade(WHITE, if live && busy <= 0. { 0.95 } else { 0.4 });
-            if matches!(what, Touch::Guard | Touch::Heavy | Touch::Quick | Touch::Jump | Touch::Low) { pen.line(face, Al::Mid, match what { Touch::Heavy => "Heavy", Touch::Guard => "Guard", Touch::Jump => "Jump", Touch::Low => "Low", _ => "Quick" }, c, On::Strip); } else if what == Touch::Attack { pen.whole(self.art.held(&w.player.gear, w.player.weapon), face.inset(5.), crate::armory::tint(w.player.loot.get(w.player.weapon), c)); } else { pen.icon_mid(icon, face, c); }
+            if matches!(what, Touch::Guard | Touch::Heavy | Touch::Quick | Touch::Jump | Touch::Low | Touch::ThrowArm) { pen.line(face, Al::Mid, match what { Touch::Heavy => "Heavy", Touch::Guard => "Guard", Touch::Jump => "Jump", Touch::Low => "Low", Touch::ThrowArm => "Throw", _ => "Quick" }, c, On::Strip); } else if what == Touch::Attack {
+                if self.ready.is_some() { pen.line(face, Al::Mid, "Use item", c, On::Strip); }
+                else if let Some(weapon) = weapon { pen.whole(self.art.held(&w.player.gear, weapon), face.inset(5.), crate::armory::tint(w.player.loot.get(weapon), c)); }
+                else { pen.line(face, Al::Mid, "Attack", c, On::Strip); }
+            } else { pen.icon_mid(icon, face, c); }
             if what == Touch::Power {
                 let k = crate::power::pays(w);
                 pen.line(r(x - 19., y - 14., 38., 8.), Al::Mid, w.player.craft.power.name(), if live { PALE } else { DIM }, On::Strip);

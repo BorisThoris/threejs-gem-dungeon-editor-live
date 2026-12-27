@@ -220,10 +220,10 @@ fn a_seed_can_be_typed_and_mended() {
     assert!(ui.choose.pad && ui.choose.seed.is_empty());
 }
 #[test]
-fn using_and_moving_from_the_satchel() {
+fn equipping_and_moving_from_the_satchel() {
     use stage::*;
     let (_, acts) = drive("pause", vec![down(), ok(), right(), ok(), ok()]);
-    assert_eq!(acts, vec![Action::UseItem(1), Action::Pause(false)]);
+    assert_eq!(acts, vec![Action::ReadyItem(1), Action::Pause(false)]);
     let (_, acts) = drive("pause", vec![down(), ok(), right(), ok(), right(), right(), ok()]);
     assert_eq!(acts, vec![Action::Toss(1), Action::Pause(false)]);
     let (_, acts) = drive("pause", vec![down(), ok(), ok(), right(), ok(), right(), right(), ok()]);
@@ -418,17 +418,22 @@ fn the_map_only_changes_when_it_should() {
 #[test]
 fn fingers_find_their_buttons_and_only_in_play() {
     let (atlas, _) = stage::atlas();
-    for (w, h) in SIZES {
+    for (w, h) in SIZES { for left in [false, true] {
         let mut ui = Ui::new(&atlas);
         let mut out = UiFrame::default();
-        stage::play(&mut ui, &mut scene("hud_touch"), w, h, &mut out, |_, _| {});
+        let mut sc = scene("hud_touch");
+        sc.settings.left_touch = left;
+        stage::play(&mut ui, &mut sc, w, h, &mut out, |_, _| {});
         let all = ui.touch_regions().to_vec();
         for t in &all {
             assert!(t.x >= -4. && t.y >= 0. && t.x + t.w <= w + 4. && t.y + t.h <= h + 4., "{t:?} at {w}x{h}");
             if !matches!(t.what, Touch::Stick | Touch::Look) { assert_eq!(ui.touch_at(t.x + t.w / 2., t.y + t.h / 2.), Some(t.what), "{w}x{h}"); }
         }
-        // A stick, the view, thirteen actions, the map with three beside it, four belt slots and the key drop.
-        assert_eq!(all.len(), 24);
+        // A stick, the view, fourteen actions, the map with three beside it, four belt slots and the key drop.
+        assert_eq!(all.len(), 25);
+        assert!(all.iter().any(|t| t.what == Touch::ThrowArm));
+        let stick = all.iter().find(|t| t.what == Touch::Stick).unwrap();
+        assert_eq!(stick.x > w / 2., left);
         assert!(all.iter().any(|t| matches!(t.what, Touch::Guard | Touch::Heavy)));
         assert!(all.iter().any(|t| t.what == Touch::Quick));
         // No two that are pressed lie over each other, and all of them are on the glass.
@@ -445,7 +450,7 @@ fn fingers_find_their_buttons_and_only_in_play() {
         }
         stage::play(&mut ui, &mut scene("pause"), w, h, &mut out, |_, _| {});
         assert!(ui.touch_regions().is_empty());
-    }
+    } }
 }
 #[test]
 fn a_frame_is_cheap() {
@@ -1139,7 +1144,7 @@ fn looking_into_a_satchel(back: Option<Weapon>) -> World {
 fn the_satchel_rack_draws_a_grounded_weapon_to_the_chosen_hand() {
     use gem_core::wield::Hand;
     let (atlas, _) = stage::atlas();
-    let arm = Weapon::Greatsword;
+    let arm = Weapon::Bow;
     for (device, w, h) in [(Device::Keyboard, 640., 360.), (Device::Touch, 854., 360.)] {
         for (hand, id) in [(Hand::Right, 106), (Hand::Left, 90), (Hand::Right, 30)] {
             let mut sc = scene("satchel");

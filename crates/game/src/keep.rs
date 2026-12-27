@@ -13,7 +13,7 @@ pub fn at_once(e: Ev) -> bool {
     use Ev::*;
     matches!(e,
         // What it cost.
-        Hurt | Die | Pull | ThiefTakes | ThiefAway | Nick | Plated | Crack | Disarm
+        Hurt | Die | Pull | ThiefTakes | ThiefAway | Nick | Plated | Crack | Disarm | Thrown | WeaponLay
         // What was found, spent, drunk and read.
         | Gem | Vein | Key | Chest | ItemGet | ItemReady | Drink | Read | Rattle | WardSet | SnareSet | BombLit | Buy | Heal | RelicGet | WeaponGet | Charges | Mend | Rearm | Whet | ThiefCaught
         // What a room gave away, or did.

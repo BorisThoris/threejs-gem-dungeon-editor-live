@@ -893,6 +893,11 @@ impl World {
 
     fn actions(&mut self, input: &Input) {
         let (x, y, time) = (self.player.x, self.player.y, self.time);
+        if input.throw_arm {
+            let e = self.throw_held_arm();
+            if !e.is_empty() { self.say(e); self.emit(Ev::Deny, x, y, 0.); }
+            return;
+        }
         let (slow, sore) = (self.player.wounds.slowness(), self.player.wounds.soreness());
         // Swing and kick. The blow lands at the end of the windup.
         let free = !matches!(self.player.act, Act::Attack | Act::Kick | Act::Hurt);
@@ -951,12 +956,24 @@ impl World {
             } else if due { self.sim.struck = true; self.kicks(); }
         }
 
-        if free && (input.next || input.prev) && self.player.weapons.len() > 1 {
-            let (ws, n) = (&self.player.weapons, self.player.weapons.len());
-            let at = ws.iter().position(|w| *w == self.player.weapon).unwrap_or(0);
+        if free && (input.next || input.prev) && !self.player.weapons.is_empty() {
+            let p = &self.player;
+            let hand = p.weapon_hand();
+            let held = p.visible_weapon_in(hand);
+            let (ws, n) = (&p.weapons, p.weapons.len());
             let dir = if input.next { 1 } else { n - 1 };
+            let at = held.and_then(|w| ws.iter().position(|&a| a == w)).unwrap_or(if input.next { n - 1 } else { 0 });
             let grounded = self.arm_on_floor();
-            if let Some(to) = (1..n).map(|d| ws[(at + d * dir) % n]).find(|w| Some(*w) != grounded) { self.equip(to); }
+            if let Some(to) = (1..=n).map(|d| ws[(at + d * dir) % n]).find(|&w| Some(w) != held && Some(w) != grounded) {
+                let other = hand.other();
+                if self.player.visible_weapon_in(other) == Some(to) && self.can_move_weapon() {
+                    self.select_weapon_hand(other);
+                } else {
+                    let into = if self.equip_refusal(hand, to).is_none() { hand } else { other };
+                    let said = self.equip_in(into, to);
+                    if said.is_empty() { self.select_weapon_hand(into); } else { self.say(said); }
+                }
+            }
         }
         if input.slot > 0 { let place = input.slot as usize - 1; let e = if input.toss { self.throw_item(place, input.toss_force) } else { self.use_item(place) }; if !e.is_empty() { self.say(e); self.emit(Ev::Deny, x, y, 0.); } }
         if input.bag { let e = self.satchel_moves(); if !e.is_empty() { self.say(e); self.emit(Ev::Deny, self.player.x, self.player.y, 0.); } }
@@ -1494,6 +1511,9 @@ impl World {
             Stand => {
                 let (name, price) = self.goods(t)?;
                 let deal = self.can_trade_key(price);
+                if let Some(why) = self.weapon_on(t).and_then(|weapon| self.pickup_hand(weapon).err()) {
+                    return Some((why, false));
+                }
                 let line = if deal { format!("Your iron key, and we are square: {name}") } else { format!("{price} gem{}{}: {name}", if price > 1 { "s" } else { "" }, after(price)) };
                 (line, deal || p.gems >= price)
             }
@@ -1715,8 +1735,13 @@ impl World {
         let t = self.floor.things[i].clone();
         let Some((_, price)) = self.goods(&t) else { return };
         if matches!(t.goods, Goods::Bomb) && self.satchel_full() { return; }
+        let bought = if let Some(w) = self.weapon_on(&t) {
+            let m = self.stock_make(w);
+            if let Err(why) = self.receive_arm(w, m) { return self.say(why); }
+            Some((w, m))
+        } else { None };
         if self.can_trade_key(price) { self.player.keys -= 1; self.sim.books_used = true; self.emit(Ev::Buy, t.x, t.y, 0.); } else { self.spend(price); }
-        let (relic, weapon) = (self.relic_on(&t), self.weapon_on(&t));
+        let relic = self.relic_on(&t);
         self.floor.things[i].on = t.goods != Goods::Oil;
         match t.goods {
             Goods::Relic(_) => if let Some(r) = relic {
@@ -1728,7 +1753,7 @@ impl World {
             },
             Goods::Bomb => { self.give(Item::Bomb); self.say("\u{201c}Three seconds. Do not stand and count.\u{201d}"); }
             Goods::Oil => { self.player.gear.cracked = false; self.lamp_takes(gem_matter::Stuff::Oil, OIL_MEASURE); self.add_charges(CHARGES_BOX); }
-            Goods::Weapon => if let Some(w) = weapon { let m = self.stock_make(w); self.player.loot.put(w, m); self.player.weapons.push(w); self.player.arms.clear_grip(); self.player.weapon = w; self.emit(Ev::WeaponGet, t.x, t.y, w as usize as f32); self.say(format!("{}. {}", m.name(w), w.info().blurb)); },
+            Goods::Weapon => if let Some((w, m)) = bought { self.emit(Ev::WeaponGet, t.x, t.y, w as usize as f32); self.say(format!("{}. {}", m.name(w), w.info().blurb)); },
             Goods::None => {}
         }
     }
@@ -1848,7 +1873,11 @@ impl World {
     // ------------------------------------------------------------ satchel
     pub fn swap(&mut self, a: usize, b: usize) { self.player.trade(a, b); }
     pub fn equip(&mut self, w: Weapon) -> String {
-        self.equip_from(crate::wield::Hand::Right, w, None)
+        let hand = crate::wield::Hand::Right;
+        if self.player.weapons.contains(&w) && self.arm_on_floor() != Some(w) { self.make_weapon_room(hand, w); }
+        let said = self.equip_from(hand, w, None);
+        if said.is_empty() { self.select_weapon_hand(hand); }
+        said
     }
     /// It is in hand now, blow or no blow: what was there may have been laid down or broken in the middle of one.
     pub(crate) fn draws(&mut self, w: Weapon) {

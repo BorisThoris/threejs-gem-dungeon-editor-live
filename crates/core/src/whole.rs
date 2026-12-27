@@ -265,7 +265,7 @@ impl World {
         yes((0..=FLOORS + 1).contains(&self.depth) && self.ways.sane() && self.depth == f.depth && s.rng.is_some() && self.cycle <= 9999)?;
         yes(s.links.fits(crate::places::PlaceId::of(self.depth, self.cycle), f))?;
         yes(on(p.x, p.y) && on(p.px, p.py) && f.tile(p.x, p.y).open() && room(p.room) && p.vx.abs().larger(p.vy.abs()) < HIGH)?;
-        yes((1..100).contains(&p.lives) && (1..100).contains(&p.max_lives) && p.slots <= 16 && p.items.len() <= p.slots && p.weapons.contains(&p.weapon) && self.audit_piece().is_ok() && (0..=CHARGES_MAX).contains(&p.charges))?;
+        yes((1..100).contains(&p.lives) && (1..100).contains(&p.max_lives) && p.slots <= 16 && p.items.len() <= p.slots && p.weapon_selection_sane() && self.audit_piece().is_ok() && (0..=CHARGES_MAX).contains(&p.charges))?;
         yes(p.motion.sane(things, on))?;
         yes(p.using.is_none_or(|u| u.sane() && (u.spent() || p.at(u.slot as usize) == Some(u.item))))?;
         yes({ let mut q = Player { items: p.items.clone(), gaps: p.gaps, slots: p.slots, ..Default::default() }; q.tidy_gaps(); q.gaps == p.gaps && q.places() <= q.slots })?;

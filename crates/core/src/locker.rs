@@ -269,7 +269,7 @@ impl World {
         match action {
             Locker::Supply(slot,i) if self.player.at(slot) == Some(i) => Some(Parcel::Supply(self.player.take_from(slot)?)),
             Locker::Find(w, mark) => self.player.loot.unpack_find(w, mark).map(|m| Parcel::Find(w,m)),
-            Locker::Arm(Weapon::Found) if self.spare_arm(Weapon::Found).is_some() => {
+            Locker::Arm(Weapon::Found) => {
                 let (p, wear) = self.unhands()?;
                 Some(Parcel::Loose(Box::new(p), wear))
             }
@@ -291,8 +291,11 @@ impl World {
         match parcel {
             Parcel::Supply(i) if p.items.len() < p.slots => p.put_in(i),
             Parcel::Find(w,m) if m.sane(w) => return p.loot.add((w,m)),
-            Parcel::Arm(w, wear, fitting) => return self.unpack_arm(w, wear, fitting),
-            Parcel::Loose(piece, wear) if p.gear.piece.is_none() => self.into_hand(*piece,wear,None),
+            Parcel::Arm(w, wear, fitting) => return self.claim_arm(w, wear, fitting, crate::wield::DrawFrom::Carried).is_ok(),
+            Parcel::Loose(piece, wear) if p.gear.piece.is_none() => {
+                let Ok(hand) = self.pickup_hand(Weapon::Found) else { return false };
+                self.into_hand(hand, *piece, wear, None);
+            }
             Parcel::Plates(lining,b) if p.gear.plates.is_none() => { p.arms.lining = lining; p.gear.plates = Some(b); }
             Parcel::Shield(Some(b)) if p.gear.shield.is_none() => p.gear.shield = Some(b),
             _ => return false,

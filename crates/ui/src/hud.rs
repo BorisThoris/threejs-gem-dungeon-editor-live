@@ -132,14 +132,14 @@ impl Hud {
 /// A button on the pad, by its name on the glyph.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum PadButton { A, B, X, Y, Lb, Rb, Lt, Rt, Up, Right, Down, Left, Start, Back, LeftStick, RightClick, LeftClick, /// The right stick pressed, and kept down.
-    RightHold, YHold, BackHold, LeftClickLt, LeftClickA, LeftClickB, LeftClickRb }
+    RightHold, YHold, BackHold, LeftClickLt, LeftClickA, LeftClickB, LeftClickRb, LeftClickX }
 /// The pad layout every prompt assumes; the shell reads its pad through this too, so the two cannot disagree.
 /// Not binds: Start pauses, and L3 plus Y opens the map. In menus A accepts and B goes back.
 pub fn pad_button(b: Bind) -> PadButton {
     use PadButton::*;
     match b {
         Bind::Up | Bind::Down | Bind::Left | Bind::Right => LeftStick, Bind::Use => X, Bind::Attack => Rt, Bind::Offhand => Lt, Bind::Kick => RightClick, Bind::Lamp => LeftClickA, Bind::Bar => LeftClickB, Bind::Mark => RightHold, Bind::Power => LeftClickRb, Bind::Guard => Rb,
-        Bind::Sprint => Lb, Bind::DropKey => LeftClick, Bind::Inventory => Back, Bind::Slot1 => Up, Bind::Slot2 => Right, Bind::Slot3 => Down, Bind::Slot4 => Left, Bind::NextWeapon => Y, Bind::Heavy => YHold, Bind::Quick | Bind::Throw => BackHold, Bind::Jump => A, Bind::Low => B,
+        Bind::Sprint => Lb, Bind::DropKey => LeftClick, Bind::Inventory => Back, Bind::Slot1 => Up, Bind::Slot2 => Right, Bind::Slot3 => Down, Bind::Slot4 => Left, Bind::NextWeapon => Y, Bind::Heavy => YHold, Bind::Quick | Bind::ThrowItem => BackHold, Bind::Throw => LeftClickX, Bind::Jump => A, Bind::Low => B,
     }
 }
 
@@ -156,7 +156,7 @@ fn mouse(name: &str) -> Option<Icon> { match name { "Left mouse" => Some(Icon::M
 
 /// The button for an action on whatever the player is holding. Returns its width; `draw` false only measures.
 pub fn bind_glyph(pen: &mut Pen, ctx: &Ctx, s: &Settings, b: Bind, x: f32, y: f32, draw: bool) -> f32 {
-    if b == Bind::Throw && ctx.device != Device::Keyboard { return 0.; }
+    if b == Bind::ThrowItem && ctx.device != Device::Keyboard { return 0.; }
     match ctx.device {
         Device::Touch => 0.,
         Device::Pad => { let p = pad_button(b); if draw { pad_glyph(pen, x, y + 1., p) } else { pad_width(p) } }
@@ -283,7 +283,7 @@ impl Ui {
             let hint = if self.practice { format!("Practice. Pause to return.  {}", w.arms_hint()) } else if p.arms.beat == 0 && w.outfitter() { if w.depth == 0 { "See Marek for an outfit".to_owned() } else { "Hold for outfits".to_owned() } } else { w.arms_hint() };
             // The compass and notices own the middle. Below the compass a long name wraps beside the notice.
             let side = if tall { 98. } else { ((ctx.w - 320.) * 0.5).max(corner(ctx).w + if touch { 40. } else { 12. }) - 15. };
-            let made = p.loot.get(p.weapon);
+            let made = p.visible_weapon_in(p.weapon_hand()).and_then(|weapon| p.loot.get(weapon));
             if let Some(m) = made {
                 let name = m.name(p.weapon);
                 let wide = (ctx.w * 0.5 - 82.).floor();
@@ -297,7 +297,7 @@ impl Ui {
             let width = if made.is_some() { side } else { (ctx.w * 0.42).floor() };
             let h = pen.height(&hint, width);
             if h > 0. && y + h < (ctx.h * 0.33).min(111.) {
-                let key = if w.outfitter() && made.is_none() { bind_glyph(pen, ctx, s, Bind::Inventory, x, y - 2., true) } else { 0. };
+                let key = if w.outfitter() && w.depth == 0 && made.is_none() { bind_glyph(pen, ctx, s, Bind::Use, x, y - 2., true) } else { 0. };
                 let gap = if key > 0. { key + 5. } else { 0. };
                 pen.para(r(x + gap, y, width, h), Al::Left, &hint, PALE, On::Strip);
                 y += h + 3.;
@@ -339,13 +339,24 @@ impl Ui {
         // ---------------------------------------- top middle: which way, then whatever is trying to kill you by the clock
         self.share_hint(ctx, w, s, pen);
         if self.throw_force > 0 && let Some(slot) = self.raised {
-            let item = w.player.at(w.throw_slot(slot));
+            let item = w.player.at(self.ready.map_or(slot, |(selected, _)| selected));
             let words = item.map_or_else(|| "Belt empty".into(), |i| format!("Throw {}", w.short_name(i)));
             let width = (pen.width(&words) + 26.).max(98.);
             let at = r((ctx.w - width) / 2., ctx.h * 0.60, width, if item.is_some() { 26. } else { 18. });
             pen.nine(Nine::Tag, at, WHITE);
             pen.line(r(at.x, at.y, at.w, 15.), Al::Mid, &words, GOLD, On::Shade);
             if item.is_some() { bar(pen, r(at.x + 8., at.bottom() - 9., at.w - 16., 5.), self.throw_force as f32 / 3., ORANGE); }
+        }
+        if let Some((_, item)) = self.ready.filter(|_| self.throw_force == 0 && w.player.using.is_none()) {
+            let name = w.short_name(item);
+            let glyph = bind_glyph(pen, ctx, s, Bind::Attack, 0., 0., false);
+            let width = (pen.width(&name) + pen.width("Use") + glyph + 42.).min(ctx.w - 24.);
+            let y = if touch { ctx.h * 0.43 } else { ctx.h - crate::strip(ctx.w) - 30. };
+            let at = r(((ctx.w - width) / 2.).round(), y.round(), width, 18.);
+            pen.nine(Nine::Tag, at, WHITE);
+            pen.line(r(at.x + 7., at.y, at.w - glyph - 42., at.h), Al::Left, &name, GOLD, On::Shade);
+            bind_glyph(pen, ctx, s, Bind::Attack, at.right() - glyph - 29., at.y + 2., true);
+            pen.line(r(at.right() - 24., at.y, 23., at.h), Al::Left, "Use", TEXT, On::Shade);
         }
         if let Some(work) = w.player.using {
             let item = w.short_name(work.item);
@@ -417,7 +428,7 @@ impl Ui {
 
         self.status(ctx, w, s, pen, touch);
         if s.subtitles && let Some(l) = &ctx.speech { subtitle(ctx, pen, l, touch); }
-        if touch { self.touch_overlay(ctx, w, pen); }
+        if touch { self.touch_overlay(ctx, w, pen, s.left_touch); }
         pen.layer();
         if let Some(q) = &w.prompt {
             // Where there is a choice, Use asks.

@@ -15,24 +15,24 @@ const ROW: f32 = 17.;
 impl Bind {
     /// What the options call it.
     pub fn name(self) -> &'static str {
-        ["Walk up", "Walk down", "Walk left", "Walk right", "Run", "Use", "Use right hand", "Kick", "Raise or lower the lantern", "Bar a door", "Mark this room", "Drop a key, or your plates", "Satchel", "Belt, first", "Belt, second", "Belt, third", "Belt, fourth", "Next weapon", "Work ether: tap to use, hold to change", "Heavy move", "Quick action", "Use left hand", "Throw: hold for force", "Jump or grab rope", "Crouch or slide", "Guard: tap to parry, hold for a special"][self as usize]
+        ["Walk forward", "Walk back", "Walk left", "Walk right", "Run", "Interact", "Attack or use held item", "Kick", "Raise or lower the lantern", "Bar a door", "Mark this room", "Drop a key, or your plates", "Open inventory", "Belt, first", "Belt, second", "Belt, third", "Belt, fourth", "Next weapon", "Work ether: tap to use, hold to change", "Heavy move", "Quick action", "Use left hand", "Throw held weapon", "Jump or grab rope", "Crouch or slide", "Guard: tap to parry, hold for a special", "Throw belt item: hold for force"][self as usize]
     }
 }
 
 #[derive(Clone, Copy, PartialEq)]
 enum Row { Head(&'static str), Slide(Id), Switch(Id), Scale, Wounds, Quality, Key(usize), Reset, Sharp, Prefer, Rate }
-const ROWS: [Row; 56] = [
+const ROWS: [Row; 59] = [
     Row::Head("Sound"), Row::Slide(0), Row::Slide(1), Row::Switch(18), Row::Switch(2),
     Row::Head("Sight"), Row::Switch(14), Row::Slide(10), Row::Switch(11), Row::Switch(15), Row::Switch(3), Row::Switch(4), Row::Switch(5), Row::Scale, Row::Switch(7),
     Row::Sharp, Row::Quality, Row::Prefer, Row::Rate,
-    Row::Head("Hands"), Row::Slide(12), Row::Switch(13), Row::Switch(8), Row::Switch(9),
+    Row::Head("Hands"), Row::Slide(12), Row::Switch(13), Row::Switch(8), Row::Switch(9), Row::Switch(24), Row::Slide(25),
     Row::Head("Harm"), Row::Wounds,
-    Row::Head("Keys"), Row::Key(0), Row::Key(1), Row::Key(2), Row::Key(3), Row::Key(4), Row::Key(5), Row::Key(6), Row::Key(Bind::Guard as usize), Row::Key(7), Row::Key(8), Row::Key(9), Row::Key(10), Row::Key(11), Row::Key(12), Row::Key(13), Row::Key(14), Row::Key(15), Row::Key(16), Row::Key(17), Row::Key(18), Row::Key(19), Row::Key(20), Row::Key(21), Row::Key(22), Row::Key(23), Row::Key(24),
+    Row::Head("Keys"), Row::Key(0), Row::Key(1), Row::Key(2), Row::Key(3), Row::Key(4), Row::Key(5), Row::Key(6), Row::Key(Bind::Guard as usize), Row::Key(7), Row::Key(8), Row::Key(9), Row::Key(10), Row::Key(11), Row::Key(12), Row::Key(13), Row::Key(14), Row::Key(15), Row::Key(16), Row::Key(17), Row::Key(18), Row::Key(19), Row::Key(20), Row::Key(21), Row::Key(22), Row::Key(23), Row::Key(24), Row::Key(Bind::ThrowItem as usize),
     Row::Switch(22), Row::Switch(23),
     Row::Reset,
 ];
 /// Name, and what it does, by id.
-const WORDS: [(&str, &str); 24] = [
+const WORDS: [(&str, &str); 26] = [
     ("Volume", "Everything you hear."),
     ("Music", "What plays under the dark."),
     ("Captions", "Writes out the sounds that matter, and where they came from."),
@@ -57,6 +57,8 @@ const WORDS: [(&str, &str); 24] = [
     ("Frame rate", "Screen is even and never torn. A number is a limit. Unlimited may tear and runs hot."),
     ("Bow draw is a switch", "Use Heavy once to draw, again to loose. Off means hold."),
     ("Help with aim", "Off keeps pad and touch on the point you chose, even near a foe."),
+    ("Left-handed touch", "Put combat on the left and movement on the right."),
+    ("Stick dead zone", "Raise it to stop drift or lower it for smaller stick movements."),
 ];
 
 /// Where a key ends, from the right: they stand in a column, but clear of the button beside them.
@@ -99,7 +101,7 @@ impl Ui {
                     let hit = begin(self, pen, id, WORDS[id as usize].0, true);
                     let track = r(right.x, right.y + 5., right.w - 30., 7.);
                     // The value, its ends, and how many notches lie between.
-                    let (v, lo, hi, most) = match id { 0 => (&mut s.volume, 0., 1., 20), 1 => (&mut s.music, 0., 1., 20), 10 => (&mut s.fov, 70., 110., 8), _ => (&mut s.sensitivity, 0.2, 3., 28) };
+                    let (v, lo, hi, most) = match id { 0 => (&mut s.volume, 0., 1., 20), 1 => (&mut s.music, 0., 1., 20), 10 => (&mut s.fov, 70., 110., 8), 25 => (&mut s.pad_deadzone, 0., 0.50, 25), _ => (&mut s.sensitivity, 0.2, 3., 28) };
                     let was = ((*v - lo) / (hi - lo) * most as f32).round() as i32;
                     let mut n = was + hit.by;
                     if hit.held && let Some(p) = ctx.press.pointer && self.nav.from.0 >= track.x - 8. { n = ((p.0 - track.x) / track.w * most as f32).round() as i32; }
@@ -114,11 +116,11 @@ impl Ui {
                     let kx = (track.x + 1. + (track.w - 2.) * k).round();
                     pen.rect(r(kx - 2., track.y - 2., 5., 11.), INK);
                     pen.rect(r(kx - 1., track.y - 1., 3., 9.), if hit.on { PALE } else { TEXT });
-                    pen.line(r(right.right() - 26., right.y, 26., right.h), Al::Right, &match id { 10 => format!("{v:.0}"), 12 => format!("{v:.1}×"), _ => format!("{}%", n * 5) }, TEXT, On::Shade);
+                    pen.line(r(right.right() - 26., right.y, 26., right.h), Al::Right, &match id { 10 => format!("{v:.0}"), 12 => format!("{v:.1}×"), 25 => format!("{:.0}%", v * 100.), _ => format!("{}%", n * 5) }, TEXT, On::Shade);
                 }
                 Row::Switch(id) => {
                     let hit = begin(self, pen, id, WORDS[id as usize].0, true);
-                    let v = match id { 2 => &mut s.captions, 18 => &mut s.subtitles, 3 => &mut s.shake, 4 => &mut s.flashes, 5 => &mut s.high_contrast, 7 => &mut s.fullscreen, 8 => &mut s.toggle_sprint, 11 => &mut s.bob, 14 => &mut s.calm, 15 => &mut s.marks, 13 => &mut s.invert_y, 22 => &mut s.toggle_heavy, 23 => &mut s.assist, _ => &mut s.touch_controls };
+                    let v = match id { 2 => &mut s.captions, 18 => &mut s.subtitles, 3 => &mut s.shake, 4 => &mut s.flashes, 5 => &mut s.high_contrast, 7 => &mut s.fullscreen, 8 => &mut s.toggle_sprint, 11 => &mut s.bob, 14 => &mut s.calm, 15 => &mut s.marks, 13 => &mut s.invert_y, 22 => &mut s.toggle_heavy, 23 => &mut s.assist, 24 => &mut s.left_touch, _ => &mut s.touch_controls };
                     if hit.go || (hit.by > 0 && !*v) || (hit.by < 0 && *v) { *v = !*v; self.nav.sounds.push(1); }
                     let v = *v;
                     if hit.on { about.push_str(WORDS[id as usize].1); }
@@ -176,7 +178,7 @@ impl Ui {
                     if !shown { continue; }
                     let p = pad_button(b);
                     let px = right.right() - pad_width(p);
-                    if b != Bind::Throw { pad_glyph(pen, px, right.y + 3., p); }
+                    if b != Bind::ThrowItem { pad_glyph(pen, px, right.y + 3., p); }
                     if waiting { if ctx.time % 0.8 < 0.55 { pen.line(r(right.x, right.y, right.w - beside(p), right.h), Al::Right, "press a key", ORANGE, On::Shade); } continue; }
                     let name = (ctx.key_name)(s.keys[i]);
                     let name = if name.is_empty() { "none" } else { &name };

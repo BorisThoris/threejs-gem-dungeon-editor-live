@@ -85,9 +85,9 @@ impl Evidence {
         self.actions.push(match a {
             Start { .. } => "Start", Resume => "Resume", Pause(true) => "Pause", Pause(false) => "Unpause",
             Quit => "Quit", Exit => "Exit", Work(_) => "Work", Bench(_) => "Bench", Practice => "Practice",
-            UseItem(_) => "UseItem", Toss(_) => "Toss", Swap(..) => "Swap", Pack(..) => "Pack", WearPack => "WearPack", Equip(_) => "Equip", Guess(_) => "Guess",
+            ReadyItem(_) => "ReadyItem", UseItem(_) => "UseItem", Toss(_) => "Toss", Swap(..) => "Swap", Pack(..) => "Pack", WearPack => "WearPack", Equip(_) => "Equip", Guess(_) => "Guess",
             EquipIn(..) => "EquipIn", ReadySupport(..) => "ReadySupport", ChooseFind(..) => "ChooseFind",
-            Share(_) => "Share", Locker(_) => "Locker", ToLocker => "ToLocker", Strap(_) => "Strap", LayArm(_) => "LayArm",
+            Share(_) => "Share", Locker(_) => "Locker", ToLocker => "ToLocker", Strap(_) => "Strap", LayArm(_) => "LayArm", StowArm(_) => "StowArm", ThrowArm => "ThrowArm",
             FaceCrown => "FaceCrown", ContinueCycle => "ContinueCycle", ClimbOut => "ClimbOut",
             ClearRecords => "ClearRecords", SettingsChanged => "SettingsChanged", Told(_) => "Told",
             Sound(_) => "Sound", Which { .. } => "Which", Today => "Today", Visit(_) => "Visit", Party(_) => "Party",
