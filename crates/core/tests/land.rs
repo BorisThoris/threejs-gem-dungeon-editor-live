@@ -871,6 +871,57 @@ fn the_crates_pay_for_the_road_even_after_the_gap_is_open() {
         let wood = w.player.craft.store.of(Stuff::Wood);
         println!("seed 7, gap {open}, {wood} grains credited at {:.2} s", w.time);
         assert!(wood >= tuning::road::WOOD, "seed 7, gap {open}, crate at {at:?} gave {wood} wood");
+        by_the_lamp(&mut w, 0);
+        w.step(&Input { aim: Some(w.player.face), use_: true, ..Default::default() });
+        assert!(w.home.road);
+        let saved = World::resume(&w.save_exact()).unwrap();
+        assert!(saved.home.road);
+        assert_eq!(saved.player.craft.store.of(Stuff::Wood), wood - tuning::road::WOOD);
+        let mut trip = saved;
+        let way = if open == 0 { 1 } else { 2 };
+        let down = stair(&trip, way);
+        take(&mut trip, down);
+        assert!(trip.home.road && trip.depth == gem_core::ways::DEEP[way as usize]);
+        let up = stair(&trip, gem_core::ways::UP + way);
+        take(&mut trip, up);
+        assert!(trip.is_above() && trip.home.road);
+        w.audit().unwrap();
+    }
+}
+
+fn by_the_lamp(w: &mut World, post: usize) {
+    let t = w.floor.things.iter().filter(|t| t.kind == ThingKind::Lamppost).nth(post).unwrap();
+    let (x, y, (dx, dy)) = (t.x, t.y, t.out());
+    stand(w, (x + dx, y + dy), (x, y));
+    w.step(&Input { aim: Some(w.player.face), ..Default::default() });
+}
+
+#[test]
+fn either_lamp_marks_the_road_once_and_only_for_wood() {
+    use gem_matter::Stuff;
+    let cost = tuning::road::WOOD;
+    for first in 0..2 {
+        let mut w = World::above(7, Delver::ALL[0]);
+        let gems = w.player.gems;
+        w.lab_store(Stuff::Wood, cost - 1);
+        by_the_lamp(&mut w, first);
+        let p = w.prompt.as_ref().unwrap();
+        assert!(!p.ok && p.text.contains(&format!("{}/{cost}", cost - 1)), "{}", p.text);
+        let press = |w: &mut World| w.step(&Input { aim: Some(w.player.face), use_: true, ..Default::default() });
+        press(&mut w);
+        assert!(!w.home.road && w.player.craft.store.of(Stuff::Wood) == cost - 1);
+        w.lab_store(Stuff::Wood, 1);
+        by_the_lamp(&mut w, first);
+        assert!(w.prompt.as_ref().is_some_and(|p| p.ok && p.text.contains(&format!("{cost} wood"))));
+        press(&mut w);
+        assert!(w.home.road);
+        assert_eq!(w.player.craft.store.of(Stuff::Wood), 0);
+        w.lab_store(Stuff::Wood, cost);
+        by_the_lamp(&mut w, 1 - first);
+        assert!(w.prompt.as_ref().is_some_and(|p| !p.ok && p.text.contains("floor 2")));
+        press(&mut w);
+        assert_eq!(w.player.craft.store.of(Stuff::Wood), cost);
+        assert_eq!(w.player.gems, gems);
         w.audit().unwrap();
     }
 }
