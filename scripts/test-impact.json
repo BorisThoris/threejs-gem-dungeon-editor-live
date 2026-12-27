@@ -119,6 +119,10 @@
     "paths": ["crates/core/src/flow.rs", "crates/core/src/flow/*.rs", "crates/core/src/masonry/air.rs", "crates/core/tests/flow.rs"],
     "checks": ["flow/it_runs_to_the_bottom_and_settles", "flow/on_the_level_it_lies_as_it_was_poured", "flow/oil_lies_on_water_and_burns_there", "links/water_runs_over_the_brink_and_lies_below"]
   },
+  "village-bell": {
+    "paths": ["crates/core/src/festival.rs", "crates/core/src/nights.rs", "crates/core/src/stars.rs", "crates/ui/src/chart.rs"],
+    "checks": ["stars/it_lies_there_hot_and_the_ground_is_black", "stars/one_that_fell_while_nobody_looked_lies_there_cold"]
+  },
   "bot": {
     "paths": ["crates/core/src/bot*.rs", "crates/core/src/bot/*.rs", "crates/core/src/play/*.rs"],
     "checks": ["playthrough/a_checkpoint_brings_back_the_same_floor", "fuzz/a_difference_is_seen"]

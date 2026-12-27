@@ -663,6 +663,7 @@ impl Ui {
                     &label
                 }
                 Icon::MShore => "Lake survey", Icon::MFootpath => "Foothill pass",
+                Icon::MBell => "Village bell", Icon::Star => "Fallen star",
                 Icon::MStairs => "The way down", Icon::MShop => "The counter", Icon::MShrine => "A font", Icon::MVault => "A vault", Icon::MArena => "The scored floor", Icon::MRune => "Plates", Icon::MChest => "A paying room",
                 Icon::MNest => "Stolen gems", Icon::MMark => "Your mark", Icon::MDraft => "You felt a draft", Icon::MSkull => "The end of it", _ => "Where you came in",
             };

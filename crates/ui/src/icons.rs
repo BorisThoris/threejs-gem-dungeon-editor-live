@@ -868,6 +868,14 @@ MLamp "
 .gyyyd.
 .ggggd.
 ...d..."
+MBell "
+...d...
+..ggd..
+..gyg..
+.ggggd.
+.ggygd.
+ggggggd
+...d..."
 MShore "
 ...v...
 ..vlv..
