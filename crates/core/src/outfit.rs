@@ -172,7 +172,7 @@ impl World {
         match n {
             100..=107 => self.enchant_work(n),
             108..=115 => self.work_loot(n),
-            crate::village_jobs::RESERVE..=crate::village_jobs::LAST | crate::village_jobs::FORGE_WATCH => self.work_village_job(n),
+            crate::village_jobs::RESERVE..=crate::village_jobs::COLLECT_SUPPLIES => self.work_village_job(n),
             31 => self.stand_guard(),
             65..=71 => self.work_fitting(n, self.trades_arms()),
             1..=11 | 72..=78 | 80..=95 => self.spell_command(n),

@@ -3503,6 +3503,10 @@ pub mod village_jobs {
     pub const SNARE_IRON: u16 = 8;
     pub const RATTLE_WOOD: u16 = 6;
     pub const MAP_STONE: u16 = 6;
+    /// What Bram takes for each batch of supplies and pays in loose iron.
+    pub const SUPPLY_WOOD: u16 = 48;
+    pub const SUPPLY_LEAF: u16 = 18;
+    pub const SUPPLY_IRON: u16 = 6;
     pub const WORK_TICKS: u16 = 360;
 }
 

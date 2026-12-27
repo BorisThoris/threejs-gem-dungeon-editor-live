@@ -18,12 +18,13 @@ impl Ui {
 
     pub(crate) fn road_orders(&mut self, ctx: &Ctx, pen: &mut Pen, acts: &mut Vec<Action>) {
         let Some(w) = ctx.world else { return };
-        let build = match w.road_builder() {
+        let builder = w.road_builder();
+        let build = w.road_supplies_note(matches!(builder, Builder::Done | Builder::NeedIron)).unwrap_or_else(|| match builder {
             Builder::Done => w.reed_nursery_order().map_or_else(|| "The cellar hoist is restored.".into(), |order| format!("The hoist is restored. {order}")),
             Builder::HasIron => format!("Bring {IRON} iron to the upper hoist handle."),
             Builder::OldCart => format!("Find {IRON} iron. The old cart on the cellar road has a fitting you can take."),
             Builder::NeedIron => format!("The cart is spent. Bring {IRON} iron from below or the next visit."),
-        };
+        });
         let way_home = if (0..ENTRANCES.len()).all(|i| ctx.records.came_back_by(i)) {
             "All three ways home are in your journal."
         } else {

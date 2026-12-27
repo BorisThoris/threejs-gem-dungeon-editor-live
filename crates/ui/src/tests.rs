@@ -1256,7 +1256,8 @@ fn road_orders_fit_and_offer_ice_practice_after_the_break() {
         }
         if commission {
             assert!(words.contains("Crouch at the upper handle") && words.contains("2 iron"), "{w}x{h}: {words}");
-            assert!(words.contains("reed nursery"), "{w}x{h}: {words}");
+            let quote = format!("Bring Bram {} wood for {} iron", tuning::village_jobs::SUPPLY_WOOD, tuning::village_jobs::SUPPLY_IRON);
+            assert!(words.contains(&quote), "{w}x{h}: {words}");
         }
     }
 }
