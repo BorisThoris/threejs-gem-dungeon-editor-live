@@ -43,6 +43,8 @@ enum Shaft {
 #[derive(Clone, Copy)]
 struct Mouth { place: PlaceId, at: (i32, i32), roof: f32 }
 
+struct SurfaceMouth { mouth: Mouth, sill: f32, laid: bool }
+
 /// The lower room's remaining roof, expressed in the upper floor's heights.
 struct BoreCap {
     at: (i32, i32),
@@ -55,6 +57,17 @@ struct BoreCap {
 }
 
 impl BoreCap {
+    fn of(f: &Floor, mouth: Mouth, offset: f32) -> Self {
+        let (x, y) = mouth.at;
+        let pieces = shaft_roof(f, mouth);
+        let top = pieces.iter().fold(mouth.roof, |z, p| z.larger(p.to[2]));
+        let tile = (y * f.w + x) as usize;
+        let uncovered = !f.roof_hole(tile) && !f.beds.open(x, y) && f.deck_over(tile).is_none();
+        let natural = uncovered && pieces.is_empty() && f.wild(x, y);
+        let chipped = uncovered && !f.walls.roof_top_cut(tile).is_empty();
+        Self { at: mouth.at, roof: mouth.roof, offset, top, pieces, natural, chipped }
+    }
+
     fn height(&self, z: f32) -> f32 { ((z + self.offset) * BORE_STEPS).ceil() / BORE_STEPS }
     fn sill(&self) -> f32 { self.height(self.top) }
 
@@ -348,10 +361,10 @@ impl World {
 
     /// The top of the first room's roof in this column, including below uninterrupted country rock.
     pub(crate) fn surface_sill(&mut self, tile: usize, nearby: crate::links::NearbyFloors<'_>) -> Option<f32> {
-        self.surface_mouth(tile, nearby).map(|(_, sill)| sill)
+        self.surface_mouth(tile, nearby).map(|m| m.sill)
     }
 
-    fn surface_mouth(&mut self, tile: usize, nearby: crate::links::NearbyFloors<'_>) -> Option<(Mouth, f32)> {
+    fn surface_mouth(&mut self, tile: usize, nearby: crate::links::NearbyFloors<'_>) -> Option<SurfaceMouth> {
         if !self.breaks() || !self.floor.is_country() || self.floor.ceil[tile] < crate::land::SKY { return None; }
         let to = PlaceId::of(1, self.cycle);
         if !self.links().lies.iter().any(|&(p, _)| p == to) {
@@ -373,7 +386,7 @@ impl World {
                 let i = (mouth.at.1 * f.w + mouth.at.0) as usize;
                 if f.tiles[i] != Tile::Floor || f.door_at[i] >= 0 { return None; }
                 let over = crate::tuning::beds::ROOF as f32 / crate::beds::TILE as f32;
-                return Some((mouth, mouth.roof + lie.nought as f32 / CELLS as f32 + over));
+                return Some(SurfaceMouth { mouth, sill: mouth.roof + lie.nought as f32 / CELLS as f32 + over, laid: false });
             }
             Shaft::Blocked => return None,
             Shaft::Rock => {}
@@ -382,25 +395,37 @@ impl World {
         for depth in 2..=FLOORS + 1 {
             let at = PlaceId::of(depth, self.cycle);
             let survey = |f: &Floor, lie: Lie| {
-                let column = shaft_column(f, lie, world, depth);
-                let sill = if let Shaft::Room(mouth) = column {
-                    let top = shaft_roof(f, mouth).iter().fold(mouth.roof, |z, p| z.larger(p.to[2]));
-                    ((top + (lie.nought - here.nought) as f32 / CELLS as f32) * BORE_STEPS).ceil() / BORE_STEPS
-                } else { 0. };
-                (column, sill)
+                match shaft_column(f, lie, world, depth) {
+                    Shaft::Room(mouth) => {
+                        let offset = (lie.nought - here.nought) as f32 / CELLS as f32;
+                        let cap = BoreCap::of(f, mouth, offset);
+                        Some(Some(SurfaceMouth { mouth, sill: cap.sill(), laid: !cap.pieces.is_empty() || cap.chipped }))
+                    }
+                    Shaft::Blocked => None,
+                    Shaft::Rock => Some(None),
+                }
             };
-            let (column, sill) = if let Some(f) = nearby.floor(at).or_else(|| self.shaft_floor(at)) {
+            let found = if let Some(f) = nearby.floor(at).or_else(|| self.shaft_floor(at)) {
                 survey(f, self.links().lie(at))
             } else if !self.sim.nobody {
                 self.level_fits(depth, |_, f, lie| Some(survey(f, lie)))?
             } else { return None; };
-            match column {
-                Shaft::Room(mouth) => return Some((mouth, sill)),
-                Shaft::Blocked => return None,
-                Shaft::Rock => {}
-            }
+            if let Some(found) = found? { return Some(found); }
         }
         None
+    }
+
+    /// A hand clears ground up to its roof, then cuts the laid material at the strike.
+    pub(crate) fn yard_pick(&mut self, tile: usize, x: f32, y: f32, by: f32, radius: f32) -> Option<&'static str> {
+        let surface = self.surface_mouth(tile, Default::default());
+        let laid = surface.as_ref().is_some_and(|m| m.laid);
+        let sill = surface.map(|m| m.sill);
+        if laid && sill.is_some_and(|z| self.floor.bed(tile) <= z) {
+            if !self.floor.excavated(tile) { self.floor.walls.paving_keeps(tile, false, vec![]); }
+            self.bore_impact(tile, x, y, by, radius)
+        } else {
+            self.yard_bed_hewn(tile, by, sill, !laid)
+        }
     }
 
     /// Surface excavation has reached a built roof.
@@ -415,7 +440,7 @@ impl World {
     pub(crate) fn open_surface_shaft(&mut self, tile: usize) -> bool {
         let (x, y) = ((tile % self.floor.w as usize) as f32 + 0.5, (tile / self.floor.w as usize) as f32 + 0.5);
         if self.links().hole_at(self.floor.place, x, y) { return false; }
-        let Some((surveyed, sill)) = self.surface_mouth(tile, Default::default()) else { return false };
+        let Some(SurfaceMouth { mouth: surveyed, sill, .. }) = self.surface_mouth(tile, Default::default()) else { return false };
         if self.floor.bed(tile) - sill >= gem_matter::GRAIN / 4. { return false; }
         let Some(mouth) = self.shaft_below(tile).filter(|m| m.place == surveyed.place && m.at == surveyed.at) else { return false };
         if mouth.place == PlaceId::of(1, self.cycle) {
@@ -726,15 +751,7 @@ impl World {
         let b = self.links().lie(mouth.place);
         let offset = (b.nought - a.nought) as f32 / CELLS as f32;
         let lower = self.shaft_floor(mouth.place).expect("the surveyed room is awake");
-        let (x, y) = mouth.at;
-        let pieces = shaft_roof(lower, mouth);
-        let top = pieces.iter().fold(mouth.roof, |z, p| z.larger(p.to[2]));
-        let tile = (y * lower.w + x) as usize;
-        let natural = pieces.is_empty() && lower.wild(x, y) && !lower.roof_hole(tile)
-            && !lower.beds.open(x, y) && lower.deck_over(tile).is_none();
-        let chipped = !lower.walls.roof_top_cut(tile).is_empty() && !lower.roof_hole(tile)
-            && !lower.beds.open(x, y) && lower.deck_over(tile).is_none();
-        BoreCap { at: mouth.at, roof: mouth.roof, offset, top, pieces, natural, chipped }
+        BoreCap::of(lower, mouth, offset)
     }
 
     fn cut_bore(&mut self, tile: usize, by: f32, mouth: Mouth) -> Result<bool, &'static str> {
@@ -850,7 +867,59 @@ impl World {
 
     #[doc(hidden)]
     pub fn lab_laid_bore_strike(&mut self, x: f32, y: f32) -> Option<&'static str> {
-        self.bore_impact(self.floor.idx(x, y), x, y, 0.20, 0.11)
+        let tile = self.floor.idx(x, y);
+        if self.floor.yard_backing(tile) { self.yard_pick(tile, x, y, 0.20, 0.11) }
+        else { self.bore_impact(tile, x, y, 0.20, 0.11) }
+    }
+
+    /// A working pit just above a laid roof that lies below country rock.
+    #[doc(hidden)]
+    pub fn lab_yard_bore() -> Option<(Self, usize, (f32, f32))> {
+        use crate::land::{BORE_GRID, LAND, Soil};
+        let (mut w, tile, mouth, (u, v)) = (LAND..LAND + 24).find_map(|seed| {
+            let mut w = World::above(seed, crate::Delver::ALL[0]).with_breaks();
+            w.below_wakes().then_some(())?;
+            w.level_fits(2, |_, _, _| Some(()))?;
+            let first = PlaceId::of(1, w.cycle);
+            let second = PlaceId::of(2, w.cycle);
+            let middle = w.shaft_floor(first)?;
+            let lower = w.shaft_floor(second)?;
+            let (a, b, c) = (w.lie_here()?, w.links().lie(first), w.links().lie(second));
+            let (tile, mouth, cell) = (0..w.floor.tiles.len()).find_map(|tile| {
+                let f = &w.floor;
+                if !f.yard_paving(tile) || f.flags[tile] & SOLID != 0 || f.heaps.on(tile)
+                    || f.deck_over(tile).is_some() || f.things.iter().any(|t| !t.gone && f.idx(t.x, t.y) == tile) { return None; }
+                let o = a.over(tile as i32 % f.w, tile as i32 / f.w);
+                if !matches!(shaft_column(middle, b, o, 1), Shaft::Rock) { return None; }
+                let Shaft::Room(mouth) = shaft_column(lower, c, o, 2) else { return None; };
+                let (x, y) = mouth.at;
+                let i = (y * lower.w + x) as usize;
+                if lower.roof_hole(i) || lower.beds.open(x, y) || lower.deck_over(i).is_some() { return None; }
+                let cap = w.bore_cap(mouth);
+                if cap.top <= cap.roof || cap.top - cap.roof >= 0.18 { return None; }
+                let cell = (4..BORE_GRID - 4).flat_map(|u| (4..BORE_GRID - 4).map(move |v| (u, v))).find(|&(u, v)| {
+                    if cap.column(u, v) != cap.sill() { return false; }
+                    let grid = BORE_GRID as f32;
+                    let a = x as f32 + u as f32 / grid;
+                    let b = y as f32 + v as f32 / grid;
+                    cap.pieces.iter().filter(|p| p.from[0] < a + 1. / grid && p.to[0] > a
+                        && p.from[1] < b + 1. / grid && p.to[1] > b)
+                        .all(|p| p.from[2] >= mouth.roof && crate::crumbs::settles_as(p.of).is_some())
+                })?;
+                Some((tile, mouth, cell))
+            })?;
+            Some((w, tile, mouth, cell))
+        })?;
+
+        let (x, y) = (tile as i32 % w.floor.w, tile as i32 / w.floor.w);
+        let cell = |i: i32| (i as f32 + 0.5) / BORE_GRID as f32;
+        // Start after lifting the flags and most of the spoil from the working pit.
+        let top = w.bore_cap(mouth).sill() + 0.02;
+        w.floor.soil[tile] = Soil::Path;
+        w.floor.sink(tile, w.floor.bed(tile) - top);
+        w.floor.tall = true;
+        w.rebuild();
+        Some((w, tile, (x as f32 + cell(u), y as f32 + cell(v))))
     }
 
     /// The lab exposes a generated natural roof so one more local cut can reach it.
@@ -1904,7 +1973,7 @@ mod tests {
         let mut w = World::above(seed, crate::Delver::ALL[0]).with_breaks();
         let (source, middle, to) = (w.floor.place, PlaceId::of(1, w.cycle), PlaceId::of(2, w.cycle));
         assert!(w.shaft_floor(to).is_none());
-        let (mouth, sill) = w.surface_mouth(tile, Default::default()).expect("the surface finds an unvisited room through solid country rock");
+        let SurfaceMouth { mouth, sill, .. } = w.surface_mouth(tile, Default::default()).expect("the surface finds an unvisited room through solid country rock");
         assert_eq!((mouth.place, mouth.at), (to, landing));
         assert!(w.below_wakes());
         let p = (tile as i32 % w.floor.w, tile as i32 / w.floor.w);
@@ -1925,7 +1994,7 @@ mod tests {
         let top = w.floor.bed(tile);
         assert_eq!(w.surface_sill(tile, Default::default()), Some(sill));
         assert!(top - sill > 2. * WHOLE);
-        assert!(w.yard_bed_hewn(tile, 0.5).is_none());
+        assert!(w.yard_bed_hewn(tile, 0.5, Some(sill), true).is_none());
         let partial = w.floor.bed(tile);
         assert!(sill < partial && partial < top);
         assert_eq!(w.links().holes.len(), old_holes);
@@ -1940,7 +2009,7 @@ mod tests {
                 w.pools.drain(x, y, f32::MAX, |s| gem_matter::bank::rests(s).is_some());
             } }
             w.mounds_lie();
-            assert_eq!(w.yard_bed_hewn(tile, 0.5), None, "bed {} above sill {sill}", w.floor.bed(tile));
+            assert_eq!(w.yard_bed_hewn(tile, 0.5, Some(sill), true), None, "bed {} above sill {sill}", w.floor.bed(tile));
         }
         let hole = *w.links().holes.iter().find(|h| (h.over, h.under, h.x, h.y) == (source, to, world.0, world.1))
             .unwrap_or_else(|| panic!("seed {}, {p:?}: no shaft to {landing:?} with bed {} and sill {sill}", w.seed, w.floor.bed(tile)));
@@ -1961,6 +2030,57 @@ mod tests {
         }
         assert_eq!(w.floor.place, to, "the player falls through {hole:?}");
         assert_eq!((w.player.x.floor() as i32, w.player.y.floor() as i32), landing);
+    }
+
+    #[test]
+    fn a_courtyard_pick_opens_only_the_grains_it_cuts_in_the_deep_roof() {
+        use gem_matter::GRAIN;
+        let (mut w, tile, (px, py)) = World::lab_yard_bore().expect("a courtyard column over a generated depth-two slab");
+        let mouth = w.shaft_below(tile).unwrap();
+        let source = w.floor.place;
+        let (a, b) = mouth.at;
+        let x = tile as i32 % w.floor.w;
+        let (lx, ly) = (a as f32 + px.fract(), b as f32 + py.fract());
+        let sill = w.bore_cap(mouth).sill();
+        assert!(w.floor.yard_backing(tile) && !w.floor.excavated(tile));
+        let volume = |w: &World| {
+            w.shaft_floor(mouth.place).unwrap().roof_grains(a, b).unwrap().into_iter().flatten().count()
+        };
+        let before = volume(&w);
+        let (sx, sy) = (if px.fract() < 0.5 { x as f32 + 0.82 } else { x as f32 + 0.18 }, py);
+        w.mobs.clear();
+        w.sets_down(sx, sy);
+        w.player.safe_until = f32::MAX;
+        w.lab_pick();
+        pick_swing(&mut w, (px, py));
+        assert_eq!(volume(&w), before, "the last soil still takes the first blow");
+        assert!(w.floor.bed(tile) <= sill + GRAIN / 4., "the pick reaches the roof");
+        assert!(!w.links().hole_at(source, px, py));
+
+        let mut w = World::resume(&w.save_exact()).expect("the exposed roof remains attached at reload");
+        w.lab_pick();
+        for _ in 0..28 {
+            if w.floor.place != source || w.floor.shaft_port(tile, false).is_some() { break; }
+            pick_swing(&mut w, (px, py));
+        }
+        let port = w.floor.shaft_port(tile, false).unwrap_or_else(|| {
+            panic!("seed {} at ({px},{py}), sill {sill}, bed {}, remaining {}/{before}: {}",
+                w.seed, w.floor.bed(tile), volume(&w), w.notice)
+        });
+        assert!(port.contains(px, py) && port.bounds[2] - port.bounds[0] < 1.);
+        assert!(!w.floor.floor_hole(tile));
+        let remaining = volume(&w);
+        assert!(remaining > 0 && remaining < before);
+
+        let saved = World::resume(&w.save_exact()).unwrap_or_else(|| panic!("both mouths and the surrounding cap save: {}", w.save_why_not()));
+        assert!(saved.floor.excavated(tile));
+        assert_eq!(volume(&saved), remaining);
+        let lower = saved.shaft_floor(mouth.place).unwrap();
+        let i = (b * lower.w + a) as usize;
+        assert!(lower.shaft_port(i, true).unwrap().contains(lx, ly));
+        assert!(lower.stands_at([lx, ly, mouth.roof + GRAIN * 0.5]).is_none());
+        let intact = lower.roof_pieces(a, b).into_iter().find(|p| p.from[2] >= mouth.roof).unwrap();
+        assert!(lower.stands_at(std::array::from_fn(|k| (intact.from[k] + intact.to[k]) * 0.5)).is_some());
     }
 
     #[test]

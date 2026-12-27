@@ -329,6 +329,7 @@ fn ready_shield(world: &mut gem_core::World, left: bool) {
 ///     belt ITEM... (put these items in the belt) | slot N (use the numbered belt slot through play) | hearts N
 ///     breaks (open the real generated floor in a linked run) | bore X Y (excavate the next depth of a shaft) | bore-point X Y DEPTH (cut its exposed rock at this point)
 ///     fine-bore [COLUMNS] (stage a generated natural roof and clear this many columns across its mouth)
+///     yard-bore [open] (show the exposed courtyard pit before or after cutting into the roof below)
 ///     raise X Y H (that tile of ground is so high: to look down from) | rots X Y SHARE (the roof there bears that share of what it did) | leans X Y BY (it falls to the east, so much a tile)
 ///     moor X Y A (a boulder that falls upwards, on two chains) | unchain N | piece Boulder X Y H (any figure, as a piece let go of there) | seam X Y N A (an ore, by its number) | star X Y (one comes down there) | hour H (so late, and it goes on)
 ///     friend Robber X Y TOX TOY [Axe] (somebody else who goes down, there and looking there, with that in hand) | bid N walk X Y S | bid N run X Y S | bid N look X Y | bid N lay WEAPON | bid N charge|guard SECONDS | bid N hit|kick|lamp|still|falls|rises|plates|drink|use|shield-left|shield-right (what the Nth of them does; the first is 1)
@@ -560,6 +561,22 @@ fn lab(s: &mut Studio, dir: &str, text: &str) {
                 (s.game.view.yaw, s.game.view.pitch) = (0., -1.52);
                 println!("Fine bore on seed {} at ({x},{y}), {} columns across", world.seed, n);
                 if n != 0 { println!("Aperture {:?}", world.floor.shaft_port(tile, false).expect("the bore opens").bounds); }
+            }
+            "yard-bore" => {
+                let (ready, tile, (x, y)) = World::lab_yard_bore().expect("a courtyard pit above a laid roof");
+                *world = ready;
+                world.mobs.clear();
+                let stand = x.floor() + if x.fract() < 0.5 { 0.88 } else { 0.12 };
+                world.lab_stand(stand, y);
+                if w.get(1) == Some(&"open") {
+                    for _ in 0..24 {
+                        let _ = world.lab_laid_bore_strike(x, y);
+                        if world.floor.shaft_port(tile, false).is_some() { break; }
+                    }
+                    println!("Courtyard aperture {:?}", world.floor.shaft_port(tile, false).expect("only part of the roof opens").bounds);
+                }
+                (s.game.view.yaw, s.game.view.pitch) = (0.0f32.atan2(x - stand), -1.27);
+                println!("Courtyard bore on seed {} at ({x},{y})", world.seed);
             }
             "bore-point" => {
                 let (x, y) = (n(1), n(2));

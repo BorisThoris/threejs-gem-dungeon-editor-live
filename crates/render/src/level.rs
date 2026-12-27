@@ -817,6 +817,8 @@ impl Level {
         for y in 0..f.h { for x in 0..f.w {
             if sea(x, y) || solid(f, x, y) && bitten(x, y) && !f.foothill_cut(x, y) { continue; }
             let (i, fx, fy, biome) = (id(x, y), x as f32, y as f32, self.biomes[id(x, y)]);
+            let port = f.shaft_port(i, false);
+            if let Some(port) = port { self.shafts.push((i, port)); }
             let cut_cap = roof_top_cuts.get(&i).copied().filter(|_| f.ceil[i] < SKY && !solid(f, x, y))
                 .or_else(|| f.cap_shaped(i).then_some(&[][..]));
             let missing = detached.get(&i).copied();
@@ -846,6 +848,8 @@ impl Level {
                     // The cut cap draws the top of each surviving part.
                 } else if k == 0 && f.floor_hole(i) {
                     // The sides of the shaft still draw below.
+                } else if k == 0 && (f.bore_has_pockets(i) || port.is_some()) {
+                    crate::caves::bore_floor(f, (x, y), f.bed(i), &mut self.slabs, &mut self.pages);
                 } else if let Some(steps) = f.steps_in(i).filter(|_| k == 0) {
                     let (two, mix) = f.border(i);
                     Self::flight(&mut self.slabs, steps, (fx, fy), f.ground[i], two, mix);
@@ -1091,6 +1095,32 @@ impl Level {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_courtyard_draws_the_open_shaft_and_its_surviving_rim() {
+        use gem_core::World;
+
+        let (mut world, tile, (x, y)) = World::lab_yard_bore().expect("a courtyard pit above a laid roof");
+        for _ in 0..24 {
+            let _ = world.lab_laid_bore_strike(x, y);
+            if world.floor.shaft_port(tile, false).is_some() { break; }
+        }
+        let world = World::resume(&world.save_exact()).expect("the opened courtyard is saved");
+        let f = &world.floor;
+        let port = f.shaft_port(tile, false).expect("a partial opening from the courtyard");
+        let (fx, fy) = ((tile as i32 % f.w) as f32, (tile as i32 / f.w) as f32);
+        let (x, y) = ((port.bounds[0] + port.bounds[2]) * 0.5, (port.bounds[1] + port.bounds[3]) * 0.5);
+        let rim = [(0.03, 0.03), (0.03, 0.97), (0.97, 0.03), (0.97, 0.97)].into_iter().map(|(x, y)| (fx + x, fy + y))
+            .find(|&(x, y)| !port.contains(x, y)).expect("part of the rim still stands");
+        let mut level = Level::default();
+        level.build(f);
+        let covers = |(x, y)| level.slabs.iter().any(|s| (s.meta[0] & 15) == FLOOR
+            && s.pos[0] >= fx && s.pos[0] < fx + 1. && s.pos[1] >= fy && s.pos[1] < fy + 1.
+            && (s.pos[0]..s.pos[0] + s.size[0]).contains(&x) && (s.pos[1]..s.pos[1] + s.size[1]).contains(&y));
+        assert!(!covers((x, y)), "the floor mesh leaves the shaft open");
+        assert_eq!(level.floor_at(x, y), port.surface, "loose grains use the shaft's actual height");
+        assert!(covers(rim), "the neighboring rock still draws a floor");
+    }
 
     #[test]
     fn a_bored_laid_cap_draws_the_surviving_grains_around_its_aperture() {

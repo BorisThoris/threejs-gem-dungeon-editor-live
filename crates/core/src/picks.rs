@@ -194,10 +194,10 @@ impl World {
                 }
             }
         } else {
-            let why = if backing && !loose {
-                self.yard_bed_hewn(at, by)
+            let radius = BORE_RADIUS * (force / AT_MOST).smaller(2.).sqrt();
+            let why = if backing && !loose && !self.sim.nobody {
+                self.yard_pick(at, x, y, by, radius)
             } else if !loose && self.floor.excavated(at) && !self.sim.nobody {
-                let radius = BORE_RADIUS * (force / AT_MOST).smaller(2.).sqrt();
                 self.bore_impact(at, x, y, by, radius)
             } else { self.floor_bitten(at, by, Default::default()) };
             // The exposed flag and the material below it both take the blow.

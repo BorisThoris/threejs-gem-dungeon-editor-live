@@ -47,9 +47,9 @@ impl World {
     }
 
     /// A blow on exposed courtyard backing can dig beside a heap in the same tile.
-    pub(crate) fn yard_bed_hewn(&mut self, at: usize, by: f32) -> Option<&'static str> {
+    pub(crate) fn yard_bed_hewn(&mut self, at: usize, by: f32, sill: Option<f32>, opens: bool) -> Option<&'static str> {
         let spare = self.spoil_cells(at);
-        let reason = self.soil_cut_into(at, by, Default::default(), &spare);
+        let reason = self.soil_cut_into(at, by, &spare, |_| (sill, opens));
         self.mounds_lie();
         reason
     }
@@ -70,19 +70,20 @@ impl World {
             Err(why) => return Some(why),
             Ok(false) => {}
         }
-        self.soil_cut_into(at, by, nearby, spare)
+        self.soil_cut_into(at, by, spare, |w| (w.surface_sill(at, nearby), true))
     }
 
-    fn soil_cut_into(&mut self, at: usize, by: f32, nearby: crate::links::NearbyFloors<'_>, spare: &[u32]) -> Option<&'static str> {
+    fn soil_cut_into(&mut self, at: usize, by: f32, spare: &[u32],
+        surface: impl FnOnce(&mut Self) -> (Option<f32>, bool)) -> Option<&'static str> {
         let Some(bed) = self.soil_exposed(at) else { return Some("This was laid to stay. The point skids off."); };
         let (x, y) = (at as i32 % self.floor.w, at as i32 / self.floor.w);
         // The height map describes the volume of a tile. Lower it by just what found room outside the cut.
         let before = self.floor.bed(at);
         let plot = self.plot_grade_limit(at);
-        let sill = self.surface_sill(at, nearby);
+        let (sill, opens) = surface(self);
         let cut = [sill, plot].into_iter().flatten().fold(by, |by, h| by.smaller((before - h).larger(0.)));
         if plot.is_some() && cut <= 0. { return Some("This is as deep as the meadow plot goes."); }
-        if plot.is_none() && cut < gem_matter::GRAIN / 4. && sill.is_some_and(|h| before - h < gem_matter::GRAIN / 4.) && self.surface_opens(at) {
+        if opens && plot.is_none() && cut < gem_matter::GRAIN / 4. && sill.is_some_and(|h| before - h < gem_matter::GRAIN / 4.) && self.surface_opens(at) {
             return None;
         }
         let dug = if self.floor.soil[at] == Soil::Rock || self.floor.yard_backing(at) {
@@ -96,7 +97,7 @@ impl World {
         self.floor.tall = true;
         if let Some(t) = self.green.tufts.get_mut(at) { t.sort = crate::green::Sort::Bare; t.high = 0.; self.green.rev += 1; }
         self.sim.dirty = true;
-        if plot.is_none() && sill.is_some_and(|h| self.floor.bed(at) - h < gem_matter::GRAIN / 4.) { self.surface_opens(at); }
+        if opens && plot.is_none() && sill.is_some_and(|h| self.floor.bed(at) - h < gem_matter::GRAIN / 4.) { self.surface_opens(at); }
         None
     }
 
