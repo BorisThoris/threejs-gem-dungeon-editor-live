@@ -169,12 +169,14 @@ impl World {
             // In the yard the flag takes the blow. There is no exposed soil at this height.
             if self.paving_hewn(x, y, false, of, force, self.player.face) { self.sim.dirty = true; }
         } else {
-            if let Some(why) = self.floor_bitten(at, by, Default::default()) {
+            let why = self.floor_bitten(at, by, Default::default());
+            // A room may reserve the through-shaft. Its exposed flag still takes the blow.
+            let chipped = laid && self.paving_hewn(x, y, false, of, force, self.player.face);
+            if let Some(why) = why.filter(|_| !chipped) {
                 if why == LINING { self.emit(Ev::Clang, x, y, 0.6); }
                 self.say(why);
                 return true;
             }
-            if laid { self.paving_hewn(x, y, false, of, force, self.player.face); }
         }
         if of.breaks() == Breaks::Rings && self.floor.lining_at(at) == Some(of) && !self.floor.heaps.on(at) { self.say("The point rings on the iron lining."); }
         self.rain(x, y, 0.3, 0.3, CRUMBS / 2);
@@ -415,6 +417,53 @@ fn a_pick_chips_the_generated_courtyard_flags() {
     let saved = World::resume(&w.save_exact()).expect("the chipped yard saves");
     assert_eq!(saved.floor.walls.paving_cut(tile, false), cuts);
     assert!(saved.floor.stands_at(point).is_none());
+}
+
+#[test]
+fn reserved_room_surfaces_take_material_damage() {
+    use gem_matter::GRAIN;
+
+    let before = World::lab_on(Floor::generate(0, 1, Options::default()));
+    for roof in [false, true] {
+        let f = &before.floor;
+        let (at, x, y, z, of) = (0..f.tiles.len()).find_map(|i| {
+            if !shuts(f, i) || f.tiles[i] != Tile::Floor || f.flags[i] & SOLID != 0 || f.lining_at(i).is_some()
+                || f.steps_in(i).is_some() || f.deck_over(i).is_some() || f.heaps.on(i) { return None; }
+            let (x, y) = (i as i32 % f.w, i as i32 / f.w);
+            let lay = f.laid(x, y, roof)?;
+            let beds = lay.beds(x, y);
+            let z = if roof { f.ceil[i] } else { f.ground[i] };
+            let inward = if roof { 1. } else { -1. };
+            for v in 8..16 { for u in 8..16 {
+                let [a, b] = [x * crate::paving::TILE + u, y * crate::paving::TILE + v];
+                let [px, py] = [a, b].map(|n| (n as f32 + 0.5) * GRAIN);
+                let Some(of) = f.paving_stuff(px, py, roof) else { continue };
+                if crate::crumbs::settles_as(of).is_some() && beds.iter().any(|bed| bed.of == of && !bed.beam
+                    && bed.cut == crate::paving::Cut::Flat && bed.thick > 1 && bed.holds(a, b))
+                    && f.stands_at([px, py, z + inward * GRAIN / 2.]).is_some_and(|(grain, _)| grain.of == of) {
+                    return Some((i, px, py, z, of));
+                }
+            } }
+            None
+        }).expect("generated masonry in a room with a reserved route");
+        let mut w = before.clone();
+        let point = [x, y, z + if roof { GRAIN / 2. } else { -GRAIN / 2. }];
+        if roof {
+            let shove = w.shove(x, y, crate::tuning::BOMB_RADIUS);
+            w.blast_terrain(&shove, z - 0.3, Default::default());
+        } else {
+            w.lab_stand(x, y);
+            w.lab_pick();
+            w.sim.pitch = -std::f32::consts::FRAC_PI_2;
+            assert!(w.floor_hewn(x, y, 1));
+        }
+        let cuts = w.floor.walls.paving_cut(at, roof);
+        assert!(!cuts.is_empty(), "the {of:?} in a reserved room must cut like any other {of:?}");
+        assert!(w.floor.stands_at(point).is_none());
+        let loaded = World::resume(&w.save_exact()).expect("material recess survives an exact save");
+        assert_eq!(loaded.floor.walls.paving_cut(at, roof), cuts);
+        assert!(loaded.floor.stands_at(point).is_none());
+    }
 }
 
 #[test]

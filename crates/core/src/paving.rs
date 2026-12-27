@@ -790,7 +790,7 @@ impl crate::World {
         let f = &self.floor;
         if !f.inside(x, y) { return removed; }
         let i = (y * f.w + x) as usize;
-        if f.steps_in(i).is_some() || f.lining_at(i).is_some() || crate::picks::shuts(f, i)
+        if f.steps_in(i).is_some() || f.lining_at(i).is_some()
             || (!roof && f.heaps.on(i)) || (roof && f.ceil[i] != f.roof_was(i)) { return removed; }
         let Some(lay) = f.laid(x, y, roof) else { return removed };
         let beds = lay.beds(x, y);
