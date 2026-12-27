@@ -100,7 +100,7 @@ impl World {
         while k < self.grains.len() {
             let g = self.grains[k];
             if g.mind != Mind::Reel || (g.host >> 1) as usize != who { k += 1; continue; }
-            self.salvage(g.stuff);
+            self.salvage_drawn(&g);
             self.player.ether = (self.player.ether + g.worth).smaller(crate::tuning::ether::ETHER_MAX);
             self.grains.swap_remove(k);
         }

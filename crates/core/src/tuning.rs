@@ -3507,11 +3507,14 @@ pub mod village_jobs {
 pub mod garden_work {
     /// Loose wood for the mulch.
     pub const WOOD: u16 = 6;
+    /// Loose leaf from reed heads for one crop's winter mulch.
+    pub const REEDS: u16 = 12;
     /// Seconds above before and after the bed is tended.
     pub const EARLY: f32 = 8.;
     pub const LATE: f32 = 10.;
     /// Air temperature below which the bed waits for thaw.
     pub const THAW: f32 = 2.;
+    pub const REED_THAW: f32 = -2.;
     /// How far south of the trellis the herb is planted, in tiles.
     pub const PLANTED_AT: f32 = 0.39;
 }
