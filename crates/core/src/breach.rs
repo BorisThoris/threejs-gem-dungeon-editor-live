@@ -45,6 +45,13 @@ struct Mouth { place: PlaceId, at: (i32, i32), roof: f32 }
 
 struct SurfaceMouth { mouth: Mouth, sill: f32, laid: bool }
 
+/// Surviving roof pieces seen from the excavation above, in the upper floor's coordinates.
+pub struct BoreRoof {
+    pub pieces: Vec<crate::pieces::Piece>,
+    pub exposed: [u16; crate::land::BORE_GRID as usize],
+    pub lip: f32,
+}
+
 /// The lower room's remaining roof, expressed in the upper floor's heights.
 struct BoreCap {
     at: (i32, i32),
@@ -189,6 +196,67 @@ impl World {
     fn shaft_floor(&self, id: PlaceId) -> Option<&Floor> {
         if self.floor.place == id { return Some(&self.floor); }
         self.links().awake.iter().find(|l| l.floor.place == id).map(|l| &l.floor).or_else(|| self.asleep.floor(id))
+    }
+
+    /// Which already surveyed floors can change the material visible from above.
+    pub fn bore_roof_sources(&self) -> impl Iterator<Item = (crate::places::Which, u32, usize, Lie)> + '_ {
+        (self.depth + 1..=FLOORS + 1).filter_map(|depth| {
+            if !self.breaks() { return None; }
+            let place = PlaceId::of(depth, self.cycle);
+            let lie = self.links().lies.iter().find(|l| l.0 == place)?.1;
+            let f = self.shaft_floor(place)?;
+            Some((f.which(), f.walls.rev, f.opened.len(), lie))
+        })
+    }
+
+    /// Derive the visible roof from the same resident pieces and height tests as excavation.
+    /// A frame cannot survey or wake a floor that digging has yet to reach.
+    pub fn exposed_bore_roofs(&self) -> impl Iterator<Item = (usize, BoreRoof)> + '_ {
+        let f = &self.floor;
+        let mut tiles: Vec<_> = f.walls.exposed_paving().chain(f.opened.iter().copied().filter(|&i| f.yard_backing(i))).collect();
+        tiles.sort_unstable();
+        tiles.dedup();
+        tiles.into_iter().filter_map(|i| self.exposed_bore_roof(i).map(|roof| (i, roof)))
+    }
+
+    fn exposed_bore_roof(&self, tile: usize) -> Option<BoreRoof> {
+        use crate::land::BORE_GRID;
+        let f = &self.floor;
+        if !self.breaks() || f.floor_hole(tile) || !f.tiles[tile].open() { return None; }
+        let here = self.lie_here()?;
+        let (x, y) = (tile as i32 % f.w, tile as i32 / f.w);
+        let at = here.over(x, y);
+        let (room, mouth, lower) = (self.depth + 1..=FLOORS + 1).find_map(|depth| {
+            let place = PlaceId::of(depth, self.cycle);
+            let lie = self.links().lies.iter().find(|l| l.0 == place).map(|l| l.1);
+            let floor = self.shaft_floor(place);
+            match lie.zip(floor).map(|(lie, floor)| (lie, floor, shaft_column(floor, lie, at, depth))) {
+                Some((_, _, Shaft::Rock)) => None,
+                Some((lie, floor, Shaft::Room(mouth))) => Some(Some((floor, mouth, lie))),
+                _ => Some(None),
+            }
+        })??;
+        let shift = crate::links::off(&lower, &here);
+        let cap = BoreCap::of(room, mouth, shift[2]);
+        let bed = f.bed(tile);
+        if cap.pieces.is_empty() || bed - 1. / CELLS as f32 > cap.sill() { return None; }
+        let grid = BORE_GRID as f32;
+        let port = f.shaft_port(tile, false);
+        let exposed = std::array::from_fn(|v| (0..BORE_GRID).fold(0u16, |row, u| {
+            let (px, py) = (x as f32 + (u as f32 + 0.5) / grid, y as f32 + (v as f32 + 0.5) / grid);
+            let z = f.bore_bed_in(tile, px, py).unwrap_or(bed);
+            if !port.is_some_and(|p| p.contains(px, py)) && z <= cap.column(u, v as i32) { row | (1 << u) } else { row }
+        }));
+        if exposed.iter().all(|&row| row == 0) { return None; }
+        let lip = cap.roof + shift[2];
+        let pieces = cap.pieces.into_iter().filter(|p| p.to[2] >= cap.roof).map(|mut p| {
+            for k in 0..3 {
+                p.from[k] += shift[k];
+                p.to[k] += shift[k];
+            }
+            p
+        }).collect();
+        Some(BoreRoof { pieces, exposed, lip })
     }
 
     /// The upper floor's underside and top over a cave tile, in the cave's heights.

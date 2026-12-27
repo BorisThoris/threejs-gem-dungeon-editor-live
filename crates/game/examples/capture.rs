@@ -568,7 +568,11 @@ fn lab(s: &mut Studio, dir: &str, text: &str) {
                 world.mobs.clear();
                 let stand = x.floor() + if x.fract() < 0.5 { 0.88 } else { 0.12 };
                 world.lab_stand(stand, y);
-                if w.get(1) == Some(&"open") {
+                if w.get(1) == Some(&"exposed") {
+                    let _ = world.lab_laid_bore_strike(x, y);
+                    assert!(world.floor.shaft_port(tile, false).is_none());
+                    assert!(world.exposed_bore_roofs().any(|(i, _)| i == tile));
+                } else if w.get(1) == Some(&"open") {
                     for _ in 0..24 {
                         let _ = world.lab_laid_bore_strike(x, y);
                         if world.floor.shaft_port(tile, false).is_some() { break; }

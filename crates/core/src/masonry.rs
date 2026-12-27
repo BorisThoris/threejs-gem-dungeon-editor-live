@@ -533,6 +533,10 @@ impl Walls {
     pub(crate) fn paving_gone(&self, tile: usize) -> bool {
         self.removed.get(&Self::paving_key(tile, false)).is_some_and(Vec::is_empty)
     }
+    pub(crate) fn exposed_paving(&self) -> impl Iterator<Item = usize> + '_ {
+        self.removed.range(PAVING_FLOOR..PAVING_ROOF)
+            .filter(|(_, cuts)| cuts.is_empty()).map(|(&key, _)| (key & CUT_TILE) as usize)
+    }
     pub(crate) fn paving_keeps(&mut self, tile: usize, roof: bool, cuts: Vec<[i32; 3]>) {
         self.removed.insert(Self::paving_key(tile, roof), cuts);
         self.rev = self.rev.wrapping_add(1);

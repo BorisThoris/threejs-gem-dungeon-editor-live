@@ -20,13 +20,14 @@ const STEP: i32 = 8;
 /// The corners of a tile.
 const AT: [(i32, i32); 4] = [(0, 0), (1, 0), (0, 1), (1, 1)];
 
-const CUT_SIDES: [(i32, i32); 4] = [(-1, 0), (0, -1), (1, 0), (0, 1)];
+pub(crate) const CUT_SIDES: [(i32, i32); 4] = [(-1, 0), (0, -1), (1, 0), (0, 1)];
 const CUT_WIDTH: f32 = 1. / gem_core::land::BORE_GRID as f32;
 
 /// The horizontal rock exposed by a bore uses the same survey as the next cut.
-pub(crate) fn bore_floor(f: &Floor, at: (i32, i32), bed: f32, slabs: &mut Vec<Slab>, pages: &mut Pages) {
+pub(crate) fn bore_floor(f: &Floor, at: (i32, i32), bed: f32, cap: Option<&gem_core::breach::BoreRoof>, slabs: &mut Vec<Slab>, pages: &mut Pages) {
     use gem_core::land::BORE_GRID;
     let ends = pages.face(Face { at, side: GROUND, low: 0, high: LUMPS, soil: Soil::Rock });
+    if let Some(cap) = cap { return crate::bore_roof::draw(f, at, bed, cap, ends, slabs); }
     let put = |x, y, z, size, slabs: &mut Vec<Slab>| slabs.push(Slab { pos: [x, y, z, z], size,
         meta: [FLOOR, 0, 0, CAVE], ends, ..Default::default() });
     let (x, y) = (at.0 as f32, at.1 as f32);
@@ -65,7 +66,7 @@ pub(crate) fn bore_floor(f: &Floor, at: (i32, i32), bed: f32, slabs: &mut Vec<Sl
             } else if f.inside(px.floor() as i32, py.floor() as i32) && f.floor_hole(f.idx(px, py)) { cut }
             else { f.bare_at(px, py).min(bed) };
             let wall = (x + (dx > 0) as u8 as f32 * width, y + (dy > 0) as u8 as f32 * width);
-            bore_riser(f, wall, (px, py), side, (cut, high), slabs);
+            bore_riser(f, wall, (px, py), side, (cut, high), CUT_WIDTH, slabs);
         }
     } }
 }
@@ -94,19 +95,19 @@ pub(crate) fn bore_roof(f: &Floor, at: (i32, i32), roof: f32, port: gem_core::li
             let j = f.idx(px, py);
             if f.roof_hole(j) { continue; }
             let low = if f.tiles[j].open() { roof.max(snap(f.ceil_at(px, py))) } else { roof };
-            bore_riser(f, (a, b), (px, py), side, (low, port.surface), slabs);
+            bore_riser(f, (a, b), (px, py), side, (low, port.surface), CUT_WIDTH, slabs);
         }
     }
 }
 
 /// Draw from the air side of the cut and take each band's material from the rock behind it.
-fn bore_riser(f: &Floor, (x, y): (f32, f32), (px, py): (f32, f32), side: usize, (mut low, high): (f32, f32), slabs: &mut Vec<Slab>) {
+pub(crate) fn bore_riser(f: &Floor, (x, y): (f32, f32), (px, py): (f32, f32), side: usize, (mut low, high): (f32, f32), width: f32, slabs: &mut Vec<Slab>) {
     use gem_core::tuning::lie::CELLS;
     while low < high {
         let top = (((low * CELLS as f32).floor() + 1.) / CELLS as f32).min(high);
         let of = f.rock_at(px, py, (low + top) * 0.5);
         let ends = crate::masonry::rock_color(of);
-        slabs.push(Slab { pos: [x, y, low, low], size: [CUT_WIDTH, top - low],
+        slabs.push(Slab { pos: [x, y, low, low], size: [width, top - low],
             meta: [WALL + side as u8, 0, 0, crate::level::GROUND], ends, ..Default::default() });
         low = top;
     }
@@ -153,7 +154,7 @@ impl<'a> Caves<'a> {
     }
 
     /// Everything seen from one tile. `lie`: the corners of the ground.
-    pub fn build(&self, x: i32, y: i32, biome: u8, stairs: &[crate::stairs::Stair], cracks: &[usize], lie: &dyn Fn(i32, i32) -> [f32; 4], ceil: &dyn Fn(i32, i32) -> f32, slabs: &mut Vec<Slab>, pages: &mut Pages) {
+    pub fn build(&self, x: i32, y: i32, biome: u8, stairs: &[crate::stairs::Stair], cracks: &[usize], lie: &dyn Fn(i32, i32) -> [f32; 4], ceil: &dyn Fn(i32, i32) -> f32, cap: Option<&gem_core::breach::BoreRoof>, slabs: &mut Vec<Slab>, pages: &mut Pages) {
         const ROUND_US: [(i32, i32); 8] = [(-1, 0), (1, 0), (0, -1), (0, 1), (-1, -1), (1, -1), (-1, 1), (1, 1)];
         let f = self.f;
         let i = (y * f.w + x) as usize;
@@ -172,8 +173,8 @@ impl<'a> Caves<'a> {
         // Water laps at whatever is not water; ground is only dark where rock stands on it.
         let edge = if wet { mask(&|a, b| solid(f, a, b) || f.tiles[(b * f.w + a) as usize] != Tile::Water) } else { mask(&|a, b| solid(f, a, b)) };
         let flat = |pages: &mut Pages, side| pages.face(Face { at: (x, y), side, low: 0, high: LUMPS, soil: Soil::Rock });
-        if !f.floor_hole(i) && (f.bore_has_pockets(i) || f.shaft_port(i, false).is_some()) {
-            bore_floor(f, (x, y), f.bed(i), slabs, pages);
+        if !f.floor_hole(i) && (cap.is_some() || f.bore_has_pockets(i) || f.shaft_port(i, false).is_some()) {
+            bore_floor(f, (x, y), f.bed(i), cap, slabs, pages);
         } else if !f.floor_hole(i) {
             let base = if wet { f.bed(i) } else { g };
             slabs.push(Slab { pos: [fx, fy, g, base], size: [1., 1.], meta: [if wet { WATER } else { FLOOR }, biome, edge, CAVE], lift: lifts(g, own), lean: if wet { Default::default() } else { leans(f, x, y) }, nudge: round.map(|c| c.foot), ends: flat(pages, GROUND), ..Default::default() });
@@ -376,7 +377,7 @@ mod tests {
         let cave = Caves::of(f, &form, &|_, _| false);
         let mut slabs = vec![];
         cave.build(x - 1, y, 0, &[], &[], &|_, _| [wall.lo - 0.25; 4],
-            &|a, b| f.ceil[(b * f.w + a) as usize], &mut slabs, &mut l.pages);
+            &|a, b| f.ceil[(b * f.w + a) as usize], None, &mut slabs, &mut l.pages);
         let lip = slabs.iter().find(|s| s.meta[3] == CAVE && s.meta[0] & 15 == WALL + 2 && s.pos[0] == plane
             && s.pos[2] < wall.lo).expect("a cave ledge remains below the cut");
         assert_ne!(lip.meta[2] & CUT, 0, "the ledge must not carry a second, painted cut");

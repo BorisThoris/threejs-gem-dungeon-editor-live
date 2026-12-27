@@ -10,6 +10,7 @@
 mod air;
 mod camera;
 mod caves;
+mod bore_roof;
 mod company;
 mod shield;
 mod crowns;
@@ -362,7 +363,7 @@ impl Renderer {
         let (new, changed) = {
             #[cfg(all(feature = "startup-diagnostics", target_arch = "wasm32"))]
             let _land = gem_matter::startup::span("terrain-build");
-            self.level.build(floor)
+            self.level.build_view(floor, world)
         };
         if let Some(g) = self.guest.as_ref().filter(|_| changed) { g.cuts(&mut self.level.slabs); }
         // Behind a hole only what can be seen through it. The country is too wide for that, and stands higher than anybody knows.

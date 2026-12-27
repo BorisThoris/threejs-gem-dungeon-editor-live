@@ -304,6 +304,7 @@ pub struct Level {
     shafts: Vec<(usize, gem_core::links::ShaftPort)>,
     /// Only the excavation columns whose height differs from their tile's bed.
     bore_beds: Vec<(usize, f32)>,
+    bore_roof_sources: Vec<(Which, u32, usize, gem_core::lie::Lie)>,
     pub w: i32, pub h: i32, /// The corners of tiles that slope, if any do.
     corners: Vec<[f32; 4]>, /// Worked out once for a floor, and again when a wall comes to lie in blocks: those walls are `square`.
     cracks: Vec<usize>,
@@ -392,7 +393,12 @@ impl Level {
     }
 
     /// Rebuilds when the floor under us is another one (first), or a wall has come down (second).
+    #[cfg(test)]
     pub fn build(&mut self, f: &Floor) -> (bool, bool) {
+        self.build_view(f, None)
+    }
+
+    pub(crate) fn build_view(&mut self, f: &Floor, world: Option<&gem_core::World>) -> (bool, bool) {
         // A second route can cut a back stair into a floor that is already awake.
         let changes = f.things.iter().filter_map(|t| {
             if t.kind == ThingKind::Stairs { (!t.gone).then_some((1 << 31) | t.id as u32) }
@@ -406,9 +412,14 @@ impl Level {
                 [t.x.to_bits(), t.y.to_bits(), from.to_bits(), to.to_bits(), look as u32])).flatten());
         let key = (Some(f.which()), f.w * 1000 + f.h, f.opened.len(),
             self.over.iter().enumerate().fold(changes.fold(self.pages.told(), |a, k| (a ^ k).wrapping_mul(0x0100_0193)), |a, (i, k)| if *k == 0 { a } else { a.wrapping_mul(0x0100_0193) ^ (i as u32) << 8 ^ *k as u32 }), f.walls.rev);
-        if key == self.key && self.less == self.drawn { return (false, false); }
+        let sources = || world.into_iter().flat_map(gem_core::World::bore_roof_sources);
+        if key == self.key && self.less == self.drawn && sources().eq(self.bore_roof_sources.iter().copied()) { return (false, false); }
         let new = (key.0, key.1) != (self.key.0, self.key.1);
         self.key = key;
+        self.bore_roof_sources.clear();
+        self.bore_roof_sources.extend(sources());
+        let bore_roofs: std::collections::BTreeMap<_, _> = world.into_iter()
+            .flat_map(gem_core::World::exposed_bore_roofs).collect();
         // Blocks lie square. So a wall that has lost one, and what meets it, stands upright from then on.
         let mut square: Vec<(i32, i32)> = f.walls.of.iter().filter(|w| crate::masonry::bitten(f, w.x, w.y).is_some()).map(|w| (w.x, w.y)).collect();
         square.extend(self.cracks.iter().flat_map(|d| f.doors[*d].tiles()));
@@ -454,7 +465,7 @@ impl Level {
         }
         if f.is_land() {
             if new { self.coping.clear(); }
-            self.build_land(f, &roof_top_cuts, &detached); self.lined_slabs(f); self.build_rubble_top(f); self.stone_decks(f); self.finish(f);
+            self.build_land(f, &roof_top_cuts, &detached, &bore_roofs); self.lined_slabs(f); self.build_rubble_top(f); self.stone_decks(f); self.finish(f);
             return (new, true);
         }
         let id = |x: i32, y: i32| (y * f.w + x) as usize;
@@ -480,11 +491,12 @@ impl Level {
             if solid(f, x, y) { continue; }
             let i = id(x, y);
             let missing = detached.get(&i).copied();
+            let bore_roof = bore_roofs.get(&i);
             let port = f.shaft_port(i, false);
             if let Some(port) = port { self.shafts.push((i, port)); }
             if caves.has(x, y) {
                 if missing.is_some() { crate::masonry::roof_cap(f, (x, y), None, missing, &mut self.slabs); }
-                caves.build(x, y, self.biomes[i], &self.stairs, &self.cracks, &lie, &ceil, &mut self.slabs, &mut self.pages);
+                caves.build(x, y, self.biomes[i], &self.stairs, &self.cracks, &lie, &ceil, bore_roof, &mut self.slabs, &mut self.pages);
                 continue;
             }
             let (fx, fy, g, c) = (x as f32, y as f32, ground(x, y), ceil(x, y));
@@ -497,8 +509,8 @@ impl Level {
             let steps = f.steps_in(id(x, y));
             let deep = f.bottomless(id(x, y));
             let excavated = f.excavated(id(x, y));
-            if deep || f.floor_hole(id(x, y)) {} else if excavated || port.is_some() {
-                crate::caves::bore_floor(f, (x, y), f.bed(id(x, y)), &mut self.slabs, &mut self.pages);
+            if deep || f.floor_hole(id(x, y)) {} else if excavated || port.is_some() || bore_roof.is_some() {
+                crate::caves::bore_floor(f, (x, y), f.bed(id(x, y)), bore_roof, &mut self.slabs, &mut self.pages);
             } else if let Some(s) = steps { Self::flight(&mut self.slabs, s, (fx, fy), g, two, mix); }
             else if wet {
                 let bed = f.bed(id(x, y));
@@ -781,7 +793,8 @@ impl Level {
     }
     /// A land with a sky. Every tile is a pile of what is solid and what is air, and wherever the air of one stands beside the
     /// solid of the next there is a face to see: so roofs have an outside, and hills a top.
-    fn build_land(&mut self, f: &Floor, roof_top_cuts: &std::collections::BTreeMap<usize, &[[i32; 3]]>, detached: &std::collections::BTreeMap<usize, &[[i32; 3]]>) {
+    fn build_land(&mut self, f: &Floor, roof_top_cuts: &std::collections::BTreeMap<usize, &[[i32; 3]]>, detached: &std::collections::BTreeMap<usize, &[[i32; 3]]>,
+        bore_roofs: &std::collections::BTreeMap<usize, gem_core::breach::BoreRoof>) {
         let id = |x: i32, y: i32| (y * f.w + x) as usize;
         let on = |x: i32, y: i32| x >= 0 && y >= 0 && x < f.w && y < f.h;
         let sea = |x: i32, y: i32| !on(x, y) || f.tiles[id(x, y)] == Tile::Void;
@@ -823,6 +836,7 @@ impl Level {
             if sea(x, y) || solid(f, x, y) && bitten(x, y) && !f.foothill_cut(x, y) { continue; }
             let (i, fx, fy, biome) = (id(x, y), x as f32, y as f32, self.biomes[id(x, y)]);
             let port = f.shaft_port(i, false);
+            let bore_roof = bore_roofs.get(&i);
             if let Some(port) = port { self.shafts.push((i, port)); }
             let cut_cap = roof_top_cuts.get(&i).copied().filter(|_| f.ceil[i] < SKY && !solid(f, x, y))
                 .or_else(|| f.cap_shaped(i).then_some(&[][..]));
@@ -853,8 +867,8 @@ impl Level {
                     // The cut cap draws the top of each surviving part.
                 } else if k == 0 && f.floor_hole(i) {
                     // The sides of the shaft still draw below.
-                } else if k == 0 && (f.bore_has_pockets(i) || port.is_some()) {
-                    crate::caves::bore_floor(f, (x, y), f.bed(i), &mut self.slabs, &mut self.pages);
+                } else if k == 0 && (bore_roof.is_some() || f.bore_has_pockets(i) || port.is_some()) {
+                    crate::caves::bore_floor(f, (x, y), f.bed(i), bore_roof, &mut self.slabs, &mut self.pages);
                 } else if let Some(steps) = f.steps_in(i).filter(|_| k == 0) {
                     let (two, mix) = f.border(i);
                     Self::flight(&mut self.slabs, steps, (fx, fy), f.ground[i], two, mix);
@@ -1112,6 +1126,45 @@ mod tests {
     use super::*;
 
     #[test]
+    fn an_exposed_bore_draws_the_lower_roof_before_it_breaks_through() {
+        use gem_core::World;
+
+        for (mut w, tile, (x, y)) in [World::lab_yard_bore().unwrap(), World::lab_laid_bore().unwrap()] {
+            let cap = |w: &World| w.exposed_bore_roofs().find(|(i, _)| *i == tile).map(|(_, p)| p);
+            assert!(cap(&w).is_none(), "the backing hides the laid material before it is cut");
+            let mut level = Level::default();
+            level.build_view(&w.floor, Some(&w));
+            w.lab_laid_bore_strike(x, y);
+            assert!(w.floor.shaft_port(tile, false).is_none());
+            for w in [w.clone(), World::resume(&w.save_exact()).unwrap()] {
+                let cap = cap(&w).expect("the backing has reached the laid roof");
+                let piece = cap.pieces.iter().filter(|p| p.from[0] <= x && x < p.to[0] && p.from[1] <= y && y < p.to[1])
+                    .max_by(|a, b| a.to[2].total_cmp(&b.to[2])).expect("a native roof grain under the strike");
+                let layer = if piece.of == Stuff::Iron { gem_matter::lay::IRON as u8 } else { built_of(piece.of) as u8 };
+                level.build_view(&w.floor, Some(&w));
+                let faces: Vec<_> = level.slabs.iter().filter(|s| s.meta[0] & 15 == FLOOR
+                    && (s.pos[0]..s.pos[0] + s.size[0]).contains(&x) && (s.pos[1]..s.pos[1] + s.size[1]).contains(&y)
+                    && s.pos[2] <= w.floor.bed(tile) + GRAIN).collect();
+                assert_eq!(faces.len(), 1, "one surface owns the exposed roof");
+                assert_eq!(faces[0].meta[3], RAW);
+                assert_eq!(faces[0].meta[1] & 15, layer & 15);
+                assert!((faces[0].pos[2] - piece.to[2]).abs() < 1e-5);
+            }
+            if w.floor.is_land() {
+                let under = gem_core::places::PlaceId::of(2, w.cycle);
+                let from = w.lie_here().unwrap();
+                let (u, v) = from.over(x.floor() as i32, y.floor() as i32);
+                let (a, b) = w.links().lie(under).under(u, v);
+                let upper = (w.floor.bed(tile), w.floor.opened.len(), w.floor.walls.rev);
+                w.place_within(under, |room| room.lab_unroof(a, b, a + 1, b + 1)).unwrap();
+                assert_eq!((w.floor.bed(tile), w.floor.opened.len(), w.floor.walls.rev), upper);
+                assert!(cap(&w).is_none(), "the detached roof no longer has a surface here");
+                assert!(level.build_view(&w.floor, Some(&w)).1, "the lower floor alone invalidates the upper view");
+            }
+        }
+    }
+
+    #[test]
     fn the_courtyard_draws_the_open_shaft_and_its_surviving_rim() {
         use gem_core::World;
 
@@ -1128,7 +1181,7 @@ mod tests {
         let rim = [(0.03, 0.03), (0.03, 0.97), (0.97, 0.03), (0.97, 0.97)].into_iter().map(|(x, y)| (fx + x, fy + y))
             .find(|&(x, y)| !port.contains(x, y)).expect("part of the rim still stands");
         let mut level = Level::default();
-        level.build(f);
+        level.build_view(f, Some(&world));
         let covers = |(x, y)| level.slabs.iter().any(|s| (s.meta[0] & 15) == FLOOR
             && s.pos[0] >= fx && s.pos[0] < fx + 1. && s.pos[1] >= fy && s.pos[1] < fy + 1.
             && (s.pos[0]..s.pos[0] + s.size[0]).contains(&x) && (s.pos[1]..s.pos[1] + s.size[1]).contains(&y));
@@ -1999,11 +2052,18 @@ mod tests {
             l.build(&f);
             let steps = flight(&l, &f);
             for s in l.slabs.iter().filter(|s| s.meta[0] & 15 == FLOOR && s.meta[3] == 0 && s.size[0] * s.size[1] > 0.) {
-                let two = if let Some(step) = steps.iter().find(|a| same_step(a, s)) {
-                    let of = gem_core::map::Biome::ALL[step.meta[1] as usize];
-                    (of, of)
-                } else { f.border(f.idx(s.pos[0] + s.size[0] * 0.5, s.pos[1] + s.size[1] * 0.5)).0 };
-                let [is, next] = [two.0, two.1].map(|b| gem_core::tread::laid(b).0.looks().chars);
+                let i = f.idx(s.pos[0] + s.size[0] * 0.5, s.pos[1] + s.size[1] * 0.5);
+                let [is, next] = if let Some(step) = steps.iter().find(|a| same_step(a, s)) {
+                    let look = step.meta[1] as usize;
+                    let stuff = if look == gem_matter::lay::IRON { Stuff::Iron }
+                    else { gem_core::tread::laid(gem_core::map::Biome::ALL[look]).0 };
+                    [stuff.looks().chars; 2]
+                } else if let Some(of) = f.lining_at(i).filter(|_| s.pos[2] <= snap(f.ground[i]) + 0.25) {
+                    [of.looks().chars; 2]
+                } else {
+                    let (a, b) = f.border(i).0;
+                    [a, b].map(|b| gem_core::tread::laid(b).0.looks().chars)
+                };
                 assert_eq!((s.meta[0] & CHARS != 0, s.meta[0] & CHARS << 1 != 0), (is, next), "{:?}", s.meta);
                 if is { chars += 1 } else { sooty += 1 }
             }
