@@ -3538,6 +3538,14 @@ pub mod reed_nursery {
     pub const AIM: f32 = -0.55;
 }
 
+/// One planting beside a timber saw.
+pub mod coppice {
+    /// Grains of loose leaf, degrees of warmth, and seconds of growth in the awake yard.
+    pub const CUTTINGS: u16 = 12;
+    pub const WARM: f32 = 6.;
+    pub const ROOTS: f32 = 32.;
+}
+
 /// How sound goes from tile to tile. See `crate::soundway`.
 pub mod soundway {
     /// Specks a noise sends out, and how often each is thrown back.

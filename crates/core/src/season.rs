@@ -120,6 +120,16 @@ impl Leaves { pub fn of(&self, thing: usize) -> f32 { self.of.get(thing).copied(
     pub fn all(&self) -> impl Iterator<Item = (usize, f32)> + '_ { self.trees.iter().map(|i| (*i as usize, self.of(*i as usize))) } }
 
 impl World {
+    /// Add a rooted shrub that has grown since this floor was laid.
+    pub(crate) fn leaves_add(&mut self, i: usize) {
+        if !self.sky.on { return; }
+        let age = self.leaf_now(i);
+        self.leaves.of.resize(self.floor.things.len(), 1.);
+        self.leaves.of[i] = age;
+        self.leaves.trees.push(i as u32);
+        self.leaves.rev = self.leaves.rev.wrapping_add(1);
+    }
+
     pub(crate) fn leaves_lay(&mut self) {
         self.leaves = Leaves { rev: self.leaves.rev.wrapping_add(1), ..Default::default() };
         if !self.sky.on { return; }

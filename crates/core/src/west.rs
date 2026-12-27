@@ -373,9 +373,129 @@ mod tests {
         let saved = World::resume(&w.save_exact()).unwrap();
         assert!(saved.floor.things[log].gone && is_saw(&saved.floor.things[saw]));
         assert!(!saved.saw_line(&saved.floor.things[saw]).1);
-        assert_eq!(saved.timber_saw_note().as_deref(), Some("The windfall by the lean-to is gone."));
+        assert_eq!(saved.timber_saw_note().unwrap(), saved.saw_line(&saved.floor.things[saw]).0.replace('\n', " "));
         saved.audit().unwrap();
         println!("seed 7: {wood} wood and {iron} iron for the saw, {left} grains in the damaged windfall, {before} wood carried to the bridge");
+    }
+
+    #[test]
+    fn a_coppice_turns_two_paid_plantings_into_boards_at_the_ravine() {
+        use crate::sky::Weather;
+        use crate::tuning::coppice::{CUTTINGS, ROOTS};
+        const FAIR: Weather = Weather { hour: 12., cloud: 0.1, rain: 0., snow: 0., mist: 0., wind: 0., warm: 14. };
+        let mut w = paid_yard(7);
+        w.sky.fix(Some(FAIR));
+        let t = w.floor.things.iter().find(|t| is_windfall(t)).unwrap();
+        let (log, plot) = (t.id, (t.x, t.y));
+        let [wood, iron] = saw::saw_cost();
+        w.player.craft.store.add(Stuff::Wood, wood);
+        w.player.craft.store.add(Stuff::Iron, iron);
+        w.lab_stand(crate::garden::MEADOW.0, crate::garden::MEADOW.1);
+        approach(&mut w, plot, None);
+        use_facing(&mut w, plot);
+        let bench = w.floor.things.iter().find(|t| is_saw(t)).expect("a paid timber saw");
+        let (saw, table) = (bench.id, (bench.x, bench.y));
+        // Start with an exhausted clearing, and nothing left from its windfall to pay for the bridge.
+        w.lab_wear(log, 0.);
+        w.smash(log);
+        w.finish_ahead();
+        let mut w = World::resume(&w.save_exact()).unwrap();
+        w.sky.fix(Some(FAIR));
+        approach(&mut w, table, None);
+        assert_eq!(stock(&w), 0);
+        use_facing(&mut w, table);
+        assert_eq!(w.floor.things[saw].t, 0.);
+        w.lab_store(Stuff::Leaf, 2 * CUTTINGS);
+        use_facing(&mut w, table);
+        let leaf = |w: &World| w.player.craft.store.of(Stuff::Leaf);
+        assert_eq!(leaf(&w), CUTTINGS);
+        use_facing(&mut w, table);
+        assert_eq!(leaf(&w), CUTTINGS);
+        let before = w.floor.things[saw].t;
+        assert!(before > ROOTS - 1. && before < ROOTS);
+
+        w.sky.fix(Some(Weather { warm: -1., ..FAIR }));
+        w.step(&Input::default());
+        assert_eq!(w.floor.things[saw].t, before);
+        let mut flooded = w.clone();
+        flooded.sky.fix(Some(FAIR));
+        flooded.lab_pour(Stuff::Water, plot.0, plot.1);
+        assert!(flooded.doused_at(plot.0, plot.1));
+        flooded.step(&Input::default());
+        assert_eq!(flooded.floor.things[saw].t, before);
+        flooded.finish_ahead();
+        w.lab_under();
+        w.phase = crate::Phase::Play;
+        w.finish_ahead();
+        let mut w = World::resume(&w.save_exact()).unwrap();
+        w.lab_up();
+        w.phase = crate::Phase::Play;
+        assert_eq!(w.floor.things[saw].t, before);
+        w.sky.fix(Some(FAIR));
+        let crop = |w: &World| w.floor.things.iter().position(|t| t.kind == ThingKind::Bush && t.n == saw as i32 && (t.x, t.y) == plot && !t.gone);
+        let total = |w: &World| stock(w) as usize + w.grains.iter().filter(|g| g.stuff == Stuff::Wood).count();
+        let mut yields = vec![];
+        let mut grown = None;
+        for harvest in 0..2 {
+            for _ in 0..(ROOTS / DT) as usize + 8 {
+                if crop(&w).is_some() { break; }
+                w.step(&Input::default());
+            }
+            let id = crop(&w).unwrap_or_else(|| {
+                let bench = &w.floor.things[saw];
+                panic!("crop {} at {plot:?}, saw {table:?}, timer {}: {:?}", harvest + 1, bench.t, w.saw_line(bench));
+            });
+            assert_eq!(grown.get_or_insert(id), &id);
+            let plan = plan(Figure::Bush);
+            let mut shrub = w.unprop(id);
+            if harvest == 1 {
+                for (i, s) in plan.slots.iter().enumerate().filter(|(_, s)| s.stuff == Stuff::Wood).take(7) { shrub.body.drop(s, i); }
+            }
+            let held = shrub.body.skin.iter().filter(|s| s.held && s.stuff == Stuff::Wood).count();
+            w.props.push(shrub);
+            approach(&mut w, table, None);
+            let before = total(&w);
+            assert!(w.saw_line(&w.floor.things[saw]).0.contains(&format!("{held} wood")));
+            use_facing(&mut w, table);
+            assert!(w.floor.things[id].gone);
+            assert_eq!(total(&w) - before, held);
+            yields.push(held);
+            let z = w.floor.ground_at(plot.0, plot.1);
+            route(&mut w, plot, z);
+            for _ in 0..180 { w.step(&Input::default()); }
+            if harvest == 0 {
+                let before_reeds = leaf(&w);
+                for x in [61.5, 62.5, 63.5] {
+                    w.lab_stand(x, 65.5);
+                    let aim = Some(std::f32::consts::FRAC_PI_2);
+                    for turn in 0..48 { w.step(&Input { aim, pitch: -0.5, attack: turn == 0, ..Default::default() }); }
+                    w.lab_stand(x, 66.5);
+                    for _ in 0..120 { w.step(&Input::default()); }
+                }
+                assert!(leaf(&w) >= before_reeds + CUTTINGS, "only {} new cuttings came in", leaf(&w) - before_reeds);
+                approach(&mut w, table, None);
+                let before_plant = leaf(&w);
+                use_facing(&mut w, table);
+                assert_eq!(leaf(&w), before_plant - CUTTINGS);
+                assert!(w.floor.things[saw].t > 0., "the next crop is rooting");
+            }
+        }
+        assert_eq!(yields[0] - yields[1], 7);
+        let (socket, high) = ({ let t = gap(&w); (t.x, t.y) }, Cut::new(w.floor.seed).high);
+        route(&mut w, (socket.0, socket.1 + 1.), high);
+        let paid = stock(&w);
+        assert!(paid >= bridge_wood(), "{paid} wood gathered from the two crops {yields:?}");
+        use_facing(&mut w, socket);
+        assert_eq!(stock(&w), paid - bridge_wood());
+        let tile = w.floor.idx(socket.0, socket.1);
+        assert!(w.floor.deck_over(tile).is_some());
+        w.finish_ahead();
+        let mut saved = World::resume(&w.save_exact()).unwrap();
+        assert!(saved.floor.things[grown.unwrap()].gone && saved.floor.deck_over(tile).is_some());
+        assert_eq!(stock(&saved), stock(&w));
+        saved.audit().unwrap();
+        saved.finish_ahead();
+        println!("Seed 7 coppice at {plot:?}, saw at {table:?}. Harvested {yields:?} wood and carried {paid} to the ravine.");
     }
 
     #[test]

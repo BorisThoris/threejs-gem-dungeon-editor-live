@@ -161,6 +161,7 @@ Ready in {} s", bed.t.ceil() as u32), false),
 
     pub(crate) fn garden_work_step(&mut self) {
         self.reed_nursery_step();
+        self.coppice_step();
         let Some(t) = self.working_bed().filter(|t| !t.gone) else { return };
         let (id, state, (x, y)) = (t.id, t.state, planted(t));
         if state == RIPE && self.work_crop(t).is_none() {
