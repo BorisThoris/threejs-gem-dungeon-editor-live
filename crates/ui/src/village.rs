@@ -81,10 +81,13 @@ impl Ui {
             hoist.draw(pen, room.top(hoist_h));
         }
         room.top(8.);
-        let back = room.top(button_h).left(126.);
-        let back = self.button(pen, 0, back, "Back to pause", true);
+        let mut buttons = room.top(button_h);
+        let back = self.button(pen, 0, buttons.left(126.), "Back to pause", true);
+        buttons.left(8.);
+        let orders = self.button(pen, 1, buttons.left(126.), "Road orders", true);
         self.end_window(pen);
         let key = self.footer(ctx, pen, "", "Back");
         if back || key { self.close(); }
+        else if orders { self.open(crate::ui::Screen::RoadOrders); }
     }
 }

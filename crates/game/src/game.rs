@@ -438,6 +438,7 @@ impl Game {
             stepped = true;
             if let Some(b) = &mut self.bot { *p = b.play(w); }
             let floor = w.floor.place;
+            let depth = w.depth;
             if self.lab && self.waiting.is_none() { clock.past.keep(w); }
             w.set_bites(self.settings.wounds);
             #[cfg(not(target_arch = "wasm32"))]
@@ -458,6 +459,12 @@ impl Game {
                     self.ui.say("No room to save the hoist receipt. Everything stays where it was.");
                     self.tape = None;
                 }
+            }
+            if !self.lab {
+                let returned = self.records.note_road_return(depth, w);
+                let practice = self.records.note_lake_break(w);
+                if practice { self.ui.say("The ice gave way. Find dry ground, then try the practice yard from Road orders."); }
+                if returned || practice { self.store.put("records", &self.records.to_text()); }
             }
             w.hears(w.seated());
             #[cfg(not(target_arch = "wasm32"))]
@@ -1374,6 +1381,40 @@ mod tests {
         let w = again.world.as_ref().unwrap();
         assert!(!w.home.road);
         assert_eq!(w.player.craft.store.of(gem_matter::Stuff::Wood), 3);
+    }
+
+    #[test]
+    fn a_lake_break_offers_practice_once_and_keeps_the_road_run_waiting() {
+        let all = std::rc::Rc::new(std::cell::RefCell::new(std::collections::BTreeMap::new()));
+        let mut g = Game::new(&gem_art::Atlas::load(), Store::Small(all, usize::MAX));
+        g.hub = true;
+        g.home.road = true;
+        g.start(Delver::ALL[0], Some(7));
+        let w = g.world.as_mut().unwrap();
+        let tile = w.lake.sheets.iter().find(|s| s.deep).unwrap().tile as i32;
+        let (x, y) = ((tile % w.floor.w) as f32 + 0.5, (tile / w.floor.w) as f32 + 0.5);
+        w.lab_ice(0.08);
+        w.lab_stand(x, y);
+        for _ in 0..600 {
+            if g.records.lake_practice { break; }
+            play(&mut g, 1);
+        }
+        assert!(g.records.lake_practice && Records::from_text(&g.store.get("records")).lake_practice);
+        assert!(g.ui.says("The ice gave way"));
+        g.act(Action::Practice);
+        assert!(g.waiting.is_none(), "find dry ground before visiting the yard");
+
+        let w = g.world.as_mut().unwrap();
+        w.finish_ahead();
+        let at = w.floor.start;
+        w.lab_stand(at.0, at.1);
+        let before = w.save_exact();
+        g.act(Action::Practice);
+        assert!(g.lab && g.waiting.is_some());
+        play(&mut g, 3);
+        g.act(Action::Practice);
+        assert!(!g.lab && g.waiting.is_none());
+        assert_eq!(g.world.as_ref().unwrap().save_exact(), before);
     }
 
     #[test]

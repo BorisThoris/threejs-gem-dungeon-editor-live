@@ -17,7 +17,7 @@ use crate::*;
 use gem_core::Phase;
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub enum Screen { Title, Choose, Deeds, Handbook, Records, Options, Hud, Pause, Satchel, Forge, Armory, Naming, Chart, Abandon, Floor, Cross, End, Which, Today, Guests, Friends, Address, Locker, Village }
+pub enum Screen { Title, Choose, Deeds, Handbook, Records, Options, Hud, Pause, Satchel, Forge, Armory, Naming, Chart, Abandon, Floor, Cross, End, Which, Today, Guests, Friends, Address, Locker, Village, RoadOrders }
 
 pub struct Ui {
     pub(crate) ground: crate::ground_pack::GroundPack,
@@ -196,6 +196,7 @@ impl Ui {
             Screen::Options => self.options(ctx, settings, &mut pen, &mut acts),
             Screen::Pause => self.pause(ctx, &mut pen, &mut acts),
             Screen::Village => self.village(ctx, &mut pen),
+            Screen::RoadOrders => self.road_orders(ctx, &mut pen, &mut acts),
             Screen::Abandon => self.abandon(ctx, &mut pen, &mut acts),
             Screen::Satchel => self.satchel(ctx, settings, &mut pen, &mut acts),
             Screen::Armory => self.armory(ctx, settings, &mut pen, &mut acts),
@@ -222,7 +223,7 @@ impl Ui {
         out.focus = self.chosen.unwrap_or((ctx.w / 2., ctx.h / 2.));
         out.screen = match self.top() {
             Screen::Title | Screen::Which => crate::Screen::Title, Screen::Choose | Screen::Today | Screen::Guests | Screen::Friends | Screen::Address => crate::Screen::Choose, Screen::Deeds | Screen::Handbook => crate::Screen::Deeds, Screen::Records => crate::Screen::Records, Screen::Options => crate::Screen::Options,
-            Screen::Hud => crate::Screen::Play, Screen::Satchel | Screen::Naming | Screen::Armory | Screen::Forge | Screen::Locker => crate::Screen::Satchel, Screen::Chart => crate::Screen::Map, Screen::Pause | Screen::Abandon | Screen::Village => crate::Screen::Pause,
+            Screen::Hud => crate::Screen::Play, Screen::Satchel | Screen::Naming | Screen::Armory | Screen::Forge | Screen::Locker => crate::Screen::Satchel, Screen::Chart => crate::Screen::Map, Screen::Pause | Screen::Abandon | Screen::Village | Screen::RoadOrders => crate::Screen::Pause,
             Screen::Floor => crate::Screen::Floor, Screen::Cross => crate::Screen::Crossroads,
             Screen::End => if ctx.world.is_some_and(|w| w.phase == Phase::Won) { crate::Screen::Won } else { crate::Screen::Lost },
         };

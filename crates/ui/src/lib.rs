@@ -19,6 +19,7 @@ mod hud;
 mod ground_pack;
 mod locker;
 mod village;
+mod road_orders;
 pub use ground_pack::{SET_DOWN, PUT_ON};
 mod icons;
 mod inspect;

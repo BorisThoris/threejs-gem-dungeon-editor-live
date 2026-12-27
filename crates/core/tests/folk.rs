@@ -733,3 +733,33 @@ fn the_road_cart_funds_either_village_project_but_not_both() {
     assert!(!w.home.hoist.ready() && iron(&w) == haul - WATCH_IRON);
     w.finish_ahead();
 }
+
+#[test]
+fn the_road_journal_keeps_real_returns_between_visits() {
+    let mut record = Records::from_text("rec1");
+    assert_eq!(record.road_returns, 0);
+    let home = Home { road: true, ..Default::default() };
+    let mut w = World::above_as(7, Delver::ALL[0], 7, home.clone(), Default::default());
+    assert!(matches!(w.road_builder(), road_orders::Builder::OldCart));
+    assert!(matches!(w.road_heist(), road_orders::Heist::NeedHoist));
+    assert!(!record.note_road_return(0, &w));
+    w.lab_under_by(1);
+    let from = w.depth;
+    assert!(!record.note_road_return(0, &w));
+    w.lab_up();
+    assert!(record.note_road_return(from, &w));
+    assert!(record.came_back_by(1) && !record.came_back_by(2));
+    assert!(!record.note_road_return(from, &w));
+    w.finish_ahead();
+    let record = Records::from_text(&record.to_text());
+
+    let mut w = World::above_as(8, Delver::ALL[1], 7, home, Default::default());
+    let mut other = Records::default();
+    w.lab_under_by(2);
+    let from = w.depth;
+    w.lab_up();
+    assert!(other.note_road_return(from, &w));
+    let joined = merge::records(&Records::default(), &record, &other);
+    assert!(!joined.came_back_by(0) && joined.came_back_by(1) && joined.came_back_by(2));
+    w.finish_ahead();
+}

@@ -1216,3 +1216,39 @@ fn tap_village_button(ui: &mut Ui, settings: &mut Settings, out: &mut UiFrame, s
     frame(ui, settings, out, scene, Press { pointer: at, down_now: true, held: true, ..Default::default() });
     frame(ui, settings, out, scene, Press { pointer: at, up_now: true, ..Default::default() });
 }
+
+#[test]
+fn road_orders_fit_and_offer_ice_practice_after_the_break() {
+    use crate::ui::Screen as Page;
+    let (atlas, _) = stage::atlas();
+    let mut scene = scene("pause");
+    let mut world = World::above_as(7, Delver::ALL[0], 7, home::Home { road: true, ..Default::default() }, Default::default());
+    world.lab_store(gem_matter::Stuff::Iron, tuning::hoist::IRON);
+    scene.world = Some(world);
+    scene.records = Records::from_text("rec1 returns=2 lake_practice=1");
+    let mut settings = scene.settings.clone();
+
+    for (w, h) in SIZES.into_iter().chain([(360., 270.)]) {
+        scene.device = Device::Touch;
+        let mut ui = Ui::new(&atlas);
+        ui.finger = finger(h);
+        let mut out = UiFrame::default();
+        for _ in 0..3 { ui.frame(&ctx(&scene, w, h), &mut settings, &mut out); }
+        ui.open(Page::Village);
+        ui.frame(&ctx(&scene, w, h), &mut settings, &mut out);
+        let at = ui.nav.at(1).expect("Road orders").mid();
+        let frame = |ui: &mut Ui, settings: &mut Settings, out: &mut UiFrame, scene: &stage::Scene, press| {
+            ui.frame(&Ctx { press, ..ctx(scene, w, h) }, settings, out);
+        };
+        tap_village_button(&mut ui, &mut settings, &mut out, &scene, at, frame);
+        assert_eq!(ui.top(), Page::RoadOrders);
+        ui.log = Log::default();
+        ui.frame(&ctx(&scene, w, h), &mut settings, &mut out);
+        let bad = faults("road orders", w, h, &ui.log, &out);
+        assert!(bad.is_empty(), "{w}x{h}: {bad:?}");
+        let words = ui.log.lines.iter().map(|l| l.2.as_str()).collect::<Vec<_>>().join(" ");
+        for s in ["Builder", "Explorer", "Heist", "Cave kept", "Practice ice"] {
+            assert!(words.contains(s), "{w}x{h}: {words}");
+        }
+    }
+}
