@@ -1343,14 +1343,25 @@ fn projects_fit_and_mark_one_site_in_the_current_yard() {
             frame(&mut ui, &mut settings, &mut out, &scene, Press::default());
             let bad = faults("projects", w, h, &ui.log, &out);
             assert!(bad.is_empty(), "{bad:?}");
-            let at = ui.nav.at(Project::ALL.len() as u32 + 1).expect("Mark on map").mid();
-            tap_village_button(&mut ui, &mut settings, &mut out, &scene, at, frame);
+            let mark = ui.nav.at(Project::ALL.len() as u32 + 1).expect("Project mark").mid();
+            if project == Project::Lightstone {
+                assert!(scene.world.as_ref().unwrap().project_brief(project).unwrap().at.is_none());
+                assert!(ui.log.lines.iter().any(|b| b.2.contains("Ask Ilse")));
+                tap_village_button(&mut ui, &mut settings, &mut out, &scene, mark, frame);
+                assert_eq!(ui.project_mark.unwrap().project, Project::Brushwood);
+                continue;
+            }
+            tap_village_button(&mut ui, &mut settings, &mut out, &scene, mark, frame);
             let world = scene.world.as_ref().unwrap();
             assert_eq!(ui.project_mark.unwrap().project, project);
             assert_eq!(signs(&ui, world), vec![world.project_brief(project).unwrap().at.unwrap()]);
             assert!(signs(&ui, &other).is_empty());
             assert!(world.floor.rooms.iter().map(|r| (r.visited, r.charted)).eq(known.iter().copied()));
         }
+        let pinned = Project::ALL.iter().position(|&p| p == ui.project_mark.unwrap().project).unwrap();
+        frame(&mut ui, &mut settings, &mut out, &scene, Press::default());
+        let row = ui.nav.at(pinned as u32 + 1).expect("Marked project").mid();
+        tap_village_button(&mut ui, &mut settings, &mut out, &scene, row, frame);
         frame(&mut ui, &mut settings, &mut out, &scene, Press::default());
         let at = ui.nav.at(Project::ALL.len() as u32 + 1).expect("Clear mark").mid();
         tap_village_button(&mut ui, &mut settings, &mut out, &scene, at, frame);

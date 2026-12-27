@@ -327,6 +327,8 @@ pub mod gear {
     pub const KILN_TILES: u16 = 10;
     /// Plate grains in the first stone apron fitted above.
     pub const KILN_FIRST_PLATES: u32 = 160;
+    /// Plate grains in the first harness Orra fits from loose light stone.
+    pub const MIRROR_FIRST_PLATES: u32 = 360;
     pub const MIRROR_SPARES: u16 = 6;
     pub const COAT_SIGNING: i32 = 4;
     pub const SIGNED_REWORK: u16 = 2;
@@ -3692,6 +3694,14 @@ pub mod earth {
 pub mod aloft {
     /// Whether any of what falls upwards is laid out in the world by itself. The rule holds either way, wherever there is any.
     pub const LAID: bool = false;
+    /// Room above the moored stone, its anchors and the delver.
+    pub const CAVE_HEADROOM: f32 = 2.3;
+    /// Rise a chain’s footing can meet, in tiles.
+    pub const CAVE_FOOTING: f32 = 0.2;
+    /// Leave this much room between the chains and another fixture, in tiles.
+    pub const CAVE_CLEAR: f32 = 1.15;
+    /// A wedge lets loose the first plate, with enough for a fit and a bath when gathered.
+    pub const CAVE_FIRST_CUT: usize = 500;
     /// What a person weighs with nothing in the bag, in grains of stone.
     pub const PERSON: f32 = 1800.;
     /// However much of it is in the bag, so much of a step is left.

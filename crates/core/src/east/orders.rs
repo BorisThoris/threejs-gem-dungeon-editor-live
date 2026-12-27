@@ -112,17 +112,20 @@ impl World {
             }
             Work::Mark | Work::Begin => {
                 let [first, second] = self.jobs.circuit.posts();
-                if matches!(work, Work::Mark) {
-                    self.home.folk[who].dealt = true;
-                    self.east_lays();
-                    if ![first, second].into_iter().all(|p| self.mark_works(p)) {
-                        self.write_checkpoint();
-                        self.say("Ilse could not set two sound posts for this yard.");
-                        return;
-                    }
+                let marking = matches!(work, Work::Mark);
+                let had_quarry = self.cave_stone_brief().0.is_some();
+                if marking { self.home.folk[who].dealt = true; }
+                self.east_lays();
+                if marking && ![first, second].into_iter().all(|p| self.mark_works(p)) {
+                    self.write_checkpoint();
+                    self.say("Ilse could not set two sound posts for this yard.");
+                    return;
                 }
                 self.jobs.circuit = Circuit { runs: self.jobs.circuit.runs, yard: self.floor.seed, stage: Stage::First };
-                self.say(format!("Ilse’s map marks the posts. Read the {}, then the {}, and bring her both readings.", name(first), name(second)));
+                let quarry = if !had_quarry && self.cave_stone_brief().0.is_some() {
+                    " The old cave mooring is marked under Road orders, in Projects."
+                } else { "" };
+                self.say(format!("Ilse’s map marks the posts. Read the {}, then the {}, and bring her both readings.{quarry}", name(first), name(second)));
             }
         }
         self.write_checkpoint();
@@ -206,6 +209,8 @@ mod tests {
         assert_eq!(w.east_marks().count(), 2);
         assert!(w.east_reading().dry.is_some());
         assert!(w.survey_order_note().unwrap().contains("Shore post first"));
+        let cave = crate::road_orders::Project::Lightstone;
+        assert!(w.project_brief(cave).is_some_and(|b| b.at.is_some()), "the surveyed cave has a quarry mark");
         let mut short = World::resume(&w.checkpoint_now()).expect("a short save keeps the marks and the survey");
         short.phase = Phase::Play;
         assert_eq!(short.east_marks().collect::<Vec<_>>(), w.east_marks().collect::<Vec<_>>());

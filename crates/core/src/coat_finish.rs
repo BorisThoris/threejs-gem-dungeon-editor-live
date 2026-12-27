@@ -1,6 +1,6 @@
 //! Orra works the grains still in a fitted coat. A patch brings its own work. Her mark belongs to the coat itself.
 
-use crate::arsenal::outfit::{KILN, QUIET_WATCH, REED, SUITS, WATCH};
+use crate::arsenal::outfit::{KILN, MIRROR, QUIET_WATCH, REED, SUITS, WATCH};
 use crate::ether::Body;
 use crate::pack::{In, Out};
 use crate::state::{Ev, Player, World};
@@ -253,7 +253,7 @@ pub(crate) fn face(b: &Body) -> f32 {
 fn exact_coat(f: Figure, b: &Body) -> bool {
     b.finish.any() || f == Figure::Ironhand && match crate::gear::lining(f, b) {
         REED => true,
-        KILN | WATCH | QUIET_WATCH => b.worn < b.clad,
+        KILN | MIRROR | WATCH | QUIET_WATCH => b.worn < b.clad,
         _ => false,
     }
 }

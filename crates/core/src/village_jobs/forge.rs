@@ -1,21 +1,27 @@
 //! Orra fits the first plates to a coat. More material can fill the gaps at the same anvil.
 
-use crate::arsenal::outfit::{KILN, QUIET_WATCH, WATCH};
+use crate::arsenal::outfit::{KILN, MIRROR, QUIET_WATCH, WATCH};
 use crate::ether::Body;
 use crate::gear::{coat_material, suit, suit_with};
-use crate::tuning::gear::{KILN_FIRST_PLATES, KILN_TILES, WATCH_PLATES};
+use crate::tuning::gear::{KILN_FIRST_PLATES, KILN_TILES, MIRROR_FIRST_PLATES, MIRROR_SPARES, WATCH_PLATES};
 use crate::{Ev, World};
 use gem_matter::{Figure, Stuff, plan};
 use std::sync::OnceLock;
 
 pub const FORGE_WATCH: u8 = 122;
 pub const FIT_KILN: u8 = 125;
+pub const FIT_MIRROR: u8 = 126;
 const SMITH: usize = 0;
 const FIGURE: Figure = Figure::Ironhand;
 
 fn kiln_stone() -> u16 {
     static COST: OnceLock<u16> = OnceLock::new();
     *COST.get_or_init(|| suit_with(FIGURE, KILN_FIRST_PLATES).worn as u16)
+}
+
+fn mirror_stone() -> u16 {
+    static COST: OnceLock<u16> = OnceLock::new();
+    *COST.get_or_init(|| suit_with(FIGURE, MIRROR_FIRST_PLATES).worn as u16)
 }
 
 impl World {
@@ -71,6 +77,27 @@ impl World {
         if let Err(why) = self.can_fit_kiln() { return self.say(why); }
         if !self.stock_used(Stuff::Stone, kiln_stone()) { return; }
         self.fit_coat(KILN, suit_with(FIGURE, KILN_FIRST_PLATES), "Orra fits a Kiln apron. Ask her to bed its tiles against burns.");
+    }
+
+    fn can_fit_mirror(&self) -> Result<(), String> {
+        self.can_fit_at_anvil()?;
+        if self.player.craft.store.of(Stuff::Lightstone) < mirror_stone() {
+            return Err("Follow Ilse’s cave mark for loose light stone, or bring some from below.".into());
+        }
+        Ok(())
+    }
+
+    pub(super) fn mirror_fit_choice(&self) -> (u8, &'static str, String, String, bool) {
+        let (carried, cost) = (self.player.craft.store.of(Stuff::Lightstone), mirror_stone());
+        let can = self.can_fit_mirror();
+        let note = can.as_ref().err().cloned().unwrap_or_else(|| format!("Bring {MIRROR_SPARES} more light stone to harden the plates in water. The hard face chips faster."));
+        (FIT_MIRROR, "Specialist work", "Fit a Mirror harness with Orra".into(), format!("{carried}/{cost} light stone. {note}"), can.is_ok())
+    }
+
+    pub(super) fn fit_mirror(&mut self) {
+        if let Err(why) = self.can_fit_mirror() { return self.say(why); }
+        if !self.stock_used(Stuff::Lightstone, mirror_stone()) { return; }
+        self.fit_coat(MIRROR, suit_with(FIGURE, MIRROR_FIRST_PLATES), "Orra fits a Mirror harness. Ask her to harden its face in water.");
     }
 
     fn fit_coat(&mut self, lining: u8, coat: Body, line: &'static str) {

@@ -2,7 +2,7 @@
 
 mod forge;
 mod supplies;
-pub use forge::{FIT_KILN, FORGE_WATCH};
+pub use forge::{FIT_KILN, FIT_MIRROR, FORGE_WATCH};
 pub use supplies::{DELIVER_SUPPLIES, COLLECT_SUPPLIES};
 use supplies::{Supply, BRAM};
 
@@ -174,6 +174,7 @@ impl World {
         }
         rows.push(self.watch_forge_choice());
         rows.push(self.kiln_fit_choice());
+        rows.push(self.mirror_fit_choice());
         rows.push(self.supply_choice());
     }
 
@@ -189,6 +190,7 @@ impl World {
     pub(crate) fn work_village_job(&mut self, n: u8) {
         if n == FORGE_WATCH { return self.forge_watch(); }
         if n == FIT_KILN { return self.fit_kiln(); }
+        if n == FIT_MIRROR { return self.fit_mirror(); }
         if matches!(n, DELIVER_SUPPLIES | COLLECT_SUPPLIES) { return self.work_supplies(n == COLLECT_SUPPLIES); }
         let (who, collect) = if n < COLLECT { ((n - RESERVE) as usize, false) } else { ((n - COLLECT) as usize, true) };
         let can = if collect { self.collect_village_job(who) } else { self.reserve_village_job(who) };
