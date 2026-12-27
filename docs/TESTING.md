@@ -20,7 +20,9 @@ Run from the workspace root with Python 3, Node 22 and Rust. In the shared Linux
 | Integrated group | `LANE=merge npm run test:group` | Quick workspace suite once per combined revision |
 | Release | `LANE=merge npm run test:release` | Manual full Rust suite. Separately verify web, device, graphics and paired bot comparisons |
 
-For a separate browser play measurement, use the hardware-verified `scripts/check-web.mjs` command with `--yard --warmup 25 --seconds 20`. The timer starts on the first submitted frame of play, skips the warmup, and measures the time between subsequent submitted frames with the browser clock. Capture follows the timed window. Keep the viewport, backend and seed fixed when comparing `--quality 1` (Full) with `--quality 3` (Coarse).
+For a separate browser play measurement, use the hardware-verified `scripts/check-web.mjs` command with `--yard --warmup 25 --seconds 20`. The clock starts on the first submitted frame after the shell enters play. The measurement skips the warmup and uses browser time between subsequent submissions. Capture follows the timed window. Keep the viewport, backend and seed fixed when comparing `--quality 1` (Full) with `--quality 3` (Coarse).
+
+For manual startup, time the first window submission and first control separately. The `loaded` line can mark a title or a covered transition. The diagnostic tour waits for a submitted HUD frame with the transition clear, then checks movement after W. [Browser diagnostics](DIAGNOSTICS.md).
 
 An exact run must print the expected pass. Zero matches, a missing binary, a deferred assertion and a crashed child cannot certify a case. In the quick suite a test that defers part of its work is listed as deferred. The full suite runs timing cases separately and fails on unexpected deferrals. Ignored research and report programs stay manual. Never set GEM_RENEW during verification.
 
