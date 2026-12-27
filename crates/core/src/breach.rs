@@ -590,6 +590,251 @@ mod tests {
         (w, tile, below, roof)
     }
 
+    /// A reachable lip and the clear part of the next floor in the same world column.
+    fn shaft_site(w: &World, lower: &Floor, below: Lie) -> Option<(usize, (f32, f32), (i32, i32))> {
+        let f = &w.floor;
+        let here = w.links().lie(f.place);
+        let walked = f.steps((w.player.x, w.player.y));
+        let reached = lower.reachable(false);
+        let clear = |ground: &Floor, at: usize| {
+            ground.tiles[at] == Tile::Floor && ground.flags[at] & SOLID == 0
+                && ground.door_at[at] < 0 && ground.deck_over(at).is_none()
+                && !ground.things.iter().any(|t| !t.gone && ground.idx(t.x, t.y) == at)
+        };
+        let face = |x: i32, y: i32| (x as f32 + 0.5, y as f32 + 0.5);
+        (0..f.tiles.len()).filter_map(|tile| {
+            let at = (tile as i32 % f.w, tile as i32 / f.w);
+            let center = face(at.0, at.1);
+            let (x, y) = here.over(at.0, at.1);
+            let landing = below.under(x, y);
+            if walked[tile] == u16::MAX || !lower.inside(landing.0, landing.1)
+                || !clear(f, tile) || w.links().hole_at(f.place, center.0, center.1)
+                || w.pools.at(center.0, center.1).is_some() { return None; }
+            let j = (landing.1 * lower.w + landing.0) as usize;
+            if !reached[j] || !clear(lower, j)
+                || if lower.depth == FLOORS + 1 { !crown_landing(lower, j) } else { crate::picks::shuts(lower, j) } {
+                return None;
+            }
+
+            let gap = f.bed(tile) - lower.ceil[j] + (here.nought - below.nought) as f32 / CELLS as f32;
+            if f.shaft_lip(at.0, at.1).is_none() || !(0.5..=4.5).contains(&gap) { return None; }
+            let stand = [(1, 0), (-1, 0), (0, 1), (0, -1)].into_iter().find_map(|(dx, dy)| {
+                let (x, y) = (at.0 + dx, at.1 + dy);
+                if !f.inside(x, y) { return None; }
+                let j = (y * f.w + x) as usize;
+                let (x, y) = face(x, y);
+                (walked[j] < u16::MAX && clear(f, j) && w.pools.at(x, y).is_none()
+                    && (f.ground_at(x, y) - f.ground_at(center.0, center.1)).abs() <= 0.3).then_some((x, y))
+            })?;
+            Some((gap, (tile, stand, landing)))
+        }).min_by(|a, b| a.0.against(&b.0)).map(|(_, site)| site)
+    }
+
+    #[test]
+    fn one_generated_run_reaches_the_crown_through_four_new_shafts() {
+        let (mut w, surface, first_landing, first_roof) = surface_with_room();
+        let beside = w.floor.beside(surface).find(|&i| w.floor.tiles[i] == Tile::Floor
+            && w.floor.flags[i] & SOLID == 0).unwrap();
+        let first_stand = ((beside as i32 % w.floor.w) as f32 + 0.5, (beside as i32 / w.floor.w) as f32 + 0.5);
+        let mut cuts = Vec::new();
+        for depth in 0..=FLOORS {
+            assert_eq!(w.depth, depth);
+            let from = w.floor.place;
+            let to = PlaceId::of(depth + 1, w.cycle);
+            let (tile, stand, landing) = if depth == 0 { (surface, first_stand, first_landing) } else {
+                assert!(w.below_wakes(), "survey beneath floor {depth}");
+                shaft_site(&w, w.shaft_floor(to).unwrap(), w.links().lie(to))
+                    .unwrap_or_else(|| panic!("no reachable roof alignment below floor {depth}, seed {}", w.seed))
+            };
+            let center = ((tile as i32 % w.floor.w) as f32 + 0.5, (tile as i32 / w.floor.w) as f32 + 0.5);
+            let column = w.ground_column(tile).0;
+            assert!(!w.links().hole_at(from, center.0, center.1));
+
+            // Position the delver on a reachable lip and feed the real material cut directly.
+            // Walking off the lip and falling still go through the ordinary input step.
+            w.mobs.clear();
+            w.player.max_lives = 20;
+            w.player.lives = 20;
+            if depth > 0 { w.sets_down(stand.0, stand.1); }
+            for _ in 0..42 {
+                if w.links().hole_at(from, center.0, center.1) { break; }
+                let refused = if depth == 0 { w.soil_bitten(tile, 0.5, Default::default()) }
+                    else { w.floor_bitten(tile, crate::tuning::picks::AT_MOST, Default::default()) };
+                assert!(refused.is_none(), "floor {depth}, tile {tile}: {refused:?}");
+                if depth > 0 { for _ in 0..45 { w.step(&Input::default()); } }
+                assert_eq!(w.floor.place, from, "the stance remains beside the cut");
+            }
+            let cut = *w.links().holes.iter().find(|h| (h.over, h.under, h.x, h.y) == (from, to, column.0, column.1))
+                .unwrap_or_else(|| panic!("no new shaft beneath floor {depth}, tile {tile}, seed {}", w.seed));
+            cuts.push(cut);
+            if depth == 0 {
+                // Begin above the unpaved aperture with a consistent previous position.
+                // Otherwise the first movement step sets the delver down at the pit's bottom.
+                w.sets_down(center.0, center.1);
+                let plane = w.links().lie(from).local_of([0., 0., cut.at as f32 / CELLS as f32])[2];
+                w.player.z = (first_roof + 0.5).larger(plane + 0.25).larger(w.player.z + 0.5);
+                w.player.pz = w.player.z;
+            }
+            for _ in 0..180 {
+                if w.floor.place == to { break; }
+                let walk_to = |offset: f32| if offset.abs() < 0.15 { 0. } else { offset.signum() * 0.65 };
+                w.step(&Input { mx: walk_to(center.0 - w.player.x), my: walk_to(center.1 - w.player.y), ..Default::default() });
+            }
+            let eyes = w.links().lie(w.floor.place).world_of([w.player.x, w.player.y, w.player.z + crate::tuning::EYE_H]);
+            assert_eq!(w.floor.place, to, "from floor {depth}: eyes {eyes:?}, speed {}, shaft {cut:?}", w.player.vz);
+            assert_eq!(w.phase, Phase::Play, "crossing from floor {depth} stays in play");
+            assert!(w.player.vz < 0. && eyes[2] < cut.at as f32 / CELLS as f32,
+                "from floor {depth}: the delver should cross the shaft in free fall, eyes {eyes:?}, speed {}, shaft {cut:?}", w.player.vz);
+            assert_eq!((w.player.x.floor() as i32, w.player.y.floor() as i32), landing, "mapped landing from floor {depth}");
+        }
+        let saved = World::resume(&w.save_exact()).expect("exact save after crossing four linked floors");
+        assert_eq!(saved.depth, FLOORS + 1);
+        assert!(saved.boss.is_some());
+        assert_eq!(cuts.len(), (FLOORS + 1) as usize);
+        assert!(cuts.iter().all(|cut| saved.links().holes.contains(cut)));
+    }
+
+    #[test]
+    fn courtyard_flags_give_way_to_a_walkable_shaft_into_the_surveyed_room() {
+        use crate::paving::{CHIP_DEPTH, TILE};
+        use gem_matter::{GRAIN, Stuff};
+
+        let center = |x: i32, y: i32| (x as f32 + 0.5, y as f32 + 0.5);
+        let point = |f: &Floor, i: usize| center(i as i32 % f.w, i as i32 / f.w);
+        let (left, top, wide, high) = crate::land::YARD;
+        let mut surveyed = Vec::new();
+        let site = (crate::land::LAND..crate::land::LAND + 16).find_map(|seed| {
+            let mut w = World::above(seed, crate::Delver::ALL[0]).with_breaks();
+            let from = w.floor.place;
+            let to = PlaceId::of(1, w.cycle);
+            if !w.below_wakes() {
+                surveyed.push(format!("{seed}: L1 did not wake"));
+                return None;
+            }
+            let above = w.links().lie(from);
+            let below = w.links().lie(to);
+            let lower = w.shaft_floor(to)?;
+            let reachable = lower.reachable(false);
+            let dry = |x, y| {
+                let f = &w.floor;
+                if !f.inside(x, y) { return false; }
+                let i = (y * f.w + x) as usize;
+                let (x, y) = center(x, y);
+                f.tiles[i] == Tile::Floor && f.flags[i] & SOLID == 0 && f.door_at[i] < 0
+                    && f.deck_over(i).is_none() && !f.floor_hole(i) && !f.heaps.on(i) && w.pools.at(x, y).is_none()
+            };
+            let (mut paved, mut rooms, mut rims) = (0, 0, 0);
+            let mut least_gap = f32::INFINITY;
+            let site = (top + 1..top + high - 1).flat_map(|y| (left + 1..left + wide - 1).map(move |x| (x, y)))
+                .filter_map(|(x, y)| {
+                    let f = &w.floor;
+                    let tile = (y * f.w + x) as usize;
+                    if !dry(x, y) || !f.yard_paving(tile)
+                        || !f.flags(x, y).iter().any(|b| b.of == Stuff::Stone && b.still != crate::paving::Still::Gone) { return None; }
+                    paved += 1;
+                    let (u, v) = above.over(x, y);
+                    let (a, b) = below.under(u, v);
+                    if !lower.inside(a, b) { return None; }
+                    let j = (b * lower.w + a) as usize;
+                    if lower.tiles[j] != Tile::Floor || lower.room_at[j] < 0
+                        || lower.flags[j] & SOLID != 0 || lower.door_at[j] >= 0 || lower.deck_over(j).is_some()
+                        || crate::picks::shuts(lower, j)
+                        || lower.things.iter().any(|t| !t.gone && lower.idx(t.x, t.y) == j) { return None; }
+                    rooms += 1;
+                    let gap = f.bed(tile) - lower.ceil[j] + (above.nought - below.nought) as f32 / CELLS as f32;
+                    least_gap = least_gap.smaller(gap);
+                    let roof = crate::tuning::beds::ROOF as f32 / crate::beds::TILE as f32;
+                    if gap < roof + 0.6 { return None; }
+                    let rim = [(x - 1, y), (x, y - 1), (x + 1, y), (x, y + 1)];
+                    let lip = rim.into_iter().filter(|&(a, b)| dry(a, b))
+                        .find(|&(a, b)| f.yard_paving((b * f.w + a) as usize))?;
+                    if rim.into_iter().filter(|&(a, b)| dry(a, b)).count() < 2 { return None; }
+                    rims += 1;
+                    Some(((!reachable[j], gap), (tile, lip, (a, b))))
+                }).min_by(|a, b| a.0.0.cmp(&b.0.0).then(a.0.1.against(&b.0.1)));
+            surveyed.push(format!("{seed}: {paved} paved, {rooms} over a clear room, {rims} with a lip and spoil space, smallest gap {least_gap:.2}"));
+            let (_, site) = site?;
+            let sill = w.surface_sill(site.0, Default::default())?;
+            Some((w, site.0, site.1, site.2, sill))
+        });
+        let (mut w, tile, lip, landing, sill) = site.unwrap_or_else(|| {
+            panic!("no intact courtyard paving over a clear first-floor room: {}", surveyed.join("; "))
+        });
+
+        let from = w.floor.place;
+        let to = PlaceId::of(1, w.cycle);
+        let before = w.floor.bed(tile);
+        let below = w.links().lie(to);
+        let old_holes = w.links().holes.len();
+        let (x, y) = (tile as i32 % w.floor.w, tile as i32 / w.floor.w);
+        let (px, py) = point(&w.floor, tile);
+        let (sx, sy) = center(lip.0, lip.1);
+        let face = (py - sy).arctangent2(px - sx);
+        let old_flag = [px, py, before - GRAIN * 0.5];
+        assert_eq!(w.ground_column(tile).1, landing);
+        assert!(w.floor.stands_in([px - 0.4, py - 0.4, before - GRAIN], [px + 0.4, py + 0.4, before], false)
+            .pieces.iter().any(|p| p.of == Stuff::Stone && p.kind == crate::pieces::Kind::Laid));
+
+        // Sweep across the tile with the real paving cutter and place what each cut removed.
+        for u in (0..TILE).step_by(8) {
+            let mut splinters = w.splinter_room();
+            let removed = w.cut_paving((x, y), false, |a, _, of| {
+                if (u..u + 8).contains(&(a - x * TILE)) && of == Stuff::Stone { CHIP_DEPTH } else { 0 }
+            }, &mut splinters)[Stuff::Stone as usize];
+            if removed > 0 { w.paving_spoil(px, py, false, Stuff::Stone, removed, face); }
+            if u == 0 { assert_eq!(w.floor.bed(tile), before, "the first cut is only a scar"); }
+            if w.floor.yard_backing(tile) { break; }
+        }
+        let backing = w.floor.bed(tile);
+        assert!(w.floor.yard_backing(tile) && sill < backing && backing < before);
+        assert!(w.floor.stands_at(old_flag).is_none(), "the old paving is no longer there");
+        assert_eq!(w.links().holes.len(), old_holes, "clearing flags still leaves solid backing");
+        assert_eq!(w.soil_bitten(tile, 0.25, Default::default()), None);
+        let cut = w.floor.bed(tile);
+        assert!(sill < cut && cut < backing);
+        assert!(w.floor.stands_at([px, py, cut - 0.05]).is_some());
+        assert_eq!(w.links().holes.len(), old_holes);
+
+        for _ in 0..(((backing - sill) / 0.5).ceil() as usize + 8) {
+            if w.floor.floor_hole(tile) { break; }
+            let height = w.floor.bed(tile);
+            assert_eq!(w.soil_bitten(tile, 0.5, Default::default()), None,
+                "seed {}, courtyard ({x},{y}), soil at {height:.2} above sill {sill:.2}", w.seed);
+        }
+        let (a, b) = w.ground_column(tile).0;
+        let hole = *w.links().holes.iter().find(|h| (h.over, h.under, h.x, h.y) == (from, to, a, b))
+            .unwrap_or_else(|| panic!("no shaft from seed {}, courtyard ({x},{y}), from {backing:.2} to {:.2} over sill {sill:.2}", w.seed, w.floor.bed(tile)));
+        assert_eq!((hole.w, hole.h), (1, 1));
+        assert_eq!(w.links().holes.len(), old_holes + 1);
+        assert_eq!(w.links().lie(to), below);
+        w.sets_down(sx, sy);
+        w.mobs.clear();
+        let mut w = World::resume(&w.save_exact()).expect("the linked courtyard reloads");
+        assert!(w.links().holes.contains(&hole));
+        assert!(w.floor.floor_hole(tile));
+        let z = w.floor.bed(tile);
+        assert!(w.floor.stands_in([px - 0.1, py - 0.1, z - 0.1], [px + 0.1, py + 0.1, z + 0.1], true).pieces.is_empty());
+
+        assert_eq!(w.place_within(to, |w| {
+            let (x, y) = center(landing.0, landing.1);
+            let i = w.floor.idx(x, y);
+            let z = w.floor.ceil[i];
+            w.floor.roof_hole(i) && w.floor.stands_in([x - 0.1, y - 0.1, z - 0.1], [x + 0.1, y + 0.1, z + 0.1], true).pieces.is_empty()
+        }), Some(true));
+        let sight = w.sights().into_iter().find(|s| s.to == to && s.down).expect("the lower room is visible from the courtyard");
+        let height = (hole.at - w.links().lie(from).nought) as f32 / CELLS as f32;
+        assert!(sight.open.contains(&([x as f32, y as f32, 1., 1.], height)));
+
+        for _ in 0..180 {
+            if w.floor.place == to { break; }
+            let step = |d: f32| if d.abs() < 0.15 { 0. } else { d.signum() * 0.65 };
+            w.step(&Input { mx: step(px - w.player.x), my: step(py - w.player.y), ..Default::default() });
+        }
+        assert_eq!(w.floor.place, to, "the player walks from the paved rim and falls through");
+        assert!(w.player.vz < 0.);
+        assert_eq!((w.player.x.floor() as i32, w.player.y.floor() as i32), landing);
+    }
+
     #[test]
     fn a_surface_cut_reaches_the_room_it_was_dug_over() {
         let (w, tile, (a, b), roof) = surface_with_room();
