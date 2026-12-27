@@ -252,6 +252,16 @@ impl Company {
             } else { one.moved[hand] = None; }
             let blade = one.moved[hand].as_ref().map(|(_, held)| held).or(one.blades[hand].as_ref()).filter(|_| weapon.is_some());
             let item = id | (2 + 2 * h.index() as u32);
+            if let Some(grip) = moving[hand].and_then(draw::Moving::floor_during_stow)
+                && let Some((arm, blade, held)) = &one.blades[hand] {
+                let by = draw::in_body(grip, V(x, y, g), face);
+                if let Some(way) = held { self.parts = in_grip(*arm, *way, by.at, by.turn, 1.); }
+                else { moves::hold(*arm, &by, &mut self.parts); }
+                turn(&mut self.parts);
+                // The two mount slots use the lower two carry IDs for this seat.
+                let waiting = CARRY | seat << 2 | (2 + hand as u32);
+                out.body(waiting, *arm, blade, g, 0., 0., |parts, _| std::mem::swap(parts, &mut self.parts));
+            }
             if let Some(t) = p.torch_held(h).filter(|_| moving[hand].is_none()) {
                 let k = &t.piece;
                 self.parts = in_grip(k.figure, k.grip, by.at, by.turn, 1.);

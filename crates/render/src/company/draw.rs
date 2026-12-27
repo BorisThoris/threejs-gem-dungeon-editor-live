@@ -33,6 +33,11 @@ pub(super) struct Moving {
     pub floor: Option<Grip>,
 }
 
+impl Moving {
+    /// The incoming weapon waits on the floor while the outgoing weapon is still in the hand.
+    pub fn floor_during_stow(self) -> Option<Grip> { self.floor.filter(|_| self.putting.is_some()) }
+}
+
 pub(super) fn in_body(grip: Grip, origin: V, face: f32) -> Grip {
     let turn = gem_matter::yaw(-face);
     Grip { at: turn.go(grip.at - origin), turn: turn.then(grip.turn) }
@@ -158,7 +163,7 @@ impl Draws {
         if let Some((weapon, to)) = stowed {
             let end = time(to);
             if t < end {
-                return Some(Moving { weapon: Some(weapon), reach: Reach::Place(to, t / end), fixed: None, putting: Some(to), floor: None });
+                return Some(Moving { weapon: Some(weapon), reach: Reach::Place(to, t / end), fixed: None, putting: Some(to), floor });
             }
             t -= end;
         }
@@ -297,10 +302,17 @@ mod tests {
         let h = Hand::Right;
         assert!(anim.moving(h).is_none());
         anim.step(visible, &w.events, seat, 0., true);
-        let putting = anim.moving(h).unwrap().putting.map_or(0., time);
-        anim.step(visible, &[], seat, putting + 0.205, true);
+        let stowing = anim.moving(h).unwrap();
+        assert_eq!(stowing.weapon, Some(Weapon::Sword));
+        let waiting = stowing.floor_during_stow().unwrap();
+        let putting = time(stowing.putting.unwrap());
+        anim.step(visible, &[], seat, putting - 0.01, true);
+        assert_eq!(anim.moving(h).unwrap().floor_during_stow(), Some(waiting));
+        anim.step(visible, &[], seat, 0.215, true);
         let reaching = anim.moving(h).unwrap();
         let from = reaching.floor.unwrap();
+        assert_eq!(from, waiting);
+        assert_eq!(reaching.floor_during_stow(), None);
         assert_eq!(reaching.fixed, Some(DrawFrom::Floor));
         let reference = moves::hand_grips(Figure::Vagrant, &Moves::default());
         let mut posed = Vec::new();
@@ -315,6 +327,7 @@ mod tests {
         let floor = in_body(from, V(5., 8., 0.), -0.6);
         anim.step(visible, &[], seat, 0.006, true);
         let lifting = anim.moving(h).unwrap();
+        assert_eq!(lifting.floor_during_stow(), None);
         assert_eq!(lifting.fixed, None);
         let grip = lifting.reach.grip(h, reference, 0., Some(floor));
         assert!((grip.at - floor.at).len() < 0.02);
