@@ -279,6 +279,19 @@ impl Grains {
         } else if !body.skin.is_empty() { skin = self.skin(id, f, body); }
         self.items.push(Item { f, parts: (from, self.parts.len() as u32), mid, r: plan(f).size.1.max(1.), skin, hot: std::mem::take(&mut self.hot) * bank::ALIGHT as f32, ground, own, stands: self.load.is_some(), snow: 0., flash, glow, cut: 99., flags: if holes { HOLES } else { 0 } | ((std::mem::take(&mut self.wet).clamp(0., 1.) * 255.) as u32) << WET | ((std::mem::take(&mut self.sick).clamp(0., 1.) * 15.).ceil() as u32) << SICK });
     }
+    pub(crate) fn leaving_hand(&mut self, figure: Figure, pose: Part) {
+        let body = Body::default();
+        self.body(0, figure, &body, 0., 0., 0., |parts, _|
+            crate::hands::shaft(figure, pose.at, pose.turn, parts));
+        if let Some(item) = self.items.last_mut() {
+            let from = item.parts.0 as usize;
+            let hidden = if self.lens == Lens::Off {
+                crate::weapon_mesh::draw(&mut self.weapon_mesh, figure, &body, &self.parts[from..], 0., 0.)
+            } else { 0 };
+            item.flags |= HAND | (hidden << 24);
+        }
+    }
+
     /// The last of them is not seen above this height.
     pub fn trim(&mut self, h: f32) { if let Some(i) = self.items.last_mut() { i.cut = h; } }
     /// So deep lies snow on the last of them.
@@ -369,6 +382,11 @@ impl Grains {
         let skin = self.skin(HELD | (left as u32) << 26 | skin_key | f as u32, f, body);
         self.items.push(Item { f, parts: (from, self.parts.len() as u32), mid: e, r: 9., skin, hot: hot * bank::ALIGHT as f32, ground: 0., own: None, stands: false, snow: 0., flash: 0., glow, cut: 99., flags });
         fire
+    }
+
+    pub(crate) fn held_part(arm: Figure, part: Part, shift: V, cam: &crate::camera::Camera, left: bool) -> Part {
+        let (eye, go) = held_frame(arm, cam, left);
+        Part { at: eye + go(part.at + shift), turn: gem_matter::R(go(part.turn.0), go(part.turn.1), go(part.turn.2)) }
     }
 
     /// Where a place in one of the parts of what was `held` last is, in the world.

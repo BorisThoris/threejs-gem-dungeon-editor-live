@@ -42,9 +42,10 @@ pub struct Hands {
     parried: Option<(Weapon, Hand, f32, f32)>,
     fired: Option<(Weapon, Hand, f32)>,
     pub muzzle: Option<[f32; 3]>,
+    pub(crate) ready_shaft: Option<crate::scene::ReadyShaft>,
 }
 type Worn = (u32, u32, bool, (u32, u32), u32, u64, Option<Make>);
-impl Default for Hands { fn default() -> Self { Hands { grips: Vec::with_capacity(4), held: None, since: -99., draw: 0., bow_loosed: None, lever: 0., up: 0., rest: 0., motion: strap::Motion::default(), lamp: 0., still: 0., cast: 0., flame: None, arms: vec![], revs: 0, who: Delver::ALL[0], leg: None, found: None, shield: [0.; 2], jolt: [0.; 2], torch: [0.; 2], blaze: Flames::default(), bed: vec![], parried: None, fired: None, muzzle: None } } }
+impl Default for Hands { fn default() -> Self { Hands { grips: Vec::with_capacity(4), held: None, since: -99., draw: 0., bow_loosed: None, lever: 0., up: 0., rest: 0., motion: strap::Motion::default(), lamp: 0., still: 0., cast: 0., flame: None, arms: vec![], revs: 0, who: Delver::ALL[0], leg: None, found: None, shield: [0.; 2], jolt: [0.; 2], torch: [0.; 2], blaze: Flames::default(), bed: vec![], parried: None, fired: None, muzzle: None, ready_shaft: None } } }
 
 /// Dress only the weapon. Bands run round the actual grip axis, across the joins between parts.
 fn inlay(b: &mut Body, f: Figure, m: Make) {
@@ -239,7 +240,7 @@ fn fitting_parts(p: &gem_core::Player, w: Weapon, act: Do, t: f32, parts: &mut V
 
 
 impl Hands {
-    pub fn forget(&mut self) { self.held = None; self.since = -99.; self.draw = 0.; self.bow_loosed = None; self.lever = 0.; self.up = 0.; self.parried = None; self.fired = None; self.muzzle = None; }
+    pub fn forget(&mut self) { self.held = None; self.since = -99.; self.draw = 0.; self.bow_loosed = None; self.lever = 0.; self.up = 0.; self.parried = None; self.fired = None; self.muzzle = None; self.ready_shaft = None; }
 
     /// The body of an arm, made again when what it holds or has on has changed.
     pub(crate) fn arm(&mut self, f: Figure, w: Option<Weapon>, p: &gem_core::Player, bled: u32) -> &Body {
@@ -560,22 +561,20 @@ impl Hands {
             }
             out.spare[0] = parts;
         }
-        // The shaft shares the bow’s frame until it leaves the fingers.
-        if present && bow && !stowed && p.arms.arrows > 0 && release.is_none() {
+        let ready_shaft = if present && bow && !stowed && p.arms.arrows > 0 && release.is_none() {
             let arrow = Figure::Arrow.look(p.arms.head.min(8) as usize);
             let (tail, turn) = gem_matter::hands::nocked(act, u);
+            Some((arrow, gem_matter::Part { at: string.unwrap_or(tail), turn }))
+        } else if crossbow && present && p.arms.arrows > 0 {
+            gem_matter::hands::bolt_in_rail(act, u).map(|(at, turn)|
+                (Figure::CrossbowBolt, gem_matter::Part { at, turn }))
+        } else { None };
+        if let Some((figure, pose)) = ready_shaft {
             let mut parts = std::mem::take(&mut out.spare[0]);
-            shaft(arrow, string.unwrap_or(tail), turn, &mut parts);
-            out.held_as_on(f, arrow, self.arm(arrow, None, p, 0), &parts, shift, cam, 0., 0., left);
-            out.spare[0] = parts;
-        }
-        if crossbow && present && p.arms.arrows > 0
-            && let Some((tail, turn)) = gem_matter::hands::bolt_in_rail(act, u)
-        {
-            let bolt = Figure::CrossbowBolt;
-            let mut parts = std::mem::take(&mut out.spare[0]);
-            shaft(bolt, tail, turn, &mut parts);
-            out.held_as_on(f, bolt, self.arm(bolt, None, p, 0), &parts, shift, cam, 0., 0., left);
+            shaft(figure, pose.at, pose.turn, &mut parts);
+            out.held_as_on(f, figure, self.arm(figure, None, p, 0), &parts, shift, cam, 0., 0., left);
+            self.ready_shaft = Some(crate::scene::ReadyShaft { seat: w.seated(), figure,
+                pose: Grains::held_part(f, pose, shift, cam, left) });
             out.spare[0] = parts;
         }
         if let Some(other) = off {

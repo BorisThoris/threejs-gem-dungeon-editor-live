@@ -307,11 +307,20 @@ impl Event {
 
     pub fn charged_swing(self) -> bool { self.kind == Ev::Swing && self.cells == 1 }
 
+    pub(crate) const BOLT_RELEASE: u32 = u32::MAX;
+
+    /// Which seat loosed the shaft, and whether it came from a string or a rail.
+    pub fn shaft_release(self) -> Option<(usize, Weapon)> {
+        let seat = (self.cells >> 32) as usize;
+        if self.kind != Ev::BowDraws || self.n != 2. || seat == 0 { return None; }
+        let weapon = if self.cells as u32 == Self::BOLT_RELEASE { Weapon::Crossbow } else { Weapon::Bow };
+        Some((seat - 1, weapon))
+    }
+
     /// The seat and tension of a hand bow as its shaft leaves the string.
     pub fn bow_release(self) -> Option<(usize, f32)> {
-        let seat = (self.cells >> 32) as usize;
-        (self.kind == Ev::BowDraws && self.n == 2. && seat > 0)
-            .then(|| (seat - 1, f32::from_bits(self.cells as u32)))
+        let (seat, weapon) = self.shaft_release()?;
+        (weapon == Weapon::Bow).then(|| (seat, f32::from_bits(self.cells as u32)))
     }
 
     /// The seat that fired this report.

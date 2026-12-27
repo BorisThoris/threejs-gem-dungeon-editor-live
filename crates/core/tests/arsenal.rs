@@ -75,6 +75,9 @@ fn crossbow_loads_once_and_only_fires_on_a_new_press() {
     }
     assert_eq!(loaded.shafts().len(), 1);
     assert_eq!(loaded.shafts()[0].figure(), Figure::CrossbowBolt);
+    let releases: Vec<_> = loaded.events.iter().filter_map(|e| e.shaft_release()).collect();
+    assert_eq!(releases, [(0, Crossbow)]);
+    assert!(loaded.events.iter().all(|e| e.bow_release().is_none()));
     assert_eq!(loaded.player.arms.arrows, 1);
     assert_eq!(loaded.player.charges, 4);
     assert!(!loaded.player.crossbow_loaded());

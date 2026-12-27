@@ -40,6 +40,9 @@ pub struct Glow { pub at: [f32; 4], pub color: [f32; 4], /// Where on the pictur
     pub ends: f32, /// How many times as strong it is just now as it is on the whole: a flame wavers.
     pub gain: f32 }
 
+mod shaft_flight;
+pub(crate) use shaft_flight::ReadyShaft;
+
 const MAX_LIGHTS: usize = 48;
 
 /// The viewer needs room for a shaft to pass the eye without covering the view.
@@ -57,7 +60,7 @@ struct Look { rgb: [f32; 3], show: f32, flash: f32, gloss: f32, /// Nothing abov
 const PLAINLY: Look = Look { rgb: [1.; 3], show: 1., flash: 0., gloss: 0., cut: 9., glow: 1. };
 
 /// What the picture is taken of this frame.
-pub struct Shot<'a> { pub pack: Option<usize>, pub(crate) pack_motion: &'a crate::pack_motion::PackMotion, pub floor: &'a Floor, pub world: Option<&'a World>, pub(crate) events: &'a [gem_core::Event], pub level: &'a Level, pub cam: &'a Camera, pub pools: &'a Pools, pub glide: &'a Glide, pub day: Option<&'a Day>, pub time: f32, pub dt: f32, pub alpha: f32, /// No light flickers or flashes; and nothing that only stirs stirs.
+pub struct Shot<'a> { pub(crate) ready_shaft: Option<ReadyShaft>, pub pack: Option<usize>, pub(crate) pack_motion: &'a crate::pack_motion::PackMotion, pub floor: &'a Floor, pub world: Option<&'a World>, pub(crate) events: &'a [gem_core::Event], pub level: &'a Level, pub cam: &'a Camera, pub pools: &'a Pools, pub glide: &'a Glide, pub day: Option<&'a Day>, pub time: f32, pub dt: f32, pub alpha: f32, /// No light flickers or flashes; and nothing that only stirs stirs.
     pub even: bool, pub still: bool }
 impl Shot<'_> { /// How far open a door is drawn.
     fn opens(&self, i: usize) -> f32 { self.glide.at(What::Door, i as u32, self.floor.doors[i].open) }
@@ -86,7 +89,7 @@ pub struct Scene {
     /// x, y, radius, height of bodies that throw shadows.
     pub movers: [[f32; 4]; 8], /// The height each begins at and how dark its shadow is, by twos.
     pub under: [[f32; 4]; 4], casts: Casts, near: Near, lit: Lit, beside: Beside, flames: Flames, /// Whole furniture that glows.
-    glowing: Vec<(u64, Shine, V3)>, parts: Vec<Part>,
+    glowing: Vec<(u64, Shine, V3)>, parts: Vec<Part>, shaft_flight: Option<shaft_flight::Flight>,
     /// Light on the player's hands, in the camera's axes: the strongest by direction, and the rest.
     pub hand_dir: [[f32; 4]; 2], pub hand_color: [[f32; 4]; 2],
     /// How clearly each vein can be made out, easing as the lamp goes up and down.
@@ -130,7 +133,7 @@ const LOOSE: u64 = 1 << 41;
 const IN_HAND: f32 = 0.085;
 
 impl Scene {
-    pub fn forget(&mut self) { self.unseen.clear(); self.casts.forget(); self.near.forget(); self.lit.forget(); self.beside.forget(); self.flames.forget(); self.nights = Default::default(); self.company.forget(); }
+    pub fn forget(&mut self) { self.unseen.clear(); self.casts.forget(); self.near.forget(); self.lit.forget(); self.beside.forget(); self.flames.forget(); self.nights = Default::default(); self.company.forget(); self.shaft_flight = None; }
     fn put(&mut self, r: Rect, pos: V3, turn: f32, size: f32, l: Look) {
         if l.show <= 0. || r.w == 0 { return; }
         let b = |v: f32| (v * 255.).clamp(0., 255.) as u8;
@@ -155,6 +158,19 @@ impl Scene {
         self.floor_fires(s, m);
         self.glowing.clear();
         if let Some(w) = s.world {
+            let seat = w.seated();
+            if let Some(ready) = s.ready_shaft.filter(|ready| ready.seat == seat)
+                && let Some(e) = s.events.iter().rev().find(|e| {
+                    let weapon = if ready.figure == Figure::CrossbowBolt { Weapon::Crossbow } else { Weapon::Bow };
+                    e.shaft_release() == Some((seat, weapon))
+                })
+            {
+                let start = V(e.x, e.y, w.player.z + e.h);
+                self.shaft_flight = w.player.arms.shot.last().and_then(|shaft|
+                    shaft_flight::Flight::start(ready, start, shaft, s.time));
+            }
+            self.shaft_flight = self.shaft_flight.and_then(|flight|
+                w.player.arms.shot.last().and_then(|shaft| flight.follow(seat, shaft, s.time)));
             // The player throws a shadow like anybody else, just not from the lamp in their own hand.
             let g = s.level.ground_at(s.cam.eye[0], s.cam.eye[1]);
             (self.movers[0], self.under[0]) = ([s.cam.eye[0], s.cam.eye[1], 0.25, g + 1.6], [g - 1., 1., 0., 0.]);
@@ -164,14 +180,22 @@ impl Scene {
                     m.put(still(Figure::WStaff, [x, y, ground], face + FRAC_PI_2));
                     if let Some(head) = crate::hands::staff_head(p) { m.put(still(head, [x, y, ground + gem_matter::hands::STAFF_GRIP], face + FRAC_PI_2)); }
                 }
-                for a in &p.arms.shot {
+                for (i, a) in p.arms.shot.iter().enumerate() {
                     let turn = gem_matter::aim(a.v, V(0., 0., 1.));
                     let f = a.figure();
-                    let length = turn.2 * gem_matter::hands::shaft_length(f);
-                    let tail = a.at + a.v * ((s.alpha - 1.) * DT) - length;
-                    let [x, y, z] = s.cam.eye;
-                    if !shaft_is_clear(V(x, y, z), tail, length) { continue; }
-                    m.body(0, f, &Body::default(), 0., 0., 0., |parts, _| crate::hands::shaft(f, tail, turn, parts));
+                    let length = gem_matter::hands::shaft_length(f);
+                    let tip = a.at + a.v * ((s.alpha - 1.) * DT);
+                    let eye = V(s.cam.eye[0], s.cam.eye[1], s.cam.eye[2]);
+                    let ready = self.shaft_flight.filter(|_| k == seat && i + 1 == p.arms.shot.len());
+                    let clear = |pose: &Part| shaft_is_clear(eye, pose.at, pose.turn.2 * length);
+                    let bridge = ready.and_then(|flight| flight.pose(tip, turn)).filter(clear);
+                    let pose = bridge.unwrap_or(Part { at: tip - turn.2 * length, turn });
+                    let tail = pose.at;
+                    if bridge.is_some() && ready.is_some_and(|flight| flight.leaving_hand(tip)) {
+                        m.leaving_hand(f, pose);
+                    } else if clear(&pose) {
+                        m.body(0, f, &Body::default(), 0., 0., 0., |parts, _| crate::hands::shaft(f, tail, pose.turn, parts));
+                    } else { continue; }
                     if f == Figure::LineArrow && k == w.seated() {
                         let hand = |i: usize| s.cam.eye[i] + s.cam.fwd[i] * 0.55 + s.cam.right[i] * 0.17 - s.cam.up[i] * 0.19;
                         let from = V(hand(0), hand(1), hand(2));

@@ -100,9 +100,9 @@ impl World {
         let damage = if crossbow { (w.info().damage + stats.damage).clamp(1, 4) } else if bulb.is_some() { 1 } else { (1 + (draw * 2.).round() as i32 + stats.damage).max(1) };
         p.arms.shot.push(Shaft { at, v, head, damage, rune, left: w.info().reach * stats.reach });
         if gun { self.gun_fired(w); }
-        else if crossbow { self.emit(Ev::BowDraws, x, y, 2.); }
         else {
-            let cells = ((self.seated() as u64 + 1) << 32) | u64::from(draw.to_bits());
+            let payload = if crossbow { Event::BOLT_RELEASE } else { draw.to_bits() };
+            let cells = ((self.seated() as u64 + 1) << 32) | u64::from(payload);
             self.events.push(Event { kind: Ev::BowDraws, x, y, h: self.player.eyes() - 0.1, n: 2., cells, mob: None });
         }
         self.noise(x, y, w.info().noise * stats.noise, true);
