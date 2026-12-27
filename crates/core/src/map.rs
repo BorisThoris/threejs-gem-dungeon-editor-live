@@ -66,7 +66,7 @@ pub struct Door {
     /// 0 shut .. 1 open.
     pub open: f32, pub locked: bool, pub barred: bool, /// A trap grate is down until this world time.
     pub grate_until: f32, pub jammed: bool, pub seen: bool,
-    pub hits: i32, /// There is no leaf in it any more, and it never shuts again.
+    pub hits: i32, /// The latch or the leaf has gone, and the leaf can no longer shut.
     pub broken: bool, /// Tiles from side to side.
     pub wide: i32,
 }
