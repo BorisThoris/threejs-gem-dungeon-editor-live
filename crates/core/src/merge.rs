@@ -34,6 +34,7 @@ pub fn records(was: &Records, ours: &Records, theirs: &Records) -> Records {
 /// news they talk about is ours, if there is any. The hooks are for the lost of both, and the newest of them where there are too many.
 pub fn home(ours: &Home, theirs: &Home) -> Home {
     let mut h = ours.clone();
+    h.road |= theirs.road;
     for (a, b) in h.folk.iter_mut().zip(&theirs.folk) { (a.met, a.dealt, a.sore) = (a.met | b.met, a.dealt | b.dealt, a.sore.larger(b.sore)); }
     if h.last.is_none() {
         h.last = theirs.last;
