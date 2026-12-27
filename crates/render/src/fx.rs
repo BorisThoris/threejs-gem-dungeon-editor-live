@@ -150,7 +150,7 @@ impl Fx {
                 cam.recoil(2.1 * k); cam.knock += 0.35 * k; self.shake(0.3 * k); self.glare = self.glare.max(0.12 * k);
             }
             Ev::DryFire => cam.recoil(0.25),
-            Ev::Draw if own && e.weapon_draw().is_none_or(|d| d.from != gem_core::wield::DrawFrom::OtherHand) => cam.knock += 0.05,
+            Ev::Draw if own && e.weapon_stow().is_none() && e.weapon_draw().is_none_or(|d| d.from != gem_core::wield::DrawFrom::OtherHand) => cam.knock += 0.05,
             // The boot stops at contact. Only the return that gets through the braced leg throws the view back.
             Ev::Kick if own && !cam.calm => {
                 if let Some(m) = gem_core::blow::Met::of(e.cells) {

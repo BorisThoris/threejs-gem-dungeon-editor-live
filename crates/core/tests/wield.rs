@@ -558,3 +558,24 @@ fn the_lead_hand_cannot_attack_or_parry_before_its_weapon_clears_the_mount() {
         }
     }
 }
+
+#[test]
+fn the_hip_and_back_remember_the_hand_that_put_the_weapon_away() {
+    use gem_core::wield::{DrawFrom, WeaponStow};
+
+    let mut w = bare();
+    w.player.weapons = vec![Weapon::Sword, Weapon::Bow];
+    for (weapon, hand, to) in [(Weapon::Sword, Hand::Right, DrawFrom::Hip), (Weapon::Bow, Hand::Left, DrawFrom::Back)] {
+        assert!(w.equip_in(hand, weapon).is_empty());
+        w.events.clear();
+        assert!(w.stow_arm(weapon));
+        assert!(w.player.weapon_in(hand).is_none());
+        let signals: Vec<_> = w.events.iter().filter_map(|e| e.weapon_stow()).collect();
+        assert_eq!(signals, [WeaponStow { seat: w.seated(), hand, weapon, to }]);
+        assert!(w.events.iter().all(|e| e.weapon_draw().is_none()));
+        assert!(!w.stow_arm(weapon));
+        assert_eq!(w.events.iter().filter_map(|e| e.weapon_stow()).count(), 1);
+    }
+    assert_eq!(w.player.slung_arms(), [Some(Weapon::Sword), Some(Weapon::Bow)]);
+    w.audit().unwrap();
+}

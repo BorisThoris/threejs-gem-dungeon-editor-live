@@ -132,6 +132,8 @@ impl Company {
                 && matches!(pose.does, moves::Does::Slash | moves::Does::Thrust | moves::Does::Chop | moves::Does::Wind | moves::Does::Return | moves::Does::Shoot);
             let show = Hand::ALL.map(|h| can_reach && (pose.does == moves::Does::Nothing || h != active && spare_can_reach));
             one.draws.step(visible, s.events, seat as usize, s.dt, show);
+            one.draws.stows.note(s.events, seat as usize);
+            one.draws.stows.step(p, s.dt, show);
             Hand::ALL.map(|h| one.draws.moving(h))
         };
         let mut fixed = [None; 2];

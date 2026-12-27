@@ -94,6 +94,7 @@ pub(super) struct Motion {
     pass: Option<(WeaponDraw, f32)>,
     seat: Option<usize>,
     pending: [Option<WeaponDraw>; 2],
+    pub(super) stows: crate::stow::Stows,
 }
 
 impl super::Hands {
@@ -109,6 +110,7 @@ impl Motion {
     fn note(&mut self, seat: Option<usize>, events: &[Event]) {
         if self.seat != seat { self.pending = [None; 2]; self.forget_lead(); }
         self.seat = seat;
+        if let Some(seat) = seat { self.stows.note(events, seat); }
         for draw in events.iter().filter_map(|e| e.weapon_draw()).filter(|d| Some(d.seat) == seat) {
             self.pending[draw.hand.index()] = Some(draw);
             let leaving = Hand::ALL.map(|h| draw.passing(h, 0.).map(|(weapon, _)| weapon));
@@ -184,7 +186,7 @@ impl Motion {
         Some(frame)
     }
 
-    pub(super) fn forget_lead(&mut self) { self.lead = None; self.pass = None; }
+    pub(super) fn forget_lead(&mut self) { self.lead = None; self.pass = None; self.stows = Default::default(); }
 
     pub(super) fn pass(&mut self, p: &Player, dt: f32, clear: bool) -> Option<(WeaponDraw, f32)> {
         let (draw, age) = self.pass.as_mut()?;
@@ -216,6 +218,17 @@ impl Motion {
         let (weapon, route, down) = self.other.pose(weapon)?;
         let (shift, turn, tilt) = route.pose(down);
         Some((weapon, shift, if hand == Hand::Left { -turn } else { turn }, tilt))
+    }
+
+    pub(super) fn stow_frame(&self, hand: Hand) -> Option<(Weapon, V, f32, f32)> {
+        let (stow, u) = self.stows.frame(hand)?;
+        let down = super::smooth(if stow.to == DrawFrom::Hip { u * u } else { u });
+        let (mut shift, turn, tilt) = Route::from(stow.to).pose(down);
+        if stow.to == DrawFrom::Hip && hand == Hand::Left {
+            // The hip loop is on the right, so the left hand crosses below the view.
+            shift.1 -= 1.36 * down;
+        }
+        Some((stow.weapon, shift, if hand == Hand::Left { -turn } else { turn }, tilt))
     }
 
     pub(super) fn support_open(&self, away: bool, up: f32, rest: f32) -> f32 {
@@ -268,10 +281,11 @@ mod tests {
     fn a_lead_back_draw_stows_reaches_and_raises_on_the_shared_clock() {
         let mut w = gem_core::World::lab(7);
         w.player.weapon = Weapon::Sword;
-        w.player.weapons = vec![Weapon::Sword, Weapon::Greatsword];
-        assert!(w.player.strap(Weapon::Greatsword));
-        assert!(w.equip(Weapon::Greatsword).is_empty());
+        w.player.weapons = vec![Weapon::Sword, Weapon::Bow];
+        assert!(w.player.strap(Weapon::Bow));
+        assert!(w.equip(Weapon::Bow).is_empty());
         let draw = w.events.iter().rev().find_map(|e| e.weapon_draw()).unwrap();
+        assert_eq!(draw.from, DrawFrom::Back);
         let stow = DrawFrom::Hip.travel_time();
         let reach = draw.reach_time();
         assert!(reach > 0.);
@@ -281,9 +295,9 @@ mod tests {
         assert!(matches!(motion.lead_phase(), Some(DrawPhase::Stow(Weapon::Sword, DrawFrom::Hip, u)) if (u - 0.5).abs() < 0.001));
         motion.observe(&w.player, Some(Weapon::Sword), false, None, stow * 0.5 + reach * 0.5);
         assert!(matches!(motion.lead_phase(), Some(DrawPhase::Reach(u)) if (u - 0.5).abs() < 0.001));
-        motion.observe(&w.player, Some(Weapon::Greatsword), false, None, reach * 0.5 + draw.from.travel_time() * 0.5);
+        motion.observe(&w.player, Some(Weapon::Bow), false, None, reach * 0.5 + draw.from.travel_time() * 0.5);
         assert!(matches!(motion.lead_phase(), Some(DrawPhase::Raise(up)) if (up - 0.5).abs() < 0.001));
-        motion.observe(&w.player, Some(Weapon::Greatsword), false, None, draw.from.travel_time() * 0.51);
+        motion.observe(&w.player, Some(Weapon::Bow), false, None, draw.from.travel_time() * 0.51);
         assert!(matches!(motion.lead_phase(), Some(DrawPhase::Raise(1.))));
         assert!(motion.lead_phase().is_none());
     }

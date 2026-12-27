@@ -677,7 +677,8 @@ impl Game {
                 } else { self.ui.say(&why); }
             }
             (Action::StowArm(who), Some(w)) => {
-                if !w.stow_arm(who) { self.ui.say("That weapon needs a free strap."); }
+                if w.stow_arm(who) { self.events.append(&mut w.events); }
+                else { self.ui.say("That weapon needs a free strap."); }
             }
             (Action::LayArm(who), Some(w)) => {
                 if w.lay_arm(who) {
@@ -1751,6 +1752,21 @@ mod tests {
         g.world.as_mut().unwrap().mobs.clear();
         g
     }
+    #[test]
+    fn the_satchel_sends_the_stowing_pose_before_play_resumes() {
+        let mut g = alone();
+        let sword = gem_core::Weapon::Sword;
+        g.world.as_mut().unwrap().player.weapons = vec![sword];
+        g.paused = true;
+        g.act(Action::StowArm(sword));
+        let stow = g.events.iter().find_map(|e| e.weapon_stow()).expect("the renderer receives the stow from the menu");
+        assert_eq!((stow.weapon, stow.to), (sword, gem_core::wield::DrawFrom::Hip));
+        let w = g.world.as_ref().unwrap();
+        assert_eq!(w.player.weapon_in(stow.hand), None);
+        assert!(w.events.iter().all(|e| e.weapon_stow().is_none()));
+        assert!(g.paused);
+    }
+
     #[test]
     fn changing_the_map_keeps_the_world_moving() {
         let mut g = alone();

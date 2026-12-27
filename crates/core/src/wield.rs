@@ -91,7 +91,35 @@ impl WeaponDraw {
     }
 }
 
+/// A held weapon is going onto its own mount without drawing a replacement.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct WeaponStow {
+    pub seat: usize,
+    pub hand: Hand,
+    pub weapon: Weapon,
+    pub to: DrawFrom,
+}
+
+impl WeaponStow {
+    fn cells(self) -> u64 {
+        2 | (self.hand as u64) << 5 | (self.to as u64) << 2 | (self.weapon as u64) << 6 | (self.seat as u64) << 21
+    }
+}
+
 impl Event {
+    pub fn weapon_stow(self) -> Option<WeaponStow> {
+        let cells = self.cells;
+        if self.kind != Ev::Draw || cells & 3 != 2 { return None; }
+        let to = *DrawFrom::ALL.get((cells >> 2 & 7) as usize)?;
+        if !matches!(to, DrawFrom::Hip | DrawFrom::Back) { return None; }
+        Some(WeaponStow {
+            seat: (cells >> 21) as usize,
+            hand: Hand::ALL[(cells >> 5 & 1) as usize],
+            weapon: Weapon::from_index((cells >> 6 & 63) as usize)?,
+            to,
+        })
+    }
+
     /// Where this draw started, even after the weapon has left its old place.
     pub fn weapon_draw(self) -> Option<WeaponDraw> {
         let cells = self.cells;
@@ -512,10 +540,15 @@ impl World {
 
     pub fn stow_arm(&mut self, weapon: Weapon) -> bool {
         if !self.can_stow_arm(weapon) { return false; }
-        if self.player.weapon_in(self.player.weapon_hand()) == Some(weapon) {
-            self.empty_weapon_hand();
-        } else {
-            self.clear_other_weapon(weapon);
+        let p = &self.player;
+        let hand = if p.weapon_in(p.weapon_hand()) == Some(weapon) { p.weapon_hand() } else { p.weapon_hand().other() };
+        let shown = p.visible_weapon_in(hand) == Some(weapon);
+        if hand == p.weapon_hand() { self.empty_weapon_hand(); }
+        else { self.clear_other_weapon(weapon); }
+        if shown {
+            let p = &self.player;
+            let stow = WeaponStow { seat: self.seated(), hand, weapon, to: p.draw_mount(weapon) };
+            self.events.push(Event { kind: Ev::Draw, x: p.x, y: p.y, n: p.gear.like(weapon) as usize as f32, cells: stow.cells(), ..Event::default() });
         }
         true
     }

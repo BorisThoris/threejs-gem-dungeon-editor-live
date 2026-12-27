@@ -7,6 +7,7 @@ use gem_matter::{V, aim, moves::Grip};
 #[derive(Default)]
 pub(super) struct Draws {
     by: [Option<Transfer>; 2],
+    pub stows: crate::stow::Stows,
 }
 
 #[derive(Clone, Copy)]
@@ -137,7 +138,10 @@ impl Draws {
             let reach = Reach::Pass { from: pass_from, to: pass_from.other(), u, high: pass_from == from };
             return Some(Moving { weapon: Some(weapon), reach, fixed: None, putting: None, floor: None });
         }
-        let Transfer { draw, time: mut t, floor } = self.by[hand.index()]?;
+        let Some(Transfer { draw, time: mut t, floor }) = self.by[hand.index()] else {
+            let (stow, t) = self.stows.frame(hand)?;
+            return Some(Moving { weapon: Some(stow.weapon), reach: Reach::Place(stow.to, t), fixed: None, putting: Some(stow.to), floor: None });
+        };
         let stowed = draw.stowing();
         if let Some((weapon, to)) = stowed {
             let end = to.travel_time();
@@ -201,6 +205,28 @@ mod tests {
     }
 
     #[test]
+    fn a_companion_keeps_the_stowed_sword_in_the_hand_until_the_hip() {
+        let mut w = World::party(7, &Delver::ALL[..2]);
+        w.sit(1);
+        w.player.weapons = vec![Weapon::Sword];
+        let h = w.player.weapon_hand();
+        assert!(w.stow_arm(Weapon::Sword));
+        let mut anim = Draws::default();
+        anim.stows.note(&w.events, 1);
+        let half = DrawFrom::Hip.travel_time() * 0.5;
+        anim.stows.step(&w.player, half, [true; 2]);
+        let moving = anim.moving(h).unwrap();
+        assert_eq!((moving.weapon, moving.putting), (Some(Weapon::Sword), Some(DrawFrom::Hip)));
+        let ready = moves::hand_grips(Figure::Vagrant, &Moves::default());
+        let at = moving.reach.grip(h, ready, 0., None).at;
+        assert!((at - mount(0, 0.).at).len() > 0.05, "the sword is still travelling to the hip");
+        assert!(anim.moving(h.other()).is_none());
+        anim.stows.step(&w.player, half, [true; 2]);
+        assert!(anim.moving(h).is_none());
+        assert_eq!(w.player.slung_arms()[0], Some(Weapon::Sword));
+    }
+
+    #[test]
     fn a_companion_can_keep_drawing_with_the_hand_that_is_free() {
         let mut w = World::lab(7);
         w.player.weapon = Weapon::Sword;
@@ -256,10 +282,10 @@ mod tests {
     #[test]
     fn a_companion_reaches_to_the_back_before_the_weapon_moves() {
         let mut w = World::lab(7);
-        w.player.weapons = vec![Weapon::Sword, Weapon::Greatsword];
+        w.player.weapons = vec![Weapon::Sword, Weapon::Bow];
         w.player.weapon = Weapon::Sword;
-        assert!(w.player.strap(Weapon::Greatsword));
-        assert!(w.equip_in(Hand::Left, Weapon::Greatsword).is_empty());
+        assert!(w.player.strap(Weapon::Bow));
+        assert!(w.equip_in(Hand::Left, Weapon::Bow).is_empty());
         let visible = shown(&w, 0);
         let mut anim = Draws::default();
         anim.step(visible, &w.events, 0, 0., [true; 2]);

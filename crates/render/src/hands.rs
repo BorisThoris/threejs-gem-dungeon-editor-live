@@ -377,6 +377,7 @@ impl Hands {
             }
         }
         if p.climbing() || p.motion.swim {
+            self.motion.stows = Default::default();
             self.returning = [None; 2];
             self.pickup = None;
             let bled = (p.wounds.of(Ail::Bleed) * 8.).ceil() as u32;
@@ -390,6 +391,7 @@ impl Hands {
             return;
         }
         if let Some(work) = p.using {
+            self.motion.stows = Default::default();
             self.returning = [None; 2];
             self.pickup = None;
             self.use_item(w, work, cam, out);
@@ -398,6 +400,7 @@ impl Hands {
             return;
         }
         if let Some((item, force)) = casting.or_else(|| w.hand_out(w.seated()).map(|i| (i, 0))) {
+            self.motion.stows = Default::default();
             self.returning = [None; 2];
             self.pickup = None;
             let draw = force.saturating_sub(1) as f32 * 0.5;
@@ -426,6 +429,13 @@ impl Hands {
         let placing = placing_hand[hand.index()];
         let staff_planted = w.planted_staff().is_some();
         let visible = p.visible_weapon_in(hand).is_some();
+        let clear = Hand::ALL.map(|side| !placing_hand[side.index()]
+            && !p.has_two_handed_weapon()
+            && !matches!(p.act, Act::Kick | Act::Hurt | Act::Dead)
+            && (p.act != Act::Attack || side != hand));
+        self.motion.stows.step(p, dt, clear);
+        let stowing = Hand::ALL.map(|side| self.motion.stow_frame(side));
+        let putting = Hand::ALL.map(|side| stowing[side.index()].is_some());
         let other = p.visible_weapon_in(hand.other());
         let dual = other.is_some_and(|off| !off.needs_both_hands() && !p.weapon.needs_both_hands());
         let from_floor = events.iter().any(|e| e.mob.is_none()
@@ -717,10 +727,11 @@ impl Hands {
             }
             out.spare[0] = parts;
         }
-        let off_hand = hand.other();
-        if let Some((other, slide, turn, tilt)) = off.filter(|_| !placing_hand[off_hand.index()])
-            .and_then(|weapon| self.motion.off_frame(off_hand, weapon))
-        {
+        for off_hand in Hand::ALL {
+            let stow = stowing[off_hand.index()];
+            let carried = off.filter(|_| off_hand != hand && !placing_hand[off_hand.index()])
+                .and_then(|weapon| self.motion.off_frame(off_hand, weapon));
+            let Some((other, slide, turn, tilt)) = stow.or(carried) else { continue; };
             let off_left = off_hand == Hand::Left;
             let f = p.gear.like(other).arm();
             let busy = if gun && act == Do::Open { smooth(u * 8.) * (1. - smooth((u - 0.76) / 0.24)) } else { 0. };
@@ -733,7 +744,7 @@ impl Hands {
             let shift = drift + V(-closer * settled, 0., lift * settled - 1.15 * busy - kicked * 0.10) + slide + pull(self.tight[off_hand.index()]);
             let drawn = floor::HandPose { f, act: motion, u, shift, left: off_left };
             let made = p.loot.get(other);
-            self.last_held[off_hand.index()] = Some(place::Seen::new(w.seated(), other, drawn, cam, made));
+            if stow.is_none() { self.last_held[off_hand.index()] = Some(place::Seen::new(w.seated(), other, drawn, cam, made)); }
             let b = self.arm(f, Some(other), p, bled);
             if made.is_some() {
                 let mut parts = std::mem::take(&mut out.spare[0]);
@@ -758,12 +769,13 @@ impl Hands {
         // A support item follows its own hand and stays clear of the lead weapon's swing.
         let cam = view;
         // A load, a draw or the long swing wants the lantern hand.
-        let busy = visible && (weapon.needs_both_hands() && (!resting || self.rest < 0.70) || gun && act == Do::Open);
+        let busy = visible && (weapon.needs_both_hands() && (!resting || self.rest < 0.70) || gun && act == Do::Open)
+            || stowing.iter().flatten().any(|(weapon, ..)| weapon.needs_both_hands());
         self.lamp += ((if p.lamp_hand_free() && p.lamp_up && !busy && p.act != Act::Dead { p.raise.clamp(0.12, 1.) } else { 0. }) - self.lamp).clamp(-dt * 6., dt * 6.);
         let shield_shift = V(0., (-bx * 0.7 + sway.0 * 1.1) * k, -(-by * 0.6 + breath * 0.7 + sway.1 * 1.1 + sink) * k);
         let torch_shift = V(0., (-bx * 0.5 + sway.0) * k, -(by + breath + sway.1 + sink) * k + 0.045 - kicked * 0.1);
-        let passed = self.pass_support(p, cam, out, [shield_shift, torch_shift], dt, bled, !busy && !placing_hand.contains(&true));
-        if passed.is_some() || placing_hand[p.lamp_hand().index()] { self.lamp = 0.; }
+        let passed = self.pass_support(p, cam, out, [shield_shift, torch_shift], dt, bled, !busy && !placing_hand.contains(&true) && !putting.contains(&true));
+        if passed.is_some() || placing_hand[p.lamp_hand().index()] || putting[p.lamp_hand().index()] { self.lamp = 0.; }
         if self.lamp > 0. {
             let (act, u) = if self.lamp < 1. { (Do::Cast, smooth(self.lamp)) } else { (Do::Idle, idle_phase(self.still, Figure::ArmLantern)) };
             let shift = V(0., (-bx * 0.7 + sway.0 * 1.25) * k, -(-by * 0.6 + breath * 0.7 + sway.1 * 1.2 + sink) * k);
@@ -775,7 +787,7 @@ impl Hands {
         for side in Hand::ALL {
             if passed == Some((side, Support::Torch)) { continue; }
             let at = &mut self.torch[side.index()];
-            if placing_hand[side.index()] { *at = 0.; continue; }
+            if placing_hand[side.index()] || putting[side.index()] { *at = 0.; continue; }
             let Some(torch) = p.gear.torch_in(side) else { *at = 0.; continue; };
             let shown = p.torch_held(side).is_some() && (!busy || side == hand);
             *at = (*at + if shown { dt * 6. } else { -dt * 10. }).clamp(0., 1.);
@@ -804,7 +816,7 @@ impl Hands {
             if passed == Some((side, Support::Shield)) { continue; }
             let jolt = self.jolt[side.index()];
             let at = &mut self.shield[side.index()];
-            if placing_hand[side.index()] { *at = 0.; continue; }
+            if placing_hand[side.index()] || putting[side.index()] { *at = 0.; continue; }
             let held = p.gear.shield_in(side).is_some();
             let to = if !held || busy || p.act == Act::Dead { 0. } else if p.shield_selected(side) && p.shield_lowered(side) { 0.32 } else if !p.shield_free(side) { 0. } else if p.act == Act::Attack { 0.6 } else { 1. };
             *at = if held { *at + (to - *at).clamp(-dt * 5., dt * 5.) } else { 0. };

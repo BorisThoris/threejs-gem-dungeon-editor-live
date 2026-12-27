@@ -30,6 +30,7 @@ mod falling;
 mod grass;
 mod flies;
 mod hands;
+mod stow;
 mod heaps;
 mod beds;
 mod lens;
