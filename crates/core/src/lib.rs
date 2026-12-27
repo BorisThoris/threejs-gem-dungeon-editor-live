@@ -198,6 +198,7 @@ pub mod drops;
 mod spans;
 pub mod nights;
 mod festival;
+mod procession;
 pub mod season;
 pub mod petals;
 pub mod snow;

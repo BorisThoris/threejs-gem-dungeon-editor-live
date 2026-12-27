@@ -79,7 +79,7 @@ impl World {
         } else if !self.has_arm(t.id) {
             ("The village bell has lost its clapper", false)
         } else if t.on && self.sky.night() && self.sky.night_is() == Night::Lanterns {
-            ("The village lanterns are up until dawn", false)
+            (self.procession_words().unwrap_or("The village lanterns are up until dawn"), false)
         } else if self.sky.night() {
             ("Ring the victory bell for the lanterns", true)
         } else {
@@ -91,22 +91,28 @@ impl World {
     pub(crate) fn ring_village_bell(&mut self, t: &Thing) {
         if t.gone || !self.village_bell_line(t).is_some_and(|(_, ok)| ok) { return; }
         if !self.sky.night() { self.sky.wait_till(EVENING); self.sky.read(); }
-        self.sky.lanterns = self.sky.night_no().saturating_add(1);
-        self.floor.things[t.id].on = true;
+        self.sky.call_lanterns(self.solo_procession());
+        let bell = &mut self.floor.things[t.id];
+        bell.on = true;
+        if self.sky.called_procession() { bell.v = crate::procession::Walk::Bell as u8; }
         self.chime_rings(t.id, true);
         let message = if self.village_star_at().is_some() {
             "The village lanterns go up. The map shows where a star has fallen."
         } else {
             "The village lanterns go up. The bell will mark a fallen star when there is one."
         };
-        self.say(message);
+        if let Some(words) = self.procession_words() { self.say(format!("{message} {words}")); } else { self.say(message); }
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::procession::{LOOKOUT, STEPS, Walk, bell_approach};
+    use crate::map::MobKind;
+    use crate::state::{LightKind, Mob, Mode};
     use crate::{Delver, Input, Phase, Records};
+    use gem_matter::Zone;
 
     fn visit(seed: u32, won: bool) -> World {
         let records = Records { deeds: if won { vec![Deed::Crowned] } else { vec![Deed::Escape] }, ..Default::default() };
@@ -116,6 +122,24 @@ mod tests {
     fn ring(w: &mut World) {
         let bell = w.floor.things.iter().find(|t| is_bell(t) && !t.gone).expect("a bell for the village").id;
         use_from(w, bell);
+    }
+
+    fn bram(w: &World) -> &Mob { w.mobs.iter().find(|m| m.kind == MobKind::Lamplighter).unwrap() }
+    fn bell(w: &World) -> &Thing { w.floor.things.iter().find(|t| is_bell(t)).unwrap() }
+    fn stage(w: &World) -> u8 { bell(w).v }
+
+    fn bram_starts_at(w: &mut World, at: (f32, f32)) {
+        let id = bram(w).id;
+        let m = w.mob_at(id, MobKind::Lamplighter, at.0, at.1, 0.);
+        *w.mobs.iter_mut().find(|m| m.id == id).unwrap() = m;
+    }
+
+    fn wait_for(w: &mut World, seconds: usize, done: impl Fn(&World) -> bool) {
+        for _ in 0..seconds * 60 {
+            if done(w) { return; }
+            w.step(&Input::default());
+        }
+        assert!(done(w), "stage {} at ({:.1}, {:.1}) at hour {:.1}, {:?}", stage(w), bram(w).x, bram(w).y, w.hour(), bram(w).mode);
     }
 
     fn use_from(w: &mut World, id: usize) {
@@ -145,6 +169,11 @@ mod tests {
             assert!((bell.x - stair.x).abs().larger((bell.y - stair.y).abs()) >= BELL_STAIR_CLEAR);
             let paths = f.steps(f.start);
             assert!(paths[f.idx(bell.x + dx * 1.05, bell.y + dy * 1.05)] < u16::MAX, "seed {seed}: the bell cannot be reached");
+            let walked = f.steps(bell_approach(bell));
+            for at in [STEPS, LOOKOUT] {
+                assert!(f.under_sky(at.0, at.1) && f.tile(at.0, at.1) == Tile::Floor, "seed {seed}: indoor or blocked stop {at:?}");
+                assert!(walked[f.idx(at.0, at.1)] < u16::MAX, "seed {seed}: no walk from the bell to {at:?}");
+            }
         }
         let mut live = World::above_with(7, Delver::ALL[0], 7);
         live.lab_under();
@@ -204,6 +233,9 @@ mod tests {
         let before = w.time;
         ring(&mut w);
         assert!(w.sky.night() && w.sky.night_is() == Night::Lanterns, "{:?}: {}", w.prompt, w.notice);
+        let sky = w.sky.to_text();
+        let text_sky = crate::sky::Sky::from_text(sky.strip_prefix("sky="), w.seed);
+        assert!(text_sky.called_procession() && text_sky.night_is() == Night::Lanterns);
         assert_eq!(w.phase, Phase::Play);
         assert!((w.time - before - DT).abs() <= 1e-4);
         assert!(w.events.iter().any(|e| e.kind == crate::Ev::BowDraws && e.n == 5.));
@@ -219,6 +251,84 @@ mod tests {
         assert!(w.sky.night() && w.sky.night_is() == Night::Lanterns && w.sky.night_no() > last);
         let t = w.floor.things.iter().find(|t| is_bell(t)).unwrap();
         assert!(w.village_bell_line(t).is_some_and(|(_, ok)| !ok), "repeat use would restart the same evening");
+        w.finish_ahead();
+    }
+
+    #[test]
+    fn bram_lights_his_road_then_walks_the_procession_with_his_lantern() {
+        let mut w = visit(7, true);
+        let gather = bell_approach(bell(&w));
+        let road = w.floor.things.iter().position(|t| t.kind == ThingKind::Lamppost).unwrap();
+        let t = &w.floor.things[road];
+        let out = t.out();
+        let post = (t.x + out.0, t.y + out.1);
+        for t in &mut w.floor.things { if t.kind == ThingKind::Lamppost { t.on = t.id != road; } }
+        bram_starts_at(&mut w, post);
+        ring(&mut w);
+        wait_for(&mut w, 3, |w| w.floor.things[road].on);
+        assert_eq!(stage(&w), Walk::Bell as u8);
+        assert!((bram(&w).x - post.0).abs() < 0.3 && (bram(&w).y - post.1).abs() < 0.3, "Bram lit his road in person");
+
+        // The player can watch from the same spot where they rang the bell.
+        wait_for(&mut w, 90, |w| stage(w) == Walk::Steps as u8);
+        assert!((bram(&w).x - gather.0).hypotenuse(bram(&w).y - gather.1) <= crate::tuning::nights::BELL_MEETING + 0.05);
+        let carried = |w: &World| {
+            let b = bram(w);
+            w.lights.iter().any(|l| l.kind == LightKind::Glass && (l.x - b.x).abs() < 0.1 && (l.y - b.y).abs() < 0.1 && l.radius > 3.)
+        };
+        assert!(carried(&w), "the lantern is a nearby light that moves with Bram");
+        let past = (bram(&w).x, bram(&w).y);
+        w.finish_ahead();
+        let mut w = World::resume(&w.save_exact()).unwrap_or_else(|| panic!("keep the walking guide and his current stop: {}", w.save_why_not()));
+        assert_eq!(stage(&w), Walk::Steps as u8);
+        assert_eq!((bram(&w).x, bram(&w).y), past);
+        wait_for(&mut w, 30, |w| stage(w) == Walk::Lookout as u8);
+        assert!((bram(&w).x - STEPS.0).hypotenuse(bram(&w).y - STEPS.1) < 0.3);
+        wait_for(&mut w, 15, |w| stage(w) == Walk::Arrived as u8);
+        assert!((bram(&w).x - LOOKOUT.0).hypotenuse(bram(&w).y - LOOKOUT.1) < 0.3 && carried(&w));
+        assert!(w.village_bell_line(bell(&w)).unwrap().0.contains("terrace lookout"));
+        w.finish_ahead();
+    }
+
+    #[test]
+    fn a_blocked_or_injured_guide_can_be_missed_and_called_again() {
+        let mut w = visit(7, true);
+        let gather = bell_approach(bell(&w));
+        let beside = (gather.0 + 1.5, gather.1);
+        bram_starts_at(&mut w, beside);
+        let bram_id = bram(&w).id;
+        w.mobs.iter_mut().find(|m| m.id == bram_id).unwrap().set(Mode::Down);
+        for t in &mut w.floor.things { if t.kind == ThingKind::Lamppost { t.on = true; } }
+        ring(&mut w);
+        for _ in 0..30 { w.step(&Input::default()); }
+        assert_eq!(stage(&w), Walk::Bell as u8);
+        assert!((bram(&w).x - beside.0).hypotenuse(bram(&w).y - beside.1) < 0.3);
+        assert!(w.procession_light(bram(&w)).is_none());
+        assert!(w.village_bell_line(bell(&w)).unwrap().0.contains("cannot lead"));
+
+        w.sky.wait_till(12.);
+        w.sky.read();
+        w.sky.heard(Deed::Routed);
+        w.sky.wait_till(EVENING);
+        w.sky.read();
+        w.sky.seen();
+        assert_eq!(w.sky.night_is(), Night::Lanterns);
+        assert!(!w.sky.called_procession() && w.procession_light(bram(&w)).is_none());
+        w.sky.wait_till(12.);
+        w.sky.read();
+        bram_starts_at(&mut w, beside);
+        ring(&mut w);
+        wait_for(&mut w, 5, |w| stage(w) == Walk::Steps as u8);
+        let stop = w.floor.idx(STEPS.0, STEPS.1);
+        w.floor.tiles[stop] = Tile::Wall;
+        w.floor.flags[stop] |= SOLID | crate::map::OPAQUE;
+        w.sim.dirty = true;
+        for _ in 0..5 * 60 { w.step(&Input::default()); }
+        assert_eq!(stage(&w), Walk::Steps as u8, "Bram cannot reach a step that is now a wall");
+        assert!(w.floor.idx(bram(&w).x, bram(&w).y) != stop);
+        w.mobs.iter_mut().find(|m| m.id == bram_id).unwrap().strip(&[Zone::Held]);
+        w.step(&Input::default());
+        assert!(w.procession_light(bram(&w)).is_none(), "his lantern is gone");
         w.finish_ahead();
     }
 

@@ -3046,6 +3046,13 @@ pub mod nights {
     pub const BELL_STAIR_CLEAR: f32 = 8.;
     /// The evening hour at which the village gathers. Earlier than any new falling star.
     pub const EVENING: f32 = 19.5;
+    /// Where to meet Bram outside the bell, with space for the delver to stand there too.
+    pub const BELL_APPROACH: f32 = 1.05;
+    pub const BELL_MEETING: f32 = 1.;
+    /// How far away to hear Bram, and the light of his carried lantern.
+    pub const HEAR_BRAM: f32 = 7.;
+    pub const BRAM_LAMP_HEIGHT: f32 = 0.85;
+    pub const BRAM_LAMP_REACH: f32 = 4.;
     pub const FALLING: f32 = 0.16;
     pub const RED: f32 = 0.11;
     pub const LIGHTS: f32 = 0.16;

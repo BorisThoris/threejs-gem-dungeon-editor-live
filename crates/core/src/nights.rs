@@ -11,6 +11,8 @@ crate::pack::pack_enum!(Night { Quiet, Falling, Red, Lights, Lanterns });
 
 /// Lanterns are waiting for a night that somebody is out in.
 pub(crate) const WAITING: u32 = u32::MAX;
+// In the saved lantern-night number, a call from the village bell also asks Bram to walk.
+const CALLED: u32 = 1 << 31;
 
 /// What the dice say of a night. The first is quiet, for the stars alone are enough to look at.
 fn thrown(seed: u32, n: u32) -> Night {
@@ -25,10 +27,18 @@ impl Sky {
     pub fn night_is(&self) -> Night {
         if let Some(k) = self.night_fixed { return k; }
         let n = self.night_no();
-        if self.lanterns == n + 1 { return Night::Lanterns; }
+        if self.lanterns != WAITING && (self.lanterns == n.saturating_add(1) || self.called_procession()) { return Night::Lanterns; }
         // Never two running, or it would be nothing out of the way.
         if thrown(self.seed, n.saturating_sub(1)) != Night::Quiet { return Night::Quiet; }
         thrown(self.seed, n)
+    }
+    pub(crate) fn call_lanterns(&mut self, procession: bool) {
+        let night = self.night_no().saturating_add(1);
+        self.lanterns = if procession && night < CALLED - 1 { night | CALLED } else { night };
+    }
+    pub(crate) fn called_procession(&self) -> bool {
+        let night = self.night_no().saturating_add(1);
+        night < CALLED - 1 && self.lanterns == (night | CALLED)
     }
     /// How dark it is for such things, 0 to 1.
     pub fn deep(&self) -> f32 { crate::sky::over(0.1, 0.35, -self.up()) }
