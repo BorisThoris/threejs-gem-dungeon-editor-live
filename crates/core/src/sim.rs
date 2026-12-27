@@ -1373,7 +1373,7 @@ impl World {
         if let Some((d, true, id, p)) = &piece { offer(*d, Target::Piece(*id), p.text.clone(), p.x, p.y, p.ok); }
         if let Some((d, t, p)) = self.aid_offers() { offer(d, t, p.text, p.x, p.y, p.ok); }
         // Whatever a wound can be bound with comes after everything else there is to do here.
-        best.map(|b| (b.1, b.2)).or_else(|| self.treatment().map(|(t, p)| (Target::Wound(t), p))).or_else(|| piece.map(|(_, _, id, p)| (Target::Piece(id), p))).or_else(|| self.offers_scoop()).or_else(|| self.offers_snow().map(|p| (Target::Snow, p)))
+        best.map(|b| (b.1, b.2)).or_else(|| self.treatment().map(|(t, p)| (Target::Wound(t), p))).or_else(|| piece.map(|(_, _, id, p)| (Target::Piece(id), p))).or_else(|| self.west_offer()).or_else(|| self.offers_scoop()).or_else(|| self.offers_snow().map(|p| (Target::Snow, p)))
     }
 
     fn describe(&self, t: &Thing) -> Option<(String, bool)> {
@@ -1384,6 +1384,7 @@ impl World {
         if let Some(says) = self.house_says(t) { return Some((says.into(), false)); }
         if crate::hoist::is_handle(t) { return self.hoist_line(t); }
         if crate::east::post(t).is_some() { return self.east_line(t); }
+        if crate::west::is_windfall(t) { return Some(("Windfall by the lean-to. Split it for wood".into(), false)); }
         Some(match t.kind {
             Gem => ("Take the gem".into(), true),
             Vein if self.sees_veins() => ("Pry the gem out of the rock".into(), true),
@@ -1522,7 +1523,7 @@ impl World {
 
     pub(crate) fn use_target(&mut self, what: Target) {
         use ThingKind::*;
-        let i = match what { Target::Door(i) => return self.use_door(i), Target::Suit(id) => return self.put_on(id), Target::Arrow(id) => return self.take_arrow(id), Target::Wound(t) => return self.treat(t), Target::Wall => return self.hangs_it(), Target::Piece(id) => return self.take_up(id), Target::Scoop => return self.scoop(), Target::Snow => return self.snow_pressed(), Target::Seat(k) => return self.aid_gives(k), Target::Folk(id) => return self.folk_asked(id), Target::Thing(i) => i };
+        let i = match what { Target::Door(i) => return self.use_door(i), Target::Suit(id) => return self.put_on(id), Target::Arrow(id) => return self.take_arrow(id), Target::Wound(t) => return self.treat(t), Target::Wall => return self.hangs_it(), Target::Piece(id) => return self.take_up(id), Target::Scoop => return self.scoop(), Target::Bridge(i) => return self.west_build(i), Target::Snow => return self.snow_pressed(), Target::Seat(k) => return self.aid_gives(k), Target::Folk(id) => return self.folk_asked(id), Target::Thing(i) => i };
         let t = self.floor.things[i].clone();
         if crate::hoist::is_handle(&t) { return self.use_hoist(&t); }
         if crate::east::post(&t).is_some() { return self.east_used(&t); }
@@ -2194,7 +2195,9 @@ pub(crate) enum Target { Thing(usize), Door(usize), /// By id, in `lost`.
     Scoop, /// Presses a ball out of the snow that is looked at.
     Snow, /// One of the party, who lies there.
     Seat(usize), /// Hangs on it what is in the hand.
-    Wall }
+    Wall, /// The old boards at an empty bridge seat.
+    Bridge(usize),
+}
 #[derive(Clone, Copy)]
 enum Service { Name(Item), Lift(Item), Mend(&'static str),
     Powder(crate::passage::Powder) }

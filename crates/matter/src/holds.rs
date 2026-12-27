@@ -108,11 +108,27 @@ pub fn build(m: &mut Model, f: Figure, act: Act, t: f32) {
             for (x, y, r) in [(-0.2, 0.15, 0.2), (0.22, -0.2, 0.17), (0.15, 0.25, 0.14), (-0.25, -0.25, 0.15)] { m.put(stone.up(-0.3), ball(r, r, 0.09), v(x, y, 0.15)); }
         }
         // Four planks on two joists, laid flush, and no two of one age.
-        Boards => {
-            for y in [-0.32, 0.32] { m.put(mt(WOOD, -1.2), block(0.495, 0.05, 0.03, 0.), v(0., y, 0.0)); }
-            for i in 0..4 { m.put(mat(WOOD).up([0.1, -0.5, 0.4, -0.2][i]).pat(|p| if (p.1 * 6. + p.0 * 20.).sine() > 0.85 { -0.8 } else { 0. }), block(0.117, 0.495, 0.022, 0.006), v(-0.372 + 0.248 * i as f32, 0., 0.045)); }
+        Boards | RepairBoards => {
+            // New planks are cut in thicker grains but laid over the same joins as the old ones.
+            let (big, fresh) = if f == RepairBoards { (4.2, 0.65) } else { (1., 0.) };
+            for y in [-0.32, 0.32] { m.put(mt(WOOD, -1.2 + fresh).big(big), block(0.495, 0.05, 0.03, 0.), v(0., y, 0.0)); }
+            for i in 0..4 { m.put(mat(WOOD).up([0.1, -0.5, 0.4, -0.2][i] + fresh).big(big).pat(|p| if (p.1 * 6. + p.0 * 20.).sine() > 0.85 { -0.8 } else { 0. }), block(0.117, 0.495, 0.022, 0.006), v(-0.372 + 0.248 * i as f32, 0., 0.045)); }
             for x in [-0.372, 0.124] { for y in [-0.32, 0.32] { m.dot(v(x, y, 0.067), v(0., 0., 1.), 0x2a2624, 0.); } }
         }
         other => unreachable!("no model for {other:?}"),
+    }
+}
+
+#[cfg(test)]
+mod repair_tests {
+    use crate::{Figure, Stuff, plan};
+
+    #[test]
+    fn repair_boards_are_their_own_affordable_stock() {
+        let p = plan(Figure::RepairBoards);
+        let stock = p.slots.iter().filter(|s| s.stuff == Stuff::Wood).count();
+        println!("{stock} wood grains in a tile of new boards ({} places, extent {:?})", p.slots.len(), p.size);
+        assert!(p.slots.len() == stock && (85..=138).contains(&stock));
+        assert_eq!(p.size, plan(Figure::Boards).size);
     }
 }

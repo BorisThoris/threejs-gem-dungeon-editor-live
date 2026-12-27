@@ -1,0 +1,262 @@
+//! Windfall timber and the ravine crossing. Repairs follow the bank seats that the seeded bridge was built on.
+
+use crate::decks::{HEADROOM, THICK};
+use crate::heights::{CLIMB, HEAD, WAYS};
+use crate::map::{Floor, SOLID, Thing, ThingKind, Tile};
+use crate::ravine::Cut;
+use crate::sim::{Target, angle_gap};
+use crate::state::{Ev, Prompt, World};
+use crate::support::{Load, On, Rest};
+use crate::tuning::{USE_REACH, noise};
+use gem_matter::same::Same;
+use gem_matter::{Figure, Stuff, plan};
+
+const SPAN: u16 = 1;
+const REPAIR: u8 = 1;
+const WINDFALL: u8 = 1;
+
+pub fn boards_figure(t: &Thing) -> Figure {
+    if t.v == REPAIR { Figure::RepairBoards } else { Figure::Boards }
+}
+
+pub(crate) fn is_windfall(t: &Thing) -> bool { t.kind == ThingKind::Log && t.v == WINDFALL }
+
+/// Every held grain on the replacement has been paid for. Nothing is owed against another piece of furniture.
+pub fn bridge_wood() -> u16 { plan(Figure::RepairBoards).slots.iter().filter(|s| s.stuff == Stuff::Wood).count() as u16 }
+
+fn seat(f: &Floor, cut: &Cut, t: &Thing) -> bool {
+    let (left, top, right, bottom) = cut.heads();
+    let (x, y) = (t.x as i32, t.y as i32);
+    let tile = f.idx(t.x, t.y);
+    (left as i32..=right as i32).contains(&x) && (top as i32..bottom as i32).contains(&y)
+        && cut.floor(x, y).is_some()
+        && f.tiles[tile] == Tile::Floor
+        && f.ground[tile] <= cut.high - THICK - HEADROOM
+        && f.ceil[tile] >= cut.high + HEADROOM
+}
+
+/// The old boards on one edge came down before anybody was there. The row next to them remains as it was.
+pub(crate) fn lay(f: &mut Floor) {
+    if !f.is_country() { return; }
+    let cut = Cut::new(f.seed);
+    let (cx, cy) = cut.run[2];
+    let tile = f.idx(cx - 1., cy - 1.);
+    if let Some(i) = f.things.iter().position(|t| t.kind == ThingKind::Boards && f.idx(t.x, t.y) == tile)
+        && f.lift_deck(tile).is_some()
+    {
+        f.things[i].gone = true;
+    }
+    let (x, y) = crate::land::STACKED[0];
+    let stood = (x - 3., y + 4.);
+    let paths = f.steps(stood);
+    let fit = |x, y| {
+        let i = f.idx(x, y);
+        matches!(f.soil_at(x, y), crate::land::Soil::Meadow | crate::land::Soil::Wood)
+            && (-1i32..=1).all(|b| (-1i32..=1).all(|a| {
+                let j = f.idx(x + a as f32, y + b as f32);
+                f.tiles[j] == Tile::Floor && f.flags[j] & SOLID == 0 && paths[j] < u16::MAX
+                    && (a.abs() + b.abs() != 1 || f.feet(i, j) == crate::heights::Go::Walk)
+            }))
+            && !f.things.iter().any(|t| !t.gone && (t.x - x).hypotenuse(t.y - y) < 1.65)
+    };
+    let shoulder = (1..=10).flat_map(|b| (4..=13).map(move |a| (a, b)))
+        .filter(|&(a, b)| fit(x - a as f32, y + b as f32))
+        .min_by_key(|&(a, b)| (a - 3) * (a - 3) + (b - 3) * (b - 3));
+    if let Some((a, b)) = shoulder {
+        let (x, y) = (x - a as f32, y + b as f32);
+        let room = f.room_of(x, y).max(0) as usize;
+        f.add_thing(ThingKind::Log, x, y, room).v = WINDFALL;
+    }
+}
+
+impl World {
+    /// A repair must have a way to ground through one of its joints.
+    fn bears_bridge(&self, t: &Thing, top: f32) -> bool {
+        let f = &self.floor;
+        let loose = f.unborne();
+        WAYS.into_iter().any(|(a, b)| {
+            let (x, y) = (t.x + a as f32, t.y + b as f32);
+            let tile = f.idx(x, y);
+            (f.flags[tile] & SOLID == 0 && (f.ground_at(x, y) - top).abs() <= CLIMB)
+                || f.deck_over(tile).is_some_and(|k| {
+                    let d = &f.decks[k];
+                    d.raft == 0 && d.span == SPAN && (d.top - top).abs() <= CLIMB && !loose.contains(&tile)
+                })
+        })
+    }
+
+    pub(crate) fn west_offer(&self) -> Option<(Target, Prompt)> {
+        if !self.home.road || !self.ways.above || !self.floor.is_country() || self.player.vz != 0. { return None; }
+        let p = &self.player;
+        // Look for a known empty seat before surveying the bridge again.
+        let mut close = self.floor.things.iter().filter_map(|t| {
+            if !t.gone || t.kind != ThingKind::Boards || self.floor.deck_over(self.floor.idx(t.x, t.y)).is_some() { return None; }
+            let (dx, dy) = (t.x - p.x, t.y - p.y);
+            let d = dx.hypotenuse(dy);
+            (d <= USE_REACH && angle_gap(dy.arctangent2(dx), p.face) <= 0.8).then_some((t, d))
+        }).peekable();
+        close.peek()?;
+        let cut = Cut::new(self.floor.seed);
+        if (p.z - cut.high).abs() > CLIMB { return None; }
+        let sees = |t: &Thing| crate::nav::sees(&self.floor, (p.x, p.y, p.z + HEAD * 0.7), (t.x, t.y, cut.high + 0.15), true);
+        let (t, _) = close.filter(|(t, _)| seat(&self.floor, &cut, t) && sees(t))
+            .min_by(|a, b| a.1.total_cmp(&b.1).then(a.0.id.cmp(&b.0.id)))?;
+        let cost = bridge_wood();
+        let held = p.craft.store.of(Stuff::Wood);
+        let (text, ok) = if !self.bears_bridge(t, cut.high) {
+            ("Bridge has nothing to rest on here".into(), false)
+        } else if held < cost {
+            (format!("Replace the missing boards\n{held}/{cost} wood. Split a windfall by the lean-to"), false)
+        } else {
+            (format!("Lay boards across the gap\nSpend {cost} loose wood"), true)
+        };
+        Some((Target::Bridge(t.id), Prompt { text, x: t.x, y: t.y, ok }))
+    }
+
+    pub(crate) fn west_build(&mut self, i: usize) {
+        if !matches!(self.west_offer(), Some((Target::Bridge(j), p)) if j == i && p.ok) { return; }
+        if !self.player.craft.store.spend(Stuff::Wood, bridge_wood()) { return; }
+        let t = &self.floor.things[i];
+        let (x, y) = (t.x, t.y);
+        let tile = self.floor.idx(x, y);
+        let id = self.floor.lay_boards(x as i32, y as i32, Cut::new(self.floor.seed).high, SPAN);
+        self.floor.things[id].v = REPAIR;
+        self.props.retain(|p| p.thing != id);
+        let load = Load::Boards(tile);
+        self.building.rests.retain(|r| r.load != load);
+        self.building.falls.retain(|r| r.load != load);
+        self.building.rests.push(Rest { load, on: On::Thing(id) });
+        (self.sim.dirty, self.sim.spans_ask) = (true, true);
+        self.building.rev = self.building.rev.wrapping_add(1);
+        self.emit(Ev::Bar, x, y, 0.);
+        self.noise(x, y, noise::BAR, true);
+        self.say("New boards span the gap.");
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::{Delver, Input};
+    use crate::tuning::DT;
+
+    fn at(w: &mut World, from: (f32, f32), to: (f32, f32), z: f32) {
+        let p = &mut w.player;
+        (p.x, p.y, p.px, p.py, p.z, p.pz, p.vz, p.stood) = (from.0, from.1, from.0, from.1, z, z, 0., from);
+        p.face = (to.1 - from.1).arctangent2(to.0 - from.0);
+    }
+
+    fn paid_yard(seed: u32) -> World {
+        World::above_as(seed, Delver::ALL[0], 7, crate::home::Home { road: true, ..Default::default() }, Default::default())
+    }
+
+    fn stock(w: &World) -> u16 { w.player.craft.store.of(Stuff::Wood) }
+
+    fn gap(w: &World) -> &Thing {
+        let cut = Cut::new(w.floor.seed);
+        w.floor.things.iter().find(|t| t.kind == ThingKind::Boards && t.gone && seat(&w.floor, &cut, t)).unwrap()
+    }
+
+    fn walk(w: &mut World, to: (f32, f32), high: f32) {
+        for _ in 0..(5. / DT) as usize {
+            let (dx, dy) = (to.0 - w.player.x, to.1 - w.player.y);
+            if dx.hypotenuse(dy) < 0.25 { return; }
+            let a = dy.arctangent2(dx);
+            w.step(&Input { mx: a.cosine(), my: a.sine(), aim: Some(a), ..Default::default() });
+            assert!(w.player.z >= high - CLIMB, "fell off the dry way at {:.2},{:.2}, z {:.2}", w.player.x, w.player.y, w.player.z);
+        }
+        panic!("no crossing to {to:?} from reachable approach: {},{}", w.player.x, w.player.y);
+    }
+
+    #[test]
+    fn another_row_and_the_low_way_home_survive_the_old_gap() {
+        for seed in gem_asked::seeds(24).chain([7, u32::MAX]) {
+            use crate::heights::Go;
+            let w = paid_yard(seed);
+            let f = &w.floor;
+            let gap = gap(&w);
+            let tile = f.idx(gap.x, gap.y);
+            assert!(f.deck_over(tile).is_none());
+            let cut = Cut::new(seed);
+            let (x, y) = cut.run[2];
+            let dy = f.w as usize;
+            let place = |i| f.deck_over(i).map_or(i, |k| f.tiles.len() + k);
+            for x in x as i32 - 2..x as i32 + 2 {
+                let i = (y as i32 * f.w + x) as usize;
+                assert_eq!((f.feet(place(i), place(i + 1)), f.feet(place(i + 1), place(i))), (Go::Walk, Go::Walk), "seed {seed}: the other row is cut");
+            }
+            let mouth = cut.run[4];
+            let low = f.steps((mouth.0, mouth.1 + 3.));
+            assert_ne!(low[tile], u16::MAX, "seed {seed}: the bed is shut");
+            assert!(f.unborne().is_empty());
+            let log = f.things.iter().find(|t| is_windfall(t)).unwrap_or_else(|| panic!("seed {seed}: no windfall by the lean-to"));
+            let reached = f.steps(f.start);
+            let log = f.idx(log.x, log.y);
+            assert!([log - 1, log + 1, log - dy, log + dy].into_iter().any(|i| reached[i] < u16::MAX), "seed {seed}: timber unreachable");
+        }
+    }
+
+    #[test]
+    fn boards_paid_for_in_wood_hold_a_return_trip_and_give_only_that_wood_back() {
+        let mut w = paid_yard(7);
+        let cut = Cut::new(w.floor.seed);
+        let t = gap(&w);
+        let (i, socket) = (t.id, (t.x, t.y));
+        let p = (socket.0, socket.1 + 1.);
+        at(&mut w, p, socket, cut.high);
+        let press = Input { aim: Some(w.player.face), use_: true, ..Default::default() };
+        w.step(&press);
+        let cost = bridge_wood();
+        assert!(w.prompt.as_ref().is_some_and(|p| !p.ok && p.text.contains(&format!("0/{cost}"))), "{:?}", w.prompt);
+        let tile = w.floor.idx(socket.0, socket.1);
+        assert!(w.floor.deck_over(tile).is_none());
+        let windfall = w.floor.things.iter().find(|t| is_windfall(t)).unwrap();
+        let log = (windfall.x, windfall.y);
+        let from = (log.0, log.1 + 1.05);
+        let z = w.floor.ground_at(from.0, from.1);
+        at(&mut w, from, log, z);
+        for n in 0..1260 {
+            if stock(&w) >= cost { break; }
+            let aim = (log.1 - w.player.y).arctangent2(log.0 - w.player.x);
+            w.step(&Input { aim: Some(aim), pitch: -0.5, attack: n % 44 == 0, ..Default::default() });
+            w.events.clear();
+        }
+        assert!(stock(&w) >= cost, "wood from the windfall at {log:?}: {} of {cost}", stock(&w));
+        let before = stock(&w);
+        println!("seed 7: {} wood gathered from the windfall for a {cost} wood board", stock(&w));
+        let things = w.floor.things.len();
+        at(&mut w, p, socket, cut.high);
+        w.step(&press);
+        let deck = w.floor.deck_over(tile).expect("a stock-paid deck");
+        assert_eq!((w.floor.decks[deck].top, stock(&w), w.floor.things.len()), (cut.high, before - cost, things));
+        assert_eq!(boards_figure(&w.floor.things[i]), Figure::RepairBoards);
+        w.step(&press);
+        assert_eq!((stock(&w), w.floor.things.len()), (before - cost, things));
+        let (cx, _) = cut.run[2];
+        let (left, right) = ((cx - 2., socket.1), (cx + 2., socket.1));
+        at(&mut w, left, right, cut.high);
+        walk(&mut w, right, cut.high);
+        walk(&mut w, left, cut.high);
+        w.finish_ahead();
+        let mut w = World::resume(&w.save_exact()).expect("the replacement saves");
+        assert_eq!(w.floor.deck_over(tile), Some(deck));
+        assert!(!w.floor.things[i].gone);
+        w.set_stays(true);
+        w.lab_under();
+        w.lab_up();
+        assert!(w.floor.deck_over(tile).is_some(), "the repaired bridge was in the sleeping yard");
+        assert_eq!(boards_figure(&w.floor.things[i]), Figure::RepairBoards);
+        let saved = stock(&w);
+        w.deck_breaks(tile);
+        assert!(w.floor.deck_over(tile).is_none());
+        let free = w.lost.iter().filter(|l| l.figure == Figure::RepairBoards)
+            .flat_map(|l| &l.body.skin).filter(|s| s.held && s.stuff == Stuff::Wood).count();
+        let crumbs = w.grains.iter().filter(|g| g.stuff == Stuff::Wood && (g.x - socket.0).hypotenuse(g.y - socket.1) < 2.).count();
+        assert_eq!(free + crumbs, cost as usize);
+        assert_eq!(stock(&w), saved);
+        assert!(w.floor.things[i].gone);
+        assert!(!w.building.rests.iter().any(|r| r.load == Load::Boards(tile)));
+        w.audit().unwrap();
+        w.finish_ahead();
+    }
+}
