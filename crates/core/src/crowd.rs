@@ -172,9 +172,13 @@ impl Standing {
         m.stand_in(world, 1., pose, spare);
         let floor = &world.floor;
         let base = V(0., 0., if floor.tall { m.z } else { floor.ground_at(m.x, m.y) });
+        Self::from_parts(m, V(m.x, m.y, base.2), pose)
+    }
+
+    fn from_parts(m: &Mob, center: V, pose: &[Part]) -> Self {
         let f = m.figure();
         let p = plan(f);
-        let center = V(m.x, m.y, base.2);
+        let base = V(0., 0., center.2);
         let parts: Vec<_> = pose.iter().zip(edges(f)).map(|(&part, sides)| Volume::of(part, base, &m.body, p, sides)).collect();
         let reach = parts.iter().flatten().fold((0f32, 0f32), |(x, y), v| {
             let at = v.at - center;

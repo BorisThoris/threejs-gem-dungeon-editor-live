@@ -130,8 +130,10 @@ enum SolveAt { Bones, Roots }
 
 fn takes_room(m: &Mob) -> bool { m.fightable() && m.mode != Mode::Away && m.flung == (0., 0.) }
 
+fn stands_for_pressure(m: &Mob) -> bool { !m.flies() && !m.falling() && m.h <= SETTLES }
+
 fn can_bear_pressure(a: &Mob, b: &Mob) -> bool {
-    let bears = |m: &Mob| m.limp.is_some() || !m.flies() && !m.falling() && m.h <= SETTLES;
+    let bears = |m: &Mob| m.limp.is_some() || stands_for_pressure(m);
     (a.limp.is_some() || b.limp.is_some()) && bears(a) && bears(b)
 }
 
@@ -227,43 +229,58 @@ impl World {
         contacts.sort_by_key(|p| (p.ids.0.smaller(p.ids.1), p.ids.0.larger(p.ids.1)));
         let mut second = vec![];
         let mut third_poses = vec![];
-        let bodies = mobs.len();
+        let mut left_to_slide = vec![crate::tuning::crowd::SEPARATE; mobs.len()];
+        let mut yielded = vec![];
         for round in 0..PRESS_PASSES {
             let mut changed = false;
             for pair in &mut contacts {
                 let [i, j] = pair.actors;
-                let (left, right) = people.split_at_mut(j);
-                let (a, b) = (&mut left[i], &mut right[0]);
-                let (left, right) = mobs.split_at_mut(b.step.k);
-                let (earlier, from_a) = left.split_at_mut(a.step.k);
-                let (one, between) = from_a.split_first_mut().unwrap();
-                let (other, later) = right.split_first_mut().unwrap();
-                let (Some(x), Some(y)) = (&mut a.now, &mut b.now) else { continue };
                 for (face, left_to_move) in pair.faces.iter_mut().flatten() {
                     if *left_to_move <= SEAM { continue; }
-                    if one.striking_parts_for(a.palm)(face.parts[0]) || other.striking_parts_for(b.palm)(face.parts[1]) { continue; }
-                    let Some((p, q)) = pressure_boxes(&x.stand, &y.stand, face.parts) else { continue };
-                    let Some(met) = pressed_plane(p, q, face.n) else { continue; };
-                    if self.floor.tall && (one.z - other.z).abs() > SEAM && met.n.2.abs() >= BEARS_UP { continue; }
-                    let (met, local) = pressure_anchors(p, q, met);
-                    if !self.crowd_clear(one, other, met.at.2) { continue; }
-                    let depth = (met.deep + SEAM).smaller(*left_to_move);
-                    let peers = earlier.iter().enumerate()
-                        .chain(between.iter().enumerate().map(|(k, m)| (a.step.k + 1 + k, m)))
-                        .chain(later.iter().enumerate().map(|(k, m)| (b.step.k + 1 + k, m)));
-                    let accepted = match (one.limp.is_some(), other.limp.is_some()) {
-                        (true, false) | (false, true) => {
-                            third_poses.resize_with(bodies, || None);
-                            if one.limp.is_some() {
-                                self.crowd_mixed(one, other, x, y, &b.step, face.parts[0], met.n, depth, local[0], peers, &mut third_poses, pose, spare)
-                            } else {
-                                self.crowd_mixed(other, one, y, x, &a.step, face.parts[1], -met.n, depth, local[1], peers, &mut third_poses, pose, spare)
+                    {
+                        let (left, right) = people.split_at_mut(j);
+                        let (a, b) = (&mut left[i], &mut right[0]);
+                        let (left, right) = mobs.split_at_mut(b.step.k);
+                        let (earlier, from_a) = left.split_at_mut(a.step.k);
+                        let (one, between) = from_a.split_first_mut().unwrap();
+                        let (other, later) = right.split_first_mut().unwrap();
+                        let (Some(x), Some(y)) = (&mut a.now, &mut b.now) else { continue; };
+                        if one.striking_parts_for(a.palm)(face.parts[0]) || other.striking_parts_for(b.palm)(face.parts[1]) { continue; }
+                        let Some((p, q)) = pressure_boxes(&x.stand, &y.stand, face.parts) else { continue; };
+                        let Some(met) = pressed_plane(p, q, face.n) else { continue; };
+                        if self.floor.tall && (one.z - other.z).abs() > SEAM && met.n.2.abs() >= BEARS_UP { continue; }
+                        let (met, local) = pressure_anchors(p, q, met);
+                        if !self.crowd_clear(one, other, met.at.2) { continue; }
+                        let depth = (met.deep + SEAM).smaller(*left_to_move);
+                        let accepted = match (one.limp.is_some(), other.limp.is_some()) {
+                            (true, false) | (false, true) => {
+                                // Only an advancing face spends effort farther down the chain.
+                                let driven = pressure_boxes(&a.before.stand, &b.before.stand, face.parts).is_some_and(|(p, q)| {
+                                    let before = p.width(met.n) + q.width(met.n) - (q.at - p.at).dot(met.n);
+                                    met.deep > before + SEAM
+                                });
+                                let (ak, bk) = (a.step.k, b.step.k);
+                                let peers = earlier.iter().enumerate()
+                                    .chain(between.iter().enumerate().map(|(k, m)| (ak + 1 + k, m)))
+                                    .chain(later.iter().enumerate().map(|(k, m)| (bk + 1 + k, m)));
+                                third_poses.resize_with(left_to_slide.len(), || None);
+                                let roots = [(one.x, one.y), (other.x, other.y)];
+                                let accepted = if one.limp.is_some() {
+                                    self.crowd_mixed(one, other, x, y, &b.step, ak, driven, face.parts[0], face.parts[1], met.n, depth, local[0], peers,
+                                        &left_to_slide, &mut yielded, &mut third_poses, pose, spare)
+                                } else {
+                                    self.crowd_mixed(other, one, y, x, &a.step, bk, driven, face.parts[1], face.parts[0], -met.n, depth, local[1], peers,
+                                        &left_to_slide, &mut yielded, &mut third_poses, pose, spare)
+                                };
+                                for (k, m, (x, y)) in [(ak, &*one, roots[0]), (bk, &*other, roots[1])] {
+                                    left_to_slide[k] = (left_to_slide[k] - V(m.x-x, m.y-y, 0.).len()).larger(0.);
+                                }
+                                accepted
                             }
-                        }
-                        (true, true) => self.crowd_presses(one, other, x, y, face.parts, met.n, depth, local, pose, &mut second, spare),
-                        (false, false) => false,
-                    };
-                    if accepted {
+                            (true, true) => self.crowd_presses(one, other, x, y, face.parts, met.n, depth, local, pose, &mut second, spare),
+                            (false, false) => false,
+                        };
+                        if !accepted { continue; }
                         if !third_poses.is_empty() {
                             third_poses[a.step.k] = None;
                             third_poses[b.step.k] = None;
@@ -272,6 +289,23 @@ impl World {
                         b.palm = blows.occupied(other, &self.floor, &y.parts, y.stand.center.2);
                         *left_to_move -= depth;
                         changed = true;
+                    }
+                    for mixed::Yielded { k, posed, .. } in yielded.drain(..) {
+                        let m = &mut mobs[k];
+                        let actor = people.binary_search_by_key(&k, |p| p.step.k).ok().map(|i| &mut people[i]);
+                        let at = posed.stand.center;
+                        left_to_slide[k] = (left_to_slide[k] - V(at.0-m.x, at.1-m.y, 0.).len()).larger(0.);
+                        third_poses[k] = None;
+                        if let Some(p) = actor {
+                            p.refresh(self, blows, m, pose, spare);
+                            (m.x, m.y) = (at.0, at.1);
+                            p.now.as_mut().unwrap().accept_moved(posed);
+                            p.palm = blows.occupied(m, &self.floor, &p.now.as_ref().unwrap().parts, at.2);
+                        } else {
+                            (m.x, m.y) = (at.0, at.1);
+                            self.stops_at_the_shop(m);
+                            m.room = self.floor.room_of(m.x, m.y);
+                        }
                     }
                 }
             }
