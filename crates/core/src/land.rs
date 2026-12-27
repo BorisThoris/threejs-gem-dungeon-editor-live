@@ -32,6 +32,7 @@ pub const LOWEST: f32 = -1.75;
 pub const HIGHEST: f32 = 24.;
 /// About where the lanterns stand along the southern road: each comes to the nearest free place beside it.
 const LANTERNS: [(f32, f32); 2] = [(74.5, 70.), (84.5, 69.)];
+pub(crate) const WEST_BRAZIER: (f32, f32) = (52.5, 45.5);
 /// A reference country for tools and tests.
 pub const LAND: u32 = 61;
 
@@ -687,7 +688,7 @@ impl Floor {
             while self.tile(x, y - 0.5).open() { y -= 1.; }
             self.add_thing(Stairs, x, y + 0.02, [gate, Spot::Cave as usize, Spot::Village as usize][k]).n = k as i32;
         }
-        for x in [52.5, 59.5] { self.add_thing(Brazier, x, 45.5, yard).on = true; }
+        for (x, y) in [WEST_BRAZIER, (59.5, 45.5)] { self.add_thing(Brazier, x, y, yard).on = true; }
         let y = self.things.iter().find(|t| t.kind == Stairs && t.n == 0).expect("the gate stair").y.floor() as i32 + 1;
         let mut span = (0..self.w).filter(|x| self.room_at[(y * self.w + x) as usize] == gate as i16);
         let west = span.next().expect("the gate room");

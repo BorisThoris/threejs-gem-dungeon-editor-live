@@ -36,6 +36,11 @@ pub(crate) fn figure(t: &Thing) -> Option<Figure> {
 
 pub(crate) fn roof_span(span: u16) -> bool { SPANS.contains(&span) }
 
+fn span_at(x: f32, y: f32) -> u16 {
+    SPANS.start + ((y.floor() as i32 - MEADOW.1 as i32 + HALF_LENGTH) * WIDTH
+        + x.floor() as i32 - MEADOW.0 as i32 + HALF_WIDTH) as u16
+}
+
 fn wood() -> u16 {
     3 * bridge_wood() + [Figure::ShelterPost, Figure::ShelterScreen].into_iter()
         .map(|f| plan(f).slots.iter().filter(|s| s.stuff == Stuff::Wood).count() as u16).sum::<u16>()
@@ -53,6 +58,15 @@ impl Floor {
 }
 
 impl World {
+    pub(super) fn shelter_middle(&self, tile: usize) -> bool {
+        let (x, y) = self.plot_middle(tile);
+        let f = &self.floor;
+        plot_contains(x, y) && f.deck_over(tile).is_some_and(|k| {
+            let span = f.decks[k].span;
+            roof_span(span) && span == span_at(x, y)
+        })
+    }
+
     fn shelter_plan(&self, tile: usize) -> Option<Work> {
         let p = &self.player;
         let f = &self.floor;
@@ -81,8 +95,7 @@ impl World {
         let face = dy.arctangent2(dx);
         let side = if dx.abs() > dy.abs() { f.w * dx.signum() as i32 } else { -dy.signum() as i32 };
         let tiles = [tile, (tile as i32 + side) as usize, (tile as i32 - side) as usize];
-        let span = SPANS.start + ((y.floor() as i32 - MEADOW.1 as i32 + HALF_LENGTH) * WIDTH
-            + x.floor() as i32 - MEADOW.0 as i32 + HALF_WIDTH) as u16;
+        let span = span_at(x, y);
         if f.decks.iter().any(|d| d.span == span) || f.things.iter().any(|t| !t.gone && span_of(t) == Some(span)) {
             return Err("Take down the old shelter first");
         }
@@ -137,7 +150,7 @@ impl World {
                     let (x, y) = self.plot_middle(i);
                     self.lay_paid_boards(x, y, site.top, site.span);
                 }
-                self.say("The timber shelter has room to stand out of the rain.");
+                self.say("The shelter keeps off the rain. Crouch and look down beside its open middle to set a brazier.");
             }
             Work::TakeDown(span) => {
                 let roof: Vec<_> = self.floor.decks.iter().filter(|d| d.span == span).map(|d| d.tile as usize).collect();
@@ -298,6 +311,83 @@ mod tests {
         for _ in 0..120 { used.step(&Input::default()); }
         let gathered = used.player.craft.store.of(Stuff::Wood) as usize - pack;
         assert!(gathered > missing && gathered <= wood() as usize, "{gathered} wood gathered");
+    }
+
+    #[test]
+    fn a_shelter_brazier_moves_real_iron_and_warms_the_open_middle() {
+        use crate::land::WEST_BRAZIER;
+        use crate::sky::Weather;
+
+        let mut w = yard(7);
+        let (pad, site) = raise(&mut w);
+        let middle = site.tiles[0];
+        let pos = w.plot_middle(pad);
+        let under = w.plot_middle(middle);
+        let (x, y) = WEST_BRAZIER;
+        let source = w.floor.things.iter().find(|t| t.kind == ThingKind::Brazier && (t.x, t.y) == WEST_BRAZIER).unwrap().id;
+        let count = |w: &World| w.floor.things.iter().filter(|t| !t.gone && t.kind == ThingKind::Brazier).count();
+        let start = count(&w);
+        let press = |w: &mut World, use_, pitch| {
+            w.step(&Input { aim: Some(w.player.face), pitch, use_, ..Default::default() });
+        };
+        stand_to(&mut w, middle, pad);
+        press(&mut w, true, -0.85);
+        assert!(w.prompt.as_ref().is_some_and(|p| !p.ok && p.text.contains("Snuff")), "{:?}", w.prompt);
+
+        face(&mut w, (x, y + 1.), (x, y));
+        press(&mut w, false, -0.15);
+        assert!(matches!(w.target(), Some((Target::Thing(i), _)) if i == source));
+        for _ in 0..2 { press(&mut w, true, -0.15); press(&mut w, false, -0.15); }
+        assert!(!w.floor.things[source].on, "{}", w.notice);
+        let grain = plan(Figure::Brazier).slots.iter().position(|s| s.stuff == Stuff::Iron).unwrap();
+        w.lab_lacks(source, |i| i == grain);
+
+        stand_to(&mut w, middle, pad);
+        press(&mut w, true, -0.85);
+        assert!(w.prompt.as_ref().is_some_and(|p| !p.ok && p.text.contains("0/24")), "{:?}", w.prompt);
+        assert_eq!((w.floor.things[source].x, w.floor.things[source].y), WEST_BRAZIER);
+        w.lab_store(Stuff::Wood, 29);
+        let escape = w.floor.beside(middle).find(|&i| i != pad && w.floor.flags[i] & SOLID == 0).unwrap();
+        let (ex, ey) = w.plot_middle(escape);
+        w.solidify(ex, ey, true);
+        press(&mut w, false, -0.85);
+        press(&mut w, true, -0.85);
+        assert!(w.prompt.as_ref().is_some_and(|p| !p.ok && p.text.contains("clear way into")), "{:?}", w.prompt);
+        assert_eq!(w.player.craft.store.of(Stuff::Wood), 29);
+        w.solidify(ex, ey, false);
+
+        press(&mut w, false, -0.85);
+        press(&mut w, true, -0.85);
+        assert!(w.notice.contains("stands beside the shelter"), "{}", w.notice);
+        assert_eq!(w.player.craft.store.of(Stuff::Wood), 5);
+        assert_eq!(count(&w), start);
+        assert_eq!((w.floor.things[source].x, w.floor.things[source].y), pos);
+        assert!(!w.prop(source).unwrap().body.skin[grain].held);
+        assert_eq!(w.floor.flags[w.floor.idx(x, y)] & SOLID, 0);
+        assert_ne!(w.floor.flags[pad] & SOLID, 0);
+        assert!(w.floor.beside(middle).any(|i| w.floor.flags[i] & SOLID == 0 && w.floor.feet(i, middle) == Go::Walk));
+        assert!(w.floor.deck_over(middle).is_some());
+
+        w.sky.fix(Some(Weather { hour: 12., warm: -5., ..Default::default() }));
+        let cool = w.about(under.0, under.1);
+        press(&mut w, false, -0.15);
+        assert!(matches!(w.target(), Some((Target::Thing(i), _)) if i == source));
+        press(&mut w, true, -0.15);
+        for _ in 0..8 { press(&mut w, false, -0.15); }
+        assert!(w.floor.things[source].on && w.about(under.0, under.1) > cool + 20., "{}", w.notice);
+        w.audit().unwrap();
+        w.finish_ahead();
+        let mut w = World::resume(&w.save_exact()).expect("the moved brazier shares the yard's exact forms");
+        w.lab_under();
+        w.lab_up();
+        assert!(w.floor.things[source].on);
+        assert_eq!((w.floor.things[source].x, w.floor.things[source].y), pos);
+        assert!(!w.prop(source).unwrap().body.skin[grain].held);
+        assert_eq!(count(&w), start);
+        assert_eq!(w.floor.flags[w.floor.idx(x, y)] & SOLID, 0);
+        assert_ne!(w.floor.flags[pad] & SOLID, 0);
+        w.finish_ahead();
+        println!("meadow brazier on {pos:?}, shelter middle at {under:?}");
     }
 
     #[test]

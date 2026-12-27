@@ -1,6 +1,7 @@
 //! A meadow plot where a delver can choose the footprint of a timber landing.
 
 pub(crate) mod shelter;
+mod brazier;
 
 use crate::decks::{PLANKS, THICK};
 use crate::garden::MEADOW;
@@ -144,6 +145,7 @@ impl World {
         if let Some((tile, prompt)) = self.reed_nursery_offer() { return Some((Target::Plot(tile), prompt)); }
         let tile = self.plot_tile()?;
         if let Some(prompt) = self.shelter_offer(tile) { return Some((Target::Plot(tile), prompt)); }
+        if let Some(prompt) = self.meadow_brazier_offer(tile) { return Some((Target::Plot(tile), prompt)); }
         let (x, y) = self.plot_middle(tile);
         let cost = bridge_wood();
         let held = self.player.craft.store.of(Stuff::Wood);
@@ -163,6 +165,7 @@ impl World {
         if self.mark_reed_nursery(tile) { return; }
         if self.plot_tile() != Some(tile) { return; }
         if self.shelter_work(tile) { return; }
+        if self.set_meadow_brazier(tile) { return; }
         let (x, y) = self.plot_middle(tile);
         match self.plot_plan(tile) {
             Work::Lay(top, _) if self.stock_used(Stuff::Wood, bridge_wood()) => {
