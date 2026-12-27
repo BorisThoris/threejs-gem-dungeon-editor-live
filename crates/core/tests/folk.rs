@@ -763,3 +763,26 @@ fn the_road_journal_keeps_real_returns_between_visits() {
     assert!(!joined.came_back_by(0) && joined.came_back_by(1) && joined.came_back_by(2));
     w.finish_ahead();
 }
+
+#[test]
+fn the_funded_yard_stays_through_fresh_dungeon_visits() {
+    let home = Home { road: true, ..Default::default() };
+    let mut w = World::above_as(7, Delver::ALL[0], 7, home, Default::default());
+    let cart = w.worksite_at().expect("the funded road has a salvage cart");
+    let i = w.floor.things.iter().find(|t| (t.x, t.y) == cart).unwrap().id;
+    w.lab_break(i);
+    assert!(w.floor.things[i].gone);
+
+    w.lab_under();
+    let first = w.floor.seed;
+    assert!(!w.ways.stays);
+    w.finish_ahead();
+    let mut w = World::resume(&w.save_exact()).unwrap();
+    w.lab_up();
+    assert!(w.floor.things[i].gone, "the same cart is still dismantled");
+    w.lab_under();
+    assert_ne!(w.floor.seed, first, "another descent draws another dungeon");
+    w.lab_up();
+    assert!(w.floor.things[i].gone, "there is no new cart to farm");
+    w.finish_ahead();
+}

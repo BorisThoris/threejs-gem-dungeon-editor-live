@@ -154,7 +154,7 @@ fn the_herb_bed_waits_while_the_yard_sleeps_and_brews_one_potion() {
     use gem_matter::Stuff;
     let seed = 7;
     let mut w = World::above_as(seed, Delver::ALL[0], 2, Home::from_text("above1 road=1"), Default::default());
-    w.set_stays(true);
+    assert!(!w.ways.stays, "the funded yard is kept in an ordinary run");
     w.sky.fix(Some(FAIR));
     let bed = |w: &World| w.floor.things.iter().find(|t| t.kind == ThingKind::Trellis).unwrap().id;
     let i = bed(&w);

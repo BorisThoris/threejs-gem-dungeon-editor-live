@@ -32,7 +32,11 @@ Orra refits a Watch coat you are already wearing. The finished coat weighs less 
 
 A trellis on the north side of the kitchen garden takes six loose wood for a bed of herbs. Tend it after the cuttings take root. Frost and standing water stop the growth. Brew one Potion of Healing from the ripe plant if your satchel has room. The plant can be destroyed like the other herbs. Store the potion at the gate if you want to carry it with your next loadout.
 
-The growing bed is part of the current yard. An exact save keeps its remaining time, and a sleeping yard keeps the bed as it was while you are below. A run that redraws the yard starts with a bare bed on return.
+Once the signs are paid for, the surface stays as you left it during ordinary trips below. The next descent can draw a new dungeon while the repaired crossing, damaged cart and growing herbs remain where you left them. An exact save keeps the bed’s remaining time. It pauses while you are below or away from the game. Starting a new run draws a fresh yard.
+
+In a newly funded yard, check the north side of the ravine crossing and the windfall by the lean-to. Bring the wood you take from the windfall to the gap to lay planks. The low trail remains open while the crossing is broken. Back east, paid signs and Ilse’s repaired lens mark two routes between the shore and foothills. The high bank takes longer. The ice shortcut depends on the weight you are carrying.
+
+**Road orders** under **Village work** lists a builder’s errand, a route to explore and a shipment to get out, according to what is still available in the current yard. The road journal counts actual returns from below. Falling through lake ice opens an invitation to practise crossing it in a separate yard. Come back from practice and your expedition is waiting for you.
 
 ### How to tell if this earns another trip
 

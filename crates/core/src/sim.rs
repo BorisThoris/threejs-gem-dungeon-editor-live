@@ -237,7 +237,7 @@ impl World {
     pub(crate) fn arrives(&mut self, from: u32, depth: u32) {
         self.depth = depth;
         self.each(|w| { w.player.arms.new_floor(); w.player.using = None; });
-        if self.ways.stays && let Some(l) = self.wakes(crate::places::PlaceId::of(depth, self.cycle)) { return self.comes_back(l, from); }
+        if self.keeps_place(depth) && let Some(l) = self.wakes(crate::places::PlaceId::of(depth, self.cycle)) { return self.comes_back(l, from); }
         let mut known = None;
         let floor = if depth == 0 { Floor::land(self.sky.seed) } else if depth > FLOORS { Floor::crown_chamber(self.seed) } else {
             match self.sim.below.0.take() { Some((n, made)) if (n.seed, n.depth, n.cycle) == (self.seed, depth, self.cycle) => made.done(), _ => None }.map_or_else(|| Floor::generate(self.seed, depth, Options::default()), |a| { known = Some(a.known); a.floor })

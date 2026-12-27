@@ -2,8 +2,7 @@
 //! what is the run's, and the place sleeps until somebody comes back; nothing in it moves meanwhile, only the clock has gone on.
 //! That holds within a run. The next one finds everything as its seed makes it.
 //!
-//! Only a run whose `Ways::stays` is set does so. In any other, a floor that is left is gone, and whoever goes down again from the
-//! yard begins another run.
+//! Funding the road keeps the surface through the trip. The same rule applies below only in a run whose `Ways::stays` is set.
 
 use gem_matter::same::Same;
 use gem_matter::same::Alike;
@@ -31,9 +30,13 @@ impl Asleep {
 impl World {
     /// Whether the places of this run stay as they are left. To be said before anybody has gone from one to another.
     pub fn set_stays(&mut self, on: bool) { self.ways.stays = on && self.ways.above; }
+    pub(crate) fn keeps_place(&self, depth: u32) -> bool {
+        self.ways.stays || depth == 0 && self.ways.above && self.home.road
+    }
+
     /// The place that is here is left behind, if it is one that stays. The world is nowhere then, until `arrives`.
     pub(crate) fn leaves(&mut self) {
-        if !self.ways.stays { return; }
+        if !self.keeps_place(self.depth) { return; }
         self.party_home();
         self.party_puts_down();
         self.purse_fills();
@@ -69,6 +72,8 @@ impl World {
         self.sim.links.bind_floor(&mut self.floor);
         self.party_opens();
         self.fitting_lays();
+        self.stands_hoist();
+        self.stands_worksite();
         (self.sky, self.clouds, self.snow) = (sky, clouds, snow);
         let fell = self.fallen.iter().any(|f| f.depth == self.depth && matches!(f.what, What::You));
         let (x, y, face) = self.comes_in(from);
